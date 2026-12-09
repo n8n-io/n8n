@@ -8,7 +8,6 @@
 import type {
 	StepDetail,
 	StepError,
-	StepResultDetail,
 	StepSlots,
 	StepStatus,
 	StepStatusDetail,
@@ -120,8 +119,6 @@ export interface ExecutionStatusRead {
 	/** Every step of the execution, oldest first. */
 	steps: StepStatusDetail[];
 	subExecutions?: Array<LinkedExecution & { stepId: string }>;
-	/** The results of some of the steps. A step without one gets a task without data. */
-	results?: StepResultDetail[];
 }
 
 /**
@@ -129,24 +126,15 @@ export interface ExecutionStatusRead {
  * the status of its steps. Read path only.
  *
  * It reports the same runs, in the same order, as `toV1RunExecutionData`, so a
- * reader can compare the two. It needs no graph, and so it reports no input
- * lineage: `source` is empty. A step with a result gets its data and its error.
- *
- * @param namesById Node names by node id, to link the items of a loop node to
- * their sources. Without a name, the items stay unlinked.
+ * reader can compare the two. A run has no data, no error and no input
+ * lineage: `source` is empty. So it needs no graph and no workflow.
  */
-export function toV1RunDataByNodeId(
-	{ steps, subExecutions = [], results = [] }: ExecutionStatusRead,
-	namesById: Map<string, string> = new Map(),
-): IRunData {
-	const resultsByStepId = new Map(results.map((result) => [result.id, result]));
-
+export function toV1RunDataByNodeId({ steps, subExecutions = [] }: ExecutionStatusRead): IRunData {
 	const runs: Array<{ step: StepStatusDetail; taskData: ITaskData }> = [];
 	for (const step of steps) {
 		const executionStatus = TASK_STATUS_V1.get(step.status);
 		if (executionStatus === undefined) continue;
 
-		const result = resultsByStepId.get(step.id);
 		runs.push({
 			step,
 			taskData: {
@@ -154,18 +142,6 @@ export function toV1RunDataByNodeId(
 				executionIndex: runs.length,
 				source: [],
 				executionStatus,
-				...(result?.outputs
-					? {
-							data: {
-								[MAIN_CONNECTION_TYPE]: linkOutputSources(
-									fromStepInputs(result.outputs),
-									result.outputSources,
-									namesById,
-								),
-							},
-						}
-					: {}),
-				...(result?.error ? { error: toV1Error(result.error) } : {}),
 			},
 		});
 	}

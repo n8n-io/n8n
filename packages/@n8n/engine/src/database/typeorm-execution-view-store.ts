@@ -13,7 +13,6 @@ import type {
 	ExecutionListQuery,
 	ExecutionListItemView,
 	ExecutionStatusView,
-	StepResultsView,
 } from '../execution/execution-view-store';
 import { LIVE_EXECUTION_STATUSES, type LiveExecutionStatus } from '../execution/execution.types';
 
@@ -194,9 +193,6 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 			.select('execution.id', 'id')
 			.addSelect('execution.workflow_id', 'workflowId')
 			.addSelect('execution.status', 'status')
-			.addSelect('execution.mode', 'mode')
-			.addSelect(hostMode('execution'), 'hostMode')
-			.addSelect(parentLinkSql('execution'), 'parent')
 			.addSelect('execution.created_at', 'createdAt')
 			.addSelect('execution.finished_at', 'finishedAt')
 			.addSelect(subExecutionsSql(executions), 'subExecutions')
@@ -222,41 +218,6 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 			.groupBy('execution.id')
 			.getRawOne();
 		if (!row) throw new ExecutionNotFoundError(id);
-		return row;
-	}
-
-	async loadStepResultsView(
-		executionId: string,
-		stepIds: readonly string[],
-	): Promise<StepResultsView> {
-		const row: StepResultsView | undefined = await this.executions
-			.createQueryBuilder('execution')
-			.select('execution.workflow', 'workflow')
-			.addSelect(
-				`COALESCE(
-					json_agg(
-						json_build_object(
-							'id', step.id,
-							'outputs', step.outputs,
-							'outputSources', step.output_sources,
-							'error', step.error
-						)
-						ORDER BY step.created_at ASC, step.node_id ASC, step.iteration ASC
-					) FILTER (WHERE step.id IS NOT NULL),
-					'[]'
-				)`,
-				'steps',
-			)
-			.leftJoin(
-				this.steps.metadata.tableName,
-				'step',
-				`${GRAPH_STEPS_OF_EXECUTION} AND step.id = ANY(CAST(:stepIds AS uuid[]))`,
-				{ stepIds: [...stepIds] },
-			)
-			.where('execution.id = :id', { id: executionId })
-			.groupBy('execution.id')
-			.getRawOne();
-		if (!row) throw new ExecutionNotFoundError(executionId);
 		return row;
 	}
 

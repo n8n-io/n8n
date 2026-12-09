@@ -128,18 +128,9 @@ export class EngineDataPlaneClient implements EngineDataPlaneProvider {
 		return response.body as ExecutionSnapshot;
 	}
 
-	async getExecutionStatus(
-		id: ExecutionIdV2,
-		options?: { resultsFor?: readonly string[] },
-	): Promise<ExecutionStatusSnapshot | undefined> {
-		// One `resultsFor` for each node: a node id is an opaque string, so no
-		// separator inside one value is safe.
-		const query = new URLSearchParams(
-			(options?.resultsFor ?? []).map((nodeId) => ['resultsFor', nodeId]),
-		).toString();
-
+	async getExecutionStatus(id: ExecutionIdV2): Promise<ExecutionStatusSnapshot | undefined> {
 		const response = await this.http.request<ExecutionStatusSnapshot | EngineErrorResponse>({
-			url: `/api/workflow-executions/${encodeURIComponent(id)}/status${query ? `?${query}` : ''}`,
+			url: `/api/workflow-executions/${encodeURIComponent(id)}/status`,
 			method: 'GET',
 			json: true,
 			returnFullResponse: true,

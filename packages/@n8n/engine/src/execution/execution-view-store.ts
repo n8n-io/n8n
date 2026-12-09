@@ -145,34 +145,12 @@ export interface ExecutionStatusView {
 	id: string;
 	workflowId: string;
 	status: ExecutionStatus;
-	mode: ExecutionMode;
-	/** The host's finer execution mode. */
-	hostMode: string;
-	/** The parent link, or `null` for a top-level execution. */
-	parent: ParentLink | null;
 	createdAt: Date;
 	finishedAt: Date | null;
 	/** Every graph step of the execution, oldest first. */
 	steps: StepStatusView[];
 	/** The executions that the steps started, oldest first. */
 	subExecutions: SubExecutionView[];
-}
-
-/** What a settled step produced: its outputs, or the error that failed it. */
-export interface StepResultView {
-	id: string;
-	outputs: StepSlots | null;
-	outputSources: StepOutputSources | null;
-	error: StepError | null;
-}
-
-/**
- * The results of some steps of one execution, with the workflow the run came
- * from: a reader needs it to decide what of the results a caller may see.
- */
-export interface StepResultsView {
-	workflow: WorkflowDocument;
-	steps: StepResultView[];
 }
 
 /**
@@ -215,11 +193,4 @@ export interface ExecutionViewStore {
 	 * nor `workflow`. Throws `ExecutionNotFoundError` if absent.
 	 */
 	loadExecutionStatusView(id: string): Promise<ExecutionStatusView>;
-
-	/**
-	 * The results of the named steps of one execution. A step id that belongs to
-	 * another execution is not reported. Throws `ExecutionNotFoundError` if the
-	 * execution is absent.
-	 */
-	loadStepResultsView(executionId: string, stepIds: readonly string[]): Promise<StepResultsView>;
 }

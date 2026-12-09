@@ -727,69 +727,6 @@ describe('toV1RunDataByNodeId', () => {
 		expect(byName.Set.map((task) => task.executionIndex)).toEqual([2, 1, 1]);
 	});
 
-	it('gives a step its result: the outputs under `main`, or the error', () => {
-		const runData = toV1RunDataByNodeId({
-			steps: [
-				stepStatus(),
-				stepStatus({ id: 'step-2', nodeId: 's' }),
-				stepStatus({ id: 'step-3', nodeId: 'x', status: 'failed' }),
-			],
-			results: [
-				{
-					id: 'step-2',
-					outputs: [[{ json: { n: 1 } }], null],
-					outputSources: null,
-					error: null,
-				},
-				{
-					id: 'step-3',
-					outputs: null,
-					outputSources: null,
-					error: { name: 'NodeOperationError', message: 'It broke' },
-				},
-			],
-		});
-
-		expect(runData.t[0]).not.toHaveProperty('data');
-		expect(runData.s[0].data).toEqual({ main: [[{ json: { n: 1 } }], []] });
-		expect(runData.s[0]).not.toHaveProperty('error');
-		expect(runData.x[0]).not.toHaveProperty('data');
-		expect(runData.x[0].error).toMatchObject({ message: 'It broke' });
-	});
-
-	it('links the items of a result to their source when it knows the name of the node', () => {
-		const steps = [stepStatus({ id: 'step-2', nodeId: 's' })];
-		const results = [
-			{
-				id: 'step-2',
-				outputs: [[{ json: { n: 1 } }]],
-				outputSources: [[{ nodeId: 't', outputIndex: 0, iteration: 0, offset: 3, itemCount: 1 }]],
-				error: null,
-			},
-		];
-
-		expect(toV1RunDataByNodeId({ steps, results }, new Map([['t', 'Trigger']])).s[0].data).toEqual({
-			main: [
-				[
-					{
-						json: { n: 1 },
-						pairedItem: {
-							item: 3,
-							sourceOverwrite: {
-								previousNode: 'Trigger',
-								previousNodeOutput: 0,
-								previousNodeRun: 0,
-							},
-						},
-					},
-				],
-			],
-		});
-		expect(toV1RunDataByNodeId({ steps, results }).s[0].data).toEqual({
-			main: [[{ json: { n: 1 } }]],
-		});
-	});
-
 	it('reports the run of a node whatever its id is', () => {
 		const runData = toV1RunDataByNodeId({ steps: [stepStatus({ nodeId: '__proto__' })] });
 

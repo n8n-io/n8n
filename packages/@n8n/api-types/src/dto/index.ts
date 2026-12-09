@@ -743,10 +743,7 @@ export {
 } from './executions/execution-redaction-query.dto';
 export { DeleteExecutionsDto } from './executions/delete-executions.dto';
 export { GetExecutionQueryDto } from './executions/get-execution-query.dto';
-export {
-	GetExecutionStatusQueryDto,
-	type ExecutionStatusResponse,
-} from './executions/get-execution-status-query.dto';
+export type { ExecutionStatusResponse } from './executions/execution-status-response';
 export { ListExecutionsQueryDto } from './executions/list-executions-query.dto';
 export {
 	ExecutionPublicDto,

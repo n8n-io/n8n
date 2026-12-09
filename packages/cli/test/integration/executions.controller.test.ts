@@ -476,9 +476,6 @@ describe('GET /executions/:id', () => {
 				id: V2_EXECUTION_ID,
 				workflowId,
 				status: 'running',
-				mode: 'manual',
-				hostMode: 'manual',
-				parent: null,
 				createdAt: '2026-08-25T10:00:00.000Z',
 				finishedAt: null,
 				steps: [
@@ -502,19 +499,16 @@ describe('GET /executions/:id', () => {
 				subExecutions: [],
 			});
 
-			test('serves the status of each run by node id, and asks for the data of the named nodes', async () => {
+			test('serves the status of each run by node id, with no data', async () => {
 				const workflow = await createWorkflow({}, owner);
 				getExecutionStatus.mockResolvedValue(statusSnapshot(workflow.id));
 
 				const response = await testServer
 					.authAgentFor(owner)
 					.get(`/executions/${V2_EXECUTION_ID}/status`)
-					.query({ dataFor: ['http-id', 'trigger-id'] })
 					.expect(200);
 
-				expect(getExecutionStatus).toHaveBeenCalledWith(V2_EXECUTION_ID, {
-					resultsFor: ['http-id', 'trigger-id'],
-				});
+				expect(getExecutionStatus).toHaveBeenCalledWith(V2_EXECUTION_ID);
 				expect(response.body.data).toEqual({
 					id: V2_EXECUTION_ID,
 					workflowId: workflow.id,
@@ -540,37 +534,6 @@ describe('GET /executions/:id', () => {
 						],
 					},
 				});
-			});
-
-			test('asks for no data when the request names one node, or none', async () => {
-				const workflow = await createWorkflow({}, owner);
-				getExecutionStatus.mockResolvedValue(statusSnapshot(workflow.id));
-				const agent = testServer.authAgentFor(owner);
-
-				await agent.get(`/executions/${V2_EXECUTION_ID}/status`).expect(200);
-				await agent
-					.get(`/executions/${V2_EXECUTION_ID}/status`)
-					.query({ dataFor: 'http-id' })
-					.expect(200);
-
-				expect(getExecutionStatus).toHaveBeenNthCalledWith(1, V2_EXECUTION_ID, { resultsFor: [] });
-				expect(getExecutionStatus).toHaveBeenNthCalledWith(2, V2_EXECUTION_ID, {
-					resultsFor: ['http-id'],
-				});
-			});
-
-			test('reads more node ids than the array limit of the query parser', async () => {
-				const workflow = await createWorkflow({}, owner);
-				getExecutionStatus.mockResolvedValue(statusSnapshot(workflow.id));
-				const nodeIds = Array.from({ length: 21 }, (_, index) => `node-${index}`);
-
-				await testServer
-					.authAgentFor(owner)
-					.get(`/executions/${V2_EXECUTION_ID}/status`)
-					.query({ dataFor: nodeIds })
-					.expect(200);
-
-				expect(getExecutionStatus).toHaveBeenCalledWith(V2_EXECUTION_ID, { resultsFor: nodeIds });
 			});
 
 			test('answers the same for an execution the caller cannot read and for one that does not exist', async () => {

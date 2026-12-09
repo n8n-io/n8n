@@ -34,7 +34,6 @@ export type {
 	ExecutionSnapshot,
 	ExecutionStatusSnapshot,
 	StepDetail,
-	StepResultDetail,
 	StepStatusDetail,
 	SubExecutionDetail,
 } from './server';

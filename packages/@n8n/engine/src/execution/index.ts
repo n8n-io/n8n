@@ -53,8 +53,6 @@ export type {
 	ExecutionWithStepsView,
 	ExecutionListFilter,
 	ExecutionStatusView,
-	StepResultsView,
-	StepResultView,
 	StepStatusView,
 	StepView,
 } from './execution-view-store';
@@ -78,7 +76,6 @@ export { assertValidStalenessThresholds, DEFAULT_STALENESS_THRESHOLDS } from './
 export type { StalenessThresholds } from './staleness';
 export { ExecutionStartHandler } from './execution-start-handler';
 export { ExecutionQueryService } from './execution-query.service';
-export type { ExecutionStatusWithResults } from './execution-query.service';
 export { OrchestrationWorker } from './orchestration-worker';
 export { StepSettledHandler } from './step-settled-handler';
 export { StepReadyHandler } from './step-ready-handler';

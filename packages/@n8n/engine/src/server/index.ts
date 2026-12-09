@@ -5,7 +5,6 @@ export type {
 	ExecutionSnapshot,
 	ExecutionStatusSnapshot,
 	StepDetail,
-	StepResultDetail,
 	StepStatusDetail,
 	SubExecutionDetail,
 } from './api.types';

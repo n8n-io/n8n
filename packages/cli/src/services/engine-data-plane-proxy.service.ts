@@ -89,14 +89,8 @@ export interface EngineDataPlaneProvider {
 	 * Where the execution and its steps stand, without the graph, the workflow
 	 * or what the steps produced. `undefined` when the data plane holds no
 	 * execution under that id.
-	 *
-	 * @param options.resultsFor Node ids. The result of the last pass of each
-	 * comes along, with the workflow, once that pass has one.
 	 */
-	getExecutionStatus(
-		id: ExecutionIdV2,
-		options?: { resultsFor?: readonly string[] },
-	): Promise<ExecutionStatusSnapshot | undefined>;
+	getExecutionStatus(id: ExecutionIdV2): Promise<ExecutionStatusSnapshot | undefined>;
 
 	/** `undefined` when the data plane holds no execution under that id. */
 	cancelExecution(id: ExecutionIdV2): Promise<CancelExecutionOutcome | undefined>;
@@ -172,13 +166,10 @@ export class EngineDataPlaneProxyService implements EngineDataPlaneProvider {
 	}
 
 	/** As `getExecution`: no provider, no v2 execution to report on. */
-	async getExecutionStatus(
-		id: ExecutionIdV2,
-		options?: { resultsFor?: readonly string[] },
-	): Promise<ExecutionStatusSnapshot | undefined> {
+	async getExecutionStatus(id: ExecutionIdV2): Promise<ExecutionStatusSnapshot | undefined> {
 		if (!this.provider) return undefined;
 
-		return await this.provider.getExecutionStatus(id, options);
+		return await this.provider.getExecutionStatus(id);
 	}
 
 	/** As `getExecution`: no provider, no v2 execution to cancel. */

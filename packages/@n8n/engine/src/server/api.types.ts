@@ -82,33 +82,18 @@ export interface ExecutionSnapshot {
 
 /**
  * `GET /:id/status` response: where the execution and its steps stand, without
- * the graph or what the steps produced. The workflow and the results of steps
- * come only in `results`.
+ * the graph, the workflow, or what the steps produced.
  */
 export interface ExecutionStatusSnapshot {
 	id: string;
 	workflowId: string;
 	status: ExecutionStatus;
-	mode: ExecutionMode;
-	/** The host's finer execution mode. */
-	hostMode: string;
-	/** The parent link, or `null` for a top-level execution. */
-	parent: ParentLink | null;
 	createdAt: string;
 	finishedAt: string | null;
 	/** Every step of the execution, oldest first. */
 	steps: StepStatusDetail[];
 	/** The executions the steps started, oldest first. */
 	subExecutions: SubExecutionDetail[];
-	/**
-	 * Only set when the request named a node in `resultsFor` and the last pass
-	 * of that node has a result.
-	 */
-	results?: {
-		/** The workflow the run came from, captured at start. */
-		workflow: WorkflowDocument;
-		steps: StepResultDetail[];
-	};
 }
 
 /** A step as `GET /:id/status` reports it. See `StepDetail` for the timestamps. */
@@ -119,16 +104,6 @@ export interface StepStatusDetail {
 	status: StepStatus;
 	createdAt: string;
 	updatedAt: string;
-}
-
-/** What a settled step produced, as `GET /:id/status?resultsFor=` reports it. */
-export interface StepResultDetail {
-	/** The id of the step in `steps`. */
-	id: string;
-	outputs: StepSlots | null;
-	/** Where the outputs' items came from. Only a loop node that ran states it. Otherwise `null`. */
-	outputSources: StepOutputSources | null;
-	error: StepError | null;
 }
 
 /** An execution that a step started, as `GET /:id?includeSteps=true` reports it. */

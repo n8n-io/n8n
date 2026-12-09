@@ -5,31 +5,7 @@ import type {
 	ExecutionListFilter,
 	ExecutionListQuery,
 	ExecutionStatusView,
-	StepResultsView,
-	StepStatusView,
 } from './execution-view-store';
-import type { StepStatus } from './execution.types';
-
-/** A step in one of these statuses has its result, and the result does not change. */
-const STATUSES_WITH_A_RESULT: ReadonlySet<StepStatus> = new Set(['completed', 'failed']);
-
-/** The status of an execution, with the results it was asked for and that exist. */
-export interface ExecutionStatusWithResults extends ExecutionStatusView {
-	/** Absent when no step that the request names has a result yet. */
-	results?: StepResultsView;
-}
-
-/** The last pass of each node in `nodeIds`. A node that has no step is left out. */
-function lastStepOfEachNode(steps: StepStatusView[], nodeIds: readonly string[]): StepStatusView[] {
-	const asked = new Set(nodeIds);
-	const lastByNodeId = new Map<string, StepStatusView>();
-	for (const step of steps) {
-		if (!asked.has(step.nodeId)) continue;
-		const seen = lastByNodeId.get(step.nodeId);
-		if (seen === undefined || step.iteration > seen.iteration) lastByNodeId.set(step.nodeId, step);
-	}
-	return [...lastByNodeId.values()];
-}
 
 /**
  * Read path for executions and their steps: the seam between the HTTP layer
@@ -89,25 +65,9 @@ export class ExecutionQueryService {
 	 * The status of the execution and of every step of it, without what the
 	 * steps produced.
 	 *
-	 * For each node in `resultsForNodeIds`, the result of its last pass comes
-	 * along, if that pass has one. A second read loads the results, and only
-	 * when there is one to load: a caller that polls pays for payload only when
-	 * a step it waits for has settled. The second read cannot disagree with the
-	 * first, because the result of a settled step does not change.
-	 *
 	 * @throws {ExecutionNotFoundError} if absent.
 	 */
-	async getExecutionStatus(
-		id: string,
-		resultsForNodeIds: readonly string[] = [],
-	): Promise<ExecutionStatusWithResults> {
-		const status = await this.viewStore.loadExecutionStatusView(id);
-
-		const stepIds = lastStepOfEachNode(status.steps, resultsForNodeIds)
-			.filter((step) => STATUSES_WITH_A_RESULT.has(step.status))
-			.map((step) => step.id);
-		if (stepIds.length === 0) return status;
-
-		return { ...status, results: await this.viewStore.loadStepResultsView(id, stepIds) };
+	async getExecutionStatus(id: string): Promise<ExecutionStatusView> {
+		return await this.viewStore.loadExecutionStatusView(id);
 	}
 }

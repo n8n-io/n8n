@@ -59,18 +59,14 @@ describe('EngineDataPlaneProxyService', () => {
 		await expect(proxy.getExecutionStatus(executionId)).resolves.toBeUndefined();
 	});
 
-	it('reads the execution status from the provider, with the nodes to return results for', async () => {
+	it('reads the execution status from the provider', async () => {
 		const provider = mock<EngineDataPlaneProvider>();
 		const status = mock<ExecutionStatusSnapshot>({ id: executionId });
 		provider.getExecutionStatus.mockResolvedValue(status);
 		proxy.registerProvider(provider);
 
-		await expect(proxy.getExecutionStatus(executionId, { resultsFor: ['node-1'] })).resolves.toBe(
-			status,
-		);
-		expect(provider.getExecutionStatus).toHaveBeenCalledWith(executionId, {
-			resultsFor: ['node-1'],
-		});
+		await expect(proxy.getExecutionStatus(executionId)).resolves.toBe(status);
+		expect(provider.getExecutionStatus).toHaveBeenCalledWith(executionId);
 	});
 
 	it('returns an empty search without a provider', async () => {

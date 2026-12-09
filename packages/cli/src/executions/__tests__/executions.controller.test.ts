@@ -3,7 +3,7 @@ import type { AuthenticatedRequest, ExecutionSummaries, User } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
 import { BadRequestError, NotFoundError, NotImplementedError } from '@n8n/errors';
-import type { EngineV2ExecutionStatusService } from '@/executions/engine-v2-execution-status.service';
+import type { EngineV2ExecutionReader } from '@/executions/engine-v2-execution-reader.service';
 import type { ExecutionCursor } from '@/executions/execution-cursor';
 import type { ExecutionListService } from '@/executions/execution-list.service';
 import type { ExecutionService } from '@/executions/execution.service';
@@ -17,7 +17,7 @@ describe('ExecutionsController', () => {
 	const executionService = mock<ExecutionService>();
 	const executionListService = mock<ExecutionListService>();
 	const workflowSharingService = mock<WorkflowSharingService>();
-	const engineV2ExecutionStatusService = mock<EngineV2ExecutionStatusService>();
+	const engineV2ExecutionReader = mock<EngineV2ExecutionReader>();
 
 	const executionsController = new ExecutionsController(
 		executionService,
@@ -25,7 +25,7 @@ describe('ExecutionsController', () => {
 		workflowSharingService,
 		mock(),
 		executionListService,
-		engineV2ExecutionStatusService,
+		engineV2ExecutionReader,
 	);
 
 	beforeEach(() => {
@@ -50,8 +50,6 @@ describe('ExecutionsController', () => {
 	});
 
 	describe('getStatus', () => {
-		const query = { dataFor: ['node-1'] };
-
 		it('should return the status of an engine v2 execution that the user can read', async () => {
 			workflowSharingService.getSharedWorkflowIds.mockResolvedValue(['wf-1']);
 			const status = {
@@ -60,53 +58,38 @@ describe('ExecutionsController', () => {
 				status: 'running' as const,
 				runDataByNodeId: {},
 			};
-			engineV2ExecutionStatusService.find.mockResolvedValue(status);
-			const req = mock<ExecutionRequest.GetOne>({
-				params: { id: V2_EXECUTION_ID },
-				ip: '127.0.0.1',
-				headers: { 'user-agent': 'ua' },
-			});
+			engineV2ExecutionReader.findStatus.mockResolvedValue(status);
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: V2_EXECUTION_ID } });
 
-			await expect(executionsController.getStatus(req, mock(), query)).resolves.toBe(status);
+			await expect(executionsController.getStatus(req)).resolves.toBe(status);
 
 			expect(workflowSharingService.getSharedWorkflowIds).toHaveBeenCalledWith(req.user, {
 				scopes: ['execution:read'],
 			});
-			expect(engineV2ExecutionStatusService.find).toHaveBeenCalledWith(
-				V2_EXECUTION_ID,
-				['wf-1'],
-				['node-1'],
-				{ user: req.user, ipAddress: '127.0.0.1', userAgent: 'ua' },
-			);
+			expect(engineV2ExecutionReader.findStatus).toHaveBeenCalledWith(V2_EXECUTION_ID, ['wf-1']);
 		});
 
-		it('should 404 when the service reports no execution', async () => {
+		it('should 404 when the reader reports no execution', async () => {
 			workflowSharingService.getSharedWorkflowIds.mockResolvedValue(['wf-1']);
-			engineV2ExecutionStatusService.find.mockResolvedValue(undefined);
+			engineV2ExecutionReader.findStatus.mockResolvedValue(undefined);
 			const req = mock<ExecutionRequest.GetOne>({ params: { id: V2_EXECUTION_ID } });
 
-			await expect(executionsController.getStatus(req, mock(), query)).rejects.toThrow(
-				NotFoundError,
-			);
+			await expect(executionsController.getStatus(req)).rejects.toThrow(NotFoundError);
 		});
 
 		it('should 404 without a read when the user can read the executions of no workflow', async () => {
 			workflowSharingService.getSharedWorkflowIds.mockResolvedValue([]);
 			const req = mock<ExecutionRequest.GetOne>({ params: { id: V2_EXECUTION_ID } });
 
-			await expect(executionsController.getStatus(req, mock(), query)).rejects.toThrow(
-				NotFoundError,
-			);
-			expect(engineV2ExecutionStatusService.find).not.toHaveBeenCalled();
+			await expect(executionsController.getStatus(req)).rejects.toThrow(NotFoundError);
+			expect(engineV2ExecutionReader.findStatus).not.toHaveBeenCalled();
 		});
 
 		it('should 404 for an engine v1 id, without a read', async () => {
 			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' } });
 
-			await expect(executionsController.getStatus(req, mock(), query)).rejects.toThrow(
-				NotFoundError,
-			);
-			expect(engineV2ExecutionStatusService.find).not.toHaveBeenCalled();
+			await expect(executionsController.getStatus(req)).rejects.toThrow(NotFoundError);
+			expect(engineV2ExecutionReader.findStatus).not.toHaveBeenCalled();
 		});
 	});
 
