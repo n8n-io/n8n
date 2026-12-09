@@ -15,14 +15,17 @@ export interface LeaseSyncLockDeps {
 export class LeaseSyncLock {
 	constructor(private readonly deps: LeaseSyncLockDeps) {}
 
-	/** Retries with jitter for up to the lock length, then throws; returns the round id. */
+	/** Retries with jitter until an attempt that starts a lock length after the first failed attempt also fails, then throws; returns the round id. */
 	async take(): Promise<string> {
 		const { kind, lockSeconds, kinds, clock } = this.deps;
 		const roundId = randomUUID();
-		const deadline = clock.monotonicMs() + lockSeconds * 1000;
+		let deadline: number | undefined;
 		while (true) {
+			const startedAt = clock.monotonicMs();
 			if (await kinds.takeSyncLock(kind, roundId, lockSeconds, {})) return roundId;
-			if (clock.monotonicMs() >= deadline) {
+			// A lock that another round took before the first attempt returned expires by this deadline.
+			deadline ??= clock.monotonicMs() + lockSeconds * 1000;
+			if (startedAt >= deadline) {
 				throw new OperationalError(`Lease sync lock of kind "${kind}" is busy`);
 			}
 			await new Promise((resolve) => setTimeout(resolve, 100 + Math.random() * 200));

@@ -95,6 +95,39 @@ describe('LeaseSyncLock', () => {
 		expect(kinds.takeSyncLock).toHaveBeenCalledTimes(attempts);
 	});
 
+	it('takes a lock that another round took during a slow first attempt once it expires', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0);
+		const expiresAt = Date.now() + 390 + LOCK_SECONDS * 1000;
+		kinds.takeSyncLock.mockImplementationOnce(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 400));
+			return false;
+		});
+		kinds.takeSyncLock.mockImplementation(async () => Date.now() >= expiresAt);
+
+		const outcome = lock.take().catch((error: unknown) => error);
+		await vi.advanceTimersByTimeAsync(LOCK_SECONDS * 1000 + 1000);
+
+		expect(await outcome).toMatch(UUID_PATTERN);
+	});
+
+	it('tries again after an attempt that started before the deadline returns after it', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0);
+		const startedAt = Date.now();
+		const expiresAt = startedAt + LOCK_SECONDS * 1000 + 50;
+		kinds.takeSyncLock.mockImplementation(async () => {
+			const free = Date.now() >= expiresAt;
+			if (Date.now() === startedAt + LOCK_SECONDS * 1000 - 100) {
+				await new Promise((resolve) => setTimeout(resolve, 200));
+			}
+			return free;
+		});
+
+		const outcome = lock.take().catch((error: unknown) => error);
+		await vi.advanceTimersByTimeAsync(LOCK_SECONDS * 1000 + 1000);
+
+		expect(await outcome).toMatch(UUID_PATTERN);
+	});
+
 	it('releases the lock with the same round id', async () => {
 		kinds.takeSyncLock.mockResolvedValueOnce(true);
 		const roundId = await lock.take();
