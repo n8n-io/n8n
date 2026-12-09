@@ -348,6 +348,20 @@ describe('planAlerts for a Node update that waits', () => {
 		assert.match(late.alerts[0], /^Node `26\.14\.2` \(security release\) waits for 2 days/);
 	});
 
+	it('keeps the start of the wait through a run that could not check for a Node update', () => {
+		const failed = {
+			source: 'NODE_VERSION',
+			status: 'node-check-failed',
+			platforms: [],
+			error: 'timeout',
+		};
+		const first = planAlerts([waiting()], {}, { now });
+		const gap = planAlerts([failed], first.state, { now: now + DAY });
+		const late = planAlerts([waiting()], gap.state, { now: now + NODE_WAIT_MS });
+		assert.deepEqual(gap.state.nodeWaiting, first.state.nodeWaiting);
+		assert.match(late.alerts[0], /^Node `26\.14\.2` waits for 3 days/);
+	});
+
 	it('starts again for a new version, and forgets a version that no longer waits', () => {
 		const first = planAlerts([waiting()], {}, { now });
 		const other = { ...waiting(), waiting: { ...waiting().waiting, version: '26.14.3' } };

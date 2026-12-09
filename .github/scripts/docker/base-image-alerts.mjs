@@ -166,6 +166,8 @@ export function planAlerts(
 		// One failed request is common. The Node patch waits, so alert after 2 runs.
 		if (result.status === 'node-check-failed') {
 			next.nodeCheckFailed = (state.nodeCheckFailed ?? 0) + 1;
+			// The run does not know whether a Node version still waits, so keep its start.
+			if (state.nodeWaiting) next.nodeWaiting = state.nodeWaiting;
 			if (next.nodeCheckFailed >= 2 && due('node-check-failed')) {
 				alerts.push(
 					`The refresh could not check for a Node patch for ${next.nodeCheckFailed} runs: ${result.error}. It opens no Node PR until it can.`,
