@@ -6,6 +6,16 @@ import type {
 
 export const EMBEDDING_MODELS: INodeListSearchItems[] = [
 	{
+		// Dimensions are configurable (256, 512, 768, 1024, 1536); 2048 is the default.
+		name: 'Embed-v5.0-Pro (2048 Dimensions, Default)',
+		value: 'embed-v5.0-pro',
+	},
+	{
+		// Dimensions are configurable (256, 512, 768, 1024, 1536); 2048 is the default.
+		name: 'Embed-v5.0-Fast (2048 Dimensions, Default)',
+		value: 'embed-v5.0-fast',
+	},
+	{
 		name: 'Embed-English-Light-v2.0 (1024 Dimensions)',
 		value: 'embed-english-light-v2.0',
 	},
@@ -34,7 +44,8 @@ export const EMBEDDING_MODELS: INodeListSearchItems[] = [
 		value: 'embed-multilingual-v3.0',
 	},
 	{
-		name: 'Embed-v4.0',
+		// Dimensions are configurable (256, 512, 1024); 1536 is the default.
+		name: 'Embed-v4.0 (1536 Dimensions, Default)',
 		value: 'embed-v4.0',
 	},
 ];

@@ -243,15 +243,25 @@ describe('RerankerCohere', () => {
 				name: 'rerank-v4.0-fast',
 				value: 'rerank-v4.0-fast',
 			});
+			expect(v1Model?.options).toContainEqual({
+				name: 'rerank-v5.0-pro',
+				value: 'rerank-v5.0-pro',
+			});
+			expect(v1Model?.options).toContainEqual({
+				name: 'rerank-v5.0-fast',
+				value: 'rerank-v5.0-fast',
+			});
 		});
 
-		it('preserves the original v1 option order and appends v4', () => {
+		it('preserves the original v1 option order: v5 first, then legacy, then v4', () => {
 			const v1Model = rerankerCohere.description.properties.find(
 				(p) => p.name === 'modelName' && p.type === 'options',
 			);
 			const values = (v1Model?.options as Array<{ value: string }>).map((o) => o.value);
 
 			expect(values).toEqual([
+				'rerank-v5.0-pro',
+				'rerank-v5.0-fast',
 				'rerank-v3.5',
 				'rerank-english-v3.0',
 				'rerank-multilingual-v3.0',
@@ -294,16 +304,18 @@ describe('RerankerCohere', () => {
 	});
 
 	describe('searchModels', () => {
-		it('should include both rerank v4 models in the model list', async () => {
+		it('should include both rerank v4 and v5 models in the model list', async () => {
 			const result = await searchModels.call({} as ILoadOptionsFunctions);
 
-			expect(result.results).toContainEqual({
-				name: 'rerank-v4.0-pro',
-				value: 'rerank-v4.0-pro',
-			});
+			expect(result.results).toContainEqual({ name: 'rerank-v4.0-pro', value: 'rerank-v4.0-pro' });
 			expect(result.results).toContainEqual({
 				name: 'rerank-v4.0-fast',
 				value: 'rerank-v4.0-fast',
+			});
+			expect(result.results).toContainEqual({ name: 'rerank-v5.0-pro', value: 'rerank-v5.0-pro' });
+			expect(result.results).toContainEqual({
+				name: 'rerank-v5.0-fast',
+				value: 'rerank-v5.0-fast',
 			});
 		});
 
@@ -311,8 +323,11 @@ describe('RerankerCohere', () => {
 			const v4 = await searchModels.call({} as ILoadOptionsFunctions, 'v4');
 			expect(v4.results.map((r) => r.value)).toEqual(['rerank-v4.0-pro', 'rerank-v4.0-fast']);
 
+			const v5 = await searchModels.call({} as ILoadOptionsFunctions, 'v5');
+			expect(v5.results.map((r) => r.value)).toEqual(['rerank-v5.0-pro', 'rerank-v5.0-fast']);
+
 			const empty = await searchModels.call({} as ILoadOptionsFunctions, '');
-			expect(empty.results).toHaveLength(5);
+			expect(empty.results).toHaveLength(7);
 		});
 	});
 
@@ -361,13 +376,26 @@ describe('RerankerCohere', () => {
 		) as Mocked<ISupplyDataFunctions>;
 		context.getCredentials = vi.fn().mockResolvedValue({ apiKey: 'test-api-key' });
 		context.logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
-		// createMockExecuteFunction resolves `extractValue` by reading `${name}.value`,
-		// which returns the fallback for a bare string. Real n8n returns a non-RLC value
-		// unchanged, so model that contract to exercise the v1 backward-compat path.
+		// Model n8n's extract-value contract: an RLC-shaped object resolves to `.value`;
+		// a bare string is not RLC-shaped so it passes through unchanged.
+		// Mirrors packages/core/src/execution-engine/node-execution-context/utils/extract-value.ts
 		context.getNodeParameter = vi
 			.fn()
-			.mockReturnValueOnce('rerank-english-v3.0')
-			.mockReturnValueOnce(3);
+			.mockImplementation(
+				(name: string, _i: number, fallback: unknown, opts?: { extractValue?: boolean }) => {
+					const raw = name === 'modelName' ? 'rerank-english-v3.0' : 3;
+					if (
+						opts?.extractValue &&
+						raw !== null &&
+						typeof raw === 'object' &&
+						'mode' in (raw as object) &&
+						'value' in (raw as object)
+					) {
+						return (raw as { value: unknown }).value;
+					}
+					return raw ?? fallback;
+				},
+			);
 
 		await rerankerCohere.supplyData.call(context, 0);
 

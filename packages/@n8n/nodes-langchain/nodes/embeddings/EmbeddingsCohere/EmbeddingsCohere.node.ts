@@ -62,7 +62,7 @@ export class EmbeddingsCohere implements INodeType {
 			getConnectionHintNoticeField([NodeConnectionTypes.AiVectorStore]),
 			{
 				displayName:
-					'Each model is using different dimensional density for embeddings. Please make sure to use the same dimensionality for your vector store. The default model is using 768-dimensional embeddings.',
+					'Each model uses different embedding dimensions. Make sure to use the same dimensions in your vector store.',
 				name: 'notice',
 				type: 'notice',
 				default: '',

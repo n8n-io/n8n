@@ -5,6 +5,8 @@ import type {
 } from 'n8n-workflow';
 
 export const RERANK_MODELS: INodeListSearchItems[] = [
+	{ name: 'rerank-v5.0-pro', value: 'rerank-v5.0-pro' },
+	{ name: 'rerank-v5.0-fast', value: 'rerank-v5.0-fast' },
 	{ name: 'rerank-v3.5', value: 'rerank-v3.5' },
 	{ name: 'rerank-english-v3.0', value: 'rerank-english-v3.0' },
 	{ name: 'rerank-multilingual-v3.0', value: 'rerank-multilingual-v3.0' },

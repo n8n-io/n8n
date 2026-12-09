@@ -66,16 +66,22 @@ describe('EmbeddingsCohere', () => {
 
 			expect(v1Model).toBeDefined();
 			expect(v1Model?.displayOptions).toEqual({ show: { '@version': [1] } });
-			expect(v1Model?.options).toContainEqual({ name: 'Embed-v4.0', value: 'embed-v4.0' });
+			expect(v1Model?.options).toContainEqual(expect.objectContaining({ value: 'embed-v4.0' }));
+			expect(v1Model?.options).toContainEqual(expect.objectContaining({ value: 'embed-v5.0-pro' }));
+			expect(v1Model?.options).toContainEqual(
+				expect.objectContaining({ value: 'embed-v5.0-fast' }),
+			);
 		});
 
-		it('preserves the original v1 option order and appends v4', () => {
+		it('preserves the original v1 option order: v5 first, then legacy, then v4', () => {
 			const v1Model = embeddingsCohere.description.properties.find(
 				(p) => p.name === 'modelName' && p.type === 'options',
 			);
 			const values = (v1Model?.options as Array<{ value: string }>).map((o) => o.value);
 
 			expect(values).toEqual([
+				'embed-v5.0-pro',
+				'embed-v5.0-fast',
 				'embed-english-light-v2.0',
 				'embed-english-light-v3.0',
 				'embed-english-v2.0',
@@ -124,12 +130,17 @@ describe('EmbeddingsCohere', () => {
 		it('should include embed-v4.0 in the model list', async () => {
 			const result = await searchModels.call({} as ILoadOptionsFunctions);
 
-			expect(result.results).toContainEqual({ name: 'Embed-v4.0', value: 'embed-v4.0' });
+			expect(result.results).toContainEqual(expect.objectContaining({ value: 'embed-v4.0' }));
+			expect(result.results).toContainEqual(expect.objectContaining({ value: 'embed-v5.0-pro' }));
+			expect(result.results).toContainEqual(expect.objectContaining({ value: 'embed-v5.0-fast' }));
 		});
 
 		it('filters by substring across name and value', async () => {
 			const v4 = await searchModels.call({} as ILoadOptionsFunctions, 'v4');
 			expect(v4.results.map((r) => r.value)).toEqual(['embed-v4.0']);
+
+			const v5 = await searchModels.call({} as ILoadOptionsFunctions, 'v5');
+			expect(v5.results.map((r) => r.value)).toEqual(['embed-v5.0-pro', 'embed-v5.0-fast']);
 
 			const multilingual = await searchModels.call({} as ILoadOptionsFunctions, 'MULTILINGUAL');
 			expect(multilingual.results.map((r) => r.value).sort()).toEqual([
@@ -172,7 +183,26 @@ describe('EmbeddingsCohere', () => {
 
 		it('should pass a v1 plain-string model value through unchanged', async () => {
 			const context = setupMockContext({});
-			context.getNodeParameter = vi.fn().mockReturnValue('embed-english-v3.0');
+			// Model n8n's extract-value contract: an RLC-shaped object resolves to `.value`;
+			// a bare string is not RLC-shaped so it passes through unchanged.
+			// Mirrors packages/core/src/execution-engine/node-execution-context/utils/extract-value.ts
+			context.getNodeParameter = vi
+				.fn()
+				.mockImplementation(
+					(name: string, _i: number, fallback: unknown, opts?: { extractValue?: boolean }) => {
+						const raw = name === 'modelName' ? 'embed-english-v3.0' : fallback;
+						if (
+							opts?.extractValue &&
+							raw !== null &&
+							typeof raw === 'object' &&
+							'mode' in (raw as object) &&
+							'value' in (raw as object)
+						) {
+							return (raw as { value: unknown }).value;
+						}
+						return raw ?? fallback;
+					},
+				);
 
 			await embeddingsCohere.supplyData.call(context, 0);
 
