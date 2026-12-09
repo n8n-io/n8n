@@ -33,6 +33,7 @@ import { resolveFirstLanding } from '@/experiments/buildManuallyByDefault/landin
 // EOF Experiment cleanup
 // Experiment cleanup (151_force_first_workflow)
 import {
+	FORCE_FIRST_WORKFLOW_ALLOW_DIRECT_ACCESS,
 	FORCE_FIRST_WORKFLOW_QUERY,
 	FORCE_FIRST_WORKFLOW_ROUTE,
 	FORCE_FIRST_WORKFLOW_ROUTE_NAME,
@@ -1052,7 +1053,12 @@ export const routes: RouteRecordRaw[] = [
 			await import('@/experiments/forceFirstWorkflow/components/FirstWorkflowView.vue'),
 		beforeEnter: (to) => {
 			// Only an eligible treatment user stays. Everyone else gets the usual landing.
-			if (!useForceFirstWorkflowStore().shouldForceFlow) return { path: '/' };
+			if (
+				!FORCE_FIRST_WORKFLOW_ALLOW_DIRECT_ACCESS &&
+				!useForceFirstWorkflowStore().shouldForceFlow
+			) {
+				return { path: '/' };
+			}
 
 			const hasQuery = Object.entries(FORCE_FIRST_WORKFLOW_QUERY).every(
 				([key, value]) => to.query[key] === value,

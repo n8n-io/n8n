@@ -23,3 +23,7 @@ export const FORCE_FIRST_WORKFLOW_STEPS = [
 ] as const;
 
 export type ForceFirstWorkflowStep = (typeof FORCE_FIRST_WORKFLOW_STEPS)[number];
+
+// TEMPORARY (GROX-660): lets any signed-in user open the route by its URL, so the flow can be tested
+// again after it finished. Set to `false`, or delete it with its check in `router.ts`, before merge.
+export const FORCE_FIRST_WORKFLOW_ALLOW_DIRECT_ACCESS = true;
