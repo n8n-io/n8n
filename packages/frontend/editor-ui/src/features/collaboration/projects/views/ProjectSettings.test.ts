@@ -1,6 +1,6 @@
 import { defineComponent, nextTick, reactive } from 'vue';
 import userEvent from '@testing-library/user-event';
-import { waitFor, within } from '@testing-library/vue';
+import { screen, waitFor, within } from '@testing-library/vue';
 import { createTestingPinia } from '@pinia/testing';
 import { createComponentRenderer } from '@/__tests__/render';
 import {
@@ -9,6 +9,7 @@ import {
 	mockedStore,
 	type MockedStore,
 	useEmitters,
+	waitAllPromises,
 	type Emitter,
 } from '@/__tests__/utils';
 import ProjectSettings from './ProjectSettings.vue';
@@ -30,6 +31,7 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRolesStore } from '@n8n/stores/roles.store';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import type { FrontendSettings } from '@n8n/api-types';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 
 // The project header reads the app navigation, which these tests do not cover.
 vi.mock('@/app/components/appNavigation/useAppNavigation', () => ({
@@ -1504,6 +1506,129 @@ describe('ProjectSettings', () => {
 				);
 			},
 		);
+	});
+
+	describe('Worker pools', () => {
+		beforeEach(() => {
+			settingsStore.settings = {
+				...settingsStore.settings,
+				workerPools: { enabled: true },
+			} as FrontendSettings;
+		});
+
+		const deferPoolSettingsFetches = (count: number) => {
+			const fetches = Array.from({ length: count }, () => createDeferredPromise());
+			for (const fetch of fetches) {
+				projectsStore.fetchProjectPoolSettings.mockImplementationOnce(async () => {
+					await fetch.promise;
+					projectsStore.currentProjectPoolSettings = {
+						defaultPool: 'pool-a',
+						availablePools: ['pool-a', 'pool-b'],
+					};
+				});
+			}
+			return fetches;
+		};
+
+		const waitForPoolFetches = async (count: number) =>
+			await vi.waitFor(() =>
+				expect(projectsStore.fetchProjectPoolSettings).toHaveBeenCalledTimes(count),
+			);
+
+		const getPoolSelect = (container: HTMLElement = document.body) =>
+			within(container).getByTestId('project-settings-worker-pool-select');
+
+		const switchToProject = async (projectId: string, fetchCount: number) => {
+			projectsStore.currentProject = { ...projectsStore.currentProject!, id: projectId };
+			projectsStore.currentProjectId = projectId;
+			await waitForPoolFetches(fetchCount);
+		};
+
+		it('locks the pool selector until the pool settings load', async () => {
+			const [fetch] = deferPoolSettingsFetches(1);
+			openPage('worker-pool');
+			renderComponent();
+			await waitForPoolFetches(1);
+
+			expect(getPoolSelect()).toHaveAttribute('data-disabled');
+
+			fetch.resolve();
+
+			await vi.waitFor(() => expect(getPoolSelect()).not.toHaveAttribute('data-disabled'));
+			expect(getPoolSelect()).toHaveTextContent('pool-a');
+		});
+
+		it('keeps the pool selector locked when an older fetch for the same project settles', async () => {
+			const fetches = deferPoolSettingsFetches(3);
+			openPage('worker-pool');
+			renderComponent();
+			await waitForPoolFetches(1);
+			await switchToProject('456', 2);
+			await switchToProject('123', 3);
+
+			fetches[0].resolve();
+			await waitAllPromises();
+
+			expect(getPoolSelect()).toHaveAttribute('data-disabled');
+
+			fetches[2].resolve();
+
+			await vi.waitFor(() => expect(getPoolSelect()).not.toHaveAttribute('data-disabled'));
+		});
+
+		it('keeps a pool selection when a fetch for the previous project settles', async () => {
+			const fetches = deferPoolSettingsFetches(2);
+			openPage('worker-pool');
+			renderComponent();
+			await waitForPoolFetches(1);
+			await switchToProject('456', 2);
+
+			fetches[1].resolve();
+			await vi.waitFor(() => expect(getPoolSelect()).not.toHaveAttribute('data-disabled'));
+			await userEvent.click(getPoolSelect());
+			await userEvent.click(await screen.findByRole('option', { name: 'pool-b' }));
+			await vi.waitFor(() => expect(getPoolSelect()).toHaveTextContent('pool-b'));
+
+			fetches[0].resolve();
+			await waitAllPromises();
+
+			expect(getPoolSelect()).toHaveTextContent('pool-b');
+		});
+
+		it('unlocks the pool selector when the pool settings fetch fails', async () => {
+			projectsStore.fetchProjectPoolSettings.mockRejectedValueOnce(new Error('network down'));
+			openPage('worker-pool');
+			renderComponent();
+			await waitForPoolFetches(1);
+
+			await vi.waitFor(() => expect(getPoolSelect()).not.toHaveAttribute('data-disabled'));
+		});
+
+		it('saves no pool while the pool settings load', async () => {
+			// The store still holds the pool settings of the project opened before.
+			projectsStore.currentProjectPoolSettings = {
+				defaultPool: 'pool-a',
+				availablePools: ['pool-a'],
+			};
+			const fetch = createDeferredPromise();
+			projectsStore.fetchProjectPoolSettings.mockImplementationOnce(async () => {
+				projectsStore.currentProjectPoolSettings = null;
+				await fetch.promise;
+			});
+			const { getByTestId } = renderComponent();
+			await waitForPoolFetches(1);
+
+			await userEvent.type(getInput(getByTestId('project-settings-name-input')), ' Renamed');
+			await userEvent.click(getSaveButton());
+
+			await vi.waitFor(() =>
+				expect(projectsStore.updateProject).toHaveBeenCalledWith(
+					'123',
+					expect.objectContaining({ name: 'Test Project Renamed' }),
+				),
+			);
+			expect(projectsStore.updateCurrentProjectPoolSettings).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('External secrets permission (no project:update)', () => {

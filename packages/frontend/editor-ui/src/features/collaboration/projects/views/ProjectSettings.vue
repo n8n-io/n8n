@@ -14,6 +14,7 @@ import type { Project, ProjectRelation, ProjectMemberData } from '../projects.ty
 import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
 import { useToast } from '@n8n/composables/useToast';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
+import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { DEBOUNCE_TIME, MODAL_CANCEL, MODAL_CONFIRM } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useMessage } from '@/app/composables/useMessage';
@@ -433,7 +434,8 @@ const updateProject = async () => {
 			);
 		}
 
-		if (isWorkerPoolsEnabled.value && hasWorkerPoolsChanges()) {
+		// While the pool settings load, the form can hold the pool of the previous project.
+		if (isWorkerPoolsEnabled.value && !isLoadingPoolSettings.value && hasWorkerPoolsChanges()) {
 			tasks.push(
 				projectsStore.updateCurrentProjectPoolSettings(projectId, {
 					defaultPool: formData.value.defaultPool ?? '',
@@ -543,6 +545,9 @@ const onDefaultPoolUpdate = (value: SelectValue | undefined) => {
 	onTextInput();
 };
 
+const isLoadingPoolSettings = ref(false);
+const { next: nextPoolSettingsFetch } = useLatestFetch();
+
 const resetPoolSettingsFormData = () => {
 	formData.value.defaultPool = projectsStore.currentProjectPoolSettings?.defaultPool ?? null;
 };
@@ -633,12 +638,18 @@ watch(
 				});
 		}
 		if (canUpdateProject.value && projectId && isWorkerPoolsEnabled.value) {
+			isLoadingPoolSettings.value = true;
+			const isLatestPoolSettingsFetch = nextPoolSettingsFetch();
 			await projectsStore
 				.fetchProjectPoolSettings(projectId)
 				.catch(() => {
 					// Non-fatal; store has been cleared, fall back to defaults below.
 				})
-				.finally(resetPoolSettingsFormData);
+				.finally(() => {
+					if (!isLatestPoolSettingsFetch()) return;
+					resetPoolSettingsFormData();
+					isLoadingPoolSettings.value = false;
+				});
 		}
 	},
 	{ immediate: true },
@@ -1074,6 +1085,7 @@ onMounted(async () => {
 								:class="$style.poolSelect"
 								:model-value="formData.defaultPool || DEFAULT_POOL"
 								:items="workerPoolItems"
+								:disabled="isLoadingPoolSettings"
 								size="medium"
 								:aria-label="i18n.baseText('projects.settings.workerPools.runOn')"
 								data-test-id="project-settings-worker-pool-select"
