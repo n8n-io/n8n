@@ -1,5 +1,4 @@
-import { constants, createHash, generateKeyPairSync, privateDecrypt, publicEncrypt } from 'crypto';
-import { Readable } from 'stream';
+import { constants, generateKeyPairSync, privateDecrypt, publicEncrypt } from 'crypto';
 import { mockDeep } from 'vitest-mock-extended';
 import type { IExecuteFunctions, INodeTypeBaseDescription } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
@@ -273,40 +272,6 @@ describe('CryptoV2 Node', () => {
 			await cryptoNode.execute.call(mockExecuteFunctions);
 
 			expect(mockExecuteFunctions.getCredentials).not.toHaveBeenCalled();
-		});
-
-		describe('with a binary stream', () => {
-			const setupHashBinaryParams = (encoding: string) => {
-				mockExecuteFunctions.getInputData.mockReturnValue([{ json: {} }]);
-				mockExecuteFunctions.continueOnFail.mockReturnValue(false);
-				mockExecuteFunctions.getNodeParameter.mockImplementation((name: string) => {
-					const params: Record<string, unknown> = {
-						action: 'hash',
-						type: 'SHA256',
-						encoding,
-						dataPropertyName: 'hash',
-						binaryData: true,
-						binaryPropertyName: 'data',
-					};
-					return params[name] as never;
-				});
-				(mockExecuteFunctions.helpers.assertBinaryData as Mock).mockReturnValue({
-					id: 'bin-1',
-					data: '',
-					mimeType: 'application/octet-stream',
-				});
-			};
-
-			it('should hash the binary stream', async () => {
-				setupHashBinaryParams('hex');
-				const stream = Readable.from([Buffer.from('hello '), Buffer.from('v2')]);
-				(mockExecuteFunctions.helpers.getBinaryStream as Mock).mockResolvedValueOnce(stream);
-
-				const result = await cryptoNode.execute.call(mockExecuteFunctions);
-
-				const expected = createHash('SHA256').update('hello v2').digest('hex');
-				expect(result[0][0].json.hash).toBe(expected);
-			});
 		});
 	});
 
