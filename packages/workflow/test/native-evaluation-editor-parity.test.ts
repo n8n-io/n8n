@@ -250,6 +250,7 @@ describe.skipIf(editorEngine === 'vm')('Expression - native evaluation in the ed
 
 		// Each side reads its own clock, so instants may differ by up to a minute.
 		test.each(TIME_CORPUS)('%s', (expr) => {
+			expect(isHandledNatively(expr, context)).toBe(true);
 			const engine = evaluate(expr, false, context);
 			const native = evaluate(expr, true, context);
 			const asInstant = (outcome: Outcome) => {
