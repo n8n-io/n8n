@@ -495,15 +495,6 @@ describe('ExecutionLimitAssignmentRepository', () => {
 
 				expect(await repository.findScopePolicy('personalProjects', {})).toBeNull();
 			});
-
-			it('finds the lowest policy id when a scope has two policies', async () => {
-				const ids = [await insertPolicy(), await insertPolicy()];
-				for (const id of ids) await assignPolicyToScope(id, 'personalProjects');
-
-				expect(await repository.findScopePolicy('personalProjects', {})).toMatchObject({
-					policyId: ids.sort()[0],
-				});
-			});
 		});
 	});
 

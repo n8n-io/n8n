@@ -218,7 +218,7 @@ export class ExecutionLimitAssignmentRepository {
 		return row?.policyId ?? null;
 	}
 
-	/** The policy of the scope, with its limits. The lowest policy id wins if there are several. */
+	/** The named policy of the scope, with its limits. A scope has one policy. */
 	async findScopePolicy(
 		scope: ExecutionLimitPolicyScope,
 		ctx: OperationContext,
@@ -233,8 +233,6 @@ export class ExecutionLimitAssignmentRepository {
 			.addSelect('policy.maxExecutions', 'maxExecutions')
 			.where('assignment.scope = :scope', { scope })
 			.andWhere('policy.name IS NOT NULL')
-			.orderBy('policy.id', 'ASC')
-			.limit(1)
 			.getRawOne<PolicyLimitsRow>();
 
 		return row ?? null;
