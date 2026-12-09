@@ -151,8 +151,9 @@ function diffPoliciesOfTarget(
 
 function groupByProject(rows: PolicyAssignmentRow[]): Map<string, PolicyAssignmentRow[]> {
 	const byProject = new Map<string, PolicyAssignmentRow[]>();
-	for (const row of rows)
+	for (const row of rows) {
 		byProject.set(row.projectId, [...(byProject.get(row.projectId) ?? []), row]);
+	}
 
 	return byProject;
 }
