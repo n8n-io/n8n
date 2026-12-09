@@ -271,6 +271,13 @@ export class ModuleRegistry {
 		}
 	}
 
+	/** Registers fold steps contributed by every loaded module. Call after DB init. */
+	async registerFoldSteps() {
+		for (const ModuleClass of this.moduleMetadata.getClasses()) {
+			await Container.get(ModuleClass).registerFoldSteps?.();
+		}
+	}
+
 	/**
 	 * Refreshes the settings for a specific module by calling its `settings` method.
 	 * This will make sure that any changes to the module's settings are reflected in the registry

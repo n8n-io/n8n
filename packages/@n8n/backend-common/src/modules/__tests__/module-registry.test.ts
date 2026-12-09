@@ -760,3 +760,21 @@ describe('nodeLoaders', () => {
 		expect(moduleRegistry.nodeLoaders).toEqual([TEST_LOADER]);
 	});
 });
+
+describe('registerFoldSteps', () => {
+	it('should invoke registerFoldSteps on modules that define it and skip the rest', async () => {
+		const WithFoldSteps = {
+			registerFoldSteps: vi.fn().mockResolvedValue(undefined),
+		};
+		const WithoutFoldSteps = {};
+		const moduleMetadata = mock<ModuleMetadata>({
+			getClasses: vi.fn().mockReturnValue([WithFoldSteps, WithoutFoldSteps]),
+		});
+		Container.get = vi.fn().mockImplementation((moduleClass: unknown) => moduleClass);
+		const moduleRegistry = new ModuleRegistry(moduleMetadata, mock(), mock(), mock(), mock());
+
+		await moduleRegistry.registerFoldSteps();
+
+		expect(WithFoldSteps.registerFoldSteps).toHaveBeenCalledTimes(1);
+	});
+});

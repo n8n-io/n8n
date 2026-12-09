@@ -23,10 +23,6 @@ export class FoldStepRegistry {
 		return this.steps.get(name);
 	}
 
-	has(name: string): boolean {
-		return this.steps.has(name);
-	}
-
 	getAll(): readonly ExecutionLedgerFoldStep[] {
 		return [...this.steps.values()];
 	}
