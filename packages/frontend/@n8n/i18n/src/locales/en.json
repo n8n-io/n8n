@@ -4851,7 +4851,7 @@
 	"settings.context.collections.contents.description": "Files every agent with this collection can search.",
 	"settings.context.collections.files.empty": "No files yet",
 	"settings.context.collections.files.label": "Files",
-	"settings.context.collections.files.remove": "Remove from collection",
+	"settings.context.collections.files.delete": "Delete file",
 	"settings.context.collections.files.uploadError": "Could not upload {name}",
 	"settings.context.collections.files.uploadTotalTooLarge.title": "Collection limit reached",
 	"settings.context.collections.files.uploadTotalTooLarge.message": "These files would make the collection larger than {size}. Delete files from the collection or select fewer files.",

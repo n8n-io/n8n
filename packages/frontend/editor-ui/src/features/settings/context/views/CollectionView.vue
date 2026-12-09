@@ -123,8 +123,8 @@ const breadcrumbItems = computed<PathItem[]>(() => [
 const fileMenuItems = computed<ContextMenuNode[]>(() => [
 	{
 		type: 'item',
-		id: 'remove',
-		label: i18n.baseText('settings.context.collections.files.remove'),
+		id: 'delete',
+		label: i18n.baseText('settings.context.collections.files.delete'),
 		icon: { type: 'icon', value: 'trash-2' },
 		variant: 'destructive',
 	},
@@ -321,7 +321,7 @@ async function onFilesSelected(event: Event) {
 	uploading.value = false;
 }
 
-async function removeFile(fileId: string) {
+async function deleteFile(fileId: string) {
 	try {
 		const { projectId, collectionId } = props;
 		await collectionsStore.deleteCollectionFile(projectId, collectionId, fileId);
@@ -443,7 +443,7 @@ async function removeFile(fileId: string) {
 							:key="file.id"
 							:items="fileMenuItems"
 							:disabled="!canEdit"
-							@select="removeFile(file.id)"
+							@select="deleteFile(file.id)"
 						>
 							<template #trigger>
 								<AgentChipButton

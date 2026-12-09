@@ -380,30 +380,30 @@ describe('CollectionView', () => {
 		expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
 	});
 
-	it('removes a file from the right-click menu of its pill', async () => {
+	it('deletes a file from the right-click menu of its pill', async () => {
 		await setup({ files: [file('f1', 'Refund policy.pdf'), file('f2', 'Price list.pdf')] });
 		collectionsStore.deleteCollectionFile.mockResolvedValue();
 
 		await fireEvent.contextMenu(screen.getByRole('button', { name: 'Refund policy.pdf' }));
-		await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove from collection' }));
+		await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete file' }));
 
 		expect(collectionsStore.deleteCollectionFile).toHaveBeenCalledWith('p1', 'c1', 'f1');
 		await waitFor(() => expect(pillNames()).toEqual(['Price list.pdf']));
 	});
 
-	it('keeps the pill and shows the error when the removal fails', async () => {
+	it('keeps the pill and shows the error when the delete fails', async () => {
 		await setup({ files: [file('f1', 'Refund policy.pdf')] });
 		const error = new Error('You do not have permission to change this knowledge collection.');
 		collectionsStore.deleteCollectionFile.mockRejectedValue(error);
 
 		await fireEvent.contextMenu(screen.getByRole('button', { name: 'Refund policy.pdf' }));
-		await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove from collection' }));
+		await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete file' }));
 
 		await waitFor(() => expect(showErrorMock).toHaveBeenCalledWith(error, expect.any(String)));
 		expect(pillNames()).toEqual(['Refund policy.pdf']);
 	});
 
-	it('offers no upload and no remove to a user without the scope', async () => {
+	it('offers no upload and no delete to a user without the scope', async () => {
 		await setup({ canEdit: false, files: [file('f1', 'Refund policy.pdf')] });
 
 		expect(pillNames()).toEqual(['Refund policy.pdf']);
@@ -414,7 +414,7 @@ describe('CollectionView', () => {
 		await fireEvent.contextMenu(filePills()[0]);
 		await flushPromises();
 
-		expect(screen.queryByRole('menuitem', { name: 'Remove from collection' })).toBeNull();
+		expect(screen.queryByRole('menuitem', { name: 'Delete file' })).toBeNull();
 	});
 
 	it('tells a user without the scope that the collection has no files', async () => {
