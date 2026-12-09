@@ -8,7 +8,7 @@ import { positiveIntSchema } from '../schemas';
  * A jitter ratio: a fraction in [0, 1). 0 disables jitter; 1 or above would
  * allow a zero or negative delay between ticks, so they are rejected.
  */
-const jitterRatioSchema = z.number({ coerce: true }).nonnegative().lt(1);
+const jitterRatioSchema = z.coerce.number().nonnegative().lt(1);
 
 /**
  * Configuration for the durable scheduler: the engine that runs time-based
