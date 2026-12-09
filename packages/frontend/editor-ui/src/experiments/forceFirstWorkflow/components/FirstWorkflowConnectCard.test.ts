@@ -6,14 +6,16 @@ import { createComponentRenderer } from '@/__tests__/render';
 import type { DigestProvider } from '../workflows/dailyInboxDigest';
 import FirstWorkflowConnectCard from './FirstWorkflowConnectCard.vue';
 
+type Service = DigestProvider | 'slack';
+
 const renderComponent = createComponentRenderer(FirstWorkflowConnectCard);
 
 const renderCard = (
-	provider: DigestProvider,
+	service: Service,
 	props: { isConnecting?: boolean; hasFailed?: boolean } = {},
 ) =>
 	renderComponent({
-		props: { provider, isConnecting: false, hasFailed: false, ...props },
+		props: { service, isConnecting: false, hasFailed: false, ...props },
 		pinia: createTestingPinia(),
 	});
 
@@ -27,6 +29,13 @@ describe('FirstWorkflowConnectCard', () => {
 		expect(getByTestId('first-workflow-connect-button')).toHaveTextContent(button);
 		expect(getByText(name)).toBeInTheDocument();
 		expect(getByText('So I can read your unread emails.')).toBeInTheDocument();
+	});
+
+	it('offers to connect Slack for the destination', () => {
+		const { getByTestId, getByText } = renderCard('slack');
+
+		expect(getByTestId('first-workflow-connect-button')).toHaveTextContent('Continue with Slack');
+		expect(getByText('So I can post your digest.')).toBeInTheDocument();
 	});
 
 	it('asks to connect and to skip', async () => {

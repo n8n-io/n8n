@@ -90,6 +90,54 @@ describe('buildDailyInboxDigestWorkflow', () => {
 		expect(send?.parameters).toMatchObject({ operation: 'send', sendTo: 'me@example.com' });
 	});
 
+	describe('with a Slack destination', () => {
+		const slackCredential = { id: 'cred-2', name: 'Slack account' };
+		const mailboxCredential = { id: 'cred-1', name: 'Gmail account' };
+
+		it('posts the digest in Slack and still reads the mailbox', () => {
+			const nodes = build({ destination: 'slack' }).nodes ?? [];
+
+			expect(nodes.map((node) => node.type)).toEqual([
+				'n8n-nodes-base.scheduleTrigger',
+				'n8n-nodes-base.gmail',
+				'n8n-nodes-base.set',
+				'n8n-nodes-base.slack',
+			]);
+			expect(nodes.at(-1)?.parameters).toMatchObject({
+				resource: 'message',
+				operation: 'post',
+				select: 'channel',
+			});
+		});
+
+		it('gives the Slack node the Slack credential, and never the mailbox one', () => {
+			const [, read, , send] =
+				build({ destination: 'slack', mailboxCredential, slackCredential }).nodes ?? [];
+
+			expect(read?.credentials).toEqual({ gmailOAuth2: mailboxCredential });
+			expect(send?.credentials).toEqual({ slackOAuth2Api: slackCredential });
+		});
+
+		it('sets the chosen channel, and none before the user chooses', () => {
+			const withChannel = build({
+				destination: 'slack',
+				slackChannel: { id: 'C123', name: 'daily-digest' },
+			}).nodes?.at(-1);
+			const withoutChannel = build({ destination: 'slack' }).nodes?.at(-1);
+
+			expect(withChannel?.parameters).toMatchObject({
+				channelId: { mode: 'list', value: 'C123', cachedResultName: 'daily-digest' },
+			});
+			expect(withoutChannel?.parameters).toMatchObject({ channelId: { value: '' } });
+		});
+
+		it('sets no Slack credential before Slack is connected', () => {
+			const send = build({ destination: 'slack', mailboxCredential }).nodes?.at(-1);
+
+			expect(send?.credentials).toBeUndefined();
+		});
+	});
+
 	it('keeps the connections in step with renamed nodes', () => {
 		const workflow = buildDailyInboxDigestWorkflow(DEFAULT_DIGEST_OPTIONS, {
 			trigger: 'Weekdays at 6:00 PM',
