@@ -3,8 +3,9 @@ import { getPromptWorkspaceRoot, type SandboxProvider } from '@n8n/agents/sandbo
 import { UnexpectedError } from '@n8n/errors';
 import path from 'node:path';
 
-import type { AgentFile, KnowledgeFile } from '../entities';
+import type { KnowledgeFile } from '../entities';
 import { KnowledgeUploadError } from './knowledge-upload.error';
+import type { AgentOwnFile } from './own-file-source.service';
 
 export interface KnowledgeMirrorPaths {
 	filesDir: string;
@@ -115,7 +116,7 @@ export function toKnowledgeCollectionFileDto(file: KnowledgeFile): KnowledgeColl
 	};
 }
 
-export function toAgentFileDto(file: AgentFile): AgentFileDto {
+export function toAgentFileDto(file: AgentOwnFile): AgentFileDto {
 	return {
 		id: file.id,
 		agentId: file.agentId,

@@ -6,8 +6,9 @@ import {
 	type OperationContext,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { NotFoundError } from '@n8n/errors';
+import { NotFoundError, UnexpectedError } from '@n8n/errors';
 import { DataSource, In, Not, type EntityManager } from '@n8n/typeorm';
+import { generateNanoId } from '@n8n/utils/generate-nano-id';
 
 import {
 	AgentKnowledgeDependency,
@@ -15,6 +16,15 @@ import {
 	KnowledgeFile,
 	SharedKnowledgeCollection,
 } from '../entities';
+
+/**
+ * The outcome of `insertPrivateIfMissing`. A taken slug is retried with another
+ * slug; a taken name is not, because the name of a private collection is fixed.
+ */
+export type PrivateCollectionInsertResult =
+	| { status: 'ok'; collection: KnowledgeCollection }
+	| { status: 'name_taken' }
+	| { status: 'slug_taken' };
 
 /** A shared collection with its home project and its totals. */
 export interface KnowledgeCollectionSummary {
@@ -190,6 +200,113 @@ export class KnowledgeCollectionRepository {
 
 			return saved;
 		});
+	}
+
+	/** The private collection of the agent, which `agentId` holds at most once. */
+	async findPrivateByAgentId(
+		agentId: string,
+		ctx: OperationContext,
+	): Promise<KnowledgeCollection | null> {
+		return await this.table
+			.managerFor(ctx)
+			.findOneBy(KnowledgeCollection, { agentId, kind: 'agent' });
+	}
+
+	/**
+	 * Inserts the private collection of the agent with its owner row, unless the
+	 * agent has one, and returns the collection of the agent: the new one or the
+	 * existing one. Two first uploads can race here, so the insert ignores the
+	 * conflict on `agentId` and the re-read picks the winner. A caught unique
+	 * error would abort the PostgreSQL transaction that the caller is in.
+	 *
+	 * The insert names no conflict target, so it also ignores a taken slug or a
+	 * taken name in the project. The result tells the two apart.
+	 */
+	async insertPrivateIfMissing(
+		collection: Pick<KnowledgeCollection, 'name' | 'slug'> & { agentId: string; projectId: string },
+		ctx: OperationContext,
+	): Promise<PrivateCollectionInsertResult> {
+		return await this.table.runInTransaction(ctx, async (manager) => {
+			try {
+				await manager
+					.createQueryBuilder()
+					.insert()
+					.into(KnowledgeCollection)
+					.values({
+						id: generateNanoId(),
+						...collection,
+						kind: 'agent',
+						description: null,
+						isGlobal: false,
+						createdById: null,
+					})
+					.orIgnore()
+					.execute();
+			} catch (error) {
+				// `orIgnore` covers the unique indexes only. The agent or the project was deleted after the caller's checks.
+				if (isForeignKeyConstraintError(error)) {
+					throw new NotFoundError('Agent or project not found');
+				}
+				throw error;
+			}
+
+			const saved = await manager.findOneBy(KnowledgeCollection, {
+				agentId: collection.agentId,
+				kind: 'agent',
+			});
+
+			if (!saved) {
+				if (
+					await manager.existsBy(KnowledgeCollection, {
+						projectId: collection.projectId,
+						name: collection.name,
+					})
+				) {
+					return { status: 'name_taken' };
+				}
+				if (await manager.existsBy(KnowledgeCollection, { slug: collection.slug })) {
+					return { status: 'slug_taken' };
+				}
+				// On SQLite `INSERT OR IGNORE` also swallows a NOT NULL or CHECK violation.
+				throw new UnexpectedError('The private knowledge collection was not inserted');
+			}
+
+			await manager
+				.createQueryBuilder()
+				.insert()
+				.into(SharedKnowledgeCollection)
+				.values({
+					knowledgeCollectionId: saved.id,
+					projectId: saved.projectId,
+					role: 'knowledgeCollection:owner',
+				})
+				.orIgnore()
+				.execute();
+
+			return { status: 'ok', collection: saved };
+		});
+	}
+
+	/**
+	 * Returns false when the agent has no private collection. On PostgreSQL, it also
+	 * locks the collection until the transaction ends, as `lockSharedInProject` does.
+	 * Call it inside a transaction.
+	 */
+	async lockPrivateByAgentId(agentId: string, ctx: OperationContext): Promise<boolean> {
+		const manager = this.table.managerFor(ctx);
+		const isPostgres = manager.connection.options.type === 'postgres';
+		const collection = await manager.findOne(KnowledgeCollection, {
+			select: { id: true },
+			where: { agentId, kind: 'agent' },
+			lock: isPostgres ? { mode: 'pessimistic_write' } : undefined,
+		});
+
+		return collection !== null;
+	}
+
+	/** The database cascade deletes the file, vector store and share rows too. */
+	async deletePrivateByAgentId(agentId: string, ctx: OperationContext): Promise<void> {
+		await this.table.managerFor(ctx).delete(KnowledgeCollection, { agentId, kind: 'agent' });
 	}
 
 	async findSharedSummaryById(
