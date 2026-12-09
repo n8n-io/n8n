@@ -160,11 +160,11 @@ export class StepReadyHandler {
 				};
 			} else {
 				const result = await this.runStep(step, execution, node, dispatch);
-				if (result.wait !== undefined) {
+				if (result.wait) {
 					run = { kind: 'wait', wait: result.wait };
-				} else if (result.subExecution !== undefined) {
+				} else if (result.subExecution) {
 					run = { kind: 'subExecution', subExecution: result.subExecution };
-				} else if (result.actions !== undefined) {
+				} else if (result.actions) {
 					run = { kind: 'actions', actions: result.actions };
 				} else {
 					run = { kind: 'outputs', outputs: result.outputs, outputSources: null };
