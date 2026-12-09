@@ -354,9 +354,11 @@ build picked one. You do not see the workflow. When it calls such a service with
 method and the URL of that request, and nothing else. For each service, write the records that the scenario says such
 a provider returns or holds, with the exact values of the scenario's dataSetup, in the form of the service's example:
 the data as the vendor holds it. A resource that a URL names (an actor, a dataset, a board) is the one that holds
-those records: give it the id or the name that the URL uses. Leave a service out when the scenario gives nothing that
-it would return or hold, for example a service that only sends: its account stays empty. Write no arrivals for these
-services.`;
+those records: give it the id or the name that the URL uses. You do not know the values that the workflow searches
+with (dates, limits, sort order). So give a record only the search fields that the scenario states, and leave out a
+field that would make the record match one date or one query only. Leave a service out when the scenario gives
+nothing that it would return or hold, for example a service that only sends: its account stays empty. Write no
+arrivals for these services.`;
 
 interface ScenarioWriterInput {
 	services: SimService[];
