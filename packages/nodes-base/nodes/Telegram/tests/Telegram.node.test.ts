@@ -909,6 +909,37 @@ describe('Telegram node', () => {
 			);
 		});
 
+		it('should send a plain text draft without parse_mode', async () => {
+			executeFunctionsMock.getNodeParameter.mockImplementation((p) => {
+				switch (p) {
+					case 'resource':
+						return 'message';
+					case 'operation':
+						return 'sendMessageDraft';
+					case 'chatId':
+						return '123456789';
+					case 'draftId':
+						return 1;
+					case 'text':
+						return 'My_Workflow';
+					case 'additionalFields':
+						return { parse_mode: 'plainText' };
+					default:
+						return undefined;
+				}
+			});
+			apiRequestSpy.mockResolvedValue([{ ok: true, result: true }]);
+
+			await node.execute.call(executeFunctionsMock);
+
+			expect(apiRequestSpy).toHaveBeenCalledWith(
+				'POST',
+				'sendMessageDraft',
+				{ chat_id: '123456789', draft_id: 1, text: 'My_Workflow' },
+				{},
+			);
+		});
+
 		it('should allow an empty text in the draft', async () => {
 			executeFunctionsMock.getNodeParameter.mockImplementation((p) => {
 				switch (p) {
@@ -969,6 +1000,48 @@ describe('Telegram node', () => {
 				'Draft ID must be non-zero',
 			);
 			expect(apiRequestSpy).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('message:sendMediaGroup', () => {
+		it('should send plain text captions without parse_mode', async () => {
+			executeFunctionsMock.getNodeParameter.mockImplementation((p) => {
+				switch (p) {
+					case 'resource':
+						return 'message';
+					case 'operation':
+						return 'sendMediaGroup';
+					case 'chatId':
+						return '123456789';
+					case 'additionalFields':
+						return { parse_mode: 'plainText' };
+					case 'media':
+						return {
+							media: [
+								{
+									type: 'photo',
+									media: 'file-id',
+									additionalFields: { caption: 'My_Workflow', parse_mode: 'plainText' },
+								},
+							],
+						};
+					default:
+						return undefined;
+				}
+			});
+			apiRequestSpy.mockResolvedValue([{ ok: true, result: [] }]);
+
+			await node.execute.call(executeFunctionsMock);
+
+			expect(apiRequestSpy).toHaveBeenCalledWith(
+				'POST',
+				'sendMediaGroup',
+				{
+					chat_id: '123456789',
+					media: [{ type: 'photo', media: 'file-id', caption: 'My_Workflow' }],
+				},
+				{},
+			);
 		});
 	});
 
