@@ -27,6 +27,7 @@ export const SERVICE_ACCOUNTS_TELEMETRY = defineTelemetryEvents({
 		name: 'Service account usage',
 		description:
 			'Six-hourly pulse of service account logins at the token endpoint. Also sent on shutdown. One event for each service account that had a login or a failed login in the window. Each process sends its own row. Add the rows of one service account to get its count. `logins` equals the access tokens issued. `failed_logins` counts attempts. Anyone who knows a client id can raise it, so it does not measure attacks. A high `trigger` count can mean many resources, because each trigger resource has its own token. It can also mean repeated logins after a token expires. An event can have `logins` of 0. Requests that the endpoint refuses before it checks the credentials are not counted.',
+		userIdOptional: true,
 		properties: z.object({
 			service_account_id: z.string().describe('Internal id of the service account'),
 			logins: z.number().int().nonnegative().describe('Successful logins in the window'),
