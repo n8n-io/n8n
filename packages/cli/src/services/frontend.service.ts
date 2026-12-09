@@ -404,6 +404,7 @@ export class FrontendService {
 			ai: {
 				allowSendingParameterValues: true,
 				allowModelTraining: true,
+				// Stryker disable next-line BooleanLiteral: getSettings sets the real value on every call.
 				allowModelTrainingManagedByEnv: false,
 			},
 			aiPreferences: {

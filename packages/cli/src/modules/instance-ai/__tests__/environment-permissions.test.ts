@@ -26,6 +26,12 @@ describe('parseEnvironmentPermissions', () => {
 		});
 	});
 
+	it('accepts the modes that the preference tool supports', () => {
+		expect(
+			parseEnvironmentPermissions('createPreference=blocked').permissions.createPreference,
+		).toBe('blocked');
+	});
+
 	it('blocks executeNode when runWorkflow is blocked and executeNode is not listed', () => {
 		expect(parseEnvironmentPermissions('runWorkflow=blocked').permissions).toEqual({
 			runWorkflow: 'blocked',

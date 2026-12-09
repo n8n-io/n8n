@@ -1939,9 +1939,7 @@ export class InstanceAiSettingsService {
 		for (const key of ENV_BACKED_ADMIN_SWITCHES) {
 			if (this.isEnvManagedSetting(key)) result[key] = this.config[key];
 		}
-		if (permissionKeys(this.environmentPermissions).length > 0) {
-			result.permissions = this.withEnvironmentPermissions(result.permissions ?? {});
-		}
+		result.permissions = this.withEnvironmentPermissions(result.permissions ?? {});
 		return result;
 	}
 

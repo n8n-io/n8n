@@ -1735,13 +1735,15 @@ describe('InstanceAiSettingsService', () => {
 		});
 
 		it('rejects a different value for an approval setting that the env var sets', async () => {
-			createServiceWithEnvironmentPermissions('fetchUrl=blocked');
+			createServiceWithEnvironmentPermissions('fetchUrl=blocked,mcpRead=blocked');
 
 			await expect(
 				service.updateAdminSettings({
-					permissions: { fetchUrl: 'always_allow', webSearch: 'blocked' },
+					permissions: { fetchUrl: 'always_allow', mcpRead: 'always_allow', webSearch: 'blocked' },
 				}),
-			).rejects.toThrow('Cannot update environment-managed fields: permissions.fetchUrl');
+			).rejects.toThrow(
+				'Cannot update environment-managed fields: permissions.fetchUrl, permissions.mcpRead',
+			);
 			expect(persistedSettingsValue).toBeUndefined();
 		});
 
@@ -1756,7 +1758,11 @@ describe('InstanceAiSettingsService', () => {
 		it('does not record a change of an approval setting that the env var sets', async () => {
 			createServiceWithEnvironmentPermissions('fetchUrl=blocked');
 			persistedSettingsValue = JSON.stringify({
-				permissions: { ...DEFAULT_INSTANCE_AI_PERMISSIONS, fetchUrl: 'always_allow' },
+				permissions: {
+					...DEFAULT_INSTANCE_AI_PERMISSIONS,
+					fetchUrl: 'always_allow',
+					webSearch: 'always_allow',
+				},
 			});
 			await service.loadFromDb();
 
@@ -1770,14 +1776,26 @@ describe('InstanceAiSettingsService', () => {
 		});
 
 		it('logs the pairs it ignores', async () => {
-			createServiceWithEnvironmentPermissions('fetchUrl=deny,webSearch=blocked');
+			createServiceWithEnvironmentPermissions(
+				'fetchUrl=deny,webSearch=blocked,runWorkflows=blocked',
+			);
 
 			await service.loadFromDb();
 
 			expect(logger.warn).toHaveBeenCalledWith(
-				'Ignoring N8N_INSTANCE_AI_PERMISSIONS entries without a known action and mode: fetchUrl=deny',
+				'Ignoring N8N_INSTANCE_AI_PERMISSIONS entries without a known action and mode: fetchUrl=deny, runWorkflows=blocked',
 			);
 			expect(service.getPermissions().webSearch).toBe('blocked');
+		});
+
+		it('logs nothing when every pair is valid', async () => {
+			createServiceWithEnvironmentPermissions('webSearch=blocked');
+
+			await service.loadFromDb();
+
+			expect(logger.warn).not.toHaveBeenCalledWith(
+				expect.stringContaining('N8N_INSTANCE_AI_PERMISSIONS'),
+			);
 		});
 	});
 

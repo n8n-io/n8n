@@ -15,6 +15,7 @@ function isPermissionKey(key: string): key is keyof InstanceAiPermissions {
 export function permissionKeys(
 	permissions: Partial<InstanceAiPermissions>,
 ): Array<keyof InstanceAiPermissions> {
+	// Stryker disable next-line MethodExpression: the keys are already permission keys, the filter narrows the type.
 	return Object.keys(permissions).filter(isPermissionKey);
 }
 
@@ -29,6 +30,7 @@ export function parseEnvironmentPermissions(raw: string): EnvironmentPermissions
 	for (const entry of raw.split(',')) {
 		const pair = entry.trim();
 		if (!pair) continue;
+		// Stryker disable next-line StringLiteral: split always returns a first part, the default only satisfies the type.
 		const [key = '', mode, ...rest] = pair.split('=').map((part) => part.trim());
 		const parsedMode = instanceAiPermissionModeSchema.safeParse(mode);
 		if (
