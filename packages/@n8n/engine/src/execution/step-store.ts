@@ -6,6 +6,7 @@ import type {
 	StepSlots,
 	StepStatus,
 	WaitDeclaration,
+	StepOutputSources,
 } from './execution.types';
 
 /**
@@ -25,10 +26,27 @@ export type NewStepRecord = { nodeId: string; iteration: number } & (
 	| { status: Extract<StepStatus, 'completed'>; outputs: StepSlots }
 );
 
-/**
- * Type of what running and settling a step needs of its row
- */
-export interface StepRecord {
+/** What running and settling a step needs of its row. */
+export type StepRecord = GraphStepRecord | SpawnedStepRecord;
+
+/** A step that runs a node of the workflow graph. */
+export interface GraphStepRecord extends StepRecordBase {
+	kind: 'graph';
+}
+
+/** A step that another step declared as one of its actions. */
+export interface SpawnedStepRecord extends StepRecordBase {
+	kind: 'spawned';
+	/** The step that declared the action. */
+	declaringStepId: string;
+	/** The round of the declaring step in which the step was declared. */
+	round: number;
+	/** Where the step is among the actions of its round. */
+	position: number;
+}
+
+/** The fields that every kind of step has. */
+export interface StepRecordBase {
 	id: string;
 	executionId: string;
 	nodeId: string;
@@ -36,10 +54,18 @@ export interface StepRecord {
 	status: StepStatus;
 	/** Outputs of a completed step, indexed by output slot; `null` until it completes. */
 	outputs: StepSlots | null;
+	/** Where the outputs' items came from. Only a loop node that ran states it. Otherwise `null`. */
+	outputSources: StepOutputSources | null;
 	/** The wait this step declared; `null` unless it has suspended. */
 	waitDeclaration: WaitDeclaration | null;
 	/** What resumed this step's current dispatch; `null` on a first run. */
 	resumeCause: ResumeCause | null;
+	/**
+	 * How many times the engine queued the step to run it from the start. It is 1
+	 * until `requeueStaleRunningStep` adds 1. The worker that claimed the step
+	 * passes it to each outcome write.
+	 */
+	attempt: number;
 	/** Why the step failed; absent unless it did. */
 	error?: StepError | null;
 }
@@ -72,10 +98,53 @@ export interface DueStep {
 	executionId: string;
 }
 
-/** Persistence interface for step records. */
+/** A step that is still `queued` after its `stale_after` time. */
+export interface StaleQueuedStep {
+	id: string;
+	executionId: string;
+	staleAfter: Date;
+}
+
+/** A step that is still `running` after its `stale_after` time. */
+export interface StaleRunningStep {
+	id: string;
+	staleAfter: Date;
+}
+
+/**
+ * A settled step that still has its `stale_after` time after that time: the
+ * orchestration worker did not handle its `step:settled` message.
+ */
+export interface StaleSettledStep {
+	id: string;
+	executionId: string;
+	staleAfter: Date;
+}
+
+/**
+ * Persistence interface for step records.
+ *
+ * Every transition into `queued` or `running` also records when the engine
+ * treats the step as stuck in that status (see `StalenessThresholds`).
+ *
+ * Every transition into `completed`, `failed` or `skipped` records when the
+ * engine treats the `step:settled` message of the step as lost. That time
+ * stays on the row until `acknowledgeSettledStep` clears it.
+ *
+ * Every other transition clears the time.
+ *
+ * Each outcome write of a step worker takes the `attempt` that `claimStep`
+ * returned, and changes the row only while the row has that attempt. A worker
+ * of an earlier attempt, which the engine treated as stopped, writes nothing.
+ *
+ * A method with `Graph` in its name reads or writes graph steps only. Spawned
+ * steps do not follow from the graph, so the completion count, fail-fast and
+ * planning must not see them. The filter on the kind lives in these methods,
+ * so no caller writes it. The lifecycle methods take a step of any kind.
+ */
 export interface StepStore {
 	/**
-	 * Persist new step records for one execution, batched so planning a fan-out
+	 * Persist new graph steps for one execution, batched so planning a fan-out
 	 * costs a single round trip. Returns the rows actually created.
 	 *
 	 * If a step for a given `(executionId, nodeId, iteration)` already exists, it
@@ -84,11 +153,11 @@ export interface StepStore {
 	 * the same node is a new row, not a duplicate. We return the actually created rows
 	 * so the caller knows which step creations it needs to publish.
 	 *
-	 * Creates nothing once any step in the execution has failed (serialized with
-	 * `failStep`), so a planning insert cannot land after the failure's
+	 * Creates nothing once any graph step in the execution has failed (serialized
+	 * with `failStep`), so a planning insert cannot land after the failure's
 	 * cancellation sweep and strand rows `queued` forever.
 	 */
-	createSteps(
+	createGraphSteps(
 		executionId: string,
 		records: NewStepRecord[],
 	): Promise<Array<{ id: string } & StepKey>>;
@@ -101,9 +170,9 @@ export interface StepStore {
 	 * so it returns the claimed step for at most one caller — `null` means the
 	 * claim was lost and duplicate/redelivered events are handled idempotently.
 	 *
-	 * The claim also refuses once any step in the execution has failed
+	 * The claim also refuses once any graph step in the execution has failed
 	 * (serialized with `failStep`), so fail-fast holds even for a `step:ready`
-	 * published before the failure landed.
+	 * published before the failure landed. The claimed step can be of any kind.
 	 *
 	 * Transitions are exposed one named method at a time rather than as a generic
 	 * `(from, to)` pair, so the interface can't express a transition the
@@ -113,18 +182,28 @@ export interface StepStore {
 
 	/**
 	 * Record a successful run: persist `outputs` and mark the step completed.
-	 * A compare-and-set on `running`, so it returns `false` if the caller no
-	 * longer holds the claim — the outcome and the status are written together,
-	 * so they can't be observed apart.
+	 * A compare-and-set on `running` and on `attempt`, so it returns `false` if
+	 * the caller no longer holds the claim. The outcome and the status are
+	 * written together, so they can't be observed apart. `outputSources` is what
+	 * the step states about where its items came from; `null` when it states
+	 * nothing.
 	 */
-	completeStep(id: string, outputs: StepSlots): Promise<boolean>;
+	completeStep(
+		id: string,
+		attempt: number,
+		outputs: StepSlots,
+		outputSources: StepOutputSources | null,
+	): Promise<boolean>;
 
 	/**
 	 * Record a wait: persist `wait_declaration` and move the step to `waiting`. A
-	 * compare-and-set on `running`, as `completeStep` — but `waiting` is no
-	 * outcome, so nothing plans behind the step and nothing counts it settled.
+	 * compare-and-set on `running` and on `attempt`, as `completeStep`. But
+	 * `waiting` is no outcome, so nothing plans behind the step and nothing
+	 * counts it settled. If the execution has ended, the step is cancelled
+	 * instead and the call returns `false`: nothing resumes a wait in an ended
+	 * execution.
 	 */
-	suspendStep(id: string, waitDeclaration: WaitDeclaration): Promise<boolean>;
+	suspendStep(id: string, attempt: number, waitDeclaration: WaitDeclaration): Promise<boolean>;
 
 	/**
 	 * Resume a wait: persist `resume_cause` and return the step to `queued`, from
@@ -169,8 +248,70 @@ export interface StepStore {
 	 */
 	nextWaitDeadline(): Promise<Date | null>;
 
+	/**
+	 * The steps that are `queued` and whose `stale_after` time is `at` or
+	 * earlier, oldest first, at most `limit`. A plain read: it locks no row.
+	 */
+	findStaleQueuedSteps(at: Date, limit: number): Promise<StaleQueuedStep[]>;
+
+	/**
+	 * Gives a `queued` step a new `stale_after` time. A compare-and-set on the
+	 * status and on the `staleAfter` value that the caller read, so only one of
+	 * several concurrent callers gets `true`.
+	 */
+	renewQueuedStep(id: string, staleAfter: Date): Promise<boolean>;
+
+	/**
+	 * The steps that are `running` and whose `stale_after` time is `at` or
+	 * earlier, oldest first, at most `limit`. A plain read: it locks no row.
+	 */
+	findStaleRunningSteps(at: Date, limit: number): Promise<StaleRunningStep[]>;
+
+	/**
+	 * Fail a step that no worker settled in time. As `failStep`, but the
+	 * compare-and-set also tests the `staleAfter` value that the caller read. A
+	 * step that settled, or that was claimed again, after that read is not
+	 * changed.
+	 */
+	failStaleRunningStep(id: string, staleAfter: Date, error: StepError): Promise<boolean>;
+
+	/**
+	 * Queue a step again that no worker settled in time (`running -> queued`),
+	 * and add 1 to its `attempt`. A compare-and-set on the `staleAfter` value
+	 * that the caller read, as `failStaleRunningStep`. Only for a step that is
+	 * safe to run a second time.
+	 *
+	 * Returns `false` and changes nothing when the execution has ended, because
+	 * no worker runs a step of an ended execution. The test and the write are
+	 * serialized with the write that ends the execution, so
+	 * `cancelPendingSteps` cancels a step that this call queued first.
+	 */
+	requeueStaleRunningStep(id: string, staleAfter: Date): Promise<boolean>;
+
+	/**
+	 * The steps that are `completed`, `failed` or `skipped`, and whose
+	 * `stale_after` time is `at` or earlier, oldest first, at most `limit`. A
+	 * plain read: it locks no row.
+	 */
+	findStaleSettledSteps(at: Date, limit: number): Promise<StaleSettledStep[]>;
+
+	/**
+	 * Gives a settled step a new `stale_after` time. As `renewQueuedStep`, a
+	 * compare-and-set on the `staleAfter` value that the caller read. A step that
+	 * `acknowledgeSettledStep` cleared after that read is not changed.
+	 */
+	renewSettledStep(id: string, staleAfter: Date): Promise<boolean>;
+
+	/**
+	 * Clears the `stale_after` time of a settled step. The orchestration worker
+	 * calls this after it handled the `step:settled` message of the step, so
+	 * `findStaleSettledSteps` does not return the step. A second call changes
+	 * nothing.
+	 */
+	acknowledgeSettledStep(id: string): Promise<void>;
+
 	/** Record a failed run: persist `error` and mark the step failed. As `completeStep`. */
-	failStep(id: string, error: StepError): Promise<boolean>;
+	failStep(id: string, attempt: number, error: StepError): Promise<boolean>;
 
 	/**
 	 * Fail a step that waits on a sub-execution the engine could not start. As
@@ -182,9 +323,9 @@ export interface StepStore {
 	/**
 	 * Settle a claimed step that will not run, because its execution ended
 	 * between the claim and the run. As `completeStep`, a compare-and-set on
-	 * `running`, so a worker that lost the claim writes nothing.
+	 * `running` and on `attempt`, so a worker that lost the claim writes nothing.
 	 */
-	cancelStep(id: string): Promise<boolean>;
+	cancelStep(id: string, attempt: number): Promise<boolean>;
 
 	/**
 	 * Cancel every pending step of the execution (`-> cancelled`). A pending step
@@ -203,71 +344,81 @@ export interface StepStore {
 	cancelPendingSteps(executionId: string): Promise<void>;
 
 	/**
-	 * Step rows of the given keys within an execution, keyed by `stepKeyId`. A
-	 * key with no row yet is absent from the result — absence always means
-	 * "not planned yet", never "forgotten".
+	 * Graph step rows of the given keys within an execution, keyed by
+	 * `stepKeyId`. A key with no row yet is absent from the result — absence
+	 * always means "not planned yet", never "forgotten".
 	 *
 	 * Full rows, outputs included — for gathering a ready step's inputs from its
-	 * direct predecessors. Planning reads `loadStepSummariesByKeys` instead.
+	 * direct predecessors. Planning reads `loadGraphStepSummariesByKeys` instead.
 	 */
-	loadStepsByKeys(executionId: string, keys: StepKey[]): Promise<Record<StepKeyId, StepRecord>>;
+	loadGraphStepsByKeys(
+		executionId: string,
+		keys: StepKey[],
+	): Promise<Record<StepKeyId, GraphStepRecord>>;
 
 	/**
-	 * Planning view of the given keys' rows, keyed by `stepKeyId`; absent as in
-	 * `loadStepsByKeys`. The per-slot booleans are computed in the database, so
-	 * planning never pulls the potentially large outputs over the wire.
+	 * Planning view of the given keys' graph step rows, keyed by `stepKeyId`;
+	 * absent as in `loadGraphStepsByKeys`. The per-slot booleans are computed in
+	 * the database, so planning never pulls the potentially large outputs over
+	 * the wire.
 	 */
-	loadStepSummariesByKeys(
+	loadGraphStepSummariesByKeys(
 		executionId: string,
 		keys: StepKey[],
 	): Promise<Record<StepKeyId, StepSummary>>;
 
 	/**
-	 * Planning view of each named node's highest-iteration row, keyed by node id,
-	 * omitting the nodes with no row. For a batch node this is the row that says
-	 * whether its loop has ended.
+	 * Planning view of each named node's highest-iteration graph step row, keyed
+	 * by node id, omitting the nodes with no row. For a batch node this is the
+	 * row that says whether its loop has ended.
 	 *
 	 * One query for every node asked about, since a settlement can span several
-	 * loops. The row ending a loop holds everything that loop accumulated, so this
-	 * returns the same slim view as `loadStepSummariesByKeys`, not the whole row.
+	 * loops. The row ending a loop holds everything that loop accumulated, so
+	 * this returns the same slim view as `loadGraphStepSummariesByKeys`, not the
+	 * whole row.
 	 */
-	loadLatestStepSummaries(
+	loadLatestGraphStepSummaries(
 		executionId: string,
 		nodeIds: string[],
 	): Promise<Record<string, StepSummary>>;
 
 	/**
-	 * Every step of the execution, at every iteration.
+	 * Every graph step of the execution, at every iteration.
 	 *
 	 * For the v1 shim, which resolves expressions against whatever the execution
 	 * has produced so far and cannot know in advance which steps a given
 	 * expression names. TODO(CAT-3017): load selectively instead.
 	 */
-	loadAllSteps(executionId: string): Promise<StepRecord[]>;
+	loadAllGraphSteps(executionId: string): Promise<GraphStepRecord[]>;
 
-	/** The steps of the given nodes, every pass of each, with their outputs. */
-	loadStepsByNodeIds(executionId: string, nodeIds: string[]): Promise<StepRecord[]>;
+	/** The graph steps of the given nodes, every pass of each, with their outputs. */
+	loadGraphStepsByNodeIds(executionId: string, nodeIds: string[]): Promise<GraphStepRecord[]>;
 
 	/**
-	 * Every step of the execution in the `waiting` status, with its wait
-	 * declaration, whatever that declaration says. The caller decides which
+	 * Every step of the execution in the `waiting` status, of any kind, with its
+	 * wait declaration, whatever that declaration says. The caller decides which
 	 * waits it can act on.
 	 */
 	loadWaitingSteps(executionId: string): Promise<StepRecord[]>;
 
 	/**
-	 * How many of the execution's steps have settled (completed, failed,
-	 * skipped, or cancelled). Rows are unique per `(node, iteration)`, only exist
-	 * for reachable nodes, and never unsettle, so comparing this against the
-	 * number of rows the execution owes answers "has everything settled?" exactly.
-	 * A loop makes that number more than the node count, so the comparison runs
-	 * against `expectedSettledRows` rather than against the graph.
+	 * How many of the execution's graph steps have settled (completed, failed,
+	 * skipped, or cancelled). Graph rows are unique per `(node, iteration)`, only
+	 * exist for reachable nodes, and never unsettle, so comparing this against
+	 * the number of rows the execution owes answers "has everything settled?"
+	 * exactly. A loop makes that number more than the node count, so the
+	 * comparison runs against `expectedSettledRows` rather than against the
+	 * graph.
 	 */
-	countSettledSteps(executionId: string): Promise<number>;
+	countSettledGraphSteps(executionId: string): Promise<number>;
 
-	/** Whether any of the execution's steps failed. */
-	hasFailedSteps(executionId: string): Promise<boolean>;
+	/** Whether any of the execution's graph steps failed. */
+	hasFailedGraphSteps(executionId: string): Promise<boolean>;
 
-	/** The execution's failed steps, by node and then by pass. */
-	loadFailedSteps(executionId: string): Promise<StepRecord[]>;
+	/**
+	 * The execution's failed graph steps by settle time, the first to settle
+	 * first. The read path and the error workflow report the first one as the
+	 * failure of the execution.
+	 */
+	loadFailedGraphSteps(executionId: string): Promise<GraphStepRecord[]>;
 }

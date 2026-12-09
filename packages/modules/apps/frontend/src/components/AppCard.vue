@@ -27,7 +27,7 @@ const appRoute = computed(() => ({
 	<RouterLink :to="appRoute" :class="$style.link" data-test-id="app-card-link">
 		<N8nCard :class="$style.card" data-test-id="app-card">
 			<template #prepend>
-				<N8nIcon icon="layout-template" size="large" />
+				<N8nIcon icon="app-window" size="large" />
 			</template>
 			<template #header>
 				<N8nText tag="h2" bold :class="$style.heading" data-test-id="app-card-name">
@@ -36,8 +36,6 @@ const appRoute = computed(() => ({
 			</template>
 			<div :class="$style.description">
 				<span>{{ app.namespace }}</span>
-				<span>|</span>
-				<span>{{ i18n.baseText(`apps.card.visibility.${app.visibility}`) }}</span>
 				<span>|</span>
 				<span>
 					{{ i18n.baseText('apps.card.updated') }}

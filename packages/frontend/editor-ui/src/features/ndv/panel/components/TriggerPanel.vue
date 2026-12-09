@@ -3,11 +3,11 @@ import { computed, ref } from 'vue';
 import { computedAsync } from '@vueuse/core';
 import {
 	CHAT_TRIGGER_NODE_TYPE,
-	VIEWS,
 	WEBHOOK_NODE_TYPE,
 	WORKFLOW_SETTINGS_MODAL_KEY,
 	FORM_TRIGGER_NODE_TYPE,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { INodeUi } from '@/Interface';
 import type { INodeTypeDescription } from 'n8n-workflow';
 import { getTriggerNodeServiceName } from '@/app/utils/nodeTypesUtils';
@@ -29,7 +29,6 @@ import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store
 
 import {
 	N8nButton,
-	N8nHeading,
 	N8nInfoAccordion,
 	N8nLink,
 	N8nPulse,
@@ -462,14 +461,14 @@ const onNodeExecute = () => {
 				:data-ndv-pane-min="isWebhookNode ? undefined : ''"
 			>
 				<div v-if="isActivelyPolling" class="mb-xl">
-					<N8nSpinner type="ring" />
+					<N8nSpinner type="brand" size="xxlarge" />
 				</div>
 
 				<div :class="$style.action">
 					<div data-test-id="trigger-header" :class="$style.header">
-						<N8nHeading v-if="header" tag="h1" bold>
+						<N8nText v-if="header" tag="h1" bold step="md">
 							{{ header }}
-						</N8nHeading>
+						</N8nText>
 						<N8nText v-if="subheader">
 							<span v-text="subheader" />
 						</N8nText>

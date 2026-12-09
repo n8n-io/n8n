@@ -1,5 +1,6 @@
 import type {
 	CredentialTypeAvailability,
+	N8nEnvFeatFlags,
 	NodeTypeAvailability,
 	SubWorkflowPolicyCheckResponse,
 } from '@n8n/api-types';
@@ -46,6 +47,7 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 		const requestedProjectId = ref<string | null>(null);
 		const isLoading = ref(false);
 		let latestRequest = 0;
+		let pendingLoad: Promise<void> | null = null;
 
 		/**
 		 * Keyed by parent and sub-workflow, because the answer depends on whether the parent may
@@ -61,14 +63,27 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 			() => settingsStore.isModuleActive(TYPE_AVAILABILITY_POLICIES_MODULE_ID) ?? false,
 		);
 
+		/**
+		 * Hides only the project policy pages. Project policies that exist still apply. Reads the flag
+		 * as `useEnvFeatureFlag` does, which a module cannot import from the editor.
+		 */
+		const isProjectPoliciesEnabled = computed(() => {
+			const flag =
+				settingsStore.settings.envFeatureFlags?.N8N_ENV_FEAT_PROJECT_POLICIES ??
+				(import.meta.env as N8nEnvFeatFlags).N8N_ENV_FEAT_PROJECT_POLICIES;
+			return isEnabled.value && flag !== 'false' && !!flag;
+		});
+
 		async function fetchForProject(projectId: string): Promise<void> {
 			if (!isEnabled.value) return;
+			if (pendingLoad && requestedProjectId.value === projectId) return await pendingLoad;
 
 			requestedProjectId.value = projectId;
 			latestRequest++;
 
 			if (projectId === loadedProjectId.value) {
 				isLoading.value = false;
+				pendingLoad = null;
 				return;
 			}
 
@@ -88,6 +103,14 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 		 * neither is.
 		 */
 		async function load(projectId: string): Promise<void> {
+			const promise = runLoad(projectId).finally(() => {
+				if (pendingLoad === promise) pendingLoad = null;
+			});
+			pendingLoad = promise;
+			await promise;
+		}
+
+		async function runLoad(projectId: string): Promise<void> {
 			const request = ++latestRequest;
 			isLoading.value = true;
 			try {
@@ -205,6 +228,7 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 
 		return {
 			isEnabled,
+			isProjectPoliciesEnabled,
 			isLoading,
 			loadedProjectId,
 			requestedProjectId,

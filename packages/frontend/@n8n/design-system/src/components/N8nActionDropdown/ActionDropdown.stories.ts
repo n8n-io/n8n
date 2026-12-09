@@ -23,6 +23,9 @@ const meta = {
 			control: 'select',
 			options: ['xsmall', 'small', 'medium', 'large', 'xlarge'],
 		},
+		ariaLabel: {
+			control: 'text',
+		},
 		trigger: {
 			control: 'select',
 			options: ['click', 'hover'],
@@ -133,5 +136,25 @@ export const Disabled: Story = {
 	args: {
 		items: basicItems,
 		disabled: true,
+	},
+};
+
+export const WithTrailingIcon: Story = {
+	render: (args) => ({
+		components: { N8nActionDropdown },
+		setup() {
+			return { args, onSelect: action('select') };
+		},
+		template: `
+			<N8nActionDropdown v-bind="args" @select="onSelect" />
+		`,
+	}),
+	args: {
+		items: [
+			{ id: 'viewDocs', label: 'View docs', trailingIcon: 'external-link' },
+			{ id: 'uninstall', label: 'Uninstall', variant: 'destructive' },
+		] as Array<ActionDropdownItem<string>>,
+		ariaLabel: 'Package actions',
+		placement: 'bottom-end',
 	},
 };

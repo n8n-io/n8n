@@ -91,6 +91,518 @@ export function parseFilters(input) {
 	return filters;
 }
 
+// --- Declarative policy YAML parser & evaluator ---
+
+const VALID_TOP_KEYS = new Set(['defaults', 'groups', 'filters']);
+const VALID_DEFAULT_KEYS = new Set(['on', 'forks', 'drafts', 'repo']);
+const VALID_FILTER_KEYS = new Set([
+	'on',
+	'forks',
+	'drafts',
+	'repo',
+	'force_label',
+	'any_of',
+	'paths',
+]);
+const VALID_EVENTS = new Set([
+	'pull_request',
+	'pull_request_target',
+	'pull_request_review',
+	'merge_group',
+	'push',
+	'workflow_dispatch',
+	'schedule',
+	'issue_comment',
+	'workflow_call',
+	'workflow_run',
+]);
+
+function stripInlineComment(text) {
+	let quote = null;
+	for (let i = 0; i < text.length; i++) {
+		const ch = text[i];
+		if (quote) {
+			if (ch === '\\' && quote === '"') {
+				i++;
+				continue;
+			}
+			if (ch === quote) quote = null;
+		} else if (ch === "'" || ch === '"') {
+			quote = ch;
+		} else if (ch === '#' && (i === 0 || /\s/.test(text[i - 1]))) {
+			return text.slice(0, i).trimEnd();
+		}
+	}
+	return text.trimEnd();
+}
+
+function unquoteScalar(raw) {
+	const trimmed = raw.trim();
+	if (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2) {
+		return trimmed.slice(1, -1).replaceAll("''", "'");
+	}
+	if (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) {
+		return trimmed.slice(1, -1).replace(/\\(["\\])/g, '$1');
+	}
+	return trimmed;
+}
+
+function splitInlineList(inner) {
+	const items = [];
+	let current = '';
+	let quote = null;
+	for (let i = 0; i < inner.length; i++) {
+		const ch = inner[i];
+		if (quote) {
+			if (ch === '\\' && quote === '"' && i + 1 < inner.length) {
+				current += ch + inner[++i];
+				continue;
+			}
+			if (ch === quote) quote = null;
+			current += ch;
+		} else if (ch === "'" || ch === '"') {
+			quote = ch;
+			current += ch;
+		} else if (ch === ',') {
+			items.push(current);
+			current = '';
+		} else {
+			current += ch;
+		}
+	}
+	if (quote) {
+		throw new Error(`Unterminated quoted string in inline list: "${inner}"`);
+	}
+	items.push(current);
+	// Allow trailing comma (valid YAML flow sequence), reject empty middle items
+	if (items.length > 0 && items[items.length - 1].trim() === '') {
+		items.pop();
+	}
+	return items.map((item) => {
+		const trimmed = item.trim();
+		if (!trimmed) throw new Error(`Empty item in inline list: "[${inner}]"`);
+		return unquoteScalar(trimmed);
+	});
+}
+
+function parseScalarOrInlineList(raw, context) {
+	const value = raw.trim();
+	if (value === 'true') return true;
+	if (value === 'false') return false;
+	if (value === 'null' || value === '~') return null;
+	if (value.startsWith('[')) {
+		if (!value.endsWith(']')) {
+			throw new Error(`Unterminated inline list in ${context}: "${value}"`);
+		}
+		const inner = value.slice(1, -1).trim();
+		if (!inner) return [];
+		return splitInlineList(inner);
+	}
+	return unquoteScalar(value);
+}
+
+/**
+ * Parse a restricted, strictly validated policy YAML document:
+ *   defaults: { on, forks, drafts, repo }
+ *   groups:   { <name>: [glob, ...] }
+ *   filters:  { <name>: { on, forks, drafts, repo, force_label, any_of, paths } }
+ */
+export function parseSimplePolicyYaml(input) {
+	const doc = {};
+	const lines = input.split('\n');
+
+	let section = null;
+	let entryName = null;
+	let entryIndent = -1;
+	let fieldName = null;
+	let fieldIndent = -1;
+	let expectsBlockList = false;
+
+	for (let idx = 0; idx < lines.length; idx++) {
+		const cleaned = stripInlineComment(lines[idx]);
+		if (!cleaned.trim()) continue;
+
+		const indent = cleaned.length - cleaned.trimStart().length;
+		const trimmed = cleaned.trim();
+
+		// Top-level section (indent 0)
+		if (indent === 0) {
+			const match = trimmed.match(/^([a-zA-Z0-9_-]+):\s*(.*)$/);
+			if (!match) throw new Error(`Line ${idx + 1}: malformed top-level entry "${trimmed}"`);
+			const [, key, rest] = match;
+			if (!VALID_TOP_KEYS.has(key)) {
+				throw new Error(`Line ${idx + 1}: unknown top-level key "${key}"`);
+			}
+			if (rest) throw new Error(`Line ${idx + 1}: "${key}" must be a block mapping`);
+			if (doc[key]) throw new Error(`Line ${idx + 1}: duplicate top-level key "${key}"`);
+			doc[key] = {};
+			section = key;
+			entryName = null;
+			entryIndent = -1;
+			fieldName = null;
+			fieldIndent = -1;
+			expectsBlockList = false;
+			continue;
+		}
+
+		if (!section) {
+			throw new Error(`Line ${idx + 1}: unexpected indented content before top-level key`);
+		}
+
+		if (section === 'defaults') {
+			if (expectsBlockList && fieldName && indent >= fieldIndent && trimmed.startsWith('- ')) {
+				doc.defaults[fieldName].push(unquoteScalar(trimmed.slice(2)));
+				continue;
+			}
+			if (entryIndent === -1) entryIndent = indent;
+			if (indent !== entryIndent) {
+				throw new Error(`Line ${idx + 1}: inconsistent indentation in defaults at "${trimmed}"`);
+			}
+			const match = trimmed.match(/^([a-zA-Z0-9_-]+):\s*(.*)$/);
+			if (!match) throw new Error(`Line ${idx + 1}: malformed defaults entry "${trimmed}"`);
+			const [, key, rest] = match;
+			if (!VALID_DEFAULT_KEYS.has(key)) {
+				throw new Error(`Line ${idx + 1}: unknown defaults key "${key}"`);
+			}
+			if (Object.hasOwn(doc.defaults, key)) {
+				throw new Error(`Line ${idx + 1}: duplicate defaults key "${key}"`);
+			}
+			fieldName = key;
+			fieldIndent = indent;
+			if (rest) {
+				doc.defaults[key] = parseScalarOrInlineList(rest, `defaults.${key}`);
+				expectsBlockList = false;
+			} else {
+				doc.defaults[key] = [];
+				expectsBlockList = true;
+			}
+			continue;
+		}
+
+		if (section === 'groups') {
+			if (expectsBlockList && entryName && indent >= entryIndent && trimmed.startsWith('- ')) {
+				doc.groups[entryName].push(unquoteScalar(trimmed.slice(2)));
+				continue;
+			}
+			if (entryIndent === -1) entryIndent = indent;
+			if (indent !== entryIndent) {
+				throw new Error(`Line ${idx + 1}: inconsistent indentation in groups at "${trimmed}"`);
+			}
+			const match = trimmed.match(/^([a-zA-Z0-9_-]+):\s*(.*)$/);
+			if (!match) throw new Error(`Line ${idx + 1}: malformed groups entry "${trimmed}"`);
+			const [, name, rest] = match;
+			if (Object.hasOwn(doc.groups, name)) {
+				throw new Error(`Line ${idx + 1}: duplicate group "${name}"`);
+			}
+			entryName = name;
+			if (rest) {
+				const parsed = parseScalarOrInlineList(rest, `groups.${name}`);
+				if (!Array.isArray(parsed)) {
+					throw new Error(`Line ${idx + 1}: group "${name}" must be a list of patterns`);
+				}
+				doc.groups[name] = parsed;
+				expectsBlockList = false;
+			} else {
+				doc.groups[name] = [];
+				expectsBlockList = true;
+			}
+			continue;
+		}
+
+		// section === 'filters'
+		if (expectsBlockList && fieldName && indent >= fieldIndent && trimmed.startsWith('- ')) {
+			doc.filters[entryName][fieldName].push(unquoteScalar(trimmed.slice(2)));
+			continue;
+		}
+
+		if (entryIndent === -1 || indent === entryIndent) {
+			const match = trimmed.match(/^([a-zA-Z0-9_-]+):\s*(.*)$/);
+			if (!match) throw new Error(`Line ${idx + 1}: malformed filter name "${trimmed}"`);
+			const [, name, rest] = match;
+			if (rest) throw new Error(`Line ${idx + 1}: filter "${name}" must be a block mapping`);
+			if (Object.hasOwn(doc.filters, name)) {
+				throw new Error(`Line ${idx + 1}: duplicate filter "${name}"`);
+			}
+			entryName = name;
+			entryIndent = indent;
+			fieldName = null;
+			fieldIndent = -1;
+			expectsBlockList = false;
+			doc.filters[name] = {};
+			continue;
+		}
+
+		if (indent > entryIndent && entryName) {
+			const match = trimmed.match(/^([a-zA-Z0-9_-]+):\s*(.*)$/);
+			if (!match) {
+				throw new Error(
+					`Line ${idx + 1}: malformed filter field under "${entryName}": "${trimmed}"`,
+				);
+			}
+			const [, key, rest] = match;
+			if (!VALID_FILTER_KEYS.has(key)) {
+				throw new Error(`Line ${idx + 1}: unknown key "${key}" in filter "${entryName}"`);
+			}
+			if (Object.hasOwn(doc.filters[entryName], key)) {
+				throw new Error(`Line ${idx + 1}: duplicate key "${key}" in filter "${entryName}"`);
+			}
+			fieldName = key;
+			fieldIndent = indent;
+			if (rest) {
+				doc.filters[entryName][key] = parseScalarOrInlineList(rest, `filters.${entryName}.${key}`);
+				expectsBlockList = false;
+			} else {
+				doc.filters[entryName][key] = [];
+				expectsBlockList = true;
+			}
+			continue;
+		}
+
+		throw new Error(`Line ${idx + 1}: unexpected indentation at "${trimmed}"`);
+	}
+
+	return doc;
+}
+
+function normalizeStringList(value, context) {
+	if (value === undefined || value === null) return undefined;
+	const list = Array.isArray(value) ? value : [value];
+	for (const item of list) {
+		if (typeof item !== 'string' || !item) {
+			throw new Error(`${context} must contain non-empty strings`);
+		}
+	}
+	return list;
+}
+
+function validateEvents(events, context) {
+	if (!events) return undefined;
+	if (events.length === 0) throw new Error(`${context} must list at least one event`);
+	for (const ev of events) {
+		if (!VALID_EVENTS.has(ev)) {
+			throw new Error(`Unknown event "${ev}" in ${context}`);
+		}
+	}
+	return events;
+}
+
+function validateBoolean(value, context) {
+	if (value === undefined) return undefined;
+	if (typeof value !== 'boolean') {
+		throw new Error(`${context} must be a boolean (got ${JSON.stringify(value)})`);
+	}
+	return value;
+}
+
+function expandPathPatterns(patterns, groups, context, stack = new Set()) {
+	const expanded = [];
+	for (const pat of patterns) {
+		if (pat.startsWith('@')) {
+			const groupName = pat.slice(1);
+			if (!groups.has(groupName)) {
+				throw new Error(`Unknown group "${pat}" referenced in ${context}`);
+			}
+			if (stack.has(groupName)) {
+				throw new Error(`Circular group reference "${pat}" in ${context}`);
+			}
+			const nextStack = new Set(stack);
+			nextStack.add(groupName);
+			expanded.push(
+				...expandPathPatterns(groups.get(groupName), groups, `groups.${groupName}`, nextStack),
+			);
+		} else {
+			expanded.push(pat);
+		}
+	}
+	return expanded;
+}
+
+function topoSortFilters(filters) {
+	const state = new Map(); // 0/undefined = unvisited, 1 = visiting, 2 = visited
+	const order = [];
+
+	function visit(name, trail) {
+		const s = state.get(name);
+		if (s === 2) return;
+		if (s === 1) {
+			throw new Error(`Circular any_of dependency: ${[...trail, name].join(' -> ')}`);
+		}
+		state.set(name, 1);
+		const filter = filters.get(name);
+		for (const dep of filter.anyOf) {
+			if (!filters.has(dep)) {
+				throw new Error(`Filter "${name}" references unknown filter "${dep}" in any_of`);
+			}
+			visit(dep, [...trail, name]);
+		}
+		state.set(name, 2);
+		order.push(name);
+	}
+
+	for (const name of filters.keys()) {
+		visit(name, []);
+	}
+	return order;
+}
+
+/**
+ * Parse and strictly validate a declarative policy config.
+ * Returns normalized `{ defaults, groups, filters, evaluationOrder }`.
+ */
+export function parsePolicyConfig(input) {
+	const raw = parseSimplePolicyYaml(input);
+	if (!raw.filters || Object.keys(raw.filters).length === 0) {
+		throw new Error('Policy config must define at least one entry under "filters:"');
+	}
+
+	const rawDefaults = raw.defaults ?? {};
+	const defaults = {
+		on: validateEvents(normalizeStringList(rawDefaults.on, 'defaults.on'), 'defaults.on'),
+		forks: validateBoolean(rawDefaults.forks, 'defaults.forks'),
+		drafts: validateBoolean(rawDefaults.drafts, 'defaults.drafts'),
+		repo:
+			rawDefaults.repo === undefined || rawDefaults.repo === null || rawDefaults.repo === '*'
+				? undefined
+				: String(rawDefaults.repo),
+	};
+
+	const groups = new Map();
+	for (const [name, patterns] of Object.entries(raw.groups ?? {})) {
+		const list = normalizeStringList(patterns, `groups.${name}`);
+		if (!list || list.length === 0) {
+			throw new Error(`Group "${name}" has no patterns`);
+		}
+		groups.set(name, list);
+	}
+
+	const filters = new Map();
+	for (const [name, spec] of Object.entries(raw.filters)) {
+		const on = validateEvents(
+			normalizeStringList(spec.on, `filters.${name}.on`),
+			`filters.${name}.on`,
+		);
+		const forks = validateBoolean(spec.forks, `filters.${name}.forks`);
+		const drafts = validateBoolean(spec.drafts, `filters.${name}.drafts`);
+		const repo =
+			spec.repo === undefined
+				? defaults.repo
+				: spec.repo === null || spec.repo === '*'
+					? undefined
+					: String(spec.repo);
+		const forceLabels = normalizeStringList(spec.force_label, `filters.${name}.force_label`) ?? [];
+		const anyOf = normalizeStringList(spec.any_of, `filters.${name}.any_of`) ?? [];
+		const rawPaths = normalizeStringList(spec.paths, `filters.${name}.paths`) ?? [];
+		const paths = expandPathPatterns(rawPaths, groups, `filters.${name}.paths`);
+
+		if (paths.length === 0 && anyOf.length === 0) {
+			throw new Error(`Filter "${name}" must define "paths" or "any_of"`);
+		}
+
+		filters.set(name, {
+			on: on ?? defaults.on ?? ['pull_request'],
+			forks: forks ?? defaults.forks ?? false,
+			drafts: drafts ?? defaults.drafts ?? true,
+			repo,
+			forceLabels,
+			anyOf,
+			paths,
+		});
+	}
+
+	const evaluationOrder = topoSortFilters(filters);
+	return { defaults, groups, filters, evaluationOrder };
+}
+
+/**
+ * Read workflow execution context from GitHub Actions environment variables.
+ */
+export function readPolicyContext(env = process.env) {
+	let labels = [];
+	if (env.INPUT_PR_LABELS) {
+		try {
+			const parsed = JSON.parse(env.INPUT_PR_LABELS);
+			if (Array.isArray(parsed)) {
+				labels = parsed.filter((l) => typeof l === 'string');
+			}
+		} catch {
+			labels = [];
+		}
+	}
+	return {
+		eventName: env.INPUT_EVENT_NAME || env.GITHUB_EVENT_NAME || '',
+		repository: env.INPUT_REPOSITORY || env.GITHUB_REPOSITORY || '',
+		isFork: env.INPUT_IS_FORK === 'true',
+		isDraft: env.INPUT_IS_DRAFT === 'true',
+		labels,
+	};
+}
+
+/**
+ * Evaluate a parsed policy config against changed files and workflow context.
+ * Returns `{ results, reasons }` where `results` maps filter name → boolean.
+ */
+export function evaluatePolicy(config, changedFiles, context = {}) {
+	const eventName = context.eventName ?? '';
+	const repository = context.repository ?? '';
+	const isFork = context.isFork === true;
+	const isDraft = context.isDraft === true;
+	const labelSet = new Set(context.labels ?? []);
+
+	const results = {};
+	const reasons = {};
+
+	for (const name of config.evaluationOrder) {
+		const rule = config.filters.get(name);
+
+		if (rule.on && !rule.on.includes(eventName)) {
+			results[name] = false;
+			reasons[name] = `event=${eventName || '(empty)'} not in [${rule.on.join(', ')}]`;
+			continue;
+		}
+		if (rule.repo && repository !== rule.repo) {
+			results[name] = false;
+			reasons[name] = `repo=${repository || '(empty)'} != ${rule.repo}`;
+			continue;
+		}
+		if (!rule.forks && isFork) {
+			results[name] = false;
+			reasons[name] = 'fork blocked';
+			continue;
+		}
+
+		const matchedLabel = rule.forceLabels.find((label) => labelSet.has(label));
+		if (matchedLabel) {
+			results[name] = true;
+			reasons[name] = `force_label=${matchedLabel}`;
+			continue;
+		}
+
+		if (!rule.drafts && isDraft) {
+			results[name] = false;
+			reasons[name] = 'draft skipped';
+			continue;
+		}
+
+		const matchedDep = rule.anyOf.find((dep) => results[dep] === true);
+		if (matchedDep) {
+			results[name] = true;
+			reasons[name] = `any_of=${matchedDep}`;
+			continue;
+		}
+
+		if (rule.paths.length > 0 && evaluateFilter(changedFiles, rule.paths)) {
+			results[name] = true;
+			reasons[name] = 'paths matched';
+			continue;
+		}
+
+		results[name] = false;
+		reasons[name] = 'no match';
+	}
+
+	return { results, reasons };
+}
+
 // --- Git operations ---
 
 const SAFE_REF = /^[a-zA-Z0-9_./-]+$/;
@@ -240,6 +752,51 @@ export function getMergeBase(headRef = 'HEAD') {
 	return execSync(`git merge-base FETCH_HEAD ${headRef}`, { encoding: 'utf-8' }).trim();
 }
 
+function gitLines(command) {
+	return execSync(command, { encoding: 'utf-8' })
+		.split('\n')
+		.map((f) => f.trim())
+		.filter(Boolean);
+}
+
+function isAncestor(ancestor, ref) {
+	try {
+		execSync(`git merge-base --is-ancestor ${ancestor} ${ref}`, { stdio: 'pipe' });
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Files changed since `lastGreenSha`, a PR commit that already passed CI.
+ *
+ * Returns `{ reason }` when the delta is not safe to test alone. Then the
+ * caller tests the whole PR. Call it after getChangedFiles, which leaves the
+ * base branch in FETCH_HEAD.
+ */
+export function getIncrementalChanges(lastGreenSha, headRef = 'HEAD') {
+	if (!/^[0-9a-f]{40}$/.test(lastGreenSha)) return { reason: 'not a full commit SHA' };
+	if (!hasCommit(lastGreenSha)) return { reason: 'commit is not in the checkout' };
+	if (!isAncestor(lastGreenSha, headRef)) {
+		return { reason: 'commit is not an ancestor of the head' };
+	}
+	// A merge brings in base-branch changes that the base branch already tested.
+	if (gitLines(`git rev-list --merges ${lastGreenSha}..${headRef}`).length > 0) {
+		return { reason: 'new commits include a merge' };
+	}
+	// For example, the PR now targets another branch.
+	if (getMergeBase(lastGreenSha) !== getMergeBase(headRef)) {
+		return { reason: 'merge base changed' };
+	}
+	return {
+		changedFiles: gitLines(`git diff --name-only --no-renames ${lastGreenSha} ${headRef}`),
+		addedFiles: gitLines(
+			`git diff --name-only --no-renames --diff-filter=A ${lastGreenSha} ${headRef}`,
+		),
+	};
+}
+
 // --- Filter evaluation ---
 
 /**
@@ -304,34 +861,71 @@ export function formatChangedFilesOutput(
 
 export function runFilter() {
 	const filtersInput = process.env.INPUT_FILTERS;
+	const configPath = process.env.INPUT_CONFIG;
 	const baseRef = process.env.INPUT_BASE_REF;
 
-	if (!filtersInput) {
-		throw new Error('INPUT_FILTERS is required in filter mode');
+	if (!filtersInput && !configPath) {
+		throw new Error('Either INPUT_FILTERS or INPUT_CONFIG is required in filter mode');
+	}
+	if (filtersInput && configPath) {
+		throw new Error('Specify either INPUT_FILTERS or INPUT_CONFIG, not both');
 	}
 	if (!baseRef) {
 		throw new Error('INPUT_BASE_REF is required in filter mode');
 	}
 
-	const filters = parseFilters(filtersInput);
+	const policyConfig = configPath ? parsePolicyConfig(readFileSync(configPath, 'utf-8')) : null;
+	const legacyFilters = configPath ? null : parseFilters(filtersInput);
+
 	const headRef = resolveHeadRef();
-	const changedFiles = getChangedFiles(baseRef, headRef);
-	const addedFiles = getAddedFiles(baseRef, headRef);
+	let changedFiles = getChangedFiles(baseRef, headRef);
+	let addedFiles = getAddedFiles(baseRef, headRef);
 	const mergeBase = getMergeBase(headRef);
+	let diffBase = mergeBase;
+	let isIncremental = false;
 
 	console.log(`Diffing ${headRef} against ${baseRef}`);
 	console.log(`Merge base: ${mergeBase}`);
+
+	const lastGreenSha = process.env.INPUT_INCREMENTAL_BASE;
+	if (lastGreenSha) {
+		const incremental = getIncrementalChanges(lastGreenSha, headRef);
+		if (incremental.reason) {
+			console.log(
+				`Testing the whole PR, not the changes since ${lastGreenSha}: ${incremental.reason}`,
+			);
+		} else {
+			console.log(`Testing only the changes since ${lastGreenSha}, which passed CI`);
+			changedFiles = incremental.changedFiles;
+			addedFiles = incremental.addedFiles;
+			diffBase = lastGreenSha;
+			isIncremental = true;
+		}
+	}
 	console.log(`Changed files (${changedFiles.length}):`);
 	for (const f of changedFiles) {
 		console.log(`  ${f}`);
 	}
 
-	const results = {};
+	let results;
 
-	for (const [name, patterns] of filters) {
-		const matched = evaluateFilter(changedFiles, patterns);
-		results[name] = matched;
-		console.log(`Filter "${name}": ${matched}`);
+	if (policyConfig) {
+		const context = readPolicyContext();
+		console.log(
+			`Policy context: event=${context.eventName || '(unset)'} repo=${context.repository || '(unset)'} fork=${context.isFork} draft=${context.isDraft} labels=[${context.labels.join(', ')}]`,
+		);
+		const evaluated = evaluatePolicy(policyConfig, changedFiles, context);
+		results = evaluated.results;
+		for (const name of policyConfig.filters.keys()) {
+			console.log(`Filter "${name}": ${results[name]} (${evaluated.reasons[name]})`);
+		}
+	} else {
+		results = {};
+		for (const [name, patterns] of legacyFilters) {
+			const matched = evaluateFilter(changedFiles, patterns);
+			results[name] = matched;
+			console.log(`Filter "${name}": ${matched}`);
+		}
 	}
 
 	setOutput('results', JSON.stringify(results));
@@ -339,6 +933,8 @@ export function runFilter() {
 	setOutput('added-files', formatChangedFilesOutput(addedFiles));
 	setOutput('base-ref', baseRef);
 	setOutput('merge-base', mergeBase);
+	setOutput('diff-base', diffBase);
+	setOutput('incremental', String(isIncremental));
 }
 
 // --- Mode: validate ---

@@ -1,19 +1,11 @@
 import { getMcpInstructions } from '../tools/workflow-builder/mcp-instructions';
 
 describe('getMcpInstructions', () => {
-	test.each([true, false, undefined])(
-		'gates credential description guidance when the flag is %s',
-		(credentialDescriptionsEnabled) => {
-			const instructions = getMcpInstructions({
-				isBuilderEnabled: true,
-				credentialDescriptionsEnabled,
-			});
-			expect(instructions).toContain('list_credentials');
-			expect(instructions.includes('pick by description')).toBe(
-				credentialDescriptionsEnabled === true,
-			);
-		},
-	);
+	test('includes credential description guidance when builder is enabled', () => {
+		const instructions = getMcpInstructions({ isBuilderEnabled: true });
+		expect(instructions).toContain('list_credentials');
+		expect(instructions).toContain('pick by description');
+	});
 
 	test('returns intro-only string when builder is disabled', () => {
 		const instructions = getMcpInstructions({ isBuilderEnabled: false });
@@ -48,13 +40,13 @@ describe('getMcpInstructions', () => {
 	});
 
 	describe('node groups pointer', () => {
-		test('tells the client to fix reported group issues', () => {
+		test('tells the client to fix non-pre-existing group warnings', () => {
 			const instructions = getMcpInstructions({
 				isBuilderEnabled: true,
 				isN8nConnectAvailable: true,
 			});
 
-			expect(instructions).toContain('fix reported group issues');
+			expect(instructions).toContain('fix non-[pre-existing] group warnings');
 		});
 
 		test('stays intro-only when the builder is disabled', () => {
@@ -64,7 +56,7 @@ describe('getMcpInstructions', () => {
 			});
 
 			expect(instructions).toContain('official MCP server for n8n');
-			expect(instructions).not.toContain('group issues');
+			expect(instructions).not.toContain('group warnings');
 		});
 	});
 
@@ -73,7 +65,7 @@ describe('getMcpInstructions', () => {
 	// defer tool descriptions never read the tool's own description before building.
 	describe('preferences', () => {
 		const HINT =
-			'Before you create or modify anything in n8n — a workflow, an Agent, a data table, a folder — call get_user_preferences first and apply what it returns for the remainder of the task.';
+			'Before you create or modify anything in n8n — a workflow, an Agent, a data table, a folder — call get_user_preferences first and apply it throughout the task.';
 
 		test('carries no preferences block, ever', () => {
 			const instructions = getMcpInstructions({
@@ -139,7 +131,8 @@ describe('client character limit', () => {
 		isAgentsEnabled: true,
 		isInstanceContextEnabled: true,
 		isUserPreferencesEnabled: true,
-		credentialDescriptionsEnabled: true,
+		migrationReportTargetVersion: 'v3',
+		isCustomMcpServersEnabled: true,
 	};
 
 	test('fits the whole text inside the limit when every option is enabled', () => {
@@ -155,9 +148,10 @@ describe('client character limit', () => {
 			'get_workflow_best_practices',
 			'search_nodes',
 			'get_node_types',
+			'explore_node_resources',
+			'validate_node_config',
 			'validate_workflow',
 			'create_workflow_from_code',
-			'test_workflow',
 		];
 
 		const positions = orderedTools.map((tool) =>
@@ -229,5 +223,83 @@ describe('instance context', () => {
 
 		const end = instructions.indexOf('\n\n', start);
 		expect(end).toBeLessThan(2048);
+	});
+});
+
+describe('migration report', () => {
+	it('points at the report tool and names the version when the tools are registered', () => {
+		const instructions = getMcpInstructions({
+			isBuilderEnabled: false,
+			migrationReportTargetVersion: 'v3',
+		});
+
+		expect(instructions).toContain('upgrading to n8n v3');
+		expect(instructions).toContain('get_migration_report');
+	});
+
+	it('says nothing about it when the tools are not registered', () => {
+		const instructions = getMcpInstructions({ isBuilderEnabled: true });
+
+		expect(instructions).not.toContain('get_migration_report');
+	});
+
+	/** Same budget as the instance-context pointer, with every earlier hint switched on. */
+	it('keeps the pointer inside the 2048 characters a client may truncate to', () => {
+		const instructions = getMcpInstructions({
+			isBuilderEnabled: true,
+			isAgentsEnabled: true,
+			isInstanceContextEnabled: true,
+			isUserPreferencesEnabled: true,
+			migrationReportTargetVersion: 'v3',
+		});
+
+		const start = instructions.indexOf('For upgrading to n8n v3');
+		expect(start).toBeGreaterThan(-1);
+
+		const end = instructions.indexOf('\n\n', start);
+		expect(end).toBeLessThan(2048);
+	});
+});
+
+describe('custom MCP servers', () => {
+	it('includes custom MCP server tool routing and draft guidance when enabled', () => {
+		const instructions = getMcpInstructions({
+			isBuilderEnabled: true,
+			isCustomMcpServersEnabled: true,
+		});
+
+		expect(instructions).toContain('*_custom_mcp_server*');
+		expect(instructions).toContain('create_custom_mcp_server');
+		expect(instructions).toContain('MCP Server Trigger');
+		expect(instructions).toContain('allowDraft=true');
+	});
+
+	it('omits custom MCP server guidance when disabled', () => {
+		const instructions = getMcpInstructions({ isBuilderEnabled: true });
+
+		expect(instructions).not.toContain('create_custom_mcp_server');
+	});
+
+	it('keeps custom MCP server guidance and earlier hints within the 2048-character budget', () => {
+		const instructions = getMcpInstructions({
+			isBuilderEnabled: true,
+			isAgentsEnabled: true,
+			isInstanceContextEnabled: true,
+			isUserPreferencesEnabled: true,
+			migrationReportTargetVersion: 'v3',
+			isCustomMcpServersEnabled: true,
+		});
+
+		const migrationStart = instructions.indexOf('For upgrading to n8n v3');
+		expect(migrationStart).toBeGreaterThan(-1);
+		const migrationEnd = instructions.indexOf('\n\n', migrationStart);
+		expect(migrationEnd).toBeLessThan(2048);
+
+		const customStart = instructions.indexOf('Custom MCP servers:');
+		expect(customStart).toBeGreaterThan(migrationEnd);
+		const customEnd = instructions.indexOf('\n\n', customStart);
+		expect(customEnd).toBeGreaterThan(customStart);
+		expect(customEnd).toBeLessThan(2048);
+		expect(customEnd).toBeLessThan(instructions.indexOf('Choose the artifact first'));
 	});
 });

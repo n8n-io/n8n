@@ -1,21 +1,38 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterAll, afterEach } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { waitFor } from '@testing-library/vue';
+import { fireEvent, waitFor, within } from '@testing-library/vue';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { defineComponent, h, nextTick } from 'vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import InstanceAiInput from '../InstanceAiInput.vue';
 import AttachmentPreview from '../AttachmentPreview.vue';
+import type { ContextChip } from '../../instanceAi.contextChip';
 import { useInstanceAiStore } from '../../instanceAi.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { usePostHog } from '@/app/stores/posthog.store';
 import type { AssistantMentionSelection } from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import type { INodeTypeDescription } from 'n8n-workflow';
 import type { InstanceAiElementAttachment } from '@n8n/api-types';
 
 const telemetryTrack = vi.hoisted(() => vi.fn());
+
+// jsdom lacks elementFromPoint, and ProseMirror calls it on a click in the inline-mention
+// editor. Kept to this file: the editor-ui setup leaves it undefined on purpose.
+let addedElementFromPoint = false;
+beforeAll(() => {
+	if (Object.getOwnPropertyDescriptor(Document.prototype, 'elementFromPoint')) return;
+	Object.defineProperty(Document.prototype, 'elementFromPoint', {
+		configurable: true,
+		value: () => null,
+	});
+	addedElementFromPoint = true;
+});
+afterAll(() => {
+	if (addedElementFromPoint) Reflect.deleteProperty(Document.prototype, 'elementFromPoint');
+});
 
 // The plus menu asks for a router; keep the rest of vue-router real.
 vi.mock('vue-router', async (importOriginal) => ({
@@ -57,7 +74,7 @@ describe('InstanceAiInput — staged node attachments', () => {
 		telemetryTrack.mockClear();
 	});
 
-	it('keeps the existing input menu enabled outside the mentions rollout, with no paperclip', () => {
+	it('keeps the existing input menu enabled when the host turns mentions off, with no paperclip', () => {
 		const { getByTestId, queryByTestId } = renderComponent();
 
 		expect(getByTestId('instance-ai-input-menu')).toBeEnabled();
@@ -119,39 +136,9 @@ describe('InstanceAiInput — staged node attachments', () => {
 	});
 });
 
-describe('attach-only composer', () => {
+describe('InstanceAiInput — accepted file types', () => {
 	beforeEach(() => {
 		setActivePinia(createTestingPinia({ stubActions: false }));
-	});
-
-	it('replaces the "+" menu with a paperclip restricted to the agent\'s file types', () => {
-		const { getByTestId, queryByTestId, container } = renderComponent({
-			props: { attachOnlyMimeTypes: 'image/*,application/pdf' },
-		});
-
-		expect(queryByTestId('instance-ai-input-menu')).not.toBeInTheDocument();
-		expect(getByTestId('chat-input-attach-button')).toBeInTheDocument();
-		const fileInput = container.querySelector('input[type="file"]');
-		expect(fileInput).toHaveAttribute('accept', 'image/*,application/pdf');
-	});
-
-	it('tells the user when a dropped file type is not accepted', async () => {
-		const { getByRole } = renderComponent({
-			props: { attachOnlyMimeTypes: 'image/*' },
-		});
-		const file = new File(['%PDF'], 'report.pdf', { type: 'application/pdf' });
-		const drop = new Event('drop', { bubbles: true, cancelable: true });
-		Object.defineProperty(drop, 'dataTransfer', {
-			value: { files: [file], types: ['Files'], items: [{ kind: 'file', type: file.type }] },
-		});
-
-		getByRole('textbox').dispatchEvent(drop);
-		await nextTick();
-
-		expect(showMessageMock).toHaveBeenCalledWith({
-			type: 'error',
-			title: 'report.pdf is not a supported file type',
-		});
 	});
 
 	it('restricts the file types and keeps the "+" menu with acceptedMimeTypes', async () => {
@@ -180,15 +167,140 @@ describe('attach-only composer', () => {
 			title: 'archive.zip is not a supported file type',
 		});
 	});
+});
 
-	it('hides attaching entirely when the agent accepts no file types', () => {
-		const { queryByTestId, container } = renderComponent({
-			props: { attachOnlyMimeTypes: '' },
+describe('InstanceAiInput — file attachments', () => {
+	beforeEach(() => {
+		setActivePinia(createTestingPinia({ stubActions: false }));
+	});
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	function stubObjectUrls() {
+		const createObjectURL = vi.fn((_file: Blob) => 'blob:preview');
+		const revokeObjectURL = vi.fn();
+		vi.stubGlobal('URL', { ...URL, createObjectURL, revokeObjectURL });
+		return { createObjectURL, revokeObjectURL };
+	}
+
+	function stubNoReducedMotion() {
+		// stubGlobal, not spyOn: restoring a spy on the setup mock leaves later tests without reduced motion.
+		vi.stubGlobal(
+			'matchMedia',
+			vi.fn((query: string) => ({
+				matches: query === '(prefers-reduced-motion: reduce)' ? false : true,
+				media: query,
+				onchange: null,
+				addListener: vi.fn(),
+				removeListener: vi.fn(),
+				addEventListener: vi.fn(),
+				removeEventListener: vi.fn(),
+				dispatchEvent: vi.fn(),
+			})),
+		);
+	}
+
+	it('focuses attachments with Up from an empty input and returns with Escape', async () => {
+		const { container, getByRole } = renderComponent();
+		const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+		await userEvent.upload(fileInput, new File(['notes'], 'notes.txt', { type: 'text/plain' }));
+		const textbox = getByRole('textbox');
+		await userEvent.click(textbox);
+		await userEvent.keyboard('{ArrowUp}');
+		expect(document.activeElement).toBe(container.querySelector('.n8n-attachment'));
+		await userEvent.keyboard('{Escape}');
+		expect(textbox).toHaveFocus();
+	});
+
+	it.each([
+		{ altKey: true },
+		{ ctrlKey: true },
+		{ metaKey: true },
+		{ shiftKey: true },
+		{ isComposing: true },
+		{ keyCode: 229 },
+		{ repeat: true },
+	])('keeps input focus for modified or composing Up: %j', async (options) => {
+		const { container, getByRole } = renderComponent();
+		await userEvent.upload(
+			container.querySelector<HTMLInputElement>('input[type="file"]')!,
+			new File(['notes'], 'notes.txt', { type: 'text/plain' }),
+		);
+		const textbox = getByRole('textbox');
+		await userEvent.click(textbox);
+		await fireEvent.keyDown(textbox, { key: 'ArrowUp', ...options });
+		expect(textbox).toHaveFocus();
+	});
+
+	it('keeps Up in the input when it has text or no attachments', async () => {
+		const { container, getByRole } = renderComponent();
+		const textbox = getByRole('textbox');
+		await userEvent.click(textbox);
+		await userEvent.keyboard('{ArrowUp}');
+		expect(textbox).toHaveFocus();
+		await userEvent.upload(
+			container.querySelector<HTMLInputElement>('input[type="file"]')!,
+			new File(['notes'], 'notes.txt', { type: 'text/plain' }),
+		);
+		await userEvent.click(textbox);
+		await userEvent.type(textbox, 'Draft');
+		await userEvent.keyboard('{ArrowUp}');
+		expect(textbox).toHaveFocus();
+	});
+
+	it('creates a preview URL for image files and revokes it when a file is removed', async () => {
+		stubNoReducedMotion();
+		const { createObjectURL, revokeObjectURL } = stubObjectUrls();
+		const { container, findByAltText, findByTestId } = renderComponent({
+			props: { acceptedMimeTypes: 'image/*' },
 		});
+		const file = new File(['image'], 'preview.png', { type: 'image/png' });
+		const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]')!;
 
-		expect(queryByTestId('instance-ai-input-menu')).not.toBeInTheDocument();
-		expect(queryByTestId('chat-input-attach-button')).not.toBeInTheDocument();
-		expect(container.querySelector('input[type="file"]')).not.toBeInTheDocument();
+		await userEvent.upload(fileInput, file);
+
+		expect(createObjectURL).toHaveBeenCalledWith(file);
+		expect(await findByAltText('preview.png')).toHaveAttribute('src', 'blob:preview');
+
+		await userEvent.click(await findByTestId('attachment-remove'));
+		await waitFor(() =>
+			expect(document.body.querySelector('img[role="presentation"]')).toBeInTheDocument(),
+		);
+		const sprite = document.body.querySelector('img[role="presentation"]')!;
+		await fireEvent.error(sprite);
+
+		await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:preview'));
+	});
+
+	it('blocks submission until image removal finishes', async () => {
+		stubNoReducedMotion();
+		stubObjectUrls();
+		const { emitted, container, getByRole, getByTestId } = renderComponent({
+			props: { acceptedMimeTypes: 'image/*' },
+		});
+		const textbox = getByRole('textbox');
+		await userEvent.type(textbox, 'Send this message');
+
+		const file = new File(['image'], 'preview.png', { type: 'image/png' });
+		const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+		await userEvent.upload(fileInput, file);
+
+		const sendButton = getByTestId('instance-ai-send-button');
+		await userEvent.click(getByTestId('attachment-remove'));
+		await userEvent.click(sendButton);
+
+		await userEvent.click(textbox);
+		await userEvent.keyboard('{Enter}');
+		expect(emitted().submit).toBeUndefined();
+
+		const sprite = document.body.querySelector('img[role="presentation"]')!;
+		await fireEvent.error(sprite);
+		await waitFor(() => expect(document.querySelector('.n8n-attachment')).not.toBeInTheDocument());
+		await userEvent.click(sendButton);
+		await waitFor(() => expect(emitted().submit).toHaveLength(1));
 	});
 });
 
@@ -211,7 +323,7 @@ describe('AttachmentPreview — nodes attachment delegation', () => {
 		expect(getByTestId('nodes-chip-node')).toBeInTheDocument();
 	});
 
-	it('lets a removable workflow chip emit resource removal', async () => {
+	it('lets a removable workflow card emit resource removal', async () => {
 		const { getByTestId, emitted } = renderAttachmentPreview({
 			props: {
 				attachment: { type: 'workflow', id: 'w1', name: 'Orders' },
@@ -219,7 +331,9 @@ describe('AttachmentPreview — nodes attachment delegation', () => {
 			},
 		});
 
-		await userEvent.click(getByTestId('attachment-preview-remove-resource'));
+		await userEvent.click(
+			within(getByTestId('attachment-preview-resource')).getByTestId('attachment-remove'),
+		);
 		expect(emitted()['remove-resource']).toHaveLength(1);
 	});
 });
@@ -274,6 +388,7 @@ const MentionPickerStub = defineComponent({
 	props: {
 		modelValue: { type: Boolean, default: false },
 		query: { type: String, default: '' },
+		excludedKeys: { type: Array, default: () => [] },
 	},
 	emits: ['select', 'update:modelValue', 'empty-search'],
 	setup(props, { emit, expose }) {
@@ -283,49 +398,57 @@ const MentionPickerStub = defineComponent({
 			flushEmptySearch: () => {},
 		});
 		return () =>
-			h('div', { 'data-test-id': 'mention-picker-stub', 'data-query': props.query }, [
-				h(
-					'button',
-					{
-						'data-test-id': 'mention-picker-select',
-						onClick: () => emit('select', workflowMentionSelection),
-					},
-					'Select workflow',
-				),
-				h(
-					'button',
-					{
-						'data-test-id': 'mention-picker-select-node',
-						onClick: () => emit('select', nodeMentionSelection),
-					},
-					'Select node',
-				),
-				h(
-					'button',
-					{
-						'data-test-id': 'mention-picker-dismiss',
-						onClick: () => emit('update:modelValue', false),
-					},
-					'Dismiss',
-				),
-				h(
-					'button',
-					{
-						'data-test-id': 'mention-picker-empty-search',
-						onClick: () => emit('empty-search', 'Slack'),
-					},
-					'Report empty search',
-				),
-				// The real menu opens itself on its trigger and reports it through v-model.
-				h(
-					'button',
-					{
-						'data-test-id': 'mention-picker-open',
-						onClick: () => emit('update:modelValue', true),
-					},
-					'Open from button',
-				),
-			]);
+			h(
+				'div',
+				{
+					'data-test-id': 'mention-picker-stub',
+					'data-query': props.query,
+					'data-excluded-keys': props.excludedKeys.join(','),
+				},
+				[
+					h(
+						'button',
+						{
+							'data-test-id': 'mention-picker-select',
+							onClick: () => emit('select', workflowMentionSelection),
+						},
+						'Select workflow',
+					),
+					h(
+						'button',
+						{
+							'data-test-id': 'mention-picker-select-node',
+							onClick: () => emit('select', nodeMentionSelection),
+						},
+						'Select node',
+					),
+					h(
+						'button',
+						{
+							'data-test-id': 'mention-picker-dismiss',
+							onClick: () => emit('update:modelValue', false),
+						},
+						'Dismiss',
+					),
+					h(
+						'button',
+						{
+							'data-test-id': 'mention-picker-empty-search',
+							onClick: () => emit('empty-search', 'Slack'),
+						},
+						'Report empty search',
+					),
+					// The real menu opens itself on its trigger and reports it through v-model.
+					h(
+						'button',
+						{
+							'data-test-id': 'mention-picker-open',
+							onClick: () => emit('update:modelValue', true),
+						},
+						'Open from button',
+					),
+				],
+			);
 	},
 });
 
@@ -463,13 +586,13 @@ describe('InstanceAiInput — mention attachments', () => {
 		);
 	});
 
-	it('inserts quoted text and stages the workflow as a draft attachment', async () => {
+	it('stages the workflow as a draft attachment without inserting text', async () => {
 		const { getByRole, getByTestId, emitted } = renderMentionsInput();
 		const textbox = getByRole('textbox');
 		await userEvent.type(textbox, 'Compare ');
 		await userEvent.click(getByTestId('mention-picker-select'));
 
-		expect(textbox).toHaveValue('Compare "Orders"');
+		expect(textbox).toHaveValue('Compare ');
 		expect(getByTestId('attachment-preview-resource')).toHaveTextContent('Orders');
 		// The pick stays a draft: the workflow reaches the thread with the submit only.
 		expect(emitted().submit).toBeUndefined();
@@ -522,6 +645,7 @@ describe('InstanceAiInput — mention attachments', () => {
 			workflow: 1,
 			node: 0,
 			group: 0,
+			agent: 0,
 		});
 		expect(firstSubmit[6]).toEqual(['w1']);
 
@@ -548,7 +672,7 @@ describe('InstanceAiInput — mention attachments', () => {
 		});
 		await userEvent.click(getByTestId('mention-picker-select-node'));
 
-		expect(getByRole('textbox')).toHaveValue('"Validate"');
+		expect(getByRole('textbox')).toHaveValue('');
 		await userEvent.click(getByTestId('instance-ai-send-button'));
 		const submit = emitted().submit?.[0] as [string, unknown[]];
 		expect(submit[1]).toEqual([
@@ -574,15 +698,36 @@ describe('InstanceAiInput — mention attachments', () => {
 		);
 	});
 
-	it('tracks the removal of a mention with its workflow chip', async () => {
+	it('tracks the removal of a mention with its workflow card', async () => {
 		const { getByTestId, queryByTestId } = renderMentionsInput();
 		await userEvent.click(getByTestId('mention-picker-select'));
-		await userEvent.click(getByTestId('attachment-preview-remove-resource'));
+		await userEvent.click(
+			within(getByTestId('attachment-preview-resource')).getByTestId('attachment-remove'),
+		);
 
 		expect(queryByTestId('attachment-preview-resource')).not.toBeInTheDocument();
 		expect(telemetryTrack).toHaveBeenCalledWith(
 			TELEMETRY_EVENT.INSTANCE_AI.USER_REMOVED_AI_ASSISTANT_MENTION,
 			{ thread_id: 'thread-1', kind: 'workflow' },
+		);
+	});
+
+	it.each<ContextChip>([
+		{ type: 'agent-artifact', label: 'Support agent', agentId: 'agent-1', projectId: 'project-1' },
+		{
+			type: 'agent-preview-session',
+			label: 'Support agent',
+			agentId: 'agent-1',
+			threadId: 'preview-thread',
+		},
+	])('hides the agent of a $type hand-off chip from the picker', (contextChip) => {
+		const { getByTestId } = renderMentionsInput({
+			props: { contextChip },
+		});
+
+		expect(getByTestId('mention-picker-stub')).toHaveAttribute(
+			'data-excluded-keys',
+			'agent:agent-1',
 		);
 	});
 });
@@ -602,7 +747,7 @@ describe('InstanceAiInput — staged element attachment', () => {
 		setActivePinia(createTestingPinia({ stubActions: false }));
 	});
 
-	it('shows the picked element as a removable chip and tells the store which app it is for', async () => {
+	it('shows the picked element as a removable card and tells the store which app it is for', async () => {
 		const { findByTestId, queryByTestId } = renderComponent();
 		const store = useInstanceAiStore();
 
@@ -611,7 +756,9 @@ describe('InstanceAiInput — staged element attachment', () => {
 		expect(await findByTestId('attachment-preview-element')).toHaveTextContent('button: "Save"');
 		expect(store.hasComposerElementFor('app-1')).toBe(true);
 
-		await userEvent.click(await findByTestId('attachment-preview-remove-element'));
+		await userEvent.click(
+			within(await findByTestId('attachment-preview-element')).getByTestId('attachment-remove'),
+		);
 
 		await waitFor(() =>
 			expect(queryByTestId('attachment-preview-element')).not.toBeInTheDocument(),
@@ -657,5 +804,112 @@ describe('InstanceAiInput — staged element attachment', () => {
 		const [message, attachments] = emitted().submit[0] as [string, unknown[]];
 		expect(message).toBe('remove this');
 		expect(attachments).toEqual([expect.objectContaining({ type: 'element', appId: 'app-1' })]);
+	});
+});
+
+describe('InstanceAiInput — inline mentions', () => {
+	beforeEach(() => {
+		setActivePinia(createTestingPinia({ stubActions: false }));
+		vi.spyOn(usePostHog(), 'isFeatureEnabled').mockReturnValue(true);
+		// jsdom has no layout, and the rich editor measures the caret to scroll it into view.
+		const rect = new DOMRect();
+		const rects = Object.assign([rect], { item: () => rect }) as unknown as DOMRectList;
+		Range.prototype.getClientRects ??= () => rects;
+		Range.prototype.getBoundingClientRect ??= () => rect;
+		vi.spyOn(Range.prototype, 'getClientRects').mockReturnValue(rects);
+		vi.spyOn(Range.prototype, 'getBoundingClientRect').mockReturnValue(rect);
+		vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue(rects);
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it('keeps a picked mention in the text and sends what it points to', async () => {
+		const { container, emitted, findByTestId, getByTestId, queryByTestId } = renderMentionsInput({
+			props: { inlineMentions: true },
+		});
+		await waitFor(() => expect(container.querySelector('[contenteditable]')).not.toBeNull());
+
+		await userEvent.click(getByTestId('mention-picker-select'));
+
+		expect(await findByTestId('chat-token')).toHaveTextContent('Orders');
+		expect(queryByTestId('attachment-preview-resource')).not.toBeInTheDocument();
+
+		await userEvent.click(await findByTestId('instance-ai-send-button'));
+
+		await waitFor(() => expect(emitted().submit?.[0]).toBeDefined());
+		const [message, attachments, restoreDraft, , , mentionCounts, workflowIds] = emitted()
+			.submit[0] as [string, unknown[], () => boolean, unknown, unknown, unknown, string[]];
+		expect(message).toBe('[@Orders](n8n-resource://workflow/w1)');
+		expect(attachments).toEqual([{ type: 'workflow', id: 'w1', name: 'Orders' }]);
+		expect(mentionCounts).toEqual(expect.objectContaining({ workflow: 1, total: 1 }));
+		expect(workflowIds).toEqual(['w1']);
+
+		// A refused send puts the token back in the text, not as a staged chip.
+		expect(restoreDraft()).toBe(true);
+		expect(await findByTestId('chat-token')).toHaveTextContent('Orders');
+		expect(queryByTestId('attachment-preview-resource')).not.toBeInTheDocument();
+	});
+
+	it('puts a typed mention where the @ was, between the text around it', async () => {
+		const { container, emitted, findByTestId, getByTestId } = renderMentionsInput({
+			props: { inlineMentions: true },
+		});
+		await waitFor(() => expect(container.querySelector('[contenteditable]')).not.toBeNull());
+		const editor = container.querySelector<HTMLElement>('[contenteditable]');
+		if (!editor) throw new Error('No editor');
+
+		await userEvent.type(editor, 'Fix @Ord');
+		await waitFor(() =>
+			expect(getByTestId('mention-picker-stub')).toHaveAttribute('data-query', 'Ord'),
+		);
+		await userEvent.click(getByTestId('mention-picker-select'));
+		expect(await findByTestId('chat-token')).toHaveTextContent('Orders');
+		await userEvent.type(editor, 'today');
+
+		await userEvent.click(await findByTestId('instance-ai-send-button'));
+
+		await waitFor(() => expect(emitted().submit?.[0]).toBeDefined());
+		const [message] = emitted().submit[0] as [string];
+		expect(message).toBe('Fix [@Orders](n8n-resource://workflow/w1) today');
+	});
+
+	it('keeps Enter for a focused button while the picker is open', async () => {
+		const { container, getByTestId } = renderMentionsInput({ props: { inlineMentions: true } });
+		await waitFor(() => expect(container.querySelector('[contenteditable]')).not.toBeNull());
+		const editor = container.querySelector<HTMLElement>('[contenteditable]');
+		if (!editor) throw new Error('No editor');
+
+		await userEvent.type(editor, '@Ord');
+		await waitFor(() =>
+			expect(getByTestId('mention-picker-stub')).toHaveAttribute('data-query', 'Ord'),
+		);
+
+		const pressEnter = (target: HTMLElement) => {
+			const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+			target.dispatchEvent(event);
+			return event.defaultPrevented;
+		};
+		expect(pressEnter(getByTestId('mention-picker-open'))).toBe(false);
+		// Enter in the editor picks from the open list, so it does not send.
+		expect(pressEnter(editor)).toBe(true);
+	});
+
+	it('turns the mentions into plain text when the project changes', async () => {
+		const { container, emitted, findByTestId, getByTestId, queryByTestId, rerender } =
+			renderMentionsInput({ props: { inlineMentions: true } });
+		await waitFor(() => expect(container.querySelector('[contenteditable]')).not.toBeNull());
+		await userEvent.click(getByTestId('mention-picker-select'));
+		expect(await findByTestId('chat-token')).toBeInTheDocument();
+
+		await rerender({ mentionProjectId: 'project-2' });
+
+		await waitFor(() => expect(queryByTestId('chat-token')).not.toBeInTheDocument());
+		await userEvent.click(await findByTestId('instance-ai-send-button'));
+		await waitFor(() => expect(emitted().submit?.[0]).toBeDefined());
+		const [message, attachments] = emitted().submit[0] as [string, unknown[] | undefined];
+		expect(message).toBe('@Orders');
+		expect(attachments).toBeUndefined();
 	});
 });

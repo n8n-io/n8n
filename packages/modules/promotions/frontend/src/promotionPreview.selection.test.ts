@@ -1,9 +1,8 @@
-import { billingPreview, billingResources } from './__tests__/preview.fixtures';
+import { billingPreview, billingResources, resource } from './__tests__/preview.fixtures';
 import {
 	applyPreview,
 	buildSelectionGraph,
 	clearSelection,
-	containerCheckState,
 	includedChangeCount,
 	initialSelectionState,
 	resolveInclusion,
@@ -88,7 +87,7 @@ describe('promotion preview selection', () => {
 		);
 	});
 
-	it('should include every new folder on Apply, but a renamed folder only with a selected workflow inside it', () => {
+	it('should include a new or renamed folder on Apply only with a selected workflow inside it', () => {
 		const incoming = buildSelectionGraph(
 			billingPreview({
 				resources: [
@@ -105,30 +104,70 @@ describe('promotion preview selection', () => {
 
 		const inclusion = resolveInclusion(incoming, new Set([reconciliation.key]));
 
-		// Apply creates every new folder of the project. It renames "Payments" only together with a
-		// selected workflow inside it.
-		expect(inclusion.included).toEqual(new Set([reconciliation.key, billingResources.reports.key]));
+		// The selected workflow is at the project root, so Apply neither creates "Reports" nor renames
+		// "Payments".
+		expect(inclusion.included).toEqual(new Set([reconciliation.key]));
 	});
 
-	it('should select or clear every workflow inside a folder from the folder checkbox', () => {
+	it('should select a renamed folder with its workflows, and keep only the folder when its workflows are cleared', () => {
+		const renamedFolder = { ...payments, selectable: true };
+		const withFolder = buildSelectionGraph(
+			billingPreview({
+				resources: billingPreview().resources.map((r) =>
+					r.key === payments.key ? renamedFolder : r,
+				),
+			}),
+			'promote',
+		);
+		const check = (selected: ReadonlySet<string>) =>
+			selectionCheck(withFolder, renamedFolder, {
+				selected,
+				inclusion: resolveInclusion(withFolder, selected),
+				disabled: new Set(),
+				locked: false,
+			});
+
 		let state = selectedState(reconciliation.key);
-		expect(containerCheckState(graph, state.selected, 'folder:f1')).toBe('indeterminate');
+		expect(check(state.selected)).toMatchObject({ checked: false, indeterminate: true });
 
-		state = toggleContainer(state, graph, 'folder:f1');
-		expect(state.selected).toEqual(new Set([reconciliation.key, reminders.key]));
-		expect(containerCheckState(graph, state.selected, 'folder:f1')).toBe('checked');
+		state = toggleContainer(state, withFolder, payments.key);
+		expect(state.selected).toEqual(new Set([payments.key, reconciliation.key, reminders.key]));
+		expect(check(state.selected)).toMatchObject({ checked: true, indeterminate: false });
 
-		state = toggleContainer(state, graph, 'folder:f1');
-		expect(state.selected.size).toBe(0);
-		expect(containerCheckState(graph, state.selected, 'project:p1')).toBe('unchecked');
+		state = toggleSelection(state, withFolder, reconciliation.key);
+		state = toggleSelection(state, withFolder, reminders.key);
+		expect(state.selected).toEqual(new Set([payments.key]));
+		expect(check(state.selected)).toMatchObject({ checked: false, indeterminate: true });
 	});
 
-	it('should select every workflow on load until the user changes the selection', () => {
+	it('should include a renamed project with any selection, on Promote and on Apply', () => {
+		const renamedProject = {
+			...billingResources.project,
+			previousName: 'Old billing',
+			change: 'modified' as const,
+			selectable: true,
+		};
+		const preview = billingPreview({
+			resources: billingPreview().resources.map((r) =>
+				r.key === renamedProject.key ? renamedProject : r,
+			),
+		});
+
+		for (const direction of ['promote', 'apply'] as const) {
+			const inclusion = resolveInclusion(
+				buildSelectionGraph(preview, direction),
+				new Set([kpiReport.key]),
+			);
+			expect(inclusion.included.has(renamedProject.key)).toBe(true);
+		}
+	});
+
+	it('should select every changed workflow on load until the user changes the selection', () => {
 		const { state } = applyPreview(initialSelectionState, graph);
 
-		expect(state.selected).toEqual(
-			new Set([reconciliation.key, reminders.key, kpiReport.key, formatCurrency.key]),
-		);
+		// "Format currency" is unchanged, so it is only context. "Payment reminders" is unchanged
+		// too, but the changed "Invoices" table travels only with it.
+		expect(state.selected).toEqual(new Set([reconciliation.key, reminders.key, kpiReport.key]));
 
 		const smallerGraph = buildSelectionGraph(
 			billingPreview({
@@ -137,8 +176,63 @@ describe('promotion preview selection', () => {
 			'promote',
 		);
 		expect(applyPreview(state, smallerGraph).state.selected).toEqual(
-			new Set([reconciliation.key, reminders.key, formatCurrency.key]),
+			new Set([reconciliation.key, reminders.key]),
 		);
+	});
+
+	it('should select the unchanged workflows that carry a changed data table on load', () => {
+		const preview = billingPreview();
+		// Only the "Invoices" table changed. It travels with the workflows that use it.
+		const resources = preview.resources
+			.filter(({ type }) => type !== 'variable')
+			.map((entry) =>
+				entry.type === 'workflow' || entry.type === 'folder'
+					? { ...entry, change: 'unchanged' as const }
+					: entry,
+			);
+		for (const direction of ['promote', 'apply'] as const) {
+			const tableOnly = buildSelectionGraph({ ...preview, resources }, direction);
+			const { selected } = applyPreview(initialSelectionState, tableOnly).state;
+
+			expect(selected).toEqual(new Set([reconciliation.key, reminders.key]));
+		}
+	});
+
+	it('should leave a changed credential selectable when only unchanged workflows use it', () => {
+		const preview = billingPreview();
+		const renamed = resource({
+			key: 'credential:c9',
+			name: 'CRM key',
+			previousName: 'CRM key 2',
+			parentKey: 'project:p1',
+			change: 'modified',
+			selectable: true,
+		});
+		for (const direction of ['promote', 'apply'] as const) {
+			const withCredential = buildSelectionGraph(
+				{
+					...preview,
+					resources: [...preview.resources, renamed],
+					dependencies: [
+						...preview.dependencies,
+						{ workflowKey: formatCurrency.key, resourceKey: renamed.key, included: true },
+					],
+				},
+				direction,
+			);
+			const { selected } = applyPreview(initialSelectionState, withCredential).state;
+
+			expect(selected.has(formatCurrency.key)).toBe(false);
+			expect(selected.has(renamed.key)).toBe(true);
+			expect(
+				selectionCheck(withCredential, renamed, {
+					selected,
+					inclusion: resolveInclusion(withCredential, selected),
+					disabled: new Set(),
+					locked: false,
+				}),
+			).toMatchObject({ checked: true, disabled: false });
+		}
 	});
 
 	it('should keep the user selection on refresh and report workflows that are no longer listed', () => {
@@ -156,14 +250,52 @@ describe('promotion preview selection', () => {
 		expect(applyPreview(clearSelection(), refreshed).state.selected.size).toBe(0);
 	});
 
+	it('should leave the project unchecked when only a credential of it is selected', () => {
+		const preview = billingPreview();
+		const credential = resource({
+			key: 'credential:c9',
+			name: 'CRM key',
+			parentKey: 'project:p1',
+			change: 'added',
+			selectable: true,
+		});
+		const withCredential = buildSelectionGraph(
+			{ ...preview, resources: [...preview.resources, credential] },
+			'apply',
+		);
+		const project = withCredential.resources.get('project:p1');
+		if (!project) throw new Error('missing project');
+		const selected = new Set([credential.key]);
+
+		expect(
+			selectionCheck(withCredential, project, {
+				selected,
+				inclusion: resolveInclusion(withCredential, selected),
+				disabled: new Set(),
+				locked: false,
+			}),
+		).toMatchObject({ checked: false, indeterminate: false });
+		// The project checkbox selects its workflows and folders, and leaves the credential as it is.
+		const toggled = toggleContainer(selectedState(), withCredential, 'project:p1');
+		expect(toggled.selected.has(credential.key)).toBe(false);
+		const toggledWithCredential = toggleContainer(
+			selectedState(credential.key),
+			withCredential,
+			'project:p1',
+		);
+		expect(toggledWithCredential.selected.has(credential.key)).toBe(true);
+	});
+
 	it('should leave a blocked workflow out until its blockers are resolved, and never remove a selected one', () => {
 		const blocked = new Set([kpiReport.key]);
 
 		let { state } = applyPreview(initialSelectionState, graph, blocked);
 		expect(state.selected.has(kpiReport.key)).toBe(false);
 		expect(toggleSelection(state, graph, kpiReport.key, blocked)).toBe(state);
-		// The project counts only the workflows that users can add, so they are all selected and a click clears them.
-		expect(toggleContainer(state, graph, 'project:p1', blocked).selected).toEqual(new Set());
+		// The project counts only the workflows that users can add. A click adds the unchanged ones.
+		expect(toggleContainer(state, graph, 'project:p1', blocked).selected).toEqual(
+			new Set([reconciliation.key, reminders.key, formatCurrency.key]),
+		);
 
 		// The user created the missing credential, and the refreshed check has no blockers.
 		state = applyPreview(state, graph).state;

@@ -22,13 +22,13 @@ import {
 } from '@n8n/api-types';
 import {
 	ContactAdminModal,
+	RestrictedMenuItemMarker,
 	SCOPE_LABEL_KEY,
 	type ContactAudience,
 	useTypeAvailability,
 } from '@n8n/frontend-module-type-availability-policies';
 import ModelSelectorTriggerIcon from './model-selector/ModelSelectorTriggerIcon.vue';
 import ModelSelectorItemLeadingIcon from './model-selector/ModelSelectorItemLeadingIcon.vue';
-import ModelSelectorRestrictedMarker from './model-selector/ModelSelectorRestrictedMarker.vue';
 import { buildMenuItemId, parseMenuItemId } from './model-selector/menuItemId';
 import { useModelCatalog } from '../composables/useModelCatalog';
 import {
@@ -122,6 +122,7 @@ const emit = defineEmits<{
 	change: [selection: AgentModelSelection, source?: 'user' | 'auto'];
 	selectCredential: [provider: AgentModelProvider, credentialId: string | null];
 	configureCredential: [provider: AgentModelProvider];
+	close: [];
 }>();
 
 const i18n = useI18n();
@@ -163,9 +164,11 @@ onMounted(() => {
 	void aiGateway.fetchConfig();
 	if (aiGateway.isEnabled.value) void aiGateway.fetchWallet();
 });
-const selectedCredentialId = computed(() =>
-	selectedModel ? credentials?.[selectedModel.provider] : undefined,
-);
+const selectedCredentialId = computed(() => {
+	if (!selectedModel) return undefined;
+	if (selectedModel.provider === 'ollama' && boundCredentialId) return boundCredentialId;
+	return credentials?.[selectedModel.provider];
+});
 
 const projectHasOpenAiCredential = computed(() =>
 	Boolean(credentials?.[FREE_OPENAI_CREDITS_PROVIDER]),
@@ -317,7 +320,9 @@ function providerToMenuItem(provider: AgentModelProvider): MenuItem {
 		id: buildMenuItemId(provider, 'select', credential.id),
 		label: credential.name,
 		disabled: false,
-		checked: selectedModel?.provider === provider && selectedProviderCredentialId === credential.id,
+		checked:
+			(provider === 'ollama' || selectedModel?.provider === provider) &&
+			selectedProviderCredentialId === credential.id,
 		keepOpen: true,
 		data: { provider },
 	}));
@@ -405,7 +410,10 @@ function providerToMenuItem(provider: AgentModelProvider): MenuItem {
 				id: buildMenuItemId(provider, 'model', model.model),
 				label: truncateBeforeLast(model.name, MAX_MODEL_NAME_CHARS),
 				disabled: isResolvingDefaultModel.value,
-				checked: selectedModel?.provider === provider && selectedModel.model === model.model,
+				checked:
+					selectedModel?.provider === provider &&
+					selectedModel.model === model.model &&
+					selectedCredentialId.value === selectedProviderCredentialId,
 				data: {
 					provider,
 					loading: isResolvingDefaultModel.value,
@@ -419,7 +427,10 @@ function providerToMenuItem(provider: AgentModelProvider): MenuItem {
 
 	const statusItems: MenuItem[] = !hasProviderCredential
 		? []
-		: isLoading
+		: isLoading ||
+			  (provider === 'ollama' &&
+					selectedProviderCredentialId &&
+					getVerificationStatus(projectId, provider, selectedProviderCredentialId) === 'loading')
 			? [
 					{
 						id: `${provider}::loading`,
@@ -624,7 +635,7 @@ function selectCredentialAndResolveDefaultModel(
 ) {
 	void ensureLoaded(projectId);
 	emit('selectCredential', provider, credentialId);
-	pendingDefaultCredential.value = { provider, credentialId };
+	pendingDefaultCredential.value = provider === 'ollama' ? null : { provider, credentialId };
 }
 
 function getPendingDefaultModelResolution() {
@@ -774,6 +785,7 @@ defineExpose({
 			credential-data-test-id="agent-model-selector-credential"
 			@search="handleSearch"
 			@select="onSelect"
+			@update:model-value="(open: boolean) => !open && emit('close')"
 		>
 			<template #trigger-leading="{ ui }">
 				<ModelSelectorTriggerIcon
@@ -787,8 +799,10 @@ defineExpose({
 			</template>
 
 			<template #item-restricted="{ item }">
-				<ModelSelectorRestrictedMarker
-					:name="restrictedCredentialsName(item)"
+				<RestrictedMenuItemMarker
+					telemetry-source="agent_model_selector"
+					kind="credential"
+					:node-type-name="restrictedCredentialsName(item)"
 					:restriction="item.data?.restriction"
 					@contact-admin="
 						(audience) => requestContactAdmin(restrictedCredentialsName(item), audience)
@@ -797,6 +811,7 @@ defineExpose({
 			</template>
 		</N8nAiModelSelectorDropdown>
 		<ContactAdminModal
+			telemetry-source="agent_model_selector"
 			kind="credential"
 			:type-name="contactAdmin?.subject ?? ''"
 			:audience="contactAdmin?.audience ?? 'instance'"

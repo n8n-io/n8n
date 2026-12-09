@@ -25,8 +25,8 @@ export type InclusionReason =
 	/** `by` holds the selected resources that need this one. */
 	| { kind: 'required'; by: ResourceKey[] }
 	/**
-	 * A changed project or folder that the operation writes. `by` holds the selected resources
-	 * in it.
+	 * A changed project or folder that the operation writes with the selected resources in it.
+	 * `by` holds those resources.
 	 */
 	| { kind: 'container'; by: ResourceKey[] }
 	/** Referenced by a selected resource, but the operation does not include it. */
@@ -35,6 +35,12 @@ export type InclusionReason =
 export type Inclusion = {
 	included: ReadonlySet<ResourceKey>;
 	reasons: ReadonlyMap<ResourceKey, InclusionReason>;
+	/**
+	 * The selected resources that need each resource, directly or through another dependency. A
+	 * resource that users selected themselves is listed too, and it stays locked while one of these
+	 * is selected.
+	 */
+	requiredBy: ReadonlyMap<ResourceKey, readonly ResourceKey[]>;
 };
 
 /**
@@ -146,17 +152,6 @@ export function resolveInclusion(
 		for (const reference of graph.calls.get(key) ?? []) addTo(called, reference, key);
 	}
 
-	// Apply creates every new folder of the project, also one without a selected workflow. It
-	// moves or renames a folder only with a selected workflow inside it. It runs only with at
-	// least one selected workflow.
-	if (graph.direction === 'apply' && reasons.size > 0) {
-		for (const { key, type, change } of graph.resources.values()) {
-			if (type === 'folder' && change === 'added' && !containers.has(key)) {
-				containers.set(key, []);
-			}
-		}
-	}
-
 	// Direct selection wins over a derived reason, and inclusion wins over a reference.
 	for (const [key, by] of required)
 		if (!reasons.has(key)) reasons.set(key, { kind: 'required', by });
@@ -170,7 +165,7 @@ export function resolveInclusion(
 	const included = new Set(
 		[...reasons].filter(([, reason]) => reason.kind !== 'calledOnly').map(([key]) => key),
 	);
-	return { included, reasons };
+	return { included, reasons, requiredBy: required };
 }
 
 /** Included resources that the operation changes. */
@@ -197,16 +192,29 @@ export function toggleSelection(
 	return { mode: 'custom', selected };
 }
 
-/** The selectable resources inside a project or folder, at any depth. */
+/**
+ * The selectable resources inside a project or folder, at any depth. Credentials have their own
+ * group, so the checkbox of a project neither shows nor toggles them.
+ */
 export function selectableDescendants(graph: SelectionGraph, containerKey: ResourceKey) {
-	return selectableKeys(graph).filter((key) => ancestorsOf(graph, key).includes(containerKey));
+	return selectableKeys(graph).filter(
+		(key) =>
+			graph.resources.get(key)?.type !== 'credential' &&
+			ancestorsOf(graph, key).includes(containerKey),
+	);
+}
+
+/** What the checkbox of a project or folder selects: the container itself and everything in it. */
+function containerKeys(graph: SelectionGraph, containerKey: ResourceKey): ResourceKey[] {
+	const descendants = selectableDescendants(graph, containerKey);
+	return canSelect(graph, containerKey) ? [containerKey, ...descendants] : descendants;
 }
 
 type CheckState = 'checked' | 'indeterminate' | 'unchecked';
 
 /**
- * A project or folder shows the state of the selectable resources inside it. A disabled
- * resource counts only while it is selected, because users cannot add it.
+ * A project or folder shows the state of itself and the selectable resources inside it. A
+ * disabled resource counts only while it is selected, because users cannot add it.
  */
 export function containerCheckState(
 	graph: SelectionGraph,
@@ -214,7 +222,7 @@ export function containerCheckState(
 	containerKey: ResourceKey,
 	disabled: DisabledKeys = noKeys,
 ): CheckState {
-	const keys = selectableDescendants(graph, containerKey).filter(
+	const keys = containerKeys(graph, containerKey).filter(
 		(key) => !disabled.has(key) || selected.has(key),
 	);
 	const count = keys.filter((key) => selected.has(key)).length;
@@ -226,8 +234,8 @@ export type SelectionCheck = { checked: boolean; indeterminate: boolean; disable
 
 /**
  * The checkbox of a resource in the tree and on its change card. Workflows toggle themselves,
- * projects and folders toggle the workflows inside them, and dependencies stay read-only: they
- * are checked while a selected workflow needs them.
+ * projects and folders toggle themselves and everything inside them, and dependencies stay
+ * read-only: they are checked while a selected workflow needs them.
  */
 export function selectionCheck(
 	graph: SelectionGraph,
@@ -240,6 +248,19 @@ export function selectionCheck(
 	},
 ): SelectionCheck {
 	const { selected, inclusion, disabled, locked } = state;
+	if (isContainer(resource)) {
+		const check = containerCheckState(graph, selected, resource.key, disabled);
+		const canAdd = containerKeys(graph, resource.key).some((key) => !disabled.has(key));
+		return {
+			checked: check === 'checked',
+			indeterminate: check === 'indeterminate',
+			disabled: locked || (!canAdd && check === 'unchecked'),
+		};
+	}
+	// A selected resource that needs this one locks it, even when users selected it as well.
+	if (resource.selectable && inclusion.requiredBy.has(resource.key)) {
+		return { checked: true, indeterminate: false, disabled: true };
+	}
 	if (resource.selectable) {
 		const checked = selected.has(resource.key);
 		return {
@@ -249,21 +270,12 @@ export function selectionCheck(
 			disabled: locked || (!checked && disabled.has(resource.key)),
 		};
 	}
-	if (isContainer(resource)) {
-		const check = containerCheckState(graph, selected, resource.key, disabled);
-		const canAdd = selectableDescendants(graph, resource.key).some((key) => !disabled.has(key));
-		return {
-			checked: check === 'checked',
-			indeterminate: check === 'indeterminate',
-			disabled: locked || (!canAdd && check === 'unchecked'),
-		};
-	}
 	return { checked: inclusion.included.has(resource.key), indeterminate: false, disabled: true };
 }
 
 /**
- * Selects every resource inside a project or folder that users can add, or clears them all when
- * those are selected. The container itself never becomes selected; it only gives structure.
+ * Selects a project or folder and every resource inside it that users can add, or clears them
+ * all when those are selected.
  */
 export function toggleContainer(
 	state: SelectionState,
@@ -271,11 +283,72 @@ export function toggleContainer(
 	containerKey: ResourceKey,
 	disabled: DisabledKeys = noKeys,
 ): SelectionState {
-	const keys = selectableDescendants(graph, containerKey);
+	const keys = containerKeys(graph, containerKey);
 	const available = keys.filter((key) => !disabled.has(key));
 	const selected = new Set(state.selected);
 	if (available.every((key) => selected.has(key))) {
 		for (const key of keys) selected.delete(key);
+	} else {
+		for (const key of available) selected.add(key);
+	}
+	return { mode: 'custom', selected };
+}
+
+/** The members of a group that a header click can add or clear. A locked resource is left out. */
+function availableMembers(
+	graph: SelectionGraph,
+	inclusion: Inclusion,
+	members: readonly ResourceKey[],
+	disabled: DisabledKeys,
+): ResourceKey[] {
+	return members.filter(
+		(key) => canSelect(graph, key) && !disabled.has(key) && !inclusion.requiredBy.has(key),
+	);
+}
+
+export type GroupCheck = {
+	state: CheckState;
+	/** The resources of the group that the operation includes, out of `total`. */
+	included: number;
+	total: number;
+	/** False when users can neither add nor clear anything in the group. */
+	canToggle: boolean;
+};
+
+/**
+ * What the header of a group shows. `members` are the resources that the group counts. Users can
+ * toggle a group only when it holds a resource that they can select.
+ */
+export function groupCheck(
+	graph: SelectionGraph,
+	inclusion: Inclusion,
+	members: readonly ResourceKey[],
+	disabled: DisabledKeys = noKeys,
+): GroupCheck {
+	const included = members.filter((key) => inclusion.included.has(key)).length;
+	const state: CheckState =
+		included === 0 ? 'unchecked' : included === members.length ? 'checked' : 'indeterminate';
+	const canToggle = availableMembers(graph, inclusion, members, disabled).length > 0;
+	return { state, included, total: members.length, canToggle };
+}
+
+/**
+ * Selects every resource of the group that users can add, or clears the group when all of them
+ * are included. A resource that a selected resource needs is locked, so the header leaves it alone
+ * and it keeps its own selection.
+ */
+export function toggleGroup(
+	state: SelectionState,
+	graph: SelectionGraph,
+	inclusion: Inclusion,
+	members: readonly ResourceKey[],
+	disabled: DisabledKeys = noKeys,
+): SelectionState {
+	const available = availableMembers(graph, inclusion, members, disabled);
+	if (available.length === 0) return state;
+	const selected = new Set(state.selected);
+	if (available.every((key) => inclusion.included.has(key))) {
+		for (const key of available) selected.delete(key);
 	} else {
 		for (const key of available) selected.add(key);
 	}
@@ -297,7 +370,7 @@ export function clearSelection(): SelectionState {
 }
 
 /**
- * Applies a newly loaded preview. A default selection follows the preview: it holds every
+ * Applies a newly loaded preview. A default selection follows the preview: it holds every changed
  * resource that users can add, and keeps a selected resource that became disabled, so the page
  * never removes a selected workflow on its own. A custom selection keeps the keys that are still
  * selectable and reports the others.
@@ -308,8 +381,20 @@ export function applyPreview(
 	disabled: DisabledKeys = noKeys,
 ): { state: SelectionState; dropped: ResourceKey[] } {
 	if (state.mode === 'default') {
+		// An unchanged workflow is context, unless a changed dependency can travel only with it,
+		// such as a data table. A selectable credential travels by itself, so it does not count.
+		const carriesChange = (key: ResourceKey) =>
+			(graph.requires.get(key) ?? []).some((dependencyKey) => {
+				const dependency = graph.resources.get(dependencyKey);
+				return (
+					dependency !== undefined && dependency.change !== 'unchanged' && !dependency.selectable
+				);
+			});
 		const selected = selectableKeys(graph).filter(
-			(key) => !disabled.has(key) || state.selected.has(key),
+			(key) =>
+				state.selected.has(key) ||
+				(!disabled.has(key) &&
+					(graph.resources.get(key)?.change !== 'unchanged' || carriesChange(key))),
 		);
 		return { state: { mode: 'default', selected: new Set(selected) }, dropped: [] };
 	}

@@ -11,6 +11,7 @@ import {
 	type InstanceAiThreadOrigin,
 	type InstanceAiThreadSource,
 	type InstanceAiResourceAttachment,
+	type InstanceAiThreadSubject,
 	type InstanceAiWorkflowAttachment,
 } from '@n8n/api-types';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -25,6 +26,7 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import {
 	INSTANCE_AI_AGENT_BUILDER_TARGET_METADATA_KEY,
 	INSTANCE_AI_APP_TARGETS_METADATA_KEY,
+	INSTANCE_AI_MCP_SERVER_TARGET_METADATA_KEY,
 	INSTANCE_AI_PENDING_AGENT_METADATA_KEY,
 	INSTANCE_AI_PENDING_APP_TARGET_METADATA_KEY,
 	INSTANCE_AI_THREAD_VIEW,
@@ -147,6 +149,7 @@ export function buildInstanceAiAgentPreviewHandoffContext(params: {
 	agentIcon?: string;
 	sessionTitle?: string;
 	executionId?: string;
+	threadIds?: string[];
 }): InstanceAiHandoffContext {
 	return {
 		source: 'agent-preview',
@@ -156,6 +159,7 @@ export function buildInstanceAiAgentPreviewHandoffContext(params: {
 		...(params.agentIcon ? { agentIcon: params.agentIcon } : {}),
 		...(params.sessionTitle ? { sessionTitle: params.sessionTitle } : {}),
 		...(params.executionId ? { executionId: params.executionId } : {}),
+		...(params.threadIds?.length ? { threadIds: params.threadIds } : {}),
 	};
 }
 
@@ -180,9 +184,19 @@ export function stashPendingFirstMessage(threadId: string, payload: PendingFirst
  * can't send it (the destination loads before the BE persists it), so it does.
  */
 export function consumePendingFirstMessage(threadId: string): PendingFirstMessage | null {
+	const message = readPendingFirstMessage(threadId);
+	clearPendingFirstMessage(threadId);
+	return message;
+}
+
+/**
+ * Read the stashed opening message and leave it in place. A view that can mount
+ * twice for one navigation reads it with this, and removes it with
+ * `claimPendingFirstMessage` only when it sends it.
+ */
+export function readPendingFirstMessage(threadId: string): PendingFirstMessage | null {
 	const raw = localStorage.getItem(pendingFirstMessageKey(threadId));
 	if (!raw) return null;
-	localStorage.removeItem(pendingFirstMessageKey(threadId));
 	try {
 		const parsed = JSON.parse(raw) as Partial<PendingFirstMessage>;
 		if (typeof parsed?.message !== 'string') return null;
@@ -228,6 +242,8 @@ export function clearPendingHandoffContext(threadId: string): void {
 export interface PendingComposerDraft {
 	text: string;
 	prefillType: InstanceAiPrefillTypeReported;
+	/** The host's id for the pre-fill, which the message telemetry reports. */
+	prefillId?: string;
 }
 
 export function stashPendingComposerDraft(threadId: string, draft: PendingComposerDraft): void {
@@ -260,6 +276,7 @@ export function getPendingComposerDraft(threadId: string): PendingComposerDraft 
 			prefillType: isInstanceAiPrefillTypeReported(parsed.prefillType)
 				? parsed.prefillType
 				: INSTANCE_AI_PREFILL_TYPE_FALLBACK,
+			...(typeof parsed.prefillId === 'string' ? { prefillId: parsed.prefillId } : {}),
 		};
 	} catch {
 		return legacy;
@@ -347,6 +364,16 @@ export function clearPendingFirstMessage(threadId: string): void {
 	localStorage.removeItem(pendingFirstMessageKey(threadId));
 }
 
+/**
+ * Remove the stashed opening message before it is sent. Returns false if it is
+ * gone, because another view or a previous page load sent it already.
+ */
+export function claimPendingFirstMessage(threadId: string): boolean {
+	if (localStorage.getItem(pendingFirstMessageKey(threadId)) === null) return false;
+	clearPendingFirstMessage(threadId);
+	return true;
+}
+
 const pendingDraftAttachmentKey = (threadId: string) =>
 	`n8n-instance-ai-draft-attachment:${threadId}`;
 
@@ -400,9 +427,9 @@ export async function ensurePersonalProjectId(): Promise<string | null> {
 	return projectsStore.personalProject?.id ?? null;
 }
 
-/** With the flag on, hand-offs start their threads on the Assistant agent. */
+/** For a user in the rollout, hand-offs start their threads on the Assistant agent. */
 function isAssistantAgentLaunch(): boolean {
-	return useInstanceAiSettingsStore().isAssistantAgentEnabled;
+	return useInstanceAiSettingsStore().newThreadsUseAssistantAgent;
 }
 
 /**
@@ -413,6 +440,7 @@ function isAssistantAgentLaunch(): boolean {
 async function createLaunchedThread(
 	projectId: string,
 	launch: InstanceAiThreadLaunch,
+	subject?: InstanceAiThreadSubject,
 ): Promise<string> {
 	const threadId = uuidv4();
 	if (isAssistantAgentLaunch()) {
@@ -421,7 +449,9 @@ async function createLaunchedThread(
 			projectId,
 			source: launch.source,
 			origin: launch.origin,
+			sourceContext: launch.sourceContext,
 			...(typeof templateId === 'string' ? { templateId } : {}),
+			...(subject ? { subject } : {}),
 		});
 	} else {
 		await useInstanceAiStore().syncThread(threadId, projectId, launch);
@@ -520,6 +550,7 @@ export async function provisionOnboardingThread(
  * into the same write so binding a subject and recording where it opened from
  * (e.g. the agent-preview view) costs one round trip, not two.
  *
+ * A supplied draft id keeps the mounted runtime available if binding fails.
  * Shared by `InstanceAiChatPanel` (embed/), which used to run this in two
  * separate steps.
  */
@@ -527,9 +558,10 @@ export async function provisionSubjectThread(
 	subject: InstanceAiEmbedSubject,
 	launch: InstanceAiThreadLaunch,
 	extraMetadata?: Record<string, unknown>,
+	draftThreadId?: string,
 ): Promise<string> {
 	const store = useInstanceAiStore();
-	const threadId = uuidv4();
+	const threadId = draftThreadId ?? uuidv4();
 	await store.syncThread(threadId, subject.projectId, launch);
 
 	let targetMetadata: Record<string, unknown> = {};
@@ -557,6 +589,14 @@ export async function provisionSubjectThread(
 		targetMetadata = subject.pending
 			? { [INSTANCE_AI_PENDING_APP_TARGET_METADATA_KEY]: target }
 			: { [INSTANCE_AI_APP_TARGETS_METADATA_KEY]: [target] };
+	} else if (subject.type === 'mcpServer') {
+		targetMetadata = {
+			[INSTANCE_AI_MCP_SERVER_TARGET_METADATA_KEY]: {
+				serverId: subject.id,
+				projectId: subject.projectId,
+				...(subject.name ? { name: subject.name } : {}),
+			},
+		};
 	}
 
 	try {
@@ -565,13 +605,32 @@ export async function provisionSubjectThread(
 		// The thread now exists server-side — leaving it target-less would strand
 		// an unbound conversation the user never asked to start. Silent: the
 		// caller already surfaces its own failure toast.
-		await store.deleteThread(threadId, { silent: true });
+		await store.deleteThread(threadId, {
+			silent: true,
+			...(draftThreadId ? { preserveRuntime: true } : {}),
+		});
 		throw error;
 	}
 
 	if (subject.type === 'agent') stashPendingAgentAttachment(threadId, subject);
 
 	return threadId;
+}
+
+/**
+ * Provision a thread that starts on `subject`, on the runtime of the user. An
+ * Assistant agent thread keeps the subject in its launch marker, and its first
+ * message binds it on the server. A current Assistant thread binds it now.
+ * Throws if the thread is not created.
+ */
+export async function provisionLaunchedSubjectThread(
+	subject: InstanceAiThreadSubject,
+	launch: InstanceAiThreadLaunch,
+): Promise<string> {
+	if (isAssistantAgentLaunch()) {
+		return await createLaunchedThread(subject.projectId, launch, subject);
+	}
+	return await provisionSubjectThread(subject, launch);
 }
 
 export async function provisionContextOnlyThread(

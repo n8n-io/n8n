@@ -1,6 +1,13 @@
 import type { SourceControlledFile, WorkflowPublishBlockedDetails } from '@n8n/api-types';
-import { Logger } from '@n8n/backend-common';
-import type { FindOptionsWhere, TagEntity, User, Variables, WorkflowEntity } from '@n8n/db';
+import { Logger, ModuleRegistry } from '@n8n/backend-common';
+import type {
+	FindOptionsWhere,
+	OperationContext,
+	TagEntity,
+	User,
+	Variables,
+	WorkflowEntity,
+} from '@n8n/db';
 import {
 	accountFullName,
 	CredentialsRepository,
@@ -21,7 +28,7 @@ import {
 	WorkflowTagMappingRepository,
 } from '@n8n/db';
 import type { ContentImportContext, PolicyCleared } from '@n8n/decorators';
-import { Service } from '@n8n/di';
+import { Container, Service } from '@n8n/di';
 import { PROJECT_ADMIN_ROLE_SLUG } from '@n8n/permissions';
 import { In, type DataSourceOptions, type EntityManager } from '@n8n/typeorm';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
@@ -29,11 +36,19 @@ import { sleep } from '@n8n/utils/sleep';
 import glob from 'fast-glob';
 import isEqual from 'lodash/isEqual';
 import { Credentials, ErrorReporter, InstanceSettings } from 'n8n-core';
+import pLimit from 'p-limit';
 import type { AutoPublishMode, INode } from 'n8n-workflow';
-import { shouldAutoPublishWorkflow, jsonParse } from 'n8n-workflow';
+import {
+	EXECUTE_WORKFLOW_NODE_TYPE,
+	shouldAutoPublishWorkflow,
+	jsonParse,
+	pickVersionedSettings,
+	versionedSettingsEqual,
+} from 'n8n-workflow';
 import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import { readFile as fsReadFile } from 'node:fs/promises';
 import path from 'path';
+import { v4 as uuid } from 'uuid';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
@@ -55,10 +70,12 @@ import { WorkflowIndexService } from '@/modules/workflow-index/workflow-index.se
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { isUniqueConstraintError } from '@/response-helper';
+import { ProjectService } from '@/services/project.service.ee';
 import { TagService } from '@/services/tag.service';
 import { assertNever } from '@/utils';
 import { validateWorkflowNodeGroups, sanitizeNodeGroupDescriptions } from '@/workflow-helpers';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
+import { sortSubWorkflowsFirst } from '@/workflows/sub-workflow-order';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
 import { WorkflowMutationHooksProxy, WorkflowPublishGuardProxy } from '@n8n/backend-services';
@@ -104,14 +121,21 @@ import type { ExportableProject, ExportableProjectWithFileName } from './types/e
 import type { ExportableTags } from './types/exportable-tags';
 import { ExportableVariable } from './types/exportable-variable';
 import type { CredentialImportResult, WorkflowImportResult } from './types/import-result';
-import type {
-	RemoteResourceOwner,
-	StatusResourceOwner,
-	TeamResourceOwner,
-} from './types/resource-owner';
+import type { RemoteResourceOwner, StatusResourceOwner } from './types/resource-owner';
 import { SourceControlContext } from './types/source-control-context';
 import type { SourceControlWorkflowVersionId } from './types/source-control-workflow-version-id';
 import { VariablesService } from '../../environments.ee/variables/variables.service.ee';
+
+type ImportVersionIdOptions = {
+	existingWorkflow: WorkflowEntity | undefined;
+	importedWorkflow: IWorkflowToImport;
+	/** The versionId in the file from Git */
+	pulledVersionId: string;
+	shouldPublishAfterImport: boolean;
+};
+
+type PulledTeamProject = Pick<ExportableProject, 'id' | 'name'> &
+	Partial<Pick<ExportableProject, 'icon' | 'description'>>;
 
 const toStatusOwner = (project: Project | undefined): StatusResourceOwner | undefined => {
 	if (project?.type) {
@@ -158,6 +182,8 @@ export class SourceControlImportService {
 
 	private dataTableExportFolder: string;
 
+	private readonly teamProjectCreationQueue = pLimit(1);
+
 	constructor(
 		private readonly logger: Logger,
 		private readonly errorReporter: ErrorReporter,
@@ -194,6 +220,8 @@ export class SourceControlImportService {
 		private readonly workflowFinderService: WorkflowFinderService,
 		private readonly deprecatedNodesValidationService: DeprecatedNodesValidationService,
 		private readonly workflowIndexService: WorkflowIndexService,
+		private readonly moduleRegistry: ModuleRegistry,
+		private readonly projectService: ProjectService,
 	) {
 		this.gitFolder = path.join(instanceSettings.n8nFolder, SOURCE_CONTROL_GIT_FOLDER);
 		this.workflowExportFolder = path.join(this.gitFolder, SOURCE_CONTROL_WORKFLOW_EXPORT_FOLDER);
@@ -244,6 +272,7 @@ export class SourceControlImportService {
 					filename: getWorkflowExportPath(remote.id, this.workflowExportFolder),
 					owner: toStatusOwner(project),
 					isRemoteArchived: remote.isArchived,
+					versionedSettings: pickVersionedSettings(remote.settings),
 				};
 			},
 		);
@@ -262,6 +291,7 @@ export class SourceControlImportService {
 				name: true,
 				description: true,
 				updatedAt: true,
+				settings: {},
 				parentFolder: {
 					id: true,
 				},
@@ -289,6 +319,7 @@ export class SourceControlImportService {
 				parentFolderId: local.parentFolder?.id ?? null,
 				filename: getWorkflowExportPath(local.id, this.workflowExportFolder),
 				updatedAt: updatedAt.toISOString(),
+				versionedSettings: pickVersionedSettings(local.settings),
 			};
 		});
 	}
@@ -309,6 +340,7 @@ export class SourceControlImportService {
 				name: true,
 				description: true,
 				updatedAt: true,
+				settings: {},
 				parentFolder: {
 					id: true,
 				},
@@ -350,6 +382,7 @@ export class SourceControlImportService {
 				filename: getWorkflowExportPath(local.id, this.workflowExportFolder),
 				updatedAt: updatedAt.toISOString(),
 				owner: toStatusOwner(ownerProject),
+				versionedSettings: pickVersionedSettings(local.settings),
 			};
 		});
 	}
@@ -366,12 +399,16 @@ export class SourceControlImportService {
 		const remoteCredentialFilesRead = await mapInBatches(
 			remoteCredentialFiles,
 			SOURCE_CONTROL_READ_FILE_BATCH_SIZE,
-			async (file) => {
+			async (file): Promise<ExportableCredential | undefined> => {
 				this.logger.debug(`Parsing credential file ${file}`);
-				const remote = jsonParse<ExportableCredential>(
-					await fsReadFile(file, { encoding: 'utf8' }),
-				);
-				return remote;
+				const fileContent = await fsReadFile(file, { encoding: 'utf8' });
+				try {
+					return jsonParse<ExportableCredential>(fileContent);
+				} catch {
+					// Do not log the parser error: its message can include fragments of the credential file
+					this.logger.warn(`Failed to parse credential from file ${file}: invalid JSON format`);
+					return undefined;
+				}
 			},
 		);
 
@@ -390,7 +427,7 @@ export class SourceControlImportService {
 		);
 
 		const remoteCredentialFilesParsed = remoteCredentialFilesRead
-			.filter((remote) => {
+			.filter((remote): remote is NonNullable<typeof remote> => {
 				if (!remote?.id) {
 					return false;
 				}
@@ -400,7 +437,9 @@ export class SourceControlImportService {
 				}
 				const owner = remote.ownedBy;
 				return (
-					!owner || context.hasAccessToAllProjects() || context.findAuthorizedProjectByOwner(owner)
+					!owner ||
+					context.hasAccessToAllProjects() ||
+					!!context.findAuthorizedProjectByOwner(owner)
 				);
 			})
 			.map((remote) => {
@@ -724,23 +763,32 @@ export class SourceControlImportService {
 		const remoteProjects = await mapInBatches(
 			remoteProjectFiles,
 			SOURCE_CONTROL_READ_FILE_BATCH_SIZE,
-			async (file) => {
+			async (file): Promise<ExportableProjectWithFileName | undefined> => {
 				this.logger.debug(`Parsing project file ${file}`);
 				const fileContent = await fsReadFile(file, { encoding: 'utf8' });
-				const parsedProject = jsonParse<ExportableProject>(fileContent);
-
-				return {
-					...parsedProject,
-					filename: getProjectExportPath(parsedProject.id, this.projectExportFolder),
-				};
+				try {
+					const parsedProject = jsonParse<ExportableProject>(fileContent);
+					return {
+						...parsedProject,
+						filename: getProjectExportPath(parsedProject.id, this.projectExportFolder),
+					};
+				} catch (error) {
+					const reason = error instanceof Error ? error.message : String(error);
+					this.logger.warn(`Failed to parse project from file ${file}: ${reason}`);
+					return undefined;
+				}
 			},
 		);
 
+		const remoteProjectsParsed = remoteProjects.filter(
+			(remoteProject): remoteProject is ExportableProjectWithFileName =>
+				remoteProject !== undefined,
+		);
 		if (context.hasAccessToAllProjects()) {
-			return remoteProjects;
+			return remoteProjectsParsed;
 		}
 
-		return remoteProjects.filter((remoteProject) => {
+		return remoteProjectsParsed.filter((remoteProject) => {
 			return context.findAuthorizedProjectByOwner(remoteProject.owner);
 		});
 	}
@@ -810,31 +858,72 @@ export class SourceControlImportService {
 		const folders = await this.folderRepository.find({ select: ['id'] });
 		const existingFolderIds = folders.map((f) => f.id);
 
-		const allSharedWorkflows = await this.sharedWorkflowRepository.findWithFields(candidateIds, {
-			select: ['workflowId', 'role', 'projectId'],
-		});
-		const importWorkflowsResult = [];
+		const orderedCandidates = await this.orderCandidatesForImport(candidates, autoPublish);
+		const importWorkflowsResult: Array<WorkflowImportResult | undefined> = new Array(
+			candidates.length,
+		);
 
 		// Due to SQLite concurrency issues, we cannot save all workflows at once
 		// as project creation might cause constraint issues.
 		// We must iterate over the array and run the whole process workflow by workflow
-		for (const candidate of candidates) {
-			const result = await this.importSingleWorkflowFromFile(
+		for (const { candidate, index } of orderedCandidates) {
+			importWorkflowsResult[index] = await this.importSingleWorkflowFromFile(
 				candidate,
 				userId,
 				autoPublish,
 				existingWorkflows,
 				existingFolderIds,
-				allSharedWorkflows,
 				personalProject,
 			);
-
-			if (result) {
-				importWorkflowsResult.push(result);
-			}
 		}
 
-		return importWorkflowsResult;
+		return importWorkflowsResult.filter(
+			(result): result is WorkflowImportResult => result !== undefined,
+		);
+	}
+
+	private async orderCandidatesForImport(
+		candidates: SourceControlledFile[],
+		autoPublish: AutoPublishMode,
+	): Promise<Array<{ candidate: SourceControlledFile; index: number }>> {
+		if (autoPublish === 'none' || candidates.length <= 1) {
+			return candidates.map((candidate, index) => ({ candidate, index }));
+		}
+
+		// Keep only the workflow id and Execute Sub-workflow nodes to bound memory before the import loop.
+		const sortableCandidates: Array<{
+			candidate: SourceControlledFile;
+			index: number;
+			id: string;
+			nodes: INode[];
+		}> = [];
+
+		for (const [index, candidate] of candidates.entries()) {
+			const importedWorkflow = await this.parseWorkflowFromFile(candidate.file);
+			sortableCandidates.push({
+				candidate,
+				index,
+				id: importedWorkflow?.id || candidate.id,
+				nodes: Array.isArray(importedWorkflow?.nodes)
+					? importedWorkflow.nodes.filter((node) => node?.type === EXECUTE_WORKFLOW_NODE_TYPE)
+					: [],
+			});
+		}
+
+		// Sort sub-workflows before callers so each workflow publishes after its dependencies.
+		const { ordered, cyclic } = sortSubWorkflowsFirst(sortableCandidates, ({ id, nodes }) => ({
+			id,
+			nodes,
+		}));
+
+		if (cyclic.length > 0) {
+			const unorderedIds = cyclic.map(({ id }) => id).join(', ');
+			this.logger.warn(
+				`Could not order pulled workflows: [${unorderedIds}] are in or depend on a circular sub-workflow reference. Importing them last in original order.`,
+			);
+		}
+
+		return ordered.map(({ candidate, index }) => ({ candidate, index }));
 	}
 
 	private async importSingleWorkflowFromFile(
@@ -843,7 +932,6 @@ export class SourceControlImportService {
 		autoPublish: AutoPublishMode,
 		existingWorkflows: WorkflowEntity[],
 		existingFolderIds: string[],
-		allSharedWorkflows: Array<{ workflowId: string; role: string; projectId: string }>,
 		personalProject: Project,
 	): Promise<WorkflowImportResult | undefined> {
 		this.logger.debug(`Importing workflow file ${candidate.file}`);
@@ -867,7 +955,7 @@ export class SourceControlImportService {
 			this.logger.warn(`Workflow file ${candidate.file}: ${warning}`);
 		}
 
-		const { versionId, nodes, connections, id, owner, nodeGroups } = importedWorkflow;
+		const { versionId, nodes, connections, id, owner, nodeGroups, settings } = importedWorkflow;
 
 		if (!id || !versionId || !nodes || !connections) {
 			this.logger.error(
@@ -891,14 +979,21 @@ export class SourceControlImportService {
 			this.deprecatedNodesValidationService.validateOnCreate(nodes, id);
 		}
 
-		await this.redactionEnforcementService.assertPolicyChangeAllowed(
-			existingWorkflow?.settings?.redactionPolicy,
-			importedWorkflow.settings?.redactionPolicy,
-		);
+		if (settings?.redactionPolicy !== undefined) {
+			const pulledPolicy = settings.redactionPolicy;
+			settings.redactionPolicy =
+				await this.redactionEnforcementService.raiseImportedPolicyToFloor(pulledPolicy);
+			if (settings.redactionPolicy !== pulledPolicy) {
+				this.logger.debug(`Raised redaction policy of workflow ${id} to the instance floor`, {
+					pulledPolicy,
+					storedPolicy: settings.redactionPolicy,
+				});
+			}
+		}
 
 		// Resolved before the write so the clearance binds to the project the workflow lands in,
 		// and reused by the ownership sync below rather than resolved twice.
-		const targetOwnerProject = await this.resolveTargetOwnerProject(owner, personalProject);
+		const targetOwnerProject = await this.resolveTargetOwnerProject(owner, personalProject, userId);
 
 		// Admitted before `preparePublishStateForImport`, which unpublishes the local workflow: a
 		// skip after that point would leave it stopped with nothing imported in its place.
@@ -930,9 +1025,18 @@ export class SourceControlImportService {
 			await this.preparePublishStateForImport(
 				existingWorkflow,
 				importedWorkflow,
+				versionId,
 				autoPublish,
 				userId,
 			);
+
+		const importVersionId = await this.resolveImportVersionId({
+			existingWorkflow,
+			importedWorkflow,
+			pulledVersionId: versionId,
+			shouldPublishAfterImport,
+		});
+		importedWorkflow.versionId = importVersionId;
 
 		let finalPublishingError = publishingError;
 		let finalPublishingErrorDetails = publishingErrorDetails;
@@ -946,10 +1050,6 @@ export class SourceControlImportService {
 		// side effects (e.g. closing open review requests) ourselves.
 		const archivedByPull =
 			!!existingWorkflow && !existingWorkflow.isArchived && !!importedWorkflow.isArchived;
-
-		const localOwner = allSharedWorkflows.find(
-			(w) => w.workflowId === id && w.role === 'workflow:owner',
-		);
 
 		await this.workflowRepository.upsertImportedContent(
 			{
@@ -971,7 +1071,7 @@ export class SourceControlImportService {
 
 		try {
 			await this.saveOrUpdateWorkflowHistory(
-				{ id, versionId, nodes, connections, nodeGroups },
+				{ id, versionId: importVersionId, nodes, connections, nodeGroups, settings },
 				userId,
 			);
 		} catch (error) {
@@ -982,18 +1082,17 @@ export class SourceControlImportService {
 			return;
 		}
 
-		await this.syncResourceOwnership({
-			resourceId: id,
-			remoteOwner: owner,
-			localOwner,
-			fallbackProject: personalProject,
-			repository: this.sharedWorkflowRepository,
-			targetOwnerProject,
-		});
+		const moved = await this.sharedWorkflowRepository.syncImportedWorkflowOwner(
+			id,
+			targetOwnerProject.id,
+		);
+		if (moved) {
+			await this.workflowMutationHooks.afterWorkflowsTransferred([id], null);
+		}
 
 		// Now publish the workflow if needed (after history is saved)
 		if (shouldPublishAfterImport) {
-			const publishResult = await this.publishWorkflow(id, versionId, userId);
+			const publishResult = await this.publishWorkflow(id, importVersionId, userId);
 			if (!publishResult.success) {
 				finalPublishingError = publishResult.error;
 				finalPublishingErrorDetails = publishResult.errorDetails;
@@ -1088,9 +1187,7 @@ export class SourceControlImportService {
 
 		try {
 			this.logger.debug(`Publishing imported workflow id ${workflowId}`);
-			await this.workflowService.activateWorkflow(user, workflowId, {
-				versionId,
-			});
+			await this.workflowService.activateWorkflowFromSourceControlPull(user, workflowId, versionId);
 			return { success: true };
 		} catch (e) {
 			const error = ensureError(e);
@@ -1146,9 +1243,21 @@ export class SourceControlImportService {
 		});
 
 		await mapInBatches(credentials, SOURCE_CONTROL_READ_FILE_BATCH_SIZE, async (file) => {
-			const { id, type, ownedBy } = jsonParse<ExportableCredential>(
-				await fsReadFile(file.file, { encoding: 'utf8' }),
-			);
+			const fileContent = await fsReadFile(file.file, { encoding: 'utf8' });
+			let credential: ExportableCredential;
+			try {
+				credential = jsonParse<ExportableCredential>(fileContent);
+			} catch {
+				// Do not log the parser error: its message can include fragments of the credential file
+				this.logger.warn(`Failed to parse credential from file ${file.file}: invalid JSON format`);
+				return;
+			}
+			if (!credential?.id) {
+				this.logger.warn(`Skipping credential file ${file.file} without a credential id`);
+				return;
+			}
+
+			const { id, type, ownedBy } = credential;
 
 			const projectId = await targetProjectId(ownedBy);
 			await evaluate(file, credentialImportPolicyContext({ id: id ?? null, type }, projectId));
@@ -1178,9 +1287,21 @@ export class SourceControlImportService {
 		const importCredentialsResult: Array<CredentialImportResult | undefined> = await Promise.all(
 			candidates.map(async (candidate) => {
 				this.logger.debug(`Importing credentials file ${candidate.file}`);
-				const credential = jsonParse<ExportableCredential>(
-					await fsReadFile(candidate.file, { encoding: 'utf8' }),
-				);
+				const fileContent = await fsReadFile(candidate.file, { encoding: 'utf8' });
+				let credential: ExportableCredential;
+				try {
+					credential = jsonParse<ExportableCredential>(fileContent);
+				} catch {
+					// Do not log the parser error: its message can include fragments of the credential file
+					this.logger.warn(
+						`Failed to parse credential from file ${candidate.file}: invalid JSON format`,
+					);
+					return undefined;
+				}
+				if (!credential?.id) {
+					this.logger.warn(`Skipping credential file ${candidate.file} without a credential id`);
+					return undefined;
+				}
 				const existingCredentialById = existingCredentialsById.get(credential.id);
 
 				// Instance credentials (provider connections) are instance-local and never synced
@@ -1210,6 +1331,7 @@ export class SourceControlImportService {
 				const targetOwnerProject = await this.resolveTargetOwnerProject(
 					credential.ownedBy,
 					personalProject,
+					userId,
 				);
 
 				// Enforced before the decrypt and merge, so a blocked credential is skipped even when
@@ -1274,15 +1396,18 @@ export class SourceControlImportService {
 						(c) => c.credentialsId === credential.id && c.role === 'credential:owner',
 					);
 
-					await this.syncResourceOwnership({
-						resourceId: credential.id,
-						remoteOwner: credential.ownedBy,
-						localOwner,
-						fallbackProject: personalProject,
-						repository: this.sharedCredentialsRepository,
+					if (localOwner && localOwner.projectId !== targetOwnerProject.id) {
+						await this.sharedCredentialsRepository.deleteByIds(
+							[credential.id],
+							localOwner.projectId,
+							transactionManager,
+						);
+					}
+					await this.sharedCredentialsRepository.makeOwner(
+						[credential.id],
+						targetOwnerProject.id,
 						transactionManager,
-						targetOwnerProject,
-					});
+					);
 				});
 
 				return {
@@ -1499,7 +1624,13 @@ export class SourceControlImportService {
 				if (isUniqueConstraintError(errorUpsert as Error)) {
 					this.logger.debug(`Variable ${variable.key} already exists, updating instead`);
 					try {
-						await this.variablesRepository.update({ key: variable.key }, { ...variable });
+						// The remote value is the sync placeholder (values are instance-local), so
+						// adopting the variable by key must not blank the local value — same rule
+						// as the same-id path above, which leaves existing values untouched.
+						await this.variablesRepository.update(
+							{ key: variable.key },
+							{ ...variable, value: variable.value === '' ? undefined : variable.value },
+						);
 					} catch (errorUpdate) {
 						this.logger.debug(`Failed to update variable ${variable.key}, skipping`);
 						this.logger.debug((errorUpdate as Error).message);
@@ -1601,15 +1732,10 @@ export class SourceControlImportService {
 			let targetProjectId: string;
 
 			if (dataTable.ownedBy?.type === 'team') {
-				const teamProject =
-					(await this.projectRepository.findOne({
-						where: { id: dataTable.ownedBy.teamId },
-					})) ??
-					(await this.createTeamProject({
-						type: 'team',
-						teamId: dataTable.ownedBy.teamId,
-						teamName: dataTable.ownedBy.teamName,
-					}));
+				const teamProject = await this.findOrCreateTeamProject(
+					{ id: dataTable.ownedBy.teamId, name: dataTable.ownedBy.teamName },
+					userId,
+				);
 				targetProjectId = teamProject.id;
 			} else {
 				targetProjectId = await this.resolveRemoteDataTableProjectId(dataTable.ownedBy, userId);
@@ -1852,9 +1978,8 @@ export class SourceControlImportService {
 		pullingUserId: string,
 	) {
 		const importResults = [];
-		const existingProjectVariables = (await this.variablesService.getAllCached()).filter(
-			(v) => v.project,
-		);
+		const importedProjectIds: string[] = [];
+		const importedVariableIds = new Set<string>();
 
 		for (const candidate of candidates) {
 			try {
@@ -1874,49 +1999,48 @@ export class SourceControlImportService {
 					continue;
 				}
 
-				// Upsert team project with metadata only
-				await this.projectRepository.upsert(
-					{
-						id: project.id,
-						name: project.name,
-						icon: project.icon,
-						description: project.description,
-						type: 'team',
-					},
-					['id'],
-				);
-
 				const existingProject = await this.projectRepository.findOne({
 					where: { id: project.id },
 				});
 
-				// For newly created projects OR existing projects without an admin,
-				// assign the pulling user as project admin
-				const hasExistingAdmin =
-					existingProject &&
-					(await this.projectRelationRepository.findOne({
-						where: { projectId: project.id, role: { slug: PROJECT_ADMIN_ROLE_SLUG } },
-					}));
+				if (!existingProject) {
+					await this.createTeamProject(project, pullingUserId);
+				} else {
+					// Upsert team project with metadata only
+					await this.projectRepository.upsert(
+						{
+							id: project.id,
+							name: project.name,
+							icon: project.icon,
+							description: project.description,
+							type: 'team',
+						},
+						['id'],
+					);
 
-				if (!hasExistingAdmin) {
-					await this.projectRelationRepository.save({
-						projectId: project.id,
-						userId: pullingUserId,
-						role: { slug: PROJECT_ADMIN_ROLE_SLUG },
+					// For existing projects without an admin, assign the pulling user as project admin
+					const hasExistingAdmin = await this.projectRelationRepository.findOne({
+						where: { projectId: project.id, role: { slug: PROJECT_ADMIN_ROLE_SLUG } },
 					});
-					this.logger.debug(`Assigned user ${pullingUserId} as admin for project ${project.name}`);
+
+					if (!hasExistingAdmin) {
+						await this.projectRelationRepository.save({
+							projectId: project.id,
+							userId: pullingUserId,
+							role: { slug: PROJECT_ADMIN_ROLE_SLUG },
+						});
+						this.logger.debug(
+							`Assigned user ${pullingUserId} as admin for project ${project.name}`,
+						);
+					}
 				}
 
 				await this.importVariables(
 					project.variableStubs?.map((v) => ({ ...v, projectId: project.id })) ?? [],
 				);
 
-				// Delete variables that existed before but are no longer present in the imported project
-				const deletedVariables = existingProjectVariables.filter(
-					(v) =>
-						v.project!.id === project.id && !project.variableStubs?.some((vs) => vs.id === v.id),
-				);
-				await this.variablesService.deleteByIds(deletedVariables.map((v) => v.id));
+				importedProjectIds.push(project.id);
+				project.variableStubs?.forEach((v) => importedVariableIds.add(v.id));
 
 				this.logger.info(`Imported team project: ${project.name}`);
 				importResults.push({
@@ -1926,6 +2050,24 @@ export class SourceControlImportService {
 			} catch (error) {
 				const errorMessage = ensureError(error);
 				this.logger.error(`Failed to import project from file ${candidate.file}`, {
+					error: errorMessage,
+				});
+			}
+		}
+
+		// Prune after all imports so a variable moved between projects survives in any file order.
+		for (const id of importedProjectIds) {
+			try {
+				const currentProjectVariables = await this.variablesRepository.find({
+					where: { project: { id } },
+				});
+				const deletedVariables = currentProjectVariables.filter(
+					(v) => !importedVariableIds.has(v.id),
+				);
+				await this.variablesService.deleteByIds(deletedVariables.map((v) => v.id));
+			} catch (error) {
+				const errorMessage = ensureError(error);
+				this.logger.error(`Failed to prune variables of project ${id}`, {
 					error: errorMessage,
 				});
 			}
@@ -2000,7 +2142,7 @@ export class SourceControlImportService {
 			);
 
 			await this.deleteWithCallerAllowlistPurge(async (trx) => {
-				await trx.delete(Folder, { id: In(candidateIds) });
+				await trx.delete(Folder, { id: In(candidateIds), resourceType: 'workflow' });
 			});
 
 			await this.sweepAfterWorkflowCascade(cascadedWorkflowIds);
@@ -2050,7 +2192,13 @@ export class SourceControlImportService {
 				ownedWorkflows.map((sw) => sw.workflowId),
 			);
 
-			await this.deleteWithCallerAllowlistPurge(async (trx) => {
+			await this.deleteWithCallerAllowlistPurge(async (trx, ctx) => {
+				// Apps cascade with the project, so revoke their clients while the rows still exist.
+				if (this.moduleRegistry.isActive('apps')) {
+					const { AppGrantRevocation } = await import('@n8n/backend-module-apps');
+					const grants = Container.get(AppGrantRevocation);
+					await grants.revokeProjects(candidateIds, ctx);
+				}
 				await trx.delete(Project, { id: In(candidateIds) });
 			});
 
@@ -2105,7 +2253,7 @@ export class SourceControlImportService {
 
 		for (const workflow of workflows) {
 			if (workflow.activeVersionId !== null) {
-				await this.workflowService.deactivateWorkflowAsSystem(workflow.id);
+				await this.workflowService.deactivateWorkflowAsSystem(workflow.id, 'source-control-pull');
 			}
 			await this.waitForUnpublishToSettle(workflow.id);
 			await this.executionPersistence.hardDeleteByWorkflowId(workflow.id);
@@ -2167,9 +2315,11 @@ export class SourceControlImportService {
 	 * Run a folder/project row delete and drop every id left without a row from the `callerIds`
 	 * allowlists, in one transaction, so no new workflow can take a freed id first.
 	 */
-	private async deleteWithCallerAllowlistPurge(deleteRows: (trx: EntityManager) => Promise<void>) {
+	private async deleteWithCallerAllowlistPurge(
+		deleteRows: (trx: EntityManager, ctx: OperationContext) => Promise<void>,
+	) {
 		await this.workflowRepository.runInTransaction({}, async (trx, ctx) => {
-			await deleteRows(trx);
+			await deleteRows(trx, ctx);
 			// Purge by what is gone rather than by the ids collected before the delete: the cascade
 			// also removes a workflow moved into a deleted folder since.
 			await this.workflowRepository.removeMissingFromCallerAllowlists(ctx);
@@ -2196,53 +2346,20 @@ export class SourceControlImportService {
 		return new UnexpectedError(message, { cause: error });
 	}
 
-	/**
-	 * Syncs ownership of a resource (workflow or credential) during import.
-	 * Handles ownership transfer by removing old ownership and assigning new ownership.
-	 */
-	private async syncResourceOwnership({
-		resourceId,
-		remoteOwner,
-		localOwner,
-		fallbackProject,
-		repository,
-		transactionManager,
-		targetOwnerProject,
-	}: {
-		resourceId: string;
-		remoteOwner: RemoteResourceOwner | null | undefined;
-		localOwner: { projectId: string } | undefined;
-		fallbackProject: Project;
-		repository: SharedWorkflowRepository | SharedCredentialsRepository;
-		transactionManager?: EntityManager;
-		targetOwnerProject?: Project;
-	}): Promise<Project> {
-		targetOwnerProject ??= await this.resolveTargetOwnerProject(remoteOwner, fallbackProject);
-
-		const trx = transactionManager ?? this.workflowRepository.manager;
-
-		// remove old ownership if it changed
-		const shouldRemoveOldOwner = localOwner && localOwner.projectId !== targetOwnerProject.id;
-		if (shouldRemoveOldOwner) {
-			await repository.deleteByIds([resourceId], localOwner.projectId, trx);
-		}
-
-		// Set new ownership
-		await repository.makeOwner([resourceId], targetOwnerProject.id, trx);
-
-		return targetOwnerProject;
-	}
-
 	private async resolveTargetOwnerProject(
 		remoteOwner: RemoteResourceOwner | null | undefined,
 		fallbackProject: Project,
+		pullingUserId: string,
 	): Promise<Project> {
-		const targetOwnerProject = await this.findOwnerProjectInLocalDb(remoteOwner ?? undefined);
-		if (targetOwnerProject) return targetOwnerProject;
+		if (remoteOwner && typeof remoteOwner !== 'string' && remoteOwner.type === 'team') {
+			return await this.findOrCreateTeamProject(
+				{ id: remoteOwner.teamId, name: remoteOwner.teamName },
+				pullingUserId,
+			);
+		}
 
-		const isSharedResource =
-			remoteOwner && typeof remoteOwner !== 'string' && remoteOwner.type === 'team';
-		return isSharedResource ? await this.createTeamProject(remoteOwner) : fallbackProject;
+		const ownerProject = await this.findOwnerProjectInLocalDb(remoteOwner ?? undefined);
+		return ownerProject ?? fallbackProject;
 	}
 
 	/** Read-only twin of `resolveTargetOwnerProject`: the pull creates a missing team project with the team id. */
@@ -2290,30 +2407,82 @@ export class SourceControlImportService {
 		);
 	}
 
-	private async createTeamProject(owner: TeamResourceOwner) {
-		let teamProject: Project | null = null;
+	private async findOrCreateTeamProject(
+		team: PulledTeamProject,
+		pullingUserId: string,
+	): Promise<Project> {
+		const project = await this.projectRepository.findOne({ where: { id: team.id } });
+		if (project) return project;
+		return await this.teamProjectCreationQueue(
+			async () => await this.createTeamProject(team, pullingUserId),
+		);
+	}
+
+	private async createTeamProject(
+		{ id, name, icon, description }: PulledTeamProject,
+		pullingUserId: string,
+	): Promise<Project> {
+		const pullingUser = await this.userRepository.findOneOrFail({
+			where: { id: pullingUserId },
+			relations: ['role'],
+		});
 
 		try {
-			teamProject = await this.projectRepository.save(
-				this.projectRepository.create({
-					id: owner.teamId,
-					name: owner.teamName,
-					type: 'team',
-				}),
+			return await this.projectService.createTeamProject(
+				pullingUser,
+				{ name, icon: icon ?? undefined },
+				{ id, description },
 			);
 		} catch (error) {
 			// Workaround to handle the race condition where another worker created the project
 			// between our check and insert
-			teamProject = await this.projectRepository.findOne({
-				where: { id: owner.teamId },
-			});
+			const existingProject = await this.projectRepository.findOne({ where: { id } });
+			if (existingProject) return existingProject;
+			throw error;
+		}
+	}
 
-			if (!teamProject) {
-				throw error;
-			}
+	/**
+	 * Picks the versionId that the import saves under. Usually it is the one from the file.
+	 *
+	 * The exception: the file changes the engine but keeps the versionId of the published
+	 * version, and this pull does not publish. Then the pulled content gets a draft
+	 * versionId, so production keeps its engine until someone publishes.
+	 */
+	private async resolveImportVersionId({
+		existingWorkflow,
+		importedWorkflow,
+		pulledVersionId,
+		shouldPublishAfterImport,
+	}: ImportVersionIdOptions): Promise<string> {
+		const staysPublishedOnPulledVersion =
+			!shouldPublishAfterImport && importedWorkflow.activeVersionId === pulledVersionId;
+		if (!existingWorkflow || !staysPublishedOnPulledVersion) return pulledVersionId;
+
+		const publishedVersion = await this.workflowHistoryService.findVersion(
+			existingWorkflow.id,
+			pulledVersionId,
+		);
+		if (
+			!publishedVersion ||
+			versionedSettingsEqual(publishedVersion.settings, importedWorkflow.settings)
+		) {
+			return pulledVersionId;
 		}
 
-		return teamProject;
+		// Pulling the same file again reuses the draft from the first pull
+		const draft = await this.workflowHistoryService.findVersion(
+			existingWorkflow.id,
+			existingWorkflow.versionId,
+		);
+		const draftHasPulledContent =
+			!!draft &&
+			isEqual(draft.nodes, importedWorkflow.nodes) &&
+			isEqual(draft.connections, importedWorkflow.connections) &&
+			isEqual(draft.nodeGroups, importedWorkflow.nodeGroups) &&
+			versionedSettingsEqual(draft.settings, importedWorkflow.settings);
+
+		return draftHasPulledContent ? draft.versionId : uuid();
 	}
 
 	/**
@@ -2328,11 +2497,12 @@ export class SourceControlImportService {
 			nodes: IWorkflowToImport['nodes'];
 			connections: IWorkflowToImport['connections'];
 			nodeGroups: IWorkflowToImport['nodeGroups'];
+			settings: IWorkflowToImport['settings'];
 			id: string;
 		},
 		userId: string,
 	): Promise<void> {
-		const { versionId, nodes, connections, nodeGroups, id } = importedWorkflow;
+		const { versionId, nodes, connections, nodeGroups, settings, id } = importedWorkflow;
 
 		// Fetch user for author info
 		const user = await this.userRepository.findOne({ where: { id: userId } });
@@ -2345,20 +2515,26 @@ export class SourceControlImportService {
 			const nodesChanged = !isEqual(existingVersion.nodes, nodes);
 			const connectionsChanged = !isEqual(existingVersion.connections, connections);
 			const nodeGroupsChanged = !isEqual(existingVersion.nodeGroups, nodeGroups);
+			const settingsChanged = !versionedSettingsEqual(existingVersion.settings, settings);
 
 			if (nodesChanged || connectionsChanged || nodeGroupsChanged) {
 				await this.workflowHistoryService.updateVersion(id, versionId, {
 					nodes,
 					connections,
 					nodeGroups,
+					settings: pickVersionedSettings(settings),
 					authors,
+				});
+			} else if (settingsChanged) {
+				await this.workflowHistoryService.updateVersion(id, versionId, {
+					settings: pickVersionedSettings(settings),
 				});
 			}
 		} else {
 			// Create new version history record
 			await this.workflowHistoryService.saveVersion(
 				authors,
-				{ versionId, nodes, connections, nodeGroups },
+				{ versionId, nodes, connections, nodeGroups, settings },
 				id,
 			);
 		}
@@ -2371,6 +2547,7 @@ export class SourceControlImportService {
 	 *
 	 * @param existingWorkflow - The existing workflow entity, if it exists
 	 * @param importedWorkflow - The workflow being imported (mutated by this method)
+	 * @param versionId - The version the import publishes
 	 * @param autoPublish - The auto-publish mode
 	 * @param userId - The ID of the user performing the import
 	 * @returns Object indicating whether to publish after import and any activation error
@@ -2378,6 +2555,7 @@ export class SourceControlImportService {
 	private async preparePublishStateForImport(
 		existingWorkflow: WorkflowEntity | undefined,
 		importedWorkflow: IWorkflowToImport,
+		versionId: string,
 		autoPublish: AutoPublishMode,
 		userId: string,
 	): Promise<{
@@ -2405,7 +2583,10 @@ export class SourceControlImportService {
 		let publishingErrorDetails: WorkflowPublishBlockedDetails | undefined;
 		if (mustUnpublishLocal && shouldAutoPublishRemote && existingWorkflow) {
 			try {
-				await this.workflowPublishGuard.assertCanPublish(existingWorkflow.id);
+				await this.workflowPublishGuard.assertCanPublish(existingWorkflow.id, {
+					versionId,
+					fromSourceControlPull: true,
+				});
 			} catch (error) {
 				if (!(error instanceof WorkflowPublishBlockedError)) throw error;
 

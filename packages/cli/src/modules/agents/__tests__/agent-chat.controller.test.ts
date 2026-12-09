@@ -15,6 +15,7 @@ import type { CredentialsService } from '@/credentials/credentials.service';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 
 import type { AgentChatAttachmentService } from '../agent-chat-attachment.service';
+import type { AgentGoalBasedTelemetryService } from '../agent-goal-based-telemetry.service';
 import { AgentChatController } from '../agent-chat.controller';
 import type { AgentExecutionOrchestratorService } from '../agent-execution-orchestrator.service';
 import { mockLogger } from '@n8n/backend-test-utils';
@@ -35,6 +36,7 @@ import type { AgentChatAttachment } from '../entities/agent-chat-attachment.enti
 import type { FlushableResponse } from '../agent-sse-stream';
 import type { AgentTestChatService } from '../agent-test-chat.service';
 import { AgentTestRunService } from '../agent-test-run.service';
+import type { AgentTestScenariosService } from '../agent-test-scenarios.service';
 import { AgentChatRelayService } from '../agent-chat-relay.service';
 import type { AgentsService } from '../agents.service';
 import type { N8NCheckpointStorage } from '../integrations/n8n-checkpoint-storage';
@@ -51,6 +53,7 @@ import {
 	startServer,
 	waitForClose,
 } from '@test/file-stream-server';
+import type { SimulationSessionService } from '../simulation/simulation-session.service';
 
 // Draft runs check `agent:read`; these tests run as a user who holds it.
 vi.mock('@/permissions.ee/check-access', () => ({
@@ -91,6 +94,7 @@ function makeController() {
 		agentValidationService,
 		agentExecutionOrchestratorService,
 		mock<N8NCheckpointStorage>(),
+		mock<SimulationSessionService>(),
 	);
 
 	const messageQueue = mock<AgentMessageQueueService>();
@@ -109,6 +113,9 @@ function makeController() {
 
 	const taskCancellation = mock<AgentTaskCancellationService>();
 	const plans = mock<AgentPlanService>();
+	const goalBasedTelemetry = mock<AgentGoalBasedTelemetryService>();
+	goalBasedTelemetry.isEnabled.mockReturnValue(true);
+	const agentTestScenariosService = mock<AgentTestScenariosService>();
 	const controller = new AgentChatController(
 		taskCancellation,
 		agentExecutionOrchestratorService,
@@ -122,16 +129,19 @@ function makeController() {
 		backgroundJobService,
 		chatExecutionService,
 		messageQueue,
-		agentsConfig,
 		new AgentChatRelayService(messageQueue, previewStreams, agentChatAttachmentService),
 		plans,
+		goalBasedTelemetry,
+		agentTestScenariosService,
 	);
 
 	return {
 		plans,
+		agentTestScenariosService,
 		taskCancellation,
 		controller,
 		agentsConfig,
+		goalBasedTelemetry,
 		messageQueue,
 		previewStreams,
 		chatExecutionService,
@@ -231,8 +241,35 @@ describe('AgentChatController route access scopes', () => {
 		['getProductionPlan', 'agent:execute'],
 		['getTestChatMessages', 'agent:read'],
 		['clearTestChatMessages', 'agent:update'],
+		['generateTestScenarios', 'agent:execute'],
 	])('%s uses %s', (handlerName, scope) => {
 		expect(routes.get(handlerName)?.accessScope?.scope).toBe(scope);
+	});
+});
+
+describe('AgentChatController.generateTestScenarios', () => {
+	it('delegates to AgentTestScenariosService with params, user, and payload', async () => {
+		const { controller, agentTestScenariosService } = makeController();
+		agentTestScenariosService.generateTestScenarios.mockResolvedValue({
+			scenarios: ['Scenario A', 'Scenario B'],
+		});
+
+		const result = await controller.generateTestScenarios(
+			{
+				params: { projectId: 'project-1', agentId: 'agent-1' },
+				user: { id: 'user-1' },
+			} as never,
+			{},
+			{ previousScenarios: ['Old scenario'] },
+		);
+
+		expect(result).toEqual({ scenarios: ['Scenario A', 'Scenario B'] });
+		expect(agentTestScenariosService.generateTestScenarios).toHaveBeenCalledWith(
+			{ id: 'user-1' },
+			'project-1',
+			'agent-1',
+			{ previousScenarios: ['Old scenario'] },
+		);
 	});
 });
 
@@ -297,7 +334,7 @@ describe('AgentChatController background tasks', () => {
 	};
 
 	it('stops only an owned Preview conversation', async () => {
-		const { controller, agentsConfig, agentsService, agentExecutionService, backgroundJobService } =
+		const { controller, agentsService, agentExecutionService, backgroundJobService } =
 			makeController();
 		agentsService.findById.mockResolvedValue({ id: 'agent-1' } as never);
 		agentExecutionService.findThreadById.mockResolvedValue(thread);
@@ -314,10 +351,6 @@ describe('AgentChatController background tasks', () => {
 		agentExecutionService.canUseDraftThread.mockResolvedValueOnce(false);
 		await expect(controller.stopBackgroundJobs(request as never)).rejects.toThrow(NotFoundError);
 		expect(backgroundJobService.requestPause).not.toHaveBeenCalled();
-		agentsConfig.backgroundTasksEnabled = false;
-		await expect(controller.stopBackgroundJobs(request as never)).rejects.toThrow(BadRequestError);
-		expect(backgroundJobService.requestPause).not.toHaveBeenCalled();
-		agentsConfig.backgroundTasksEnabled = true;
 		await expect(controller.stopBackgroundJobs(request as never)).resolves.toEqual({
 			pendingTaskIds: [],
 			tasks: [
@@ -713,13 +746,16 @@ describe('AgentChatController chat message history', () => {
 			params: { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' },
 			user: { id: 'user-1' },
 		};
-		expect(await controller.getChatMessages(request as never)).toEqual({
+		expect(await controller.getChatMessages(request as never, mock<express.Response>())).toEqual({
 			messages: [],
 			openSuspensions: [],
 			activeExecutionId: null,
 		});
 		await expect(
-			controller.getChatMessages({ ...request, user: { id: 'user-2' } } as never),
+			controller.getChatMessages(
+				{ ...request, user: { id: 'user-2' } } as never,
+				mock<express.Response>(),
+			),
 		).rejects.toThrow(NotFoundError);
 		agentExecutionService.findThreadById.mockResolvedValue(
 			mock<AgentExecutionThread>({
@@ -730,8 +766,91 @@ describe('AgentChatController chat message history', () => {
 			}),
 		);
 		checkpointStorage.findSuspendedForThread.mockClear();
-		await expect(controller.getChatMessages(request as never)).rejects.toThrow(NotFoundError);
+		await expect(
+			controller.getChatMessages(request as never, mock<express.Response>()),
+		).rejects.toThrow(NotFoundError);
 		expect(checkpointStorage.findSuspendedForThread).not.toHaveBeenCalled();
+	});
+
+	it('reads one page of turns when the query has a limit', async () => {
+		const { controller, agentsService } = makeController();
+		agentsService.findById.mockResolvedValue({ id: 'agent-1' } as never);
+		agentsService.getConversationHistory.mockResolvedValue({
+			messages: [],
+			activeExecutionId: null,
+			nextCursor: '2026-05-07T10:00:00.000Z|execution-1',
+		});
+		const request = {
+			params: { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' },
+			user: { id: 'user-1' },
+		};
+
+		const result = await controller.getChatMessages(request as never, mock<express.Response>(), {
+			limit: 20,
+		});
+
+		expect(agentsService.getConversationHistory).toHaveBeenCalledWith(
+			expect.objectContaining({ threadId: 'thread-1', page: { limit: 20 } }),
+		);
+		expect(result.nextCursor).toBe('2026-05-07T10:00:00.000Z|execution-1');
+	});
+
+	describe('a page of older turns', () => {
+		const olderPage = { limit: 20, cursor: '2026-05-07T10:00:00.000Z|execution-1' };
+		const request = {
+			params: { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' },
+			user: { id: 'user-1' },
+		};
+
+		function setupProjectThread(resourceId: string) {
+			const { controller, agentsService, checkpointStorage, agentExecutionService } =
+				makeController();
+			agentsService.findById.mockResolvedValue({ id: 'agent-1' } as never);
+			agentsService.getConversationHistory.mockResolvedValue({
+				messages: [],
+				activeExecutionId: null,
+				nextCursor: null,
+			});
+			agentExecutionService.findThreadById.mockResolvedValue(
+				mock<AgentExecutionThread>({
+					projectId: 'project-1',
+					agentId: 'agent-1',
+					accessScope: 'project',
+					ownerId: null,
+				}),
+			);
+			checkpointStorage.findSuspendedForThread.mockResolvedValue({
+				persistence: { threadId: 'thread-1', resourceId },
+				pendingToolCalls: { 'tc-1': { toolCallId: 'tc-1', runId: 'run-1', suspended: true } },
+				messageList: { messages: [] },
+			} as never);
+			return controller;
+		}
+
+		it('leaves out the open suspensions of the newest turn', async () => {
+			const controller = setupProjectThread('integration:slack:user-1');
+
+			const result = await controller.getChatMessages(
+				request as never,
+				mock<express.Response>(),
+				olderPage,
+			);
+
+			expect(result).toEqual({
+				messages: [],
+				openSuspensions: [],
+				activeExecutionId: null,
+				nextCursor: null,
+			});
+		});
+
+		it("rejects a project thread that holds another user's draft checkpoint", async () => {
+			const controller = setupProjectThread('draft-chat:user-2');
+
+			await expect(
+				controller.getChatMessages(request as never, mock<express.Response>(), olderPage),
+			).rejects.toThrow(NotFoundError);
+		});
 	});
 
 	it('accepts only shared checkpoints for a project-scoped thread', async () => {
@@ -758,7 +877,9 @@ describe('AgentChatController chat message history', () => {
 		});
 		checkpointStorage.findSuspendedForThread.mockResolvedValue(checkpoint);
 
-		await expect(controller.getChatMessages(request as never)).resolves.toEqual({
+		await expect(
+			controller.getChatMessages(request as never, mock<express.Response>()),
+		).resolves.toEqual({
 			messages: [],
 			openSuspensions: [],
 			activeExecutionId: null,
@@ -768,7 +889,9 @@ describe('AgentChatController chat message history', () => {
 			...checkpoint,
 			persistence: { threadId: 'thread-1', resourceId: 'draft-chat:user-1' },
 		});
-		await expect(controller.getChatMessages(request as never)).rejects.toThrow(NotFoundError);
+		await expect(
+			controller.getChatMessages(request as never, mock<express.Response>()),
+		).rejects.toThrow(NotFoundError);
 	});
 
 	it('returns conversation history envelope from the execution orchestrator', async () => {
@@ -790,10 +913,13 @@ describe('AgentChatController chat message history', () => {
 			],
 		});
 
-		const result = await controller.getChatMessages({
-			user: { id: 'user-1' },
-			params: { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' },
-		} as never);
+		const result = await controller.getChatMessages(
+			{
+				user: { id: 'user-1' },
+				params: { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' },
+			} as never,
+			mock<express.Response>(),
+		);
 
 		expect(result).toEqual({
 			messages: [
@@ -825,10 +951,13 @@ describe('AgentChatController chat message history', () => {
 		agentsService.getConversationHistory.mockResolvedValue(null);
 
 		await expect(
-			controller.getChatMessages({
-				user: { id: 'user-1' },
-				params: { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' },
-			} as never),
+			controller.getChatMessages(
+				{
+					user: { id: 'user-1' },
+					params: { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' },
+				} as never,
+				mock<express.Response>(),
+			),
 		).rejects.toThrow(NotFoundError);
 	});
 });
@@ -1083,6 +1212,34 @@ describe('AgentChatController budget notice', () => {
 	});
 });
 
+describe('AgentChatController guardrail notice', () => {
+	it('emits a guardrail-notice event when the resumed preview run reports a failed review request', async () => {
+		const { controller, agentExecutionOrchestratorService } = makeController();
+		agentExecutionOrchestratorService.resumeForChat.mockImplementation(async function* (config) {
+			config.onGuardrailNotice?.({ code: 'guardrail.keywords.g1', reason: 'no_trigger' });
+			yield { type: 'finish', finishReason: 'stop' };
+		});
+
+		const writes: string[] = [];
+		await controller.chatResume(
+			{ params: { projectId: 'project-1' }, user: { id: 'user-1' } } as never,
+			makeSseResponse(writes),
+			'agent-1',
+			{ runId: 'run-1', toolCallId: 'tc-1', resumeData: { approved: true } } as never,
+		);
+
+		const events = writes
+			.filter((line) => line.startsWith('data: '))
+			.map((line) => JSON.parse(line.slice(6).trim()) as { type: string });
+		expect(events).toContainEqual({
+			type: 'guardrail-notice',
+			code: 'guardrail.keywords.g1',
+			outcome: 'approval-failed',
+			reason: 'no_trigger',
+		});
+	});
+});
+
 describe('AgentChatController execution cancellation', () => {
 	it.each([undefined, 'all', 'foreground'] as const)(
 		'forwards scope %s for the current preview execution',
@@ -1229,6 +1386,32 @@ describe('AgentChatController attachment cleanup on failed turns', () => {
 		);
 		expect(events()).toContainEqual({ type: 'error', message: 'database unavailable' });
 		expect(agentChatAttachmentService.deleteByIds).toHaveBeenCalledWith(['att-1']);
+	});
+
+	it.each([
+		{ mode: 'test' as const, expected: { mode: 'test' } },
+		{ mode: undefined, expected: {} },
+	])('queues the chat mode with a preview message (mode: $mode)', async ({ mode, expected }) => {
+		const { controller, messageQueue } = makeController();
+		const { res } = makeCleanupSseResponse();
+		const request = controller.chat(
+			{ params: { projectId: 'project-1' }, user: { id: 'user-1' } } as never,
+			res,
+			'agent-1',
+			{
+				message: 'hi',
+				sessionId: 'thread-1',
+				newSession: true,
+				...(mode ? { mode } : {}),
+			} as never,
+		);
+		await vi.waitFor(() => expect(messageQueue.enqueue).toHaveBeenCalled());
+
+		const payload = messageQueue.enqueue.mock.calls[0][0].payload;
+		expect(payload).toMatchObject({ kind: 'preview', ...expected });
+		if (!mode) expect(payload).not.toHaveProperty('mode');
+		res.emit('close');
+		await request;
 	});
 
 	it('keeps accepted input and attachments when the waiting browser disconnects', async () => {
@@ -1815,14 +1998,9 @@ describe('AgentChatController production n8n Chat', () => {
 			);
 		});
 
-		it('rejects stopping when the agent is unpublished, the flag is off or the thread is not owned', async () => {
-			const {
-				controller,
-				agentsConfig,
-				agentsService,
-				agentExecutionService,
-				backgroundJobService,
-			} = makeController();
+		it('rejects stopping when the agent is unpublished or the thread is not owned', async () => {
+			const { controller, agentsService, agentExecutionService, backgroundJobService } =
+				makeController();
 
 			agentsService.isN8nChatPublished.mockResolvedValueOnce(false);
 			await expect(controller.stopProductionBackgroundJobs(req as never)).rejects.toThrow(
@@ -1834,12 +2012,6 @@ describe('AgentChatController production n8n Chat', () => {
 			await expect(controller.stopProductionBackgroundJobs(req as never)).rejects.toThrow(
 				NotFoundError,
 			);
-
-			agentsConfig.backgroundTasksEnabled = false;
-			await expect(controller.stopProductionBackgroundJobs(req as never)).rejects.toThrow(
-				BadRequestError,
-			);
-			agentsConfig.backgroundTasksEnabled = true;
 
 			expect(backgroundJobService.requestPause).not.toHaveBeenCalled();
 		});
@@ -1979,7 +2151,9 @@ describe('AgentChatController n8n Chat read-route ownership', () => {
 
 			const req = { params: { projectId, agentId, threadId: 'thread-1' }, user: { id: userId } };
 
-			await expect(controller.getProductionChatMessages(req as never)).resolves.toMatchObject({
+			await expect(
+				controller.getProductionChatMessages(req as never, mock<express.Response>()),
+			).resolves.toMatchObject({
 				activeExecutionId: null,
 			});
 		});
@@ -1994,9 +2168,9 @@ describe('AgentChatController n8n Chat read-route ownership', () => {
 				user: { id: userId },
 			};
 
-			await expect(controller.getProductionChatMessages(req as never)).rejects.toThrow(
-				NotFoundError,
-			);
+			await expect(
+				controller.getProductionChatMessages(req as never, mock<express.Response>()),
+			).rejects.toThrow(NotFoundError);
 		});
 	});
 
@@ -2274,5 +2448,58 @@ describe('AgentChatController task cancellation', () => {
 		);
 		expect(taskCancellation.request).not.toHaveBeenCalled();
 		expect(taskCancellation.state).not.toHaveBeenCalled();
+	});
+
+	it('tracks foreground and background-task stop telemetry on stop requests', async () => {
+		const {
+			controller,
+			chatExecutionService,
+			backgroundJobService,
+			agentsService,
+			checkpointStorage,
+			agentExecutionOrchestratorService,
+			goalBasedTelemetry,
+		} = makeController();
+		chatExecutionService.requestCancel.mockResolvedValueOnce(true);
+		agentsService.findById.mockResolvedValue({ id: 'agent-1' } as never);
+		backgroundJobService.listCurrentGroupForThread.mockResolvedValue([]);
+
+		const req = {
+			params: { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' },
+			user: { id: 'user-1' },
+		};
+
+		await controller.cancelChatExecution(
+			req as never,
+			makeSseResponse([]),
+			'agent-1',
+			'thread-1',
+			'exec-1',
+		);
+
+		expect(goalBasedTelemetry.trackUserStoppedRun).toHaveBeenCalledWith({
+			agentId: 'agent-1',
+			threadId: 'thread-1',
+			userId: 'user-1',
+			surface: 'preview',
+			stopKind: 'foreground',
+		});
+
+		goalBasedTelemetry.trackUserStoppedRun.mockClear();
+
+		await controller.stopBackgroundJobs(req as never);
+
+		expect(goalBasedTelemetry.trackUserStoppedRun).toHaveBeenCalledWith({
+			agentId: 'agent-1',
+			threadId: 'thread-1',
+			userId: 'user-1',
+			surface: 'preview',
+			stopKind: 'stop_background_tasks',
+		});
+
+		goalBasedTelemetry.isEnabled.mockReturnValue(false);
+		agentExecutionOrchestratorService.cancelChatRun.mockResolvedValueOnce(true);
+		await controller.cancelChatRun(req as never, makeSseResponse([]), 'agent-1', 'run-1');
+		expect(checkpointStorage.getStatus).not.toHaveBeenCalled();
 	});
 });

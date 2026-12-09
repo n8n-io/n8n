@@ -1,7 +1,12 @@
-import { ExportPackageRequestDto } from '@n8n/api-types';
+import {
+	ExportPackageRequestDto,
+	type ImportPackageRequestDto,
+	type ImportPackageSelectionRequestDto,
+} from '@n8n/api-types';
 import type { EventService } from '@n8n/backend-services';
-import type { AuthenticatedRequest } from '@n8n/db';
+import type { AuthenticatedRequest, OperationContext, User } from '@n8n/db';
 import { BadRequestError, ForbiddenError, NotFoundError, UserError } from '@n8n/errors';
+import type { SecurityContext } from '@n8n/permissions';
 import type { Response } from 'express';
 import { Readable } from 'node:stream';
 import { mock } from 'vitest-mock-extended';
@@ -13,6 +18,7 @@ import {
 	PackageExportBlockedError,
 } from '@/modules/n8n-packages/entities/package-export.errors';
 import type { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
+import type { PublicApiRequest } from '@/public-api/public-api-client';
 
 import { N8nPackagesPublicController } from '../n8n-packages.public.controller';
 
@@ -28,6 +34,8 @@ const EXPORT_COUNTS = {
 
 const DEFAULT_SERVICE_OPTIONS = {
 	user: { id: 'user-1' },
+	skillIds: [],
+	includeSkills: false,
 	agentIds: [],
 	workflowIds: [],
 	folderIds: [],
@@ -38,7 +46,7 @@ const DEFAULT_SERVICE_OPTIONS = {
 	dependencyPolicy: 'fail',
 	versionPolicy: 'latest',
 	credentialExportPolicy: 'expression-values-only',
-	includeArchivedWorkflows: false,
+	includeArchived: false,
 };
 
 describe('N8nPackagesPublicController', () => {
@@ -115,13 +123,47 @@ describe('N8nPackagesPublicController', () => {
 			expect(mockService.exportPackage).not.toHaveBeenCalled();
 		});
 
-		it('throws BadRequestError when neither workflowIds, folderIds nor projectIds are provided', async () => {
+		it('throws BadRequestError when no resource IDs are provided', async () => {
 			const caught = await runAndCatch({}, ['workflow:export']);
 
 			expect(caught).toBeInstanceOf(BadRequestError);
 			expect(caught).toMatchObject({
-				message: 'At least one agentId, workflowId, folderId, or projectId is required',
+				message:
+					'At least one skillId, agentId, workflowId, folderId, projectId, or preferenceId is required',
 			});
+			expect(mockService.exportPackage).not.toHaveBeenCalled();
+		});
+
+		it('exports selected Skills with only skill:export', async () => {
+			mockExportStream();
+			expect(await runAndCatch({ skillIds: ['guide'] }, ['skill:export'])).toBeUndefined();
+			expect(mockService.exportPackage).toHaveBeenCalledWith({
+				...DEFAULT_SERVICE_OPTIONS,
+				skillIds: ['guide'],
+			});
+		});
+
+		it('requires every export grant for a mixed Skill and workflow selection', async () => {
+			for (const scopes of [['skill:export'], ['workflow:export'], ['skill:create']]) {
+				expect(
+					await runAndCatch({ skillIds: ['guide'], workflowIds: ['workflow'] }, scopes),
+				).toBeInstanceOf(ForbiddenError);
+			}
+			expect(mockService.exportPackage).not.toHaveBeenCalled();
+			mockExportStream();
+			expect(
+				await runAndCatch({ skillIds: ['guide'], workflowIds: ['workflow'] }, [
+					'skill:export',
+					'workflow:export',
+				]),
+			).toBeUndefined();
+		});
+
+		it('requires skill:export when project Skills are selected', async () => {
+			const caught = await runAndCatch({ projectIds: ['project'], includeSkills: true }, [
+				'project:export',
+			]);
+			expect(caught).toBeInstanceOf(ForbiddenError);
 			expect(mockService.exportPackage).not.toHaveBeenCalled();
 		});
 
@@ -155,6 +197,19 @@ describe('N8nPackagesPublicController', () => {
 
 			expect(caught).toBeInstanceOf(ForbiddenError);
 			expect(mockService.exportPackage).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			{ preferenceIds: ['00000000-0000-4000-8000-000000000001'] },
+			{ includePreferences: true },
+		])('requires the Preference export grant with project selection: %j', async (selection) => {
+			const body = { projectIds: ['project-1'], ...selection };
+			expect(await runAndCatch(body, ['project:export'])).toBeInstanceOf(ForbiddenError);
+			expect(mockService.exportPackage).not.toHaveBeenCalled();
+
+			mockExportStream();
+			expect(await runAndCatch(body, ['project:export', 'aiPreference:export'])).toBeUndefined();
+			expect(mockService.exportPackage).toHaveBeenCalledWith(expect.objectContaining(selection));
 		});
 
 		it('does not reject upfront without variable:list scope; forwards canExportVariableValues=false for the service to enforce', async () => {
@@ -359,16 +414,16 @@ describe('N8nPackagesPublicController', () => {
 			);
 		});
 
-		it('forwards includeArchivedWorkflows', async () => {
+		it('forwards includeArchived', async () => {
 			mockExportStream();
 
-			const caught = await runAndCatch({ workflowIds: ['wf-1'], includeArchivedWorkflows: true }, [
+			const caught = await runAndCatch({ workflowIds: ['wf-1'], includeArchived: true }, [
 				'workflow:export',
 			]);
 
 			expect(caught).toBeUndefined();
 			expect(mockService.exportPackage).toHaveBeenCalledWith(
-				expect.objectContaining({ includeArchivedWorkflows: true }),
+				expect.objectContaining({ includeArchived: true }),
 			);
 		});
 
@@ -432,6 +487,118 @@ describe('N8nPackagesPublicController', () => {
 				workflowIds: ['wf-1'],
 				includeTags: false,
 			});
+		});
+	});
+
+	describe('operation context', () => {
+		const ctx: OperationContext = {
+			security: mock<SecurityContext>({ subIdentityId: 'login-1' }),
+		};
+		const importBody = {
+			package: { buffer: Buffer.from('package-bytes') },
+			bindings: {},
+		} as unknown as ImportPackageRequestDto;
+		const selectionBody = {
+			package: { buffer: Buffer.from('package-bytes') },
+			selectedProjectId: 'project-1',
+			selectedWorkflowIds: [],
+		} as unknown as ImportPackageSelectionRequestDto;
+
+		const requestWith = (requestCtx: OperationContext | undefined, apiKeyScopes: string[]) =>
+			Object.assign(mock<PublicApiRequest>(), {
+				user: mock<User>({ id: 'user-1' }),
+				tokenGrant: { apiKeyScopes },
+				ctx: requestCtx,
+				publicApiClient: 'other' as const,
+			});
+
+		it('passes the operation context of the request to the export', async () => {
+			mockExportStream();
+
+			await controller.exportPackage(
+				requestWith(ctx, ['workflow:export']),
+				mock<Response>(),
+				ExportPackageRequestDto.parse({ workflowIds: ['wf-1'] }),
+			);
+
+			expect(mockService.exportPackage.mock.calls[0][0].ctx).toBe(ctx);
+		});
+
+		it('passes the operation context of the request to the import', async () => {
+			await controller.importPackage(
+				requestWith(ctx, ['workflow:import']),
+				mock<Response>(),
+				importBody,
+			);
+
+			expect(mockService.importPackage.mock.calls[0][0].ctx).toBe(ctx);
+		});
+
+		it('passes the operation context of the request to the selection import', async () => {
+			await controller.importPackageSelection(
+				requestWith(ctx, ['workflow:import']),
+				mock<Response>(),
+				selectionBody,
+			);
+
+			expect(mockService.importPackageSelection.mock.calls[0][0].ctx).toBe(ctx);
+		});
+
+		it('adds the login to a failed export event', async () => {
+			mockService.exportPackage.mockRejectedValue(new NotFoundError('missing'));
+
+			await expect(
+				controller.exportPackage(
+					requestWith(ctx, ['workflow:export']),
+					mock<Response>(),
+					ExportPackageRequestDto.parse({ workflowIds: ['wf-1'] }),
+				),
+			).rejects.toThrow();
+
+			expect(emittedEvent('n8n-package-export-failed')?.loginId).toBe('login-1');
+		});
+
+		it('adds the login to a failed import event', async () => {
+			mockService.importPackage.mockRejectedValue(new BadRequestError('invalid'));
+
+			await expect(
+				controller.importPackage(
+					requestWith(ctx, ['workflow:import']),
+					mock<Response>(),
+					importBody,
+				),
+			).rejects.toThrow();
+
+			expect(emittedEvent('n8n-package-import-failed')?.loginId).toBe('login-1');
+		});
+
+		it('adds the login to a failed selection import event', async () => {
+			mockService.importPackageSelection.mockRejectedValue(new BadRequestError('invalid'));
+
+			await expect(
+				controller.importPackageSelection(
+					requestWith(ctx, ['workflow:import']),
+					mock<Response>(),
+					selectionBody,
+				),
+			).rejects.toThrow();
+
+			expect(emittedEvent('n8n-package-import-failed')?.loginId).toBe('login-1');
+		});
+
+		it('adds no login when the request has no operation context', async () => {
+			mockService.importPackage.mockRejectedValue(new BadRequestError('invalid'));
+
+			await expect(
+				controller.importPackage(
+					requestWith(undefined, ['workflow:import']),
+					mock<Response>(),
+					importBody,
+				),
+			).rejects.toThrow();
+
+			expect(mockService.importPackage.mock.calls[0][0].ctx).toBeUndefined();
+			expect(emittedEvent('n8n-package-import-failed')?.loginId).toBeUndefined();
 		});
 	});
 });

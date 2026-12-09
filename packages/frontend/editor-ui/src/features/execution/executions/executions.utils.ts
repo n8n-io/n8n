@@ -4,6 +4,7 @@ import {
 	createRunExecutionData,
 	isTrimmedNodeExecutionData,
 } from 'n8n-workflow';
+import { UUID_V7_PATTERN } from '@n8n/constants';
 import { CANCELLABLE_EXECUTION_STATUSES } from './executions.constants';
 import type {
 	ITaskData,
@@ -15,6 +16,7 @@ import type {
 	INodeTypeBaseDescription,
 	INodeExecutionData,
 	IWorkflowDataProxyAdditionalKeys,
+	WorkflowEngineType,
 } from 'n8n-workflow';
 import type { INodeUi, IWorkflowDb } from '@/Interface';
 import type { WorkflowObjectAccessors } from '@/app/types/workflow';
@@ -34,15 +36,16 @@ import {
 	FORM_TRIGGER_NODE_TYPE,
 	SCHEDULE_TRIGGER_NODE_TYPE,
 	WEBHOOK_NODE_TYPE,
-	WORKFLOW_TRIGGER_NODE_TYPE,
 } from '@/app/constants';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
 import { createWorkflowDocumentId } from '@/app/stores/workflowDocument.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { i18n } from '@n8n/i18n';
-import { h } from 'vue';
+import { h, type FunctionalComponent } from 'vue';
 import NodeExecutionErrorMessage from '@/app/components/NodeExecutionErrorMessage.vue';
+import { isGatewayTrialRequestCostLimitError } from '@/features/ai/gateway/gatewayErrors';
+import { N8nLink } from '@n8n/design-system';
 import { parse } from 'flatted';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 
@@ -62,6 +65,7 @@ export function getDefaultExecutionFilters(): ExecutionFilterType {
 		metadata: [],
 		vote: 'all',
 		workflowVersionId: 'all',
+		engine: 'all',
 	};
 }
 
@@ -83,6 +87,10 @@ export const executionFilterToQueryFilter = (
 
 	if (filter.workflowVersionId !== 'all') {
 		queryFilter.workflowVersionId = filter.workflowVersionId;
+	}
+
+	if (filter.engine && filter.engine !== 'all') {
+		queryFilter.engine = filter.engine;
 	}
 
 	if (!isEmpty(filter.metadata)) {
@@ -233,6 +241,21 @@ export function hasTrimmedRunData(runData: IRunData) {
 	return Object.keys(runData).some((nodeName) => hasTrimmedTaskData(runData[nodeName]));
 }
 
+/**
+ * Check whether an execution ID belongs to engine v2.
+ *
+ * The ID shape names the engine, as in the backend: engine v2 uses a UUID v7,
+ * and v1 uses a number. No push message or REST response names the engine.
+ */
+export function isEngineV2ExecutionId(executionId: string): boolean {
+	return UUID_V7_PATTERN.test(executionId);
+}
+
+/** The engine that ran an execution, read from its ID. */
+export function getExecutionEngine(executionId: string): WorkflowEngineType {
+	return isEngineV2ExecutionId(executionId) ? 'v2' : 'v1';
+}
+
 export function executionRetryMessage(executionStatus: ExecutionStatus):
 	| {
 			title: string;
@@ -326,6 +349,26 @@ export function getExecutionErrorMessage({
 	return errorMessage;
 }
 
+// The toast can show outside the canvas, where no global link actions are registered.
+// Error toast telemetry reads the `message` prop.
+const GatewayRequestLimitMessage: FunctionalComponent<{ message: string }> = ({ message }) =>
+	h('span', [
+		message,
+		h('br'),
+		h(
+			N8nLink,
+			{
+				theme: 'text',
+				onClick: async () => {
+					// Lazy, because a static import pulls the editor stores into every importer of this module.
+					const { useAiGatewayTopUp } = await import('@/app/composables/useAiGatewayTopUp');
+					useAiGatewayTopUp().openUpgrade('requestLimit');
+				},
+			},
+			() => i18n.baseText('generic.upgrade'),
+		),
+	]);
+
 export function getExecutionErrorToastConfiguration({
 	error,
 	lastNodeExecuted,
@@ -344,6 +387,15 @@ export function getExecutionErrorToastConfiguration({
 
 	if (error.name === 'SubworkflowOperationError') {
 		return { title: error.message, message: error.description ?? '' };
+	}
+
+	if (isGatewayTrialRequestCostLimitError(error)) {
+		return {
+			title: i18n.baseText('aiGateway.requestLimit.title'),
+			message: h(GatewayRequestLimitMessage, {
+				message: i18n.baseText('aiGateway.requestLimit.message'),
+			}),
+		};
 	}
 
 	if (
@@ -402,7 +454,6 @@ export function findTriggerNodeToAutoSelect(
 		// ..."Other apps"
 		[SCHEDULE_TRIGGER_NODE_TYPE]: 7,
 		[MANUAL_TRIGGER_NODE_TYPE]: 6,
-		[WORKFLOW_TRIGGER_NODE_TYPE]: 5,
 		[ERROR_TRIGGER_NODE_TYPE]: 4,
 		// Ranked below the core-node fallback: selecting this trigger runs the whole
 		// evaluation dataset, so it should never win over a trigger the user can run

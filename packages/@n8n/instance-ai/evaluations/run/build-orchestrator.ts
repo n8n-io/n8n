@@ -9,11 +9,13 @@
 // ---------------------------------------------------------------------------
 
 import type {
+	InstanceAiEvalAgentRunOptions,
 	InstanceAiEvalThreadMemoryResponse,
 	InstanceAiRunDebugResponse,
 } from '@n8n/api-types';
 import { sleep } from '@n8n/utils/sleep';
 
+import { prepareDirectAgentRun } from './direct-agent-run';
 import type { LaneAllocator } from './lane-allocator';
 import { provisionCaseBuildUser, type LaneUserPool } from './lane-users';
 import { prepareMcpBuildSeed, type McpBuildSeed } from './mcp-seed';
@@ -35,7 +37,9 @@ import {
 	type AgentScenarioContext,
 	type executeAgentScenario,
 } from '../harness/agent-execution';
+import { isDirectAgentRun } from '../harness/agent-run-schema';
 import { resolveArtifactContext } from '../harness/artifacts/artifact-context';
+import { accountNotesForJudge } from '../sim/build-space';
 import { attributionForExpectation } from '../harness/attribution';
 import {
 	buildFailedOnInfra,
@@ -126,7 +130,6 @@ export type BuildArgs = Pick<
 	WorkflowTestCase,
 	| 'conversation'
 	| 'messageBudget'
-	| 'buildMode'
 	| 'promptVersion'
 	| 'allowUserExecution'
 	| 'credentials'
@@ -168,6 +171,12 @@ export interface LaneState {
 		buildTrace?: BuildResult['buildTrace'];
 		timeoutMs: number;
 		seedContext?: ScenarioSeedContext;
+		/** The case's file slug; `--mocking sim` reads the case's request through it. */
+		fileSlug?: string;
+		/** World ref -> id in the simulated accounts the workflow was built against. */
+		simRefs?: Record<string, Record<string, string>>;
+		/** A replay case's opening turn, from its trace: the case itself does not hold it. */
+		liveTurn?: string;
 	}) => Promise<Awaited<ReturnType<typeof executeScenario>>>;
 	tracedExecuteAgent: (execArgs: {
 		agentId: string;
@@ -178,6 +187,7 @@ export interface LaneState {
 		testCaseName?: string;
 		seedContext?: ScenarioSeedContext;
 		projectId?: string;
+		agentRun?: InstanceAiEvalAgentRunOptions;
 	}) => Promise<Awaited<ReturnType<typeof executeAgentScenario>>>;
 }
 
@@ -731,11 +741,17 @@ export function createBuildOrchestrator(deps: BuildOrchestratorDeps): BuildOrche
 						// with "(no <type> produced)" fallbacks, so outcome expectations can
 						// judge artifact existence, absence and content — parity with the
 						// retired direct loop, which always threaded resolveArtifactContext.
-						artifactContext: await resolveArtifactContext({
-							artifactRefs: build.artifactRefs ?? [],
-							client,
-							logger,
-						}),
+						artifactContext:
+							[
+								await resolveArtifactContext({
+									artifactRefs: build.artifactRefs ?? [],
+									client,
+									logger,
+								}),
+								accountNotesForJudge(build.simAccountNotes),
+							]
+								.filter((block) => block !== undefined)
+								.join('\n\n') || undefined,
 					});
 				})()
 					.catch((error: unknown) =>
@@ -749,6 +765,46 @@ export function createBuildOrchestrator(deps: BuildOrchestratorDeps): BuildOrche
 		);
 	}
 
+	/** A direct Agent run: no builder of any kind, so it bypasses the
+	 *  MCP, prebuilt and assistant paths alike. No retry loop: a transport failure
+	 *  is evicted below and the next row restores again. */
+	async function runDirectAgentCase(
+		key: string,
+		fileSlug: string,
+		iteration: number,
+		testCase: WorkflowTestCase,
+	): Promise<CachedBuild> {
+		const lane = await allocator.acquire(fileSlug);
+		const start = Date.now();
+		let build: BuildResult;
+		try {
+			build = await prepareDirectAgentRun({
+				lane: lane.runner,
+				testCase,
+				caseIdentity: { fileSlug, iteration },
+				logger,
+			});
+		} finally {
+			allocator.release(lane, fileSlug);
+		}
+		return await recordDirectAgentRun(key, lane, build, start);
+	}
+
+	async function recordDirectAgentRun(
+		key: string,
+		lane: LaneState,
+		build: BuildResult,
+		start: number,
+	): Promise<CachedBuild> {
+		const { transient } = await classifyBuildFailure(build, lane, start);
+		allocator.reportBuildOutcome(lane, transient ? 'transient-failure' : 'ok');
+		const buildDurationMs = Date.now() - start;
+		buildDurations.set(key, buildDurationMs);
+		stashTranscript(build, key);
+		stashAgentContext(key, lane.runner.client, build);
+		return { build, lane, buildDurationMs };
+	}
+
 	async function getOrBuild(iteration: number, fileSlug: string): Promise<CachedBuild> {
 		// Cache key on (iteration, fileSlug) — every scenario in a test-case file
 		// shares this build, and prebuilt + orchestrator-built paths use the same key.
@@ -756,6 +812,10 @@ export function createBuildOrchestrator(deps: BuildOrchestratorDeps): BuildOrche
 		const existing = buildCache.get(key);
 		if (existing) return await existing;
 		const promise = (async () => {
+			const directCase = testCaseByFileSlug.get(fileSlug);
+			if (directCase && isDirectAgentRun(directCase)) {
+				return await runDirectAgentCase(key, fileSlug, iteration, directCase);
+			}
 			if (args.buildViaMcp) {
 				// Fused MCP build: acquire a lane (work-stealing, capped per-lane),
 				// drive its MCP server with `claude` to build the workflow, then
@@ -887,7 +947,6 @@ export function createBuildOrchestrator(deps: BuildOrchestratorDeps): BuildOrche
 					build = await lane.tracedBuild({
 						conversation: entry.conversation,
 						messageBudget: entry.messageBudget,
-						buildMode: entry.buildMode,
 						promptVersion: entry.promptVersion,
 						requiresMemoryCompaction: entry.requiresMemoryCompaction,
 						allowUserExecution: entry.allowUserExecution,

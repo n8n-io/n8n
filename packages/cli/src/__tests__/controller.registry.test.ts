@@ -6,11 +6,14 @@ vi.mock('@n8n/backend-common', async () => {
 });
 
 import { Z } from '@n8n/api-types';
+import { N8N_CLIENT_EDITOR_UI, N8N_CLIENT_HEADER } from '@n8n/constants';
+import type { EventService } from '@n8n/backend-services';
 import type { GlobalConfig } from '@n8n/config';
 import {
 	ControllerRegistryMetadata,
 	Param,
 	Get,
+	GlobalScope,
 	Post,
 	Body,
 	Licensed,
@@ -18,6 +21,7 @@ import {
 	RootLevelController,
 	createBodyKeyedRateLimiter,
 	createUserKeyedRateLimiter,
+	type StaticRouterMetadata,
 } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import express, { json } from 'express';
@@ -26,12 +30,16 @@ import request from 'supertest';
 import { mock } from 'vitest-mock-extended';
 import { z } from 'zod';
 
+import { AbstractServer } from '@/abstract-server';
 import type { AuthService } from '@/auth/auth.service';
 import { ControllerRegistry } from '@/controller.registry';
 import { ForbiddenError } from '@n8n/errors';
 import type { License } from '@/license';
+import { userHasScopes } from '@/permissions.ee/check-access';
 import type { LastActiveAtService } from '@/services/last-active-at.service';
 import { RateLimitService } from '@/services/rate-limit.service';
+
+vi.mock('@/permissions.ee/check-access', () => ({ userHasScopes: vi.fn() }));
 
 describe('ControllerRegistry', () => {
 	const license = mock<License>();
@@ -39,6 +47,7 @@ describe('ControllerRegistry', () => {
 	const globalConfig = mock<GlobalConfig>({ endpoints: { rest: 'rest' } });
 	const metadata = Container.get(ControllerRegistryMetadata);
 	const lastActiveAtService = mock<LastActiveAtService>();
+	const eventService = mock<EventService>();
 	let app: express.Express;
 	const authMiddleware = vi.fn().mockImplementation(async (_req, _res, next) => next());
 
@@ -54,6 +63,7 @@ describe('ControllerRegistry', () => {
 			metadata,
 			lastActiveAtService,
 			new RateLimitService(),
+			eventService,
 		).activate(app);
 	});
 
@@ -113,6 +123,7 @@ describe('ControllerRegistry', () => {
 				metadata,
 				lastActiveAtService,
 				new RateLimitService(),
+				eventService,
 			).activate(target);
 			expect(target.use.mock.calls.map(([prefix]) => prefix)).not.toContain('/apps-only');
 		});
@@ -132,6 +143,7 @@ describe('ControllerRegistry', () => {
 				metadata,
 				lastActiveAtService,
 				new RateLimitService(),
+				eventService,
 			).activate(target, { surface: 'apps' });
 
 			await request(target).get('/apps-only').expect(401);
@@ -140,6 +152,34 @@ describe('ControllerRegistry', () => {
 			expect(rejectUnauthenticated).toHaveBeenCalledOnce();
 			expect(authService.createAuthMiddleware).not.toHaveBeenCalled();
 			expect(read).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('Request validation', () => {
+		class ValidationBodyDto extends Z.class({
+			email: z.string(),
+		}) {}
+
+		@RestController('/validation')
+		// @ts-expect-error tsc complains about unused class
+		class ValidationController {
+			@Post('/body', { skipAuth: true })
+			body(@Body _body: ValidationBodyDto) {
+				return { ok: true };
+			}
+		}
+
+		beforeAll(() => {
+			lastActiveAtService.middleware.mockImplementation(async (_req, _res, next) => next());
+		});
+
+		it('responds with the first validation issue when the body does not match the DTO', async () => {
+			const { body } = await request(app)
+				.post('/rest/validation/body')
+				.send({ email: 123 })
+				.expect(400);
+
+			expect(body).toMatchObject({ code: 'invalid_type', path: ['email'] });
 		});
 	});
 
@@ -382,8 +422,13 @@ describe('ControllerRegistry', () => {
 			}
 		}
 
+		const member = { id: 'user-1', email: 'member@example.com', role: { slug: 'global:member' } };
+
 		beforeEach(() => {
-			authMiddleware.mockImplementation(async (_req, _res, next) => next());
+			authMiddleware.mockImplementation(async (req, _res, next) => {
+				req.user = member;
+				next();
+			});
 			lastActiveAtService.middleware.mockImplementation(async (_req, _res, next) => next());
 		});
 
@@ -391,12 +436,82 @@ describe('ControllerRegistry', () => {
 			license.isLicensed.calledWith('feat:sharing').mockReturnValue(false);
 			await request(app).get('/rest/test/with-sharing').expect(403);
 			expect(license.isLicensed).toHaveBeenCalled();
+			expect(eventService.emit).toHaveBeenCalledWith('auth-request-rejected', {
+				user: member,
+				method: 'GET',
+				endpoint: '/rest/test/with-sharing',
+				reason: 'licence',
+				statusCode: 403,
+			});
+		});
+
+		it('should not report an anonymous request that the licence gate refuses', async () => {
+			authMiddleware.mockImplementation(async (_req, _res, next) => next());
+			license.isLicensed.calledWith('feat:sharing').mockReturnValue(false);
+
+			await request(app).get('/rest/test/with-sharing').expect(403);
+
+			expect(eventService.emit).not.toHaveBeenCalledWith(
+				'auth-request-rejected',
+				expect.anything(),
+			);
 		});
 
 		it('should allow when feature is available', async () => {
 			license.isLicensed.calledWith('feat:sharing').mockReturnValue(true);
 			await request(app).get('/rest/test/with-sharing').expect(200);
 			expect(license.isLicensed).toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalledWith(
+				'auth-request-rejected',
+				expect.anything(),
+			);
+		});
+	});
+
+	describe('Scope checks', () => {
+		const member = { id: 'user-1', email: 'member@example.com', role: { slug: 'global:member' } };
+
+		@RestController('/test')
+		// @ts-expect-error tsc complains about unused class
+		class TestController {
+			@Get('/scoped/:workflowId')
+			@GlobalScope('workflow:read')
+			scoped() {
+				return { ok: true };
+			}
+		}
+
+		beforeEach(() => {
+			authMiddleware.mockImplementation(async (req, _res, next) => {
+				req.user = member;
+				next();
+			});
+			lastActiveAtService.middleware.mockImplementation(async (_req, _res, next) => next());
+		});
+
+		it('should report a request the scope check refuses, by its route pattern', async () => {
+			vi.mocked(userHasScopes).mockResolvedValue(false);
+
+			await request(app).get('/rest/test/scoped/wf-1').expect(403);
+
+			expect(eventService.emit).toHaveBeenCalledWith('auth-request-rejected', {
+				user: member,
+				method: 'GET',
+				endpoint: '/rest/test/scoped/:workflowId',
+				reason: 'scope',
+				statusCode: 403,
+			});
+		});
+
+		it('should not report a request the scope check allows', async () => {
+			vi.mocked(userHasScopes).mockResolvedValue(true);
+
+			await request(app).get('/rest/test/scoped/wf-1').expect(200);
+
+			expect(eventService.emit).not.toHaveBeenCalledWith(
+				'auth-request-rejected',
+				expect.anything(),
+			);
 		});
 	});
 
@@ -499,6 +614,112 @@ describe('ControllerRegistry', () => {
 		it('should mount default controller at root path', async () => {
 			const { body } = await request(app).get('/ping').expect(200);
 			expect(body.data).toEqual({ ok: true });
+		});
+	});
+
+	describe('Static routers', () => {
+		@RootLevelController('/bots.v2')
+		// @ts-expect-error tsc complains about unused class
+		class StaticRouterController {
+			static routers: StaticRouterMetadata[] = [
+				{ path: '/', router: express.Router(), skipAuth: true, allowBots: true },
+			];
+		}
+
+		it('should let bots through on every path under a static router with allowBots', () => {
+			const patterns = AbstractServer.botAllowedPaths.map((pattern) => new RegExp(`^${pattern}$`));
+			const allowed = (path: string) => patterns.some((pattern) => pattern.test(path));
+
+			expect(allowed('/bots.v2')).toBe(true);
+			expect(allowed('/bots.v2/Groups')).toBe(true);
+			expect(allowed('/bots.v2/Groups/1')).toBe(true);
+			expect(allowed('/botsXv2/Groups')).toBe(false);
+			expect(allowed('/bots.v2x')).toBe(false);
+		});
+	});
+
+	describe('internal API invocation event', () => {
+		@RestController('/test')
+		// @ts-expect-error tsc complains about unused class
+		class TestController {
+			@Get('/:widgetId')
+			widget(_req: express.Request, _res: express.Response, @Param('widgetId') widgetId: string) {
+				return { widgetId };
+			}
+
+			@Get('/open/:widgetId', { skipAuth: true })
+			open(_req: express.Request, _res: express.Response, @Param('widgetId') widgetId: string) {
+				return { widgetId };
+			}
+		}
+
+		beforeEach(() => {
+			authMiddleware.mockImplementation(async (req, _res, next) => {
+				req.user = { id: 'user-1' };
+				next();
+			});
+			lastActiveAtService.middleware.mockImplementation(async (_req, _res, next) => next());
+		});
+
+		it('should emit the route and client of an editor call', async () => {
+			await request(app)
+				.get('/rest/test/widget-1')
+				.set(N8N_CLIENT_HEADER, N8N_CLIENT_EDITOR_UI)
+				.expect(200);
+
+			await vi.waitFor(() => {
+				expect(eventService.emit).toHaveBeenCalledWith('internal-api-invoked', {
+					route: 'GET /rest/test/{widgetId}',
+					client: 'editor_ui',
+				});
+			});
+		});
+
+		it.each([
+			{ description: 'without the client header', headers: {} },
+			{ description: 'from another n8n client', headers: { [N8N_CLIENT_HEADER]: 'n8n-cli' } },
+		])('should count a call $description as other', async ({ headers }) => {
+			await request(app).get('/rest/test/widget-1').set(headers).expect(200);
+
+			await vi.waitFor(() => {
+				expect(eventService.emit).toHaveBeenCalledWith(
+					'internal-api-invoked',
+					expect.objectContaining({ client: 'other' }),
+				);
+			});
+		});
+
+		it('should name calls with different ids by one route template', async () => {
+			await request(app).get('/rest/test/widget-1').expect(200);
+			await request(app).get('/rest/test/widget-2').expect(200);
+
+			await vi.waitFor(() => {
+				expect(eventService.emit).toHaveBeenCalledTimes(2);
+			});
+			expect(eventService.emit).toHaveBeenNthCalledWith(
+				1,
+				'internal-api-invoked',
+				expect.objectContaining({ route: 'GET /rest/test/{widgetId}' }),
+			);
+			expect(eventService.emit).toHaveBeenNthCalledWith(
+				2,
+				'internal-api-invoked',
+				expect.objectContaining({ route: 'GET /rest/test/{widgetId}' }),
+			);
+		});
+
+		it('should not emit for a call without an authenticated user', async () => {
+			authMiddleware.mockImplementation(async (_req, _res, next) => next());
+
+			await request(app).get('/rest/test/widget-1').expect(200);
+
+			expect(eventService.emit).not.toHaveBeenCalled();
+		});
+
+		it('should not emit for a route that skips auth', async () => {
+			await request(app).get('/rest/test/open/widget-1').expect(200);
+
+			expect(eventService.emit).not.toHaveBeenCalled();
 		});
 	});
 });

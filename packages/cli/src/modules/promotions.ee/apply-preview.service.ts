@@ -1,4 +1,5 @@
 import type {
+	PromotionBindingConflict,
 	PromotionPreviewCheck,
 	PromotionResource,
 	PromotionResourceDependency,
@@ -16,27 +17,46 @@ import {
 } from '@/modules/n8n-packages/io/directory/package-directory-inventory-reader';
 import { gitBlobSha } from '@/modules/n8n-packages/io/hashing-package-writer';
 import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
+import { userHasScopes } from '@/permissions.ee/check-access';
+import type { PublicApiCaller } from '@/public-api/public-api-client';
 import { FolderService } from '@/services/folder.service';
 import {
 	CredentialConflictPolicy,
 	CredentialPersonalRoute,
+	DataTableMissingMode,
 	DataTableSchemaConflictPolicy,
+	FolderConflictPolicy,
+	ImportConflictPolicy,
 	LayoutConflictPolicy,
+	MissingNodeTypeMode,
 	OverwriteDeletionPolicy,
+	ProjectConflictPolicy,
 	TagConflictPolicy,
+	TagMissingMode,
+	VariableConflictPolicy,
+	VariableMissingMode,
+	WorkflowIdPolicy,
 	WorkflowPublishingPolicy,
+	type ImportRequest,
 	type ImportSelection,
 	type ImportSelectionRequest,
 } from '@/modules/n8n-packages/n8n-packages.types';
 
-import { plannedChanges, previewRevision, toPreviewCheck } from './apply-preview';
+import { ApplyDependencyCheckService } from './apply-dependency-check.service';
+import { plannedChanges, toPreviewCheck } from './apply-preview';
 import { PACKAGE_SUBFOLDER } from './constants';
 import { crossProjectMoves, foldersInScope, type CrossProjectMoves } from './cross-project-moves';
 import { GitCommitPackageReader } from './git-commit-package-reader';
 import { LocalPackageEntities } from './local-package-entities.service';
-import type { InstancePackage } from './instance-package';
-import { collectCredentialReferences, collectVariableReferences } from './package-references';
-import { buildPreview } from './promotion-preview';
+import { PromotionCredentialSelectionService } from './promotion-credential-selection.service';
+import { exportInstancePackage, type InstancePackage } from './instance-package';
+import {
+	collectCredentialReferences,
+	collectVariableReferences,
+	collectWorkflowReferences,
+	compare,
+} from './package-references';
+import { buildPreview, previewRevision, resourceKey, type PreviewSide } from './promotion-preview';
 
 export type ApplyPreview = {
 	resources: PromotionResource[];
@@ -46,15 +66,18 @@ export type ApplyPreview = {
 };
 
 /**
- * The request of a selective Apply. The package is the source of truth, and a destructive data
- * table change waits for a confirmation.
+ * The request of a selective Apply. The package is the source of truth, also for the project
+ * details, and a destructive data table change waits for a confirmation.
  */
 export function applySelectionRequest(
 	user: User,
+	publicApi: PublicApiCaller,
 	confirmDestructiveChanges = false,
 ): ImportSelectionRequest {
 	return {
 		user,
+		publicApi,
+		projectConflictPolicy: ProjectConflictPolicy.Overwrite,
 		// Hard delete, so that the next preview has nothing left to show.
 		overwriteDeletionPolicy: OverwriteDeletionPolicy.HardDelete,
 		dataTableSchemaConflictPolicy: confirmDestructiveChanges
@@ -68,6 +91,68 @@ export function applySelectionRequest(
 		layoutConflictPolicy: LayoutConflictPolicy.FollowPackage,
 		// A credential must be usable by the project, not only by the user who applies.
 		credentialPersonalRoute: CredentialPersonalRoute.Exclude,
+		// Project editors may apply without `project:update`. The project details come from the branch.
+		projectWriteScope: 'promotions:apply',
+		// No `apiKeyScopes`: an Apply key needs only `promotions:apply`, and the role of the user
+		// checks each write. The content comes from the configured branch, not from the caller.
+	};
+}
+
+/**
+ * Leaves out the expressions of a missing credential unless the user can create it in its owner
+ * project. They fill the editor of that create action, and nobody else should read them.
+ */
+export async function withCreatableExpressions(
+	user: User,
+	check: PromotionPreviewCheck,
+): Promise<PromotionPreviewCheck> {
+	const missingBindings = await Promise.all(
+		check.missingBindings.map(async (binding) => {
+			if (binding.kind !== 'credential' || binding.expressionData === undefined) return binding;
+			const projectId = binding.ownerProject.id;
+			if (await userHasScopes(user, ['credential:create'], false, { projectId })) return binding;
+			const { expressionData: _, ...rest } = binding;
+			return rest;
+		}),
+	);
+	return { ...check, missingBindings };
+}
+
+// A whole-instance Apply treats the package as source of truth. Callers cannot override this
+// policy, but a confirmed Continue uses `overwrite` for data tables.
+const INSTANCE_IMPORT_POLICY: Omit<ImportRequest, 'user' | 'publicApi'> = {
+	projectConflictPolicy: ProjectConflictPolicy.Overwrite,
+	conflictPolicy: ImportConflictPolicy.NewVersion,
+	idPolicy: WorkflowIdPolicy.Source,
+	// Promotion moves content only. Publish state stays with the target until autopublish exists.
+	publishingPolicy: WorkflowPublishingPolicy.PreserveTargetState,
+	missingNodeTypeMode: MissingNodeTypeMode.Fail,
+	credentialMatchingMode: 'id-only',
+	credentialMissingMode: 'must-preexist',
+	credentialConflictPolicy: CredentialConflictPolicy.Overwrite,
+	folderConflictPolicy: FolderConflictPolicy.Overwrite,
+	overwriteDeletionPolicy: OverwriteDeletionPolicy.HardDelete,
+	dataTableMatchingMode: 'by-id',
+	dataTableMissingMode: DataTableMissingMode.Create,
+	dataTableSchemaConflictPolicy: DataTableSchemaConflictPolicy.OverwriteNonDestructive,
+	variableMissingMode: VariableMissingMode.MustPreexist,
+	variableConflictPolicy: VariableConflictPolicy.KeepExisting,
+	tagMissingMode: TagMissingMode.Create,
+	tagConflictPolicy: TagConflictPolicy.Rename,
+};
+
+/** The request of a whole-instance Apply. The preview and the Apply plan with the same one. */
+export function instanceApplyRequest(
+	user: User,
+	publicApi: PublicApiCaller,
+	confirmDestructiveChanges = false,
+): Parameters<N8nPackagesService['planPackage']>[0] {
+	// Both Apply flows share the policies of a selection.
+	return {
+		...INSTANCE_IMPORT_POLICY,
+		...applySelectionRequest(user, publicApi, confirmDestructiveChanges),
+		// The whole instance stays with instance owners and admins.
+		projectWriteScope: 'project:update',
 	};
 }
 
@@ -85,6 +170,8 @@ export class ApplyPreviewService {
 		private readonly projectRepository: ProjectRepository,
 		private readonly folderService: FolderService,
 		private readonly localEntities: LocalPackageEntities,
+		private readonly dependencyCheck: ApplyDependencyCheckService,
+		private readonly credentialSelection: PromotionCredentialSelectionService,
 	) {}
 
 	/**
@@ -102,55 +189,150 @@ export class ApplyPreviewService {
 		files: ReadonlyMap<string, Buffer>;
 		instance: InstancePackage;
 	}): Promise<ApplyPreview> {
-		if (files.size === 0) {
-			throw new BadRequestError(
-				'The remote branch has no exported package to import. Promote to it first.',
-			);
-		}
-		const reader = new GitCommitPackageReader(files);
-		const inventory = await this.inventoryReader.read(reader);
+		const { reader, inventory } = await this.readPackage(files);
 		const moves = await this.findCrossProjectMoves(inventory, projectId);
+		const unreadable = await this.credentialSelection.findUnreadableOwnedIds(user, projectId);
 		const selection = classifyProjectWorkflows(
 			inventory,
 			projectId,
 			await this.sharedWorkflowRepository.findOwnedWorkflowIdsByProjects([projectId]),
 			new Set(moves.workflows.map(({ id }) => id)),
+			unreadable,
 		);
 		// The import needs the project on the branch. Without it, the preview still shows what the
 		// branch lacks, and the check stops Apply.
 		const onBranch = inventory.projects.some(({ id }) => id === projectId);
 		const plan = onBranch
 			? await this.packagesService.planPackageSelection(
-					applySelectionRequest(user),
+					applySelectionRequest(user, false),
 					reader,
 					selection,
 					'check',
 				)
 			: null;
 
+		// The plan covers the whole project, and the user applies a selection of it.
 		const check = plan
-			? this.check(plan, inventory, selection, moves)
+			? await this.check(plan, inventory, selection, moves, true)
 			: projectNotOnBranch(projectId, instance);
-		const { resources, dependencies } = buildPreview({
+		const { resources, dependencies } = compareWithBranch({
 			operation: { direction: 'apply', planned: plan && plannedChanges(plan) },
 			projectIds: [projectId],
-			base: {
-				manifest: instance.manifest,
-				blobByPath: new Map(instance.files.map(({ path, blobSha }) => [path, blobSha])),
-			},
-			desired: {
-				manifest: plan?.manifest ?? (await reader.readManifest()),
-				blobByPath: new Map(
-					[...files].map(([path, content]) => [
-						`${PACKAGE_SUBFOLDER}/${path}`,
-						gitBlobSha(content),
-					]),
-				),
-			},
+			instance,
+			files,
+			manifest: plan?.manifest ?? (await reader.readManifest()),
+			visibleCredentialIds: new Set(selection.selectedCredentialIds),
 		});
-		await this.addLocalState(resources);
+		return await this.finish(
+			resources,
+			dependencies,
+			await withCreatableExpressions(user, check),
+			projectId,
+		);
+	}
 
-		return { resources, dependencies, check, revision: previewRevision(resources, check) };
+	/**
+	 * Plans the Apply of the whole package, as the whole-instance Apply does. The preview also
+	 * lists what Apply deletes: workflows and folders that a kept project no longer holds, and the
+	 * team projects that the package lacks, with what they own.
+	 */
+	async buildInstance({
+		user,
+		files,
+	}: {
+		user: User;
+		files: ReadonlyMap<string, Buffer>;
+	}): Promise<ApplyPreview> {
+		const { reader, inventory } = await this.readPackage(files);
+		const teamProjectIds = await this.projectRepository.findTeamProjectIds();
+		const [moves, deletedProjects, instance] = await Promise.all([
+			this.findCrossProjectMoves(inventory),
+			this.deletionsOf(inventory, teamProjectIds),
+			exportInstancePackage(this.packagesService, user, teamProjectIds),
+		]);
+		const plan = await this.packagesService.planPackage(
+			instanceApplyRequest(user, false),
+			reader,
+			'check',
+		);
+		const planCheck = await this.check(plan, inventory, undefined, moves);
+		const check = { ...planCheck, conflicts: [...planCheck.conflicts, ...deletedProjects] };
+
+		const deletedProjectIds = deletedProjects.flatMap((conflict) =>
+			conflict.code === 'project-deletion' ? conflict.project.id : [],
+		);
+		const owned = await this.localEntities.ownedByProjects(deletedProjectIds);
+		const { resources, dependencies } = compareWithBranch({
+			operation: {
+				direction: 'apply',
+				planned: plannedChanges(plan),
+				removals: new Set([
+					...plannedRemovals(plan),
+					...contentOfProjects(instance, deletedProjectIds),
+					...owned.map(({ key }) => key),
+				]),
+			},
+			projectIds: [...new Set([...teamProjectIds, ...inventory.projects.map(({ id }) => id)])],
+			instance,
+			files,
+			manifest: plan.manifest,
+		});
+		// What a deleted project owns but no listed workflow uses is not in the comparison.
+		const listed = new Set(resources.map(({ key }) => key));
+		for (const resource of owned) if (!listed.has(resource.key)) resources.push(resource);
+		// Apply applies the whole package, so nothing can be selected.
+		for (const resource of resources) resource.selectable = false;
+		return await this.finish(resources, dependencies, check, null);
+	}
+
+	/** A whole-instance Apply deletes the team projects that the package does not hold. */
+	async projectDeletions(
+		inventory: PackageDirectoryInventory,
+	): Promise<PromotionBindingConflict[]> {
+		return await this.deletionsOf(inventory, await this.projectRepository.findTeamProjectIds());
+	}
+
+	private async deletionsOf(
+		inventory: PackageDirectoryInventory,
+		teamProjectIds: readonly string[],
+	): Promise<PromotionBindingConflict[]> {
+		const packageProjectIds = new Set(inventory.projects.map(({ id }) => id));
+		const deletedIds = teamProjectIds.filter((id) => !packageProjectIds.has(id));
+		if (deletedIds.length === 0) return [];
+
+		const projects = await this.projectRepository.findTeamProjectInfoByIds(deletedIds);
+		return projects
+			.sort((a, b) => compare(a.name, b.name) || compare(a.id, b.id))
+			.map(({ id, name }) => ({
+				kind: 'project',
+				code: 'project-deletion',
+				project: { id, name },
+			}));
+	}
+
+	private async readPackage(files: ReadonlyMap<string, Buffer>) {
+		if (files.size === 0) {
+			throw new BadRequestError(
+				'The remote branch has no exported package to import. Promote to it first.',
+			);
+		}
+		const reader = new GitCommitPackageReader(files);
+		return { reader, inventory: await this.inventoryReader.read(reader) };
+	}
+
+	/**
+	 * Adds the local state of resources that the export lacks, then identifies the preview.
+	 * A project preview reads only the data tables of its project. `null` reads the whole instance,
+	 * which only instance admins preview.
+	 */
+	private async finish(
+		resources: PromotionResource[],
+		dependencies: PromotionResourceDependency[],
+		check: PromotionPreviewCheck,
+		tableProjectId: string | null,
+	): Promise<ApplyPreview> {
+		await this.addLocalState(resources, tableProjectId);
+		return { resources, dependencies, check, revision: previewRevision({ resources, check }) };
 	}
 
 	/**
@@ -158,12 +340,18 @@ export class ApplyPreviewService {
 	 * Apply reuses it. Its revision is read here as the detail endpoint reads it, so the two compare,
 	 * and a bound credential shows its local name.
 	 */
-	private async addLocalState(resources: PromotionResource[]): Promise<void> {
+	private async addLocalState(
+		resources: PromotionResource[],
+		tableProjectId: string | null,
+	): Promise<void> {
 		const unexported = (type: PromotionResource['type']) =>
 			resources.filter((resource) => resource.type === type && resource.revision.before === null);
 		const [tags, tables, credentialNames] = await Promise.all([
 			this.localEntities.tags(unexported('tag')),
-			this.localEntities.dataTables(unexported('dataTable').map(({ id }) => id)),
+			this.localEntities.dataTables(
+				unexported('dataTable').map(({ id }) => id),
+				tableProjectId,
+			),
 			this.localEntities.credentialNames(
 				unexported('credential')
 					.filter(({ change }) => change === 'unchanged')
@@ -187,15 +375,20 @@ export class ApplyPreviewService {
 	}
 
 	/**
-	 * What stops the Apply of a plan. Without a selection, it checks the whole package. It reads
-	 * credential and variable references only from the workflows that the plan imports.
+	 * What stops the Apply of a plan, and what its workflows cannot use after the Apply. Without a
+	 * selection, it checks the whole package. It reads references only from the workflows that the
+	 * plan imports.
+	 *
+	 * `selectionOpen` is for the preview of a project: the user applies a part of `selection`, so an
+	 * entry of the missing dependencies can depend on that part.
 	 */
-	check(
+	async check(
 		plan: PackageImportPlan,
 		inventory: PackageDirectoryInventory,
 		selection: ImportSelection | undefined,
 		moves: CrossProjectMoves,
-	): PromotionPreviewCheck {
+		selectionOpen = false,
+	): Promise<PromotionPreviewCheck> {
 		const selected = selection && new Set(selection.selectedWorkflowIds);
 		const scoped = {
 			...inventory,
@@ -204,12 +397,22 @@ export class ApplyPreviewService {
 					!selection || (projectId === selection.selectedProjectId && selected?.has(id)),
 			),
 		};
+		const workflows = collectWorkflowReferences(scoped);
 		return toPreviewCheck({
 			plan,
 			inventory,
 			credentials: collectCredentialReferences(scoped),
 			variables: collectVariableReferences(scoped, this.variableExtractor),
+			workflows,
 			moves,
+			dependencies: await this.dependencyCheck.facts({
+				plan,
+				inventory,
+				applied: scoped.workflows,
+				references: workflows,
+				wholeInstance: selection === undefined,
+				selectionOpen,
+			}),
 		});
 	}
 
@@ -241,15 +444,73 @@ export class ApplyPreviewService {
 	}
 }
 
+/** Compares this instance with the package files at the branch commit, by the rules of the operation. */
+function compareWithBranch({
+	operation,
+	projectIds,
+	instance,
+	files,
+	manifest,
+	visibleCredentialIds,
+}: Pick<Parameters<typeof buildPreview>[0], 'operation' | 'projectIds'> & {
+	/** Owned credentials of the project folder to list. Omitted, it lists none. */
+	visibleCredentialIds?: ReadonlySet<string>;
+	instance: InstancePackage;
+	files: ReadonlyMap<string, Buffer>;
+	manifest: PreviewSide['manifest'];
+}) {
+	return buildPreview({
+		operation,
+		projectIds,
+		base: {
+			manifest: instance.manifest,
+			blobByPath: new Map(instance.files.map(({ path, blobSha }) => [path, blobSha])),
+		},
+		desired: {
+			ownedCredentials: visibleCredentialIds !== undefined,
+			visibleCredentialIds,
+			manifest,
+			blobByPath: new Map(
+				[...files].map(([path, content]) => [`${PACKAGE_SUBFOLDER}/${path}`, gitBlobSha(content)]),
+			),
+		},
+	});
+}
+
+/** The workflows and folders that the plan removes from the projects that Apply keeps. */
+function plannedRemovals(plan: PackageImportPlan): string[] {
+	return plan.scopes.flatMap(({ plan: scope }) => [
+		...scope.removalPlan.removals.map(({ id }) => resourceKey('workflow', id)),
+		...scope.folderRemovalPlan.removals.map(({ id }) => resourceKey('folder', id)),
+	]);
+}
+
+/** The deleted projects, and the folders and workflows inside them. */
+function contentOfProjects(instance: InstancePackage, projectIds: readonly string[]): string[] {
+	const { manifest } = instance;
+	return projectIds.flatMap((projectId) => {
+		const project = manifest.projects?.find(({ id }) => id === projectId);
+		if (!project) return [];
+		const inside = ({ target }: { target: string }) => target.startsWith(`${project.target}/`);
+		return [
+			resourceKey('project', projectId),
+			...(manifest.folders ?? []).filter(inside).map(({ id }) => resourceKey('folder', id)),
+			...(manifest.workflows ?? []).filter(inside).map(({ id }) => resourceKey('workflow', id)),
+		];
+	});
+}
+
 /**
- * Every workflow of the project that the branch holds is applied. A workflow that this instance
- * owns and the branch lacks is deleted, unless it moved to another project: that is reported.
+ * Every workflow and folder of the project that the branch holds is applied. A workflow that this
+ * instance owns and the branch lacks is deleted, unless it moved to another project: that is
+ * reported.
  */
 function classifyProjectWorkflows(
 	inventory: PackageDirectoryInventory,
 	projectId: string,
 	ownedWorkflowIds: string[],
 	movedWorkflowIds: ReadonlySet<string>,
+	unreadableCredentialIds: ReadonlySet<string>,
 ): ImportSelection {
 	const selectedWorkflowIds = inventory.workflows
 		.filter((workflow) => workflow.projectId === projectId)
@@ -258,9 +519,16 @@ function classifyProjectWorkflows(
 	return {
 		selectedProjectId: projectId,
 		selectedWorkflowIds,
+		selectedFolderIds: inventory.folders
+			.filter((folder) => folder.projectId === projectId)
+			.map(({ folder }) => folder.id),
 		deletedWorkflowIds: ownedWorkflowIds.filter(
 			(id) => !selected.has(id) && !movedWorkflowIds.has(id),
 		),
+		selectedCredentialIds: inventory.credentials
+			.filter(({ projectId: owner }) => owner === projectId)
+			.map(({ credential }) => credential.id)
+			.filter((id) => !unreadableCredentialIds.has(id)),
 	};
 }
 
@@ -278,6 +546,7 @@ function projectNotOnBranch(projectId: string, instance: InstancePackage): Promo
 			},
 		],
 		warnings: [],
+		missingDependencies: [],
 		movedWorkflows: [],
 		movedFolders: [],
 	};

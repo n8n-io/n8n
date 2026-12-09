@@ -37,12 +37,14 @@ Only these tracers export spans:
 
 `OTEL_*` env vars fill in what the n8n settings do not set:
 
-- n8n ignores `OTEL_SERVICE_NAME`, `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_EXPORTER`,
-  `OTEL_METRICS_EXPORTER` and `OTEL_LOGS_EXPORTER`. `OTEL_PROPAGATORS` applies: see
+- n8n ignores `OTEL_SERVICE_NAME`, `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER` and
+  `OTEL_LOGS_EXPORTER`. The n8n OTel export also ignores `OTEL_TRACES_SAMPLER_ARG`, and logs a
+  warning when it is set. `OTEL_PROPAGATORS` applies: see
   [Outbound propagation](#outbound-propagation).
-- These apply: `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_NODE_RESOURCE_DETECTORS`, the
-  `OTEL_EXPORTER_OTLP_*` certificate, timeout and compression variables, `OTEL_BSP_*`, extra
-  header keys from `OTEL_EXPORTER_OTLP_HEADERS`, and `OTEL_LOG_LEVEL` (default `warn`).
+- These apply: `OTEL_TRACES_SAMPLER` (see [Sampling](#sampling)), `OTEL_RESOURCE_ATTRIBUTES`,
+  `OTEL_NODE_RESOURCE_DETECTORS`, the `OTEL_EXPORTER_OTLP_*` certificate, timeout and
+  compression variables, `OTEL_BSP_*`, extra header keys from `OTEL_EXPORTER_OTLP_HEADERS`, and
+  `OTEL_LOG_LEVEL` (default `warn`).
 
 ### Outbound propagation
 
@@ -51,7 +53,9 @@ n8n calls can then continue the trace.
 
 There are two ways to add the headers:
 
-- `httpRequest` and `request` add them for you. A node that uses these helpers needs no code.
+- `httpRequest`, `request` and their credential variants (`httpRequestWithAuthentication`,
+  `requestWithAuthentication` and the paginated helper) add them for you. A node that uses these
+  helpers needs no code.
 - A node with its own HTTP transport calls `helpers.getTraceHeaders()` and adds the result to
   its request. The MCP client nodes do this, because the MCP SDK opens its own connection. The
   helper is public, so a community node can use it too.
@@ -102,6 +106,53 @@ Both ways obey these rules:
   filter.
 - **A failure never stops the request.** The request goes out without the headers, and n8n
   logs a warning.
+
+### Sampling
+
+`OTEL_TRACES_SAMPLER` chooses the sampler of the n8n OTel export. The rate is the trace sample
+rate: `N8N_OTEL_TRACES_SAMPLE_RATE` or the saved setting.
+
+| `OTEL_TRACES_SAMPLER`      | Sampler                                                  |
+| -------------------------- | -------------------------------------------------------- |
+| not set                    | `ParentBased(root: TraceIdRatioBased(rate))`, as in 2.47 |
+| `always_on`                | `AlwaysOn`                                               |
+| `always_off`               | `AlwaysOff`                                              |
+| `traceidratio`             | `TraceIdRatioBased(rate)`, as in 2.46                    |
+| `parentbased_always_on`    | `ParentBased(root: AlwaysOn)`                            |
+| `parentbased_always_off`   | `ParentBased(root: AlwaysOff)`                           |
+| `parentbased_traceidratio` | `ParentBased(root: TraceIdRatioBased(rate))`             |
+
+- n8n reads the variable one time at startup, so a change needs a restart. Write the name in
+  lower case and without spaces, as the OTel SDK requires. Set the same value on the main,
+  worker and webhook processes.
+- A change of the sample rate in the settings applies without a restart and keeps the sampler.
+- n8n logs one line at startup in each of these cases:
+  - A value that n8n does not support, such as `jaeger_remote`, `parentbased_jaeger_remote`,
+    `xray` or `ALWAYS_ON`: a warning. n8n then uses the default sampler.
+  - A sampler that does not use a rate, such as `always_on`: an info line that says the sample
+    rate has no effect.
+    The settings page then disables the trace sample rate field.
+  - `OTEL_TRACES_SAMPLER_ARG` is set: a warning that the n8n OTel export ignores it.
+- n8n does not log the messages of the OTel SDK about `OTEL_TRACES_SAMPLER` and
+  `OTEL_TRACES_SAMPLER_ARG`. These messages name a fallback that the n8n OTel export does not
+  use.
+- The same sampler decides which Microsoft Agent 365 spans go to the OTLP endpoint of the n8n
+  settings. When another OTel setup is registered first, n8n applies no sampler.
+
+The variable does not apply to all of n8n. The two tracer providers of `@n8n/agents`
+(`createLangSmithTracer` and `createOtlpTracer`) get no sampler from n8n, so the OTel SDK applies
+`OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG` to them with its own rules: the ratio comes
+from `OTEL_TRACES_SAMPLER_ARG`, and a value that the SDK does not support gives
+`parentbased_always_on`. With `always_off`, the n8n Assistant sends no LangSmith traces.
+
+Up to 2.46, the sampler was `TraceIdRatioBased(rate)`. From 2.47.0, it is
+`ParentBased(root: TraceIdRatioBased(rate))`, so the sampled flag of an inbound `traceparent`
+header decides. A webhook call with a `traceparent` that ends in `-00` exports no spans. Set
+`OTEL_TRACES_SAMPLER=always_on` to export a span for each execution.
+
+`always_on` and `traceidratio` ignore the sampled flag of the caller, so a backend can show the
+n8n span without its parent. With the default sampler, the sample rate applies only to calls
+without a `traceparent`.
 
 ### Execution identity
 
@@ -194,7 +245,7 @@ replaces them with a JSON object, for example `{"project":"","node":""}`.
 - An empty string removes the prefix for that level. A level that is left out keeps its default.
 - An invalid value logs a warning, and n8n uses the default prefixes.
 - When keys collide, the more specific level wins: node, then workflow, then project.
-- n8n compares the key after it adds the prefix. If that key matches a built-in key in `ATTR`, n8n drops it and keeps the built-in value.
+- n8n compares the key after it adds the prefix. If that key matches a built-in key in `ATTR`, n8n drops it and keeps the built-in value. The reserved keys are `service.name`, `service.version` and each `n8n.*` key in `ATTR`, and n8n logs one warning for each level and dropped key.
 - Node metadata from the Tools Agent (`ai.agent.*`) uses the node prefix too.
 - Set the same value on main, workers and webhook processes.
 
@@ -203,7 +254,7 @@ replaces them with a JSON object, for example `{"project":"","node":""}`.
 An operator can change what n8n sends to the OTel backend with one
 [external hook](https://docs.n8n.io/deploy/host-n8n/configure-n8n/external-hooks) file.
 `OtelService` runs the hook once at startup, on main, worker and webhook processes, and gives
-it an API with two functions. Each mapper gets the attributes of one span and returns a plain
+it an API with four functions. Each mapper gets the attributes of one span and returns a plain
 object. n8n keeps only string values.
 
 - `registerResourceAttributeMapper((spanAttributes) => attributes)`: the result is merged into
@@ -212,6 +263,22 @@ object. n8n keeps only string values.
 - `registerOutboundBaggageMapper((spanAttributes) => entries)`: the result is sent as a
   `baggage` header next to `traceparent` on outbound requests. Without a mapper, n8n sends no
   `baggage` header.
+- `dangerouslyOverrideResourceAttributes((spanAttributes) => attributes)`: the result wins over
+  n8n's own resource attributes, for example `service.name`.
+- `dangerouslyOverrideSpanAttributes((spanAttributes) => attributes)`: the result wins over the
+  attributes of the exported span, for example `gen_ai.agent.id`.
+
+The two `dangerously` functions go against the rule that n8n's own values win. n8n reports the
+n8n instance as the OpenTelemetry resource, and the OpenTelemetry Collector is the correct place
+to rename or regroup telemetry. Use these functions only when the operator cannot change the
+collector. n8n does not check the result. The operator who writes the hook owns it.
+
+- They change the export only. The mappers and the outbound baggage still get the span
+  attributes that n8n set.
+- n8n ignores a key that starts with `n8n.`, because that prefix is reserved.
+- n8n logs one warning for each key that an override sets or that n8n ignores.
+- A span override runs for each exported span, also agent spans. The mapper must return `{}`
+  for the spans that it does not change.
 
 A failing `otel.configure` callback at startup logs one warning, and n8n starts without the
 mappers. A mapper that throws logs one warning, then n8n ignores it and keeps the span as it is.
@@ -230,6 +297,10 @@ module.exports = {
 			async (api) => {
 				api.registerResourceAttributeMapper(projectIdFrom);
 				api.registerOutboundBaggageMapper(projectIdFrom);
+				api.dangerouslyOverrideResourceAttributes((spanAttributes) => {
+					const team = spanAttributes['n8n.project.custom.team'];
+					return typeof team === 'string' ? { 'service.name': `n8n-${team}` } : {};
+				});
 			},
 		],
 	},
@@ -278,7 +349,7 @@ graph TD
         PUB(("Pub/Sub
         reload-otel-config"))
         REQ["Request helpers
-        httpRequest, request"]
+        httpRequest, request, *WithAuthentication"]
         MCP["Nodes with their own transport
         MCP client nodes, helpers.getTraceHeaders()"]
         AGT["AgentRunTracingService

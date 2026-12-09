@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
-import { SandboxAcquisitionError } from '@n8n/agents/sandbox';
+import { SandboxAcquisitionError, SandboxNotReadyError } from '@n8n/agents/sandbox';
+import { getN8nVersion } from '@n8n/backend-common';
 import type { InstanceAiConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import {
@@ -10,7 +11,6 @@ import {
 	setupSandboxWorkspace,
 	traceSandboxOperation,
 	withSandboxLifecycleTrace,
-	type BuilderTemplatesService,
 	type ServiceProxyConfig,
 	type InstanceAiContext,
 	type Logger,
@@ -24,7 +24,6 @@ import { OperationalError, UnexpectedError } from '@n8n/errors';
 import { nanoid } from 'nanoid';
 import { v5 as uuidv5 } from 'uuid';
 
-import { N8N_VERSION } from '@/constants';
 import { callAiServiceWithRetry } from '@/utils/ai-service-retry';
 
 import { normalizeSandboxProvider, requireN8nSandboxServiceUrl } from '../sandbox-provider';
@@ -33,6 +32,8 @@ const SANDBOX_NAME_MAX_LEN = 63;
 const SANDBOX_LABEL_MAX_LEN = 63;
 const NAME_PREFIX_SLUG_MAX_LEN = 24;
 const DEFAULT_SANDBOX_TTL_MS = 15 * 60 * 1000;
+const ASSISTANT_SHARED_VOLUME_MOUNT_PATH = '/mnt/assistant';
+const ASSISTANT_SHARED_VOLUME_NAME_PATTERN = /^[a-z0-9](?:[a-z0-9._-]{0,126}[a-z0-9])?$/;
 
 /** Cached runtime sandbox + workspace pair for a single thread. */
 export type RuntimeSandboxEntry = {
@@ -221,7 +222,6 @@ export type InstanceAiSandboxServiceOptions = {
 	backgroundTasks: InstanceAiSandboxBackgroundTasks;
 	settingsService: InstanceAiSandboxSettings;
 	aiService: InstanceAiSandboxProxy;
-	getTemplatesService: () => BuilderTemplatesService;
 	/** How thread ids become sandbox identities. Defaults to `instance-ai`. */
 	identityScheme?: SandboxIdentityScheme;
 	resolveTracingConfig?: (
@@ -259,6 +259,9 @@ export class InstanceAiSandboxService {
 
 	private cacheGeneration = 0;
 
+	/** Run in which the last sandbox start of each thread failed, keyed by thread ID. */
+	private readonly failedStartRuns = new Map<string, string>();
+
 	constructor(private readonly options: InstanceAiSandboxServiceOptions) {}
 
 	private get logger(): Logger {
@@ -286,6 +289,7 @@ export class InstanceAiSandboxService {
 			sandboxTimeout,
 			sandboxNamePrefix,
 			sandboxEphemeral,
+			sandboxSharedVolumeEnabled,
 			sandboxAutoStopMinutes,
 			sandboxAutoArchiveMinutes,
 			sandboxAutoDeleteMinutes,
@@ -308,7 +312,7 @@ export class InstanceAiSandboxService {
 				daytonaApiKey: daytonaApiKey || undefined,
 				image: sandboxImage || undefined,
 				snapshot: sandboxSnapshot || undefined,
-				n8nVersion: N8N_VERSION || undefined,
+				n8nVersion: getN8nVersion() || undefined,
 				timeout: sandboxTimeout,
 				namePrefix: sandboxNamePrefix || undefined,
 				ephemeral: sandboxEphemeral,
@@ -321,6 +325,19 @@ export class InstanceAiSandboxService {
 			};
 		}
 
+		const n8nVersion = sandboxSharedVolumeEnabled ? getN8nVersion().trim() : '';
+		const sharedVolumeName = n8nVersion ? `n8n-assistant-${n8nVersion}` : '';
+		const sharedVolumes =
+			sharedVolumeName && ASSISTANT_SHARED_VOLUME_NAME_PATTERN.test(sharedVolumeName)
+				? [
+						{
+							name: sharedVolumeName,
+							mountPath: ASSISTANT_SHARED_VOLUME_MOUNT_PATH,
+							optional: true,
+						},
+					]
+				: undefined;
+
 		return {
 			enabled: true,
 			provider: 'n8n-sandbox',
@@ -328,6 +345,7 @@ export class InstanceAiSandboxService {
 			apiKey: n8nSandboxServiceApiKey || undefined,
 			timeout: sandboxTimeout,
 			ephemeral: sandboxEphemeral,
+			...(sharedVolumes ? { volumes: sharedVolumes } : {}),
 		};
 	}
 
@@ -533,11 +551,18 @@ export class InstanceAiSandboxService {
 		);
 		if (!config.enabled) return undefined;
 
-		const sandbox = await createSandbox(config, {
+		// After a failed start the sandbox is usually still starting. Later starts in the
+		// same run only check on it, so each retry does not wait minutes again.
+		const runId = this.options.runState.getActiveRunId(threadId);
+		const quickStart =
+			config.provider === 'daytona' &&
+			runId !== undefined &&
+			this.failedStartRuns.get(threadId) === runId;
+
+		const sandbox = await createSandbox(quickStart ? { ...config, quickStart } : config, {
 			logger: this.logger,
 			errorReporter: this.options.errorReporter,
 			useSnapshotFallback: true,
-			templatesService: this.options.getTemplatesService(),
 		});
 		const workspace = createWorkspace(sandbox);
 		if (!sandbox || !workspace) return undefined;
@@ -548,6 +573,7 @@ export class InstanceAiSandboxService {
 				async () => await workspace.init(),
 			);
 		} catch (error) {
+			if (runId !== undefined) this.failedStartRuns.set(threadId, runId);
 			try {
 				await traceSandboxOperation(
 					'cleanup-failed-start',
@@ -556,6 +582,13 @@ export class InstanceAiSandboxService {
 				);
 			} catch {
 				// Best-effort cleanup when the sandbox cannot start
+			}
+			// A quick check that finds the sandbox still starting is expected, so it is not reported.
+			if (quickStart && error instanceof SandboxNotReadyError) {
+				throw new OperationalError(
+					`The sandbox is not ready yet. It can still be starting, so try again shortly. Reason: ${error.message}`,
+					{ cause: error },
+				);
 			}
 			// Only the generic transient wrap is downgraded to a non-reported warning.
 			// Classified subclasses (name conflict, sandbox not ready) keep their identity
@@ -568,6 +601,7 @@ export class InstanceAiSandboxService {
 			}
 			throw error;
 		}
+		this.failedStartRuns.delete(threadId);
 
 		const entry: RuntimeSandboxEntry = {
 			userId: user.id,
