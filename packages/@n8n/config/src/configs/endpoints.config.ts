@@ -201,8 +201,9 @@ export class EndpointsConfig {
 
 	/**
 	 * Path segment for webhook endpoints. Don't use the same value as another
-	 * endpoint path, such as the public API path. If you do, n8n logs a warning
-	 * at startup and requests to the other path fail with a 404.
+	 * endpoint path, such as the public API path, or a value that starts with it.
+	 * Letter case doesn't matter. If the paths overlap, n8n logs a warning at
+	 * startup and requests to one of the paths fail with a 404.
 	 */
 	@Env('N8N_ENDPOINT_WEBHOOK')
 	webhook: string = 'webhook';
@@ -296,8 +297,12 @@ export function findEndpointPathConflicts(
 		{ envVar: 'N8N_ENDPOINT_MCP_TEST', value: endpoints.mcpTest },
 	];
 
-	const isSegmentPrefixOrEqual = (a: string, b: string): boolean =>
-		a === b || b.startsWith(`${a}/`);
+	// Express matches routes case-insensitively, so `API` also overlaps `api`.
+	const isSegmentPrefixOrEqual = (a: string, b: string): boolean => {
+		const lowerA = a.toLowerCase();
+		const lowerB = b.toLowerCase();
+		return lowerA === lowerB || lowerB.startsWith(`${lowerA}/`);
+	};
 
 	const conflicts: string[] = [];
 	for (let i = 0; i < routes.length; i++) {

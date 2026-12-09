@@ -47,6 +47,15 @@ describe('findEndpointPathConflicts', () => {
 		]);
 	});
 
+	it('finds paths that differ only in letter case', () => {
+		const endpoints = baseEndpoints();
+		endpoints.webhook = 'API';
+
+		expect(findEndpointPathConflicts(endpoints, 'api')).toEqual([
+			'N8N_PUBLIC_API_ENDPOINT="api" overlaps N8N_ENDPOINT_WEBHOOK="API"',
+		]);
+	});
+
 	it('finds every conflict', () => {
 		const endpoints = baseEndpoints();
 		endpoints.webhook = 'wh';
