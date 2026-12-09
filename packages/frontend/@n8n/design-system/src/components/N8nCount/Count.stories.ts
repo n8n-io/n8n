@@ -6,6 +6,16 @@ const meta = {
 	title: 'Core/Count',
 	component: N8nCount,
 	args: { count: 3 },
+	argTypes: {
+		count: { control: 'number' },
+	},
+	parameters: {
+		docs: {
+			description: {
+				component: 'A compact, non-interactive indicator for a numeric count.',
+			},
+		},
+	},
 } satisfies Meta<typeof N8nCount>;
 
 export default meta;

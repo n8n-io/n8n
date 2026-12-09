@@ -3,8 +3,8 @@ import { useI18n } from '@n8n/i18n';
 import type { BaseTextKey } from '@n8n/i18n';
 import type { OAuthClientResponseDto } from '@n8n/api-types';
 import {
-	N8nBadge,
 	N8nButton,
+	N8nCount,
 	N8nIcon,
 	N8nInput,
 	N8nTabs,
@@ -253,17 +253,18 @@ function onRevoke(item: OAuthClientResponseDto) {
 					v-if="canManageAllClients"
 					:model-value="ownership"
 					:options="tabOptions"
+					style="--n8n-tabs--height: var(--height--lg); --n8n-tabs--tab--gap: var(--spacing--3xs)"
 					data-test-id="mcp-clients-tabs"
 					@update:model-value="onOwnershipChange"
 				>
 					<template #trailing="{ option }">
-						<N8nBadge size="xxxsmall">
-							{{
+						<N8nCount
+							:count="
 								option.value === 'mine'
 									? mcpStore.oauthClientTotals.mine
 									: (mcpStore.oauthClientTotals.all ?? 0)
-							}}
-						</N8nBadge>
+							"
+						/>
 					</template>
 				</N8nTabs>
 				<div v-else />

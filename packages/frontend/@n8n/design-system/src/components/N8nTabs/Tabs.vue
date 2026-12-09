@@ -436,11 +436,6 @@ function scroll(direction: 'left' | 'right') {
 			min-height: var(--n8n-tabs--height, var(--height--lg));
 		}
 	}
-
-	/** An N8nCount needs more room above the indicator than a plain label. */
-	&:not(.small, .large):has(.tab :global(.n8n-count)) {
-		--n8n-tabs--height: var(--height--lg);
-	}
 }
 
 .tabs {
@@ -490,11 +485,6 @@ function scroll(direction: 'left' | 'right') {
 	text-decoration: none;
 	color: var(--n8n-tabs--tab--color, var(--text-color--subtle));
 	cursor: pointer;
-
-	&:has(:global(.n8n-count)) {
-		--n8n-tabs--tab--gap: var(--spacing--3xs);
-	}
-
 	&:hover {
 		color: var(--n8n-tabs--tab--color--hover, var(--color--primary));
 	}

@@ -6,6 +6,7 @@ import {
 	N8nBadge,
 	N8nButton,
 	N8nCallout,
+	N8nCount,
 	N8nDialog,
 	N8nDialogDescription,
 	N8nDialogFooter,
@@ -266,11 +267,14 @@ async function onApprove() {
 			{{ i18n.baseText(`inbox.promotionReview.detail.remoteError.${item.remoteError}`) }}
 		</N8nCallout>
 		<div :class="[$style.tabRow, $style.gutter]">
-			<N8nTabs v-model="tab" :options="tabOptions" data-test-id="inbox-promotion-review-tab-bar">
+			<N8nTabs
+				v-model="tab"
+				:options="tabOptions"
+				style="--n8n-tabs--height: var(--height--lg); --n8n-tabs--tab--gap: var(--spacing--3xs)"
+				data-test-id="inbox-promotion-review-tab-bar"
+			>
 				<template #trailing="{ option }">
-					<N8nBadge v-if="option.value === 'issues'" size="xxxsmall">
-						{{ issueCount }}
-					</N8nBadge>
+					<N8nCount v-if="option.value === 'issues'" :count="issueCount" />
 				</template>
 			</N8nTabs>
 			<!-- In the tab row, like the Review button of workflow reviews. -->

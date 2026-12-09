@@ -3,8 +3,8 @@ import { action } from 'storybook/actions';
 import { ref, watch } from 'vue';
 
 import type { TabOptions } from '../../types/tabs';
-import N8nCount from '../N8nCount';
 import N8nButton from '../N8nButton';
+import N8nCount from '../N8nCount';
 import N8nTabs from './Tabs.vue';
 
 export default {
@@ -105,9 +105,13 @@ export const WithTrailingCounters: StoryFn = () => ({
 		return { val, options, counts };
 	},
 	template: `
-		<n8n-tabs v-model="val" :options="options">
+		<n8n-tabs
+			v-model="val"
+			:options="options"
+			style="--n8n-tabs--height: var(--height--lg); --n8n-tabs--tab--gap: var(--spacing--3xs);"
+		>
 			<template #trailing="{ option }">
-				<n8n-count :count="counts[option.value]" />
+				<N8nCount :count="counts[option.value]" />
 			</template>
 		</n8n-tabs>
 	`,

@@ -102,12 +102,15 @@ interface TabsSlots<Value extends string | number> {
 }
 ```
 
-Use `leading` and `trailing` to add content to each tab. Both slots receive the current `option`. For example, use `trailing` to add a small counter badge:
+Use `leading` and `trailing` to add content to each tab. Both slots receive the current `option`. Use `N8nCount` for numeric tab counts. Set `--n8n-tabs--height` and `--n8n-tabs--tab--gap` on the consumer when counts need more room.
 
 ```vue
-<N8nTabs :options="tabs">
+<N8nTabs
+  :options="tabs"
+  style="--n8n-tabs--height: var(--height--lg); --n8n-tabs--tab--gap: var(--spacing--3xs);"
+>
   <template #trailing="{ option }">
-    <N8nCount v-if="counts[option.value]" :count="counts[option.value]" />
+    <N8nCount v-if="counts[option.value] !== undefined" :count="counts[option.value]" />
   </template>
 </N8nTabs>
 ```

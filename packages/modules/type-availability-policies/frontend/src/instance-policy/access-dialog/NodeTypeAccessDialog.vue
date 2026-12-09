@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import {
 	N8nAnimatedHeight,
-	N8nBadge,
 	N8nButton,
+	N8nCount,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
@@ -103,11 +103,17 @@ const activeTab = ref(ACTIONS_TAB);
 				data-test-id="node-type-access-node"
 			/>
 
-			<N8nTabs v-model="activeTab" :class="$style.tabs" :options="tabs">
+			<N8nTabs
+				v-model="activeTab"
+				:class="$style.tabs"
+				:options="tabs"
+				style="--n8n-tabs--height: var(--height--lg); --n8n-tabs--tab--gap: var(--spacing--3xs)"
+			>
 				<template #trailing="{ option }">
-					<N8nBadge v-if="typesLoaded" size="xxxsmall">
-						{{ option.value === ACTIONS_TAB ? actionCount : relatedCount }}
-					</N8nBadge>
+					<N8nCount
+						v-if="typesLoaded"
+						:count="option.value === ACTIONS_TAB ? actionCount : relatedCount"
+					/>
 				</template>
 				<template #content>
 					<N8nAnimatedHeight>

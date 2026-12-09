@@ -1,8 +1,8 @@
 <script lang="ts" setup>
 import {
 	N8nAnimatedCollapsibleContent,
-	N8nBadge,
 	N8nButton,
+	N8nCount,
 	N8nExternalLink,
 	N8nIcon,
 	N8nLink,
@@ -266,20 +266,21 @@ const sortedInstanceResults = computed(() => {
 				</N8nText>
 			</div>
 			<div :class="$style.ActionBar">
-				<N8nTabs v-model="currentTab" :options="tabs" :class="$style.Tabs">
+				<N8nTabs
+					v-model="currentTab"
+					:options="tabs"
+					:class="$style.Tabs"
+					style="--n8n-tabs--height: var(--height--lg); --n8n-tabs--tab--gap: var(--spacing--3xs)"
+				>
 					<template #trailing="{ option }">
-						<N8nBadge
+						<N8nCount
 							v-if="option.value === 'workflow-issues' && openWorkflowRulesCount > 0"
-							size="xxxsmall"
-						>
-							{{ openWorkflowRulesCount }}
-						</N8nBadge>
-						<N8nBadge
+							:count="openWorkflowRulesCount"
+						/>
+						<N8nCount
 							v-else-if="option.value === 'instance-issues' && state?.report.instanceResults.length"
-							size="xxxsmall"
-						>
-							{{ state.report.instanceResults.length }}
-						</N8nBadge>
+							:count="state.report.instanceResults.length"
+						/>
 					</template>
 				</N8nTabs>
 				<div :class="$style.RefreshGroup">

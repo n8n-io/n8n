@@ -1,6 +1,6 @@
 # Component specification
 
-A compact label that identifies a status, category, count, or other metadata. A badge can include leading and trailing icons. It can also act as a button when the user must interact with it.
+A compact label that identifies a status, category, or other metadata. A badge can include leading and trailing icons. It can also act as a button when the user must interact with it.
 
 - **Component Name:** N8nBadge
 - **Figma Component:** TBD
@@ -51,7 +51,7 @@ type BadgeVariant =
 	| 'success'
 	| 'info';
 
-type BadgeSize = 'xxxsmall' | 'xxsmall' | 'xsmall' | 'small' | 'medium' | 'large' | 'xlarge';
+type BadgeSize = 'xxsmall' | 'xsmall' | 'small' | 'medium' | 'large' | 'xlarge';
 ```
 
 ## Behavior
@@ -61,8 +61,7 @@ type BadgeSize = 'xxxsmall' | 'xxsmall' | 'xsmall' | 'small' | 'medium' | 'large
 - Clickable badges show a pointer cursor and distinct hover, active, focus-visible, and disabled states.
 - The label stays on one line. Overflowing label text is truncated with an ellipsis when a consumer limits the badge width.
 - Leading and trailing icons do not shrink.
-- `xxxsmall`, `xxsmall`, and `xsmall` badges use small (12px) icons and `2xs` text. `small` and `medium` badges use medium icons and `xs` text. `large` and `xlarge` badges use xlarge icons and `sm` text.
-- `xxxsmall` uses `--height--3xs`, `--spacing--4xs` inline padding, and `--radius--2xs`. Use it for compact counts, such as tab counters.
+- `xxsmall` and `xsmall` badges use small (12px) icons and `2xs` text. `small` and `medium` badges use medium icons and `xs` text. `large` and `xlarge` badges use xlarge icons and `sm` text.
 - The badge supports light and dark color modes through design tokens.
 
 ## Accessibility
@@ -126,7 +125,6 @@ function removeFilter() {
 
 ```vue
 <template>
-	<N8nBadge size="xxxsmall">3</N8nBadge>
 	<N8nBadge size="xxsmall">Extra extra small</N8nBadge>
 	<N8nBadge size="xsmall">Extra small</N8nBadge>
 	<N8nBadge size="small">Small</N8nBadge>
