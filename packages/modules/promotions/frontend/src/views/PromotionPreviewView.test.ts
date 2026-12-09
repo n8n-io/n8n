@@ -707,6 +707,21 @@ describe('PromotionPreviewView', () => {
 		expect(getByTestId('promotion-preview-tree')).toBeInTheDocument();
 	});
 
+	it('should keep the changes and show the reason when the server rejects a refresh', async () => {
+		const { getByTestId } = await render();
+		vi.mocked(api.getPromotionPreview).mockRejectedValueOnce(
+			new ResponseError('Invalid workflow ids in package: daily<draft>', { httpStatusCode: 400 }),
+		);
+
+		await userEvent.click(getByTestId('promotion-preview-refresh'));
+		await waitAllPromises();
+
+		expect(getByTestId('promotion-preview-refresh-failed')).toHaveTextContent(
+			'Invalid workflow ids in package: daily<draft>',
+		);
+		expect(getByTestId('promotion-preview-tree')).toBeInTheDocument();
+	});
+
 	describe('with an open review', () => {
 		const blocked = (viewerCanRead: boolean) =>
 			billingPreview({
@@ -773,6 +788,17 @@ describe('PromotionPreviewView', () => {
 		// "Nothing to promote" could be out of date, so the page asks for a retry.
 		expect(getByTestId('promotion-preview-error')).toHaveTextContent("Couldn't load the changes");
 		expect(getByTestId('promotion-preview-tabs')).toHaveTextContent(/^Changes$/);
+	});
+
+	it('should show the reason as plain text when the server rejects the preview', async () => {
+		vi.mocked(api.getPromotionPreview).mockRejectedValueOnce(
+			new ResponseError('Invalid workflow ids in package: daily<draft>', { httpStatusCode: 400 }),
+		);
+		const { getByTestId } = await render();
+
+		expect(getByTestId('promotion-preview-error')).toHaveTextContent(
+			'Invalid workflow ids in package: daily<draft>',
+		);
 	});
 
 	it('should promote the selection to a branch that has no commit yet, then go back to the project', async () => {
