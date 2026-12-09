@@ -75,6 +75,7 @@ import {
 	SIMULATED_RUN_METADATA,
 	UNINSTRUMENTED_RUN_MESSAGE,
 } from './instrumented-run-guard';
+import { AgentResourceGrantService } from '../agent-resource-grant.service';
 import { AgentFileBridge, FILES_INPUT_SCHEMA } from '../agent-file-bridge.service';
 import { decodeAgentSandboxHostMetadata } from '../agent-sandbox-principal';
 import { isTaskRunMemoryResourceId } from '../utils/agent-memory-scope';
@@ -86,6 +87,7 @@ import {
 } from '../background/agent-background-job.service';
 import { sanitizeToolName } from '../json-config/agent-config-composition';
 import { readWorkflowCaller } from '../approval/workflow-caller';
+import { workflowToolUsageKey } from '../utils/extract-agent-resource-usages';
 import { getRunOperationContext } from '../utils/run-operation-context';
 
 // ---------------------------------------------------------------------------
@@ -1187,6 +1189,17 @@ function assembleWorkflowTool(
 					context,
 					toolName,
 				);
+				// A published run acts as the agent: the workflow needs a grant for this tool.
+				const runCtx = getRunOperationContext(ctx.hostContext);
+				if (context.agentId && current.workflow.id && runCtx.security?.authMethod === 'agent-run') {
+					await Container.get(AgentResourceGrantService).assertGrantedForUsage(
+						context.agentId,
+						'workflow',
+						[current.workflow.id],
+						workflowToolUsageKey(current.workflow.id),
+						runCtx,
+					);
+				}
 				result = await executeWorkflow(
 					current.workflow,
 					current.triggerNode,

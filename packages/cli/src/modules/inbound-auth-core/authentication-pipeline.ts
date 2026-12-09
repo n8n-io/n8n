@@ -12,7 +12,7 @@ import {
 	type TrustedSource,
 	TrustedSourceStore,
 } from '@n8n/inbound-auth';
-import type { SecurityContext } from '@n8n/permissions';
+import { GLOBAL_AGENT_ROLE_SLUG, type SecurityContext } from '@n8n/permissions';
 
 @Service()
 export class InboundAuthPipeline extends AuthenticationPipeline {
@@ -35,6 +35,15 @@ export class InboundAuthPipeline extends AuthenticationPipeline {
 		const context = await this.identityService.identify(verified.value);
 		if (!context.ok) {
 			return this.reject(extracted, context, verified.value.source.id);
+		}
+
+		// An agent account acts only inside its own runs. It never signs in from outside.
+		if (context.value.subject.role.slug === GLOBAL_AGENT_ROLE_SLUG) {
+			return this.reject(
+				extracted,
+				{ ok: false, reason: 'link-refused', detail: 'agent accounts cannot sign in' },
+				verified.value.source.id,
+			);
 		}
 
 		if (verified.value.source.managedBy === 'admin') {

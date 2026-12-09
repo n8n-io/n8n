@@ -30,7 +30,7 @@ import ProjectHeader from '../components/ProjectHeader.vue';
 import { isIconOrEmoji, type IconOrEmoji } from '@n8n/design-system';
 import type { TableOptions } from '@n8n/design-system/legacy';
 import type { SelectOptionBase, SelectValue, UserAction } from '@n8n/design-system';
-import { isProjectRole } from '@/app/utils/typeGuards';
+import { isPersonalProjectOwnerRole, isProjectRole } from '@/app/utils/typeGuards';
 import ProjectExternalSecrets from '../components/ProjectExternalSecrets.vue';
 import ProjectSettingsCustomTelemetryTags from '../components/ProjectSettingsCustomTelemetryTags.vue';
 import ProjectWorkerPoolsSection from '../components/ProjectWorkerPoolsSection.vue';
@@ -173,7 +173,7 @@ const projectMembersActions = computed<Array<UserAction<ProjectMemberData>>>(() 
 			label: i18n.baseText('projects.settings.table.row.removeUser'),
 			value: 'remove',
 			guard: (member) =>
-				member.id !== usersStore.currentUser?.id && member.role !== 'project:personalOwner',
+				member.id !== usersStore.currentUser?.id && !isPersonalProjectOwnerRole(member.role),
 		},
 	];
 });

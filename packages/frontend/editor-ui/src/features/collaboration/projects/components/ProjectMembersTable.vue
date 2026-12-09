@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { isPersonalProjectOwnerRole } from '@/app/utils/typeGuards';
 import { N8nText, N8nUserInfo, type UserAction } from '@n8n/design-system';
 import { N8nDataTableServer } from '@n8n/design-system/legacy';
 import type { TableHeader, TableOptions } from '@n8n/design-system/legacy';
@@ -76,7 +77,7 @@ const filterActions = (member: ProjectMemberData) => {
 	if (
 		member.alwaysHasAccess ||
 		member.id === props.currentUserId ||
-		member.role === 'project:personalOwner'
+		isPersonalProjectOwnerRole(member.role)
 	) {
 		return [];
 	}

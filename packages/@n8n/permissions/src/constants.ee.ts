@@ -300,6 +300,19 @@ export const SERVICE_ACCOUNT_ALLOWED_SCOPES = [
 	'user:read',
 ] as const satisfies readonly Scope[];
 export const PROJECT_OWNER_ROLE_SLUG = 'project:personalOwner';
+/**
+ * The role of an agent's service account in its own personal project.
+ * It gives read and list access only. Full ownership is opt-in.
+ */
+export const PROJECT_AGENT_OWNER_ROLE_SLUG = 'project:agentOwner';
+/**
+ * The roles that make a user the owner of a personal project.
+ * Use this list to find the personal project of a user, never to grant write access.
+ */
+export const PERSONAL_PROJECT_OWNER_ROLE_SLUGS = [
+	PROJECT_OWNER_ROLE_SLUG,
+	PROJECT_AGENT_OWNER_ROLE_SLUG,
+] as const;
 export const PROJECT_ADMIN_ROLE_SLUG = 'project:admin';
 export const PROJECT_EDITOR_ROLE_SLUG = 'project:editor';
 export const PROJECT_VIEWER_ROLE_SLUG = 'project:viewer';

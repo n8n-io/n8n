@@ -121,6 +121,14 @@ vi.mock('../components/AgentAdvancedPanel.vue', () => ({
 	},
 }));
 
+vi.mock('../components/AgentAccessPanel.vue', () => ({
+	default: {
+		name: 'AgentAccessPanel',
+		template: '<div />',
+		props: ['projectId', 'agentId'],
+	},
+}));
+
 vi.mock('../components/AgentCapabilitiesSection.vue', () => ({
 	default: {
 		name: 'AgentCapabilitiesSection',
@@ -901,6 +909,22 @@ describe('AgentBuilderEditorColumn', () => {
 		await flushPromises();
 
 		expect(wrapper.findComponent({ name: 'AgentTraceCollectionPanel' }).exists()).toBe(false);
+	});
+
+	it('shows the access panel for a saved agent on the Settings tab', async () => {
+		const wrapper = await mountColumn({ activeMainTab: 'settings' });
+		await flushPromises();
+
+		const panel = wrapper.findComponent({ name: 'AgentAccessPanel' });
+		expect(panel.exists()).toBe(true);
+		expect(panel.props()).toMatchObject({ projectId: 'project-1', agentId: 'agent-1' });
+	});
+
+	it('hides the access panel before the agent is saved', async () => {
+		const wrapper = await mountColumn({ activeMainTab: 'settings', agentUnsaved: true });
+		await flushPromises();
+
+		expect(wrapper.findComponent({ name: 'AgentAccessPanel' }).exists()).toBe(false);
 	});
 
 	it('does not render Guardrails or Approval on the Settings tab', async () => {

@@ -9,7 +9,6 @@ import {
 } from '@n8n/db';
 import { Command } from '@n8n/decorators';
 import { Container } from '@n8n/di';
-import { PROJECT_OWNER_ROLE_SLUG } from '@n8n/permissions';
 import glob from 'fast-glob';
 import fs from 'fs';
 import type { IWorkflowBase, WorkflowId } from 'n8n-workflow';
@@ -255,12 +254,12 @@ export class ImportWorkflowsCommand extends BaseCommand<z.infer<typeof flagsSche
 		});
 
 		if (sharing && sharing.project.type === 'personal') {
-			const user = await Container.get(UserRepository).findOneByOrFail({
-				projectRelations: {
-					role: { slug: PROJECT_OWNER_ROLE_SLUG },
-					projectId: sharing.projectId,
-				},
-			});
+			const user = await Container.get(UserRepository).findPersonalOwnerForProject(
+				sharing.projectId,
+			);
+			if (!user) {
+				throw new UserError(`The personal project "${sharing.projectId}" has no owner`);
+			}
 
 			return { user, project: sharing.project };
 		}

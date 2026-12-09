@@ -1,5 +1,9 @@
 import { Service } from '@n8n/di';
-import { GLOBAL_AGENT_ROLE_SLUG, PROJECT_OWNER_ROLE_SLUG } from '@n8n/permissions';
+import {
+	GLOBAL_AGENT_ROLE_SLUG,
+	PROJECT_AGENT_OWNER_ROLE_SLUG,
+	PROJECT_OWNER_ROLE_SLUG,
+} from '@n8n/permissions';
 import { DataSource, Not } from '@n8n/typeorm';
 import { UnexpectedError } from '@n8n/errors';
 
@@ -22,6 +26,11 @@ class ServiceAccountTable extends BaseRepository<ServiceAccount> {
 		return super.managerFor(ctx);
 	}
 }
+
+/** The roles that an account can have in its own personal project. */
+export type PersonalProjectOwnerRoleSlug =
+	| typeof PROJECT_OWNER_ROLE_SLUG
+	| typeof PROJECT_AGENT_OWNER_ROLE_SLUG;
 
 export type NewServiceAccount = {
 	name: string;
@@ -123,6 +132,10 @@ export class ServiceAccountRepository {
 	 * Creates the account, its details, its personal project and the owner
 	 * relation in one transaction. The project takes the account name, because a
 	 * service account has no email.
+	 *
+	 * The account of an agent gets the read-only `project:agentOwner` role in its
+	 * personal project. Full ownership is opt-in. Other accounts get
+	 * `project:personalOwner`.
 	 */
 	async createWithPersonalProject(account: NewServiceAccount, ctx: OperationContext = {}) {
 		return await this.table.runInTransaction(ctx, async (tx, txCtx) => {
@@ -138,7 +151,12 @@ export class ServiceAccountRepository {
 				tx.create(ProjectRelation, {
 					projectId: project.id,
 					userId: serviceAccount.id,
-					role: { slug: PROJECT_OWNER_ROLE_SLUG },
+					role: {
+						slug:
+							account.role.slug === GLOBAL_AGENT_ROLE_SLUG
+								? PROJECT_AGENT_OWNER_ROLE_SLUG
+								: PROJECT_OWNER_ROLE_SLUG,
+					},
 				}),
 			);
 			return { serviceAccount, project };
@@ -157,6 +175,44 @@ export class ServiceAccountRepository {
 		await this.table.runInTransaction(ctx, async (tx) => {
 			await tx.update(ServiceAccountDetails, { userId: id }, { name });
 			await tx.update(Project, { type: 'personal', creatorId: id }, { name });
+		});
+	}
+
+	/** The role of the account in its own personal project. Null when it has no personal project. */
+	async findPersonalProjectRoleSlug(
+		accountId: string,
+		ctx: OperationContext = {},
+	): Promise<string | null> {
+		const relation = await this.table.managerFor(ctx).findOne(ProjectRelation, {
+			select: { role: { slug: true } },
+			where: { userId: accountId, project: { type: 'personal', creatorId: accountId } },
+			relations: { role: true },
+		});
+		return relation?.role.slug ?? null;
+	}
+
+	/**
+	 * Sets the role of the account in its own personal project. Returns false
+	 * when the account has no personal project.
+	 */
+	async setPersonalProjectRole(
+		accountId: string,
+		roleSlug: PersonalProjectOwnerRoleSlug,
+		ctx: OperationContext = {},
+	): Promise<boolean> {
+		return await this.table.runInTransaction(ctx, async (tx) => {
+			const project = await tx.findOne(Project, {
+				select: { id: true },
+				where: { type: 'personal', creatorId: accountId },
+			});
+			if (!project) return false;
+
+			const result = await tx.update(
+				ProjectRelation,
+				{ projectId: project.id, userId: accountId },
+				{ role: { slug: roleSlug } },
+			);
+			return (result.affected ?? 0) > 0;
 		});
 	}
 }

@@ -1,7 +1,7 @@
 import type { AuthenticatedRequest, TokenGrant, User } from '@n8n/db';
 import { UserRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { getApiKeyScopesForRole } from '@n8n/permissions';
+import { GLOBAL_AGENT_ROLE_SLUG, getApiKeyScopesForRole } from '@n8n/permissions';
 import { JsonWebTokenError, TokenExpiredError } from 'jsonwebtoken';
 
 import type {
@@ -53,6 +53,8 @@ export class ScopedJwtStrategy implements AuthStrategy {
 		// 3. Resolve subject (sub claim)
 		const subject = await this.findUser(payload.sub);
 		if (!subject || subject.disabled) return false;
+		// An agent account acts only inside an agent run, never through a token.
+		if (subject.role.slug === GLOBAL_AGENT_ROLE_SLUG) return false;
 
 		// 4. Resolve actor (act.sub claim) if present — actor is optional;
 		//    a missing actor is not an error, but a disabled actor is.
@@ -60,6 +62,7 @@ export class ScopedJwtStrategy implements AuthStrategy {
 		if (payload.act) {
 			const found = await this.findUser(payload.act.sub);
 			if (found?.disabled) return false;
+			if (found?.role.slug === GLOBAL_AGENT_ROLE_SLUG) return false;
 			actor = found ?? undefined;
 		}
 

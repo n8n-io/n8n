@@ -8,7 +8,13 @@ import {
 } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 
+import { Container } from '@n8n/di';
+
 import { detectTriggerNode, inferInputSchema } from '@/workflows/callable/callable-workflow-input';
+
+import { AgentResourceGrantService } from '../agent-resource-grant.service';
+import { guardrailUsageKey } from '../utils/extract-agent-resource-usages';
+import { runsAsAgentAccount } from '../utils/run-operation-context';
 
 import {
 	executeWorkflow,
@@ -57,6 +63,15 @@ export function createWorkflowGuardrailCheck(
 				return failed(
 					guardrailName,
 					`The user cannot execute the check workflow "${guardrail.workflowId}"`,
+				);
+			}
+			// A published run acts as the agent: the check workflow needs a grant.
+			if (runsAsAgentAccount(context)) {
+				await Container.get(AgentResourceGrantService).assertGrantedForUsage(
+					context.agentId,
+					'workflow',
+					[workflow.id],
+					guardrailUsageKey(guardrail.workflowId),
 				);
 			}
 

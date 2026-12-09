@@ -20,6 +20,7 @@ import {
 import {
 	REGULAR_PROJECT_ADMIN_SCOPES,
 	PERSONAL_PROJECT_OWNER_SCOPES,
+	AGENT_PERSONAL_PROJECT_OWNER_SCOPES,
 	PROJECT_EDITOR_SCOPES,
 	PROJECT_VIEWER_SCOPES,
 	PROJECT_CHAT_USER_SCOPES,
@@ -44,6 +45,7 @@ export const GLOBAL_SCOPE_MAP: Record<GlobalRole, Scope[]> = {
 export const PROJECT_SCOPE_MAP: Record<ProjectRole, Scope[]> = {
 	'project:admin': REGULAR_PROJECT_ADMIN_SCOPES,
 	'project:personalOwner': PERSONAL_PROJECT_OWNER_SCOPES,
+	'project:agentOwner': AGENT_PERSONAL_PROJECT_OWNER_SCOPES,
 	'project:editor': PROJECT_EDITOR_SCOPES,
 	'project:viewer': PROJECT_VIEWER_SCOPES,
 	'project:chatUser': PROJECT_CHAT_USER_SCOPES,

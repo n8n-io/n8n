@@ -469,6 +469,10 @@ export class MoveAgentDto extends Z.class({
 	parentFolderId: z.string().min(1).max(36).nullable(),
 }) {}
 
+export class SetAgentPersonalProjectAccessDto extends Z.class({
+	fullAccess: z.boolean(),
+}) {}
+
 export class UpdateAgentConfigDto extends Z.class({
 	config: z.record(z.unknown()),
 	/** Hash of the config the edit was made against (`null` when the agent had none). */

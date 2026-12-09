@@ -2,6 +2,7 @@ import type { BuiltTool } from '@n8n/agents';
 import { Tool } from '@n8n/agents/tool';
 import { createZodSchemaFromArgs, extractFromAIParameters } from '@n8n/ai-utilities/fromai-helpers';
 import type { AgentJsonToolConfig } from '@n8n/api-types';
+import type { OperationContext } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { collectBinaryDataIds } from 'n8n-core';
 import type { JSONSchema7 } from 'json-schema';
@@ -22,8 +23,10 @@ import { NodeTypesProviderMissingError, NodeTypesProxy } from '@n8n/backend-serv
 import { currentAgentId, currentChatId } from '../../mcp-guard/chat-scope';
 import { createNodeRequestGuard } from '../../mcp-guard/node-request-guard';
 import type { HydrationModel } from '../../mcp-guard/hydration-llm';
+import { AgentResourceGrantService } from '../agent-resource-grant.service';
 import { AgentFileBridge, FILES_INPUT_SCHEMA } from '../agent-file-bridge.service';
 import type { InstrumentToolAdditionalData } from '../evaluation/agent-evaluation.contracts';
+import { nodeToolResourceRefs, nodeToolUsageKey } from '../utils/extract-agent-resource-usages';
 import { getRunOperationContext } from '../utils/run-operation-context';
 import { toPolicyRefusalResult } from './policy-refusal';
 
@@ -263,6 +266,11 @@ export async function resolveNodeTool(
 			const inputData = [
 				{ json: input as IDataObject, ...(inputFiles && { binary: inputFiles.binary }) },
 			];
+			// A published run acts as the agent: each resource of the tool needs a grant for this tool.
+			const runCtx = getRunOperationContext(toolCtx.hostContext);
+			if (ctx.agentId && runCtx.security?.authMethod === 'agent-run') {
+				await assertNodeToolGrants(ctx.agentId, ctx.projectId, toolSchema, runCtx);
+			}
 			const result = await ctx.executor.executeInline({
 				nodeType,
 				nodeTypeVersion: toolSchema.node.nodeTypeVersion,
@@ -271,7 +279,7 @@ export async function resolveNodeTool(
 				binaryDataAccess: collectBinaryDataIds(inputData),
 				inputData,
 				projectId: ctx.projectId,
-				ctx: getRunOperationContext(toolCtx.hostContext),
+				ctx: runCtx,
 				...instrumentedExecution,
 			});
 			// A refusal is returned, not thrown: thrown errors reach the chat as plain text.
@@ -329,4 +337,43 @@ export async function resolveNodeTool(
 			nodeParameters: toolSchema.node.nodeParameters,
 		},
 	};
+}
+
+/**
+ * The credentials, the sub-workflow and the data table of a node tool need a
+ * grant for this tool. A sub-workflow or data table that an expression picks
+ * cannot have a grant, so the run refuses it.
+ */
+async function assertNodeToolGrants(
+	agentId: string,
+	projectId: string,
+	toolSchema: Extract<AgentJsonToolConfig, { type: 'node' }>,
+	runCtx: OperationContext,
+): Promise<void> {
+	const grants = Container.get(AgentResourceGrantService);
+	const usageKey = nodeToolUsageKey(toolSchema.name);
+	await grants.assertGrantedForUsage(
+		agentId,
+		'credential',
+		Object.values(toolSchema.node.credentials ?? {}).flatMap((ref) =>
+			typeof ref.id === 'string' ? [ref.id] : [],
+		),
+		usageKey,
+		runCtx,
+	);
+
+	const refs = nodeToolResourceRefs({
+		type: toolSchema.node.nodeType,
+		parameters: toolSchema.node.nodeParameters ?? {},
+	});
+	for (const resourceType of refs.dynamic) {
+		grants.assertNoDynamicResource(agentId, resourceType, usageKey);
+	}
+	await grants.assertGrantedForUsage(agentId, 'workflow', refs.workflowIds, usageKey, runCtx);
+	const dataTableIds: string[] = [];
+	for (const ref of refs.dataTableRefs) {
+		// A table name that matches no table keeps the name, so the check fails closed.
+		dataTableIds.push((await grants.resolveDataTableRef(projectId, ref)) ?? ref);
+	}
+	await grants.assertGrantedForUsage(agentId, 'dataTable', dataTableIds, usageKey, runCtx);
 }

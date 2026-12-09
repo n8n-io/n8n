@@ -30,3 +30,19 @@ export function withAgentAccount(ctx: OperationContext, agentAccount: Principal)
 export function getRunOperationContext(hostContext: unknown): OperationContext {
 	return hostContext !== null && typeof hostContext === 'object' ? hostContext : {};
 }
+
+/**
+ * A run that acts as the agent's account, seen from a tool context that has
+ * no operation context: a published run of an agent with an account.
+ */
+export function runsAsAgentAccount(context: {
+	agentId?: string;
+	agentServiceAccountId?: string;
+	usePublishedWorkflowVersion?: boolean;
+}): context is { agentId: string; agentServiceAccountId: string } {
+	return (
+		context.agentId !== undefined &&
+		context.agentServiceAccountId !== undefined &&
+		context.usePublishedWorkflowVersion === true
+	);
+}

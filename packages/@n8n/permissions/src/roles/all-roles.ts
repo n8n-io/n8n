@@ -2,6 +2,7 @@ import {
 	PROJECT_ADMIN_ROLE_SLUG,
 	PROJECT_EDITOR_ROLE_SLUG,
 	PROJECT_OWNER_ROLE_SLUG,
+	PROJECT_AGENT_OWNER_ROLE_SLUG,
 	PROJECT_VIEWER_ROLE_SLUG,
 	PROJECT_CHAT_USER_ROLE_SLUG,
 } from '../constants.ee';
@@ -22,6 +23,7 @@ const ROLE_NAMES: Record<AllRoleTypes, string> = {
 	'global:chatUser': 'Chat User',
 	'global:agent': 'Agent',
 	[PROJECT_OWNER_ROLE_SLUG]: 'Project Owner',
+	[PROJECT_AGENT_OWNER_ROLE_SLUG]: 'Agent Project Owner',
 	[PROJECT_ADMIN_ROLE_SLUG]: 'Project Admin',
 	[PROJECT_EDITOR_ROLE_SLUG]: 'Project Editor',
 	[PROJECT_VIEWER_ROLE_SLUG]: 'Project Viewer',
@@ -41,6 +43,8 @@ const ROLE_DESCRIPTIONS: Record<AllRoleTypes, string> = {
 	'global:chatUser': 'Can only use workflows through the chat interface, not build them',
 	'global:agent': 'Identity of an agent. Gets access only through shares',
 	[PROJECT_OWNER_ROLE_SLUG]: 'Project Owner',
+	[PROJECT_AGENT_OWNER_ROLE_SLUG]:
+		'Read-only access to the personal project of an agent. Full ownership is opt-in',
 	[PROJECT_ADMIN_ROLE_SLUG]:
 		'Full control of settings, members, workflows, credentials and executions',
 	[PROJECT_EDITOR_ROLE_SLUG]: 'Create, edit, and delete workflows, credentials, and executions',

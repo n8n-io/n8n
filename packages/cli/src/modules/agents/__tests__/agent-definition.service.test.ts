@@ -11,6 +11,7 @@ import type { AgentHistoryRepository } from '../repositories/agent-history.repos
 import type { AgentTaskRepository } from '../repositories/agent-task.repository';
 import type { AgentTaskSnapshotRepository } from '../repositories/agent-task-snapshot.repository';
 import type { AgentRepository } from '../repositories/agent.repository';
+import type { AgentResourceGrantService } from '../agent-resource-grant.service';
 
 describe('Agent definition snapshots', () => {
 	const tasks = mock<AgentTaskRepository>();
@@ -25,6 +26,7 @@ describe('Agent definition snapshots', () => {
 		agents,
 		mock<TransactionRunner>(),
 		skills,
+		mock<AgentResourceGrantService>(),
 	);
 	const ctx: OperationContext = {};
 

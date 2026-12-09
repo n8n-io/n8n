@@ -12,7 +12,10 @@ import { OperationalError } from '@n8n/errors';
 import type { CredentialsService } from '@/credentials/credentials.service';
 import type { Publisher } from '@n8n/backend-services';
 
+import { Container } from '@n8n/di';
+
 import { AgentChangePublisher } from '../agent-change-publisher.service';
+import { AgentResourceGrantService } from '../agent-resource-grant.service';
 import type { AgentGoalBasedFlagGate } from '../agent-goal-based-flag-gate';
 import type { AgentRuntimeReconstructionService } from '../agent-runtime-reconstruction.service';
 import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
@@ -107,6 +110,7 @@ function makeService({
 
 describe('AgentRuntimeCacheService', () => {
 	beforeEach(() => {
+		Container.set(AgentResourceGrantService, mock<AgentResourceGrantService>({ enforced: false }));
 		vi.clearAllMocks();
 	});
 

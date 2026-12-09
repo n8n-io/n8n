@@ -59,6 +59,8 @@ import type {
 	PublishAgentDto,
 	AgentPublishHistoryItemDto,
 	ChatIntegrationDescriptor,
+	ServiceAccountAccessResponse,
+	ServiceAccountOwnedResource,
 	SkillDetail,
 	SkillListItem,
 	SkillListResponse,
@@ -406,6 +408,74 @@ export const setAgentTraceCollection = async (
 		{ collectTraces },
 	);
 };
+
+const agentAccessPath = (projectId: string, agentId: string) =>
+	`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}`;
+
+/** Returns what the agent's service account can use and what it owns. */
+export const getAgentAccess = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+): Promise<ServiceAccountAccessResponse> =>
+	await makeRestApiRequest<ServiceAccountAccessResponse>(
+		context,
+		'GET',
+		`${agentAccessPath(projectId, agentId)}/access`,
+	);
+
+/** Returns what a service account can use and what it owns. */
+export const getServiceAccountAccess = async (
+	context: IRestApiContext,
+	accountId: string,
+): Promise<ServiceAccountAccessResponse> =>
+	await makeRestApiRequest<ServiceAccountAccessResponse>(
+		context,
+		'GET',
+		`/service-accounts/${encodeURIComponent(accountId)}/access`,
+	);
+
+/** Deletes a credential or workflow that the agent's service account owns. */
+export const deleteAgentOwnedResource = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	resource: Pick<ServiceAccountOwnedResource, 'resourceType' | 'resourceId'>,
+): Promise<void> => {
+	await makeRestApiRequest(
+		context,
+		'DELETE',
+		`${agentAccessPath(projectId, agentId)}/owned/${resource.resourceType}/${encodeURIComponent(resource.resourceId)}`,
+	);
+};
+
+/** Moves a resource that the agent's service account owns to the agent's project. */
+export const moveAgentOwnedResource = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	resource: Pick<ServiceAccountOwnedResource, 'resourceType' | 'resourceId'>,
+): Promise<void> => {
+	await makeRestApiRequest(
+		context,
+		'POST',
+		`${agentAccessPath(projectId, agentId)}/owned/${resource.resourceType}/${encodeURIComponent(resource.resourceId)}/move`,
+	);
+};
+
+/** Sets full access or read-only access for the account in its personal project. */
+export const setAgentPersonalProjectAccess = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	fullAccess: boolean,
+): Promise<ServiceAccountAccessResponse> =>
+	await makeRestApiRequest<ServiceAccountAccessResponse>(
+		context,
+		'PATCH',
+		`${agentAccessPath(projectId, agentId)}/personal-project-access`,
+		{ fullAccess },
+	);
 
 export const deleteAgent = async (
 	context: IRestApiContext,

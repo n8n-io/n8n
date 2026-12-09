@@ -4,6 +4,8 @@ import { Service } from '@n8n/di';
 import { ConflictError } from '@n8n/errors';
 import { deepCopy } from 'n8n-workflow';
 
+import { AgentResourceGrantService } from './agent-resource-grant.service';
+
 import { AgentSkillRefsService } from './agent-skill-refs.service';
 import type { AgentHistory } from './entities/agent-history.entity';
 import type { Agent } from './entities/agent.entity';
@@ -30,6 +32,7 @@ export class AgentDefinitionService {
 		private readonly agentRepository: AgentRepository,
 		private readonly transactionRunner: TransactionRunner,
 		private readonly agentSkillRefs: AgentSkillRefsService,
+		private readonly resourceGrants: AgentResourceGrantService,
 	) {}
 
 	/** Call after all draft writes, while the transaction still owns the agent row. */
@@ -41,6 +44,9 @@ export class AgentDefinitionService {
 		skillPins?: Map<string, string>,
 	): Promise<AgentHistory> {
 		if (!agent.versionId) throw new ConflictError('Agent has no saved version');
+
+		// Every draft change passes here, so the grants follow the draft.
+		await this.resourceGrants.reconcile(agent, savedBy, ctx);
 
 		// Check for an existing snapshot
 		const existing = await this.historyRepository.findByVersionAndAgentId(

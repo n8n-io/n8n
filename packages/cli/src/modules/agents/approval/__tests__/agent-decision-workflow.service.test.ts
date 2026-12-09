@@ -22,6 +22,7 @@ import type { AgentBackgroundJobService } from '../../background/agent-backgroun
 import type { AgentBackgroundJob } from '../../entities/agent-background-job.entity';
 import type { AgentBackgroundJobRepository } from '../../repositories/agent-background-job.repository';
 import type { CallableWorkflowLoader } from '@/workflows/callable/callable-workflow-loader.service';
+import { AgentResourceGrantService } from '../../agent-resource-grant.service';
 import { AgentDecisionWorkflowService } from '../agent-decision-workflow.service';
 import { encodeReviewRequester } from '../review-requester';
 
@@ -123,6 +124,11 @@ function setup(
 		context,
 	};
 }
+
+// Grant checks have their own tests. Here they always pass.
+beforeEach(() => {
+	Container.set(AgentResourceGrantService, mock<AgentResourceGrantService>());
+});
 
 describe('Request from agent workflow approval', () => {
 	it('stops the child when request registration fails', async () => {

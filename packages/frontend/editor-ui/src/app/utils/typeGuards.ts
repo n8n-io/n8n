@@ -156,9 +156,14 @@ export function isProjectRole(role: string): role is ProjectRole {
 	return role.startsWith('project:');
 }
 
-// Type guard to check if a role is a valid TeamProjectRole (ProjectRole excluding personalOwner)
+/** The roles of a personal project owner: a person, or an agent account with read-only access. */
+export function isPersonalProjectOwnerRole(role: string | undefined): boolean {
+	return role === 'project:personalOwner' || role === 'project:agentOwner';
+}
+
+// Type guard to check if a role is a valid TeamProjectRole (ProjectRole excluding the personal owner roles)
 export function isTeamProjectRole(role: string): role is TeamProjectRole {
-	return isProjectRole(role) && role !== 'project:personalOwner';
+	return isProjectRole(role) && !isPersonalProjectOwnerRole(role);
 }
 
 export const isWorkflowListItem = (resource: WorkflowListResource): resource is WorkflowListItem =>

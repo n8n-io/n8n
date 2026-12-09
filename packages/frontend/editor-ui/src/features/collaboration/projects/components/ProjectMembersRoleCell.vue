@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { isPersonalProjectOwnerRole } from '@/app/utils/typeGuards';
 import type { AllRolesMap, Role } from '@n8n/permissions';
 import { computed } from 'vue';
 import { VIEWS } from '@n8n/frontend-constants/views';
@@ -20,7 +21,7 @@ const emit = defineEmits<{
 const settingsStore = useSettingsStore();
 
 const selectedRole = computed(() => props.roles.find((role) => role.slug === props.data.role));
-const isEditable = computed(() => props.data.role !== 'project:personalOwner');
+const isEditable = computed(() => !isPersonalProjectOwnerRole(props.data.role));
 
 const hasCustomRolesLicense = computed(() => settingsStore.isCustomRolesFeatureEnabled);
 const canManageRoles = computed(() => hasPermission(['rbac'], { rbac: { scope: 'role:manage' } }));

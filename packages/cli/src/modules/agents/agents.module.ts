@@ -76,11 +76,15 @@ export class AgentsModule implements ModuleInterface {
 		await import('./agents-list.controller.js');
 		await import('./agent-mcp-access.controller.js');
 		await import('./agent-trace-collection.controller.js');
+		await import('./service-account-access.controller.js');
 		const { AgentsService } = await import('./agents.service.js');
 		Container.get(AgentsService);
 
 		const { AgentDependencyIndexListener } = await import('./agent-dependency-index.listener.js');
 		Container.get(AgentDependencyIndexListener).init();
+
+		const { AgentResourceGrantListener } = await import('./agent-resource-grant.listener.js');
+		Container.get(AgentResourceGrantListener).init();
 
 		const { AgentExecutionService } = await import('./agent-execution.service.js');
 		Container.get(AgentExecutionService);
@@ -324,6 +328,7 @@ export class AgentsModule implements ModuleInterface {
 		const { Agent } = await import('./entities/agent.entity.js');
 		const { AgentChatAttachment } = await import('./entities/agent-chat-attachment.entity.js');
 		const { AgentFileGrant } = await import('./entities/agent-file-grant.entity.js');
+		const { AgentResourceGrant } = await import('./entities/agent-resource-grant.entity.js');
 		const { AgentChatSubscription } = await import('./entities/agent-chat-subscription.entity.js');
 		const { AgentChannelStatus } = await import('./entities/agent-channel-status.entity.js');
 		const { AgentCheckpoint } = await import('./entities/agent-checkpoint.entity.js');
@@ -382,6 +387,7 @@ export class AgentsModule implements ModuleInterface {
 			Agent,
 			AgentChatAttachment,
 			AgentFileGrant,
+			AgentResourceGrant,
 			AgentChatSubscription,
 			AgentChannelStatus,
 			AgentCheckpoint,
