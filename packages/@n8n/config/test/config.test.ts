@@ -382,6 +382,8 @@ describe('GlobalConfig', () => {
 			vertexLocation: '',
 			vertexServiceAccountJson: '',
 			mcpServers: '',
+			mcpAccessEnabled: true,
+			permissions: '',
 			browserUseEnabled: true,
 			cloudBrowserEnabled: true,
 			observerMessageTokens: 30_000,

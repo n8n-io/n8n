@@ -12,12 +12,19 @@ const props = withDefaults(
 		description: string;
 		enabled: boolean;
 		disabled?: boolean;
+		maxDescriptionLines?: number;
 		/** Why the switch is locked. The switch is editable when unset. */
 		lockReason?: string;
 		switchTestId?: string;
 		reasonTestId?: string;
 	}>(),
-	{ disabled: false, lockReason: undefined, switchTestId: undefined, reasonTestId: undefined },
+	{
+		disabled: false,
+		maxDescriptionLines: undefined,
+		lockReason: undefined,
+		switchTestId: undefined,
+		reasonTestId: undefined,
+	},
 );
 
 const emit = defineEmits<{ 'update:enabled': [value: boolean] }>();
@@ -26,7 +33,11 @@ const reasonId = useId();
 </script>
 
 <template>
-	<N8nSettingsRow :title="props.title" :description="props.description">
+	<N8nSettingsRow
+		:title="props.title"
+		:description="props.description"
+		:max-description-lines="props.maxDescriptionLines"
+	>
 		<template v-if="lockReason" #info>
 			<N8nText bold size="medium" color="text-dark">{{ title }}</N8nText>
 			<N8nText size="small" color="text-light">{{ description }}</N8nText>

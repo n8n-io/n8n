@@ -98,6 +98,24 @@ export class InstanceAiConfig {
 	mcpServers: string = '';
 
 	/**
+	 * Whether users can connect the n8n Assistant to servers from the MCP registry. When set, it
+	 * overrides the choice in Settings > Assistant, and admins can't change it there. This is
+	 * separate from `N8N_MCP_ACCESS_ENABLED`, which controls the instance-level MCP server.
+	 */
+	@Env('N8N_INSTANCE_AI_MCP_ACCESS_ENABLED')
+	mcpAccessEnabled: boolean = true;
+
+	/**
+	 * Approval settings for n8n Assistant actions, as a comma-separated list of `action=mode`
+	 * pairs, for example `fetchUrl=blocked,webSearch=blocked`. The mode is one of
+	 * `require_approval`, `always_allow`, or `blocked`. Each action you list overrides its choice in
+	 * Settings > Assistant, and admins can't change it there. Blocking `runWorkflow` also blocks
+	 * `executeNode` unless you list it. n8n ignores and logs a pair it doesn't recognize.
+	 */
+	@Env('N8N_INSTANCE_AI_PERMISSIONS')
+	permissions: string = '';
+
+	/**
 	 * Token threshold for Observer to trigger compression of message history.
 	 * Applies only when `N8N_INSTANCE_AI_OBSERVATION_MAX_WINDOW_TOKENS` is `0` and n8n can't find the model's context window.
 	 * Otherwise, thresholds are shares of the model's window or of the max window, whichever is smaller.

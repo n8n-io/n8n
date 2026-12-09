@@ -23,7 +23,11 @@ describe('ModelTrainingNotice', () => {
 		settingsStore = mockedStore(useSettingsStore);
 		instanceAiSettingsStore = mockedStore(useInstanceAiSettingsStore);
 		mockedStore(useUsersStore).currentUserId = 'user-1';
-		settingsStore.settings.ai = { allowSendingParameterValues: true, allowModelTraining: true };
+		settingsStore.settings.ai = {
+			allowSendingParameterValues: true,
+			allowModelTraining: true,
+			allowModelTrainingManagedByEnv: false,
+		};
 		instanceAiSettingsStore.isModelTrainingOptOutAvailable = true;
 		instanceAiSettingsStore.canManageAiUsage = true;
 		localStorage.clear();
@@ -48,6 +52,14 @@ describe('ModelTrainingNotice', () => {
 
 	it('is hidden while the opt-out is unavailable', () => {
 		instanceAiSettingsStore.isModelTrainingOptOutAvailable = false;
+
+		const { queryByTestId } = renderComponent();
+
+		expect(queryByTestId('instance-ai-model-training-notice')).toBeNull();
+	});
+
+	it('is hidden while an env var sets the choice, because admins cannot change it', () => {
+		settingsStore.settings.ai.allowModelTrainingManagedByEnv = true;
 
 		const { queryByTestId } = renderComponent();
 

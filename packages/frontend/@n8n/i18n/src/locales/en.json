@@ -7986,6 +7986,7 @@
 	"settings.n8nAgent.toast.loadError": "Failed to load settings",
 	"settings.n8nAgent.toast.saveError": "Failed to save settings",
 	"settings.n8nAgent.permissions.title": "Permissions",
+	"settings.n8nAgent.permissions.envManaged": "The {envVar} environment variable sets the locked actions. Remove them from it and restart n8n to change them here.",
 	"settings.n8nAgent.permissions.description": "Choose which actions the n8n Assistant asks about before doing. It can never do more than the user it's working for: it uses their n8n role and project access.",
 	"settings.n8nAgent.permissions.askFirst.description": "Ask first means someone confirms the action. With Ask for approval, the user confirms. With Approve for me, the Assistant approves routine actions and asks the user about the rest.",
 	"settings.n8nAgent.permissions.group.workflows": "Workflows",
