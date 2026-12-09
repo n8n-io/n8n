@@ -4,6 +4,9 @@ import { useAgentApprovalDestinationsEnabled } from '@/features/agents/composabl
 import { toToolIconSource } from '../utils/toolIconSource';
 import AgentVisualization from '../components/AgentVisualization.vue';
 import AgentChannelModal, { type ChannelView } from '../components/AgentChannelModal.vue';
+import AgentHitlConfigurationModal from '../components/AgentHitlConfigurationModal.vue';
+import type { AgentHitlContext } from '../components/agent-hitl.types';
+import { hitlConfigurationUpdates, updateReviewRoute } from '../utils/hitlConfiguration';
 import { buildAgentVisualization } from '../components/agentVisualization';
 import { hasAgentUnpublishedChanges } from '../utils/agentPublication';
 import AgentFolderDialog, { type AgentFolderAction } from '../components/AgentFolderDialog.vue';
@@ -45,6 +48,7 @@ import {
 	N8N_CHAT_INTEGRATION_TYPE,
 	addMissingAgentPersonalisation,
 	type AgentFileDto,
+	type AgentHitlConfiguration,
 	type AgentTaskDto,
 	isDraftIntegration,
 	type AgentSkillAvailability,
@@ -3697,8 +3701,60 @@ async function openVisualizationSettings() {
 
 const visualizationChannelView = ref<ChannelView>('list');
 const visualizationChannelOpen = ref(false);
+const visualizationApprovalId = ref<string>();
+const visualizationApproval = computed(() =>
+	visualizationApprovalId.value
+		? localConfig.value?.hitlConfigurations?.find(
+				(entry) => entry.id === visualizationApprovalId.value,
+			)
+		: undefined,
+);
+const visualizationApprovalContext: AgentHitlContext = {
+	get agentId() {
+		return isAgentPending.value ? undefined : agentId.value;
+	},
+	get isPublished() {
+		return Boolean(agent.value?.activeVersionId);
+	},
+	getConfig: () => localConfig.value,
+	getCustomToolName: (id) =>
+		agent.value?.tools && Object.hasOwn(agent.value.tools, id)
+			? agent.value.tools[id]?.descriptor.name
+			: undefined,
+	saveConfiguration: saveVisualizationApproval,
+	ensureAgentPersisted,
+	onChannelsChanged: () => {
+		void refreshAgentAfterIntegrationChange();
+	},
+};
+function saveVisualizationApproval(configuration: AgentHitlConfiguration, toolKeys?: string[]) {
+	if (!effectiveCanEditAgent.value || isEditingLocked.value || !localConfig.value) return;
+	onConfigFieldUpdate(hitlConfigurationUpdates(localConfig.value, configuration, toolKeys));
+	visualizationApprovalId.value = undefined;
+}
+function removeVisualizationApproval() {
+	const id = visualizationApproval.value?.id;
+	if (!effectiveCanEditAgent.value || isEditingLocked.value || !localConfig.value || !id) return;
+	const tools = localConfig.value.tools?.map((tool) => ({
+		...tool,
+		approvalRoute: updateReviewRoute(tool.approvalRoute, id, false),
+	}));
+	const mcpServers = localConfig.value.mcpServers?.map((server) => ({
+		...server,
+		approvalRoute: updateReviewRoute(server.approvalRoute, id, false),
+	}));
+	onConfigFieldUpdate({
+		hitlConfigurations: (localConfig.value.hitlConfigurations ?? []).filter(
+			(entry) => entry.id !== id,
+		),
+		tools,
+		mcpServers,
+	});
+	visualizationApprovalId.value = undefined;
+}
 watch([projectId, agentId, isVisualizing], () => {
 	visualizationChannelOpen.value = false;
+	visualizationApprovalId.value = undefined;
 });
 watch(
 	() => embeddedAiWorking.value || embeddedAiBuilding.value,
@@ -3706,6 +3762,13 @@ watch(
 		if (!building || !isVisualizing.value) return;
 		visualizationSection.value = undefined;
 		visualizationChannelOpen.value = false;
+		visualizationApprovalId.value = undefined;
+	},
+);
+watch(
+	() => !effectiveCanEditAgent.value || isEditingLocked.value,
+	(disabled) => {
+		if (disabled) visualizationApprovalId.value = undefined;
 	},
 );
 
@@ -3829,6 +3892,11 @@ function onVisualizationEdit(section: string) {
 	} else if (section.startsWith('store:')) {
 		const store = localConfig.value?.vectorStores?.[Number(section.slice(6))];
 		if (store) onOpenEditVectorStoreModal(store);
+	} else if (section.startsWith('approval:')) {
+		const id = section.slice(9);
+		if (localConfig.value?.hitlConfigurations?.some((item) => item.id === id)) {
+			visualizationApprovalId.value = id;
+		}
 	} else if (section === 'tools' || section === 'workflows' || section === 'mcp') {
 		caps.onOpenAddToolModal(section === 'workflows' ? 'workflows' : 'tools');
 	} else if (section === 'skills') {
@@ -4391,6 +4459,17 @@ useKeybindings({
 					@tasks-changed="() => onConfigUpdated()"
 					@preview-task="onPreviewTask"
 					@agent-changed="refreshAgentAfterIntegrationChange"
+				/>
+
+				<AgentHitlConfigurationModal
+					v-if="visualizationApproval"
+					:key="`${projectId}:${agentId}:${visualizationApproval.id}`"
+					:configuration="visualizationApproval"
+					:context="visualizationApprovalContext"
+					:project-id="projectId"
+					@save="saveVisualizationApproval"
+					@remove="removeVisualizationApproval"
+					@close="visualizationApprovalId = undefined"
 				/>
 
 				<AgentVersionHistoryPanel

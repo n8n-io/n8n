@@ -1295,6 +1295,65 @@ describe('AgentBuilderView — preview routing', () => {
 		);
 	});
 
+	it('opens the approval configuration modal directly when editing an approval on the canvas', async () => {
+		const slackApproval = {
+			id: 'rev-slack',
+			method: 'channel' as const,
+			channel: 'slack' as const,
+			recipient: { kind: 'channel' as const, id: 'C123', name: '#test-channel-2' },
+			name: '#test-channel-2',
+		};
+		intendedConfig = {
+			...intendedConfig!,
+			hitlConfigurations: [slackApproval],
+		};
+		const wrapper = await renderView({
+			props: { builderLayout: undefined },
+			stubs: {
+				AgentVisualization: {
+					name: 'AgentVisualization',
+					template: '<section />',
+					emits: ['edit'],
+				},
+				AgentHitlConfigurationModal: {
+					name: 'AgentHitlConfigurationModal',
+					props: ['configuration', 'context', 'projectId'],
+					emits: ['save', 'remove', 'close'],
+					template: '<div data-testid="hitl-config-modal-stub" />',
+				},
+			},
+		});
+
+		wrapper.getComponent({ name: 'AgentVisualization' }).vm.$emit('edit', 'approval:rev-slack');
+		await nextTick();
+
+		const modal = wrapper.findComponent({ name: 'AgentHitlConfigurationModal' });
+		expect(modal.exists()).toBe(true);
+		expect(modal.props('configuration')).toEqual(slackApproval);
+		expect(modal.props('projectId')).toBe('p1');
+		expect(
+			wrapper.getComponent({ name: 'AgentBuilderEditorColumn' }).props('canvasSection'),
+		).toBeUndefined();
+
+		modal.vm.$emit('save', { ...slackApproval, name: 'Updated approval', nameOverridden: true });
+		await nextTick();
+		expect(wrapper.findComponent({ name: 'AgentHitlConfigurationModal' }).exists()).toBe(false);
+		expect(
+			wrapper.getComponent({ name: 'AgentBuilderEditorColumn' }).props('localConfig')
+				?.hitlConfigurations,
+		).toEqual([{ ...slackApproval, name: 'Updated approval', nameOverridden: true }]);
+
+		wrapper.getComponent({ name: 'AgentVisualization' }).vm.$emit('edit', 'approval:rev-slack');
+		await nextTick();
+		wrapper.getComponent({ name: 'AgentHitlConfigurationModal' }).vm.$emit('remove');
+		await nextTick();
+		expect(wrapper.findComponent({ name: 'AgentHitlConfigurationModal' }).exists()).toBe(false);
+		expect(
+			wrapper.getComponent({ name: 'AgentBuilderEditorColumn' }).props('localConfig')
+				?.hitlConfigurations,
+		).toEqual([]);
+	});
+
 	it.each([
 		{ chatWidth: 'current', testChat: 'dock' },
 		{ chatWidth: 'wide', testChat: 'dock' },
@@ -1414,6 +1473,13 @@ describe('AgentBuilderView — preview routing', () => {
 		});
 		expect(wrapper.find('[data-testid="agent-info-panel"]').exists()).toBe(false);
 		instructionsEditor.vm.$emit('update:modelValue', 'Use clear instructions.');
+		await nextTick();
+		expect(
+			wrapper.getComponent({ name: 'AgentBuilderEditorColumn' }).props('localConfig').instructions,
+		).toBe('You are a helpful assistant.');
+		document.body
+			.querySelector<HTMLButtonElement>('[data-testid="agent-canvas-modal-save"]')
+			?.click();
 		await nextTick();
 		expect(
 			wrapper.getComponent({ name: 'AgentBuilderEditorColumn' }).props('localConfig').instructions,

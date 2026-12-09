@@ -291,7 +291,7 @@ export function buildAgentVisualization(
 							configuration.method === 'workflow'
 								? text('agents.hitl.workflowMethod')
 								: (channelDescriptor?.label ?? configuration.channel),
-						editSection: 'approvals',
+						editSection: `approval:${configuration.id}`,
 						capability: { kind: 'humanReview', id: configuration.id, index },
 						icon: configuration.method === 'workflow' ? 'workflow' : configuration.channel,
 						iconSource:

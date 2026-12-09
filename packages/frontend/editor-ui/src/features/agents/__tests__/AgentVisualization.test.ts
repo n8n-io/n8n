@@ -960,7 +960,7 @@ describe('buildAgentVisualization', () => {
 				label: 'Security review',
 				description: 'agents.hitl.workflowMethod',
 				icon: 'workflow',
-				editSection: 'approvals',
+				editSection: 'approval:rev-wf',
 				capability: { kind: 'humanReview', id: 'rev-wf', index: 0 },
 			},
 			{
@@ -969,7 +969,7 @@ describe('buildAgentVisualization', () => {
 				description: 'Slack',
 				icon: 'slack',
 				iconSource: { type: 'icon', name: 'slack' },
-				editSection: 'approvals',
+				editSection: 'approval:rev-slack',
 				capability: { kind: 'humanReview', id: 'rev-slack', index: 1 },
 			},
 		]);
