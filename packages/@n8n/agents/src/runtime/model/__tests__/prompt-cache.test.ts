@@ -575,6 +575,12 @@ describe('getPromptCacheRetentionMs', () => {
 		expect(getPromptCacheRetentionMs({ enabled: true }, 'anthropic/claude-sonnet-5-5')).toBe(HOUR);
 	});
 
+	it('uses the five minute lifetime of a Bedrock cache point for Claude on Bedrock', () => {
+		const model = 'aws-bedrock/eu.anthropic.claude-sonnet-4-6';
+		expect(getPromptCacheRetentionMs({ enabled: true }, model)).toBe(5 * 60_000);
+		expect(getPromptCacheRetentionMs({ enabled: false }, model)).toBe(HOUR);
+	});
+
 	it('uses the OpenAI retention, which defaults to 24 hours', () => {
 		expect(getPromptCacheRetentionMs({ enabled: true }, 'openai/gpt-5')).toBe(24 * HOUR);
 		expect(
