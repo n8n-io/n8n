@@ -7,6 +7,7 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { AgentKnowledgeDependency, KnowledgeCollection } from '@/modules/knowledge/entities';
 import { KnowledgeConfig } from '@/modules/knowledge/knowledge.config';
 
@@ -218,5 +219,44 @@ describe('knowledge collection file routes', () => {
 		expect(response.body.data).toEqual([
 			{ id: agent.id, name: 'Support agent', projectId: project.id },
 		]);
+	});
+
+	it('leaves out an archived agent from the agents and the count, until it is unarchived', async () => {
+		const active = await createAgent({ name: 'Support agent', projectId: project.id });
+		const archived = await createAgent({
+			name: 'Old agent',
+			projectId: project.id,
+			isArchived: true,
+		});
+		await Container.get(DataSource)
+			.getRepository(AgentKnowledgeDependency)
+			.insert([
+				{ agentId: active.id, knowledgeCollectionId: collectionId },
+				{ agentId: archived.id, knowledgeCollectionId: collectionId },
+			]);
+
+		const readAgentsAndCount = async () => {
+			const agents = await server
+				.authAgentFor(viewer)
+				.get(`${collectionPath()}/agents`)
+				.expect(200);
+			const collection = await server.authAgentFor(viewer).get(collectionPath()).expect(200);
+			return { agents: agents.body.data, agentCount: collection.body.data.agentCount };
+		};
+
+		expect(await readAgentsAndCount()).toEqual({
+			agents: [{ id: active.id, name: 'Support agent', projectId: project.id }],
+			agentCount: 1,
+		});
+
+		await Container.get(AgentRepository).setArchived(archived.id, false);
+
+		expect(await readAgentsAndCount()).toEqual({
+			agents: [
+				{ id: archived.id, name: 'Old agent', projectId: project.id },
+				{ id: active.id, name: 'Support agent', projectId: project.id },
+			],
+			agentCount: 2,
+		});
 	});
 });
