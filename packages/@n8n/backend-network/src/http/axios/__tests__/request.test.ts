@@ -512,7 +512,7 @@ describe('httpRequest', () => {
 
 	describe('redirects', () => {
 		test.each([[true]])(
-			'should forward authorization header on cross-origin redirects when sendCredentialsOnCrossOriginRedirect is %s',
+			'should forward authorization header but not cookie on cross-origin redirects when sendCredentialsOnCrossOriginRedirect is %s',
 			async (sendCredentialsOnCrossOriginRedirect) => {
 				nock(baseUrl).get('/redirect').reply(301, '', { Location: 'https://otherdomain.com/test' });
 				nock('https://otherdomain.com')
@@ -528,12 +528,14 @@ describe('httpRequest', () => {
 						password: 'testpassword',
 					},
 					headers: {
+						Cookie: 'session=secret',
 						'X-Other-Header': 'otherHeaderContent',
 					},
 					sendCredentialsOnCrossOriginRedirect,
-				})) as { authorization: string; 'x-other-header': string };
+				})) as { authorization: string; cookie?: string; 'x-other-header': string };
 
 				expect(response.authorization).toBe('Basic dGVzdHVzZXI6dGVzdHBhc3N3b3Jk');
+				expect(response.cookie).toBeUndefined();
 				expect(response['x-other-header']).toBe('otherHeaderContent');
 			},
 		);

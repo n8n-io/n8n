@@ -235,8 +235,15 @@ describe('getBeforeRedirectFn', () => {
 		expect((redirectedRequest.headers as Record<string, string>).Authorization).toBeUndefined();
 	});
 
-	test('should copy auth headers on cross-origin redirect when enabled', () => {
-		const beforeRedirect = getBeforeRedirectFn(agentOptions, axiosConfig, undefined, true);
+	test('should copy authorization and auth but not cookie on cross-origin redirect when enabled', () => {
+		const crossOriginConfig: AxiosRequestConfig = {
+			...axiosConfig,
+			headers: {
+				Authorization: 'Bearer token',
+				Cookie: 'session=secret',
+			},
+		};
+		const beforeRedirect = getBeforeRedirectFn(agentOptions, crossOriginConfig, undefined, true);
 		const redirectedRequest: Record<string, unknown> = {
 			href: 'https://other.com/api',
 			hostname: 'other.com',
@@ -246,9 +253,10 @@ describe('getBeforeRedirectFn', () => {
 
 		beforeRedirect(redirectedRequest);
 
-		expect((redirectedRequest.headers as Record<string, string>).Authorization).toBe(
-			'Bearer token',
-		);
+		expect(redirectedRequest.headers).toEqual({
+			Authorization: 'Bearer token',
+		});
+		expect(redirectedRequest.auth).toBe('user:pass');
 	});
 
 	test('should restore lowercase authorization and cookie headers on same-host http-to-https upgrade', () => {
@@ -256,7 +264,7 @@ describe('getBeforeRedirectFn', () => {
 			url: 'http://example.com/api',
 			headers: {
 				authorization: 'Bearer secret',
-				Cookie: 'session=secret',
+				cookie: 'session=secret',
 				'Proxy-Authorization': 'Basic proxy',
 				'X-Custom': 'keep',
 			},
@@ -265,7 +273,11 @@ describe('getBeforeRedirectFn', () => {
 		const redirectedRequest: Record<string, unknown> = {
 			href: 'https://example.com/api',
 			hostname: 'example.com',
-			headers: { Authorization: 'stale', 'X-Custom': 'keep' } as Record<string, string>,
+			headers: {
+				Authorization: 'stale',
+				Cookie: 'stale',
+				'X-Custom': 'keep',
+			} as Record<string, string>,
 			agents: {},
 		};
 
@@ -273,7 +285,7 @@ describe('getBeforeRedirectFn', () => {
 
 		expect(redirectedRequest.headers).toEqual({
 			authorization: 'Bearer secret',
-			Cookie: 'session=secret',
+			cookie: 'session=secret',
 			'X-Custom': 'keep',
 		});
 	});

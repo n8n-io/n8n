@@ -163,18 +163,22 @@ function removeCredentials(redirectedRequest: Record<string, any>): void {
 }
 
 /**
- * Restores `Authorization`, `Cookie`, and `auth` from `axiosConfig` onto a redirect request.
+ * Restores credential headers and `auth` from `axiosConfig` onto a redirect request.
  * Axios strips `authorization` and `cookie` before `beforeRedirect` on any origin change,
- * which includes same-host `http:` to `https:` upgrades.
+ * including same-host `http:` to `https:` upgrades. Only restore `cookie` on same-origin
+ * redirects and same-host `https:` upgrades.
  */
 function restoreCredentials(
 	redirectedRequest: Record<string, any>,
 	axiosConfig: AxiosRequestConfig,
+	includeCookie: boolean,
 ): void {
 	if (axiosConfig.headers && redirectedRequest.headers) {
 		for (const [name, value] of Object.entries(axiosConfig.headers)) {
 			const lowerName = name.toLowerCase();
-			if (!value || (lowerName !== 'authorization' && lowerName !== 'cookie')) {
+			const isRestorableHeader =
+				lowerName === 'authorization' || (includeCookie && lowerName === 'cookie');
+			if (!value || !isRestorableHeader) {
 				continue;
 			}
 			for (const existingName of Object.keys(redirectedRequest.headers)) {
@@ -225,15 +229,14 @@ export const getBeforeRedirectFn =
 
 		// An original target that cannot be resolved counts as cross-origin.
 		const originalHref = buildTargetUrl(axiosConfig.url, axiosConfig.baseURL);
-		const originalOrigin = originalHref ? new URL(originalHref).origin : undefined;
 		const targetOrigin = new URL(targetUrl).origin;
+		const isSameOriginOrHttpsUpgrade =
+			originalHref !== undefined &&
+			(new URL(originalHref).origin === targetOrigin ||
+				isSameHostHttpsUpgrade(originalHref, targetUrl));
 		// Copy auth headers
-		if (
-			originalOrigin === targetOrigin ||
-			(originalHref !== undefined && isSameHostHttpsUpgrade(originalHref, targetUrl)) ||
-			sendCredentialsOnCrossOriginRedirect
-		) {
-			restoreCredentials(redirectedRequest, axiosConfig);
+		if (isSameOriginOrHttpsUpgrade || sendCredentialsOnCrossOriginRedirect) {
+			restoreCredentials(redirectedRequest, axiosConfig, isSameOriginOrHttpsUpgrade);
 		} else {
 			// follow-redirects keeps credential headers on subdomain and http-to-https hops.
 			removeCredentials(redirectedRequest);
