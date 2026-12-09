@@ -112,7 +112,11 @@ describe('createSimRequestGuard', () => {
 			'content-type': 'application/json',
 		});
 		// A request that leaves the simulated services inside the tenant is blocked, not sent.
-		expect(run).toHaveBeenCalledWith({ unmatched: 'block' }, expect.any(Function));
+		// The tenant learns the host from the request: it answers a host of seeded routes too.
+		expect(run).toHaveBeenCalledWith(
+			{ unmatched: 'block', hosts: ['slack.com'] },
+			expect.any(Function),
+		);
 		expect(JSON.parse(seen[0].body)).toEqual({ channel: 'ops', text: 'hi' });
 		expect(refusedHosts.size).toBe(0);
 	});

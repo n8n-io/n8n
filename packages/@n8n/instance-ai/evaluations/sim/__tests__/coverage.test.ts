@@ -181,6 +181,26 @@ describe('classifyNode', () => {
 		});
 	});
 
+	it('gives a host with no vendor service to the generic service, when the simulation has it', () => {
+		const generic = service('http', []);
+		const withGeneric = buildCatalog([service('slack', ['slack.com'], ['slackApi']), generic]);
+		const http = (url: string) => ({
+			name: 'HTTP',
+			type: 'n8n-nodes-base.httpRequest',
+			parameters: { url },
+		});
+		// The run simulates the node only when it has a route for the host.
+		expect(classifyNode(http('https://api.example.com/x'), nodeTypes, withGeneric)).toEqual({
+			kind: 'service',
+			service: generic,
+			withDataOnly: true,
+			host: 'api.example.com',
+		});
+		expect(
+			classifyNode(http('https://slack.com/api/chat.postMessage'), nodeTypes, withGeneric),
+		).toMatchObject({ kind: 'service', service: { slug: 'slack' } });
+	});
+
 	describe('an HTTP Request with a generic credential on a simulated host', () => {
 		const http = (url: string, genericAuthType = 'httpHeaderAuth') => ({
 			name: 'HTTP',

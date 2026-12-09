@@ -12,6 +12,77 @@ import { isRecord } from '@n8n/utils/is-record';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
+/**
+ * The slug of the AI Gym's generic HTTP service. It answers for the hosts that no vendor
+ * service covers (a company's own API, a web page), from routes that the tenant seeds.
+ */
+export const GENERIC_HTTP = 'http';
+
+/** The seed form of the generic HTTP service. The gym serves no example for it. */
+const GENERIC_HTTP_EXAMPLE = {
+	world_version: 1,
+	native: {
+		http: {
+			routes: [
+				{
+					host: 'api.acme-shop.test',
+					method: 'GET',
+					path: '/v1/orders',
+					status: 200,
+					body: { orders: [{ id: 'SO-1041', total: 24.5, status: 'paid' }], next_page: 2 },
+				},
+				{
+					host: 'api.acme-shop.test',
+					method: 'GET',
+					path: '/v1/orders',
+					query: { page: '2' },
+					status: 200,
+					body: { orders: [{ id: 'SO-1042', total: 61, status: 'refunded' }], next_page: null },
+				},
+				{
+					host: 'api.acme-shop.test',
+					method: 'GET',
+					path: '/v1/orders/{id}',
+					status: 200,
+					body: { id: 'SO-1041', total: 24.5, status: 'paid' },
+				},
+				{
+					host: 'api.acme-shop.test',
+					method: 'POST',
+					path: '/v1/orders/{id}/refunds',
+					status: 201,
+					body: { refunded: true },
+				},
+				{
+					host: 'www.acme-shop.test',
+					method: 'GET',
+					path: '/pricing',
+					status: 200,
+					content_type: 'text/html',
+					body: '<html><body><h1>Pricing</h1><p>Pro plan: 49 EUR a month</p></body></html>',
+				},
+			],
+		},
+	},
+};
+
+/** The routes of a world of the generic HTTP service. */
+export function httpRoutes(world: unknown): unknown[] {
+	const native = isRecord(world) && isRecord(world.native) ? world.native[GENERIC_HTTP] : undefined;
+	return isRecord(native) && Array.isArray(native.routes) ? native.routes : [];
+}
+
+/** The hosts that a world of the generic HTTP service has routes for. */
+export function routeHosts(world: unknown): string[] {
+	return [
+		...new Set(
+			httpRoutes(world).flatMap((route) =>
+				isRecord(route) && typeof route.host === 'string' ? [route.host.toLowerCase()] : [],
+			),
+		),
+	];
+}
+
 export interface SimCredentialInfo {
 	id: string;
 	/** n8n credential type the credential renders to, when the service declares it. */
@@ -129,7 +200,29 @@ export class SimAdminClient {
 		}
 		const services: SimService[] = [];
 		for (const slug of [...slugs].sort()) services.push(await this.describe(slug));
+		if (await this.hasGenericHttp()) {
+			services.push({
+				slug: GENERIC_HTTP,
+				hosts: [],
+				credentialInfo: [],
+				modelProvider: false,
+				faultFlags: [],
+				example: GENERIC_HTTP_EXAMPLE,
+			});
+		}
 		return services;
+	}
+
+	/** The generic service is not in the list of services: a tenant that names it shows whether the gym has it. */
+	private async hasGenericHttp(): Promise<boolean> {
+		const tenant = `ev-probe-${Date.now().toString(36)}`;
+		const made = await this.send('POST', '/_sim/v1/tenants', {
+			id: tenant,
+			services: [GENERIC_HTTP],
+		});
+		if (made.status >= 300) return false;
+		await this.deleteTenant(tenant).catch(() => {});
+		return true;
 	}
 
 	private async describe(slug: string): Promise<SimService> {

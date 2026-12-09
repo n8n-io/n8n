@@ -21,6 +21,7 @@ import type { SimRequest } from './data-author';
 import {
 	buildCatalog,
 	classifyNode,
+	hostMatches,
 	indexNodeTypes,
 	type NodeCoverage,
 	staticHost,
@@ -40,7 +41,14 @@ import {
 	substituteStrings,
 } from './seeding';
 import { type TriggerInput, writeTriggerInput } from './setup-writers';
-import { type SimArrival, SimAdminClient, type SimService } from './sim-admin-client';
+import {
+	GENERIC_HTTP,
+	httpRoutes,
+	routeHosts,
+	type SimArrival,
+	SimAdminClient,
+	type SimService,
+} from './sim-admin-client';
 import type { CliArgs } from '../cli/args';
 import type { N8nClient, WorkflowNodeResponse, WorkflowResponse } from '../clients/n8n-client';
 import type { EvalLogger } from '../harness/logger';
@@ -167,6 +175,12 @@ const SETUP_FIELD_PICKED = 'SETUP FIELD PICKED:';
 /** A polling trigger that found no record: the run stopped at the trigger, as an empty poll does in production. */
 export const TRIGGER_FOUND_NOTHING = 'TRIGGER FOUND NOTHING:';
 
+/** The world of the generic HTTP service with the routes of `a`, then those of `b`. */
+const withRoutes = (a: unknown, b: unknown): unknown => ({
+	world_version: 1,
+	native: { [GENERIC_HTTP]: { routes: [...httpRoutes(a), ...httpRoutes(b)] } },
+});
+
 const emptyAccountNote = (slugs: string[]) =>
 	`The case names no data for ${slugs.join(', ')}. The user has an account there with no records, and the service checks each request. A request that needs a record there fails because the case has none, not because of the workflow.`;
 
@@ -252,30 +266,36 @@ export async function runScenarioInSim(input: {
 	const cannotSignIn = new Set(
 		[...coverage.values()].flatMap((c) => (c.kind === 'mocked' && c.service ? [c.service] : [])),
 	);
+	// The generic service has data for a host, not for the service as a whole.
+	const hasData = (c: NodeCoverage, has: { services: string[]; worlds: Record<string, unknown> }) =>
+		c.kind === 'service' &&
+		(c.host === undefined
+			? has.services.includes(c.service.slug)
+			: routeHosts(has.worlds[GENERIC_HTTP]).some((pattern) => hostMatches(pattern, c.host ?? '')));
 	const unnamed = [
 		...new Set(
 			[...coverage.values()]
-				.flatMap((c) => (c.kind === 'service' ? [c.service] : []))
-				.filter(
-					(s) =>
-						!stored.services.includes(s.slug) &&
-						!stored.unseeded.includes(s.slug) &&
-						!cannotSignIn.has(s),
-				),
+				.flatMap((c) => (c.kind === 'service' && !hasData(c, stored) ? [c.service] : []))
+				.filter((s) => !stored.unseeded.includes(s.slug) && !cannotSignIn.has(s)),
 		),
 	];
 	const requests = enabled.flatMap((n) => {
 		const c = coverage.get(n.name);
-		if (c?.kind !== 'service' || !unnamed.includes(c.service)) return [];
+		if (c?.kind !== 'service' || hasData(c, stored) || !unnamed.includes(c.service)) return [];
 		const line = httpRequestLine(n);
 		return line ? [line] : [];
 	});
 	const late = await calledServicesData(dataContext, caseInfo, scenario, unnamed, requests, logger);
 	const lateSlugs = Object.keys(late.worlds);
+	const allWorlds: Record<string, unknown> = { ...stored.worlds, ...late.worlds };
+	// The routes of the case stay: the late routes are for other hosts.
+	if (stored.worlds[GENERIC_HTTP] && late.worlds[GENERIC_HTTP]) {
+		allWorlds[GENERIC_HTTP] = withRoutes(stored.worlds[GENERIC_HTTP], late.worlds[GENERIC_HTTP]);
+	}
 	const data = {
 		...stored,
-		services: [...stored.services, ...lateSlugs],
-		worlds: { ...stored.worlds, ...late.worlds },
+		services: [...new Set([...stored.services, ...lateSlugs])],
+		worlds: allWorlds,
 		faults: [...stored.faults, ...late.faults],
 		notes: [
 			stored.notes,
@@ -291,13 +311,18 @@ export async function runScenarioInSim(input: {
 	// A node that signs in with the user's own key reaches a service that the case may not
 	// name. With no data for that service, the LLM mock holds what the scenario describes.
 	for (const [name, c] of coverage) {
-		if (c.kind === 'service' && c.withDataOnly && !data.services.includes(c.service.slug)) {
-			coverage.set(name, {
-				kind: 'mocked',
-				reason: `generic credential on a call to ${c.service.slug}, and the case has no data for it`,
-				service: c.service,
-			});
-		}
+		if (c.kind !== 'service' || !c.withDataOnly || hasData(c, data)) continue;
+		coverage.set(
+			name,
+			c.host === undefined
+				? {
+						kind: 'mocked',
+						reason: `generic credential on a call to ${c.service.slug}, and the case has no data for it`,
+						service: c.service,
+					}
+				: // Only this host stays with the LLM mock: the other hosts of the generic service have routes.
+					{ kind: 'mocked', reason: `no simulated service for ${c.host}` },
+		);
 	}
 
 	// A polling trigger the simulation serves polls it, as when the workflow is published: a
@@ -349,6 +374,9 @@ export async function runScenarioInSim(input: {
 		return nothingSimulated(`the polling trigger "${pollTrigger}" has no seeded data to poll`);
 	}
 	const worlds = Object.fromEntries(withData.map((s) => [s.slug, data.worlds[s.slug]]));
+	// The generic service answers for the hosts of its seeded routes.
+	const hostsOf = (service: SimService) =>
+		service.slug === GENERIC_HTTP ? routeHosts(worlds[GENERIC_HTTP]) : service.hosts;
 	const arrivals = data.arrivals.filter((a) => withData.some((s) => s.slug === a.service));
 	const empty = [...called, ...sameAccountServices(context.services, candidates)];
 	const seeded = await seed(context.admin, withData, worlds, data.ids, empty);
@@ -402,7 +430,7 @@ export async function runScenarioInSim(input: {
 				if (flag) await context.admin.setFault(seeded.tenant, flag.name, count);
 				else {
 					guardFaults.push({
-						hosts: service.hosts,
+						hosts: hostsOf(service),
 						status,
 						count,
 						...(fault.contains ? { contains: fault.contains } : {}),
@@ -479,7 +507,7 @@ export async function runScenarioInSim(input: {
 		);
 
 		// Only the seeded services: the LLM mock answers a request to any other host.
-		const simHosts = [...new Set(services.flatMap((service) => service.hosts))];
+		const simHosts = [...new Set(services.flatMap(hostsOf))];
 		// A node of a service with no data, or a send-and-wait node, can share a host with a seeded service.
 		const mockNodes = llmMocked;
 
