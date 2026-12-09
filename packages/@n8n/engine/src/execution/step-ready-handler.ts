@@ -146,80 +146,10 @@ export class StepReadyHandler {
 		// misconfigured graph and fail the execution.
 		const dispatch = await this.dispatchFor(step, node, execution);
 
-		let run = await this.runDispatch(step, execution, node, dispatch);
-		run = await this.rejectWaitAfterRounds(run, step, execution, node);
+		const run = await this.runDispatch(step, execution, node, dispatch);
+		const checked = await this.rejectWaitAfterRounds(run, step, execution, node);
 
-		if (run.kind === 'actions') {
-			await this.stepStore.recordRound(event.stepId, step.attempt, run.actions);
-			// TODO: CET-1293 publish `round:recorded` on the orchestrator queue
-			return;
-		}
-
-		if (run.kind === 'subExecution') {
-			const { subExecution } = run;
-			if (subExecution.awaited) {
-				await this.handleAwaitedSubExecution(event, step, execution, node, subExecution);
-				return;
-			}
-			const started = await this.handleDetachedSubExecution(step, execution, subExecution);
-			run =
-				started.kind === 'error'
-					? { kind: 'error', error: toStepError(started.error) }
-					: { kind: 'outputs', outputs: subExecution.outputs, outputSources: null };
-		}
-
-		let recorded: boolean;
-		if (run.kind === 'outputs') {
-			recorded = await this.stepStore.completeStep(
-				event.stepId,
-				step.attempt,
-				run.outputs,
-				run.outputSources,
-			);
-		} else if (run.kind === 'wait') {
-			recorded = await this.stepStore.suspendStep(event.stepId, step.attempt, run.wait);
-		} else {
-			recorded = await this.stepStore.failStep(event.stepId, step.attempt, run.error);
-		}
-
-		// Recording is a CAS on `running` and on the attempt, so losing it means
-		// something else took the step over while we ran. Announce only outcomes we
-		// actually wrote, and let whoever holds it now announce theirs. The
-		// reconciliation sweeper does this to a step that is `running` past its
-		// `stale_after` time: it fails the step, or it queues the step again.
-		//
-		// A wait in an ended execution is not recorded either: `suspendStep` cancels
-		// the step.
-		if (!recorded) return;
-
-		// A wait is no outcome: nothing settled, so no planning follows.
-		if (run.kind === 'wait') {
-			lifecycleEventPublisher.publish({ type: 'step:waiting', ...stepEventFields(step, node) });
-			// Nudge first, so the sweeper's re-arm read runs beside the status
-			// write rather than after it. Either order is correct.
-			this.onStepSuspended();
-			await refreshLiveStatusAndAnnounceWait(
-				this.executionStore,
-				this.lifecycleEventPublisherFactory,
-				execution,
-			);
-			return;
-		}
-
-		// Before the settled event, so an orchestrator in this process cannot
-		// announce the execution's end first.
-		// Outputs ride along so a consumer needs no read to render them.
-		lifecycleEventPublisher.publish(
-			run.kind === 'outputs'
-				? { type: 'step:completed', ...stepEventFields(step, node), outputs: run.outputs }
-				: { type: 'step:failed', ...stepEventFields(step, node), error: run.error },
-		);
-
-		await this.orchestrationQueue.publish({
-			type: 'step:settled',
-			executionId: event.executionId,
-			stepId: event.stepId,
-		});
+		await this.handleRun(event, step, execution, node, checked);
 	}
 
 	/**
@@ -306,6 +236,89 @@ export class StepReadyHandler {
 		} catch (error) {
 			return { kind: 'error', error };
 		}
+	}
+
+	/** Records what the step returned, then announces it. */
+	private async handleRun(
+		event: StepReadyEvent,
+		step: StepRecord,
+		execution: ExecutionRecord,
+		node: GraphNode,
+		run: StepRun,
+	): Promise<void> {
+		const lifecycleEventPublisher = this.lifecycleEventPublisherFactory.create(execution);
+
+		if (run.kind === 'actions') {
+			await this.stepStore.recordRound(event.stepId, step.attempt, run.actions);
+			// TODO: CET-1293 publish `round:recorded` on the orchestrator queue
+			return;
+		}
+
+		if (run.kind === 'subExecution') {
+			const { subExecution } = run;
+			if (subExecution.awaited) {
+				await this.handleAwaitedSubExecution(event, step, execution, node, subExecution);
+				return;
+			}
+			const started = await this.handleDetachedSubExecution(step, execution, subExecution);
+			run =
+				started.kind === 'error'
+					? { kind: 'error', error: toStepError(started.error) }
+					: { kind: 'outputs', outputs: subExecution.outputs, outputSources: null };
+		}
+
+		let recorded: boolean;
+		if (run.kind === 'outputs') {
+			recorded = await this.stepStore.completeStep(
+				event.stepId,
+				step.attempt,
+				run.outputs,
+				run.outputSources,
+			);
+		} else if (run.kind === 'wait') {
+			recorded = await this.stepStore.suspendStep(event.stepId, step.attempt, run.wait);
+		} else {
+			recorded = await this.stepStore.failStep(event.stepId, step.attempt, run.error);
+		}
+
+		// Recording is a CAS on `running` and on the attempt, so losing it means
+		// something else took the step over while we ran. Announce only outcomes we
+		// actually wrote, and let whoever holds it now announce theirs. The
+		// reconciliation sweeper does this to a step that is `running` past its
+		// `stale_after` time: it fails the step, or it queues the step again.
+		//
+		// A wait in an ended execution is not recorded either: `suspendStep` cancels
+		// the step.
+		if (!recorded) return;
+
+		// A wait is no outcome: nothing settled, so no planning follows.
+		if (run.kind === 'wait') {
+			lifecycleEventPublisher.publish({ type: 'step:waiting', ...stepEventFields(step, node) });
+			// Nudge first, so the sweeper's re-arm read runs beside the status
+			// write rather than after it. Either order is correct.
+			this.onStepSuspended();
+			await refreshLiveStatusAndAnnounceWait(
+				this.executionStore,
+				this.lifecycleEventPublisherFactory,
+				execution,
+			);
+			return;
+		}
+
+		// Before the settled event, so an orchestrator in this process cannot
+		// announce the execution's end first.
+		// Outputs ride along so a consumer needs no read to render them.
+		lifecycleEventPublisher.publish(
+			run.kind === 'outputs'
+				? { type: 'step:completed', ...stepEventFields(step, node), outputs: run.outputs }
+				: { type: 'step:failed', ...stepEventFields(step, node), error: run.error },
+		);
+
+		await this.orchestrationQueue.publish({
+			type: 'step:settled',
+			executionId: event.executionId,
+			stepId: event.stepId,
+		});
 	}
 
 	private async runDispatch(
