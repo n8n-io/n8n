@@ -9,6 +9,7 @@ type NewAccessToken = {
 	clientId: string;
 	userId: string;
 	resource: string;
+	credentialId?: string;
 };
 
 @Service()
