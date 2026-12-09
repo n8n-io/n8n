@@ -1,30 +1,35 @@
+import { isOAuth2ErrorCode, OAUTH2_ERROR_CODES, type OAuth2ErrorCode } from '@n8n/api-types';
+import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { getResourcePermissions } from '@n8n/permissions';
 import { isRecord } from '@n8n/utils/is-record';
 import { CREDENTIAL_EMPTY_VALUE } from 'n8n-workflow';
 import type { ICredentialsDecryptedResponse, ICredentialsResponse } from '../credentials.types';
 
+export { isOAuth2ErrorCode, OAUTH2_ERROR_CODES, type OAuth2ErrorCode };
+
 export const OAUTH_CALLBACK_SUCCESS = 'success';
 export const OAUTH_CALLBACK_ERROR = 'error';
 
-export const OAUTH2_ERROR_CODES = [
-	'invalid_request',
-	'invalid_client',
-	'invalid_grant',
-	'unauthorized_client',
-	'unsupported_grant_type',
-	'access_denied',
-	'unsupported_response_type',
-	'invalid_scope',
-	'server_error',
-	'temporarily_unavailable',
-] as const;
+const OAUTH_ERROR_REASON_KEYS = {
+	invalid_client: 'nodeCredentials.oauth.errorReason.appSetup',
+	unauthorized_client: 'nodeCredentials.oauth.errorReason.appSetup',
+	invalid_scope: 'nodeCredentials.oauth.errorReason.appSetup',
+	invalid_request: 'nodeCredentials.oauth.errorReason.appSetup',
+	unsupported_grant_type: 'nodeCredentials.oauth.errorReason.appSetup',
+	unsupported_response_type: 'nodeCredentials.oauth.errorReason.appSetup',
+	invalid_grant: 'nodeCredentials.oauth.errorReason.tryAgain',
+	server_error: 'nodeCredentials.oauth.errorReason.tryAgain',
+	temporarily_unavailable: 'nodeCredentials.oauth.errorReason.tryAgain',
+	access_denied: 'nodeCredentials.oauth.errorReason.permissionsNotApproved',
+} as const satisfies Record<OAuth2ErrorCode, BaseTextKey>;
 
-export type OAuth2ErrorCode = (typeof OAUTH2_ERROR_CODES)[number];
-
-const OAUTH2_ERROR_CODE_SET: ReadonlySet<string> = new Set(OAUTH2_ERROR_CODES);
-
-export function isOAuth2ErrorCode(value: unknown): value is OAuth2ErrorCode {
-	return typeof value === 'string' && OAUTH2_ERROR_CODE_SET.has(value);
+export function getOAuthCallbackErrorMessage(
+	errorCode: OAuth2ErrorCode | undefined,
+): string | undefined {
+	if (!errorCode) return undefined;
+	return useI18n().baseText(OAUTH_ERROR_REASON_KEYS[errorCode], {
+		interpolate: { errorCode },
+	});
 }
 
 export type OAuthCallbackResult =

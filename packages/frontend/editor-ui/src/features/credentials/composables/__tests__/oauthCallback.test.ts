@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { CREDENTIAL_EMPTY_VALUE } from 'n8n-workflow';
 import {
+	getOAuthCallbackErrorMessage,
 	getTrustedOAuthOrigins,
 	parseOAuthCallbackMessage,
 	waitForOAuthCallback,
@@ -400,6 +401,29 @@ describe('oauthCallback', () => {
 			});
 
 			await expect(promise).resolves.toEqual({ status: 'aborted' });
+		});
+	});
+
+	describe('getOAuthCallbackErrorMessage', () => {
+		it('returns undefined when no errorCode is provided', () => {
+			expect(getOAuthCallbackErrorMessage(undefined)).toBeUndefined();
+		});
+
+		it.each([
+			[
+				'invalid_client',
+				"The OAuth app setup isn't valid. Check the credential settings or contact your administrator. (Error: invalid_client)",
+			],
+			[
+				'invalid_grant',
+				"The provider couldn't complete the connection. Try again. (Error: invalid_grant)",
+			],
+			[
+				'access_denied',
+				'Access denied. Approve the requested permissions and try again. (Error: access_denied)',
+			],
+		] as const)('maps %s to its categorized localized message', (errorCode, expected) => {
+			expect(getOAuthCallbackErrorMessage(errorCode)).toBe(expected);
 		});
 	});
 });

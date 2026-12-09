@@ -1924,6 +1924,10 @@ describe('OAuth2CredentialController', () => {
 				},
 			);
 			const mockGetToken = vi.fn().mockRejectedValue(tokenError);
+			oauthService.extractOAuthErrorDetails.mockReturnValueOnce({
+				errorCode: 'invalid_client',
+				errorDescription: 'The OAuth client was not found.',
+			});
 			oauthService.extractCallbackErrorMessage.mockReturnValueOnce(tokenError.message);
 			oauthService.extractCallbackErrorReason.mockReturnValueOnce('invalid_client');
 			vi.mocked(ClientOAuth2).mockImplementation(function () {
@@ -1986,6 +1990,7 @@ describe('OAuth2CredentialController', () => {
 				cause: new Error('invalid_client: internal database detail'),
 			});
 			oauthService.resolveCredential.mockRejectedValueOnce(storageError);
+			oauthService.extractOAuthErrorDetails.mockReturnValueOnce({});
 			oauthService.extractCallbackErrorMessage.mockReturnValueOnce(storageError.message);
 			oauthService.extractCallbackErrorReason.mockReturnValueOnce(
 				'invalid_client: internal database detail',

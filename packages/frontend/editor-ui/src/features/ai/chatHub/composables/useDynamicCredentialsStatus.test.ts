@@ -551,6 +551,69 @@ describe('useDynamicCredentialsStatus', () => {
 			}
 		});
 
+		it('should surface the categorized OAuth error message when the callback fails with an error code', async () => {
+			mockAuthorizeDynamicCredential.mockResolvedValue('https://accounts.google.com/oauth');
+
+			const workflowId = ref<string | null>('wf-1');
+			const { credentials, authorize } = useDynamicCredentialsStatus(workflowId);
+
+			await vi.waitFor(() => {
+				expect(credentials.value).toHaveLength(2);
+			});
+
+			vi.useFakeTimers();
+			try {
+				const authorizePromise = authorize('cred-1');
+				await vi.advanceTimersByTimeAsync(0);
+
+				window.dispatchEvent(
+					new MessageEvent('message', {
+						origin: window.location.origin,
+						data: { status: 'error', errorCode: 'invalid_client' },
+					}),
+				);
+				await authorizePromise;
+
+				expect(credentials.value[0].error).toBe(
+					"The OAuth app setup isn't valid. Check the credential settings or contact your administrator. (Error: invalid_client)",
+				);
+				expect(credentials.value[0].isConnecting).toBe(false);
+				expect(mockPopup.close).toHaveBeenCalledOnce();
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('should fall back to the generic failure message when the callback fails without an error code', async () => {
+			mockAuthorizeDynamicCredential.mockResolvedValue('https://accounts.google.com/oauth');
+
+			const workflowId = ref<string | null>('wf-1');
+			const { credentials, authorize } = useDynamicCredentialsStatus(workflowId);
+
+			await vi.waitFor(() => {
+				expect(credentials.value).toHaveLength(2);
+			});
+
+			vi.useFakeTimers();
+			try {
+				const authorizePromise = authorize('cred-1');
+				await vi.advanceTimersByTimeAsync(0);
+
+				window.dispatchEvent(
+					new MessageEvent('message', {
+						origin: window.location.origin,
+						data: 'error',
+					}),
+				);
+				await authorizePromise;
+
+				expect(credentials.value[0].error).toBe('Account connection failed');
+				expect(credentials.value[0].isConnecting).toBe(false);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
 		it('should set error when authorize API fails', async () => {
 			mockAuthorizeDynamicCredential.mockRejectedValue(new Error('Server error'));
 

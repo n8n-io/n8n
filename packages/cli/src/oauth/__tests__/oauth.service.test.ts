@@ -1,3 +1,4 @@
+import { OAUTH2_ERROR_CODES } from '@n8n/api-types';
 import { LockAcquisitionTimeoutError, LockService, Logger } from '@n8n/backend-common';
 import { OutboundHttp, SsrfProtectionService, type HttpRequestClient } from '@n8n/backend-network';
 import {
@@ -9,7 +10,7 @@ import {
 import { OAuthJweServiceProxy } from '@n8n/backend-services/auth';
 import { mockInstance } from '@n8n/backend-test-utils';
 import type { OAuth2CredentialData } from '@n8n/client-oauth2';
-import { AuthError as OAuth2AuthError } from '@n8n/client-oauth2';
+import { AuthError as OAuth2AuthError, ERROR_RESPONSES } from '@n8n/client-oauth2';
 import { GlobalConfig, SsrfProtectionConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import type { AuthenticatedRequest, CredentialsEntity, ICredentialsDb, User } from '@n8n/db';
@@ -227,6 +228,36 @@ describe('OauthService', () => {
 			ssrfProtectionConfig.enabled = false;
 
 			expect(service.getSsrfBridge()).toBeUndefined();
+		});
+	});
+
+	describe('extractOAuthErrorDetails', () => {
+		it('should extract error code and description from an AuthError body', () => {
+			const error = new OAuth2AuthError('Client authentication failed', {
+				error: 'invalid_client',
+				error_description: 'The OAuth client was not found.',
+			});
+
+			expect(service.extractOAuthErrorDetails(error)).toEqual({
+				errorCode: 'invalid_client',
+				errorDescription: 'The OAuth client was not found.',
+			});
+		});
+
+		it('should omit empty or non-string fields on an AuthError body', () => {
+			const error = new OAuth2AuthError('request failed', {
+				error: '',
+				error_description: 123,
+			});
+
+			expect(service.extractOAuthErrorDetails(error)).toEqual({});
+		});
+
+		it('should return an empty object for non-AuthError instances or non-record bodies', () => {
+			expect(service.extractOAuthErrorDetails(new Error('boom'))).toEqual({});
+			expect(service.extractOAuthErrorDetails(new OAuth2AuthError('boom', 'not-a-record'))).toEqual(
+				{},
+			);
 		});
 	});
 
@@ -1880,6 +1911,10 @@ describe('OauthService', () => {
 				});
 			},
 		);
+
+		it('should keep shared OAUTH2_ERROR_CODES aligned with client-oauth2 ERROR_RESPONSES', () => {
+			expect([...OAUTH2_ERROR_CODES].sort()).toEqual(Object.keys(ERROR_RESPONSES).sort());
+		});
 	});
 
 	describe('getOAuthCredentials', () => {

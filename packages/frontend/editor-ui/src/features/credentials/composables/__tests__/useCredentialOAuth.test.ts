@@ -731,27 +731,27 @@ describe('useCredentialOAuth', () => {
 		it.each([
 			[
 				'invalid_client',
-				"The credential setup isn't valid. Ask the credential owner to check the app settings. (Error: invalid_client)",
+				"The OAuth app setup isn't valid. Check the credential settings or contact your administrator. (Error: invalid_client)",
 			],
 			[
 				'unauthorized_client',
-				"The credential setup isn't valid. Ask the credential owner to check the app settings. (Error: unauthorized_client)",
+				"The OAuth app setup isn't valid. Check the credential settings or contact your administrator. (Error: unauthorized_client)",
 			],
 			[
 				'invalid_scope',
-				"The credential setup isn't valid. Ask the credential owner to check the app settings. (Error: invalid_scope)",
+				"The OAuth app setup isn't valid. Check the credential settings or contact your administrator. (Error: invalid_scope)",
 			],
 			[
 				'invalid_request',
-				"The credential setup isn't valid. Ask the credential owner to check the app settings. (Error: invalid_request)",
+				"The OAuth app setup isn't valid. Check the credential settings or contact your administrator. (Error: invalid_request)",
 			],
 			[
 				'unsupported_grant_type',
-				"The credential setup isn't valid. Ask the credential owner to check the app settings. (Error: unsupported_grant_type)",
+				"The OAuth app setup isn't valid. Check the credential settings or contact your administrator. (Error: unsupported_grant_type)",
 			],
 			[
 				'unsupported_response_type',
-				"The credential setup isn't valid. Ask the credential owner to check the app settings. (Error: unsupported_response_type)",
+				"The OAuth app setup isn't valid. Check the credential settings or contact your administrator. (Error: unsupported_response_type)",
 			],
 			[
 				'invalid_grant',
@@ -767,7 +767,7 @@ describe('useCredentialOAuth', () => {
 			],
 			[
 				'access_denied',
-				"Access wasn't approved. Approve the requested permissions and try again. (Error: access_denied)",
+				'Access denied. Approve the requested permissions and try again. (Error: access_denied)',
 			],
 		])(
 			'should show the categorized failure reason and code for %s via BroadcastChannel',
@@ -825,7 +825,7 @@ describe('useCredentialOAuth', () => {
 			expect(mockShowMessage).toHaveBeenCalledWith({
 				title: 'Account connection failed',
 				message:
-					"Access wasn't approved. Approve the requested permissions and try again. (Error: access_denied)",
+					'Access denied. Approve the requested permissions and try again. (Error: access_denied)',
 				type: 'error',
 			});
 		});

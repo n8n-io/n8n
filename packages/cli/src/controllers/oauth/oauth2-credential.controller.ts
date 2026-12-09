@@ -2,14 +2,9 @@ import { Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { OAuthJweServiceProxy } from '@n8n/backend-services/auth';
 import type { ClientOAuth2Options, OAuth2CredentialData } from '@n8n/client-oauth2';
-import {
-	AuthError as OAuth2AuthError,
-	ClientOAuth2,
-	resolveClientAuthOptions,
-} from '@n8n/client-oauth2';
+import { ClientOAuth2, resolveClientAuthOptions } from '@n8n/client-oauth2';
 import { Get, RestController } from '@n8n/decorators';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
-import { isRecord } from '@n8n/utils/is-record';
 import { Response } from 'express';
 import omit from 'lodash/omit';
 import set from 'lodash/set';
@@ -264,7 +259,7 @@ export class OAuth2CredentialController {
 			}
 		} catch (e) {
 			const error = ensureError(e);
-			const oauthErrorDetails = this.extractOAuthErrorDetails(error);
+			const oauthErrorDetails = this.oauthService.extractOAuthErrorDetails(error) ?? {};
 			this.logger.error('OAuth2 callback failed', {
 				error,
 				cause: error.cause,
@@ -277,32 +272,6 @@ export class OAuth2CredentialController {
 				oauthErrorDetails.errorCode,
 			);
 		}
-	}
-
-	/**
-	 * Extract the provider's OAuth2 error code and description from an `AuthError`.
-	 * `Logger.serializeError` drops `AuthError.body`, so log both fields as top-level
-	 * metadata; only `errorCode` is passed to the callback error page.
-	 */
-	private extractOAuthErrorDetails(error: Error): {
-		errorCode?: string;
-		errorDescription?: string;
-	} {
-		if (!(error instanceof OAuth2AuthError) || !isRecord(error.body)) {
-			return {};
-		}
-
-		const details: { errorCode?: string; errorDescription?: string } = {};
-		if (typeof error.body.error === 'string' && error.body.error.length > 0) {
-			details.errorCode = error.body.error;
-		}
-		if (
-			typeof error.body.error_description === 'string' &&
-			error.body.error_description.length > 0
-		) {
-			details.errorDescription = error.body.error_description;
-		}
-		return details;
 	}
 
 	private convertCredentialToOptions(credential: OAuth2CredentialData): ClientOAuth2Options {

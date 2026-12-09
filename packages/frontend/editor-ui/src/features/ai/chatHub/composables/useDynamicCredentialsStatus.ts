@@ -1,4 +1,5 @@
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue';
+import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import {
 	fetchWorkflowExecutionStatus,
@@ -7,6 +8,7 @@ import {
 } from '@/features/ai/chatHub/chat.api';
 import type { WorkflowExecutionStatus } from '@n8n/api-types';
 import {
+	getOAuthCallbackErrorMessage,
 	getTrustedOAuthOrigins,
 	openOAuthPopup,
 	waitForOAuthCallback,
@@ -33,6 +35,7 @@ function parseResolverId(authorizationUrl: string | undefined): string {
 
 export function useDynamicCredentialsStatus(workflowId: Ref<string | null>) {
 	const rootStore = useRootStore();
+	const i18n = useI18n();
 
 	const credentials = ref<DynamicCredentialItem[]>([]);
 	const isLoading = ref(false);
@@ -164,10 +167,16 @@ export function useDynamicCredentialsStatus(workflowId: Ref<string | null>) {
 
 			if (outcome.status === 'success') {
 				await pollUntilConfigured(credentialId);
+				updateCredentialState(credentialId, { isConnecting: false });
 			} else {
 				await fetchStatus();
+				const error =
+					outcome.status === 'error'
+						? (getOAuthCallbackErrorMessage(outcome.errorCode) ??
+							i18n.baseText('nodeCredentials.oauth.accountConnectionFailed'))
+						: null;
+				updateCredentialState(credentialId, { isConnecting: false, error });
 			}
-			updateCredentialState(credentialId, { isConnecting: false });
 		} catch {
 			updateCredentialState(credentialId, {
 				error: 'Failed to start authorization',
