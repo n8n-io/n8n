@@ -26,15 +26,6 @@ export type LimitWrite<T> = (
 	instance: ExecutionLimits | null,
 ) => Promise<LimitWriteResult<T>>;
 
-// Policy writes add no audit row on purpose. A follow-up change adds their audit, once the
-// audit table can hold policy changes.
-export function unaudited<T>(
-	result: T,
-	report?: LimitWriteReport | LimitWriteReport[],
-): LimitWriteResult<T> {
-	return { result, changes: [], report };
-}
-
 // Every write locks this row, so two writes run one after the other. It holds no limits.
 const LOCK_SETTINGS_KEY = 'features.executionLimits';
 

@@ -11,7 +11,7 @@ import {
 } from '../execution-limit-rules';
 import type {
 	PolicyAssignmentRow,
-	ScopeAssignmentRow,
+	PolicyLimitsRow,
 } from '../execution-limit-assignment.repository';
 
 describe('isAboveInstanceLimit', () => {
@@ -179,11 +179,10 @@ describe('diffProjectAssignments', () => {
 
 describe('diffScopeAssignment', () => {
 	const row = (
-		scope: ScopeAssignmentRow['scope'],
 		policyId: string,
 		name: string | null,
 		maxExecutions: number | null,
-	): ScopeAssignmentRow => ({ scope, policyId, name, periodUnit: 'month', maxExecutions });
+	): PolicyLimitsRow => ({ policyId, name, periodUnit: 'month', maxExecutions });
 	const values = (name: string | null, maxExecutions: number | null) => ({
 		name,
 		periodUnit: 'month' as const,
@@ -191,7 +190,7 @@ describe('diffScopeAssignment', () => {
 	});
 
 	it('returns assigned with the scope and no project for a policy on an empty scope', () => {
-		const after = row('newProjects', 'b', 'B', 20);
+		const after = row('b', 'B', 20);
 
 		expect(diffScopeAssignment('newProjects', null, after)).toEqual([
 			{
@@ -206,8 +205,8 @@ describe('diffScopeAssignment', () => {
 	});
 
 	it('returns unassigned and then assigned when a scope gets another policy', () => {
-		const before = row('personalProjects', 'a', 'A', 10);
-		const after = row('personalProjects', 'b', 'B', 20);
+		const before = row('a', 'A', 10);
+		const after = row('b', 'B', 20);
 
 		expect(diffScopeAssignment('personalProjects', before, after)).toEqual([
 			{
@@ -230,7 +229,7 @@ describe('diffScopeAssignment', () => {
 	});
 
 	it('returns unassigned for a scope that loses its policy', () => {
-		const before = row('newProjects', 'a', 'A', 10);
+		const before = row('a', 'A', 10);
 
 		expect(diffScopeAssignment('newProjects', before, null)).toEqual([
 			{
@@ -245,13 +244,13 @@ describe('diffScopeAssignment', () => {
 	});
 
 	it('returns nothing when the scope keeps its policy', () => {
-		const before = row('newProjects', 'a', 'A', 10);
+		const before = row('a', 'A', 10);
 
 		expect(diffScopeAssignment('newProjects', before, { ...before })).toEqual([]);
 	});
 
 	it('returns created for the first limits of the instance', () => {
-		const after = row('instance', 'own', null, 100);
+		const after = row('own', null, 100);
 
 		expect(diffScopeAssignment('instance', null, after)).toEqual([
 			{
@@ -266,8 +265,8 @@ describe('diffScopeAssignment', () => {
 	});
 
 	it('returns updated for changed limits of the instance, and nothing for the same limits', () => {
-		const before = row('instance', 'own', null, 100);
-		const after = row('instance', 'own', null, 200);
+		const before = row('own', null, 100);
+		const after = row('own', null, 200);
 
 		expect(diffScopeAssignment('instance', before, after)).toEqual([
 			{

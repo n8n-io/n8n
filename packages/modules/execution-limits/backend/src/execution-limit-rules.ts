@@ -1,10 +1,6 @@
 import type { ExecutionLimitPeriodUnit } from '@n8n/api-types';
 
-import type {
-	PolicyAssignmentRow,
-	PolicyLimitsRow,
-	ScopeAssignmentRow,
-} from './execution-limit-assignment.repository';
+import type { PolicyAssignmentRow, PolicyLimitsRow } from './execution-limit-assignment.repository';
 import type { ExecutionLimitPolicyScope } from './execution-limit-policy-scope-assignment.entity';
 import type {
 	ExecutionLimitAuditAction,
@@ -182,8 +178,8 @@ export function diffProjectAssignments(
 
 export function diffScopeAssignment(
 	scope: ExecutionLimitPolicyScope,
-	before: ScopeAssignmentRow | null,
-	after: ScopeAssignmentRow | null,
+	before: PolicyLimitsRow | null,
+	after: PolicyLimitsRow | null,
 ): ExecutionLimitAuditEntry[] {
 	return diffPoliciesOfTarget(
 		{ projectId: null, scope },

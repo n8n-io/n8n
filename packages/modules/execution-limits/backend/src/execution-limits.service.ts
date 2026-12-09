@@ -3,7 +3,7 @@ import { Service } from '@n8n/di';
 
 import {
 	ExecutionLimitAssignmentRepository,
-	type ScopeAssignmentRow,
+	type PolicyLimitsRow,
 } from './execution-limit-assignment.repository';
 import { ExecutionLimitAssignmentService } from './execution-limit-assignment.service';
 import { toValidLimits } from './execution-limit-policy-input';
@@ -119,8 +119,7 @@ export class ExecutionLimitsService {
 
 		return await this.writer.commit(actor, async (ctx, current) => {
 			const policyId = await this.assignmentRepository.setInstanceLimits(validLimits, ctx);
-			const instanceRow = (values: ExecutionLimits): ScopeAssignmentRow => ({
-				scope: 'instance',
+			const instanceRow = (values: ExecutionLimits): PolicyLimitsRow => ({
 				policyId,
 				name: null,
 				...values,
