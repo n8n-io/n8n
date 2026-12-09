@@ -2,7 +2,9 @@ import * as openai from '@langchain/openai';
 import type { ISupplyDataFunctions } from 'n8n-workflow';
 
 import * as langchainChatModelAdapter from 'src/adapters/langchain-chat-model';
-import { supplyModel } from 'src/suppliers/supplyModel';
+import { BaseChatModel } from 'src/chat-model/base';
+import type { ChatModel } from 'src/types/chat-model';
+import { isOpenAiModel, supplyModel } from 'src/suppliers/supplyModel';
 import * as failedAttemptHandler from 'src/utils/failed-attempt-handler/n8nLlmFailedAttemptHandler';
 import * as httpProxyAgent from 'src/utils/http-proxy-agent';
 import * as n8nLlmTracing from 'src/utils/n8n-llm-tracing';
@@ -35,7 +37,7 @@ vi.mock('src/utils/failed-attempt-handler/n8nLlmFailedAttemptHandler', () => ({
 
 vi.mock('src/adapters/langchain-chat-model', () => ({
 	LangchainChatModelAdapter: vi.fn(function () {
-		return mockLangchainAdapterInstance;
+		return { ...mockLangchainAdapterInstance };
 	}),
 }));
 
@@ -262,5 +264,52 @@ describe('supplyModel', () => {
 			expect(LangchainChatModelAdapter).toHaveBeenCalledWith(modelWithoutType, mockCtx);
 			expect(ChatOpenAI).not.toHaveBeenCalled();
 		});
+	});
+});
+
+describe('isOpenAiModel', () => {
+	class OpenAiTypedChatModel extends BaseChatModel {
+		readonly type = 'openai';
+
+		async generate(): Promise<never> {
+			throw new Error('not used');
+		}
+
+		stream(): AsyncIterable<never> {
+			throw new Error('not used');
+		}
+	}
+
+	it('accepts an OpenAI-compatible config', () => {
+		expect(
+			isOpenAiModel({ type: 'openai', baseUrl: 'https://llm.test/v1', apiKey: 'k', model: 'm' }),
+		).toBe(true);
+	});
+
+	it.each([
+		['a BaseChatModel with type "openai"', new OpenAiTypedChatModel('vendor', 'm')],
+		[
+			'a plain ChatModel',
+			{
+				provider: 'vendor',
+				modelId: 'm',
+				generate: vi.fn<ChatModel['generate']>(),
+				stream: vi.fn<ChatModel['stream']>(),
+				withTools: vi.fn<ChatModel['withTools']>(),
+			} satisfies ChatModel,
+		],
+		[
+			'a ChatModel with type "openai" that fails instanceof (another copy of the package)',
+			{
+				type: 'openai',
+				provider: 'vendor',
+				modelId: 'm',
+				generate: vi.fn<ChatModel['generate']>(),
+				stream: vi.fn<ChatModel['stream']>(),
+				withTools: vi.fn<ChatModel['withTools']>(),
+			} satisfies ChatModel & { type: 'openai' },
+		],
+	])('rejects %s', (_, model) => {
+		expect(isOpenAiModel(model)).toBe(false);
 	});
 });

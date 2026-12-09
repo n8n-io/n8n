@@ -16,6 +16,7 @@ import { createDataSource, createStores } from '../../database';
 import { generateId } from '../../database/generate-id';
 import { ExecutionNotFoundError, type WaitDeclaration } from '../../execution';
 import { MAX_SLOT_INDEX, type WorkflowGraph } from '../../graph';
+import { createInMemoryWorkQueueFactory } from '../../queue';
 import { noopExecutionResponseSender } from '../../response-channel';
 import { createEngineRuntime } from '../../runtime';
 import type { ResumeTargetResponse } from '../api.types';
@@ -70,6 +71,7 @@ beforeAll(async () => {
 		admittance: new AllowAllAdmittance(),
 		identityVerifier: new SharedSecretIdentityVerifier(identitySecret),
 		responseSender: noopExecutionResponseSender,
+		workQueueFactory: createInMemoryWorkQueueFactory(),
 		resumeSecret,
 	}));
 }, 120_000);
@@ -92,11 +94,13 @@ async function seed(waits: Partial<Record<'wait-a' | 'wait-b', WaitDeclaration>>
 		workflow: { nodes: [] },
 		triggerOutputs: null,
 		parent: null,
+		errorSource: null,
+		resolveErrorWorkflowOnFailure: false,
 		callerContext: { hostMode: 'webhook' },
 		responseExpectation: { kind: 'none' },
 	});
 	const nodeIds = Object.keys(waits) as Array<'wait-a' | 'wait-b'>;
-	const created = await stepStore.createSteps(executionId, [
+	const created = await stepStore.createGraphSteps(executionId, [
 		{ nodeId: 'trigger', iteration: 0, status: 'completed', outputs: [[{ json: {} }]] },
 		...nodeIds.map((nodeId) => ({ nodeId, iteration: 0, status: 'queued' as const })),
 	]);
@@ -104,7 +108,7 @@ async function seed(waits: Partial<Record<'wait-a' | 'wait-b', WaitDeclaration>>
 	for (const nodeId of nodeIds) {
 		const { id } = created.find((step) => step.nodeId === nodeId)!;
 		await stepStore.claimStep(id);
-		await stepStore.suspendStep(id, waits[nodeId]!);
+		await stepStore.suspendStep(id, 1, waits[nodeId]!);
 		stepIds[nodeId] = id;
 	}
 	return { executionId, stepIds, token: mintResumeToken(resumeSecret, executionId), stepStore };
@@ -411,6 +415,7 @@ describe('resume secret', () => {
 				admittance: new AllowAllAdmittance(),
 				identityVerifier: new SharedSecretIdentityVerifier(identitySecret),
 				responseSender: noopExecutionResponseSender,
+				workQueueFactory: createInMemoryWorkQueueFactory(),
 				resumeSecret,
 			});
 			const id = generateId();
@@ -435,6 +440,7 @@ describe('resume secret', () => {
 				admittance: new AllowAllAdmittance(),
 				identityVerifier: new SharedSecretIdentityVerifier(identitySecret),
 				responseSender: noopExecutionResponseSender,
+				workQueueFactory: createInMemoryWorkQueueFactory(),
 				resumeSecret: 'r'.repeat(31),
 			}),
 		).toThrow(/at least 32 characters/);

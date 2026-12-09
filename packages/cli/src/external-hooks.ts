@@ -1,5 +1,6 @@
 import type { FrontendSettings } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+import { isResponseError } from '@n8n/backend-services';
 import type { ClientOAuth2Options } from '@n8n/client-oauth2';
 import { GlobalConfig } from '@n8n/config';
 import type { TagEntity, User, ICredentialsDb, CloudHooksPeople, PublicUser } from '@n8n/db';
@@ -11,6 +12,7 @@ import {
 	PersonRepository,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
+import type { RegisterHooks } from '@n8n/hooks-api';
 import { ErrorReporter } from 'n8n-core';
 import type {
 	IRun,
@@ -179,6 +181,22 @@ interface IExternalHooksFileData {
 	};
 }
 
+const hasRegisterFunction = (hookFile: unknown): hookFile is { register: RegisterHooks } =>
+	typeof hookFile === 'object' &&
+	hookFile !== null &&
+	'register' in hookFile &&
+	typeof hookFile.register === 'function';
+
+const isPlainError = (error: unknown): error is Error =>
+	error instanceof Error && Object.getPrototypeOf(error) === Error.prototype;
+
+// Matches the 400-404 response-error range handled for `user.profile.beforeUpdate` (IAM-1455).
+const isClientResponseError = (error: unknown): boolean =>
+	error instanceof Error &&
+	isResponseError(error) &&
+	error.httpStatusCode >= 400 &&
+	error.httpStatusCode <= 404;
+
 @Service()
 export class ExternalHooks {
 	private readonly registered: {
@@ -186,6 +204,9 @@ export class ExternalHooks {
 	} = {};
 
 	private readonly dbCollections: Repositories;
+
+	/** `register` exports of hook files that use the versioned hooks API. */
+	readonly registerFunctions: RegisterHooks[] = [];
 
 	constructor(
 		private readonly logger: Logger,
@@ -211,8 +232,11 @@ export class ExternalHooks {
 		for (let hookFilePath of externalHookFiles) {
 			hookFilePath = hookFilePath.trim();
 			try {
-				const hookFile = require(hookFilePath) as IExternalHooksFileData;
-				this.loadHooks(hookFile);
+				const hookFile: unknown = require(hookFilePath);
+				if (hasRegisterFunction(hookFile)) {
+					this.registerFunctions.push(hookFile.register);
+				}
+				this.loadHooks(hookFile as IExternalHooksFileData);
 			} catch (e) {
 				const error = e instanceof Error ? e : new Error(`${e}`);
 
@@ -227,12 +251,23 @@ export class ExternalHooks {
 	private loadHooks(hookFileData: IExternalHooksFileData) {
 		const { registered } = this;
 		for (const [resource, operations] of Object.entries(hookFileData)) {
+			if (resource === 'register') continue;
 			for (const operation of Object.keys(operations)) {
 				const hookName = `${resource}.${operation}` as HookNames;
 				registered[hookName] ??= [];
 				registered[hookName].push(...operations[operation]);
 			}
 		}
+	}
+
+	/** Adds a hook at runtime, for example from the versioned hooks API. */
+	registerHook<HookName extends HookNames>(
+		hookName: HookName,
+		hookFunction: (...args: ExternalHooksMap[HookName]) => Promise<void>,
+	) {
+		const hookFunctions: Array<(...args: ExternalHooksMap[HookName]) => Promise<void>> =
+			(this.registered[hookName] ??= []);
+		hookFunctions.push(hookFunction);
 	}
 
 	hasHook<HookName extends HookNames>(hookName: HookName): boolean {
@@ -255,8 +290,20 @@ export class ExternalHooks {
 			} catch (cause) {
 				this.logger.error(`There was a problem running hook "${hookName}"`);
 
-				const error = new UnexpectedError(`External hook "${hookName}" failed`, { cause });
-				this.errorReporter.error(error, { level: 'fatal' });
+				// Cloud `workflow.preExecute` hooks throw a plain Error for expected business-gate
+				// refusals (such as trial-ended or execution-limit messages).
+				// `user.profile.beforeUpdate` hooks throw 400-404 response errors for both expected
+				// profile update rejections and upstream dashboard failures, so report them at
+				// warning instead of fatal. Report all other hook failures as fatal.
+				const isExpectedPreExecuteGate = hookName === 'workflow.preExecute' && isPlainError(cause);
+				if (!isExpectedPreExecuteGate) {
+					const error = new UnexpectedError(`External hook "${hookName}" failed`, { cause });
+					const isProfileUpdateClientError =
+						hookName === 'user.profile.beforeUpdate' && isClientResponseError(cause);
+					this.errorReporter.error(error, {
+						level: isProfileUpdateClientError ? 'warning' : 'fatal',
+					});
+				}
 
 				// Throw original error, so that hooks control the error returned to use
 				// For example on Cloud we return upgrade message when user reaches max executions or activations

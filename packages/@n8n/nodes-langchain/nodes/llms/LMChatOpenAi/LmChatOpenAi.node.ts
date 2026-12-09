@@ -1,4 +1,5 @@
 import { ChatOpenAI, type ChatOpenAIFields, type ClientOptions } from '@langchain/openai';
+import { isOpenAiCustomEndpoint } from '@n8n/ai-utilities/model-discovery';
 import pick from 'lodash/pick';
 import {
 	NodeConnectionTypes,
@@ -12,7 +13,7 @@ import {
 } from 'n8n-workflow';
 
 import { wrapChatModelMessageInput } from '@utils/chatModelMessageWrapper';
-import { getCustomCredentialHeader, mergeCustomHeaders } from '@utils/helpers';
+import { getCustomCredentialHeader, mergeCustomHeaders, getRequiredApiKey } from '@utils/helpers';
 import { MODEL_SELECTION_HINT } from '@utils/model-builder-hints';
 
 import { parseExtraBody } from '../shared/extra-body';
@@ -21,11 +22,13 @@ import { openAiFailedAttemptHandler } from '../../vendors/OpenAi/helpers/error-h
 import {
 	makeN8nLlmFailedAttemptHandler,
 	N8nLlmTracing,
+	openAiTokensUsageParser,
 	getProxyAgent,
 	aiClientFetch,
 	getConnectionHintNoticeField,
 } from '@n8n/ai-utilities';
 import { formatBuiltInTools, prepareAdditionalResponsesParams } from './common';
+import { registerCustomEndpointChatModel } from './custom-endpoint-chat-openai';
 import { searchModels } from './methods/loadModels';
 import type { ModelOptions } from './types';
 import { Container } from '@n8n/di';
@@ -39,9 +42,9 @@ const INCLUDE_JSON_WARNING: INodeProperties = {
 	default: '',
 };
 
-// The official API accepts reasoning_effort only on o1 (and its dated versions), o3-mini and later, and gpt-5 models.
+// The official API accepts reasoning_effort only on o1 (and its dated versions), o3-mini and later, and gpt-5 and gpt-6 models.
 const OPENAI_REASONING_MODEL: DisplayCondition = {
-	_cnd: { regex: '(^o1([-\\d]+)?$)|(^o[3-9].*)|(^gpt-5.*)' },
+	_cnd: { regex: '(^o1([-\\d]+)?$)|(^o[3-9].*)|(^gpt-[56].*)' },
 };
 
 const reasoningEffort: INodeProperties = {
@@ -232,7 +235,7 @@ export class LmChatOpenAi implements INodeType {
 						property: 'model',
 					},
 				},
-				default: 'gpt-5-mini',
+				default: 'gpt-6.1-terra',
 				builderHint: OPENAI_MODEL_BUILDER_HINT,
 				displayOptions: {
 					hide: {
@@ -244,7 +247,7 @@ export class LmChatOpenAi implements INodeType {
 				displayName: 'Model',
 				name: 'model',
 				type: 'resourceLocator',
-				default: { mode: 'list', value: 'gpt-5-mini' },
+				default: { mode: 'list', value: 'gpt-6.1-terra' },
 				builderHint: OPENAI_MODEL_BUILDER_HINT,
 				required: true,
 				modes: [
@@ -262,7 +265,7 @@ export class LmChatOpenAi implements INodeType {
 						displayName: 'ID',
 						name: 'id',
 						type: 'string',
-						placeholder: 'gpt-5-mini',
+						placeholder: 'gpt-6.1-terra',
 					},
 				],
 				description: 'The model. Choose from the list, or specify an ID.',
@@ -729,7 +732,7 @@ export class LmChatOpenAi implements INodeType {
 						name: 'promptConfig',
 						type: 'fixedCollection',
 						description:
-							'Configure the reusable prompt template configured via OpenAI Dashboard. <a href="https://platform.openai.com/docs/guides/prompt-engineering#reusable-prompts">Learn more</a>.',
+							'Configure the reusable prompt template configured via OpenAI Dashboard. <a href="https://developers.openai.com/api/docs/guides/prompting/migrate-from-prompt-object">Learn more</a>.',
 						default: { promptOptions: [{ promptId: '' }] },
 						options: [
 							{
@@ -842,14 +845,17 @@ export class LmChatOpenAi implements INodeType {
 		]);
 
 		const fields: ChatOpenAIFields = {
-			apiKey: credentials.apiKey as string,
+			apiKey: getRequiredApiKey(this.getNode(), credentials.apiKey),
 			model: modelName,
 			...includedOptions,
 			timeout,
 			maxRetries: options.maxRetries ?? 2,
 			configuration,
 			callbacks: [
-				new N8nLlmTracing(this, { redactedHeaders: customHeader ? [customHeader.name] : [] }),
+				new N8nLlmTracing(this, {
+					tokensUsageParser: openAiTokensUsageParser,
+					redactedHeaders: customHeader ? [customHeader.name] : [],
+				}),
 			],
 			modelKwargs,
 			onFailedAttempt: makeN8nLlmFailedAttemptHandler(this, openAiFailedAttemptHandler),
@@ -864,6 +870,9 @@ export class LmChatOpenAi implements INodeType {
 		}
 
 		const model = new ChatOpenAI(fields);
+		if (isOpenAiCustomEndpoint(configuration.baseURL ?? undefined)) {
+			registerCustomEndpointChatModel(model, fields);
+		}
 
 		if (responsesApiEnabled) {
 			const tools = formatBuiltInTools(

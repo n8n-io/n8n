@@ -5,19 +5,25 @@ import {
 	type InstanceAiEvalInterceptedRequest,
 	type InstanceAiEvalNodeResult,
 	type InstanceAiEvalExecutionResult,
+	type InstanceAiEvalSimPollRequest,
+	type InstanceAiEvalSimPollResult,
 } from '@n8n/api-types';
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { ensureHostsBypassProxy } from '@n8n/backend-network/proxy';
+import { NodeTypesProxy, PostHogClient } from '@n8n/backend-services';
 import { ExecutionsConfig, InstanceAiConfig } from '@n8n/config';
 import { ProcessedDataRepository, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { isRecord } from '@n8n/utils/is-record';
 import { sleep } from '@n8n/utils/sleep';
 import type { WorkflowJSON } from '@n8n/workflow-sdk';
 import { normalizePinData } from '@n8n/workflow-sdk';
 import {
 	BinaryDataService,
 	type EvalLlmMockHandler,
+	type NodeRequestGuard,
 	type EvalMockHttpResponse,
+	PollContext,
 	synthesizeBinaryFixture,
 	WorkflowHasIssuesError,
 } from 'n8n-core';
@@ -36,35 +42,39 @@ import {
 	type IWorkflowExecuteAdditionalData,
 	type IWorkflowExecutionDataProcess,
 	createRunExecutionData,
+	deepCopy,
 	fileTypeFromMimeType,
 	MANUAL_TRIGGER_NODE_TYPE,
 	NodeHelpers,
 	TimeoutExecutionCancelledError,
 	Workflow,
 	type IWorkflowIssues,
+	isTriggerNode,
 } from 'n8n-workflow';
 import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import { randomUUID } from 'node:crypto';
 
 import { ActiveExecutions } from '@/active-executions';
+import { CredentialsService } from '@/credentials/credentials.service';
+import { DynamicNodeParametersService } from '@/services/dynamic-node-parameters.service';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import type {
 	AgentRuntimeInstrumentation,
 	PrepareWorkflowAgentForEval,
 } from '@/modules/agents/evaluation/agent-evaluation.contracts';
 import { DataTableService } from '@n8n/backend-module-data-table';
-import { NodeTypesProxy } from '@n8n/backend-services';
-import { PostHogClient } from '@/posthog';
 import { OwnershipService } from '@/services/ownership.service';
-import { executeAgent } from '@/workflow-execute-additional-data';
+import { executeAgent, getBase } from '@/workflow-execute-additional-data';
 import { WorkflowRunner } from '@/workflow-runner';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.service';
 
 import { pruneConfigForEval } from '@/modules/agents/evaluation/evaluation-config';
+import { skipTimeBasedWaits } from '../skip-time-based-waits';
 import { resolveCanonicalMcpCatalogs } from './agent-execution.service';
 import { createLlmCompletionMockHandler } from './llm-completion-mock';
 import { EvalMockedCredentialsHelper } from './eval-mocked-credentials-helper';
+import { pickOnlySetupOptions } from './sim-setup-picks';
 import { normalizeFormTriggerContent } from './form-trigger-content';
 import { createMcpMockFetch } from './mcp-mock-fetch';
 import { createWebSearchMock } from './web-search-mock';
@@ -85,6 +95,8 @@ import {
 	resolveDataTableNodeId,
 } from './data-table-rows';
 import { generatePinData } from './pin-data-generator';
+import { EvalSimGym } from './sim-gym';
+import { createSimRequestGuard, isSimRequest } from './sim-request-guard';
 import {
 	buildVendorLlmRouting,
 	detectBinaryDependencies,
@@ -101,6 +113,35 @@ import {
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
+
+/** Starts the warning that names a setup field that the run filled, as `<node>.<field> = "<option>"`. */
+const SETUP_FIELD_PICKED = 'SETUP FIELD PICKED:';
+
+/** What one simulated-services run works with. */
+interface SimRun {
+	/** The run's copy of the stored workflow, with the caller's parameters and the issued credentials. */
+	workflowEntity: IWorkflowBase;
+	/** Host patterns of the simulated services that answer in this run. */
+	hosts: readonly string[];
+	/** Nodes whose requests the LLM mock answers, also to one of `hosts`. */
+	mockNodes: ReadonlySet<string>;
+	/** The setup fields that got the only option of the user's account. */
+	setupPicks: string[];
+	/** Answers a request to a simulated service; refuses a host that none of them serves. */
+	guard: NodeRequestGuard;
+	/** Hosts that reached the guard and that no simulated service serves. */
+	refusedHosts: Set<string>;
+}
+
+/** What the caller gives for a simulated-services run or poll. */
+type SimRunFields = Pick<
+	InstanceAiEvalSimPollRequest,
+	'nodeParameters' | 'credentials' | 'simHosts' | 'mockNodes' | 'simTenant' | 'faults'
+>;
+
+/** Node parameters arrive as JSON; any object is a valid parameter set. */
+const isNodeParameters = (value: unknown): value is INodeParameters => isRecord(value);
+const isDataObject = (value: unknown): value is IDataObject => isRecord(value);
 
 /** Max output items per branch kept in the artifact. The full count lives in `outputCount`. */
 const MAX_OUTPUT_ITEMS_PER_BRANCH = 10;
@@ -132,6 +173,13 @@ interface CalledAgentRun {
 // Service
 // ---------------------------------------------------------------------------
 
+/** An error the start node's own poll threw: a result of the built workflow, not of the harness. */
+class SimPollError extends Error {
+	constructor(cause: unknown) {
+		super(cause instanceof Error ? cause.message : String(cause), { cause });
+	}
+}
+
 // Executes workflows with LLM-based HTTP mocking. Phase 1 generates per-node
 // mock hints (one LLM call); Phase 2 runs the workflow with a per-execution
 // mock handler — additionalData is fresh, no global state mutated.
@@ -153,6 +201,9 @@ export class EvalExecutionService {
 		private readonly processedDataRepository: ProcessedDataRepository,
 		private readonly instanceAiConfig: InstanceAiConfig,
 		private readonly moduleRegistry: ModuleRegistry,
+		private readonly credentialsService: CredentialsService,
+		private readonly simGym: EvalSimGym,
+		private readonly dynamicNodeParametersService: DynamicNodeParametersService,
 	) {}
 
 	async executeWithLlmMock(
@@ -167,6 +218,25 @@ export class EvalExecutionService {
 				? undefined
 				: { totalMs: options.timeoutMs, deadlineAt: Date.now() + options.timeoutMs };
 
+		// With `sim`, the AI Gym in this process answers the requests to the services it has
+		// data for. Everything else in the run stays as in a plain mock run.
+		if (!options.sim) return await this.runScenario(workflowId, user, options, budget);
+		return await this.withSimRun(
+			workflowId,
+			user,
+			options.sim,
+			(message) => this.errorResult(randomUUID(), message),
+			async (sim) => await this.runScenario(workflowId, user, options, budget, sim),
+		);
+	}
+
+	private async runScenario(
+		workflowId: string,
+		user: User,
+		options: InstanceAiEvalExecutionRequest,
+		budget: RunBudget | undefined,
+		sim?: SimRun,
+	): Promise<InstanceAiEvalExecutionResult> {
 		// Eval routes through WorkflowRunner with a configureAdditionalData closure
 		// that doesn't survive queue serialization. Refuse upfront so vendor calls
 		// can never leak to real providers from a worker that never wires the mock.
@@ -177,19 +247,7 @@ export class EvalExecutionService {
 			);
 		}
 
-		// Retry transient lookup misses from concurrent eval runs.
-		let workflowEntity = await this.workflowFinderService.findWorkflowForUser(workflowId, user, [
-			'workflow:execute',
-		]);
-		if (!workflowEntity) {
-			for (const delayMs of [200, 500, 1000]) {
-				await sleep(delayMs);
-				workflowEntity = await this.workflowFinderService.findWorkflowForUser(workflowId, user, [
-					'workflow:execute',
-				]);
-				if (workflowEntity) break;
-			}
-		}
+		const workflowEntity = sim?.workflowEntity ?? (await this.findWorkflowToRun(workflowId, user));
 
 		if (!workflowEntity) {
 			return this.errorResult(randomUUID(), `Workflow ${workflowId} not found or not accessible`);
@@ -239,6 +297,11 @@ export class EvalExecutionService {
 				options.scenarioHints,
 				unpinSet,
 				options.seededDataTableIds,
+				options.scenarioDescription,
+				{
+					dataContext: options.sim?.dataContext,
+					givesTrigger: options.triggerItems !== undefined || options.sim?.pollState !== undefined,
+				},
 			);
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
@@ -260,7 +323,180 @@ export class EvalExecutionService {
 			interceptionEnabled,
 			vendorLlmRouting,
 			budget,
+			{
+				sim,
+				startNodeName: options.startNodeName,
+				triggerItems: options.triggerItems,
+				pollState: options.sim?.pollState,
+			},
 		);
+	}
+
+	/**
+	 * The first poll of a polling start node, as when its workflow is published: the node
+	 * records in its static data where it starts reading, and returns that state.
+	 */
+	async pollWithSim(
+		workflowId: string,
+		user: User,
+		options: InstanceAiEvalSimPollRequest,
+	): Promise<InstanceAiEvalSimPollResult> {
+		return await this.withSimRun(
+			workflowId,
+			user,
+			options,
+			(error) => ({ pollState: {}, error }),
+			async (sim) => {
+				const { workflowEntity } = sim;
+				this.prepareNodesForRun(workflowEntity);
+				const workflow = this.buildWorkflow({ ...workflowEntity, staticData: {} });
+				const startNode = workflow.nodes[options.startNodeName];
+				if (!startNode) {
+					throw new OperationalError(`the workflow has no node "${options.startNodeName}"`);
+				}
+				try {
+					await this.pollStartNode(workflow, workflowEntity, startNode, user, sim.guard);
+				} catch (error) {
+					// The node's own poll failed: the built workflow answers for it, like a failed run.
+					if (error instanceof SimPollError) return { pollState: {}, error: error.message };
+					throw error;
+				}
+				return { pollState: deepCopy(workflow.staticData) };
+			},
+		);
+	}
+
+	/**
+	 * The setup both simulated-services calls share: a run copy of the stored workflow with
+	 * the caller's parameters, and the issued credentials stored for the call only.
+	 */
+	private async withSimRun<T>(
+		workflowId: string,
+		user: User,
+		options: SimRunFields,
+		failed: (message: string) => T,
+		run: (sim: SimRun) => Promise<T>,
+	): Promise<T> {
+		// Same reason as the mock: configureAdditionalData does not survive queue serialization.
+		if (this.executionsConfig.mode === 'queue') {
+			return failed('Eval execution requires main process mode — queue mode is not supported.');
+		}
+		const stored = await this.findWorkflowToRun(workflowId, user);
+		if (!stored) return failed(`Workflow ${workflowId} not found or not accessible`);
+
+		// The run's copy of the stored workflow; nothing below is saved.
+		const workflowEntity: IWorkflowBase = { ...stored, nodes: structuredClone(stored.nodes) };
+		const nodesByName = new Map(workflowEntity.nodes.map((node) => [node.name, node]));
+		const unknown = [
+			...Object.keys(options.nodeParameters ?? {}),
+			...(options.credentials ?? []).map((c) => c.nodeName),
+		].filter((name) => !nodesByName.has(name));
+		if (unknown.length > 0) {
+			return failed(
+				`FRAMEWORK ISSUE: the sim request names nodes the workflow does not have: ${[...new Set(unknown)].join(', ')}`,
+			);
+		}
+		for (const [name, parameters] of Object.entries(options.nodeParameters ?? {})) {
+			const node = nodesByName.get(name);
+			const copy: unknown = structuredClone(parameters);
+			if (node && isNodeParameters(copy)) node.parameters = copy;
+		}
+
+		// Only what the run's tenant issued takes part in the run: a stored credential is never sent.
+		for (const node of workflowEntity.nodes) delete node.credentials;
+		const createdCredentials: string[] = [];
+		try {
+			const tenant = await this.simGym.tenant(options.simTenant);
+			const projectId = (await this.ownershipService.getWorkflowProjectCached(stored.id)).id;
+			// One stored credential per issued credential, in the workflow's project: the
+			// run resolves, refreshes and permission-checks it like any other.
+			const idsByIssued = new Map<string, string>();
+			for (const issued of options.credentials ?? []) {
+				const key = JSON.stringify([issued.type, issued.data]);
+				let id = idsByIssued.get(key);
+				if (!id) {
+					const created = await this.credentialsService.createUnmanagedCredential(
+						{
+							name: `[eval-sim] ${issued.type} ${randomUUID().slice(0, 8)}`,
+							type: issued.type,
+							data: issued.data,
+							projectId,
+						},
+						user,
+					);
+					id = created.id;
+					createdCredentials.push(id);
+					idsByIssued.set(key, id);
+				}
+				const node = nodesByName.get(issued.nodeName);
+				if (node) {
+					node.credentials = {
+						...node.credentials,
+						[issued.type]: { id, name: `[eval-sim] ${issued.type}` },
+					};
+				}
+			}
+			const refusedHosts = new Set<string>();
+			const guard = createSimRequestGuard({
+				tenant,
+				simHosts: options.simHosts,
+				refusedHosts,
+				faults: options.faults,
+			});
+			// The user completes the setup that the build left open, before the run. The lookups
+			// go to the run's tenant; their context is made only when a field needs one.
+			let lookupData: IWorkflowExecuteAdditionalData | undefined;
+			const lookupContext = async () => {
+				if (!lookupData) {
+					lookupData = await getBase({
+						userId: user.id,
+						workflowId: workflowEntity.id,
+						workflowSettings: workflowEntity.settings,
+					});
+					lookupData.nodeRequestGuard = createSimRequestGuard({
+						tenant,
+						simHosts: options.simHosts,
+						refusedHosts: new Set(),
+					});
+				}
+				return lookupData;
+			};
+			const withAccount = new Set((options.credentials ?? []).map((c) => c.nodeName));
+			const setupPicks = await pickOnlySetupOptions(
+				workflowEntity.nodes.filter((node) => withAccount.has(node.name)),
+				(node) => this.nodeTypes.getByNameAndVersion(node.type, node.typeVersion)?.description,
+				async (node, methodName, path) =>
+					await this.dynamicNodeParametersService.getResourceLocatorResults(
+						methodName,
+						path,
+						await lookupContext(),
+						{ name: node.type, version: node.typeVersion },
+						node.parameters,
+						node.credentials,
+					),
+			);
+			return await run({
+				workflowEntity,
+				hosts: options.simHosts,
+				mockNodes: new Set(options.mockNodes),
+				setupPicks,
+				guard,
+				refusedHosts,
+			});
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			return failed(
+				message.startsWith('FRAMEWORK ISSUE:') ? message : `FRAMEWORK ISSUE: ${message}`,
+			);
+		} finally {
+			for (const id of createdCredentials) {
+				await this.credentialsService.delete(user, id).catch((error: unknown) => {
+					this.logger.warn('[EvalSim] Failed to delete a run credential', {
+						error: error instanceof Error ? error.message : String(error),
+					});
+				});
+			}
+		}
 	}
 
 	// Default-on kill-switch: unset → enabled, explicit `false` → disabled, resolution error → disabled.
@@ -284,6 +520,9 @@ export class EvalExecutionService {
 		scenarioHints?: string,
 		unpinSet?: Set<string>,
 		seededDataTableIds?: string[],
+		scenarioDescription?: string,
+		/** What the caller of a simulated-services run gives: the services' starting data, and the trigger. */
+		caller: { dataContext?: string; givesTrigger?: boolean } = {},
 	): Promise<MockHints> {
 		// Phase 1: Generate mock hints for HTTP-interceptible nodes
 		const hintNodes = identifyNodesForHints(workflowEntity);
@@ -294,6 +533,11 @@ export class EvalExecutionService {
 		);
 
 		const defaultStartNode = this.findStartNode(this.buildDetachedWorkflow(workflowEntity));
+		// The hints are the mock's story of the scenario. With simulated services, the story
+		// must be the one their data tells: the two layers answer in the same run.
+		const simData = caller.dataContext
+			? `The simulated services start with this data. Keep every name, id and value consistent with it:\n${caller.dataContext}`
+			: undefined;
 		const hints = await timings.time(
 			'hints',
 			undefined,
@@ -301,8 +545,12 @@ export class EvalExecutionService {
 				await generateMockHints({
 					workflow: workflowEntity,
 					nodeNames,
-					scenarioHints,
+					scenarioHints: simData ? `${scenarioHints ?? ''}\n\n${simData}` : scenarioHints,
 					defaultStartNodeName: defaultStartNode?.name,
+					triggerNodeNames: workflowEntity.nodes
+						.filter((node) => this.asTriggerNode(node))
+						.map((node) => node.name),
+					scenarioDescription,
 				}),
 		);
 
@@ -310,6 +558,7 @@ export class EvalExecutionService {
 		// A Manual Trigger is the exception: it emits one empty item (see buildTriggerPinData).
 		const triggerStart = this.triggerStartNode(workflowEntity, hints);
 		if (
+			!caller.givesTrigger &&
 			triggerStart &&
 			triggerStart.type !== MANUAL_TRIGGER_NODE_TYPE &&
 			lacksTriggerContent(hints)
@@ -318,6 +567,9 @@ export class EvalExecutionService {
 				`FRAMEWORK ISSUE: Phase 1 produced no trigger content for start node "${triggerStart.name}" (${hints.warnings.join('; ') || 'no details'}); the scenario cannot run without a trigger event`,
 			);
 		}
+
+		// The mock's answers and the Data Table rows read the data itself too, not only the story.
+		if (simData) hints.globalContext = `${hints.globalContext}\n\n${simData}`;
 
 		if (!hints.globalContext && nodeNames.length > 0) {
 			this.logger.warn(
@@ -504,26 +756,25 @@ export class EvalExecutionService {
 		}
 	}
 
-	// ── Phase 2: Mock execution ────────────────────────────────────────────
+	/** Retries transient lookup misses from concurrent eval runs. */
+	private async findWorkflowToRun(workflowId: string, user: User) {
+		let workflowEntity = await this.workflowFinderService.findWorkflowForUser(workflowId, user, [
+			'workflow:execute',
+		]);
+		if (!workflowEntity) {
+			for (const delayMs of [200, 500, 1000]) {
+				await sleep(delayMs);
+				workflowEntity = await this.workflowFinderService.findWorkflowForUser(workflowId, user, [
+					'workflow:execute',
+				]);
+				if (workflowEntity) break;
+			}
+		}
+		return workflowEntity;
+	}
 
-	private async execute(
-		workflowEntity: IWorkflowBase,
-		user: User,
-		hints: MockHints,
-		timings: EvalTimings,
-		scenarioHints?: string,
-		interceptionEnabled = false,
-		vendorLlmRouting?: VendorLlmRouting,
-		/** Caller's budget; unbounded when omitted. See awaitRunWithinBudget. */
-		budget?: RunBudget,
-	): Promise<InstanceAiEvalExecutionResult> {
-		// Null-prototype map: node names are the keys here and come from workflow
-		// input, so a reserved name (`__proto__`, `constructor`, ...) must land as an
-		// own key instead of resolving up the prototype chain. Without this, the
-		// `nodeResults[name] ??= {}` + nested-write sinks below would assign onto
-		// `Object.prototype`.
-		const nodeResults: Record<string, InstanceAiEvalNodeResult> = Object.create(null);
-
+	/** Parameter fixes every eval run needs, mock or simulated. */
+	private prepareNodesForRun(workflowEntity: IWorkflowBase): void {
 		// Fill setup-pending resource locators BEFORE the first normalization pass:
 		// Workflow construction runs getNodeParameters(returnNoneDisplayed=false),
 		// which STRIPS params whose displayOptions depend on a selected resource
@@ -540,16 +791,89 @@ export class EvalExecutionService {
 		// Time-based Wait nodes park the execution until a future timestamp
 		// (specificTime) or sleep away the scenario budget (timeInterval), so
 		// downstream nodes never run inside the eval window even when the built
-		// workflow is correct. Zero them — execution order and branch structure
-		// stay observable, and the verifier still sees the builder's original
-		// wait config in the workflow JSON. Webhook/form-resume waits are left
-		// untouched (they model an external event, not the passage of time).
-		for (const node of workflowEntity.nodes) {
-			if (node.disabled || node.type !== 'n8n-nodes-base.wait') continue;
-			const resume = node.parameters?.resume;
-			if (resume === 'webhook' || resume === 'form') continue;
-			node.parameters = { ...node.parameters, resume: 'timeInterval', amount: 0, unit: 'seconds' };
+		// workflow is correct. The verifier still sees the builder's original
+		// wait config in the workflow JSON.
+		workflowEntity.nodes = skipTimeBasedWaits(workflowEntity.nodes).nodes;
+	}
+
+	// ── Simulated services: the start node ─────────────────────────────────
+
+	/** The caller's items for the start node; files declared in them get real bytes. */
+	private writtenStartItems(
+		startNode: INode,
+		workflowEntity: IWorkflowBase,
+		items: Array<Record<string, unknown>>,
+	): INodeExecutionData[] {
+		const binaryRequirement = detectBinaryDependencies(workflowEntity);
+		return items.flatMap(
+			(item) => this.buildTriggerPinData(startNode, item, binaryRequirement)[startNode.name] ?? [],
+		);
+	}
+
+	/**
+	 * Runs a polling trigger's poll against the simulated service, as an active workflow
+	 * polls from where its static data says, so the start node's items are the ones the
+	 * real node emits for the seeded data, ids included. An empty poll means the trigger
+	 * emitted nothing. An error the poll itself throws is a {@link SimPollError}.
+	 */
+	private async pollStartNode(
+		workflow: Workflow,
+		workflowEntity: IWorkflowBase,
+		startNode: INode,
+		user: User,
+		guard: NodeRequestGuard,
+	): Promise<INodeExecutionData[]> {
+		const nodeType = this.nodeTypes.getByNameAndVersion(startNode.type, startNode.typeVersion);
+		if (!nodeType.poll) {
+			throw new OperationalError(`FRAMEWORK ISSUE: start node "${startNode.name}" does not poll`);
 		}
+		const additionalData = await getBase({
+			userId: user.id,
+			workflowId: workflowEntity.id,
+			workflowSettings: workflowEntity.settings,
+		});
+		additionalData.nodeRequestGuard = guard;
+		try {
+			const polled = await nodeType.poll.call(
+				new PollContext(workflow, startNode, additionalData, 'trigger', 'activate'),
+			);
+			return polled?.[0] ?? [];
+		} catch (error) {
+			throw new SimPollError(error);
+		}
+	}
+
+	// ── Phase 2: Mock execution ────────────────────────────────────────────
+
+	private async execute(
+		workflowEntity: IWorkflowBase,
+		user: User,
+		hints: MockHints,
+		timings: EvalTimings,
+		scenarioHints?: string,
+		interceptionEnabled = false,
+		vendorLlmRouting?: VendorLlmRouting,
+		/** Caller's budget; unbounded when omitted. See awaitRunWithinBudget. */
+		budget?: RunBudget,
+		/** What the caller gives in place of what the run would work out itself. */
+		caller: {
+			sim?: SimRun;
+			startNodeName?: string;
+			triggerItems?: Array<Record<string, unknown>>;
+			pollState?: Record<string, unknown>;
+		} = {},
+	): Promise<InstanceAiEvalExecutionResult> {
+		const { sim } = caller;
+		// Null-prototype map: node names are the keys here and come from workflow
+		// input, so a reserved name (`__proto__`, `constructor`, ...) must land as an
+		// own key instead of resolving up the prototype chain. Without this, the
+		// `nodeResults[name] ??= {}` + nested-write sinks below would assign onto
+		// `Object.prototype`.
+		const nodeResults: Record<string, InstanceAiEvalNodeResult> = Object.create(null);
+
+		this.prepareNodesForRun(workflowEntity);
+		// A polling start node polls again from where its first poll (`poll-with-sim`) stopped.
+		if (isDataObject(caller.pollState)) workflowEntity.staticData = caller.pollState;
 
 		const workflow = this.buildWorkflow(workflowEntity);
 		// Multi-trigger workflows: Phase 1 picks the trigger the scenario targets
@@ -557,7 +881,22 @@ export class EvalExecutionService {
 		const hintedStart = hints.startNodeName
 			? this.asTriggerNode(workflow.nodes[hints.startNodeName])
 			: undefined;
-		const startNode = hintedStart ?? this.findStartNode(workflow);
+		const namedStart = caller.startNodeName ? workflow.nodes[caller.startNodeName] : undefined;
+		const callerStart =
+			this.asTriggerNode(namedStart) ??
+			(namedStart && this.findStartNode(workflow)?.name === namedStart.name
+				? namedStart
+				: undefined);
+		if (caller.startNodeName && !callerStart) {
+			return this.errorResult(
+				randomUUID(),
+				`FRAMEWORK ISSUE: "${caller.startNodeName}" is not a start node of the workflow`,
+			);
+		}
+		const startNode = callerStart ?? hintedStart ?? this.findStartNode(workflow);
+		this.logger.debug(
+			`[EvalMock] Start node: "${startNode?.name}" (Phase 1 named "${hints.startNodeName ?? 'none'}")`,
+		);
 
 		if (!startNode) {
 			return this.errorResult(randomUUID(), 'No trigger or start node found in the workflow');
@@ -571,6 +910,8 @@ export class EvalExecutionService {
 			nodeHints: hints.nodeHints,
 			pinnedOutputs: summarizePinnedOutputs(hints.bypassPinData),
 			signal: mockAbort.signal,
+			// A file the mock gives may go to a simulated service, which holds small files only.
+			...(sim ? { largestBinary: 'medium' as const } : {}),
 		});
 
 		const runMockNodeNames = new Set(identifyNodesForRunMock(workflowEntity).map((n) => n.name));
@@ -593,12 +934,40 @@ export class EvalExecutionService {
 		});
 
 		const binaryRequirement = detectBinaryDependencies(workflowEntity);
-		const triggerPinData = this.buildTriggerPinData(
-			startNode,
-			hints.triggerContent,
-			binaryRequirement,
-			hints.triggerEmitsNoItems,
-		);
+		let triggerPinData: IPinData;
+		if (sim && caller.pollState) {
+			// The trigger polls the simulated service, so its items are the ones the real node
+			// emits for the seeded data, ids included.
+			const startTime = Date.now();
+			let polled: INodeExecutionData[];
+			try {
+				polled = await this.pollStartNode(workflow, workflowEntity, startNode, user, sim.guard);
+			} catch (error) {
+				return this.buildPartialFailureResult(randomUUID(), error, nodeResults, hints, undefined);
+			} finally {
+				// The poll's requests happen before the run: its window belongs to the trigger.
+				this.markNodeAsPinned(startNode.name, nodeResults);
+				nodeResults[startNode.name].runTimes = [
+					{ startTime, executionTime: Date.now() - startTime },
+				];
+			}
+			hints.triggerContent = polled[0]?.json ?? {};
+			hints.triggerEmitsNoItems = polled.length === 0;
+			triggerPinData = { [startNode.name]: polled };
+		} else if (caller.triggerItems) {
+			hints.triggerContent = caller.triggerItems[0] ?? {};
+			hints.triggerEmitsNoItems = caller.triggerItems.length === 0;
+			triggerPinData = {
+				[startNode.name]: this.writtenStartItems(startNode, workflowEntity, caller.triggerItems),
+			};
+		} else {
+			triggerPinData = this.buildTriggerPinData(
+				startNode,
+				hints.triggerContent,
+				binaryRequirement,
+				hints.triggerEmitsNoItems,
+			);
+		}
 		const pinData: IPinData = { ...triggerPinData, ...hints.bypassPinData };
 		const pinDataNodeNames = Object.keys(pinData);
 
@@ -683,11 +1052,17 @@ export class EvalExecutionService {
 					);
 					credentialsHelper = runCredentialsHelper;
 					additionalData.credentialsHelper = runCredentialsHelper;
-					additionalData.evalLlmMockHandler = this.createInterceptingHandler(
-						mockHandler,
-						nodeResults,
-						timings,
-					);
+					const answerWithMock = this.createInterceptingHandler(mockHandler, nodeResults, timings);
+					// Asked before credential auth. A request to a simulated service that has data in
+					// this run passes on: it gets its credential, and the guard sends it into the
+					// run's tenant.
+					additionalData.evalLlmMockHandler = sim
+						? async (requestOptions, node) =>
+								isSimRequest(requestOptions, sim.hosts) && !sim.mockNodes.has(node.name)
+									? undefined
+									: await answerWithMock(requestOptions, node)
+						: answerWithMock;
+					if (sim) additionalData.nodeRequestGuard = sim.guard;
 					additionalData.evalNodeMockHandler = async (context) => {
 						const nodeName = context.getNode().name;
 						if (!runMockNodeNames.has(nodeName)) return undefined;
@@ -715,6 +1090,7 @@ export class EvalExecutionService {
 			dbExecutionId = await this.workflowRunner.run(runData);
 			const runResult = await this.awaitRunWithinBudget(dbExecutionId, budget);
 
+			this.reportRefusedHosts(sim, hints);
 			if (!runResult) {
 				return this.buildPartialFailureResult(
 					dbExecutionId,
@@ -733,6 +1109,7 @@ export class EvalExecutionService {
 				credentialsHelper,
 			);
 		} catch (error: unknown) {
+			this.reportRefusedHosts(sim, hints);
 			return this.buildPartialFailureResult(
 				dbExecutionId ?? randomUUID(),
 				error,
@@ -755,6 +1132,18 @@ export class EvalExecutionService {
 			await this.blankPersistedStaticData(workflowEntity.id);
 			await this.clearDeduplicationState(workflowEntity.id);
 			timings.summary(this.logger);
+		}
+	}
+
+	/** A request that got past the LLM mock and was not for a simulated service: the run did not measure the workflow. */
+	private reportRefusedHosts(sim: SimRun | undefined, hints: MockHints): void {
+		for (const host of sim?.refusedHosts ?? []) {
+			hints.warnings.push(`SIM NOT COVERED: ${host} is not served by the simulated services`);
+		}
+		sim?.refusedHosts.clear();
+		// Reported once: the caller takes these fields off its list of empty setup fields.
+		for (const pick of sim?.setupPicks.splice(0) ?? []) {
+			hints.warnings.push(`${SETUP_FIELD_PICKED} ${pick} (the only option in the user's account)`);
 		}
 	}
 
@@ -866,9 +1255,8 @@ export class EvalExecutionService {
 	private asTriggerNode(node: INode | undefined): INode | undefined {
 		if (!node || node.disabled) return undefined;
 		const nodeType = this.nodeTypes.getByNameAndVersion(node.type, node.typeVersion);
-		if (!nodeType) return undefined;
-		const isTriggerCapable = 'trigger' in nodeType || 'poll' in nodeType || 'webhook' in nodeType;
-		return isTriggerCapable ? node : undefined;
+		// Not `'webhook' in nodeType`: Slack, Gmail, Wait and Form have one for send-and-wait.
+		return nodeType && isTriggerNode(nodeType.description) ? node : undefined;
 	}
 
 	private findWebhookNode(workflow: Workflow): INode | undefined {
@@ -1210,8 +1598,8 @@ export class EvalExecutionService {
 			globalContext: run.hints.globalContext,
 			logger: this.logger,
 		};
-		const mocks = (async (): Promise<CalledAgentMocks> => ({
-			mcpFetch: createMcpMockFetch({
+		const mocks = (async (): Promise<CalledAgentMocks> => {
+			const mcpFetch = createMcpMockFetch({
 				...mockContext,
 				servers: mcpServers.map(({ name, url, description }) => ({ name, url, description })),
 				knownToolsByServer: await resolveCanonicalMcpCatalogs(
@@ -1228,19 +1616,22 @@ export class EvalExecutionService {
 						requestBody: call.args,
 						mockResponse: call.result,
 					}),
-			}),
-			webSearch: createWebSearchMock({
-				...mockContext,
-				onSearch: (args, result) =>
-					record({
-						url: 'mock://web-search',
-						method: 'POST',
-						nodeType: 'web-search:fallback',
-						requestBody: args,
-						mockResponse: result,
-					}),
-			}),
-		}))();
+			});
+			return {
+				mcpFetch: () => mcpFetch,
+				webSearch: createWebSearchMock({
+					...mockContext,
+					onSearch: (args, result) =>
+						record({
+							url: 'mock://web-search',
+							method: 'POST',
+							nodeType: 'web-search:fallback',
+							requestBody: args,
+							mockResponse: result,
+						}),
+				}),
+			};
+		})();
 		run.mocks.set(key, mocks);
 		return await mocks;
 	}
@@ -1338,6 +1729,7 @@ export class EvalExecutionService {
 			interceptedRequests: [],
 			executionMode: 'pinned',
 			...(existing?.configIssues ? { configIssues: existing.configIssues } : {}),
+			...(existing?.runTimes ? { runTimes: existing.runTimes } : {}),
 		};
 	}
 
@@ -1484,6 +1876,13 @@ export class EvalExecutionService {
 			if (lastRun?.startTime) {
 				entry.startTime = lastRun.startTime;
 			}
+			entry.runTimes = [
+				...(entry.runTimes ?? []),
+				...nodeRuns
+					.slice(-100)
+					.filter((run) => typeof run?.startTime === 'number')
+					.map((run) => ({ startTime: run.startTime, executionTime: run.executionTime ?? 0 })),
+			];
 			if (lastRun?.data) {
 				// Preserve per-connection-type, per-output-port structure so verifiers can
 				// distinguish Filter/IF/Switch branches and AI sub-node outputs.

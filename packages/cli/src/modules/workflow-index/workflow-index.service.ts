@@ -63,8 +63,11 @@ export class WorkflowIndexService {
 				);
 				return;
 			}
-			// At activation time, the draft nodes are the published nodes.
-			await this.updateIndexForPublished(workflow, workflow.activeVersionId, workflow.nodes);
+			await this.updateIndexForPublished(
+				workflow,
+				workflow.activeVersionId,
+				workflow.activeVersion?.nodes ?? workflow.nodes,
+			);
 		});
 		this.eventService.on('workflow-deactivated', async ({ workflow, workflowId }) => {
 			if (workflow.activeVersionId !== null) return;
@@ -89,7 +92,7 @@ export class WorkflowIndexService {
 				);
 
 				const unpublishedWorkflowIds =
-					await this.dependencyRepository.findUnpublishedWorkflowIdsWithPublishedDependencies();
+					await this.dependencyRepository.findUnpublishedWorkflowIdsWithPublishedDependencies({});
 				for (const workflowId of unpublishedWorkflowIds) {
 					await this.removePublishedDependenciesForWorkflow(workflowId);
 				}
@@ -190,7 +193,7 @@ export class WorkflowIndexService {
 				attributes: this.tracing.pickWorkflowAttributes({ id: workflowId }),
 			},
 			async (span) => {
-				await this.dependencyRepository.removeDependenciesForWorkflow(workflowId);
+				await this.dependencyRepository.removeDependenciesForWorkflow(workflowId, {});
 				span.setStatus({ code: SpanStatus.ok });
 			},
 		);
@@ -198,7 +201,10 @@ export class WorkflowIndexService {
 
 	async removePublishedDependenciesForWorkflow(workflowId: string) {
 		try {
-			await this.dependencyRepository.removePublishedDependenciesForUnpublishedWorkflow(workflowId);
+			await this.dependencyRepository.removePublishedDependenciesForUnpublishedWorkflow(
+				workflowId,
+				{},
+			);
 		} catch (e) {
 			const error = ensureError(e);
 			this.logger.error(
@@ -266,6 +272,7 @@ export class WorkflowIndexService {
 					updated = await this.dependencyRepository.updateDependenciesForWorkflow(
 						workflowId,
 						dependencyUpdates,
+						{},
 					);
 				} catch (e) {
 					const error = ensureError(e);
@@ -409,9 +416,21 @@ export class WorkflowIndexService {
 		) {
 			return node.parameters['workflowId']['value'];
 		}
+		const workflowIdParam = node.parameters['workflowId'];
+		const workflowIdValueType =
+			workflowIdParam === null
+				? 'null'
+				: Array.isArray(workflowIdParam)
+					? 'array'
+					: typeof workflowIdParam;
 		this.errorReporter.warn(
 			`While indexing, could not determine called workflow ID from ${node.type} node ${node.id}`,
-			{ extra: node.parameters },
+			{
+				extra: {
+					nodeType: node.type,
+					workflowIdValueType,
+				},
+			},
 		);
 		return undefined;
 	}

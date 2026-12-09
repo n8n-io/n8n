@@ -57,10 +57,13 @@ describe('Agent package export scope', () => {
 			'export',
 			'import',
 			'read',
+			'list',
 			'create',
 			'update',
 			'publish',
 			'unpublish',
+			'delete',
+			'execute',
 		]);
 	});
 	it.each(
@@ -131,6 +134,13 @@ describe('custom role scope whitelists', () => {
 
 		expect(GLOBAL_CUSTOM_ROLE_SCOPES.has('user:create')).toBe(true);
 		expect(PROJECT_CUSTOM_ROLE_SCOPES.has('user:create')).toBe(false);
+
+		// A project role acts only in its project. Setup and custom instance roles get no promotion scopes.
+		expect(PROJECT_CUSTOM_ROLE_SCOPES.has('promotions:apply')).toBe(true);
+		expect(PROJECT_CUSTOM_ROLE_SCOPES.has('promotions:manageEnvironments')).toBe(false);
+		expect(
+			[...GLOBAL_CUSTOM_ROLE_SCOPES].filter((scope) => scope.startsWith('promotions:')),
+		).toEqual([]);
 	});
 
 	it('includes coupled hidden scopes in the project whitelist', () => {
@@ -180,6 +190,11 @@ describe('custom role scope whitelists', () => {
 		// Every role can message Chat, so the scope is baseline rather than part of Manage.
 		expect(bundle).not.toContain('chatHub:message');
 		expect(BASELINE_INSTANCE_SCOPES).toContain('chatHub:message');
+	});
+
+	it('grants Migration Report access to every instance role, but not running migrations', () => {
+		expect(MANDATORY_INSTANCE_SCOPES).toContain('breakingChanges:list');
+		expect(GLOBAL_CUSTOM_ROLE_SCOPES).not.toContain('breakingChanges:migrate');
 	});
 
 	it('exposes n8n Assistant and n8n Agent scopes as their own use/manage options', () => {
@@ -426,6 +441,7 @@ describe('mandatory instance options', () => {
 describe('baseline instance scopes', () => {
 	it('lists the read scopes Member holds that have no option of their own', () => {
 		expect([...BASELINE_INSTANCE_SCOPES].sort()).toEqual([
+			'breakingChanges:list',
 			'chatHub:message',
 			'credentialResolver:list',
 			'dataTable:list',

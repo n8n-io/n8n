@@ -1,6 +1,4 @@
 import type { Response } from 'express';
-import { CredentialDescriptionsService } from '@/credentials/credential-descriptions.service';
-import type { PostHogClient } from '@/posthog';
 import type { MockInstance } from 'vitest';
 vi.mock('@/generic-helpers', () => ({
 	validateEntity: vi.fn(),
@@ -45,8 +43,6 @@ describe('CredentialsController', () => {
 
 	// Mock the credentialsRepository with a working create method
 	const credentialsRepository = mock<CredentialsRepository>();
-	const postHogClient = mock<PostHogClient>();
-	const credentialDescriptions = new CredentialDescriptionsService(postHogClient);
 
 	// real CredentialsService instance with mocked dependencies
 	const credentialsService = new CredentialsService(
@@ -74,8 +70,8 @@ describe('CredentialsController', () => {
 		mock(), // eventService
 		mock(), // transactionRunner
 		mock(), // policyEnforcementService
-		credentialDescriptions,
 		mock(), // credentialsPermissionChecker
+		mock(), // credentialRestrictions
 	);
 
 	// Spy on methods that need to be mocked in tests
@@ -107,7 +103,6 @@ describe('CredentialsController', () => {
 		credentialsFinderService,
 		mock(), // connectionStatusProxy
 		credentialsOverwrites,
-		credentialDescriptions,
 	);
 
 	let req: AuthenticatedRequest;
@@ -118,7 +113,6 @@ describe('CredentialsController', () => {
 
 	beforeEach(() => {
 		vi.resetAllMocks();
-		postHogClient.getFeatureFlagForInstance.mockResolvedValue(true);
 		decryptSpy = vi.spyOn(credentialsService, 'decrypt');
 		createEncryptedDataSpy = vi.spyOn(credentialsService, 'createEncryptedData');
 		prepareUpdateDataSpy = vi.spyOn(credentialsService, 'prepareUpdateData');
@@ -292,6 +286,19 @@ describe('CredentialsController', () => {
 				chunkCount: 1,
 				publicApi: false,
 			});
+		});
+
+		it('passes the request for restrictions to the service', async () => {
+			const getMany = vi.spyOn(credentialsService, 'getMany').mockResolvedValue([]);
+
+			await credentialsController.getMany(requestFor(), res, {
+				includeRestrictions: true,
+			} as CredentialsGetManyRequestQuery);
+
+			expect(getMany).toHaveBeenCalledWith(
+				req.user,
+				expect.objectContaining({ includeRestrictions: true }),
+			);
 		});
 
 		it('should split the ids into chunks of 100 and record every id', async () => {

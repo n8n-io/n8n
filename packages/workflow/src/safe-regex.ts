@@ -1,3 +1,4 @@
+import { OperationalError } from './errors';
 import * as LoggerProxy from './logger-proxy';
 
 const REGEX_TIMEOUT_MS = 250;
@@ -86,6 +87,22 @@ function loadNodeVm(): VmModule | undefined {
 	}
 }
 
+/** Returns the CPU time of this thread in milliseconds. */
+function threadCpuTime(): number | undefined {
+	const processValue = Reflect.get(globalThis, 'process');
+	if (typeof processValue !== 'object' || processValue === null) return undefined;
+
+	const threadCpuUsage: unknown = Reflect.get(processValue, 'threadCpuUsage');
+	if (typeof threadCpuUsage !== 'function') return undefined;
+
+	const usage: unknown = Reflect.apply(threadCpuUsage, processValue, []);
+	const user: unknown = Reflect.get(Object(usage), 'user');
+	const system: unknown = Reflect.get(Object(usage), 'system');
+	return typeof user === 'number' && typeof system === 'number'
+		? (user + system) / 1000
+		: undefined;
+}
+
 function isTimeout(error: unknown): boolean {
 	return (
 		typeof error === 'object' &&
@@ -129,14 +146,38 @@ function nodeVmEngine(vm: VmModule): RegexEngine {
 		split: new vm.Script('result = input.split(new RegExp(pattern, flags))'),
 	};
 
-	function run<T>(script: VmScript): T {
+	function timedOut(script: VmScript, timeout: number): boolean {
 		try {
-			script.runInContext(vmContext, { timeout: REGEX_TIMEOUT_MS });
-			return context.result as T;
+			script.runInContext(vmContext, { timeout });
+			return false;
 		} catch (error) {
-			if (isTimeout(error)) throw new Error(REGEX_TIMEOUT_ERROR_MESSAGE);
+			if (isTimeout(error)) return true;
 			throw error;
 		}
+	}
+
+	function run<T>(script: VmScript): T {
+		const cpuAtStart = threadCpuTime();
+		if (!timedOut(script, REGEX_TIMEOUT_MS)) return context.result as T;
+
+		// The vm timeout counts wall-clock time, so a paused process (e.g. CPU throttling) can time
+		// out a cheap regex. If this thread used under half the budget, retry with the rest of it.
+		const cpuAtTimeout = threadCpuTime();
+		if (cpuAtStart !== undefined && cpuAtTimeout !== undefined) {
+			const cpuMs = cpuAtTimeout - cpuAtStart;
+			// On Windows, libuv wraps thread CPU time every 24 hours, so cpuMs can be negative
+			if (cpuMs >= 0 && cpuMs < REGEX_TIMEOUT_MS / 2) {
+				LoggerProxy.warn(
+					'Retrying a regular expression that timed out while the process was paused',
+					{
+						cpuMs: Math.round(cpuMs),
+					},
+				);
+				if (!timedOut(script, Math.floor(REGEX_TIMEOUT_MS - cpuMs))) return context.result as T;
+			}
+		}
+
+		throw new OperationalError(REGEX_TIMEOUT_ERROR_MESSAGE);
 	}
 
 	return {

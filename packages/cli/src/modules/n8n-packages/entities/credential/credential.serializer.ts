@@ -13,7 +13,7 @@ type CredentialPackageKeyHandling = {
 	createdAt: 'exclude';
 	updatedAt: 'exclude';
 	name: 'copy';
-	description: 'exclude';
+	description: 'copy';
 	data: 'transform';
 	type: 'copy';
 	shared: 'exclude';
@@ -36,15 +36,32 @@ const serializePayload = definePackageSerializationPayload<
 export class CredentialSerializer {
 	serialize(
 		credential: CredentialsEntity,
-		{ data, dataIsComplete }: { data?: SerializedCredentialData; dataIsComplete?: boolean } = {},
+		{
+			data,
+			omittedFields,
+			dataIsComplete,
+		}: {
+			data?: SerializedCredentialData;
+			/** Names of the fields that stay on the source. The data is complete when it is empty. */
+			omittedFields?: string[];
+			/** Only for `expression-values-only`, which writes no `omittedFields`. */
+			dataIsComplete?: boolean;
+		} = {},
 	): SerializedCredential {
 		return serializedCredentialSchema.parse(
 			serializePayload({
 				id: credential.id,
 				name: credential.name,
 				type: credential.type,
+				// An empty description exports as `null`.
+				description: credential.description ?? null,
 				...(data !== undefined ? { data } : {}),
-				...(dataIsComplete !== undefined ? { dataIsComplete } : {}),
+				...(omittedFields?.length ? { omittedFields } : {}),
+				...(data !== undefined && omittedFields !== undefined
+					? { dataIsComplete: omittedFields.length === 0 }
+					: dataIsComplete !== undefined
+						? { dataIsComplete }
+						: {}),
 			}),
 		);
 	}

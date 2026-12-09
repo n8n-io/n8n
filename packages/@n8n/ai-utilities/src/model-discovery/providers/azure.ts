@@ -1,6 +1,6 @@
-import { UserError } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 
-import { byName } from '../request';
+import { assertHeaderByteStrings, byName } from '../request';
 import type { ProviderModel } from '../types';
 
 /**
@@ -96,6 +96,7 @@ export async function listAzureOpenAiModels(
 	const base = options.baseURL.replace(/\/+$/, '');
 	const url = `${base}/api/projects/${encodeURIComponent(options.project)}/deployments?api-version=${apiVersion}`;
 
+	assertHeaderByteStrings(options.headers);
 	const response = await fetchFn(url, { method: 'GET', headers: options.headers });
 
 	if (!response.ok) {

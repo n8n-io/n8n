@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
-import { N8nButton, N8nCopyInput, N8nIcon, N8nLink, N8nStepper, N8nText } from '@n8n/design-system';
+import {
+	N8nSpinner,
+	N8nButton,
+	N8nCopyInput,
+	N8nIcon,
+	N8nLink,
+	N8nStepper,
+	N8nText,
+} from '@n8n/design-system';
 import {
 	resolveWhatsAppSettings,
 	type AgentJsonConfig,
@@ -85,6 +93,8 @@ const WEBHOOK_POLL_MS = 3 * TIME.SECOND;
 const verifyToken = shallowRef('');
 
 const webhookVerified = ref(false);
+// The handshake arrived, but from a Meta app other than the credential's.
+const webhookAppMismatch = ref(false);
 let pollTimer: ReturnType<typeof setTimeout> | undefined;
 let unmounted = false;
 // Set when the status check found no saved agent. Picking a credential saves it.
@@ -148,6 +158,9 @@ type CredentialCheckFailure = Extract<CredentialCheckResult, { status: 'failed' 
 const CHECK_FAILURE_REASON = {
 	incomplete: 'incomplete',
 	temporaryToken: 'temporary_token',
+	employeeSystemUser: 'employee_system_user',
+	missingPermissions: 'missing_permissions',
+	insufficientAccess: 'insufficient_access',
 	mismatch: 'mismatch',
 	unreachable: 'unreachable',
 	notFound: 'not_found',
@@ -252,9 +265,11 @@ async function pollWebhookStatus(run: number) {
 			rootStore.restApiContext,
 			props.projectId,
 			props.agentId,
+			credentialId.value || undefined,
 		);
 		if (isWebhookRunStale(run)) return;
-		webhookVerified.value = status.verified;
+		webhookAppMismatch.value = status.appMismatch === true;
+		webhookVerified.value = status.verified && !webhookAppMismatch.value;
 	} catch (error) {
 		if (isWebhookRunStale(run)) return;
 		if (isAgentMissing(error)) {
@@ -320,17 +335,29 @@ function restartWebhookCheck() {
 	clearTimeout(pollTimer);
 	waitingForAgent = false;
 	webhookVerified.value = false;
+	webhookAppMismatch.value = false;
 	void resetThenPollWebhookStatus(++webhookRun);
 }
 
 // Another credential can belong to another Meta app, and the handshake from the
 // previous app says nothing about the new one.
 let previousCredentialId = credentialId.value;
+let credentialCleared = false;
 watch(credentialId, (id) => {
-	if (!id) return;
+	if (!id) {
+		// Drop the old credential's result. The new run also makes any poll in flight stale.
+		clearTimeout(pollTimer);
+		webhookRun++;
+		webhookVerified.value = false;
+		webhookAppMismatch.value = false;
+		credentialCleared = props.mode === 'setup' && !!previousCredentialId;
+		return;
+	}
 	const previous = previousCredentialId;
 	previousCredentialId = id;
-	if (props.mode === 'setup' && previous && previous !== id) restartWebhookCheck();
+	const restart = credentialCleared || (!!previous && previous !== id);
+	credentialCleared = false;
+	if (props.mode === 'setup' && restart) restartWebhookCheck();
 });
 
 onMounted(() => {
@@ -579,12 +606,20 @@ defineExpose({ credentialId, currentSettings, validationError: null, afterSave }
 							{{ i18n.baseText('agents.channels.whatsapp.setup.verify.verified') }}
 						</N8nText>
 						<N8nText
+							v-else-if="webhookAppMismatch"
+							size="small"
+							:class="$style.error"
+							data-testid="whatsapp-webhook-app-mismatch"
+						>
+							{{ i18n.baseText('agents.channels.whatsapp.setup.verify.failed.appMismatch') }}
+						</N8nText>
+						<N8nText
 							v-else-if="credentialId"
 							size="small"
 							:class="[$style.hint, $style.verified]"
 							data-testid="whatsapp-webhook-waiting"
 						>
-							<N8nIcon icon="loader-circle" size="small" spin />
+							<N8nSpinner type="dots" size="small" />
 							{{ i18n.baseText('agents.channels.whatsapp.setup.verify.waiting') }}
 						</N8nText>
 					</div>

@@ -412,6 +412,32 @@ describe('POST /workflows', () => {
 		expect(historyVersion!.nodes).toEqual(payload.nodes);
 	});
 
+	test('should store the engine in the first workflow history version', async () => {
+		const payload = {
+			name: 'testing engine',
+			nodes: [
+				{
+					id: 'uuid-1234',
+					parameters: {},
+					name: 'Start',
+					type: 'n8n-nodes-base.manualTrigger',
+					typeVersion: 1,
+					position: [240, 300],
+				},
+			],
+			connections: {},
+			settings: { engineType: 'v2', availableInMCP: true },
+		};
+
+		const response = await authOwnerAgent.post('/workflows').send(payload);
+
+		expect(response.statusCode).toBe(200);
+		const historyVersion = await workflowHistoryRepository.findOneOrFail({
+			where: { workflowId: response.body.data.id },
+		});
+		expect(historyVersion.settings).toEqual({ engineType: 'v2' });
+	});
+
 	test('should set autosaved: true in workflow history when autosaved parameter is sent', async () => {
 		const payload = {
 			name: 'testing autosave',
@@ -1692,6 +1718,27 @@ describe('GET /workflows', () => {
 			expect(response.body).toEqual({
 				count: 1,
 				data: [objectContaining({ id: workflow1.id })],
+			});
+		});
+
+		test('should leave out workflows from the personal projects of other users', async () => {
+			const ownWorkflow = await createWorkflow({ name: 'Own' }, owner);
+			const teamProject = await createTeamProject('Team', member);
+			await createWorkflow({ name: 'Team' }, teamProject);
+			await createWorkflow({ name: 'Member' }, member);
+			const sharedWorkflow = await createWorkflow({ name: 'Shared' }, anotherMember);
+			await shareWorkflowWithUsers(sharedWorkflow, [owner]);
+
+			const response = await authOwnerAgent
+				.get('/workflows')
+				.query('filter={ "excludePersonalProjectsOfOthers": true }')
+				.query('sortBy=name:asc')
+				.query('take=1')
+				.expect(200);
+
+			expect(response.body).toEqual({
+				count: 2,
+				data: [objectContaining({ id: ownWorkflow.id })],
 			});
 		});
 
@@ -3427,9 +3474,9 @@ describe('PATCH /workflows/:workflowId', () => {
 				},
 				{
 					id: 'uuid-5678',
-					parameters: {},
-					name: 'Cron',
-					type: 'n8n-nodes-base.cron',
+					parameters: utils.SCHEDULE_TRIGGER_PARAMETERS,
+					name: 'Schedule Trigger',
+					type: 'n8n-nodes-base.scheduleTrigger',
 					typeVersion: 1,
 					position: [400, 300],
 				},
@@ -3612,9 +3659,9 @@ describe('PATCH /workflows/:workflowId', () => {
 			nodes: [
 				{
 					id: 'uuid-5678',
-					parameters: {},
-					name: 'Cron',
-					type: 'n8n-nodes-base.cron',
+					parameters: utils.SCHEDULE_TRIGGER_PARAMETERS,
+					name: 'Schedule Trigger',
+					type: 'n8n-nodes-base.scheduleTrigger',
 					typeVersion: 1,
 					position: [400, 300],
 				},
@@ -3644,9 +3691,9 @@ describe('PATCH /workflows/:workflowId', () => {
 			nodes: [
 				{
 					id: 'uuid-5678',
-					parameters: {},
-					name: 'Cron',
-					type: 'n8n-nodes-base.cron',
+					parameters: utils.SCHEDULE_TRIGGER_PARAMETERS,
+					name: 'Schedule Trigger',
+					type: 'n8n-nodes-base.scheduleTrigger',
 					typeVersion: 1,
 					position: [400, 300],
 				},
@@ -3918,12 +3965,12 @@ describe('PATCH /workflows/:workflowId', () => {
 				timezone: 'America/New_York',
 			},
 		});
-
-		expect(response.statusCode).toBe(200);
+		expect(response.statusCode, JSON.stringify(response.body, null, 2)).toBe(200);
 
 		expect(activeWorkflowManagerLike.remove).toHaveBeenCalledWith(workflow.id);
 		expect(activeWorkflowManagerLike.add).toHaveBeenCalledWith(workflow.id, 'update', undefined, {
 			actor: expect.objectContaining({ kind: 'user' }),
+			publisherId: owner.id,
 		});
 	});
 
@@ -4439,6 +4486,7 @@ describe('POST /workflows/:workflowId/activate', () => {
 		expect(response.statusCode).toBe(200);
 		expect(activeWorkflowManagerLike.add).toBeCalledWith(workflow.id, 'activate', undefined, {
 			actor: expect.objectContaining({ kind: 'user' }),
+			publisherId: owner.id,
 		});
 
 		const { data } = response.body;
@@ -4576,6 +4624,7 @@ describe('POST /workflows/:workflowId/activate', () => {
 		expect(response.statusCode).toBe(200);
 		expect(activeWorkflowManagerLike.add).toBeCalledWith(workflow.id, 'activate', undefined, {
 			actor: expect.objectContaining({ kind: 'user' }),
+			publisherId: owner.id,
 		});
 
 		const { data } = response.body;
@@ -4599,6 +4648,7 @@ describe('POST /workflows/:workflowId/activate', () => {
 		expect(response.statusCode).toBe(200);
 		expect(activeWorkflowManagerLike.add).toBeCalledWith(workflow.id, 'activate', undefined, {
 			actor: expect.objectContaining({ kind: 'user' }),
+			publisherId: owner.id,
 		});
 
 		const { data } = response.body;
@@ -4625,6 +4675,7 @@ describe('POST /workflows/:workflowId/activate', () => {
 		expect(response.statusCode).toBe(200);
 		expect(activeWorkflowManagerLike.add).toBeCalledWith(workflow.id, 'activate', undefined, {
 			actor: expect.objectContaining({ kind: 'user' }),
+			publisherId: owner.id,
 		});
 
 		const { data } = response.body;
@@ -4752,6 +4803,7 @@ describe('POST /workflows/:workflowId/activate', () => {
 		expect(activeWorkflowManagerLike.remove).toBeCalledWith(workflow.id);
 		expect(activeWorkflowManagerLike.add).toBeCalledWith(workflow.id, 'update', undefined, {
 			actor: expect.objectContaining({ kind: 'user' }),
+			publisherId: owner.id,
 		});
 	});
 
@@ -4766,6 +4818,7 @@ describe('POST /workflows/:workflowId/activate', () => {
 		expect(activeWorkflowManagerLike.remove).not.toBeCalledWith(workflow.id);
 		expect(activeWorkflowManagerLike.add).toBeCalledWith(workflow.id, 'activate', undefined, {
 			actor: expect.objectContaining({ kind: 'user' }),
+			publisherId: owner.id,
 		});
 		expect(addRecordSpy).toBeCalledWith({
 			event: 'activated',
@@ -5342,6 +5395,29 @@ describe('POST /workflows/:workflowId/run', () => {
 			expect(executions.filter((e) => e.workflowId === dbWorkflow.id)).toHaveLength(0);
 		});
 
+		test('should run on the draft engine while the published version runs on v1', async () => {
+			const isActiveSpy = vi
+				.spyOn(Container.get(ModuleRegistry), 'isActive')
+				.mockImplementation((name) => name === 'engine-v2');
+			onTestFinished(() => isActiveSpy.mockRestore());
+			const dbWorkflow = await createV2Workflow();
+			const publishedVersion = await createWorkflowHistoryItem(dbWorkflow.id, {
+				nodes: dbWorkflow.nodes,
+				connections: dbWorkflow.connections,
+				settings: { engineType: 'v1' },
+			});
+			await setActiveVersion(dbWorkflow.id, publishedVersion.versionId);
+
+			const response = await authOwnerAgent
+				.post(`/workflows/${dbWorkflow.id}/run`)
+				.send({ triggerToStartFrom: { name: TRIGGER_NAME } });
+
+			expect(response.statusCode).toBe(200);
+			expect(startExecution).toHaveBeenCalledWith(
+				objectContaining({ workflowId: dbWorkflow.id, mode: 'manual' }),
+			);
+		});
+
 		test('should seed a pinned node and reuse the trigger run data for a partial execution', async () => {
 			const dbWorkflow = await createV2Workflow({ [SET_NAME]: [{ json: { pinned: true } }] });
 			const setNode = dbWorkflow.nodes.find((node) => node.name === SET_NAME);
@@ -5899,7 +5975,7 @@ describe('POST /workflows/:workflowId/unarchive', () => {
 				nodes: [
 					{
 						id: 'trigger-1',
-						parameters: {},
+						parameters: utils.SCHEDULE_TRIGGER_PARAMETERS,
 						name: 'Schedule Trigger',
 						type: 'n8n-nodes-base.scheduleTrigger',
 						typeVersion: 1,

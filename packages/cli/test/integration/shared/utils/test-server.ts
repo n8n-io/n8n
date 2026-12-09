@@ -1,4 +1,5 @@
 import { LicenseState, Logger, ModuleRegistry } from '@n8n/backend-common';
+import { PostHogClient } from '@n8n/backend-services';
 import { mockInstance, mockLogger, testModules, testDb } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
 import { isPerson, type APIRequest, type User } from '@n8n/db';
@@ -16,7 +17,6 @@ import { AUTH_COOKIE_NAME } from '@/constants';
 import { ControllerRegistry } from '@/controller.registry';
 import { License } from '@/license';
 import { rawBodyReader, bodyParser } from '@/middlewares';
-import { PostHogClient } from '@/posthog';
 import { Push } from '@/push';
 import { packagedModules } from '@/modules/modules.manifest';
 import { NodeTypes } from '@/node-types';
@@ -249,6 +249,7 @@ export const setupTestServer = ({
 
 					case 'ai-preferences':
 						await import('@/controllers/ai-preference.controller.js');
+						await import('@/controllers/ai-preference-settings.controller.js');
 						break;
 
 					case 'instance-ai':
@@ -432,6 +433,13 @@ export const setupTestServer = ({
 						await import('@/modules/mcp/mcp.module.js');
 						break;
 
+					case 'mcp-servers': {
+						// The manifest also registers the tool adapters that the module needs at init.
+						const { packagedModules } = await import('@/modules/modules.manifest.js');
+						await packagedModules['mcp-servers']?.();
+						break;
+					}
+
 					case 'module-settings':
 						await import('@/controllers/module-settings.controller.js');
 						break;
@@ -456,6 +464,10 @@ export const setupTestServer = ({
 						await import('@/modules/inbound-auth-core/trusted-source.controller.js');
 						break;
 
+					case 'service-accounts':
+						await import('@/modules/service-accounts/service-accounts.controller.js');
+						break;
+
 					case 'test-webhooks':
 						await import('@/webhooks/test-webhooks.controller.js');
 						break;
@@ -464,6 +476,10 @@ export const setupTestServer = ({
 						await import(
 							'@/modules/type-availability-policies/type-availability-policies.module.js'
 						);
+						break;
+
+					case 'execution-limits':
+						await import('@n8n/backend-module-execution-limits/module');
 						break;
 				}
 			}

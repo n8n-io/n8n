@@ -34,20 +34,19 @@ import type {
 	IExecuteFunctions,
 	IDataObject,
 	IDestinationNode,
-	IWorkflowDataProxyData,
 } from 'n8n-workflow';
 import {
-	UnexpectedError,
 	createRunExecutionData,
 	Expression,
 	NodeApiError,
 	NodeConnectionTypes,
 	NodeHelpers,
 	NodeOperationError,
-	UserError,
 	Workflow,
+	WorkflowDataProxy,
 	BINARY_MODE_COMBINED,
 } from 'n8n-workflow';
+import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import assert from 'node:assert';
 import type { MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -56,7 +55,6 @@ import * as Helpers from '@test/helpers';
 import { legacyWorkflowExecuteTests, v1WorkflowExecuteTests } from '@test/helpers/constants';
 
 import type { ExecutionLifecycleHooks } from '../execution-lifecycle-hooks';
-import { ExecuteContext } from '../node-execution-context';
 import { DirectedGraph } from '../partial-execution-utils';
 import * as partialExecutionUtils from '../partial-execution-utils';
 import { createNodeData, toITaskData } from '../partial-execution-utils/__tests__/helpers';
@@ -766,6 +764,23 @@ describe('WorkflowExecute', () => {
 		});
 	});
 
+	it('preserves binary data grants when it reconstructs a full execution', async () => {
+		const trigger = createNodeData({ name: 'trigger', type: 'n8n-nodes-base.manualTrigger' });
+		const workflow = new DirectedGraph()
+			.addNodes(trigger)
+			.toWorkflow({ name: '', active: false, nodeTypes });
+		const workflowExecute = new WorkflowExecute(
+			Helpers.WorkflowExecuteAdditionalData(createDeferredPromise<IRun>()),
+			'manual',
+			createRunExecutionData({ binaryDataAccess: ['binary-1'] }),
+		);
+		vi.spyOn(workflowExecute, 'processRunExecutionData').mockImplementationOnce(vi.fn());
+
+		await workflowExecute.run({ workflow, startNode: trigger });
+
+		expect(workflowExecute.getFullRunData(new Date()).data.binaryDataAccess).toEqual(['binary-1']);
+	});
+
 	describe('runPartialWorkflow2', () => {
 		//                Dirty         ►
 		// ┌───────┐1     ┌─────┐1     ┌─────┐
@@ -808,6 +823,59 @@ describe('WorkflowExecute', () => {
 			const fullRunData = workflowExecute.getFullRunData(new Date());
 			expect(fullRunData.data.resultData.runData).toHaveProperty(trigger.name);
 			expect(fullRunData.data.resultData.runData).not.toHaveProperty(node1.name);
+		});
+
+		test('records the trigger that the partial execution reuses', async () => {
+			const workflowExecute = new WorkflowExecute(
+				Helpers.WorkflowExecuteAdditionalData(createDeferredPromise<IRun>()),
+				'manual',
+			);
+			const trigger = createNodeData({ name: 'trigger', type: 'n8n-nodes-base.manualTrigger' });
+			const node1 = createNodeData({ name: 'node1' });
+			const workflow = new DirectedGraph()
+				.addNodes(trigger, node1)
+				.addConnections({ from: trigger, to: node1 })
+				.toWorkflow({ name: '', active: false, nodeTypes });
+			const runData: IRunData = {
+				[trigger.name]: [toITaskData([{ data: { name: trigger.name } }])],
+			};
+			vi.spyOn(workflowExecute, 'processRunExecutionData').mockImplementationOnce(vi.fn());
+
+			await workflowExecute.runPartialWorkflow2(workflow, runData, {}, [], {
+				nodeName: node1.name,
+				mode: 'inclusive',
+			});
+
+			expect(workflowExecute.getFullRunData(new Date()).data.startData?.triggerNodeType).toBe(
+				'n8n-nodes-base.manualTrigger',
+			);
+		});
+
+		it('preserves binary data grants when it reconstructs a partial execution', async () => {
+			const trigger = createNodeData({ name: 'trigger', type: 'n8n-nodes-base.manualTrigger' });
+			const destination = createNodeData({ name: 'destination' });
+			const workflow = new DirectedGraph()
+				.addNodes(trigger, destination)
+				.addConnections({ from: trigger, to: destination })
+				.toWorkflow({ name: '', active: false, nodeTypes });
+			const workflowExecute = new WorkflowExecute(
+				Helpers.WorkflowExecuteAdditionalData(createDeferredPromise<IRun>()),
+				'manual',
+				createRunExecutionData({ binaryDataAccess: ['binary-1'] }),
+			);
+			vi.spyOn(workflowExecute, 'processRunExecutionData').mockImplementationOnce(vi.fn());
+
+			await workflowExecute.runPartialWorkflow2(
+				workflow,
+				{ [trigger.name]: [toITaskData([{ data: { name: trigger.name } }])] },
+				{},
+				[],
+				{ nodeName: destination.name, mode: 'inclusive' },
+			);
+
+			expect(workflowExecute.getFullRunData(new Date()).data.binaryDataAccess).toEqual([
+				'binary-1',
+			]);
 		});
 
 		//
@@ -1738,6 +1806,46 @@ describe('WorkflowExecute', () => {
 			expect(nodeParamIssuesSpy).toHaveBeenCalled();
 		});
 
+		it('should name the node when checking its parameters throws', () => {
+			const workflow = new Workflow({
+				nodes: [startNode],
+				connections: {},
+				active: false,
+				nodeTypes,
+			});
+			const regexTimeout = new Error('Regular expression execution timed out');
+			nodeParamIssuesSpy.mockImplementation(() => {
+				throw regexTimeout;
+			});
+
+			expect(() =>
+				workflowExecute.checkReadyForExecution(workflow, { startNode: startNode.name }),
+			).toThrow(
+				expect.objectContaining({
+					message:
+						'Could not check the parameters of node "Start Node": Regular expression execution timed out',
+					cause: regexTimeout,
+					level: 'error',
+				}),
+			);
+		});
+
+		it('should keep the level of a warning-level error when checking parameters throws', () => {
+			const workflow = new Workflow({
+				nodes: [startNode],
+				connections: {},
+				active: false,
+				nodeTypes,
+			});
+			nodeParamIssuesSpy.mockImplementation(() => {
+				throw new OperationalError('Regular expression execution timed out');
+			});
+
+			expect(() =>
+				workflowExecute.checkReadyForExecution(workflow, { startNode: startNode.name }),
+			).toThrow(expect.objectContaining({ level: 'warning' }));
+		});
+
 		it('should check destination node when mode is inclusive', () => {
 			const trigger = mock<INode>({ name: 'trigger' });
 			const node1 = mock<INode>({ name: 'node1' });
@@ -2352,6 +2460,92 @@ describe('WorkflowExecute', () => {
 			]);
 		});
 
+		test('should store plain input data in the error item of a Code node', () => {
+			const codeNode: INode = { ...testNode, name: 'Code', type: 'n8n-nodes-base.code' };
+			const codeWorkflow = new Workflow({
+				id: 'test',
+				nodes: [codeNode],
+				connections: {},
+				active: false,
+				nodeTypes,
+			});
+			const inputItem = { json: { headers: { host: 'localhost' }, tags: ['a'] } };
+			const codeExecutionData = {
+				...executionData,
+				node: codeWorkflow.nodes.Code,
+				data: { main: [[inputItem]] },
+			};
+			workflowExecute = new WorkflowExecute(
+				mock<IWorkflowExecuteAdditionalData>({
+					webhookWaitingBaseUrl: 'http://localhost:5678/webhook-waiting',
+					formWaitingBaseUrl: 'http://localhost:5678/form-waiting',
+				}),
+				'manual',
+				createRunExecutionData({
+					resultData: {
+						runData: {
+							previousNode: [
+								{
+									data: { main: [[inputItem]] },
+									source: [],
+									startTime: 0,
+									executionIndex: 0,
+									executionTime: 0,
+								},
+							],
+						},
+					},
+				}),
+			);
+			const nodeSuccessData: INodeExecutionData[][] = [
+				[{ json: { error: 'Test error' }, pairedItem: { item: 0, input: 0 } }],
+			];
+
+			workflowExecute.handleNodeErrorOutput(codeWorkflow, codeExecutionData, nodeSuccessData, 0);
+
+			const [errorItem] = nodeSuccessData[1];
+			expect(structuredClone(errorItem)).toEqual({
+				json: { headers: { host: 'localhost' }, tags: ['a'], error: 'Test error' },
+				pairedItem: { item: 0, input: 0 },
+			});
+		});
+
+		test('should keep the input data of a node without proxies unchanged in the error item', () => {
+			const inputJson: IDataObject = JSON.parse('{"constructor":"a","prototype":"b","list":[1]}');
+			(inputJson.list as unknown[]).push(inputJson.list);
+			workflowExecute = new WorkflowExecute(
+				mock<IWorkflowExecuteAdditionalData>({
+					webhookWaitingBaseUrl: 'http://localhost:5678/webhook-waiting',
+					formWaitingBaseUrl: 'http://localhost:5678/form-waiting',
+				}),
+				'manual',
+				createRunExecutionData({
+					resultData: {
+						runData: {
+							previousNode: [
+								{
+									data: { main: [[{ json: inputJson }]] },
+									source: [],
+									startTime: 0,
+									executionIndex: 0,
+									executionTime: 0,
+								},
+							],
+						},
+					},
+				}),
+			);
+			const nodeSuccessData: INodeExecutionData[][] = [
+				[{ json: { error: 'Test error' }, pairedItem: { item: 0, input: 0 } }],
+			];
+
+			workflowExecute.handleNodeErrorOutput(workflow, executionData, nodeSuccessData, 0);
+
+			const [errorItem] = nodeSuccessData[1];
+			expect(Object.keys(errorItem.json)).toEqual(['constructor', 'prototype', 'list', 'error']);
+			expect(errorItem.json.list).toBe(inputJson.list);
+		});
+
 		test('should route an error item undecorated when its source points at a missing output', () => {
 			const mismatchedSource = {
 				...executionData,
@@ -2380,7 +2574,7 @@ describe('WorkflowExecute', () => {
 					throw new Error('paired item not found');
 				},
 			},
-			{ name: 'returns null', getPairedItem: () => null },
+			{ name: 'returns null', getPairedItem: () => null as unknown as INodeExecutionData },
 			{
 				name: 'returns undefined',
 				getPairedItem: () => undefined as unknown as INodeExecutionData,
@@ -2388,8 +2582,8 @@ describe('WorkflowExecute', () => {
 		])(
 			'should route an error item undecorated when the paired item lookup $name',
 			({ getPairedItem }) => {
-				vi.spyOn(ExecuteContext.prototype, 'getWorkflowDataProxy').mockReturnValue(
-					mock<IWorkflowDataProxyData>({ $getPairedItem: vi.fn(getPairedItem) }),
+				vi.spyOn(WorkflowDataProxy.prototype, 'resolvePairedItem').mockImplementation(
+					getPairedItem,
 				);
 				const nodeSuccessData: INodeExecutionData[][] = [
 					[{ json: { error: 'Test error' }, pairedItem: { item: 0, input: 0 } }],
@@ -2598,6 +2792,16 @@ describe('WorkflowExecute', () => {
 		}
 
 		const lastRun = (result: IRun) => result.data.resultData.runData[SUB_NODE].at(-1)!;
+
+		it('runs a waiting node again when the resume mode requires execution', async () => {
+			// The waiting node must execute again instead of passing its input through.
+			const { result } = await runResumedSubError(
+				{},
+				{ resumeError: undefined, resumeMode: 'reexecute' },
+			);
+			expect(result.status).toBe('success');
+			expect(lastRun(result).data?.main?.[0]?.[0]?.json).toEqual({ ran: true });
+		});
 
 		it('should halt the parent execution when onError = stopWorkflow', async () => {
 			const { result } = await runResumedSubError({ onError: 'stopWorkflow' });

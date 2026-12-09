@@ -65,6 +65,8 @@ describe('Community packages (Public API)', () => {
 
 	beforeEach(async () => {
 		vi.resetAllMocks();
+		// Most tests here assert the npm-based update check, which only runs when
+		// unverified packages are enabled - opt in instead of relying on the default.
 		communityPackagesConfig.unverifiedEnabled = true;
 		communityPackagesService.withLoadStatus.mockImplementation((packages) => packages);
 		communityNodeTypesService.findVetted.mockResolvedValue(mockedVettedPackage);
@@ -174,6 +176,19 @@ describe('Community packages (Public API)', () => {
 				expect.objectContaining({ doNotHandleError: true, cwd: expect.any(String) }),
 			);
 		});
+
+		it('should not run npm outdated when unverified packages are disabled', async () => {
+			communityPackagesConfig.unverifiedEnabled = false;
+			const pkg = mockPackage();
+			communityPackagesService.getAllInstalledPackages.mockResolvedValue([pkg]);
+			communityPackagesService.matchPackagesWithUpdates.mockReturnValue([pkg]);
+
+			const response = await testServer.publicApiAgentFor(owner).get('/community-packages');
+
+			expect(response.status).toBe(200);
+			expect(response.body).toHaveLength(1);
+			expect(mockedExecuteNpmCommand).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('POST /community-packages', () => {
@@ -258,6 +273,7 @@ describe('Community packages (Public API)', () => {
 				parsedNpmPackageName.packageName,
 				undefined,
 				undefined,
+				{ rejectCredentialTypeConflicts: true },
 			);
 		});
 
@@ -303,6 +319,7 @@ describe('Community packages (Public API)', () => {
 				parsedNpmPackageName.packageName,
 				undefined,
 				undefined,
+				{ rejectCredentialTypeConflicts: true },
 			);
 		});
 
@@ -324,6 +341,7 @@ describe('Community packages (Public API)', () => {
 				parsedNpmPackageName.packageName,
 				mockedVettedPackage.npmVersion,
 				mockedVettedPackage.checksum,
+				{ rejectCredentialTypeConflicts: true },
 			);
 		});
 
@@ -395,6 +413,7 @@ describe('Community packages (Public API)', () => {
 				pkg,
 				COMMUNITY_PACKAGE_VERSION.UPDATED,
 				undefined,
+				{ rejectCredentialTypeConflicts: true },
 			);
 		});
 
@@ -444,6 +463,7 @@ describe('Community packages (Public API)', () => {
 				pkg,
 				COMMUNITY_PACKAGE_VERSION.UPDATED,
 				mockedVettedPackage.checksum,
+				{ rejectCredentialTypeConflicts: true },
 			);
 		});
 

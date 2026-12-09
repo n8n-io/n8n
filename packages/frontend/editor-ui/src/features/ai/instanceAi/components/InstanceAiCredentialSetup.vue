@@ -29,6 +29,7 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
 import { useInstanceAiCredentialHelp } from '../composables/useInstanceAiCredentialHelp';
 import { useBrowserUseConnection } from '../composables/useBrowserUseConnection';
+import { useAssistantRuntime } from '../assistantRuntime';
 import { AI_GATEWAY_MANAGED_TAG, INSTANCE_AI_BROWSER_CREDENTIAL_SETUP_ENABLED } from '../constants';
 import ConfirmationFooter from './ConfirmationFooter.vue';
 
@@ -59,6 +60,7 @@ const emit = defineEmits<{
 const i18n = useI18n();
 const telemetry = useTelemetry();
 const rootStore = useRootStore();
+const runtime = useAssistantRuntime();
 const credentialsStore = useCredentialsStore();
 const uiStore = useUIStore();
 const { ensureConnected: ensureBrowserConnected } = useBrowserUseConnection();
@@ -82,6 +84,11 @@ const currentRequest = computed(() => props.credentialRequests[currentStepIndex.
 const showArrows = computed(() => totalSteps.value > 1);
 
 const isFinalize = computed(() => props.credentialFlow?.stage === 'finalize');
+
+/** Agents accept fewer credentials than workflows, for example no personal ones. */
+const isForAgent = computed(() =>
+	props.credentialRequests.some((request) => request.target === 'agent'),
+);
 
 // ---------------------------------------------------------------------------
 // State
@@ -315,6 +322,7 @@ onMounted(async () => {
 				? credentialsStore.fetchUsableCredentials({
 						projectId: props.projectId,
 						forAssistant: true,
+						...(isForAgent.value ? { forAgent: true } : {}),
 					})
 				: credentialsStore.fetchAllCredentials(),
 			credentialsStore.fetchCredentialTypes(false),
@@ -449,6 +457,8 @@ function openCreateCredential() {
 		undefined,
 		undefined,
 		{
+			// Agents drop dynamic credentials on save, so do not offer the option.
+			...(isForAgent.value ? { fixedCredentialsOnly: true } : {}),
 			closeOnSave: true,
 			credentialSetupHint: req.setupHint,
 			instanceAiCredentialHelp: instanceAiCredentialHelp.value,
@@ -531,6 +541,7 @@ function trackCredentialInput() {
 		provided_inputs: provided,
 		skipped_inputs: skipped,
 		num_tasks: props.credentialRequests.length,
+		runtime,
 	});
 }
 
@@ -713,6 +724,7 @@ async function handleSetupAutomatically() {
 								:suggested-credential-name="currentRequest.suggestedName"
 								standalone
 								for-assistant
+								:for-agent="isForAgent"
 								hide-issues
 								:instance-ai-credential-help="instanceAiCredentialHelp"
 								:skip-auto-select="

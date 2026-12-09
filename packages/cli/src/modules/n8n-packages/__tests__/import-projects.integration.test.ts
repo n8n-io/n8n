@@ -18,15 +18,18 @@ import {
 	WorkflowRepository,
 	WorkflowTagMappingRepository,
 } from '@n8n/db';
-import type { Project, User } from '@n8n/db';
+import type { OperationContext, Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
+import type { SecurityContext } from '@n8n/permissions';
 import { pickVariableForProject } from 'n8n-workflow';
+import { mock } from 'vitest-mock-extended';
 
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import { VariablesService } from '@/environments.ee/variables/variables.service.ee';
 import { ConflictError, ForbiddenError, UnprocessableRequestError } from '@n8n/errors';
 import type { RelayEventMap } from '@/events/maps/relay.event-map';
 import { createFolder } from '@test-integration/db/folders';
+import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createTag } from '@test-integration/db/tags';
 import { createMember, createOwner } from '@test-integration/db/users';
 import { createProjectVariable, createVariable } from '@test-integration/db/variables';
@@ -461,6 +464,44 @@ describe('project shell import', () => {
 			expect(await findWorkflow(packagedWorkflowId)).not.toBeNull();
 		});
 
+		// LIGO-1105
+		it('deletes archived workflows omitted from the package under hard-delete', async () => {
+			const archivedRoot = await createWorkflow(
+				{ name: 'Archived Root', isArchived: true },
+				project,
+			);
+			const archivedInFolder = await createWorkflow(
+				{ name: 'Archived In Folder', parentFolder: await findFolder('FA'), isArchived: true },
+				project,
+			);
+
+			const result = await reconcile('overwrite', 'hard-delete');
+
+			expect(result.removedWorkflows).toEqual(
+				expect.arrayContaining([
+					{
+						workflowId: archivedRoot.id,
+						name: 'Archived Root',
+						projectId: 'P1',
+						parentFolderId: null,
+						deletion: 'deleted',
+					},
+					{
+						workflowId: archivedInFolder.id,
+						name: 'Archived In Folder',
+						projectId: 'P1',
+						parentFolderId: 'FA',
+						deletion: 'deleted',
+					},
+				]),
+			);
+			expect(result.removedWorkflows).toHaveLength(2);
+			expect(await findWorkflow(archivedRoot.id)).toBeNull();
+			expect(await findWorkflow(archivedInFolder.id)).toBeNull();
+			expect(await findWorkflow(packagedWorkflowId)).not.toBeNull();
+			expect(await findFolder('FA')).not.toBeNull();
+		});
+
 		it('follows an explicit folder policy over the inherited one', async () => {
 			const stale = await createWorkflow({ name: 'Stale' }, project);
 
@@ -507,8 +548,8 @@ describe('project shell import', () => {
 
 			const result = await reconcile('overwrite', 'hard-delete');
 
-			// Pre-archived work is out of reconciliation's reach, so the folder holding it must
-			// survive too — deleting it would displace the archived workflow to the project root.
+			// Target-only folders are out of package-import reconciliation's reach, so the archived
+			// workflow stays and the folder holding it must survive too.
 			expect(result.removedWorkflows).toEqual([]);
 			expect(result.removedFolders).toEqual([]);
 			expect(await findFolder(shelved.id)).not.toBeNull();
@@ -913,7 +954,7 @@ describe('project shell import', () => {
 		]);
 	});
 
-	it('reuses the project and folder and updates the workflow on re-import', async () => {
+	it('reuses the project and folder and updates the workflow on re-import, but writes nothing for a role that cannot write the workflows', async () => {
 		const pkg = async () =>
 			await buildEntityPackageBuffer({
 				projects: [
@@ -939,6 +980,72 @@ describe('project shell import', () => {
 		expect(await Container.get(ProjectRepository).count({ where: { type: 'team' } })).toBe(1);
 		expect(await Container.get(FolderRepository).countBy({ id: 'FA' })).toBe(1);
 		expect(await Container.get(WorkflowRepository).countBy({ id: localId })).toBe(1);
+
+		// The role can create the new folder, but not the workflows. The import stops before the
+		// folder write that the role allows.
+		const member = await createMember();
+		const role = await createCustomRoleWithScopeSlugs(
+			[
+				'project:read',
+				'project:update',
+				'workflow:read',
+				'workflow:import',
+				'folder:read',
+				'folder:create',
+			],
+			{ roleType: 'project' },
+		);
+		await linkUserToProject(member, (await findProject('P1'))!, role.slug);
+		const before = await findWorkflow(localId);
+		const changed = await buildEntityPackageBuffer({
+			projects: [
+				{ target: 'projects/brie', project: serializedProject({ id: 'P1', name: 'brie' }) },
+			],
+			folders: [
+				{ target: 'projects/brie/folders/a', folder: serializedFolder({ id: 'FA', name: 'a' }) },
+				{ target: 'projects/brie/folders/b', folder: serializedFolder({ id: 'FB', name: 'b' }) },
+			],
+			workflows: [
+				{
+					target: 'projects/brie/folders/a/workflows/wf',
+					workflow: serializedWorkflow({ id: 'WF', name: 'wf changed' }),
+				},
+				{
+					target: 'projects/brie/folders/b/workflows/new',
+					workflow: serializedWorkflow({ id: 'WN', name: 'new' }),
+				},
+			],
+		});
+
+		const blocked = importProjects(member, changed);
+
+		await expect(blocked).rejects.toBeInstanceOf(UnprocessableRequestError);
+		await expect(blocked).rejects.toMatchObject({
+			meta: {
+				issues: [
+					{
+						type: 'workflow-write-forbidden',
+						sourceWorkflowId: 'WN',
+						name: 'new',
+						projectId: 'P1',
+						action: 'create',
+					},
+					{
+						type: 'workflow-write-forbidden',
+						sourceWorkflowId: 'WF',
+						existingWorkflowId: localId,
+						name: 'wf',
+						projectId: 'P1',
+						action: 'update',
+					},
+				],
+			},
+		});
+		expect(await findFolder('FB')).toBeNull();
+		expect(await findWorkflow(localId)).toMatchObject({
+			name: 'wf',
+			versionId: before?.versionId,
+		});
 	});
 
 	it('resolves a project workflow credential in the project scope, blocking when it is missing', async () => {
@@ -1416,9 +1523,13 @@ describe('project shell import', () => {
 				const packageBuffer = await apiUrlPackage();
 
 				const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
+				const ctx: OperationContext = {
+					security: mock<SecurityContext>({ subIdentityId: 'login-1' }),
+				};
 
 				const result = await importProjects(owner, packageBuffer, undefined, {
 					variableMissingMode: 'create-stub',
+					ctx,
 				});
 
 				// A name-only requirement (no bundled entry) falls back to each consuming project.
@@ -1449,6 +1560,12 @@ describe('project shell import', () => {
 				expect(importedEvents).toHaveLength(1);
 				const payload = importedEvents[0][1] as RelayEventMap['n8n-package-imported'];
 				expect(payload.counts.variables).toMatchObject({ created: 0, stubbed: 2 });
+				expect(payload.loginId).toBe('login-1');
+				const variableEvents = emitSpy.mock.calls.filter(([name]) => name === 'variable-created');
+				expect(variableEvents.map(([, event]) => (event as { loginId?: string }).loginId)).toEqual([
+					'login-1',
+					'login-1',
+				]);
 			});
 
 			it('creates one row per project when both bundle the same name', async () => {

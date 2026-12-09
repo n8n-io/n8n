@@ -3,10 +3,10 @@ import { z } from 'zod/v4';
 import { defineTelemetryEvents } from '../define';
 
 const failureKind = z
-	.enum(['user', 'git_remote', 'unexpected'])
+	.enum(['user', 'git_remote', 'unexpected', 'busy'])
 	.optional()
 	.describe(
-		"Set only when the outcome is 'failed'. 'user' = the request or state was wrong (4xx or promotion conflict); 'git_remote' = a Git call to the remote failed (clone, fetch, push, pull or ls-remote), or the Git host timed out, was unreachable or rate-limited the request; 'unexpected' = anything else, such as a failed local Git step. A Git host that rejects the token, and a TLS, DNS or network-policy failure report as 'user', because the provider settings need a fix. A malformed merge request response from the Git host reports as 'unexpected'",
+		"Set only when the outcome is 'failed'. 'user' = the request or state was wrong (4xx or promotion conflict); 'git_remote' = a Git call to the remote failed (clone, fetch, push, pull or ls-remote), or the Git host timed out, was unreachable or rate-limited the request; 'unexpected' = anything else, such as a failed local Git step. A Git host that rejects the token, and a TLS, DNS or network-policy failure report as 'user', because the provider settings need a fix. A malformed merge request response from the Git host reports as 'unexpected'. 'busy' = another operation held the environment lock, so nothing ran",
 	);
 
 const scope = z
@@ -120,18 +120,42 @@ export const PROMOTIONS_TELEMETRY = defineTelemetryEvents({
 			scope,
 			project_id: z.string().optional().describe("Set only when the scope is 'project'"),
 			outcome: z
-				.enum(['success', 'success_with_warnings', 'failed'])
+				.enum([
+					'success',
+					'success_with_warnings',
+					'preview_changed',
+					'missing_dependencies',
+					'failed',
+				])
 				.describe(
-					"'success_with_warnings' = the push worked, but a follow-up step, such as opening the merge request, failed",
+					"'success_with_warnings' = the push worked, but a follow-up step, such as opening the merge request, failed; 'preview_changed' = the project or its branch changed after the user reviewed the preview, so nothing was pushed; 'missing_dependencies' = the promoted workflows use dependencies that the branch does not hold after the push, and the user did not confirm them, so nothing was pushed",
 				),
 			failure_kind: failureKind,
 			duration_ms: z.number(),
-			workflow_count: z.number().optional().describe('Set when the outcome is not failed'),
-			folder_count: z.number().optional().describe('Set when the outcome is not failed'),
-			credential_count: z.number().optional().describe('Set when the outcome is not failed'),
-			data_table_count: z.number().optional().describe('Set when the outcome is not failed'),
-			variable_count: z.number().optional().describe('Set when the outcome is not failed'),
-			tag_count: z.number().optional().describe('Set when the outcome is not failed'),
+			workflow_count: z
+				.number()
+				.optional()
+				.describe("Set when the outcome is 'success' or 'success_with_warnings'"),
+			folder_count: z
+				.number()
+				.optional()
+				.describe("Set when the outcome is 'success' or 'success_with_warnings'"),
+			credential_count: z
+				.number()
+				.optional()
+				.describe("Set when the outcome is 'success' or 'success_with_warnings'"),
+			data_table_count: z
+				.number()
+				.optional()
+				.describe("Set when the outcome is 'success' or 'success_with_warnings'"),
+			variable_count: z
+				.number()
+				.optional()
+				.describe("Set when the outcome is 'success' or 'success_with_warnings'"),
+			tag_count: z
+				.number()
+				.optional()
+				.describe("Set when the outcome is 'success' or 'success_with_warnings'"),
 			selected_workflow_count: z
 				.number()
 				.optional()
@@ -143,7 +167,15 @@ export const PROMOTIONS_TELEMETRY = defineTelemetryEvents({
 			opened_review: z
 				.boolean()
 				.optional()
-				.describe('Set when the outcome is not failed. True when the push opened a merge request'),
+				.describe(
+					"Set when the outcome is 'success' or 'success_with_warnings'. True when the push opened a merge request",
+				),
+			confirmed_missing_dependency_count: z
+				.number()
+				.optional()
+				.describe(
+					"Set when the outcome is 'success' or 'success_with_warnings'. Dependencies of the promoted workflows that the branch does not hold after the push, and that the user confirmed. 0 when the push left nothing out",
+				),
 		}),
 	},
 	USER_APPLIED_PROMOTION_CHANGES: {
@@ -158,7 +190,7 @@ export const PROMOTIONS_TELEMETRY = defineTelemetryEvents({
 			outcome: z
 				.enum(['applied', 'blocked', 'source_changed', 'preview_changed', 'failed'])
 				.describe(
-					"'blocked' = the check found blocking issues, so nothing was imported; 'source_changed' = the branch changed after the user reviewed it; 'preview_changed' = the instance changed after the user reviewed it. Neither imports changes",
+					"'blocked' = the check found blocking issues, or missing dependencies that the user did not confirm, so nothing was imported; 'source_changed' = the branch changed after the user reviewed it; 'preview_changed' = the instance changed after the user reviewed it. Neither imports changes",
 				),
 			failure_kind: failureKind,
 			duration_ms: z.number(),
@@ -180,6 +212,12 @@ export const PROMOTIONS_TELEMETRY = defineTelemetryEvents({
 				.number()
 				.optional()
 				.describe("Set when the outcome is 'applied'. Projects created, updated and deleted"),
+			confirmed_missing_dependency_count: z
+				.number()
+				.optional()
+				.describe(
+					"Set when the outcome is 'applied'. Dependencies of the applied workflows that are still missing on this instance after the Apply, and that the user confirmed. 0 when nothing is missing",
+				),
 		}),
 	},
 	USER_OPENED_PROMOTION_MERGE_REQUEST: {
@@ -209,6 +247,39 @@ export const PROMOTIONS_TELEMETRY = defineTelemetryEvents({
 			review_type: z.enum(['gitlab']),
 			review_age_ms: z.number().describe('Time from the review opening to this approval'),
 			outcome: z.enum(['merged', 'failed']),
+			failure_kind: failureKind,
+			duration_ms: z.number(),
+		}),
+	},
+	USER_CLOSED_PROMOTION_REVIEW: {
+		name: 'User closed promotion review',
+		description:
+			'A user closed a promotion review in n8n. The merge request stays open on the Git host. Fires once per attempt on an existing review, on success and on failure. It does not fire when the feature is off or the review does not exist.',
+		properties: z.object({
+			user_id: z.string(),
+			promotion_review_id: z.string(),
+			environment_id: z
+				.string()
+				.nullable()
+				.describe('Null when the environment was deleted after the review opened'),
+			review_type: z.enum(['gitlab']),
+			review_age_ms: z.number().describe('Time from the review opening to this close'),
+			host_status: z
+				.enum([
+					'open',
+					'changes_requested',
+					'merged',
+					'closed',
+					'not_found',
+					'auth',
+					'unreachable',
+					'no_connection',
+				])
+				.nullable()
+				.describe(
+					'What the Git host reported at close time: its state, or why it gave none. Null when the close failed before n8n asked the host',
+				),
+			outcome: z.enum(['closed', 'failed']),
 			failure_kind: failureKind,
 			duration_ms: z.number(),
 		}),

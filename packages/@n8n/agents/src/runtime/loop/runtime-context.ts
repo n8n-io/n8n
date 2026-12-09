@@ -1,9 +1,5 @@
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
-import {
-	isAzureFoundryAnthropicModel,
-	isOpenRouterAnthropicModel,
-	splitModelId,
-} from '@n8n/ai-utilities/agent-config';
+import { isAzureFoundryAnthropicModel, splitModelId } from '@n8n/ai-utilities/agent-config';
 import type { LanguageModel, Output } from 'ai';
 
 import type { AgentRuntimeConfig } from '../../types/runtime/agent-runtime';
@@ -17,6 +13,7 @@ import type {
 	NativeToolDeferralConfig,
 } from '../../types';
 import type { AgentPersistenceOptions, ExecutionOptions } from '../../types/sdk/agent';
+import type { ReasoningReplayScope } from '../../types/sdk/provider';
 import { lockAdditionalProperties } from '../../utils/json-schema';
 import { getCatalogModelId, getModelIdString } from '../../utils/model';
 import { isZodSchema } from '../../utils/zod';
@@ -32,6 +29,7 @@ import {
 	FLAG_MEMORY_TOOL_NAME,
 	resolveEpisodicMemoryCapture,
 } from '../memory/episodic-memory-capture';
+import { createReadHistoryTool, READ_HISTORY_TOOL_NAME } from '../memory/history-recall-tool';
 import { getGoogleVertexQuirksProvider } from '../model/google-vertex';
 import { loadAi } from '../model/lazy-ai';
 import type { AgentMessageList } from '../model/message-list';
@@ -48,15 +46,15 @@ import {
 	isAnthropicToolDeferred,
 	buildCallPromptCacheOptions,
 	buildInstructionPromptCacheOptions,
-	buildSkillInstructionCacheOptions,
 	mergeProviderOptions,
+	moveCallCacheControlToLastMessage,
 } from '../model/prompt-cache';
 import {
+	fitThinkingBudgetIntoOutputLimit,
 	getProviderQuirks,
 	PROVIDER_QUIRKS,
 	resolveDefaultMaxOutputTokens,
 } from '../model/provider-quirks';
-import type { ActiveSkills } from '../skills/active-skills';
 import type { ToolCatalog } from '../tools/tool-catalog';
 import { buildToolMap, toAiSdkProviderTools, toAiSdkTools } from '../tools/tool-adapter';
 
@@ -95,6 +93,7 @@ export interface StaticLoopContext {
 	providerOptions?: Record<string, JSONObject>;
 	outputSpec?: ReturnType<typeof Output.object>;
 	maxOutputTokens?: number;
+	outputLimit?: number;
 }
 
 /**
@@ -137,14 +136,27 @@ export class RuntimeContextBuilder {
 		);
 
 		const outputSpec = this.buildOutputSpec(outputSchema, ai);
+		// Only a limit set on the agent holds the thinking budget. A limit of the run
+		// or of the model quirks goes to the SDK unchanged.
+		const outputLimit =
+			execOptions?.maxOutputTokens === undefined ? this.config.maxOutputTokens : undefined;
+		const fitted =
+			outputLimit !== undefined
+				? fitThinkingBudgetIntoOutputLimit(outputLimit, providerOptions)
+				: {
+						maxOutputTokens:
+							execOptions?.maxOutputTokens ?? resolveDefaultMaxOutputTokens(this.modelId),
+						providerOptions,
+					};
 
 		return {
 			model,
 			aiProviderTools,
 			reasoning: this.resolveReasoning(),
-			providerOptions: providerOptions as Record<string, JSONObject> | undefined,
+			providerOptions: fitted.providerOptions as Record<string, JSONObject> | undefined,
 			outputSpec,
-			maxOutputTokens: execOptions?.maxOutputTokens ?? resolveDefaultMaxOutputTokens(this.modelId),
+			maxOutputTokens: fitted.maxOutputTokens,
+			...(outputLimit !== undefined ? { outputLimit } : {}),
 		};
 	}
 
@@ -263,14 +275,12 @@ export class RuntimeContextBuilder {
 		instructionProviderOptions,
 		providerOptions,
 		hostVolatileInstructions,
-		activeSkills,
 	}: {
 		list: AgentMessageList;
 		tools: Awaited<ReturnType<RuntimeContextBuilder['buildToolLoopContext']>>;
 		instructionProviderOptions: ProviderOptions | undefined;
 		providerOptions?: ProviderOptions;
 		hostVolatileInstructions: string | undefined;
-		activeSkills: ActiveSkills | undefined;
 	}) {
 		this.synchronizeSkillCatalog(list);
 		// Compaction can hide the list that was added at the start of the turn. Add it again.
@@ -279,26 +289,13 @@ export class RuntimeContextBuilder {
 			.map((value) => value?.trim())
 			.filter((value): value is string => Boolean(value))
 			.join('\n\n');
-		const skillContent = activeSkills?.instructions();
 		const { system, messages } = list.forLlm(
 			tools.effectiveInstructions,
 			instructionProviderOptions,
 			combinedVolatileInstructions || undefined,
 			supportsSplitSystemMessages(this.config.model),
-			skillContent
-				? {
-						content: skillContent,
-						cacheOptions: (messages) => {
-							if (isOpenRouterAnthropicModel(this.modelId)) return undefined;
-							return buildSkillInstructionCacheOptions(
-								instructionProviderOptions,
-								tools.aiTools,
-								messages,
-							);
-						},
-					}
-				: undefined,
 			splitModelId(this.modelId).provider,
+			this.replayReasoningScope(),
 		);
 		const preparedMessages =
 			this.nativeToolDeferral?.prepareMessages?.(messages, tools.aiTools, tools.searchToolName) ??
@@ -306,20 +303,27 @@ export class RuntimeContextBuilder {
 		// Cache breakpoints apply to this call only. Do not change stored messages or tools.
 		const cached = applyRuntimeCacheBreakpoints({
 			system,
-			messages: activeSkills?.modelMessages(preparedMessages, list) ?? preparedMessages,
+			messages: preparedMessages,
 			aiTools: tools.aiTools,
 			promptCaching: this.config.promptCaching,
 			modelId: this.modelId,
 			staticToolCacheName: tools.staticToolCacheName,
 		});
-		const openRouterCache = applyOpenRouterPromptCache({
+		const moved = moveCallCacheControlToLastMessage({
 			system,
 			messages: cached.messages,
+			aiTools: cached.aiTools,
 			providerOptions,
+			modelId: this.modelId,
+		});
+		const openRouterCache = applyOpenRouterPromptCache({
+			system,
+			messages: moved.messages,
+			providerOptions: moved.providerOptions,
 			promptCaching: this.config.promptCaching,
 			modelId: this.modelId,
 		});
-		return { ...cached, ...openRouterCache };
+		return { ...cached, messages: moved.messages, ...openRouterCache };
 	}
 
 	/** Native search and the tool catalog both keep the tool prefix fixed, so it can carry a cache point. */
@@ -368,6 +372,8 @@ export class RuntimeContextBuilder {
 			list,
 		);
 		if (flagTool) memoryTools.push(flagTool);
+		const historyTool = this.createReadHistoryToolForRun(persistence, [...tools, ...memoryTools]);
+		if (historyTool) memoryTools.push(historyTool);
 		return { tools: [...tools, ...memoryTools], memoryTools };
 	}
 
@@ -427,6 +433,20 @@ export class RuntimeContextBuilder {
 			executionCounter,
 			agentName: this.config.name,
 		});
+	}
+
+	private createReadHistoryToolForRun(
+		persistence: AgentPersistenceOptions | undefined,
+		existingTools: BuiltTool[],
+	): BuiltTool | undefined {
+		const { memory, observationalMemory } = this.config;
+		if (!persistence || !memory || !observationalMemory?.historyRecall) return undefined;
+		if (existingTools.some((tool) => tool.name === READ_HISTORY_TOOL_NAME)) {
+			throw new Error(
+				`Tool name "${READ_HISTORY_TOOL_NAME}" is reserved while history recall is enabled.`,
+			);
+		}
+		return createReadHistoryTool({ memory, persistence });
 	}
 
 	private createFlagMemoryToolForRun(
@@ -493,6 +513,12 @@ export class RuntimeContextBuilder {
 			fragments.unshift(UNTRUSTED_OUTPUT_DOCTRINE);
 		}
 		return fragments;
+	}
+
+	/** The reasoning replay scope asked for in the thinking config, if any. */
+	private replayReasoningScope(): ReasoningReplayScope | undefined {
+		const thinking = this.config.thinking;
+		return thinking && 'replayReasoning' in thinking ? thinking.replayReasoning : undefined;
 	}
 
 	/** Build the providerOptions object for provider-specific thinking config. */

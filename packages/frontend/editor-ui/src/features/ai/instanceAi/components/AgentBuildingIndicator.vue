@@ -1,13 +1,23 @@
 <script setup lang="ts">
 import { N8nSpinner, N8nText, N8nVisuallyHidden } from '@n8n/design-system';
-import { useI18n, type BaseTextKey } from '@n8n/i18n';
+import { useI18n } from '@n8n/i18n';
 import { useIntervalFn } from '@vueuse/core';
 import { computed, ref } from 'vue';
 import { TIME } from '@/app/constants/durations';
+import { generateWhimsicalLabel } from '@/features/ai/shared/utils/whimsicalLabel';
 
-const props = withDefaults(defineProps<{ variant?: 'bar' | 'ring'; label?: string }>(), {
-	variant: 'bar',
-});
+const props = withDefaults(
+	defineProps<{
+		/** Off shows only the wave, for a surface that must not show text. */
+		showLabel?: boolean;
+		variant?: 'bar' | 'ring';
+		label?: string;
+	}>(),
+	{
+		showLabel: true,
+		variant: 'bar',
+	},
+);
 
 const i18n = useI18n();
 
@@ -37,26 +47,6 @@ const waves = computed(() =>
 	})),
 );
 
-const whimsicalLabels: BaseTextKey[] = [
-	'instanceAi.agentPreview.building.imagining',
-	'instanceAi.agentPreview.building.tinkering',
-	'instanceAi.agentPreview.building.pondering',
-	'instanceAi.agentPreview.building.brewing',
-	'instanceAi.agentPreview.building.hatching',
-	'instanceAi.agentPreview.building.concocting',
-	'instanceAi.agentPreview.building.sparkling',
-	'instanceAi.agentPreview.building.noodling',
-	'instanceAi.agentPreview.building.percolating',
-	'instanceAi.agentPreview.building.doodling',
-];
-
-function generateWhimsicalLabel(): BaseTextKey {
-	return (
-		whimsicalLabels[Math.floor(Math.random() * whimsicalLabels.length)] ??
-		'instanceAi.agentPreview.building'
-	);
-}
-
 const whimsicalLabel = ref(generateWhimsicalLabel());
 
 useIntervalFn(() => {
@@ -66,12 +56,18 @@ useIntervalFn(() => {
 
 <template>
 	<div
-		:class="[$style.wave, { [$style.circular]: variant === 'ring' }]"
+		:class="[
+			$style.wave,
+			{
+				[$style.circular]: variant === 'ring',
+				[$style.bare]: variant === 'bar' && !showLabel,
+			},
+		]"
 		:role="variant === 'ring' ? 'status' : undefined"
 		:aria-label="variant === 'ring' ? label : undefined"
 	>
 		<div
-			v-if="variant === 'bar'"
+			v-if="variant === 'bar' && showLabel"
 			:class="$style.buildingIndicator"
 			role="status"
 			aria-live="polite"
@@ -135,7 +131,7 @@ useIntervalFn(() => {
 	inset-inline: 0;
 	z-index: 10;
 	isolation: isolate;
-	border-bottom: 1px solid var(--n8n-wave--border);
+	border-bottom: var(--n8n-wave--border) solid var(--border-color);
 	pointer-events: none;
 	@include motion.fade-in-up;
 	animation-fill-mode: backwards;
@@ -163,6 +159,11 @@ useIntervalFn(() => {
 		transparent calc(100% - var(--n8n-wave--outset) - var(--n8n-wave--border)),
 		var(--color--neutral-white) calc(100% - var(--n8n-wave--outset))
 	);
+}
+
+// The label sets the height of the wave. Without it, the wave keeps the same height.
+.bare {
+	height: var(--height--xl);
 }
 
 :global(.agent-building-indicator-leave-active) {

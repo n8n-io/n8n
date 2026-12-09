@@ -52,7 +52,7 @@ describe('PackageDirectoryInventoryReader', () => {
 
 	it('drops the credential values that may not travel, as the package parser does', async () => {
 		credentialTypes.recognizes.mockReturnValue(true);
-		credentialTypes.getByName.mockReturnValue(postgresLikeCredentialType);
+		credentialTypes.getProperties.mockReturnValue(postgresLikeCredentialType.properties);
 
 		const inventory = await reader.read(
 			sourceOf({
@@ -70,6 +70,7 @@ describe('PackageDirectoryInventoryReader', () => {
 			name: 'c1',
 			type: 'postgres',
 			data: { caCertificate: '={{ $secrets.ca }}', ssl: 'require' },
+			omittedFields: ['password'],
 			dataIsComplete: false,
 		});
 	});
@@ -116,7 +117,7 @@ describe('PackageDirectoryInventoryReader', () => {
 			{
 				path: 'projects/alpha-p1/folders/f1/folder.json',
 				projectId: 'p1',
-				folder: { id: 'f1', name: 'F1', parentFolderId: null },
+				folder: { id: 'f1', name: 'F1', parentFolderId: null, resourceType: 'workflow' },
 			},
 		]);
 		expect(inventory.credentials).toEqual([

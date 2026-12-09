@@ -20,7 +20,7 @@ export class DockerOnlyDeploymentRule implements IBreakingChangeInstanceRule {
 			version: 'v3',
 			title: 'Docker becomes the only supported deployment method',
 			description:
-				'Support for running n8n via npm is removed. The new version must be run via the official Docker image.',
+				'Support for running n8n via npm is removed. Move this instance to Docker before you update.',
 			category: BreakingChangeCategory.infrastructure,
 			impact: 'upgradeBlocked',
 			documentationUrl: 'https://docs.n8n.io/deploy/host-n8n',
@@ -38,7 +38,7 @@ export class DockerOnlyDeploymentRule implements IBreakingChangeInstanceRule {
 				{
 					title: 'Instance is not running in a container',
 					description:
-						'This instance appears to run outside a container (e.g. installed via npm). The new version can only be run via the official Docker image.',
+						'This instance appears to run outside a container (e.g. installed via npm). The new version can only run in Docker.',
 					level: 'warning',
 				},
 			],
@@ -46,7 +46,7 @@ export class DockerOnlyDeploymentRule implements IBreakingChangeInstanceRule {
 				{
 					action: 'Migrate to a Docker-based deployment',
 					description:
-						'Move this instance to the official Docker image before updating, reusing your existing database and encryption key.',
+						'Move this instance to Docker before updating, for example with our one-line Docker install. Copy or mount your existing n8n data directory at /home/node/.n8n, connect it to the same external database if you use one, and set N8N_ENCRYPTION_KEY to your current encryption key so that n8n can read your saved credentials.',
 				},
 			],
 		};

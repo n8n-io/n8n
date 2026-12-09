@@ -168,6 +168,26 @@ ${SAFE_METHODS_SENTENCE}
 
 ${NODE_GROUPS_REFERENCE}
 
+## Workflow settings
+
+Pass workflow-level settings in the \`settings\` object of the third argument of
+\`workflow(...)\`. The Schedule Trigger has no timezone parameter: it fires in the
+workflow timezone. When the user gives a local time ("9:00 Berlin time"), set the
+IANA zone here:
+
+\`\`\`typescript
+export default workflow('id', 'Daily report', {
+  settings: { timezone: 'Europe/Berlin', executionTimeout: 300 },
+})
+  .add(schedule)
+  .to(report);
+\`\`\`
+
+Put every setting inside the same \`settings\` object. A key next to \`settings\`
+is ignored. Supported keys: \`timezone\`, \`errorWorkflow\`, \`executionTimeout\`,
+\`executionOrder\`, \`saveDataErrorExecution\`, \`saveDataSuccessExecution\`,
+\`saveManualExecutions\`, \`saveExecutionProgress\`, \`callerPolicy\`, \`callerIds\`.
+
 ## Forbidden constructs
 
 ${renderForbiddenLines()}
@@ -201,9 +221,13 @@ builder code, pass an expression with \`expr('{{ ... }}')\` and build static
 strings with **template literals**.
 
 Use a **Code node** only for: multi-pass algorithms (loops over loops,
-recursion), \`$getWorkflowStaticData\` counters or state kept across runs,
-parsing model output that needs fence stripping, try/catch around upstream
+recursion), parsing model output that needs fence stripping, try/catch around upstream
 node access, or a step that would otherwise need three or more native nodes.
+
+Keep state between runs in a Data Table, or use **Remove Duplicates** with
+previous executions to skip items already handled. Use
+\`$getWorkflowStaticData\` only when the user asks for it: manual runs do not
+save it.
 `;
 }
 

@@ -3,6 +3,8 @@ import type { ExecutionOptions, RunOptions } from '../../types/sdk/agent';
 import type { AgentMessage } from '../../types/sdk/message';
 import type { ObservationLogObserverInput } from '../../types/sdk/observation-log';
 import type { AgentRuntimeConfig } from '../loop/agent-runtime';
+import { historyToolCallRef } from '../memory/compacted-tool-calls';
+import { createReadHistoryTool } from '../memory/history-recall-tool';
 import { MemoryOrchestrator } from '../memory/memory-orchestrator';
 import { InMemoryMemory } from '../memory/memory-store';
 import type { ScopedMemoryTaskEvent } from '../memory/scoped-memory-task-runner';
@@ -18,6 +20,14 @@ const RESOURCE_ID = 'user-1';
 
 function userMsg(text: string): AgentMessage {
 	return { role: 'user', content: [{ type: 'text', text }] };
+}
+
+/** After a mid-turn swap, the turn's request stays visible next to the notes. */
+function expectOnlyRequest(list: AgentMessageList) {
+	const messages = list.forLlm('base').messages;
+	expect(messages).toHaveLength(1);
+	expect(messages[0].role).toBe('user');
+	expect(messages[0].content).not.toBe(OBSERVATION_CONTINUATION_REMINDER);
 }
 
 function assistantMsg(text: string): AgentMessage {
@@ -49,7 +59,13 @@ function buildOrchestrator(
 	const config = {
 		name: 'mid-run-agent',
 		memory: store,
-		observationalMemory,
+		// These cases cover the disable-for-run policy; retry has its own tests.
+		// System placement keeps the masked window easy to assert; message placement has its own tests.
+		observationalMemory: {
+			failurePolicy: 'disableForRun',
+			logPlacement: 'system',
+			...observationalMemory,
+		},
 		onMemoryTaskEvent: (event: ScopedMemoryTaskEvent) => events.push(event),
 	} as unknown as AgentRuntimeConfig;
 	const tracker = new BackgroundTaskTracker();
@@ -65,6 +81,64 @@ function buildOrchestrator(
 }
 
 describe('MemoryOrchestrator.maybeObserveMidRun', () => {
+	it.each(['NO_OBSERVATIONS', '* IMPORTANT (14:30) Attachment review started.'])(
+		'can recover an omitted tool result after observing %s',
+		async (summary) => {
+			const store = new InMemoryMemory();
+			const { orchestrator } = buildOrchestrator(store, {
+				historyRecall: true,
+				observerThresholdTokens: 10,
+				observe: async () => await Promise.resolve(summary),
+			});
+			const options = runOptions();
+			const list = new AgentMessageList();
+			await orchestrator.loadInto(list, options);
+			list.addInput([userMsg('Check the attachment for device details.')]);
+			list.addResponse([
+				{
+					role: 'assistant',
+					content: [
+						{
+							type: 'tool-call',
+							toolName: 'inspect_attachment',
+							toolCallId: 'inspect-1',
+							input: { file: 'attachment-xyz' },
+							state: 'resolved',
+							output: 'No device details found.',
+						},
+					],
+				},
+			]);
+			await orchestrator.maybeObserveMidRun(list, options);
+			expect(await store.getCursor(THREAD_ID)).not.toBeNull();
+
+			const nextRun = new AgentMessageList();
+			const nextOrchestrator = buildOrchestrator(store, { historyRecall: true }).orchestrator;
+			await nextOrchestrator.loadInto(nextRun, options);
+			const checkpoint = JSON.stringify(nextRun.serialize());
+			const resumed = AgentMessageList.deserialize(JSON.parse(checkpoint));
+			const getMessages = vi.spyOn(store, 'getMessages');
+			await nextOrchestrator.applyObservationMask(resumed, options.persistence);
+			expect(getMessages).not.toHaveBeenCalled();
+
+			const ref = historyToolCallRef(list.responseDelta()[0].id, 0);
+			for (const view of [list, nextRun, resumed]) {
+				const prompt = JSON.stringify(view.forLlm('base'));
+				expect(prompt).toContain(`inspect_attachment ${ref} returned`);
+				expect(prompt).not.toContain('attachment-xyz');
+				expect(prompt).not.toContain('No device details found.');
+			}
+
+			const tool = createReadHistoryTool({
+				memory: store,
+				persistence: { threadId: THREAD_ID, resourceId: RESOURCE_ID },
+			});
+			await expect(tool.handler?.({ toolCallRef: ref }, {} as never)).resolves.toMatchObject({
+				messages: [{ text: '"No device details found."' }],
+			});
+		},
+	);
+
 	it('does nothing below the soft threshold', async () => {
 		const store = new InMemoryMemory();
 		const observe = vi.fn(
@@ -132,9 +206,7 @@ describe('MemoryOrchestrator.maybeObserveMidRun', () => {
 		const cursor = await store.getCursor(THREAD_ID);
 		expect(cursor?.lastObservedMessageId).toBe(list.messages().at(-1)?.id);
 
-		expect(list.forLlm('base').messages).toEqual([
-			{ role: 'user', content: OBSERVATION_CONTINUATION_REMINDER },
-		]);
+		expectOnlyRequest(list);
 		expect(list.observationLogMemory).toContain('User set up mid-run observation.');
 	});
 
@@ -177,9 +249,7 @@ describe('MemoryOrchestrator.maybeObserveMidRun', () => {
 		await orchestrator.maybeObserveMidRun(list, runOptions());
 
 		expect(await store.getCursor(THREAD_ID)).not.toBeNull();
-		expect(list.forLlm('base').messages).toEqual([
-			{ role: 'user', content: OBSERVATION_CONTINUATION_REMINDER },
-		]);
+		expectOnlyRequest(list);
 	});
 
 	it('contains orchestration failures instead of failing the run', async () => {
@@ -226,7 +296,8 @@ describe('MemoryOrchestrator.maybeObserveMidRun', () => {
 		await store.releaseObservationLogTaskLock(lock!);
 		await orchestrator.maybeObserveMidRun(list, runOptions());
 		expect(observe).toHaveBeenCalledTimes(1);
-		expect(list.llmVisibleMessages()).toHaveLength(0);
+		// Only the turn's request stays visible after the swap.
+		expect(list.llmVisibleMessages()).toHaveLength(1);
 	});
 
 	it('resets the budget after compaction and observes again when new messages cross it', async () => {
@@ -253,6 +324,56 @@ describe('MemoryOrchestrator.maybeObserveMidRun', () => {
 		await orchestrator.maybeObserveMidRun(list, runOptions());
 		expect(observe).toHaveBeenCalledTimes(2);
 		expect(await store.getActiveObservationLog({ observationScopeId: THREAD_ID })).toHaveLength(2);
+	});
+
+	describe('with measured request size', () => {
+		const usage = (promptTokens: number) => ({
+			promptTokens,
+			completionTokens: 0,
+			totalTokens: promptTokens,
+		});
+
+		it('blocks for observation when the measured request crosses the hard threshold', async () => {
+			const store = new InMemoryMemory();
+			const observe = vi.fn(
+				async () => await Promise.resolve('* IMPORTANT (14:31) Large prompt observed.'),
+			);
+			const { orchestrator } = buildOrchestrator(store, {
+				observerThresholdTokens: 1_000,
+				observe,
+				observationLogTailLimit: 20,
+			});
+			const list = new AgentMessageList();
+			list.addInput([userMsg('a short message')]);
+
+			// The system prompt and tools make the real request far larger than its messages.
+			await orchestrator.recordModelCallUsage(list, usage(5_000));
+			list.addResponse([assistantMsg('a short reply')]);
+			await orchestrator.maybeObserveMidRun(list, runOptions());
+
+			expect(observe).toHaveBeenCalledTimes(1);
+			expectOnlyRequest(list);
+		});
+
+		it('keeps the message estimate when the call reports no usage', async () => {
+			const store = new InMemoryMemory();
+			const observe = vi.fn(async () => await Promise.resolve('* IMPORTANT (14:31) Unused.'));
+			const { orchestrator } = buildOrchestrator(store, {
+				observerThresholdTokens: 1_000,
+				observe,
+				observationLogTailLimit: 20,
+			});
+			const list = new AgentMessageList();
+			// Over the soft threshold on message size alone, so a lost estimate shows.
+			list.addInput([userMsg('x'.repeat(750))]);
+
+			await orchestrator.recordModelCallUsage(list, undefined);
+			await orchestrator.recordModelCallUsage(list, usage(0));
+			list.addResponse([assistantMsg('a short reply')]);
+			await orchestrator.maybeObserveMidRun(list, runOptions());
+
+			await vi.waitFor(() => expect(observe).toHaveBeenCalledTimes(1));
+		});
 	});
 
 	// With the character-count token counter, a 750-char message is inside the
@@ -287,9 +408,7 @@ describe('MemoryOrchestrator.maybeObserveMidRun', () => {
 		// The next boundary activates the settled result without a new observer run.
 		await orchestrator.maybeObserveMidRun(list, runOptions());
 		expect(observe).toHaveBeenCalledTimes(1);
-		expect(list.forLlm('base').messages).toEqual([
-			{ role: 'user', content: OBSERVATION_CONTINUATION_REMINDER },
-		]);
+		expectOnlyRequest(list);
 		expect(list.observationLogMemory).toContain('Background observation.');
 		expect(await store.getCursor(THREAD_ID)).not.toBeNull();
 	});
@@ -315,13 +434,10 @@ describe('MemoryOrchestrator.maybeObserveMidRun', () => {
 		d.resolve('* CRITICAL (14:30) First chunk observed.');
 		await boundary;
 
-		// Joined the in-flight result instead of running a second observer: the
-		// cursor covers only the first message, so the second stays visible.
-		expect(observe).toHaveBeenCalledTimes(1);
-		const visible = list.forLlm('base').messages;
-		expect(visible).toHaveLength(2);
-		expect(visible[0]).toEqual({ role: 'user', content: OBSERVATION_CONTINUATION_REMINDER });
-		expect(JSON.stringify(visible[1])).toContain('y'.repeat(750));
+		// Joined the in-flight result first. The request stays visible, so the
+		// window is still too full and a second Observer call covers the reply.
+		expect(observe).toHaveBeenCalledTimes(2);
+		expectOnlyRequest(list);
 	});
 
 	it.each(['provider', 'commit'] as const)(
@@ -360,6 +476,7 @@ describe('MemoryOrchestrator.maybeObserveMidRun', () => {
 			await orchestrator.loadInto(next, runOptions());
 			await orchestrator.maybeObserveMidRun(next, runOptions());
 			expect(observe).toHaveBeenCalledTimes(2);
+			// The next turn has no request of its own, so the reminder anchors the window.
 			expect(next.forLlm('base').messages).toEqual([
 				{ role: 'user', content: OBSERVATION_CONTINUATION_REMINDER },
 			]);
@@ -481,13 +598,12 @@ describe('MemoryOrchestrator.maybeObserveMidRun', () => {
 				{ text: fact },
 			]);
 			expect(list.observationLogMemory).toContain(fact);
-			expect(list.forLlm('base').messages).toEqual([
-				{ role: 'user', content: OBSERVATION_CONTINUATION_REMINDER },
-			]);
+			expectOnlyRequest(list);
 		},
 	);
 
-	it.each(['not a bullet line', 'NO_OBSERVATIONS'])(
+	// A valid NO_OBSERVATIONS advances the cursor, so only malformed output is non-advancing.
+	it.each(['not a bullet line'])(
 		'stops after a non-advancing response and permits another attempt on resume: %s',
 		async (output) => {
 			const store = new InMemoryMemory();
@@ -526,7 +642,7 @@ describe('MemoryOrchestrator.maybeObserveMidRun', () => {
 		},
 	);
 
-	it.each(['Not an observation.', 'NO_OBSERVATIONS'])(
+	it.each(['Not an observation.'])(
 		'does not retry a non-advancing in-flight attempt at the hard boundary: %s',
 		async (output) => {
 			const store = new InMemoryMemory();
@@ -550,34 +666,36 @@ describe('MemoryOrchestrator.maybeObserveMidRun', () => {
 		},
 	);
 
-	it('keeps raw history after empty results and retries only on a new run', async () => {
+	it('moves the cursor past empty results so a new run reads only new messages', async () => {
 		const store = new InMemoryMemory();
-		const observe = vi.fn(async () => await Promise.resolve('NO_OBSERVATIONS'));
+		const inputs: ObservationLogObserverInput[] = [];
+		const observe = vi.fn(async (input: ObservationLogObserverInput) => {
+			inputs.push(input);
+			return await Promise.resolve('NO_OBSERVATIONS');
+		});
 		const { orchestrator, tracker, events } = buildOrchestrator(store, {
 			observerThresholdTokens: 10,
 			observe,
 		});
-		for (const callCount of [1, 2]) {
+		for (const text of ['Thank you for the help.', 'Thanks again.']) {
 			const list = new AgentMessageList();
 			await orchestrator.loadInto(list, runOptions());
-			list.addInput([userMsg('Thank you for the help.')]);
-			await orchestrator.maybeObserveMidRun(list, runOptions());
+			list.addInput([userMsg(text)]);
 			await orchestrator.maybeObserveMidRun(list, runOptions());
 			await orchestrator.saveToMemory(list, runOptions());
 			await tracker.flush();
-			expect(observe).toHaveBeenCalledTimes(callCount);
-			expect(list.llmVisibleMessages()).toEqual(list.messages());
-			expect(await store.getMessagesForObservationScope(THREAD_ID)).toEqual(list.messages());
 			expect(await store.getActiveObservationLog({ observationScopeId: THREAD_ID })).toEqual([]);
-			expect(await store.getCursor(THREAD_ID)).toBeNull();
+			expect(await store.getCursor(THREAD_ID)).not.toBeNull();
 		}
+		expect(observe).toHaveBeenCalledTimes(2);
+		expect(inputs[1].deltaMessages).toHaveLength(1);
 		expect(events).toContainEqual(
 			expect.objectContaining({
 				type: 'completed',
 				value: expect.objectContaining({
 					status: 'ran',
 					observationsWritten: 0,
-					cursorAdvanced: false,
+					cursorAdvanced: true,
 					skippedLines: [],
 				}),
 			}),
@@ -724,7 +842,7 @@ describe('MemoryOrchestrator.saveToMemory observer gating', () => {
 		expect(observe).toHaveBeenCalledTimes(2);
 	});
 
-	it.each(['invalid', 'provider', 'empty'] as const)(
+	it.each(['invalid', 'provider'] as const)(
 		'suppresses a queued tail after a non-advancing %s outcome without disabling a newer run',
 		async (outcome) => {
 			const store = new InMemoryMemory();
@@ -751,7 +869,7 @@ describe('MemoryOrchestrator.saveToMemory observer gating', () => {
 			await orchestrator.loadInto(next, runOptions());
 			next.addInput([userMsg('z'.repeat(750))]);
 			const boundary = orchestrator.maybeObserveMidRun(next, runOptions());
-			pending.resolve(outcome === 'empty' ? 'NO_OBSERVATIONS' : 'Not an observation.');
+			pending.resolve('Not an observation.');
 			await boundary;
 			await tracker.flush();
 
@@ -787,9 +905,7 @@ describe('MemoryOrchestrator.saveToMemory observer gating', () => {
 		// and masks the window — no in-flight mid-run task remains.
 		await orchestrator.maybeObserveMidRun(list, runOptions());
 		expect(observe).toHaveBeenCalledTimes(1);
-		expect(list.forLlm('base').messages).toEqual([
-			{ role: 'user', content: OBSERVATION_CONTINUATION_REMINDER },
-		]);
+		expectOnlyRequest(list);
 
 		// A small post-boundary tail is added before the turn ends. Its budget
 		// is below the threshold, so the gate alone would skip it.

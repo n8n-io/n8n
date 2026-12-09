@@ -3,7 +3,7 @@ import { Service } from '@n8n/di';
 import { PROJECT_OWNER_ROLE_SLUG, PROJECT_VIEWER_ROLE_SLUG } from '@n8n/permissions';
 import type { DeepPartial, EntityManager, Repository } from '@n8n/typeorm';
 import { DataSource, In, IsNull, Not } from '@n8n/typeorm';
-import { UnexpectedError } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 
 import { BaseRepository } from './base-repository';
 import {
@@ -203,8 +203,31 @@ export class PersonRepository {
 		await this.table.update({ id }, { personalizationAnswers: answers });
 	}
 
+	/** Bumps `sessionGeneration` only when MFA was off, so a repeat call keeps sessions. */
+	async enableMfa(id: string): Promise<Person | null> {
+		const result = await this.table.update(
+			{ id },
+			{
+				mfaEnabled: true,
+				sessionGeneration: () =>
+					'CASE WHEN "mfaEnabled" THEN "sessionGeneration" ELSE "sessionGeneration" + 1 END',
+			},
+		);
+		if (result.affected === 0) return null;
+		return await this.findByIdWithRole(id);
+	}
+
 	async disableMfa(id: string): Promise<void> {
-		await this.table.update({ id }, { mfaEnabled: false, mfaSecret: null, mfaRecoveryCodes: [] });
+		await this.table.update(
+			{ id },
+			{
+				mfaEnabled: false,
+				mfaSecret: null,
+				mfaRecoveryCodes: [],
+				sessionGeneration: () =>
+					'CASE WHEN "mfaEnabled" THEN "sessionGeneration" + 1 ELSE "sessionGeneration" END',
+			},
+		);
 	}
 
 	/**

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { InboxItem, InboxState } from '@n8n/api-types';
-import { N8nButton, N8nHeading, N8nLoading, N8nTabs, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nTabs, N8nText } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useIntersectionObserver } from '@vueuse/core';
 import { computed, useTemplateRef } from 'vue';
@@ -88,13 +89,12 @@ function onListBackgroundClick() {
 <template>
 	<aside :class="$style.sidebar" data-test-id="inbox-list">
 		<div :class="$style.title">
-			<N8nHeading bold tag="h2" size="xlarge">{{ i18n.baseText('inbox.title') }}</N8nHeading>
+			<N8nText bold tag="h2" step="xl">{{ i18n.baseText('inbox.title') }}</N8nText>
 		</div>
 		<div :class="$style.header">
 			<N8nTabs
 				:model-value="activeTab"
 				:options="tabs"
-				variant="modern"
 				data-test-id="inbox-tabs"
 				@update:model-value="onTabChange"
 			/>

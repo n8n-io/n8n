@@ -9,6 +9,7 @@ import { N8nApprovalCard, N8nIcon, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useApprovalCardLabels } from '@/app/composables/useApprovalCardLabels';
 import type { ApprovalInput, ApprovalResume } from '@/features/ai/shared/agentsChat/types';
+import ApprovalAskReason from './ApprovalAskReason.vue';
 
 const props = withDefaults(
 	defineProps<{
@@ -63,6 +64,7 @@ function submit(key: string) {
 			i18n.baseText('agents.chat.approval.description', { interpolate: { toolName: toolLabel } })
 		"
 		:labels="approvalLabels"
+		:description="input.description"
 		:args="input.args"
 		:supports-session-approval="input.supportsSessionApproval"
 		:disabled="disabled"
@@ -92,13 +94,21 @@ function submit(key: string) {
 					</template>
 					<template #toolName>
 						<span :class="$style.nameBadge">
-							<NodeIcon v-if="nodeType" :node-type="nodeType" aria-hidden="true" />
-							<N8nIcon v-else icon="wrench" aria-hidden="true" />
-							{{ toolLabel }}
+							<NodeIcon
+								v-if="nodeType"
+								:node-type="nodeType"
+								:class="$style.toolIcon"
+								aria-hidden="true"
+							/>
+							<N8nIcon v-else icon="wrench" :class="$style.toolIcon" aria-hidden="true" />
+							<span>{{ toolLabel }}</span>
 						</span>
 					</template>
 				</I18nT>
 			</N8nText>
+		</template>
+		<template v-if="input.askReason" #description>
+			<ApprovalAskReason :reason="input.askReason" :description="input.description" />
 		</template>
 	</N8nApprovalCard>
 </template>
@@ -112,13 +122,16 @@ function submit(key: string) {
 
 .nameBadge {
 	display: inline-flex;
-	justify-content: center;
-	align-items: center;
+	align-items: baseline;
 	color: var(--text-color);
 	gap: var(--spacing--3xs);
-	height: 1lh;
-	transform: translateY(2px);
-	padding: var(--spacing--4xs);
+	padding-inline: var(--spacing--4xs);
 	font-weight: var(--font-weight--medium);
+}
+
+.toolIcon {
+	--node--icon--size: var(--height--3xs);
+
+	align-self: center;
 }
 </style>

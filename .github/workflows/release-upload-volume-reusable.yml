@@ -1,0 +1,57 @@
+name: 'Release: Upload volume'
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+      artifact:
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  upload:
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      attestations: write
+      contents: write
+      id-token: write
+    concurrency:
+      group: release-volume-upload-${{ inputs.tag }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ inputs.artifact }}
+          path: ${{ runner.temp }}/volume-release
+
+      - name: Attest the volume archive
+        uses: actions/attest@59d89421af93a897026c735860bf21b6eb4f7b26 # v4.1.0
+        with:
+          subject-path: ${{ runner.temp }}/volume-release/*.tar.gz
+
+      - name: Attach archive without replacing an existing asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          shopt -s nullglob
+          archives=("$RUNNER_TEMP"/volume-release/*.tar.gz)
+          if (( ${#archives[@]} != 1 )); then
+            echo 'Expected exactly one volume archive' >&2
+            exit 1
+          fi
+          archive=${archives[0]}
+          asset=${archive##*/}
+          digest="sha256:$(sha256sum "$archive" | cut -d ' ' -f 1)"
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")
+          existing=$(jq -r --arg name "$asset" '.assets[] | select(.name == $name) | .digest // "missing digest"' <<< "$release")
+          case "$existing" in
+            "$digest") echo "$asset is already attached with the expected digest" ;;
+            '') gh release upload "$RELEASE_TAG" "$archive" --repo "$GITHUB_REPOSITORY" ;;
+            *) echo "Refusing to replace $asset ($existing != $digest)" >&2; exit 1 ;;
+          esac

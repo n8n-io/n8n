@@ -1,3 +1,4 @@
+import type { AgentHitlContext } from '../components/agent-hitl.types';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { flushPromises } from '@vue/test-utils';
 import { computed, ref, type Ref } from 'vue';
@@ -5,21 +6,31 @@ import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 
 import { useUIStore } from '@/app/stores/ui.store';
-import { AGENT_TOOLS_MODAL_KEY, AGENT_SKILL_MODAL_KEY } from '../constants';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import {
+	AGENT_TOOLS_MODAL_KEY,
+	AGENT_SKILL_MODAL_KEY,
+	AGENT_TOOL_CONFIG_MODAL_KEY,
+} from '../constants';
 import { useAgentCapabilitiesActions } from '../composables/useAgentCapabilitiesActions';
 import { createAgentSkill, getSkillDetail, getNewSkillName } from '../composables/useAgentApi';
 import {
 	SKILL_NAME_TAKEN_MESSAGE,
+	type AgentToolGuardrailConfig,
 	type SkillDetail,
 	type SkillListItem,
+	type SkillTelemetryContext,
 	type SkillVersionDetail,
 } from '@n8n/api-types';
 import { ResponseError } from '@n8n/rest-api-client';
 import type {
 	AgentJsonConfig,
 	AgentJsonMcpServerConfig,
+	AgentJsonToolConfig,
+	AgentJsonToolRef,
 	AgentResource,
 	AgentSkill,
+	WorkflowToolRef,
 } from '../types';
 
 vi.mock('@n8n/i18n', () => ({
@@ -72,10 +83,16 @@ function setup(
 		agent?: Ref<AgentResource | null>;
 		agentId?: Ref<string>;
 		projectId?: Ref<string>;
+		canEditAgent?: Ref<boolean>;
 	} = {},
 ) {
 	setActivePinia(createTestingPinia({ stubActions: false }));
 	const uiStore = useUIStore();
+
+	// Tool guardrails ride the approvals module: on by default so the wiring
+	// tests exercise it. Individual tests stub the module check for the
+	// off-case, before the gate computed's first read.
+	vi.spyOn(useSettingsStore(), 'isAgentModuleActive').mockReturnValue(true);
 
 	const localConfig = ref<AgentJsonConfig | null>(makeConfig());
 	const scheduleConfigUpdate = vi.fn();
@@ -106,16 +123,94 @@ function setup(
 }
 
 type ToolsModalData = {
+	tools: NonNullable<AgentJsonConfig['tools']>;
 	supportsToolApproval?: boolean;
+	approvalContext?: AgentHitlContext;
+	takeWorkflowToolDraft: () => { original?: WorkflowToolRef; draft: WorkflowToolRef } | undefined;
+	onWorkflowPublishHelpAccepted: (draft: WorkflowToolRef, original?: WorkflowToolRef) => void;
 	onConfirm: (payload: {
 		tools?: AgentJsonConfig['tools'];
 		mcpServers?: AgentJsonMcpServerConfig[];
+		renamedTool?: { from: string; to: string };
 	}) => void;
 };
 
 describe('useAgentCapabilitiesActions — tools modal host seam', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+	});
+
+	const workflowTool: WorkflowToolRef = {
+		type: 'workflow',
+		workflow: 'Send report',
+		workflowId: 'wf-1',
+	};
+	const workflowToolDraft: WorkflowToolRef = {
+		...workflowTool,
+		name: 'Send weekly report',
+		description: 'Use for weekly reports.',
+		allOutputs: true,
+		requireApproval: true,
+	};
+
+	it('restores a workflow draft once in Add workflow after opening Add tool', () => {
+		const { uiStore, actions, scheduleConfigUpdate } = setup();
+		const modalData = () =>
+			uiStore.modalsById[AGENT_TOOLS_MODAL_KEY].data as unknown as ToolsModalData;
+
+		actions.onOpenAddToolModal('workflows');
+		modalData().onWorkflowPublishHelpAccepted(workflowToolDraft);
+		uiStore.closeModal(AGENT_TOOLS_MODAL_KEY);
+
+		actions.onOpenAddToolModal();
+		expect(modalData().takeWorkflowToolDraft()).toBeUndefined();
+		uiStore.closeModal(AGENT_TOOLS_MODAL_KEY);
+
+		actions.onOpenAddToolModal('workflows');
+		expect(modalData().takeWorkflowToolDraft()).toEqual({ draft: workflowToolDraft });
+		expect(modalData().takeWorkflowToolDraft()).toBeUndefined();
+		expect(scheduleConfigUpdate).not.toHaveBeenCalled();
+	});
+
+	it('restores the edits when the same configured workflow tool is reopened', () => {
+		const { uiStore, actions, localConfig, scheduleConfigUpdate } = setup();
+		const otherTool = { ...workflowTool, workflowId: 'wf-2', name: 'Other tool' };
+		localConfig.value = makeConfig({ tools: [workflowTool, otherTool] });
+		const modalData = () =>
+			uiStore.modalsById[AGENT_TOOL_CONFIG_MODAL_KEY].data as unknown as {
+				draftToolRef?: WorkflowToolRef;
+				onWorkflowPublishHelpAccepted: (draft: WorkflowToolRef) => void;
+				onConfirm: (tool: WorkflowToolRef) => void;
+			};
+
+		actions.onOpenToolFromList(0);
+		modalData().onWorkflowPublishHelpAccepted(workflowToolDraft);
+		uiStore.closeModal(AGENT_TOOL_CONFIG_MODAL_KEY);
+
+		actions.onOpenToolFromList(1);
+		expect(modalData().draftToolRef).toBeUndefined();
+		uiStore.closeModal(AGENT_TOOL_CONFIG_MODAL_KEY);
+
+		actions.onOpenToolFromList(0);
+		expect(modalData().draftToolRef).toEqual(workflowToolDraft);
+		expect(scheduleConfigUpdate).not.toHaveBeenCalled();
+		modalData().onConfirm(workflowToolDraft);
+		expect(scheduleConfigUpdate).toHaveBeenCalledWith({ tools: [workflowToolDraft, otherTool] });
+	});
+
+	it('discards workflow tool drafts when switching Agents', () => {
+		const agentId = ref('first-agent');
+		const { uiStore, actions } = setup({ agentId });
+		const modalData = () =>
+			uiStore.modalsById[AGENT_TOOLS_MODAL_KEY].data as unknown as ToolsModalData;
+
+		actions.onOpenAddToolModal('workflows');
+		modalData().onWorkflowPublishHelpAccepted(workflowToolDraft);
+		uiStore.closeModal(AGENT_TOOLS_MODAL_KEY);
+		agentId.value = 'second-agent';
+
+		actions.onOpenAddToolModal('workflows');
+		expect(modalData().takeWorkflowToolDraft()).toBeUndefined();
 	});
 
 	it('routes an MCP-server confirm from the tools modal into the config update', () => {
@@ -136,6 +231,66 @@ describe('useAgentCapabilitiesActions — tools modal host seam', () => {
 		modalData.onConfirm({ tools: [], mcpServers: [mcpServer] });
 
 		expect(scheduleConfigUpdate).toHaveBeenCalledWith({ tools: [], mcpServers: [mcpServer] });
+	});
+
+	it('offers HITL configuration without an instance feature flag', () => {
+		const { uiStore, actions, localConfig } = setup({ agentId: ref('saved-agent') });
+		actions.onOpenAddToolModal();
+		const modalData = uiStore.modalsById[AGENT_TOOLS_MODAL_KEY].data as unknown as ToolsModalData;
+		expect(modalData.approvalContext?.getConfig()).toBe(localConfig.value);
+	});
+
+	it('prepares the Agent before review channel setup and refreshes the same target', async () => {
+		const beforeAgentMutation = vi.fn().mockResolvedValue(undefined);
+		const ensureAgentPersisted = vi.fn().mockResolvedValue(undefined);
+		const refreshAgentAfterMutation = vi.fn().mockResolvedValue(true);
+		const agentId = ref('saved-agent');
+		const { uiStore, actions } = setup({
+			agentId,
+			beforeAgentMutation,
+			ensureAgentPersisted,
+			refreshAgentAfterMutation,
+		});
+		actions.onOpenAddToolModal();
+		const data = uiStore.modalsById[AGENT_TOOLS_MODAL_KEY].data as unknown as ToolsModalData;
+		await data.approvalContext?.ensureAgentPersisted?.();
+		expect(beforeAgentMutation.mock.invocationCallOrder[0]).toBeLessThan(
+			ensureAgentPersisted.mock.invocationCallOrder[0],
+		);
+		await data.approvalContext?.onChannelsChanged?.();
+		expect(refreshAgentAfterMutation).toHaveBeenCalledWith('project-1', 'saved-agent');
+		agentId.value = 'another-agent';
+		await data.approvalContext?.onChannelsChanged?.();
+		expect(refreshAgentAfterMutation).toHaveBeenCalledOnce();
+	});
+
+	it('saves HITL tool attachments and keeps the open picker on the current tool config', () => {
+		const { uiStore, actions, localConfig, scheduleConfigUpdate } = setup({
+			agentId: ref('saved-agent'),
+		});
+		localConfig.value = makeConfig({ tools: [{ type: 'custom', id: 'send' }] });
+		actions.onOpenAddToolModal();
+		const modalData = uiStore.modalsById[AGENT_TOOLS_MODAL_KEY].data as unknown as ToolsModalData;
+		const configuration = {
+			id: 'approval',
+			name: 'Review',
+			method: 'workflow',
+			workflowId: 'wf',
+		} as const;
+		modalData.approvalContext?.saveConfiguration(configuration, ['tool:custom:send']);
+		const tools: NonNullable<AgentJsonConfig['tools']> = [
+			{
+				type: 'custom',
+				id: 'send',
+				requireApproval: true,
+				approvalRoute: { type: 'configuration', configurationIds: ['approval'] },
+			},
+		];
+		expect(scheduleConfigUpdate).toHaveBeenCalledWith(
+			expect.objectContaining({ hitlConfigurations: [configuration], tools }),
+		);
+		localConfig.value = makeConfig({ tools: [...tools] });
+		expect(modalData.tools).toEqual(tools);
 	});
 
 	it('forwards the host approval capability into the tools modal data', () => {
@@ -171,6 +326,440 @@ describe('useAgentCapabilitiesActions — tools modal host seam', () => {
 
 		expect(scheduleConfigUpdate).not.toHaveBeenCalled();
 	});
+
+	it('wires tool guardrails into the tools modal with live reads and a config-level commit', () => {
+		const { uiStore, actions, scheduleConfigUpdate, localConfig } = setup();
+		const savedGuardrail = {
+			kind: 'keywords',
+			id: 'g1',
+			stage: 'before',
+			keywords: ['secret'],
+			tools: [{ type: 'node', name: 'HTTP Request' }],
+		} satisfies AgentToolGuardrailConfig;
+		localConfig.value = makeConfig({
+			config: {
+				guardrails: {
+					budget: { enabled: true, monthlyBudgetUsd: 10 },
+					tools: [savedGuardrail],
+				},
+			},
+		});
+
+		actions.onOpenAddToolModal();
+
+		const modalData = uiStore.modalsById[AGENT_TOOLS_MODAL_KEY]
+			.data as unknown as ToolsModalData & {
+			guardrails?: {
+				getGuardrails: () => unknown[];
+				getTools: () => unknown[];
+				onUpdateGuardrails: (tools: unknown[]) => void;
+			};
+		};
+		expect(modalData.guardrails?.getGuardrails()).toEqual([savedGuardrail]);
+		expect(modalData.guardrails?.getTools()).toEqual(localConfig.value?.tools);
+
+		const next = [{ ...savedGuardrail, id: 'g2' }];
+		modalData.guardrails?.onUpdateGuardrails(next);
+		// The commit keeps the rest of the guardrails config (e.g. the budget).
+		expect(scheduleConfigUpdate).toHaveBeenCalledWith({
+			config: {
+				guardrails: {
+					budget: { enabled: true, monthlyBudgetUsd: 10 },
+					tools: next,
+				},
+			},
+		});
+	});
+
+	it('withholds the guardrails wiring while the approvals module is off', () => {
+		const { uiStore, actions, localConfig } = setup();
+		// The gate computed has no reactive deps while the action is mocked,
+		// so the stub must be in place before the first read.
+		vi.spyOn(useSettingsStore(), 'isAgentModuleActive').mockReturnValue(false);
+		const nodeTool = {
+			type: 'node',
+			name: 'HTTP Request',
+			node: {
+				nodeType: 'n8n-nodes-base.httpRequest',
+				nodeTypeVersion: 4.2,
+				nodeParameters: { url: 'https://api.example.com' },
+			},
+		} as AgentJsonToolConfig;
+		localConfig.value = makeConfig({ tools: [nodeTool] });
+
+		actions.onOpenAddToolModal();
+		expect(
+			(uiStore.modalsById[AGENT_TOOLS_MODAL_KEY].data as unknown as { guardrails?: unknown })
+				.guardrails,
+		).toBeUndefined();
+
+		actions.onOpenToolFromList({ kind: 'tool', toolType: 'node', id: 'HTTP Request' });
+		expect(
+			(uiStore.modalsById[AGENT_TOOL_CONFIG_MODAL_KEY].data as unknown as { guardrails?: unknown })
+				.guardrails,
+		).toBeUndefined();
+	});
+
+	it('withholds the guardrail review context while the human-review module is off', () => {
+		const { uiStore, actions } = setup();
+		// The gate computed has no reactive deps while the action is mocked,
+		// so the stub must be in place before the first read.
+		vi.spyOn(useSettingsStore(), 'isAgentModuleActive').mockReturnValue(false);
+
+		actions.onOpenAddToolModal();
+
+		const modalData = uiStore.modalsById[AGENT_TOOLS_MODAL_KEY]
+			.data as unknown as ToolsModalData & {
+			guardrails?: { getApprovalContext?: () => unknown };
+		};
+		// With the module off, the add-reviewer flow must not offer a context:
+		// entries the Human-review panel cannot manage must not be created.
+		expect(modalData.guardrails?.getApprovalContext?.()).toBeUndefined();
+	});
+
+	it('provides the guardrail review context while the human-review module is on', () => {
+		const { uiStore, actions } = setup();
+		vi.spyOn(useSettingsStore(), 'isAgentModuleActive').mockReturnValue(true);
+
+		actions.onOpenAddToolModal();
+
+		const modalData = uiStore.modalsById[AGENT_TOOLS_MODAL_KEY]
+			.data as unknown as ToolsModalData & {
+			guardrails?: { getApprovalContext?: () => unknown };
+		};
+		expect(modalData.guardrails?.getApprovalContext?.()).toMatchObject({
+			agentId: 'inline:node-1',
+		});
+	});
+
+	it('drops a late guardrail update when the host identity changed', () => {
+		const hostId = ref('inline:node-1');
+		setActivePinia(createTestingPinia({ stubActions: false }));
+		const uiStore = useUIStore();
+		vi.spyOn(useSettingsStore(), 'isAgentModuleActive').mockReturnValue(true);
+		const scheduleConfigUpdate = vi.fn();
+
+		const actions = useAgentCapabilitiesActions({
+			localConfig: ref<AgentJsonConfig | null>(makeConfig()),
+			agent: ref<AgentResource | null>(null),
+			projectId: computed(() => 'project-1'),
+			agentId: computed(() => hostId.value),
+			connectedTriggers: ref([]),
+			scheduleConfigUpdate,
+			scheduleSkillSave: vi.fn(),
+		});
+
+		actions.onOpenAddToolModal();
+		hostId.value = 'inline:node-2';
+
+		const modalData = uiStore.modalsById[AGENT_TOOLS_MODAL_KEY]
+			.data as unknown as ToolsModalData & {
+			guardrails?: { onUpdateGuardrails: (tools: unknown[]) => void };
+		};
+		modalData.guardrails?.onUpdateGuardrails([]);
+
+		expect(scheduleConfigUpdate).not.toHaveBeenCalled();
+	});
+
+	it('wires tool guardrails into the edit-tool modal for a node tool', () => {
+		const { uiStore, actions, localConfig } = setup();
+		const nodeTool = {
+			type: 'node',
+			name: 'HTTP Request',
+			node: {
+				nodeType: 'n8n-nodes-base.httpRequest',
+				nodeTypeVersion: 4.2,
+				nodeParameters: { url: 'https://api.example.com' },
+			},
+		} as AgentJsonToolConfig;
+		localConfig.value = makeConfig({ tools: [nodeTool] });
+
+		actions.onOpenToolFromList({ kind: 'tool', toolType: 'node', id: 'HTTP Request' });
+
+		const data = uiStore.modalsById[AGENT_TOOL_CONFIG_MODAL_KEY].data as unknown as {
+			guardrails?: unknown;
+		};
+		expect(data.guardrails).toBeDefined();
+	});
+
+	it('locks the guardrails wiring when the user has no write access', () => {
+		const { uiStore, actions, localConfig } = setup({ canEditAgent: ref(false) });
+		const nodeTool = {
+			type: 'node',
+			name: 'HTTP Request',
+			node: {
+				nodeType: 'n8n-nodes-base.httpRequest',
+				nodeTypeVersion: 4.2,
+				nodeParameters: { url: 'https://api.example.com' },
+			},
+		} as AgentJsonToolConfig;
+		localConfig.value = makeConfig({ tools: [nodeTool] });
+
+		actions.onOpenToolFromList({ kind: 'tool', toolType: 'node', id: 'HTTP Request' });
+
+		const data = uiStore.modalsById[AGENT_TOOL_CONFIG_MODAL_KEY].data as unknown as {
+			guardrails?: { disabled?: () => boolean };
+		};
+		expect(data.guardrails?.disabled?.()).toBe(true);
+	});
+
+	it('keeps the guardrail lock live and drops the write when access is lost mid-modal', () => {
+		const canEditAgent = ref(true);
+		const { uiStore, actions, localConfig, scheduleConfigUpdate } = setup({ canEditAgent });
+		const nodeTool = {
+			type: 'node',
+			name: 'HTTP Request',
+			node: {
+				nodeType: 'n8n-nodes-base.httpRequest',
+				nodeTypeVersion: 4.2,
+				nodeParameters: { url: 'https://api.example.com' },
+			},
+		} as AgentJsonToolConfig;
+		localConfig.value = makeConfig({ tools: [nodeTool] });
+
+		actions.onOpenToolFromList({ kind: 'tool', toolType: 'node', id: 'HTTP Request' });
+
+		const data = uiStore.modalsById[AGENT_TOOL_CONFIG_MODAL_KEY].data as unknown as {
+			guardrails?: { disabled?: () => boolean; onUpdateGuardrails: (tools: never[]) => void };
+		};
+		// Writable when the modal opens: the section stays enabled and a write goes through.
+		expect(data.guardrails?.disabled?.()).toBe(false);
+		data.guardrails?.onUpdateGuardrails([]);
+		expect(scheduleConfigUpdate).toHaveBeenCalledTimes(1);
+
+		// A lock, archive, or in-flight write that starts after the modal opened
+		// locks the chips and stops the save, not only the UI.
+		scheduleConfigUpdate.mockClear();
+		canEditAgent.value = false;
+		expect(data.guardrails?.disabled?.()).toBe(true);
+		data.guardrails?.onUpdateGuardrails([]);
+		expect(scheduleConfigUpdate).not.toHaveBeenCalled();
+	});
+
+	it('gives inline agents no guardrails wiring: their config carries no guardrails', () => {
+		setActivePinia(createTestingPinia({ stubActions: false }));
+		const uiStore = useUIStore();
+		vi.spyOn(useSettingsStore(), 'isAgentModuleActive').mockReturnValue(true);
+
+		const actions = useAgentCapabilitiesActions({
+			localConfig: ref<AgentJsonConfig | null>(makeConfig()),
+			agent: ref<AgentResource | null>(null),
+			projectId: computed(() => 'project-1'),
+			agentId: computed(() => 'inline:node-1'),
+			connectedTriggers: ref([]),
+			scheduleConfigUpdate: vi.fn(),
+			scheduleSkillSave: vi.fn(),
+			// The inline seam: its presence marks the host as an inline agent.
+			localSkills: {
+				bodies: computed(() => ({})),
+				createSkill: vi.fn(),
+				updateSkill: vi.fn(),
+			},
+		});
+
+		actions.onOpenAddToolModal();
+
+		const modalData = uiStore.modalsById[AGENT_TOOLS_MODAL_KEY].data as unknown as {
+			guardrails?: unknown;
+		};
+		expect(modalData.guardrails).toBeUndefined();
+	});
+
+	it('follows a node-tool rename from the edit-tool modal into its guardrail refs', () => {
+		const { uiStore, actions, scheduleConfigUpdate, localConfig } = setup();
+		const nodeTool = {
+			type: 'node',
+			name: 'HTTP Request',
+			node: {
+				nodeType: 'n8n-nodes-base.httpRequest',
+				nodeTypeVersion: 4.2,
+				nodeParameters: { url: 'https://api.example.com' },
+			},
+		} as Extract<AgentJsonToolRef, { type: 'node' }>;
+		localConfig.value = makeConfig({
+			tools: [nodeTool],
+			config: {
+				guardrails: {
+					tools: [
+						{
+							kind: 'keywords',
+							id: 'g1',
+							stage: 'before',
+							keywords: ['secret'],
+							tools: [{ type: 'node', name: 'HTTP Request' }],
+						},
+					],
+				},
+			},
+		});
+
+		actions.onOpenToolFromList({ kind: 'tool', toolType: 'node', id: 'HTTP Request' });
+		const modalData = uiStore.modalsById[AGENT_TOOL_CONFIG_MODAL_KEY].data as unknown as {
+			onConfirm: (tool: AgentJsonToolRef) => void;
+		};
+		modalData.onConfirm({ ...nodeTool, name: 'Fetch data' });
+
+		const renameCall = scheduleConfigUpdate.mock.calls.find(
+			([update]) => 'config' in (update as object),
+		);
+		expect(renameCall?.[0]).toEqual({
+			config: {
+				guardrails: {
+					tools: [
+						expect.objectContaining({ id: 'g1', tools: [{ type: 'node', name: 'Fetch data' }] }),
+					],
+				},
+			},
+		});
+	});
+
+	it('follows a node-tool rename from the tools-modal confirm into its guardrail refs', () => {
+		const { uiStore, actions, scheduleConfigUpdate, localConfig } = setup();
+		const nodeTool = {
+			type: 'node',
+			name: 'HTTP Request',
+			node: {
+				nodeType: 'n8n-nodes-base.httpRequest',
+				nodeTypeVersion: 4.2,
+				nodeParameters: { url: 'https://api.example.com' },
+			},
+		} as Extract<AgentJsonToolRef, { type: 'node' }>;
+		localConfig.value = makeConfig({
+			tools: [nodeTool],
+			config: {
+				guardrails: {
+					tools: [
+						{
+							kind: 'keywords',
+							id: 'g1',
+							stage: 'before',
+							keywords: ['secret'],
+							tools: [{ type: 'node', name: 'HTTP Request' }],
+						},
+					],
+				},
+			},
+		});
+
+		actions.onOpenAddToolModal();
+		const modalData = uiStore.modalsById[AGENT_TOOLS_MODAL_KEY].data as unknown as ToolsModalData;
+		const updated = {
+			...nodeTool,
+			name: 'Fetch data',
+			node: { ...nodeTool.node, nodeParameters: { url: 'https://example.com/updated' } },
+		};
+		modalData.onConfirm({
+			tools: [updated],
+			renamedTool: { from: nodeTool.name, to: updated.name },
+		});
+
+		expect(scheduleConfigUpdate).toHaveBeenCalledWith({
+			tools: [updated],
+		});
+		expect(scheduleConfigUpdate).toHaveBeenCalledWith({
+			config: {
+				guardrails: {
+					tools: [
+						expect.objectContaining({ id: 'g1', tools: [{ type: 'node', name: 'Fetch data' }] }),
+					],
+				},
+			},
+		});
+	});
+
+	it('does not retarget guardrails when the tools-modal confirm removes a leading node tool', () => {
+		const { uiStore, actions, scheduleConfigUpdate, localConfig } = setup();
+		const httpRequestTool = {
+			type: 'node',
+			name: 'HTTP Request',
+			node: {
+				nodeType: 'n8n-nodes-base.httpRequest',
+				nodeTypeVersion: 4.2,
+				nodeParameters: { url: 'https://api.example.com' },
+			},
+		} as Extract<AgentJsonToolRef, { type: 'node' }>;
+		const slackTool = {
+			type: 'node',
+			name: 'Slack',
+			node: {
+				nodeType: 'n8n-nodes-base.slack',
+				nodeTypeVersion: 2.1,
+				nodeParameters: { channel: '#alerts' },
+			},
+		} as Extract<AgentJsonToolRef, { type: 'node' }>;
+		localConfig.value = makeConfig({
+			tools: [httpRequestTool, slackTool],
+			config: {
+				guardrails: {
+					tools: [
+						{
+							kind: 'keywords',
+							id: 'g1',
+							stage: 'before',
+							keywords: ['secret'],
+							tools: [{ type: 'node', name: 'HTTP Request' }],
+						},
+					],
+				},
+			},
+		});
+
+		actions.onOpenAddToolModal();
+		const modalData = uiStore.modalsById[AGENT_TOOLS_MODAL_KEY].data as unknown as ToolsModalData;
+		// Removing the first tool shifts Slack into its slot; that is not a rename.
+		modalData.onConfirm({ tools: [slackTool] });
+
+		expect(scheduleConfigUpdate).toHaveBeenCalledTimes(1);
+		expect(scheduleConfigUpdate).toHaveBeenCalledWith({ tools: [slackTool] });
+		expect(scheduleConfigUpdate.mock.calls.some(([update]) => 'config' in (update as object))).toBe(
+			false,
+		);
+	});
+
+	it('does not retarget guardrails when the confirm removes one of two identical node tools', () => {
+		const { uiStore, actions, scheduleConfigUpdate, localConfig } = setup();
+		const node = {
+			nodeType: 'n8n-nodes-base.slack',
+			nodeTypeVersion: 2.1,
+			nodeParameters: { channel: '#alerts' },
+		};
+		const firstSlack = { type: 'node', name: 'Slack', node } as Extract<
+			AgentJsonToolRef,
+			{ type: 'node' }
+		>;
+		const secondSlack = { type: 'node', name: 'Slack (2)', node } as Extract<
+			AgentJsonToolRef,
+			{ type: 'node' }
+		>;
+		localConfig.value = makeConfig({
+			tools: [firstSlack, secondSlack],
+			config: {
+				guardrails: {
+					tools: [
+						{
+							kind: 'keywords',
+							id: 'g1',
+							stage: 'before',
+							keywords: ['secret'],
+							tools: [{ type: 'node', name: 'Slack' }],
+						},
+					],
+				},
+			},
+		});
+
+		actions.onOpenAddToolModal();
+		const modalData = uiStore.modalsById[AGENT_TOOLS_MODAL_KEY].data as unknown as ToolsModalData;
+		// The two tools share node type and parameters; the shift after the
+		// removal must not read as a rename of Slack to Slack (2).
+		modalData.onConfirm({ tools: [secondSlack] });
+
+		expect(scheduleConfigUpdate).toHaveBeenCalledTimes(1);
+		expect(scheduleConfigUpdate).toHaveBeenCalledWith({ tools: [secondSlack] });
+		expect(scheduleConfigUpdate.mock.calls.some(([update]) => 'config' in (update as object))).toBe(
+			false,
+		);
+	});
 });
 
 type SkillModalData = {
@@ -190,6 +779,7 @@ type SkillModalData = {
 		skill: AgentSkill;
 		availableTo?: 'project' | 'instance';
 		method?: 'manual' | 'upload';
+		telemetry?: SkillTelemetryContext;
 	}) => unknown;
 	onAttach?: (skill: SkillListItem) => Promise<void>;
 	onRemove?: (skillId: string) => void;
@@ -741,6 +1331,20 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 		expect(showErrorSpy).not.toHaveBeenCalled();
 	});
 
+	it('returns the created skill id to the modal', async () => {
+		vi.mocked(createAgentSkill).mockResolvedValue({
+			id: 'skill_new',
+			skill: sqlHelper,
+			skillHash: 'hash-new',
+			versionId: 'v2',
+		});
+		const { modalData } = setupHub();
+
+		const result = await modalData.onConfirm({ skill: sqlHelper, availableTo: 'project' });
+
+		expect(result).toEqual({ saved: true, skillId: 'skill_new' });
+	});
+
 	it('keeps the modal open and reports any other failed create', async () => {
 		const error = new Error('Network down');
 		vi.mocked(createAgentSkill).mockRejectedValue(error);
@@ -841,7 +1445,12 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 			});
 			const { modalData } = setupHub();
 
-			modalData.onConfirm({ skill: sqlHelper, availableTo, method: 'upload' });
+			const telemetry = {
+				navigation_source: 'agent_picker' as const,
+				flow_id: 'b23b6134-b7a7-4912-a635-6d38cbbe0ae8',
+				add_entry_point: 'agent_picker' as const,
+			};
+			modalData.onConfirm({ skill: sqlHelper, availableTo, method: 'upload', telemetry });
 			await flushPromises();
 
 			expect(createAgentSkill).toHaveBeenCalledWith(
@@ -851,6 +1460,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 				sqlHelper,
 				availableTo,
 				'upload',
+				telemetry,
 			);
 		},
 	);
