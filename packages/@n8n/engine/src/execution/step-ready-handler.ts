@@ -83,8 +83,8 @@ type StepRun =
  * settles the step, and is announced. A wait suspends it instead
  * (`running -> waiting`): the step still owes the execution a settlement, so
  * nothing is announced and no successor is planned until it resumes. Actions
- * suspend it too: the handler records the round and announces nothing, because
- * the orchestrator owns the round (CET-1293).
+ * suspend it too: the handler records the round and the orchestrator spawns the
+ * necessary steps.
  *
  * A step that cannot run — no executor, an input shape we don't support yet —
  * makes the handler throw, leaving the step `running` for reconciliation
@@ -193,6 +193,7 @@ export class StepReadyHandler {
 
 		if (run.kind === 'actions') {
 			await this.stepStore.recordRound(event.stepId, step.attempt, run.actions);
+			// TODO: CET-1293 publish `round:recorded` on the orchestrator queue
 			return;
 		}
 
