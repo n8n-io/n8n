@@ -3,7 +3,7 @@ import { action } from 'storybook/actions';
 import { ref, watch } from 'vue';
 
 import type { TabOptions } from '../../types/tabs';
-import N8nBadge from '../N8nBadge';
+import N8nCount from '../N8nCount';
 import N8nButton from '../N8nButton';
 import N8nTabs from './Tabs.vue';
 
@@ -94,7 +94,7 @@ Default.args = {
 };
 
 export const WithTrailingCounters: StoryFn = () => ({
-	components: { N8nBadge, N8nTabs },
+	components: { N8nCount, N8nTabs },
 	setup() {
 		const val = ref<'open' | 'closed'>('open');
 		const options: Array<TabOptions<'open' | 'closed'>> = [
@@ -107,7 +107,7 @@ export const WithTrailingCounters: StoryFn = () => ({
 	template: `
 		<n8n-tabs v-model="val" :options="options">
 			<template #trailing="{ option }">
-				<n8n-badge size="xxxsmall">{{ counts[option.value] }}</n8n-badge>
+				<n8n-count :count="counts[option.value]" />
 			</template>
 		</n8n-tabs>
 	`,
