@@ -29,8 +29,10 @@ export async function indexColumnsInOrder(
 				)
 			)[0]?.indexdef;
 
-	if (!definition) return undefined;
+	return definition ? columnsOfDefinition(definition) : undefined;
+}
 
+function columnsOfDefinition(definition: string): string[] {
 	// The column list is the last parenthesised group: `... ON "t" ("a", "b")`, and on Postgres
 	// `... USING btree ("a", b)` — where unreserved identifiers come back unquoted.
 	const columnList = definition.slice(definition.lastIndexOf('(') + 1, definition.lastIndexOf(')'));
