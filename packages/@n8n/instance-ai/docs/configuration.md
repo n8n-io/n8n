@@ -180,8 +180,10 @@ For Amazon Bedrock, the model connection accepts an AWS credential (`aws`, acces
 or an AWS (Assume Role) credential (`awsAssumeRole`). The sign-in rules and the endpoint
 rules are the same as for the `N8N_INSTANCE_AI_BEDROCK_*` variables above. For Google
 Vertex AI, it accepts a Google Vertex AI credential (`googleVertexAiApi`): the email and
-the private key of a service account, a project ID, and a region. Complete
-`N8N_INSTANCE_AI_VERTEX_*` variables for a `google-vertex/*` model win over it. For both
+the private key of a service account, a project ID, and a region. The
+`N8N_INSTANCE_AI_VERTEX_*` variables win over it: for a `google-vertex/*` model when they
+hold a service account and a project ID, and for a `google-vertex-anthropic/*` model
+when they hold a project ID. For both
 providers, the Settings check and every model request of a run (main, utility and judge
 model) use the same connection. Neither provider has a default utility model, so the main
 model does that work unless `N8N_INSTANCE_AI_UTILITY_MODEL` is set.
