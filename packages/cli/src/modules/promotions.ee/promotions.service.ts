@@ -1814,7 +1814,10 @@ export class PromotionsService {
 		return await this.readFilesAtCommit(await resolve(), resolve, commitSha, filePaths);
 	}
 
-	/** The whole package at a commit of a project preview, for its details. */
+	/**
+	 * The package at a commit of a project preview, for its details. Promote reads the slice of the
+	 * project, as its preview does. Apply reads the whole package, as its preview does.
+	 */
 	async readBranchPackageAtCommit(
 		projectId: string,
 		direction: PromotionDirection,
@@ -1822,7 +1825,8 @@ export class PromotionsService {
 	): Promise<DerivedPackage | null> {
 		const resolve = async () => await this.resolver.resolveForProject(projectId, direction);
 		const operation = await this.operationAtCommit(await resolve(), resolve, commitSha);
-		return await this.readPackageAtCommit(operation, commitSha);
+		const slice = direction === 'promote' ? projectId : undefined;
+		return await this.readPackageAtCommit(operation, commitSha, slice);
 	}
 
 	private async readFilesAtCommit(
