@@ -1,0 +1,6 @@
+{
+  "name": "@n8n/npm-dependency-guard-probe",
+  "version": "0.0.0",
+  "description": "Unpublished fixture for the npm dependency guard",
+  "license": "LicenseRef-n8n-sustainable-use"
+}
