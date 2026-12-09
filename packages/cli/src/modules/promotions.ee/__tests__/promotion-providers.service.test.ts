@@ -461,6 +461,32 @@ describe('PromotionProvidersService', () => {
 		});
 	});
 
+	describe('list', () => {
+		it('forwards pagination options and returns provider summaries without config or auth', async () => {
+			const provider = sshProvider();
+			providerRepository.listProviders.mockResolvedValue({ count: 7, data: [provider] });
+
+			const result = await service.list(10, 25);
+
+			expect(providerRepository.listProviders).toHaveBeenCalledWith({ offset: 10, limit: 25 }, {});
+			expect(result).toEqual({
+				count: 7,
+				data: [
+					{
+						id: 'prov1',
+						name: 'Deploy key',
+						type: 'git',
+						authType: 'ssh-key',
+						createdAt: provider.createdAt.toISOString(),
+						updatedAt: provider.updatedAt.toISOString(),
+					},
+				],
+			});
+			expect(result.data[0]).not.toHaveProperty('config');
+			expect(result.data[0]).not.toHaveProperty('auth');
+		});
+	});
+
 	describe('delete', () => {
 		it('emits an event after it deletes an unused provider', async () => {
 			providerRepository.findById.mockResolvedValue({

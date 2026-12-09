@@ -66,6 +66,8 @@ describe('PromotionProviderRepository', () => {
 		});
 
 		it('returns null when no provider exists for the given id', async () => {
+			await repository.insertProvider(sampleProvider({ name: 'Other' }), {});
+
 			await expect(repository.findById('missing-id', {})).resolves.toBeNull();
 		});
 	});
@@ -153,10 +155,12 @@ describe('PromotionProviderRepository', () => {
 
 	describe('deleteProvider', () => {
 		it('deletes an unused provider and returns false when already missing', async () => {
-			const inserted = await repository.insertProvider(sampleProvider(), {});
+			const inserted = await repository.insertProvider(sampleProvider({ name: 'Target' }), {});
+			const untouched = await repository.insertProvider(sampleProvider({ name: 'Untouched' }), {});
 
 			await expect(repository.deleteProvider(inserted.id, {})).resolves.toBe(true);
 			expect(await providerRows.findOneBy({ id: inserted.id })).toBeNull();
+			expect(await providerRows.findOneByOrFail({ id: untouched.id })).toEqual(untouched);
 			await expect(repository.deleteProvider(inserted.id, {})).resolves.toBe(false);
 		});
 
