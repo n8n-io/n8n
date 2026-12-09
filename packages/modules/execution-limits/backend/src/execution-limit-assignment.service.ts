@@ -53,15 +53,22 @@ export class ExecutionLimitAssignmentService {
 			async () =>
 				await this.writer.commit(actor, async (ctx) => {
 					const policy = await this.getPolicyOrFail(policyId, ctx);
-					await this.assignmentRepository.assignSharedPolicyToProjects(policy.id, projectIds, ctx);
+					const replaced = await this.assignmentRepository.assignSharedPolicyToProjects(
+						policy.id,
+						projectIds,
+						ctx,
+					);
 
-					return unaudited(policy, {
-						kind: 'assignmentsUpdated',
-						action: 'assigned',
-						target: 'projects',
-						policyId: policy.id,
-						projectCount: projectIds.length,
-					});
+					return unaudited(policy, [
+						{
+							kind: 'assignmentsUpdated',
+							action: 'assigned',
+							target: 'projects',
+							policyId: policy.id,
+							projectCount: projectIds.length,
+						},
+						...replacedSourceReports(replaced),
+					]);
 				}),
 		);
 	}
@@ -134,16 +141,20 @@ export class ExecutionLimitAssignmentService {
 				await this.writer.commit(actor, async (ctx, settings) => {
 					const current = await this.assignmentRepository.findProjectSpecificLimits(projectId, ctx);
 					rejectAboveInstanceLimit(validLimits, settings, current);
+					const before = await this.assignmentRepository.findAssignmentsOfProjects(
+						[projectId],
+						ctx,
+					);
 					const policyId = await this.assignmentRepository.setProjectSpecificLimits(
 						projectId,
 						validLimits,
 						ctx,
 					);
 
-					return unaudited(
-						{ ...validLimits, policy: { id: policyId, name: null } },
+					return unaudited({ ...validLimits, policy: { id: policyId, name: null } }, [
 						ownLimitsReport(current ? 'updated' : 'created', validLimits),
-					);
+						...replacedSourceReports(before.filter(({ name }) => name !== null)),
+					]);
 				}),
 		);
 	}
@@ -340,6 +351,30 @@ function ownLimitsReport(
 		maxExecutions,
 		projectCount: action === 'deleted' ? 0 : 1,
 	};
+}
+
+/** One report for each source that an assignment replaced, so the data does not show it as active. */
+function replacedSourceReports(rows: PolicyAssignmentRow[]): LimitWriteReport[] {
+	const reports: LimitWriteReport[] = [];
+	const sharedCounts = new Map<string, number>();
+	for (const row of rows) {
+		if (row.name === null) {
+			reports.push(ownLimitsReport('deleted', row));
+		} else {
+			sharedCounts.set(row.policyId, (sharedCounts.get(row.policyId) ?? 0) + 1);
+		}
+	}
+	for (const [policyId, projectCount] of sharedCounts) {
+		reports.push({
+			kind: 'assignmentsUpdated',
+			action: 'unassigned',
+			target: 'projects',
+			policyId,
+			projectCount,
+		});
+	}
+
+	return reports;
 }
 
 function removedLimitsReport(rows: PolicyAssignmentRow[]): LimitWriteReport | undefined {

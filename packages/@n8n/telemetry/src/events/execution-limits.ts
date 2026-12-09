@@ -8,7 +8,7 @@ export const EXECUTION_LIMITS_TELEMETRY = defineTelemetryEvents({
 	USER_SAVED_EXECUTION_LIMIT_POLICY: {
 		name: 'User saved execution limit policy',
 		description:
-			'A user created, changed, duplicated or deleted an execution limit policy: a shared (named) policy, the own limits of one project, or the instance limit. Fires once per save after it commits, also when the values did not change. The instance limit always exists, so its action is always updated. Removing own limits that a project does not have does not fire. Writes that n8n makes on its own, such as a project delete, do not fire. Never carries policy or project names.',
+			'A user created, changed, duplicated or deleted an execution limit policy: a shared (named) policy, the own limits of one project, or the instance limit. Fires once per save after it commits, also when the values did not change. Giving a project a shared policy also fires a deleted event for each own limit that it replaces. The instance limit always exists, so its action is always updated. Removing own limits that a project does not have does not fire. Writes that n8n makes on its own, such as a project delete, do not fire. Never carries policy or project names.',
 		properties: z.object({
 			user_id: z.string(),
 			action: z.enum(['created', 'updated', 'duplicated', 'deleted']),
@@ -37,7 +37,7 @@ export const EXECUTION_LIMITS_TELEMETRY = defineTelemetryEvents({
 	USER_UPDATED_EXECUTION_LIMIT_POLICY_ASSIGNMENTS: {
 		name: 'User updated execution limit policy assignments',
 		description:
-			'A user gave a shared execution limit policy to projects or to a scope, or removed it. Fires once per request after it commits. Removing the policy of a scope that has none does not fire. The default policy for new projects that n8n gives to a new project does not fire. Never carries policy or project names.',
+			'A user gave a shared execution limit policy to projects or to a scope, or removed it. Fires once per request after it commits. Removing the policy of a scope that has none does not fire. Replacing the shared policy of a project, by another policy or by own limits, fires an unassigned event for each policy that goes away. The default policy for new projects that n8n gives to a new project does not fire. Never carries policy or project names.',
 		properties: z.object({
 			user_id: z.string(),
 			action: z.enum(['assigned', 'unassigned']),

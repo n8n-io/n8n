@@ -17,7 +17,7 @@ import type {
 type LimitWriteResult<T> = {
 	result: T;
 	changes: ExecutionLimitChange[];
-	report?: LimitWriteReport;
+	report?: LimitWriteReport | LimitWriteReport[];
 };
 
 export type LimitWrite<T> = (
@@ -27,7 +27,10 @@ export type LimitWrite<T> = (
 
 // Policy writes add no audit row on purpose. A follow-up change adds their audit, once the
 // audit table can hold policy changes.
-export function unaudited<T>(result: T, report?: LimitWriteReport): LimitWriteResult<T> {
+export function unaudited<T>(
+	result: T,
+	report?: LimitWriteReport | LimitWriteReport[],
+): LimitWriteResult<T> {
 	return { result, changes: [], report };
 }
 
@@ -51,7 +54,7 @@ export class ExecutionLimitWriter {
 			async (ctx) => await this.apply(ctx, actor, write),
 		);
 		await this.announce(recorded);
-		if (report) this.emitReport(actor, report);
+		for (const item of [report ?? []].flat()) this.emitReport(actor, item);
 
 		return result;
 	}

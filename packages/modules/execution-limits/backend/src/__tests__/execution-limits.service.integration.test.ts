@@ -1808,6 +1808,73 @@ describe('ExecutionLimitsService', () => {
 			]);
 		});
 
+		it('reports the own limits that a shared policy replaces as deleted', async () => {
+			const project = await createTeamProject();
+			const policy = await newPolicy();
+			await assignmentService.setProjectSpecificLimits(project.id, limits, ACTOR);
+			clearReports();
+
+			await assignmentService.assignPolicyToProjects(policy.id, [project.id], ACTOR);
+
+			expect(saved).toEqual([
+				expect.objectContaining({
+					action: 'deleted',
+					policyScope: 'project',
+					periodUnit: 'week',
+					maxExecutions: 40,
+					projectCount: 0,
+				}),
+			]);
+			expect(assignmentsUpdated).toEqual([
+				expect.objectContaining({ action: 'assigned', policyId: policy.id, projectCount: 1 }),
+			]);
+		});
+
+		it('reports one unassignment for each shared policy that an assign replaces', async () => {
+			const [old, next] = [await newPolicy(), await newPolicy()];
+			const [first, second, third] = [
+				await createTeamProject(),
+				await createTeamProject(),
+				await createTeamProject(),
+			];
+			await assignmentService.assignPolicyToProjects(old.id, [first.id, second.id], ACTOR);
+			await assignmentService.assignPolicyToProjects(next.id, [third.id], ACTOR);
+			clearReports();
+
+			await assignmentService.assignPolicyToProjects(
+				next.id,
+				[first.id, second.id, third.id],
+				ACTOR,
+			);
+
+			expect(saved).toEqual([]);
+			expect(assignmentsUpdated).toEqual([
+				expect.objectContaining({ action: 'assigned', policyId: next.id, projectCount: 3 }),
+				expect.objectContaining({ action: 'unassigned', policyId: old.id, projectCount: 2 }),
+			]);
+		});
+
+		it('reports the shared policy that own limits replace as unassigned', async () => {
+			const project = await createTeamProject();
+			const policy = await newPolicy();
+			await assignmentService.assignPolicyToProjects(policy.id, [project.id], ACTOR);
+			clearReports();
+
+			await assignmentService.setProjectSpecificLimits(project.id, limits, ACTOR);
+
+			expect(saved).toEqual([
+				expect.objectContaining({ action: 'created', policyScope: 'project' }),
+			]);
+			expect(assignmentsUpdated).toEqual([
+				expect.objectContaining({
+					action: 'unassigned',
+					target: 'projects',
+					policyId: policy.id,
+					projectCount: 1,
+				}),
+			]);
+		});
+
 		it('reports no event when an unassign names no projects', async () => {
 			const policy = await newPolicy();
 
