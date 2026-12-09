@@ -42,6 +42,19 @@ describe('BottomMenu', () => {
 		expect(badge.closest('.n8n-badge')?.className).toContain('warning');
 	});
 
+	it('shows the Gateway credits balance in green without a badge color', async () => {
+		const plainCreditsItem: IMenuItem = { ...creditsItem, creditsTagVariant: undefined };
+		const { getByTestId, findByText } = renderComponent({
+			pinia: createTestingPinia(),
+			props: { items: [{ ...settingsItem, children: [plainCreditsItem] }] },
+		});
+
+		await userEvent.click(within(getByTestId('main-sidebar-settings')).getByTestId('menu-item'));
+
+		const badge = await findByText('$0.20 left');
+		expect(badge.closest('.n8n-badge')?.className).toContain('success');
+	});
+
 	it('gives the settings rows to the exposure tracking of the badge', async () => {
 		const { getByTestId, findByText } = renderComponent({ pinia: createTestingPinia() });
 

@@ -101,6 +101,17 @@ describe('useBalanceBadgeVariant', () => {
 		);
 	});
 
+	it('does not track the exposure for a row that is not a component', () => {
+		mockedStore(useAiGatewayStore).balance = 0;
+
+		useBalanceBadgeVariant().trackExposureWhenLow()(
+			GATEWAY_CREDITS_SETTINGS_ITEM_ID,
+			document.createElement('div'),
+		);
+
+		expect(trackMock).not.toHaveBeenCalled();
+	});
+
 	it('does not track the exposure for another settings row', () => {
 		mockedStore(useAiGatewayStore).balance = 0;
 

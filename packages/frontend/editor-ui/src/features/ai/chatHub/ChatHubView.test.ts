@@ -600,16 +600,18 @@ describe('ChatHubView', () => {
 			lowBalanceNudgeMock.value = undefined;
 		});
 
-		it('shows the card above the prompt of the conversation', async () => {
+		it('shows the card between the last reply and the prompt', async () => {
 			lowBalanceNudgeMock.value = { level: 'low', balance: 0.2, runsLeft: 0 };
 			useWorkflowAgent(['workflow:read', 'workflow:update']);
 			const rendered = renderComponent({ pinia });
 
 			await sendAndFinishReply(rendered);
 
-			expect(
-				await rendered.findByText('Your Gateway credits are running low.'),
-			).toBeInTheDocument();
+			const card = await rendered.findByText('Your Gateway credits are running low.');
+			const follows = (a: Node, b: Node) =>
+				(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+			expect(follows(rendered.getByText('Yes.'), card)).toBe(true);
+			expect(follows(card, rendered.getByRole('textbox'))).toBe(true);
 		});
 
 		it('checks the balance after a reply from a workflow agent that the user can edit', async () => {

@@ -1,6 +1,7 @@
 import { render, fireEvent } from '@testing-library/vue';
 import { describe, it, expect, vi } from 'vitest';
 
+import { WithWarningAction } from './SuggestedActions.stories';
 import N8nSuggestedActions from './SuggestedActions.vue';
 
 const mockActions = [
@@ -324,6 +325,15 @@ describe('N8nSuggestedActions', () => {
 				open: true,
 				title: 'Test Title',
 			},
+			global: { stubs },
+		});
+
+		expect(wrapper.getAllByTestId('suggested-action-warning-icon')).toHaveLength(1);
+	});
+
+	it('shows the warning icon of the "With warning action" story', () => {
+		const wrapper = render(N8nSuggestedActions, {
+			props: { ...WithWarningAction.args, open: true },
 			global: { stubs },
 		});
 
