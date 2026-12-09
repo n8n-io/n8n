@@ -1489,27 +1489,32 @@ describe('setupSandboxWorkspace', () => {
 		);
 	});
 
-	it('does not copy the volume or write the marker when writing the node catalog fails', async () => {
+	it('falls back to npm install without copying the volume or cleaning up when writing the node catalog fails', async () => {
 		const context = createSetupContext();
 		const workspaceFilesHash = await expectedWorkspaceFilesHash();
-		const fixture = createVolumeSandboxFixture({ schemaVersion: 1, workspaceFilesHash }, () => ({
-			exitCode: 1,
-			stdout: '',
-			stderr: 'write fallback failed',
-		}));
-		fixture.writeFiles.mockRejectedValue(new Error('archive upload failed'));
-		fixture.writeFile.mockRejectedValue(new Error('file write failed'));
+		const catalogWriteCommand = `write '${PORTABLE_WORKSPACE_ROOT}/node-types/index.txt'`;
+		const fixture = createVolumeSandboxFixture(
+			{ schemaVersion: 1, workspaceFilesHash },
+			(command) =>
+				command === catalogWriteCommand
+					? { exitCode: 1, stdout: '', stderr: 'write fallback failed' }
+					: undefined,
+		);
+		fixture.writeFiles.mockRejectedValueOnce(new Error('archive upload failed'));
+		fixture.writeFile.mockRejectedValueOnce(new Error('file write failed'));
 
-		await expect(fixture.setup(fixture.workspace, context)).rejects.toMatchObject({
-			step: 'write-workspace-files',
-		});
-		expect(
-			fixture.runInSandbox.mock.calls.some(([, command]) =>
-				command.includes('.sandbox-initialized'),
-			),
-		).toBe(false);
-		expect(context.logger.warn).not.toHaveBeenCalledWith(volumeFallbackWarning, expect.anything());
-		expect(installCommandsFrom(fixture.runInSandbox)).toEqual([]);
+		await expect(fixture.setup(fixture.workspace, context)).resolves.toBe(true);
+
+		expect(fixture.runInSandbox.mock.calls.map(([, command]) => command)).toEqual([
+			catalogWriteCommand,
+			installAndWriteMarkerCommand,
+		]);
+		expect(writtenPaths(fixture.writeFiles)).toContain(`${PORTABLE_WORKSPACE_ROOT}/package.json`);
+		expect(context.logger.warn).toHaveBeenCalledTimes(1);
+		expect(context.logger.warn).toHaveBeenCalledWith(
+			'Failed to write the node catalog; skipping the assistant shared volume and falling back to npm install',
+			expect.objectContaining({ mountPath: '/mnt/assistant', step: 'write-workspace-files' }),
+		);
 	});
 
 	it('retries packing linked workspace packages after a null pack result', async () => {

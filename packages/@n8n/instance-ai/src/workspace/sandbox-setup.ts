@@ -715,6 +715,81 @@ async function cleanUpAssistantVolumeCopy(
 	}
 }
 
+function assistantVolumeFallbackLogFields(error: unknown) {
+	return {
+		mountPath: ASSISTANT_VOLUME_MOUNT_PATH,
+		step: error instanceof SandboxWorkspaceSetupError ? error.step : undefined,
+		error: getErrorMessage(error).slice(0, 500),
+	};
+}
+
+/**
+ * Set the workspace up from the assistant shared volume. Returns false after a
+ * failure, so the caller runs the regular setup instead.
+ */
+async function setUpWorkspaceFromAssistantVolume(
+	workspace: SandboxWorkspace,
+	root: string,
+	context: InstanceAiContext,
+	volumeSetup: {
+		configFileNames: Iterable<string>;
+		catalogContent: string;
+		verifiedBundles: VerifiedWorkspaceBundles | undefined;
+	},
+): Promise<boolean> {
+	try {
+		await setupStep('write-workspace-files', async () => {
+			if (workspace.filesystem) {
+				await writeWorkspaceFileBatch(
+					workspace,
+					workspace.filesystem,
+					root,
+					new Map([['node-types/index.txt', volumeSetup.catalogContent]]),
+				);
+			} else {
+				await writeFileViaSandbox(
+					workspace,
+					joinWorkspacePath(root, 'node-types/index.txt'),
+					volumeSetup.catalogContent,
+				);
+			}
+		});
+	} catch (error) {
+		context.logger.warn(
+			'Failed to write the node catalog; skipping the assistant shared volume and falling back to npm install',
+			assistantVolumeFallbackLogFields(error),
+		);
+		return false;
+	}
+
+	try {
+		await setupStep('copy-assistant-volume', async () => {
+			const copyResult = await runInSandbox(
+				workspace,
+				buildCopyAssistantVolumeCommand(volumeSetup.configFileNames),
+				{ cwd: root },
+			);
+			if (copyResult.exitCode !== 0) {
+				const detail = (copyResult.stderr || copyResult.stdout).trim();
+				throw new Error(
+					detail
+						? `Failed to copy assistant shared volume: ${detail}`
+						: `Failed to copy assistant shared volume (exit code ${copyResult.exitCode})`,
+				);
+			}
+		});
+		await materializeKnowledgeBaseStep(workspace, root, context, volumeSetup.verifiedBundles);
+		return true;
+	} catch (error) {
+		context.logger.warn(
+			'Failed to set up the workspace from the assistant shared volume; falling back to npm install',
+			assistantVolumeFallbackLogFields(error),
+		);
+		await cleanUpAssistantVolumeCopy(workspace, root, context.logger);
+		return false;
+	}
+}
+
 async function installDependencies(
 	workspace: SandboxWorkspace,
 	root: string,
@@ -841,58 +916,19 @@ export async function setupSandboxWorkspace(
 			if (
 				!linkSdk &&
 				sandbox?.provider === 'n8n-sandbox' &&
-				(await hasMatchingAssistantVolume(workspace, workspaceFilesHash, context.logger))
+				(await hasMatchingAssistantVolume(workspace, workspaceFilesHash, context.logger)) &&
+				(await setUpWorkspaceFromAssistantVolume(workspace, root, context, {
+					configFileNames,
+					catalogContent,
+					verifiedBundles: options.verifiedBundles,
+				}))
 			) {
-				await setupStep('write-workspace-files', async () => {
-					if (workspace.filesystem) {
-						await writeWorkspaceFileBatch(
-							workspace,
-							workspace.filesystem,
-							root,
-							new Map([['node-types/index.txt', catalogContent]]),
-						);
-					} else {
-						await writeFileViaSandbox(
-							workspace,
-							joinWorkspacePath(root, 'node-types/index.txt'),
-							catalogContent,
-						);
-					}
+				context.logger.info('Copied assistant shared volume; skipped npm install', {
+					mountPath: ASSISTANT_VOLUME_MOUNT_PATH,
+					workspaceFilesHash,
 				});
-				try {
-					await setupStep('copy-assistant-volume', async () => {
-						const copyResult = await runInSandbox(
-							workspace,
-							buildCopyAssistantVolumeCommand(configFileNames),
-							{ cwd: root },
-						);
-						if (copyResult.exitCode !== 0) {
-							const detail = (copyResult.stderr || copyResult.stdout).trim();
-							throw new Error(
-								detail
-									? `Failed to copy assistant shared volume: ${detail}`
-									: `Failed to copy assistant shared volume (exit code ${copyResult.exitCode})`,
-							);
-						}
-					});
-					await materializeKnowledgeBaseStep(workspace, root, context, options.verifiedBundles);
-					context.logger.info('Copied assistant shared volume; skipped npm install', {
-						mountPath: ASSISTANT_VOLUME_MOUNT_PATH,
-						workspaceFilesHash,
-					});
-					initializedFreshSandboxes.add(sandbox);
-					return true;
-				} catch (error) {
-					context.logger.warn(
-						'Failed to set up the workspace from the assistant shared volume; falling back to npm install',
-						{
-							mountPath: ASSISTANT_VOLUME_MOUNT_PATH,
-							step: error instanceof SandboxWorkspaceSetupError ? error.step : undefined,
-							error: getErrorMessage(error).slice(0, 500),
-						},
-					);
-					await cleanUpAssistantVolumeCopy(workspace, root, context.logger);
-				}
+				initializedFreshSandboxes.add(sandbox);
+				return true;
 			}
 
 			const bakedWorkspaceState =
