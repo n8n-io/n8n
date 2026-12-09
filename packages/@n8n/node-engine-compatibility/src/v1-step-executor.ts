@@ -143,7 +143,7 @@ export class V1StepExecutor implements IStepExecutor {
 	async execute(request: StepExecutionRequest): Promise<StepExecutionResult> {
 		this.validateExpressionEngine();
 		const stepConfig = this.validateStepConfig(request.node);
-		const nodeType = this.resolveNodeType(stepConfig);
+		const nodeType = this.resolveExecutableNodeType(stepConfig);
 		this.assertSubNodeTypesInstalled(stepConfig.subNodes);
 		const stepData = await this.deps.loadStepData(request.context);
 
@@ -228,14 +228,15 @@ export class V1StepExecutor implements IStepExecutor {
 		return config;
 	}
 
-	private resolveNodeType(config: V1NodeStepConfig): ExecutableNodeType {
+	private resolveExecutableNodeType(config: V1NodeStepConfig): ExecutableNodeType {
 		const nodeType = this.installedNodeType(config);
 		if (typeof nodeType.execute !== 'function') throw new UnsupportedNodeTypeError(config.nodeType);
 
 		return nodeType as ExecutableNodeType;
 	}
 
-	// `tolerantNodeTypes` hides a missing type, so `getInputConnectionData` would fail with a TypeError.
+	// The step's `Workflow` accepts missing node types (see `tolerantNodeTypes`), so check
+	// sub-nodes here. Otherwise `getInputConnectionData` fails later with a TypeError.
 	private assertSubNodeTypesInstalled(subNodes: SubNode[] = []): void {
 		for (const subNode of subNodes) {
 			this.installedNodeType(subNode.config);
