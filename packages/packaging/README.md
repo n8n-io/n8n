@@ -68,6 +68,39 @@ The packer produces the same digest for the same staged files. The Assistant
 recipe installs without a lockfile, so fresh installs can resolve different
 transitive versions. Reuse the retained CI archive when retrying an upload.
 
+## Build the code runtime volume locally
+
+The sandbox service mounts this volume at `/mnt/code-runtime`. It holds:
+
+- the official Node.js binary for Linux (glibc),
+- `libatomic.so.1`, because the code base image does not have it,
+- the V8 startup snapshot of `@n8n/code-runtime-js`,
+- the runtime registry.
+
+The volume name is `code-runtime-n8n-js-<version>-<architecture>`. The version
+is in lower case, with each `+` replaced by `_`.
+
+Build on a machine of the target architecture, with Docker Buildx:
+
+```sh
+pnpm exec turbo run build --filter=@n8n/code-runtime-js
+version=$(node -p 'require("./packages/cli/package.json").version')
+node packages/packaging/cli.mjs --recipe code-runtime --version "$version" \
+  --architecture arm64 --input packages/@n8n/code-runtime-js/dist --output "$work/output"
+```
+
+Rules:
+
+- A snapshot starts only on the Node.js binary that built it.
+- Two builds of one version give two digests. Build each release one time for
+  each architecture, and reuse the archive.
+- The node image pin in the recipe's Dockerfile must equal `NODE_VERSION` in
+  `docker/docker-bake.hcl`. A packaging test compares them.
+
+The smoke test starts the runtime as user `1000:1000`, on the sandbox base
+image, without Node.js and without network. The runtime must send its ready
+message, answer a start message, and stop when its control socket closes.
+
 ## Preview an Assistant volume in GitHub Actions
 
 Once this workflow is on the default branch, run **Release: Preview Assistant
