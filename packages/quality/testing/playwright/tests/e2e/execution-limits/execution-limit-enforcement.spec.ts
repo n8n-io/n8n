@@ -1,0 +1,385 @@
+import type { ApiKeyScope } from '@n8n/permissions';
+import { isRecord } from '@n8n/utils/is-record';
+import type { ProxyServer } from 'n8n-containers/services/proxy';
+import type { IWorkflowBase } from 'n8n-workflow';
+import { nanoid } from 'nanoid';
+
+import { expect, test } from '../../../fixtures/base';
+import { PublicFormPage } from '../../../pages/PublicFormPage';
+import type { ApiHelpers } from '../../../services/api-helper';
+import type { ExecutionLimitsApiHelper } from '../../../services/execution-limits-api-helper';
+import { TestError } from '../../../Types';
+import { deliveredEvents, makeSink } from '../../../utils/log-streaming-sink';
+import { makeScheduleTriggerWorkflow } from '../scheduling/schedule-trigger-workflow';
+
+const EXECUTION_LIMIT_SCOPES: ApiKeyScope[] = ['executionLimit:read', 'executionLimit:update'];
+
+const POLL = { timeout: 30_000 };
+
+const PROJECT_LIMIT_MESSAGE = 'The execution limit of this project is reached';
+const INSTANCE_LIMIT_MESSAGE = 'The execution limit of this instance is reached';
+
+test.use({
+	capability: {
+		services: ['proxy'],
+		env: {
+			TEST_ISOLATION: 'execution-limit-enforcement',
+			N8N_ENABLED_MODULES: 'execution-ledger,execution-limits',
+		},
+	},
+});
+
+type WebhookWorkflow = { workflowId: string; path: string };
+
+async function webhookWorkflow(api: ApiHelpers, projectId: string): Promise<WebhookWorkflow> {
+	const { workflowId, createdWorkflow, webhookPath } =
+		await api.workflows.createWorkflowFromDefinition(
+			{
+				name: `Execution limit webhook ${nanoid()}`,
+				nodes: [
+					{
+						id: nanoid(),
+						name: 'Webhook',
+						type: 'n8n-nodes-base.webhook',
+						typeVersion: 2,
+						position: [0, 0],
+						parameters: { httpMethod: 'GET', path: '' },
+					},
+					{
+						id: nanoid(),
+						name: 'Manual',
+						type: 'n8n-nodes-base.manualTrigger',
+						typeVersion: 1,
+						position: [0, 200],
+						parameters: {},
+					},
+					{
+						id: nanoid(),
+						name: 'NoOp',
+						type: 'n8n-nodes-base.noOp',
+						typeVersion: 1,
+						position: [200, 100],
+						parameters: {},
+					},
+				],
+				connections: {
+					Webhook: { main: [[{ node: 'NoOp', type: 'main', index: 0 }]] },
+					Manual: { main: [[{ node: 'NoOp', type: 'main', index: 0 }]] },
+				},
+			},
+			{ projectId },
+		);
+	if (!webhookPath || !createdWorkflow.versionId) {
+		throw new TestError('The webhook workflow has no webhook path or version');
+	}
+	await api.workflows.activateAndWaitForPublication(workflowId, createdWorkflow.versionId);
+	return { workflowId, path: `/webhook/${webhookPath}` };
+}
+
+async function callWebhook(api: ApiHelpers, path: string) {
+	const response = await api.webhooks.trigger(path);
+	const body: unknown = await response.json().catch(() => null);
+	return {
+		status: response.status(),
+		retryAfter: Number(response.headers()['retry-after']),
+		body,
+	};
+}
+
+function refusal(message: string) {
+	return {
+		status: 429,
+		body: { message: expect.stringContaining(message), meta: { code: 'policy_refusal' } },
+	};
+}
+
+async function auditSink(api: ApiHelpers, proxy: ProxyServer): Promise<string> {
+	const { path, url } = await makeSink(proxy);
+	await api.createWebhookDestination({ url, subscribedEvents: ['n8n.audit'] });
+	return path;
+}
+
+async function blockedEvents(proxy: ProxyServer, path: string) {
+	const events = await deliveredEvents(proxy, path);
+	return events
+		.filter((event) => event.eventName === 'n8n.audit.policy.decision.blocked')
+		.map((event) => event.payload)
+		.filter(isRecord);
+}
+
+test.describe(
+	'Execution limit enforcement @licensed',
+	{ annotation: [{ type: 'owner', description: 'Lifecycle & Governance' }] },
+	() => {
+		test.describe.configure({ mode: 'default' });
+
+		let mains: ApiHelpers[];
+		let limits: ExecutionLimitsApiHelper;
+
+		test.beforeEach(async ({ createApiForMain, mainUrls, services }) => {
+			mains = await Promise.all(mainUrls.map(async (_, index) => await createApiForMain(index)));
+			for (const main of mains) {
+				await main.applyDefaultFeatures();
+				await main.enableFeature('executionLimits');
+				await main.enableFeature('logStreaming');
+				expect(await main.getActiveModules()).toEqual(
+					expect.arrayContaining(['execution-limits', 'log-streaming']),
+				);
+			}
+			const [mainZero] = mains;
+			const { rawApiKey } = await mainZero.publicApi.createApiKey(
+				`Execution limits ${nanoid()}`,
+				EXECUTION_LIMIT_SCOPES,
+			);
+			limits = mainZero.executionLimits.viaPublicApi(rawApiKey);
+			await limits.setInstanceLimit({ periodUnit: 'month', maxExecutions: null });
+			await mainZero.deleteAllLogStreamingDestinations();
+			await services.proxy.clearAllExpectations();
+		});
+
+		test('limits one project and leaves the other projects running', async ({ services }) => {
+			const [mainZero] = mains;
+			const projectA = await mainZero.projects.createProject(`Limited ${nanoid()}`);
+			const projectB = await mainZero.projects.createProject(`Free ${nanoid()}`);
+			const workflowA = await webhookWorkflow(mainZero, projectA.id);
+			const workflowB = await webhookWorkflow(mainZero, projectB.id);
+			const sinkPath = await auditSink(mainZero, services.proxy);
+
+			await limits.setProjectLimit(projectA.id, {
+				source: 'project',
+				periodUnit: 'month',
+				maxExecutions: 2,
+			});
+
+			await expect
+				.poll(async () => await callWebhook(mainZero, workflowA.path), POLL)
+				.toMatchObject(refusal(PROJECT_LIMIT_MESSAGE));
+			const refused = await callWebhook(mainZero, workflowA.path);
+			expect(refused).toMatchObject(refusal(PROJECT_LIMIT_MESSAGE));
+			expect(refused.retryAfter).toBeGreaterThan(0);
+
+			const { executionId } = await mainZero.workflows.runManually(workflowA.workflowId, 'Manual');
+			expect((await mainZero.workflows.waitForExecutionById(executionId)).status).toBe('success');
+
+			expect((await callWebhook(mainZero, workflowB.path)).status).toBe(200);
+
+			await limits.setProjectLimit(projectA.id, {
+				source: 'project',
+				periodUnit: 'month',
+				maxExecutions: 1000,
+			});
+			await expect
+				.poll(async () => (await callWebhook(mainZero, workflowA.path)).status, POLL)
+				.toBe(200);
+
+			await limits.setProjectLimit(projectA.id, {
+				source: 'project',
+				periodUnit: 'month',
+				maxExecutions: 1,
+			});
+			await expect
+				.poll(async () => (await callWebhook(mainZero, workflowA.path)).status, POLL)
+				.toBe(429);
+			for (const main of mains) {
+				await main.disableFeature('executionLimits');
+			}
+			await expect
+				.poll(async () => (await callWebhook(mainZero, workflowA.path)).status, POLL)
+				.toBe(200);
+
+			await expect
+				.poll(async () => await blockedEvents(services.proxy, sinkPath), POLL)
+				.toEqual(
+					expect.arrayContaining([
+						expect.objectContaining({
+							workflowId: workflowA.workflowId,
+							projectId: projectA.id,
+							point: 'executionAdmission',
+							actorType: 'system',
+							systemReason: 'execution',
+							violations: expect.arrayContaining([
+								expect.objectContaining({ kind: 'execution-limit', scope: 'project' }),
+							]),
+						}),
+					]),
+				);
+		});
+
+		test('holds the project limit across two mains', async ({ mainUrls }) => {
+			// eslint-disable-next-line playwright/no-skipped-test -- runtime topology guard, not a disabled test
+			test.skip(mainUrls.length < 2, 'requires a multi-main cluster (2+ mains)');
+
+			const [mainZero] = mains;
+			const project = await mainZero.projects.createProject(`Multi-main ${nanoid()}`);
+			const { path } = await webhookWorkflow(mainZero, project.id);
+			await limits.setProjectLimit(project.id, {
+				source: 'project',
+				periodUnit: 'month',
+				maxExecutions: 30,
+			});
+
+			const results: Array<{ main: number; status: number }> = [];
+			const end = Date.now() + 20_000;
+			for (let index = 0; Date.now() < end; index++) {
+				const main = index % 2;
+				results.push({ main, status: (await callWebhook(mains[main], path)).status });
+				await new Promise((resolve) => setTimeout(resolve, 100));
+			}
+
+			expect(results.every(({ status }) => status === 200 || status === 429)).toBe(true);
+			const accepted = results.filter(({ status }) => status === 200).length;
+			expect(accepted).toBeGreaterThanOrEqual(30);
+			expect(accepted).toBeLessThanOrEqual(150);
+			for (const main of [0, 1]) {
+				expect(results.findLast((result) => result.main === main)?.status).toBe(429);
+			}
+
+			await expect
+				.poll(async () => (await limits.getProjectUsage(project.id)).workflowExecutions, POLL)
+				.toBe(accepted);
+		});
+
+		test('blocks every team project when the instance is at its limit', async () => {
+			const [mainZero] = mains;
+			const projectC = await mainZero.projects.createProject(`No policy ${nanoid()}`);
+			const projectD = await mainZero.projects.createProject(`No policy ${nanoid()}`);
+			const workflowC = await webhookWorkflow(mainZero, projectC.id);
+			const workflowD = await webhookWorkflow(mainZero, projectD.id);
+
+			const { workflowExecutions } = await limits.getInstanceUsage();
+			await limits.setInstanceLimit({
+				periodUnit: 'month',
+				maxExecutions: workflowExecutions + 2,
+			});
+
+			await expect
+				.poll(async () => await callWebhook(mainZero, workflowC.path), POLL)
+				.toMatchObject(refusal(INSTANCE_LIMIT_MESSAGE));
+			await expect
+				.poll(async () => await callWebhook(mainZero, workflowD.path), POLL)
+				.toMatchObject(refusal(INSTANCE_LIMIT_MESSAGE));
+		});
+
+		test('refuses each entry point of a project at its limit', async ({
+			n8n,
+			mainUrls,
+			services,
+		}) => {
+			const [mainZero] = mains;
+			const project = await mainZero.projects.createProject(`Entry points ${nanoid()}`);
+			const webhook = await webhookWorkflow(mainZero, project.id);
+
+			const formWebhookId = nanoid();
+			const form = await mainZero.workflows.createWorkflowFromDefinition(
+				{
+					name: `Execution limit form ${nanoid()}`,
+					nodes: [
+						{
+							id: nanoid(),
+							name: 'On form submission',
+							type: 'n8n-nodes-base.formTrigger',
+							typeVersion: 2.5,
+							position: [0, 0],
+							webhookId: formWebhookId,
+							parameters: {
+								formTitle: 'Order',
+								formFields: { values: [{ fieldLabel: 'Name' }] },
+								options: {},
+							},
+						},
+					],
+					connections: {},
+				},
+				{ projectId: project.id },
+			);
+
+			const chatWebhookId = nanoid();
+			const chat = await mainZero.workflows.createWorkflowFromDefinition(
+				{
+					name: `Execution limit chat ${nanoid()}`,
+					nodes: [
+						{
+							id: nanoid(),
+							name: 'When chat message received',
+							type: '@n8n/n8n-nodes-langchain.chatTrigger',
+							typeVersion: 1.5,
+							position: [0, 0],
+							webhookId: chatWebhookId,
+							parameters: { public: true, mode: 'hostedChat', options: {} },
+						},
+					],
+					connections: {},
+				},
+				{ projectId: project.id },
+			);
+
+			const schedule = await mainZero.workflows.createWorkflowFromDefinition(
+				makeScheduleTriggerWorkflow(2).toJSON() as IWorkflowBase,
+				{ projectId: project.id },
+			);
+
+			for (const { workflowId, createdWorkflow } of [form, chat]) {
+				await mainZero.workflows.activateAndWaitForPublication(
+					workflowId,
+					createdWorkflow.versionId!,
+				);
+			}
+			const sinkPath = await auditSink(mainZero, services.proxy);
+
+			await limits.setProjectLimit(project.id, {
+				source: 'project',
+				periodUnit: 'month',
+				maxExecutions: 1,
+			});
+			for (const main of mains) {
+				await expect
+					.poll(async () => await callWebhook(main, webhook.path), POLL)
+					.toMatchObject(refusal(PROJECT_LIMIT_MESSAGE));
+			}
+
+			await test.step('form', async () => {
+				const formPage = await PublicFormPage.fromNewTab(
+					n8n.page.context(),
+					`${mainUrls[0]}/form/${formWebhookId}`,
+				);
+				await formPage.fillField('Name', 'Ada');
+				await formPage.submit();
+				await expect(formPage.submittedCard).toContainText('Problem submitting response');
+				await expect(formPage.submittedCard).toContainText(PROJECT_LIMIT_MESSAGE);
+				expect(await mainZero.workflows.getExecutions(form.workflowId)).toHaveLength(0);
+			});
+
+			await test.step('chat', async () => {
+				const response = await mainZero.webhooks.trigger(`/webhook/${chatWebhookId}/chat`, {
+					method: 'POST',
+					data: { action: 'sendMessage', sessionId: nanoid(), chatInput: 'hi' },
+				});
+				expect(response.status()).toBe(429);
+				expect(await response.json()).toMatchObject({
+					message: expect.stringContaining(PROJECT_LIMIT_MESSAGE),
+				});
+				expect(await mainZero.workflows.getExecutions(chat.workflowId)).toHaveLength(0);
+			});
+
+			await test.step('schedule', async () => {
+				await mainZero.workflows.activate(schedule.workflowId, schedule.createdWorkflow.versionId!);
+				try {
+					await expect
+						.poll(async () => await blockedEvents(services.proxy, sinkPath), POLL)
+						.toEqual(
+							expect.arrayContaining([
+								expect.objectContaining({
+									workflowId: schedule.workflowId,
+									actorType: 'system',
+									systemReason: 'execution',
+								}),
+							]),
+						);
+				} finally {
+					await mainZero.workflows.deactivate(schedule.workflowId);
+				}
+				expect(await mainZero.workflows.getExecutions(schedule.workflowId)).toHaveLength(0);
+			});
+		});
+	},
+);
