@@ -13,6 +13,8 @@ defineProps<{
 	incomplete: boolean;
 	connectModelOnly: boolean;
 	returnVisit: boolean;
+	/** An env var keeps the n8n Assistant on, so it can't be turned off here. */
+	turnOffLocked?: boolean;
 	modelValue: string;
 	sandboxValue: string;
 	searchValue: string;
@@ -117,7 +119,7 @@ const i18n = useI18n();
 				/>
 			</div>
 
-			<div v-if="returnVisit" :class="$style.turnOff">
+			<div v-if="returnVisit && !turnOffLocked" :class="$style.turnOff">
 				<N8nButton
 					variant="ghost"
 					size="small"

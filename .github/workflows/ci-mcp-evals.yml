@@ -31,7 +31,7 @@ on:
       build-model:
         description: 'Which Anthropic model builds the workflows. Change it to compare models; otherwise leave as-is.'
         required: false
-        default: 'claude-opus-4-8'
+        default: 'claude-opus-5-5'
       filter:
         description: 'Optional: run only specific tests. Enter test names separated by commas (e.g. "contact-form-automation, weather-alert"). Leave empty to run the whole set.'
         required: false
@@ -55,7 +55,7 @@ jobs:
       tier: ${{ inputs.tier || 'mcp' }}
       filter: ${{ inputs.filter || '' }}
       iterations: ${{ inputs.iterations || '3' }}
-      build-model: ${{ inputs.build-model || 'claude-opus-4-8' }}
+      build-model: ${{ inputs.build-model || 'claude-opus-5-5' }}
       # Fixed to a stable single-runner value. Non-engineers don't tune this;
       # for more parallelism (or a baseline refresh) dispatch test-evals-mcp.yml,
       # which still exposes lanes / eval-concurrency / experiment-name.

@@ -8,7 +8,7 @@ export {
 	MCP_SERVERS_LIST_VIEW,
 	PROJECT_MCP_SERVERS,
 } from './mcp-servers.constants';
-export { openCreateMcpServerDialog } from './composables/useCreateMcpServerDialog';
+export { useOpenCreateMcpServerDialog } from './composables/useCreateMcpServerDialog';
 export { listMcpServers } from './mcp-servers.api';
 
 // Lazy, so the shell's eager import of this entry keeps the view out of the boot chunk.
