@@ -12,7 +12,9 @@ import {
 	findNodePatch,
 	holdNodePatch,
 	movingTagOf,
-	newerPatches,
+	newerVersions,
+	compareVersions,
+	updateKindOf,
 	nodeCheckFailed,
 	pickFallback,
 	readEarlierResults,
@@ -261,27 +263,49 @@ describe('classifyNoFix', () => {
 	});
 });
 
-describe('newerPatches', () => {
+describe('compareVersions', () => {
+	it('compares the major, then the minor, then the patch as numbers', () => {
+		assert.ok(compareVersions('26.13.10', '26.13.2') > 0);
+		assert.ok(compareVersions('26.14.0', '26.13.10') > 0);
+		assert.ok(compareVersions('27.0.0', '26.99.99') > 0);
+		assert.equal(compareVersions('26.13.1', '26.13.1'), 0);
+		assert.ok(compareVersions('26.13.1', '26.14.0') < 0);
+	});
+});
+
+describe('updateKindOf', () => {
+	it('tells a minor update from a patch update', () => {
+		assert.equal(updateKindOf('26.13.1', '26.14.2'), 'minor');
+		assert.equal(updateKindOf('26.13.1', '26.13.2'), 'patch');
+	});
+});
+
+describe('newerVersions', () => {
 	const releases = [
+		{ version: 'v27.0.0', security: false },
 		{ version: 'v26.14.0', security: false },
+		{ version: 'v26.14.2', security: false },
 		{ version: 'v26.13.2', security: false },
 		{ version: 'v26.13.1', security: true },
 		{ version: 'v26.13.0', security: false },
 		{ version: 'v24.22.3', security: true },
 		{ version: 'v26.13.10', security: false },
+		{ version: 'v26.15.0-rc.1', security: false },
 	];
 
-	it('lists the newer patches of the same minor, newest first', () => {
-		assert.deepEqual(newerPatches(releases, '26.13.0'), [
+	it('lists the newer versions of the same major, newest minor and patch first', () => {
+		assert.deepEqual(newerVersions(releases, '26.13.0'), [
+			{ version: '26.14.2', security: false },
+			{ version: '26.14.0', security: false },
 			{ version: '26.13.10', security: false },
 			{ version: '26.13.2', security: false },
 			{ version: '26.13.1', security: true },
 		]);
 	});
 
-	it('lists nothing when the pin is on the newest patch', () => {
-		assert.deepEqual(newerPatches(releases, '26.13.10'), []);
-		assert.deepEqual(newerPatches(releases, '26.14.0'), []);
+	it('lists nothing when the pin is on the newest version of its major', () => {
+		assert.deepEqual(newerVersions(releases, '26.14.2'), []);
+		assert.deepEqual(newerVersions(releases, '27.0.0'), []);
 	});
 });
 
@@ -328,6 +352,7 @@ describe('findNodePatch', () => {
 		const patch = findNodePatch(bake(), releases, resolve);
 		assert.equal(patch.from, '26.13.0');
 		assert.equal(patch.to, '26.13.1');
+		assert.equal(patch.kind, 'patch');
 		assert.equal(patch.security, true);
 		assert.deepEqual(
 			patch.pins.map(({ pin, tag }) => [pin.name, tag]),
@@ -371,6 +396,30 @@ describe('findNodePatch', () => {
 
 	it('returns null when nodejs.org has no newer patch', () => {
 		assert.equal(findNodePatch(bake('26.13.2'), releases, resolve), null);
+	});
+
+	it('takes the newest patch of a newer minor before a newer patch', () => {
+		const withMinor = [
+			{ version: 'v27.0.0', security: false },
+			{ version: 'v26.14.2', security: false },
+			{ version: 'v26.14.1', security: true },
+			...releases,
+		];
+		const all = (repository, tag) => digest(tag.includes('slim') ? 'f' : 'e');
+		const patch = findNodePatch(bake(), withMinor, all);
+		assert.equal(patch.to, '26.14.2');
+		assert.equal(patch.kind, 'minor');
+		assert.equal(patch.security, true);
+		assert.equal(patch.pins[0].tag, '26.14.2-alpine3.24-dev');
+	});
+
+	it('takes a newer patch while the newer minor waits for a Node pin', () => {
+		const withMinor = [{ version: 'v26.14.2', security: false }, ...releases];
+		const patch = findNodePatch(bake(), withMinor, resolve);
+		assert.equal(patch.to, '26.13.1');
+		assert.equal(patch.kind, 'patch');
+		assert.equal(patch.waiting.version, '26.14.2');
+		assert.equal(patch.waiting.tags.length, 4);
 	});
 
 	it('changes nothing when a Node pin is on another version', () => {
@@ -776,7 +825,7 @@ describe('renderSummary', () => {
 	});
 
 	it('lists the Node patch with its status and the patch that waits', () => {
-		const nodePatch = { from: '26.13.0', to: '26.13.1', security: true };
+		const nodePatch = { from: '26.13.0', to: '26.13.1', kind: 'patch', security: true };
 		const results = [
 			{ source: 'DHI_REF', status: 'ready', platforms: [], nodePatch },
 			{ source: 'BUILDER_IMAGE', status: 'in-24h-gate', platforms: [], nodePatch },
@@ -785,10 +834,10 @@ describe('renderSummary', () => {
 			...nodePatch,
 			waiting: { version: '26.13.2', tags: ['dhi.io/node:26.13.2-debian13-dev'] },
 		});
-		assert.match(summary, /### Node patch/);
+		assert.match(summary, /### Node update/);
 		assert.match(
 			summary,
-			/- Node `26\.13\.0` → `26\.13\.1` \(security release\): `DHI_REF` ready, `BUILDER_IMAGE` in-24h-gate\./,
+			/- Node `26\.13\.0` → `26\.13\.1` \(patch update, security release\): `DHI_REF` ready, `BUILDER_IMAGE` in-24h-gate\./,
 		);
 		assert.match(summary, /- Node `26\.13\.2` waits for: `dhi\.io\/node:26\.13\.2-debian13-dev`\./);
 		assert.doesNotMatch(summary, /Needs a person/);

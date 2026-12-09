@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
 	autoMergeOf,
 	autoMergeOutput,
+	nodeUpdateOf,
 	removedFindings,
 	renderAutoMerge,
 	renderBody,
@@ -281,8 +282,18 @@ describe('renderBody', () => {
 		assert.doesNotMatch(body, /less than 24 hours old/);
 	});
 
+	it('names a minor update in the Node PR', () => {
+		const nodePatch = { from: '26.13.1', to: '26.14.2', kind: 'minor', security: false };
+		const pin = { ...ready('DHI_REF', true, []), group: 'node', nodePatch };
+		const body = renderBody([pin], { group: 'node', runUrl });
+		assert.match(body, /from `26\.13\.1` to `26\.14\.2` \(a newer minor\)/);
+		assert.doesNotMatch(body, /security release/);
+		assert.equal(nodeUpdateOf('node', [pin]), 'minor');
+		assert.equal(titleOf('node', [pin]), 'build: Update Node to 26.14.2');
+	});
+
 	it('explains the Node patch and updates all Node pins and NODE_VERSION', () => {
-		const nodePatch = { from: '26.13.0', to: '26.13.1', security: true };
+		const nodePatch = { from: '26.13.0', to: '26.13.1', kind: 'patch', security: true };
 		const pin = (source, repository, variant, removed) => ({
 			...ready(source, false, removed ? [platform('linux/amd64', removed)] : []),
 			pinned: `${repository}:26.13.0-${variant}@${digest('a')}`,
@@ -297,7 +308,10 @@ describe('renderBody', () => {
 			pin('DEBIAN_BUILDER_IMAGE', 'node', 'trixie-slim'),
 		];
 		const body = renderBody(pins, { group: 'node', runUrl });
-		assert.match(body, /This PR updates Node from `26\.13\.0` to `26\.13\.1`/);
+		assert.match(body, /This PR updates Node from `26\.13\.0` to `26\.13\.1` \(a newer patch\)/);
+		assert.equal(nodeUpdateOf('node', pins), 'patch');
+		assert.equal(nodeUpdateOf('daily', pins), '');
+		assert.equal(nodeUpdateOf('node', []), '');
 		assert.match(body, /security release/);
 		assert.match(body, /\*\*Ready for auto-merge: yes\.\*\*/);
 		assert.match(body, /\| CVE-1 \| HIGH \| libssl3 \|/);
