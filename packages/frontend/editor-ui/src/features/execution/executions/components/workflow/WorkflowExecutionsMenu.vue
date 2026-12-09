@@ -8,6 +8,8 @@ import {
 	N8nIconButton,
 	N8nSpinner,
 	N8nText,
+	N8nTooltip,
+	N8nVisuallyHidden,
 	type DropdownMenuItemProps,
 	type IconColor,
 	type IconName,
@@ -17,8 +19,8 @@ import { useI18n } from '@n8n/i18n';
 import type { PermissionsRecord } from '@n8n/permissions';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useEventListener, useIntersectionObserver } from '@vueuse/core';
-import type { AnnotationVote, ExecutionStatus, ExecutionSummary } from 'n8n-workflow';
-import { computed, onMounted, ref, shallowRef, useCssModule, useTemplateRef, watch } from 'vue';
+import type { AnnotationVote, ExecutionStatus } from 'n8n-workflow';
+import { computed, onMounted, ref, useCssModule, useId, useTemplateRef, watch } from 'vue';
 import { useToast } from '@n8n/composables/useToast';
 
 import { createWorkflowDocumentId } from '@/app/stores/workflowDocument.store';
@@ -30,7 +32,10 @@ import {
 } from '@/features/execution/executions/composables/useExecutionHelpers';
 import { useWorkflowExecutionsList } from '@/features/execution/executions/composables/useWorkflowExecutionsList';
 import { useExecutionsStore } from '@/features/execution/executions/executions.store';
-import type { ExecutionRetryMode } from '@/features/execution/executions/executions.types';
+import type {
+	ExecutionRetryMode,
+	ExecutionSummaryWithScopes,
+} from '@/features/execution/executions/executions.types';
 import ExecutionPreviewDialog from './ExecutionPreviewDialog.vue';
 import { parseExecutionsSearch, type StatusSearchOption } from './workflowExecutionsSearch';
 
@@ -51,7 +56,7 @@ const STATUS_ICONS: Record<
 };
 
 type ExecutionItemData = {
-	execution: ExecutionSummary;
+	execution: ExecutionSummaryWithScopes;
 	ui: IExecutionUIData;
 	statusIcon?: { icon: IconName; color?: IconColor };
 	retriable: boolean;
@@ -70,6 +75,8 @@ const executionHelpers = useExecutionHelpers();
 const list = useWorkflowExecutionsList(() => props.workflowId);
 const executionsStore = useExecutionsStore();
 const toast = useToast();
+const retryDisabledReasonId = useId();
+const retryDisabledReason = computed(() => i18n.baseText('workflowExecutionsMenu.retryDisabled'));
 
 const isOpen = ref(false);
 const hasExecutions = ref(false);
@@ -214,8 +221,7 @@ function onSearch(term: string) {
 	if (filter) void list.setFilter(filter);
 }
 
-/** The execution in the preview dialog. Kept when a refresh drops it from the list. */
-const previewExecution = shallowRef<ExecutionSummary>();
+const { previewExecution } = list;
 const isPreviewOpen = computed({
 	get: () => previewExecution.value !== undefined,
 	set: (open) => {
@@ -223,15 +229,7 @@ const isPreviewOpen = computed({
 	},
 });
 
-// Follow status changes of the previewed execution, for example a run that finishes.
-watch(executions, (rows) => {
-	const id = previewExecution.value?.id;
-	if (id === undefined) return;
-	const row = rows.find((execution) => execution.id === id);
-	if (row) previewExecution.value = row;
-});
-
-function openPreview(execution: ExecutionSummary) {
+function openPreview(execution: ExecutionSummaryWithScopes) {
 	previewExecution.value = execution;
 	list.startPolling(POLLING_INTERVAL_MS);
 }
@@ -270,14 +268,17 @@ async function onPreviewStop() {
 }
 
 async function onPreviewVote(vote: AnnotationVote | null) {
-	if (!previewExecution.value) return;
+	const id = previewExecution.value?.id;
+	if (!id) return;
 	try {
-		await executionsStore.annotateExecution(previewExecution.value.id, { vote });
+		const updated = await executionsStore.annotateExecution(id, { vote });
+		list.updateAnnotation(updated);
+		if (previewExecution.value?.id === id) void list.refresh();
 	} catch (e) {
-		toast.showError(e, i18n.baseText('executionAnnotationView.vote.error'));
-		return;
+		if (previewExecution.value?.id === id) {
+			toast.showError(e, i18n.baseText('executionAnnotationView.vote.error'));
+		}
 	}
-	await list.refresh();
 }
 </script>
 
@@ -363,8 +364,8 @@ async function onPreviewVote(vote: AnnotationVote | null) {
 					@keydown.stop
 				>
 					<N8nDropdownMenu
+						v-if="workflowPermissions.execute"
 						:items="retryItems"
-						:disabled="!workflowPermissions.execute"
 						placement="bottom-end"
 						width="auto"
 						@select="onRetry(item.data.execution.id, $event)"
@@ -375,16 +376,35 @@ async function onPreviewVote(vote: AnnotationVote | null) {
 								variant="ghost"
 								size="xsmall"
 								icon-size="small"
-								:disabled="!workflowPermissions.execute"
 								:aria-label="i18n.baseText('workflowExecutionsMenu.retry')"
 								data-test-id="workflow-executions-menu-retry"
 								data-attr="workflow-executions-menu-retry"
 							/>
 						</template>
 					</N8nDropdownMenu>
+					<N8nTooltip v-else as-child :content="retryDisabledReason">
+						<N8nIconButton
+							icon="redo-2"
+							variant="ghost"
+							size="xsmall"
+							icon-size="small"
+							disabled
+							focusable-when-disabled
+							:aria-label="i18n.baseText('workflowExecutionsMenu.retry')"
+							:aria-describedby="retryDisabledReasonId"
+							data-test-id="workflow-executions-menu-retry"
+							data-attr="workflow-executions-menu-retry"
+						/>
+					</N8nTooltip>
 				</span>
 			</template>
 		</N8nDropdownMenu>
+		<N8nVisuallyHidden
+			v-if="hasExecutions && !workflowPermissions.execute"
+			:id="retryDisabledReasonId"
+		>
+			{{ retryDisabledReason }}
+		</N8nVisuallyHidden>
 		<ExecutionPreviewDialog
 			v-model:open="isPreviewOpen"
 			:execution="previewExecution"

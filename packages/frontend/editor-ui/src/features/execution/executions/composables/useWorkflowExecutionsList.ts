@@ -57,6 +57,7 @@ export function useWorkflowExecutionsList(workflowId: MaybeRefOrGetter<string>) 
 	const isLoadingMore = ref(false);
 	const error = shallowRef<unknown>(null);
 	const searchFilter = ref<WorkflowExecutionsListFilter>({});
+	const previewExecution = shallowRef<ExecutionSummaryWithScopes>();
 
 	let loadedPages = 0;
 	let hasSettledFirstPage = false;
@@ -140,6 +141,54 @@ export function useWorkflowExecutionsList(workflowId: MaybeRefOrGetter<string>) 
 		completedExecutionsById.value = completed;
 	}
 
+	async function syncPreview(
+		results: ExecutionSummaryWithScopes[],
+		page: PageToLoad,
+		isStale: () => boolean,
+	) {
+		const selected = previewExecution.value;
+		if (!selected) return;
+
+		const row = results.find(({ id }) => id === selected.id);
+		if (row) {
+			previewExecution.value = row;
+			return;
+		}
+
+		if (page === 'more' || (!isCurrentExecution(selected) && selected.status !== 'waiting')) return;
+
+		// A run can leave the first page when it finishes or no longer matches the filter.
+		const execution = await executionsStore.fetchExecution(selected.id).catch(() => undefined);
+		if (!execution || isStale() || previewExecution.value !== selected) return;
+
+		const updated = {
+			...selected,
+			status: execution.status,
+			finished: execution.finished,
+			stoppedAt: execution.stoppedAt ? new Date(execution.stoppedAt) : undefined,
+			retrySuccessId: execution.retrySuccessId,
+		};
+		previewExecution.value = updated;
+		if (Object.keys(searchFilter.value).length === 0) {
+			mergePage({ results: [updated], nextCursor: null }, 'more');
+		} else if (searchFilter.value.status && !searchFilter.value.status.includes(updated.status)) {
+			currentExecutionsById.value = withoutKey(currentExecutionsById.value, updated.id);
+			completedExecutionsById.value = withoutKey(completedExecutionsById.value, updated.id);
+		}
+	}
+
+	function updateAnnotation({ id, annotation }: ExecutionSummaryWithScopes) {
+		const completed = completedExecutionsById.value[id];
+		if (completed) {
+			completedExecutionsById.value = {
+				...completedExecutionsById.value,
+				[id]: { ...completed, annotation },
+			};
+		}
+		const selected = previewExecution.value;
+		if (selected?.id === id) previewExecution.value = { ...selected, annotation };
+	}
+
 	async function loadPage(requestedPage: PageToLoad) {
 		const page = requestedPage === 'refresh' && loadedPages === 0 ? 'first' : requestedPage;
 		const cursor = page === 'more' ? nextCursor.value : null;
@@ -163,6 +212,7 @@ export function useWorkflowExecutionsList(workflowId: MaybeRefOrGetter<string>) 
 			if (page === 'first') loadedPages = 1;
 			if (page === 'more') loadedPages += 1;
 			error.value = null;
+			await syncPreview(data.results, page, isStale);
 		} catch (e) {
 			if (isStale()) return;
 			if (page === 'first') clearRows();
@@ -199,6 +249,7 @@ export function useWorkflowExecutionsList(workflowId: MaybeRefOrGetter<string>) 
 	watch(
 		() => toValue(workflowId),
 		async () => {
+			previewExecution.value = undefined;
 			resetPagination();
 			clearRows();
 			await load();
@@ -241,7 +292,11 @@ export function useWorkflowExecutionsList(workflowId: MaybeRefOrGetter<string>) 
 		}
 	});
 
-	tryOnScopeDispose(stopPolling);
+	tryOnScopeDispose(() => {
+		filterGeneration += 1;
+		previewExecution.value = undefined;
+		stopPolling();
+	});
 
 	/** Retries an execution, then refreshes the list. Returns `true` when the retry request succeeds. */
 	async function retry(executionId: string, mode: ExecutionRetryMode): Promise<boolean> {
@@ -313,6 +368,8 @@ export function useWorkflowExecutionsList(workflowId: MaybeRefOrGetter<string>) 
 	return {
 		currentExecutions,
 		completedExecutions,
+		previewExecution,
+		updateAnnotation,
 		nextCursor: readonly(nextCursor),
 		hasMore,
 		isLoading: readonly(isLoading),

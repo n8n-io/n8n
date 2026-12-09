@@ -6956,6 +6956,7 @@
 	"workflowExecutionsMenu.showMore": "Show more",
 	"workflowExecutionsMenu.loadError": "Couldn't load executions",
 	"workflowExecutionsMenu.retry": "Retry execution",
+	"workflowExecutionsMenu.retryDisabled": "You don't have permission to retry this execution",
 	"workflowProductionChecklist.title": "Production Checklist",
 	"workflowProductionChecklist.readOnlyNotice": "Read-only environment. Update these items in development and push changes.",
 	"workflowProductionChecklist.ignoreAllConfirmation.title": "Ignore suggested actions globally",

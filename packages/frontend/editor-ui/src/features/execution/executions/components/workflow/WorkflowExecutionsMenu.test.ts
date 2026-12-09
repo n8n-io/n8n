@@ -14,7 +14,8 @@ import type {
 	ExecutionSummaryWithScopes,
 	IExecutionsListResponse,
 } from '@/features/execution/executions/executions.types';
-import { MODAL_CONFIRM } from '@/app/constants';
+import { EnterpriseEditionFeature, MODAL_CONFIRM } from '@/app/constants';
+import { STORES } from '@n8n/stores';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { createWorkflowDocumentId } from '@/app/stores/workflowDocument.store';
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
@@ -286,12 +287,21 @@ describe('WorkflowExecutionsMenu', () => {
 		expect(await screen.findByText('Retry with current version')).toBeInTheDocument();
 	});
 
-	it('disables the rerun control without permission to execute the workflow', async () => {
+	it('explains the disabled retry control to keyboard users', async () => {
 		vi.mocked(makeRestApiRequest).mockResolvedValue(page([execution('1', 'error')]));
 		renderComponent({ props: { workflowPermissions: { execute: false } } });
 		const menu = await openMenu();
 
-		expect(within(menu).getByTestId('workflow-executions-menu-retry')).toBeDisabled();
+		const retry = within(menu).getByRole('button', { name: 'Retry execution' });
+		within(menu).getByRole('textbox').focus();
+		await userEvent.tab();
+
+		expect(retry).toHaveFocus();
+		expect(retry).toHaveAttribute('aria-disabled', 'true');
+		expect(retry).toHaveAccessibleDescription("You don't have permission to retry this execution");
+		await userEvent.keyboard('{Enter}');
+		expect(screen.queryByText('Retry with current version')).not.toBeInTheDocument();
+		expect(screen.queryByTestId('execution-preview-dialog')).not.toBeInTheDocument();
 	});
 
 	it('loads the next page when the user scrolls to the end of the list', async () => {
@@ -529,6 +539,67 @@ describe('WorkflowExecutionsMenu', () => {
 				expect(calls()).toContainEqual({ method: 'POST', url: '/executions/1/stop' }),
 			);
 			await waitFor(() => expect(listRequestCount()).toBeGreaterThan(listRequestsBefore));
+		});
+
+		it('updates the open preview when a stopped run falls off the first page', async () => {
+			serve([execution('1', 'running'), execution('2', 'success')]);
+			renderComponent();
+			const dialog = await selectExecution();
+			vi.mocked(makeRestApiRequest).mockImplementation(async (_context, method, url) => {
+				if (method === 'GET' && url === '/executions') {
+					return page([execution('2', 'success')], cursor('second'));
+				}
+				if (method === 'GET' && url === '/executions/1') {
+					return { ...execution('1', 'canceled'), data: '[{}]' };
+				}
+				return undefined;
+			});
+
+			await userEvent.click(within(dialog).getByTestId('execution-preview-stop-button'));
+
+			expect(await within(dialog).findByTestId('execution-preview-host')).toBeInTheDocument();
+			expect(within(dialog).queryByTestId('execution-preview-stop-button')).not.toBeInTheDocument();
+			await userEvent.click(within(dialog).getByTestId('dialog-close-button'));
+			const menu = await openMenu();
+			expect(within(menu).getByRole('img', { name: /canceled/i })).toBeInTheDocument();
+		});
+
+		it('clears a vote on the second page when the user clicks it again', async () => {
+			const votes: unknown[] = [];
+			vi.mocked(makeRestApiRequest).mockImplementation(async (_context, method, url, body) => {
+				if (method === 'PATCH' && url === '/executions/1') {
+					votes.push(body);
+					return execution('1', 'success', {
+						annotation: { vote: votes.length === 1 ? 'up' : null, tags: [] },
+					});
+				}
+				return body && typeof body === 'object' && 'cursor' in body && body.cursor
+					? page([execution('1', 'success')])
+					: page([execution('2', 'success')], cursor('second'));
+			});
+			const pinia = createTestingPinia({
+				stubActions: false,
+				initialState: {
+					[STORES.SETTINGS]: {
+						settings: {
+							enterprise: { [EnterpriseEditionFeature.AdvancedExecutionFilters]: true },
+						},
+					},
+				},
+			});
+			renderComponent({ pinia });
+			const menu = await openMenu();
+			await userEvent.click(within(menu).getByText('Show more'));
+			const rows = await within(menu).findAllByTestId('workflow-executions-menu-item');
+			await userEvent.click(rows[1]);
+			const dialog = await screen.findByTestId('execution-preview-dialog');
+			const voteButtons = within(dialog).getByTestId('execution-preview-vote-buttons');
+			const [thumbsUp] = within(voteButtons).getAllByRole('button');
+
+			await userEvent.click(thumbsUp);
+			await userEvent.click(thumbsUp);
+
+			expect(votes).toEqual([{ vote: 'up' }, { vote: null }]);
 		});
 
 		it('retries from the header and refreshes the list', async () => {

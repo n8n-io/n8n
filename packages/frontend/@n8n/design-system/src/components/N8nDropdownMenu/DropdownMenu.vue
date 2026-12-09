@@ -226,7 +226,7 @@ const handleContentFocusIn = (event: FocusEvent) => {
 
 function getFocusableControls(container: HTMLElement) {
 	return [...container.querySelectorAll<HTMLElement>('*')].filter(
-		(element) => element.tabIndex >= 0 && !element.matches(':disabled, [aria-disabled="true"]'),
+		(element) => element.tabIndex >= 0 && !element.matches(':disabled'),
 	);
 }
 
