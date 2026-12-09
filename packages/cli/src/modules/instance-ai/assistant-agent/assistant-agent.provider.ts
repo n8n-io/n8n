@@ -36,6 +36,8 @@ import {
 	snapshotAgent,
 	tokenUsageToBuilderUsageItems,
 	withThreadSubject,
+	type CloudBrowserTaskInput,
+	type CloudBrowserTaskStartResult,
 	type InstanceAiWorkflowService,
 	type ModelConfig,
 } from '@n8n/instance-ai';
@@ -43,6 +45,7 @@ import { buildResumeData, toConfirmationData } from '@n8n/instance-ai/confirmati
 import { hasGlobalScope } from '@n8n/permissions';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { isRecord } from '@n8n/utils/is-record';
+import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 import { nanoid } from 'nanoid';
 
 import type {
@@ -57,7 +60,9 @@ import type {
 	SystemAgentTurnOutcome,
 	SystemAgentUserStopScope,
 } from '@/modules/agents/system-agents/system-agent.types';
+import { AgentExecutionLiveness } from '@/modules/agents/agent-execution-liveness';
 import { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
+import { AiGatewayBrowserUseService } from '@/services/ai-gateway-browser-use.service';
 import { EventService, PostHogClient, TelemetryProxy } from '@n8n/backend-services';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { modelStreamStallOptions } from '@/utils/model-stream-stall-options';
@@ -218,6 +223,8 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		private readonly usageService: AssistantUsageService,
 		private readonly eventService: EventService,
 		private readonly postHogClient: PostHogClient,
+		private readonly gatewayBrowserUse: AiGatewayBrowserUseService,
+		private readonly liveness: AgentExecutionLiveness,
 	) {
 		this.logger = logger.scoped('instance-ai');
 		this.aiConfig = globalConfig.ai;
@@ -977,6 +984,13 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				getOrCreateWorkspace: async (context) =>
 					lease ? await this.workspace.getWorkspace(lease, context) : undefined,
 			},
+			cloudBrowser: {
+				isAvailable: async () =>
+					this.gatewayBrowserUse.isGatewayBrowserUseEnabled() &&
+					this.liveness.isSingleProcess() &&
+					(await this.isCloudBrowserEnabled(ASSISTANT_BROWSER_AGENT_ID)),
+				startTask: async (input) => await startCloudBrowserTask(turn, input),
+			},
 		};
 	}
 
@@ -1259,4 +1273,39 @@ function toFormattedTurnError(shown: unknown): FormattedTurnError {
 
 function modelLabel(modelId: ModelConfig): string {
 	return modelConfigId(modelId) ?? 'unknown';
+}
+
+/** Runs a browser task of the Assistant as a background job of its browser sub-agent. */
+async function startCloudBrowserTask(
+	turn: SystemAgentTurn<AssistantSandboxLease>,
+	input: CloudBrowserTaskInput,
+): Promise<CloudBrowserTaskStartResult> {
+	if (input.credentialsToCreate?.length) {
+		return {
+			status: 'rejected',
+			message: 'Creating credentials from the virtual browser is not available.',
+		};
+	}
+	const context = [
+		input.userRequest &&
+			`The user's request, in their own words: ${scrubSecretsInText(input.userRequest)}`,
+		input.context && `Context from the conversation: ${scrubSecretsInText(input.context)}`,
+		input.startUrl && `Start URL: ${input.startUrl}`,
+	]
+		.filter(Boolean)
+		.join('\n');
+	const receipt = await turn.startBackgroundJob({
+		subAgentId: ASSISTANT_BROWSER_AGENT_ID,
+		title: input.title,
+		goal: input.goal,
+		...(context ? { context } : {}),
+	});
+	if (receipt.status === 'limit-reached') {
+		return {
+			status: 'rejected',
+			message:
+				'Too many background tasks are running in this conversation. Wait for one to finish.',
+		};
+	}
+	return { status: 'started', taskId: receipt.jobId };
 }

@@ -19,6 +19,8 @@ import type {
 	SystemAgentStartTurn,
 	SystemAgentThreadScope,
 } from '@/modules/agents/system-agents/system-agent.types';
+import type { AgentExecutionLiveness } from '@/modules/agents/agent-execution-liveness';
+import type { AiGatewayBrowserUseService } from '@/services/ai-gateway-browser-use.service';
 import type { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
 import type { EventService, PostHogClient, TelemetryProxy } from '@n8n/backend-services';
 
@@ -124,6 +126,8 @@ function setup() {
 	const globalConfig = mock<GlobalConfig>({ ai: {}, agents: { tracingRecordAssistant: false } });
 	const eventService = mock<EventService>();
 	const postHogClient = mock<PostHogClient>();
+	const gatewayBrowserUse = mock<AiGatewayBrowserUseService>();
+	const liveness = mock<AgentExecutionLiveness>();
 	const provider = new AssistantAgentProvider(
 		logger,
 		globalConfig,
@@ -145,9 +149,13 @@ function setup() {
 		usageService,
 		eventService,
 		postHogClient,
+		gatewayBrowserUse,
+		liveness,
 	);
 	return {
 		postHogClient,
+		gatewayBrowserUse,
+		liveness,
 		globalConfig,
 		eventService,
 		turnEvents,
@@ -476,6 +484,136 @@ describe('AssistantAgentProvider', () => {
 			await afterDeletion?.();
 
 			expect(archiveIfAiTemporary).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('cloud browser task', () => {
+		const task = { title: 'Compare plan prices', goal: 'Find the plan prices on example.com' };
+
+		async function cloudBrowserOf(
+			turn: SystemAgentStartTurn<AssistantSandboxLease>,
+			{ gateway = true, singleProcess = true, enabled = true } = {},
+		) {
+			const {
+				provider,
+				turnEnvironment,
+				gatewayBrowserUse,
+				liveness,
+				settingsService,
+				postHogClient,
+			} = setup();
+			gatewayBrowserUse.isGatewayBrowserUseEnabled.mockReturnValue(gateway);
+			liveness.isSingleProcess.mockReturnValue(singleProcess);
+			settingsService.isCloudBrowserEnabled.mockReturnValue(enabled);
+			postHogClient.getFeatureFlagForInstance.mockResolvedValue(true);
+			await provider.prepareTurn(turn);
+			const runtime: AssistantTurnRuntime = turnEnvironment.create.mock.calls[0][1];
+			if (!runtime.cloudBrowser) throw new Error('The turn runtime has no cloud browser');
+			return runtime.cloudBrowser;
+		}
+
+		it.each([
+			{ gateway: true, singleProcess: true, enabled: true, available: true },
+			{ gateway: false, singleProcess: true, enabled: true, available: false },
+			{ gateway: true, singleProcess: false, enabled: true, available: false },
+			{ gateway: true, singleProcess: true, enabled: false, available: false },
+		])(
+			'is available: $available (gateway $gateway, single process $singleProcess, enabled $enabled)',
+			async ({ available, ...availability }) => {
+				const cloudBrowser = await cloudBrowserOf(startTurn(), availability);
+
+				await expect(cloudBrowser.isAvailable()).resolves.toBe(available);
+			},
+		);
+
+		it('starts the browser sub-agent as a background job of the turn', async () => {
+			const turn = startTurn({
+				startBackgroundJob: vi.fn(async () => ({ status: 'started' as const, jobId: 'job-1' })),
+			});
+			const cloudBrowser = await cloudBrowserOf(turn);
+
+			await expect(
+				cloudBrowser.startTask(
+					{
+						...task,
+						userRequest: 'what do their plans cost?',
+						context: 'The user means the team plan.',
+						startUrl: 'https://example.com/pricing',
+					},
+					mock(),
+				),
+			).resolves.toEqual({ status: 'started', taskId: 'job-1' });
+			expect(turn.startBackgroundJob).toHaveBeenCalledWith({
+				subAgentId: 'assistant-browser',
+				title: 'Compare plan prices',
+				goal: 'Find the plan prices on example.com',
+				context: [
+					"The user's request, in their own words: what do their plans cost?",
+					'Context from the conversation: The user means the team plan.',
+					'Start URL: https://example.com/pricing',
+				].join('\n'),
+			});
+		});
+
+		it('removes secrets from the request and the context of the job', async () => {
+			const turn = startTurn({
+				startBackgroundJob: vi.fn(async () => ({ status: 'started' as const, jobId: 'job-1' })),
+			});
+			const cloudBrowser = await cloudBrowserOf(turn);
+			const secret = 'Zx8Qw2Lk9Rt4Yu7Pm3Nb6Vc1';
+
+			await cloudBrowser.startTask(
+				{ ...task, userRequest: `password=${secret}`, context: `api_key: ${secret}` },
+				mock(),
+			);
+
+			const { context } = vi.mocked(turn.startBackgroundJob).mock.calls[0][0];
+			expect(context).toContain("The user's request, in their own words: [REDACTED]");
+			expect(context).toContain('Context from the conversation: [REDACTED]');
+			expect(context).not.toContain(secret);
+		});
+
+		it('starts a job without context when the task has none', async () => {
+			const turn = startTurn({
+				startBackgroundJob: vi.fn(async () => ({ status: 'started' as const, jobId: 'job-1' })),
+			});
+			const cloudBrowser = await cloudBrowserOf(turn);
+
+			await cloudBrowser.startTask(task, mock());
+
+			expect(turn.startBackgroundJob).toHaveBeenCalledWith({
+				subAgentId: 'assistant-browser',
+				...task,
+			});
+		});
+
+		it('tells the model to wait when the conversation runs too many jobs', async () => {
+			const turn = startTurn({
+				startBackgroundJob: vi.fn(async () => ({ status: 'limit-reached' as const })),
+			});
+			const cloudBrowser = await cloudBrowserOf(turn);
+
+			await expect(cloudBrowser.startTask(task, mock())).resolves.toEqual({
+				status: 'rejected',
+				message:
+					'Too many background tasks are running in this conversation. Wait for one to finish.',
+			});
+		});
+
+		it('refuses a task that creates credentials, and starts no job', async () => {
+			const turn = startTurn();
+			const cloudBrowser = await cloudBrowserOf(turn);
+
+			await expect(
+				cloudBrowser.startTask(
+					{ ...task, credentialsToCreate: [{ type: 'httpBasicAuth', name: 'Example' }] },
+					mock(),
+				),
+			).resolves.toEqual({
+				status: 'rejected',
+				message: 'Creating credentials from the virtual browser is not available.',
+			});
+			expect(turn.startBackgroundJob).not.toHaveBeenCalled();
 		});
 	});
 
