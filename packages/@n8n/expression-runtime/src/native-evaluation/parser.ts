@@ -8,6 +8,7 @@ import {
 	ITERATOR_METHODS,
 	LEGACY_NODE_REF_MEMBERS,
 	MAX_DEPTH,
+	MAX_ITEMS_ARGUMENTS,
 	MAX_RESULT_LENGTH,
 	NODE_REF_MEMBERS,
 	NODE_REF_METHODS,
@@ -141,6 +142,31 @@ function parseNodeRef(node: AstNode): NodeRef | null {
 	return null;
 }
 
+/** Whether the call is a plain `$items(...)`, with no comment on the callee and no `?.()`. */
+const isItemsCall = (node: namedTypes.CallExpression, callee: namedTypes.Identifier): boolean =>
+	callee.name === '$items' && !callee.comments?.length && node.optional !== true;
+
+/** `$items()` or `$items('Name')`. Null for any other call to a name. */
+function parseItemsCall(
+	node: namedTypes.CallExpression,
+	callee: namedTypes.Identifier,
+): SimpleNode | null {
+	const nodeNames = node.arguments
+		.map((argument) => parseNodeName(argument))
+		.filter((name) => name !== null);
+	const everyArgumentIsNodeName = nodeNames.length === node.arguments.length;
+
+	if (
+		isItemsCall(node, callee) &&
+		nodeNames.length <= MAX_ITEMS_ARGUMENTS &&
+		everyArgumentIsNodeName
+	) {
+		return { kind: 'items', nodeNames };
+	}
+
+	return null;
+}
+
 type TimeRef = Extract<SimpleNode, { kind: 'timeRoot' }>;
 
 // `$now` or `$today` in object/receiver position. As with parseNodeRef, only
@@ -263,6 +289,9 @@ function parseCall(
 	param: string | null,
 ): SimpleNode | null {
 	const callee = node.callee;
+	if (callee.type === 'Identifier') {
+		return parseItemsCall(node, callee);
+	}
 	if (callee.type !== 'MemberExpression' || callee.computed === true) return null;
 	// The callee is read here, not re-parsed, so its comments are checked here.
 	if (callee.comments?.length) return null;

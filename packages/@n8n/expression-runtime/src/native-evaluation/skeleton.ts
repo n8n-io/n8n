@@ -17,6 +17,8 @@ export function skeletonOf(node: SimpleNode): string {
 		case 'nodeRef':
 			if (node.ref === 'input') return '$input';
 			return node.ref === 'node' ? '$(<str>)' : '$node[<str>]';
+		case 'items':
+			return `$items(${node.nodeNames.map(() => '<str>').join()})`;
 		case 'undefined':
 			return 'undefined';
 		case 'param':
