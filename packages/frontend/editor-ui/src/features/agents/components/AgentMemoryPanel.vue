@@ -23,10 +23,16 @@ import type { AgentJsonConfig } from '../types';
 import shared from '../styles/agent-panel.module.scss';
 
 const props = withDefaults(
-	defineProps<{ config: AgentJsonConfig | null; disabled?: boolean; embedded?: boolean }>(),
+	defineProps<{
+		config: AgentJsonConfig | null;
+		disabled?: boolean;
+		embedded?: boolean;
+		hideHeader?: boolean;
+	}>(),
 	{
 		disabled: false,
 		embedded: false,
+		hideHeader: false,
 	},
 );
 const emit = defineEmits<{ 'update:config': [changes: Partial<AgentJsonConfig>] }>();
@@ -120,6 +126,7 @@ function onEpisodicMemoryToggle(enabled: boolean) {
 	<AgentPanel
 		:header="i18n.baseText('agents.builder.memory.title')"
 		:description="i18n.baseText('agents.builder.memory.description')"
+		:hide-header="props.hideHeader"
 	>
 		<template #header-actions>
 			<N8nText step="sm" color="text-light">

@@ -46,6 +46,7 @@ const props = defineProps<{
 	disabled: boolean;
 	projectId: string;
 	agentId: string;
+	hideHeader?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -318,6 +319,7 @@ function clearDifficultyMapping(difficulty: SubAgentTaskDifficulty) {
 	<AgentPanel
 		:header="i18n.baseText('agents.builder.subAgents.title')"
 		:description="i18n.baseText('agents.builder.subAgents.settings.description')"
+		:hide-header="props.hideHeader"
 		:class="$style.subAgentsPanel"
 		:aria-disabled="disabled"
 	>

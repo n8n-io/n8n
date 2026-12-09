@@ -27,3 +27,7 @@ export const AGENT_SESSION_ASSISTANT_KEY: InjectionKey<{
 	isAvailable: ComputedRef<boolean>;
 	handoff: (params: AgentTestHandoffParams) => Promise<boolean>;
 }> = Symbol('agentSessionAssistant');
+
+/** Renders `AgentPanel` sections without outer card chrome inside modal hosts. */
+export const AGENT_PANEL_FRAMELESS_KEY: InjectionKey<ComputedRef<boolean>> =
+	Symbol('agentPanelFrameless');

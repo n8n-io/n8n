@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, provide, ref, watch } from 'vue';
+import { AGENT_PANEL_FRAMELESS_KEY } from './agentBuilderInjectionKeys';
 import { useAgentsN8nChatVariantC } from '../composables/useAgentsN8nChatVariantC';
 import { missingRequiredFieldIssues } from '../utils/validationIssues';
 import { N8nCard, N8nIcon, N8nMarkdownEditor, N8nTabs, N8nText } from '@n8n/design-system';
@@ -105,6 +106,10 @@ const visibleTab = computed(() =>
 				? 'knowledge'
 				: 'agent'
 		: props.activeMainTab,
+);
+provide(
+	AGENT_PANEL_FRAMELESS_KEY,
+	computed(() => Boolean(props.canvasMode)),
 );
 function showSection(section: string) {
 	return !props.canvasMode || props.canvasSection === section;
@@ -326,6 +331,7 @@ defineExpose({ onSetupTaskAction });
 			:editor-props="{ attributes: { 'aria-label': sectionTitle } }"
 			:placeholder="i18n.baseText('agents.builder.agent.instructions.placeholder')"
 			variant="ghost"
+			:container-class="$style.instructionsModalEditor"
 			max-height="min(60dvh, calc(var(--height--5xl) * 5))"
 			data-testid="agent-instructions-modal-editor"
 			@update:model-value="onModalInstructionsInput"
@@ -422,9 +428,10 @@ defineExpose({ onSetupTaskAction });
 						v-if="showSection('invocation')"
 						:header="i18n.baseText('agents.builder.triggers.title')"
 						:description="i18n.baseText('agents.builder.triggers.description')"
+						:hide-header="canvasMode"
 						data-testid="agent-triggers-panel"
 					>
-						<template #header-actions>
+						<template v-if="!canvasMode" #header-actions>
 							<AgentTestButton
 								:disabled-reason="props.previewDisabledReason"
 								:icon-only="!isTriggerRedesignEnabled"
@@ -599,6 +606,7 @@ defineExpose({ onSetupTaskAction });
 						v-if="(canEditAgent || canvasMode) && showSection('memory')"
 						:config="localConfig"
 						:disabled="childrenDisabled"
+						:hide-header="canvasMode"
 						data-testid="agent-memory-panel"
 						@update:config="emit('update:config', $event)"
 					/>
@@ -718,11 +726,13 @@ defineExpose({ onSetupTaskAction });
 							:disabled="childrenDisabled"
 							:project-id="projectId"
 							:agent-id="agentId"
+							:hide-header="canvasMode && canvasSection === 'sub-agents'"
 							@update:config="emit('update:config', $event)"
 						/>
-						<N8nCard
+						<component
+							:is="canvasMode ? 'div' : N8nCard"
 							v-if="isMcpAvailable && showSection('settings')"
-							:class="$style.settingsCard"
+							:class="!canvasMode && $style.settingsCard"
 							data-testid="agent-settings-card"
 						>
 							<AgentMcpPanel
@@ -731,10 +741,11 @@ defineExpose({ onSetupTaskAction });
 								data-testid="agent-mcp-panel"
 								@toggle-mcp-access="emit('toggle-mcp-access', $event)"
 							/>
-						</N8nCard>
-						<N8nCard
+						</component>
+						<component
+							:is="canvasMode ? 'div' : N8nCard"
 							v-if="isTraceCollectionAvailable && showSection('settings')"
-							:class="$style.settingsCard"
+							:class="!canvasMode && $style.settingsCard"
 							data-testid="agent-trace-collection-card"
 						>
 							<AgentTraceCollectionPanel
@@ -744,7 +755,7 @@ defineExpose({ onSetupTaskAction });
 								:disabled="childrenDisabled"
 								@update:collect-traces="emit('update:collect-traces', $event)"
 							/>
-						</N8nCard>
+						</component>
 						<AgentAdvancedPanel
 							:immediate-updates="canvasMode"
 							v-if="showSection('settings')"
@@ -784,6 +795,12 @@ defineExpose({ onSetupTaskAction });
 }
 .canvasPanel {
 	overflow: visible;
+}
+.instructionsModalEditor {
+	--n8n--markdown-editor--background-color: light-dark(
+		var(--background--surface),
+		var(--background--subtle)
+	);
 }
 .advancedTrigger {
 	display: flex;
