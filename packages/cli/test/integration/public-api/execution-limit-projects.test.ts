@@ -340,7 +340,8 @@ describe('Public API /api/v1/execution-limits/projects/:projectId', () => {
 
 		expect(response.statusCode).toBe(400);
 		expect((await agent().get(projectPath(project.id))).body).toEqual(none);
-		expect(await policyTable().count()).toBe(0);
+		// The only policy is the instance policy that the instance limit write made.
+		expect(await policyTable().count()).toBe(1);
 	});
 
 	test.each([

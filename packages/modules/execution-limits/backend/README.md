@@ -59,17 +59,24 @@ succeeds or the period ends, so it can be older.
 A policy is stored in `execution_limit_policy` and has a period and a maximum. A named policy
 is assigned to projects in `execution_limit_policy_assignment`, and to a scope such as
 `newProjects` in `execution_limit_policy_scope_assignment`. A policy with no name holds the
-project-specific limits of the one project that it is assigned to.
+project-specific limits of the one project that it is assigned to, or the instance limit.
 
 A project gets its limit from its policy, and counts its own executions over the period of
-that policy. If a project has several policies, the lowest daily rate applies. The instance
-limit and its period are in the `features.executionLimits` settings row.
+that policy. If a project has several policies, the lowest daily rate applies.
+
+The instance limit and its period are in the instance policy: a policy with no name that is
+assigned to the `instance` scope. An instance with no instance policy has a monthly period
+and no maximum. The first write of the instance limit makes the policy. A migration moved
+the instance limit out of the `features.executionLimits` settings row. Writes still lock that
+row, and no longer change it.
 
 Write shared policies through `ExecutionLimitPolicyService`, and assignments and
 project-specific limits through `ExecutionLimitAssignmentService`. Each has its own
-repository. Every write runs through `ExecutionLimitWriter`, which locks the settings row.
+repository. Write the instance limit through `ExecutionLimitsService`. Every write runs
+through `ExecutionLimitWriter`, which locks the settings row and reads the instance limit.
 Policy writes add no audit row and emit no event, on purpose: a follow-up change adds their
-audit. Each policy write still reloads the limits in memory.
+audit. A write of the instance limit adds one audit row and emits one event for each field
+that changes, with the field names `periodUnit` and `instanceMaxExecutions`. Each policy write still reloads the limits in memory.
 
 - A project and a scope have one policy. An assignment replaces the policy that is there.
 - Unassigning a named policy from a project leaves a different policy or project-specific

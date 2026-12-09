@@ -1,4 +1,3 @@
-import { DEFAULT_EXECUTION_LIMIT_SETTINGS, type ExecutionLimitSettings } from '@n8n/api-types';
 import type { LicenseState, Logger } from '@n8n/backend-common';
 import { mockLogger } from '@n8n/backend-test-utils';
 import type { Publisher } from '@n8n/backend-services';
@@ -7,17 +6,14 @@ import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
 
 import type { ExecutionLimitAssignmentRepository } from '../execution-limit-assignment.repository';
-import type { ExecutionLimitSettingsStore } from '../execution-limit-settings.store';
 import {
 	ExecutionLimitsSnapshot,
 	REFRESH_INTERVAL_MS,
 	type LoadedLimits,
 } from '../execution-limits-snapshot';
+import type { ExecutionLimits } from '../execution-limits.types';
 
-const SETTINGS: ExecutionLimitSettings = {
-	periodUnit: 'week',
-	instanceMaxExecutions: 1000,
-};
+const INSTANCE_LIMITS: ExecutionLimits = { periodUnit: 'week', maxExecutions: 1000 };
 
 const POLICY = { id: 'policy-1', name: 'Free tier' };
 const LIMITED = {
@@ -35,7 +31,6 @@ const row = (projectId: string, policyId: string, maxExecutions: number | null) 
 const PROJECT_POLICIES = [{ ...row('limited', 'policy-1', 50), name: 'Free tier' }];
 
 describe('ExecutionLimitsSnapshot', () => {
-	const settingsStore = mock<ExecutionLimitSettingsStore>();
 	const assignmentRepository = mock<ExecutionLimitAssignmentRepository>();
 	const publisher = mock<Publisher>();
 	const licenseState = mock<LicenseState>();
@@ -43,13 +38,12 @@ describe('ExecutionLimitsSnapshot', () => {
 
 	beforeEach(() => {
 		vi.resetAllMocks();
-		settingsStore.read.mockResolvedValue(SETTINGS);
+		assignmentRepository.findInstanceLimits.mockResolvedValue(INSTANCE_LIMITS);
 		assignmentRepository.findAllAssignments.mockResolvedValue(PROJECT_POLICIES);
 		assignmentRepository.findScopePolicy.mockResolvedValue(null);
 		publisher.publishCommand.mockResolvedValue();
 		licenseState.isExecutionLimitsLicensed.mockReturnValue(true);
 		snapshot = new ExecutionLimitsSnapshot(
-			settingsStore,
 			assignmentRepository,
 			publisher,
 			licenseState,
@@ -76,7 +70,7 @@ describe('ExecutionLimitsSnapshot', () => {
 	});
 
 	it('has nothing to read until a load succeeds', async () => {
-		settingsStore.read.mockRejectedValueOnce(new Error('database is down'));
+		assignmentRepository.findInstanceLimits.mockRejectedValueOnce(new Error('database is down'));
 
 		await snapshot.reload();
 		expect(snapshot.read('limited', 'team')).toBeNull();
@@ -101,7 +95,7 @@ describe('ExecutionLimitsSnapshot', () => {
 	});
 
 	it.each([
-		['settings', () => settingsStore.read],
+		['instance policy', () => assignmentRepository.findInstanceLimits],
 		['policy', () => assignmentRepository.findAllAssignments],
 	])('keeps the loaded limits when a %s read fails', async (_, read) => {
 		await snapshot.reload();
@@ -112,9 +106,9 @@ describe('ExecutionLimitsSnapshot', () => {
 		expect(snapshot.read('limited', 'team')).toEqual(LIMITED);
 	});
 
-	it('loads the changed limits on a reload request', async () => {
+	it('loads the changed limits on a reload request, with no instance limit when there is no instance policy', async () => {
 		await snapshot.reload();
-		settingsStore.read.mockResolvedValue(DEFAULT_EXECUTION_LIMIT_SETTINGS);
+		assignmentRepository.findInstanceLimits.mockResolvedValue(null);
 		assignmentRepository.findAllAssignments.mockResolvedValue([]);
 
 		await snapshot.reload();
@@ -235,13 +229,7 @@ describe('ExecutionLimitsSnapshot', () => {
 		beforeEach(() => {
 			logger = mock<Logger>();
 			logger.scoped.mockReturnValue(logger);
-			snapshot = new ExecutionLimitsSnapshot(
-				settingsStore,
-				assignmentRepository,
-				publisher,
-				licenseState,
-				logger,
-			);
+			snapshot = new ExecutionLimitsSnapshot(assignmentRepository, publisher, licenseState, logger);
 		});
 
 		it('logs one time for a list that does not change', async () => {
@@ -323,7 +311,7 @@ describe('ExecutionLimitsSnapshot', () => {
 				},
 			]);
 
-			settingsStore.read.mockResolvedValue(DEFAULT_EXECUTION_LIMIT_SETTINGS);
+			assignmentRepository.findInstanceLimits.mockResolvedValue(null);
 			assignmentRepository.findAllAssignments.mockResolvedValue([]);
 			await snapshot.reload();
 
@@ -365,7 +353,7 @@ describe('ExecutionLimitsSnapshot', () => {
 			const first = snapshot.readLoaded();
 			expect(snapshot.readLoaded()).toBe(first);
 
-			settingsStore.read.mockRejectedValueOnce(new Error('database is down'));
+			assignmentRepository.findInstanceLimits.mockRejectedValueOnce(new Error('database is down'));
 			await snapshot.reload();
 			expect(snapshot.readLoaded()).toBe(first);
 
@@ -400,7 +388,7 @@ describe('ExecutionLimitsSnapshot', () => {
 		licenseState.isExecutionLimitsLicensed.mockReturnValue(false);
 		await snapshot.reload();
 
-		expect(settingsStore.read).not.toHaveBeenCalled();
+		expect(assignmentRepository.findInstanceLimits).not.toHaveBeenCalled();
 		expect(assignmentRepository.findAllAssignments).not.toHaveBeenCalled();
 		expect(snapshot.read('limited', 'team')).toBeNull();
 		expect(snapshot.readLoaded()).toBeNull();
@@ -411,7 +399,7 @@ describe('ExecutionLimitsSnapshot', () => {
 		licenseState.isExecutionLimitsLicensed.mockReturnValue(false);
 
 		await snapshot.start();
-		expect(settingsStore.read).not.toHaveBeenCalled();
+		expect(assignmentRepository.findInstanceLimits).not.toHaveBeenCalled();
 		expect(snapshot.read('limited', 'team')).toBeNull();
 
 		licenseState.isExecutionLimitsLicensed.mockReturnValue(true);

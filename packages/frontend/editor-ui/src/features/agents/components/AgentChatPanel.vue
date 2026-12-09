@@ -75,7 +75,6 @@ import {
 } from '@/features/ai/shared/agentsChat/interactionRegistry';
 import AgentChatEmptyState from './AgentChatEmptyState.vue';
 import AgentNewTestRunButton from './AgentNewTestRunButton.vue';
-import AgentTestRunChangesNote from './AgentTestRunChangesNote.vue';
 import AgentTestRunToolsNotice from './AgentTestRunToolsNotice.vue';
 import type {
 	ChatMessage,
@@ -2400,9 +2399,8 @@ onBeforeUnmount(() => {
 			<slot name="empty-state">
 				<AgentChatEmptyState :agent-config="agentConfig" :icon="emptyStateIcon" />
 			</slot>
-			<div v-if="isSafeTestingEnabled" :class="$style.testRunNotices">
-				<AgentTestRunToolsNotice v-if="testRunTools.length > 0" :tools="testRunTools" />
-				<AgentTestRunChangesNote v-if="!$slots['empty-state']" />
+			<div v-if="isSafeTestingEnabled && testRunTools.length > 0" :class="$style.testRunNotices">
+				<AgentTestRunToolsNotice :tools="testRunTools" />
 			</div>
 			<ReuseInput />
 		</template>
@@ -2428,10 +2426,11 @@ onBeforeUnmount(() => {
 					<slot name="empty-state">
 						<AgentChatEmptyState :agent-config="agentConfig" :icon="emptyStateIcon" />
 					</slot>
-					<div v-if="isSafeTestingEnabled" :class="$style.testRunNotices">
-						<AgentTestRunToolsNotice v-if="testRunTools.length > 0" :tools="testRunTools" />
-						<!-- A custom empty state, such as the safe testing one, already explains held changes. -->
-						<AgentTestRunChangesNote v-if="!$slots['empty-state']" />
+					<div
+						v-if="isSafeTestingEnabled && testRunTools.length > 0"
+						:class="$style.testRunNotices"
+					>
+						<AgentTestRunToolsNotice :tools="testRunTools" />
 					</div>
 				</div>
 			</template>

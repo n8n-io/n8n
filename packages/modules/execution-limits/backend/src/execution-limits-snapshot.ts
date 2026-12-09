@@ -7,12 +7,7 @@ import { Service } from '@n8n/di';
 import { latestWins } from '@n8n/utils/promise/latest-wins';
 
 import { ExecutionLimitAssignmentRepository } from './execution-limit-assignment.repository';
-import {
-	instanceLimitsFrom,
-	resolveProjectPolicies,
-	toProjectLimits,
-} from './execution-limit-rules';
-import { ExecutionLimitSettingsStore } from './execution-limit-settings.store';
+import { resolveProjectPolicies, toProjectLimits } from './execution-limit-rules';
 import type { ApplicableLimits, ExecutionLimits, ProjectLimits } from './execution-limits.types';
 import type { CachedUsageScope, UsageScope } from './execution-usage';
 
@@ -32,12 +27,13 @@ export class LoadedLimits {
 	readonly limitedScopes: ReadonlyArray<{ scope: LimitedScope; limit: ExecutionLimits }>;
 
 	constructor(
-		private readonly instance: ExecutionLimits,
+		/** `null` when there is no instance policy. */
+		private readonly instance: ExecutionLimits | null,
 		private readonly projects: ReadonlyMap<string, ProjectLimits>,
 		private readonly personalProjects: ProjectLimits | null,
 	) {
 		const scopes: Array<{ scope: LimitedScope; limit: ExecutionLimits }> = [];
-		if (instance.maxExecutions !== null) {
+		if (instance && instance.maxExecutions !== null) {
 			scopes.push({ scope: { type: 'instance' }, limit: instance });
 		}
 		for (const [projectId, limit] of projects) {
@@ -56,7 +52,7 @@ export class LoadedLimits {
 		if (scope.type === 'project') {
 			return this.projectLimitOf(scope.projectId, scope.projectType);
 		}
-		return this.instance.maxExecutions === null ? null : this.instance;
+		return this.instance?.maxExecutions === null ? null : (this.instance ?? null);
 	}
 
 	/**
@@ -86,7 +82,6 @@ export class ExecutionLimitsSnapshot {
 	private lastWarnedProjectIdsKey = '';
 
 	constructor(
-		private readonly settingsStore: ExecutionLimitSettingsStore,
 		private readonly assignmentRepository: ExecutionLimitAssignmentRepository,
 		private readonly publisher: Publisher,
 		private readonly licenseState: LicenseState,
@@ -153,8 +148,8 @@ export class ExecutionLimitsSnapshot {
 			return;
 		}
 
-		const [settings, assignments, personalProjectsPolicy] = await Promise.all([
-			this.settingsStore.read({}),
+		const [instance, assignments, personalProjectsPolicy] = await Promise.all([
+			this.assignmentRepository.findInstanceLimits({}),
 			this.assignmentRepository.findAllAssignments({}),
 			this.assignmentRepository.findScopePolicy('personalProjects', {}),
 		]);
@@ -163,7 +158,7 @@ export class ExecutionLimitsSnapshot {
 		this.warnOfMultiplePolicies(projectsWithMultiplePolicies);
 
 		this.loaded = new LoadedLimits(
-			instanceLimitsFrom(settings),
+			instance,
 			new Map([...projectPolicies.values()].map((row) => [row.projectId, toProjectLimits(row)])),
 			personalProjectsPolicy && toProjectLimits(personalProjectsPolicy),
 		);
