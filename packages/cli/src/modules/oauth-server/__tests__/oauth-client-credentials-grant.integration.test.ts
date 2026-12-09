@@ -693,6 +693,13 @@ describe('with the feature flag on', () => {
 				async () =>
 					await login(client.id, SECRET, { resource: mcp.getResourceUrl(), scope: 'not:a-scope' }),
 			],
+			[
+				'grant-not-allowed',
+				async () => {
+					await clients.update({ id: client.id }, { grantTypes: ['authorization_code'] });
+					return await login(client.id, SECRET);
+				},
+			],
 		])('record a failed login with the client and the reason %s', async (reason, attempt) => {
 			await attempt();
 

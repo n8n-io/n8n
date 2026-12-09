@@ -118,6 +118,7 @@ export type AuthRequestRejectionReason =
  * reason. The response does not.
  */
 export type ServiceAccountLoginFailureReason =
+	| 'grant-not-allowed'
 	| 'wrong-secret'
 	| 'credential-revoked'
 	| 'credential-expired'

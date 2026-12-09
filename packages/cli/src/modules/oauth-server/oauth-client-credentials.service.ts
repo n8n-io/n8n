@@ -66,8 +66,7 @@ export class OAuthClientCredentialsService {
 		clientIp,
 	}: LoginRequest): Promise<OAuthTokens> {
 		const client = clientId ? await this.clients.findById(clientId, {}) : null;
-		if (!client?.serviceAccountId || !client.grantTypes.includes('client_credentials'))
-			throw this.refused();
+		if (!client?.serviceAccountId) throw this.refused();
 
 		const serviceAccountId = client.serviceAccountId;
 
@@ -84,6 +83,8 @@ export class OAuthClientCredentialsService {
 			});
 			return error;
 		};
+
+		if (!client.grantTypes.includes('client_credentials')) throw failed('grant-not-allowed');
 
 		const presented = createHash('sha256')
 			.update(clientSecret ?? '')
@@ -154,8 +155,11 @@ export class OAuthClientCredentialsService {
 			if (error instanceof InvalidGrantError) throw failed('account-disabled');
 			throw error;
 		}
-		// The credential was revoked after the first check.
-		if (!used) throw failed('credential-revoked');
+		// The credential was revoked, or it expired, after the first check.
+		if (!used) {
+			const expired = match.expiresAt !== null && match.expiresAt <= new Date();
+			throw failed(expired ? 'credential-expired' : 'credential-revoked');
+		}
 
 		// After the transaction, so that the event names only a login that the database holds.
 		this.eventService.emit('service-account-login-succeeded', {
