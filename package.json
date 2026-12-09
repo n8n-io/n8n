@@ -138,6 +138,7 @@
       "jws@4": "4.0.1",
       "@modelcontextprotocol/sdk": "1.32.0",
       "langchain": "1.4.5",
+      "@langchain/langgraph": "1.4.21",
       "@langchain/langgraph-checkpoint@<1.0.3": "1.1.4",
       "@rudderstack/rudder-sdk-node@<=3.0.0": "3.0.0",
       "@smithy/config-resolver": ">=4.4.0",
