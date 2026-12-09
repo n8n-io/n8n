@@ -16,6 +16,11 @@
  * labels=<comma-separated>, dropped-labels=<comma-separated> and
  * dropped=<sentence> to $GITHUB_OUTPUT, and adds a
  * note to the body file when it drops a label.
+ *
+ * Usage: node base-image-backport.mjs --check --base <commit>
+ * The CI check of a PR, on any branch: for each pin of an image that n8n built
+ * that changed since <commit>, the Dockerfiles of the image at its build commit
+ * must be the same as at HEAD. Otherwise the script fails.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -23,13 +28,16 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
+// The CI check runs this script on release branches too, so it imports no other refresh script.
 import { listRemoteTagsWithCommits } from '../github-helpers.mjs';
-import { commitOf } from './base-image-chain-pr.mjs';
 
 const BAKE_FILE = 'docker/docker-bake.hcl';
 
 /** The backport labels and their release tracks, as in compute-backport-targets.mjs. */
 export const BACKPORT_TRACKS = { 'Backport to Beta': 'beta', 'Backport to Stable': 'stable' };
+
+/** The master commit in the tag of a pin that n8n published (`-<sha>@` or `-<sha>-dev@`), or null. */
+export const commitOf = (ref) => /-([0-9a-f]{40})(?:-dev)?@/.exec(ref)?.[1] ?? null;
 
 /** The directories of the Dockerfiles of each image that n8n builds. */
 export const IMAGE_DIRS = {
@@ -72,6 +80,13 @@ export function buildsOf(changes) {
 		}
 	}
 	return [...builds.values()];
+}
+
+/** The changed pins of an image that n8n builds whose tag has no build commit. */
+export function unreadablePins(changes) {
+	return changes
+		.filter(({ newest }) => IMAGE_DIRS[newest.split(':')[0]] && !commitOf(newest))
+		.map(({ source }) => source);
 }
 
 const RELEASE_TAG = /^n8n@(\d+)\.(\d+)\.(\d+)$/;
@@ -135,18 +150,19 @@ export function renderDropped(dropped) {
 		.join(' ');
 }
 
-/** Whether `dir` is the same at `commit` and on `branch` of origin. */
-export function sameDir(commit, branch, dir) {
-	const ref = `refs/remotes/origin/${branch}`;
-	execFileSync('git', ['fetch', '--quiet', '--no-tags', '--depth=1', 'origin', commit]);
-	execFileSync('git', [
-		'fetch',
-		'--quiet',
-		'--no-tags',
-		'--depth=1',
-		'origin',
-		`+refs/heads/${branch}:${ref}`,
-	]);
+/** The builds whose directory differs: one sentence for each directory and commit. */
+export function renderMismatches(builds) {
+	return builds.map(
+		({ commit, dir, sources }) =>
+			`${sources.map((source) => `\`${source}\``).join(', ')}: master built the image from \`${dir}\` at \`${commit.slice(0, 7)}\`, which is not the same as in this PR. Pin an image that master built from the same Dockerfiles.`,
+	);
+}
+
+const gitFetch = (refspec) =>
+	execFileSync('git', ['fetch', '--quiet', '--no-tags', '--depth=1', 'origin', refspec]);
+
+/** Whether `dir` is the same at two commits. */
+function sameAt(commit, ref, dir) {
 	try {
 		execFileSync('git', ['diff', '--quiet', commit, ref, '--', dir]);
 		return true;
@@ -156,10 +172,54 @@ export function sameDir(commit, branch, dir) {
 	}
 }
 
+/** Whether `dir` is the same at `commit` and on `branch` of origin. */
+export function sameDir(commit, branch, dir) {
+	const ref = `refs/remotes/origin/${branch}`;
+	gitFetch(commit);
+	gitFetch(`+refs/heads/${branch}:${ref}`);
+	return sameAt(commit, ref, dir);
+}
+
+/** The CI check: fails when a changed pin points to an image from other Dockerfiles. */
+function check(base) {
+	const before = execFileSync('git', ['show', `${base}:${BAKE_FILE}`], { encoding: 'utf8' });
+	const after = execFileSync('git', ['show', `HEAD:${BAKE_FILE}`], { encoding: 'utf8' });
+	const changes = changedPins(before, after);
+	const builds = buildsOf(changes);
+	const mismatches = builds.filter(({ commit, dir }) => {
+		gitFetch(commit);
+		return !sameAt(commit, 'HEAD', dir);
+	});
+	for (const text of renderMismatches(mismatches))
+		console.log(`::error file=${BAKE_FILE}::${text}`);
+	// Without the build commit, the check cannot compare the Dockerfiles.
+	const unreadable = unreadablePins(changes);
+	for (const source of unreadable) {
+		console.log(
+			`::error file=${BAKE_FILE}::\`${source}\`: the tag has no build commit (<version>-<commit>), so the check cannot compare the Dockerfiles.`,
+		);
+	}
+	console.log(
+		builds.length === 0
+			? 'No pin of an image that n8n builds changed.'
+			: `${builds.length - mismatches.length} of ${builds.length} builds match the Dockerfiles of this PR.`,
+	);
+	if (mismatches.length > 0 || unreadable.length > 0) process.exitCode = 1;
+}
+
 async function main() {
 	const { values } = parseArgs({
-		options: { labels: { type: 'string', default: '' }, body: { type: 'string' } },
+		options: {
+			labels: { type: 'string', default: '' },
+			body: { type: 'string' },
+			check: { type: 'boolean', default: false },
+			base: { type: 'string' },
+		},
 	});
+	if (values.check) {
+		if (!values.base) throw new Error('--check needs --base <commit>');
+		return check(values.base);
+	}
 	const labels = values.labels
 		.split(',')
 		.map((label) => label.trim())

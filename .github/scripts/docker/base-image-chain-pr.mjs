@@ -23,6 +23,7 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
 import { readNodeVersion } from '../resolve-node-version.mjs';
+import { commitOf } from './base-image-backport.mjs';
 import { readPin } from './base-image-candidates.mjs';
 import { GROUPS, updatePins } from './base-image-pin-pr.mjs';
 
@@ -81,8 +82,7 @@ export const NODE_CHAIN = {
 	branch: 'base-image-refresh/chain-node',
 };
 
-/** The master commit in the tag of a pin that n8n published (`-<sha>@` or `-<sha>-dev@`), or null. */
-export const commitOf = (ref) => /-([0-9a-f]{40})(?:-dev)?@/.exec(ref)?.[1] ?? null;
+export { commitOf };
 
 /**
  * The pins to change. `publishedHcl` is the bake file at `sha`: the tags use
