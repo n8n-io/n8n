@@ -342,7 +342,7 @@ catalogs:
     '@testing-library/vue': ^8.1.0
     '@vitejs/plugin-vue': ^6.0.8
     '@vue/compiler-dom': ^3.5.13
-    '@vue/language-core': ^3.3.11
+    '@vue/language-core': 3.3.12
     '@vue/test-utils': ^2.4.6
     '@vue/tsconfig': ^0.7.0
     '@vueuse/core': ^14.3.0
@@ -547,6 +547,7 @@ overrides:
   '@langchain/langgraph': 'catalog:'
   '@langchain/langgraph-checkpoint': 'catalog:'
   ioredis: 'catalog:'
+  '@vue/language-core@3': catalog:frontend
 
 patchedDependencies:
   bull@4.16.4: patches/bull@4.16.4.patch
