@@ -46,5 +46,7 @@ export const serializedVersionedSkillSchema = serializedSkillSchema
 		}
 	});
 
+/** versionId is originVersionId ?? id, matched within the destination Skill. */
 export type SerializedSkillSnapshot = z.infer<typeof serializedSkillSnapshotSchema>;
+/** Followers and direct selections need currentVersionId. Pins alone do not. */
 export type SerializedVersionedSkill = z.infer<typeof serializedVersionedSkillSchema>;
