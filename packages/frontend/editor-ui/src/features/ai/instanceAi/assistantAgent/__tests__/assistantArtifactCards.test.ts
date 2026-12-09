@@ -485,14 +485,17 @@ describe('AssistantToolFooter', () => {
 		expect(container.querySelector('img')).not.toBeInTheDocument();
 	});
 
-	it('shows the count of omitted outcomes under their node', () => {
+	it.each([
+		[1, '1 more change not shown'],
+		[3, '3 more changes not shown'],
+	])('shows the count of %i omitted outcomes under their node', (outcomesOmitted, text) => {
 		const { getAllByTestId } = renderChanges([
 			kafkaChange,
-			{ ...kafkaChange, nodeName: 'Kafka 2', outcomes: [], outcomesOmitted: 3 },
+			{ ...kafkaChange, nodeName: 'Kafka 2', outcomes: [], outcomesOmitted },
 		]);
 
 		const [first, second] = getAllByTestId('assistant-node-version-change');
-		expect(second).toHaveTextContent('3 more changes not shown');
+		expect(second).toHaveTextContent(text);
 		expect(first).not.toHaveTextContent('not shown');
 	});
 });

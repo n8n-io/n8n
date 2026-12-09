@@ -29,20 +29,28 @@ import type { ValidationWarning } from './workflow-validation-warnings';
 type NodeJSON = WorkflowJSON['nodes'][number];
 
 /**
- * Pair a built node with its saved counterpart: by id first, then by name. The first saved node
- * owns a duplicated id, as in the SDK code generator.
+ * Pair a built node with its saved counterpart: by id first, then by name. When saved nodes share
+ * an id, the one with the name of the built node is the counterpart. If none has that name, the
+ * first one is. The SDK code generator keeps a duplicated id on the first node in graph order.
  */
 export function counterpartFinder(
 	savedWorkflow: WorkflowJSON,
 ): (node: NodeJSON) => NodeJSON | undefined {
-	const byId = new Map<string, NodeJSON>();
+	const byId = new Map<string, NodeJSON[]>();
 	const byName = new Map<string, NodeJSON>();
 	for (const node of savedWorkflow.nodes ?? []) {
-		if (node.id && !byId.has(node.id)) byId.set(node.id, node);
+		// Stryker disable next-line ConditionalExpression: the lookup does not read the entry of a node with no id
+		if (node.id) byId.set(node.id, [...(byId.get(node.id) ?? []), node]);
 		if (node.name) byName.set(node.name, node);
 	}
-	return (node) =>
-		(node.id ? byId.get(node.id) : undefined) ?? (node.name ? byName.get(node.name) : undefined);
+	return (node) => {
+		const sameId = node.id ? byId.get(node.id) : undefined;
+		return (
+			sameId?.find((saved) => saved.name === node.name) ??
+			sameId?.[0] ??
+			(node.name ? byName.get(node.name) : undefined)
+		);
+	};
 }
 
 /** The node's identity key inside a signature: id when present, else name. */

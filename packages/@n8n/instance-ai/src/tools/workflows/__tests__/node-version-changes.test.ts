@@ -167,25 +167,6 @@ describe('collectNodeVersionChanges', () => {
 			});
 		});
 
-		it('reports a value that the model wrote again without a change as mapped', () => {
-			const parameters = { options: { compression: true } };
-			const result = collectNodeVersionChanges(
-				makeWorkflow(kafka(2, parameters)),
-				makeWorkflow(kafka(1, parameters)),
-				kafkaContext,
-			);
-
-			expect(outcomesOf(result)).toEqual([
-				{
-					kind: 'mapped',
-					parameter: 'options.compression',
-					label: 'options.compression',
-					oldValue: true,
-					newValue: true,
-				},
-			]);
-		});
-
 		it('returns an entry with no outcomes when every value carries over', () => {
 			const parameters = { topic: 'orders', options: { acks: true } };
 
@@ -211,10 +192,75 @@ describe('collectNodeVersionChanges', () => {
 		});
 
 		it.each([
+			['omits a set-aside resource locator with no value', '', []],
+			[
+				'reports a set-aside resource locator with a value',
+				'db1',
+				[
+					{
+						kind: 'setAside',
+						parameter: 'databaseId',
+						label: 'Database',
+						oldValue: '{"__rl":true,"mode":"list","value":"db1"}',
+					},
+				],
+			],
+		])('%s', (_, value, outcomes) => {
+			const locator: INodeProperties = {
+				displayName: 'Database',
+				name: 'databaseId',
+				type: 'resourceLocator',
+				default: { mode: 'list', value: '' },
+			};
+
+			expect(
+				upgrade(versions([locator], []), { databaseId: { __rl: true, mode: 'list', value } }),
+			).toStrictEqual(outcomes);
+		});
+
+		describe('a value at a parameter that the new version shows for another mode', () => {
+			const mode = text('mode', { default: 'a' });
+			const conditional = [mode, text('extra', { displayOptions: { show: { mode: ['b'] } } })];
+			const setAside = { kind: 'setAside', parameter: 'extra', label: 'EXTRA', oldValue: 'keep' };
+
+			it.each<[string, INodeProperties[], NodeJSON['parameters'], object]>([
+				[
+					'mapped when the model wrote it again and the new version shows its parameter',
+					conditional,
+					{ mode: 'b', extra: 'keep' },
+					{ ...setAside, kind: 'mapped', newValue: 'keep' },
+				],
+				[
+					'set aside when the model wrote it again and the new version hides its parameter',
+					conditional,
+					{ extra: 'keep' },
+					setAside,
+				],
+				[
+					'set aside when the model wrote it again and the new version does not have its parameter',
+					[mode],
+					{ extra: 'keep' },
+					setAside,
+				],
+				[
+					'set aside when the model did not write it and the new version shows its parameter',
+					conditional,
+					{ mode: 'b' },
+					setAside,
+				],
+			])('reports it as %s', (_, v2, built, outcome) => {
+				expect(
+					upgrade(versions([mode, text('extra')], v2), { extra: 'keep' }, built),
+				).toStrictEqual([outcome]);
+			});
+		});
+
+		it.each([
 			['undefined', undefined],
 			['an empty text', ''],
 			['null', null],
 			['an empty object', {}],
+			['a resource locator with no value', { __rl: true, mode: 'list', value: '' }],
 		])('reports a written value that is %s as set aside', (_, written) => {
 			const result = collectNodeVersionChanges(
 				makeWorkflow(kafka(2, { options: { compression: written } })),
@@ -315,6 +361,25 @@ describe('collectNodeVersionChanges', () => {
 					},
 				],
 			});
+		});
+
+		it('reports a mapped value for a node type with one description for both versions', () => {
+			const description = describeNodeType(
+				[1, 2],
+				[
+					text('mode', { displayOptions: { show: { '@version': [1] } } }),
+					numeric('mode', { displayOptions: { show: { '@version': [2] } } }),
+				],
+			);
+			const result = collectNodeVersionChanges(
+				makeWorkflow(node(2, { mode: 3 })),
+				makeWorkflow(node(1, { mode: 'fast' })),
+				contextWith(createNodeTypes({ [TEST_TYPE]: { description } })),
+			);
+
+			expect(outcomesOf(result)).toStrictEqual([
+				{ kind: 'mapped', parameter: 'mode', label: 'MODE', oldValue: 'fast', newValue: '3' },
+			]);
 		});
 
 		it('reports a mapped value in a fixedCollection row', () => {
@@ -445,6 +510,16 @@ describe('collectNodeVersionChanges', () => {
 			]);
 		});
 
+		it('lists a node when an earlier built node holds the id that it shared', () => {
+			expect(
+				collectNodeVersionChanges(
+					makeWorkflow(kafka(1, {}), kafka(2, {}, { id: 'node-2', name: 'Copy' })),
+					makeWorkflow(kafka(1, {}), kafka(1, {}, { name: 'Copy' })),
+					kafkaContext,
+				),
+			).toEqual(kafkaChange('Copy'));
+		});
+
 		it('pairs a node by name when its id changed', () => {
 			expect(
 				collectNodeVersionChanges(
@@ -478,10 +553,10 @@ describe('collectNodeVersionChanges', () => {
 			).toEqual({});
 		});
 
-		it('pairs a saved node with the first built node only', () => {
+		it('pairs a saved node with the first of two built nodes that have its name', () => {
 			expect(
 				collectNodeVersionChanges(
-					makeWorkflow(kafka(1, {}), kafka(2, {}, { name: 'Kafka Copy' })),
+					makeWorkflow(kafka(1, {}, { id: 'node-2' }), kafka(2, {}, { id: 'node-3' })),
 					makeWorkflow(kafka(1, {})),
 					kafkaContext,
 				),
@@ -706,6 +781,18 @@ describe('collectNodeVersionChanges', () => {
 			]);
 		});
 
+		it('masks the value of a row whose sensitive name is equal to its default', () => {
+			const context = versions(
+				[headers(text('name', { default: 'Authorization' }), text('value'))],
+				[],
+			);
+			const stored = { headers: { parameter: [{ name: 'Authorization', value: 'opaque123' }] } };
+
+			expect(upgrade(context, stored)?.[0].oldValue).toBe(
+				'{"parameter":[{"name":"Authorization","value":"[REDACTED]"}]}',
+			);
+		});
+
 		it('masks an object in the value of a sensitive row', () => {
 			const context = versions(
 				[headers(text('name'), text('value', { type: 'json' }))],
@@ -797,29 +884,49 @@ describe('collectNodeVersionChanges', () => {
 			);
 		});
 
-		it('masks a secret after a line break in an object value', () => {
+		it('masks a secret after line breaks in an object value', () => {
 			const context = versions([collection('options', [text('note')])], []);
-			const stored = { options: { note: 'first line\nBearer abcdefghijklmnop1234' } };
+			const stored = { options: { note: 'first line\n\nBearer abcdefghijklmnop1234' } };
 
 			expect(upgrade(context, stored)?.[0].oldValue).toBe('{"note":"first line [REDACTED]"}');
 		});
 
-		it('shows a top-level value whose name is a secret name', () => {
-			const context = versions([text('nodeCredentialType')], []);
-
-			expect(upgrade(context, { nodeCredentialType: 'slackApi' })?.[0].oldValue).toBe('slackApi');
+		it.each([
+			[
+				'the credential type name of a top-level nodeCredentialType',
+				'nodeCredentialType',
+				'slackApi',
+			],
+			['a top-level value whose name only starts with a secret word', 'tokenType', 'basic'],
+		])('shows %s', (_, name, value) => {
+			expect(upgrade(versions([text(name)], []), { [name]: value })?.[0].oldValue).toBe(value);
 		});
 
-		it('masks a nested leaf whose name is a secret name, without a password flag', () => {
-			const context = versions(
-				[collection('auth', [text('accessToken')])],
-				[collection('auth', [numeric('accessToken')])],
-			);
+		it('masks a top-level value whose name is a secret name, without a password flag', () => {
+			const context = versions([text('apiKey')], []);
 
-			expect(upgrade(context, { auth: { accessToken: 'opaque123' } })?.[0].oldValue).toBe(
-				'[REDACTED]',
-			);
+			expect(upgrade(context, { apiKey: 'opaque123' })?.[0].oldValue).toBe('[REDACTED]');
 		});
+
+		it('shows a top-level boolean whose name is a secret name', () => {
+			const context = versions([toggle('includePrivateKey', false)], []);
+
+			expect(upgrade(context, { includePrivateKey: true })?.[0].oldValue).toBe(true);
+		});
+
+		it.each(['accessToken', 'nodeCredentialType'])(
+			'masks a nested leaf with the name %s, without a password flag',
+			(name) => {
+				const context = versions(
+					[collection('auth', [text(name)])],
+					[collection('auth', [numeric(name)])],
+				);
+
+				expect(upgrade(context, { auth: { [name]: 'opaque123' } })?.[0].oldValue).toBe(
+					'[REDACTED]',
+				);
+			},
+		);
 
 		it.each([
 			['as a leaf', [collection('options', [text('other')])], true],
@@ -989,7 +1096,7 @@ describe('collectNodeVersionChanges', () => {
 				makeWorkflow(node(1, values('v'))),
 				versions(
 					names.map((name) => text(name)),
-					[],
+					names.map((name) => numeric(name)),
 				),
 			);
 

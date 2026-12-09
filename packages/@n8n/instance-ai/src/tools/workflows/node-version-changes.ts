@@ -7,7 +7,12 @@ import { isRecord } from '@n8n/utils/is-record';
 import { DEFAULT_PLACEHOLDER, redactText } from '@n8n/utils/redaction/redact-text';
 import { isSensitiveKey } from '@n8n/utils/redaction/sensitive-key';
 import type { NodeJSON, WorkflowJSON } from '@n8n/workflow-sdk';
-import { NodeHelpers, type INode, type INodeParameters } from 'n8n-workflow';
+import {
+	NodeHelpers,
+	isResourceLocatorValue,
+	type INode,
+	type INodeParameters,
+} from 'n8n-workflow';
 import { isDeepStrictEqual } from 'node:util';
 
 import { counterpartFinder } from './workflow-node-diff';
@@ -29,11 +34,13 @@ type ParameterPath = Array<string | number>;
 const isParameters = (value: unknown): value is INodeParameters => isRecord(value);
 
 // An empty value gives the user nothing to set again.
-const isBlank = (value: unknown) =>
+const isBlank = (value: unknown): boolean =>
 	value === '' ||
 	value === null ||
 	value === undefined ||
-	(typeof value === 'object' && Object.keys(value).length === 0);
+	(isResourceLocatorValue(value)
+		? isBlank(value.value)
+		: typeof value === 'object' && Object.keys(value).length === 0);
 
 /** Cuts a text at `limit`. The cut does not leave the first half of a surrogate pair. */
 const cut = (text: string, limit: number) => text.slice(0, limit).replace(/[\uD800-\uDBFF]$/, '');
@@ -45,6 +52,7 @@ const shorten = (text: string) =>
 function valueAtPath(root: unknown, path: ParameterPath): unknown {
 	let current = root;
 	for (const segment of path) {
+		// Stryker disable next-line ConditionalExpression,LogicalOperator: a name reads only the length of a list, and the new version has no list at a name of the path
 		if (Array.isArray(current) && typeof segment === 'number') {
 			const items: unknown[] = current;
 			current = items[segment];
@@ -90,8 +98,9 @@ function formatValue(
 		return DEFAULT_PLACEHOLDER;
 	}
 	if (typeof value === 'boolean') return value;
-	// A top-level secret has the password flag, and `nodeCredentialType` holds no secret.
-	if (isNested && isSensitiveKey(leaf)) return DEFAULT_PLACEHOLDER;
+	// A top-level `nodeCredentialType` holds the name of a credential type, not a secret.
+	if ((isNested || leaf !== 'nodeCredentialType') && isSensitiveKey(leaf))
+		return DEFAULT_PLACEHOLDER;
 
 	// `redactDeep` from `@n8n/utils` does not fit: it also masks a boolean under a secret name,
 	// and it has no rule for password names or rows.
@@ -135,7 +144,11 @@ export function collectNodeVersionChanges(
 	if (!savedWorkflow || !nodeTypes) return {};
 
 	const findCounterpart = counterpartFinder(savedWorkflow);
-	const builtIds = new Set(workflow.nodes.map((node) => node.id));
+	// The first built node keeps a duplicated id, as in the save.
+	const builtById = new Map<string, NodeJSON>();
+	for (const node of workflow.nodes) {
+		if (node.id && !builtById.has(node.id)) builtById.set(node.id, node);
+	}
 	const pairedSavedNodes = new Set<NodeJSON>();
 	const nodeVersionChanges: InstanceAiNodeVersionChange[] = [];
 	let outcomeCount = 0;
@@ -145,8 +158,9 @@ export function collectNodeVersionChanges(
 		const saved = findCounterpart(node);
 		if (!saved) continue;
 		// A new node can take the name of a renamed node. The save keeps the id on the renamed node.
-		if (saved.id !== node.id && builtIds.has(saved.id)) continue;
-		// Node ids are not unique yet. The save keeps the id on the first node.
+		const idHolder = builtById.get(saved.id);
+		if (idHolder && idHolder !== node && findCounterpart(idHolder) === saved) continue;
+		// Two built nodes can have one name. The first one gets the entry.
 		if (pairedSavedNodes.has(saved)) continue;
 		pairedSavedNodes.add(saved);
 		if (saved.type !== node.type) continue;
@@ -199,7 +213,17 @@ export function collectNodeVersionChanges(
 				...from.properties,
 				...to.properties,
 			]);
-			const builtParameters = isRecord(node.parameters) ? node.parameters : {};
+			const builtParameters = isParameters(node.parameters) ? node.parameters : {};
+			// The new version reads only the parameters that it has and shows.
+			const readParameters =
+				NodeHelpers.getNodeParameters(
+					to.properties,
+					builtParameters,
+					true,
+					false,
+					{ typeVersion: toVersion },
+					to,
+				) ?? {};
 			const outcomes: InstanceAiNodeVersionOutcome[] = [];
 			let outcomesOmitted = 0;
 			// Past a limit, the function counts a row and does not format its values.
@@ -214,18 +238,27 @@ export function collectNodeVersionChanges(
 			for (const { name, path, displayName, value } of setAside) {
 				if (isBlank(value)) continue;
 				const written = valueAtPath(builtParameters, path);
+				// A written value that the new version does not read is not a mapped value.
+				const isMapped = !isBlank(written) && valueAtPath(readParameters, path) !== undefined;
 				addOutcome(() => ({
-					kind: isBlank(written) ? 'setAside' : 'mapped',
+					kind: isMapped ? 'mapped' : 'setAside',
 					parameter: shorten(name),
 					// Two nested values can share a label, so a nested row shows its full name.
 					label: shorten(path.length === 1 ? displayName : name),
-					// The default strip can remove a row name, so read the row from the stored parameters.
-					oldValue: formatValue(value, path, storedParameters, passwordNames, scanBudget),
-					...(isBlank(written)
-						? {}
-						: {
+					// The default strip removes each field that is equal to its default, so read the
+					// value and its row from the stored parameters.
+					oldValue: formatValue(
+						valueAtPath(storedParameters, path) ?? value,
+						path,
+						storedParameters,
+						passwordNames,
+						scanBudget,
+					),
+					...(isMapped
+						? {
 								newValue: formatValue(written, path, builtParameters, passwordNames, scanBudget),
-							}),
+							}
+						: {}),
 				}));
 			}
 
