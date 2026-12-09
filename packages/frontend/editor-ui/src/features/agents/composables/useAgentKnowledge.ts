@@ -1,18 +1,10 @@
-import { computed, ref, type ComputedRef, type Ref } from 'vue';
-import {
-	MAX_AGENT_FILE_SIZE_BYTES,
-	MAX_AGENT_FILES_PER_UPLOAD,
-	MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES,
-	type AgentFileDto,
-	type FrontendModuleSettings,
-	type KnowledgeFileContentDto,
-} from '@n8n/api-types';
-import { useI18n, type BaseTextKey } from '@n8n/i18n';
+import { ref, type ComputedRef, type Ref } from 'vue';
+import type { AgentFileDto, KnowledgeFileContentDto } from '@n8n/api-types';
+import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useToast } from '@n8n/composables/useToast';
-import { formatMbOrGb, toMb } from '@n8n/utils/number/bytes';
 import { MODAL_CONFIRM } from '@/app/constants';
+import { useKnowledgeUploadChecks } from '@/features/shared/knowledge/useKnowledgeUploadChecks';
 import { useAgentConfirmationModal } from './useAgentConfirmationModal';
 import type { KnowledgeUploadClientFailureReason } from './useAgentTelemetry';
 import {
@@ -32,19 +24,6 @@ export interface AgentKnowledgeTelemetry {
 	trackStartedFileUpload: (fileCount: number) => void;
 	trackRejectedFileUpload: (reason: KnowledgeUploadClientFailureReason, fileCount: number) => void;
 }
-
-export type KnowledgeUploadLimits = NonNullable<FrontendModuleSettings['knowledge']>['limits'];
-
-/**
- * The limits the backend enforces at default configuration. Used when the
- * module settings carry no `knowledge` entry, which only happens while the
- * knowledge module is off, so no upload reaches these checks then.
- */
-const DEFAULT_UPLOAD_LIMITS: KnowledgeUploadLimits = {
-	maxFileSizeBytes: MAX_AGENT_FILE_SIZE_BYTES,
-	maxFilesPerUpload: MAX_AGENT_FILES_PER_UPLOAD,
-	maxTotalSizeBytes: MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES,
-};
 
 export interface UseAgentKnowledgeDeps {
 	projectId: Ref<string> | ComputedRef<string>;
@@ -76,14 +55,9 @@ export interface UseAgentKnowledgeDeps {
 export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 	const locale = useI18n();
 	const rootStore = useRootStore();
-	const settingsStore = useSettingsStore();
 	const { showError, showMessage } = useToast();
 	const { openAgentConfirmationModal } = useAgentConfirmationModal();
-
-	/** The upload limits the backend enforces, so the client rejects the same uploads first. */
-	const uploadLimits = computed<KnowledgeUploadLimits>(
-		() => settingsStore.moduleSettings.knowledge?.limits ?? DEFAULT_UPLOAD_LIMITS,
-	);
+	const { checkUpload } = useKnowledgeUploadChecks();
 
 	const agentFiles = ref<AgentFileDto[]>([]);
 	const agentFilesLoading = ref(false);
@@ -114,59 +88,27 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 		if (files.length === 0) return;
 		deps.telemetry.trackStartedFileUpload(files.length);
 
-		const { maxFileSizeBytes, maxFilesPerUpload, maxTotalSizeBytes } = uploadLimits.value;
-		const oversizedFiles = files.filter((file) => file.size > maxFileSizeBytes);
-		if (oversizedFiles.length > 0) {
-			showError(
-				new Error(
-					locale.baseText('agents.builder.files.uploadFileTooLarge.message', {
-						interpolate: { name: oversizedFiles[0].name, size: String(toMb(maxFileSizeBytes)) },
-					}),
-				),
-				locale.baseText('agents.builder.files.uploadFileTooLarge.title'),
-			);
-		}
-		// Make sure each upload reports one client rejection at most: report the oversized files
-		// only when no later check rejects the upload.
-		const filesWithinLimit = files.filter((file) => file.size <= maxFileSizeBytes);
-		if (filesWithinLimit.length === 0) {
-			deps.telemetry.trackRejectedFileUpload('file_size', oversizedFiles.length);
-			return;
-		}
-
-		if (filesWithinLimit.length > maxFilesPerUpload) {
-			deps.telemetry.trackRejectedFileUpload('too_many_files', filesWithinLimit.length);
-			showError(
-				new Error(
-					locale.baseText('agents.builder.files.uploadTooManyFiles.message' as BaseTextKey, {
-						interpolate: { max: String(maxFilesPerUpload) },
-					}),
-				),
-				locale.baseText('agents.builder.files.uploadTooManyFiles.title' as BaseTextKey),
-			);
-			return;
-		}
-
-		const existingTotalSizeBytes = agentFiles.value.reduce(
+		const existingSizeBytes = agentFiles.value.reduce(
 			(total, file) => total + file.fileSizeBytes,
 			0,
 		);
-		const uploadTotalSizeBytes = filesWithinLimit.reduce((total, file) => total + file.size, 0);
-		if (existingTotalSizeBytes + uploadTotalSizeBytes > maxTotalSizeBytes) {
-			deps.telemetry.trackRejectedFileUpload('total_limit', filesWithinLimit.length);
-			showError(
-				new Error(
-					locale.baseText('agents.builder.files.uploadTotalTooLarge.message' as BaseTextKey, {
-						interpolate: { size: formatMbOrGb(maxTotalSizeBytes) },
-					}),
-				),
-				locale.baseText('agents.builder.files.uploadTotalTooLarge.title' as BaseTextKey),
-			);
+		const { accepted, wrongType, tooLarge, rejection } = checkUpload(files, existingSizeBytes, {
+			title: 'agents.builder.files.uploadTotalTooLarge.title',
+			message: 'agents.builder.files.uploadTotalTooLarge.message',
+		});
+		// A rejected selection reports only its own reason, not the files dropped before it.
+		if (rejection) {
+			deps.telemetry.trackRejectedFileUpload(rejection, accepted.length);
 			return;
 		}
-
-		if (oversizedFiles.length > 0) {
-			deps.telemetry.trackRejectedFileUpload('file_size', oversizedFiles.length);
+		if (wrongType.length > 0) {
+			deps.telemetry.trackRejectedFileUpload('file_type', wrongType.length);
+		}
+		if (tooLarge.length > 0) {
+			deps.telemetry.trackRejectedFileUpload('file_size', tooLarge.length);
+		}
+		if (accepted.length === 0) {
+			return;
 		}
 
 		const targetProjectId = deps.projectId.value;
@@ -178,7 +120,7 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 				rootStore.restApiContext,
 				targetProjectId,
 				targetAgentId,
-				filesWithinLimit,
+				accepted,
 			);
 			if (deps.isStaleAgentTarget(targetProjectId, targetAgentId)) return;
 			const existingById = new Map(agentFiles.value.map((file) => [file.id, file]));
@@ -275,7 +217,6 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 	}
 
 	return {
-		uploadLimits,
 		agentFiles,
 		agentFilesLoading,
 		agentFilesUploading,

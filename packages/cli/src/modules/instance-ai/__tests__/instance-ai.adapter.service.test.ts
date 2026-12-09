@@ -3217,6 +3217,7 @@ function createWorkflowAdapterForTests(overrides?: {
 	};
 	const mockWorkflowHistoryService = {
 		getVersion: vi.fn(),
+		updateVersionForUser: vi.fn(),
 	};
 	const mockEnterpriseWorkflowService = {
 		preventTampering: vi.fn(async (data: unknown) => data),
@@ -4722,6 +4723,7 @@ describe('createWorkflowAdapter', () => {
 		expect(mockWorkflowService.update).not.toHaveBeenCalled();
 		expect(mockWorkflowService.archive).toHaveBeenCalledWith(mockUser, 'wf-new', {
 			skipArchived: true,
+			source: 'n8n-ai',
 		});
 	});
 
@@ -4751,6 +4753,7 @@ describe('createWorkflowAdapter', () => {
 
 		expect(mockWorkflowService.archive).toHaveBeenCalledWith(mockUser, 'wf-new', {
 			skipArchived: true,
+			source: 'n8n-ai',
 		});
 		expect(mockAiBuilderTemporaryWorkflowRepository.unmark).toHaveBeenCalledWith('wf-new');
 	});
@@ -4775,6 +4778,7 @@ describe('createWorkflowAdapter', () => {
 		expect(mockWorkflowService.update).not.toHaveBeenCalled();
 		expect(mockWorkflowService.archive).toHaveBeenCalledWith(mockUser, 'wf-new', {
 			skipArchived: true,
+			source: 'n8n-ai',
 		});
 		expect(mockAiBuilderTemporaryWorkflowRepository.unmark).toHaveBeenCalledWith('wf-new');
 	});
@@ -5295,7 +5299,7 @@ describe('createWorkflowAdapter', () => {
 		expect(mockWorkflowService.archive).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'user-1' }),
 			'wf-new',
-			{ skipArchived: true },
+			{ skipArchived: true, source: 'n8n-ai' },
 		);
 		expect(mockAiBuilderTemporaryWorkflowRepository.unmark).toHaveBeenCalledWith('wf-new');
 	});
@@ -5361,6 +5365,7 @@ describe('createWorkflowAdapter', () => {
 			expect(mockWorkflowService.update).not.toHaveBeenCalled();
 			expect(mockWorkflowService.archive).toHaveBeenCalledWith(mockUser, 'wf-new', {
 				skipArchived: true,
+				source: 'n8n-ai',
 			});
 		});
 
@@ -5391,7 +5396,19 @@ describe('createWorkflowAdapter', () => {
 		});
 	});
 
-	it('unarchives a workflow', async () => {
+	it('archives a workflow as the Assistant', async () => {
+		const { adapter, mockWorkflowService } = createWorkflowAdapterForTests();
+
+		await adapter.archive('wf-1');
+
+		expect(mockWorkflowService.archive).toHaveBeenCalledWith(
+			expect.objectContaining({ id: 'user-1' }),
+			'wf-1',
+			{ skipArchived: true, source: 'n8n-ai' },
+		);
+	});
+
+	it('unarchives a workflow as the Assistant', async () => {
 		const { adapter, mockWorkflowService } = createWorkflowAdapterForTests();
 
 		await adapter.unarchive('wf-1');
@@ -5399,6 +5416,7 @@ describe('createWorkflowAdapter', () => {
 		expect(mockWorkflowService.unarchive).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'user-1' }),
 			'wf-1',
+			{ source: 'n8n-ai' },
 		);
 	});
 
@@ -5739,6 +5757,22 @@ describe('license-gated features', () => {
 			const { adapter } = createWorkflowAdapterForTests({ namedVersionsLicensed: false });
 
 			expect(adapter.updateVersion).toBeUndefined();
+		});
+
+		it('names the version as the Assistant', async () => {
+			const { adapter, mockWorkflowHistoryService, mockUser } = createWorkflowAdapterForTests({
+				namedVersionsLicensed: true,
+			});
+
+			await adapter.updateVersion?.('wf-1', 'v1', { name: 'Release' });
+
+			expect(mockWorkflowHistoryService.updateVersionForUser).toHaveBeenCalledWith(
+				mockUser,
+				'wf-1',
+				'v1',
+				{ name: 'Release' },
+				'n8n-ai',
+			);
 		});
 	});
 
@@ -9094,10 +9128,20 @@ describe('createExecutionAdapter on engine v2', () => {
 						finished: true,
 						createdAt: new Date('2026-01-01T00:00:00Z'),
 						startedAt: new Date('2026-01-01T00:00:00Z'),
+						stoppedAt: new Date('2026-01-01T00:01:00Z'),
+					},
+					{
+						id: 'exec-running',
+						workflowId: 'wf-1',
+						status: 'running',
+						mode: 'manual',
+						createdAt: new Date('2026-01-01T00:00:00Z'),
+						startedAt: new Date('2026-01-01T00:00:00Z'),
+						stoppedAt: null as never,
 					},
 				],
 				nextCursor: null,
-				count: 1,
+				count: 2,
 				estimated: false,
 			});
 
@@ -9107,7 +9151,14 @@ describe('createExecutionAdapter on engine v2', () => {
 				expect.objectContaining({ workflowId: 'wf-1', range: { limit: 5 } }),
 			);
 			expect(executions).toEqual([
-				expect.objectContaining({ id: V2_ID, workflowName: 'My workflow', status: 'success' }),
+				expect.objectContaining({
+					id: V2_ID,
+					workflowName: 'My workflow',
+					status: 'success',
+					startedAt: '2026-01-01T00:00:00.000Z',
+					finishedAt: '2026-01-01T00:01:00.000Z',
+				}),
+				expect.objectContaining({ id: 'exec-running', finishedAt: undefined }),
 			]);
 			expect(mockExecutionRepository.findManyByRangeQuery).not.toHaveBeenCalled();
 		});

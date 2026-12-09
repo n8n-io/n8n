@@ -231,6 +231,40 @@ describe('useAgentKnowledge', () => {
 			expect(uploadAgentFilesMock).toHaveBeenCalledWith(expect.anything(), 'p1', 'a1', [small]);
 		});
 
+		it('rejects a file with a type that is not allowed and uploads the rest', async () => {
+			const { knowledge, telemetry } = setup();
+			const notes = makeFile('notes.txt');
+
+			await knowledge.uploadFiles([makeFile('setup.exe'), notes]);
+
+			expect(baseTextSpy).toHaveBeenCalledWith('agents.builder.files.uploadFileType.message', {
+				interpolate: { name: 'setup.exe' },
+			});
+			expect(showErrorSpy).toHaveBeenCalledWith(
+				expect.any(Error),
+				'agents.builder.files.uploadFileType.title',
+			);
+			expect(telemetry.trackRejectedFileUpload).toHaveBeenCalledTimes(1);
+			expect(telemetry.trackRejectedFileUpload).toHaveBeenCalledWith('file_type', 1);
+			expect(uploadAgentFilesMock).toHaveBeenCalledWith(expect.anything(), 'p1', 'a1', [notes]);
+		});
+
+		it('reports the files of a wrong type and the oversized files as two rejections', async () => {
+			const { knowledge, telemetry } = setup();
+
+			await knowledge.uploadFiles([
+				makeFile('a.exe'),
+				makeFile('b.exe'),
+				makeFile('big.txt', MAX_AGENT_FILE_SIZE_BYTES + 1),
+			]);
+
+			expect(showErrorSpy).toHaveBeenCalledTimes(3);
+			expect(telemetry.trackRejectedFileUpload).toHaveBeenCalledTimes(2);
+			expect(telemetry.trackRejectedFileUpload).toHaveBeenCalledWith('file_type', 2);
+			expect(telemetry.trackRejectedFileUpload).toHaveBeenCalledWith('file_size', 1);
+			expect(uploadAgentFilesMock).not.toHaveBeenCalled();
+		});
+
 		it('accepts a file exactly at the size limit', async () => {
 			const { knowledge, telemetry } = setup();
 			const file = makeFile('exact.txt', MAX_AGENT_FILE_SIZE_BYTES);
@@ -341,16 +375,6 @@ describe('useAgentKnowledge', () => {
 
 	describe('upload limits from the module settings', () => {
 		const MB = 1024 * 1024;
-
-		it('falls back to the default limits while the module settings carry none', () => {
-			const { knowledge } = setup();
-
-			expect(knowledge.uploadLimits.value).toEqual({
-				maxFileSizeBytes: MAX_AGENT_FILE_SIZE_BYTES,
-				maxFilesPerUpload: MAX_AGENT_FILES_PER_UPLOAD,
-				maxTotalSizeBytes: MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES,
-			});
-		});
 
 		it('rejects a file above a lower configured size limit before the request, with the limit in the message', async () => {
 			settingsStoreState.moduleSettings = {

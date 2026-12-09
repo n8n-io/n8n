@@ -139,6 +139,7 @@ vi.mock('@n8n/i18n', () => {
 				'The plan change was rejected. Expand this step for details.',
 			'agents.chat.toolNames.webSearch': 'Web search',
 			'agents.chat.toolNames.flagMemory': 'Memory noted',
+			'agents.chat.toolStep.inputRejected': 'Invalid input',
 			'instanceAi.tools.agent_builder_search_nodes': 'Search nodes',
 			'agents.chat.difficulty.low': 'Low',
 			'agents.chat.difficulty.medium': 'Medium',
@@ -375,19 +376,6 @@ describe('AgentChatActivity', () => {
 	it.each([
 		{
 			tool: 'update_plan',
-			state: TOOL_CALL_STATE.ERROR,
-			output: {
-				error:
-					'AI_InvalidToolInputError: Invalid input for tool update_plan: Invalid uuid in dependsOn',
-			},
-		},
-		{
-			tool: 'create_plan',
-			state: TOOL_CALL_STATE.ERROR,
-			output: 'Error: AI_InvalidToolInputError: Invalid input for tool create_plan: Invalid uuid',
-		},
-		{
-			tool: 'update_plan',
 			state: TOOL_CALL_STATE.DONE,
 			output: { error: 'invalid_plan', message: 'New items must be Pending' },
 		},
@@ -436,12 +424,52 @@ describe('AgentChatActivity', () => {
 		['update_plan', 'AI_InvalidToolInputError: Invalid input for tool another_tool: Invalid uuid'],
 		['search_nodes', 'AI_InvalidToolInputError: Invalid input for tool search_nodes: Invalid name'],
 		['search_nodes', { error: 'conflict' }],
+		// A schema rejection that is still an error after its turn had no successful retry.
+		[
+			'update_plan',
+			{ error: 'AI_InvalidToolInputError: Invalid input for tool update_plan: Invalid uuid' },
+		],
+		['create_plan', 'Error: AI_InvalidToolInputError: Invalid input for tool create_plan: x'],
 	])('keeps existing failure handling for %s with %j', (tool, output) => {
 		const call: ToolCall = { tool, output, state: TOOL_CALL_STATE.ERROR, toolCallId: 'tc-error' };
 		const withoutFix = mountSteps([call]);
 		expect(withoutFix.find('[data-test-id="tool-step-error"]').exists()).toBe(true);
 		const withFix = mountSteps([call], { canFixWithAssistant: true, executionId: 'exec-1' });
 		expect(withFix.find('[data-test-id="agent-chat-tool-fix-with-assistant"]').exists()).toBe(true);
+	});
+
+	it('shows a call with rejected input as a quiet failed attempt', () => {
+		const call: ToolCall = {
+			tool: 'search_text',
+			toolCallId: 'tc-invalid',
+			state: TOOL_CALL_STATE.DONE,
+			inputRejected: true,
+			input: { pattern: 'adoption', C: 3 },
+			output: 'Invalid input for tool search_text: unknown key `C`. Allowed keys: `pattern`.',
+		};
+		const wrapper = mountSteps([call], { canFixWithAssistant: true, executionId: 'exec-1' });
+		expect(wrapper.text()).toContain('Invalid input');
+		expect(wrapper.find('[data-test-id="tool-step-error"]').exists()).toBe(false);
+		expect(wrapper.find('[data-testid="tool-step-warning"]').exists()).toBe(false);
+		expect(wrapper.find('[data-test-id="agent-chat-tool-fix-with-assistant"]').exists()).toBe(
+			false,
+		);
+	});
+
+	it('shows rejected input without a successful retry as an error with a repair action', () => {
+		const call: ToolCall = {
+			tool: 'search_text',
+			toolCallId: 'tc-invalid',
+			state: TOOL_CALL_STATE.ERROR,
+			inputRejected: true,
+			input: { pattern: 'adoption', C: 3 },
+			output: 'Invalid input for tool search_text: unknown key `C`. Allowed keys: `pattern`.',
+		};
+		const wrapper = mountSteps([call], { canFixWithAssistant: true, executionId: 'exec-1' });
+		expect(wrapper.find('[data-testid="tool-step-warning"]').attributes('title')).toContain(
+			'unknown key `C`',
+		);
+		expect(wrapper.find('[data-test-id="agent-chat-tool-fix-with-assistant"]').exists()).toBe(true);
 	});
 
 	it('keeps a rejected call visible after a successful retry without adding it to fixable errors', async () => {

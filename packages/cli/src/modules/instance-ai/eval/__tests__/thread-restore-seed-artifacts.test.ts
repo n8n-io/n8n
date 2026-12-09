@@ -190,6 +190,20 @@ describe('EvalThreadRestoreService.restoreSeedArtifacts', () => {
 			expectNothingUndone();
 		});
 
+		it('refuses an invalid seed workflow id, before creating anything', async () => {
+			const invalid = {
+				...seed,
+				workflows: [workflow, { ...workflow, id: '../wf' }],
+			} as SeedArtifactsRequest;
+
+			await expect(service.restoreSeedArtifacts(invalid, PROJECT_ID, user)).rejects.toThrow(
+				'Invalid seed workflow ids: ../wf',
+			);
+
+			expectNothingCreated();
+			expectNothingUndone();
+		});
+
 		describe('knowledge files', () => {
 			const knowledgeAvailability = mockInstance(KnowledgeAvailabilityService);
 			const withFiles = {
