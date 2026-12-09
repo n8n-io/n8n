@@ -3483,15 +3483,15 @@ describe('executeWebhook onReceived response body', () => {
 					.fn()
 					.mockReturnValue(mock<INodeType>({ description: { name: 'typeformTrigger' } })),
 			},
+			// Apply the default only for an unset parameter, as the real implementation does.
 			expression: {
 				getSimpleParameterValue: vi.fn(
 					(...args: Parameters<Workflow['expression']['getSimpleParameterValue']>) =>
-						args[1] ?? args[5],
+						args[1] === undefined ? args[5] : args[1],
 				),
 				getComplexParameterValue: vi.fn(
-					// Apply the default for an unset parameter, as the real implementation does.
 					(...args: Parameters<Workflow['expression']['getComplexParameterValue']>) =>
-						args[1] ?? args[5],
+						args[1] === undefined ? args[5] : args[1],
 				),
 			},
 		});
