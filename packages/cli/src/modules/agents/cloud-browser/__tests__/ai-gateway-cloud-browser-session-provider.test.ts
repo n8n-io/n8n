@@ -63,6 +63,32 @@ describe('AiGatewayCloudBrowserSessionProvider', () => {
 		});
 	});
 
+	it('gives the live view link of the whole session', async () => {
+		aiGateway.getLiveView.mockResolvedValue({
+			debuggerFullscreenUrl: 'https://live.test/session-1',
+			pages: [{ id: 'page-1', debuggerFullscreenUrl: 'https://live.test/page-1' }],
+		});
+
+		expect(await provider.getLiveViewUrl(scope, 'session-1')).toBe('https://live.test/session-1');
+		expect(aiGateway.getLiveView).toHaveBeenCalledWith({
+			userId: 'user-1',
+			attribution: { instanceAiThreadId: 'conversation-1', instanceAiTaskId: 'thread-1' },
+			sessionId: 'session-1',
+		});
+	});
+
+	it.each([
+		['the window of the target', 'page-1', 'https://live.test/page-1'],
+		['the whole session for a target it does not know', 'page-9', 'https://live.test/session-1'],
+	])('gives the live view link of %s', async (_, targetId, link) => {
+		aiGateway.getLiveView.mockResolvedValue({
+			debuggerFullscreenUrl: 'https://live.test/session-1',
+			pages: [{ id: 'page-1', debuggerFullscreenUrl: 'https://live.test/page-1' }],
+		});
+
+		expect(await provider.getLiveViewUrl(scope, 'session-1', targetId)).toBe(link);
+	});
+
 	it('releases a session for the user with the attribution of the scope', async () => {
 		await provider.releaseSession(scope, 'session-1');
 

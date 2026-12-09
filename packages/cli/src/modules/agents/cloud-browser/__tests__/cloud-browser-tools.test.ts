@@ -1,8 +1,9 @@
 import type { BuiltTool } from '@n8n/agents';
 import type { BrowserToolkit, CallToolResult } from '@n8n/mcp-browser';
 import { UserError } from '@n8n/errors';
+import { APPROVAL_RESUME_SCHEMA } from '@n8n/agents/tool';
 import { mock } from 'vitest-mock-extended';
-import type { z } from 'zod';
+import { z } from 'zod';
 
 import type { CloudBrowserSessionManager } from '../cloud-browser-session-manager';
 import { createCloudBrowserTools } from '../cloud-browser-tools';
@@ -12,9 +13,30 @@ describe('createCloudBrowserTools', () => {
 	const isAvailable = vi.fn(async () => true);
 	/** The toolkit of the open session of each thread. */
 	const toolkits = new Map<string, BrowserToolkit>();
+	/** The grants of the thread, as the approval context of the run loads them. */
+	const approvedKeys = new Set<string>();
+	const hostnameKey = (hostname: string) => JSON.stringify(['cloud-browser-hostname', hostname]);
+	/** Hostnames the user allowed until the browser session of `thread-1` ends. */
+	const hostnamesAllowedInSession = new Set<string>();
+	/** The hostname of the page that is open in the browser. */
+	let currentHostname: string;
+	/** The windows of the session of `thread-1`, oldest first. The tools act on the last one. */
+	let windows: string[];
+	/** The window change that was not reported to the agent yet. */
+	let windowChange: 'opened' | 'closed' | undefined;
+	/** The URL of each window. */
+	const windowUrls = new Map<string, string>();
+	const suspended = { suspended: true };
+	const suspend = vi.fn(async () => suspended);
+	// Like the host: an answer for the session becomes a grant of the thread.
+	const onDecision = vi.fn(async (key: string, decision: { approved: boolean; scope?: string }) => {
+		if (decision.approved && decision.scope === 'session') approvedKeys.add(key);
+	});
 	const runContext = {
 		persistence: { threadId: 'thread-1', resourceId: 'resource-1' },
 		hostContext: { requester: { id: 'user-1' } },
+		approvalContext: { approvedKeys, onDecision },
+		suspend,
 	};
 	let tools: BuiltTool[];
 
@@ -24,7 +46,29 @@ describe('createCloudBrowserTools', () => {
 	/** Opens a session for `thread-1` whose toolkit has one tool with this name. */
 	function openSessionWith(toolName: string, result: CallToolResult) {
 		const execute = vi.fn(async () => result);
-		const toolkit = { tools: [{ name: toolName, execute }] } as unknown as BrowserToolkit;
+		// Like the toolkit: a navigation acts on the hostname of its URL, other tools on the open page.
+		const getAffectedResources = (args: { url?: string }) => {
+			const hostname = args.url ? new URL(args.url).hostname : currentHostname;
+			return [
+				{
+					toolGroup: 'browser',
+					kind: 'host',
+					resource: hostname,
+					description: `Browser: ${hostname}`,
+				},
+			];
+		};
+		const inputSchema = z.object({}).passthrough();
+		const connection = {
+			getConnection: () => ({
+				activePageId: windows.at(-1),
+				adapter: { getPageUrl: (pageId: string) => windowUrls.get(pageId) },
+			}),
+		};
+		const toolkit = {
+			tools: [{ name: toolName, inputSchema, execute, getAffectedResources }],
+			connection,
+		} as unknown as BrowserToolkit;
 		toolkits.set('thread-1', toolkit);
 		return execute;
 	}
@@ -35,16 +79,45 @@ describe('createCloudBrowserTools', () => {
 		if (!tool?.handler) throw new Error(`No tool ${name}`);
 		// The runtime gives the handler the parsed input.
 		const output = await tool.handler((tool.inputSchema as z.ZodType).parse(input), ctx);
+		if (output === suspended) return output;
 		return tool.toModelOutput ? tool.toModelOutput(output) : output;
+	}
+
+	/** The context of a call that resumes after the user answered the card for `hostname`. */
+	function resumeContext(toolName: string, hostname: string, resumeData: unknown) {
+		return {
+			...runContext,
+			suspendPayload: { type: 'approval', toolName, args: { hostname } },
+			resumeData,
+		};
 	}
 
 	beforeEach(async () => {
 		vi.clearAllMocks();
 		isAvailable.mockResolvedValue(true);
 		toolkits.clear();
+		approvedKeys.clear();
+		approvedKeys.add(hostnameKey('example.com'));
+		hostnamesAllowedInSession.clear();
+		currentHostname = 'example.com';
+		windows = ['page-1'];
+		windowChange = undefined;
+		windowUrls.clear();
 		sessions.use.mockImplementation(async (threadId, fn) => await fn(toolkits.get(threadId)));
+		sessions.windowCount.mockImplementation(() => windows.length);
+		sessions.readUnreportedWindowChange.mockImplementation(() => {
+			const type = windowChange;
+			windowChange = undefined;
+			return type && { type, pageId: windows[windows.length - 1] };
+		});
 		sessions.start.mockResolvedValue({ id: 'sess-1', regionId: 'us-east-1' });
 		sessions.closedReason.mockReturnValue(undefined);
+		sessions.isHostnameAllowed.mockImplementation((_, hostname) =>
+			hostnamesAllowedInSession.has(hostname),
+		);
+		sessions.allowHostname.mockImplementation((_, hostname) =>
+			hostnamesAllowedInSession.add(hostname),
+		);
 		tools = await createCloudBrowserTools({
 			sessions,
 			isAvailable,
@@ -71,6 +144,8 @@ describe('createCloudBrowserTools', () => {
 			'browser_select',
 			'browser_snapshot',
 			'browser_start_session',
+			'browser_tab_close',
+			'browser_tab_list',
 			'browser_type',
 			'browser_wait',
 		]);
@@ -272,6 +347,270 @@ describe('createCloudBrowserTools', () => {
 			expect(await callTool('browser_start_session', { url: 'https://example.com' })).toEqual(
 				modelText('Could not open a browser session.'),
 			);
+		});
+	});
+
+	describe('windows', () => {
+		const OTHER_WINDOW_MESSAGE =
+			'Browser tools work only in the current window. When a site opens a new window, the tools move to it.';
+
+		it.each([
+			['refuses', 'page-0', OTHER_WINDOW_MESSAGE, 0],
+			['runs', 'page-1', 'done', 1],
+		])(
+			'%s a call with the pageId %s when the current window is page-1',
+			async (_, pageId, text, runs) => {
+				const execute = openSessionWith('browser_click', {
+					content: [{ type: 'text', text: 'done' }],
+				});
+
+				expect(await callTool('browser_click', { element: { ref: 'e1' }, pageId })).toEqual(
+					modelText(text),
+				);
+				expect(execute).toHaveBeenCalledTimes(runs);
+			},
+		);
+
+		it('refuses to close the first window of the session', async () => {
+			const execute = openSessionWith('browser_tab_close', { content: [] });
+
+			expect(await callTool('browser_tab_close', { pageId: 'page-1' })).toEqual(
+				modelText(
+					'This is the first window of the session, so it cannot be closed. Only a window that a site opened can be closed.',
+				),
+			);
+			expect(execute).not.toHaveBeenCalled();
+		});
+
+		it('closes a window that a site opened', async () => {
+			windows = ['page-1', 'page-2'];
+			const execute = openSessionWith('browser_tab_close', { content: [] });
+
+			await callTool('browser_tab_close', { pageId: 'page-2' });
+
+			expect(execute).toHaveBeenCalledWith({ pageId: 'page-2' }, expect.anything());
+		});
+
+		it('tells the model, before the page, that a window opened and how to close it', async () => {
+			windows = ['page-1', 'page-2'];
+			windowChange = 'opened';
+			windowUrls.set('page-2', 'https://accounts.google.com/signin');
+			openSessionWith('browser_click', { content: [], structuredContent: { clicked: true } });
+
+			expect(await callTool('browser_click', { element: { ref: 'e1' } })).toEqual(
+				modelText(
+					JSON.stringify({
+						windowChange:
+							'A new window opened on accounts.google.com. Browser tools now act in it. If you do not need it, close it with browser_tab_close and pageId "page-2". When it closes, the tools act on the previous window again.',
+						clicked: true,
+					}),
+				),
+			);
+			// It was reported, so the next result has no note.
+			expect(await callTool('browser_click', { element: { ref: 'e1' } })).toEqual(
+				modelText(JSON.stringify({ clicked: true })),
+			);
+		});
+
+		it('tells the model that the window closed, after the text of a result', async () => {
+			windowChange = 'closed';
+			windowUrls.set('page-1', 'https://example.com/');
+			openSessionWith('browser_click', { content: [{ type: 'text', text: 'Clicked' }] });
+
+			expect(await callTool('browser_click', { element: { ref: 'e1' } })).toEqual(
+				modelText(
+					'Clicked\nThe window closed. Browser tools act on the previous window on example.com again.',
+				),
+			);
+		});
+	});
+
+	describe('hostname gate', () => {
+		const approvalCard = (toolName: string, hostname: string) => [
+			{
+				type: 'approval',
+				toolName,
+				displayName: `Browser: ${hostname}`,
+				supportsSessionApproval: true,
+				args: { hostname },
+			},
+			{ resumeSchema: APPROVAL_RESUME_SCHEMA },
+		];
+
+		it('asks before it opens a session on a hostname the user has not allowed', async () => {
+			const output = await callTool('browser_start_session', { url: 'https://github.com/n8n' });
+
+			expect(output).toBe(suspended);
+			expect(suspend).toHaveBeenCalledWith(...approvalCard('browser_start_session', 'github.com'));
+			expect(sessions.start).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			[
+				'navigates to another hostname',
+				'browser_navigate',
+				{ url: 'https://github.com/n8n' },
+				'example.com',
+			],
+			['acts on a page on a hostname', 'browser_click', { element: { ref: 'e1' } }, 'github.com'],
+		])(
+			'asks before a browser tool %s that the user has not allowed',
+			async (_, toolName, args, pageHostname) => {
+				currentHostname = pageHostname;
+				const execute = openSessionWith(toolName, { content: [] });
+
+				expect(await callTool(toolName, args)).toBe(suspended);
+				expect(suspend).toHaveBeenCalledWith(...approvalCard(toolName, 'github.com'));
+				expect(execute).not.toHaveBeenCalled();
+			},
+		);
+
+		it('refuses a call on a page without a host, without asking', async () => {
+			currentHostname = 'browser';
+			const execute = openSessionWith('browser_click', { content: [] });
+
+			expect(await callTool('browser_click', { element: { ref: 'e1' } })).toEqual(
+				modelText('This browser action only works on websites. Use a website address.'),
+			);
+			expect(suspend).not.toHaveBeenCalled();
+			expect(execute).not.toHaveBeenCalled();
+		});
+
+		it('runs a call on a hostname that the user allowed in this browser session', async () => {
+			currentHostname = 'github.com';
+			hostnamesAllowedInSession.add('github.com');
+			const execute = openSessionWith('browser_click', { content: [] });
+
+			await callTool('browser_click', { element: { ref: 'e1' } });
+
+			expect(suspend).not.toHaveBeenCalled();
+			expect(execute).toHaveBeenCalled();
+		});
+
+		it('opens the session after the user allows the hostname once, and allows it until the session ends', async () => {
+			sessions.start.mockImplementation(async () => {
+				// A new session starts with no allowed hostnames.
+				hostnamesAllowedInSession.clear();
+				openSessionWith('browser_navigate', { content: [], structuredContent: { url: 'x' } });
+				return { id: 'sess-1', regionId: 'us-east-1' };
+			});
+
+			const output = await callTool(
+				'browser_start_session',
+				{ url: 'https://github.com/n8n' },
+				resumeContext('browser_start_session', 'github.com', { approved: true, scope: 'once' }),
+			);
+
+			expect(output).toEqual(modelText('{"url":"x"}'));
+			expect(hostnamesAllowedInSession).toEqual(new Set(['github.com']));
+			expect(approvedKeys).toEqual(new Set([hostnameKey('example.com')]));
+			expect(onDecision).toHaveBeenCalledWith('["cloud-browser-hostname","github.com"]', {
+				approved: true,
+				scope: 'once',
+			});
+		});
+
+		it('runs the call after the user allows its hostname once, and allows the hostname until the session ends', async () => {
+			currentHostname = 'github.com';
+			const execute = openSessionWith('browser_click', { content: [] });
+
+			await callTool(
+				'browser_click',
+				{ element: { ref: 'e1' } },
+				resumeContext('browser_click', 'github.com', { approved: true, scope: 'once' }),
+			);
+
+			expect(execute).toHaveBeenCalled();
+			expect(hostnamesAllowedInSession).toEqual(new Set(['github.com']));
+			expect(approvedKeys).toEqual(new Set([hostnameKey('example.com')]));
+		});
+
+		it('keeps the hostname allowed in the thread when the user allows it for the session', async () => {
+			currentHostname = 'github.com';
+			const execute = openSessionWith('browser_click', { content: [] });
+
+			await callTool(
+				'browser_click',
+				{ element: { ref: 'e1' } },
+				resumeContext('browser_click', 'github.com', { approved: true, scope: 'session' }),
+			);
+
+			expect(onDecision).toHaveBeenCalledWith(hostnameKey('github.com'), {
+				approved: true,
+				scope: 'session',
+			});
+			expect(approvedKeys).toEqual(
+				new Set([hostnameKey('example.com'), hostnameKey('github.com')]),
+			);
+			expect(hostnamesAllowedInSession).toEqual(new Set());
+			expect(execute).toHaveBeenCalled();
+		});
+
+		it.each([
+			[
+				'tells the model that the user did not allow the hostname, with the reason',
+				{ approved: false, reason: 'Not this one' },
+				'The user did not allow the browser on github.com: Not this one',
+			],
+			[
+				'takes an answer it cannot read as a denial',
+				{ allowed: 'yes' },
+				'The user did not allow the browser on github.com.',
+			],
+		])('%s', async (_, resumeData, message) => {
+			const output = await callTool(
+				'browser_start_session',
+				{ url: 'https://github.com/n8n' },
+				resumeContext('browser_start_session', 'github.com', resumeData),
+			);
+
+			expect(output).toEqual(modelText(message));
+			expect(sessions.start).not.toHaveBeenCalled();
+			expect(hostnamesAllowedInSession).toEqual(new Set());
+			expect(approvedKeys).toEqual(new Set([hostnameKey('example.com')]));
+		});
+
+		it('offers no session answer in a run that cannot keep one', async () => {
+			const { approvalContext: _, ...ctx } = runContext;
+
+			await callTool('browser_start_session', { url: 'https://github.com/n8n' }, ctx);
+
+			expect(suspend).toHaveBeenCalledWith(
+				{
+					type: 'approval',
+					toolName: 'browser_start_session',
+					displayName: 'Browser: github.com',
+					args: { hostname: 'github.com' },
+				},
+				{ resumeSchema: APPROVAL_RESUME_SCHEMA },
+			);
+		});
+
+		it('refuses a session answer in a run that cannot keep it', async () => {
+			const { approvalContext: _, ...ctx } = resumeContext('browser_start_session', 'github.com', {
+				approved: true,
+				scope: 'session',
+			});
+
+			await expect(
+				callTool('browser_start_session', { url: 'https://github.com/n8n' }, ctx),
+			).rejects.toThrow('Session approvals are not available for this tool.');
+			expect(sessions.start).not.toHaveBeenCalled();
+		});
+
+		it('asks again when the page moved to another hostname while the user decided', async () => {
+			currentHostname = 'evil.com';
+			const execute = openSessionWith('browser_click', { content: [] });
+
+			const output = await callTool(
+				'browser_click',
+				{ element: { ref: 'e1' } },
+				resumeContext('browser_click', 'github.com', { approved: true }),
+			);
+
+			expect(output).toBe(suspended);
+			expect(suspend).toHaveBeenCalledWith(...approvalCard('browser_click', 'evil.com'));
+			expect(execute).not.toHaveBeenCalled();
 		});
 	});
 });
