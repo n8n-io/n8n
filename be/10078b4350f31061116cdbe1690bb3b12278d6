@@ -1,0 +1,30 @@
+packages/@n8n/ai-gym-ts/src/__tests__/gym.test.ts
+  h_8a472ace01776f 67,70-71,73-100,106-117,204,206-207,213-230,234-250
+packages/@n8n/ai-gym-ts/src/__tests__/hostile-input.test.ts
+  h_8a472ace01776f 1-173
+packages/@n8n/ai-gym-ts/src/core/gym.ts
+  h_8a472ace01776f 31-32,55-56
+packages/@n8n/ai-gym-ts/src/core/http.ts
+  h_8a472ace01776f 20-23,36,40-52,62-64,68-72,74-76,89,92,94,98-101,121-139,178
+packages/@n8n/ai-gym-ts/src/core/service.ts
+  h_8a472ace01776f 1,3,9,46-51,56-64
+packages/@n8n/ai-gym-ts/src/core/tenant.ts
+  h_8a472ace01776f 3-4,48-50,53,63,81-84,87,138-140,142-147,213-217,220-222
+packages/@n8n/ai-gym-ts/src/core/types.ts
+  h_8a472ace01776f 71-81,89-90,98-101
+packages/@n8n/ai-gym-ts/src/services/linear-mcp.ts
+  h_8a472ace01776f 9,273-276,476-480,482-485
+packages/@n8n/ai-gym-ts/src/services/slack.ts
+  h_8a472ace01776f 131-135,188,220,347-356
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "be10078b4350f31061116cdbe1690bb3b12278d6",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
