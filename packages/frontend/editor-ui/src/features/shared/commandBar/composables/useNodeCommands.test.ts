@@ -56,12 +56,18 @@ vi.mock('@n8n/permissions', async (importOriginal) => ({
 	getResourcePermissions: vi.fn(),
 }));
 
-vi.mock('@n8n/i18n', async (importOriginal) => ({
-	...(await importOriginal()),
-	useI18n: () => ({
-		baseText: (key: string) => key,
-	}),
-}));
+vi.mock('@n8n/i18n', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@n8n/i18n')>();
+	return {
+		...actual,
+		useI18n: () => ({
+			baseText: (
+				key: Parameters<typeof actual.i18n.baseText>[0],
+				options?: Parameters<typeof actual.i18n.baseText>[1],
+			) => (options?.interpolate ? actual.i18n.baseText(key, options) : key),
+		}),
+	};
+});
 
 const IN_WORKFLOW_SECTION = 'commandBar.nodes.inWorkflow';
 const ADD_NODE_SECTION = 'commandBar.nodes.addNode';
@@ -597,7 +603,7 @@ describe('useNodeCommands', () => {
 
 	// Regression tests for NODE-6015.
 	// Auto-generated HITL tool variants reuse the source node displayName (see hitl-tools.ts).
-	// The command bar must exclude HITL tool variants or distinguish them by title or description.
+	// The command bar keeps them addable and gives each variant a distinct title.
 	describe('HITL tool variants', () => {
 		const createRegularNodeType = (
 			name: string,
@@ -735,7 +741,7 @@ describe('useNodeCommands', () => {
 			expect(findIndistinguishableDuplicates('gmail', 'n8n-nodes-base.gmail')).toEqual([]);
 		});
 
-		it('should not show two identical Gmail entries when a HITL tool variant exists', () => {
+		it('should give the Gmail HITL tool variant a distinct title and keep it searchable', () => {
 			setVisibleNodeTypes([
 				createRegularNodeType(
 					'n8n-nodes-base.gmail',
@@ -753,6 +759,13 @@ describe('useNodeCommands', () => {
 			]);
 
 			expect(findIndistinguishableDuplicates('gmail', 'n8n-nodes-base.gmail')).toEqual([]);
+			expect(
+				searchNodes({ query: 'gmail' }).items.map((item) => ({ id: item.id, title: item.title })),
+			).toEqual([
+				{ id: 'n8n-nodes-base.gmail', title: 'Gmail' },
+				{ id: 'n8n-nodes-base.gmailTool', title: 'Gmail Tool' },
+				{ id: 'n8n-nodes-base.gmailHitlTool', title: 'Gmail (Human review tool)' },
+			]);
 		});
 
 		it.each([
@@ -777,8 +790,15 @@ describe('useNodeCommands', () => {
 				icon: 'file:telegram.svg' as const,
 				description: 'Sends data to Telegram',
 			},
+			{
+				query: 'chat',
+				name: '@n8n/n8n-nodes-langchain.chat',
+				displayName: 'Chat',
+				icon: 'file:chat.svg' as const,
+				description: 'Send a message into the chat',
+			},
 		])(
-			'should not show duplicate $displayName entries when its HITL tool variant exists',
+			'should distinguish the $displayName HITL tool variant by title',
 			({ query, name, displayName, icon, description }) => {
 				setVisibleNodeTypes([
 					createRegularNodeType(name, displayName, icon, description),
@@ -786,10 +806,16 @@ describe('useNodeCommands', () => {
 				]);
 
 				expect(findIndistinguishableDuplicates(query, name)).toEqual([]);
+				expect(
+					searchNodes({ query }).items.map((item) => ({ id: item.id, title: item.title })),
+				).toEqual([
+					{ id: name, title: displayName },
+					{ id: `${name}HitlTool`, title: `${displayName} (Human review tool)` },
+				]);
 			},
 		);
 
-		it('should exclude HITL tool variants from add-node results while keeping base and AI tool nodes', () => {
+		it('should match HITL tool variants when searching for human review or hitl', () => {
 			setVisibleNodeTypes([
 				createRegularNodeType(
 					'n8n-nodes-base.gmail',
@@ -813,16 +839,38 @@ describe('useNodeCommands', () => {
 				createHitlToolNodeType('@n8n/n8n-nodes-langchain.chat', 'Chat', 'file:chat.svg'),
 			]);
 
-			expect(searchNodeIds('gmail')).toEqual(['n8n-nodes-base.gmail', 'n8n-nodes-base.gmailTool']);
-			expect(searchNodeIds('chat')).toEqual(['@n8n/n8n-nodes-langchain.chat']);
-			expect(searchNodeIds('')).toEqual([
-				'n8n-nodes-base.gmail',
-				'n8n-nodes-base.gmailTool',
-				'@n8n/n8n-nodes-langchain.chat',
+			expect(searchNodeIds('human review')).toEqual([
+				'@n8n/n8n-nodes-langchain.chatHitlTool',
+				'n8n-nodes-base.gmailHitlTool',
+			]);
+			expect(searchNodeIds('hitl')).toEqual([
+				'@n8n/n8n-nodes-langchain.chatHitlTool',
+				'n8n-nodes-base.gmailHitlTool',
 			]);
 		});
 
-		it('should not list a policy-restricted HITL tool variant in add-node results', () => {
+		it('should add and select the HITL tool node when selected from the command bar', async () => {
+			setVisibleNodeTypes([
+				createRegularNodeType(
+					'n8n-nodes-base.gmail',
+					'Gmail',
+					'file:gmail.svg',
+					'Consume the Gmail API',
+				),
+				createHitlToolNodeType('n8n-nodes-base.gmail', 'Gmail', 'file:gmail.svg'),
+			]);
+
+			const hitlItem = searchNodes({ query: 'gmail' }).items.find(
+				(item) => item.id === 'n8n-nodes-base.gmailHitlTool',
+			);
+
+			await hitlItem?.handler?.();
+
+			expect(mockAddNodes).toHaveBeenCalledWith([{ type: 'n8n-nodes-base.gmailHitlTool' }]);
+			expect(mockCanvasEventBusEmit).toHaveBeenCalledWith('nodes:select', { ids: ['node-1'] });
+		});
+
+		it('should list a policy-restricted HITL tool variant last and disabled with its distinct title', () => {
 			setVisibleNodeTypes([
 				createRegularNodeType(
 					'n8n-nodes-base.gmail',
@@ -834,10 +882,22 @@ describe('useNodeCommands', () => {
 			]);
 			mockRestrictedNodeTypes({ 'n8n-nodes-base.gmailHitlTool': 'instance' });
 
-			expect(searchNodeIds('gmail')).toEqual(['n8n-nodes-base.gmail']);
+			const { items } = searchNodes({ query: 'gmail' });
+
+			expect(items.map((item) => [item.id, item.title, item.disabled])).toEqual([
+				['n8n-nodes-base.gmail', 'Gmail', false],
+				['n8n-nodes-base.gmailHitlTool', 'Gmail (Human review tool)', true],
+			]);
+			expect(items[1].trailing).toEqual({
+				component: CommandBarRestrictedNode,
+				props: {
+					nodeTypeName: 'Gmail (Human review tool)',
+					restriction: expect.objectContaining({ scope: 'instance' }),
+				},
+			});
 		});
 
-		it('should still list an existing HITL tool node that is already in the workflow', () => {
+		it('should distinguish an existing HITL tool node in the workflow by its type description', () => {
 			setVisibleNodeTypes([
 				createRegularNodeType(
 					'n8n-nodes-base.gmail',
@@ -848,14 +908,44 @@ describe('useNodeCommands', () => {
 				createHitlToolNodeType('n8n-nodes-base.gmail', 'Gmail', 'file:gmail.svg'),
 			]);
 			setWorkflowNodes([
-				{ id: 'hitl-node-1', name: 'Approve via Gmail', type: 'n8n-nodes-base.gmailHitlTool' },
+				{ id: 'regular-node-1', name: 'Gmail', type: 'n8n-nodes-base.gmail' },
+				{ id: 'hitl-node-1', name: 'Gmail1', type: 'n8n-nodes-base.gmailHitlTool' },
 			]);
 
 			const { items } = searchNodes({ query: 'gmail' });
 
-			expect(items.map((item) => [item.id, item.section])).toEqual([
-				['hitl-node-1', IN_WORKFLOW_SECTION],
-				['n8n-nodes-base.gmail', ADD_NODE_SECTION],
+			expect(
+				items.map((item) => ({
+					id: item.id,
+					title: item.title,
+					description: item.description,
+					section: item.section,
+				})),
+			).toEqual([
+				{
+					id: 'regular-node-1',
+					title: 'Gmail',
+					description: 'Gmail',
+					section: IN_WORKFLOW_SECTION,
+				},
+				{
+					id: 'hitl-node-1',
+					title: 'Gmail1',
+					description: 'Gmail (Human review tool)',
+					section: IN_WORKFLOW_SECTION,
+				},
+				{
+					id: 'n8n-nodes-base.gmail',
+					title: 'Gmail',
+					description: undefined,
+					section: ADD_NODE_SECTION,
+				},
+				{
+					id: 'n8n-nodes-base.gmailHitlTool',
+					title: 'Gmail (Human review tool)',
+					description: undefined,
+					section: ADD_NODE_SECTION,
+				},
 			]);
 		});
 	});

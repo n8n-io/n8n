@@ -57,34 +57,41 @@ export function useNodeCommands(): CommandGroup {
 		!workflowsStore.isWorkflowSaved[workflowsStore.workflowId];
 
 	// Restricted types stay listed, like in the nodes panel: greyed, locked, last, and inert.
-	// HITL tools work only on an Agent's ai_tool input, so exclude them from add-node results.
 	const mergedNodes = computed(() => {
 		const httpOnlyCredentials = credentialsStore.httpOnlyCredentialTypes;
 		const nodeTypes = nodeTypesStore.visibleNodeTypes;
-		const nodes = generateMergedNodesAndActions(nodeTypes, httpOnlyCredentials).mergedNodes.filter(
-			(node) => !isHitlToolType(node.name),
-		);
+		const nodes = generateMergedNodesAndActions(nodeTypes, httpOnlyCredentials).mergedNodes;
 		const restricted = new Set(nodes.filter((node) => isNodeItemRestricted(node.name)));
 		return [...nodes.filter((node) => !restricted.has(node)), ...restricted];
 	});
 
+	// HITL tool variants reuse the source node's short display name for the AI nodes panel.
+	// Add a qualifier here so they stay distinguishable in the flat command bar list.
+	const getNodeDisplayName = (node: Pick<SimplifiedNodeType, 'name' | 'displayName'>) =>
+		isHitlToolType(node.name)
+			? i18n.baseText('commandBar.nodes.humanReviewTool', {
+					interpolate: { nodeName: node.displayName },
+				})
+			: node.displayName;
+
 	const buildRestrictionTrailing = (
-		node: SimplifiedNodeType,
+		nodeTypeName: string,
 		restriction: TypeRestriction | undefined,
 	): CommandBarItem['trailing'] =>
 		restriction && {
 			component: CommandBarRestrictedNode as Component,
-			props: { nodeTypeName: node.displayName, restriction },
+			props: { nodeTypeName, restriction },
 		};
 
 	const buildAddNodeItem = (node: SimplifiedNodeType): CommandBarItem => {
 		const restriction = getNodeItemRestriction(node.name);
+		const title = getNodeDisplayName(node);
 		return {
 			id: node.name,
-			title: node.displayName,
+			title,
 			section: i18n.baseText('commandBar.nodes.addNode'),
 			disabled: restriction !== undefined || isNodeTypeIncompatible(node.name),
-			trailing: buildRestrictionTrailing(node, restriction),
+			trailing: buildRestrictionTrailing(title, restriction),
 			keywords: node.codex?.alias ?? [],
 			icon: {
 				component: NodeIcon as Component,
@@ -104,13 +111,14 @@ export function useNodeCommands(): CommandGroup {
 
 	const buildOpenNodeItem = (node: INodeUi): CommandBarItem => {
 		const nodeType = nodeTypesStore.getNodeType(node.type, node.typeVersion);
+		const nodeTypeDisplayName = nodeType ? getNodeDisplayName(nodeType) : undefined;
 
 		return {
 			id: node.id,
 			title: node.name,
-			description: nodeType?.displayName,
+			description: nodeTypeDisplayName,
 			section: i18n.baseText('commandBar.nodes.inWorkflow'),
-			keywords: [node.type, ...(nodeType ? [nodeType.displayName] : [])],
+			keywords: [node.type, ...(nodeTypeDisplayName ? [nodeTypeDisplayName] : [])],
 			icon: {
 				component: NodeIcon,
 				props: {
