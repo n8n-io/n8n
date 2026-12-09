@@ -16,7 +16,7 @@ import {
 	MAX_STEPS,
 	evaluateNatively,
 } from '../src/expressions/native-evaluation';
-import type { INodeExecutionData } from '../src/interfaces';
+import type { IExecuteData, INodeExecutionData } from '../src/interfaces';
 import type { IRunExecutionData } from '../src/run-execution-data/run-execution-data';
 import { IS_FRONTEND } from '../src/runtime-environment';
 import { Workflow } from '../src/workflow';
@@ -115,35 +115,71 @@ describe.skipIf(editorEngine === 'vm')('Expression - native evaluation in the ed
 
 	type EditorContext = {
 		workflow: Workflow;
-		runExecutionData: IRunExecutionData;
+		runExecutionData: IRunExecutionData | null;
 		items: INodeExecutionData[];
+		nodeName: string;
+		executeData: IExecuteData | undefined;
 	};
+
+	const inputFromSource = (workflow: Workflow, items: INodeExecutionData[]): IExecuteData => ({
+		node: workflow.getNode('Current')!,
+		data: { main: [items] },
+		source: { main: [{ previousNode: 'Source' }] },
+	});
+
+	const withInputFromSource = (
+		workflow: Workflow,
+		runExecutionData: IRunExecutionData,
+		items: INodeExecutionData[],
+	): EditorContext => ({
+		workflow,
+		runExecutionData,
+		items,
+		nodeName: 'Current',
+		executeData: inputFromSource(workflow, items),
+	});
 
 	// The two states of a preview: the user executed the workflow, or the
 	// input comes from pinned data and nothing ran.
-	const executed = (items: INodeExecutionData[]): EditorContext => ({
-		workflow: makeWorkflow(),
-		runExecutionData: createRunExecutionData({
-			resultData: {
-				runData: {
-					Source: [
-						{
-							startTime: 0,
-							executionTime: 0,
-							executionIndex: 0,
-							source: [],
-							data: { main: [items] },
-						},
-					],
+	const executed = (items: INodeExecutionData[]): EditorContext =>
+		withInputFromSource(
+			makeWorkflow(),
+			createRunExecutionData({
+				resultData: {
+					runData: {
+						Source: [
+							{
+								startTime: 0,
+								executionTime: 0,
+								executionIndex: 0,
+								source: [],
+								data: { main: [items] },
+							},
+						],
+					},
 				},
-			},
-		}),
-		items,
-	});
-	const pinnedOnly = (items: INodeExecutionData[]): EditorContext => ({
-		workflow: makeWorkflow({ Source: items }),
+			}),
+			items,
+		);
+	const pinnedOnly = (items: INodeExecutionData[]): EditorContext =>
+		withInputFromSource(makeWorkflow({ Source: items }), createEmptyRunExecutionData(), items);
+
+	// The parent node did not run and has no pinned data.
+	const neverExecuted = (): EditorContext => ({
+		workflow: makeWorkflow(),
 		runExecutionData: createEmptyRunExecutionData(),
-		items,
+		items: [],
+		nodeName: 'Current',
+		executeData: { node: {}, data: {}, source: null } as IExecuteData,
+	});
+
+	// A credential field: resolveParameter evaluates it without a node.
+	const credentialField = (): EditorContext => ({
+		workflow: makeWorkflow(),
+		runExecutionData: null,
+		items: [],
+		nodeName: '',
+		executeData: undefined,
 	});
 
 	const CONTEXTS = [
@@ -172,14 +208,8 @@ describe.skipIf(editorEngine === 'vm')('Expression - native evaluation in the ed
 
 	type Outcome = { value: unknown } | { errorClass: string; message: string };
 
-	const executeDataFor = ({ workflow, items }: EditorContext) => ({
-		node: workflow.getNode('Current')!,
-		data: { main: [items] },
-		source: { main: [{ previousNode: 'Source' }] },
-	});
-
 	const evaluate = (expr: string, native: boolean, context: EditorContext): Outcome => {
-		const { workflow, runExecutionData, items } = context;
+		const { workflow, runExecutionData, items, nodeName, executeData } = context;
 		Expression.setNativeEvaluation(native);
 		try {
 			const value = workflow.expression.getParameterValue(
@@ -187,14 +217,14 @@ describe.skipIf(editorEngine === 'vm')('Expression - native evaluation in the ed
 				runExecutionData,
 				0,
 				0,
-				'Current',
+				nodeName,
 				items,
 				'manual',
 				additionalKeys,
-				executeDataFor(context),
+				executeData,
 				false,
 				{},
-				'Current',
+				nodeName,
 			);
 			return { value };
 		} catch (error) {
@@ -206,7 +236,7 @@ describe.skipIf(editorEngine === 'vm')('Expression - native evaluation in the ed
 
 	// Parity alone passes when native declines, so check which side answered.
 	const isHandledNatively = (expr: string, context: EditorContext) => {
-		const { workflow, runExecutionData, items } = context;
+		const { workflow, runExecutionData, items, executeData } = context;
 		const proxy = new WorkflowDataProxy(
 			workflow,
 			runExecutionData,
@@ -217,7 +247,7 @@ describe.skipIf(editorEngine === 'vm')('Expression - native evaluation in the ed
 			workflow.getNode('Current')?.parameters ?? {},
 			'manual',
 			additionalKeys,
-			executeDataFor(context),
+			executeData,
 			-1,
 			{},
 			'Current',
@@ -279,5 +309,19 @@ describe.skipIf(editorEngine === 'vm')('Expression - native evaluation in the ed
 		test.each(ERROR_CORPUS)('%s', (expr) => {
 			expect(evaluate(expr, true, context)).toStrictEqual(evaluate(expr, false, context));
 		});
+	});
+
+	// No input data to read: native and the engine must fail or answer alike.
+	describe.each([
+		['never executed, no pinned data', neverExecuted()],
+		['credential field', credentialField()],
+	] as const)('%s', (_, context) => {
+		test.each([...HANDLED_CORPUS, ...RUNTIME_BAILOUT_CORPUS, ...ERROR_CORPUS])(
+			'%s',
+			{ timeout: 30_000 },
+			(expr) => {
+				expect(evaluate(expr, true, context)).toStrictEqual(evaluate(expr, false, context));
+			},
+		);
 	});
 });
