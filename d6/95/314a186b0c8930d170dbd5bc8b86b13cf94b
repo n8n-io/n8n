@@ -1,0 +1,19 @@
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/__tests__/assistantArtifactCards.test.ts
+  s_4c22e36aea821c::t_273993452c7331 20,209-212,214,219-221,225-228,231-232,238-240
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d695314a186b0c8930d170dbd5bc8b86b13cf94b",
+  "prompts": {},
+  "sessions": {
+    "s_4c22e36aea821c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a48676df-db52-4f5f-9468-9f1f78fa9546",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}
