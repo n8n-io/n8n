@@ -1,17 +1,16 @@
-import { executionLimitSettingsSchema, type ExecutionLimitSettings } from '@n8n/api-types';
 import { Service } from '@n8n/di';
-import { BadRequestError } from '@n8n/errors';
 
 import { ExecutionLimitAssignmentRepository } from './execution-limit-assignment.repository';
 import { ExecutionLimitAssignmentService } from './execution-limit-assignment.service';
-import { diffLimitSettings, instanceLimitsFrom } from './execution-limit-rules';
-import { ExecutionLimitSettingsStore } from './execution-limit-settings.store';
+import { toValidLimits } from './execution-limit-policy-input';
+import { DEFAULT_INSTANCE_LIMITS, diffInstanceLimits } from './execution-limit-rules';
 import { ExecutionLimitWriter } from './execution-limit.writer';
 import { ExecutionLimitsSnapshot } from './execution-limits-snapshot';
 import type { ExecutionUsage } from './execution-usage';
 import { ExecutionUsageService } from './execution-usage.service';
 import type {
 	ApplicableLimits,
+	ExecutionLimits,
 	LimitWriteActor,
 	Page,
 	PageRequest,
@@ -22,7 +21,6 @@ import type {
 @Service()
 export class ExecutionLimitsService {
 	constructor(
-		private readonly settingsStore: ExecutionLimitSettingsStore,
 		private readonly snapshot: ExecutionLimitsSnapshot,
 		private readonly writer: ExecutionLimitWriter,
 		private readonly usageService: ExecutionUsageService,
@@ -39,17 +37,12 @@ export class ExecutionLimitsService {
 		return this.snapshot.read(projectId);
 	}
 
-	/** The period and the instance limit. */
-	async getSettings(): Promise<ExecutionLimitSettings> {
-		return await this.settingsStore.read({});
-	}
-
 	/**
-	 * The period unit and the maximum of the instance limit. The one place that reads them,
-	 * so a move of the instance limit into a policy changes only this method.
+	 * The period and the maximum of the instance policy. An instance with no instance policy
+	 * has the default: a month with no maximum.
 	 */
-	private async getInstanceLimits() {
-		return instanceLimitsFrom(await this.getSettings());
+	async getInstanceLimits(): Promise<ExecutionLimits> {
+		return (await this.assignmentRepository.findInstanceLimits({})) ?? DEFAULT_INSTANCE_LIMITS;
 	}
 
 	/**
@@ -109,33 +102,29 @@ export class ExecutionLimitsService {
 	}
 
 	/**
-	 * Changes the given settings and keeps the others. A `null` maximum removes that limit.
-	 * An instance limit below the maximum of a policy is accepted. The policy stays as it is.
+	 * Sets the period and the maximum of the instance policy, and makes the policy when there
+	 * is none. A `null` maximum removes the limit. An instance limit below the maximum of a
+	 * policy is accepted. The policy stays as it is.
 	 */
-	async updateSettings(
-		changes: Partial<ExecutionLimitSettings>,
+	async updateInstanceLimits(
+		limits: ExecutionLimits,
 		actor: LimitWriteActor,
-	): Promise<ExecutionLimitSettings> {
+	): Promise<ExecutionLimits> {
+		const validLimits = toValidLimits(limits);
+
 		return await this.writer.commit(actor, async (ctx, current) => {
-			const merged = executionLimitSettingsSchema.safeParse({ ...current, ...changes });
-			if (!merged.success) {
-				throw BadRequestError.wrap('The execution limit settings are not valid', merged.error);
-			}
-
-			await this.settingsStore.write(merged.data, ctx);
-
-			const { periodUnit, maxExecutions } = instanceLimitsFrom(merged.data);
+			await this.assignmentRepository.setInstanceLimits(validLimits, ctx);
 
 			return {
-				result: merged.data,
-				changes: diffLimitSettings(current, merged.data),
+				result: validLimits,
+				changes: diffInstanceLimits(current ?? DEFAULT_INSTANCE_LIMITS, validLimits),
+				// The telemetry contract has no policy id and always `updated` for the instance limit.
 				report: {
 					kind: 'policySaved',
 					action: 'updated',
 					policyScope: 'instance',
 					policyId: null,
-					periodUnit,
-					maxExecutions,
+					...validLimits,
 					projectCount: null,
 				},
 			};

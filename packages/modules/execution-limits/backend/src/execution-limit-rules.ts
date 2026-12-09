@@ -1,8 +1,4 @@
-import {
-	executionLimitSettingsSchema,
-	type ExecutionLimitPeriodUnit,
-	type ExecutionLimitSettings,
-} from '@n8n/api-types';
+import type { ExecutionLimitPeriodUnit } from '@n8n/api-types';
 
 import type { PolicyAssignmentRow } from './execution-limit-assignment.repository';
 import type {
@@ -12,10 +8,11 @@ import type {
 	SharedPolicyInput,
 } from './execution-limits.types';
 
-/** The instance limit will move out of the settings, so read it from the settings only here. */
-export function instanceLimitsFrom(settings: ExecutionLimitSettings): ExecutionLimits {
-	return { periodUnit: settings.periodUnit, maxExecutions: settings.instanceMaxExecutions };
-}
+/** What an instance has until an admin saves an instance limit for the first time. */
+export const DEFAULT_INSTANCE_LIMITS: ExecutionLimits = {
+	periodUnit: 'month',
+	maxExecutions: null,
+};
 
 /**
  * True when the maximum is above the instance limit and each policy period fits in one
@@ -36,19 +33,22 @@ export function isAboveInstanceLimit(
 	);
 }
 
-export function diffLimitSettings(
-	before: ExecutionLimitSettings,
-	after: ExecutionLimitSettings,
+export function diffInstanceLimits(
+	before: ExecutionLimits,
+	after: ExecutionLimits,
 ): ExecutionLimitChange[] {
-	return executionLimitSettingsSchema
-		.keyof()
-		.options.filter((field) => before[field] !== after[field])
-		.map((field) => ({
-			projectId: null,
-			field,
-			oldValue: before[field],
-			newValue: after[field],
-		}));
+	const fields = [
+		{ field: 'periodUnit', oldValue: before.periodUnit, newValue: after.periodUnit },
+		{
+			field: 'instanceMaxExecutions',
+			oldValue: before.maxExecutions,
+			newValue: after.maxExecutions,
+		},
+	] as const;
+
+	return fields
+		.filter(({ oldValue, newValue }) => oldValue !== newValue)
+		.map((change) => ({ projectId: null, ...change }));
 }
 
 /** True when the name, the period and the maximum stay the same. */

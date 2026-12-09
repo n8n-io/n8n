@@ -61,6 +61,8 @@ afterEach(async () => {
 	vi.restoreAllMocks();
 	await testDb.truncate(['Settings', 'ExecutionLimitAudit']);
 	await instanceUsageTable().clear();
+	// The instance limit is a policy. The delete of a policy also deletes its assignments.
+	await Container.get(DataSource).getRepository('ExecutionLimitPolicy').delete({});
 });
 
 describe('Public API /api/v1/execution-limits/instance', () => {
@@ -223,8 +225,8 @@ describe('Public API /api/v1/execution-limits/instance/usage', () => {
 	});
 
 	test('reads the usage against the instance limit', async () => {
-		await Container.get(ExecutionLimitsService).updateSettings(
-			{ instanceMaxExecutions: 100 },
+		await Container.get(ExecutionLimitsService).updateInstanceLimits(
+			{ periodUnit: 'month', maxExecutions: 100 },
 			{ userId: owner.id, publicApi: 'other' },
 		);
 		await countToday(45, 5);
@@ -239,9 +241,9 @@ describe('Public API /api/v1/execution-limits/instance/usage', () => {
 		});
 	});
 
-	test('uses the period unit of the instance settings', async () => {
-		await Container.get(ExecutionLimitsService).updateSettings(
-			{ periodUnit: 'day' },
+	test('uses the period of the instance policy', async () => {
+		await Container.get(ExecutionLimitsService).updateInstanceLimits(
+			{ periodUnit: 'day', maxExecutions: null },
 			{ userId: owner.id, publicApi: 'other' },
 		);
 		const today = new Date().toISOString().slice(0, 10);
@@ -317,8 +319,6 @@ describe('Public API /api/v1/execution-limits/projects/.../usage', () => {
 
 	afterEach(async () => {
 		vi.useRealTimers();
-		// The delete of a policy also deletes its assignments.
-		await dataSource().getRepository('ExecutionLimitPolicy').delete({});
 		await dataSource().getRepository('ExecutionLimitUsage').clear();
 	});
 
