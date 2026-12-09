@@ -25,6 +25,7 @@ import type clientOAuth1 from 'oauth-1.0a';
 
 import type { AbstractServer } from '@/abstract-server';
 import type { Config } from '@/config';
+import type { SubWorkflowCallCarrier } from '@/executions/pre-execution-checks/sub-workflow-call-carrier';
 import type { OtelConfigureHookApi } from '@/modules/otel/otel-configure-hook';
 import type { WorkflowHookContextService } from '@/workflow-hook-context.service';
 
@@ -165,6 +166,24 @@ type ExternalHooksMap = {
 		source?: WorkflowExecutionSource,
 		/** The workflow that called this one. Set only when the run is a sub-workflow. */
 		parentWorkflow?: { id: string },
+		/**
+		 * The value that `workflow.preSubWorkflowCall` set for this call. Set only
+		 * when the run is a sub-workflow. It lives in memory for this call only.
+		 */
+		carrier?: SubWorkflowCallCarrier,
+	];
+	/**
+	 * Runs in the caller, after the sub-workflow passes admission and before its
+	 * `workflow.preExecute`. A hook may set a value on the carrier for the called
+	 * workflow to read. A throw stops the call.
+	 */
+	'workflow.preSubWorkflowCall': [
+		call: {
+			callerWorkflowId: string;
+			targetWorkflowId: string;
+			targetWorkflowName: string;
+		},
+		carrier: SubWorkflowCallCarrier,
 	];
 	'workflow.postExecute': [
 		fullRunData: IRun | undefined,
