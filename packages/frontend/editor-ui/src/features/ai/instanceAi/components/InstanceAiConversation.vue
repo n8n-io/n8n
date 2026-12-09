@@ -877,16 +877,28 @@ async function dismissComposerContextChip() {
 }
 
 function isDirty(): boolean {
-	return chatInputRef.value?.isDirty() ?? false;
+	return chatInputRef.value?.isDirty() ?? Boolean(pendingComposerDraft.value?.text.trim());
 }
 
 /**
  * Puts n8n-authored text into the composer without sending it. The host owns
- * the wording and the pre-fill tag; this just forwards to the input so the
- * submit can attribute the message correctly.
+ * the wording and the pre-fill tag; this forwards to the input so the submit
+ * can attribute the message correctly, or queues it until the input mounts.
  */
 function setPrefill(prefill: InstanceAiPrefillPayload) {
-	chatInputRef.value?.setPrefill(prefill);
+	if (chatInputRef.value) {
+		pendingComposerDraft.value = null;
+		clearPendingComposerDraft(thread.id);
+		chatInputRef.value.setPrefill(prefill);
+		return;
+	}
+	const draft: PendingComposerDraft = {
+		text: prefill.text,
+		prefillType: prefill.prefillType,
+		...(prefill.prefillId ? { prefillId: prefill.prefillId } : {}),
+	};
+	stashPendingComposerDraft(thread.id, draft);
+	pendingComposerDraft.value = draft;
 }
 
 /**

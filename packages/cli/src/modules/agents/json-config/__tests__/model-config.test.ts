@@ -1,4 +1,5 @@
-import type { CredentialProvider, ResolvedCredential } from '@n8n/agents';
+import { createModel, type CredentialProvider, type ResolvedCredential } from '@n8n/agents';
+import { generateText } from 'ai';
 import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
 import { SsrfProtectionService } from '@n8n/backend-network';
 import { SsrfProtectionConfig } from '@n8n/config';
@@ -13,6 +14,51 @@ const { getCachedCatalog } = vi.hoisted(() => ({ getCachedCatalog: vi.fn() }));
 vi.mock('@n8n/agents/catalog', () => ({ getCachedCatalog }));
 
 describe('resolveCredentialAwareModelConfig', () => {
+	it.each([
+		{ mode: 'none', allowedDomains: '', calls: 0 },
+		{ mode: 'domains', allowedDomains: ' ', calls: 0 },
+		{ mode: 'domains', allowedDomains: 'models.example.com', calls: 1 },
+		{ mode: 'domains', allowedDomains: 'models.example.com,other.example.com', calls: 2 },
+	])(
+		'checks Ollama chat destinations with $mode / $allowedDomains',
+		async ({ mode, allowedDomains, calls }) => {
+			const credentialProvider = mock<CredentialProvider>();
+			credentialProvider.resolve.mockResolvedValue({
+				baseUrl: 'https://models.example.com',
+				allowedHttpRequestDomains: mode,
+				allowedDomains,
+			});
+			const config = await resolveCredentialAwareModelConfig(
+				'ollama/gemma4:latest',
+				'ollama-1',
+				credentialProvider,
+			);
+			const fetch = vi
+				.fn<typeof globalThis.fetch>()
+				.mockResolvedValueOnce(
+					new Response(null, {
+						status: 307,
+						headers: { location: 'https://other.example.com/v1/chat/completions' },
+					}),
+				)
+				.mockResolvedValueOnce(
+					Response.json({
+						choices: [{ message: { role: 'assistant', content: 'Hello' }, finish_reason: 'stop' }],
+					}),
+				);
+			const result = generateText({
+				model: createModel(config, fetch),
+				prompt: 'Say hello',
+				maxRetries: 0,
+			});
+			if (calls === 2) {
+				await expect(result).resolves.toMatchObject({ text: 'Hello' });
+			} else {
+				await expect(result).rejects.toThrow();
+			}
+			expect(fetch).toHaveBeenCalledTimes(calls);
+		},
+	);
 	it.each([
 		{
 			model: 'google-vertex/gemini-2.5-pro',

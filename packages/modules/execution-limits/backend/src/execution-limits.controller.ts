@@ -90,10 +90,8 @@ export class ExecutionLimitsController {
 			{
 				periodUnit: dto.periodUnit,
 				instanceMaxExecutions: dto.maxExecutions,
-				defaultProjectMaxExecutions: dto.defaultProjectMaxExecutions,
 			},
-			req.user.id,
-			loginIdOf(req.ctx),
+			{ userId: req.user.id, loginId: loginIdOf(req.ctx), publicApi: false },
 		);
 
 		return toInstanceExecutionLimit(saved);

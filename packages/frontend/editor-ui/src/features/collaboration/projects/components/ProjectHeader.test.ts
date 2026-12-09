@@ -137,6 +137,7 @@ describe('ProjectHeader', () => {
 	});
 
 	afterEach(() => {
+		delete route.params.projectId;
 		vi.clearAllMocks();
 	});
 
@@ -801,6 +802,68 @@ describe('ProjectHeader', () => {
 			expect(actionsContainer).toBeInTheDocument();
 			expect(actionsContainer.children).toHaveLength(1);
 		});
+
+		// Regression test for AGENT-1825
+		it('should place Create agent first in the dropdown when Create workflow is the primary action', () => {
+			settingsStore.isAgentsEnabled = true;
+			settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.Variables] = true;
+			settingsStore.isDataTableFeatureEnabled = true;
+			const project = createTestProject({
+				scopes: [
+					'workflow:create',
+					'agent:create',
+					'credential:create',
+					'projectVariable:create',
+					'dataTable:create',
+				],
+			});
+			projectsStore.currentProject = project;
+			projectsStore.myProjects = [project] as unknown as ProjectListItem[];
+
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('add-resource-workflow')).toBeInTheDocument();
+			const menuTestIds = Array.from(getByTestId('add-resource-actions').children).map((el) =>
+				el.getAttribute('data-test-id'),
+			);
+			expect(menuTestIds).toEqual([
+				'menu-agent',
+				'menu-credential',
+				'menu-variable',
+				'menu-dataTable',
+			]);
+		});
+
+		// Regression test for AGENT-1825
+		it('should place Create agent directly after Create workflow in the dropdown when another action is primary', () => {
+			settingsStore.isAgentsEnabled = true;
+			settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.Variables] = true;
+			settingsStore.isDataTableFeatureEnabled = true;
+			const project = createTestProject({
+				scopes: [
+					'workflow:create',
+					'agent:create',
+					'credential:create',
+					'projectVariable:create',
+					'dataTable:create',
+				],
+			});
+			projectsStore.currentProject = project;
+			projectsStore.myProjects = [project] as unknown as ProjectListItem[];
+
+			const { getByTestId } = renderComponent({ props: { mainButton: 'credential' } });
+
+			expect(getByTestId('add-resource-credential')).toBeInTheDocument();
+			const menuTestIds = Array.from(getByTestId('add-resource-actions').children).map((el) =>
+				el.getAttribute('data-test-id'),
+			);
+			expect(menuTestIds).toEqual([
+				'menu-workflow',
+				'menu-agent',
+				'menu-variable',
+				'menu-dataTable',
+			]);
+		});
 	});
 
 	describe('mainButton prop', () => {
@@ -884,6 +947,55 @@ describe('ProjectHeader', () => {
 					},
 				}),
 			);
+		});
+
+		it('disables credential creation while the route project has not loaded yet', async () => {
+			route.params.projectId = 'team-project';
+			projectsStore.currentProject = null;
+			projectsStore.personalProject = createTestProject({
+				id: 'personal-project',
+				type: ProjectTypes.Personal,
+				scopes: ['credential:create'],
+			});
+
+			const { getByTestId, queryByTestId, rerender } = renderComponent({
+				props: { mainButton: 'credential' },
+			});
+
+			expect(getByTestId('add-resource-credential')).toBeDisabled();
+			expect(queryByTestId('project-name')).not.toBeInTheDocument();
+
+			projectsStore.currentProject = createTestProject({
+				id: 'team-project',
+				name: 'Team Project',
+				scopes: ['credential:create'],
+			});
+			await rerender({ mainButton: 'credential' });
+
+			expect(getByTestId('add-resource-credential')).toBeEnabled();
+			await userEvent.click(getByTestId('add-resource-credential'));
+
+			expect(mockPush).toHaveBeenCalledWith(
+				expect.objectContaining({
+					name: VIEWS.PROJECTS_CREDENTIALS,
+					params: {
+						projectId: 'team-project',
+						credentialId: 'create',
+					},
+				}),
+			);
+		});
+
+		it('disables credential creation while the loaded project belongs to a different route', () => {
+			route.params.projectId = 'team-project-b';
+			projectsStore.currentProject = createTestProject({
+				id: 'team-project-a',
+				scopes: ['credential:create'],
+			});
+
+			const { getByTestId } = renderComponent({ props: { mainButton: 'credential' } });
+
+			expect(getByTestId('add-resource-credential')).toBeDisabled();
 		});
 
 		it('should enable variable create button if project scope allows it', () => {
