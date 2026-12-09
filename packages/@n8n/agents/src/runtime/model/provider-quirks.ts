@@ -49,6 +49,8 @@ export interface ProviderQuirks {
 		modelId: string,
 		endpoint: ThinkingEndpoint,
 	) => Record<string, Record<string, unknown>>;
+	/** Default providerOptions for background side calls (observation, reflection, consolidation, titles). */
+	backgroundCallProviderOptions?: (modelId: string) => Record<string, JSONObject> | undefined;
 }
 
 /** Where the model's requests go, for options that only the provider's own API accepts. */
@@ -88,6 +90,18 @@ function anthropicThinkingToProviderOptions(
 			...(effort !== undefined ? { effort } : {}),
 		},
 	};
+}
+
+/**
+ * Shared Anthropic Messages background-call effort cap (also used by Vertex Anthropic).
+ * Sending only `effort: 'low'` lowers default thinking depth on Claude 5+ models
+ * without turning thinking on for Claude 4.6-4.8 where it defaults off.
+ */
+function anthropicBackgroundCallProviderOptions(
+	modelId: string,
+): Record<string, JSONObject> | undefined {
+	if (!anthropicUsesAdaptiveThinking(modelId)) return undefined;
+	return { anthropic: { effort: 'low' } };
 }
 
 /** Anthropic model families that take the adaptive thinking API. */
@@ -162,6 +176,7 @@ export const PROVIDER_QUIRKS: Partial<Record<ProviderId, ProviderQuirks>> = {
 				modelId,
 				isOfficialApi ? { prefixMismatchBehavior: 'drop_block' } : undefined,
 			),
+		backgroundCallProviderOptions: anthropicBackgroundCallProviderOptions,
 	},
 	// Vertex Claude uses AnthropicLanguageModel under the hood — providerOptions
 	// stay under the `anthropic` namespace even though the model id prefix differs.
@@ -170,6 +185,7 @@ export const PROVIDER_QUIRKS: Partial<Record<ProviderId, ProviderQuirks>> = {
 		toolProviderOptionDefaults: { eagerInputStreaming: false },
 		thinkingToProviderOptions: (thinking, modelId) =>
 			anthropicThinkingToProviderOptions(thinking, modelId),
+		backgroundCallProviderOptions: anthropicBackgroundCallProviderOptions,
 	},
 	openai: {
 		// QUIRK(openai): OpenAI-compatible gateways can store data in the
@@ -246,6 +262,22 @@ export function getProviderQuirks(providerId: string): ProviderQuirks {
 	return PROVIDER_QUIRKS[providerId as ProviderId] ?? {};
 }
 
+/** Resolve the quirks entry for a model, unwrapping Google Vertex to its underlying API. */
+export function getModelProviderQuirks(model: ModelConfig): ProviderQuirks {
+	const modelId = getModelIdString(model);
+	if (modelId === 'unknown') return {};
+	const { provider, model: modelName } = splitModelId(modelId);
+	const sdk =
+		typeof model === 'object' && 'sdk' in model && typeof model.sdk === 'string'
+			? model.sdk
+			: undefined;
+	const quirksProvider =
+		provider === 'google-vertex' || provider === 'googleVertex'
+			? getGoogleVertexQuirksProvider(modelName, sdk)
+			: provider;
+	return getProviderQuirks(quirksProvider);
+}
+
 /**
  * Default completion-token cap for reasoning-heavy models whose providers
  * otherwise apply a much lower fallback.
@@ -304,31 +336,13 @@ export function fitThinkingBudgetIntoOutputLimit(
 	};
 }
 
-/**
- * Cap effort on background LLM calls (observation, reflection, consolidation,
- * title generation) for Anthropic models that accept `output_config.effort`.
- * Sending only `effort: 'low'` lowers default thinking depth on Claude 5+
- * models without turning thinking on for Claude 4.6-4.8 where it defaults off.
- */
+/** Resolve providerOptions for background LLM calls via the model's registered provider quirks. */
 export function resolveBackgroundCallProviderOptions(
 	model: ModelConfig,
 ): Record<string, JSONObject> | undefined {
 	const modelId = getModelIdString(model);
 	if (modelId === 'unknown') return undefined;
-	const { provider, model: modelName } = splitModelId(modelId);
-	const sdk =
-		typeof model === 'object' && 'sdk' in model && typeof model.sdk === 'string'
-			? model.sdk
-			: undefined;
-	const quirksProvider =
-		provider === 'google-vertex' || provider === 'googleVertex'
-			? getGoogleVertexQuirksProvider(modelName, sdk)
-			: provider;
-	if (quirksProvider !== 'anthropic' && quirksProvider !== 'google-vertex-anthropic') {
-		return undefined;
-	}
-	if (!anthropicUsesAdaptiveThinking(modelName)) return undefined;
-	return { anthropic: { effort: 'low' } };
+	return getModelProviderQuirks(model).backgroundCallProviderOptions?.(modelId);
 }
 
 /** Merge every registered tool providerOptions default under its provider namespace; explicit tool values win. */
