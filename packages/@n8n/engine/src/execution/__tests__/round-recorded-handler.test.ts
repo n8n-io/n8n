@@ -106,6 +106,7 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 		recordRound: vi.fn(),
 		hasRounds: vi.fn(),
 		loadRound: vi.fn().mockResolvedValue(round),
+		loadAction: vi.fn(),
 		createSpawnedSteps: vi.fn().mockResolvedValue([
 			{ id: 'step-s0', position: 0 },
 			{ id: 'step-s1', position: 1 },

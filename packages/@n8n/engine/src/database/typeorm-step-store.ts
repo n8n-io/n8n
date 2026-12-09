@@ -10,7 +10,7 @@ import {
 import { WorkflowStepExecution, WorkflowStepRound } from './entities';
 import { generateId } from './generate-id';
 import { KEEP_UPDATED_AT } from './keep-updated-at';
-import { UnexpectedError } from '../common';
+import { UnexpectedError, type JsonValue } from '../common';
 import {
 	ANNOUNCED_STEP_STATUSES,
 	SETTLED_STEP_STATUSES,
@@ -419,6 +419,19 @@ export class TypeOrmStepStore implements StepStore {
 		// recursive JSON column types, as in `loadStep`.
 		const row = await this.repo.manager.findOne(WorkflowStepRound, { where: { stepId, round } });
 		return row ? { actions: row.actions, payload: row.payload } : null;
+	}
+
+	async loadAction(stepId: string, round: number, position: number): Promise<JsonValue | null> {
+		// `->` on a jsonb array reads one element, so a spawned step does not load
+		// the actions of the other spawned steps or the payload. A negative index
+		// counts from the end in Postgres, so it is refused first.
+		if (position < 0) return null;
+		const [row] = await this.repo.manager.query<Array<{ action: JsonValue | null }>>(
+			`SELECT actions -> $3::int AS action FROM workflow_step_round
+			 WHERE step_id = $1 AND round = $2`,
+			[stepId, round, position],
+		);
+		return row?.action ?? null;
 	}
 
 	async createSpawnedSteps({

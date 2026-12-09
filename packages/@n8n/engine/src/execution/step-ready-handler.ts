@@ -427,15 +427,8 @@ export class StepReadyHandler {
 		execution: ExecutionRecord,
 	): Promise<{ inputs: StepSlots; inputSources: StepInputSources }> {
 		const nodeLabel = createNodeLabeler(execution.graph)(step.nodeId);
-		const round = await this.stepStore.loadRound(step.declaringStepId, step.round);
-		if (!round) {
-			throw new UnexpectedError(
-				`spawned step ${step.id} of node ${nodeLabel} reads round ${step.round} of step ${step.declaringStepId}, which does not exist`,
-			);
-		}
-
-		const action = round.actions.at(step.position);
-		if (action === undefined) {
+		const action = await this.stepStore.loadAction(step.declaringStepId, step.round, step.position);
+		if (action === null) {
 			throw new UnexpectedError(
 				`spawned step ${step.id} of node ${nodeLabel} reads action ${step.position} of round ${step.round} of step ${step.declaringStepId}, which does not exist`,
 			);

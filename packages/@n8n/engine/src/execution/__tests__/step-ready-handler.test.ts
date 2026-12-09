@@ -189,6 +189,7 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 		recordRound: vi.fn().mockResolvedValue(true),
 		hasRounds: vi.fn().mockResolvedValue(false),
 		loadRound: vi.fn().mockResolvedValue(null),
+		loadAction: vi.fn().mockResolvedValue(null),
 		createSpawnedSteps: vi.fn().mockResolvedValue([]),
 		...overrides,
 	} satisfies StepStore;
@@ -2005,18 +2006,22 @@ describe('StepReadyHandler spawned steps', () => {
 	function setup(
 		{
 			step = spawnedStep,
-			loadRound = vi.fn().mockResolvedValue(round),
+			actions = round.actions,
 			executor = makeExecutor(),
 			executionGraph = graph,
 		}: {
 			step?: Partial<StepRecord>;
-			loadRound?: StepStore['loadRound'];
+			/** The actions of the round, or `null` when the round does not exist. */
+			actions?: RoundRecord['actions'] | null;
 			executor?: IStepExecutor | null;
 			executionGraph?: WorkflowGraph;
 		} = {},
 		storeOverrides: Partial<StepStore> = {},
 	) {
-		const stepStore = makeStepStore(step, { loadRound, ...storeOverrides });
+		const loadAction = vi.fn(
+			async (_stepId: string, _round: number, position: number) => actions?.at(position) ?? null,
+		);
+		const stepStore = makeStepStore(step, { loadAction, ...storeOverrides });
 		const queue = makeQueue();
 		const handler = makeHandler(
 			makeExecutionStore({ graph: executionGraph }),
@@ -2032,7 +2037,8 @@ describe('StepReadyHandler spawned steps', () => {
 
 		await handler.handle(spawnedEvent);
 
-		expect(stepStore.loadRound).toHaveBeenCalledExactlyOnceWith('step-a', 0);
+		expect(stepStore.loadAction).toHaveBeenCalledExactlyOnceWith('step-a', 0, 1);
+		expect(stepStore.loadRound).not.toHaveBeenCalled();
 		expect(stepStore.loadGraphStepsByKeys).not.toHaveBeenCalled();
 		expect(executor?.execute).toHaveBeenCalledWith(
 			expect.objectContaining({
@@ -2086,8 +2092,8 @@ describe('StepReadyHandler spawned steps', () => {
 	it.each<[string, Parameters<typeof setup>[0], string]>([
 		[
 			'its round does not exist',
-			{ loadRound: vi.fn().mockResolvedValue(null) },
-			'reads round 0 of step step-a, which does not exist',
+			{ actions: null },
+			'reads action 1 of round 0 of step step-a, which does not exist',
 		],
 		[
 			'its action does not exist',
@@ -2096,22 +2102,12 @@ describe('StepReadyHandler spawned steps', () => {
 		],
 		[
 			'the inputs of its action are of an unknown kind',
-			{
-				loadRound: vi.fn().mockResolvedValue({
-					...round,
-					actions: [round.actions[0], { nodeId: 'b', inputs: { kind: 'ref', step: 'x' } }],
-				}),
-			},
+			{ actions: [round.actions[0], { nodeId: 'b', inputs: { kind: 'ref', step: 'x' } }] },
 			'whose inputs are of an unknown kind or shape',
 		],
 		[
 			'the raw inputs of its action are not a slot list',
-			{
-				loadRound: vi.fn().mockResolvedValue({
-					...round,
-					actions: [round.actions[0], { nodeId: 'b', inputs: { kind: 'raw', value: 'x' } }],
-				}),
-			},
+			{ actions: [round.actions[0], { nodeId: 'b', inputs: { kind: 'raw', value: 'x' } }] },
 			'whose inputs are of an unknown kind or shape',
 		],
 		[

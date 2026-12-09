@@ -246,6 +246,14 @@ export interface StepStore {
 	loadRound(stepId: string, round: number): Promise<RoundRecord | null>;
 
 	/**
+	 * Load one action of a round of a step, or `null` when the step has no such
+	 * round or the round has no action at `position`. It reads only that action,
+	 * not the other actions or the payload. The action is not checked against
+	 * `ActionDeclaration`, as in `RoundRecord`.
+	 */
+	loadAction(stepId: string, round: number, position: number): Promise<JsonValue | null>;
+
+	/**
 	 * Persist the spawned steps of a round as `queued`, one for each action.
 	 * Returns the rows actually created, in the order of their positions.
 	 *

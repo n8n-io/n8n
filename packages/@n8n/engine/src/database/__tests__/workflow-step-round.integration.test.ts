@@ -263,6 +263,17 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 		expect(await store.loadRound(stepId, 1)).toBeNull();
 	});
 
+	it('loads one action of a round, and null for an action or round that does not exist', async () => {
+		const { stepId } = await seedRunningStep();
+		await store.recordRound(stepId, 1, round);
+
+		expect(await store.loadAction(stepId, 0, 0)).toEqual(round.actions[0]);
+		expect(await store.loadAction(stepId, 0, 1)).toEqual(round.actions[1]);
+		expect(await store.loadAction(stepId, 0, 2)).toBeNull();
+		expect(await store.loadAction(stepId, 0, -1)).toBeNull();
+		expect(await store.loadAction(stepId, 1, 0)).toBeNull();
+	});
+
 	describe('createSpawnedSteps', () => {
 		async function seedRound(executionStatus: ExecutionStatus = 'running') {
 			const { executionId, stepId } = await seedRunningStep();
