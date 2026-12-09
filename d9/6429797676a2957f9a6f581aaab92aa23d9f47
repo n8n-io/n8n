@@ -1,0 +1,32 @@
+packages/@n8n/ai-gym-ts/src/__tests__/byte-limits.test.ts
+  h_8a472ace01776f 137-144,146,151
+packages/@n8n/ai-gym-ts/src/__tests__/gym.test.ts
+  h_8a472ace01776f 183-212,281-334
+packages/@n8n/ai-gym-ts/src/core/gym.ts
+  h_8a472ace01776f 4-5,19-84,89,100
+packages/@n8n/ai-gym-ts/src/core/service.ts
+  h_8a472ace01776f 2,35-36,44-49
+packages/@n8n/ai-gym-ts/src/core/store.ts
+  h_8a472ace01776f 14-56,75-80,109-122,128-130,133-139,145-147,150,159-164,171,173-183,187-202,218-219
+packages/@n8n/ai-gym-ts/src/core/tenant.ts
+  h_8a472ace01776f 5,25-33,36-37,46,62-63,68,101,107-109,113,120,129,134-154,157,168,187-188,192-196,215-265,267-289,292-375
+packages/@n8n/ai-gym-ts/src/services/linear-mcp.ts
+  h_8a472ace01776f 24,201
+packages/@n8n/ai-gym-ts/src/services/linear-world.ts
+  h_8a472ace01776f 41-76,78-79,81-82,195
+packages/@n8n/ai-gym-ts/src/services/slack.ts
+  h_8a472ace01776f 106-124,138,336,360-361,368,375-380,458-463,465,505,525,738,751
+packages/cli/scripts/ai-gym-compare.mjs
+  h_8a472ace01776f 658-659,1153-1181,1256-1378,1843-1849,1882-1910,2025,2027-2030,2102,2105-2111,2130-2161
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d96429797676a2957f9a6f581aaab92aa23d9f47",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
