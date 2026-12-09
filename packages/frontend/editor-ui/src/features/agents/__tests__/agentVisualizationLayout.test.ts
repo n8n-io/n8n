@@ -103,7 +103,7 @@ describe('Agent visualization layout', () => {
 		expect(bounds.bottom - bounds.top).toBeLessThan(1200);
 		const parent = expanded.find((item) => item.node.id === 'tools')!;
 		const children = expanded.filter((item) => item.parentKey === parent.key);
-		expect(parent.y).toBe((children[0].y + children.at(-1)!.y) / 2);
+		expect(parent.y).toBeCloseTo((children[0].y + children.at(-1)!.y) / 2);
 		const mcp = expanded.find((item) => item.node.id === 'mcp')!;
 		expect(mcp.x).toBeLessThan(parent.x - 96);
 		expect(mcp.x).toBeLessThan(collapsed.find((item) => item.node.id === 'mcp')!.x);
@@ -183,6 +183,46 @@ describe('Agent visualization layout', () => {
 		};
 		const layout = layoutAgentVisualization(graph, new Set(['agent/a', 'agent/b']), false, 'Add');
 		expect(new Set(layout.map((item) => item.key)).size).toBe(layout.length);
+	});
+	it('balances many outgoing capabilities symmetrically around the hub without overlap', () => {
+		const complex: AgentVisualizationNode = {
+			id: 'agent',
+			label: 'Complex',
+			icon: 'bot',
+			addActions: [{ id: 'guardrails', label: 'Guardrails' }],
+			children: [
+				{ id: 'invocation', label: 'Start agent', icon: 'mouse-pointer' },
+				{ id: 'instructions', label: 'Instructions', icon: 'file-text' },
+				{ id: 'tools', label: 'Tools', icon: 'wrench' },
+				{ id: 'mcp', label: 'MCP servers', icon: 'plug' },
+				{ id: 'workflows', label: 'Workflows', icon: 'workflow' },
+				{ id: 'knowledge', label: 'Knowledge', icon: 'database' },
+				{ id: 'memory', label: 'Memory', icon: 'brain' },
+				{ id: 'approvals', label: 'Approvals', icon: 'user-check' },
+			],
+		};
+		const layout = layoutAgentVisualization(complex, new Set(), true, 'Add');
+		const outgoing = layout.filter((item) => !item.incoming);
+		expect(outgoing).toHaveLength(8);
+		// Strictly ordered from top to bottom (including the bottom + node) and centered on y = 0.
+		for (let i = 1; i < outgoing.length; i++) {
+			expect(outgoing[i].y).toBeGreaterThan(outgoing[i - 1].y);
+		}
+		const minY = Math.min(...outgoing.map((item) => item.y));
+		const maxY = Math.max(...outgoing.map((item) => item.y));
+		expect(minY + maxY).toBeCloseTo(0);
+		for (const [index, item] of outgoing.entries()) {
+			const box = visualizationNodeBounds(item);
+			for (const other of outgoing.slice(index + 1)) {
+				const next = visualizationNodeBounds(other);
+				expect(
+					box.right <= next.left ||
+						next.right <= box.left ||
+						box.bottom <= next.top ||
+						next.bottom <= box.top,
+				).toBe(true);
+			}
+		}
 	});
 });
 

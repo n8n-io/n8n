@@ -99,24 +99,49 @@ export function layoutAgentVisualization(
 	const result: VisualizationPosition[] = [];
 	for (const incoming of [true, false]) {
 		const side = children(root).filter((item) => (item.node.id === 'invocation') === incoming);
+		const initial = side.map((item, index) => {
+			const angle =
+				side.length <= 1 ? 0 : -Math.PI * 0.42 + (index / (side.length - 1)) * Math.PI * 0.84;
+			return {
+				key: `${VISUALIZATION_ROOT}/${item.node.id}`,
+				parentKey: VISUALIZATION_ROOT,
+				node: item.node,
+				x: incoming ? -260 : Math.cos(angle) * 340,
+				y: incoming ? 0 : Math.sin(angle) * 320,
+				incoming,
+				add: item.add,
+			};
+		});
+		// Expand the outgoing ellipse uniformly when many capabilities are present so nodes stay
+		// symmetric around the hub instead of colliding and getting pushed downward.
+		let arcScale = 1;
+		if (!incoming && initial.length > 1) {
+			const extents = initial.map((item) => {
+				const box = visualizationNodeBounds({ ...item, x: 0, y: 0 }, sizes);
+				return { halfW: box.right, top: -box.top, bottom: box.bottom };
+			});
+			for (let i = 0; i < initial.length; i++) {
+				for (let j = i + 1; j < initial.length; j++) {
+					const dx = Math.abs(initial[j].x - initial[i].x);
+					const dy = Math.abs(initial[j].y - initial[i].y);
+					const reqX = extents[i].halfW + extents[j].halfW + CLEARANCE;
+					const upper = initial[i].y <= initial[j].y ? extents[i] : extents[j];
+					const lower = initial[i].y <= initial[j].y ? extents[j] : extents[i];
+					const reqY = upper.bottom + lower.top + CLEARANCE;
+					const scaleX = dx > 1e-6 ? reqX / dx : Infinity;
+					const scaleY = dy > 1e-6 ? reqY / dy : Infinity;
+					arcScale = Math.max(arcScale, Math.min(scaleX, scaleY));
+				}
+			}
+		}
 		const bases = pack(
-			side.map((item, index) => {
-				const angle =
-					side.length <= 1 ? 0 : -Math.PI * 0.42 + (index / (side.length - 1)) * Math.PI * 0.84;
-				return [
-					{
-						key: `${VISUALIZATION_ROOT}/${item.node.id}`,
-						parentKey: VISUALIZATION_ROOT,
-						node: item.node,
-						x: incoming ? -260 : Math.cos(angle) * 340,
-						y: incoming ? 0 : Math.sin(angle) * 320,
-						incoming,
-						add: item.add,
-					},
-				];
-			}),
+			initial.map((item) => [
+				incoming ? item : { ...item, x: item.x * arcScale, y: item.y * arcScale },
+			]),
 		);
-		const middle = ((bases[0]?.y ?? 0) + (bases.at(-1)?.y ?? 0)) / 2;
+		const minY = bases.length ? Math.min(...bases.map((item) => item.y)) : 0;
+		const maxY = bases.length ? Math.max(...bases.map((item) => item.y)) : 0;
+		const middle = (minY + maxY) / 2;
 		for (const item of bases) {
 			item.y -= middle;
 			if (!incoming) item.spoke = { x: item.x, y: item.y };
