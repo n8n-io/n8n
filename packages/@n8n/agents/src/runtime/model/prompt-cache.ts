@@ -375,11 +375,34 @@ function withBedrockCachePoint<T extends { providerOptions?: ProviderOptions }>(
 	};
 }
 
+type MessagePart = Exclude<ModelMessage['content'], string>[number];
+
+function partWithBedrockCachePoint<T extends MessagePart>(part: T): T {
+	if (!('providerOptions' in part) || !hasAnthropicCacheControl(part.providerOptions)) return part;
+	return {
+		...part,
+		providerOptions: mergeProviderOptions(part.providerOptions, BEDROCK_CACHE_POINT),
+	};
+}
+
+/** A marker can be on the message or on one of its content parts. Each role has its own part types. */
+function withBedrockCachePoints(message: ModelMessage): ModelMessage {
+	const marked = withBedrockCachePoint(message);
+	if (marked.role === 'system' || typeof marked.content === 'string') return marked;
+	if (marked.role === 'user') {
+		return { ...marked, content: marked.content.map(partWithBedrockCachePoint) };
+	}
+	if (marked.role === 'assistant') {
+		return { ...marked, content: marked.content.map(partWithBedrockCachePoint) };
+	}
+	return { ...marked, content: marked.content.map(partWithBedrockCachePoint) };
+}
+
 /**
  * Claude on Bedrock ignores Anthropic markers and caches at cache points. Add a
- * cache point to each system message and message that has a marker, so the
- * breakpoints and their budget stay the same. The SDK sends no cache point on a
- * tool, so a tool marker has no effect.
+ * cache point to each system message, message and content part that has a
+ * marker, so the breakpoints and their budget stay the same. The SDK sends no
+ * cache point on a tool, so a tool marker has no effect.
  */
 export function applyBedrockCachePoints(params: {
 	system: SystemModelMessage | SystemModelMessage[];
@@ -392,6 +415,6 @@ export function applyBedrockCachePoints(params: {
 		system: Array.isArray(system)
 			? system.map(withBedrockCachePoint)
 			: withBedrockCachePoint(system),
-		messages: messages.map(withBedrockCachePoint),
+		messages: messages.map(withBedrockCachePoints),
 	};
 }
