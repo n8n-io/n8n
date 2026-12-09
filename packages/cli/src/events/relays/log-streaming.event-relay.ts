@@ -132,6 +132,7 @@ export class LogStreamingEventRelay extends EventRelay {
 			'agent-unarchived': (event) => this.agentUnarchived(event),
 			'agent-service-account-created': (event) => this.agentServiceAccountCreated(event),
 			'agent-service-account-deleted': (event) => this.agentServiceAccountDeleted(event),
+			'service-account-created': (event) => this.serviceAccountCreated(event),
 			'workflow-activated': (event) => this.workflowActivated(event),
 			'workflow-deactivated': (event) => this.workflowDeactivated(event),
 			'workflow-deactivated-by-system': (event) => this.workflowDeactivatedBySystem(event),
@@ -440,6 +441,18 @@ export class LogStreamingEventRelay extends EventRelay {
 			payload: user
 				? { ...user, ...target, ...(loginId !== undefined && { loginId }) }
 				: { userId: null, source, ...target },
+		});
+	}
+
+	@Redactable()
+	private serviceAccountCreated({
+		user,
+		loginId,
+		...target
+	}: RelayEventMap['service-account-created']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.service-account.created',
+			payload: { ...user, ...target, ...(loginId !== undefined && { loginId }) },
 		});
 	}
 
@@ -1759,6 +1772,7 @@ export class LogStreamingEventRelay extends EventRelay {
 			case 'promotions_who_can_promote':
 			case 'promotions_who_can_approve':
 			case 'promotions_who_can_apply':
+			case 'promotions_reviews_enabled':
 			case 'promotions_require_approval':
 			case 'promotions_project_environments':
 				// Telemetry-only signal. The audit trail is emitted separately via

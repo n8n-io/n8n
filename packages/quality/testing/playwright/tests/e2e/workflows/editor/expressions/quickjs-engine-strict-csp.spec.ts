@@ -110,9 +110,13 @@ test.describe(
 
 			await addEditFields(n8n);
 			await n8n.ndv.clearExpressionEditor();
-			await n8n.ndv.typeInExpressionEditor('{{ $json.myStr.toSnakeCase()');
+			await n8n.ndv.typeInExpressionEditor('{{ $json.myStr');
 			// QuickJS cannot start without `wasm-unsafe-eval`. Native evaluation needs no engine,
 			// so the preview still shows the value.
+			await expect(n8n.ndv.getInlineExpressionEditorOutput()).toHaveText('Monday Morning');
+
+			await n8n.ndv.clearExpressionEditor();
+			await n8n.ndv.typeInExpressionEditor('{{ $json.myStr.toSnakeCase()');
 			await expect(n8n.ndv.getInlineExpressionEditorOutput()).toHaveText('monday_morning');
 
 			await n8n.ndv.execute();

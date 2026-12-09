@@ -127,13 +127,20 @@ export class ExecutionLimitAssignmentRepository {
 		return { items, count };
 	}
 
-	/** Gives each project this policy only, and deletes the project-specific limits it had. */
+	/**
+	 * Gives each project this policy only, and deletes the project-specific limits it had.
+	 * Returns the assignments that it replaced.
+	 */
 	async assignSharedPolicyToProjects(
 		policyId: string,
 		projectIds: string[],
 		ctx: OperationContext,
-	): Promise<void> {
-		await this.deletePolicies(await this.findProjectSpecificPolicyIds(projectIds, ctx), ctx);
+	): Promise<PolicyAssignmentRow[]> {
+		const before = await this.findAssignmentsOfProjects(projectIds, ctx);
+		await this.deletePolicies(
+			before.filter(({ name }) => name === null).map((row) => row.policyId),
+			ctx,
+		);
 
 		const manager = this.table.managerFor(ctx);
 		for (const batch of chunkIds(projectIds)) {
@@ -143,6 +150,8 @@ export class ExecutionLimitAssignmentRepository {
 				batch.map((projectId) => ({ policyId, projectId })),
 			);
 		}
+
+		return before.filter((row) => row.policyId !== policyId);
 	}
 
 	/** Projects with a different policy keep it. */

@@ -134,7 +134,7 @@ describe('Public API /api/v1/execution-limits/scopes/:scope', () => {
 		await Container.get(ExecutionLimitAssignmentService).setProjectSpecificLimits(
 			project.id,
 			{ periodUnit: 'month', maxExecutions: 5 },
-			owner.id,
+			{ userId: owner.id, publicApi: false },
 		);
 		const own = await policyTable().findOneByOrFail({ name: IsNull() });
 
