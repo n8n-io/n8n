@@ -1,3 +1,4 @@
+import type { AgentTraceCollectionService } from '../agent-trace-collection.service';
 import type { Mocked } from 'vitest';
 import { mockLogger } from '@n8n/backend-test-utils';
 import type { TransactionRunner } from '@n8n/db';
@@ -101,6 +102,7 @@ function makeMessageRecord(overrides: Partial<MessageRecord> = {}): MessageRecor
 
 const projectDeletion = mock<AgentProjectDeletionRepository>();
 const executionMetrics = mock<AgentExecutionMetrics>();
+const traceCollection = mock<AgentTraceCollectionService>();
 projectDeletion.withWritableProject.mockImplementation(
 	async (_projectId, write, ctx = {}) => await write(ctx),
 );
@@ -178,6 +180,7 @@ describe('AgentExecutionService', () => {
 			integrationMessageContext,
 			executionMetrics,
 			goalBasedTelemetry,
+			traceCollection,
 		);
 	});
 
@@ -1073,6 +1076,7 @@ describe('AgentExecutionService', () => {
 				integrationMessageContext,
 				executionMetrics,
 				mock<AgentGoalBasedTelemetryService>(),
+				traceCollection,
 			);
 
 			const record = makeMessageRecord({
@@ -1184,6 +1188,7 @@ describe('AgentExecutionService', () => {
 					integrationMessageContext,
 					executionMetrics,
 					mock<AgentGoalBasedTelemetryService>(),
+					traceCollection,
 				);
 
 				const record = makeMessageRecord({
@@ -1702,6 +1707,48 @@ describe('AgentExecutionService', () => {
 			},
 		];
 
+		describe('trace collection', () => {
+			const params: RecordMessageParams = {
+				threadId: 'thread-1',
+				agentId: 'agent-1',
+				agentName: 'Agent',
+				projectId: 'project-1',
+				userMessage: 'Run',
+				record: makeMessageRecord(),
+				telemetry: {
+					userId: 'user-1',
+					runType: 'test',
+					configuration: mock<NonNullable<RecordMessageParams['telemetry']>['configuration']>(),
+				},
+			};
+
+			it('hands the stored turn to trace collection', async () => {
+				await service.finalizeExecution('execution-1', params);
+
+				expect(traceCollection.collectTurn).toHaveBeenCalledWith({
+					projectId: 'project-1',
+					agentId: 'agent-1',
+					threadId: 'thread-1',
+					executionId: 'execution-1',
+					userId: 'user-1',
+				});
+			});
+
+			it('does not wait for the trace to be sent', async () => {
+				traceCollection.collectTurn.mockReturnValueOnce(new Promise(() => {}));
+
+				await expect(service.finalizeExecution('execution-1', params)).resolves.toBe('execution-1');
+			});
+
+			it('does not collect a turn that failed to store', async () => {
+				agentExecutionRepository.updateIfRunning.mockRejectedValue(new Error('db down'));
+
+				await expect(service.finalizeExecution('execution-1', params)).rejects.toThrow('db down');
+
+				expect(traceCollection.collectTurn).not.toHaveBeenCalled();
+			});
+		});
+
 		describe('metrics', () => {
 			const params: RecordMessageParams = {
 				threadId: 'thread-1',
@@ -1998,6 +2045,7 @@ describe('AgentExecutionService', () => {
 				integrationMessageContext,
 				executionMetrics,
 				mock<AgentGoalBasedTelemetryService>(),
+				traceCollection,
 			);
 			const partial = [{ type: 'text', content: 'Partial', timestamp: 1, endTime: 2 }] as const;
 			agentExecutionRepository.updateIfRunning.mockResolvedValue(true);
@@ -2121,10 +2169,16 @@ describe('AgentExecutionService', () => {
 			);
 			agentExecutionRepository.findLatestStatusesByThreadIds.mockResolvedValue(
 				new Map([
-					[recoveredThread.id, 'success'],
-					[cleanThread.id, 'success'],
-					[runningThread.id, 'running'],
-					[errorThread.id, 'error'],
+					[recoveredThread.id, { status: 'success', timeline: null }],
+					[cleanThread.id, { status: 'success', timeline: null }],
+					[
+						runningThread.id,
+						{
+							status: 'running',
+							timeline: [{ type: 'reasoning', content: 'Private reasoning', timestamp: 1 }],
+						},
+					],
+					[errorThread.id, { status: 'error', timeline: null }],
 				]),
 			);
 
@@ -2141,12 +2195,14 @@ describe('AgentExecutionService', () => {
 					id: cleanThread.id,
 					failureSummary: null,
 					status: 'succeeded',
+					latestActivity: null,
 					canContinueInPreview: false,
 				}),
 				expect.objectContaining({
 					id: runningThread.id,
 					failureSummary: null,
 					status: 'running',
+					latestActivity: { type: 'reasoning' },
 					canContinueInPreview: false,
 				}),
 				expect.objectContaining({ id: emptyThread.id, failureSummary: null, status: null }),
@@ -2158,6 +2214,49 @@ describe('AgentExecutionService', () => {
 				}),
 			]);
 		});
+
+		it.each([
+			{ previewOnly: false, latestActivity: { type: 'reasoning' } },
+			{ previewOnly: true, latestActivity: null },
+		])(
+			'loads running timelines only for full lists (previewOnly: $previewOnly)',
+			async ({ previewOnly, latestActivity }) => {
+				const runningThread = makeThread({ id: 'thread-running' });
+				agentExecutionThreadRepository.findByProjectIdPaginated.mockResolvedValue({
+					threads: [runningThread],
+					nextCursor: null,
+				});
+				agentExecutionRepository.findFirstUserMessageByThreadIds.mockResolvedValue(new Map());
+				agentExecutionRepository.findFirstSourceByThreadIds.mockResolvedValue(new Map());
+				agentExecutionRepository.findFailureSummariesByThreadIds.mockResolvedValue(new Map());
+				agentExecutionRepository.findLatestStatusesByThreadIds.mockImplementation(
+					async (_threadIds, { includeTimeline = true } = {}) =>
+						new Map([
+							[
+								runningThread.id,
+								{
+									status: 'running',
+									timeline: includeTimeline
+										? [{ type: 'reasoning', content: 'Thinking', timestamp: 1 }]
+										: null,
+								},
+							],
+						]),
+				);
+
+				const result = await service.getThreads('project-1', 'agent-1', 'user-1', 20, undefined, {
+					previewOnly,
+				});
+
+				expect(agentExecutionRepository.findLatestStatusesByThreadIds).toHaveBeenCalledWith(
+					[runningThread.id],
+					{ includeTimeline: !previewOnly },
+				);
+				expect(result.threads).toEqual([
+					expect.objectContaining({ id: runningThread.id, status: 'running', latestActivity }),
+				]);
+			},
+		);
 	});
 
 	describe('findFirstMessagePreviews', () => {

@@ -2,10 +2,9 @@
 import { computed } from 'vue';
 
 import { useI18n } from '../../composables/useI18n';
-import type { IUser } from '../../types';
-import N8nActionToggle from '../N8nActionToggle';
+import type { ActionDropdownItem, IUser } from '../../types';
+import N8nActionDropdown from '../N8nActionDropdown';
 import N8nBadge from '../N8nBadge';
-import type { DropdownMenuItemProps } from '../N8nDropdownMenu/DropdownMenu.types';
 import N8nUserInfo from '../N8nUserInfo';
 import type { UsersListProps } from './UsersList.types';
 
@@ -58,16 +57,18 @@ const sortedUsers = computed(() =>
 );
 
 const defaultGuard = () => true;
-const getActions = (user: UserType): Array<DropdownMenuItemProps<string>> => {
+const getActions = (user: UserType): Array<ActionDropdownItem<string>> => {
 	if (user.isOwner) return [];
 
 	return props.actions
 		.filter((action) => (action.guard ?? defaultGuard)(user))
 		.map((action) => ({
-			...action,
 			id: action.value,
 			label: action.label,
 			disabled: action.disabled,
+			divided: action.divided,
+			tooltip: action.tooltip,
+			trailingIcon: action.type === 'external-link' ? 'external-link' : undefined,
 		}));
 };
 
@@ -99,7 +100,7 @@ const onUserAction = (user: UserType, action: string) =>
 					{{ t('nds.auth.roles.owner') }}
 				</N8nBadge>
 				<slot v-if="!user.isOwner && !readonly" name="actions" :user="user" />
-				<N8nActionToggle
+				<N8nActionDropdown
 					v-if="
 						!user.isOwner &&
 						user.signInType !== 'ldap' &&
@@ -108,9 +109,8 @@ const onUserAction = (user: UserType, action: string) =>
 						actions.length > 0
 					"
 					placement="bottom"
-					:actions="getActions(user)"
-					theme="dark"
-					@action="(action: string) => onUserAction(user, action)"
+					:items="getActions(user)"
+					@select="(action: string) => onUserAction(user, action)"
 				/>
 			</div>
 		</div>

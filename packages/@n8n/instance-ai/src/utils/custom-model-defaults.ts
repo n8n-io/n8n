@@ -1,4 +1,8 @@
+import { findCustomModelDefaults, hasCustomModelDefaults } from '@n8n/api-types';
 import { z } from 'zod';
+
+// The known-model map is in `@n8n/api-types`, because the editor reads it too.
+export { hasCustomModelDefaults };
 
 const customModelReasoningEffortSchema = z.enum([
 	'none',
@@ -26,28 +30,6 @@ const customModelDefaultEntrySchema = z
 	.strict();
 
 type CustomModelDefaultEntry = z.infer<typeof customModelDefaultEntrySchema>;
-
-/**
- * Known model experiment defaults (reasoning effort, structured output, etc.).
- * First case-insensitive substring match wins — broader than proxy routing, which
- * uses exact `isMoonshotaiKimiK3ModelId` for the Kimi trial cohort only.
- */
-const CUSTOM_MODEL_DEFAULTS = [
-	{
-		match: 'kimi-k3',
-		reasoningEffort: 'low',
-		supportsStructuredOutputs: true,
-	},
-	{
-		match: 'glm-5.2',
-		reasoningEffort: 'medium',
-		supportsStructuredOutputs: true,
-	},
-	{
-		match: 'deepseek',
-		supportsStructuredOutputs: true,
-	},
-] satisfies CustomModelDefaultEntry[];
 
 export function parseReasoningEffort(
 	value: string | undefined,
@@ -81,9 +63,7 @@ export function resolveCustomModelExperimentDefaults(
 	modelId: string,
 	overrides: CustomModelExperimentDefaults = {},
 ): CustomModelExperimentDefaults {
-	const matched = CUSTOM_MODEL_DEFAULTS.find((entry) =>
-		modelId.toLowerCase().includes(entry.match.toLowerCase()),
-	);
+	const matched: CustomModelDefaultEntry | undefined = findCustomModelDefaults(modelId);
 
 	const reasoningEffort = overrides.reasoningEffort ?? matched?.reasoningEffort;
 	const supportsStructuredOutputs =

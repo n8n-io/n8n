@@ -20,7 +20,7 @@ vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showMessage: vi.fn(), showError: vi.fn() }),
 }));
 
-vi.mock('@n8n/design-system', async (importOriginal) => ({
+vi.mock('@n8n/design-system/legacy', async (importOriginal) => ({
 	...(await importOriginal()),
 	useMessage: () => ({ confirm: vi.fn() }),
 }));
@@ -120,8 +120,8 @@ describe('InstanceRolesView', () => {
 
 		const { getAllByTestId } = renderComponent();
 
-		// Only the single custom role has an action toggle; system roles are read-only.
-		expect(getAllByTestId('action-toggle')).toHaveLength(1);
+		// Only the single custom role has an action dropdown; system roles are read-only.
+		expect(getAllByTestId('role-actions')).toHaveLength(1);
 	});
 
 	it('should duplicate a custom instance role with roleType global', async () => {
@@ -132,7 +132,7 @@ describe('InstanceRolesView', () => {
 		rolesStore.createRole.mockResolvedValue(duplicated);
 
 		const { getByTestId, getAllByTestId } = renderComponent();
-		await userEvent.click(within(getAllByTestId('action-toggle')[0]).getByRole('button'));
+		await userEvent.click(within(getAllByTestId('role-actions')[0]).getByRole('button'));
 		await userEvent.click(getByTestId('action-duplicate'));
 
 		expect(rolesStore.createRole).toHaveBeenCalledWith(
@@ -148,7 +148,7 @@ describe('InstanceRolesView', () => {
 		rolesStore.fetchRoleBySlug.mockResolvedValue({ ...customRole, usedByUsers: 3 });
 
 		const { findByTestId, getByTestId, getAllByTestId } = renderComponent();
-		await userEvent.click(within(getAllByTestId('action-toggle')[0]).getByRole('button'));
+		await userEvent.click(within(getAllByTestId('role-actions')[0]).getByRole('button'));
 		await userEvent.click(getByTestId('action-delete'));
 
 		expect(rolesStore.fetchRoleBySlug).toHaveBeenCalledWith({ slug: customRole.slug });
@@ -164,7 +164,7 @@ describe('InstanceRolesView', () => {
 		rolesStore.roles.global = [...mockSystemRoles, customRole];
 
 		const { getByTestId, getAllByTestId } = renderComponent();
-		await userEvent.click(within(getAllByTestId('action-toggle')[0]).getByRole('button'));
+		await userEvent.click(within(getAllByTestId('role-actions')[0]).getByRole('button'));
 		await userEvent.click(getByTestId('action-delete'));
 
 		// The action is disabled, so nothing is triggered.
@@ -179,7 +179,7 @@ describe('InstanceRolesView', () => {
 		rolesStore.roles.global = [...mockSystemRoles, customRole];
 
 		const { getByTestId, getAllByTestId } = renderComponent();
-		await userEvent.click(within(getAllByTestId('action-toggle')[0]).getByRole('button'));
+		await userEvent.click(within(getAllByTestId('role-actions')[0]).getByRole('button'));
 		await userEvent.click(getByTestId('action-delete'));
 
 		// Own role can't be deleted, so the action is disabled and nothing triggers.
@@ -194,7 +194,7 @@ describe('InstanceRolesView', () => {
 		rolesStore.fetchRoleBySlug.mockResolvedValue({ ...customRole, usedByUsers: 0 });
 
 		const { queryByTestId, getByTestId, getAllByTestId } = renderComponent();
-		await userEvent.click(within(getAllByTestId('action-toggle')[0]).getByRole('button'));
+		await userEvent.click(within(getAllByTestId('role-actions')[0]).getByRole('button'));
 		await userEvent.click(getByTestId('action-delete'));
 
 		// Falls back to the standard confirm dialog rather than the reassign modal.

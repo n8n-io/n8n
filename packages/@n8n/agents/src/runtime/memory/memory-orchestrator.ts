@@ -4,6 +4,7 @@ import {
 	runEpisodicMemoryCandidateProcessor,
 } from './episodic-memory-capture';
 import { createFilteredLogger } from '../logger';
+import { collectCompactedToolCalls, renderCompactedToolCalls } from './compacted-tool-calls';
 import { compareKeyset, saveMessagesToThread } from './memory-store';
 import {
 	readObservationState,
@@ -22,6 +23,8 @@ import {
 } from './observation-log-store';
 import {
 	ScopedMemoryTaskRunner,
+	type MemoryTaskEvent,
+	type MemoryTaskInfo,
 	type ScopedMemoryTaskHandle,
 	type ScopedMemoryTaskResult,
 } from './scoped-memory-task-runner';
@@ -112,6 +115,7 @@ interface RunHistory {
 	notes: ListNotes;
 	/** Skills loaded in thread messages before the resume point. */
 	earlierLoadedSkillIds?: Set<string>;
+	compactedToolCalls?: string[];
 }
 
 /** Observer state of one run. Queued jobs keep their run's state when a new run starts. */
@@ -223,6 +227,9 @@ export class MemoryOrchestrator {
 	/** Keyed by resource and thread because backends can lock on either scope. */
 	private episodicMemoryTasks = new Map<string, Promise<unknown>>();
 
+	/** Episodic tasks queued or running, by task id. */
+	private readonly episodicTaskInfos = new Map<string, MemoryTaskInfo>();
+
 	/** Size of the next model request, from the provider's reported usage. */
 	private readonly requestSize: RequestSizeTracker;
 
@@ -318,6 +325,7 @@ export class MemoryOrchestrator {
 				messages: memMessages,
 				notes,
 				earlierLoadedSkillIds,
+				compactedToolCalls,
 			} = await this.loadHistoryForRun({ ...options, persistence: options.persistence }, telemetry);
 
 			if (memMessages.length > 0) {
@@ -333,6 +341,7 @@ export class MemoryOrchestrator {
 				}
 			}
 			if (earlierLoadedSkillIds) list.addEarlierLoadedSkills(earlierLoadedSkillIds);
+			list.earlierCompactedToolCalls = compactedToolCalls ?? [];
 			await this.setListObservationLogMemory(list, options.persistence, { notes });
 			return;
 		}
@@ -402,16 +411,23 @@ export class MemoryOrchestrator {
 			logger.debug('Ignoring stale observation resume point', { threadId });
 			resume.forget();
 		}
-		const withEarlierSkills = (view: { messages: AgentDbMessage[]; notes: string | undefined }) => {
+		const withCompactedHistory = (view: {
+			messages: AgentDbMessage[];
+			notes: string | undefined;
+		}): RunHistory => {
 			const kept = new Set(view.messages);
+			const compacted = all.filter((m) => !kept.has(m));
 			return {
 				...view,
-				earlierLoadedSkillIds: detectLoadedSkills(all.filter((m) => !kept.has(m))),
+				earlierLoadedSkillIds: detectLoadedSkills(compacted),
+				compactedToolCalls: observationalMemory.historyRecall
+					? collectCompactedToolCalls(compacted)
+					: undefined,
 			};
 		};
 		const view = resumeView(all, state);
 		const budget = cursor ? await this.resolveBudget() : undefined;
-		if (!cursor || !budget) return withEarlierSkills(view);
+		if (!cursor || !budget) return withCompactedHistory(view);
 
 		const viewTokens = await this.sumTokens(view.messages);
 		const modelId = this.modelId();
@@ -430,7 +446,7 @@ export class MemoryOrchestrator {
 		});
 		if (!reason) {
 			if (state?.lastRequestTokens) this.requestSize.seed(state.lastRequestTokens, viewTokens);
-			return withEarlierSkills(view);
+			return withCompactedHistory(view);
 		}
 
 		let resumeAt: ObservationPoint = cursor;
@@ -439,10 +455,10 @@ export class MemoryOrchestrator {
 		const notes = await this.renderLiveNotes(persistence);
 		// Without notes, a resume would drop earlier messages with nothing in their
 		// place. Only an over-limit thread must shrink at that cost.
-		if (!notes && reason !== 'over-limit') return withEarlierSkills(view);
+		if (!notes && reason !== 'over-limit') return withCompactedHistory(view);
 		await resume.moveTo(resumeAt, notes, modelId);
 		logger.debug('Observation resume point moved at turn start', { threadId, reason });
-		return withEarlierSkills(resumeView(all, resume.current));
+		return withCompactedHistory(resumeView(all, resume.current));
 	}
 
 	/** Run the Observer over the whole backlog and return the new cursor. */
@@ -593,7 +609,17 @@ export class MemoryOrchestrator {
 	): void {
 		list.observationLogPlacement =
 			observationalMemory?.logPlacement ?? DEFAULT_MEMORY_POLICY.logPlacement;
-		list.observationLogMemory = notes;
+		let calls: string | undefined;
+		if (observationalMemory?.historyRecall) {
+			const all = list.messages();
+			const visible = list.llmVisibleMessages();
+			const kept = new Set(visible);
+			const masked = all === visible ? [] : all.filter((message) => !kept.has(message));
+			calls = renderCompactedToolCalls(
+				collectCompactedToolCalls(masked, list.earlierCompactedToolCalls),
+			);
+		}
+		list.observationLogMemory = calls ? [notes, calls].filter(Boolean).join('\n\n') : notes;
 	}
 
 	/**
@@ -1097,6 +1123,7 @@ export class MemoryOrchestrator {
 		// would duplicate it. An oversized window is swapped at the next step
 		// by the hard-limit check.
 		if (state?.resumeFrom) list.maskObservedMessages(state.resumeFrom);
+		else list.earlierCompactedToolCalls = [];
 		this.setListNotes(list, observationalMemory, resumeView([], state).notes);
 	}
 
@@ -1160,7 +1187,7 @@ export class MemoryOrchestrator {
 							// priced even when post-processing throws.
 							onUsage: onSideCallUsage
 								? (model, usage) => {
-										void this.forwardSideCallUsage(onSideCallUsage, 'observer', model, usage);
+										this.trackSideCallUsage(onSideCallUsage, 'observer', model, usage);
 									}
 								: undefined,
 						}),
@@ -1320,7 +1347,7 @@ export class MemoryOrchestrator {
 					// priced even when post-processing throws.
 					onUsage: onSideCallUsage
 						? (model, usage) => {
-								void this.forwardSideCallUsage(onSideCallUsage, 'reflector', model, usage);
+								this.trackSideCallUsage(onSideCallUsage, 'reflector', model, usage);
 							}
 						: undefined,
 				});
@@ -1389,7 +1416,7 @@ export class MemoryOrchestrator {
 					// Returning usageReports here would double-count.
 					onUsage: onSideCallUsage
 						? (model, usage) => {
-								void this.forwardSideCallUsage(onSideCallUsage, 'episodic', model, usage);
+								this.trackSideCallUsage(onSideCallUsage, 'episodic', model, usage);
 							}
 						: undefined,
 				});
@@ -1402,18 +1429,15 @@ export class MemoryOrchestrator {
 		scope: EpisodicMemoryScope,
 		task: () => Promise<void>,
 	): void {
-		const id = crypto.randomUUID();
-		const keys = [
-			`resource:${scope.episodic?.writeScopeId ?? scope.resourceId}`,
-			`thread:${scope.threadId}`,
-		];
+		const info = this.queueEpisodicTaskInfo(scope);
+		const keys = [`resource:${info.observationScopeId}`, `thread:${scope.threadId}`];
 		const previous: Array<Promise<unknown>> = [];
 		for (const key of keys) {
 			const running = this.episodicMemoryTasks.get(key);
 			if (running) previous.push(running);
 		}
 		const done = Promise.allSettled(previous).then(
-			async () => await this.runEpisodicMemoryTask(memory, scope, id, task),
+			async () => await this.runEpisodicMemoryTask(memory, scope, info, task),
 		);
 		const queued = done.finally(() => {
 			for (const key of keys) {
@@ -1429,29 +1453,71 @@ export class MemoryOrchestrator {
 	private async runEpisodicMemoryTask(
 		memory: BuiltMemory,
 		scope: EpisodicMemoryScope,
-		holderId: string,
+		info: MemoryTaskInfo,
 		task: () => Promise<void>,
 	): Promise<void> {
+		this.startEpisodicTaskInfo(info);
 		const taskLock = memory.episodic?.taskLock;
 		let lock: EpisodicMemoryTaskLockHandle | null = null;
 		try {
 			if (taskLock) {
 				lock = await taskLock.acquire(scope, {
-					holderId,
+					holderId: info.id,
 					ttlMs: this.config.observationalMemory?.lockTtlMs ?? DEFAULT_MEMORY_TASK_LOCK_TTL_MS,
 				});
-				if (!lock) return;
+				if (!lock) {
+					this.emitMemoryTaskEvent({ type: 'skipped', task: { ...info }, reason: 'lock-held' });
+					return;
+				}
 			}
 			await task();
+			this.emitMemoryTaskEvent({ type: 'completed', task: { ...info }, value: undefined });
 		} catch (error) {
 			const message = 'Episodic memory processing task failed';
 			logger.warn(message, { error, ...scope });
 			this.eventBus.emit({ type: AgentEvent.Error, message, error, source: 'episodic-memory' });
+			this.emitMemoryTaskEvent({ type: 'failed', task: { ...info }, error });
 		} finally {
 			if (lock) {
 				await this.releaseEpisodicMemoryTaskLock(taskLock, lock, scope);
 			}
+			this.episodicTaskInfos.delete(info.id);
 		}
+	}
+
+	/** Track a queued episodic task so the host can observe it and see it in flight. */
+	private queueEpisodicTaskInfo(scope: EpisodicMemoryScope): MemoryTaskInfo {
+		const info: MemoryTaskInfo = {
+			id: crypto.randomUUID(),
+			taskKind: 'episodic',
+			observationScopeId: scope.episodic?.writeScopeId ?? scope.resourceId,
+			status: 'queued',
+			queuedAt: new Date(),
+		};
+		this.episodicTaskInfos.set(info.id, info);
+		this.emitMemoryTaskEvent({ type: 'queued', task: { ...info } });
+		return info;
+	}
+
+	private startEpisodicTaskInfo(info: MemoryTaskInfo): void {
+		info.status = 'running';
+		info.startedAt = new Date();
+		this.emitMemoryTaskEvent({ type: 'started', task: { ...info } });
+	}
+
+	/** A host observer must never break a memory task. */
+	private emitMemoryTaskEvent(event: MemoryTaskEvent): void {
+		try {
+			this.config.onMemoryTaskEvent?.(event);
+		} catch (error) {
+			logger.warn('Memory task observer failed', { error, taskKind: event.task.taskKind });
+		}
+	}
+
+	/** Observational and episodic memory tasks that are queued or running. */
+	getInFlightMemoryTasks(): MemoryTaskInfo[] {
+		const episodic = [...this.episodicTaskInfos.values()].map((info) => ({ ...info }));
+		return [...(this.memoryTasks?.getInFlightTasks() ?? []), ...episodic];
 	}
 
 	private async releaseEpisodicMemoryTaskLock(
@@ -1494,6 +1560,14 @@ export class MemoryOrchestrator {
 		return {
 			observationScopeId: persistence.threadId,
 		};
+	}
+
+	/** Forward a side-call report as a background task, so a host waiting for
+	 *  the runtime's background tasks also waits for its usage reports. */
+	private trackSideCallUsage(
+		...args: Parameters<MemoryOrchestrator['forwardSideCallUsage']>
+	): void {
+		this.backgroundTasks.track(this.forwardSideCallUsage(...args));
 	}
 
 	/**

@@ -73,6 +73,9 @@ export const agentConfigValidationIssueSchema = z.object({
 	 * (e.g. `'incompatible_nodes'`, `'no_supported_trigger'`, `'not_published'`
 	 * for workflow tools). For `restricted_node_type`, `'restricted_by_inline_tool'`
 	 * means the entry itself is allowed and embeds an agent that holds a denied type.
+	 * For a `Send to review` guardrail, `'review_not_published'`,
+	 * `'review_no_decision_trigger'` and `'review_channel_unsupported'` mean that
+	 * its review destination cannot receive the request.
 	 * Values are qualified by their code because frontends resolve this field
 	 * before the code. Absent when the code itself is specific enough.
 	 * Frontends map this to a reason-specific i18n key; never display it raw.

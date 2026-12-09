@@ -13,6 +13,8 @@ Commands in this table run from the repository root. Container-backed tests need
 | Test a product UI or API journey | `e2e` (local) or `<mode>:e2e` (container) | `pnpm --filter n8n-playwright test:local` | [E2E tests](tests/e2e/) |
 | Test PostgreSQL, queue mode, multi-main, or process lifecycle | `<mode>:infrastructure` | `pnpm --filter n8n-playwright exec playwright test --project=postgres:infrastructure` | [Infrastructure tests](tests/infrastructure/) |
 | Test published images with API-only deployment compatibility cells | `deployment` | `TEST_IMAGE_N8N=<n8n-image> TEST_IMAGE_TASK_RUNNER=<runners-image> pnpm --filter n8n-playwright test:deployment <spec>` | [Deployment cells](tests/deployment/README.md) |
+| Run external-URL browser smoke journeys against a running instance | `smoke` | `N8N_BASE_URL=http://localhost:5678 pnpm --filter n8n-playwright test:smoke` | [Smoke suite](tests/smoke/README.md) |
+| Test unreleased n8n builds and topology behavior on the Helm chart in K3s | `helm` | `pnpm --filter n8n-playwright test:helm <spec>` | [Helm testing](../../environments/containers/HELM-TESTING.md) |
 | Check accessibility within a product journey | E2E project with the `a11y` fixture | `pnpm --filter n8n-playwright test:local` | [Accessibility checks](docs/ACCESSIBILITY.md) |
 | Measure memory retention or canvas performance | `performance` | `pnpm --filter n8n-playwright test:performance` | [Performance guide](tests/performance/README.md) |
 | Measure idle memory | `@n8n/efficiency` memory project | `pnpm --filter @n8n/efficiency test:memory` | [Idle memory baselines](../../efficiency/memory/idle/README.md) |
@@ -23,7 +25,7 @@ Commands in this table run from the repository root. Container-backed tests need
 | Check fixture, reporter, or helper code without a browser | Vitest | `pnpm --filter n8n-playwright test:unit` | [Test-writing patterns](docs/TESTING_PATTERNS.md) |
 | Run evaluation scenarios | `eval` | `pnpm --filter n8n-playwright test:evals` | [Evaluation tests](tests/evals/) |
 
-The Playwright package owns shared test tooling and product suites. Efficiency suites can reuse its exports from the [efficiency workspace](../../efficiency/README.md). Read [AGENTS.md](AGENTS.md) before you change a test. The examples below run from this package unless noted.
+The Playwright package owns shared test tooling and product suites. Efficiency suites can reuse its exports from the [efficiency workspace](../../efficiency/README.md). Nightly deployment cells (`test-deployment-cells.yml`) and release smoke runs (`test-release-smoke.yml`) report to Currents project `n8n-nightly-compatibility` (`tlfUav`). Read [AGENTS.md](AGENTS.md) before you change a test. The examples below run from this package unless noted.
 
 ## Shared setup exports
 

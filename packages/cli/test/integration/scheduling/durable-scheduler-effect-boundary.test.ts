@@ -19,6 +19,7 @@ import {
 	SCHEDULE_TRIGGER_TASK_TYPE,
 	scheduleTriggerDeduplicationKey,
 } from '@/scheduling/schedule-trigger-node/schedule-trigger-task';
+import { admissionFor } from '@test/admission';
 
 import { selfOwned } from './shared/job-factory';
 
@@ -106,16 +107,19 @@ describe('durable scheduler effect boundary', () => {
 		execute: async (task: ClaimedTask, report: DispatchReporter) => {
 			const deduplicationKey = scheduleTriggerDeduplicationKey(task);
 			try {
-				// The insert transaction: claims the key (execution-persistence.create).
-				await executionPersistence.create({
-					workflowId: workflow.id,
-					data: createEmptyRunExecutionData(),
-					workflowData: workflow,
-					mode: 'trigger',
-					status: 'new',
-					finished: false,
-					deduplicationKey,
-				});
+				// The insert transaction: claims the key (the execution row insert).
+				await executionPersistence.createForAdmittedRun(
+					{
+						workflowId: workflow.id,
+						data: createEmptyRunExecutionData(),
+						workflowData: workflow,
+						mode: 'trigger',
+						status: 'new',
+						finished: false,
+						deduplicationKey,
+					},
+					{ policyCleared: await admissionFor(workflow.id) },
+				);
 			} catch (error) {
 				if (!(error instanceof DuplicateExecutionError)) throw error;
 				// A row already holds the key: swallow and complete, as the handler does.
@@ -201,15 +205,18 @@ describe('durable scheduler effect boundary', () => {
 		});
 
 		// The stuck row from a crashed earlier attempt: inserted `new`, never dispatched.
-		await executionPersistence.create({
-			workflowId: workflow.id,
-			data: createEmptyRunExecutionData(),
-			workflowData: workflow,
-			mode: 'trigger',
-			status: 'new',
-			finished: false,
-			deduplicationKey: key,
-		});
+		await executionPersistence.createForAdmittedRun(
+			{
+				workflowId: workflow.id,
+				data: createEmptyRunExecutionData(),
+				workflowData: workflow,
+				mode: 'trigger',
+				status: 'new',
+				finished: false,
+				deduplicationKey: key,
+			},
+			{ policyCleared: await admissionFor(workflow.id) },
+		);
 
 		const scheduler = makeScheduler(effectBoundaryHandler());
 		const claimed = await scheduler.execute();

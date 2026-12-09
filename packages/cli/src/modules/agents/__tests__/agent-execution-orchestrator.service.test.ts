@@ -53,6 +53,7 @@ import {
 } from '../agent-chat-execution.service';
 import type { AgentExecutionRepository } from '../repositories/agent-execution.repository';
 import type { AgentExecutionUpdateBroadcaster } from '../agent-execution-update-broadcaster';
+import type { AgentExecutionLiveness } from '../agent-execution-liveness';
 import type { AgentExecutionService } from '../agent-execution.service';
 import type { AgentMessageQueueService } from '../agent-message-queue.service';
 import type { AgentRunTracingService } from '../agent-run-tracing.service';
@@ -90,6 +91,7 @@ import {
 	readIntegrationMessageContext,
 } from '../integrations/integration-message-context';
 import type { ToolRegistry } from '../tool-registry';
+import { ToolGuardrailApprovalService } from '../guardrail-approval';
 import { AgentN8nChatUnavailableError } from '../agent-n8n-chat-unavailable.error';
 import { createAgentSkillRefsService } from './test-utils/stored-agent-config';
 import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
@@ -251,6 +253,7 @@ function makeService(sandboxEnabled = false) {
 		mock<AgentMessageSteeringService>(),
 		backgroundJobs,
 		new SystemAgentRegistry(),
+		mock<AgentExecutionLiveness>(),
 	);
 	const telemetry = mock<AgentUsageTelemetryService>();
 	const knowledgeUsageTracker = mock<AgentKnowledgeUsageTracker>();
@@ -1013,6 +1016,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			automaticPreviewContinuation = false,
 			announceExecution = true,
 			onBudgetNotice,
+			onGuardrailNotice,
 			budget,
 			runtimeChunks,
 		}: {
@@ -1021,6 +1025,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			automaticPreviewContinuation?: boolean;
 			announceExecution?: boolean;
 			onBudgetNotice?: () => void;
+			onGuardrailNotice?: () => void;
 			budget?: BudgetGuardrailConfig;
 			runtimeChunks?: StreamChunk[];
 		} = {}) {
@@ -1046,6 +1051,7 @@ describe('AgentExecutionOrchestratorService', () => {
 							...(announceExecution ? { onExecutionStarted } : {}),
 							previewChat,
 							...(onBudgetNotice ? { onBudgetNotice } : {}),
+							...(onGuardrailNotice ? { onGuardrailNotice } : {}),
 							abortSignal,
 						})
 					: fixtures.service.resumeForChat({
@@ -1060,6 +1066,7 @@ describe('AgentExecutionOrchestratorService', () => {
 							...(announceExecution ? { onExecutionStarted } : {}),
 							chatSurface: previewChat ? 'preview' : undefined,
 							...(onBudgetNotice ? { onBudgetNotice } : {}),
+							...(onGuardrailNotice ? { onGuardrailNotice } : {}),
 							automaticPreviewContinuation,
 							abortSignal,
 						});
@@ -1130,6 +1137,65 @@ describe('AgentExecutionOrchestratorService', () => {
 				);
 			}
 		});
+
+		it.each([true, false])(
+			'reports a failed guardrail review request only when previewChat is %s',
+			async (previewChat) => {
+				const route = vi
+					.fn<ToolGuardrailApprovalService['route']>()
+					.mockResolvedValue({ routed: false, reason: 'no_trigger' });
+				Container.set(ToolGuardrailApprovalService, mock<ToolGuardrailApprovalService>({ route }));
+				const onGuardrailNotice = vi.fn();
+				const { stream, sdkStart, runtime } = makeTurn({ previewChat, onGuardrailNotice });
+				Object.assign(runtime, {
+					toolRegistry: new Map([
+						['read_file', { kind: 'node', nodeType: 'n8n-nodes-base.readBinaryFile' }],
+					]) as ToolRegistry,
+					toolGuardrails: [
+						{
+							kind: 'keywords',
+							id: 'g1',
+							stage: 'before',
+							response: 'approval',
+							approvalConfigurationId: 'config-1',
+							keywords: ['secret'],
+							tools: [{ type: 'node', name: 'read_file' }],
+						},
+					] as AgentToolGuardrailConfig[],
+					guardrailApproval: {
+						agentId,
+						projectId,
+						published: false,
+						integrations: [],
+						configurations: [
+							{ id: 'config-1', name: 'Review', method: 'workflow', workflowId: 'wf-9' },
+						],
+					},
+				});
+				await collect(stream);
+
+				const options = sdkStart.mock.calls[0]?.[operation === 'start' ? 1 : 2] as
+					| (RunOptions & ExecutionOptions)
+					| undefined;
+				const decision = await options?.guardrails?.hooks.at(-1)?.beforeTool?.({
+					toolCallId: 'tc-1',
+					toolName: 'read_file',
+					input: { note: 'a secret' },
+					runId: 'run-1',
+				});
+
+				// The call continues either way. Only the preview chat shows the failure.
+				expect(decision).toBeUndefined();
+				if (previewChat) {
+					expect(onGuardrailNotice).toHaveBeenCalledExactlyOnceWith({
+						code: 'guardrail.keywords.g1',
+						reason: 'no_trigger',
+					});
+				} else {
+					expect(onGuardrailNotice).not.toHaveBeenCalled();
+				}
+			},
+		);
 
 		it.each([true, false])(
 			'wires onBudgetNotice into the budget guardrail only when previewChat is %s',
@@ -2783,6 +2849,29 @@ describe('AgentExecutionOrchestratorService', () => {
 		expect(agentRunTracingService.build).toHaveBeenCalledWith(
 			expect.objectContaining({ source: 'slack' }),
 		);
+	});
+
+	it('passes the ctx of an n8n Chat run to the runtime and to the agent run options', async () => {
+		const { service, agentRepository, runtimeCacheService, executionService } = makeService();
+		agentRepository.isN8nChatPublished.mockResolvedValue(true);
+		executionService.canUseProductionChatThread.mockResolvedValue(true);
+		const runtime = makeRuntime();
+		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		const ctx = { requester: { id: user.id, type: 'person' as const, role: {} as never } };
+
+		await collect(
+			service.executeForN8nChatPublished({
+				agentId,
+				projectId,
+				user,
+				ctx,
+				message: 'Hello',
+				memory: { threadId: 'thread-1', resourceId: 'n8n-chat-production:user-1' },
+			}),
+		);
+
+		expect(runtimeCacheService.getRuntime).toHaveBeenCalledWith(expect.objectContaining({ ctx }));
+		expect(runtime.agent.stream.mock.calls[0][1]?.hostContext).toBe(ctx);
 	});
 
 	it('runs production n8n Chat with a published user-owned session', async () => {

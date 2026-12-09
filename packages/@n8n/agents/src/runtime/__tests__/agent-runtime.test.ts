@@ -4287,6 +4287,110 @@ describe('AgentRuntime — session approvals', () => {
 	);
 });
 
+describe('AgentRuntime — host context', () => {
+	beforeEach(() => generateText.mockReset());
+
+	it('passes the host context of each run to the tool handler, also after a resume', async () => {
+		const received: unknown[] = [];
+		const tool = wrapToolForApproval(
+			{
+				name: 'lookup',
+				description: 'Lookup',
+				inputSchema: z.object({ id: z.string() }),
+				handler: async (input: unknown, ctx) => {
+					received.push(ctx.hostContext);
+					return input;
+				},
+			},
+			{ requireApproval: true },
+		);
+		const checkpointStore = makeClaimingCheckpointStore();
+		const runtime = createRuntimeWithCheckpointStore([tool], checkpointStore);
+		const firstContext = { run: 'first-host-context-marker' };
+		const resumeContext = { run: 'resume' };
+
+		generateText.mockResolvedValueOnce(makeGenerateWithToolCall('tc-1', tool.name, { id: 'a' }));
+		const first = await runtime.generate('Lookup', { hostContext: firstContext });
+		const suspension = first.pendingSuspend![0];
+		expect(received).toEqual([]);
+		// The host context belongs to the run. The checkpoint must not store it.
+		const checkpoint = await checkpointStore.load(first.runId);
+		expect(checkpoint).toBeDefined();
+		expect(JSON.stringify(checkpoint)).not.toContain('first-host-context-marker');
+
+		generateText.mockResolvedValueOnce(makeGenerateSuccess());
+		await runtime.resume(
+			'generate',
+			{ approved: true },
+			{ runId: suspension.runId, toolCallId: suspension.toolCallId, hostContext: resumeContext },
+		);
+
+		expect(received).toEqual([resumeContext]);
+		expect(received[0]).toBe(resumeContext);
+	});
+
+	it('gives each of two overlapping runs on one runtime its own host context', async () => {
+		const received: Array<{ toolCallId?: string; hostContext: unknown }> = [];
+		const bothStarted = createDeferredPromise();
+		let started = 0;
+		const tool = new ToolBuilder('lookup')
+			.description('Lookup')
+			.input(z.object({ id: z.string() }))
+			.handler(async (input, ctx) => {
+				// Hold both handlers until both runs are inside the tool, so the runs overlap.
+				started += 1;
+				if (started === 2) bothStarted.resolve();
+				await bothStarted.promise;
+				received.push({ toolCallId: ctx.toolCallId, hostContext: ctx.hostContext });
+				return input;
+			})
+			.build();
+		const { runtime } = createRuntimeWithTools([tool], 1);
+		let calls = 0;
+		generateText.mockImplementation(async (options?: { messages: Array<{ role: string }> }) => {
+			// A side call without options, such as title generation, gets a plain answer.
+			if (!options) return makeGenerateSuccess();
+			const hasToolResult = options.messages.some((message) => message.role === 'tool');
+			if (hasToolResult) return makeGenerateSuccess();
+			calls += 1;
+			return makeGenerateWithToolCall(`tc-${calls}`, tool.name, { id: String(calls) });
+		});
+		const alice = { requester: 'alice' };
+		const bob = { requester: 'bob' };
+
+		await Promise.all([
+			runtime.generate('Lookup', { hostContext: alice }),
+			runtime.generate('Lookup', { hostContext: bob }),
+		]);
+
+		expect(received).toHaveLength(2);
+		expect(received.map((entry) => entry.hostContext)).toEqual(
+			expect.arrayContaining([alice, bob]),
+		);
+		expect(new Set(received.map((entry) => entry.toolCallId)).size).toBe(2);
+	});
+
+	it('leaves the host context undefined when the caller passes none', async () => {
+		const received: unknown[] = [];
+		const tool = new ToolBuilder('lookup')
+			.description('Lookup')
+			.input(z.object({ id: z.string() }))
+			.handler(async (input, ctx) => {
+				received.push(ctx.hostContext);
+				return input;
+			})
+			.build();
+		const { runtime } = createRuntimeWithTools([tool], 1);
+		generateText
+			.mockResolvedValueOnce(makeGenerateWithToolCall('tc-1', tool.name, { id: 'a' }))
+			.mockResolvedValueOnce(makeGenerateSuccess());
+
+		await runtime.generate('Lookup');
+
+		expect(received).toEqual([undefined]);
+	});
+});
+
 type ClaimingCheckpointStore = CheckpointStore & {
 	claimForResume: MockedFunction<ClaimForResume>;
 };
@@ -5844,9 +5948,17 @@ describe('AgentRuntime — concurrent tool execution', () => {
 		const result = await runtime.generate('run tools');
 
 		expect(result.finishReason).toBe('stop');
-		// Successful tool call is recorded in toolCalls summary
+		// Successful and failed tool calls are both recorded in toolCalls summary
 		expect(result.toolCalls).toBeDefined();
 		expect(result.toolCalls!.some((tc) => tc.tool === 'success_tool')).toBe(true);
+		expect(result.toolCalls).toContainEqual(
+			expect.objectContaining({
+				tool: 'error_tool',
+				input: {},
+				output: undefined,
+				error: 'Error: tool failed',
+			}),
+		);
 	});
 
 	it('toolName is stored in pendingToolCalls and accessible without findToolName', async () => {
@@ -6894,7 +7006,7 @@ describe('AgentRuntime — runtime JSON Schema input validation', () => {
 		expect(assistantMsg).toBeDefined();
 		const call = assistantMsg.content.find((c) => c.type === 'tool-call') as ContentToolCall;
 		expect(call.state).toBe('rejected');
-		expect(call.state === 'rejected' && call.error).toContain('Invalid tool input');
+		expect(call.state === 'rejected' && call.error).toContain('Invalid input for tool json_tool:');
 	});
 
 	it('surfaces a validation error when a required property is missing', async () => {
@@ -6933,7 +7045,7 @@ describe('AgentRuntime — runtime JSON Schema input validation', () => {
 		) as Message;
 		const call = assistantMsg.content.find((c) => c.type === 'tool-call') as ContentToolCall;
 		expect(call.state).toBe('rejected');
-		expect(call.state === 'rejected' && call.error).toContain('Invalid tool input');
+		expect(call.state === 'rejected' && call.error).toContain('Invalid input for tool json_tool:');
 	});
 
 	it('does not invoke the handler when JSON Schema validation fails', async () => {
@@ -7119,7 +7231,9 @@ describe('AgentRuntime — Tool builder with JSON Schema input', () => {
 		) as Message;
 		const call = assistantMsg.content.find((c) => c.type === 'tool-call') as ContentToolCall;
 		expect(call.state).toBe('rejected');
-		expect(call.state === 'rejected' && call.error).toContain('Invalid tool input');
+		expect(call.state === 'rejected' && call.error).toMatch(
+			/^Error: Invalid input for tool lookup: .+\. Allowed keys: `id`, `count`\. Use only the keys in the lookup schema, with their exact names, and call the tool again\.$/,
+		);
 	});
 
 	it('validates enum and pattern constraints defined in JSON Schema', async () => {
@@ -8451,8 +8565,9 @@ describe('reasoning', () => {
 
 		const callArgs = generateText.mock.calls[0][0] as Record<string, unknown>;
 		expect(callArgs.reasoning).toBe('high');
+		// The call-level cache marker moves to the last message, so no Anthropic option is left.
 		expect((callArgs.providerOptions as Record<string, Record<string, unknown>>).anthropic).toEqual(
-			{ cacheControl: { type: 'ephemeral' } },
+			{},
 		);
 	});
 
@@ -11255,7 +11370,9 @@ describe('AgentRuntime — untrusted tool outputs', () => {
 
 		const output = getModelToolResultOutput();
 		expect(output?.type).toBe('error-text');
-		expect(String(output?.value)).toContain('Invalid tool input');
+		expect(String(output?.value)).toContain(
+			'Invalid input for tool external_strict: `id`: Expected string, received number.',
+		);
 		expect(String(output?.value)).not.toContain('<untrusted_data');
 	});
 

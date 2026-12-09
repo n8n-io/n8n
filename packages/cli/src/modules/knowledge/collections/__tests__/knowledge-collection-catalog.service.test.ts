@@ -1,5 +1,5 @@
 import type { UpdateKnowledgeCollectionDto } from '@n8n/api-types';
-import type { ProjectScopeService } from '@n8n/backend-services';
+import type { EventService, ProjectScopeService } from '@n8n/backend-services';
 import type {
 	OperationContext,
 	ProjectRepository,
@@ -18,7 +18,6 @@ import { makeKnowledgeAvailabilityService } from '../../__tests__/test-utils/kno
 import type { KnowledgeCollection } from '../../entities';
 import type { KnowledgeFileCleanupService } from '../../files/knowledge-file-cleanup.service';
 import type { KnowledgeWriteRunner } from '../../files/knowledge-file.service';
-import type { KnowledgeChangeListenerProxy } from '../../knowledge-change-listener-proxy';
 import type { KnowledgeCollectionFileRepository } from '../../repositories/knowledge-collection-file.repository';
 import type {
 	KnowledgeCollectionRepository,
@@ -78,7 +77,7 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 	projectScopeService.getProjectIds.mockResolvedValue(['project-1', 'personal-1']);
 
 	const fileCleanupService = mock<KnowledgeFileCleanupService>();
-	const changeListenerProxy = mock<KnowledgeChangeListenerProxy>();
+	const eventService = mock<EventService>();
 
 	const fileRepository = mock<KnowledgeCollectionFileRepository>();
 	fileRepository.findStorageReferencesByCollectionId.mockResolvedValue([]);
@@ -93,7 +92,7 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 			projectRepository,
 			projectScopeService,
 			fileCleanupService,
-			changeListenerProxy,
+			eventService,
 			fileRepository,
 			transactions,
 		),
@@ -101,7 +100,7 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 		projectRepository,
 		projectScopeService,
 		fileCleanupService,
-		changeListenerProxy,
+		eventService,
 		fileRepository,
 	};
 }
@@ -623,23 +622,22 @@ describe('KnowledgeCollectionCatalogService', () => {
 			expect(callOrder).toEqual([...callOrder].sort((a, b) => a - b));
 		});
 
-		it('tells the listener which agents used the collection, after the delete', async () => {
-			const { service, collectionRepository, changeListenerProxy } = makeService();
+		it('emits the agents that used the collection, after the delete', async () => {
+			const { service, collectionRepository, eventService } = makeService();
 			collectionRepository.findAgentIds.mockResolvedValue(['agent-1', 'agent-2']);
 
 			await service.delete(user, projectId, 'collection-1');
 
-			expect(changeListenerProxy.onCollectionDeleted).toHaveBeenCalledExactlyOnceWith([
-				'agent-1',
-				'agent-2',
-			]);
+			expect(eventService.emit).toHaveBeenCalledExactlyOnceWith('knowledge-collection-deleted', {
+				agentIds: ['agent-1', 'agent-2'],
+			});
 			expect(collectionRepository.deleteSharedInProject.mock.invocationCallOrder[0]).toBeLessThan(
-				changeListenerProxy.onCollectionDeleted.mock.invocationCallOrder[0],
+				eventService.emit.mock.invocationCallOrder[0],
 			);
 		});
 
 		it('answers success and deletes nothing for a missing collection', async () => {
-			const { service, collectionRepository, fileRepository } = makeService();
+			const { service, collectionRepository, fileRepository, eventService } = makeService();
 			collectionRepository.lockSharedInProject.mockResolvedValue(false);
 
 			await expect(service.delete(user, projectId, 'missing')).resolves.toEqual({
@@ -647,27 +645,27 @@ describe('KnowledgeCollectionCatalogService', () => {
 			});
 			expect(fileRepository.deleteDatabaseContent).not.toHaveBeenCalled();
 			expect(collectionRepository.deleteSharedInProject).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalled();
 		});
 
 		it('returns forbidden for a user who cannot update agents in the project', async () => {
 			grantScopes('agent:read');
-			const { service, collectionRepository, fileCleanupService, changeListenerProxy } =
-				makeService();
+			const { service, collectionRepository, fileCleanupService, eventService } = makeService();
 
 			await expect(service.delete(user, projectId, 'collection-1')).rejects.toThrow(ForbiddenError);
 			expect(collectionRepository.deleteSharedInProject).not.toHaveBeenCalled();
-			expect(changeListenerProxy.onCollectionDeleted).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalled();
 			expect(fileCleanupService.deleteStoredFiles).not.toHaveBeenCalled();
 		});
 
 		it('returns not found when collections are off', async () => {
-			const { service, collectionRepository, changeListenerProxy } = makeService({
+			const { service, collectionRepository, eventService } = makeService({
 				collectionsFlag: false,
 			});
 
 			await expect(service.delete(user, projectId, 'collection-1')).rejects.toThrow(NotFoundError);
 			expect(collectionRepository.deleteSharedInProject).not.toHaveBeenCalled();
-			expect(changeListenerProxy.onCollectionDeleted).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalled();
 		});
 	});
 

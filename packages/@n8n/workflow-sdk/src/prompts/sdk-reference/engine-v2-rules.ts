@@ -28,7 +28,6 @@ const NODE_SETTING_PROBES: Record<EngineV2NodeSettingCode, NodeSettings> = {
 	RETRY_ON_FAIL: { retryOnFail: true },
 	CONTINUE_ERROR_OUTPUT: { onError: 'continueErrorOutput' },
 	EXECUTE_ONCE: { executeOnce: true },
-	ALWAYS_OUTPUT_DATA: { alwaysOutputData: true },
 };
 
 /**
@@ -36,7 +35,7 @@ const NODE_SETTING_PROBES: Record<EngineV2NodeSettingCode, NodeSettings> = {
  * that has the limit. A limit goes into the prompt only while the engine check blocks
  * its probe, so the text drops a limit when engine v2 supports it.
  */
-export type EngineV2LimitId = 'community-nodes' | 'error-workflows' | 'merge-choose-branch';
+export type EngineV2LimitId = 'community-nodes' | 'merge-choose-branch';
 
 const LIMIT_PROBES: Array<{
 	id: EngineV2LimitId;
@@ -47,11 +46,6 @@ const LIMIT_PROBES: Array<{
 		id: 'community-nodes',
 		text: 'community and custom nodes',
 		workflow: probeWorkflow({ type: 'n8n-nodes-community-probe.probe' }),
-	},
-	{
-		id: 'error-workflows',
-		text: 'error workflows (`errorWorkflow` in the workflow settings)',
-		workflow: { ...probeWorkflow(), settings: { errorWorkflow: 'probe-error-workflow' } },
 	},
 	{
 		id: 'merge-choose-branch',

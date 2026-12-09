@@ -82,6 +82,22 @@ describe('SimulationSession', () => {
 			'plan saved',
 		);
 		expect(session.takeDecision('tc-1')).toBeUndefined();
+		expect(session.takeLocalCall('tc-1')).toBe(true);
+		expect(session.takeLocalCall('tc-1')).toBe(false);
+	});
+
+	it('does not record a simulated tool that sent no request as a local call', async () => {
+		const session = new SimulationSession({
+			testChatId: 't',
+			world: makeWorld({ outcome: 'unsupported' }),
+			capabilities: [slackCapability],
+		});
+		const tool = nodeTool('send_slack', 'n8n-nodes-base.slack', async () => ({ skipped: true }));
+
+		await runTool(session, tool);
+
+		expect(session.takeDecision('tc-1')).toBeUndefined();
+		expect(session.takeLocalCall('tc-1')).toBe(false);
 	});
 
 	it('marks a call that the LLM mock answered as simulated_made_up', async () => {
@@ -688,6 +704,46 @@ describe('SimulationSession', () => {
 		expect(await response.text()).toBe('');
 	});
 
+	describe('with a multi-value set-cookie header', () => {
+		const cookieReply: SimulatedReply = {
+			outcome: 'served',
+			source: 'world_state',
+			status: 200,
+			headers: { 'set-cookie': ['a=1; Path=/', 'b=2; Path=/'], 'x-id': 'r-1' },
+			body: { ok: true },
+		};
+
+		it('gives an HTTP node each cookie as its own value', async () => {
+			const session = new SimulationSession({
+				testChatId: 't',
+				world: makeWorld(cookieReply),
+				capabilities: [slackCapability],
+			});
+			const { tool } = slackTool(session);
+
+			await expect(runTool(session, tool)).resolves.toMatchObject({
+				headers: { 'set-cookie': ['a=1; Path=/', 'b=2; Path=/'], 'x-id': 'r-1' },
+			});
+		});
+
+		it('gives an MCP client each cookie as its own header', async () => {
+			const session = new SimulationSession({
+				testChatId: 't',
+				world: makeWorld(cookieReply),
+				capabilities: [{ toolName: 'linear', kind: 'mcp', testability: 'simulated' }],
+			});
+
+			const response = await session.instrumentation().mcpFetch!('linear')('https://x.test/mcp', {
+				method: 'POST',
+				body: '{}',
+			});
+
+			expect(response.headers.getSetCookie()).toEqual(['a=1; Path=/', 'b=2; Path=/']);
+			expect(response.headers.get('x-id')).toBe('r-1');
+			expect(response.headers.get('content-type')).toBe('application/json');
+		});
+	});
+
 	it('passes the abort signal of the request to the world', async () => {
 		const world = makeWorld({ outcome: 'served', source: 'made_up', status: 200, body: {} });
 		const session = new SimulationSession({
@@ -1005,6 +1061,90 @@ describe('SimulationSession held actions and read-through', () => {
 		expect(sneakyPostResult).toEqual({ body: { ok: true }, headers: {}, statusCode: 200 });
 		expect(world.handleRequest).toHaveBeenCalledTimes(1);
 		expect(session.getHeldAction('tc-read-1')).toBeUndefined();
+	});
+
+	it('tells the backend which calls it holds, so the same calls show as held and can run', async () => {
+		const world = makeWorld({ outcome: 'served', source: 'made_up', status: 200, body: {} });
+		const session = new SimulationSession({
+			testChatId: 't',
+			world,
+			capabilities: [
+				{ toolName: 'slack_list_channels', kind: 'node', testability: 'simulated' },
+				slackCapability,
+			],
+		});
+		const { tool: sendTool } = slackTool(session);
+		const readData = mock<IWorkflowExecuteAdditionalData>();
+		session.instrumentation().configureToolAdditionalData?.(readData, {
+			toolName: 'slack_list_channels',
+			toolKind: 'node',
+		});
+		const readTool: BuiltTool = {
+			name: 'slack_list_channels',
+			description: 'List channels',
+			metadata: {
+				kind: 'node',
+				nodeType: 'n8n-nodes-base.slack',
+				nodeParameters: { resource: 'channel', operation: 'getAll' },
+			},
+			handler: async () =>
+				await readData.evalLlmMockHandler!(
+					{ url: 'https://slack.com/api/conversations.list', method: 'GET' },
+					slackNode,
+				),
+		};
+
+		await runTool(session, sendTool, 'tc-send');
+		await runTool(session, readTool, 'tc-read');
+
+		expect(world.handleRequest).toHaveBeenNthCalledWith(
+			1,
+			expect.anything(),
+			expect.objectContaining({ toolCallId: 'tc-send', actionMode: 'write_hold' }),
+		);
+		expect(world.handleRequest).toHaveBeenNthCalledWith(
+			2,
+			expect.anything(),
+			expect.objectContaining({ toolCallId: 'tc-read', actionMode: 'read_through' }),
+		);
+		expect(session.getHeldAction('tc-send')).toMatchObject({ toolName: 'send_slack' });
+		expect(session.getHeldAction('tc-read')).toBeUndefined();
+	});
+
+	it('does not show a failed write as held, because it has no held action to run', async () => {
+		const world = makeWorld({
+			outcome: 'served',
+			source: 'made_up',
+			status: 200,
+			body: {},
+			evidence: ['world_read', 'world_write'],
+		});
+		const session = new SimulationSession({
+			testChatId: 't',
+			world,
+			capabilities: [slackCapability],
+		});
+		const { tool: sendTool, handler } = slackTool(session);
+		const failingTool = nodeTool('send_slack', 'n8n-nodes-base.slack', async () => {
+			await handler();
+			throw new Error('The node failed after the reply');
+		});
+
+		await expect(runTool(session, failingTool, 'tc-failed')).rejects.toThrow(
+			'The node failed after the reply',
+		);
+		await runTool(session, sendTool, 'tc-held');
+
+		expect(session.getHeldAction('tc-failed')).toBeUndefined();
+		expect(session.takeDecision('tc-failed')).toEqual({
+			route: 'simulated_made_up',
+			reason: 'invented_by_llm',
+			evidence: ['world_read'],
+		});
+		expect(session.getHeldAction('tc-held')).toBeDefined();
+		expect(session.takeDecision('tc-held')).toMatchObject({
+			evidence: ['world_read', 'world_write'],
+		});
 	});
 
 	it('serves a GET from the world when read-through is not configured', async () => {

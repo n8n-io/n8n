@@ -9,6 +9,7 @@
 // ---------------------------------------------------------------------------
 
 import type {
+	InstanceAiEvalAgentRunOptions,
 	InstanceAiEvalThreadMemoryResponse,
 	InstanceAiRunDebugResponse,
 } from '@n8n/api-types';
@@ -38,6 +39,7 @@ import {
 } from '../harness/agent-execution';
 import { isDirectAgentRun } from '../harness/agent-run-schema';
 import { resolveArtifactContext } from '../harness/artifacts/artifact-context';
+import { accountNotesForJudge } from '../sim/build-space';
 import { attributionForExpectation } from '../harness/attribution';
 import {
 	buildFailedOnInfra,
@@ -169,6 +171,12 @@ export interface LaneState {
 		buildTrace?: BuildResult['buildTrace'];
 		timeoutMs: number;
 		seedContext?: ScenarioSeedContext;
+		/** The case's file slug; `--mocking sim` reads the case's request through it. */
+		fileSlug?: string;
+		/** World ref -> id in the simulated accounts the workflow was built against. */
+		simRefs?: Record<string, Record<string, string>>;
+		/** A replay case's opening turn, from its trace: the case itself does not hold it. */
+		liveTurn?: string;
 	}) => Promise<Awaited<ReturnType<typeof executeScenario>>>;
 	tracedExecuteAgent: (execArgs: {
 		agentId: string;
@@ -179,6 +187,7 @@ export interface LaneState {
 		testCaseName?: string;
 		seedContext?: ScenarioSeedContext;
 		projectId?: string;
+		agentRun?: InstanceAiEvalAgentRunOptions;
 	}) => Promise<Awaited<ReturnType<typeof executeAgentScenario>>>;
 }
 
@@ -732,11 +741,17 @@ export function createBuildOrchestrator(deps: BuildOrchestratorDeps): BuildOrche
 						// with "(no <type> produced)" fallbacks, so outcome expectations can
 						// judge artifact existence, absence and content — parity with the
 						// retired direct loop, which always threaded resolveArtifactContext.
-						artifactContext: await resolveArtifactContext({
-							artifactRefs: build.artifactRefs ?? [],
-							client,
-							logger,
-						}),
+						artifactContext:
+							[
+								await resolveArtifactContext({
+									artifactRefs: build.artifactRefs ?? [],
+									client,
+									logger,
+								}),
+								accountNotesForJudge(build.simAccountNotes),
+							]
+								.filter((block) => block !== undefined)
+								.join('\n\n') || undefined,
 					});
 				})()
 					.catch((error: unknown) =>

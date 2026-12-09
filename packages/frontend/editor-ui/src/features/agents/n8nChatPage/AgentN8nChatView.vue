@@ -2,7 +2,7 @@
 import { computed, onScopeDispose, provide, ref, watch } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import type { AgentN8nChatAgentDetails } from '@n8n/api-types';
-import { N8nEmptyState, N8nIcon, N8nSpinner, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nEmptyState, N8nIcon, N8nSpinner, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -14,6 +14,8 @@ import {
 	AGENT_N8N_CHAT_RECENT_THREADS_LIMIT,
 } from '../constants';
 import { getN8nChatAgent } from '../composables/useAgentApi';
+import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
+import { useStandaloneAgentChat } from '../composables/useStandaloneAgentChat';
 import { useAgentPermissions } from '../composables/useAgentPermissions';
 import { useAgentProjectBreadcrumb } from '../composables/useAgentProjectBreadcrumb';
 import { isNotFoundError } from '../utils/errors';
@@ -24,13 +26,14 @@ import N8nChatPageLayout from './components/N8nChatPageLayout.vue';
 import N8nChatThreadHistory from './components/N8nChatThreadHistory.vue';
 import { useAgentN8nChatThreadsStore } from './n8nChatThreads.store';
 import ProjectIcon from '@/features/collaboration/projects/components/ProjectIcon.vue';
-import { firstMessageTitle } from '@/features/ai/instanceAi/instanceAi.threadRuntime';
+import { formatThreadTitle } from '../utils/thread-title';
 
 // `agentThreadId` (not `threadId`): this route's sibling `InstanceAiLayout` reads
 // `route.params.threadId` for an n8n Assistant thread id, and the two must not collide.
 const props = defineProps<{ agentId: string; agentThreadId?: string }>();
 
 const router = useRouter();
+const { isStandaloneAgentChat } = useStandaloneAgentChat();
 const i18n = useI18n();
 const toast = useToast();
 const rootStore = useRootStore();
@@ -106,14 +109,17 @@ watch(
 // A thread outside the newest page (e.g. opened directly by URL) is missing here until
 // `loadThread` below adds it.
 const firstUserMessage = ref<string>();
-// Like the n8n Assistant: the generated title, else the first user message until the
-// title arrives, else a generic label for a known but untitled thread.
+// Like the n8n Assistant and the sidebar: the generated title, else the first user
+// message until the title arrives, else a generic label for a known but untitled thread.
 const threadTitle = computed(() => {
 	if (!props.agentThreadId) return undefined;
 	const thread = threadsStore.threadsById.get(props.agentThreadId);
-	if (thread?.title) return thread.title;
-	if (firstUserMessage.value?.trim()) return firstMessageTitle(firstUserMessage.value);
-	return thread ? i18n.baseText('commandBar.instanceAi.newThread') : undefined;
+	const firstMessage = thread?.firstMessage ?? firstUserMessage.value;
+	if (!thread && !firstMessage?.trim()) return undefined;
+	return formatThreadTitle(
+		{ title: thread?.title ?? null, firstMessage },
+		i18n.baseText('commandBar.instanceAi.newThread'),
+	);
 });
 
 // Fetches a thread the store doesn't know yet, once per (agent, thread) pair — not on
@@ -123,7 +129,8 @@ watch(
 	([, threadId]) => {
 		if (!threadId) return;
 		if (threadsStore.threadsById.has(threadId)) return;
-		void threadsStore.loadThread(threadId);
+		// A new chat can load before the server has its preview. The sent text stands in.
+		void threadsStore.loadThread(threadId, firstUserMessage.value);
 	},
 	{ immediate: true },
 );
@@ -174,6 +181,16 @@ const agentConfig = computed<AgentJsonConfig | null>(() => {
 	};
 });
 
+// The standalone page is its own tab, so it needs its own title (the agent's name).
+const documentTitle = useDocumentTitle();
+watch(
+	() => (isStandaloneAgentChat.value ? agent.value?.name : undefined),
+	(name) => {
+		if (name) documentTitle.set(name);
+	},
+	{ immediate: true },
+);
+
 const { projectName, projectIcon } = useAgentProjectBreadcrumb(projectId);
 // Falls back to the agent's own project name when the project isn't in the
 // store — a chat-only member's projects list doesn't necessarily carry it.
@@ -200,6 +217,26 @@ const agentPageRoute = computed(() => {
 
 		<div v-if="isLoading" :class="$style.centered" data-testid="agent-n8n-chat-loading">
 			<N8nSpinner size="xlarge" />
+		</div>
+		<!-- Standalone page: a plain message (the framed empty state reads as a drop zone). -->
+		<div
+			v-else-if="isStandaloneAgentChat && (notFound || loadFailed)"
+			:class="$style.unavailable"
+			:data-testid="notFound ? 'agent-n8n-chat-unavailable' : 'agent-n8n-chat-load-error'"
+		>
+			<N8nIcon icon="circle-alert" size="xlarge" />
+			<N8nText tag="h1" step="md" bold>
+				{{
+					i18n.baseText(
+						notFound
+							? 'agents.n8nChatPage.unavailable.title'
+							: 'agents.n8nChatPage.loadFailed.title',
+					)
+				}}
+			</N8nText>
+			<N8nButton v-if="loadFailed" variant="outline" @click="retryLoad">
+				{{ i18n.baseText('generic.retry') }}
+			</N8nButton>
 		</div>
 		<N8nEmptyState
 			v-else-if="notFound"
@@ -237,7 +274,21 @@ const agentPageRoute = computed(() => {
 			@agent-unavailable="notFound = true"
 		>
 			<template #empty-state>
-				<div :class="$style.emptyState" data-testid="agent-n8n-chat-empty-state">
+				<div
+					v-if="isStandaloneAgentChat"
+					:class="$style.standaloneHeading"
+					data-testid="agent-n8n-chat-empty-state"
+				>
+					<AgentPersonalisationIcon :personalisation="agent.personalisation" :size="32" />
+					<N8nText tag="h1" step="xl" bold>
+						{{
+							i18n.baseText('agents.n8nChatPage.standalone.heading', {
+								interpolate: { agentName: agent.name },
+							})
+						}}
+					</N8nText>
+				</div>
+				<div v-else :class="$style.emptyState" data-testid="agent-n8n-chat-empty-state">
 					<AgentPersonalisationIcon :personalisation="agent.personalisation" :size="64" />
 					<div :class="$style.nameRow">
 						<N8nText tag="h2" bold>{{ agent.name }}</N8nText>
@@ -280,6 +331,16 @@ const agentPageRoute = computed(() => {
 	justify-content: center;
 }
 
+.unavailable {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: var(--spacing--xs);
+	text-align: center;
+}
+
 .emptyState {
 	display: flex;
 	flex-direction: column;
@@ -289,6 +350,15 @@ const agentPageRoute = computed(() => {
 	padding-bottom: var(--spacing--lg);
 	gap: var(--spacing--3xs);
 	text-align: center;
+}
+
+// Variant C: the icon sits on the same line as the heading.
+.standaloneHeading {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--spacing--xs);
+	padding-bottom: var(--spacing--sm);
 }
 
 .description {

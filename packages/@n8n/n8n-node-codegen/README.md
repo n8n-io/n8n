@@ -13,13 +13,13 @@ public API endpoint gets into the node with no manual node code.
 
 | Command | What it does |
 |---------|--------------|
-| `pnpm --filter @n8n/n8n-node-codegen generate` | Prints the operations of the node and writes `properties.generated.ts`. When the file is up to date, it does not change the file. |
-| `pnpm --filter @n8n/n8n-node-codegen generate --check` | Fails when `properties.generated.ts` is out of date, and names the new and the removed operations. It does not write the file. |
+| `pnpm --filter @n8n/n8n-node-codegen generate` | Prints the operations of the node and writes the generated files again. It deletes the file of a tag that is not in the spec. |
+| `pnpm --filter @n8n/n8n-node-codegen generate --check` | Fails when a generated file is out of date, missing or extra. It names these files, and the new and the removed operations. It does not write the files. |
 | `pnpm --filter @n8n/n8n-node-codegen generate --check --base <file>` | Runs `generate --check`, and also fails when your changes break saved workflows. See [Check for breaking changes](#check-for-breaking-changes). |
 | `pnpm --filter @n8n/n8n-node-codegen test` | Runs the tests. |
 
 The `generate` commands fail when the node has errors, and then they do not
-write the file. Do not edit `properties.generated.ts` manually.
+write the files. Do not edit the generated files manually.
 
 ## How it works
 
@@ -29,7 +29,7 @@ flowchart LR
   routes["cli: openapi.decorator-routes.generated.yml"] -->|redocly bundle| bundle["dist/routes.yml"] --> generator
   overrides["nodes-base: nodes/N8n/v2/overrides.ts"] --> generator
   generator --> report["operations of the node"]
-  generator --> properties["nodes-base: nodes/N8n/v2/generated/properties.generated.ts"]
+  generator --> generated["nodes-base: nodes/N8n/v2/generated"]
 ```
 
 - `packages/cli/src/public-api/v1/openapi.yml` gives the tags, their display
@@ -39,7 +39,8 @@ flowchart LR
 - `packages/nodes-base/nodes/N8n/v2/overrides.ts` gives the decisions about the node.
   It has one entry for each `operationId` that needs a decision. An entry can have:
   - `exclude`: the reason why the operation is not in the node.
-  - `flatten`: the list that the operation sends with one item. See
+  - `flatten`: the object, or the list that the operation sends with one
+    item. Its fields become fields of the node. See
     [Send one item of a list](#send-one-item-of-a-list).
   - `fields`: changes to the fields of the operation. See
     [Change a field](#change-a-field).
@@ -48,6 +49,12 @@ flowchart LR
   The entry `'*'` has only `fields`. These fields apply to all operations.
   The file also exports `defaultResource`, the default resource of the node.
   See [Defaults](#defaults).
+- `packages/nodes-base/nodes/N8n/v2/generated` gets the generated files:
+  - `<resource>.generated.ts` for each tag of the spec, for example
+    `workflow.generated.ts`. It has the operation field and the fields of the
+    resource. When the node has no operations of the tag, the file has no fields.
+  - `properties.generated.ts`. It has the resource field and imports each
+    resource file. `N8nV2.node.ts` imports this file.
 
 The generator makes these parts of the node:
 
@@ -58,18 +65,21 @@ The generator makes these parts of the node:
 | `summary` | Operation name in title case, and the action as it is. A deprecated operation gets ` (deprecated)` |
 | Parameter name | Field name. The display name is the parameter name in title case, for example `workflowVersionId` gives `Workflow Version ID` |
 | Parameter description | Field description, as it is in the spec |
-| Enum value | Dropdown option. The value stays as it is in the spec. The name is the value in title case, with `:`, `/`, `_`, and `-` as word breaks, for example `createdAt:desc` gives `Created At Desc` |
+| Enum value | Dropdown option. The value stays as it is in the spec. The name is the value in title case. A lowercase letter or digit before an uppercase letter, `:`, `/`, `_`, and `-` are word breaks, for example `createdAt:desc` gives `Created At Desc` |
 | Required parameter | Required field |
 | Optional parameter | Field in the `Options` collection. The node sends it only when the user adds it |
 | Path parameter | Part of the URL, through `toPathSegment`. A number path parameter, for example `executionId`, becomes a string field with an empty default |
 | `cursor` query parameter | `Return All` field. When it is off, `limit` sets the number of items, from 1. The node does not show `offset` |
+| List with enum items | Multi-select field. The options are the enum values, sorted by name |
+| String parameter with `format: date-time` | Date and time field. The picker stores a time without a time zone. The node reads this time in the time zone of the workflow and sends it in ISO 8601 with the offset, for example `2024-03-10T09:30:00.000+01:00`. A value with a time zone keeps its point in time. The node does not send an empty value |
 | Successful response without a body | The node returns `{ "success": true }` |
 
 The schema of a parameter gives the type and the default of its field. If the
 schema has no default, a number gets its `minimum`, or `0` without a
 `minimum`. Other fields get an empty value. A string enum becomes a dropdown
 with the options sorted by name, except the enum `"true"`/`"false"`, which
-becomes a boolean. An object or an array becomes a JSON field.
+becomes a boolean. A list with enum items becomes a multi-select field. Other
+objects and lists become JSON fields.
 The tests in `src/__tests__/build-properties.test.ts` show each rule.
 
 ### Add an operation to the node
@@ -80,10 +90,15 @@ The tests in `src/__tests__/build-properties.test.ts` show each rule.
 2. Run `generate`. If it shows errors, correct them. See [Errors](#errors).
 3. If the operation sends a request in a way that no workflow test covers, for
    example the first flattened list or the first empty response, add one test
-   to `packages/nodes-base/nodes/N8n/test/v2/node/N8nV2.test.ts`.
-4. Commit `overrides.ts` and `properties.generated.ts` together.
+   to the test file of the resource in
+   `packages/nodes-base/nodes/N8n/test/v2/node`, for example `workflow.test.ts`.
+   If the resource has no test file, add one. `helpers.ts` has the shared setup.
+4. Commit `overrides.ts` and the generated files together. The changes are in
+   the file of the resource. `properties.generated.ts` changes only when the
+   resource gets its first operation.
 
 To keep an operation out of the node, give its entry `exclude` with a reason.
+Put a new entry in the group of its resource.
 
 ### Send one item of a list
 
@@ -95,6 +110,12 @@ list with one item. To add two users, give the node two input items.
 
 Flatten only a list of independent actions. Do not flatten a list that sets the
 full new state, for example the tags of a workflow.
+
+`flatten` also takes an object. For example, `generateAudit` takes
+`additionalOptions`, an object with `categories` and `daysAbandonedWorkflow`.
+With `generateAudit: { flatten: 'additionalOptions' }`, these become fields of
+the node, and the node sends them in `additionalOptions`. When the object is
+optional, its fields are in `Options`.
 
 ### Defaults
 
@@ -175,6 +196,8 @@ you add it to the node.
 | Change the type of a parameter, or remove an enum value | The saved value does not fit the field. |
 | Change the `default` of a field outside `Options`, or its `minimum` when it has no `default` | A workflow that kept the default gets the new value. A field in `Options` keeps its value. |
 | Add or remove the `cursor` parameter | `Return All` appears or disappears, and `limit` moves. |
+| Add or remove `format: date-time` on a parameter | The field changes between a text field and a date and time field. |
+| Add or remove the enum on the items of a list | The field changes between a JSON field and a multi-select field. |
 | Add a body to an empty response, or the opposite | The node returns different data. |
 | Add an operation to `flatten`, or remove it | The fields of the operation change. |
 | Change `defaultResource`, or move `default: true` to another operation | A workflow that kept the default gets another resource or operation. |
@@ -205,15 +228,21 @@ workflows. The check compares the node with the node in `<file>`, for example
 with `properties.generated.ts` on master. It fails on the changes from the
 table above. The path is relative to `packages/@n8n/n8n-node-codegen`.
 
-To compare with master, save `properties.generated.ts` from the commit where
-your branch starts from master, and give this file to the check. Run these
-commands from the repository root:
+`<file>` imports the resource files next to it. To compare with master, save
+the generated files from the commit where your branch starts from master, and
+give `properties.generated.ts` to the check. Run these commands from the
+repository root:
 
 ```bash
-mkdir -p packages/@n8n/n8n-node-codegen/dist
-git show "$(git merge-base HEAD origin/master)":packages/nodes-base/nodes/N8n/v2/generated/properties.generated.ts > packages/@n8n/n8n-node-codegen/dist/base.ts
-pnpm --filter @n8n/n8n-node-codegen generate --check --base dist/base.ts
+mkdir -p packages/@n8n/n8n-node-codegen/dist/base
+git archive "$(git merge-base HEAD origin/master):packages/nodes-base/nodes/N8n/v2/generated" | tar -x -C packages/@n8n/n8n-node-codegen/dist/base
+pnpm --filter @n8n/n8n-node-codegen generate --check --base dist/base/properties.generated.ts
 ```
+
+In a pull request, the n8n node check compares the node with the base branch.
+If you break saved workflows on purpose, add the `n8n-node-break-override`
+label to the pull request. The check runs again and skips this comparison.
+The label applies to all later commits of the pull request.
 
 ### Other limits
 
@@ -224,7 +253,7 @@ pnpm --filter @n8n/n8n-node-codegen generate --check --base dist/base.ts
   `overrides.ts`. A change in the spec also corrects the API docs, and a text
   change does not change the API. Use `fields` when the node needs a different
   field, for example a resource locator, or a text that only the node needs.
-- The node lint checks the texts in `properties.generated.ts`. If it reports a
+- The node lint checks the texts in the generated files. If it reports a
   text, correct the text in the spec. For example, a description with one
   sentence must not end with a period, and `id` must be `ID`. If the text
   contains code, for example the field `id`, change the words around the code,

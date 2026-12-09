@@ -55,4 +55,33 @@ describe('MySQL v2 / transport / createPool', () => {
 
 		expect(connectTimeoutSentToMysql2()).toBe(expected);
 	});
+
+	// Only the LOAD DATA statement of Insert gets a file stream, so other queries cannot read files
+	it('gives the pool no file stream for LOAD DATA LOCAL', async () => {
+		await createPool.call(ctx, credentials(), { nodeVersion: 2.6 });
+
+		expect(createPoolMock.mock.calls[0][0]).not.toHaveProperty('infileStreamFactory');
+	});
+
+	describe('allowPublicKeyRetrieval', () => {
+		const sentOptions = () => createPoolMock.mock.calls[0][0] as Record<string, unknown>;
+
+		it('enables it when SSL is off', async () => {
+			await createPool.call(ctx, { ...credentials(), ssl: false } as MysqlNodeCredentials);
+
+			expect(sentOptions().allowPublicKeyRetrieval).toBe(true);
+		});
+
+		it('does not set it when SSL is on', async () => {
+			await createPool.call(ctx, {
+				...credentials(),
+				ssl: true,
+				caCertificate: '',
+				clientCertificate: '',
+				clientPrivateKey: '',
+			} as MysqlNodeCredentials);
+
+			expect(sentOptions()).not.toHaveProperty('allowPublicKeyRetrieval');
+		});
+	});
 });

@@ -27,8 +27,7 @@ export interface CapabilityToken<T> {
 }
 
 /**
- * Structurally identical to `ModalOpeners` in `@n8n/stores`; declared here so a
- * module needs no `@n8n/stores` import.
+ * The modal-open actions the shell provides to modules.
  *
  * Method syntax keeps the parameters bivariant, so the shell can provide openers
  * typed with the narrower `ModalKey` union without a cast.
@@ -218,6 +217,7 @@ export interface TypeDescriptions {
 	load(): Promise<void>;
 	/** Every loaded version of every node type, with the generated tool variants. Reads reactive state. */
 	nodeTypes(): INodeTypeDescription[];
+	toolNodeTypes(): Promise<INodeTypeDescription[]>;
 	/** `undefined` when the type is unknown or not loaded. Reads reactive state. */
 	credentialTypeDisplayName(name: string): string | undefined;
 }

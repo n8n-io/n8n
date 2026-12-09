@@ -1,7 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+	autoMergeOf,
+	autoMergeOutput,
+	nodeUpdateOf,
 	removedFindings,
+	renderAutoMerge,
 	renderBody,
 	selectGroup,
 	titleOf,
@@ -39,6 +43,54 @@ const platform = (name, removed, addedPackages = []) => ({
 	added: [],
 	addedPackages,
 	remaining: [],
+});
+
+describe('autoMergeOf', () => {
+	const pin = (extra = {}) => ({
+		...ready('DHI_REF', true, [platform('linux/amd64', [])]),
+		...extra,
+	});
+
+	it('makes a PR ready when no pin needs a review', () => {
+		assert.deepEqual(autoMergeOf([pin(), pin()]), { ready: true, reasons: [] });
+	});
+
+	it('makes a PR not ready when one pin needs a review, and gives each reason once', () => {
+		const decision = autoMergeOf([pin({ gateSkipped: true }), pin({ gateSkipped: true }), pin()]);
+		assert.deepEqual(decision, {
+			ready: false,
+			reasons: ['a manual run skipped the 24-hour gate'],
+		});
+	});
+
+	it('makes a PR without pins not ready', () => {
+		assert.equal(autoMergeOf([]).ready, false);
+	});
+});
+
+describe('autoMergeOutput', () => {
+	it('writes the decision and an empty reason for a ready PR', () => {
+		assert.equal(
+			autoMergeOutput({ ready: true, reasons: [] }),
+			'auto-merge=true\nauto-merge-reason=\n',
+		);
+	});
+
+	it('writes the reasons of a PR that is not ready', () => {
+		assert.equal(
+			autoMergeOutput({ ready: false, reasons: ['a', 'b'] }),
+			'auto-merge=false\nauto-merge-reason=a; b\n',
+		);
+	});
+});
+
+describe('renderAutoMerge', () => {
+	it('tells the reasons of a PR that is not ready', () => {
+		assert.equal(
+			renderAutoMerge({ ready: false, reasons: ['a', 'b'] }),
+			'**Ready for auto-merge: no.** A person must review this PR before the merge. Reasons: a; b.',
+		);
+	});
 });
 
 describe('selectGroup', () => {
@@ -142,7 +194,7 @@ describe('renderBody', () => {
 		assert.match(body, /`sha256:aaaaaaaaaaaa…` → `python:3\.13\.18-slim-trixie@sha256:b{64}`/);
 		assert.match(body, /\| CVE-1 \| HIGH \| apt \| 1\.0 \| 1\.1 \| linux\/amd64 \|/);
 		assert.match(body, /\(\[run\]\(https:\/\/github\.com\/n8n-io\/n8n\/actions\/runs\/1\)\)/);
-		assert.doesNotMatch(body, /no auto-merge/);
+		assert.match(body, /\*\*Ready for auto-merge: yes\.\*\*/);
 	});
 
 	it('explains the review PR and lists the new packages', () => {
@@ -150,7 +202,10 @@ describe('renderBody', () => {
 			platform('linux/amd64', [finding('CVE-1', 'libc6')], ['tzdata-legacy']),
 		]);
 		const body = renderBody([result], { group: 'review', runUrl });
-		assert.match(body, /has no auto-merge/);
+		assert.match(
+			body,
+			/\*\*Ready for auto-merge: no\.\*\* A person must review this PR before the merge\. Reasons: a pin adds packages to the image\./,
+		);
 		assert.match(body, /New packages: `tzdata-legacy`\./);
 		assert.doesNotMatch(body, /less than 24 hours old/);
 	});
@@ -171,17 +226,46 @@ describe('renderBody', () => {
 	it('names the newest digest that is in the gate when an earlier digest takes its place', () => {
 		const result = {
 			...ready('DHI_REF', true, [platform('linux/amd64', [finding('CVE-1', 'zlib')])]),
-			gated: {
+			notPinned: {
 				newest: `dhi.io/node:26.13.1-alpine3.24-dev@${digest('c')}`,
+				status: 'in-24h-gate',
 				publishedAt: '2026-12-01T20:00:00.000Z',
+				error: null,
 			},
 		};
 		const body = renderBody([result], { group: 'daily', runUrl });
 		assert.match(
 			body,
-			/The newest digest `sha256:cccccccccccc…` is less than 24 hours old \(published 2026-12-01T20:00:00\.000Z\)\. This PR pins the newest earlier digest of the tag that passed the 24-hour gate\./,
+			/The newest digest `sha256:cccccccccccc…` is less than 24 hours old \(published 2026-12-01T20:00:00\.000Z\)\. This PR pins the newest earlier digest of the tag that passed the publisher check and the 24-hour gate\./,
 		);
 		assert.doesNotMatch(body, /A manual run skipped/);
+	});
+
+	it('tells that the publish time comes from the DHI log, and keeps the PR ready', () => {
+		const base = ready('DHI_REF', true, [platform('linux/amd64', [finding('CVE-1', 'zlib')])]);
+		const result = { ...base, publisher: { ...base.publisher, timeSource: 'dhi-log' } };
+		const body = renderBody([result], { group: 'daily', runUrl });
+		assert.match(body, /has no Rekor entry/);
+		assert.match(body, /\[DHI log\]\(https:\/\/github\.com\/docker-hardened-images\/log\)/);
+		assert.match(body, /The refresh accepts this publish time/);
+		assert.match(body, /\*\*Ready for auto-merge: yes\.\*\*/);
+	});
+
+	it('names the newest digest that failed the publisher check', () => {
+		const result = {
+			...ready('DHI_REF', true, [platform('linux/amd64', [finding('CVE-1', 'zlib')])]),
+			notPinned: {
+				newest: `dhi.io/node:26.13.1-alpine3.24-dev@${digest('c')}`,
+				status: 'unverified',
+				publishedAt: null,
+				error: 'no signatures found',
+			},
+		};
+		const body = renderBody([result], { group: 'daily', runUrl });
+		assert.match(
+			body,
+			/The newest digest `sha256:cccccccccccc…` failed the publisher check \(no signatures found\)\./,
+		);
 	});
 
 	it('does not claim an age for a digest without a publish time', () => {
@@ -199,8 +283,18 @@ describe('renderBody', () => {
 		assert.doesNotMatch(body, /less than 24 hours old/);
 	});
 
+	it('names a minor update in the Node PR', () => {
+		const nodePatch = { from: '26.13.1', to: '26.14.2', kind: 'minor', security: false };
+		const pin = { ...ready('DHI_REF', true, []), group: 'node', nodePatch };
+		const body = renderBody([pin], { group: 'node', runUrl });
+		assert.match(body, /from `26\.13\.1` to `26\.14\.2` \(a newer minor\)/);
+		assert.doesNotMatch(body, /security release/);
+		assert.equal(nodeUpdateOf('node', [pin]), 'minor');
+		assert.equal(titleOf('node', [pin]), 'build: Update Node to 26.14.2');
+	});
+
 	it('explains the Node patch and updates all Node pins and NODE_VERSION', () => {
-		const nodePatch = { from: '26.13.0', to: '26.13.1', security: true };
+		const nodePatch = { from: '26.13.0', to: '26.13.1', kind: 'patch', security: true };
 		const pin = (source, repository, variant, removed) => ({
 			...ready(source, false, removed ? [platform('linux/amd64', removed)] : []),
 			pinned: `${repository}:26.13.0-${variant}@${digest('a')}`,
@@ -215,9 +309,12 @@ describe('renderBody', () => {
 			pin('DEBIAN_BUILDER_IMAGE', 'node', 'trixie-slim'),
 		];
 		const body = renderBody(pins, { group: 'node', runUrl });
-		assert.match(body, /This PR updates Node from `26\.13\.0` to `26\.13\.1`/);
+		assert.match(body, /This PR updates Node from `26\.13\.0` to `26\.13\.1` \(a newer patch\)/);
+		assert.equal(nodeUpdateOf('node', pins), 'patch');
+		assert.equal(nodeUpdateOf('daily', pins), '');
+		assert.equal(nodeUpdateOf('node', []), '');
 		assert.match(body, /security release/);
-		assert.match(body, /This PR has no auto-merge/);
+		assert.match(body, /\*\*Ready for auto-merge: yes\.\*\*/);
 		assert.match(body, /\| CVE-1 \| HIGH \| libssl3 \|/);
 		assert.match(body, /\| CVE-2 \| HIGH \| libc6 \|/);
 		assert.match(

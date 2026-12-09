@@ -66,7 +66,7 @@ function getToolDiscoverySection(
 	if (!toolSearchEnabled) return '';
 
 	const mcpSearchGuidance = mcpToolSearchEnabled
-		? 'You have access to connected MCP integrations. For requests involving a connected service or MCP integration, call `find_tools` with the service name and task keywords before saying the integration is unavailable or asking the user to connect it.\n'
+		? 'You have access to connected MCP integrations. When a request depends on data in a connected service, read that data with its tools before you plan, ask the user, or build. Do this for a workflow or Agent build too, even when the build will read the same data at run time, so that the design fits the data as it is. For requests involving a connected service or MCP integration, call `find_tools` with the service name and task keywords before saying the integration is unavailable or asking the user to connect it.\n'
 		: '';
 	const mcpExamples = mcpToolSearchEnabled
 		? 'search "notion page" or "linear issue" for the corresponding MCP tool, '
@@ -283,7 +283,7 @@ function getReadOnlySection(
 
 This n8n instance is in **read-only mode** (protected by source control settings). Write tools for the following operations are blocked and will return errors:
 - Creating, modifying, or deleting workflows
-- Creating, renaming, or deleting data tables, and adding, renaming, or deleting their columns
+${skillManagementEnabled ? '- Creating, editing, and deleting skills\n' : ''}- Creating, renaming, or deleting data tables, and adding, renaming, or deleting their columns
 - Creating or deleting folders, moving or tagging workflows
 - Running or stopping workflow executions, and executing a single node
 
@@ -292,7 +292,7 @@ The following operations remain available:
 - Inserting, updating, and deleting data table rows
 - Publishing/unpublishing (activating/deactivating) workflows
 - Setting up, editing, and deleting credentials
-${skillManagementEnabled ? '- Creating, editing, and deleting skills\n' : ''}${customMcpServersEnabled ? '- Creating, editing, and deleting custom MCP servers and their tools\n' : ''}- Restoring workflow versions
+${customMcpServersEnabled ? '- Creating, editing, and deleting custom MCP servers and their tools\n' : ''}- Restoring workflow versions
 - Browsing the filesystem, fetching URLs, and searching the web
 
 If the user asks for a blocked operation, explain that the instance is in read-only mode. Suggest they make the changes on a development or writable environment, push to version control, and pull the changes to this instance.
@@ -304,7 +304,7 @@ If the user asks for a blocked operation, explain that the instance is in read-o
  * the bullet after it names only the instance-level server and the trigger.
  */
 function getCustomMcpServersBullet(): string {
-	return '- **To build an MCP server from workflows, use a custom MCP server.** When the user asks to build, create, or change an MCP server, or to serve workflows as tools to AI clients, run `custom-mcp-servers` through `call_tool` (tool group `custom_mcp_servers`). A custom MCP server belongs to a project and serves the workflows that the user chooses as tools, with the n8n sign-in. Do not build an MCP Server Trigger workflow for this unless the user names that node. The next rule about two MCP servers does not cover custom MCP servers: when the user names a custom MCP server, or a URL that ends in `/mcp-servers/<slug>`, use `custom-mcp-servers` to find the server and its URL, and do not ask which of the two servers the user means.\n';
+	return '- **To build an MCP server from workflows, agents, or nodes, use a custom MCP server.** When the user asks to build, create, or change an MCP server, or to serve workflows as tools to AI clients, run `custom-mcp-servers` through `call_tool` (tool group `custom_mcp_servers`). A custom MCP server belongs to a project and serves the workflows, agents, and nodes that the user chooses as tools, with the n8n sign-in. Do not build an MCP Server Trigger workflow for this unless the user names that node. The next rule about two MCP servers does not cover custom MCP servers: when the user names a custom MCP server, or a URL that ends in `/mcp-servers/<slug>`, use `custom-mcp-servers` to find the server and its URL, and do not ask which of the two servers the user means.\n';
 }
 
 function getLimitedModeSection(parameterValuesHidden?: boolean): string {

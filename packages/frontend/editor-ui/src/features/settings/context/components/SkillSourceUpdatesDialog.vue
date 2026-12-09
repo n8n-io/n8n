@@ -22,6 +22,7 @@ import {
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { ResponseError } from '@n8n/rest-api-client';
+import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import SkillScopeBadge from './SkillScopeBadge.vue';
 import SkillSourceDialogHeader from './SkillSourceDialogHeader.vue';
 import SkillSourceReview from './SkillSourceReview.vue';
@@ -39,6 +40,8 @@ const isImport = computed(() => props.mode === 'new');
 const emit = defineEmits<{ close: []; changed: [] }>();
 const i18n = useI18n();
 const store = useSkillsStore();
+const sourceControlStore = useSourceControlStore();
+const isProtectedInstance = computed(() => sourceControlStore.preferences.branchReadOnly);
 const { showMessage } = useToast();
 const { reasonText } = useSkillSourceReasons();
 type ReviewItem = SkillPendingUpdate & { newSkill?: SkillNewUpdate };
@@ -60,6 +63,7 @@ let loaded = false;
 let closed = false;
 
 const acceptable = (update: ReviewItem) =>
+	!isProtectedInstance.value &&
 	update.check.verdict !== 'blocked' &&
 	!update.nameClash &&
 	(!update.newSkill || props.source.canImport);
@@ -428,6 +432,9 @@ void load();
 			</template>
 		</SkillSourceDialogHeader>
 		<N8nDialogBody :class="$style.body">
+			<N8nCallout v-if="isProtectedInstance" theme="info" data-test-id="skill-updates-protected">{{
+				i18n.baseText('settings.context.skills.updates.protected')
+			}}</N8nCallout>
 			<N8nCallout v-if="error" theme="warning" data-test-id="skill-updates-error">
 				{{ error }}
 				<!-- With no list to review, the only way forward is to load it again. -->
@@ -447,7 +454,8 @@ void load();
 				v-model:selected="selected"
 				:discovery="discovery"
 				:scope-label="scopeLabel"
-				:disabled="saving"
+				:project-id="source.projectId"
+				:disabled="saving || isProtectedInstance"
 				:disabled-skill-keys="disabledImportKeys"
 				@preview="previewKey = $event"
 			>

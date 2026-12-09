@@ -143,6 +143,8 @@ describe('createOneCredential — static template path (regression)', () => {
 		['anthropicApi', '[eval] Anthropic', ['apiKey', 'url']],
 		['groqApi', '[eval] Groq', ['apiKey']],
 		['wordpressApi', '[eval] WordPress', ['username', 'password', 'url']],
+		['googleBigQueryOAuth2Api', '[eval] Google BigQuery', ['oauthTokenData']],
+		['postgres', '[eval] Postgres', ['host', 'database', 'user', 'password', 'port', 'ssl']],
 	])('creates a %s credential with its required fields', async (type, defaultName, fields) => {
 		const createCredential = vi.fn(
 			async (_name: string, _type: string, _data: Record<string, unknown>) =>
@@ -157,6 +159,29 @@ describe('createOneCredential — static template path (regression)', () => {
 		expect(createdType).toBe(type);
 		expect(Object.keys(data).sort()).toEqual([...fields].sort());
 		for (const field of fields) expect(data[field]).toBeTruthy();
+	});
+});
+
+describe('credentials of a simulated service', () => {
+	it('gives a working account to a valid credential and a broken token to one declared invalid', async () => {
+		const createCredential = vi
+			.fn<N8nClient['createCredential']>()
+			.mockResolvedValue({ id: 'cred-1' });
+		const simulatedData = vi.fn(async () => ({ accessToken: 'token-of-the-simulated-account' }));
+
+		await createDeclaredCredentials(
+			makeClient(createCredential),
+			[
+				{ type: 'slackApi', name: 'Working' },
+				{ type: 'slackApi', name: 'Old key', valid: false },
+			],
+			{ simulatedData },
+		);
+
+		const [working, broken] = createCredential.mock.calls.map(([, , data]) => data);
+		expect(working).toEqual({ accessToken: 'token-of-the-simulated-account' });
+		expect(broken).not.toEqual(working);
+		expect(simulatedData).toHaveBeenCalledTimes(1);
 	});
 });
 

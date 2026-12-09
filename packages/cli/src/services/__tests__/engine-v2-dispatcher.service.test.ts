@@ -1,4 +1,5 @@
 import { mockInstance } from '@n8n/backend-test-utils';
+import type { GlobalConfig } from '@n8n/config';
 import { UUID_V7_PATTERN } from '@n8n/constants';
 import { ConflictError, NotFoundError, NotImplementedError, UserError } from '@n8n/errors';
 import type {
@@ -48,6 +49,8 @@ const MANUAL_TRIGGER = node('trigger-id', 'When clicking Execute', 'n8n-nodes-ba
 const WEBHOOK_TRIGGER = node('webhook-id', 'Webhook', 'n8n-nodes-base.webhook');
 const SCHEDULE_TRIGGER = node('schedule-id', 'Schedule Trigger', 'n8n-nodes-base.scheduleTrigger');
 const SET_NODE = node('set-id', 'Edit Fields', 'n8n-nodes-base.set');
+const ERROR_TRIGGER_TYPE = 'n8n-nodes-base.errorTrigger';
+const ERROR_TRIGGER = node('error-trigger-id', 'Error Trigger', ERROR_TRIGGER_TYPE);
 
 function workflow(overrides: Partial<IWorkflowBase> = {}): IWorkflowBase {
 	return {
@@ -136,6 +139,48 @@ function triggerRunData(
 	};
 }
 
+/** What `WorkflowExecutionService.executeErrorWorkflow` hands the dispatcher. */
+function errorRunData(
+	settings: IWorkflowBase['settings'] = { engineType: 'v2' },
+): IWorkflowExecutionDataProcess {
+	const item = {
+		execution: { id: 'failed-exec', error: { message: 'boom' }, mode: 'trigger' },
+		workflow: { id: 'failed-wf', name: 'Failed' },
+	};
+	const parentExecution = {
+		executionId: 'failed-exec',
+		workflowId: 'failed-wf',
+		shouldResume: false,
+	};
+	return {
+		executionMode: 'error',
+		workflowData: workflow({
+			id: 'error-wf',
+			nodes: [ERROR_TRIGGER, SET_NODE],
+			connections: {
+				[ERROR_TRIGGER.name]: {
+					main: [[{ node: SET_NODE.name, type: NodeConnectionTypes.Main, index: 0 }]],
+				},
+			},
+			settings,
+		}),
+		executionData: createRunExecutionData({
+			executionData: {
+				nodeExecutionStack: [
+					{
+						node: ERROR_TRIGGER,
+						data: { main: [[{ json: item }]] },
+						source: null,
+						metadata: { parentExecution },
+					},
+				],
+			},
+			parentExecution,
+		}),
+		projectId: 'project-1',
+	};
+}
+
 describe('EngineV2Dispatcher', () => {
 	const proxy = mock<EngineDataPlaneProxyService>();
 	const credentialsPermissionChecker = mock<CredentialsPermissionChecker>();
@@ -168,6 +213,7 @@ describe('EngineV2Dispatcher', () => {
 			payloadFiles,
 			manualRunPlanner,
 			nodeTypes,
+			mock<GlobalConfig>({ nodes: { errorTriggerType: ERROR_TRIGGER_TYPE } }),
 		);
 	});
 
@@ -205,6 +251,26 @@ describe('EngineV2Dispatcher', () => {
 			expect(dispatcher.handlesWorkflow(workflow({ settings: {} }), 'webhook')).toBe(false);
 			expect(dispatcher.handlesWorkflow(workflow(), 'trigger')).toBe(true);
 			expect(dispatcher.handlesWorkflow(workflow({ settings: {} }), 'trigger')).toBe(false);
+		});
+
+		it('routes an error run of a workflow that opted into engine v2', () => {
+			expect(dispatcher.routesToEngineV2(errorRunData())).toBe(true);
+		});
+
+		it('does not route an error run of a workflow on engine v1', () => {
+			expect(dispatcher.routesToEngineV2(errorRunData({ engineType: 'v1' }))).toBe(false);
+		});
+
+		it('does not route an error run on an instance without the data plane client', () => {
+			proxy.isAvailable.mockReturnValue(false);
+
+			expect(dispatcher.routesToEngineV2(errorRunData())).toBe(false);
+		});
+
+		it('still routes a manual run on an instance without the data plane client', () => {
+			proxy.isAvailable.mockReturnValue(false);
+
+			expect(dispatcher.routesToEngineV2(runData())).toBe(true);
 		});
 
 		it('does not route a polled run, which hands `run` its own execution row', () => {
@@ -636,6 +702,121 @@ describe('EngineV2Dispatcher', () => {
 				await dispatcher.start(triggerRunData());
 
 				expect(pushRegistry.register).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('an error run', () => {
+			it('starts a production run in the project of the failed workflow, with no user', async () => {
+				const executionId = await dispatcher.start(errorRunData());
+
+				expect(proxy.startExecution).toHaveBeenCalledWith(
+					expect.objectContaining({
+						executionId,
+						workflowId: 'error-wf',
+						mode: 'production',
+						callerContext: { hostMode: 'error', userId: undefined, projectId: 'project-1' },
+					}),
+				);
+			});
+
+			it('roots the graph at the Error Trigger and passes the error item as its output', async () => {
+				const data = errorRunData();
+				await dispatcher.start(data);
+
+				const { graph, triggerOutputs } = proxy.startExecution.mock.calls[0][0];
+				expect(graph.nodes[0]).toEqual(
+					expect.objectContaining({ id: ERROR_TRIGGER.id, type: 'trigger' }),
+				);
+				expect(triggerOutputs).toEqual(
+					data.executionData?.executionData?.nodeExecutionStack[0].data.main,
+				);
+			});
+
+			it('sends no link to the failed execution, which a caller over HTTP cannot set', async () => {
+				await dispatcher.start(errorRunData());
+
+				expect(proxy.startExecution.mock.calls[0][0]).not.toHaveProperty('errorSource');
+			});
+		});
+
+		describe('resolveErrorWorkflowOnFailure', () => {
+			const expected = () => proxy.startExecution.mock.calls[0][0].resolveErrorWorkflowOnFailure;
+			const withErrorTrigger = (data: IWorkflowExecutionDataProcess) => {
+				data.workflowData.nodes.push(ERROR_TRIGGER);
+				return data;
+			};
+			const namingErrorWorkflow = (data: IWorkflowExecutionDataProcess, errorWorkflow: string) => {
+				data.workflowData.settings = { ...data.workflowData.settings, errorWorkflow };
+				return data;
+			};
+
+			it('is true for a production run whose settings name an error workflow', async () => {
+				await dispatcher.start(namingErrorWorkflow(triggerRunData(), 'error-wf'));
+
+				expect(expected()).toBe(true);
+			});
+
+			it('is true for a production run of a workflow with its own Error Trigger', async () => {
+				await dispatcher.start(withErrorTrigger(webhookRunData()));
+
+				expect(expected()).toBe(true);
+			});
+
+			it('is false for a production run with no error workflow', async () => {
+				await dispatcher.start(triggerRunData());
+
+				expect(expected()).toBe(false);
+			});
+
+			it.each(['DEFAULT', '={{ $json.id }}'])(
+				'is false for a setting that names no workflow (%s)',
+				async (errorWorkflow) => {
+					await dispatcher.start(namingErrorWorkflow(triggerRunData(), errorWorkflow));
+
+					expect(expected()).toBe(false);
+				},
+			);
+
+			it('is false for a manual run, as v1 starts no error workflow for one', async () => {
+				await dispatcher.start(namingErrorWorkflow(runData(), 'error-wf'));
+
+				expect(expected()).toBe(false);
+			});
+
+			it('is false for a run whose caller suppressed the error workflow', async () => {
+				const data = namingErrorWorkflow(triggerRunData(), 'error-wf');
+				data.suppressErrorWorkflow = true;
+
+				await dispatcher.start(data);
+
+				expect(expected()).toBe(false);
+			});
+
+			it('reads the suppression kept in the manual data of the run', async () => {
+				const data = namingErrorWorkflow(triggerRunData(), 'error-wf');
+				data.executionData!.manualData = { suppressErrorWorkflow: true };
+
+				await dispatcher.start(data);
+
+				expect(expected()).toBe(false);
+			});
+
+			it('is true for an error run whose settings name another workflow', async () => {
+				await dispatcher.start(errorRunData({ engineType: 'v2', errorWorkflow: 'other-wf' }));
+
+				expect(expected()).toBe(true);
+			});
+
+			it('is false for an error run whose settings name the error workflow itself', async () => {
+				await dispatcher.start(errorRunData({ engineType: 'v2', errorWorkflow: 'error-wf' }));
+
+				expect(expected()).toBe(false);
+			});
+
+			it('is false for an error run that relies on its own Error Trigger', async () => {
+				await dispatcher.start(errorRunData());
+
+				expect(expected()).toBe(false);
 			});
 		});
 

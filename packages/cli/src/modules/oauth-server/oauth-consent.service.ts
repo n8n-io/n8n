@@ -1,5 +1,6 @@
 import type { ConsentRefusalDetails, ConsentUiHints } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 import type { User, OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 
@@ -8,10 +9,15 @@ import { UserConsentRepository } from './database/repositories/oauth-user-consen
 import { OAuthAuthorizationCodeService } from './oauth-authorization-code.service';
 import { OAuthSessionService, type OAuthSessionPayload } from './oauth-session.service';
 import { OAuthGrantService } from './oauth-grant.service';
+import type { OAuthFlowOutcome } from './oauth-server.events';
 import { OAuthHelpers } from './oauth.helpers';
 import { ForbiddenError, UserError } from '@n8n/errors';
-import { UrlService } from '@n8n/backend-services';
-import { ProtectedResourceRegistry, type ProtectedResource } from '@n8n/backend-services/auth';
+import { EventService, UrlService } from '@n8n/backend-services';
+import {
+	ProtectedResourceRegistry,
+	type ProtectedResource,
+	advertisedScopesOf,
+} from '@n8n/backend-services/auth';
 
 type ConsentDetailsResult =
 	| {
@@ -66,6 +72,7 @@ export class OAuthConsentService {
 		private readonly protectedResourceRegistry: ProtectedResourceRegistry,
 		private readonly urlService: UrlService,
 		private readonly grantService: OAuthGrantService,
+		private readonly eventService: EventService,
 	) {}
 
 	/**
@@ -188,7 +195,8 @@ export class OAuthConsentService {
 		user: User,
 	): Promise<string[]> {
 		if (!resource) return [];
-		return resource.getGrantableScopes ? await resource.getGrantableScopes(user) : resource.scopes;
+		if (resource.getGrantableScopes) return await resource.getGrantableScopes(user);
+		return await advertisedScopesOf(resource);
 	}
 
 	private grantableScopes(supportedScopes: string[], requestedScopes?: string[]): string[] {
@@ -247,33 +255,64 @@ export class OAuthConsentService {
 				clientId: sessionPayload.clientId,
 				userId: user.id,
 			});
+			this.recordConsentStep('denied', sessionPayload.resource);
 
 			return { redirectUrl };
 		}
 
-		if (sessionPayload.resource) {
-			const resource = await this.protectedResourceRegistry.getByResourceUrl(
+		let resource: ProtectedResource | undefined;
+		try {
+			if (sessionPayload.resource) {
+				resource = await this.protectedResourceRegistry.getByResourceUrl(sessionPayload.resource);
+
+				if (!resource) {
+					throw new UserError('Resource is not available for the requested authorization');
+				}
+
+				await this.assertAuthorized(resource, user, sessionPayload.clientId);
+			} else {
+				// A pre-RFC-8707 client gets the default resource's audience, so the grant
+				// must clear that resource's gate too.
+				resource = this.protectedResourceRegistry.getDefaultResource();
+
+				if (resource) {
+					await this.assertAuthorized(resource, user, sessionPayload.clientId);
+				}
+			}
+
+			const grantedScopes = await this.resolveGrantedScopes(sessionPayload, scopes, user);
+
+			const result = await this.issueGrant(user, sessionPayload, grantedScopes);
+			this.recordConsentStep('approved', sessionPayload.resource, resource);
+			return result;
+		} catch (error) {
+			this.recordConsentStep(
+				error instanceof ForbiddenError ? 'refused' : 'error',
 				sessionPayload.resource,
+				resource,
 			);
-
-			if (!resource) {
-				throw new UserError('Resource is not available for the requested authorization');
-			}
-
-			await this.assertAuthorized(resource, user, sessionPayload.clientId);
-		} else {
-			// A pre-RFC-8707 client gets the default resource's audience, so the grant
-			// must clear that resource's gate too.
-			const defaultResource = this.protectedResourceRegistry.getDefaultResource();
-
-			if (defaultResource) {
-				await this.assertAuthorized(defaultResource, user, sessionPayload.clientId);
-			}
+			throw error;
 		}
+	}
 
-		const grantedScopes = await this.resolveGrantedScopes(sessionPayload, scopes, user);
-
-		return await this.issueGrant(user, sessionPayload, grantedScopes);
+	/** Telemetry only. A failing listener must not change the result of the consent. */
+	private recordConsentStep(
+		outcome: OAuthFlowOutcome,
+		resourceUrl: string | undefined,
+		resource?: ProtectedResource,
+	): void {
+		try {
+			this.eventService.emit('oauth-flow-step', {
+				step: 'consent',
+				outcome,
+				...(resourceUrl !== undefined && { resourceUrl }),
+				...(resource?.surface !== undefined && { surface: resource.surface }),
+			});
+		} catch (error) {
+			this.logger.warn('Could not record an OAuth flow step', {
+				error: ensureError(error).message,
+			});
+		}
 	}
 
 	private async assertAuthorized(
