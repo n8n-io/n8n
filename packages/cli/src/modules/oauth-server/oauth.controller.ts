@@ -1,4 +1,9 @@
-import { InvalidRequestError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
+import {
+	InvalidClientError,
+	InvalidRequestError,
+	OAuthError,
+	ServerError,
+} from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import { authorizationHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/authorize.js';
 import { clientRegistrationHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/register.js';
 import { revocationHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/revoke.js';
@@ -20,6 +25,7 @@ import { isRecord } from '@n8n/utils/is-record';
 import type { Response, Request, RequestHandler, Router } from 'express';
 import { z } from 'zod/v4';
 
+import { isServiceAccountsFeatureEnabled } from '@/services/service-accounts-flag';
 import { EventService, UrlService } from '@n8n/backend-services';
 import {
 	type ProtectedResource,
@@ -27,6 +33,7 @@ import {
 	advertisedScopesOf,
 } from '@n8n/backend-services/auth';
 
+import { OAuthClientCredentialsService } from './oauth-client-credentials.service';
 import { OAuthServerLocalAuthorizationServer } from './oauth-local-authorization-server';
 import type { OAuthFlowOutcome } from './oauth-server.events';
 import { OAuthServerConfig } from './oauth-server.config';
@@ -39,6 +46,7 @@ const globalConfig = Container.get(GlobalConfig);
 const oauthServerConfig = Container.get(OAuthServerConfig);
 const logger = Container.get(Logger);
 const urlService = Container.get(UrlService);
+const clientCredentialsService = Container.get(OAuthClientCredentialsService);
 const eventService = Container.get(EventService);
 
 /**
@@ -190,6 +198,90 @@ const logTokenFailures: RequestHandler = (req, res, next) => {
 	next();
 };
 
+const ClientCredentialRequestSchema = z.object({
+	grant_type: z.literal('client_credentials'),
+	client_id: z.string().optional(),
+	client_secret: z.string().optional(),
+	scope: z.string().optional(),
+	resource: z.string().optional(),
+});
+
+/**
+ * The client-credentials grant for the client of a service account. The SDK
+ * token handler does not offer this grant. A request for another grant, and
+ * each request while the feature is off, goes on to the SDK router.
+ */
+const clientCredentialsGrant: RequestHandler = async (req, res, next) => {
+	if (req.method !== 'POST') {
+		next();
+		return;
+	}
+	const body = isRecord(req.body) ? req.body : {};
+	if (body.grant_type !== 'client_credentials' || !isServiceAccountsFeatureEnabled()) {
+		next();
+		return;
+	}
+
+	res.setHeader('Cache-Control', 'no-store');
+
+	const parseResult = ClientCredentialRequestSchema.safeParse(body);
+
+	if (!parseResult.success) {
+		res
+			.status(400)
+			.json(new InvalidRequestError('Invalid client credentials request').toResponseObject());
+		return;
+	}
+	const { client_id: bodyClientId, client_secret: bodyClientSecret } = parseResult.data;
+
+	// A header with the Basic scheme is the authentication method, also when it does not parse.
+	const usesBasic = /^Basic(\s|$)/i.test(req.headers.authorization ?? '');
+	const basic = usesBasic
+		? OAuthHelpers.basicAuthCredentials(req.headers.authorization)
+		: undefined;
+
+	// RFC 6749 section 2.3: a client uses one authentication method for each request.
+	if (
+		usesBasic &&
+		(bodyClientSecret !== undefined ||
+			(bodyClientId !== undefined && bodyClientId !== basic?.clientId))
+	) {
+		res
+			.status(400)
+			.json(new InvalidRequestError('Use one client authentication method').toResponseObject());
+		return;
+	}
+
+	try {
+		const loginResult = await clientCredentialsService.login({
+			clientId: usesBasic ? basic?.clientId : bodyClientId,
+			clientSecret: usesBasic ? basic?.clientSecret : bodyClientSecret,
+			scope: parseResult.data.scope,
+			resource: parseResult.data.resource,
+		});
+
+		res.json(loginResult);
+	} catch (error) {
+		// `logTokenFailures` logs each refusal. An error of another kind needs its own line.
+		if (!(error instanceof OAuthError)) {
+			logger.error('OAuth client credentials login failed', { error });
+		}
+		const oauthError =
+			error instanceof OAuthError ? error : new ServerError('Internal Server Error');
+		if (oauthError instanceof InvalidClientError && usesBasic)
+			res.setHeader('WWW-Authenticate', 'Basic realm="n8n"');
+		res
+			.status(
+				oauthError instanceof InvalidClientError
+					? 401
+					: oauthError instanceof ServerError
+						? 500
+						: 400,
+			)
+			.json(oauthError.toResponseObject());
+	}
+};
+
 // Built once and mounted under both the legacy `/mcp-oauth/*` paths (existing
 // DCR clients hold them in their stored discovery metadata) and the neutral
 // `/oauth/*` paths that future, non-MCP protected resources will advertise.
@@ -232,7 +324,7 @@ const sharedEndpointRouters = (basePath: '/mcp-oauth' | '/oauth'): StaticRouterM
 		path: `${basePath}/token`,
 		router: tokenRouter,
 		skipAuth: true,
-		middlewares: [logTokenFailures],
+		middlewares: [logTokenFailures, clientCredentialsGrant],
 		ipRateLimit: createIpRateLimit(
 			oauthServerConfig.rateLimitToken,
 			5 * Time.minutes.toMilliseconds,

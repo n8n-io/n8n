@@ -252,4 +252,51 @@ describe('OAuthHelpers', () => {
 			expect(OAuthHelpers.basicAuthClientId(header)).toBeUndefined();
 		});
 	});
+
+	describe('basicAuthCredentials', () => {
+		const basicHeader = (credentials: string) =>
+			`Basic ${Buffer.from(credentials, 'utf8').toString('base64')}`;
+
+		it('should return the client id and the secret', () => {
+			expect(OAuthHelpers.basicAuthCredentials(basicHeader('client-123:s3cret'))).toEqual({
+				clientId: 'client-123',
+				clientSecret: 's3cret',
+			});
+		});
+
+		it('should keep every colon of the secret', () => {
+			expect(OAuthHelpers.basicAuthCredentials(basicHeader('client-123:s3:cr:et'))).toEqual({
+				clientId: 'client-123',
+				clientSecret: 's3:cr:et',
+			});
+		});
+
+		it('should form-decode the client id and the secret', () => {
+			expect(OAuthHelpers.basicAuthCredentials(basicHeader('client%20123:se%3Acret'))).toEqual({
+				clientId: 'client 123',
+				clientSecret: 'se:cret',
+			});
+		});
+
+		it('should return values that are not form-encoded as sent', () => {
+			expect(OAuthHelpers.basicAuthCredentials(basicHeader('client-123:sec%ret'))).toEqual({
+				clientId: 'client-123',
+				clientSecret: 'sec%ret',
+			});
+		});
+
+		it.each([
+			undefined,
+			'',
+			'Bearer abc123',
+			'Basic',
+			basicHeader('no-colon'),
+			basicHeader(':secret'),
+			basicHeader('client-123:'),
+			`x${basicHeader('client-123:s3cret')}`,
+			`${basicHeader('client-123:s3cret')} trailing`,
+		])('should return undefined for the header %s', (header) => {
+			expect(OAuthHelpers.basicAuthCredentials(header)).toBeUndefined();
+		});
+	});
 });

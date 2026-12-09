@@ -82,4 +82,38 @@ export class OAuthHelpers {
 			return username;
 		}
 	}
+
+	/**
+	 * Client id and secret from a `client_secret_basic` Authorization header,
+	 * both form-encoded (RFC 6749 §2.3.1). A secret can hold a colon, so only the
+	 * first colon separates the two. Only client authentication calls this. For
+	 * a log line, use `basicAuthClientId`.
+	 */
+	static basicAuthCredentials(
+		header?: string,
+	): { clientId: string; clientSecret: string } | undefined {
+		const encoded = /^Basic (\S+)$/i.exec(header ?? '')?.[1];
+		if (!encoded) return undefined;
+
+		const decoded = Buffer.from(encoded, 'base64').toString('utf8');
+
+		const [username, password] = [
+			decoded.substring(0, decoded.indexOf(':')),
+			decoded.substring(decoded.indexOf(':') + 1),
+		];
+		if (!username || !password) return undefined;
+
+		try {
+			return {
+				clientId: decodeURIComponent(username),
+				clientSecret: decodeURIComponent(password),
+			};
+		} catch {
+			// A client that did not form-encode its id or secret; report them as sent.
+			return {
+				clientId: username,
+				clientSecret: password,
+			};
+		}
+	}
 }
