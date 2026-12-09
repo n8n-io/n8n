@@ -1,0 +1,22 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentHoldReplay.test.ts
+  h_8a472ace01776f 3,11,631-632,634,638,640-641,645-656
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentToolCallRouteList.test.ts
+  h_8a472ace01776f 56-68,171-174,176-183,185,335,344-345,429,431,489,507,515,518-520
+packages/frontend/editor-ui/src/features/agents/components/AgentToolCallRouteRow.vue
+  h_8a472ace01776f 17-18,23-25,42-47,49
+packages/frontend/editor-ui/src/features/agents/components/chatMode/AgentTestChatSentStatus.vue
+  h_8a472ace01776f 2,20-25,29-44,48-51
+packages/frontend/editor-ui/src/features/agents/views/AgentBuilderView.vue
+  h_8a472ace01776f 175
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3212a0e6a9507f462a6443f9049f250429416394",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
