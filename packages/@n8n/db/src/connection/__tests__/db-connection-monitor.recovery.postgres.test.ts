@@ -125,6 +125,7 @@ type MonitorInternals = {
 	ping: () => Promise<void>;
 	recoverDataSource: () => Promise<void>;
 	forceClosePostgresPool: () => void;
+	recoveryPromise: Promise<void> | undefined;
 };
 
 type PgPoolClient = {
@@ -692,6 +693,140 @@ describe('DbConnectionMonitor recovery against real Postgres', () => {
 				await slowQuery;
 				expect(await dataSource.query('SELECT 1 AS ok')).toEqual([{ ok: 1 }]);
 			} finally {
+				await monitor.stop();
+				if (dataSource.isInitialized) {
+					await dataSource.destroy();
+				}
+			}
+		},
+		TEST_TIMEOUT_MS,
+	);
+
+	it(
+		'rebuilds a pool whose every connection stays checked out with no query finishing',
+		async (ctx) => {
+			if (!connection) {
+				ctx.skip();
+				return;
+			}
+
+			const proxy = new FreezableProxy(connection.host, connection.port);
+			const proxyPort = await proxy.listen();
+			const dataSource = newDataSource(
+				{ ...connection, host: '127.0.0.1', port: proxyPort },
+				{ poolSize: 2 },
+			);
+			await dataSource.initialize();
+
+			const logger = mock<Logger>();
+			const monitor = new DbConnectionMonitor(
+				dataSource,
+				() => {},
+				buildDatabaseConfig({
+					pingTimeoutMs: 200,
+					pingMaxFailuresBeforeRecovery: 1,
+					postgresdb: mock<DatabaseConfig['postgresdb']>({
+						statementTimeoutMs: 300,
+						destroyTimeoutMs: 50,
+					}),
+				}),
+				logger,
+				mock<ErrorReporter>(),
+				mock<DbConnectionMetrics>(),
+			);
+			monitor.start();
+			monitor.enableStuckPoolDetection();
+			const internals = monitor as unknown as MonitorInternals;
+			const leakedClients: PgPoolClient[] = [];
+
+			try {
+				const pool = (dataSource.driver as unknown as PgDriver).master;
+				leakedClients.push(await pool.connect());
+				leakedClients.push(await pool.connect());
+				for (const leaked of leakedClients) {
+					leaked.on('error', () => {});
+					await leaked.query('SELECT 1');
+				}
+				proxy.freezeExisting();
+
+				await internals.ping();
+				expect(logger.warn).toHaveBeenLastCalledWith(
+					expect.stringContaining(
+						'Database ping failed (not counted, no pooled connection free, 0/1)',
+					),
+				);
+				expect(internals.recoveryPromise).toBeUndefined();
+
+				await setTimeoutP(500);
+				await internals.ping();
+
+				expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('so the pool is stuck'));
+				expect(logger.warn).toHaveBeenCalledWith(
+					expect.stringContaining('Database ping failed (1/1)'),
+				);
+				await internals.recoveryPromise;
+				expect(await dataSource.query('SELECT 1 AS ok')).toEqual([{ ok: 1 }]);
+			} finally {
+				await monitor.stop();
+				// Recovery discards the leaked clients. Without it, the pool cannot end while they stay checked out.
+				if (!internals.recoveryPromise) {
+					for (const leaked of leakedClients) leaked.release(new Error('test teardown'));
+				}
+				if (dataSource.isInitialized) {
+					await dataSource.destroy();
+				}
+				await proxy.close();
+			}
+		},
+		TEST_TIMEOUT_MS,
+	);
+
+	it(
+		'does not rebuild a full pool whose transaction keeps finishing queries',
+		async (ctx) => {
+			if (!connection) {
+				ctx.skip();
+				return;
+			}
+
+			const dataSource = newDataSource(connection, { poolSize: 1 });
+			await dataSource.initialize();
+
+			const logger = mock<Logger>();
+			const monitor = new DbConnectionMonitor(
+				dataSource,
+				() => {},
+				buildDatabaseConfig({
+					pingTimeoutMs: 200,
+					pingMaxFailuresBeforeRecovery: 1,
+					postgresdb: mock<DatabaseConfig['postgresdb']>({ statementTimeoutMs: 300 }),
+				}),
+				logger,
+				mock<ErrorReporter>(),
+				mock<DbConnectionMetrics>(),
+			);
+			monitor.start();
+			monitor.enableStuckPoolDetection();
+			const internals = monitor as unknown as MonitorInternals;
+			const recoverSpy = vi.spyOn(internals, 'recoverDataSource').mockResolvedValue(undefined);
+			const queryRunner = dataSource.createQueryRunner();
+
+			try {
+				await queryRunner.startTransaction();
+				const transaction = (async () => {
+					for (let i = 0; i < 8; i++) await queryRunner.query('SELECT pg_sleep(0.2)');
+				})();
+
+				for (let i = 0; i < 4; i++) await internals.ping();
+				await transaction;
+				await queryRunner.commitTransaction();
+
+				expect(logger.warn).not.toHaveBeenCalledWith(
+					expect.stringContaining('so the pool is stuck'),
+				);
+				expect(recoverSpy).not.toHaveBeenCalled();
+			} finally {
+				await queryRunner.release();
 				await monitor.stop();
 				if (dataSource.isInitialized) {
 					await dataSource.destroy();

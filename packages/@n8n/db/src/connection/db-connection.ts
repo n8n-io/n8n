@@ -180,6 +180,7 @@ export class DbConnection {
 			await dataSource.runMigrations({ transaction: 'each' });
 		}
 		connectionState.migrated = true;
+		this.monitor?.enableStuckPoolDetection();
 	}
 
 	/**
