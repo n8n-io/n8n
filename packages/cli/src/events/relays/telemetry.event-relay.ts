@@ -13,7 +13,7 @@ import {
 	type IWorkflowDb,
 } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
-import { PROJECT_OWNER_ROLE_SLUG } from '@n8n/permissions';
+import { isPersonalProjectOwnerRole } from '@n8n/permissions';
 import { POLICY_KINDS, TELEMETRY_EVENT, type PolicyKind } from '@n8n/telemetry';
 import { checkEngineV2Eligibility } from '@n8n/workflow-engine-check';
 import { snakeCase } from 'change-case';
@@ -2405,7 +2405,7 @@ export class TelemetryEventRelay extends EventRelay {
 					projectId: workflowOwner.id,
 				});
 
-				if (projectRole && projectRole?.slug !== PROJECT_OWNER_ROLE_SLUG) {
+				if (projectRole && !isPersonalProjectOwnerRole(projectRole.slug)) {
 					userRole = 'member';
 				}
 			}

@@ -1,7 +1,7 @@
 import type { z } from 'zod';
 
 import type { RESOURCES, API_KEY_RESOURCES } from './constants.ee';
-import { PROJECT_OWNER_ROLE_SLUG } from './constants.ee';
+import { PERSONAL_PROJECT_OWNER_ROLE_SLUGS } from './constants.ee';
 import type {
 	assignableGlobalRoleSchema,
 	credentialSharingRoleSchema,
@@ -69,11 +69,19 @@ export type AssignableProjectRole = z.infer<typeof assignableProjectRoleSchema>;
  *
  * Custom project roles are supported. We consider any slug that:
  * - starts with the `project:` prefix, and
- * - is not the personal owner role
+ * - is not a personal owner role
  * to be an assignable project role.
  */
 export function isAssignableProjectRoleSlug(slug: string): slug is AssignableProjectRole {
-	return slug.startsWith('project:') && slug !== PROJECT_OWNER_ROLE_SLUG;
+	return slug.startsWith('project:') && !isPersonalProjectOwnerRole(slug);
+}
+
+/**
+ * True for a role that makes a user the owner of a personal project.
+ * Use it to find or protect the owner, never to grant write access.
+ */
+export function isPersonalProjectOwnerRole(slug: string): boolean {
+	return PERSONAL_PROJECT_OWNER_ROLE_SLUGS.some((ownerRole) => ownerRole === slug);
 }
 
 /** Union of all possible role types in the system */

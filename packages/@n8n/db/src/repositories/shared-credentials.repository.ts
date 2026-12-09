@@ -1,6 +1,6 @@
 import { Service } from '@n8n/di';
 import type { CredentialSharingRole, Scope } from '@n8n/permissions';
-import { hasGlobalScope, PROJECT_OWNER_ROLE_SLUG } from '@n8n/permissions';
+import { hasGlobalScope, PERSONAL_PROJECT_OWNER_ROLE_SLUGS } from '@n8n/permissions';
 import type { EntityManager, FindOptionsWhere, SelectQueryBuilder } from '@n8n/typeorm';
 import { DataSource, In, Not, Repository } from '@n8n/typeorm';
 
@@ -53,6 +53,16 @@ export class SharedCredentialsRepository extends Repository<SharedCredentials> {
 		return rows.map(({ credentials }) => credentials);
 	}
 
+	/** Credentials shared with the project for use, not owned by it. */
+	async findSharedCredentialsByProject(projectId: string): Promise<CredentialsEntity[]> {
+		const rows = await this.find({
+			relations: { credentials: true },
+			where: { projectId, role: 'credential:user' },
+		});
+
+		return rows.map(({ credentials }) => credentials);
+	}
+
 	async findOwnerProjectsByCredentialIds(credentialIds: string[]): Promise<Map<string, Project>> {
 		const ownerProjects = new Map<string, Project>();
 		for (const chunk of chunkIds(credentialIds)) {
@@ -89,6 +99,14 @@ export class SharedCredentialsRepository extends Repository<SharedCredentials> {
 			),
 			['projectId', 'credentialsId'],
 		);
+	}
+
+	/** Make another project the owner of a credential. Other shares stay. */
+	async moveOwner(credentialId: string, fromProjectId: string, toProjectId: string) {
+		await this.manager.transaction(async (trx) => {
+			await this.deleteByIds([credentialId], fromProjectId, trx);
+			await this.makeOwner([credentialId], toProjectId, trx);
+		});
 	}
 
 	async deleteByIds(sharedCredentialsIds: string[], projectId: string, trx?: EntityManager) {
@@ -289,7 +307,9 @@ export class SharedCredentialsRepository extends Repository<SharedCredentials> {
 				.innerJoin(ProjectRelation, 'pr', 'pr.projectId = p.id')
 				.where('sc.role = :ownerRole', { ownerRole: 'credential:owner' })
 				.andWhere('pr.userId = :subqueryUserId', { subqueryUserId: ownerUserId })
-				.andWhere('pr.role = :projectOwnerRole', { projectOwnerRole: PROJECT_OWNER_ROLE_SLUG });
+				.andWhere('pr.role IN (:...projectOwnerRoles)', {
+					projectOwnerRoles: PERSONAL_PROJECT_OWNER_ROLE_SLUGS,
+				});
 
 			// Filter by the specific project ID when specified
 			if (projectId && typeof projectId === 'string' && projectId !== '') {
@@ -302,7 +322,9 @@ export class SharedCredentialsRepository extends Repository<SharedCredentials> {
 				.innerJoin(ProjectRelation, 'pr', 'pr.projectId = p.id')
 				.where('sc.role = :userRole', { userRole: 'credential:user' })
 				.andWhere('pr.userId = :subqueryUserId', { subqueryUserId: user.id })
-				.andWhere('pr.role = :projectOwnerRole', { projectOwnerRole: PROJECT_OWNER_ROLE_SLUG });
+				.andWhere('pr.role IN (:...projectOwnerRoles)', {
+					projectOwnerRoles: PERSONAL_PROJECT_OWNER_ROLE_SLUGS,
+				});
 		} else if (hasGlobalScope(user, 'credential:read')) {
 			// User has global scope - return all credential IDs in the specified project (if any)
 			if (projectId && typeof projectId === 'string' && projectId !== '') {

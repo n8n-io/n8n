@@ -131,6 +131,15 @@ export class AgentsConfig {
 	serviceAccountsEnabled: boolean = false;
 
 	/**
+	 * Whether a published agent can use only the credentials and workflows that
+	 * its tools use. When enabled, a published agent cannot use the other
+	 * credentials and workflows of its project. Set the same value on every main
+	 * and worker instance.
+	 */
+	@Env('N8N_AGENTS_RESOURCE_GRANTS_ENFORCED')
+	resourceGrantsEnforced: boolean = false;
+
+	/**
 	 * Which simulator answers the tools of an agent test chat. `llm-mock` invents each reply.
 	 * `gym` serves it from the in-process AI Gym, so a later read sees an earlier write; it needs
 	 * a module that binds the Gym, and without one every simulated call is blocked.

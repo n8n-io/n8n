@@ -31,6 +31,7 @@ import type { AgentHitlContext } from './agent-hitl.types';
 import { useTypeAvailability } from '@n8n/frontend-module-type-availability-policies';
 import AgentSessionsListView from '../views/AgentSessionsListView.vue';
 import AgentAdvancedPanel from './AgentAdvancedPanel.vue';
+import AgentAccessPanel from './AgentAccessPanel.vue';
 import AgentHitlPanel from './AgentHitlPanel.vue';
 import AgentCapabilitiesSection from './AgentCapabilitiesSection.vue';
 import AgentTriggersSection from './AgentTriggersSection.vue';
@@ -634,6 +635,7 @@ defineExpose({ onSetupTaskAction });
 							:project-id="projectId"
 							@update:config="emit('update:config', $event)"
 						/>
+						<AgentAccessPanel v-if="!agentUnsaved" :project-id="projectId" :agent-id="agentId" />
 					</div>
 				</AgentBuilderTabPanel>
 

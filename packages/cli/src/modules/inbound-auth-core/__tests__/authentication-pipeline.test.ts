@@ -43,7 +43,12 @@ const verified: Verified = {
 };
 
 const context: SecurityContext = {
-	subject: { id: 'user-1', type: 'person', email: 'alice@example.com' } as Principal,
+	subject: {
+		id: 'user-1',
+		type: 'person',
+		email: 'alice@example.com',
+		role: { slug: 'global:member' },
+	} as Principal,
 	authMethod: 'oauth-access-token',
 	subjectClaim: { sourceId: SOURCE_ID, issuer: 'https://idp.example', subject: 'alice' },
 };
@@ -122,6 +127,22 @@ describe('InboundAuthPipeline', () => {
 		const result = await pipeline.run(extracted);
 
 		expect(result).toEqual(reject);
+	});
+
+	it('rejects an agent account, which acts only inside its own runs', async () => {
+		authentication.authenticate.mockResolvedValue({ ok: true, value: verified });
+		identity.identify.mockResolvedValue({
+			ok: true,
+			value: {
+				...context,
+				subject: { ...context.subject, role: { slug: 'global:agent' } } as Principal,
+			},
+		});
+
+		const result = await pipeline.run(extracted);
+
+		expect(result).toMatchObject({ ok: false, reason: 'link-refused' });
+		expect(store.recordFirstAuthentication).not.toHaveBeenCalled();
 	});
 
 	describe('first authentication', () => {

@@ -6,6 +6,7 @@ import {
 	accountFullName,
 	ApiKey,
 	ApiKeyRepository,
+	GLOBAL_AGENT_ROLE,
 	GLOBAL_MEMBER_ROLE,
 	ServiceAccountRepository,
 	UserRepository,
@@ -107,6 +108,16 @@ describe('ApiKeyAuthStrategy', () => {
 			if (!grant) throw new Error('expected grant');
 			expect(grant.subject.role.slug).toBe(GLOBAL_MEMBER_ROLE.slug);
 			expect(accountFullName(grant.subject)).toBe('Deploy bot');
+		});
+
+		it('rejects an API key of an agent account', async () => {
+			const agentAccount = await Container.get(ServiceAccountRepository).create({
+				name: 'Support agent',
+				role: GLOBAL_AGENT_ROLE,
+			});
+			const apiKey = await signAndStoreMcpApiKey(agentAccount);
+
+			expect(await strategy.buildTokenGrant(apiKey, { audience: 'mcp-server-api' })).toBe(false);
 		});
 
 		it('accepts legacy (non-JWT) api keys by looking up the record directly', async () => {

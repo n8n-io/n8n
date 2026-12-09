@@ -1,6 +1,6 @@
 import type { UsersListFilterDto } from '@n8n/api-types';
 import { Service } from '@n8n/di';
-import { PROJECT_OWNER_ROLE_SLUG, PROJECT_VIEWER_ROLE_SLUG } from '@n8n/permissions';
+import { PERSONAL_PROJECT_OWNER_ROLE_SLUGS, PROJECT_VIEWER_ROLE_SLUG } from '@n8n/permissions';
 import { splitSearchTerms } from '@n8n/utils/search/matches-all-terms';
 import type { EntityManager, FindOptionsWhere, Repository, SelectQueryBuilder } from '@n8n/typeorm';
 import { Brackets, DataSource, In, IsNull, Not } from '@n8n/typeorm';
@@ -273,7 +273,7 @@ export class UserRepository extends BaseRepository<User> {
 		return await this.findOne({
 			where: {
 				projectRelations: {
-					role: { slug: In([PROJECT_OWNER_ROLE_SLUG, PROJECT_VIEWER_ROLE_SLUG]) },
+					role: { slug: In([...PERSONAL_PROJECT_OWNER_ROLE_SLUGS, PROJECT_VIEWER_ROLE_SLUG]) },
 					project: {
 						type: 'personal',
 						creatorId: Not(IsNull()),
@@ -297,7 +297,7 @@ export class UserRepository extends BaseRepository<User> {
 		return await this.managerFor(ctx).findOne(User, {
 			where: {
 				projectRelations: {
-					role: { slug: In([PROJECT_OWNER_ROLE_SLUG, PROJECT_VIEWER_ROLE_SLUG]) },
+					role: { slug: In([...PERSONAL_PROJECT_OWNER_ROLE_SLUGS, PROJECT_VIEWER_ROLE_SLUG]) },
 					projectId,
 					project: { type: 'personal', creatorId: Not(IsNull()) },
 				},
@@ -478,8 +478,8 @@ export class UserRepository extends BaseRepository<User> {
 				.leftJoinAndSelect(
 					'user.projectRelations',
 					'projectRelations',
-					'projectRelations.role <> :projectRole',
-					{ projectRole: PROJECT_OWNER_ROLE_SLUG },
+					'projectRelations.role NOT IN (:...personalRoles)',
+					{ personalRoles: PERSONAL_PROJECT_OWNER_ROLE_SLUGS },
 				)
 				.leftJoinAndSelect('projectRelations.project', 'project')
 				.leftJoinAndSelect('projectRelations.role', 'projectRole');

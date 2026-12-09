@@ -6,6 +6,7 @@ import {
 	getRandomAgentPersonalisationGradient,
 	sanitizeAgentJsonConfig,
 	toDraftIntegration,
+	type ServiceAccountAccessResponse,
 	type AgentCapabilitySummary,
 	type AgentActor,
 	type AgentCreationState,
@@ -56,6 +57,7 @@ import {
 	UserError,
 } from '@n8n/errors';
 
+import { AgentResourceGrantService } from './agent-resource-grant.service';
 import { AgentDefinitionService } from './agent-definition.service';
 import { getAgentOrThrow } from './utils/get-agent-or-throw';
 import { AgentConfigPreparationService } from './agent-config-preparation.service';
@@ -760,6 +762,59 @@ export class AgentsService {
 
 	async isN8nChatPublished(agentId: string, projectId: string): Promise<boolean> {
 		return await this.agentRepository.isN8nChatPublished(agentId, projectId);
+	}
+
+	/** What the agent can use when it runs published, and what its account owns. */
+	async getAccess(agentId: string, projectId: string): Promise<ServiceAccountAccessResponse> {
+		const entity = await getAgentOrThrow(
+			this.agentRepository,
+			agentId,
+			projectId,
+			'Agent not found',
+		);
+		return await Container.get(AgentResourceGrantService).describeAccess(entity);
+	}
+
+	/** Move a resource that the agent's account owns to the agent's project, or delete it. */
+	async manageOwnedResource(
+		user: User,
+		agentId: string,
+		projectId: string,
+		resourceType: string,
+		resourceId: string,
+		action: 'move' | 'delete',
+	): Promise<void> {
+		if (resourceType !== 'credential' && resourceType !== 'workflow') {
+			throw new BadRequestError('The resource type must be "credential" or "workflow".');
+		}
+		const entity = await getAgentOrThrow(
+			this.agentRepository,
+			agentId,
+			projectId,
+			'Agent not found',
+		);
+		const grants = Container.get(AgentResourceGrantService);
+		if (action === 'move') await grants.moveOwnedToProject(user, entity, resourceType, resourceId);
+		else await grants.deleteOwned(user, entity, resourceType, resourceId);
+	}
+
+	async setPersonalProjectAccess(
+		user: User,
+		agentId: string,
+		projectId: string,
+		fullAccess: boolean,
+	): Promise<ServiceAccountAccessResponse> {
+		const entity = await getAgentOrThrow(
+			this.agentRepository,
+			agentId,
+			projectId,
+			'Agent not found',
+		);
+		return await Container.get(AgentResourceGrantService).setPersonalProjectFullAccess(
+			user,
+			entity,
+			fullAccess,
+		);
 	}
 
 	/**

@@ -47,6 +47,7 @@ import {
 	type AgentMutationTelemetryContext,
 } from './agent-modification-telemetry.service';
 import { AgentPolicyService } from './agent-policy.service';
+import { AgentResourceGrantService } from './agent-resource-grant.service';
 import { AgentRuntimeCacheService } from './agent-runtime-cache.service';
 import { AgentSetupCompletionService } from './agent-setup-completion.service';
 import { AgentUpdateBroadcaster } from './agent-update-broadcaster';
@@ -138,6 +139,7 @@ export class AgentPublishService {
 		private readonly publishHistory: AgentPublishHistoryRepository,
 		private readonly knowledgeAvailabilityService: KnowledgeAvailabilityService,
 		private readonly skillVersionTelemetry: AgentSkillVersionTelemetryService,
+		private readonly resourceGrants: AgentResourceGrantService,
 	) {}
 
 	/** `pushRef`: push connection of the tab that made the change; excluded from the `agentUpdated` broadcast. */
@@ -864,6 +866,8 @@ export class AgentPublishService {
 			agent.activeVersionId = null;
 			agent.activeVersion = null;
 			if (archive) agent.isArchived = true;
+			if (archive) await this.resourceGrants.removeAll(agent.id, ctx);
+			else await this.resourceGrants.reconcile(agent, user, ctx, null);
 			agent.publicationRevision = expectedRevision + 1;
 		});
 	}
@@ -962,6 +966,9 @@ export class AgentPublishService {
 			agent.activeVersionId = target.versionId;
 			agent.activeVersion = target;
 			agent.publicationRevision = expectedRevision + 1;
+
+			// Grants follow the new published version: tools that only the old one used lose access.
+			await this.resourceGrants.reconcile(agent, user, ctx, target.schema);
 		});
 	}
 }

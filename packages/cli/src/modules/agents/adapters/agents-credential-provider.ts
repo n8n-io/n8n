@@ -59,6 +59,11 @@ export class AgentsCredentialProvider
 		private readonly agentId?: string,
 		/** The `ctx` of the run that this provider serves. Empty when the caller has none. */
 		readonly ctx: OperationContext = {},
+		/**
+		 * Set for a published run that acts as the agent's account: the provider
+		 * then lists and resolves only the credentials granted to the agent.
+		 */
+		private readonly grantedCredentialIds?: () => Promise<Set<string>>,
 	) {}
 
 	/**
@@ -73,6 +78,7 @@ export class AgentsCredentialProvider
 			this.user,
 			this.agentId,
 			ctx,
+			this.grantedCredentialIds,
 		);
 	}
 
@@ -204,7 +210,7 @@ export class AgentsCredentialProvider
 	 */
 	async list(): Promise<CredentialListItem[]> {
 		if (this.user) {
-			const accessible = await this.getUserAccessibleCredentials();
+			const accessible = await this.filterToGranted(await this.getUserAccessibleCredentials());
 
 			return accessible.map((c) => ({
 				id: c.id,
@@ -214,7 +220,7 @@ export class AgentsCredentialProvider
 		}
 
 		// this fetches all credentials accessible to the project
-		const accessible = await this.getAllProjectAndGlobalCredentials();
+		const accessible = await this.filterToGranted(await this.getAllProjectAndGlobalCredentials());
 
 		return accessible.map((c) => ({
 			id: c.id,
@@ -231,8 +237,15 @@ export class AgentsCredentialProvider
 			if (!userAccessible.some((c) => c.id === credentialId)) return null;
 		}
 
-		const accessible = await this.getAllProjectAndGlobalCredentials();
+		const accessible = await this.filterToGranted(await this.getAllProjectAndGlobalCredentials());
 		return accessible.find((c) => c.id === credentialId) ?? null;
+	}
+
+	/** A published agent sees only its granted credentials, not the whole project. */
+	private async filterToGranted<T extends { id: string }>(credentials: T[]): Promise<T[]> {
+		if (!this.grantedCredentialIds) return credentials;
+		const granted = await this.grantedCredentialIds();
+		return credentials.filter((c) => granted.has(c.id));
 	}
 
 	private async getUserAccessibleCredentials() {

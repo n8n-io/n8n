@@ -3,6 +3,7 @@ import { Time } from '@n8n/constants';
 import type { AuthenticatedRequest, TokenGrant } from '@n8n/db';
 import { ApiKeyRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { GLOBAL_AGENT_ROLE_SLUG } from '@n8n/permissions';
 import { TokenExpiredError } from 'jsonwebtoken';
 
 import { isApiKeyAuthEnabled } from '@/public-api';
@@ -53,6 +54,9 @@ export class ApiKeyAuthStrategy implements AuthStrategy {
 		if (!apiKeyRecord?.user) return false;
 
 		if (apiKeyRecord.user.disabled) return false;
+
+		// An agent account acts only inside an agent run, never through its own key.
+		if (apiKeyRecord.user.role.slug === GLOBAL_AGENT_ROLE_SLUG) return false;
 
 		if (!token.startsWith(PREFIX_LEGACY_API_KEY)) {
 			try {

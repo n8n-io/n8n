@@ -5,6 +5,12 @@ import {
 	type User,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { UserError } from '@n8n/errors';
+import {
+	GLOBAL_AGENT_ROLE_SLUG,
+	PROJECT_AGENT_OWNER_ROLE_SLUG,
+	PROJECT_OWNER_ROLE_SLUG,
+} from '@n8n/permissions';
 
 import {
 	type ServiceAccountOwnerRemoval,
@@ -58,7 +64,73 @@ export class ServiceAccountService {
 			return false;
 		}
 
-		await this.userService.deleteServiceAccount(actor, serviceAccountId, transferId, ctx, owner);
+		// The deletion removes the work of the personal project as the account
+		// itself, so the account needs the write scopes of the owner role. If the
+		// deletion fails, the account gets its read-only role back.
+		const wasReadOnly =
+			(await this.serviceAccountRepository.findPersonalProjectRoleSlug(serviceAccountId, ctx)) ===
+			PROJECT_AGENT_OWNER_ROLE_SLUG;
+		if (wasReadOnly) {
+			await this.serviceAccountRepository.setPersonalProjectRole(
+				serviceAccountId,
+				PROJECT_OWNER_ROLE_SLUG,
+				ctx,
+			);
+		}
+
+		try {
+			await this.userService.deleteServiceAccount(actor, serviceAccountId, transferId, ctx, owner);
+		} catch (error) {
+			if (wasReadOnly) {
+				await this.serviceAccountRepository.setPersonalProjectRole(
+					serviceAccountId,
+					PROJECT_AGENT_OWNER_ROLE_SLUG,
+					ctx,
+				);
+			}
+			throw error;
+		}
 		return true;
+	}
+
+	/**
+	 * Gives an agent account full ownership of its personal project, or takes it
+	 * away. Without it, the account can only read and list there.
+	 * Only for agent accounts, because other accounts always own their project.
+	 */
+	async setPersonalProjectFullAccess(
+		accountId: string,
+		fullAccess: boolean,
+		ctx: OperationContext = {},
+	): Promise<void> {
+		await this.assertAgentAccount(accountId, ctx);
+
+		const updated = await this.serviceAccountRepository.setPersonalProjectRole(
+			accountId,
+			fullAccess ? PROJECT_OWNER_ROLE_SLUG : PROJECT_AGENT_OWNER_ROLE_SLUG,
+			ctx,
+		);
+		if (!updated) {
+			throw new UserError('The agent account has no personal project');
+		}
+	}
+
+	/** True when the agent account owns its personal project fully. */
+	async hasPersonalProjectFullAccess(
+		accountId: string,
+		ctx: OperationContext = {},
+	): Promise<boolean> {
+		const roleSlug = await this.serviceAccountRepository.findPersonalProjectRoleSlug(
+			accountId,
+			ctx,
+		);
+		return roleSlug === PROJECT_OWNER_ROLE_SLUG;
+	}
+
+	private async assertAgentAccount(accountId: string, ctx: OperationContext) {
+		const account = await this.serviceAccountRepository.findWithRoleById(accountId, ctx);
+		if (account?.role.slug !== GLOBAL_AGENT_ROLE_SLUG) {
+			throw new UserError('Only an agent account can change its personal project access');
+		}
 	}
 }

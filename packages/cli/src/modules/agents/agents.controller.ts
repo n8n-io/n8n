@@ -1,9 +1,11 @@
 import {
+	type ServiceAccountAccessResponse,
 	type AgentCapabilitySummary,
 	AgentJsonConfigSchema,
 	CreateAgentDto,
 	ListAgentsQueryDto,
 	MoveAgentDto,
+	SetAgentPersonalProjectAccessDto,
 	UpdateAgentDto,
 } from '@n8n/api-types';
 import type { AuthenticatedRequest } from '@n8n/db';
@@ -151,6 +153,82 @@ export class AgentsController {
 		}
 
 		return await this.agentResponseMapper.toAgentDto(agent, req.params.projectId, req.user);
+	}
+
+	/** What the agent can use when it runs published, and what its account owns. */
+	@Get('/:agentId/access')
+	@ProjectScope('agent:read')
+	async getAccess(
+		req: AuthenticatedRequest<{ projectId: string; agentId: string }>,
+	): Promise<ServiceAccountAccessResponse> {
+		const { projectId, agentId } = req.params;
+		return await this.agentsService.getAccess(agentId, projectId);
+	}
+
+	/**
+	 * Move a resource that the agent's account owns to the agent's project.
+	 * The service allows only admins of the agent's project.
+	 */
+	@Post('/:agentId/owned/:resourceType/:resourceId/move')
+	@ProjectScope('agent:read')
+	async moveOwnedResource(
+		req: AuthenticatedRequest<{
+			projectId: string;
+			agentId: string;
+			resourceType: string;
+			resourceId: string;
+		}>,
+	) {
+		const { projectId, agentId, resourceType, resourceId } = req.params;
+		await this.agentsService.manageOwnedResource(
+			req.user,
+			agentId,
+			projectId,
+			resourceType,
+			resourceId,
+			'move',
+		);
+		return { success: true };
+	}
+
+	/** Delete a resource that the agent's account owns. Admins of the agent's project only. */
+	@Delete('/:agentId/owned/:resourceType/:resourceId')
+	@ProjectScope('agent:read')
+	async deleteOwnedResource(
+		req: AuthenticatedRequest<{
+			projectId: string;
+			agentId: string;
+			resourceType: string;
+			resourceId: string;
+		}>,
+	) {
+		const { projectId, agentId, resourceType, resourceId } = req.params;
+		await this.agentsService.manageOwnedResource(
+			req.user,
+			agentId,
+			projectId,
+			resourceType,
+			resourceId,
+			'delete',
+		);
+		return { success: true };
+	}
+
+	/** Full ownership of the account's personal project is opt-in. Admins of the agent's project only. */
+	@Patch('/:agentId/personal-project-access')
+	@ProjectScope('agent:read')
+	async setPersonalProjectAccess(
+		req: AuthenticatedRequest<{ projectId: string; agentId: string }>,
+		_res: Response,
+		@Body body: SetAgentPersonalProjectAccessDto,
+	): Promise<ServiceAccountAccessResponse> {
+		const { projectId, agentId } = req.params;
+		return await this.agentsService.setPersonalProjectAccess(
+			req.user,
+			agentId,
+			projectId,
+			body.fullAccess,
+		);
 	}
 
 	/** Capability metadata for the canvas node card (model + chip labels). */

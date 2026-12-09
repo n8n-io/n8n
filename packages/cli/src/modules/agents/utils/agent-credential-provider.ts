@@ -10,6 +10,14 @@ export function createAgentCredentialProvider(
 	user?: User,
 	agentId?: string,
 	ctx?: OperationContext,
+	grantedCredentialIds?: () => Promise<Set<string>>,
 ): AgentsCredentialProvider {
-	return new AgentsCredentialProvider(credentialsService, projectId, user, agentId, ctx);
+	return new AgentsCredentialProvider(
+		credentialsService,
+		projectId,
+		user,
+		agentId,
+		ctx,
+		grantedCredentialIds,
+	);
 }

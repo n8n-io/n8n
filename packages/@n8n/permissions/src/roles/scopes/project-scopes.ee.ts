@@ -183,6 +183,40 @@ export const PERSONAL_PROJECT_OWNER_SCOPES: Scope[] = [
 	'projectSkill:delete',
 ];
 
+/**
+ * The scopes of an agent's service account in its own personal project.
+ * An agent gets read and list access only, so a compromised or misled agent
+ * cannot change, run or share resources there. Full ownership is opt-in.
+ */
+export const AGENT_PERSONAL_PROJECT_OWNER_SCOPES: Scope[] = [
+	'app:read',
+	'app:list',
+	'mcpServer:read',
+	'mcpServer:list',
+	'agent:read',
+	'agent:list',
+	'workflow:read',
+	'workflow:list',
+	'credential:read',
+	'credential:list',
+	'execution:read',
+	'execution:list',
+	'project:read',
+	'project:list',
+	'folder:read',
+	'folder:list',
+	'dataTable:read',
+	'dataTable:listProject',
+	'dataTable:readRow',
+	'dataTable:readColumn',
+	'projectVariable:read',
+	'projectVariable:list',
+	'projectAiPreference:read',
+	'projectAiPreference:list',
+	'projectSkill:read',
+	'projectSkill:list',
+];
+
 export const PROJECT_EDITOR_SCOPES: Scope[] = [
 	'app:create',
 	'app:read',

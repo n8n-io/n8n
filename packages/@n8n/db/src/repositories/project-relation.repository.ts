@@ -1,7 +1,7 @@
 import { Service } from '@n8n/di';
 import {
+	PERSONAL_PROJECT_OWNER_ROLE_SLUGS,
 	PROJECT_ADMIN_ROLE_SLUG,
-	PROJECT_OWNER_ROLE_SLUG,
 	type ProjectRole,
 } from '@n8n/permissions';
 import { DataSource, In } from '@n8n/typeorm';
@@ -32,7 +32,9 @@ export class ProjectRelationRepository extends BaseRepository<ProjectRelation> {
 				.select('projectRelation.projectId', 'projectId')
 				.addSelect('user.email', 'email')
 				.where('projectRelation.projectId IN (:...projectIds)', { projectIds: chunk })
-				.andWhere('projectRelation.role = :role', { role: PROJECT_OWNER_ROLE_SLUG })
+				.andWhere('projectRelation.role IN (:...roles)', {
+					roles: PERSONAL_PROJECT_OWNER_ROLE_SLUGS,
+				})
 				.getRawMany<{ projectId: string; email: string }>();
 			for (const { projectId, email } of rows) ownerEmails.set(projectId, email);
 		}
@@ -43,7 +45,7 @@ export class ProjectRelationRepository extends BaseRepository<ProjectRelation> {
 		return await this.find({
 			where: {
 				projectId: In(projectIds),
-				role: { slug: PROJECT_OWNER_ROLE_SLUG },
+				role: { slug: In([...PERSONAL_PROJECT_OWNER_ROLE_SLUGS]) },
 			},
 			relations: {
 				user: {
@@ -77,7 +79,7 @@ export class ProjectRelationRepository extends BaseRepository<ProjectRelation> {
 		const projectRelations = await this.find({
 			where: {
 				userId: In(userIds),
-				role: { slug: PROJECT_OWNER_ROLE_SLUG },
+				role: { slug: In([...PERSONAL_PROJECT_OWNER_ROLE_SLUGS]) },
 			},
 		});
 

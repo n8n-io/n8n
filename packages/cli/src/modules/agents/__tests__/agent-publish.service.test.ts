@@ -47,6 +47,7 @@ import {
 	createAgentSkillRefsService,
 	storedAgentConfig,
 } from './test-utils/stored-agent-config';
+import type { AgentResourceGrantService } from '../agent-resource-grant.service';
 
 const agentId = 'agent-1';
 const projectId = 'project-1';
@@ -194,6 +195,7 @@ function makeService({ isKnowledgeActive = true } = {}) {
 			agentRepository,
 			transactionRunner,
 			skillRefs,
+			mock<AgentResourceGrantService>(),
 		),
 		agentPolicyService,
 		skillRefs,
@@ -201,6 +203,7 @@ function makeService({ isKnowledgeActive = true } = {}) {
 		publishHistory,
 		makeKnowledgeAvailabilityService({ isKnowledgeActive }),
 		skillVersionTelemetry,
+		mock<AgentResourceGrantService>(),
 	);
 
 	return {

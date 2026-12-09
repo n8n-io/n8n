@@ -1,7 +1,7 @@
 import { Service } from '@n8n/di';
 import {
 	hasGlobalScope,
-	PROJECT_OWNER_ROLE_SLUG,
+	PERSONAL_PROJECT_OWNER_ROLE_SLUGS,
 	type Scope,
 	type WorkflowSharingRole,
 } from '@n8n/permissions';
@@ -72,7 +72,7 @@ export class SharedWorkflowRepository extends BaseRepository<SharedWorkflow> {
 				project: {
 					projectRelations: {
 						userId,
-						role: { slug: PROJECT_OWNER_ROLE_SLUG },
+						role: { slug: In([...PERSONAL_PROJECT_OWNER_ROLE_SLUGS]) },
 					},
 				},
 			},
@@ -88,7 +88,7 @@ export class SharedWorkflowRepository extends BaseRepository<SharedWorkflow> {
 				project: {
 					projectRelations: {
 						userId,
-						role: { slug: PROJECT_OWNER_ROLE_SLUG },
+						role: { slug: In([...PERSONAL_PROJECT_OWNER_ROLE_SLUGS]) },
 					},
 				},
 			},
@@ -169,6 +169,16 @@ export class SharedWorkflowRepository extends BaseRepository<SharedWorkflow> {
 		return rows.map(({ workflowId }) => workflowId);
 	}
 
+	/** IDs of the workflows shared with the project, not owned by it. */
+	async findSharedWorkflowIdsByProject(projectId: string): Promise<string[]> {
+		const rows = await this.find({
+			select: { workflowId: true },
+			where: { projectId, role: 'workflow:editor' },
+		});
+
+		return rows.map(({ workflowId }) => workflowId);
+	}
+
 	/** Owner project of each workflow, keyed by workflow id. */
 	async findOwnerProjectsByWorkflowIds(workflowIds: string[]): Promise<Map<string, Project>> {
 		const ownerRows: SharedWorkflow[] = [];
@@ -226,7 +236,9 @@ export class SharedWorkflowRepository extends BaseRepository<SharedWorkflow> {
 			},
 			where: {
 				workflowId,
-				project: { projectRelations: { role: { slug: PROJECT_OWNER_ROLE_SLUG }, userId } },
+				project: {
+					projectRelations: { role: { slug: In([...PERSONAL_PROJECT_OWNER_ROLE_SLUGS]) }, userId },
+				},
 			},
 		});
 
@@ -503,7 +515,9 @@ export class SharedWorkflowRepository extends BaseRepository<SharedWorkflow> {
 				.innerJoin(ProjectRelation, 'pr', 'pr.projectId = p.id')
 				.where('sw.role = :ownerRole', { ownerRole: 'workflow:owner' })
 				.andWhere('pr.userId = :subqueryUserId', { subqueryUserId: ownerUserId })
-				.andWhere('pr.role = :projectOwnerRole', { projectOwnerRole: PROJECT_OWNER_ROLE_SLUG });
+				.andWhere('pr.role IN (:...projectOwnerRoles)', {
+					projectOwnerRoles: PERSONAL_PROJECT_OWNER_ROLE_SLUGS,
+				});
 		} else if (onlySharedWithMe) {
 			// Shared with me - workflows shared (as editor) to user's personal project
 			subquery
@@ -511,7 +525,9 @@ export class SharedWorkflowRepository extends BaseRepository<SharedWorkflow> {
 				.innerJoin(ProjectRelation, 'pr', 'pr.projectId = p.id')
 				.where('sw.role = :editorRole', { editorRole: 'workflow:editor' })
 				.andWhere('pr.userId = :subqueryUserId', { subqueryUserId: user.id })
-				.andWhere('pr.role = :projectOwnerRole', { projectOwnerRole: PROJECT_OWNER_ROLE_SLUG });
+				.andWhere('pr.role IN (:...projectOwnerRoles)', {
+					projectOwnerRoles: PERSONAL_PROJECT_OWNER_ROLE_SLUGS,
+				});
 		} else if (!hasGlobalScope(user, globalScopes ?? ['workflow:read'], { mode: 'allOf' })) {
 			// Standard sharing based on roles (global-scope users need no additional filtering)
 			if (!workflowRoles || !projectRoles) {

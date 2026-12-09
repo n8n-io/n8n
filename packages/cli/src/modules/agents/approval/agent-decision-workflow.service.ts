@@ -37,7 +37,9 @@ import { buildApprovalArgs } from '../execution-recorder';
 import { buildApprovalCardPayload } from '../integrations/agent-chat-suspension-cards';
 import { AgentBackgroundJobRepository } from '../repositories/agent-background-job.repository';
 import { buildToolRegistry } from '../tool-registry';
+import { AgentResourceGrantService } from '../agent-resource-grant.service';
 import { executeWorkflow } from '../tools/workflow-tool-factory';
+import { hitlUsageKey } from '../utils/extract-agent-resource-usages';
 import { AgentChannelHitlService } from './agent-channel-hitl.service';
 import { getAgentRuntimeDefinitionHash } from '../utils/agent-config-hash';
 import { APPROVAL_EXPIRED_ERROR, hasApprovalExpired } from './approval-expiry';
@@ -327,6 +329,15 @@ export class AgentDecisionWorkflowService {
 			);
 			if (!workflow || !trigger)
 				throw new UserError('Select a workflow with an Request from agent trigger');
+			// A published run acts as the agent: a decision workflow needs a grant.
+			if (configuration.method === 'workflow' && identity.published) {
+				await Container.get(AgentResourceGrantService).assertGrantedForUsage(
+					identity.agentId,
+					'workflow',
+					[workflow.id],
+					hitlUsageKey(configuration.id),
+				);
+			}
 			if (configuration.method === 'workflow' && workflow.id === caller?.workflowId)
 				throw new UserError('A decision workflow cannot call itself');
 			const scope = decodeAgentSandboxHostMetadata(ctx.persistence.hostMetadata);

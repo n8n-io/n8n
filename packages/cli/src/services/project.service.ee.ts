@@ -37,7 +37,7 @@ import {
 	type ProjectRole,
 	AssignableProjectRole,
 	IMPLICIT_TEAM_PROJECT_MEMBER_ROLE_SLUGS,
-	PROJECT_OWNER_ROLE_SLUG,
+	isPersonalProjectOwnerRole,
 	isAssignableProjectRoleSlug,
 } from '@n8n/permissions';
 import type { EntityManager } from '@n8n/typeorm';
@@ -841,7 +841,7 @@ export class ProjectService {
 			'project',
 		);
 
-		if (relations.some((r) => r.role === PROJECT_OWNER_ROLE_SLUG)) {
+		if (relations.some((r) => isPersonalProjectOwnerRole(r.role))) {
 			throw new ForbiddenError("Can't add a personalOwner to a team project.");
 		}
 
@@ -991,7 +991,7 @@ export class ProjectService {
 
 	private isUserProjectOwner(project: Project, userId: string) {
 		return project.projectRelations.some(
-			(pr) => pr.userId === userId && pr.role.slug === PROJECT_OWNER_ROLE_SLUG,
+			(pr) => pr.userId === userId && isPersonalProjectOwnerRole(pr.role.slug),
 		);
 	}
 
@@ -1021,7 +1021,7 @@ export class ProjectService {
 		userId: string,
 		role: AssignableProjectRole,
 	) {
-		if (role === PROJECT_OWNER_ROLE_SLUG) {
+		if (isPersonalProjectOwnerRole(role)) {
 			throw new ForbiddenError('Personal owner cannot be added to a team project.');
 		}
 

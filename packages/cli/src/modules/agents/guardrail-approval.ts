@@ -17,7 +17,9 @@ import { CallableWorkflowLoader } from '@/workflows/callable/callable-workflow-l
 import { isRecord } from '@n8n/utils/is-record';
 
 import { buildApprovalArgs } from './execution-recorder';
+import { AgentResourceGrantService } from './agent-resource-grant.service';
 import { executeWorkflow } from './tools/workflow-tool-factory';
+import { hitlUsageKey } from './utils/extract-agent-resource-usages';
 
 /** Per-run identity the `approval` response routes flagged content with. */
 export interface ToolGuardrailApprovalContext {
@@ -160,6 +162,19 @@ export class ToolGuardrailApprovalService {
 				},
 			);
 			return notRouted('workflow_unavailable');
+		}
+		// A published run acts as the agent: the approval workflow needs a grant.
+		if (context.published) {
+			try {
+				await Container.get(AgentResourceGrantService).assertGrantedForUsage(
+					context.agentId,
+					'workflow',
+					[workflow.id],
+					hitlUsageKey(configuration.id),
+				);
+			} catch {
+				return notRouted('workflow_unavailable');
+			}
 		}
 		const trigger = workflow.nodes.find(
 			(node: INode) => node.type === AGENT_DECISION_TRIGGER_NODE_TYPE && !node.disabled,

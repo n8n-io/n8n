@@ -8,15 +8,20 @@ import {
 	AuthIdentity,
 	Project,
 	ProjectRelation,
+	ProjectRepository,
 	ServiceAccountDetails,
 	SharedWorkflow,
 	User,
 	WorkflowEntity,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { UserError } from '@n8n/errors';
+import type { Scope } from '@n8n/permissions';
 import { DataSource, EntityManager } from '@n8n/typeorm';
 
+import { userHasScopes } from '@/permissions.ee/check-access';
 import { ServiceAccountService } from '@/services/service-account.service';
+import { UserService } from '@/services/user.service';
 
 import { createMember } from '../shared/db/users';
 
@@ -69,7 +74,7 @@ describe('ServiceAccountService', () => {
 	}
 
 	describe('create', () => {
-		it('creates the account, its details and a personal project that it owns', async () => {
+		it('creates the account, its details and a personal project with read-only ownership', async () => {
 			const { serviceAccount, project } = await service.create('Support agent');
 
 			const rows = await rowsOf(serviceAccount.id, project.id);
@@ -84,7 +89,7 @@ describe('ServiceAccountService', () => {
 			});
 			expect(rows.relations).toHaveLength(1);
 			expect(rows.relations[0]).toMatchObject({ projectId: project.id });
-			expect(rows.relations[0].role.slug).toBe('project:personalOwner');
+			expect(rows.relations[0].role.slug).toBe('project:agentOwner');
 		});
 
 		it('saves no row when an insert fails', async () => {
@@ -175,6 +180,24 @@ describe('ServiceAccountService', () => {
 			expect(await manager.existsBy(WorkflowEntity, { id: workflow.id })).toBe(false);
 		});
 
+		it('gives the agent account its read-only role back when the deletion fails', async () => {
+			const person = await createMember();
+			const { serviceAccount } = await service.create('Support agent');
+			vi.spyOn(Container.get(UserService), 'deleteServiceAccount').mockRejectedValue(
+				new Error('Delete failed'),
+			);
+
+			await expect(
+				service.remove(serviceAccount.id, person, undefined, {}, noAgent),
+			).rejects.toThrow('Delete failed');
+
+			const [relation] = await manager.find(ProjectRelation, {
+				where: { userId: serviceAccount.id },
+				relations: { role: true },
+			});
+			expect(relation.role.slug).toBe('project:agentOwner');
+		});
+
 		it('does nothing for the id of a person', async () => {
 			const person = await createMember();
 			const actor = await createMember();
@@ -185,6 +208,78 @@ describe('ServiceAccountService', () => {
 			expect(await manager.existsBy(Project, { type: 'personal', creatorId: person.id })).toBe(
 				true,
 			);
+		});
+	});
+
+	describe('personal project access', () => {
+		const writeScopes: Scope[] = ['workflow:create', 'credential:create'];
+		const readScopes: Scope[] = ['workflow:read', 'workflow:list', 'credential:list'];
+
+		async function createAgentAccount() {
+			const { serviceAccount, project } = await service.create('Support agent');
+			const account = await manager.findOneOrFail(User, {
+				where: { id: serviceAccount.id },
+				relations: { role: { scopes: true } },
+			});
+			return { account, project };
+		}
+
+		const hasScopesInProject = async (account: User, projectId: string, scopes: Scope[]) =>
+			await userHasScopes(account, scopes, false, { projectId });
+
+		it('lets a new agent account only read and list in its personal project', async () => {
+			const { account, project } = await createAgentAccount();
+
+			expect(await hasScopesInProject(account, project.id, readScopes)).toBe(true);
+			for (const scope of writeScopes) {
+				expect(await hasScopesInProject(account, project.id, [scope])).toBe(false);
+			}
+			expect(await service.hasPersonalProjectFullAccess(account.id)).toBe(false);
+		});
+
+		it('still finds the personal project of the agent account', async () => {
+			const { account, project } = await createAgentAccount();
+
+			const found = await Container.get(ProjectRepository).getPersonalProjectForUser(account.id);
+
+			expect(found?.id).toBe(project.id);
+		});
+
+		it('gives full ownership on opt-in and takes it away on opt-out', async () => {
+			const { account, project } = await createAgentAccount();
+
+			await service.setPersonalProjectFullAccess(account.id, true);
+
+			expect(await service.hasPersonalProjectFullAccess(account.id)).toBe(true);
+			expect(await hasScopesInProject(account, project.id, writeScopes)).toBe(true);
+			const [relation] = await manager.find(ProjectRelation, {
+				where: { userId: account.id },
+				relations: { role: true },
+			});
+			expect(relation.role.slug).toBe('project:personalOwner');
+
+			await service.setPersonalProjectFullAccess(account.id, false);
+
+			expect(await service.hasPersonalProjectFullAccess(account.id)).toBe(false);
+			for (const scope of writeScopes) {
+				expect(await hasScopesInProject(account, project.id, [scope])).toBe(false);
+			}
+			expect(await hasScopesInProject(account, project.id, readScopes)).toBe(true);
+		});
+
+		it('refuses to change the access of a person', async () => {
+			const person = await createMember();
+			const personalProject = await getPersonalProject(person);
+
+			await expect(service.setPersonalProjectFullAccess(person.id, false)).rejects.toThrow(
+				UserError,
+			);
+
+			const [relation] = await manager.find(ProjectRelation, {
+				where: { userId: person.id, projectId: personalProject.id },
+				relations: { role: true },
+			});
+			expect(relation.role.slug).toBe('project:personalOwner');
 		});
 	});
 });
