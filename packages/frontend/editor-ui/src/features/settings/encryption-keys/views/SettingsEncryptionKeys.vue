@@ -290,7 +290,7 @@ onMounted(async () => {
 					<N8nIconButton
 						icon="funnel"
 						variant="outline"
-						size="xlarge"
+						size="large"
 						data-testid="encryption-keys-filter-button"
 						:title="i18n.baseText('settings.encryptionKeys.filter.title')"
 					/>
@@ -318,7 +318,7 @@ onMounted(async () => {
 
 			<N8nButton
 				variant="solid"
-				size="xlarge"
+				size="large"
 				:loading="store.isRotating"
 				data-testid="encryption-keys-rotate-button"
 				@click="openRotateConfirm"
