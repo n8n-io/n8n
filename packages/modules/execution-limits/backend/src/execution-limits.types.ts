@@ -4,6 +4,7 @@ import type {
 	ExecutionLimitSettings,
 	ResolvedProjectLimit,
 } from '@n8n/api-types';
+import type { PublicApiCaller } from '@n8n/backend-services';
 
 import type { ExecutionLimitPolicyScope } from './execution-limit-policy-scope-assignment.entity';
 import type { ExecutionUsage } from './execution-usage';
@@ -82,9 +83,7 @@ export type RecordedExecutionLimitChange = ExecutionLimitChange & {
 	loginId?: string;
 };
 
-export type LimitWritePublicApi = 'editor_ui' | 'n8n_node' | 'n8n_cli' | 'other' | false;
-
-export type LimitWriteActor = { userId: string; loginId?: string; publicApi: LimitWritePublicApi };
+export type LimitWriteActor = { userId: string; loginId?: string; publicApi: PublicApiCaller };
 
 export type SystemWriteOrigin = { userId: string | null; loginId?: string };
 

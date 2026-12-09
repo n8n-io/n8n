@@ -270,7 +270,7 @@ export class ExecutionLimitAssignmentService {
 			async (ctx) => {
 				await this.assignmentRepository.removeProjectSpecificLimits([projectId], ctx);
 
-				return { result: undefined, changes: [] };
+				return unaudited(undefined);
 			},
 		);
 
@@ -286,7 +286,7 @@ export class ExecutionLimitAssignmentService {
 				await this.assignmentRepository.assignSharedPolicyToProjects(policyId, [projectId], ctx);
 			}
 
-			return { result: undefined, changes: [] };
+			return unaudited(undefined);
 		});
 	}
 

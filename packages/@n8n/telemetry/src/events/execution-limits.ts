@@ -2,12 +2,7 @@ import { EXECUTION_LIMIT_PERIOD_UNITS } from '@n8n/api-types';
 import { z } from 'zod/v4';
 
 import { defineTelemetryEvents } from '../define';
-import { publicApiClientSchema } from '../schemas';
-
-const publicApi = {
-	public_api: z.boolean().describe('Whether the save came through the public API'),
-	public_api_client: publicApiClientSchema.optional(),
-};
+import { publicApiFields } from '../schemas';
 
 export const EXECUTION_LIMITS_TELEMETRY = defineTelemetryEvents({
 	USER_SAVED_EXECUTION_LIMIT_POLICY: {
@@ -36,7 +31,7 @@ export const EXECUTION_LIMITS_TELEMETRY = defineTelemetryEvents({
 				.describe(
 					'The projects that use the policy after the save. Always 0 for a delete, because a used policy cannot be deleted. Null for the instance limit',
 				),
-			...publicApi,
+			...publicApiFields.shape,
 		}),
 	},
 	USER_UPDATED_EXECUTION_LIMIT_POLICY_ASSIGNMENTS: {
@@ -56,7 +51,7 @@ export const EXECUTION_LIMITS_TELEMETRY = defineTelemetryEvents({
 				.number()
 				.nullable()
 				.describe('The project ids in the request. Null when the target is a scope'),
-			...publicApi,
+			...publicApiFields.shape,
 		}),
 	},
 });

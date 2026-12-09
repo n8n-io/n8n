@@ -25,11 +25,6 @@ export type LimitWrite<T> = (
 	settings: ExecutionLimitSettings,
 ) => Promise<LimitWriteResult<T>>;
 
-export type SystemLimitWrite<T> = (
-	ctx: OperationContext,
-	settings: ExecutionLimitSettings,
-) => Promise<Omit<LimitWriteResult<T>, 'report'> & { report?: never }>;
-
 // Policy writes add no audit row on purpose. A follow-up change adds their audit, once the
 // audit table can hold policy changes.
 export function unaudited<T>(result: T, report?: LimitWriteReport): LimitWriteResult<T> {
@@ -61,7 +56,7 @@ export class ExecutionLimitWriter {
 		return result;
 	}
 
-	async commitAsSystem<T>(origin: SystemWriteOrigin, write: SystemLimitWrite<T>): Promise<T> {
+	async commitAsSystem<T>(origin: SystemWriteOrigin, write: LimitWrite<T>): Promise<T> {
 		const { result, announce } = await this.transactionRunner.run(
 			{},
 			async (ctx) => await this.writeIn(ctx, origin, write),
@@ -75,7 +70,7 @@ export class ExecutionLimitWriter {
 	async writeIn<T>(
 		ctx: OperationContext,
 		origin: SystemWriteOrigin,
-		write: SystemLimitWrite<T>,
+		write: LimitWrite<T>,
 	): Promise<{ result: T; announce: () => Promise<void> }> {
 		const { result, recorded } = await this.apply(ctx, origin, write);
 
