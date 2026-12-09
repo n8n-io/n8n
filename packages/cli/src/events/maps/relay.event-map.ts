@@ -7,6 +7,7 @@ import type {
 	BreakingChangeLightReportResult,
 	BreakingChangeVersion,
 	EnvironmentsVersion,
+	InstanceAiApprovalMode,
 	ProjectRelation,
 	PromotionDirection,
 	PromotionEnvironmentScope,
@@ -49,6 +50,10 @@ import type {
 } from '@/modules/n8n-packages/n8n-packages.types';
 import type { ScimOperation, ScimRejectReason } from '@/modules/scim/scim-request.types';
 import type { TokenExchangeFailureReason } from '@/modules/token-exchange/token-exchange.types';
+import type {
+	AssistantApprovalDecider,
+	AssistantApprovalScope,
+} from '@/modules/instance-ai/assistant-audit';
 import type { AdminCredentialSelection as InstanceAiCredentialSelection } from '@/modules/instance-ai/instance-ai-settings.service';
 import type {
 	AuditedActor,
@@ -263,6 +268,7 @@ export type RelayEventMap = ModuleEventMap & {
 		user: UserLike;
 		workflowId: string;
 		publicApi: PublicApiCaller;
+		source?: WorkflowActionSource;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
 	};
@@ -271,6 +277,7 @@ export type RelayEventMap = ModuleEventMap & {
 		user: UserLike;
 		workflowId: string;
 		publicApi: PublicApiCaller;
+		source?: WorkflowActionSource;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
 	};
@@ -376,6 +383,7 @@ export type RelayEventMap = ModuleEventMap & {
 		versionId: string;
 		versionName?: string | null;
 		versionDescription?: string | null;
+		source?: WorkflowActionSource;
 	};
 
 	/** A source-control pull wrote a workflow, which happens outside the save path. */
@@ -1625,6 +1633,7 @@ export type RelayEventMap = ModuleEventMap & {
 					| 'promotions_who_can_promote'
 					| 'promotions_who_can_approve'
 					| 'promotions_who_can_apply'
+					| 'promotions_reviews_enabled'
 					| 'promotions_require_approval'
 					| 'promotions_project_environments';
 				value: PromotionSettings[keyof PromotionSettings];
@@ -1834,6 +1843,21 @@ export type RelayEventMap = ModuleEventMap & {
 		loginId?: string;
 	};
 
+	/** A new project link. A repeated link sends nothing. */
+	'promotion-environment-project-linked': {
+		user: UserLike;
+		environmentId: string;
+		environmentName: string;
+		direction: PromotionDirection;
+		projectId: string;
+		/** The instance Promote environment that the project was removed from. Set with `commitSha`. */
+		instanceEnvironmentId?: string;
+		/** The pushed commit that removed the project. Absent when there was nothing to remove. */
+		commitSha?: string;
+		/** Login of the service account that acted. Absent for people and outside a request. */
+		loginId?: string;
+	};
+
 	'promotion-environment-connected': {
 		user: UserLike;
 		environmentId: string;
@@ -1958,7 +1982,7 @@ export type RelayEventMap = ModuleEventMap & {
 
 	// #region Instance AI
 
-	'instance-ai-settings-updated': {
+	'assistant-settings-updated': {
 		mcpSettingsChanged: boolean;
 		/** Instance credential assignments before and after the save; absent when the update carried none (e.g. multi-main reload). Ids and model names only, never credential data. */
 		credentialSelections?: {
@@ -1973,14 +1997,82 @@ export type RelayEventMap = ModuleEventMap & {
 		};
 	};
 
-	'instance-ai-mcp-registry-connection-created': {
-		userId: string;
-		serverSlug: string;
+	/** An admin saved Assistant admin settings and a value changed. Emitted after the save commits. */
+	'assistant-admin-settings-saved': {
+		user: UserLike;
+		/** The settings that changed. Credential ids only, never credential data. */
+		settingsChanged: Record<string, { from: JsonValue; to: JsonValue }>;
+		/** Connections whose credential data the save replaced. A key rotation keeps the credential id, so `settingsChanged` cannot show it. */
+		connectionsUpdated: ('model' | 'sandbox' | 'search')[];
 	};
 
-	'instance-ai-mcp-registry-connection-deleted': {
-		userId: string;
+	/** A user changed their own approval mode for the Assistant. */
+	'assistant-approval-mode-updated': {
+		user: UserLike;
+		from: InstanceAiApprovalMode;
+		to: InstanceAiApprovalMode;
+	};
+
+	/** A user answered an approval card, or Auto mode approved an action without a card. */
+	'assistant-approval-decided': {
+		/** The user who answered the card, or whose run Auto mode approved the action for. */
+		user: UserLike;
+		threadId: string;
+		runId?: string;
+		projectId?: string | null;
+		/** Absent when the card does not name its tool, as for some sub-agent cards. */
+		toolName?: string;
+		approved: boolean;
+		scope: AssistantApprovalScope;
+		/** The answer of a domain-access or resource-access card, e.g. `allow_domain`. */
+		decision?: string;
+		decidedBy: AssistantApprovalDecider;
+	};
+
+	'assistant-thread-created': {
+		user: UserLike;
+		threadId: string;
+		projectId: string;
+	};
+
+	/** A user deleted a thread. Account cleanup does not emit it. */
+	'assistant-thread-deleted': {
+		user: UserLike;
+		threadId: string;
+		projectId?: string | null;
+	};
+
+	/** A user sent a message to the Assistant. The event never carries the message text. */
+	'assistant-message-sent': {
+		user: UserLike;
+		threadId: string;
+		runId?: string;
+		projectId: string | null;
+	};
+
+	'assistant-mcp-connection-created': {
+		user: UserLike;
+		connectionId: string;
 		serverSlug: string;
+		credentialId: string;
+	};
+
+	'assistant-mcp-connection-deleted': {
+		user: UserLike;
+		connectionId: string;
+		serverSlug: string;
+		credentialId: string;
+	};
+
+	/** A user changed the credential or the tool permissions of an MCP connection. Not emitted when nothing changed. */
+	'assistant-mcp-connection-updated': {
+		user: UserLike;
+		connectionId: string;
+		serverSlug: string;
+		/** The credential of the connection after the update. */
+		credentialId: string;
+		/** `credentialId` and `toolPermissions`, when they changed. */
+		settingsChanged: Record<string, { from: JsonValue; to: JsonValue }>;
 	};
 
 	/** A self-healing result closed because one of its workflows changed. Emitted after commit. */

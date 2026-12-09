@@ -8,7 +8,8 @@ import ProjectHeader from './ProjectHeader.vue';
 import { useProjectsStore } from '../projects.store';
 import type { Project, ProjectListItem } from '../projects.types';
 import { ProjectTypes } from '../projects.types';
-import { EnterpriseEditionFeature, VIEWS } from '@/app/constants';
+import { EnterpriseEditionFeature } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	PERSONAL_SELF_HEALING_VIEW,
 	PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
@@ -799,6 +800,68 @@ describe('ProjectHeader', () => {
 			const actionsContainer = getByTestId('add-resource-actions');
 			expect(actionsContainer).toBeInTheDocument();
 			expect(actionsContainer.children).toHaveLength(1);
+		});
+
+		// Regression test for AGENT-1825
+		it('should place Create agent first in the dropdown when Create workflow is the primary action', () => {
+			settingsStore.isAgentsEnabled = true;
+			settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.Variables] = true;
+			settingsStore.isDataTableFeatureEnabled = true;
+			const project = createTestProject({
+				scopes: [
+					'workflow:create',
+					'agent:create',
+					'credential:create',
+					'projectVariable:create',
+					'dataTable:create',
+				],
+			});
+			projectsStore.currentProject = project;
+			projectsStore.myProjects = [project] as unknown as ProjectListItem[];
+
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('add-resource-workflow')).toBeInTheDocument();
+			const menuTestIds = Array.from(getByTestId('add-resource-actions').children).map((el) =>
+				el.getAttribute('data-test-id'),
+			);
+			expect(menuTestIds).toEqual([
+				'menu-agent',
+				'menu-credential',
+				'menu-variable',
+				'menu-dataTable',
+			]);
+		});
+
+		// Regression test for AGENT-1825
+		it('should place Create agent directly after Create workflow in the dropdown when another action is primary', () => {
+			settingsStore.isAgentsEnabled = true;
+			settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.Variables] = true;
+			settingsStore.isDataTableFeatureEnabled = true;
+			const project = createTestProject({
+				scopes: [
+					'workflow:create',
+					'agent:create',
+					'credential:create',
+					'projectVariable:create',
+					'dataTable:create',
+				],
+			});
+			projectsStore.currentProject = project;
+			projectsStore.myProjects = [project] as unknown as ProjectListItem[];
+
+			const { getByTestId } = renderComponent({ props: { mainButton: 'credential' } });
+
+			expect(getByTestId('add-resource-credential')).toBeInTheDocument();
+			const menuTestIds = Array.from(getByTestId('add-resource-actions').children).map((el) =>
+				el.getAttribute('data-test-id'),
+			);
+			expect(menuTestIds).toEqual([
+				'menu-workflow',
+				'menu-agent',
+				'menu-variable',
+				'menu-dataTable',
+			]);
 		});
 	});
 

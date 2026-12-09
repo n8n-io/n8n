@@ -11,7 +11,8 @@ import { canConfigureSelfHealing, selfHealingLocation } from '../projects.utils'
 import ProjectTabs from './ProjectTabs.vue';
 import ProjectIcon from './ProjectIcon.vue';
 import { getResourcePermissions } from '@n8n/permissions';
-import { EnterpriseEditionFeature, VIEWS } from '@/app/constants';
+import { EnterpriseEditionFeature } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import ProjectCreateResource from './ProjectCreateResource.vue';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -334,6 +335,14 @@ const menu = computed(() => {
 		});
 	}
 
+	if (settingsStore.isAgentsEnabled && selectedMainButtonType.value !== ACTION_TYPES.AGENT) {
+		items.push({
+			value: ACTION_TYPES.AGENT,
+			label: i18n.baseText('projects.header.create.agent'),
+			disabled: createAgentButton.value.disabled,
+		});
+	}
+
 	// Add credential to menu if it's not the main button
 	if (selectedMainButtonType.value !== ACTION_TYPES.CREDENTIAL) {
 		items.push({
@@ -379,14 +388,6 @@ const menu = computed(() => {
 			disabled:
 				sourceControlStore.preferences.branchReadOnly ||
 				!getResourcePermissions(homeProject.value?.scopes)?.dataTable?.create,
-		});
-	}
-
-	if (settingsStore.isAgentsEnabled && selectedMainButtonType.value !== ACTION_TYPES.AGENT) {
-		items.push({
-			value: ACTION_TYPES.AGENT,
-			label: i18n.baseText('projects.header.create.agent'),
-			disabled: createAgentButton.value.disabled,
 		});
 	}
 

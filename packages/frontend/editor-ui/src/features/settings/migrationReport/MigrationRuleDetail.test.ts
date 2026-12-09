@@ -171,15 +171,15 @@ describe('MigrationRuleDetail', () => {
 			global: {
 				stubs: {
 					// Render the split button's menu items as plain buttons.
-					N8nActionToggle: {
-						props: ['actions', 'disabled'],
-						emits: ['action'],
+					ActionDropdown: {
+						props: ['items', 'disabled'],
+						emits: ['select'],
 						template: `<div><button
-							v-for="action in actions"
-							:key="action.value"
-							:data-test-id="'migration-bulk-action-' + action.value"
+							v-for="action in items"
+							:key="action.id"
+							:data-test-id="'migration-bulk-action-' + action.id"
 							:disabled="disabled || action.disabled"
-							@click="$emit('action', action.value)"
+							@click="$emit('select', action.id)"
 						>{{ action.label }}</button></div>`,
 					},
 					// Render the archive dialog inline so it is queryable without the portal.

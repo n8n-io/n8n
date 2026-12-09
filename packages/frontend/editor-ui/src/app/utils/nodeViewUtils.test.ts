@@ -36,7 +36,8 @@ import type { GraphNode } from '@vue-flow/core';
 import { v4 as uuid } from 'uuid';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
-import { MAIN_HEADER_TABS, VIEWS } from '@/app/constants';
+import { MAIN_HEADER_TABS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { RouteLocation } from 'vue-router';
 
 describe('getGenericHints', () => {

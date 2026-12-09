@@ -31,7 +31,7 @@ export const AppsModule = defineFrontendModule({
 	id: 'apps',
 	name: 'Apps',
 	description: 'Build and manage apps that use n8n as their backend',
-	icon: 'layout-template',
+	icon: 'app-window',
 	routes: [
 		{
 			name: APPS_LIST_VIEW,

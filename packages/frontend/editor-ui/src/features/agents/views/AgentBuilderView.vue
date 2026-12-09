@@ -138,6 +138,7 @@ import {
 	agentsEventBus,
 	type AgentUpdatedEvent,
 	type AgentCredentialHelpRequest,
+	type AgentWorkflowPublishHelpRequest,
 } from '../agents.eventBus';
 import { AGENTS_MODALS } from '../modals';
 import {
@@ -202,7 +203,10 @@ import { useMcp, useMCPStore } from '@n8n/frontend-module-mcp';
 import { useAgentCollaborationStore } from '../stores/agentCollaboration.store';
 import { useActivityDetection } from '@/app/composables/useActivityDetection';
 import { buildAgentChangeRequestPrompt } from '../utils/agent-change-request';
-import { buildAgentFixWithAssistantPrompt } from '../utils/fix-with-assistant';
+import {
+	buildAgentFixWithAssistantPrompt,
+	buildPublishWorkflowPrompt,
+} from '../utils/fix-with-assistant';
 import { useFixWithAssistantCalloutDismissal } from '../composables/useFixWithAssistantCalloutDismissal';
 import {
 	increasedBudgetConfig,
@@ -557,7 +561,7 @@ const aiPanelRef = useTemplateRef<InstanceType<typeof InstanceAiChatPanel>>('aiP
 // to land yet. Queue it and apply it once the panel actually mounts — closing
 // the preview navigates back to the builder, which renders the panel.
 const queuedAiHandoff = ref<{
-	context: InstanceAiHandoffContext;
+	context?: InstanceAiHandoffContext;
 	initialDraft?: PendingComposerDraft;
 	onAccepted?: () => void;
 	resolve: (accepted: boolean) => void;
@@ -567,18 +571,30 @@ function cancelQueuedAiHandoff() {
 	queuedAiHandoff.value = null;
 	queued?.resolve(false);
 }
+function applyAssistantPanelRequest(
+	panel: InstanceType<typeof InstanceAiChatPanel>,
+	context: InstanceAiHandoffContext | undefined,
+	initialDraft?: PendingComposerDraft,
+): boolean {
+	if (context) return panel.handoff(context, initialDraft);
+	if (!initialDraft) return false;
+	return panel.setPrefill(initialDraft, { preserveDirty: true });
+}
 watch([projectId, agentId], cancelQueuedAiHandoff);
 watch(aiPanelRef, (panel) => {
 	if (!panel || !queuedAiHandoff.value) return;
 	const { context, initialDraft, onAccepted, resolve } = queuedAiHandoff.value;
 	queuedAiHandoff.value = null;
-	const handed = panel.handoff(context, initialDraft);
-	if (handed) onAccepted?.();
+	const handed = applyAssistantPanelRequest(panel, context, initialDraft);
+	if (handed) {
+		showConfiguration.value = false;
+		onAccepted?.();
+	}
 	resolve(handed);
 });
 
 async function handoffToAssistantPanel(
-	context: InstanceAiHandoffContext,
+	context: InstanceAiHandoffContext | undefined,
 	initialDraft?: PendingComposerDraft,
 	onAccepted?: () => void,
 ): Promise<boolean> {
@@ -590,7 +606,7 @@ async function handoffToAssistantPanel(
 	if (disposed || agentId.value !== targetAgentId || projectId.value !== targetProjectId)
 		return false;
 	if (aiPanelRef.value) {
-		if (!aiPanelRef.value.handoff(context, initialDraft)) return false;
+		if (!applyAssistantPanelRequest(aiPanelRef.value, context, initialDraft)) return false;
 		showConfiguration.value = false;
 		onAccepted?.();
 		if (isPreviewActive.value) closePreviewDock();
@@ -602,6 +618,12 @@ async function handoffToAssistantPanel(
 		});
 	}
 	return true;
+}
+
+function closeAgentModals() {
+	for (const { key } of AGENTS_MODALS) {
+		if (uiStore.modalsById[key]?.open) uiStore.closeModal(key);
+	}
 }
 
 function onCredentialHelpRequested(request: AgentCredentialHelpRequest) {
@@ -619,15 +641,35 @@ function onCredentialHelpRequested(request: AgentCredentialHelpRequest) {
 				text: buildInstanceAiCredentialQuestion(request.credential),
 				prefillType: 'handoff_credential_setup',
 			},
-			() => {
-				for (const { key } of AGENTS_MODALS) {
-					if (uiStore.modalsById[key]?.open) uiStore.closeModal(key);
-				}
-			},
+			closeAgentModals,
 		);
 	};
 }
 agentsEventBus.on('credentialHelpRequested', onCredentialHelpRequested);
+
+function onWorkflowPublishHelpRequested(request: AgentWorkflowPublishHelpRequest) {
+	if (
+		isArtifactMode.value ||
+		request.projectId !== projectId.value ||
+		request.agentId !== agentId.value
+	) {
+		return;
+	}
+	request.handle = async () => {
+		return await handoffToAssistantPanel(
+			undefined,
+			{
+				text: buildPublishWorkflowPrompt(request.workflow, locale),
+				prefillType: 'handoff_agent_change_request',
+			},
+			() => {
+				request.onAccepted?.();
+				closeAgentModals();
+			},
+		);
+	};
+}
+agentsEventBus.on('workflowPublishHelpRequested', onWorkflowPublishHelpRequested);
 const savedAiPanelWidth = useStorage<number | null>('N8N_AGENT_AI_PANEL_WIDTH', null, undefined, {
 	serializer: StorageSerializers.number,
 	writeDefaults: false,
@@ -3354,6 +3396,7 @@ onBeforeUnmount(async () => {
 	latestSessionsFetchRequestId++;
 	agentsEventBus.off('agentUpdated', onExternalAgentUpdated);
 	agentsEventBus.off('credentialHelpRequested', onCredentialHelpRequested);
+	agentsEventBus.off('workflowPublishHelpRequested', onWorkflowPublishHelpRequested);
 	removeAgentUpdateListener();
 	pushConnectionStore.pushDisconnect();
 	clearTimeout(externalRefreshTimer);

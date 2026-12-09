@@ -18,8 +18,9 @@ import { remapPath, type ContainerMove } from './branch-placement';
  * TEMPORARY bridge: import still inventories a directory package from
  * `manifest.json`. Apply writes that file after overlay.
  *
- * To drop this step: delete this file, its test, and the call in
- * `applySelection`.
+ * To drop this step: delete this file, its test, the call in
+ * `applySelection`, and the call of `rewriteImportManifestAfterRemoval` in
+ * `removeProjectFolder`.
  */
 
 const SNAPSHOT_FILES = {
@@ -124,6 +125,19 @@ export async function writeImportManifest(options: {
 	const manifest = packageManifestSchema.parse(written);
 
 	await fs.writeFile(path.join(exportFolder, MANIFEST_FILE), JSON.stringify(manifest, null, '\t'));
+}
+
+/** Writes the inventory again after a removal. A manifest that n8n cannot read stays as it is. */
+export async function rewriteImportManifestAfterRemoval(
+	exportFolder: string,
+	sourceId: string,
+): Promise<void> {
+	if (!(await readLeftoverManifest(exportFolder))) return;
+	await writeImportManifest({
+		exportFolder,
+		staging: { packageFormatVersion: '1', sourceN8nVersion: getN8nVersion(), sourceId },
+		sourceId,
+	});
 }
 
 async function walkSnapshotCollections(
