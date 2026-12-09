@@ -419,6 +419,22 @@ describe('classifyNodesForSimulation', () => {
 			source: 'deterministic',
 		});
 	});
+
+	it('classifies the MCP Client node as simulate, like its tool variant', async () => {
+		const verdicts = await classify([
+			trigger,
+			{
+				name: 'Call MCP',
+				type: '@n8n/n8n-nodes-langchain.mcpClient',
+				parameters: { endpointUrl: 'https://mcp.example.com/mcp' },
+			},
+		]);
+		expect(verdictOf(verdicts, 'Call MCP')).toMatchObject({
+			verdict: 'simulate',
+			source: 'deterministic',
+		});
+		expect(mockCreateEvalAgent).not.toHaveBeenCalled();
+	});
 });
 
 describe('attached tool classification', () => {

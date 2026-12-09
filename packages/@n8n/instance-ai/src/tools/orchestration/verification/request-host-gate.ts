@@ -10,6 +10,7 @@
  */
 
 import type { InstanceAiPermissionMode } from '@n8n/api-types';
+import { isRecord } from '@n8n/utils/is-record';
 import type { WorkflowJSON } from '@n8n/workflow-sdk';
 import { isTriggerNodeType } from 'n8n-workflow';
 import { nanoid } from 'nanoid';
@@ -35,7 +36,14 @@ const MAX_CARD_URL_LENGTH = 500;
 /** Nodes that keep their request URL in a parameter other than `url`. */
 const URL_PARAMETER_BY_NODE_TYPE = new Map<string, string>([
 	['n8n-nodes-base.graphql', 'endpoint'],
+	['@n8n/n8n-nodes-langchain.mcpClient', 'endpointUrl'],
+	['n8n-nodes-base.rssFeedReadTrigger', 'feedUrl'],
 ]);
+
+/** Polling triggers that read a URL from their parameters. A manual run without trigger input polls it. */
+const URL_POLLING_TRIGGER_TYPES = new Set(['n8n-nodes-base.rssFeedReadTrigger']);
+
+const HTTP_REQUEST_NODE_TYPE = 'n8n-nodes-base.httpRequest';
 
 export const verificationHostGateSuspendSchema = domainGatingSuspendSchema.extend({
 	/**
@@ -88,17 +96,29 @@ export function resolveStaticRequestHost(value: unknown): string | undefined {
 	return url.hostname.length > 0 ? url.hostname : undefined;
 }
 
-function requestUrlParameter(node: WorkflowNode): unknown {
-	const parameters = node.parameters;
-	if (typeof parameters !== 'object' || parameters === null) return undefined;
-	const key = URL_PARAMETER_BY_NODE_TYPE.get(baseNodeType(node.type)) ?? 'url';
-	return (parameters as Record<string, unknown>)[key];
+function nonEmptyString(value: unknown): string | undefined {
+	return typeof value === 'string' && value.trim().length > 0 ? value : undefined;
+}
+
+/** Every URL that the node sends a request to: its request URL, and the proxy of an HTTP Request. */
+function requestUrls(node: WorkflowNode): string[] {
+	if (!isRecord(node.parameters)) return [];
+	const nodeType = baseNodeType(node.type);
+	const url = nonEmptyString(node.parameters[URL_PARAMETER_BY_NODE_TYPE.get(nodeType) ?? 'url']);
+	const options = node.parameters.options;
+	const proxy =
+		nodeType === HTTP_REQUEST_NODE_TYPE && isRecord(options)
+			? nonEmptyString(options.proxy)
+			: undefined;
+	return [url, proxy].filter((value): value is string => value !== undefined);
 }
 
 /**
  * Nodes that send a request when verification runs them for real. Disabled
- * nodes, triggers, simulated nodes and pinned nodes do not run, so they are
- * left out. A Code node that can reach the network is included without a host.
+ * nodes, simulated nodes and pinned nodes do not run, so they are left out.
+ * Triggers are left out too, except a polling trigger that the run starts
+ * without trigger input. A Code node that can reach the network is included
+ * without a host. A node with a proxy is included once for each destination.
  */
 export function collectRequestNodes(args: {
 	workflow: WorkflowJSON;
@@ -106,15 +126,23 @@ export function collectRequestNodes(args: {
 	pinnedNodeNames: ReadonlySet<string>;
 	/** Limits the result to these node names when set. */
 	scope?: ReadonlySet<string>;
+	/** True when the call gives trigger input, so the run pins the trigger instead of polling it. */
+	hasTriggerInput?: boolean;
 }): RequestNode[] {
-	const { workflow, plan, pinnedNodeNames, scope } = args;
+	const { workflow, plan, pinnedNodeNames, scope, hasTriggerInput = false } = args;
 	const simulated = new Set(
 		plan.filter((verdict) => verdict.verdict === 'simulate').map((verdict) => verdict.nodeName),
 	);
 	const nodes: RequestNode[] = [];
 	for (const node of workflow.nodes ?? []) {
 		const nodeName = node.name;
-		if (!nodeName || node.disabled || isTriggerNodeType(node.type)) continue;
+		if (!nodeName || node.disabled) continue;
+		if (
+			isTriggerNodeType(node.type) &&
+			(hasTriggerInput || !URL_POLLING_TRIGGER_TYPES.has(node.type))
+		) {
+			continue;
+		}
 		if (scope && !scope.has(nodeName)) continue;
 		if (simulated.has(nodeName) || pinnedNodeNames.has(nodeName)) continue;
 		if (itemsForNode(workflow.pinData, nodeName) !== undefined) continue;
@@ -123,15 +151,20 @@ export function collectRequestNodes(args: {
 			nodes.push({ nodeName });
 			continue;
 		}
-		const url = requestUrlParameter(node);
-		if (typeof url !== 'string' || url.trim().length === 0) continue;
-		nodes.push({ nodeName, url, host: resolveStaticRequestHost(url) });
+		for (const url of requestUrls(node)) {
+			nodes.push({ nodeName, url, host: resolveStaticRequestHost(url) });
+		}
 	}
 	return nodes;
 }
 
 export type RequestHostGateResult =
-	| { kind: 'suspend'; payload: VerificationHostGateSuspendPayload }
+	| {
+			kind: 'suspend';
+			payload: VerificationHostGateSuspendPayload;
+			/** Nodes that are simulated whatever the user answers. */
+			simulatedNodes: Array<{ nodeName: string; reason: string }>;
+	  }
 	| { kind: 'ready'; simulatedNodes: Array<{ nodeName: string; reason: string }> };
 
 export async function gateRequestHosts(args: {
@@ -194,6 +227,7 @@ export async function gateRequestHosts(args: {
 		return {
 			kind: 'suspend',
 			payload: buildHostCard(pending, { approved: [...approved], denied: [...denied] }),
+			simulatedNodes,
 		};
 	}
 

@@ -150,6 +150,79 @@ describe('collectRequestNodes', () => {
 
 		expect(nodes.map((node) => node.nodeName)).toEqual(['Runs']);
 	});
+
+	it('lists the proxy of an HTTP Request as a second destination', () => {
+		const workflow = workflowWith([
+			{
+				name: 'Fetch',
+				type: 'n8n-nodes-base.httpRequest',
+				parameters: {
+					url: 'https://api.example.com/a',
+					options: { proxy: 'http://proxy.example.net:3128' },
+				},
+			},
+			{
+				name: 'Dynamic Proxy',
+				type: 'n8n-nodes-base.httpRequest',
+				parameters: { url: 'https://api.example.com/b', options: { proxy: '={{ $json.proxy }}' } },
+			},
+		]);
+
+		const nodes = collectRequestNodes({
+			workflow,
+			plan: [verdict('Fetch'), verdict('Dynamic Proxy')],
+			pinnedNodeNames: new Set(),
+		});
+
+		expect(nodes).toEqual([
+			{ nodeName: 'Fetch', url: 'https://api.example.com/a', host: 'api.example.com' },
+			{ nodeName: 'Fetch', url: 'http://proxy.example.net:3128', host: 'proxy.example.net' },
+			{ nodeName: 'Dynamic Proxy', url: 'https://api.example.com/b', host: 'api.example.com' },
+			{ nodeName: 'Dynamic Proxy', url: '={{ $json.proxy }}', host: undefined },
+		]);
+	});
+
+	it('lists the server of an MCP Client node', () => {
+		const workflow = workflowWith([
+			{
+				name: 'Call MCP',
+				type: '@n8n/n8n-nodes-langchain.mcpClient',
+				parameters: { endpointUrl: 'https://mcp.example.com/mcp' },
+			},
+		]);
+
+		const nodes = collectRequestNodes({
+			workflow,
+			plan: [verdict('Call MCP')],
+			pinnedNodeNames: new Set(),
+		});
+
+		expect(nodes).toEqual([
+			{ nodeName: 'Call MCP', url: 'https://mcp.example.com/mcp', host: 'mcp.example.com' },
+		]);
+	});
+
+	it('lists a polling URL trigger only when the run polls it', () => {
+		const workflow = workflowWith([
+			{
+				name: 'Feed',
+				type: 'n8n-nodes-base.rssFeedReadTrigger',
+				parameters: { feedUrl: 'https://feeds.example.com/rss' },
+			},
+			{
+				name: 'Webhook',
+				type: 'n8n-nodes-base.webhook',
+				parameters: { path: 'hook' },
+			},
+		]);
+		const args = { workflow, plan: [], pinnedNodeNames: new Set<string>() };
+
+		expect(collectRequestNodes(args)).toEqual([
+			{ nodeName: 'Feed', url: 'https://feeds.example.com/rss', host: 'feeds.example.com' },
+		]);
+		expect(collectRequestNodes({ ...args, hasTriggerInput: true })).toEqual([]);
+		expect(collectRequestNodes({ ...args, pinnedNodeNames: new Set(['Feed']) })).toEqual([]);
+	});
 });
 
 describe('gateRequestHosts', () => {
@@ -404,6 +477,19 @@ describe('gateRequestHosts', () => {
 				},
 				verificationHosts: { approved: ['api.example.com'], denied: [] },
 			},
+		});
+	});
+
+	it('returns the nodes that stay simulated with the card', async () => {
+		const result = await gateRequestHosts({
+			requestNodes: [fetchNode, { nodeName: 'Dynamic', url: '={{ $json.url }}' }],
+			tracker: createDomainAccessTracker(),
+			canAsk: true,
+		});
+
+		expect(result).toMatchObject({
+			kind: 'suspend',
+			simulatedNodes: [{ nodeName: 'Dynamic', reason: expect.stringContaining('runtime') }],
 		});
 	});
 

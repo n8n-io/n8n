@@ -107,6 +107,7 @@ const DESTRUCTIVE_NODE_TYPES = new Map<string, string>([
 		'@n8n/n8n-nodes-langchain.toolWorkflow',
 		'Executes another workflow which may have side effects',
 	],
+	['@n8n/n8n-nodes-langchain.mcpClient', 'Calls a remote MCP tool which may have side effects'],
 	['@n8n/n8n-nodes-langchain.mcpClientTool', 'Calls remote MCP tools which may have side effects'],
 	[
 		'@n8n/n8n-nodes-langchain.mcpRegistryClientTool',

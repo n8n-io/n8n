@@ -2664,6 +2664,102 @@ describe('workflow_builder_verify_built_workflow tool — request hosts', () => 
 		expect(run.mock.calls[0][2]).toMatchObject({ verificationPinData: { Fetch: [{}] } });
 	});
 
+	it('checks fixture overrides before it asks for a host', async () => {
+		const { ctx, tool } = setup();
+		const suspend = vi.fn(async (payload: unknown) => await Promise.resolve(payload));
+
+		const result = await executeTool<VerifyBuiltWorkflowOutput>(
+			tool,
+			{ workItemId: 'wi-1', workflowId: 'wf-1', fixtureOverrides: { Fetch: [{ id: 1 }] } },
+			{ suspend },
+		);
+
+		expect(suspend).not.toHaveBeenCalled();
+		expect(result).toMatchObject({
+			success: false,
+			remediation: { reason: 'invalid_fixture_override' },
+		});
+		expect(ctx.domainContext.executionService.run).not.toHaveBeenCalled();
+	});
+
+	describe('with a tool that verification cannot simulate', () => {
+		function setupAgentTool(url: string) {
+			const workflow = agentToolWorkflow(2);
+			workflow.nodes[2] = agentToolNode('Write', 'n8n-nodes-base.httpRequestTool', {
+				parameters: { method: 'GET', url },
+			});
+			const context = makeContext(
+				makeBuildOutcome({
+					nodeSimulationPlan: [executeVerdict('Agent'), executeVerdict('Write')],
+				}),
+				{ executionId: 'exec-1', status: 'success', data: {} },
+			);
+			vi.mocked(context.ctx.domainContext.workflowService!.getAsWorkflowJSON).mockResolvedValue(
+				workflow,
+			);
+			context.ctx.domainContext.domainAccessTracker = createDomainAccessTracker();
+			const tool = createVerifyBuiltWorkflowTool(context.ctx as unknown as OrchestrationContext);
+			return { ...context, tool };
+		}
+
+		it('blocks without a card when the tool host is known only at runtime', async () => {
+			const { ctx, tool } = setupAgentTool('={{ $fromAI("url") }}');
+			const suspend = vi.fn(async (payload: unknown) => await Promise.resolve(payload));
+
+			const result = await executeTool<VerifyBuiltWorkflowOutput>(
+				tool,
+				{ workItemId: 'wi-1', workflowId: 'wf-1' },
+				{ suspend },
+			);
+
+			expect(suspend).not.toHaveBeenCalled();
+			expect(result).toMatchObject({
+				success: false,
+				remediation: { reason: 'request_host_tool_simulation' },
+			});
+			expect(result.error).toContain('request host check simulated these nodes: Write');
+			expect(ctx.domainContext.executionService.run).not.toHaveBeenCalled();
+		});
+
+		it('asks for the tool host and names the host decision when the user denies it', async () => {
+			const { ctx, tool } = setupAgentTool('https://api.example.com/items');
+			const suspend = vi.fn(async (payload: unknown) => await Promise.resolve(payload));
+			const card = await executeTool(tool, { workItemId: 'wi-1', workflowId: 'wf-1' }, { suspend });
+			expect(card).toMatchObject({ domainAccess: { host: 'api.example.com' } });
+
+			const result = await executeTool<VerifyBuiltWorkflowOutput>(
+				tool,
+				{ workItemId: 'wi-1', workflowId: 'wf-1' },
+				{ suspend, resumeData: { approved: false }, suspendPayload: card },
+			);
+
+			expect(result).toMatchObject({
+				success: false,
+				remediation: { reason: 'request_host_tool_simulation' },
+			});
+			expect(result.error).toContain('did not allow requests to api.example.com');
+			expect(ctx.domainContext.executionService.run).not.toHaveBeenCalled();
+		});
+
+		it('runs the tool for real when the user allows its host', async () => {
+			const { ctx, tool } = setupAgentTool('https://api.example.com/items');
+			const suspend = vi.fn(async (payload: unknown) => await Promise.resolve(payload));
+			const card = await executeTool(tool, { workItemId: 'wi-1', workflowId: 'wf-1' }, { suspend });
+
+			await executeTool<VerifyBuiltWorkflowOutput>(
+				tool,
+				{ workItemId: 'wi-1', workflowId: 'wf-1' },
+				{
+					suspend,
+					resumeData: { approved: true, domainAccessAction: 'allow_once' },
+					suspendPayload: card,
+				},
+			);
+
+			expect(ctx.domainContext.executionService.run).toHaveBeenCalledTimes(1);
+		});
+	});
+
 	describe('with several hosts', () => {
 		const twoHostNodes = [
 			...workflowNodes,
