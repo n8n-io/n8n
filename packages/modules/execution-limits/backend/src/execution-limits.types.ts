@@ -76,7 +76,7 @@ export type ExecutionLimitAuditAction =
 /** What the audit keeps of a policy. A `null` name means the limits of a project or the instance. */
 export type ExecutionLimitPolicyValues = ExecutionLimits & { name: string | null };
 
-/** One action on a policy, for one project or one scope, with the values before and after. */
+/** One action on one policy, with the values before and after. */
 export type ExecutionLimitAuditEntry = {
 	policyId: string;
 	projectId: string | null;

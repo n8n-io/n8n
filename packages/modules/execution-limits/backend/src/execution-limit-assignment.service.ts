@@ -162,11 +162,11 @@ export class ExecutionLimitAssignmentService {
 				await this.writer.commit(actor, async (ctx, instance) => {
 					const current = await this.assignmentRepository.findProjectSpecificLimits(projectId, ctx);
 					rejectAboveInstanceLimit(validLimits, instance, current);
-					const before = await this.assignmentRepository.findAssignmentsOfProjects(
-						[projectId],
-						ctx,
-					);
-					const { result: policyId, changes } = await this.auditProjects(
+					const {
+						result: policyId,
+						before,
+						changes,
+					} = await this.auditProjects(
 						[projectId],
 						ctx,
 						async () =>
@@ -357,12 +357,16 @@ export class ExecutionLimitAssignmentService {
 		projectIds: string[],
 		ctx: OperationContext,
 		write: () => Promise<T>,
-	): Promise<{ result: T; changes: ExecutionLimitAuditEntry[] }> {
+	): Promise<{
+		result: T;
+		before: PolicyAssignmentRow[];
+		changes: ExecutionLimitAuditEntry[];
+	}> {
 		const before = await this.assignmentRepository.findAssignmentsOfProjects(projectIds, ctx);
 		const result = await write();
 		const after = await this.assignmentRepository.findAssignmentsOfProjects(projectIds, ctx);
 
-		return { result, changes: diffProjectAssignments(before, after) };
+		return { result, before, changes: diffProjectAssignments(before, after) };
 	}
 
 	private async auditScope<T>(

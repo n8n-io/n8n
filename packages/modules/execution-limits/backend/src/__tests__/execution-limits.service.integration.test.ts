@@ -651,6 +651,23 @@ describe('ExecutionLimitsService', () => {
 				},
 			);
 
+			it('records one assigned row and sends one event when the same policy is assigned to a scope again', async () => {
+				const a = await insertPolicy({ name: 'A', maxExecutions: 10 });
+
+				await assignmentService.assignPolicyToScope(a, 'newProjects', ACTOR);
+				await assignmentService.assignPolicyToScope(a, 'newProjects', ACTOR);
+
+				await expectRowsAndEvents([
+					{
+						...ofScope('newProjects'),
+						action: 'assigned',
+						policyId: a,
+						before: null,
+						after: values('A', 10),
+					},
+				]);
+			});
+
 			it('records unassigned for the removed policy of a scope, and nothing for a scope with no policy', async () => {
 				const a = await insertPolicy({ name: 'A', maxExecutions: 10 });
 				await assignPolicyToScope(a, 'newProjects');
