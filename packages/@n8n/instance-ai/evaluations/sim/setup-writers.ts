@@ -52,10 +52,12 @@ a public test API, a page that a workflow reads. A route is the answer to one re
 /orders/{id}, matches any value. Write one route for each request that the case or the scenario describes, with the
 host and the path that the text gives. When the text gives no path, write the path that such an API usually has. The
 body holds the records that the text describes, with its exact values, in the shape that this kind of API returns. A
-route answers the same on every call. When one path answers differently for different query values (the pages of a
-list), write one route for each answer and give it a "query": an object of the query values, as strings, that the
-request must have. The route with the most matching query values answers. A request with no route gets 404. Never
-write a route for a host of another listed service or of an AI model provider.`;
+route answers the same on every call of one scenario, and a scenario can have routes of its own. When one path
+answers differently for different query values (the pages of a list), write one route for each answer and give it a
+"query": an object of the query values, as strings, that the request must have. The route with the most matching
+query values answers. A request with no route gets 404. Never write a route for a host of another listed service or
+of an AI model provider. The service also refuses the host of a product that the simulation covers with a service of
+its own, listed here or not (error simulated_host_conflict): leave such a host out.`;
 
 /** What one service accepts: an example world and the events it takes. */
 export function serviceMaterial(service: SimService): string {
@@ -157,7 +159,12 @@ const PICK_INSTRUCTIONS = `You get one test case of an AI agent that builds n8n 
 the test scenarios, and sometimes an earlier conversation and the workflows the user already has. You also get the list of SaaS services that a simulation can stand in for. Pick the services of the
 list that the user has an account on in this case: a service the request or a scenario names, or one a workflow must
 call to do what the request asks. Answer with slugs from the list only. A service that is not on the list is left
-out, unless the list has an entry for any other API: that entry then covers a company's own API and a web page.`;
+out.
+
+The list can have the entry "${GENERIC_HTTP}". It is not a product and the user needs no account for it: it stands
+for every API and web page that no other entry covers. Pick it when the request, the earlier conversation or a
+scenario gives the URL or the host of such an API or page (an example host such as api.example.com counts), or
+describes an API or a site of the user's own that a workflow must call.`;
 
 const pickSchema = z.object({ services: z.array(z.string()) });
 
@@ -173,7 +180,7 @@ export async function pickServices(input: {
 		input.services
 			.map((s) => {
 				if (s.slug === GENERIC_HTTP) {
-					return `- ${GENERIC_HTTP} (any API or web page that no other service of this list covers: pick it when the request or a scenario names such a host or URL, or describes an API of the user's own)`;
+					return `- ${GENERIC_HTTP} (any API or web page that no other service of this list covers)`;
 				}
 				const types = s.credentialInfo.flatMap((c) => (c.n8nType ? [c.n8nType] : []));
 				return `- ${s.slug} (hosts: ${s.hosts.join(', ')}${types.length > 0 ? `; n8n credentials: ${types.join(', ')}` : ''})`;
