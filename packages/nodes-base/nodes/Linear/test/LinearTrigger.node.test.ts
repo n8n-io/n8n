@@ -101,6 +101,25 @@ describe('LinearTrigger', () => {
 			expect(staticData.webhookId).toBe('webhook-match');
 		});
 
+		it('should skip webhooks without a team', async () => {
+			httpRequestWithAuthentication.mockResolvedValueOnce(
+				page(
+					'webhooks',
+					[
+						{ id: 'webhook-no-team', url: WEBHOOK_URL, enabled: true, team: null },
+						{ id: 'webhook-match', url: WEBHOOK_URL, enabled: true, team: { id: 'team-60' } },
+					],
+					false,
+					'',
+				),
+			);
+
+			const exists = await node.webhookMethods.default.checkExists.call(context);
+
+			expect(exists).toBe(true);
+			expect(staticData.webhookId).toBe('webhook-match');
+		});
+
 		it('should return false when no webhook matches', async () => {
 			httpRequestWithAuthentication.mockResolvedValueOnce(page('webhooks', [], false, ''));
 
