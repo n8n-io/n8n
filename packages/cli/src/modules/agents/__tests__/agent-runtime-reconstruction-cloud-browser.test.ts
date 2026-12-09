@@ -207,6 +207,67 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 		expect(Container.get(CloudBrowserSessionManager).start).not.toHaveBeenCalled();
 	});
 
+	it('lets the system agent name who pays for a session, with the thread that delegated the run', async () => {
+		const { service } = setup();
+		const systemAgents = new SystemAgentRegistry();
+		const cloudBrowserSessionAttribution = vi.fn(() => ({
+			instanceAiThreadId: 'parent-thread-1',
+			instanceAiTaskId: 'thread-1',
+		}));
+		systemAgents.register(
+			mock<SystemAgentProvider>({ agentId: 'assistant', cloudBrowserSessionAttribution }),
+		);
+		Container.set(SystemAgentRegistry, systemAgents);
+		const sessions = Container.get(CloudBrowserSessionManager);
+		vi.mocked(sessions.start).mockRejectedValue(new Error('stop here'));
+		await service.reconstructFromResolvedSource({
+			config,
+			memoryOwnerAgentId: 'browser-agent',
+			parentAgentIdForDelegation: 'assistant',
+			parentThreadId: 'parent-thread-1',
+			projectId: 'project-1',
+			credentialProvider: mock<CredentialProvider>(),
+			toolDescriptors: {},
+			toolCodeByName: {},
+			skills: {},
+			runtimeProfile: 'sub-agent',
+			runType: 'production',
+			allowBackgroundTasks: false,
+			allowPlanTools: false,
+		});
+		const startTool = builtAgent.tool.mock.calls
+			.flatMap(([tool]) => (Array.isArray(tool) ? tool : [tool]))
+			.find((tool) => (tool as unknown as { name: string }).name === 'browser_start_session') as
+			| agents.BuiltTool
+			| undefined;
+
+		await startTool
+			?.handler?.(
+				{ url: 'https://example.com' },
+				{
+					persistence: { threadId: 'thread-1', resourceId: 'resource-1' },
+					hostContext: { requester: { id: 'user-1' } },
+					approvalContext: {
+						approvedKeys: new Set([JSON.stringify(['cloud-browser-hostname', 'example.com'])]),
+						onDecision: vi.fn(),
+					},
+				},
+			)
+			.catch(() => {});
+
+		expect(cloudBrowserSessionAttribution).toHaveBeenCalledWith({
+			agentId: 'browser-agent',
+			threadId: 'thread-1',
+			parentThreadId: 'parent-thread-1',
+		});
+		expect(sessions.start).toHaveBeenCalledWith(
+			expect.objectContaining({
+				attribution: { instanceAiThreadId: 'parent-thread-1', instanceAiTaskId: 'thread-1' },
+			}),
+			expect.anything(),
+		);
+	});
+
 	it('takes the agent itself as the root of a run that no agent delegated', async () => {
 		const { service, availability } = setup();
 

@@ -20,6 +20,7 @@ import type { IBinaryData } from 'n8n-workflow';
 import type { ImportedSandboxFile } from '../agent-sandbox-files.service';
 import type { AgentTurnRequest } from '../agent-turn-execution.service';
 import type { BackgroundJobReceipt } from '../background/agent-background-job.service';
+import type { CloudBrowserRequestAttribution } from '../cloud-browser/cloud-browser-session-provider';
 import type { AgentBackgroundJob } from '../entities/agent-background-job.entity';
 import type { AgentExecutionThread } from '../entities/agent-execution-thread.entity';
 import type { ToolRegistry } from '../tool-registry';
@@ -508,6 +509,18 @@ export interface SystemAgentProvider<TLease = unknown> {
 	 * run gets no browser tools.
 	 */
 	isCloudBrowserEnabled?(agentId: string): boolean | Promise<boolean>;
+	/**
+	 * Who pays for a cloud browser session that `agentId` opens. `agentId` can be
+	 * this agent or one of its sub-agents. Return `undefined` to bill the agent, as
+	 * for a project agent. An error stops the session from opening.
+	 */
+	cloudBrowserSessionAttribution?(scope: {
+		agentId: string;
+		/** The thread of the run that opens the session. */
+		threadId: string;
+		/** The thread of the turn that delegated the run, when a turn delegated it. */
+		parentThreadId?: string;
+	}): CloudBrowserRequestAttribution | undefined;
 	/**
 	 * Returns the model that a sub-agent of this agent runs on.
 	 *

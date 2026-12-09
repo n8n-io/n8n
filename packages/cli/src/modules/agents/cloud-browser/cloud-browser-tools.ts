@@ -18,7 +18,10 @@ import {
 	type CloudBrowserWindowChange,
 	type CloudBrowserSessionManager,
 } from './cloud-browser-session-manager';
-import type { CloudBrowserSession } from './cloud-browser-session-provider';
+import type {
+	CloudBrowserRequestAttribution,
+	CloudBrowserSession,
+} from './cloud-browser-session-provider';
 import {
 	CLOUD_BROWSER_SESSION_IDLE_TIMEOUT_MS,
 	CLOUD_BROWSER_START_SESSION_TOOL_NAME,
@@ -134,6 +137,7 @@ type HostnameDecision = ApprovalResumePayload & { hostname: string };
 export async function createCloudBrowserTools({
 	sessions,
 	isAvailable,
+	sessionAttribution,
 	agentId,
 	projectId,
 	logger,
@@ -141,12 +145,14 @@ export async function createCloudBrowserTools({
 	sessions: CloudBrowserSessionManager;
 	/** Checked again before each new session: the browser can be turned off while a run lasts. */
 	isAvailable: () => Promise<boolean>;
+	/** Who pays for a browser session of the thread. Without one, the agent pays. */
+	sessionAttribution?: (threadId: string) => CloudBrowserRequestAttribution | undefined;
 	agentId: string;
 	/** The project of the agent. An instance agent has none. */
 	projectId?: string;
 	logger: Logger;
 }): Promise<BuiltTool[]> {
-	const attribution = { agentId, ...(projectId && { projectId }) };
+	const agentAttribution = { agentId, ...(projectId && { projectId }) };
 	const { createBrowserTools } = await import('@n8n/mcp-browser');
 	// Not connected to a browser: only the names, descriptions and schemas are read.
 	const definitions = createBrowserTools({ mode: 'remote' }).tools.filter((tool) =>
@@ -299,6 +305,7 @@ export async function createCloudBrowserTools({
 
 		let session: CloudBrowserSession;
 		try {
+			const attribution = sessionAttribution?.(threadId) ?? agentAttribution;
 			session = await sessions.start({ userId, agentId, threadId, attribution }, { proxyCountry });
 		} catch (error) {
 			// Any other message can contain the connect URL of the session, which holds a signing key.

@@ -438,6 +438,51 @@ describe('createCloudBrowserTools', () => {
 			);
 		});
 
+		it('attributes the session to the payer that the agent names for the thread', async () => {
+			const sessionAttribution = vi.fn(() => ({
+				instanceAiThreadId: 'parent-thread-1',
+				instanceAiTaskId: 'thread-1',
+			}));
+			tools = await createCloudBrowserTools({
+				sessions,
+				isAvailable,
+				sessionAttribution,
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				logger,
+			});
+
+			await callTool('browser_start_session', { url: 'https://example.com' });
+
+			expect(sessionAttribution).toHaveBeenCalledWith('thread-1');
+			expect(sessions.start).toHaveBeenCalledWith(
+				{
+					userId: 'user-1',
+					agentId: 'agent-1',
+					threadId: 'thread-1',
+					attribution: { instanceAiThreadId: 'parent-thread-1', instanceAiTaskId: 'thread-1' },
+				},
+				{ proxyCountry: undefined },
+			);
+		});
+
+		it('opens no session when the payer of the thread cannot be found', async () => {
+			tools = await createCloudBrowserTools({
+				sessions,
+				isAvailable,
+				sessionAttribution: () => {
+					throw new Error('no parent thread');
+				},
+				agentId: 'agent-1',
+				logger,
+			});
+
+			expect(await callTool('browser_start_session', { url: 'https://example.com' })).toEqual(
+				failedWith('Could not open a browser session.'),
+			);
+			expect(sessions.start).not.toHaveBeenCalled();
+		});
+
 		it.each([
 			'data:text/html,hello',
 			'javascript://example.com/%0Aalert(1)',

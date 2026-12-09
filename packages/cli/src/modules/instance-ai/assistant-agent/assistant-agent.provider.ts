@@ -64,6 +64,7 @@ import type {
 	SystemAgentUserStopScope,
 } from '@/modules/agents/system-agents/system-agent.types';
 import { AgentExecutionLiveness } from '@/modules/agents/agent-execution-liveness';
+import type { CloudBrowserRequestAttribution } from '@/modules/agents/cloud-browser/cloud-browser-session-provider';
 import type { AgentExecutionThread } from '@/modules/agents/entities/agent-execution-thread.entity';
 import { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
 import { AiGatewayBrowserUseService } from '@/services/ai-gateway-browser-use.service';
@@ -245,6 +246,24 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			this.settingsService.isCloudBrowserEnabled() &&
 			(await this.postHogClient.getFeatureFlagForInstance(INSTANCE_AI_CLOUD_BROWSER_FLAG)) === true
 		);
+	}
+
+	/**
+	 * A session of the browser sub-agent uses the Assistant credits: the gateway bills the
+	 * Assistant thread, and the job's thread is the task.
+	 */
+	cloudBrowserSessionAttribution({
+		agentId,
+		threadId,
+		parentThreadId,
+	}: {
+		agentId: string;
+		threadId: string;
+		parentThreadId?: string;
+	}): CloudBrowserRequestAttribution | undefined {
+		if (agentId !== ASSISTANT_BROWSER_AGENT_ID) return undefined;
+		if (!parentThreadId) throw new UnexpectedError('A browser job of the Assistant has no thread');
+		return { instanceAiThreadId: parentThreadId, instanceAiTaskId: threadId };
 	}
 
 	/** A sub-agent runs on the main model of the thread's owner, as a turn does. */

@@ -318,6 +318,43 @@ describe('AssistantAgentProvider', () => {
 		});
 	});
 
+	describe('cloudBrowserSessionAttribution', () => {
+		it('bills a session of the browser sub-agent to the Assistant thread, with the job thread as the task', () => {
+			const { provider } = setup();
+
+			expect(
+				provider.cloudBrowserSessionAttribution({
+					agentId: 'assistant-browser',
+					threadId: 'child-thread-1',
+					parentThreadId: 'thread-1',
+				}),
+			).toEqual({ instanceAiThreadId: 'thread-1', instanceAiTaskId: 'child-thread-1' });
+		});
+
+		it('leaves the session of any other agent to the default', () => {
+			const { provider } = setup();
+
+			expect(
+				provider.cloudBrowserSessionAttribution({
+					agentId: 'assistant',
+					threadId: 'thread-1',
+					parentThreadId: 'thread-0',
+				}),
+			).toBeUndefined();
+		});
+
+		it('fails a session of the browser sub-agent that has no Assistant thread', () => {
+			const { provider } = setup();
+
+			expect(() =>
+				provider.cloudBrowserSessionAttribution({
+					agentId: 'assistant-browser',
+					threadId: 'child-thread-1',
+				}),
+			).toThrow(UnexpectedError);
+		});
+	});
+
 	describe('resolveSubAgentModel', () => {
 		it("gives a sub-agent the main model of the thread's owner", async () => {
 			const { provider, turnEnvironment } = setup();
