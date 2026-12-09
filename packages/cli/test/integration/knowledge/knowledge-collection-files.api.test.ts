@@ -95,6 +95,22 @@ describe('knowledge collection file routes', () => {
 		expect(emptyList.body.data).toEqual({ count: 0, totalSizeBytes: 0, data: [] });
 	});
 
+	it('reads the first 1 MB of a longer file, cut at a line break', async () => {
+		const line = `${'x'.repeat(99)}\n`;
+		const uploaded = await upload(editor, 'rows.csv', line.repeat(11_000));
+		expect(uploaded.status).toBe(200);
+		const [file] = uploaded.body.data;
+
+		const response = await server
+			.authAgentFor(viewer)
+			.get(`${filesPath()}/${file.id}/content`)
+			.expect(200);
+
+		expect(response.body.data.truncated).toBe(true);
+		// 10,485 whole lines of 100 bytes fit in 1 MiB (1,048,576 bytes).
+		expect(response.body.data.content).toBe(line.repeat(10_485).slice(0, -1));
+	});
+
 	it('refuses a file name that the collection already has', async () => {
 		expect((await upload(editor, 'guide.txt')).status).toBe(200);
 

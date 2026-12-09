@@ -1,4 +1,8 @@
-import type { AgentFileDto, KnowledgeFileContentDto } from '@n8n/api-types';
+import {
+	KNOWLEDGE_FILE_CONTENT_MAX_BYTES,
+	type AgentFileDto,
+	type KnowledgeFileContentDto,
+} from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
 import { isUniqueConstraintError, type OperationContext } from '@n8n/db';
@@ -209,10 +213,11 @@ export class KnowledgeFileService {
 
 	/** Public because the collection file service reads its files through it. */
 	async readStoredContent(file: KnowledgeFileStorageReference): Promise<KnowledgeFileContentDto> {
-		const stored = await this.fileStore.readAsBuffer({
-			storedAt: file.storedAt,
-			storageKey: file.storageKey,
-		});
+		// One byte above the limit tells the cut whether the file is longer.
+		const stored = await this.fileStore.readHead(
+			{ storedAt: file.storedAt, storageKey: file.storageKey },
+			KNOWLEDGE_FILE_CONTENT_MAX_BYTES + 1,
+		);
 		if (!stored) {
 			throw new UnexpectedError('The stored content of the knowledge file is missing');
 		}

@@ -909,28 +909,30 @@ describe('KnowledgeFileService', () => {
 	describe('readFileContent', () => {
 		it('returns the stored text of a file of the scope', async () => {
 			await fileRepository.save(makeAgentFile({ id: 'file-1', storedAt: 's3' }));
-			fileStore.readAsBuffer.mockResolvedValue(Buffer.from('Check-in starts at 3 pm.'));
+			fileStore.readHead.mockResolvedValue(Buffer.from('Check-in starts at 3 pm.'));
 
 			await expect(service.readFileContent(scope, 'file-1')).resolves.toEqual({
 				content: 'Check-in starts at 3 pm.',
 				truncated: false,
 			});
-			expect(fileStore.readAsBuffer).toHaveBeenCalledWith({
-				storedAt: 's3',
-				storageKey: `agents/${agentId}/knowledge-files/file-1/content`,
-			});
+			// One byte above the limit tells the cut whether the file is longer.
+			expect(fileStore.readHead).toHaveBeenCalledWith(
+				{ storedAt: 's3', storageKey: `agents/${agentId}/knowledge-files/file-1/content` },
+				1_048_577,
+			);
+			expect(fileStore.readAsBuffer).not.toHaveBeenCalled();
 		});
 
 		it('returns null for a file of another agent', async () => {
 			await fileRepository.save(makeAgentFile({ id: 'other-agent-file', agentId: 'agent-2' }));
 
 			await expect(service.readFileContent(scope, 'other-agent-file')).resolves.toBeNull();
-			expect(fileStore.readAsBuffer).not.toHaveBeenCalled();
+			expect(fileStore.readHead).not.toHaveBeenCalled();
 		});
 
 		it('rejects a file whose stored content is missing', async () => {
 			await fileRepository.save(makeAgentFile({ id: 'file-1' }));
-			fileStore.readAsBuffer.mockResolvedValue(null);
+			fileStore.readHead.mockResolvedValue(null);
 
 			await expect(service.readFileContent(scope, 'file-1')).rejects.toThrow(
 				'The stored content of the knowledge file is missing',
