@@ -56,6 +56,7 @@ const fakeUser = { id: 'user-1' } as User;
 type Overrides = {
 	resolveTracingConfig?: InstanceAiSandboxServiceOptions['resolveTracingConfig'];
 	identityScheme?: InstanceAiSandboxServiceOptions['identityScheme'];
+	bundlePublisher?: InstanceAiSandboxServiceOptions['bundlePublisher'];
 	config?: Partial<InstanceAiConfig>;
 	runState?: Partial<InstanceAiSandboxRunState>;
 	backgroundTasks?: Partial<InstanceAiSandboxBackgroundTasks>;
@@ -95,6 +96,7 @@ function createSandboxService(overrides: Overrides = {}) {
 		aiService,
 		resolveTracingConfig: overrides.resolveTracingConfig,
 		identityScheme: overrides.identityScheme,
+		bundlePublisher: overrides.bundlePublisher,
 	};
 	const service = new InstanceAiSandboxService(options);
 	return { service, logger, errorReporter, runState, backgroundTasks, settingsService, aiService };
@@ -1507,6 +1509,67 @@ describe('InstanceAiSandboxService', () => {
 					error: 'service unreachable',
 				}),
 			);
+		});
+	});
+
+	describe('assistant bundle auto-publish hooks', () => {
+		const PUBLISH_TARGET = {
+			serviceUrl: 'https://sandbox.example',
+			apiKey: 'admin-key',
+			n8nVersion: getN8nVersion(),
+		};
+
+		/** Starts an n8n-sandbox sandbox whose create reports `volume` and returns the publisher hooks. */
+		async function startSandbox(volume: object, sandboxSharedVolumeAutoPublish = true) {
+			const bundlePublisher = {
+				ensurePublishedInBackground: vi.fn(),
+				notifyVolumeNotFound: vi.fn(),
+			};
+			const { service } = createSandboxService({
+				config: {
+					sandboxEnabled: true,
+					sandboxProvider: 'n8n-sandbox',
+					n8nSandboxServiceUrl: PUBLISH_TARGET.serviceUrl,
+					n8nSandboxServiceApiKey: PUBLISH_TARGET.apiKey,
+					sandboxSharedVolumeEnabled: true,
+					sandboxSharedVolumeAutoPublish,
+				},
+				bundlePublisher,
+			});
+			(createSandbox as Mock).mockResolvedValue({
+				id: 'sandbox-1',
+				provider: 'n8n-sandbox',
+				volumes: [{ name: 'n8n-assistant-2.49.9', mountPath: '/mnt/assistant', ...volume }],
+			});
+			(createWorkspace as Mock).mockReturnValue({
+				init: vi.fn(async () => {}),
+				destroy: vi.fn(async () => {}),
+			});
+
+			await service.getOrCreateWorkspaceEntry('thread-1', fakeUser);
+			service.stopSandboxExpiryTimers();
+			return bundlePublisher;
+		}
+
+		it('triggers background publish on n8n-sandbox create and notifies on volume not_found', async () => {
+			const publisher = await startSandbox({ attached: false, reason: 'not_found' });
+
+			expect(publisher.ensurePublishedInBackground).toHaveBeenCalledWith(PUBLISH_TARGET);
+			expect(publisher.notifyVolumeNotFound).toHaveBeenCalledWith(PUBLISH_TARGET);
+		});
+
+		it('does not notify volume not_found when the volume attached', async () => {
+			const publisher = await startSandbox({ attached: true, digest: 'sha256:abc' });
+
+			expect(publisher.ensurePublishedInBackground).toHaveBeenCalledTimes(1);
+			expect(publisher.notifyVolumeNotFound).not.toHaveBeenCalled();
+		});
+
+		it('does not use the publisher when auto-publish is off', async () => {
+			const publisher = await startSandbox({ attached: false, reason: 'not_found' }, false);
+
+			expect(publisher.ensurePublishedInBackground).not.toHaveBeenCalled();
+			expect(publisher.notifyVolumeNotFound).not.toHaveBeenCalled();
 		});
 	});
 });

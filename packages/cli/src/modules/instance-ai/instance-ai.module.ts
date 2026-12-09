@@ -117,6 +117,18 @@ export class InstanceAiModule implements ModuleInterface {
 				.error('Startup run reconciliation failed', { error });
 		});
 
+		const instanceAiConfig = Container.get(InstanceAiConfig);
+		if (
+			instanceAiConfig.sandboxEnabled &&
+			instanceAiConfig.sandboxSharedVolumeEnabled &&
+			instanceAiConfig.sandboxSharedVolumeAutoPublish
+		) {
+			const { AssistantBundlePublisherService } = await import(
+				'./sandbox/assistant-bundle-publisher.service.js'
+			);
+			Container.get(AssistantBundlePublisherService).ensurePublishedAtBoot();
+		}
+
 		if (process.env.E2E_TESTS === 'true' && process.env.NODE_ENV !== 'production') {
 			await import('./instance-ai-test.controller.js');
 		}
