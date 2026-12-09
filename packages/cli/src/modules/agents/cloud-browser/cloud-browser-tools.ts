@@ -1,7 +1,7 @@
 import type { BuiltTool, ToolContext } from '@n8n/agents';
 import type { Logger } from '@n8n/backend-common';
 import { Tool } from '@n8n/agents/tool';
-import { UserError } from '@n8n/errors';
+import { OperationalError, UserError } from '@n8n/errors';
 import type { CallToolResult, ToolDefinition } from '@n8n/mcp-browser';
 import { tmpdir } from 'node:os';
 import { z } from 'zod';
@@ -241,7 +241,7 @@ function errorResult(message: string): CallToolResult {
  * with the same text that it gets for a result.
  */
 function throwIfFailed(result: CallToolResult): CallToolResult {
-	if (result.isError) throw new Error(modelTextOf(result));
+	if (result.isError) throw new OperationalError(modelTextOf(result));
 	return result;
 }
 
