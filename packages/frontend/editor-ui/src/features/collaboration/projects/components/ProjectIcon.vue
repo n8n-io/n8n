@@ -83,8 +83,9 @@ const props = withDefaults(defineProps<Props>(), {
 	min-width: var(--spacing--lg);
 	height: var(--spacing--lg);
 
+	// A parent can set the emoji size, such as the navigation rail with larger icons.
 	.emoji {
-		font-size: var(--font-size--2xs);
+		font-size: var(--project-icon--emoji--font-size, var(--font-size--2xs));
 	}
 }
 

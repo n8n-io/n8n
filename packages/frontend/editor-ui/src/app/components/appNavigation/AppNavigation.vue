@@ -947,6 +947,8 @@ $panel-width: 240px;
 .railLargeIcons {
 	.railIcon {
 		font-size: var(--font-size--xl);
+		// An emoji project icon sets its own size, so it scales through this variable.
+		--project-icon--emoji--font-size: var(--font-size--md);
 	}
 
 	&:not(.railLabeled) .railItem,
