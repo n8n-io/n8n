@@ -1,6 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { useRecommendedTemplatesStore } from './recommendedTemplates.store';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 const { mockTelemetry } = vi.hoisted(() => {
 	return {

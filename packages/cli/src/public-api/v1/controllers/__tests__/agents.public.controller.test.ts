@@ -792,6 +792,7 @@ describe('AgentsPublicController run and stop', () => {
 			'agent-1',
 			{ message: 'Hi' },
 			expect.any(AbortSignal),
+			req.ctx,
 		);
 	});
 

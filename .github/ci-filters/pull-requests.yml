@@ -1,0 +1,324 @@
+# Declarative job-eligibility policy for .github/workflows/ci-pull-requests.yml.
+# Evaluated by .github/actions/ci-filter before downstream jobs start.
+#
+# Precedence per filter: on > repo > forks > force_label > drafts > any_of > paths
+#   - `force_label` overrides `drafts: false` and `paths`, never `on`, `repo`, or `forks`.
+#
+# Defaults are fail-closed:
+#   - Every new filter runs on pull_request only; opt in to merge_group explicitly.
+#   - Forks are blocked by default; opt in with `forks: true` for fork-safe jobs.
+#   - Drafts run by default; opt out with `drafts: false` on heavy E2E jobs.
+
+defaults:
+  on: [pull_request]
+  forks: false
+  drafts: true
+
+# Shared path groups expanded in place with `@group` (last-match-wins gitignore order).
+groups:
+  # Files that never affect compiled code, lint, typecheck, or runtime.
+  non_ci:
+    - '!packages/@n8n/task-runner-python/**'
+    - '!.github/**'
+    - '!.agents/**'
+    - '!.claude/**'
+    - '!.claude-plugin/**'
+    - '!.opencode/**'
+    - '!.vscode/**'
+    - '!.editorconfig'
+    - '!.gitattributes'
+    - '!.gitignore'
+    - '!.prettierignore'
+    - '!OWNERS'
+    - '!cubic.yaml'
+    - '!codecov.yml'
+    - '!.poutine.yml'
+    - '!agent-harness.lock.json'
+    - '!**/*.md'
+    - '!**/LICENSE'
+    - '!**/CHANGELOG.md'
+
+  # Dev and repo-maintenance scripts excluded from unit/E2E unless explicitly re-included.
+  non_runtime_scripts:
+    - '!.devcontainer/**'
+    - '!scripts/**'
+    - scripts/build-n8n.mjs
+    - scripts/dockerize-n8n.mjs
+    - scripts/smoke-n8n-image.mjs
+    - scripts/scan-n8n-image.mjs
+    - scripts/prepare.mjs
+    - scripts/generate-*.mjs
+    - scripts/os-normalize.mjs
+    - scripts/ensure-zx.mjs
+
+  # Test-only files that should not trigger Docker builds or E2E runs.
+  test_only:
+    - '!**/*.test.ts'
+    - '!**/*.test.tsx'
+    - '!**/*.test.js'
+    - '!**/*.test.mjs'
+    - '!**/*.spec.ts'
+    - '!**/*.spec.tsx'
+    - '!**/*.spec.js'
+    - '!**/*.spec.mjs'
+    - '!**/*.snap'
+    - '!**/__snapshots__/**'
+
+  db_shared:
+    - packages/@n8n/db/**
+    - packages/@n8n/backend-test-utils/**
+    - packages/cli/test/setup-testcontainers.ts
+    - packages/quality/environments/containers/services/postgres.ts
+    - packages/quality/environments/containers/services/redis.ts
+    - packages/quality/environments/containers/postgres-versions.json
+    - packages/quality/environments/containers/test-containers.ts
+    - .github/workflows/test-db-reusable.yml
+    - .github/scripts/db-test-matrix.mjs
+
+  # Non-test runtime paths that require E2E coverage.
+  runtime:
+    - '**'
+    - '@non_ci'
+    - '@test_only'
+    - '!packages/quality/testing/playwright/**'
+    - '!packages/quality/efficiency/**'
+    - '!packages/frontend/@n8n/storybook/**'
+    - '@non_runtime_scripts'
+
+filters:
+  # --- Core checks (PR + merge_group, fork-safe) ---
+
+  ci:
+    on: [pull_request, merge_group]
+    forks: true
+    paths:
+      - '**'
+      - '@non_ci'
+      - .github/workflows/test-linting-reusable.yml
+
+  unit:
+    on: [pull_request, merge_group]
+    forks: true
+    paths:
+      - '**'
+      - '@non_ci'
+      - '!packages/quality/testing/playwright/**'
+      - '@non_runtime_scripts'
+      - scripts/experimental/rig/**
+      - .github/workflows/test-unit-reusable.yml
+
+  db:
+    on: [pull_request, merge_group]
+    forks: true
+    paths:
+      - '@db_shared'
+      - packages/modules/*/backend/**
+      - packages/cli/src/databases/**
+      - packages/cli/src/modules/*/database/**
+      - packages/cli/src/modules/**/*.entity.ts
+      - packages/cli/src/modules/**/*.repository.ts
+      - packages/cli/test/integration/**
+      - packages/cli/test/migration/**
+      - packages/cli/test/shared/db/**
+      - packages/@n8n/scheduler/src/**
+      - packages/cli/src/scheduling/**
+      - packages/cli/src/**/*.integration.test.ts
+      - packages/cli/src/modules/instance-registry/**
+      - packages/cli/vitest.*
+      - packages/quality/environments/containers/test-db-global-setup.ts
+      - docs/generated/**
+      - .tbls.sqlite.yml
+      - .tbls.postgres.yml
+
+  # Sub-filter of db: paths that can change a migration test result.
+  db-migrations:
+    on: [pull_request, merge_group]
+    forks: true
+    paths:
+      - '@db_shared'
+      - packages/cli/test/migration/**
+      - packages/cli/test/shared/db/**
+      - packages/cli/vitest.config.base.ts
+      - packages/cli/vitest.config.migration.ts
+      - packages/cli/vitest.config.migration.testcontainers.ts
+
+  frontend-declarations:
+    on: [pull_request, merge_group]
+    forks: true
+    paths:
+      - packages/frontend/@n8n/design-system/**
+      - packages/frontend/@n8n/chat/**
+      - packages/frontend/@n8n/frontend-vite-config/**
+      - turbo.json
+      - .github/workflows/test-frontend-declarations-reusable.yml
+      - .github/actions/setup-nodejs/**
+
+  packaging:
+    on: [pull_request, merge_group]
+    forks: true
+    paths:
+      - '**/package.json'
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - turbo.json
+      - '**/tsconfig*.json'
+      - '**/tsup.config.*'
+      - '**/vite.config.*'
+      - '**/rolldown.config.*'
+      - '**/esbuild.config.*'
+      - '**/.npmignore'
+      - scripts/build-n8n.mjs
+      - .github/workflows/ci-pull-requests.yml
+      - .github/actions/setup-nodejs/**
+
+  workflows:
+    # Poutine scan still gates workflow edits on merge_group; SARIF upload is PR-only (DEVP-1915).
+    on: [pull_request, merge_group]
+    forks: true
+    paths:
+      - .github/**
+      - .poutine.yml
+
+  workflow-scripts:
+    on: [pull_request, merge_group]
+    forks: true
+    paths:
+      - .github/scripts/**
+      - .github/actions/**
+      - .github/ci-filters/**
+      - .github/workflows/**
+      - packages/packaging/**
+      - .devcontainer/codespaces/*.mjs
+      - OWNERS
+      - .gitignore
+      - scripts/*.test.mjs
+      - scripts/agent-harness.mjs
+      - scripts/cloud-session*.mjs
+      - scripts/codespace-env.mjs
+      - scripts/codespace-preview/**
+      - scripts/format.mjs
+      - scripts/i18n/**
+      - scripts/licenses/**
+      - scripts/mutation-health/**
+      - scripts/telemetry/**
+      - cubic.yaml
+      - .agents/review-rules/**
+
+  sbom:
+    on: [pull_request, merge_group]
+    forks: true
+    paths:
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .github/scripts/package.json
+      - .github/scripts/pnpm-lock.yaml
+      - scripts/licenses/**
+      - scripts/build-n8n.mjs
+      - .github/actions/setup-nodejs/**
+      - .github/workflows/ci-pull-requests.yml
+      - .github/workflows/sbom-validation-callable.yml
+
+  # --- PR-only checks (inherit on: [pull_request] from defaults) ---
+
+  e2e:
+    # Main Playwright E2E suite (multi-main internally, sqlite on forks).
+    # Positive E2E paths follow @runtime so last-match-wins includes both sets.
+    forks: true
+    drafts: false
+    repo: n8n-io/n8n
+    force_label: force-e2e
+    paths:
+      - '@runtime'
+      - .github/workflows/test-e2e-*.yml
+      - .github/workflows/prepare-docker-reusable.yml
+      - .github/actions/build-n8n-docker/**
+      - .github/actions/load-n8n-docker/**
+      - packages/quality/testing/playwright/**
+      - packages/quality/environments/containers/**
+
+  engine-e2e:
+    # Whole directories, not `engine-*` files alone: engine v2 routing lives in
+    # control-plane code (`workflow-runner.ts`, webhooks, triggers, executions).
+    # A missed path skips `e2e-engine` and `required-checks` counts it as a pass.
+    # Use `force-engine-e2e` when changing Playwright tests or the engine job.
+    drafts: false
+    repo: n8n-io/n8n
+    force_label: force-engine-e2e
+    paths:
+      - packages/@n8n/engine/**
+      - packages/@n8n/node-engine-compatibility/**
+      - packages/@n8n/config/src/configs/engine.config.ts
+      - packages/cli/src/modules/engine-v2/**
+      - packages/cli/src/commands/engine.ts
+      - packages/cli/src/commands/base-command.ts
+      - packages/cli/src/services/engine-*
+      - packages/cli/src/executions/**
+      - packages/cli/src/webhooks/**
+      - packages/cli/src/workflows/triggers/**
+      - packages/cli/src/workflow-runner.ts
+      - packages/quality/environments/containers/**
+
+  engine-parity:
+    # The code that the engine parity harness runs on both engines.
+    # Fork-safe: the job uses no secrets.
+    forks: true
+    force_label: force-engine-parity
+    paths:
+      - packages/@n8n/engine/**
+      - packages/@n8n/node-engine-compatibility/**
+      - packages/@n8n/workflow-engine-check/**
+      - packages/core/src/execution-engine/**
+      - packages/quality/testing/engine-parity/**
+      - .github/workflows/test-engine-parity-reusable.yml
+
+  e2e-performance:
+    # Internal-only (license secrets required).
+    drafts: false
+    repo: n8n-io/n8n
+    force_label: run-perf-tests
+    paths:
+      - packages/quality/efficiency/memory/idle/**
+      - packages/quality/efficiency/playwright.config.ts
+      - packages/quality/efficiency/package.json
+      - packages/quality/testing/playwright/package.json
+      - packages/quality/testing/playwright/quality-*.ts
+      - packages/quality/testing/playwright/fixtures/**
+      - packages/quality/testing/playwright/tests/performance/**
+      - packages/quality/testing/playwright/utils/performance-helper.ts
+      - packages/quality/environments/containers/**
+      - .github/workflows/test-e2e-performance-reusable.yml
+      - .github/workflows/test-e2e-reusable.yml
+
+  prepare-docker:
+    # Build the Docker image iff at least one container-based E2E job will run.
+    # Keep drafts: true (default): each child handles draft/force_label gating;
+    # setting drafts: false here would break force-* labels on draft PRs.
+    forks: true
+    repo: n8n-io/n8n
+    any_of: [e2e, engine-e2e, e2e-performance]
+
+  dev-server-smoke:
+    forks: true
+    paths:
+      - packages/frontend/editor-ui/vite.config.mts
+      # If this job becomes too slow, use a smaller glob. Do not delete the assertion.
+      - packages/frontend/editor-ui/src/**
+      - pnpm-workspace.yaml
+      - packages/@n8n/*/package.json
+      - packages/frontend/@n8n/frontend-vite-config/**
+      - packages/quality/testing/playwright/tests/dev-server-smoke/**
+      - packages/quality/testing/playwright/playwright.config.ts
+      - packages/quality/testing/playwright/playwright-projects.ts
+      - packages/quality/testing/playwright/package.json
+      - .github/workflows/test-dev-server-smoke-reusable.yml
+
+  instance-ai-workflow-eval:
+    # Internal-only (needs AI eval credentials); runs on drafts too.
+    repo: n8n-io/n8n
+    paths:
+      - packages/@n8n/instance-ai/src/**
+      - packages/@n8n/instance-ai/evaluations/**
+      - packages/cli/src/modules/instance-ai/**
+      - packages/core/src/execution-engine/eval-mock-helpers.ts
+      - .github/workflows/test-evals-discovery.yml

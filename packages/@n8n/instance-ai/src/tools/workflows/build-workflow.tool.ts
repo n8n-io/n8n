@@ -1681,6 +1681,7 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 						type: 'workflow',
 						id: saved.id,
 						...(json.name ? { name: json.name } : {}),
+						change: operation === 'create' ? 'created' : 'modified',
 					});
 
 					trackWorkflowSourceBuild(context, {

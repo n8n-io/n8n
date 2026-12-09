@@ -6,6 +6,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useAgentsN8nChatFlag } from './useAgentsN8nChatFlag';
 import type { AgentConfigFingerprint, AgentTelemetryStatus } from './agentTelemetry.utils';
+import type { KnowledgeFileKind } from '@/features/agents/utils/knowledgeFile';
 
 export type AgentCreateSource =
 	| 'button'
@@ -30,6 +31,9 @@ export type AgentPreviewNewChatSource = InferTelemetryProps<
 export type AgentPreviewMoreOption = InferTelemetryProps<
 	typeof TELEMETRY_EVENT.AGENTS.USER_CLICKED_AN_OPTION_FROM_MORE_LIST
 >['option'];
+export type AgentSetupListItemName = InferTelemetryProps<
+	typeof TELEMETRY_EVENT.AGENTS.USER_CLICKED_SETUP_LIST_ITEM
+>['item_name'];
 
 export function useAgentTelemetry() {
 	const telemetry = useTelemetry();
@@ -215,6 +219,24 @@ export function useAgentTelemetry() {
 	function trackClickedTraceDetailsFromTestPanel(params: { agentId: string }) {
 		safeTrack(TELEMETRY_EVENT.AGENTS.USER_CLICKED_TRACE_DETAILS_FROM_TEST_PANEL, {
 			agent_id: params.agentId,
+			...common(),
+		});
+	}
+
+	function trackClickedFinishSetup(params: { agentId?: string } = {}) {
+		safeTrack(TELEMETRY_EVENT.AGENTS.USER_CLICKED_FINISH_SETUP, {
+			...(params.agentId ? { agent_id: params.agentId } : {}),
+			...common(),
+		});
+	}
+
+	function trackClickedSetupListItem(params: {
+		agentId?: string;
+		itemName: AgentSetupListItemName;
+	}) {
+		safeTrack(TELEMETRY_EVENT.AGENTS.USER_CLICKED_SETUP_LIST_ITEM, {
+			...(params.agentId ? { agent_id: params.agentId } : {}),
+			item_name: params.itemName,
 			...common(),
 		});
 	}
@@ -427,6 +449,19 @@ export function useAgentTelemetry() {
 		});
 	}
 
+	function trackOpenedKnowledgeFile(params: {
+		source: 'agent' | 'collection';
+		fileType: KnowledgeFileKind;
+		truncated: boolean;
+	}) {
+		safeTrack(TELEMETRY_EVENT.AGENTS.USER_OPENED_KNOWLEDGE_FILE, {
+			source: params.source,
+			file_type: params.fileType,
+			truncated: params.truncated,
+			...common(),
+		});
+	}
+
 	/** Server rejections are sent by the backend, so the editor reports only its own checks. */
 	function trackFailedKnowledgeUpload(params: {
 		agentId: string;
@@ -460,6 +495,8 @@ export function useAgentTelemetry() {
 		trackOpenedAddSkillModal,
 		trackRevertedChangesOnAgent,
 		trackClickedTraceDetailsFromTestPanel,
+		trackClickedFinishSetup,
+		trackClickedSetupListItem,
 		trackImportedSkill,
 		trackDuplicatedAgent,
 		trackViewedN8nChatHint,
@@ -477,6 +514,7 @@ export function useAgentTelemetry() {
 		trackClickedSidebarItem,
 		trackOpenedKnowledgeTab,
 		trackStartedAddingKnowledge,
+		trackOpenedKnowledgeFile,
 		trackFailedKnowledgeUpload,
 	};
 }

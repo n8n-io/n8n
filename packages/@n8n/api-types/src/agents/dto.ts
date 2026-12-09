@@ -103,9 +103,15 @@ export const AGENT_SESSION_ORIGINS = [
 	'teams',
 	'webhook',
 	'public_api',
+	'mcp_server',
 ] as const;
 
 export type AgentSessionStatus = (typeof AGENT_SESSION_STATUSES)[number];
+
+/** List-only activity summary. Does not include execution content or tool data. */
+export type AgentSessionLatestActivity =
+	| { type: 'reasoning' | 'text' }
+	| { type: 'tool-call'; toolName: string; displayName?: string };
 export type AgentSessionOrigin = (typeof AGENT_SESSION_ORIGINS)[number];
 
 const agentListFilterSchema = z
@@ -354,6 +360,11 @@ export class UpdateAgentsMcpAvailabilityDto extends Z.class({
 	allAgents: z.literal(true).optional(),
 }) {}
 
+/** Turns the collection of one agent's traces on or off. */
+export class UpdateAgentTraceCollectionDto extends Z.class({
+	collectTraces: z.boolean(),
+}) {}
+
 /**
  * Client-minted agent id, so a surface can reference the agent (an artifact tab,
  * a thread binding) before it decides to persist it. Matches the nanoid shape the
@@ -565,6 +576,8 @@ const agentBuilderStateShape = {
 	skillHashes: z.record(z.string()),
 	outdatedSkillIds: z.array(z.string()),
 	skillVersions: agentSkillVersionsSchema,
+	/** Whether the owner shares this agent's traces with the n8n team. */
+	collectTraces: z.boolean(),
 };
 
 /** Fields a later public GET and PUT share. Builder-only state stays off this shape. */
@@ -703,6 +716,8 @@ const agentListItemShape = {
 	 * skill-only changes without loading the agent.
 	 */
 	skillVersions: agentSkillVersionsSchema.optional(),
+	/** Whether the published version includes n8n Chat (`false` when unpublished). */
+	publishedIncludesN8nChat: z.boolean().optional(),
 };
 
 /**
@@ -739,6 +754,7 @@ const updateAgentObjectSchema = z
 		hasVersionHistory: strippedAgentField,
 		activeVersion: strippedAgentField,
 		adopted: strippedAgentField,
+		collectTraces: strippedAgentField,
 	})
 	.strict();
 

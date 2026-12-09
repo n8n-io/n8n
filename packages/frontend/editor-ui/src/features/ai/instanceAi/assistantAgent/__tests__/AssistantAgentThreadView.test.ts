@@ -14,10 +14,10 @@ import { flushPromises } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
 import { defineComponent, h, inject, ref, type Ref } from 'vue';
 
-import {
-	mergeClientContextPatches,
-	type AgentChatComposerAttachment,
-} from '@/features/agents/utils/composer-attachments';
+import { formatChatToken } from '@n8n/utils/chat-tokens';
+
+import type { AgentChatComposerAttachment } from '@/features/agents/utils/composer-attachments';
+import type { AgentChatSend } from '@/features/agents/types'; // Experiment cleanup (162_onboarding_builds_prompt)
 import { EMPTY_ASSISTANT_MENTION_COUNTS } from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
 import type { ChatMessage } from '@/features/ai/shared/agentsChat/types';
 
@@ -28,6 +28,7 @@ import { INSTANCE_AI_THREAD_SESSION_VIEW, INSTANCE_AI_VIEW } from '../../constan
 import { useAssistantCreditsStore } from '../../assistantCredits.store';
 import { useInstanceAiStore } from '../../instanceAi.store';
 import { USER_TYPED_MESSAGE } from '../../prefills';
+import { createOnboardingPromptTracking } from '@/features/ai/instanceAi/onboardingPromptTelemetry'; // Experiment cleanup (162_onboarding_builds_prompt)
 
 import { createComponentRenderer } from '@/__tests__/render';
 import {
@@ -96,6 +97,9 @@ const {
 		emit: undefined as ((event: string, ...args: unknown[]) => void) | undefined,
 		targets: undefined as ArtifactAgentTargets | undefined,
 		thread: undefined as ArtifactThread | undefined,
+		openChatPreview: undefined as
+			| ((agentId: string, projectId: string, sessionId?: string) => boolean)
+			| undefined,
 	},
 }));
 
@@ -155,6 +159,7 @@ const isLoadingHistory = ref(true);
 const isBusy = ref(false);
 const isPanelStreaming = ref(false);
 const isAwaitingUserAnswer = ref(false);
+const isAnsweringQuestion = ref(false);
 const isAwaitingUserApproval = ref(false);
 const focusOpenInteraction = vi.fn();
 // The tool step labeler that the view gives the chat.
@@ -184,6 +189,17 @@ vi.mock('@/features/agents/components/AgentChatPanel.vue', () => ({
 			const removeComposerAttachment = (id: string) => {
 				composerAttachments.value = composerAttachments.value.filter((item) => item.chip.id !== id);
 			};
+			// Like the real composer, a picked token goes into the draft after its text.
+			const tokenEditor = {
+				insertToken: (token: { label: string; href: string }) => {
+					const current = typeof attrs['input-draft'] === 'string' ? attrs['input-draft'] : '';
+					const update = attrs['onUpdate:inputDraft'] as ((value: string) => void) | undefined;
+					update?.(`${current}${formatChatToken(token)} `);
+				},
+				removeEmptyTrigger: () => false,
+				dismissTrigger: () => {},
+				getTriggerRect: () => new DOMRect(40, 300, 0, 20),
+			};
 			expose({
 				sendMessageFromOutside,
 				sendHostMessage,
@@ -197,12 +213,14 @@ vi.mock('@/features/agents/components/AgentChatPanel.vue', () => ({
 				messages: chatMessages,
 				isStreaming: isPanelStreaming,
 				isAwaitingUserAnswer,
+				isAnsweringQuestion,
 				isAwaitingUserApproval,
 				focusOpenInteraction,
 				isSubmitting: ref(false),
 				isBusy,
 				isLoadingHistory,
 				getInputElement: () => undefined,
+				getTokenEditor: () => tokenEditor,
 			});
 			return () => {
 				panelProps.current = { ...attrs };
@@ -306,6 +324,8 @@ vi.mock('../../components/InstanceAiAgentPreview.vue', async () => {
 				agentPreview.thread = useArtifactThread();
 				agentPreview.targets = useArtifactAgentTargets();
 				agentPreview.emit = emit as (event: string, ...args: unknown[]) => void;
+				// The view provides this to the test run cards of the timeline.
+				agentPreview.openChatPreview = inject('openAgentChatPreview', undefined);
 				return () => {
 					agentPreview.props = { ...attrs };
 					return h('div', { 'data-test-id': 'agent-preview-stub' });
@@ -554,8 +574,7 @@ vi.mock('../../components/InstanceAiViewHeader.vue', () => ({
 
 // The real picker searches the project, which its own tests cover. The stub emits the
 // selection that a test sets, and shows the props that the view passes.
-const { mentionsEnabled, mentionSelection, mentionPickerProps } = vi.hoisted(() => ({
-	mentionsEnabled: { current: true },
+const { mentionSelection, mentionPickerProps } = vi.hoisted(() => ({
 	mentionSelection: { current: undefined as unknown },
 	mentionPickerProps: { current: undefined as Record<string, unknown> | undefined },
 }));
@@ -580,13 +599,6 @@ vi.mock('@/features/ai/assistant-at-mentions/AssistantAtMentionPicker.vue', () =
 	}),
 }));
 vi.mock(
-	'@/features/ai/assistant-at-mentions/composables/useIsAssistantAtMentionsEnabled',
-	async () => {
-		const { computed } = await import('vue');
-		return { useIsAssistantAtMentionsEnabled: () => computed(() => mentionsEnabled.current) };
-	},
-);
-vi.mock(
 	'@/features/ai/assistant-at-mentions/composables/useAssistantMentionAvailability',
 	async () => {
 		const { computed } = await import('vue');
@@ -604,7 +616,21 @@ vi.mock('vue-router', async (importOriginal) => ({
 
 const renderView = createComponentRenderer(AssistantAgentThreadView);
 
-type AcceptMessage = (payload: { clientContext?: Record<string, unknown> }) => void;
+type AcceptMessage = (payload: { text: string; clientContext?: Record<string, unknown> }) => void;
+
+/** The composer text that the view holds. */
+function draft(): string {
+	const value = panelProps.current['input-draft'];
+	return typeof value === 'string' ? value : '';
+}
+
+/** The client context that the view gives the panel for a sent text. */
+function hostClientContext(text: string): Record<string, unknown> {
+	const build = panelProps.current['client-context'] as (message?: {
+		text: string;
+	}) => Record<string, unknown>;
+	return build({ text });
+}
 
 function nodeSet(...names: string[]): InstanceAiNodesAttachment['sets'][number] {
 	return { nodes: names.map((name) => ({ id: `id-${name}`, name })) };
@@ -677,7 +703,6 @@ describe('AssistantAgentThreadView', () => {
 		localStorage.clear();
 		composerAttachments.value = [];
 		referencedMessage.value = undefined;
-		mentionsEnabled.current = true;
 		mentionSelection.current = undefined;
 		mentionPickerProps.current = undefined;
 		showError.mockReset();
@@ -686,6 +711,7 @@ describe('AssistantAgentThreadView', () => {
 		isBusy.value = false;
 		isPanelStreaming.value = false;
 		isAwaitingUserAnswer.value = false;
+		isAnsweringQuestion.value = false;
 		isAwaitingUserApproval.value = false;
 		focusOpenInteraction.mockReset();
 		panelSlots.current = [];
@@ -700,6 +726,7 @@ describe('AssistantAgentThreadView', () => {
 		agentPreview.emit = undefined;
 		agentPreview.targets = undefined;
 		agentPreview.thread = undefined;
+		agentPreview.openChatPreview = undefined;
 	});
 
 	describe('draft workflow preview experiment', () => {
@@ -1023,10 +1050,69 @@ describe('AssistantAgentThreadView', () => {
 		expect(clientContext()).toMatchObject({ attachments: [reference] });
 
 		const onMessageAccepted = panelProps.current.onMessageAccepted as AcceptMessage;
-		onMessageAccepted({ clientContext: clientContext() });
+		onMessageAccepted({ text: '', clientContext: clientContext() });
 		expect(clientContext()).not.toHaveProperty('attachments');
 		expect(telemetryTrack).not.toHaveBeenCalled();
 	});
+
+	// Experiment cleanup (162_onboarding_builds_prompt)
+	it.each([false, true])(
+		'reports the accepted onboarding prompt once (manual retry: %s)',
+		async (retry) => {
+			const original = 'Build a digest';
+			const tracking = createOnboardingPromptTracking(original, 'build', () => true, {
+				track: telemetryTrack,
+			});
+			stashPendingAssistantAgentMessage({
+				threadId: 'thread-onboarding',
+				text: original,
+				files: [],
+				references: [],
+				authorship: { kind: 'prefill', prefillType: 'cloud_onboarding_build' },
+				onboardingPrompt: { tracking, mode: 'auto' },
+			});
+			renderView({ props: { threadId: 'thread-onboarding', projectId: 'project-1' } });
+			await flushPromises();
+
+			const beforeSend = panelProps.current['before-send'] as (message: AgentChatSend) => void;
+			const onAccepted = vi.fn<AgentChatSend['onAccepted']>();
+			const accepted = TELEMETRY_EVENT.INSTANCE_AI.ASSISTANT_ACCEPTED_ONBOARDING_PROMPT;
+			const payloads = () =>
+				telemetryTrack.mock.calls
+					.filter(([name]) => name === accepted)
+					.map(([, payload]) => payload);
+			beforeSend({
+				text: original,
+				isFirstMessage: true,
+				fromQueuedMessage: true,
+				onAccepted,
+			});
+			expect(onAccepted).toHaveBeenCalledOnce();
+			expect(payloads()).toEqual([]);
+			if (retry) {
+				onAccepted.mockClear();
+				beforeSend({ text: original + ' every Monday', isFirstMessage: true, onAccepted });
+				expect(onAccepted).toHaveBeenCalledOnce();
+				expect(payloads()).toEqual([]);
+			}
+			const [[admit]] = onAccepted.mock.calls;
+			admit();
+			admit();
+			onAccepted.mockClear();
+			beforeSend({ text: 'Thanks', isFirstMessage: false, onAccepted });
+			expect(onAccepted).not.toHaveBeenCalled();
+			expect(payloads()).toEqual([
+				{
+					onboarding_action: 'build',
+					variant: 'variant',
+					'$feature/162_onboarding_builds_prompt': 'variant',
+					submission_mode: retry ? 'manual' : 'auto',
+					prompt_change: retry ? 'edited' : 'unchanged',
+				},
+			]);
+		},
+	);
+	// EOF Experiment cleanup
 
 	it('reports who wrote each message on send, starting with the first message of the empty view', async () => {
 		const mentionCounts = { ...EMPTY_ASSISTANT_MENTION_COUNTS, workflow: 1, total: 1 };
@@ -1126,8 +1212,8 @@ describe('AssistantAgentThreadView', () => {
 
 		const clientContext = panelProps.current['client-context'] as () => Record<string, unknown>;
 		const onMessageAccepted = panelProps.current.onMessageAccepted as AcceptMessage;
-		onMessageAccepted({ clientContext: clientContext() });
-		onMessageAccepted({ clientContext: clientContext() });
+		onMessageAccepted({ text: '', clientContext: clientContext() });
+		onMessageAccepted({ text: '', clientContext: clientContext() });
 
 		expect(telemetryTrack).toHaveBeenCalledTimes(1);
 		expect(telemetryTrack).toHaveBeenCalledWith(
@@ -1415,7 +1501,7 @@ describe('AssistantAgentThreadView', () => {
 
 			// A refused send keeps the app for the retry.
 			const onMessageAccepted = panelProps.current.onMessageAccepted as AcceptMessage;
-			onMessageAccepted({ clientContext: clientContext() });
+			onMessageAccepted({ text: '', clientContext: clientContext() });
 			expect(clientContext()).toMatchObject({ subject });
 
 			const onSessionCreated = panelProps.current.onSessionCreated as () => void;
@@ -2188,6 +2274,7 @@ describe('AssistantAgentThreadView', () => {
 			const onMessageAccepted = panelProps.current.onMessageAccepted as AcceptMessage;
 
 			onMessageAccepted({
+				text: '',
 				clientContext: {
 					attachments: [
 						{ type: 'workflow', id: 'wf-2', name: 'Digest' },
@@ -2359,7 +2446,7 @@ describe('AssistantAgentThreadView', () => {
 			);
 
 			const onMessageAccepted = panelProps.current.onMessageAccepted as AcceptMessage;
-			onMessageAccepted({ clientContext: clientContext() });
+			onMessageAccepted({ text: '', clientContext: clientContext() });
 			expect(clientContext()).not.toHaveProperty('attachments');
 			expect(clientContext()).not.toHaveProperty('context');
 		});
@@ -2838,6 +2925,62 @@ describe('AssistantAgentThreadView', () => {
 			expect(agentPreview.props).toMatchObject({ 'preview-session-id': 'session-2' });
 		});
 
+		it('shows the session of a clicked test run card instead of the hand-off and stored sessions', async () => {
+			await renderAgentTab();
+			agentPreview.emit?.('assistant-handoff', {
+				projectId: 'project-1',
+				agentId: 'agent-1',
+				threadId: 'session-2',
+			});
+			await flushPromises();
+			expect(agentPreview.props).toMatchObject({ 'preview-session-id': 'session-2' });
+
+			agentPreview.openChatPreview?.('agent-1', 'project-1', 'test-chat-42');
+			await flushPromises();
+
+			expect(agentPreview.props).toMatchObject({
+				'agent-id': 'agent-1',
+				'preview-session-id': 'test-chat-42',
+			});
+		});
+
+		it('drops the clicked card session on a later hand-off for the same agent', async () => {
+			await renderAgentTab();
+			agentPreview.openChatPreview?.('agent-1', 'project-1', 'test-chat-42');
+			await flushPromises();
+
+			agentPreview.emit?.('assistant-handoff', {
+				projectId: 'project-1',
+				agentId: 'agent-1',
+				threadId: 'session-3',
+			});
+			await flushPromises();
+
+			expect(agentPreview.props).toMatchObject({ 'preview-session-id': 'session-3' });
+		});
+
+		it('drops the clicked card session when the test chat dock closes', async () => {
+			await renderAgentTab();
+			agentPreview.openChatPreview?.('agent-1', 'project-1', 'test-chat-42');
+			await flushPromises();
+
+			agentPreview.emit?.('preview-open-change', false);
+			await flushPromises();
+
+			expect(agentPreview.props).toMatchObject({ 'preview-session-id': 'session-1' });
+		});
+
+		it('goes back to the stored session when the preview opens without a card session', async () => {
+			await renderAgentTab();
+
+			agentPreview.openChatPreview?.('agent-1', 'project-1', 'test-chat-42');
+			await flushPromises();
+			agentPreview.openChatPreview?.('agent-1', 'project-1');
+			await flushPromises();
+
+			expect(agentPreview.props).toMatchObject({ 'preview-session-id': 'session-1' });
+		});
+
 		it('keeps the stored session of another agent after a hand-off', async () => {
 			fetchTabs.mockResolvedValue({
 				state: {
@@ -2965,17 +3108,28 @@ describe('AssistantAgentThreadView', () => {
 			await flushPromises();
 		}
 
-		it('hides the picker when mentions are off', async () => {
-			mentionsEnabled.current = false;
-			const { queryByTestId } = renderView({
-				props: { threadId: 'thread-1', projectId: 'project-1' },
-			});
+		it('opens the picker at the typed @, and at its button for a button open', async () => {
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
 			await flushPromises();
+			const onTokenQuery = panelProps.current.onTokenQuery as (query?: string) => void;
+			const onMenuOpenChange = () =>
+				mentionPickerProps.current?.['onUpdate:modelValue'] as (open: boolean) => void;
 
-			expect(queryByTestId('mention-picker-stub')).not.toBeInTheDocument();
+			onTokenQuery('ord');
+			await flushPromises();
+			const anchor = mentionPickerProps.current?.reference as {
+				getBoundingClientRect: () => DOMRect;
+			};
+			expect(mentionPickerProps.current?.['model-value']).toBe(true);
+			expect(anchor.getBoundingClientRect()).toEqual(new DOMRect(40, 300, 0, 20));
+
+			onMenuOpenChange()(false);
+			onMenuOpenChange()(true);
+			await flushPromises();
+			expect(mentionPickerProps.current?.reference).toBeUndefined();
 		});
 
-		it('stages a mentioned workflow or agent as a chip that sends it in the client context', async () => {
+		it('puts a mentioned workflow or agent in the text, and sends it in the client context', async () => {
 			const { getByTestId } = renderView({
 				props: { threadId: 'thread-1', projectId: 'project-1' },
 			});
@@ -2984,53 +3138,75 @@ describe('AssistantAgentThreadView', () => {
 			await pick(workflowMention, getByTestId);
 			await pick(agentMention, getByTestId);
 
-			expect(stagedNodes()).toEqual([
-				{ id: 'mention:workflow:wf-1', attachments: [workflowMention.attachment] },
-				{ id: 'mention:agent:agent-1', attachments: [agentMention.attachment] },
+			const text = draft();
+			expect(text).toBe(
+				'[@Uptime monitor](n8n-resource://workflow/wf-1) [@Support agent](n8n-resource://agent/agent-1) ',
+			);
+			expect(composerAttachments.value).toEqual([]);
+			expect(hostClientContext(text).attachments).toEqual([
+				workflowMention.attachment,
+				agentMention.attachment,
 			]);
-			expect(composerAttachments.value.map(({ chip }) => chip.label)).toEqual([
-				'Uptime monitor',
-				'Support agent',
-			]);
-			expect(mentionPickerProps.current?.['excluded-keys']).toEqual([
-				'workflow:wf-1:wf-1',
-				'agent:agent-1',
-			]);
+			expect(panelProps.current['inline-tokens']).toEqual(
+				expect.objectContaining({ trigger: true }),
+			);
 			expect(telemetryTrack).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.INSTANCE_AI.USER_SELECTED_AI_ASSISTANT_MENTION,
 				expect.objectContaining({ thread_id: 'thread-1', kind: 'workflow', source: 'workflows' }),
 			);
 		});
 
-		it('adds a mentioned node to the nodes chip of its workflow', async () => {
-			// The canvas staged a node of the same workflow.
-			composerAttachments.value = [
-				{
-					chip: { id: 'nodes:wf-1', label: '1 node', icon: 'layers' },
-					clientContextPatch: {
-						attachments: [{ type: 'nodes', workflowId: 'wf-1', sets: [nodeSet('Webhook')] }],
-					},
+		it('joins the node mentions of one workflow into one nodes attachment', async () => {
+			const webhookMention = {
+				...nodeMention,
+				item: {
+					...nodeMention.item,
+					key: 'node:wf-1:id-Webhook',
+					label: 'Webhook',
+					entityId: 'id-Webhook',
 				},
-			];
+				attachment: { ...nodeMention.attachment, sets: [nodeSet('Webhook')] },
+			};
 			const { getByTestId } = renderView({
 				props: { threadId: 'thread-1', projectId: 'project-1' },
 			});
 			await flushPromises();
 
 			await pick(nodeMention, getByTestId);
+			await pick(webhookMention, getByTestId);
 
-			expect(stagedNodes()).toEqual([
+			expect(draft()).toBe(
+				'[@Slack](n8n-resource://node/wf-1/id-Slack) [@Webhook](n8n-resource://node/wf-1/id-Webhook) ',
+			);
+			expect(hostClientContext(draft()).attachments).toEqual([
 				{
-					id: 'nodes:wf-1',
-					attachments: [
-						{
-							type: 'nodes',
-							workflowId: 'wf-1',
-							sets: [nodeSet('Webhook'), nodeSet('Slack')],
-						},
-					],
+					type: 'nodes',
+					workflowId: 'wf-1',
+					workflowName: 'Uptime monitor',
+					sets: [nodeSet('Slack'), nodeSet('Webhook')],
 				},
 			]);
+			expect(composerAttachments.value).toEqual([]);
+		});
+
+		it('sends only the mentions that the text still holds', async () => {
+			const { getByTestId } = renderView({
+				props: { threadId: 'thread-1', projectId: 'project-1' },
+			});
+			await flushPromises();
+			await pick(workflowMention, getByTestId);
+			await pick(agentMention, getByTestId);
+
+			// The user deleted the workflow token.
+			const edited = 'Ask [@Support agent](n8n-resource://agent/agent-1)';
+			(panelProps.current['onUpdate:inputDraft'] as (value: string) => void)(edited);
+			await flushPromises();
+
+			expect(hostClientContext(edited).attachments).toEqual([agentMention.attachment]);
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_REMOVED_AI_ASSISTANT_MENTION,
+				expect.objectContaining({ kind: 'workflow' }),
+			);
 		});
 
 		it('refuses a mention past the attachment limit of a message', async () => {
@@ -3045,8 +3221,52 @@ describe('AssistantAgentThreadView', () => {
 
 			await pick(agentMention, getByTestId);
 
-			expect(composerAttachments.value).toHaveLength(10);
+			expect(draft()).toBe('');
 			expect(showError).toHaveBeenCalled();
+		});
+
+		it('counts a mention whose name has brackets toward the attachment limit', async () => {
+			composerAttachments.value = Array.from({ length: 10 }, (_, index) => ({
+				chip: { id: `mention:workflow:wf-${index}`, label: `Workflow ${index}` },
+				clientContextPatch: { attachments: [{ type: 'workflow', id: `wf-${index}` }] },
+			}));
+			const { getByTestId } = renderView({
+				props: { threadId: 'thread-1', projectId: 'project-1' },
+			});
+			await flushPromises();
+
+			await pick(
+				{
+					...workflowMention,
+					item: {
+						...workflowMention.item,
+						key: 'workflow:wf-x:wf-x',
+						workflowId: 'wf-x',
+						entityId: 'wf-x',
+						label: '[seed] Orders',
+					},
+					attachment: { type: 'workflow', id: 'wf-x', name: '[seed] Orders' },
+				},
+				getByTestId,
+			);
+
+			expect(draft()).toBe('');
+			expect(showError).toHaveBeenCalled();
+		});
+
+		// An answer to a question card goes without the client context, so a mention would lose its resource.
+		it('turns off picking while the composer answers a question card', async () => {
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+			expect(mentionPickerProps.current?.disabled).toBe(false);
+
+			isAnsweringQuestion.value = true;
+			await flushPromises();
+
+			expect(mentionPickerProps.current?.disabled).toBe(true);
+			expect(panelProps.current['inline-tokens']).toEqual(
+				expect.objectContaining({ trigger: false }),
+			);
 		});
 
 		it('reports the staged mentions with the sent message, and opens the mentioned workflow', async () => {
@@ -3056,10 +3276,9 @@ describe('AssistantAgentThreadView', () => {
 			await flushPromises();
 			await pick(workflowMention, getByTestId);
 			await pick(agentMention, getByTestId);
-			// The context that the panel sends: the host context with the staged chip patches.
-			const hostContext = panelProps.current['client-context'] as () => Record<string, unknown>;
-			const clientContext = mergeClientContextPatches(composerAttachments.value, hostContext());
-			expect(clientContext?.attachments).toEqual([
+			const text = `Compare ${draft()}`;
+			const clientContext = hostClientContext(text);
+			expect(clientContext.attachments).toEqual([
 				workflowMention.attachment,
 				agentMention.attachment,
 			]);
@@ -3070,8 +3289,8 @@ describe('AssistantAgentThreadView', () => {
 				clientContext?: Record<string, unknown>;
 				isFirstMessage: boolean;
 			}) => void;
-			onMessageSending({ text: 'Compare them', files: [], clientContext, isFirstMessage: false });
-			(panelProps.current.onMessageAccepted as AcceptMessage)({ clientContext });
+			onMessageSending({ text, files: [], clientContext, isFirstMessage: false });
+			(panelProps.current.onMessageAccepted as AcceptMessage)({ text, clientContext });
 			await flushPromises();
 
 			expect(telemetryTrack).toHaveBeenCalledWith(
@@ -3129,6 +3348,25 @@ describe('AssistantAgentThreadView', () => {
 			expect(cards).toHaveLength(2);
 			expect(cards[0]).toHaveTextContent('Uptime monitor');
 			expect(cards[1]).toHaveTextContent('Support agent');
+		});
+
+		it('does not show a reference above the text when the text shows it inline', async () => {
+			const { getAllByTestId } = renderView({
+				props: { threadId: 'thread-1', projectId: 'project-1' },
+			});
+			await flushPromises();
+
+			referencedMessage.value = {
+				id: 'u-1',
+				role: 'user',
+				content: 'Fix [@Uptime monitor](n8n-resource://workflow/wf-1)',
+				references: [workflowMention.attachment, agentMention.attachment],
+			};
+			await flushPromises();
+
+			const cards = getAllByTestId('attachment-preview-resource');
+			expect(cards).toHaveLength(1);
+			expect(cards[0]).toHaveTextContent('Support agent');
 		});
 
 		it('does not show the agent that the thread builds as a reference', async () => {

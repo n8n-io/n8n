@@ -73,10 +73,16 @@ env:
   # Read by `janitor test-scoped` when pnpm-lock.yaml changed.
   LOCKFILE_IMPACTED_PACKAGES: ${{ inputs.lockfileImpactedPackages }}
 
+# The test steps give vitest its options through env vars: VITEST_SHARD (read by
+# @n8n/vitest-config) and VITEST_MAX_WORKERS (read by vitest). Do not pass them as
+# arguments after `--`. Turbo hashes those arguments into every task of the run, so
+# the test step would build again what the Build step built. See AGENTS.md.
+
 jobs:
   unit-test-backend:
     name: Backend Unit Tests
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 30
     env:
       COVERAGE_ENABLED: ${{ inputs.collectCoverage }}
       AFFECTED_PACKAGES: ${{ inputs.affectedPackages }}
@@ -154,7 +160,8 @@ jobs:
 
   unit-test-cli:
     name: CLI Unit Tests (${{ matrix.shard }}/2)
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -174,7 +181,9 @@ jobs:
           node-version: ${{ inputs.nodeVersion }}
 
       - name: Test Unit (cli, scoped)
-        run: node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test:unit --scoped-task=test:unit:changed --filter=n8n --only --summarize -- --shard=${{ matrix.shard }}/2 --maxWorkers=100% --passWithNoTests
+        env:
+          VITEST_SHARD: ${{ matrix.shard }}/2
+        run: VITEST_MAX_WORKERS="$(nproc)" node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test:unit --scoped-task=test:unit:changed --filter=n8n --only --summarize
 
       - name: Send Test Stats
         if: ${{ !cancelled() }}
@@ -203,7 +212,8 @@ jobs:
 
   integration-test-backend:
     name: Backend Integration Tests
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 30
     env:
       COVERAGE_ENABLED: ${{ inputs.collectCoverage }}
       AFFECTED_PACKAGES: ${{ inputs.affectedPackages }}
@@ -267,12 +277,13 @@ jobs:
         run: node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test:integration --continue --concurrency=1 --filter='!./packages/frontend/**' --filter='!./packages/modules/*/frontend' --filter='!n8n'
 
   integration-test-cli:
-    name: CLI Integration Tests (${{ matrix.shard }}/2)
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
+    name: CLI Integration Tests (${{ matrix.shard }}/3)
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     env:
       COVERAGE_ENABLED: ${{ inputs.collectCoverage }}
       AFFECTED_PACKAGES: ${{ inputs.affectedPackages }}
@@ -288,7 +299,9 @@ jobs:
           node-version: ${{ inputs.nodeVersion }}
 
       - name: Test Integration (cli, scoped)
-        run: node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test:integration ${{ !inputs.fullCliIntegration && '--scoped-task=test:integration:changed' || '' }} --filter=n8n --only --summarize -- --shard=${{ matrix.shard }}/2 --maxWorkers=50% --passWithNoTests
+        env:
+          VITEST_SHARD: ${{ matrix.shard }}/3
+        run: VITEST_MAX_WORKERS="$(nproc)" node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test:integration ${{ !inputs.fullCliIntegration && '--scoped-task=test:integration:changed' || '' }} --filter=n8n --only --summarize
 
       - name: Send Test Stats
         if: ${{ !cancelled() }}
@@ -317,7 +330,8 @@ jobs:
 
   unit-test-nodes:
     name: Nodes Unit Tests
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 30
     env:
       COVERAGE_ENABLED: ${{ inputs.collectCoverage }} # Coverage collected when true
       AFFECTED_PACKAGES: ${{ inputs.affectedPackages }}
@@ -335,7 +349,7 @@ jobs:
       # One package runs on this runner, so use every CPU. The CI default
       # (half the CPUs) is for jobs that run many suites at once.
       - name: Test Nodes
-        run: node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test --scoped-task=test:changed --filter=n8n-nodes-base --summarize -- --maxWorkers=100%
+        run: VITEST_MAX_WORKERS="$(nproc)" node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test --scoped-task=test:changed --filter=n8n-nodes-base --summarize
 
       - name: Send Test Stats
         if: ${{ !cancelled() }}
@@ -364,7 +378,8 @@ jobs:
 
   unit-test-frontend:
     name: Frontend (${{ matrix.shard }}/4)
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -383,8 +398,13 @@ jobs:
         with:
           node-version: ${{ inputs.nodeVersion }}
 
+      # --concurrency=2 bounds how many suites turbo runs at once. The default
+      # of 10 concurrent vitest suites pegs the 4 vCPU runner at 100% CPU and
+      # can exhaust memory, which causes test timeouts and OOM kills.
       - name: Test
-        run: node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test --scoped-task=test:changed --continue --filter='./packages/frontend/**' --filter='./packages/modules/*/frontend' --only --summarize -- --shard=${{ matrix.shard }}/4
+        env:
+          VITEST_SHARD: ${{ matrix.shard }}/4
+        run: node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test --scoped-task=test:changed --continue --concurrency=2 --filter='./packages/frontend/**' --filter='./packages/modules/*/frontend' --only --summarize
 
       - name: Send Test Stats
         if: ${{ !cancelled() }}
@@ -414,6 +434,7 @@ jobs:
   unit-test:
     name: Unit tests
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     needs:
       [
         unit-test-backend,

@@ -27,8 +27,8 @@ import {
 	OPEN_AI_CHAT_MODEL_NODE_TYPE,
 	SET_NODE_TYPE,
 	TRIMMED_RUN_DATA_FILL_DELAY,
-	VIEWS,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
@@ -308,6 +308,18 @@ describe('RunData', () => {
 
 		expect(getByTestId('ndv-pin-data')).toBeInTheDocument();
 		expect(getByTestId('ndv-pin-data')).toHaveAttribute('disabled');
+	});
+
+	it('renders edit and pin buttons as matching icon-only buttons', () => {
+		const { getByTestId } = render({ displayMode: 'table', stubPinButton: false });
+		const editButton = getByTestId('ndv-edit-pinned-data');
+		const pinButton = getByTestId('ndv-pin-data');
+
+		for (const button of [editButton, pinButton]) {
+			expect(button).toHaveAttribute('data-icon-only', 'true');
+			expect(button.querySelector('svg')).toHaveAttribute('height', '12px');
+			expect(button.querySelector('svg')).toHaveAttribute('width', '12px');
+		}
 	});
 
 	it("should not render pin button in input panel when there's binary data", () => {

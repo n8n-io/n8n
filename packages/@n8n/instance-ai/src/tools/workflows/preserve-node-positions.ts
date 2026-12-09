@@ -71,6 +71,8 @@ function chipBox(members: NodeJSON[]): Box {
 	};
 }
 
+const chipKey = (box: Box) => `${box.x},${box.y}`;
+
 /** Member nodes of each group, resolved from the group's node ids. */
 function groupMembers(json: WorkflowJSON): NodeJSON[][] {
 	const byId = new Map(
@@ -314,15 +316,18 @@ function shiftUntilClear(
 }
 
 /**
- * Move added nodes clear of the nodes and group chips already on the canvas.
+ * Move added nodes, and groups with existing members whose chip is new on the
+ * canvas, clear of the nodes and group chips already there.
  * Added nodes move in blocks (wired to each other or sharing a group), so the
- * layout engine's rows stay intact. A block goes down first. If an existing
- * member pins its group chip, it goes up instead.
+ * layout engine's rows stay intact. A regrouped group moves as one block with all
+ * its members. A block goes down first. If an existing member pins its group
+ * chip, it goes up instead.
  * Members of a collapsed group hide behind its chip, so they only collide with
  * each other. Sticky notes are ignored on both sides, because they sit behind nodes.
  */
-function separateAddedNodes(
+function separateNewNodes(
 	added: NodeJSON[],
+	regrouped: NodeJSON[][],
 	json: WorkflowJSON,
 	nodePorts: ReadonlyMap<string, NodePorts> | undefined,
 ): void {
@@ -346,11 +351,6 @@ function separateAddedNodes(
 		...groups.filter((group) => group.some((node) => members.includes(node))).map(chipBox),
 	];
 
-	const occupied = [
-		...boxesOf(nodes.filter((node) => !addedSet.has(node))),
-		...groups.filter((group) => !group.some((node) => addedSet.has(node))).map(chipBox),
-	];
-
 	// Added nodes wired to the node or in a group with it.
 	const linkedTo = (node: NodeJSON) =>
 		[
@@ -360,17 +360,58 @@ function separateAddedNodes(
 			...groups.filter((group) => group.includes(node)).flat(),
 		].filter((other) => addedSet.has(other));
 
+	// A regrouped group takes along the added nodes wired to it, directly or through
+	// other added nodes. An added node that is also wired to an existing node outside
+	// the group stays with that node instead.
+	const byName = new Map(nodes.map((node) => [nameOf(node), node]));
 	const placed = new Set<NodeJSON>();
+	const regroupedBlocks: NodeJSON[][] = [];
+	for (const members of regrouped) {
+		const anchoredOutside = (node: NodeJSON) =>
+			[...parentsOf(nameOf(node)), ...childrenOf(nameOf(node))].some((name) => {
+				const other = byName.get(name);
+				return other !== undefined && !addedSet.has(other) && !members.includes(other);
+			});
+		const next = (node: NodeJSON) => linkedTo(node).filter((other) => !anchoredOutside(other));
+		const block = [...reach(members, next)].filter((node) => !placed.has(node));
+		block.forEach((node) => placed.add(node));
+		regroupedBlocks.push(block);
+	}
+
+	const addedBlocks: NodeJSON[][] = [];
 	for (const start of added) {
 		if (placed.has(start)) continue;
-		const block = [...reach([start], linkedTo)];
+		// Stop at nodes a regrouped group already took, so no node moves in two blocks.
+		const block = [...reach([start], (node) => linkedTo(node).filter((n) => !placed.has(n)))];
 		block.forEach((node) => placed.add(node));
+		addedBlocks.push(block);
+	}
 
+	// Chips that existing members pin go first, so the blocks placed after them
+	// move around those chips.
+	const pinned = (block: NodeJSON[]) =>
+		groups.some(
+			(group) =>
+				group.some((node) => block.includes(node)) && group.some((node) => !addedSet.has(node)),
+		);
+	const blocks = [
+		...regroupedBlocks,
+		...addedBlocks.filter(pinned),
+		...addedBlocks.filter((block) => !pinned(block)),
+	];
+
+	const moving = new Set(blocks.flat());
+	const occupied = [
+		...boxesOf(nodes.filter((node) => !moving.has(node))),
+		...groups.filter((group) => !group.some((node) => moving.has(node))).map(chipBox),
+	];
+
+	for (const block of blocks) {
 		const footprint = () => footprintOf(block);
 		const origin = block.map((node) => node.position);
 		for (const direction of ['down', 'up'] as const) {
 			if (shiftUntilClear(block, footprint, occupied, direction)) break;
-			// ponytail: a block that clears neither way keeps its translated position.
+			// ponytail: a block that clears neither way keeps its starting position.
 			block.forEach((node, i) => (node.position = origin[i]));
 		}
 		occupied.push(...footprint());
@@ -389,7 +430,8 @@ function separateAddedNodes(
  * Nodes the build added are translated into the saved canvas's frame, keeping the
  * layout engine's relative arrangement, then moved clear of anything they land on.
  * A node inserted between existing nodes takes the spot next to its parent, and
- * the existing nodes after it move right to make room.
+ * the existing nodes after it move right to make room. Existing nodes that the
+ * build put in a new group move as one when the group's chip lands on something.
  */
 export async function preserveExistingNodePositions(
 	json: WorkflowJSON,
@@ -470,7 +512,17 @@ export async function preserveExistingNodePositions(
 		node.position = saved;
 	}
 
-	if (added.length === 0) return;
+	// A group with existing members is only known to be clear when its chip sits where
+	// a saved chip did. Regrouping, or the shift that makes room for an insert, can move it.
+	// An existing member pins the chip, so the whole group moves, not only its added members.
+	const addedSet = new Set(added);
+	const savedChips = new Set(groupMembers(existing).map((members) => chipKey(chipBox(members))));
+	const regrouped = groupMembers(json).filter(
+		(members) =>
+			members.some((node) => !addedSet.has(node)) && !savedChips.has(chipKey(chipBox(members))),
+	);
+
+	if (added.length === 0 && regrouped.length === 0) return;
 	const nodeTypes = ctx.nodeTypesProvider;
-	separateAddedNodes(added, json, nodeTypes && (await resolveNodePorts(json, nodeTypes)));
+	separateNewNodes(added, regrouped, json, nodeTypes && (await resolveNodePorts(json, nodeTypes)));
 }

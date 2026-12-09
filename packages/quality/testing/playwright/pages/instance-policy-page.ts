@@ -15,14 +15,19 @@ export class InstancePolicyPage extends BasePage {
 		await this.fillByTestId('instance-policy-search', text);
 	}
 
+	/** The Nodes tab names it "Filter by access and source", so a test id finds it on both tabs. */
 	getAccessFilter(): Locator {
-		return this.page.getByRole('combobox', { name: 'Filter by access' });
+		return this.page.getByTestId('instance-policy-access-filter');
 	}
 
-	/** `name` is the start of the option label, which ends with a count, as in `Restricted (1)`. */
+	/** `name` is the start of the item label, which ends with a count, as in `Restricted (1)`. */
 	async filterByAccess(name: AccessLabel) {
 		await this.getAccessFilter().click();
-		await this.page.getByRole('option', { name: new RegExp(`^${name} \\(`) }).click();
+		const label = new RegExp(`^${name} \\(`);
+		await this.page
+			.getByRole('menuitemcheckbox', { name: label })
+			.or(this.page.getByRole('menuitem', { name: label }))
+			.click();
 	}
 
 	/** The name button of a row, which opens the access dialog of the type. */
@@ -58,16 +63,29 @@ export class InstancePolicyPage extends BasePage {
 		await this.page.getByRole('option', { name: access, exact: true }).click();
 	}
 
-	/** Holds the saves of the instance policy until `release` runs, so the dialog can close first. */
-	async holdPolicySaves(kind: TypeKind): Promise<() => void> {
+	/**
+	 * Holds the saves of the instance policy, so the dialog can close first. The returned function
+	 * lets them go and waits for the answer to the first one.
+	 */
+	async holdPolicySaves(kind: TypeKind): Promise<() => Promise<void>> {
+		const path = `/rest/${kind}-type-policies/instance/access`;
 		let release = () => {};
 		const released = new Promise<void>((resolve) => (release = resolve));
-		// The access read uses the same path, so only the write waits.
-		await this.page.route(`**/rest/${kind}-type-policies/instance/access`, async (route) => {
+		// The access read uses the same path, so only the write waits. The node write has a query.
+		const isPolicyAccess = (url: URL) => url.pathname.endsWith(path);
+		await this.page.route(isPolicyAccess, async (route) => {
 			if (route.request().method() === 'PATCH') await released;
 			await route.fallback();
 		});
-		return release;
+		return async () => {
+			const saved = this.page.waitForResponse(
+				(response) =>
+					isPolicyAccess(new URL(response.url())) && response.request().method() === 'PATCH',
+			);
+			release();
+			const response = await saved;
+			if (!response.ok()) throw new Error(`The held save failed with ${response.status()}`);
+		};
 	}
 
 	getDoneButton(kind: TypeKind): Locator {

@@ -10,6 +10,7 @@ import type {
 	StreamChunk,
 } from '@n8n/agents';
 import type { AgentBackgroundJobSignal, ToolCallSimulation } from '@n8n/api-types';
+import type { OperationContext } from '@n8n/db';
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
@@ -62,6 +63,8 @@ export type AgentTurnRequest = { recording: StartExecutionParams } & (
 );
 
 interface ExecuteTurnConfig {
+	/** The `ctx` of this run. The runtime passes it to tool handlers as the host context. */
+	ctx?: OperationContext;
 	admittedExecution?: AgentExecutionAdmission;
 	onAdmitted?: () => Promise<void>;
 	/** Runs when the agent runtime starts. An abort before it means the agent did not run. */
@@ -272,6 +275,7 @@ export class AgentTurnExecutionService {
 		recorder: ExecutionRecorder,
 		state: TurnExecutionState,
 	): Promise<ReadableStream<StreamChunk>> {
+		turn.options.hostContext = config.ctx ?? {};
 		turn.options.approvalContext = await this.toolApprovalService.createContext(
 			turn.recording,
 			config.toolRegistry,

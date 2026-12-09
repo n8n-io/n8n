@@ -1,5 +1,6 @@
 import { createTestingPinia } from '@pinia/testing';
-import { fireEvent, waitFor } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
+import { fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import { setActivePinia } from 'pinia';
 
 import { createComponentRenderer } from '@/__tests__/render';
@@ -8,11 +9,34 @@ import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
 
 import InstanceAiOnboardingWizard from './InstanceAiOnboardingWizard.vue';
+import { CREDENTIAL_BLANKING_VALUE, type ICredentialType } from 'n8n-workflow';
 
-vi.mock('@n8n/i18n', async (importOriginal) => ({
-	...(await importOriginal()),
-	useI18n: () => ({ baseText: (key: string) => key }),
-}));
+vi.mock('@n8n/i18n', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@n8n/i18n')>();
+	// The custom option shows the fields of a credential, which need the whole translator
+	const translator = Object.assign(Object.create(actual.useI18n()), {
+		baseText: (key: string) => key,
+	});
+	return { ...actual, useI18n: () => translator };
+});
+
+const customModelEndpointType = {
+	name: 'customModelEndpointApi',
+	displayName: 'Custom Model Endpoint',
+	properties: [
+		{ displayName: 'Base URL', name: 'url', type: 'string', required: true, default: '' },
+		{ displayName: 'Authentication', name: 'authentication', type: 'hidden', default: 'bearer' },
+		{
+			displayName: 'API Key',
+			name: 'apiKey',
+			type: 'string',
+			typeOptions: { password: true },
+			required: true,
+			default: '',
+			displayOptions: { show: { authentication: ['bearer'] } },
+		},
+	],
+} satisfies ICredentialType;
 
 vi.mock('@/app/stores/pushConnection.store', () => ({
 	usePushConnectionStore: () => ({ addEventListener: vi.fn() }),
@@ -75,7 +99,9 @@ function setupStore(overrides: Record<string, unknown> = {}) {
 	vi.mocked(store.refreshCredentials).mockResolvedValue(undefined);
 	vi.mocked(store.refreshInstanceModelCredentials).mockResolvedValue(undefined);
 	vi.mocked(store.loadModelCatalog).mockResolvedValue(undefined);
-	return { pinia, store, credentialsStore: useCredentialsStore() };
+	const credentialsStore = useCredentialsStore();
+	credentialsStore.state.credentialTypes = { customModelEndpointApi: customModelEndpointType };
+	return { pinia, store, credentialsStore };
 }
 
 describe('InstanceAiOnboardingWizard', () => {
@@ -193,7 +219,7 @@ describe('InstanceAiOnboardingWizard', () => {
 		} as never);
 
 		const { findByTestId } = renderWizard({ pinia });
-		expect(inputFor(await findByTestId('assistant-model-base-url')).value).toBe(
+		expect(inputFor(await findByTestId('parameter-input-url'))).toHaveValue(
 			'http://ollama.internal:11434/v1',
 		);
 		expect(store.loadModelCatalog).not.toHaveBeenCalled();
@@ -301,7 +327,7 @@ describe('InstanceAiOnboardingWizard', () => {
 		expect(await findByText('saved-env-model')).toBeVisible();
 	});
 
-	it('supports a custom OpenAI-compatible model without an API key', async () => {
+	it('saves the custom option as a Custom Model Endpoint credential', async () => {
 		const { pinia, store } = setupStore();
 		vi.mocked(store.verifyModel).mockResolvedValue({ ok: true });
 		const { findByTestId, findByText, getByTestId } = renderWizard({ pinia });
@@ -310,18 +336,270 @@ describe('InstanceAiOnboardingWizard', () => {
 		await fireEvent.click(inputFor(providerSelect));
 		await fireEvent.click(await findByText('instanceAi.onboarding.model.customProvider'));
 		await fireEvent.update(
-			inputFor(getByTestId('assistant-model-base-url')),
-			' http://ollama:11434/v1 ',
+			inputFor(await findByTestId('parameter-input-url')),
+			'https://gateway.example.com/v1',
 		);
-		await fireEvent.update(inputFor(getByTestId('assistant-model-name')), ' qwen3-coder ');
+		await fireEvent.update(inputFor(getByTestId('assistant-model-name')), ' gateway-model ');
+		// The credential needs a key for its sign-in method, so the wizard waits for it
+		expect(getByTestId('wizard-primary')).toBeDisabled();
+		await fireEvent.update(inputFor(await findByTestId('parameter-input-apiKey')), 'gateway-key');
 		await fireEvent.click(getByTestId('wizard-primary'));
 
 		await waitFor(() =>
 			expect(store.verifyModel).toHaveBeenCalledWith({
-				connection: { type: 'openAiApi', data: { url: 'http://ollama:11434/v1' } },
-				modelName: 'qwen3-coder',
+				connection: {
+					type: 'customModelEndpointApi',
+					data: {
+						url: 'https://gateway.example.com/v1',
+						authentication: 'bearer',
+						apiKey: 'gateway-key',
+					},
+				},
+				modelName: 'gateway-model',
 			}),
 		);
+		await waitFor(() => expect(store.save).toHaveBeenCalledWith(false));
+		expect(store.setField).toHaveBeenCalledWith(
+			'modelConnection',
+			expect.objectContaining({ type: 'customModelEndpointApi' }),
+		);
+		expect(store.setField).toHaveBeenCalledWith('modelName', 'gateway-model');
+	});
+
+	it('asks for the key again when a custom connection of an OpenAI credential changes', async () => {
+		const { pinia, store, credentialsStore } = setupStore({
+			modelCredentialId: 'saved-custom',
+			modelName: 'gateway-model',
+		});
+		store.$patch({
+			instanceModelCredentials: [{ id: 'saved-custom', name: 'Model', type: 'openAiApi' }],
+		});
+		vi.mocked(credentialsStore.getCredentialData).mockResolvedValue({
+			data: { url: 'https://gateway.example.com/v1', apiKey: CREDENTIAL_BLANKING_VALUE },
+		} as never);
+		vi.mocked(store.verifyModel).mockResolvedValue({ ok: true });
+		const { findByTestId, getByTestId } = renderWizard({
+			pinia,
+			props: { editMode: true, surface: 'settings', allowUnchanged: true },
+		});
+
+		expect(inputFor(await findByTestId('parameter-input-url'))).toHaveValue(
+			'https://gateway.example.com/v1',
+		);
+		// The saved key belongs to the OpenAI credential, and this form saves another type
+		expect(inputFor(await findByTestId('parameter-input-apiKey'))).toHaveValue('');
+		expect(getByTestId('n8n-agent-model-dialog-save')).toBeDisabled();
+
+		await fireEvent.update(inputFor(await findByTestId('parameter-input-apiKey')), 'gateway-key');
+		await fireEvent.click(getByTestId('n8n-agent-model-dialog-save'));
+
+		await waitFor(() =>
+			expect(store.setField).toHaveBeenCalledWith('modelConnection', {
+				type: 'customModelEndpointApi',
+				data: {
+					url: 'https://gateway.example.com/v1',
+					authentication: 'bearer',
+					apiKey: 'gateway-key',
+				},
+			}),
+		);
+	});
+
+	it('runs the model check on an existing credential before it assigns it', async () => {
+		const { pinia, store } = setupStore();
+		store.$patch({
+			instanceModelCredentials: [
+				{ id: 'gateway', name: 'Gateway', type: 'customModelEndpointApi' },
+				{ id: 'other', name: 'Other', type: 'openAiApi' },
+			],
+		});
+		vi.mocked(store.verifyModel).mockResolvedValue({ ok: true });
+		const { findByTestId, findByText, getByTestId } = renderWizard({
+			pinia,
+			props: { editMode: true, surface: 'settings' },
+		});
+
+		await fireEvent.click(
+			inputFor(await findByTestId('n8n-agent-model-existing-credential-select')),
+		);
+		await fireEvent.click(await findByText('Gateway · Custom Model Endpoint'));
+		await fireEvent.update(inputFor(getByTestId('n8n-agent-model-name-input')), 'gateway-model');
+		await fireEvent.click(getByTestId('n8n-agent-model-dialog-save'));
+
+		await waitFor(() =>
+			expect(store.verifyModel).toHaveBeenCalledWith({
+				credentialId: 'gateway',
+				modelName: 'gateway-model',
+			}),
+		);
+		expect(store.setField).toHaveBeenCalledWith('modelCredentialId', 'gateway');
+	});
+
+	describe('API format', () => {
+		const savedCustomEndpoint = (overrides: Record<string, unknown> = {}) => {
+			const stores = setupStore({
+				modelCredentialId: 'custom-model-credential',
+				modelName: 'gateway-model',
+				...overrides,
+			});
+			stores.store.$patch({
+				instanceModelCredentials: [
+					{ id: 'custom-model-credential', name: 'Custom model', type: 'openAiApi' },
+				],
+			});
+			vi.mocked(stores.credentialsStore.getCredentialData).mockResolvedValue({
+				data: { url: 'https://gateway.example/v1' },
+			} as never);
+			vi.mocked(stores.store.verifyModel).mockResolvedValue({ ok: true });
+			return stores;
+		};
+
+		it('shows the control only for a custom endpoint, and masks an environment value', async () => {
+			const otherProvider = renderWizard({ pinia: setupStore().pinia });
+			await screen.findByTestId('assistant-model-api-key');
+			expect(screen.queryByTestId('assistant-model-api-format')).toBeNull();
+			otherProvider.unmount();
+
+			const customEndpoint = renderWizard({ pinia: savedCustomEndpoint().pinia });
+			expect(await screen.findByTestId('assistant-model-api-format')).toHaveRole('combobox');
+			expect(screen.getByText('instanceAi.onboarding.model.apiFormat.hint')).toBeVisible();
+			customEndpoint.unmount();
+
+			const { pinia } = savedCustomEndpoint({
+				envManaged: {
+					model: { provider: false, apiKey: false, baseUrl: false, model: false, apiFormat: true },
+					sandbox: { provider: false, serviceUrl: false, apiKey: false },
+					search: { provider: false, apiKey: false, url: false },
+				},
+			});
+			renderWizard({ pinia });
+			expect(inputFor(await screen.findByTestId('assistant-model-api-format'))).toBeDisabled();
+		});
+
+		it('hides the control while the model name is one that always uses Chat Completions', async () => {
+			renderWizard({ pinia: savedCustomEndpoint().pinia });
+			await screen.findByTestId('assistant-model-api-format');
+			const modelName = inputFor(screen.getByTestId('assistant-model-name'));
+
+			await fireEvent.update(modelName, 'moonshotai/Kimi-K3');
+			await waitFor(() => expect(screen.queryByTestId('assistant-model-api-format')).toBeNull());
+
+			await fireEvent.update(modelName, 'gateway-model');
+			expect(await screen.findByTestId('assistant-model-api-format')).toBeVisible();
+		});
+
+		it('verifies and saves the chosen format', async () => {
+			const { pinia, store } = savedCustomEndpoint();
+			renderWizard({ pinia, props: { editMode: true } });
+
+			await userEvent.click(await screen.findByTestId('assistant-model-api-format'));
+			await userEvent.click(
+				within(await screen.findByRole('listbox')).getByText(
+					'instanceAi.onboarding.model.apiFormat.chat',
+				),
+			);
+			await userEvent.click(screen.getByTestId('wizard-primary'));
+
+			await waitFor(() =>
+				expect(store.verifyModel).toHaveBeenCalledWith({
+					// A connection of the old self-hosted option is saved as the new credential type
+					connection: {
+						type: 'customModelEndpointApi',
+						data: expect.objectContaining({
+							url: 'https://gateway.example/v1',
+							authentication: 'none',
+						}),
+					},
+					modelName: 'gateway-model',
+					modelApiFormat: 'chat',
+				}),
+			);
+			await waitFor(() => expect(store.setField).toHaveBeenCalledWith('modelApiFormat', 'chat'));
+		});
+
+		it('keeps the saved format when only the model name changes', async () => {
+			const { pinia, store } = savedCustomEndpoint({ modelApiFormat: 'chat' });
+			renderWizard({ pinia, props: { editMode: true } });
+
+			await screen.findByTestId('assistant-model-api-format');
+			await fireEvent.update(inputFor(screen.getByTestId('assistant-model-name')), 'other-model');
+			await userEvent.click(screen.getByTestId('wizard-primary'));
+
+			await waitFor(() =>
+				expect(store.verifyModel).toHaveBeenCalledWith({
+					// A connection of the old self-hosted option is saved as the new credential type
+					connection: {
+						type: 'customModelEndpointApi',
+						data: expect.objectContaining({
+							url: 'https://gateway.example/v1',
+							authentication: 'none',
+						}),
+					},
+					modelName: 'other-model',
+					modelApiFormat: 'chat',
+				}),
+			);
+			await waitFor(() => expect(store.save).toHaveBeenCalled());
+			expect(store.setField).not.toHaveBeenCalledWith('modelApiFormat', expect.anything());
+		});
+
+		it('keeps the saved format when a user without credential rights continues', async () => {
+			vi.mocked(hasPermission).mockImplementation(
+				(_types, options) => options?.rbac?.scope !== 'credential:manageInstance',
+			);
+			const { pinia, store } = savedCustomEndpoint({ modelApiFormat: 'chat' });
+			renderWizard({ pinia });
+
+			await waitFor(() => expect(screen.getByTestId('wizard-primary')).not.toBeDisabled());
+			expect(screen.queryByTestId('assistant-model-api-format')).toBeNull();
+			await userEvent.click(screen.getByTestId('wizard-primary'));
+
+			await waitFor(() =>
+				expect(store.setField).toHaveBeenCalledWith('modelCredentialId', 'custom-model-credential'),
+			);
+			expect(store.setField).not.toHaveBeenCalledWith('modelApiFormat', expect.anything());
+		});
+
+		it('sets a saved format back to automatic for a picked credential', async () => {
+			const { pinia, store } = savedCustomEndpoint({ modelApiFormat: 'chat' });
+			store.$patch({
+				instanceModelCredentials: [
+					{ id: 'custom-model-credential', name: 'Custom model', type: 'openAiApi' },
+					{ id: 'other-credential', name: 'Other model', type: 'anthropicApi' },
+				],
+			});
+			renderWizard({ pinia, props: { editMode: true, surface: 'settings' } });
+
+			await screen.findByTestId('assistant-model-api-format');
+			await fireEvent.click(
+				inputFor(screen.getByTestId('n8n-agent-model-existing-credential-select')),
+			);
+			await fireEvent.click(await screen.findByText(/Other model/));
+			expect(screen.queryByTestId('assistant-model-api-format')).toBeNull();
+			await userEvent.click(screen.getByTestId('n8n-agent-model-dialog-save'));
+
+			await waitFor(() =>
+				expect(store.setField).toHaveBeenCalledWith('modelCredentialId', 'other-credential'),
+			);
+			expect(store.setField).toHaveBeenCalledWith('modelApiFormat', 'auto');
+		});
+
+		it('sets a saved format back to automatic when the provider has no choice', async () => {
+			const { pinia, store } = savedCustomEndpoint({ modelApiFormat: 'chat' });
+			renderWizard({ pinia, props: { editMode: true } });
+
+			await screen.findByTestId('assistant-model-api-format');
+			await fireEvent.click(inputFor(screen.getByTestId('assistant-model-provider')));
+			await fireEvent.click(await screen.findByText('Anthropic'));
+			await fireEvent.update(inputFor(screen.getByTestId('assistant-model-api-key')), 'key');
+			await userEvent.click(screen.getByTestId('wizard-primary'));
+
+			await waitFor(() => expect(store.setField).toHaveBeenCalledWith('modelApiFormat', 'auto'));
+			expect(store.verifyModel).toHaveBeenCalledWith({
+				connection: { type: 'anthropicApi', data: { apiKey: 'key' } },
+				modelName: 'claude-opus-5-5',
+			});
+		});
 	});
 
 	it('verifies and saves an n8n Sandbox connection', async () => {

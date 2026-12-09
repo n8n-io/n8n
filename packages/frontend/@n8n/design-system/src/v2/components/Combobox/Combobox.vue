@@ -13,9 +13,16 @@ import {
 } from 'vue';
 
 import Icon from '@n8n/design-system/components/N8nIcon/Icon.vue';
+import IconOrEmojiGlyph from '@n8n/design-system/components/N8nIcon/IconOrEmojiGlyph.vue';
 import N8nSpinner from '@n8n/design-system/components/N8nSpinner/Spinner.vue';
 import { useI18n } from '@n8n/design-system/composables/useI18n';
 import { useScrollEdges } from '@n8n/design-system/composables/useScrollEdges';
+
+import {
+	fieldControlIconSize,
+	fieldIconStrokeWidth,
+	fieldLeadingIconSize,
+} from '../../utils/fieldIconSize';
 
 import { N8nTagsInput2, TagsInputInput, type TagsInputValue } from '../TagsInput';
 import type {
@@ -79,8 +86,6 @@ const anchorAttrs = computed(() =>
 const rootProps = useForwardPropsEmits(
 	reactivePick(
 		props,
-		'open',
-		'defaultOpen',
 		'disabled',
 		'required',
 		'multiple',
@@ -94,10 +99,13 @@ const rootProps = useForwardPropsEmits(
 
 const vnodeProps = getCurrentInstance()?.vnode.props ?? {};
 const isModelControlled = 'modelValue' in vnodeProps || 'model-value' in vnodeProps;
+const isOpenControlled = 'open' in vnodeProps;
 
 const internalValue = ref<ComboboxValue | ComboboxValue[] | undefined>(props.defaultValue);
+const internalOpen = ref(props.defaultOpen ?? false);
 
 const rootModelValue = computed(() => (isModelControlled ? props.modelValue : internalValue.value));
+const rootOpen = computed(() => (isOpenControlled ? props.open : internalOpen.value));
 
 const inputRef = useTemplateRef<
 	InstanceType<typeof ComboboxInput> | InstanceType<typeof TagsInputInput>
@@ -135,6 +143,13 @@ function onModelValueUpdate(value: ComboboxValue | ComboboxValue[] | undefined) 
 
 function onSearchTermUpdate(value: string) {
 	emit('update:searchTerm', value);
+}
+
+function onOpenUpdate(open: boolean) {
+	if (!isOpenControlled) {
+		internalOpen.value = open;
+	}
+	emit('update:open', open);
 }
 
 function setSelectedValue(value: ComboboxValue | ComboboxValue[] | undefined) {
@@ -263,6 +278,9 @@ const sizes: Record<ComboboxSizes, string> = {
 };
 
 const sizeClass = computed(() => sizes[props.size]);
+const controlIconSize = computed(() => fieldControlIconSize[props.size]);
+const leadingIconSize = computed(() => fieldLeadingIconSize[props.size]);
+const iconStrokeWidth = computed(() => fieldIconStrokeWidth(props.size));
 
 function getDisplayValue(value: unknown): string {
 	if (value === undefined || value === null) {
@@ -338,6 +356,8 @@ function showClearButton(value: ComboboxValue | ComboboxValue[] | undefined): bo
 
 function onClear() {
 	setSelectedValue(props.multiple ? [] : undefined);
+	// Close the menu here. A bubbling Escape keydown also closes a parent dialog.
+	onOpenUpdate(false);
 
 	void nextTick(() => {
 		const element = getInputElement();
@@ -346,8 +366,11 @@ function onClear() {
 		}
 
 		element.value = '';
-		element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+		// Dispatch an InputEvent so reka-ui updates its internal search term state.
+		element.dispatchEvent(new InputEvent('input', { bubbles: true, data: null }));
+		// openOnFocus opens the menu when focus moves to the input. Close it again.
 		element.focus();
+		onOpenUpdate(false);
 	});
 }
 
@@ -405,9 +428,10 @@ function onInputBlur() {
 		v-bind="rootProps"
 		:model-value="rootModelValue"
 		:default-value="isModelControlled ? props.defaultValue : undefined"
+		:open="rootOpen"
 		:open-on-focus="true"
 		@update:model-value="onModelValueUpdate"
-		@update:open="emit('update:open', $event)"
+		@update:open="onOpenUpdate"
 		@highlight="emit('highlight', $event)"
 	>
 		<ComboboxAnchor
@@ -425,12 +449,30 @@ function onInputBlur() {
 				:key="selectedItem?.value ?? 'none'"
 			>
 				<span v-if="!props.multiple && selectedItem?.icon" :class="$style.leadingIcon">
-					<slot name="item-leading" :item="selectedItem" :ui="{ class: $style.leadingIconGlyph }">
-						<Icon :icon="selectedItem.icon" :class="$style.leadingIconGlyph" size="large" />
+					<slot
+						name="item-leading"
+						:item="selectedItem"
+						:ui="{
+							class: $style.leadingIconGlyph,
+							size: leadingIconSize,
+							strokeWidth: iconStrokeWidth,
+						}"
+					>
+						<IconOrEmojiGlyph
+							:icon="selectedItem.icon"
+							:class="$style.leadingIconGlyph"
+							:size="leadingIconSize"
+							:stroke-width="iconStrokeWidth"
+						/>
 					</slot>
 				</span>
 				<span v-else-if="!props.multiple && props.icon" :class="$style.leadingIcon">
-					<Icon :icon="props.icon" :class="$style.leadingIconGlyph" size="large" />
+					<IconOrEmojiGlyph
+						:icon="props.icon"
+						:class="$style.leadingIconGlyph"
+						:size="leadingIconSize"
+						:stroke-width="iconStrokeWidth"
+					/>
 				</span>
 			</template>
 
@@ -509,7 +551,7 @@ function onInputBlur() {
 					@mousedown.prevent
 					@click.stop="onClear"
 				>
-					<Icon icon="x" size="small" />
+					<Icon icon="x" :size="controlIconSize" />
 				</button>
 				<ComboboxTrigger as-child>
 					<button
@@ -519,7 +561,7 @@ function onInputBlur() {
 						:aria-label="t('combobox.showPopup')"
 						@mousedown.prevent
 					>
-						<Icon icon="chevron-down" :class="$style.trailingIcon" />
+						<Icon icon="chevron-down" :class="$style.trailingIcon" :size="controlIconSize" />
 					</button>
 				</ComboboxTrigger>
 			</template>
@@ -561,7 +603,11 @@ function onInputBlur() {
 							:key="`section-${sectionIndex}-item-${String(item.value)}`"
 						>
 							<slot name="item" :item="item">
-								<N8nComboboxItem v-bind="item">
+								<N8nComboboxItem
+									v-bind="item"
+									:icon-size="leadingIconSize"
+									:stroke-width="iconStrokeWidth"
+								>
 									<template v-if="$slots['item-leading']" #item-leading="{ ui }">
 										<slot name="item-leading" :item="item" :ui="ui" />
 									</template>
@@ -613,6 +659,10 @@ function onInputBlur() {
 	color: var(--input--color--text);
 
 	@include focus.focus-within-ring;
+
+	&:has(input[aria-invalid='true']) {
+		@include input-mixin.invalid-variables;
+	}
 
 	&:not([data-disabled]):hover:not(:focus-within):not(:has(.clearButton:hover)) {
 		cursor: text;

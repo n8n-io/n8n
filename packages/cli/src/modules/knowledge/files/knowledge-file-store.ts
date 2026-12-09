@@ -113,6 +113,28 @@ export class KnowledgeFileStore {
 		return await this.byteStoreRegistry.get(file.storedAt).read(file.storageKey);
 	}
 
+	/** Reads at most `maxBytes` from the start, so a large file never loads whole into memory. */
+	async readHead(file: KnowledgeFileStorageReference, maxBytes: number): Promise<Buffer | null> {
+		if (file.storedAt === 'db') {
+			return await this.binaryDataRepository.findContentHeadByFileId(file.storageKey, maxBytes);
+		}
+
+		const stream = await this.byteStoreRegistry.get(file.storedAt).readStream(file.storageKey);
+		if (!stream) return null;
+
+		const chunks: Buffer[] = [];
+		let length = 0;
+		for await (const chunk of stream) {
+			const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+			chunks.push(bytes);
+			length += bytes.byteLength;
+			// The break destroys the stream, which closes the file or aborts the S3 or Azure download.
+			if (length >= maxBytes) break;
+		}
+
+		return Buffer.concat(chunks, length).subarray(0, maxBytes);
+	}
+
 	async delete(files: KnowledgeFileStorageReference[]): Promise<void> {
 		if (files.length === 0) {
 			return;
