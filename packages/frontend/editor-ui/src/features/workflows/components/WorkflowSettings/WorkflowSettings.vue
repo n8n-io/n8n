@@ -2377,13 +2377,9 @@ onBeforeUnmount(() => {
 
 .timeout-fields {
 	display: grid;
-	grid-template-columns: repeat(3, minmax(0, 1fr));
-	gap: var(--spacing--3xs);
-
 	// Each field keeps room for its value and its unit, so the fields wrap.
-	.narrow & {
-		grid-template-columns: repeat(auto-fit, minmax(var(--spacing--4xl), 1fr));
-	}
+	grid-template-columns: repeat(auto-fit, minmax(var(--spacing--4xl), 1fr));
+	gap: var(--spacing--3xs);
 }
 
 .time-saved-input {
