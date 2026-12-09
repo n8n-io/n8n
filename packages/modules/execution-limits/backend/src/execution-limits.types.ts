@@ -81,6 +81,36 @@ export type RecordedExecutionLimitChange = ExecutionLimitChange & {
 	loginId?: string;
 };
 
+export type ExecutionLimitAuditAction =
+	| 'created'
+	| 'updated'
+	| 'deleted'
+	| 'assigned'
+	| 'unassigned';
+
+/** What the audit keeps of a policy. A `null` name means the limits of one project or of the instance. */
+export type ExecutionLimitPolicyValues = ExecutionLimits & { name: string | null };
+
+/** One action on a policy, for one project or one scope, with the values before and after. */
+export type ExecutionLimitAuditEntry = {
+	policyId: string;
+	projectId: string | null;
+	scope: ExecutionLimitPolicyScope | null;
+} & (
+	| { action: 'created' | 'assigned'; before: null; after: ExecutionLimitPolicyValues }
+	| {
+			action: 'updated';
+			before: ExecutionLimitPolicyValues;
+			after: ExecutionLimitPolicyValues;
+	  }
+	| { action: 'deleted' | 'unassigned'; before: ExecutionLimitPolicyValues; after: null }
+);
+
+export type RecordedExecutionLimitAuditEntry = ExecutionLimitAuditEntry & {
+	updatedBy: string | null;
+	loginId?: string;
+};
+
 export type LimitWriteActor = { userId: string; loginId?: string; publicApi: PublicApiCaller };
 
 export type SystemWriteOrigin = { userId: string | null; loginId?: string };

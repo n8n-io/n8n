@@ -32,6 +32,9 @@ export type PolicyLimitsRow = ExecutionLimits & {
 /** One assignment of a policy to a project, with the values of the policy. */
 export type PolicyAssignmentRow = PolicyLimitsRow & { projectId: string };
 
+/** The assignment of a policy to a scope, with the values of the policy. */
+export type ScopeAssignmentRow = PolicyLimitsRow & { scope: ExecutionLimitPolicyScope };
+
 class AssignmentTable extends BaseRepository<ExecutionLimitPolicyAssignment> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		super(ExecutionLimitPolicyAssignment, dataSource.manager, transactionRunner);
