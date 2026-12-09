@@ -1,6 +1,9 @@
 import {
+	CreateServiceAccountCredentialDto,
 	CreateServiceAccountDto,
 	PaginationDto,
+	type ServiceAccountCredentialCreatedResponse,
+	type ServiceAccountCredentialResponse,
 	type ServiceAccountListResponse,
 	type ServiceAccountResponse,
 	UpdateServiceAccountDto,
@@ -19,12 +22,16 @@ import {
 } from '@n8n/decorators';
 import type { Response } from 'express';
 
+import { ServiceAccountCredentialsService } from './service-account-credentials.service';
 import { ServiceAccountManagementService } from './service-account-management.service';
 
 /** Registered only with the service accounts feature flag on. See `ServiceAccountsModule`. */
 @RestController('/service-accounts')
 export class ServiceAccountsController {
-	constructor(private readonly serviceAccounts: ServiceAccountManagementService) {}
+	constructor(
+		private readonly serviceAccounts: ServiceAccountManagementService,
+		private readonly credentials: ServiceAccountCredentialsService,
+	) {}
 
 	@Post('/')
 	@GlobalScope('serviceAccount:create')
@@ -96,5 +103,38 @@ export class ServiceAccountsController {
 	): Promise<{ success: true }> {
 		await this.serviceAccounts.delete(req.user, id, req.ctx ?? {});
 		return { success: true };
+	}
+
+	@Get('/:id/credentials')
+	@GlobalScope('serviceAccount:read')
+	async listCredentials(
+		_req: AuthenticatedRequest,
+		_res: Response,
+		@Param('id') id: string,
+	): Promise<ServiceAccountCredentialResponse[]> {
+		return await this.credentials.list(id);
+	}
+
+	/** The response holds the secret. No other request shows it again. */
+	@Post('/:id/credentials')
+	@GlobalScope('serviceAccount:update')
+	async createCredential(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Param('id') id: string,
+		@Body body: CreateServiceAccountCredentialDto,
+	): Promise<ServiceAccountCredentialCreatedResponse> {
+		return await this.credentials.create(req.user, id, body, req.ctx ?? {});
+	}
+
+	@Post('/:id/credentials/:credentialId/revoke')
+	@GlobalScope('serviceAccount:update')
+	async revokeCredential(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Param('id') id: string,
+		@Param('credentialId') credentialId: string,
+	): Promise<ServiceAccountCredentialResponse> {
+		return await this.credentials.revoke(req.user, id, credentialId, req.ctx ?? {});
 	}
 }
