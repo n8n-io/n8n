@@ -247,6 +247,16 @@ describe('createSendAndWaitMessageBody - parse mode', () => {
 		expect(body.text).toBe('Approve My_Workflow');
 	});
 
+	it('should append MarkdownV2 attribution to MarkdownV2 messages', () => {
+		const body = genericFunctions.createSendAndWaitMessageBody(
+			createContext({ parse_mode: 'MarkdownV2' }),
+		);
+
+		expect(body.text).toBe(
+			'Approve My_Workflow\n\n_This message was sent automatically with _[n8n](https://n8n.io/?utm_source=n8n-internal&utm_medium=powered_by&utm_campaign=n8n-nodes-base.telegram_instanceId)',
+		);
+	});
+
 	it('should append HTML attribution to HTML messages', () => {
 		const body = genericFunctions.createSendAndWaitMessageBody(
 			createContext({ parse_mode: 'HTML' }),

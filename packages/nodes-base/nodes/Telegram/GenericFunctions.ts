@@ -78,11 +78,18 @@ export interface IMarkupReplyKeyboardRemove {
 // Telegram has no plain text parse mode: plain text is sent without `parse_mode`.
 export const PLAIN_TEXT_PARSE_MODE = 'plainText';
 
+export function omitPlainTextParseMode(fields: IDataObject): IDataObject {
+	if (fields.parse_mode !== PLAIN_TEXT_PARSE_MODE) return fields;
+	const { parse_mode: _, ...rest } = fields;
+	return rest;
+}
+
 function appendAttribution(text: string, parseMode: unknown, instanceId?: string): string {
 	const attributionText = 'This message was sent automatically with ';
 	const link = createUtmCampaignLink('n8n-nodes-base.telegram', instanceId);
 
-	if (parseMode === 'Markdown') {
+	// The attribution has no MarkdownV2 reserved characters outside the link, so both modes share it.
+	if (parseMode === 'Markdown' || parseMode === 'MarkdownV2') {
 		return `${text}\n\n_${attributionText}_[n8n](${link})`;
 	}
 	if (parseMode === 'HTML') {
@@ -143,11 +150,7 @@ export function addAdditionalFields(
 		delete additionalFields.appendAttribution;
 	}
 
-	if (additionalFields.parse_mode === PLAIN_TEXT_PARSE_MODE) {
-		delete additionalFields.parse_mode;
-	}
-
-	Object.assign(body, additionalFields);
+	Object.assign(body, omitPlainTextParseMode(additionalFields));
 
 	// Add the reply markup
 	addReplyMarkup.call(this, body, index);
