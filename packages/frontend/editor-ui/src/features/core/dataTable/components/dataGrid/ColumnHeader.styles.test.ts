@@ -228,4 +228,56 @@ describe('ColumnHeader style isolation (GOV-513)', () => {
 			externalIndicator.remove();
 		}
 	});
+
+	it('applies .filter-highlighted to ColumnHeader own filter button without leaking globally', async () => {
+		const style = mountStyle(columnHeaderCss);
+
+		const { getByTestId } = renderColumnHeader({
+			props: {
+				params: {
+					displayName: 'Status',
+					column: {
+						getColId: () => 'status',
+						getColDef: () => ({ cellDataType: 'string', sortable: true, filter: true }),
+						getSort: () => null,
+					},
+					allowMenuActions: false,
+					readOnly: false,
+					api: {
+						getFilterModel: vi
+							.fn()
+							.mockReturnValue({ status: { filterType: 'text', type: 'contains', filter: 'ok' } }),
+						addEventListener: vi.fn(),
+						removeEventListener: vi.fn(),
+					},
+				} as unknown as HeaderParamsWithDelete,
+			},
+		});
+
+		await nextTick();
+
+		const findMatchingColor = (element: HTMLElement): string | undefined => {
+			for (const rule of Array.from(style.sheet?.cssRules ?? [])) {
+				if (rule instanceof CSSStyleRule && element.matches(rule.selectorText)) {
+					const color = rule.style.getPropertyValue('color').trim();
+					if (color) return color;
+				}
+			}
+			return undefined;
+		};
+
+		const filterButton = getByTestId('data-table-column-header-filter-button');
+		expect(filterButton).toHaveClass('filter-highlighted');
+		expect(findMatchingColor(filterButton)).toBe('var(--color--primary)');
+
+		const externalFilter = document.createElement('button');
+		externalFilter.className = 'filter-highlighted';
+		document.body.append(externalFilter);
+
+		try {
+			expect(findMatchingColor(externalFilter)).toBeUndefined();
+		} finally {
+			externalFilter.remove();
+		}
+	});
 });
