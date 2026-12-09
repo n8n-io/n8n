@@ -1,0 +1,19 @@
+packages/quality/testing/playwright/tests/e2e/workflows/editor/expressions/quickjs-engine-strict-csp.spec.ts
+  s_2b267eefc1cb94::t_06f5e8c4a18b5d 114-116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "88c7b9d416ae4e428fec893dcc7d50f6f4b93be6",
+  "prompts": {},
+  "sessions": {
+    "s_2b267eefc1cb94": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f6154680-a347-463c-b607-9078a581a41c",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
