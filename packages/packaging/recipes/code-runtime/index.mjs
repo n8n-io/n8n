@@ -2,7 +2,7 @@ const recipeDirectory = import.meta.dirname;
 
 const RUNTIME = 'n8n-js';
 
-function volumeName(version, architecture) {
+function archiveName(version, architecture) {
 	const volumeVersion = version.toLowerCase().replaceAll('+', '_');
 	return `code-runtime-${RUNTIME}-${volumeVersion}-${architecture}`;
 }
@@ -21,7 +21,7 @@ async function build(run, architecture, target, options) {
 }
 
 export default {
-	name: volumeName,
+	name: archiveName,
 
 	/** `inputDirectory` is the build output of `@n8n/code-runtime-js`. */
 	async stage({ directory, inputDirectory, sourceImage, architecture, run }) {

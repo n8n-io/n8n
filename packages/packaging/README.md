@@ -8,7 +8,7 @@ GNU tar, and gzip.
 Add a directory under `recipes/` for the recipe and its files. Its `index.mjs`
 must have a default export that provides:
 
-- `name(version, architecture)`: Return the volume name without `.tar.gz`.
+- `name(version, architecture)`: Return the archive name without `.tar.gz`.
 - `stage({ directory, inputDirectory, sourceImage, version, architecture, run })`:
   Populate the empty directory. `inputDirectory` can hold files from another
   build job. Recipes that support `sourceImage` can stage files from an image.
@@ -79,8 +79,11 @@ The sandbox service mounts this volume at `/mnt/code-runtime`. It holds:
 - the runtime registry.
 
 The archive name is `code-runtime-n8n-js-<version>-<architecture>`. The version
-is in lower case, with each `+` replaced by `_`. The publisher gives the volume
-its name, `code-runtime-n8n-js-<version>`, without the architecture.
+is in lower case, with each `+` replaced by `_`.
+
+This package does not name the volume. The job that publishes the archive to a
+sandbox service is not in this repository. It gives the volume the name
+`code-runtime-n8n-js-<version>`, without the architecture.
 
 Build on a machine of the target architecture, with Docker Buildx:
 
