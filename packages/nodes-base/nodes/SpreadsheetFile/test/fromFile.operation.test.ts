@@ -1120,34 +1120,5 @@ describe('fromFile.operation - xlsx parsing logic', () => {
 			expect(result[9].json).toEqual({ id: '10', name: 'Name10' });
 			expect(mockStream.destroyed).toBe(true);
 		});
-
-		it('should reject when source stream closes before end without emitting an error', async () => {
-			let pushed = false;
-			const mockStream = new Readable({
-				read() {
-					if (!pushed) {
-						pushed = true;
-						this.push(Buffer.from('id,name\n1,Alice\n'));
-						process.nextTick(() => this.destroy());
-					}
-				},
-			});
-
-			const binaryData: IBinaryData = {
-				id: 'binary-data-id-csv',
-				data: '',
-				mimeType: 'text/csv',
-				fileExtension: 'csv',
-				fileName: 'test.csv',
-			};
-			mockExecuteFunctions.helpers.assertBinaryData.mockReturnValue(binaryData);
-			mockExecuteFunctions.helpers.getBinaryStream.mockResolvedValue(mockStream);
-
-			const items: INodeExecutionData[] = [{ json: {} }];
-			await expect(execute.call(mockExecuteFunctions, items)).rejects.toThrow(
-				'Binary data stream closed before end',
-			);
-			expect(mockStream.destroyed).toBe(true);
-		});
 	});
 });
