@@ -3,17 +3,12 @@ import { z } from 'zod';
 
 import { serializedSkillSchema } from './skill.schema';
 
-/** Portable identity: the source version's originVersionId, or its id when native. */
-export const snapshotVersionIdSchema = z
-	.string()
-	.uuid()
-	.transform((id) => id.toLowerCase());
+export const snapshotVersionIdSchema = z.string().uuid().toLowerCase();
 
 export const serializedSkillSnapshotSchema = z
 	.object({
 		versionId: snapshotVersionIdSchema,
 		skill: agentSkillSchema.omit({ allowedTools: true }).extend({
-			// Do not change immutable content during validation.
 			name: agentSkillSchema.shape.name.refine(
 				(name) => name.trim().length > 0 && name === name.trim(),
 				'Snapshot names must not have leading or trailing whitespace',
@@ -26,7 +21,6 @@ export const serializedSkillSnapshotSchema = z
 export const serializedVersionedSkillSchema = serializedSkillSchema
 	.pick({ id: true, scope: true })
 	.extend({
-		/** Required for followers and direct selection. Pin-only exports can omit it. */
 		currentVersionId: snapshotVersionIdSchema.optional(),
 		snapshots: z.array(serializedSkillSnapshotSchema).min(1),
 	})

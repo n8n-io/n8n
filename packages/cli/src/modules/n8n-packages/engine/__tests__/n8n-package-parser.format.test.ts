@@ -22,11 +22,10 @@ it.each(['1', '2'])('keeps production format %s available', async (packageFormat
 	await expect(parser.getManifest(reader)).resolves.toEqual({ ...manifest, packageFormatVersion });
 });
 
-it.each(['3', '99'])(
+it.each(['3', '99', '999999'])(
 	'rejects unsupported format %s before reading any entity',
 	async (packageFormatVersion) => {
 		const reader = mock<PackageReader>();
-		// Compatibility detection must also work when the newer manifest has unfamiliar fields.
 		reader.readManifest.mockResolvedValue({ packageFormatVersion, futureField: true });
 		for (const method of [
 			'getManifest',
@@ -42,6 +41,15 @@ it.each(['3', '99'])(
 		expect(reader.readFile).not.toHaveBeenCalled();
 	},
 );
+
+it.each([7, 1024 * 1024])('rejects a %i-digit format version as malformed', async (length) => {
+	const reader = mock<PackageReader>();
+	reader.readManifest.mockResolvedValue({ ...manifest, packageFormatVersion: '9'.repeat(length) });
+	const error: unknown = await parser.getManifest(reader).catch((error: unknown) => error);
+	if (!(error instanceof Error)) throw new Error('Expected the manifest to be rejected');
+	expect(error.message.length).toBe(34);
+	expect(error.message).toBe('Package manifest failed validation');
+});
 
 it.each([undefined, null, 3, '', 'v3', '03', {}, []])(
 	'distinguishes malformed version %j from an unsupported format',

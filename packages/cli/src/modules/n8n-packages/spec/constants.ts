@@ -5,7 +5,6 @@ export const FORMAT_VERSION = '1';
  */
 export const EXTENDED_FORMAT_VERSION = '2';
 
-/** Snapshot-aware contract. Production readers and writers must opt in together. */
 export const SKILL_SNAPSHOT_FORMAT_VERSION = '3';
 
 export const MANIFEST_FILE = 'manifest.json';

@@ -30,21 +30,31 @@ export async function parseSkillSnapshotPackage(reader: PackageReader) {
 		manifest.agents,
 		serializedVersionedAgentSchema,
 	);
-	const skillsById = new Map(skills.map((skill) => [skill.id, skill]));
+	const snapshotsBySkillId = new Map(
+		skills.map(({ id, currentVersionId, snapshots }) => [
+			id,
+			{ currentVersionId, versionIds: new Set(snapshots.map(({ versionId }) => versionId)) },
+		]),
+	);
 
 	for (const id of manifest.selectedSkillIds ?? []) {
-		if (!skillsById.get(id)?.currentVersionId) {
+		if (!snapshotsBySkillId.get(id)?.currentVersionId) {
 			throw new BadRequestError(`Selected Skill "${id}" has no current snapshot.`);
 		}
 	}
 	for (const agent of agents) {
 		for (const ref of agent.config?.skills ?? []) {
-			const skill = skillsById.get(ref.id);
+			const skill = snapshotsBySkillId.get(ref.id);
 			if (!skill) {
 				throw new BadRequestError(`Agent "${agent.id}" references missing Skill "${ref.id}".`);
 			}
 			const versionId = ref.versionId ?? skill.currentVersionId;
-			if (!skill.snapshots.some((snapshot) => snapshot.versionId === versionId)) {
+			if (!versionId) {
+				throw new BadRequestError(
+					`Agent "${agent.id}" follows Skill "${ref.id}" with no current snapshot.`,
+				);
+			}
+			if (!skill.versionIds.has(versionId)) {
 				throw new BadRequestError(
 					`Agent "${agent.id}" references a missing snapshot in Skill "${ref.id}".`,
 				);

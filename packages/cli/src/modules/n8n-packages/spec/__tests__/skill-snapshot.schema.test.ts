@@ -84,11 +84,26 @@ it('accepts pin-only snapshots and a current snapshot when it is included', () =
 
 it.each([
 	{ ...skill, snapshots: [] },
-	{ ...skill, currentVersionId: 'a3f66800-1111-4111-8111-000000000002' },
-	{ ...skill, snapshots: [snapshot, { ...snapshot, versionId: versionId.toUpperCase() }] },
 	{ ...skill, sourceId: 'sync-source' },
 ])('rejects invalid snapshot collections and source connection metadata', (input) => {
 	expect(serializedVersionedSkillSchema.safeParse(input).success).toBe(false);
+});
+
+it.each([
+	[
+		{ ...skill, currentVersionId: 'a3f66800-1111-4111-8111-000000000002' },
+		['currentVersionId'],
+		'The current snapshot must be included in the Skill',
+	],
+	[
+		{ ...skill, snapshots: [snapshot, { ...snapshot, versionId: versionId.toUpperCase() }] },
+		['snapshots', 1, 'versionId'],
+		'Snapshot identities must be unique within a Skill',
+	],
+])('identifies invalid snapshot identities in %j', (input, path, message) => {
+	const result = serializedVersionedSkillSchema.safeParse(input);
+	if (result.success) throw new Error('Expected an invalid snapshot identity');
+	expect(result.error.issues).toEqual([{ code: 'custom', path, message }]);
 });
 
 it('keeps followers unpinned and normalizes portable pin identities', () => {

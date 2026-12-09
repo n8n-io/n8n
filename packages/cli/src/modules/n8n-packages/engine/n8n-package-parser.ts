@@ -75,7 +75,7 @@ export class N8nPackageParser {
 			const version = isRecord(raw) ? raw.packageFormatVersion : undefined;
 			if (
 				typeof version === 'string' &&
-				/^[1-9][0-9]*$/.test(version) &&
+				/^[1-9][0-9]{0,5}$/.test(version) &&
 				version !== FORMAT_VERSION &&
 				version !== EXTENDED_FORMAT_VERSION
 			) {

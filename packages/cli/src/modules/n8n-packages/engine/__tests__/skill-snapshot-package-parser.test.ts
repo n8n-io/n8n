@@ -80,30 +80,56 @@ it('accepts a historical-only export without the source current snapshot', async
 	expect((await parseSkillSnapshotPackage(reader)).skills).toEqual([skill]);
 });
 
-it.each(['pin', 'follower', 'selected', 'skill'] as const)(
-	'rejects a missing %s dependency',
-	async (kind) => {
-		const { skill, agent, manifest, reader } = fixture();
-		if (kind === 'pin') skill.snapshots.shift();
-		if (kind === 'follower') {
-			agent.config!.skills![0].versionId = undefined;
-			delete skill.currentVersionId;
-		}
-		if (kind === 'selected') {
-			manifest.selectedSkillIds = [skill.id];
-			delete skill.currentVersionId;
-		}
-		if (kind === 'skill') manifest.skills = [];
-		await expect(parseSkillSnapshotPackage(reader)).rejects.toThrow(/missing|no current/);
-	},
-);
+it('accepts a directly selected Skill with its current snapshot', async () => {
+	const { manifest, skill, reader } = fixture();
+	manifest.selectedSkillIds = [skill.id];
+	delete manifest.agents;
+	expect(await parseSkillSnapshotPackage(reader)).toEqual({
+		manifest,
+		skills: [skill],
+		agents: [],
+	});
+});
+
+it('accepts an Agent without a draft config or Skill entries', async () => {
+	const { manifest, agent, reader } = fixture();
+	delete manifest.skills;
+	agent.config = null;
+	expect(await parseSkillSnapshotPackage(reader)).toEqual({
+		manifest,
+		skills: [],
+		agents: [agent],
+	});
+});
+
+it.each([
+	['pin', 'Agent "agent" references a missing snapshot in Skill "support".'],
+	['follower', 'Agent "agent" follows Skill "support" with no current snapshot.'],
+	['selected', 'Selected Skill "support" has no current snapshot.'],
+	['skill', 'Agent "agent" references missing Skill "support".'],
+] as const)('rejects a missing %s dependency', async (kind, message) => {
+	const { skill, agent, manifest, reader } = fixture();
+	if (kind === 'pin') skill.snapshots.shift();
+	if (kind === 'follower') {
+		agent.config!.skills![0].versionId = undefined;
+		delete skill.currentVersionId;
+	}
+	if (kind === 'selected') {
+		manifest.selectedSkillIds = [skill.id];
+		delete skill.currentVersionId;
+	}
+	if (kind === 'skill') manifest.skills = [];
+	await expect(parseSkillSnapshotPackage(reader)).rejects.toThrow(message);
+});
 
 it('matches pins within their own Skill', async () => {
 	const { skill, manifest, reader, files } = fixture();
 	manifest.skills?.push({ id: 'other', name: 'Other', target: 'skills/other' });
 	files['skills/other/skill.json'] = { ...skill, id: 'other' };
-	// Sharing a UUID across Skills is valid; it cannot satisfy the first Skill's pin.
-	await expect(parseSkillSnapshotPackage(reader)).resolves.toBeDefined();
+	expect((await parseSkillSnapshotPackage(reader)).skills.map(({ id }) => id)).toEqual([
+		'support',
+		'other',
+	]);
 	skill.snapshots = skill.snapshots.slice(1);
 	await expect(parseSkillSnapshotPackage(reader)).rejects.toThrow('missing snapshot');
 });
@@ -123,6 +149,33 @@ it('rejects invalid JSON and missing files', async () => {
 	await expect(parseSkillSnapshotPackage(reader)).rejects.toThrow('not valid JSON');
 	reader.readFile.mockRejectedValueOnce(new Error('Missing file'));
 	await expect(parseSkillSnapshotPackage(reader)).rejects.toThrow('Missing file');
+});
+
+it.each(['scope', 'frontmatter', 'files'] as const)('rejects invalid Skill %s', async (field) => {
+	const { reader, files, skill } = fixture();
+	files['skills/support/skill.json'] = {
+		...skill,
+		...(field === 'scope' ? { scope: 'invalid' } : {}),
+		snapshots: skill.snapshots.map((snapshot) => ({
+			...snapshot,
+			...(field === 'frontmatter' ? { frontmatter: [] } : {}),
+			skill: {
+				...snapshot.skill,
+				...(field === 'files' ? { references: [{ path: '../guide.md', content: 'Guide' }] } : {}),
+			},
+		})),
+	};
+	await expect(parseSkillSnapshotPackage(reader)).rejects.toThrow(
+		'Package file at skills/support/skill.json failed schema validation.',
+	);
+});
+
+it('retains Preferences in the manifest for the complete package reader', async () => {
+	const { manifest, reader } = fixture();
+	manifest.preferences = [{ id: currentId, name: 'Rule', target: 'preferences/rule' }];
+	expect((await parseSkillSnapshotPackage(reader)).manifest.preferences).toEqual([
+		{ id: currentId, name: 'Rule', target: 'preferences/rule' },
+	]);
 });
 
 it('validates the manifest before reading entity files', async () => {
