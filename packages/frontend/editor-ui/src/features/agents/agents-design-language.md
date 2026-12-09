@@ -813,3 +813,10 @@ Flush pending editor changes before opening the publish dialog. Keep the selecte
 saved version fixed while the dialog is open. Later edits remain in the draft.
 Editing version details does not create another saved version. Restoring a version
 creates a new draft without copying the version name or description.
+
+## Workflow links beside selectors
+
+Whenever a control selects or references a workflow, place a ghost `N8nIconButton`
+with the `external-link` icon (`size="small"`) directly beside the selector to
+open that workflow in a new tab. Hide the button when no workflow is selected.
+Use `agents.toolConfig.workflow.target.open` for its `title` and `aria-label`.
