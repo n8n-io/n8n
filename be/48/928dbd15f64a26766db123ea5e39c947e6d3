@@ -1,0 +1,24 @@
+packages/cli/src/modules/n8n-packages/entities/credential/credential-importer.ts
+  s_9c3b9e25fc82de::t_6b50e910b182ae 162-168
+  s_9c3b9e25fc82de::t_0f53eb51db203f 134-142
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential-importer.test.ts
+  s_9c3b9e25fc82de::t_014a4a6b42f477 1160-1165,1314-1327,1330,1343
+packages/cli/src/modules/n8n-packages/engine/import-gates.ts
+  s_9c3b9e25fc82de::t_76947485b46746 176-178
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "be48928dbd15f64a26766db123ea5e39c947e6d3",
+  "prompts": {},
+  "sessions": {
+    "s_9c3b9e25fc82de": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a0419dd3-afaa-4934-b72c-4a66a8ed3cfa",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

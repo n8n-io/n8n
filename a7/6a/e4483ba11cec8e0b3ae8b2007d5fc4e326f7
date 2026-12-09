@@ -1,0 +1,21 @@
+packages/cli/src/workflows/publication/__tests__/workflow-publication-status.service.test.ts
+  s_fcc1e84c24c1b9::t_57200735ca294f 655,659,669,674,692
+packages/cli/src/workflows/publication/workflow-publication-status.service.ts
+  s_fcc1e84c24c1b9::t_653fe5b1c07894 56-58,63,67-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a76ae4483ba11cec8e0b3ae8b2007d5fc4e326f7",
+  "prompts": {},
+  "sessions": {
+    "s_fcc1e84c24c1b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "75fae084-7c01-4817-93d2-d21b10f6d495",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}

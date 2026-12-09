@@ -1,0 +1,1324 @@
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/CanvasNodeAddNodes.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 120
+packages/frontend/editor-ui/src/features/execution/logs/components/MessageOptionAction.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 35
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/modals/BrowserUseSetupContent.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 186
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiDebugStepConfig.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 118,147,156,192,225,249,265
+  s_b80d0768d1afc6::t_2b54d964e40eff 112,141,183,190,215
+packages/frontend/editor-ui/src/features/execution/executions/components/global/GlobalExecutionsListItem.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 399
+packages/frontend/editor-ui/src/features/settings/communityNodes/components/nodeCreator/CommunityNodeInfo.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 218,246
+  s_b80d0768d1afc6::t_04a7b9d740cf81 236
+packages/frontend/editor-ui/src/features/collaboration/projects/views/ProjectVariables.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 576
+packages/modules/insights/frontend/src/chartjs.utils.ts
+  s_b80d0768d1afc6::t_2b54d964e40eff 24,113
+  s_b80d0768d1afc6::t_04a7b9d740cf81 22-23,26,110-112
+packages/frontend/editor-ui/src/features/core/auth/views/SettingsPersonalView.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 661-663
+packages/frontend/editor-ui/src/features/execution/logs/components/ChatMessagesPanel.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 261,348-349,372,474
+  s_b80d0768d1afc6::t_04a7b9d740cf81 262-263,268,321,346-347,354,368,373,377,386,397,407,416,422,465,470
+  s_b80d0768d1afc6::t_38f2229e9f818e 475-477,485-486,490
+packages/frontend/@n8n/design-system/src/components/N8nSegmentControl/SegmentControl.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 166
+packages/frontend/editor-ui/src/features/agents/components/AgentSchedulesRow.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 211
+packages/frontend/@n8n/design-system/src/v2/components/Checkbox/Checkbox.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 105,128
+  s_b80d0768d1afc6::t_2b54d964e40eff 104
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ParameterInputList.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 1131
+packages/frontend/editor-ui/src/app/components/SettingsSidebar.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 85,123
+  s_b80d0768d1afc6::t_2b54d964e40eff 122
+packages/frontend/editor-ui/src/features/workflows/canvas/experimental/components/ExperimentalEmbeddedNdvActions.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 34,37
+packages/frontend/editor-ui/src/features/core/auth/views/ConfirmEmailChangeView.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 116
+packages/modules/api-keys/frontend/src/components/ApiKeyOwnerFilter.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 316,336,359,454,472,485,512
+  s_b80d0768d1afc6::t_04a7b9d740cf81 323,373,431,499
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiArtifactsPanel.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 427,497,506,523,537,558,564,604,619,644,652,670,676,680
+  s_b80d0768d1afc6::t_2b54d964e40eff 661
+packages/frontend/@n8n/design-system/src/components/N8nAlert/Alert.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 98,102,106,114,118,154,158,162,170,174,182,186,190,198,202
+packages/frontend/@n8n/design-system/src/css/tree.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 25
+packages/frontend/@n8n/design-system/src/v2/components/TagsInput/component-tags-input.md
+  s_b80d0768d1afc6::t_04a7b9d740cf81 78-80,88
+packages/frontend/editor-ui/src/features/ai/assistant/components/Agent/ChatVersionCard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 194,221,232,238,262,272
+  s_b80d0768d1afc6::t_2b54d964e40eff 192
+packages/modules/mcp/frontend/src/components/MCPAgentsSelect.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 153,166
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/WorkflowExecutionsInfoAccordion.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 232
+packages/frontend/editor-ui/src/features/agents/components/AgentEvalsSection.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 330
+packages/modules/api-keys/frontend/src/components/ApiKeyScopesCell.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 35
+packages/frontend/editor-ui/src/features/integrations/secretsProviders.ee/components/SecretsProviderConnectionModal.ee.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 671
+packages/frontend/@n8n/design-system/src/css/table-column.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 59
+packages/frontend/editor-ui/src/features/ndv/runData/components/RunDataSearch.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 213
+packages/frontend/editor-ui/src/features/shared/nodeCreator/components/ItemTypes/NodeItem.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 352,365
+packages/frontend/editor-ui/src/experiments/personalizedTemplatesV3/components/TemplateCard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 125,136
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/EvaluationsCanvasInfoCard/EvaluationsCanvasInfoCard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 289,294
+packages/frontend/editor-ui/src/features/workflows/templates/components/TemplateFilters.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 138,172
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/PreferenceEditModal.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 382
+packages/frontend/@n8n/design-system/src/components/N8nPagination/Pagination.stories.ts
+  s_b80d0768d1afc6::t_04a7b9d740cf81 183,388,411
+packages/frontend/editor-ui/src/features/ndv/runData/components/RunDataTable.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 794,803,945,967,1004,1009
+  s_b80d0768d1afc6::t_2b54d964e40eff 913,980
+packages/frontend/editor-ui/src/features/agents/components/AgentCard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 357,363,376
+packages/frontend/editor-ui/src/features/ndv/runData/components/RunData.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 2713,2742,2753
+  s_b80d0768d1afc6::t_04a7b9d740cf81 2644,2695,2707,2724,2747
+packages/frontend/@n8n/design-system/src/components/AskAssistantChat/messages/TextMessage.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 316
+packages/modules/inbox/frontend/src/reviews/components/WorkflowReviewChangesSection.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 210
+packages/frontend/@n8n/design-system/src/components/N8nSegmentControl/SegmentControl.stories.ts
+  s_b80d0768d1afc6::t_04a7b9d740cf81 31
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/SetupCollectionWizard/DatasetPicker.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 94
+packages/frontend/editor-ui/src/features/settings/migrationReport/MigrationRuleDetail.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 918,942
+packages/frontend/editor-ui/src/app/views/DemoDiffView.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 103
+packages/frontend/@n8n/design-system/src/components/N8nActionToggle/ActionToggle.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 149,152
+packages/frontend/@n8n/design-system/src/v2/components/Combobox/Combobox.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 725,731,745
+packages/frontend/editor-ui/src/features/core/auth/components/ChangePasswordModal.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 527-529
+packages/frontend/editor-ui/src/features/core/auth/components/PromptMfaCodeModal.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 225-227
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenuSearch.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 83,106
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ParameterInputWrapper.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 241
+packages/frontend/editor-ui/src/features/ai/assistant/components/Agent/BuilderSetupCard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 266,271
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/VoteButtons.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 43,51,55
+packages/modules/api-keys/frontend/src/components/ApiKeyScopesModal.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 66
+  s_b80d0768d1afc6::t_04a7b9d740cf81 65,71
+packages/frontend/editor-ui/src/features/agents/components/RichInteractionCard.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 149,163,194,204
+  s_b80d0768d1afc6::t_04a7b9d740cf81 139,164,220,232,234
+packages/frontend/@n8n/design-system/src/components/CodeDiff/CodeDiff.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 228
+packages/frontend/@n8n/design-system/src/components/IconTextButton/IconTextButton.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 57
+  s_b80d0768d1afc6::t_2b54d964e40eff 72
+packages/frontend/editor-ui/src/features/shared/nodeCreator/components/Renderers/ItemsRenderer.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 295,314
+packages/frontend/editor-ui/src/features/agents/components/SessionTimelineChart.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 481,516
+packages/frontend/editor-ui/src/features/ai/assistant/components/Agent/BuilderNodeGroupCard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 291,296,367
+packages/frontend/editor-ui/src/features/workflows/workflowDiff/WorkflowDiffPanels.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 38
+packages/frontend/editor-ui/src/features/credentials/components/CredentialEdit/CredentialConfig.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 838-839,864-869
+packages/frontend/@n8n/design-system/src/css/date-picker/time-picker.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 80
+packages/frontend/editor-ui/src/features/workflows/workflowHistory/components/WorkflowHistoryPublishedTooltip.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 73
+packages/frontend/@n8n/design-system/src/components/N8nMenuItem/MenuItem.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 227,237,337,356,368
+  s_b80d0768d1afc6::t_2b54d964e40eff 232,236
+packages/modules/apps/frontend/src/components/publish/AppPublishResources.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 72,76
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/RunDetail/MetricSummaryStrip.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 109
+  s_b80d0768d1afc6::t_2b54d964e40eff 107
+packages/frontend/@n8n/design-system/src/css/select.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 145,150,157
+  s_b80d0768d1afc6::t_2b54d964e40eff 143-144
+packages/frontend/editor-ui/src/features/agents/components/AgentSkillFileNav.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 366,523
+  s_b80d0768d1afc6::t_04a7b9d740cf81 396,500
+packages/frontend/editor-ui/src/app/components/MainHeader/WorkflowDetails.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 466
+packages/frontend/@n8n/design-system/src/css/mixins/_button.scss
+  s_b80d0768d1afc6::t_2b54d964e40eff 34,71-72
+  s_b80d0768d1afc6::t_04a7b9d740cf81 32,70
+packages/frontend/editor-ui/src/features/agents/components/AgentChatBackgroundJobSignal.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 91,96
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/parts/CanvasNodeDisabledStrikeThrough.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 36,40
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/parts/CanvasNodeStatusIcons.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 263,267,295,299,304
+packages/frontend/editor-ui/src/features/ai/chatHub/components/ChatSidebarLink.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 80
+  s_b80d0768d1afc6::t_04a7b9d740cf81 90,101
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiCredentialSetup.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 840,912,916
+  s_b80d0768d1afc6::t_2b54d964e40eff 920
+packages/frontend/editor-ui/src/features/settings/communityNodes/components/CommunityPackageManageConfirmModal.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 308
+packages/modules/inbox/frontend/src/components/InboxListSection.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 148
+packages/frontend/editor-ui/src/features/ndv/runData/components/RunDataBinary.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 219
+packages/frontend/editor-ui/src/features/settings/sso/provisioning/components/RuleRow.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 145,219
+  s_b80d0768d1afc6::t_04a7b9d740cf81 169,210,230
+packages/modules/insights/frontend/src/components/tables/InsightsTableWorkflows.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 248,251
+packages/frontend/editor-ui/src/features/core/folders/components/FolderCard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 217
+packages/@n8n/mcp-apps/src/apps/workflow-preview/tokens.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 28
+packages/frontend/editor-ui/src/features/workflows/components/WorkflowShareModal.ee.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 435
+packages/frontend/editor-ui/src/features/shared/toolsConnection/ToolDetailView.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 142
+packages/frontend/@n8n/design-system/src/styleguide/components/MotionExamples.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 225
+packages/frontend/@n8n/design-system/src/components/AskAssistantChat/messages/MessageRating.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 184,205-206
+packages/frontend/editor-ui/src/features/core/auth/views/MfaView.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 299
+packages/modules/mcp/frontend/src/components/tabs/WorkflowsTable.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 362,367,388
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenuItems.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 120
+packages/frontend/editor-ui/src/features/agents/components/timeline-items/SessionBackgroundTaskItem.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 202
+packages/frontend/editor-ui/src/features/shared/nodeCreator/components/ItemTypes/ActionItem.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 150
+packages/modules/insights/frontend/src/components/InsightsDashboard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 328,381,420
+  s_b80d0768d1afc6::t_2b54d964e40eff 324
+packages/frontend/editor-ui/src/features/core/dataTable/components/AddDataTableModal.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 580,591,593,609,647-648,656,659,665
+  s_b80d0768d1afc6::t_2b54d964e40eff 693
+packages/frontend/editor-ui/src/features/ai/chatHub/components/ChatPromptCompact.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 158
+packages/frontend/editor-ui/src/app/dev/dev-panel/DevPanel.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 719-720,753,781-783,927
+packages/frontend/editor-ui/src/experiments/credentialsAppSelection/components/AppSelectionPage.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 418,422
+packages/frontend/editor-ui/src/features/shared/editors/components/InlineExpressionEditor/OutputItemSelect.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 114
+packages/frontend/@n8n/design-system/src/components/N8nAiActivityStepResultSection/AiActivityStepResultSection.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 10
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiFixWithAiPanel.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 95,109,130,134,144
+packages/frontend/editor-ui/src/features/workflows/workflowHistory/components/WorkflowHistoryListItem.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 268
+packages/frontend/editor-ui/src/features/ndv/runData/components/RunDataMarkdown.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 34-35,73,86,101,156
+  s_b80d0768d1afc6::t_2b54d964e40eff 103,114
+packages/frontend/@n8n/design-system/src/components/N8nResizeWrapper/ResizeWrapper.stories.ts
+  s_b80d0768d1afc6::t_04a7b9d740cf81 38
+packages/frontend/editor-ui/src/features/ndv/runData/components/BinaryEntryDataTable.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 167
+packages/frontend/@n8n/design-system/src/components/N8nChatInput/ChatInput.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 464,541,545
+packages/frontend/editor-ui/src/app/components/DropArea/DropArea.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 35,51
+packages/modules/roles/frontend/src/project/ProjectRoleView.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 457,490
+packages/frontend/editor-ui/src/features/settings/sso/provisioning/components/ConfirmProvisioningDialog.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 234
+packages/frontend/editor-ui/src/app/components/DependencyPill.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 144
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/RunDetail/RunComparison.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 33
+  s_b80d0768d1afc6::t_04a7b9d740cf81 38
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/_canvasNodeStyles.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 32-35,40-41
+  s_b80d0768d1afc6::t_ec0c14a8cb2ef6 42-43,48
+packages/modules/apps/frontend/src/components/AppPublishButton.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 172
+packages/frontend/editor-ui/src/features/workflows/templates/components/IconSuccess.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 7
+packages/frontend/@n8n/design-system/src/components/AskAssistantChat/messages/RestoreVersionConfirm.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 95
+  s_b80d0768d1afc6::t_04a7b9d740cf81 97,106,113,119,138
+packages/frontend/editor-ui/src/features/workflows/canvas/experimental/components/ExperimentalEmbeddedNodeDetails.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 142
+  s_b80d0768d1afc6::t_04a7b9d740cf81 195
+packages/modules/mcp/frontend/src/components/MCPWorkflowsSelect.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 157
+packages/frontend/editor-ui/src/features/settings/environments.ee/components/VariableModal.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 438
+packages/frontend/editor-ui/src/features/settings/communityNodes/components/CommunityPackageCard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 218
+packages/frontend/editor-ui/src/features/ai/chatHub/components/ToolListItem.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 264,298
+packages/frontend/@n8n/design-system/src/components/N8nSelectableList/SelectableList.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 128,133,143
+packages/frontend/editor-ui/src/features/agents/channels/teams/AgentChannelTeamsSetup.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 1064
+packages/frontend/@n8n/design-system/src/components/N8nFormInput/FormInput.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 283,288,292
+packages/frontend/editor-ui/src/features/settings/sso/provisioning/components/DefaultConditionRow.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 74,95
+  s_b80d0768d1afc6::t_2b54d964e40eff 52,57
+packages/frontend/editor-ui/src/features/shared/banners/components/banners/TrialBanner.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 28-30,32-37,40-42,44-49,52-54,56-61,65-66,69-70,72-73,298,303,322
+  s_b80d0768d1afc6::t_2b54d964e40eff 270,277,284
+packages/frontend/editor-ui/src/features/shared/nodeCreator/components/ItemTypes/LabelItem.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 28
+packages/frontend/editor-ui/src/features/integrations/sourceControl.ee/components/SourceControlPushModal.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 1518,1535
+  s_b80d0768d1afc6::t_2b54d964e40eff 1389
+packages/modules/mcp/frontend/src/components/McpStatusControl.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 81
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/WizardSidepanel/CheckHeader.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 58,80
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/WorkflowExecutionsPreview.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 565,569,573,577,624
+packages/frontend/@n8n/design-system/src/components/N8nText/Text.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 156,176,180,184
+packages/frontend/editor-ui/src/features/workflows/workflowHistory/components/WorkflowPublishTimelineContent.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 461,467,493,508,564,577
+  s_b80d0768d1afc6::t_04a7b9d740cf81 503
+packages/frontend/@n8n/design-system/src/css/table.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 33,47,464,469
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/shared/TestTableBase.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 234
+  s_b80d0768d1afc6::t_2b54d964e40eff 204,259
+packages/frontend/@n8n/design-system/src/css/radio.scss
+  s_b80d0768d1afc6::t_2b54d964e40eff 122
+packages/frontend/@n8n/design-system/src/components/N8nInlineTextEdit/InlineTextEdit.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 196
+  s_b80d0768d1afc6::t_2b54d964e40eff 188
+packages/frontend/editor-ui/src/features/core/dataTable/components/dataGrid/n8nTheme.test.ts
+  s_b80d0768d1afc6::t_0b3981035954b8 20
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/handles/render-types/CanvasHandleNonMainOutput.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 58
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/ListRuns/MetricsChart.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 81
+  s_b80d0768d1afc6::t_2b54d964e40eff 83
+packages/modules/roles/frontend/src/instance/components/ScopeGroupSelector.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 174
+packages/frontend/editor-ui/src/features/ai/assistant/components/AskModeCoachmark.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 92
+packages/frontend/editor-ui/src/features/agents/channels/whatsapp/AgentChannelWhatsAppSetup.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 739
+packages/frontend/@n8n/design-system/src/components/N8nUserStack/UserStack.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 135-136,157
+packages/frontend/editor-ui/src/features/ai/chatHub/components/CanvasChatSessionDropdown.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 193,266,281
+packages/frontend/editor-ui/src/features/ai/assistant/components/Agent/AskAssistantBuild.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 948
+packages/frontend/editor-ui/src/features/shared/nodeCreator/components/ItemTypes/CategoryItem.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 77
+packages/frontend/@n8n/design-system/src/components/TableHeaderControlsButton/TableHeaderControlsButton.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 223,238,272,287
+  s_b80d0768d1afc6::t_2b54d964e40eff 284
+packages/frontend/editor-ui/src/features/ai/chatHub/components/ChatMessageActions.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 154
+packages/frontend/@n8n/design-system/src/components/N8nInput/Input.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 448,465,472
+packages/frontend/editor-ui/src/features/settings/communityNodes/components/CommunityPackageInstallModal.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 235,245,248
+packages/frontend/editor-ui/src/features/agents/views/AgentSessionsListView.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 740,817
+packages/frontend/editor-ui/src/features/agents/components/AgentConfigTree.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 196,200,213,238,260
+  s_b80d0768d1afc6::t_2b54d964e40eff 191,224,265
+packages/frontend/@n8n/chat/src/components/MessagesList.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 85
+packages/frontend/editor-ui/src/features/ai/assistant/components/Agent/PlanQuestionsMessage.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 672,685,694,700,746,780,799
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/EvalCollectionsListView/UngroupedRunRow.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 140
+packages/frontend/editor-ui/src/features/ndv/panel/components/InputNodeSelect.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 193,202,208
+packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectExternalSecrets.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 491
+  s_b80d0768d1afc6::t_04a7b9d740cf81 451,508
+packages/frontend/@n8n/design-system/src/components/N8nSwitch/Switch.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 97,126,133
+packages/frontend/editor-ui/src/features/ndv/runData/components/RunDataItemCount.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 54
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiQuestions.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 640,647,714,750,784,795
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/RunDetail/MetricSummaryCard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 97,119
+  s_b80d0768d1afc6::t_2b54d964e40eff 77
+packages/frontend/editor-ui/src/features/ai/instanceAi/workflowSetup/components/WorkflowSetupCard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 106
+packages/frontend/editor-ui/src/experiments/instanceAiWorkflowPreviewSuggestions/components/visualizations/AgentBuilderVisualization.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 555
+packages/frontend/editor-ui/src/features/shared/nodeCreator/components/ItemTypes/ViewItem.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 32
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiCanvasRunOverlay.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 63
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/WorkflowExecutionsCard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 219,229,253,283,294,315,318,330,342
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/handles/render-types/CanvasHandleMainInput.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 61
+packages/modules/type-availability-policies/frontend/src/components/RestrictedNodePanel.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 84
+packages/frontend/editor-ui/src/features/agents/components/WorkflowToolConfigContent.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 530-532,538
+packages/frontend/editor-ui/src/features/ai/assistant/components/Agent/ReviewChangesBanner.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 104,114,154
+  s_b80d0768d1afc6::t_2b54d964e40eff 77,92,144
+packages/frontend/editor-ui/src/features/ai/assistant/components/FocusedNodes/FocusedNodeChip.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 88,90,148
+  s_b80d0768d1afc6::t_2b54d964e40eff 89,94
+packages/frontend/@n8n/design-system/src/css/tabs.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 71,104,234
+  s_b80d0768d1afc6::t_2b54d964e40eff 128
+packages/frontend/editor-ui/src/app/views/WorkflowsView.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 2710
+  s_b80d0768d1afc6::t_2b54d964e40eff 2717
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiConfirmationPanel.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 697
+packages/frontend/editor-ui/src/experiments/instanceAiWorkflowPreviewSuggestions/components/WorkflowPreviewNode.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 87,138
+packages/frontend/editor-ui/src/features/core/dataTable/components/DataTableCard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 167,205
+packages/frontend/editor-ui/src/features/ai/assistant/components/Agent/CreditWarningBanner.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 150,162,168
+packages/frontend/@n8n/design-system/src/components/N8nBlockUi/BlockUi.stories.ts
+  s_b80d0768d1afc6::t_2b54d964e40eff 36
+packages/frontend/editor-ui/src/features/core/dataTable/components/DataTableBreadcrumbs.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 165
+packages/frontend/editor-ui/src/features/agents/components/AgentAvatar.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 117-119,131-133,153
+packages/frontend/editor-ui/src/features/agents/components/AgentTemplateList.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 70
+packages/frontend/editor-ui/src/features/shared/nodeCreator/components/ItemTypes/OpenTemplateItem.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 40
+packages/frontend/@n8n/design-system/src/components/N8nSticky/Sticky.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 167
+packages/frontend/@n8n/design-system/src/css/date-picker/time-spinner.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 40,93,101
+  s_b80d0768d1afc6::t_2b54d964e40eff 106
+packages/frontend/@n8n/design-system/src/v2/components/Tree/Tree.stories.ts
+  s_b80d0768d1afc6::t_04a7b9d740cf81 254,320,327,331,358,549,629
+  s_b80d0768d1afc6::t_2b54d964e40eff 586,618
+packages/frontend/editor-ui/src/features/ai/gateway/views/SettingsAiGatewayView.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 343
+  s_b80d0768d1afc6::t_04a7b9d740cf81 344
+packages/frontend/@n8n/design-system/src/css/common/var.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 32-34,36-40,42-44,56-57,101,113,118,126,132,189,195,215,241,252,255,261,263,277,311,319,324,328,330,343,346,350,352,370,374,377,379,382,386,388,392-393,409,440-441,446,464,490-492,497,605,612,625,629,631,635,637,641,690,692,723,746,748,750,761,769,774,826-827,829,831,851,855-856,879,905,913,968,976,978,980
+  s_b80d0768d1afc6::t_2b54d964e40eff 61,138,142,208,254,262,339,436,473-474,489,763,804,847,853,858,878,972
+packages/frontend/@n8n/design-system/src/css/dropdown.scss
+  s_b80d0768d1afc6::t_2b54d964e40eff 133
+  s_b80d0768d1afc6::t_04a7b9d740cf81 9,102
+packages/frontend/editor-ui/src/app/components/Banner.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 126,131,171,203
+packages/frontend/editor-ui/src/features/agents/n8nChatPage/components/N8nChatAgentCard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 86
+packages/modules/roles/frontend/src/components/RoleSelectDropdown.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 319
+packages/frontend/editor-ui/src/features/ndv/shared/views/NodeDetailsView.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 949
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/ConfirmationPreview.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 11
+packages/frontend/editor-ui/src/features/shared/toolsConnection/DefaultDetailBody.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 37
+packages/frontend/editor-ui/src/features/shared/nodeCreator/components/Renderers/CategorizedItemsRenderer.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 188
+packages/frontend/editor-ui/src/app/components/CopyInput.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 82
+packages/frontend/@n8n/design-system/src/components/N8nPromptInputSuggestions/N8nPromptInputSuggestions.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 93,97,103
+packages/modules/mcp/frontend/src/components/McpConnectClientDialog.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 528
+packages/frontend/editor-ui/src/app/css/plugins/_codemirror.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 16,47,55,78,93,104,151,156,162,168,180,190,201,232,236,242,266,270,282,294,325
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ExpressionParameterInput.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 318,323,329,347-348,354
+packages/frontend/@n8n/design-system/src/components/InlineAskAssistantButton/InlineAskAssistantButton.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 117
+  s_b80d0768d1afc6::t_04a7b9d740cf81 63,118
+packages/frontend/editor-ui/src/features/credentials/components/CredentialPrivateConnectionRow.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 239
+packages/frontend/editor-ui/src/features/agents/components/WorkflowToolInputs.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 254
+packages/frontend/editor-ui/src/features/execution/logs/components/MessageOptionTooltip.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 34
+packages/frontend/editor-ui/src/features/resolvers/components/CredentialResolverEditModal.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 706
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/CanvasNodeAgent.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 323-324
+  s_b80d0768d1afc6::t_04a7b9d740cf81 495,499
+packages/frontend/editor-ui/src/features/execution/executions/components/ExecutionsFilter.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 562
+  s_b80d0768d1afc6::t_04a7b9d740cf81 529,579
+packages/frontend/editor-ui/src/features/ai/chatHub/components/ChatPromptFull.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 178
+packages/frontend/editor-ui/src/features/shared/tags/components/TagsDropdown.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 425
+  s_b80d0768d1afc6::t_04a7b9d740cf81 322,443
+packages/frontend/editor-ui/src/features/workflows/workflowDiff/WorkflowDiffView.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 392
+packages/frontend/editor-ui/src/app/views/OAuthConsentView.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 627,683
+packages/frontend/@n8n/design-system/src/styleguide/VariableTable.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 74
+packages/modules/insights/frontend/src/components/InsightsSummary.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 226,233,243,258,263,272,300,307,311,315
+  s_b80d0768d1afc6::t_2b54d964e40eff 256
+packages/frontend/editor-ui/src/features/ai/chatHub/components/CanvasChatHubPanel.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 437,447,476,479,553,577,585
+packages/frontend/@n8n/design-system/src/components/N8nIcon/iconColor.ts
+  s_b80d0768d1afc6::t_2b54d964e40eff 10
+  s_b80d0768d1afc6::t_04a7b9d740cf81 6-9,11-13
+packages/frontend/editor-ui/src/features/ai/assistant/components/Chat/AskModeEmptyState.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 34,41,48
+packages/frontend/editor-ui/src/features/core/dataTable/components/dataGrid/NullEmptyCellRenderer.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 16
+packages/frontend/editor-ui/src/features/ai/assistant/components/FocusedNodes/ChatInputWithMention.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 359,418,424,434,450,478
+  s_b80d0768d1afc6::t_2b54d964e40eff 419,429,475
+packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectSettingsCustomTelemetryTags.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 169
+packages/frontend/editor-ui/src/features/ndv/runData/components/RunDataJson.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 287
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiPromptSuggestions.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 327,348,361,370,385,404-405
+packages/frontend/editor-ui/src/features/shared/toolsConnection/ToolsConnectionModal.stories.ts
+  s_b80d0768d1afc6::t_2b54d964e40eff 33
+  s_b80d0768d1afc6::t_04a7b9d740cf81 35
+packages/frontend/@n8n/design-system/src/components/N8nStatusDot/StatusDot.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 32,47,52
+  s_b80d0768d1afc6::t_2b54d964e40eff 57
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/AppBlueprintCard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 123
+packages/modules/mcp/frontend/src/components/ConnectionParameter.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 117,125,160
+packages/frontend/editor-ui/src/features/ndv/settings/components/NodeSettingsInvalidNodeWarning.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 177
+packages/frontend/editor-ui/src/features/credentials/components/CredentialPicker/CredentialsDropdown.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 308,355,364,382,431
+packages/frontend/editor-ui/src/features/agents/components/ToolIoView.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 242
+packages/frontend/editor-ui/src/features/integrations/secretsProviders.ee/components/SecretsProviderConnectionCard.ee.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 283
+  s_b80d0768d1afc6::t_2b54d964e40eff 284
+packages/frontend/editor-ui/src/features/agents/components/CapabilityChip.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 67,71,92,96
+packages/frontend/@n8n/design-system/src/css/message-box.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 101,103,159
+packages/frontend/@n8n/design-system/src/components/N8nSelect/Select.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 362
+packages/frontend/@n8n/design-system/src/components/N8nIcon/iconColor.test.ts
+  s_b80d0768d1afc6::t_04a7b9d740cf81 6
+packages/frontend/editor-ui/src/experiments/resourceCenter/components/ResourceCard.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 220
+  s_b80d0768d1afc6::t_04a7b9d740cf81 163,189,213
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiCloudBrowsersCard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 154,204,208,221,230,277
+  s_b80d0768d1afc6::t_2b54d964e40eff 241
+packages/frontend/editor-ui/src/features/ndv/runData/components/VirtualSchemaItem.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 226
+  s_b80d0768d1afc6::t_04a7b9d740cf81 163,172,174,188,195,230,234
+packages/frontend/editor-ui/src/features/ai/chatHub/components/ChatGreetings.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 98,110
+packages/frontend/editor-ui/src/features/integrations/sourceControl.ee/views/SettingsSourceControl.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 620
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/Tests/TestCaseRunResult.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 323-324,328-329
+packages/frontend/editor-ui/src/features/workflows/workflowHistory/components/WorkflowHistoryContent.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 238
+  s_b80d0768d1afc6::t_04a7b9d740cf81 240
+packages/frontend/editor-ui/src/features/ai/chatHub/components/ChatArtifactViewer.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 139,163
+  s_b80d0768d1afc6::t_2b54d964e40eff 108
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/ArtifactCard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 126
+packages/frontend/editor-ui/src/features/workflows/workflowHistory/components/_timeline.scss
+  s_b80d0768d1afc6::t_2b54d964e40eff 17
+packages/frontend/editor-ui/src/experiments/instanceAiWorkflowPreviewSuggestions/components/WorkflowPreviewSuggestions.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 193
+packages/frontend/editor-ui/src/features/ndv/parameters/components/AssignmentCollection/AssignmentCollection.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 316,326,340,356,392
+packages/frontend/@n8n/design-system/src/components/AskAssistantChat/messages/ErrorMessage.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 48
+  s_b80d0768d1afc6::t_04a7b9d740cf81 50,55,59
+packages/frontend/editor-ui/src/features/agents/components/AgentTestScenariosEmptyState.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 236,260
+packages/frontend/editor-ui/src/features/shared/editors/components/InlineExpressionEditor/InlineExpressionEditorInput.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 134
+packages/frontend/editor-ui/src/features/core/auth/components/SsoSigninCard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 218,264
+  s_b80d0768d1afc6::t_2b54d964e40eff 256
+packages/frontend/editor-ui/src/features/workflows/workflowHistory/views/WorkflowHistory.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 748,781,786
+  s_b80d0768d1afc6::t_2b54d964e40eff 756,764-765,798
+packages/frontend/editor-ui/src/features/agents/components/AgentPublishButton.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 298
+packages/frontend/@n8n/design-system/src/components/N8nAiModelSelectorDropdown/AiModelSelectorDropdown.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 374
+packages/frontend/editor-ui/src/features/execution/logs/components/LogsOverviewRow.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 369,373
+  s_b80d0768d1afc6::t_04a7b9d740cf81 495,520
+packages/frontend/editor-ui/src/features/setupPanel/components/SetupPanelCards.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 282
+packages/frontend/editor-ui/src/features/workflows/templates/recommendations/components/RecommendedTemplateCard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 218
+packages/frontend/editor-ui/src/app/components/Feedback.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 59
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiRunWorkflowCodeSection.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 109
+  s_b80d0768d1afc6::t_04a7b9d740cf81 90,100,127,133
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiPreviewTabBar.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 475,667,783
+packages/frontend/editor-ui/src/features/agents/channels/telegram/AgentChannelTelegramSetup.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 204
+packages/frontend/@n8n/design-system/src/css/date-picker/month-table.scss
+  s_b80d0768d1afc6::t_2b54d964e40eff 32,35
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/parts/CanvasNodeStatusMark.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 40,44,48
+packages/frontend/editor-ui/src/features/core/dataTable/components/dataGrid/ColumnHeader.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 335
+packages/frontend/@n8n/design-system/src/components/N8nFloatingWindow/FloatingWindow.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 326,348
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/edges/CanvasEdge.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 112,114
+packages/frontend/@n8n/design-system/src/styleguide/css-tokens.mdx
+  s_b80d0768d1afc6::t_04a7b9d740cf81 76
+packages/frontend/editor-ui/src/experiments/personalizedTemplatesV3/components/TemplateTooltip.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 173,182
+packages/frontend/editor-ui/src/features/ndv/parameters/components/FixedCollection/FixedCollectionItemList.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 124
+packages/frontend/editor-ui/src/features/settings/communityNodes/components/nodeCreator/CommunityNodeInstallHint.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 30
+packages/frontend/editor-ui/src/features/ndv/runData/components/error/NodeErrorView.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 762,774,777,779,792,809,893,916,943,951
+  s_b80d0768d1afc6::t_2b54d964e40eff 763,856,874,887,932
+packages/frontend/editor-ui/src/features/ndv/parameters/components/WorkflowSelectorParameterInput/WorkflowSelectorParameterInput.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 502
+packages/frontend/editor-ui/src/features/agents/components/AgentSkillViewer.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 664
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/ListRuns/TestRunsTable.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 140,162,166
+packages/frontend/editor-ui/src/experiments/credentialsAppSelection/components/AppSelectionCard.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 174,254,266,354
+  s_b80d0768d1afc6::t_04a7b9d740cf81 176,197,211,225,229,300,319,359
+packages/frontend/editor-ui/src/features/agents/components/AgentChatPlan.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 523,527
+packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectNavigation.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 498,513,589,669,686
+  s_b80d0768d1afc6::t_04a7b9d740cf81 499,514,517,535,590,593,603,632,670,694
+packages/frontend/@n8n/design-system/src/css/menu.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 65,84,91,99,120,124,130,134,304
+packages/frontend/editor-ui/src/features/shared/toolsConnection/ToolCredentialPicker.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 433,505,517
+  s_b80d0768d1afc6::t_04a7b9d740cf81 398,402,438,462,478,490,510
+packages/frontend/@n8n/design-system/src/components/N8nNodeCreatorNode/NodeCreatorNode.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 115,133,162,184,188
+  s_b80d0768d1afc6::t_2b54d964e40eff 155
+packages/frontend/editor-ui/src/app/components/app/E2ETestModeMarker.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 27,40
+packages/frontend/editor-ui/src/features/shared/editors/components/HtmlEditor/HtmlEditor.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 301
+packages/modules/mcp/frontend/src/components/McpAccessTokenTab.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 197
+packages/modules/mcp/frontend/src/components/McpConfigSnippet.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 67
+packages/modules/roles/frontend/src/components/RoleHoverPopover.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 159
+packages/frontend/@n8n/design-system/src/components/AskAssistantChat/messages/ToolMessage.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 123,127,139,144,147
+packages/frontend/@n8n/design-system/src/css/date-picker/year-table.scss
+  s_b80d0768d1afc6::t_2b54d964e40eff 28,31
+packages/frontend/editor-ui/src/features/ndv/parameters/components/FilterConditions/Condition.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 331
+packages/frontend/editor-ui/src/features/agents/components/timeline-items/SessionCapabilityItem.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 245
+packages/frontend/@n8n/design-system/src/components/N8nPagination/Pagination.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 490
+packages/frontend/editor-ui/src/features/ndv/parameters/components/FixedCollection/FixedCollectionParameterNew.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 899
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/GatewayResourceDecision.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 147
+packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectCardBadge.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 234,256
+packages/frontend/editor-ui/src/features/ai/chatHub/components/CopyButton.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 45
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/ConnectionRow.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 22,25
+packages/frontend/editor-ui/src/features/setupPanel/components/cards/NodeGroupSetupCard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 256
+packages/frontend/editor-ui/src/features/ndv/parameters/components/MultipleParameter.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 200
+packages/frontend/@n8n/design-system/src/components/DateRangePicker/DateRangePicker.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 135
+  s_b80d0768d1afc6::t_04a7b9d740cf81 144,191,221,237
+packages/frontend/editor-ui/src/features/shared/nodeCreator/components/ItemTypes/LinkItem.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 29
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/shared/StepIndicator.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 37-38,46,50-51,56-57
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/WizardSidepanel/CheckCard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 121,126
+packages/frontend/editor-ui/src/app/components/FocusSidebar.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 220
+  s_b80d0768d1afc6::t_04a7b9d740cf81 221
+packages/frontend/editor-ui/src/experiments/resourceCenter/views/ResourceCenterView.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 306
+  s_b80d0768d1afc6::t_04a7b9d740cf81 304-305,313-314,316,331
+packages/frontend/editor-ui/src/features/agents/components/AgentChannelListItem.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 257,274,282
+  s_b80d0768d1afc6::t_2b54d964e40eff 265
+packages/frontend/@n8n/chat/src/css/_tokens.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 172-174
+packages/frontend/@n8n/design-system/src/components/AskAssistantChat/messages/EventMessage.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 61
+packages/frontend/editor-ui/src/features/ndv/parameters/components/FilterConditions/FilterConditions.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 312
+packages/frontend/editor-ui/src/features/core/dataTable/components/dataGrid/AddColumnButton.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 299
+packages/frontend/@n8n/design-system/src/components/N8nExternalLink/ExternalLink.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 43,56,69
+packages/frontend/editor-ui/src/app/components/NodeList.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 79
+  s_b80d0768d1afc6::t_04a7b9d740cf81 83
+packages/frontend/@n8n/design-system/src/v2/components/Tree/TreeNodeDefault.stories.ts
+  s_b80d0768d1afc6::t_04a7b9d740cf81 181,199,231
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/views/EvaluationsView.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 385,411,418
+packages/frontend/editor-ui/src/features/core/dataTable/DataTableDetailsView.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 295
+packages/frontend/@n8n/design-system/src/components/N8nScrollArea/N8nScrollArea.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 335,363
+packages/frontend/editor-ui/src/features/workflows/templates/components/TemplateCard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 118,123,172
+  s_b80d0768d1afc6::t_2b54d964e40eff 166
+packages/frontend/editor-ui/src/features/ai/chatHub/ChatView.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 978
+packages/frontend/@n8n/design-system/src/css/markdown.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 62,105,110,177,225,258,311,363,406,416
+  s_b80d0768d1afc6::t_2b54d964e40eff 238
+packages/frontend/editor-ui/src/features/shared/banners/components/banners/TrialBanner.test.ts
+  s_b80d0768d1afc6::t_04a7b9d740cf81 251,273-275
+packages/modules/type-availability-policies/frontend/src/components/RestrictedNodePopover.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 246
+packages/frontend/editor-ui/src/features/ai/shared/components/ToolResult/ToolResultTable.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 74,92,102
+  s_b80d0768d1afc6::t_2b54d964e40eff 86
+packages/frontend/@n8n/design-system/src/components/N8nTabs/Tabs.stories.ts
+  s_b80d0768d1afc6::t_04a7b9d740cf81 38
+packages/frontend/editor-ui/src/features/core/dataTable/components/ImportCsvModal.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 362
+  s_b80d0768d1afc6::t_2b54d964e40eff 336
+packages/frontend/@n8n/design-system/src/components/N8nLink/Link.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 53,65,68
+packages/modules/mcp/frontend/src/components/tabs/AgentsTable.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 302
+packages/frontend/editor-ui/src/features/core/auth/components/ConfirmPasswordModal.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 192-194
+packages/frontend/editor-ui/src/experiments/instanceAiWorkflowPreviewSuggestions/components/visualizations/InvoiceSpreadsheetVisualization.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 128,204,210,216
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiDebugJsonPanel.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 38
+  s_b80d0768d1afc6::t_04a7b9d740cf81 58,71,80,96
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiLlmStepsModal.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 347
+  s_b80d0768d1afc6::t_04a7b9d740cf81 327,357,380,445,454-455,458,468,470,475,484,492-493,499,509,523,528,553,560
+packages/frontend/editor-ui/src/features/ai/instanceAi/workflowSetup/components/WorkflowSetupStatus.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 83
+  s_b80d0768d1afc6::t_04a7b9d740cf81 66,71,75,79
+packages/frontend/editor-ui/src/app/views/ErrorView.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 56
+packages/frontend/editor-ui/src/features/credentials/components/CredentialEdit/TemplatedAuthSimpleView.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 462,511,526
+  s_b80d0768d1afc6::t_2b54d964e40eff 458
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ParameterInput.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 2330-2331,2337,2350,2451,2455
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiDebugPanel.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 480,501,508,524,532,535,540,556,571,576,603,614-615,620,624-625,635,639-640,645,660,675,685,692,736,744,755-756,761,801
+  s_b80d0768d1afc6::t_2b54d964e40eff 483,591,619,634,644,707,788
+packages/frontend/@n8n/design-system/src/components/N8nScrollArea/N8nScrollArea.stories.ts
+  s_b80d0768d1afc6::t_2b54d964e40eff 55,129
+packages/frontend/editor-ui/src/features/ndv/panel/components/NDVEmptyState.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 45,52
+packages/modules/apps/frontend/src/components/configure/connections/AppBindingChip.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 188,196
+packages/modules/mcp/frontend/src/components/WorkflowLocation.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 154,166,192,196
+packages/frontend/editor-ui/src/features/ai/assistant/components/Agent/NodeIssueItem.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 100
+packages/frontend/editor-ui/src/features/ai/instanceAi/InstanceAiThreadsView.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 314,320,345
+  s_b80d0768d1afc6::t_2b54d964e40eff 300
+packages/frontend/editor-ui/src/experiments/instanceAiWorkflowPreviewSuggestions/components/WorkflowPreviewCanvas.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 538
+packages/frontend/editor-ui/src/features/ndv/parameters/components/FilterConditions/CombinatorSelect.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 47
+packages/frontend/editor-ui/src/features/ai/chatHub/components/SkeletonAgentCard.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 36,50
+  s_b80d0768d1afc6::t_04a7b9d740cf81 26
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ParameterInputOverrides/FromAiOverrideButton.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 52
+  s_b80d0768d1afc6::t_2b54d964e40eff 46,75
+packages/frontend/editor-ui/src/features/settings/communityNodes/components/nodeCreator/CommunityNodeDetails.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 172,183,191
+packages/frontend/editor-ui/src/features/ndv/runData/components/VirtualSchemaHeader.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 108,124,134,139,150,159
+packages/frontend/@n8n/design-system/src/components/N8nDataTableServer/N8nDataTableServer.stories.ts
+  s_b80d0768d1afc6::t_04a7b9d740cf81 142
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/AssistantAutoApprovalStep.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 34
+packages/frontend/@n8n/design-system/src/components/N8nNavigationDropdown/NavigationDropdown.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 278
+  s_b80d0768d1afc6::t_04a7b9d740cf81 264,285,307,333
+packages/frontend/editor-ui/src/features/settings/sso/styles/sso-form.module.scss
+  s_b80d0768d1afc6::t_2b54d964e40eff 48
+  s_b80d0768d1afc6::t_04a7b9d740cf81 9,25,33,92,97,141,174,182,187,195,200
+packages/frontend/editor-ui/src/features/settings/communityNodes/components/ContactAdministratorToInstall.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 56
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ResourceLocator/ResourceLocatorDropdown.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 503,512,543,551,557,568
+packages/frontend/editor-ui/src/features/settings/migrationReport/MigrationRules.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 530
+packages/frontend/editor-ui/src/features/ai/assistant/components/Agent/CollapsedMessagesGroup.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 207,222
+  s_b80d0768d1afc6::t_2b54d964e40eff 195,230
+packages/frontend/editor-ui/src/experiments/templateRecoV2/components/NodeRecommendationModal.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 305
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenuItem.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 656,676
+packages/frontend/editor-ui/src/experiments/personalizedTemplatesV3/components/NodeRecommendationModal.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 129,157
+  s_b80d0768d1afc6::t_2b54d964e40eff 133
+packages/frontend/editor-ui/src/features/ai/chatHub/components/AgentEditorModal.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 746
+packages/frontend/editor-ui/src/features/shared/toolsConnection/McpToolPermissionsEditor.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 300
+packages/frontend/editor-ui/src/experiments/workflowPreviewsAboveAssistant/components/WorkflowPreviewsAboveAssistant.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 252
+packages/frontend/editor-ui/src/app/components/FocusPanel.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 660
+packages/frontend/editor-ui/src/features/agents/components/AgentTaskForm.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 650,655,659
+packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectMembersAccessCell.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 77
+packages/frontend/editor-ui/src/features/shared/editors/components/InlineExpressionEditor/InlineExpressionTip.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 163,180,197,201
+packages/frontend/editor-ui/src/features/settings/context/components/SkillSourceReview.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 461
+packages/frontend/@n8n/design-system/src/css/mixins/markdown.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 37,79,84,156,189,232,315
+  s_b80d0768d1afc6::t_2b54d964e40eff 169
+packages/frontend/editor-ui/src/features/ai/chatHub/components/AgentEditorModalFileRow.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 128,140,144
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/CanvasNodeDefault.vue
+  s_b80d0768d1afc6::t_0b3981035954b8 407
+  s_b80d0768d1afc6::t_04a7b9d740cf81 401,478
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/CanvasNodeChoicePrompt.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 213,230
+packages/frontend/editor-ui/src/features/ai/shared/styles/_question-option-rows.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 20,48,55
+packages/frontend/@n8n/design-system/src/components/N8nDialog/Dialog.stories.ts
+  s_b80d0768d1afc6::t_04a7b9d740cf81 47,659-660,752,805,922,1005
+packages/frontend/@n8n/design-system/src/css/date-picker/picker-panel.scss
+  s_b80d0768d1afc6::t_2b54d964e40eff 71
+  s_b80d0768d1afc6::t_04a7b9d740cf81 6
+packages/frontend/editor-ui/src/features/shared/editors/components/CodeNodeEditor/CodeNodeEditor.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 236
+packages/frontend/@n8n/design-system/src/css/mixins/_input.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 48-50
+packages/frontend/editor-ui/src/features/workflows/workflowDiff/WorkflowDiffAside.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 61-62
+packages/frontend/@n8n/design-system/src/css/input.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 69,73,151,220,225
+packages/frontend/editor-ui/src/features/ndv/panel/components/OutputPanel.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 523
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/views/TestRunDetailView.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 275,288
+packages/frontend/editor-ui/src/features/agents/components/AgentChipButton.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 169,183,196,205,209
+packages/frontend/editor-ui/src/features/ai/chatHub/ChatSemanticSearchSettings.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 404,408
+packages/frontend/editor-ui/src/features/workflows/workflowHistory/components/WorkflowHistoryUpgradeFooter.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 47
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiInputMenu.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 265,287,326,330,334
+packages/frontend/editor-ui/src/features/integrations/sourceControl.ee/components/SourceControlPullModal.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 1036,1053
+  s_b80d0768d1afc6::t_2b54d964e40eff 905
+packages/frontend/@n8n/design-system/src/components/N8nIconPicker/IconPicker.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 890
+  s_b80d0768d1afc6::t_04a7b9d740cf81 880
+packages/frontend/editor-ui/src/features/ai/assistant/components/Agent/ExecuteMessage.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 450,456,461,488,495,510,519,531,538
+packages/frontend/editor-ui/src/features/shared/toolsConnection/ToolIcon.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 47
+  s_b80d0768d1afc6::t_04a7b9d740cf81 55
+packages/frontend/editor-ui/src/features/credentials/components/CredentialEdit/GoogleAuthButton.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 82
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ParameterInputHint.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 72
+packages/frontend/editor-ui/src/features/workflows/components/WorkflowSettings/WorkflowSettings.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 2110,2209,2230,2234,2265,2269,2311,2333
+  s_b80d0768d1afc6::t_2b54d964e40eff 2203
+packages/frontend/editor-ui/src/experiments/instanceAiWorkflowPreviewSuggestions/components/visualizations/SlackMessageVisualization.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 79,133
+packages/frontend/@n8n/design-system/src/components/N8nButton/Button.legacy.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 23-25,27-29,33-34,40-42,44-46,50-51
+packages/frontend/editor-ui/src/app/dev/dev-panel/PromptPopover.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 148
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiDebugMessageBody.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 110,127,133
+packages/frontend/editor-ui/src/features/ndv/panel/components/NDVHeader.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 92,118
+packages/frontend/editor-ui/src/features/ai/chatHub/components/DynamicCredentialsDrawer.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 115
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/composables/useMetricsChart.ts
+  s_b80d0768d1afc6::t_2b54d964e40eff 14
+  s_b80d0768d1afc6::t_04a7b9d740cf81 11-12
+packages/frontend/editor-ui/src/features/credentials/components/NodeCredentials.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 2181,2202,2208,2214,2230,2255,2343,2368,2375,2381,2419,2533,2570,2574,2580,2688
+packages/frontend/editor-ui/src/features/settings/communityNodes/components/nodeCreator/CommunityNodeFooter.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 79
+  s_b80d0768d1afc6::t_6540aebfcf4398 80-84,105
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiDebugWorkflowCodeSnapshot.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 155,168,177,215,227-228,232-233,247
+  s_b80d0768d1afc6::t_2b54d964e40eff 135,241
+packages/frontend/@n8n/design-system/src/components/N8nEmptyState/EmptyState.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 119
+  s_b80d0768d1afc6::t_04a7b9d740cf81 155
+packages/frontend/editor-ui/src/experiments/credentialsAppSelection/components/AppInstallModal.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 339
+  s_b80d0768d1afc6::t_04a7b9d740cf81 328,358
+packages/frontend/editor-ui/src/features/ndv/runData/components/VirtualSchema.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 664,670
+packages/frontend/editor-ui/src/features/setupPanel/components/FocusSidebarTabs.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 97
+  s_b80d0768d1afc6::t_04a7b9d740cf81 114,119
+packages/frontend/editor-ui/src/features/shared/toolsConnection/ToolRow.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 502,670
+  s_b80d0768d1afc6::t_04a7b9d740cf81 618,656,674,678
+packages/frontend/editor-ui/src/features/ndv/runData/components/BinaryDataViewModal.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 281,290,299
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/RunDetail/TestCaseMetricRow.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 99,106,111
+packages/frontend/editor-ui/src/features/ai/shared/components/ToolResult/ToolResultCode.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 60
+packages/frontend/editor-ui/src/features/ndv/panel/components/NDVSubConnections.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 454,472-473,542
+packages/frontend/@n8n/design-system/src/components/N8nCollapsiblePanel/CollapsiblePanel.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 106,146,162,171,177,191,198,203
+  s_b80d0768d1afc6::t_2b54d964e40eff 87
+packages/frontend/editor-ui/src/features/agents/components/VersionHistory/AgentVersionStatusIndicator.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 35
+packages/modules/api-keys/frontend/src/components/scopes/ScopesSelector.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 494,535,546,574,591
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/ButtonLike.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 14
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/toolbar/CanvasNodeStickyColorSelector.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 199
+packages/frontend/@n8n/design-system/src/components/N8nDialog/DialogClose.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 49
+packages/frontend/editor-ui/src/app/components/WorkflowCardMcpToggle.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 112
+packages/frontend/@n8n/design-system/src/components/N8nBreadcrumbs/Breadcrumbs.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 453,539
+  s_b80d0768d1afc6::t_04a7b9d740cf81 333,337,368,377,386,388,396,471,493,499,504,516,525,531,533
+packages/frontend/editor-ui/src/features/ai/assistant/components/FocusedNodes/NodeMentionDropdown.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 159,191,195,221-224,229-232,243,247
+  s_b80d0768d1afc6::t_2b54d964e40eff 160,180
+  s_b80d0768d1afc6::t_e346e7c99a5004 254
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/WorkflowExecutionsSidebar.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 263,292
+packages/frontend/editor-ui/src/features/setupPanel/components/cards/SetupCardBody.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 276
+packages/frontend/editor-ui/src/features/setupPanel/components/WebhookUrlPreview.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 123
+packages/frontend/@n8n/design-system/src/css/switch.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 30
+packages/modules/roles/frontend/src/project/RoleAssignmentsTab.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 200,211
+packages/frontend/editor-ui/src/features/shared/toolsConnection/ToolSettingsView.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 154
+packages/frontend/editor-ui/src/features/agents/n8nChatPage/components/N8nChatPageLayout.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 84
+packages/frontend/editor-ui/src/features/agents/components/AgentChatPanel.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 2535,2540,2562,2576
+packages/frontend/editor-ui/src/features/agents/components/AgentEvalCaseRow.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 89
+packages/frontend/editor-ui/src/features/shared/toolsConnection/ToolsConnectionModal.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 684
+packages/frontend/editor-ui/src/features/ndv/settings/components/NodeWebhooks.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 252
+  s_b80d0768d1afc6::t_04a7b9d740cf81 323
+packages/frontend/@n8n/design-system/src/v2/components/Loading/Loading.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 99
+packages/frontend/@n8n/design-system/src/css/date-picker/picker.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 66,82
+  s_b80d0768d1afc6::t_2b54d964e40eff 50,69,87
+packages/frontend/editor-ui/src/features/core/dataTable/components/dataGrid/DataTableTable.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 282-283,292,297,360,365
+  s_b80d0768d1afc6::t_2b54d964e40eff 285
+packages/frontend/editor-ui/src/features/ai/chatHub/components/ToolsSelector.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 352,368
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiBrowserPreview.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 590,614,627,636,670,675
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/handles/render-types/parts/CanvasHandlePlus.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 193
+packages/frontend/editor-ui/src/features/workflows/workflowDiff/NodeDiff.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 69
+  s_b80d0768d1afc6::t_04a7b9d740cf81 53,57
+  s_b80d0768d1afc6::t_cc80f1d604322a 70-72
+packages/frontend/@n8n/design-system/src/components/N8nDataTableServer/N8nDataTableServer.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 865,911,927
+  s_b80d0768d1afc6::t_2b54d964e40eff 882-883,893,912,961,972
+packages/frontend/@n8n/design-system/src/components/N8nInputLabel/InputLabel.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 149,205,286
+  s_b80d0768d1afc6::t_2b54d964e40eff 288
+packages/frontend/editor-ui/src/features/ndv/settings/components/NodeSettings.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 1068,1131,1182
+packages/frontend/editor-ui/src/features/ai/shared/components/ChatInputBase.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 418,428
+packages/frontend/@n8n/design-system/src/components/N8nAiActivityStepGroup/AiActivityStepGroup.stories.ts
+  s_b80d0768d1afc6::t_04a7b9d740cf81 77
+packages/frontend/@n8n/design-system/src/components/N8nChatInput/ChatInput.stories.ts
+  s_b80d0768d1afc6::t_04a7b9d740cf81 216,284,286,1034,1036
+packages/frontend/@n8n/design-system/src/components/N8nHeading/Heading.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 169
+packages/frontend/@n8n/design-system/src/components/N8nSectionHeader/SectionHeader.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 64
+packages/frontend/@n8n/design-system/src/css/reset.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 98,178,210-211,217
+packages/frontend/@n8n/design-system/src/components/N8nMarkdownEditor/MarkdownEditorToolbar.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 602,619
+packages/frontend/editor-ui/src/app/css/_variables.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 5-6,8-11,13,17,42-44,48,50-51,53-55,58-60,62,66,69,75-76,79-80,82
+  s_b80d0768d1afc6::t_2b54d964e40eff 41,52,65
+packages/frontend/editor-ui/src/features/ai/assistant/components/Agent/CreditsSettingsDropdown.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 184,212,217,223,230,243,248
+  s_b80d0768d1afc6::t_2b54d964e40eff 236
+packages/frontend/editor-ui/src/features/execution/logs/components/LogsOverviewPanel.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 183
+packages/frontend/editor-ui/src/features/shared/editors/components/CodeNodeEditor/theme.ts
+  s_b80d0768d1afc6::t_04a7b9d740cf81 122,190,196,202,226,232,240,243,260
+packages/modules/roles/frontend/src/components/RolesTable.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 167,189
+  s_b80d0768d1afc6::t_04a7b9d740cf81 248
+packages/frontend/editor-ui/src/features/ai/chatHub/components/ChatAgentCard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 96
+packages/frontend/editor-ui/src/features/execution/logs/components/LogsPanelHeader.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 65
+packages/frontend/editor-ui/src/features/ndv/runData/components/ai/AiRunContentBlock.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 203,212
+packages/frontend/@n8n/design-system/src/components/N8nInput/Input.stories.ts
+  s_b80d0768d1afc6::t_04a7b9d740cf81 292,298,304,310,316
+packages/frontend/@n8n/design-system/src/components/N8nInputNumber/InputNumber.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 318
+packages/frontend/editor-ui/src/app/components/MainHeader/MainHeader.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 297
+  s_b80d0768d1afc6::t_2b54d964e40eff 300
+packages/frontend/editor-ui/src/features/settings/sso/provisioning/components/RoleMappingRuleEditor.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 150
+packages/@n8n/mcp-browser-extension/src/ui/App.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 198
+packages/frontend/@n8n/design-system/src/css/date-picker/date-picker.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 67
+packages/frontend/editor-ui/src/experiments/instanceAiInspirationFromTaxonomy/components/TaxonomyPromptSuggestions.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 200,256
+  s_b80d0768d1afc6::t_2b54d964e40eff 255
+packages/frontend/editor-ui/src/features/agents/components/AgentChatMessageList.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 1213
+packages/frontend/editor-ui/src/app/components/MainHeader/WorkflowHeaderDraftPublishActions.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 1198,1210
+packages/frontend/editor-ui/src/app/dev/dev-panel/FlagPanel.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 408,437,445,476-477,482-483,547
+packages/frontend/@n8n/design-system/src/components/TableBase/TableBase.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 52,75,83,112
+  s_b80d0768d1afc6::t_04a7b9d740cf81 76,104,108
+packages/frontend/editor-ui/src/features/agents/components/SessionFilesList.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 102,111
+packages/frontend/editor-ui/src/features/ndv/parameters/components/AssignmentCollection/Assignment.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 290
+packages/frontend/editor-ui/src/features/settings/sso/provisioning/components/RuleSectionHeader.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 24,30
+packages/frontend/editor-ui/src/features/shared/editors/components/InlineExpressionEditor/theme.ts
+  s_b80d0768d1afc6::t_04a7b9d740cf81 10
+packages/frontend/@n8n/design-system/src/css/skeleton.scss
+  s_b80d0768d1afc6::t_2b54d964e40eff 70,72,76,78
+packages/frontend/editor-ui/src/features/workflows/templates/components/SetupTemplateFormStep.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 154
+packages/frontend/editor-ui/src/features/agents/components/modals/AgentModal.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 383
+packages/frontend/editor-ui/src/features/settings/sso/provisioning/components/UserRoleProvisioningDropdown.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 156,161,169,180
+  s_b80d0768d1afc6::t_2b54d964e40eff 166
+packages/frontend/editor-ui/src/features/shared/editors/components/SqlEditor/SqlEditor.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 260
+packages/frontend/@n8n/design-system/src/components/N8nSuggestedActions/SuggestedActions.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 226
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/EvaluationsEmptyState/EvaluationsEmptyState.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 175
+packages/frontend/editor-ui/src/features/ndv/runData/components/ai/RunDataAi.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 87
+packages/frontend/editor-ui/src/features/agents/components/AgentTriggersList.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 375,380,385,389
+packages/frontend/editor-ui/src/features/core/dataTable/components/dataGrid/OversizedCellRenderer.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 20
+packages/frontend/editor-ui/src/features/shared/editors/components/InlineExpressionEditor/InlineExpressionEditorOutput.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 123,139
+packages/frontend/editor-ui/src/features/integrations/sourceControl.ee/components/SourceControlPullResultModal.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 191
+  s_b80d0768d1afc6::t_04a7b9d740cf81 267,284
+packages/frontend/editor-ui/src/features/workflows/workflowHistory/components/WorkflowHistoryList.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 336
+packages/frontend/@n8n/design-system/src/components/N8nKeyboardShortcut/N8nKeyboardShortcut.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 60
+packages/frontend/@n8n/design-system/src/components/N8nMarkdown/Markdown.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 545
+packages/frontend/editor-ui/src/features/agents/components/AgentDuplicateModal.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 121
+packages/modules/apps/frontend/src/components/AppCard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 86
+packages/frontend/editor-ui/src/features/agents/components/AgentSessionTimelineHeader.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 357
+packages/frontend/editor-ui/src/features/workflows/workflowHistory/components/WorkflowVersionStatusIndicator.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 37
+packages/frontend/editor-ui/src/features/ai/assistant/components/Agent/CredentialsSetupCard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 122
+packages/frontend/editor-ui/src/app/css/_global.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 69,73,83,88,94,119,123,130,227
+  s_b80d0768d1afc6::t_2b54d964e40eff 23,147,166,225
+packages/frontend/editor-ui/src/experiments/instanceAiProactiveAgent/components/InstanceAiProactiveStarterMessage.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 109,118,137
+packages/frontend/editor-ui/src/features/integrations/logStreaming.ee/components/EventDestinationSettingsModal.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 623
+packages/frontend/editor-ui/src/app/components/MainSidebarCloudConsolePreview.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 220
+packages/frontend/@n8n/design-system/src/components/AskAssistantChat/AskAssistantChat.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 458,722,816,823,840
+packages/frontend/editor-ui/src/features/core/auth/components/MfaSetupModal.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 623-625
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/WorkflowExecutionsLandingPage.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 77
+packages/frontend/editor-ui/src/features/core/dataTable/components/dataGrid/n8nTheme.ts
+  s_b80d0768d1afc6::t_2b54d964e40eff 13,18
+  s_b80d0768d1afc6::t_0b3981035954b8 16
+packages/frontend/editor-ui/src/features/ndv/parameters/components/FixedCollection/FixedCollectionParameterLegacy.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 708,712,716,720,817
+  s_b80d0768d1afc6::t_04a7b9d740cf81 696,707,711,715,719,804,815,822
+packages/frontend/editor-ui/src/features/ai/assistant/components/Agent/BuildModeEmptyState.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 31,38,45
+packages/frontend/editor-ui/src/features/workflows/workflowDiff/WorkflowDiffToolbar.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 95
+packages/frontend/editor-ui/src/app/components/GoBackButton.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 44
+packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectHeader.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 723
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ParameterIssues.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 27
+packages/frontend/editor-ui/src/app/views/CanvasAddButton.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 85
+packages/frontend/editor-ui/src/experiments/instanceAiWorkflowPreviewSuggestions/components/visualizations/SalesforceCardVisualization.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 94,173
+packages/frontend/editor-ui/src/features/ai/chatHub/components/ChatMessage.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 422,449,513-515,519,553
+packages/frontend/editor-ui/src/features/agents/components/AgentSubAgentsModal.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 305
+packages/frontend/editor-ui/src/features/shared/nodeCreator/components/NodeCreatorShortcutCoachmark.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 91
+packages/frontend/editor-ui/src/features/agents/components/AgentTelegramAccessSettingsForm.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 235,291-292
+packages/frontend/@n8n/design-system/src/css/date-picker/date-table.scss
+  s_b80d0768d1afc6::t_2b54d964e40eff 120
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiLlmStepDetail.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 287,320,330,338,377,383,392,399
+  s_b80d0768d1afc6::t_2b54d964e40eff 285,359
+packages/frontend/editor-ui/src/features/ai/assistant/components/Agent/WebFetchApprovalMessage.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 125,136
+packages/frontend/@n8n/design-system/src/css/_tokens.scss
+  s_b80d0768d1afc6::t_399791b7276f84 125,128,136,156-157,160-161,164-165
+  s_b80d0768d1afc6::t_fadb97345af169 725
+  s_b80d0768d1afc6::t_c889194c095729 4-45,48,669,724,1014
+  s_b80d0768d1afc6::t_2b54d964e40eff 245,418,949,956,1027,1035
+  s_b80d0768d1afc6::t_04a7b9d740cf81 238,243,298,304-305,344,362-363,365-366,379,382,385,396,399,404,408,413-415,420-437,471,667-668,677,682,878,904,908,935,971,1007,1017,1038,1041,1047-1048,1074,1080,1274,1278
+packages/frontend/@n8n/design-system/src/components/N8nFormBox/FormBox.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 92
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/CanvasNodeToolbar.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 336
+packages/frontend/@n8n/design-system/src/components/N8nUserInfo/UserInfo.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 85
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/RunDetail/RunStatusPill.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 73,87
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/handles/render-types/CanvasHandleMainOutput.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 132,154
+packages/frontend/editor-ui/src/features/shared/editors/components/CssEditor/CssEditor.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 142
+packages/frontend/@n8n/design-system/src/css/popover.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 13
+packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectSharingInfo.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 87,94
+packages/modules/inbox/frontend/src/components/InboxListItem.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 216
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ExpressionEditorModal/theme.ts
+  s_b80d0768d1afc6::t_04a7b9d740cf81 19,25
+packages/frontend/editor-ui/src/features/agents/components/AgentChannelSlackSetup.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 398,438,479
+packages/frontend/@n8n/design-system/src/css/dialog.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 94,101
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiSkillPreview.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 132
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/AssistantConfirmationCard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 562
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiDebugUsage.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 84,172
+  s_b80d0768d1afc6::t_04a7b9d740cf81 90,104,106,109,115,132,140,146,158,174,178
+packages/frontend/editor-ui/src/features/ndv/runData/components/MappingPill.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 26,28,42-43
+packages/frontend/editor-ui/src/features/settings/context/components/SkillSourceFilesView.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 500,515,584
+  s_b80d0768d1afc6::t_2b54d964e40eff 602
+packages/frontend/editor-ui/src/features/settings/usage/views/SettingsUsageAndPlan.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 418
+  s_b80d0768d1afc6::t_04a7b9d740cf81 416,466
+packages/modules/apps/frontend/src/components/configure/AppConfigureGeneral.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 193,199
+packages/frontend/editor-ui/src/features/setupPanel/components/cards/SetupCard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 214,260,270,295,303,308
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/SavedLoginsDialog.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 296
+packages/frontend/@n8n/design-system/src/v2/components/TagsInput/TagsInput.stories.ts
+  s_b80d0768d1afc6::t_04a7b9d740cf81 162,178,430-432,438,625
+packages/frontend/editor-ui/src/features/ndv/parameters/components/Collection/CollectionParameterLegacy.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 275,318,329,336
+  s_b80d0768d1afc6::t_2b54d964e40eff 277,281,285,289,331
+packages/frontend/editor-ui/src/features/agents/components/AgentSkillModal.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 2069,2126,2152
+packages/frontend/editor-ui/src/features/shared/nodeCreator/components/Panel/NodesListPanel.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 412
+  s_b80d0768d1afc6::t_04a7b9d740cf81 389,392,408,448
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiMessage.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 341,351,418
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/PreferenceCard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 262
+packages/frontend/@n8n/design-system/src/components/N8nAvatar/Avatar.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 22
+packages/frontend/editor-ui/src/features/settings/context/views/CollectionView.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 537
+packages/frontend/editor-ui/src/features/settings/sso/provisioning/components/RuleMappingExpressionInput.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 122,125-131,148,155,186,235,389,393,397,438
+  s_b80d0768d1afc6::t_2b54d964e40eff 406,432
+packages/frontend/editor-ui/src/features/core/folders/components/MoveToFolderDropdown.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 259,269,274
+packages/frontend/editor-ui/src/features/settings/communityNodes/components/NodesInWorkflowTable.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 79
+  s_b80d0768d1afc6::t_cc0b39dfc543e2 80-81,128
+packages/frontend/@n8n/design-system/src/css/date-picker.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 18
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/handles/render-types/CanvasHandleNonMainInput.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 99
+packages/frontend/editor-ui/src/experiments/workflowPreviewsAboveAssistant/components/WorkflowPreviewExample.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 608,649
+packages/frontend/editor-ui/src/features/agents/components/AgentChatMessageAttachments.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 148,164
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ExpressionEditorModal/ExpressionEditorModalInput.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 110
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ParameterOptions.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 268,276,279
+packages/frontend/@n8n/design-system/src/components/N8nPopover/Popover.stories.ts
+  s_b80d0768d1afc6::t_04a7b9d740cf81 193
+packages/frontend/editor-ui/src/features/shared/nodeCreator/components/Modes/ActionsMode.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 417,436
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenu.stories.ts
+  s_b80d0768d1afc6::t_04a7b9d740cf81 907,1181,1211,1269
+packages/frontend/editor-ui/src/experiments/trialIntroModal/components/TrialIntroModal.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 44-46,48-53
+packages/frontend/editor-ui/src/features/settings/sso/provisioning/components/RuleList.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 102,112,128
+  s_b80d0768d1afc6::t_04a7b9d740cf81 120,144
+packages/frontend/editor-ui/src/features/agents/components/AgentSessionsFilter.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 230
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/shared/RunningIndicator.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 35-36
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/NodesAttachmentChips.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 434,468,502
+packages/frontend/editor-ui/src/features/ndv/parameters/components/AssignmentCollection/TypeSelect.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 97
+packages/frontend/editor-ui/src/features/agents/components/AgentBuilderChatDisclaimer.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 17
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ResourceMapper/MappingFields.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 479-480
+packages/frontend/@n8n/design-system/src/components/N8nSettingsLayout/Examples.stories.ts
+  s_b80d0768d1afc6::t_04a7b9d740cf81 1842,1849,1852
+packages/frontend/editor-ui/src/features/agents/components/skillVersions/SkillVersionTimeline.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 256,260-261,265-266,277
+packages/frontend/editor-ui/src/features/ai/chatHub/components/SkeletonMenuItem.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 26
+packages/frontend/editor-ui/src/features/ndv/settings/components/NodeSettingsHeader.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 78
+packages/frontend/@n8n/design-system/src/components/N8nNodeIcon/IconContent.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 130
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/RunDetail/TestCaseHeader.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 166,170,174,188,193
+packages/frontend/editor-ui/src/features/ndv/parameters/components/FilterConditions/OperatorSelect.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 123,137,142-143,148,160
+  s_b80d0768d1afc6::t_2b54d964e40eff 132
+packages/frontend/editor-ui/src/features/ndv/runData/components/ai/RunDataAiContent.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 168,178
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/groups/CanvasNodeGroupTitleBar.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 962,966
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/RunDetail/AiSummarySection.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 35,39
+packages/frontend/editor-ui/src/app/components/MainSidebarAccountMenu.vue
+  s_b80d0768d1afc6::t_2b54d964e40eff 456
+  s_b80d0768d1afc6::t_04a7b9d740cf81 446,459,518,546,595
+packages/frontend/editor-ui/src/features/shared/nodeCreator/components/Panel/SearchBar.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 94,117-118
+packages/modules/inbox/frontend/src/reviews/components/WorkflowReviewChangesList.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 101,117
+packages/frontend/editor-ui/src/features/ai/gateway/components/AiGatewayTopUpModal.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 254
+packages/frontend/editor-ui/src/features/agents/channels/linear/AgentChannelLinearSetup.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 397
+packages/frontend/editor-ui/src/features/core/folders/components/ProjectBreadcrumb.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 124,129,134
+packages/frontend/editor-ui/src/features/shared/nodeCreator/components/ItemTypes/SubcategoryItem.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 43
+packages/frontend/editor-ui/src/features/agents/components/AgentIntegrationCredentialConnection.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 192,196
+packages/frontend/editor-ui/src/app/components/MainSidebarHeader.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 317
+packages/frontend/editor-ui/src/app/components/WorkflowCard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 845,858,894,910
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/SetupWizard/SetupWizard.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 210
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ResourceLocator/resourceLocator.scss
+  s_b80d0768d1afc6::t_04a7b9d740cf81 97,102-103
+packages/frontend/@n8n/design-system/src/components/N8nHeaderAction/HeaderAction.vue
+  s_b80d0768d1afc6::t_04a7b9d740cf81 61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2cd2f4d40fbdaa496953c970a3b3aeb56de42252",
+  "prompts": {},
+  "sessions": {
+    "s_b80d0768d1afc6": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2326e-542c-7089-872d-26a65cb4f6a7",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

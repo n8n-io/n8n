@@ -1,0 +1,21 @@
+package.json
+  s_99121049ad694c::t_5206bff22183ee 127
+pnpm-lock.yaml
+  s_99121049ad694c::t_00facdff6bfb95 233,9335-9336,26239,26247,26255,26260,26268,26277,26282,26296,26309,26322,26332,26336,26341,26346,26352,26359,26366,26368,37168
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ba2e3fb747449ecaea5194f75324048fe7513455",
+  "prompts": {},
+  "sessions": {
+    "s_99121049ad694c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5af00a71-6316-4c52-9512-ad89a08d59ea",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}

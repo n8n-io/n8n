@@ -1,0 +1,27 @@
+packages/modules/code-sandbox/backend/src/__tests__/console-entries.test.ts
+  s_1474ed43ab4268::t_c8a32dad12c998 3-70
+packages/modules/code-sandbox/backend/src/console-entries.ts
+  s_1474ed43ab4268::t_ff83c02c2ae446 11-14
+  s_1474ed43ab4268::t_683fe549dfa0f1 2,15-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "3903b0d3c38b47f1fd567a373a5af7a7c21e86a0",
+  "prompts": {},
+  "humans": {
+    "h_32d8cd6a0d6aad": {
+      "author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_1474ed43ab4268": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c04eec9d-7799-423e-8061-042a218958cc",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

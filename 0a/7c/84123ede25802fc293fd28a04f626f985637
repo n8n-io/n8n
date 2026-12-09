@@ -1,0 +1,81 @@
+packages/@n8n/permissions/src/roles/scopes/global-scopes.ee.ts
+  s_bc8c702bc683f3::t_525fbc9b14a330 230-231
+packages/cli/src/modules/service-accounts/service-accounts.controller.ts
+  s_bc8c702bc683f3::t_ad8d5f3cb5c23f 6,9-19,58-99
+packages/cli/test/integration/service-accounts/service-accounts-lifecycle.api.test.ts
+  s_bc8c702bc683f3::t_b12ae9b8001568 24,121,309-319
+  s_bc8c702bc683f3::t_be9ad627d7e54d 1-23,25-120,122-148,150-156,161-289,291-308,320-322,342,351-369,389-401
+  s_bc8c702bc683f3::t_b2bdd207b3f0d9 149,157-160
+  s_bc8c702bc683f3::t_a30a107ee3349b 290,370-388
+  s_bc8c702bc683f3::t_977983e0dc9397 323-341,343-350
+packages/@n8n/api-types/src/dto/index.ts
+  s_bc8c702bc683f3::t_c61aafdd515057 1010
+packages/cli/test/integration/agents/agent-service-accounts.test.ts
+  s_bc8c702bc683f3::t_c622a7be0bdbcd 650-651,653,656,658-660
+packages/cli/src/modules/oauth-server/database/repositories/oauth-client.repository.ts
+  s_bc8c702bc683f3::t_9ab6cb3e7ef695 71-79
+packages/cli/src/services/__tests__/user.service.test.ts
+  s_bc8c702bc683f3::t_527e5e8813f8db 1335-1337,1339-1340,1342-1346,1357-1361,1363,1455
+  s_bc8c702bc683f3::t_c622a7be0bdbcd 1308-1317,1347-1348,1350-1356
+packages/@n8n/api-types/src/dto/service-accounts/update-service-account.dto.ts
+  s_bc8c702bc683f3::t_c61aafdd515057 1-16
+packages/@n8n/api-types/src/service-accounts.ts
+  s_bc8c702bc683f3::t_c61aafdd515057 18-19
+packages/cli/src/modules/service-accounts/__tests__/service-accounts.module.test.ts
+  s_bc8c702bc683f3::t_779bf0e051be51 102-105
+packages/cli/src/eventbus/event-message-classes/index.ts
+  s_bc8c702bc683f3::t_86bebe844eae1c 126-129
+packages/cli/src/modules/service-accounts/service-account-management.service.ts
+  s_bc8c702bc683f3::t_ae93ccd40fadc9 6,27,32-34,45,102-149,151-175,177-179,182-214,220,264
+  s_bc8c702bc683f3::t_b12ae9b8001568 150,176,180-181
+packages/cli/src/events/relays/telemetry.event-relay.ts
+  s_bc8c702bc683f3::t_7cf8a660658f8f 3179,3182-3183
+packages/cli/src/events/__tests__/log-streaming-event-relay.test.ts
+  s_bc8c702bc683f3::t_348b34113e5dd0 1324,1350,1364-1423,5100
+packages/cli/src/events/maps/relay.event-map.ts
+  s_bc8c702bc683f3::t_7cf8a660658f8f 436-440
+  s_bc8c702bc683f3::t_af7c8975f395ca 1632-1635,1638-1651
+  s_bc8c702bc683f3::t_b12ae9b8001568 1636-1637
+  s_bc8c702bc683f3::t_6adb3118f06e2b 21
+  s_bc8c702bc683f3::t_86bebe844eae1c 139-149
+packages/@n8n/permissions/src/constants.ee.ts
+  s_bc8c702bc683f3::t_525fbc9b14a330 135
+packages/@n8n/api-types/src/dto/service-accounts/__tests__/update-service-account.dto.test.ts
+  s_bc8c702bc683f3::t_c61aafdd515057 1-25
+packages/cli/src/services/user.service.ts
+  s_bc8c702bc683f3::t_92fc8cfa82481a 853
+  s_bc8c702bc683f3::t_246fd6ac25a134 670,675-677,679-681,691,703,705,733,740-742,846,852,854-855
+packages/cli/src/events/__tests__/telemetry-event-relay.test.ts
+  s_bc8c702bc683f3::t_348b34113e5dd0 4413,4443
+  s_bc8c702bc683f3::t_207842e33387bb 4390-4401
+packages/@n8n/db/src/repositories/service-account.repository.ts
+  s_bc8c702bc683f3::t_8c4b0ebc52e8a5 141-175
+  s_bc8c702bc683f3::t_150d2d77b254eb 140
+packages/cli/src/events/relays/log-streaming.event-relay.ts
+  s_bc8c702bc683f3::t_7cf8a660658f8f 778-786
+  s_bc8c702bc683f3::t_86bebe844eae1c 127-134,426-444
+  s_bc8c702bc683f3::t_bf43855ce7253d 445-448
+packages/@n8n/permissions/src/__tests__/__snapshots__/scope-information.test.ts.snap
+  s_bc8c702bc683f3::t_de91da069f5eaf 242-243
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0a7c84123ede25802fc293fd28a04f626f985637",
+  "prompts": {},
+  "humans": {
+    "h_21437a83314767": {
+      "author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_bc8c702bc683f3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a087ce62-0d73-438b-beff-a537416206c9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,40 @@
+packages/frontend/@n8n/frontend-module-sdk/src/types/component.ts
+  s_47fabe3275beb4::t_170c3639a314b3 3-9,47-52,66-68,124-148
+  s_47fabe3275beb4::t_b7e1d942d1cb9e 149
+packages/frontend/@n8n/frontend-module-sdk/src/capabilities/index.ts
+  s_47fabe3275beb4::t_16fe581da9f011 16
+packages/frontend/@n8n/frontend-module-sdk/src/capabilities/nodeParametersHost.ts
+  s_47fabe3275beb4::t_16fe581da9f011 1-10
+packages/frontend/@n8n/frontend-module-sdk/src/types/capability.ts
+  s_47fabe3275beb4::t_16fe581da9f011 9-15,269-299
+packages/frontend/editor-ui/src/app/capabilities.manifest.ts
+  s_47fabe3275beb4::t_cb1e9fb4f3c865 14,224
+packages/frontend/editor-ui/src/app/capabilities.manifest.test.ts
+  s_47fabe3275beb4::t_cb1e9fb4f3c865 15,133-136
+  s_47fabe3275beb4::t_20e5b0840062cd 137-138
+packages/frontend/editor-ui/src/app/componentSlots.manifest.ts
+  s_47fabe3275beb4::t_cb1e9fb4f3c865 91-102
+packages/frontend/editor-ui/src/app/componentSlots.manifest.test.ts
+  s_47fabe3275beb4::t_cb1e9fb4f3c865 31-32
+packages/frontend/editor-ui/src/app/composables/useNodeParametersHost.ts
+  s_47fabe3275beb4::t_8e2e1de4111e60 1-69
+packages/frontend/editor-ui/src/app/composables/useNodeParametersHost.test.ts
+  s_47fabe3275beb4::t_ee7221e821a84d 1-49,52-182
+  s_47fabe3275beb4::t_87147567c2213c 50-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "39ae2a8f82fe98a22161b1daef6a2892643f5f8c",
+  "prompts": {},
+  "sessions": {
+    "s_47fabe3275beb4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d17ddcbc-e92b-4d7f-9946-89b7aa8d08e7",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

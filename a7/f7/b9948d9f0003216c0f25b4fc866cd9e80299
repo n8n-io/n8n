@@ -1,0 +1,18 @@
+.github/WORKFLOWS.md
+  h_52a137d26d774c 1325-1326,1328-1340,1343-1344,1353,1363-1364,1377
+.github/scripts/sync-bundle-branch.mjs
+  h_52a137d26d774c 3,37
+.github/workflows/util-backport-bundle.yml
+  h_52a137d26d774c 1,9,13,37-53,64-65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a7f7b9948d9f0003216c0f25b4fc866cd9e80299",
+  "prompts": {},
+  "humans": {
+    "h_52a137d26d774c": {
+      "author": "Matsuuu <matias.huhta@n8n.io>"
+    }
+  }
+}

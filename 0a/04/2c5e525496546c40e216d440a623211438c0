@@ -1,0 +1,42 @@
+packages/modules/durable-leases/backend/test/chaos/worker.ts
+  s_1f05714f3c2df4::t_8581336b0c9c0a 116-117
+  s_1f05714f3c2df4::t_c44a8379dd912c 96
+  s_1f05714f3c2df4::t_7b510077ada802 25-27
+  s_1f05714f3c2df4::t_15f2d8a4a01495 42
+  s_1f05714f3c2df4::t_525967d3f9922b 87-91
+  s_1f05714f3c2df4::t_74286ed5985aa1 2,34-35,63-65,70-71
+packages/modules/durable-leases/backend/test/chaos/database-lease-provider.chaos.ts
+  s_1f05714f3c2df4::t_c5a199eb247917 8,36-40,42-46
+packages/modules/durable-leases/backend/test/chaos/types.ts
+  s_1f05714f3c2df4::t_036f52a6ea89d1 3,5,35
+packages/modules/durable-leases/backend/test/chaos/runner.ts
+  s_1f05714f3c2df4::t_1543a236a89f17 45
+  s_1f05714f3c2df4::t_06024099e83f5c 246-247,249-256,262
+  s_1f05714f3c2df4::t_9b1f309e2c44b9 2,6,12,15,26,48-60,77,82,96,101,119-128,131,133,136,138,150,167-172,206,208,214,216,260-261,263-267,272,275,277-278,290-291,299,307,339-345,347-348
+packages/modules/durable-leases/backend/test/chaos/global-setup.ts
+  s_1f05714f3c2df4::t_6db609c449448a 1,32-33,37-38,61-79,83,88
+packages/modules/durable-leases/backend/test/chaos/checker.ts
+  s_1f05714f3c2df4::t_dafc75ad0c572c 9-10,16-17,95-96,102,116
+packages/modules/durable-leases/backend/test/chaos/scenarios.ts
+  s_1f05714f3c2df4::t_d40f39328f129e 3,6-7,48,56,65
+packages/modules/durable-leases/backend/test/chaos/__tests__/checker.test.ts
+  s_1f05714f3c2df4::t_0615f07ef6b46c 17-18,21,41,71-72,79,83,94-95,102,107,124-125
+packages/modules/durable-leases/backend/test/chaos/tsconfig.json
+  s_1f05714f3c2df4::t_4f8a09c2ac77cb 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0a042c5e525496546c40e216d440a623211438c0",
+  "prompts": {},
+  "sessions": {
+    "s_1f05714f3c2df4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "222e7c3a-43ce-49b5-a38b-79de0499ab87",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

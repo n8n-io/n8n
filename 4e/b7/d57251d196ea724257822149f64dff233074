@@ -1,0 +1,23 @@
+packages/frontend/editor-ui/src/features/agents/components/AgentSkillsSection.vue
+  s_06b9aa7c854e5b::t_a6c9f251747540 13,74,103
+packages/frontend/editor-ui/src/features/agents/components/AgentCapabilitiesSubSection.vue
+  s_06b9aa7c854e5b::t_a6c9f251747540 1-108
+packages/frontend/editor-ui/src/features/agents/components/AgentCapabilitiesSection.vue
+  s_06b9aa7c854e5b::t_a6c9f251747540 53,659,805,807,887,901,940
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4eb7d57251d196ea724257822149f64dff233074",
+  "prompts": {},
+  "sessions": {
+    "s_06b9aa7c854e5b": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a22caf-3565-718c-a084-f029a38eb2c7",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

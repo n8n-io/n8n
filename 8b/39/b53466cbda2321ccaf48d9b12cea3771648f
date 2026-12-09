@@ -1,0 +1,56 @@
+packages/frontend/editor-ui/src/features/settings/context/catalog/SkillCatalog.vue
+  s_bc27ac3adda411::t_4a812f769589ae 46,49-57,61
+  s_bc27ac3adda411::t_f6b5e5eceba19e 47,62-67,270
+  s_bc27ac3adda411::t_84958e47ac14e5 44-45
+  s_bc27ac3adda411::t_3d03d3a9d93f20 29-34,74,83
+  s_bc27ac3adda411::t_959d1ff6fc96c1 71,97
+packages/frontend/editor-ui/src/features/settings/communityNodes/components/nodeCreator/CommunityNodeDetails.vue
+  s_bc27ac3adda411::t_ee2e4ff985fd5b 6,17,135-139
+packages/frontend/editor-ui/src/app/components/InstalledLabel.vue
+  s_bc27ac3adda411::t_ee2e4ff985fd5b 1-26
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsSkillsView.test.ts
+  s_bc27ac3adda411::t_eb80dd9e48effc 12
+  s_bc27ac3adda411::t_3d03d3a9d93f20 1805-1806,1828-1830
+packages/frontend/editor-ui/src/features/settings/context/catalog/SkillCatalog.test.ts
+  s_bc27ac3adda411::t_1ba8b43826f22f 88-90
+packages/frontend/editor-ui/src/app/layouts/SettingsLayout.vue
+  s_bc27ac3adda411::t_f6b5e5eceba19e 38
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsSkillsView.vue
+  s_bc27ac3adda411::t_3d03d3a9d93f20 203,1123-1124,1127,1130,1617
+  s_bc27ac3adda411::t_38ef98cf5ee0e6 1295
+packages/frontend/editor-ui/src/features/settings/context/components/SkillSourceConnectDialog.test.ts
+  s_bc27ac3adda411::t_f6b5e5eceba19e 1043,1050
+packages/frontend/editor-ui/src/features/settings/context/components/SkillSourceConnectDialog.vue
+  s_bc27ac3adda411::t_f6b5e5eceba19e 130-137,781
+packages/frontend/editor-ui/src/features/settings/context/catalog/SkillCatalogDetail.vue
+  s_bc27ac3adda411::t_ee2e4ff985fd5b 20,113-121
+  s_bc27ac3adda411::t_1108912cce7e2d 199-208,210-216
+  s_bc27ac3adda411::t_c3ff9b6cb354c1 303
+  s_bc27ac3adda411::t_3d03d3a9d93f20 27,108,123-128
+  s_bc27ac3adda411::t_6eb3e9f6ca3137 103,137,240-242,244-245,252-254
+  s_bc27ac3adda411::t_ff845dfd55f32d 105,109-110,112,122,132-136,138-143,236-237,250,257-261
+  s_bc27ac3adda411::t_be27bdd1dd6cab 15,180-198,209,217-218,300-302,304-305,317-318
+packages/frontend/editor-ui/src/features/settings/context/catalog/SkillCatalogDetail.test.ts
+  s_bc27ac3adda411::t_3d03d3a9d93f20 112
+  s_bc27ac3adda411::t_ca0e4bf0119069 119-122
+  s_bc27ac3adda411::t_ff845dfd55f32d 113-115,117
+  s_bc27ac3adda411::t_ee2e4ff985fd5b 118
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_bc27ac3adda411::t_ff845dfd55f32d 12615
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "8b39b53466cbda2321ccaf48d9b12cea3771648f",
+  "prompts": {},
+  "sessions": {
+    "s_bc27ac3adda411": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e944-3dbf-7aa3-9124-352b45e22dd3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Arvin Ansari <arvin.ansari@n8n.io>"
+    }
+  }
+}
