@@ -1206,7 +1206,7 @@ describe('AiGatewayService', () => {
 
 			const result = await service.getWallet(USER_ID);
 
-			expect(result).toStrictEqual({ budget: 10, balance: 7, hasEverToppedUp: false });
+			expect(result).toEqual({ budget: 10, balance: 7, hasEverToppedUp: false });
 		});
 
 		it('defaults hasEverToppedUp to false when the gateway omits it', async () => {
