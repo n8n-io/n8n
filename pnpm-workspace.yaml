@@ -213,7 +213,7 @@ catalog:
   cookie: ^2.0.1
   cookie-parser: 1.4.7
   cron: 4.4.0
-  cron-parser: 5.6.1
+  cron-parser: 5.10.7
   cronstrue: ^3.27.0
   cross-env: ^7.0.3
   csv-parse: 7.0.2
