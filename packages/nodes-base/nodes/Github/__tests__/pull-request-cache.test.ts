@@ -11,72 +11,63 @@ function makeEntry(payload: string, etag = 'W/"v1"') {
 }
 
 describe('PullRequestCache', () => {
-	it('evicts the least recently used entry when entry count exceeds maxEntries', () => {
-		const cache = new PullRequestCache({
+	it('evicts the least recently used entry when exceeding maxEntries or maxTotalBytes', () => {
+		const countBounded = new PullRequestCache({
 			maxEntries: 2,
 			maxEntryBytes: 1024,
 			maxTotalBytes: 4096,
 		});
-		cache.set('a', makeEntry('one'));
-		cache.set('b', makeEntry('two'));
-		cache.get('a');
-		cache.set('c', makeEntry('three'));
+		countBounded.set('a', makeEntry('one'));
+		countBounded.set('b', makeEntry('two'));
+		countBounded.get('a');
+		countBounded.set('c', makeEntry('three'));
 
-		expect(cache.size).toBe(2);
-		expect(cache.get('b')).toBeUndefined();
-		expect(cache.get('a')?.body).toEqual({ content: 'one' });
-		expect(cache.get('c')?.body).toEqual({ content: 'three' });
-	});
+		expect(countBounded.size).toBe(2);
+		expect(countBounded.get('b')).toBeUndefined();
+		expect(countBounded.get('a')?.body).toEqual({ content: 'one' });
+		expect(countBounded.get('c')?.body).toEqual({ content: 'three' });
 
-	it('skips entries above maxEntryBytes without evicting existing entries', () => {
-		const cache = new PullRequestCache({
-			maxEntries: 10,
-			maxEntryBytes: 200,
-			maxTotalBytes: 1000,
-		});
-		expect(cache.set('small', makeEntry('ok'))).toBe(true);
-		const bytesBefore = cache.totalBytes;
-
-		expect(cache.set('huge', makeEntry('x'.repeat(250)))).toBe(false);
-		expect(cache.size).toBe(1);
-		expect(cache.totalBytes).toBe(bytesBefore);
-		expect(cache.get('small')?.body).toEqual({ content: 'ok' });
-		expect(cache.get('huge')).toBeUndefined();
-	});
-
-	it('deletes a previously cached key when its updated response exceeds maxEntryBytes', () => {
-		const cache = new PullRequestCache({
-			maxEntries: 10,
-			maxEntryBytes: 200,
-			maxTotalBytes: 1000,
-		});
-		expect(cache.set('pr-1', makeEntry('small', 'W/"v1"'))).toBe(true);
-		expect(cache.set('pr-2', makeEntry('keep', 'W/"v1"'))).toBe(true);
-
-		expect(cache.set('pr-1', makeEntry('x'.repeat(250), 'W/"v2"'))).toBe(false);
-		expect(cache.get('pr-1')).toBeUndefined();
-		expect(cache.get('pr-2')?.body).toEqual({ content: 'keep' });
-		expect(cache.size).toBe(1);
-	});
-
-	it('evicts oldest entries until totalBytes fits within maxTotalBytes', () => {
-		const cache = new PullRequestCache({
+		const byteBounded = new PullRequestCache({
 			maxEntries: 100,
 			maxEntryBytes: 500,
 			maxTotalBytes: 500,
 		});
-		expect(cache.set('a', makeEntry('a'.repeat(120)))).toBe(true);
-		expect(cache.set('b', makeEntry('b'.repeat(120)))).toBe(true);
-		expect(cache.size).toBe(2);
+		expect(byteBounded.set('a', makeEntry('a'.repeat(200)))).toBe(true);
+		expect(byteBounded.set('b', makeEntry('b'.repeat(200)))).toBe(true);
+		expect(byteBounded.set('c', makeEntry('c'.repeat(350)))).toBe(true);
 
-		expect(cache.set('c', makeEntry('c'.repeat(280)))).toBe(true);
-		expect(cache.totalBytes).toBeLessThanOrEqual(500);
-		expect(cache.get('a')).toBeUndefined();
-		expect(cache.get('b')).toBeUndefined();
-		expect(cache.get('c')?.body).toEqual({ content: 'c'.repeat(280) });
+		expect(byteBounded.totalBytes).toBeLessThanOrEqual(500);
+		expect(byteBounded.get('a')).toBeUndefined();
+		expect(byteBounded.get('b')).toBeUndefined();
+		expect(byteBounded.get('c')?.body).toEqual({ content: 'c'.repeat(350) });
 	});
 
-	it('updates stored byte totals on replace, delete, and clear', () => {
+	it('skips oversized or unserializable entries and deletes any stale entry for that key', () => {
+		const cache = new PullRequestCache({
+			maxEntries: 10,
+			maxEntryBytes: 200,
+			maxTotalBytes: 1000,
+		});
+		expect(cache.set('keep', makeEntry('ok'))).toBe(true);
+		expect(cache.set('grow', makeEntry('small', 'W/"v1"'))).toBe(true);
+		const keepBytes = cache.totalBytes;
+
+		expect(cache.set('huge', makeEntry('x'.repeat(250)))).toBe(false);
+		expect(cache.totalBytes).toBe(keepBytes);
+		expect(cache.get('huge')).toBeUndefined();
+
+		expect(cache.set('grow', makeEntry('x'.repeat(250), 'W/"v2"'))).toBe(false);
+		expect(cache.get('grow')).toBeUndefined();
+		expect(cache.get('keep')?.body).toEqual({ content: 'ok' });
+		expect(cache.size).toBe(1);
+
+		const cyclic: IDataObject = { title: 'cycle' };
+		cyclic.self = cyclic;
+		expect(cache.set('cycle', { etag: 'W/"v1"', headers: {}, body: cyclic })).toBe(false);
+		expect(cache.get('cycle')).toBeUndefined();
+	});
+
+	it('updates totalBytes on replace, delete, and clear', () => {
 		const cache = new PullRequestCache({
 			maxEntries: 10,
 			maxEntryBytes: 1000,
@@ -116,41 +107,10 @@ describe('PullRequestCache', () => {
 		});
 	});
 
-	it('counts repeated references in arrays and handles circular references safely', () => {
-		const cache = new PullRequestCache({
-			maxEntries: 10,
-			maxEntryBytes: 500,
-			maxTotalBytes: 1000,
-		});
-		const repeated = { text: 'a'.repeat(80) };
-		const manyRefs = Array.from({ length: 10 }, () => repeated);
-		expect(cache.set('dag', { etag: 'W/"v1"', headers: {}, body: manyRefs })).toBe(false);
-
-		const cyclic: IDataObject = { title: 'cycle' };
-		cyclic.self = cyclic;
-		expect(cache.set('cycle', { etag: 'W/"v1"', headers: {}, body: cyclic })).toBe(true);
-		expect(cache.size).toBe(1);
-	});
-
-	it('rejects non-positive limits', () => {
-		expect(() => new PullRequestCache({ maxEntries: 0 })).toThrow('maxEntries must be at least 1');
-		expect(() => new PullRequestCache({ maxEntryBytes: 0 })).toThrow(
-			'maxEntryBytes must be at least 1',
-		);
-		expect(() => new PullRequestCache({ maxTotalBytes: 0 })).toThrow(
-			'maxTotalBytes must be at least 1',
-		);
-	});
-
-	it('updates ETag and headers without copying the stored body and adjusts totalBytes', () => {
-		const cache = new PullRequestCache({
-			maxEntries: 10,
-			maxEntryBytes: 1024,
-			maxTotalBytes: 4096,
-		});
+	it('updates ETag and headers in place without copying the body and ignores stale entries', () => {
+		const cache = new PullRequestCache();
 		cache.set('a', makeEntry('payload', 'W/"v1"'));
 		const before = cache.get('a')!;
-		const bytesBefore = cache.totalBytes;
 		const nextHeaders: IDataObject = {
 			etag: 'W/"v2"',
 			link: '<https://api.github.com/repos/o/r/pulls?page=2>; rel="next"',
@@ -166,64 +126,19 @@ describe('PullRequestCache', () => {
 			etag: 'W/"v2"',
 			link: '<https://api.github.com/repos/o/r/pulls?page=2>; rel="next"',
 		});
-		expect(cache.totalBytes).toBeGreaterThan(bytesBefore);
-	});
 
-	it('skips updateMetadata when the key is missing or replaced by a newer entry', () => {
-		const cache = new PullRequestCache({
-			maxEntries: 10,
-			maxEntryBytes: 1024,
-			maxTotalBytes: 4096,
-		});
-		cache.set('a', makeEntry('v1', 'W/"v1"'));
-		const staleEntry = cache.get('a')!;
-		cache.set('a', makeEntry('v2', 'W/"v2"'));
-
-		expect(cache.updateMetadata('missing', staleEntry, 'W/"v3"', { etag: 'W/"v3"' })).toBe(false);
-		expect(cache.updateMetadata('a', staleEntry, 'W/"v3"', { etag: 'W/"v3"' })).toBe(false);
+		expect(cache.updateMetadata('missing', after, 'W/"v3"', { etag: 'W/"v3"' })).toBe(false);
+		expect(cache.updateMetadata('a', before, 'W/"v3"', { etag: 'W/"v3"' })).toBe(false);
 		expect(cache.get('a')?.etag).toBe('W/"v2"');
-		expect(cache.get('a')?.body).toEqual({ content: 'v2' });
 	});
 
-	it('deletes the entry when updated metadata pushes it above maxEntryBytes', () => {
-		const cache = new PullRequestCache({
-			maxEntries: 10,
-			maxEntryBytes: 200,
-			maxTotalBytes: 1000,
-		});
-		expect(cache.set('a', makeEntry('payload', 'W/"v1"'))).toBe(true);
-		const stored = cache.get('a')!;
-
-		expect(
-			cache.updateMetadata('a', stored, 'W/"v2"', {
-				etag: 'W/"v2"',
-				link: 'x'.repeat(200),
-			}),
-		).toBe(false);
-		expect(cache.get('a')).toBeUndefined();
-		expect(cache.size).toBe(0);
-		expect(cache.totalBytes).toBe(0);
-	});
-
-	it('evicts older entries when updated metadata pushes totalBytes above maxTotalBytes', () => {
-		const cache = new PullRequestCache({
-			maxEntries: 10,
-			maxEntryBytes: 400,
-			maxTotalBytes: 450,
-		});
-		expect(cache.set('older', makeEntry('o'.repeat(120)))).toBe(true);
-		expect(cache.set('newer', makeEntry('n'.repeat(120)))).toBe(true);
-		expect(cache.size).toBe(2);
-		const stored = cache.get('newer')!;
-
-		expect(
-			cache.updateMetadata('newer', stored, 'W/"v2"', {
-				etag: 'W/"v2"',
-				link: 'l'.repeat(150),
-			}),
-		).toBe(true);
-		expect(cache.totalBytes).toBeLessThanOrEqual(450);
-		expect(cache.get('older')).toBeUndefined();
-		expect(cache.get('newer')?.body).toBe(stored.body);
+	it('rejects non-positive limits', () => {
+		expect(() => new PullRequestCache({ maxEntries: 0 })).toThrow('maxEntries must be at least 1');
+		expect(() => new PullRequestCache({ maxEntryBytes: 0 })).toThrow(
+			'maxEntryBytes must be at least 1',
+		);
+		expect(() => new PullRequestCache({ maxTotalBytes: 0 })).toThrow(
+			'maxTotalBytes must be at least 1',
+		);
 	});
 });

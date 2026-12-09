@@ -15,7 +15,6 @@ export interface PullRequestCacheOptions {
 
 interface StoredPullRequestCacheEntry {
 	entry: PullRequestCacheEntry;
-	bodyBytes: number;
 	bytes: number;
 }
 
@@ -23,69 +22,13 @@ export const PULL_REQUEST_CACHE_MAX_ENTRIES = 100;
 export const PULL_REQUEST_CACHE_MAX_ENTRY_BYTES = 4 * 1024 * 1024;
 export const PULL_REQUEST_CACHE_MAX_TOTAL_BYTES = 16 * 1024 * 1024;
 
-const EXIT_OBJECT = Symbol('exit-object');
-
-function estimateValueBytes(value: unknown, limit: number): number {
-	let bytes = 0;
-	const stack: unknown[] = [value];
-	const active = new Set<object>();
-	const exiting: object[] = [];
-
-	while (stack.length > 0) {
-		const current = stack.pop();
-		if (current === EXIT_OBJECT) {
-			const finished = exiting.pop();
-			if (finished) active.delete(finished);
-			continue;
-		}
-
-		if (typeof current === 'string') {
-			bytes += Buffer.byteLength(current, 'utf8');
-		} else if (typeof current === 'number' || typeof current === 'boolean') {
-			bytes += 8;
-		} else if (current === null || current === undefined) {
-			bytes += 4;
-		} else if (Buffer.isBuffer(current)) {
-			bytes += current.byteLength;
-		} else if (typeof current === 'object') {
-			if (active.has(current)) continue;
-			active.add(current);
-			exiting.push(current);
-			stack.push(EXIT_OBJECT);
-			if (Array.isArray(current)) {
-				bytes += 16 + current.length * 8;
-				if (bytes > limit) return bytes;
-				for (let i = 0; i < current.length; i++) {
-					stack.push(current[i]);
-				}
-			} else {
-				bytes += 16;
-				for (const [propKey, propValue] of Object.entries(current)) {
-					bytes += Buffer.byteLength(propKey, 'utf8') + 8;
-					if (bytes > limit) return bytes;
-					stack.push(propValue);
-				}
-			}
-		} else {
-			bytes += 8;
-		}
-
-		if (bytes > limit) return bytes;
+function estimateBodyBytes(body: unknown): number {
+	try {
+		const serialized = typeof body === 'string' ? body : JSON.stringify(body);
+		return serialized ? Buffer.byteLength(serialized, 'utf8') : 0;
+	} catch {
+		return Number.POSITIVE_INFINITY;
 	}
-
-	return bytes;
-}
-
-function estimateMetadataBytes(
-	key: string,
-	etag: string,
-	headers: IDataObject,
-	limit: number,
-): number {
-	let bytes = Buffer.byteLength(key, 'utf8') + Buffer.byteLength(etag, 'utf8');
-	if (bytes > limit) return bytes;
-	bytes += estimateValueBytes(headers, limit - bytes);
-	return bytes;
 }
 
 export class PullRequestCache {
@@ -135,14 +78,7 @@ export class PullRequestCache {
 
 	set(key: string, entry: PullRequestCacheEntry): boolean {
 		const entryLimit = Math.min(this.maxEntryBytes, this.maxTotalBytes);
-		const metaBytes = estimateMetadataBytes(key, entry.etag, entry.headers, entryLimit);
-		if (metaBytes > entryLimit) {
-			this.delete(key);
-			return false;
-		}
-
-		const bodyBytes = estimateValueBytes(entry.body, entryLimit - metaBytes);
-		const bytes = metaBytes + bodyBytes;
+		const bytes = estimateBodyBytes(entry.body);
 		if (bytes > entryLimit) {
 			this.delete(key);
 			return false;
@@ -155,7 +91,6 @@ export class PullRequestCache {
 				headers: deepCopy(entry.headers),
 				body: deepCopy(entry.body),
 			},
-			bodyBytes,
 			bytes,
 		});
 		this.storedBytes += bytes;
@@ -175,17 +110,6 @@ export class PullRequestCache {
 			return false;
 		}
 
-		const entryLimit = Math.min(this.maxEntryBytes, this.maxTotalBytes);
-		const metaLimit = entryLimit - stored.bodyBytes;
-		const metaBytes = estimateMetadataBytes(key, etag, headers, metaLimit);
-		const nextBytes = metaBytes + stored.bodyBytes;
-		if (nextBytes > entryLimit) {
-			this.delete(key);
-			return false;
-		}
-
-		this.storedBytes += nextBytes - stored.bytes;
-		stored.bytes = nextBytes;
 		stored.entry = {
 			etag,
 			headers: deepCopy(headers),
@@ -193,7 +117,6 @@ export class PullRequestCache {
 		};
 		this.entries.delete(key);
 		this.entries.set(key, stored);
-		this.evict();
 
 		return true;
 	}
@@ -221,5 +144,5 @@ export class PullRequestCache {
 }
 
 // Keep response bodies outside workflow static data to avoid writes from read-only executions.
-// Each worker starts empty and bounds cached responses by count and estimated byte size.
+// Each worker starts empty and bounds cached responses by count and estimated body size.
 export const pullRequestCache = new PullRequestCache();
