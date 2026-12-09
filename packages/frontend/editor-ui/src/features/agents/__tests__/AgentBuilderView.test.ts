@@ -838,6 +838,7 @@ const commonStubs = {
 			'showOpenFullAssistant',
 			'placeholder',
 			'placeholderPreview',
+			'centerEmptyState',
 		],
 		emits: [
 			'update:threadId',
@@ -5027,8 +5028,7 @@ describe('AgentBuilderView — three-column shell', () => {
 		);
 	});
 
-	it('keeps the intro in place until the template prompt is sent', async () => {
-		fullWidthAiPanelEnabled.value = true;
+	it('ignores a second template while the first one applies', async () => {
 		let releaseCreate!: (value: unknown) => void;
 		createAgentMock.mockImplementation(
 			() =>
@@ -5040,22 +5040,16 @@ describe('AgentBuilderView — three-column shell', () => {
 		intendedConfig = { name: 'New Agent', instructions: '' };
 		mockConfig.value = withDefaultLlm(intendedConfig);
 		const wrapper = await renderView();
-		const intro = () => wrapper.findComponent({ name: 'AgentBuilderIntro' });
+		const view = wrapper.vm as unknown as { onApplyTemplate: (t: unknown) => Promise<void> };
 
-		intro().vm.$emit('select', AGENT_TEMPLATES[0]);
+		void view.onApplyTemplate(AGENT_TEMPLATES[0]);
 		await vi.waitFor(() => expect(createAgentMock).toHaveBeenCalled());
-		await flushPromises();
-		expect(intro().exists()).toBe(true);
-		expect(submitSuggestionMock).not.toHaveBeenCalled();
-
-		intro().vm.$emit('select', AGENT_TEMPLATES[1]);
+		void view.onApplyTemplate(AGENT_TEMPLATES[1]);
 		await flushPromises();
 		expect(createAgentMock).toHaveBeenCalledOnce();
 
 		releaseCreate(makeCreationResponse(createAgentMock.mock.calls[0]?.[3].config));
 		await vi.waitFor(() => expect(submitSuggestionMock).toHaveBeenCalledOnce());
-		await flushPromises();
-		expect(intro().exists()).toBe(false);
 	});
 
 	it('removes the intro as soon as a template applies for users outside the full-width variant', async () => {
@@ -8953,6 +8947,46 @@ describe('AgentBuilderView — full-width AI panel', () => {
 		expect(dockOf(wrapper).attributes('data-full-width')).toBe('true');
 	});
 
+	it('should show the agent empty state with a centered composer while full width', async () => {
+		history.replaceState({ instanceAiPendingAgentId: 'a1' }, '');
+		const wrapper = await renderView();
+
+		expect(wrapper.find('[data-test-id="instance-ai-embed-agent-empty-state"]').exists()).toBe(
+			true,
+		);
+		expect(wrapper.findComponent({ name: 'AgentBuilderIntro' }).exists()).toBe(false);
+		expect(wrapper.getComponent({ name: 'InstanceAiChatPanel' }).props('centerEmptyState')).toBe(
+			true,
+		);
+	});
+
+	it('should show the template intro without centering for users outside the variant', async () => {
+		fullWidthAiPanelEnabled.value = false;
+		history.replaceState({ instanceAiPendingAgentId: 'a1' }, '');
+		const wrapper = await renderView();
+
+		expect(wrapper.findComponent({ name: 'AgentBuilderIntro' }).exists()).toBe(true);
+		expect(wrapper.find('[data-test-id="instance-ai-embed-agent-empty-state"]').exists()).toBe(
+			false,
+		);
+		expect(wrapper.getComponent({ name: 'InstanceAiChatPanel' }).props('centerEmptyState')).toBe(
+			false,
+		);
+	});
+
+	it('should stop centering the chat after the first build finishes', async () => {
+		useBlankSavedAgent();
+		const wrapper = await renderView();
+		const panel = () => wrapper.getComponent({ name: 'InstanceAiChatPanel' });
+		expect(panel().props('centerEmptyState')).toBe(true);
+
+		await finishFirstBuild(wrapper);
+		expect(panel().props('centerEmptyState')).toBe(false);
+		expect(wrapper.find('[data-test-id="instance-ai-embed-agent-empty-state"]').exists()).toBe(
+			false,
+		);
+	});
+
 	it('should not start full width for users outside the variant', async () => {
 		fullWidthAiPanelEnabled.value = false;
 		history.replaceState({ instanceAiPendingAgentId: 'a1' }, '');
@@ -9024,7 +9058,9 @@ describe('AgentBuilderView — full-width AI panel', () => {
 		mockConfig.value = withDefaultLlm(intendedConfig);
 		const wrapper = await renderView();
 
-		wrapper.getComponent({ name: 'AgentBuilderIntro' }).vm.$emit('select', AGENT_TEMPLATES[0]);
+		void (
+			wrapper.vm as unknown as { onApplyTemplate: (t: unknown) => Promise<void> }
+		).onApplyTemplate(AGENT_TEMPLATES[0]);
 		await vi.waitFor(() => expect(createAgentMock).toHaveBeenCalled());
 		await flushPromises();
 

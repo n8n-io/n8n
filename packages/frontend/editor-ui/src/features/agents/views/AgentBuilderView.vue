@@ -168,6 +168,7 @@ import AgentBuilderHeader from '../components/AgentBuilderHeader.vue';
 import AgentCollaborationBanner from '../components/AgentCollaborationBanner.vue';
 import AgentBuilderEditorColumn from '../components/AgentBuilderEditorColumn.vue';
 import AgentBuilderIntro from '../components/AgentBuilderIntro.vue';
+import AgentAssistantPanelEmptyState from '@/experiments/agentBuilderFullWidthAiPanel/components/AgentAssistantPanelEmptyState.vue';
 import type { SetupTask } from '../components/AgentSetupTasks/agentSetupTasks.registry';
 import AgentTestHeader from '../components/AgentTestHeader.vue';
 import AgentTestChatPage from '../components/AgentTestChatPage.vue';
@@ -2525,12 +2526,9 @@ async function settlePendingStarter() {
 }
 
 const isApplyingTemplate = ref(false);
-const keepIntroWhileApplyingTemplate = computed(
-	() => isFullWidthAiPanelEnabled.value && isApplyingTemplate.value,
-);
 
 async function onApplyTemplate(template: AgentTemplate) {
-	if (keepIntroWhileApplyingTemplate.value) return;
+	if (isApplyingTemplate.value) return;
 	isApplyingTemplate.value = true;
 	try {
 		if (!(await applyTemplateConfig(template))) return;
@@ -3818,6 +3816,7 @@ useKeybindings({
 						:thread-id="aiThreadId"
 						:before-new-thread="beforeAiNewThread"
 						:before-send="flushAutosaveBeforeAssistantSend"
+						:center-empty-state="isAiPanelFullWidth"
 						data-testid="agent-ai-chat-panel"
 						@update:thread-id="onAiThreadIdChange"
 						@update:building="embeddedAiBuilding = $event"
@@ -3838,7 +3837,10 @@ useKeybindings({
 								@update:model-value="setChatMode"
 							/>
 						</template>
-						<template v-if="showAgentIntro || keepIntroWhileApplyingTemplate" #empty>
+						<template v-if="isAiPanelFullWidth" #empty>
+							<AgentAssistantPanelEmptyState />
+						</template>
+						<template v-else-if="showAgentIntro" #empty>
 							<AgentBuilderIntro @select="onApplyTemplate" />
 						</template>
 					</InstanceAiChatPanel>
