@@ -16,13 +16,44 @@ import {
 } from '@/__tests__/utils';
 import { createComponentRenderer } from '@/__tests__/render';
 import { waitFor } from '@testing-library/vue';
+import { ref } from 'vue';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useExecutionsStore } from '../../executions.store';
 import type { ExecutionFilterType, ExecutionSummaryWithScopes } from '../../executions.types';
+import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+import type { IWorkflowDb } from '@/Interface';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
+
+const assistantReady = ref(true);
+const { startThread, ensurePersonalProjectId, getWorkflow, track } = vi.hoisted(() => ({
+	startThread: vi.fn(),
+	ensurePersonalProjectId: vi.fn(),
+	getWorkflow: vi.fn(),
+	track: vi.fn(),
+}));
+
+vi.mock('@/features/ai/instanceAi/composables/useInstanceAiAvailability', () => ({
+	useInstanceAiReady: () => assistantReady,
+}));
+
+vi.mock('@/features/ai/instanceAi/composables/useInstanceAiHandoff', () => ({
+	ensurePersonalProjectId,
+	useInstanceAiHandoff: () => ({ startThread }),
+}));
+
+vi.mock('@/app/api/workflows', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@/app/api/workflows')>()),
+	getWorkflow,
+}));
+
+vi.mock('@n8n/composables/useTelemetry', () => ({
+	useTelemetry: () => ({ track }),
+}));
 
 vi.mock('vue-router', () => ({
 	useRoute: vi.fn().mockReturnValue({
 		name: VIEWS.WORKFLOW_EXECUTIONS,
+		params: {},
 	}),
 	useRouter: vi.fn(),
 	RouterLink: vi.fn(),
@@ -223,6 +254,106 @@ describe('GlobalExecutionsList', () => {
 
 		expect(queryAllByText(/Retry of/).length).toBe(retryOf.length);
 		expect(queryAllByText(/Success retry/).length).toBe(retrySuccessId.length);
+	});
+
+	describe('Fix with Assistant', () => {
+		const failedExecution = {
+			id: 'exec-1',
+			workflowId: 'wf-1',
+			workflowName: 'Invoice sync',
+			status: 'error',
+			mode: 'trigger',
+			createdAt: new Date('2026-12-01'),
+			startedAt: new Date('2026-12-01'),
+			stoppedAt: new Date('2026-12-01'),
+		} as ExecutionSummaryWithScopes;
+
+		const renderAndOpenMenu = async () => {
+			const result = renderComponent({
+				props: { executions: [failedExecution], filters: {} as ExecutionFilterType },
+			});
+			await userEvent.click(result.getByTestId('execution-actions-menu'));
+			return result;
+		};
+
+		const archivedWorkflow = async () => ({ homeProject: { id: 'proj-archived' } });
+		const notFound = async () => {
+			throw new Error('Not found');
+		};
+
+		beforeEach(() => {
+			assistantReady.value = true;
+			startThread.mockClear();
+			track.mockClear();
+			ensurePersonalProjectId.mockResolvedValue('proj-personal');
+		});
+
+		it.each([
+			[
+				'the project of a cached workflow',
+				{ homeProject: { id: 'proj-team' } },
+				notFound,
+				'proj-team',
+			],
+			[
+				'the project of a workflow that is not cached',
+				undefined,
+				archivedWorkflow,
+				'proj-archived',
+			],
+			[
+				'the personal project when the workflow does not load',
+				undefined,
+				notFound,
+				'proj-personal',
+			],
+		])('asks the Assistant to fix the execution in %s', async (_, cached, fetch, projectId) => {
+			mockedStore(useWorkflowsListStore).getWorkflowById.mockReturnValue(
+				cached as IWorkflowDb | undefined,
+			);
+			getWorkflow.mockImplementation(fetch);
+			const { getByTestId } = await renderAndOpenMenu();
+
+			await userEvent.click(getByTestId('execution-fix-with-assistant-dropdown-item'));
+
+			await waitFor(() =>
+				expect(startThread).toHaveBeenCalledWith(
+					projectId,
+					'The execution failed. Look into what went wrong and help me fix it.',
+					{ kind: 'prefill', prefillType: 'handoff_execution_error' },
+					{
+						source: 'executions_list',
+						origin: 'internal',
+						sourceContext: { workflowId: 'wf-1', executionId: 'exec-1' },
+					},
+					[{ type: 'workflow', id: 'wf-1', name: 'Invoice sync', executionId: 'exec-1' }],
+				),
+			);
+		});
+
+		it('counts the click but opens no conversation when no project is found', async () => {
+			mockedStore(useWorkflowsListStore).getWorkflowById.mockReturnValue(undefined);
+			getWorkflow.mockImplementation(notFound);
+			ensurePersonalProjectId.mockResolvedValue(null);
+			const { getByTestId } = await renderAndOpenMenu();
+
+			await userEvent.click(getByTestId('execution-fix-with-assistant-dropdown-item'));
+			await waitAllPromises();
+
+			expect(track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_CLICKED_FIX_WITH_ASSISTANT,
+				{ source: 'executions_list', workflow_id: 'wf-1', execution_id: 'exec-1' },
+			);
+			expect(startThread).not.toHaveBeenCalled();
+		});
+
+		it('is not offered when the Assistant is not ready', async () => {
+			assistantReady.value = false;
+			const { getByTestId, queryByTestId } = await renderAndOpenMenu();
+
+			expect(getByTestId('execution-delete-dropdown-item')).toBeInTheDocument();
+			expect(queryByTestId('execution-fix-with-assistant-dropdown-item')).not.toBeInTheDocument();
+		});
 	});
 
 	it('should render concurrent executions header if the feature is enabled', async () => {

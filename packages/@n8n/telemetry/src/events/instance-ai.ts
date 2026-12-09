@@ -637,6 +637,16 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 				.describe('Deprecated: PostHog experiment exposure. No longer emitted.'),
 		}),
 	},
+	USER_CLICKED_FIX_WITH_ASSISTANT: {
+		name: 'User clicked fix with Assistant',
+		description:
+			'The user clicked Fix with Assistant on a failed execution. Fires on the click, before n8n Assistant opens, so it also counts clicks that open no conversation. The error toast sends User clicked fix with Assistant CTA on error toast instead.',
+		properties: z.object({
+			source: z.enum(['executions_list']).describe('The surface where the user clicked'),
+			workflow_id: z.string(),
+			execution_id: z.string(),
+		}),
+	},
 	TOOLS_LIST_OPENED: {
 		name: 'Instance AI tools list opened',
 		description: 'The user opened the n8n Assistant tools connection modal.',

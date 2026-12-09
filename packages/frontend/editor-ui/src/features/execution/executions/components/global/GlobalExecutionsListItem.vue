@@ -24,7 +24,7 @@ import PrivateCredentialIcon from '@/features/resolvers/components/PrivateCreden
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import EngineBadge from '@/app/components/EngineBadge.vue';
 import { getExecutionEngine } from '@/features/execution/executions/executions.utils';
-type Command = 'retrySaved' | 'retryOriginal' | 'delete';
+type Command = 'fixWithAssistant' | 'retrySaved' | 'retryOriginal' | 'delete';
 
 const emit = defineEmits<{
 	stop: [data: ExecutionSummary];
@@ -32,6 +32,7 @@ const emit = defineEmits<{
 	retrySaved: [data: ExecutionSummary];
 	retryOriginal: [data: ExecutionSummary];
 	delete: [data: ExecutionSummary];
+	fixWithAssistant: [data: ExecutionSummary];
 	goToUpgrade: [];
 }>();
 
@@ -44,6 +45,8 @@ const props = withDefaults(
 		executionPermissions?: PermissionsRecord['execution'];
 		concurrencyCap: number;
 		isCloudDeployment?: boolean;
+		/** True when the user can open the Assistant. The menu offers it only for failed executions. */
+		canFixWithAssistant?: boolean;
 	}>(),
 	{
 		selected: false,
@@ -78,6 +81,16 @@ const isRetriable = computed(() => executionHelpers.isExecutionRetriable(props.e
 
 const actionItems = computed((): Array<DropdownMenuItemProps<Command>> => {
 	const items: Array<DropdownMenuItemProps<Command>> = [];
+	const canFix = props.canFixWithAssistant && errorStatuses.includes(props.execution.status);
+
+	if (canFix) {
+		items.push({
+			id: 'fixWithAssistant',
+			label: locale.baseText('executionsList.fixWithAssistant'),
+			icon: { type: 'icon', value: 'sparkles' },
+			testId: 'execution-fix-with-assistant-dropdown-item',
+		});
+	}
 
 	if (isRetriable.value) {
 		items.push(
@@ -86,6 +99,7 @@ const actionItems = computed((): Array<DropdownMenuItemProps<Command>> => {
 				label: locale.baseText('executionsList.retryWithCurrentlySavedWorkflow'),
 				disabled: !props.workflowPermissions.execute,
 				testId: 'execution-retry-saved-dropdown-item',
+				divided: canFix,
 			},
 			{
 				id: 'retryOriginal',
@@ -102,6 +116,7 @@ const actionItems = computed((): Array<DropdownMenuItemProps<Command>> => {
 		disabled: !props.executionPermissions.delete,
 		testId: 'execution-delete-dropdown-item',
 		destructive: true,
+		divided: canFix && !isRetriable.value,
 	});
 
 	return items;
@@ -206,6 +221,9 @@ function onSelect() {
 
 async function handleActionItemClick(commandData: Command) {
 	switch (commandData) {
+		case 'fixWithAssistant':
+			emit('fixWithAssistant', props.execution);
+			break;
 		case 'retrySaved':
 			emit('retrySaved', props.execution);
 			break;
