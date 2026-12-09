@@ -48,6 +48,19 @@ describe('WorkflowSettingsRowTitle', () => {
 		expect(getByText('Available in MCP').closest('label')).toHaveAttribute('for', 'availableInMCP');
 	});
 
+	it('keeps the help button out of the label, so it does not add to the control name', () => {
+		const { getByRole, getByText } = renderComponent({
+			props: { title: 'Available in MCP', labelFor: 'availableInMCP', tooltip: 'Help' },
+		});
+
+		expect(getByText('Available in MCP').closest('label')?.textContent?.trim()).toBe(
+			'Available in MCP',
+		);
+		expect(
+			getByRole('button', { name: 'More info about Available in MCP' }).closest('label'),
+		).toBeNull();
+	});
+
 	it('renders no label when labelFor is not set', () => {
 		const { container } = renderComponent({ props: { title: 'Timezone' } });
 

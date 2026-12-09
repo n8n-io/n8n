@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { N8nIcon, N8nTooltip } from '@n8n/design-system';
+import { N8nIconButton, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 
 type WorkflowSettingsRowTitleProps = {
@@ -27,13 +27,11 @@ const i18n = useI18n();
 </script>
 
 <template>
-	<component
-		:is="labelFor ? 'label' : 'div'"
-		:for="labelFor"
-		:class="[$style.title, { [$style.disabled]: disabled }]"
-	>
+	<div :class="[$style.title, { [$style.disabled]: disabled }]">
 		<span v-if="nested" :class="$style.connector" aria-hidden="true">└─</span>
-		<span :class="$style.text">{{ title }}</span>
+		<!-- Only the title is in the label, so the help button does not add to the control name. -->
+		<label v-if="labelFor" :for="labelFor" :class="$style.text">{{ title }}</label>
+		<span v-else :class="$style.text">{{ title }}</span>
 		<slot />
 		<N8nTooltip v-if="tooltip || $slots.tooltip" as-child placement="top">
 			<template #content>
@@ -41,18 +39,18 @@ const i18n = useI18n();
 					<div>{{ tooltip }}</div>
 				</slot>
 			</template>
-			<!-- A button, so that keyboard focus opens the tooltip. -->
-			<button
-				type="button"
+			<N8nIconButton
+				variant="ghost"
+				size="xsmall"
+				icon="circle-help"
+				icon-size="medium"
 				:class="$style.help"
 				:aria-label="i18n.baseText('workflowSettings.helpIcon.label', { interpolate: { title } })"
 				data-test-id="workflow-settings-help-icon"
-			>
-				<N8nIcon icon="circle-help" />
-			</button>
+			/>
 		</N8nTooltip>
 		<slot name="trailing" />
-	</component>
+	</div>
 </template>
 
 <style module lang="scss">
@@ -79,13 +77,7 @@ const i18n = useI18n();
 // The help icon shows only when the pointer is on the title or the icon has keyboard focus,
 // to keep the list quiet.
 .help {
-	display: inline-flex;
 	flex-shrink: 0;
-	padding: 0;
-	border: 0;
-	background: none;
-	color: inherit;
-	cursor: default;
 	opacity: 0;
 	transition: opacity 0.3s ease;
 
