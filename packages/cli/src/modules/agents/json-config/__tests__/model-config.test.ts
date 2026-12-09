@@ -1,4 +1,5 @@
-import type { CredentialProvider, ResolvedCredential } from '@n8n/agents';
+import { createModel, type CredentialProvider, type ResolvedCredential } from '@n8n/agents';
+import { generateText } from 'ai';
 import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
 import { SsrfProtectionService } from '@n8n/backend-network';
 import { SsrfProtectionConfig } from '@n8n/config';
@@ -13,6 +14,51 @@ const { getCachedCatalog } = vi.hoisted(() => ({ getCachedCatalog: vi.fn() }));
 vi.mock('@n8n/agents/catalog', () => ({ getCachedCatalog }));
 
 describe('resolveCredentialAwareModelConfig', () => {
+	it.each([
+		{ mode: 'none', allowedDomains: '', calls: 0 },
+		{ mode: 'domains', allowedDomains: ' ', calls: 0 },
+		{ mode: 'domains', allowedDomains: 'models.example.com', calls: 1 },
+		{ mode: 'domains', allowedDomains: 'models.example.com,other.example.com', calls: 2 },
+	])(
+		'checks Ollama chat destinations with $mode / $allowedDomains',
+		async ({ mode, allowedDomains, calls }) => {
+			const credentialProvider = mock<CredentialProvider>();
+			credentialProvider.resolve.mockResolvedValue({
+				baseUrl: 'https://models.example.com',
+				allowedHttpRequestDomains: mode,
+				allowedDomains,
+			});
+			const config = await resolveCredentialAwareModelConfig(
+				'ollama/gemma4:latest',
+				'ollama-1',
+				credentialProvider,
+			);
+			const fetch = vi
+				.fn<typeof globalThis.fetch>()
+				.mockResolvedValueOnce(
+					new Response(null, {
+						status: 307,
+						headers: { location: 'https://other.example.com/v1/chat/completions' },
+					}),
+				)
+				.mockResolvedValueOnce(
+					Response.json({
+						choices: [{ message: { role: 'assistant', content: 'Hello' }, finish_reason: 'stop' }],
+					}),
+				);
+			const result = generateText({
+				model: createModel(config, fetch),
+				prompt: 'Say hello',
+				maxRetries: 0,
+			});
+			if (calls === 2) {
+				await expect(result).resolves.toMatchObject({ text: 'Hello' });
+			} else {
+				await expect(result).rejects.toThrow();
+			}
+			expect(fetch).toHaveBeenCalledTimes(calls);
+		},
+	);
 	it.each([
 		{
 			model: 'google-vertex/gemini-2.5-pro',
@@ -196,6 +242,74 @@ describe('resolveCredentialAwareModelConfig', () => {
 			expect(result).not.toHaveProperty('catalogModelId');
 		});
 
+		it('selects the Responses API when the agent asks for it', async () => {
+			const credentialProvider = mock<CredentialProvider>();
+			credentialProvider.resolve.mockResolvedValue(foundryCredential);
+			foundryDeployments.findUnderlyingModel.mockResolvedValue('gpt-4.1');
+
+			const result = await resolveCredentialAwareModelConfig(
+				'azure-openai/my-chat',
+				'cred-1',
+				credentialProvider,
+				{ responsesApiEnabled: true },
+			);
+
+			expect(result).toMatchObject({
+				id: 'azure-openai/my-chat',
+				baseURL: 'https://my-resource.services.ai.azure.com/openai/v1',
+				catalogModelId: 'azure-openai/gpt-4.1',
+				endpointType: 'foundry',
+				apiStyle: 'responses',
+			});
+		});
+
+		it('leaves apiStyle unset when the flag is omitted', async () => {
+			const credentialProvider = mock<CredentialProvider>();
+			credentialProvider.resolve.mockResolvedValue(foundryCredential);
+			foundryDeployments.findUnderlyingModel.mockResolvedValue(undefined);
+
+			const result = await resolveCredentialAwareModelConfig(
+				'azure-openai/my-chat',
+				'cred-1',
+				credentialProvider,
+			);
+
+			expect(result).not.toHaveProperty('apiStyle');
+		});
+
+		it('does not select the Responses API for a Claude deployment', async () => {
+			const credentialProvider = mock<CredentialProvider>();
+			credentialProvider.resolve.mockResolvedValue(foundryCredential);
+			foundryDeployments.findUnderlyingModel.mockResolvedValue('claude-opus-4-5');
+
+			const result = await resolveCredentialAwareModelConfig(
+				'azure-openai/anthropic/my-claude',
+				'cred-1',
+				credentialProvider,
+				{ responsesApiEnabled: true },
+			);
+
+			expect(result).not.toHaveProperty('apiStyle');
+		});
+
+		it('does not select the Responses API for a classic credential', async () => {
+			const credentialProvider = mock<CredentialProvider>();
+			credentialProvider.resolve.mockResolvedValue({
+				endpointType: 'classic',
+				resourceName: 'my-resource',
+				apiKey: 'az-key',
+			});
+
+			const result = await resolveCredentialAwareModelConfig(
+				'azure-openai/gpt-4o',
+				'cred-1',
+				credentialProvider,
+				{ responsesApiEnabled: true },
+			);
+
+			expect(result).not.toHaveProperty('apiStyle');
+		});
+
 		it('does not look up deployments for a classic credential', async () => {
 			const credentialProvider = mock<CredentialProvider>();
 			credentialProvider.resolve.mockResolvedValue({
@@ -283,6 +397,13 @@ describe('resolveCredentialAwareModelConfig', () => {
 
 		it('adds the SSRF bridge to an Entra ID credential when protection is enabled', async () => {
 			const result = await resolveAzure(entraCredential, true);
+
+			expect(result).toMatchObject({ ssrfBridge: ssrfProtectionService });
+		});
+
+		it('adds the SSRF bridge to an Entra ID credential that has no stored token', async () => {
+			const { oauthTokenData: _omit, ...withoutToken } = entraCredential;
+			const result = await resolveAzure(withoutToken, true);
 
 			expect(result).toMatchObject({ ssrfBridge: ssrfProtectionService });
 		});

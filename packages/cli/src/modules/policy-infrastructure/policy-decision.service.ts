@@ -18,17 +18,18 @@ import type {
 	PolicyEnforcementBackend,
 } from '@/policy/policy-enforcement-backend';
 
-import { PolicyCheckFailedError } from './policy-check-failed.error';
+import { PolicyCheckFailedError } from '@/policy/policy-check-failed.error';
 import type { DecisionAuditInput } from './policy-decision-audit';
 import { auditedActor, decisionAudit } from './policy-decision-audit';
 
 /**
- * How long one check gets. Tight on the points that sit inside a running execution: a wedged
- * policy store there pins worker slots rather than failing a single request.
+ * How long one check gets. Tight on the points on the execution path: a wedged policy store
+ * there pins worker slots rather than failing a single request.
  */
 const DEADLINES_MS = {
 	workflowSave: 1_000,
 	workflowPublish: 1_000,
+	executionAdmission: 250,
 	workflowStart: 250,
 	workflowTransfer: 1_000,
 	credentialSave: 1_000,
@@ -186,7 +187,10 @@ export class PolicyDecisionService implements PolicyEnforcementBackend {
 	 * structured half only reaches the console under `N8N_LOG_FORMAT=json` — the text format
 	 * prints the message alone — so the message names the point on its own.
 	 */
-	private audit(input: DecisionAuditInput, actor: PolicyActor) {
+	private audit<Point extends EnforcementPoint>(
+		input: DecisionAuditInput<Point>,
+		actor: PolicyActor,
+	) {
 		const line = decisionAudit(input);
 		if (this.isRepeatedLlmCallBlock(line)) return;
 		const message =

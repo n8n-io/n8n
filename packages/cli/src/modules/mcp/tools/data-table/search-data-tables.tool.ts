@@ -1,9 +1,9 @@
 import type { ListDataTableQueryDto } from '@n8n/api-types';
+import type { TelemetryProxy } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import z from 'zod';
 
 import type { DataTableUserOperations } from '@n8n/backend-module-data-table';
-import type { Telemetry } from '@/telemetry';
 
 import { USER_CALLED_MCP_TOOL_EVENT } from '../../mcp.constants';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../../mcp.types';
@@ -24,12 +24,16 @@ const searchInputSchema = {
 const searchOutputSchema = {
 	data: z.array(dataTableSchema).describe('List of data tables matching the query'),
 	count: z.number().int().min(0).describe('Total number of matching data tables'),
+	error: z
+		.string()
+		.optional()
+		.describe('Error message if the search failed. Present only on failure.'),
 } satisfies z.ZodRawShape;
 
 export const createSearchDataTablesTool = (
 	user: User,
 	dataTableOps: DataTableUserOperations,
-	telemetry: Telemetry,
+	telemetry: TelemetryProxy,
 ): ToolDefinition<typeof searchInputSchema> => ({
 	name: 'search_data_tables',
 	config: {

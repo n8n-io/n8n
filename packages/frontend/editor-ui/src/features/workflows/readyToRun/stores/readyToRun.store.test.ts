@@ -35,7 +35,7 @@ vi.mock('@n8n/composables/useToast', () => ({
 	}),
 }));
 
-vi.mock('@/app/constants', () => ({
+vi.mock('@n8n/frontend-constants/views', () => ({
 	VIEWS: {
 		WORKFLOW: 'NodeViewExisting',
 	},

@@ -43,7 +43,7 @@ const planSchema = z.object({
 	}),
 });
 const planToolNames = new Set(['create_plan', 'read_plan', 'update_plan', 'close_plan']);
-const planErrorSchema = z.union([z.string(), z.object({ error: z.string() })]);
+const planErrorSchema = z.object({ error: z.string() });
 
 export function isRecoverablePlanError(call: ToolCall): boolean {
 	if (
@@ -55,16 +55,9 @@ export function isRecoverablePlanError(call: ToolCall): boolean {
 		return false;
 	}
 
+	// Schema rejections are settled with the other tools, in settleRejectedToolInputs.
 	const result = planErrorSchema.safeParse(call.output);
-	if (!result.success) return false;
-	if (typeof result.data !== 'string' && ['invalid_plan', 'conflict'].includes(result.data.error)) {
-		return true;
-	}
-	if (call.state !== TOOL_CALL_STATE.ERROR) return false;
-	const message = typeof result.data === 'string' ? result.data : result.data.error;
-	return message
-		.replace(/^Error: /, '')
-		.startsWith(`AI_InvalidToolInputError: Invalid input for tool ${call.tool}:`);
+	return result.success && ['invalid_plan', 'conflict'].includes(result.data.error);
 }
 
 export type AgentPlanView = z.infer<typeof planSchema>;
@@ -355,6 +348,7 @@ export function buildAgentPlanDisplayGroups(messages: ChatMessage[]): DisplayGro
 			!group.finalMessage?.renderParts?.length &&
 			!group.thinkingSegments.length &&
 			!group.budgetNotices.length &&
+			!group.guardrailNotices.length &&
 			!group.interactives.length &&
 			!group.hostEvents?.length
 		) {

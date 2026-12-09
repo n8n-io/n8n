@@ -1,22 +1,23 @@
-import type { AgentFileDto } from '@n8n/api-types';
+import type { AgentFileDto, KnowledgeCollectionFileDto } from '@n8n/api-types';
 import { getPromptWorkspaceRoot, type SandboxProvider } from '@n8n/agents/sandbox';
+import { UnexpectedError } from '@n8n/errors';
 import path from 'node:path';
 
-import type { KnowledgeFile } from '../entities/knowledge-file.entity';
+import type { AgentFile, KnowledgeFile } from '../entities';
 import { KnowledgeUploadError } from './knowledge-upload.error';
 
-export interface KnowledgePaths {
+export interface KnowledgeMirrorPaths {
 	filesDir: string;
-	manifest: string;
+	manifestPath: string;
 	stagingDir: string;
 }
 
-export function getKnowledgePaths(provider: SandboxProvider): KnowledgePaths {
+export function getKnowledgeMirrorPaths(provider: SandboxProvider): KnowledgeMirrorPaths {
 	const home = path.dirname(getPromptWorkspaceRoot(provider));
 	const mirrorDir = `${home}/knowledge-mirror`;
 	return {
 		filesDir: `${mirrorDir}/files`,
-		manifest: `${mirrorDir}/manifest`,
+		manifestPath: `${mirrorDir}/manifest`,
 		stagingDir: `${mirrorDir}/.staging`,
 	};
 }
@@ -45,8 +46,25 @@ export function assertKnowledgePathSegment(segment: string, label: string): void
 		/[\\/]/.test(segment) ||
 		hasControlCharacter(segment)
 	) {
-		throw new Error(`Invalid ${label} for agent knowledge storage`);
+		throw new UnexpectedError(`Invalid ${label} for agent knowledge storage`);
 	}
+}
+
+export function assertKnowledgeMirrorPath(mirrorPath: string, label: string): void {
+	const segments = mirrorPath.split('/');
+	// At most a collection directory and a file name.
+	if (segments.length > 2) {
+		throw new UnexpectedError(`Invalid ${label} for agent knowledge storage`);
+	}
+	for (const segment of segments) {
+		assertKnowledgePathSegment(segment, label);
+	}
+}
+
+/** Undefined for a file at the root of the mirror. */
+export function getKnowledgeMirrorPathDir(mirrorPath: string): string | undefined {
+	const separator = mirrorPath.indexOf('/');
+	return separator === -1 ? undefined : mirrorPath.slice(0, separator);
 }
 
 function sanitizeStorageFileName(originalName: string): string {
@@ -63,7 +81,7 @@ function sanitizeStorageFileName(originalName: string): string {
 	return sanitized;
 }
 
-export function storageFileNameForOriginalFileName(originalFileName: string): string {
+export function toKnowledgeContentFileName(originalFileName: string): string {
 	const sanitizedName = sanitizeStorageFileName(originalFileName);
 	const extension = path.extname(sanitizedName).toLowerCase();
 	if (extension === '.pdf') {
@@ -73,7 +91,31 @@ export function storageFileNameForOriginalFileName(originalFileName: string): st
 	return sanitizedName;
 }
 
-export function toAgentFileDto(file: KnowledgeFile): AgentFileDto {
+/**
+ * Undefined for a stored name that cannot be a file name. Every upload checks
+ * the name before the row is written, so only a row changed by hand fails.
+ * The read paths skip it, so that one row cannot stop the retrieval of the rest.
+ */
+export function tryKnowledgeContentFileName(storedName: string): string | undefined {
+	try {
+		return toKnowledgeContentFileName(storedName);
+	} catch {
+		return undefined;
+	}
+}
+
+export function toKnowledgeCollectionFileDto(file: KnowledgeFile): KnowledgeCollectionFileDto {
+	return {
+		id: file.id,
+		collectionId: file.knowledgeCollectionId,
+		fileName: file.name,
+		mimeType: file.mimeType,
+		fileSizeBytes: file.fileSizeBytes,
+		createdAt: file.createdAt.toISOString(),
+	};
+}
+
+export function toAgentFileDto(file: AgentFile): AgentFileDto {
 	return {
 		id: file.id,
 		agentId: file.agentId,

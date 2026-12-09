@@ -26,9 +26,23 @@ const every: LifecycleEvent[] = [
 	{ type: 'execution:completed', ...executionEvent },
 	{ type: 'execution:failed', ...executionEvent },
 	{ type: 'execution:cancelled', ...executionEvent },
+	{
+		type: 'execution:waiting',
+		...executionEvent,
+		awaitsRequest: false,
+		lastDeadline: '2026-08-25T10:00:00.000Z',
+	},
+	{ type: 'execution:waiting', ...executionEvent, awaitsRequest: true },
 	{ type: 'step:started', ...stepEvent },
 	{ type: 'step:completed', ...stepEvent, outputs: [[{ json: { x: 1 } }], null] },
-	{ type: 'step:failed', ...stepEvent },
+	{ type: 'step:completed', ...stepEvent },
+	{ type: 'step:failed', ...stepEvent, error: { name: 'Error', message: 'boom' } },
+	{
+		type: 'step:failed',
+		...stepEvent,
+		error: { name: 'NodeApiError', message: 'boom', stack: 'at x', details: { httpCode: '429' } },
+	},
+	{ type: 'step:waiting', ...stepEvent },
 ];
 
 describe('lifecycleEventSchema', () => {
@@ -45,9 +59,9 @@ describe('lifecycleEventSchema', () => {
 	});
 
 	it('keeps the completed outputs in step with StepSlots', () => {
-		expectTypeOf<
-			Extract<LifecycleEvent, { type: 'step:completed' }>['outputs']
-		>().toEqualTypeOf<StepSlots>();
+		expectTypeOf<Extract<LifecycleEvent, { type: 'step:completed' }>['outputs']>().toEqualTypeOf<
+			StepSlots | undefined
+		>();
 	});
 
 	it.each(every.map((event) => [event.type, event] as const))(
@@ -60,6 +74,16 @@ describe('lifecycleEventSchema', () => {
 	it('rejects an event type the engine cannot emit yet', () => {
 		expect(
 			lifecycleEventSchema.safeParse({ type: 'execution:paused', ...executionEvent }).success,
+		).toBe(false);
+	});
+
+	it.each([
+		['without the request flag', {}],
+		['with a deadline that is not ISO-8601', { awaitsRequest: false, lastDeadline: 'tomorrow' }],
+	])('rejects an execution:waiting event %s', (_name, fields) => {
+		expect(
+			lifecycleEventSchema.safeParse({ type: 'execution:waiting', ...executionEvent, ...fields })
+				.success,
 		).toBe(false);
 	});
 
@@ -97,9 +121,9 @@ describe('lifecycleEventSchema', () => {
 		expect(parsed.success).toBe(true);
 	});
 
-	it('rejects a completed step without outputs', () => {
+	it('accepts a completed step without outputs', () => {
 		expect(lifecycleEventSchema.safeParse({ type: 'step:completed', ...stepEvent }).success).toBe(
-			false,
+			true,
 		);
 	});
 });

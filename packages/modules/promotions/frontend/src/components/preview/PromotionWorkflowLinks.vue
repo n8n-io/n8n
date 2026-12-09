@@ -5,7 +5,13 @@ import { computed } from 'vue';
 import type { ResourceKey } from '../../promotionPreview.selection';
 
 /** A list of workflow names. A click on a name opens the workflow's change card. */
-const props = defineProps<{ workflows: ReadonlyArray<{ key: ResourceKey; name: string }> }>();
+const props = defineProps<{
+	workflows: ReadonlyArray<{ key: ResourceKey; name: string }>;
+	/** One name per line, for a table cell. Otherwise the names form a sentence. */
+	list?: boolean;
+	/** The names are text, for a page that does not open a change card. */
+	plain?: boolean;
+}>();
 
 const emit = defineEmits<{ inspect: [key: ResourceKey] }>();
 
@@ -25,10 +31,24 @@ const parts = computed(() => {
 </script>
 
 <template>
-	<span>
+	<span v-if="list" :class="$style.list">
+		<template v-for="workflow in workflows" :key="workflow.key">
+			<span v-if="plain" data-test-id="promotion-preview-workflow-name">{{ workflow.name }}</span>
+			<button
+				v-else
+				type="button"
+				:class="$style.link"
+				data-test-id="promotion-preview-workflow-link"
+				@click="emit('inspect', workflow.key)"
+			>
+				{{ workflow.name }}
+			</button>
+		</template>
+	</span>
+	<span v-else>
 		<template v-for="(part, index) in parts" :key="index"
 			><button
-				v-if="part.key"
+				v-if="part.key && !plain"
 				type="button"
 				:class="$style.link"
 				data-test-id="promotion-preview-workflow-link"
@@ -41,6 +61,13 @@ const parts = computed(() => {
 </template>
 
 <style module lang="scss">
+.list {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--spacing--5xs);
+}
+
 /* N8nLink has no light theme, so the names use the color of the text around them. */
 .link {
 	padding: 0;
@@ -48,6 +75,7 @@ const parts = computed(() => {
 	background: none;
 	color: inherit;
 	font: inherit;
+	text-align: inherit;
 	text-decoration: underline;
 	cursor: pointer;
 

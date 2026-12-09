@@ -1,6 +1,6 @@
 # Component specification
 
-A flexible dropdown menu component that provides contextual actions and options. It combines the functionality of `ActionDropdown` and `ActionToggle`, offering a unified interface for dropdown menus across n8n.
+A flexible dropdown menu component that provides contextual actions and options. It powers `ActionDropdown` and offers a unified interface for dropdown menus across n8n.
 
 It's built on Reka UI's `DropdownMenu` for accessibility and interaction patterns.
 
@@ -31,7 +31,7 @@ It's built on Reka UI's `DropdownMenu` for accessibility and interaction pattern
 **Search-specific Props**
 - `searchable?: boolean` Enable search functionality
 - `searchMode?: 'internal' | 'external'` Select whether the menu or an external text control owns search focus | `default: 'internal'`
-- `externalFocusTarget?: HTMLInputElement | HTMLTextAreaElement | null` Text control that owns focus in external search mode
+- `externalFocusTarget?: HTMLElement | null` Text control that owns focus in external search mode: an input, a textarea or a rich editor (`contenteditable`)
 - `searchPlaceholder?: string` Search input placeholder
 - `searchDebounce?: number` Debounce delay in ms | `default: 0`
 
@@ -464,28 +464,6 @@ const items = ref([
     </N8nBadge>
   </template>
 </N8nDropdownMenu>
-```
-
-### From ActionToggle
-
-```vue
-<!-- Before -->
-<N8nActionToggle
-  :actions="actions"
-  placement="bottom"
-  :loading="loading"
-  :loading-row-count="3"
-  @action="onAction"
-/>
-
-<!-- After -->
-<N8nDropdownMenu
-  :items="actions"
-  placement="bottom"
-  :loading="loading"
-  :loading-item-count="3"
-  @select="onAction"
-/>
 ```
 
 ## Implementation Notes

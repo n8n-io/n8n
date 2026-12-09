@@ -9,7 +9,10 @@ import { createStores } from '../database';
 import type { EngineStores } from '../database';
 import type { ExternalDependencies } from '../dependencies';
 import {
+	assertValidStalenessThresholds,
 	CancelExecutionService,
+	ErrorWorkflowStarter,
+	ExecutionFileCleanup,
 	ExecutionQueryService,
 	ExecutionStartHandler,
 	OrchestrationWorker,
@@ -20,6 +23,7 @@ import {
 	StepWorker,
 	WaitSweeper,
 } from '../execution';
+import type { StalenessThresholds } from '../execution';
 import {
 	BatchingLifecycleEventPublisher,
 	LifecycleEventPublisherFactory,
@@ -27,17 +31,63 @@ import {
 } from '../lifecycle-events';
 import type { LifecycleEventPublisher } from '../lifecycle-events';
 import { createConsoleLogger, type EngineLogger } from '../logging';
-import { InMemoryWorkQueue } from '../queue';
-import type { OrchestrationMessage, StepMessage } from '../queue';
+import {
+	orchestrationMessageSchema,
+	stepMessageSchema,
+	type WorkQueueFactory,
+	type OrchestrationMessage,
+	type StepMessage,
+} from '../queue';
+import {
+	DEFAULT_RECONCILIATION_BATCH_SIZE,
+	DEFAULT_RECONCILIATION_INTERVAL_MS,
+	PendingErrorWorkflowDetector,
+	PendingErrorWorkflowRepair,
+	QueuedExecutionDetector,
+	QueuedExecutionRepair,
+	QueuedStepDetector,
+	QueuedStepRepair,
+	ReconciliationSweeper,
+	RunningStepDetector,
+	RunningStepRepair,
+	SettledStepDetector,
+	SettledStepRepair,
+} from '../reconciliation';
 import type { ExecutionResponseSender } from '../response-channel';
-import { createEngineServer } from '../server';
+import { RetentionSweeper } from '../retention';
+import type { ExecutionRetentionPolicy } from '../retention';
+import { createEngineServer, type EngineServerDeps } from '../server';
+
+/** The parts of the engine that a process can run. */
+export const ENGINE_ROLES = ['api', 'orchestrator', 'step-worker'] as const;
+export type EngineRole = (typeof ENGINE_ROLES)[number];
+
+/** Lets the host observe the engine. The runtime calls each member once. */
+export interface EngineRuntimeInstrumentation {
+	/**
+	 * Wraps the stores that the runtime builds. The runtime and the external
+	 * dependencies use only the result.
+	 */
+	wrapStores(stores: EngineStores): EngineStores;
+}
 
 export interface EngineRuntimeOptions {
+	/**
+	 * The roles this process runs. Defaults to all of them. `api` serves `/api`,
+	 * `orchestrator` consumes the orchestration queue and runs reconciliation and
+	 * the retention sweeper, and `step-worker` consumes the step queue and runs
+	 * the wait sweeper. Every role serves `/healthz`. Only processes on shared
+	 * queues can split the roles between them.
+	 */
+	roles?: readonly EngineRole[];
 	/** The data plane database, already initialized and migrated. */
 	dataSource: DataSource;
 	admittance: AdmittanceService;
-	/** Verifies the identity token on every `/api` request. No default: an unauthenticated engine must never boot by omission. */
-	identityVerifier: IdentityVerifier;
+	/**
+	 * Verifies the identity token on every `/api` request. The `api` role refuses
+	 * to start without it, so an unauthenticated API never boots by omission.
+	 */
+	identityVerifier?: IdentityVerifier;
 	/** Where the engine writes its own messages. Defaults to the console. */
 	logger?: EngineLogger;
 	/**
@@ -62,15 +112,40 @@ export interface EngineRuntimeOptions {
 	resumeSecret?: string;
 	/** How often to fire waits whose deadline has passed. Defaults to a minute. */
 	waitSweepIntervalMs?: number;
+	/**
+	 * How long a row can stay `queued` or `running` before the engine treats it
+	 * as stuck. Defaults to `DEFAULT_STALENESS_THRESHOLDS`.
+	 */
+	staleness?: StalenessThresholds;
+	/** How often the engine searches for stuck rows. Defaults to a minute. */
+	reconciliationIntervalMs?: number;
+	/**
+	 * Builds the work queues. The runtime asks for an orchestration queue and a
+	 * step queue, and starts and stops the consumers of its roles.
+	 */
+	workQueueFactory: WorkQueueFactory;
+	/** The maximum number of handlers that each queue runs at once. Defaults to 1 each. */
+	concurrency?: { orchestration?: number; step?: number };
+	/**
+	 * Which ended executions the engine deletes, with their files. No default:
+	 * absent, the engine deletes nothing, so no host deletes data by omission.
+	 * The orchestrator role runs the sweeper. Needs `deleteExecutionFiles`.
+	 */
+	retention?: ExecutionRetentionPolicy;
+	/** Absent, the runtime uses the stores as it builds them. */
+	instrumentation?: EngineRuntimeInstrumentation;
 }
 
 /** A built engine, ready for a host to serve. */
 export interface EngineRuntime {
 	/** The engine HTTP app. The host decides where, and whether, to listen. */
 	app: Application;
-	/** Starts consuming the engine's queues. */
+	/** Starts the workers and sweepers of this process's roles. */
 	start(): void;
-	/** Stops the engine's workers. The host still owns its listener and its `DataSource`. */
+	/**
+	 * Stops the workers and sweepers of this process's roles. The host still owns
+	 * its listener and its `DataSource`.
+	 */
 	stop(): Promise<void>;
 }
 
@@ -83,6 +158,7 @@ export interface EngineRuntime {
  * admittance policy, the external dependencies and the HTTP listener.
  */
 export function createEngineRuntime({
+	roles = ENGINE_ROLES,
 	dataSource,
 	admittance,
 	identityVerifier,
@@ -91,6 +167,12 @@ export function createEngineRuntime({
 	externalDependencies,
 	resumeSecret: givenResumeSecret,
 	waitSweepIntervalMs,
+	workQueueFactory,
+	concurrency = {},
+	staleness,
+	reconciliationIntervalMs = DEFAULT_RECONCILIATION_INTERVAL_MS,
+	retention,
+	instrumentation,
 }: EngineRuntimeOptions): EngineRuntime {
 	// An empty value is how an unset environment variable usually arrives.
 	const resumeSecret = givenResumeSecret || undefined;
@@ -102,9 +184,29 @@ export function createEngineRuntime({
 		);
 	}
 
-	const orchestrationQueue = new InMemoryWorkQueue<OrchestrationMessage>(logger);
-	const stepQueue = new InMemoryWorkQueue<StepMessage>(logger);
-	const { executionStore, stepStore, executionViewStore } = createStores(dataSource);
+	// Refused here: a process with no known role would idle without a word.
+	if (roles.length === 0) throw new UnexpectedError('The engine needs at least one role');
+	const unknownRoles = new Set(roles.filter((role) => !ENGINE_ROLES.includes(role)));
+	if (unknownRoles.size > 0) {
+		throw new UnexpectedError(
+			`Unknown engine roles: ${[...unknownRoles].join(', ')}. The valid roles are ${ENGINE_ROLES.join(', ')}`,
+		);
+	}
+	const runs = new Set(roles);
+	if (runs.has('api') && !identityVerifier) {
+		throw new UnexpectedError('The api role needs an identity verifier');
+	}
+
+	// Refused here and not at the first write: an invalid threshold would
+	// otherwise fail every write of a row that becomes `queued` or `running`.
+	if (staleness !== undefined) assertValidStalenessThresholds(staleness);
+
+	const orchestrationPublisher =
+		workQueueFactory.createPublisher<OrchestrationMessage>('orchestration');
+	const stepPublisher = workQueueFactory.createPublisher<StepMessage>('step');
+	const builtStores = createStores(dataSource, staleness);
+	const { executionStore, stepStore, executionViewStore } =
+		instrumentation?.wrapStores(builtStores) ?? builtStores;
 	// Built once, not per handler: the factory must not run twice.
 	const dependencies =
 		externalDependencies?.({ executionStore, stepStore, executionViewStore }) ?? {};
@@ -115,83 +217,190 @@ export function createEngineRuntime({
 		lifecycleEventPublisher,
 	);
 
-	const orchestrationWorker = new OrchestrationWorker(
-		orchestrationQueue,
-		new ExecutionStartHandler(
-			executionStore,
-			stepStore,
-			orchestrationQueue,
-			lifecycleEventPublisherFactory,
-		),
-		new StepSettledHandler(
-			executionStore,
-			stepStore,
-			stepQueue,
-			orchestrationQueue,
-			lifecycleEventPublisherFactory,
-			responseSender,
-		),
-	);
-	const waitSweeper = new WaitSweeper(stepStore, stepQueue, logger, waitSweepIntervalMs);
-	// One start path for every execution: the API and a step's sub-execution both admit
-	// and validate here, and only this path can set a parent link.
+	// One start path for every execution: the API, a step's sub-execution and an
+	// error execution all admit and validate here, and only the engine's own
+	// callers can set a parent link or an error source.
 	const startExecution = new StartExecutionService(
 		admittance,
 		executionStore,
 		stepStore,
-		orchestrationQueue,
+		orchestrationPublisher,
 	);
-	const stepWorker = new StepWorker(
-		stepQueue,
-		new StepReadyHandler(
-			executionStore,
-			stepStore,
-			orchestrationQueue,
-			dependencies,
-			lifecycleEventPublisherFactory,
-			responseSender,
-			startExecution,
-			// A deadline set after the sweeper armed would otherwise wait for its next pass.
-			() => waitSweeper.noteSuspended(),
-		),
-	);
-
-	const { app } = createEngineServer({
+	// One error start for a failed execution and for the repair.
+	const errorWorkflowStarter = new ErrorWorkflowStarter(
+		executionStore,
+		stepStore,
 		startExecution,
-		cancelExecution: new CancelExecutionService(
-			executionStore,
-			stepStore,
-			lifecycleEventPublisherFactory,
-			responseSender,
-			stepQueue,
-		),
-		executionQuery: new ExecutionQueryService(executionViewStore),
-		resumeRequests:
-			resumeSecret === undefined
-				? undefined
-				: new ResumeRequestService(executionStore, stepStore, stepQueue, resumeSecret),
-		identityVerifier,
 		logger,
-	});
+		dependencies.resolveErrorWorkflow,
+	);
+	// One cancel path for the API and for an execution that ends with sub-executions.
+	const cancelExecution = new CancelExecutionService(
+		executionStore,
+		stepStore,
+		lifecycleEventPublisherFactory,
+		responseSender,
+		stepPublisher,
+	);
+	const waitSweeper = new WaitSweeper(stepStore, stepPublisher, logger, waitSweepIntervalMs);
+	const reconciliationSweeper = new ReconciliationSweeper(
+		[
+			new QueuedExecutionDetector(
+				executionStore,
+				reconciliationIntervalMs,
+				DEFAULT_RECONCILIATION_BATCH_SIZE,
+			),
+			new QueuedStepDetector(
+				stepStore,
+				reconciliationIntervalMs,
+				DEFAULT_RECONCILIATION_BATCH_SIZE,
+			),
+			new RunningStepDetector(
+				stepStore,
+				reconciliationIntervalMs,
+				DEFAULT_RECONCILIATION_BATCH_SIZE,
+			),
+			new SettledStepDetector(
+				stepStore,
+				reconciliationIntervalMs,
+				DEFAULT_RECONCILIATION_BATCH_SIZE,
+			),
+			new PendingErrorWorkflowDetector(
+				executionStore,
+				reconciliationIntervalMs,
+				DEFAULT_RECONCILIATION_BATCH_SIZE,
+			),
+		],
+		{
+			'execution-queued-no-message': new QueuedExecutionRepair(
+				executionStore,
+				orchestrationPublisher,
+			),
+			'step-queued-no-message': new QueuedStepRepair(stepStore, stepPublisher),
+			'step-running-no-worker': new RunningStepRepair(
+				executionStore,
+				stepStore,
+				stepPublisher,
+				orchestrationPublisher,
+				lifecycleEventPublisherFactory,
+			),
+			'step-settled-no-message': new SettledStepRepair(stepStore, orchestrationPublisher),
+			'execution-error-workflow-pending': new PendingErrorWorkflowRepair(
+				executionStore,
+				errorWorkflowStarter,
+			),
+		},
+		logger,
+	);
+	let retentionSweeper: RetentionSweeper | undefined;
+	if (retention !== undefined) {
+		// Refused here: without a deleter the sweeper would delete the rows and keep the files.
+		if (!dependencies.deleteExecutionFiles) {
+			throw new UnexpectedError('Execution retention needs a file deleter');
+		}
+		retentionSweeper = new RetentionSweeper(
+			executionStore,
+			new ExecutionFileCleanup(dependencies.deleteExecutionFiles, logger),
+			retention,
+			logger,
+		);
+	}
+	let apiDeps: EngineServerDeps | undefined;
+	if (runs.has('api') && identityVerifier) {
+		apiDeps = {
+			startExecution,
+			cancelExecution,
+			executionQuery: new ExecutionQueryService(executionViewStore),
+			resumeRequests:
+				resumeSecret === undefined
+					? undefined
+					: new ResumeRequestService(executionStore, stepStore, stepPublisher, resumeSecret),
+			identityVerifier,
+			logger,
+		};
+	}
+	const { app } = createEngineServer(apiDeps);
+
+	const workers: Array<OrchestrationWorker | StepWorker> = [];
+	const sweepers: Array<ReconciliationSweeper | WaitSweeper | RetentionSweeper> = [];
+	// Only for the roles of this process: a consumer can hold a connection.
+	if (runs.has('orchestrator')) {
+		workers.push(
+			new OrchestrationWorker(
+				workQueueFactory.createConsumer('orchestration', {
+					concurrency: concurrency.orchestration ?? 1,
+					parse: (value) => orchestrationMessageSchema.parse(value),
+					logger,
+				}),
+				new ExecutionStartHandler(
+					executionStore,
+					stepStore,
+					orchestrationPublisher,
+					lifecycleEventPublisherFactory,
+				),
+				new StepSettledHandler(
+					executionStore,
+					stepStore,
+					stepPublisher,
+					orchestrationPublisher,
+					lifecycleEventPublisherFactory,
+					responseSender,
+					cancelExecution,
+					logger,
+					errorWorkflowStarter,
+				),
+			),
+		);
+		// Not with the step worker: it repairs what a crashed step worker leaves behind.
+		sweepers.push(reconciliationSweeper);
+		// Only here: the role with the fewest replicas, so fewer processes race to delete the same rows.
+		if (retentionSweeper) sweepers.push(retentionSweeper);
+		if (retention) logger.info('Execution retention is on', { ...retention });
+		else logger.info('Execution retention is off');
+	}
+	if (runs.has('step-worker')) {
+		workers.push(
+			new StepWorker(
+				workQueueFactory.createConsumer('step', {
+					concurrency: concurrency.step ?? 1,
+					parse: (value) => stepMessageSchema.parse(value),
+					logger,
+				}),
+				new StepReadyHandler(
+					executionStore,
+					stepStore,
+					orchestrationPublisher,
+					dependencies,
+					lifecycleEventPublisherFactory,
+					responseSender,
+					startExecution,
+					// A deadline set after the sweeper armed would otherwise wait for its next pass.
+					() => waitSweeper.noteSuspended(),
+				),
+			),
+		);
+		// The step worker re-arms it when a step suspends, which keeps a short wait on time.
+		sweepers.push(waitSweeper);
+	}
 
 	return {
 		app,
 
 		start: () => {
-			orchestrationWorker.start();
-			stepWorker.start();
-			waitSweeper.start();
+			for (const worker of workers) worker.start();
+			for (const sweeper of sweepers) sweeper.start();
 		},
 
 		stop: async () => {
 			// TODO(CAT-3882): drain in-flight work instead. Stopping a worker waits
-			// only for whatever it is mid-handling; anything queued behind it is
-			// dropped, since the in-memory queues die with the process.
+			// only for whatever it is mid-handling. Anything queued behind it is
+			// dropped from an in-memory queue, and stays in a Redis queue for the
+			// next consumer.
 
-			// The sweeper stops first: it feeds the step queue, so nothing lands
-			// there after the workers have drained.
-			await waitSweeper.stop();
-			await Promise.all([orchestrationWorker.stop(), stepWorker.stop()]);
+			// The wait and reconciliation sweepers stop first: they feed the queues, so
+			// nothing lands there after the workers have drained.
+			await Promise.all(sweepers.map(async (sweeper) => await sweeper.stop()));
+			await Promise.all(workers.map(async (worker) => await worker.stop()));
 			// After the workers are quiet, so the last events still reach the host.
 			await lifecycleEventPublisher.stop();
 		},

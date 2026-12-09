@@ -13,9 +13,10 @@ import type {
 } from '@n8n/api-types';
 import { isPromotionGitHostType } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { EventService } from '@n8n/backend-services';
-import { ProjectRepository, TransactionRunner, type User } from '@n8n/db';
+import { EventService, loginIdOf } from '@n8n/backend-services';
+import { ProjectRepository, TransactionRunner, type OperationContext, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { isDeepStrictEqual } from 'node:util';
 
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import { userHasScopes } from '@/permissions.ee/check-access';
@@ -36,10 +37,17 @@ import {
 	storePromotionRemote,
 	type PromotionStoredEnvironmentRemote,
 } from './git-hosts/git-host-remote';
+import {
+	assertProjectEnvironmentsAvailable,
+	projectEnvironmentsUnavailableError,
+} from './project-environments-flag';
+import { PromotionCheckoutCleanupService } from './promotion-checkout-cleanup.service';
 import { mapPromotionConflicts } from './promotion-conflicts';
 import { PromotionProvidersService } from './promotion-providers.service';
+import { PromotionSettingsService } from './promotion-settings.service';
 import { PromotionWorkingDirectoryService } from './promotion-working-directory.service';
 import { PromotionsGitService } from './promotions-git.service';
+import { PromotionsService } from './promotions.service';
 import { buildCacheDescriptor, checkoutBranchName } from './promotions-git.utils';
 import type { PromotionReviewCloseReason, ResolvedPromotionConfig } from './promotions.types';
 
@@ -88,10 +96,13 @@ export class PromotionEnvironmentsService {
 		private readonly providersService: PromotionProvidersService,
 		private readonly gitService: PromotionsGitService,
 		private readonly workingDirectory: PromotionWorkingDirectoryService,
+		private readonly checkoutCleanup: PromotionCheckoutCleanupService,
 		private readonly reviewRepository: PromotionReviewRepository,
 		private readonly txRunner: TransactionRunner,
 		private readonly logger: Logger,
 		private readonly eventService: EventService,
+		private readonly settingsService: PromotionSettingsService,
+		private readonly promotionsService: PromotionsService,
 	) {
 		this.logger = this.logger.scoped('promotions');
 	}
@@ -99,7 +110,9 @@ export class PromotionEnvironmentsService {
 	async create(
 		input: CreatePromotionEnvironmentDto,
 		actor: User,
+		ctx: OperationContext = {},
 	): Promise<PromotionEnvironmentPublicDto> {
+		if (input.scope === 'projects') assertProjectEnvironmentsAvailable();
 		const provider = await this.providersService.getEntity(input.providerId);
 		this.gitService.validateRemoteUrl(input.remote.remoteUrl, provider.authType);
 		const remote = storePromotionRemote(provider, input.remote);
@@ -107,13 +120,24 @@ export class PromotionEnvironmentsService {
 
 		const environment = await mapPromotionConflicts(
 			async () =>
-				await this.environmentRepository.insertEnvironment({
-					name: input.name,
-					scope: input.scope,
-					providerId: input.providerId,
-					remote,
-					direction: input.direction,
-					settings,
+				await this.txRunner.run(ctx, async (trxCtx) => {
+					if (
+						input.scope === 'projects' &&
+						!(await this.settingsService.isProjectEnvironmentsEnabled(trxCtx))
+					) {
+						throw new ForbiddenError('Project environments are turned off on this instance');
+					}
+					return await this.environmentRepository.insertEnvironment(
+						{
+							name: input.name,
+							scope: input.scope,
+							providerId: input.providerId,
+							remote,
+							direction: input.direction,
+							settings,
+						},
+						trxCtx,
+					);
 				}),
 		);
 
@@ -130,6 +154,7 @@ export class PromotionEnvironmentsService {
 			...('createBranchOnPromotion' in settings && {
 				createBranchOnPromotion: settings.createBranchOnPromotion,
 			}),
+			loginId: loginIdOf(ctx),
 		});
 
 		return await this.toPublic(Object.assign(environment, { provider }));
@@ -146,11 +171,14 @@ export class PromotionEnvironmentsService {
 			limit,
 			filter,
 		});
+		const projects = await this.linkedProjectsByEnvironment(data);
 		return {
 			count,
 			data: data.flatMap((environment) => {
 				const resolved = resolveStoredConfig(environment);
-				return resolved ? [this.toSummary(environment, resolved)] : [];
+				return resolved
+					? [this.toSummary(environment, resolved, projects.get(environment.id) ?? [])]
+					: [];
 			}),
 		};
 	}
@@ -164,6 +192,7 @@ export class PromotionEnvironmentsService {
 		id: string,
 		input: UpdatePromotionEnvironmentDto,
 		actor: User,
+		ctx: OperationContext = {},
 	): Promise<PromotionEnvironmentPublicDto> {
 		const current = await this.getEntity(id);
 
@@ -187,26 +216,37 @@ export class PromotionEnvironmentsService {
 		const settings =
 			input.settings && (await this.checkSettings(current.direction, input.settings));
 
-		const closed = await this.txRunner.run({}, async (ctx) => {
-			const updated = await this.environmentRepository.updateEnvironment(
-				id,
-				current.providerId,
-				{
-					...(input.name !== undefined && { name: input.name }),
-					...(changesRemote && { remote }),
-					...(input.providerId !== undefined && { providerId: input.providerId }),
-					...(settings && { settings }),
-				},
-				ctx,
-			);
-			if (!updated) {
-				throw new ConflictError(
-					'The environment changed during the update. Reload it and try again.',
+		// Decide before the write, so only an update that changes the checkout takes the
+		// environment lock. Compare values: a request can send the current remote again.
+		const changesCheckout =
+			(changesRemote && !isDeepStrictEqual(remote, current.remote)) ||
+			provider.id !== current.providerId ||
+			(settings !== undefined && this.changesCheckoutBranch(current, settings));
+
+		const updateRows = async () =>
+			await this.txRunner.run({}, async (trxCtx) => {
+				const updated = await this.environmentRepository.updateEnvironment(
+					id,
+					current.providerId,
+					{
+						...(input.name !== undefined && { name: input.name }),
+						...(changesRemote && { remote }),
+						...(input.providerId !== undefined && { providerId: input.providerId }),
+						...(settings && { settings }),
+					},
+					trxCtx,
 				);
-			}
-			if (!invalidatesOpenReviews(current, { provider, remote })) return 0;
-			return await this.reviewRepository.closeOpenByEnvironmentId(id, new Date(), ctx);
-		});
+				if (!updated) {
+					throw new ConflictError(
+						'The environment changed during the update. Reload it and try again.',
+					);
+				}
+				if (!invalidatesOpenReviews(current, { provider, remote })) return 0;
+				return await this.reviewRepository.closeOpenByEnvironmentId(id, new Date(), trxCtx);
+			});
+		const closed = changesCheckout
+			? await this.checkoutCleanup.changeCheckoutSettings(id, updateRows)
+			: await updateRows();
 		this.logClosedReviews(id, closed, 'environment_target_changed');
 		const changedFields = [
 			...(input.name !== undefined ? ['name' as const] : []),
@@ -227,6 +267,7 @@ export class PromotionEnvironmentsService {
 				direction: current.direction,
 				environmentScope: current.scope,
 				changedFields,
+				loginId: loginIdOf(ctx),
 			});
 		}
 		return await this.findOne(id);
@@ -236,7 +277,7 @@ export class PromotionEnvironmentsService {
 	 * Cascades to this environment's project links and closes its open reviews. The
 	 * provider stays, because other environments may use it.
 	 */
-	async delete(id: string, actor: User): Promise<void> {
+	async delete(id: string, actor: User, ctx: OperationContext = {}): Promise<void> {
 		const {
 			id: environmentId,
 			name,
@@ -245,16 +286,20 @@ export class PromotionEnvironmentsService {
 			direction,
 			scope,
 		} = await this.getEntity(id);
-		// Close first: the delete clears the environment of its reviews.
-		const { closed, deleted } = await this.txRunner.run({}, async (ctx) => {
-			const closed = await this.reviewRepository.closeOpenByEnvironmentId(
-				environmentId,
-				new Date(),
-				ctx,
-			);
-			const deleted = await this.environmentRepository.deleteEnvironment(environmentId, ctx);
-			return { closed, deleted };
-		});
+		const { closed, deleted } = await this.checkoutCleanup.deleteEnvironment(
+			environmentId,
+			async () =>
+				// Close first: the delete clears the environment of its reviews.
+				await this.txRunner.run({}, async (trxCtx) => {
+					const closed = await this.reviewRepository.closeOpenByEnvironmentId(
+						environmentId,
+						new Date(),
+						trxCtx,
+					);
+					const deleted = await this.environmentRepository.deleteEnvironment(environmentId, trxCtx);
+					return { closed, deleted };
+				}),
+		);
 		this.logClosedReviews(environmentId, closed, 'environment_deleted');
 		if (deleted) {
 			this.eventService.emit('promotion-environment-deleted', {
@@ -266,9 +311,9 @@ export class PromotionEnvironmentsService {
 				repository: repositoryForEvents(remote),
 				direction,
 				environmentScope: scope,
+				loginId: loginIdOf(ctx),
 			});
 		}
-		await this.purgeCache(environmentId);
 	}
 
 	async listProjects(id: string): Promise<PromotionEnvironmentProjectListPublicDto> {
@@ -276,24 +321,64 @@ export class PromotionEnvironmentsService {
 		return { projectIds: await this.linkRepository.findProjectIdsByEnvironment(id) };
 	}
 
-	async addProject({
-		user,
-		environmentId,
-		projectId,
-	}: ManageProjectLinkOptions): Promise<PromotionEnvironmentProjectPublicDto> {
+	/**
+	 * A Promote link first removes the project from the base branch of the instance Promote
+	 * environment, so the instance Promote stops shipping it.
+	 */
+	async addProject(
+		{ user, environmentId, projectId }: ManageProjectLinkOptions,
+		ctx: OperationContext = {},
+	): Promise<PromotionEnvironmentProjectPublicDto> {
+		if (!(await this.settingsService.isProjectEnvironmentsEnabled())) {
+			throw projectEnvironmentsUnavailableError();
+		}
 		const environment = await this.getEntity(environmentId);
 		this.assertLinkableScope(environment.scope);
 		await this.assertProjectAccess(user, projectId);
-		await this.assertProjectIsTeam(projectId);
+		const project = await this.getTeamProject(projectId);
+		const { direction } = environment;
 
-		const link = await mapPromotionConflicts(
-			async () =>
-				await this.linkRepository.linkProject(projectId, environmentId, environment.direction),
-		);
-		return { projectId: link.projectId, environmentId: link.environmentId };
+		const existing = await this.linkRepository.findForProject(projectId, direction);
+		if (existing?.environmentId === environmentId) return { projectId, environmentId };
+		if (existing) {
+			throw new ConflictError(`This project already has a ${direction} promotion environment`);
+		}
+
+		const saveLink = async () => {
+			const saved = await mapPromotionConflicts(
+				async () => await this.linkRepository.linkProject(projectId, environmentId, direction),
+			);
+			if (!saved) throw new NotFoundError('Promotion environment or project not found');
+			return saved;
+		};
+		const { result: saved, removal } =
+			direction === 'promote'
+				? await this.promotionsService.removeProjectFromInstancePromoteEnvironment(
+						project,
+						user,
+						saveLink,
+					)
+				: { result: await saveLink(), removal: null };
+
+		if (saved.created) {
+			this.eventService.emit('promotion-environment-project-linked', {
+				user,
+				environmentId,
+				environmentName: environment.name,
+				direction,
+				projectId,
+				...(removal && {
+					instanceEnvironmentId: removal.instanceEnvironmentId,
+					commitSha: removal.commitSha,
+				}),
+				loginId: loginIdOf(ctx),
+			});
+		}
+		return { projectId: saved.link.projectId, environmentId: saved.link.environmentId };
 	}
 
 	async removeProject({ user, environmentId, projectId }: ManageProjectLinkOptions): Promise<void> {
+		assertProjectEnvironmentsAvailable();
 		const { direction } = await this.getEntity(environmentId);
 		await this.assertProjectAccess(user, projectId);
 
@@ -321,15 +406,33 @@ export class PromotionEnvironmentsService {
 		if (!resolved) {
 			throw new BadRequestError('The stored promotion environment cannot be read');
 		}
+		const projects = await this.linkedProjectsByEnvironment([environment]);
 		return {
-			...this.toSummary(environment, resolved),
+			...this.toSummary(environment, resolved, projects.get(environment.id) ?? []),
 			checkout: await this.checkoutStateFor(environment, resolved),
 		};
+	}
+
+	/** Ordered by project ID. */
+	private async linkedProjectsByEnvironment(
+		environments: PromotionEnvironment[],
+	): Promise<Map<string, PromotionEnvironmentSummary['projects']>> {
+		const byEnvironment = new Map<string, PromotionEnvironmentSummary['projects']>();
+		const ids = environments.filter((e) => e.scope === 'projects').map((e) => e.id);
+		if (ids.length === 0) return byEnvironment;
+
+		for (const link of await this.linkRepository.findLinksByEnvironmentIds(ids)) {
+			const list = byEnvironment.get(link.environmentId) ?? [];
+			list.push({ id: link.projectId, name: link.projectName });
+			byEnvironment.set(link.environmentId, list);
+		}
+		return byEnvironment;
 	}
 
 	private toSummary(
 		environment: PromotionEnvironment,
 		resolved: ResolvedPromotionConfig,
+		projects: PromotionEnvironmentSummary['projects'],
 	): PromotionEnvironmentSummary {
 		return {
 			id: environment.id,
@@ -342,6 +445,7 @@ export class PromotionEnvironmentsService {
 				}),
 			},
 			provider: this.providersService.toSummary(environment.provider),
+			projects,
 			...resolved,
 			createdAt: environment.createdAt.toISOString(),
 			updatedAt: environment.updatedAt.toISOString(),
@@ -349,9 +453,9 @@ export class PromotionEnvironmentsService {
 	}
 
 	/**
-	 * Reads whether this instance holds a usable checkout for the environment. A
-	 * package operation needs a checkout that was cloned from the current remote and
-	 * branch, so the flags let the UI show Connect, Reconnect, or Connected.
+	 * Reads whether this instance holds a usable checkout for the environment. An
+	 * operation clones on demand, so the flags describe a local cache only. They do
+	 * not say that the environment is connected.
 	 */
 	private async checkoutStateFor(
 		environment: PromotionEnvironment,
@@ -371,9 +475,24 @@ export class PromotionEnvironmentsService {
 		}
 
 		const matchesEnvironment = await this.workingDirectory.matchesDescriptor(
-			buildCacheDescriptor({ environmentId: environment.id, remote, config: resolved }),
+			buildCacheDescriptor({
+				environmentId: environment.id,
+				providerId: environment.providerId,
+				remote,
+				config: resolved,
+			}),
 		);
 		return { hasCheckout, matchesEnvironment };
+	}
+
+	/** Settings this version cannot read count as a change, because no checkout can match them. */
+	private changesCheckoutBranch(
+		current: PromotionEnvironment,
+		settings: PromotionEnvironmentSettings,
+	): boolean {
+		const before = resolveStoredConfig(current);
+		const after = resolveStoredConfig({ direction: current.direction, settings });
+		return !before || !after || checkoutBranchName(before) !== checkoutBranchName(after);
 	}
 
 	private async checkSettings(
@@ -396,18 +515,19 @@ export class PromotionEnvironmentsService {
 	}
 
 	// Manage links only for projects the caller can edit, on top of the route's
-	// global `promotions:manageProjects` scope.
+	// global `promotions:manageEnvironments` scope.
 	private async assertProjectAccess(user: User, projectId: string) {
 		const allowed = await userHasScopes(user, ['project:update'], false, { projectId });
 		if (!allowed) throw new ForbiddenError('You do not have access to this project');
 	}
 
-	private async assertProjectIsTeam(projectId: string) {
+	private async getTeamProject(projectId: string) {
 		const project = await this.projectRepository.findOneBy({ id: projectId });
 		if (!project) throw new NotFoundError('Project not found');
 		if (project.type !== 'team') {
 			throw new BadRequestError('Only team projects can be linked to a promotion environment');
 		}
+		return project;
 	}
 
 	private linkedElsewhere(direction: PromotionDirection) {
@@ -425,20 +545,5 @@ export class PromotionEnvironmentsService {
 			count,
 			reason,
 		});
-	}
-
-	/**
-	 * The environment is already gone, and no operation can use a cache without
-	 * resolving a live environment, so a failed cleanup only leaves disk in use.
-	 */
-	private async purgeCache(environmentId: string) {
-		try {
-			await this.workingDirectory.purge(environmentId);
-		} catch (error) {
-			this.logger.warn('Failed to remove the local promotion checkout', {
-				environmentId,
-				error: error instanceof Error ? error.message : String(error),
-			});
-		}
 	}
 }

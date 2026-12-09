@@ -2,6 +2,8 @@
 
 Allows users to search and choose one or more options from a list. All comboboxes filter as the user types and open the dropdown on input focus. Supports single and multiple selection, grouped lists (groups and separators), and is suited to larger datasets where a plain Select is not enough.
 
+Single selection shows the chosen label in the field. Focus selects that label. The next key replaces the label and starts a search. A second click places the caret so the label can be edited. Focus leaves any other text in the field, including a search query kept when resetSearchTermOnBlur is false. Multiple selection keeps the search field empty. Tags show the chosen values.
+
 - **Component Name:** N8nCombobox2
 - **Figma Component:** [ComboBox](https://www.figma.com/design/8zib7Trf2D2CHYXrEGPHkg/n8n-Design-System-V3?node-id=2631-7139&m=dev)
 - **Reka UI Component:** [Combobox](https://reka-ui.com/docs/components/combobox)
@@ -47,7 +49,7 @@ Use `type: 'group'` for sections. The `label` is optional. Each group maps to it
 - `defaultOpen?: boolean` — Initial open state when uncontrolled
 - `disabled?: boolean` — Disable interaction
 - `required?: boolean` — Mark the field as required (reka-ui root)
-- `icon?: IconName` — Leading icon in the trigger when no selected item icon is available
+- `icon?: IconOrEmoji` — Leading visual in the trigger when no selected item icon is available. An object is an icon or an emoji.
 - `resetSearchTermOnBlur?: boolean` — Reset search text on blur | reka default: `true`
 - `resetSearchTermOnSelect?: boolean` — Reset search text on select | reka default: `true`
 - `openOnClick?: boolean` — Open dropdown when input is clicked | reka default: `false`
@@ -109,7 +111,7 @@ type ComboboxOptionBase<TValue extends ComboboxValue = ComboboxValue> = {
   type?: 'item';
   value: TValue; // required — must not be ''
   label: string; // required
-  icon?: IconName;
+  icon?: IconOrEmoji;
   disabled?: boolean;
   /** Filter text when it should differ from `label` (e.g. slot-rendered label). Defaults to `label`. */
   textValue?: string;
@@ -137,7 +139,7 @@ interface CustomOption extends ComboboxOptionBase<string> {
 - **Groups** — `{ type: 'group', label?: 'Fruits', items: [...] }` — optional section heading plus nested options. Label may be omitted for an unlabeled group. Consecutive visible groups always get a decorative divider.
 - **Separators** — `{ type: 'separator' }` — splits unlabeled top-level options into sibling groups (so they get a divider). Not a DOM node; two explicit `type: 'group'` entries already divide.
 
-Object items may also include an `icon` property. When no custom `#item-leading` slot is provided, icons on items are rendered automatically. The same `#item-leading` slot (or default icon) is also used for the selected value in the trigger.
+Object items may also include an `icon` property (`{ type: 'icon', value, color? }` or `{ type: 'emoji', value }`). When no custom `#item-leading` slot is provided, that visual is rendered automatically. The same `#item-leading` slot (or default visual) is also used for the selected value in the trigger.
 
 ### Template usage examples
 
@@ -170,8 +172,8 @@ import { ref } from 'vue';
 import { N8nCombobox2, N8nIcon } from '@n8n/design-system';
 
 const items = ref([
-  { value: 'light', label: 'Light', icon: 'wrench' },
-  { value: 'dark', label: 'Dark', icon: 'filled-square' },
+  { value: 'light', label: 'Light', icon: { type: 'icon' as const, value: 'wrench' } },
+  { value: 'dark', label: 'Dark', icon: { type: 'icon' as const, value: 'filled-square' } },
 ]);
 const value = ref('light');
 </script>
@@ -179,7 +181,7 @@ const value = ref('light');
 <template>
   <N8nCombobox2 v-model="value" :items="items">
     <template #item-leading="{ item, ui }">
-      <N8nIcon :icon="item.icon" color="primary" v-bind="ui" />
+      <N8nIcon v-if="item.icon?.type === 'icon'" :icon="item.icon.value" color="primary" v-bind="ui" />
     </template>
   </N8nCombobox2>
 </template>
@@ -274,7 +276,7 @@ const items = computed(() => [
   {
     label: 'Create new fruit',
     value: '__create__',
-    icon: 'plus' as const,
+    icon: { type: 'icon' as const, value: 'plus' },
     onSelect: (event: Event) => {
       event.preventDefault();
       open.value = false;

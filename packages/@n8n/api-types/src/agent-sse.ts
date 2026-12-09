@@ -26,6 +26,7 @@
  */
 
 import type { AgentPersistedMessageContentPart, AgentPersistedMessageDto } from './agents';
+import type { ToolCallSimulation } from './schemas/agent-safe-testing.schema';
 
 export interface ToolSuspendedPayload {
 	toolCallId: string;
@@ -107,7 +108,7 @@ export type AgentSseEvent =
 	| { type: 'reasoning-end'; id: string }
 	| { type: 'tool-input-start'; toolCallId: string; toolName: string }
 	| { type: 'tool-input-delta'; toolCallId: string; delta: string }
-	| { type: 'tool-call'; toolCallId: string; toolName: string; input: unknown }
+	| { type: 'tool-call'; toolCallId: string; toolName: string; input?: unknown }
 	| {
 			/**
 			 * Mid-flight indicator: the LLM has finished emitting the tool call and
@@ -138,9 +139,11 @@ export type AgentSseEvent =
 			type: 'tool-result';
 			toolCallId: string;
 			toolName: string;
-			output: unknown;
+			output?: unknown;
 			isError?: boolean;
 			canceled?: boolean;
+			/** How the call ran. Set only in a test run (safe testing). */
+			simulation?: ToolCallSimulation;
 	  }
 	| { type: 'tool-call-suspended'; payload: ToolSuspendedPayload }
 	| {
@@ -174,6 +177,16 @@ export type AgentSseEvent =
 			payload: unknown;
 	  }
 	| {
+			/**
+			 * A short-lived event from a system-agent provider during a turn, such
+			 * as a live preview. The runtime does not record it, so history does not
+			 * return it. A client that does not know the name ignores it.
+			 */
+			type: 'transient-host-event';
+			name: string;
+			payload: unknown;
+	  }
+	| {
 			/** A warning message from the MCP server when it fails to connect or initialize. */
 			type: 'warning';
 			message: string;
@@ -201,6 +214,17 @@ export type AgentSseEvent =
 			agentId?: string;
 	  }
 	| {
+			/**
+			 * Preview chat only. A `Send to review` guardrail flagged a tool call, but
+			 * its review request did not reach a reviewer. The run continues.
+			 */
+			type: 'guardrail-notice';
+			/** The code of the guardrail that flagged the call: `guardrail.<kind>.<id>`. */
+			code: string;
+			outcome: 'approval-failed';
+			reason: GuardrailRouteFailureReason;
+	  }
+	| {
 			type: 'error';
 			message: string;
 			/**
@@ -225,6 +249,31 @@ export const AGENT_CHAT_ERROR_CODES = {
 
 export type AgentChatErrorCode =
 	(typeof AGENT_CHAT_ERROR_CODES)[keyof typeof AGENT_CHAT_ERROR_CODES];
+
+/** Why a `Send to review` guardrail could not route its flagged content to a reviewer. */
+export const GUARDRAIL_ROUTE_FAILURE_REASONS = [
+	'no_identity',
+	'review_disabled',
+	'configuration_unavailable',
+	'channel_unsupported',
+	'workflow_unavailable',
+	'no_trigger',
+	'error',
+] as const;
+
+export type GuardrailRouteFailureReason = (typeof GUARDRAIL_ROUTE_FAILURE_REASONS)[number];
+
+export function isGuardrailRouteFailureReason(
+	value: unknown,
+): value is GuardrailRouteFailureReason {
+	return (GUARDRAIL_ROUTE_FAILURE_REASONS as readonly unknown[]).includes(value);
+}
+
+/** A `Send to review` guardrail whose review request did not reach a reviewer. */
+export interface AgentGuardrailReviewNotice {
+	code: string;
+	reason: GuardrailRouteFailureReason;
+}
 
 export type AgentBudgetNoticeCode =
 	| 'budget.alert'

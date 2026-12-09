@@ -1,21 +1,30 @@
-import { isAzureEntraCredential, type ModelConfig, type ResolvedCredential } from '@n8n/agents';
+import {
+	isAzureEntraCredential,
+	type ModelConfig,
+	type ResolvedCredential,
+	mapCredentialForProvider,
+} from '@n8n/agents';
 import type { AgentCredentialProvider } from '../agent-credential-provider.contracts';
+import { limitAiResponseBody } from '@n8n/ai-utilities';
 import { splitModelId } from '@n8n/ai-utilities/agent-config';
-import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
+import { AI_GATEWAY_MANAGED_TAG, isAzureFoundryAnthropicModel } from '@n8n/api-types';
 import { OutboundHttp, SsrfProtectionService } from '@n8n/backend-network';
 import { SsrfProtectionConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 
-import { mapCredentialForProvider } from '@/credentials/credential-field-mapping';
 import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
+import { createAuthFetch, resolveAllowedDomains } from '@/utils/auth-fetch';
 import { AzureFoundryDeploymentsService } from '../azure-foundry-deployments.service';
 
 export async function resolveCredentialAwareModelConfig(
 	model: string,
 	credential: string,
 	credentialProvider: AgentCredentialProvider,
+	options?: { responsesApiEnabled?: boolean },
 ): Promise<ModelConfig> {
+	const apply = (modelConfig: ModelConfig) =>
+		applyAzureResponsesApiStyle(modelConfig, options?.responsesApiEnabled);
 	const { provider, model: modelName } = splitModelId(model);
 	if (provider === 'google-vertex') {
 		const selected = (await credentialProvider.list()).find((entry) => entry.id === credential);
@@ -33,7 +42,7 @@ export async function resolveCredentialAwareModelConfig(
 			);
 		}
 		const raw = await credentialProvider.resolveAiGatewayModelCredential(provider);
-		return {
+		return apply({
 			id: model,
 			...mapCredentialForProvider(provider, raw),
 			usageCredential: { managedBy: 'aiGateway' },
@@ -42,7 +51,7 @@ export async function resolveCredentialAwareModelConfig(
 			// one is known — /chat/completions rejects reasoning effort once tools are
 			// attached.
 			...(provider === 'openai' ? { apiStyle: 'responses' } : {}),
-		};
+		});
 	}
 
 	const raw = await credentialProvider.resolve(credential);
@@ -51,24 +60,58 @@ export async function resolveCredentialAwareModelConfig(
 		...mapCredentialForProvider(provider, raw),
 		usageCredential: { id: credential },
 	};
+	if (provider === 'ollama') {
+		const allowedDomains = resolveAllowedDomains(raw);
+		return {
+			id: model,
+			...mapped,
+			wrapFetch: (baseFetch) => {
+				const fetch = createAuthFetch({ baseFetch, initialHeaders: {}, allowedDomains });
+				return async (input, init) => limitAiResponseBody(await fetch(input, init));
+			},
+		};
+	}
 	if (provider === 'google-vertex') {
 		const { getCachedCatalog } = await import('@n8n/agents/catalog');
 		const catalog = await getCachedCatalog({
 			fetch: createAiProxyFetch(Container.get(OutboundHttp)),
 		});
 		const sdk = catalog?.[provider]?.models[modelName]?.sdk;
-		return { id: model, ...mapped, ...(sdk !== undefined && { sdk }) };
+		return apply({ id: model, ...mapped, ...(sdk !== undefined && { sdk }) });
 	}
 	if (provider === 'azure-openai') {
 		const catalogModelId = await findFoundryCatalogModelId(credential, raw, modelName);
-		return {
+		return apply({
 			id: model,
 			...mapped,
 			...entraSsrfBridge(raw),
 			...(catalogModelId ? { catalogModelId } : {}),
-		};
+		});
 	}
-	return { id: model, ...mapped };
+	return apply({ id: model, ...mapped });
+}
+
+/**
+ * Selects the Responses API for a Foundry OpenAI deployment when the agent
+ * asked for it. Claude on Foundry and classic Azure stay on their own routes.
+ * Other providers are unchanged.
+ */
+function applyAzureResponsesApiStyle(
+	modelConfig: ModelConfig,
+	enabled: boolean | undefined,
+): ModelConfig {
+	if (enabled !== true || !isFoundryOpenAiModelConfig(modelConfig)) return modelConfig;
+	return { ...modelConfig, apiStyle: 'responses' };
+}
+
+function isFoundryOpenAiModelConfig(
+	modelConfig: ModelConfig,
+): modelConfig is { id: string; endpointType: 'foundry' } & Record<string, unknown> {
+	if (typeof modelConfig !== 'object' || modelConfig === null) return false;
+	if (!('id' in modelConfig) || typeof modelConfig.id !== 'string') return false;
+	if (!modelConfig.id.startsWith('azure-openai/')) return false;
+	if (isAzureFoundryAnthropicModel(modelConfig.id)) return false;
+	return 'endpointType' in modelConfig && modelConfig.endpointType === 'foundry';
 }
 
 /** Entra ID token mints for Azure OpenAI must follow the instance's outbound policy. */

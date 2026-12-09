@@ -54,10 +54,15 @@ export class ModuleRegistry {
 		'external-secrets',
 		'community-packages',
 		'data-table',
-		// oauth-server precedes mcp: the mcp module registers its protected
-		// resource with the oauth-server module's registry on init.
+		// oauth-server precedes mcp and mcp-servers: mcp registers a protected
+		// resource with the oauth-server module's registry on init, and the
+		// custom MCP servers runtime will do the same.
 		'oauth-server',
 		'mcp',
+		'mcp-servers',
+		// service-accounts follows oauth-server: it registers the client of each account
+		// at the OAuth server and checks that that module is active.
+		'service-accounts',
 		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 		'mcp-discovery',
 		// EOF Experiment cleanup
@@ -65,7 +70,7 @@ export class ModuleRegistry {
 		'breaking-changes',
 		'source-control',
 		'dynamic-credentials',
-		'chat-hub',
+		// chat-hub is deprecated and off by default. Opt in with N8N_ENABLED_MODULES=chat-hub.
 		'sso-oidc',
 		'sso-saml',
 		'log-streaming',
@@ -83,6 +88,7 @@ export class ModuleRegistry {
 		'n8n-packages',
 		'runtime-credentials',
 		'mcp-registry',
+		'mcp-guard',
 		'workflow-reviews',
 		'inbox',
 		'promotions',
@@ -97,7 +103,6 @@ export class ModuleRegistry {
 		'agent-evals',
 		'scim',
 		'type-availability-policies',
-		'execution-limits',
 	];
 
 	private readonly activeModules: string[] = [];
@@ -266,6 +271,13 @@ export class ModuleRegistry {
 			this.logger.debug(`Initialized module "${moduleName}"`);
 
 			this.activeModules.push(moduleName);
+		}
+	}
+
+	/** Registers fold steps contributed by every loaded module. Call after DB init. */
+	async registerFoldSteps() {
+		for (const ModuleClass of this.moduleMetadata.getClasses()) {
+			await Container.get(ModuleClass).registerFoldSteps?.();
 		}
 	}
 

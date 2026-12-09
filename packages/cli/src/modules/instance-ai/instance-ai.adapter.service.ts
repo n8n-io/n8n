@@ -1,32 +1,32 @@
 import type { FetchFn } from '@n8n/agents';
 import { braveSearch, searxngSearch, type WebSearchResponse } from '@n8n/ai-utilities';
 import {
+	getDefaultNodeVersion,
+	selectDefaultNodeDescription,
+} from '@n8n/ai-utilities/node-catalog';
+import {
 	AI_GATEWAY_MANAGED_TAG,
 	CreateAppDto,
 	ListAppsQueryDto,
 	SetAppBindingsDto,
-	AI_ASSISTANT_AT_MENTIONS_FLAG,
-	CANVAS_NODE_CONTEXT_FLAG,
-	CREDENTIAL_DESCRIPTIONS_FLAG,
 	CONFIG_EVALUATIONS_FLAG,
 	CONFIG_EVALUATIONS_ENABLED_VARIANT,
-	INSTANCE_AI_FOLDER_EXPLORATION_ENABLED_VARIANT,
-	INSTANCE_AI_FOLDER_EXPLORATION_FLAG,
 	INSTANCE_AI_NODE_USAGE_FLAG,
-	INSTANCE_ACTIVITY_CONTEXT_FLAG,
 	TEMPLATED_CUSTOM_AUTH_CREDENTIAL_TYPE,
 	upsertEvaluationConfigSchema,
 	INSTANCE_AI_CONVERSATION_HISTORY_FLAG,
 	INSTANCE_AI_CONVERSATION_HISTORY_ENABLED_VARIANT,
-	INSTANCE_AI_PROGRESSIVE_BUILDING_FLAG,
+	INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_FLAG,
+	INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_ENABLED_VARIANT,
 	INSTANCE_AI_SETUP_PANEL_FLAG,
 	INSTANCE_AI_SETUP_PANEL_ENABLED_VARIANT,
-	INSTANCE_AI_PROGRESSIVE_BUILDING_ENABLED_VARIANT,
+	INSTANCE_AI_APPROVAL_MODES_FLAG,
+	INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG,
 	INSTANCE_AI_CONCISE_STYLE_FLAG,
 	INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT,
-	ASSISTANT_SKILLS_FLAG,
+	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 } from '@n8n/api-types';
-import type { AiGatewayConfigDto } from '@n8n/api-types';
+import type { AiGatewayConfigDto, AppResponse } from '@n8n/api-types';
 import { LicenseState, Logger, ModuleRegistry } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
 import {
@@ -36,6 +36,11 @@ import {
 	FolderFinderService,
 	InstanceWriteAccessService,
 	AiPreferenceService,
+	NodeTypesProxy,
+	PostHogClient,
+	TelemetryProxy,
+	WorkflowPublishGuardProxy,
+	WorkflowVersionedSettingsService,
 } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import { Time, TOOL_EXECUTOR_NODE_NAME } from '@n8n/constants';
@@ -54,7 +59,9 @@ import {
 import { redactTelemetryText, TELEMETRY_EVENT } from '@n8n/telemetry';
 import { Container, Service } from '@n8n/di';
 import type {
+	InstanceAiApp,
 	InstanceAiAppService,
+	InstanceAiCustomMcpServerService,
 	InstanceAiContext,
 	InstanceAiConversationHistoryReader,
 	InstanceAiWorkflowService,
@@ -104,6 +111,7 @@ import type {
 	UpsertEvaluationConfigInput,
 	InstanceAiActivityService,
 	InstanceAiPreferenceService,
+	InstanceAiAgentFeedbackService,
 	InstanceAiSkillService,
 	InstanceAiMcpService,
 	InstanceAiExecuteNodeService,
@@ -112,12 +120,14 @@ import type {
 	McpRegistryServerSummary,
 	ModelConfig,
 	FolderResolutionFailure,
+	InstanceAiStoreWorkflowFile,
+	InstanceAiWorkflowFileSource,
 } from '@n8n/instance-ai';
 import {
-	BuilderTemplatesService,
-	builderTemplatesOptionsFromEnv,
 	wrapUntrustedData,
+	buildCredentialHostIndex,
 	deriveCredentialHosts,
+	resolveCredentialByUrl,
 	AppNamespaceTakenError,
 	WorkflowSaveConflictError,
 	WorkflowNotFoundError,
@@ -129,13 +139,16 @@ import {
 } from '@n8n/instance-ai';
 import { hasGlobalScope, type Scope } from '@n8n/permissions';
 import { LessThan } from '@n8n/typeorm';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { withTimeout } from '@n8n/utils/promise/with-timeout';
 import type { WorkflowJSON } from '@n8n/workflow-sdk';
-import { InstanceSettings } from 'n8n-core';
+import { collectBinaryDataIds, InstanceSettings } from 'n8n-core';
 import {
 	type ICredentialsDecrypted,
 	type IDataObject,
 	type INode,
 	type INodeParameters,
+	type ICredentialType,
 	type INodeProperties,
 	type INodeTypeDescription,
 	type IConnections,
@@ -147,6 +160,9 @@ import {
 	type DataTableRows,
 	type WorkflowExecuteMode,
 	type ExecutionError,
+	type ExecutionStatus,
+	type IBinaryData,
+	type IBinaryKeyData,
 	type IRunData,
 	type ITaskData,
 	NodeConnectionTypes,
@@ -162,9 +178,9 @@ import {
 	createRunExecutionData,
 	calculateWorkflowChecksum,
 	isMcpAiGatewayAuthentication,
+	type INodeTypes,
 } from 'n8n-workflow';
 import { nanoid } from 'nanoid';
-import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -181,29 +197,43 @@ import {
 	UserError,
 } from '@n8n/errors';
 import { CredentialNotFoundError } from '@/errors/credential-not-found.error';
+import { WorkflowPublishBlockedError } from '@/errors/response-errors/workflow-publish-blocked.error';
 import { EvaluationConfigService } from '@/evaluation.ee/evaluation-config.service';
 import { LlmJudgeProviderRegistry } from '@/evaluation.ee/llm-judge-provider-registry';
+import { EngineV2ExecutionReader } from '@/executions/engine-v2-execution-reader.service';
+import { type ExecutionIdV2, isExecutionIdV2 } from '@/executions/execution-id';
+import { ExecutionListService } from '@/executions/execution-list.service';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
 import {
+	loadEngineV2ExecutionMetadataForViewer,
 	findUnsavedManualExecutionForViewer,
 	getExecutionRedaction,
 	loadExecutionForViewer,
+	loadLatestEngineV2ExecutionForViewer,
 } from '@/executions/execution-viewer-reader';
-import { type CredentialRefusal, findCredentialRefusal } from '@/executions/pre-execution-checks';
+import {
+	type CredentialRefusal,
+	findCredentialRefusal,
+	findOwnAccessCredentialRefusal,
+} from '@/executions/pre-execution-checks';
 import { License } from '@/license';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+import type { EngineV2RunOutcome } from '@/modules/engine-v2/engine-v2-run-awaiter.service';
 import { AgentsBuilderService } from '@/modules/agents/builder/agents-builder.service';
-
 import {
 	scopeCredentialProvider,
 	type AgentCredentialProvider,
 } from './eval/scoped-credential-provider';
-import type { EvalCredentialTestTarget } from './eval/thread-credential-allowlist.service';
 import { InstanceAiBuilderDelegateAdapterService } from './instance-ai-builder-delegate.adapter';
+import { InstanceAiCustomMcpServersAdapterService } from './instance-ai-custom-mcp-servers.adapter';
 import { InstanceAiSkillsAdapterService } from './instance-ai-skills.adapter';
+import type {
+	AssistantCredentialTestTarget,
+	NodeRequestScope,
+} from './turn-setup/assistant-turn-overrides';
 import { DataTableRepository, DataTableService } from '@n8n/backend-module-data-table';
 
-import { SkillsGate } from '@/modules/skills';
+import { SkillsGate, SkillSyncFlagGate, WorkflowsInSkillsFlagGate } from '@/modules/skills';
 import {
 	MCP_REGISTRY_PACKAGE_NAME,
 	getMcpRegistryCredentialOptions,
@@ -220,29 +250,31 @@ import {
 } from '@/node-catalog';
 import { ExecuteNodeService } from '@/node-execution';
 import type { ExecuteNodeResult } from '@/node-execution';
-import { NodeTypes } from '@/node-types';
 import { userHasScopes } from '@/permissions.ee/check-access';
-import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
-import { PostHogClient } from '@/posthog';
+import { checkAiGatewayEligibility } from '@/services/ai-gateway-eligibility';
 import { AiGatewayService } from '@/services/ai-gateway.service';
+import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 import { writeAssistantPreference } from '@/services/ai-preference-write';
+import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
+import { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
 import { FolderService } from '@/services/folder.service';
 import {
 	getParameterOptionsCredentialReferences,
 	NodeResourceExplorerService,
 } from '@/services/node-resource-explorer.service';
+import { OwnershipService } from '@/services/ownership.service';
 import { ProjectService } from '@/services/project.service.ee';
 
 import { TagService } from '@/services/tag.service';
-import { Telemetry } from '@/telemetry';
-import { createAiProxyFetch, createWebSearchFetch } from '@/utils/ai-proxy-fetch';
+import { createWebSearchFetch } from '@/utils/ai-proxy-fetch';
 import { resolveBuiltinNodeDefinitionDirs } from '@/utils/node-definition-dirs';
 import { WorkflowRunner } from '@/workflow-runner';
 import {
 	assertExecutionTimeoutWithinMax,
 	exceedsMaxExecutionTimeout,
 } from '@/workflows/execution-timeout-validation';
-import { getRequiredRedactionScopes } from '@/workflows/utils';
+import { getRequiredRedactionScopes, getWorkflowProjectDetailsSafe } from '@/workflows/utils';
+import { WorkflowCreationService } from '@/workflows/workflow-creation.service';
 import { WorkflowEngineDefaults } from '@/workflows/workflow-engine-defaults';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
@@ -250,8 +282,15 @@ import { WorkflowService } from '@/workflows/workflow.service';
 import { EnterpriseWorkflowService } from '@/workflows/workflow.service.ee';
 
 import { isAgentsAccessEnabled } from './agents-access';
+import { appNamespaceCandidates } from './app-namespace-candidates';
 import { extractResolvedNodeParameters } from './extract-resolved-node-parameters';
-import { waitForInstanceAiExecution } from './instance-ai-execution-wait';
+import {
+	ENGINE_V2_CALL_TIMEOUT_MS,
+	type ExecutionWaitOutcome,
+	isEngineV2ExecutionUnsettled,
+	pollEngineV2Execution,
+	waitForInstanceAiExecution,
+} from './instance-ai-execution-wait';
 import {
 	FOLDER_SCAN_LIMIT,
 	FOLDER_SCAN_PROJECT_LIMIT,
@@ -265,7 +304,17 @@ import {
 	pruneUnreachedVerificationPinData,
 	sdkPinDataToRuntime,
 } from './instance-ai-run-pin-data';
+import {
+	executionFilesContext,
+	type ItemWithFiles,
+	MAX_RUN_OUTPUT_FILES,
+	binaryIdsOf,
+	countItemFiles,
+	storeItemFiles,
+	storeRunOutputFiles,
+} from './instance-ai-run-output-files';
 import { InstanceAiSettingsService } from './instance-ai-settings.service';
+import { skipTimeBasedWaits } from './skip-time-based-waits';
 import type { TemporaryWorkflowMarkers } from './temporary-workflow-markers';
 import {
 	buildToolAgentRequest,
@@ -280,12 +329,11 @@ import { InstanceContextService } from './instance-context.service';
 import type { InstanceContextScope } from './instance-context.service';
 import { InstanceAiMcpRegistryService } from './mcp';
 import { listNodeDiscriminators } from './node-definition-resolver';
-import { fetchAndExtract, maybeSummarize, LRUCache } from './web-research';
+import { recordStartedExecution } from './tracing/execution-span';
+import { fetchAndExtract, fetchCachedPage, LRUCache } from './web-research';
 import { toWorkflowJSON } from './workflow-json';
 import { WorkflowTemplatesService } from './workflow-templates.service';
 import { toUserLike } from '@/utils/to-user-like';
-
-type BuilderTemplatesServiceInstance = InstanceType<typeof BuilderTemplatesService>;
 
 /**
  * Fill in defaults for properties whose visibility depends on sibling values
@@ -327,7 +375,7 @@ function resolveDisplayedDefaults(
  * the same way they will. A node type that does not load is not a tool here:
  * the run fails on the missing type either way.
  */
-function isToolNode(nodeTypes: NodeTypes, node: INode): boolean {
+function isToolNode(nodeTypes: INodeTypes, node: INode): boolean {
 	try {
 		const { description } = nodeTypes.getByNameAndVersion(node.type, node.typeVersion);
 		return NodeHelpers.isTool(description, node.parameters);
@@ -418,25 +466,37 @@ export interface InstanceAiFeatureFlags {
 	configEvalsEnabled: boolean;
 	/** Past-conversation recall: tool, prompt section and first-turn hint. */
 	conversationHistoryEnabled: boolean;
-	/** Progressive workflow policy and planning-tool selection. */
-	progressiveBuildingEnabled: boolean;
+	/** Canvas drafts parsed from the builder's source before the save. */
+	draftWorkflowPreviewEnabled: boolean;
 	/** Concise reply style. Applies only when the default build mode is selected. */
 	conciseStyleEnabled: boolean;
 	setupPanelEnabled: boolean;
 	setupPanelVariant?: 'control' | 'variant';
 	/** Node-usage context surface: the `node-usage` action and the `nodeTypes` filter on `list`. */
 	nodeUsageEnabled: boolean;
-	/** Node attachments from either the canvas or Assistant mentions rollout. */
-	nodeContextEnabled: boolean;
-	/** Per-user folder-exploration gate, passed into `createContext`. Fails
-	 *  closed with every other gate: `getFeatureFlags` never throws, it
-	 *  returns `{}` on a PostHog outage. */
+	/** Folder attribution and folder scoping on the workflows list tool. */
 	folderExplorationEnabled: boolean;
-	credentialDescriptionsEnabled: boolean;
-	/** Shared activity recording and retrieval use the same instance gate. */
+	/** Approval modes: the Manual and Auto selector, and Auto for users without a saved choice. */
+	approvalModesEnabled: boolean;
+	/** The activity reader: its tool, the context block, and the skill about both. Off with the activity log. */
 	instanceContextEnabled: boolean;
 	assistantSkillsEnabled: boolean;
+	skillSourcesEnabled?: boolean;
+	workflowsInSkillsEnabled?: boolean;
+	preferencesNoteVariant?: string;
+	/** Custom MCP servers: only the variant `test` of the flag turns them on. */
+	customMcpServersEnabled: boolean;
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	/** Only the `variant` arm gets the reminder hand-off instructions. */
+	unpublishedWorkflowsReminderEnabled?: boolean;
+	// EOF Experiment cleanup
 }
+
+const AGENT_FEEDBACK_SUMMARY_MAX_LENGTH = 1000;
+const AGENT_FEEDBACK_TOOL_NAME_MAX_LENGTH = 100;
+
+/** Node requests go to the network when no override sends them elsewhere. */
+const sendToNetwork: NodeRequestScope = async (work) => await work();
 
 @Service()
 export class InstanceAiAdapterService {
@@ -456,8 +516,6 @@ export class InstanceAiAdapterService {
 	} | null = null;
 
 	private readonly NODES_CACHE_TTL_MS = 5 * 60 * 1000;
-
-	private templatesService: BuilderTemplatesServiceInstance | undefined;
 
 	private async getNodesFromCache(): Promise<INodeTypeDescription[]> {
 		if (this.nodesCache && Date.now() < this.nodesCache.expiresAt) {
@@ -488,7 +546,7 @@ export class InstanceAiAdapterService {
 		private readonly activeExecutions: ActiveExecutions,
 		private readonly workflowRunner: WorkflowRunner,
 		private readonly loadNodesAndCredentials: LoadNodesAndCredentials,
-		private readonly nodeTypes: NodeTypes,
+		private readonly nodeTypes: NodeTypesProxy,
 		private readonly instanceSettings: InstanceSettings,
 		private readonly dataTableService: DataTableService,
 		private readonly dataTableRepository: DataTableRepository,
@@ -504,13 +562,13 @@ export class InstanceAiAdapterService {
 		private readonly executionPersistence: ExecutionPersistence,
 		private readonly eventService: EventService,
 		private readonly roleService: RoleService,
-		private readonly telemetry: Telemetry,
+		private readonly telemetry: TelemetryProxy,
 		private readonly aiBuilderTemporaryWorkflowRepository: AiBuilderTemporaryWorkflowRepository,
 		private readonly outboundHttp: OutboundHttp,
 		private readonly aiGatewayService: AiGatewayService,
 		private readonly workflowTemplatesService: WorkflowTemplatesService,
 		private readonly collaborationService: CollaborationService,
-		private readonly policyEnforcementService: PolicyEnforcementService,
+		private readonly workflowCreationService: WorkflowCreationService,
 		private readonly nodeCatalogService?: NodeCatalogService,
 		// Optional: absent only in package/test contexts constructed without DI.
 		// DI (by type, not position) always provides it in a running instance.
@@ -557,10 +615,17 @@ export class InstanceAiAdapterService {
 			shouldBypassCredentialTest?: (credentialId: string) => boolean;
 			/** Eval-only: the provider stand-in for a credential type's connection test.
 			 *  A getter for the same reason as the bypass predicate. */
-			getCredentialTestTarget?: (credentialType: string) => EvalCredentialTestTarget | undefined;
+			getCredentialTestTarget?: (
+				credentialType: string,
+			) => AssistantCredentialTestTarget | undefined;
+			/** Eval-only: runs work that makes nodes send requests. See `AssistantTurnOverrides`. */
+			runNodeRequests?: NodeRequestScope;
 			/** Pre-bound agent for the build-existing-agent flow. When omitted, the
 			 *  assistant can create one via the agent_builder_build_agent tool. */
 			agentId?: string;
+			/** Per-user agent-builder gate for the thread's project. Falsy → no
+			 *  builder delegate, so no agent-builder tools or skills are wired. */
+			agentBuilderEnabled?: boolean;
 			/** Per-user config-evals gate (via `resolveExperimentGates`). Falsy →
 			 *  eval-config service/tool not wired. */
 			configEvalsEnabled?: boolean;
@@ -583,13 +648,21 @@ export class InstanceAiAdapterService {
 			temporaryWorkflowMarkers?: TemporaryWorkflowMarkers;
 			/** True while the thread runs the onboarding flow. Gates the `leave-onboarding` tool. */
 			onboardingThread?: boolean;
-			credentialDescriptionsEnabled?: boolean;
 			assistantSkillsEnabled?: boolean;
-			/** Host-resolved model for the run — fallback for utility LLM calls
-			 *  (simulation fixtures, destructiveness classification). */
+			skillSourcesEnabled?: boolean;
+			/** Falsy → the custom MCP servers service and tool are not wired. */
+			customMcpServersEnabled?: boolean;
+			workflowsInSkillsEnabled?: boolean;
+			/** Host-resolved main model for the run. */
 			modelId?: ModelConfig;
+			/** Host-resolved utility model. Absent → utility calls use `modelId`. */
+			utilityModelId?: ModelConfig;
+			/** Bills the token usage of helper LLM calls. */
+			onHelperUsage?: InstanceAiContext['onHelperUsage'];
 			/** Transport for those utility LLM calls. */
 			modelFetch?: FetchFn;
+			/** Unlabeled transport for non-LLM utility fetches such as the models.dev catalog. */
+			catalogFetch?: FetchFn;
 			/** Effective data-sharing setting for this run. Absent → the env value. */
 			allowSendingParameterValues?: boolean;
 		},
@@ -599,9 +672,11 @@ export class InstanceAiAdapterService {
 			pushRef,
 			threadId,
 			projectId,
+			agentBuilderEnabled = true,
 			getCredentialIdAllowlist,
 			shouldBypassCredentialTest,
 			getCredentialTestTarget,
+			runNodeRequests = sendToNetwork,
 			agentId,
 			configEvalsEnabled,
 			setupPanelVariant,
@@ -611,10 +686,15 @@ export class InstanceAiAdapterService {
 			conversationHistory,
 			folderExplorationEnabled,
 			onboardingThread,
-			credentialDescriptionsEnabled,
 			assistantSkillsEnabled,
+			skillSourcesEnabled,
+			customMcpServersEnabled,
+			workflowsInSkillsEnabled,
 			modelId,
+			utilityModelId,
+			onHelperUsage,
 			modelFetch,
+			catalogFetch,
 			allowSendingParameterValues = this.allowSendingParameterValues,
 		} = options ?? {};
 
@@ -629,6 +709,7 @@ export class InstanceAiAdapterService {
 			getCredentialIdAllowlist,
 			shouldBypassCredentialTest,
 			getCredentialTestTarget,
+			runNodeRequests,
 		);
 		const dataTableService = this.createDataTableAdapter(user, projectId);
 		const { assertInBoundProject, assertWorkflowInBoundProject, assertCredentialInBoundProject } =
@@ -650,9 +731,11 @@ export class InstanceAiAdapterService {
 			assertInThreadProject,
 			...(folderExplorationEnabled ? { folderExplorationEnabled: true } : {}),
 			...(onboardingThread ? { onboardingThread: true } : {}),
-			...(credentialDescriptionsEnabled ? { credentialDescriptionsEnabled: true } : {}),
 			modelId,
+			...(utilityModelId ? { utilityModelId } : {}),
+			...(onHelperUsage ? { onHelperUsage } : {}),
 			modelFetch,
+			...(catalogFetch ? { catalogFetch } : {}),
 			workflowService: this.createWorkflowAdapter(user, threadId, projectId, {
 				nodeUsageGateOpen: nodeUsageEnabled === true,
 				folderExploration: folderExplorationEnabled === true,
@@ -666,9 +749,15 @@ export class InstanceAiAdapterService {
 				pushRef,
 				threadId,
 				projectId,
+				runNodeRequests,
 			),
 			credentialService,
-			nodeService: this.createNodeAdapter(user, projectId, shouldBypassCredentialTest),
+			nodeService: this.createNodeAdapter(
+				user,
+				projectId,
+				shouldBypassCredentialTest,
+				runNodeRequests,
+			),
 			dataTableService,
 			...(configEvalsEnabled && this.evaluationConfigService
 				? {
@@ -686,6 +775,7 @@ export class InstanceAiAdapterService {
 						user,
 						allowSendingParameterValues,
 						projectId,
+						runNodeRequests,
 					)
 				: undefined,
 			conversationHistoryService: conversationHistory,
@@ -694,26 +784,38 @@ export class InstanceAiAdapterService {
 				? { activityService: this.createActivityAdapter(user, projectId) }
 				: {}),
 			// Absent only in test contexts constructed without DI.
-			...(this.aiPreferenceService
+			...(this.aiPreferenceService && Container.get(AiPreferenceSettingsService).isEnabled
 				? { aiPreferenceService: this.createPreferenceAdapter(user) }
 				: {}),
-			skillService: this.getSkillService(user, assistantSkillsEnabled === true),
+			// Reports go out only as telemetry. Without it the tool would make calls that do nothing.
+			...(this.globalConfig.diagnostics.enabled
+				? { agentFeedbackService: this.createAgentFeedbackAdapter(user) }
+				: {}),
+			skillService: this.getSkillService(
+				user,
+				assistantSkillsEnabled === true,
+				skillSourcesEnabled,
+				workflowsInSkillsEnabled,
+			),
 			appService: this.createAppAdapter(user, projectId, threadId),
+			...(customMcpServersEnabled === true
+				? { customMcpServerService: this.createCustomMcpServerAdapter(user, projectId, threadId) }
+				: {}),
 			webResearchService: this.createWebResearchAdapter(user, searchProxyConfig),
 			workspaceService: this.createWorkspaceAdapter(user, projectId),
-			templatesService: this.getTemplatesService(),
 			workflowTemplateService: this.createWorkflowTemplateAdapter(),
 			licenseHints: this.buildLicenseHints(),
+			engineSetup: Container.get(WorkflowEngineDefaults).getSetup(),
 			logger: this.logger,
 			nodeTypesProvider: this.nodeTypes,
 			// Optional call for the same reason as addPostProcessor?.() above:
 			// adapter tests construct the service with placeholder deps.
 			outputSchemaLookup: this.loadNodesAndCredentials.createOutputSchemaLookup?.(),
 			allowSendingParameterValues,
-			...(builderDelegateAdapter && agentId && projectId
+			...(builderDelegateAdapter && agentId && projectId && agentBuilderEnabled
 				? { agentBuilderTarget: { agentId, projectId } }
 				: {}),
-			...(builderDelegateAdapter && projectId
+			...(builderDelegateAdapter && projectId && agentBuilderEnabled
 				? {
 						builderDelegate: builderDelegateAdapter.createDelegate(
 							user,
@@ -758,16 +860,20 @@ export class InstanceAiAdapterService {
 	private getSkillService(
 		user: User,
 		assistantSkillsEnabled: boolean,
+		skillSourcesEnabled?: boolean,
+		workflowsInSkillsEnabled?: boolean,
 	): InstanceAiSkillService | undefined {
 		try {
 			if (!Container.get(SkillsGate).isEnabled) return undefined;
 			return Container.get(InstanceAiSkillsAdapterService).createService(
 				user,
 				assistantSkillsEnabled,
+				skillSourcesEnabled,
+				workflowsInSkillsEnabled,
 			);
 		} catch (error) {
 			this.logger.warn('Failed to resolve the skills adapter; skill tools disabled', {
-				error: error instanceof Error ? error.message : String(error),
+				error: ensureError(error).message,
 			});
 			return undefined;
 		}
@@ -787,7 +893,7 @@ export class InstanceAiAdapterService {
 			return Container.get(InstanceAiBuilderDelegateAdapterService);
 		} catch (error) {
 			this.logger.warn('Failed to resolve builder delegate adapter; agent building disabled', {
-				error: error instanceof Error ? error.message : String(error),
+				error: ensureError(error).message,
 			});
 			return null;
 		}
@@ -809,35 +915,48 @@ export class InstanceAiAdapterService {
 		}
 	}
 
+	/**
+	 * Reads the flag for the instance, as the server routes do. So the tool is in the chat only
+	 * when its calls can work.
+	 */
+	private async isCustomMcpServersEnabled(): Promise<boolean> {
+		try {
+			if (!Container.get(ModuleRegistry).isActive('mcp-servers')) return false;
+			const { CustomMcpServersGate } = await import('@n8n/backend-module-mcp-servers');
+			return await Container.get(CustomMcpServersGate).isEnabled();
+		} catch {
+			return false;
+		}
+	}
+
 	/** Resolves experiment assignments. */
 	async resolveExperimentGates(user: User): Promise<InstanceAiFeatureFlags> {
 		let flags: Awaited<ReturnType<PostHogClient['getFeatureFlags']>> = {};
-		let instanceContextEnabled = false;
-		let assistantSkillsEnabled = false;
+		let skillSourcesEnabled = false;
+		let workflowsInSkillsEnabled = false;
 		try {
-			const postHog = Container.get(PostHogClient);
-			const [userFlags, instanceFlag, assistantSkillsFlag] = await Promise.allSettled([
-				postHog.getFeatureFlags(user),
-				postHog.getFeatureFlagForInstance(INSTANCE_ACTIVITY_CONTEXT_FLAG),
-				postHog.getFeatureFlagForInstance(ASSISTANT_SKILLS_FLAG),
+			const [userFlags, workflowsInSkillsFlag] = await Promise.allSettled([
+				Container.get(PostHogClient).getFeatureFlags(user),
+				(async () => await Container.get(WorkflowsInSkillsFlagGate).isEnabled())(),
 			]);
 			if (userFlags.status === 'fulfilled') flags = userFlags.value;
-			instanceContextEnabled = instanceFlag.status === 'fulfilled' && instanceFlag.value === true;
-			assistantSkillsEnabled =
-				assistantSkillsFlag.status === 'fulfilled' && assistantSkillsFlag.value === true;
+			workflowsInSkillsEnabled =
+				workflowsInSkillsFlag.status === 'fulfilled' && workflowsInSkillsFlag.value;
+			// Reuse the assignments already fetched for this turn.
+			skillSourcesEnabled = Container.get(SkillSyncFlagGate).isEnabledForFlags(flags);
 		} catch {
 			// Leave unreadable flags unassigned.
 		}
 		const setupPanelVariant = flags[INSTANCE_AI_SETUP_PANEL_FLAG];
+		const preferencesNoteVariant = flags[INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG];
 		return {
-			credentialDescriptionsEnabled: flags[CREDENTIAL_DESCRIPTIONS_FLAG] === true,
 			configEvalsEnabled: flags[CONFIG_EVALUATIONS_FLAG] === CONFIG_EVALUATIONS_ENABLED_VARIANT,
 			conversationHistoryEnabled:
 				flags[INSTANCE_AI_CONVERSATION_HISTORY_FLAG] ===
 				INSTANCE_AI_CONVERSATION_HISTORY_ENABLED_VARIANT,
-			progressiveBuildingEnabled:
-				flags[INSTANCE_AI_PROGRESSIVE_BUILDING_FLAG] ===
-				INSTANCE_AI_PROGRESSIVE_BUILDING_ENABLED_VARIANT,
+			draftWorkflowPreviewEnabled:
+				flags[INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_FLAG] ===
+				INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_ENABLED_VARIANT,
 			conciseStyleEnabled:
 				flags[INSTANCE_AI_CONCISE_STYLE_FLAG] === INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT,
 			setupPanelEnabled: setupPanelVariant === INSTANCE_AI_SETUP_PANEL_ENABLED_VARIANT,
@@ -845,13 +964,19 @@ export class InstanceAiAdapterService {
 				? { setupPanelVariant }
 				: {}),
 			nodeUsageEnabled: flags[INSTANCE_AI_NODE_USAGE_FLAG] === true,
-			nodeContextEnabled:
-				flags[CANVAS_NODE_CONTEXT_FLAG] === true || flags[AI_ASSISTANT_AT_MENTIONS_FLAG] === true,
-			folderExplorationEnabled:
-				flags[INSTANCE_AI_FOLDER_EXPLORATION_FLAG] ===
-				INSTANCE_AI_FOLDER_EXPLORATION_ENABLED_VARIANT,
-			instanceContextEnabled,
-			assistantSkillsEnabled,
+			folderExplorationEnabled: true,
+			approvalModesEnabled: flags[INSTANCE_AI_APPROVAL_MODES_FLAG] === true,
+			customMcpServersEnabled: await this.isCustomMcpServersEnabled(),
+			instanceContextEnabled: this.globalConfig.activityLog.enabled,
+			assistantSkillsEnabled: true,
+			...(skillSourcesEnabled ? { skillSourcesEnabled } : {}),
+			...(workflowsInSkillsEnabled ? { workflowsInSkillsEnabled } : {}),
+			...(typeof preferencesNoteVariant === 'string' ? { preferencesNoteVariant } : {}),
+			// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+			...(flags[UNPUBLISHED_WORKFLOWS_REMINDER_FLAG] === 'variant'
+				? { unpublishedWorkflowsReminderEnabled: true }
+				: {}),
+			// EOF Experiment cleanup
 		};
 	}
 
@@ -879,6 +1004,37 @@ export class InstanceAiAdapterService {
 					...(input.beforeId !== undefined ? { beforeId: input.beforeId } : {}),
 				}),
 			expand: async (id) => await instanceContext.expand({ id, user, scope }),
+		};
+	}
+
+	/**
+	 * The summary and the tool name are agent-written text, so secrets and personal data
+	 * are removed here. Redaction runs on the full text before the cut, so a secret
+	 * that crosses the cut is still found.
+	 */
+	private createAgentFeedbackAdapter(user: User): InstanceAiAgentFeedbackService {
+		return {
+			send: ({ category, severity, summary, toolName, threadId, runId }) => {
+				this.telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.ASSISTANT_SENT_FEEDBACK, {
+					user_id: user.id,
+					...(threadId ? { thread_id: threadId } : {}),
+					...(runId ? { run_id: runId } : {}),
+					category,
+					severity,
+					summary: redactTelemetryText(summary, {
+						maxLength: AGENT_FEEDBACK_SUMMARY_MAX_LENGTH,
+						redactDates: true,
+					}),
+					...(toolName
+						? {
+								tool_name: redactTelemetryText(toolName, {
+									maxLength: AGENT_FEEDBACK_TOOL_NAME_MAX_LENGTH,
+									redactDates: true,
+								}),
+							}
+						: {}),
+				});
+			},
 		};
 	}
 
@@ -976,6 +1132,7 @@ export class InstanceAiAdapterService {
 		user: User,
 		allowSendingParameterValues: boolean,
 		boundProjectId?: string,
+		runNodeRequests: NodeRequestScope = sendToNetwork,
 	): InstanceAiExecuteNodeService {
 		const { resolveProjectId } = this.createProjectScopeHelpers(user, boundProjectId);
 		return {
@@ -984,17 +1141,56 @@ export class InstanceAiAdapterService {
 				// The caller supplies the node type and parameters, so a standalone run
 				// authors a workflow. See ADR-20261012-require-create-and-execute-scopes-for-standalone-node-runs.
 				const projectId = await resolveProjectId(['workflow:create', 'workflow:execute']);
-				const result = await executeNodeService.run(user, {
-					type: request.type,
-					version: request.version,
-					config: {
-						parameters: request.config.parameters as INodeParameters,
-						credentials: request.config.credentials,
-					},
-					input: request.input as Array<{ json: IDataObject }> | undefined,
-					timeoutMs: request.timeoutMs,
-					projectId,
-				});
+				// The privacy setting hides the output items, so it keeps their files out of the chat too.
+				const { storeOutputFile } = request;
+				const storeOutputFiles =
+					storeOutputFile && allowSendingParameterValues
+						? async (
+								items: Array<{ binary?: IBinaryKeyData }>,
+								source: InstanceAiWorkflowFileSource,
+							) => {
+								// The output items name the file of each binary, so the model can tell which item a file belongs to.
+								const fileIds = new Map<IBinaryData | string, string>();
+								const stored = await storeItemFiles(
+									items,
+									storeOutputFile,
+									`one node run returns at most ${MAX_RUN_OUTPUT_FILES} files`,
+									{
+										source,
+										// The temporary workflow of a node run uses the default binary mode.
+										combinedBinaryMode: false,
+										inputBinaryIds: binaryIdsOf(request.input ?? []),
+										onStored: (binary, fileId) => fileIds.set(binary.id ?? binary, fileId),
+									},
+								);
+								return {
+									...stored,
+									fileIdOf: (binary: IBinaryData) => fileIds.get(binary.id ?? binary),
+								};
+							}
+						: undefined;
+				const input = request.input as
+					| Array<{ json: IDataObject; binary?: IBinaryKeyData }>
+					| undefined;
+				// The tool resolves `binary` only from conversation files, so grant the run
+				// exactly those, as the workflow runs of the Assistant do.
+				const binaryDataAccess = input ? collectBinaryDataIds(input) : [];
+				const result = await runNodeRequests(
+					async () =>
+						await executeNodeService.run(user, {
+							type: request.type,
+							version: request.version,
+							config: {
+								parameters: request.config.parameters as INodeParameters,
+								credentials: request.config.credentials,
+							},
+							input,
+							...(binaryDataAccess.length > 0 ? { binaryDataAccess } : {}),
+							...(storeOutputFiles ? { storeOutputFiles } : {}),
+							timeoutMs: request.timeoutMs,
+							projectId,
+						}),
+				);
 				return redactExecuteNodeResult(result, allowSendingParameterValues);
 			},
 		};
@@ -1029,18 +1225,6 @@ export class InstanceAiAdapterService {
 		return meta;
 	}
 
-	getTemplatesService(): BuilderTemplatesServiceInstance {
-		if (!this.templatesService) {
-			this.templatesService = new BuilderTemplatesService({
-				...builderTemplatesOptionsFromEnv({ logger: this.logger }),
-				cacheDir: path.join(this.instanceSettings.n8nFolder, 'n8n-sdk-templates'),
-				logger: this.logger,
-				fetch: createAiProxyFetch(this.outboundHttp),
-			});
-		}
-		return this.templatesService;
-	}
-
 	private createWorkflowTemplateAdapter(): InstanceAiWorkflowTemplateService {
 		const workflowTemplatesService = this.workflowTemplatesService;
 		return {
@@ -1070,6 +1254,11 @@ export class InstanceAiAdapterService {
 		if (!this.teamProjectsLicensed()) {
 			hints.push(
 				'**Team projects** — this instance has no team-project license. `list_projects` returns only the user personal project and the project of this conversation, even when the instance holds more. Do not offer to create or move resources into another project. Team projects need a plan upgrade.',
+			);
+		}
+		if (this.licenseState?.isAPIDisabled()) {
+			hints.push(
+				'**n8n API**: the plan of this instance does not include the n8n API. Users cannot create API keys for this instance, so an n8n API credential (`n8nApi`) or the n8n node cannot connect to this instance. They can still connect to another n8n instance. Tell the user this before you give API key steps for this instance, before you build a workflow that calls its API, and before you open a setup card for it.',
 			);
 		}
 		return hints;
@@ -1192,7 +1381,7 @@ export class InstanceAiAdapterService {
 				}
 			: {};
 		// The Assistant agent keeps its markers in its own thread state. The current
-		// runtime uses the temporary workflow table, written with the workflow.
+		// runtime uses the temporary workflow table.
 		const markers = options.temporaryWorkflowMarkers;
 		const isTemporary = async (workflowId: string) =>
 			markers
@@ -1223,7 +1412,7 @@ export class InstanceAiAdapterService {
 			eventService,
 			// EOF Experiment cleanup
 			collaborationService,
-			policyEnforcementService,
+			workflowCreationService,
 			workflowDependencyQueryService,
 		} = this;
 		const logger = this.logger;
@@ -1318,7 +1507,11 @@ export class InstanceAiAdapterService {
 				if (requested.folderId !== undefined && requested.folderId !== '') {
 					try {
 						add(
-							await folderRepository.findOneOrFailFolderInProject(requested.folderId, projectId),
+							await folderRepository.findOneOrFailFolderInProject(
+								requested.folderId,
+								projectId,
+								'workflow',
+							),
 							projectId,
 						);
 					} catch {
@@ -1367,7 +1560,7 @@ export class InstanceAiAdapterService {
 				logger.warn('Failed to notify open editors of an AI workflow update', {
 					threadId,
 					workflowId,
-					error: error instanceof Error ? error.message : String(error),
+					error: ensureError(error).message,
 				});
 			}
 		};
@@ -1659,7 +1852,10 @@ export class InstanceAiAdapterService {
 				assertNotReadOnly();
 				await assertWorkflowInBoundProject(workflowId);
 				await assertNotLockedByEditor(workflowId);
-				const result = await workflowService.archive(user, workflowId, { skipArchived: true });
+				const result = await workflowService.archive(user, workflowId, {
+					skipArchived: true,
+					source: 'n8n-ai',
+				});
 				if (!result) {
 					throw new WorkflowNotFoundError(workflowId);
 				}
@@ -1669,7 +1865,7 @@ export class InstanceAiAdapterService {
 			async unarchive(workflowId: string) {
 				assertNotReadOnly();
 				await assertWorkflowInBoundProject(workflowId);
-				const result = await workflowService.unarchive(user, workflowId);
+				const result = await workflowService.unarchive(user, workflowId, { source: 'n8n-ai' });
 				if (!result) {
 					throw new WorkflowNotFoundError(workflowId);
 				}
@@ -1698,7 +1894,7 @@ export class InstanceAiAdapterService {
 					return false;
 				}
 
-				await workflowService.archive(user, workflowId, { skipArchived: true });
+				await workflowService.archive(user, workflowId, { skipArchived: true, source: 'n8n-ai' });
 				await unmarkTemporary(workflowId);
 				return true;
 			},
@@ -1734,6 +1930,29 @@ export class InstanceAiAdapterService {
 				return { activeVersionId: wf.activeVersionId };
 			},
 
+			async getPublishReviewBlock(workflowId: string, versionId?: string) {
+				const workflow = await workflowFinderService.findWorkflowForUser(workflowId, user, [
+					'workflow:publish',
+				]);
+				if (!workflow) throw new WorkflowNotFoundError(workflowId);
+				// The publish refuses archived workflows with its own error, and they cannot go to review.
+				if (workflow.isArchived) return undefined;
+
+				const targetVersionId = versionId ?? workflow.versionId;
+				// Same as the publish: the live version goes live again without the review rules.
+				if (targetVersionId === workflow.activeVersionId) return undefined;
+
+				try {
+					await Container.get(WorkflowPublishGuardProxy).assertCanPublish(workflowId, {
+						versionId: targetVersionId,
+					});
+					return undefined;
+				} catch (error) {
+					if (error instanceof WorkflowPublishBlockedError) return error.details.reason;
+					throw error;
+				}
+			},
+
 			async unpublish(workflowId: string) {
 				await assertWorkflowInBoundProject(workflowId);
 				await assertNotLockedByEditor(workflowId);
@@ -1750,7 +1969,12 @@ export class InstanceAiAdapterService {
 				if (!wf) throw new WorkflowNotFoundError(workflowId);
 				if (!versionId) return toWorkflowJSON(wf, { redactParameters });
 				const version = await workflowHistoryService.getVersion(user, workflowId, versionId);
-				return toWorkflowJSON(wf, { redactParameters, graph: version });
+				// The version stores its own engine, so its source must not show the draft's engine.
+				const settings = Container.get(WorkflowVersionedSettingsService).forVersionRun(
+					wf.settings,
+					version,
+				);
+				return toWorkflowJSON({ ...wf, settings }, { redactParameters, graph: version });
 			},
 
 			async getPinnedDataSummary(workflowId: string) {
@@ -1799,12 +2023,26 @@ export class InstanceAiAdapterService {
 				]);
 				if (!accessible) return null;
 
-				const [latest] = await executionRepository.find({
-					select: ['id'],
-					where: { workflowId },
-					order: { startedAt: 'DESC' },
-					take: 1,
-				});
+				// A workflow can have runs on both engines, for example after a switch
+				// of its engine. The newer run wins.
+				const [latest, latestV2] = await Promise.all([
+					executionRepository.findOne({
+						select: ['id', 'startedAt'],
+						where: { workflowId },
+						order: { startedAt: 'DESC' },
+					}),
+					// A data plane failure must not hide the v1 run data from validation.
+					loadLatestEngineV2ExecutionForViewer(workflowId, user).catch((error: unknown) => {
+						logger.warn('Failed to read the latest engine v2 execution', {
+							workflowId,
+							error: ensureError(error).message,
+						});
+						return undefined;
+					}),
+				]);
+				if (latestV2 && !isOlderRun(latestV2.startedAt, latest?.startedAt)) {
+					return latestV2.data?.resultData?.runData ?? null;
+				}
 				if (!latest) return null;
 
 				const execution = await loadExecutionForViewer(latest.id, user);
@@ -1850,62 +2088,28 @@ export class InstanceAiAdapterService {
 				});
 				assertExecutionTimeoutWithinMax(settings.executionTimeout, maxExecutionTimeout);
 
-				// Strip redactionPolicy if the user lacks the required scope —
-				// mirrors the check in WorkflowCreationService.createWorkflow().
-				if (settings.redactionPolicy !== undefined && settings.redactionPolicy !== 'none') {
-					const canUpdateRedaction = await userHasScopes(
-						user,
-						['workflow:enableRedaction'],
-						false,
-						{ projectId },
+				// Checked before the create, so a workflow that cannot be marked is not written.
+				if (options?.markAsAiTemporary && !markers && !threadId) {
+					throw new UnexpectedError(
+						'Cannot mark AI-builder temporary workflow without a thread ID',
 					);
-					if (!canUpdateRedaction) {
-						delete settings.redactionPolicy;
-					}
 				}
 
-				// Create the workflow shell WITHOUT nodes — so that the subsequent
-				// update() detects a real change and creates a WorkflowHistory entry.
-				// Without a history entry, activateWorkflow() fails with "Version not found"
-				// because it looks up workflow.versionId in WorkflowHistory.
-				const newWorkflow = workflowRepository.create({
-					name: json.name,
-					nodes: [] as INode[],
-					connections: {},
-					settings,
-					active: false,
-					versionId: randomUUID(),
-				} as Partial<WorkflowEntity>);
-
-				// The shell has no nodes, so the real content check is the `update()` below.
-				// This call is still needed: `createContent` refuses to write without a clearance.
-				const cleared = await policyEnforcementService.enforceWorkflowSave(
+				// The shell has no nodes: the `update()` below adds the content, so the
+				// content checks of the save path stay in one place.
+				const saved = await workflowCreationService.createWorkflow(
+					user,
+					workflowRepository.create({
+						name: json.name,
+						nodes: [] as INode[],
+						connections: {},
+						settings,
+					} as Partial<WorkflowEntity>),
 					{
-						workflow: { id: null, name: newWorkflow.name, nodes: newWorkflow.nodes },
-						storedWorkflow: null,
 						projectId,
-					},
-					{ kind: 'user', user },
-				);
-
-				const saved = await workflowRepository.runInTransaction(
-					{ policyCleared: cleared },
-					async (transactionManager, ctx) => {
-						const workflow = await workflowRepository.createContent(newWorkflow, ctx);
-						await sharedWorkflowRepository.makeOwner([workflow.id], projectId, transactionManager);
-						if (options?.markAsAiTemporary && !markers) {
-							if (!threadId) {
-								throw new UnexpectedError(
-									'Cannot mark AI-builder temporary workflow without a thread ID',
-								);
-							}
-							await aiBuilderTemporaryWorkflowRepository.mark(
-								workflow.id,
-								threadId,
-								transactionManager,
-							);
-						}
-						return workflow;
+						source: 'n8n-ai',
+						skipHistoryVersion: true,
+						...(placement ? { parentFolderId: placement.id } : {}),
 					},
 				);
 
@@ -1916,16 +2120,20 @@ export class InstanceAiAdapterService {
 					name: json.name,
 					nodes: nodes as unknown as INode[],
 					connections: json.connections as unknown as IConnections,
-					settings,
+					// The create can raise settings to instance defaults. Send the stored ones.
+					settings: saved.settings ?? settings,
 					pinData: sdkPinDataToRuntime(json.pinData),
 					nodeGroups: sdkNodeGroupsToRuntime(json.nodeGroups),
 				} as Partial<WorkflowEntity>);
 
 				let updated: WorkflowEntity;
 				try {
-					// Thread state is not part of the transaction above. Marking here puts a
+					// The marker is not part of the create transaction. Marking here puts a
 					// failed write on the cleanup path, so the shell does not stay behind.
-					if (options?.markAsAiTemporary && markers) await markers.mark(saved.id);
+					if (options?.markAsAiTemporary) {
+						if (markers) await markers.mark(saved.id);
+						else if (threadId) await aiBuilderTemporaryWorkflowRepository.mark(saved.id, threadId);
+					}
 
 					// Enforce credential tamper protection — same guard as the
 					// REST controller (workflows.controller PATCH /:workflowId).
@@ -1940,16 +2148,18 @@ export class InstanceAiAdapterService {
 
 					updated = await workflowService.update(user, updateData, saved.id, {
 						source: 'n8n-ai',
-						...(placement ? { parentFolderId: placement.id } : {}),
 					});
 				} catch (error) {
 					logger.warn('AI-builder workflow save failed', {
 						threadId,
 						workflowId: saved.id,
-						error: error instanceof Error ? error.message : String(error),
+						error: ensureError(error).message,
 					});
 					try {
-						const archived = await workflowService.archive(user, saved.id, { skipArchived: true });
+						const archived = await workflowService.archive(user, saved.id, {
+							skipArchived: true,
+							source: 'n8n-ai',
+						});
 						if (archived && options?.markAsAiTemporary) {
 							await unmarkTemporary(saved.id);
 						}
@@ -1957,7 +2167,7 @@ export class InstanceAiAdapterService {
 						logger.warn('Failed to clean up AI-builder workflow shell after create failure', {
 							threadId,
 							workflowId: saved.id,
-							error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+							error: ensureError(cleanupError).message,
 						});
 					}
 					throw error;
@@ -2073,7 +2283,7 @@ export class InstanceAiAdapterService {
 					logger.warn('AI-builder workflow save failed', {
 						threadId,
 						workflowId,
-						error: error instanceof Error ? error.message : String(error),
+						error: ensureError(error).message,
 					});
 					throw error;
 				}
@@ -2175,6 +2385,7 @@ export class InstanceAiAdapterService {
 
 				const updated = await workflowService.update(user, updateData, workflowId, {
 					source: 'n8n-ai',
+					restoredVersionSettings: version.settings,
 				});
 
 				await notifyWorkflowUpdated(workflowId);
@@ -2189,7 +2400,13 @@ export class InstanceAiAdapterService {
 							data: { name?: string | null; description?: string | null },
 						) {
 							await assertWorkflowInBoundProject(workflowId);
-							await workflowHistoryService.updateVersionForUser(user, workflowId, versionId, data);
+							await workflowHistoryService.updateVersionForUser(
+								user,
+								workflowId,
+								versionId,
+								data,
+								'n8n-ai',
+							);
 						},
 					}
 				: {}),
@@ -2202,6 +2419,7 @@ export class InstanceAiAdapterService {
 		pushRef?: string,
 		threadId?: string,
 		boundProjectId?: string,
+		runNodeRequests: NodeRequestScope = sendToNetwork,
 	): InstanceAiExecutionService {
 		const {
 			workflowFinderService,
@@ -2214,6 +2432,7 @@ export class InstanceAiAdapterService {
 			telemetry,
 			logger,
 			globalConfig,
+			eventService,
 		} = this;
 		const assertNotReadOnly = () => this.assertInstanceNotReadOnly('executions');
 		const { assertWorkflowInBoundProject } = this.createProjectScopeHelpers(user, boundProjectId);
@@ -2231,6 +2450,15 @@ export class InstanceAiAdapterService {
 			executionId: string,
 			scopes: Scope[] = ['workflow:read', 'execution:read'],
 		) => {
+			// An engine v2 execution has a UUID id and lives only on the data plane.
+			if (isExecutionIdV2(executionId)) {
+				const execution = await loadEngineV2ExecutionMetadataForViewer(executionId, user, scopes);
+				if (!execution) {
+					throw new Error(`Execution ${executionId} not found`);
+				}
+				return execution;
+			}
+
 			// A manual execution that n8n did not save stays readable only for the user who
 			// started it, until pruning hard-deletes it.
 			const execution =
@@ -2263,17 +2491,170 @@ export class InstanceAiAdapterService {
 		};
 
 		/** The outcome of a run, read back for the agent. Missing data reads as `unknown`. */
-		const readOutcome = async (executionId: string, subNodeTarget?: string) => {
+		const readOutcome = async (
+			executionId: string,
+			subNodeTarget?: string,
+		): Promise<{
+			result: ExecutionResult;
+			execution?: IExecutionResponse;
+		}> => {
 			const execution = await loadExecutionForViewer(executionId, user);
 			if (!execution) {
 				return { result: { executionId, status: 'unknown' } satisfies ExecutionResult };
 			}
-			return await extractExecutionOutcome(
+			const result = await extractExecutionResult(
 				execution,
 				allowSendingParameterValues,
 				nodeTypes,
 				subNodeTarget,
 			);
+			// A caller can read more from the execution without a second load.
+			return { result, execution };
+		};
+
+		/**
+		 * The v1 status of an engine v2 execution of `workflowId`. Only call it after
+		 * an access check on that workflow.
+		 */
+		const readEngineV2Status = async (executionId: ExecutionIdV2, workflowId: string) => {
+			const execution = await Container.get(EngineV2ExecutionReader).findOne(
+				executionId,
+				[workflowId],
+				{ includeData: false },
+			);
+			return execution?.status;
+		};
+
+		const cancelEngineV2Run = async (executionId: ExecutionIdV2) => {
+			try {
+				await withTimeout(
+					Container.get(EngineDataPlaneProxyService).cancelExecution(executionId),
+					ENGINE_V2_CALL_TIMEOUT_MS,
+					() => new OperationalError('Cancelling the engine v2 run timed out'),
+				);
+			} catch {
+				// A failed or slow cancel must not hide the outcome of the wait.
+			}
+		};
+
+		const settleEngineV2Wait = async (
+			executionId: ExecutionIdV2,
+			workflowId: string,
+			outcome: EngineV2RunOutcome,
+			timeoutMs: number,
+		): Promise<ExecutionWaitOutcome> => {
+			switch (outcome.kind) {
+				case 'finished':
+				// As in v1, a paused run counts as settled.
+				case 'paused':
+					return { kind: 'completed' };
+				case 'aborted':
+					await cancelEngineV2Run(executionId);
+					return { kind: 'cancelled', reason: 'abort', message: 'Execution was cancelled' };
+				case 'timeout': {
+					// The end event can be lost, or the run waits in a way that is not a pause.
+					const status = await withTimeout(
+						readEngineV2Status(executionId, workflowId),
+						ENGINE_V2_CALL_TIMEOUT_MS,
+						() => new OperationalError('Reading the engine v2 run status timed out'),
+					).catch(() => undefined);
+					if (status !== undefined && !isEngineV2ExecutionUnsettled(status)) {
+						return { kind: 'completed' };
+					}
+					await cancelEngineV2Run(executionId);
+					return {
+						kind: 'cancelled',
+						reason: 'timeout',
+						message: `Execution timed out after ${timeoutMs}ms and was cancelled`,
+					};
+				}
+			}
+		};
+
+		/**
+		 * Returns a function that records the run in the audit log under the user, as
+		 * a manual run from the editor does. It reads the project before the run
+		 * starts, so the record does not wait for a lookup after the start.
+		 */
+		const prepareWorkflowExecutedEvent = async (
+			runData: IWorkflowExecutionDataProcess,
+			workflowId: string,
+		) => {
+			const { projectId, projectName } = await getWorkflowProjectDetailsSafe(
+				Container.get(OwnershipService),
+				workflowId,
+			);
+			return (executionId: string) =>
+				eventService.emit('workflow-executed', {
+					user: toUserLike(user),
+					workflowId,
+					workflowName: runData.workflowData.name,
+					executionId,
+					projectId,
+					projectName,
+					source: 'assistant',
+				});
+		};
+
+		const startAndWait = async (
+			runData: IWorkflowExecutionDataProcess,
+			args: { workflowId: string; timeoutMs: number; abortSignal?: AbortSignal },
+		): Promise<{ executionId: string; waitOutcome: ExecutionWaitOutcome }> => {
+			const { workflowId, timeoutMs, abortSignal } = args;
+			const emitWorkflowExecuted = await prepareWorkflowExecutedEvent(runData, workflowId);
+			if (!Container.get(EngineV2Dispatcher).routesToEngineV2(runData)) {
+				const executionId = await runNodeRequests(async () => await workflowRunner.run(runData));
+				emitWorkflowExecuted(executionId);
+				recordStartedExecution(executionId, workflowId);
+				const waitOutcome = await waitForInstanceAiExecution({
+					activeExecutions,
+					executionId,
+					timeoutMs,
+					abortSignal,
+				});
+				return { executionId, waitOutcome };
+			}
+
+			// Loaded here, because only an engine v2 run needs the module code.
+			const { EngineV2RunAwaiter } = await import(
+				'@/modules/engine-v2/engine-v2-run-awaiter.service.js'
+			);
+			const { executionId, outcome } = await runNodeRequests(
+				async () =>
+					await Container.get(EngineV2RunAwaiter).runAndWait(runData, {
+						timeoutMs,
+						abortSignal,
+						onStarted: (startedId) => {
+							emitWorkflowExecuted(startedId);
+							recordStartedExecution(startedId, workflowId);
+						},
+					}),
+			);
+			const waitOutcome = await settleEngineV2Wait(executionId, workflowId, outcome, timeoutMs);
+			return { executionId, waitOutcome };
+		};
+
+		/**
+		 * Stops an engine v2 execution. The engine decides the race against the end
+		 * of the run, so its answer wins over `status`.
+		 */
+		const stopEngineV2Execution = async (executionId: ExecutionIdV2, status: string) => {
+			const notRunning = {
+				success: false,
+				message: `Execution ${executionId} is not currently running`,
+			};
+			if (!isEngineV2ExecutionUnsettled(status)) return notRunning;
+
+			try {
+				const outcome = await Container.get(EngineDataPlaneProxyService).cancelExecution(
+					executionId,
+				);
+				return outcome?.cancelled
+					? { success: true, message: `Execution ${executionId} cancelled` }
+					: notRunning;
+			} catch {
+				return { success: false, message: `Failed to cancel execution ${executionId}` };
+			}
 		};
 
 		return {
@@ -2313,7 +2694,11 @@ export class InstanceAiAdapterService {
 						: {}),
 				};
 
-				const executions = await executionRepository.findManyByRangeQuery(query);
+				// With the engine-v2 module on, the executions of both engines merge into
+				// one list, as on the executions page.
+				const executions = Container.get(EngineDataPlaneProxyService).isAvailable()
+					? (await Container.get(ExecutionListService).findPageWithCount(query)).results
+					: await executionRepository.findManyByRangeQuery(query);
 
 				return executions.map(
 					(e): InstanceAiExecutionSummary => ({
@@ -2321,8 +2706,10 @@ export class InstanceAiAdapterService {
 						workflowId: e.workflowId,
 						workflowName: e.workflowName ?? '',
 						status: e.status,
-						startedAt: String(e.startedAt ?? ''),
-						finishedAt: e.stoppedAt ? String(e.stoppedAt) : undefined,
+						startedAt:
+							e.startedAt instanceof Date ? e.startedAt.toISOString() : (e.startedAt ?? ''),
+						finishedAt:
+							e.stoppedAt instanceof Date ? e.stoppedAt.toISOString() : (e.stoppedAt ?? undefined),
 						mode: e.mode,
 						workflowVersionId: e.workflowVersionId ?? null,
 					}),
@@ -2350,6 +2737,12 @@ export class InstanceAiAdapterService {
 					options?.triggerNodeName !== undefined
 						? resolveRequestedTriggerNode(nodes, options.triggerNodeName)
 						: findTriggerNode(nodes);
+				// The files go to the trigger item. Without a trigger, the run would silently drop them.
+				if (options?.binary && !triggerNode) {
+					throw new UserError(
+						'This workflow has no trigger node, so a run cannot take files. Add a trigger to give it files.',
+					);
+				}
 
 				const timeoutMs = Math.min(options?.timeout ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS);
 
@@ -2361,6 +2754,12 @@ export class InstanceAiAdapterService {
 
 				const credentialRefusal = await findCredentialRefusal(workflowId, nodes, user.id);
 
+				// A verification run tests the workflow logic, not the passage of time.
+				// Without this, each retry or throttle wait adds its real duration.
+				const waits = options?.isVerificationRun
+					? skipTimeBasedWaits(nodes)
+					: { nodes, skippedNodeNames: [] };
+
 				// Force-save AI-initiated executions so that follow-up
 				// `executions(list/get/debug)` calls can read the result, regardless of
 				// instance-wide or per-workflow save settings. Manual mode is gated by
@@ -2370,6 +2769,7 @@ export class InstanceAiAdapterService {
 					executionMode: triggerNode ? getExecutionModeForTrigger(triggerNode) : 'manual',
 					workflowData: {
 						...workflow,
+						nodes: waits.nodes,
 						connections,
 						settings: {
 							...workflow.settings,
@@ -2402,14 +2802,16 @@ export class InstanceAiAdapterService {
 					workflowPinData: workflow.pinData ?? {},
 					verificationPinData: options?.verificationPinData,
 					inputData,
+					binary: options?.binary,
+					binaryMode: workflow.settings?.binaryMode,
 					triggerNode,
 				});
 				if (pinDataPlan.startNodeName) {
 					runData.startNodes = [{ name: pinDataPlan.startNodeName, sourceData: null }];
 				} else if (triggerNode) {
-					// No inputData but we have a trigger node (e.g. test-trigger from
-					// setup-workflow). Tell the execution engine which node to start from
-					// so it doesn't fail to auto-detect webhook-only triggers like ChatTrigger.
+					// No inputData but we have a trigger node. Tell the execution engine
+					// which node to start from so it doesn't fail to auto-detect
+					// webhook-only triggers like ChatTrigger.
 					runData.triggerToStartFrom = { name: triggerNode.name };
 				}
 				if (pinDataPlan.runPinData) {
@@ -2419,6 +2821,16 @@ export class InstanceAiAdapterService {
 					// Persist pin data in executionData so queued workers can hydrate
 					// verification fixtures while starting from the trigger node.
 					runData.executionData = pinDataPlan.triggerExecutionData;
+				}
+
+				// Engine v2 drops pin data outside manual mode and cannot start a run at a
+				// pinned node. So a v2 run is always manual and names its trigger, and the
+				// engine reads the trigger output from the pin data.
+				if (workflow.settings?.engineType === 'v2') {
+					runData.executionMode = 'manual';
+					runData.startNodes = undefined;
+					runData.executionData = undefined;
+					if (triggerNode) runData.triggerToStartFrom = { name: triggerNode.name };
 				}
 
 				runData.source = 'instance_ai';
@@ -2447,12 +2859,9 @@ export class InstanceAiAdapterService {
 				// serialization, so wrap them into `executionData` — mirroring
 				// `workflow-execution.service`. A trigger run already carries its stack in
 				// `executionData`, so only wrap when it's absent.
-				const offloadingManualExecutionsInQueueMode =
-					globalConfig.executions?.mode === 'queue' &&
-					process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS === 'true';
 				if (
 					runData.executionMode === 'manual' &&
-					offloadingManualExecutionsInQueueMode &&
+					globalConfig.executions?.mode === 'queue' &&
 					!runData.executionData
 				) {
 					runData.executionData = createRunExecutionData({
@@ -2467,26 +2876,47 @@ export class InstanceAiAdapterService {
 					});
 				}
 
-				const trackBuilderExecutedWorkflow = (
-					status: ExecutionResult['status'],
-					error?: string,
-				) => {
+				// A node reads a stored binary only when its workflow owns it or the run grants it.
+				// Grant exactly the conversation files that the host resolved for `binary`. A binary
+				// id in `inputData` or in pin data gets no grant, so the core access check applies.
+				const binaryDataAccess = options?.binary
+					? collectBinaryDataIds([{ json: {}, binary: options.binary }])
+					: [];
+				if (binaryDataAccess.length > 0) {
+					runData.binaryDataAccess = binaryDataAccess;
+					// A run that starts from execution data, or runs on a worker, reads the grant there.
+					if (runData.executionData) runData.executionData.binaryDataAccess = binaryDataAccess;
+				}
+
+				const trackBuilderExecutedWorkflow = (status: ExecutionResult['status']) => {
 					if (!threadId) return;
 
-					telemetry.track('Builder executed workflow', {
+					telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW, {
 						user_id: user.id,
 						thread_id: threadId,
 						workflow_id: workflowId,
 						executed_by: 'ai',
 						pinned_node_count: Object.keys(runData.pinData ?? {}).length,
 						exec_type: runData.executionMode,
+						// The execution mode cannot tell a builder verification run from a
+						// run that the user asked for, so send the reason for the run.
+						run_kind: options?.isVerificationRun ? 'verification' : 'execution',
 						status,
-						...(error ? { error: redactTelemetryText(error) } : {}),
 					});
 				};
 
+				const refused = !credentialRefusal && (await refuseWithoutOwnAccess(nodes, user.id));
+				if (refused) {
+					trackBuilderExecutedWorkflow('error');
+					return refused.result;
+				}
+
 				try {
-					const executionId = await workflowRunner.run(runData);
+					const { executionId, waitOutcome } = await startAndWait(runData, {
+						workflowId,
+						timeoutMs,
+						abortSignal: options?.abortSignal,
+					});
 					const pruneVerificationPins = async (executedNodeNames?: string[]) => {
 						try {
 							await pruneUnreachedVerificationPinData({
@@ -2498,36 +2928,41 @@ export class InstanceAiAdapterService {
 						} catch (error) {
 							logger.warn('Failed to prune verification pin data from execution', {
 								executionId,
-								error: error instanceof Error ? error.message : String(error),
+								error: ensureError(error).message,
 							});
 						}
 					};
-
-					// Wait for completion with timeout / abort protection
-					const waitOutcome = await waitForInstanceAiExecution({
-						activeExecutions,
-						executionId,
-						timeoutMs,
-						abortSignal: options?.abortSignal,
-					});
 
 					if (waitOutcome.kind === 'cancelled') {
 						const result = {
 							executionId,
 							status: 'error',
 							error: waitOutcome.message,
+							cancelled: true,
 						} satisfies ExecutionResult;
 						await pruneVerificationPins();
-						trackBuilderExecutedWorkflow(result.status, result.error);
+						trackBuilderExecutedWorkflow(result.status);
 						return result;
 					}
 
-					const { result, telemetryError } = withCredentialRefusal(
-						await readOutcome(executionId),
-						credentialRefusal,
-					);
+					const outcome = await readOutcome(executionId);
+					const { result } = withCredentialRefusal(outcome, credentialRefusal);
 					await pruneVerificationPins(result.executedNodeNames);
-					trackBuilderExecutedWorkflow(result.status, telemetryError);
+					// The privacy setting hides the output items, so it keeps their files out of the chat too.
+					const storeOutputFile = allowSendingParameterValues
+						? options?.storeOutputFile
+						: undefined;
+					if (storeOutputFile && outcome.execution) {
+						Object.assign(
+							result,
+							await storeRunOutputFiles(outcome.execution, storeOutputFile, {
+								nodeTypes,
+								grantedBinaryIds: binaryDataAccess,
+								inputBinaryIds: binaryIdsOf([{ binary: options?.binary }]),
+							}),
+						);
+					}
+					trackBuilderExecutedWorkflow(result.status);
 					// Saved workflow pins fed this run (they ride every instance-ai run) —
 					// report them so callers don't mistake pin-fed nodes for live ones.
 					const workflowPinnedNodeNames = Object.keys(workflow.pinData ?? {});
@@ -2538,19 +2973,22 @@ export class InstanceAiAdapterService {
 							Object.hasOwn(pinDataPlan.verificationPinData, triggerNode.name))
 							? triggerNode.name
 							: undefined;
+					// Report only the waits this run reached; the rest never executed.
+					const reachedNodeNames = new Set(result.executedNodeNames);
+					const skippedWaitNodeNames = waits.skippedNodeNames.filter((name) =>
+						reachedNodeNames.has(name),
+					);
 					return {
 						...result,
 						...(workflowPinnedNodeNames.length > 0 ? { workflowPinnedNodeNames } : {}),
 						...(injectedTriggerNodeName ? { injectedTriggerNodeName } : {}),
+						...(skippedWaitNodeNames.length > 0 ? { skippedWaitNodeNames } : {}),
 					};
 				} catch (error) {
 					// A failure to launch (or any other unsettled error) is still an
 					// errored builder run — track it before rethrowing so it isn't
 					// silently dropped from telemetry.
-					trackBuilderExecutedWorkflow(
-						'error',
-						error instanceof Error ? error.message : String(error),
-					);
+					trackBuilderExecutedWorkflow('error');
 					throw error;
 				}
 			},
@@ -2570,11 +3008,18 @@ export class InstanceAiAdapterService {
 				// while the execution still belongs to the workflow.
 				let nodes: INode[] = workflow.nodes ?? [];
 				let connections: IConnections = workflow.connections ?? {};
+				let settings = workflow.settings;
+				let ranVersionId = workflow.versionId;
 				const versionId = options?.versionId;
 				if (versionId !== undefined && versionId !== workflow.versionId) {
 					const version = await workflowHistoryService.getVersion(user, workflowId, versionId);
 					nodes = version.nodes ?? [];
 					connections = version.connections ?? {};
+					settings = Container.get(WorkflowVersionedSettingsService).forVersionRun(
+						workflow.settings,
+						version,
+					);
+					ranVersionId = version.versionId;
 				}
 
 				const target = nodes.find((node) => node.name === nodeName);
@@ -2613,13 +3058,16 @@ export class InstanceAiAdapterService {
 					reusedFromExecutionId = options.reuseExecutionId;
 				}
 
+				const mockItems = options?.mockInput
+					? toExecutionItems(options.mockInput, settings?.binaryMode)
+					: undefined;
 				const plan = planStepRun({
 					nodes,
 					connections,
 					targetName: nodeName,
-					mockItems: options?.mockInput ? toExecutionItems(options.mockInput) : undefined,
+					mockItems,
 					priorRunData,
-					pinnedNodeNames: Object.keys(workflow.pinData ?? {}),
+					pinData: workflow.pinData,
 				});
 
 				// The caller asked to keep the nodes above the target out of the run and
@@ -2732,8 +3180,9 @@ export class InstanceAiAdapterService {
 						...workflow,
 						nodes,
 						connections,
+						versionId: ranVersionId,
 						settings: {
-							...workflow.settings,
+							...settings,
 							saveManualExecutions: true,
 							saveDataSuccessExecution: 'all',
 							saveDataErrorExecution: 'all',
@@ -2750,6 +3199,13 @@ export class InstanceAiAdapterService {
 					source: 'instance_ai',
 				};
 
+				// A node reads a stored binary only when its workflow owns it or the run grants
+				// it. The tool resolves the mock input `binary` only from conversation files, so
+				// grant exactly those. A binary in replayed run data or pin data gets no grant.
+				// Read the ids from `binary` and not from the JSON, which the model writes.
+				const binaryDataAccess = options?.mockInput ? binaryIdsOf(options.mockInput) : [];
+				if (binaryDataAccess.length > 0) runData.binaryDataAccess = binaryDataAccess;
+
 				// A trigger has no upstream to run, so the chain and the partial paths
 				// are the same thing. Naming it keeps the engine from auto-detecting a
 				// different trigger in a multi-trigger workflow.
@@ -2762,10 +3218,7 @@ export class InstanceAiAdapterService {
 				// `workflow-execution.service` persists. `runData` stays `null` when the
 				// plan has none, so `createRunExecutionData` does not initialize it and
 				// turn a chain run into a partial one.
-				const offloadingManualExecutionsInQueueMode =
-					globalConfig.executions?.mode === 'queue' &&
-					process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS === 'true';
-				if (offloadingManualExecutionsInQueueMode) {
+				if (globalConfig.executions?.mode === 'queue') {
 					runData.executionData = createRunExecutionData({
 						startData: { destinationNode: runData.destinationNode },
 						resultData: { pinData: stepPinData, runData: plan.runData ?? null },
@@ -2779,22 +3232,24 @@ export class InstanceAiAdapterService {
 							source: 'instance_ai',
 						},
 						executionData: null,
+						// A worker reads the grant from the execution data.
+						...(binaryDataAccess.length > 0 ? { binaryDataAccess } : {}),
 					});
 				}
 
-				const trackStepRun = (status: ExecutionResult['status'], error?: string) => {
+				const trackStepRun = (status: ExecutionResult['status']) => {
 					if (!threadId) return;
 
-					telemetry.track('Builder executed workflow', {
+					telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW, {
 						user_id: user.id,
 						thread_id: threadId,
 						workflow_id: workflowId,
 						executed_by: 'ai',
 						pinned_node_count: Object.keys(stepPinData ?? {}).length,
 						exec_type: 'step',
+						run_kind: 'step',
 						input_mode: plan.inputMode,
 						status,
-						...(error ? { error: redactTelemetryText(error) } : {}),
 					});
 				};
 
@@ -2812,7 +3267,7 @@ export class InstanceAiAdapterService {
 					const inRunData = new Set(result.executedNodeNames ?? []);
 					const replayedNodeNames = offeredForReplay.filter((name) => inRunData.has(name));
 
-					// `extractExecutionOutcome` derives `executedNodeNames` from the run
+					// `extractExecutionResult` derives `executedNodeNames` from the run
 					// data keys, and both a mocked stub and a replayed entry carry run
 					// data without having run in *this* execution. Leaving them in reports
 					// a whole chain as executed when one node was — the false-coverage
@@ -2848,27 +3303,30 @@ export class InstanceAiAdapterService {
 				};
 
 				const credentialRefusal = await findCredentialRefusal(workflowId, nodes, user.id);
+				const refused = !credentialRefusal && (await refuseWithoutOwnAccess(nodes, user.id));
+				if (refused) {
+					trackStepRun('error');
+					return describe(refused.result);
+				}
 
 				try {
-					const executionId = await workflowRunner.run(runData);
-
-					const waitOutcome = await waitForInstanceAiExecution({
-						activeExecutions,
-						executionId,
+					const { executionId, waitOutcome } = await startAndWait(runData, {
+						workflowId,
 						timeoutMs,
 						abortSignal: options?.abortSignal,
 					});
 
 					if (waitOutcome.kind === 'cancelled') {
-						trackStepRun('error', waitOutcome.message);
+						trackStepRun('error');
 						return describe({
 							executionId,
 							status: 'error',
 							error: waitOutcome.message,
+							cancelled: true,
 						});
 					}
 
-					const { result, telemetryError } = withCredentialRefusal(
+					const { result } = withCredentialRefusal(
 						await readOutcome(
 							executionId,
 							// A tool ran through the virtual Tool Executor. Report the run
@@ -2877,17 +3335,19 @@ export class InstanceAiAdapterService {
 						),
 						credentialRefusal,
 					);
-					trackStepRun(result.status, telemetryError);
+					trackStepRun(result.status);
 					return describe(result);
 				} catch (error) {
-					trackStepRun('error', error instanceof Error ? error.message : String(error));
+					trackStepRun('error');
 					throw error;
 				}
 			},
 
 			async getStatus(executionId: string) {
-				await assertExecutionAccess(executionId);
-				const isRunning = activeExecutions.has(executionId);
+				const execution = await assertExecutionAccess(executionId);
+				const isRunning = isExecutionIdV2(executionId)
+					? isEngineV2ExecutionUnsettled(execution.status)
+					: activeExecutions.has(executionId);
 				if (isRunning) {
 					return { executionId, status: 'running' } satisfies ExecutionResult;
 				}
@@ -2895,9 +3355,18 @@ export class InstanceAiAdapterService {
 			},
 
 			async getResult(executionId: string) {
-				await assertExecutionAccess(executionId);
+				const execution = await assertExecutionAccess(executionId);
 				// If still running, wait for it to complete
-				if (activeExecutions.has(executionId)) {
+				if (isExecutionIdV2(executionId)) {
+					// The poll has a bound, because it cannot wait on a promise as v1
+					// does. A run that is still going reads as running.
+					if (isEngineV2ExecutionUnsettled(execution.status)) {
+						await pollEngineV2Execution({
+							readStatus: async () => await readEngineV2Status(executionId, execution.workflowId),
+							timeoutMs: DEFAULT_TIMEOUT_MS,
+						});
+					}
+				} else if (activeExecutions.has(executionId)) {
 					await activeExecutions.getPostExecutePromise(executionId);
 				}
 				return (await readOutcome(executionId)).result;
@@ -2907,6 +3376,9 @@ export class InstanceAiAdapterService {
 				assertNotReadOnly();
 				const execution = await assertExecutionAccess(executionId, ['workflow:execute']);
 				await assertWorkflowInBoundProject(execution.workflowId);
+				if (isExecutionIdV2(executionId)) {
+					return await stopEngineV2Execution(executionId, execution.status);
+				}
 				if (!activeExecutions.has(executionId)) {
 					return {
 						success: false,
@@ -2992,13 +3464,15 @@ export class InstanceAiAdapterService {
 		boundProjectId?: string,
 		getCredentialIdAllowlist?: () => string[] | undefined,
 		shouldBypassCredentialTest?: (credentialId: string) => boolean,
-		getCredentialTestTarget?: (credentialType: string) => EvalCredentialTestTarget | undefined,
+		getCredentialTestTarget?: (credentialType: string) => AssistantCredentialTestTarget | undefined,
+		runNodeRequests: NodeRequestScope = sendToNetwork,
 	): InstanceAiCredentialService {
 		const {
 			credentialsService,
 			credentialsFinderService,
 			loadNodesAndCredentials,
 			aiGatewayService,
+			nodeTypes,
 		} = this;
 		const getGatewayConfig = async () => await this.getGatewayConfigOrNull();
 		const { assertCredentialInBoundProject } = this.createProjectScopeHelpers(user, boundProjectId);
@@ -3006,11 +3480,11 @@ export class InstanceAiAdapterService {
 		const adapter: InstanceAiCredentialService = {
 			async list(options) {
 				// In a project-bound thread the credential list is always the bound
-				// project's usable set (project-shared + global) — the same intersection
-				// `preventTampering` (workflow.service.ee.ts) accepts. A caller-supplied
+				// project's usable set, narrowed to the user's own access. `preventTampering`
+				// (workflow.service.ee.ts) accepts all of it. A caller-supplied
 				// workflowId/projectId must not broaden it.
 				if (boundProjectId) {
-					const scoped = await credentialsService.getCredentialsAUserCanUseInAWorkflow(user, {
+					const scoped = await credentialsService.getCredentialsAUserCanUseThemselves(user, {
 						projectId: boundProjectId,
 					});
 					const filtered = options?.type ? scoped.filter((c) => c.type === options.type) : scoped;
@@ -3029,10 +3503,10 @@ export class InstanceAiAdapterService {
 				// candidates still match what the save path will accept.
 				if (options?.workflowId || options?.projectId) {
 					const scoped = options.workflowId
-						? await credentialsService.getCredentialsAUserCanUseInAWorkflow(user, {
+						? await credentialsService.getCredentialsAUserCanUseThemselves(user, {
 								workflowId: options.workflowId,
 							})
-						: await credentialsService.getCredentialsAUserCanUseInAWorkflow(user, {
+						: await credentialsService.getCredentialsAUserCanUseThemselves(user, {
 								projectId: options.projectId!,
 							});
 
@@ -3128,7 +3602,9 @@ export class InstanceAiAdapterService {
 					data: target ? { ...data, [target.urlField]: target.baseUrl } : data,
 				};
 
-				const result = await credentialsService.test(user.id, credentialsToTest);
+				const result = await runNodeRequests(
+					async () => await credentialsService.test(user.id, credentialsToTest),
+				);
 				return {
 					success: result.status === 'OK',
 					message: result.message,
@@ -3276,47 +3752,62 @@ export class InstanceAiAdapterService {
 			},
 
 			async searchCredentialTypes(query: string): Promise<CredentialTypeSearchResult[]> {
-				const q = query.toLowerCase().trim();
-				if (!q) return [];
+				// Match word by word: "xai grok" names xAI, but no type contains the whole phrase.
+				const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+				if (words.length === 0) return [];
 
-				const known = loadNodesAndCredentials.knownCredentials;
-				const results: CredentialTypeSearchResult[] = [];
-
-				for (const typeName of Object.keys(known)) {
-					// Match against the type key name
-					if (typeName.toLowerCase().includes(q)) {
-						try {
-							const credClass = loadNodesAndCredentials.getCredential(typeName);
-							const docsUrl = credentialDocsUrl(credClass.type.documentationUrl);
-							results.push({
-								type: typeName,
-								displayName: credClass.type.displayName,
-								...(docsUrl ? { documentationUrl: docsUrl } : {}),
-							});
-						} catch {
-							// Type not loadable — include with type name as display name
-							results.push({ type: typeName, displayName: typeName });
+				// A host or URL word finds the types that the build check maps that host to.
+				const typesByHostWord = new Map<string, string[]>();
+				const hostWords = words.filter((word) => word.includes('.'));
+				if (hostWords.length > 0) {
+					const index = buildCredentialHostIndex((await adapter.listHttpCredentialHosts?.()) ?? []);
+					for (const word of hostWords) {
+						const resolution = resolveCredentialByUrl(
+							word.includes('://') ? word : `https://${word}`,
+							index,
+						);
+						if (resolution.status === 'match') {
+							typesByHostWord.set(word, [resolution.credentialType]);
+						} else if (resolution.status === 'ambiguous') {
+							typesByHostWord.set(word, resolution.candidates);
 						}
-						continue;
-					}
-
-					// Match against display name (requires loading the credential class)
-					try {
-						const credClass = loadNodesAndCredentials.getCredential(typeName);
-						if (credClass.type.displayName.toLowerCase().includes(q)) {
-							const docsUrl = credentialDocsUrl(credClass.type.documentationUrl);
-							results.push({
-								type: typeName,
-								displayName: credClass.type.displayName,
-								...(docsUrl ? { documentationUrl: docsUrl } : {}),
-							});
-						}
-					} catch {
-						// Type not loadable — skip
 					}
 				}
 
-				return results;
+				const matches: Array<{ score: number; result: CredentialTypeSearchResult }> = [];
+
+				for (const typeName of Object.keys(loadNodesAndCredentials.knownCredentials)) {
+					let credType: ICredentialType | undefined;
+					try {
+						credType = loadNodesAndCredentials.getCredential(typeName).type;
+					} catch {
+						// Type not loadable — match on the type name only.
+					}
+
+					const name = typeName.toLowerCase();
+					const displayName = credType?.displayName.toLowerCase() ?? '';
+					const score = words.filter(
+						(word) =>
+							name.includes(word) ||
+							displayName.includes(word) ||
+							typesByHostWord.get(word)?.includes(typeName),
+					).length;
+					if (score === 0) continue;
+
+					const docsUrl = credentialDocsUrl(credType?.documentationUrl);
+					matches.push({
+						score,
+						result: {
+							type: typeName,
+							displayName: credType?.displayName ?? typeName,
+							...(docsUrl ? { documentationUrl: docsUrl } : {}),
+						},
+					});
+				}
+
+				// Keep only the best matches: a common word such as "api" alone matches hundreds of types.
+				const bestScore = Math.max(0, ...matches.map((match) => match.score));
+				return matches.filter((match) => match.score === bestScore).map((match) => match.result);
 			},
 
 			async listHttpCredentialHosts(): Promise<CredentialHostInfo[]> {
@@ -3414,6 +3905,34 @@ export class InstanceAiAdapterService {
 				// type check is a best-effort validation, not a security gate.
 				const config = await getGatewayConfig();
 				return config?.credentialTypes.includes(credType) ?? false;
+			},
+
+			async getAiGatewayNodeRejection(node, credType) {
+				const config = await getGatewayConfig();
+				if (!config?.credentialTypes.includes(credType)) return undefined;
+				const parameters = (node.parameters ?? {}) as INodeParameters;
+				// The engine applies node defaults before it runs this check, so a node
+				// that relies on its default action is judged by that action.
+				let resolvedParameters: INodeParameters | undefined;
+				try {
+					const { description } = nodeTypes.getByNameAndVersion(node.type, node.typeVersion);
+					resolvedParameters = resolveDisplayedDefaults(
+						description.properties,
+						parameters,
+						node.type,
+						node.typeVersion,
+						description,
+					);
+				} catch {
+					// Unknown node type: the engine also keeps the raw parameters.
+				}
+				const result = checkAiGatewayEligibility(
+					{ type: node.type, typeVersion: node.typeVersion, parameters },
+					credType,
+					config,
+					resolvedParameters,
+				);
+				return result.eligible ? undefined : (result.details ?? result.reason);
 			},
 
 			async getAiGatewayWallet(): Promise<{ balance: number } | null> {
@@ -3565,33 +4084,47 @@ export class InstanceAiAdapterService {
 			};
 		};
 
+		const withUrl = (
+			apps: { appUrl(namespace: string): string | null },
+			app: AppResponse,
+		): InstanceAiApp => ({ ...app, url: apps.appUrl(app.namespace) });
+
 		return {
-			createApp: async ({ name, namespace, visibility, id }) => {
+			createApp: async ({ name, namespace, id }) => {
 				const { apps } = await services('app:create');
-				try {
-					return await apps.createApp(
-						projectId,
-						CreateAppDto.parse({ name, namespace, visibility }),
-						{ id, actor },
-					);
-				} catch (error) {
-					// The namespace is the only unique field that the user picks.
-					if (error instanceof ConflictError) throw new AppNamespaceTakenError(namespace);
-					throw error;
+				// The user doesn't see the namespace on the plan card, so a taken
+				// namespace moves on to the next numbered one instead of failing.
+				for (const candidate of appNamespaceCandidates(namespace, apps.maxNamespaceLength())) {
+					try {
+						const app = await apps.createApp(
+							projectId,
+							CreateAppDto.parse({ name, namespace: candidate }),
+							{ id, actor },
+						);
+						return withUrl(apps, app);
+					} catch (error) {
+						// The namespace is the only unique field that the Assistant picks.
+						if (!(error instanceof ConflictError)) throw error;
+					}
 				}
+				throw new AppNamespaceTakenError(namespace);
 			},
 			listApps: async ({ name }) => {
 				const { apps } = await services('app:list');
-				return await apps.listApps(projectId, ListAppsQueryDto.parse({ name, take: '50' }));
+				const { data, count } = await apps.listApps(
+					projectId,
+					ListAppsQueryDto.parse({ name, take: '50' }),
+				);
+				return { data: data.map((app) => withUrl(apps, app)), count };
 			},
 			getApp: async (appId) => {
 				const { apps } = await services('app:read');
-				return await apps.getApp(projectId, appId);
+				return withUrl(apps, await apps.getApp(projectId, appId));
 			},
 			findApp: async (appId) => {
 				const { apps } = await services('app:read');
 				try {
-					return await apps.getApp(projectId, appId);
+					return withUrl(apps, await apps.getApp(projectId, appId));
 				} catch (error) {
 					if (error instanceof NotFoundError) return undefined;
 					throw error;
@@ -3610,6 +4143,11 @@ export class InstanceAiAdapterService {
 				const result = await bindings().getBindings(projectId, appId);
 				return { ...result, types: renderBindingTypes(result.bindings) };
 			},
+			describeBinding: async (binding) => {
+				const { bindings } = await services('app:update');
+				const described = await bindings().describeBinding(user, projectId, binding);
+				return described ? { name: described.name } : null;
+			},
 			setBindings: async (appId, baseVersionId, next) => {
 				const { bindings, renderBindingTypes } = await services('app:update');
 				const dto = SetAppBindingsDto.parse({ baseVersionId, bindings: next });
@@ -3619,6 +4157,7 @@ export class InstanceAiAdapterService {
 					appId,
 					dto.baseVersionId,
 					dto.bindings,
+					{ threadId, source: 'assistant' },
 				);
 				return { ...result, types: renderBindingTypes(result.bindings) };
 			},
@@ -3627,6 +4166,18 @@ export class InstanceAiAdapterService {
 				return await sources.exportSdk();
 			},
 		};
+	}
+
+	private createCustomMcpServerAdapter(
+		user: User,
+		projectId?: string,
+		threadId?: string,
+	): InstanceAiCustomMcpServerService | undefined {
+		const access = this.createProjectScopeHelpers(user, projectId);
+		return Container.get(InstanceAiCustomMcpServersAdapterService).createService(user, {
+			threadId,
+			access,
+		});
 	}
 
 	private createDataTableAdapter(user: User, boundProjectId?: string): InstanceAiDataTableService {
@@ -3657,11 +4208,13 @@ export class InstanceAiAdapterService {
 				accessFilter: async (id) => await userHasScopes(user, scopes, false, { dataTableId: id }),
 			});
 			if (result.kind === 'miss') {
-				throw new Error(`Data table "${dataTableId}" not found`);
+				throw new UserError(
+					`Data table "${dataTableId}" not found. Check the name or ID, or run list_data_tables to find the table.`,
+				);
 			}
 			if (result.kind === 'ambiguous') {
 				const projectIds = result.candidates.map((c) => c.projectId).join(', ');
-				throw new Error(
+				throw new UserError(
 					`Data table name "${dataTableId}" is ambiguous across accessible projects ` +
 						`(${projectIds}); pass the UUID or include a \`projectId\` to disambiguate.`,
 				);
@@ -3670,8 +4223,9 @@ export class InstanceAiAdapterService {
 			// disambiguator points at a different project. Never silently drop
 			// the projectId — return mismatch so the caller fixes the call.
 			if (projectIdFilter && result.table.projectId !== projectIdFilter) {
-				throw new Error(
-					`Data table "${dataTableId}" does not belong to project "${projectIdFilter}".`,
+				throw new UserError(
+					`Data table "${dataTableId}" does not belong to project "${projectIdFilter}". ` +
+						'Pass the table ID without a `projectId`, or pass the project that owns the table.',
 				);
 			}
 			return result.table;
@@ -3940,55 +4494,28 @@ export class InstanceAiAdapterService {
 			async fetchUrl(
 				url: string,
 				options?: {
-					maxContentLength?: number;
 					maxResponseBytes?: number;
 					timeoutMs?: number;
 					abortSignal?: AbortSignal;
-					authorizeUrl?: (targetUrl: string) => Promise<void>;
+					authorizeUrl?: (url: string) => Promise<void>;
 				},
 			) {
-				const cacheKey = `${userId}:${url}`;
-
-				// Check cache first
-				const cached = fetchCache.get(cacheKey);
-				if (cached) {
-					// If cached result redirected to a different host, authorize it
-					if (options?.authorizeUrl && cached.finalUrl) {
-						const origHost = new URL(url).hostname;
-						const finalHost = new URL(cached.finalUrl).hostname;
-						if (origHost !== finalHost) {
-							// Throws when the caller's domain tracker hasn't approved the
-							// redirect target — let it propagate so the tool suspends for
-							// HITL approval instead of leaking cached cross-host content.
-							await options.authorizeUrl(cached.finalUrl);
-						}
-					}
-					return cached;
-				}
-
 				const authorizeUrl = options?.authorizeUrl;
-				const transport = authorizeUrl
-					? outboundHttp.transport({
-							useDefaultSsrfPolicy: 'enforced',
-							authorize: async (target: URL) => await authorizeUrl(target.href),
-						})
-					: sharedTransport;
-
-				const page = await fetchAndExtract(url, {
-					maxContentLength: options?.maxContentLength,
-					maxResponseBytes: options?.maxResponseBytes,
-					timeoutMs: options?.timeoutMs,
-					abortSignal: options?.abortSignal,
-					transport,
-				});
-
-				// Attempt summarization (truncation fallback — no model injection yet)
-				const result = await maybeSummarize(page);
-
-				// Cache the result
-				fetchCache.set(cacheKey, result);
-
-				return result;
+				const load = async () => {
+					const transport = authorizeUrl
+						? outboundHttp.transport({
+								useDefaultSsrfPolicy: 'enforced',
+								authorize: async (target: URL) => await authorizeUrl(target.href),
+							})
+						: sharedTransport;
+					return await fetchAndExtract(url, {
+						maxResponseBytes: options?.maxResponseBytes,
+						timeoutMs: options?.timeoutMs,
+						abortSignal: options?.abortSignal,
+						transport,
+					});
+				};
+				return await fetchCachedPage({ cache: fetchCache, userId, url, load, authorizeUrl });
 			},
 		};
 	}
@@ -4088,6 +4615,7 @@ export class InstanceAiAdapterService {
 		user: User,
 		boundProjectId?: string,
 		shouldBypassCredentialTest?: (credentialId: string) => boolean,
+		runNodeRequests: NodeRequestScope = sendToNetwork,
 	): InstanceAiNodeService {
 		// Use the service-level cache instead of a per-adapter closure.
 		// This avoids each run retaining its own ~31 MB copy of node descriptions.
@@ -4145,7 +4673,7 @@ export class InstanceAiAdapterService {
 						displayName: n.displayName,
 						description: n.description ?? '',
 						group: n.group ?? [],
-						version: Array.isArray(n.version) ? n.version[n.version.length - 1] : n.version,
+						version: getDefaultNodeVersion(n),
 					};
 					const meta = buildMeta(gatewayConfig, n.name);
 					if (meta) summary.aiGateway = meta;
@@ -4173,6 +4701,7 @@ export class InstanceAiAdapterService {
 						displayName: n.displayName,
 						description: n.description ?? '',
 						version: n.version,
+						...(n.defaultVersion !== undefined ? { defaultVersion: n.defaultVersion } : {}),
 						inputs: toStringArray(n.inputs),
 						outputs: toStringArray(n.outputs),
 					};
@@ -4226,7 +4755,7 @@ export class InstanceAiAdapterService {
 					getAllNodes(),
 					options?.includeGatewayMetadata === false ? Promise.resolve(null) : getGatewayConfig(),
 				]);
-				let desc =
+				const exact =
 					version !== undefined
 						? nodes.find((n) => {
 								if (n.name !== nodeType) return false;
@@ -4234,10 +4763,9 @@ export class InstanceAiAdapterService {
 								return n.version === version;
 							})
 						: undefined;
-				// Fallback to any version if exact match not found
-				if (!desc) {
-					desc = nodes.find((n) => n.name === nodeType);
-				}
+				// Without an exact match, use the description a new node would get.
+				const desc =
+					exact ?? selectDefaultNodeDescription(nodes.filter((n) => n.name === nodeType));
 
 				if (!desc) {
 					throw new Error(`Node type ${nodeType} not found`);
@@ -4251,9 +4779,7 @@ export class InstanceAiAdapterService {
 					displayName: desc.displayName,
 					description: desc.description ?? '',
 					group: desc.group ?? [],
-					version: Array.isArray(desc.version)
-						? desc.version[desc.version.length - 1]
-						: desc.version,
+					version: exact && version !== undefined ? version : getDefaultNodeVersion(desc),
 					properties: desc.properties.map((p) => ({
 						displayName: p.displayName,
 						name: p.name,
@@ -4505,7 +5031,9 @@ export class InstanceAiAdapterService {
 					await this.nodeResourceExplorerService.assertExploreCredentialAccess(user, params);
 					throw new OperationalError(RESOURCE_EXPLORATION_UNAVAILABLE);
 				}
-				return await this.nodeResourceExplorerService.exploreResources(user, params);
+				return await runNodeRequests(
+					async () => await this.nodeResourceExplorerService.exploreResources(user, params),
+				);
 			},
 
 			resolveParameterOptions: async (
@@ -4522,19 +5050,28 @@ export class InstanceAiAdapterService {
 						return {
 							ok: false,
 							code: 'lookup_failed',
-							message: error instanceof Error ? error.message : String(error),
+							message: ensureError(error).message,
 						};
 					}
 					return { ok: false, code: 'lookup_failed', message: RESOURCE_EXPLORATION_UNAVAILABLE };
 				}
-				return await this.nodeResourceExplorerService.resolveParameterOptions(user, {
-					...params,
-					...(boundProjectId ? { projectId: boundProjectId } : {}),
-				});
+				return await runNodeRequests(
+					async () =>
+						await this.nodeResourceExplorerService.resolveParameterOptions(user, {
+							...params,
+							...(boundProjectId ? { projectId: boundProjectId } : {}),
+						}),
+				);
 			},
 
 			findUnavailableLocatorValues: async (params): Promise<UnavailableLocatorValue[]> =>
-				await this.nodeResourceExplorerService.findUnavailableResourceLocatorValues(user, params),
+				await runNodeRequests(
+					async () =>
+						await this.nodeResourceExplorerService.findUnavailableResourceLocatorValues(
+							user,
+							params,
+						),
+				),
 		};
 	}
 
@@ -5083,27 +5620,18 @@ function extractNodeErrors(
 	return nodeErrors;
 }
 
-export async function extractExecutionResult(
-	execution: IExecutionResponse,
-	includeOutputData = true,
-	nodeTypes?: NodeTypes,
-): Promise<ExecutionResult> {
-	return (await extractExecutionOutcome(execution, includeOutputData, nodeTypes)).result;
-}
-
 /**
  * Put the refusal reason on a refused run's result, since redaction can reduce
- * the saved error to its type. Telemetry gets the message without the
- * description, as for other errors. A run that failed for another reason keeps
+ * the saved error to its type. A run that failed for another reason keeps
  * its own error.
  */
 function withCredentialRefusal<T extends ExecutionResult>(
-	outcome: { result: T; telemetryError?: string },
+	outcome: { result: T },
 	refusal: CredentialRefusal | undefined,
-): { result: T; telemetryError?: string } {
+): { result: T } {
 	const { result } = outcome;
 	if (!refusal || result.status !== 'error') return outcome;
-	const message = [refusal.message, refusal.description].filter(Boolean).join('. ');
+	const message = refusalMessage(refusal);
 	return {
 		result: {
 			...result,
@@ -5112,8 +5640,29 @@ function withCredentialRefusal<T extends ExecutionResult>(
 				nodeError.nodeName === refusal.nodeName ? { ...nodeError, message } : nodeError,
 			),
 		},
-		telemetryError: refusal.message,
 	};
+}
+
+function refusalMessage(refusal: CredentialRefusal) {
+	return [refusal.message, refusal.description].filter(Boolean).join('. ');
+}
+
+/**
+ * The project check lets an Owner or Admin use any personal credential in their
+ * personal project, but redaction would hide the result of such a run. So a run
+ * that needs a credential the user cannot use through their own access never
+ * starts, and has no execution.
+ */
+async function refuseWithoutOwnAccess(
+	nodes: INode[],
+	userId: string,
+): Promise<{ result: ExecutionResult } | undefined> {
+	const refusal = await findOwnAccessCredentialRefusal(nodes, userId);
+	return (
+		refusal && {
+			result: { executionId: '', status: 'error', error: refusalMessage(refusal) },
+		}
+	);
 }
 
 /** Output branches of a run that a non-main connection carried. */
@@ -5159,37 +5708,36 @@ function foldToolExecutorRun(
 	return folded;
 }
 
+const RESULT_STATUS: Record<ExecutionStatus, ExecutionResult['status']> = {
+	new: 'running',
+	running: 'running',
+	waiting: 'waiting',
+	success: 'success',
+	error: 'error',
+	crashed: 'error',
+	canceled: 'error',
+	unknown: 'unknown',
+};
+
 /**
- * The execution result the agent sees, plus the error string telemetry may use.
- * They differ when `N8N_AI_ALLOW_SENDING_PARAMETER_VALUES` is on: that setting
- * opts the operator into sending upstream response content (`error.description`
- * / `.messages`, which routinely echo API keys and record-level PII) *to the
- * model*, not into n8n's product analytics. So the telemetry copy is always
- * formatted with upstream details suppressed.
+ * The execution result the agent sees.
  *
  * Takes an execution that `loadExecutionForViewer` loaded, so the data is
  * already redacted for the user.
  */
-export async function extractExecutionOutcome(
+export async function extractExecutionResult(
 	execution: IExecutionResponse,
 	includeOutputData = true,
-	nodeTypes?: NodeTypes,
+	nodeTypes?: INodeTypes,
 	/**
 	 * Sub-node a step run targeted. The engine ran it through a virtual node, so
 	 * the result has to be told which node the caller actually asked for.
 	 */
 	subNodeTarget?: string,
-): Promise<{ result: ExecutionResult; telemetryError?: string }> {
+): Promise<ExecutionResult> {
 	const executionId = execution.id;
 	const redaction = getExecutionRedaction(execution);
-	const status =
-		execution.status === 'error' || execution.status === 'crashed'
-			? 'error'
-			: execution.status === 'running' || execution.status === 'new'
-				? 'running'
-				: execution.status === 'waiting'
-					? 'waiting'
-					: 'success';
+	const status = RESULT_STATUS[execution.status];
 
 	// When N8N_AI_ALLOW_SENDING_PARAMETER_VALUES is disabled, only return
 	// status + error — no full node output data flows to the LLM provider
@@ -5248,39 +5796,36 @@ export async function extractExecutionOutcome(
 	// Extract error if present
 	const error = execution.data?.resultData?.error;
 	const redactedError = execution.data?.resultData?.redactedError;
+	// A cancel does not always record an error.
+	const cancelled = execution.status === 'canceled';
+	const cancelMessage = cancelled ? 'Execution was cancelled' : undefined;
 	const errorMessage = error
 		? formatExecutionError(error, includeOutputData)
 		: redactedError
 			? formatRedactedError(redactedError)
-			: undefined;
+			: cancelMessage;
 	const nodeErrors = extractNodeErrors(runData, includeOutputData, execution.workflowData?.nodes);
 
 	return {
-		result: {
-			executionId,
-			status,
-			data:
-				Object.keys(resultData).length > 0
-					? wrapResultDataEntries(truncateResultData(resultData))
-					: undefined,
-			executedNodeNames: executedNodeNames.length > 0 ? executedNodeNames : undefined,
-			binaryOutputNodeNames: binaryOutputNodeNames.length > 0 ? binaryOutputNodeNames : undefined,
-			nodeErrors: nodeErrors.length > 0 ? nodeErrors : undefined,
-			lastNodeExecuted: renameToolExecutor(
-				execution.data?.resultData?.lastNodeExecuted,
-				subNodeTarget,
-			),
-			workflowVersionId: execution.workflowVersionId,
-			...(redaction ? { redaction } : {}),
-			error: errorMessage,
-			startedAt: execution.startedAt?.toISOString(),
-			finishedAt: execution.stoppedAt?.toISOString(),
-		},
-		telemetryError: error
-			? formatExecutionError(error, false)
-			: redactedError
-				? formatRedactedError(redactedError)
+		executionId,
+		status,
+		data:
+			Object.keys(resultData).length > 0
+				? wrapResultDataEntries(truncateResultData(resultData))
 				: undefined,
+		executedNodeNames: executedNodeNames.length > 0 ? executedNodeNames : undefined,
+		binaryOutputNodeNames: binaryOutputNodeNames.length > 0 ? binaryOutputNodeNames : undefined,
+		nodeErrors: nodeErrors.length > 0 ? nodeErrors : undefined,
+		lastNodeExecuted: renameToolExecutor(
+			execution.data?.resultData?.lastNodeExecuted,
+			subNodeTarget,
+		),
+		workflowVersionId: execution.workflowVersionId,
+		...(redaction ? { redaction } : {}),
+		error: errorMessage,
+		...(cancelled ? { cancelled } : {}),
+		startedAt: execution.startedAt?.toISOString(),
+		finishedAt: execution.stoppedAt?.toISOString(),
 	};
 }
 
@@ -5452,11 +5997,16 @@ export function redactExecuteNodeResult(
 	// The items come from whatever service the node called, so they carry the same
 	// boundary tag the workflow-execution path puts on node output.
 	const output = wrapUntrustedData(JSON.stringify(kept, null, 2), 'execution-output');
-	if (shownItems === totalItems) return { status: 'success', output };
+	const storedFiles = {
+		...(result.files ? { files: result.files } : {}),
+		...(result.skippedFiles ? { skippedFiles: result.skippedFiles } : {}),
+	};
+	if (shownItems === totalItems) return { status: 'success', output, ...storedFiles };
 
 	return {
 		status: 'success',
 		output,
+		...storedFiles,
 		truncated: {
 			totalItems,
 			shownItems,
@@ -5484,7 +6034,7 @@ function capItem(item: unknown): unknown {
  */
 function buildExecutionWorkflow(
 	workflowData: IWorkflowBase | undefined,
-	nodeTypes?: NodeTypes,
+	nodeTypes?: INodeTypes,
 ): Workflow | undefined {
 	if (!workflowData || !nodeTypes) return undefined;
 	try {
@@ -5531,8 +6081,8 @@ function resolveOutputNames(workflow: Workflow | undefined, nodeName: string): s
 export async function extractNodeOutput(
 	execution: IExecutionResponse,
 	nodeName: string,
-	options?: { startIndex?: number; maxItems?: number },
-	nodeTypes?: NodeTypes,
+	options?: { startIndex?: number; maxItems?: number; storeFile?: InstanceAiStoreWorkflowFile },
+	nodeTypes?: INodeTypes,
 ): Promise<NodeOutputResult> {
 	const executionId = execution.id;
 	const runData = execution.data?.resultData?.runData;
@@ -5596,6 +6146,11 @@ export async function extractNodeOutput(
 	let index = 0;
 	let returnedCount = 0;
 	const outputs: NodeOutputBranch[] = [];
+	// The model sees only the JSON of an item, so the result counts the files apart.
+	// No grant: the reader can differ from the user who started the run. The store
+	// accepts a file of the reader's own chat, or a binary of the run's workflow.
+	const filesContext = executionFilesContext(execution);
+	const returnedItemsWithFiles: ItemWithFiles[] = [];
 	for (let outputIndex = 0; outputIndex < outputCount; outputIndex++) {
 		const collected: unknown[] = [];
 		let itemsOnOutput = 0;
@@ -5611,6 +6166,7 @@ export async function extractNodeOutput(
 							`node:${nodeName}${call}[${outputIndex}][${itemsOnOutput}]`,
 						),
 					);
+					if (item.binary || filesContext.combinedBinaryMode) returnedItemsWithFiles.push(item);
 					returnedCount++;
 				}
 				index++;
@@ -5626,12 +6182,26 @@ export async function extractNodeOutput(
 		});
 	}
 
+	const binaryFileCount = countItemFiles(returnedItemsWithFiles, filesContext.combinedBinaryMode);
+	const storedFiles =
+		options?.storeFile && binaryFileCount > 0
+			? await storeItemFiles(
+					returnedItemsWithFiles,
+					options.storeFile,
+					`one call stores at most ${MAX_RUN_OUTPUT_FILES} files; ask for fewer items with startIndex and maxItems to store the files of later items`,
+					// The model sees only the JSON of an item, so a file that the run passed on is listed too.
+					{ ...filesContext, listPassedOn: true },
+				)
+			: {};
+
 	return {
 		nodeName,
 		outputs,
 		totalItems: index,
 		returned: { from: startIndex, to: startIndex + returnedCount },
 		...(nodeRuns.length > 1 ? { totalRuns: nodeRuns.length } : {}),
+		...(binaryFileCount > 0 ? { binaryFileCount } : {}),
+		...storedFiles,
 	};
 }
 
@@ -5736,7 +6306,7 @@ function getExecutionModeForTrigger(node: INode): WorkflowExecuteMode {
 export async function extractExecutionDebugInfo(
 	execution: IExecutionResponse,
 	includeOutputData = true,
-	nodeTypes?: NodeTypes,
+	nodeTypes?: INodeTypes,
 ): Promise<ExecutionDebugInfo> {
 	const baseResult = await extractExecutionResult(execution, includeOutputData, nodeTypes);
 
@@ -5983,6 +6553,11 @@ function toWorkflowDetail(
 		connections: workflow.connections,
 		settings: workflow.settings as Record<string, unknown> | undefined,
 	};
+}
+
+/** Whether a run that started at `startedAt` started before `otherStartedAt`. */
+function isOlderRun(startedAt: Date, otherStartedAt: Date | null | undefined): boolean {
+	return otherStartedAt ? startedAt.getTime() < otherStartedAt.getTime() : false;
 }
 
 async function toWorkflowDetailWithChecksum(

@@ -8,6 +8,7 @@ import {
 	testModules,
 } from '@n8n/backend-test-utils';
 import {
+	CredentialsRepository,
 	FolderRepository,
 	ProjectRepository,
 	WorkflowHistoryRepository,
@@ -15,12 +16,19 @@ import {
 } from '@n8n/db';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { Credentials } from 'n8n-core';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
-import { BadRequestError, ConflictError, UnprocessableRequestError } from '@n8n/errors';
+import {
+	BadRequestError,
+	ConflictError,
+	ForbiddenError,
+	UnprocessableRequestError,
+} from '@n8n/errors';
+import { saveCredential } from '@test-integration/db/credentials';
 import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createMember, createOwner } from '@test-integration/db/users';
 import { LicenseMocker } from '@test-integration/license';
@@ -31,9 +39,13 @@ import { OverwriteDeletionPolicy } from '../n8n-packages.types';
 import type { ImportSelection, ImportSelectionRequest } from '../n8n-packages.types';
 import {
 	buildEntityPackageDirectory,
+	credentialRequirementsFromWorkflows,
+	githubCredentialPayload,
+	serializedCredential,
 	serializedFolder,
 	serializedProject,
 	serializedWorkflow,
+	serializedWorkflowWithCredential,
 	subWorkflowRefOf,
 	WIRE_VERSION_ID,
 	workflowRequirementsFromWorkflows,
@@ -121,7 +133,7 @@ describe('importPackageSelectionFromDirectory', () => {
 		overrides?: Partial<ImportSelectionRequest>,
 	) {
 		return await Container.get(N8nPackagesService).importPackageSelectionFromDirectory(
-			{ user: owner, ...overrides },
+			{ user: owner, publicApi: false, ...overrides },
 			{ sourceDir },
 			selection,
 		);
@@ -187,6 +199,49 @@ describe('importPackageSelectionFromDirectory', () => {
 		expect((await findWorkflow('WFA'))?.parentFolder?.id).toBe('ORD');
 		expect((await folders.findOneBy({ id: 'ORD' }))?.parentFolderId).toBe('OPS');
 		expect(await folders.findOneBy({ id: 'ARC' })).toBeNull();
+	});
+
+	it('needs the folders license only when the selection creates a folder, not to reuse one', async () => {
+		licenseMocker.disable('feat:folders');
+		const dir = await packageDir({
+			projects: [{ target: 'projects/p1', project: serializedProject({ id: 'P1', name: 'p1' }) }],
+			folders: [
+				{ target: 'projects/p1/folders/ops', folder: serializedFolder({ id: 'OPS', name: 'ops' }) },
+			],
+			workflows: [
+				{
+					target: 'projects/p1/workflows/wfa',
+					workflow: serializedWorkflow({ id: 'WFA', name: 'wfa' }),
+				},
+				{
+					target: 'projects/p1/folders/ops/workflows/wfb',
+					workflow: serializedWorkflow({ id: 'WFB', name: 'wfb' }),
+				},
+			],
+		});
+
+		await importSelection(dir, { selectedProjectId: 'P1', selectedWorkflowIds: ['WFA'] });
+		expect(await findWorkflow('WFA')).not.toBeNull();
+
+		await expect(
+			importSelection(dir, { selectedProjectId: 'P1', selectedWorkflowIds: ['WFB'] }),
+		).rejects.toBeInstanceOf(ForbiddenError);
+		expect(await findWorkflow('WFB')).toBeNull();
+		expect(await Container.get(FolderRepository).count()).toBe(0);
+
+		// The folder exists from a time when the instance had the license.
+		licenseMocker.enable('feat:folders');
+		await importSelection(dir, { selectedProjectId: 'P1', selectedWorkflowIds: ['WFB'] });
+		licenseMocker.disable('feat:folders');
+
+		const reimport = await importSelection(dir, {
+			selectedProjectId: 'P1',
+			selectedWorkflowIds: ['WFB'],
+		});
+		expect(reimport.workflows).toEqual([
+			expect.objectContaining({ sourceWorkflowId: 'WFB', status: 'updated' }),
+		]);
+		expect((await findWorkflow('WFB'))?.parentFolder?.id).toBe('OPS');
 	});
 
 	it('is additive: a re-import touches only the selection, never pre-existing target workflows', async () => {
@@ -741,5 +796,214 @@ describe('importPackageSelectionFromDirectory', () => {
 			expect(await findWorkflow('WFA')).toBeNull();
 			expect((await findWorkflow(protectedWorkflow.id))?.isArchived).toBe(false);
 		});
+	});
+});
+
+describe('importPackageSelectionFromDirectory with selected credentials', () => {
+	let owner: User;
+	let createdDirs: string[];
+
+	beforeEach(async () => {
+		await testDb.truncate([
+			'Folder',
+			'Project',
+			'ProjectRelation',
+			'SharedCredentials',
+			'CredentialsEntity',
+			'SharedWorkflow',
+			'WorkflowEntity',
+			'WorkflowHistory',
+		]);
+		licenseMocker.reset();
+		owner = await createOwner();
+		createdDirs = [];
+	});
+
+	afterEach(async () => {
+		await Promise.all(
+			createdDirs.map(async (dir) => await rm(dir, { recursive: true, force: true })),
+		);
+	});
+
+	/** A package whose project folder holds the credential, as Promote writes it. */
+	async function importCredentials(
+		projectId: string,
+		credentials: Array<{
+			id: string;
+			name: string;
+			target?: string;
+			data?: Record<string, string>;
+			dataIsComplete?: boolean;
+			description?: string;
+		}>,
+		selectedCredentialIds: string[],
+		{ withoutFileIds = [] }: { withoutFileIds?: string[] } = {},
+	) {
+		const dir = await mkdtemp(path.join(tmpdir(), 'n8n-import-selection-'));
+		createdDirs.push(dir);
+		await buildEntityPackageDirectory(dir, {
+			projects: [
+				{ target: 'projects/p1', project: serializedProject({ id: projectId, name: 'p1' }) },
+			],
+			credentials: credentials.map(({ id, name, target, ...payload }) => ({
+				target: target ?? `projects/p1/credentials/credential-${id}`,
+				credential: serializedCredential({ id, name, ...payload }),
+			})),
+		});
+		// The manifest still lists the credential, but its folder is gone.
+		for (const id of withoutFileIds) {
+			await rm(path.join(dir, `projects/p1/credentials/credential-${id}`), {
+				recursive: true,
+				force: true,
+			});
+		}
+		return await Container.get(N8nPackagesService).importPackageSelectionFromDirectory(
+			{ user: owner, publicApi: false },
+			{ sourceDir: dir },
+			{ selectedProjectId: projectId, selectedWorkflowIds: [], selectedCredentialIds },
+		);
+	}
+
+	it('blocks a missing credential and creates nothing', async () => {
+		const project = await createTeamProject('Alpha', owner);
+
+		await expect(
+			importCredentials(
+				project.id,
+				[{ id: 'CRED1', name: 'GitHub', data: { server: '={{ $vars.GITHUB_URL }}' } }],
+				['CRED1'],
+			),
+		).rejects.toThrow('Import blocked');
+		expect(await Container.get(CredentialsRepository).findOneBy({ id: 'CRED1' })).toBeNull();
+	});
+
+	it('updates the name and the expressions of a credential and keeps its secrets', async () => {
+		const project = await createTeamProject('Alpha', owner);
+		const existing = await saveCredential(
+			githubCredentialPayload({
+				name: 'Old name',
+				data: { accessToken: 'stored-secret', server: 'https://api.github.com' },
+			}),
+			{ project, role: 'credential:owner' },
+		);
+
+		const result = await importCredentials(
+			project.id,
+			[
+				{
+					id: existing.id,
+					name: 'New name',
+					data: { server: '={{ $vars.GITHUB_URL }}' },
+				},
+			],
+			[existing.id],
+		);
+
+		expect(result.credentials.updated).toEqual([existing.id]);
+		const row = await Container.get(CredentialsRepository).findOneByOrFail({ id: existing.id });
+		expect(row.name).toBe('New name');
+		const data = await new Credentials(
+			{ id: row.id, name: row.name },
+			row.type,
+			row.data,
+		).getData();
+		expect(data).toEqual({ accessToken: 'stored-secret', server: '={{ $vars.GITHUB_URL }}' });
+	});
+
+	it('leaves a credential of another project as it is', async () => {
+		const project = await createTeamProject('Alpha', owner);
+		const other = await createTeamProject('Other', owner);
+		const foreign = await saveCredential(githubCredentialPayload({ name: 'Other name' }), {
+			project: other,
+			role: 'credential:owner',
+		});
+
+		const result = await importCredentials(
+			project.id,
+			[{ id: foreign.id, name: 'New name' }],
+			[foreign.id],
+		);
+
+		expect(result.credentials).toMatchObject({ stubbed: [], updated: [] });
+		const stored = await Container.get(CredentialsRepository).findOneByOrFail({ id: foreign.id });
+		expect(stored.name).toBe('Other name');
+	});
+
+	it('rejects a credential that the package keeps outside the project folder', async () => {
+		const project = await createTeamProject('Alpha', owner);
+
+		await expect(
+			importCredentials(
+				project.id,
+				[{ id: 'CRED1', name: 'GitHub', target: 'credentials/credential-CRED1' }],
+				['CRED1'],
+			),
+		).rejects.toThrow(BadRequestError);
+		expect(await Container.get(CredentialsRepository).findOneBy({ id: 'CRED1' })).toBeNull();
+	});
+
+	it('reports a missing credential once when a selected workflow also requires it', async () => {
+		const project = await createTeamProject('Alpha', owner);
+		const workflow = serializedWorkflowWithCredential({
+			id: 'WFA',
+			name: 'wfa',
+			credentialId: 'CRED1',
+			credentialName: 'GitHub',
+		});
+		const dir = await mkdtemp(path.join(tmpdir(), 'n8n-import-selection-'));
+		createdDirs.push(dir);
+		await buildEntityPackageDirectory(dir, {
+			projects: [
+				{ target: 'projects/p1', project: serializedProject({ id: project.id, name: 'p1' }) },
+			],
+			workflows: [{ target: 'projects/p1/workflows/wfa', workflow }],
+			credentials: [
+				{
+					target: 'projects/p1/credentials/credential-CRED1',
+					credential: serializedCredential({ id: 'CRED1', name: 'GitHub' }),
+				},
+			],
+			manifestExtras: {
+				requirements: { credentials: credentialRequirementsFromWorkflows([workflow]) },
+			},
+		});
+
+		let caught: unknown;
+		try {
+			await Container.get(N8nPackagesService).importPackageSelectionFromDirectory(
+				{ user: owner, publicApi: false },
+				{ sourceDir: dir },
+				{
+					selectedProjectId: project.id,
+					selectedWorkflowIds: ['WFA'],
+					selectedCredentialIds: ['CRED1'],
+				},
+			);
+		} catch (error) {
+			caught = error;
+		}
+
+		expect(caught).toBeInstanceOf(UnprocessableRequestError);
+		const issues = (caught as UnprocessableRequestError).meta?.issues as Array<{
+			type: string;
+			sourceId?: string;
+			usedBy?: Array<{ id: string }>;
+		}>;
+		const credentialIssues = issues.filter(
+			({ type, sourceId }) => type === 'credential-unresolved' && sourceId === 'CRED1',
+		);
+		expect(credentialIssues).toHaveLength(1);
+		expect(credentialIssues[0].usedBy).toEqual([expect.objectContaining({ id: 'WFA' })]);
+		expect(await Container.get(CredentialsRepository).findOneBy({ id: 'CRED1' })).toBeNull();
+	});
+
+	it('rejects a selected credential whose file the package lacks', async () => {
+		const project = await createTeamProject('Alpha', owner);
+
+		await expect(
+			importCredentials(project.id, [{ id: 'CRED1', name: 'GitHub' }], ['CRED1'], {
+				withoutFileIds: ['CRED1'],
+			}),
+		).rejects.toThrow('Package manifest references a missing credential file');
 	});
 });

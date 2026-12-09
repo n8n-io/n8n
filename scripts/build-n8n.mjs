@@ -277,10 +277,12 @@ try {
 			const expected = lockfilePackages[`${binding}@${version}`]?.resolution?.integrity;
 			if (!expected) throw new Error(`pnpm-lock.yaml has no integrity for ${binding}@${version}`);
 
-			const [{ filename, integrity }] = JSON.parse(
-				(await $`npm pack ${binding}@${version} --pack-destination ${bindingTarballDir} --json`)
-					.stdout,
-			);
+			const packOutput = JSON.parse((await $`npm pack ${binding}@${version} --pack-destination ${bindingTarballDir} --json`).stdout);
+
+			const [{ filename, integrity }] = Array.isArray(packOutput)
+				? packOutput
+				: Object.values(packOutput);
+
 			if (integrity !== expected) {
 				throw new Error(`${binding}@${version} does not match the pnpm-lock.yaml integrity`);
 			}

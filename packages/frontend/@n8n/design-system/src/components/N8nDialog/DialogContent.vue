@@ -12,6 +12,7 @@ export type DialogContentSize =
 	| 'large'
 	| 'xlarge'
 	| '2xlarge'
+	| '3xlarge'
 	| 'fit'
 	| 'full'
 	| 'cover';
@@ -93,6 +94,7 @@ const sizeClasses: Record<DialogContentSize, string> = {
 	large: $style.large,
 	xlarge: $style.xlarge,
 	'2xlarge': $style['2xlarge'],
+	'3xlarge': $style['3xlarge'],
 	fit: $style.fit,
 	full: $style.full,
 	cover: $style.cover,
@@ -109,16 +111,21 @@ const needsFallbackTitle = computed(() => !!props.ariaLabel);
 const needsFallbackDescription = computed(() => !!props.ariaDescription);
 
 /**
- * Handles outside interaction events to prevent Reka UI from closing the dialog
- * when interacting with Element Plus teleported elements (dropdowns, selects, overlays).
- * These elements are teleported to body as siblings of the dialog, so Reka UI's
- * DismissableLayer detects clicks on them as "outside" clicks.
+ * Portaled UI that belongs to a control inside the dialog.
+ * It is mounted outside the dialog, so a click on it looks like an outside click.
  *
- * TODO: Remove once Element Plus components are migrated to Reka UI, and replace with a simple emit.
+ * Element Plus dropdowns teleport to the body. CodeMirror suggestion tooltips
+ * mount in `#cm-tooltip-container`. Toasts mount on the body too. Closing a
+ * toast must not close the dialog.
+ *
+ * TODO: Drop the Element Plus selectors once those components use Reka UI.
  */
+const PORTALED_INTERACTIVE_SELECTOR =
+	'.el-popper, .el-select-dropdown, .el-overlay, .el-notification, .cm-tooltip';
+
 function handleInteractOutside(e: Event) {
-	const target = e.target as HTMLElement | null;
-	if (target?.closest('.el-popper, .el-select-dropdown, .el-overlay')) {
+	const target = e.target instanceof Element ? e.target : null;
+	if (target?.closest(PORTALED_INTERACTIVE_SELECTOR)) {
 		e.preventDefault();
 	}
 	if (!props.closeOnOverlayClick) {
@@ -128,6 +135,11 @@ function handleInteractOutside(e: Event) {
 }
 
 function handleEscapeKeyDown(event: KeyboardEvent) {
+	// Escape inside a message box mounted in this dialog closes only the message box.
+	if (event.target instanceof Element && event.target.closest('.el-message-box')) {
+		event.preventDefault();
+		return;
+	}
 	if (!props.closeOnEscape) {
 		event.preventDefault();
 	}
@@ -140,6 +152,7 @@ function handleEscapeKeyDown(event: KeyboardEvent) {
 		:force-mount="forceMount"
 		:trap-focus="trapFocus"
 		:disable-outside-pointer-events="disableOutsidePointerEvents"
+		data-n8n-dialog-content
 		:class="[$style.content, sizeClass, stacked && $style.stacked]"
 		@escape-key-down="handleEscapeKeyDown"
 		@interact-outside="handleInteractOutside"
@@ -316,6 +329,14 @@ function handleEscapeKeyDown(event: KeyboardEvent) {
 	}
 }
 
+.\33xlarge {
+	--dialog--max-width: calc(100dvw - var(--spacing--lg));
+
+	@media (min-width: 640px) {
+		--dialog--max-width: 920px;
+	}
+}
+
 .fit {
 	--dialog--max-width: calc(100dvw - var(--spacing--lg));
 	width: fit-content;
@@ -339,10 +360,13 @@ function handleEscapeKeyDown(event: KeyboardEvent) {
 </style>
 
 <style lang="scss">
-/* Workaround: reka-ui DismissableLayer sets pointer-events: none on body,
-   which breaks Element Plus poppers teleported to body.
-   TODO: Remove once Element Plus components are migrated to Reka UI. */
-.el-popper {
+/* A modal dialog sets pointer-events: none on the body.
+   Portaled content outside the dialog must opt back in, or a click passes through it.
+   That closes a CodeMirror suggestion list without applying the selected value,
+   and the list cannot scroll. */
+.el-popper,
+.el-notification,
+.cm-tooltip {
 	pointer-events: auto;
 }
 </style>

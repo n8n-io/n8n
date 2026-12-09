@@ -13,11 +13,12 @@ import type {
 } from '@n8n/db';
 import { Person, WorkflowEntity } from '@n8n/db';
 import type { PolicyCleared } from '@n8n/decorators';
+import type { SecurityContext } from '@n8n/permissions';
 import type { INode } from 'n8n-workflow';
 import type { MockProxy } from 'vitest-mock-extended';
 import { mock } from 'vitest-mock-extended';
 
-import type { CredentialsFinderService } from '@n8n/backend-services';
+import type { CredentialsFinderService, EventService } from '@n8n/backend-services';
 import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import { UninspectableSubworkflowSourceError } from '@/errors/uninspectable-subworkflow-source.error';
 import type { ExternalHooks, WorkflowLifecycleHookActor } from '@/external-hooks';
@@ -57,6 +58,7 @@ describe('WorkflowCreationService', () => {
 	let instanceRedactionEnforcementServiceMock: MockProxy<InstanceRedactionEnforcementService>;
 	let workflowHistoryServiceMock: MockProxy<WorkflowHistoryService>;
 	let externalHooksMock: MockProxy<ExternalHooks>;
+	let eventServiceMock: MockProxy<EventService>;
 	let workflowFinderServiceMock: MockProxy<WorkflowFinderService>;
 	let workflowHookContextServiceMock: MockProxy<WorkflowHookContextService>;
 	let mcpSettingsService: MockProxy<McpSettingsService>;
@@ -81,6 +83,7 @@ describe('WorkflowCreationService', () => {
 		instanceRedactionEnforcementServiceMock = mock<InstanceRedactionEnforcementService>();
 		workflowHistoryServiceMock = mock<WorkflowHistoryService>();
 		externalHooksMock = mock<ExternalHooks>();
+		eventServiceMock = mock<EventService>();
 		workflowFinderServiceMock = mock<WorkflowFinderService>();
 		workflowHookContextServiceMock = mock<WorkflowHookContextService>();
 		workflowValidationServiceMock.validateCredentialNodeRestrictions.mockReturnValue({
@@ -119,8 +122,7 @@ describe('WorkflowCreationService', () => {
 			workflowHistoryServiceMock,
 			externalHooksMock, // externalHooks
 			projectServiceMock,
-			mock(), // eventService
-			mock(), // globalConfig
+			eventServiceMock,
 			workflowFinderServiceMock, // workflowFinderService
 			licenseStateMock,
 			projectRepositoryMock,
@@ -176,6 +178,69 @@ describe('WorkflowCreationService', () => {
 				['credential:read'],
 			);
 			expect(context.allowedCredentialIds).toEqual(new Set(['target-credential']));
+			expect(enterpriseWorkflowServiceMock.findMissingCredentialIds).not.toHaveBeenCalled();
+		});
+
+		it('allows a credential that a package import leaves unresolved only while no credential has its id', async () => {
+			const user = mock<User>();
+			const project = { id: 'project-1' } as Project;
+			projectServiceMock.getProjectWithScope.mockResolvedValue(project);
+			folderServiceMock.getFoldersByIds.mockResolvedValue([]);
+			credentialsFinderServiceMock.findCredentialIdsWithScopeForUser.mockResolvedValue(
+				new Set(['usable']),
+			);
+			mcpSettingsService.getAutoExposeNewWorkflows.mockResolvedValue(false);
+			enterpriseWorkflowServiceMock.collectCredentialReferences.mockReturnValue({
+				ids: new Set(['usable', 'missing', 'exists-without-access', 'not-allowed']),
+				hasUnresolved: false,
+				hasUninspectableSource: false,
+			});
+			enterpriseWorkflowServiceMock.findMissingCredentialIds.mockResolvedValue(['missing']);
+
+			const context = await workflowCreationService.prepareBatchContext(
+				user,
+				project.id,
+				[],
+				[makeWorkflow()],
+				new Map(),
+				new Set(['missing', 'exists-without-access', 'not-referenced']),
+			);
+
+			expect(enterpriseWorkflowServiceMock.findMissingCredentialIds).toHaveBeenCalledWith([
+				'missing',
+				'exists-without-access',
+			]);
+			expect(context.allowedCredentialIds).toEqual(new Set(['usable', 'missing']));
+			expect(context.missingCredentialIds).toEqual(new Set(['missing']));
+		});
+
+		it('checks the credentials of a team project import the same way a run does', async () => {
+			const user = mock<User>();
+			const project = { id: 'project-1', type: 'team' } as Project;
+			projectServiceMock.getProjectWithScope.mockResolvedValue(project);
+			folderServiceMock.getFoldersByIds.mockResolvedValue([]);
+			credentialsFinderServiceMock.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set());
+			mcpSettingsService.getAutoExposeNewWorkflows.mockResolvedValue(false);
+			enterpriseWorkflowServiceMock.collectCredentialReferences.mockReturnValue({
+				ids: new Set(['credential-1']),
+				hasUnresolved: false,
+				hasUninspectableSource: false,
+			});
+
+			await workflowCreationService.prepareBatchContext(
+				user,
+				project.id,
+				[],
+				[makeWorkflow()],
+				new Map(),
+			);
+
+			expect(credentialsFinderServiceMock.findCredentialIdsWithScopeForUser).toHaveBeenCalledWith(
+				['credential-1'],
+				user,
+				['credential:read'],
+				{ ignoreGlobalOverride: true },
+			);
 		});
 
 		it.each([new Error('cache down'), 'cache down'])(
@@ -251,7 +316,7 @@ describe('WorkflowCreationService', () => {
 	}
 
 	describe('createWorkflow()', () => {
-		it.each([false, true])(
+		it.each([false, 'other'] as const)(
 			'rechecks project access in the workflow transaction with publicApi=%s',
 			async (publicApi) => {
 				const user = mock<User>();
@@ -334,6 +399,20 @@ describe('WorkflowCreationService', () => {
 			const [, , options] = vi.mocked(WorkflowHelpers.validateWorkflowNodeGroups).mock.calls[0];
 			expect(options).toEqual({});
 		});
+
+		it.each(['__proto__', 'constructor', 'prototype'])(
+			'rejects the reserved workflow id "%s" before any other work',
+			async (id) => {
+				await expect(
+					workflowCreationService.createWorkflow(mock<User>(), makeWorkflow({ id }), {
+						projectId: 'project-1',
+					}),
+				).rejects.toThrow('Invalid workflow id');
+
+				expect(projectServiceMock.getProjectWithScope).not.toHaveBeenCalled();
+				expect(workflowRepositoryMock.createContent).not.toHaveBeenCalled();
+			},
+		);
 
 		it('should throw BadRequestError for invalid workflow structure', async () => {
 			projectServiceMock.getProjectWithScope.mockResolvedValue({ id: 'project-1' } as never);
@@ -429,6 +508,44 @@ describe('WorkflowCreationService', () => {
 					['credential:read'],
 				);
 			});
+
+			it.each([
+				['team', [{ ignoreGlobalOverride: true }]],
+				['personal', []],
+			] as const)(
+				'should check the credentials of a new %s project workflow the same way a run does',
+				async (type, extraArgs) => {
+					enterpriseWorkflowServiceMock.collectCredentialReferences.mockReturnValue({
+						ids: new Set(['credential-1']),
+						hasUnresolved: false,
+						hasUninspectableSource: false,
+					});
+					credentialsFinderServiceMock.findCredentialIdsWithScopeForUser.mockResolvedValue(
+						new Set(),
+					);
+					licenseStateMock.isSharingLicensed.mockReturnValue(true);
+					enterpriseWorkflowServiceMock.validateCredentialPermissionsToUser.mockImplementation(
+						() => {
+							throw new Error('Stopping for test');
+						},
+					);
+					projectServiceMock.getProjectWithScope.mockResolvedValue({
+						id: 'project-1',
+						type,
+					} as never);
+					const user = mock<User>();
+
+					await expect(
+						workflowCreationService.createWorkflow(user, new WorkflowEntity(), {
+							projectId: 'project-1',
+						}),
+					).rejects.toThrow();
+
+					expect(
+						credentialsFinderServiceMock.findCredentialIdsWithScopeForUser,
+					).toHaveBeenCalledWith(['credential-1'], user, ['credential:read'], ...extraArgs);
+				},
+			);
 
 			it('should skip credential lookup when the workflow references none', async () => {
 				licenseStateMock.isSharingLicensed.mockReturnValue(true);
@@ -530,6 +647,168 @@ describe('WorkflowCreationService', () => {
 			});
 		});
 
+		describe('with a credential that a package import leaves unresolved', () => {
+			const NOT_SHARED_MESSAGE =
+				'The workflow you are trying to save contains credentials that are not shared with you';
+			const user = mock<User>();
+			const project = { id: 'project-1' } as Project;
+
+			/** A batch whose workflows reference `absent-credential`, which no credential has yet. */
+			async function prepareBatchWithAbsentCredential() {
+				projectServiceMock.getProjectWithScope.mockResolvedValue(project);
+				folderServiceMock.getFoldersByIds.mockResolvedValue([]);
+				mcpSettingsService.getAutoExposeNewWorkflows.mockResolvedValue(false);
+				licenseStateMock.isSharingLicensed.mockReturnValue(true);
+				enterpriseWorkflowServiceMock.collectCredentialReferences.mockReturnValue({
+					ids: new Set(['absent-credential']),
+					hasUnresolved: false,
+					hasUninspectableSource: false,
+				});
+				credentialsFinderServiceMock.findCredentialIdsWithScopeForUser.mockResolvedValueOnce(
+					new Set(),
+				);
+				enterpriseWorkflowServiceMock.findMissingCredentialIds.mockResolvedValueOnce([
+					'absent-credential',
+				]);
+				// The rule of the real guard: the user can use every referenced credential.
+				enterpriseWorkflowServiceMock.validateCredentialPermissionsToUser.mockImplementation(
+					(_workflow, allowed) => {
+						const allowedIds = Array.isArray(allowed) ? allowed.map(({ id }) => id) : [...allowed];
+						if (!allowedIds.includes('absent-credential')) throw new Error('Not allowed');
+					},
+				);
+				setupTransactionMocks();
+
+				return await workflowCreationService.prepareBatchContext(
+					user,
+					project.id,
+					[],
+					[makeWorkflow()],
+					new Map(),
+					new Set(['absent-credential']),
+				);
+			}
+
+			it('keeps a credential that is still absent when the workflow is created', async () => {
+				const batchContext = await prepareBatchWithAbsentCredential();
+				enterpriseWorkflowServiceMock.findMissingCredentialIds.mockResolvedValueOnce([
+					'absent-credential',
+				]);
+				const newWorkflow = makeWorkflow();
+
+				// The transaction mock stops the create at the write, after every check.
+				await expect(
+					workflowCreationService.createWorkflow(user, newWorkflow, { batchContext }),
+				).rejects.toThrow('Stopping for test');
+
+				// One read for the batch and one for this create.
+				expect(enterpriseWorkflowServiceMock.findMissingCredentialIds).toHaveBeenCalledTimes(2);
+				expect(enterpriseWorkflowServiceMock.findMissingCredentialIds).toHaveBeenLastCalledWith([
+					'absent-credential',
+				]);
+				expect(WorkflowHelpers.replaceInvalidCredentials).toHaveBeenCalledWith(
+					newWorkflow,
+					project.id,
+					batchContext.credentialResolutionCache,
+					new Set(['absent-credential']),
+				);
+				// Only the batch preparation read the access of the user.
+				expect(
+					credentialsFinderServiceMock.findCredentialIdsWithScopeForUser,
+				).toHaveBeenCalledTimes(1);
+				expect(batchContext.allowedCredentialIds).toEqual(new Set(['absent-credential']));
+				expect(workflowRepositoryMock.createContent).toHaveBeenCalled();
+			});
+
+			it('checks the access to a credential that exists when the workflow is created, and refuses a credential that the user cannot use', async () => {
+				const batchContext = await prepareBatchWithAbsentCredential();
+				batchContext.credentialResolutionCache.set('key', { id: 'absent-credential', name: 'A' });
+				enterpriseWorkflowServiceMock.findMissingCredentialIds.mockResolvedValueOnce([]);
+				credentialsFinderServiceMock.findCredentialIdsWithScopeForUser.mockResolvedValueOnce(
+					new Set(),
+				);
+				const newWorkflow = makeWorkflow();
+
+				await expect(
+					workflowCreationService.createWorkflow(user, newWorkflow, { batchContext }),
+				).rejects.toThrow(NOT_SHARED_MESSAGE);
+
+				expect(
+					credentialsFinderServiceMock.findCredentialIdsWithScopeForUser,
+				).toHaveBeenLastCalledWith(['absent-credential'], user, ['credential:read']);
+				// The reference resolves as every other reference does: no allowance and no cached value.
+				expect(WorkflowHelpers.replaceInvalidCredentials).toHaveBeenCalledWith(
+					newWorkflow,
+					project.id,
+					new Map(),
+					new Set(),
+				);
+				expect(batchContext.missingCredentialIds).toEqual(new Set());
+				expect(batchContext.allowedCredentialIds).toEqual(new Set());
+				expect(workflowRepositoryMock.createContent).not.toHaveBeenCalled();
+			});
+
+			it('creates the workflow when the user can use the credential that exists now', async () => {
+				const batchContext = await prepareBatchWithAbsentCredential();
+				enterpriseWorkflowServiceMock.findMissingCredentialIds.mockResolvedValueOnce([]);
+				credentialsFinderServiceMock.findCredentialIdsWithScopeForUser.mockResolvedValueOnce(
+					new Set(['absent-credential']),
+				);
+
+				await expect(
+					workflowCreationService.createWorkflow(user, makeWorkflow(), { batchContext }),
+				).rejects.toThrow('Stopping for test');
+
+				expect(
+					credentialsFinderServiceMock.findCredentialIdsWithScopeForUser,
+				).toHaveBeenLastCalledWith(['absent-credential'], user, ['credential:read']);
+				expect(batchContext.missingCredentialIds).toEqual(new Set());
+				expect(batchContext.allowedCredentialIds).toEqual(new Set(['absent-credential']));
+				expect(workflowRepositoryMock.createContent).toHaveBeenCalled();
+			});
+
+			it('checks the access to a credential that a reference without an id resolves to', async () => {
+				const batchContext = await prepareBatchWithAbsentCredential();
+				// The workflow names no id of the batch before the resolution, and one after it.
+				enterpriseWorkflowServiceMock.collectCredentialReferences.mockReturnValueOnce({
+					ids: new Set(),
+					hasUnresolved: false,
+					hasUninspectableSource: false,
+				});
+				enterpriseWorkflowServiceMock.findMissingCredentialIds.mockResolvedValueOnce([]);
+				credentialsFinderServiceMock.findCredentialIdsWithScopeForUser.mockResolvedValueOnce(
+					new Set(),
+				);
+
+				await expect(
+					workflowCreationService.createWorkflow(user, makeWorkflow(), { batchContext }),
+				).rejects.toThrow(NOT_SHARED_MESSAGE);
+
+				expect(enterpriseWorkflowServiceMock.findMissingCredentialIds).toHaveBeenCalledTimes(2);
+				expect(
+					credentialsFinderServiceMock.findCredentialIdsWithScopeForUser,
+				).toHaveBeenLastCalledWith(['absent-credential'], user, ['credential:read']);
+				expect(workflowRepositoryMock.createContent).not.toHaveBeenCalled();
+			});
+
+			it('does not check again for a workflow that references no such credential', async () => {
+				const batchContext = await prepareBatchWithAbsentCredential();
+				enterpriseWorkflowServiceMock.collectCredentialReferences.mockReturnValue({
+					ids: new Set(),
+					hasUnresolved: false,
+					hasUninspectableSource: false,
+				});
+
+				await expect(
+					workflowCreationService.createWorkflow(user, makeWorkflow(), { batchContext }),
+				).rejects.toThrow('Stopping for test');
+
+				// Only the batch preparation read which ids are absent.
+				expect(enterpriseWorkflowServiceMock.findMissingCredentialIds).toHaveBeenCalledTimes(1);
+				expect(batchContext.missingCredentialIds).toEqual(new Set(['absent-credential']));
+			});
+		});
+
 		it('should throw BadRequestError when user lacks access to credentials in workflow', async () => {
 			/**
 			 * Arrange
@@ -627,6 +906,52 @@ describe('WorkflowCreationService', () => {
 				]);
 			});
 		});
+
+		describe('login id on the created event', () => {
+			const arrangeSuccessfulCreate = () => {
+				licenseStateMock.isSharingLicensed.mockReturnValue(false);
+				licenseStateMock.isDataRedactionLicensed.mockReturnValue(false);
+				projectServiceMock.getProjectWithScope.mockResolvedValue({ id: 'project-1' } as never);
+				const { transactionManager } = setupTransactionMocks();
+				transactionManager.save.mockImplementation(async (entity: unknown) => entity);
+				workflowRepositoryMock.createContent.mockImplementation(async (workflow) => workflow);
+				workflowHistoryServiceMock.saveVersion.mockResolvedValue(undefined as never);
+				workflowFinderServiceMock.findWorkflowForUser.mockResolvedValue(new WorkflowEntity());
+
+				const newWorkflow = new WorkflowEntity();
+				newWorkflow.name = 'Test';
+				newWorkflow.nodes = [];
+				newWorkflow.connections = {};
+				return newWorkflow;
+			};
+
+			it('passes the login id to the workflow-created event', async () => {
+				const newWorkflow = arrangeSuccessfulCreate();
+
+				await workflowCreationService.createWorkflow(
+					mock<User>(),
+					newWorkflow,
+					{ projectId: 'project-1' },
+					{ security: mock<SecurityContext>({ subIdentityId: 'login-1' }) },
+				);
+
+				expect(eventServiceMock.emit).toHaveBeenCalledWith(
+					'workflow-created',
+					expect.objectContaining({ loginId: 'login-1' }),
+				);
+			});
+
+			it('emits no login id without a context', async () => {
+				const newWorkflow = arrangeSuccessfulCreate();
+
+				await workflowCreationService.createWorkflow(mock<User>(), newWorkflow, {
+					projectId: 'project-1',
+				});
+
+				const call = eventServiceMock.emit.mock.calls.find(([name]) => name === 'workflow-created');
+				expect(call?.[1]).toMatchObject({ loginId: undefined });
+			});
+		});
 	});
 
 	describe('policy enforcement on create', () => {
@@ -717,6 +1042,18 @@ describe('WorkflowCreationService', () => {
 			expect(transactionManager.save).toHaveBeenCalledTimes(1);
 			expect(workflowHistoryServiceMock.saveVersion).toHaveBeenCalledTimes(1);
 			expect(workflowHistoryServiceMock.saveVersion.mock.calls[0][5]).toBe(transactionManager);
+		});
+
+		it('writes no history version when the caller skips it', async () => {
+			arrangeSuccessfulCreate();
+
+			await workflowCreationService.createWorkflow(mock<User>(), makeWorkflow(), {
+				projectId: 'project-1',
+				skipHistoryVersion: true,
+			});
+
+			expect(workflowRepositoryMock.createContent).toHaveBeenCalledTimes(1);
+			expect(workflowHistoryServiceMock.saveVersion).not.toHaveBeenCalled();
 		});
 
 		it('persists nothing when the check throws', async () => {
@@ -1148,7 +1485,7 @@ describe('WorkflowCreationService', () => {
 			await expect(
 				workflowCreationService.createWorkflow(user, newWorkflow, {
 					projectId: 'other-project',
-					publicApi: true,
+					publicApi: 'other',
 				}),
 			).rejects.toBeInstanceOf(ForbiddenError);
 		});

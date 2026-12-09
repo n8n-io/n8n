@@ -1,4 +1,4 @@
-import { Logger, ModuleRegistry } from '@n8n/backend-common';
+import { getN8nVersion, Logger, ModuleRegistry } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { latestWins } from '@n8n/utils/promise/latest-wins';
@@ -10,7 +10,7 @@ import {
 	type ReadableSpan,
 	type SpanProcessor,
 } from '@opentelemetry/sdk-trace-base';
-import { ParentBasedSampler, TraceIdRatioBasedSampler } from '@opentelemetry/sdk-trace-node';
+import { TraceIdRatioBasedSampler } from '@opentelemetry/sdk-trace-node';
 import { InstanceSettings } from 'n8n-core';
 import { OperationalError } from '@n8n/errors';
 
@@ -25,9 +25,8 @@ import type { OtelConnectionParams } from './otel-settings.service';
 import { OtelSettingsService } from './otel-settings.service';
 import type { OtelConfig } from './otel.config';
 import { ATTR, OTEL_TEST_SPAN_NAME } from './otel.constants';
-import { withResourceAttributes } from './otel-span-exporter';
+import { withHookAttributes } from './otel-span-exporter';
 
-import { N8N_VERSION } from '@/constants';
 import { ExternalHooks } from '@/external-hooks';
 import { OtelSdk } from '@/observability/otel-sdk';
 import { Publisher } from '@n8n/backend-services';
@@ -37,6 +36,7 @@ import {
 	type ShutdownErrors,
 	type TracingPipeline,
 } from '@/observability/swappable-pipeline';
+import { tracesSamplerFromEnv } from '@/observability/traces-sampler';
 
 export type OtelTestTraceResult = { success: true } | { success: false; error: string };
 
@@ -66,6 +66,8 @@ const stripEmptyResolutionNote = (message: string) =>
 export class OtelService {
 	private readonly outbound = outboundPropagatorFromEnv();
 
+	private readonly tracesSampler = tracesSamplerFromEnv();
+
 	private activeExport?: ActiveExport;
 
 	private isShutDown = false;
@@ -82,8 +84,13 @@ export class OtelService {
 		private readonly configureHook: OtelConfigureHook,
 	) {}
 
+	get samplerUsesSampleRate(): boolean {
+		return this.tracesSampler.usesSampleRate;
+	}
+
 	async init(): Promise<void> {
 		this.warnUnknownPropagators();
+		this.logTracesSampler();
 
 		try {
 			await this.externalHooks.run('otel.configure', [this.configureHook.api]);
@@ -104,6 +111,30 @@ export class OtelService {
 			'Ignored a propagator in OTEL_PROPAGATORS that n8n does not carry. n8n writes the W3C trace context and baggage only.',
 			{ unknown },
 		);
+	}
+
+	private logTracesSampler(): void {
+		if (!this.otelSdk.isRunning) return;
+
+		const { name, usesSampleRate, unknownName, ignoredSamplerArg } = this.tracesSampler;
+		if (unknownName !== undefined) {
+			this.logger.warn(
+				'Ignored the value of OTEL_TRACES_SAMPLER, because n8n does not support it. Write the sampler name in lower case. n8n uses the default sampler parentbased_traceidratio.',
+				{ unknown: unknownName },
+			);
+		}
+		if (!usesSampleRate) {
+			this.logger.info(
+				'The sampler from OTEL_TRACES_SAMPLER does not use a sample rate, so the trace sample rate has no effect.',
+				{ sampler: name },
+			);
+		}
+		if (ignoredSamplerArg !== undefined) {
+			this.logger.warn(
+				'The n8n OpenTelemetry export ignores OTEL_TRACES_SAMPLER_ARG. It takes the sample rate from N8N_OTEL_TRACES_SAMPLE_RATE or from the OpenTelemetry settings.',
+				{ value: ignoredSamplerArg },
+			);
+		}
 	}
 
 	readonly applySavedSettings = latestWins(async () => {
@@ -234,9 +265,7 @@ export class OtelService {
 
 		return {
 			spanProcessors: activeExport.spanProcessors,
-			sampler: new ParentBasedSampler({
-				root: new TraceIdRatioBasedSampler(settings.tracesSampleRate),
-			}),
+			sampler: this.tracesSampler.samplerFor(settings.tracesSampleRate),
 			propagator: settings.injectOutbound ? this.outbound.propagator : TRACING_OFF.propagator,
 		};
 	}
@@ -261,10 +290,10 @@ export class OtelService {
 		settings: ExportSettings,
 	): Promise<SpanProcessor[] | undefined> {
 		try {
-			const exporter = withResourceAttributes(
+			const exporter = withHookAttributes(
 				await this.exporterFactory.createTraceExporter(settings),
 				this.resourceAttributes(settings.exporterServiceName),
-				(spanAttributes) => this.configureHook.mapResourceAttributes(spanAttributes),
+				this.configureHook,
 			);
 			return [new ExecutionIdentitySpanProcessor(), new BatchSpanProcessor(exporter)];
 		} catch (error) {
@@ -278,7 +307,7 @@ export class OtelService {
 	private resourceAttributes(serviceName: string) {
 		return {
 			[ATTR.OTEL_SERVICE_NAME]: serviceName,
-			[ATTR.OTEL_SERVICE_VERSION]: N8N_VERSION,
+			[ATTR.OTEL_SERVICE_VERSION]: getN8nVersion(),
 			[ATTR.INSTANCE_ID]: this.instanceSettings.instanceId,
 			[ATTR.INSTANCE_ROLE]: this.instanceSettings.instanceType,
 		};

@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { N8N_CHAT_INTEGRATION_TYPE } from '@n8n/api-types';
+import { useAgentsN8nChatVariantC } from '../composables/useAgentsN8nChatVariantC';
+import {
+	N8N_CHAT_INTEGRATION_TYPE,
+	WEBHOOK_INTEGRATION_TYPE,
+	webhookAuthentication,
+} from '@n8n/api-types';
 import type {
 	AgentConfigValidationIssue,
 	AgentJsonTaskConfig,
@@ -13,7 +18,7 @@ import { computed, onBeforeUnmount, onMounted, ref, toRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useStorage } from '@n8n/composables/useStorage';
 import { agentsEventBus } from '../agents.eventBus';
-import { N8N_CHAT_HINT_DISMISSED_STORAGE_KEYS } from '../constants';
+import { AGENT_SCHEDULE_VIEW_TYPE, N8N_CHAT_HINT_DISMISSED_STORAGE_KEYS } from '../constants';
 import {
 	agentChannelPlatforms,
 	createAgentChannelRuntime,
@@ -23,14 +28,26 @@ import { useAgentChannelRemoval } from '../composables/useAgentChannelRemoval';
 import { useN8nChatChannel } from '../channels/n8nChat/useN8nChatChannel';
 import { useAgentIntegrationsCatalog } from '../composables/useAgentIntegrationsCatalog';
 import { useAgentIntegrationStatus } from '../composables/useAgentIntegrationStatus';
+import {
+	MENTION_CHANNEL_TYPES,
+	useAgentIntegrationAccounts,
+} from '../composables/useAgentIntegrationAccounts';
+import { useAgentTriggerRedesignFlag } from '../composables/useAgentTriggerRedesignFlag';
 import { resolveAgentValidationIssueMessageKey } from '../utils/agentValidationIssueMessages';
+import type { AgentTaskRow } from '../composables/useAgentTasks';
 import AgentChannelModal, { type ChannelView } from './AgentChannelModal.vue';
 import AgentChipButton from './AgentChipButton.vue';
+import AgentChatChip from './AgentChatChip.vue';
+import { connectIntegration } from '../composables/useAgentApi';
+import { useRootStore } from '@n8n/stores/useRootStore';
 import { metaTitleKey, presentWhatsAppMetaState } from '../channels/whatsapp/metaStatus';
 import { useWhatsAppMetaStatus } from '../channels/whatsapp/useWhatsAppMetaStatus';
 import AgentChipRow from './AgentChipRow.vue';
 import AgentItemContextMenu from './AgentItemContextMenu.vue';
 import AgentSchedulesRow from './AgentSchedulesRow.vue';
+import AgentSuggestedIcons, { type AgentSuggestedIconItem } from './AgentSuggestedIcons.vue';
+import AgentTriggersList from './AgentTriggersList.vue';
+import type { AgentTriggerChannelItem } from './AgentTriggersList.types';
 import N8nChatHintPopover from './N8nChatHintPopover.vue';
 import { fileAccessJustApproved } from '../channels/teams/fileAccessConsent';
 
@@ -40,7 +57,12 @@ const props = withDefaults(
 		disabled?: boolean;
 		projectId: string;
 		agentId: string;
+		agentName?: string;
 		isPublished?: boolean;
+		/** The published version's id; a new publish re-reads whether it includes Chat. */
+		activeVersionId?: string | null;
+		/** Whether the builder's Publish button can run now (see the Chat chip). */
+		publishReady?: boolean;
 		isRunnable?: boolean;
 		validationIssues?: AgentConfigValidationIssue[];
 		previewDisabledReason?: string;
@@ -59,6 +81,8 @@ const props = withDefaults(
 		connectedTriggers: () => [],
 		disabled: false,
 		isPublished: false,
+		activeVersionId: null,
+		publishReady: true,
 		isRunnable: false,
 		validationIssues: () => [],
 		simpleChannelSetup: false,
@@ -75,13 +99,16 @@ const emit = defineEmits<{
 	'tasks-changed': [];
 	'preview-task': [instructions: string];
 	'agent-changed': [];
+	'publish-agent': [];
 }>();
 
 const i18n = useI18n();
+const isTriggerRedesignEnabled = useAgentTriggerRedesignFlag();
 const credentialsStore = useCredentialsStore();
 const { catalog, ensureLoaded } = useAgentIntegrationsCatalog();
 const integrationStatus = useAgentIntegrationStatus(props.projectId, props.agentId);
-const { connectedCredentials, runtimeErrors, hasRuntimeError, fetchStatus } = integrationStatus;
+const { connectedCredentials, integrationSettings, runtimeErrors, hasRuntimeError, fetchStatus } =
+	integrationStatus;
 
 // The chip reads Meta's status once, and again when the channel modal closes.
 // The modal polls on its own while it is open.
@@ -157,15 +184,87 @@ const {
 	},
 });
 const { isEnabled: isN8nChatEnabled, withN8nChat } = useN8nChatChannel();
+const { isVariantC } = useAgentsN8nChatVariantC();
 const channelList = computed(() => withN8nChat(catalog.value ?? []));
 
+/**
+ * Placeholder hints of the most used channels, until usage data replaces them.
+ */
+const suggestedChannels = computed<AgentSuggestedIconItem[]>(() => [
+	{ label: i18n.baseText('agents.builder.triggers.suggestions.slack'), icon: 'slack' },
+	{ label: i18n.baseText('agents.builder.triggers.suggestions.telegram'), icon: 'telegram' },
+	{ label: i18n.baseText('agents.builder.triggers.suggestions.discord'), icon: 'discord' },
+]);
+
 const credentialNamesById = ref<Record<string, string>>({});
+const { getAccount, loadAccount } = useAgentIntegrationAccounts();
+
+/**
+ * Says how users reach the agent. The platform name shows on its own line, so
+ * it is not part of this text. Falls back to less detail when the platform does not say.
+ */
+function channelMentionLabel(channel: string): string | undefined {
+	if (!MENTION_CHANNEL_TYPES.includes(channel)) return undefined;
+	const account = getAccount({
+		agentId: props.agentId,
+		type: channel,
+		credentialId: connectedCredentials.value[channel],
+	});
+	const bot = account?.botName;
+	const workspaces = account?.workspaceNames ?? [];
+	if (!bot) {
+		return i18n.baseText('agents.builder.triggers.channel.mention');
+	}
+	if (account?.hasMoreWorkspaces) {
+		return i18n.baseText('agents.builder.triggers.channel.mention.botInManyServers', {
+			interpolate: { bot, count: String(workspaces.length) },
+		});
+	}
+	if (workspaces.length === 1) {
+		return i18n.baseText('agents.builder.triggers.channel.mention.botInWorkspace', {
+			interpolate: { bot, workspace: workspaces[0] },
+		});
+	}
+	if (workspaces.length > 1) {
+		return i18n.baseText('agents.builder.triggers.channel.mention.botInServers', {
+			interpolate: { bot, count: String(workspaces.length) },
+		});
+	}
+	return i18n.baseText('agents.builder.triggers.channel.mention.bot', {
+		interpolate: { bot },
+	});
+}
+
+watch(
+	connectedCredentials,
+	(credentials) => {
+		if (props.agentUnsaved) return;
+		for (const [type, credentialId] of Object.entries(credentials)) {
+			void loadAccount(props.projectId, { agentId: props.agentId, type, credentialId });
+		}
+	},
+	{ immediate: true, deep: true },
+);
 const channelModalOpen = ref(false);
 
 watch(channelModalOpen, (open, wasOpen) => {
 	if (wasOpen && !open) refreshWhatsAppMetaStatus();
 });
 const channelModalView = ref<ChannelView>('list');
+/** The task that the channel modal edits. Only set with the trigger redesign flag. */
+const channelModalTask = ref<AgentTaskRow | null>(null);
+const triggersListRef = ref<InstanceType<typeof AgentTriggersList>>();
+
+function openTaskEdit(task: AgentTaskRow) {
+	channelModalTask.value = task;
+	channelModalView.value = `${AGENT_SCHEDULE_VIEW_TYPE}_edit`;
+	channelModalOpen.value = true;
+}
+
+function handleTasksChanged() {
+	void triggersListRef.value?.reloadTasks();
+	emit('tasks-changed');
+}
 
 function isIconName(icon: unknown): icon is IconName {
 	return typeof icon === 'string' && icon in updatedIconSet;
@@ -195,7 +294,7 @@ function channelRuntimeErrorMessage(channel: string): string {
 }
 
 // n8n Chat always shows, even when it is not in the agent config.
-const channelRows = computed(() =>
+const channelRows = computed<AgentTriggerChannelItem[]>(() =>
 	[
 		...(isN8nChatEnabled.value ? [N8N_CHAT_INTEGRATION_TYPE] : []),
 		...props.connectedTriggers.filter((channel) => channel !== N8N_CHAT_INTEGRATION_TYPE),
@@ -210,15 +309,23 @@ const channelRows = computed(() =>
 			...(hasRuntimeError(channel) ? [channelRuntimeErrorMessage(channel)] : []),
 			...(metaNotice?.isError ? [metaNotice.message] : []),
 		];
+		const label = integration?.label ?? channel;
 		return {
 			type: channel,
-			label: integration?.label ?? channel,
+			label,
+			mentionLabel: channelMentionLabel(channel),
 			icon: channelIcon(integration?.icon),
 			credentialName: credentialId ? credentialNamesById.value[credentialId] : undefined,
 			invalidReasons,
 			// A red callout in the channel settings shows a red cross on the chip too.
 			invalidIcon: metaNotice?.isError ? ('circle-x' as const) : undefined,
-			warningReasons: metaNotice && !metaNotice.isError ? [metaNotice.message] : [],
+			warningReasons: [
+				...(metaNotice && !metaNotice.isError ? [metaNotice.message] : []),
+				...(channel === WEBHOOK_INTEGRATION_TYPE &&
+				webhookAuthentication({ settings: integrationSettings.value[channel] }) === 'none'
+					? [i18n.baseText('agents.channels.webhook.authentication.noneNotice')]
+					: []),
+			],
 			// The status fetch can confirm n8n Chat before `connectedTriggers` does.
 			connected:
 				props.connectedTriggers.includes(channel) || integrationStatus.isConfigured(channel),
@@ -226,13 +333,21 @@ const channelRows = computed(() =>
 	}),
 );
 
-async function loadChannelDetails() {
+/**
+ * n8n Chat needs no setup, so the hints show until a real channel is connected.
+ */
+const showChannelSuggestions = computed(() =>
+	channelRows.value.every(({ type }) => type === N8N_CHAT_INTEGRATION_TYPE),
+);
+
+async function loadChannelDetails(options: { force?: boolean } = {}) {
 	const integrations = await ensureLoaded(props.projectId).catch(() => catalog.value ?? []);
 	// Connection status is per agent, so there is nothing to ask for until one
 	// exists. The catalog and credential list below are project-scoped and still
 	// load, so the channel picker works on an unsaved agent.
 	if (!props.agentUnsaved) {
-		await fetchStatus(withN8nChat(integrations).map(({ type }) => type));
+		const types = withN8nChat(integrations).map(({ type }) => type);
+		await (options.force ? fetchStatus(types, { force: true }) : fetchStatus(types));
 	}
 	openTeamsAfterFileAccessConsent(integrations);
 
@@ -263,10 +378,19 @@ agentsEventBus.on('agentUpdated', onChannelSetup);
 
 onBeforeUnmount(() => agentsEventBus.off('agentUpdated', onChannelSetup));
 
-watch(
-	[toRef(props, 'projectId'), toRef(props, 'agentId'), toRef(props, 'agentUnsaved')],
-	loadChannelDetails,
+// Variant C: Chat is live only when the published version includes it.
+const chatLive = computed(
+	() => props.isPublished && integrationStatus.n8nChatPublishedEnabled.value,
 );
+
+watch([toRef(props, 'projectId'), toRef(props, 'agentId'), toRef(props, 'agentUnsaved')], () => {
+	void loadChannelDetails();
+});
+
+// A publish may land while an earlier status read is still running, so this read is forced.
+watch(toRef(props, 'activeVersionId'), () => {
+	void loadChannelDetails({ force: true });
+});
 
 // After IAI builds an agent we shold refetch credentials and channels
 function onExternalAgentUpdated(event?: { agentId?: string; source?: string }) {
@@ -280,6 +404,7 @@ onBeforeUnmount(() => {
 });
 
 function openChannelModal() {
+	channelModalTask.value = null;
 	channelModalView.value = 'list';
 	channelModalOpen.value = true;
 }
@@ -294,6 +419,30 @@ function openChannelEdit(channelType: string, connected: boolean) {
 // The sidebar "New chat" hint shows on a user's first visit; this one follows it, never both at once.
 const newChatHintStorage = useStorage(N8N_CHAT_HINT_DISMISSED_STORAGE_KEYS.new_chat_sidebar);
 const newChatHintDismissed = computed(() => newChatHintStorage.value === 'true');
+
+// Variant C: "Add Chat" connects n8n Chat straight from the chip popover, no setup step.
+const rootStore = useRootStore();
+const addingChat = ref(false);
+async function addChatChannel() {
+	if (addingChat.value) return;
+	addingChat.value = true;
+	try {
+		await props.ensureAgentPersisted?.();
+		await connectIntegration(
+			rootStore.restApiContext,
+			props.projectId,
+			props.agentId,
+			N8N_CHAT_INTEGRATION_TYPE,
+			'',
+		);
+		handleChannelConnected(N8N_CHAT_INTEGRATION_TYPE);
+		emit('agent-changed');
+	} catch (error) {
+		toast.showError(error, i18n.baseText('agents.chatChip.addError'));
+	} finally {
+		addingChat.value = false;
+	}
+}
 
 function handleChannelConnected(channelType: string) {
 	const channels = Array.from(new Set([...props.connectedTriggers, channelType]));
@@ -337,6 +486,32 @@ function openTeamsAfterFileAccessConsent(integrations: Array<{ type: string }>) 
 
 defineExpose({ openChannelModal });
 
+const togglingChannel = ref(false);
+
+/**
+ * Only n8n Chat has a switch in the list: it needs no credential, so it can be
+ * made available or unavailable without the channel modal.
+ */
+async function toggleChannel(channelType: string, enabled: boolean) {
+	if (channelType !== N8N_CHAT_INTEGRATION_TYPE || togglingChannel.value) return;
+	if (!enabled) {
+		requestDisconnect(channelType, connectedCredentials.value[channelType] ?? '');
+		return;
+	}
+	togglingChannel.value = true;
+	try {
+		await props.ensureAgentPersisted?.();
+		await integrationStatus.connect(channelType, '');
+	} catch (error) {
+		toast.showError(error, i18n.baseText('agents.channels.modal.saveChannelError'));
+		return;
+	} finally {
+		togglingChannel.value = false;
+	}
+	emit('agent-changed');
+	handleChannelConnected(channelType);
+}
+
 function handleChannelDisconnected(channelType: string) {
 	const channels = props.connectedTriggers.filter((channel) => channel !== channelType);
 	emit('update:connected-triggers', channels);
@@ -349,7 +524,39 @@ function handleChannelDisconnected(channelType: string) {
 		:class="[$style.row, props.disabled && $style.disabled]"
 		:inert="props.disabled || undefined"
 	>
+		<AgentTriggersList
+			v-if="isTriggerRedesignEnabled"
+			ref="triggersListRef"
+			:channels="channelRows"
+			:project-id="props.projectId"
+			:agent-id="props.agentId"
+			:agent-name="props.agentName"
+			:disabled="props.disabled"
+			:removing-channel="removingChannel || togglingChannel"
+			:task-refs="props.taskRefs"
+			:is-published="props.isPublished"
+			:chat-live="chatLive"
+			:publish-ready="props.publishReady"
+			:is-runnable="props.isRunnable"
+			:reload-key="props.reloadKey"
+			:agent-unsaved="props.agentUnsaved"
+			:ensure-agent-persisted="props.ensureAgentPersisted"
+			:validation-issues="props.validationIssues"
+			:preview-disabled-reason="props.previewDisabledReason"
+			@open-channel="openChannelEdit($event.type, $event.connected)"
+			:adding-chat="addingChat"
+			@add-channel="openChannelModal"
+			@add-chat="addChatChannel"
+			@publish-agent="emit('publish-agent')"
+			@toggle-channel="toggleChannel($event.type, $event.enabled)"
+			@open-task="openTaskEdit"
+			@toggle-task="emit('toggle-task', $event)"
+			@tasks-changed="emit('tasks-changed')"
+			@preview-task="emit('preview-task', $event)"
+		/>
+
 		<AgentChipRow
+			v-else
 			:label="i18n.baseText('agents.builder.channel.title')"
 			:item-count="channelRows.length"
 			:add-label="i18n.baseText('agents.builder.channel.add')"
@@ -357,13 +564,35 @@ function handleChannelDisconnected(channelType: string) {
 			:disabled="props.disabled"
 			@add="openChannelModal"
 		>
+			<template v-if="showChannelSuggestions" #suggestions>
+				<AgentSuggestedIcons
+					:items="suggestedChannels"
+					test-id="agent-triggers-suggested-channels"
+				/>
+			</template>
 			<AgentItemContextMenu
 				v-for="channel in channelRows"
 				:key="channel.type"
 				:disabled="props.disabled || removingChannel || !channel.connected"
 				@remove="requestDisconnect(channel.type, connectedCredentials[channel.type] ?? '')"
 			>
+				<AgentChatChip
+					v-if="isVariantC && channel.type === N8N_CHAT_INTEGRATION_TYPE"
+					:agent-id="props.agentId"
+					:label="channel.label"
+					:connected="channel.connected"
+					:project-id="props.projectId"
+					:chat-live="chatLive"
+					:publish-ready="props.publishReady"
+					:disabled="props.disabled || removingChannel"
+					:validation-issues="props.validationIssues"
+					:busy="addingChat"
+					@open="openChannelEdit(channel.type, channel.connected)"
+					@add="addChatChannel"
+					@publish="emit('publish-agent')"
+				/>
 				<N8nChatHintPopover
+					v-else
 					hint="channel_chip"
 					:active="
 						channel.type === N8N_CHAT_INTEGRATION_TYPE &&
@@ -395,6 +624,7 @@ function handleChannelDisconnected(channelType: string) {
 		</AgentChipRow>
 
 		<AgentSchedulesRow
+			v-if="!isTriggerRedesignEnabled"
 			:preview-disabled-reason="props.previewDisabledReason"
 			:task-refs="props.taskRefs"
 			:disabled="props.disabled"
@@ -423,6 +653,14 @@ function handleChannelDisconnected(channelType: string) {
 			:ensure-agent-persisted="ensureAgentPersisted"
 			:saved-description="savedDescription"
 			:save-description="saveDescription"
+			:show-schedule="isTriggerRedesignEnabled"
+			:task="channelModalTask"
+			:task-enabled="channelModalTask?.enabled ?? true"
+			:is-runnable="isRunnable"
+			:validation-issues="validationIssues"
+			:preview-disabled-reason="previewDisabledReason"
+			@tasks-changed="handleTasksChanged"
+			@preview-task="emit('preview-task', $event)"
 			@channel-connected="handleChannelConnected"
 			@channel-disconnected="handleChannelDisconnected"
 			@agent-changed="emit('agent-changed')"

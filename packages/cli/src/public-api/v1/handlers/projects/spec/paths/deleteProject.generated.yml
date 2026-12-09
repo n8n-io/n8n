@@ -2,13 +2,16 @@ operationId: deleteProject
 tags:
   - Projects
 summary: Delete a project
-description: Delete a project from your instance.
+description: |-
+  Delete a project from your instance.
+
+  Requires the `project:delete` API key scope.
 x-required-scope: project:delete
 parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the project.
+    description: The ID of the project
     name: projectId
     in: path
 responses:

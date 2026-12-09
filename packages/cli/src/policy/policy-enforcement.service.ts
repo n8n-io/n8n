@@ -4,6 +4,7 @@ import type {
 	CredentialSaveContext,
 	CredentialTransferContext,
 	EnforcementPoint,
+	ExecutionAdmissionContext,
 	LlmCallPolicyContext,
 	PolicedWorkflow,
 	PolicyDecision,
@@ -126,6 +127,20 @@ export class PolicyEnforcementService {
 		return await this.evaluate('workflowPublish', expandedWorkflow(context));
 	}
 
+	async enforceExecutionAdmission(
+		context: ExecutionAdmissionContext,
+		actor: PolicyActor,
+	): Promise<PolicyCleared<'executionAdmission'>> {
+		return await this.enforce('executionAdmission', context, actor, {
+			type: context.artifact.kind,
+			id: context.artifact.id,
+		});
+	}
+
+	async evaluateExecutionAdmission(context: ExecutionAdmissionContext): Promise<PolicyDecision> {
+		return await this.evaluate('executionAdmission', context);
+	}
+
 	async enforceWorkflowStart(
 		context: WorkflowStartContext,
 		actor: PolicyActor,
@@ -224,6 +239,10 @@ export class PolicyEnforcementService {
 		actor: PolicyActor,
 	): Promise<PolicyCleared<'llmCall'>> {
 		return await this.enforce('llmCall', context, actor, llmCallSubject(context));
+	}
+
+	async evaluateLlmCall(context: LlmCallPolicyContext): Promise<PolicyDecision> {
+		return await this.evaluate('llmCall', context);
 	}
 
 	private async enforce<Point extends EnforcementPoint>(

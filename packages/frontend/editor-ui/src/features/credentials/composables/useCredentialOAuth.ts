@@ -1,4 +1,3 @@
-import { useCredentialDescriptionsExperiment } from '@/experiments/credentialDescriptions/useCredentialDescriptionsExperiment';
 import { useToast } from '@n8n/composables/useToast';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useI18n } from '@n8n/i18n';
@@ -15,6 +14,7 @@ import {
 
 import { useCredentialsStore, type CredentialFetchScope } from '../credentials.store';
 import type { ICredentialsResponse } from '../credentials.types';
+import { hasAutomaticOAuthApp } from '../credentials.utils';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -51,7 +51,6 @@ interface CreateAndAuthorizeOptions {
  * Used by NodeCredentials for the quick connect OAuth flow.
  */
 export function useCredentialOAuth() {
-	const { isEnabled: credentialDescriptionsEnabled } = useCredentialDescriptionsExperiment();
 	const credentialsStore = useCredentialsStore();
 	const projectsStore = useProjectsStore();
 	const workflowsStore = useWorkflowsStore();
@@ -122,7 +121,9 @@ export function useCredentialOAuth() {
 			return false;
 		}
 
-		const overwrittenProperties = credentialType.__overwrittenProperties ?? [];
+		const overwrittenProperties = hasAutomaticOAuthApp(credentialType)
+			? ['clientId', 'clientSecret']
+			: (credentialType.__overwrittenProperties ?? []);
 		const nonOverwrittenConfigurableProperties = getManuallyConfigurableProperties(
 			credentialType,
 		).filter((prop) => !overwrittenProperties.includes(prop.name));
@@ -185,6 +186,7 @@ export function useCredentialOAuth() {
 
 	async function getOAuthAuthorizationUrl(
 		credential: ICredentialsResponse,
+		signal?: AbortSignal,
 	): Promise<Result<string, 'api-error' | 'no-url'>> {
 		const parentTypes = getParentTypes(credential.type);
 
@@ -196,10 +198,12 @@ export function useCredentialOAuth() {
 				return createResultOk(await credentialsStore.oAuth1Authorize(credential));
 			}
 		} catch (error) {
-			toast.showError(
-				error,
-				i18n.baseText('credentialEdit.credentialEdit.showError.generateAuthorizationUrl.title'),
-			);
+			if (!signal?.aborted) {
+				toast.showError(
+					error,
+					i18n.baseText('credentialEdit.credentialEdit.showError.generateAuthorizationUrl.title'),
+				);
+			}
 			return createResultError('api-error');
 		}
 
@@ -249,6 +253,11 @@ export function useCredentialOAuth() {
 		signal?: AbortSignal,
 		options: OAuthAuthorizationOptions = {},
 	): Promise<boolean> {
+		if (signal?.aborted) {
+			options.popup?.window.close();
+			return false;
+		}
+
 		const popupWindow = options.popup?.window ?? openOAuthPopup(signal);
 		if (!popupWindow) {
 			showPopupBlockedError();
@@ -265,7 +274,17 @@ export function useCredentialOAuth() {
 
 		let outcome: OAuthFlowOutcome;
 		while (true) {
-			const urlResult = await getOAuthAuthorizationUrl(credential);
+			if (signal?.aborted) {
+				popup.window.close();
+				return false;
+			}
+
+			const urlResult = await getOAuthAuthorizationUrl(credential, signal);
+			if (signal?.aborted) {
+				popup.window.close();
+				return false;
+			}
+
 			if (!urlResult.ok) {
 				popup.window.close();
 				if (urlResult.error === 'no-url') showOAuthUrlError();
@@ -421,6 +440,9 @@ export function useCredentialOAuth() {
 		});
 
 		const data: ICredentialDataDecryptedObject = { ...options.data };
+		if (hasAutomaticOAuthApp(credentialType) && !data.clientId) {
+			data.useDynamicClientRegistration ??= true;
+		}
 		const allowedHttpRequestDomainsProperty = credentialType.properties.find(
 			(prop) => prop.name === 'allowedHttpRequestDomains',
 		);
@@ -443,9 +465,7 @@ export function useCredentialOAuth() {
 					{
 						id: '',
 						name,
-						...(credentialDescriptionsEnabled.value && options.description !== undefined
-							? { description: options.description }
-							: {}),
+						...(options.description !== undefined ? { description: options.description } : {}),
 						type: credentialTypeName,
 						data,
 					},

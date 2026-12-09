@@ -14,6 +14,7 @@ function makeViewStore(overrides: Partial<ExecutionViewStore> = {}): ExecutionVi
 	return {
 		listExecutionViews: vi.fn().mockResolvedValue([]),
 		countExecutionViews: vi.fn().mockResolvedValue(0),
+		countLiveExecutions: vi.fn(),
 		loadExecutionView: vi.fn(),
 		loadExecutionWithStepsView: vi.fn(),
 		loadLatestExecutionWithStepsView: vi.fn(),

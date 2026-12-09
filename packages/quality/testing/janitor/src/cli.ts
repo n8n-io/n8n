@@ -46,7 +46,11 @@ import {
 	showTestScopedHelp,
 } from './cli/index.js';
 import { setConfig, getConfig, defineConfig, type JanitorConfig } from './config.js';
-import { affectedPackages, findWorkspaceRoot } from './core/affected-packages-analyzer.js';
+import {
+	affectedPackages,
+	dependencyAffectedPackages,
+	findWorkspaceRoot,
+} from './core/affected-packages-analyzer.js';
 import { matchesSinkPackage } from './core/global-triggers.js';
 import { parseTestRunArgs, runTestRun, spawnDryRun, spawnRun } from './core/test-run.js';
 import {
@@ -54,6 +58,7 @@ import {
 	formatLockfileImpact,
 	parseLockfileImpact,
 	readLockfileImpact,
+	selectLockfileImpactedDirs,
 } from './core/read-lockfile-impact.js';
 import {
 	generateBaseline,
@@ -688,14 +693,23 @@ function readLockfileSignal(options: CliOptions, changedFiles: string[] | null):
 		: parseLockfileImpact(process.env.LOCKFILE_IMPACTED_PACKAGES);
 }
 
-function resolveAffectedPackages(
+function resolveAffectedPackages(rootDir: string, changedFiles: string[] | null): string[] | null {
+	if (changedFiles === null) return null;
+	try {
+		return affectedPackages({ rootDir, changedFiles });
+	} catch (error) {
+		console.warn(`[janitor] Could not compute affected packages: ${(error as Error).message}`);
+		return null;
+	}
+}
+
+function resolveDependencyAffectedPackages(
 	rootDir: string,
 	changedFiles: string[] | null,
-	lockfileImpactedPackages: string[] | null = null,
 ): string[] | null {
 	if (changedFiles === null) return null;
 	try {
-		return affectedPackages({ rootDir, changedFiles, lockfileImpactedPackages });
+		return dependencyAffectedPackages({ rootDir, changedFiles });
 	} catch (error) {
 		console.warn(`[janitor] Could not compute affected packages: ${(error as Error).message}`);
 		return null;
@@ -718,7 +732,7 @@ function runTestRunCmd(options: CliOptions): void {
 	const rootDir = findWorkspaceRoot(process.cwd());
 	const changedFiles = readChangedFiles(options);
 	const lockfileImpactedPackages = readLockfileSignal(options, changedFiles);
-	const affected = resolveAffectedPackages(rootDir, changedFiles, lockfileImpactedPackages);
+	const dependencyAffected = resolveDependencyAffectedPackages(rootDir, changedFiles);
 	const sinkAffected = resolveAffectedPackages(
 		rootDir,
 		changedFiles?.filter(matchesSinkPackage) ?? null,
@@ -732,7 +746,7 @@ function runTestRunCmd(options: CliOptions): void {
 				rootDir,
 				changedFiles,
 				packageName: task.package,
-				affectedPackages: affected,
+				dependencyAffectedPackages: dependencyAffected,
 				sinkAffectedPackages: sinkAffected,
 				lockfileImpactedPackages,
 			}),
@@ -761,7 +775,7 @@ function runTestScopedCmd(options: CliOptions): void {
 		rootDir,
 		changedFiles,
 		packageName: readPackageName(packageDir),
-		affectedPackages: resolveAffectedPackages(rootDir, changedFiles, lockfileImpactedPackages),
+		dependencyAffectedPackages: resolveDependencyAffectedPackages(rootDir, changedFiles),
 		lockfileImpactedPackages,
 		sinkAffectedPackages: resolveAffectedPackages(
 			rootDir,
@@ -783,7 +797,7 @@ function runScope(options: CliOptions): void {
 		changedFiles,
 		rootDir,
 		packageName: readPackageName(packageDir),
-		affectedPackages: resolveAffectedPackages(rootDir, changedFiles, lockfileImpactedPackages),
+		dependencyAffectedPackages: resolveDependencyAffectedPackages(rootDir, changedFiles),
 		lockfileImpactedPackages,
 		sinkAffectedPackages: resolveAffectedPackages(
 			rootDir,
@@ -861,6 +875,14 @@ function runSelect(options: CliOptions): void {
 		? changedRuntimeDepsFromManifests(manifests).length > 0
 		: false;
 	const lockfileImporters = runtimeDepsChanged ? readLockfileImporters() : undefined;
+	// Which packages' resolved runtime dependencies the lockfile change touched.
+	// CI checks out the PR merge commit and sets LOCKFILE_BASE to its first
+	// parent, so lockfile changes that master made after the merge base do not
+	// count as the PR's.
+	const lockfileImpactedDirs =
+		runtimeDepsChanged && options.baseRef
+			? selectLockfileImpactedDirs(changedFiles, process.env.LOCKFILE_BASE || options.baseRef)
+			: undefined;
 	// The closure classifies override pins; a runtime-dep change already forces
 	// broad, so don't compute it then.
 	const overridesChanged =
@@ -877,6 +899,7 @@ function runSelect(options: CliOptions): void {
 		tsconfigs: diffs(isTsconfig),
 		configs: diffs(isBackendConfig),
 		lockfileImporters,
+		lockfileImpactedDirs,
 		runtimeClosure: overridesChanged ? readRuntimeClosure() : undefined,
 		lineScopes: readSelectLineScopes(changedFiles, options),
 	});

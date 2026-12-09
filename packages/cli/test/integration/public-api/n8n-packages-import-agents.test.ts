@@ -1,7 +1,9 @@
+import { ModuleRegistry } from '@n8n/backend-common';
 import { packagedModules } from '@/modules/modules.manifest';
 import {
 	AI_GATEWAY_MANAGED_TAG,
 	ImportResultDto,
+	ImportBlockedErrorDto,
 	type ExportPackageRequestDto,
 } from '@n8n/api-types';
 import { EventService } from '@n8n/backend-services';
@@ -59,12 +61,23 @@ import {
 } from '@/modules/n8n-packages/__tests__/fixtures/agent-package-fixtures';
 import { streamToBuffer } from '@/modules/n8n-packages/__tests__/utils/tar-support';
 import { TarPackageWriter } from '@/modules/n8n-packages/io/tar/tar-package-writer';
+import { TarPackageReader } from '@/modules/n8n-packages/io/tar/tar-package-reader';
+import { N8nPackageParser } from '@/modules/n8n-packages/engine/n8n-package-parser';
+import { PackageImportConfig } from '@/modules/n8n-packages/n8n-packages.config';
 import { serializedAgentSchema } from '@/modules/n8n-packages/spec/serialized/agent.schema';
-import { createSkill, deleteSkill, toSkillContent } from '@/modules/skills/testing';
+import {
+	createSkill,
+	findSkill,
+	findLatestSkillVersion,
+	toSkillContent,
+} from '@/modules/skills/testing';
+import { SkillService } from '@/modules/skills';
 import { serializedSkillSchema } from '@/modules/n8n-packages/spec/serialized/skill.schema';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 import { Telemetry } from '@/telemetry';
+import { createAgent } from '@test-integration/db/agents';
 import { createCredentials } from '@test-integration/db/credentials';
+import { createFolder } from '@test-integration/db/folders';
 import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createMemberWithApiKey, createOwnerWithApiKey } from '@test-integration/db/users';
 import { createProjectVariable } from '@test-integration/db/variables';
@@ -94,13 +107,12 @@ let owner: User;
 let destination: Project;
 let sourceProject: Project;
 let sourceAgents: Agent[];
-/** The source skills belong to the source project, so they outlive the source Agents. */
-let sourceSkillIds: string[];
 let agents: AgentRepository;
 let tasks: AgentTaskRepository;
 
 beforeAll(async () => {
 	registerSkillUsage();
+	Container.get(ModuleRegistry).settings.set('agents', { enabled: true });
 	agents = Container.get(AgentRepository);
 	tasks = Container.get(AgentTaskRepository);
 	Container.get(InstanceSettings).markAsLeader();
@@ -122,7 +134,6 @@ beforeEach(async () => {
 	destination = await createTeamProject('Destination', owner);
 	sourceProject = await createTeamProject('Source', owner);
 	sourceAgents = [];
-	sourceSkillIds = [];
 	const fixture = looseAgentsFixture();
 	for (const [index, entry] of fixture.manifest.agents.entries()) {
 		const {
@@ -131,7 +142,7 @@ beforeEach(async () => {
 			...definition
 		} = serializedAgentSchema.parse(fixture.files[`${entry.target}/agent.json`]);
 		for (const [id, tool] of Object.entries(definition.tools)) tool.descriptor.name = id;
-		const agent = await agents.save({
+		const agent = await createAgent({
 			...definition,
 			projectId: sourceProject.id,
 			versionId: 'source-draft',
@@ -145,7 +156,6 @@ beforeEach(async () => {
 			}),
 		});
 		const skill = serializedSkillSchema.parse(fixture.files[`skills/${entry.id}_skill/skill.json`]);
-		sourceSkillIds.push(skill.id);
 		await createSkill({
 			id: skill.id,
 			projectId: sourceProject.id,
@@ -168,6 +178,7 @@ afterEach(async () => {
 	await agents.delete({});
 	await Container.get(DataTableService).deleteDataTableAll();
 	await testDb.truncate([
+		'Folder',
 		'WorkflowEntity',
 		'WorkflowHistory',
 		'SharedWorkflow',
@@ -179,10 +190,6 @@ afterEach(async () => {
 	]);
 	await Container.get(VariablesService).updateCache();
 });
-
-async function deleteSourceSkills() {
-	for (const id of sourceSkillIds) await deleteSkill(id);
-}
 
 async function download(
 	selection: Partial<ExportPackageRequestDto> = { agentIds: [sourceAgents[0].id] },
@@ -300,7 +307,6 @@ it.each(['loose', 'project'] as const)(
 			sourceAgents.map(async (agent) => await skillRefs.readDraft(agent, {})),
 		);
 		await agents.delete({ projectId: sourceProject.id });
-		await deleteSourceSkills();
 		await Container.get(WorkflowRepository).delete(workflow.id);
 		if (shape === 'project') {
 			await Container.get(ProjectRepository).delete(sourceProject.id);
@@ -359,7 +365,12 @@ it.each(['loose', 'project'] as const)(
 			expect(destinationCredentials.map(({ credentials }) => credentials.type)).not.toContain(
 				'slackApi',
 			);
-			expect(await skillRefs.readDraft({ id: localId }, {})).toEqual(sourceSkills[index]);
+			const savedSkills = await skillRefs.readDraft({ id: localId }, {});
+			expect(Object.values(savedSkills.skills)).toEqual(Object.values(sourceSkills[index].skills));
+			// The source skills stay in the source project, so another project gets copies.
+			const sourceSkillIds = Object.keys(sourceSkills[index].skills);
+			if (shape === 'project') expect(Object.keys(savedSkills.skills)).toEqual(sourceSkillIds);
+			else expect(Object.keys(savedSkills.skills)).not.toEqual(sourceSkillIds);
 			const [task] = await tasks.findByAgentId(localId);
 			expect(task).toMatchObject({
 				id: `${source.id}_task`,
@@ -373,7 +384,7 @@ it.each(['loose', 'project'] as const)(
 			);
 			expect(history).not.toBeNull();
 			expect(await Container.get(AgentDefinitionService).readVersion(history!)).toMatchObject({
-				skills: sourceSkills[index].skills,
+				skills: savedSkills.skills,
 				tools: source.tools,
 				tasks: new Map([[task.id, expect.objectContaining({ objective: task.objective })]]),
 			});
@@ -407,7 +418,7 @@ it.each([
 	'missing-workflow',
 	'inaccessible-workflow',
 ] as const)('imports bundled and existing dependencies when references are %s', async (state) => {
-	const existingChild = await agents.save({
+	const existingChild = await createAgent({
 		id: 'existing-child',
 		name: 'Existing child',
 		projectId: destination.id,
@@ -441,7 +452,6 @@ it.each([
 		dependencyPolicy: 'reference-only',
 	});
 	await agents.delete({ projectId: sourceProject.id });
-	await deleteSourceSkills();
 	if (state === 'missing-agent') await agents.delete(existingChild.id);
 	if (state === 'inaccessible-agent')
 		await agents.update(existingChild.id, { projectId: sourceProject.id });
@@ -545,7 +555,6 @@ it('imports an Agent dependency chain through a child Agent and nested workflows
 	await agents.save(child);
 	const archive = await download();
 	await agents.delete({ projectId: sourceProject.id });
-	await deleteSourceSkills();
 	await Container.get(WorkflowRepository).delete([workflow.id, nested.id]);
 	await Container.get(CredentialsRepository).delete(credential.id);
 	const response = await upload(archive, { credentialMissingMode: 'create-stub' });
@@ -646,7 +655,6 @@ it.each(['create', 'missing-credential', 'missing-table', 'missing-variable'] as
 		await agents.save(agent);
 		const archive = await download();
 		await agents.delete({ projectId: sourceProject.id });
-		await deleteSourceSkills();
 		await Container.get(CredentialsRepository).delete(credential.id);
 		await tables.deleteDataTable(table.id, sourceProject.id);
 		await Container.get(VariablesRepository).delete(variable.id);
@@ -713,7 +721,6 @@ it('shares conflict, ID, and publication policies across mixed content', async (
 	const workflow = await addWorkflowDependency();
 	const archive = await download();
 	await agents.delete({ projectId: sourceProject.id });
-	await deleteSourceSkills();
 	await Container.get(WorkflowRepository).delete(workflow.id);
 	const created = await upload(archive, {
 		publishingPolicy: 'publish-all',
@@ -771,7 +778,6 @@ it('shares conflict, ID, and publication policies across mixed content', async (
 it('imports with Agent and skill grants and skips with no write grants', async () => {
 	const archive = await download();
 	await agents.delete({ projectId: sourceProject.id });
-	await deleteSourceSkills();
 	// The package skills belong to the project, so their writes need the skill grant.
 	const member = await createMemberWithApiKey({
 		scopes: ['agent:import', 'agent:read', 'agent:create', 'skill:create'],
@@ -800,7 +806,6 @@ it.each(['read', 'create', 'update', 'publish', 'unpublish'] as const)(
 	async (action) => {
 		const archive = await download();
 		await agents.delete({ projectId: sourceProject.id });
-		await deleteSourceSkills();
 		if (action === 'update' || action === 'unpublish') {
 			expect((await upload(archive, { publishingPolicy: 'publish-all' })).statusCode).toBe(200);
 		}
@@ -826,12 +831,38 @@ it.each(['read', 'create', 'update', 'publish', 'unpublish'] as const)(
 	},
 );
 
+it('archives a matched Agent only with the agent:delete API-key grant', async () => {
+	const live = await download();
+	await agents.update({ projectId: sourceProject.id }, { isArchived: true });
+	const archived = await download();
+	await agents.delete({ projectId: sourceProject.id });
+	expect((await upload(live)).statusCode).toBe(200);
+	const scopes: ApiKeyScope[] = [
+		'agent:import',
+		'agent:read',
+		'agent:update',
+		'skill:create',
+		'skill:update',
+	];
+
+	const refused = await upload(archived, {}, await createOwnerWithApiKey({ scopes }));
+	expect(refused.statusCode).toBe(403);
+	expect(await agents.findOneByOrFail({ id: sourceAgents[0].id })).toMatchObject({
+		isArchived: false,
+	});
+
+	const granted = await createOwnerWithApiKey({ scopes: [...scopes, 'agent:delete'] });
+	expect((await upload(archived, {}, granted)).statusCode).toBe(200);
+	expect(await agents.findOneByOrFail({ id: sourceAgents[0].id })).toMatchObject({
+		isArchived: true,
+	});
+});
+
 it.each(['project:viewer', 'project:chatUser'] as const)(
 	'rejects an import for %s despite API-key grants',
 	async (role) => {
 		const archive = await download();
 		await agents.delete({ projectId: sourceProject.id });
-		await deleteSourceSkills();
 		// With every grant, only the project role can refuse the import.
 		const member = await createMemberWithApiKey({
 			scopes: ['agent:import', 'agent:read', 'agent:create', 'skill:create'],
@@ -866,7 +897,6 @@ it.each(['agent:import', 'workflow:import'] as const)(
 
 it('reports a blocked plan without creating the destination project', async () => {
 	await agents.delete({ projectId: sourceProject.id });
-	await deleteSourceSkills();
 	const fixture = projectAgentsFixture();
 	delete fixture.manifest.requirements;
 	const entry = fixture.manifest.agents[0];
@@ -893,7 +923,6 @@ it('returns saved definitions and continues when one publication fails', async (
 	await agents.save(sourceAgents[0]);
 	const archive = await download();
 	await agents.delete({ projectId: sourceProject.id });
-	await deleteSourceSkills();
 	const response = await upload(archive, { publishingPolicy: 'publish-all' });
 	expect(response.statusCode).toBe(200);
 	const result = ImportResultDto.parse(response.body);
@@ -938,4 +967,226 @@ it('rejects Agent content on import-selection while the Agents module is active'
 	expect(response.statusCode).toBe(400);
 	expect(response.body.message).toContain('ordinary archive import');
 	expect(await records()).toEqual(before);
+});
+
+it.each([false, true])(
+	'imports selected Skills with import and action scopes (refresh fails: %s)',
+	async (refreshFails) => {
+		if (refreshFails) {
+			await createSkill({
+				id: 'selected',
+				projectId: null,
+				content: {
+					name: 'Selected',
+					description: 'A guide',
+					instructions: 'Earlier instructions.',
+				},
+			});
+			await Container.get(AgentSkillRefsService).replaceDraftRefs(
+				sourceAgents[0],
+				[{ type: 'skill', id: 'selected' }],
+				{},
+			);
+		}
+		const writer = new TarPackageWriter();
+		writer.writeFile(
+			'skills/selected/skill.json',
+			JSON.stringify({
+				id: 'selected',
+				scope: 'instance',
+				skill: { name: 'Selected', description: 'A guide', instructions: 'Use short sentences.' },
+				frontmatter: null,
+			}),
+		);
+		writer.writeFile(
+			'manifest.json',
+			JSON.stringify({
+				packageFormatVersion: '2',
+				sourceN8nVersion: '2.0.0',
+				sourceId: 'source',
+				skills: [{ id: 'selected', name: 'Selected', target: 'skills/selected' }],
+				selectedSkillIds: ['selected'],
+			}),
+		);
+		const buffer = await streamToBuffer(writer.finalize());
+		const reader = await createOwnerWithApiKey({ scopes: ['skill:import'] });
+		const denied = await upload(buffer, { projectId: '' }, reader);
+		expect(denied.statusCode).toBe(403);
+		const actionKey = await createOwnerWithApiKey({
+			scopes: ['workflow:import', 'skill:create', 'skill:update'],
+		});
+		expect((await upload(buffer, { projectId: '' }, actionKey)).statusCode).toBe(403);
+		const writerKey = await createOwnerWithApiKey({
+			scopes: ['skill:import', refreshFails ? 'skill:update' : 'skill:create'],
+		});
+		if (refreshFails)
+			vi.spyOn(Container.get(SkillService), 'refreshFollowingAgents').mockRejectedValueOnce(
+				new Error('Internal refresh failure'),
+			);
+		const imported = await upload(buffer, { projectId: '' }, writerKey);
+		expect(imported.statusCode).toBe(refreshFails ? 500 : 200);
+		if (refreshFails) {
+			expect(ImportBlockedErrorDto.parse(imported.body)).toMatchObject({
+				message: 'Package import failed after Skill changes were saved.',
+				skills: [expect.objectContaining({ localId: 'selected', status: 'updated' })],
+				counts: { skills: { updated: 1 } },
+			});
+		} else expect(ImportResultDto.parse(imported.body).counts.skills?.created).toBe(1);
+		const unchanged = await upload(buffer, { projectId: '' }, reader);
+		expect(unchanged.statusCode).toBe(200);
+		expect(unchanged.body.counts.skills.unchanged).toBe(1);
+		if (refreshFails)
+			await Container.get(AgentSkillRefsService).replaceDraftRefs(sourceAgents[0], [], {});
+		const remover = await createOwnerWithApiKey({ scopes: ['skill:import', 'skill:delete'] });
+		const removed = await upload(
+			buffer,
+			{ projectId: '', skillIds: '[]', deletedSkillIds: '["selected"]' },
+			remover,
+		);
+		expect(removed.statusCode).toBe(200);
+		expect(removed.body.counts.skills.deleted).toBe(1);
+	},
+);
+
+it.each(['skill:import', 'workflow:import'] as const)(
+	'checks project access for a package with requirements and an empty Skills collection (%s)',
+	async (scope) => {
+		const caller = await createMemberWithApiKey({ scopes: [scope] });
+		const folder = await createFolder(destination);
+		const writer = new TarPackageWriter();
+		writer.writeFile(
+			'manifest.json',
+			JSON.stringify({
+				packageFormatVersion: '2',
+				sourceN8nVersion: '2.0.0',
+				sourceId: 'source',
+				skills: [],
+				selectedSkillIds: [],
+				requirements: {
+					nodeTypes: [
+						{ type: 'example', typeVersion: 1, usedBy: [{ kind: 'workflow', id: 'unused' }] },
+					],
+				},
+			}),
+		);
+		const buffer = await streamToBuffer(writer.finalize());
+		for (const folderId of [folder.id, 'missing-folder']) {
+			const response = await upload(buffer, { folderId, folderConflictPolicy: 'merge' }, caller);
+			expect(response.statusCode).toBe(403);
+			expect(response.body.message).not.toContain('Folder');
+		}
+	},
+);
+
+it.each(['explicit', 'project'] as const)(
+	'exports selected Skills through %s selection',
+	async (selection) => {
+		const references = [
+			{ path: 'scripts/helper.py', content: 'print("hello")\n' },
+			{ path: 'assets/image.png', content: 'AAECAw==', isBinary: true as const },
+		];
+		const { id } = await createSkill({
+			projectId: sourceProject.id,
+			content: {
+				name: 'Selected files',
+				description: 'Files',
+				instructions: 'Use the files.',
+				files: references,
+			},
+		});
+		const buffer = await download(
+			selection === 'explicit'
+				? { skillIds: [id] }
+				: { projectIds: [sourceProject.id], includeSkills: true },
+		);
+		const reader = new TarPackageReader(buffer, new PackageImportConfig());
+		const parser = Container.get(N8nPackageParser);
+		expect(await parser.getManifest(reader)).toMatchObject({
+			packageFormatVersion: '2',
+			selectedSkillIds: expect.arrayContaining([id]),
+		});
+		expect(await parser.getSkills(reader)).toContainEqual(
+			expect.objectContaining({
+				id,
+				scope: 'project',
+				skill: expect.objectContaining({ references: expect.arrayContaining(references) }),
+			}),
+		);
+	},
+);
+
+it('checks selected export input and API-key grants', async () => {
+	const caller = await createOwnerWithApiKey({ scopes: ['workflow:export'] });
+	const route = () => server.publicApiAgentFor(caller).post('/n8n-packages/export');
+	expect((await route().send({ skillIds: [] })).statusCode).toBe(400);
+	expect((await route().send({ skillIds: ['selected'] })).statusCode).toBe(403);
+});
+
+it('returns the same export result for unreadable and missing Skills', async () => {
+	const caller = await createMemberWithApiKey({ scopes: ['skill:export'] });
+	const request = () =>
+		server
+			.publicApiAgentFor(caller)
+			.post('/n8n-packages/export')
+			.send({ skillIds: ['selected'] });
+	const missing = await request();
+	await createSkill({
+		id: 'selected',
+		projectId: sourceProject.id,
+		content: { name: 'Selected guide' },
+	});
+	const unreadable = await request();
+	expect(unreadable.statusCode).toBe(400);
+	expect(unreadable.body).toEqual(missing.body);
+});
+
+it('selects and removes Skills through the selection API with independent grants', async () => {
+	await agents.delete({ projectId: sourceProject.id });
+	const { id } = await createSkill({
+		projectId: sourceProject.id,
+		content: { name: 'Selected guide' },
+	});
+	const buffer = await download({ projectIds: [sourceProject.id], includeSkills: true });
+	await Container.get(SkillService).delete(owner, id);
+	const removed = await createSkill({
+		projectId: sourceProject.id,
+		content: { name: 'Remove guide' },
+	});
+	const kept = await createSkill({ projectId: sourceProject.id, content: { name: 'Keep guide' } });
+	const request = (caller: User, selectedSkillIds = JSON.stringify([id])) =>
+		server
+			.publicApiAgentFor(caller)
+			.post('/n8n-packages/import-selection')
+			.field({
+				selectedProjectId: sourceProject.id,
+				selectedWorkflowIds: '[]',
+				selectedSkillIds,
+				deletedSkillIds: JSON.stringify([removed.id]),
+			})
+			.attach('package', buffer, 'skills.n8np');
+	const reader = await createOwnerWithApiKey({ scopes: ['skill:import'] });
+	expect((await request(reader)).statusCode).toBe(403);
+	expect((await request(reader, 'invalid')).statusCode).toBe(400);
+	const actionKey = await createOwnerWithApiKey({
+		scopes: ['workflow:import', 'skill:create', 'skill:delete'],
+	});
+	expect((await request(actionKey)).statusCode).toBe(403);
+	const outsider = await createMemberWithApiKey({
+		scopes: ['skill:import', 'skill:create', 'skill:delete'],
+	});
+	expect((await request(outsider)).statusCode).toBe(403);
+	expect(await findSkill(id)).toBeNull();
+	expect(await findSkill(removed.id)).not.toBeNull();
+	const writer = await createOwnerWithApiKey({
+		scopes: ['skill:import', 'skill:create', 'skill:delete'],
+	});
+	const response = await request(writer);
+	expect(response.statusCode).toBe(200);
+	expect(ImportResultDto.parse(response.body).skills).toEqual([
+		expect.objectContaining({ localId: id, status: 'created', projectId: sourceProject.id }),
+		expect.objectContaining({ localId: removed.id, status: 'deleted' }),
+	]);
+	expect(await findLatestSkillVersion(id)).toMatchObject({ name: 'Selected guide', version: 1 });
+	expect(await findSkill(removed.id)).toBeNull();
+	expect(await findSkill(kept.id)).not.toBeNull();
 });

@@ -1,9 +1,11 @@
 import type {
+	ErrorSourceLink,
 	ExecutionMode,
 	ExecutionStatus,
 	ParentLink,
 	StepError,
 	StepSlots,
+	StepOutputSources,
 	StepStatus,
 	WorkflowDocument,
 } from '../execution';
@@ -65,19 +67,33 @@ export interface ExecutionSnapshot {
 	workflow: WorkflowDocument;
 	/** The parent link, or `null` for a top-level execution. */
 	parent: ParentLink | null;
+	/** The execution this error execution reports on, or `null`. */
+	errorSource: ErrorSourceLink | null;
 	createdAt: string;
 	updatedAt: string;
 	finishedAt: string | null;
 	/** Only set when the request asked for steps. Oldest first. */
 	steps?: StepDetail[];
+	/** Only set when the request asked for steps. `null` for a top-level execution. */
+	parentWorkflowId?: string | null;
+	/** Only set when the request asked for steps. The executions the steps started, oldest first. */
+	subExecutions?: SubExecutionDetail[];
+}
+
+/** An execution that a step started, as `GET /:id?includeSteps=true` reports it. */
+export interface SubExecutionDetail {
+	executionId: string;
+	workflowId: string;
+	/** The step that started it. */
+	stepId: string;
 }
 
 /**
  * A step's detail as `GET /:id?includeSteps=true` reports it.
  *
  * No `input`: step inputs are re-derived at run time from predecessor outputs
- * and never persisted, so there's nothing to return. No `attempt`: the engine
- * has no retry mechanism, so it would always be `1`.
+ * and never persisted, so there's nothing to return. No `attempt`: the step row
+ * has one, but this API does not report it yet.
  */
 export interface StepDetail {
 	id: string;
@@ -85,6 +101,8 @@ export interface StepDetail {
 	iteration: number;
 	status: StepStatus;
 	outputs: StepSlots | null;
+	/** Where the outputs' items came from. Only a loop node that ran states it. Otherwise `null`. */
+	outputSources: StepOutputSources | null;
 	error: StepError | null;
 	createdAt: string;
 	updatedAt: string;

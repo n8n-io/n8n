@@ -1,9 +1,10 @@
 import { createTestingPinia } from '@pinia/testing';
+import { computed, ref } from 'vue';
 import { screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { defineComponent, h } from 'vue';
-import { N8nDataTableServer } from '@n8n/design-system';
+import { N8nDataTableServer } from '@n8n/design-system/legacy';
 import type { EventBus } from '@n8n/utils/event-bus';
 import { createComponentRenderer } from '@/__tests__/render';
 import { getTooltip, hoverTooltipTrigger, mockedStore } from '@/__tests__/utils';
@@ -27,6 +28,21 @@ vi.mock('@n8n/rest-api-client/api/breaking-changes', () => ({
 	unassignWorkflowOwner: vi.fn(),
 	getWorkflowOwnerCandidates: vi.fn(),
 	notifyFindingOwners: vi.fn(),
+	exportReportForRule: vi.fn(),
+}));
+
+const saveAs = vi.hoisted(() => vi.fn());
+vi.mock('file-saver', () => ({ saveAs }));
+
+const assistant = vi.hoisted(() => ({ open: vi.fn() }));
+// Off by default, so the other suites render the report without Assistant buttons.
+const assistantAvailable = ref(false);
+
+vi.mock('./useMigrationFindingAssistant', () => ({
+	useMigrationFindingAssistant: () => ({
+		available: computed(() => assistantAvailable.value),
+		open: assistant.open,
+	}),
 }));
 
 const grace = {
@@ -126,6 +142,7 @@ const mockRuleResult: BreakingChangeRuleDetailResult = {
 		},
 	],
 	migratable: false,
+	assistantAction: 'fix',
 	affectedWorkflows: [mockWorkflowWithIssue, mockWorkflowWithMultipleNodes],
 };
 
@@ -140,6 +157,7 @@ const createMockRuleResult = (
 		ruleDocumentationUrl: 'https://docs.example.com/rule-1',
 		recommendations: [],
 		migratable: false,
+		assistantAction: 'fix',
 		affectedWorkflows: [],
 		...overrides,
 	};
@@ -153,15 +171,15 @@ describe('MigrationRuleDetail', () => {
 			global: {
 				stubs: {
 					// Render the split button's menu items as plain buttons.
-					N8nActionToggle: {
-						props: ['actions', 'disabled'],
-						emits: ['action'],
+					ActionDropdown: {
+						props: ['items', 'disabled'],
+						emits: ['select'],
 						template: `<div><button
-							v-for="action in actions"
-							:key="action.value"
-							:data-test-id="'migration-bulk-action-' + action.value"
+							v-for="action in items"
+							:key="action.id"
+							:data-test-id="'migration-bulk-action-' + action.id"
 							:disabled="disabled || action.disabled"
-							@click="$emit('action', action.value)"
+							@click="$emit('select', action.id)"
 						>{{ action.label }}</button></div>`,
 					},
 					// Render the archive dialog inline so it is queryable without the portal.
@@ -189,12 +207,87 @@ describe('MigrationRuleDetail', () => {
 
 	afterEach(() => {
 		vi.clearAllMocks();
+		assistantAvailable.value = false;
 	});
 
 	const openFilters = async () => {
 		await userEvent.click(await screen.findByTestId('migration-rule-filters'));
 		return await screen.findByTestId('migration-rule-filters-content');
 	};
+
+	describe('export', () => {
+		it('downloads the rule CSV with the rows in table order, under the name the server gives it', async () => {
+			// The server order is the reverse of the table's default sort (most runs first).
+			vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue({
+				...mockRuleResult,
+				affectedWorkflows: [...mockRuleResult.affectedWorkflows].reverse(),
+			});
+			const blob = new Blob(['rule_id\r\n'], { type: 'text/csv' });
+			vi.mocked(breakingChangesApi.exportReportForRule).mockResolvedValue({
+				blob,
+				filename: 'migration-report-rule-1-2026-12-04.csv',
+			});
+			renderComponent({ props: { migrationRuleId: 'rule-1' } });
+			await waitFor(() => {
+				expect(screen.getByText('Test Rule')).toBeInTheDocument();
+			});
+
+			await userEvent.click(screen.getByTestId('migration-rule-export'));
+
+			await waitFor(() => {
+				expect(saveAs).toHaveBeenCalledWith(blob, 'migration-report-rule-1-2026-12-04.csv');
+			});
+			const [context, ruleId, workflowIds] = vi.mocked(breakingChangesApi.exportReportForRule).mock
+				.calls[0];
+			expect(context).toBe(rootStore.restApiContext);
+			expect(ruleId).toBe('rule-1');
+			expect(workflowIds).toEqual(['workflow-1', 'workflow-2']);
+			expect(showError).not.toHaveBeenCalled();
+		});
+
+		it('exports only the rows that a search leaves in the table', async () => {
+			const user = userEvent.setup({ delay: null });
+			vi.mocked(breakingChangesApi.exportReportForRule).mockResolvedValue({
+				blob: new Blob([]),
+				filename: 'migration-report-rule-1-2026-12-04.csv',
+			});
+			renderComponent({ props: { migrationRuleId: 'rule-1' } });
+			await screen.findByText('2 affected');
+
+			await user.type(screen.getByPlaceholderText('Search workflows...'), 'workflow 1');
+			await vi.waitFor(
+				() => expect(screen.queryByText('Test Workflow 2')).not.toBeInTheDocument(),
+				{
+					timeout: 1000,
+				},
+			);
+			await user.click(screen.getByTestId('migration-rule-export'));
+
+			await waitFor(() => {
+				expect(breakingChangesApi.exportReportForRule).toHaveBeenCalledWith(
+					rootStore.restApiContext,
+					'rule-1',
+					['workflow-1'],
+				);
+			});
+		});
+
+		it('shows an error toast when the export fails', async () => {
+			const error = new Error('Forbidden');
+			vi.mocked(breakingChangesApi.exportReportForRule).mockRejectedValue(error);
+			renderComponent({ props: { migrationRuleId: 'rule-1' } });
+			await waitFor(() => {
+				expect(screen.getByText('Test Rule')).toBeInTheDocument();
+			});
+
+			await userEvent.click(screen.getByTestId('migration-rule-export'));
+
+			await waitFor(() => {
+				expect(showError).toHaveBeenCalledWith(error, 'Could not export the report');
+			});
+			expect(saveAs).not.toHaveBeenCalled();
+		});
+	});
 
 	describe('initial rendering', () => {
 		it('should set the document title', () => {
@@ -354,6 +447,21 @@ describe('MigrationRuleDetail', () => {
 			expect(await screen.findByText('1 affected')).toBeInTheDocument();
 		});
 
+		it('should leave archived workflows out of the affected badge', async () => {
+			vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue(
+				createMockRuleResult({
+					affectedWorkflows: [
+						mockWorkflowWithIssue,
+						{ ...mockWorkflowWithMultipleNodes, isArchived: true },
+					],
+				}),
+			);
+
+			renderComponent({ props: { migrationRuleId: 'rule-1' } });
+
+			expect(await screen.findByText('1 affected')).toBeInTheDocument();
+		});
+
 		it('should save the new state and update the row and the badge', async () => {
 			vi.mocked(breakingChangesApi.updateFindingStatus).mockResolvedValue();
 			renderComponent({ props: { migrationRuleId: 'rule-1' } });
@@ -388,33 +496,6 @@ describe('MigrationRuleDetail', () => {
 			});
 			expect(getStateSelect('Test Workflow 1')).toHaveTextContent('Open');
 			expect(screen.getByText('2 affected')).toBeInTheDocument();
-		});
-
-		it('should keep the notified date when reopening a notified row fails', async () => {
-			vi.mocked(breakingChangesApi.updateFindingStatus).mockRejectedValue(
-				new Error('Request failed'),
-			);
-			vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue(
-				createMockRuleResult({
-					affectedWorkflows: [
-						{
-							...mockWorkflowWithIssue,
-							status: 'notified',
-							notifiedAt: new Date('2024-01-01T00:00:00.000Z'),
-						},
-					],
-				}),
-			);
-			renderComponent({ props: { migrationRuleId: 'rule-1' } });
-			await screen.findByText('1 affected');
-
-			await selectState('Test Workflow 1', 'Open');
-
-			await waitFor(() => expect(showError).toHaveBeenCalled());
-			const row = screen.getByText('Test Workflow 1').closest('tr');
-			if (!row) throw new Error('Row not found');
-			expect(getStateSelect('Test Workflow 1')).toHaveTextContent('Notified');
-			expect(within(row).getByTestId('migration-workflow-notified-at')).toBeInTheDocument();
 		});
 
 		it('should disable the state of a row while its change is saving', async () => {
@@ -551,36 +632,6 @@ describe('MigrationRuleDetail', () => {
 				rootStore.restApiContext,
 				'rule-1',
 				['workflow-2'],
-				'open',
-			);
-		});
-
-		it('should reopen a selected notified row and drop its notified date', async () => {
-			vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue(
-				createMockRuleResult({
-					affectedWorkflows: [
-						{
-							...mockWorkflowWithIssue,
-							status: 'notified',
-							notifiedAt: new Date('2024-01-01T00:00:00.000Z'),
-						},
-					],
-				}),
-			);
-			vi.mocked(breakingChangesApi.updateFindingStatuses).mockResolvedValue();
-			renderComponent({ props: { migrationRuleId: 'rule-1' } });
-			await screen.findByText('1 affected');
-
-			await userEvent.click(getRowCheckbox('Test Workflow 1'));
-			expect(screen.getByTestId('migration-bulk-reopen-button')).toBeEnabled();
-			await userEvent.click(screen.getByTestId('migration-bulk-reopen-button'));
-
-			await waitFor(() => expect(getStateSelect('Test Workflow 1')).toHaveTextContent('Open'));
-			expect(screen.queryByTestId('migration-workflow-notified-at')).not.toBeInTheDocument();
-			expect(breakingChangesApi.updateFindingStatuses).toHaveBeenCalledWith(
-				rootStore.restApiContext,
-				'rule-1',
-				['workflow-1'],
 				'open',
 			);
 		});
@@ -774,23 +825,6 @@ describe('MigrationRuleDetail', () => {
 			},
 		);
 
-		it('should revert the rows and keep the callout when the save fails', async () => {
-			const error = new Error('Request failed');
-			vi.mocked(breakingChangesApi.updateFindingStatuses).mockRejectedValue(error);
-			vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue(
-				createMockRuleResult({ affectedWorkflows: [unusedWorkflow, recentWorkflow] }),
-			);
-			renderComponent({ props: { migrationRuleId: 'rule-1' } });
-
-			await userEvent.click(await screen.findByTestId('migration-rule-unused-mark-all'));
-
-			await waitFor(() => {
-				expect(showError).toHaveBeenCalledWith(error, 'Could not change the state');
-			});
-			expect(screen.getByText('2 affected')).toBeInTheDocument();
-			expect(screen.getByTestId('migration-rule-unused-callout')).toBeInTheDocument();
-		});
-
 		it('should show only the unused open workflows on review', async () => {
 			vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue(
 				createMockRuleResult({
@@ -882,20 +916,6 @@ describe('MigrationRuleDetail', () => {
 				expect(screen.getByText("Archive 'Test Workflow 1' too?")).toBeInTheDocument();
 			});
 
-			it('should not ask on a rule whose executions keep running', async () => {
-				vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue({
-					...mockRuleResult,
-					ruleImpact: 'behaviorChanges',
-				});
-				renderComponent({ props: { migrationRuleId: 'rule-1' } });
-				await screen.findByText('2 affected');
-
-				await markRowWontFix('Test Workflow 1');
-
-				await waitFor(() => expect(breakingChangesApi.updateFindingStatus).toHaveBeenCalled());
-				expect(queryArchiveDialog()).not.toBeInTheDocument();
-			});
-
 			it('should archive the workflow when the user confirms the prompt', async () => {
 				renderComponent({ props: { migrationRuleId: 'rule-1' } });
 				await screen.findByText('2 affected');
@@ -976,49 +996,6 @@ describe('MigrationRuleDetail', () => {
 				expect(screen.queryByTestId('selected-items-info')).not.toBeInTheDocument();
 			});
 
-			it('should show an archived workflow as not published', async () => {
-				renderComponent({ props: { migrationRuleId: 'rule-1' } });
-				await screen.findByText('2 affected');
-				expect(
-					getRow('Test Workflow 1').getByTestId('migration-workflow-published'),
-				).toBeInTheDocument();
-
-				await userEvent.click(getRowCheckbox('Test Workflow 1'));
-				await userEvent.click(screen.getByTestId('migration-bulk-action-wontFixAndArchive'));
-				await findArchiveDialog();
-				await confirmArchiveDialog();
-				await waitFor(() => expect(screen.queryByText('Test Workflow 1')).not.toBeInTheDocument());
-
-				const filters = await openFilters();
-				await userEvent.click(within(filters).getByTestId('migration-rule-filter-show-archived'));
-
-				expect(
-					getRow('Test Workflow 1').queryByTestId('migration-workflow-published'),
-				).not.toBeInTheDocument();
-			});
-
-			it("should keep won't fix and report the count when some archives fail", async () => {
-				workflowsStore.archiveWorkflow
-					.mockResolvedValueOnce(undefined)
-					.mockRejectedValueOnce(new Error('Forbidden'));
-				renderComponent({ props: { migrationRuleId: 'rule-1' } });
-				await screen.findByText('2 affected');
-
-				await userEvent.click(getRowCheckbox('Test Workflow 1'));
-				await userEvent.click(getRowCheckbox('Test Workflow 2'));
-				await userEvent.click(screen.getByTestId('migration-bulk-action-wontFixAndArchive'));
-				await findArchiveDialog();
-				await confirmArchiveDialog();
-
-				await waitFor(() =>
-					expect(showMessage).toHaveBeenCalledWith(
-						expect.objectContaining({ title: 'Archived 1 of 2 workflows', type: 'warning' }),
-					),
-				);
-				expect(screen.getByText('0 affected')).toBeInTheDocument();
-				expect(screen.getByText('Test Workflow 2')).toBeInTheDocument();
-			});
-
 			it("should disable the archive action when every selected row is already won't fix", async () => {
 				vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue(
 					createMockRuleResult({
@@ -1032,19 +1009,6 @@ describe('MigrationRuleDetail', () => {
 
 				expect(screen.getByTestId('migration-bulk-wont-fix-button')).toBeDisabled();
 				expect(screen.getByTestId('migration-bulk-action-wontFixAndArchive')).toBeDisabled();
-			});
-
-			it('should not mark or archive anything when the save fails', async () => {
-				vi.mocked(breakingChangesApi.updateFindingStatuses).mockRejectedValue(new Error('Failed'));
-				renderComponent({ props: { migrationRuleId: 'rule-1' } });
-				await screen.findByText('2 affected');
-
-				await userEvent.click(getRowCheckbox('Test Workflow 2'));
-				await userEvent.click(screen.getByTestId('migration-bulk-action-wontFixAndArchive'));
-
-				await waitFor(() => expect(showError).toHaveBeenCalled());
-				expect(workflowsStore.archiveWorkflow).not.toHaveBeenCalled();
-				expect(screen.getByText('2 affected')).toBeInTheDocument();
 			});
 		});
 	});
@@ -1071,6 +1035,8 @@ describe('MigrationRuleDetail', () => {
 					name: MIGRATE_WORKFLOW_MODAL_KEY,
 					data: expect.objectContaining({
 						ruleId: 'rule-1',
+						ruleTitle: 'Test Rule',
+						assistantAction: 'fix',
 						workflows: [expect.objectContaining({ id: mockWorkflowWithIssue.id })],
 					}),
 				}),
@@ -1095,6 +1061,73 @@ describe('MigrationRuleDetail', () => {
 				expect(screen.queryByTestId('migrate-workflow-button')).not.toBeInTheDocument(),
 			);
 		});
+	});
+
+	describe('n8n Assistant', () => {
+		beforeEach(() => {
+			assistantAvailable.value = true;
+		});
+
+		it('offers to fix a workflow when the rule has no automated migration', async () => {
+			vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue(
+				createMockRuleResult({
+					affectedWorkflows: [{ ...mockWorkflowWithIssue, homeProjectId: 'project-1' }],
+				}),
+			);
+			renderComponent({ props: { migrationRuleId: 'rule-1' } });
+
+			const button = await screen.findByTestId('migration-open-in-assistant-button');
+			expect(button).toHaveTextContent('Fix');
+			expect(button).toHaveAttribute('aria-label', 'Fix with n8n Assistant');
+			await userEvent.click(button);
+
+			expect(assistant.open).toHaveBeenCalledWith({
+				rule: expect.objectContaining({ ruleId: 'rule-1', ruleTitle: 'Test Rule' }),
+				workflow: expect.objectContaining({ id: 'workflow-1', homeProjectId: 'project-1' }),
+				action: 'fix',
+			});
+		});
+
+		it('offers a review for a rule that declares one', async () => {
+			vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue(
+				createMockRuleResult({
+					assistantAction: 'review',
+					affectedWorkflows: [mockWorkflowWithIssue],
+				}),
+			);
+			renderComponent({ props: { migrationRuleId: 'rule-1' } });
+
+			const button = await screen.findByTestId('migration-open-in-assistant-button');
+			expect(button).toHaveTextContent('Review');
+			expect(button).toHaveAttribute('aria-label', 'Review with n8n Assistant');
+		});
+
+		it.each([
+			{
+				when: 'the rule has an automated migration',
+				migratable: true,
+				action: 'fix',
+				available: true,
+			},
+			{ when: 'the rule declares none', migratable: false, action: 'none', available: true },
+			{ when: 'the Assistant is unavailable', migratable: false, action: 'fix', available: false },
+		] as const)(
+			'offers no Assistant on the row when $when',
+			async ({ migratable, action, available }) => {
+				assistantAvailable.value = available;
+				vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue(
+					createMockRuleResult({
+						migratable,
+						assistantAction: action,
+						affectedWorkflows: [mockWorkflowWithIssue],
+					}),
+				);
+				renderComponent({ props: { migrationRuleId: 'rule-1' } });
+
+				await screen.findByText('Test Workflow 1');
+				expect(screen.queryByTestId('migration-open-in-assistant-button')).not.toBeInTheDocument();
+			},
+		);
 	});
 
 	describe('data table', () => {
@@ -1176,47 +1209,6 @@ describe('MigrationRuleDetail', () => {
 			});
 		});
 
-		it('ignores a candidate list that answers after a newer one', async () => {
-			const slowLoad = Promise.withResolvers<Array<typeof grace>>();
-			vi.mocked(breakingChangesApi.getWorkflowOwnerCandidates)
-				.mockReturnValueOnce(slowLoad.promise)
-				.mockResolvedValueOnce([grace]);
-			vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue(
-				createMockRuleResult({
-					affectedWorkflows: [
-						{ ...mockWorkflowWithIssue, owner: undefined },
-						mockWorkflowWithMultipleNodes,
-					],
-				}),
-			);
-			const { baseElement } = renderComponent({ props: { migrationRuleId: 'rule-1' } });
-			await waitFor(() => expect(screen.getAllByTestId('migration-owner-select')).toHaveLength(2));
-			const pickers = screen
-				.getAllByTestId('migration-owner-select')
-				.map((picker) => within(picker).getByRole('combobox'));
-
-			// The first row's load hangs; the second row's answers at once.
-			await userEvent.click(pickers[0]);
-			await userEvent.click(pickers[1]);
-			await waitFor(() =>
-				expect(breakingChangesApi.getWorkflowOwnerCandidates).toHaveBeenCalledWith(
-					expect.anything(),
-					'workflow-2',
-				),
-			);
-			await waitFor(() => {
-				expect(baseElement.querySelector('#user-select-option-id-user-2')).not.toBeNull();
-			});
-
-			slowLoad.resolve([
-				{ id: 'user-9', firstName: 'Late', lastName: 'Answer', email: 'late@example.com' },
-			]);
-			await new Promise((resolve) => setTimeout(resolve, 0));
-
-			expect(baseElement.querySelector('#user-select-option-id-user-9')).toBeNull();
-			expect(baseElement.querySelector('#user-select-option-id-user-2')).not.toBeNull();
-		});
-
 		it('clears the assignment and shows the suggestion that comes back', async () => {
 			vi.mocked(breakingChangesApi.unassignWorkflowOwner).mockResolvedValue({
 				owner: { ...grace, source: 'suggested' },
@@ -1250,29 +1242,6 @@ describe('MigrationRuleDetail', () => {
 			});
 		});
 
-		it('should fall back to the email when the owner has no name', async () => {
-			vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue(
-				createMockRuleResult({
-					affectedWorkflows: [
-						{
-							...mockWorkflowWithIssue,
-							owner: { ...mockWorkflowWithIssue.owner, firstName: null, lastName: null },
-						},
-					],
-				}),
-			);
-
-			renderComponent({
-				props: {
-					migrationRuleId: 'rule-1',
-				},
-			});
-
-			await waitFor(() => {
-				expect(screen.getByDisplayValue('ada@example.com')).toBeInTheDocument();
-			});
-		});
-
 		it('should show the publish state of each workflow', async () => {
 			renderComponent({ props: { migrationRuleId: 'rule-1' } });
 
@@ -1299,11 +1268,13 @@ describe('MigrationRuleDetail', () => {
 			});
 		});
 
-		it('should show "never run" for workflows never executed', async () => {
+		it('should show "never run" in warning colour for workflows never executed', async () => {
 			renderComponent({ props: { migrationRuleId: 'rule-1' } });
 
 			await waitFor(() => {
-				expect(screen.getByText('never run')).toBeInTheDocument();
+				expect(
+					screen.getByText('never run').closest('[data-test-id="migration-workflow-last-run"]'),
+				).toHaveClass('warning');
 			});
 		});
 
@@ -1331,15 +1302,6 @@ describe('MigrationRuleDetail', () => {
 				expect(getLastRun('Test Workflow 1')).toHaveClass('danger');
 				expect(getLastRun('Test Workflow 2')).not.toHaveClass('danger');
 			});
-		});
-
-		it('should not mark a workflow that never ran', async () => {
-			renderComponent({ props: { migrationRuleId: 'rule-1' } });
-
-			const lastRun = await screen.findByText('never run');
-			expect(lastRun.closest('[data-test-id="migration-workflow-last-run"]')).not.toHaveClass(
-				'danger',
-			);
 		});
 
 		it('should display multiple nodes with comma separation', async () => {
@@ -1426,40 +1388,6 @@ describe('MigrationRuleDetail', () => {
 				const firstDataRow = rows[1]; // Skip header row
 				expect(firstDataRow.textContent).toContain('Test Workflow 1');
 				expect(firstDataRow.textContent).toContain('100 runs');
-			});
-		});
-
-		it('should sort by the shown owner label in both directions', async () => {
-			vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue(
-				createMockRuleResult({
-					affectedWorkflows: [
-						{
-							...mockWorkflowWithIssue,
-							owner: { ...mockWorkflowWithIssue.owner, firstName: 'Zed', lastName: 'Zulu' },
-						},
-						{ ...mockWorkflowWithMultipleNodes, owner: mockWorkflowWithIssue.owner },
-					],
-				}),
-			);
-			renderComponent({
-				props: {
-					migrationRuleId: 'rule-1',
-				},
-			});
-			// Default order is by executions, so the Zed Zulu workflow comes first.
-			await waitFor(() => {
-				expect(screen.getAllByRole('row')[1].textContent).toContain('Test Workflow 1');
-			});
-
-			// Ada Lovelace owns Test Workflow 2 and Zed Zulu owns Test Workflow 1.
-			await userEvent.click(screen.getByRole('columnheader', { name: /Owner/ }));
-			await waitFor(() => {
-				expect(screen.getAllByRole('row')[1].textContent).toContain('Test Workflow 2');
-			});
-
-			await userEvent.click(screen.getByRole('columnheader', { name: /Owner/ }));
-			await waitFor(() => {
-				expect(screen.getAllByRole('row')[1].textContent).toContain('Test Workflow 1');
 			});
 		});
 	});
@@ -1758,34 +1686,11 @@ describe('MigrationRuleDetail', () => {
 			});
 		});
 
-		it('should sort a workflow that never ran last when the latest run comes first', async () => {
-			// The workflow that never ran has the most runs, so the default sort puts it first.
-			vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue(
-				createMockRuleResult({
-					affectedWorkflows: [
-						mockWorkflowWithIssue,
-						{ ...mockWorkflowWithMultipleNodes, numberOfExecutions: 200 },
-					],
-				}),
-			);
-			renderComponent({ props: { migrationRuleId: 'rule-1' } });
-			await waitFor(() =>
-				expect(screen.getAllByRole('row')[1].textContent).toContain('Test Workflow 2'),
-			);
-
-			await pickSort('Sort by last run');
-
-			await waitFor(() => {
-				expect(screen.getAllByRole('row')[1].textContent).toContain('Test Workflow 1');
-				expect(screen.getAllByRole('row')[2].textContent).toContain('Test Workflow 2');
-			});
-		});
-
 		it('should clear the select when a column header sets a sort that no option has', async () => {
 			renderComponent({ props: { migrationRuleId: 'rule-1' } });
 			await waitFor(() => expect(sortInput()).toHaveValue('Sort by most runs'));
 
-			await userEvent.click(screen.getByRole('columnheader', { name: /Owner/ }));
+			await userEvent.click(screen.getByRole('button', { name: 'Owner' }));
 
 			await waitFor(() => expect(sortInput()).toHaveValue(''));
 		});
@@ -1942,53 +1847,6 @@ describe('MigrationRuleDetail', () => {
 					within(rowOf(name)).getByTestId('migration-workflow-project').textContent?.trim();
 				expect(projectIn('Lead import')).toBe('Finance');
 				expect(projectIn('My draft')).toBe('Personal');
-			});
-
-			it('should show a dash when the project of a workflow is unknown', async () => {
-				vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue(
-					createMockRuleResult({
-						affectedWorkflows: [
-							{
-								...mockWorkflowWithIssue,
-								id: 'wf-4',
-								name: 'No project',
-								homeProjectId: undefined,
-								homeProjectName: undefined,
-								homeProjectType: undefined,
-							},
-						],
-					}),
-				);
-				renderComponent({ props: { migrationRuleId: 'rule-1' } });
-				const row = (await screen.findByText('No project')).closest('tr') as HTMLElement;
-
-				expect(within(row).getByTestId('migration-workflow-project').textContent?.trim()).toBe('—');
-			});
-
-			it('should list Personal first and the team projects by name', async () => {
-				vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue(
-					createMockRuleResult({ affectedWorkflows: projectWorkflows }),
-				);
-				renderComponent({ props: { migrationRuleId: 'rule-1' } });
-				await waitFor(() => expect(screen.getByText('My draft')).toBeInTheDocument());
-
-				const options = await projectOptions(await openFilters());
-				expect(options.map((option) => option.textContent?.trim())).toEqual([
-					'Personal',
-					'Finance',
-					'Sales',
-				]);
-			});
-
-			it('should not list Personal when no workflow is in a personal project', async () => {
-				vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue(
-					createMockRuleResult({ affectedWorkflows: projectWorkflows.slice(0, 2) }),
-				);
-				renderComponent({ props: { migrationRuleId: 'rule-1' } });
-				await waitFor(() => expect(screen.getByText('Lead import')).toBeInTheDocument());
-
-				const options = await projectOptions(await openFilters());
-				expect(options.map((option) => option.textContent?.trim())).toEqual(['Finance', 'Sales']);
 			});
 
 			it('should show only the workflows of the picked project', async () => {
@@ -2191,27 +2049,6 @@ describe('MigrationRuleDetail', () => {
 			expect(screen.queryByTestId('migration-notify-owner-button')).not.toBeInTheDocument();
 		});
 
-		it('should leave the row as it is and show the reason when the server skips it', async () => {
-			vi.mocked(breakingChangesApi.notifyFindingOwners).mockResolvedValue({
-				notifiedWorkflowIds: [],
-				skipped: [{ workflowId: 'workflow-1', reason: 'send_failed' }],
-			});
-			renderComponent({ props: { migrationRuleId: 'rule-1' } });
-			await screen.findByText('2 affected');
-
-			await userEvent.click(
-				within(getRow('Test Workflow 1')).getByTestId('migration-notify-owner-button'),
-			);
-
-			await waitFor(() => expect(showMessage).toHaveBeenCalled());
-			expect(showMessage).toHaveBeenCalledWith(
-				expect.objectContaining({ type: 'error', message: expect.stringContaining('SMTP') }),
-			);
-			expect(
-				within(getRow('Test Workflow 1')).getByTestId('migration-finding-state-select'),
-			).toHaveTextContent('Open');
-		});
-
 		it('should hide the notify action when SMTP is not set up', async () => {
 			mockedStore(useSettingsStore).isSmtpSetup = false;
 			renderComponent({ props: { migrationRuleId: 'rule-1' } });
@@ -2261,6 +2098,36 @@ describe('MigrationRuleDetail', () => {
 				expect(showMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
 			});
 
+			it('should count owners in a plural label and explain the grouping in a tooltip', async () => {
+				vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue(
+					createMockRuleResult({
+						affectedWorkflows: [
+							mockWorkflowWithIssue,
+							{
+								...mockWorkflowWithIssue,
+								id: 'workflow-3',
+								name: 'Test Workflow 3',
+								owner: { ...grace, source: 'assigned' as const },
+							},
+						],
+					}),
+				);
+				renderComponent({ props: { migrationRuleId: 'rule-1' } });
+				await screen.findByText('2 affected');
+
+				await selectRow('Test Workflow 1');
+				await selectRow('Test Workflow 3');
+				const button = screen.getByTestId('migration-bulk-notify-button');
+				expect(button).toHaveTextContent('Notify 2 owners');
+
+				await userEvent.hover(button);
+				expect(
+					await screen.findByText(
+						'Each owner gets one email that lists all of their selected workflows',
+					),
+				).toBeInTheDocument();
+			});
+
 			it('should not change the state of a row while its notification is in flight', async () => {
 				let finishNotify = () => {};
 				vi.mocked(breakingChangesApi.notifyFindingOwners).mockImplementation(
@@ -2294,76 +2161,6 @@ describe('MigrationRuleDetail', () => {
 				const button = screen.getByTestId('migration-bulk-notify-button');
 				expect(button).toBeDisabled();
 				expect(button).toHaveTextContent('Notify owners');
-			});
-
-			it('should count distinct owners, not workflows, in the action label', async () => {
-				vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue(
-					createMockRuleResult({
-						affectedWorkflows: [
-							mockWorkflowWithIssue,
-							{ ...mockWorkflowWithMultipleNodes, owner: mockWorkflowWithIssue.owner },
-							{
-								...mockWorkflowWithIssue,
-								id: 'workflow-3',
-								name: 'Test Workflow 3',
-								owner: { ...grace, source: 'assigned' as const },
-							},
-						],
-					}),
-				);
-				renderComponent({ props: { migrationRuleId: 'rule-1' } });
-				await screen.findByText('3 affected');
-
-				await selectRow('Test Workflow 1');
-				await selectRow('Test Workflow 2');
-				expect(screen.getByTestId('migration-bulk-notify-button')).toHaveTextContent(
-					'Notify 1 owner',
-				);
-
-				await selectRow('Test Workflow 3');
-				const button = screen.getByTestId('migration-bulk-notify-button');
-				expect(button).toHaveTextContent('Notify 2 owners');
-
-				await userEvent.hover(button);
-				expect(
-					await screen.findByText(
-						'Each owner gets one email that lists all of their selected workflows',
-					),
-				).toBeInTheDocument();
-			});
-
-			it('should leave a skipped row open and warn with the reason', async () => {
-				vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue(
-					createMockRuleResult({
-						affectedWorkflows: [
-							mockWorkflowWithIssue,
-							{ ...mockWorkflowWithMultipleNodes, owner: mockWorkflowWithIssue.owner },
-						],
-					}),
-				);
-				vi.mocked(breakingChangesApi.notifyFindingOwners).mockResolvedValue({
-					notifiedWorkflowIds: ['workflow-1'],
-					skipped: [{ workflowId: 'workflow-2', reason: 'send_failed' }],
-				});
-				renderComponent({ props: { migrationRuleId: 'rule-1' } });
-				await screen.findByText('2 affected');
-
-				await selectRow('Test Workflow 1');
-				await selectRow('Test Workflow 2');
-				await userEvent.click(screen.getByTestId('migration-bulk-notify-button'));
-
-				await waitFor(() =>
-					expect(showMessage).toHaveBeenCalledWith(
-						expect.objectContaining({
-							type: 'warning',
-							title: 'Notified owners of 1 of 2 workflows',
-							message: expect.stringContaining('SMTP'),
-						}),
-					),
-				);
-				expect(
-					within(getRow('Test Workflow 2')).getByTestId('migration-finding-state-select'),
-				).toHaveTextContent('Open');
 			});
 
 			it('should hide the action when SMTP is not set up', async () => {

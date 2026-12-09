@@ -1,8 +1,25 @@
+import { validateHeaderName, validateHeaderValue } from 'node:http';
+
+function isHttpHeader(name: string, value: unknown): value is string {
+	if (typeof value !== 'string') return false;
+	try {
+		validateHeaderName(name);
+		validateHeaderValue(name, value);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 /**
- * Parse eval-only LLM header JSON (`EVAL_MODAL_LLM_HEADERS`) — a JSON object of
- * HTTP header names to string values (e.g. Modal proxy auth).
+ * Parses the model headers of an environment variable: a JSON object of HTTP header names
+ * and string values. An entry that is not a valid HTTP header is left out, and its name goes
+ * to `onInvalidEntry`.
  */
-export function parseModelHeadersJson(raw: string | undefined): Record<string, string> | undefined {
+export function parseModelHeadersJson(
+	raw: string | undefined,
+	onInvalidEntry?: (name: string) => void,
+): Record<string, string> | undefined {
 	const trimmed = raw?.trim();
 	if (!trimmed) return undefined;
 
@@ -19,9 +36,9 @@ export function parseModelHeadersJson(raw: string | undefined): Record<string, s
 
 	const headers: Record<string, string> = {};
 	for (const [key, value] of Object.entries(parsed)) {
-		if (typeof key !== 'string' || !key.trim()) continue;
-		if (typeof value !== 'string') continue;
-		headers[key.trim()] = value;
+		const name = key.trim();
+		if (isHttpHeader(name, value)) headers[name] = value;
+		else onInvalidEntry?.(name);
 	}
 
 	return Object.keys(headers).length > 0 ? headers : undefined;

@@ -23,6 +23,9 @@ export async function createConnection(
 			baseCredentials.ssl.cert = clientCertificate;
 			baseCredentials.ssl.key = clientPrivateKey;
 		}
+	} else {
+		// MySQL 8 needs the server's RSA key to sign in with caching_sha2_password when SSL is off
+		baseCredentials.allowPublicKeyRetrieval = true;
 	}
 
 	return await mysql2.createConnection(baseCredentials);
