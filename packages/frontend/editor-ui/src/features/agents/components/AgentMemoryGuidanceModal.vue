@@ -65,6 +65,7 @@ function onSave() {
 <template>
 	<AgentModal
 		:open="props.open"
+		stacked
 		size="medium"
 		:title="i18n.baseText('agents.builder.memory.episodicMemory.guidance.title')"
 		data-testid="agent-memory-guidance-modal"

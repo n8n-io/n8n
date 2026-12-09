@@ -748,7 +748,6 @@ watch(
 		:title-error="isScheduleSelected ? (taskFormRef?.visibleNameError ?? '') : ''"
 		:show-back="currentView !== 'list' && openedFromList"
 		:show-footer="showFooterActions"
-		:show-cancel="!isN8nChatSelected"
 		:busy="actionInFlight"
 		:trap-focus="!credentialModalOpen"
 		:disable-outside-pointer-events="!credentialModalOpen"
@@ -943,27 +942,17 @@ watch(
 			>
 				{{ i18n.baseText('generic.save') }}
 			</N8nButton>
-			<template v-else-if="isN8nChatSelected">
-				<N8nButton
-					variant="ghost"
-					size="medium"
-					:disabled="actionInFlight"
-					data-testid="agent-channel-cancel"
-					@click="handleModalOpenUpdate(false)"
-				>
-					{{ i18n.baseText('generic.cancel') }}
-				</N8nButton>
-				<N8nButton
-					variant="solid"
-					size="medium"
-					:loading="actionInFlight"
-					:disabled="actionInFlight"
-					data-testid="agent-channel-save-channel-config"
-					@click="saveN8nChat"
-				>
-					{{ n8nChatSaveLabel }}
-				</N8nButton>
-			</template>
+			<N8nButton
+				v-else-if="isN8nChatSelected"
+				variant="solid"
+				size="medium"
+				:loading="actionInFlight"
+				:disabled="actionInFlight"
+				data-testid="agent-channel-save-channel-config"
+				@click="saveN8nChat"
+			>
+				{{ n8nChatSaveLabel }}
+			</N8nButton>
 			<N8nButton
 				v-else
 				variant="solid"

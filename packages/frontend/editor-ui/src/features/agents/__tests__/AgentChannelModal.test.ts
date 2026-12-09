@@ -1425,7 +1425,7 @@ describe('AgentChannelModal', () => {
 			const wrapper = mountModal('n8n_chat_setup');
 			await flushPromises();
 
-			await wrapper.get('[data-testid="agent-channel-cancel"]').trigger('click');
+			await wrapper.get('[data-testid="agent-modal-cancel"]').trigger('click');
 			await flushPromises();
 
 			expect(wrapper.emitted('update:open')).toEqual([[false]]);

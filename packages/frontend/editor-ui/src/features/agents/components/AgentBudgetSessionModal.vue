@@ -47,6 +47,7 @@ function save() {
 <template>
 	<AgentModal
 		:open="open"
+		stacked
 		size="medium"
 		:title="i18n.baseText('agents.builder.budget.session.modalTitle')"
 		data-testid="agent-budget-session-modal"

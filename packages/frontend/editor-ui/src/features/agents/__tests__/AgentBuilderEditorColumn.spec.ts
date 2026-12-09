@@ -73,7 +73,14 @@ vi.mock('@n8n/design-system', () => ({
 	},
 	N8nDialogHeader: { template: '<div><slot /></div>' },
 	N8nDialogBody: { template: '<div><slot /></div>' },
+	N8nDialogFooter: { template: '<div><slot /></div>' },
 	N8nDialogTitle: { template: '<div><slot /></div>' },
+	N8nMarkdownEditor: {
+		name: 'N8nMarkdownEditor',
+		template: '<textarea />',
+		props: ['modelValue', 'readonly', 'showToolbar', 'placeholder', 'variant', 'containerClass'],
+		emits: ['update:modelValue'],
+	},
 	N8nIcon: { template: '<span />', props: ['icon', 'size'] },
 	N8nIconButton: {
 		template: '<button><slot /></button>',
@@ -262,6 +269,8 @@ async function mountColumn(
 		tasks: Array<SetupTask<SetupTaskId>>;
 		hidePreviewButton: boolean;
 		traceCollectionAllowed: boolean;
+		canvasMode: boolean;
+		canvasSection: string;
 	}> = {},
 ) {
 	const { default: AgentBuilderEditorColumn } = await import(
@@ -309,11 +318,14 @@ async function mountColumn(
 			isPreviewOpen: overrides.isPreviewOpen,
 			tasks: overrides.tasks,
 			hidePreviewButton: overrides.hidePreviewButton,
+			canvasMode: overrides.canvasMode,
+			canvasSection: overrides.canvasSection,
 			executionsDescription: '',
 		},
 		global: {
 			plugins: [pinia],
 			stubs: {
+				Teleport: true,
 				AgentCapabilitiesSection: false,
 				AgentTriggersSection: false,
 				AgentInfoPanel: {
@@ -1069,5 +1081,54 @@ describe('AgentBuilderEditorColumn', () => {
 		expect(
 			enabled.getComponent({ name: 'AgentGuardrailsSection' }).props('toolGuardrailsEnabled'),
 		).toBe(true);
+	});
+
+	it('buffers canvas modal edits until Save and discards them on Cancel', async () => {
+		const wrapper = await mountColumn({
+			canvasMode: true,
+			canvasSection: 'instructions',
+			localConfig: { name: 'Agent', model: '', instructions: 'Original', tools: [] },
+		});
+		await flushPromises();
+
+		const modal = wrapper.getComponent({ name: 'AgentModal' });
+		expect(modal.props('showFooter')).toBe(true);
+		expect(modal.props('showCancel')).toBe(true);
+
+		const editor = wrapper.getComponent({ name: 'N8nMarkdownEditor' });
+		editor.vm.$emit('update:modelValue', 'Updated instructions');
+		await flushPromises();
+		expect(wrapper.emitted('update:config')).toBeUndefined();
+
+		modal.vm.$emit('update:open', false);
+		await flushPromises();
+		expect(wrapper.emitted('update:config')).toBeUndefined();
+		expect(wrapper.emitted('close-section')).toHaveLength(1);
+
+		await wrapper.setProps({ canvasSection: undefined });
+		await wrapper.setProps({ canvasSection: 'instructions' });
+		await flushPromises();
+		wrapper.getComponent({ name: 'N8nMarkdownEditor' }).vm.$emit('update:modelValue', 'Saved text');
+		await flushPromises();
+		await wrapper.get('[data-testid="agent-canvas-modal-save"]').trigger('click');
+		await flushPromises();
+
+		expect(wrapper.emitted('update:config')).toEqual([[{ instructions: 'Saved text' }]]);
+		expect(wrapper.emitted('close-section')).toHaveLength(2);
+	});
+
+	it('shows Done footer and omits duplicated approvals in the canvas guardrails modal', async () => {
+		const wrapper = await mountColumn({
+			canvasMode: true,
+			canvasSection: 'guardrails',
+			humanReviewEnabled: true,
+		});
+		await flushPromises();
+
+		const modal = wrapper.getComponent({ name: 'AgentModal' });
+		expect(modal.props('showFooter')).toBe(true);
+		expect(modal.props('cancelLabel')).toBe('generic.done');
+		expect(wrapper.find('[data-testid="agent-canvas-modal-save"]').exists()).toBe(false);
+		expect(wrapper.findComponent({ name: 'AgentHitlPanel' }).exists()).toBe(false);
 	});
 });

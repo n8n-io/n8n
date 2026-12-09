@@ -227,6 +227,7 @@ function openManageCollections() {
 
 		<AgentModal
 			:open="pickerOpen"
+			stacked
 			:title="i18n.baseText('agents.builder.collections.picker.title')"
 			:show-cancel="false"
 			size="fit"

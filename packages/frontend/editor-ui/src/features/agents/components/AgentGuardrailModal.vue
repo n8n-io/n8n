@@ -448,6 +448,7 @@ function onRemove() {
 <template>
 	<AgentModal
 		:open="open"
+		stacked
 		size="medium"
 		:title="name"
 		:title-placeholder="i18n.baseText('agents.builder.guardrails.name.placeholder')"

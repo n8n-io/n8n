@@ -3,7 +3,14 @@ import { computed, provide, ref, watch } from 'vue';
 import { AGENT_PANEL_FRAMELESS_KEY } from './agentBuilderInjectionKeys';
 import { useAgentsN8nChatVariantC } from '../composables/useAgentsN8nChatVariantC';
 import { missingRequiredFieldIssues } from '../utils/validationIssues';
-import { N8nCard, N8nIcon, N8nMarkdownEditor, N8nTabs, N8nText } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nCard,
+	N8nIcon,
+	N8nMarkdownEditor,
+	N8nTabs,
+	N8nText,
+} from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import type { AgentConfigValidationIssue, AgentFileDto } from '@n8n/api-types';
 
@@ -21,6 +28,8 @@ import type {
 } from '../types';
 import type { ToolOpenTarget, ToolPickerMode } from './AgentCapabilitiesSection.types';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useUIStore } from '@/app/stores/ui.store';
+import { CREDENTIAL_EDIT_MODAL_KEY } from '@/features/credentials/credentials.constants';
 import { useIsCollectionsEnabled } from '@/features/shared/knowledge/useIsCollectionsEnabled';
 import { useAgentApprovalDestinationsEnabled } from '@/features/agents/composables/useAgentApprovalDestinationsEnabled';
 import { hitlConfigurationUpdates } from '../utils/hitlConfiguration';
@@ -160,6 +169,98 @@ watch(
 );
 
 const settingsStore = useSettingsStore();
+const uiStore = useUIStore();
+const credentialModalOpen = computed(() =>
+	Boolean(uiStore.modalsById[CREDENTIAL_EDIT_MODAL_KEY]?.open),
+);
+const CANVAS_DRAFT_SECTIONS = new Set([
+	'instructions',
+	'model',
+	'settings',
+	'provider-tools',
+	'memory',
+]);
+const isCanvasDraftSection = computed(() =>
+	Boolean(
+		props.canvasMode && props.canvasSection && CANVAS_DRAFT_SECTIONS.has(props.canvasSection),
+	),
+);
+const pendingModalUpdates = ref<Partial<AgentJsonConfig>>({});
+const pendingMcpAccess = ref<boolean | undefined>(undefined);
+const pendingCollectTraces = ref<boolean | undefined>(undefined);
+
+watch(
+	() => [props.canvasMode, props.canvasSection] as const,
+	() => {
+		pendingModalUpdates.value = {};
+		pendingMcpAccess.value = undefined;
+		pendingCollectTraces.value = undefined;
+	},
+);
+
+const effectiveConfig = computed<AgentJsonConfig | null>(() => {
+	if (!props.localConfig) return null;
+	if (!isCanvasDraftSection.value || Object.keys(pendingModalUpdates.value).length === 0) {
+		return props.localConfig;
+	}
+	return {
+		...props.localConfig,
+		...pendingModalUpdates.value,
+	};
+});
+
+function onConfigUpdate(updates: Partial<AgentJsonConfig>, meta?: { source: 'auto' }) {
+	if (isCanvasDraftSection.value) {
+		if (meta?.source === 'auto') {
+			emit('update:config', updates, meta);
+			return;
+		}
+		pendingModalUpdates.value = {
+			...pendingModalUpdates.value,
+			...updates,
+		};
+		return;
+	}
+	emit('update:config', updates, meta);
+}
+
+function onToggleMcpAccess(enabled: boolean) {
+	if (isCanvasDraftSection.value) {
+		pendingMcpAccess.value = enabled;
+		return;
+	}
+	emit('toggle-mcp-access', enabled);
+}
+
+function onUpdateCollectTraces(enabled: boolean) {
+	if (isCanvasDraftSection.value) {
+		pendingCollectTraces.value = enabled;
+		return;
+	}
+	emit('update:collect-traces', enabled);
+}
+
+function saveCanvasModal() {
+	if (Object.keys(pendingModalUpdates.value).length > 0) {
+		emit('update:config', pendingModalUpdates.value);
+	}
+	if (
+		pendingMcpAccess.value !== undefined &&
+		pendingMcpAccess.value !== (props.agentAvailableInMcp ?? false)
+	) {
+		emit('toggle-mcp-access', pendingMcpAccess.value);
+	}
+	if (
+		pendingCollectTraces.value !== undefined &&
+		pendingCollectTraces.value !== (props.agent?.collectTraces ?? false)
+	) {
+		emit('update:collect-traces', pendingCollectTraces.value);
+	}
+	pendingModalUpdates.value = {};
+	pendingMcpAccess.value = undefined;
+	pendingCollectTraces.value = undefined;
+	emit('close-section');
+}
 const approvalDestinationsEnabled = useAgentApprovalDestinationsEnabled();
 const isMcpAvailable = computed(
 	() => settingsStore.isModuleActive('mcp') && !!settingsStore.moduleSettings.mcp?.mcpAccessEnabled,
@@ -290,6 +391,10 @@ function onSetupTaskAction(task: SetupTask) {
 
 function onModalInstructionsInput(instructions: string) {
 	if (childrenDisabled.value) return;
+	if (isCanvasDraftSection.value) {
+		pendingModalUpdates.value = { ...pendingModalUpdates.value, instructions };
+		return;
+	}
 	emit('draft:config');
 	emit('update:config', { instructions });
 }
@@ -305,8 +410,17 @@ defineExpose({ onSetupTaskAction });
 				? {
 						open: Boolean(canvasSection),
 						title: sectionTitle,
-						showFooter: false,
+						showFooter: true,
+						showCancel: true,
+						cancelLabel:
+							isCanvasDraftSection && !childrenDisabled
+								? undefined
+								: isCanvasDraftSection
+									? i18n.baseText('generic.close')
+									: i18n.baseText('generic.done'),
 						bodyScrollable: canvasSection !== 'instructions',
+						trapFocus: !credentialModalOpen,
+						disableOutsidePointerEvents: !credentialModalOpen,
 					}
 				: {}
 		"
@@ -325,7 +439,7 @@ defineExpose({ onSetupTaskAction });
 	>
 		<N8nMarkdownEditor
 			v-if="canvasMode && canvasSection === 'instructions'"
-			:model-value="localConfig?.instructions ?? ''"
+			:model-value="effectiveConfig?.instructions ?? ''"
 			:readonly="childrenDisabled"
 			:show-toolbar="childrenDisabled ? 'never' : 'always'"
 			:editor-props="{ attributes: { 'aria-label': sectionTitle } }"
@@ -547,10 +661,10 @@ defineExpose({ onSetupTaskAction });
 
 					<AgentWebSearchSection
 						v-if="canvasMode && showSection('provider-tools')"
-						:config="localConfig"
+						:config="effectiveConfig"
 						:disabled="childrenDisabled"
 						:project-id="projectId"
-						@update:config="emit('update:config', $event)"
+						@update:config="onConfigUpdate"
 					/>
 
 					<AgentPanel
@@ -571,7 +685,7 @@ defineExpose({ onSetupTaskAction });
 							@update:config="emit('update:config', $event)"
 							@update:budget-config="emit('update:budget-config', $event)"
 						>
-							<template v-if="approvalDestinationsEnabled" #approval>
+							<template v-if="approvalDestinationsEnabled && !canvasMode" #approval>
 								<AgentHitlPanel
 									:agent-id="agentId"
 									:agent-unsaved="agentUnsaved"
@@ -604,11 +718,11 @@ defineExpose({ onSetupTaskAction });
 
 					<AgentMemoryPanel
 						v-if="(canEditAgent || canvasMode) && showSection('memory')"
-						:config="localConfig"
+						:config="effectiveConfig"
 						:disabled="childrenDisabled"
 						:hide-header="canvasMode"
 						data-testid="agent-memory-panel"
-						@update:config="emit('update:config', $event)"
+						@update:config="onConfigUpdate"
 					/>
 				</AgentBuilderTabPanel>
 
@@ -708,26 +822,26 @@ defineExpose({ onSetupTaskAction });
 					<div :class="$style.settingsCards">
 						<AgentIdentityHeader
 							v-if="canvasMode && showSection('settings')"
-							:config="localConfig"
+							:config="effectiveConfig"
 							:disabled="childrenDisabled"
-							@update:config="emit('update:config', $event)"
+							@update:config="onConfigUpdate"
 						/>
 						<AgentInfoPanel
 							v-if="canvasMode && !showSection('sub-agents')"
-							:config="localConfig"
+							:config="effectiveConfig"
 							:project-id="projectId"
 							:disabled="childrenDisabled"
 							:show-instructions="false"
-							@update:config="(changes, meta) => emit('update:config', changes, meta)"
+							@update:config="(changes, meta) => onConfigUpdate(changes, meta)"
 						/>
 						<AgentSubAgentsPanel
 							v-if="showSection('settings') || showSection('sub-agents')"
-							:config="localConfig"
+							:config="effectiveConfig"
 							:disabled="childrenDisabled"
 							:project-id="projectId"
 							:agent-id="agentId"
 							:hide-header="canvasMode && canvasSection === 'sub-agents'"
-							@update:config="emit('update:config', $event)"
+							@update:config="onConfigUpdate"
 						/>
 						<component
 							:is="canvasMode ? 'div' : N8nCard"
@@ -736,10 +850,10 @@ defineExpose({ onSetupTaskAction });
 							data-testid="agent-settings-card"
 						>
 							<AgentMcpPanel
-								:available-in-mcp="agentAvailableInMcp ?? false"
+								:available-in-mcp="pendingMcpAccess ?? agentAvailableInMcp ?? false"
 								:disabled="childrenDisabled"
 								data-testid="agent-mcp-panel"
-								@toggle-mcp-access="emit('toggle-mcp-access', $event)"
+								@toggle-mcp-access="onToggleMcpAccess"
 							/>
 						</component>
 						<component
@@ -751,18 +865,18 @@ defineExpose({ onSetupTaskAction });
 							<AgentTraceCollectionPanel
 								:project-id="projectId"
 								:agent-id="agentId"
-								:collect-traces="agent?.collectTraces ?? false"
+								:collect-traces="pendingCollectTraces ?? agent?.collectTraces ?? false"
 								:disabled="childrenDisabled"
-								@update:collect-traces="emit('update:collect-traces', $event)"
+								@update:collect-traces="onUpdateCollectTraces"
 							/>
 						</component>
 						<AgentAdvancedPanel
 							:immediate-updates="canvasMode"
 							v-if="showSection('settings')"
-							:config="localConfig"
+							:config="effectiveConfig"
 							:disabled="childrenDisabled"
 							:project-id="projectId"
-							@update:config="emit('update:config', $event)"
+							@update:config="onConfigUpdate"
 						/>
 					</div>
 				</AgentBuilderTabPanel>
@@ -783,6 +897,16 @@ defineExpose({ onSetupTaskAction });
 				</AgentBuilderTabPanel>
 			</div>
 		</div>
+		<template v-if="canvasMode && isCanvasDraftSection && !childrenDisabled" #footerActions>
+			<N8nButton
+				variant="solid"
+				size="medium"
+				data-testid="agent-canvas-modal-save"
+				@click="saveCanvasModal"
+			>
+				{{ i18n.baseText('generic.save') }}
+			</N8nButton>
+		</template>
 	</component>
 </template>
 
