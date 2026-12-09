@@ -154,7 +154,7 @@ export function renderBody(results, { group, runUrl }) {
 			);
 		if (result.publisher.timeSource === 'dhi-log')
 			lines.push(
-				'The signature of this digest has no Rekor entry. The publisher check used the DHI key without the transparency log, and the publish time comes from the [DHI log](https://github.com/docker-hardened-images/log). DHI controls that log, so check the digest before you merge.',
+				'The signature of this digest has no Rekor entry. The publisher check used the DHI key without the transparency log, and the publish time comes from the [DHI log](https://github.com/docker-hardened-images/log). DHI controls that log. The refresh accepts this publish time, because the DHI key verified the signature.',
 				'',
 			);
 		if (result.notPinned)
