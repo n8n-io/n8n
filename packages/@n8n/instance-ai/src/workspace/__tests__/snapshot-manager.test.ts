@@ -221,9 +221,7 @@ describe('SnapshotManager.ensureImage', () => {
 				version: '0.41.0',
 			},
 		]);
-		const manager = new SnapshotManager(undefined, NOOP_LOGGER, '1.123.1', {
-			packWorkspacePackages: true,
-		});
+		const manager = new SnapshotManager(undefined, NOOP_LOGGER, '1.123.1');
 
 		const image = await manager.ensureImage();
 		const stagingDir = image.contextList[0]?.sourcePath;

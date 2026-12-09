@@ -53,10 +53,6 @@ export interface CreateSnapshotOptions {
 	maxAgeDays?: number;
 }
 
-export interface SnapshotManagerOptions {
-	packWorkspacePackages?: boolean;
-}
-
 type DaytonaSnapshot = Awaited<ReturnType<Daytona['snapshot']['get']>>;
 
 const DAYTONA_WORKSPACE_BAKE_ROOT = '/tmp/n8n-workspace-bake';
@@ -199,7 +195,6 @@ export class SnapshotManager {
 		private readonly baseImage: string | undefined,
 		private readonly logger: Logger,
 		private readonly n8nVersion: string | undefined,
-		_options: SnapshotManagerOptions = {},
 	) {}
 
 	/** Get or prepare the image descriptor. */
