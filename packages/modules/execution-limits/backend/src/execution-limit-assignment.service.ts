@@ -254,7 +254,9 @@ export class ExecutionLimitAssignmentService {
 	): Promise<() => Promise<void>> {
 		// Most projects have no policy, so their delete does not take the settings lock. A
 		// concurrent policy write can leave an unassigned project-specific policy, and the
-		// deleted project can stay in the snapshot until the next reload.
+		// deleted project can stay in the snapshot until the next reload. The audit then has no
+		// removal row for that write. Do not lock the project row here: a policy write locks the
+		// settings row first, so the two orders can deadlock.
 		const rows = await this.assignmentRepository.findAssignmentsOfProjects([projectId], ctx);
 		if (rows.length === 0) return async () => {};
 
