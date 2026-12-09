@@ -17,8 +17,10 @@
  *
  * Usage: node base-image-rebuild.mjs --candidates <json> --state-out <json>
  *   --body <file> --text <file> [--state <json>] [--dispatch] [--skip-gate]
- * Needs docker, trivy and a login to dhi.io. Writes changed=true|false and
- * alert=true|false to $GITHUB_OUTPUT, and the plan to $GITHUB_STEP_SUMMARY.
+ * Needs docker, trivy and a login to dhi.io. Writes changed=true|false,
+ * alert=true|false and auto-merge=true|false to $GITHUB_OUTPUT, and the plan
+ * to $GITHUB_STEP_SUMMARY. A rebuilt image that skipped the 24-hour gate makes
+ * the PR not ready for auto-merge.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -52,7 +54,7 @@ import {
 	github,
 	resolveDigest,
 } from './base-image-chain-pr.mjs';
-import { removedFindings, updatePins } from './base-image-pin-pr.mjs';
+import { autoMergeOf, removedFindings, renderAutoMerge, updatePins } from './base-image-pin-pr.mjs';
 
 const BAKE_FILE = 'docker/docker-bake.hcl';
 const BUILD_WORKFLOW = 'build-base-image.yml';
@@ -288,6 +290,8 @@ export function renderBody(changes, { runUrl }) {
 	const lines = [
 		'This PR pins `n8nio/base` images that master built again to get patched packages. The rebuilt images have fewer fixable OS findings.',
 		'',
+		renderAutoMerge(autoMergeOf(changes)),
+		'',
 	];
 	for (const change of changes) {
 		lines.push(
@@ -478,7 +482,7 @@ async function main() {
 	if (process.env.GITHUB_OUTPUT) {
 		appendFileSync(
 			process.env.GITHUB_OUTPUT,
-			`changed=${changes.length > 0}\nalert=${events.length > 0}\n`,
+			`changed=${changes.length > 0}\nalert=${events.length > 0}\nauto-merge=${autoMergeOf(changes).ready}\n`,
 		);
 	}
 }

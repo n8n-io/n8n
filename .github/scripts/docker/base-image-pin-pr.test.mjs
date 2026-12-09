@@ -1,7 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+	autoMergeOf,
 	removedFindings,
+	renderAutoMerge,
 	renderBody,
 	selectGroup,
 	titleOf,
@@ -39,6 +41,38 @@ const platform = (name, removed, addedPackages = []) => ({
 	added: [],
 	addedPackages,
 	remaining: [],
+});
+
+describe('autoMergeOf', () => {
+	const pin = (extra = {}) => ({
+		...ready('DHI_REF', true, [platform('linux/amd64', [])]),
+		...extra,
+	});
+
+	it('makes a PR ready when no pin needs a review', () => {
+		assert.deepEqual(autoMergeOf([pin(), pin()]), { ready: true, reasons: [] });
+	});
+
+	it('makes a PR not ready when one pin needs a review, and gives each reason once', () => {
+		const decision = autoMergeOf([pin({ gateSkipped: true }), pin({ gateSkipped: true }), pin()]);
+		assert.deepEqual(decision, {
+			ready: false,
+			reasons: ['a manual run skipped the 24-hour gate'],
+		});
+	});
+
+	it('makes a PR without pins not ready', () => {
+		assert.equal(autoMergeOf([]).ready, false);
+	});
+});
+
+describe('renderAutoMerge', () => {
+	it('tells the reasons of a PR that is not ready', () => {
+		assert.equal(
+			renderAutoMerge({ ready: false, reasons: ['a', 'b'] }),
+			'**Ready for auto-merge: no.** A person must review this PR before the merge. Reasons: a; b.',
+		);
+	});
 });
 
 describe('selectGroup', () => {
@@ -142,7 +176,7 @@ describe('renderBody', () => {
 		assert.match(body, /`sha256:aaaaaaaaaaaa…` → `python:3\.13\.18-slim-trixie@sha256:b{64}`/);
 		assert.match(body, /\| CVE-1 \| HIGH \| apt \| 1\.0 \| 1\.1 \| linux\/amd64 \|/);
 		assert.match(body, /\(\[run\]\(https:\/\/github\.com\/n8n-io\/n8n\/actions\/runs\/1\)\)/);
-		assert.doesNotMatch(body, /no auto-merge/);
+		assert.match(body, /\*\*Ready for auto-merge: yes\.\*\*/);
 	});
 
 	it('explains the review PR and lists the new packages', () => {
@@ -150,7 +184,10 @@ describe('renderBody', () => {
 			platform('linux/amd64', [finding('CVE-1', 'libc6')], ['tzdata-legacy']),
 		]);
 		const body = renderBody([result], { group: 'review', runUrl });
-		assert.match(body, /has no auto-merge/);
+		assert.match(
+			body,
+			/\*\*Ready for auto-merge: no\.\*\* A person must review this PR before the merge\. Reasons: a pin adds packages to the image\./,
+		);
 		assert.match(body, /New packages: `tzdata-legacy`\./);
 		assert.doesNotMatch(body, /less than 24 hours old/);
 	});
@@ -192,7 +229,7 @@ describe('renderBody', () => {
 		const body = renderBody([result], { group: 'review', runUrl });
 		assert.match(body, /has no Rekor entry/);
 		assert.match(body, /\[DHI log\]\(https:\/\/github\.com\/docker-hardened-images\/log\)/);
-		assert.match(body, /its publish time comes from the DHI log/);
+		assert.match(body, /Reasons: a publish time comes from the DHI log\./);
 	});
 
 	it('names the newest digest that failed the publisher check', () => {
@@ -245,7 +282,7 @@ describe('renderBody', () => {
 		const body = renderBody(pins, { group: 'node', runUrl });
 		assert.match(body, /This PR updates Node from `26\.13\.0` to `26\.13\.1`/);
 		assert.match(body, /security release/);
-		assert.match(body, /This PR has no auto-merge/);
+		assert.match(body, /\*\*Ready for auto-merge: yes\.\*\*/);
 		assert.match(body, /\| CVE-1 \| HIGH \| libssl3 \|/);
 		assert.match(body, /\| CVE-2 \| HIGH \| libc6 \|/);
 		assert.match(

@@ -274,12 +274,27 @@ export function classifyNoFix(result, moving) {
 export const GATE_MS = 24 * 60 * 60 * 1000;
 
 /**
+ * Why a person must review a ready digest or rebuilt image before the merge.
+ * CI builds and tests the images, but it does not check these facts. Empty
+ * when the digest can auto-merge.
+ */
+export function reviewReasons({ platforms = [], gateSkipped = false, publisher }) {
+	const reasons = [];
+	if (platforms.some((platform) => (platform.addedPackages ?? []).length > 0))
+		reasons.push('a pin adds packages to the image');
+	if (gateSkipped) reasons.push('a manual run skipped the 24-hour gate');
+	// A publish time from the DHI log is weaker than Rekor: DHI controls that log.
+	if (publisher?.timeSource === 'dhi-log') reasons.push('a publish time comes from the DHI log');
+	return reasons;
+}
+
+/**
  * Applies the publisher check, the 24-hour gate and the package-set rule to a
  * candidate. A digest is ready when its publisher is verified and it is at
- * least 24 hours old. A manual run skips the gate. A digest that adds a
- * package, that skipped the gate, or whose publish time comes from the DHI log
- * is ready without auto-merge, so that a person reviews it. `group` names its PR: `daily`, `review`, or `node` for a
- * Node patch, which a person reviews.
+ * least 24 hours old. A manual run skips the gate. A digest with a reason in
+ * reviewReasons is ready without auto-merge, so that a person reviews it.
+ * `group` names its PR: `daily`, `review`, or `node` for a Node patch. The Node
+ * PR can auto-merge when none of its pins has a reason.
  */
 export function applyGate(candidate, publisher, { now, skipGate }) {
 	const checked = { ...candidate, publisher };
@@ -288,10 +303,8 @@ export function applyGate(candidate, publisher, { now, skipGate }) {
 	if (gated && !skipGate) {
 		return { ...checked, status: publisher.publishedAt ? 'in-24h-gate' : 'no-publish-time' };
 	}
-	const addsPackage = candidate.platforms.some((platform) => platform.addedPackages.length > 0);
-	// A publish time from the DHI log is weaker than Rekor, so a person reviews it.
-	const weakTime = publisher.timeSource === 'dhi-log';
-	const autoMerge = !addsPackage && !gated && !weakTime && !candidate.nodePatch;
+	const autoMerge =
+		reviewReasons({ platforms: candidate.platforms, gateSkipped: gated, publisher }).length === 0;
 	const group = candidate.nodePatch ? 'node' : autoMerge ? 'daily' : 'review';
 	return { ...checked, status: 'ready', autoMerge, group, gateSkipped: gated };
 }
