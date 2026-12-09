@@ -942,12 +942,7 @@ const handleEditResolver = async () => {
 };
 
 const credentialResolverItems = computed(() => {
-	const items: Array<{
-		value: string;
-		label: string;
-		icon?: 'plus';
-		onSelect?: (event: Event) => void;
-	}> = credentialResolvers.value.map((resolver) => ({
+	const items: Array<ComboboxOptionBase<string>> = credentialResolvers.value.map((resolver) => ({
 		value: resolver.id,
 		label: resolver.name,
 	}));
@@ -956,7 +951,7 @@ const credentialResolverItems = computed(() => {
 		items.push({
 			value: CREATE_CREDENTIAL_RESOLVER,
 			label: i18n.baseText('workflowSettings.credentialResolver.createNew'),
-			icon: 'plus',
+			icon: { type: 'icon', value: 'plus' },
 			onSelect: (event: Event) => {
 				event.preventDefault();
 				void handleCreateNewResolver();
