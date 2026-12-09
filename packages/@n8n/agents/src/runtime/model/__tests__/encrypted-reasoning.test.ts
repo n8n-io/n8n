@@ -1,10 +1,11 @@
-import { APICallError, type ModelMessage } from 'ai';
+import { APICallError } from 'ai';
 
+import type { AgentDbMessage } from '../../../types/sdk/message';
 import {
 	isEncryptedReasoningRejected,
 	stripEncryptedReasoning,
+	withoutAnthropicSignatures,
 	withoutEncryptedReasoning,
-	withoutSignedReasoningBefore,
 } from '../encrypted-reasoning';
 
 const apiError = (code: string, message = 'Bad request') =>
@@ -22,20 +23,38 @@ const signedReasoning = {
 	providerOptions: { anthropic: { signature: 'sig' } },
 };
 
-describe('withoutSignedReasoningBefore', () => {
-	it('drops signed Anthropic reasoning only before the end index', () => {
-		const messages: ModelMessage[] = [
-			{ role: 'assistant', content: [signedReasoning, { type: 'text', text: 'old' }] },
-			{ role: 'assistant', content: [signedReasoning] },
-			{ role: 'user', content: 'now' },
-			{ role: 'assistant', content: [signedReasoning, { type: 'text', text: 'current' }] },
-		];
-		const result = withoutSignedReasoningBefore(messages, 2);
-		expect(result).toEqual([
-			{ role: 'assistant', content: [{ type: 'text', text: 'old' }] },
-			{ role: 'user', content: 'now' },
-			messages[3],
-		]);
+describe('withoutAnthropicSignatures', () => {
+	const stored = (providerOptions: Record<string, Record<string, string>>): AgentDbMessage => ({
+		id: 'a1',
+		createdAt: new Date(),
+		role: 'assistant',
+		content: [
+			{
+				type: 'reasoning',
+				text: 'thinking',
+				providerMetadata: { anthropic: { signature: 'sig' } },
+				providerOptions,
+			},
+		],
+	});
+
+	it('returns a copy without the Anthropic signature and leaves the stored message alone', () => {
+		const message = stored({ anthropic: { signature: 'sig' } });
+		const result = withoutAnthropicSignatures(message);
+		expect(JSON.stringify(result)).not.toContain('"sig"');
+		expect(JSON.stringify(message)).toContain('"sig"');
+	});
+
+	it('keeps other providers replay data and messages without a signature', () => {
+		const openai = stored({ openai: { reasoningEncryptedContent: 'enc' } });
+		expect(JSON.stringify(withoutAnthropicSignatures(openai))).toContain('enc');
+		const plain: AgentDbMessage = {
+			id: 'u1',
+			createdAt: new Date(),
+			role: 'user',
+			content: [{ type: 'text', text: 'hi' }],
+		};
+		expect(withoutAnthropicSignatures(plain)).toBe(plain);
 	});
 });
 

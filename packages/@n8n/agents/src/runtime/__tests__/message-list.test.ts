@@ -668,6 +668,73 @@ describe('AgentMessageList — observation masking', () => {
 		expect(masked).toContain('sig-m4');
 	});
 
+	it('keeps the signatures of the running tool loop when a synthetic user message sits inside it', () => {
+		const signedStep = (id: string, createdAt: Date, toolCallId: string): AgentDbMessage => ({
+			id,
+			createdAt,
+			role: 'assistant',
+			content: [
+				{
+					type: 'reasoning',
+					text: 'thinking',
+					providerMetadata: { anthropic: { signature: `sig-${id}` } },
+				},
+				{
+					type: 'tool-call',
+					toolCallId,
+					toolName: 'lookup',
+					input: {},
+					state: 'resolved',
+					output: 'ok',
+				},
+			],
+		});
+		const list = new AgentMessageList();
+		list.addHistory([
+			dbMsgWithId('m1', 'observed question', at(1)),
+			{
+				id: 'm2',
+				createdAt: at(2),
+				role: 'assistant',
+				content: [
+					{
+						type: 'reasoning',
+						text: 'thinking',
+						providerMetadata: { anthropic: { signature: 'sig-m2' } },
+					},
+					{ type: 'text', text: 'earlier run answer' },
+				],
+			},
+		]);
+		list.addInput([
+			{
+				id: 'm3',
+				createdAt: at(3),
+				role: 'user',
+				content: [{ type: 'text', text: 'real request' }],
+			},
+		]);
+		list.addResponse([signedStep('m4', at(4), 'call-1')]);
+		// A cue the runtime inserts between two tool steps: not a turn boundary.
+		list.addInput([
+			{
+				id: 'm5',
+				createdAt: at(5),
+				role: 'user',
+				content: [{ type: 'text', text: 'injected context cue' }],
+			},
+		]);
+		list.addResponse([signedStep('m6', at(6), 'call-2')]);
+		list.maskObservedMessages({ lastObservedAt: at(1), lastObservedMessageId: 'm1' });
+
+		const prompt = JSON.stringify(
+			list.forLlm('base', undefined, undefined, true, 'anthropic').messages,
+		);
+		expect(prompt).not.toContain('sig-m2');
+		expect(prompt).toContain('sig-m4');
+		expect(prompt).toContain('sig-m6');
+	});
+
 	it('drops every signature when the masked window holds no user message', () => {
 		const list = new AgentMessageList();
 		list.addHistory([

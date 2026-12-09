@@ -15,7 +15,7 @@ import type { ReasoningReplayScope } from '../../types/sdk/provider';
 import type { JSONValue } from '../../types/utils/json';
 import { stringifyError } from '../loop/runtime-helpers';
 import { compareKeyset } from '../memory/memory-store';
-import { withoutSignedReasoningBefore } from './encrypted-reasoning';
+import { withoutAnthropicSignatures } from './encrypted-reasoning';
 import { stripOrphanedToolMessages } from '../memory/strip-orphaned-tool-messages';
 
 export type { SerializedMessageList };
@@ -398,22 +398,24 @@ export class AgentMessageList {
 		providerId?: string,
 		replayReasoning?: ReasoningReplayScope,
 	): LlmContext {
-		let messages = toAiMessages(
-			filterLlmMessages(stripOrphanedToolMessages(this.llmVisibleMessages())),
+		let visible = this.llmVisibleMessages();
+		if (this.observationMaskBoundary) {
+			// Anthropic binds signed thinking to the content before it. Masking
+			// removed that content, so messages from earlier runs cannot replay
+			// their signatures. This run's own messages (its input and responses,
+			// whatever synthetic user messages sit between its tool steps) keep
+			// theirs: interleaved thinking needs them.
+			visible = visible.map((message) =>
+				this.inputSet.has(message) || this.responseSet.has(message)
+					? message
+					: withoutAnthropicSignatures(message),
+			);
+		}
+		const messages = toAiMessages(
+			filterLlmMessages(stripOrphanedToolMessages(visible)),
 			providerId,
 			replayReasoning,
 		);
-		if (this.observationMaskBoundary) {
-			// Anthropic binds signed thinking to the content before it. Masking
-			// removed that content, so earlier turns cannot replay their signatures.
-			// The current turn (after the last user message) keeps its own. Without
-			// a user message the whole window is history, whose prefix is gone.
-			const lastUserIndex = messages.map((message) => message.role).lastIndexOf('user');
-			messages = withoutSignedReasoningBefore(
-				messages,
-				lastUserIndex === -1 ? messages.length : lastUserIndex,
-			);
-		}
 		// A masked window may be empty or start mid-exchange; anchor it with a
 		// synthetic user message so the model call stays valid.
 		if (this.observationMaskBoundary && messages[0]?.role !== 'user') {

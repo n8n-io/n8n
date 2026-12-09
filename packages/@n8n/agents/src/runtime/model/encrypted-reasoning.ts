@@ -61,10 +61,12 @@ function hasEncryptedReasoning(
 
 function withoutReplayKeys<T extends Record<string, unknown>>(
 	options: T | undefined,
+	onlyProvider?: string,
 ): T | undefined {
 	if (!options) return options;
 	const result: Record<string, unknown> = { ...options };
 	for (const [provider, keys] of replayKeysByProvider()) {
+		if (onlyProvider !== undefined && provider !== onlyProvider) continue;
 		const namespace = options[provider];
 		if (!isRecord(namespace)) continue;
 		result[provider] = Object.fromEntries(
@@ -103,24 +105,29 @@ export function stripEncryptedReasoning(messages: readonly AgentDbMessage[]): Ag
 }
 
 /**
- * Drop Anthropic signed thinking from the assistant messages before `endIndex`.
- * Anthropic binds a signature to the content before it, so once memory masking
- * has removed that content the block can only be rejected.
+ * A copy of the message without the Anthropic signature data on its reasoning
+ * blocks, so the next request does not replay them. Anthropic binds a signature
+ * to the content before it; once memory masking has removed that content the
+ * block can only be rejected. The stored message is not changed.
  */
-export function withoutSignedReasoningBefore(
-	messages: ModelMessage[],
-	endIndex: number,
-): ModelMessage[] {
-	return messages.flatMap((message, index) => {
-		if (index >= endIndex || message.role !== 'assistant' || typeof message.content === 'string')
-			return [message];
-		const content = message.content.filter(
-			(part) =>
-				part.type !== 'reasoning' || !hasEncryptedReasoning(part.providerOptions, 'anthropic'),
-		);
-		if (content.length === message.content.length) return [message];
-		return content.length > 0 ? [{ ...message, content }] : [];
+export function withoutAnthropicSignatures(message: AgentDbMessage): AgentDbMessage {
+	if (!isLlmMessage(message) || message.role !== 'assistant') return message;
+	let changed = false;
+	const content = message.content.map((block) => {
+		if (
+			block.type !== 'reasoning' ||
+			(!hasEncryptedReasoning(block.providerMetadata, 'anthropic') &&
+				!hasEncryptedReasoning(block.providerOptions, 'anthropic'))
+		)
+			return block;
+		changed = true;
+		return {
+			...block,
+			providerMetadata: withoutReplayKeys(block.providerMetadata, 'anthropic'),
+			providerOptions: withoutReplayKeys(block.providerOptions, 'anthropic'),
+		};
 	});
+	return changed ? { ...message, content } : message;
 }
 
 /** Drop the reasoning parts that replay signed or encrypted content from a prepared request. */
