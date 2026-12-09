@@ -20,7 +20,6 @@ import {
 import type { ContextMenuNode, DropdownMenuItemProps, PathItem } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
-import { useSettingsStore } from '@n8n/stores/settings.store';
 import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
@@ -36,6 +35,7 @@ import { useCollectionsStore } from '@/features/settings/context/collections.sto
 import CollectionModal from '@/features/settings/context/components/CollectionModal.vue';
 import DeleteCollectionDialog from '@/features/settings/context/components/DeleteCollectionDialog.vue';
 import { useCollectionPermissions } from '@/features/settings/context/composables/useCollectionPermissions';
+import { useKnowledgeUploadChecks } from '@/features/shared/knowledge/useKnowledgeUploadChecks';
 
 const COLLECTIONS_CRUMB = 'collections';
 
@@ -51,7 +51,7 @@ const router = useRouter();
 const toast = useToast();
 const collectionsStore = useCollectionsStore();
 const projectsStore = useProjectsStore();
-const settingsStore = useSettingsStore();
+const { checkUpload } = useKnowledgeUploadChecks();
 const documentTitle = useDocumentTitle();
 const { canChange } = useCollectionPermissions();
 
@@ -123,8 +123,8 @@ const breadcrumbItems = computed<PathItem[]>(() => [
 const fileMenuItems = computed<ContextMenuNode[]>(() => [
 	{
 		type: 'item',
-		id: 'remove',
-		label: i18n.baseText('settings.context.collections.files.remove'),
+		id: 'delete',
+		label: i18n.baseText('settings.context.collections.files.delete'),
 		icon: { type: 'icon', value: 'trash-2' },
 		variant: 'destructive',
 	},
@@ -288,24 +288,20 @@ async function onFilesSelected(event: Event) {
 		return;
 	}
 
-	// The server sees one file for each request, so it cannot check the count of the selection.
-	const maxFiles = settingsStore.moduleSettings.knowledge?.limits.maxFilesPerUpload;
-	if (maxFiles !== undefined && selectedFiles.length > maxFiles) {
-		toast.showError(
-			new Error(
-				i18n.baseText('agents.builder.files.uploadTooManyFiles.message', {
-					interpolate: { max: String(maxFiles) },
-				}),
-			),
-			i18n.baseText('agents.builder.files.uploadTooManyFiles.title'),
-		);
+	const existingSizeBytes = files.value.reduce((total, file) => total + file.fileSizeBytes, 0);
+	// The server sees one file for each request, so only this check limits the count of the selection.
+	const { accepted, rejection } = checkUpload(selectedFiles, existingSizeBytes, {
+		title: 'settings.context.collections.files.uploadTotalTooLarge.title',
+		message: 'settings.context.collections.files.uploadTotalTooLarge.message',
+	});
+	if (rejection || accepted.length === 0) {
 		return;
 	}
 
 	const { projectId, collectionId } = props;
 	uploading.value = true;
 	// One request for each file: the server rejects the whole batch when one file fails.
-	for (const file of selectedFiles) {
+	for (const file of accepted) {
 		try {
 			const uploaded = await collectionsStore.uploadCollectionFiles(projectId, collectionId, [
 				file,
@@ -325,7 +321,7 @@ async function onFilesSelected(event: Event) {
 	uploading.value = false;
 }
 
-async function removeFile(fileId: string) {
+async function deleteFile(fileId: string) {
 	try {
 		const { projectId, collectionId } = props;
 		await collectionsStore.deleteCollectionFile(projectId, collectionId, fileId);
@@ -447,7 +443,7 @@ async function removeFile(fileId: string) {
 							:key="file.id"
 							:items="fileMenuItems"
 							:disabled="!canEdit"
-							@select="removeFile(file.id)"
+							@select="deleteFile(file.id)"
 						>
 							<template #trigger>
 								<AgentChipButton
