@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { nextTick, ref } from 'vue';
+import { N8nDropdownMenu } from '@n8n/design-system';
 import AgentVisualization from '../components/AgentVisualization.vue';
 import { buildAgentVisualization } from '../components/agentVisualization';
 import type { AgentVisualizationNode } from '../components/AgentVisualization.types';
@@ -15,6 +16,7 @@ vi.mock('@vueuse/core', async (importOriginal) => ({
 	useElementSize: () => ({ width: ref(1000), height: ref(700) }),
 	useRafFn: (callback: typeof frame) => {
 		frame = callback;
+		return { pause: vi.fn(), resume: vi.fn() };
 	},
 }));
 const root: AgentVisualizationNode = {
@@ -655,6 +657,35 @@ describe('AgentVisualization', () => {
 		expect(wrapper.find('[data-testid="agent-visualization-add"]').exists()).toBe(false);
 		wrapper.unmount();
 	});
+	it('triggers single-action add nodes directly without a dropdown and keeps menus for multiple actions', async () => {
+		const wrapper = render();
+		await wrapper.setProps({
+			canEdit: true,
+			root: {
+				...root,
+				addActions: [
+					{ id: 'tools', label: 'Tools' },
+					{ id: 'memory', label: 'Memory' },
+				],
+				children: [
+					{
+						id: 'invocation',
+						label: 'Start agent',
+						icon: 'messages-square',
+						addActions: [{ id: 'invocation', label: 'Add a channel or schedule' }],
+					},
+				],
+			},
+		});
+		const rootAdd = wrapper.get('[data-node-key="agent/__add__"]');
+		expect(rootAdd.findComponent(N8nDropdownMenu).exists()).toBe(true);
+		await wrapper.get('[data-testid="agent-visualization-node-invocation"]').trigger('click');
+		const triggerAdd = wrapper.get('[data-node-key="agent/invocation/__add__"]');
+		expect(triggerAdd.findComponent(N8nDropdownMenu).exists()).toBe(false);
+		await triggerAdd.get('[data-testid="agent-visualization-add"]').trigger('click');
+		expect(wrapper.emitted('add')).toEqual([['invocation']]);
+		wrapper.unmount();
+	});
 });
 describe('buildAgentVisualization', () => {
 	it('uses the pill icon sources for node tools, registry MCP servers, and channels', () => {
@@ -1038,5 +1069,51 @@ describe('buildAgentVisualization', () => {
 				.exists(),
 		).toBe(false);
 		wrapper.unmount();
+	});
+
+	it('shows the bottom building bar instead of the hub ring and disables canvas editing while building', async () => {
+		const wrapper = mount(AgentVisualization, {
+			props: {
+				root: {
+					...root,
+					addActions: [{ id: 'memory', label: 'Memory' }],
+				},
+				canEdit: true,
+				isBuilding: true,
+			},
+			global: { stubs: { AgentPersonalisationIcon: true } },
+		});
+		expect(
+			wrapper.get('[data-testid="agent-visualization-hub"]').find('[role="status"]').exists(),
+		).toBe(false);
+		expect(wrapper.find('[data-test-id="instance-ai-agent-building-indicator"]').exists()).toBe(
+			true,
+		);
+		expect(wrapper.find('[data-testid="agent-visualization-add"]').exists()).toBe(false);
+		expect(
+			wrapper.get('[data-testid="agent-visualization-model"]').attributes('disabled'),
+		).toBeDefined();
+		await wrapper.get('[data-testid="agent-visualization-node-instructions"]').trigger('click');
+		expect(wrapper.emitted('edit')).toBeUndefined();
+		wrapper.unmount();
+	});
+
+	it('disables scene transform transition while the viewport resizes and restores it after', async () => {
+		vi.useFakeTimers();
+		try {
+			const wrapper = render();
+			const host = wrapper.get('[data-testid="agent-visualization"]');
+			expect(host.classes()).not.toContain('resizing');
+			const vm = wrapper.vm as unknown as { width: number };
+			vm.width = 1400;
+			await nextTick();
+			expect(host.classes()).toContain('resizing');
+			vi.advanceTimersByTime(150);
+			await nextTick();
+			expect(host.classes()).not.toContain('resizing');
+			wrapper.unmount();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });

@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useId, useTemplateRef, watch } from 'vue';
+import {
+	computed,
+	nextTick,
+	onBeforeUnmount,
+	onMounted,
+	ref,
+	useId,
+	useTemplateRef,
+	watch,
+} from 'vue';
 import {
 	useDocumentVisibility,
 	useElementSize,
@@ -125,7 +134,7 @@ const layout = computed(() =>
 	layoutAgentVisualization(
 		props.root,
 		expanded.value,
-		props.canEdit === true,
+		props.canEdit === true && !props.isBuilding,
 		i18n.baseText('agents.builder.visualization.addComponent'),
 		nodeSizes.value,
 	),
@@ -172,13 +181,28 @@ function framedCamera(minimumScale: number) {
 }
 // Keep automatic framing readable. Users can explicitly fit a large graph or zoom further out.
 const camera = computed(() => manualCamera.value ?? framedCamera(0.55));
-watch([width, height], ([nextWidth, nextHeight], [previousWidth, previousHeight]) => {
-	if (!manualCamera.value || !previousWidth || !previousHeight) return;
-	manualCamera.value = {
-		...manualCamera.value,
-		x: manualCamera.value.x + (nextWidth - previousWidth) / 2,
-		y: manualCamera.value.y + (nextHeight - previousHeight) / 2,
-	};
+const viewportResizing = ref(false);
+let viewportResizeTimer: ReturnType<typeof setTimeout> | undefined;
+watch(
+	[width, height],
+	([nextWidth, nextHeight], [previousWidth, previousHeight]) => {
+		if (nextWidth === previousWidth && nextHeight === previousHeight) return;
+		viewportResizing.value = true;
+		clearTimeout(viewportResizeTimer);
+		viewportResizeTimer = setTimeout(() => {
+			viewportResizing.value = false;
+		}, 150);
+		if (!manualCamera.value || !previousWidth || !previousHeight) return;
+		manualCamera.value = {
+			...manualCamera.value,
+			x: manualCamera.value.x + (nextWidth - previousWidth) / 2,
+			y: manualCamera.value.y + (nextHeight - previousHeight) / 2,
+		};
+	},
+	{ flush: 'sync' },
+);
+onBeforeUnmount(() => {
+	clearTimeout(viewportResizeTimer);
 });
 function fitView() {
 	manualCamera.value = framedCamera(0.15);
@@ -562,7 +586,9 @@ const connections = computed(() => {
 	});
 });
 function isExpandable(node: AgentVisualizationNode) {
-	return Boolean(node.children?.length || (props.canEdit && node.addActions?.length));
+	return Boolean(
+		node.children?.length || (props.canEdit && !props.isBuilding && node.addActions?.length),
+	);
 }
 function open(key: string, node: AgentVisualizationNode) {
 	if (closing.value[key]) return;
@@ -577,7 +603,7 @@ function open(key: string, node: AgentVisualizationNode) {
 			for (const child of next) if (child.startsWith(`${key}/`)) next.delete(child);
 		} else next.add(key);
 		expanded.value = next;
-	} else if (node.editSection) emit('edit', node.editSection);
+	} else if (node.editSection && !props.isBuilding) emit('edit', node.editSection);
 }
 async function back() {
 	const key = [...expanded.value].at(-1);
@@ -644,7 +670,11 @@ watch(
 		tabindex="-1"
 		:class="[
 			$style.visualization,
-			{ [$style.motionPaused]: isPaused, [$style.manualView]: Boolean(manualCamera) },
+			{
+				[$style.motionPaused]: isPaused,
+				[$style.manualView]: Boolean(manualCamera),
+				[$style.resizing]: viewportResizing,
+			},
 		]"
 		data-testid="agent-visualization"
 		:aria-label="i18n.baseText('agents.builder.visualization.title')"
@@ -751,8 +781,24 @@ watch(
 							@focusin="focusedKey = key"
 							@focusout="onFocusOut"
 						>
+							<N8nTooltip
+								v-if="add && node.addActions?.length === 1"
+								:content="node.addActions[0].label"
+							>
+								<button
+									type="button"
+									:class="$style.nodeButton"
+									:aria-label="node.addActions[0].label"
+									aria-haspopup="dialog"
+									data-testid="agent-visualization-add"
+									data-attr="agent-visualization-add"
+									@click="emit('add', node.addActions[0].id)"
+								>
+									<N8nIcon icon="plus" :size="24" />
+								</button>
+							</N8nTooltip>
 							<N8nDropdownMenu
-								v-if="add"
+								v-else-if="add"
 								:items="
 									(node.addActions ?? []).map((action) => ({ id: action.id, label: action.label }))
 								"
@@ -823,15 +869,9 @@ watch(
 							data-testid="agent-visualization-hub"
 						>
 							<AgentBuildingIndicator
-								v-if="isRunning || isBuilding"
+								v-if="isRunning"
 								variant="ring"
-								:label="
-									i18n.baseText(
-										isRunning
-											? 'agents.builder.visualization.running'
-											: 'instanceAi.agentPreview.building',
-									)
-								"
+								:label="i18n.baseText('agents.builder.visualization.running')"
 								:class="$style.runRing"
 							/>
 							<N8nTooltip v-if="issuesFor(center).length" :content="issuesFor(center).join(' · ')"
@@ -901,10 +941,11 @@ watch(
 				variant="outline"
 				size="small"
 				icon="brain"
+				:disabled="isBuilding"
 				:class="$style.modelButton"
 				:label="root.description || i18n.baseText('agents.builder.visualization.chooseModel')"
 				data-testid="agent-visualization-model"
-				@click="emit('edit', 'model')"
+				@click="!isBuilding && emit('edit', 'model')"
 			/>
 			<AgentTestButton
 				v-if="!hideTestButton"
@@ -917,6 +958,7 @@ watch(
 				@close-preview="emit('close-preview')"
 			/>
 		</div>
+		<AgentBuildingIndicator v-if="isBuilding" />
 	</section>
 </template>
 
@@ -961,7 +1003,8 @@ watch(
 .panning {
 	cursor: grabbing;
 }
-.manualView .scene {
+.manualView .scene,
+.resizing .scene {
 	transition: none;
 }
 .navigationControls {

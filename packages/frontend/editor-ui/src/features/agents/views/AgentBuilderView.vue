@@ -405,6 +405,7 @@ const previewDockWidth = computed({
 	},
 });
 const isPreviewDockResizing = ref(false);
+const isAiPanelResizing = ref(false);
 const builderHost = useTemplateRef<HTMLElement>('builderHost');
 const { width: builderHostWidth } = useElementSize(
 	computed(() => builderHost.value?.parentElement),
@@ -3699,6 +3700,14 @@ const visualizationChannelOpen = ref(false);
 watch([projectId, agentId, isVisualizing], () => {
 	visualizationChannelOpen.value = false;
 });
+watch(
+	() => embeddedAiWorking.value || embeddedAiBuilding.value,
+	(building) => {
+		if (!building || !isVisualizing.value) return;
+		visualizationSection.value = undefined;
+		visualizationChannelOpen.value = false;
+	},
+);
 
 function onVisualizationChannelConnected(type: string) {
 	caps.onTriggerAdded({
@@ -3714,6 +3723,7 @@ function onVisualizationChannelDisconnected(type: string) {
 }
 
 function onVisualizationEdit(section: string) {
+	if (embeddedAiWorking.value || embeddedAiBuilding.value) return;
 	if (
 		[
 			'model',
@@ -3722,13 +3732,17 @@ function onVisualizationEdit(section: string) {
 			'provider-tools',
 			'memory',
 			'knowledge',
-			'invocation',
 			'sub-agents',
 			'guardrails',
 			'approvals',
 		].includes(section)
 	) {
 		visualizationSection.value = section;
+		return;
+	}
+	if (section === 'invocation') {
+		visualizationChannelView.value = 'list';
+		visualizationChannelOpen.value = true;
 		return;
 	}
 	if (section.startsWith('channel:')) {
@@ -3822,7 +3836,13 @@ function onVisualizationEdit(section: string) {
 	}
 }
 async function onVisualizationAdd(section: string) {
-	if (!effectiveCanEditAgent.value || isEditingLocked.value) return;
+	if (
+		!effectiveCanEditAgent.value ||
+		isEditingLocked.value ||
+		embeddedAiWorking.value ||
+		embeddedAiBuilding.value
+	)
+		return;
 	if (section === 'memory') {
 		onConfigFieldUpdate({
 			memory: { ...localConfig.value?.memory, enabled: true, storage: 'n8n' },
@@ -3963,7 +3983,10 @@ useKeybindings({
 		/>
 		<div
 			v-if="canvasBuilder"
-			:class="$style.workspaceNavigation"
+			:class="[
+				$style.workspaceNavigation,
+				{ [$style.noTransition]: isAiPanelResizing || isPreviewDockResizing },
+			]"
 			:style="{
 				left:
 					visualizationChatVisible && !compactLayout ? `${visualizationChatWidth}px` : undefined,
@@ -3996,7 +4019,7 @@ useKeybindings({
 				(!agentCollaborationStore.shouldBeReadOnly || canvasBuilder) &&
 				!isAgentArchived
 			"
-			:class="$style.aiToggleBar"
+			:class="[$style.aiToggleBar, { [$style.aiToggleBarCanvas]: isVisualizing }]"
 		>
 			<KeyboardShortcutTooltip
 				:label="
@@ -4063,7 +4086,10 @@ useKeybindings({
 			</N8nCanvasPill>
 		</div>
 		<AgentVisualization
-			:class="$style.visualization"
+			:class="[
+				$style.visualization,
+				{ [$style.noTransition]: isAiPanelResizing || isPreviewDockResizing },
+			]"
 			v-if="isVisualizing && visualizationRoot && !showBuilderLoading"
 			:root="visualizationRoot"
 			:can-edit="effectiveCanEditAgent && !isEditingLocked"
@@ -4106,7 +4132,7 @@ useKeybindings({
 					[$style.chatFirst]: wideChat || inlineTestChat,
 					[$style.compactChatLayout]: compactChatLayout,
 					[$style.aiPanelOpen]: showAiPanel,
-					[$style.previewResizing]: isPreviewDockResizing,
+					[$style.previewResizing]: isPreviewDockResizing || isAiPanelResizing,
 				},
 			]"
 			:style="{
@@ -4120,8 +4146,19 @@ useKeybindings({
 		>
 			<aside
 				v-if="showAiPanel || (canvasBuilder && instanceAiReady)"
-				v-show="showAiPanel && (isVisualizing || !(compactChatLayout && showConfiguration))"
-				:class="[$style.aiDock, { [$style.testModeActive]: inlineTestChat && isPreviewDockOpen }]"
+				v-show="
+					canvasBuilder ||
+					(showAiPanel && (isVisualizing || !(compactChatLayout && showConfiguration)))
+				"
+				:class="[
+					$style.aiDock,
+					{
+						[$style.aiDockClosed]: canvasBuilder && !showAiPanel,
+						[$style.testModeActive]: inlineTestChat && isPreviewDockOpen,
+					},
+				]"
+				:aria-hidden="canvasBuilder && !showAiPanel ? 'true' : undefined"
+				:inert="canvasBuilder && !showAiPanel"
 				data-testid="agent-ai-dock"
 			>
 				<N8nResizeWrapper
@@ -4132,7 +4169,9 @@ useKeybindings({
 					:max-width="chatPanelLayout.maxWidth"
 					:default-width="chatPanelLayout.defaultWidth"
 					:supported-directions="['right']"
+					@resizestart="isAiPanelResizing = true"
 					@resize="onAiPanelResize"
+					@resizeend="isAiPanelResizing = false"
 				>
 					<InstanceAiChatPanel
 						ref="aiPanelRef"
@@ -4171,7 +4210,7 @@ useKeybindings({
 						<template v-if="inlineTestChat" #composer-footer>
 							<AgentBuilderChatDisclaimer />
 						</template>
-						<template v-if="inlineTestChat" #composer-header>
+						<template v-if="inlineTestChat" #composer-footer-start>
 							<AgentBuilderChatMode
 								:model-value="chatMode"
 								:disabled="chatModeBusy"
@@ -4189,7 +4228,7 @@ useKeybindings({
 				</N8nResizeWrapper>
 			</aside>
 			<div
-				v-if="embeddedAiBuilding"
+				v-if="embeddedAiBuilding && !isVisualizing"
 				:class="$style.activityArea"
 				:style="{
 					left: showAiPanel ? `${renderedSidePanelWidths.ai}px` : undefined,
@@ -4344,8 +4383,14 @@ useKeybindings({
 					:ensure-agent-persisted="ensureAgentPersisted"
 					:saved-description="localConfig?.description ?? ''"
 					:save-description="saveN8nChatDescription"
+					trigger-tabs
+					:is-runnable="isBuilt"
+					:validation-issues="configValidation?.issues ?? []"
+					:preview-disabled-reason="previewDisabledReason"
 					@channel-connected="onVisualizationChannelConnected"
 					@channel-disconnected="onVisualizationChannelDisconnected"
+					@tasks-changed="() => onConfigUpdated()"
+					@preview-task="onPreviewTask"
 					@agent-changed="refreshAgentAfterIntegrationChange"
 				/>
 
@@ -4375,7 +4420,10 @@ useKeybindings({
 						:class="[
 							$style.previewResizeWrapper,
 							{
-								[$style.previewResizeOpen]: isPreviewDockOpen,
+								[$style.previewResizeOpen]:
+									isPreviewDockOpen && (!canvasBuilder || !visualizationChatClosed),
+								[$style.previewResizeClosed]:
+									canvasBuilder && visualizationChatClosed && isPreviewDockOpen,
 								[$style.previewOverlay]: !!props.artifactPreviewChatTarget,
 							},
 						]"
@@ -4384,10 +4432,7 @@ useKeybindings({
 							(isVisualizing ? !compactLayout && !inlineTestChat : !inlineTestChat) &&
 							!props.artifactPreviewChatTarget
 						"
-						v-show="
-							(!canvasBuilder || !visualizationChatClosed) &&
-							(isVisualizing ? isPreviewDockOpen : !(compactChatLayout && showConfiguration))
-						"
+						v-show="isVisualizing ? isPreviewDockOpen : !(compactChatLayout && showConfiguration)"
 						:width="isVisualizing ? visualizationChatWidth : renderedSidePanelWidths.preview"
 						:max-width="AGENT_MAX_PANEL_WIDTH"
 						:default-width="defaultPanelWidth"
@@ -4474,7 +4519,7 @@ useKeybindings({
 							<template v-if="inlineTestChat" #composer-footer>
 								<AgentBuilderChatDisclaimer />
 							</template>
-							<template v-if="inlineTestChat" #composer-header>
+							<template v-if="inlineTestChat" #composer-footer-start>
 								<AgentBuilderChatMode
 									:model-value="chatMode"
 									:disabled="chatModeBusy"
@@ -4612,6 +4657,10 @@ useKeybindings({
 	max-width: 100%;
 	z-index: 1;
 	pointer-events: none;
+	transition:
+		transform var(--duration--snappy) var(--easing--ease-out),
+		visibility 0s linear 0s;
+	@include motion.reduced-motion;
 
 	&:has([data-preview-layout='fullpage']) {
 		width: 100%;
@@ -4620,6 +4669,20 @@ useKeybindings({
 			display: none;
 		}
 	}
+}
+
+.previewResizeClosed {
+	transform: translateX(-100%);
+	pointer-events: none;
+	visibility: hidden;
+	transition:
+		transform var(--duration--snappy) var(--easing--ease-out),
+		visibility 0s linear var(--duration--snappy);
+	@include motion.reduced-motion;
+}
+
+.previewResizeWrapper.previewResizeClosed [data-testid='agent-preview-dock'] {
+	visibility: inherit;
 }
 
 .previewOverlay {
@@ -4655,6 +4718,10 @@ useKeybindings({
 	justify-content: center;
 	z-index: 15;
 	pointer-events: none;
+	transition:
+		left var(--duration--snappy) var(--easing--ease-out),
+		top var(--duration--snappy) var(--easing--ease-out);
+	@include motion.reduced-motion;
 }
 .workspaceTabs {
 	transform: translateY(-50%);
@@ -4667,19 +4734,22 @@ useKeybindings({
 	padding-left: 0;
 }
 .visualizationLayout .aiDock {
-	z-index: 11;
+	z-index: 12;
 }
 .visualizationLayout .aiDock.testModeActive {
-	z-index: 12;
+	z-index: 13;
 }
 .visualizationStacked .aiDock {
 	width: 100%;
 	bottom: 50%;
 }
+.visualizationStacked .aiDockClosed {
+	transform: translateY(-100%);
+}
 .visualizationLayout .previewResizeWrapper {
 	left: 0;
 	right: auto;
-	z-index: 11;
+	z-index: 12;
 }
 
 .visualizationLayout.visualizationStacked .previewResizeWrapper {
@@ -4688,10 +4758,21 @@ useKeybindings({
 	width: 100%;
 }
 
+.visualizationStacked .previewResizeClosed {
+	transform: translateY(-100%);
+}
+
 .visualization {
-	transition: right var(--duration--snappy) var(--easing--ease-out);
+	transition:
+		left var(--duration--snappy) var(--easing--ease-out),
+		right var(--duration--snappy) var(--easing--ease-out),
+		top var(--duration--snappy) var(--easing--ease-out);
 	@include motion.reduced-motion;
 	top: var(--n8n--agent-builder-header-height, var(--height--4xl));
+}
+
+.noTransition {
+	transition: none;
 }
 
 .editorColumn {
@@ -4715,6 +4796,20 @@ useKeybindings({
 	border-right: var(--border);
 	background: var(--background--surface);
 	z-index: 1;
+	transition:
+		transform var(--duration--snappy) var(--easing--ease-out),
+		visibility 0s linear 0s;
+	@include motion.reduced-motion;
+}
+
+.aiDockClosed {
+	transform: translateX(-100%);
+	pointer-events: none;
+	visibility: hidden;
+	transition:
+		transform var(--duration--snappy) var(--easing--ease-out),
+		visibility 0s linear var(--duration--snappy);
+	@include motion.reduced-motion;
 }
 
 .testModeActive {
@@ -4771,5 +4866,11 @@ useKeybindings({
 	top: calc(var(--n8n--agent-builder-header-height) + var(--spacing--2xs));
 	left: var(--spacing--2xs);
 	z-index: 1;
+}
+
+.aiToggleBarCanvas {
+	top: calc(var(--n8n--agent-builder-header-height) + var(--spacing--lg));
+	left: var(--spacing--lg);
+	z-index: 11;
 }
 </style>

@@ -787,7 +787,7 @@ const commonStubs = {
 	AgentTestDock: {
 		name: 'AgentTestDock',
 		template:
-			'<aside data-testid="stub-agent-preview-dock"><slot name="empty-state" /><slot name="composer-header" /><slot name="composer-footer" /></aside>',
+			'<aside data-testid="stub-agent-preview-dock"><slot name="empty-state" /><slot name="composer-header" /><slot name="composer-footer-start" /><slot name="composer-footer" /></aside>',
 		props: [
 			'isOpen',
 			'overlay',
@@ -844,7 +844,7 @@ const commonStubs = {
 			'<button data-testid="ai-panel-stop-building" @click="$emit(\'update:building\', false)" />' +
 			'<button data-testid="ai-panel-emit-close" @click="$emit(\'close\')" />' +
 			'<textarea data-testid="ai-panel-prompt" :placeholder="placeholderPreview?.value ?? placeholder" />' +
-			'<slot name="empty" /><slot name="composer-header" /><slot name="composer-footer" />' +
+			'<slot name="empty" /><slot name="composer-header" /><slot name="composer-footer-start" /><slot name="composer-footer" />' +
 			'</div>',
 		props: [
 			'subject',
@@ -1324,12 +1324,17 @@ describe('AgentBuilderView — preview routing', () => {
 			expect(preview.props('closable')).toBe(true);
 			expect(trackExperimentExposure).not.toHaveBeenCalled();
 			const originalAssistant = assistant.vm;
+			const aiDock = wrapper.get('[data-testid="agent-ai-dock"]');
+			expect(aiDock.classes()).not.toContain('aiDockClosed');
 			assistant.vm.$emit('close');
 			await nextTick();
 			expect(assistant.props('visible')).toBe(false);
+			expect(aiDock.classes()).toContain('aiDockClosed');
+			expect(aiDock.attributes('aria-hidden')).toBe('true');
 			expect(canvas.attributes('style')).not.toContain('left: 720px');
 			await wrapper.get('[data-testid="agent-builder-instance-ai-btn"]').trigger('click');
 			expect(assistant.props('visible')).toBe(true);
+			expect(aiDock.classes()).not.toContain('aiDockClosed');
 			expect(wrapper.getComponent({ name: 'InstanceAiChatPanel' }).vm).toBe(originalAssistant);
 			await assistant.get('[data-testid="agent-builder-mode-test"]').trigger('click');
 			await flushPromises();
@@ -1339,9 +1344,11 @@ describe('AgentBuilderView — preview routing', () => {
 			preview.vm.$emit('close');
 			await nextTick();
 			expect(preview.props('isOpen')).toBe(false);
+			expect(preview.element.parentElement?.className).toContain('previewResizeClosed');
 			expect(canvas.attributes('style')).not.toContain('left: 720px');
 			await wrapper.get('[data-testid="agent-builder-instance-ai-btn"]').trigger('click');
 			expect(preview.props('isOpen')).toBe(true);
+			expect(preview.element.parentElement?.className).not.toContain('previewResizeClosed');
 			expect(wrapper.getComponent({ name: 'AgentTestDock' }).vm).toBe(preview.vm);
 		},
 	);
@@ -1432,6 +1439,39 @@ describe('AgentBuilderView — preview routing', () => {
 		expect(openModalWithDataMock).toHaveBeenCalledWith(
 			expect.objectContaining({ name: AGENT_TOOLS_MODAL_KEY }),
 		);
+		canvas.vm.$emit('edit', 'invocation');
+		await nextTick();
+		const channelModal = wrapper.getComponent({ name: 'AgentChannelModal' });
+		expect(channelModal.props('view')).toBe('list');
+		expect(channelModal.props('triggerTabs')).toBe(true);
+		channelModal.vm.$emit('update:open', false);
+		await nextTick();
+		const editorColumn = wrapper.getComponent({ name: 'AgentBuilderEditorColumn' });
+		canvas.vm.$emit('edit', 'instructions');
+		await nextTick();
+		expect(editorColumn.props('canvasSection')).toBe('instructions');
+		expect(editorColumn.getComponent(N8nMarkdownEditor).props('containerClass')).toBeTruthy();
+		canvas.vm.$emit('edit', 'model');
+		await nextTick();
+		expect(editorColumn.props('canvasSection')).toBe('model');
+		expect(editorColumn.findComponent({ name: 'AgentInfoPanel' }).exists()).toBe(true);
+
+		// Closing the assistant exposes a canvas-layered reopen button that restores it.
+		wrapper.getComponent({ name: 'InstanceAiChatPanel' }).vm.$emit('close');
+		await nextTick();
+		const reopenButton = wrapper.get('[data-testid="agent-builder-instance-ai-btn"]');
+		expect(reopenButton.element.closest('[class*="aiToggleBarCanvas"]')).not.toBeNull();
+		await reopenButton.trigger('click');
+		await nextTick();
+		expect(wrapper.find('[data-testid="agent-builder-instance-ai-btn"]').exists()).toBe(false);
+
+		// Building locks the canvas and closes any open section modal.
+		wrapper.getComponent({ name: 'InstanceAiChatPanel' }).vm.$emit('update:building', true);
+		await nextTick();
+		expect(editorColumn.props('canvasSection')).toBeUndefined();
+		canvas.vm.$emit('edit', 'model');
+		await nextTick();
+		expect(editorColumn.props('canvasSection')).toBeUndefined();
 	});
 
 	beforeEach(() => {
@@ -8522,7 +8562,7 @@ describe('chat-first builder', () => {
 				InstanceAiChatPanel: {
 					...commonStubs.InstanceAiChatPanel,
 					components: { AgentMarkdownChunk },
-					template: `<div><AgentMarkdownChunk source="[Preview](${href})" /><slot name="composer-header" /></div>`,
+					template: `<div><AgentMarkdownChunk source="[Preview](${href})" /><slot name="composer-header" /><slot name="composer-footer-start" /></div>`,
 				},
 			},
 		});
