@@ -241,13 +241,14 @@ describe('renderBody', () => {
 		assert.doesNotMatch(body, /A manual run skipped/);
 	});
 
-	it('tells the reviewer that the publish time comes from the DHI log', () => {
-		const base = ready('DHI_REF', false, [platform('linux/amd64', [finding('CVE-1', 'zlib')])]);
+	it('tells that the publish time comes from the DHI log, and keeps the PR ready', () => {
+		const base = ready('DHI_REF', true, [platform('linux/amd64', [finding('CVE-1', 'zlib')])]);
 		const result = { ...base, publisher: { ...base.publisher, timeSource: 'dhi-log' } };
-		const body = renderBody([result], { group: 'review', runUrl });
+		const body = renderBody([result], { group: 'daily', runUrl });
 		assert.match(body, /has no Rekor entry/);
 		assert.match(body, /\[DHI log\]\(https:\/\/github\.com\/docker-hardened-images\/log\)/);
-		assert.match(body, /Reasons: a publish time comes from the DHI log\./);
+		assert.match(body, /The refresh accepts this publish time/);
+		assert.match(body, /\*\*Ready for auto-merge: yes\.\*\*/);
 	});
 
 	it('names the newest digest that failed the publisher check', () => {
