@@ -118,7 +118,7 @@ export function toV1RunExecutionData(
 export interface ExecutionStatusRead {
 	/** Every step of the execution, oldest first. */
 	steps: StepStatusDetail[];
-	subExecutions?: Array<LinkedExecution & { stepId: string }>;
+	subExecutions: Array<LinkedExecution & { stepId: string }>;
 }
 
 /**
@@ -129,7 +129,7 @@ export interface ExecutionStatusRead {
  * reader can compare the two. A run has no data, no error and no input
  * lineage: `source` is empty. So it needs no graph and no workflow.
  */
-export function toV1RunDataByNodeId({ steps, subExecutions = [] }: ExecutionStatusRead): IRunData {
+export function toV1RunDataByNodeId({ steps, subExecutions }: ExecutionStatusRead): IRunData {
 	const runs: Array<{ step: StepStatusDetail; taskData: ITaskData }> = [];
 	for (const step of steps) {
 		const executionStatus = TASK_STATUS_V1.get(step.status);

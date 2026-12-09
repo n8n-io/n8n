@@ -270,6 +270,9 @@ describe('EngineDataPlaneClient', () => {
 				expect.objectContaining({
 					url: `/api/workflow-executions/${EXECUTION_ID}/status`,
 					method: 'GET',
+					json: true,
+					returnFullResponse: true,
+					ignoreHttpStatusErrors: true,
 					disableFollowRedirect: true,
 				}),
 			);

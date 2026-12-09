@@ -649,6 +649,7 @@ describe('toV1RunDataByNodeId', () => {
 				stepStatus({ id: 'step-3', nodeId: 'w', status: 'waiting' }),
 				stepStatus({ id: 'step-4', nodeId: 'f', status: 'failed' }),
 			],
+			subExecutions: [],
 		});
 
 		expect(runData).toEqual({
@@ -696,7 +697,7 @@ describe('toV1RunDataByNodeId', () => {
 		(status) => {
 			const steps = [stepStatus(), stepStatus({ id: 'step-2', nodeId: 's', status })];
 
-			expect(Object.keys(toV1RunDataByNodeId({ steps }))).toEqual(['t']);
+			expect(Object.keys(toV1RunDataByNodeId({ steps, subExecutions: [] }))).toEqual(['t']);
 			expect(
 				Object.keys(
 					toV1RunExecutionData(
@@ -715,7 +716,7 @@ describe('toV1RunDataByNodeId', () => {
 			stepStatus({ id: 'step-3', nodeId: 's', iteration: 0, status: 'failed' }),
 		];
 
-		const byNodeId = toV1RunDataByNodeId({ steps });
+		const byNodeId = toV1RunDataByNodeId({ steps, subExecutions: [] });
 		const byName = toV1RunExecutionData(
 			graph,
 			steps.map((s) => step({ ...s, outputs: null })),
@@ -727,8 +728,24 @@ describe('toV1RunDataByNodeId', () => {
 		expect(byName.Set.map((task) => task.executionIndex)).toEqual([2, 1, 1]);
 	});
 
+	it('fills the passes before the first reported pass of a node with empty runs', () => {
+		const runData = toV1RunDataByNodeId({
+			steps: [stepStatus({ nodeId: 's', iteration: 1 })],
+			subExecutions: [],
+		});
+
+		expect(runData.s).toEqual([
+			expect.objectContaining({ executionIndex: 0, source: [] }),
+			expect.objectContaining({ executionStatus: 'success' }),
+		]);
+		expect(runData.s[0].executionStatus).toBeUndefined();
+	});
+
 	it('reports the run of a node whatever its id is', () => {
-		const runData = toV1RunDataByNodeId({ steps: [stepStatus({ nodeId: '__proto__' })] });
+		const runData = toV1RunDataByNodeId({
+			steps: [stepStatus({ nodeId: '__proto__' })],
+			subExecutions: [],
+		});
 
 		expect(Object.keys(runData)).toEqual(['__proto__']);
 		expect(runData['__proto__']).toHaveLength(1);

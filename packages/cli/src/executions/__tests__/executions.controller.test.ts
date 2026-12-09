@@ -69,26 +69,32 @@ describe('ExecutionsController', () => {
 			expect(engineV2ExecutionReader.findStatus).toHaveBeenCalledWith(V2_EXECUTION_ID, ['wf-1']);
 		});
 
+		/** The answer is the same 404 for each reason, so none reveals another. */
+		async function expectNotFound(req: ExecutionRequest.GetOne) {
+			const error: unknown = await executionsController.getStatus(req).catch((e: unknown) => e);
+			expect(error).toBeInstanceOf(NotFoundError);
+			expect(error).toHaveProperty('message', 'Execution not found');
+		}
+
 		it('should 404 when the reader reports no execution', async () => {
 			workflowSharingService.getSharedWorkflowIds.mockResolvedValue(['wf-1']);
 			engineV2ExecutionReader.findStatus.mockResolvedValue(undefined);
-			const req = mock<ExecutionRequest.GetOne>({ params: { id: V2_EXECUTION_ID } });
 
-			await expect(executionsController.getStatus(req)).rejects.toThrow(NotFoundError);
+			await expectNotFound(mock<ExecutionRequest.GetOne>({ params: { id: V2_EXECUTION_ID } }));
 		});
 
 		it('should 404 without a read when the user can read the executions of no workflow', async () => {
 			workflowSharingService.getSharedWorkflowIds.mockResolvedValue([]);
-			const req = mock<ExecutionRequest.GetOne>({ params: { id: V2_EXECUTION_ID } });
 
-			await expect(executionsController.getStatus(req)).rejects.toThrow(NotFoundError);
+			await expectNotFound(mock<ExecutionRequest.GetOne>({ params: { id: V2_EXECUTION_ID } }));
 			expect(engineV2ExecutionReader.findStatus).not.toHaveBeenCalled();
 		});
 
 		it('should 404 for an engine v1 id, without a read', async () => {
-			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' } });
+			workflowSharingService.getSharedWorkflowIds.mockResolvedValue(['wf-1']);
 
-			await expect(executionsController.getStatus(req)).rejects.toThrow(NotFoundError);
+			await expectNotFound(mock<ExecutionRequest.GetOne>({ params: { id: '123' } }));
+			expect(workflowSharingService.getSharedWorkflowIds).not.toHaveBeenCalled();
 			expect(engineV2ExecutionReader.findStatus).not.toHaveBeenCalled();
 		});
 	});
