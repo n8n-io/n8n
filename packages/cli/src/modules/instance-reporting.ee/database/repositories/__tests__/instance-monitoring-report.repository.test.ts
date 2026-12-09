@@ -168,4 +168,25 @@ describe('InstanceMonitoringReportRepository', () => {
 			});
 		});
 	});
+
+	describe('markSkipped', () => {
+		it('transitions only a pending row to skipped_after_max_retries', async () => {
+			const { entityManager, repository } = createRepository();
+			entityManager.update.mockResolvedValueOnce(makeUpdateResult(1));
+
+			await expect(repository.markSkipped('report-1', ROOT)).resolves.toBe(true);
+			expect(entityManager.update).toHaveBeenCalledWith(
+				InstanceMonitoringReport,
+				{ id: 'report-1', status: 'pending' },
+				{ status: 'skipped_after_max_retries' },
+			);
+		});
+
+		it('returns false when no pending row matched the skip update', async () => {
+			const { entityManager, repository } = createRepository();
+			entityManager.update.mockResolvedValueOnce(makeUpdateResult(0));
+
+			await expect(repository.markSkipped('report-1', ROOT)).resolves.toBe(false);
+		});
+	});
 });
