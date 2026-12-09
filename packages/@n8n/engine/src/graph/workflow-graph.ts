@@ -36,6 +36,27 @@ export function isBatchStepConfig(config: unknown): config is BatchStepConfig {
 	return typeof batchSize === 'number' && Number.isInteger(batchSize) && batchSize >= 1;
 }
 
+/**
+ * Which errors of a failed step a retry rule applies to. Only `everything`
+ * exists for now. Later matchers name a class of error, for example one that a
+ * node marks as recoverable.
+ */
+export type RetryMatcher = { kind: 'everything' };
+
+/**
+ * What the engine does when a step of the node fails. The engine applies the
+ * first rule whose matcher matches the error, as a whole. A rule holds every
+ * setting for the errors it matches, so it never inherits a setting from a
+ * rule further down.
+ */
+export interface RetryRule {
+	match: RetryMatcher;
+	/** How many runs the step gets in total, the first one included. Absent means 1. */
+	maxAttempts?: number;
+	/** How long the step waits before each next run. Absent means no wait. */
+	initialDelayMs?: number;
+}
+
 export interface GraphNode {
 	/** Deterministic from the source workflow, so re-converting yields the same graph. */
 	id: string;
@@ -57,6 +78,13 @@ export interface GraphNode {
 	 * `findActionTargetPath`. Absent means none.
 	 */
 	actionTargetKinds?: string[];
+	/**
+	 * The node's retry rules, in the order the engine tries them. The caller
+	 * that builds the graph merges every source of retry policy into this list.
+	 * Absent, or no matching rule, means a failed step fails its execution.
+	 * Only a `v1-node` step can have rules.
+	 */
+	retry?: RetryRule[];
 }
 
 /**

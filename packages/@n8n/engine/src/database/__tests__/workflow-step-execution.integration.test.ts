@@ -362,6 +362,69 @@ describe('workflow_step_execution table (integration)', () => {
 		expect((await store.loadStep(id)).status).toBe('queued');
 	});
 
+	describe('TypeOrmStepStore.scheduleRetry', () => {
+		const error = { name: 'NodeApiError', message: 'service unavailable' };
+		const wait = { resumeAt: '2099-01-01T00:00:00.000Z', retry: true } as const;
+
+		async function failedStep(executionId: string) {
+			const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
+			const { id } = await seedStep({ executionId, nodeId: 'a', status: 'running' });
+			await store.failStep(id, 1, error);
+			return { store, id };
+		}
+
+		it('moves the failed step to a retry wait, adds 1 to its attempt and keeps its error', async () => {
+			const executionId = await createExecution();
+			const { store, id } = await failedStep(executionId);
+
+			expect(await store.scheduleRetry(id, 1, wait)).toBe(true);
+
+			expect(await store.loadStep(id)).toMatchObject({
+				status: 'waiting',
+				attempt: 2,
+				waitDeclaration: wait,
+				waitTill: new Date(wait.resumeAt),
+				resumeCause: null,
+				staleAfter: null,
+				error,
+			});
+		});
+
+		it('gives one failure one more run, not two', async () => {
+			const executionId = await createExecution();
+			const { store, id } = await failedStep(executionId);
+
+			const results = await Promise.all([
+				store.scheduleRetry(id, 1, wait),
+				store.scheduleRetry(id, 1, wait),
+			]);
+
+			expect(results.filter(Boolean)).toHaveLength(1);
+			expect((await store.loadStep(id)).attempt).toBe(2);
+		});
+
+		it('writes nothing once the execution has ended', async () => {
+			const executionId = await createExecution();
+			const { store, id } = await failedStep(executionId);
+			await dataSource.getRepository(WorkflowExecution).update(executionId, { status: 'failed' });
+
+			expect(await store.scheduleRetry(id, 1, wait)).toBe(false);
+			expect((await store.loadStep(id)).status).toBe('failed');
+		});
+
+		it('clears the error when the next run completes', async () => {
+			const executionId = await createExecution();
+			const { store, id } = await failedStep(executionId);
+			await store.scheduleRetry(id, 1, { ...wait, resumeAt: '2020-01-01T00:00:00.000Z' });
+			await store.resumeDueSteps(new Date(), 10);
+			await store.claimStep(id);
+
+			expect(await store.completeStep(id, 2, [[{ json: { ok: true } }]], null)).toBe(true);
+
+			expect(await store.loadStep(id)).toMatchObject({ status: 'completed', error: null });
+		});
+	});
+
 	it('TypeOrmStepStore.completeStep persists outputs and marks the step completed', async () => {
 		const executionId = await createExecution();
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));

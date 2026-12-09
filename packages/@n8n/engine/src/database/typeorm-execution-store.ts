@@ -337,15 +337,22 @@ export class TypeOrmExecutionStore implements ExecutionStore {
 			Array<ExecutionWaitSummary & { status: ExecutionStatus }>
 		>(
 			// MATERIALIZED, because `live.runnable` is read three times below.
+			// A step that waits for its next run after a failure is runnable: as
+			// in v1, the execution keeps running between two runs of a node.
 			`WITH live AS MATERIALIZED (
 				SELECT
 					EXISTS (
 						SELECT 1 FROM workflow_step_execution
-						WHERE execution_id = $1 AND status IN ('queued', 'running')
+						WHERE execution_id = $1
+							AND (
+								status IN ('queued', 'running')
+								OR (status = 'waiting' AND wait_declaration->>'retry' IS NOT NULL)
+							)
 					) AS runnable,
 					EXISTS (
 						SELECT 1 FROM workflow_step_execution
 						WHERE execution_id = $1 AND status = 'waiting'
+							AND wait_declaration->>'retry' IS NULL
 					) AS waiting
 			),
 			updated AS (

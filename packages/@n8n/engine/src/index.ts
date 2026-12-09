@@ -107,6 +107,8 @@ export type {
 	GraphAttachment,
 	GraphEdge,
 	GraphNode,
+	RetryMatcher,
+	RetryRule,
 	StepConfig,
 	StepType,
 	StoredWorkflowGraph,
@@ -200,6 +202,7 @@ export type {
 	SeededSteps,
 	TriggerOutputs,
 	ExecutorWaitDeclaration,
+	RetryWaitDeclaration,
 	WaitDeclaration,
 	WorkflowDocument,
 } from './execution';

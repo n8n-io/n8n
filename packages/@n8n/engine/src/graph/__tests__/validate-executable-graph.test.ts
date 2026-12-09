@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
+import { workflowGraphSchema } from '../../server/start-execution.schema';
 import { GraphValidationError } from '../graph-validation.error';
-import { validateExecutableGraph } from '../validate-executable-graph';
-import type { WorkflowGraph } from '../workflow-graph';
+import { MAX_RETRY_DELAY_MS, validateExecutableGraph } from '../validate-executable-graph';
+import type { GraphNode, RetryRule, WorkflowGraph } from '../workflow-graph';
 
 const validGraph: WorkflowGraph = {
 	nodes: [
@@ -201,5 +202,78 @@ describe('validateExecutableGraph', () => {
 
 		expect(() => validateExecutableGraph(graph)).toThrow(GraphValidationError);
 		expect(() => validateExecutableGraph(graph)).toThrow(/not a batch node/);
+	});
+});
+
+describe('validateExecutableGraph retry rules', () => {
+	const everything = { kind: 'everything' } as const;
+	const withRule = (rule: RetryRule, type: GraphNode['type'] = 'v1-node'): WorkflowGraph => ({
+		...validGraph,
+		nodes: [
+			{ id: 'trigger', name: 'T', type: 'trigger' },
+			{ id: 'a', name: 'A', type, retry: [rule] },
+		],
+	});
+
+	it('accepts the bounds of a rule', () => {
+		expect(() =>
+			validateExecutableGraph(withRule({ match: everything, maxAttempts: 1, initialDelayMs: 0 })),
+		).not.toThrow();
+		expect(() =>
+			validateExecutableGraph(
+				withRule({ match: everything, maxAttempts: 5, initialDelayMs: MAX_RETRY_DELAY_MS }),
+			),
+		).not.toThrow();
+		expect(() => validateExecutableGraph(withRule({ match: everything }))).not.toThrow();
+	});
+
+	it('rejects retry rules on a step that the engine runs itself', () => {
+		const graph = withRule({ match: everything, maxAttempts: 3 }, 'wait');
+
+		expect(() => validateExecutableGraph(graph)).toThrow(GraphValidationError);
+		expect(() => validateExecutableGraph(graph)).toThrow('only a v1-node step can retry');
+	});
+
+	it.each([0, 1.5, Number.NaN])('rejects maxAttempts %s', (maxAttempts) => {
+		expect(() => validateExecutableGraph(withRule({ match: everything, maxAttempts }))).toThrow(
+			'maxAttempts is a whole number of at least 1',
+		);
+	});
+
+	it.each([-1, Number.POSITIVE_INFINITY, MAX_RETRY_DELAY_MS + 1])(
+		'rejects initialDelayMs %s',
+		(initialDelayMs) => {
+			expect(() =>
+				validateExecutableGraph(withRule({ match: everything, initialDelayMs })),
+			).toThrow('the delay is a number of milliseconds');
+		},
+	);
+});
+
+describe('workflowGraphSchema retry rules', () => {
+	it('parses the retry rules of a node', () => {
+		const graph: WorkflowGraph = {
+			nodes: [
+				{ id: 'trigger', name: 'T', type: 'trigger' },
+				{
+					id: 'a',
+					name: 'A',
+					type: 'v1-node',
+					retry: [{ match: { kind: 'everything' }, maxAttempts: 3, initialDelayMs: 1_000 }],
+				},
+			],
+			edges: [{ from: 'trigger', to: 'a', outputIndex: 0, inputIndex: 0 }],
+		};
+
+		expect(workflowGraphSchema.parse(graph)).toEqual(graph);
+	});
+
+	it('rejects a matcher it does not know', () => {
+		expect(() =>
+			workflowGraphSchema.parse({
+				nodes: [{ id: 'a', name: 'A', type: 'v1-node', retry: [{ match: { kind: 'timeouts' } }] }],
+				edges: [],
+			}),
+		).toThrow();
 	});
 });

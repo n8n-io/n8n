@@ -5,7 +5,12 @@ import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'v
 
 import { ExecutionNotFoundError, ParentExecutionEndedError } from '../../execution/execution-store';
 import type { ExecutionWaitSummary, NewExecutionRecord } from '../../execution/execution-store';
-import type { ExecutionStatus, StepStatus, WaitDeclaration } from '../../execution/execution.types';
+import type {
+	ExecutionStatus,
+	ExecutorWaitDeclaration,
+	StepStatus,
+	WaitDeclaration,
+} from '../../execution/execution.types';
 import { createDataSource } from '../data-source';
 import { WorkflowExecution } from '../entities/workflow-execution.entity';
 import { WorkflowSeededStep } from '../entities/workflow-seeded-step.entity';
@@ -472,7 +477,10 @@ describe('workflow_execution table (integration)', () => {
 
 		const soon = new Date(Date.now() + 30_000).toISOString();
 		const later = '2099-01-01T00:00:00.000Z';
-		const deadline = (resumeAt: string): WaitDeclaration => ({ resumeAt, outputsAtDeadline: [] });
+		const deadline = (resumeAt: string): ExecutorWaitDeclaration => ({
+			resumeAt,
+			outputsAtDeadline: [],
+		});
 
 		it.each<[string, SeedStep[], Partial<ExecutionWaitSummary>]>([
 			['a short deadline', [deadline(soon)], { lastDeadline: new Date(soon) }],
@@ -512,6 +520,30 @@ describe('workflow_execution table (integration)', () => {
 
 			const row = await repo.findOneOrFail({ where: { id } });
 			expect(wait).toEqual({ at: row.updatedAt, ...noWaitFacts, ...facts });
+		});
+
+		it('keeps an execution running while a step only waits for its next run', async () => {
+			// As in v1, the execution runs on between two runs of a node.
+			const repo = dataSource.getRepository(WorkflowExecution);
+			const retryWait = { resumeAt: later, retry: true } as const;
+			const id = await seed('running', ['completed', retryWait]);
+
+			const wait = await new TypeOrmExecutionStore(repo).refreshLiveStatus(id);
+
+			expect(wait).toBeUndefined();
+			expect((await repo.findOneOrFail({ where: { id } })).status).toBe('running');
+		});
+
+		it('reports a wait without the deadline of a retry next to it', async () => {
+			const repo = dataSource.getRepository(WorkflowExecution);
+			const id = await seed('waiting', [
+				{ resumeBinding: 'step' },
+				{ resumeAt: later, retry: true },
+			]);
+
+			// The retry wait can run, so the execution is running again.
+			expect(await new TypeOrmExecutionStore(repo).refreshLiveStatus(id)).toBeUndefined();
+			expect((await repo.findOneOrFail({ where: { id } })).status).toBe('running');
 		});
 
 		it('reports a wait once when two refreshes race for the same change', async () => {

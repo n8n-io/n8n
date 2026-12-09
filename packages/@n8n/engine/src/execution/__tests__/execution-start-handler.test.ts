@@ -82,6 +82,7 @@ function makeStepStore(createSteps = vi.fn()): StepStore {
 		acknowledgeSettledStep: vi.fn(),
 		failStep: vi.fn(),
 		failWaitingStep: vi.fn(),
+		scheduleRetry: vi.fn().mockResolvedValue(true),
 		cancelStep: vi.fn(),
 		cancelPendingSteps: vi.fn(),
 		loadStepsByKeys: vi.fn().mockResolvedValue({}),

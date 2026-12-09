@@ -182,6 +182,7 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 		renewSettledStep: vi.fn(),
 		acknowledgeSettledStep: vi.fn(),
 		failWaitingStep: vi.fn().mockResolvedValue(true),
+		scheduleRetry: vi.fn().mockResolvedValue(true),
 		...overrides,
 	} satisfies StepStore;
 }
@@ -1617,10 +1618,15 @@ describe('StepReadyHandler sub-executions', () => {
 
 		expect(stepStore.failWaitingStep).toHaveBeenCalledWith(
 			'step-a',
-			expect.objectContaining({ name: 'Error', message: 'admittance rejected' }),
+			expect.objectContaining({
+				name: 'Error',
+				message: 'admittance rejected',
+				origin: 'engine',
+			}),
 		);
-		expect(publisher.publish).toHaveBeenCalledWith(
-			expect.objectContaining({ type: 'step:failed', stepId: 'step-a' }),
+		// The orchestrator announces the failure.
+		expect(publisher.publish).not.toHaveBeenCalledWith(
+			expect.objectContaining({ type: 'step:failed' }),
 		);
 		expect(queue.publish).toHaveBeenCalledWith({
 			type: 'step:settled',
@@ -1774,10 +1780,15 @@ describe('StepReadyHandler sub-executions', () => {
 		expect(stepStore.failStep).toHaveBeenCalledWith(
 			'step-a',
 			1,
-			expect.objectContaining({ name: 'Error', message: 'admittance rejected' }),
+			expect.objectContaining({
+				name: 'Error',
+				message: 'admittance rejected',
+				origin: 'engine',
+			}),
 		);
-		expect(publisher.publish).toHaveBeenCalledWith(
-			expect.objectContaining({ type: 'step:failed', stepId: 'step-a' }),
+		// The orchestrator announces the failure.
+		expect(publisher.publish).not.toHaveBeenCalledWith(
+			expect.objectContaining({ type: 'step:failed' }),
 		);
 		expect(queue.publish).toHaveBeenCalledWith({
 			type: 'step:settled',
@@ -1850,7 +1861,7 @@ describe('StepReadyHandler lifecycle events', () => {
 		});
 	});
 
-	it('announces step:failed when the executor throws', async () => {
+	it('leaves step:failed to the orchestrator when the executor throws', async () => {
 		const lifecycleEventPublisher = makeLifecycleEventPublisher();
 		const handler = makeHandler(
 			makeExecutionStore(),
@@ -1862,11 +1873,10 @@ describe('StepReadyHandler lifecycle events', () => {
 
 		await handler.handle(event);
 
-		expect(lifecycleEventPublisher.publish).toHaveBeenNthCalledWith(2, {
-			type: 'step:failed',
-			...stepFields,
-			error: { name: 'Error', message: 'boom', stack: expect.stringContaining('boom') as string },
-		});
+		// Only `step:started`: the orchestrator decides if the step runs again.
+		expect(lifecycleEventPublisher.publish).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ type: 'step:started' }),
+		);
 	});
 
 	it('announces the outcome before the settled event', async () => {
@@ -2224,5 +2234,54 @@ describe('StepReadyHandler over loop iterations', () => {
 			/across a loop that has not ended/,
 		);
 		expect(executor.execute).not.toHaveBeenCalled();
+	});
+});
+
+describe('StepReadyHandler retries', () => {
+	it('runs the node again, on fresh inputs, when the deadline of a retry wait dispatches the step', async () => {
+		const stepStore = makeStepStore({
+			waitDeclaration: { resumeAt: '2020-01-01T00:00:00.000Z', retry: true },
+			resumeCause: { kind: 'deadline' },
+			attempt: 2,
+		});
+		const queue = makeQueue();
+		const executor = makeExecutor();
+		const handler = makeHandler(makeExecutionStore(), stepStore, queue, {
+			v1StepExecutor: executor,
+		});
+
+		await handler.handle(event);
+
+		expect(stepStore.loadStepsByKeys).toHaveBeenCalled();
+		expect(executor.execute).toHaveBeenCalledTimes(1);
+		expect(stepStore.completeStep).toHaveBeenCalledWith(
+			'step-a',
+			2,
+			[[{ json: { ok: true } }]],
+			null,
+		);
+		expect(queue.publish).toHaveBeenCalledWith({
+			type: 'step:settled',
+			executionId: 'exec-1',
+			stepId: 'step-a',
+		});
+	});
+
+	it('fails the step when the executor itself declares a retry wait', async () => {
+		const stepStore = makeStepStore();
+		const handler = makeHandler(makeExecutionStore(), stepStore, makeQueue(), {
+			v1StepExecutor: makeExecutor({
+				wait: { resumeAt: '2099-01-01T00:00:00.000Z', retry: true },
+			}),
+		});
+
+		await handler.handle(event);
+
+		expect(stepStore.suspendStep).not.toHaveBeenCalled();
+		expect(stepStore.failStep).toHaveBeenCalledWith(
+			'step-a',
+			1,
+			expect.objectContaining({ message: expect.stringContaining('retry wait') as string }),
+		);
 	});
 });

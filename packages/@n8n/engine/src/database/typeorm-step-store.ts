@@ -19,6 +19,7 @@ import {
 	stepKeyId,
 	type ExecutionStatus,
 	type ResumeCause,
+	type RetryWaitDeclaration,
 	type WaitDeclaration,
 	type StepError,
 	type StepKey,
@@ -234,11 +235,12 @@ export class TypeOrmStepStore implements StepStore {
 		outputs: StepSlots,
 		outputSources: StepOutputSources | null,
 	): Promise<boolean> {
+		// A run after a retry clears the error of the run before it.
 		return await this.transition(
 			id,
 			'running',
 			'completed',
-			{ outputs, outputSources },
+			{ outputs, outputSources, error: null },
 			{ attempt },
 		);
 	}
@@ -279,6 +281,7 @@ export class TypeOrmStepStore implements StepStore {
 					waitDeclaration,
 					waitTill:
 						waitDeclaration.resumeAt === undefined ? null : new Date(waitDeclaration.resumeAt),
+					error: null,
 				},
 				{ attempt, manager },
 			);
@@ -454,6 +457,38 @@ export class TypeOrmStepStore implements StepStore {
 		return await this.failStepFrom('waiting', id, error);
 	}
 
+	async scheduleRetry(id: string, attempt: number, wait: RetryWaitDeclaration): Promise<boolean> {
+		// The execution-row lock orders this write with the write that ends the
+		// execution, as in `suspendStep`. A wait that lands first is cancelled by
+		// `cancelPendingSteps`, which runs after the end.
+		return await this.repo.manager.transaction(async (manager) => {
+			const [execution] = await manager.query<Array<{ status: ExecutionStatus }>>(
+				`SELECT status FROM workflow_execution
+				 WHERE id = (SELECT execution_id FROM workflow_step_execution WHERE id = $1)
+				 FOR SHARE`,
+				[id],
+			);
+			if (!execution || !isLiveExecutionStatus(execution.status)) return false;
+
+			const result = await manager
+				.createQueryBuilder()
+				.update(WorkflowStepExecution)
+				.set({
+					status: 'waiting',
+					attempt: () => 'attempt + 1',
+					waitDeclaration: wait,
+					waitTill: new Date(wait.resumeAt),
+					// No `resume_cause` from a run before, so the deadline that fires
+					// this wait is the only one on the row.
+					resumeCause: null,
+					staleAfter: this.staleAfterFor('waiting'),
+				})
+				.where({ id, status: 'failed', attempt })
+				.execute();
+			return result.affected === 1;
+		});
+	}
+
 	/** `observed` adds a test on the values that the caller read or holds. */
 	private async failStepFrom(
 		from: StepStatus,
@@ -483,7 +518,7 @@ export class TypeOrmStepStore implements StepStore {
 		fields: {
 			outputs?: StepSlots;
 			outputSources?: StepOutputSources | null;
-			error?: StepError;
+			error?: StepError | null;
 			waitDeclaration?: WaitDeclaration;
 			waitTill?: Date | null;
 			resumeCause?: ResumeCause;

@@ -30,7 +30,8 @@ import {
 } from './execution.types';
 import { exitSourcesInto, loadTerminalIterations } from './loop-ledger';
 import { decideSuccessors, decisionKeys } from './settlement';
-import { refreshLiveStatusAndAnnounceWait } from './step-events';
+import { decideFailure } from './retry-policy';
+import { refreshLiveStatusAndAnnounceWait, stepEventFields } from './step-events';
 import { StepNotFoundError, type StepRecord, type StepStore } from './step-store';
 import {
 	collectSubExecutionResult,
@@ -62,6 +63,7 @@ export class StepSettledHandler {
 		private readonly cancelExecution: CancelExecutionService,
 		private readonly logger: EngineLogger,
 		private readonly errorWorkflowStarter: ErrorWorkflowStarter,
+		private readonly onRetryScheduled: () => void = () => {},
 	) {}
 
 	async handle(event: StepSettledEvent): Promise<void> {
@@ -115,10 +117,8 @@ export class StepSettledHandler {
 		step: StepRecord,
 		node: GraphNode,
 	): Promise<void> {
-		// v1 parity: an error that escapes a node ends the whole execution, not
-		// just its branch.
 		if (step.status === 'failed') {
-			await this.failExecution(execution, step, node);
+			await this.handleFailure(execution, step, node);
 			return;
 		}
 
@@ -145,6 +145,42 @@ export class StepSettledHandler {
 			this.lifecycleEventPublisherFactory,
 			execution,
 		);
+	}
+
+	/**
+	 * Applies the node's retry rules to a failed step: the step runs again
+	 * after a wait, or its failure ends the whole execution, not just its
+	 * branch (v1 parity).
+	 */
+	private async handleFailure(
+		execution: ExecutionRecord,
+		step: StepRecord,
+		node: GraphNode,
+	): Promise<void> {
+		const decision = decideFailure(node, step);
+		if (decision.kind === 'retry' && isLiveExecutionStatus(execution.status)) {
+			const scheduled = await this.stepStore.scheduleRetry(step.id, step.attempt, {
+				resumeAt: decision.resumeAt,
+				retry: true,
+			});
+			if (scheduled) {
+				this.onRetryScheduled();
+				return;
+			}
+			// Another handler of this failure scheduled the retry first, which
+			// happens when reconciliation publishes the settled event again.
+			const current = await this.stepStore.loadStep(step.id);
+			if (current.status !== 'failed' || current.attempt !== step.attempt) return;
+			// Otherwise the execution ended in the meantime, and the step stays failed.
+		}
+
+		// Here, and not in the step worker, so a run that is retried announces no failure.
+		this.lifecycleEventPublisherFactory.create(execution).publish({
+			type: 'step:failed',
+			...stepEventFields(step, node),
+			error: step.error ?? { name: 'Error', message: `Step ${step.id} failed` },
+		});
+		await this.failExecution(execution, step, node);
 	}
 
 	private async executionIsGone(executionId: string): Promise<boolean> {

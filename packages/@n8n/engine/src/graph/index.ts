@@ -4,6 +4,8 @@ export type {
 	GraphAttachment,
 	GraphEdge,
 	GraphNode,
+	RetryMatcher,
+	RetryRule,
 	StepConfig,
 	StepType,
 	StoredWorkflowGraph,

@@ -24,6 +24,7 @@ import {
 	isLiveExecutionStatus,
 	isSettledStatus,
 	hasResumeCondition,
+	isRetryWaitDeclaration,
 	type ResumeCause,
 	type SubExecutionResumeCause,
 	type StepError,
@@ -165,13 +166,13 @@ export class StepReadyHandler {
 		if (run.kind === 'subExecution') {
 			const { subExecution } = run;
 			if (subExecution.awaited) {
-				await this.handleAwaitedSubExecution(event, step, execution, node, subExecution);
+				await this.handleAwaitedSubExecution(event, step, execution, subExecution);
 				return;
 			}
 			const started = await this.handleDetachedSubExecution(step, execution, subExecution);
 			run =
 				started.kind === 'error'
-					? { kind: 'error', error: toStepError(started.error) }
+					? { kind: 'error', error: { ...toStepError(started.error), origin: 'engine' } }
 					: { kind: 'outputs', outputs: subExecution.outputs, outputSources: null };
 		}
 
@@ -216,11 +217,15 @@ export class StepReadyHandler {
 		// Before the settled event, so an orchestrator in this process cannot
 		// announce the execution's end first.
 		// Outputs ride along so a consumer needs no read to render them.
-		lifecycleEventPublisher.publish(
-			run.kind === 'outputs'
-				? { type: 'step:completed', ...stepEventFields(step, node), outputs: run.outputs }
-				: { type: 'step:failed', ...stepEventFields(step, node), error: run.error },
-		);
+		// A failure is announced by the orchestrator, which decides if the step
+		// runs again.
+		if (run.kind === 'outputs') {
+			lifecycleEventPublisher.publish({
+				type: 'step:completed',
+				...stepEventFields(step, node),
+				outputs: run.outputs,
+			});
+		}
 
 		await this.orchestrationQueue.publish({
 			type: 'step:settled',
@@ -238,7 +243,6 @@ export class StepReadyHandler {
 		event: StepReadyEvent,
 		step: StepRecord,
 		execution: ExecutionRecord,
-		node: GraphNode,
 		subExecution: SubExecutionDeclaration,
 	): Promise<void> {
 		// A CAS on `running`: losing it means something else took the step over, or
@@ -257,17 +261,10 @@ export class StepReadyHandler {
 		const started = await this.startSubExecution(step, execution, subExecution);
 		if (started.kind === 'started') return;
 
-		const error = toStepError(started.error);
+		const error: StepError = { ...toStepError(started.error), origin: 'engine' };
 		const failed = await this.stepStore.failWaitingStep(step.id, error);
 		if (!failed) return;
-		await announceStepFailed(
-			this.lifecycleEventPublisherFactory,
-			this.orchestrationQueue,
-			execution,
-			step,
-			node,
-			error,
-		);
+		await announceStepFailed(this.orchestrationQueue, execution, step);
 	}
 
 	/** Starts a detached sub-execution. */
@@ -322,7 +319,12 @@ export class StepReadyHandler {
 		execution: ExecutionRecord,
 	): Promise<Dispatch> {
 		const { resumeCause } = step;
-		if (resumeCause !== null && resumeCause.kind !== 'subExecution') {
+		// The deadline of a retry wait is the next run, so the node runs again.
+		if (
+			resumeCause !== null &&
+			resumeCause.kind !== 'subExecution' &&
+			!isRetryWaitDeclaration(step.waitDeclaration)
+		) {
 			return { kind: 'replay', cause: resumeCause };
 		}
 		if (node.type === 'batch') return { kind: 'batch' };
@@ -330,7 +332,7 @@ export class StepReadyHandler {
 			kind: 'run',
 			executor: this.executorFor(step, node),
 			...(await this.gatherInputs(execution, step)),
-			...(resumeCause ? { subExecutionResult: resumeCause } : {}),
+			...(resumeCause?.kind === 'subExecution' ? { subExecutionResult: resumeCause } : {}),
 		};
 	}
 
@@ -598,6 +600,14 @@ function validateWaitDeclaration(stepId: string, wait: ExecutorWaitDeclaration):
 	if (!hasResumeCondition(wait)) {
 		throw new UnexpectedError(
 			`step ${stepId} declares a wait that can never resume: it names neither a deadline nor a resume binding`,
+		);
+	}
+
+	// The retry wait is the engine's own. An executor that declares one would
+	// have its node run again at the deadline instead of emitting its outputs.
+	if (wait.retry !== undefined) {
+		throw new UnexpectedError(
+			`step ${stepId} declares a retry wait, which only the engine may declare`,
 		);
 	}
 

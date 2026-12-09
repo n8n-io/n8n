@@ -8,7 +8,7 @@ export type {
 	StartExecutionRequest,
 	StartExecutionResult,
 } from './start-execution.service';
-export { isLiveExecutionStatus, stepKeyId } from './execution.types';
+export { isLiveExecutionStatus, isRetryWaitDeclaration, stepKeyId } from './execution.types';
 export type {
 	CallerContext,
 	SubExecutionOutcome,
@@ -24,6 +24,7 @@ export type {
 	StepKeyId,
 	ResumeBinding,
 	ResumeCause,
+	RetryWaitDeclaration,
 	StepSlots,
 	ItemSource,
 	StepOutputSources,

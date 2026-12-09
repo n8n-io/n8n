@@ -7,6 +7,13 @@ export const MAX_TRIGGER_SLOTS = MAX_SLOT_INDEX + 1;
 
 const stepTypeSchema = z.enum(['trigger', 'v1-node', 'wait', 'subworkflow', 'batch', 'attached']);
 
+// The bounds live in `validateExecutableGraph`, which names the node in its error.
+const retryRuleSchema = z.object({
+	match: z.object({ kind: z.literal('everything') }),
+	maxAttempts: z.number().optional(),
+	initialDelayMs: z.number().optional(),
+});
+
 // Non-empty: lifecycle events reship both as identifiers.
 const graphNodeSchema = z.object({
 	id: z.string().min(1),
@@ -15,6 +22,7 @@ const graphNodeSchema = z.object({
 	config: z.unknown().optional(),
 	idempotent: z.boolean().optional(),
 	actionTargetKinds: z.array(z.string().min(1)).optional(),
+	retry: z.array(retryRuleSchema).optional(),
 });
 
 // No default for `inputIndex`: a host can relay a graph that it did not parse,
