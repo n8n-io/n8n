@@ -2,13 +2,14 @@ import type { FrontendSettings } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
-import { isRecord } from '@n8n/utils/is-record';
 import { InstanceSettings } from 'n8n-core';
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { parseLocaleFolderName, toLocaleCode } from './locale-folder-name';
+import { NodeTranslationsService } from './node-translations.service';
+import { isSameOrInside, readLocaleFile } from './read-locale-file';
 
 /** Folder in the static cache folder that holds the copies, and the URL path that serves them. */
 export const LOCALE_CATALOGS_PATH = 'locales';
@@ -22,9 +23,6 @@ type AvailableLocale = FrontendSettings['availableLocales'][number];
 
 type UiCatalog = { fileName: string; content: string };
 
-const isFileNotFoundError = (error: unknown) =>
-	error instanceof Error && 'code' in error && error.code === 'ENOENT';
-
 /** Resolves symlinks. A path that does not exist stays as it is. */
 const toRealPath = async (target: string) => {
 	try {
@@ -33,9 +31,6 @@ const toRealPath = async (target: string) => {
 		return path.resolve(target);
 	}
 };
-
-const isSameOrInside = (target: string, folder: string) =>
-	target === folder || target.startsWith(folder + path.sep);
 
 /**
  * Holds the languages that the operator supplies in a locales folder. English is always
@@ -51,6 +46,7 @@ export class LocalesService {
 		private readonly logger: Logger,
 		private readonly globalConfig: GlobalConfig,
 		private readonly instanceSettings: InstanceSettings,
+		private readonly nodeTranslationsService: NodeTranslationsService,
 	) {}
 
 	/**
@@ -60,6 +56,7 @@ export class LocalesService {
 	async loadFromDir(localesDir: string): Promise<void> {
 		this.isLoaded = true;
 		this.locales.clear();
+		this.nodeTranslationsService.clear();
 
 		if (await this.overlapsCatalogsDir(localesDir)) {
 			this.logger.warn(
@@ -110,6 +107,7 @@ export class LocalesService {
 				uiCatalog && canWriteCopies ? await this.writeCopy(code, uiCatalog) : undefined;
 
 			this.locales.set(code, uiCatalogUrl ? { code, uiCatalogUrl } : { code });
+			await this.nodeTranslationsService.loadLocale(code, folder, realLocalesDir);
 		}
 
 		this.logger.debug(`Loaded locales from "${localesDir}"`, { codes: [...this.locales.keys()] });
@@ -247,38 +245,17 @@ export class LocalesService {
 		file: string,
 		realLocalesDir: string,
 	): Promise<UiCatalog | undefined> {
-		const skip = (reason: string, error?: unknown) => {
+		const result = await readLocaleFile(file, realLocalesDir, MAX_UI_CATALOG_SIZE_MB);
+		if (result.status === 'missing') return undefined;
+		if (result.status === 'skipped') {
 			this.logger.warn(
-				`Skipped the translation file "${file}", because ${reason}. The locale "${code}" shows English text.`,
-				error === undefined ? undefined : { error },
+				`Skipped the translation file "${file}", because ${result.reason}. The locale "${code}" shows English text.`,
+				result.error === undefined ? undefined : { error: result.error },
 			);
 			return undefined;
-		};
-
-		let parsed: unknown;
-		try {
-			// A link in the locales folder must not make n8n serve a file from a different place.
-			const realFile = await realpath(file);
-			if (!isSameOrInside(realFile, realLocalesDir)) {
-				return skip('it is outside the locales folder');
-			}
-
-			const stats = await stat(realFile);
-			if (!stats.isFile()) return skip('it is not a file');
-			if (stats.size > MAX_UI_CATALOG_SIZE_MB * 1024 * 1024) {
-				return skip(`it is larger than ${MAX_UI_CATALOG_SIZE_MB} MB`);
-			}
-
-			parsed = JSON.parse(await readFile(realFile, 'utf-8'));
-		} catch (error) {
-			if (isFileNotFoundError(error)) return undefined;
-
-			return skip('n8n could not read it', error);
 		}
 
-		if (!isRecord(parsed)) return skip('it is not a JSON object');
-
-		const content = JSON.stringify(parsed);
+		const content = JSON.stringify(result.content);
 		// The hash is in the file name, so a browser can keep a file until its content changes.
 		const hash = createHash('sha256').update(content).digest('hex').slice(0, 16);
 

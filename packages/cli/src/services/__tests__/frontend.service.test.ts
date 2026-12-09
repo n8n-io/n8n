@@ -22,6 +22,7 @@ import type { AiPreferenceSettingsService } from '@/services/ai-preference-setti
 import type { AiUsageService } from '@/services/ai-usage.service';
 import { FrontendService, type PublicFrontendSettings } from '@/services/frontend.service';
 import type { LocalesService } from '@/services/locales/locales.service';
+import type { TranslatedTypeFilesService } from '@/services/locales/translated-type-files.service';
 import type { UrlService } from '@n8n/backend-services';
 import type { WorkflowReviewPolicyService } from '@/services/workflow-review-policy.service';
 import type { UserManagementMailer } from '@/user-management/email';
@@ -264,6 +265,7 @@ describe('FrontendService', () => {
 					inboxService,
 					aiPreferenceSettingsService,
 					localesService,
+					mock<TranslatedTypeFilesService>(),
 				),
 				license,
 			};

@@ -23,6 +23,7 @@ import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { MfaService } from '@/mfa/mfa.service';
 import { Push } from '@/push';
 import type { FrontendService, PublicFrontendSettings } from '@/services/frontend.service';
+import { LocalesService } from '@/services/locales/locales.service';
 import { Telemetry } from '@/telemetry';
 
 import { createOwner } from './shared/db/users';
@@ -119,6 +120,14 @@ describe('Server static assets', () => {
 		writeFileSync(path.join(staticCacheDir, 'types', 'nodes.json'), '[{"name":"a-node"}]');
 		writeFileSync(path.join(staticCacheDir, 'types', 'credentials.json'), '[{"name":"a-cred"}]');
 		writeFileSync(path.join(staticCacheDir, 'types', 'node-versions.json'), '{"a-node":1}');
+		writeFileSync(path.join(staticCacheDir, 'types', 'nodes.pt-BR.json'), '[{"name":"a-node-pt"}]');
+		writeFileSync(
+			path.join(staticCacheDir, 'types', 'credentials.pt-BR.json'),
+			'[{"name":"a-cred-pt"}]',
+		);
+		// Files of languages that the instance does not offer
+		writeFileSync(path.join(staticCacheDir, 'types', 'nodes.fr.json'), '[{"name":"a-node-fr"}]');
+		writeFileSync(path.join(staticCacheDir, 'types', 'nodes.en.json'), '[{"name":"a-node-en"}]');
 		writeFileSync(
 			path.join(staticCacheDir, 'index.html'),
 			`<html><head><script nonce="${HTML_NONCE_PLACEHOLDER}"></script></head><body></body></html>`,
@@ -149,6 +158,10 @@ describe('Server static assets', () => {
 		mockInstance(LogStreamingEventRelay);
 		mockInstance(CredentialsOverwrites);
 		mockInstance(MfaService);
+		Container.set(
+			LocalesService,
+			mock<LocalesService>({ getAvailableLocales: () => [{ code: 'en' }, { code: 'pt-BR' }] }),
+		);
 		const externalHooks = mockInstance(ExternalHooks);
 
 		await testDb.init();
@@ -247,6 +260,9 @@ describe('Server static assets', () => {
 				'/types/nodes.json',
 				'/types/credentials.json',
 				'/types/node-versions.json',
+				'/types/nodes.pt-BR.json',
+				'/types/credentials.pt-BR.json',
+				'/types/nodes.fr.json',
 				'/types',
 			])(
 				'requires authentication for %s',
@@ -276,14 +292,29 @@ describe('Server static assets', () => {
 				['/types/nodes.json', 'a-node'],
 				['/types/credentials.json', 'a-cred'],
 				['/types/node-versions.json', 'a-node'],
+				['/types/nodes.pt-BR.json', 'a-node-pt'],
+				['/types/credentials.pt-BR.json', 'a-cred-pt'],
 			])('serves %s to an authenticated request', async (requestPath, content) => {
-				const { statusCode, body } = await get(requestPath, ports[mount], {
+				const { statusCode, headers, body } = await get(requestPath, ports[mount], {
 					cookie: authCookie,
 				});
 
 				expect(statusCode).toBe(200);
 				expect(body).toContain(content);
+				expect(headers['cache-control']).toBe('no-cache, must-revalidate');
 			});
+
+			test.each(['/types/nodes.fr.json', '/types/nodes.en.json', '/types/nodes.pt-br.json'])(
+				'answers %s with 404, because the instance does not offer the language',
+				async (requestPath) => {
+					const { statusCode, body } = await get(requestPath, ports[mount], {
+						cookie: authCookie,
+					});
+
+					expect(statusCode).toBe(404);
+					expect(body).not.toContain('a-node');
+				},
+			);
 
 			test('denies a non-canonical form without clearing the session cookie', async () => {
 				const { statusCode, headers } = await get('/types//nodes.json', ports[mount], {
