@@ -1,3 +1,9 @@
+import {
+	ALL_ROLES,
+	PROJECT_ADMIN_ROLE_SLUG,
+	PROJECT_EDITOR_ROLE_SLUG,
+	PROJECT_VIEWER_ROLE_SLUG,
+} from '@n8n/permissions';
 import type { ILoadOptionsFunctions, INodeProperties, INodePropertyOptions } from 'n8n-workflow';
 import { NodeApiError, requestPath } from 'n8n-workflow';
 
@@ -10,23 +16,20 @@ interface Role {
 	licensed?: boolean;
 }
 
-const SYSTEM_PROJECT_ROLES: INodePropertyOptions[] = [
-	{
-		name: 'Project Admin',
-		value: 'project:admin',
-		description: 'Full control of settings, members, workflows, credentials and executions',
-	},
-	{
-		name: 'Project Editor',
-		value: 'project:editor',
-		description: 'Create, edit, and delete workflows, credentials, and executions',
-	},
-	{
-		name: 'Project Viewer',
-		value: 'project:viewer',
-		description: 'Read-only access to workflows, credentials, and executions',
-	},
+const FALLBACK_PROJECT_ROLE_SLUGS: string[] = [
+	PROJECT_ADMIN_ROLE_SLUG,
+	PROJECT_EDITOR_ROLE_SLUG,
+	PROJECT_VIEWER_ROLE_SLUG,
 ];
+
+const SYSTEM_PROJECT_ROLES: INodePropertyOptions[] = ALL_ROLES.project
+	.filter(({ slug }) => FALLBACK_PROJECT_ROLE_SLUGS.includes(slug))
+	.map(({ slug, displayName, description }) => ({
+		name: displayName,
+		value: slug,
+		description: description ?? undefined,
+	}))
+	.sort((a, b) => a.name.localeCompare(b.name, 'en'));
 
 const STATUS_CODES_WITHOUT_ROLE_LIST = ['403', '404'];
 
