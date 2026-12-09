@@ -146,50 +146,8 @@ export class StepReadyHandler {
 		// misconfigured graph and fail the execution.
 		const dispatch = await this.dispatchFor(step, node, execution);
 
-		// Only a failure to run the step fails it. A store error propagates instead —
-		// recording `failed` on a step whose side effects happened would be a lie.
-		let run: StepRun;
-		try {
-			if (dispatch.kind === 'batch') {
-				run = { kind: 'outputs', ...(await this.runBatchNode(step, execution, node)) };
-			} else if (dispatch.kind === 'replay') {
-				run = {
-					kind: 'outputs',
-					outputs: recordedOutputs(step, dispatch.cause),
-					outputSources: null,
-				};
-			} else {
-				const result = await this.runStep(step, execution, node, dispatch);
-				if (result.wait) {
-					run = { kind: 'wait', wait: result.wait };
-				} else if (result.subExecution) {
-					run = { kind: 'subExecution', subExecution: result.subExecution };
-				} else if (result.actions) {
-					run = { kind: 'actions', actions: result.actions };
-				} else {
-					run = { kind: 'outputs', outputs: result.outputs, outputSources: null };
-				}
-			}
-		} catch (error) {
-			run = { kind: 'error', error: toStepError(error) };
-		}
-
-		// Outside the `try`, as `dispatchFor`: a failed read leaves the step `running`.
-		if (
-			(run.kind === 'wait' || run.kind === 'subExecution') &&
-			(await this.stepStore.hasRounds(step.id))
-		) {
-			const declared = run.kind === 'wait' ? 'a wait' : 'a sub-execution';
-			const nodeLabel = createNodeLabeler(execution.graph)(node.id);
-			run = {
-				kind: 'error',
-				error: toStepError(
-					new UnexpectedError(
-						`step ${step.id} of node ${nodeLabel} declares ${declared} after it declared actions`,
-					),
-				),
-			};
-		}
+		let run = await this.runDispatch(step, execution, node, dispatch);
+		run = await this.rejectWaitAfterRounds(run, step, execution, node);
 
 		if (run.kind === 'actions') {
 			await this.stepStore.recordRound(event.stepId, step.attempt, run.actions);
@@ -348,6 +306,63 @@ export class StepReadyHandler {
 		} catch (error) {
 			return { kind: 'error', error };
 		}
+	}
+
+	private async runDispatch(
+		step: StepRecord,
+		execution: ExecutionRecord,
+		node: GraphNode,
+		dispatch: Dispatch,
+	): Promise<StepRun> {
+		// Only a failure to run the step fails it. A store error propagates instead —
+		// recording `failed` on a step whose side effects happened would be a lie.
+		try {
+			if (dispatch.kind === 'batch') {
+				return { kind: 'outputs', ...(await this.runBatchNode(step, execution, node)) };
+			}
+			if (dispatch.kind === 'replay') {
+				return {
+					kind: 'outputs',
+					outputs: recordedOutputs(step, dispatch.cause),
+					outputSources: null,
+				};
+			}
+			const result = await this.runStep(step, execution, node, dispatch);
+			if (result.wait) {
+				return { kind: 'wait', wait: result.wait };
+			} else if (result.subExecution) {
+				return { kind: 'subExecution', subExecution: result.subExecution };
+			} else if (result.actions) {
+				return { kind: 'actions', actions: result.actions };
+			} else {
+				return { kind: 'outputs', outputs: result.outputs, outputSources: null };
+			}
+		} catch (error) {
+			return { kind: 'error', error: toStepError(error) };
+		}
+	}
+
+	/** A step that declared actions must not declare a wait or a sub-execution. */
+	private async rejectWaitAfterRounds(
+		run: StepRun,
+		step: StepRecord,
+		execution: ExecutionRecord,
+		node: GraphNode,
+	): Promise<StepRun> {
+		if (run.kind !== 'wait' && run.kind !== 'subExecution') return run;
+		// A failed read propagates, as in `dispatchFor`, and leaves the step `running`.
+		if (!(await this.stepStore.hasRounds(step.id))) return run;
+
+		const declared = run.kind === 'wait' ? 'a wait' : 'a sub-execution';
+		const nodeLabel = createNodeLabeler(execution.graph)(node.id);
+		return {
+			kind: 'error',
+			error: toStepError(
+				new UnexpectedError(
+					`step ${step.id} of node ${nodeLabel} declares ${declared} after it declared actions`,
+				),
+			),
+		};
 	}
 
 	/** How the step produces its result. */
