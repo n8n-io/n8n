@@ -1339,6 +1339,10 @@ describe('WorkflowDataProxy', () => {
 			expect(proxy.$nodeId).toBe('uuid-5');
 		});
 
+		test('$nodeType should return node type', () => {
+			expect(proxy.$nodeType).toBe('test.set');
+		});
+
 		test('$webhookId should be optional', () => {
 			expect(proxy.$webhookId).toBeUndefined();
 		});
