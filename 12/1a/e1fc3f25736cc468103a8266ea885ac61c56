@@ -1,0 +1,16 @@
+packages/core/src/execution-engine/__tests__/eval-mock-helpers.test.ts
+  h_8a472ace01776f 611-650
+packages/core/src/execution-engine/eval-mock-helpers.ts
+  h_8a472ace01776f 11-17,176-178,186-189,191-196,200-207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "121ae1fc3f25736cc468103a8266ea885ac61c56",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
