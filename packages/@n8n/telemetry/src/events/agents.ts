@@ -299,7 +299,12 @@ const agentPublish = {
 };
 
 /** Upload checks that the editor makes before it sends the files. */
-const knowledgeUploadClientFailureReason = z.enum(['file_size', 'too_many_files', 'total_limit']);
+const knowledgeUploadClientFailureReason = z.enum([
+	'file_type',
+	'file_size',
+	'too_many_files',
+	'total_limit',
+]);
 
 /** Upload checks that the server makes. `unknown` covers every other error. */
 const knowledgeUploadServerFailureReason = z.enum([
@@ -1346,7 +1351,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	USER_FAILED_AGENT_KNOWLEDGE_UPLOAD: {
 		name: 'User failed agent knowledge upload',
 		description:
-			'A file upload to the knowledge of an agent was rejected. stage client: the editor rejected it before sending. stage server: the server rejected it, and sent no files. When only some chosen files are too large, the editor reports a client file_size failure and still uploads the other files, so the same upload can also send "User uploaded agent knowledge files".',
+			'A file upload to the knowledge of an agent was rejected. stage client: the editor rejected it before sending. stage server: the server rejected it, and sent no files. When only some chosen files have a type that is not allowed or are too large, the editor reports a client file_type or file_size failure, one event for each reason, and still uploads the other files, so the same upload can also send "User uploaded agent knowledge files".',
 		properties: z.discriminatedUnion('stage', [
 			z.object({
 				stage: z.literal('client'),

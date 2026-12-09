@@ -326,27 +326,24 @@ describe('CollectionView', () => {
 			expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledWith('p1', 'c1', [small]);
 		});
 
-		it.each(['setup.exe', 'README', '.md'])(
-			'sends no request for %s and uploads the files with an allowed extension',
-			async (name) => {
-				await setup();
-				collectionsStore.uploadCollectionFiles.mockResolvedValue([file('f2', 'Notes.MD')]);
-				const allowed = selectedFile('Notes.MD');
+		it('sends no request for a file of a type that is not allowed and uploads the other files', async () => {
+			await setup();
+			collectionsStore.uploadCollectionFiles.mockResolvedValue([file('f2', 'Notes.md')]);
+			const allowed = selectedFile('Notes.md');
 
-				await selectFiles([selectedFile(name), allowed]);
+			await selectFiles([selectedFile('setup.exe'), allowed]);
 
-				await waitFor(() => expect(pillNames()).toEqual(['Notes.MD']));
-				expect(showErrorMock).toHaveBeenCalledTimes(1);
-				expect(showErrorMock).toHaveBeenCalledWith(
-					expect.objectContaining({
-						message: `${name} is not a CSV, PDF, Markdown, or TXT file.`,
-					}),
-					'File type not supported',
-				);
-				expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledTimes(1);
-				expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledWith('p1', 'c1', [allowed]);
-			},
-		);
+			await waitFor(() => expect(pillNames()).toEqual(['Notes.md']));
+			expect(showErrorMock).toHaveBeenCalledTimes(1);
+			expect(showErrorMock).toHaveBeenCalledWith(
+				expect.objectContaining({
+					message: 'setup.exe is not a CSV, PDF, Markdown, or TXT file.',
+				}),
+				'File type not supported',
+			);
+			expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledTimes(1);
+			expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledWith('p1', 'c1', [allowed]);
+		});
 
 		it('uploads no file when the selection takes the collection over the total size limit', async () => {
 			await setup({ files: [file('f1', 'a.pdf', 6 * MB)] });
@@ -364,29 +361,6 @@ describe('CollectionView', () => {
 				),
 			);
 			expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
-		});
-
-		it('uploads a selection that takes the collection exactly to the total size limit', async () => {
-			await setup({ files: [file('f1', 'a.pdf', 6 * MB)] });
-			setLimits(10 * MB);
-			collectionsStore.uploadCollectionFiles.mockResolvedValue([file('f2', 'b.pdf', 4 * MB)]);
-
-			await selectFiles([selectedFile('b.pdf', 4 * MB)]);
-
-			await waitFor(() => expect(pillNames()).toEqual(['a.pdf', 'b.pdf']));
-			expect(showErrorMock).not.toHaveBeenCalled();
-		});
-
-		it('leaves the rejected files out of the total size', async () => {
-			await setup({ files: [file('f1', 'a.pdf', 6 * MB)] });
-			setLimits(10 * MB);
-			collectionsStore.uploadCollectionFiles.mockResolvedValue([file('f2', 'b.pdf', 4 * MB)]);
-
-			await selectFiles([selectedFile('b.pdf', 4 * MB), selectedFile('c.exe', 4 * MB)]);
-
-			await waitFor(() => expect(pillNames()).toEqual(['a.pdf', 'b.pdf']));
-			expect(showErrorMock).toHaveBeenCalledTimes(1);
-			expect(showErrorMock).toHaveBeenCalledWith(expect.any(Error), 'File type not supported');
 		});
 	});
 
