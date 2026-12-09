@@ -213,6 +213,8 @@ exports[`Scope Information > ensure scopes are defined correctly 1`] = `
   "chatHubAgent:list",
   "breakingChanges:list",
   "breakingChanges:migrate",
+  "securityCenter:list",
+  "securityCenter:manage",
   "apiKey:manage",
   "apiKey:create",
   "apiKey:update",

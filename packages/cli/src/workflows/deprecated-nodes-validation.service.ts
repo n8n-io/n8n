@@ -8,6 +8,8 @@ import type { INode, INodeTypeDescription } from 'n8n-workflow';
 import { NodeHelpers, normalizeNodeShape } from 'n8n-workflow';
 
 import { DeprecatedNodesError } from '@/errors/response-errors/deprecated-nodes.error';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
+import type { SoftExcludeReason } from '@/node-soft-exclude/node-soft-exclude.types';
 import { NodeTypes } from '@/node-types';
 
 type DeprecatedNodeViolation = {
@@ -16,12 +18,14 @@ type DeprecatedNodeViolation = {
 	nodeType: string;
 	/** From the description of the node's own version, which may differ from the latest one. */
 	replacedByNodeType?: string;
+	/** Set when soft exclude blocks the node. */
+	softExcludeReason?: SoftExcludeReason;
 };
 
 /**
  * Refuses adding a deprecated node or changing one in place. Removing a
  * deprecated node, or moving it to a non-deprecated type or version, is allowed.
- * Does nothing when `N8N_DEPRECATED_NODES_BLOCK` is off.
+ * When `N8N_DEPRECATED_NODES_BLOCK` is off, it checks only the nodes that soft exclude blocks.
  */
 @Service()
 export class DeprecatedNodesValidationService {
@@ -29,12 +33,11 @@ export class DeprecatedNodesValidationService {
 		private readonly logger: Logger,
 		private readonly nodesConfig: NodesConfig,
 		private readonly nodeTypes: NodeTypes,
+		private readonly nodeSoftExclude: NodeSoftExcludeService,
 	) {}
 
 	/** Throws if any node is deprecated. Use where there is no stored version to compare with. */
 	validateOnCreate(nodes: INode[], workflowId?: string): void {
-		if (!this.nodesConfig.blockDeprecated) return;
-
 		const violations: DeprecatedNodeViolation[] = [];
 		for (const node of nodes) {
 			const description = this.deprecatedDescription(node);
@@ -44,6 +47,7 @@ export class DeprecatedNodesValidationService {
 					nodeName: node.name,
 					nodeType: node.type,
 					replacedByNodeType: description.replacedByNodeType,
+					softExcludeReason: this.softExcludeReason(node),
 				});
 			}
 		}
@@ -53,8 +57,6 @@ export class DeprecatedNodesValidationService {
 
 	/** Throws if an agent tool runs a deprecated node. The message is worded for agents. */
 	validateAgentTool(node: INode): void {
-		if (!this.nodesConfig.blockDeprecated) return;
-
 		const description = this.deprecatedDescription(node);
 		if (!description) return;
 
@@ -72,8 +74,6 @@ export class DeprecatedNodesValidationService {
 	 * same id other than in position.
 	 */
 	validateOnUpdate(incomingNodes: INode[], existingNodes: INode[], workflowId?: string): void {
-		if (!this.nodesConfig.blockDeprecated) return;
-
 		const existingById = new Map(existingNodes.map((n) => [n.id, n]));
 		const violations: DeprecatedNodeViolation[] = [];
 
@@ -85,6 +85,7 @@ export class DeprecatedNodesValidationService {
 				nodeName: incoming.name,
 				nodeType: incoming.type,
 				replacedByNodeType: description.replacedByNodeType,
+				softExcludeReason: this.softExcludeReason(incoming),
 			};
 			const before = existingById.get(incoming.id);
 			// A stored node that was not deprecated counts as adding one, so a node cannot be moved back onto a deprecated version.
@@ -156,7 +157,14 @@ export class DeprecatedNodesValidationService {
 		});
 	}
 
+	private softExcludeReason(node: INode): SoftExcludeReason | undefined {
+		return this.nodeSoftExclude.getBlockReason(node.type, node.typeVersion);
+	}
+
 	private deprecatedDescription(node: INode): INodeTypeDescription | undefined {
+		// Soft exclude blocks a node for a security reason, so the flag does not turn its block off.
+		if (!this.nodesConfig.blockDeprecated && !this.softExcludeReason(node)) return undefined;
+
 		try {
 			const { description } = this.nodeTypes.getByNameAndVersion(node.type, node.typeVersion);
 			return description.deprecated === true ? description : undefined;
@@ -168,6 +176,10 @@ export class DeprecatedNodesValidationService {
 
 	private formatMessage(v: DeprecatedNodeViolation): string {
 		const verb = v.kind === 'added' ? 'use a' : 'modify a';
+		if (v.softExcludeReason) {
+			const { message, link } = v.softExcludeReason;
+			return `Cannot ${verb} "${v.nodeType}" node ("${v.nodeName}"): ${message}${link ? ` See ${link}.` : ''} Remove it from the workflow.`;
+		}
 		const replacement = this.getReplacementDisplayName(v.replacedByNodeType);
 		const fix = replacement
 			? `Replace it with the ${replacement} node or remove it from the workflow.`

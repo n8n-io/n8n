@@ -38,7 +38,7 @@ const IMPACT_LABELS: Record<BreakingChangeRuleImpact, string> = {
 	capabilityRemoved: 'Capability removed',
 };
 
-type CsvValue = string | number | undefined;
+export type CsvValue = string | number | undefined;
 
 /**
  * RFC 4180: a field with a comma, a quote, or a line break is quoted, and quotes are doubled.
@@ -51,7 +51,7 @@ function toCsvField(value: CsvValue): string {
 	return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-function toCsvLine(values: readonly CsvValue[]): string {
+export function toCsvLine(values: readonly CsvValue[]): string {
 	return values.map(toCsvField).join(',');
 }
 

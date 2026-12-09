@@ -1,0 +1,212 @@
+import { Logger } from '@n8n/backend-common';
+import { NodesConfig } from '@n8n/config';
+import { OnPubSubEvent } from '@n8n/decorators';
+import { Container, Service } from '@n8n/di';
+import { latestWins } from '@n8n/utils/promise/latest-wins';
+import type { INodeTypeDescription } from 'n8n-workflow';
+
+import type {
+	NodeSoftExcludeSource,
+	SoftExcludeEntry,
+	SoftExcludeReason,
+} from './node-soft-exclude.types';
+
+type VersionReasons = Map<number, SoftExcludeReason>;
+
+interface SoftExcludeState {
+	excluded: Map<string, SoftExcludeReason>;
+	excludedVersions: Map<string, VersionReasons>;
+	blocked: Map<string, SoftExcludeReason>;
+	blockedVersions: Map<string, VersionReasons>;
+}
+
+const emptyState = (): SoftExcludeState => ({
+	excluded: new Map(),
+	excludedVersions: new Map(),
+	blocked: new Map(),
+	blockedVersions: new Map(),
+});
+
+function addVersion(map: Map<string, VersionReasons>, entry: SoftExcludeEntry, version: number) {
+	const versions = map.get(entry.nodeType) ?? new Map<number, SoftExcludeReason>();
+	if (!versions.has(version)) versions.set(version, entry.reason);
+	map.set(entry.nodeType, versions);
+}
+
+/** `excluded` wins over `blocked`, and a whole-node entry wins over a version entry. */
+export function mergeSoftExcludeEntries(entries: SoftExcludeEntry[]): SoftExcludeState {
+	const state = emptyState();
+
+	for (const entry of entries) {
+		const target = entry.mode === 'excluded' ? state.excluded : state.blocked;
+		const targetVersions =
+			entry.mode === 'excluded' ? state.excludedVersions : state.blockedVersions;
+
+		if (entry.version === undefined) {
+			if (!target.has(entry.nodeType)) target.set(entry.nodeType, entry.reason);
+		} else {
+			addVersion(targetVersions, entry, entry.version);
+		}
+	}
+
+	return state;
+}
+
+/** Generated tool variants (`gitTool`, `gitHitlTool`) follow their base node. */
+function baseNodeType(nodeType: string): string[] {
+	const candidates = [nodeType];
+	if (nodeType.endsWith('HitlTool')) candidates.push(nodeType.slice(0, -'HitlTool'.length));
+	else if (nodeType.endsWith('Tool')) candidates.push(nodeType.slice(0, -'Tool'.length));
+	return candidates;
+}
+
+/**
+ * Applies node entries from registered sources to the node registry, at runtime and on every
+ * instance type. It knows nothing about where the entries come from.
+ */
+@Service()
+export class NodeSoftExcludeService {
+	private readonly sources = new Map<string, NodeSoftExcludeSource>();
+
+	/** The last entries that each source loaded, so a failing source keeps its previous entries. */
+	private readonly entriesBySource = new Map<string, SoftExcludeEntry[]>();
+
+	private state: SoftExcludeState = emptyState();
+
+	constructor(
+		private readonly logger: Logger,
+		private readonly nodesConfig: NodesConfig,
+	) {}
+
+	registerSource(source: NodeSoftExcludeSource) {
+		this.sources.set(source.id, source);
+	}
+
+	/** Loads the entries of every source and merges them. Does not rebuild the node registry. */
+	async load() {
+		for (const source of this.sources.values()) {
+			try {
+				this.entriesBySource.set(source.id, await source.load());
+			} catch (error) {
+				this.logger.error('Failed to load soft-excluded nodes', { source: source.id, error });
+			}
+		}
+
+		// An admin who lists a node in `NODES_INCLUDE` wants it, so no source can exclude or block it.
+		const allEntries = [...this.entriesBySource.values()].flat();
+		const entries = allEntries.filter(({ nodeType }) => !this.isKeptByNodesInclude(nodeType));
+		this.state = mergeSoftExcludeEntries(entries);
+
+		const overridden = [...new Set(allEntries.map(({ nodeType }) => nodeType))].filter((type) =>
+			this.isKeptByNodesInclude(type),
+		);
+		if (overridden.length > 0) {
+			this.logger.info('NODES_INCLUDE keeps these nodes available, so they are not soft-excluded', {
+				nodeTypes: overridden,
+			});
+		}
+
+		if (entries.length > 0) {
+			this.logger.info('Applied soft-excluded nodes', {
+				entries: entries.map(({ nodeType, version, mode }) => ({ nodeType, version, mode })),
+			});
+		}
+	}
+
+	/** Loads the entries and rebuilds the node registry on this instance only. */
+	readonly reload = latestWins(async () => {
+		await this.load();
+		// Imported lazily: `LoadNodesAndCredentials` depends on this service.
+		const { LoadNodesAndCredentials } = await import('@/load-nodes-and-credentials.js');
+		await Container.get(LoadNodesAndCredentials).postProcessLoaders();
+	});
+
+	/** Call after a source changed its data. Reloads here and tells the other instances. */
+	async refresh() {
+		await this.reload();
+
+		const { Publisher } = await import('@n8n/backend-services');
+		// Not awaited: a disconnected Redis queues the publish, and this instance already reloaded.
+		void Container.get(Publisher)
+			.publishCommand({ command: 'reload-soft-excluded-nodes' })
+			.catch((error: unknown) => {
+				this.logger.warn('Failed to tell other processes to reload soft-excluded nodes', {
+					error,
+				});
+			});
+	}
+
+	@OnPubSubEvent('reload-soft-excluded-nodes')
+	@OnPubSubEvent('pubsub-reconnected')
+	async handleReloadRequest() {
+		try {
+			await this.reload();
+		} catch (error) {
+			this.logger.error('Failed to reload soft-excluded nodes', { error });
+		}
+	}
+
+	/** Whether the admin lists the node in `NODES_INCLUDE`. Soft exclude never applies to it. */
+	isKeptByNodesInclude(nodeType: string): boolean {
+		return this.nodesConfig.include.includes(nodeType);
+	}
+
+	isNodeExcluded(nodeType: string): boolean {
+		return baseNodeType(nodeType).some((type) => this.state.excluded.has(type));
+	}
+
+	isVersionExcluded(nodeType: string, version: number): boolean {
+		return (
+			this.isNodeExcluded(nodeType) ||
+			baseNodeType(nodeType).some((type) => this.state.excludedVersions.get(type)?.has(version))
+		);
+	}
+
+	/** Why users cannot add or change this node version. `undefined` when it is not blocked. */
+	getBlockReason(nodeType: string, version: number): SoftExcludeReason | undefined {
+		if (this.isVersionExcluded(nodeType, version)) return undefined;
+
+		for (const type of baseNodeType(nodeType)) {
+			const reason =
+				this.state.blocked.get(type) ?? this.state.blockedVersions.get(type)?.get(version);
+			if (reason) return reason;
+		}
+
+		return undefined;
+	}
+
+	/**
+	 * Removes excluded nodes and versions from the descriptions, and marks blocked versions as
+	 * deprecated and hidden. A description that covers several versions is split when only some
+	 * of them are blocked.
+	 */
+	applyToDescriptions(descriptions: INodeTypeDescription[]): INodeTypeDescription[] {
+		return descriptions.flatMap((description) => {
+			if (this.isNodeExcluded(description.name)) return [];
+
+			const versions = Array.isArray(description.version)
+				? description.version
+				: [description.version];
+			const available = versions.filter((v) => !this.isVersionExcluded(description.name, v));
+			const blocked = available.filter((v) => this.getBlockReason(description.name, v));
+			const open = available.filter((v) => !blocked.includes(v));
+
+			if (available.length === versions.length && blocked.length === 0) return [description];
+
+			const withVersions = (list: number[]) =>
+				Array.isArray(description.version) ? list : list[0];
+
+			const result: INodeTypeDescription[] = [];
+			if (open.length > 0) result.push({ ...description, version: withVersions(open) });
+			if (blocked.length > 0) {
+				result.push({
+					...description,
+					version: withVersions(blocked),
+					deprecated: true,
+					hidden: true,
+				});
+			}
+			return result;
+		});
+	}
+}
