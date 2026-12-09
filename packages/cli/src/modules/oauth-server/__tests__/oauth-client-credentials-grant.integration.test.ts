@@ -182,6 +182,34 @@ describe('with the feature flag off', () => {
 			resource: publicApi.getResourceUrl(),
 		});
 
+		// The other grants do not see the client of a service account, so the client is unknown.
+		expect(response.statusCode).toBe(400);
+		expect(response.body.error).toBe('invalid_client');
+		expect(response.body).not.toHaveProperty('access_token');
+		expect(await accessTokens.count()).toBe(0);
+	});
+
+	test('answers a client that is not of a service account as before', async () => {
+		const registered = await clients.save(
+			clients.create({
+				id: uuidv7(),
+				name: 'Registered client',
+				redirectUris: ['https://example.com/callback'],
+				grantTypes: ['authorization_code'],
+				tokenEndpointAuthMethod: 'none',
+				clientSecret: null,
+				clientSecretExpiresAt: null,
+				isFirstParty: false,
+				serviceAccountId: null,
+			}),
+		);
+
+		const response = await testServer.restlessAgent.post('/oauth/token').type('form').send({
+			grant_type: 'client_credentials',
+			client_id: registered.id,
+			resource: publicApi.getResourceUrl(),
+		});
+
 		expect(response.statusCode).toBe(400);
 		expect(response.body.error).toBe('unsupported_grant_type');
 		expect(await accessTokens.count()).toBe(0);

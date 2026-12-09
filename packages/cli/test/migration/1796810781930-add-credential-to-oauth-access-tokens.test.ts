@@ -10,7 +10,7 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { v7 as uuidv7 } from 'uuid';
 
-const MIGRATION_NAME = 'AddCredentialToOAuthAccessTokens1796800532933';
+const MIGRATION_NAME = 'AddCredentialToOAuthAccessTokens1796810781930';
 
 describe('AddCredentialToOAuthAccessTokens Migration', () => {
 	let dataSource: DataSource;

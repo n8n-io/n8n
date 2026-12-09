@@ -14,7 +14,7 @@ const credentialComment =
  * recreates the table on SQLite. The column is nullable, so SQLite adds it in
  * place.
  */
-export class AddCredentialToOAuthAccessTokens1796800532933 implements ReversibleMigration {
+export class AddCredentialToOAuthAccessTokens1796810781930 implements ReversibleMigration {
 	async up({
 		schemaBuilder: { createIndex },
 		escape,
