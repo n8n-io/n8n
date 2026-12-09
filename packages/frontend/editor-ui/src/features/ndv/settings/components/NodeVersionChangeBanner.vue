@@ -8,7 +8,7 @@ import {
 	type INodeTypeDescription,
 	type NodeParameterValueType,
 } from 'n8n-workflow';
-import { N8nCallout, N8nIcon, N8nInlineAskAssistantButton } from '@n8n/design-system';
+import { N8nButton, N8nCallout, N8nIcon, N8nInlineAskAssistantButton } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
@@ -29,7 +29,10 @@ const props = defineProps<{
 	node: INodeUi;
 	nodeType: INodeTypeDescription;
 	change: NodeVersionChange;
+	canUndo?: boolean;
 }>();
+
+const emit = defineEmits<{ undo: [] }>();
 
 const i18n = useI18n();
 const nodeTypesStore = useNodeTypesStore();
@@ -197,15 +200,24 @@ const headlineKey = computed(() => {
 					<div>
 						{{ i18n.baseText(headlineKey, { interpolate: { version: String(node.typeVersion) } }) }}
 					</div>
-					<div
-						v-if="canFixWithAssistant"
-						:class="$style.actions"
-						data-test-id="node-version-change-fix-with-assistant"
-					>
-						<N8nInlineAskAssistantButton
-							:label="i18n.baseText('nodeSettings.versionChange.fixWithAssistant')"
-							@click="onFixWithAssistantClick"
-						/>
+					<div v-if="canUndo || canFixWithAssistant" :class="$style.actions">
+						<N8nButton
+							v-if="canUndo"
+							variant="outline"
+							size="xsmall"
+							:aria-label="i18n.baseText('nodeSettings.versionChange.undoAriaLabel')"
+							data-test-id="node-version-change-undo"
+							@click="emit('undo')"
+						>
+							<N8nIcon icon="undo-2" size="xsmall" />
+							{{ i18n.baseText('nodeSettings.versionChange.undo') }}
+						</N8nButton>
+						<div v-if="canFixWithAssistant" data-test-id="node-version-change-fix-with-assistant">
+							<N8nInlineAskAssistantButton
+								:label="i18n.baseText('nodeSettings.versionChange.fixWithAssistant')"
+								@click="onFixWithAssistantClick"
+							/>
+						</div>
 					</div>
 				</div>
 
@@ -355,6 +367,7 @@ const headlineKey = computed(() => {
 .body {
 	display: flex;
 	flex-direction: column;
+	flex: 1;
 	gap: var(--spacing--3xs);
 	min-width: 0;
 	line-height: var(--line-height--md);
