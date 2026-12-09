@@ -339,7 +339,12 @@ export class KnowledgeCollectionCatalogService {
 			listableProjectIds ?? 'all',
 			{},
 		);
-		const data = (await this.addAgentCounts(summaries)).map(toDto);
+		const agentCounts = await this.collectionUsage.countAgentsByCollection(
+			summaries.map(({ collection }) => collection.id),
+		);
+		const data = summaries.map((summary) =>
+			toDto(summary, agentCounts.get(summary.collection.id) ?? 0),
+		);
 
 		return { count: data.length, data };
 	}
@@ -386,21 +391,9 @@ export class KnowledgeCollectionCatalogService {
 			throw new NotFoundError('Knowledge collection not found');
 		}
 
-		const [counted] = await this.addAgentCounts([summary]);
-		return toDto(counted);
-	}
-
-	private async addAgentCounts(
-		summaries: KnowledgeCollectionSummary[],
-	): Promise<Array<KnowledgeCollectionSummary & { agentCount: number }>> {
-		const agentCounts = await this.collectionUsage.countAgentsByCollection(
-			summaries.map(({ collection }) => collection.id),
-		);
-
-		return summaries.map((summary) => ({
-			...summary,
-			agentCount: agentCounts.get(summary.collection.id) ?? 0,
-		}));
+		const collectionId = summary.collection.id;
+		const agentCounts = await this.collectionUsage.countAgentsByCollection([collectionId]);
+		return toDto(summary, agentCounts.get(collectionId) ?? 0);
 	}
 
 	private nameTakenError() {
@@ -408,13 +401,10 @@ export class KnowledgeCollectionCatalogService {
 	}
 }
 
-function toDto({
-	collection,
-	homeProject,
-	fileCount,
-	totalFileSizeBytes,
-	agentCount,
-}: KnowledgeCollectionSummary & { agentCount: number }): KnowledgeCollectionDto {
+function toDto(
+	{ collection, homeProject, fileCount, totalFileSizeBytes }: KnowledgeCollectionSummary,
+	agentCount: number,
+): KnowledgeCollectionDto {
 	return {
 		id: collection.id,
 		name: collection.name,
