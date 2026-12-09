@@ -27,6 +27,10 @@ describe('Service account usage', () => {
 		expect(SERVICE_ACCOUNT_USAGE.name).toBe('Service account usage');
 	});
 
+	it('has no user_id on purpose, because it describes service accounts and not a person', () => {
+		expect(SERVICE_ACCOUNT_USAGE.userIdOptional).toBe(true);
+	});
+
 	it('is composed in the registry', () => {
 		expect(TELEMETRY_EVENT.SERVICE_ACCOUNTS.SERVICE_ACCOUNT_USAGE).toBe(SERVICE_ACCOUNT_USAGE);
 	});
