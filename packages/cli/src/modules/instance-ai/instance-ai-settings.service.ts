@@ -26,7 +26,7 @@ import type {
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { GlobalConfig, readEnvValue } from '@n8n/config';
-import type { InstanceAiConfig, DeploymentConfig } from '@n8n/config';
+import type { InstanceAiConfig, DeploymentConfig, SecurityConfig } from '@n8n/config';
 import { DbLock, DbLockService, SettingsRepository } from '@n8n/db';
 import type { CredentialsEntity, ICredentialsDb, OperationContext, User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
@@ -72,6 +72,12 @@ import {
 export { INSTANCE_AI_DAYTONA_CREDENTIAL_POLICY, INSTANCE_AI_N8N_SANDBOX_CREDENTIAL_POLICY };
 
 import { diffSettings, urlWithoutSecrets } from './assistant-audit';
+import {
+	AwsBedrockConnection,
+	readAwsBedrockCredential,
+	readAwsBedrockEnvironment,
+	type AwsBedrockSignIn,
+} from './aws-bedrock-connection';
 import { InstanceAiCloudBrowserService } from './browser/instance-ai-cloud-browser.service';
 import {
 	CustomModelEndpointConnection,
@@ -188,6 +194,18 @@ function validateModelCredential({
 	type: string;
 	data: Record<string, unknown>;
 }): void {
+	if (CREDENTIAL_TO_MODEL_PROVIDER[type] === 'aws-bedrock') {
+		if (type === 'aws') {
+			requireConnectionValue(type, data, 'accessKeyId');
+			requireConnectionValue(type, data, 'secretAccessKey');
+		}
+		try {
+			readAwsBedrockCredential(type, data);
+		} catch (error) {
+			throw new UnprocessableRequestError(ensureError(error).message);
+		}
+		return;
+	}
 	// This type signs in with more than a key, so the URL is the one field that every login needs
 	if (type === 'customModelEndpointApi') {
 		requireHttpUrl(type, data, 'url');
@@ -239,6 +257,10 @@ function isVertexAnthropicModelId(
 
 function isGoogleVertexModelId(id: `${string}/${string}`): id is `google-vertex/${string}` {
 	return id.startsWith('google-vertex/');
+}
+
+function isAwsBedrockModelId(id: `${string}/${string}`): id is `aws-bedrock/${string}` {
+	return id.startsWith('aws-bedrock/');
 }
 
 function validateSearchCredential({
@@ -343,6 +365,8 @@ export class InstanceAiSettingsService {
 
 	private readonly deploymentConfig: DeploymentConfig;
 
+	private readonly securityConfig: SecurityConfig;
+
 	private readonly environmentSandboxProvider: InstanceAiSandboxProvider;
 
 	private sandboxProviderOverride?: InstanceAiSandboxProvider;
@@ -376,6 +400,8 @@ export class InstanceAiSettingsService {
 
 	private warnedInvalidModelHeaders = false;
 
+	private warnedInvalidBedrockEnvironment = false;
+
 	private trustedDomains?: ReadonlySet<string>;
 
 	constructor(
@@ -393,9 +419,11 @@ export class InstanceAiSettingsService {
 		private readonly cloudBrowserService: InstanceAiCloudBrowserService,
 		private readonly credentialsOverwrites: CredentialsOverwrites,
 		private readonly customModelEndpointConnection: CustomModelEndpointConnection,
+		private readonly awsBedrockConnection: AwsBedrockConnection,
 	) {
 		this.config = globalConfig.instanceAi;
 		this.deploymentConfig = globalConfig.deployment;
+		this.securityConfig = globalConfig.security;
 		this.environmentSandboxProvider = this.sandboxSettingsService.getProvider();
 		this.environmentN8nSandboxServiceUrl = this.config.n8nSandboxServiceUrl;
 	}
@@ -560,8 +588,14 @@ export class InstanceAiSettingsService {
 			envManaged: {
 				model: {
 					provider: modelConnectionEnvConfigured,
-					apiKey: Boolean(c.modelApiKey.trim() || providerModelApiKeyConfigured),
-					baseUrl: Boolean(c.modelUrl.trim()),
+					// A Bedrock model signs in and finds its endpoint with variables of its own
+					apiKey:
+						modelProvider === 'aws-bedrock'
+							? modelConnectionEnvConfigured
+							: Boolean(c.modelApiKey.trim() || providerModelApiKeyConfigured),
+					baseUrl: Boolean(
+						(modelProvider === 'aws-bedrock' ? c.bedrockEndpoint : c.modelUrl).trim(),
+					),
 					model: this.hasEnvironmentModelName(),
 					apiFormat: this.environmentModelApiFormat !== undefined,
 				},
@@ -1666,6 +1700,13 @@ export class InstanceAiSettingsService {
 		if (!credentialProvider) {
 			return null;
 		}
+		if (credentialProvider === 'aws-bedrock') {
+			return {
+				kind: 'aws-bedrock',
+				id: `aws-bedrock/${modelName}`,
+				...this.awsBedrockConnection.toConnection(readAwsBedrockCredential(credentialType, data)),
+			};
+		}
 
 		const urlField = URL_FIELD_MAP[credentialType];
 		const rawUrl = urlField ? data[urlField] : undefined;
@@ -1883,6 +1924,7 @@ export class InstanceAiSettingsService {
 		if (provider === 'google-vertex' || provider === 'google-vertex-anthropic') {
 			return this.hasVertexEnvironmentConnection(provider);
 		}
+		if (provider === 'aws-bedrock') return this.environmentBedrockSignIn() !== null;
 		const providerApiKeyEnv = MODEL_PROVIDER_API_KEY_ENV.get(provider);
 		return Boolean(
 			this.config.modelApiKey.trim() ||
@@ -1967,6 +2009,18 @@ export class InstanceAiSettingsService {
 		const vertexConfig = this.vertexModelConfig(id);
 		if (vertexConfig) return vertexConfig;
 
+		if (isAwsBedrockModelId(id)) {
+			const signIn = this.environmentBedrockSignIn();
+			// Without a complete sign-in the config has no credentials, and the model fails to start
+			return {
+				kind: 'aws-bedrock',
+				id,
+				...(signIn
+					? this.awsBedrockConnection.toConnection(signIn)
+					: { region: this.config.bedrockRegion.trim() }),
+			};
+		}
+
 		const headers = this.environmentModelHeaders();
 		if (modelUrl || modelApiKey || headers) {
 			return {
@@ -1998,6 +2052,36 @@ export class InstanceAiSettingsService {
 				);
 		}
 		return headers;
+	}
+
+	/**
+	 * The Bedrock sign-in from the environment. The region variable turns it on, so it is
+	 * `null` without one, and also when the other variables are incomplete.
+	 */
+	private environmentBedrockSignIn(): AwsBedrockSignIn | null {
+		const c = this.config;
+		if (!c.bedrockRegion.trim()) {
+			if (c.bedrockAccessKeyId.trim() || c.bedrockRoleArn.trim()) {
+				this.warnInvalidBedrockEnvironment(
+					'N8N_INSTANCE_AI_BEDROCK_REGION is not set, so the other N8N_INSTANCE_AI_BEDROCK_* variables are ignored; falling back to saved settings',
+				);
+			}
+			return null;
+		}
+		try {
+			return readAwsBedrockEnvironment(c, this.securityConfig.awsSystemCredentialsAccess);
+		} catch (error) {
+			this.warnInvalidBedrockEnvironment(
+				`The N8N_INSTANCE_AI_BEDROCK_* variables are incomplete: ${ensureError(error).message}; falling back to saved settings`,
+			);
+			return null;
+		}
+	}
+
+	private warnInvalidBedrockEnvironment(message: string): void {
+		if (this.warnedInvalidBedrockEnvironment) return;
+		this.warnedInvalidBedrockEnvironment = true;
+		Container.get(Logger).scoped('instance-ai').warn(message);
 	}
 
 	private hasVertexEnvironmentConnection(provider: string): boolean {
