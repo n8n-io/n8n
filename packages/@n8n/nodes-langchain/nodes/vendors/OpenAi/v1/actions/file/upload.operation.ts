@@ -68,13 +68,12 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<INode
 		i,
 		binaryPropertyName,
 	);
+	formData.append('file', fileContent, {
+		filename,
+		contentType,
+	});
 
 	try {
-		formData.append('file', fileContent, {
-			filename,
-			contentType,
-		});
-
 		const response = await apiRequest.call(this, 'POST', requestPath`/files`, {
 			option: { formData },
 			headers: formData.getHeaders(),
