@@ -11,6 +11,7 @@ import { deepCopy, isHitlToolType, NodeHelpers, UnexpectedError, UserError } fro
 import { join, dirname } from 'path';
 
 import { LoadNodesAndCredentials } from './load-nodes-and-credentials';
+import { applyManagedCredentialToDescription } from './managed-credential-types';
 import { convertNodeToAiTool, convertNodeToHitlTool } from './tool-generation';
 import { satisfiesToolCapability, shouldAssignExecuteMethod, stripToolSuffix } from './utils';
 
@@ -90,7 +91,7 @@ export class NodeTypes implements INodeTypes {
 			}
 		}
 
-		return description;
+		return applyManagedCredentialToDescription(description, nodeTypeName);
 	}
 
 	getByName(nodeType: string): INodeType | IVersionedNodeType {
