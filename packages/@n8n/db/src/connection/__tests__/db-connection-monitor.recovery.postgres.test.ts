@@ -741,8 +741,9 @@ describe('DbConnectionMonitor recovery against real Postgres', () => {
 
 			try {
 				const pool = (dataSource.driver as unknown as PgDriver).master;
-				for (const leaked of [await pool.connect(), await pool.connect()]) {
-					leakedClients.push(leaked);
+				leakedClients.push(await pool.connect());
+				leakedClients.push(await pool.connect());
+				for (const leaked of leakedClients) {
 					leaked.on('error', () => {});
 					await leaked.query('SELECT 1');
 				}
