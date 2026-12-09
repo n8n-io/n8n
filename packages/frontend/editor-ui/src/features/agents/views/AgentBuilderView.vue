@@ -4109,7 +4109,6 @@ useKeybindings({
 			:is-building="embeddedAiWorking || embeddedAiBuilding"
 			:active-node-ids="visualizationActiveNodeIds"
 			:failed-node-ids="visualizationFailedNodeIds"
-			:hide-test-button="canvasBuilder"
 			:is-preview-open="isPreviewDockOpen"
 			:is-runnable="isBuilt"
 			:preview-disabled-reason="previewDisabledReason"

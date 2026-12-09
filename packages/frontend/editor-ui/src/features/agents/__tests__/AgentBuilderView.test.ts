@@ -1315,8 +1315,7 @@ describe('AgentBuilderView — preview routing', () => {
 			await nextTick();
 			const canvas = wrapper.getComponent({ name: 'AgentVisualization' });
 			expect(canvas.attributes('style')).toContain('left: 720px');
-			expect(canvas.props('hideTestButton')).toBe(true);
-			expect(wrapper.find('[data-testid="agent-visualization-test"]').exists()).toBe(false);
+			expect(wrapper.find('[data-testid="agent-visualization-test"]').exists()).toBe(true);
 			const assistant = wrapper.getComponent({ name: 'InstanceAiChatPanel' });
 			const preview = wrapper.getComponent({ name: 'AgentTestDock' });
 			expect(assistant.props('closable')).toBe(true);
@@ -1332,7 +1331,13 @@ describe('AgentBuilderView — preview routing', () => {
 			expect(aiDock.classes()).toContain('aiDockClosed');
 			expect(aiDock.attributes('aria-hidden')).toBe('true');
 			expect(canvas.attributes('style')).not.toContain('left: 720px');
-			await wrapper.get('[data-testid="agent-builder-instance-ai-btn"]').trigger('click');
+			await wrapper.get('[data-testid="agent-visualization-test"]').trigger('click');
+			await flushPromises();
+			expect(preview.props('isOpen')).toBe(true);
+			expect(assistant.props('visible')).toBe(false);
+			expect(canvas.attributes('style')).toContain('left: 720px');
+			preview.vm.$emit('open-build');
+			await nextTick();
 			expect(assistant.props('visible')).toBe(true);
 			expect(aiDock.classes()).not.toContain('aiDockClosed');
 			expect(wrapper.getComponent({ name: 'InstanceAiChatPanel' }).vm).toBe(originalAssistant);

@@ -60,7 +60,6 @@ const props = defineProps<{
 	isBuilding?: boolean;
 	activeNodeIds?: string[];
 	isPreviewOpen?: boolean;
-	hideTestButton?: boolean;
 	isRunnable?: boolean;
 	previewDisabledReason?: string;
 	validationIssues?: AgentConfigValidationIssue[];
@@ -947,16 +946,20 @@ watch(
 				data-testid="agent-visualization-model"
 				@click="!isBuilding && emit('edit', 'model')"
 			/>
-			<AgentTestButton
-				v-if="!hideTestButton"
-				:is-runnable="isRunnable === true"
-				:is-preview-open="isPreviewOpen"
-				:disabled-reason="previewDisabledReason"
-				:validation-issues="validationIssues"
-				test-id="agent-visualization-test"
-				@open-preview="emit('open-preview')"
-				@close-preview="emit('close-preview')"
-			/>
+		</div>
+		<div v-if="!isBuilding" :class="$style.executionButtonsContainer">
+			<div :class="$style.executionButtons">
+				<AgentTestButton
+					variant="solid"
+					size="large"
+					:is-runnable="isRunnable === true"
+					:is-preview-open="false"
+					:disabled-reason="previewDisabledReason"
+					:validation-issues="validationIssues"
+					test-id="agent-visualization-test"
+					@open-preview="emit('open-preview')"
+				/>
+			</div>
 		</div>
 		<AgentBuildingIndicator v-if="isBuilding" />
 	</section>
@@ -1012,6 +1015,34 @@ watch(
 	bottom: var(--spacing--lg);
 	right: var(--spacing--lg);
 	z-index: 10;
+}
+.executionButtonsContainer {
+	position: absolute;
+	inset: 0;
+	container-type: inline-size;
+	pointer-events: none;
+}
+.executionButtons {
+	position: absolute;
+	pointer-events: auto;
+	display: flex;
+	justify-content: center;
+	align-items: center;
+	gap: var(--spacing--xs);
+	left: 50%;
+	transform: translateX(-50%);
+	bottom: var(--spacing--sm);
+	width: auto;
+	z-index: 10;
+
+	:global(.button:not([data-icon-only])) {
+		padding-inline: var(--spacing--xs);
+	}
+
+	@container (max-width: 520px) {
+		left: var(--spacing--lg);
+		transform: none;
+	}
 }
 .scene {
 	position: absolute;

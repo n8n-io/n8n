@@ -13,6 +13,7 @@ const props = withDefaults(
 		disabledReason?: string;
 		iconOnly?: boolean;
 		variant?: 'outline' | 'ghost' | 'solid';
+		size?: 'small' | 'medium' | 'large';
 		validationIssues?: AgentConfigValidationIssue[];
 		testId?: string;
 	}>(),
@@ -20,6 +21,7 @@ const props = withDefaults(
 		isPreviewOpen: false,
 		iconOnly: false,
 		variant: 'outline',
+		size: 'medium',
 		validationIssues: () => [],
 		testId: undefined,
 	},
@@ -63,7 +65,7 @@ function onClick() {
 	>
 		<N8nButton
 			:variant="props.iconOnly ? 'outline' : props.variant"
-			size="medium"
+			:size="props.size"
 			icon="flask-conical"
 			:label="props.iconOnly ? undefined : label"
 			:aria-label="label"

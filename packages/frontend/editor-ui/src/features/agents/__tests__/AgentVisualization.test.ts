@@ -237,21 +237,22 @@ describe('AgentVisualization', () => {
 	it('opens Test chat and marks the active sections and central running state', async () => {
 		const wrapper = render();
 		await wrapper.setProps({ isRunnable: true, isRunning: true, activeNodeIds: ['knowledge'] });
-		await wrapper.get('[data-testid="agent-visualization-test"]').trigger('click');
+		const testButton = wrapper.get('[data-testid="agent-visualization-test"]');
+		await testButton.trigger('click');
 		expect(wrapper.emitted('open-preview')).toHaveLength(1);
 		expect(wrapper.get('[data-node-id="knowledge"]').attributes('aria-busy')).toBe('true');
 		expect(wrapper.get('[role="status"]').attributes('aria-label')).toBe('Agent is running');
 		await wrapper.setProps({ isPreviewOpen: true, isRunning: false, activeNodeIds: [] });
-		await wrapper.get('[data-testid="agent-visualization-test"]').trigger('click');
-		expect(wrapper.emitted('close-preview')).toHaveLength(1);
+		await testButton.trigger('click');
+		expect(wrapper.emitted('open-preview')).toHaveLength(2);
 		expect(wrapper.find('[role="status"]').exists()).toBe(false);
 		wrapper.unmount();
 	});
-	it('hides the separate Test button when the host uses the shared chat switch', async () => {
+	it('hides the canvas Test agent button while building', async () => {
 		const wrapper = render();
-		await wrapper.setProps({ hideTestButton: true });
+		expect(wrapper.find('[data-testid="agent-visualization-test"]').exists()).toBe(true);
+		await wrapper.setProps({ isBuilding: true });
 		expect(wrapper.find('[data-testid="agent-visualization-test"]').exists()).toBe(false);
-		expect(wrapper.find('[data-testid="agent-visualization-pause"]').exists()).toBe(false);
 		expect(wrapper.find('[data-testid="agent-visualization-model"]').exists()).toBe(true);
 		wrapper.unmount();
 	});
