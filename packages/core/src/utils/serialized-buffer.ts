@@ -82,7 +82,7 @@ function cachedForBudget(cache: BudgetCache | undefined, budget: number): WalkRe
 	if (!cache) return undefined;
 	let bestKey: number | undefined;
 	for (const key of cache.keys()) {
-		if (key <= budget && (bestKey === undefined || key > bestKey)) bestKey = key;
+		if (key >= budget && (bestKey === undefined || key < bestKey)) bestKey = key;
 	}
 	if (bestKey === undefined) return undefined;
 	const entry = cache.get(bestKey);
