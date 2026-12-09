@@ -48,6 +48,14 @@ vi.mock('@n8n/frontend-module-type-availability-policies', async (importOriginal
 	}),
 }));
 
+const executionLimitsAccess = vi.hoisted(() => ({ canRead: false }));
+vi.mock('@n8n/frontend-module-execution-limits', () => ({
+	useExecutionLimitsAccess: () => ({
+		canReadExecutionLimits: ref(executionLimitsAccess.canRead),
+		entryRouteName: 'ExecutionLimitsView',
+	}),
+}));
+
 const routerPush = vi.fn();
 vi.mock('vue-router', async (importOriginal) => ({
 	...(await importOriginal<typeof import('vue-router')>()),
@@ -107,6 +115,30 @@ describe('SecuritySettings', () => {
 		checkEnvFeatureFlag.mockReturnValue(false);
 		usersStore.updateEnforceMfa = vi.fn().mockResolvedValue(undefined);
 		policyAccess.canManage = false;
+		executionLimitsAccess.canRead = false;
+	});
+
+	describe('workflow limits', () => {
+		it('shows a Preview badge and opens the page when the user can read execution limits', async () => {
+			executionLimitsAccess.canRead = true;
+			const { getByRole, getByTestId } = renderView();
+
+			const row = getByRole('button', { name: 'Workflow limits' });
+			expect(row).toHaveTextContent('Configure');
+			expect(getByTestId('security-execution-limits-section')).toHaveTextContent('Limits');
+			expect(within(row).getByTestId('security-execution-limits-preview-badge')).toHaveTextContent(
+				'Preview',
+			);
+			await userEvent.click(row);
+
+			expect(routerPush).toHaveBeenCalledWith({ name: 'ExecutionLimitsView' });
+		});
+
+		it('hides the workflow limits section when the user cannot read execution limits', () => {
+			const { queryByTestId } = renderView();
+
+			expect(queryByTestId('security-execution-limits-section')).not.toBeInTheDocument();
+		});
 	});
 
 	describe('node and credential policies', () => {

@@ -270,6 +270,7 @@ describe('FrontendService', () => {
 		globalConfig.endpoints.frontendHealthCheckTimeoutMs = 5000;
 		globalConfig.aiAssistant.baseUrl = '';
 		globalConfig.aiGateway.enabled = false;
+		licenseState.isExecutionLimitsLicensed.mockReturnValue(false);
 		licenseState.isAiGatewayLicensed.mockReturnValue(false);
 		licenseState.isAiGatewayCloudUbbLicensed.mockReturnValue(false);
 	});
@@ -299,6 +300,15 @@ describe('FrontendService', () => {
 	});
 
 	describe('getSettings', () => {
+		it('refreshes the execution limits license on each request', async () => {
+			const { service } = createMockService();
+			licenseState.isExecutionLimitsLicensed.mockReturnValue(true);
+			expect((await service.getSettings()).enterprise.executionLimits).toBe(true);
+
+			licenseState.isExecutionLimitsLicensed.mockReturnValue(false);
+			expect((await service.getSettings()).enterprise.executionLimits).toBe(false);
+		});
+
 		it('refreshes Inbox availability from registered sources on each request', async () => {
 			moduleRegistry.isActive.mockReturnValue(true);
 			inboxService.getSettings

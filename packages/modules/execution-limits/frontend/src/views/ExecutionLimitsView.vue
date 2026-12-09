@@ -1,0 +1,41 @@
+<script setup lang="ts">
+import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
+import { N8nSettingsLayout, N8nSettingsPageHeader } from '@n8n/design-system';
+import { VIEWS } from '@n8n/frontend-constants/views';
+import { useI18n } from '@n8n/i18n';
+import { onMounted } from 'vue';
+import { useRouter } from 'vue-router';
+
+const i18n = useI18n();
+const router = useRouter();
+const documentTitle = useDocumentTitle();
+
+function onBack() {
+	void router.push({ name: VIEWS.SECURITY_SETTINGS });
+}
+
+onMounted(() => {
+	documentTitle.set(i18n.baseText('executionLimits.page.title'));
+});
+</script>
+
+<template>
+	<N8nSettingsLayout
+		show-back
+		:back-label="i18n.baseText('settings.security')"
+		:class="$style.layout"
+		@back="onBack"
+	>
+		<N8nSettingsPageHeader
+			:title="i18n.baseText('executionLimits.page.title')"
+			:description="i18n.baseText('executionLimits.page.description')"
+			:show-docs-link="false"
+		/>
+	</N8nSettingsLayout>
+</template>
+
+<style lang="scss" module>
+.layout {
+	padding-top: 0;
+}
+</style>

@@ -60,6 +60,7 @@ export const defaultSettings: FrontendSettings = {
 		},
 		customRoles: false,
 		personalSpacePolicy: false,
+		executionLimits: false,
 		dataRedaction: false,
 		otelCustomSpanAttributes: false,
 		workflowReviews: false,
