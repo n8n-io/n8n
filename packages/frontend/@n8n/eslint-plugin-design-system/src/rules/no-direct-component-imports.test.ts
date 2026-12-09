@@ -62,6 +62,7 @@ const dialogBan = requireBan('reka-ui', 'Dialog');
 const dateRangeBan = requireBan('reka-ui', 'DateRangePicker');
 const toggleBan = requireBan('reka-ui', 'Toggle');
 const menuBan = requireBan('element-plus', 'ElMenu');
+const dialogElementBan = requireBan('element-plus', 'ElDialog');
 const tabsBan = requireBan('element-plus', 'ElTabs');
 const radioBan = requireBan('reka-ui', 'RadioGroup');
 
@@ -90,7 +91,7 @@ ruleTester.run('no-direct-component-imports', NoDirectComponentImportsRule, {
 		},
 		{
 			name: 'an element-plus component that is not migrated yet',
-			code: "import { ElDialog } from 'element-plus';",
+			code: "import { ElDrawer } from 'element-plus';",
 		},
 		{
 			name: 'an element-plus service stays available',
@@ -145,7 +146,7 @@ ruleTester.run('no-direct-component-imports', NoDirectComponentImportsRule, {
 		},
 		{
 			name: 'a pending element-plus deep path',
-			code: "import Dialog from 'element-plus/es/components/dialog';",
+			code: "import Drawer from 'element-plus/es/components/drawer';",
 		},
 	],
 	invalid: [
@@ -285,7 +286,7 @@ ruleTester.run('no-direct-component-imports', NoDirectComponentImportsRule, {
 		},
 		{
 			name: 'only the unlisted specifier is flagged next to a pending import',
-			code: "import { ElDialog, ElButton } from 'element-plus';",
+			code: "import { ElDrawer, ElButton } from 'element-plus';",
 			errors: [
 				{
 					messageId: 'noDirectPrimitiveImport',
@@ -320,6 +321,16 @@ ruleTester.run('no-direct-component-imports', NoDirectComponentImportsRule, {
 			name: 'reka radio primitives outside the wrapper',
 			code: "import { RadioGroupRoot, RadioGroupItem } from 'reka-ui';",
 			errors: [error('RadioGroupRoot', radioBan), error('RadioGroupItem', radioBan)],
+		},
+		{
+			name: 'element-plus dialog points at N8nDialog',
+			code: "import { ElDialog } from 'element-plus';",
+			errors: [error('ElDialog', dialogElementBan)],
+		},
+		{
+			name: 'deep element-plus dialog path',
+			code: "import Dialog from 'element-plus/es/components/dialog';",
+			errors: [error('element-plus/es/components/dialog', dialogElementBan)],
 		},
 		{
 			name: 'element-plus tabs point at N8nTabs',
@@ -373,6 +384,11 @@ vueRuleTester.run('no-direct-component-imports templates', NoDirectComponentImpo
 			code: template('<el-menu-button />'),
 		},
 		{
+			name: 'dialog template tags in the allowed wrapper path',
+			filename: wrapperFile('components/N8nDialog', 'Dialog.vue'),
+			code: template('<el-dialog><ElDialog /></el-dialog>'),
+		},
+		{
 			name: 'tabs template tags in the allowed wrapper path',
 			filename: wrapperFile('components/N8nTabs', 'Tabs.vue'),
 			code: template('<el-tabs><ElTabPane /></el-tabs>'),
@@ -412,6 +428,18 @@ vueRuleTester.run('no-direct-component-imports templates', NoDirectComponentImpo
 			filename: 'Component.vue',
 			code: "<script>import { injectRadioGroupRootContext } from 'reka-ui';</script>",
 			errors: [error('injectRadioGroupRootContext', radioBan)],
+		},
+		{
+			name: 'kebab-case dialog template tag',
+			filename: 'Component.vue',
+			code: template('<el-dialog />'),
+			errors: [error('el-dialog', dialogElementBan)],
+		},
+		{
+			name: 'PascalCase dialog template tag',
+			filename: 'Component.vue',
+			code: template('<ElDialog />'),
+			errors: [error('ElDialog', dialogElementBan)],
 		},
 		{
 			name: 'kebab-case tabs template tag',

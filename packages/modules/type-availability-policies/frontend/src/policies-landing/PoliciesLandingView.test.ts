@@ -19,6 +19,7 @@ import {
 	PROJECT_POLICIES_VIEW,
 	PROJECT_POLICY_VIEW,
 } from '../type-availability-policies.constants';
+import { setProjectPoliciesFlag } from '../__tests__/projectPoliciesFlag';
 
 const { push, replace, api } = vi.hoisted(() => ({
 	push: vi.fn(),
@@ -89,9 +90,10 @@ const renderView = createComponentRenderer(PoliciesLandingView, {
 
 const renderDefault = () => renderView({ pinia: createTestingPinia() });
 
-function renderForAdmin() {
+function renderForAdmin({ projectPoliciesEnabled = true } = {}) {
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
+	setProjectPoliciesFlag(projectPoliciesEnabled);
 	useRBACStore().setGlobalScopes(['nodeTypePolicy:manage', 'credentialTypePolicy:manage']);
 	return renderView({ pinia });
 }
@@ -129,6 +131,28 @@ describe('PoliciesLandingView', () => {
 			'href',
 			INSTANCE_POLICY_DOCS_URL,
 		);
+	});
+
+	it('describes policies across the instance and per project when project policies are on', () => {
+		const { getByText } = renderForAdmin();
+
+		expect(
+			getByText(
+				'Choose which nodes and credentials people can use, across the instance and per project.',
+				{ exact: false },
+			),
+		).toBeInTheDocument();
+	});
+
+	it('describes only instance policies when project policies are off', () => {
+		const { getByText, queryByText } = renderForAdmin({ projectPoliciesEnabled: false });
+
+		expect(
+			getByText('Choose which nodes and credentials people can use across the instance.', {
+				exact: false,
+			}),
+		).toBeInTheDocument();
+		expect(queryByText(/per project/)).not.toBeInTheDocument();
 	});
 
 	it('marks the page as a preview', () => {
@@ -419,6 +443,15 @@ describe('PoliciesLandingView', () => {
 			expect(api.fetchProjectPolicies).toHaveBeenCalled();
 			expect(getByTestId('policies-landing-instance-row')).toBeInTheDocument();
 			expect(queryByTestId('policies-landing-projects-section')).not.toBeInTheDocument();
+		});
+
+		it('shows no Projects section and reads no project list when project policies are off', async () => {
+			const { getByTestId, queryByTestId } = renderForAdmin({ projectPoliciesEnabled: false });
+			await flushPromises();
+
+			expect(getByTestId('policies-landing-instance-row')).toBeInTheDocument();
+			expect(queryByTestId('policies-landing-projects-section')).not.toBeInTheDocument();
+			expect(api.fetchProjectPolicies).not.toHaveBeenCalled();
 		});
 
 		it.each(['nodeTypePolicy:manage', 'credentialTypePolicy:manage'] as const)(

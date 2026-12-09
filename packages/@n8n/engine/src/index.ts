@@ -96,15 +96,12 @@ export type { JsonObject, JsonValue } from './common';
 export {
 	compareByConcatenationOrder,
 	deriveLoops,
-	findActionTargetPath,
 	GraphValidationError,
 	isBatchStepConfig,
 	validateExecutableGraph,
 } from './graph';
 export type {
-	ActionTargetPath,
 	BatchStepConfig,
-	GraphAttachment,
 	GraphEdge,
 	GraphNode,
 	StepConfig,
@@ -163,6 +160,7 @@ export {
 	attachStepErrorDetails,
 	ExecutionNotFoundError,
 	InvalidParentLinkError,
+	STEP_KINDS,
 	StepNotFoundError,
 	stepErrorDetails,
 } from './execution';
@@ -189,6 +187,7 @@ export type {
 	StepError,
 	StepKey,
 	StepKeyId,
+	StepKind,
 	StepRecord,
 	ResumeCause,
 	StepSlots,

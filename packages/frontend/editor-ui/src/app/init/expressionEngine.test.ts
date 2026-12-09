@@ -24,6 +24,7 @@ describe('initializeExpressionEngine', () => {
 				runtimeBundle: '/* runtime bundle */',
 				sharedCaller: true,
 				lazyAcquire: true,
+				nativeEvaluation: true,
 			}),
 		);
 	});

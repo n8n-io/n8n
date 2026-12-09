@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
+import { n8nIdSchema } from './schemas/id.schema';
 import type { ProjectIcon } from './schemas/project.schema';
+import type { SelfHealingResultOutcome } from './self-healing-results';
 import { Z } from './zod-class';
 
 export class UpdateSelfHealingConfigurationDto extends Z.class({
@@ -48,3 +50,38 @@ export type SelfHealingStatusDto = {
 	/** The user's personal project, where the user can always add a configuration. */
 	setupProjectId: string | null;
 };
+
+export const SELF_HEALING_STATUS_BATCH_LIMIT = 100;
+
+const statusBatchIds = z.array(n8nIdSchema).min(1).max(SELF_HEALING_STATUS_BATCH_LIMIT);
+
+export class GetWorkflowSelfHealingStatusDto extends Z.class({
+	workflowIds: statusBatchIds,
+}) {}
+
+export class GetExecutionSelfHealingStatusDto extends Z.class({
+	executionIds: statusBatchIds,
+}) {}
+
+export type WorkflowSelfHealingStatus = {
+	/** True when an enabled configuration covers the workflow. */
+	covered: boolean;
+	/**
+	 * ID of the configuration that selects the workflow, enabled or paused.
+	 * Null when none exists or the user cannot configure the project.
+	 */
+	configurationId: number | null;
+	/** Open results that the user can review, triggered by the workflow or changing it. */
+	openFixCount: number;
+};
+
+export type WorkflowSelfHealingStatusBatchResponse = Record<string, WorkflowSelfHealingStatus>;
+
+export type ExecutionSelfHealingStatus = {
+	resultId: string;
+	projectId: string;
+	workflowId: string;
+	outcome: SelfHealingResultOutcome;
+};
+
+export type ExecutionSelfHealingStatusBatchResponse = Record<string, ExecutionSelfHealingStatus>;

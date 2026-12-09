@@ -11,9 +11,11 @@ import {
 	onBeforeUnmount,
 	useTemplateRef,
 	nextTick,
+	type ComponentPublicInstance,
 	type Ref,
 } from 'vue';
 import {
+	N8nSpinner,
 	N8nAiActivityStepGroup,
 	N8nAttachment,
 	N8nAttachmentGroup,
@@ -54,6 +56,7 @@ import { usePostHog } from '@/app/stores/posthog.store';
 import { useToast } from '@n8n/composables/useToast';
 import { useDeviceSupport } from '@n8n/composables/useDeviceSupport';
 import ChatInputBase from '@/features/ai/shared/components/ChatInputBase.vue';
+import { useScrollButtonBesideHeader } from '@/features/ai/shared/composables/useScrollButtonBesideHeader';
 import ChatMessageQueue from '@/features/ai/shared/components/ChatMessageQueue.vue';
 import type {
 	ChatMessageQueueSteerAction,
@@ -94,6 +97,7 @@ import {
 	type AgentChatComposerChip,
 } from '../utils/composer-attachments';
 import type {
+	AgentChatSend,
 	AgentContinueLoadedEvent,
 	AgentUsageUpdate,
 	AgentSendToAssistantEvent,
@@ -146,7 +150,7 @@ const props = withDefaults(
 		connectedTriggers: string[];
 		canSendToAssistant?: boolean;
 		dismissedFixToolCallIds?: string[];
-		beforeSend?: () => Promise<void> | void;
+		beforeSend?: (message: AgentChatSend) => Promise<void> | void;
 		inputDraft?: string;
 		backgroundJobsActive?: boolean;
 		/** `'chat'` (default) talks to the builder's draft/test chat; `'n8n-chat'` talks to the published n8n Chat channel; `'system'` talks to a system agent, such as the n8n Assistant. */
@@ -313,7 +317,11 @@ defineSlots<{
 	 * composer does not take input, as for the built-in attach button.
 	 */
 	'footer-start'?: (props: { disabled: boolean }) => unknown;
-	'composer-start'?: () => unknown;
+	/**
+	 * Content directly above the composer, or above a card that replaces it.
+	 * The scroll-to-bottom button shares its line.
+	 */
+	'composer-header'?: () => unknown;
 	/** Controls at the end of the composer footer, next to the send button. */
 	'composer-actions'?: () => unknown;
 	/**
@@ -546,7 +554,7 @@ function onChatInputKeydown(event: KeyboardEvent) {
 	) {
 		return;
 	}
-	const item = queuedMessages.value.at(-1);
+	const item = queueRows.value.at(-1);
 	if (!item || isQueueItemBusy(item)) return;
 	event.preventDefault();
 	event.stopPropagation();
@@ -1305,7 +1313,9 @@ const isCenteredEmpty = computed(
 /** The input renders under the centered empty state or in the scroll area overlay. Only one copy is mounted. */
 const [DefineInput, ReuseInput] = createReusableTemplate();
 
-const scrollArea = useTemplateRef<ChatScrollAreaExposed>('scrollArea');
+const scrollArea = useTemplateRef<ChatScrollAreaExposed & ComponentPublicInstance>('scrollArea');
+const composerHeader = useTemplateRef<HTMLElement>('composerHeader');
+const scrollAreaStyle = useScrollButtonBesideHeader(scrollArea, composerHeader);
 
 /** The user wants to see the reply to their own message, so follow it even after a scroll up. */
 watch(
@@ -1474,7 +1484,7 @@ function shouldClearSubmittedDraft(text: string, staleControlledDraft?: string):
 async function submitDraft(
 	text: string,
 	files: File[],
-	options: { staleControlledDraft?: string } = {},
+	options: { staleControlledDraft?: string; fromQueuedMessage?: true } = {},
 ): Promise<SubmitResult> {
 	if (!text && files.length === 0) return 'rejected';
 	if (isSubmissionBlocked.value) return 'busy';
@@ -1482,9 +1492,9 @@ async function submitDraft(
 	// suggestion, stays as the user's draft.
 	if (isWaitingOnOpenCard.value) return 'busy';
 	// Taken before any await, so a user send made while this hand-off runs cannot claim it.
-	const ownedHandoffPreview = submittingQueuedExternalMessage ? handoffPreview : undefined;
+	const ownedHandoffPreview = options.fromQueuedMessage ? handoffPreview : undefined;
 	if (ownedHandoffPreview) handoffPreview = undefined;
-	const ownedClientContext = submittingQueuedExternalMessage ? externalClientContext : undefined;
+	const ownedClientContext = options.fromQueuedMessage ? externalClientContext : undefined;
 	const hadNoMessagesBeforeSend = messages.value.length === 0;
 	const isCurrentTarget = captureTarget();
 
@@ -1505,7 +1515,7 @@ async function submitDraft(
 		text,
 		files,
 		fromComposer: true,
-		staleControlledDraft: options.staleControlledDraft,
+		...options,
 		handoffPreview: ownedHandoffPreview,
 		clientContext: ownedClientContext,
 	});
@@ -1519,6 +1529,8 @@ interface SendRequest {
 	 * send clears the composer. A host send leaves the composer to the user.
 	 */
 	fromComposer: boolean;
+	/** The panel submits a queued handoff. A retry from the composer has its own request. */
+	fromQueuedMessage?: true;
 	/** Controlled draft value before handoff, so an un-flushed `v-model` echo still clears. */
 	staleControlledDraft?: string;
 	/** The bubble a hand-off installed before it was sent. */
@@ -1541,8 +1553,16 @@ async function sendRequest(request: SendRequest): Promise<SubmitResult> {
 
 	isPreparingToSend.value = true;
 	try {
+		let notifyHostOnAcceptance: (() => void) | undefined;
 		try {
-			await props.beforeSend?.();
+			await props.beforeSend?.({
+				text,
+				isFirstMessage: !messages.value.some((entry) => entry.role === 'user'),
+				...(request.fromQueuedMessage && { fromQueuedMessage: request.fromQueuedMessage }),
+				onAccepted: (callback) => {
+					notifyHostOnAcceptance = callback;
+				},
+			});
 		} catch {
 			return 'rejected';
 		}
@@ -1568,6 +1588,8 @@ async function sendRequest(request: SendRequest): Promise<SubmitResult> {
 		);
 		const sentFiles = files.length > 0 ? files : undefined;
 		const onAccepted = (queueId?: string) => {
+			// Admission belongs to the originating request, even if its panel has since changed.
+			if (!accepted) notifyHostOnAcceptance?.();
 			accepted = true;
 			if (!isCurrentTarget()) return;
 			// The retry is the wallet re-check: drop the stale credits stop. A
@@ -1693,6 +1715,7 @@ async function submitQueuedExternalMessage() {
 	try {
 		if (wroteDraft) inputText.value = message;
 		result = await submitDraft(message.trim(), [...attachedFiles.value], {
+			fromQueuedMessage: true,
 			staleControlledDraft,
 		});
 	} finally {
@@ -2038,13 +2061,14 @@ onBeforeUnmount(() => {
 						content-position="above"
 					>
 						<template #prefix>
-							<N8nIcon
-								:icon="backgroundInProgress ? 'loader-circle' : 'circle'"
-								:spin="backgroundInProgress"
+							<N8nSpinner
+								v-if="backgroundInProgress"
+								type="dots"
 								size="small"
-								:class="{ [$style.jobSpinner]: backgroundInProgress }"
+								:class="$style.jobSpinner"
 								aria-hidden="true"
 							/>
+							<N8nIcon v-else icon="circle" size="small" aria-hidden="true" />
 						</template>
 						<template #header-trailing>
 							<span
@@ -2067,12 +2091,13 @@ onBeforeUnmount(() => {
 										]"
 										:data-status="job.status"
 									>
-										<N8nIcon
-											:icon="job.indicator.icon"
-											:spin="job.indicator.icon === 'loader-circle'"
+										<N8nSpinner
+											v-if="job.indicator.icon === 'loader-circle'"
+											type="dots"
 											size="small"
-											:class="{ [$style.jobSpinner]: job.indicator.icon === 'loader-circle' }"
+											:class="$style.jobSpinner"
 										/>
+										<N8nIcon v-else :icon="job.indicator.icon" size="small" />
 									</span>
 									<span :class="$style.jobLabel">{{ job.label }}</span>
 									<N8nText
@@ -2119,6 +2144,9 @@ onBeforeUnmount(() => {
 						</div>
 					</N8nAiActivityStepGroup>
 				</div>
+				<div v-if="$slots['composer-header']" ref="composerHeader" :class="$style.composerHeader">
+					<slot name="composer-header" />
+				</div>
 				<div v-if="hasDockedCard">
 					<AgentChatPlan
 						v-if="currentPlan && showPlanCard && planStopActive"
@@ -2162,7 +2190,6 @@ onBeforeUnmount(() => {
 							:disabled="pendingBackgroundResponses.has(backgroundApproval.approval.toolCallId)"
 							@submit="respondToBackgroundApproval(backgroundApproval.approval, $event)"
 						/>
-						<slot name="composer-start" />
 					</div>
 				</div>
 				<div v-else :class="$style.composer">
@@ -2259,7 +2286,6 @@ onBeforeUnmount(() => {
 							</N8nAttachmentGroup>
 						</template>
 						<template #footer-start>
-							<slot name="composer-start" />
 							<N8nTooltip
 								v-if="showAttach && showAttachButton"
 								as-child
@@ -2384,6 +2410,7 @@ onBeforeUnmount(() => {
 			v-else
 			ref="scrollArea"
 			:class="$style.scrollArea"
+			:style="scrollAreaStyle"
 			:loading-older="isLoadingOlderMessages"
 			@load-older="onLoadOlderMessages"
 		>
@@ -2529,6 +2556,12 @@ onBeforeUnmount(() => {
 .composer {
 	display: flex;
 	flex-direction: column;
+}
+
+/* As wide as its content, so the scroll-to-bottom button can share its line. */
+.composerHeader {
+	display: flex;
+	align-self: flex-start;
 }
 
 .inputArea {

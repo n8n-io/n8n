@@ -266,6 +266,7 @@ describe('PromotionsService', () => {
 			folderService,
 			mock(),
 			mock(),
+			credentialSelection,
 		);
 		service = new PromotionsService(
 			resolver,
@@ -1415,6 +1416,7 @@ describe('PromotionsService', () => {
 					input,
 					actor,
 					{
+						projectId: null,
 						branchName: result.git.branchName,
 						baseBranchName: 'staging',
 						commitSha: 'newsha',
@@ -1453,6 +1455,7 @@ describe('PromotionsService', () => {
 					input,
 					actor,
 					{
+						projectId: null,
 						branchName: result.git.branchName,
 						baseBranchName: 'staging',
 						commitSha: 'newsha',
@@ -1839,6 +1842,7 @@ describe('PromotionsService', () => {
 				input,
 				actor,
 				{
+					projectId: 'p1',
 					branchName: result.git.branchName,
 					baseBranchName: 'staging',
 					commitSha: 'selsha',
@@ -1883,6 +1887,7 @@ describe('PromotionsService', () => {
 				input,
 				actor,
 				{
+					projectId: 'p1',
 					branchName: result.git.branchName,
 					baseBranchName: 'staging',
 					commitSha: 'selsha',
@@ -2504,19 +2509,6 @@ describe('PromotionsService', () => {
 			expect(gitService.clone.mock.invocationCallOrder[0]).toBeLessThan(
 				n8nPackagesService.exportPackageToDirectory.mock.invocationCallOrder[0],
 			);
-		});
-
-		it('refuses a project-scope environment', async () => {
-			resolver.resolveForProject.mockResolvedValue(promoteInput({ scope: 'projects' }));
-			ownedByP1('w1', 'w2');
-
-			await expect(
-				service.promoteProjectSelection('p1', actor, {
-					workflowIds: ['w1', 'w2'],
-					commitMessage: 'm',
-				}),
-			).rejects.toThrow('instance environment');
-			expect(n8nPackagesService.exportPackageToDirectory).not.toHaveBeenCalled();
 		});
 
 		it('refuses a missing project', async () => {
@@ -3200,6 +3192,7 @@ describe('PromotionsService', () => {
 					layoutConflictPolicy: 'follow-package',
 					credentialPersonalRoute: 'exclude',
 					excludedProjectIds: new Set(),
+					projectWriteScope: 'project:update',
 					ctx: {},
 				},
 				expect.any(GitCommitPackageReader),
@@ -3799,6 +3792,37 @@ describe('PromotionsService', () => {
 				expect(n8nPackagesService.planPackageSelection).not.toHaveBeenCalled();
 			});
 
+			it('leaves a credential that the user cannot read out of the Apply preview', async () => {
+				const credential = (id: string, name: string) => ({
+					path: `projects/alpha/credentials/${id}/credential.json`,
+					projectId: 'p1',
+					credential: { id, name, type: 'stripeApi' },
+				});
+				inventoryReader.read.mockResolvedValue({
+					...inventory,
+					credentials: [credential('c1', 'Stripe'), credential('c2', 'Payroll')],
+				});
+				credentialSelection.findUnreadableOwnedIds.mockResolvedValue(new Set(['c2']));
+				sharedWorkflowRepository.findOwnedWorkflowIdsByProjects.mockResolvedValue([]);
+				// The preview lists only the credentials of this selection, so the test stops at the plan.
+				n8nPackagesService.planPackageSelection.mockRejectedValue(new Error('planned'));
+
+				await expect(
+					applyPreviewService.build({
+						user: actor,
+						projectId: 'p1',
+						files: new Map([['manifest.json', Buffer.from(JSON.stringify(emptyManifest))]]),
+						instance: { manifest: emptyManifest, files: [], contents: new Map() },
+					}),
+				).rejects.toThrow('planned');
+				expect(n8nPackagesService.planPackageSelection).toHaveBeenCalledWith(
+					expect.anything(),
+					expect.any(GitCommitPackageReader),
+					expect.objectContaining({ selectedCredentialIds: ['c1'] }),
+					'check',
+				);
+			});
+
 			it('rejects a credential that the branch does not hold under the project', async () => {
 				inventoryReader.read.mockResolvedValue({
 					...inventory,
@@ -3853,6 +3877,7 @@ describe('PromotionsService', () => {
 						publishingPolicy: 'preserve-target-state',
 						layoutConflictPolicy: 'follow-package',
 						credentialPersonalRoute: 'exclude',
+						projectWriteScope: 'promotions:apply',
 						ctx: {},
 					},
 					expect.any(GitCommitPackageReader),
