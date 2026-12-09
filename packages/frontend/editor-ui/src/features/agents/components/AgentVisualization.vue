@@ -1158,15 +1158,30 @@ watch(
 .runRing {
 	z-index: -1;
 }
+@property --agent-node--gradient-angle {
+	syntax: '<angle>';
+	initial-value: 0deg;
+	inherits: false;
+}
+
+@keyframes agent-node-gradient-rotate {
+	from {
+		--agent-node--gradient-angle: 0deg;
+	}
+	to {
+		--agent-node--gradient-angle: 360deg;
+	}
+}
+
 .nodeActive::after {
-	@include nodeStyles.status-animated-after;
-	@include nodeStyles.status-running-animation;
+	content: '';
+	position: absolute;
 	inset: calc(-1 * var(--spacing--5xs));
 	padding: var(--spacing--5xs);
 	border-radius: inherit;
 	z-index: 1;
 	background: conic-gradient(
-		from var(--node--gradient-angle),
+		from var(--agent-node--gradient-angle),
 		var(--color--success),
 		color-mix(in srgb, var(--color--success) 15%, transparent) 35% 65%,
 		var(--color--success)
@@ -1176,6 +1191,7 @@ watch(
 		linear-gradient(white 0 0);
 	mask-composite: exclude;
 	pointer-events: none;
+	animation: agent-node-gradient-rotate 1.5s linear infinite;
 	@media (prefers-reduced-motion: reduce) {
 		animation: none;
 	}
@@ -1187,7 +1203,6 @@ watch(
 .motionPaused .scene {
 	transition: none;
 }
-@include nodeStyles.status-animation-definitions;
 .nodeEnter,
 .linkEnter {
 	@include motion.fade-in;
