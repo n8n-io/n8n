@@ -2,6 +2,9 @@
 import {
 	ALLOWED_AGENT_FILE_EXTENSIONS,
 	KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH,
+	MAX_AGENT_FILE_SIZE_BYTES,
+	MAX_AGENT_FILES_PER_UPLOAD,
+	MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES,
 } from '@n8n/api-types';
 import type {
 	KnowledgeCollectionAgentDto,
@@ -21,6 +24,7 @@ import type { ContextMenuNode, DropdownMenuItemProps, PathItem } from '@n8n/desi
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { formatMbOrGb, toMb } from '@n8n/utils/number/bytes';
 import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
@@ -38,6 +42,14 @@ import DeleteCollectionDialog from '@/features/settings/context/components/Delet
 import { useCollectionPermissions } from '@/features/settings/context/composables/useCollectionPermissions';
 
 const COLLECTIONS_CRUMB = 'collections';
+
+const allowedFileExtensions = new Set<string>(ALLOWED_AGENT_FILE_EXTENSIONS);
+
+// Same rule as path.extname on the server: a leading dot does not start an extension.
+function hasAllowedFileExtension(fileName: string) {
+	const dot = fileName.lastIndexOf('.');
+	return dot > 0 && allowedFileExtensions.has(fileName.slice(dot).toLowerCase());
+}
 
 type CollectionAction = 'rename' | 'edit-description' | 'delete';
 
@@ -288,13 +300,20 @@ async function onFilesSelected(event: Event) {
 		return;
 	}
 
+	// The settings have no knowledge entry only while the module is off, and then this page does not open.
+	const { maxFileSizeBytes, maxFilesPerUpload, maxTotalSizeBytes } = settingsStore.moduleSettings
+		.knowledge?.limits ?? {
+		maxFileSizeBytes: MAX_AGENT_FILE_SIZE_BYTES,
+		maxFilesPerUpload: MAX_AGENT_FILES_PER_UPLOAD,
+		maxTotalSizeBytes: MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES,
+	};
+
 	// The server sees one file for each request, so it cannot check the count of the selection.
-	const maxFiles = settingsStore.moduleSettings.knowledge?.limits.maxFilesPerUpload;
-	if (maxFiles !== undefined && selectedFiles.length > maxFiles) {
+	if (selectedFiles.length > maxFilesPerUpload) {
 		toast.showError(
 			new Error(
 				i18n.baseText('agents.builder.files.uploadTooManyFiles.message', {
-					interpolate: { max: String(maxFiles) },
+					interpolate: { max: String(maxFilesPerUpload) },
 				}),
 			),
 			i18n.baseText('agents.builder.files.uploadTooManyFiles.title'),
@@ -302,10 +321,53 @@ async function onFilesSelected(event: Event) {
 		return;
 	}
 
+	// The server applies the same checks only after it receives the whole file.
+	const acceptedFiles: File[] = [];
+	for (const file of selectedFiles) {
+		if (!hasAllowedFileExtension(file.name)) {
+			toast.showError(
+				new Error(
+					i18n.baseText('settings.context.collections.files.uploadFileType.message', {
+						interpolate: { name: file.name },
+					}),
+				),
+				i18n.baseText('settings.context.collections.files.uploadFileType.title'),
+			);
+		} else if (file.size > maxFileSizeBytes) {
+			toast.showError(
+				new Error(
+					i18n.baseText('agents.builder.files.uploadFileTooLarge.message', {
+						interpolate: { name: file.name, size: String(toMb(maxFileSizeBytes)) },
+					}),
+				),
+				i18n.baseText('agents.builder.files.uploadFileTooLarge.title'),
+			);
+		} else {
+			acceptedFiles.push(file);
+		}
+	}
+	if (acceptedFiles.length === 0) {
+		return;
+	}
+
+	const existingSizeBytes = files.value.reduce((total, file) => total + file.fileSizeBytes, 0);
+	const selectionSizeBytes = acceptedFiles.reduce((total, file) => total + file.size, 0);
+	if (existingSizeBytes + selectionSizeBytes > maxTotalSizeBytes) {
+		toast.showError(
+			new Error(
+				i18n.baseText('settings.context.collections.files.uploadTotalTooLarge.message', {
+					interpolate: { size: formatMbOrGb(maxTotalSizeBytes) },
+				}),
+			),
+			i18n.baseText('settings.context.collections.files.uploadTotalTooLarge.title'),
+		);
+		return;
+	}
+
 	const { projectId, collectionId } = props;
 	uploading.value = true;
 	// One request for each file: the server rejects the whole batch when one file fails.
-	for (const file of selectedFiles) {
+	for (const file of acceptedFiles) {
 		try {
 			const uploaded = await collectionsStore.uploadCollectionFiles(projectId, collectionId, [
 				file,

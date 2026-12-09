@@ -39,15 +39,24 @@ vi.mock('vue-router', () => ({
 	RouterLink: vi.fn(),
 }));
 
-function file(id: string, fileName: string): KnowledgeCollectionFileDto {
+const MB = 1024 * 1024;
+
+function file(id: string, fileName: string, fileSizeBytes = 1): KnowledgeCollectionFileDto {
 	return {
 		id,
 		collectionId: 'c1',
 		fileName,
 		mimeType: 'application/pdf',
-		fileSizeBytes: 1,
+		fileSizeBytes,
 		createdAt: '2026-10-14T09:00:00.000Z',
 	};
+}
+
+/** A selected file that reports the given size without holding that many bytes. */
+function selectedFile(name: string, sizeBytes = 1) {
+	const selected = new File(['a'], name);
+	Object.defineProperty(selected, 'size', { value: sizeBytes });
+	return selected;
 }
 
 function collectionDto(overrides: Partial<KnowledgeCollectionDto> = {}): KnowledgeCollectionDto {
@@ -263,24 +272,24 @@ describe('CollectionView', () => {
 
 	it('shows the server error and adds no pill when the upload fails', async () => {
 		await setup();
-		const error = new Error('Only CSV, PDF, Markdown, and TXT files are allowed');
+		const error = new Error('A knowledge file named "a.pdf" already exists in this collection');
 		collectionsStore.uploadCollectionFiles.mockRejectedValue(error);
 
-		await selectFiles([new File(['a'], 'a.exe')]);
+		await selectFiles([new File(['a'], 'a.pdf')]);
 
 		await waitFor(() =>
-			expect(showErrorMock).toHaveBeenCalledWith(error, 'Could not upload a.exe'),
+			expect(showErrorMock).toHaveBeenCalledWith(error, 'Could not upload a.pdf'),
 		);
 		expect(filePills()).toHaveLength(0);
 	});
 
 	it('keeps the files that upload when another file of the selection fails', async () => {
 		await setup();
-		const error = new Error('Only CSV, PDF, Markdown, and TXT files are allowed');
+		const error = new Error('A knowledge file named "a.pdf" already exists in this collection');
 		collectionsStore.uploadCollectionFiles
 			.mockRejectedValueOnce(error)
 			.mockResolvedValueOnce([file('f2', 'Price list.pdf')]);
-		const selected = [new File(['a'], 'a.exe'), new File(['b'], 'Price list.pdf')];
+		const selected = [new File(['a'], 'a.pdf'), new File(['b'], 'Price list.pdf')];
 
 		await selectFiles(selected);
 
@@ -288,7 +297,97 @@ describe('CollectionView', () => {
 		expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledWith('p1', 'c1', [selected[0]]);
 		expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledWith('p1', 'c1', [selected[1]]);
 		expect(showErrorMock).toHaveBeenCalledTimes(1);
-		expect(showErrorMock).toHaveBeenCalledWith(error, 'Could not upload a.exe');
+		expect(showErrorMock).toHaveBeenCalledWith(error, 'Could not upload a.pdf');
+	});
+
+	describe('checks before the upload', () => {
+		const setLimits = (maxTotalSizeBytes: number) => {
+			useSettingsStore().moduleSettings = {
+				knowledge: {
+					limits: { maxFileSizeBytes: 25 * MB, maxFilesPerUpload: 10, maxTotalSizeBytes },
+				},
+			} as FrontendModuleSettings;
+		};
+
+		it('sends no request for a file over the size limit and uploads the other files', async () => {
+			await setup();
+			collectionsStore.uploadCollectionFiles.mockResolvedValue([file('f2', 'small.pdf')]);
+			const small = selectedFile('small.pdf', 25 * MB);
+
+			await selectFiles([selectedFile('big.pdf', 25 * MB + 1), small]);
+
+			await waitFor(() => expect(pillNames()).toEqual(['small.pdf']));
+			expect(showErrorMock).toHaveBeenCalledTimes(1);
+			expect(showErrorMock).toHaveBeenCalledWith(
+				expect.objectContaining({ message: 'big.pdf is larger than 25 MB.' }),
+				'File too large',
+			);
+			expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledTimes(1);
+			expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledWith('p1', 'c1', [small]);
+		});
+
+		it.each(['setup.exe', 'README', '.md'])(
+			'sends no request for %s and uploads the files with an allowed extension',
+			async (name) => {
+				await setup();
+				collectionsStore.uploadCollectionFiles.mockResolvedValue([file('f2', 'Notes.MD')]);
+				const allowed = selectedFile('Notes.MD');
+
+				await selectFiles([selectedFile(name), allowed]);
+
+				await waitFor(() => expect(pillNames()).toEqual(['Notes.MD']));
+				expect(showErrorMock).toHaveBeenCalledTimes(1);
+				expect(showErrorMock).toHaveBeenCalledWith(
+					expect.objectContaining({
+						message: `${name} is not a CSV, PDF, Markdown, or TXT file.`,
+					}),
+					'File type not supported',
+				);
+				expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledTimes(1);
+				expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledWith('p1', 'c1', [allowed]);
+			},
+		);
+
+		it('uploads no file when the selection takes the collection over the total size limit', async () => {
+			await setup({ files: [file('f1', 'a.pdf', 6 * MB)] });
+			setLimits(10 * MB);
+
+			await selectFiles([selectedFile('b.pdf', 3 * MB), selectedFile('c.pdf', 1 * MB + 1)]);
+
+			await waitFor(() =>
+				expect(showErrorMock).toHaveBeenCalledWith(
+					expect.objectContaining({
+						message:
+							'These files would make the collection larger than 10 MB. Delete files from the collection or select fewer files.',
+					}),
+					'Collection limit reached',
+				),
+			);
+			expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
+		});
+
+		it('uploads a selection that takes the collection exactly to the total size limit', async () => {
+			await setup({ files: [file('f1', 'a.pdf', 6 * MB)] });
+			setLimits(10 * MB);
+			collectionsStore.uploadCollectionFiles.mockResolvedValue([file('f2', 'b.pdf', 4 * MB)]);
+
+			await selectFiles([selectedFile('b.pdf', 4 * MB)]);
+
+			await waitFor(() => expect(pillNames()).toEqual(['a.pdf', 'b.pdf']));
+			expect(showErrorMock).not.toHaveBeenCalled();
+		});
+
+		it('leaves the rejected files out of the total size', async () => {
+			await setup({ files: [file('f1', 'a.pdf', 6 * MB)] });
+			setLimits(10 * MB);
+			collectionsStore.uploadCollectionFiles.mockResolvedValue([file('f2', 'b.pdf', 4 * MB)]);
+
+			await selectFiles([selectedFile('b.pdf', 4 * MB), selectedFile('c.exe', 4 * MB)]);
+
+			await waitFor(() => expect(pillNames()).toEqual(['a.pdf', 'b.pdf']));
+			expect(showErrorMock).toHaveBeenCalledTimes(1);
+			expect(showErrorMock).toHaveBeenCalledWith(expect.any(Error), 'File type not supported');
+		});
 	});
 
 	it('uploads no file when the selection has more files than the upload limit', async () => {
