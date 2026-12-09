@@ -108,6 +108,7 @@ describe('ProjectService', () => {
 				actor(),
 			);
 			const [ownPolicyId] = await assignmentsOf(project.id);
+			changes.length = 0;
 
 			await projectService.deleteProject(owner, project.id);
 
@@ -116,6 +117,17 @@ describe('ProjectService', () => {
 					.getRepository('ExecutionLimitPolicy')
 					.findOneBy({ id: ownPolicyId }),
 			).toBeNull();
+			expect(changes).toEqual([
+				{
+					action: 'deleted',
+					policyId: ownPolicyId,
+					projectId: project.id,
+					scope: null,
+					before: { name: null, periodUnit: 'week', maxExecutions: 10 },
+					after: null,
+					updatedBy: owner.id,
+				},
+			]);
 		});
 
 		describe('deleteProject', () => {
@@ -141,7 +153,17 @@ describe('ProjectService', () => {
 						.getRepository('ExecutionLimitPolicy')
 						.findOneBy({ id: policyId }),
 				).not.toBeNull();
-				expect(changes).toEqual([]);
+				expect(changes).toEqual([
+					{
+						action: 'unassigned',
+						policyId,
+						projectId: project.id,
+						scope: null,
+						before: { name: 'Limited', periodUnit: 'month', maxExecutions: 10 },
+						after: null,
+						updatedBy: owner.id,
+					},
+				]);
 			});
 
 			it('keeps the policy when the project delete fails', async () => {
