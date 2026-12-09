@@ -2,7 +2,7 @@ import { render, fireEvent } from '@testing-library/vue';
 import { describe, it, expect, vi } from 'vitest';
 
 import { WithWarningAction } from './SuggestedActions.stories';
-import N8nSuggestedActions from './SuggestedActions.vue';
+import N8nSuggestedActions, { type SuggestedActionsProps } from './SuggestedActions.vue';
 
 const mockActions = [
 	{
@@ -315,27 +315,10 @@ describe('N8nSuggestedActions', () => {
 		expect(wrapper.emitted('action-click')).toEqual([['credits']]);
 	});
 
-	it('shows a warning icon for a warning action', async () => {
-		const wrapper = render(N8nSuggestedActions, {
-			props: {
-				actions: [
-					{ id: 'credits', title: 'Top up', description: 'Runs left.', variant: 'warning' },
-					{ id: 'other', title: 'Other', description: 'Other action.' },
-				],
-				open: true,
-				title: 'Test Title',
-			},
-			global: { stubs },
-		});
-
-		expect(wrapper.getAllByTestId('suggested-action-warning-icon')).toHaveLength(1);
-	});
-
-	it('shows the warning icon of the "With warning action" story', () => {
-		const wrapper = render(N8nSuggestedActions, {
-			props: { ...WithWarningAction.args, open: true },
-			global: { stubs },
-		});
+	it('shows a warning icon for the warning action only', async () => {
+		// The story has one warning action and one plain action.
+		const props = { ...WithWarningAction.args, open: true } as SuggestedActionsProps;
+		const wrapper = render(N8nSuggestedActions, { props, global: { stubs } });
 
 		expect(wrapper.getAllByTestId('suggested-action-warning-icon')).toHaveLength(1);
 	});

@@ -48,35 +48,22 @@ describe('AgentChatMessageList reply-end slot', () => {
 		expect(html.indexOf('data-testid="reply-end"')).toBeGreaterThan(html.indexOf('Second reply'));
 	});
 
-	it('renders in a reply that ran tools', async () => {
-		const wrapper = mountList([
-			{ id: 'u1', role: 'user', content: 'Search', status: 'success' },
-			{
-				id: 'a1',
-				role: 'assistant',
-				content: 'Found it',
-				status: 'success',
-				toolCalls: [toolCall],
-			},
-		]);
-		await flushPromises();
-
-		expect(wrapper.findAll('[data-testid="reply-end"]')).toHaveLength(1);
-	});
-
-	it('renders in a reply that only has a background job signal', async () => {
-		const wrapper = mountList([
-			{ id: 'u1', role: 'user', content: 'Research', status: 'success' },
-			{
-				id: 'a1',
-				role: 'assistant',
+	it.each<{ case: string; reply: Partial<ChatMessage> }>([
+		{ case: 'ran tools', reply: { content: 'Found it', toolCalls: [toolCall] } },
+		{
+			case: 'only has a background job signal',
+			reply: {
 				content: '',
-				status: 'success',
 				backgroundJobSignal: {
 					isFinal: true,
 					tasks: [{ id: 'job', title: 'Research', kind: 'subagent', status: 'completed' }],
 				},
 			},
+		},
+	])('renders in a reply that $case', async ({ reply }) => {
+		const wrapper = mountList([
+			{ id: 'u1', role: 'user', content: 'Search', status: 'success' },
+			{ id: 'a1', role: 'assistant', content: '', status: 'success', ...reply },
 		]);
 		await flushPromises();
 

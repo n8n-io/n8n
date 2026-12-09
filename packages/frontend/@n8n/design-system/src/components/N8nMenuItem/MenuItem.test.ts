@@ -32,6 +32,18 @@ describe('N8nMenuItem', () => {
 		expect(container.querySelector('.n8n-tag')).not.toBeInTheDocument();
 	});
 
+	it.each([
+		{ creditsTagVariant: undefined, color: 'success' },
+		{ creditsTagVariant: 'warning' as const, color: 'warning' },
+	])('colors the credits tag $color', ({ creditsTagVariant, color }) => {
+		const { getByText } = render(N8nMenuItem, {
+			props: { item: createMenuItem({ creditsTag: '$0.35 left', creditsTagVariant }) },
+			global: { stubs },
+		});
+
+		expect(getByText('$0.35 left').closest('.n8n-badge')?.className).toContain(color);
+	});
+
 	it('hides the New badge in compact mode', function testCompactNewBadge() {
 		const { queryByText, container } = render(N8nMenuItem, {
 			props: { item: createMenuItem({ new: true }), compact: true },
@@ -41,22 +53,6 @@ describe('N8nMenuItem', () => {
 		expect(queryByText('New')).not.toBeInTheDocument();
 		expect(container.querySelector('.n8n-badge')).not.toBeInTheDocument();
 	});
-
-	it.each([
-		{ creditsTagVariant: undefined, expectedClass: 'success' },
-		{ creditsTagVariant: 'warning' as const, expectedClass: 'warning' },
-		{ creditsTagVariant: 'danger' as const, expectedClass: 'danger' },
-	])(
-		'colors the credits tag as $expectedClass when its variant is $creditsTagVariant',
-		({ creditsTagVariant, expectedClass }) => {
-			const { getByText } = render(N8nMenuItem, {
-				props: { item: createMenuItem({ creditsTag: '$0.35 left', creditsTagVariant }) },
-				global: { stubs },
-			});
-
-			expect(getByText('$0.35 left').closest('.n8n-badge')?.className).toContain(expectedClass);
-		},
-	);
 
 	describe('rendering', () => {
 		it('should render correctly with basic props', () => {

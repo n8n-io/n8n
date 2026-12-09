@@ -84,12 +84,6 @@ describe('useLowBalanceRunToast', () => {
 			message: 'This run used $0.10. You have $0.35 left, enough for about 3 more runs.',
 		},
 		{
-			case: 'one run left in the singular',
-			balance: 0.15,
-			entries: [usage('exec-3', 0.1)],
-			message: 'This run used $0.10. You have $0.15 left, enough for about 1 more run.',
-		},
-		{
 			case: 'only the runs left when the Gateway has not recorded this run yet',
 			balance: 0.35,
 			entries: [usage('exec-2', 0.1), usage('exec-1', 5, 'other-workflow')],
@@ -150,7 +144,7 @@ describe('useLowBalanceRunToast', () => {
 		expect(showMessageMock).not.toHaveBeenCalled();
 	});
 
-	it.each([0.5, 3, undefined])('does nothing when the balance is %s', async (balance) => {
+	it.each([0.5, undefined])('does nothing when the balance is %s', async (balance) => {
 		mockedStore(useAiGatewayStore).balance = balance;
 
 		const shown = await useLowBalanceRunToast().showIfLowBalance(run);

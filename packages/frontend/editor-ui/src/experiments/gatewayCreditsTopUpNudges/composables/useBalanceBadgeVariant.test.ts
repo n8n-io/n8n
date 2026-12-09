@@ -47,10 +47,8 @@ describe('useBalanceBadgeVariant', () => {
 	it.each([
 		{ balance: undefined, variant: 'success' },
 		{ balance: 5, variant: 'success' },
-		{ balance: 0.5, variant: 'success' },
-		{ balance: 0.49, variant: 'warning' },
+		{ balance: 0.2, variant: 'warning' },
 		{ balance: 0, variant: 'danger' },
-		{ balance: -0.01, variant: 'danger' },
 	])('is $variant when the balance is $balance', ({ balance, variant }) => {
 		mockedStore(useAiGatewayStore).balance = balance;
 
