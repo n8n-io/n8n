@@ -427,11 +427,13 @@ it('searches Discord people from the root search input and shows the search hint
 		expect(subMenu?.textContent).toContain('#general');
 
 		const searchInput = wrapper.get('[role="menu"] input');
+		expect(wrapper.find('[data-test-id="approval-create-workflow"]').exists()).toBe(true);
 		await searchInput.setValue('Alex');
 		await vi.waitFor(() => {
 			const alex = getMenuItems(rootMenu).find((item) => item.textContent?.trim() === 'Alex');
 			expect(alex).toBeTruthy();
 		});
+		expect(wrapper.find('[data-test-id="approval-create-workflow"]').exists()).toBe(false);
 		getMenuItems(rootMenu)
 			.find((item) => item.textContent?.trim() === 'Alex')!
 			.click();

@@ -815,7 +815,7 @@ async function create() {
 			</slot>
 		</template>
 		<template #footer>
-			<div :class="$style.footer">
+			<div v-if="!trimmedSearch" :class="$style.footer">
 				<N8nDropdownMenuItem
 					id="create-workflow"
 					:label="i18n.baseText('agents.hitl.createWorkflow')"
