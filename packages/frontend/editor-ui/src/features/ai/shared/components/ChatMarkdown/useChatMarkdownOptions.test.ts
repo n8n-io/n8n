@@ -15,11 +15,6 @@ describe('useChatMarkdownOptions', () => {
 		expect(html).toContain('href="#n8n-resource://workflow/abc"');
 		expect(html).not.toContain('target="_blank"');
 	});
-	it('renders knowledge file names and relative file links as text', () => {
-		const { html } = render('See refund-policy.md and [Policy](handbook/policy.txt)');
-		expect(html).toBe('<p>See refund-policy.md and Policy</p>\n');
-	});
-
 	it('adds automatic links and scrollable tables without code actions by default', () => {
 		const { html } = render('https://example.com\n\n| A |\n| - |\n| B |\n\n```\ntext\n```');
 		expect(html).toContain('target="_blank"');

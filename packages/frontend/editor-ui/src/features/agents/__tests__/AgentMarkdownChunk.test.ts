@@ -212,4 +212,17 @@ describe('AgentMarkdownChunk', () => {
 			expect(link.attributes('href')).toBe('/projects/project-1/agents/agent-1?openPreview=true');
 		},
 	);
+
+	it.each([true, false])(
+		'renders knowledge file names as text in standalone %s',
+		async (standalone) => {
+			const wrapper = mount(AgentMarkdownChunk, {
+				props: { source: 'See refund-policy.md and [Policy](handbook/policy.txt)' },
+				global: { provide: { [AGENT_BUILDER_STANDALONE_KEY as symbol]: standalone } },
+			});
+			await flushPromises();
+			expect(wrapper.find('a').exists()).toBe(false);
+			expect(wrapper.text()).toBe('See refund-policy.md and Policy');
+		},
+	);
 });
