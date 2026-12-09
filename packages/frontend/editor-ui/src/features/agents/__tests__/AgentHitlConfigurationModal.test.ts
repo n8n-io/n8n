@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 	create: vi.fn(),
 	channels: vi.fn(),
 	options: vi.fn(),
+	slackAccessOptions: vi.fn(),
 	showError: vi.fn(),
 	open: vi.fn(),
 	resolve: vi.fn(({ params }: { params: { workflowId: string } }) => ({
@@ -29,6 +30,7 @@ vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showError: mock
 vi.mock('../composables/useAgentApi', () => ({
 	getAgentHitlChannels: mocks.channels,
 	getAgentHitlChannelOptions: mocks.options,
+	getAgentSlackAccessOptions: mocks.slackAccessOptions,
 }));
 vi.mock('vue-router', () => ({ useRouter: () => ({ resolve: mocks.resolve }) }));
 
@@ -81,6 +83,54 @@ beforeEach(() => {
 			{ id: 'C1', name: '#finance', kind: 'channel' },
 		],
 	});
+});
+
+it('finds new Slack recipients even if a page contains only selected recipients', async () => {
+	mocks.slackAccessOptions
+		.mockResolvedValueOnce({
+			options: [{ id: 'C1', name: '#finance', kind: 'channel' }],
+			nextCursor: 'page-2',
+		})
+		.mockResolvedValueOnce({
+			options: [
+				{ id: 'C2', name: '#ops', kind: 'channel' },
+				{ id: 'U1', name: 'Alex', kind: 'user' },
+			],
+		});
+	const wrapper = mount(AgentApprovalDestinationMenu, {
+		props: {
+			projectId: 'project',
+			slackAccess: { agentId: 'agent', credentialId: 'slack', unrestricted: false },
+			excludedRecipients: [{ id: 'C1', kind: 'channel' }],
+			label: 'Add channels or users',
+		},
+	});
+	const trigger = wrapper.get('button');
+	expect(mocks.slackAccessOptions).not.toHaveBeenCalled();
+	await trigger.trigger('click');
+	await flushPromises();
+	expect(mocks.channels).not.toHaveBeenCalled();
+	expect(mocks.slackAccessOptions).toHaveBeenLastCalledWith({}, 'project', 'agent', {
+		credentialId: 'slack',
+		query: '',
+		cursor: 'page-2',
+	});
+	const results = wrapper.get('[data-testid="approval-destination-results"]');
+	expect(results.text()).not.toContain('finance');
+	expect(results.text()).not.toContain('#ops');
+	expect(results.text()).toContain('ops');
+	await results.get('button').trigger('click');
+	expect(wrapper.emitted('select')?.[0]?.[0]).toMatchObject({
+		channel: 'slack',
+		recipient: { id: 'U1', kind: 'user', name: 'Alex' },
+	});
+	expect(trigger.attributes('aria-expanded')).toBe('true');
+	await results.findAll('button')[1].trigger('click');
+	expect(wrapper.emitted('select')?.[1]?.[0]).toMatchObject({
+		channel: 'slack',
+		recipient: { id: 'C2', kind: 'channel', name: '#ops' },
+	});
+	wrapper.unmount();
 });
 
 it('shows the saved destination without the platform prefix and updates the automatic name', async () => {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue';
-import { useDebounceFn } from '@vueuse/core';
+import { createReusableTemplate, useDebounceFn } from '@vueuse/core';
 import { APP_Z_INDEXES } from '@n8n/frontend-constants/z-indexes';
 import { N8nButton, N8nIcon, N8nInput, N8nPopover } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
@@ -14,13 +14,19 @@ import {
 import { DEBOUNCE_TIME } from '@/app/constants';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
-import { getAgentHitlChannels, getAgentHitlChannelOptions } from '../composables/useAgentApi';
+import {
+	getAgentHitlChannels,
+	getAgentHitlChannelOptions,
+	getAgentSlackAccessOptions,
+} from '@/features/agents/composables/useAgentApi';
 import { useCreateApprovalWorkflow } from '../composables/useCreateApprovalWorkflow';
 import { approvalName, type ApprovalDestination } from '../utils/approvalDestination';
 import type { AgentHitlContext } from './agent-hitl.types';
 
 const props = defineProps<{
-	context: AgentHitlContext;
+	context?: AgentHitlContext;
+	slackAccess?: { agentId: string; credentialId: string; unrestricted: boolean };
+	excludedRecipients?: Array<{ id: string; kind: 'channel' | 'user' }>;
 	projectId: string;
 	disabled?: boolean;
 	existing?: boolean;
@@ -35,8 +41,10 @@ const props = defineProps<{
 const emit = defineEmits<{
 	select: [destination: ApprovalDestination];
 	attach: [id: string];
+	allowAnyone: [];
 }>();
 defineSlots<{ trigger?: () => unknown }>();
+const [DefineResults, ReuseResults] = createReusableTemplate();
 const i18n = useI18n();
 const toast = useToast();
 const api = useRootStore().restApiContext;
@@ -44,7 +52,7 @@ const workflows = useWorkflowsListStore();
 const createWorkflow = useCreateApprovalWorkflow();
 const PAGE_SIZE = 20;
 const existingApprovers = computed(() =>
-	(props.context.getConfig()?.hitlConfigurations ?? []).filter(
+	(props.context?.getConfig()?.hitlConfigurations ?? []).filter(
 		({ id, method }) =>
 			!props.excludeIds?.includes(id) && (!props.workflowOnly || method === 'workflow'),
 	),
@@ -52,7 +60,7 @@ const existingApprovers = computed(() =>
 // The portaled menu sits above the fullscreen Builder and below the dialog overlay.
 const builderMenuZIndex = APP_Z_INDEXES.DIALOGS - 2;
 const open = ref(false);
-const agentId = computed(() => props.context.agentId);
+const agentId = computed(() => props.slackAccess?.agentId ?? props.context?.agentId);
 const busy = ref(false);
 const channels = ref<AgentHitlChannelDescriptor[]>([]);
 const source = ref<'workflow' | AgentHitlChannelDescriptor>();
@@ -75,7 +83,14 @@ interface DestinationPage {
 const cache = new Map<string, DestinationPage>();
 let menuSession = 0;
 const page = shallowRef<DestinationPage>();
-const options = computed(() => page.value?.options.slice(0, page.value.target) ?? []);
+function visibleOptions(entry: DestinationPage) {
+	return entry.options.filter(
+		(row) => !props.excludedRecipients?.some(({ id, kind }) => row.id === id && row.kind === kind),
+	);
+}
+const options = computed(() =>
+	page.value ? visibleOptions(page.value).slice(0, page.value.target) : [],
+);
 const loading = computed(() => page.value?.loading ?? false);
 const failed = computed(() => page.value?.failed ?? false);
 const searchArea = ref<HTMLElement>();
@@ -139,6 +154,15 @@ watch([open, agentId, () => props.projectId], async ([value, id, projectId], _, 
 		active = false;
 	});
 	if (!value || !id) return;
+	if (props.slackAccess) {
+		activate({
+			channel: 'slack',
+			credentialId: props.slackAccess.credentialId,
+			label: 'Slack',
+			fields: [{ name: 'recipient', type: 'search' }],
+		});
+		return;
+	}
 	if (props.workflowOnly) {
 		channels.value = [];
 		return;
@@ -184,7 +208,7 @@ async function load(entry: DestinationPage | undefined = page.value) {
 	entry.loading = true;
 	entry.failed = false;
 	try {
-		while (open.value && entry.hasMore && entry.options.length < entry.target) {
+		while (open.value && entry.hasMore && visibleOptions(entry).length < entry.target) {
 			if (selected === 'workflow') {
 				const rows = await workflows.searchWorkflows({
 					projectId,
@@ -206,14 +230,19 @@ async function load(entry: DestinationPage | undefined = page.value) {
 					!entry.guildId && selected.fields.some((item) => item.name === 'guild')
 						? 'guild'
 						: 'recipient';
-				const result = await getAgentHitlChannelOptions(api, projectId, entry.agentId, {
-					channel: selected.channel,
+				const pagination = {
 					credentialId: selected.credentialId,
-					field,
 					query: entry.query,
 					cursor: entry.cursor,
-					guildId: entry.guildId,
-				});
+				};
+				const result = props.slackAccess
+					? await getAgentSlackAccessOptions(api, projectId, entry.agentId, pagination)
+					: await getAgentHitlChannelOptions(api, projectId, entry.agentId, {
+							...pagination,
+							channel: selected.channel,
+							field,
+							guildId: entry.guildId,
+						});
 				entry.options.push(
 					...result.options.filter(
 						(row) =>
@@ -234,6 +263,13 @@ async function load(entry: DestinationPage | undefined = page.value) {
 		entry.loading = false;
 	}
 }
+
+watch(
+	() => props.excludedRecipients,
+	() => {
+		if (open.value && props.slackAccess && !page.value?.failed) void load();
+	},
+);
 
 const search = useDebounceFn((entry: DestinationPage | undefined) => {
 	if (entry === page.value) void load(entry);
@@ -262,7 +298,7 @@ function onScroll(event: Event) {
 	const entry = page.value;
 	if (
 		entry &&
-		(entry.hasMore || entry.options.length > entry.target) &&
+		(entry.hasMore || visibleOptions(entry).length > entry.target) &&
 		!entry.loading &&
 		!entry.failed &&
 		target instanceof HTMLElement &&
@@ -272,7 +308,7 @@ function onScroll(event: Event) {
 		void load(entry);
 	}
 }
-function choose(row: AgentHitlOption) {
+function choose(row: AgentHitlOption, event?: MouseEvent) {
 	if (busy.value || props.disabled) return;
 	const selected = source.value;
 	if (selected === 'workflow') {
@@ -294,6 +330,21 @@ function choose(row: AgentHitlOption) {
 			name: row.name,
 		});
 	}
+	if (props.slackAccess) {
+		// The selected row disappears. Keep keyboard focus in the picker.
+		const target = event?.currentTarget;
+		if (target instanceof HTMLButtonElement && target === document.activeElement) {
+			const next = target.nextElementSibling;
+			void nextTick(() => {
+				const focusTarget =
+					next instanceof HTMLButtonElement
+						? next
+						: (list.value?.querySelector('button') ?? searchArea.value?.querySelector('input'));
+				focusTarget?.focus({ preventScroll: true });
+			});
+		}
+		return;
+	}
 	open.value = false;
 }
 function chooseTelegram() {
@@ -306,7 +357,7 @@ async function create() {
 	const session = menuSession;
 	const isCurrent = () => open.value && menuSession === session && !props.disabled;
 	try {
-		const workflow = await createWorkflow(props.projectId, props.context.getConfig()?.name);
+		const workflow = await createWorkflow(props.projectId, props.context?.getConfig()?.name);
 		if (!isCurrent()) return;
 		emit('select', { method: 'workflow', workflowId: workflow.id, name: workflow.name });
 		open.value = false;
@@ -317,6 +368,7 @@ async function create() {
 	}
 }
 function focusSourceFromResult(event: KeyboardEvent) {
+	if (!sources.value) return;
 	if (event.target instanceof HTMLInputElement) return;
 	event.preventDefault();
 	sources.value?.querySelector<HTMLButtonElement>('button[aria-expanded="true"]')?.focus();
@@ -334,8 +386,10 @@ async function enter(value: typeof source.value) {
 		v-model:open="open"
 		:teleported="teleported ?? false"
 		:z-index="teleported ? builderMenuZIndex : undefined"
+		:align="slackAccess ? 'end' : 'start'"
 		position-strategy="fixed"
 		:enable-scrolling="false"
+		:enable-slide-in="!slackAccess"
 	>
 		<template #trigger>
 			<slot name="trigger">
@@ -353,7 +407,7 @@ async function enter(value: typeof source.value) {
 		</template>
 		<template #content>
 			<div>
-				<div ref="sources" :class="$style.sources">
+				<div v-if="!slackAccess" ref="sources" :class="$style.sources">
 					<template v-if="existing && existingApprovers.length">
 						<button
 							v-for="configuration in existingApprovers"
@@ -400,8 +454,123 @@ async function enter(value: typeof source.value) {
 						<N8nIcon icon="chevron-right" :class="$style.chevron" />
 					</button>
 				</div>
+				<DefineResults>
+					<div
+						ref="searchArea"
+						:class="[$style.destination, { [$style.slackAccessDestination]: slackAccess }]"
+						@keydown.left="focusSourceFromResult"
+					>
+						<div :class="$style.search">
+							<N8nInput
+								:model-value="query"
+								:maxlength="200"
+								:placeholder="
+									i18n.baseText(textDestination ? 'agents.hitl.telegramUserId' : 'generic.search')
+								"
+								:aria-label="
+									i18n.baseText(textDestination ? 'agents.hitl.telegramUserId' : 'generic.search')
+								"
+								@update:model-value="setQuery"
+								@keydown.enter.prevent="textDestination && chooseTelegram()"
+							/>
+						</div>
+						<button
+							v-if="slackAccess"
+							:class="[$style.item, $style.unrestricted]"
+							type="button"
+							:disabled="disabled"
+							:aria-pressed="slackAccess.unrestricted"
+							@click="emit('allowAnyone')"
+						>
+							{{ i18n.baseText('agents.channels.slack.settings.chatAccessAnyone') }}
+							<N8nIcon
+								v-if="slackAccess.unrestricted"
+								icon="check"
+								:class="$style.chevron"
+								aria-hidden="true"
+							/>
+						</button>
+						<button
+							v-if="source === 'workflow'"
+							:class="$style.item"
+							type="button"
+							:disabled="busy"
+							@click="create"
+						>
+							<N8nIcon icon="plus" />{{ i18n.baseText('agents.hitl.createWorkflow') }}
+						</button>
+						<button
+							v-if="textDestination"
+							:class="$style.item"
+							type="button"
+							:disabled="!telegramId"
+							@click="chooseTelegram"
+						>
+							{{ i18n.baseText('agents.hitl.useTelegramId') }}
+						</button>
+						<div
+							v-else
+							ref="list"
+							data-testid="approval-destination-results"
+							:class="$style.results"
+							@scroll="onScroll"
+						>
+							<div
+								v-for="group in groups.filter((entry) => entry.rows.length || entry.hint)"
+								:key="group.label"
+								:class="$style.group"
+							>
+								<div :class="$style.caption">{{ group.label }}</div>
+								<div v-if="group.hint" :class="$style.caption">{{ group.hint }}</div>
+								<button
+									v-for="row in group.rows"
+									:key="row.id"
+									:class="$style.item"
+									type="button"
+									@click="choose(row, $event)"
+								>
+									<N8nIcon
+										v-if="slackAccess && row.kind"
+										:icon="row.kind === 'channel' ? 'hash' : 'user'"
+									/>
+									{{
+										slackAccess && row.kind === 'channel' ? row.name.replace(/^#/, '') : row.name
+									}}
+								</button>
+							</div>
+							<div v-if="failed" :class="$style.caption">
+								{{
+									i18n.baseText(
+										slackAccess
+											? 'agents.channels.slack.settings.chatAccessLoadFailed'
+											: 'agents.hitl.destinationLoadFailed',
+									)
+								}}
+							</div>
+							<div v-else-if="loading" :class="$style.caption" role="status">
+								{{ i18n.baseText('agents.hitl.loading') }}
+							</div>
+							<div
+								v-else-if="!groups.some(({ rows }) => rows.length) && !showDiscordSearchHint"
+								:class="$style.caption"
+							>
+								{{
+									i18n.baseText(
+										slackAccess
+											? 'agents.channels.slack.settings.chatAccessNoResults'
+											: 'agents.hitl.noDestinations',
+									)
+								}}
+							</div>
+							<button v-if="failed" :class="$style.item" type="button" @click="load()">
+								{{ i18n.baseText('agents.hitl.retry') }}
+							</button>
+						</div>
+					</div>
+				</DefineResults>
+				<ReuseResults v-if="slackAccess" />
 				<N8nPopover
-					v-if="source"
+					v-else-if="source"
 					:open="true"
 					:reference="sources"
 					side="right"
@@ -412,79 +581,7 @@ async function enter(value: typeof source.value) {
 					suppress-auto-focus
 					@update:open="!$event && activate(undefined)"
 				>
-					<template #content>
-						<div ref="searchArea" :class="$style.destination" @keydown.left="focusSourceFromResult">
-							<div :class="$style.search">
-								<N8nInput
-									:model-value="query"
-									:maxlength="200"
-									:placeholder="
-										i18n.baseText(textDestination ? 'agents.hitl.telegramUserId' : 'generic.search')
-									"
-									:aria-label="
-										i18n.baseText(textDestination ? 'agents.hitl.telegramUserId' : 'generic.search')
-									"
-									@update:model-value="setQuery"
-									@keydown.enter.prevent="textDestination && chooseTelegram()"
-								/>
-							</div>
-							<button
-								v-if="source === 'workflow'"
-								:class="$style.item"
-								type="button"
-								:disabled="busy"
-								@click="create"
-							>
-								<N8nIcon icon="plus" />{{ i18n.baseText('agents.hitl.createWorkflow') }}
-							</button>
-							<button
-								v-if="textDestination"
-								:class="$style.item"
-								type="button"
-								:disabled="!telegramId"
-								@click="chooseTelegram"
-							>
-								{{ i18n.baseText('agents.hitl.useTelegramId') }}
-							</button>
-							<div
-								v-else
-								ref="list"
-								data-testid="approval-destination-results"
-								:class="$style.results"
-								@scroll="onScroll"
-							>
-								<div
-									v-for="group in groups.filter((entry) => entry.rows.length || entry.hint)"
-									:key="group.label"
-									:class="$style.group"
-								>
-									<div :class="$style.caption">{{ group.label }}</div>
-									<div v-if="group.hint" :class="$style.caption">{{ group.hint }}</div>
-									<button
-										v-for="row in group.rows"
-										:key="row.id"
-										:class="$style.item"
-										type="button"
-										@click="choose(row)"
-									>
-										{{ row.name }}
-									</button>
-								</div>
-								<div v-if="failed" :class="$style.caption">
-									{{ i18n.baseText('agents.hitl.destinationLoadFailed') }}
-								</div>
-								<div v-else-if="loading" :class="$style.caption" role="status">
-									{{ i18n.baseText('agents.hitl.loading') }}
-								</div>
-								<div v-else-if="!options.length && !showDiscordSearchHint" :class="$style.caption">
-									{{ i18n.baseText('agents.hitl.noDestinations') }}
-								</div>
-								<button v-if="failed" :class="$style.item" type="button" @click="load()">
-									{{ i18n.baseText('agents.hitl.retry') }}
-								</button>
-							</div>
-						</div>
-					</template>
+					<template #content><ReuseResults /></template>
 				</N8nPopover>
 			</div>
 		</template>
@@ -509,6 +606,10 @@ async function enter(value: typeof source.value) {
 }
 .results {
 	min-height: 0;
+}
+.slackAccessDestination {
+	// Reserve room for results so the popover chooses its side before they load.
+	height: min(45vh, 20rem);
 }
 .separator {
 	border: 0;
@@ -552,6 +653,9 @@ async function enter(value: typeof source.value) {
 		opacity: 0.5;
 		cursor: default;
 	}
+}
+.item.unrestricted {
+	border-bottom: var(--border);
 }
 .chevron {
 	margin-inline-start: auto;
