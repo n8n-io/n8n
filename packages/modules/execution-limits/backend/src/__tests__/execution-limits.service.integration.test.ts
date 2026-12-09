@@ -299,7 +299,105 @@ describe('ExecutionLimitsService', () => {
 			expect(events).toEqual([]);
 		});
 
-		it('records and emits nothing for a policy write, and reloads the limits in memory', async () => {
+		describe('shared policy rows', () => {
+			const shared = { projectId: null, scope: null, updatedBy: USER_ID };
+			const values = (name: string, periodUnit: string, maxExecutions: number | null) => ({
+				name,
+				periodUnit,
+				maxExecutions,
+			});
+
+			it('records created for a new and for a duplicated shared policy', async () => {
+				const { id } = await policyService.createPolicy(
+					{ name: 'Free tier', periodUnit: 'month', maxExecutions: 10 },
+					ACTOR,
+				);
+				const { id: copyId } = await policyService.duplicatePolicy(id, 'Copy', ACTOR);
+
+				expect(await readAuditRows()).toEqual([
+					{
+						...shared,
+						action: 'created',
+						policyId: id,
+						before: null,
+						after: values('Free tier', 'month', 10),
+					},
+					{
+						...shared,
+						action: 'created',
+						policyId: copyId,
+						before: null,
+						after: values('Copy', 'month', 10),
+					},
+				]);
+				expect(events).toEqual(await readAuditRows());
+			});
+
+			it('records updated with the values before and after, and nothing when the values stay the same', async () => {
+				const policyId = await insertPolicy({ name: 'Free tier', maxExecutions: 10 });
+
+				await policyService.updatePolicy(policyId, { name: 'Paid', periodUnit: 'week' }, ACTOR);
+				await policyService.updatePolicy(policyId, { name: 'Paid', periodUnit: 'week' }, ACTOR);
+				await policyService.updatePolicy(policyId, {}, ACTOR);
+
+				expect(await readAuditRows()).toEqual([
+					{
+						...shared,
+						action: 'updated',
+						policyId,
+						before: values('Free tier', 'month', 10),
+						after: values('Paid', 'week', 10),
+					},
+				]);
+				expect(events).toEqual(await readAuditRows());
+			});
+
+			it('records deleted with the values before the delete', async () => {
+				const policyId = await insertPolicy({ name: 'Free tier', maxExecutions: 10 });
+
+				await policyService.deletePolicy(policyId, ACTOR);
+
+				expect(await readAuditRows()).toEqual([
+					{
+						...shared,
+						action: 'deleted',
+						policyId,
+						before: values('Free tier', 'month', 10),
+						after: null,
+					},
+				]);
+				expect(events).toEqual(await readAuditRows());
+			});
+
+			it('records nothing for a rejected delete of a used policy', async () => {
+				const project = await createTeamProject();
+				const policyId = await insertPolicy({ name: 'Free tier' });
+				await assignPolicyToProject(policyId, project.id);
+
+				await expect(policyService.deletePolicy(policyId, ACTOR)).rejects.toThrow(ConflictError);
+
+				expect(await readAuditRows()).toEqual([]);
+				expect(events).toEqual([]);
+			});
+
+			it('stores no policy and emits nothing when the row of a policy create cannot be recorded', async () => {
+				vi.spyOn(Container.get(ExecutionLimitAuditRepository), 'append').mockRejectedValueOnce(
+					new Error('The audit table is not available'),
+				);
+
+				await expect(
+					policyService.createPolicy(
+						{ name: 'Free tier', periodUnit: 'month', maxExecutions: 10 },
+						ACTOR,
+					),
+				).rejects.toThrow('The audit table is not available');
+
+				expect(await policyRows()).toEqual([]);
+				expect(events).toEqual([]);
+			});
+		});
+
+		it('emits one event for each row after the commit, and reloads the limits once for each write', async () => {
 			const project = await createTeamProject();
 			const refreshSpy = vi.spyOn(Container.get(ExecutionLimitsSnapshot), 'refreshAfterWrite');
 
@@ -308,7 +406,7 @@ describe('ExecutionLimitsService', () => {
 				ACTOR,
 			);
 			await policyService.updatePolicy(id, { maxExecutions: 20 }, ACTOR);
-			await policyService.duplicatePolicy(id, 'Copy', ACTOR);
+			const { id: copyId } = await policyService.duplicatePolicy(id, 'Copy', ACTOR);
 			await assignmentService.assignPolicyToProjects(id, [project.id], ACTOR);
 			await assignmentService.unassignPolicyFromProjects(id, [project.id], ACTOR);
 			await assignmentService.setProjectSpecificLimits(
@@ -321,8 +419,37 @@ describe('ExecutionLimitsService', () => {
 			await assignmentService.unassignPolicyFromScope('newProjects', ACTOR);
 			await policyService.deletePolicy(id, ACTOR);
 
-			expect(events).toEqual([]);
-			expect(await readAuditRows()).toEqual([]);
+			const policy = (name: string, maxExecutions: number) => ({
+				name,
+				periodUnit: 'month',
+				maxExecutions,
+			});
+			const shared = { projectId: null, scope: null, updatedBy: USER_ID };
+			expect(events).toEqual([
+				{
+					...shared,
+					action: 'created',
+					policyId: id,
+					before: null,
+					after: policy('Free tier', 10),
+				},
+				{
+					...shared,
+					action: 'updated',
+					policyId: id,
+					before: policy('Free tier', 10),
+					after: policy('Free tier', 20),
+				},
+				{ ...shared, action: 'created', policyId: copyId, before: null, after: policy('Copy', 20) },
+				{
+					...shared,
+					action: 'deleted',
+					policyId: id,
+					before: policy('Free tier', 20),
+					after: null,
+				},
+			]);
+			expect(await readAuditRows()).toEqual(events);
 			expect(refreshSpy).toHaveBeenCalledTimes(10);
 		});
 
