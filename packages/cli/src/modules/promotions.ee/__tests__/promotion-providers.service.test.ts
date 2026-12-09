@@ -219,9 +219,13 @@ describe('PromotionProvidersService', () => {
 			await service.update('prov1', { name: 'renamed' } as UpdatePromotionProviderDto, actor);
 
 			expect(gitService.generateSshKeyPair).not.toHaveBeenCalled();
-			expect(providerRepository.updateProvider).toHaveBeenCalledWith('prov1', {
-				name: 'renamed',
-			});
+			expect(providerRepository.updateProvider).toHaveBeenCalledWith(
+				'prov1',
+				{
+					name: 'renamed',
+				},
+				{},
+			);
 			expect(providerRepository.updateProviderIfUnchanged).not.toHaveBeenCalled();
 		});
 
