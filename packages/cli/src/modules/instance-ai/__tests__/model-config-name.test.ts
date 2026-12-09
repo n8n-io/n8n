@@ -97,6 +97,11 @@ describe('withModelName', () => {
 		expect(
 			withModelName(config, 'azure-openai/gpt-6-luna', { dropMainProviderPrefix: true }),
 		).toEqual({ ...connection, id: 'azure-openai/gpt-6-luna', apiStyle: 'responses' });
+		expect(withModelName(config, 'prod-gpt', { apiFormat: 'responses' })).toEqual({
+			...connection,
+			id: 'azure-openai/prod-gpt',
+			apiStyle: 'responses',
+		});
 		// The API of the old deployment does not stay
 		expect(
 			withModelName(

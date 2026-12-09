@@ -361,9 +361,12 @@ describe('applyAgentThinking', () => {
 			expect(mockAgentInstances[0]?.thinking).not.toHaveBeenCalled();
 		});
 
-		it('prefers an explicit effort for an OpenAI deployment', () => {
+		it('ignores the effort of a helper agent for a deployment that is not Claude', () => {
 			applyAgentThinking(new Agent('test'), 'azure-openai/gpt-6-luna', 'low');
-			expect(mockAgentInstances[0]?.reasoning).toHaveBeenCalledWith('low');
+			expect(mockAgentInstances[0]?.reasoning).not.toHaveBeenCalled();
+
+			applyAgentThinking(new Agent('test'), 'azure-openai/anthropic/claude-opus-5-5', 'low');
+			expect(mockAgentInstances[1]?.reasoning).toHaveBeenCalledWith('low');
 		});
 	});
 

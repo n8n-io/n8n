@@ -2187,6 +2187,27 @@ describe('InstanceAiSettingsService', () => {
 				},
 			);
 
+			it('checks another deployment with the API format of a run', async () => {
+				vi.stubEnv('N8N_INSTANCE_AI_MODEL', 'azure-openai/gpt-6-luna');
+				Object.assign(globalConfig.instanceAi, {
+					model: 'azure-openai/gpt-6-luna',
+					modelUrl: foundryEndpoint,
+					modelApiKey: 'env-key',
+					modelApiFormat: 'chat',
+				});
+
+				// The name asks for the Responses API, and the pinned format wins
+				await expect(
+					service.resolveModelConfigForVerification(mock<User>(), 'gpt-6-sol'),
+				).resolves.toEqual({
+					kind: 'azure-openai',
+					id: 'azure-openai/gpt-6-sol',
+					endpointType: 'foundry',
+					baseURL: foundryEndpoint,
+					apiKey: 'env-key',
+				});
+			});
+
 			it('warns once and uses the saved connection when both sign-ins are set', async () => {
 				Object.assign(globalConfig.instanceAi, {
 					model: 'azure-openai/gpt-6-luna',

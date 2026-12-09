@@ -1638,7 +1638,10 @@ export class InstanceAiSettingsService {
 		const credentialConfig = await this.resolveCredentialModelConfig(user, modelName);
 		if (credentialConfig) return credentialConfig;
 		const config = await this.resolveModelConfig(user);
-		return withModelName(config, modelName) ?? config;
+		// The check runs the main model, so it uses the API format of a run
+		return (
+			withModelName(config, modelName, { apiFormat: this.environmentModelApiFormat }) ?? config
+		);
 	}
 
 	buildModelConfigForConnection(

@@ -7805,7 +7805,7 @@
 	"instanceAi.onboarding.model.apiFormat.responses": "Responses",
 	"instanceAi.onboarding.model.apiFormat.chat": "Chat Completions",
 	"instanceAi.onboarding.model.apiFormat.hint": "Automatic tries the Responses API first and uses Chat Completions if the endpoint doesn't have it. Select Responses or Chat Completions to always use that API.",
-	"instanceAi.onboarding.model.apiFormat.foundryHint": "Automatic uses the Responses API when the deployment name starts with gpt-, o1, o3, o4, or codex, and Chat Completions for any other name. Select Responses or Chat Completions to always use that API. Claude deployments ignore this setting.",
+	"instanceAi.onboarding.model.apiFormat.foundryHint": "Automatic uses the Responses API when the deployment name starts with gpt- (but not gpt-oss), o1, o3, o4, or codex, and Chat Completions for any other name. Select Responses or Chat Completions to always use that API. Claude deployments ignore this setting.",
 	"instanceAi.onboarding.model.weakModelWarning": "Local and smaller open models can run the Assistant, but they often produce workflows that don't execute. Expect worse results than with a frontier model.",
 	"instanceAi.onboarding.model.success": "The credential works. The model responded in {latency} ms.",
 	"instanceAi.onboarding.sandbox.label": "Code sandbox",

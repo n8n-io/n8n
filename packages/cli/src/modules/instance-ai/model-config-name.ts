@@ -46,11 +46,17 @@ export function azureFoundryDeployment(
  *
  * With `dropMainProviderPrefix`, the name is read like `N8N_INSTANCE_AI_MODEL`
  * (see `modelNameForProvider`).
+ *
+ * `apiFormat` is the API format that the admin pinned for a Foundry deployment. Pass it for
+ * a main model only: a helper model on another deployment follows its own name.
  */
 export function withModelName(
 	config: ModelConfig,
 	modelName: string,
-	{ dropMainProviderPrefix = false }: { dropMainProviderPrefix?: boolean } = {},
+	{
+		dropMainProviderPrefix = false,
+		apiFormat,
+	}: { dropMainProviderPrefix?: boolean; apiFormat?: InstanceAiModelApiFormat } = {},
 ): ModelConfig | undefined {
 	const nameFor = (provider: string) =>
 		dropMainProviderPrefix ? modelNameForProvider(modelName, provider) : modelName;
@@ -67,9 +73,8 @@ export function withModelName(
 		case 'aws-bedrock':
 			return { ...config, id: `aws-bedrock/${nameFor('aws-bedrock')}` };
 		case 'azure-openai': {
-			// A pinned API format is for the main model. Another deployment follows its own name.
 			const { catalogModelId: _servedModel, apiStyle: _apiStyle, ...connection } = config;
-			return { ...connection, ...azureFoundryDeployment(nameFor('azure-openai')) };
+			return { ...connection, ...azureFoundryDeployment(nameFor('azure-openai'), apiFormat) };
 		}
 		case 'endpoint': {
 			const provider = splitModelId(config.id).provider || 'custom';

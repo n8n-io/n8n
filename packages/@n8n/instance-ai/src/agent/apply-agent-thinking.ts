@@ -67,10 +67,12 @@ export function applyAgentThinking(
 
 	// A Foundry deployment name does not say what the model can do, so only a Claude deployment
 	// gets a default effort. The runtime drops it when it does not know the served Claude model.
+	// Any other deployment gets only the effort that the operator set: an effort from a helper
+	// agent would fail on a model that cannot reason.
 	if (provider === 'azure-openai') {
 		const reasoningEffort = isAzureFoundryAnthropicModel(resolvedModelId)
 			? (effort ?? getConfiguredEffort() ?? 'medium')
-			: (effort ?? parseReasoningEffort(process.env.N8N_INSTANCE_AI_REASONING_EFFORT));
+			: parseReasoningEffort(process.env.N8N_INSTANCE_AI_REASONING_EFFORT);
 		if (reasoningEffort !== undefined) agent.reasoning(reasoningEffort);
 		return;
 	}
