@@ -1786,6 +1786,7 @@
 	"experiments.instanceAiProactiveAgent.message": "Hey, I can build your first workflow in a few minutes. Do you know what you want to automate, or do you want help with ideas?",
 	"experiments.instanceAiProactiveAgent.typingLabel": "n8n Assistant is typing",
 	"experiments.forceFirstWorkflow.skip": "Skip",
+	"experiments.forceFirstWorkflow.back": "Back",
 	"experiments.forceFirstWorkflow.breadcrumb.project": "Personal",
 	"experiments.forceFirstWorkflow.steps.questions": "Questions",
 	"experiments.forceFirstWorkflow.steps.test": "Test",
