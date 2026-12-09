@@ -1182,6 +1182,32 @@ describe('InsightsService', () => {
 		});
 	});
 
+	describe('getDailyExecutionTotals', () => {
+		const startDate = new Date('2026-03-20T00:00:00.000Z');
+		const endDate = new Date('2026-03-22T00:00:00.000Z');
+
+		it('queries daily UTC success and failure aggregates and sums them by day', async () => {
+			mockInsightsByPeriodRepository.getInsightsByTime.mockResolvedValue([
+				{ periodStart: '2026-03-20T00:00:00.000Z', succeeded: 3, failed: 2 },
+				{ periodStart: '2026-03-22T00:00:00.000Z', succeeded: 4, failed: 0 },
+			]);
+
+			const result = await insightsService.getDailyExecutionTotals({ startDate, endDate });
+
+			expect(mockInsightsByPeriodRepository.getInsightsByTime).toHaveBeenCalledWith(
+				{
+					periodUnit: 'day',
+					insightTypes: ['success', 'failure'],
+					startDate,
+					endDate,
+					timeZone: 'UTC',
+				},
+				{},
+			);
+			expect(Object.fromEntries(result)).toEqual({ '2026-03-20': 5, '2026-03-22': 4 });
+		});
+	});
+
 	describe('getDailyBillableExecutions', () => {
 		const startDate = new Date('2026-03-20T00:00:00.000Z');
 		const endDate = new Date('2026-03-22T00:00:00.000Z');

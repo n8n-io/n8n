@@ -937,10 +937,10 @@ describe('InsightsByPeriodRepository', () => {
 
 			accessibleProject = await createTeamProject();
 			await linkUserToProject(member, accessibleProject, 'project:viewer');
-			accessibleWorkflow = await createWorkflow({}, accessibleProject);
+			accessibleWorkflow = await createWorkflow({ id: 'a-accessible-wf' }, accessibleProject);
 
 			inaccessibleProject = await createTeamProject();
-			inaccessibleWorkflow = await createWorkflow({}, inaccessibleProject);
+			inaccessibleWorkflow = await createWorkflow({ id: 'z-inaccessible-wf' }, inaccessibleProject);
 
 			const now = DateTime.utc();
 			startDate = now.minus({ days: 7 }).toJSDate();
@@ -1022,9 +1022,11 @@ describe('InsightsByPeriodRepository', () => {
 				);
 
 				expect(count).toBe(2);
-				expect(rows.map((row) => row.workflowId).sort()).toEqual(
-					[accessibleWorkflow.id, inaccessibleWorkflow.id].sort(),
-				);
+				// Default sort is total:desc, so inaccessibleWorkflow (10) comes before accessibleWorkflow (4)
+				expect(rows.map((row) => row.workflowId)).toEqual([
+					inaccessibleWorkflow.id,
+					accessibleWorkflow.id,
+				]);
 			});
 
 			test('should exclude workflows outside the access filter', async () => {
