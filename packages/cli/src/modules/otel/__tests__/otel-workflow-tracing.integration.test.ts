@@ -224,30 +224,36 @@ describe('OTEL Workflow Tracing Integration', () => {
 		expect(workflowSpan.spanContext().traceId).toBe(inboundTraceId);
 	});
 
-	it('should nest a sub-node span under the node that called it', async () => {
-		const project = await createTeamProject();
-		const workflow = await createWorkflow(createSubNodeWorkflowFixture(), project);
-		const executionId = await executeWorkflow(workflowRunner, workflow, project.id);
-		await waitForExecution(executionRepository, executionId);
+	it.each([
+		['supply data', 'n8n-nodes-base.subNodeCallerTestNode'],
+		['an engine request', 'n8n-nodes-base.engineRequestCallerTestNode'],
+	])(
+		'should nest the span of a sub-node that runs as %s under its caller',
+		async (_, callerType) => {
+			const project = await createTeamProject();
+			const workflow = await createWorkflow(createSubNodeWorkflowFixture(callerType), project);
+			const executionId = await executeWorkflow(workflowRunner, workflow, project.id);
+			await waitForExecution(executionRepository, executionId);
 
-		const spans = otel.getFinishedSpans();
-		const workflowSpan = spans.find((s) => s.name === 'workflow.execute')!;
-		const nodeSpan = (name: string) =>
-			spans.find((s) => s.name === 'node.execute' && s.attributes['n8n.node.name'] === name)!;
-		const workflowSpanId = workflowSpan.spanContext().spanId;
+			const spans = otel.getFinishedSpans();
+			const workflowSpan = spans.find((s) => s.name === 'workflow.execute')!;
+			const nodeSpan = (name: string) =>
+				spans.find((s) => s.name === 'node.execute' && s.attributes['n8n.node.name'] === name)!;
+			const workflowSpanId = workflowSpan.spanContext().spanId;
 
-		expect(nodeSpan('Sub-node').parentSpanContext?.spanId).toBe(
-			nodeSpan('Caller').spanContext().spanId,
-		);
-		expect(nodeSpan('Caller').parentSpanContext?.spanId).toBe(workflowSpanId);
-		expect(nodeSpan('Trigger').parentSpanContext?.spanId).toBe(workflowSpanId);
-		expect(
-			new Set(
-				['Trigger', 'Caller', 'Sub-node'].map((name) => nodeSpan(name).spanContext().traceId),
-			),
-		).toEqual(new Set([workflowSpan.spanContext().traceId]));
-		expect(nodeSpan('Sub-node').attributes['n8n.execution.id']).toBe(executionId);
-	});
+			expect(nodeSpan('Sub-node').parentSpanContext?.spanId).toBe(
+				nodeSpan('Caller').spanContext().spanId,
+			);
+			expect(nodeSpan('Caller').parentSpanContext?.spanId).toBe(workflowSpanId);
+			expect(nodeSpan('Trigger').parentSpanContext?.spanId).toBe(workflowSpanId);
+			expect(
+				new Set(
+					['Trigger', 'Caller', 'Sub-node'].map((name) => nodeSpan(name).spanContext().traceId),
+				),
+			).toEqual(new Set([workflowSpan.spanContext().traceId]));
+			expect(nodeSpan('Sub-node').attributes['n8n.execution.id']).toBe(executionId);
+		},
+	);
 });
 
 describe('Caller baggage', () => {

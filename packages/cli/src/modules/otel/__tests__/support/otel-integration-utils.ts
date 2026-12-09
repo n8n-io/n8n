@@ -31,7 +31,7 @@ import { OtelTestProvider } from './otel-test-provider';
 import { admissionFor } from '@test/admission';
 
 import { TestNodeWithTracing } from './test-node-with-tracing';
-import { TestSubNode, TestSubNodeCaller } from './test-sub-node';
+import { TestEngineRequestCaller, TestSubNode, TestSubNodeCaller } from './test-sub-node';
 import { OtelSettingsService } from '../../otel-settings.service';
 import { OtelConfig } from '../../otel.config';
 import type { TracingContext } from '../../tracing-context';
@@ -84,6 +84,10 @@ export async function initOtelTestEnvironment() {
 		'n8n-nodes-base.debugHelper': { type: new DebugHelper(), sourcePath: '' },
 		'n8n-nodes-base.tracingTestNode': { type: new TestNodeWithTracing(), sourcePath: '' },
 		'n8n-nodes-base.subNodeCallerTestNode': { type: new TestSubNodeCaller(), sourcePath: '' },
+		'n8n-nodes-base.engineRequestCallerTestNode': {
+			type: new TestEngineRequestCaller(),
+			sourcePath: '',
+		},
 		'n8n-nodes-base.subNodeTestNode': { type: new TestSubNode(), sourcePath: '' },
 		...distNodes,
 	});

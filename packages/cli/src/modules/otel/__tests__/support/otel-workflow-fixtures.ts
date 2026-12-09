@@ -156,7 +156,7 @@ export function createTracingMetadataWorkflowFixture() {
 	};
 }
 
-export function createSubNodeWorkflowFixture() {
+export function createSubNodeWorkflowFixture(callerType: string) {
 	return {
 		nodes: [
 			{
@@ -169,7 +169,7 @@ export function createSubNodeWorkflowFixture() {
 			},
 			{
 				parameters: {},
-				type: 'n8n-nodes-base.subNodeCallerTestNode',
+				type: callerType,
 				typeVersion: 1,
 				position: [200, 0] as [number, number],
 				id: uuid(),

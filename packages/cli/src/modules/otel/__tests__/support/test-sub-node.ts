@@ -1,5 +1,7 @@
 import {
 	NodeConnectionTypes,
+	type EngineRequest,
+	type EngineResponse,
 	type IExecuteFunctions,
 	type INodeExecutionData,
 	type INodeType,
@@ -28,6 +30,41 @@ export class TestSubNodeCaller implements INodeType {
 	}
 }
 
+export class TestEngineRequestCaller implements INodeType {
+	description: INodeTypeDescription = {
+		displayName: 'Engine Request Caller Test Node',
+		name: 'engineRequestCallerTestNode',
+		group: ['transform'],
+		version: 1,
+		description: 'Test node that runs the sub-node on its tool input as an engine request',
+		defaults: { name: 'Caller' },
+		inputs: [NodeConnectionTypes.Main, NodeConnectionTypes.AiTool],
+		outputs: [NodeConnectionTypes.Main],
+		properties: [],
+	};
+
+	async execute(
+		this: IExecuteFunctions,
+		response?: EngineResponse,
+	): Promise<INodeExecutionData[][] | EngineRequest> {
+		if (response?.actionResponses.length) return [this.getInputData()];
+
+		return {
+			actions: [
+				{
+					actionType: 'ExecutionNodeAction',
+					nodeName: 'Sub-node',
+					input: {},
+					type: NodeConnectionTypes.AiTool,
+					id: 'call-1',
+					metadata: {},
+				},
+			],
+			metadata: {},
+		};
+	}
+}
+
 export class TestSubNode implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'Sub-node Test Node',
@@ -46,5 +83,9 @@ export class TestSubNode implements INodeType {
 		this.addOutputData(NodeConnectionTypes.AiTool, index, [[{ json: {} }]]);
 
 		return { response: {} };
+	}
+
+	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
+		return [this.getInputData()];
 	}
 }
