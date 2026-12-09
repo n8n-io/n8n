@@ -958,6 +958,30 @@ export class AgentBackgroundJobService {
 		return job ? await this.cancelJob(job, expected) : 'not-found';
 	}
 
+	/**
+	 * Cancel a job for the user. The result is not marked as delivered, so the
+	 * wake tells the parent agent that the user cancelled the job.
+	 */
+	async cancelForUser(
+		parentAgentId: string,
+		parentThreadId: string,
+		jobId: string,
+	): Promise<'cancelled' | 'not-found' | 'already-settled'> {
+		const job = await this.findJobOfThread(parentAgentId, parentThreadId, jobId);
+		if (!job) return 'not-found';
+		return await this.cancelJob(job, undefined, { wakeParent: true });
+	}
+
+	/** The job, when the agent started it on the thread. */
+	async findJobOfThread(
+		parentAgentId: string,
+		parentThreadId: string,
+		jobId: string,
+	): Promise<AgentBackgroundJob | undefined> {
+		const [job] = await this.jobRepository.findByParentThread(parentThreadId, [jobId]);
+		return job?.parentAgentId === parentAgentId ? job : undefined;
+	}
+
 	async cancelFromTool(
 		parentThreadId: string,
 		jobId: string,
@@ -996,6 +1020,7 @@ export class AgentBackgroundJobService {
 	private async cancelJob(
 		job: AgentBackgroundJob,
 		expected?: ExpectedBackgroundJobState,
+		options: { wakeParent?: boolean } = {},
 	): Promise<'cancelled' | 'already-settled'> {
 		const { id: jobId, parentThreadId } = job;
 		if (job.status !== 'running' && job.status !== 'suspended' && job.status !== 'paused')
@@ -1029,7 +1054,10 @@ export class AgentBackgroundJobService {
 		}
 
 		await this.clearChildCheckpoint(job);
-		await this.consumeCancelledMail(parentThreadId, jobId);
+		// Wake the parent agent to inform it of the cancellation.
+		// Needed when the cancellation is not requested by the parent, e.g. when a user cancels a job from the UI.
+		if (options.wakeParent) await this.requestWakeSafely(parentThreadId);
+		else await this.consumeCancelledMail(parentThreadId, jobId);
 		return 'cancelled';
 	}
 

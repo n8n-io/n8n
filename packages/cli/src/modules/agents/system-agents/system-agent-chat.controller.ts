@@ -1,6 +1,7 @@
 import {
 	type AgentBackgroundJobsResponse,
 	AgentChatCancelDto,
+	type CloudBrowserLiveView,
 	SystemAgentChatMessageDto,
 	type AgentChatMessagesResponse,
 	AgentChatQueueReorderDto,
@@ -31,6 +32,10 @@ import { AgentExecutionService } from '../agent-execution.service';
 import { AgentMemoryTraceService } from '../agent-memory-trace.service';
 import { AgentMessageQueueService } from '../agent-message-queue.service';
 import type { FlushableResponse } from '../agent-sse-stream';
+import { AgentBackgroundJobService } from '../background/agent-background-job.service';
+import { toBackgroundJobsResponse } from '../background/background-jobs-response';
+import { BACKGROUND_APPROVAL_RUN_PREFIX } from '../background/sub-agent-background-state';
+import { CloudBrowserSessionManager } from '../cloud-browser/cloud-browser-session-manager';
 import type { AgentExecutionThread } from '../entities/agent-execution-thread.entity';
 import type { AgentExecutionThreadKeyset } from '../repositories/agent-execution-thread.repository';
 import { N8NCheckpointStorage } from '../integrations/n8n-checkpoint-storage';
@@ -68,6 +73,8 @@ export class SystemAgentChatController {
 		private readonly memory: N8nMemory,
 		private readonly executionService: AgentExecutionService,
 		private readonly memoryTrace: AgentMemoryTraceService,
+		private readonly backgroundJobService: AgentBackgroundJobService,
+		private readonly cloudBrowserSessions: CloudBrowserSessionManager,
 	) {}
 
 	/**
@@ -361,13 +368,76 @@ export class SystemAgentChatController {
 		return { files };
 	}
 
-	/** System agents do not run Agents background jobs. */
+	/** The background jobs of a session. A new session has no thread before its first message. */
 	@Get('/:agentId/chat/:threadId/background-tasks')
 	async getBackgroundJobs(
 		req: AuthenticatedRequest<{ agentId: string; threadId: string }>,
 	): Promise<AgentBackgroundJobsResponse> {
-		await this.systemAgents.getUsableThread(req.params.agentId, req.user, req.params.threadId);
-		return { tasks: [] };
+		const { agentId, threadId } = req.params;
+		const thread = await this.systemAgents.findUsableThread(agentId, req.user, threadId);
+		if (!thread) return { tasks: [] };
+		const jobs = await this.backgroundJobService.listCurrentGroupForThread(agentId, thread.id);
+		return toBackgroundJobsResponse(jobs);
+	}
+
+	/**
+	 * Cancel one background job. Like a stop, it needs thread ownership only: a
+	 * user who lost access can still cancel their own job.
+	 */
+	@Post('/:agentId/chat/:threadId/background-tasks/:jobId/cancel')
+	async cancelBackgroundJob(
+		req: AuthenticatedRequest<{ agentId: string; threadId: string; jobId: string }>,
+	): Promise<AgentBackgroundJobsResponse> {
+		const { agentId, threadId, jobId } = req.params;
+		const thread = await this.systemAgents.getThread(agentId, req.user, threadId);
+		const outcome = await this.backgroundJobService.cancelForUser(agentId, thread.id, jobId);
+		if (outcome === 'not-found') throw new NotFoundError('Background job not found');
+		const jobs = await this.backgroundJobService.listCurrentGroupForThread(agentId, thread.id);
+		return toBackgroundJobsResponse(jobs);
+	}
+
+	/** Answer the approval that a background job of the session waits for. */
+	@Post('/:agentId/chat/:threadId/background-tasks/resume')
+	async resumeBackgroundJob(
+		req: AuthenticatedRequest<{ agentId: string; threadId: string }>,
+		_res: Response,
+		@Body payload: AgentChatResumeDto,
+	) {
+		const { agentId, threadId } = req.params;
+		const thread = await this.systemAgents.getUsableThread(agentId, req.user, threadId);
+		const job = payload.runId.startsWith(BACKGROUND_APPROVAL_RUN_PREFIX)
+			? await this.backgroundJobService.findJobOfThread(
+					agentId,
+					thread.id,
+					payload.runId.slice(BACKGROUND_APPROVAL_RUN_PREFIX.length),
+				)
+			: undefined;
+		if (!job) throw new BadRequestError('This background approval is no longer available');
+		await this.systemAgents.resumeBackgroundJob({
+			user: req.user,
+			thread,
+			job,
+			toolCallId: payload.toolCallId,
+			resumeData: payload.resumeData,
+		});
+		return { resumed: true };
+	}
+
+	/**
+	 * The live view of the cloud browser of a background job. The job runs on its own
+	 * thread, so the session is the one of that thread. Only the owner of the chat gets it.
+	 * A job that never opened a browser gives `no-session`.
+	 */
+	@Get('/:agentId/chat/:threadId/background-tasks/:jobId/cloud-browser-live-view')
+	async getBackgroundJobCloudBrowserLiveView(
+		req: AuthenticatedRequest<{ agentId: string; threadId: string; jobId: string }>,
+	): Promise<CloudBrowserLiveView> {
+		const { agentId, threadId, jobId } = req.params;
+		const thread = await this.systemAgents.getUsableThread(agentId, req.user, threadId);
+		const job = await this.backgroundJobService.findJobOfThread(agentId, thread.id, jobId);
+		if (!job) throw new NotFoundError('Background job not found');
+		if (!job.childThreadId) return { status: 'no-session' };
+		return await this.cloudBrowserSessions.getLiveView(job.childThreadId, req.user.id);
 	}
 
 	@Get('/:agentId/chat/:threadId/usage')

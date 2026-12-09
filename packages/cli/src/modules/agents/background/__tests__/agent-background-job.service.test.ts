@@ -1338,6 +1338,41 @@ describe('cancel', () => {
 		expect(controller.signal.aborted).toBe(true);
 	});
 
+	describe('cancelForUser', () => {
+		it('cancels the job, keeps its result for the parent and requests a wake', async () => {
+			const { service, jobRepository } = setup();
+			jobRepository.findByParentThread.mockResolvedValue([makeJob()]);
+			jobRepository.settleIfActive.mockResolvedValue(true);
+			const wakeService = mock<AgentWakeService>();
+			Container.set(AgentWakeService, wakeService);
+			const controller = new AbortController();
+			service.registerAbortController('job-1', controller);
+
+			expect(await service.cancelForUser('agent-1', 'thread-1', 'job-1')).toBe('cancelled');
+			expect(controller.signal.aborted).toBe(true);
+			expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
+			expect(wakeService.requestWake).toHaveBeenCalledWith('thread-1');
+		});
+
+		it('does not find a job of another agent', async () => {
+			const { service, jobRepository } = setup();
+			jobRepository.findByParentThread.mockResolvedValue([makeJob({ parentAgentId: 'other' })]);
+
+			expect(await service.cancelForUser('agent-1', 'thread-1', 'job-1')).toBe('not-found');
+			expect(jobRepository.settleIfActive).not.toHaveBeenCalled();
+		});
+
+		it('requests no wake for a job that already ended', async () => {
+			const { service, jobRepository } = setup();
+			jobRepository.findByParentThread.mockResolvedValue([makeJob({ status: 'completed' })]);
+			const wakeService = mock<AgentWakeService>();
+			Container.set(AgentWakeService, wakeService);
+
+			expect(await service.cancelForUser('agent-1', 'thread-1', 'job-1')).toBe('already-settled');
+			expect(wakeService.requestWake).not.toHaveBeenCalled();
+		});
+	});
+
 	it('still reports cancelled when the pubsub relay fails — the row is already claimed', async () => {
 		const { service, jobRepository, publisher } = setup();
 		jobRepository.findByParentThread.mockResolvedValue([makeJob()]);

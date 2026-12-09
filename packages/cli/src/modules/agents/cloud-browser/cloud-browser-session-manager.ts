@@ -1,3 +1,4 @@
+import type { CloudBrowserLiveView, CloudBrowserSessionClosedReason } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { OnShutdown } from '@n8n/decorators';
@@ -17,20 +18,6 @@ import { CLOUD_BROWSER_SESSION_IDLE_TIMEOUT_MS } from './cloud-browser.constants
 
 /** Most entries that each page keeps for each event type, so a long session does not grow without limit. */
 const MAX_PAGE_EVENT_ENTRIES = 1000;
-
-/** Why the session of a thread closed without the agent asking for it. */
-export type CloudBrowserSessionClosedReason = 'idleTimeout' | 'connectionLost';
-
-/**
- * What the person who owns a thread's session can see of it. The link lets anyone who has
- * it control the browser, so it is only returned, never logged or stored.
- */
-export type CloudBrowserLiveView =
-	| { status: 'live'; liveViewUrl: string }
-	/** The session opens, closes or changed: ask again. */
-	| { status: 'starting' }
-	| { status: 'no-session' }
-	| { status: 'closed'; reason: CloudBrowserSessionClosedReason };
 
 /** A window that opened or closed, which was not reported to the agent yet. */
 export interface CloudBrowserWindowChange {

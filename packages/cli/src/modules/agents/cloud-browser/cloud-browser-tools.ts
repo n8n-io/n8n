@@ -1,4 +1,5 @@
 import type { BuiltTool, InterruptibleToolContext } from '@n8n/agents';
+import type { CloudBrowserSessionClosedReason } from '@n8n/api-types';
 import {
 	APPROVAL_RESUME_SCHEMA,
 	APPROVAL_SUSPEND_SCHEMA,
@@ -13,7 +14,6 @@ import { z } from 'zod';
 
 import type {
 	CloudBrowserWindowChange,
-	CloudBrowserSessionClosedReason,
 	CloudBrowserSessionManager,
 } from './cloud-browser-session-manager';
 import type { CloudBrowserSession } from './cloud-browser-session-provider';

@@ -36,6 +36,7 @@ import { AgentsCredentialProvider } from '../../adapters/agents-credential-provi
 import type { SubAgentBackgroundRunner } from '../../background/sub-agent-background-runner';
 import type { Agent } from '../../entities/agent.entity';
 import type { AgentChatAttachment } from '../../entities/agent-chat-attachment.entity';
+import type { AgentBackgroundJob } from '../../entities/agent-background-job.entity';
 import type { AgentExecutionThread } from '../../entities/agent-execution-thread.entity';
 import { ExecutionRecorder, type TimelineEvent } from '../../execution-recorder';
 import type { N8NCheckpointStorage } from '../../integrations/n8n-checkpoint-storage';
@@ -596,6 +597,56 @@ describe('SystemAgentExecutionService', () => {
 				expect.stringContaining('dropped'),
 				expect.objectContaining({ name: 'test.late' }),
 			);
+		});
+	});
+
+	describe('resumeBackgroundJob', () => {
+		const job = (subAgentId: string | null) =>
+			mock<AgentBackgroundJob>({ id: 'job-1', subAgentId, childThreadId: 'child-1' });
+		const thread = {
+			id: 'thread-1',
+			agentId: AGENT_ID,
+			projectId: 'project-1',
+		} as AgentExecutionThread;
+
+		it('runs the job on with the answer, as the parent turn started it', async () => {
+			const { service, backgroundRunner } = setup();
+			const suspended = job('sub-agent-1');
+
+			await service.resumeBackgroundJob({
+				user,
+				thread,
+				job: suspended,
+				toolCallId: 'token-1',
+				resumeData: { approved: true },
+			});
+
+			expect(backgroundRunner.resume).toHaveBeenCalledWith(
+				suspended,
+				{ token: 'token-1', resumeData: { normalized: { approved: true } } },
+				{
+					projectId: 'project-1',
+					parentAgentId: AGENT_ID,
+					credentialProvider: expect.any(AgentsCredentialProvider),
+					runType: 'production',
+					user,
+				},
+			);
+		});
+
+		it('refuses a job without a sub-agent', async () => {
+			const { service, backgroundRunner } = setup();
+
+			await expect(
+				service.resumeBackgroundJob({
+					user,
+					thread,
+					job: job(null),
+					toolCallId: 'token-1',
+					resumeData: { approved: true },
+				}),
+			).rejects.toThrow('This background approval is no longer available');
+			expect(backgroundRunner.resume).not.toHaveBeenCalled();
 		});
 	});
 
@@ -2836,6 +2887,8 @@ describe('SystemAgentExecutionService', () => {
 				executionId: 'exec-2',
 				userId: 'user-1',
 				surface: 'system',
+				// Background jobs of the thread keep running.
+				scope: 'foreground',
 			});
 		});
 
