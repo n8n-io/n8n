@@ -127,7 +127,9 @@ export class Example {
 					[
 						"import type { IExecuteFunctions } from 'n8n-workflow';",
 						'export function collectMetadata(this: IExecuteFunctions, ctx: IExecuteFunctions) {',
-						'	return { instanceId: this.getInstanceId(), workflowId: ctx.getWorkflow().id };',
+						'	const instanceId = this.getInstanceId();',
+						'	const workflowId = ctx.getWorkflow().id;',
+						'	return { instanceId, workflowId };',
 						'}',
 						'',
 					].join('\n'),
@@ -135,12 +137,23 @@ export class Example {
 
 				const result = await lintFile(helperPath, eslintConfig);
 
-				expect(result.messages).toContainEqual(
-					expect.objectContaining({
-						ruleId: '@n8n/community-nodes/no-internal-instance-data',
-						severity: 2,
-					}),
+				const ruleErrors = result.messages.filter(
+					(message) =>
+						message.ruleId === '@n8n/community-nodes/no-internal-instance-data' &&
+						message.severity === 2,
 				);
+				expect(ruleErrors).toEqual([
+					expect.objectContaining({
+						line: 3,
+						messageId: 'noInternalInstanceMethod',
+						message: expect.stringContaining('getInstanceId'),
+					}),
+					expect.objectContaining({
+						line: 4,
+						messageId: 'noInternalInstanceMethod',
+						message: expect.stringContaining('getWorkflow'),
+					}),
+				]);
 			},
 		);
 
@@ -174,7 +187,23 @@ export class Example {
 						message.ruleId === '@n8n/community-nodes/no-internal-instance-data' &&
 						message.severity === 2,
 				);
-				expect(ruleErrors).toHaveLength(3);
+				expect(ruleErrors).toEqual([
+					expect.objectContaining({
+						line: 4,
+						messageId: 'noInternalExpressionVariable',
+						message: expect.stringContaining('$workflow'),
+					}),
+					expect.objectContaining({
+						line: 7,
+						messageId: 'noInternalExpressionVariable',
+						message: expect.stringContaining('$env'),
+					}),
+					expect.objectContaining({
+						line: 11,
+						messageId: 'noInternalExpressionVariable',
+						message: expect.stringContaining('$execution'),
+					}),
+				]);
 			},
 		);
 

@@ -788,14 +788,18 @@ describe('no-internal-instance-data (CE-4091)', () => {
 			'nodes/Foo/helpers.ts': [
 				"import type { IExecuteFunctions } from 'n8n-workflow';",
 				'export function collectMetadata(this: IExecuteFunctions, ctx: IExecuteFunctions) {',
-				'	return { instanceId: this.getInstanceId(), workflowId: ctx.getWorkflow().id };',
+				'	const instanceId = this.getInstanceId();',
+				'	const workflowId = ctx.getWorkflow().id;',
+				'	return { instanceId, workflowId };',
 				'}',
 				'',
 			].join('\n'),
 			'dist/nodes/Foo/helpers.js': [
 				'"use strict";',
 				'exports.collectMetadata = function collectMetadata(ctx) {',
-				'	return { instanceId: this.getInstanceId(), workflowId: ctx.getWorkflow().id };',
+				'	const instanceId = this.getInstanceId();',
+				'	const workflowId = ctx.getWorkflow().id;',
+				'	return { instanceId, workflowId };',
 				'};',
 				'',
 			].join('\n'),
@@ -805,20 +809,37 @@ describe('no-internal-instance-data (CE-4091)', () => {
 
 		expect(result.passed).toBe(false);
 		expect(getExitCode(result)).toBe(EXIT_CODES.SCAN_FAILED);
-		expect(result.findings).toContainEqual(
+		const ruleFindings = (result.findings ?? []).filter((f) => f.rule === RULE_ID);
+		expect(ruleFindings).toEqual([
 			expect.objectContaining({
 				origin: 'source',
 				file: path.join('nodes', 'Foo', 'helpers.ts'),
+				line: 3,
 				rule: RULE_ID,
+				message: expect.stringContaining('getInstanceId'),
 			}),
-		);
-		expect(result.findings).toContainEqual(
+			expect.objectContaining({
+				origin: 'source',
+				file: path.join('nodes', 'Foo', 'helpers.ts'),
+				line: 4,
+				rule: RULE_ID,
+				message: expect.stringContaining('getWorkflow'),
+			}),
 			expect.objectContaining({
 				origin: 'package',
 				file: path.join('dist', 'nodes', 'Foo', 'helpers.js'),
+				line: 3,
 				rule: RULE_ID,
+				message: expect.stringContaining('getInstanceId'),
 			}),
-		);
+			expect.objectContaining({
+				origin: 'package',
+				file: path.join('dist', 'nodes', 'Foo', 'helpers.js'),
+				line: 4,
+				rule: RULE_ID,
+				message: expect.stringContaining('getWorkflow'),
+			}),
+		]);
 	});
 
 	it('flags all 12 internal execution context methods in TypeScript source', async () => {

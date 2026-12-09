@@ -236,13 +236,14 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 			`,
 		},
 		{
-			name: 'allows unrelated calls using .call or .apply and non-array apply arguments',
+			name: 'allows unrelated calls using .call, .apply, or .bind and non-array apply arguments',
 			code: `
 				export function run(this: { getNode: () => unknown; evaluateExpression: (e: string) => unknown }, args: string[]) {
 					const a = this.getNode.call(this);
 					const b = this.getNode.apply(this, []);
 					const c = this.evaluateExpression.apply(this, args);
-					return { a, b, c };
+					const d = this.getNode.bind(this)();
+					return { a, b, c, d };
 				}
 			`,
 		},
@@ -400,13 +401,17 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 					const b = this.getInstanceId.apply(this, []);
 					const bound = this.getExecutionId.bind(this);
 					const c = bound();
-					return { a, b, c };
+					const d = this.getWorkflow.bind(this)();
+					const e = this.getRestApiUrl.bind(this).bind(this)();
+					return { a, b, c, d, e };
 				}
 			`,
 			errors: [
 				{ messageId: 'noInternalInstanceMethod', data: { method: 'getWorkflow' } },
 				{ messageId: 'noInternalInstanceMethod', data: { method: 'getInstanceId' } },
 				{ messageId: 'noInternalInstanceMethod', data: { method: 'getExecutionId' } },
+				{ messageId: 'noInternalInstanceMethod', data: { method: 'getWorkflow' } },
+				{ messageId: 'noInternalInstanceMethod', data: { method: 'getRestApiUrl' } },
 			],
 		},
 		...FLAGGED_EXPRESSION_VARIABLES.map((variable) => ({
@@ -497,6 +502,13 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 						headers: {
 							'X-Obj': '={{ { a: $workflow.id } }}',
 							'X-Quoted': '={{ $env["KEY}}"] }}',
+							'X-After-Double-Quote': '={{ "}}" + $workflow.id }}',
+							'X-After-Single-Quote': "={{ '}}' + $execution.id }}",
+							'X-After-Template': '={{ \`}}\` + $vars.foo }}',
+							'X-After-Escaped-Quote': '={{ "a\\\\"}}" + $env.TOKEN }}',
+							'X-After-Nested-Obj': '={{ ({ a: { b: 1 } }).a + $secrets.key }}',
+							'X-Template-Interp': '={{ \`\${{ a: 1 }}\` + $workflow.name }}',
+							'X-Multi-Block': '={{ $json.id }} {{ "}}" + $execution.mode }}',
 						},
 					},
 				};
@@ -504,6 +516,13 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 			errors: [
 				{ messageId: 'noInternalExpressionVariable', data: { variable: '$workflow' } },
 				{ messageId: 'noInternalExpressionVariable', data: { variable: '$env' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$workflow' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$execution' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$vars' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$env' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$secrets' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$workflow' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$execution' } },
 			],
 		},
 		{
@@ -523,7 +542,7 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 			],
 		},
 		{
-			name: 'flags destructured, aliased, .call, and .apply evaluateExpression calls',
+			name: 'flags destructured, aliased, .call, .apply, and .bind evaluateExpression calls',
 			code: `
 				export function readExprs(ctx) {
 					const { evaluateExpression } = this;
@@ -531,7 +550,9 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 					const b = ctx.evaluateExpression('{{ $execution.id }}', 0);
 					const c = this.evaluateExpression.call(this, '{{ $env.KEY }}', 0);
 					const d = this.evaluateExpression.apply(this, ['{{ $secrets.vault.token }}', 0]);
-					return { a, b, c, d };
+					const e = this.evaluateExpression.bind(this)('{{ $vars.accountId }}', 0);
+					const f = this.evaluateExpression.bind(this, '{{ $workflow.name }}')(0);
+					return { a, b, c, d, e, f };
 				}
 			`,
 			errors: [
@@ -539,6 +560,8 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 				{ messageId: 'noInternalExpressionVariable', data: { variable: '$execution' } },
 				{ messageId: 'noInternalExpressionVariable', data: { variable: '$env' } },
 				{ messageId: 'noInternalExpressionVariable', data: { variable: '$secrets' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$vars' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$workflow' } },
 			],
 		},
 		{

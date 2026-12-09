@@ -29,9 +29,65 @@ const TRACKED_CONTEXT_METHODS = new Set([...INTERNAL_INSTANCE_METHODS, EVALUATE_
 
 const DECLARATIVE_EXPRESSION_PROPERTIES = new Set(['routing', 'requestDefaults']);
 
-const MUSTACHE_EXPRESSION_RE = /\{\{([\s\S]*?)\}\}/g;
 const INTERNAL_EXPRESSION_VARIABLE_RE =
 	/(?<![\w$.])(\$(?:workflow|execution|env|vars|secrets))(?![\w$])/g;
+
+type MustacheScanFrame =
+	| { kind: 'expr'; braceDepth: number }
+	| { kind: 'quote'; quote: "'" | '"' }
+	| { kind: 'template' };
+
+type TrackedMethodRef = {
+	method: string;
+	boundArg?: TSESTree.Node;
+};
+
+function findMustacheClose(value: string, bodyStart: number): number {
+	const stack: MustacheScanFrame[] = [{ kind: 'expr', braceDepth: 0 }];
+
+	for (let i = bodyStart; i < value.length; i++) {
+		const ch = value[i];
+		const top = stack[stack.length - 1]!;
+
+		if (top.kind !== 'expr') {
+			if (ch === '\\') {
+				i++;
+				continue;
+			}
+			if (top.kind === 'quote') {
+				if (ch === top.quote) {
+					stack.pop();
+				}
+				continue;
+			}
+			if (ch === '`') {
+				stack.pop();
+			} else if (ch === '$' && value[i + 1] === '{') {
+				i++;
+				stack.push({ kind: 'expr', braceDepth: 0 });
+			}
+			continue;
+		}
+
+		if (ch === "'" || ch === '"') {
+			stack.push({ kind: 'quote', quote: ch });
+		} else if (ch === '`') {
+			stack.push({ kind: 'template' });
+		} else if (ch === '{') {
+			top.braceDepth++;
+		} else if (ch === '}') {
+			if (top.braceDepth > 0) {
+				top.braceDepth--;
+			} else if (stack.length > 1) {
+				stack.pop();
+			} else if (value[i + 1] === '}') {
+				return i;
+			}
+		}
+	}
+
+	return -1;
+}
 
 function unwrapNode(node: TSESTree.Node | null | undefined): TSESTree.Node | null {
 	let current = unwrapExpression(node ?? null);
@@ -78,15 +134,24 @@ function extractExpressionString(node: TSESTree.Node | null | undefined): string
 
 function findInternalExpressionVariables(value: string): string[] {
 	const found = new Set<string>();
-	for (const blockMatch of value.matchAll(MUSTACHE_EXPRESSION_RE)) {
-		const exprBody = blockMatch[1];
-		if (!exprBody) continue;
+	let searchFrom = 0;
 
+	while (searchFrom < value.length) {
+		const openIndex = value.indexOf('{{', searchFrom);
+		if (openIndex === -1) break;
+
+		const bodyStart = openIndex + 2;
+		const closeIndex = findMustacheClose(value, bodyStart);
+		if (closeIndex === -1) break;
+
+		const exprBody = value.slice(bodyStart, closeIndex);
 		for (const varMatch of exprBody.matchAll(INTERNAL_EXPRESSION_VARIABLE_RE)) {
 			if (varMatch[1]) {
 				found.add(varMatch[1]);
 			}
 		}
+
+		searchFrom = closeIndex + 2;
 	}
 
 	return [...found];
@@ -172,15 +237,15 @@ export const NoInternalInstanceDataRule = createRule({
 	},
 	defaultOptions: [],
 	create(context) {
-		const scopes: Array<Map<string, string | null>> = [new Map()];
+		const scopes: Array<Map<string, TrackedMethodRef | null>> = [new Map()];
 		const reportedExpressionNodes = new WeakSet<TSESTree.Node>();
 
-		function currentScope(): Map<string, string | null> {
+		function currentScope(): Map<string, TrackedMethodRef | null> {
 			return scopes[scopes.length - 1]!;
 		}
 
-		function pushScope(): Map<string, string | null> {
-			const frame = new Map<string, string | null>();
+		function pushScope(): Map<string, TrackedMethodRef | null> {
+			const frame = new Map<string, TrackedMethodRef | null>();
 			scopes.push(frame);
 			return frame;
 		}
@@ -189,7 +254,7 @@ export const NoInternalInstanceDataRule = createRule({
 			scopes.pop();
 		}
 
-		function lookupMethod(name: string): string | null {
+		function lookupMethod(name: string): TrackedMethodRef | null {
 			for (let i = scopes.length - 1; i >= 0; i--) {
 				const frame = scopes[i];
 				if (frame?.has(name)) {
@@ -199,21 +264,30 @@ export const NoInternalInstanceDataRule = createRule({
 			return null;
 		}
 
-		function resolveMethodReference(node: TSESTree.Node | null | undefined): string | null {
+		function resolveMethodReference(
+			node: TSESTree.Node | null | undefined,
+		): TrackedMethodRef | null {
 			const current = unwrapNode(node);
 			if (!current) return null;
 
 			if (current.type === AST_NODE_TYPES.MemberExpression) {
 				const propName = getMemberPropertyName(current);
-				return propName && TRACKED_CONTEXT_METHODS.has(propName) ? propName : null;
+				return propName && TRACKED_CONTEXT_METHODS.has(propName) ? { method: propName } : null;
 			}
 
-			if (
-				current.type === AST_NODE_TYPES.CallExpression &&
-				current.callee.type === AST_NODE_TYPES.MemberExpression &&
-				getMemberPropertyName(current.callee) === 'bind'
-			) {
-				return resolveMethodReference(current.callee.object);
+			if (current.type === AST_NODE_TYPES.CallExpression) {
+				const innerCallee = unwrapNode(current.callee);
+				if (
+					innerCallee?.type === AST_NODE_TYPES.MemberExpression &&
+					getMemberPropertyName(innerCallee) === 'bind'
+				) {
+					const target = resolveMethodReference(innerCallee.object);
+					if (!target) return null;
+					return {
+						method: target.method,
+						boundArg: target.boundArg ?? current.arguments[1],
+					};
+				}
 			}
 
 			if (current.type === AST_NODE_TYPES.Identifier) {
@@ -223,7 +297,10 @@ export const NoInternalInstanceDataRule = createRule({
 			return null;
 		}
 
-		function recordPattern(pattern: TSESTree.Node, scope: Map<string, string | null>): void {
+		function recordPattern(
+			pattern: TSESTree.Node,
+			scope: Map<string, TrackedMethodRef | null>,
+		): void {
 			const bindingId = getBindingIdentifier(pattern);
 			if (bindingId) {
 				scope.set(bindingId.name, null);
@@ -240,25 +317,26 @@ export const NoInternalInstanceDataRule = createRule({
 				if (propBindingId) {
 					scope.set(
 						propBindingId.name,
-						keyName && TRACKED_CONTEXT_METHODS.has(keyName) ? keyName : null,
+						keyName && TRACKED_CONTEXT_METHODS.has(keyName) ? { method: keyName } : null,
 					);
 				}
 			}
 		}
 
 		function checkExpressionNode(node: TSESTree.Node | null | undefined): void {
-			if (!node || reportedExpressionNodes.has(node)) return;
+			const current = unwrapNode(node);
+			if (!current || reportedExpressionNodes.has(current)) return;
 
-			const value = extractExpressionString(node);
+			const value = extractExpressionString(current);
 			if (value === null) return;
 
 			const variables = findInternalExpressionVariables(value);
 			if (variables.length === 0) return;
 
-			reportedExpressionNodes.add(node);
+			reportedExpressionNodes.add(current);
 			for (const variable of variables) {
 				context.report({
-					node,
+					node: current,
 					messageId: 'noInternalExpressionVariable',
 					data: { variable },
 				});
@@ -268,7 +346,7 @@ export const NoInternalInstanceDataRule = createRule({
 		function reportOrCheckMethodCall(
 			callNode: TSESTree.CallExpression,
 			methodName: string,
-			argIndex: number,
+			exprArg: TSESTree.Node | null | undefined,
 		): void {
 			if (INTERNAL_INSTANCE_METHODS.has(methodName)) {
 				context.report({
@@ -280,7 +358,7 @@ export const NoInternalInstanceDataRule = createRule({
 			}
 
 			if (methodName === EVALUATE_EXPRESSION_METHOD) {
-				checkExpressionNode(callNode.arguments[argIndex]);
+				checkExpressionNode(exprArg);
 			}
 		}
 
@@ -335,42 +413,44 @@ export const NoInternalInstanceDataRule = createRule({
 				const callee = unwrapNode(node.callee);
 				if (!callee) return;
 
+				if (callee.type === AST_NODE_TYPES.CallExpression) {
+					const target = resolveMethodReference(callee);
+					if (target) {
+						reportOrCheckMethodCall(node, target.method, target.boundArg ?? node.arguments[0]);
+					}
+					return;
+				}
+
 				if (callee.type === AST_NODE_TYPES.MemberExpression) {
 					const propName = getMemberPropertyName(callee);
 					if (propName === 'call' || propName === 'apply') {
-						const targetMethod = resolveMethodReference(callee.object);
-						if (!targetMethod) return;
+						const target = resolveMethodReference(callee.object);
+						if (!target) return;
 
 						if (propName === 'apply') {
-							if (INTERNAL_INSTANCE_METHODS.has(targetMethod)) {
-								context.report({
-									node,
-									messageId: 'noInternalInstanceMethod',
-									data: { method: targetMethod },
-								});
-							} else if (
-								targetMethod === EVALUATE_EXPRESSION_METHOD &&
-								node.arguments[1]?.type === AST_NODE_TYPES.ArrayExpression
-							) {
-								checkExpressionNode(node.arguments[1].elements[0]);
-							}
+							const applyExprArg =
+								target.boundArg ??
+								(node.arguments[1]?.type === AST_NODE_TYPES.ArrayExpression
+									? node.arguments[1].elements[0]
+									: undefined);
+							reportOrCheckMethodCall(node, target.method, applyExprArg);
 							return;
 						}
 
-						reportOrCheckMethodCall(node, targetMethod, 1);
+						reportOrCheckMethodCall(node, target.method, target.boundArg ?? node.arguments[1]);
 						return;
 					}
 
 					if (propName) {
-						reportOrCheckMethodCall(node, propName, 0);
+						reportOrCheckMethodCall(node, propName, node.arguments[0]);
 					}
 					return;
 				}
 
 				if (callee.type === AST_NODE_TYPES.Identifier) {
-					const targetMethod = lookupMethod(callee.name);
-					if (targetMethod) {
-						reportOrCheckMethodCall(node, targetMethod, 0);
+					const target = lookupMethod(callee.name);
+					if (target) {
+						reportOrCheckMethodCall(node, target.method, target.boundArg ?? node.arguments[0]);
 					}
 				}
 			},
