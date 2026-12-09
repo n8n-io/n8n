@@ -17,7 +17,12 @@ describe('snapshot', () => {
 		let spawned: ChildProcess | undefined;
 
 		try {
-			execFileSync(process.execPath, [join(__dirname, '../../esbuild.config.mts'), bundle]);
+			execFileSync(process.execPath, [join(__dirname, '../../esbuild.config.mts'), 'bundle.js'], {
+				cwd: dir,
+			});
+			expect(readFileSync(join(dir, 'third-party-licenses.txt'), 'utf8')).toMatch(
+				/^luxon@.+\nLicense: MIT$/m,
+			);
 			execFileSync(process.execPath, ['--snapshot-blob', blob, '--build-snapshot', bundle], {
 				stdio: ['ignore', 'ignore', 'pipe'],
 			});

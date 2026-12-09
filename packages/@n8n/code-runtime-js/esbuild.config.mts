@@ -71,7 +71,9 @@ async function thirdPartyLicenses(files: string[]): Promise<string> {
 	return `${notices.sort().join(NOTICE_SEPARATOR)}\n`;
 }
 
-const outfile = process.argv[2] ?? path.join(import.meta.dirname, 'dist/snapshot-bundle.js');
+const outfile = path.resolve(
+	process.argv[2] ?? path.join(import.meta.dirname, 'dist/snapshot-bundle.js'),
+);
 
 const { metafile } = await esbuild.build({
 	entryPoints: [path.join(import.meta.dirname, 'src/snapshot.ts')],
