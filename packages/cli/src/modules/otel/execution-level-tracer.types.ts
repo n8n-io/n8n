@@ -61,7 +61,6 @@ type NodeTracingParams = Pick<INode, 'id' | 'name' | 'type' | 'typeVersion'>;
 export type StartNodeParams = {
 	executionId: string;
 	node: NodeTracingParams;
-	/** The node that called this node as a sub-node. The new span nests under its span while that span is open. */
 	callerNodeName?: string;
 	emitStartSpan?: boolean;
 };

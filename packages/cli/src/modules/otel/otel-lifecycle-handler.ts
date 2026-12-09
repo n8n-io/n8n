@@ -44,7 +44,6 @@ const getCustomTelemetryTags = (value: unknown): ICustomTelemetryTag[] | undefin
 	return Array.isArray(tag) ? tag.filter(isCustomTelemetryTag) : undefined;
 };
 
-// Only a sub-node has a non-main connection to the node that ran before it.
 function getCallerNodeName(ctx: NodeExecuteBeforeContext): string | undefined {
 	const previousNode = ctx.taskData.source[0]?.previousNode;
 	if (!previousNode) return undefined;
