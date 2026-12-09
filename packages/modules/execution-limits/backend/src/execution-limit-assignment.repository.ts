@@ -38,8 +38,8 @@ class AssignmentTable extends BaseRepository<ExecutionLimitPolicyAssignment> {
 
 /**
  * Reads and writes where the limits of a project or a scope come from: a shared policy, or the
- * project-specific limits. Those limits are a policy with no name and one assignment, and this
- * repository writes and deletes the two together.
+ * scoped limits (project or instance). Each of these is a policy with no name and one assignment,
+ * and this repository writes and deletes the two together.
  */
 @Service()
 export class ExecutionLimitAssignmentRepository {
@@ -216,7 +216,6 @@ export class ExecutionLimitAssignmentRepository {
 		return row?.policyId ?? null;
 	}
 
-	/** `null` when no policy has the instance scope. */
 	async findInstanceLimits(ctx: OperationContext): Promise<ExecutionLimits | null> {
 		const row = await this.table
 			.managerFor(ctx)
@@ -227,7 +226,7 @@ export class ExecutionLimitAssignmentRepository {
 			.where('scope.scope = :scope', { scope: 'instance' })
 			.getRawOne<ExecutionLimits>();
 
-		return row ? { periodUnit: row.periodUnit, maxExecutions: row.maxExecutions } : null;
+		return row ?? null;
 	}
 
 	/**
@@ -241,7 +240,7 @@ export class ExecutionLimitAssignmentRepository {
 		if (!currentId) await this.replaceScopeAssignment(policyId, 'instance', ctx);
 	}
 
-	/** Reads a shared policy or the project-specific limits of a project: a `null` name. */
+	/** Reads a shared policy, or scoped limits (project or instance): a `null` name. */
 	async findPolicyRef(policyId: string, ctx: OperationContext): Promise<LimitPolicyRef | null> {
 		const row = await this.table.managerFor(ctx).findOne(ExecutionLimitPolicy, {
 			where: { id: policyId },
@@ -275,7 +274,6 @@ export class ExecutionLimitAssignmentRepository {
 		}
 	}
 
-	/** Changes the policy with no name, or creates it when `currentId` is `null`. Returns its id. */
 	private async writePolicyWithNoName(
 		currentId: string | null,
 		limits: ExecutionLimits,

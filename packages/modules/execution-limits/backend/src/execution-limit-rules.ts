@@ -33,7 +33,6 @@ export function isAboveInstanceLimit(
 	);
 }
 
-/** One audit change for each instance limit field that changes, with the audit field names. */
 export function diffInstanceLimits(
 	before: ExecutionLimits,
 	after: ExecutionLimits,

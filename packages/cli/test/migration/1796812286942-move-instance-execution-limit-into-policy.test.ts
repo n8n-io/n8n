@@ -170,7 +170,7 @@ describe('MoveInstanceExecutionLimitIntoPolicy migration', () => {
 		expect((await readScopeAssignments()).filter(({ scope }) => scope === 'newProjects')).toEqual([
 			{ policyId: FIRST_POLICY_ID, scope: 'newProjects' },
 		]);
-		await expect(insertScopeAssignment(SECOND_POLICY_ID, 'instance')).rejects.toThrow();
+		await expect(insertScopeAssignment(SECOND_POLICY_ID, 'instance')).rejects.toThrow(/unique/i);
 		expect(await readInstancePolicies()).toEqual([
 			{ name: null, periodUnit: 'month', maxExecutions: 1000 },
 		]);
