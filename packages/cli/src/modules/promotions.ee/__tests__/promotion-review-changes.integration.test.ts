@@ -246,6 +246,25 @@ async function rebaseOnHost({ iid, branchName }: { iid: number; branchName: stri
 	}
 }
 
+/** Commits on the review branch from a temporary clone, and moves the GitLab head ref to it. */
+async function commitOnReviewBranch(
+	{ iid, branchName }: { iid: number; branchName: string },
+	change: (folder: string) => Promise<void>,
+) {
+	const folder = await mkdtemp(path.join(tmpdir(), 'promotion-review-changes-edit-'));
+	try {
+		await createFixtureGit().clone(remoteFolder, folder, ['--branch', branchName]);
+		const git = createFixtureGit(folder);
+		await change(folder);
+		await git.raw(['add', '--all']);
+		await git.raw([...author, 'commit', '-m', 'Edit the review on the host']);
+		await git.raw(['push', 'origin', `HEAD:refs/heads/${branchName}`]);
+		await moveReviewHead(iid, (await git.revparse(['HEAD'])).trim());
+	} finally {
+		await rm(folder, { recursive: true, force: true });
+	}
+}
+
 const changesOf = async (reviewId: string, user: Person = owner): Promise<PromotionReviewChanges> =>
 	(await server.authAgentFor(user).get(`/promotions/reviews/${reviewId}/changes`).expect(200)).body
 		.data;
@@ -441,6 +460,11 @@ it('lists the missing dependencies that the head uses, as each reviewer sees the
 		}),
 	);
 	await mergeOnHost(baseline.iid, baseline.commitSha);
+	// Sales owns this sub-workflow, and the selection leaves it out of the head.
+	const salesHelper = await createWorkflow(
+		{ name: 'Sales helper', nodes: [], connections: {} },
+		sales,
+	);
 	const ticket = await createWorkflow(
 		{
 			name: 'Open ticket',
@@ -455,6 +479,7 @@ it('lists the missing dependencies that the head uses, as each reviewer sees the
 					credentials: { httpHeaderAuth: { id: credential.id, name: credential.name } },
 				},
 				executeWorkflowNode(helper.id),
+				executeWorkflowNode(salesHelper.id),
 			],
 			connections: {},
 		},
@@ -466,6 +491,14 @@ it('lists the missing dependencies that the head uses, as each reviewer sees the
 			confirmMissingDependencies: true,
 		}),
 	);
+
+	const headFiles = await createFixtureGit(remoteFolder).raw([
+		'ls-tree',
+		'-r',
+		'--name-only',
+		review.commitSha,
+	]);
+	expect(headFiles).not.toContain(salesHelper.id);
 
 	const changes = await changesOf(review.reviewId);
 
@@ -500,6 +533,26 @@ it('lists the missing dependencies that the head uses, as each reviewer sees the
 			consumers,
 		},
 	]);
+	// A dependency of the reviewed project is not missing, though the head does not hold it.
+	expect(JSON.stringify(changes.missingDependencies)).not.toContain(salesHelper.id);
+
+	// The review does not read why a row is missing, so a head without reasons lists the same.
+	await commitOnReviewBranch(review, async (folder) => {
+		const [file] = (await createFixtureGit(folder).raw(['ls-files', '*manifest.json']))
+			.split('\n')
+			.filter(Boolean);
+		const manifest = JSON.parse(await readFile(path.join(folder, file), 'utf8'));
+		expect(JSON.stringify(manifest.requirements)).toContain('confirmed-missing');
+		const withoutReason = (rows: Array<Record<string, unknown>> = []) =>
+			rows.map(({ reason: _reason, ...row }) => row);
+		manifest.requirements.credentials = withoutReason(manifest.requirements.credentials);
+		manifest.requirements.workflows = withoutReason(manifest.requirements.workflows);
+		await writeFile(path.join(folder, file), JSON.stringify(manifest, null, '\t'));
+	});
+	expect((await changesOf(review.reviewId)).missingDependencies).toEqual(
+		changes.missingDependencies,
+	);
+
 	// The description of the merge request lists the same entries.
 	expect(hostMergeRequests.get(review.iid)?.description).toContain(
 		[
