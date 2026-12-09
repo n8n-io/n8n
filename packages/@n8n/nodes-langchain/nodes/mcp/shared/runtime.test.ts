@@ -253,6 +253,17 @@ describe('runtime', () => {
 			expect(closeSpy).toHaveBeenCalled();
 		});
 
+		it('closes the client and rethrows when listing the tools fails', async () => {
+			vi.spyOn(Client.prototype, 'connect').mockResolvedValue();
+			vi.spyOn(Client.prototype, 'listTools').mockRejectedValue(new Error('list failed'));
+			const closeSpy = vi.spyOn(Client.prototype, 'close').mockResolvedValue();
+			const ctx = createSupplyDataCtx();
+
+			await expect(buildMcpToolkit(ctx, 0, baseConfig)).rejects.toThrow('list failed');
+			expect(closeSpy).toHaveBeenCalledTimes(1);
+			expect(ctx.addOutputData).not.toHaveBeenCalled();
+		});
+
 		it('rejects the reserved stash key in an MCP tool schema', async () => {
 			vi.spyOn(Client.prototype, 'connect').mockResolvedValue();
 			vi.spyOn(Client.prototype, 'listTools').mockResolvedValue({
@@ -831,6 +842,22 @@ describe('runtime', () => {
 			expect(Client.prototype.callTool).toHaveBeenCalledTimes(2);
 			expect(close).not.toHaveBeenCalled();
 			expect(manager.size).toBe(1);
+		});
+
+		it('calls no tool when the tool filter of the item excludes every tool', async () => {
+			vi.spyOn(Client.prototype, 'connect').mockResolvedValue();
+			vi.spyOn(Client.prototype, 'listTools').mockResolvedValue({ tools: [sampleTool] });
+			vi.spyOn(Client.prototype, 'callTool').mockResolvedValue({ content: [] });
+			vi.spyOn(Client.prototype, 'close').mockResolvedValue();
+			const config: ResolvedMcpConfig = {
+				...baseConfig,
+				toolFilter: { mode: 'except', includeTools: [], excludeTools: ['search'] },
+			};
+
+			await expect(
+				executeMcpTool(createCachedCtx('exec-1'), () => config, { enableSessionCache: true }),
+			).rejects.toThrow('MCP Server returned no tools');
+			expect(Client.prototype.callTool).not.toHaveBeenCalled();
 		});
 
 		it('opens one client per execution, so a cached client never sends another execution trace context', async () => {
