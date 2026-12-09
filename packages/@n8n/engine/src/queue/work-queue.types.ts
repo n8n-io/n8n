@@ -27,7 +27,8 @@ export interface StepSettledEvent {
 
 /**
  * A step has written a round and waits on it. Published after the write has
- * committed. Carries ids only: the consumer reads the round from the step row.
+ * committed. Carries ids only: the consumer reads the round from the
+ * `workflow_step_round` table.
  */
 export interface RoundRecordedEvent {
 	type: 'round:recorded';

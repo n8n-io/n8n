@@ -396,15 +396,23 @@ export class StepReadyHandler {
 		if (resumeCause !== null && resumeCause.kind !== 'subExecution') {
 			return { kind: 'replay', cause: resumeCause };
 		}
+		// The one place where the kinds of step differ: a graph step reads its
+		// inputs from its predecessors, a spawned step from its action. A spawned
+		// step is part of no loop, so it never runs a batch pass: a batch target
+		// has no executor, and `executorFor` throws.
+		if (step.kind === 'spawned') {
+			return {
+				kind: 'run',
+				executor: this.executorFor(step, node),
+				...(await this.spawnedInputs(step, execution)),
+				...(resumeCause ? { subExecutionResult: resumeCause } : {}),
+			};
+		}
 		if (node.type === 'batch') return { kind: 'batch' };
 		return {
 			kind: 'run',
 			executor: this.executorFor(step, node),
-			// The one place where the kinds of step differ: a graph step reads its
-			// inputs from its predecessors, a spawned step from its action.
-			...(step.kind === 'spawned'
-				? await this.spawnedInputs(step, execution)
-				: await this.gatherInputs(execution, step)),
+			...(await this.gatherInputs(execution, step)),
 			...(resumeCause ? { subExecutionResult: resumeCause } : {}),
 		};
 	}
@@ -577,7 +585,7 @@ export class StepReadyHandler {
 
 	/**
 	 * The executor for `node`'s step type. Step types the engine runs itself don't
-	 * reach this seam: `batch` is handled before it, and `wait` and `subworkflow`
+	 * reach this seam: `batch` is handled before it for a graph step, and `wait` and `subworkflow`
 	 * aren't built yet.
 	 */
 	private executorFor(step: StepRecord, node: GraphNode): IStepExecutor {

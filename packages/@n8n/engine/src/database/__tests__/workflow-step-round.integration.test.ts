@@ -324,7 +324,7 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 			expect(await loadSpawned(stepId)).toHaveLength(2);
 		});
 
-		it('creates nothing for a round without actions', async () => {
+		it('creates nothing when no target nodes are given', async () => {
 			const { stepId, spawn } = await seedRound();
 
 			expect(await store.createSpawnedSteps({ ...spawn, nodeIds: [] })).toEqual([]);

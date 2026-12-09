@@ -2007,17 +2007,19 @@ describe('StepReadyHandler spawned steps', () => {
 			step = spawnedStep,
 			loadRound = vi.fn().mockResolvedValue(round),
 			executor = makeExecutor(),
+			executionGraph = graph,
 		}: {
 			step?: Partial<StepRecord>;
 			loadRound?: StepStore['loadRound'];
 			executor?: IStepExecutor | null;
+			executionGraph?: WorkflowGraph;
 		} = {},
 		storeOverrides: Partial<StepStore> = {},
 	) {
 		const stepStore = makeStepStore(step, { loadRound, ...storeOverrides });
 		const queue = makeQueue();
 		const handler = makeHandler(
-			makeExecutionStore(),
+			makeExecutionStore({ graph: executionGraph }),
 			stepStore,
 			queue,
 			executor ? { v1StepExecutor: executor } : {},
@@ -2121,6 +2123,16 @@ describe('StepReadyHandler spawned steps', () => {
 			'no executor is configured for its node',
 			{ executor: null },
 			'no executor configured for v1-node steps',
+		],
+		[
+			'its target node is a batch node',
+			{
+				executionGraph: {
+					...graph,
+					nodes: graph.nodes.map((n) => (n.id === 'b' ? { ...n, type: 'batch' } : n)),
+				},
+			},
+			'no executor for step type batch',
 		],
 	])('claims the step but throws, recording nothing, when %s', async (_, options, message) => {
 		const { handler, stepStore, queue } = setup(options);
