@@ -298,6 +298,12 @@ describe('EngineDataPlaneClient', () => {
 
 			await expect(client.getExecutionStatus(EXECUTION_ID)).rejects.toThrow(OperationalError);
 		});
+
+		it('throws on a redirect, which it does not follow', async () => {
+			respondWith(300, {});
+
+			await expect(client.getExecutionStatus(EXECUTION_ID)).rejects.toThrow(OperationalError);
+		});
 	});
 
 	describe('findLatestExecution', () => {

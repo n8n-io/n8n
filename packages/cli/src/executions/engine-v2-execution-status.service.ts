@@ -6,7 +6,7 @@ import {
 } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
-import type { ExecutionStatusSnapshot } from '@n8n/engine';
+import type { ExecutionStatusSnapshot, StepResultDetail } from '@n8n/engine';
 import { createRunExecutionData, type IRunData } from 'n8n-workflow';
 
 import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
@@ -61,9 +61,15 @@ export class EngineV2ExecutionStatusService {
 		const workflow = snapshot.results ? asWorkflowSnapshot(snapshot.results.workflow) : undefined;
 		const namesById = new Map(workflow?.nodes.map((node) => [node.id, node.name]));
 		const nodeIdOfStep = new Map(snapshot.steps.map((step) => [step.id, step.nodeId]));
-		const results = (snapshot.results?.steps ?? []).filter((result) =>
-			namesById.has(nodeIdOfStep.get(result.id) ?? ''),
-		);
+		const results: StepResultDetail[] = [];
+		const nodeIdByName = new Map<string, string>();
+		for (const result of snapshot.results?.steps ?? []) {
+			const nodeId = nodeIdOfStep.get(result.id);
+			const name = nodeId === undefined ? undefined : namesById.get(nodeId);
+			if (nodeId === undefined || name === undefined) continue;
+			results.push(result);
+			nodeIdByName.set(name, nodeId);
+		}
 
 		// Lazily imported: a top-level import would pull `@n8n/engine` into every
 		// n8n process, including ones with the module off.
@@ -73,9 +79,8 @@ export class EngineV2ExecutionStatusService {
 			namesById,
 		);
 
-		if (workflow && results.length > 0) {
-			const nodeIds = new Set(results.flatMap((result) => nodeIdOfStep.get(result.id) ?? []));
-			await this.redact(snapshot, workflow, runDataByNodeId, nodeIds, namesById, requester);
+		if (workflow && nodeIdByName.size > 0) {
+			await this.redact(snapshot, workflow, runDataByNodeId, nodeIdByName, requester);
 		}
 
 		return {
@@ -86,25 +91,21 @@ export class EngineV2ExecutionStatusService {
 		};
 	}
 
-	/** Redacts the runs of `nodeIds` in `runDataByNodeId` for the requester, in place. */
+	/**
+	 * Redacts the runs of the nodes in `nodeIdByName` for the requester, and
+	 * puts what redaction returns in `runDataByNodeId`.
+	 */
 	private async redact(
 		snapshot: ExecutionStatusSnapshot,
 		workflow: WorkflowRunDocument,
 		runDataByNodeId: IRunData,
-		nodeIds: Set<string>,
-		namesById: Map<string, string>,
+		nodeIdByName: Map<string, string>,
 		requester: ExecutionStatusRequester,
 	): Promise<void> {
 		// Redaction reads the rules of a node by its name, as the run data of an
 		// execution is keyed.
 		const runDataByName: IRunData = {};
-		const nodeIdByName = new Map<string, string>();
-		for (const nodeId of nodeIds) {
-			const name = namesById.get(nodeId);
-			if (name === undefined) continue;
-			runDataByName[name] = runDataByNodeId[nodeId];
-			nodeIdByName.set(name, nodeId);
-		}
+		for (const [name, nodeId] of nodeIdByName) runDataByName[name] = runDataByNodeId[nodeId];
 
 		const redacted = await this.executionRedactionServiceProxy.processExecution(
 			{
@@ -122,8 +123,9 @@ export class EngineV2ExecutionStatusService {
 			requester,
 		);
 
-		for (const [name, nodeId] of nodeIdByName) {
-			runDataByNodeId[nodeId] = redacted.data.resultData.runData?.[name] ?? [];
-		}
+		// A run that redaction does not return is not safe to report.
+		const redactedRunData = redacted.data.resultData.runData ?? {};
+		for (const [name, nodeId] of nodeIdByName)
+			runDataByNodeId[nodeId] = redactedRunData[name] ?? [];
 	}
 }

@@ -122,10 +122,12 @@ describe('EngineV2ExecutionStatusService', () => {
 		let seen: RedactableExecution | undefined;
 		redaction.processExecution.mockImplementation(async (execution) => {
 			seen = structuredClone(execution);
-			for (const task of execution.data.resultData.runData?.['HTTP Request'] ?? []) {
+			// A copy, as redaction returns when it must not change the original.
+			const redacted = structuredClone(execution);
+			for (const task of redacted.data.resultData.runData?.['HTTP Request'] ?? []) {
 				task.data = { main: [[{ json: {}, redaction: { redacted: true, reason: 'test' } }]] };
 			}
-			return execution;
+			return redacted;
 		});
 
 		const status = await service.find(EXECUTION_ID, ['wf-1'], ['http-id'], requester);
@@ -154,6 +156,33 @@ describe('EngineV2ExecutionStatusService', () => {
 		expect(status?.runDataByNodeId['trigger-id'][0]).not.toHaveProperty('data');
 	});
 
+	it('returns no run of a node when redaction returns none for it', async () => {
+		dataPlane.getExecutionStatus.mockResolvedValue(
+			snapshot({
+				steps: [step({ id: 'step-2', nodeId: 'http-id' })],
+				results: {
+					workflow,
+					steps: [
+						{
+							id: 'step-2',
+							outputs: [[{ json: { token: 'secret' } }]],
+							outputSources: null,
+							error: null,
+						},
+					],
+				},
+			}),
+		);
+		redaction.processExecution.mockImplementation(async (execution) => ({
+			...execution,
+			data: { ...execution.data, resultData: { runData: {} } },
+		}));
+
+		const status = await service.find(EXECUTION_ID, ['wf-1'], ['http-id'], requester);
+
+		expect(status?.runDataByNodeId['http-id']).toEqual([]);
+	});
+
 	it('returns no data for a node that the workflow of the run does not hold', async () => {
 		dataPlane.getExecutionStatus.mockResolvedValue(
 			snapshot({
@@ -163,6 +192,13 @@ describe('EngineV2ExecutionStatusService', () => {
 					steps: [
 						{
 							id: 'step-9',
+							outputs: [[{ json: { token: 'secret' } }]],
+							outputSources: null,
+							error: null,
+						},
+						// A result of a step that the status does not report.
+						{
+							id: 'step-unknown',
 							outputs: [[{ json: { token: 'secret' } }]],
 							outputSources: null,
 							error: null,

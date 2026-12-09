@@ -86,7 +86,7 @@ describe('ExecutionsController', () => {
 			const req = mock<ExecutionRequest.GetOne>({ params: { id: V2_EXECUTION_ID } });
 
 			await expect(executionsController.getStatus(req, mock(), query)).rejects.toThrow(
-				NotFoundError,
+				new NotFoundError('Execution not found'),
 			);
 		});
 
@@ -94,7 +94,7 @@ describe('ExecutionsController', () => {
 			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' } });
 
 			await expect(executionsController.getStatus(req, mock(), query)).rejects.toThrow(
-				NotFoundError,
+				new NotFoundError('Execution not found'),
 			);
 			expect(engineV2ExecutionStatusService.find).not.toHaveBeenCalled();
 		});
