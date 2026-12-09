@@ -175,7 +175,7 @@ import AgentTestHeader from '../components/AgentTestHeader.vue';
 import AgentTestChatPage from '../components/AgentTestChatPage.vue';
 import AgentTestDock from '../components/AgentTestDock.vue';
 import AgentHeldActionsTray from '../components/chatMode/AgentHeldActionsTray.vue';
-import AgentTestChatSubHeader from '../components/chatMode/AgentTestChatSubHeader.vue';
+import AgentTestChatSentStatus from '@/features/agents/components/chatMode/AgentTestChatSentStatus.vue';
 import AgentRunHeldActionsModal from '../components/chatMode/AgentRunHeldActionsModal.vue';
 import AgentTestRunEmptyState from '../components/chatMode/AgentTestRunEmptyState.vue';
 import { extractHeldActions } from '../components/chatMode/heldActions';
@@ -4097,8 +4097,8 @@ useKeybindings({
 									@select-prompt="sendPrompt"
 								/>
 							</template>
-							<template v-if="isSafeTestingEnabled" #sub-header>
-								<AgentTestChatSubHeader :sent-count="heldActionsState.sentCount.value" />
+							<template v-if="isSafeTestingEnabled" #header-actions>
+								<AgentTestChatSentStatus :sent-count="heldActionsState.sentCount.value" />
 							</template>
 							<template v-if="isSafeTestingEnabled" #after-reply="{ groupId, toolCalls, complete }">
 								<AgentHeldActionsTray
