@@ -1,5 +1,5 @@
 import { Time } from '@n8n/constants';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { Config, Env } from '../decorators';
 import { positiveIntSchema } from '../schemas';
@@ -7,6 +7,42 @@ import { positiveIntSchema } from '../schemas';
 const callerPolicySchema = z.enum(['any', 'none', 'workflowsFromAList', 'workflowsFromSameOwner']);
 type CallerPolicy = z.infer<typeof callerPolicySchema>;
 
+<<<<<<< HEAD
+=======
+export type LeasedTriggerNodeEntry = { nodeType: string; minVersion: number };
+
+/** Parses the leased trigger selector syntax: comma-separated `<nodeType>@<minVersion>` entries. */
+const leasedTriggerNodeTypesSchema = z
+	.string()
+	.transform((value, ctx): LeasedTriggerNodeEntry[] => {
+		const entries: LeasedTriggerNodeEntry[] = [];
+		for (const raw of value.split(',')) {
+			const item = raw.trim();
+			if (item === '') continue;
+			const at = item.lastIndexOf('@');
+			const nodeType = at > 0 ? item.slice(0, at).trim() : '';
+			const versionText = at > 0 ? item.slice(at + 1).trim() : '';
+			const minVersion = versionText === '' ? NaN : Number(versionText);
+			if (nodeType === '' || !Number.isFinite(minVersion) || minVersion <= 0) {
+				ctx.addIssue({
+					code: 'custom',
+					message: `entry "${item}" must be <nodeType>@<minVersion> with a version above 0`,
+				});
+				return z.NEVER;
+			}
+			if (entries.some((entry) => entry.nodeType === nodeType)) {
+				ctx.addIssue({
+					code: 'custom',
+					message: `node type "${nodeType}" is listed twice`,
+				});
+				return z.NEVER;
+			}
+			entries.push({ nodeType, minVersion });
+		}
+		return entries;
+	});
+
+>>>>>>> e2e65415 (refactor(core): Move @n8n/config and the workflow settings scope to zod/v4 (no-changelog) (#46734))
 // Bounded so lease-derived timeouts stay far below Node's max timer delay (~24.8 days).
 const outboxLeaseSecondsSchema = positiveIntSchema.max(Time.days.toSeconds);
 

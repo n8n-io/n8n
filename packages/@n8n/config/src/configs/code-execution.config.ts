@@ -1,4 +1,9 @@
+<<<<<<< HEAD
 import { z } from 'zod';
+=======
+import { Time } from '@n8n/constants';
+import { z } from 'zod/v4';
+>>>>>>> e2e65415 (refactor(core): Move @n8n/config and the workflow settings scope to zod/v4 (no-changelog) (#46734))
 
 import { Config, Env, Nested } from '../decorators';
 
