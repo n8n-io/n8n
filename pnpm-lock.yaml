@@ -3175,8 +3175,8 @@ importers:
         specifier: 5.16.0
         version: 5.16.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)
       mssql:
-        specifier: 10.0.2
-        version: 10.0.2
+        specifier: 10.0.6
+        version: 10.0.6
       mysql2:
         specifier: 3.26.1
         version: 3.26.1(@types/node@20.19.21)
@@ -14531,8 +14531,8 @@ packages:
   msgpackr@1.11.2:
     resolution: {integrity: sha512-F9UngXRlPyWCDEASDpTf6c9uNhGPTqnTeLVt7bN+bU1eajoR/8V9ys2BRaV5C/e5ihE6sJ9uPIKaYt6bFuO32g==}
 
-  mssql@10.0.2:
-    resolution: {integrity: sha512-GrQ6gzv2xA7ndOvONyZ++4RZsNkr8qDiIpvuFn2pR3TPiSk/cKdmvOrDU3jWgon7EPj7CPgmDiMh7Hgtft2xLg==}
+  mssql@10.0.6:
+    resolution: {integrity: sha512-HRZeffwYA9jqtAdP2uJYrZpue45JmFO4NWuIdnHg3yeJhDCoT08KSPVgvTxu2Q8usoqJX5vFeEMaml0l0E+3Yw==}
     engines: {node: '>=14'}
     hasBin: true
 
@@ -16135,9 +16135,6 @@ packages:
 
   rfc2047@4.0.1:
     resolution: {integrity: sha512-x5zHBAZtSSZDuBNAqGEAVpsQFV+YUluIkMWVaYRMEeGoLPxNVMmg67TxRnXwmRmCB7QaneyrkWXeKqbjfcK6RA==}
-
-  rfdc@1.3.0:
-    resolution: {integrity: sha512-V2hovdzFbOi77/WajaSMXk2OLm+xNIeQdMMuB7icj7bk6zi2F8GGAxigcnDFpJHbNyNcgyJDiP+8nOrY5cZGrA==}
 
   rfdc@1.4.1:
     resolution: {integrity: sha512-q1b3N5QkRUWUl7iyylaaj3kOpIT0N2i9MqIEQXP73GVsN9cw3fdx8X63cEmWhJGi2PPCF23Ijp7ktmd39rawIA==}
@@ -32950,12 +32947,12 @@ snapshots:
     optionalDependencies:
       msgpackr-extract: 3.0.2
 
-  mssql@10.0.2:
+  mssql@10.0.6:
     dependencies:
       '@tediousjs/connection-string': 0.5.0
       commander: 11.1.0
-      debug: 4.4.1(supports-color@8.1.1)
-      rfdc: 1.3.0
+      debug: 4.4.3
+      rfdc: 1.4.1
       tarn: 3.0.2
       tedious: 16.7.1
     transitivePeerDependencies:
@@ -34777,8 +34774,6 @@ snapshots:
   rfc2047@4.0.1:
     dependencies:
       iconv-lite: 0.4.5
-
-  rfdc@1.3.0: {}
 
   rfdc@1.4.1: {}
 
