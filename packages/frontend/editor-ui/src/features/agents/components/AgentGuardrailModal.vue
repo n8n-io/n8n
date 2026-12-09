@@ -34,6 +34,7 @@ import {
 	guardrailResponseLabelKey,
 	guardrailStageOptions,
 	type GuardrailStage,
+	type GuardrailTarget,
 	piiEntityLabelKey,
 	slugifyGuardrailId,
 	TOOL_GUARDRAIL_KINDS,
@@ -49,6 +50,8 @@ import { useAgentToolTelemetry } from '../composables/useAgentToolTelemetry';
 const props = withDefaults(
 	defineProps<{
 		open: boolean;
+		/** Where this guardrail runs: around a tool call or the model call. */
+		target?: GuardrailTarget;
 		/** The saved entry in edit mode. Absent in create mode. */
 		guardrail?: AgentToolGuardrailConfig | null;
 		/** Preselected kind in create mode. */
@@ -68,6 +71,7 @@ const props = withDefaults(
 		disabled?: boolean;
 	}>(),
 	{
+		target: 'tool',
 		guardrail: null,
 		kind: 'keywords',
 		tools: () => [],
@@ -81,7 +85,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
 	'update:open': [value: boolean];
-	save: [guardrail: AgentToolGuardrailConfig];
+	save: [guardrail: AgentToolGuardrailConfig, target: GuardrailTarget];
 	remove: [];
 }>();
 
@@ -89,6 +93,14 @@ const i18n = useI18n();
 const toolTelemetry = useAgentToolTelemetry(() => props.agentId);
 
 const isEditing = computed(() => props.guardrail !== null);
+
+/**
+ * Where this guardrail runs. Initialized from the prop on open; a create-mode
+ * toggle lets the builder switch between tool calls and the model call. An
+ * edit keeps the target fixed — moving a guardrail between arrays is not
+ * supported.
+ */
+const target = ref<GuardrailTarget>('tool');
 
 const name = ref('');
 const selectedKind = ref<AgentToolGuardrailKind>('keywords');
@@ -146,6 +158,7 @@ watch(
 		if (!open) return;
 		initializing = true;
 		submitted.value = false;
+		target.value = props.target;
 		const guardrail = props.guardrail;
 		name.value = guardrail?.name ?? '';
 		selectedKind.value = guardrail?.kind ?? props.kind;
@@ -264,13 +277,8 @@ const responseOptions = computed(() =>
 	})),
 );
 
-const toolScopeOptions = computed<Array<{ label: string; value: 'all' | 'selected' }>>(() => [
-	{ label: i18n.baseText('agents.builder.guardrails.tools.all'), value: 'all' },
-	{ label: i18n.baseText('agents.builder.guardrails.tools.selected'), value: 'selected' },
-]);
-
 const stageOptions = computed(() =>
-	guardrailStageOptions(selectedKind.value).map(({ value, labelKey }) => ({
+	guardrailStageOptions(selectedKind.value, target.value).map(({ value, labelKey }) => ({
 		value,
 		label: i18n.baseText(labelKey),
 	})),
@@ -278,7 +286,7 @@ const stageOptions = computed(() =>
 
 /** A saved stage that equals the kind default shows as the default option. */
 const stageSelectValue = computed(() => {
-	const defaults = guardrailDefaultStages(selectedKind.value);
+	const defaults = guardrailDefaultStages(selectedKind.value, target.value);
 	if (stage.value === undefined) return 'default';
 	return defaults.length === 1 && defaults[0] === stage.value ? 'default' : stage.value;
 });
@@ -290,7 +298,8 @@ function onStageSelect(value: string) {
 /** An older or hand-edited config can carry a stage or response that the kind does not allow. */
 const stageInvalid = computed(
 	() =>
-		stage.value !== undefined && !guardrailAllowedStages(selectedKind.value).includes(stage.value),
+		stage.value !== undefined &&
+		!guardrailAllowedStages(selectedKind.value, target.value).includes(stage.value),
 );
 const responseInvalid = computed(
 	() => !guardrailAllowedResponses(selectedKind.value).some((value) => value === response.value),
@@ -335,7 +344,8 @@ const piiEntityOptions = computed(() =>
 /** Light client checks; the backend schema stays the authority on save. */
 const canSave = computed(() => {
 	if (stageInvalid.value || responseInvalid.value) return false;
-	if (toolScope.value === 'selected' && selectedTools.value.length === 0) return false;
+	if (target.value === 'tool' && toolScope.value === 'selected' && selectedTools.value.length === 0)
+		return false;
 	if (selectedKind.value === 'keywords' && keywords.value.length === 0) return false;
 	if (selectedKind.value === 'pii' && !(piiType.value === 'all' || piiEntities.value.length > 0))
 		return false;
@@ -374,7 +384,11 @@ const approvalTargetError = computed(
 		submitted.value && response.value === 'approval' && approvalConfigurationId.value.length === 0,
 );
 const toolsError = computed(
-	() => submitted.value && toolScope.value === 'selected' && selectedTools.value.length === 0,
+	() =>
+		target.value === 'tool' &&
+		submitted.value &&
+		toolScope.value === 'selected' &&
+		selectedTools.value.length === 0,
 );
 
 /** Focus the first failing control, in field order. */
@@ -428,7 +442,11 @@ function buildConfig(): AgentToolGuardrailConfig {
 		...(response.value === 'approval' && approvalConfigurationId.value
 			? { approvalConfigurationId: approvalConfigurationId.value }
 			: {}),
-		...(toolScope.value === 'selected' ? { tools: selectedTools.value } : {}),
+		// A model guardrail has no tool selection; the array membership puts it
+		// in `guardrails.main` instead of `guardrails.tools`.
+		...(target.value === 'tool' && toolScope.value === 'selected'
+			? { tools: selectedTools.value }
+			: {}),
 	};
 
 	switch (selectedKind.value) {
@@ -489,7 +507,7 @@ function onSave() {
 		focusFirstInvalid();
 		return;
 	}
-	emit('save', buildConfig());
+	emit('save', buildConfig(), target.value);
 	emit('update:open', false);
 }
 
@@ -537,6 +555,33 @@ function onRemove() {
 								</N8nButton>
 							</template>
 						</N8nDropdownMenu>
+					</div>
+				</div>
+
+				<!-- In create mode, the builder picks where this guardrail runs. -->
+				<div v-if="!isEditing" :class="$style.field" data-testid="agent-guardrail-target-field">
+					<N8nText size="medium" bold>
+						{{ i18n.baseText('agents.builder.guardrails.target.label') }}
+					</N8nText>
+					<div :class="$style.targetToggle">
+						<button
+							type="button"
+							:class="[$style.targetOption, target === 'tool' && $style.targetOptionActive]"
+							:disabled="disabled"
+							data-testid="agent-guardrail-target-tool"
+							@click="target = 'tool'"
+						>
+							{{ i18n.baseText('agents.builder.guardrails.target.tool') }}
+						</button>
+						<button
+							type="button"
+							:class="[$style.targetOption, target === 'model' && $style.targetOptionActive]"
+							:disabled="disabled"
+							data-testid="agent-guardrail-target-model"
+							@click="target = 'model'"
+						>
+							{{ i18n.baseText('agents.builder.guardrails.target.model') }}
+						</button>
 					</div>
 				</div>
 
@@ -897,23 +942,27 @@ function onRemove() {
 					</N8nText>
 				</div>
 
-				<div :class="$style.field">
-					<div :class="$style.inlineRow">
-						<N8nText size="medium" bold>
-							{{ i18n.baseText('agents.builder.guardrails.tools.appliesTo') }}
-						</N8nText>
-						<!-- All covers every tool, including tools added later. Selected narrows to the picked list below. -->
-						<N8nSegmentControl
-							:model-value="toolScope"
-							:options="toolScopeOptions"
+				<div v-if="target === 'tool'" :class="$style.field">
+					<div :class="$style.switchRow">
+						<div :class="$style.switchLabel">
+							<N8nText size="medium" bold>
+								{{ i18n.baseText('agents.builder.guardrails.tools.all') }}
+								<N8nText color="primary" bold size="small">*</N8nText>
+							</N8nText>
+							<N8nText size="small" :class="$style.hint">
+								{{ i18n.baseText('agents.builder.guardrails.tools.toggleHint') }}
+							</N8nText>
+						</div>
+						<!-- On, the guardrail covers every tool. Off narrows to the picked list below. -->
+						<N8nSwitch2
+							:model-value="toolScope === 'all'"
 							:disabled="disabled"
-							data-testid="agent-guardrail-tools-scope"
-							@update:model-value="toolScope = $event"
+							size="small"
+							:aria-label="i18n.baseText('agents.builder.guardrails.tools.all')"
+							data-testid="agent-guardrail-tools-all"
+							@update:model-value="toolScope = $event ? 'all' : 'selected'"
 						/>
 					</div>
-					<N8nText v-if="toolScope === 'all'" size="small" :class="$style.hint">
-						{{ i18n.baseText('agents.builder.guardrails.tools.allHint') }}
-					</N8nText>
 					<template v-if="toolScope === 'selected'">
 						<N8nText size="small" :class="$style.hint">
 							{{ i18n.baseText('agents.builder.guardrails.tools.selectedHint') }}
@@ -952,7 +1001,12 @@ function onRemove() {
 					</template>
 				</div>
 
-				<N8nCallout theme="info" slim data-testid="agent-guardrail-tools-callout">
+				<N8nCallout
+					v-if="target === 'tool'"
+					theme="info"
+					slim
+					data-testid="agent-guardrail-tools-callout"
+				>
 					{{ i18n.baseText('agents.builder.guardrails.tools.callout') }}
 				</N8nCallout>
 			</div>
@@ -1026,6 +1080,36 @@ function onRemove() {
 	margin-inline: calc(var(--spacing--sm) * -1);
 }
 
+.targetToggle {
+	display: flex;
+	gap: var(--spacing--3xs);
+}
+
+.targetOption {
+	flex: 1;
+	padding: var(--spacing--3xs) var(--spacing--2xs);
+	border: var(--border-width) var(--border-style) var(--border-color--subtle);
+	border-radius: var(--border-radius--base);
+	background-color: transparent;
+	color: var(--text-color--subtler);
+	font-size: var(--font-size--2xs);
+	font-weight: var(--font-weight--medium);
+	cursor: pointer;
+	transition:
+		border-color 0.15s ease,
+		color 0.15s ease;
+
+	&:hover:not(:disabled) {
+		border-color: var(--color--primary);
+		color: var(--text-color);
+	}
+}
+
+.targetOptionActive {
+	border-color: var(--color--primary);
+	color: var(--color--primary);
+}
+
 .kindOptions {
 	display: flex;
 	flex-direction: column;
@@ -1056,6 +1140,13 @@ function onRemove() {
 	align-items: center;
 	justify-content: space-between;
 	gap: var(--spacing--sm);
+}
+
+/* The switch row's label block: bold label with its helper text below. */
+.switchLabel {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--4xs);
 }
 
 /* The "All entities" switch sits at the row's right end, label beside it. */

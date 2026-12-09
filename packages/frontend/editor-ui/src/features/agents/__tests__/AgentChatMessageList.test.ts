@@ -1482,6 +1482,49 @@ describe('AgentChatMessageList', () => {
 		expect(wrapper.find('[data-test-id="agent-chat-message-read-aloud"]').exists()).toBe(false);
 	});
 
+	it('renders the model guardrail callout when the stopped turn has only tool calls', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{
+						id: 'assistant-tools',
+						role: 'assistant',
+						content: '',
+						toolCalls: [{ tool: 'search', toolCallId: 'tc-1', state: 'done' }],
+						status: 'success',
+						guardrailStopCode: 'guardrail.pii.pii_1',
+					} satisfies ChatMessage,
+				],
+				messagingState: 'idle',
+			},
+		});
+
+		const callout = wrapper.get('[data-test-id="agent-chat-guardrail-stop-callout"]');
+		expect(callout.text()).toContain('agents.chat.modelGuardrailStop.label');
+		expect(callout.text()).toContain('agents.builder.guardrails.kind.pii');
+		expect(wrapper.find('[data-testid="agent-budget-notice-card"]').exists()).toBe(false);
+	});
+
+	it('renders the model guardrail callout when the stopped turn has no text', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{
+						id: 'assistant-stop',
+						role: 'assistant',
+						content: '',
+						status: 'success',
+						guardrailStopCode: 'guardrail.keywords.kw_1',
+					} satisfies ChatMessage,
+				],
+				messagingState: 'idle',
+			},
+		});
+
+		const callout = wrapper.get('[data-test-id="agent-chat-guardrail-stop-callout"]');
+		expect(callout.text()).toContain('agents.builder.guardrails.kind.keywords');
+	});
+
 	it('renders the budget stop card when the stopped turn has only tool calls', () => {
 		// A budget stop lands on the current message; when the run had only made
 		// tool calls, that message folds into a toolRun group with no finalMessage.

@@ -1612,6 +1612,77 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 		expect(assistant?.budgetNotices?.[0]?.code).toBe('budget.monthly');
 	});
 
+	it('shows a model guardrail stop and does not add a budget card', async () => {
+		getTestChatMessagesMock.mockResolvedValue({
+			messages: [
+				{
+					id: 'user-1',
+					role: 'user',
+					content: [{ type: 'text', text: 'hi' }],
+					executionId: 'exec-1',
+				},
+			],
+			openSuspensions: [],
+		});
+		const events: AgentSseEvent[] = [
+			{
+				type: 'finish',
+				finishReason: 'guardrail',
+				guardrail: { code: 'guardrail.pii.pii_1' },
+			},
+			{ type: 'done', executionId: 'exec-1' },
+		];
+		globalThis.fetch = vi.fn(async () => makeSseResponse(events)) as typeof fetch;
+
+		const hook = buildHook(undefined, { budgetCards: true });
+		await hook.sendMessage('hi');
+		await flushPromises();
+
+		const assistant = hook.messages.value.find((message) => message.role === 'assistant');
+		expect(assistant?.guardrailStopCode).toBe('guardrail.pii.pii_1');
+		expect(assistant?.budgetNotices).toBeUndefined();
+	});
+
+	it('keeps a model guardrail stop that history already recorded', async () => {
+		getTestChatMessagesMock.mockResolvedValue({
+			messages: [
+				{
+					id: 'user-1',
+					role: 'user',
+					content: [{ type: 'text', text: 'hi' }],
+					executionId: 'exec-1',
+				},
+				{
+					id: 'exec-1:assistant',
+					role: 'assistant',
+					content: [],
+					executionId: 'exec-1',
+					executionStatus: 'success',
+					guardrailStopCode: 'guardrail.pii.pii_1',
+				},
+			],
+			openSuspensions: [],
+		});
+		const events: AgentSseEvent[] = [
+			{
+				type: 'finish',
+				finishReason: 'guardrail',
+				guardrail: { code: 'guardrail.pii.pii_1' },
+			},
+			{ type: 'done', executionId: 'exec-1' },
+		];
+		globalThis.fetch = vi.fn(async () => makeSseResponse(events)) as typeof fetch;
+
+		const hook = buildHook();
+		await hook.sendMessage('hi');
+		await flushPromises();
+
+		const assistants = hook.messages.value.filter((message) => message.role === 'assistant');
+		expect(assistants).toHaveLength(1);
+		expect(assistants[0]?.guardrailStopCode).toBe('guardrail.pii.pii_1');
+		expect(assistants[0]?.budgetNotices).toBeUndefined();
+	});
+
 	it('does not reinsert a budget stop card on a later history refresh', async () => {
 		getTestChatMessagesMock.mockResolvedValue({
 			messages: [

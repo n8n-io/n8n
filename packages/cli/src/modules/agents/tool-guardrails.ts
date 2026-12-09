@@ -3,15 +3,19 @@ import {
 	type BudgetGuardrailOptions,
 	type ExecutionOptions,
 	type GuardrailDecision,
+	type GuardrailModelCallContext,
+	type GuardrailModelCallDecision,
 	type GuardrailNotice,
 	type GuardrailToolCallContext,
 	type ModelGuardrail,
 	type RunOptions,
 } from '@n8n/agents';
 import {
+	MODEL_GUARDRAIL_STAGE_SCOPE,
 	TOOL_GUARDRAIL_STAGE_SCOPE,
 	isGuardrailRouteFailureReason,
 	type AgentGuardrailReviewNotice,
+	type AgentModelGuardrailConfig,
 	type AgentToolGuardrailConfig,
 } from '@n8n/api-types';
 import { Container } from '@n8n/di';
@@ -120,6 +124,55 @@ function guardrailCallId(
 	return `${toolCallId}:guardrail:${guardrail.kind}:${guardrail.id}:${stage}`;
 }
 
+/**
+ * Spend call id for a model-stage check. The `Model` suffix tells the ledger
+ * apart from a tool-stage check that shares the model call id.
+ */
+function modelGuardrailCallId(
+	modelCallId: string,
+	guardrail: AgentModelGuardrailConfig,
+	stage: 'before' | 'after',
+): string {
+	return `${modelCallId}:guardrail:${guardrail.kind}:${guardrail.id}:${stage}Model`;
+}
+
+/**
+ * A synthetic tool-call context for approval routing: the approval service
+ * takes a `GuardrailToolCallContext`, so a model-stage check adapts its
+ * context. `toolName` is `model` so the reviewer sees what was checked.
+ */
+function approvalContextFor(
+	ctx: GuardrailModelCallContext,
+	stage: 'before' | 'after',
+): GuardrailToolCallContext {
+	return {
+		toolCallId: ctx.callId,
+		toolName: 'model',
+		input: ctx.input,
+		runId: ctx.callId,
+		agentId: ctx.agentId,
+		threadId: ctx.threadId,
+	};
+}
+
+function routeModelApproval(
+	approval: {
+		service: ToolGuardrailApprovalService;
+		context: ToolGuardrailApprovalContext | undefined;
+	},
+	guardrail: AgentModelGuardrailConfig,
+	ctx: GuardrailModelCallContext,
+	stage: 'before' | 'after',
+	value: unknown,
+	result: GuardrailResult,
+): void {
+	void approval.service.route(approval.context, guardrail, approvalContextFor(ctx, stage), {
+		stage,
+		value,
+		matchDetails: result.info,
+	});
+}
+
 function buildHook(
 	guardrail: AgentToolGuardrailConfig,
 	registry: ToolRegistry,
@@ -222,10 +275,118 @@ function buildHook(
 	return hook;
 }
 
+/**
+ * Build the `before`/`after` model-call hooks for one `guardrails.main` entry.
+ * The check reads `ctx.input` (the last user message for `before`, the model
+ * output for `after`) and returns the same `allow`/`stop`/`redact` decision
+ * the tool hooks use. A redact rewrites the content the model or the user
+ * sees; the stored history keeps the original.
+ */
+function buildModelHook(
+	guardrail: AgentModelGuardrailConfig,
+	guardrailModel: LanguageModel | undefined,
+	spend: Omit<GuardrailSpend, 'callId'> | undefined,
+	guardrailWorkflowContext: WorkflowToolContext | undefined,
+	approval:
+		| { service: ToolGuardrailApprovalService; context: ToolGuardrailApprovalContext | undefined }
+		| undefined,
+	notice: ((notice: GuardrailNotice) => void) | undefined,
+): ModelGuardrail | undefined {
+	const stages =
+		guardrail.stage === undefined
+			? new Set(MODEL_GUARDRAIL_STAGE_SCOPE[guardrail.kind])
+			: new Set([guardrail.stage]);
+	const code = `guardrail.${guardrail.kind}.${guardrail.id}`;
+	const response = responseOf(guardrail);
+
+	if (guardrail.kind === 'workflow') {
+		if (guardrailWorkflowContext === undefined) return undefined;
+		const check = createWorkflowGuardrailCheck(guardrail, guardrailWorkflowContext);
+		const hook: ModelGuardrail = {};
+		if (stages.has('before')) {
+			hook.before = async (ctx): Promise<GuardrailModelCallDecision | undefined> => {
+				const result = await check('model', ctx.input);
+				if (result.executionFailed) return { action: 'stop', code };
+				if (!result.tripwireTriggered) return undefined;
+				if (response === 'approval') {
+					if (approval) {
+						notice?.({ code, outcome: 'approval' });
+						routeModelApproval(approval, guardrail, ctx, 'before', ctx.input, result);
+					}
+					return undefined;
+				}
+				return { action: 'stop', code };
+			};
+		}
+		if (stages.has('after')) {
+			hook.after = async (ctx): Promise<GuardrailModelCallDecision | undefined> => {
+				const result = await check('model', ctx.input);
+				if (result.executionFailed) return { action: 'stop', code };
+				if (!result.tripwireTriggered) return undefined;
+				if (response === 'approval') {
+					if (approval) {
+						notice?.({ code, outcome: 'approval' });
+						routeModelApproval(approval, guardrail, ctx, 'after', ctx.input, result);
+					}
+					return undefined;
+				}
+				return { action: 'stop', code };
+			};
+		}
+		return hook;
+	}
+
+	const run = createGuardrailRunner(guardrail, { model: guardrailModel, spend });
+	if (!run) return undefined;
+
+	const contextFor = (
+		stage: 'before' | 'after',
+		ctx: GuardrailModelCallContext,
+	): ResponseContext => ({
+		code,
+		response,
+		modelKind: isModelKind(guardrail),
+		notice,
+		...(approval
+			? {
+					routeApproval: (value, result) => {
+						routeModelApproval(approval, guardrail, ctx, stage, value, result);
+					},
+				}
+			: {}),
+	});
+
+	const hook: ModelGuardrail = {};
+	if (stages.has('before')) {
+		hook.before = async (ctx): Promise<GuardrailModelCallDecision | undefined> => {
+			const decision = await run(
+				modelGuardrailCallId(ctx.callId, guardrail, 'before'),
+				ctx.input,
+				contextFor('before', ctx),
+			);
+			if (decision?.action === 'redact') notice?.({ code, outcome: 'redact' });
+			return decision;
+		};
+	}
+	if (stages.has('after')) {
+		hook.after = async (ctx): Promise<GuardrailModelCallDecision | undefined> => {
+			const decision = await run(
+				modelGuardrailCallId(ctx.callId, guardrail, 'after'),
+				ctx.input,
+				contextFor('after', ctx),
+			);
+			if (decision?.action === 'redact') notice?.({ code, outcome: 'redact' });
+			return decision;
+		};
+	}
+	return hook;
+}
+
 export function withToolGuardrails<T extends RunOptions & ExecutionOptions>(
 	options: T,
 	input: {
 		toolGuardrails?: AgentToolGuardrailConfig[];
+		modelGuardrails?: AgentModelGuardrailConfig[];
 		toolRegistry: ToolRegistry;
 		guardrailModel?: LanguageModel;
 		/** Catalog id of `guardrailModel`. Pricing misses the catalog without it. */
@@ -243,19 +404,21 @@ export function withToolGuardrails<T extends RunOptions & ExecutionOptions>(
 		onNotice?: (notice: GuardrailNotice) => void;
 	},
 ): T {
-	const guardrails = input.toolGuardrails ?? [];
-	if (guardrails.length === 0) return options;
+	const toolGuardrailConfigs = input.toolGuardrails ?? [];
+	const modelGuardrailConfigs = input.modelGuardrails ?? [];
+	if (toolGuardrailConfigs.length === 0 && modelGuardrailConfigs.length === 0) return options;
 
 	const spend =
 		input.budget && input.guardrailModelId
 			? { modelId: input.guardrailModelId, budget: input.budget }
 			: undefined;
-	const approval = guardrails.some((guardrail) => responseOf(guardrail) === 'approval')
+	const allGuardrails = [...toolGuardrailConfigs, ...modelGuardrailConfigs];
+	const approval = allGuardrails.some((guardrail) => responseOf(guardrail) === 'approval')
 		? { service: Container.get(ToolGuardrailApprovalService), context: input.guardrailApproval }
 		: undefined;
 
 	const hooks: ModelGuardrail[] = [];
-	for (const guardrail of orderByCost(guardrails)) {
+	for (const guardrail of orderByCost(toolGuardrailConfigs)) {
 		const hook = buildHook(
 			guardrail,
 			input.toolRegistry,
@@ -264,6 +427,17 @@ export function withToolGuardrails<T extends RunOptions & ExecutionOptions>(
 			input.guardrailWorkflowContext,
 			approval,
 			input.onNotice ?? options.guardrails?.onNotice,
+		);
+		if (hook) hooks.push(hook);
+	}
+	for (const guardrail of orderByCost(modelGuardrailConfigs)) {
+		const hook = buildModelHook(
+			guardrail,
+			input.guardrailModel,
+			spend,
+			input.guardrailWorkflowContext,
+			approval,
+			options.guardrails?.onNotice,
 		);
 		if (hook) hooks.push(hook);
 	}
