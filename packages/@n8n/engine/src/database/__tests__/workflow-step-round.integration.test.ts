@@ -252,6 +252,133 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 		expect(await store.hasRounds(stepId)).toBe(false);
 	});
 
+	it('loads a round, and null for a round the step did not write', async () => {
+		const { stepId } = await seedRunningStep();
+		await store.recordRound(stepId, 1, round);
+
+		expect(await store.loadRound(stepId, 0)).toEqual({
+			actions: round.actions,
+			payload: round.payload,
+		});
+		expect(await store.loadRound(stepId, 1)).toBeNull();
+	});
+
+	describe('createSpawnedSteps', () => {
+		async function seedRound(executionStatus: ExecutionStatus = 'running') {
+			const { executionId, stepId } = await seedRunningStep();
+			await store.recordRound(stepId, 1, round);
+			if (executionStatus !== 'running') {
+				await dataSource
+					.getRepository(WorkflowExecution)
+					.update({ id: executionId }, { status: executionStatus });
+			}
+			return {
+				executionId,
+				stepId,
+				spawn: {
+					executionId,
+					declaringStepId: stepId,
+					iteration: 2,
+					round: 0,
+					nodeIds: ['tool-a', 'tool-b'],
+				},
+			};
+		}
+
+		const loadSpawned = async (declaringStepId: string) =>
+			await dataSource
+				.getRepository(WorkflowStepExecution)
+				.find({ where: { declaringStepId }, order: { position: 'ASC' } });
+
+		it('creates one queued spawned step for each target node, keyed by its position', async () => {
+			const { executionId, stepId, spawn } = await seedRound();
+
+			const created = await store.createSpawnedSteps(spawn);
+
+			const rows = await loadSpawned(stepId);
+			expect(created).toEqual(rows.map(({ id, position }) => ({ id, position })));
+			expect(rows).toEqual([
+				expect.objectContaining({
+					executionId,
+					nodeId: 'tool-a',
+					iteration: 2,
+					kind: 'spawned',
+					declaringStepId: stepId,
+					round: 0,
+					position: 0,
+					status: 'queued',
+					outputs: null,
+					attempt: 1,
+				}),
+				expect.objectContaining({ nodeId: 'tool-b', position: 1, status: 'queued' }),
+			]);
+			expect(rows.every(({ staleAfter }) => staleAfter instanceof Date)).toBe(true);
+		});
+
+		it('creates and returns nothing on a second call', async () => {
+			const { stepId, spawn } = await seedRound();
+			await store.createSpawnedSteps(spawn);
+
+			expect(await store.createSpawnedSteps(spawn)).toEqual([]);
+
+			expect(await loadSpawned(stepId)).toHaveLength(2);
+		});
+
+		it('creates nothing for a round without actions', async () => {
+			const { stepId, spawn } = await seedRound();
+
+			expect(await store.createSpawnedSteps({ ...spawn, nodeIds: [] })).toEqual([]);
+
+			expect(await loadSpawned(stepId)).toEqual([]);
+		});
+
+		it.each<ExecutionStatus>(['completed', 'failed', 'cancelled'])(
+			'creates nothing in a %s execution',
+			async (executionStatus) => {
+				const { stepId, spawn } = await seedRound(executionStatus);
+
+				expect(await store.createSpawnedSteps(spawn)).toEqual([]);
+
+				expect(await loadSpawned(stepId)).toEqual([]);
+			},
+		);
+
+		it('creates nothing once a graph step of the execution has failed', async () => {
+			const { executionId, stepId, spawn } = await seedRound();
+			const steps = dataSource.getRepository(WorkflowStepExecution);
+			await steps.save(
+				steps.create({ executionId, nodeId: 'other', iteration: 0, status: 'failed' }),
+			);
+
+			expect(await store.createSpawnedSteps(spawn)).toEqual([]);
+
+			expect(await loadSpawned(stepId)).toEqual([]);
+		});
+
+		it('waits out a concurrently committing end of the execution and creates nothing', async () => {
+			const { executionId, stepId, spawn } = await seedRound();
+			const runner = dataSource.createQueryRunner();
+			await runner.connect();
+			await runner.startTransaction();
+			await runner.query("UPDATE workflow_execution SET status = 'cancelled' WHERE id = $1", [
+				executionId,
+			]);
+
+			const creating = store.createSpawnedSteps(spawn);
+			try {
+				await waitUntilQueryBlocksOnLock('FOR SHARE');
+				await runner.commitTransaction();
+			} finally {
+				if (runner.isTransactionActive) await runner.rollbackTransaction();
+				await runner.release();
+				await Promise.allSettled([creating]);
+			}
+
+			expect(await creating).toEqual([]);
+			expect(await loadSpawned(stepId)).toEqual([]);
+		});
+	});
+
 	it('leaves a round wait to the engine: the deadline sweep neither sees nor resumes it', async () => {
 		const { stepId } = await seedRunningStep();
 		await store.recordRound(stepId, 1, round);

@@ -17,7 +17,7 @@ import type {
 import type { CancelExecutionService } from './cancel-execution.service';
 import { countExpectedSettledSteps } from './completion';
 import type { ErrorWorkflowStarter } from './error-workflow-starter';
-import { isMissingExecution, type ExecutionRecord, type ExecutionStore } from './execution-store';
+import type { ExecutionRecord, ExecutionStore } from './execution-store';
 import {
 	isLiveExecutionStatus,
 	isSettledStatus,
@@ -27,10 +27,11 @@ import {
 	type StepKeyId,
 	type StepSlots,
 } from './execution.types';
+import { loadStepAndExecution } from './load-step-and-execution';
 import { exitSourcesInto, loadTerminalIterations } from './loop-ledger';
 import { decideSuccessors, decisionKeys } from './settlement';
 import { refreshLiveStatusAndAnnounceWait } from './step-events';
-import { StepNotFoundError, type StepRecord, type StepStore } from './step-store';
+import type { StepRecord, StepStore } from './step-store';
 import {
 	collectSubExecutionResult,
 	resumeAwaitingParent,
@@ -64,35 +65,9 @@ export class StepSettledHandler {
 	) {}
 
 	async handle(event: StepSettledEvent): Promise<void> {
-		const [stepLoad, executionLoad] = await Promise.allSettled([
-			this.stepStore.loadStep(event.stepId),
-			this.executionStore.loadExecution(event.executionId),
-		]);
-		// Test the execution first: its deletion also deletes the step row.
-		if (executionLoad.status === 'rejected') {
-			if (isMissingExecution(executionLoad.reason, event.executionId)) {
-				if (stepLoad.status === 'rejected') {
-					if (stepLoad.reason instanceof StepNotFoundError) return;
-					throw stepLoad.reason;
-				}
-				// A step of another execution means a wrong message, which must still fail.
-				if (stepLoad.value.executionId === event.executionId) return;
-			}
-			throw executionLoad.reason;
-		}
-		if (stepLoad.status === 'rejected') {
-			// A deletion that commits between the two reads removes the step row after the
-			// execution was read.
-			if (
-				stepLoad.reason instanceof StepNotFoundError &&
-				(await this.executionIsGone(event.executionId))
-			) {
-				return;
-			}
-			throw stepLoad.reason;
-		}
-		const step = stepLoad.value;
-		const execution = executionLoad.value;
+		const loaded = await loadStepAndExecution(this.executionStore, this.stepStore, event);
+		if (!loaded) return;
+		const { step, execution } = loaded;
 		const node = validateStepContext(step, execution);
 
 		await this.advanceExecution(execution, step, node);
@@ -114,6 +89,19 @@ export class StepSettledHandler {
 		step: StepRecord,
 		node: GraphNode,
 	): Promise<void> {
+		// The outcome of a spawned step belongs to its declaring step. It does not
+		// fail the execution, and the graph has no successor of it to plan. It can
+		// still change whether the execution is running or waiting.
+		if (step.kind === 'spawned') {
+			if (!isLiveExecutionStatus(execution.status)) return;
+			await refreshLiveStatusAndAnnounceWait(
+				this.executionStore,
+				this.lifecycleEventPublisherFactory,
+				execution,
+			);
+			return;
+		}
+
 		// v1 parity: an error that escapes a node ends the whole execution, not
 		// just its branch.
 		if (step.status === 'failed') {
@@ -147,13 +135,6 @@ export class StepSettledHandler {
 			this.executionStore,
 			this.lifecycleEventPublisherFactory,
 			execution,
-		);
-	}
-
-	private async executionIsGone(executionId: string): Promise<boolean> {
-		return await this.executionStore.loadExecution(executionId).then(
-			() => false,
-			(error: unknown) => isMissingExecution(error, executionId),
 		);
 	}
 

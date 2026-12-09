@@ -1,3 +1,5 @@
+import { isRecord } from '@n8n/utils/is-record';
+
 import { UnexpectedError, UnimplementedError, type JsonValue } from '../common';
 import type {
 	ExternalDependencies,
@@ -44,7 +46,7 @@ import {
 	refreshLiveStatusAndAnnounceWait,
 	stepEventFields,
 } from './step-events';
-import type { StepRecord, StepStore } from './step-store';
+import type { SpawnedStepRecord, StepRecord, StepStore } from './step-store';
 import { createStoreLoopReader } from './store-loop-reader';
 import { validateStepContext } from './validate-step-context';
 
@@ -83,8 +85,11 @@ type StepRun =
  * settles the step, and is announced. A wait suspends it instead
  * (`running -> waiting`): the step still owes the execution a settlement, so
  * nothing is announced and no successor is planned until it resumes. Actions
- * suspend it too: the handler records the round and the orchestrator spawns the
- * necessary steps.
+ * suspend it too: the handler records the round and announces it with
+ * `round:recorded`, and the orchestrator creates the spawned steps.
+ *
+ * A spawned step runs as a graph step does. Only its inputs come from
+ * elsewhere: from its action in the round of the declaring step.
  *
  * A step that cannot run — no executor, an input shape we don't support yet —
  * makes the handler throw, leaving the step `running` for reconciliation
@@ -214,8 +219,17 @@ export class StepReadyHandler {
 		}
 
 		if (run.kind === 'actions') {
-			await this.stepStore.recordRound(event.stepId, step.attempt, run.actions);
-			// TODO: CET-1293 publish `round:recorded` on the orchestrator queue
+			const recorded = await this.stepStore.recordRound(event.stepId, step.attempt, run.actions);
+			// After the commit, so the orchestrator always finds the round. The
+			// orchestrator creates the spawned steps, so none lands in an execution
+			// that has ended.
+			if (recorded) {
+				await this.orchestrationQueue.publish({
+					type: 'round:recorded',
+					executionId: event.executionId,
+					stepId: event.stepId,
+				});
+			}
 			return;
 		}
 
@@ -386,9 +400,47 @@ export class StepReadyHandler {
 		return {
 			kind: 'run',
 			executor: this.executorFor(step, node),
-			...(await this.gatherInputs(execution, step)),
+			// The one place where the kinds of step differ: a graph step reads its
+			// inputs from its predecessors, a spawned step from its action.
+			...(step.kind === 'spawned'
+				? await this.spawnedInputs(step, execution)
+				: await this.gatherInputs(execution, step)),
 			...(resumeCause ? { subExecutionResult: resumeCause } : {}),
 		};
+	}
+
+	/**
+	 * The inputs of a spawned step: the inputs of its action, which the round of
+	 * the declaring step holds. The items come from no step, so each slot has no
+	 * sources.
+	 */
+	private async spawnedInputs(
+		step: SpawnedStepRecord,
+		execution: ExecutionRecord,
+	): Promise<{ inputs: StepSlots; inputSources: StepInputSources }> {
+		const nodeLabel = createNodeLabeler(execution.graph)(step.nodeId);
+		const round = await this.stepStore.loadRound(step.declaringStepId, step.round);
+		if (!round) {
+			throw new UnexpectedError(
+				`spawned step ${step.id} of node ${nodeLabel} reads round ${step.round} of step ${step.declaringStepId}, which does not exist`,
+			);
+		}
+
+		const action = round.actions.at(step.position);
+		if (action === undefined) {
+			throw new UnexpectedError(
+				`spawned step ${step.id} of node ${nodeLabel} reads action ${step.position} of round ${step.round} of step ${step.declaringStepId}, which does not exist`,
+			);
+		}
+
+		const inputs = rawActionInputs(action);
+		if (!inputs) {
+			throw new UnexpectedError(
+				`spawned step ${step.id} of node ${nodeLabel} reads action ${step.position} of round ${step.round} of step ${step.declaringStepId}, whose inputs are of an unknown kind or shape`,
+			);
+		}
+
+		return { inputs, inputSources: inputs.map(() => []) };
 	}
 
 	private async runStep(
@@ -612,6 +664,20 @@ function readEdgeValue(
 	}
 	if (row.status !== 'completed') return null;
 	return row.outputs?.[edge.outputIndex] ?? null;
+}
+
+/**
+ * The input slots that an action carries, or `undefined` when its inputs are
+ * not of the kind `raw`, the only kind that the engine knows. The round row is
+ * a write from outside the type system, so the shape is checked here.
+ */
+function rawActionInputs(action: JsonValue): StepSlots | undefined {
+	if (!isRecord(action)) return undefined;
+	const { inputs } = action;
+	if (!isRecord(inputs) || inputs.kind !== 'raw' || !Array.isArray(inputs.value)) {
+		return undefined;
+	}
+	return inputs.value;
 }
 
 function toStepError(error: unknown): StepError {

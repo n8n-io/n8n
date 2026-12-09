@@ -84,6 +84,8 @@ function makeStepStore(createGraphSteps = vi.fn()): StepStore {
 		failWaitingStep: vi.fn(),
 		recordRound: vi.fn(),
 		hasRounds: vi.fn(),
+		loadRound: vi.fn(),
+		createSpawnedSteps: vi.fn(),
 		cancelStep: vi.fn(),
 		cancelPendingSteps: vi.fn(),
 		loadGraphStepsByKeys: vi.fn().mockResolvedValue({}),
