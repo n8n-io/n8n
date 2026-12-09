@@ -7033,7 +7033,6 @@
 	"workflowSettings.sections.insights": "Insights",
 	"workflowSettings.sections.observability": "Observability",
 	"workflowSettings.callerIds": "IDs of workflows that can call this one",
-	"workflowSettings.helpIcon.label": "More info about {title}",
 	"workflowSettings.callerIds.placeholder": "e.g. 14, 18",
 	"workflowSettings.callerPolicy": "This workflow can be called by",
 	"workflowSettings.callerPolicy.options.any": "Any workflow",
