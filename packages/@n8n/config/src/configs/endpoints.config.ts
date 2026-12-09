@@ -201,9 +201,9 @@ export class EndpointsConfig {
 
 	/**
 	 * Path segment for webhook endpoints. Don't use the same value as another
-	 * endpoint path, such as the public API path, or a value that starts with it.
-	 * Letter case doesn't matter. If the paths overlap, n8n logs a warning at
-	 * startup and requests to one of the paths fail with a 404.
+	 * endpoint path, such as the public API path, or a value that another path
+	 * starts with. Letter case doesn't matter. If the paths overlap, n8n logs a
+	 * warning at startup and requests to one of the paths fail with a 404.
 	 */
 	@Env('N8N_ENDPOINT_WEBHOOK')
 	webhook: string = 'webhook';
@@ -266,54 +266,4 @@ export class EndpointsConfig {
 	/** Milliseconds the editor waits for a health check response before showing offline status. */
 	@Env('N8N_FRONTEND_HEALTH_CHECK_TIMEOUT_MS', positiveIntSchema.max(2_147_483_647))
 	frontendHealthCheckTimeoutMs: number = 5000;
-}
-
-/**
- * Finds endpoint paths where one value is equal to, or a path-segment prefix
- * of, another. For example, `api` overlaps `api` and `prefix` overlaps
- * `prefix/test`, but `webhook` does not overlap `webhook-test`.
- *
- * The webhook, form and MCP routes use greedy `*path` patterns and Express
- * dispatches in registration order. On an overlap, one route takes the
- * requests of the other and answers them with a 404.
- *
- * @returns One line for each overlapping pair. Empty when nothing overlaps.
- */
-export function findEndpointPathConflicts(
-	endpoints: EndpointsConfig,
-	publicApiPath: string,
-): string[] {
-	const routes = [
-		{ envVar: 'N8N_ENDPOINT_REST', value: endpoints.rest },
-		{ envVar: 'N8N_PUBLIC_API_ENDPOINT', value: publicApiPath },
-		{ envVar: 'N8N_ENDPOINT_AGENT_WEBHOOK', value: endpoints.agentWebhook },
-		{ envVar: 'N8N_ENDPOINT_FORM', value: endpoints.form },
-		{ envVar: 'N8N_ENDPOINT_WEBHOOK', value: endpoints.webhook },
-		{ envVar: 'N8N_ENDPOINT_FORM_WAIT', value: endpoints.formWaiting },
-		{ envVar: 'N8N_ENDPOINT_WEBHOOK_WAIT', value: endpoints.webhookWaiting },
-		{ envVar: 'N8N_ENDPOINT_MCP', value: endpoints.mcp },
-		{ envVar: 'N8N_ENDPOINT_FORM_TEST', value: endpoints.formTest },
-		{ envVar: 'N8N_ENDPOINT_WEBHOOK_TEST', value: endpoints.webhookTest },
-		{ envVar: 'N8N_ENDPOINT_MCP_TEST', value: endpoints.mcpTest },
-	];
-
-	// Express matches routes case-insensitively, so `API` also overlaps `api`.
-	const isSegmentPrefixOrEqual = (a: string, b: string): boolean => {
-		const lowerA = a.toLowerCase();
-		const lowerB = b.toLowerCase();
-		return lowerA === lowerB || lowerB.startsWith(`${lowerA}/`);
-	};
-
-	const conflicts: string[] = [];
-	for (let i = 0; i < routes.length; i++) {
-		for (let j = i + 1; j < routes.length; j++) {
-			const a = routes[i];
-			const b = routes[j];
-			if (isSegmentPrefixOrEqual(a.value, b.value) || isSegmentPrefixOrEqual(b.value, a.value)) {
-				conflicts.push(`${a.envVar}="${a.value}" overlaps ${b.envVar}="${b.value}"`);
-			}
-		}
-	}
-
-	return conflicts;
 }

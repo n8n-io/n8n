@@ -249,7 +249,6 @@ describe('AbstractServer', () => {
 			expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
 				'Some endpoint paths overlap. Requests to one of these paths can reach the wrong handler and fail with a 404.\n' +
 					'  - N8N_PUBLIC_API_ENDPOINT="api" overlaps N8N_ENDPOINT_WEBHOOK="api"\n' +
-					'  - N8N_PUBLIC_API_ENDPOINT="api" overlaps N8N_ENDPOINT_WEBHOOK_TEST="api/test"\n' +
 					'  - N8N_ENDPOINT_WEBHOOK="api" overlaps N8N_ENDPOINT_WEBHOOK_TEST="api/test"\n' +
 					'Change one of these environment variables so that no path is equal to, or starts with, another path.',
 			);

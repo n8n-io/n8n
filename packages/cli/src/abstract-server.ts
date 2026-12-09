@@ -1,6 +1,6 @@
 import { inDevelopment, inTest, Logger, ModuleRegistry } from '@n8n/backend-common';
 import type { AppsHostingService } from '@n8n/backend-module-apps/hosting';
-import { findEndpointPathConflicts, GlobalConfig } from '@n8n/config';
+import { GlobalConfig } from '@n8n/config';
 import { DbConnection } from '@n8n/db';
 import { OnShutdown } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
@@ -19,6 +19,7 @@ import { ExternalHooks } from '@/external-hooks';
 import { bodyParser, corsMiddleware, rawBodyReader } from '@/middlewares';
 import { sendErrorResponse } from '@/response-helper';
 import { DatabaseIndependentRoutes } from '@/services/database-independent-routes.service';
+import { findEndpointPathConflicts } from '@/utils/endpoint-path-conflicts';
 import { createHandlebarsEngine } from '@/utils/handlebars.util';
 import { LiveWebhooks } from '@/webhooks/live-webhooks';
 import { SlackInteractionWebhooks } from '@/webhooks/slack-interaction-webhooks';
@@ -121,10 +122,7 @@ export abstract class AbstractServer {
 
 	/** Warn instead of failing, so an upgrade does not stop an instance that runs today. */
 	private warnAboutEndpointPathConflicts() {
-		const conflicts = findEndpointPathConflicts(
-			this.globalConfig.endpoints,
-			this.globalConfig.publicApi.path,
-		);
+		const conflicts = findEndpointPathConflicts(this.globalConfig);
 		if (conflicts.length === 0) return;
 
 		this.logger.warn(

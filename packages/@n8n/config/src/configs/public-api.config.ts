@@ -77,9 +77,9 @@ export class PublicApiConfig {
 
 	/**
 	 * URL path segment for the public API. For example, `public-api` serves the API at `/public-api/v1`.
-	 * Don't use the same value as another endpoint path, such as the REST, webhook,
-	 * form, or MCP path, or a value that starts with it. Letter case doesn't
-	 * matter. If the paths overlap, n8n logs a warning at startup and requests to
+	 * Don't set another endpoint path, such as the webhook path, to this value, to
+	 * the versioned path, such as `api/v1`, or to a path under it. Letter case
+	 * doesn't matter. If the paths overlap, n8n logs a warning at startup and requests to
 	 * one of the paths fail with a 404.
 	 */
 	@Env('N8N_PUBLIC_API_ENDPOINT')
