@@ -173,7 +173,7 @@ describe('settled step with no message (integration)', () => {
 		expect(execute.mock.calls[0][0].node.id).toBe('node-b');
 	});
 
-	it('fails an execution whose lost message was of a failed step, and cancels its queued steps', async () => {
+	it('fails an execution whose lost message was of a failed step', async () => {
 		const { executionId, stepIds, stepStore } = await createExecutionWithSteps(fanOut, [
 			completedTrigger,
 			{ nodeId: 'node-a', iteration: 0, status: 'queued' },
@@ -182,9 +182,13 @@ describe('settled step with no message (integration)', () => {
 		await stepStore.acknowledgeSettledStep(stepIds.trigger);
 		await stepStore.claimStep(stepIds['node-a']);
 		await stepStore.failStep(stepIds['node-a'], 1, { name: 'Error', message: 'boom' });
-		// From here `claimStep` refuses the step of node B, so that step stays
-		// `queued` until the execution fails.
-		const execute = vi.fn<IStepExecutor['execute']>();
+		// A failed step does not stop other steps: only the execution row does.
+		// Node B can run and complete before the repair publishes the settled
+		// event of node A again. A completed node B cannot complete the
+		// execution, because the failed node A never counts towards completion.
+		const execute = vi
+			.fn<IStepExecutor['execute']>()
+			.mockResolvedValue({ outputs: [[{ json: { ok: true } }]] });
 		const runtime = createRuntime(execute);
 
 		runtime.start();
@@ -195,8 +199,9 @@ describe('settled step with no message (integration)', () => {
 			await runtime.stop();
 		}
 
-		expect(await statusOf(executionId, 'node-b')).toBe('cancelled');
-		expect(execute).not.toHaveBeenCalled();
+		expect(['completed', 'cancelled']).toContain(await statusOf(executionId, 'node-b'));
+		expect(await statusOf(executionId, 'node-a')).toBe('failed');
+		expect(execute.mock.calls.length).toBeLessThanOrEqual(1);
 	});
 
 	it('changes nothing with a message for a step whose successor row exists', async () => {
