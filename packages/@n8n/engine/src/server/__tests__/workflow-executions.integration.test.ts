@@ -1115,6 +1115,18 @@ describe('GET /api/workflow-executions/:id/status (integration)', () => {
 		expect(response.body).not.toHaveProperty('results');
 	});
 
+	it('accepts as many node ids as the limit, and refuses one more', async () => {
+		const executionId = await createExecution();
+		const nodeIds = (count: number) => Array.from({ length: count }, (_, index) => `node-${index}`);
+
+		await getStatus(executionId)
+			.query({ resultsFor: nodeIds(100) })
+			.expect(200);
+		await getStatus(executionId)
+			.query({ resultsFor: nodeIds(101) })
+			.expect(400);
+	});
+
 	it('does not report the result of a step of another execution', async () => {
 		const executionId = await createExecution();
 		const foreignStep = await createStep({

@@ -6,15 +6,26 @@ import { Z } from '../../zod-class';
 /** The most nodes one request can ask the data of. */
 const MAX_DATA_NODES = 100;
 
+const nodeIdSchema = z.string().min(1);
+
 export class GetExecutionStatusQueryDto extends Z.class({
 	/**
 	 * The ids of the nodes to return the data of. A node id is an opaque string,
 	 * so each one is its own value: `?dataFor=a&dataFor=b`.
+	 *
+	 * The query parser of the server gives a string for one value and an array
+	 * for some. Above its array limit of 20 values it gives an object with the
+	 * indexes as keys.
 	 */
 	dataFor: z
-		.union([z.string().min(1), z.array(z.string().min(1)).max(MAX_DATA_NODES)])
+		.union([nodeIdSchema, z.array(nodeIdSchema), z.record(nodeIdSchema)])
 		.optional()
-		.transform((value) => (value === undefined ? [] : [value].flat())),
+		.transform((value) => {
+			if (value === undefined) return [];
+			if (typeof value === 'string') return [value];
+			return Array.isArray(value) ? value : Object.values(value);
+		})
+		.pipe(z.array(nodeIdSchema).max(MAX_DATA_NODES)),
 }) {}
 
 /**

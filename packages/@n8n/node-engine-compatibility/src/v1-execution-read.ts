@@ -304,7 +304,8 @@ function toRunData<Run extends { step: { iteration: number }; taskData: ITaskDat
 	runs: Run[],
 	keyOf: (run: Run) => string,
 ): IRunData {
-	const runData: IRunData = {};
+	// No prototype: a key is a node name or a node id, which can be any string.
+	const runData: IRunData = Object.create(null);
 
 	for (const run of runs) {
 		const { step, taskData } = run;

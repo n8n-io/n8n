@@ -86,15 +86,25 @@ describe('ExecutionsController', () => {
 			const req = mock<ExecutionRequest.GetOne>({ params: { id: V2_EXECUTION_ID } });
 
 			await expect(executionsController.getStatus(req, mock(), query)).rejects.toThrow(
-				new NotFoundError('Execution not found'),
+				NotFoundError,
 			);
+		});
+
+		it('should 404 without a read when the user can read the executions of no workflow', async () => {
+			workflowSharingService.getSharedWorkflowIds.mockResolvedValue([]);
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: V2_EXECUTION_ID } });
+
+			await expect(executionsController.getStatus(req, mock(), query)).rejects.toThrow(
+				NotFoundError,
+			);
+			expect(engineV2ExecutionStatusService.find).not.toHaveBeenCalled();
 		});
 
 		it('should 404 for an engine v1 id, without a read', async () => {
 			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' } });
 
 			await expect(executionsController.getStatus(req, mock(), query)).rejects.toThrow(
-				new NotFoundError('Execution not found'),
+				NotFoundError,
 			);
 			expect(engineV2ExecutionStatusService.find).not.toHaveBeenCalled();
 		});

@@ -56,6 +56,17 @@ describe('toV1RunExecutionData', () => {
 		});
 	});
 
+	it('reports the run of a node whatever its name is', () => {
+		const data = toV1RunExecutionData(
+			{ nodes: [{ id: 't', name: '__proto__', type: 'trigger' }], edges: [] },
+			[step()],
+		);
+
+		expect(Object.keys(data.resultData.runData)).toEqual(['__proto__']);
+		expect(data.resultData.runData['__proto__']).toHaveLength(1);
+		expect(Object.keys(Object.prototype)).toEqual([]);
+	});
+
 	it('reports no run data for an execution with no steps', () => {
 		const data = toV1RunExecutionData(graph, []);
 
@@ -777,6 +788,14 @@ describe('toV1RunDataByNodeId', () => {
 		expect(toV1RunDataByNodeId({ steps, results }).s[0].data).toEqual({
 			main: [[{ json: { n: 1 } }]],
 		});
+	});
+
+	it('reports the run of a node whatever its id is', () => {
+		const runData = toV1RunDataByNodeId({ steps: [stepStatus({ nodeId: '__proto__' })] });
+
+		expect(Object.keys(runData)).toEqual(['__proto__']);
+		expect(runData['__proto__']).toHaveLength(1);
+		expect(Object.keys(Object.prototype)).toEqual([]);
 	});
 
 	it('notes a sub-execution on the step that started it', () => {

@@ -82,7 +82,8 @@ export interface ExecutionSnapshot {
 
 /**
  * `GET /:id/status` response: where the execution and its steps stand, without
- * the graph, the workflow, or what the steps produced.
+ * the graph or what the steps produced. The workflow and the results of steps
+ * come only in `results`.
  */
 export interface ExecutionStatusSnapshot {
 	id: string;

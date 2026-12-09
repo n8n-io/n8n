@@ -156,6 +156,42 @@ describe('EngineV2ExecutionStatusService', () => {
 		expect(status?.runDataByNodeId['trigger-id'][0]).not.toHaveProperty('data');
 	});
 
+	it('redacts the data of a node whatever its name is', async () => {
+		dataPlane.getExecutionStatus.mockResolvedValue(
+			snapshot({
+				steps: [step({ id: 'step-2', nodeId: 'http-id' })],
+				results: {
+					workflow: {
+						...workflow,
+						nodes: [{ id: 'http-id', name: '__proto__', type: 'n8n-nodes-base.httpRequest' }],
+					},
+					steps: [
+						{
+							id: 'step-2',
+							outputs: [[{ json: { token: 'secret' } }]],
+							outputSources: null,
+							error: null,
+						},
+					],
+				},
+			}),
+		);
+		// As the redaction strategies do: every node that the run data lists.
+		redaction.processExecution.mockImplementation(async (execution) => {
+			const runData = execution.data.resultData.runData ?? {};
+			for (const name of Object.keys(runData)) {
+				for (const task of runData[name]) task.data = { main: [[{ json: {} }]] };
+			}
+			return execution;
+		});
+
+		const status = await service.find(EXECUTION_ID, ['wf-1'], ['http-id'], requester);
+
+		expect(status?.runDataByNodeId['http-id']).toEqual([
+			expect.objectContaining({ data: { main: [[{ json: {} }]] } }),
+		]);
+	});
+
 	it('returns no run of a node when redaction returns none for it', async () => {
 		dataPlane.getExecutionStatus.mockResolvedValue(
 			snapshot({

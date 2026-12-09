@@ -104,7 +104,8 @@ export class EngineV2ExecutionStatusService {
 	): Promise<void> {
 		// Redaction reads the rules of a node by its name, as the run data of an
 		// execution is keyed.
-		const runDataByName: IRunData = {};
+		// No prototype: a node name can be any string.
+		const runDataByName: IRunData = Object.create(null);
 		for (const [name, nodeId] of nodeIdByName) runDataByName[name] = runDataByNodeId[nodeId];
 
 		const redacted = await this.executionRedactionServiceProxy.processExecution(
@@ -125,7 +126,8 @@ export class EngineV2ExecutionStatusService {
 
 		// A run that redaction does not return is not safe to report.
 		const redactedRunData = redacted.data.resultData.runData ?? {};
-		for (const [name, nodeId] of nodeIdByName)
-			runDataByNodeId[nodeId] = redactedRunData[name] ?? [];
+		for (const [name, nodeId] of nodeIdByName) {
+			runDataByNodeId[nodeId] = Object.hasOwn(redactedRunData, name) ? redactedRunData[name] : [];
+		}
 	}
 }

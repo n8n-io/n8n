@@ -559,6 +559,20 @@ describe('GET /executions/:id', () => {
 				});
 			});
 
+			test('reads more node ids than the array limit of the query parser', async () => {
+				const workflow = await createWorkflow({}, owner);
+				getExecutionStatus.mockResolvedValue(statusSnapshot(workflow.id));
+				const nodeIds = Array.from({ length: 21 }, (_, index) => `node-${index}`);
+
+				await testServer
+					.authAgentFor(owner)
+					.get(`/executions/${V2_EXECUTION_ID}/status`)
+					.query({ dataFor: nodeIds })
+					.expect(200);
+
+				expect(getExecutionStatus).toHaveBeenCalledWith(V2_EXECUTION_ID, { resultsFor: nodeIds });
+			});
+
 			test('answers the same for an execution the caller cannot read and for one that does not exist', async () => {
 				const workflow = await createWorkflow({}, owner);
 				// Give the member a workflow, so the request reaches the reader.

@@ -106,6 +106,8 @@ export class ExecutionsController {
 
 		const workflowIds = await this.getAccessibleWorkflowIds(req.user, ['execution:read']);
 
+		if (workflowIds.length === 0) throw new NotFoundError('Execution not found');
+
 		const status = await this.engineV2ExecutionStatusService.find(
 			executionId,
 			workflowIds,
