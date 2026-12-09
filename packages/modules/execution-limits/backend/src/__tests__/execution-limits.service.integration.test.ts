@@ -119,12 +119,11 @@ describe('ExecutionLimitsService', () => {
 		it('keeps the settings that a change does not name', async () => {
 			await service.updateSettings({ periodUnit: 'week', instanceMaxExecutions: 1000 }, ACTOR);
 
-			await service.updateSettings({ defaultProjectMaxExecutions: 50 }, ACTOR);
+			await service.updateSettings({ periodUnit: 'day' }, ACTOR);
 
 			expect(await service.getSettings()).toEqual({
-				periodUnit: 'week',
+				periodUnit: 'day',
 				instanceMaxExecutions: 1000,
-				defaultProjectMaxExecutions: 50,
 			});
 		});
 
@@ -148,26 +147,32 @@ describe('ExecutionLimitsService', () => {
 			expect(await readAuditRows()).toHaveLength(1);
 		});
 
-		it('rejects a default limit for new projects above the instance limit', async () => {
-			await service.updateSettings(
-				{
+		it('reads an old settings row, then writes and audits it without the removed field', async () => {
+			const settingsRepository = Container.get(SettingsRepository);
+			await settingsRepository.upsertByKey(
+				'features.executionLimits',
+				JSON.stringify({
+					periodUnit: 'week',
 					instanceMaxExecutions: 100,
-					defaultProjectMaxExecutions: 100,
-				},
-				ACTOR,
+					defaultProjectMaxExecutions: 50,
+				}),
+				false,
+				{},
 			);
 
-			await expect(
-				service.updateSettings({ defaultProjectMaxExecutions: 101 }, ACTOR),
-			).rejects.toThrow(BadRequestError);
-			await expect(service.updateSettings({ instanceMaxExecutions: 99 }, ACTOR)).rejects.toThrow(
-				BadRequestError,
-			);
-
-			expect(await service.getSettings()).toMatchObject({
+			expect(await service.getSettings()).toEqual({
+				periodUnit: 'week',
 				instanceMaxExecutions: 100,
-				defaultProjectMaxExecutions: 100,
 			});
+
+			await service.updateSettings({ instanceMaxExecutions: 200 }, ACTOR);
+
+			const row = await settingsRepository.findByKey('features.executionLimits');
+			expect(JSON.parse(row!.value)).toEqual({ periodUnit: 'week', instanceMaxExecutions: 200 });
+			expect(await readAuditRows()).toEqual([
+				expect.objectContaining({ field: 'instanceMaxExecutions' }),
+			]);
+			expect(events).toEqual([expect.objectContaining({ field: 'instanceMaxExecutions' })]);
 		});
 	});
 

@@ -36,7 +36,14 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
 import { renderAlerts } from './base-image-alerts.mjs';
-import { GATE_MS, PLATFORMS, compareScans, readPin, scan } from './base-image-candidates.mjs';
+import {
+	GATE_MS,
+	PLATFORMS,
+	distroOf,
+	compareScans,
+	readPin,
+	scan,
+} from './base-image-candidates.mjs';
 import {
 	CHAIN,
 	bakeFileAt,
@@ -123,7 +130,7 @@ const sameKeys = (a, b) => a.length === b.length && a.every((key, i) => key === 
 
 /**
  * Plans one base. `entry` is the rebuild in progress from the state file, and
- * `tried` the last rebuild. `deps` holds the lookups: scan(ref, platform),
+ * `tried` the last rebuild. `deps` holds the lookups: scan(ref, platform, distro),
  * available(distro, ref, platform, findings) -> Set of packages with a fix,
  * findRun(entry), bakeFileAt(sha), resolve(tag) and lastPullRequest().
  * Returns the next entry and tried, the events for the alerts, a note for the
@@ -132,6 +139,12 @@ const sameKeys = (a, b) => a.length === b.length && a.every((key, i) => key === 
 export async function planTarget(spec, { hcl, results, entry, tried, now, skipGate, deps }) {
 	const iso = new Date(now).toISOString();
 	const pin = readPin(hcl, spec.pin);
+	// A base has the OS of the DHI pin at the commit that built it (see distroOf).
+	// The pin can be newer than the base, for example while a chain PR is due.
+	const baseDistro = async (ref) => {
+		const commit = commitOf(ref);
+		return commit ? distroOf(readPin(await deps.bakeFileAt(commit), spec.source).ref) : null;
+	};
 	const events = [];
 	const done = (note, extra = {}) => ({ entry, tried, events, note, ...extra });
 	const giveUp = (event, note) => {
@@ -171,11 +184,13 @@ export async function planTarget(spec, { hcl, results, entry, tried, now, skipGa
 		if (!digest) {
 			return giveUp(`the rebuild of \`n8nio/base\` published no \`${tag}\` (${link}).`, 'no image');
 		}
+		const pinnedDistro = await baseDistro(pin.ref);
+		const rebuiltDistro = await baseDistro(`${tag}@${digest}`);
 		const platforms = PLATFORMS.map((platform) => ({
 			platform,
 			...compareScans(
-				deps.scan(`${pin.repository}@${pin.digest}`, platform),
-				deps.scan(`${pin.repository}@${digest}`, platform),
+				deps.scan(`${pin.repository}@${pin.digest}`, platform, pinnedDistro),
+				deps.scan(`${pin.repository}@${digest}`, platform, rebuiltDistro),
 			),
 		}));
 		// The findings must go down: no platform gains more than it loses, and one loses more.
@@ -234,10 +249,11 @@ export async function planTarget(spec, { hcl, results, entry, tried, now, skipGa
 		return done(`the base is not built from the \`${spec.source}\` pin yet, so a chain PR is due`);
 	}
 
+	const pinnedDistro = await baseDistro(pin.ref);
 	const findings = rebuildFindings(
 		PLATFORMS.map((platform) => ({
 			platform,
-			base: deps.scan(`${pin.repository}@${pin.digest}`, platform),
+			base: deps.scan(`${pin.repository}@${pin.digest}`, platform, pinnedDistro),
 		})),
 		source,
 	);
@@ -403,7 +419,7 @@ async function main() {
 	const hcl = readFileSync(BAKE_FILE, 'utf8');
 	const workDir = mkdtempSync(path.join(tmpdir(), 'base-image-rebuild-'));
 	const deps = {
-		scan: (ref, platform) => scan(ref, platform, workDir),
+		scan: (ref, platform, distro) => scan(ref, platform, workDir, distro),
 		available,
 		findRun,
 		bakeFileAt,

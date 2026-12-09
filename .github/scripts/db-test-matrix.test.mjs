@@ -189,9 +189,9 @@ describe('buildMatrix', () => {
 });
 
 describe('buildJobMatrices', () => {
-	const shardFlags = Array.from(
+	const shardEnvs = Array.from(
 		{ length: INTEGRATION_SHARDS },
-		(_, i) => `--shard=${i + 1}/${INTEGRATION_SHARDS}`,
+		(_, i) => `VITEST_SHARD=${i + 1}/${INTEGRATION_SHARDS}`,
 	);
 	const sqliteMigrationShardFlags = Array.from(
 		{ length: SQLITE_MIGRATION_SHARDS },
@@ -206,7 +206,7 @@ describe('buildJobMatrices', () => {
 			const jobs = integration.filter((job) => job.name.startsWith(`${leg.name} Integration`));
 			assert.deepEqual(
 				jobs.map((job) => job['test-cmd']),
-				shardFlags.map((flag) => `${leg['test-cmd']} ${flag}`),
+				shardEnvs.map((env) => `${env} ${leg['test-cmd']}`),
 			);
 			assert.ok(jobs.every((job) => job.runner === 'blacksmith-4vcpu-bmi-n8n'));
 		}
