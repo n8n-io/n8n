@@ -1,5 +1,5 @@
 import userEvent from '@testing-library/user-event';
-import { render, screen, waitFor, within } from '@testing-library/vue';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/vue';
 
 import { PAGINATION_ALL_ITEMS_PER_PAGE } from '../N8nPagination';
 import N8nDataTableServer, { type TableHeader } from './N8nDataTableServer.vue';
@@ -443,6 +443,35 @@ describe('N8nDataTableServer', () => {
 			// A plain click on the same title still sorts, so the drag is what did not.
 			await userEvent.click(getByRole('button', { name: 'Id' }));
 			expect(emitted('update:options')).toHaveLength(1);
+		});
+	});
+
+	describe('column resize', () => {
+		// jsdom does not apply the :hover style, so the test checks the state class that the
+		// header uses to hide the hover bars of the other columns during a drag.
+		it('should mark the header as resizing only while a column resize is active', async () => {
+			const { container, getByRole } = renderComponent({
+				props: { items, headers, itemsLength: 3 },
+			});
+			const thead = container.querySelector('thead')!;
+			const resizer = getByRole('columnheader', { name: 'Id' }).querySelector('.resizer')!;
+			expect(thead).not.toHaveClass('is-resizing');
+
+			await fireEvent.mouseDown(resizer, { clientX: 100 });
+			// Release the drag on every path, so the document listeners of the resize do not
+			// stay active for the next tests.
+			try {
+				await fireEvent.mouseMove(document, { clientX: 160 });
+				await fireEvent.mouseEnter(getByRole('columnheader', { name: 'First name' }));
+
+				expect([...container.querySelectorAll('.resizer.is-resizing')]).toEqual([resizer]);
+				expect(thead).toHaveClass('is-resizing');
+			} finally {
+				await fireEvent.mouseUp(document, { clientX: 160 });
+			}
+
+			expect(container.querySelector('.resizer.is-resizing')).toBeNull();
+			expect(thead).not.toHaveClass('is-resizing');
 		});
 	});
 
