@@ -201,28 +201,7 @@ export class RoleService {
 			throw new BadRequestError('Reassignment role must be of the same type as the deleted role');
 		}
 
-<<<<<<< HEAD
 		await this.roleRepository.reassignUsersAndRemove(role, reassignRoleSlug);
-=======
-		try {
-			await this.transactionRunner.run({}, async (ctx) => {
-				// Capture affected users before reassignment updates their role slug.
-				const affectedUserIds = await this.roleRepository.findUserIdsWithRole(role, ctx);
-				await this.roleRepository.reassignUsersAndRemove(role, reassignRoleSlug, ctx);
-
-				if (affectedUserIds.length > 0) {
-					await this.credentialConnectionCleanupProxy.cleanupOrphanedEntriesForUsers(
-						affectedUserIds,
-						ctx,
-					);
-				}
-			});
-		} finally {
-			// Invalidate the role cache after the transaction finishes.
-			// Cleanup inside the transaction can refill the cache with uncommitted changes.
-			await this.roleCacheService.invalidateCache();
-		}
-
 		await this.invalidateProjectOwnerCacheForGlobalRole(role);
 	}
 
@@ -232,7 +211,6 @@ export class RoleService {
 		if (role.roleType === 'global') {
 			await this.roleCacheService.invalidateProjectOwnerCache();
 		}
->>>>>>> 90ad89c7 (fix(core): Invalidate project-owner cache when global roles change (#46652))
 	}
 
 	private async resolveScopes(
@@ -290,10 +268,11 @@ export class RoleService {
 		const roleType = slug.startsWith('project:') ? 'project' : 'global';
 
 		try {
+			const resolvedScopes = await this.resolveScopes(scopeSlugs, roleType);
 			const updatedRole = await this.roleRepository.updateRole(slug, {
 				displayName,
 				description,
-				scopes: await this.resolveScopes(scopeSlugs, roleType),
+				scopes: resolvedScopes,
 			});
 
 			// Invalidate cache after role update
