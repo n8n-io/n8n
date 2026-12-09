@@ -270,15 +270,23 @@ function dotClass(version: number, index: number) {
 		background-color: var(--background--hover);
 	}
 
-	/* The line that joins the dots of the rows. */
+	/* Each half meets the adjacent row halfway across the gap, regardless of row height. */
+	&:not(:first-child)::before,
 	&:not(:last-child)::after {
 		content: '';
 		position: absolute;
-		left: calc(var(--spacing--xs) + var(--spacing--5xs) - 0.5px);
-		top: calc(50% + var(--spacing--2xs));
-		/* Down to the dot of the next row, across the gap between the rows. */
-		height: calc(100% - var(--spacing--xs) + var(--skill-version-timeline--gap));
+		left: calc(var(--spacing--xs) + var(--spacing--3xs) / 2 - 0.5px);
 		border-left: var(--border);
+	}
+
+	&:not(:first-child)::before {
+		top: calc(var(--skill-version-timeline--gap) / -2);
+		bottom: calc(50% + var(--spacing--3xs) / 2);
+	}
+
+	&:not(:last-child)::after {
+		top: calc(50% + var(--spacing--3xs) / 2);
+		bottom: calc(var(--skill-version-timeline--gap) / -2);
 	}
 }
 

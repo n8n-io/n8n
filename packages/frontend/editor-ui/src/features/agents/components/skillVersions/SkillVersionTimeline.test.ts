@@ -29,7 +29,7 @@ function version(n: number, versionNote: SkillVersionNote | null = null): SkillV
 		createdAt: '2026-11-01T10:00:00.000Z',
 		createdBy: null,
 		versionNote,
-	} as SkillVersionSummary;
+	};
 }
 
 const versions = [version(3), version(2), version(1)];
