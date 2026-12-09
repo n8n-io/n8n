@@ -10,13 +10,15 @@ import {
 } from '@n8n/design-system';
 import type { ActionDropdownItem, IconName } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
-import { useRootStore } from '@n8n/stores/useRootStore';
 import { ElSkeletonItem } from 'element-plus';
-import { ALLOWED_AGENT_FILE_EXTENSIONS, type AgentFileDto } from '@n8n/api-types';
+import {
+	ALLOWED_AGENT_FILE_EXTENSIONS,
+	type AgentFileDto,
+	type KnowledgeFileContentDto,
+} from '@n8n/api-types';
 
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { useAgentTelemetry } from '../composables/useAgentTelemetry';
-import { getAgentFileContent } from '@/features/agents/composables/useKnowledgeApi';
 import {
 	formatKnowledgeFileSize,
 	getKnowledgeFileKind,
@@ -27,9 +29,10 @@ import AgentKnowledgeFileModal from './AgentKnowledgeFileModal.vue';
 
 const props = withDefaults(
 	defineProps<{
-		projectId: string;
 		agentId: string;
 		files: AgentFileDto[];
+		/** The host loads the text, as it deletes the file. */
+		loadFileContent: (file: KnowledgeFileSummary) => Promise<KnowledgeFileContentDto>;
 		disabled?: boolean;
 		loading?: boolean;
 		uploading?: boolean;
@@ -51,7 +54,6 @@ const emit = defineEmits<{
 type FileAction = 'delete';
 
 const i18n = useI18n();
-const rootStore = useRootStore();
 const agentTelemetry = useAgentTelemetry();
 const fileInput = useTemplateRef<HTMLInputElement>('fileInput');
 const viewedFile = ref<AgentFileDto | null>(null);
@@ -121,15 +123,6 @@ function onAction(actionId: FileAction, file: AgentFileDto) {
 function openFile(file: AgentFileDto) {
 	viewedFile.value = file;
 	viewerOpen.value = true;
-}
-
-async function loadFileContent(file: KnowledgeFileSummary) {
-	return await getAgentFileContent(
-		rootStore.restApiContext,
-		props.projectId,
-		props.agentId,
-		file.id,
-	);
 }
 
 function onViewerDelete() {
@@ -260,7 +253,7 @@ function onFilesSelected(event: Event) {
 		<AgentKnowledgeFileModal
 			v-model:open="viewerOpen"
 			:file="viewedFile"
-			:load-content="loadFileContent"
+			:load-content="props.loadFileContent"
 			source="agent"
 			:can-delete="!props.disabled"
 			:deleting="viewedFile !== null && props.deletingFileId === viewedFile.id"

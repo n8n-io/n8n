@@ -5,6 +5,7 @@ import {
 	MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES,
 	type AgentFileDto,
 	type FrontendModuleSettings,
+	type KnowledgeFileContentDto,
 } from '@n8n/api-types';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -16,11 +17,13 @@ import { useAgentConfirmationModal } from './useAgentConfirmationModal';
 import type { KnowledgeUploadClientFailureReason } from './useAgentTelemetry';
 import {
 	deleteAgentFile,
+	getAgentFileContent,
 	listAgentFiles,
 	uploadAgentFiles,
 	warmAgentKnowledgeSandbox,
 } from './useKnowledgeApi';
 import type { AgentResource } from '../types';
+import type { KnowledgeFileSummary } from '../utils/knowledgeFile';
 
 /**
  * Telemetry seam for the knowledge file actions.
@@ -254,6 +257,15 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 		);
 	}
 
+	async function loadFileContent(file: KnowledgeFileSummary): Promise<KnowledgeFileContentDto> {
+		return await getAgentFileContent(
+			rootStore.restApiContext,
+			deps.projectId.value,
+			deps.agentId.value,
+			file.id,
+		);
+	}
+
 	/** Clears the files state when the host switches to another agent. */
 	function reset() {
 		agentFiles.value = [];
@@ -271,6 +283,7 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 		fetchAgentFiles,
 		uploadFiles,
 		deleteFile,
+		loadFileContent,
 		warmKnowledgeSandbox,
 		reset,
 	};

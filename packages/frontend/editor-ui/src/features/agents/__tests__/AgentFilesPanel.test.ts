@@ -12,14 +12,10 @@ const track = vi.fn();
 vi.mock('@n8n/composables/useTelemetry', () => ({
 	useTelemetry: () => ({ track }),
 }));
-const { getAgentFileContent, restApiContext } = vi.hoisted(() => ({
-	getAgentFileContent: vi.fn(),
-	restApiContext: { baseUrl: '/rest', pushRef: 'session-xyz' },
-}));
 vi.mock('@n8n/stores/useRootStore', () => ({
-	useRootStore: () => ({ pushRef: 'session-xyz', restApiContext }),
+	useRootStore: () => ({ pushRef: 'session-xyz' }),
 }));
-vi.mock('@/features/agents/composables/useKnowledgeApi', () => ({ getAgentFileContent }));
+const loadFileContent = vi.fn();
 
 vi.mock('@n8n/i18n', () => ({
 	useI18n: () => ({
@@ -52,9 +48,9 @@ function mountPanel(
 ) {
 	return mount(AgentFilesPanel, {
 		props: {
-			projectId: 'project-1',
 			agentId: 'agent-1',
 			files: [] as AgentFileDto[],
+			loadFileContent,
 			...props,
 		},
 		global: {
@@ -189,7 +185,7 @@ describe('AgentFilesPanel', () => {
 		await flushPromises();
 
 		expect(wrapper.emitted('delete-file')).toEqual([[file]]);
-		expect(getAgentFileContent).not.toHaveBeenCalled();
+		expect(loadFileContent).not.toHaveBeenCalled();
 		expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
 	});
 
@@ -198,7 +194,7 @@ describe('AgentFilesPanel', () => {
 			wrapper.get('[data-testid="agent-knowledge-file-content"]').text();
 
 		beforeEach(() => {
-			getAgentFileContent.mockResolvedValue({ content: 'Step 1: restart', truncated: false });
+			loadFileContent.mockResolvedValue({ content: 'Step 1: restart', truncated: false });
 		});
 
 		it('shows the text of a file when its row is clicked', async () => {
@@ -207,12 +203,7 @@ describe('AgentFilesPanel', () => {
 			await wrapper.get('[data-testid="agent-files-list-row"]').trigger('click');
 			await flushPromises();
 
-			expect(getAgentFileContent).toHaveBeenCalledExactlyOnceWith(
-				restApiContext,
-				'project-1',
-				'agent-1',
-				'file-1',
-			);
+			expect(loadFileContent).toHaveBeenCalledExactlyOnceWith(file);
 			expect(viewedText(wrapper)).toBe('Step 1: restart');
 		});
 
@@ -222,7 +213,7 @@ describe('AgentFilesPanel', () => {
 			await wrapper.get('[data-testid="agent-file-name"]').trigger('click');
 			await flushPromises();
 
-			expect(getAgentFileContent).toHaveBeenCalledTimes(1);
+			expect(loadFileContent).toHaveBeenCalledTimes(1);
 			expect(viewedText(wrapper)).toBe('Step 1: restart');
 		});
 
