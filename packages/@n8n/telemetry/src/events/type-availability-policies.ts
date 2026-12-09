@@ -218,13 +218,13 @@ export const TYPE_AVAILABILITY_POLICIES_TELEMETRY = defineTelemetryEvents({
 	USER_OPENED_PROJECT_POLICY: {
 		name: 'User opened project policy',
 		description:
-			'An admin opened the policy page of one project, from a project card on the policies landing page or from the all projects list. Fires only for a project that has a policy. The add project policy dialog also opens the page, but the save event with `origin: add-project-policy` reports that way in.',
+			'An admin opened the policy page of one project: from a project card on the policies landing page, from the all projects list, or from the access by project dialog of a type on the instance policy page. Fires only for a project that has a policy. The add project policy dialog also opens the page, but the save event with `origin: add-project-policy` reports that way in.',
 		properties: z.object({
 			project_id: z.string(),
 			source: z
-				.enum(['card', 'all_projects'])
+				.enum(['card', 'all_projects', 'type_projects'])
 				.describe(
-					"'card' for a project card on the policies landing page, 'all_projects' for a row of the all projects list",
+					"'card' for a project card on the policies landing page, 'all_projects' for a row of the all projects list, 'type_projects' for a project in the access by project dialog of a type on the instance policy page",
 				),
 		}),
 	},
