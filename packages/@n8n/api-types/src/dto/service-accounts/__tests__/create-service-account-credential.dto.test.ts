@@ -22,14 +22,14 @@ describe('CreateServiceAccountCredentialDto', () => {
 		['a name longer than 128 characters', { name: 'a'.repeat(129) }],
 		['another type', { name: 'CI', type: 'private_key_jwt' }],
 		['an expiry that is not a date-time', { name: 'CI', expiresAt: 'tomorrow' }],
-		['a secret chosen by the user', { name: 'CI', secret: 'mine' }],
 	])('refuses %s', (_, body) => {
-		const result = CreateServiceAccountCredentialDto.safeParse(body);
-		// A chosen secret is not refused by the schema, but it is dropped: n8n creates the secret.
-		if ('secret' in body) {
-			expect(result.success && 'secret' in result.data).toBe(false);
-			return;
-		}
-		expect(result.success).toBe(false);
+		expect(CreateServiceAccountCredentialDto.safeParse(body).success).toBe(false);
+	});
+
+	test('drops a secret chosen by the user, because n8n creates the secret', () => {
+		const result = CreateServiceAccountCredentialDto.safeParse({ name: 'CI', secret: 'mine' });
+
+		expect(result.success).toBe(true);
+		expect(result.data).not.toHaveProperty('secret');
 	});
 });
