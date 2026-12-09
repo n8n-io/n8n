@@ -114,6 +114,34 @@ Use `leading` and `trailing` to add content to each tab. Both slots receive the 
 </N8nTabs>
 ```
 
+## CSS variables
+
+Set these variables on `N8nTabs` to customize its styles. The component keeps its current defaults when you do not set them.
+
+| Variable | Default |
+| --- | --- |
+| `--n8n-tabs--height` | `--height--sm`, `--height--md`, or `--height--lg` for each size |
+| `--n8n-tabs--tab--padding` | `0 var(--spacing--xs)`, `0 var(--spacing--sm)`, or `0 var(--spacing--md)` for each size |
+| `--n8n-tabs--tab--gap` | `var(--spacing--4xs)` |
+| `--n8n-tabs--font-size` | `var(--font-size--2xs)`, `var(--font-size--sm)`, or `var(--font-size--md)` for each size |
+| `--n8n-tabs--tab--color` | `var(--text-color--subtle)` |
+| `--n8n-tabs--tab--color--hover` | `var(--color--primary)` for `underline`; `var(--text-color)` for `filled` |
+| `--n8n-tabs--tab--color--active` | `var(--color--primary)` for `underline`; `var(--text-color)` for `filled` |
+| `--n8n-tabs--indicator--width` | `2px` |
+| `--n8n-tabs--indicator--duration` | `var(--duration--snappy)` |
+| `--n8n-tabs--indicator--easing` | `var(--easing--ease-in-out)` |
+| `--n8n-tabs--arrow-buttons--color` | `transparent` |
+| `--n8n-tabs--notification--color` | `var(--background--brand)` |
+
+For example, set custom spacing and active text color:
+
+```vue
+<N8nTabs
+  :options="options"
+  style="--n8n-tabs--tab--gap: var(--spacing--2xs); --n8n-tabs--tab--color--active: var(--color--secondary);"
+/>
+```
+
 ## Behaviour
 
 - **Must** select one view at a time. Pass `modelValue` when the parent owns the selection. Omit `modelValue` and pass `defaultValue` to let the component keep the selection.

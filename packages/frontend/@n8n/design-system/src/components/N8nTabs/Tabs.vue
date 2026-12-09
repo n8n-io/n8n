@@ -339,7 +339,9 @@ function scroll(direction: 'left' | 'right') {
 								:class="$style.icon"
 								:size="option.iconSize ?? fallbackIconSize"
 							/>
-							<N8nText :size="size" bold :class="$style.label">{{ option.label }}</N8nText>
+							<N8nText :size="size" bold :class="$style.label" style="font-size: inherit">
+								{{ option.label }}
+							</N8nText>
 							<N8nIcon
 								v-if="option.icon && option.iconPosition === 'right'"
 								:icon="option.icon"
@@ -402,31 +404,37 @@ function scroll(direction: 'left' | 'right') {
 }
 
 .container {
-	--n8n-tabs--height: var(--height--md);
-	--n8n-tabs--tab--padding: 0 var(--spacing--sm);
-	--n8n-tabs--tab--gap: var(--spacing--4xs);
-	--n8n-tabs--font-size: var(--font-size--sm);
-	--n8n-tabs--indicator--width: 2px;
-	--n8n-tabs--indicator--duration: var(--duration--snappy);
-	--n8n-tabs--indicator--easing: var(--easing--ease-in-out);
-
 	position: relative;
 	display: flex;
 	align-items: stretch;
-	min-height: var(--n8n-tabs--height);
+	min-height: var(--n8n-tabs--height, var(--height--md));
 	width: 100%;
 	border-bottom: 1px solid transparent;
 
 	&.small {
-		--n8n-tabs--height: var(--height--sm);
-		--n8n-tabs--tab--padding: 0 var(--spacing--xs);
-		--n8n-tabs--font-size: var(--font-size--2xs);
+		min-height: var(--n8n-tabs--height, var(--height--sm));
+
+		.tab {
+			padding: var(--n8n-tabs--tab--padding, 0 var(--spacing--xs));
+			font-size: var(--n8n-tabs--font-size, var(--font-size--2xs));
+		}
+
+		&.vertical .tab {
+			min-height: var(--n8n-tabs--height, var(--height--sm));
+		}
 	}
 
 	&.large {
-		--n8n-tabs--height: var(--height--lg);
-		--n8n-tabs--tab--padding: 0 var(--spacing--md);
-		--n8n-tabs--font-size: var(--font-size--md);
+		min-height: var(--n8n-tabs--height, var(--height--lg));
+
+		.tab {
+			padding: var(--n8n-tabs--tab--padding, 0 var(--spacing--md));
+			font-size: var(--n8n-tabs--font-size, var(--font-size--md));
+		}
+
+		&.vertical .tab {
+			min-height: var(--n8n-tabs--height, var(--height--lg));
+		}
 	}
 }
 
@@ -459,31 +467,27 @@ function scroll(direction: 'left' | 'right') {
 }
 
 .tab {
-	--n8n-tabs--tab--color: var(--text-color--subtle);
-	--n8n-tabs--tab--color--hover: var(--color--primary);
-	--n8n-tabs--tab--color--active: var(--color--primary);
-
 	appearance: none;
 	position: relative;
 	display: flex;
 	align-items: center;
 	text-align: center;
-	gap: var(--n8n-tabs--tab--gap);
-	padding: var(--n8n-tabs--tab--padding);
+	gap: var(--n8n-tabs--tab--gap, var(--spacing--4xs));
+	padding: var(--n8n-tabs--tab--padding, 0 var(--spacing--sm));
 	border-radius: var(--radius);
 	border: var(--border-width) solid transparent;
 	background: transparent;
 	font-family: inherit;
-	font-size: var(--n8n-tabs--font-size);
+	font-size: var(--n8n-tabs--font-size, var(--font-size--sm));
 	font-weight: var(--font-weight--medium);
 	line-height: 1;
 	white-space: nowrap;
 	text-decoration: none;
-	color: var(--n8n-tabs--tab--color);
+	color: var(--n8n-tabs--tab--color, var(--text-color--subtle));
 	cursor: pointer;
 
 	&:hover {
-		color: var(--n8n-tabs--tab--color--hover);
+		color: var(--n8n-tabs--tab--color--hover, var(--color--primary));
 	}
 
 	&:focus {
@@ -501,14 +505,17 @@ function scroll(direction: 'left' | 'right') {
 	}
 
 	&[data-state='active'] {
-		--n8n-tabs--tab--color: var(--n8n-tabs--tab--color--active);
+		color: var(--n8n-tabs--tab--color--active, var(--color--primary));
 	}
 
 	&[data-disabled],
 	&:disabled {
-		--n8n-tabs--tab--color: var(--text-color--disabled);
-		--n8n-tabs--tab--color--hover: var(--text-color--disabled);
+		color: var(--text-color--disabled);
 		cursor: not-allowed;
+
+		&:hover {
+			color: var(--text-color--disabled);
+		}
 	}
 }
 
@@ -518,13 +525,15 @@ function scroll(direction: 'left' | 'right') {
 	left: 0;
 	bottom: 0;
 	width: var(--reka-tabs-indicator-size);
-	height: var(--n8n-tabs--indicator--width);
+	height: var(--n8n-tabs--indicator--width, 2px);
 	transform: translateX(var(--reka-tabs-indicator-position));
 	background-color: var(--color--primary);
 	pointer-events: none;
 	transition:
-		transform var(--n8n-tabs--indicator--duration) var(--n8n-tabs--indicator--easing),
-		width var(--n8n-tabs--indicator--duration) var(--n8n-tabs--indicator--easing);
+		transform var(--n8n-tabs--indicator--duration, var(--duration--snappy))
+			var(--n8n-tabs--indicator--easing, var(--easing--ease-in-out)),
+		width var(--n8n-tabs--indicator--duration, var(--duration--snappy))
+			var(--n8n-tabs--indicator--easing, var(--easing--ease-in-out));
 	@include motion.reduced-motion;
 }
 
@@ -584,7 +593,7 @@ function scroll(direction: 'left' | 'right') {
 	}
 
 	.tab {
-		min-height: var(--n8n-tabs--height);
+		min-height: var(--n8n-tabs--height, var(--height--md));
 
 		/** Vertical tabs mark focus on the leading edge, like the indicator. */
 		&:focus-visible:not([data-state='active']) {
@@ -597,12 +606,14 @@ function scroll(direction: 'left' | 'right') {
 	.indicator {
 		top: 0;
 		bottom: auto;
-		width: var(--n8n-tabs--indicator--width);
+		width: var(--n8n-tabs--indicator--width, 2px);
 		height: var(--reka-tabs-indicator-size);
 		transform: translateY(var(--reka-tabs-indicator-position));
 		transition:
-			transform var(--n8n-tabs--indicator--duration) var(--n8n-tabs--indicator--easing),
-			height var(--n8n-tabs--indicator--duration) var(--n8n-tabs--indicator--easing);
+			transform var(--n8n-tabs--indicator--duration, var(--duration--snappy))
+				var(--n8n-tabs--indicator--easing, var(--easing--ease-in-out)),
+			height var(--n8n-tabs--indicator--duration, var(--duration--snappy))
+				var(--n8n-tabs--indicator--easing, var(--easing--ease-in-out));
 		@include motion.reduced-motion;
 	}
 }
@@ -622,12 +633,20 @@ function scroll(direction: 'left' | 'right') {
 		 * Do not position `.tabItem`: Reka measures `offsetLeft` from the tab list.
 		 */
 		z-index: 1;
-		--n8n-tabs--tab--color--hover: var(--text-color);
-		--n8n-tabs--tab--color--active: var(--text-color);
+
+		&:hover:not([data-disabled]):not(:disabled) {
+			color: var(--n8n-tabs--tab--color--hover, var(--text-color));
+		}
+
+		&[data-state='active']:not([data-disabled]):not(:disabled) {
+			color: var(--n8n-tabs--tab--color--active, var(--text-color));
+		}
 
 		&[data-disabled],
 		&:disabled {
-			--n8n-tabs--tab--color--hover: var(--text-color--disabled);
+			&:hover {
+				color: var(--text-color--disabled);
+			}
 		}
 	}
 

@@ -113,6 +113,28 @@ export const WithTrailingCounters: StoryFn = () => ({
 	`,
 });
 
+export const WithCustomProperties: StoryFn = () => ({
+	components: { N8nTabs },
+	setup() {
+		const val = ref<DefaultTab>('overview');
+		return { val, options: defaultTabs };
+	},
+	template: `
+		<n8n-tabs
+			v-model="val"
+			:options="options"
+			style="
+				--n8n-tabs--height: var(--height--xl);
+				--n8n-tabs--tab--padding: 0 var(--spacing--md);
+				--n8n-tabs--tab--gap: var(--spacing--xs);
+				--n8n-tabs--font-size: var(--font-size--md);
+				--n8n-tabs--tab--color--active: var(--color--secondary);
+				--n8n-tabs--indicator--width: var(--focus--border-width);
+			"
+		/>
+	`,
+});
+
 const playgroundItemCounts = [2, 3, 4, 5] as const;
 type PlaygroundItemCount = (typeof playgroundItemCounts)[number];
 

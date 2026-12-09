@@ -3,6 +3,7 @@ import { fireEvent, render, waitFor, within } from '@testing-library/vue';
 import { h } from 'vue';
 
 import N8nTabs from './Tabs.vue';
+import source from './Tabs.vue?raw';
 
 const options = [
 	{ value: 'first', label: 'First' },
@@ -224,6 +225,33 @@ describe('N8nTabs', () => {
 		expect(secondTab.getByTestId('second-leading')).toBeVisible();
 		expect(secondTab.getByTestId('second-trailing')).toBeVisible();
 		expect(secondTab.queryByTestId('tab-notification')).not.toBeInTheDocument();
+	});
+
+	it('allows CSS custom property overrides and keeps the current defaults', () => {
+		for (const declaration of [
+			'min-height: var(--n8n-tabs--height, var(--height--md));',
+			'min-height: var(--n8n-tabs--height, var(--height--sm));',
+			'min-height: var(--n8n-tabs--height, var(--height--lg));',
+			'padding: var(--n8n-tabs--tab--padding, 0 var(--spacing--sm));',
+			'padding: var(--n8n-tabs--tab--padding, 0 var(--spacing--xs));',
+			'padding: var(--n8n-tabs--tab--padding, 0 var(--spacing--md));',
+			'gap: var(--n8n-tabs--tab--gap, var(--spacing--4xs));',
+			'font-size: var(--n8n-tabs--font-size, var(--font-size--sm));',
+			'font-size: var(--n8n-tabs--font-size, var(--font-size--2xs));',
+			'font-size: var(--n8n-tabs--font-size, var(--font-size--md));',
+			'color: var(--n8n-tabs--tab--color, var(--text-color--subtle));',
+			'color: var(--n8n-tabs--tab--color--hover, var(--color--primary));',
+			'color: var(--n8n-tabs--tab--color--active, var(--color--primary));',
+			'color: var(--n8n-tabs--tab--color--hover, var(--text-color));',
+			'color: var(--n8n-tabs--tab--color--active, var(--text-color));',
+			'height: var(--n8n-tabs--indicator--width, 2px);',
+			'var(--n8n-tabs--indicator--duration, var(--duration--snappy))',
+			'var(--n8n-tabs--indicator--easing, var(--easing--ease-in-out))',
+			'background: var(--n8n-tabs--arrow-buttons--color, transparent);',
+			'background-color: var(--n8n-tabs--notification--color, var(--background--brand));',
+		]) {
+			expect(source).toContain(declaration);
+		}
 	});
 
 	it('remounts the active indicator when an observed tab item resizes', async () => {
