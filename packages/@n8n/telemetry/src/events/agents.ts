@@ -1384,6 +1384,21 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			user_id: z.string(),
 		}),
 	},
+	USER_OPENED_KNOWLEDGE_FILE: {
+		name: 'User opened knowledge file',
+		description:
+			'The text of a knowledge file showed in the file viewer, from the knowledge tab of an agent or from the page of a collection. Sent once each time the viewer opens, when the text first loads. Not sent when the text does not load.',
+		properties: z.object({
+			source: z
+				.enum(['agent', 'collection'])
+				.describe('agent: a file of one agent. collection: a file of a collection.'),
+			file_type: z.enum(['csv', 'markdown', 'pdf', 'txt', 'other']),
+			truncated: z
+				.boolean()
+				.describe('The file has more text than the viewer shows, so it shows only the first part'),
+			push_ref: pushRef,
+		}),
+	},
 	USER_STARTED_AGENT_CHANNEL_SETUP: {
 		name: 'User started agent channel setup',
 		description:
