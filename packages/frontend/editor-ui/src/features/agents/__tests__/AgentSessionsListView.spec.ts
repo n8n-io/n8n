@@ -269,7 +269,8 @@ vi.mock('@/features/agents/components/AgentGoldCaseToggle.vue', () => ({
 		emits: ['toggle'],
 		template:
 			'<button data-test-id="gold-toggle-stub" :data-state="state" :data-variant="variant" @click="$emit(\'toggle\')" />',
-	},}));
+	},
+}));
 
 vi.mock('../utils/thread-title', () => ({
 	useThreadTitle: () => (thread: { title?: string | null; firstMessage?: string | null }) =>
