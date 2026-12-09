@@ -9545,7 +9545,7 @@
 	"instanceAi.embed.openFullAssistant": "Open in n8n Assistant",
 	"instanceAi.embed.close": "Close assistant",
 	"instanceAi.embed.agentEmptyState.title": "Create an agent",
-	"instanceAi.embed.agentEmptyState.description": "You assign tasks. Agent does the work",
+	"instanceAi.embed.agentEmptyState.description": "You assign tasks. The agent takes care of it.",
 	"instanceAi.askAiAssistant": "Ask n8n Assistant",
 	"instanceAi.canvasActionPopover.title": "Try new n8n Assistant",
 	"instanceAi.canvasActionPopover.body": "Building, questions, and debugging with AI now happen in the n8n Assistant.",
