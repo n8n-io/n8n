@@ -391,6 +391,15 @@ catalogs:
     '@rudderstack/rudder-sdk-node':
       specifier: 3.1.1
       version: 3.1.1
+    '@sigstore/bundle':
+      specifier: 5.0.1
+      version: 5.0.1
+    '@sigstore/protobuf-specs':
+      specifier: 0.5.2
+      version: 0.5.2
+    '@sigstore/verify':
+      specifier: 4.1.4
+      version: 4.1.4
     '@smithy/signature-v4':
       specifier: 5.7.2
       version: 5.7.2
@@ -5452,6 +5461,15 @@ importers:
       '@sentry/node':
         specifier: catalog:sentry
         version: 11.8.0(@babel/core@7.29.0(supports-color@8.1.1))(rollup@4.52.4)
+      '@sigstore/bundle':
+        specifier: 'catalog:'
+        version: 5.0.1
+      '@sigstore/protobuf-specs':
+        specifier: 'catalog:'
+        version: 0.5.2
+      '@sigstore/verify':
+        specifier: 'catalog:'
+        version: 4.1.4
       '@supabase/supabase-js':
         specifier: 'catalog:'
         version: 2.112.3(@opentelemetry/api@1.9.1)
@@ -16994,6 +17012,22 @@ packages:
 
   '@shikijs/vscode-textmate@10.1.0':
     resolution: {integrity: sha512-cVBuhDQjBZaNMTwBquYfPydrUP+E3hE6oYGasx8h6ZrODIM7/r+gxLDXdd66oszbrggZHEntdE6j+5gYIVyMWQ==}
+
+  '@sigstore/bundle@5.0.1':
+    resolution: {integrity: sha512-7q8DOObFzN+/eQrvL2O0cylDp95ssgBCAomQxSYfGAMO9+q4xceRbg0L3L0G2/8NyideoYCs7HuVxWKCdn/maQ==}
+    engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
+
+  '@sigstore/core@4.0.2':
+    resolution: {integrity: sha512-wf6WUZeztW4jUqCqFoofr9kcIKbDjhgIU1nddbb8H7Iwug36vOJkcvS5/6inmjjlLqgsHiHkfYh0ty0WQNBVTA==}
+    engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
+
+  '@sigstore/protobuf-specs@0.5.2':
+    resolution: {integrity: sha512-SQqvFMt4V78fdjcDdYX6HbiVSOR4QK3ZgwCa2KOsopAgPIHy1rU5UDUmzLl02r5oyyaYcYHR1hpwDRk/yUe+Mw==}
+    engines: {node: ^18.17.0 || >=20.5.0}
+
+  '@sigstore/verify@4.1.4':
+    resolution: {integrity: sha512-5QPG+E4Lakpqy2IBNTiz7Bf/rVtu8J/z6B6p6QGzjTVnDTwHECAAz/9s9p8DweX4iZ6tvNG3EeQETJZZco4M1A==}
+    engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
 
   '@simple-git/args-pathspec@1.0.4':
     resolution: {integrity: sha512-EtMX6XjRWSastG2SdkmSQByPtJ9dx/NIjnHbpQPCYt62j4RmSx5rgLTGpw0YCjF5h191gZOmBfheOT23cRSFdw==}
@@ -35338,6 +35372,20 @@ snapshots:
       '@types/hast': 3.0.5
 
   '@shikijs/vscode-textmate@10.1.0': {}
+
+  '@sigstore/bundle@5.0.1':
+    dependencies:
+      '@sigstore/protobuf-specs': 0.5.2
+
+  '@sigstore/core@4.0.2': {}
+
+  '@sigstore/protobuf-specs@0.5.2': {}
+
+  '@sigstore/verify@4.1.4':
+    dependencies:
+      '@sigstore/bundle': 5.0.1
+      '@sigstore/core': 4.0.2
+      '@sigstore/protobuf-specs': 0.5.2
 
   '@simple-git/args-pathspec@1.0.4': {}
 
