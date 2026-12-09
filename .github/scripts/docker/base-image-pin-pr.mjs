@@ -4,15 +4,17 @@
  *
  * The daily PR takes the ready candidates with auto-merge. The review PR takes
  * the ready candidates without auto-merge (see reviewReasons), so a person
- * reviews them. The Node PR takes the Node patch: all Node pins and
- * NODE_VERSION. The script updates the pins in docker/docker-bake.hcl and
- * writes the PR body.
+ * reviews them. The Node PR takes the Node update (a newer minor or patch): all
+ * Node pins and NODE_VERSION. The script updates the pins in
+ * docker/docker-bake.hcl and writes the PR body.
  *
  * Usage: node base-image-pin-pr.mjs --candidates <json> --group daily|review|node
  *   --body <file>
  * Writes changed=true|false, sources=<names>, title=<PR title>,
- * auto-merge=true|false and auto-merge-reason=<reasons> to $GITHUB_OUTPUT, and
- * the PR body to $GITHUB_STEP_SUMMARY, so a preview run shows the PR.
+ * auto-merge=true|false, auto-merge-reason=<reasons> and node-update=minor|patch
+ * (empty for the other PRs) to $GITHUB_OUTPUT, and the PR body to
+ * $GITHUB_STEP_SUMMARY, so a preview run shows the PR. The backport labels will
+ * read node-update.
  */
 
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
@@ -64,6 +66,13 @@ export function renderAutoMerge({ ready, reasons }) {
 	return `**Ready for auto-merge: no.** A person must review this PR before the merge.${why}`;
 }
 
+/** The kind of a Node update in the PR body. */
+const kindText = (kind) => (kind === 'minor' ? 'a newer minor' : 'a newer patch');
+
+/** The kind of the Node update of a PR, `minor` or `patch`, or empty for another PR. */
+export const nodeUpdateOf = (group, results) =>
+	group === 'node' && results.length > 0 ? results[0].nodePatch.kind : '';
+
 /** Sets NODE_VERSION from `from` to `to`. */
 export function updateNodeVersion(hcl, { from, to }) {
 	const line = (version) => `variable "NODE_VERSION" { default = "${version}" }`;
@@ -108,14 +117,14 @@ export function renderBody(results, { group, runUrl }) {
 	const lines = [];
 	const autoMerge = renderAutoMerge(autoMergeOf(results));
 	if (group === 'node') {
-		const { from, to, security } = results[0].nodePatch;
+		const { from, to, kind, security } = results[0].nodePatch;
 		lines.push(
-			`This PR updates Node from \`${from}\` to \`${to}\`: \`NODE_VERSION\` and all the Node pins below. The Alpine and the Debian images stay on the same Node, and CI reads \`NODE_VERSION\`.`,
+			`This PR updates Node from \`${from}\` to \`${to}\` (${kindText(kind)}): \`NODE_VERSION\` and all the Node pins below. The Alpine and the Debian images stay on the same Node, and CI reads \`NODE_VERSION\`.`,
 			'',
 		);
 		if (security)
 			lines.push(
-				`nodejs.org marks a patch up to \`${to}\` as a security release: see the [Node.js security releases](https://nodejs.org/en/blog/vulnerability).`,
+				`nodejs.org marks a release up to \`${to}\` as a security release: see the [Node.js security releases](https://nodejs.org/en/blog/vulnerability).`,
 				'',
 			);
 		lines.push(
@@ -212,7 +221,7 @@ function main() {
 		const title = results.length > 0 ? titleOf(values.group, results) : '';
 		appendFileSync(
 			process.env.GITHUB_OUTPUT,
-			`changed=${results.length > 0}\nsources=${sources}\ntitle=${title}\n${autoMergeOutput(autoMergeOf(results))}`,
+			`changed=${results.length > 0}\nsources=${sources}\ntitle=${title}\n${autoMergeOutput(autoMergeOf(results))}node-update=${nodeUpdateOf(values.group, results)}\n`,
 		);
 	}
 }
