@@ -1493,14 +1493,15 @@ describe('LogStreamingEventRelay', () => {
 
 			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
 				eventName: 'n8n.audit.service-account.updated',
-				payload: expect.objectContaining({
+				payload: {
 					userId: '123',
+					globalRole: 'global:owner',
 					serviceAccountId: 'sa-1',
 					serviceAccountName: 'Release bot',
 					changedFields: ['name', 'role'],
 					previousRole: 'global:member',
 					role: 'global:integration',
-				}),
+				},
 			});
 		});
 

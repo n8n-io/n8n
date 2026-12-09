@@ -4445,7 +4445,7 @@ describe('TelemetryEventRelay', () => {
 			});
 		});
 
-		it('should not track `user-deleted` for a service account', () => {
+		it('should send no telemetry on `user-deleted` for a service account', () => {
 			eventService.emit('user-deleted', {
 				user: { id: 'user123', role: { slug: GLOBAL_OWNER_ROLE.slug } },
 				publicApi: false,
@@ -4455,6 +4455,7 @@ describe('TelemetryEventRelay', () => {
 			});
 
 			expect(telemetry.track).not.toHaveBeenCalledWith('User deleted user', expect.anything());
+			expect(telemetry.identify).not.toHaveBeenCalledWith(expect.anything(), 'sa-1');
 		});
 
 		it('should track on `user-deleted` event', () => {
