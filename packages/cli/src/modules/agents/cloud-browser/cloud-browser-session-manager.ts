@@ -113,7 +113,9 @@ export class CloudBrowserSessionManager {
 
 	@OnShutdown()
 	async shutdown() {
-		await Promise.all([...this.sessions.keys()].map(async (id) => await this.release(id)));
+		// A thread with a lock can have a start in progress. Its release waits for that start.
+		const threadIds = new Set([...this.sessions.keys(), ...this.locks.keys()]);
+		await Promise.all([...threadIds].map(async (id) => await this.release(id)));
 	}
 
 	private async open(

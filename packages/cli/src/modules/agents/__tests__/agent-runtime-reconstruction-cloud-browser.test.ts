@@ -174,6 +174,10 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 			expect.arrayContaining(['browser_start_session', 'browser_navigate', 'browser_click']),
 		);
 		expect(builtAgent.nativeToolDeferral).toHaveBeenCalledWith(eagerStartTool);
+		// The model finds the other browser tools with a tool search.
+		expect(builtAgent.nativeToolDeferral).toHaveBeenCalledWith({
+			eagerToolNames: expect.not.arrayContaining(['browser_navigate']),
+		});
 	});
 
 	it('checks availability again when the run opens a session', async () => {

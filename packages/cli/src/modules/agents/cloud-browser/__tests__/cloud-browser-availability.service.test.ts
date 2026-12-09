@@ -1,3 +1,4 @@
+import type { Logger } from '@n8n/backend-common';
 import { mock } from 'vitest-mock-extended';
 
 import type { AiGatewayBrowserUseService } from '@/services/ai-gateway-browser-use.service';
@@ -27,8 +28,32 @@ describe('CloudBrowserAvailabilityService', async () => {
 				isCloudBrowserEnabled: undefined,
 			}),
 		);
-		return new CloudBrowserAvailabilityService(gateway, liveness, systemAgents);
+		systemAgents.register(
+			mock<SystemAgentProvider>({
+				agentId: 'failing-system-agent',
+				isCloudBrowserEnabled: async () => {
+					throw new Error('settings are not readable');
+				},
+			}),
+		);
+		return new CloudBrowserAvailabilityService(gateway, liveness, systemAgents, logger);
 	}
+
+	const logger = mock<Logger>();
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	it('is not available, and logs the error, when the hook of the system agent fails', async () => {
+		await expect(
+			setup().isAvailable({ rootAgentId: 'failing-system-agent', agentId: 'browser-agent' }),
+		).resolves.toBe(false);
+		expect(logger.warn).toHaveBeenCalledWith(
+			'Could not check if the cloud browser is on for an agent',
+			expect.objectContaining({ rootAgentId: 'failing-system-agent', agentId: 'browser-agent' }),
+		);
+	});
 
 	it('is available for an agent that its system agent turned the browser on for, on one process with the gateway browser on', async () => {
 		await expect(

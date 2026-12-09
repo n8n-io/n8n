@@ -341,4 +341,30 @@ describe('CloudBrowserSessionManager', () => {
 		expect(provider.releaseSession).toHaveBeenCalledWith(scope, 'sess-1');
 		expect(provider.releaseSession).toHaveBeenCalledWith(otherScope, 'sess-2');
 	});
+
+	it('releases on shutdown a session whose start is still in progress', async () => {
+		const { toolkit, connection } = fakeToolkit();
+		createBrowserTools.mockReturnValue(toolkit);
+		let finishCreate = () => {};
+		provider.createSession.mockImplementationOnce(
+			async () =>
+				await new Promise((resolve) => {
+					finishCreate = () =>
+						resolve({
+							session: { id: 'sess-1', regionId: 'us-east-1' },
+							connectUrl: 'wss://connect.test/sess-1?signingKey=secret',
+						});
+				}),
+		);
+		const starting = manager.start(scope);
+		await vi.advanceTimersByTimeAsync(0);
+
+		const shuttingDown = manager.shutdown();
+		finishCreate();
+		await Promise.all([starting, shuttingDown]);
+
+		expect(connection.disconnect).toHaveBeenCalledTimes(1);
+		expect(provider.releaseSession).toHaveBeenCalledWith(scope, 'sess-1');
+		expect(await toolkitOf('thread-1')).toBeUndefined();
+	});
 });
