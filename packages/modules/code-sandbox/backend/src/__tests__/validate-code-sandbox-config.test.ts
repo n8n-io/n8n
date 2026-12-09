@@ -49,6 +49,7 @@ describe('validateCodeSandboxConfig', () => {
 		'not a url',
 		'/data/code-runtime.tar.gz',
 		'http://mirror.example.com/code-runtime.tar.gz',
+		'file://fileserver/data/code-runtime.tar.gz',
 	])('rejects the JavaScript runtime volume URL "%s"', (jsRuntimeVolumeUrl) => {
 		const config = makeConfig({ ...validConfig, jsRuntimeVolumeUrl });
 

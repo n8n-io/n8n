@@ -1,13 +1,25 @@
 import type { CodeSandboxConfig } from '@n8n/config';
+import { fileURLToPath } from 'node:url';
 import { z } from 'zod/v4';
 
 import { InvalidCodeSandboxConfigError } from './errors/invalid-code-sandbox-config.error';
 
-const ARCHIVE_URL_PROTOCOLS = ['https:', 'file:'];
+/** A `file:` URL that names a path on this host. */
+function isLocalFileUrl(url: URL): boolean {
+	try {
+		fileURLToPath(url);
+		return true;
+	} catch {
+		return false;
+	}
+}
 
 /** An empty value means the release archive of this n8n version. */
 function isEmptyOrArchiveUrl(value: string): boolean {
-	return value === '' || ARCHIVE_URL_PROTOCOLS.includes(URL.parse(value)?.protocol ?? '');
+	const url = URL.parse(value);
+	return (
+		value === '' || url?.protocol === 'https:' || (url?.protocol === 'file:' && isLocalFileUrl(url))
+	);
 }
 
 /**
