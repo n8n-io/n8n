@@ -13,7 +13,8 @@ Go through Turbo. It builds this package's workspace dependencies first.
 ## Runtime volume
 
 A code sandbox gets its runtime from a shared volume of the sandbox service.
-The volume name is `code-runtime-n8n-js-<version>`.
+The volume name is `code-runtime-n8n-js-<version>`. In the name, the version is
+in lower case, and each `+` changes to `_`.
 
 When `N8N_CODE_SANDBOX_VOLUME_PUBLISHER_API_KEY` is set, a system task looks
 for the volume each minute. If the sandbox service has no volume with the name,
@@ -26,8 +27,10 @@ task, and another job must publish the volume.
 - The task does not replace a volume. To replace one, delete it on the sandbox
   service first.
 - The sandbox service must have the CPU architecture of the archive.
-- When the sandbox service refuses the archive, the task does not get the
-  archive of that URL again for one hour. A restart of n8n removes this wait.
+- When the sandbox service refuses the archive with a 4xx status, the task
+  does not get the archive of that URL again for one hour. A restart of n8n
+  removes this wait. This wait does not apply to a 429 status or to a
+  `publish_in_progress` answer. The next occurrence tries again.
 - A failed occurrence does not stop n8n. Code tasks fail until an occurrence
   publishes the volume.
 
