@@ -318,17 +318,20 @@ module registry loads a module. It does not give you access to its code.
 - **New module:** add the public entry first. Export types, constants, config
   classes, and the facade services that other code calls. Do not export
   entities or repositories.
-- **Reverse direction:** core code that a module needs must not call the module.
-  Define an interface and a proxy in core. The module registers on it at init
-  (for example `SkillUsageProxy`).
+- **Reverse direction:** when core or another module needs behavior from a
+  module it must not import, the caller owns the interface and a proxy. The
+  providing module registers its implementation on the proxy at init (for
+  example `ServiceAccountUsageProxy` in core, or `SkillUsageProxy` in
+  `modules/skills`).
 - **Shared code:** pure helpers and schemas that two modules use belong in a
   shared package (`@n8n/utils`, `n8n-workflow`, or a new package), not in one
   module.
 - **Frontend settings:** return them from the `settings()` method of the
   module. Do not import module config in core.
-- **Events:** declare the event type in the module and merge it into
-  `EventMap`. Do not add it to `relay.event-map.ts`. See
-  `modules/knowledge/knowledge-events.ts`.
+- **Events:** a module owns its event payload types and merges them into
+  `EventMap`. Do not define module event payloads in core event maps. If a
+  core relay handles the events, export the event map from the module public
+  entry so core imports only the type.
 - **Known exceptions:** these may import module files today.
   - Public API controllers in `packages/cli/src/public-api` call module
     services. Keep each import to the service or type that the endpoint needs.
