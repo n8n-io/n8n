@@ -17,6 +17,7 @@ import {
 	FolderRepository,
 	type Project,
 	ProjectRepository,
+	SettingsRepository,
 	SharedWorkflowRepository,
 	TagRepository,
 	type User,
@@ -331,6 +332,12 @@ it("previews against the project's environment, not the instance one", async () 
 		direction: 'promote',
 		settings: { schemaVersion: 1, baseBranchName: 'production', createBranchOnPromotion: false },
 	});
+	vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
+	onTestFinished(async () => {
+		vi.unstubAllEnvs();
+		await Container.get(SettingsRepository).delete({ key: 'promotions.projectEnvironments' });
+	});
+	await Container.get(PromotionSettingsService).update(owner, { projectEnvironments: true });
 	await Container.get(PromotionEnvironmentProjectRepository).linkProject(
 		linked.id,
 		projectPromote.id,

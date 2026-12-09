@@ -27,8 +27,7 @@ export interface CapabilityToken<T> {
 }
 
 /**
- * Structurally identical to `ModalOpeners` in `@n8n/stores`; declared here so a
- * module needs no `@n8n/stores` import.
+ * The modal-open actions the shell provides to modules.
  *
  * Method syntax keeps the parameters bivariant, so the shell can provide openers
  * typed with the narrower `ModalKey` union without a cast.

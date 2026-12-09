@@ -21,9 +21,7 @@ import {
 } from '@n8n/api-types';
 import { ModuleRegistry } from '@n8n/backend-common';
 import type { ExecutionLimitAssignmentService } from '@n8n/backend-module-execution-limits';
-import { loginIdOf } from '@n8n/backend-services';
 import { LICENSE_FEATURES } from '@n8n/constants';
-import type { AuthenticatedRequest } from '@n8n/db';
 import {
 	ApiDescription,
 	ApiErrorResponse,
@@ -45,10 +43,13 @@ import { Container } from '@n8n/di';
 import { ServiceUnavailableError } from '@n8n/errors';
 import type { Response } from 'express';
 
+import type { PublicApiRequest } from '@/public-api/public-api-client';
 import {
 	encodeNextCursor,
 	resolveOffsetPagination,
 } from '@/public-api/v1/shared/services/pagination.service';
+
+import { publicApiActor } from './execution-limit-write-actor';
 
 const tags = ['ExecutionLimits'];
 
@@ -97,7 +98,7 @@ export class ExecutionLimitsPublicController {
 	@GlobalScope('executionLimit:read')
 	@ApiSummary('Preview: Retrieve the instance execution limit')
 	@ApiDescription(
-		`${PREVIEW}Returns the instance execution limit, the period unit, and the default limit for new team projects. A fresh instance returns \`periodUnit: month\`, \`maxExecutions: null\`, and \`defaultProjectMaxExecutions: null\`.`,
+		`${PREVIEW}Returns the instance execution limit and the period unit. A fresh instance returns \`periodUnit: month\` and \`maxExecutions: null\`.`,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, InstanceExecutionLimitDto)
@@ -138,7 +139,7 @@ export class ExecutionLimitsPublicController {
 	@ApiResponse(200, ProjectExecutionUsageListDto)
 	@ApiErrorResponse(503)
 	async listProjectExecutionUsage(
-		_req: AuthenticatedRequest,
+		_req: PublicApiRequest,
 		_res: Response,
 		@Query query: ListProjectExecutionUsageQueryDto,
 	): Promise<ProjectExecutionUsageListDto> {
@@ -165,7 +166,7 @@ export class ExecutionLimitsPublicController {
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(503)
 	async getProjectExecutionUsage(
-		_req: AuthenticatedRequest,
+		_req: PublicApiRequest,
 		_res: Response,
 		@Param('projectId', projectIdParamSchema) projectId: string,
 	): Promise<ProjectExecutionUsageDto> {
@@ -178,13 +179,13 @@ export class ExecutionLimitsPublicController {
 	@GlobalScope('executionLimit:update')
 	@ApiSummary('Preview: Replace the instance execution limit')
 	@ApiDescription(
-		`${PREVIEW}Replaces the instance execution limit settings. All three fields are required, and a \`GET\` response is a valid \`PUT\` body. \`defaultProjectMaxExecutions\` cannot be above \`maxExecutions\`.`,
+		`${PREVIEW}Replaces the instance execution limit settings. Both fields are required, and a \`GET\` response is a valid \`PUT\` body.`,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, InstanceExecutionLimitDto)
 	@ApiErrorResponse(503)
 	async putInstanceExecutionLimit(
-		req: AuthenticatedRequest,
+		req: PublicApiRequest,
 		_res: Response,
 		@Body dto: PutInstanceExecutionLimitDto,
 	): Promise<InstanceExecutionLimitDto> {
@@ -192,10 +193,8 @@ export class ExecutionLimitsPublicController {
 			{
 				periodUnit: dto.periodUnit,
 				instanceMaxExecutions: dto.maxExecutions,
-				defaultProjectMaxExecutions: dto.defaultProjectMaxExecutions,
 			},
-			req.user.id,
-			loginIdOf(req.ctx),
+			publicApiActor(req),
 		);
 
 		return toInstanceExecutionLimit(saved);
@@ -215,7 +214,7 @@ export class ExecutionLimitsPublicController {
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(503)
 	async getProjectExecutionLimit(
-		_req: AuthenticatedRequest,
+		_req: PublicApiRequest,
 		_res: Response,
 		@Param('projectId', projectIdParamSchema) projectId: string,
 	): Promise<ProjectExecutionLimitDto> {
@@ -236,7 +235,7 @@ export class ExecutionLimitsPublicController {
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(503)
 	async putProjectExecutionLimit(
-		req: AuthenticatedRequest,
+		req: PublicApiRequest,
 		_res: Response,
 		@Param('projectId', projectIdParamSchema) projectId: string,
 		@Body dto: PutProjectExecutionLimitDto,
@@ -244,8 +243,7 @@ export class ExecutionLimitsPublicController {
 		const limit = await (await this.assignments()).setProjectLimit(
 			projectId,
 			dto,
-			req.user.id,
-			loginIdOf(req.ctx),
+			publicApiActor(req),
 		);
 
 		return toProjectExecutionLimit(limit);
@@ -265,15 +263,11 @@ export class ExecutionLimitsPublicController {
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(503)
 	async deleteProjectExecutionLimit(
-		req: AuthenticatedRequest,
+		req: PublicApiRequest,
 		_res: Response,
 		@Param('projectId', projectIdParamSchema) projectId: string,
 	): Promise<void> {
-		await (await this.assignments()).removeProjectLimits(
-			projectId,
-			req.user.id,
-			loginIdOf(req.ctx),
-		);
+		await (await this.assignments()).removeProjectLimits(projectId, publicApiActor(req));
 	}
 
 	@Get('/scopes/:scope')
@@ -289,7 +283,7 @@ export class ExecutionLimitsPublicController {
 	@ApiErrorResponse(400)
 	@ApiErrorResponse(503)
 	async getExecutionLimitScopePolicy(
-		_req: AuthenticatedRequest,
+		_req: PublicApiRequest,
 		_res: Response,
 		@Param('scope', executionLimitPolicyScopeParamSchema)
 		scope: ExecutionLimitPolicyAssignableScope,
@@ -303,14 +297,14 @@ export class ExecutionLimitsPublicController {
 	@GlobalScope('executionLimit:update')
 	@ApiSummary('Preview: Replace the execution limit policy of a scope')
 	@ApiDescription(
-		`${PREVIEW}Gives the scope a named policy, or removes its policy when \`policyId\` is \`null\`. Each new team project then gets the policy of the \`newProjects\` scope. Projects that exist keep their policy. Only the \`newProjects\` scope is supported. Another scope returns 400. An unknown policy returns 404. The policy of the project-specific limits of a project returns 400. A \`GET\` response is not a valid \`PUT\` body: send \`policyId\` only. The \`defaultProjectMaxExecutions\` of the instance execution limit is a different setting, and this route does not change it.`,
+		`${PREVIEW}Gives the scope a named policy, or removes its policy when \`policyId\` is \`null\`. Each new team project then gets the policy of the \`newProjects\` scope. Projects that exist keep their policy. Only the \`newProjects\` scope is supported. Another scope returns 400. An unknown policy returns 404. The policy of the project-specific limits of a project returns 400. A \`GET\` response is not a valid \`PUT\` body: send \`policyId\` only.`,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, ExecutionLimitScopePolicyDto)
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(503)
 	async putExecutionLimitScopePolicy(
-		req: AuthenticatedRequest,
+		req: PublicApiRequest,
 		_res: Response,
 		@Param('scope', executionLimitPolicyScopeParamSchema)
 		scope: ExecutionLimitPolicyAssignableScope,
@@ -318,12 +312,12 @@ export class ExecutionLimitsPublicController {
 	): Promise<ExecutionLimitScopePolicyDto> {
 		const assignments = await this.assignments();
 		if (dto.policyId === null) {
-			await assignments.unassignPolicyFromScope(scope, req.user.id, loginIdOf(req.ctx));
+			await assignments.unassignPolicyFromScope(scope, publicApiActor(req));
 			return toExecutionLimitScopePolicy(null);
 		}
 
 		return toExecutionLimitScopePolicy(
-			await assignments.assignPolicyToScope(dto.policyId, scope, req.user.id, loginIdOf(req.ctx)),
+			await assignments.assignPolicyToScope(dto.policyId, scope, publicApiActor(req)),
 		);
 	}
 }

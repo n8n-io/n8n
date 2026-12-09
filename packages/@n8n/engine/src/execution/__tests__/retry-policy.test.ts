@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { GraphNode, RetryRule } from '../../graph';
 import { decideFailure } from '../retry-policy';
-import type { StepRecord } from '../step-store';
+import type { GraphStepRecord } from '../step-store';
 
 const NOW = Date.parse('2026-12-09T10:00:00.000Z');
 
@@ -10,8 +10,9 @@ function node(retry?: RetryRule[]): GraphNode {
 	return { id: 'a', name: 'A', type: 'v1-node', retry };
 }
 
-function failedStep(overrides: Partial<StepRecord> = {}): StepRecord {
+function failedStep(overrides: Partial<GraphStepRecord> = {}): GraphStepRecord {
 	return {
+		kind: 'graph',
 		id: 'step-a',
 		executionId: 'exec-1',
 		nodeId: 'a',

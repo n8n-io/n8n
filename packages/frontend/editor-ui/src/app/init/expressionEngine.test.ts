@@ -1,8 +1,16 @@
 import { Expression } from 'n8n-workflow';
 import { initializeExpressionEngine } from '@/app/init/expressionEngine';
 
+const { expressionMock } = vi.hoisted(() => ({
+	expressionMock: {
+		initExpressionEngine: vi.fn(),
+		getActiveImplementation: vi.fn(() => 'legacy'),
+		setNativeEvaluation: vi.fn(),
+	},
+}));
+
 vi.mock('n8n-workflow', () => ({
-	Expression: { initExpressionEngine: vi.fn(), getActiveImplementation: vi.fn(() => 'legacy') },
+	Expression: expressionMock,
 }));
 
 vi.mock('@n8n/expression-runtime/runtime-bundle.iife.js?raw', () => ({
@@ -12,6 +20,7 @@ vi.mock('@n8n/expression-runtime/runtime-bundle.iife.js?raw', () => ({
 describe('initializeExpressionEngine', () => {
 	beforeEach(() => {
 		vi.mocked(Expression.initExpressionEngine).mockClear();
+		vi.mocked(Expression.setNativeEvaluation).mockClear();
 		vi.mocked(Expression.getActiveImplementation).mockReturnValue('legacy');
 	});
 
@@ -24,6 +33,7 @@ describe('initializeExpressionEngine', () => {
 				runtimeBundle: '/* runtime bundle */',
 				sharedCaller: true,
 				lazyAcquire: true,
+				nativeEvaluation: true,
 			}),
 		);
 	});
@@ -32,6 +42,7 @@ describe('initializeExpressionEngine', () => {
 		await initializeExpressionEngine('legacy');
 
 		expect(Expression.initExpressionEngine).not.toHaveBeenCalled();
+		expect(Expression.setNativeEvaluation).not.toHaveBeenCalled();
 	});
 
 	// initializeCore and the login hook both call this on an authenticated boot.
@@ -75,5 +86,28 @@ describe('initializeExpressionEngine', () => {
 		await initializeExpressionEngine(undefined);
 
 		expect(Expression.initExpressionEngine).not.toHaveBeenCalled();
+		expect(Expression.setNativeEvaluation).not.toHaveBeenCalled();
+	});
+
+	it('turns on native evaluation even when the runtime bundle import fails', async () => {
+		vi.resetModules();
+		vi.doMock('@n8n/expression-runtime/runtime-bundle.iife.js?raw', () => {
+			throw new Error('bundle failed to load');
+		});
+
+		try {
+			const { initializeExpressionEngine: freshInitialize } = await import(
+				'@/app/init/expressionEngine'
+			);
+			await expect(freshInitialize('quickjs')).rejects.toThrow();
+
+			expect(Expression.setNativeEvaluation).toHaveBeenCalledWith(true);
+			expect(Expression.initExpressionEngine).not.toHaveBeenCalled();
+		} finally {
+			vi.doMock('@n8n/expression-runtime/runtime-bundle.iife.js?raw', () => ({
+				default: '/* runtime bundle */',
+			}));
+			vi.resetModules();
+		}
 	});
 });

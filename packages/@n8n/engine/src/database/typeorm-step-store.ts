@@ -24,6 +24,7 @@ import {
 	type StepError,
 	type StepKey,
 	type StepKeyId,
+	type StepKind,
 	type StepSlots,
 	type StepOutputSources,
 	type StepStatus,
@@ -36,11 +37,13 @@ import {
 import {
 	StepNotFoundError,
 	type DueStep,
+	type GraphStepRecord,
 	type NewStepRecord,
 	type StaleQueuedStep,
 	type StaleRunningStep,
 	type StaleSettledStep,
 	type StepRecord,
+	type StepRecordBase,
 	type StepStore,
 	type StepSummary,
 } from '../execution/step-store';
@@ -69,11 +72,65 @@ type ClaimedStepRow = {
 	execution_id: string;
 	node_id: string;
 	iteration: number;
+	kind: StepKind;
+	declaring_step_id: string | null;
+	round: number | null;
+	position: number | null;
 	wait_declaration: WaitDeclaration | null;
 	resume_cause: ResumeCause | null;
 	attempt: number;
 };
 type DueStepRow = { id: string; execution_id: string };
+
+/** A step row as the table holds it; `toStepRecord` narrows it by `kind`. */
+type StepRow = StepRecordBase & {
+	kind: StepKind;
+	declaringStepId: string | null;
+	round: number | null;
+	position: number | null;
+};
+
+/**
+ * Maps a row to a `StepRecord`. Only the fields of `StepRecord` are copied, so
+ * a caller gets no column it does not need. The check constraint on the table
+ * guarantees the kind columns; the test here gives the type system the same.
+ */
+function toStepRecord(row: StepRow): StepRecord {
+	const fields: StepRecordBase = {
+		id: row.id,
+		executionId: row.executionId,
+		nodeId: row.nodeId,
+		iteration: row.iteration,
+		status: row.status,
+		outputs: row.outputs,
+		outputSources: row.outputSources,
+		waitDeclaration: row.waitDeclaration,
+		resumeCause: row.resumeCause,
+		attempt: row.attempt,
+		error: row.error,
+	};
+	if (row.kind === 'graph') {
+		return { ...fields, kind: 'graph' };
+	} else if (row.kind === 'spawned') {
+		const { kind, declaringStepId, round, position } = row;
+		if (declaringStepId === null || round === null || position === null) {
+			throw new UnexpectedError(
+				`step ${row.id} is a ${kind} step without a declaring step, round and position`,
+			);
+		}
+		return { ...fields, kind, declaringStepId, round, position };
+	} else {
+		throw new UnexpectedError(`step ${row.id} has an unknown kind: ${String(row.kind)}`);
+	}
+}
+
+function toGraphStepRecord(row: StepRow): GraphStepRecord {
+	const record = toStepRecord(row);
+	if (record.kind !== 'graph') {
+		throw new UnexpectedError(`step ${row.id} is a ${record.kind} step, not a graph step`);
+	}
+	return record;
+}
 
 /**
  * `(node_id, iteration) IN ((:n0, :i0), ...)` as a fragment + parameters, since
@@ -115,7 +172,7 @@ export class TypeOrmStepStore implements StepStore {
 		return null;
 	}
 
-	async createSteps(
+	async createGraphSteps(
 		executionId: string,
 		records: NewStepRecord[],
 	): Promise<Array<{ id: string } & StepKey>> {
@@ -132,7 +189,8 @@ export class TypeOrmStepStore implements StepStore {
 				'SELECT status FROM workflow_execution WHERE id = $1 FOR SHARE',
 				[executionId],
 			);
-			if (!execution || !isLiveExecutionStatus(execution.status)) return [];
+			// A missing execution falls through, so its foreign key rejects the insert.
+			if (execution && !isLiveExecutionStatus(execution.status)) return [];
 
 			// Ids are assigned here because the entity's insert hook only runs on class
 			// instances, and these are plain values. `stale_after` is computed after
@@ -141,6 +199,7 @@ export class TypeOrmStepStore implements StepStore {
 				...record,
 				executionId,
 				id: generateId(),
+				kind: 'graph' as const,
 				staleAfter: this.staleAfterFor(record.status),
 			}));
 
@@ -169,7 +228,7 @@ export class TypeOrmStepStore implements StepStore {
 		// TypeScript's instantiation depth on the recursive `outputs` column type.
 		const row = await this.repo.findOne({ where: { id } });
 		if (!row) throw new StepNotFoundError(id);
-		return row;
+		return toStepRecord(row);
 	}
 
 	async claimStep(id: string): Promise<StepRecord | null> {
@@ -205,6 +264,10 @@ export class TypeOrmStepStore implements StepStore {
 					'executionId',
 					'nodeId',
 					'iteration',
+					'kind',
+					'declaringStepId',
+					'round',
+					'position',
 					'waitDeclaration',
 					'resumeCause',
 					'attempt',
@@ -214,18 +277,22 @@ export class TypeOrmStepStore implements StepStore {
 			const [row] = result.raw as ClaimedStepRow[];
 			if (!row) return null;
 
-			return {
+			return toStepRecord({
 				id: row.id,
 				executionId: row.execution_id,
 				nodeId: row.node_id,
 				iteration: row.iteration,
+				kind: row.kind,
+				declaringStepId: row.declaring_step_id,
+				round: row.round,
+				position: row.position,
 				status: 'running',
 				outputs: null,
 				outputSources: null,
 				waitDeclaration: row.wait_declaration,
 				resumeCause: row.resume_cause,
 				attempt: row.attempt,
-			};
+			});
 		});
 	}
 
@@ -301,7 +368,7 @@ export class TypeOrmStepStore implements StepStore {
 		//
 		// Through the query builder, not `manager.query`: a raw UPDATE resolves to
 		// `[rows, rowCount]`, whereas `.execute()` puts the RETURNING rows in
-		// `result.raw` — as `claimStep` and `createSteps` also rely on.
+		// `result.raw` — as `claimStep` and `createGraphSteps` also rely on.
 		const result = await this.repo
 			.createQueryBuilder()
 			.update(WorkflowStepExecution)
@@ -559,22 +626,23 @@ export class TypeOrmStepStore implements StepStore {
 		return result.affected === 1;
 	}
 
-	async loadStepsByKeys(
+	async loadGraphStepsByKeys(
 		executionId: string,
 		keys: StepKey[],
-	): Promise<Record<StepKeyId, StepRecord>> {
+	): Promise<Record<StepKeyId, GraphStepRecord>> {
 		if (keys.length === 0) return {};
 
 		const { fragment, parameters } = stepKeyFilter(keys);
 		const rows = await this.repo
 			.createQueryBuilder('step')
 			.where('step.execution_id = :executionId', { executionId })
+			.andWhere("step.kind = 'graph'")
 			.andWhere(fragment, parameters)
 			.getMany();
-		return Object.fromEntries(rows.map((row) => [stepKeyId(row), row]));
+		return Object.fromEntries(rows.map((row) => [stepKeyId(row), toGraphStepRecord(row)]));
 	}
 
-	async loadStepSummariesByKeys(
+	async loadGraphStepSummariesByKeys(
 		executionId: string,
 		keys: StepKey[],
 	): Promise<Record<StepKeyId, StepSummary>> {
@@ -589,13 +657,14 @@ export class TypeOrmStepStore implements StepStore {
 			.addSelect('step.status', 'status')
 			.addSelect(FILLED_OUTPUT_SLOTS, 'filledOutputSlots')
 			.where('step.execution_id = :executionId', { executionId })
+			.andWhere("step.kind = 'graph'")
 			.andWhere(fragment, parameters)
 			.getRawMany();
 
 		return Object.fromEntries(rows.map((row) => [stepKeyId(row), row]));
 	}
 
-	async loadLatestStepSummaries(
+	async loadLatestGraphStepSummaries(
 		executionId: string,
 		nodeIds: string[],
 	): Promise<Record<string, StepSummary>> {
@@ -610,6 +679,7 @@ export class TypeOrmStepStore implements StepStore {
 			.addSelect('step.status', 'status')
 			.addSelect(FILLED_OUTPUT_SLOTS, 'filledOutputSlots')
 			.where('step.execution_id = :executionId', { executionId })
+			.andWhere("step.kind = 'graph'")
 			.andWhere('step.node_id IN (:...nodeIds)', { nodeIds })
 			.orderBy('step.node_id')
 			.addOrderBy('step.iteration', 'DESC')
@@ -618,40 +688,47 @@ export class TypeOrmStepStore implements StepStore {
 		return Object.fromEntries(rows.map((row) => [row.nodeId, row]));
 	}
 
-	async loadAllSteps(executionId: string): Promise<StepRecord[]> {
-		return await this.repo.find({
-			where: { executionId },
+	async loadAllGraphSteps(executionId: string): Promise<GraphStepRecord[]> {
+		const rows = await this.repo.find({
+			where: { executionId, kind: 'graph' },
 			order: { nodeId: 'ASC', iteration: 'ASC' },
 		});
+		return rows.map((row) => toGraphStepRecord(row));
 	}
 
-	async loadStepsByNodeIds(executionId: string, nodeIds: string[]): Promise<StepRecord[]> {
+	async loadGraphStepsByNodeIds(
+		executionId: string,
+		nodeIds: string[],
+	): Promise<GraphStepRecord[]> {
 		if (nodeIds.length === 0) return [];
-		return await this.repo.find({
-			where: { executionId, nodeId: In(nodeIds) },
+		const rows = await this.repo.find({
+			where: { executionId, kind: 'graph', nodeId: In(nodeIds) },
 			order: { nodeId: 'ASC', iteration: 'ASC' },
 		});
+		return rows.map((row) => toGraphStepRecord(row));
 	}
 
 	async loadWaitingSteps(executionId: string): Promise<StepRecord[]> {
-		return await this.repo.find({ where: { executionId, status: 'waiting' } });
+		const rows = await this.repo.find({ where: { executionId, status: 'waiting' } });
+		return rows.map((row) => toStepRecord(row));
 	}
 
-	async countFinishedSteps(executionId: string): Promise<number> {
+	async countFinishedGraphSteps(executionId: string): Promise<number> {
 		return await this.repo.count({
-			where: { executionId, status: In([...FINISHED_STEP_STATUSES]) },
+			where: { executionId, kind: 'graph', status: In([...FINISHED_STEP_STATUSES]) },
 		});
 	}
 
-	async loadFailedSteps(executionId: string): Promise<StepRecord[]> {
+	async loadFailedGraphSteps(executionId: string): Promise<GraphStepRecord[]> {
 		// `updated_at` stops changing when a step settles (later writes keep it, see
 		// `KEEP_UPDATED_AT`). Keep this order in sync with `toV1RunExecutionData` in
 		// @n8n/node-engine-compatibility: steps by creation, then a stable sort by
 		// `updatedAt`, so a tie keeps the creation order.
-		return await this.repo.find({
-			where: { executionId, status: 'failed' },
+		const rows = await this.repo.find({
+			where: { executionId, kind: 'graph', status: 'failed' },
 			order: { updatedAt: 'ASC', createdAt: 'ASC', nodeId: 'ASC', iteration: 'ASC' },
 		});
+		return rows.map((row) => toGraphStepRecord(row));
 	}
 }
 

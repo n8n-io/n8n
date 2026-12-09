@@ -224,6 +224,10 @@ can update the Agent. Confirm session deletion and return to the session list.
 Disable session actions until the current session loads. Disable export and
 delete while their request runs.
 
+Show `Fix with Assistant` below execution errors and expanded capability error
+callouts when the user can edit the Agent and Assistant setup is complete.
+Open the Agent builder with the session in the Assistant composer.
+
 ## Fix with Assistant
 
 In the standalone Agents UI, open or reuse the Assistant in the left panel.

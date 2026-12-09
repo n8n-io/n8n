@@ -61,10 +61,10 @@ function makeOrchestrationQueue(): WorkQueuePublisher<OrchestrationMessage> {
 	return fakeWorkQueuePublisher();
 }
 
-/** Only `createSteps` is exercised here; the rest belong to other handlers. */
-function makeStepStore(createSteps = vi.fn()): StepStore {
+/** Only `createGraphSteps` is exercised here; the rest belong to other handlers. */
+function makeStepStore(createGraphSteps = vi.fn()): StepStore {
 	return {
-		createSteps,
+		createGraphSteps,
 		loadStep: vi.fn(),
 		claimStep: vi.fn(),
 		completeStep: vi.fn(),
@@ -86,14 +86,14 @@ function makeStepStore(createSteps = vi.fn()): StepStore {
 		continueStep: vi.fn().mockResolvedValue(true),
 		cancelStep: vi.fn(),
 		cancelPendingSteps: vi.fn(),
-		loadStepsByKeys: vi.fn().mockResolvedValue({}),
-		loadStepSummariesByKeys: vi.fn().mockResolvedValue({}),
-		loadLatestStepSummaries: vi.fn().mockResolvedValue({}),
-		loadAllSteps: vi.fn().mockResolvedValue([]),
-		loadStepsByNodeIds: vi.fn().mockResolvedValue([]),
+		loadGraphStepsByKeys: vi.fn().mockResolvedValue({}),
+		loadGraphStepSummariesByKeys: vi.fn().mockResolvedValue({}),
+		loadLatestGraphStepSummaries: vi.fn().mockResolvedValue({}),
+		loadAllGraphSteps: vi.fn().mockResolvedValue([]),
+		loadGraphStepsByNodeIds: vi.fn().mockResolvedValue([]),
 		loadWaitingSteps: vi.fn().mockResolvedValue([]),
-		countFinishedSteps: vi.fn(),
-		loadFailedSteps: vi.fn().mockResolvedValue([]),
+		countFinishedGraphSteps: vi.fn(),
+		loadFailedGraphSteps: vi.fn().mockResolvedValue([]),
 	};
 }
 
@@ -128,8 +128,8 @@ describe('ExecutionStartHandler', () => {
 				.fn()
 				.mockResolvedValue(record(graph, { triggerOutputs: [[{ json: { webhook: 'data' } }]] })),
 		});
-		const createSteps = vi.fn().mockResolvedValue([{ id: 'step-trigger', nodeId: 'trigger' }]);
-		const stepStore = makeStepStore(createSteps);
+		const createGraphSteps = vi.fn().mockResolvedValue([{ id: 'step-trigger', nodeId: 'trigger' }]);
+		const stepStore = makeStepStore(createGraphSteps);
 		const queue = makeOrchestrationQueue();
 		const handler = makeHandler(executionStore, stepStore, queue);
 
@@ -139,7 +139,7 @@ describe('ExecutionStartHandler', () => {
 		// only the trigger's row — planning is the step:settled handler's job.
 		// Its payload rides along as output slots, read downstream like any
 		// other predecessor's outputs.
-		expect(createSteps).toHaveBeenCalledExactlyOnceWith('exec-1', [
+		expect(createGraphSteps).toHaveBeenCalledExactlyOnceWith('exec-1', [
 			{
 				nodeId: 'trigger',
 				iteration: 0,
@@ -166,13 +166,13 @@ describe('ExecutionStartHandler', () => {
 				}),
 			),
 		});
-		const createSteps = vi.fn().mockResolvedValue([{ id: 'step-trigger', nodeId: 'trigger' }]);
-		const stepStore = makeStepStore(createSteps);
+		const createGraphSteps = vi.fn().mockResolvedValue([{ id: 'step-trigger', nodeId: 'trigger' }]);
+		const stepStore = makeStepStore(createGraphSteps);
 		const handler = makeHandler(executionStore, stepStore, makeOrchestrationQueue());
 
 		await handler.handle({ type: 'execution:enqueued', executionId: 'exec-1' });
 
-		expect(createSteps).toHaveBeenCalledExactlyOnceWith('exec-1', [
+		expect(createGraphSteps).toHaveBeenCalledExactlyOnceWith('exec-1', [
 			{
 				nodeId: 'trigger',
 				iteration: 0,
@@ -192,13 +192,13 @@ describe('ExecutionStartHandler', () => {
 		const executionStore = makeExecutionStore({
 			loadExecution: vi.fn().mockResolvedValue(record(graph, { triggerOutputs: null })),
 		});
-		const createSteps = vi.fn().mockResolvedValue([{ id: 'step-trigger', nodeId: 'trigger' }]);
-		const stepStore = makeStepStore(createSteps);
+		const createGraphSteps = vi.fn().mockResolvedValue([{ id: 'step-trigger', nodeId: 'trigger' }]);
+		const stepStore = makeStepStore(createGraphSteps);
 		const handler = makeHandler(executionStore, stepStore, makeOrchestrationQueue());
 
 		await handler.handle({ type: 'execution:enqueued', executionId: 'exec-1' });
 
-		expect(createSteps).toHaveBeenCalledExactlyOnceWith('exec-1', [
+		expect(createGraphSteps).toHaveBeenCalledExactlyOnceWith('exec-1', [
 			{ nodeId: 'trigger', iteration: 0, status: 'completed', outputs: [] },
 		]);
 	});
@@ -214,7 +214,7 @@ describe('ExecutionStartHandler', () => {
 		await handler.handle({ type: 'execution:enqueued', executionId: 'exec-1' });
 
 		expect(executionStore.loadExecution).not.toHaveBeenCalled();
-		expect(stepStore.createSteps).not.toHaveBeenCalled();
+		expect(stepStore.createGraphSteps).not.toHaveBeenCalled();
 		expect(queue.publish).not.toHaveBeenCalled();
 	});
 
@@ -255,7 +255,7 @@ describe('ExecutionStartHandler', () => {
 		).rejects.toMatchObject({ name: 'UnexpectedError' });
 
 		expect(executionStore.finishExecution).not.toHaveBeenCalled();
-		expect(stepStore.createSteps).not.toHaveBeenCalled();
+		expect(stepStore.createGraphSteps).not.toHaveBeenCalled();
 		expect(queue.publish).not.toHaveBeenCalled();
 	});
 });

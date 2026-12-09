@@ -575,6 +575,40 @@ describe('workflow_execution table (integration)', () => {
 			const after = await repo.findOneOrFail({ where: { id } });
 			expect(after.updatedAt).toEqual(before.updatedAt);
 		});
+
+		/**
+		 * A migration locks `workflow_execution` and then the step table, in the
+		 * order of the cascade from a deleted execution. A refresh that locks the
+		 * two in the other order deadlocks with it, and Postgres aborts one of them.
+		 */
+		it('locks the execution table before the step table', async () => {
+			const repo = dataSource.getRepository(WorkflowExecution);
+			const id = await seed('running', ['completed', 'waiting']);
+			const migration = dataSource.createQueryRunner();
+			await migration.connect();
+			let refreshing: Promise<ExecutionWaitSummary | undefined> | undefined;
+			try {
+				await migration.startTransaction();
+				await migration.query('LOCK TABLE workflow_execution IN SHARE ROW EXCLUSIVE MODE');
+
+				refreshing = new TypeOrmExecutionStore(repo).refreshLiveStatus(id);
+				// The test awaits it below. A deadlock can end it before that.
+				refreshing.catch(() => {});
+				await waitUntilQueryBlocksOnLock('UPDATE workflow_execution e');
+
+				await migration.query('LOCK TABLE workflow_step_execution IN ACCESS EXCLUSIVE MODE');
+				await migration.commitTransaction();
+				await refreshing;
+			} finally {
+				// An open transaction keeps its locks, and the refresh would never settle.
+				if (migration.isTransactionActive) await migration.rollbackTransaction();
+				await migration.release();
+				await Promise.allSettled([refreshing]);
+			}
+
+			const row = await repo.findOneOrFail({ where: { id } });
+			expect(row.status).toBe('waiting');
+		});
 	});
 
 	it('TypeOrmExecutionStore.createExecution stores seeded outputs by node and pass, read back by key', async () => {
