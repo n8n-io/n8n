@@ -39,11 +39,41 @@ function packageDirectory(file: string): string | undefined {
 	return undefined;
 }
 
+/** Returns the value of a field of a package manifest, or undefined for an absent field. */
+function manifestValue(manifest: unknown, field: string): unknown {
+	return typeof manifest === 'object' && manifest !== null
+		? Reflect.get(manifest, field)
+		: undefined;
+}
+
 /** Returns the value of a text field of a package manifest. An absent field gives `UNKNOWN`. */
 function manifestField(manifest: unknown, field: string): string {
-	const value =
-		typeof manifest === 'object' && manifest !== null ? Reflect.get(manifest, field) : undefined;
+	const value = manifestValue(manifest, field);
 	return typeof value === 'string' ? value : 'UNKNOWN';
+}
+
+/** Returns a manifest field that is a text, or the text property of a manifest field that is an object. */
+function manifestFieldOrProperty(manifest: unknown, field: string, property: string): string {
+	const value = manifestValue(manifest, field);
+	return typeof value === 'string' ? value : manifestField(value, property);
+}
+
+/** Returns the statement that replaces the license text of a package without a license file. */
+function missingLicenseStatement(manifest: unknown): string {
+	return [
+		'The package has no license file.',
+		`Author: ${manifestFieldOrProperty(manifest, 'author', 'name')}`,
+		`Source: ${manifestFieldOrProperty(manifest, 'repository', 'url')}`,
+	].join('\n');
+}
+
+/** Returns the license texts of one npm package. A package without a license file gives one statement of that fact. */
+async function licenseTexts(directory: string, manifest: unknown): Promise<string[]> {
+	const licenseFiles = (await readdir(directory)).filter((file) => LICENSE_FILE.test(file)).sort();
+	const texts = await Promise.all(
+		licenseFiles.map(async (file) => await readFile(path.join(directory, file), 'utf8')),
+	);
+	return texts.length > 0 ? texts : [missingLicenseStatement(manifest)];
 }
 
 /** Returns the name, the version, the license identifier and the license texts of one npm package. */
@@ -51,10 +81,7 @@ async function licenseNotice(directory: string): Promise<string> {
 	const manifest: unknown = JSON.parse(
 		await readFile(path.join(directory, 'package.json'), 'utf8'),
 	);
-	const licenseFiles = (await readdir(directory)).filter((file) => LICENSE_FILE.test(file)).sort();
-	const texts = await Promise.all(
-		licenseFiles.map(async (file) => await readFile(path.join(directory, file), 'utf8')),
-	);
+	const texts = await licenseTexts(directory, manifest);
 	return [
 		`${manifestField(manifest, 'name')}@${manifestField(manifest, 'version')}`,
 		`License: ${manifestField(manifest, 'license')}`,
