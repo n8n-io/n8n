@@ -107,8 +107,9 @@ export class VariableRequirementsExtractor
  * fixed, so a `$vars` mention in it is not a reference.
  */
 function evaluatedParts(value: string, isSource: boolean): string[] {
-	if (isSource && !isExpression(value)) return [value];
 	const template = isExpression(value) ? value.slice(1) : value;
+	// Code parameters set `noDataExpression`, so the runtime drops a leading `=` and runs the rest.
+	if (isSource) return [template];
 	return ExpressionParser.splitExpression(template)
 		.filter((chunk) => chunk.type === 'code')
 		.map((chunk) => chunk.text);

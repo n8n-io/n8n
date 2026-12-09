@@ -91,6 +91,22 @@ describe('VariableRequirementsExtractor', () => {
 		expect(extractor.extract(workflow)).toHaveLength(2);
 	});
 
+	it('scans the whole source of a code node whose value starts with "="', () => {
+		const workflow = makeWorkflow({
+			id: 'wf-code-expr',
+			nodes: [
+				makeNode(
+					{ jsCode: '=return [{ json: { v: $vars.API_KEY } }];' },
+					{ type: 'n8n-nodes-base.code' },
+				),
+			],
+		});
+
+		expect(extractor.extract(workflow)).toEqual([
+			{ workflowId: 'wf-code-expr', variableName: 'API_KEY' },
+		]);
+	});
+
 	it('ignores the other parameters of a code node', () => {
 		const workflow = makeWorkflow({
 			nodes: [
