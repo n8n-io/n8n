@@ -497,7 +497,6 @@ function onDialogOpenUpdate(open: boolean) {
 									:items="column.typeOptions"
 									size="large"
 									:disabled="!column.included || column.typeOptions.length === 1"
-									:class="$style.columnTypeSelect"
 									:data-test-id="`column-type-${index}`"
 									@update:model-value="onCsvColumnTypeChange(column, $event)"
 								/>
@@ -637,11 +636,6 @@ function onDialogOpenUpdate(open: boolean) {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--4xs);
-}
-
-.columnTypeSelect {
-	width: 100%;
-	min-width: 0;
 }
 
 .columnTypeWrapper {
