@@ -9212,11 +9212,14 @@ describe('AgentBuilderView — full-width AI panel', () => {
 	});
 
 	it('should not animate the dock width while the user resizes the preview dock', async () => {
+		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
 		const wrapper = await renderView();
+		expect(wrapper.getComponent({ name: 'AgentTestDock' }).props('isOpen')).toBe(true);
 		const resizer = wrapper
 			.findAllComponents({ name: 'ResizeWrapper' })
 			.find((candidate) => candidate.findComponent({ name: 'AgentTestDock' }).exists());
 		if (!resizer) throw new Error('Preview dock resizer not found');
+		expect(resizer.props('isResizingEnabled')).toBe(true);
 
 		resizer.vm.$emit('resizestart');
 		await nextTick();
