@@ -7,7 +7,7 @@ import type {
 	NewLeaseSession,
 	TransactionRunner,
 } from '@n8n/db';
-import { UnexpectedError } from '@n8n/errors';
+import { OperationalError, UnexpectedError } from '@n8n/errors';
 import { InvalidLeaseKindOptionsError } from '@n8n/leases';
 import type { LeaseKindOptions, LeaseSource } from '@n8n/leases';
 import { mock } from 'vitest-mock-extended';
@@ -177,6 +177,14 @@ describe('DatabaseLeaseProvider', () => {
 
 		expect(sessions.insertSession).not.toHaveBeenCalled();
 		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it('rejects a sync of a kind that registers after stop with an operational error', async () => {
+		await provider.stop();
+		provider.registerSource('test-kind', mock<LeaseSource>());
+		await provider.registerHolder('test-kind', options, hold);
+
+		await expect(provider.sync('test-kind', ['a'])).rejects.toThrow(OperationalError);
 	});
 
 	it('syncs the keys of a registered kind with the source registered for it', async () => {

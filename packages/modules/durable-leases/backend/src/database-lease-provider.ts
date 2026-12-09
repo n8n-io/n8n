@@ -6,7 +6,7 @@ import type {
 	LeaseSessionRepository,
 	TransactionRunner,
 } from '@n8n/db';
-import { UnexpectedError } from '@n8n/errors';
+import { OperationalError, UnexpectedError } from '@n8n/errors';
 import { InvalidLeaseKindOptionsError } from '@n8n/leases';
 import type { Lease, LeaseKindOptions, LeaseProvider, LeaseSource, LeaseStatus } from '@n8n/leases';
 
@@ -129,6 +129,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 	}
 
 	async sync(kind: string, scope?: readonly string[]): Promise<void> {
+		if (this.stopped) throw new OperationalError(`Lease sync of kind "${kind}" has stopped`);
 		const sync = this.syncs.get(kind);
 		if (!sync) throw new UnexpectedError(`Lease kind "${kind}" has no sync`);
 		if (scope === undefined) {
