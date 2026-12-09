@@ -62,7 +62,7 @@ const isFrameless = computed(() => injectedFrameless?.value === true);
 }
 
 .frameless {
-	--agent-panel-padding-inline: 0px;
+	--agent-panel-padding-inline: 0;
 	padding: 0;
 	background-color: transparent;
 	border: none;
