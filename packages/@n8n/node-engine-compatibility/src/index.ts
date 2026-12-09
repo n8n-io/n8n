@@ -17,6 +17,7 @@ export type {
 	StepData,
 	StepDataLoader,
 	SubNode,
+	SubNodeRunJournalEntry,
 	SubWorkflowResolveRequest,
 	SubWorkflowResolveResult,
 	SubWorkflowResolver,
