@@ -4,15 +4,19 @@ import type { ModelMessage } from 'ai';
 
 import { isLlmMessage } from '../../sdk/message';
 import type { AgentDbMessage } from '../../types/sdk/message';
+import { PROVIDER_QUIRKS } from './provider-quirks';
 
-/**
- * The keys that replay a signed or encrypted reasoning block, per provider
- * namespace (see `PROVIDER_QUIRKS[provider].reasoningReplayKeys`).
- */
-const REPLAY_KEYS: Record<string, { all: string[]; marker: string[] }> = {
-	openai: { all: ['itemId', 'reasoningEncryptedContent'], marker: ['reasoningEncryptedContent'] },
-	anthropic: { all: ['signature', 'redactedData'], marker: ['signature', 'redactedData'] },
-};
+/** The replay keys of every provider that declares some, read from `PROVIDER_QUIRKS`. */
+function replayKeysByProvider(): Array<[string, string[]]> {
+	return Object.entries(PROVIDER_QUIRKS).flatMap(([provider, quirks]) =>
+		quirks?.reasoningReplayKeys
+			? [[provider, quirks.reasoningReplayKeys] as [string, string[]]]
+			: [],
+	);
+}
+
+/** An item id alone carries no encrypted content, so it does not mark a block as rejectable. */
+const ID_ONLY_KEYS = ['itemId'];
 
 /** Anthropic's 400 for a signed thinking block that does not match the request it is replayed in. */
 const ANTHROPIC_SIGNATURE_REJECTED =
@@ -41,10 +45,17 @@ export function isEncryptedReasoningRejected(error: unknown): boolean {
 		);
 }
 
-function hasEncryptedReasoning(options: Record<string, unknown> | undefined): boolean {
-	return Object.entries(REPLAY_KEYS).some(([provider, { marker }]) => {
+function hasEncryptedReasoning(
+	options: Record<string, unknown> | undefined,
+	onlyProvider?: string,
+): boolean {
+	return replayKeysByProvider().some(([provider, keys]) => {
+		if (onlyProvider !== undefined && provider !== onlyProvider) return false;
 		const namespace = options?.[provider];
-		return isRecord(namespace) && marker.some((key) => typeof namespace[key] === 'string');
+		return (
+			isRecord(namespace) &&
+			keys.some((key) => !ID_ONLY_KEYS.includes(key) && typeof namespace[key] === 'string')
+		);
 	});
 }
 
@@ -53,11 +64,11 @@ function withoutReplayKeys<T extends Record<string, unknown>>(
 ): T | undefined {
 	if (!options) return options;
 	const result: Record<string, unknown> = { ...options };
-	for (const [provider, { all }] of Object.entries(REPLAY_KEYS)) {
+	for (const [provider, keys] of replayKeysByProvider()) {
 		const namespace = options[provider];
 		if (!isRecord(namespace)) continue;
 		result[provider] = Object.fromEntries(
-			Object.entries(namespace).filter(([key]) => !all.includes(key)),
+			Object.entries(namespace).filter(([key]) => !keys.includes(key)),
 		);
 	}
 	return result as T;
@@ -91,14 +102,6 @@ export function stripEncryptedReasoning(messages: readonly AgentDbMessage[]): Ag
 	});
 }
 
-function hasAnthropicSignature(options: Record<string, unknown> | undefined): boolean {
-	const anthropic = options?.anthropic;
-	return (
-		isRecord(anthropic) &&
-		(typeof anthropic.signature === 'string' || typeof anthropic.redactedData === 'string')
-	);
-}
-
 /**
  * Drop Anthropic signed thinking from the assistant messages before `endIndex`.
  * Anthropic binds a signature to the content before it, so once memory masking
@@ -112,7 +115,8 @@ export function withoutSignedReasoningBefore(
 		if (index >= endIndex || message.role !== 'assistant' || typeof message.content === 'string')
 			return [message];
 		const content = message.content.filter(
-			(part) => part.type !== 'reasoning' || !hasAnthropicSignature(part.providerOptions),
+			(part) =>
+				part.type !== 'reasoning' || !hasEncryptedReasoning(part.providerOptions, 'anthropic'),
 		);
 		if (content.length === message.content.length) return [message];
 		return content.length > 0 ? [{ ...message, content }] : [];

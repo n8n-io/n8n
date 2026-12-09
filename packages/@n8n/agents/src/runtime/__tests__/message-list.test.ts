@@ -668,6 +668,31 @@ describe('AgentMessageList — observation masking', () => {
 		expect(masked).toContain('sig-m4');
 	});
 
+	it('drops every signature when the masked window holds no user message', () => {
+		const list = new AgentMessageList();
+		list.addHistory([
+			dbMsgWithId('m1', 'observed question', at(1)),
+			{
+				id: 'm2',
+				createdAt: at(2),
+				role: 'assistant',
+				content: [
+					{
+						type: 'reasoning',
+						text: 'thinking',
+						providerMetadata: { anthropic: { signature: 'sig-m2' } },
+					},
+					{ type: 'text', text: 'unobserved answer' },
+				],
+			},
+		]);
+		list.maskObservedMessages({ lastObservedAt: at(1), lastObservedMessageId: 'm1' });
+
+		const { messages } = list.forLlm('base', undefined, undefined, true, 'anthropic');
+		expect(JSON.stringify(messages)).toContain('unobserved answer');
+		expect(JSON.stringify(messages)).not.toContain('sig-m2');
+	});
+
 	it('refreshes history and preserves the resumed tool context through an observation mask and checkpoint', () => {
 		const list = new AgentMessageList();
 		list.addHistory([dbMsgWithId('deleted', 'Deleted input', at(1))]);

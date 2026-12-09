@@ -406,10 +406,12 @@ export class AgentMessageList {
 		if (this.observationMaskBoundary) {
 			// Anthropic binds signed thinking to the content before it. Masking
 			// removed that content, so earlier turns cannot replay their signatures.
-			// The current turn (after the last user message) keeps its own.
+			// The current turn (after the last user message) keeps its own. Without
+			// a user message the whole window is history, whose prefix is gone.
+			const lastUserIndex = messages.map((message) => message.role).lastIndexOf('user');
 			messages = withoutSignedReasoningBefore(
 				messages,
-				messages.map((message) => message.role).lastIndexOf('user'),
+				lastUserIndex === -1 ? messages.length : lastUserIndex,
 			);
 		}
 		// A masked window may be empty or start mid-exchange; anchor it with a
