@@ -72,6 +72,26 @@ class AlwaysFails implements INodeType {
 	}
 }
 
+/** Puts the execution to wait, then throws, so a wait is pending when the node fails. */
+class WaitsThenFails implements INodeType {
+	description = {
+		displayName: 'Waits Then Fails',
+		name: 'waitsThenFails',
+		group: ['transform'],
+		version: 1,
+		description: 'Waits, then throws',
+		defaults: { name: 'Waits Then Fails' },
+		inputs: [NodeConnectionTypes.Main],
+		outputs: [NodeConnectionTypes.Main],
+		properties: [],
+	} as unknown as INodeType['description'];
+
+	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
+		await this.putExecutionToWait(new Date('2099-01-01T00:00:00.000Z'));
+		throw new Error('boom after the wait');
+	}
+}
+
 class FailsWithDescription implements INodeType {
 	description = {
 		displayName: 'Fails With Description',
@@ -554,6 +574,7 @@ const registry = new Map<string, INodeType>([
 	['test.echoParam', new EchoParam()],
 	['test.linksToInput', new LinksToInput()],
 	['test.alwaysFails', new AlwaysFails()],
+	['test.waitsThenFails', new WaitsThenFails()],
 	['test.failsWithDescription', new FailsWithDescription()],
 	['test.noExecute', new NoExecute()],
 	['test.newStyleEcho', new NewStyleEcho() as unknown as INodeType],

@@ -202,11 +202,12 @@ export class V1StepExecutor implements IStepExecutor {
 						countMainOutputs(workflow, node, nodeType),
 					)
 				: run.outputs;
-			const result = toStepResult(context, relinkOutputItems(outputs, links));
-			if (run.failure === undefined) return result;
+			const relinked = relinkOutputItems(outputs, links);
+			if (run.failure === undefined) return toStepResult(context, relinked);
 			// The node's retry rules decide if the execution goes on past the
-			// failure. If it does, the step emits these outputs.
-			throw attachContinueOutputs(run.failure, result.outputs ?? []);
+			// failure. If it does, the step emits these outputs, and not a wait
+			// that the node declared before it failed.
+			throw attachContinueOutputs(run.failure, toStepOutputs(relinked));
 		});
 	}
 

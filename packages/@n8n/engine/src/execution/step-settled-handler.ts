@@ -171,6 +171,13 @@ export class StepSettledHandler {
 			});
 			if (scheduled) {
 				this.onRetryScheduled();
+				// A parallel branch can have moved the execution to `waiting`. A
+				// retry wait can run, so the execution is `running` again.
+				await refreshLiveStatusAndAnnounceWait(
+					this.executionStore,
+					this.lifecycleEventPublisherFactory,
+					execution,
+				);
 				return undefined;
 			}
 			if (await this.otherHandlerDecided(step)) return undefined;

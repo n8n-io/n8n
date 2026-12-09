@@ -40,7 +40,6 @@ import { EXECUTE_WORKFLOW_TYPE } from '../constants';
 import type { SubWorkflowResolver, V1StepExecutorDeps } from '../types';
 import { V1StepExecutor } from '../v1-step-executor';
 
-/** Items as a node sees and passes them on: each linked to its position in the input. */
 /** The error that a step execution fails with. */
 async function failureOf(execution: Promise<unknown>): Promise<unknown> {
 	return await execution.then(
@@ -51,6 +50,7 @@ async function failureOf(execution: Promise<unknown>): Promise<unknown> {
 	);
 }
 
+/** Items as a node sees and passes them on: each linked to its position in the input. */
 function linked(slots: StepSlots): StepSlots {
 	return slots.map((items) =>
 		Array.isArray(items)
@@ -1056,6 +1056,25 @@ describe('V1StepExecutor', () => {
 				await expect(execution).rejects.toBeInstanceOf(UserError);
 			},
 		);
+	});
+
+	it('passes the input through, and declares no wait, when the node waits and then throws', async () => {
+		const workflow = v1Workflow(
+			[
+				{ id: 't', name: 'Manual', type: 'n8n-nodes-base.manualTrigger' },
+				{ id: 'n', name: 'Fails', type: 'test.waitsThenFails' },
+			],
+			manualTriggerTo('Fails'),
+		);
+		(workflow.nodes[1] as { continueOnFail?: boolean }).continueOnFail = true;
+		const graph = converter.convert(workflow);
+
+		const error = await failureOf(
+			testStepExecutor(graph).execute(stepRequest(graph, 'n', items({ keep: 'me' }))),
+		);
+
+		expect(error).toMatchObject({ message: 'boom after the wait' });
+		expect(continueOutputsOf(error)).toEqual([[{ json: { keep: 'me' }, pairedItem: { item: 0 } }]]);
 	});
 
 	it('honors onError=continueRegularOutput as passthrough', async () => {

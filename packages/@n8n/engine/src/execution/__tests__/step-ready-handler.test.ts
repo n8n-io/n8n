@@ -2288,7 +2288,11 @@ describe('StepReadyHandler retries', () => {
 		expect(stepStore.failStep).toHaveBeenCalledWith(
 			'step-a',
 			1,
-			expect.objectContaining({ message: expect.stringContaining('retry wait') as string }),
+			expect.objectContaining({
+				message: expect.stringContaining('retry wait') as string,
+				// Another run declares the same wait, so no retry rule applies.
+				origin: 'engine',
+			}),
 		);
 	});
 

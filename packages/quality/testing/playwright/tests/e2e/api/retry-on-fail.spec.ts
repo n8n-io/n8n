@@ -10,6 +10,8 @@ import type { ApiHelpers } from '../../../services/api-helper';
 const TRIGGER_NAME = 'When clicking ‘Execute workflow’';
 const SUBJECT_NAME = 'Subject';
 const WAIT_BETWEEN_TRIES_MS = 1000;
+/** The shortest wait. Both engines read 0 as "not set", and wait 1000 ms. */
+const SHORTEST_WAIT_MS = 1;
 
 type Run = {
 	executionStatus?: string;
@@ -142,7 +144,11 @@ test.describe(
 
 			const { execution, runs, error } = await runAndRead(
 				api,
-				flakyRequestWorkflow(path, { retryOnFail: true, maxTries: 2, waitBetweenTries: 0 }),
+				flakyRequestWorkflow(path, {
+					retryOnFail: true,
+					maxTries: 2,
+					waitBetweenTries: SHORTEST_WAIT_MS,
+				}),
 			);
 
 			expect(execution.status).toBe('error');
@@ -160,7 +166,7 @@ test.describe(
 				alwaysThrowsWorkflow({
 					retryOnFail: true,
 					maxTries: 2,
-					waitBetweenTries: 0,
+					waitBetweenTries: SHORTEST_WAIT_MS,
 					onError: 'continueRegularOutput',
 				}),
 			);

@@ -1371,6 +1371,8 @@ describe('StepSettledHandler retries', () => {
 		expect(Date.parse(resumeAt) - before).toBeGreaterThanOrEqual(2_000);
 		expect(Date.parse(resumeAt) - before).toBeLessThan(3_000);
 		expect(onRetryScheduled).toHaveBeenCalledOnce();
+		// The retry wait can run, so a waiting execution is running again.
+		expect(executionStore.refreshLiveStatus).toHaveBeenCalledExactlyOnceWith('exec-1');
 		expect(executionStore.finishExecution).not.toHaveBeenCalled();
 		expect(stepStore.cancelPendingSteps).not.toHaveBeenCalled();
 		expect(lifecycleEventPublisher.publish).not.toHaveBeenCalled();

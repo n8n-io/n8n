@@ -534,7 +534,7 @@ describe('workflow_execution table (integration)', () => {
 			expect((await repo.findOneOrFail({ where: { id } })).status).toBe('running');
 		});
 
-		it('reports a wait without the deadline of a retry next to it', async () => {
+		it('runs again when a retry wait sits next to a waiting step', async () => {
 			const repo = dataSource.getRepository(WorkflowExecution);
 			const id = await seed('waiting', [
 				{ resumeBinding: 'step' },
