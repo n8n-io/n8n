@@ -362,8 +362,8 @@ catalogs:
       specifier: ^0.6.0
       version: 0.6.0
     '@n8n/ai-gym':
-      specifier: 0.2.0
-      version: 0.2.0
+      specifier: 0.11.5
+      version: 0.11.5
     '@n8n/sandbox-client':
       specifier: 1.5.0
       version: 1.5.0
@@ -5215,7 +5215,7 @@ importers:
         version: link:../@n8n/agents
       '@n8n/ai-gym':
         specifier: 'catalog:'
-        version: 0.2.0
+        version: 0.11.5
       '@n8n/ai-node-sdk':
         specifier: workspace:*
         version: link:../@n8n/ai-node-sdk
@@ -14473,56 +14473,56 @@ packages:
     resolution: {integrity: sha512-qmDvJIjcNsZ6tXWy2G9yuCgMPTTn35GMA3dPpSLm7QJVpbQzYdw0ALy1bKoivXnEM3U93/OrK+/M719b+fg84Q==}
     engines: {node: '>=18'}
 
-  '@n8n/ai-gym-darwin-arm64@0.2.0':
-    resolution: {integrity: sha512-exXLI2NxbVfDVYJfzv2rGi/GxhPGd47XMeEOxyrNJc6bV8lCO0BJ8JL3cdtDzeXsdpbIPTDrKdaT27Zno4IW9w==}
+  '@n8n/ai-gym-darwin-arm64@0.11.5':
+    resolution: {integrity: sha512-eApEbi2g6V8wxcHXwrtolMIjQg7UxN8dnUcBoqqY1d173dKYHSyM/db9fMwgMyD/L6Yn6YYhZFCH4XVT/A+GNw==}
     engines: {node: '>=20.0.0'}
     cpu: [arm64]
     os: [darwin]
 
-  '@n8n/ai-gym-darwin-x64@0.2.0':
-    resolution: {integrity: sha512-i5g5NhRr3OiYNSkRllOLGRVybAW/9eb3RAleIDH0mO9HKb4/4r4QM8twp9joAAjd9RifkcBKDU5JFKtqFUgqWg==}
+  '@n8n/ai-gym-darwin-x64@0.11.5':
+    resolution: {integrity: sha512-1PZqHkFHTG9J/2ODVybWCYu1KIEUAlXffA9VM/UJmTzP+BxiZtc1ebIS95zaHRg4hi1XxYEziSCZjUqvML92EA==}
     engines: {node: '>=20.0.0'}
     cpu: [x64]
     os: [darwin]
 
-  '@n8n/ai-gym-freebsd-arm64@0.2.0':
-    resolution: {integrity: sha512-KaiZHlCHFBQ+aSwAcx04PixkNBeCh6H1LwAcEzmN0raaJS8DPlRM+tJbRx1uAec1fwBs09ypZUsW3TzI2CdmWw==}
+  '@n8n/ai-gym-freebsd-arm64@0.11.5':
+    resolution: {integrity: sha512-NJaTH++QvencPdH58bVr+Fqzur3LpUpzNnWXwvAU8duSlCADR1Ca6X/6FkfE//DKeAxrr74LXD1oTtY2jFddYA==}
     engines: {node: '>=20.0.0'}
     cpu: [arm64]
     os: [freebsd]
 
-  '@n8n/ai-gym-freebsd-x64@0.2.0':
-    resolution: {integrity: sha512-orO6PFuZZR+Pwe7DvZFGE+6mEQzeXcDJTPGZa7jfeHtI4gdpygCYgO0u/dvn2VuNeh2K6PI1kV+Hos4rxN77iA==}
+  '@n8n/ai-gym-freebsd-x64@0.11.5':
+    resolution: {integrity: sha512-68aDBxuLhPaYxtolANsa9I2yUY06eykETs4b8szh3sgCUzkMJ7cS5J7wLSX5yUL6AHYDJa6u5nOJY25eN3o8nA==}
     engines: {node: '>=20.0.0'}
     cpu: [x64]
     os: [freebsd]
 
-  '@n8n/ai-gym-linux-arm64@0.2.0':
-    resolution: {integrity: sha512-JMfo1AVksFUfZq2rZa7OXuY+aEeky6RrHBVO4yjgNR/egEA5YSw7v/5Gj8yJPOJgYZXfWSmuGmRikdETkdB/5A==}
+  '@n8n/ai-gym-linux-arm64@0.11.5':
+    resolution: {integrity: sha512-sMu/FgWUZ7xsMKOJi0euxl4FEGR6s4H2D23/BX0Ok4h15fDMiea26r6+IPF5okeI4XtQobDn6TgAq+VFGtw3eQ==}
     engines: {node: '>=20.0.0'}
     cpu: [arm64]
     os: [linux]
 
-  '@n8n/ai-gym-linux-x64@0.2.0':
-    resolution: {integrity: sha512-r7RTBPs26DuahkvA9WQBROm0YCcpSPp+Xehk5MTXFwX+PYXE8UrX9FvkfDBjU7ebCkBRKg0ZRTk9lT2SQ5/RRA==}
+  '@n8n/ai-gym-linux-x64@0.11.5':
+    resolution: {integrity: sha512-Uvf8KllgfFvtoQ4A496g1tedlRGXGpPPC4dgRa6CFOmgNWkupMWR9qBlaor2cf2LcqGh8JEwkwtRXKcgkE5m7Q==}
     engines: {node: '>=20.0.0'}
     cpu: [x64]
     os: [linux]
 
-  '@n8n/ai-gym-win32-arm64@0.2.0':
-    resolution: {integrity: sha512-7V2A2BUiBU+ENkh4tSQApp7gmV/AhlqN04WDYK/7PyfctGVPC0UepMayExUAkcBwgodMnYBfHlp9LVJrh0vB3w==}
+  '@n8n/ai-gym-win32-arm64@0.11.5':
+    resolution: {integrity: sha512-j1Nt0GB9tK6iroc8FJCv5agwM90wTi6I9EDI7ehLQ9Vz0/AFzCdh8jzzXP4pSQSRk/VUrc4IVV5bVPZe8voOfA==}
     engines: {node: '>=20.0.0'}
     cpu: [arm64]
     os: [win32]
 
-  '@n8n/ai-gym-win32-x64@0.2.0':
-    resolution: {integrity: sha512-MnUAygSJg1y/jzk1OLgW/aWqqOwhPSgnfMWPET+FNAnxJBcINtDyOJXlvJZ6GgKle2uvRiYCr1cy50zyRlR6Mg==}
+  '@n8n/ai-gym-win32-x64@0.11.5':
+    resolution: {integrity: sha512-uAZKSrpOsJy1axQ7w7ruvipCvZUBedQGCnfh6OuQrkPv10MJ9ubQTEvPBzfVWDSaT9dcQXVnZjVIlUYGhqEXOQ==}
     engines: {node: '>=20.0.0'}
     cpu: [x64]
     os: [win32]
 
-  '@n8n/ai-gym@0.2.0':
-    resolution: {integrity: sha512-PkbmNa3TXa6zuco+8BdH7IBBH6YOB2mA+Ps++DTJSCt8BS0ExLrEHkdqIEALzDyb98/4VlUOcE8QhtMsMLR1DA==}
+  '@n8n/ai-gym@0.11.5':
+    resolution: {integrity: sha512-x3WBCfBgC6XqiJE2Q5G2q93amU1nkuTVJ6ig5J3AykMeFSVcByw8081eiXVVviuFzn2JFdqCoNoPjGgQF2MVtA==}
     engines: {node: '>=20.0.0'}
     cpu: [x64, arm64]
     os: [darwin, linux, win32, freebsd]
@@ -18969,6 +18969,7 @@ packages:
 
   '@vue-flow/core@1.48.0':
     resolution: {integrity: sha512-keW9HGaEZEe4SKYtrzp5E+qSGJ5/z+9i2yRDtCr3o72IUnS0Ns1qQNsIbGGz0ygpKzg6LdtbVLWeYAvl3dzLQA==}
+    deprecated: This package moved to a new home. Please use @xyflow/vue from now on https://vueflow.dev/learn/troubleshooting/migrate-to-v2
     peerDependencies:
       vue: ^3.3.0
 
@@ -19409,7 +19410,7 @@ packages:
   alasql@4.4.0:
     resolution: {integrity: sha512-EQOk3NEvKcQxoYeY0d4ePF0VHAcljx3pn5ZkEowMPRThjWXyDc/VHYqC8Sg+6BH2ZhKZBdeRqlvlgZmhfGBtDA==}
     engines: {node: '>=15'}
-    deprecated: 'Please upgrade to 4.4.2 or later: https://github.com/AlaSQL/alasql/security/advisories/GHSA-834p-3m5w-q478'
+    deprecated: 'Please upgrade to 4.4.3 or later: https://github.com/AlaSQL/alasql/security/advisories/GHSA-67vj-hh8j-j94f'
     hasBin: true
 
   alien-signals@1.0.4:
@@ -22243,6 +22244,7 @@ packages:
   glob@13.0.6:
     resolution: {integrity: sha512-Wjlyrolmm8uDpm/ogGyXZXb1Z+Ca2B8NbJwqBVg0axK9GbBeoS7yGV6vjXnYdGm6X53iehEuxxbyiKp8QmN4Vw==}
     engines: {node: 18 || 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   glob@9.3.5:
     resolution: {integrity: sha512-e1LleDykUz2Iu+MTYdkSsuWX8lvAjAcs0Xef0lNIu0S2wOAzuTxCJtcd9S3cijlwYF18EsU3rzb8jPVobxDh9Q==}
@@ -32613,7 +32615,7 @@ snapshots:
       mongodb: 6.21.0(@aws-sdk/credential-providers@3.808.0)(gcp-metadata@5.3.0(supports-color@8.1.1))(socks@2.8.9)
       mysql2: 3.23.1(@types/node@20.19.41)
       pdf-parse: 2.4.5(patch_hash=3827ce0d19ea8a667a03b05afe753b3d8a7a5a837ccfc4b8f5516e738e6cea82)
-      pg: 8.21.0(pg-native@3.8.0)
+      pg: 8.21.0
       pg-copy-streams: 7.0.0
       playwright: 1.62.1
       puppeteer: 24.41.0(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@7.0.2)(utf-8-validate@5.0.10)
@@ -33388,40 +33390,40 @@ snapshots:
       outvariant: 1.4.3
       strict-event-emitter: 0.5.1
 
-  '@n8n/ai-gym-darwin-arm64@0.2.0':
+  '@n8n/ai-gym-darwin-arm64@0.11.5':
     optional: true
 
-  '@n8n/ai-gym-darwin-x64@0.2.0':
+  '@n8n/ai-gym-darwin-x64@0.11.5':
     optional: true
 
-  '@n8n/ai-gym-freebsd-arm64@0.2.0':
+  '@n8n/ai-gym-freebsd-arm64@0.11.5':
     optional: true
 
-  '@n8n/ai-gym-freebsd-x64@0.2.0':
+  '@n8n/ai-gym-freebsd-x64@0.11.5':
     optional: true
 
-  '@n8n/ai-gym-linux-arm64@0.2.0':
+  '@n8n/ai-gym-linux-arm64@0.11.5':
     optional: true
 
-  '@n8n/ai-gym-linux-x64@0.2.0':
+  '@n8n/ai-gym-linux-x64@0.11.5':
     optional: true
 
-  '@n8n/ai-gym-win32-arm64@0.2.0':
+  '@n8n/ai-gym-win32-arm64@0.11.5':
     optional: true
 
-  '@n8n/ai-gym-win32-x64@0.2.0':
+  '@n8n/ai-gym-win32-x64@0.11.5':
     optional: true
 
-  '@n8n/ai-gym@0.2.0':
+  '@n8n/ai-gym@0.11.5':
     optionalDependencies:
-      '@n8n/ai-gym-darwin-arm64': 0.2.0
-      '@n8n/ai-gym-darwin-x64': 0.2.0
-      '@n8n/ai-gym-freebsd-arm64': 0.2.0
-      '@n8n/ai-gym-freebsd-x64': 0.2.0
-      '@n8n/ai-gym-linux-arm64': 0.2.0
-      '@n8n/ai-gym-linux-x64': 0.2.0
-      '@n8n/ai-gym-win32-arm64': 0.2.0
-      '@n8n/ai-gym-win32-x64': 0.2.0
+      '@n8n/ai-gym-darwin-arm64': 0.11.5
+      '@n8n/ai-gym-darwin-x64': 0.11.5
+      '@n8n/ai-gym-freebsd-arm64': 0.11.5
+      '@n8n/ai-gym-freebsd-x64': 0.11.5
+      '@n8n/ai-gym-linux-arm64': 0.11.5
+      '@n8n/ai-gym-linux-x64': 0.11.5
+      '@n8n/ai-gym-win32-arm64': 0.11.5
+      '@n8n/ai-gym-win32-x64': 0.11.5
 
   '@n8n/sandbox-client@1.5.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)':
     dependencies:
@@ -45513,9 +45515,14 @@ snapshots:
       libpq: 1.11.0
       pg-types: 2.2.0
 
-  pg-pool@3.14.0(pg@8.21.0):
+  pg-pool@3.14.0(pg@8.21.0(pg-native@3.8.0)):
     dependencies:
       pg: 8.21.0(pg-native@3.8.0)
+
+  pg-pool@3.14.0(pg@8.21.0):
+    dependencies:
+      pg: 8.21.0
+    optional: true
 
   pg-promise@11.9.1(pg-native@3.8.0):
     dependencies:
@@ -45541,10 +45548,21 @@ snapshots:
       postgres-date: 1.0.7
       postgres-interval: 1.2.0
 
-  pg@8.21.0(pg-native@3.8.0):
+  pg@8.21.0:
     dependencies:
       pg-connection-string: 2.14.0
       pg-pool: 3.14.0(pg@8.21.0)
+      pg-protocol: 1.15.0
+      pg-types: 2.2.0
+      pgpass: 1.0.5
+    optionalDependencies:
+      pg-cloudflare: 1.4.0
+    optional: true
+
+  pg@8.21.0(pg-native@3.8.0):
+    dependencies:
+      pg-connection-string: 2.14.0
+      pg-pool: 3.14.0(pg@8.21.0(pg-native@3.8.0))
       pg-protocol: 1.15.0
       pg-types: 2.2.0
       pgpass: 1.0.5
