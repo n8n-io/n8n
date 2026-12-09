@@ -557,7 +557,7 @@ function evalItems(node: Extract<SimpleNode, { kind: 'items' }>, env: Env): unkn
 		throw new EngineFallbackError('unsupported_method');
 	}
 
-	const items: unknown = bounded(Reflect.apply(getItems, env.data, node.nodeNames));
+	const items: unknown = bounded(Reflect.apply(getItems, env.data, [node.nodeName]));
 	if (!isArray(items)) {
 		throw new EngineFallbackError('unsupported_type');
 	}

@@ -36,7 +36,7 @@ export type SimpleNode =
 	| { kind: 'nodeRef'; ref: 'input' }
 	| { kind: 'nodeRef'; ref: 'node'; name: string }
 	| { kind: 'nodeRef'; ref: 'legacy'; name: string }
-	| { kind: 'items'; nodeNames: string[] }
+	| { kind: 'items'; nodeName?: string }
 	| { kind: 'timeRoot'; name: TimeRoot }
 	| { kind: 'undefined' }
 	| { kind: 'member'; object: SimpleNode; key: string | number; optional: boolean }
@@ -89,11 +89,6 @@ export type DataRoot = (typeof DATA_ROOTS)[number];
 export const NODE_REF_MEMBERS = new Set(['item']);
 export const LEGACY_NODE_REF_MEMBERS = new Set(['json', 'binary']);
 export const NODE_REF_METHODS = new Set(['first', 'last', 'all']);
-
-// `$items()` reads the items of the previous node, `$items('Name')` the items
-// of the node it names. `nodeNames` holds the arguments of the call, so it has
-// at most one entry. Output and run indexes stay on the engine.
-export const MAX_ITEMS_ARGUMENTS = 1;
 
 // Time roots: `$now` and `$today`, the proxy's Luxon DateTimes. Like a node
 // reference, a time root is only ever built as the object of an allowlisted

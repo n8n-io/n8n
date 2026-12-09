@@ -8,7 +8,6 @@ import {
 	ITERATOR_METHODS,
 	LEGACY_NODE_REF_MEMBERS,
 	MAX_DEPTH,
-	MAX_ITEMS_ARGUMENTS,
 	MAX_RESULT_LENGTH,
 	NODE_REF_MEMBERS,
 	NODE_REF_METHODS,
@@ -146,22 +145,18 @@ function parseNodeRef(node: AstNode): NodeRef | null {
 const isItemsCall = (node: namedTypes.CallExpression, callee: namedTypes.Identifier): boolean =>
 	callee.name === '$items' && !callee.comments?.length && node.optional !== true;
 
-/** `$items()` or `$items('Name')`. Null for any other call to a name. */
+/**
+ * `$items()` or `$items('Name')`. No node name means the previous node.
+ * Null for any other call to a name, and for a call with an output or run index.
+ */
 function parseItemsCall(
 	node: namedTypes.CallExpression,
 	callee: namedTypes.Identifier,
 ): SimpleNode | null {
-	const nodeNames = node.arguments
-		.map((argument) => parseNodeName(argument))
-		.filter((name) => name !== null);
-	const everyArgumentIsNodeName = nodeNames.length === node.arguments.length;
+	const nodeName = node.arguments.length === 0 ? undefined : parseNodeName(node.arguments[0]);
 
-	if (
-		isItemsCall(node, callee) &&
-		nodeNames.length <= MAX_ITEMS_ARGUMENTS &&
-		everyArgumentIsNodeName
-	) {
-		return { kind: 'items', nodeNames };
+	if (isItemsCall(node, callee) && node.arguments.length <= 1 && nodeName !== null) {
+		return { kind: 'items', nodeName };
 	}
 
 	return null;

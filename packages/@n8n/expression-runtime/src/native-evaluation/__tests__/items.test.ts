@@ -45,7 +45,7 @@ describe('native evaluation of $items()', () => {
 		evaluate("{{ $items('Source').length }}", { $items });
 		evaluate("{{ $items('').length }}", { $items });
 
-		expect($items.mock.calls).toEqual([[], ['Source'], ['']]);
+		expect($items.mock.calls).toEqual([[undefined], ['Source'], ['']]);
 	});
 
 	it('rethrows an expression error of the host', () => {
