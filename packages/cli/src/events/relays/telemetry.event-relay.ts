@@ -49,6 +49,7 @@ import type { IExecutionTrackProperties } from '@/interfaces';
 import { License } from '@/license';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { CREDENTIAL_TYPES_KIND } from '@/modules/type-availability-policies/constants';
+import { flattenRules } from '@/modules/type-availability-policies/effective-policy';
 import {
 	packageResolverFor,
 	policedTypeFor,
@@ -293,6 +294,8 @@ export class TelemetryEventRelay extends EventRelay {
 			'node-type-policy-document-deleted': (event) => this.nodeTypePolicyDocumentDeleted(event),
 			'node-type-policy-attachments-updated': (event) =>
 				this.nodeTypePolicyAttachmentsUpdated(event),
+			// Stryker disable next-line ArrowFunction: the scope deleted tests kill it; per-test coverage misses this map, which the relay builds once at setup
+			'node-type-policy-scope-deleted': (event) => this.nodeTypePolicyScopeDeleted(event),
 			'policy-decision-blocked': (event) => this.policyDecisionBlocked(event),
 			'external-secrets-provider-settings-saved': (event) =>
 				this.externalSecretsProviderSettingsSaved(event),
@@ -1276,6 +1279,7 @@ export class TelemetryEventRelay extends EventRelay {
 		rulesAfter,
 		shadowWarningCount,
 		notLoadedWarningCount,
+		blockedByInstanceWarningCount,
 		origin,
 	}: RelayEventMap['node-type-policy-saved']) {
 		if (!isPolicyKind(kind)) return;
@@ -1302,6 +1306,7 @@ export class TelemetryEventRelay extends EventRelay {
 				previous_rule_count: rulesBefore?.length ?? null,
 				shadow_warning_count: shadowWarningCount,
 				not_loaded_warning_count: notLoadedWarningCount,
+				blocked_by_instance_warning_count: blockedByInstanceWarningCount,
 				version: after.version,
 				origin: origin ?? 'save',
 			},
@@ -1389,6 +1394,27 @@ export class TelemetryEventRelay extends EventRelay {
 				attachment_count: after.attachments.length,
 				floor_attachment_count: after.attachments.filter((a) => a.isFloor).length,
 				previous_attachment_count: before.attachments.length,
+			},
+		);
+	}
+
+	/** Only a project scope can be deleted, so the event always names its project. */
+	private nodeTypePolicyScopeDeleted({
+		updatedBy,
+		kind,
+		projectId,
+		before,
+	}: RelayEventMap['node-type-policy-scope-deleted']) {
+		if (!isPolicyKind(kind)) return;
+
+		this.telemetry.track(
+			TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_DELETED_TYPE_AVAILABILITY_POLICY,
+			{
+				...policyActor(updatedBy),
+				kind,
+				project_id: projectId,
+				default_action: before.defaultAction,
+				...countRuleActions(flattenRules(before.attachments)),
 			},
 		);
 	}
