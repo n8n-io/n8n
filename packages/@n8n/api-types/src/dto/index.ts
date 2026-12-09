@@ -66,7 +66,6 @@ export type {
 	AiGatewayUsageResponse,
 } from './ai/ai-gateway-usage-response.dto';
 export type {
-	AiGatewayAutoTopUp,
 	AiGatewayWalletResponse,
 	AiGatewayWalletState,
 } from './ai/ai-gateway-wallet-response.dto';

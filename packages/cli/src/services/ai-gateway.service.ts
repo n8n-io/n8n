@@ -36,12 +36,6 @@ import { z } from 'zod';
 
 const walletStateSchema = z.enum(['healthy', 'running_low', 'empty']);
 
-const walletAutoTopUpSchema = z.object({
-	enabled: z.boolean(),
-	threshold: z.number().nullable(),
-	targetBalance: z.number().nullable(),
-});
-
 interface GatewayTokenResponse {
 	token: string;
 	expiresIn: number;
@@ -501,7 +495,7 @@ export class AiGatewayService {
 			balance?: unknown;
 			hasEverToppedUp?: unknown;
 			state?: unknown;
-			autoTopUp?: unknown;
+			autoTopUpEnabled?: unknown;
 		};
 		if (typeof d.budget !== 'number' || typeof d.balance !== 'number') {
 			throw new UserError('Gateway credits returned an invalid wallet response.');
@@ -509,13 +503,12 @@ export class AiGatewayService {
 		// Optional: only a gateway that reads the wallet from Cloud sends them. A malformed
 		// value is dropped and does not fail the balance read.
 		const state = walletStateSchema.safeParse(d.state);
-		const autoTopUp = walletAutoTopUpSchema.safeParse(d.autoTopUp);
 		return {
 			budget: d.budget,
 			balance: d.balance,
 			hasEverToppedUp: d.hasEverToppedUp === true,
 			...(state.success && { state: state.data }),
-			...(autoTopUp.success && { autoTopUp: autoTopUp.data }),
+			...(typeof d.autoTopUpEnabled === 'boolean' && { autoTopUpEnabled: d.autoTopUpEnabled }),
 		};
 	}
 

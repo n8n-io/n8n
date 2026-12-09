@@ -1171,12 +1171,17 @@ describe('AiGatewayService', () => {
 			await expect(service.getWallet(USER_ID)).rejects.toThrow(UserError);
 		});
 
-		it('returns the balance, state and auto top-up from gateway wallet', async () => {
-			const autoTopUp = { enabled: true, threshold: 10, targetBalance: null };
+		it('returns the balance, state and auto top-up flag from gateway wallet', async () => {
 			requestMock
 				.mockResolvedValueOnce(ok({ token: 'mock-jwt', expiresIn: 3600 }))
 				.mockResolvedValueOnce(
-					ok({ budget: 10, balance: 7, hasEverToppedUp: true, state: 'running_low', autoTopUp }),
+					ok({
+						budget: 10,
+						balance: 7,
+						hasEverToppedUp: true,
+						state: 'running_low',
+						autoTopUpEnabled: true,
+					}),
 				);
 			const service = makeService();
 
@@ -1187,15 +1192,15 @@ describe('AiGatewayService', () => {
 				balance: 7,
 				hasEverToppedUp: true,
 				state: 'running_low',
-				autoTopUp: { enabled: true, threshold: 10, targetBalance: null },
+				autoTopUpEnabled: true,
 			});
 		});
 
-		it('keeps the balance and drops a malformed state or auto top-up', async () => {
+		it('keeps the balance and drops a malformed state or auto top-up flag', async () => {
 			requestMock
 				.mockResolvedValueOnce(ok({ token: 'mock-jwt', expiresIn: 3600 }))
 				.mockResolvedValueOnce(
-					ok({ budget: 10, balance: 7, state: 'overdrawn', autoTopUp: { enabled: 'yes' } }),
+					ok({ budget: 10, balance: 7, state: 'overdrawn', autoTopUpEnabled: 'yes' }),
 				);
 			const service = makeService();
 

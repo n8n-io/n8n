@@ -126,13 +126,13 @@ describe('aiGateway.store', () => {
 	});
 
 	describe('fetchWallet()', () => {
-		it('should update balance, budget, hasEverToppedUp, state and auto top-up', async () => {
+		it('should update balance, budget, hasEverToppedUp, state and auto top-up flag', async () => {
 			mockGetGatewayWallet.mockResolvedValue({
 				balance: 7,
 				budget: 10,
 				hasEverToppedUp: true,
 				state: 'running_low',
-				autoTopUp: { enabled: true, threshold: 10, targetBalance: 50 },
+				autoTopUpEnabled: true,
 			});
 			const store = useAiGatewayStore();
 
@@ -142,7 +142,7 @@ describe('aiGateway.store', () => {
 			expect(store.budget).toBe(10);
 			expect(store.hasEverToppedUp).toBe(true);
 			expect(store.walletState).toBe('running_low');
-			expect(store.autoTopUp).toEqual({ enabled: true, threshold: 10, targetBalance: 50 });
+			expect(store.autoTopUpEnabled).toBe(true);
 			expect(store.fetchError).toBeNull();
 		});
 
