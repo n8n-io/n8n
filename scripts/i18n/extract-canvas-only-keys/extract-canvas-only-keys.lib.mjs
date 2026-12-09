@@ -16,7 +16,7 @@ import { readSourceFile } from './read-source.mjs';
 /**
  * Finds the keys of `en.json` that a user of the canvas-only editor can see.
  *
- * 1. Start with the files in `config.entries`, such as the canvas and the error pages.
+ * 1. Start with the files in `config.entries`, such as the canvas, the tabs and the error pages.
  * 2. Read each file. Then read the files that it imports, and so on.
  * 3. Do not read the files in `config.skip`, such as the parts that canvas-only mode hides.
  *    For the files in `config.doNotFollowImports`, read the file but not the files it imports.

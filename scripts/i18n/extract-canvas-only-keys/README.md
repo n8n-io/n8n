@@ -54,8 +54,8 @@ Each warning gives the file and the line of the source code. The warning
 
 ## How it works
 
-1. The script starts with a few files that a canvas-only user sees, such as the canvas and the
-   error pages.
+1. The script starts with a few files that a canvas-only user sees, such as the canvas, the
+   executions and evaluations tabs, and the error pages.
 2. It reads each file, then the files that it imports, and so on.
 3. It does not read the files that canvas-only mode hides, such as the sidebar.
 4. When a file opens a modal, it also reads the files of the modal.

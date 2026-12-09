@@ -3,6 +3,13 @@
 		"packages/frontend/editor-ui/src/app/App.vue",
 		"packages/frontend/editor-ui/src/app/layouts/WorkflowLayout.vue",
 		"packages/frontend/editor-ui/src/app/views/NodeView.vue",
+		"packages/frontend/editor-ui/src/features/execution/executions/views/WorkflowExecutionsView.vue",
+		"packages/frontend/editor-ui/src/features/execution/executions/components/workflow/WorkflowExecutionsLandingPage.vue",
+		"packages/frontend/editor-ui/src/features/execution/executions/components/workflow/WorkflowExecutionsPreview.vue",
+		"packages/frontend/editor-ui/src/features/ai/evaluation.ee/views/EvaluationsRootView.vue",
+		"packages/frontend/editor-ui/src/features/ai/evaluation.ee/views/EvaluationsListSwitcher.vue",
+		"packages/frontend/editor-ui/src/features/ai/evaluation.ee/views/TestRunDetailView.vue",
+		"packages/frontend/editor-ui/src/features/ai/evaluation.ee/views/CompareCollectionView.vue",
 		"packages/frontend/editor-ui/src/app/views/ErrorView.vue",
 		"packages/frontend/editor-ui/src/app/views/EntityNotFound.vue",
 		"packages/frontend/editor-ui/src/app/views/EntityUnAuthorised.vue"
