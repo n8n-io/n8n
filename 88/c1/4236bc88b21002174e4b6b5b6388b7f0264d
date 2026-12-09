@@ -18,6 +18,7 @@ packages/cli/src/modules/promotions.ee/apply-preview.service.ts
   s_4a494bfdece475::t_81300e8b9c01e8 185,187,335-337,344,368
 packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
   s_4a494bfdece475::t_ca16ee1d54788c 729
+  s_4a494bfdece475::t_f674d572ccef33 662,876
 packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getInstanceApplyChanges.generated.yml
   s_4a494bfdece475::t_c10ba7a24e5e6f 8
 packages/cli/src/public-api/v1/shared/spec/schemas/promotionMissingDependency.generated.yml
@@ -46,6 +47,22 @@ packages/cli/src/modules/n8n-packages/n8n-packages.types.ts
   s_4a494bfdece475::t_ec8fb04ece1777 461-463
 packages/cli/src/modules/n8n-packages/entities/credential/credential-importer.ts
   s_4a494bfdece475::t_084f95575464b9 95
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/promotePackage.generated.yml
+  s_4a494bfdece475::t_88dded24970eff 40
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/continueApplyPackage.generated.yml
+  s_4a494bfdece475::t_fb9e7e6b1f1fca 55
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/continueApplyProjectSelection.generated.yml
+  s_4a494bfdece475::t_3e199c669fae73 67
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/promoteProjectSelection.generated.yml
+  s_4a494bfdece475::t_40fc0dad803a44 57
+packages/cli/BREAKING-CHANGES.md
+  s_4a494bfdece475::t_61a41b2468cc99 99-100,119-120
+packages/@n8n/api-types/src/dto/promotions/promotion-common.dto.ts
+  s_4a494bfdece475::t_7d8d93a19c6749 48,54-56,58
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/applyPackage.generated.yml
+  s_4a494bfdece475::t_08285a3df5bbea 8
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/applyProjectSelection.generated.yml
+  s_4a494bfdece475::t_1f13f687898717 8
 ---
 {
   "schema_version": "authorship/3.0.0",

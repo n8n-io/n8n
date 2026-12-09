@@ -1,0 +1,29 @@
+packages/cli/src/modules/promotions.ee/promotion-commit-message.ts
+  s_cd7e7352b0ed80::t_e278c6200f80a5 8,10-12
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  s_cd7e7352b0ed80::t_7a13e90a7cc6ee 5501,5505
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_cd7e7352b0ed80::t_7a13e90a7cc6ee 614
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_cd7e7352b0ed80::t_7a13e90a7cc6ee 273,322,324-327,358,1572-1580
+packages/cli/src/modules/promotions.ee/promotion-review-changes.service.ts
+  s_cd7e7352b0ed80::t_e278c6200f80a5 293
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/promotePackage.generated.yml
+  ai_agent 8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "6abca48719a4c1f554feb4c833062025ca89003b",
+  "prompts": {},
+  "sessions": {
+    "s_cd7e7352b0ed80": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5c2556b9-65b4-4831-bbc8-43d9191242d3",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

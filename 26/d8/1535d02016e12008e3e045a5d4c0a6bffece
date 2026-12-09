@@ -1,0 +1,28 @@
+packages/cli/src/executions/__tests__/execution.service.test.ts
+  h_f8b427917eda26 24,34,351,458-465,474,483-484,659-671
+packages/cli/src/executions/execution.service.ts
+  h_f8b427917eda26 392-395,445
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/ExecutionPreviewHost.test.ts
+  h_f8b427917eda26 32,38,41,48,51,78,101-102,138-139,295,298,301-302,321,323-351
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/ExecutionPreviewHost.vue
+  h_f8b427917eda26 85-86,88-89,106-113
+packages/frontend/editor-ui/src/features/execution/executions/composables/useExecutionPreviewDocument.test.ts
+  h_f8b427917eda26 262-265,282,285,291-305,313
+packages/frontend/editor-ui/src/features/execution/executions/composables/useExecutionPreviewDocument.ts
+  h_f8b427917eda26 105-106,180-190,207-212,221,240,247,254,362,402
+packages/frontend/editor-ui/src/features/execution/executions/composables/useWorkflowExecutionsList.test.ts
+  h_f8b427917eda26 258-298
+packages/frontend/editor-ui/src/features/execution/executions/composables/useWorkflowExecutionsList.ts
+  h_f8b427917eda26 62,92,154,171-174
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "26d81535d02016e12008e3e045a5d4c0a6bffece",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

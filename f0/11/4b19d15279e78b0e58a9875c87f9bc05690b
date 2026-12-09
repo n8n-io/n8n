@@ -1,0 +1,44 @@
+packages/@n8n/api-types/src/agents/types.ts
+  h_8a472ace01776f 758-772,775
+packages/cli/src/modules/agents/__tests__/agent-chat.controller.test.ts
+  h_8a472ace01776f 253-257,268
+packages/cli/src/modules/agents/__tests__/agent-test-scenarios.service.test.ts
+  h_8a472ace01776f 6,129-132,169-181,258,287,311,328
+packages/cli/src/modules/agents/agent-test-scenarios.service.ts
+  h_8a472ace01776f 181-182
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_8a472ace01776f 10986-10990
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderView.test.ts
+  h_8a472ace01776f 312,8399-8400,8402-8404,8407-8408,8655-8656
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentTestRunEmptyState.test.ts
+  h_8a472ace01776f 1-190
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentTestScenariosEmptyState.test.ts
+  h_8a472ace01776f 1,17-20,88,103-104,109-110,126-127,152,178,198-200,221,229
+packages/frontend/editor-ui/src/features/agents/__tests__/useAgentApi.test.ts
+  h_8a472ace01776f 517-518,524
+packages/frontend/editor-ui/src/features/agents/agents-design-language.md
+  h_8a472ace01776f 655-670
+packages/frontend/editor-ui/src/features/agents/components/AgentTestChatPage.vue
+  h_8a472ace01776f 2,6,75-77
+packages/frontend/editor-ui/src/features/agents/components/AgentTestScenariosEmptyState.vue
+  h_8a472ace01776f 71-72,77,80-81
+packages/frontend/editor-ui/src/features/agents/components/chatMode/AgentTestRunEmptyState.vue
+  h_8a472ace01776f 2-3,7-16,21-27,30-32,42-51,53-56,59-68,73-93,95-111,113-145,154,159,165,168,176-183,186-189,192,195-201,205-209,213-233,235-248,251-256,291,295
+packages/frontend/editor-ui/src/features/agents/components/chatMode/testSimulationBackend.ts
+  h_8a472ace01776f 1-8
+packages/frontend/editor-ui/src/features/agents/composables/useAgentTestScenarios.ts
+  h_8a472ace01776f 1-118
+packages/frontend/editor-ui/src/features/agents/views/AgentBuilderView.vue
+  h_8a472ace01776f 180-183,1153-1158,3843-3847,4028-4032
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f0114b19d15279e78b0e58a9875c87f9bc05690b",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
