@@ -257,7 +257,6 @@ function onSelectOpenChange(open: boolean) {
 								:model-value="columnType"
 								:items="columnTypeOptions"
 								size="large"
-								class="add-column-type-select"
 								data-test-id="add-column-type-select"
 								@update:model-value="onColumnTypeChange"
 								@update:open="onSelectOpenChange"
@@ -312,9 +311,5 @@ function onSelectOpenChange(open: boolean) {
 	.error-tooltip {
 		cursor: pointer;
 	}
-}
-
-.add-column-type-select {
-	width: 100%;
 }
 </style>
