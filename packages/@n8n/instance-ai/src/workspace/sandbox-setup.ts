@@ -843,23 +843,23 @@ export async function setupSandboxWorkspace(
 				sandbox?.provider === 'n8n-sandbox' &&
 				(await hasMatchingAssistantVolume(workspace, workspaceFilesHash, context.logger))
 			) {
+				await setupStep('write-workspace-files', async () => {
+					if (workspace.filesystem) {
+						await writeWorkspaceFileBatch(
+							workspace,
+							workspace.filesystem,
+							root,
+							new Map([['node-types/index.txt', catalogContent]]),
+						);
+					} else {
+						await writeFileViaSandbox(
+							workspace,
+							joinWorkspacePath(root, 'node-types/index.txt'),
+							catalogContent,
+						);
+					}
+				});
 				try {
-					await setupStep('write-workspace-files', async () => {
-						if (workspace.filesystem) {
-							await writeWorkspaceFileBatch(
-								workspace,
-								workspace.filesystem,
-								root,
-								new Map([['node-types/index.txt', catalogContent]]),
-							);
-						} else {
-							await writeFileViaSandbox(
-								workspace,
-								joinWorkspacePath(root, 'node-types/index.txt'),
-								catalogContent,
-							);
-						}
-					});
 					await setupStep('copy-assistant-volume', async () => {
 						const copyResult = await runInSandbox(
 							workspace,
@@ -883,19 +883,15 @@ export async function setupSandboxWorkspace(
 					initializedFreshSandboxes.add(sandbox);
 					return true;
 				} catch (error) {
-					const step = error instanceof SandboxWorkspaceSetupError ? error.step : undefined;
 					context.logger.warn(
 						'Failed to set up the workspace from the assistant shared volume; falling back to npm install',
 						{
 							mountPath: ASSISTANT_VOLUME_MOUNT_PATH,
-							step,
+							step: error instanceof SandboxWorkspaceSetupError ? error.step : undefined,
 							error: getErrorMessage(error).slice(0, 500),
 						},
 					);
-					// The volume copy only starts after the node catalog is written.
-					if (step !== 'write-workspace-files') {
-						await cleanUpAssistantVolumeCopy(workspace, root, context.logger);
-					}
+					await cleanUpAssistantVolumeCopy(workspace, root, context.logger);
 				}
 			}
 

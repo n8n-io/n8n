@@ -1490,6 +1490,7 @@ describe('setupSandboxWorkspace', () => {
 	});
 
 	it('does not copy the volume or write the marker when writing the node catalog fails', async () => {
+		const context = createSetupContext();
 		const workspaceFilesHash = await expectedWorkspaceFilesHash();
 		const fixture = createVolumeSandboxFixture({ schemaVersion: 1, workspaceFilesHash }, () => ({
 			exitCode: 1,
@@ -1499,7 +1500,7 @@ describe('setupSandboxWorkspace', () => {
 		fixture.writeFiles.mockRejectedValue(new Error('archive upload failed'));
 		fixture.writeFile.mockRejectedValue(new Error('file write failed'));
 
-		await expect(fixture.setup(fixture.workspace, createSetupContext())).rejects.toMatchObject({
+		await expect(fixture.setup(fixture.workspace, context)).rejects.toMatchObject({
 			step: 'write-workspace-files',
 		});
 		expect(
@@ -1507,6 +1508,8 @@ describe('setupSandboxWorkspace', () => {
 				command.includes('.sandbox-initialized'),
 			),
 		).toBe(false);
+		expect(context.logger.warn).not.toHaveBeenCalledWith(volumeFallbackWarning, expect.anything());
+		expect(installCommandsFrom(fixture.runInSandbox)).toEqual([]);
 	});
 
 	it('retries packing linked workspace packages after a null pack result', async () => {
