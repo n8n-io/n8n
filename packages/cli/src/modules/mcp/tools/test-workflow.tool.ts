@@ -5,6 +5,7 @@ import type { User } from '@n8n/db';
 import { normalizePinData } from '@n8n/workflow-sdk';
 import { formatRedactedError } from '@n8n/instance-ai/errors';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 import { truncate } from '@n8n/utils/string/truncate';
 import {
 	type ExecutionStatus,
@@ -376,10 +377,11 @@ function getViewedErrorMessage(source: {
 	error?: { message: string };
 	redactedError?: IRedactedErrorInfo;
 }): string | undefined {
-	const message = source.redactedError
-		? formatRedactedError(source.redactedError)
-		: source.error?.message;
-	return message === undefined ? undefined : truncate(message, MAX_ERROR_LENGTH);
+	if (source.redactedError) {
+		return truncate(formatRedactedError(source.redactedError), MAX_ERROR_LENGTH);
+	}
+	if (source.error?.message === undefined) return undefined;
+	return truncate(scrubSecretsInText(source.error.message), MAX_ERROR_LENGTH);
 }
 
 function summarizeNodeResults(

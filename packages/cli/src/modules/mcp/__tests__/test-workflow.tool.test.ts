@@ -870,6 +870,23 @@ describe('test-workflow MCP tool', () => {
 			expect(result.error).toBe(`${'e'.repeat(500)}...`);
 		});
 
+		test('scrubs secrets in error messages before truncating', async () => {
+			const token = `sk-proj-${'a1b2c3d4'.repeat(4)}`;
+			const message = `${'x'.repeat(485)} ${token} ${'y'.repeat(20)}`;
+			mockViewedExecution({
+				error: { message },
+				runData: {
+					HTTP: [{ executionIndex: 0, executionStatus: 'error', error: { message } }],
+				},
+			});
+
+			const result = await runTestWorkflow('error');
+
+			expect(result.error).toBe(`${'x'.repeat(485)} [REDACTED] yyy...`);
+			expect(result.error).not.toContain('sk-proj');
+			expect(result.nodeResults?.[0].error).toBe(`${'x'.repeat(485)} [REDACTED] yyy...`);
+		});
+
 		test('adds the item counts of all runs of a node and takes the status of the last run', async () => {
 			mockViewedExecution({
 				runData: {
