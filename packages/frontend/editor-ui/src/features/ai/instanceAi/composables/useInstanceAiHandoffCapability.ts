@@ -28,6 +28,7 @@ import { useInstanceAiStore } from '../instanceAi.store';
 import {
 	buildInstanceAiCredentialHandoffContext,
 	buildInstanceAiCredentialQuestion,
+	resolveWorkflowThreadProjectId,
 	useInstanceAiHandoff,
 } from './useInstanceAiHandoff';
 
@@ -75,7 +76,7 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 	 * from the workflow response, so fall back to the personal project (their only one).
 	 */
 	function resolveEditorProjectId(): string | undefined {
-		return documentStore.value.homeProject?.id ?? projectsStore.personalProject?.id;
+		return resolveWorkflowThreadProjectId(documentStore.value) ?? projectsStore.personalProject?.id;
 	}
 
 	/**

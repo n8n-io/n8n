@@ -8,10 +8,11 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { getWorkflow } from '@/app/api/workflows';
+import { deriveHomeProject } from '@/app/stores/workflowDocument.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
 import {
-	ensurePersonalProjectId,
+	resolveWorkflowThreadProjectId,
 	useInstanceAiHandoff,
 } from '@/features/ai/instanceAi/composables/useInstanceAiHandoff';
 import { EXECUTION_FAILED_HANDOFF_MESSAGE } from '@/features/ai/instanceAi/constants';
@@ -66,7 +67,7 @@ const executionsStore = useExecutionsStore();
 const settingsStore = useSettingsStore();
 const pageRedirectionHelper = usePageRedirectionHelper();
 const assistantReady = useInstanceAiReady();
-const { startThread } = useInstanceAiHandoff();
+const { startThread, showOpenFailed } = useInstanceAiHandoff();
 
 const autoRefresh = computed({
 	get: () => executionsStore.autoRefresh,
@@ -327,13 +328,21 @@ async function fixWithAssistant(execution: ExecutionSummary) {
 		workflow_id: workflowId,
 		execution_id: executionId,
 	});
-	// Like the editor hand-off, the conversation belongs to the project of the workflow.
+	// Like the editor hand-off, the conversation belongs to a project of the workflow.
 	// The list cache has no archived workflows, and it is empty until the first load ends.
 	const workflow =
 		workflowsListStore.getWorkflowById(workflowId) ??
 		(await getWorkflow(rootStore.restApiContext, workflowId).catch(() => undefined));
-	const projectId = workflow?.homeProject?.id ?? (await ensurePersonalProjectId());
-	if (!projectId) return;
+	const projectId =
+		workflow &&
+		resolveWorkflowThreadProjectId({
+			homeProject: deriveHomeProject(workflow),
+			sharedWithProjects: workflow.sharedWithProjects,
+		});
+	if (!projectId) {
+		showOpenFailed();
+		return;
+	}
 	await startThread(
 		projectId,
 		EXECUTION_FAILED_HANDOFF_MESSAGE,
