@@ -78,8 +78,9 @@ The sandbox service mounts this volume at `/mnt/code-runtime`. It holds:
 - the license notices of the software that it holds,
 - the runtime registry.
 
-The volume name is `code-runtime-n8n-js-<version>-<architecture>`. The version
-is in lower case, with each `+` replaced by `_`.
+The archive name is `code-runtime-n8n-js-<version>-<architecture>`. The version
+is in lower case, with each `+` replaced by `_`. The publisher gives the volume
+its name, `code-runtime-n8n-js-<version>`, without the architecture.
 
 Build on a machine of the target architecture, with Docker Buildx:
 
