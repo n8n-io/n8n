@@ -65,6 +65,23 @@ export function findVisualizationActivity(
 	return [...ids];
 }
 
+/** Match a runtime guardrail code (`guardrail.<kind>.<id>`) to its visualization node and ancestors. */
+function findGuardrailActivity(root: AgentVisualizationNode | null, code: string): string[] {
+	if (!root || !code.startsWith('guardrail.')) return [];
+	const guardrailId = code.split('.').slice(2).join('.');
+	if (!guardrailId) return [];
+	const targetId = `guardrail-${guardrailId}`;
+	function visit(node: AgentVisualizationNode, ancestors: string[]): string[] | null {
+		if (node.id === targetId) return [...ancestors, node.id];
+		for (const child of node.children ?? []) {
+			const match = visit(child, [...ancestors, node.id]);
+			if (match) return match;
+		}
+		return null;
+	}
+	return visit(root, []) ?? [];
+}
+
 export function useAgentVisualizationActivity(
 	root: Ref<AgentVisualizationNode | null>,
 	sessionId: Ref<string | undefined>,
@@ -72,12 +89,14 @@ export function useAgentVisualizationActivity(
 	const running = ref(false);
 	const calls = ref<Record<string, { toolName: string; input: unknown; active: boolean }>>({});
 	const failures = ref<Record<string, { toolName: string; input: unknown }>>({});
+	const guardrailFailures = ref<string[]>([]);
 	const failedNodeIds = computed(() => [
-		...new Set(
-			Object.values(failures.value).flatMap((call) =>
+		...new Set([
+			...Object.values(failures.value).flatMap((call) =>
 				findVisualizationActivity(root.value, call.toolName, call.input),
 			),
-		),
+			...guardrailFailures.value.flatMap((code) => findGuardrailActivity(root.value, code)),
+		]),
 	]);
 	const recent = ref<Record<string, string[]>>({});
 	const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -93,6 +112,7 @@ export function useAgentVisualizationActivity(
 		running.value = false;
 		calls.value = {};
 		failures.value = {};
+		guardrailFailures.value = [];
 		recent.value = {};
 		for (const timer of timers.values()) clearTimeout(timer);
 		timers.clear();
@@ -125,6 +145,7 @@ export function useAgentVisualizationActivity(
 		switch (event.type) {
 			case 'execution-started':
 				failures.value = {};
+				guardrailFailures.value = [];
 				running.value = true;
 				calls.value = {};
 				break;
@@ -154,7 +175,17 @@ export function useAgentVisualizationActivity(
 			case 'tool-call-suspended':
 				delete calls.value[event.payload.toolCallId];
 				break;
+			case 'guardrail-notice':
+				if (!guardrailFailures.value.includes(event.code)) {
+					guardrailFailures.value = [...guardrailFailures.value, event.code];
+				}
+				break;
 			case 'finish':
+				if (event.guardrail?.code && !guardrailFailures.value.includes(event.guardrail.code)) {
+					guardrailFailures.value = [...guardrailFailures.value, event.guardrail.code];
+				}
+				setStreaming(false);
+				break;
 			case 'done':
 			case 'error':
 				setStreaming(false);

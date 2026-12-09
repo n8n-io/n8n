@@ -205,4 +205,53 @@ describe('useAgentVisualizationActivity', () => {
 		expect(activity.failedNodeIds.value).toEqual([]);
 		activity.stop();
 	});
+	it('marks the triggered guardrail node as failed on guardrail-notice and guardrail finish', () => {
+		const guardedRoot = buildAgentVisualization(
+			{
+				name: 'Guarded',
+				model: '',
+				instructions: '',
+				config: {
+					guardrails: {
+						tools: [
+							{ id: 'pii-check', kind: 'pii', type: 'all' },
+							{ id: 'kw-check', kind: 'keywords', keywords: ['secret'] },
+						],
+					},
+				},
+			},
+			null,
+			[],
+			[],
+			(key) => key,
+		);
+		const scope = effectScope();
+		const session = ref<string | undefined>('session');
+		const activity = scope.run(() => useAgentVisualizationActivity(ref(guardedRoot), session))!;
+
+		activity.onEvent({
+			type: 'guardrail-notice',
+			code: 'guardrail.pii.pii-check',
+			outcome: 'approval-failed',
+			reason: 'workflow_unavailable',
+		});
+		expect(activity.failedNodeIds.value).toContain('guardrails');
+		expect(activity.failedNodeIds.value).toContain('guardrail-pii-check');
+
+		activity.onEvent({
+			type: 'execution-started',
+			executionId: 'exec-2',
+			sessionId: 'session',
+		});
+		expect(activity.failedNodeIds.value).toEqual([]);
+
+		activity.onEvent({
+			type: 'finish',
+			finishReason: 'guardrail',
+			guardrail: { code: 'guardrail.keywords.kw-check' },
+		});
+		expect(activity.failedNodeIds.value).toContain('guardrails');
+		expect(activity.failedNodeIds.value).toContain('guardrail-kw-check');
+		scope.stop();
+	});
 });

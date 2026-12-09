@@ -834,4 +834,209 @@ describe('buildAgentVisualization', () => {
 			editSection: 'sub-agent:research',
 		});
 	});
+
+	it('includes configured guardrails and approval destinations with icons, descriptions, and capabilities', () => {
+		const graph = buildAgentVisualization(
+			{
+				name: 'Assistant',
+				model: '',
+				instructions: '',
+				config: {
+					guardrails: {
+						tools: [
+							{
+								id: 'pii-check',
+								kind: 'pii',
+								name: 'Block PII',
+								response: 'block',
+								type: 'all',
+							},
+							{
+								id: 'wf-check',
+								kind: 'workflow',
+								workflowId: 'wf-1',
+								response: 'approval',
+								approvalConfigurationId: 'rev-wf',
+							},
+						],
+					},
+				},
+				hitlConfigurations: [
+					{
+						id: 'rev-wf',
+						name: 'Security review',
+						method: 'workflow',
+						workflowId: 'wf-review',
+					},
+					{
+						id: 'rev-slack',
+						name: 'Slack #approvals',
+						method: 'channel',
+						channel: 'slack',
+						credentialId: 'cred-1',
+						recipient: { kind: 'channel', id: 'C123', name: '#approvals' },
+					},
+				],
+			},
+			null,
+			[],
+			[],
+			(key) => key,
+			{
+				channels: [{ type: 'slack', label: 'Slack', icon: 'slack', credentialTypes: [] }],
+			},
+		);
+
+		const guardrails = graph.children?.find((node) => node.id === 'guardrails');
+		expect(guardrails).toMatchObject({
+			id: 'guardrails',
+			label: 'agents.builder.visualization.guardrails',
+			icon: 'shield',
+			editSection: 'guardrails',
+			addActions: [{ id: 'guardrails', label: 'agents.builder.visualization.addGuardrail' }],
+		});
+		expect(guardrails?.children).toMatchObject([
+			{
+				id: 'guardrail-pii-check',
+				label: 'Block PII',
+				description: 'agents.builder.guardrails.response.block',
+				icon: 'shield',
+				editSection: 'guardrails',
+				capability: { kind: 'guardrail', id: 'pii-check' },
+			},
+			{
+				id: 'guardrail-wf-check',
+				label: 'agents.builder.guardrails.kind.workflow',
+				description: 'agents.builder.guardrails.response.approval',
+				icon: 'workflow',
+				editSection: 'guardrails',
+				capability: { kind: 'guardrail', id: 'wf-check' },
+			},
+		]);
+
+		const approvals = graph.children?.find((node) => node.id === 'approvals');
+		expect(approvals).toMatchObject({
+			id: 'approvals',
+			label: 'agents.builder.visualization.approvals',
+			icon: 'user-check',
+			editSection: 'approvals',
+			addActions: [{ id: 'approvals', label: 'agents.builder.visualization.addApproval' }],
+		});
+		expect(approvals?.children).toMatchObject([
+			{
+				id: 'approval-rev-wf',
+				label: 'Security review',
+				description: 'agents.hitl.workflowMethod',
+				icon: 'workflow',
+				editSection: 'approvals',
+				capability: { kind: 'humanReview', id: 'rev-wf', index: 0 },
+			},
+			{
+				id: 'approval-rev-slack',
+				label: '#approvals',
+				description: 'Slack',
+				icon: 'slack',
+				iconSource: { type: 'icon', name: 'slack' },
+				editSection: 'approvals',
+				capability: { kind: 'humanReview', id: 'rev-slack', index: 1 },
+			},
+		]);
+	});
+
+	it('hides guardrail and approval add actions and marks existing entries inactive when approvals are disabled', () => {
+		const emptyGraph = buildAgentVisualization(
+			{ name: 'Empty', model: '', instructions: '' },
+			null,
+			[],
+			[],
+			(key) => key,
+			{ approvalDestinationsEnabled: false },
+		);
+		expect(emptyGraph.addActions?.map((item) => item.id)).not.toContain('guardrails');
+		expect(emptyGraph.addActions?.map((item) => item.id)).not.toContain('approvals');
+
+		const configuredGraph = buildAgentVisualization(
+			{
+				name: 'Configured',
+				model: '',
+				instructions: '',
+				config: {
+					guardrails: {
+						tools: [{ id: 'kw', kind: 'keywords', keywords: ['secret'] }],
+					},
+				},
+				hitlConfigurations: [
+					{ id: 'rev-1', name: 'Review', method: 'workflow', workflowId: 'wf-1' },
+				],
+			},
+			null,
+			[],
+			[],
+			(key) => key,
+			{ approvalDestinationsEnabled: false },
+		);
+		const guardrails = configuredGraph.children?.find((node) => node.id === 'guardrails');
+		const approvals = configuredGraph.children?.find((node) => node.id === 'approvals');
+		expect(guardrails?.inactive).toBe(true);
+		expect(guardrails?.addActions).toBeUndefined();
+		expect(approvals?.inactive).toBe(true);
+		expect(approvals?.addActions).toBeUndefined();
+	});
+
+	it('attributes guardrail and humanReview validation issues to their visualization groups', () => {
+		const graph = buildAgentVisualization(
+			{
+				name: 'Guarded',
+				model: '',
+				instructions: '',
+				config: {
+					guardrails: {
+						tools: [{ id: 'kw', kind: 'keywords', keywords: ['secret'] }],
+					},
+				},
+				hitlConfigurations: [
+					{ id: 'rev-1', name: 'Review', method: 'workflow', workflowId: 'wf-1' },
+				],
+			},
+			null,
+			[],
+			[],
+			(key) => key,
+		);
+		const wrapper = mount(AgentVisualization, {
+			props: {
+				root: graph,
+				validationIssues: [
+					{
+						code: 'missing_reference',
+						path: 'config.guardrails.tools.0.approvalConfigurationId',
+						capability: { kind: 'guardrail', id: 'kw' },
+					},
+					{
+						code: 'missing_reference',
+						path: 'hitlConfigurations.0.workflowId',
+						capability: { kind: 'humanReview', id: 'rev-1' },
+					},
+				],
+			},
+			global: { stubs: { AgentPersonalisationIcon: true } },
+		});
+		expect(
+			wrapper
+				.get('[data-testid="agent-visualization-node-guardrails"]')
+				.attributes('aria-description'),
+		).toBeTruthy();
+		expect(
+			wrapper
+				.get('[data-testid="agent-visualization-node-approvals"]')
+				.attributes('aria-description'),
+		).toBeTruthy();
+		expect(
+			wrapper
+				.get('[data-testid="agent-visualization-hub"]')
+				.find('[icon="triangle-alert"]')
+				.exists(),
+		).toBe(false);
+		wrapper.unmount();
+	});
 });

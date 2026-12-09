@@ -78,7 +78,10 @@ const issueMessages = computed(() => {
 				if (node.id === 'instructions')
 					return issue.capability.kind === 'agent' && issue.path === 'instructions';
 				if (node.id === 'agent')
-					return issue.capability.kind === 'agent' || issue.capability.kind === 'guardrail';
+					return (
+						issue.capability.kind === 'agent' ||
+						(issue.capability.kind === 'guardrail' && !issue.capability.id)
+					);
 				if (!capability || issue.capability.kind !== capability.kind) return false;
 				return (
 					(capability.id !== undefined && issue.capability.id === capability.id) ||

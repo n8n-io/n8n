@@ -7,8 +7,15 @@ import type {
 } from '@n8n/api-types';
 import { sanitizeAgentToolName } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
-import { describeSchedule } from '../utils/scheduleBuilder';
-import { modelToString } from '../utils/model-string';
+import { describeSchedule } from '@/features/agents/utils/scheduleBuilder';
+import { modelToString } from '@/features/agents/utils/model-string';
+import { approvalName } from '@/features/agents/utils/approvalDestination';
+import {
+	configuredToolGuardrails,
+	guardrailDefaultResponse,
+	guardrailDisplayName,
+	guardrailResponseLabelKey,
+} from '@/features/agents/utils/guardrails';
 import { nodeNameToToolName } from 'n8n-workflow';
 import { updatedIconSet } from '@n8n/design-system';
 import type { NodeIconSource } from '@/features/shared/toolsConnection/types';
@@ -27,6 +34,7 @@ export function buildAgentVisualization(
 		channels?: ChatIntegrationDescriptor[];
 		tasks?: AgentTaskDto[];
 		agentNames?: Map<string, string>;
+		approvalDestinationsEnabled?: boolean;
 	} = {},
 ): AgentVisualizationNode {
 	const group = (
@@ -246,6 +254,55 @@ export function buildAgentVisualization(
 					};
 				}),
 			),
+			group(
+				'guardrails',
+				'agents.builder.visualization.guardrails',
+				'shield',
+				configuredToolGuardrails(config).map(
+					(guardrail): AgentVisualizationNode => ({
+						id: `guardrail-${guardrail.id}`,
+						label: guardrailDisplayName(guardrail, { baseText: text }),
+						description: text(
+							guardrailResponseLabelKey(
+								guardrail.response ?? guardrailDefaultResponse(guardrail.kind),
+							),
+						),
+						editSection: 'guardrails',
+						capability: { kind: 'guardrail', id: guardrail.id },
+						icon: guardrail.kind === 'workflow' ? 'workflow' : 'shield',
+						inactive: icons.approvalDestinationsEnabled === false,
+						configuration: guardrail,
+					}),
+				),
+			),
+			group(
+				'approvals',
+				'agents.builder.visualization.approvals',
+				'user-check',
+				(config.hitlConfigurations ?? []).map((configuration, index): AgentVisualizationNode => {
+					const channelDescriptor =
+						configuration.method === 'channel'
+							? icons.channels?.find((item) => item.type === configuration.channel)
+							: undefined;
+					return {
+						id: `approval-${configuration.id}`,
+						label: approvalName(configuration),
+						description:
+							configuration.method === 'workflow'
+								? text('agents.hitl.workflowMethod')
+								: (channelDescriptor?.label ?? configuration.channel),
+						editSection: 'approvals',
+						capability: { kind: 'humanReview', id: configuration.id, index },
+						icon: configuration.method === 'workflow' ? 'workflow' : configuration.channel,
+						iconSource:
+							configuration.method === 'channel' && configuration.channel in updatedIconSet
+								? { type: 'icon', name: configuration.channel }
+								: undefined,
+						inactive: icons.approvalDestinationsEnabled === false,
+						configuration,
+					};
+				}),
+			),
 			{
 				id: 'settings',
 				label: text('agents.builder.visualization.settings'),
@@ -290,6 +347,7 @@ export function buildAgentVisualization(
 	invocation.addActions = [
 		{ id: 'invocation', label: text('agents.builder.visualization.addChannelSchedule') },
 	];
+	const approvalsAvailable = icons.approvalDestinationsEnabled !== false;
 	const addLabels: Record<string, BaseTextKey> = {
 		tools: 'agents.builder.visualization.addTool',
 		workflows: 'agents.builder.visualization.addWorkflow',
@@ -297,6 +355,12 @@ export function buildAgentVisualization(
 		skills: 'agents.builder.visualization.addSkill',
 		mcp: 'agents.builder.visualization.addMcp',
 		'sub-agents': 'agents.builder.visualization.addSubAgent',
+		...(approvalsAvailable
+			? {
+					guardrails: 'agents.builder.visualization.addGuardrail',
+					approvals: 'agents.builder.visualization.addApproval',
+				}
+			: {}),
 	};
 	for (const node of groups) {
 		node.editSection ??= node.id;
@@ -322,14 +386,19 @@ export function buildAgentVisualization(
 		'sub-agents',
 		'knowledge',
 		'memory',
+		'guardrails',
+		'approvals',
 	];
 	root.children.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
 	root.description = modelToString(config.model);
+	const hiddenFromAdd = new Set([
+		'settings',
+		'channels',
+		'schedules',
+		...(approvalsAvailable ? [] : ['guardrails', 'approvals']),
+	]);
 	root.addActions = groups
-		.filter(
-			(node) =>
-				!['settings', 'channels', 'schedules'].includes(node.id) && !configured.includes(node),
-		)
+		.filter((node) => !hiddenFromAdd.has(node.id) && !configured.includes(node))
 		.map((node) => ({ id: node.id, label: node.label }));
 	return root;
 }

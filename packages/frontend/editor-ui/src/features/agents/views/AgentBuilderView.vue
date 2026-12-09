@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { useAgentVisualizationActivity } from '../composables/useAgentVisualizationActivity';
+import { useAgentVisualizationActivity } from '@/features/agents/composables/useAgentVisualizationActivity';
+import { useAgentApprovalDestinationsEnabled } from '@/features/agents/composables/useAgentApprovalDestinationsEnabled';
 import { toToolIconSource } from '../utils/toolIconSource';
 import AgentVisualization from '../components/AgentVisualization.vue';
 import AgentChannelModal, { type ChannelView } from '../components/AgentChannelModal.vue';
@@ -1153,6 +1154,7 @@ const visualizationChatWidth = computed(() =>
 );
 const visualizationTasks = ref<AgentTaskDto[]>([]);
 const { list: visualizationAgents } = useProjectAgentsList(projectId);
+const approvalDestinationsEnabled = useAgentApprovalDestinationsEnabled();
 const visualizationRoot = computed(() =>
 	localConfig.value
 		? buildAgentVisualization(
@@ -1172,6 +1174,7 @@ const visualizationRoot = computed(() =>
 					agentNames: new Map(
 						(visualizationAgents.value ?? []).map((item) => [item.id, item.name]),
 					),
+					approvalDestinationsEnabled: approvalDestinationsEnabled.value,
 				},
 			)
 		: null,
@@ -3721,6 +3724,8 @@ function onVisualizationEdit(section: string) {
 			'knowledge',
 			'invocation',
 			'sub-agents',
+			'guardrails',
+			'approvals',
 		].includes(section)
 	) {
 		visualizationSection.value = section;

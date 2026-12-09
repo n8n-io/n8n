@@ -119,6 +119,8 @@ const sectionTitle = computed(() => {
 		memory: i18n.baseText('agents.builder.visualization.memory'),
 		invocation: i18n.baseText('agents.builder.visualization.invocation'),
 		'sub-agents': i18n.baseText('agents.builder.visualization.subAgents'),
+		guardrails: i18n.baseText('agents.builder.visualization.guardrails'),
+		approvals: i18n.baseText('agents.builder.visualization.approvals'),
 	};
 	return titles[props.canvasSection ?? ''] ?? '';
 });
@@ -578,6 +580,20 @@ defineExpose({ onSetupTaskAction });
 							</template>
 						</AgentGuardrailsSection>
 					</AgentPanel>
+
+					<AgentHitlPanel
+						v-if="canvasMode && showSection('approvals') && approvalDestinationsEnabled"
+						:agent-id="agentId"
+						:agent-unsaved="agentUnsaved"
+						:is-published="Boolean(agent?.activeVersionId)"
+						:ensure-agent-persisted="ensureAgentPersisted"
+						:config="localConfig"
+						:custom-tools="agent?.tools"
+						:project-id="projectId"
+						:disabled="childrenDisabled"
+						@agent-changed="emit('agent-changed')"
+						@update:config="emit('update:config', $event)"
+					/>
 
 					<AgentMemoryPanel
 						v-if="(canEditAgent || canvasMode) && showSection('memory')"
