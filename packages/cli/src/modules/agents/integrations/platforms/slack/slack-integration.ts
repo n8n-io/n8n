@@ -168,6 +168,8 @@ export class SlackIntegration extends AgentChatIntegration {
 			return;
 		}
 		if (
+			integration.type === 'slack' &&
+			integration.settings?.chatAllowlist !== undefined &&
 			!canSubscribeToSlackThread(integration, {
 				threadId: thread.id,
 				isOneToOneDm: thread.id.startsWith('slack:D'),
