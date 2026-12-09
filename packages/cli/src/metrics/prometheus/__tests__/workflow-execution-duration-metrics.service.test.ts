@@ -5,7 +5,7 @@ import { PrometheusMetricsConfig } from '@n8n/config';
 import { mock } from 'vitest-mock-extended';
 import promClient from 'prom-client';
 
-import { DURATION_BUCKETS_SECONDS } from '../constant';
+import { EXECUTION_DURATION_BUCKETS_SECONDS } from '../constant';
 import { PrometheusWorkflowExecutionDurationMetricsService } from '../workflow-execution-duration-metrics.service';
 
 vi.mock('prom-client');
@@ -59,7 +59,7 @@ describe('PrometheusWorkflowExecutionDurationMetricsService', () => {
 				name: 'n8n_workflow_execution_duration_seconds',
 				help: 'Workflow execution duration in seconds.',
 				labelNames: ['status', 'mode'],
-				buckets: DURATION_BUCKETS_SECONDS,
+				buckets: EXECUTION_DURATION_BUCKETS_SECONDS,
 			});
 		});
 
