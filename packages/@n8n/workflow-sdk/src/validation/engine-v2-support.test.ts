@@ -53,7 +53,7 @@ describe('engine v2 support validation', () => {
 	describe('isEngineV2NodeSettingCode', () => {
 		it('accepts the node setting codes', () => {
 			expect(isEngineV2NodeSettingCode('EXECUTE_ONCE')).toBe(true);
-			expect(isEngineV2NodeSettingCode('RETRY_ON_FAIL')).toBe(true);
+			expect(isEngineV2NodeSettingCode('CONTINUE_ERROR_OUTPUT')).toBe(true);
 		});
 
 		it('rejects other codes and inherited object keys', () => {
@@ -64,7 +64,7 @@ describe('engine v2 support validation', () => {
 	});
 
 	describe('engine selection', () => {
-		const json = workflowJson(node({ retryOnFail: true }));
+		const json = workflowJson(node({ executeOnce: true }));
 
 		it('does not check engine v2 when the workflow has no engineType', () => {
 			const result = validateWorkflow(json);
@@ -76,7 +76,7 @@ describe('engine v2 support validation', () => {
 			const withoutEngine = validateWorkflow(json);
 			const onV1 = validateWorkflow(json, { engine: 'v1' });
 			const onV1Settings = validateWorkflow(
-				workflowJson(node({ retryOnFail: true }), {
+				workflowJson(node({ executeOnce: true }), {
 					engineType: 'v1',
 				}),
 			);
@@ -88,12 +88,12 @@ describe('engine v2 support validation', () => {
 
 		it("checks engine v2 when the workflow's settings.engineType is v2", () => {
 			const result = validateWorkflow(
-				workflowJson(node({ retryOnFail: true }), { engineType: 'v2' }),
+				workflowJson(node({ executeOnce: true }), { engineType: 'v2' }),
 			);
 
 			expect(result.valid).toBe(false);
 			expect(engineErrors(result.errors).map((error) => error.code)).toEqual([
-				'ENGINE_V2_RETRY_ON_FAIL',
+				'ENGINE_V2_EXECUTE_ONCE',
 			]);
 		});
 
@@ -102,8 +102,8 @@ describe('engine v2 support validation', () => {
 		});
 
 		it('lets settings.engineType win over the engine option', () => {
-			const v2Workflow = workflowJson(node({ retryOnFail: true }), { engineType: 'v2' });
-			const v1Workflow = workflowJson(node({ retryOnFail: true }), { engineType: 'v1' });
+			const v2Workflow = workflowJson(node({ executeOnce: true }), { engineType: 'v2' });
+			const v1Workflow = workflowJson(node({ executeOnce: true }), { engineType: 'v1' });
 
 			// The messages tell the builder to set engineType v1, so doing that must clear them.
 			expect(engineErrors(validateWorkflow(v1Workflow, { engine: 'v2' }).errors)).toEqual([]);
@@ -125,13 +125,6 @@ describe('engine v2 support validation', () => {
 
 	describe('v2 alternatives', () => {
 		it.each([
-			[
-				'RETRY_ON_FAIL',
-				{ retryOnFail: true },
-				'`Fetch Orders`: engine v2 does not support Retry On Fail yet. Remove `retryOnFail`. ' +
-					"To continue after a failure, set `onError: 'continueRegularOutput'` and check the result with an IF node. " +
-					`If the workflow must retry, ${V1_FALLBACK}`,
-			],
 			[
 				'CONTINUE_ERROR_OUTPUT',
 				{ onError: 'continueErrorOutput' },
@@ -157,12 +150,12 @@ describe('engine v2 support validation', () => {
 
 		it('reports every blocking reason of a node', () => {
 			const result = validateWorkflow(
-				workflowJson(node({ retryOnFail: true, executeOnce: true })),
+				workflowJson(node({ onError: 'continueErrorOutput', executeOnce: true })),
 				{ engine: 'v2' },
 			);
 
 			expect(engineErrors(result.errors).map((error) => error.code)).toEqual([
-				'ENGINE_V2_RETRY_ON_FAIL',
+				'ENGINE_V2_CONTINUE_ERROR_OUTPUT',
 				'ENGINE_V2_EXECUTE_ONCE',
 			]);
 		});
@@ -306,7 +299,7 @@ describe('engine v2 support validation', () => {
 
 	it('does not report nodes that no trigger reaches', () => {
 		const json = workflowJson(node({}));
-		json.nodes.push(node({ id: 'other-id', name: 'Unused', retryOnFail: true }));
+		json.nodes.push(node({ id: 'other-id', name: 'Unused', executeOnce: true }));
 
 		expect(engineErrors(validateWorkflow(json, { engine: 'v2' }).errors)).toEqual([]);
 	});

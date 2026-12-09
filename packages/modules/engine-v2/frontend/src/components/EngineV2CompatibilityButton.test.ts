@@ -10,7 +10,7 @@ function reason(
 	nodeId?: string,
 ): EngineCompatibilityReason {
 	return {
-		code: 'RETRY_ON_FAIL',
+		code: 'CONTINUE_ERROR_OUTPUT',
 		kind: 'temporary',
 		severity,
 		nodeId,

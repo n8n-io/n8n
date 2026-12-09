@@ -68,7 +68,7 @@ describe('workflow-sdk validate', () => {
 					'const fetchOrders = node({',
 					"\ttype: 'n8n-nodes-base.httpRequest',",
 					'\tversion: 4.2,',
-					"\tconfig: { name: 'Fetch Orders', retryOnFail: true, parameters: { url: 'https://example.com' } },",
+					"\tconfig: { name: 'Fetch Orders', executeOnce: true, parameters: { url: 'https://example.com' } },",
 					'});',
 					"export default workflow('id', 'Orders').add(start).to(fetchOrders);",
 				].join('\n'),
@@ -105,10 +105,10 @@ describe('workflow-sdk validate', () => {
 				ok: false,
 				blocking: expect.arrayContaining([
 					expect.objectContaining({
-						code: 'ENGINE_V2_RETRY_ON_FAIL',
+						code: 'ENGINE_V2_EXECUTE_ONCE',
 						nodeName: 'Fetch Orders',
 						message: expect.stringMatching(
-							/^`Fetch Orders`: engine v2 does not support Retry On Fail yet\./,
+							/^`Fetch Orders`: engine v2 does not support Execute Once yet\./,
 						),
 					}),
 				]),

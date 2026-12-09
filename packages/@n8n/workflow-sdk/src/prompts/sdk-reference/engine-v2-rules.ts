@@ -25,7 +25,6 @@ type ProbeNode = Pick<INode, 'type'> &
  * engine check blocks its probe, so the text drops a rule when engine v2 supports the setting.
  */
 const NODE_SETTING_PROBES: Record<EngineV2NodeSettingCode, NodeSettings> = {
-	RETRY_ON_FAIL: { retryOnFail: true },
 	CONTINUE_ERROR_OUTPUT: { onError: 'continueErrorOutput' },
 	EXECUTE_ONCE: { executeOnce: true },
 };

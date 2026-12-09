@@ -30,12 +30,12 @@ vi.mock('@n8n/composables/useToast', () => {
 const WORKFLOW_ID = 'w1';
 
 const nodeReason: EngineCompatibilityReason = {
-	code: 'RETRY_ON_FAIL',
+	code: 'CONTINUE_ERROR_OUTPUT',
 	kind: 'temporary',
 	severity: 'blocking',
 	nodeId: 'node-1',
 	nodeName: 'HTTP Request',
-	message: 'Engine v2 cannot retry a node yet.',
+	message: 'Engine v2 does not support the error output yet.',
 };
 
 const renderComponent = createComponentRenderer(EngineV2CompatibilityFindings);

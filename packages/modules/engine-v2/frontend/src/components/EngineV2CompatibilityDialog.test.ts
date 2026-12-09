@@ -260,7 +260,7 @@ describe('EngineV2CompatibilityDialog', () => {
 
 	// One pair of keys for these codes. Each finding names its setting as the node settings do.
 	it.each<[Code, string]>([
-		['RETRY_ON_FAIL', 'Retry On Fail'],
+		['SPLIT_IN_BATCHES_RETRY_ON_FAIL', 'Retry On Fail'],
 		['SPLIT_IN_BATCHES_ALWAYS_OUTPUT_DATA', 'Always Output Data'],
 		['EXECUTE_ONCE', 'Execute Once'],
 	])('names the node setting of %s in what is not supported and in the fix', async (code, name) => {
@@ -314,7 +314,7 @@ describe('EngineV2CompatibilityDialog', () => {
 
 	it('shows a node with two findings once, with both findings', async () => {
 		const { getAllByTestId } = await renderDialog([
-			reason('RETRY_ON_FAIL', 'temporary', { nodeId: 'node-1', nodeName: 'HTTP Request' }),
+			reason('CONTINUE_ERROR_OUTPUT', 'temporary', { nodeId: 'node-1', nodeName: 'HTTP Request' }),
 			reason('EXECUTE_ONCE', 'temporary', { nodeId: 'node-1', nodeName: 'HTTP Request' }),
 		]);
 
@@ -336,7 +336,7 @@ describe('EngineV2CompatibilityDialog', () => {
 
 	it('emits open-node with the node id from "Go to node"', async () => {
 		const { getByTestId, emitted } = await renderDialog([
-			reason('RETRY_ON_FAIL', 'temporary', { nodeId: 'node-1', nodeName: 'HTTP Request' }),
+			reason('CONTINUE_ERROR_OUTPUT', 'temporary', { nodeId: 'node-1', nodeName: 'HTTP Request' }),
 		]);
 
 		const goToNode = getByTestId('engine-v2-compatibility-go-to-node');

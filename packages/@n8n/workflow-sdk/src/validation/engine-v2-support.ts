@@ -15,7 +15,7 @@ import {
 import type { NodeJSON, WorkflowJSON } from '../types/base';
 import { toEngineConnections } from '../utils/workflow-json-engine-helpers';
 
-/** Validation code for each blocking reason of engine v2, e.g. `ENGINE_V2_RETRY_ON_FAIL`. */
+/** Validation code for each blocking reason of engine v2, e.g. `ENGINE_V2_EXECUTE_ONCE`. */
 export type EngineV2ValidationCode = `ENGINE_V2_${EngineV2ReasonCode}`;
 
 export interface EngineV2SupportIssue {
@@ -29,7 +29,7 @@ const V1_FALLBACK = "set `engineType: 'v1'` in the workflow settings";
 /** Node settings that engine v2 does not support yet, but that have a v2 way. */
 export type EngineV2NodeSettingCode = Extract<
 	EngineV2ReasonCode,
-	'RETRY_ON_FAIL' | 'CONTINUE_ERROR_OUTPUT' | 'EXECUTE_ONCE'
+	'CONTINUE_ERROR_OUTPUT' | 'EXECUTE_ONCE'
 >;
 
 export interface EngineV2NodeSettingRule {
@@ -48,13 +48,6 @@ export const ENGINE_V2_NODE_SETTING_RULES: Record<
 	EngineV2NodeSettingCode,
 	EngineV2NodeSettingRule
 > = {
-	RETRY_ON_FAIL: {
-		setting: '`retryOnFail: true`',
-		text:
-			'engine v2 does not support Retry On Fail yet. Remove `retryOnFail`. ' +
-			"To continue after a failure, set `onError: 'continueRegularOutput'` and check the result with an IF node. " +
-			`If the workflow must retry, ${V1_FALLBACK}.`,
-	},
 	CONTINUE_ERROR_OUTPUT: {
 		setting: "`onError: 'continueErrorOutput'`",
 		text:

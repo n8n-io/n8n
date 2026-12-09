@@ -1001,7 +1001,7 @@ describe('compileWorkflowSource > host SDK validators', () => {
 });
 
 describe('compileWorkflowSource > target engine', () => {
-	const retryWorkflow = (settings?: WorkflowJSON['settings']): WorkflowJSON => ({
+	const executeOnceWorkflow = (settings?: WorkflowJSON['settings']): WorkflowJSON => ({
 		name: 'Retry workflow',
 		nodes: [
 			{
@@ -1019,7 +1019,7 @@ describe('compileWorkflowSource > target engine', () => {
 				typeVersion: 4.2,
 				position: [200, 0],
 				parameters: { url: 'https://example.test' },
-				retryOnFail: true,
+				executeOnce: true,
 			},
 		],
 		connections: { Start: { main: [[{ node: 'Fetch', type: 'main', index: 0 }]] } },
@@ -1031,7 +1031,7 @@ describe('compileWorkflowSource > target engine', () => {
 		vi.mocked(validateWorkflow).mockImplementationOnce(sdk.validateWorkflow);
 		const result = await compileWorkflowSource(
 			makeContext(),
-			'src/workflows/retry.workflow.json',
+			'src/workflows/execute-once.workflow.json',
 			JSON.stringify(workflow),
 			undefined,
 			engine ? { engine } : undefined,
@@ -1045,20 +1045,20 @@ describe('compileWorkflowSource > target engine', () => {
 	});
 
 	it('blocks a v2 build with a feature that engine v2 cannot run', async () => {
-		expect(await compile(retryWorkflow(), 'v2')).toContain('ENGINE_V2_RETRY_ON_FAIL');
+		expect(await compile(executeOnceWorkflow(), 'v2')).toContain('ENGINE_V2_EXECUTE_ONCE');
 	});
 
 	it('does not check engine v2 support when the engine is v1', async () => {
-		expect(await compile(retryWorkflow(), 'v1')).not.toContain('ENGINE_V2_RETRY_ON_FAIL');
+		expect(await compile(executeOnceWorkflow(), 'v1')).not.toContain('ENGINE_V2_EXECUTE_ONCE');
 	});
 
 	it('does not check engine v2 support when no engine is given', async () => {
-		expect(await compile(retryWorkflow())).not.toContain('ENGINE_V2_RETRY_ON_FAIL');
+		expect(await compile(executeOnceWorkflow())).not.toContain('ENGINE_V2_EXECUTE_ONCE');
 	});
 
 	it('lets the engineType of the code win over the given engine', async () => {
-		expect(await compile(retryWorkflow({ engineType: 'v1' }), 'v2')).not.toContain(
-			'ENGINE_V2_RETRY_ON_FAIL',
+		expect(await compile(executeOnceWorkflow({ engineType: 'v1' }), 'v2')).not.toContain(
+			'ENGINE_V2_EXECUTE_ONCE',
 		);
 	});
 });
