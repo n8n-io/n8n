@@ -3,23 +3,23 @@
  * Prepares a pin PR from the result of base-image-candidates.mjs.
  *
  * The daily PR takes the ready candidates with auto-merge. The review PR takes
- * the ready candidates without auto-merge (they add a package, or a manual run
- * skipped the 24-hour gate), so a person reviews them. The Node PR takes the
- * Node patch: all Node pins and NODE_VERSION. The script updates the pins in
- * docker/docker-bake.hcl and writes the PR body.
+ * the ready candidates without auto-merge (see reviewReasons), so a person
+ * reviews them. The Node PR takes the Node patch: all Node pins and
+ * NODE_VERSION. The script updates the pins in docker/docker-bake.hcl and
+ * writes the PR body.
  *
  * Usage: node base-image-pin-pr.mjs --candidates <json> --group daily|review|node
  *   --body <file>
- * Writes changed=true|false, sources=<names> and title=<PR title> to
- * $GITHUB_OUTPUT, and the PR body to $GITHUB_STEP_SUMMARY, so a preview run
- * shows the PR.
+ * Writes changed=true|false, sources=<names>, title=<PR title>,
+ * auto-merge=true|false and auto-merge-reason=<reasons> to $GITHUB_OUTPUT, and
+ * the PR body to $GITHUB_STEP_SUMMARY, so a preview run shows the PR.
  */
 
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
-import { SEVERITIES, notPinnedReason } from './base-image-candidates.mjs';
+import { SEVERITIES, notPinnedReason, reviewReasons } from './base-image-candidates.mjs';
 
 const BAKE_FILE = 'docker/docker-bake.hcl';
 
@@ -41,6 +41,27 @@ export function selectGroup(results, group) {
 /** The PR title of a group. The Node PR names the new version. */
 export function titleOf(group, results) {
 	return group === 'node' ? `${GROUPS.node} ${results[0].nodePatch.to}` : GROUPS[group];
+}
+
+/**
+ * The auto-merge decision of a refresh PR, from the pins that it changes. Each
+ * script that opens a PR writes it to the PR body and to `auto-merge` in
+ * $GITHUB_OUTPUT. No step merges on this decision yet.
+ */
+export function autoMergeOf(pins) {
+	const reasons = [...new Set(pins.flatMap((pin) => reviewReasons(pin)))];
+	return { ready: pins.length > 0 && reasons.length === 0, reasons };
+}
+
+/** The auto-merge outputs of a PR: `auto-merge`, and `auto-merge-reason` (empty when ready). */
+export const autoMergeOutput = ({ ready, reasons }) =>
+	`auto-merge=${ready}\nauto-merge-reason=${reasons.join('; ')}\n`;
+
+/** The line of the PR body that tells the auto-merge decision. */
+export function renderAutoMerge({ ready, reasons }) {
+	if (ready) return '**Ready for auto-merge: yes.**';
+	const why = reasons.length > 0 ? ` Reasons: ${reasons.join('; ')}.` : '';
+	return `**Ready for auto-merge: no.** A person must review this PR before the merge.${why}`;
 }
 
 /** Sets NODE_VERSION from `from` to `to`. */
@@ -85,6 +106,7 @@ export function removedFindings(result) {
 /** The Markdown body of the pin PR. */
 export function renderBody(results, { group, runUrl }) {
 	const lines = [];
+	const autoMerge = renderAutoMerge(autoMergeOf(results));
 	if (group === 'node') {
 		const { from, to, security } = results[0].nodePatch;
 		lines.push(
@@ -97,7 +119,7 @@ export function renderBody(results, { group, runUrl }) {
 				'',
 			);
 		lines.push(
-			'This PR has no auto-merge. After the merge, master compiles `n8nio/node-pc` and `n8nio/node-patched` from the new Node, and the chain PRs pin the new images.',
+			'After the merge, master compiles `n8nio/node-pc` and `n8nio/node-patched` from the new Node, and the chain PRs pin the new images.',
 			'',
 		);
 	} else {
@@ -106,12 +128,7 @@ export function renderBody(results, { group, runUrl }) {
 			'',
 		);
 	}
-	if (group === 'review') {
-		lines.push(
-			'This PR has no auto-merge. Review each pin below before you merge: it adds packages to the image, a manual run skipped the 24-hour gate, or its publish time comes from the DHI log.',
-			'',
-		);
-	}
+	lines.push(autoMerge, '');
 	for (const result of results) {
 		lines.push(
 			`### \`${result.source}\``,
@@ -195,7 +212,7 @@ function main() {
 		const title = results.length > 0 ? titleOf(values.group, results) : '';
 		appendFileSync(
 			process.env.GITHUB_OUTPUT,
-			`changed=${results.length > 0}\nsources=${sources}\ntitle=${title}\n`,
+			`changed=${results.length > 0}\nsources=${sources}\ntitle=${title}\n${autoMergeOutput(autoMergeOf(results))}`,
 		);
 	}
 }

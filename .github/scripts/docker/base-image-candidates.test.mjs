@@ -17,6 +17,7 @@ import {
 	pickFallback,
 	readEarlierResults,
 	retag,
+	reviewReasons,
 	compareScans,
 	evaluateSource,
 	readPin,
@@ -418,6 +419,48 @@ describe('holdNodePatch', () => {
 	});
 });
 
+describe('reviewReasons', () => {
+	const platforms = (addedPackages) => [{ platform: 'linux/amd64', addedPackages }];
+
+	it('gives no reason for a digest that can auto-merge', () => {
+		assert.deepEqual(reviewReasons({ platforms: platforms([]), publisher: {} }), []);
+	});
+
+	it('gives each reason for a review', () => {
+		assert.deepEqual(
+			reviewReasons({
+				platforms: platforms(['curl']),
+				gateSkipped: true,
+				publisher: { timeSource: 'dhi-log' },
+			}),
+			[
+				'a pin adds packages to the image',
+				'a manual run skipped the 24-hour gate',
+				'a publish time comes from the DHI log',
+			],
+		);
+	});
+
+	it('accepts a DHI log time for a Node update, but not a skipped gate or a new package', () => {
+		const nodePatch = { from: '26.13.0', to: '26.13.1' };
+		const dhiLog = { timeSource: 'dhi-log' };
+		assert.deepEqual(reviewReasons({ platforms: platforms([]), publisher: dhiLog, nodePatch }), []);
+		assert.deepEqual(
+			reviewReasons({
+				platforms: platforms(['curl']),
+				gateSkipped: true,
+				publisher: dhiLog,
+				nodePatch,
+			}),
+			['a pin adds packages to the image', 'a manual run skipped the 24-hour gate'],
+		);
+	});
+
+	it('accepts a pin without platforms or publisher', () => {
+		assert.deepEqual(reviewReasons({ gateSkipped: false }), []);
+	});
+});
+
 describe('applyGate', () => {
 	const now = Date.parse('2026-11-19T12:00:00Z');
 	const candidate = (addedPackages = []) => ({
@@ -473,13 +516,20 @@ describe('applyGate', () => {
 		assert.equal(review.group, 'review');
 	});
 
-	it('puts a Node patch in the node group without auto-merge, also after 24 hours', () => {
+	it('puts a Node patch in the node group with auto-merge after 24 hours', () => {
 		const patch = { ...candidate(), nodePatch: { from: '26.13.0', to: '26.13.1' } };
 		const result = applyGate(patch, publisher(hoursAgo(48)), { now, skipGate: false });
 		assert.equal(result.status, 'ready');
-		assert.equal(result.autoMerge, false);
+		assert.equal(result.autoMerge, true);
 		assert.equal(result.group, 'node');
 		assert.equal(result.gateSkipped, false);
+	});
+
+	it('keeps a Node patch in the node group without auto-merge when it skipped the gate', () => {
+		const patch = { ...candidate(), nodePatch: { from: '26.13.0', to: '26.13.1' } };
+		const result = applyGate(patch, publisher(hoursAgo(1)), { now, skipGate: true });
+		assert.equal(result.autoMerge, false);
+		assert.equal(result.group, 'node');
 	});
 
 	it('turns auto-merge off for a publish time from the DHI log', () => {
@@ -500,6 +550,17 @@ describe('applyGate', () => {
 			{ now, skipGate: false },
 		);
 		assert.equal(result.status, 'in-24h-gate');
+	});
+
+	it('keeps auto-merge on for a Node patch with a publish time from the DHI log', () => {
+		const patch = { ...candidate(), nodePatch: { from: '26.13.0', to: '26.13.1' } };
+		const result = applyGate(
+			patch,
+			{ ...publisher(hoursAgo(48)), timeSource: 'dhi-log' },
+			{ now, skipGate: false },
+		);
+		assert.equal(result.autoMerge, true);
+		assert.equal(result.group, 'node');
 	});
 
 	it('turns auto-merge off for a digest that adds a package', () => {
