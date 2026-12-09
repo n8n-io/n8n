@@ -79,13 +79,9 @@ function mapNested(
 }
 
 function cachedForBudget(cache: BudgetCache | undefined, budget: number): WalkResult | undefined {
-	if (!cache) return undefined;
-	let bestKey: number | undefined;
-	for (const key of cache.keys()) {
-		if (key >= budget && (bestKey === undefined || key < bestKey)) bestKey = key;
-	}
-	if (bestKey === undefined) return undefined;
-	const entry = cache.get(bestKey);
+	// Only an exact budget match is reusable: a walk with more budget transformed items below this
+	// path's cutoff, and a walk with less left items below it untransformed. Both are wrong here.
+	const entry = cache?.get(budget);
 	return entry === IN_PROGRESS || entry === undefined ? undefined : entry;
 }
 
