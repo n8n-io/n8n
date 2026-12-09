@@ -1,0 +1,83 @@
+import { isInProjectSlice } from '../base-branch-files';
+import { readBranchIndex } from '../branch-index';
+
+describe('readBranchIndex', () => {
+	it('places workflows and credentials of every project, and names each project from its file', async () => {
+		const readFiles = vi.fn(
+			async (paths: readonly string[]) =>
+				new Map(
+					paths.flatMap((path) =>
+						path === 'n8n/projects/alpha-p1/project.json'
+							? [[path, JSON.stringify({ id: 'p1', name: 'Alpha' })] as const]
+							: [],
+					),
+				),
+		);
+
+		const index = await readBranchIndex(
+			[
+				'n8n/manifest.json',
+				'n8n/projects/alpha-p1/project.json',
+				'n8n/projects/alpha-p1/workflows/sync-w1/workflow.json',
+				'n8n/projects/alpha-p1/workflows/sync-w1/workflow-metadata.json',
+				'n8n/projects/alpha-p1/credentials/key-c1/credential.json',
+				'n8n/projects/beta-p2/project.json',
+				'n8n/projects/beta-p2/folders/ops-f1/workflows/report-w2/workflow.json',
+				'n8n/credentials/global-c2/credential.json',
+			],
+			readFiles,
+		);
+
+		expect(readFiles).toHaveBeenCalledExactlyOnceWith([
+			'n8n/projects/alpha-p1/project.json',
+			'n8n/projects/beta-p2/project.json',
+		]);
+		expect(index).toEqual({
+			projects: [
+				{ id: 'p1', name: 'Alpha', target: 'projects/alpha-p1' },
+				// The file of beta gives no name, so beta takes its id.
+				{ id: 'p2', name: 'p2', target: 'projects/beta-p2' },
+			],
+			workflows: [
+				{ id: 'w1', target: 'projects/alpha-p1/workflows/sync-w1' },
+				{ id: 'w2', target: 'projects/beta-p2/folders/ops-f1/workflows/report-w2' },
+			],
+			credentials: [
+				{ id: 'c1', target: 'projects/alpha-p1/credentials/key-c1' },
+				{ id: 'c2', target: 'credentials/global-c2' },
+			],
+		});
+	});
+
+	it('names a project whose file is not valid JSON by its id', async () => {
+		const index = await readBranchIndex(
+			['n8n/projects/alpha-p1/project.json'],
+			async (paths) => new Map(paths.map((path) => [path, 'not json'])),
+		);
+
+		expect(index.projects).toEqual([{ id: 'p1', name: 'p1', target: 'projects/alpha-p1' }]);
+	});
+
+	it('reads no file when the branch holds no project', async () => {
+		const readFiles = vi.fn();
+
+		const index = await readBranchIndex(['n8n/manifest.json'], readFiles);
+
+		expect(index).toEqual({ projects: [], workflows: [], credentials: [] });
+		expect(readFiles).not.toHaveBeenCalled();
+	});
+});
+
+describe('isInProjectSlice', () => {
+	it.each([
+		['manifest.json', true],
+		['projects/alpha-p1/project.json', true],
+		['projects/alpha-p1/workflows/sync-w1/workflow.json', true],
+		['projects/beta-p2/workflows/report-w2/workflow.json', false],
+		['projects/beta-p2/project.json', false],
+		['credentials/global-c2/credential.json', true],
+		['tags/urgent-t1/tag.json', true],
+	])('%s is in the slice of p1: %s', (packagePath, inSlice) => {
+		expect(isInProjectSlice(packagePath, 'p1')).toBe(inSlice);
+	});
+});

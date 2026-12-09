@@ -19,6 +19,7 @@ import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schem
 
 import {
 	canonicalizeManifest,
+	commitPackageCacheKey,
 	DerivedPackageReader,
 	derivePackage,
 	freezeDerivedPackage,
@@ -710,8 +711,8 @@ describe('DerivedPackageReader', () => {
 		it('reads the files of a commit once and returns a frozen package', async () => {
 			const readFiles = vi.fn(async () => files());
 
-			const a = await reader.readAtCommit('sha-1', readFiles);
-			const b = await reader.readAtCommit('sha-1', readFiles);
+			const a = await reader.readAtCommit({ commitSha: 'sha-1' }, readFiles);
+			const b = await reader.readAtCommit({ commitSha: 'sha-1' }, readFiles);
 
 			expect(b).toBe(a);
 			expect(readFiles).toHaveBeenCalledTimes(1);
@@ -720,10 +721,10 @@ describe('DerivedPackageReader', () => {
 		});
 
 		it('caches a commit without a package', async () => {
-			await reader.readAtCommit('sha-2', async () => new Map());
+			await reader.readAtCommit({ commitSha: 'sha-2' }, async () => new Map());
 			const readFiles = vi.fn(async () => files());
 
-			expect(await reader.readAtCommit('sha-2', readFiles)).toBeNull();
+			expect(await reader.readAtCommit({ commitSha: 'sha-2' }, readFiles)).toBeNull();
 			expect(readFiles).not.toHaveBeenCalled();
 		});
 
@@ -753,12 +754,26 @@ describe('DerivedPackageReader', () => {
 			]);
 		});
 
+		it('keeps the slice of a project apart from the whole package of the commit', async () => {
+			const whole = await reader.readCommit({ commitSha: 'sha-5', files: files() });
+			const slice = await reader.readCommit({
+				commitSha: 'sha-5',
+				projectId: 'p1',
+				files: filesOf({ 'manifest.json': { packageFormatVersion: '1' } }),
+			});
+
+			expect(slice.manifest).not.toBe(whole.manifest);
+			expect(slice.manifest.projects).toBeUndefined();
+			expect(commitPackageCacheKey('sha-5')).toBe('sha-5:n8n');
+			expect(commitPackageCacheKey('sha-5', 'p1')).toBe('sha-5:n8n:p1');
+		});
+
 		it('reads the files of a commit once for concurrent calls', async () => {
 			const readFiles = vi.fn(async () => files());
 
 			const [a, b] = await Promise.all([
-				reader.readAtCommit('sha-6', readFiles),
-				reader.readAtCommit('sha-6', readFiles),
+				reader.readAtCommit({ commitSha: 'sha-concurrent' }, readFiles),
+				reader.readAtCommit({ commitSha: 'sha-concurrent' }, readFiles),
 			]);
 
 			expect(b).toBe(a);
@@ -778,23 +793,23 @@ describe('DerivedPackageReader', () => {
 
 			await expect(
 				Promise.all([
-					reader.readAtCommit('sha-failed', broken),
-					reader.readAtCommit('sha-failed', broken),
+					reader.readAtCommit({ commitSha: 'sha-failed' }, broken),
+					reader.readAtCommit({ commitSha: 'sha-failed' }, broken),
 				]),
 			).rejects.toThrow('manifest.json is not valid JSON');
 			expect(broken).toHaveBeenCalledTimes(1);
 
-			expect(await reader.readAtCommit('sha-failed', async () => files())).not.toBeNull();
+			expect(await reader.readAtCommit({ commitSha: 'sha-failed' }, async () => files())).not.toBeNull();
 		});
 
 		it('keeps at most 16 packages', async () => {
 			const first = vi.fn(async () => files());
-			await reader.readAtCommit('sha-lru-0', first);
+			await reader.readAtCommit({ commitSha: 'sha-lru-0' }, first);
 			for (let i = 1; i <= 16; i++) {
-				await reader.readAtCommit(`sha-lru-${i}`, async () => files());
+				await reader.readAtCommit({ commitSha: `sha-lru-${i}` }, async () => files());
 			}
 
-			await reader.readAtCommit('sha-lru-0', first);
+			await reader.readAtCommit({ commitSha: 'sha-lru-0' }, first);
 
 			expect(first).toHaveBeenCalledTimes(2);
 		});
@@ -809,22 +824,22 @@ describe('DerivedPackageReader', () => {
 				return large;
 			});
 
-			await reader.readAtCommit('sha-large', readFiles);
-			await reader.readAtCommit('sha-large', readFiles);
+			await reader.readAtCommit({ commitSha: 'sha-large' }, readFiles);
+			await reader.readAtCommit({ commitSha: 'sha-large' }, readFiles);
 
 			expect(readFiles).toHaveBeenCalledTimes(2);
 		});
 
 		it('reads a package again after 15 minutes without a read', async () => {
 			const readFiles = vi.fn(async () => files());
-			await reader.readAtCommit('sha-ttl', readFiles);
+			await reader.readAtCommit({ commitSha: 'sha-ttl' }, readFiles);
 			// The cache keeps the current time for 1 ms.
 			await new Promise((resolve) => setTimeout(resolve, 5));
 			const start = performance.now();
 			const now = vi.spyOn(performance, 'now').mockReturnValue(start + 15 * 60 * 1000 + 1);
 
 			try {
-				await reader.readAtCommit('sha-ttl', readFiles);
+				await reader.readAtCommit({ commitSha: 'sha-ttl' }, readFiles);
 			} finally {
 				now.mockRestore();
 			}

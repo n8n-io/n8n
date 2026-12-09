@@ -9,6 +9,7 @@ import type {
 import { z } from 'zod';
 
 import type { PackageFile } from './base-branch-files';
+import type { BranchIndex } from './branch-index';
 import type { DerivedPackage } from './derived-package';
 
 export type PromotionGitApplySettings = z.infer<typeof promotionGitApplySettingsSchema>;
@@ -83,6 +84,13 @@ export type BranchPackage = Readonly<{
 	/** Whether the branch holds a package manifest. It can list other projects when `files` is empty. */
 	hasManifest: boolean;
 	readFiles: (paths: readonly string[]) => Promise<Map<string, string>>;
+	/**
+	 * The package derived from the slice of the project at `commitSha`, with the import limits on
+	 * the slice. `null` when the branch has no commit or no package.
+	 */
+	readPackage: () => Promise<DerivedPackage | null>;
+	/** Where the branch holds the projects, workflows and credentials of every project. */
+	readIndex: () => Promise<BranchIndex>;
 }>;
 
 /** The package at one commit of the checkout. */

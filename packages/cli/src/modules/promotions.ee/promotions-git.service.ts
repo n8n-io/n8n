@@ -34,6 +34,7 @@ import {
 	PROMOTION_KEY_COMMENT,
 	STALE_GIT_LOCK_AGE_MS,
 } from './constants';
+import { isInProjectSlice } from './base-branch-files';
 import { PromotionReviewCommitsMissingError } from './promotion-review-commits-missing.error';
 import { deleteTrash, isMissing, moveToTrash } from './promotion-working-directory.service';
 import {
@@ -926,11 +927,14 @@ export class PromotionsGitService {
 		commitSha,
 		directory,
 		limits,
+		projectId,
 		...operation
 	}: GitOperation & {
 		commitSha: string;
 		directory: string;
 		limits: TreeReadLimits;
+		/** Reads only the slice of this project, and checks the limits on the slice. */
+		projectId?: string;
 	}): Promise<Map<string, Buffer>> {
 		const { paths, branchName, environmentId } = operation;
 		if (!COMMIT_SHA.test(commitSha)) {
@@ -949,7 +953,13 @@ export class PromotionsGitService {
 					'--',
 					`${directory}/`,
 				]);
-				const entries = parseTreeEntries(tree, directory);
+				const entries = parseTreeEntries(
+					tree,
+					directory,
+					projectId === undefined
+						? undefined
+						: (entryPath) => isInProjectSlice(entryPath, projectId),
+				);
 				assertWithinLimits(entries, limits);
 				if (entries.length === 0) return new Map();
 
@@ -1322,18 +1332,24 @@ async function hasCommit(git: SimpleGit, commitSha: string): Promise<boolean> {
 }
 
 /** Parses `ls-tree -r -l -z`. Like a package folder on disk, the tree may hold only regular files. */
-function parseTreeEntries(output: string, directory: string): TreeEntry[] {
+/** With `select`, it checks and returns only the entries that `select` keeps. */
+function parseTreeEntries(
+	output: string,
+	directory: string,
+	select?: (entryPath: string) => boolean,
+): TreeEntry[] {
 	return output
 		.split('\0')
 		.filter(Boolean)
-		.map((line) => {
+		.flatMap((line) => {
 			const tab = line.indexOf('\t');
 			const [mode, type, objectName, size] = line.slice(0, tab).split(/\s+/);
 			const entryPath = line.slice(tab + 1 + directory.length + 1);
+			if (select && !select(entryPath)) return [];
 			if (type !== 'blob' || mode === '120000') {
 				throw new BadRequestError(`Package contains a disallowed entry type for "${entryPath}"`);
 			}
-			return { path: entryPath, objectName, size: Number(size) };
+			return [{ path: entryPath, objectName, size: Number(size) }];
 		});
 }
 
