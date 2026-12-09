@@ -1349,9 +1349,18 @@ describe('cancel', () => {
 			service.registerAbortController('job-1', controller);
 
 			expect(await service.cancelForUser('agent-1', 'thread-1', 'job-1')).toBe('cancelled');
+			expect(jobRepository.findByParentThread).toHaveBeenCalledWith('thread-1', ['job-1']);
 			expect(controller.signal.aborted).toBe(true);
 			expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
 			expect(wakeService.requestWake).toHaveBeenCalledWith('thread-1');
+		});
+
+		it('does not find a job that the thread does not have', async () => {
+			const { service, jobRepository } = setup();
+			jobRepository.findByParentThread.mockResolvedValue([]);
+
+			expect(await service.cancelForUser('agent-1', 'thread-1', 'job-1')).toBe('not-found');
+			expect(jobRepository.settleIfActive).not.toHaveBeenCalled();
 		});
 
 		it('does not find a job of another agent', async () => {

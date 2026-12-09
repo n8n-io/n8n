@@ -335,10 +335,9 @@ function readHostnameDecision(ctx: BrowserToolRunContext): HostnameDecision | un
 	const card = z.object({ hostname: z.string() }).safeParse(payload.data.args);
 	if (!card.success) return undefined;
 	const decision = APPROVAL_RESUME_SCHEMA.safeParse(ctx.resumeData);
-	return {
-		hostname: card.data.hostname,
-		...(decision.success ? decision.data : { approved: false }),
-	};
+	return decision.success
+		? { hostname: card.data.hostname, ...decision.data }
+		: { hostname: card.data.hostname, approved: false };
 }
 
 /** Names the hostname, not the tool: a grant for one hostname must not allow the others. */

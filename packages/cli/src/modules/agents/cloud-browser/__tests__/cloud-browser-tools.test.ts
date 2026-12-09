@@ -203,6 +203,15 @@ describe('createCloudBrowserTools', () => {
 		expect(sessions.closedReason).toHaveBeenCalledWith('thread-1');
 	});
 
+	it('runs no browser tool in a run without a thread', async () => {
+		const execute = openSessionWith('browser_click', { content: [] });
+
+		expect(await callTool('browser_click', { element: { ref: 'e1' } }, {})).toEqual(
+			modelText('The browser is not available in this run.'),
+		);
+		expect(execute).not.toHaveBeenCalled();
+	});
+
 	it('gives the message of a failed browser tool to the model', async () => {
 		const execute = openSessionWith('browser_back', { content: [] });
 		execute.mockRejectedValue(new Error('Page crashed'));
@@ -261,6 +270,8 @@ describe('createCloudBrowserTools', () => {
 				expect.anything(),
 			);
 			expect(output).toEqual(modelText('{"url":"https://example.com/"}'));
+			// The hostname was allowed before, so nothing new is allowed for the session.
+			expect(sessions.allowHostname).not.toHaveBeenCalled();
 		});
 
 		it('tells the model where sites see the browser, before the page', async () => {
@@ -412,6 +423,16 @@ describe('createCloudBrowserTools', () => {
 			);
 		});
 
+		it('names no hostname for a window whose address is not a URL', async () => {
+			windowChange = 'closed';
+			windowUrls.set('page-1', 'not a url');
+			openSessionWith('browser_click', { content: [{ type: 'text', text: 'Clicked' }] });
+
+			expect(await callTool('browser_click', { element: { ref: 'e1' } })).toEqual(
+				modelText('Clicked\nThe window closed. Browser tools act on the previous window again.'),
+			);
+		});
+
 		it('tells the model that the window closed, after the text of a result', async () => {
 			windowChange = 'closed';
 			windowUrls.set('page-1', 'https://example.com/');
@@ -464,6 +485,36 @@ describe('createCloudBrowserTools', () => {
 				expect(execute).not.toHaveBeenCalled();
 			},
 		);
+
+		it('refuses a call that touches something other than a website, without asking', async () => {
+			const execute = openSessionWith('browser_click', { content: [] });
+			Object.assign(toolkits.get('thread-1')!.tools[0], {
+				getAffectedResources: () => [
+					{ toolGroup: 'browser', kind: 'credential', resource: 'x', description: 'x' },
+				],
+			});
+
+			expect(await callTool('browser_click', { element: { ref: 'e1' } })).toEqual(
+				modelText('The cloud browser does not support this action.'),
+			);
+			expect(suspend).not.toHaveBeenCalled();
+			expect(execute).not.toHaveBeenCalled();
+		});
+
+		it('asks as for a new call when the card of a resume names no hostname', async () => {
+			const output = await callTool(
+				'browser_start_session',
+				{ url: 'https://github.com/n8n' },
+				{
+					...runContext,
+					suspendPayload: { type: 'approval', toolName: 'browser_start_session', args: {} },
+					resumeData: { approved: true },
+				},
+			);
+
+			expect(output).toBe(suspended);
+			expect(sessions.start).not.toHaveBeenCalled();
+		});
 
 		it('refuses a call on a page without a host, without asking', async () => {
 			currentHostname = 'browser';
@@ -523,6 +574,54 @@ describe('createCloudBrowserTools', () => {
 			expect(execute).toHaveBeenCalled();
 			expect(hostnamesAllowedInSession).toEqual(new Set(['github.com']));
 			expect(approvedKeys).toEqual(new Set([hostnameKey('example.com')]));
+		});
+
+		it('opens the session after the user allows the hostname for the session, without asking again', async () => {
+			// The approved keys of the run do not change in the run that the answer resumes.
+			onDecision.mockResolvedValueOnce(undefined);
+			sessions.start.mockImplementation(async () => {
+				openSessionWith('browser_navigate', { content: [], structuredContent: { url: 'x' } });
+				return { id: 'sess-1', regionId: 'us-east-1' };
+			});
+
+			const output = await callTool(
+				'browser_start_session',
+				{ url: 'https://github.com/n8n' },
+				resumeContext('browser_start_session', 'github.com', { approved: true, scope: 'session' }),
+			);
+
+			expect(output).toEqual(modelText('{"url":"x"}'));
+			expect(suspend).not.toHaveBeenCalled();
+			expect(hostnamesAllowedInSession).toEqual(new Set());
+		});
+
+		it('runs the call after the user allows its hostname once in a run that cannot keep answers', async () => {
+			currentHostname = 'github.com';
+			const execute = openSessionWith('browser_click', { content: [] });
+			const { approvalContext: _, ...ctx } = resumeContext('browser_click', 'github.com', {
+				approved: true,
+				scope: 'once',
+			});
+
+			await callTool('browser_click', { element: { ref: 'e1' } }, ctx);
+
+			expect(execute).toHaveBeenCalled();
+			expect(hostnamesAllowedInSession).toEqual(new Set(['github.com']));
+		});
+
+		it('tells the model when the user did not allow the hostname of a browser tool call', async () => {
+			currentHostname = 'github.com';
+			const execute = openSessionWith('browser_click', { content: [] });
+
+			const output = await callTool(
+				'browser_click',
+				{ element: { ref: 'e1' } },
+				resumeContext('browser_click', 'github.com', { approved: false }),
+			);
+
+			expect(output).toEqual(modelText('The user did not allow the browser on github.com.'));
+			expect(execute).not.toHaveBeenCalled();
+			expect(hostnamesAllowedInSession).toEqual(new Set());
 		});
 
 		it('keeps the hostname allowed in the thread when the user allows it for the session', async () => {

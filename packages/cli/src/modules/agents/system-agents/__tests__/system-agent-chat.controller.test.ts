@@ -651,9 +651,10 @@ describe('SystemAgentChatController', () => {
 			const { controller, backgroundJobService } = setup();
 			backgroundJobService.cancelForUser.mockResolvedValue('not-found');
 
-			await expect(
-				controller.cancelBackgroundJob(request({ ...params, jobId: 'job-1' })),
-			).rejects.toThrow(NotFoundError);
+			const call = controller.cancelBackgroundJob(request({ ...params, jobId: 'job-1' }));
+
+			await expect(call).rejects.toThrow(NotFoundError);
+			await expect(call).rejects.toThrow('Background job not found');
 		});
 
 		describe('approval of a job', () => {
@@ -734,9 +735,10 @@ describe('SystemAgentChatController', () => {
 				const { controller, backgroundJobService, cloudBrowserSessions } = setup();
 				backgroundJobService.findJobOfThread.mockResolvedValue(undefined);
 
-				await expect(
-					controller.getBackgroundJobCloudBrowserLiveView(request(jobParams)),
-				).rejects.toThrow(NotFoundError);
+				const call = controller.getBackgroundJobCloudBrowserLiveView(request(jobParams));
+
+				await expect(call).rejects.toThrow(NotFoundError);
+				await expect(call).rejects.toThrow('Background job not found');
 				expect(cloudBrowserSessions.getLiveView).not.toHaveBeenCalled();
 			});
 

@@ -89,6 +89,17 @@ describe('AiGatewayCloudBrowserSessionProvider', () => {
 		expect(await provider.getLiveViewUrl(scope, 'session-1', targetId)).toBe(link);
 	});
 
+	it('gives the live view link of the whole session when the gateway lists no windows', async () => {
+		// The type lists `pages`, but the response of the gateway can leave it out.
+		aiGateway.getLiveView.mockResolvedValue({
+			debuggerFullscreenUrl: 'https://live.test/session-1',
+		} as Awaited<ReturnType<typeof aiGateway.getLiveView>>);
+
+		expect(await provider.getLiveViewUrl(scope, 'session-1', 'page-1')).toBe(
+			'https://live.test/session-1',
+		);
+	});
+
 	it('releases a session for the user with the attribution of the scope', async () => {
 		await provider.releaseSession(scope, 'session-1');
 

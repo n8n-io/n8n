@@ -420,6 +420,42 @@ describe('CloudBrowserSessionManager', () => {
 			expect(windowsAfterCall()).toEqual({ count: 2, change: undefined });
 		});
 
+		it('gives no windows and no change for a thread without a session', () => {
+			expect(windowsAfterCall()).toEqual({ count: 0, change: undefined });
+		});
+
+		it('keeps the tools on the last window and notes no change when that window closes', async () => {
+			const { toolkit, state, changeWindow } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+			windowsAfterCall();
+
+			changeWindow('closed', 'page-1');
+
+			expect(state.activePageId).toBe('page-1');
+			expect(windowsAfterCall()).toEqual({ count: 0, change: undefined });
+		});
+
+		it('logs and keeps the session when the connection is gone as a window opens', async () => {
+			const { toolkit, connection, changeWindow } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+			connection.getConnection = () => {
+				throw new Error('not connected');
+			};
+
+			changeWindow('opened', 'page-2');
+
+			expect(logger.debug).toHaveBeenCalledWith(
+				'Failed to move the cloud browser tools to the current window',
+				expect.objectContaining({ threadId: 'thread-1' }),
+			);
+			expect(windowsAfterCall()).toEqual({
+				count: 2,
+				change: { type: 'opened', pageId: 'page-2' },
+			});
+		});
+
 		it('notes a window that opened between two calls', async () => {
 			const { toolkit, changeWindow } = fakeToolkit();
 			createBrowserTools.mockReturnValue(toolkit);
@@ -460,6 +496,18 @@ describe('CloudBrowserSessionManager', () => {
 			await manager.getLiveView('thread-1', 'user-1');
 
 			expect(provider.getLiveViewUrl).toHaveBeenCalledWith(scope, 'sess-1', 'target-of-page-2');
+		});
+
+		it('gives the link of the whole session when the browser cannot name its windows', async () => {
+			const { toolkit, state, changeWindow } = fakeToolkit();
+			Object.assign(state.adapter, { getTargetId: undefined });
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+			changeWindow('opened', 'page-2');
+
+			await manager.getLiveView('thread-1', 'user-1');
+
+			expect(provider.getLiveViewUrl).toHaveBeenCalledWith(scope, 'sess-1', undefined);
 		});
 
 		it('hides the session from another user', async () => {
