@@ -22,6 +22,7 @@ const configs = {
 		rules: {
 			'@n8n/community-nodes/ai-node-package-json': 'error',
 			'@n8n/community-nodes/class-name-matches-filename': 'error',
+			'@n8n/community-nodes/codex-matches-node-filename': 'warn',
 			'@n8n/community-nodes/codex-node-name': 'warn',
 			'@n8n/community-nodes/no-restricted-globals': 'error',
 			'@n8n/community-nodes/no-restricted-imports': 'error',
@@ -84,6 +85,7 @@ const configs = {
 		rules: {
 			'@n8n/community-nodes/ai-node-package-json': 'error',
 			'@n8n/community-nodes/class-name-matches-filename': 'error',
+			'@n8n/community-nodes/codex-matches-node-filename': 'warn',
 			'@n8n/community-nodes/codex-node-name': 'warn',
 			'@n8n/community-nodes/credential-password-field': 'error',
 			'@n8n/community-nodes/credential-unnecessary-password': 'warn',
