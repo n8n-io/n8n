@@ -1209,6 +1209,18 @@ describe('AiGatewayService', () => {
 			expect(result).toEqual({ budget: 10, balance: 7, hasEverToppedUp: false });
 		});
 
+		it.each([null, 'not json', { balance: 7 }])(
+			'throws UserError when the wallet response is %j',
+			async (body) => {
+				requestMock
+					.mockResolvedValueOnce(ok({ token: 'mock-jwt', expiresIn: 3600 }))
+					.mockResolvedValueOnce(ok(body));
+				const service = makeService();
+
+				await expect(service.getWallet(USER_ID)).rejects.toThrow(UserError);
+			},
+		);
+
 		it('defaults hasEverToppedUp to false when the gateway omits it', async () => {
 			requestMock
 				.mockResolvedValueOnce(ok({ token: 'mock-jwt', expiresIn: 3600 }))

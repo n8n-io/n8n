@@ -34,9 +34,11 @@ import { OwnershipService } from '@/services/ownership.service';
 import { UrlService } from '@n8n/backend-services';
 import { z } from 'zod';
 
-// Only a gateway that reads the wallet from Cloud sends these. A malformed value is dropped,
-// so that the balance still loads.
-const optionalWalletFieldsSchema = z.object({
+// A malformed optional field is dropped, so that the balance still loads.
+const walletResponseSchema = z.object({
+	budget: z.number(),
+	balance: z.number(),
+	hasEverToppedUp: z.boolean().catch(false),
 	state: z.enum(['healthy', 'running_low', 'empty']).optional().catch(undefined),
 	autoTopUpEnabled: z.boolean().optional().catch(undefined),
 });
@@ -495,16 +497,11 @@ export class AiGatewayService {
 	}
 
 	private parseWalletResponse(data: unknown): AiGatewayWalletResponse {
-		const d = data as { budget?: unknown; balance?: unknown; hasEverToppedUp?: unknown };
-		if (typeof d.budget !== 'number' || typeof d.balance !== 'number') {
+		const parsed = walletResponseSchema.safeParse(data);
+		if (!parsed.success) {
 			throw new UserError('Gateway credits returned an invalid wallet response.');
 		}
-		return {
-			budget: d.budget,
-			balance: d.balance,
-			hasEverToppedUp: d.hasEverToppedUp === true,
-			...optionalWalletFieldsSchema.parse(data),
-		};
+		return parsed.data;
 	}
 
 	/**
