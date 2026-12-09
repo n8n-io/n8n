@@ -167,6 +167,20 @@ describe('AddCredentialToOAuthAccessTokens Migration', () => {
 		return rows.map((r) => r.columns);
 	}
 
+	/** The statement that creates the index on the credential column, as the engine stores it. */
+	async function credentialIndexDefinition(): Promise<string> {
+		const rows = context.isSqlite
+			? await context.runQuery<Array<{ definition: string }>>(
+					"SELECT sql AS definition FROM sqlite_master WHERE type = 'index' AND tbl_name = :name",
+					{ name: `${context.tablePrefix}oauth_access_tokens` },
+				)
+			: await context.runQuery<Array<{ definition: string }>>(
+					'SELECT indexdef AS definition FROM pg_indexes WHERE tablename = :name',
+					{ name: `${context.tablePrefix}oauth_access_tokens` },
+				);
+		return rows.map((r) => r.definition).find((d) => d?.includes('credentialId')) ?? '';
+	}
+
 	describe('up', () => {
 		it('adds a nullable credential column with a cascading foreign key and an index', async () => {
 			await migrate(async () => await runSingleMigration(MIGRATION_NAME));
@@ -182,6 +196,8 @@ describe('AddCredentialToOAuthAccessTokens Migration', () => {
 				onDelete: 'CASCADE',
 			});
 			expect(await indexedColumns()).toContainEqual(['credentialId']);
+			// Partial: the tokens without a credential are not in the index.
+			expect(await credentialIndexDefinition()).toMatch(/WHERE.*credentialId.*IS NOT NULL/i);
 		});
 
 		it('leaves existing tokens unchanged, without a credential', async () => {

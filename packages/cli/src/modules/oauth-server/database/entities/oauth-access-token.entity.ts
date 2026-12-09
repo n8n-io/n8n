@@ -8,6 +8,9 @@ import { OAuthClientCredential } from './oauth-client-credential.entity';
 @Index('IDX_oauth_access_tokens_resource', ['resource'], {
 	where: '"resource" IS NOT NULL',
 })
+@Index('IDX_oauth_access_tokens_credentialId', ['credentialId'], {
+	where: '"credentialId" IS NOT NULL',
+})
 export class AccessToken {
 	@Column({ type: 'varchar', primary: true })
 	token: string;
@@ -41,7 +44,6 @@ export class AccessToken {
 	@JoinColumn({ name: 'credentialId' })
 	credential: OAuthClientCredential | null;
 
-	@Index()
 	@Column({ type: 'uuid', nullable: true })
 	credentialId: string | null;
 }

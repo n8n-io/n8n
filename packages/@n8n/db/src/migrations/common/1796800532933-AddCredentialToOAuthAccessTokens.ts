@@ -35,7 +35,8 @@ export class AddCredentialToOAuthAccessTokens1796800532933 implements Reversible
 		}
 
 		// Serves the cascade from a deleted credential, and the lookup of the tokens of one credential.
-		await createIndex(tableName, ['credentialId']);
+		// Partial: most tokens have no credential, and no lookup needs those rows.
+		await createIndex(tableName, ['credentialId'], false, undefined, `${credentialId} IS NOT NULL`);
 	}
 
 	async down({ schemaBuilder: { dropIndex }, escape, runQuery }: MigrationContext) {

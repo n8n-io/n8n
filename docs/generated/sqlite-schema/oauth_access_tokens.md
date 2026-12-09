@@ -35,7 +35,7 @@ CREATE TABLE "oauth_access_tokens" ("token" varchar PRIMARY KEY NOT NULL, "clien
 
 | Name | Definition |
 | ---- | ---------- |
-| IDX_oauth_access_tokens_credentialId | CREATE INDEX "IDX_oauth_access_tokens_credentialId" ON "oauth_access_tokens" ("credentialId")  |
+| IDX_oauth_access_tokens_credentialId | CREATE INDEX "IDX_oauth_access_tokens_credentialId" ON "oauth_access_tokens" ("credentialId") WHERE "credentialId" IS NOT NULL |
 | IDX_oauth_access_tokens_resource | CREATE INDEX "IDX_oauth_access_tokens_resource" ON "oauth_access_tokens" ("resource") WHERE "resource" IS NOT NULL |
 | sqlite_autoindex_oauth_access_tokens_1 | PRIMARY KEY (token) |
 

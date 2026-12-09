@@ -1,6 +1,6 @@
 import { BaseRepository, TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource, IsNull } from '@n8n/typeorm';
+import { Brackets, DataSource, IsNull, MoreThan } from '@n8n/typeorm';
 
 import { OAuthClientCredential } from '../entities/oauth-client-credential.entity';
 
@@ -25,13 +25,24 @@ export class OAuthClientCredentialRepository {
 
 	/**
 	 * Records a login with the credential. Returns false when the credential is
-	 * revoked. The update locks the row, so a revoke in another transaction
-	 * cannot go between this check and the token that the login inserts.
+	 * revoked, or is expired at `at`. The update locks the row, so a revoke in
+	 * another transaction cannot go between this check and the token that the
+	 * login inserts.
 	 */
 	async markUsed(id: string, at: Date, ctx: OperationContext): Promise<boolean> {
+		// One statement with both conditions. `update()` with a list of criteria matches by ID only.
 		const result = await this.table
 			.managerFor(ctx)
-			.update(OAuthClientCredential, { id, revokedAt: IsNull() }, { lastUsedAt: at });
+			.createQueryBuilder()
+			.update(OAuthClientCredential)
+			.set({ lastUsedAt: at })
+			.where({ id, revokedAt: IsNull() })
+			.andWhere(
+				new Brackets((qb) =>
+					qb.where({ expiresAt: IsNull() }).orWhere({ expiresAt: MoreThan(at) }),
+				),
+			)
+			.execute();
 		return (result.affected ?? 0) > 0;
 	}
 }

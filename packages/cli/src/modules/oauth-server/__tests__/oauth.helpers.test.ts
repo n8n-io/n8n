@@ -238,6 +238,10 @@ describe('OAuthHelpers', () => {
 			expect(OAuthHelpers.basicAuthClientId(basicHeader('client%20123:secret'))).toBe('client 123');
 		});
 
+		it('should decode a plus sign in the client id as a space', () => {
+			expect(OAuthHelpers.basicAuthClientId(basicHeader('client+123:secret'))).toBe('client 123');
+		});
+
 		it('should return an id that is not form-encoded as sent', () => {
 			expect(OAuthHelpers.basicAuthClientId(basicHeader('client%id:secret'))).toBe('client%id');
 		});

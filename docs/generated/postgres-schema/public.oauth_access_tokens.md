@@ -26,7 +26,7 @@
 
 | Name | Definition |
 | ---- | ---------- |
-| IDX_oauth_access_tokens_credentialId | CREATE INDEX "IDX_oauth_access_tokens_credentialId" ON public.oauth_access_tokens USING btree ("credentialId") |
+| IDX_oauth_access_tokens_credentialId | CREATE INDEX "IDX_oauth_access_tokens_credentialId" ON public.oauth_access_tokens USING btree ("credentialId") WHERE ("credentialId" IS NOT NULL) |
 | IDX_oauth_access_tokens_resource | CREATE INDEX "IDX_oauth_access_tokens_resource" ON public.oauth_access_tokens USING btree (resource) WHERE (resource IS NOT NULL) |
 | PK_dcd71f96a5d5f4bf79e67d322bf | CREATE UNIQUE INDEX "PK_dcd71f96a5d5f4bf79e67d322bf" ON public.oauth_access_tokens USING btree (token) |
 

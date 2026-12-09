@@ -63,6 +63,11 @@ export class OAuthHelpers {
 		return targetUrl.toString();
 	}
 
+	/** The form encoding writes a space as `+` (RFC 6749 appendix B). */
+	private static formDecode(value: string): string {
+		return decodeURIComponent(value.replace(/\+/g, ' '));
+	}
+
 	/**
 	 * Client id from a `client_secret_basic` Authorization header, which carries
 	 * it as the form-encoded username (RFC 6749 §2.3.1). Returns the username
@@ -76,7 +81,7 @@ export class OAuthHelpers {
 		if (!username) return undefined;
 
 		try {
-			return decodeURIComponent(username);
+			return OAuthHelpers.formDecode(username);
 		} catch {
 			// A client that did not form-encode its id; report it as sent.
 			return username;
@@ -103,13 +108,10 @@ export class OAuthHelpers {
 		];
 		if (!username || !password) return undefined;
 
-		// The form encoding writes a space as `+` (RFC 6749 appendix B).
-		const formDecode = (value: string) => decodeURIComponent(value.replace(/\+/g, ' '));
-
 		try {
 			return {
-				clientId: formDecode(username),
-				clientSecret: formDecode(password),
+				clientId: OAuthHelpers.formDecode(username),
+				clientSecret: OAuthHelpers.formDecode(password),
 			};
 		} catch {
 			// A client that did not form-encode its id or secret; report them as sent.
