@@ -1,13 +1,14 @@
 <script lang="ts" setup>
 import { useUIStore } from '@/app/stores/ui.store';
-import type { IUser, PublicInstalledPackage } from 'n8n-workflow';
+import type { PublicInstalledNode, PublicInstalledPackage } from 'n8n-workflow';
 import { COMMUNITY_PACKAGE_MANAGE_ACTIONS } from '../communityNodes.constants';
 import { NPM_PACKAGE_DOCS_BASE_URL } from '@/app/constants';
 import { useI18n } from '@n8n/i18n';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import type { UserAction } from '@n8n/design-system';
+import type { ActionDropdownItem } from '@n8n/design-system';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { getNodeTypeRestriction } from '@n8n/frontend-module-type-availability-policies';
 import { computed, ref, watch } from 'vue';
 import {
 	findVettedCommunityNodeAttributes,
@@ -15,13 +16,14 @@ import {
 } from '../communityNodes.utils';
 
 import {
-	N8nActionToggle,
+	N8nActionDropdown,
+	N8nBadge,
 	N8nButton,
 	N8nIcon,
-	N8nLoading,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 interface Props {
 	communityPackage?: PublicInstalledPackage | null;
 	loading?: boolean;
@@ -57,18 +59,29 @@ const hasUpdateAvailable = computed(() => {
 	});
 });
 
-const packageActions = computed<Array<UserAction<IUser>>>(() => {
-	const actions: Array<UserAction<IUser>> = [
+// Packages are installed instance-wide, so only a hard instance block counts. A delegated
+// type (`optInAvailable`) is not blocked, because any project can allow it.
+const blockedNodes = computed<PublicInstalledNode[]>(() => {
+	if (!props.communityPackage) return [];
+
+	return props.communityPackage.installedNodes.filter((node) => {
+		const restriction = getNodeTypeRestriction(node.type);
+		return restriction?.scope === 'instance' && !restriction.optInAvailable;
+	});
+});
+
+const packageActions = computed<Array<ActionDropdownItem<string>>>(() => {
+	const actions: Array<ActionDropdownItem<string>> = [
 		{
 			label: i18n.baseText('settings.communityNodes.viewDocsAction.label'),
-			value: COMMUNITY_PACKAGE_MANAGE_ACTIONS.VIEW_DOCS,
-			type: 'external-link',
+			id: COMMUNITY_PACKAGE_MANAGE_ACTIONS.VIEW_DOCS,
+			trailingIcon: 'external-link',
 		},
 	];
 	if (!isManagedByEnv.value) {
 		actions.push({
 			label: i18n.baseText('settings.communityNodes.uninstallAction.label'),
-			value: COMMUNITY_PACKAGE_MANAGE_ACTIONS.UNINSTALL,
+			id: COMMUNITY_PACKAGE_MANAGE_ACTIONS.UNINSTALL,
 		});
 	}
 	return actions;
@@ -120,6 +133,25 @@ watch(
 			<div :class="$style.cardInfoContainer">
 				<div :class="$style.cardTitle">
 					<N8nText :bold="true" size="large">{{ communityPackage.packageName }}</N8nText>
+					<N8nTooltip v-if="blockedNodes.length > 0" placement="top">
+						<template #content>
+							<div>
+								<N8nText tag="p" size="small" :bold="true">
+									{{ i18n.baseText('settings.communityNodes.restricted.tooltip.heading') }}
+								</N8nText>
+								<ul :class="$style.blockedNodesList">
+									<li v-for="node in blockedNodes" :key="node.type">{{ node.name }}</li>
+								</ul>
+							</div>
+						</template>
+						<N8nBadge
+							variant="filled"
+							leading-icon="lock"
+							data-test-id="community-package-restricted-badge"
+						>
+							{{ i18n.baseText('settings.communityNodes.restricted.badge.label') }}
+						</N8nBadge>
+					</N8nTooltip>
 				</div>
 				<div :class="$style.cardSubtitle">
 					<N8nText :bold="true" size="small" color="text-light">
@@ -155,7 +187,11 @@ watch(
 							{{ i18n.baseText('settings.communityNodes.updateAvailable.tooltip') }}
 						</div>
 					</template>
-					<N8nButton variant="outline" label="Update" @click="onUpdateClick" />
+					<N8nButton
+						variant="outline"
+						:label="i18n.baseText('generic.update')"
+						@click="onUpdateClick"
+					/>
 				</N8nTooltip>
 				<N8nTooltip v-else placement="top">
 					<template #content>
@@ -166,7 +202,7 @@ watch(
 					<N8nIcon icon="circle-check" color="text-light" size="large" />
 				</N8nTooltip>
 				<div v-if="packageActions.length > 0" :class="$style.cardActions">
-					<N8nActionToggle :actions="packageActions" @action="onAction"></N8nActionToggle>
+					<N8nActionDropdown :items="packageActions" placement="bottom-end" @select="onAction" />
 				</div>
 			</div>
 		</div>
@@ -216,11 +252,19 @@ watch(
 }
 
 .cardTitle {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--2xs);
 	flex-basis: 100%;
 
 	span {
 		line-height: 1;
 	}
+}
+
+.blockedNodesList {
+	margin: var(--spacing--4xs) 0 0;
+	padding-left: var(--spacing--sm);
 }
 
 .cardSubtitle {

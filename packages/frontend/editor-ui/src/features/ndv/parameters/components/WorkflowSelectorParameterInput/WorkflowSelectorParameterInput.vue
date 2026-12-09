@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { ComponentPublicInstance } from 'vue';
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
@@ -16,15 +15,15 @@ import { useI18n } from '@n8n/i18n';
 import DraggableTarget from '@/app/components/DraggableTarget.vue';
 import ExpressionParameterInput from '../ExpressionParameterInput.vue';
 import ResourceLocatorDropdown from '../ResourceLocator/ResourceLocatorDropdown.vue';
+import ResourceLocatorListToggle from '../ResourceLocator/ResourceLocatorListToggle.vue';
 import ParameterIssues from '../ParameterIssues.vue';
-import { onClickOutside } from '@vueuse/core';
 import { useRouter } from 'vue-router';
 import { useResourceLocatorDropdown } from '../../composables/useResourceLocatorDropdown';
 import { useResourceLocatorModes } from '../../composables/useResourceLocatorModes';
 import { useWorkflowResourcesLocator } from '../../composables/useWorkflowResourcesLocator';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	SAMPLE_SUBWORKFLOW_TRIGGER_ID,
 	SAMPLE_SUBWORKFLOW_WORKFLOW,
@@ -33,15 +32,8 @@ import type { WorkflowDataCreate } from '@n8n/rest-api-client/api/workflows';
 import { useDocumentVisibility } from '@/app/composables/useDocumentVisibility';
 import { useToast } from '@n8n/composables/useToast';
 
-import {
-	N8nIcon,
-	N8nInput,
-	N8nLink,
-	N8nOption,
-	N8nSelect,
-	N8nText,
-	N8nTooltip,
-} from '@n8n/design-system';
+import { N8nIcon, N8nInput, N8nLink, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 export interface Props {
 	modelValue: INodeParameterResourceLocator;
 	eventBus?: EventBus;
@@ -85,12 +77,12 @@ const projectStore = useProjectsStore();
 const router = useRouter();
 const i18n = useI18n();
 const container = ref<HTMLDivElement>();
-const dropdown = ref<ComponentPublicInstance<typeof ResourceLocatorDropdown>>();
+const dropdownTriggerRef = ref<InstanceType<typeof ResourceLocatorListToggle>>();
+const dropdown = ref<InstanceType<typeof ResourceLocatorDropdown>>();
 const telemetry = useTelemetry();
 const toast = useToast();
 
 const width = ref(0);
-const inputRef = ref<HTMLInputElement | undefined>();
 
 const {
 	hasMoreWorkflowsToLoad,
@@ -98,6 +90,7 @@ const {
 	searchFilter,
 	onSearchFilter,
 	getWorkflowName,
+	getWorkflowBaseName,
 	applyDefaultExecuteWorkflowNodeName,
 	populateNextWorkflowsPage,
 	setWorkflowsResources,
@@ -112,10 +105,8 @@ const { isListMode, getUpdatedModePayload, selectedMode, supportedModes, getMode
 		getWorkflowName,
 	);
 
-const { hideDropdown, isDropdownVisible, showDropdown } = useResourceLocatorDropdown(
-	isListMode,
-	inputRef,
-);
+const { hideDropdown, isDropdownVisible, showDropdown, toggleDropdown, openFromKeyboard } =
+	useResourceLocatorDropdown(isListMode, dropdown, dropdownTriggerRef);
 
 const { onDocumentVisible } = useDocumentVisibility();
 
@@ -184,8 +175,7 @@ function onInputChange(workflowId: NodeParameterValue): void {
 		cachedResultUrl: getWorkflowUrl(workflowId),
 	};
 	if (isListMode.value) {
-		const resource = workflowsListStore.getWorkflowById(workflowId);
-		if (resource?.name) {
+		if (getWorkflowBaseName(workflowId)) {
 			params.cachedResultName = getWorkflowName(workflowId);
 		}
 	}
@@ -221,7 +211,10 @@ function onModeSwitched(mode: ResourceLocatorModes) {
 function onKeyDown(e: KeyboardEvent) {
 	if (isDropdownVisible.value) {
 		props.eventBus.emit('keyDown', e);
+		return;
 	}
+
+	openFromKeyboard(e, props.isReadOnly, setWidth);
 }
 
 function openWorkflow() {
@@ -282,13 +275,6 @@ watch(
 		}
 	},
 );
-
-onClickOutside(dropdown, (event) => {
-	if (event.target instanceof HTMLElement && dropdown.value?.isWithinDropdown(event.target)) {
-		return;
-	}
-	isDropdownVisible.value = false;
-});
 
 const onAddResourceClicked = async () => {
 	try {
@@ -429,7 +415,6 @@ const onAddResourceClicked = async () => {
 							>
 								<ExpressionParameterInput
 									v-if="isValueExpression || forceShowExpression"
-									ref="input"
 									:model-value="expressionDisplayValue"
 									:path="path"
 									:is-read-only="isReadOnly"
@@ -439,7 +424,6 @@ const onAddResourceClicked = async () => {
 								/>
 								<N8nInput
 									v-else
-									ref="input"
 									:class="{ [$style.selectInput]: isListMode }"
 									:size="inputSize"
 									:model-value="valueToDisplay"
@@ -454,12 +438,11 @@ const onAddResourceClicked = async () => {
 									@blur="onInputBlur"
 								>
 									<template v-if="isListMode" #suffix>
-										<N8nIcon
-											icon="chevron-down"
-											:class="{
-												[$style.selectIcon]: true,
-												[$style.isReverse]: isDropdownVisible,
-											}"
+										<ResourceLocatorListToggle
+											ref="dropdownTriggerRef"
+											:expanded="isDropdownVisible"
+											:disabled="isReadOnly"
+											@click.stop="toggleDropdown(setWidth)"
 										/>
 									</template>
 								</N8nInput>

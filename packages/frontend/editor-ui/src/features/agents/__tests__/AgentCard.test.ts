@@ -1,13 +1,20 @@
 /* eslint-disable import-x/no-extraneous-dependencies, @typescript-eslint/no-unsafe-assignment -- test-only patterns: @vue/test-utils is a transitive devDep, mock reads */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { ref } from 'vue';
-import type { AgentResource } from '../types';
-import type { AgentVersion } from '../agent.types';
+import type { AgentListItem } from '../agent.types';
 
-const { deleteAgentMock, openAgentConfirmationModalMock } = vi.hoisted(() => ({
-	deleteAgentMock: vi.fn().mockResolvedValue(undefined),
-	openAgentConfirmationModalMock: vi.fn(),
+const { deleteAgentMock, openAgentConfirmationModalMock, archiveMock, unarchiveMock } = vi.hoisted(
+	() => ({
+		deleteAgentMock: vi.fn().mockResolvedValue(undefined),
+		openAgentConfirmationModalMock: vi.fn(),
+		archiveMock: vi.fn(),
+		unarchiveMock: vi.fn(),
+	}),
+);
+
+vi.mock('../composables/useAgentArchive', () => ({
+	useAgentArchive: () => ({ archive: archiveMock, unarchive: unarchiveMock }),
 }));
 
 vi.mock('../composables/useAgentApi', () => ({
@@ -63,13 +70,11 @@ const mcpStoreMock = {
 	toggleAgentMcpAccess: vi.fn().mockResolvedValue({ updatedCount: 1 }),
 };
 
-vi.mock('@/features/ai/mcpAccess/mcp.store', () => ({
-	useMCPStore: () => mcpStoreMock,
-}));
-
 const trackMcpAccessEnabledForAgentMock = vi.fn();
 
-vi.mock('@/features/ai/mcpAccess/composables/useMcp', () => ({
+vi.mock('@n8n/frontend-module-mcp', async (importOriginal) => ({
+	...(await importOriginal()),
+	useMCPStore: () => mcpStoreMock,
 	useMcp: () => ({ trackMcpAccessEnabledForAgent: trackMcpAccessEnabledForAgentMock }),
 }));
 
@@ -84,10 +89,20 @@ const agentPermissionsMock = {
 	canDelete: ref(true),
 	canPublish: ref(true),
 	canUnpublish: ref(true),
+	canExecute: ref(true),
 };
 
 vi.mock('../composables/useAgentPermissions', () => ({
 	useAgentPermissions: () => agentPermissionsMock,
+}));
+
+const talkToAgentMock = {
+	isTalkToAgentEnabled: ref(false),
+	agentChatHref: (agentId: string) => `/assistant/agents/${agentId}`,
+};
+
+vi.mock('../composables/useTalkToAgent', () => ({
+	useTalkToAgent: () => talkToAgentMock,
 }));
 
 // First mount eats the SFC transform cost for AgentCard + deps; give the
@@ -104,42 +119,39 @@ const STUBS = {
 		template: '<span :data-test-id="$attrs[\'data-test-id\']"><slot /></span>',
 		props: ['theme', 'bold'],
 	},
-	N8nActionToggle: {
-		name: 'N8nActionToggle',
+	PublicationIndicator: {
+		template: '<span :data-variant="variant">{{ label }}</span>',
+		props: ['label', 'variant'],
+	},
+	ActionDropdown: {
+		name: 'ActionDropdown',
 		template:
-			'<div :data-test-id="$attrs[\'data-test-id\']"><button v-for="a in actions" :key="a.value" :data-action="a.value" @click="$emit(\'action\', a.value)">{{ a.label }}</button></div>',
-		props: ['actions', 'theme'],
-		emits: ['action'],
+			'<div :data-test-id="$attrs[\'data-test-id\']"><button v-for="a in items" :key="a.id" :data-action="a.id" @click="$emit(\'select\', a.id)">{{ a.label }}</button></div>',
+		props: ['items', 'modal'],
+		emits: ['select'],
 	},
 	TimeAgo: { template: '<span />' },
 };
 
-const activeVersion: AgentVersion = {
-	versionId: 'v1',
-	schema: null,
-	skills: null,
-	author: 'Test User',
-};
-
-function createAgent(overrides: Partial<AgentResource> = {}): AgentResource {
+function createAgent(overrides: Partial<AgentListItem> = {}): AgentListItem {
 	return {
-		resourceType: 'agent',
 		id: 'agent-1',
 		name: 'My Agent',
 		projectId: 'project-1',
-		isCompiled: false,
+		project: null,
+		availableInMCP: false,
+		isArchived: false,
 		createdAt: '2026-01-01T00:00:00Z',
 		updatedAt: '2026-01-01T00:00:00Z',
 		versionId: 'v1',
 		activeVersionId: null,
-		tools: {},
-		skills: {},
-		activeVersion: null,
+		personalisation: null,
+		hasConfig: false,
 		...overrides,
 	};
 }
 
-async function renderComponent(agent: AgentResource = createAgent()) {
+async function renderComponent(agent: AgentListItem = createAgent()) {
 	const { default: AgentCard } = await import('../components/AgentCard.vue');
 	return mount(AgentCard, {
 		props: { agent, projectId: 'project-1' },
@@ -193,13 +205,22 @@ describe('AgentCard', () => {
 		expect(badge.text()).toBe('agents.list.readonly');
 	});
 
-	it('starts a new chat from the dedicated button', async () => {
+	it('starts a new test from the dedicated flask button', async () => {
 		const wrapper = await renderComponent();
 
 		expect(wrapper.find('[data-action="newChat"]').exists()).toBe(false);
-		await wrapper.find('[data-test-id="agent-card-new-chat"]').trigger('click');
+		const button = wrapper.find('[data-test-id="agent-card-new-chat"]');
+		expect(button.attributes('aria-label')).toBe('agents.list.actions.newTest');
+		expect(button.find('[data-icon="flask-conical"]').exists()).toBe(true);
+		await button.trigger('click');
 
 		expect(wrapper.emitted('new-chat')).toEqual([['agent-1', 'project-1']]);
+	});
+
+	it('keeps the actions menu non-modal', async () => {
+		const wrapper = await renderComponent();
+
+		expect(wrapper.getComponent({ name: 'ActionDropdown' }).props('modal')).toBe(false);
 	});
 
 	it('shows only the favorite toggle when no scopes grant publish or delete', async () => {
@@ -212,31 +233,72 @@ describe('AgentCard', () => {
 		expect(wrapper.find('[data-action="toggleFavorite"]').exists()).toBe(true);
 		expect(wrapper.find('[data-action="publish"]').exists()).toBe(false);
 		expect(wrapper.find('[data-action="unpublish"]').exists()).toBe(false);
-		expect(wrapper.find('[data-action="delete"]').exists()).toBe(false);
+		expect(wrapper.find('[data-action="archive"]').exists()).toBe(false);
 	});
 
-	it('shows Publish + Delete on an unpublished agent with full scopes', async () => {
+	it('shows Publish + Archive on an unpublished agent with full scopes', async () => {
 		const wrapper = await renderComponent(createAgent({ activeVersionId: null }));
 
 		expect(wrapper.find('[data-action="publish"]').exists()).toBe(true);
-		expect(wrapper.find('[data-action="delete"]').exists()).toBe(true);
+		expect(wrapper.find('[data-action="archive"]').exists()).toBe(true);
+		expect(wrapper.find('[data-action="delete"]').exists()).toBe(false);
 		expect(wrapper.find('[data-action="unpublish"]').exists()).toBe(false);
 	});
 
-	it('shows Unpublish + Delete on a published agent with full scopes', async () => {
-		const wrapper = await renderComponent(createAgent({ activeVersionId: 'v1', activeVersion }));
+	it('shows Unpublish + Archive on a published agent with full scopes', async () => {
+		const wrapper = await renderComponent(createAgent({ activeVersionId: 'v1' }));
 
 		expect(wrapper.find('[data-action="unpublish"]').exists()).toBe(true);
-		expect(wrapper.find('[data-action="delete"]').exists()).toBe(true);
+		expect(wrapper.find('[data-action="archive"]').exists()).toBe(true);
 		expect(wrapper.find('[data-action="publish"]').exists()).toBe(false);
 	});
 
-	it('shows only Delete (no leading divider) when only canDelete is granted', async () => {
+	it('shows only favorite, Delete and Unarchive on an archived agent', async () => {
+		enableMcp();
+		const wrapper = await renderComponent(createAgent({ isArchived: true }));
+
+		const actions = wrapper.findAll('[data-action]').map((a) => a.attributes('data-action'));
+		expect(actions).toEqual(['toggleFavorite', 'delete', 'unarchive']);
+		expect(wrapper.find('[data-test-id="agent-card-archived"]').exists()).toBe(true);
+		expect(wrapper.find('[data-test-id="agent-card-new-chat"]').exists()).toBe(false);
+	});
+
+	it('hides Delete and Unarchive on an archived agent without the delete scope', async () => {
+		agentPermissionsMock.canDelete.value = false;
+		const wrapper = await renderComponent(createAgent({ isArchived: true }));
+
+		const actions = wrapper.findAll('[data-action]').map((a) => a.attributes('data-action'));
+		expect(actions).toEqual(['toggleFavorite']);
+	});
+
+	it('emits archived with the updated agent after a successful archive', async () => {
+		const updated = createAgent({ isArchived: true });
+		archiveMock.mockResolvedValueOnce(updated);
+		const wrapper = await renderComponent();
+
+		await wrapper.find('[data-action="archive"]').trigger('click');
+		await flushPromises();
+
+		expect(wrapper.emitted('archived')).toEqual([[updated]]);
+	});
+
+	it('emits unarchived with the updated agent after a successful unarchive', async () => {
+		const updated = createAgent();
+		unarchiveMock.mockResolvedValueOnce(updated);
+		const wrapper = await renderComponent(createAgent({ isArchived: true }));
+
+		await wrapper.find('[data-action="unarchive"]').trigger('click');
+		await flushPromises();
+
+		expect(wrapper.emitted('unarchived')).toEqual([[updated]]);
+	});
+
+	it('shows only Archive (no leading divider) when only canDelete is granted', async () => {
 		agentPermissionsMock.canPublish.value = false;
 		agentPermissionsMock.canUnpublish.value = false;
 		const wrapper = await renderComponent();
 
-		expect(wrapper.find('[data-action="delete"]').exists()).toBe(true);
+		expect(wrapper.find('[data-action="archive"]').exists()).toBe(true);
 		expect(wrapper.find('[data-action="publish"]').exists()).toBe(false);
 		expect(wrapper.find('[data-action="unpublish"]').exists()).toBe(false);
 	});
@@ -246,7 +308,7 @@ describe('AgentCard', () => {
 		const wrapper = await renderComponent(createAgent({ activeVersionId: null }));
 
 		expect(wrapper.find('[data-action="publish"]').exists()).toBe(false);
-		expect(wrapper.find('[data-action="delete"]').exists()).toBe(true);
+		expect(wrapper.find('[data-action="archive"]').exists()).toBe(true);
 	});
 
 	it('shows the favorite toggle action labeled "add" when the agent is not favorited', async () => {
@@ -279,7 +341,7 @@ describe('AgentCard', () => {
 
 	it('removes the agent from local favorites after a successful delete', async () => {
 		openAgentConfirmationModalMock.mockResolvedValue('confirm');
-		const wrapper = await renderComponent();
+		const wrapper = await renderComponent(createAgent({ isArchived: true }));
 
 		await wrapper.find('[data-action="delete"]').trigger('click');
 
@@ -310,6 +372,15 @@ describe('AgentCard', () => {
 		expect(wrapper.find('[data-action="toggleMCPAccess"]').text()).toBe(
 			'agents.list.actions.disableMCPAccess',
 		);
+	});
+
+	it('shows the MCP indicator only when the agent is not archived', async () => {
+		enableMcp();
+		const available = await renderComponent(createAgent({ availableInMCP: true }));
+		expect(available.find('[data-test-id="agent-card-mcp"]').exists()).toBe(true);
+
+		const archived = await renderComponent(createAgent({ availableInMCP: true, isArchived: true }));
+		expect(archived.find('[data-test-id="agent-card-mcp"]').exists()).toBe(false);
 	});
 
 	it('hides the MCP action without agent update permission', async () => {
@@ -344,5 +415,130 @@ describe('AgentCard', () => {
 		expect(wrapper.find('[data-action="toggleMCPAccess"]').text()).toBe(
 			'agents.list.actions.disableMCPAccess',
 		);
+	});
+
+	describe('talk to your agent (n8n Chat variant C)', () => {
+		beforeEach(() => {
+			talkToAgentMock.isTalkToAgentEnabled.value = false;
+		});
+
+		it('is hidden outside variant C', async () => {
+			const wrapper = await renderComponent(createAgent({ activeVersionId: 'v1' }));
+			expect(wrapper.find('[data-test-id="agent-card-talk-to-agent"]').exists()).toBe(false);
+		});
+
+		it('links to the agent chat page in a new tab for a published agent in variant C', async () => {
+			talkToAgentMock.isTalkToAgentEnabled.value = true;
+			const wrapper = await renderComponent(
+				createAgent({ activeVersionId: 'v1', publishedIncludesN8nChat: true }),
+			);
+
+			const link = wrapper.find('[data-test-id="agent-card-talk-to-agent"]');
+			expect(link.element.tagName).toBe('A');
+			expect(link.attributes('href')).toBe('/assistant/agents/agent-1');
+			expect(link.attributes('target')).toBe('_blank');
+			expect(link.attributes('aria-disabled')).toBeUndefined();
+		});
+
+		it.each([false, undefined])(
+			'is a focusable disabled button, not a link, when the published version has no Chat (%s)',
+			async (publishedIncludesN8nChat) => {
+				talkToAgentMock.isTalkToAgentEnabled.value = true;
+				const wrapper = await renderComponent(
+					createAgent({ activeVersionId: 'v1', publishedIncludesN8nChat }),
+				);
+
+				const button = wrapper.find('[data-test-id="agent-card-talk-to-agent"]');
+				expect(button.element.tagName).toBe('BUTTON');
+				expect(button.attributes('href')).toBeUndefined();
+				// Focusable (no native disabled), but announced as disabled.
+				expect(button.attributes('disabled')).toBeUndefined();
+				expect(button.attributes('aria-disabled')).toBe('true');
+
+				// The reason is linked with aria-describedby, for screen readers.
+				const hint = wrapper.find(`#${button.attributes('aria-describedby')}`);
+				expect(hint.text()).toBe('agents.list.actions.talkToAgent.unavailable');
+			},
+		);
+
+		it('is hidden without the execute permission, which the chat page needs', async () => {
+			talkToAgentMock.isTalkToAgentEnabled.value = true;
+			agentPermissionsMock.canExecute.value = false;
+			const wrapper = await renderComponent(
+				createAgent({ activeVersionId: 'v1', publishedIncludesN8nChat: true }),
+			);
+			agentPermissionsMock.canExecute.value = true;
+
+			expect(wrapper.find('[data-test-id="agent-card-talk-to-agent"]').exists()).toBe(false);
+		});
+
+		it('is hidden for an unpublished or archived agent', async () => {
+			talkToAgentMock.isTalkToAgentEnabled.value = true;
+			const unpublished = await renderComponent(createAgent({ activeVersionId: null }));
+			expect(unpublished.find('[data-test-id="agent-card-talk-to-agent"]').exists()).toBe(false);
+
+			const archived = await renderComponent(
+				createAgent({ activeVersionId: 'v1', isArchived: true }),
+			);
+			expect(archived.find('[data-test-id="agent-card-talk-to-agent"]').exists()).toBe(false);
+		});
+	});
+
+	describe('publication indicator', () => {
+		const findIndicator = (wrapper: Awaited<ReturnType<typeof renderComponent>>) =>
+			wrapper.find('[data-test-id="agent-card-publish-indicator"]');
+
+		it('is hidden on an unpublished agent', async () => {
+			const wrapper = await renderComponent(createAgent({ activeVersionId: null }));
+
+			expect(findIndicator(wrapper).exists()).toBe(false);
+		});
+
+		it('shows Published with a success dot when the draft matches the published version', async () => {
+			const wrapper = await renderComponent(
+				createAgent({ versionId: 'v1', activeVersionId: 'v1' }),
+			);
+
+			const indicator = findIndicator(wrapper);
+			expect(indicator.text()).toBe('agents.list.published');
+			expect(indicator.attributes('data-state')).toBe('published');
+			expect(indicator.attributes('data-variant')).toBe('success');
+		});
+
+		it('shows Changes to publish with a warning dot when the draft differs from the published version', async () => {
+			const wrapper = await renderComponent(
+				createAgent({ versionId: 'v2', activeVersionId: 'v1' }),
+			);
+
+			const indicator = findIndicator(wrapper);
+			expect(indicator.text()).toBe('agents.list.changesToPublish');
+			expect(indicator.attributes('data-state')).toBe('changes-to-publish');
+			expect(indicator.attributes('data-variant')).toBe('warning');
+		});
+
+		it('returns to Published after the agent is republished', async () => {
+			const wrapper = await renderComponent(
+				createAgent({ versionId: 'v2', activeVersionId: 'v1' }),
+			);
+
+			await wrapper.setProps({
+				agent: createAgent({ versionId: 'v2', activeVersionId: 'v2' }),
+			});
+
+			const indicator = findIndicator(wrapper);
+			expect(indicator.text()).toBe('agents.list.published');
+			expect(indicator.attributes('data-variant')).toBe('success');
+		});
+
+		it('shows skill-only changes without a new agent version', async () => {
+			const wrapper = await renderComponent(
+				createAgent({
+					versionId: 'v1',
+					activeVersionId: 'v1',
+					skillVersions: { tone: { draft: 2, published: 1, latest: 2, pinned: false } },
+				}),
+			);
+			expect(findIndicator(wrapper).attributes('data-state')).toBe('changes-to-publish');
+		});
 	});
 });

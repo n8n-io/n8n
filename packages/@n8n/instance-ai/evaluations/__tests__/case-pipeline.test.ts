@@ -1,4 +1,9 @@
+import { AgentRunError } from '../harness/agent-conversation';
+import type { InstanceAiEvalLlmUsage } from '@n8n/api-types';
+
+import { EvalUsageMeter, recordEvalUsage } from '../../src/utils/eval-usage';
 import type { CliArgs } from '../cli/args';
+import type { AgentModelResolution } from '../credentials/model-resolver';
 import type { BuildResult } from '../harness/build-workflow';
 import { cleanupBuild } from '../harness/cleanup';
 import type { EvalLogger } from '../harness/logger';
@@ -6,7 +11,7 @@ import { PROVIDER_OUTAGE_ROOT_CAUSE } from '../harness/transient-error';
 import { BUILD_ONLY_SCENARIO_NAME } from '../langsmith/dataset-sync';
 import type { BuildOrchestrator, CachedBuild, LaneState } from '../run/build-orchestrator';
 import { createCasePipeline, type CasePipelineDeps } from '../run/case-pipeline';
-import type { WorkflowTestCase } from '../types';
+import type { TestCaseCredential, WorkflowTestCase } from '../types';
 
 // Characterization tests for the per-row execution pipeline extracted in
 // TRUST-261: sentinel / build-fail / agent / workflow dispatch, transient
@@ -113,7 +118,20 @@ function makeDeps(
 		buildExpectationsByKey: new Map(),
 		agentContextByKey: new Map(),
 		runDebugByThreadId: new Map(),
+		harnessUsageByKey: new Map(),
 		...overrides,
+	};
+}
+
+function usageOf(agent: string, calls: number): InstanceAiEvalLlmUsage {
+	return {
+		agent,
+		model: 'anthropic/claude-sonnet-4-6',
+		calls,
+		uncachedInputTokens: 100 * calls,
+		cacheReadTokens: 0,
+		cacheWriteTokens: 0,
+		outputTokens: 10 * calls,
 	};
 }
 
@@ -123,6 +141,34 @@ beforeEach(() => {
 });
 
 describe('createCasePipeline', () => {
+	it('counts the model usage of each row and of its build under the case and iteration', async () => {
+		const lane = makeLane();
+		// The scenario run reports the server's mock usage, the build the simulated user's.
+		vi.mocked(lane.tracedExecute).mockImplementation(async () => {
+			recordEvalUsage([usageOf('eval-mock-responder', 2)]);
+			return await Promise.resolve({ success: true, score: 1, reasoning: 'works' } as never);
+		});
+		const orchestrator = makeOrchestrator({ build: okBuild(), lane, buildDurationMs: 42 });
+		vi.mocked(orchestrator.getOrBuild).mockImplementation(async () => {
+			recordEvalUsage([usageOf('eval-user-proxy', 1)]);
+			return await Promise.resolve({ build: okBuild(), lane, buildDurationMs: 42 });
+		});
+		const harnessUsageByKey = new Map<string, EvalUsageMeter>();
+		const pipeline = createCasePipeline(makeDeps(orchestrator, { harnessUsageByKey }));
+
+		await Promise.all([
+			pipeline.runRow({ ...rowInputs('happy-path'), _iteration: 0 }),
+			pipeline.runRow({ ...rowInputs('happy-path'), _iteration: 1 }),
+		]);
+
+		for (const key of ['0:case-a', '1:case-a']) {
+			expect(harnessUsageByKey.get(key)?.entries()).toEqual([
+				usageOf('eval-user-proxy', 1),
+				usageOf('eval-mock-responder', 2),
+			]);
+		}
+	});
+
 	it('runs a workflow scenario row and eagerly cleans up after the last row', async () => {
 		const lane = makeLane();
 		vi.mocked(lane.tracedExecute).mockResolvedValue({
@@ -159,6 +205,37 @@ describe('createCasePipeline', () => {
 		expect(orchestrator.buildCache.size).toBe(0);
 	});
 
+	it("passes a replay case's live opening turn to the run, which the case does not hold", async () => {
+		const lane = makeLane();
+		vi.mocked(lane.tracedExecute).mockResolvedValue({ success: true, score: 1 } as never);
+		const cached: CachedBuild = {
+			build: okBuild({
+				transcript: [
+					{ userMessage: 'an old question', steps: [], seeded: true },
+					{ userMessage: 'forward my Slack mentions', steps: [] },
+				],
+			}),
+			lane,
+			buildDurationMs: 1,
+		};
+		const replayCase: WorkflowTestCase = {
+			...scenarioCase(['happy-path']),
+			conversation: undefined,
+			seed: { mode: 'replay', threadId: 't-1', project: 'instance-ai' },
+		} as WorkflowTestCase;
+		const pipeline = createCasePipeline(
+			makeDeps(makeOrchestrator(cached), {
+				testCaseByFileSlug: new Map([['case-a', replayCase]]),
+			}),
+		);
+
+		await pipeline.runRow(rowInputs('happy-path'));
+
+		expect(vi.mocked(lane.tracedExecute).mock.calls[0][0]).toMatchObject({
+			liveTurn: 'forward my Slack mentions',
+		});
+	});
+
 	// A staged prior run that produced no execution record leaves the case grading
 	// against history the instance does not have. The biting case is a build that
 	// SUCCEEDED: `buildFailedOnInfra` returns false there, so without this branch the
@@ -185,6 +262,74 @@ describe('createCasePipeline', () => {
 		});
 		expect(String(output.reasoning)).toContain('premise is missing');
 		// The scenario must never run: its result would describe absent history.
+		expect(vi.mocked(lane.tracedExecute)).not.toHaveBeenCalled();
+	});
+
+	// A full tenant quota says nothing about the agent, so the run is not graded.
+	it('keeps a build that hit the sandbox quota out of the pass rate', async () => {
+		const lane = makeLane();
+		const cached: CachedBuild = {
+			build: { ...okBuild(), success: false, sandboxQuotaExceeded: true },
+			lane,
+			buildDurationMs: 42,
+		};
+		const pipeline = createCasePipeline(makeDeps(makeOrchestrator(cached)));
+
+		const output = await pipeline.runRow(rowInputs('happy-path'));
+
+		expect(output).toMatchObject({
+			passed: false,
+			incomplete: true,
+			failureCategory: 'framework_issue',
+			attribution: 'framework_issue',
+		});
+		expect(String(output.reasoning)).toContain('tenant quota was full');
+		expect(vi.mocked(lane.tracedExecute)).not.toHaveBeenCalled();
+	});
+
+	// Unlike a missing premise, a run that did not start clean still counts, so a leak
+	// shows in the pass rate. The attribution keeps it out of the builder's numbers.
+	it("fails a build that read another build's workflow as framework_issue, and counts it", async () => {
+		const lane = makeLane();
+		const cached: CachedBuild = {
+			build: { ...okBuild(), foreignWorkflowReads: ['other-wf'] },
+			lane,
+			buildDurationMs: 42,
+		};
+		const pipeline = createCasePipeline(makeDeps(makeOrchestrator(cached)));
+
+		const output = await pipeline.runRow(rowInputs('happy-path'));
+
+		expect(output).toMatchObject({
+			passed: false,
+			failureCategory: 'framework_issue',
+			attribution: 'framework_issue',
+		});
+		expect(output.incomplete).toBeFalsy();
+		expect(String(output.reasoning)).toContain('another build');
+		expect(vi.mocked(lane.tracedExecute)).not.toHaveBeenCalled();
+	});
+
+	// A timeout outranks the fault, as on every other timed-out build.
+	it("keeps a timed-out build that read another build's workflow out of the pass rate", async () => {
+		const lane = makeLane();
+		const timeout = { kind: 'turn' as const, turn: 2, elapsedMs: 900_400 };
+		const cached: CachedBuild = {
+			build: okBuild({ timeout, foreignWorkflowReads: ['other-wf'] }),
+			lane,
+			buildDurationMs: 42,
+		};
+		const pipeline = createCasePipeline(makeDeps(makeOrchestrator(cached)));
+
+		const output = await pipeline.runRow(rowInputs('happy-path'));
+
+		expect(output).toMatchObject({
+			passed: false,
+			incomplete: true,
+			attribution: 'timeout',
+			failureCategory: 'build_timeout',
+			buildTimeout: timeout,
+		});
 		expect(vi.mocked(lane.tracedExecute)).not.toHaveBeenCalled();
 	});
 
@@ -433,6 +578,62 @@ describe('createCasePipeline', () => {
 		});
 	});
 
+	describe('a scenario graded by expectations', () => {
+		const gradedCase = (): WorkflowTestCase => {
+			const testCase = scenarioCase(['happy-path']);
+			const [scenario] = testCase.executionScenarios ?? [];
+			if (scenario) scenario.expectations = ['Quotes the price'];
+			return testCase;
+		};
+
+		it('marks its row, so the baseline does not count it as a scenario trial', async () => {
+			const lane = makeLane();
+			vi.mocked(lane.tracedExecute).mockResolvedValue({
+				success: true,
+				score: 1,
+				reasoning: 'ok',
+			} as never);
+			const pipeline = createCasePipeline(
+				makeDeps(makeOrchestrator({ build: okBuild(), lane, buildDurationMs: 1 }), {
+					testCaseByFileSlug: new Map([['case-a', gradedCase()]]),
+				}),
+			);
+
+			const output = await pipeline.runRow(rowInputs('happy-path'));
+
+			expect(output.expectationGraded).toBe(true);
+		});
+
+		it('marks a build-phase framework_issue row too', async () => {
+			const lane = makeLane();
+			const orchestrator = makeOrchestrator({ build: okBuild(), lane, buildDurationMs: 1 });
+			vi.mocked(orchestrator.getOrBuild).mockRejectedValue(new Error('lane exploded'));
+			const pipeline = createCasePipeline(
+				makeDeps(orchestrator, { testCaseByFileSlug: new Map([['case-a', gradedCase()]]) }),
+			);
+
+			const output = await pipeline.runRow(rowInputs('happy-path'));
+
+			expect(output).toMatchObject({ failureCategory: 'framework_issue', expectationGraded: true });
+		});
+
+		it('leaves a scenario without expectations unmarked', async () => {
+			const lane = makeLane();
+			vi.mocked(lane.tracedExecute).mockResolvedValue({
+				success: true,
+				score: 1,
+				reasoning: 'ok',
+			} as never);
+			const pipeline = createCasePipeline(
+				makeDeps(makeOrchestrator({ build: okBuild(), lane, buildDurationMs: 1 })),
+			);
+
+			const output = await pipeline.runRow(rowInputs('happy-path'));
+
+			expect(output.expectationGraded).toBeUndefined();
+		});
+	});
+
 	it('routes agent-anchored builds through the agent scenario path', async () => {
 		const lane = makeLane();
 		vi.mocked(lane.tracedExecuteAgent).mockResolvedValue({
@@ -475,6 +676,90 @@ describe('createCasePipeline', () => {
 		expect(lane.tracedExecuteAgent).toHaveBeenCalledTimes(1);
 	});
 
+	it('records the turns an agent run got through before it failed', async () => {
+		const lane = makeLane();
+		vi.mocked(lane.tracedExecuteAgent).mockRejectedValue(
+			new AgentRunError('FRAMEWORK ISSUE: the simulated user failed — rate limited', 2),
+		);
+		const build = okBuild({
+			workflowId: undefined,
+			workflowJsons: [],
+			transcript: [] as never,
+			artifactRefs: [{ type: 'agent', id: 'agent-1' }] as never,
+		});
+		const pipeline = createCasePipeline(
+			makeDeps(makeOrchestrator({ build, lane, buildDurationMs: 3 })),
+		);
+
+		const output = await pipeline.runRow(rowInputs('happy-path'));
+
+		expect(output).toMatchObject({ attribution: 'framework_issue', agentTurnCount: 2 });
+		expect(output.execDurationMs).toEqual(expect.any(Number));
+	});
+
+	it('records no turns for a direct case whose setup threw', async () => {
+		const lane = makeLane();
+		const orchestrator = makeOrchestrator({ build: okBuild(), lane, buildDurationMs: 1 });
+		vi.mocked(orchestrator.getOrBuild).mockRejectedValue(new Error('restore exploded'));
+		const directCase = { ...scenarioCase(['happy-path']), agentRun: {} };
+		const pipeline = createCasePipeline(
+			makeDeps(orchestrator, { testCaseByFileSlug: new Map([['case-a', directCase]]) }),
+		);
+
+		const output = await pipeline.runRow(rowInputs('happy-path'));
+
+		expect(output).toMatchObject({ failureCategory: 'framework_issue', agentTurnCount: 0 });
+	});
+
+	it('records no turns for an agent run that failed before its first turn', async () => {
+		const lane = makeLane();
+		vi.mocked(lane.tracedExecuteAgent).mockRejectedValue(new Error('restore failed'));
+		const build = okBuild({
+			workflowId: undefined,
+			workflowJsons: [],
+			transcript: [] as never,
+			artifactRefs: [{ type: 'agent', id: 'agent-1' }] as never,
+		});
+		const pipeline = createCasePipeline(
+			makeDeps(makeOrchestrator({ build, lane, buildDurationMs: 3 })),
+		);
+
+		const output = await pipeline.runRow(rowInputs('happy-path'));
+
+		expect(output.agentTurnCount).toBe(0);
+	});
+
+	it('carries the agent scenario expectation verdicts and turn count on its row', async () => {
+		const lane = makeLane();
+		const verdict = { expectation: 'happy-path › Quotes the price', pass: false, reason: 'no' };
+		vi.mocked(lane.tracedExecuteAgent).mockResolvedValue({
+			success: false,
+			score: 0,
+			reasoning: 'Failed expectations',
+			agentEvalResult: { errors: [] },
+			expectationResults: [verdict],
+			agentTurnCount: 4,
+			agentTranscript: [{ userMessage: 'hi', steps: [{ kind: 'agent-text', text: 'hello' }] }],
+		} as never);
+		const build = okBuild({
+			workflowId: undefined,
+			workflowJsons: [],
+			transcript: [] as never,
+			artifactRefs: [{ type: 'agent', id: 'agent-1' }] as never,
+		});
+		const pipeline = createCasePipeline(
+			makeDeps(makeOrchestrator({ build, lane, buildDurationMs: 3 })),
+		);
+
+		const output = await pipeline.runRow(rowInputs('happy-path'));
+
+		expect(output.scenarioExpectationResults).toEqual([verdict]);
+		expect(output.agentTurnCount).toBe(4);
+		expect(output.agentTranscript).toEqual([
+			{ userMessage: 'hi', steps: [{ kind: 'agent-text', text: 'hello' }] },
+		]);
+	});
+
 	it('does not run a draft Agent and owns the red as framework_issue when no LLM credential was declared', async () => {
 		const lane = makeLane();
 		const build = okBuild({
@@ -500,6 +785,7 @@ describe('createCasePipeline', () => {
 			agentId: 'agent-1',
 			attribution: 'framework_issue',
 			failureCategory: 'framework_issue',
+			agentTurnCount: 0,
 		});
 		expect(lane.tracedExecuteAgent).not.toHaveBeenCalled();
 	});
@@ -560,7 +846,7 @@ describe('createCasePipeline', () => {
 		// its provider's type, and the builder sees only declared credentials. With
 		// none declared, the Agent cannot run whatever the builder does.
 		const lowTier = (model: string) => ({ modelsByDifficulty: { low: { model, credential: '' } } });
-		const seededCase = (credentials: Array<{ type: string }> = [], subAgents?: object) => ({
+		const seededCase = (credentials: TestCaseCredential[] = [], subAgents?: object) => ({
 			...scenarioCase(['happy-path']),
 			credentials,
 			seed: {
@@ -569,16 +855,28 @@ describe('createCasePipeline', () => {
 				agents: [
 					{
 						id: 'seed-agent',
-						config: { name: 'Support', model: 'anthropic/claude-sonnet-4-5', subAgents },
+						config: { name: 'Support', model: 'anthropic/claude-sonnet-5-5', subAgents },
 					},
 				],
 			},
 		});
+		// A declared Anthropic credential only runs with a real key behind it.
+		beforeEach(() => {
+			vi.stubEnv('ANTHROPIC_API_KEY', 'test-anthropic-key');
+		});
+
+		afterEach(() => {
+			vi.unstubAllEnvs();
+		});
+
 		const runWith = async (opts: {
 			testCase: object;
 			createdAgentIds: string[];
 			model: string;
 			subAgents?: object;
+			resolutions?: AgentModelResolution[];
+			build?: object;
+			scenarioName?: string;
 		}) => {
 			const lane = makeLane();
 			vi.mocked(lane.tracedExecuteAgent).mockResolvedValue({
@@ -593,6 +891,7 @@ describe('createCasePipeline', () => {
 				transcript: [] as never,
 				artifactRefs: [{ type: 'agent', id: 'agent-1' }] as never,
 				createdAgentIds: opts.createdAgentIds,
+				...opts.build,
 			});
 			const orchestrator = makeOrchestrator({ build, lane, buildDurationMs: 3 });
 			const artifact = {
@@ -606,16 +905,22 @@ describe('createCasePipeline', () => {
 					agentContextByKey: new Map([
 						['0:case-a', Promise.resolve({ rendered: 'AGENT CONTEXT', artifact })],
 					]),
+					...(opts.resolutions
+						? { agentModelResolutionsByFileSlug: new Map([['case-a', opts.resolutions]]) }
+						: {}),
 				}),
 			);
-			return { output: await pipeline.runRow(rowInputs('happy-path')), lane };
+			return {
+				output: await pipeline.runRow(rowInputs(opts.scenarioName ?? 'happy-path')),
+				lane,
+			};
 		};
 
 		it('is not run, and the red is the framework_issue', async () => {
 			const { output, lane } = await runWith({
 				testCase: seededCase(),
 				createdAgentIds: ['agent-1'],
-				model: 'anthropic/claude-sonnet-4-5',
+				model: 'anthropic/claude-sonnet-5-5',
 			});
 
 			expect(output).toMatchObject({ passed: false, attribution: 'framework_issue' });
@@ -625,12 +930,110 @@ describe('createCasePipeline', () => {
 
 		it('runs when the case declares a credential of the model provider', async () => {
 			const { lane } = await runWith({
-				testCase: seededCase([{ type: 'anthropicApi' }]),
+				testCase: seededCase([{ type: 'anthropicApi', realModelKey: true }]),
 				createdAgentIds: ['agent-1'],
-				model: 'anthropic/claude-sonnet-4-5',
+				model: 'anthropic/claude-sonnet-5-5',
 			});
 
 			expect(lane.tracedExecuteAgent).toHaveBeenCalledTimes(1);
+		});
+
+		it('is not run when the declared credential has only a placeholder key', async () => {
+			vi.stubEnv('ANTHROPIC_API_KEY', '');
+			vi.stubEnv('N8N_AI_ANTHROPIC_KEY', '');
+
+			const { output, lane } = await runWith({
+				testCase: seededCase([{ type: 'anthropicApi', realModelKey: true }]),
+				createdAgentIds: ['agent-1'],
+				model: 'anthropic/claude-sonnet-5-5',
+			});
+
+			expect(output).toMatchObject({
+				passed: false,
+				attribution: 'framework_issue',
+				execErrors: ['No real key for anthropicApi'],
+			});
+			expect(lane.tracedExecuteAgent).not.toHaveBeenCalled();
+		});
+
+		it('skips, without counting, an Agent the resolver could not map', async () => {
+			const resolution: AgentModelResolution = {
+				modelResolution: 'skipped',
+				originalModel: 'anthropic/claude-sonnet-5-5',
+				slots: [],
+				droppedOptions: [],
+				credentialTypes: [],
+				embeddings: 'none',
+				tags: [],
+				skip: {
+					kind: 'no-model-mapping',
+					reason: 'no model mapping for anthropic/claude-sonnet-5-5',
+				},
+			};
+
+			const { output, lane } = await runWith({
+				testCase: seededCase([{ type: 'anthropicApi', realModelKey: true }]),
+				createdAgentIds: ['agent-1'],
+				model: 'anthropic/claude-sonnet-5-5',
+				resolutions: [resolution],
+			});
+
+			expect(output).toMatchObject({
+				passed: false,
+				incomplete: true,
+				execErrors: ['Skipped: no model mapping'],
+				modelResolution: resolution,
+			});
+			expect(lane.tracedExecuteAgent).not.toHaveBeenCalled();
+		});
+
+		it('records the model resolution on a run', async () => {
+			const resolution: AgentModelResolution = {
+				modelResolution: 'comparable',
+				originalModel: 'azure-openai/my-deployment',
+				actualModel: 'anthropic/claude-sonnet-5-5',
+				slots: [],
+				droppedOptions: [],
+				credentialTypes: ['anthropicApi'],
+				embeddings: 'none',
+				tags: ['model-fallback'],
+			};
+
+			const { output, lane } = await runWith({
+				testCase: seededCase([{ type: 'anthropicApi', realModelKey: true }]),
+				createdAgentIds: ['agent-1'],
+				model: 'anthropic/claude-sonnet-5-5',
+				resolutions: [resolution],
+			});
+
+			expect(lane.tracedExecuteAgent).toHaveBeenCalledTimes(1);
+			expect(output.modelResolution).toEqual(resolution);
+		});
+
+		it.each([
+			['a harness fault', { build: { priorRunFailed: 'seedWf1: fetch failed' } }],
+			['a build-only row', { scenarioName: BUILD_ONLY_SCENARIO_NAME }],
+		])('records the model resolution on %s', async (_, opts) => {
+			const resolution: AgentModelResolution = {
+				modelResolution: 'direct',
+				originalModel: 'anthropic/claude-sonnet-5-5',
+				actualModel: 'anthropic/claude-sonnet-5-5',
+				slots: [],
+				droppedOptions: [],
+				credentialTypes: ['anthropicApi'],
+				embeddings: 'none',
+				tags: [],
+			};
+
+			const { output } = await runWith({
+				testCase: seededCase([{ type: 'anthropicApi', realModelKey: true }]),
+				createdAgentIds: ['agent-1'],
+				model: 'anthropic/claude-sonnet-5-5',
+				resolutions: [resolution],
+				...opts,
+			});
+
+			expect(output.modelResolution).toEqual(resolution);
 		});
 
 		it('never blames the framework for an Agent the builder built', async () => {
@@ -638,7 +1041,7 @@ describe('createCasePipeline', () => {
 			const { output, lane } = await runWith({
 				testCase: seededCase(),
 				createdAgentIds: ['seed-restored-elsewhere'],
-				model: 'anthropic/claude-sonnet-4-5',
+				model: 'anthropic/claude-sonnet-5-5',
 			});
 
 			expect(lane.tracedExecuteAgent).toHaveBeenCalledTimes(1);
@@ -647,9 +1050,12 @@ describe('createCasePipeline', () => {
 
 		it('checks a seeded sub-agent model the same way', async () => {
 			const { output, lane } = await runWith({
-				testCase: seededCase([{ type: 'anthropicApi' }], lowTier('openai/gpt-4.1-nano')),
+				testCase: seededCase(
+					[{ type: 'anthropicApi', realModelKey: true }],
+					lowTier('openai/gpt-4.1-nano'),
+				),
 				createdAgentIds: ['agent-1'],
-				model: 'anthropic/claude-sonnet-4-5',
+				model: 'anthropic/claude-sonnet-5-5',
 				subAgents: lowTier('openai/gpt-4.1-nano'),
 			});
 
@@ -660,9 +1066,12 @@ describe('createCasePipeline', () => {
 
 		it('never blames the framework for a sub-agent model the builder changed', async () => {
 			const { lane } = await runWith({
-				testCase: seededCase([{ type: 'anthropicApi' }], lowTier('openai/gpt-4.1-nano')),
+				testCase: seededCase(
+					[{ type: 'anthropicApi', realModelKey: true }],
+					lowTier('openai/gpt-4.1-nano'),
+				),
 				createdAgentIds: ['agent-1'],
-				model: 'anthropic/claude-sonnet-4-5',
+				model: 'anthropic/claude-sonnet-5-5',
 				subAgents: lowTier('xai/grok-4'),
 			});
 
@@ -900,7 +1309,7 @@ describe('seed-table scenarios (TRUST-311 parity)', () => {
 	});
 });
 
-describe('dedupe scenarios queue on the workflow they run', () => {
+describe('scenarios queue on the backend state they reset', () => {
 	const TRIGGER = 'n8n-nodes-base.manualTrigger';
 	const dedupeWorkflow = (id: string) =>
 		({ id, nodes: [{ type: TRIGGER }, { type: 'n8n-nodes-base.removeDuplicates' }] }) as never;
@@ -974,7 +1383,60 @@ describe('dedupe scenarios queue on the workflow they run', () => {
 		await expectSerialized(rows, started, first, second);
 	});
 
-	it('does not serialize a case whose workflows do not deduplicate', async () => {
+	it('serializes scenarios whose workflow binds a Data Table', async () => {
+		const { lane, started, first, second } = laneWithTwoDeferredRuns();
+		const build = okBuild({
+			workflowJsons: [
+				{
+					id: 'wf-1',
+					nodes: [
+						{ type: TRIGGER },
+						{
+							type: 'n8n-nodes-base.dataTable',
+							parameters: { dataTableId: { __rl: true, mode: 'id', value: 'dt-1' } },
+						},
+					],
+				},
+			] as never,
+		});
+		const pipeline = createCasePipeline(
+			makeDeps(makeOrchestrator({ build, lane, buildDurationMs: 1 }), {
+				testCaseByFileSlug: new Map([['case-a', scenarioCase(['s1', 's2'])]]),
+			}),
+		);
+		const rows = Promise.all([pipeline.runRow(rowInputs('s1')), pipeline.runRow(rowInputs('s2'))]);
+		await expectSerialized(rows, started, first, second);
+	});
+
+	it('does not wait on itself when two built workflows bind the same table', async () => {
+		const { lane, started, first } = laneWithTwoDeferredRuns();
+		const binds = (id: string) => ({
+			id,
+			nodes: [
+				{
+					type: 'n8n-nodes-base.dataTable',
+					parameters: { dataTableId: { __rl: true, mode: 'name', value: 'Orders' } },
+				},
+			],
+		});
+		// No trigger in either workflow, so the run target is unknown and every
+		// workflow's tables count.
+		const build = okBuild({
+			workflowId: 'wf-run',
+			workflowJsons: [binds('wf-a'), binds('wf-b')] as never,
+		});
+		const pipeline = createCasePipeline(
+			makeDeps(makeOrchestrator({ build, lane, buildDurationMs: 1 }), {
+				testCaseByFileSlug: new Map([['case-a', scenarioCase(['s1'])]]),
+			}),
+		);
+		const row = pipeline.runRow(rowInputs('s1'));
+		await vi.waitFor(() => expect(started).toHaveLength(1));
+		first.resolve({ success: true, score: 1, reasoning: 'ok' });
+		await row;
+	});
+
+	it('does not serialize a case whose workflows neither deduplicate nor use a Data Table', async () => {
 		const { lane, started, first, second } = laneWithTwoDeferredRuns();
 		const build = okBuild({ workflowJsons: [{ id: 'wf-1', nodes: [{ type: TRIGGER }] }] as never });
 		const pipeline = createCasePipeline(

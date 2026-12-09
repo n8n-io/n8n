@@ -13,8 +13,10 @@ export class Gmail extends VersionedNodeType {
 			group: ['transform'],
 			subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
 			description: 'Consume the Gmail API',
-			defaultVersion: 2.2,
+			defaultVersion: 2.3,
 			builderHint: {
+				searchHint:
+					"To archive a message or thread, use `removeLabels` with `labelIds: ['INBOX']`. Gmail has no archive operation and no ARCHIVE label.",
 				relatedNodes: [
 					{
 						nodeType: 'n8n-nodes-base.gmailTrigger',
@@ -41,6 +43,7 @@ Use the message \`removeLabels\` operation with \`labelIds: ['INBOX']\`. Gmail h
 			2: new GmailV2(baseDescription),
 			2.1: new GmailV2(baseDescription),
 			2.2: new GmailV2(baseDescription),
+			2.3: new GmailV2(baseDescription),
 		};
 
 		super(nodeVersions, baseDescription);

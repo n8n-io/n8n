@@ -8,6 +8,7 @@ import { CredentialModal } from './components/CredentialModal';
 import { FocusPanel } from './components/FocusPanel';
 import { LogsPanel } from './components/LogsPanel';
 import { ManualChatModal } from './components/ManualChatModal';
+import { MessageBox } from './components/messageBoxLocators';
 import { NodeCreator } from './components/NodeCreator';
 import { SaveChangesModal } from './components/SaveChangesModal';
 import { StickyComponent } from './components/StickyComponent';
@@ -252,14 +253,30 @@ export class CanvasPage extends BasePage {
 	}
 
 	async setWorkflowName(name: string): Promise<void> {
-		await this.clickByTestId('inline-edit-preview');
-		await this.fillByTestId('inline-edit-input', name);
+		// A folder page already shows an inline edit for the folder name.
+		// A page-level preview click renames that folder.
+		// The workflow name input then stays hidden.
+		const nameField = this.page.getByTestId('workflow-name-input');
+		const input = nameField.getByTestId('inline-edit-input');
+		// A workflow id change cancels edit mode. Open the field again until the input stays visible.
+		await expect(async () => {
+			if (!(await input.isVisible())) {
+				await nameField.getByTestId('inline-edit-preview').click({ timeout: 2_000 });
+			}
+			await expect(input).toBeVisible({ timeout: 1_000 });
+		}).toPass({ timeout: 20_000 });
+		await input.fill(name);
 	}
 
 	async saveNewWorkflow(name = 'Test Workflow'): Promise<void> {
+		// Wait for the editor to initialize so autosave can observe the name change.
+		await this.waitForCanvasReady();
 		const saved = this.waitForSaveWorkflowCompleted();
 		await this.setWorkflowName(name);
-		await this.page.getByTestId('inline-edit-input').press('Enter');
+		await this.page
+			.getByTestId('workflow-name-input')
+			.getByTestId('inline-edit-input')
+			.press('Enter');
 		await saved;
 	}
 
@@ -271,7 +288,6 @@ export class CanvasPage extends BasePage {
 	 */
 	async importWorkflow(fixtureKey: string, workflowName: string) {
 		await this.clickByTestId('workflow-menu');
-		await this.clickByTestId('workflow-menu-item-import');
 
 		const [fileChooser] = await Promise.all([
 			this.page.waitForEvent('filechooser'),
@@ -284,35 +300,9 @@ export class CanvasPage extends BasePage {
 		await this.page.getByTestId('inline-edit-input').press('Enter');
 	}
 
-	// Import workflow locators
-	getImportURLInput(): Locator {
-		return this.page.getByTestId('workflow-url-import-input');
-	}
-
 	// Import workflow actions
 	async clickWorkflowMenu(): Promise<void> {
 		await this.clickByTestId('workflow-menu');
-	}
-
-	async clickImportFromURL(): Promise<void> {
-		await this.clickByTestId('workflow-menu-item-import');
-		await this.clickByTestId('workflow-menu-item-import-from-url');
-	}
-
-	async fillImportURLInput(url: string): Promise<void> {
-		await this.getImportURLInput().fill(url);
-	}
-
-	async clickConfirmImportURL(): Promise<void> {
-		await this.clickByTestId('confirm-workflow-import-url-button');
-	}
-
-	async clickCancelImportURL(): Promise<void> {
-		await this.clickByTestId('cancel-workflow-import-url-button');
-	}
-
-	async clickOutsideModal(): Promise<void> {
-		await this.page.locator('body').click({ position: { x: 0, y: 0 } });
 	}
 
 	async publishWorkflow(): Promise<void> {
@@ -476,6 +466,86 @@ export class CanvasPage extends BasePage {
 		await this.clickByTestId('suggested-actions-close');
 	}
 
+	getProductionChecklistIgnoreAllButton(): Locator {
+		return this.page.getByTestId('suggested-action-ignore-all');
+	}
+
+	async clickProductionChecklistIgnoreAll(): Promise<void> {
+		await this.getProductionChecklistIgnoreAllButton().click();
+	}
+
+	async ignoreProductionChecklistAction(index = 0): Promise<void> {
+		await this.getProductionChecklistActionItem().nth(index).getByTitle('Ignore').click();
+	}
+
+	/** Records whether the checklist shows at any time from the next page load on, also if it closes again. */
+	async trackProductionChecklistOpens(): Promise<void> {
+		await this.page.addInitScript(() => {
+			const state = window as Window & { productionChecklistOpened?: boolean };
+			state.productionChecklistOpened = false;
+			new MutationObserver(() => {
+				if (document.querySelector('[data-test-id="suggested-action-item"]')) {
+					state.productionChecklistOpened = true;
+				}
+			}).observe(document, { childList: true, subtree: true });
+		});
+	}
+
+	async wasProductionChecklistOpened(): Promise<boolean> {
+		return await this.page.evaluate(
+			() =>
+				(window as Window & { productionChecklistOpened?: boolean }).productionChecklistOpened ===
+				true,
+		);
+	}
+
+	async waitForPublicationStatusResponse(): Promise<void> {
+		await this.page.waitForResponse(
+			(response) =>
+				response.url().includes('/publication-status') && response.request().method() === 'GET',
+		);
+	}
+
+	/** Reads the checklist's "first activated" date for a workflow from browser storage. */
+	async getChecklistFirstActivatedAt(workflowId: string): Promise<number | undefined> {
+		return await this.page.evaluate(
+			async (id) =>
+				await new Promise<number | undefined>((resolve) => {
+					const request = indexedDB.open('n8n-local');
+					request.onerror = () => resolve(undefined);
+					request.onsuccess = () => {
+						const db = request.result;
+						try {
+							const get = db.transaction('workflows', 'readonly').objectStore('workflows').get(id);
+							get.onsuccess = () => {
+								db.close();
+								const value = (get.result as { value?: string } | undefined)?.value;
+								resolve(
+									value
+										? (JSON.parse(value) as { firstActivatedAt?: number }).firstActivatedAt
+										: undefined,
+								);
+							};
+							get.onerror = () => {
+								db.close();
+								resolve(undefined);
+							};
+						} catch {
+							db.close();
+							resolve(undefined);
+						}
+					};
+				}),
+			workflowId,
+		);
+	}
+
+	async confirmIgnoreAllForAllWorkflows(): Promise<void> {
+		const messageBox = new MessageBox(this.page);
+		await expect(messageBox.root).toBeVisible();
+		await messageBox.buttonByText(/ignore for all workflows/i).click();
+	}
+
 	getErrorActionItem(): Locator {
 		return this.getProductionChecklistActionItem('Set up error notifications');
 	}
@@ -566,6 +636,14 @@ export class CanvasPage extends BasePage {
 		return this.page.getByTestId('canvas');
 	}
 
+	getMinimap(): Locator {
+		return this.page.getByTestId('canvas-minimap');
+	}
+
+	getBackgroundPatternDots(): Locator {
+		return this.page.locator('.vue-flow__background pattern circle');
+	}
+
 	toggleFocusPanelButton(): Locator {
 		return this.page.getByTestId('toggle-focus-panel-button');
 	}
@@ -629,10 +707,6 @@ export class CanvasPage extends BasePage {
 
 	async deselectAll(): Promise<void> {
 		await this.canvasPane().click({ position: { x: 10, y: 10 } });
-	}
-
-	async openCanvasContextMenu(): Promise<void> {
-		await this.canvasPane().click({ button: 'right', position: { x: 10, y: 10 } });
 	}
 
 	// Connection helpers
@@ -879,6 +953,10 @@ export class CanvasPage extends BasePage {
 
 		if (subcategory) {
 			await this.nodeCreator.navigateToSubcategory(subcategory, { exact: exactSubcategory });
+
+			if (await this.nodeCreatorSearchBar().isVisible()) {
+				await this.fillNodeCreatorSearchBar(childNodeName);
+			}
 		}
 
 		if (exactMatch) {
@@ -981,6 +1059,10 @@ export class CanvasPage extends BasePage {
 		return this.nodeByName(nodeName).getByTestId('canvas-node-status-pinned');
 	}
 
+	getNodeDeprecatedStatusIndicator(nodeName: string): Locator {
+		return this.nodeByName(nodeName).getByTestId('canvas-node-status-deprecated');
+	}
+
 	getNodeRunningStatusIndicator(nodeName: string): Locator {
 		return this.page.locator(
 			`[data-test-id="canvas-node"][data-node-name="${nodeName}"].running, [data-test-id="canvas-node"][data-node-name="${nodeName}"].waiting`,
@@ -1045,10 +1127,16 @@ export class CanvasPage extends BasePage {
 	}
 
 	async getNodePosition(nodeName: string): Promise<{ x: number; y: number }> {
-		const node = this.nodeByName(nodeName);
-		const boundingBox = await node.boundingBox();
+		const { x, y } = await this.getNodeBoundingBox(nodeName);
+		return { x, y };
+	}
+
+	async getNodeBoundingBox(
+		nodeName: string,
+	): Promise<{ x: number; y: number; width: number; height: number }> {
+		const boundingBox = await this.nodeByName(nodeName).boundingBox();
 		if (!boundingBox) throw new Error(`Node ${nodeName} not found or not visible`);
-		return { x: boundingBox.x, y: boundingBox.y };
+		return boundingBox;
 	}
 
 	async dragNodeToRelativePosition(

@@ -1,5 +1,5 @@
 import type { Logger } from '@n8n/backend-common';
-import type { AgentDbMessage, Thread } from '@n8n/agents';
+import type { AgentDbMessage } from '@n8n/agents';
 import { mock } from 'vitest-mock-extended';
 
 import type { InstanceAiMessage } from '../../entities/instance-ai-message.entity';
@@ -62,57 +62,6 @@ function getToolInputs(message: AgentDbMessage | undefined): unknown[] {
 }
 
 describe('TypeORMAgentMemory', () => {
-	it('persists active skills without replacing other thread metadata or another agent state', async () => {
-		const thread = mock<InstanceAiThread>({
-			id: 'thread-1',
-			resourceId: 'user-1',
-			metadata: { titleSource: 'user' },
-		});
-		const threadRepo = mock<InstanceAiThreadRepository>();
-		threadRepo.findOneBy.mockResolvedValue(thread);
-		threadRepo.updateThread.mockImplementation(async ({ update }) => {
-			const current: Thread = {
-				id: thread.id,
-				resourceId: thread.resourceId,
-				metadata: thread.metadata ?? undefined,
-				createdAt: thread.createdAt,
-				updatedAt: thread.updatedAt,
-			};
-			const patch = update(current);
-			if (patch?.metadata !== undefined) thread.metadata = patch.metadata;
-			return { ...current, ...patch };
-		});
-		const { memory } = createMemory({ threadRepo });
-		const scope = { threadId: 'thread-1', resourceId: 'user-1', agentName: 'builder' };
-		await Promise.all([
-			memory.skillState.save(scope, ['workflow-builder']),
-			memory.skillState.save({ ...scope, agentName: 'reviewer' }, ['review']),
-		]);
-		await expect(memory.skillState.load(scope)).resolves.toEqual(['workflow-builder']);
-		await expect(memory.skillState.load({ ...scope, agentName: 'reviewer' })).resolves.toEqual([
-			'review',
-		]);
-		await expect(
-			memory.skillState.load({ ...scope, resourceId: 'other-user' }),
-		).resolves.toBeUndefined();
-		expect(thread.metadata).toHaveProperty('titleSource', 'user');
-
-		await memory.skillState.save(scope, []);
-		await expect(memory.skillState.load(scope)).resolves.toEqual([]);
-		await expect(memory.skillState.load({ ...scope, agentName: 'reviewer' })).resolves.toEqual([
-			'review',
-		]);
-	});
-
-	it('treats missing skill metadata as a legacy thread', async () => {
-		const threadRepo = mock<InstanceAiThreadRepository>();
-		threadRepo.findOneBy.mockResolvedValue(mock<InstanceAiThread>({ metadata: null }));
-		const { memory } = createMemory({ threadRepo });
-		await expect(
-			memory.skillState.load({ threadId: 'thread-1', resourceId: 'user-1', agentName: 'builder' }),
-		).resolves.toBeUndefined();
-	});
-
 	it('logs and skips invalid native message rows', async () => {
 		const messageRepo = mock<InstanceAiMessageRepository>();
 		messageRepo.find.mockResolvedValueOnce([makeMessageRow()]);
@@ -272,6 +221,31 @@ describe('TypeORMAgentMemory', () => {
 		expect(threadRepo.create).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'thread-1', resourceId: 'user-1', projectId: 'project-1' }),
 		);
+		expect(threadRepo.save).toHaveBeenCalledTimes(1);
+	});
+
+	it('createThreadWithProject says whether it created the thread or reused the existing row', async () => {
+		const existing = {
+			id: 'thread-1',
+			resourceId: 'user-1',
+			title: '',
+			metadata: null,
+			projectId: 'project-1',
+			createdAt: new Date('2026-01-01T00:00:00.000Z'),
+			updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+		} as InstanceAiThread;
+		const threadRepo = mock<InstanceAiThreadRepository>();
+		threadRepo.findOneBy.mockResolvedValueOnce(null).mockResolvedValueOnce(existing);
+		threadRepo.create.mockImplementation((entity) => entity as InstanceAiThread);
+		threadRepo.save.mockResolvedValue(existing);
+		const { memory } = createMemory({ threadRepo });
+		const thread = { id: 'thread-1', resourceId: 'user-1', title: '' };
+
+		const first = await memory.createThreadWithProject(thread, 'project-1');
+		const second = await memory.createThreadWithProject(thread, 'project-1');
+
+		expect(first.created).toBe(true);
+		expect(second.created).toBe(false);
 		expect(threadRepo.save).toHaveBeenCalledTimes(1);
 	});
 

@@ -7,11 +7,15 @@
 | config | text |  | false |  |  |  |
 | configVersion | integer |  | false |  |  |  |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
-| id | varchar(36) |  | false | [public.trusted_source_identity](public.trusted_source_identity.md) |  |  |
+| discoveryClaimToken | varchar(36) |  | true |  |  |  |
+| discoveryClaimedAt | timestamp(3) with time zone |  | true |  |  |  |
+| firstAuthenticatedAt | timestamp(3) with time zone |  | true |  |  |  |
+| id | varchar(36) |  | false | [public.service_account_client_credential](public.service_account_client_credential.md) [public.trusted_source_identity](public.trusted_source_identity.md) |  |  |
 | issuer | varchar |  | false |  |  |  |
 | lastCheckedAt | timestamp(3) with time zone |  | true |  |  |  |
 | lastError | text |  | true |  |  |  |
 | managedBy | varchar(16) |  | false |  |  |  |
+| metadata | text |  | true |  |  |  |
 | name | varchar(128) |  | false |  |  |  |
 | status | varchar(16) |  | false |  |  |  |
 | type | varchar(32) |  | false |  |  |  |
@@ -46,19 +50,33 @@
 ```mermaid
 erDiagram
 
+"public.service_account_client_credential" }o--|| "public.trusted_source" : "FOREIGN KEY (#quot;trustedSourceId#quot;) REFERENCES trusted_source(id) ON DELETE CASCADE"
 "public.trusted_source_identity" }o--|| "public.trusted_source" : "FOREIGN KEY (#quot;sourceId#quot;) REFERENCES trusted_source(id) ON DELETE CASCADE"
 
 "public.trusted_source" {
   text config
   integer configVersion
   timestamp_3__with_time_zone createdAt
+  varchar_36_ discoveryClaimToken
+  timestamp_3__with_time_zone discoveryClaimedAt
+  timestamp_3__with_time_zone firstAuthenticatedAt
   varchar_36_ id
   varchar issuer
   timestamp_3__with_time_zone lastCheckedAt
   text lastError
   varchar_16_ managedBy
+  text metadata
   varchar_128_ name
   varchar_16_ status
+  varchar_32_ type
+  timestamp_3__with_time_zone updatedAt
+}
+"public.service_account_client_credential" {
+  varchar clientId
+  timestamp_3__with_time_zone createdAt
+  text secret
+  uuid serviceAccountId FK
+  varchar_36_ trustedSourceId FK
   varchar_32_ type
   timestamp_3__with_time_zone updatedAt
 }

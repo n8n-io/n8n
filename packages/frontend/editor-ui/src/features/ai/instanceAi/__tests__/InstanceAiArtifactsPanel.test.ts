@@ -1,14 +1,28 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { toArtifactTurns } from '../agentTreeArtifactTurns';
 import { createTestingPinia } from '@pinia/testing';
 import { fireEvent, waitFor } from '@testing-library/vue';
 import { IconBodyLoaderKey } from '@n8n/design-system';
 import { nextTick, reactive, ref } from 'vue';
 import { createComponentRenderer } from '@/__tests__/render';
-import type { InstanceAiAgentNode, InstanceAiHandoffContext, TaskList } from '@n8n/api-types';
+import type {
+	InstanceAiAgentNode,
+	InstanceAiHandoffContext,
+	InstanceAiMessage,
+	TaskList,
+} from '@n8n/api-types';
 import type { ProjectListItem } from '@/features/collaboration/projects/projects.types';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import type { ResourceEntry } from '../useResourceRegistry';
 import InstanceAiArtifactsPanel from '../components/InstanceAiArtifactsPanel.vue';
+import { createArtifactTestRouter } from './artifactTestRouter';
+import { handoffContextKey } from '@/features/ai/instanceAi/instanceAi.handoffContext';
+
+const previewContextKey = handoffContextKey({
+	source: 'agent-preview',
+	agentId: 'agent-1',
+	threadId: 'preview-thread-1',
+});
 
 const storeState = reactive({
 	id: 'thread-1',
@@ -19,6 +33,10 @@ const storeState = reactive({
 		context?: Record<string, unknown>;
 		agentTree?: InstanceAiAgentNode;
 	}>,
+	get artifactTurns() {
+		// The fixtures fill only the fields that the panel reads.
+		return toArtifactTurns(this.messages as InstanceAiMessage[]);
+	},
 	projectId: undefined as string | undefined,
 	hydrationStatus: 'ready' as 'idle' | 'hydrating' | 'ready',
 });
@@ -40,6 +58,7 @@ vi.mock('../instanceAi.store', () => ({
 const renderComponent = createComponentRenderer(InstanceAiArtifactsPanel, {
 	pinia: createTestingPinia(),
 	global: {
+		plugins: [createArtifactTestRouter()],
 		provide: {
 			// Lucide-only icons (outside the curated set) need the async body loader.
 			[IconBodyLoaderKey as symbol]: async () => '<path d="M1 1"/>',
@@ -294,7 +313,7 @@ describe('InstanceAiArtifactsPanel', () => {
 		});
 		const dismissPendingComposerContext = vi.fn((key: string) => {
 			pendingComposerContext.value = null;
-			return key === 'agent-preview:agent-1:preview-thread-1:';
+			return key === previewContextKey;
 		});
 
 		const { getByTestId, queryByText } = renderComponent({
@@ -309,9 +328,7 @@ describe('InstanceAiArtifactsPanel', () => {
 		await fireEvent.click(getByTestId('instance-ai-context-dismiss'));
 
 		expect(pendingComposerContext.value).toBeNull();
-		expect(dismissPendingComposerContext).toHaveBeenCalledWith(
-			'agent-preview:agent-1:preview-thread-1:',
-		);
+		expect(dismissPendingComposerContext).toHaveBeenCalledWith(previewContextKey);
 		expect(updateThreadMetadataMock).not.toHaveBeenCalled();
 		expect(queryByText('SEO Auditor session')).not.toBeInTheDocument();
 	});
@@ -351,9 +368,7 @@ describe('InstanceAiArtifactsPanel', () => {
 		await fireEvent.click(getByTestId('instance-ai-context-dismiss'));
 
 		expect(pendingComposerContext.value).toBeNull();
-		expect(dismissPendingComposerContext).toHaveBeenCalledWith(
-			'agent-preview:agent-1:preview-thread-1:',
-		);
+		expect(dismissPendingComposerContext).toHaveBeenCalledWith(previewContextKey);
 		expect(updateThreadMetadataMock).not.toHaveBeenCalled();
 		expect(queryByText('SEO Auditor session')).toBeInTheDocument();
 	});
@@ -431,7 +446,7 @@ describe('InstanceAiArtifactsPanel', () => {
 		await fireEvent.click(getByTestId('instance-ai-context-dismiss'));
 
 		expect(updateThreadMetadataMock).toHaveBeenCalledWith('thread-1', {
-			dismissedContextKeys: ['agent-preview:agent-1:preview-thread-1:'],
+			dismissedContextKeys: [previewContextKey],
 		});
 		expect(queryByText('SEO Auditor session')).not.toBeInTheDocument();
 	});
@@ -469,6 +484,41 @@ describe('InstanceAiArtifactsPanel', () => {
 		expect(openAgentPreview).toHaveBeenCalledExactlyOnceWith('agent-1', 'proj-1');
 	});
 
+	it('opens skill artifacts in preview and keeps the chat tab when the skill is already shown', () => {
+		// Returns false when the skill tab is already active.
+		const openSkillPreview = vi.fn().mockReturnValueOnce(true).mockReturnValueOnce(false);
+		storeState.producedArtifacts = new Map<string, ResourceEntry>([
+			['skill-1', { type: 'skill', id: 'skill-1', name: 'Plan trips' }],
+		]);
+
+		const { getByRole } = renderComponent({
+			global: {
+				provide: {
+					openSkillPreview,
+				},
+			},
+		});
+
+		const artifactLink = getByRole('link', { name: 'Open Plan trips' });
+		expect(artifactLink).toHaveAttribute(
+			'href',
+			'/settings/context/skills?skillsFrom=assistant_artifact&skillId=skill-1',
+		);
+		expect(artifactLink).not.toHaveAttribute('target');
+		expect(artifactLink.querySelector('[data-icon="book-open"]')).toBeInTheDocument();
+
+		const firstClick = new MouseEvent('click', { bubbles: true, cancelable: true });
+		expect(artifactLink.dispatchEvent(firstClick)).toBe(false);
+
+		// The row has no target="_blank", so a click that is not prevented would
+		// navigate the chat tab away.
+		const secondClick = new MouseEvent('click', { bubbles: true, cancelable: true });
+		expect(artifactLink.dispatchEvent(secondClick)).toBe(false);
+
+		expect(openSkillPreview).toHaveBeenNthCalledWith(1, 'skill-1');
+		expect(openSkillPreview).toHaveBeenNthCalledWith(2, 'skill-1');
+	});
+
 	it('shows a spinner on the artifact row while the AI is building it', () => {
 		storeState.producedArtifacts = new Map<string, ResourceEntry>([
 			['agent-1', { type: 'agent', id: 'agent-1', projectId: 'proj-1', name: 'SEO Auditor' }],
@@ -483,22 +533,17 @@ describe('InstanceAiArtifactsPanel', () => {
 					status: 'active',
 					textContent: '',
 					reasoning: '',
-					toolCalls: [],
-					timeline: [],
-					children: [
+					toolCalls: [
 						{
-							agentId: 'builder-1',
-							kind: 'agent-builder',
-							role: 'agent-builder',
-							status: 'active',
-							textContent: '',
-							reasoning: '',
-							toolCalls: [],
-							timeline: [],
-							children: [],
-							targetResource: { type: 'agent', id: 'agent-1' },
+							toolCallId: 'tc-select',
+							toolName: 'agent_builder_select_agent',
+							args: {},
+							result: { ok: true, agentId: 'agent-1' },
+							isLoading: false,
 						},
 					],
+					timeline: [],
+					children: [],
 				} as InstanceAiAgentNode,
 			},
 		];
@@ -596,5 +641,75 @@ describe('InstanceAiArtifactsPanel', () => {
 
 		expect(wasDefaultPreventedByComponent).toBe(false);
 		expect(openAgentPreview).not.toHaveBeenCalled();
+	});
+
+	it('keeps the router base in artifact links', () => {
+		storeState.producedArtifacts = new Map<string, ResourceEntry>([
+			['wf-1', { type: 'workflow', id: 'wf-1', name: 'Sales workflow' }],
+			['dt-1', { type: 'data-table', id: 'dt-1', name: 'Orphan table' }],
+			['app-1', { type: 'app', id: 'app-1', name: 'Unscoped app' }],
+			[
+				'srv-1',
+				{ type: 'mcp-server', id: 'srv-1', name: 'Marketing tools', projectId: 'project-1' },
+			],
+		]);
+
+		const { getByRole } = renderComponent({
+			global: { plugins: [createArtifactTestRouter('/n8n/')] },
+		});
+
+		const hrefOf = (name: string) =>
+			getByRole('link', { name: `Open ${name}` }).getAttribute('href');
+		expect(hrefOf('Sales workflow')).toBe('/n8n/workflow/wf-1');
+		expect(hrefOf('Orphan table')).toBe('/n8n/home/datatables');
+		expect(hrefOf('Unscoped app')).toBe('#');
+		expect(hrefOf('Marketing tools')).toBe('/n8n/projects/project-1/mcp-servers/srv-1');
+	});
+
+	it('opens the custom MCP server preview when clicking its artifact row', () => {
+		const openMcpServerPreview = vi.fn();
+		storeState.producedArtifacts = new Map<string, ResourceEntry>([
+			[
+				'srv-1',
+				{ type: 'mcp-server', id: 'srv-1', name: 'Marketing tools', projectId: 'project-1' },
+			],
+		]);
+
+		const { getByRole } = renderComponent({
+			global: { provide: { openMcpServerPreview } },
+		});
+
+		const link = getByRole('link', { name: 'Open Marketing tools' });
+		const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+		link.dispatchEvent(event);
+
+		expect(event.defaultPrevented).toBe(true);
+		expect(openMcpServerPreview).toHaveBeenCalledExactlyOnceWith('srv-1', 'project-1');
+	});
+
+	it('lets a projectless custom MCP server artifact fall through to its list link', () => {
+		const openMcpServerPreview = vi.fn();
+		storeState.producedArtifacts = new Map<string, ResourceEntry>([
+			['srv-1', { type: 'mcp-server', id: 'srv-1', name: 'Marketing tools' }],
+		]);
+
+		const { getByRole } = renderComponent({
+			global: {
+				plugins: [createArtifactTestRouter('/')],
+				provide: { openMcpServerPreview },
+			},
+		});
+
+		const link = getByRole('link', { name: 'Open Marketing tools' });
+		expect(link.getAttribute('href')).toBe('/home/mcp-servers');
+		let wasDefaultPreventedByComponent: boolean | undefined;
+		link.addEventListener('click', (event) => {
+			wasDefaultPreventedByComponent = event.defaultPrevented;
+			event.preventDefault();
+		});
+		link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+
+		expect(wasDefaultPreventedByComponent).toBe(false);
+		expect(openMcpServerPreview).not.toHaveBeenCalled();
 	});
 });

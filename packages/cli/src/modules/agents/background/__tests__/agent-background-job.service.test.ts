@@ -1,20 +1,30 @@
+import type { AgentPlanRepository } from '@/modules/agents/repositories/agent-plan.repository';
 import type { Logger } from '@n8n/backend-common';
 import type { AgentsConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
+import type { IExecutionResponse } from '@n8n/db';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { Mock } from 'vitest';
-import { WorkflowOperationError } from 'n8n-workflow';
+import { createRunExecutionData, WorkflowOperationError } from 'n8n-workflow';
+import type { IDataObject, ITaskData } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
+import type { AgentExecutionThreadRepository } from '@/modules/agents/repositories/agent-execution-thread.repository';
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
 import { ExecutionService } from '@/executions/execution.service';
-import type { Publisher } from '@/scaling/pubsub/publisher.service';
+import type { Publisher } from '@n8n/backend-services';
 
 import type { N8NCheckpointStorage } from '../../integrations/n8n-checkpoint-storage';
 import type { AgentBackgroundJob } from '../../entities/agent-background-job.entity';
+import { AgentWorkflowToolResumeService } from '../../agent-workflow-tool-resume.service';
+import { encodeReviewRequester } from '../../approval/review-requester';
+import { APPROVAL_EXPIRED_ERROR } from '../../approval/approval-expiry';
 import type { AgentExecutionUpdateBroadcaster } from '../../agent-execution-update-broadcaster';
+import { AgentChatExecutionService } from '../../agent-chat-execution.service';
 import type { AgentBackgroundJobRepository } from '../../repositories/agent-background-job.repository';
 import type { AgentExecutionRepository } from '../../repositories/agent-execution.repository';
 import type { AgentMessageRepository } from '../../repositories/agent-message.repository';
+import type { AgentFileBridge } from '../../agent-file-bridge.service';
 import type { AgentMessageEntity } from '../../entities/agent-message.entity';
 import type { AgentExecution } from '../../entities/agent-execution.entity';
 import {
@@ -72,12 +82,14 @@ function setup(options: { backgroundTasksEnabled?: boolean } = {}) {
 	const checkpointStorage = mock<N8NCheckpointStorage>();
 	const executionRepository = mock<AgentExecutionRepository>();
 	const messageRepository = mock<AgentMessageRepository>();
+	const fileBridge = mock<AgentFileBridge>();
 	const executionPersistence = mock<ExecutionPersistence>();
 	const publisher = mock<Publisher>();
 	const logger = mock<Logger>();
 	const updateBroadcaster = mock<AgentExecutionUpdateBroadcaster>();
 	const agentsConfig = mock<AgentsConfig>({
 		backgroundTasksEnabled: options.backgroundTasksEnabled ?? false,
+		planToolsEnabled: false,
 		checkpointTtlSeconds: 96 * 3600,
 	});
 	(logger.scoped as Mock).mockReturnValue(logger);
@@ -89,15 +101,20 @@ function setup(options: { backgroundTasksEnabled?: boolean } = {}) {
 	jobRepository.findGroupCandidates.mockResolvedValue([]);
 	jobRepository.findRunningJobs.mockResolvedValue([]);
 	jobRepository.findActivePastTimeout.mockResolvedValue([]);
+	jobRepository.findUnconsumedApprovalsPastTimeout.mockResolvedValue([]);
+	jobRepository.findUnconsumedSettledApprovals.mockResolvedValue([]);
 	jobRepository.findSettledSubAgentsWithCheckpoints.mockResolvedValue([]);
 	jobRepository.findRequestedPauses.mockResolvedValue([]);
 	jobRepository.findPausedWithoutCheckpoint.mockResolvedValue([]);
-	jobRepository.retainLatestPausedGroup.mockResolvedValue([]);
+	jobRepository.retainLatestStopGroup.mockResolvedValue([]);
 	jobRepository.reservePausedGroup.mockResolvedValue('reserved');
 	executionRepository.findRunningByThread.mockResolvedValue([]);
 	executionRepository.findLatestStatusesByThreadIds.mockResolvedValue(new Map());
 
+	const cancellation = mock<AgentExecutionThreadRepository>();
+	const plans = mock<AgentPlanRepository>();
 	const service = new AgentBackgroundJobService(
+		cancellation,
 		jobRepository,
 		executionRepository,
 		executionPersistence,
@@ -107,9 +124,17 @@ function setup(options: { backgroundTasksEnabled?: boolean } = {}) {
 		updateBroadcaster,
 		checkpointStorage,
 		messageRepository,
+		plans,
+		fileBridge,
 	);
+	cancellation.findProjectId.mockResolvedValue('project-1');
+
 	return {
+		plans,
 		service,
+		cancellation,
+		threadRepository: cancellation,
+		fileBridge,
 		checkpointStorage,
 		jobRepository,
 		executionRepository,
@@ -156,6 +181,115 @@ describe('markMailConsumed', () => {
 });
 
 describe('user pause', () => {
+	it.each([{ jobIds: [] }, { jobIds: ['job-1'] }])(
+		'keeps the captured Stop selection $jobIds',
+		async ({ jobIds }) => {
+			const { service, jobRepository } = setup();
+
+			await service.requestPause('agent-1', 'thread-1', 'draft-chat:user-1', 'stop-1', jobIds);
+
+			expect(jobRepository.requestPauseForCapturedJobs).toHaveBeenCalledExactlyOnceWith(
+				'agent-1',
+				'thread-1',
+				'draft-chat:user-1',
+				'stop-1',
+				jobIds,
+			);
+			expect(jobRepository.requestPauseForActiveJobs).not.toHaveBeenCalled();
+		},
+	);
+
+	afterEach(() => Container.reset());
+
+	it('attempts every selected workflow and keeps a failed cancellation available for retry', async () => {
+		const { service, jobRepository, executionPersistence } = setup();
+		const first = makeWorkflowJob({ pauseRequestId: 'stop-1' });
+		const second = makeWorkflowJob({
+			id: 'wf-job-2',
+			childExecutionId: 'exec-2',
+			pauseRequestId: 'stop-1',
+		});
+		const child = makeJob({ status: 'suspended', pauseRequestId: 'stop-1' });
+		const jobs = [first, second, child];
+		jobRepository.findByParentThread.mockResolvedValue([
+			...jobs,
+			makeWorkflowJob({ id: 'later', childExecutionId: 'later-execution' }),
+			makeWorkflowJob({
+				id: 'other-author',
+				childExecutionId: 'other-execution',
+				parentResourceId: 'draft-chat:other',
+				pauseRequestId: 'other-stop',
+			}),
+		]);
+		jobRepository.findById.mockImplementation(
+			async (id) => jobs.find((job) => job.id === id) ?? null,
+		);
+		jobRepository.settleIfActive.mockImplementation(async (id, settlement) => {
+			Object.assign(jobs.find((job) => job.id === id)!, settlement);
+			return true;
+		});
+		const pause = vi.spyOn(service, 'pause').mockResolvedValue(true);
+		const executionService = mock<ExecutionService>();
+		executionService.stop.mockRejectedValueOnce(new Error('Stop failed'));
+		Container.set(ExecutionService, executionService);
+		executionPersistence.findSingleExecution.mockResolvedValue({
+			data: {
+				resultData: {
+					runData: {
+						Send: [{ data: { main: [[{ json: { sent: true } }]] } }],
+						Wait: [{ data: { main: [[]] } }],
+					},
+				},
+			},
+		} as never);
+
+		await expect(service.requestPause('agent-1', 'thread-1', 'draft-chat:user-1')).rejects.toThrow(
+			'Stop failed',
+		);
+		expect(executionService.stop.mock.calls).toEqual([
+			['exec-1', ['workflow-1']],
+			['exec-2', ['workflow-1']],
+		]);
+		expect(jobRepository.requestPauseForActiveJobs.mock.invocationCallOrder[0]).toBeLessThan(
+			executionService.stop.mock.invocationCallOrder[0],
+		);
+		expect(pause).toHaveBeenCalledWith(child.id);
+		expect(first).toMatchObject({ status: 'running', pauseRequestId: 'stop-1', notifiedAt: null });
+		expect(second).toMatchObject({
+			status: 'cancelled',
+			result: '{"Send":[{"sent":true}]}',
+			notifiedAt: null,
+		});
+		expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
+
+		await service.requestPause('agent-1', 'thread-1', 'draft-chat:user-1');
+		expect(executionService.stop).toHaveBeenCalledTimes(3);
+		expect(executionService.stop).toHaveBeenLastCalledWith('exec-1', ['workflow-1']);
+		expect(first.status).toBe('cancelled');
+	});
+
+	it.each(['success', 'error'] as const)(
+		'keeps a workflow outcome that reaches %s before cancellation',
+		async (status) => {
+			const { service, jobRepository, executionPersistence } = setup();
+			const job = makeWorkflowJob({ pauseRequestId: 'stop-1' });
+			jobRepository.findByParentThread.mockResolvedValue([job]);
+			const executionService = mock<ExecutionService>();
+			executionService.stop.mockRejectedValue(new WorkflowOperationError('Already finished'));
+			Container.set(ExecutionService, executionService);
+			executionPersistence.findStatusesByIds.mockResolvedValue([{ id: 'exec-1', status }]);
+
+			await service.requestPause('agent-1', 'thread-1', 'draft-chat:user-1');
+
+			expect(jobRepository.settleIfActive).toHaveBeenCalledExactlyOnceWith(
+				job.id,
+				expect.objectContaining({ status: status === 'success' ? 'completed' : 'failed' }),
+				undefined,
+			);
+			expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
+		},
+	);
+
 	it.each([
 		{
 			name: 'a retained checkpoint',
@@ -217,6 +351,7 @@ describe('user pause', () => {
 		execution?: Partial<AgentExecution>;
 		input?: Partial<AgentMessageEntity>;
 		admission?: 'limit-reached';
+		planStop?: boolean;
 		expected: 'stopping' | 'ready' | 'unavailable' | 'limit-reached';
 	}>([
 		{
@@ -227,6 +362,34 @@ describe('user pause', () => {
 		{ name: 'an unreported pause', job: { notifiedAt: null }, expected: 'stopping' },
 		{ name: 'input received before the report', receivedAt: 1000, expected: 'stopping' },
 		{ name: 'input received after the report', expected: 'ready' },
+		{
+			name: 'Continue queued after a plan stop and before its report',
+			receivedAt: 1000,
+			planStop: true,
+			expected: 'ready',
+		},
+		{
+			name: 'a cancelled workflow after its report',
+			job: {
+				kind: 'workflow',
+				status: 'cancelled',
+				workflowId: 'workflow-1',
+				childExecutionId: 'exec-1',
+			},
+			expected: 'ready',
+		},
+		{
+			name: 'a cancelled workflow before its report',
+			job: { kind: 'workflow', status: 'cancelled', notifiedAt: null },
+			expected: 'stopping',
+		},
+		{
+			name: 'a workflow Continue queued before the report',
+			job: { kind: 'workflow', status: 'cancelled' },
+			receivedAt: 1000,
+			execution: { startedAt: new Date(4000) },
+			expected: 'stopping',
+		},
 		{ name: 'too few active slots', admission: 'limit-reached', expected: 'limit-reached' },
 		{
 			name: 'a resume reservation from an earlier parent turn',
@@ -262,8 +425,28 @@ describe('user pause', () => {
 		},
 	])(
 		'returns $expected for $name',
-		async ({ job: jobOverrides, receivedAt = 3000, execution, input, admission, expected }) => {
-			const { service, jobRepository, executionRepository, messageRepository } = setup();
+		async ({
+			job: jobOverrides,
+			receivedAt = 3000,
+			execution,
+			input,
+			admission,
+			expected,
+			planStop,
+		}) => {
+			const { service, jobRepository, executionRepository, messageRepository, cancellation } =
+				setup();
+
+			if (planStop)
+				cancellation.findTaskStop.mockResolvedValue({
+					threadId: 'thread-1',
+					planId: null,
+					requestedAt: new Date().toISOString(),
+					generation: { jobIds: [], threadIds: [], executionIds: [] },
+					failures: [],
+					pause: { id: 'plan-stop', reportedAt: new Date().toISOString() },
+				});
+
 			const job = makeJob({
 				status: 'paused',
 				pauseRequestId: 'stop-1',
@@ -311,11 +494,108 @@ describe('user pause', () => {
 				'draft-chat:user-1',
 				'execution-1',
 			);
-			expect(result).toMatchObject({ status: expected, jobs: expected === 'ready' ? [job] : [] });
+			expect(result).toMatchObject({
+				status: expected,
+				jobs: expected === 'ready' && job.kind === 'subagent' ? [job] : [],
+			});
+			if (expected === 'ready' && job.kind === 'workflow') {
+				expect(result).toMatchObject({
+					workflowsToRestart: [
+						{ jobId: job.id, workflowId: 'workflow-1', previousExecutionId: 'exec-1' },
+					],
+				});
+				expect(jobRepository.reservePausedGroup).not.toHaveBeenCalled();
+			}
 			if (expected === 'stopping' || expected === 'unavailable')
 				expect(jobRepository.reservePausedGroup).not.toHaveBeenCalled();
 		},
 	);
+
+	it.each(['stop-1', 'stop-2'])('continues the latest stop group (%s)', async (pausedGroup) => {
+		const { service, jobRepository, executionRepository, messageRepository } = setup();
+		const paused = makeJob({
+			status: 'paused',
+			pauseRequestId: pausedGroup,
+			notifiedAt: new Date(2000),
+		});
+		const workflow = makeWorkflowJob({
+			status: 'cancelled',
+			pauseRequestId: 'stop-2',
+			notifiedAt: new Date(2000),
+		});
+		jobRepository.findByParentThread.mockResolvedValue([
+			paused,
+			workflow,
+			makeWorkflowJob({
+				id: 'old-workflow',
+				status: 'cancelled',
+				pauseRequestId: 'stop-1',
+				notifiedAt: new Date(1000),
+			}),
+			makeWorkflowJob({
+				id: 'completed-workflow',
+				status: 'completed',
+				pauseRequestId: 'stop-2',
+				notifiedAt: new Date(2000),
+			}),
+			makeWorkflowJob({
+				id: 'failed-workflow',
+				status: 'failed',
+				pauseRequestId: 'stop-2',
+				notifiedAt: new Date(2000),
+			}),
+		]);
+		executionRepository.findExecution.mockResolvedValue(
+			mock<AgentExecution>({ threadId: 'thread-1', status: 'running' }),
+		);
+		messageRepository.findExecutionInputs.mockResolvedValue(
+			new Map([
+				[
+					'execution-1',
+					[
+						mock<AgentMessageEntity>({
+							role: 'user',
+							origin: null,
+							threadId: 'thread-1',
+							resourceId: 'draft-chat:user-1',
+							createdAt: new Date(3000),
+						}),
+					],
+				],
+			]),
+		);
+
+		const result = await service.preparePausedResume(
+			'agent-1',
+			'thread-1',
+			'draft-chat:user-1',
+			'execution-1',
+		);
+
+		expect(result).toMatchObject({
+			status: 'ready',
+			jobs: pausedGroup === 'stop-2' ? [paused] : [],
+			workflowsToRestart: [
+				{
+					jobId: workflow.id,
+					title: workflow.title,
+					workflowId: workflow.workflowId,
+					previousExecutionId: workflow.childExecutionId,
+				},
+			],
+		});
+		if (pausedGroup === 'stop-2') {
+			expect(jobRepository.reservePausedGroup).toHaveBeenCalledWith(
+				'thread-1',
+				'stop-2',
+				[paused.id],
+				expect.any(Date),
+				MAX_RUNNING_JOBS_PER_THREAD,
+			);
+		} else {
+			expect(jobRepository.reservePausedGroup).not.toHaveBeenCalled();
+		}
+	});
 
 	it('keeps stopped children visible until their stop group settles and retains other tasks', async () => {
 		const { service, jobRepository } = setup();
@@ -326,7 +606,12 @@ describe('user pause', () => {
 			pauseRequestId: 'stop-1',
 			createdAt: new Date(2000),
 		});
-		const workflow = makeWorkflowJob({ createdAt: new Date(3000) });
+		const workflow = makeWorkflowJob({
+			createdAt: new Date(3000),
+			status: 'cancelled',
+			pauseRequestId: 'stop-1',
+			settledAt: new Date(4000),
+		});
 		jobRepository.findGroupCandidates.mockResolvedValue([stopping, last, workflow]);
 		expect(await service.listCurrentGroupForThread('agent-1', 'thread-1')).toEqual([
 			stopping,
@@ -348,10 +633,7 @@ describe('user pause', () => {
 				workflow,
 				later,
 			]);
-			expect(await service.listCurrentGroupForThread('agent-1', 'thread-1')).toEqual([
-				workflow,
-				later,
-			]);
+			expect(await service.listCurrentGroupForThread('agent-1', 'thread-1')).toEqual([later]);
 		}
 		jobRepository.findGroupCandidates.mockResolvedValue([paused]);
 		expect(await service.listCurrentGroupForThread('agent-1', 'thread-1')).toEqual([]);
@@ -407,6 +689,104 @@ describe('background task notifications', () => {
 		},
 	);
 
+	it.each([
+		['requester', 'slack', 'cancelled', false],
+		['other-participant', 'slack', 'not-found', false],
+		['requester', 'discord', 'not-found', false],
+		['requester', 'slack', 'cancelled', 'background'],
+		['requester', 'slack', 'not-found', 'foreground'],
+	] as const)(
+		'handles approval cancellation by %s on %s (%s, session stop: %s)',
+		async (id, source, expected, stopSession) => {
+			const { service, jobRepository, checkpointStorage } = setup();
+			const job = makeWorkflowJob({
+				kind: 'approval',
+				parentRunId: 'run-1',
+				...(stopSession === 'background' && { status: 'completed' }),
+			});
+			jobRepository.findByParentThread.mockResolvedValue([job]);
+			checkpointStorage.cancelSuspended.mockResolvedValue(true);
+			const requester = { source: 'slack', id: 'requester' };
+			const pending = {
+				toolCallId: 'call',
+				toolName: 'write',
+				input: {},
+				suspended: true as const,
+				runId: 'run-1',
+				resumeSchema: {},
+				suspendPayload: { type: 'workflow_wait' },
+				continuation: {
+					__agentDecisionWorkflow: true,
+					executionId: 'exec-1',
+					definitionHash: 'hash',
+					backgroundApproval: stopSession === 'foreground' ? undefined : true,
+				},
+			};
+			checkpointStorage.getStatus.mockResolvedValue({
+				status: 'active',
+				checkpoint: {
+					status: 'suspended',
+					persistence: {
+						threadId: 'thread-1',
+						resourceId: 'resource',
+						hostMetadata: encodeReviewRequester(requester),
+					},
+					pendingToolCalls: { call: pending },
+					messageList: {
+						inputIds: [],
+						historyIds: [],
+						responseIds: ['response'],
+						messages: [
+							{
+								id: 'response',
+								createdAt: new Date(0),
+								role: 'assistant',
+								content: [
+									{
+										type: 'tool-call',
+										state: 'pending',
+										toolCallId: 'call',
+										toolName: 'write',
+										input: {},
+									},
+								],
+							},
+						],
+					},
+				},
+			});
+			const executions = mock<ExecutionService>();
+			Container.set(ExecutionService, executions);
+
+			if (stopSession) await service.cancelForSession(job.parentAgentId, 'thread-1');
+			else
+				await expect(service.cancelFromTool('thread-1', job.id, { id, source })).resolves.toBe(
+					expected,
+				);
+			expect(executions.stop).toHaveBeenCalledTimes(
+				stopSession === 'foreground' || (!stopSession && expected === 'cancelled') ? 1 : 0,
+			);
+			expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
+			if (expected === 'cancelled') {
+				expect(checkpointStorage.cancelSuspended).toHaveBeenCalledWith(
+					'run-1',
+					expect.objectContaining({ status: 'suspended' }),
+					job.parentAgentId,
+					{ allowConcurrentTurn: true },
+				);
+				expect(jobRepository.consumeApprovalJob).toHaveBeenCalledWith('exec-1');
+				if (!stopSession) {
+					expect(checkpointStorage.cancelSuspended.mock.invocationCallOrder[0]).toBeLessThan(
+						executions.stop.mock.invocationCallOrder[0],
+					);
+				}
+			} else {
+				expect(checkpointStorage.cancelSuspended).not.toHaveBeenCalled();
+				expect(jobRepository.consumeApprovalJob).not.toHaveBeenCalled();
+			}
+		},
+	);
+
 	it('notifies when the timeout sweep ends a task', async () => {
 		const { service, jobRepository, updateBroadcaster } = setup();
 		const job = makeJob();
@@ -436,6 +816,97 @@ describe('background task notifications', () => {
 });
 
 describe('registerSubAgentJob', () => {
+	it('records local cancellation during a pending insert without shared cleanup', async () => {
+		const { service, jobRepository } = setup();
+		const inserted = createDeferredPromise<boolean>();
+		jobRepository.insertSubAgentJobIfCapacity.mockReturnValue(inserted.promise);
+		const registration = service.registerSubAgentJob(registerParams);
+
+		service.requestCancelForSession('agent-1', 'thread-1');
+		expect(jobRepository.findByParentThread).not.toHaveBeenCalled();
+		expect(jobRepository.settleIfActive).not.toHaveBeenCalled();
+
+		jobRepository.findByParentThread.mockResolvedValue([makeJob()]);
+		inserted.resolve(true);
+		await registration;
+		expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
+			'job-1',
+			{ status: 'cancelled' },
+			undefined,
+		);
+	});
+
+	it.each([false, true])(
+		'handles a delayed registration after foreground Stop (cancel all: %s)',
+		async (cancelAll) => {
+			const { service, jobRepository } = setup();
+			const chatExecutions = new AgentChatExecutionService(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				service,
+				mock(),
+				mock(),
+			);
+			const context = {
+				projectId: 'project-1',
+				agentId: 'agent-1',
+				threadId: 'thread-1',
+				executionId: 'execution-1',
+				userId: 'user-1',
+			};
+			const controller = new AbortController();
+			chatExecutions.register({ ...context, surface: 'preview' }, controller);
+			const inserted = createDeferredPromise<boolean>();
+			jobRepository.insertSubAgentJobIfCapacity.mockReturnValue(inserted.promise);
+			const registration = service.registerSubAgentJob(registerParams);
+
+			await chatExecutions.onCancelForegroundExecution(context);
+			const foregroundReason: unknown = controller.signal.reason;
+			expect(foregroundReason).toMatchObject({ name: 'AbortError', message: 'Response stopped' });
+			if (cancelAll) await chatExecutions.onCancelExecution(context);
+			expect(controller.signal.reason).toBe(foregroundReason);
+			expect(jobRepository.settleIfActive).not.toHaveBeenCalled();
+
+			jobRepository.findByParentThread.mockResolvedValue([makeJob()]);
+			inserted.resolve(true);
+			await registration;
+
+			if (cancelAll) {
+				expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
+					'job-1',
+					{ status: 'cancelled' },
+					undefined,
+				);
+			} else expect(jobRepository.settleIfActive).not.toHaveBeenCalled();
+
+			jobRepository.settleIfActive.mockClear();
+			await service.registerSubAgentJob({ ...registerParams, id: 'job-2' });
+			expect(jobRepository.settleIfActive).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each([
+		{ parentAgentId: 'other-agent' },
+		{ parentThreadId: 'other-thread' },
+		{ parentResourceId: 'draft-chat:other-user' },
+	])('keeps an unrelated pending registration: %s', async (other) => {
+		const { service, jobRepository } = setup();
+		const inserted = createDeferredPromise<boolean>();
+		jobRepository.insertSubAgentJobIfCapacity.mockReturnValue(inserted.promise);
+		const registration = service.registerSubAgentJob({ ...registerParams, ...other });
+		await service.cancelForParent('agent-1', 'thread-1', 'draft-chat:user-1');
+		jobRepository.findByParentThread.mockResolvedValue([makeJob(other)]);
+		inserted.resolve(true);
+		await registration;
+		expect(jobRepository.settleIfActive).not.toHaveBeenCalled();
+	});
+
 	it('returns started with the job id and a ~30min timeout', async () => {
 		const { service, jobRepository } = setup();
 
@@ -480,7 +951,7 @@ describe('settle', () => {
 		expect(wakeService.requestWake).toHaveBeenCalledWith('thread-1');
 	});
 
-	it('settles the job when the wake request fails or background tasks are disabled', async () => {
+	it('settles the job even when the wake request fails', async () => {
 		const failing = setup({ backgroundTasksEnabled: true });
 		const wakeService = mock<AgentWakeService>();
 		wakeService.requestWake.mockRejectedValue(new Error('pubsub unavailable'));
@@ -489,15 +960,7 @@ describe('settle', () => {
 		await expect(
 			failing.service.settle('job-1', { status: 'completed', result: 'done' }),
 		).resolves.toBe(true);
-
-		const disabled = setup();
-		wakeService.requestWake.mockClear();
-		disabled.jobRepository.findById.mockResolvedValue(makeJob({ status: 'completed' }));
-		await expect(
-			disabled.service.settle('job-1', { status: 'completed', result: 'done' }),
-		).resolves.toBe(true);
-		expect(wakeService.requestWake).not.toHaveBeenCalled();
-		expect(disabled.updateBroadcaster.notifyBackgroundJobsUpdated).toHaveBeenCalledWith(
+		expect(failing.updateBroadcaster.notifyBackgroundJobsUpdated).toHaveBeenCalledWith(
 			'agent-1',
 			'thread-1',
 		);
@@ -516,9 +979,10 @@ describe('settle', () => {
 		// with the handle gone, listing consults the child execution status.
 		jobRepository.findByParentThread.mockResolvedValue([makeJob()]);
 		await service.listForThread('thread-1');
-		expect(executionRepository.findLatestStatusesByThreadIds).toHaveBeenCalledWith([
-			'child-thread-1',
-		]);
+		expect(executionRepository.findLatestStatusesByThreadIds).toHaveBeenCalledWith(
+			['child-thread-1'],
+			{ includeTimeline: false },
+		);
 	});
 
 	it('keeps the active abort handle when a stale settlement loses', async () => {
@@ -543,6 +1007,25 @@ describe('settle', () => {
 	});
 });
 
+describe('pruneExpiredPausedJobs', () => {
+	it('stops settling paused jobs once the signal aborts', async () => {
+		const { service, jobRepository } = setup();
+		const controller = new AbortController();
+		jobRepository.findPausedWithoutCheckpoint.mockResolvedValue([
+			makeJob({ id: 'job-1', status: 'paused', pauseRequestId: 'pause-1' }),
+			makeJob({ id: 'job-2', status: 'paused', pauseRequestId: 'pause-1' }),
+		]);
+		jobRepository.settleIfActive.mockImplementation(async () => {
+			controller.abort();
+			return true;
+		});
+
+		await service.pruneExpiredPausedJobs(undefined, controller.signal);
+
+		expect(jobRepository.settleIfActive).toHaveBeenCalledTimes(1);
+	});
+});
+
 describe('listForThread', () => {
 	it('settles a running sub-agent job whose child run was interrupted and no live handle exists', async () => {
 		const { service, jobRepository, executionRepository } = setup();
@@ -552,7 +1035,7 @@ describe('listForThread', () => {
 			.mockResolvedValueOnce([stale])
 			.mockResolvedValueOnce([settledView]);
 		executionRepository.findLatestStatusesByThreadIds.mockResolvedValue(
-			new Map([['child-thread-1', 'interrupted']]),
+			new Map([['child-thread-1', { status: 'interrupted', timeline: null }]]),
 		);
 
 		const jobs = await service.listForThread('thread-1');
@@ -578,6 +1061,33 @@ describe('listForThread', () => {
 });
 
 describe('listCurrentGroupForThread', () => {
+	it.each(['completed', 'failed', 'cancelled'] as const)(
+		'keeps a stopped %s workflow visible in Preview after report delivery',
+		async (status) => {
+			const { service, jobRepository } = setup();
+			const stopped = makeWorkflowJob({
+				status,
+				pauseRequestId: 'stop-group',
+				createdAt: new Date(1000),
+				settledAt: new Date(2000),
+				notifiedAt: new Date(3000),
+			});
+			jobRepository.findGroupCandidates.mockResolvedValue([stopped]);
+
+			expect(
+				await service.listCurrentGroupForThread('agent-1', 'thread-1', { includePaused: true }),
+			).toEqual([stopped]);
+			expect(await service.listCurrentGroupForThread('agent-1', 'thread-1')).toEqual([]);
+
+			const next = makeJob({ id: 'next', createdAt: new Date(4000) });
+			jobRepository.findGroupCandidates.mockResolvedValue([stopped, next]);
+
+			expect(
+				await service.listCurrentGroupForThread('agent-1', 'thread-1', { includePaused: true }),
+			).toEqual([next]);
+		},
+	);
+
 	it.each(['completed', 'failed', 'cancelled'] as const)(
 		'keeps a %s job until every job is terminal and its results are consumed',
 		async (status) => {
@@ -655,8 +1165,13 @@ describe('listCurrentGroupForThread', () => {
 });
 
 describe('result consumption updates', () => {
+	afterEach(() => Container.reset());
+
 	it('broadcasts after a foreground turn consumes results', async () => {
 		const { service, jobRepository, updateBroadcaster } = setup();
+		const wakeService = mock<AgentWakeService>();
+		wakeService.isWakeActive.mockReturnValue(false);
+		Container.set(AgentWakeService, wakeService);
 		jobRepository.findById.mockResolvedValue(makeJob());
 		jobRepository.markMailConsumed.mockResolvedValue(1);
 		await service.markMailConsumed('thread-1', ['job-1']);
@@ -685,6 +1200,39 @@ describe('result consumption updates', () => {
 });
 
 describe('cancel', () => {
+	it.each([false, true])('settles cancellable jobs (resource scoped: %s)', async (scoped) => {
+		const { service, jobRepository, checkpointStorage } = setup();
+		checkpointStorage.getStatus.mockResolvedValue({ status: 'not-found' });
+		const executionService = mock<ExecutionService>();
+		Container.set(ExecutionService, executionService);
+		const jobs = [
+			makeJob({ id: 'running', parentResourceId: 'integration:thread-1' }),
+			makeJob({ id: 'suspended', status: 'suspended' }),
+			makeWorkflowJob({ id: 'ordinary-workflow', childExecutionId: 'ordinary-execution' }),
+			makeWorkflowJob({ id: 'approval', kind: 'approval', parentRunId: 'run-1' }),
+			makeJob({ id: 'other-agent', parentAgentId: 'other-agent' }),
+			makeJob({ id: 'paused', status: 'paused' }),
+		];
+		jobRepository.findByParentThread.mockImplementation(async (_threadId, ids) =>
+			ids ? jobs.filter(({ id }) => ids.includes(id)) : jobs,
+		);
+		jobRepository.settleIfActive.mockResolvedValue(true);
+
+		if (scoped) await service.cancelForParent('agent-1', 'thread-1', 'draft-chat:user-1');
+		else await service.cancelForSession('agent-1', 'thread-1');
+
+		expect(executionService.stop).toHaveBeenCalledExactlyOnceWith('exec-1', ['workflow-1']);
+		expect(jobRepository.consumeApprovalJob).toHaveBeenCalledExactlyOnceWith('exec-1');
+		expect(
+			jobRepository.settleIfActive.mock.calls.map(([id, settlement]) => [id, settlement.status]),
+		).toEqual(
+			(scoped ? ['suspended', 'approval'] : ['running', 'suspended', 'approval']).map((id) => [
+				id,
+				'cancelled',
+			]),
+		);
+	});
+
 	it.each([false, true])(
 		'retains paused tasks when the parent reply is cancelled (stale snapshot: %s)',
 		async (staleSnapshot) => {
@@ -894,7 +1442,7 @@ describe('reconcile', () => {
 		const { service, jobRepository, executionRepository } = setup();
 		jobRepository.findRunningJobs.mockResolvedValue([makeJob()]);
 		executionRepository.findLatestStatusesByThreadIds.mockResolvedValue(
-			new Map([['child-thread-1', 'error']]),
+			new Map([['child-thread-1', { status: 'error', timeline: null }]]),
 		);
 
 		await service.reconcile();
@@ -910,12 +1458,86 @@ describe('reconcile', () => {
 		const { service, jobRepository, executionRepository } = setup();
 		jobRepository.findRunningJobs.mockResolvedValue([makeJob()]);
 		executionRepository.findLatestStatusesByThreadIds.mockResolvedValue(
-			new Map([['child-thread-1', 'running']]),
+			new Map([['child-thread-1', { status: 'running', timeline: null }]]),
 		);
 
 		await service.reconcile();
 
 		expect(jobRepository.settleIfActive).not.toHaveBeenCalled();
+	});
+
+	it('stops between timed-out rows once the run is told to abort', async () => {
+		const { service, jobRepository } = setup();
+		const first = makeJob({ id: 'job-1' });
+		const second = makeJob({ id: 'job-2', childThreadId: 'child-thread-2' });
+		jobRepository.findActivePastTimeout.mockResolvedValue([first, second]);
+		const firstHandle = new AbortController();
+		const secondHandle = new AbortController();
+		service.registerAbortController('job-1', firstHandle);
+		service.registerAbortController('job-2', secondHandle);
+		const run = new AbortController();
+		jobRepository.settleIfActive.mockImplementation(async () => {
+			run.abort();
+			return true;
+		});
+
+		await service.reconcile(run.signal);
+
+		expect(jobRepository.settleIfActive).toHaveBeenCalledTimes(1);
+		expect(firstHandle.signal.aborted).toBe(true);
+		expect(secondHandle.signal.aborted).toBe(false);
+	});
+
+	it('stops between orphaned rows once the run is told to abort', async () => {
+		const { service, jobRepository, executionRepository } = setup();
+		jobRepository.findRunningJobs.mockResolvedValue([
+			makeJob({ id: 'job-1', childThreadId: 'child-thread-1' }),
+			makeJob({ id: 'job-2', childThreadId: 'child-thread-2' }),
+		]);
+		executionRepository.findLatestStatusesByThreadIds.mockResolvedValue(
+			new Map([
+				['child-thread-1', { status: 'error', timeline: null }],
+				['child-thread-2', { status: 'error', timeline: null }],
+			]),
+		);
+		const run = new AbortController();
+		jobRepository.settleIfActive.mockImplementation(async () => {
+			run.abort();
+			return true;
+		});
+
+		await service.reconcile(run.signal);
+
+		expect(jobRepository.settleIfActive).toHaveBeenCalledTimes(1);
+	});
+
+	it('stops between requested workflow stops once the run is told to abort', async () => {
+		const { service, jobRepository } = setup();
+		jobRepository.findRunningJobs.mockResolvedValue([
+			makeWorkflowJob({ id: 'wf-job-1', childExecutionId: null, pauseRequestId: 'stop-1' }),
+			makeWorkflowJob({ id: 'wf-job-2', childExecutionId: null, pauseRequestId: 'stop-1' }),
+		]);
+		const run = new AbortController();
+		jobRepository.settleIfActive.mockImplementation(async () => {
+			run.abort();
+			return true;
+		});
+
+		await service.reconcileWorkflowJobs(run.signal);
+
+		expect(jobRepository.settleIfActive).toHaveBeenCalledTimes(1);
+		expect(jobRepository.deleteSettledBefore).not.toHaveBeenCalled();
+	});
+
+	it('does nothing once the run is already aborted', async () => {
+		const { service, jobRepository } = setup();
+		const run = new AbortController();
+		run.abort();
+
+		await service.reconcile(run.signal);
+
+		expect(jobRepository.findActivePastTimeout).not.toHaveBeenCalled();
+		expect(jobRepository.deleteSettledBefore).not.toHaveBeenCalled();
 	});
 });
 
@@ -930,6 +1552,19 @@ describe('registerWorkflowJob', () => {
 		workflowId: 'workflow-1',
 		executionId: 'exec-1',
 	};
+
+	it('allows a workflow handoff after the stop snapshot', async () => {
+		const { service } = setup();
+		const pause = vi.spyOn(service, 'requestPause');
+		const cancel = vi.spyOn(service, 'cancel');
+
+		await expect(service.registerWorkflowJob(workflowParams)).resolves.toEqual({
+			status: 'started',
+			jobId: 'wf-job-1',
+		});
+		expect(pause).not.toHaveBeenCalled();
+		expect(cancel).not.toHaveBeenCalled();
+	});
 
 	it('registers a running workflow job keyed to its execution', async () => {
 		const { service, jobRepository, updateBroadcaster } = setup();
@@ -982,6 +1617,31 @@ describe('registerWorkflowJob', () => {
 });
 
 describe('settleWorkflowJobByExecutionId', () => {
+	it('retains partial progress when the workflow hook settles a selected cancellation', async () => {
+		const { service, jobRepository } = setup();
+		jobRepository.findRunningWorkflowJobByExecutionId.mockResolvedValue(
+			makeWorkflowJob({ pauseRequestId: 'stop-1' }),
+		);
+
+		await service.settleWorkflowJobByExecutionId(
+			'exec-1',
+			{ status: 'cancelled', result: null },
+			{
+				Send: [{ data: { main: [[{ json: { sent: true } }]] } } as never],
+				Wait: [{ data: { main: [[]] } } as never],
+			},
+		);
+
+		expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
+			'wf-job-1',
+			{
+				status: 'cancelled',
+				result: '{"Send":[{"sent":true}]}',
+			},
+			undefined,
+		);
+	});
+
 	it('settles the running job tracking the execution', async () => {
 		const { service, jobRepository } = setup();
 		jobRepository.findRunningWorkflowJobByExecutionId.mockResolvedValue(makeWorkflowJob());
@@ -1000,6 +1660,177 @@ describe('settleWorkflowJobByExecutionId', () => {
 			},
 			undefined,
 		);
+	});
+
+	describe('output files', () => {
+		const file = { fileId: 'file-1', fileName: 'chart.png', mimeType: 'image/png', sizeBytes: 3 };
+		const binaryItem = {
+			json: { ok: true },
+			binary: { data: { data: '', mimeType: 'image/png' } },
+		};
+		const runData = { Chart: [{ data: { main: [[binaryItem]] } } as never] };
+
+		it('stores the binary output of a completed job as files of the parent thread', async () => {
+			const { service, jobRepository, fileBridge } = setup();
+			jobRepository.findRunningWorkflowJobByExecutionId.mockResolvedValue(makeWorkflowJob());
+			fileBridge.adoptFromItems.mockResolvedValue({ items: [], files: [file], skippedFiles: [] });
+
+			await service.settleWorkflowJobByExecutionId('exec-1', { status: 'completed' }, runData);
+
+			expect(fileBridge.adoptFromItems).toHaveBeenCalledWith([binaryItem], {
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				threadId: 'thread-1',
+				resourceId: 'draft-chat:user-1',
+				workflowId: 'workflow-1',
+			});
+			expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
+				'wf-job-1',
+				{ status: 'completed', files: [file], skippedFiles: null },
+				undefined,
+			);
+		});
+
+		it('stores the files of all nodes for a job that a stop request paused', async () => {
+			const { service, jobRepository, fileBridge } = setup();
+			const firstItem = {
+				json: { first: true },
+				binary: { data: { data: '', mimeType: 'image/png' } },
+			};
+			jobRepository.findRunningWorkflowJobByExecutionId.mockResolvedValue(
+				makeWorkflowJob({ pauseRequestId: 'stop-1' }),
+			);
+			fileBridge.adoptFromItems.mockResolvedValue({ items: [], files: [file], skippedFiles: [] });
+
+			await service.settleWorkflowJobByExecutionId(
+				'exec-1',
+				{ status: 'completed' },
+				{
+					Download: [{ data: { main: [[firstItem]] } } as never],
+					...runData,
+				},
+			);
+
+			expect(fileBridge.adoptFromItems).toHaveBeenCalledWith(
+				[firstItem, binaryItem],
+				expect.anything(),
+			);
+		});
+
+		it('keeps the files that are too large to store', async () => {
+			const { service, jobRepository, fileBridge } = setup();
+			const skipped = { fileName: 'video.mp4', reason: 'The file is larger than 50 MB.' };
+			jobRepository.findRunningWorkflowJobByExecutionId.mockResolvedValue(makeWorkflowJob());
+			fileBridge.adoptFromItems.mockResolvedValue({
+				items: [],
+				files: [],
+				skippedFiles: [skipped],
+			});
+
+			await service.settleWorkflowJobByExecutionId('exec-1', { status: 'completed' }, runData);
+
+			expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
+				'wf-job-1',
+				{ status: 'completed', files: null, skippedFiles: [skipped] },
+				undefined,
+			);
+		});
+
+		it('stores no files for a failed job', async () => {
+			const { service, jobRepository, fileBridge } = setup();
+			jobRepository.findRunningWorkflowJobByExecutionId.mockResolvedValue(makeWorkflowJob());
+
+			await service.settleWorkflowJobByExecutionId('exec-1', { status: 'failed' }, runData);
+
+			expect(fileBridge.adoptFromItems).not.toHaveBeenCalled();
+		});
+
+		it('settles without files when the files cannot be stored', async () => {
+			const { service, jobRepository, threadRepository } = setup();
+			jobRepository.findRunningWorkflowJobByExecutionId.mockResolvedValue(makeWorkflowJob());
+			threadRepository.findProjectId.mockRejectedValue(new Error('db down'));
+
+			const settled = await service.settleWorkflowJobByExecutionId(
+				'exec-1',
+				{ status: 'completed' },
+				runData,
+			);
+
+			expect(settled).toBe(true);
+			expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
+				'wf-job-1',
+				{ status: 'completed', files: null, skippedFiles: null },
+				undefined,
+			);
+		});
+
+		it('deletes the stored files when another writer settled the job first', async () => {
+			const { service, jobRepository, fileBridge } = setup();
+			jobRepository.findRunningWorkflowJobByExecutionId.mockResolvedValue(makeWorkflowJob());
+			jobRepository.settleIfActive.mockResolvedValue(false);
+			fileBridge.adoptFromItems.mockResolvedValue({ items: [], files: [file], skippedFiles: [] });
+
+			await service.settleWorkflowJobByExecutionId('exec-1', { status: 'completed' }, runData);
+
+			expect(fileBridge.deleteFiles).toHaveBeenCalledWith(['file-1']);
+		});
+
+		it('keeps the files that the caller stored when another writer settled the job first', async () => {
+			const { service, jobRepository, fileBridge } = setup();
+			jobRepository.findRunningWorkflowJobByExecutionId.mockResolvedValue(makeWorkflowJob());
+			jobRepository.settleIfActive.mockResolvedValue(false);
+
+			await service.settleWorkflowJobByExecutionId(
+				'exec-1',
+				{ status: 'completed', files: [file] },
+				runData,
+			);
+
+			expect(fileBridge.deleteFiles).not.toHaveBeenCalled();
+		});
+
+		it('deletes the stored files when reconciliation loses the settle', async () => {
+			const { service, jobRepository, executionPersistence, fileBridge } = setup();
+			jobRepository.findRunningJobs.mockImplementation(async (kind) =>
+				kind === 'workflow' ? [makeWorkflowJob()] : [],
+			);
+			jobRepository.settleIfActive.mockResolvedValue(false);
+			executionPersistence.findStatusesByIds.mockResolvedValue([
+				{ id: 'exec-1', status: 'success' },
+			]);
+			executionPersistence.findSingleExecution.mockResolvedValue({
+				status: 'success',
+				data: { resultData: { runData } },
+			} as never);
+			fileBridge.adoptFromItems.mockResolvedValue({ items: [], files: [file], skippedFiles: [] });
+
+			await service.reconcile();
+
+			expect(fileBridge.deleteFiles).toHaveBeenCalledWith(['file-1']);
+		});
+
+		it('stores the files when reconciliation settles a finished job', async () => {
+			const { service, jobRepository, executionPersistence, fileBridge } = setup();
+			jobRepository.findRunningJobs.mockImplementation(async (kind) =>
+				kind === 'workflow' ? [makeWorkflowJob()] : [],
+			);
+			executionPersistence.findStatusesByIds.mockResolvedValue([
+				{ id: 'exec-1', status: 'success' },
+			]);
+			executionPersistence.findSingleExecution.mockResolvedValue({
+				status: 'success',
+				data: { resultData: { runData } },
+			} as never);
+			fileBridge.adoptFromItems.mockResolvedValue({ items: [], files: [file], skippedFiles: [] });
+
+			await service.reconcile();
+
+			expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
+				'wf-job-1',
+				expect.objectContaining({ status: 'completed', files: [file] }),
+				undefined,
+			);
+		});
 	});
 
 	it('is a no-op when no running job tracks the execution', async () => {
@@ -1088,6 +1919,82 @@ describe('cancel — workflow jobs', () => {
 });
 
 describe('reconcile — workflow jobs', () => {
+	afterEach(() => Container.reset());
+
+	it('retries persisted workflow stops after restart even with background tasks disabled', async () => {
+		const { service, jobRepository, executionPersistence } = setup();
+		const jobs = [
+			makeWorkflowJob({ pauseRequestId: 'stop-1' }),
+			makeWorkflowJob({ id: 'wf-job-2', childExecutionId: 'exec-2', pauseRequestId: 'stop-1' }),
+			makeWorkflowJob({ id: 'other-job', childExecutionId: 'other-execution' }),
+		];
+		jobRepository.findRunningJobs.mockImplementation(async (kind) =>
+			jobs.filter((job) => job.kind === kind),
+		);
+		executionPersistence.findStatusesByIds.mockResolvedValue(
+			jobs.map((job) => ({ id: job.childExecutionId!, status: 'waiting' })),
+		);
+		const executionService = mock<ExecutionService>();
+		executionService.stop.mockRejectedValueOnce(new Error('Worker unavailable'));
+		Container.set(ExecutionService, executionService);
+
+		await service.reconcileWorkflowJobs();
+
+		expect(executionService.stop.mock.calls).toEqual([
+			['exec-1', ['workflow-1']],
+			['exec-2', ['workflow-1']],
+		]);
+		expect(jobRepository.settleIfActive).toHaveBeenCalledExactlyOnceWith(
+			'wf-job-2',
+			{ status: 'cancelled', result: null },
+			undefined,
+		);
+		expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
+	});
+
+	it.each([true, false])(
+		'restores a completed approval decision after restart: %s',
+		async (approved) => {
+			const { service, jobRepository, executionPersistence, fileBridge, logger } = setup();
+			const job = makeWorkflowJob({ kind: 'approval' });
+			jobRepository.findRunningJobs.mockImplementation(async (kind) =>
+				kind === 'approval' ? [job] : [],
+			);
+			executionPersistence.findStatusesByIds.mockResolvedValue([
+				{ id: 'exec-1', status: 'success' },
+			]);
+			executionPersistence.findSingleExecution.mockResolvedValue({
+				status: 'success',
+				workflowData: { connections: {} },
+				data: createRunExecutionData({
+					resultData: {
+						runData: {
+							Review: [
+								{
+									executionTime: 0,
+									startTime: 0,
+									executionIndex: 0,
+									source: [],
+									data: { main: [[{ json: { approved } }]] },
+								},
+							],
+						},
+					},
+				}),
+			} as IExecutionResponse);
+
+			await service.reconcileWorkflowJobs();
+
+			expect(logger.warn).not.toHaveBeenCalled();
+			expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
+				job.id,
+				expect.objectContaining({ status: 'completed', result: JSON.stringify({ approved }) }),
+				undefined,
+			);
+			expect(fileBridge.adoptFromItems).not.toHaveBeenCalled();
+		},
+	);
+
 	it('settles a job whose execution already reached a terminal state, carrying its output', async () => {
 		const { service, jobRepository, executionPersistence } = setup();
 		jobRepository.findRunningJobs.mockImplementation(async (kind) =>
@@ -1266,7 +2173,7 @@ describe('background task update failures', () => {
 		Container.set(AgentWakeService, wake);
 		jobRepository.findGroupCandidates.mockResolvedValue([makeJob(), makeWorkflowJob()]);
 		executionRepository.findLatestStatusesByThreadIds.mockResolvedValue(
-			new Map([['child-thread-1', 'error']]),
+			new Map([['child-thread-1', { status: 'error', timeline: null }]]),
 		);
 		executionPersistence.findStatusesByIds.mockResolvedValue([{ id: 'exec-1', status: 'success' }]);
 
@@ -1322,6 +2229,9 @@ describe('background task update failures', () => {
 
 	it('skips notification when no results are consumed', async () => {
 		const { service, jobRepository, updateBroadcaster } = setup();
+		const wakeService = mock<AgentWakeService>();
+		wakeService.isWakeActive.mockReturnValue(false);
+		Container.set(AgentWakeService, wakeService);
 		jobRepository.markMailConsumed.mockResolvedValue(0);
 		await expect(service.markMailConsumed('thread-1', ['job-1'])).resolves.toBe(0);
 		expect(jobRepository.findById).not.toHaveBeenCalled();
@@ -1351,4 +2261,513 @@ describe('background task update failures', () => {
 			);
 		},
 	);
+});
+
+describe('approval request expiry', () => {
+	afterEach(() => Container.reset());
+
+	function expiredApproval() {
+		const fixture = setup();
+		const job = makeWorkflowJob({
+			kind: 'approval',
+			parentRunId: 'run-1',
+			timeoutAt: new Date(Date.now() - 1000),
+		});
+		const marker = {
+			agentId: job.parentAgentId,
+			projectId: 'project',
+			threadId: job.parentThreadId,
+			runId: 'run-1',
+			toolCallId: 'call',
+			integrationType: 'n8n_chat',
+			userId: 'user',
+		};
+		const executionService = mock<ExecutionService>();
+		const resumes = mock<AgentWorkflowToolResumeService>();
+		Container.set(ExecutionService, executionService);
+		Container.set(AgentWorkflowToolResumeService, resumes);
+		fixture.jobRepository.findUnconsumedApprovalsPastTimeout.mockResolvedValue([job]);
+		fixture.jobRepository.findById.mockResolvedValue({
+			...job,
+			status: 'failed',
+			error: APPROVAL_EXPIRED_ERROR,
+			settledAt: new Date(),
+		});
+		fixture.checkpointStorage.getStatus.mockResolvedValue({
+			status: 'active',
+			checkpoint: { status: 'suspended' },
+		} as never);
+		fixture.executionPersistence.findSingleExecution.mockResolvedValue(
+			mock<IExecutionResponse>({
+				status: 'canceled',
+				data: { ...createRunExecutionData(), parentAgentRun: marker },
+			}),
+		);
+		return { ...fixture, job, marker, executionService, resumes };
+	}
+
+	it('stops an expired wait and resumes the same Agent when background tasks are disabled', async () => {
+		const { service, jobRepository, job, marker, executionService, resumes } = expiredApproval();
+		await service.reconcileWorkflowJobs();
+		expect(executionService.stop).toHaveBeenCalledWith('exec-1', ['workflow-1']);
+		expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
+			job.id,
+			{ status: 'failed', error: APPROVAL_EXPIRED_ERROR },
+			{ status: 'running', timeoutAt: job.timeoutAt },
+		);
+		expect(resumes.resumeIfSuspended).toHaveBeenCalledWith(marker, 'canceled');
+		expect(executionService.stop.mock.invocationCallOrder[0]).toBeLessThan(
+			jobRepository.settleIfActive.mock.invocationCallOrder[0],
+		);
+	});
+
+	it('keeps a failed stop retryable for the next reconciliation', async () => {
+		const { service, jobRepository, executionService, resumes } = expiredApproval();
+		executionService.stop.mockRejectedValueOnce(new Error('Stop unavailable'));
+		await service.reconcileWorkflowJobs();
+		expect(jobRepository.settleIfActive).not.toHaveBeenCalled();
+		expect(resumes.resumeIfSuspended).not.toHaveBeenCalled();
+		await service.reconcileWorkflowJobs();
+		expect(executionService.stop).toHaveBeenCalledTimes(2);
+		expect(resumes.resumeIfSuspended).toHaveBeenCalledOnce();
+	});
+
+	it('retries a missed resume after the request has already expired', async () => {
+		const { service, job, jobRepository, executionService, resumes } = expiredApproval();
+		job.status = 'failed';
+		job.settledAt = new Date();
+		executionService.stop.mockRejectedValue(
+			new WorkflowOperationError('Execution already stopped'),
+		);
+		jobRepository.settleIfActive.mockResolvedValue(false);
+		await service.reconcileWorkflowJobs();
+		expect(resumes.resumeIfSuspended).toHaveBeenCalledOnce();
+	});
+
+	it('keeps a decision that won the settlement race before its deadline', async () => {
+		const { service, job, jobRepository, resumes } = expiredApproval();
+		jobRepository.settleIfActive.mockResolvedValue(false);
+		jobRepository.findById.mockResolvedValue({
+			...job,
+			status: 'completed',
+			error: null,
+			settledAt: new Date((job.timeoutAt?.getTime() ?? 0) - 1000),
+			result: '{"approved":true}',
+		});
+		await service.expireApprovalJob(job);
+		expect(resumes.resumeIfSuspended).not.toHaveBeenCalled();
+	});
+
+	it('releases an expired receipt when the Agent checkpoint is gone', async () => {
+		const { service, job, checkpointStorage, jobRepository, resumes } = expiredApproval();
+		checkpointStorage.getStatus.mockResolvedValue({ status: 'not-found' });
+		await service.expireApprovalJob(job);
+		expect(jobRepository.consumeApprovalJob).toHaveBeenCalledWith('exec-1');
+		expect(resumes.resumeIfSuspended).not.toHaveBeenCalled();
+	});
+
+	it('does not expire a request without a deadline', async () => {
+		const { service, job, executionService, resumes } = expiredApproval();
+		job.timeoutAt = null;
+		await service.expireApprovalJob(job);
+		expect(executionService.stop).not.toHaveBeenCalled();
+		expect(resumes.resumeIfSuspended).not.toHaveBeenCalled();
+	});
+
+	it('does not resume a marker from another run', async () => {
+		const { service, job, resumes } = expiredApproval();
+		job.parentRunId = 'another-run';
+		await service.expireApprovalJob(job);
+		expect(resumes.resumeIfSuspended).not.toHaveBeenCalled();
+	});
+
+	it('rejects a successful workflow that completes after the deadline', async () => {
+		const { service, jobRepository, job } = expiredApproval();
+		jobRepository.findRunningWorkflowJobByExecutionId.mockResolvedValue(job);
+		await service.settleWorkflowJobByExecutionId('exec-1', {
+			status: 'completed',
+			result: '{"approved":true}',
+		});
+		expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
+			job.id,
+			{ status: 'failed', error: APPROVAL_EXPIRED_ERROR },
+			undefined,
+		);
+	});
+
+	it('persists a configured approval deadline when it registers the job', async () => {
+		const { service, jobRepository, job } = expiredApproval();
+		await service.registerWorkflowJob({
+			id: job.id,
+			kind: 'approval',
+			parentRunId: 'run-1',
+			parentAgentId: job.parentAgentId,
+			parentThreadId: job.parentThreadId,
+			parentResourceId: job.parentResourceId,
+			parentPrincipalHash: job.parentPrincipalHash,
+			title: job.title,
+			workflowId: 'workflow-1',
+			executionId: 'exec-1',
+			timeoutAt: job.timeoutAt ?? undefined,
+		});
+		expect(jobRepository.insertWorkflowJobOrGetExisting).toHaveBeenCalledWith(
+			expect.objectContaining({ kind: 'approval', timeoutAt: job.timeoutAt }),
+		);
+	});
+});
+
+it('reserves selected plan jobs and releases tasks after they resume', async () => {
+	const {
+		service,
+		plans,
+		cancellation,
+		executionRepository,
+		messageRepository,
+		jobRepository,
+		updateBroadcaster,
+	} = setup();
+	cancellation.findTaskStop.mockResolvedValue({
+		threadId: 'thread-1',
+		planId: 'saved-plan',
+		requestedAt: new Date().toISOString(),
+		generation: { jobIds: [], threadIds: [], executionIds: [] },
+		failures: [],
+		pause: { id: 'stop' },
+	});
+	executionRepository.findExecution.mockResolvedValue(
+		mock<AgentExecution>({ threadId: 'thread-1', status: 'running' }),
+	);
+	messageRepository.findExecutionInputs.mockResolvedValue(
+		new Map([
+			[
+				'execution-1',
+				[
+					mock<AgentMessageEntity>({
+						role: 'user',
+						origin: null,
+						threadId: 'thread-1',
+						resourceId: 'draft-chat:user-1',
+						createdAt: new Date(),
+					}),
+				],
+			],
+		]),
+	);
+
+	const job = makeJob({
+		status: 'paused',
+		notifiedAt: new Date(),
+		pauseRequestId: 'stop',
+		planId: 'saved-plan',
+		planTaskId: 'task-1',
+	});
+	plans.selectStoppedTasks.mockResolvedValue({
+		status: 'selected',
+		planId: 'saved-plan',
+		stopId: 'stop',
+		taskIds: ['task-1', 'task-2'],
+		jobs: [job],
+		blocked: [],
+	});
+	jobRepository.reservePlanJobs.mockResolvedValue('reserved');
+
+	const result = await service.preparePausedResume(
+		'agent-1',
+		'thread-1',
+		'draft-chat:user-1',
+		'execution-1',
+	);
+
+	expect(plans.selectStoppedTasks).toHaveBeenCalledWith('thread-1', 'saved-plan', undefined);
+	expect(jobRepository.reservePlanJobs).toHaveBeenCalledWith(
+		'thread-1',
+		'stop',
+		[job.id],
+		expect.any(Date),
+		MAX_RUNNING_JOBS_PER_THREAD,
+	);
+	expect(result).toMatchObject({
+		status: 'ready',
+		jobs: [job],
+		selection: { planId: 'saved-plan', stopId: 'stop', taskIds: ['task-1', 'task-2'] },
+	});
+
+	await service.finishPlanResume('agent-1', 'thread-1', {
+		planId: 'saved-plan',
+		stopId: 'stop',
+		taskIds: ['task-1', 'task-2'],
+	});
+
+	expect(plans.releaseStoppedTasks).toHaveBeenCalledWith('thread-1', 'saved-plan', 'stop', [
+		'task-1',
+		'task-2',
+	]);
+	expect(updateBroadcaster.notifyBackgroundJobsUpdated).toHaveBeenCalledWith('agent-1', 'thread-1');
+});
+
+describe('approval receipt retention', () => {
+	it.each(['not-found', 'expired', 'pending', 'consumed'] as const)(
+		'releases a receipt only after checkpoint consumption: %s',
+		async (state) => {
+			const { service, jobRepository, checkpointStorage } = setup();
+			const job = makeWorkflowJob({ kind: 'approval', status: 'completed', parentRunId: 'run-1' });
+			jobRepository.findUnconsumedSettledApprovals.mockResolvedValue([job]);
+			checkpointStorage.getStatus.mockResolvedValue(
+				state === 'not-found' || state === 'expired'
+					? { status: state }
+					: ({
+							status: 'active',
+							checkpoint: {
+								status: 'suspended',
+								pendingToolCalls:
+									state === 'pending'
+										? {
+												call: {
+													suspended: true,
+													continuation: { __agentDecisionWorkflow: true, executionId: 'exec-1' },
+												},
+											}
+										: {},
+							},
+						} as never),
+			);
+			await service.consumeSettledApprovals('run-1', 'agent-1');
+			expect(jobRepository.consumeApprovalJob).toHaveBeenCalledTimes(
+				state === 'expired' || state === 'consumed' ? 1 : 0,
+			);
+		},
+	);
+});
+
+it('recovers a decision that finishes before the Agent checkpoint is saved', async () => {
+	const { service, jobRepository, executionPersistence, checkpointStorage } = setup();
+	const parent = {
+		agentId: 'agent-1',
+		projectId: 'project-1',
+		threadId: 'thread-1',
+		runId: 'run-1',
+		toolCallId: 'call',
+		integrationType: 'slack',
+	};
+	const job = makeWorkflowJob({
+		kind: 'approval',
+		status: 'completed',
+		parentRunId: parent.runId,
+		result: '{"approved":true}',
+	});
+	jobRepository.findUnconsumedSettledApprovals.mockResolvedValue([job]);
+	executionPersistence.findSingleExecution.mockResolvedValue({
+		status: 'success',
+		data: { parentAgentRun: parent },
+	} as never);
+	const resume = mock<AgentWorkflowToolResumeService>();
+	Container.set(AgentWorkflowToolResumeService, resume);
+	checkpointStorage.getStatus.mockResolvedValue({ status: 'not-found' });
+	await service.reconcileWorkflowJobs();
+	expect(resume.resumeIfSuspended).not.toHaveBeenCalled();
+	expect(jobRepository.consumeApprovalJob).not.toHaveBeenCalled();
+	checkpointStorage.getStatus.mockResolvedValue({
+		status: 'active',
+		checkpoint: {
+			status: 'suspended',
+			pendingToolCalls: {
+				call: {
+					suspended: true,
+					continuation: { __agentDecisionWorkflow: true, executionId: 'exec-1' },
+				},
+			},
+		},
+	} as never);
+	await service.reconcileWorkflowJobs();
+	expect(resume.resumeIfSuspended).toHaveBeenCalledWith(parent, 'success');
+	expect(jobRepository.consumeApprovalJob).not.toHaveBeenCalled();
+});
+
+describe('approval jobs', () => {
+	afterEach(() => Container.reset());
+
+	function reviewOutput(json: IDataObject): ITaskData {
+		return {
+			executionTime: 0,
+			startTime: 0,
+			executionIndex: 0,
+			source: [],
+			data: { main: [[{ json }]] },
+		};
+	}
+
+	it('stops a running approval when the user stops background tasks', async () => {
+		const { service, jobRepository } = setup();
+		const job = makeWorkflowJob({ kind: 'approval', pauseRequestId: 'stop-1' });
+		jobRepository.findByParentThread.mockResolvedValue([job]);
+		const executionService = mock<ExecutionService>();
+		Container.set(ExecutionService, executionService);
+
+		await service.requestPause('agent-1', 'thread-1', 'draft-chat:user-1');
+
+		expect(executionService.stop).toHaveBeenCalledWith('exec-1', ['workflow-1']);
+		expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
+			job.id,
+			expect.objectContaining({ status: 'cancelled' }),
+			undefined,
+		);
+	});
+
+	it('stores the decision when the live completion settles an approval', async () => {
+		const { service, jobRepository } = setup();
+		jobRepository.findRunningWorkflowJobByExecutionId.mockResolvedValue(
+			makeWorkflowJob({ kind: 'approval' }),
+		);
+
+		await service.settleWorkflowJobByExecutionId(
+			'exec-1',
+			{ status: 'completed', result: null },
+			{ Review: [reviewOutput({ approved: true })] },
+			{},
+		);
+
+		expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
+			'wf-job-1',
+			expect.objectContaining({ status: 'completed', result: '{"approved":true}' }),
+			undefined,
+		);
+	});
+
+	it.each([
+		{ name: 'no output', runData: {} },
+		{
+			name: 'two terminal nodes',
+			runData: {
+				A: [reviewOutput({ approved: true })],
+				B: [reviewOutput({ approved: false })],
+			},
+		},
+		{ name: 'an invalid decision', runData: { Review: [reviewOutput({ approved: 'yes' })] } },
+	])('fails an approval whose decision workflow returns $name', async ({ runData }) => {
+		const { service, jobRepository } = setup();
+		jobRepository.findRunningWorkflowJobByExecutionId.mockResolvedValue(
+			makeWorkflowJob({ kind: 'approval' }),
+		);
+
+		await service.settleWorkflowJobByExecutionId(
+			'exec-1',
+			{ status: 'completed', result: null },
+			runData as never,
+			{},
+		);
+
+		expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
+			'wf-job-1',
+			expect.objectContaining({ status: 'failed', error: expect.any(String) }),
+			undefined,
+		);
+	});
+
+	describe('decision that finished before its deadline', () => {
+		function finishedApproval(stoppedAt: Date) {
+			const fixture = setup();
+			const timeoutAt = new Date(Date.now() - 60_000);
+			const job = makeWorkflowJob({ kind: 'approval', parentRunId: 'run-1', timeoutAt });
+			const executionService = mock<ExecutionService>();
+			const resumes = mock<AgentWorkflowToolResumeService>();
+			Container.set(ExecutionService, executionService);
+			Container.set(AgentWorkflowToolResumeService, resumes);
+			fixture.executionPersistence.findSingleExecution.mockResolvedValue({
+				status: 'success',
+				stoppedAt,
+				workflowData: { connections: {} },
+				data: createRunExecutionData({
+					resultData: { runData: { Review: [reviewOutput({ approved: true })] } },
+				}),
+			} as unknown as IExecutionResponse);
+			return { ...fixture, job, timeoutAt, executionService, resumes };
+		}
+
+		it('settles the decision with the execution end time instead of expiring it', async () => {
+			const stoppedAt = new Date(Date.now() - 120_000);
+			const { service, job, jobRepository, executionService } = finishedApproval(stoppedAt);
+
+			await service.expireApprovalJob(job);
+
+			expect(executionService.stop).not.toHaveBeenCalled();
+			expect(jobRepository.settleIfActive).toHaveBeenCalledExactlyOnceWith(
+				job.id,
+				expect.objectContaining({
+					status: 'completed',
+					result: '{"approved":true}',
+					settledAt: stoppedAt,
+				}),
+				undefined,
+			);
+		});
+
+		it('settles the decision during reconciliation', async () => {
+			const stoppedAt = new Date(Date.now() - 120_000);
+			const { service, job, jobRepository, executionPersistence } = finishedApproval(stoppedAt);
+			jobRepository.findRunningJobs.mockImplementation(async (kind) =>
+				kind === 'approval' ? [job] : [],
+			);
+			executionPersistence.findStatusesByIds.mockResolvedValue([
+				{ id: 'exec-1', status: 'success' },
+			]);
+
+			await service.reconcileWorkflowJobs();
+
+			expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
+				job.id,
+				expect.objectContaining({ status: 'completed', settledAt: stoppedAt }),
+				undefined,
+			);
+			expect(jobRepository.settleIfActive).not.toHaveBeenCalledWith(
+				job.id,
+				{ status: 'failed', error: APPROVAL_EXPIRED_ERROR },
+				expect.anything(),
+			);
+		});
+
+		it('expires a decision that finished after its deadline', async () => {
+			const { service, job, jobRepository, executionService } = finishedApproval(new Date());
+
+			await service.expireApprovalJob(job);
+
+			expect(executionService.stop).toHaveBeenCalledWith('exec-1', ['workflow-1']);
+			expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
+				job.id,
+				{ status: 'failed', error: APPROVAL_EXPIRED_ERROR },
+				{ status: 'running', timeoutAt: job.timeoutAt },
+			);
+		});
+	});
+
+	describe('cancelApprovalByExecutionId', () => {
+		it('stops the running approval of the parent run', async () => {
+			const { service, jobRepository } = setup();
+			const job = makeWorkflowJob({ kind: 'approval', parentRunId: 'run-1' });
+			jobRepository.findRunningWorkflowJobByExecutionId.mockResolvedValue(job);
+			const executionService = mock<ExecutionService>();
+			Container.set(ExecutionService, executionService);
+
+			await service.cancelApprovalByExecutionId('exec-1', 'agent-1', 'run-1');
+
+			expect(executionService.stop).toHaveBeenCalledWith('exec-1', ['workflow-1']);
+			expect(jobRepository.settleIfActive).toHaveBeenCalledWith(job.id, { status: 'cancelled' });
+		});
+
+		it.each([
+			{ name: 'a workflow job', overrides: { kind: 'workflow' as const } },
+			{ name: 'another Agent', overrides: { parentAgentId: 'agent-2' } },
+			{ name: 'another run', overrides: { parentRunId: 'run-2' } },
+		])('does not stop $name', async ({ overrides }) => {
+			const { service, jobRepository } = setup();
+			jobRepository.findRunningWorkflowJobByExecutionId.mockResolvedValue(
+				makeWorkflowJob({ kind: 'approval', parentRunId: 'run-1', ...overrides }),
+			);
+			const executionService = mock<ExecutionService>();
+			Container.set(ExecutionService, executionService);
+
+			await service.cancelApprovalByExecutionId('exec-1', 'agent-1', 'run-1');
+
+			expect(executionService.stop).not.toHaveBeenCalled();
+		});
+	});
 });

@@ -20,7 +20,11 @@ import {
 	getSubtreeTotalConsumedTokens,
 	isPlaceholderLog,
 } from '@/features/execution/logs/logs.utils';
-import { LOG_DETAILS_PANEL_STATE } from '@/features/execution/logs/logs.constants';
+import {
+	LOG_DETAILS_PANEL_STATE,
+	MIN_IO_PANEL_WIDTH,
+} from '@/features/execution/logs/logs.constants';
+import { getRespondingModelName } from '@/features/ndv/runData/components/ai/utils';
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
 import { useExperimentalNdvStore } from '@/features/workflows/canvas/experimental/experimentalNdv.store';
 
@@ -28,16 +32,9 @@ import { useExecutionRedaction } from '@/features/execution/executions/composabl
 import { useUIStore } from '@/app/stores/ui.store';
 import { WORKFLOW_SETTINGS_MODAL_KEY } from '@/app/constants/modals';
 import RedactedDataState from '@/features/ndv/panel/components/RedactedDataState.vue';
-import {
-	N8nButton,
-	N8nIcon,
-	N8nOption,
-	N8nResizeWrapper,
-	N8nSelect,
-	N8nText,
-} from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nResizeWrapper, N8nText } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useMessageAgentSessionLink } from '@/features/agents/composables/useMessageAgentSessionLink';
-const MIN_IO_PANEL_WIDTH = 200;
 
 const {
 	isOpen,
@@ -74,7 +71,8 @@ const nodeTypeStore = useNodeTypesStore();
 const ndvStore = injectNDVStore();
 const experimentalNdvStore = useExperimentalNdvStore();
 const uiStore = useUIStore();
-const { isRedacted, canReveal, isDynamicCredentials, revealData } = useExecutionRedaction();
+const { isRedacted, canReveal, reason, revealData, credentialToShare, openCredentialSharing } =
+	useExecutionRedaction();
 
 const nodeEntry = computed(() => (isNodeLog(logEntry) ? logEntry : undefined));
 const groupEntry = computed(() => (isGroupLog(logEntry) ? logEntry : undefined));
@@ -100,6 +98,13 @@ watch(
 const groupInput = computed(() => groupEntry.value?.boundaries.inputs[selectedInputIndex.value]);
 const groupOutput = computed(() => groupEntry.value?.boundaries.outputs[selectedOutputIndex.value]);
 const consumedTokens = computed(() => getSubtreeTotalConsumedTokens(logEntry, false));
+const respondingModel = computed(() =>
+	getRespondingModelName(
+		Object.values(nodeEntry.value?.runData?.data ?? {})
+			.flat()
+			.flat(),
+	),
+);
 const isTriggerNode = computed(() => type.value?.group.includes('trigger'));
 const { link: messageAgentSessionLink } = useMessageAgentSessionLink(computed(() => logEntry));
 const container = useTemplateRef<HTMLElement>('container');
@@ -157,6 +162,7 @@ function handleResizeEnd() {
 						:consumed-tokens="consumedTokens"
 						:start-time="nodeEntry.runData.startTime"
 						:time-took="nodeEntry.runData.executionTime"
+						:responding-model="respondingModel"
 					/>
 				</div>
 			</template>
@@ -164,7 +170,7 @@ function handleResizeEnd() {
 				<div v-if="isOpen && !isTriggerNode && !isPlaceholderLog(logEntry)" :class="$style.actions">
 					<N8nButton
 						v-if="messageAgentSessionLink"
-						variant="subtle"
+						variant="outline"
 						size="xsmall"
 						data-test-id="log-details-view-agent-session"
 						@click.stop="messageAgentSessionLink.open()"
@@ -177,7 +183,7 @@ function handleResizeEnd() {
 						:shortcut="{ keys: ['i'] }"
 					>
 						<N8nButton
-							variant="subtle"
+							variant="outline"
 							size="xsmall"
 							:class="panels === LOG_DETAILS_PANEL_STATE.OUTPUT ? '' : $style.pressed"
 							@click.stop="emit('toggleInputOpen')"
@@ -190,7 +196,7 @@ function handleResizeEnd() {
 						:shortcut="{ keys: ['o'] }"
 					>
 						<N8nButton
-							variant="subtle"
+							variant="outline"
 							size="xsmall"
 							:class="panels === LOG_DETAILS_PANEL_STATE.INPUT ? '' : $style.pressed"
 							@click.stop="emit('toggleOutputOpen')"
@@ -252,8 +258,10 @@ function handleResizeEnd() {
 				>
 					<RedactedDataState
 						:title="locale.baseText('ndv.output.redacted.title')"
-						:is-dynamic-credentials="isDynamicCredentials"
+						:reason="reason"
 						:can-reveal="canReveal"
+						:credential-to-share="credentialToShare"
+						@share-credential="openCredentialSharing"
 						wide
 						@open-settings="uiStore.openModal(WORKFLOW_SETTINGS_MODAL_KEY)"
 						@reveal="revealData"
@@ -339,8 +347,10 @@ function handleResizeEnd() {
 				>
 					<RedactedDataState
 						:title="locale.baseText('ndv.output.redacted.title')"
-						:is-dynamic-credentials="isDynamicCredentials"
+						:reason="reason"
 						:can-reveal="canReveal"
+						:credential-to-share="credentialToShare"
+						@share-credential="openCredentialSharing"
 						wide
 						@open-settings="uiStore.openModal(WORKFLOW_SETTINGS_MODAL_KEY)"
 						@reveal="revealData"
@@ -365,7 +375,6 @@ function handleResizeEnd() {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
-	padding-inline-end: var(--spacing--2xs);
 
 	.pressed {
 		background-color: var(--button--outline-color--secondary--focus);

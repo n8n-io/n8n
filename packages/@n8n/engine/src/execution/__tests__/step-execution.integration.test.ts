@@ -15,13 +15,24 @@ import {
 import { generateId } from '../../database/generate-id';
 import type { IStepExecutor, StepExecutionRequest } from '../../dependencies';
 import type { WorkflowGraph } from '../../graph';
-import { noopLifecycleEventPublisher } from '../../lifecycle-events';
-import type { LifecycleEventCallback, LifecycleEvent } from '../../lifecycle-events';
-import { InMemoryWorkQueue, type OrchestrationMessage } from '../../queue';
+import {
+	LifecycleEventPublisherFactory,
+	noopLifecycleEventPublisher,
+} from '../../lifecycle-events';
+import type {
+	LifecycleEventCallback,
+	LifecycleEvent,
+	LifecycleEventSubscription,
+} from '../../lifecycle-events';
+import {
+	createInMemoryWorkQueueFactory,
+	InMemoryWorkQueue,
+	type OrchestrationMessage,
+} from '../../queue';
 import { noopExecutionResponseSender } from '../../response-channel';
 import { createEngineRuntime } from '../../runtime';
-import type { TriggerOutputs } from '../execution.types';
-import type { StartExecutionResult } from '../start-execution.service';
+import type { SeededSteps, TriggerOutputs } from '../execution.types';
+import type { StartExecutionResult, StartExecutionService } from '../start-execution.service';
 import { StepReadyHandler } from '../step-ready-handler';
 
 const graph: WorkflowGraph = {
@@ -33,6 +44,25 @@ const graph: WorkflowGraph = {
 };
 
 const secret = 'a'.repeat(32);
+
+/** A deadline wait that the sweep fires soon, but well after the suspension has finished. */
+function soonWait() {
+	return {
+		resumeAt: new Date(Date.now() + 500).toISOString(),
+		outputsAtDeadline: [[{ json: { passed: 'through' } }]],
+	};
+}
+
+const executionWaits = (events: LifecycleEvent[]) =>
+	events.filter(({ type }) => type === 'execution:waiting');
+
+type Concurrency = { step: number; orchestration: number };
+
+/** Cases with parallel branches or sub-executions run at both limits. */
+const concurrencies: Concurrency[] = [
+	{ step: 1, orchestration: 1 },
+	{ step: 4, orchestration: 4 },
+];
 
 const authHeader = () => ({
 	authorization: `Bearer ${mintIdentityToken(secret, { cpId: 'cp-1', tenantId: 'tenant-1' })}`,
@@ -65,14 +95,22 @@ describe('step execution (integration)', () => {
 		{
 			workflowId = 'wf-1',
 			graph: workflowGraph = graph,
+			seededSteps,
 			lifecycleEventCallback,
 			waitSweepIntervalMs,
+			concurrency,
 			resolveOn = 'finish',
+			finishCount = 1,
+			lifecycleEventSubscription = { kind: 'all' },
 		}: {
+			/** `null` leaves the subscription out of the start request. */
+			lifecycleEventSubscription?: LifecycleEventSubscription | null;
 			workflowId?: string;
 			graph?: WorkflowGraph;
+			seededSteps?: SeededSteps;
 			lifecycleEventCallback?: LifecycleEventCallback;
 			waitSweepIntervalMs?: number;
+			concurrency?: Concurrency;
 			/**
 			 * Which write means the engine has gone quiet. An execution that
 			 * suspends and stays suspended never finishes, so those cases wait on
@@ -80,6 +118,8 @@ describe('step execution (integration)', () => {
 			 * wait for the finish, or the runtime stops before the sweep runs.
 			 */
 			resolveOn?: 'finish' | 'suspend';
+			/** How many executions must finish first: a sub-execution finishes before its parent. */
+			finishCount?: number;
 		} = {},
 	) {
 		let done!: () => void;
@@ -93,17 +133,28 @@ describe('step execution (integration)', () => {
 			identityVerifier: new SharedSecretIdentityVerifier(secret),
 			responseSender: noopExecutionResponseSender,
 			waitSweepIntervalMs,
+			workQueueFactory: createInMemoryWorkQueueFactory(),
+			concurrency,
+			// The spies below sit on the wrappers, so a handler that bypasses them never resolves the run.
+			instrumentation: {
+				wrapStores: (stores) => ({
+					executionStore: Object.create(stores.executionStore),
+					stepStore: Object.create(stores.stepStore),
+					executionViewStore: Object.create(stores.executionViewStore),
+				}),
+			},
 			// also how the test reaches the stores the runtime owns
 			externalDependencies: ({ executionStore, stepStore }) => {
 				const finishExecution = executionStore.finishExecution.bind(executionStore);
+				let finished = 0;
 				vi.spyOn(executionStore, 'finishExecution').mockImplementation(async (id, status) => {
 					const recorded = await finishExecution(id, status);
-					if (resolveOn === 'finish') done();
+					if (resolveOn === 'finish' && recorded && ++finished === finishCount) done();
 					return recorded;
 				});
 				const suspendStep = stepStore.suspendStep.bind(stepStore);
-				vi.spyOn(stepStore, 'suspendStep').mockImplementation(async (id, wait) => {
-					const recorded = await suspendStep(id, wait);
+				vi.spyOn(stepStore, 'suspendStep').mockImplementation(async (id, attempt, wait) => {
+					const recorded = await suspendStep(id, attempt, wait);
 					if (resolveOn === 'suspend') done();
 					return recorded;
 				});
@@ -126,8 +177,10 @@ describe('step execution (integration)', () => {
 				graph: workflowGraph,
 				workflow: {},
 				triggerOutputs,
+				seededSteps,
 				executionId: generateId(),
 				callerContext: { hostMode: 'trigger' },
+				lifecycleEventSubscription: lifecycleEventSubscription ?? undefined,
 			})
 			.expect(201);
 		const { executionId } = response.body as StartExecutionResult;
@@ -207,6 +260,23 @@ describe('step execution (integration)', () => {
 		});
 	});
 
+	it.each([
+		['leaves the subscription out', null],
+		['subscribes to none', { kind: 'none' as const }],
+	])('announces nothing when the caller %s', async (_name, lifecycleEventSubscription) => {
+		const executor: IStepExecutor = {
+			execute: async () => {
+				await Promise.resolve();
+				return { outputs: [[{ json: { greeting: 'hi' } }]] };
+			},
+		};
+
+		const { execution, events } = await runWorkflow(executor, [{}], { lifecycleEventSubscription });
+
+		expect(execution.status).toBe('completed');
+		expect(events).toEqual([]);
+	});
+
 	it('records the error when a step throws', async () => {
 		const executor: IStepExecutor = {
 			execute: async () => {
@@ -254,7 +324,6 @@ describe('step execution (integration)', () => {
 		const wait = {
 			resumeAt: '2099-01-01T00:00:00.000Z',
 			outputsAtDeadline: [[{ json: { passed: 'through' } }]],
-			acceptsResumeRequest: false,
 		};
 		const executor: IStepExecutor = {
 			execute: async () => {
@@ -263,7 +332,7 @@ describe('step execution (integration)', () => {
 			},
 		};
 
-		const { execution, steps } = await runWorkflow(executor, [{}], {
+		const { executionId, execution, steps, events } = await runWorkflow(executor, [{}], {
 			workflowId: 'wf-wait',
 			graph: waitGraph,
 			resolveOn: 'suspend',
@@ -272,6 +341,20 @@ describe('step execution (integration)', () => {
 		// nothing settled the step, so the execution has no outcome to record
 		expect(execution.status).toBe('waiting');
 		expect(execution.finishedAt).toBeNull();
+		expect(events.map(({ type }) => type)).toEqual([
+			'execution:started',
+			'step:started',
+			'step:waiting',
+			'execution:waiting',
+		]);
+		expect(events[3]).toEqual({
+			type: 'execution:waiting',
+			executionId,
+			workflowId: 'wf-wait',
+			at: execution.updatedAt.toISOString(),
+			awaitsRequest: false,
+			lastDeadline: wait.resumeAt,
+		});
 
 		const waiting = steps.find(({ nodeId }) => nodeId === 'node-a');
 		expect(waiting?.status).toBe('waiting');
@@ -292,12 +375,7 @@ describe('step execution (integration)', () => {
 				{ from: 'node-a', to: 'node-b', outputIndex: 0, inputIndex: 0 },
 			],
 		};
-		// already past, so the first sweep finds it due
-		const wait = {
-			resumeAt: '2020-01-01T00:00:00.000Z',
-			outputsAtDeadline: [[{ json: { passed: 'through' } }]],
-			acceptsResumeRequest: false,
-		};
+		const wait = soonWait();
 		const requests: StepExecutionRequest[] = [];
 		const executor: IStepExecutor = {
 			execute: async (request) => {
@@ -309,13 +387,25 @@ describe('step execution (integration)', () => {
 			},
 		};
 
-		const { execution, steps } = await runWorkflow(executor, [{}], {
+		const { execution, steps, events } = await runWorkflow(executor, [{}], {
 			workflowId: 'wf-wait-fires',
 			graph: waitGraph,
 			waitSweepIntervalMs: 20,
 		});
 
 		expect(execution.status).toBe('completed');
+		// The subscription is read from the row, so it still applies after the resume.
+		expect(events.map(({ type }) => type)).toEqual([
+			'execution:started',
+			'step:started',
+			'step:waiting',
+			'execution:waiting',
+			'step:started',
+			'step:completed',
+			'step:started',
+			'step:completed',
+			'execution:completed',
+		]);
 		expect(execution.finishedAt).toBeInstanceOf(Date);
 
 		const nodeA = steps.find(({ nodeId }) => nodeId === 'node-a');
@@ -331,7 +421,104 @@ describe('step execution (integration)', () => {
 		expect(steps.find(({ nodeId }) => nodeId === 'node-b')?.status).toBe('completed');
 	});
 
-	it('cancels a waiting step when a sibling branch fails', async () => {
+	it('announces each new wait of an execution that waits, resumes and waits again', async () => {
+		const chainGraph: WorkflowGraph = {
+			nodes: [
+				{ id: 'trigger', name: 'Webhook', type: 'trigger' },
+				{ id: 'node-a', name: 'A', type: 'v1-node' },
+				{ id: 'node-b', name: 'B', type: 'v1-node' },
+			],
+			edges: [
+				{ from: 'trigger', to: 'node-a', outputIndex: 0, inputIndex: 0 },
+				{ from: 'node-a', to: 'node-b', outputIndex: 0, inputIndex: 0 },
+			],
+		};
+		const executor: IStepExecutor = {
+			execute: async (request) => {
+				if (request.node.id === 'node-b') {
+					// A resume leaves the status `waiting`. The settlement of A makes it `running`.
+					await vi.waitFor(async () => {
+						const execution = await dataSource
+							.getRepository(WorkflowExecution)
+							.findOneOrFail({ where: { id: request.context.executionId } });
+						expect(execution.status).toBe('running');
+					});
+				}
+				return { wait: soonWait() };
+			},
+		};
+
+		const { events } = await runWorkflow(executor, [{}], {
+			workflowId: 'wf-wait-twice',
+			graph: chainGraph,
+			waitSweepIntervalMs: 20,
+		});
+
+		expect(events.map(({ type }) => type)).toEqual([
+			'execution:started',
+			'step:started',
+			'step:waiting',
+			'execution:waiting',
+			'step:started',
+			'step:completed',
+			'step:started',
+			'step:waiting',
+			'execution:waiting',
+			'step:started',
+			'step:completed',
+			'execution:completed',
+		]);
+	});
+
+	it.each(concurrencies)(
+		'announces the wait when a parallel branch settles after the other branch suspended (concurrency $step)',
+		announcesWaitFromSettlement,
+	);
+	async function announcesWaitFromSettlement(concurrency: Concurrency) {
+		const forkGraph: WorkflowGraph = {
+			nodes: [
+				{ id: 'trigger', name: 'Webhook', type: 'trigger' },
+				{ id: 'node-a', name: 'A', type: 'v1-node' },
+				{ id: 'node-b', name: 'B', type: 'v1-node' },
+			],
+			edges: [
+				{ from: 'trigger', to: 'node-a', outputIndex: 0, inputIndex: 0 },
+				{ from: 'trigger', to: 'node-b', outputIndex: 0, inputIndex: 0 },
+			],
+		};
+		const executor: IStepExecutor = {
+			execute: async (request) => {
+				await Promise.resolve();
+				if (request.node.id === 'node-a') return { wait: soonWait() };
+				await vi.waitFor(async () => {
+					const nodeA = await dataSource.getRepository(WorkflowStepExecution).findOne({
+						where: { executionId: request.context.executionId, nodeId: 'node-a' },
+					});
+					expect(nodeA?.status).toBe('waiting');
+				});
+				return { outputs: [[{ json: { ran: 'node-b' } }]] };
+			},
+		};
+
+		const { events } = await runWorkflow(executor, [{}], {
+			workflowId: 'wf-wait-fork',
+			concurrency,
+			graph: forkGraph,
+			waitSweepIntervalMs: 20,
+		});
+
+		// B ran while A suspended, so only the settlement of B leaves nothing that can run.
+		const types = events.map(({ type }) => type);
+		expect(executionWaits(events)).toHaveLength(1);
+		expect(types.indexOf('execution:waiting')).toBe(types.indexOf('step:completed') + 1);
+		expect(types.at(-1)).toBe('execution:completed');
+	}
+
+	it.each(concurrencies)(
+		'cancels a waiting step when a sibling branch fails (concurrency $step)',
+		cancelsWaitingStepWhenSiblingFails,
+	);
+	async function cancelsWaitingStepWhenSiblingFails(concurrency: Concurrency) {
 		// The trigger fans out. A suspends, then B throws, which fails the whole
 		// execution. A must not survive as a live row: nothing would ever resume a
 		// request-only wait, and the sweep would run a deadline wait inside a
@@ -352,29 +539,41 @@ describe('step execution (integration)', () => {
 		const wait = {
 			resumeAt: '2099-01-01T00:00:00.000Z',
 			outputsAtDeadline: [[{ json: { passed: 'through' } }]],
-			acceptsResumeRequest: false,
 		};
 		const executor: IStepExecutor = {
 			execute: async (request) => {
 				await Promise.resolve();
 				if (request.node.id === 'node-a') return { wait };
+				await vi.waitFor(
+					async () => {
+						const nodeA = await dataSource.getRepository(WorkflowStepExecution).findOne({
+							where: { executionId: request.context.executionId, nodeId: 'node-a' },
+						});
+						expect(nodeA?.status).toBe('waiting');
+					},
+					{ timeout: 5_000 },
+				);
 				throw new Error('node blew up');
 			},
 		};
 
 		const { execution, steps } = await runWorkflow(executor, [{}], {
 			workflowId: 'wf-wait-cancelled',
+			concurrency,
 			graph: forkGraph,
 		});
 
 		expect(execution.status).toBe('failed');
 		expect(steps.find(({ nodeId }) => nodeId === 'node-b')?.status).toBe('failed');
+		expect(steps.find(({ nodeId }) => nodeId === 'node-b')?.error).toMatchObject({
+			message: 'node blew up',
+		});
 
 		const waiting = steps.find(({ nodeId }) => nodeId === 'node-a');
 		expect(waiting?.status).toBe('cancelled');
 		// the declaration stays on the row as a record of what it was waiting for
 		expect(waiting?.waitDeclaration).toEqual(wait);
-	});
+	}
 
 	it('runs the execution to completion even when every status batch is refused', async () => {
 		// A host that cannot be reached costs freshness, never correctness.
@@ -436,7 +635,151 @@ describe('step execution (integration)', () => {
 		expect(execution.finishedAt).toBeInstanceOf(Date);
 	});
 
-	it('runs a fan-in once, with each input slot fed by its branch', async () => {
+	it('records a seeded node with its outputs when the run reaches it, and runs what follows on them', async () => {
+		const chainGraph: WorkflowGraph = {
+			nodes: [
+				{ id: 'trigger', name: 'Webhook', type: 'trigger' },
+				{ id: 'node-a', name: 'A', type: 'v1-node' },
+				{ id: 'node-b', name: 'B', type: 'v1-node' },
+			],
+			edges: [
+				{ from: 'trigger', to: 'node-a', outputIndex: 0, inputIndex: 0 },
+				{ from: 'node-a', to: 'node-b', outputIndex: 0, inputIndex: 0 },
+			],
+		};
+		const requests: StepExecutionRequest[] = [];
+		const executor: IStepExecutor = {
+			execute: async (request) => {
+				requests.push(request);
+				await Promise.resolve();
+				return { outputs: [[{ json: { ran: request.node.id } }]] };
+			},
+		};
+
+		const { execution, steps } = await runWorkflow(executor, [[{ json: {} }]], {
+			workflowId: 'wf-seeded',
+			graph: chainGraph,
+			seededSteps: { 'node-a': [[[{ json: { reused: true } }]]] },
+		});
+
+		// Only B ran, on A's seeded outputs.
+		expect(requests.map(({ node }) => node.id)).toEqual(['node-b']);
+		expect(requests[0].inputs).toEqual([[{ json: { reused: true } }]]);
+		expect(execution.status).toBe('completed');
+		const a = steps.find((step) => step.nodeId === 'node-a');
+		expect(a).toMatchObject({ status: 'completed', outputs: [[{ json: { reused: true } }]] });
+	});
+
+	it('reaches a seeded node only once everything before it has settled', async () => {
+		// trigger -> A -> B (seeded) -> C: C must not run before A, even though
+		// B's outputs are known from the start.
+		const chainGraph: WorkflowGraph = {
+			nodes: [
+				{ id: 'trigger', name: 'Webhook', type: 'trigger' },
+				{ id: 'node-a', name: 'A', type: 'v1-node' },
+				{ id: 'node-b', name: 'B', type: 'v1-node' },
+				{ id: 'node-c', name: 'C', type: 'v1-node' },
+			],
+			edges: [
+				{ from: 'trigger', to: 'node-a', outputIndex: 0, inputIndex: 0 },
+				{ from: 'node-a', to: 'node-b', outputIndex: 0, inputIndex: 0 },
+				{ from: 'node-b', to: 'node-c', outputIndex: 0, inputIndex: 0 },
+			],
+		};
+		const requests: StepExecutionRequest[] = [];
+		const executor: IStepExecutor = {
+			execute: async (request) => {
+				requests.push(request);
+				await Promise.resolve();
+				return { outputs: [[{ json: { ran: request.node.id } }]] };
+			},
+		};
+
+		const { execution, steps } = await runWorkflow(executor, [[{ json: {} }]], {
+			workflowId: 'wf-seeded-order',
+			graph: chainGraph,
+			seededSteps: { 'node-b': [[[{ json: { seeded: true } }]]] },
+		});
+
+		expect(requests.map(({ node }) => node.id)).toEqual(['node-a', 'node-c']);
+		expect(requests[1].inputs).toEqual([[{ json: { seeded: true } }]]);
+		expect(execution.status).toBe('completed');
+		// B's row was written when the run reached it, after A settled.
+		const a = steps.find((step) => step.nodeId === 'node-a');
+		const b = steps.find((step) => step.nodeId === 'node-b');
+		expect(b?.status).toBe('completed');
+		expect(b!.createdAt.getTime()).toBeGreaterThanOrEqual(a!.updatedAt.getTime());
+	});
+
+	it('runs what follows a loop seeded whole, and none of the loop itself', async () => {
+		// trigger -> loop(batch) -> x -> loop (back-edge); loop's done slot -> d
+		const loopGraph: WorkflowGraph = {
+			nodes: [
+				{ id: 'trigger', name: 'Webhook', type: 'trigger' },
+				{ id: 'loop', name: 'Loop', type: 'batch', config: { batchSize: 1 } },
+				{ id: 'x', name: 'X', type: 'v1-node' },
+				{ id: 'd', name: 'D', type: 'v1-node' },
+			],
+			edges: [
+				{ from: 'trigger', to: 'loop', outputIndex: 0, inputIndex: 0 },
+				{ from: 'loop', to: 'x', outputIndex: 1, inputIndex: 0 },
+				{ from: 'x', to: 'loop', outputIndex: 0, inputIndex: 0, isBackEdge: true },
+				{ from: 'loop', to: 'd', outputIndex: 0, inputIndex: 0 },
+			],
+		};
+		// Two passes over two items, then the done pass carrying what came back.
+		const seededSteps: SeededSteps = {
+			loop: [
+				[null, [{ json: { item: 1 } }]],
+				[null, [{ json: { item: 2 } }]],
+				[[{ json: { x: 1 } }, { json: { x: 2 } }], null],
+			],
+			x: [[[{ json: { x: 1 } }]], [[{ json: { x: 2 } }]]],
+		};
+		const requests: StepExecutionRequest[] = [];
+		const executor: IStepExecutor = {
+			execute: async (request) => {
+				requests.push(request);
+				await Promise.resolve();
+				return { outputs: [[{ json: { ran: request.node.id } }]] };
+			},
+		};
+
+		const { execution, steps } = await runWorkflow(
+			executor,
+			[[{ json: { item: 1 } }, { json: { item: 2 } }]],
+			{
+				workflowId: 'wf-seeded-loop',
+				graph: loopGraph,
+				seededSteps,
+			},
+		);
+
+		// Only d ran, on the done pass the caller supplied.
+		expect(requests.map(({ node }) => node.id)).toEqual(['d']);
+		expect(requests[0].inputs).toEqual([[{ json: { x: 1 } }, { json: { x: 2 } }]]);
+
+		expect(execution.status).toBe('completed');
+		// The seeded rows are the loop's complete ledger: no pass was planned again.
+		const rows = steps.map(({ nodeId, iteration, status }) => ({ nodeId, iteration, status }));
+		expect(rows).toEqual(
+			expect.arrayContaining([
+				{ nodeId: 'loop', iteration: 0, status: 'completed' },
+				{ nodeId: 'loop', iteration: 1, status: 'completed' },
+				{ nodeId: 'loop', iteration: 2, status: 'completed' },
+				{ nodeId: 'x', iteration: 0, status: 'completed' },
+				{ nodeId: 'x', iteration: 1, status: 'completed' },
+				{ nodeId: 'd', iteration: 0, status: 'completed' },
+			]),
+		);
+		expect(rows).toHaveLength(7);
+	});
+
+	it.each(concurrencies)(
+		'runs a fan-in once, with each input slot fed by its branch (concurrency $step)',
+		runsFanInOnce,
+	);
+	async function runsFanInOnce(concurrency: Concurrency) {
 		const diamondGraph: WorkflowGraph = {
 			nodes: [
 				{ id: 'trigger', name: 'Webhook', type: 'trigger' },
@@ -462,6 +805,7 @@ describe('step execution (integration)', () => {
 
 		const { execution } = await runWorkflow(executor, [{ body: { name: 'ada' } }], {
 			workflowId: 'wf-diamond',
+			concurrency,
 			graph: diamondGraph,
 		});
 
@@ -472,9 +816,13 @@ describe('step execution (integration)', () => {
 
 		expect(execution.status).toBe('completed');
 		expect(execution.finishedAt).toBeInstanceOf(Date);
-	});
+	}
 
-	it('settles a conditional diamond: dead chain skipped, merge runs on the live side', async () => {
+	it.each(concurrencies)(
+		'settles a conditional diamond: dead chain skipped, merge runs on the live side (concurrency $step)',
+		settlesConditionalDiamond,
+	);
+	async function settlesConditionalDiamond(concurrency: Concurrency) {
 		// trigger -> if -> {a (out 0), b (out 1) -> c} -> m: the not-taken branch is
 		// two nodes long, so its skips must cascade through the event loop
 		// before the merge can settle and the execution can finish.
@@ -511,6 +859,7 @@ describe('step execution (integration)', () => {
 
 		const { execution, steps } = await runWorkflow(executor, [{}], {
 			workflowId: 'wf-branch',
+			concurrency,
 			graph: branchingGraph,
 		});
 
@@ -535,7 +884,248 @@ describe('step execution (integration)', () => {
 
 		expect(execution.status).toBe('completed');
 		expect(execution.finishedAt).toBeInstanceOf(Date);
-	});
+	}
+
+	it.each(concurrencies)(
+		'starts an awaited sub-execution from a step result and resumes the step with the sub-execution result (concurrency $step)',
+		resumesStepWithAwaitedSubExecutionResult,
+	);
+	async function resumesStepWithAwaitedSubExecutionResult(concurrency: Concurrency) {
+		const parentGraph: WorkflowGraph = {
+			nodes: [
+				{ id: 'trigger', name: 'Webhook', type: 'trigger' },
+				{ id: 'call', name: 'Call', type: 'v1-node' },
+				{ id: 'after', name: 'After', type: 'v1-node' },
+			],
+			edges: [
+				{ from: 'trigger', to: 'call', outputIndex: 0, inputIndex: 0 },
+				{ from: 'call', to: 'after', outputIndex: 0, inputIndex: 0 },
+			],
+		};
+		const subWorkflowGraph: WorkflowGraph = {
+			nodes: [
+				{ id: 'sub-trigger', name: 'When Executed by Another Workflow', type: 'trigger' },
+				{ id: 'x', name: 'X', type: 'v1-node' },
+			],
+			edges: [{ from: 'sub-trigger', to: 'x', outputIndex: 0, inputIndex: 0 }],
+		};
+		const subExecutionId = generateId();
+		const subExecutionResult = [{ nodeId: 'x', iteration: 0, outputs: [[{ json: { ran: 'x' } }]] }];
+		const requests: StepExecutionRequest[] = [];
+		const executor: IStepExecutor = {
+			execute: async (request) => {
+				requests.push(request);
+				await Promise.resolve();
+				if (request.node.id === 'call' && !request.resume) {
+					return {
+						subExecution: {
+							executionId: subExecutionId,
+							workflowId: 'wf-sub',
+							graph: subWorkflowGraph,
+							workflow: { id: 'wf-sub' },
+							triggerOutputs: [[{ json: { in: 1 } }]],
+							awaited: true,
+						},
+					};
+				}
+				if (request.node.id === 'call') {
+					const result = request.resume?.status === 'completed' ? request.resume.result : null;
+					return { outputs: [[{ json: { subExecutionResult: result } }]] };
+				}
+				return { outputs: [[{ json: { ran: request.node.id } }]] };
+			},
+		};
+
+		const { executionId, execution, steps, events } = await runWorkflow(executor, [{}], {
+			workflowId: 'wf-parent',
+			concurrency,
+			graph: parentGraph,
+			finishCount: 2,
+		});
+
+		expect(execution.status).toBe('completed');
+		// The sub-execution has no subscription, so every event is the parent's.
+		expect(executionWaits(events)).toEqual([
+			{
+				type: 'execution:waiting',
+				executionId,
+				workflowId: 'wf-parent',
+				at: expect.any(String) as string,
+				awaitsRequest: false,
+			},
+		]);
+		const call = steps.find(({ nodeId }) => nodeId === 'call');
+		expect(call?.status).toBe('completed');
+		expect(call?.waitDeclaration).toEqual({
+			subExecutionId,
+		});
+		expect(call?.resumeCause).toEqual({
+			kind: 'subExecution',
+			executionId: subExecutionId,
+			status: 'completed',
+			result: subExecutionResult,
+		});
+		expect(call?.outputs).toEqual([[{ json: { subExecutionResult } }]]);
+		expect(steps.find(({ nodeId }) => nodeId === 'after')?.status).toBe('completed');
+
+		// The sub-execution ran as its own execution, linked to the step that waited for it.
+		const subExecution = await dataSource
+			.getRepository(WorkflowExecution)
+			.findOneOrFail({ where: { id: subExecutionId } });
+		expect(subExecution.status).toBe('completed');
+		expect(subExecution.parentExecutionId).toBe(executionId);
+		expect(subExecution.parentStepId).toBe(call?.id);
+		expect(subExecution.parentAwaited).toBe(true);
+		expect(subExecution.mode).toBe('production');
+		expect(subExecution.callerContext).toEqual({ hostMode: 'trigger' });
+		expect(subExecution.triggerOutputs).toEqual([[{ json: { in: 1 } }]]);
+
+		// `call` ran twice: once to ask for the sub-execution, once with its result.
+		const callRuns = requests.filter(({ node }) => node.id === 'call');
+		expect(callRuns).toHaveLength(2);
+		expect(callRuns[0].resume).toBeUndefined();
+		expect(callRuns[1].resume?.kind).toBe('subExecution');
+		expect(callRuns[1].inputs).toEqual([{}]);
+		// What `call` emitted on the resume is what `after` read.
+		const afterRun = requests.find(({ node }) => node.id === 'after');
+		expect(afterRun?.inputs).toEqual([[{ json: { subExecutionResult } }]]);
+	}
+
+	it.each(concurrencies)(
+		'fails the parent step with the sub-execution error when an awaited sub-execution fails (concurrency $step)',
+		failsParentStepWithSubExecutionError,
+	);
+	async function failsParentStepWithSubExecutionError(concurrency: Concurrency) {
+		const parentGraph: WorkflowGraph = {
+			nodes: [
+				{ id: 'trigger', name: 'Webhook', type: 'trigger' },
+				{ id: 'call', name: 'Call', type: 'v1-node' },
+			],
+			edges: [{ from: 'trigger', to: 'call', outputIndex: 0, inputIndex: 0 }],
+		};
+		const subWorkflowGraph: WorkflowGraph = {
+			nodes: [
+				{ id: 'sub-trigger', name: 'When Executed by Another Workflow', type: 'trigger' },
+				{ id: 'x', name: 'X', type: 'v1-node' },
+			],
+			edges: [{ from: 'sub-trigger', to: 'x', outputIndex: 0, inputIndex: 0 }],
+		};
+		const subExecutionId = generateId();
+		const executor: IStepExecutor = {
+			execute: async (request) => {
+				await Promise.resolve();
+				if (request.node.id === 'x') throw new TypeError('sub-execution boom');
+				if (request.resume?.status === 'failed') {
+					throw new Error(`sub-workflow failed: ${request.resume.error.message}`);
+				}
+				return {
+					subExecution: {
+						executionId: subExecutionId,
+						workflowId: 'wf-sub',
+						graph: subWorkflowGraph,
+						workflow: { id: 'wf-sub' },
+						triggerOutputs: [[{ json: { in: 1 } }]],
+						awaited: true,
+					},
+				};
+			},
+		};
+
+		const { execution, steps } = await runWorkflow(executor, [{}], {
+			workflowId: 'wf-parent-fails',
+			concurrency,
+			graph: parentGraph,
+			finishCount: 2,
+		});
+
+		expect(execution.status).toBe('failed');
+		const call = steps.find(({ nodeId }) => nodeId === 'call');
+		expect(call?.status).toBe('failed');
+		expect(call?.resumeCause).toEqual({
+			kind: 'subExecution',
+			executionId: subExecutionId,
+			status: 'failed',
+			error: expect.objectContaining({ name: 'TypeError', message: 'sub-execution boom' }),
+		});
+		expect(call?.error).toMatchObject({ message: 'sub-workflow failed: sub-execution boom' });
+
+		const subExecution = await dataSource
+			.getRepository(WorkflowExecution)
+			.findOneOrFail({ where: { id: subExecutionId } });
+		expect(subExecution.status).toBe('failed');
+	}
+
+	it.each(concurrencies)(
+		'starts a detached sub-execution from a completed step and does not wait for it (concurrency $step)',
+		startsDetachedSubExecution,
+	);
+	async function startsDetachedSubExecution(concurrency: Concurrency) {
+		const parentGraph: WorkflowGraph = {
+			nodes: [
+				{ id: 'trigger', name: 'Webhook', type: 'trigger' },
+				{ id: 'fire', name: 'Fire', type: 'v1-node' },
+				{ id: 'after', name: 'After', type: 'v1-node' },
+			],
+			edges: [
+				{ from: 'trigger', to: 'fire', outputIndex: 0, inputIndex: 0 },
+				{ from: 'fire', to: 'after', outputIndex: 0, inputIndex: 0 },
+			],
+		};
+		const subWorkflowGraph: WorkflowGraph = {
+			nodes: [
+				{ id: 'sub-trigger', name: 'When Executed by Another Workflow', type: 'trigger' },
+				{ id: 'x', name: 'X', type: 'v1-node' },
+			],
+			edges: [{ from: 'sub-trigger', to: 'x', outputIndex: 0, inputIndex: 0 }],
+		};
+		const subExecutionId = generateId();
+		const requests: StepExecutionRequest[] = [];
+		const executor: IStepExecutor = {
+			execute: async (request) => {
+				requests.push(request);
+				await Promise.resolve();
+				if (request.node.id === 'fire') {
+					return {
+						subExecution: {
+							executionId: subExecutionId,
+							workflowId: 'wf-sub',
+							graph: subWorkflowGraph,
+							workflow: { id: 'wf-sub' },
+							triggerOutputs: [[{ json: { in: 1 } }]],
+							awaited: false,
+							outputs: [[{ json: { startedSubExecution: subExecutionId } }]],
+						},
+					};
+				}
+				return { outputs: [[{ json: { ran: request.node.id } }]] };
+			},
+		};
+
+		const { executionId, execution, steps } = await runWorkflow(executor, [{}], {
+			workflowId: 'wf-parent-detached',
+			concurrency,
+			graph: parentGraph,
+			finishCount: 2,
+		});
+
+		expect(execution.status).toBe('completed');
+		const fire = steps.find(({ nodeId }) => nodeId === 'fire');
+		expect(fire?.status).toBe('completed');
+		expect(fire?.waitDeclaration).toBeNull();
+		expect(fire?.resumeCause).toBeNull();
+		expect(fire?.outputs).toEqual([[{ json: { startedSubExecution: subExecutionId } }]]);
+
+		const subExecution = await dataSource
+			.getRepository(WorkflowExecution)
+			.findOneOrFail({ where: { id: subExecutionId } });
+		expect(subExecution.status).toBe('completed');
+		expect(subExecution.parentExecutionId).toBe(executionId);
+		expect(subExecution.parentStepId).toBe(fire?.id);
+		expect(subExecution.parentAwaited).toBe(false);
+
+		// `fire` ran once: nothing resumed it.
+		expect(requests.filter(({ node }) => node.id === 'fire')).toHaveLength(1);
+	}
 
 	it('is idempotent across duplicate step:ready deliveries', async () => {
 		const { executionStore, stepStore } = createStores(dataSource);
@@ -546,8 +1136,9 @@ describe('step execution (integration)', () => {
 			stepStore,
 			orchestrationQueue,
 			{ v1StepExecutor: { execute } },
-			noopLifecycleEventPublisher,
+			new LifecycleEventPublisherFactory(noopLifecycleEventPublisher),
 			noopExecutionResponseSender,
+			{ start: vi.fn() } as unknown as StartExecutionService,
 		);
 
 		const executionId = generateId();
@@ -556,13 +1147,16 @@ describe('step execution (integration)', () => {
 			workflowId: 'wf-2',
 			status: 'running',
 			mode: 'production',
-			graph,
+			graph: { ...graph, seeded: [] },
 			workflow: {},
 			triggerOutputs: null,
 			callerContext: { hostMode: 'trigger' },
 			responseExpectation: { kind: 'none' },
+			parent: null,
+			errorSource: null,
+			resolveErrorWorkflowOnFailure: false,
 		});
-		const created = await stepStore.createSteps(executionId, [
+		const created = await stepStore.createGraphSteps(executionId, [
 			// completed steps always carry outputs, as the start handler writes them
 			{ nodeId: 'trigger', iteration: 0, status: 'completed', outputs: [{}] },
 			{ nodeId: 'node-a', iteration: 0, status: 'queued' },

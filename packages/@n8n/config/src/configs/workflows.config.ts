@@ -2,10 +2,43 @@ import { Time } from '@n8n/constants';
 import { z } from 'zod';
 
 import { Config, Env } from '../decorators';
-import { positiveIntSchema } from '../schemas';
+import { concurrencyLimitSchema, positiveIntSchema } from '../schemas';
 
 const callerPolicySchema = z.enum(['any', 'none', 'workflowsFromAList', 'workflowsFromSameOwner']);
 type CallerPolicy = z.infer<typeof callerPolicySchema>;
+
+export type LeasedTriggerNodeEntry = { nodeType: string; minVersion: number };
+
+/** Parses the leased trigger selector syntax: comma-separated `<nodeType>@<minVersion>` entries. */
+const leasedTriggerNodeTypesSchema = z
+	.string()
+	.transform((value, ctx): LeasedTriggerNodeEntry[] => {
+		const entries: LeasedTriggerNodeEntry[] = [];
+		for (const raw of value.split(',')) {
+			const item = raw.trim();
+			if (item === '') continue;
+			const at = item.lastIndexOf('@');
+			const nodeType = at > 0 ? item.slice(0, at).trim() : '';
+			const versionText = at > 0 ? item.slice(at + 1).trim() : '';
+			const minVersion = versionText === '' ? NaN : Number(versionText);
+			if (nodeType === '' || !Number.isFinite(minVersion) || minVersion <= 0) {
+				ctx.addIssue({
+					code: z.ZodIssueCode.custom,
+					message: `entry "${item}" must be <nodeType>@<minVersion> with a version above 0`,
+				});
+				return z.NEVER;
+			}
+			if (entries.some((entry) => entry.nodeType === nodeType)) {
+				ctx.addIssue({
+					code: z.ZodIssueCode.custom,
+					message: `node type "${nodeType}" is listed twice`,
+				});
+				return z.NEVER;
+			}
+			entries.push({ nodeType, minVersion });
+		}
+		return entries;
+	});
 
 // Bounded so lease-derived timeouts stay far below Node's max timer delay (~24.8 days).
 const outboxLeaseSecondsSchema = positiveIntSchema.max(Time.days.toSeconds);
@@ -67,6 +100,10 @@ export class WorkflowsConfig {
 	@Env('N8N_WORKFLOW_PUBLICATION_RECONCILE_INTERVAL_SECONDS', positiveIntSchema)
 	publicationReconcileIntervalSeconds: number = 10;
 
+	/** Maximum number of workflow executions that tools of custom MCP servers can run at the same time in each main process. An execution counts until it finishes or reaches a Wait node. Tool calls above the limit fail until a slot frees up. Set to -1 to remove the limit. */
+	@Env('N8N_CALLABLE_WORKFLOW_MAX_CONCURRENT_RUNS', concurrencyLimitSchema)
+	callableMaxConcurrentRuns: number = 20;
+
 	/** Whether to disable automatic workflow saving in the editor */
 	@Env('N8N_WORKFLOWS_AUTOSAVE_DISABLED')
 	autosaveDisabled: boolean = false;
@@ -78,4 +115,16 @@ export class WorkflowsConfig {
 	/** Force-enables groups with several entry and exit nodes. `false` falls back to PostHog. */
 	@Env('N8N_WORKFLOWS_GROUPS_WITH_MANY_BOUNDARIES_ENABLED')
 	groupsWithManyBoundariesEnabled: boolean = false;
+
+	/**
+	 * Comma-separated list of trigger node types, written as `<nodeType>@<minVersion>` (for example `n8n-nodes-base.kafkaTrigger@2`), that n8n arms under a lease instead of on the leader. The list has an effect only when the `durable-leases` module is enabled. This setting is experimental, so keep the list empty until lease holders are available.
+	 */
+	@Env('N8N_WORKFLOW_LEASED_TRIGGER_NODE_TYPES', leasedTriggerNodeTypesSchema)
+	leasedTriggerNodeTypes: LeasedTriggerNodeEntry[] = [];
+
+	/**
+	 * Whether you can set your own workflow ID when you create a workflow through the internal REST API, instead of only an ID in the format n8n generates. Your ID must have 1 to 36 letters, digits, `-`, or `_`, start with a letter or digit, and can't be a Windows reserved name such as `con`. Imports and source control pulls don't use this setting, and n8n removes it in v4.
+	 */
+	@Env('N8N_WORKFLOWS_ALLOW_CUSTOM_IDS')
+	allowCustomIds: boolean = false;
 }

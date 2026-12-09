@@ -8,18 +8,19 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import {
 	N8nButton,
 	N8nDialog,
+	N8nDialogBody,
 	N8nDialogFooter,
 	N8nFormInput,
 	N8nIcon,
 	N8nInputLabel,
-	N8nOption,
-	N8nSelect,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import type { IconOrEmoji } from '@n8n/design-system';
 import { useUsersStore } from '@n8n/stores/users.store';
 import type { Rule, RuleGroup } from '@/Interface';
 
+import type { PreferenceExample } from '@/experiments/preferencesEmptyState/preferenceExamples';
 import { DEFAULT_PROJECT_ICON } from '@/features/collaboration/projects/projects.constants';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 
@@ -40,6 +41,7 @@ import {
 const props = defineProps<{
 	open: boolean;
 	preference: Preference | null;
+	example?: PreferenceExample;
 }>();
 
 const emit = defineEmits<{
@@ -90,14 +92,17 @@ function initialScopeValue() {
 
 const initialScope = ref(initialScopeValue());
 
+const expectedUpdatedAt = ref(preference.value?.updatedAt);
+
 const form = reactive({
 	content: preference.value?.content ?? '',
 	scope: initialScope.value,
 });
 
 function resetForm() {
+	expectedUpdatedAt.value = preference.value?.updatedAt;
 	initialScope.value = initialScopeValue();
-	form.content = preference.value?.content ?? '';
+	form.content = preference.value?.content ?? props.example?.content ?? '';
 	form.scope = initialScope.value;
 	contentValid.value = false;
 }
@@ -257,9 +262,13 @@ async function handleSubmit() {
 				scope_type: scope,
 				text_length: content.length,
 				...(projectId ? { project_id: projectId } : {}),
+				...(props.example ? { example_id: props.example.id } : {}),
 			});
 		} else if (preference.value) {
-			await contextStore.updatePreference(preference.value.id, payload);
+			await contextStore.updatePreference(preference.value.id, {
+				...payload,
+				expectedUpdatedAt: expectedUpdatedAt.value,
+			});
 			telemetry.track(TELEMETRY_EVENT.CONTEXT.USER_UPDATED_PREFERENCE, {
 				scope_type: scope,
 				text_length: content.length,
@@ -294,6 +303,7 @@ watch(
 		telemetry.track(TELEMETRY_EVENT.CONTEXT.USER_OPENED_PREFERENCE_MODAL, {
 			mode: mode.value,
 			...(preference.value ? { scope_type: preferenceScope(preference.value) } : {}),
+			...(props.example ? { example_id: props.example.id } : {}),
 		});
 		void projectsStore.getMyProjects();
 	},
@@ -305,12 +315,17 @@ watch(
 	<N8nDialog
 		:open="open"
 		:header="modalTitle"
-		size="medium"
+		:description="
+			example
+				? i18n.baseText('experiments.preferencesEmptyState.examples.modalDescription')
+				: undefined
+		"
+		size="xlarge"
 		:disable-outside-pointer-events="true"
 		data-test-id="preference-modal"
 		@update:open="emit('update:open', $event)"
 	>
-		<div :class="$style.form">
+		<N8nDialogBody :class="$style.form">
 			<N8nFormInput
 				v-model="form.content"
 				name="content"
@@ -319,7 +334,7 @@ watch(
 				required
 				:label="i18n.baseText('settings.context.preferences.modal.text.label')"
 				:placeholder="i18n.baseText('settings.context.preferences.modal.text.placeholder')"
-				:autosize="{ minRows: 3, maxRows: 8 }"
+				:autosize="{ minRows: 6, maxRows: 16 }"
 				:maxlength="PREFERENCE_TEXT_MAX_LENGTH"
 				:validate-on-blur="false"
 				:validation-rules="contentValidationRules"
@@ -368,10 +383,10 @@ watch(
 					</N8nOption>
 				</N8nSelect>
 			</N8nInputLabel>
-		</div>
+		</N8nDialogBody>
 		<N8nDialogFooter>
 			<N8nButton
-				variant="subtle"
+				variant="outline"
 				:label="i18n.baseText('settings.context.preferences.modal.cancel')"
 				data-test-id="preference-modal-cancel-button"
 				@click="closeModal"
@@ -392,7 +407,6 @@ watch(
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--sm);
-	padding: var(--spacing--sm) 0;
 }
 
 .counter {

@@ -1,6 +1,9 @@
 import { OutputParserException } from '@langchain/core/output_parsers';
+import { BaseError, type ErrorLevel } from '@n8n/errors';
+import { isRecord } from '@n8n/utils/is-record';
+import { sanitizeErrorDetail } from '@n8n/utils/redaction/sanitize-error-detail';
 import type { INode } from 'n8n-workflow';
-import { BaseError, NodeOperationError } from 'n8n-workflow';
+import { NodeOperationError } from 'n8n-workflow';
 
 export const MODEL_OUTPUT_PARSER_ERROR_MESSAGE = "Model output doesn't fit required format";
 export const MODEL_OUTPUT_PARSER_ERROR_DESCRIPTION =
@@ -10,8 +13,12 @@ const LANGCHAIN_PARSER_ERROR_MESSAGES = ['Failed to parse. Text:', 'Unable to pa
 
 const AGENT_FAILURE_FALLBACK_MESSAGE = 'Agent execution failed';
 
-function getErrorProperty(error: unknown, property: 'message' | 'name') {
-	if (error instanceof Error) return error[property];
+const MAX_CAUSE_DETAIL_LENGTH = 500;
+
+// Treat upstream 429 and 503 responses as warnings so provider outages do not flood Sentry.
+const PROVIDER_OVERLOAD_STATUS_CODES = new Set([429, 503]);
+
+function getErrorProperty(error: unknown, property: 'message' | 'name' | 'description') {
 	if (typeof error !== 'object' || error === null || !(property in error)) return undefined;
 
 	const value = (error as Record<string, unknown>)[property];
@@ -47,6 +54,11 @@ export function isLangChainParserError(error: unknown) {
  * underlying error class.
  */
 export function getFailureType(error: unknown): string {
+	const root = getRootCause(error);
+	return resolveErrorName(root) ?? (root instanceof Error ? 'Error' : typeof root);
+}
+
+function getRootCause(error: unknown): unknown {
 	let current: unknown = error;
 	const seen = new Set<Error>();
 	while (current instanceof Error && current.cause instanceof Error) {
@@ -54,13 +66,48 @@ export function getFailureType(error: unknown): string {
 		if (seen.has(current.cause)) break;
 		current = current.cause;
 	}
-	return resolveErrorName(current) ?? (current instanceof Error ? 'Error' : typeof current);
+	return current;
 }
 
 function isUselessMessage(message: string | undefined, className: string | undefined): boolean {
 	if (!message) return true;
 	if (className && message === className) return true;
 	return message === 'Error';
+}
+
+/**
+ * Names the original error class and, when there is one, the deepest error in the
+ * `cause` chain, for example the socket or TLS error under an SDK "Connection error.".
+ */
+function describeOriginalError(error: unknown, className: string | undefined) {
+	const original = className ? `Original error: ${className}` : undefined;
+	const root = getRootCause(error);
+	if (root === error || !(root instanceof Error)) return original;
+
+	const code = 'code' in root && typeof root.code === 'string' ? root.code : undefined;
+	const detail =
+		code && !root.message.includes(code)
+			? [code, root.message].filter(Boolean).join(': ')
+			: root.message;
+	if (!detail) return original;
+	// The root message can come from any library, so remove secrets and URL queries.
+	const cause = `Cause: ${sanitizeErrorDetail(detail, MAX_CAUSE_DETAIL_LENGTH)}`;
+	return original ? `${original}. ${cause}` : cause;
+}
+
+function hasProviderOverloadStatus(error: unknown): boolean {
+	if (!isRecord(error)) return false;
+	const { status, statusCode } = error;
+	return (
+		(typeof status === 'number' && PROVIDER_OVERLOAD_STATUS_CODES.has(status)) ||
+		(typeof statusCode === 'number' && PROVIDER_OVERLOAD_STATUS_CODES.has(statusCode))
+	);
+}
+
+function isProviderOverloadError(error: unknown): boolean {
+	if (hasProviderOverloadStatus(error)) return true;
+	const root = getRootCause(error);
+	return root !== error && hasProviderOverloadStatus(root);
 }
 
 function wrapAsNodeOperationError(
@@ -75,11 +122,12 @@ function wrapAsNodeOperationError(
 	const message = isUselessMessage(candidateMessage, className)
 		? fallbackMessage
 		: (candidateMessage as string);
+	const level: ErrorLevel = isProviderOverloadError(error) ? 'warning' : 'error';
 
 	const options = {
 		message,
-		description: className ? `Original error: ${className}` : undefined,
-		level: 'error' as const,
+		description: getErrorProperty(error, 'description') ?? describeOriginalError(error, className),
+		level,
 		...(itemIndex !== undefined ? { itemIndex } : {}),
 	};
 

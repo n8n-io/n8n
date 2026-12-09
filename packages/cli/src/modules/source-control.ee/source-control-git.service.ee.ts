@@ -2,7 +2,7 @@ import { Logger } from '@n8n/backend-common';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { execSync } from 'child_process';
-import { UnexpectedError, UserError } from 'n8n-workflow';
+import { UnexpectedError, UserError } from '@n8n/errors';
 import * as path from 'path';
 import type {
 	CommitResult,
@@ -15,18 +15,20 @@ import type {
 	StatusResult,
 } from 'simple-git';
 
-import { buildHttpsGitConfig, buildSshCommand } from '@/modules/promotions.ee/promotions-git.utils';
+import {
+	buildHttpsGitConfig,
+	buildSshCommand,
+	HTTPS_GIT_ALLOW_CONFIG,
+} from '@/modules/promotions.ee/promotions-git.utils';
 import { OwnershipService } from '@/services/ownership.service';
 
 import {
 	SOURCE_CONTROL_DEFAULT_BRANCH,
-	SOURCE_CONTROL_DEFAULT_EMAIL,
-	SOURCE_CONTROL_DEFAULT_NAME,
 	SOURCE_CONTROL_MANAGED_DIRECTORIES,
 	SOURCE_CONTROL_MANAGED_PATHS,
 	SOURCE_CONTROL_ORIGIN,
 } from './constants';
-import { sourceControlFoldersExistCheck } from './source-control-helper.ee';
+import { gitAuthor, sourceControlFoldersExistCheck } from './source-control-helper.ee';
 import { SourceControlPreferencesService } from './source-control-preferences.service.ee';
 import type { SourceControlPreferences } from './types/source-control-preferences';
 
@@ -125,6 +127,7 @@ export class SourceControlGitService {
 			baseDir: gitFolder,
 			binary: 'git',
 			config: ['core.symlinks=false'],
+			allowConfig: ['core.symlinks'],
 			maxConcurrentProcesses: 6,
 			trimmed: false,
 		};
@@ -140,7 +143,8 @@ export class SourceControlGitService {
 			const httpsGitOptions = {
 				...this.gitOptions,
 				config,
-				unsafe: { allowUnsafeCredentialHelper: true },
+				allowConfig: [...(this.gitOptions.allowConfig ?? []), ...HTTPS_GIT_ALLOW_CONFIG],
+				allowEnvironment: ['GIT_TERMINAL_PROMPT'],
 			};
 
 			this.git = simpleGit(httpsGitOptions)
@@ -158,7 +162,7 @@ export class SourceControlGitService {
 			// This is safe because the command is constructed internally above, not from user input.
 			this.git = simpleGit({
 				...this.gitOptions,
-				unsafe: { allowUnsafeSshCommand: true },
+				allowEnvironment: ['GIT_SSH_COMMAND', 'GIT_TERMINAL_PROMPT'],
 			})
 				.env('GIT_SSH_COMMAND', sshCommand)
 				.env('GIT_TERMINAL_PROMPT', '0');
@@ -237,12 +241,8 @@ export class SourceControlGitService {
 				throw error;
 			}
 		}
-		await this.setGitUserDetails(
-			user.firstName && user.lastName
-				? `${user.firstName} ${user.lastName}`
-				: SOURCE_CONTROL_DEFAULT_NAME,
-			user.email ?? SOURCE_CONTROL_DEFAULT_EMAIL,
-		);
+		const author = gitAuthor(user);
+		await this.setGitUserDetails(author.name, author.email);
 
 		await this.trackRemoteIfReady(branchName, options?.tolerateTrackingFetchFailure);
 
@@ -403,6 +403,40 @@ export class SourceControlGitService {
 		}
 		await this.setGitCommand();
 		return await this.git.fetch();
+	}
+
+	/**
+	 * Returns true when `origin/<branch>` has commits that `since` does not have.
+	 * `since` defaults to the local HEAD. A `since` commit that this repository does not know
+	 * counts as ahead: the history was rewritten or the folder was recreated, so the instance
+	 * must pull to record a commit that it can compare with.
+	 */
+	async isRemoteAhead(branch: string, since?: string): Promise<boolean> {
+		if (!this.git) {
+			throw new UnexpectedError('Git is not initialized (isRemoteAhead)');
+		}
+		const remoteRef = `refs/remotes/${SOURCE_CONTROL_ORIGIN}/${branch}`;
+		// `--quiet` prints nothing and exits non-zero when the ref is missing, which simple-git
+		// does not raise as an error. A missing remote branch cannot be ahead.
+		const remoteSha = await this.git.raw(['rev-parse', '--verify', '--quiet', remoteRef]);
+		if (!remoteSha.trim()) return false;
+
+		let base = 'HEAD';
+		if (since) {
+			const known = await this.git.raw(['rev-parse', '--verify', '--quiet', `${since}^{commit}`]);
+			if (!known.trim()) return true;
+			base = since;
+		}
+		const count = await this.git.raw(['rev-list', '--count', `${base}..${remoteRef}`]);
+		return Number.parseInt(count.trim(), 10) > 0;
+	}
+
+	/** Returns the commit that the local HEAD points at. */
+	async getHeadCommit(): Promise<string> {
+		if (!this.git) {
+			throw new UnexpectedError('Git is not initialized (getHeadCommit)');
+		}
+		return (await this.git.raw(['rev-parse', 'HEAD'])).trim();
 	}
 
 	/**

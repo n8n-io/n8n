@@ -56,6 +56,63 @@ function workflow(overrides: Partial<IWorkflowBase>): IWorkflowBase {
 // XX       the node is disabled
 // (back)   the loop-return edge expected to be marked `isBackEdge`
 describe('V1WorkflowConverter', () => {
+	it('emits the nodes in canvas order, top to bottom and then left to right', () => {
+		const graph = converter.convert(
+			workflow({
+				nodes: [
+					manualTrigger,
+					{ ...node('c-uuid', 'C'), position: [100, 200] },
+					{ ...node('b-uuid', 'B'), position: [300, 100] },
+					{ ...node('a-uuid', 'A'), position: [0, 100] },
+				],
+				connections: {
+					[manualTrigger.name]: {
+						main: [
+							[
+								{ node: 'A', type: 'main', index: 0 },
+								{ node: 'B', type: 'main', index: 0 },
+								{ node: 'C', type: 'main', index: 0 },
+							],
+						],
+					},
+				},
+			}),
+		);
+
+		expect(graph.nodes.map(({ name }) => name)).toEqual([manualTrigger.name, 'A', 'B', 'C']);
+	});
+
+	describe('idempotent nodes', () => {
+		const twoNodes = workflow({
+			nodes: [manualTrigger, node('a-uuid', 'A'), node('b-uuid', 'B')],
+			connections: {
+				[manualTrigger.name]: { main: [[main('A')]] },
+				A: { main: [[main('B')]] },
+			},
+		});
+
+		it('writes the flag on each node that the caller reports as idempotent', () => {
+			const graph = converter.convert(twoNodes, undefined, {
+				isIdempotent: ({ name }) => name === 'A',
+			});
+
+			expect(graph.nodes.find(({ name }) => name === 'A')).toMatchObject({ idempotent: true });
+			expect(graph.nodes.find(({ name }) => name === 'B')).not.toHaveProperty('idempotent');
+		});
+
+		it('writes no flag when the caller gives no answer', () => {
+			const graph = converter.convert(twoNodes);
+
+			for (const graphNode of graph.nodes) expect(graphNode).not.toHaveProperty('idempotent');
+		});
+
+		it('does not ask about the trigger, which the engine never runs', () => {
+			const graph = converter.convert(twoNodes, undefined, { isIdempotent: () => true });
+
+			expect(graph.nodes.find(({ type }) => type === 'trigger')).not.toHaveProperty('idempotent');
+		});
+	});
+
 	describe('trigger nodes', () => {
 		const trigger = (id: string, name: string, type: string, extra: Partial<INode> = {}): INode =>
 			node(id, name, { type, ...extra });
@@ -239,6 +296,36 @@ describe('V1WorkflowConverter', () => {
 		});
 	});
 
+	describe('a non-trigger root', () => {
+		//  ┌───────┐    ┌───┐    ┌───┐
+		//  │trigger├───►│ A ├───►│ B │
+		//  └───────┘    └───┘    └───┘
+		//                 ▲ root
+		const wf = workflow({
+			nodes: [manualTrigger, node('a-uuid', 'A'), node('b-uuid', 'B')],
+			connections: {
+				[manualTrigger.name]: { main: [[main('A')]] },
+				A: { main: [[main('B')]] },
+			},
+		});
+
+		it('is refused by default', () => {
+			expect(() => converter.convert(wf, 'A')).toThrow(NotATriggerError);
+		});
+
+		it('becomes the trigger step when allowed, and the real trigger is left out', () => {
+			const graph = converter.convert(wf, 'A', { allowNonTriggerRoot: true });
+
+			expect(graph.nodes.map(({ id, type }) => ({ id, type }))).toEqual([
+				{ id: 'a-uuid', type: 'trigger' },
+				{ id: 'b-uuid', type: 'v1-node' },
+			]);
+			expect(graph.edges).toEqual([
+				{ from: 'a-uuid', to: 'b-uuid', outputIndex: 0, inputIndex: 0 },
+			]);
+		});
+	});
+
 	describe('v1 nodes', () => {
 		it('maps a regular node to a v1-node step carrying its config', () => {
 			const graph = converter.convert(
@@ -292,6 +379,22 @@ describe('V1WorkflowConverter', () => {
 
 			const noOp = graph.nodes.find((n) => n.id === 'noop-uuid');
 			expect(noOp?.config).toMatchObject({ continueOnFail: false });
+		});
+
+		it('keeps Always Output Data in the config only when it is on', () => {
+			const convert = (alwaysOutputData?: boolean) =>
+				converter
+					.convert(
+						workflow({
+							nodes: [manualTrigger, node('noop-uuid', 'No Operation', { alwaysOutputData })],
+							connections: { 'When clicking Execute': { main: [[main('No Operation')]] } },
+						}),
+					)
+					.nodes.find((n) => n.id === 'noop-uuid')?.config;
+
+			expect(convert(true)).toMatchObject({ alwaysOutputData: true });
+			expect(convert(false)).not.toHaveProperty('alwaysOutputData');
+			expect(convert(undefined)).not.toHaveProperty('alwaysOutputData');
 		});
 
 		it('keeps the credential references of a node in its config', () => {
@@ -367,6 +470,57 @@ describe('V1WorkflowConverter', () => {
 					workflow({
 						nodes: [manualTrigger, { ...mergeNode({ mode: "={{ 'append' }}" }), typeVersion: 1 }],
 						connections: toMerge,
+					}),
+				),
+			).not.toThrow();
+		});
+
+		const toNoOp = { 'When clicking Execute': { main: [[main('No Operation')]] } };
+		const convertNoOp = (extra: Partial<INode>) => () =>
+			converter.convert(
+				workflow({
+					nodes: [manualTrigger, node('noop-uuid', 'No Operation', extra)],
+					connections: toNoOp,
+				}),
+			);
+
+		it.each<{ setting: string; extra: Partial<INode>; error: string }>([
+			{ setting: 'Retry On Fail', extra: { retryOnFail: true }, error: 'Retry On Fail' },
+			{ setting: 'Execute Once', extra: { executeOnce: true }, error: 'Execute Once' },
+		])('rejects a node with $setting on', ({ extra, error }) => {
+			expect(convertNoOp(extra)).toThrow(UnsupportedWorkflowError);
+			expect(convertNoOp(extra)).toThrow(error);
+		});
+
+		it('rejects a Split In Batches node with Always Output Data on, which the engine runs itself', () => {
+			const loop = node('loop-uuid', 'Loop', {
+				type: 'n8n-nodes-base.splitInBatches',
+				typeVersion: 3,
+				alwaysOutputData: true,
+			});
+			expect(() =>
+				converter.convert(
+					workflow({
+						nodes: [manualTrigger, loop],
+						connections: { 'When clicking Execute': { main: [[main('Loop')]] } },
+					}),
+				),
+			).toThrow('Split In Batches node with Always Output Data');
+		});
+
+		it('accepts a node with the execution settings explicitly off', () => {
+			expect(convertNoOp({ retryOnFail: false, executeOnce: false })).not.toThrow();
+		});
+
+		it('ignores the execution settings of the fired trigger', () => {
+			expect(() =>
+				converter.convert(
+					workflow({
+						nodes: [
+							{ ...manualTrigger, retryOnFail: true, executeOnce: true },
+							node('noop-uuid', 'No Operation'),
+						],
+						connections: toNoOp,
 					}),
 				),
 			).not.toThrow();

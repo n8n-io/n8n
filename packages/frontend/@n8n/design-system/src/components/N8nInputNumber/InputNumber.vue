@@ -23,7 +23,20 @@ defineOptions({ name: 'N8nInputNumber', inheritAttrs: false });
 
 const attrs = useAttrs();
 const rootClass = computed(() => attrs.class);
-const rootAttrs = computed(() => reactiveOmit(attrs, ['class']));
+const inputAttrs = reactivePick(
+	attrs,
+	'aria-invalid',
+	'aria-labelledby',
+	'aria-describedby',
+	'aria-required',
+);
+const rootAttrs = reactiveOmit(attrs, [
+	'class',
+	'aria-invalid',
+	'aria-labelledby',
+	'aria-describedby',
+	'aria-required',
+]);
 
 const $style = useCssModule();
 const { t } = useI18n();
@@ -191,8 +204,13 @@ const sizeClass = computed(() => sizes[props.size ?? 'medium']);
 			</slot>
 		</NumberFieldDecrement>
 
+		<span v-if="$slots.prefix" :class="$style.prefix">
+			<slot name="prefix" />
+		</span>
+
 		<NumberFieldInput
 			ref="inputRef"
+			v-bind="inputAttrs"
 			:class="$style.input"
 			:placeholder="placeholder"
 			@focus="onFocus"
@@ -262,6 +280,10 @@ const sizeClass = computed(() => sizes[props.size ?? 'medium']);
 
 	@include focus.focus-within-ring;
 
+	&:has(> [aria-invalid='true']) {
+		@include input-mixin.invalid-variables;
+	}
+
 	&:hover:not(.isDisabled):not(:focus-within) {
 		box-shadow:
 			var(--input--shadow--hover),
@@ -306,6 +328,15 @@ const sizeClass = computed(() => sizes[props.size ?? 'medium']);
 	padding-inline: var(--spacing--3xs);
 }
 
+.prefix {
+	display: flex;
+	align-items: center;
+	flex-shrink: 0;
+	padding-left: var(--input--padding);
+	color: var(--color--text--shade-1);
+	opacity: 0.7;
+}
+
 .button {
 	display: flex;
 	align-items: center;
@@ -330,34 +361,34 @@ const sizeClass = computed(() => sizes[props.size ?? 'medium']);
 
 .buttonDecrement {
 	width: var(--input--height);
-	border-right: var(--border-width, 1px) solid var(--input--border-color);
+	border-right: var(--border-width, 1px) solid var(--border-color);
 	border-radius: var(--input--radius) 0 0 var(--input--radius);
 
 	&:hover:not(:disabled):not([data-disabled]) {
-		border-right-color: var(--input--border-color--hover);
+		border-right-color: var(--border-color--strong);
 	}
 }
 
 .buttonIncrement {
 	width: var(--input--height);
-	border-left: var(--border-width, 1px) solid var(--input--border-color);
+	border-left: var(--border-width, 1px) solid var(--border-color);
 	border-radius: 0 var(--input--radius) var(--input--radius) 0;
 
 	&:hover:not(:disabled):not([data-disabled]) {
-		border-left-color: var(--input--border-color--hover);
+		border-left-color: var(--border-color--strong);
 	}
 }
 
 .controlsWrapper {
 	display: flex;
 	flex-direction: column;
-	border-left: var(--border-width, 1px) solid var(--input--border-color);
+	border-left: var(--border-width, 1px) solid var(--border-color);
 
 	&:hover:has(button:not(:disabled):not([data-disabled])) {
-		border-left-color: var(--input--border-color--hover);
+		border-left-color: var(--border-color--strong);
 
 		.buttonUp {
-			border-bottom-color: var(--input--border-color--hover);
+			border-bottom-color: var(--border-color--strong);
 		}
 	}
 }
@@ -368,7 +399,7 @@ const sizeClass = computed(() => sizes[props.size ?? 'medium']);
 }
 
 .buttonUp {
-	border-bottom: var(--border-width, 1px) solid var(--input--border-color);
+	border-bottom: var(--border-width, 1px) solid var(--border-color);
 	border-radius: 0 var(--input--radius) 0 0;
 }
 

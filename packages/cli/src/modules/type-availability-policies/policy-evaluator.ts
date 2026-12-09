@@ -50,7 +50,12 @@ export type PackageResolver = (typeName: string) => string | null;
  */
 export const nodeTypePackageResolver: PackageResolver = (typeName) => typeName.split('.')[0];
 
-export type PolicedType = { readonly name: string; readonly baseName: string };
+/** `ancestors` lists what a credential type is built on through `extends`; empty for node types. */
+export type PolicedType = {
+	readonly name: string;
+	readonly baseName: string;
+	readonly ancestors?: readonly string[];
+};
 
 function selectorMatches(
 	selector: PolicySelector,
@@ -62,6 +67,8 @@ function selectorMatches(
 			return selector.value === type.name || selector.value === type.baseName;
 		case 'package':
 			return resolvePackage(type.name) === selector.value;
+		case 'extends':
+			return selector.value === type.name || (type.ancestors ?? []).includes(selector.value);
 	}
 }
 
@@ -105,19 +112,24 @@ export function evaluateType(
 	return { action: defaultAction, matchedRuleId: null };
 }
 
+/** The index of the first rule matching `type`, or `-1` when none does. */
+export function firstMatchIndex(
+	rules: readonly PolicyRule[],
+	type: PolicedType,
+	resolvePackage: PackageResolver,
+): number {
+	return rules.findIndex((rule) => selectorMatches(rule.selector, type, resolvePackage));
+}
+
 /** The first rule matching `type`, or `null` when none does. */
 function firstMatch(
 	rules: readonly PolicyRule[],
 	type: PolicedType,
 	resolvePackage: PackageResolver,
 ): PolicyVerdict | null {
-	for (const rule of rules) {
-		if (selectorMatches(rule.selector, type, resolvePackage)) {
-			return { action: rule.action, matchedRuleId: rule.id };
-		}
-	}
+	const rule = rules[firstMatchIndex(rules, type, resolvePackage)];
 
-	return null;
+	return rule ? { action: rule.action, matchedRuleId: rule.id } : null;
 }
 
 /**
@@ -241,4 +253,31 @@ export function evaluateComposedType(
 		matchedRuleId: projectVerdict.matchedRuleId ?? instanceVerdict.matchedRuleId,
 		optInAvailable: false,
 	};
+}
+
+/**
+ * True when the instance denies the type and the first project rule that matches it is an
+ * `allow`: that rule cannot apply to this type. `evaluateComposedType` stops at the instance
+ * denial, so it never reports the project rule.
+ */
+export function isProjectAllowBlocked(
+	instance: ScopePolicy,
+	project: ScopePolicy,
+	type: PolicedType,
+	resolvePackage: PackageResolver = nodeTypePackageResolver,
+): boolean {
+	if (
+		evaluateType(instance.attachments, instance.defaultAction, type, resolvePackage).action !==
+		'deny'
+	) {
+		return false;
+	}
+
+	const projectVerdict = evaluateType(
+		project.attachments,
+		project.defaultAction,
+		type,
+		resolvePackage,
+	);
+	return projectVerdict.action === 'allow' && projectVerdict.matchedRuleId !== null;
 }

@@ -3,13 +3,22 @@ import {
 	applyForwardedChildChunk,
 	emptyChildTrace,
 	settleChildTrace,
+	WORKFLOW_WAIT_SUSPEND_TYPE,
 	type PersistedChildTrace,
 	type AgentBackgroundJobSignal,
+	type ToolCallSimulation,
 } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 import { isSensitiveKey } from '@n8n/utils/redaction/sensitive-key';
 import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
-import { extractFromAICalls, isFromAIOnlyExpression } from 'n8n-workflow';
+import escapeRegExp from 'lodash/escapeRegExp';
+import { isDeepStrictEqual } from 'node:util';
+import {
+	extractFromAICalls,
+	isBlankFromAINumberDefault,
+	isFromAIOnlyExpression,
+	type FromAIArgument,
+} from 'n8n-workflow';
 
 import type { ToolRegistry, ToolRegistryEntry } from './tool-registry';
 
@@ -49,6 +58,12 @@ function resolveTemplatesInString(str: string, llmArgs: Record<string, unknown>)
 	return resolveJsonRefsInString(afterFromAI, llmArgs);
 }
 
+function resolveFromAIArgument(call: FromAIArgument, llmArgs: Record<string, unknown>): unknown {
+	if (Object.hasOwn(llmArgs, call.key)) return llmArgs[call.key];
+	if (isBlankFromAINumberDefault(call.type, call.defaultValue)) return undefined;
+	return call.defaultValue;
+}
+
 function resolveFromAIInString(str: string, llmArgs: Record<string, unknown>): unknown {
 	if (!str.includes('$fromAI')) return str;
 
@@ -63,10 +78,8 @@ function resolveFromAIInString(str: string, llmArgs: Record<string, unknown>): u
 	// Full-string `$fromAI(...)` — replace the entire value with the resolved
 	// arg so the timeline shows e.g. the literal prompt text, not `={{ ... }}`.
 	if (isFromAIOnlyExpression(str)) {
-		const call = calls[0];
-		if (call.key in llmArgs) return llmArgs[call.key];
-		if (call.defaultValue !== undefined) return call.defaultValue;
-		return str;
+		const resolved = resolveFromAIArgument(calls[0], llmArgs);
+		return resolved === undefined ? str : resolved;
 	}
 
 	// Mixed-content expression — substitute each `$fromAI(...)` call inline.
@@ -78,13 +91,7 @@ function resolveFromAIInString(str: string, llmArgs: Record<string, unknown>): u
 		try {
 			const inner = extractFromAICalls(match);
 			if (inner.length === 0) return match;
-			const call = inner[0];
-			const resolved =
-				call.key in llmArgs
-					? llmArgs[call.key]
-					: call.defaultValue !== undefined
-						? call.defaultValue
-						: undefined;
+			const resolved = resolveFromAIArgument(inner[0], llmArgs);
 			if (resolved === undefined) return match;
 			if (typeof resolved === 'object') return JSON.stringify(resolved);
 			return String(resolved);
@@ -201,17 +208,71 @@ function sanitizeExecutionLogRecord(value: unknown): Record<string, unknown> | u
 }
 
 export function buildApprovalArgs(input: unknown, entry?: ToolRegistryEntry): unknown {
-	const sanitizedInput = sanitizeExecutionLogValue(input);
+	const formattedInput = sanitizeExecutionLogValue(input);
 	if (!entry?.nodeParameters || Object.keys(entry.nodeParameters).length === 0) {
-		return sanitizedInput;
+		return formattedInput;
 	}
 
+	const parameters = sanitizeExecutionLogValue(
+		resolveTemplatesInValue(entry.nodeParameters, isRecord(formattedInput) ? formattedInput : {}),
+	);
 	return {
-		parameters: sanitizeExecutionLogRecord(
-			resolveTemplatesInValue(entry.nodeParameters, isRecord(sanitizedInput) ? sanitizedInput : {}),
-		),
-		...(isRecord(input) && Object.keys(input).length === 0 ? {} : { input: sanitizedInput }),
+		parameters: isRecord(parameters) ? parameters : undefined,
+		...(isRecord(input) && Object.keys(input).length === 0 ? {} : { input: formattedInput }),
 	};
+}
+
+function normalizeSummaryText(text: string): string {
+	return text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+function summaryCouldExposeNodeParameter(
+	value: unknown,
+	input: Record<string, unknown>,
+	summary: string,
+	masked = false,
+): boolean {
+	if (Array.isArray(value)) {
+		return value.some((item) => summaryCouldExposeNodeParameter(item, input, summary, masked));
+	}
+	if (isRecord(value)) {
+		return Object.entries(value).some(([key, item]) =>
+			summaryCouldExposeNodeParameter(item, input, summary, masked || isSensitiveKey(key)),
+		);
+	}
+	if (typeof value !== 'string' && typeof value !== 'number') return false;
+
+	if (typeof value === 'string') {
+		const isTemplate = value.includes('$fromAI') || (value.startsWith('=') && value.includes('{{'));
+		// The display resolver does not support all expressions in masked parameters.
+		if (masked && isTemplate) return true;
+		const resolved = isTemplate ? resolveTemplatesInString(value, input) : value;
+		if (!isDeepStrictEqual(resolved, sanitizeExecutionLogValue(resolved))) return true;
+	}
+
+	// A fixed value does not hide the summary unless the summary repeats it.
+	if (!masked) return false;
+	const text = normalizeSummaryText(String(value));
+	if (!text) return false;
+	return text.length > 3
+		? summary.includes(text)
+		: new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRegExp(text)}(?![\\p{L}\\p{N}_])`, 'u').test(summary);
+}
+
+export function approvalSummaryNeedsRedaction(
+	input: unknown,
+	summary: string,
+	entry?: ToolRegistryEntry,
+): boolean {
+	return (
+		!isDeepStrictEqual(input, sanitizeExecutionLogValue(input)) ||
+		(entry?.nodeParameters !== undefined &&
+			summaryCouldExposeNodeParameter(
+				entry.nodeParameters,
+				isRecord(input) ? input : {},
+				normalizeSummaryText(summary),
+			))
+	);
 }
 
 export interface RecordedUsage {
@@ -235,6 +296,7 @@ export type TimelineEvent =
 			startTime: number;
 			endTime: number;
 			success: boolean;
+			canceled?: boolean;
 			workflowId?: string;
 			workflowName?: string;
 			workflowExecutionId?: string;
@@ -250,6 +312,10 @@ export type TimelineEvent =
 			 */
 			nodeParameters?: Record<string, unknown>;
 			childTrace?: PersistedChildTrace;
+			/** Host-only data from the tool's `toTraceOutput`, e.g. recalled memory entry ids. */
+			traceOutput?: unknown;
+			/** How the tool call ran in a test run (safe testing). */
+			simulation?: ToolCallSimulation;
 	  }
 	| {
 			type: 'suspension';
@@ -264,6 +330,20 @@ export type TimelineEvent =
 			toolCallId: string;
 			response: unknown;
 			timestamp: number;
+	  }
+	| {
+			type: 'guardrail';
+			code: string;
+			timestamp: number;
+	  }
+	| {
+			/** A custom event that a system-agent provider emitted during the turn. */
+			type: 'host-event';
+			name: string;
+			/** A later event with the same name and key replaces this one. */
+			key?: string;
+			payload: unknown;
+			timestamp: number;
 	  };
 
 /**
@@ -276,10 +356,15 @@ export interface MessageRecord {
 	finishReason: string;
 	usage: RecordedUsage | null;
 	totalCost: number | null;
+	/** Input tokens read from the prompt cache. A subset of `usage.promptTokens`. */
+	cacheReadTokens: number | null;
+	/** Input tokens written to the prompt cache. A subset of `usage.promptTokens`. */
+	cacheWriteTokens: number | null;
 	timeline: TimelineEvent[];
 	startTime: number;
 	duration: number;
 	error: string | null;
+	guardrailCode: string | null;
 }
 
 export class ExecutionRecorder {
@@ -293,16 +378,26 @@ export class ExecutionRecorder {
 	) {
 		this.startTime = startedAt.getTime();
 		this.registry = registry ?? new Map();
+
 		if (backgroundJobSignal) {
 			this.timeline.push({
 				type: 'background-task-signal',
 				timestamp: this.startTime,
 				signal: {
-					tasks: backgroundJobSignal.tasks.map(({ id, title, kind, status }) => ({
+					...(backgroundJobSignal.isFinal ? { isFinal: true } : {}),
+					tasks: backgroundJobSignal.tasks.map(({ id, title, kind, status, files }) => ({
 						id,
 						title: scrubSecretsInText(title),
 						kind,
 						status,
+						...(files?.length
+							? {
+									files: files.map((file) => ({
+										...file,
+										fileName: scrubSecretsInText(file.fileName),
+									})),
+								}
+							: {}),
 					})),
 				},
 			});
@@ -321,9 +416,15 @@ export class ExecutionRecorder {
 
 	private finishReason = 'unknown';
 
+	private guardrailCode: string | null = null;
+
 	private usage: RecordedUsage | null = null;
 
 	private totalCost: number | null = null;
+
+	private cacheReadTokens: number | null = null;
+
+	private cacheWriteTokens: number | null = null;
 
 	private timeline: TimelineEvent[] = [];
 
@@ -358,6 +459,17 @@ export class ExecutionRecorder {
 	recordHitlResponse(toolCallId: string, response: unknown): void {
 		this.flushReasoningBuffer();
 		this.flushTextBuffer();
+		// The workflow wake-up arrives before its approval result is read.
+		const wakeUp = this.timeline.findIndex(
+			(event) =>
+				event.type === 'hitl-response' &&
+				event.toolCallId === toolCallId &&
+				isRecord(event.response) &&
+				event.response.type === 'workflow_finished',
+		);
+		if (wakeUp !== -1 && isRecord(response) && typeof response.approved === 'boolean') {
+			this.timeline.splice(wakeUp, 1);
+		}
 		this.appendCompletedEvent({
 			type: 'hitl-response',
 			toolCallId,
@@ -366,8 +478,54 @@ export class ExecutionRecorder {
 		});
 	}
 
+	/**
+	 * Record a custom host event at its position in the turn. The payload is
+	 * stored as the host sent it. Host code builds it, not the model, and the
+	 * secret heuristics of the other recorded values damage ordinary fields
+	 * such as `credentialType`. When the turn already has an event with the
+	 * same name and key, the new payload replaces the old one in its position.
+	 * Returns the recorded event, so that the live stream can send the same
+	 * payload.
+	 */
+	recordHostEvent(
+		name: string,
+		payload: unknown,
+		key?: string,
+	): Extract<TimelineEvent, { type: 'host-event' }> {
+		// Copy, so a host that changes the object later does not change the record.
+		const recorded = structuredClone(payload);
+		if (key !== undefined) {
+			const index = this.timeline.findIndex(
+				(item) => item.type === 'host-event' && item.name === name && item.key === key,
+			);
+			const existing = this.timeline[index];
+			if (existing?.type === 'host-event') {
+				const replaced = { ...existing, payload: recorded };
+				this.timeline[index] = replaced;
+				// Text or reasoning can still stream here, so keep it in the snapshot.
+				this.emitTimelineSnapshot(this.activeBlock());
+				return replaced;
+			}
+		}
+		this.flushReasoningBuffer();
+		this.flushTextBuffer();
+		const event: Extract<TimelineEvent, { type: 'host-event' }> = {
+			type: 'host-event',
+			name,
+			...(key !== undefined ? { key } : {}),
+			payload: recorded,
+			timestamp: Date.now(),
+		};
+		this.appendCompletedEvent(event);
+		return event;
+	}
+
 	/** Feed a stream chunk into the recorder. */
-	record(chunk: StreamChunk): void {
+	record(
+		chunk:
+			| StreamChunk
+			| ((StreamChunk & { type: 'tool-result' }) & { simulation?: ToolCallSimulation }),
+	): void {
 		switch (chunk.type) {
 			case 'text-delta':
 				this.flushReasoningBuffer();
@@ -397,6 +555,21 @@ export class ExecutionRecorder {
 			case 'tool-call':
 				this.recordToolCall(chunk.toolCallId, chunk.toolName, chunk.input);
 				break;
+			case 'tool-approval':
+				if (chunk.phase === 'resolved') {
+					this.recordHitlResponse(chunk.toolCallId, chunk.response);
+				} else {
+					this.flushReasoningBuffer();
+					this.flushTextBuffer();
+					this.appendCompletedEvent({
+						type: 'suspension',
+						toolName: chunk.toolName,
+						toolCallId: chunk.toolCallId,
+						timestamp: Date.now(),
+						suspendPayload: sanitizeExecutionLogValue(chunk.request),
+					});
+				}
+				break;
 			case 'tool-execution-start':
 				this.recordToolExecutionStart(chunk.toolCallId, chunk.startTime);
 				break;
@@ -424,16 +597,28 @@ export class ExecutionRecorder {
 				break;
 			}
 			case 'tool-result':
-				this.recordToolResult(
-					chunk.toolCallId,
-					chunk.toolName,
-					chunk.output,
-					chunk.isError === true,
-				);
+				this.recordToolResult(chunk);
+				break;
+			case 'usage':
+				this.usage = {
+					promptTokens: chunk.usage.promptTokens,
+					completionTokens: chunk.usage.completionTokens,
+					totalTokens: chunk.usage.totalTokens,
+				};
+				this.model = chunk.model;
+				this.totalCost = chunk.usage.cost ?? null;
 				break;
 			case 'finish':
 				this.flushReasoningBuffer();
 				this.flushTextBuffer();
+				if (chunk.guardrail) {
+					this.guardrailCode = chunk.guardrail.code;
+					this.appendCompletedEvent({
+						type: 'guardrail',
+						code: chunk.guardrail.code,
+						timestamp: Date.now(),
+					});
+				}
 				this.finishReason = chunk.finishReason;
 				if (chunk.usage) {
 					this.usage = {
@@ -441,14 +626,31 @@ export class ExecutionRecorder {
 						completionTokens: chunk.usage.completionTokens,
 						totalTokens: chunk.usage.totalTokens,
 					};
+					this.totalCost = chunk.usage.cost ?? null;
+					this.cacheReadTokens = chunk.usage.inputTokenDetails?.cacheRead ?? null;
+					this.cacheWriteTokens = chunk.usage.inputTokenDetails?.cacheWrite ?? null;
 				}
-				this.model = chunk.model ?? null;
-				this.totalCost = chunk.usage?.cost ?? null;
+				this.model = chunk.model ?? this.model;
 				break;
 			case 'tool-call-suspended':
 				this.flushReasoningBuffer();
 				this.flushTextBuffer();
 				this._suspended = true;
+				if (
+					isRecord(chunk.suspendPayload) &&
+					chunk.suspendPayload.type === WORKFLOW_WAIT_SUSPEND_TYPE &&
+					!this.timeline.some(
+						(event) => event.type === 'hitl-response' && event.toolCallId === chunk.toolCallId,
+					) &&
+					this.timeline.some(
+						(event) =>
+							event.type === 'suspension' &&
+							event.toolCallId === chunk.toolCallId &&
+							isRecord(event.suspendPayload) &&
+							event.suspendPayload.type === 'approval',
+					)
+				)
+					break;
 				this.appendCompletedEvent({
 					type: 'suspension',
 					toolName: chunk.toolName ?? '',
@@ -492,10 +694,13 @@ export class ExecutionRecorder {
 			finishReason: this.finishReason,
 			usage: this.usage,
 			totalCost: this.totalCost,
+			cacheReadTokens: this.cacheReadTokens,
+			cacheWriteTokens: this.cacheWriteTokens,
 			timeline: this.timeline,
 			startTime: this.startTime,
 			duration: Date.now() - this.startTime,
 			error: this.error,
+			guardrailCode: this.guardrailCode,
 		};
 	}
 
@@ -550,24 +755,7 @@ export class ExecutionRecorder {
 		if (this.timelineSnapshotTimer) return;
 		this.timelineSnapshotTimer = setTimeout(() => {
 			this.timelineSnapshotTimer = undefined;
-			const now = Date.now();
-			if (this.textStartTime !== null && this.textBuffer.length > 0) {
-				this.emitTimelineSnapshot({
-					type: 'text',
-					content: this.textBuffer.join(''),
-					timestamp: this.textStartTime,
-					endTime: now,
-				});
-			} else if (this.reasoningStartTime !== null && this.reasoningBuffer.length > 0) {
-				this.emitTimelineSnapshot({
-					type: 'reasoning',
-					content: this.reasoningBuffer.join(''),
-					timestamp: this.reasoningStartTime,
-					endTime: now,
-				});
-			} else {
-				this.emitTimelineSnapshot();
-			}
+			this.emitTimelineSnapshot(this.activeBlock());
 		}, TIMELINE_BLOCK_MAX_DURATION_MS);
 		this.timelineSnapshotTimer.unref();
 	}
@@ -669,14 +857,21 @@ export class ExecutionRecorder {
 	 * registry so workflow rows and execution-log links still render.
 	 */
 	private recordToolResult(
-		toolCallId: string,
-		name: string,
-		output: unknown,
-		isError: boolean,
+		chunk: (StreamChunk & { type: 'tool-result' }) & { simulation?: ToolCallSimulation },
 	): void {
+		const { toolCallId, toolName: name, output } = chunk;
+		// The detail can hold a raw simulator error, so it is scrubbed like the output.
+		const simulation =
+			chunk.simulation?.detail !== undefined
+				? { ...chunk.simulation, detail: scrubSecretsInText(chunk.simulation.detail) }
+				: chunk.simulation;
+		const isError = chunk.isError === true;
+		const canceled = chunk.canceled === true;
 		const recordedOutput = sanitizeExecutionLogValue(
 			isError ? normaliseToolErrorOutput(output) : output,
 		);
+		const traceOutput =
+			chunk.traceOutput !== undefined ? sanitizeExecutionLogValue(chunk.traceOutput) : undefined;
 
 		const pendingTimeline = [...this.timeline]
 			.reverse()
@@ -688,6 +883,9 @@ export class ExecutionRecorder {
 		if (pendingTimeline) {
 			pendingTimeline.output = recordedOutput;
 			pendingTimeline.success = !isError;
+			if (canceled) pendingTimeline.canceled = true;
+			if (traceOutput !== undefined) pendingTimeline.traceOutput = traceOutput;
+			if (simulation) pendingTimeline.simulation = simulation;
 			// `tool-execution-end` (real per-tool finish) normally closed this entry
 			// already; only fall back to the batched result time if it never fired.
 			if (pendingTimeline.endTime === 0) {
@@ -719,6 +917,9 @@ export class ExecutionRecorder {
 			startTime: now,
 			endTime: now,
 			success: !isError,
+			...(canceled ? { canceled: true } : {}),
+			...(traceOutput !== undefined ? { traceOutput } : {}),
+			...(simulation ? { simulation } : {}),
 			workflowId: entry?.workflowId,
 			workflowName: entry?.workflowName,
 			triggerType: entry?.triggerType,
@@ -742,6 +943,28 @@ export class ExecutionRecorder {
 	private appendCompletedEvent(event: TimelineEvent): void {
 		this.timeline.push(event);
 		this.emitTimelineSnapshot();
+	}
+
+	/** The text or reasoning block that still streams, as it would be flushed now. */
+	private activeBlock(): TimelineEvent | undefined {
+		const now = Date.now();
+		if (this.textStartTime !== null && this.textBuffer.length > 0) {
+			return {
+				type: 'text',
+				content: this.textBuffer.join(''),
+				timestamp: this.textStartTime,
+				endTime: now,
+			};
+		}
+		if (this.reasoningStartTime !== null && this.reasoningBuffer.length > 0) {
+			return {
+				type: 'reasoning',
+				content: this.reasoningBuffer.join(''),
+				timestamp: this.reasoningStartTime,
+				endTime: now,
+			};
+		}
+		return undefined;
 	}
 
 	private emitTimelineSnapshot(activeEvent?: TimelineEvent): void {

@@ -1,3 +1,4 @@
+import { NODE_ID_MAX_LENGTH } from '@n8n/constants';
 import type { CredentialsRepository, User, WorkflowRepository } from '@n8n/db';
 import type {
 	INode,
@@ -1445,12 +1446,13 @@ describe('WorkflowValidationService', () => {
 		it('is valid when the publisher can use every referenced credential', async () => {
 			mockCredentialsPermissionChecker.findInaccessibleForUser.mockResolvedValueOnce([]);
 
-			const result = await service.validatePublisherCredentialAccess(user, nodes);
+			const result = await service.validatePublisherCredentialAccess(user, nodes, 'workflow-1');
 
 			expect(result).toEqual({ isValid: true });
 			expect(mockCredentialsPermissionChecker.findInaccessibleForUser).toHaveBeenCalledWith(
 				user.id,
 				nodes,
+				'workflow-1',
 			);
 		});
 
@@ -1459,7 +1461,7 @@ describe('WorkflowValidationService', () => {
 				{ id: 'cred-1', name: 'Cred One', exists: true },
 			]);
 
-			const result = await service.validatePublisherCredentialAccess(user, nodes);
+			const result = await service.validatePublisherCredentialAccess(user, nodes, 'workflow-1');
 
 			expect(result).toEqual({
 				isValid: false,
@@ -1473,7 +1475,7 @@ describe('WorkflowValidationService', () => {
 				{ id: 'cred-1', name: 'Cred One', exists: false },
 			]);
 
-			const result = await service.validatePublisherCredentialAccess(user, nodes);
+			const result = await service.validatePublisherCredentialAccess(user, nodes, 'workflow-1');
 
 			expect(result).toEqual({
 				isValid: false,
@@ -1488,7 +1490,7 @@ describe('WorkflowValidationService', () => {
 				{ id: 'cred-2', name: 'Cred Two', exists: false },
 			]);
 
-			const result = await service.validatePublisherCredentialAccess(user, nodes);
+			const result = await service.validatePublisherCredentialAccess(user, nodes, 'workflow-1');
 
 			expect(result).toEqual({
 				isValid: false,
@@ -1503,7 +1505,7 @@ describe('WorkflowValidationService', () => {
 				{ id: 'cred-2', name: 'Cred Two', exists: true },
 			]);
 
-			const result = await service.validatePublisherCredentialAccess(user, nodes);
+			const result = await service.validatePublisherCredentialAccess(user, nodes, 'workflow-1');
 
 			expect(result).toEqual({
 				isValid: false,
@@ -1772,6 +1774,27 @@ describe('WorkflowValidationService', () => {
 			expect(result.isValid).toBe(false);
 			expect(result.error).toContain('Cannot publish workflow');
 			expect(result.error).toContain('"Webhook"');
+		});
+
+		it('rejects a trigger node whose id is longer than NODE_ID_MAX_LENGTH', () => {
+			const result = service.validateTriggerNodeIds([
+				triggerNode('Cron', 'n'.repeat(NODE_ID_MAX_LENGTH)),
+				triggerNode('Webhook', 'n'.repeat(NODE_ID_MAX_LENGTH + 1)),
+			]);
+
+			expect(result).toEqual({
+				isValid: false,
+				error:
+					'Cannot publish workflow: trigger "Webhook" has a node ID longer than 64 characters. Remove and re-add the affected nodes to give them new IDs.',
+			});
+		});
+
+		it('counts trigger node id length in characters, not UTF-16 code units', () => {
+			const result = service.validateTriggerNodeIds([
+				triggerNode('Cron', '😀'.repeat(NODE_ID_MAX_LENGTH)),
+			]);
+
+			expect(result).toEqual({ isValid: true });
 		});
 	});
 	describe('validateRequiredInputsConnected', () => {
@@ -2362,11 +2385,7 @@ describe('WorkflowValidationService', () => {
 				} as unknown as INodeTypeDescription,
 			} as INodeType;
 
-			/**
-			 * Same shape, but the expression hits a runtime error. Mirrors the
-			 * LangChain Code node, which maps over its `Inputs` collection — empty
-			 * by default, so the map throws on `undefined`.
-			 */
+			/** Same shape, but the expression hits a runtime error. */
 			const brokenParserType = {
 				description: {
 					...gatedParserType.description,
@@ -2422,8 +2441,6 @@ describe('WorkflowValidationService', () => {
 			it('reads a runtime error in the expression the way the engine does', async () => {
 				// The engine swallows it and runs the node with no inputs, so refusing
 				// to publish here would block a workflow the runtime is happy with.
-				// The real case is the LangChain Code node, which maps over its
-				// `Inputs` collection — empty by default.
 				const result = await service.validateRequiredInputsConnected(
 					[node('Trigger', 'trigger'), node('Parser', 'brokenParser'), node('Agent', 'agent')],
 					{

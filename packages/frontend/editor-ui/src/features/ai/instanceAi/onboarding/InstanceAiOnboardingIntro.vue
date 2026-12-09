@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import {
 	N8nButton,
-	N8nHeading,
 	N8nIcon,
-	N8nPreviewBadge,
 	N8nSettingsRow,
 	N8nSettingsRowConfigure,
 	N8nSettingsRowGroup,
@@ -15,6 +13,8 @@ defineProps<{
 	incomplete: boolean;
 	connectModelOnly: boolean;
 	returnVisit: boolean;
+	/** An env var keeps the n8n Assistant on, so it can't be turned off here. */
+	turnOffLocked?: boolean;
 	modelValue: string;
 	sandboxValue: string;
 	searchValue: string;
@@ -36,11 +36,10 @@ const i18n = useI18n();
 		:data-test-id="incomplete ? 'assistant-setup-incomplete' : 'assistant-setup-intro'"
 	>
 		<div :class="[$style.content, incomplete && $style.wide]">
-			<N8nIcon icon="sparkles" :size="32" :class="$style.heroIcon" />
-			<N8nHeading tag="h1" size="2xlarge" bold :class="$style.title">
+			<N8nIcon icon="n8n-assistant" :size="32" :class="$style.heroIcon" />
+			<N8nText tag="h1" step="2xl" bold :class="$style.title">
 				{{ i18n.baseText('instanceAi.onboarding.title') }}
-			</N8nHeading>
-			<N8nPreviewBadge v-if="!incomplete" :class="$style.preview" size="medium" />
+			</N8nText>
 
 			<N8nText v-if="incomplete" tag="p" color="text-base" size="large" :class="$style.lede">
 				{{ i18n.baseText('instanceAi.onboarding.incomplete.lede') }}
@@ -48,15 +47,15 @@ const i18n = useI18n();
 
 			<div v-if="!incomplete" :class="$style.benefits">
 				<div :class="$style.benefit">
-					<N8nIcon icon="workflow" size="small" />
+					<N8nIcon icon="workflow" size="large" />
 					<N8nText size="large">{{ i18n.baseText('instanceAi.onboarding.benefit.build') }}</N8nText>
 				</div>
 				<div :class="$style.benefit">
-					<N8nIcon icon="flask-conical" size="small" />
+					<N8nIcon icon="flask-conical" size="large" />
 					<N8nText size="large">{{ i18n.baseText('instanceAi.onboarding.benefit.debug') }}</N8nText>
 				</div>
 				<div :class="$style.benefit">
-					<N8nIcon icon="circle-help" size="small" />
+					<N8nIcon icon="circle-help" size="large" />
 					<N8nText size="large">{{ i18n.baseText('instanceAi.onboarding.benefit.help') }}</N8nText>
 				</div>
 			</div>
@@ -120,7 +119,7 @@ const i18n = useI18n();
 				/>
 			</div>
 
-			<div v-if="returnVisit" :class="$style.turnOff">
+			<div v-if="returnVisit && !turnOffLocked" :class="$style.turnOff">
 				<N8nButton
 					variant="ghost"
 					size="small"
@@ -168,10 +167,6 @@ const i18n = useI18n();
 
 .title {
 	margin: var(--spacing--sm) 0 0;
-}
-
-.preview {
-	margin-top: var(--spacing--xs);
 }
 
 .lede {

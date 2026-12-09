@@ -6,17 +6,21 @@ import { Container } from '@n8n/di';
 import * as BullModule from 'bull';
 import { ENCODED_BUFFER_KEY, InstanceSettings } from 'n8n-core';
 import type { ErrorReporter } from 'n8n-core';
-import { OperationalError, UnexpectedError } from 'n8n-workflow';
+import { createEmptyRunExecutionData } from 'n8n-workflow';
+import { OperationalError, UnexpectedError } from '@n8n/errors';
 import type { MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import type { ActiveExecutions } from '@/active-executions';
+import { JobReturnedToQueueError } from '@/errors/job-returned-to-queue.error';
 import { ExecutionCrashService } from '@/executions/execution-crash.service';
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
 
 import { JOB_TYPE_NAME } from '../constants';
+import type { InProcessRunLeases } from '../in-process-run-leases';
 import { JobOutcomeTracker } from '../job-outcome-tracker';
 import type { JobProcessor } from '../job-processor';
+import { registerMcpServiceResponseHandler } from '../mcp-service-response-handler';
 import { ScalingService } from '../scaling.service';
 import type { Job, JobData, JobId, JobQueue } from '../scaling.types';
 import type { WebhookResponseRelay } from '../webhook-response-relay';
@@ -106,6 +110,7 @@ describe('ScalingService', () => {
 	const executionCrashService = mockInstance(ExecutionCrashService);
 	const jobOutcomeTracker = mock<JobOutcomeTracker>();
 	const webhookResponseRelay = mock<WebhookResponseRelay>();
+	const inProcessRunLeases = mock<InProcessRunLeases>();
 
 	let scalingService: ScalingService;
 
@@ -127,6 +132,22 @@ describe('ScalingService', () => {
 
 	const defaultBullArgs = expectedBullArgs('jobs');
 
+	const startWorker = async () => {
+		Object.assign(instanceSettings, { instanceType: 'worker' });
+		await scalingService.setupQueue();
+		scalingService.setupWorker(5);
+		return queue.process.mock.calls[0][2] as unknown as (job: Job) => Promise<void>;
+	};
+
+	const lateJob = ({ attemptsMade = 0 }: { attemptsMade?: number } = {}) =>
+		mock<Job>({
+			id: '1',
+			attemptsMade,
+			opts: {},
+			queue: mock<Job['queue']>({ client: mock<Job['queue']['client']>() }),
+			data: { executionId: '123', loadStaticData: false },
+		});
+
 	beforeEach(() => {
 		vi.clearAllMocks();
 		// @ts-expect-error readonly property
@@ -134,7 +155,10 @@ describe('ScalingService', () => {
 		instanceSettings.markAsLeader();
 		activeExecutions.getRunningExecutionIds.mockReturnValue([]);
 		activeExecutions.cancelRunningExecutions.mockResolvedValue([]);
+		inProcessRunLeases.findLeased.mockResolvedValue(new Set());
 		jobProcessor.getRunningJobsSummary.mockReturnValue([]);
+		jobProcessor.getJobsInPreflight.mockReturnValue([]);
+		queue.whenCurrentJobsFinished.mockResolvedValue(undefined);
 		globalConfig.generic.gracefulShutdownTimeout = 30;
 
 		scalingService = new ScalingService(
@@ -150,6 +174,7 @@ describe('ScalingService', () => {
 			webhookResponseRelay,
 			executionCrashService,
 			jobOutcomeTracker,
+			inProcessRunLeases,
 		);
 
 		getRunningJobsCountSpy = vi.spyOn(scalingService, 'getRunningJobsCount');
@@ -336,6 +361,54 @@ describe('ScalingService', () => {
 			);
 			expect(errorReporter.error).toHaveBeenCalledWith(originalError, { executionId: '123' });
 		});
+
+		describe('when a job reaches the worker after it began to stop', () => {
+			it('should warn and return the job to the queue without running it', async () => {
+				const processFn = await startWorker();
+				jobProcessor.getTrackedJobIds.mockReturnValue([]);
+				const eventService = scalingService['eventService'];
+
+				await scalingService.stop();
+
+				const job = lateJob();
+				await expect(processFn(job)).rejects.toBeInstanceOf(JobReturnedToQueueError);
+
+				expect(scopedLogger.warn).toHaveBeenCalledTimes(1);
+				expect(scopedLogger.warn).toHaveBeenCalledWith(
+					expect.stringContaining('123'),
+					expect.objectContaining({ executionId: '123', jobId: '1' }),
+				);
+				expect(jobProcessor.processJob).not.toHaveBeenCalled();
+				expect(eventService.emit).not.toHaveBeenCalledWith('job-dequeued', expect.anything());
+			});
+
+			it('should return the job to the queue without reporting a failure', async () => {
+				const processFn = await startWorker();
+				jobProcessor.getTrackedJobIds.mockReturnValue([]);
+
+				await scalingService.stop();
+
+				const job = lateJob({ attemptsMade: 1 });
+				await processFn(job).catch(() => {});
+
+				expect(job.progress).not.toHaveBeenCalled();
+				expect(errorReporter.error).not.toHaveBeenCalled();
+			});
+		});
+
+		it('should process a job that reaches the worker before shutdown without warning', async () => {
+			// @ts-expect-error readonly property
+			instanceSettings.instanceType = 'worker';
+			await scalingService.setupQueue();
+			scalingService.setupWorker(5);
+			const processFn = queue.process.mock.calls[0][2] as unknown as (job: Job) => Promise<void>;
+
+			const job = mock<Job>({ id: '1', data: { executionId: '123', loadStaticData: false } });
+			await processFn(job);
+
+			expect(scopedLogger.warn).not.toHaveBeenCalled();
+			expect(jobProcessor.processJob).toHaveBeenCalledWith(job);
+		});
 	});
 
 	describe('stop', () => {
@@ -373,7 +446,7 @@ describe('ScalingService', () => {
 				// @ts-expect-error readonly property
 				instanceSettings.instanceType = 'worker';
 				await scalingService.setupQueue();
-				jobProcessor.getRunningJobIds.mockReturnValue([]);
+				jobProcessor.getTrackedJobIds.mockReturnValue([]);
 
 				await scalingService.stop();
 
@@ -382,12 +455,40 @@ describe('ScalingService', () => {
 				expect(stopQueueRecoverySpy).not.toHaveBeenCalled();
 			});
 
+			afterEach(() => {
+				globalConfig.queue.suspendExecutionsOnShutdown = false;
+			});
+
+			it('should suspend running jobs when suspension is enabled', async () => {
+				// @ts-expect-error readonly property
+				instanceSettings.instanceType = 'worker';
+				await scalingService.setupQueue();
+				globalConfig.queue.suspendExecutionsOnShutdown = true;
+				jobProcessor.getTrackedJobIds.mockReturnValue([]);
+
+				await scalingService.stop();
+
+				expect(jobProcessor.suspendRunningJobs).toHaveBeenCalledTimes(1);
+			});
+
+			it('should not suspend running jobs when suspension is disabled', async () => {
+				// @ts-expect-error readonly property
+				instanceSettings.instanceType = 'worker';
+				await scalingService.setupQueue();
+				globalConfig.queue.suspendExecutionsOnShutdown = false;
+				jobProcessor.getTrackedJobIds.mockReturnValue([]);
+
+				await scalingService.stop();
+
+				expect(jobProcessor.suspendRunningJobs).not.toHaveBeenCalled();
+			});
+
 			it('should log the execution IDs it is waiting for while draining', async () => {
 				vi.useFakeTimers();
 				// @ts-expect-error readonly property
 				instanceSettings.instanceType = 'worker';
 				await scalingService.setupQueue();
-				jobProcessor.getRunningJobIds.mockReturnValueOnce(['1']).mockReturnValue([]);
+				jobProcessor.getTrackedJobIds.mockReturnValueOnce(['1']).mockReturnValue([]);
 				jobProcessor.getRunningJobsSummary.mockReturnValue([mock({ executionId: 'exec-1' })]);
 
 				const stopped = scalingService.stop();
@@ -400,12 +501,30 @@ describe('ScalingService', () => {
 				);
 			});
 
+			it('should log the execution IDs of jobs still in preflight while draining', async () => {
+				vi.useFakeTimers();
+				// @ts-expect-error readonly property
+				instanceSettings.instanceType = 'worker';
+				await scalingService.setupQueue();
+				jobProcessor.getTrackedJobIds.mockReturnValueOnce(['1']).mockReturnValue([]);
+				jobProcessor.getJobsInPreflight.mockReturnValue([{ jobId: '1', executionId: 'exec-1' }]);
+
+				const stopped = scalingService.stop();
+				await vi.advanceTimersByTimeAsync(500);
+				await stopped;
+
+				expect(scopedLogger.info).toHaveBeenCalledWith(
+					'Waiting for 1 executions to start... (execution IDs: exec-1)',
+					{ executionIds: ['exec-1'] },
+				);
+			});
+
 			it('should keep waiting for an in-process execution that has no queue job', async () => {
 				vi.useFakeTimers();
 				// @ts-expect-error readonly property
 				instanceSettings.instanceType = 'worker';
 				await scalingService.setupQueue();
-				jobProcessor.getRunningJobIds.mockReturnValue([]);
+				jobProcessor.getTrackedJobIds.mockReturnValue([]);
 
 				let inProcessExecutionIds = ['exec-1'];
 				activeExecutions.getRunningExecutionIds.mockImplementation(() => inProcessExecutionIds);
@@ -436,7 +555,7 @@ describe('ScalingService', () => {
 				// The budget is 80% of the shutdown window, so 4s of the 5s here.
 				globalConfig.generic.gracefulShutdownTimeout = 5;
 				await scalingService.setupQueue();
-				jobProcessor.getRunningJobIds.mockReturnValue([]);
+				jobProcessor.getTrackedJobIds.mockReturnValue([]);
 				activeExecutions.getRunningExecutionIds.mockReturnValue(['exec-1']);
 				activeExecutions.cancelRunningExecutions.mockResolvedValue(['exec-1']);
 
@@ -468,7 +587,7 @@ describe('ScalingService', () => {
 				instanceSettings.instanceType = 'worker';
 				globalConfig.generic.gracefulShutdownTimeout = 5;
 				await scalingService.setupQueue();
-				jobProcessor.getRunningJobIds.mockReturnValue([]);
+				jobProcessor.getTrackedJobIds.mockReturnValue([]);
 				activeExecutions.getRunningExecutionIds.mockReturnValue(['exec-1']);
 
 				let finishCancellation: (executionIds: string[]) => void = () => {};
@@ -500,7 +619,7 @@ describe('ScalingService', () => {
 				instanceSettings.instanceType = 'worker';
 				globalConfig.generic.gracefulShutdownTimeout = 1;
 				await scalingService.setupQueue();
-				jobProcessor.getRunningJobIds.mockReturnValue([]);
+				jobProcessor.getTrackedJobIds.mockReturnValue([]);
 
 				let inProcessExecutionIds = ['exec-1'];
 				activeExecutions.getRunningExecutionIds.mockImplementation(() => inProcessExecutionIds);
@@ -535,7 +654,7 @@ describe('ScalingService', () => {
 					await scalingService.setupQueue();
 
 					let runningJobIds = ['1'];
-					jobProcessor.getRunningJobIds.mockImplementation(() => runningJobIds);
+					jobProcessor.getTrackedJobIds.mockImplementation(() => runningJobIds);
 					activeExecutions.getRunningExecutionIds.mockReturnValue(inProcessExecutionIds);
 					activeExecutions.cancelRunningExecutions.mockResolvedValue(inProcessExecutionIds);
 
@@ -567,7 +686,7 @@ describe('ScalingService', () => {
 				// The budget is 800ms, which the force-exit timer at 1s must not beat.
 				globalConfig.generic.gracefulShutdownTimeout = 1;
 				await scalingService.setupQueue();
-				jobProcessor.getRunningJobIds.mockReturnValue([]);
+				jobProcessor.getTrackedJobIds.mockReturnValue([]);
 				activeExecutions.getRunningExecutionIds.mockReturnValue(['exec-1']);
 				activeExecutions.cancelRunningExecutions.mockResolvedValue(['exec-1']);
 
@@ -588,7 +707,7 @@ describe('ScalingService', () => {
 				instanceSettings.instanceType = 'worker';
 				globalConfig.generic.gracefulShutdownTimeout = 0;
 				await scalingService.setupQueue();
-				jobProcessor.getRunningJobIds.mockReturnValue([]);
+				jobProcessor.getTrackedJobIds.mockReturnValue([]);
 				activeExecutions.getRunningExecutionIds.mockReturnValue(['exec-1']);
 
 				let hasStopped = false;
@@ -600,6 +719,118 @@ describe('ScalingService', () => {
 				expect(hasStopped).toBe(true);
 				expect(activeExecutions.cancelRunningExecutions).not.toHaveBeenCalled();
 				expect(scopedLogger.warn).not.toHaveBeenCalled();
+			});
+
+			it('should not finish stopping until the current jobs of the queue have finished', async () => {
+				vi.useFakeTimers();
+				await startWorker();
+				jobProcessor.getTrackedJobIds.mockReturnValue([]);
+
+				let finishCurrentJobs: () => void = () => {};
+				queue.whenCurrentJobsFinished.mockReturnValue(
+					new Promise<void>((resolve) => (finishCurrentJobs = resolve)),
+				);
+
+				let hasStopped = false;
+				const stopped = scalingService.stop().then(() => (hasStopped = true));
+
+				await vi.advanceTimersByTimeAsync(1_000);
+
+				expect(hasStopped).toBe(false);
+
+				finishCurrentJobs();
+				await vi.advanceTimersByTimeAsync(0);
+
+				expect(hasStopped).toBe(true);
+				await stopped;
+			});
+
+			it('should finish stopping after 5s when the current jobs of the queue never finish', async () => {
+				vi.useFakeTimers();
+				await startWorker();
+				jobProcessor.getTrackedJobIds.mockReturnValue([]);
+				queue.whenCurrentJobsFinished.mockReturnValue(new Promise<void>(() => {}));
+
+				let hasStopped = false;
+				const stopped = scalingService.stop().then(() => (hasStopped = true));
+
+				await vi.advanceTimersByTimeAsync(4_999);
+
+				expect(hasStopped).toBe(false);
+
+				await vi.advanceTimersByTimeAsync(1);
+
+				expect(hasStopped).toBe(true);
+				await stopped;
+			});
+
+			it.each([
+				{
+					shutdownTimeout: 2,
+					drainMs: 0,
+					expectedStopMs: 1_000,
+					case: 'the shutdown window is short',
+				},
+				{
+					shutdownTimeout: 6,
+					drainMs: 3_000,
+					expectedStopMs: 4_500,
+					case: 'the drain used part of the shutdown window',
+				},
+				{
+					shutdownTimeout: 8,
+					drainMs: 0,
+					expectedStopMs: 4_000,
+					case: 'the shutdown window is long',
+				},
+			])(
+				'should finish stopping halfway through what is left of the shutdown window when $case',
+				async ({ shutdownTimeout, drainMs, expectedStopMs }) => {
+					vi.useFakeTimers();
+					globalConfig.generic.gracefulShutdownTimeout = shutdownTimeout;
+					await startWorker();
+					const drainStart = Date.now();
+					jobProcessor.getTrackedJobIds.mockImplementation(() =>
+						Date.now() - drainStart < drainMs ? ['1'] : [],
+					);
+					queue.whenCurrentJobsFinished.mockReturnValue(new Promise<void>(() => {}));
+
+					let hasStopped = false;
+					const stopped = scalingService.stop().then(() => (hasStopped = true));
+
+					await vi.advanceTimersByTimeAsync(expectedStopMs - 1);
+
+					expect(hasStopped).toBe(false);
+
+					await vi.advanceTimersByTimeAsync(1);
+
+					expect(hasStopped).toBe(true);
+					await stopped;
+				},
+			);
+
+			it('should finish stopping and cancel the in-process executions when waiting for the current jobs of the queue fails', async () => {
+				vi.useFakeTimers();
+				globalConfig.generic.gracefulShutdownTimeout = 5;
+				await startWorker();
+				jobProcessor.getTrackedJobIds.mockReturnValue([]);
+				activeExecutions.getRunningExecutionIds.mockReturnValue(['exec-1']);
+				activeExecutions.cancelRunningExecutions.mockResolvedValue(['exec-1']);
+				queue.whenCurrentJobsFinished.mockRejectedValue(new Error('Connection is closed.'));
+
+				const outcome = scalingService.stop().then(
+					() => 'resolved',
+					() => 'rejected',
+				);
+
+				await vi.advanceTimersByTimeAsync(5_000);
+
+				expect(await outcome).toBe('resolved');
+				expect(activeExecutions.cancelRunningExecutions).toHaveBeenCalled();
+				expect(scopedLogger.warn).toHaveBeenCalledWith(
+					'Cancelled 1 in-process executions that could not finish before shutdown (execution IDs: exec-1)',
+					{ executionIds: ['exec-1'] },
+				);
 			});
 
 			it.each([
@@ -618,7 +849,7 @@ describe('ScalingService', () => {
 					instanceSettings.instanceType = 'worker';
 					globalConfig.generic.gracefulShutdownTimeout = shutdownTimeout;
 					await scalingService.setupQueue();
-					jobProcessor.getRunningJobIds.mockReturnValue([]);
+					jobProcessor.getTrackedJobIds.mockReturnValue([]);
 					activeExecutions.getRunningExecutionIds.mockReturnValue(['exec-1']);
 					activeExecutions.cancelRunningExecutions.mockResolvedValue(['exec-1']);
 
@@ -629,6 +860,29 @@ describe('ScalingService', () => {
 					expect(activeExecutions.cancelRunningExecutions).toHaveBeenCalledWith(expectedDeadlineMs);
 				},
 			);
+
+			it('should count the time spent pausing the queues against the shutdown window', async () => {
+				vi.useFakeTimers();
+				// @ts-expect-error readonly property
+				instanceSettings.instanceType = 'worker';
+				globalConfig.generic.gracefulShutdownTimeout = 4;
+				await scalingService.setupQueue();
+				jobProcessor.getTrackedJobIds.mockReturnValue([]);
+				queue.pause.mockReturnValue(new Promise((resolve) => setTimeout(resolve, 1_000)));
+				queue.whenCurrentJobsFinished.mockReturnValue(new Promise<void>(() => {}));
+
+				let hasStopped = false;
+				const stopped = scalingService.stop().then(() => (hasStopped = true));
+
+				await vi.advanceTimersByTimeAsync(2_499);
+
+				expect(hasStopped).toBe(false);
+
+				await vi.advanceTimersByTimeAsync(1);
+
+				expect(hasStopped).toBe(true);
+				await stopped;
+			});
 		});
 	});
 
@@ -768,6 +1022,7 @@ describe('ScalingService', () => {
 				webhookResponseRelay,
 				executionCrashService,
 				jobOutcomeTracker,
+				inProcessRunLeases,
 			);
 
 			await scalingService.setupQueue();
@@ -808,6 +1063,7 @@ describe('ScalingService', () => {
 				webhookResponseRelay,
 				executionCrashService,
 				jobOutcomeTracker,
+				inProcessRunLeases,
 			);
 
 			await scalingService.setupQueue();
@@ -843,6 +1099,7 @@ describe('ScalingService', () => {
 				webhookResponseRelay,
 				executionCrashService,
 				jobOutcomeTracker,
+				inProcessRunLeases,
 			);
 
 			await scalingService.setupQueue();
@@ -865,13 +1122,14 @@ describe('ScalingService', () => {
 				statusCode: 500,
 			});
 		});
-		describe('job outcome wiring', () => {
+		describe.each(['main', 'worker'] as const)('job outcome wiring on %s', (instanceType) => {
 			const getHandler = (event: string) =>
 				queue.on.mock.calls.find(([name]) => (name as string) === event)?.[1] as (
 					...args: unknown[]
 				) => void;
 
 			beforeEach(async () => {
+				Object.assign(instanceSettings, { instanceType });
 				await scalingService.setupQueue();
 			});
 
@@ -891,6 +1149,8 @@ describe('ScalingService', () => {
 				});
 
 				expect(jobOutcomeTracker.recordFinished).toHaveBeenCalledWith(
+					'jobs',
+					'job-789',
 					'exec-123',
 					expect.objectContaining({
 						status: 'waiting',
@@ -902,6 +1162,73 @@ describe('ScalingService', () => {
 				);
 			});
 
+			// `true` comes from an older worker during a rolling deploy.
+			it.each(['policy', true] as const)(
+				'should keep the failedBeforeStart marker %s of a v2 job-finished result',
+				(marker) => {
+					getHandler('global:progress')('job-789', {
+						kind: 'job-finished',
+						version: 2,
+						executionId: 'exec-123',
+						workerId: 'worker-456',
+						success: false,
+						status: 'error',
+						startedAt: '2026-07-25T11:59:00.000Z',
+						stoppedAt: '2026-07-25T11:59:30.000Z',
+						failedBeforeStart: marker,
+					});
+
+					expect(jobOutcomeTracker.recordFinished).toHaveBeenCalledWith(
+						'jobs',
+						'job-789',
+						'exec-123',
+						expect.objectContaining({ failedBeforeStart: marker }),
+					);
+				},
+			);
+
+			it('should keep the recorded trigger of a v2 job-finished result', () => {
+				getHandler('global:progress')('job-789', {
+					kind: 'job-finished',
+					version: 2,
+					executionId: 'exec-123',
+					workerId: 'worker-456',
+					success: true,
+					status: 'success',
+					startedAt: '2026-07-25T11:59:00.000Z',
+					stoppedAt: '2026-07-25T11:59:30.000Z',
+					triggerNodeType: 'n8n-nodes-base.webhook',
+				});
+
+				expect(jobOutcomeTracker.recordFinished).toHaveBeenCalledWith(
+					'jobs',
+					'job-789',
+					'exec-123',
+					expect.objectContaining({ triggerNodeType: 'n8n-nodes-base.webhook' }),
+				);
+			});
+
+			it('should record the node time saved minutes of a v2 job-finished result', () => {
+				getHandler('global:progress')('job-789', {
+					kind: 'job-finished',
+					version: 2,
+					executionId: 'exec-123',
+					workerId: 'worker-456',
+					success: true,
+					status: 'success',
+					startedAt: '2026-07-25T11:59:00.000Z',
+					stoppedAt: '2026-07-25T11:59:30.000Z',
+					nodeTimeSavedMinutes: 60,
+				});
+
+				expect(jobOutcomeTracker.recordFinished).toHaveBeenCalledWith(
+					'jobs',
+					'job-789',
+					'exec-123',
+					expect.objectContaining({ nodeTimeSavedMinutes: 60 }),
+				);
+			});
+
 			it('should record a v1 job-finished message without a result', () => {
 				getHandler('global:progress')('job-789', {
 					kind: 'job-finished',
@@ -910,7 +1237,12 @@ describe('ScalingService', () => {
 					success: true,
 				});
 
-				expect(jobOutcomeTracker.recordFinished).toHaveBeenCalledWith('exec-123', undefined);
+				expect(jobOutcomeTracker.recordFinished).toHaveBeenCalledWith(
+					'jobs',
+					'job-789',
+					'exec-123',
+					undefined,
+				);
 			});
 
 			it('should record a job-failed report as a handled error', () => {
@@ -923,10 +1255,12 @@ describe('ScalingService', () => {
 				});
 
 				expect(jobOutcomeTracker.recordFailed).toHaveBeenCalledWith(
+					'jobs',
+					'job-789',
 					'exec-123',
 					expect.any(OperationalError),
 				);
-				expect(jobOutcomeTracker.recordFailed.mock.calls[0][1].message).toBe('boom');
+				expect(jobOutcomeTracker.recordFailed.mock.calls[0][3].message).toBe('boom');
 			});
 
 			it('should settle the wait for a job Bull reports as failed, by queue and job ID', () => {
@@ -961,6 +1295,7 @@ describe('ScalingService', () => {
 					webhookResponseRelay,
 					executionCrashService,
 					realTracker,
+					inProcessRunLeases,
 				);
 				await service.setupQueue();
 				const onProgress = queue.on.mock.calls
@@ -983,7 +1318,84 @@ describe('ScalingService', () => {
 				});
 
 				await expect(wait).resolves.toBeUndefined();
-				expect(service.popJobResult('exec-1')).toBeUndefined();
+				expect(service.popJobResult(job)).toBeUndefined();
+			});
+
+			it.each([
+				{ isActive: true, expected: expect.objectContaining({ status: 'success' }) },
+				{ isActive: false, expected: undefined },
+			])(
+				'should keep a v2 result only for an execution active in this process (active: $isActive)',
+				async ({ isActive, expected }) => {
+					const localActiveExecutions = mock<ActiveExecutions>();
+					localActiveExecutions.has.mockReturnValue(isActive);
+					const realTracker = new JobOutcomeTracker(
+						mockLogger(),
+						localActiveExecutions,
+						mock(),
+						mock(),
+					);
+					const service = new ScalingService(
+						logger,
+						errorReporter,
+						localActiveExecutions,
+						jobProcessor,
+						globalConfig,
+						executionRepository,
+						executionPersistence,
+						instanceSettings,
+						mock(),
+						webhookResponseRelay,
+						executionCrashService,
+						realTracker,
+						inProcessRunLeases,
+					);
+					await service.setupQueue();
+					const onProgress = queue.on.mock.calls
+						.filter(([event]) => (event as string) === 'global:progress')
+						.at(-1)?.[1] as (jobId: JobId, msg: unknown) => void;
+
+					const job = mock<Job>({
+						id: 'job-1',
+						data: { executionId: 'exec-1' },
+						queue: { name: 'jobs' },
+					});
+					const wait = service.waitForJob(job);
+
+					onProgress('job-1', {
+						kind: 'job-finished',
+						version: 2,
+						executionId: 'exec-1',
+						workerId: 'worker-1',
+						success: true,
+						status: 'success',
+						startedAt: '2026-07-25T11:59:00.000Z',
+						stoppedAt: '2026-07-25T11:59:30.000Z',
+					});
+
+					await expect(wait).resolves.toBeUndefined();
+					expect(service.popJobResult(job)).toEqual(expected);
+				},
+			);
+		});
+
+		describe('on worker', () => {
+			beforeEach(async () => {
+				Object.assign(instanceSettings, { instanceType: 'worker' });
+				await scalingService.setupQueue();
+			});
+
+			it('should stop the job on abort-job, without recording an outcome', () => {
+				const onProgress = queue.on.mock.calls.find(
+					([event]) => (event as string) === 'global:progress',
+				)?.[1] as (jobId: JobId, msg: unknown) => void;
+
+				onProgress('job-1', { kind: 'abort-job' });
+
+				expect(jobProcessor.stopJob).toHaveBeenCalledWith('job-1');
+				expect(jobOutcomeTracker.recordFinished).not.toHaveBeenCalled();
+				expect(jobOutcomeTracker.recordFailed).not.toHaveBeenCalled();
+				expect(jobOutcomeTracker.settleByJobKey).not.toHaveBeenCalled();
 			});
 		});
 	});
@@ -1006,11 +1418,12 @@ describe('ScalingService', () => {
 				webhookResponseRelay,
 				executionCrashService,
 				outcomeTracker,
+				inProcessRunLeases,
 			);
 			await scalingService.setupQueue();
 			queue.eventNames.mockReturnValue(['global:progress', 'global:completed']);
 			queue.listenerCount.mockImplementation((event) => (event === 'global:completed' ? 2 : 1));
-			jobProcessor.getRunningJobIds.mockReturnValue(['job-1']);
+			jobProcessor.getTrackedJobIds.mockReturnValue(['job-1']);
 
 			const messageHandler = queue.on.mock.calls.find(
 				([event]) => (event as string) === 'global:progress',
@@ -1032,7 +1445,7 @@ describe('ScalingService', () => {
 				runningJobs: 1,
 			});
 
-			scalingService.popJobResult('exec-123');
+			scalingService.popJobResult(mock<Job>({ id: 'job-789', queue: { name: 'jobs' } }));
 
 			expect(scalingService.getDiagnosticCounts().jobResults).toBe(0);
 		});
@@ -1068,6 +1481,92 @@ describe('ScalingService', () => {
 
 			expect(executionCrashService.markAsCrashed).not.toHaveBeenCalled();
 		});
+
+		it('should not mark an execution with an in-process lease as crashed', async () => {
+			await scalingService.setupQueue();
+			executionRepository.getInProgressExecutionIds.mockResolvedValue(['123', '456', '789']);
+			queue.getJobs.mockResolvedValue([mock<Job>({ data: { executionId: '456' } })]);
+			// A main keeps '123' in its own process, so it has a lease and no job.
+			inProcessRunLeases.findLeased.mockResolvedValue(new Set(['123']));
+
+			await scalingService.recoverFromQueue();
+
+			expect(inProcessRunLeases.findLeased).toHaveBeenCalledWith(['123', '789']);
+			expect(executionCrashService.markAsCrashed).toHaveBeenCalledWith(['789'], 'queue-recovery');
+		});
+
+		it('should not look up leases when every execution is in the queue', async () => {
+			await scalingService.setupQueue();
+			executionRepository.getInProgressExecutionIds.mockResolvedValue(['123']);
+			queue.getJobs.mockResolvedValue([mock<Job>({ data: { executionId: '123' } })]);
+
+			await scalingService.recoverFromQueue();
+
+			expect(inProcessRunLeases.findLeased).not.toHaveBeenCalled();
+		});
+
+		it('should not mark anything as crashed when the lease lookup fails', async () => {
+			await scalingService.setupQueue();
+			executionRepository.getInProgressExecutionIds.mockResolvedValue(['123']);
+			queue.getJobs.mockResolvedValue([]);
+			inProcessRunLeases.findLeased.mockRejectedValue(new Error('Redis down'));
+
+			await expect(scalingService.recoverFromQueue()).rejects.toThrow('Redis down');
+
+			expect(executionCrashService.markAsCrashed).not.toHaveBeenCalled();
+		});
+
+		it('should not mark sub-executions of a live job as crashed', async () => {
+			await scalingService.setupQueue();
+			executionRepository.getInProgressExecutionIds.mockResolvedValue(['123', '456', '789']);
+			queue.getJobs.mockResolvedValue([
+				mock<Job>({ data: { executionId: '123', subExecutionIds: ['456'] } }),
+			]);
+
+			await scalingService.recoverFromQueue();
+
+			expect(executionCrashService.markAsCrashed).toHaveBeenCalledWith(['789'], 'queue-recovery');
+		});
+
+		describe('when live runs fill a whole batch', () => {
+			// Batch size is 100. Newest first, like the query.
+			const liveIds = Array.from({ length: 100 }, (_, i) => String(1100 - i));
+
+			beforeEach(async () => {
+				await scalingService.setupQueue();
+				queue.getJobs.mockResolvedValue([]);
+				executionRepository.getInProgressExecutionIds.mockReset().mockResolvedValue([]);
+			});
+
+			it('should read older pages to find a dangling execution', async () => {
+				executionRepository.getInProgressExecutionIds
+					.mockResolvedValueOnce(liveIds)
+					.mockResolvedValueOnce(['7']);
+				// Every run of the first batch is in process on some main.
+				inProcessRunLeases.findLeased.mockImplementation(
+					async (ids) => new Set(ids.filter((id) => id !== '7')),
+				);
+
+				await scalingService.recoverFromQueue();
+
+				expect(executionRepository.getInProgressExecutionIds).toHaveBeenNthCalledWith(
+					2,
+					100,
+					'1001',
+				);
+				expect(executionCrashService.markAsCrashed).toHaveBeenCalledWith(['7'], 'queue-recovery');
+			});
+
+			it('should not read more pages once the batch is full of dangling executions', async () => {
+				executionRepository.getInProgressExecutionIds.mockResolvedValueOnce(liveIds);
+				inProcessRunLeases.findLeased.mockResolvedValue(new Set());
+
+				await scalingService.recoverFromQueue();
+
+				expect(executionRepository.getInProgressExecutionIds).toHaveBeenCalledOnce();
+				expect(executionCrashService.markAsCrashed).toHaveBeenCalledWith(liveIds, 'queue-recovery');
+			});
+		});
 	});
 
 	describe('MCP response handling', () => {
@@ -1093,6 +1592,56 @@ describe('ScalingService', () => {
 			// Only the one with the pending response/session will handle it successfully
 			// The handler is async but we verify it doesn't throw synchronously
 			expect(() => messageHandler('job-999', mcpResponseMessage)).not.toThrow();
+			expect(executionPersistence.findSingleExecution).not.toHaveBeenCalled();
+		});
+
+		it('should forward service mcp-response to the registered handler', async () => {
+			await scalingService.setupQueue();
+			const handler = vi.fn();
+			registerMcpServiceResponseHandler(handler);
+
+			try {
+				const startedAt = new Date('2026-01-01T00:00:00.000Z');
+				const stoppedAt = new Date('2026-01-01T00:00:01.000Z');
+				const data = createEmptyRunExecutionData();
+				executionPersistence.findSingleExecution.mockResolvedValue({
+					finished: true,
+					mode: 'trigger',
+					startedAt,
+					stoppedAt,
+					status: 'success',
+					data,
+					storedAt: 'db',
+				} as never);
+
+				const messageHandler = queue.on.mock.calls.find(
+					([event]) => (event as string) === 'global:progress',
+				)?.[1] as (jobId: JobId, msg: unknown) => void;
+
+				messageHandler('job-999', {
+					kind: 'mcp-response',
+					executionId: 'exec-123',
+					mcpType: 'service',
+					sessionId: 'session-456',
+					messageId: 'msg-789',
+					response: { success: true },
+					workerId: 'worker-abc',
+				});
+
+				await vi.waitFor(() =>
+					expect(handler).toHaveBeenCalledWith('exec-123', {
+						finished: true,
+						mode: 'trigger',
+						startedAt,
+						stoppedAt,
+						status: 'success',
+						data,
+						storedAt: 'db',
+					}),
+				);
+			} finally {
+				registerMcpServiceResponseHandler(undefined);
+			}
 		});
 
 		it('should handle mcp-response for trigger type', async () => {
@@ -1138,6 +1687,7 @@ describe('ScalingService', () => {
 				mcpType: 'trigger',
 				sessionId: 'session-trigger',
 				messageId: 'msg-trigger',
+				toolName: 'test-tool',
 				response,
 				workerId: 'worker-xyz',
 			});
@@ -1152,6 +1702,7 @@ describe('ScalingService', () => {
 				'session-trigger',
 				'msg-trigger',
 				response,
+				'test-tool',
 			);
 		});
 
@@ -1246,6 +1797,7 @@ describe('ScalingService', () => {
 					'session-trigger',
 					'msg-trigger',
 					response,
+					undefined,
 				),
 			);
 			expect(webhookResponseRelay.restoreOffloadedBody).toHaveBeenCalledWith(response, {

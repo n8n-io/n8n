@@ -14,8 +14,6 @@
  * breaks dist consumption. The `no-raw-enum` rule (and the camelCase
  * naming-convention rule, since view identifiers are UPPER_CASE by convention)
  * are relaxed for this file in `eslint.config.mjs`.
- *
- * `editor-ui` re-exports this from `@/app/constants` for existing importers.
  */
 export enum VIEWS {
 	HOMEPAGE = 'Homepage',
@@ -46,6 +44,7 @@ export enum VIEWS {
 	LDAP_SETTINGS = 'LdapSettings',
 	PERSONAL_SETTINGS = 'PersonalSettings',
 	SECURITY_SETTINGS = 'SecuritySettings',
+	SECURITY_WORKFLOW_REVIEW_INSTANCE_SETTINGS = 'SecurityWorkflowReviewInstanceSettings',
 	API_SETTINGS = 'APISettings',
 	NOT_FOUND = 'NotFoundView',
 	COMMUNITY_NODES = 'CommunityNodes',
@@ -58,6 +57,7 @@ export enum VIEWS {
 	USAGE = 'Usage',
 	LOG_STREAMING_SETTINGS = 'LogStreamingSettingsView',
 	SSO_SETTINGS = 'SSoSettings',
+	AUTHENTICATION_SETTINGS = 'AuthenticationSettings',
 	ENCRYPTION_KEYS_SETTINGS = 'EncryptionKeysSettings',
 	EXTERNAL_SECRETS_SETTINGS = 'ExternalSecretsSettings',
 	SAML_ONBOARDING = 'SamlOnboarding',
@@ -84,6 +84,7 @@ export enum VIEWS {
 	FOLDERS = 'Folders',
 	PROJECTS_FOLDERS = 'ProjectsFolders',
 	INSIGHTS = 'Insights',
+	INSIGHTS_ASSISTANT = 'InsightsAssistant',
 	SHARED_WITH_ME = 'SharedWithMe',
 	SHARED_WORKFLOWS = 'SharedWorkflows',
 	SHARED_CREDENTIALS = 'SharedCredentials',
@@ -98,5 +99,8 @@ export enum VIEWS {
 	RESOLVERS = 'Resolvers',
 	SETTINGS_CONTEXT = 'SettingsContext',
 	SETTINGS_CONTEXT_PREFERENCES = 'SettingsContextPreferences',
+	SETTINGS_CONTEXT_SKILLS = 'SettingsContextSkills',
+	SETTINGS_CONTEXT_COLLECTIONS = 'SettingsContextCollections',
+	KNOWLEDGE_COLLECTION = 'KnowledgeCollection',
 	RESOURCE_CENTER = 'ResourceCenter',
 }

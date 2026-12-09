@@ -16,7 +16,8 @@ import type {
 } from 'n8n-workflow';
 import { useToast } from '@n8n/composables/useToast';
 import { useRouter } from 'vue-router';
-import { VIEWS, WORKFLOW_EXTRACTION_NAME_MODAL_KEY } from '@/app/constants';
+import { WORKFLOW_EXTRACTION_NAME_MODAL_KEY } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useHistoryStore } from '@/app/stores/history.store';
 import { UpdateNodeGroupCommand } from '@/app/models/history';
 import { deleteGroupWithHistory } from '@/features/workflows/canvas/nodeGroups.utils';
@@ -250,14 +251,12 @@ export function useWorkflowExtraction() {
 					{
 						parameters: {
 							assignments: {
-								assignments: [
-									...selectionChildrenVariables.entries().map((x) => ({
-										id: uuidv4(),
-										name: x[0],
-										value: `={{ ${x[1]} }}`,
-										type: 'string',
-									})),
-								],
+								assignments: [...selectionChildrenVariables.entries()].map((x) => ({
+									id: uuidv4(),
+									name: x[0],
+									value: `={{ ${x[1]} }}`,
+									type: 'string',
+								})),
 							},
 							options: {},
 						},
@@ -276,7 +275,7 @@ export function useWorkflowExtraction() {
 					}
 				: {
 						workflowInputs: {
-							values: [...selectionVariables.keys().map((k) => ({ name: k, type: 'any' }))],
+							values: [...selectionVariables.keys()].map((k) => ({ name: k, type: 'any' })),
 						},
 					};
 
@@ -426,10 +425,7 @@ export function useWorkflowExtraction() {
 		uiStore.resetLastInteractedWith();
 
 		const executeWorkflowNode = (
-			await canvasOperations.addNodes([executeWorkflowNodeData], {
-				...CANVAS_HISTORY_OPTIONS,
-				forcePosition: true,
-			})
+			await canvasOperations.addNodes([executeWorkflowNodeData], CANVAS_HISTORY_OPTIONS)
 		)[0];
 
 		addReplacementNodeToCanvasGroup(
@@ -513,6 +509,17 @@ export function useWorkflowExtraction() {
 
 	function tryExtractNodesIntoSubworkflow(nodeIds: string[]): boolean {
 		const expandedNodeIds = expandSelectionWithSubNodes(nodeIds);
+		const deprecatedNodes = workflowDocumentStore.value
+			.getNodesByIds(expandedNodeIds)
+			.filter(nodeTypesStore.isNodeDeprecated);
+		if (deprecatedNodes.length > 0) {
+			showError(
+				i18n.baseText('workflowExtraction.error.deprecatedSelected', {
+					interpolate: { nodes: deprecatedNodes.map(({ name }) => `'${name}'`).join(', ') },
+				}),
+			);
+			return false;
+		}
 		const result = isSelectionExtractable(expandedNodeIds);
 
 		if (!result.valid) {

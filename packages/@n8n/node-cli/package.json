@@ -1,6 +1,6 @@
 {
   "name": "@n8n/node-cli",
-  "version": "0.51.0",
+  "version": "1.6.0",
   "description": "Official CLI for developing community nodes for n8n",
   "bin": {
     "n8n-node": "bin/n8n-node.mjs"
@@ -50,6 +50,7 @@
     "@eslint/js": "^9.29.0",
     "@n8n/eslint-plugin-community-nodes": "workspace:*",
     "@n8n/ai-node-sdk": "workspace:*",
+    "@n8n/utils": "workspace:*",
     "@oclif/core": "^4.5.2",
     "change-case": "catalog:",
     "eslint": "catalog:",
@@ -57,7 +58,7 @@
     "eslint-plugin-import-x": "^4.15.2",
     "eslint-plugin-n8n-nodes-base": "catalog:",
     "fast-glob": "catalog:",
-    "handlebars": "4.7.9",
+    "handlebars": "4.7.10",
     "picocolors": "catalog:",
     "prettier": "catalog:",
     "rimraf": "catalog:",
@@ -65,6 +66,7 @@
     "typescript-eslint": "catalog:"
   },
   "devDependencies": {
+    "@n8n/eslint-config": "workspace:*",
     "@n8n/oxlint-config": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",

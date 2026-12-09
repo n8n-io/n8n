@@ -3,7 +3,6 @@ import { Container } from '@n8n/di';
 import {
 	createEmptyRunExecutionData,
 	createRunExecutionData,
-	UnexpectedError,
 	type IExecutionContext,
 	type IN8NOAuthMetadata,
 	type INode,
@@ -12,6 +11,7 @@ import {
 	type Workflow,
 	type WorkflowExecuteMode,
 } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import type { Cipher } from '@/encryption';
@@ -65,6 +65,7 @@ describe('establishExecutionContext', () => {
 			expect(runExecutionData.executionData!.runtimeData).toHaveProperty('version', 1);
 			expect(runExecutionData.executionData!.runtimeData).toHaveProperty('establishedAt');
 			expect(runExecutionData.executionData!.runtimeData).toHaveProperty('source', 'manual');
+			expect(runExecutionData.startData?.triggerNodeType).toBe(startNode.type);
 
 			const establishedAt = runExecutionData.executionData!.runtimeData!.establishedAt;
 			expect(establishedAt).toBeGreaterThanOrEqual(beforeTimestamp);
@@ -143,6 +144,53 @@ describe('establishExecutionContext', () => {
 		});
 	});
 
+	it.each(['n8n-nodes-base.webhook', null])(
+		'preserves the recorded trigger %s when an execution resumes at another node',
+		async (triggerNodeType) => {
+			const runExecutionData = createRunExecutionData({
+				startData: { triggerNodeType },
+				executionData: {
+					runtimeData: { version: 1, establishedAt: 0, source: 'webhook' },
+					nodeExecutionStack: [
+						{
+							node: mock<INode>({ type: 'n8n-nodes-base.scheduleTrigger' }),
+							data: { main: [[{ json: {} }]] },
+							source: null,
+						},
+					],
+				},
+			});
+
+			await establishExecutionContext(
+				mockWorkflow,
+				runExecutionData,
+				mockAdditionalData,
+				'webhook',
+			);
+
+			expect(runExecutionData.startData?.triggerNodeType).toBe(triggerNodeType);
+		},
+	);
+
+	it('records no trigger when a partial execution starts at a regular node', async () => {
+		const runExecutionData = createRunExecutionData({
+			executionData: {
+				runtimeData: { version: 1, establishedAt: 0, source: 'manual' },
+				nodeExecutionStack: [
+					{
+						node: mock<INode>({ type: 'n8n-nodes-base.set' }),
+						data: { main: [[{ json: {} }]] },
+						source: null,
+					},
+				],
+			},
+		});
+
+		await establishExecutionContext(mockWorkflow, runExecutionData, mockAdditionalData, 'manual');
+
+		expect(runExecutionData.startData?.triggerNodeType).toBeNull();
+	});
+
 	describe('Chat Trigger workflow support', () => {
 		it('should establish basic context for empty execution stack (Chat Trigger)', async () => {
 			const runExecutionData = createRunExecutionData({
@@ -164,6 +212,7 @@ describe('establishExecutionContext', () => {
 			const afterTimestamp = Date.now();
 
 			// Should establish basic context even with empty stack
+			expect(runExecutionData.startData?.triggerNodeType).toBeNull();
 			expect(runExecutionData.executionData!.runtimeData).toBeDefined();
 			expect(runExecutionData.executionData!.runtimeData!.version).toBe(1);
 			expect(runExecutionData.executionData!.runtimeData!.source).toBe('manual');
@@ -319,7 +368,7 @@ describe('establishExecutionContext', () => {
 		});
 
 		it('should work with different execution modes', async () => {
-			const startNode = mock<INode>({ name: 'Trigger', type: 'n8n-nodes-base.cron' });
+			const startNode = mock<INode>({ name: 'Trigger', type: 'n8n-nodes-base.scheduleTrigger' });
 			const modes: WorkflowExecuteMode[] = ['manual', 'trigger', 'webhook'];
 
 			for (const mode of modes) {
@@ -537,6 +586,7 @@ describe('establishExecutionContext', () => {
 				establishedAt: 1000000000,
 				source: 'manual',
 				credentials: 'parent-credentials',
+				triggerNode: { name: 'Webhook', type: 'n8n-nodes-base.webhook' },
 			};
 
 			const parentExecution: RelatedExecution = {
@@ -582,6 +632,8 @@ describe('establishExecutionContext', () => {
 
 			// Should inherit credentials from parent
 			expect(childContext.credentials).toBe('parent-credentials');
+			expect(childContext.triggerNode).toEqual(parentContext.triggerNode);
+			expect(runExecutionData.startData?.triggerNodeType).toBe(startNode.type);
 			expect(childContext.version).toBe(1);
 
 			// Should have fresh establishedAt
@@ -1566,6 +1618,8 @@ describe('establishExecutionContext', () => {
 			Container.reset();
 		});
 
+		const grant = { audiences: ['https://host/mcp/wf'], executeAccessWorkflowId: 'wf' };
+
 		const pathOf = async (context: IExecutionContext) => {
 			const decrypted = await service.decryptExecutionContext(context);
 			return (decrypted.credentials!.metadata as IN8NOAuthMetadata).executionPath;
@@ -1575,7 +1629,7 @@ describe('establishExecutionContext', () => {
 			const sealed = await service.buildTriggerIdentityCredentials(
 				'oauth-token',
 				'https://host/mcp/wf',
-				undefined,
+				grant,
 				'user-123',
 			);
 			const runExecutionData = createRunExecutionData({
@@ -1610,7 +1664,7 @@ describe('establishExecutionContext', () => {
 			const sealed = await service.buildTriggerIdentityCredentials(
 				'oauth-token',
 				'https://host/mcp/wf',
-				undefined,
+				grant,
 				'user-123',
 			);
 			const runExecutionData = createRunExecutionData({
@@ -1645,7 +1699,7 @@ describe('establishExecutionContext', () => {
 			const sealed = await service.buildTriggerIdentityCredentials(
 				'oauth-token',
 				'https://host/mcp/wf',
-				undefined,
+				grant,
 				'user-123',
 			);
 			const runExecutionData = createRunExecutionData({
@@ -1679,10 +1733,11 @@ describe('establishExecutionContext', () => {
 			]);
 		});
 
-		it('leaves a legacy (subject-less) carrier untouched', async () => {
-			const legacy = await service.buildTriggerIdentityCredentials(
+		it('leaves a subject-less carrier untouched', async () => {
+			const subjectless = await service.buildTriggerIdentityCredentials(
 				'oauth-token',
 				'https://host/mcp/wf',
+				grant,
 			);
 			const runExecutionData = createRunExecutionData({
 				startData: {},
@@ -1699,7 +1754,7 @@ describe('establishExecutionContext', () => {
 				version: 1,
 				establishedAt: 1,
 				source: 'webhook',
-				credentials: legacy,
+				credentials: subjectless,
 			};
 			const additionalData = mock<IWorkflowExecuteAdditionalData>({
 				executionId: 'exec-real',

@@ -5,7 +5,7 @@ import { ScheduledJobOwnerType } from '@n8n/constants';
 import type { DataSource, ScheduledJobRepository, ScheduledTaskRepository } from '@n8n/db';
 import type { Scheduler, SchedulerPasses } from '@n8n/scheduler';
 import { createScheduler } from '@n8n/scheduler';
-import type { InstanceSettings, Tracing } from 'n8n-core';
+import type { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
 import type { PrometheusSchedulerMetricsService } from '@/metrics/prometheus/scheduler-metrics.service';
@@ -32,7 +32,6 @@ describe('DurableScheduler', () => {
 		instanceType = 'main',
 		dbType = 'sqlite',
 		materializationIntervalSeconds = 10,
-		minIntervalSeconds = 0,
 		executorIntervalSeconds = 5,
 		materializationWindowSeconds = 60,
 		misfireGraceSeconds = 60,
@@ -51,7 +50,6 @@ describe('DurableScheduler', () => {
 		const pollTriggerTaskHandler = mock<PollTriggerTaskHandler>({
 			taskType: POLL_TRIGGER_TASK_TYPE,
 		});
-		const tracing = mock<Tracing>();
 		const tasks = mock<ScheduledTaskRepository>();
 		tasks.readDbTime.mockResolvedValue(new Date());
 		const workflowOwner = mock<WorkflowScheduledJobOwner>();
@@ -72,7 +70,6 @@ describe('DurableScheduler', () => {
 					executorIntervalSeconds,
 					jitterRatio: 0.1,
 					materializationIntervalSeconds,
-					minIntervalSeconds,
 					materializationWindowSeconds,
 					misfireGraceSeconds,
 					enabledForPollTriggers,
@@ -87,7 +84,6 @@ describe('DurableScheduler', () => {
 				},
 				workflows: { useWorkflowPublicationService },
 			}),
-			tracing,
 			scheduleTriggerTaskHandler,
 			pollTriggerTaskHandler,
 			mock<PrometheusSchedulerMetricsService>(),
@@ -100,7 +96,6 @@ describe('DurableScheduler', () => {
 			scheduler,
 			inner,
 			logger,
-			tracing,
 			tasks,
 			workflowOwner,
 			agentOwner,
@@ -137,8 +132,8 @@ describe('DurableScheduler', () => {
 
 	describe('drain rate warning', () => {
 		it('warns when a pass cannot drain the fastest possible schedule before the next one is due', () => {
-			// maxPerJob is 1000: a schedule as fast as this instance allows (the default
-			// floor of one second) can outrun a 1001s materialization interval.
+			// maxPerJob is 1000: a one-second schedule can outrun a 1001s materialization
+			// interval.
 			const { logger } = makeScheduler({ materializationIntervalSeconds: 1001 });
 
 			expect(logger.warn).toHaveBeenCalledWith(
@@ -149,20 +144,6 @@ describe('DurableScheduler', () => {
 
 		it('does not warn at the default materialization interval', () => {
 			const { logger } = makeScheduler();
-
-			expect(logger.warn).not.toHaveBeenCalledWith(
-				expect.stringContaining('materialization interval'),
-				expect.anything(),
-			);
-		});
-
-		it('scales the threshold by an operator-configured minimum interval floor', () => {
-			// A 60s floor makes 1001s safe again: even the fastest schedule now
-			// produces at most one occurrence per 60s, well within maxPerJob's reach.
-			const { logger } = makeScheduler({
-				materializationIntervalSeconds: 1001,
-				minIntervalSeconds: 60,
-			});
 
 			expect(logger.warn).not.toHaveBeenCalledWith(
 				expect.stringContaining('materialization interval'),
@@ -200,105 +181,6 @@ describe('DurableScheduler', () => {
 				expect.stringContaining('misfire grace'),
 				expect.anything(),
 			);
-		});
-	});
-
-	describe('poll timeout warning', () => {
-		it('warns when a poll may outlive the lease on its occurrence', () => {
-			const { logger } = makeScheduler({
-				enabledForPollTriggers: true,
-				pollTimeoutSeconds: 120,
-				leaseDurationSeconds: 60,
-			});
-
-			expect(logger.warn).toHaveBeenCalledWith(
-				expect.stringContaining('poll timeout'),
-				expect.objectContaining({ pollTimeoutSeconds: 120, leaseDurationSeconds: 60 }),
-			);
-		});
-
-		// The poll deadline starts after the occurrence's setup reads, so a timeout
-		// equal to the lease already lets a full-length poll outlive it.
-		it('warns when the timeout equals the lease', () => {
-			const { logger } = makeScheduler({
-				enabledForPollTriggers: true,
-				pollTimeoutSeconds: 60,
-				leaseDurationSeconds: 60,
-			});
-
-			expect(logger.warn).toHaveBeenCalledWith(
-				expect.stringContaining('poll timeout'),
-				expect.objectContaining({ pollTimeoutSeconds: 60, leaseDurationSeconds: 60 }),
-			);
-		});
-
-		it('does not warn when the timeout fits inside the lease', () => {
-			const { logger } = makeScheduler({
-				enabledForPollTriggers: true,
-				pollTimeoutSeconds: 45,
-				leaseDurationSeconds: 60,
-			});
-
-			expect(logger.warn).not.toHaveBeenCalledWith(
-				expect.stringContaining('poll timeout'),
-				expect.anything(),
-			);
-		});
-
-		it('does not warn when poll triggers do not use the durable scheduler', () => {
-			const { logger } = makeScheduler({
-				enabledForPollTriggers: false,
-				pollTimeoutSeconds: 120,
-				leaseDurationSeconds: 60,
-			});
-
-			expect(logger.warn).not.toHaveBeenCalledWith(
-				expect.stringContaining('poll timeout'),
-				expect.anything(),
-			);
-		});
-
-		// Without the publication service the durable poller chain is inactive and
-		// polls run on the legacy in-memory path, where the timeout does not apply.
-		it('does not warn when the workflow publication service is disabled', () => {
-			const { logger } = makeScheduler({
-				enabledForPollTriggers: true,
-				pollTimeoutSeconds: 120,
-				leaseDurationSeconds: 60,
-				useWorkflowPublicationService: false,
-			});
-
-			expect(logger.warn).not.toHaveBeenCalledWith(
-				expect.stringContaining('poll timeout'),
-				expect.anything(),
-			);
-		});
-	});
-
-	describe('tracer', () => {
-		// A fire span is opened from inside a timer callback armed while the claim
-		// span was active, so it needs a fresh trace instead of parenting under a
-		// (possibly already-closed) claim span; every other span parents normally.
-		it('routes a newTrace span through startNewTraceSpan, stripping the flag', async () => {
-			const { tracing } = makeScheduler();
-			const deps = vi.mocked(createScheduler).mock.calls.at(-1)?.[0];
-			const run = vi.fn();
-
-			await deps?.tracer?.startSpan({ name: 'Scheduler fire', newTrace: true }, run);
-
-			expect(tracing.startNewTraceSpan).toHaveBeenCalledWith({ name: 'Scheduler fire' }, run);
-			expect(tracing.startSpan).not.toHaveBeenCalled();
-		});
-
-		it('routes a plain span through startSpan', async () => {
-			const { tracing } = makeScheduler();
-			const deps = vi.mocked(createScheduler).mock.calls.at(-1)?.[0];
-			const run = vi.fn();
-
-			await deps?.tracer?.startSpan({ name: 'Scheduler materialize' }, run);
-
-			expect(tracing.startSpan).toHaveBeenCalledWith({ name: 'Scheduler materialize' }, run);
-			expect(tracing.startNewTraceSpan).not.toHaveBeenCalled();
 		});
 	});
 

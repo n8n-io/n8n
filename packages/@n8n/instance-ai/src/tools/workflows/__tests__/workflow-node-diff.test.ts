@@ -1,6 +1,10 @@
 import type { WorkflowJSON } from '@n8n/workflow-sdk';
 
-import { computeChangedNodeNames, downgradeUnchangedNodeBlockers } from '../workflow-node-diff';
+import {
+	computeChangedNodeNames,
+	downgradeUnchangedNodeBlockers,
+	findChangedNodeSettings,
+} from '../workflow-node-diff';
 import type { ValidationWarning } from '../workflow-validation-warnings';
 
 type NodeJSON = WorkflowJSON['nodes'][number];
@@ -86,6 +90,32 @@ describe('computeChangedNodeNames', () => {
 			Compose: { main: [[{ node: 'Send a message', type: 'main', index: 0 }]] },
 		});
 		expect(computeChangedNodeNames(built, saved).sort()).toEqual(['Compose', 'Send a message']);
+	});
+
+	it.each([
+		[
+			'after',
+			{
+				Compose: { main: [[{ node: 'Send a message', type: 'main', index: 0 }]] },
+				'Send a message': { main: [[{ node: 'Log', type: 'main', index: 0 }]] },
+			},
+		],
+		[
+			'before',
+			{
+				Compose: { main: [[{ node: 'Log', type: 'main', index: 0 }]] },
+				Log: { main: [[{ node: 'Send a message', type: 'main', index: 0 }]] },
+			},
+		],
+	])('does not report connected nodes when a new node is added %s them', (_side, connections) => {
+		const saved = makeWorkflow([makeComposeNode(), makeNode()], {
+			Compose: { main: [[{ node: 'Send a message', type: 'main', index: 0 }]] },
+		});
+		const built = makeWorkflow(
+			[makeComposeNode(), makeNode(), makeComposeNode({ id: 'node-3', name: 'Log' })],
+			connections,
+		);
+		expect(computeChangedNodeNames(built, saved)).toEqual(['Log']);
 	});
 
 	it('does not treat a neighbour rename as a connection change (id-space signatures)', () => {
@@ -518,6 +548,118 @@ describe('downgradeUnchangedNodeBlockers', () => {
 		});
 	});
 
+	describe('PREFER_PREDEFINED_CREDENTIAL on saved nodes', () => {
+		const nodeName = 'Fetch results';
+		const parameters = {
+			url: 'https://urlscan.io/api/v1/search/',
+			authentication: 'genericCredentialType',
+			genericAuthType: 'httpHeaderAuth',
+			options: {},
+		};
+		const node = makeNode({
+			id: 'http-1',
+			name: nodeName,
+			type: 'n8n-nodes-base.httpRequest',
+			typeVersion: 4.2,
+			parameters,
+			credentials: { httpHeaderAuth: { id: 'stored-header-1', name: 'urlscan header' } },
+		});
+		const finding: ValidationWarning = {
+			code: 'PREFER_PREDEFINED_CREDENTIAL',
+			nodeName,
+			message: 'This request targets a service with a dedicated n8n credential ("urlScanIoApi").',
+		};
+		const connections: WorkflowJSON['connections'] = {
+			[nodeName]: { main: [[{ node: 'Compose', type: 'main', index: 0 }]] },
+		};
+
+		it('allows an edit to a different node', () => {
+			const saved = makeWorkflow([node, makeComposeNode()], connections);
+			const built = makeWorkflow(
+				[
+					node,
+					makeComposeNode({ parameters: { jsCode: 'return [{ json: { updated: true } }];' } }),
+				],
+				connections,
+			);
+
+			expect(downgradeUnchangedNodeBlockers([finding], built, saved)).toEqual([
+				{
+					...finding,
+					severity: 'informational',
+					message: expect.stringContaining('pre-existing node issue; not blocking this edit'),
+				},
+			]);
+		});
+
+		it('allows a step added after the node', () => {
+			const saved = makeWorkflow([node, makeComposeNode()], connections);
+			const built = makeWorkflow([node, makeNode(), makeComposeNode()], {
+				[nodeName]: { main: [[{ node: 'Send a message', type: 'main', index: 0 }]] },
+				'Send a message': { main: [[{ node: 'Compose', type: 'main', index: 0 }]] },
+			});
+
+			expect(downgradeUnchangedNodeBlockers([finding], built, saved)).toEqual([
+				expect.objectContaining({ code: finding.code, severity: 'informational' }),
+			]);
+		});
+
+		it('treats settings saved as false like settings the code round trip omits', () => {
+			const saved = makeWorkflow([
+				{ ...node, executeOnce: false, retryOnFail: false, alwaysOutputData: false },
+			]);
+
+			expect(downgradeUnchangedNodeBlockers([finding], makeWorkflow([node]), saved)).toEqual([
+				expect.objectContaining({ code: finding.code, severity: 'informational' }),
+			]);
+		});
+
+		it.each([
+			['note', { notes: 'Checked by the security team' }],
+			['note display', { notesInFlow: true }],
+			['webhook ID', { webhookId: 'new-webhook-id' }],
+		])('allows an edit that changes only the %s', (_field, overrides) => {
+			const saved = makeWorkflow([node]);
+			const built = makeWorkflow([{ ...node, ...overrides }]);
+
+			expect(downgradeUnchangedNodeBlockers([finding], built, saved)).toEqual([
+				expect.objectContaining({ code: finding.code, severity: 'informational' }),
+			]);
+		});
+
+		it('keeps the finding blocking for a new node', () => {
+			const built = makeWorkflow([node]);
+
+			expect(downgradeUnchangedNodeBlockers([finding], built, makeWorkflow([]))).toEqual([finding]);
+		});
+
+		it.each([
+			['URL', { parameters: { ...parameters, url: 'https://urlscan.io/api/v1/scan/' } }],
+			['auth type', { parameters: { ...parameters, genericAuthType: 'httpQueryAuth' } }],
+			['credential', { credentials: { httpHeaderAuth: { id: 'stored-header-2', name: 'New' } } }],
+			['credential removal', { credentials: undefined }],
+			['name', { name: 'Fetch scan results' }],
+			['disabled state', { disabled: true }],
+			['execute-once setting', { executeOnce: true }],
+			['retry count', { maxTries: 5 }],
+		])('keeps the finding blocking when the %s changes', (_field, overrides) => {
+			const saved = makeWorkflow([node]);
+			const built = makeWorkflow([{ ...node, ...overrides }]);
+			const builtFinding = { ...finding, nodeName: built.nodes[0].name };
+
+			expect(downgradeUnchangedNodeBlockers([builtFinding], built, saved)).toEqual([builtFinding]);
+		});
+
+		it('keeps the finding blocking when the node is wired into the flow', () => {
+			const nodes = [node, makeComposeNode()];
+			const built = makeWorkflow(nodes, connections);
+
+			expect(downgradeUnchangedNodeBlockers([finding], built, makeWorkflow(nodes))).toEqual([
+				finding,
+			]);
+		});
+	});
+
 	it('keeps an existing missing-output finding when Switch rules change', () => {
 		const node = makeNode({ type: 'n8n-nodes-base.switch', parameters: { mode: 'rules' } });
 		const built = makeWorkflow([{ ...node, parameters: { mode: 'expression', output: 0 } }]);
@@ -532,58 +674,182 @@ describe('downgradeUnchangedNodeBlockers', () => {
 		]);
 	});
 
-	it('downgrades chat_model_validation on unchanged nodes and keeps it on changed nodes', () => {
-		const chatModelSaved = makeNode({
-			id: 'cm-1',
-			name: 'OpenAI Chat Model',
-			type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
-			parameters: { model: 'gpt-4o-mini' },
-		});
-		const chatModelBuilt = makeNode({
-			id: 'cm-1',
-			name: 'OpenAI Chat Model',
-			type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
-			parameters: { model: 'gpt-4o-mini' },
-		});
-		const saved = makeWorkflow([chatModelSaved]);
-		const built = makeWorkflow([chatModelBuilt]);
-
+	describe('chat_model_validation', () => {
+		const savedCredentials = { openAiApi: { id: 'cred-1', name: 'My OpenAI' } };
+		const chatModel = (
+			parameters: NodeJSON['parameters'],
+			credentials: NodeJSON['credentials'] = savedCredentials,
+		) =>
+			makeNode({
+				id: 'cm-1',
+				name: 'OpenAI Chat Model',
+				type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
+				parameters,
+				credentials,
+			});
+		const saved = makeWorkflow([chatModel({ model: 'gpt-4o-mini' })]);
 		const chatModelWarning: ValidationWarning = {
 			code: 'chat_model_validation',
-			message: 'OpenAI Chat Model: Model "gpt-4o-mini" is deprecated.',
+			message: 'OpenAI Chat Model: "gpt-4o-mini" isn\'t available with the connected credential.',
 			nodeName: 'OpenAI Chat Model',
+			parameterPath: 'model',
 			severity: 'error',
 		};
+		const severityFor = (built: WorkflowJSON) =>
+			downgradeUnchangedNodeBlockers([chatModelWarning], built, saved)[0].severity;
 
-		const unchangedResult = downgradeUnchangedNodeBlockers([chatModelWarning], built, saved);
-		expect(unchangedResult[0].severity).toBe('informational');
-		expect(unchangedResult[0].message).toContain('pre-existing node issue; not blocking this edit');
+		it('downgrades the finding on an unchanged node', () => {
+			const [result] = downgradeUnchangedNodeBlockers(
+				[chatModelWarning],
+				makeWorkflow([chatModel({ model: 'gpt-4o-mini' })]),
+				saved,
+			);
+			expect(result.severity).toBe('informational');
+			expect(result.message).toContain('pre-existing node issue; not blocking this edit');
+		});
 
-		const modifiedBuilt = makeWorkflow([
-			makeNode({
-				id: 'cm-1',
-				name: 'OpenAI Chat Model',
-				type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
-				parameters: { model: 'gpt-4o-mini', options: { temperature: 0.7 } },
-			}),
+		it('downgrades the finding when the edit changes another parameter of the node', () => {
+			const built = makeWorkflow([
+				chatModel({ model: 'gpt-4o-mini', options: { temperature: 0.7 } }),
+			]);
+			expect(severityFor(built)).toBe('informational');
+		});
+
+		it('keeps the finding blocking when the edit changes the model', () => {
+			expect(severityFor(makeWorkflow([chatModel({ model: 'gpt-5.4-mini' })]))).toBe('error');
+		});
+
+		it('keeps the finding blocking when the edit changes the credential', () => {
+			const built = makeWorkflow([
+				chatModel({ model: 'gpt-4o-mini' }, { openAiApi: { id: 'new-cred', name: 'New OpenAI' } }),
+			]);
+			expect(severityFor(built)).toBe('error');
+		});
+
+		describe('when the chat model feeds agents', () => {
+			const agent = (id: string, name: string) =>
+				makeNode({ id, name, type: '@n8n/n8n-nodes-langchain.agent', parameters: {} });
+			const existingAgent = agent('agent-1', 'Support Agent');
+			const newAgent = agent('agent-2', 'Triage Agent');
+			const chatModelFeeds = (...agentNames: string[]): WorkflowJSON['connections'] => ({
+				'OpenAI Chat Model': {
+					ai_languageModel: [
+						agentNames.map((node) => ({ node, type: 'ai_languageModel', index: 0 })),
+					],
+				},
+			});
+			const savedWithAgent = makeWorkflow(
+				[chatModel({ model: 'gpt-4o-mini' }), existingAgent],
+				chatModelFeeds('Support Agent'),
+			);
+			const severityAgainst = (built: WorkflowJSON) =>
+				downgradeUnchangedNodeBlockers([chatModelWarning], built, savedWithAgent)[0].severity;
+
+			it('keeps the finding blocking when the edit connects the chat model to a new agent', () => {
+				const built = makeWorkflow(
+					[chatModel({ model: 'gpt-4o-mini' }), existingAgent, newAgent],
+					chatModelFeeds('Support Agent', 'Triage Agent'),
+				);
+				expect(severityAgainst(built)).toBe('error');
+			});
+
+			it('downgrades the finding when the edit adds a step after the agent', () => {
+				const compose = makeComposeNode();
+				const built = makeWorkflow([chatModel({ model: 'gpt-4o-mini' }), existingAgent, compose], {
+					...chatModelFeeds('Support Agent'),
+					'Support Agent': { main: [[{ node: 'Compose', type: 'main', index: 0 }]] },
+				});
+				expect(severityAgainst(built)).toBe('informational');
+			});
+		});
+
+		it('downgrades a temperature finding when resolution attached a credential', () => {
+			const temperatureWarning: ValidationWarning = {
+				...chatModelWarning,
+				message: 'OpenAI Chat Model: Model "gpt-4o-mini" does not accept temperature.',
+				parameterPath: 'options.temperature',
+			};
+			const node = { model: 'gpt-4o-mini', options: { temperature: 0.7 } };
+			const savedWithTemperature = makeWorkflow([chatModel(node, {})]);
+			const built = makeWorkflow([
+				chatModel(node, { openAiApi: { id: 'cred-2', name: 'Other OpenAI' } }),
+			]);
+			const [result] = downgradeUnchangedNodeBlockers(
+				[temperatureWarning],
+				built,
+				savedWithTemperature,
+			);
+			expect(result.severity).toBe('informational');
+		});
+
+		it('keeps the finding blocking without a parameter path', () => {
+			const built = makeWorkflow([chatModel({ model: 'gpt-4o-mini' })]);
+			const [result] = downgradeUnchangedNodeBlockers(
+				[{ ...chatModelWarning, parameterPath: undefined }],
+				built,
+				saved,
+			);
+			expect(result.severity).toBe('error');
+		});
+	});
+});
+
+describe('findChangedNodeSettings', () => {
+	const savedSettings: Array<[keyof NodeJSON, NodeJSON[keyof NodeJSON]]> = [
+		['onError', 'continueRegularOutput'],
+		['executeOnce', true],
+		['retryOnFail', true],
+		['maxTries', 5],
+		['waitBetweenTries', 2000],
+		['alwaysOutputData', true],
+		['extendsCredential', 'gmailOAuth2'],
+		['notes', 'Sends the weekly digest'],
+		['notesInFlow', true],
+		['webhookId', 'saved-webhook-id'],
+	];
+
+	it.each(savedSettings)('reports a node that dropped %s', (field, value) => {
+		const saved = makeWorkflow([makeNode({ [field]: value })]);
+		const built = makeWorkflow([makeNode()]);
+
+		expect(findChangedNodeSettings(built, saved)).toEqual([
+			{ nodeName: 'Send a message', settings: [{ field, saved: value, built: undefined }] },
 		]);
-		const modifiedResult = downgradeUnchangedNodeBlockers([chatModelWarning], modifiedBuilt, saved);
-		expect(modifiedResult[0].severity).toBe('error');
+		// Setup scope stays as it is: the node is still not a changed node.
+		expect(computeChangedNodeNames(built, saved)).toEqual([]);
+	});
 
-		const rewiredCredsBuilt = makeWorkflow([
-			makeNode({
-				id: 'cm-1',
-				name: 'OpenAI Chat Model',
-				type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
-				parameters: { model: 'gpt-4o-mini' },
-				credentials: { openAiApi: { id: 'new-cred', name: 'New OpenAI' } },
-			}),
+	it('reports a setting whose value changed', () => {
+		const saved = makeWorkflow([makeNode({ onError: 'continueRegularOutput' })]);
+		const built = makeWorkflow([makeNode({ onError: 'stopWorkflow' })]);
+
+		expect(findChangedNodeSettings(built, saved)).toEqual([
+			{
+				nodeName: 'Send a message',
+				settings: [{ field: 'onError', saved: 'continueRegularOutput', built: 'stopWorkflow' }],
+			},
 		]);
-		const rewiredCredsResult = downgradeUnchangedNodeBlockers(
-			[chatModelWarning],
-			rewiredCredsBuilt,
-			saved,
-		);
-		expect(rewiredCredsResult[0].severity).toBe('error');
+	});
+
+	it('treats a false boolean setting and an absent one as equal', () => {
+		const saved = makeWorkflow([makeNode({ executeOnce: false, alwaysOutputData: false })]);
+		const built = makeWorkflow([makeNode()]);
+
+		expect(findChangedNodeSettings(built, saved)).toEqual([]);
+	});
+
+	it('returns no findings when every setting is kept', () => {
+		const settings = Object.fromEntries(savedSettings);
+		const saved = makeWorkflow([makeNode(settings)]);
+		const built = makeWorkflow([makeNode(settings)]);
+
+		expect(findChangedNodeSettings(built, saved)).toEqual([]);
+	});
+
+	it('ignores a node that matches no saved node by ID', () => {
+		const saved = makeWorkflow([makeNode({ onError: 'continueRegularOutput' })]);
+		const built = makeWorkflow([makeNode({ id: 'new-node' })]);
+
+		expect(findChangedNodeSettings(built, saved)).toEqual([]);
 	});
 });

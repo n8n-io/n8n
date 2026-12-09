@@ -2,29 +2,29 @@
 /** Advanced settings for memory and execution behavior. */
 import { ref, computed, watch } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
-import { AGENT_REASONING_LEVELS, type AgentReasoningLevel } from '@n8n/api-types';
-import { N8nInputNumber, N8nOption, N8nSelect, N8nSwitch2, N8nText } from '@n8n/design-system';
+import {
+	AGENT_REASONING_LEVELS,
+	getModelPromptCachingCapability,
+	isAzureFoundryAnthropicModel,
+	resolveAgentSandboxEgressEnabled,
+	type AgentReasoningLevel,
+} from '@n8n/api-types';
+import { N8nInputNumber, N8nSwitch, N8nText } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import AgentMemoryModelSetting from './AgentMemoryModelSetting.vue';
 import AgentPanel from './AgentPanel.vue';
 
 import { useModelCatalog } from '../composables/useModelCatalog';
 import type { AgentJsonConfig } from '../types';
-import {
-	PROVIDER_CAPABILITIES,
-	ANTHROPIC_CACHE_TTL_OPTIONS,
-	type AnthropicCacheTtl,
-} from '../provider-capabilities';
-import { modelToString, parseModelString, parseProvider } from '../utils/model-string';
+import { ANTHROPIC_CACHE_TTL_OPTIONS, type AnthropicCacheTtl } from '../provider-capabilities';
+import { modelToString, parseModelString } from '../utils/model-string';
 import shared from '../styles/agent-panel.module.scss';
 
 const i18n = useI18n();
-const { catalog, ensureLoaded } = useModelCatalog();
-const DEFAULT_CAPABILITIES = {
-	promptCaching: false,
-	webSearch: false,
-	providerTools: [],
-} as const;
+const settingsStore = useSettingsStore();
+const { getModelInfo, ensureLoaded } = useModelCatalog();
 
 function normalizeReasoningLevel(value: unknown): AgentReasoningLevel {
 	return AGENT_REASONING_LEVELS.find((level) => level === value) ?? 'medium';
@@ -42,11 +42,14 @@ const props = withDefaults(
 );
 const emit = defineEmits<{ 'update:config': [changes: Partial<AgentJsonConfig>] }>();
 
-const provider = computed(() => parseProvider(props.config?.model));
 const selectedModel = computed(() => parseModelString(modelToString(props.config?.model)));
 const selectedCatalogModel = computed(() => {
 	if (!selectedModel.value) return undefined;
-	return catalog.value[selectedModel.value.provider]?.models[selectedModel.value.name];
+	return getModelInfo(
+		selectedModel.value.provider,
+		selectedModel.value.name,
+		props.config?.credential,
+	);
 });
 const isReasoningUnavailable = computed(
 	() => !selectedModel.value || selectedCatalogModel.value?.reasoning === false,
@@ -58,7 +61,9 @@ const reasoningHintKey = computed(() => {
 	}
 	return 'agents.builder.advanced.reasoning.hint';
 });
-const capabilities = computed(() => PROVIDER_CAPABILITIES[provider.value] ?? DEFAULT_CAPABILITIES);
+const promptCachingCapability = computed(() =>
+	getModelPromptCachingCapability(modelToString(props.config?.model)),
+);
 
 watch(
 	() => props.projectId,
@@ -152,7 +157,7 @@ function makeNumberField(key: NumberConfigKey, options: NumberFieldOptions) {
 
 const CONCURRENCY_MIN = 1;
 const CONCURRENCY_MAX = 100;
-const CONCURRENCY_DEFAULT = 5;
+const CONCURRENCY_DEFAULT = 1;
 const MAX_ITERATIONS_MIN = 1;
 const MAX_ITERATIONS_MAX = 200;
 const MAX_ITERATIONS_DEFAULT = 100;
@@ -184,6 +189,8 @@ function anthropicTtlFrom(cfg: AgentJsonConfig | null): AnthropicCacheTtl {
 }
 
 const anthropicTtl = ref<AnthropicCacheTtl>(anthropicTtlFrom(props.config));
+// Caching is on by default for supported models; only an explicit `enabled: false` turns it off.
+const promptCachingEnabled = computed(() => props.config?.config?.promptCaching?.enabled !== false);
 
 watch(
 	() => props.config,
@@ -220,12 +227,82 @@ function onReasoningLevelChange(value: AgentReasoningLevel) {
 	emitReasoning();
 }
 
+const showResponsesApiToggle = computed(() => {
+	const model = modelToString(props.config?.model);
+	const parsed = parseModelString(model);
+	return parsed?.provider === 'azure-openai' && !isAzureFoundryAnthropicModel(model);
+});
+const responsesApiEnabled = computed(() => props.config?.config?.responsesApiEnabled === true);
+
+function onResponsesApiToggle(enabled: boolean) {
+	const rest = { ...(props.config?.config ?? {}) };
+	if (enabled) {
+		emit('update:config', { config: { ...rest, responsesApiEnabled: true } });
+		return;
+	}
+	delete rest.responsesApiEnabled;
+	emit('update:config', { config: rest });
+}
+
+// The switch is hidden for this model. Remove the stored flag. A later Foundry
+// deployment then starts with the switch off.
+watch(
+	() => modelToString(props.config?.model),
+	(model, previous) => {
+		if (props.disabled || previous === undefined || model === previous) return;
+		if (showResponsesApiToggle.value || props.config?.config?.responsesApiEnabled !== true) {
+			return;
+		}
+		onResponsesApiToggle(false);
+	},
+);
+
+function emitPromptCaching(enabled: boolean) {
+	const ttl = props.config?.config?.promptCaching?.anthropic?.ttl;
+	emit('update:config', {
+		config: {
+			...props.config?.config,
+			promptCaching: { enabled, ...(ttl ? { anthropic: { ttl } } : {}) },
+		},
+	});
+}
+
 function onAnthropicTtlChange(value: AnthropicCacheTtl) {
 	anthropicTtl.value = value;
 	emit('update:config', {
 		config: {
 			...props.config?.config,
 			promptCaching: { enabled: true, anthropic: { ttl: value } },
+		},
+	});
+}
+
+// ---------------------------------------------------------------------------
+// Sandbox internet access
+// ---------------------------------------------------------------------------
+
+const isSandboxEnabled = computed(
+	() => settingsStore.moduleSettings.agents?.sandboxEnabled === true,
+);
+const sandboxEgressPolicy = computed(
+	() => settingsStore.moduleSettings.agents?.sandboxEgressPolicy ?? 'opt-in',
+);
+const isSandboxEgressLockedByInstance = computed(() => sandboxEgressPolicy.value === 'disabled');
+const sandboxEgressEnabled = computed(() =>
+	resolveAgentSandboxEgressEnabled(sandboxEgressPolicy.value, props.config?.config?.sandboxEgress),
+);
+const sandboxEgressHintKey = computed(() =>
+	isSandboxEgressLockedByInstance.value
+		? 'agents.builder.advanced.sandboxEgress.disabledHint'
+		: 'agents.builder.advanced.sandboxEgress.hint',
+);
+
+function onSandboxEgressToggle(enabled: boolean) {
+	if (isSandboxEgressLockedByInstance.value) return;
+	emit('update:config', {
+		config: {
+			...props.config?.config,
+			sandboxEgress: enabled,
 		},
 	});
 }
@@ -246,8 +323,8 @@ function onAnthropicTtlChange(value: AnthropicCacheTtl) {
 				/>
 
 				<div :class="$style.settingGroup">
-					<div :class="$style.row">
-						<div :class="$style.rowLabel">
+					<div :class="shared.settingRow">
+						<div :class="shared.settingLabel">
 							<N8nText step="sm" bold :class="shared.dataEntryLabel">{{
 								i18n.baseText('agents.builder.advanced.reasoning.label')
 							}}</N8nText>
@@ -259,10 +336,10 @@ function onAnthropicTtlChange(value: AnthropicCacheTtl) {
 								{{ i18n.baseText(reasoningHintKey) }}
 							</N8nText>
 						</div>
-						<N8nSwitch2
+						<N8nSwitch
 							:model-value="reasoningEnabled"
 							:disabled="props.disabled || isReasoningUnavailable"
-							:class="$style.switchControl"
+							:class="[$style.switchControl, shared.settingControl]"
 							data-testid="agent-reasoning-toggle"
 							@update:model-value="(v) => onReasoningToggle(Boolean(v))"
 						/>
@@ -273,15 +350,17 @@ function onAnthropicTtlChange(value: AnthropicCacheTtl) {
 						:class="$style.subSettings"
 						data-testid="agent-reasoning-settings"
 					>
-						<div :class="$style.row">
-							<N8nText step="sm" bold :class="shared.dataEntryLabel">{{
-								i18n.baseText('agents.builder.advanced.reasoningEffort.label')
-							}}</N8nText>
+						<div :class="shared.settingRow">
+							<div :class="shared.settingLabel">
+								<N8nText step="sm" bold :class="shared.dataEntryLabel">{{
+									i18n.baseText('agents.builder.advanced.reasoningEffort.label')
+								}}</N8nText>
+							</div>
 							<N8nSelect
 								:model-value="reasoningLevel"
 								size="small"
 								:disabled="props.disabled || isReasoningUnavailable"
-								:class="$style.shortInput"
+								:class="shared.settingControlShort"
 								data-testid="agent-reasoning-effort-select"
 								@update:model-value="onReasoningLevelChange"
 							>
@@ -296,36 +375,80 @@ function onAnthropicTtlChange(value: AnthropicCacheTtl) {
 					</div>
 				</div>
 
-				<div v-if="capabilities.promptCaching === 'ttl'" :class="$style.settingGroup">
-					<div :class="$style.row">
-						<div :class="$style.rowLabel">
+				<div
+					v-if="showResponsesApiToggle"
+					:class="shared.settingRow"
+					data-testid="agent-responses-api-row"
+				>
+					<div :class="shared.settingLabel">
+						<N8nText step="sm" bold :class="shared.dataEntryLabel">{{
+							i18n.baseText('agents.builder.advanced.responsesApi.label')
+						}}</N8nText>
+						<N8nText size="small" :class="shared.dataEntrySubLabel">
+							{{ i18n.baseText('agents.builder.advanced.responsesApi.hint') }}
+						</N8nText>
+					</div>
+					<N8nSwitch
+						:model-value="responsesApiEnabled"
+						:disabled="props.disabled"
+						:class="[$style.switchControl, shared.settingControl]"
+						data-testid="agent-responses-api-toggle"
+						data-attr="agent-responses-api-toggle"
+						@update:model-value="(v) => onResponsesApiToggle(Boolean(v))"
+					/>
+				</div>
+
+				<div v-if="promptCachingCapability" :class="$style.settingGroup">
+					<div :class="shared.settingRow">
+						<div :class="shared.settingLabel">
 							<N8nText step="sm" bold :class="shared.dataEntryLabel">{{
-								i18n.baseText('agents.builder.advanced.promptCachingTtl.label')
+								i18n.baseText('agents.builder.advanced.promptCaching.label')
 							}}</N8nText>
 							<N8nText size="small" :class="shared.dataEntrySubLabel">
 								{{ i18n.baseText('agents.builder.advanced.promptCaching.hint') }}
 							</N8nText>
 						</div>
-						<N8nSelect
-							:model-value="anthropicTtl"
-							size="small"
+						<N8nSwitch
+							:model-value="promptCachingEnabled"
 							:disabled="props.disabled"
-							:class="$style.shortInput"
-							data-testid="agent-prompt-caching-ttl-select"
-							@update:model-value="(v) => onAnthropicTtlChange(v as AnthropicCacheTtl)"
-						>
-							<N8nOption
-								v-for="opt in ANTHROPIC_CACHE_TTL_OPTIONS"
-								:key="opt"
-								:value="opt"
-								:label="opt"
-							/>
-						</N8nSelect>
+							:class="[$style.switchControl, shared.settingControl]"
+							data-testid="agent-prompt-caching-toggle"
+							data-attr="agent-prompt-caching-toggle"
+							@update:model-value="(v) => emitPromptCaching(Boolean(v))"
+						/>
+					</div>
+
+					<div
+						v-if="promptCachingEnabled && promptCachingCapability === 'ttl'"
+						:class="$style.subSettings"
+					>
+						<div :class="shared.settingRow">
+							<div :class="shared.settingLabel">
+								<N8nText step="sm" bold :class="shared.dataEntryLabel">{{
+									i18n.baseText('agents.builder.advanced.promptCachingTtl.label')
+								}}</N8nText>
+							</div>
+							<N8nSelect
+								:model-value="anthropicTtl"
+								size="small"
+								:disabled="props.disabled"
+								:class="shared.settingControlShort"
+								data-testid="agent-prompt-caching-ttl-select"
+								@update:model-value="(v) => onAnthropicTtlChange(v as AnthropicCacheTtl)"
+							>
+								<N8nOption
+									v-for="opt in ANTHROPIC_CACHE_TTL_OPTIONS"
+									:key="opt"
+									:value="opt"
+									:label="opt"
+								/>
+							</N8nSelect>
+						</div>
 					</div>
 				</div>
 
-				<div :class="$style.row">
-					<div :class="$style.rowLabel">
+				<div :class="shared.settingRow">
+					<div :class="shared.settingLabel">
 						<N8nText step="sm" bold :class="shared.dataEntryLabel">{{
 							i18n.baseText('agents.builder.advanced.concurrency.label')
 						}}</N8nText>
@@ -340,14 +463,14 @@ function onAnthropicTtlChange(value: AnthropicCacheTtl) {
 						:precision="0"
 						:controls="false"
 						:disabled="props.disabled"
-						:class="$style.shortInput"
+						:class="shared.settingControlShort"
 						data-testid="agent-concurrency-input"
 						@update:model-value="onConcurrencyChange"
 					/>
 				</div>
 
-				<div :class="$style.row">
-					<div :class="$style.rowLabel">
+				<div :class="shared.settingRow">
+					<div :class="shared.settingLabel">
 						<N8nText step="sm" bold :class="shared.dataEntryLabel">{{
 							i18n.baseText('agents.builder.advanced.maxIterations.label')
 						}}</N8nText>
@@ -362,9 +485,36 @@ function onAnthropicTtlChange(value: AnthropicCacheTtl) {
 						:precision="0"
 						:controls="false"
 						:disabled="props.disabled"
-						:class="$style.shortInput"
+						:class="shared.settingControlShort"
 						data-testid="agent-max-iterations-input"
 						@update:model-value="onMaxIterationsChange"
+					/>
+				</div>
+
+				<div
+					v-if="isSandboxEnabled"
+					:class="shared.settingRow"
+					data-testid="agent-sandbox-egress-row"
+				>
+					<div :class="shared.settingLabel">
+						<N8nText step="sm" bold :class="shared.dataEntryLabel">{{
+							i18n.baseText('agents.builder.advanced.sandboxEgress.label')
+						}}</N8nText>
+						<N8nText
+							size="small"
+							:class="shared.dataEntrySubLabel"
+							data-testid="agent-sandbox-egress-hint"
+						>
+							{{ i18n.baseText(sandboxEgressHintKey) }}
+						</N8nText>
+					</div>
+					<N8nSwitch
+						:model-value="sandboxEgressEnabled"
+						:disabled="props.disabled || isSandboxEgressLockedByInstance"
+						:class="[$style.switchControl, shared.settingControl]"
+						data-testid="agent-sandbox-egress-toggle"
+						data-attr="agent-sandbox-egress-toggle"
+						@update:model-value="(v) => onSandboxEgressToggle(Boolean(v))"
 					/>
 				</div>
 			</div>
@@ -392,38 +542,12 @@ function onAnthropicTtlChange(value: AnthropicCacheTtl) {
 	gap: var(--spacing--2xs);
 }
 
-.row {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: var(--spacing--sm);
-	min-height: var(--spacing--xl);
-}
-
-.rowLabel {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--5xs);
-	flex: 1;
-	min-width: 0;
-}
-
 .subSettings {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--xs);
 	padding-left: var(--spacing--sm);
 	border-left: var(--border);
-}
-
-.shortInput {
-	width: 140px;
-	flex-shrink: 0;
-}
-
-.credentialSelect {
-	width: 220px;
-	flex-shrink: 0;
 }
 
 .switchControl:not([data-disabled]) {

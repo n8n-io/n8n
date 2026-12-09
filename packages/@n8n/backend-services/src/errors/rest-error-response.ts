@@ -1,8 +1,17 @@
-import { isWorkflowPublishBlockedDetails } from '@n8n/api-types';
+import {
+	ImportBlockedErrorDto,
+	isWorkflowPublishBlockedDetails,
+	PROMOTIONS_WORKFLOWS_MOVED_CROSS_PROJECT_CODE,
+} from '@n8n/api-types';
 
 import { RestErrorKind, type RestErrorDescriptor } from './rest-error-classifier';
 
 const GENERIC_PUBLIC_MESSAGE = 'Internal server error';
+const packageImportFailureSchema = ImportBlockedErrorDto.schema.pick({
+	preferences: true,
+	skills: true,
+	counts: true,
+});
 
 export type InternalRestErrorBody = {
 	code: number;
@@ -26,6 +35,8 @@ export function serializePublicApiError(descriptor: RestErrorDescriptor): {
 			if (descriptor.meta?.issues !== undefined) {
 				body.issues = descriptor.meta.issues;
 			}
+			const partial = packageImportFailureSchema.safeParse(descriptor.meta);
+			if (partial.success) Object.assign(body, partial.data);
 			// Same reasoning for policy violations: the caller is the one who has to fix
 			// them, so the whole list travels with the response rather than the message alone.
 			if (descriptor.meta?.violations !== undefined) {
@@ -41,6 +52,16 @@ export function serializePublicApiError(descriptor: RestErrorDescriptor): {
 				workflowReviewRequestId: descriptor.meta?.workflowReviewRequestId,
 				versionId: descriptor.meta?.versionId,
 			};
+			if (
+				descriptor.meta &&
+				descriptor.meta.code === PROMOTIONS_WORKFLOWS_MOVED_CROSS_PROJECT_CODE &&
+				Array.isArray(descriptor.meta.workflowIds)
+			) {
+				body.meta = {
+					code: PROMOTIONS_WORKFLOWS_MOVED_CROSS_PROJECT_CODE,
+					workflowIds: descriptor.meta.workflowIds,
+				};
+			}
 			return {
 				status: descriptor.status,
 				body: {
@@ -60,11 +81,6 @@ export function serializePublicApiError(descriptor: RestErrorDescriptor): {
 			return {
 				status: 500,
 				body: { message: GENERIC_PUBLIC_MESSAGE },
-			};
-		case RestErrorKind.httpError:
-			return {
-				status: descriptor.status,
-				body: { message: descriptor.message },
 			};
 	}
 }
@@ -96,11 +112,6 @@ export function serializeInternalRestError(descriptor: RestErrorDescriptor): {
 		case RestErrorKind.serverError:
 			return {
 				status: 500,
-				body: { code: 0, message: descriptor.message },
-			};
-		case RestErrorKind.httpError:
-			return {
-				status: descriptor.status,
 				body: { code: 0, message: descriptor.message },
 			};
 	}

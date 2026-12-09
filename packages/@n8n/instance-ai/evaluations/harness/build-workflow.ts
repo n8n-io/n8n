@@ -7,8 +7,8 @@
 // execution and cleanup.
 // ---------------------------------------------------------------------------
 
+import { isRecord } from '@n8n/utils/is-record';
 import type {
-	InstanceAiBuildMode,
 	InstanceAiConfirmRequest,
 	InstanceAiEvalSeedDataTable,
 	InstanceAiHandoffContext,
@@ -19,13 +19,14 @@ import { truncate } from '@n8n/utils/string/truncate';
 import crypto from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { resolveEvalPromptSettings } from './build-mode';
+import { resolveEvalPromptVersion } from './prompt-version';
 import {
 	SSE_SETTLE_DELAY_MS,
 	startSseConnection,
 	waitForAllActivity,
 	runMultiTurnConversation,
 	recordUserTurn,
+	buildAutoApprovePayload,
 	type ConfirmationStrategy,
 } from './chat-loop';
 import { runWorkflowChecks, summarizeMissingWorkflowError } from './cleanup';
@@ -53,6 +54,7 @@ import { loadProviderFixtures } from './fixture-server';
 import { reconstructSeedFromThread } from './langsmith-seed';
 import type { EvalLogger } from './logger';
 import { executePriorRuns } from './prior-runs';
+import { restoreRecordedRuns, seedNodeNamesById } from './recorded-runs';
 import { redactSecretsInTextDeep } from './redact';
 import type { CaseSeed } from './schema';
 import {
@@ -63,6 +65,7 @@ import {
 	uniquifySeedTableNames,
 } from './seed-tables';
 import { CONVERSATION_BUDGET_TURNS, INACTIVITY_TIMEOUT_MS, RunTimeoutError } from './timeouts';
+import { hitSandboxQuota } from './transient-error';
 import type { CheckOutcome } from '../binaryChecks/types';
 import { N8nApiError, type N8nClient, type WorkflowResponse } from '../clients/n8n-client';
 import { createDeclaredCredentials } from '../credentials/seeder';
@@ -71,6 +74,7 @@ import {
 	extractOutcomeFromEvents,
 	mergeSeededConversationMetrics,
 } from '../outcome/event-parser';
+import { findForeignWorkflowReads } from '../outcome/foreign-reads';
 import { buildTranscriptFromEvents } from '../outcome/transcript-from-events';
 import { buildAgentOutcome, extractWorkflowIdsFromMessages } from '../outcome/workflow-discovery';
 import type {
@@ -78,6 +82,7 @@ import type {
 	BuildTimeout,
 	BuildTrace,
 	CapturedEvent,
+	CapturedToolCall,
 	ConversationMetrics,
 	ConversationTurn,
 	ExecutionScenario,
@@ -93,6 +98,8 @@ import {
 	lastAgentText,
 	userTurnsAsText,
 } from '../utils/conversation-text';
+import { getEventPayload } from '../utils/confirmation-payload';
+import type { SimBuildSpace } from '../sim/build-space';
 import { UserProxyLlm, type ProxyDecisionStats } from '../utils/user-proxy';
 
 // ---------------------------------------------------------------------------
@@ -126,8 +133,7 @@ interface MultiTurnDriverConfig {
 	threadId: string;
 	conversation: ConversationTurn[];
 	messageBudget?: number;
-	/** Resolved wire value sent with every message (see `resolveEvalBuildMode`). */
-	buildMode?: InstanceAiBuildMode;
+	/** Resolved wire value sent with every message (see `resolveEvalPromptVersion`). */
 	promptVersion?: string;
 	observerThresholdTokens?: number;
 	allowUserExecution?: boolean;
@@ -163,10 +169,27 @@ interface MultiTurnDriverConfig {
 	/** Shared with `createDeclaredCredentials`'s pre-run seeding — see
 	 *  `CredentialCreationConfig.nameCounts`. */
 	credentialNameCounts?: Map<string, number>;
+	/** The build's project, where a mid-run credential is created. */
+	credentialProjectId?: string;
 	/** Resource references sent with the FIRST message only — an attachment is a
 	 *  hand-off, not something a user re-sends every turn. */
 	openingAttachments?: InstanceAiResourceAttachment[];
 	openingHandoffContext?: InstanceAiHandoffContext;
+	/** The user's accounts in a run against simulated services. */
+	simSpace?: SimBuildSpace;
+}
+
+/** Whether a setup card asks the user for node parameter values, not only for credentials. */
+function asksForParameters(payload: Record<string, unknown>): boolean {
+	return (
+		Array.isArray(payload.setupRequests) &&
+		payload.setupRequests.some(
+			(request) =>
+				isRecord(request) &&
+				isRecord(request.parameterIssues) &&
+				Object.keys(request.parameterIssues).length > 0,
+		)
+	);
 }
 
 /** A conversation is multi-turn if it has more than one turn, or if the only
@@ -194,6 +217,7 @@ async function driveMultiTurnConversation(
 		messageBudget: config.messageBudget,
 		allowUserExecution: config.allowUserExecution,
 		logger: config.logger,
+		accountNotes: config.simSpace?.accountNotes,
 		...(config.allowlistedCredentialIds !== undefined
 			? {
 					credentialCreation: {
@@ -203,6 +227,8 @@ async function driveMultiTurnConversation(
 						bypassCredentialTestIds: config.bypassCredentialTestIds,
 						createdCredentialIds: config.createdCredentialIds,
 						nameCounts: config.credentialNameCounts,
+						projectId: config.credentialProjectId,
+						simulatedData: config.simSpace?.credentialData,
 					},
 				}
 			: {}),
@@ -224,7 +250,6 @@ async function driveMultiTurnConversation(
 		config.threadId,
 		openingMessage + (config.openingMessageSuffix ?? ''),
 		config.openingAttachments,
-		config.buildMode,
 		config.promptVersion,
 		config.openingHandoffContext,
 		config.observerThresholdTokens,
@@ -246,7 +271,6 @@ async function driveMultiTurnConversation(
 			confirmationStrategy,
 			nextMessageDecider,
 			proxyResponses: config.proxyResponses,
-			buildMode: config.buildMode,
 			promptVersion: config.promptVersion,
 			observerThresholdTokens: config.observerThresholdTokens,
 			allowUserExecution: config.allowUserExecution,
@@ -269,6 +293,10 @@ async function driveMultiTurnConversation(
 export interface BuildResult {
 	success: boolean;
 	workflowId?: string;
+	/** World ref -> id in the simulated accounts the workflow was built against. */
+	simRefs?: Record<string, Record<string, string>>;
+	/** The simulated accounts as the user knows them: each record with its id. */
+	simAccountNotes?: string;
 	workflowJsons: WorkflowResponse[];
 	error?: string;
 	/** Set when a budget ended the conversation (harness/timeouts.ts). `success`
@@ -286,6 +314,10 @@ export interface BuildResult {
 	 *  a regression ever did let the agent write into one, an early delete would
 	 *  destroy the workflow under grading and read as a build failure. */
 	createdProjectIds?: string[];
+	/** The build's own project. `cleanupBuild` deletes the user that owns it, or the
+	 *  project itself when no user is set (a team project). */
+	buildProjectId?: string;
+	buildUserId?: string;
 	/** The ROOT folders a seed created in the thread's project (a folder delete
 	 *  cascades to its subfolders). Deleted in `cleanupBuild` after the workflows,
 	 *  because a folder delete archives what it holds. */
@@ -295,8 +327,13 @@ export interface BuildResult {
 	 *  rows into the table the built workflow actually bound.
 	 *  Absent when the case declares no scenario seed tables. */
 	seededScenarioTableIdsByName?: Record<string, string>;
+	/** The thread that seeds scenario table rows when the build has no Instance AI
+	 *  thread of its own (MCP builds). The server scopes row seeding to a thread's
+	 *  project. */
+	seedThreadId?: string;
 	/** Non-workflow artifact refs (agent, config-eval) captured from the SSE stream,
-	 *  fed to the build-expectations judge context. Empty/undefined for prebuilt runs. */
+	 *  or from `create_agent` results on MCP builds. Fed to the build-expectations
+	 *  judge context. Empty/undefined for prebuilt runs. */
 	artifactRefs?: ArtifactRef[];
 	/** Per-turn deterministic counters extracted from the captured event stream. */
 	conversationMetrics?: ConversationMetrics;
@@ -327,6 +364,12 @@ export interface BuildResult {
 	 *  one applies even when the BUILD SUCCEEDED, which is exactly the case that would
 	 *  otherwise be scored as an agent failure. */
 	priorRunFailed?: string;
+	/** Workflows the agent read that this build neither created nor seeded. Not scored. */
+	foreignWorkflowReads?: string[];
+	/** True when the sandbox service refused a sandbox because the tenant quota
+	 *  was full. Applies to a successful build too: the agent can recover on a
+	 *  later turn, but the conversation is not the one the case grades. */
+	sandboxQuotaExceeded?: boolean;
 	/** Evidence that the MODEL PROVIDER, not the builder, failed this build (a
 	 *  5xx/429 upstream of the n8n instance). Set only after the retry budget is
 	 *  spent. Routed to `framework_issue` with `PROVIDER_OUTAGE_ROOT_CAUSE`, so an
@@ -336,6 +379,30 @@ export interface BuildResult {
 	 *  ordinary case; present even on a failed build, so the deterministic checks
 	 *  can report WHY nothing was created. */
 	credentialSetup?: CredentialSetupRunFacts;
+}
+
+/** A harness fault that decides the iteration without grading. `counted` faults fail it as
+ *  `framework_issue`; the others keep it out of the pass rate. */
+export function harnessFault(build: BuildResult): { reason: string; counted: boolean } | undefined {
+	if (build.priorRunFailed) {
+		return {
+			reason: `prior run staging did not land, so the case premise is missing: ${build.priorRunFailed}`,
+			counted: false,
+		};
+	}
+	if (build.sandboxQuotaExceeded) {
+		return {
+			reason: 'the sandbox service refused a sandbox because the tenant quota was full',
+			counted: false,
+		};
+	}
+	if (build.foreignWorkflowReads?.length) {
+		return {
+			reason: `the agent read workflows another build made (${build.foreignWorkflowReads.join(', ')})`,
+			counted: true,
+		};
+	}
+	return undefined;
 }
 
 /**
@@ -485,13 +552,13 @@ export interface CredentialSetupRunFacts {
 
 export interface BuildWorkflowConfig {
 	client: N8nClient;
+	/** Set in a run against simulated services: seeds the user's accounts for this build. */
+	openSimBuildSpace?: () => Promise<SimBuildSpace | undefined>;
 	/** Hand-authored conversation (≥1 turn, first `user`; one user turn →
 	 *  auto-approve, more → proxy). Optional when a `replay` seed derives the live turn. */
 	conversation?: ConversationTurn[];
 	/** Max follow-up messages the proxy will send. Ignored in auto-approve mode. */
 	messageBudget?: number;
-	/** Case-declared build style; resolved via `resolveEvalBuildMode` (absent → default). */
-	buildMode?: WorkflowTestCase['buildMode'];
 	promptVersion?: string;
 	requiresMemoryCompaction?: boolean;
 	allowUserExecution?: boolean;
@@ -499,6 +566,9 @@ export interface BuildWorkflowConfig {
 	credentials?: TestCaseCredential[];
 	/** Run-level registry the created credential IDs are added to for cleanup. */
 	createdCredentialIds?: Set<string>;
+	/** Gives the build a fresh project: a team project the owner administers, or a
+	 *  member's personal project (`userId` set). Absent: the owner's personal project. */
+	buildProject?: () => Promise<{ userId?: string; projectId: string }>;
 	/** History restored before the live message — carried in the case
 	 *  (`mode: 'inline'`) or reconstructed from a trace (`mode: 'replay'`, which
 	 *  also supplies the live turn). */
@@ -507,6 +577,8 @@ export interface BuildWorkflowConfig {
 	 *  after a successful build, before any scenario runs. */
 	executionScenarios?: ExecutionScenario[];
 	timeoutMs?: number;
+	/** Thread id for the build. Must be a UUID that no other build uses. Defaults to a random UUID. */
+	threadId?: string;
 	preRunWorkflowIds: Set<string>;
 	/** Data tables present before any build on this lane — the only ones the
 	 *  scenario-table eviction may delete. Omitted = no eviction. */
@@ -554,17 +626,23 @@ export function workflowExpectedForCase(
 	);
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * Build a workflow via Instance AI. Returns the workflow ID for use with
  * executeScenario(). Call cleanupBuild() when done.
  */
 export async function buildWorkflow(config: BuildWorkflowConfig): Promise<BuildResult> {
 	const { client, logger } = config;
-	const { buildMode, promptVersion } = resolveEvalPromptSettings(config);
+	// A caller bug, not a build result: fail before any setup runs.
+	if (config.threadId !== undefined && !UUID_PATTERN.test(config.threadId)) {
+		throw new Error(`threadId must be a UUID, got "${config.threadId}"`);
+	}
+	const promptVersion = resolveEvalPromptVersion(config);
 	const observerThresholdTokens = config.requiresMemoryCompaction
 		? COMPACTION_OBSERVER_THRESHOLD_TOKENS
 		: undefined;
-	const threadId = crypto.randomUUID();
+	const threadId = config.threadId ?? crypto.randomUUID();
 	// Restarted when the opening message goes out: seed restore, prior-run
 	// staging and table creation are the harness's time, not the agent's.
 	let startTime = Date.now();
@@ -578,6 +656,7 @@ export async function buildWorkflow(config: BuildWorkflowConfig): Promise<BuildR
 	const proxyResponses = new Map<string, InstanceAiConfirmRequest>();
 	const followUpMessages: string[] = [];
 	let credentialViewPinned = true;
+	let simSpace: SimBuildSpace | undefined;
 	let restoredWorkflowIds: string[] = [];
 	let restoredDataTableIds: string[] = [];
 	let restoredAgentIds: string[] = [];
@@ -585,6 +664,29 @@ export async function buildWorkflow(config: BuildWorkflowConfig): Promise<BuildR
 	/** Projects this run created, torn down after it — instance-level, so they
 	 *  outlive the thread and would otherwise pile up across runs. */
 	const seededProjectIds: string[] = [];
+	let buildProject: { userId?: string; projectId: string } | undefined;
+	// On every return path, so cleanup deletes the build project even after a failure.
+	const buildProjectFields = () =>
+		buildProject
+			? {
+					buildProjectId: buildProject.projectId,
+					...(buildProject.userId ? { buildUserId: buildProject.userId } : {}),
+				}
+			: {};
+	let parsedToolCalls: CapturedToolCall[] | undefined;
+	const toolCallFaultFields = () => {
+		const toolCalls = parsedToolCalls ?? extractOutcomeFromEvents(events).toolCalls;
+		const quotaFields = hitSandboxQuota(toolCalls) ? { sandboxQuotaExceeded: true } : {};
+		const foreignWorkflowReads = findForeignWorkflowReads(toolCalls, [
+			...restoredWorkflowIds,
+			...restoredAgentIds,
+		]);
+		if (foreignWorkflowReads.length === 0) return quotaFields;
+		logger.warn(
+			`  The agent read workflows another build made: ${foreignWorkflowReads.join(', ')}`,
+		);
+		return { ...quotaFields, foreignWorkflowReads };
+	};
 	/** The agent the seeded history last targeted — graded and executed first. */
 	let seedActiveAgentId: string | undefined;
 	// Scenario seed tables are created empty before the build
@@ -736,7 +838,17 @@ export async function buildWorkflow(config: BuildWorkflowConfig): Promise<BuildR
 			`  Running case${isMultiTurn ? ' [multi-turn]' : ''}: "${truncate(openingMessage, 60)}"${config.laneTag ?? ''}`,
 		);
 
-		const projectId = await client.getPersonalProjectId();
+		if (config.buildProject) {
+			try {
+				buildProject = await config.buildProject();
+			} catch (error: unknown) {
+				seedingFailed = true;
+				throw new Error(
+					`Build project setup failed: ${error instanceof Error ? error.message : String(error)}`,
+				);
+			}
+		}
+		const projectId = buildProject?.projectId ?? (await client.getPersonalProjectId());
 		await client.ensureThread(
 			threadId,
 			projectId,
@@ -748,8 +860,13 @@ export async function buildWorkflow(config: BuildWorkflowConfig): Promise<BuildR
 				: undefined,
 		);
 
+		// The user's accounts on the simulated services, before the first message:
+		// the thread's lookups, credential tests and runs then meet them.
+		simSpace = await config.openSimBuildSpace?.();
+		if (simSpace) await client.setThreadSim(threadId, simSpace.tenant, simSpace.services);
+
 		// Pin the thread's credential view to the case's declared set (empty by
-		// default) before the first message, so every build-workflow call inside
+		// default) before the first message, so every workflow_builder_build_workflow call inside
 		// the build sees the same deterministic environment.
 		const declaredCredentials = config.credentials ?? [];
 		// Shared with UserProxyLlm's mid-run credential creation (if any) so a
@@ -760,14 +877,22 @@ export async function buildWorkflow(config: BuildWorkflowConfig): Promise<BuildR
 			onCreated: (id) => config.createdCredentialIds?.add(id),
 			logger,
 			nameCounts: credentialNameCounts,
+			projectId: buildProject?.projectId,
+			simulatedData: simSpace?.credentialData,
 		});
 		const seededCredentialIds = createdCredentials.map((c) => c.id);
 		// `createDeclaredCredentials` returns one entry per `declaredCredentials`, in
 		// the same order — index-zip to find which seeded ids the case marked
 		// already-broken (`valid: false`) or empty (`blank: true`) and must NOT
 		// bypass, so their real connection test runs and fails.
+		// An account on a simulated service passes its real test; a bypass would turn its lookups off.
 		const bypassCredentialTestIds = createdCredentials
-			.filter((_, i) => declaredCredentials[i]?.valid !== false && !declaredCredentials[i]?.blank)
+			.filter(
+				(credential, i) =>
+					declaredCredentials[i]?.valid !== false &&
+					!declaredCredentials[i]?.blank &&
+					!credential.simulated,
+			)
 			.map((c) => c.id);
 		try {
 			// A seeded credential models one the user already has connected, so its
@@ -814,12 +939,31 @@ export async function buildWorkflow(config: BuildWorkflowConfig): Promise<BuildR
 						'Add a fixture for it (evaluations/fixtures/providers/) before running this case locally.',
 				);
 			}
-			credentialSetupLane = await startCredentialSetupLane({
+			const lane = await startCredentialSetupLane({
 				client,
 				selection: config.credentialSetupSelection,
 				logger,
 				localCredentialType: config.credentialSetupType,
 			});
+			credentialSetupLane = lane;
+			// The agent tests the credential it saves. Without this, that test reaches
+			// the real provider and rejects every key the stand-in issued.
+			if (lane?.credentialType && lane.verifyBaseUrl && lane.credentialUrlField) {
+				try {
+					await client.setThreadCredentialTestTarget(threadId, {
+						credentialType: lane.credentialType,
+						baseUrl: lane.verifyBaseUrl,
+						urlField: lane.credentialUrlField,
+					});
+				} catch (error: unknown) {
+					// An older backend has no endpoint: the agent's own test then reaches the
+					// real provider, as before. Any other failure is a lane boot failure.
+					if (!(error instanceof N8nApiError && error.status === 404)) throw error;
+					logger.info(
+						`  Credential-test target endpoint unavailable, agent tests reach the real provider${config.laneTag ?? ''}`,
+					);
+				}
+			}
 			laneBootFailed = false;
 		}
 
@@ -942,6 +1086,26 @@ export async function buildWorkflow(config: BuildWorkflowConfig): Promise<BuildR
 				throw new Error(
 					`Seeding failed: ${error instanceof Error ? error.message : String(error)}`,
 				);
+			}
+			// Recorded runs replay exact history, so a failed restore is a harness fault:
+			// flag it like a seeding failure instead of grading the agent without its premise.
+			if (config.seed?.mode === 'inline' && config.seed.recordedRuns?.length) {
+				try {
+					await restoreRecordedRuns({
+						client,
+						threadId,
+						recordedRuns: config.seed.recordedRuns,
+						seedWorkflows: seedWorkflowsBySeedId,
+						seedNodeNames: seedNodeNamesById(config.seed.workflows),
+						logger,
+						laneTag: config.laneTag,
+					});
+				} catch (error: unknown) {
+					seedingFailed = true;
+					throw new Error(
+						`Seeding failed: recorded run restore: ${error instanceof Error ? error.message : String(error)}`,
+					);
+				}
 			}
 			// Run AFTER the seeding try/catch, so a prior-run problem is not reported as
 			// "Seeding failed" — the artifacts did land, it is the pre-turn history that did
@@ -1123,7 +1287,6 @@ export async function buildWorkflow(config: BuildWorkflowConfig): Promise<BuildR
 				threadId,
 				conversation,
 				messageBudget: config.messageBudget,
-				buildMode,
 				promptVersion,
 				allowUserExecution: config.allowUserExecution,
 				beforeUserExecution: async (deadline) => {
@@ -1163,8 +1326,10 @@ export async function buildWorkflow(config: BuildWorkflowConfig): Promise<BuildR
 							bypassCredentialTestIds,
 							createdCredentialIds: config.createdCredentialIds,
 							credentialNameCounts,
+							credentialProjectId: buildProject?.projectId,
 						}
 					: {}),
+				simSpace,
 				// The pre-seeded-table note goes to the agent, but the recorded turn
 				// (and the graded transcript) keeps the clean user prompt.
 				openingMessageSuffix: scenarioSeedTablesNote,
@@ -1180,11 +1345,17 @@ export async function buildWorkflow(config: BuildWorkflowConfig): Promise<BuildR
 				threadId,
 				openingMessage + scenarioSeedTablesNote,
 				openingAttachments,
-				buildMode,
 				promptVersion,
 				openingHandoffContext,
 				observerThresholdTokens,
 			);
+			// An empty answer reads to the agent as "no preference", which steers it
+			// off the path a real user would pick, so questions still get the proxy.
+			const questionProxy = new UserProxyLlm({
+				conversation: [{ role: 'user', text: recordedOpeningMessage }],
+				logger,
+				accountNotes: simSpace?.accountNotes,
+			});
 			try {
 				await waitForAllActivity({
 					client,
@@ -1198,6 +1369,17 @@ export async function buildWorkflow(config: BuildWorkflowConfig): Promise<BuildR
 					inactivityTimeoutMs: INACTIVITY_TIMEOUT_MS,
 					logger,
 					proxyResponses,
+					confirmationStrategy: async (event) => {
+						const payload = getEventPayload(event);
+						// With simulated services, a setup field needs a value that exists in the
+						// user's accounts: the user fills the card, as with a question.
+						const fillsSetupCard = simSpace !== undefined && asksForParameters(payload);
+						if (payload.inputType !== 'questions' && !fillsSetupCard) {
+							return buildAutoApprovePayload(event);
+						}
+						questionProxy.ingestEvents(events);
+						return await questionProxy.respondToConfirmation(event);
+					},
 				});
 			} catch (error: unknown) {
 				if (!(error instanceof RunTimeoutError)) throw error;
@@ -1237,13 +1419,14 @@ export async function buildWorkflow(config: BuildWorkflowConfig): Promise<BuildR
 
 		const messageWorkflowIds = extractWorkflowIdsFromMessages(threadMessages.messages);
 		const eventOutcome = extractOutcomeFromEvents(events);
+		parsedToolCalls = eventOutcome.toolCalls;
 		// Restored workflows keep a seeded build scoreable/cleanable even if the
 		// live turn touches no workflow tool; live ids stay first (primary artifact).
 		const threadWorkflowIds = [
 			...new Set([...eventOutcome.workflowIds, ...messageWorkflowIds, ...restoredWorkflowIds]),
 		];
 		// Same for a restored agent, without which a live turn that never calls
-		// `build-agent` would grade against no agent at all — so a seeded agent alone
+		// `agent_builder_build_agent` would grade against no agent at all — so a seeded agent alone
 		// marks the case agent-anchored.
 		const seenAgentIds = new Set(
 			eventOutcome.artifactRefs.filter((ref) => ref.type === 'agent').map((ref) => ref.id),
@@ -1254,12 +1437,16 @@ export async function buildWorkflow(config: BuildWorkflowConfig): Promise<BuildR
 			seedActiveAgentId && restoredAgentIds.includes(seedActiveAgentId)
 				? [seedActiveAgentId, ...restoredAgentIds.filter((id) => id !== seedActiveAgentId)]
 				: restoredAgentIds;
-		const artifactRefs: ArtifactRef[] = [
+		const builtRefs: ArtifactRef[] = [
 			...eventOutcome.artifactRefs,
 			...restoredAgentOrder
 				.filter((id) => !seenAgentIds.has(id))
 				.map((id) => ({ type: 'agent' as const, id })),
 		];
+		const buildProjectId = buildProject?.projectId;
+		const artifactRefs = buildProjectId
+			? builtRefs.map((ref) => ({ ...ref, projectId: buildProjectId }))
+			: builtRefs;
 		const buildTrace: BuildTrace = {
 			finalText:
 				eventOutcome.finalText.length > 0 ? eventOutcome.finalText : lastAgentText(transcript),
@@ -1304,6 +1491,8 @@ export async function buildWorkflow(config: BuildWorkflowConfig): Promise<BuildR
 					createdDataTableIds: [...outcome.dataTablesCreated, ...restoredDataTableIds],
 					createdAgentIds: restoredAgentIds,
 					createdProjectIds: seededProjectIds,
+					...buildProjectFields(),
+					...toolCallFaultFields(),
 					createdFolderIds: restoredFolderIds,
 					conversationMetrics,
 					events,
@@ -1330,6 +1519,8 @@ export async function buildWorkflow(config: BuildWorkflowConfig): Promise<BuildR
 				createdDataTableIds: [...outcome.dataTablesCreated, ...restoredDataTableIds],
 				createdAgentIds: restoredAgentIds,
 				createdProjectIds: seededProjectIds,
+				...buildProjectFields(),
+				...toolCallFaultFields(),
 				createdFolderIds: restoredFolderIds,
 				seededScenarioTableIdsByName: scenarioTableIdsByName,
 				artifactRefs,
@@ -1374,11 +1565,14 @@ export async function buildWorkflow(config: BuildWorkflowConfig): Promise<BuildR
 			...(priorRunFailed ? { priorRunFailed } : {}),
 			workflowId: outcome.workflowsCreated[0].id,
 			workflowJsons: outcome.workflowJsons,
+			...(simSpace ? { simRefs: simSpace.refs, simAccountNotes: simSpace.accountNotes } : {}),
 			buildTrace,
 			createdWorkflowIds: outcome.workflowsCreated.map((wf) => wf.id),
 			createdDataTableIds: [...outcome.dataTablesCreated, ...restoredDataTableIds],
 			createdAgentIds: restoredAgentIds,
 			createdProjectIds: seededProjectIds,
+			...buildProjectFields(),
+			...toolCallFaultFields(),
 			createdFolderIds: restoredFolderIds,
 			seededScenarioTableIdsByName: scenarioTableIdsByName,
 			artifactRefs,
@@ -1403,6 +1597,8 @@ export async function buildWorkflow(config: BuildWorkflowConfig): Promise<BuildR
 			createdDataTableIds: [...restoredDataTableIds, ...builtDataTableIds],
 			createdAgentIds: restoredAgentIds,
 			createdProjectIds: seededProjectIds,
+			...buildProjectFields(),
+			...toolCallFaultFields(),
 			createdFolderIds: restoredFolderIds,
 			conversationMetrics,
 			events,
@@ -1414,6 +1610,7 @@ export async function buildWorkflow(config: BuildWorkflowConfig): Promise<BuildR
 			credentialSetup: await credentialSetupFacts(),
 		};
 	} finally {
+		await simSpace?.close();
 		// Covers every return path above: a leaked browser or an open fixture port
 		// would outlive the case and poison the next one.
 		if (credentialSetupLane) {

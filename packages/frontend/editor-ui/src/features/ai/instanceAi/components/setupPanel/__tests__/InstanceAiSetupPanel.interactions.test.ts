@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { toArtifactTurns } from '../../../agentTreeArtifactTurns';
 import { mock } from 'vitest-mock-extended';
 import { computed, defineComponent, h, reactive, ref, type PropType } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
@@ -22,6 +23,7 @@ import {
 	readPendingInstanceAiSetupCredentialSelections,
 	type InstanceAiAgentNode,
 	type InstanceAiCredentialSetupHint,
+	type InstanceAiMessage,
 	type InstanceAiSetupItem,
 	type PushMessage,
 } from '@n8n/api-types';
@@ -34,6 +36,7 @@ import type {
 	ICredentialsResponse,
 } from '@/features/credentials/credentials.types';
 import { getWorkflow } from '@/app/api/workflows';
+import { getUsableCredentials } from '@/features/credentials/credentials.api';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import {
 	createWorkflowDocumentId,
@@ -78,6 +81,10 @@ vi.mock('@/app/api/workflows', async (importOriginal) => ({
 	...(await importOriginal<object>()),
 	getWorkflow: vi.fn(),
 }));
+vi.mock('@/features/credentials/credentials.api', async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	getUsableCredentials: vi.fn().mockResolvedValue([]),
+}));
 vi.mock('@/app/composables/useNodeHelpers', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('@/app/composables/useNodeHelpers')>();
 	return {
@@ -90,8 +97,11 @@ vi.mock('@/app/composables/useNodeHelpers', async (importOriginal) => {
 	};
 });
 
+// The tests set the agent tree. The panel reads the artifact turns that it maps to.
 let thread: SetupPanelThreadSource &
-	Pick<ThreadRuntime, 'id' | 'sendMessage' | 'rememberManualExecution'>;
+	Pick<ThreadRuntime, 'id' | 'sendMessage' | 'rememberManualExecution'> & {
+		messages: Array<{ agentTree?: InstanceAiAgentNode }>;
+	};
 let threadMetadata = ref<Record<string, unknown>>({});
 vi.mock('../../../instanceAi.store', () => ({
 	useThread: () => thread,
@@ -311,6 +321,11 @@ describe('InstanceAiSetupPanel interactions', () => {
 		credentials.setCredentials(accounts);
 		credentials.fetchUsableCredentials.mockResolvedValue([]);
 		credentials.hasUsableCredentialsForScope = vi.fn().mockReturnValue(true);
+		// Tests set the slice directly; the panel reads it as the Assistant scope's list.
+		credentials.usableCredentials = Object.fromEntries(
+			accounts.map((account) => [account.id, account]),
+		);
+		credentials.getUsableCredentialsForScope = vi.fn(() => credentials.usableCredentials);
 		credentials.getNewCredentialName.mockResolvedValue('Slack account');
 		credentials.getCredentialTypeByName = vi.fn().mockReturnValue({
 			name: 'slackApi',
@@ -343,7 +358,10 @@ describe('InstanceAiSetupPanel interactions', () => {
 		documentStore = useWorkflowDocumentStore(createWorkflowDocumentId('wf-1'));
 		thread = reactive({
 			id: 'thread-1',
-			messages: [],
+			messages: [] as InstanceAiMessage[],
+			get artifactTurns() {
+				return toArtifactTurns(this.messages);
+			},
 			setupItemsByWorkflowId: {
 				'wf-1': [
 					{ id: 'wf-1:credential:slackApi', kind: 'credential', credentialType: 'slackApi' },
@@ -366,13 +384,26 @@ describe('InstanceAiSetupPanel interactions', () => {
 			toolCalls: [
 				{
 					toolCallId: 'update',
-					toolName: 'workflows',
+					toolName: 'workflow_builder_workflows',
 					isLoading: true,
 					args: { action: 'update', workflowId: 'wf-1' },
 				},
 			],
 		};
 		thread.messages = [{ agentTree }];
+	}
+
+	/** Uses the store's real usable-credential fetch and getters, with this API response. */
+	function useRealUsableCredentials(response: ICredentialsResponse[]) {
+		const credentials = mockedStore(useCredentialsStore);
+		vi.mocked(getUsableCredentials).mockResolvedValue(response);
+		credentials.fetchUsableCredentials.mockReset();
+		// @ts-expect-error Resets the getter override from beforeEach to the real computed.
+		credentials.usableCredentials = undefined;
+		// @ts-expect-error Resets the getter override from beforeEach to the real computed.
+		credentials.hasUsableCredentialsForScope = undefined;
+		// @ts-expect-error Resets the getter override from beforeEach to the real computed.
+		credentials.getUsableCredentialsForScope = undefined;
 	}
 
 	function renderPanel(hydrated = true, options: RenderOptions<typeof InstanceAiSetupPanel> = {}) {
@@ -601,7 +632,7 @@ describe('InstanceAiSetupPanel interactions', () => {
 		});
 		const credentials = mockedStore(useCredentialsStore);
 		credentials.setCredentials([credential]);
-		credentials.usableCredentials = { [credential.id]: credential };
+		useRealUsableCredentials([credential]);
 		saved.nodes[0].credentials = { slackApi: { id: credential.id, name: credential.name } };
 		const view = renderPanel(false, {
 			global: { stubs: { InstanceAiSetupCredential: false, NodeCredentials: false } },
@@ -631,6 +662,36 @@ describe('InstanceAiSetupPanel interactions', () => {
 			credential.type,
 		);
 		expect(updateWorkflow).not.toHaveBeenCalled();
+	});
+
+	it('keeps credential rows available after an Assistant-scoped credential fetch', async () => {
+		const credentials = mockedStore(useCredentialsStore);
+		useRealUsableCredentials([]);
+		const view = renderPanel();
+		const row = await view.findByRole('button', { name: /Slack/ });
+		await waitFor(() => expect(row).toBeEnabled());
+
+		// The credential detail, the existing-credential picker and setup cards fetch this scope.
+		await credentials.fetchUsableCredentials({ workflowId: 'wf-1', forAssistant: true });
+		await flushPromises();
+
+		expect(view.getByRole('button', { name: /Slack/ })).toBeEnabled();
+	});
+
+	it.each([
+		['the embedded canvas', { workflowId: 'wf-1' }],
+		['a credential request card', { projectId: 'project-1', forAssistant: true }],
+	] as const)('keeps credential rows available after %s fetches its scope', async (_, scope) => {
+		const credentials = mockedStore(useCredentialsStore);
+		useRealUsableCredentials([]);
+		const view = renderPanel();
+		const row = await view.findByRole('button', { name: /Slack/ });
+		await waitFor(() => expect(row).toBeEnabled());
+
+		await credentials.fetchUsableCredentials(scope);
+		await flushPromises();
+
+		expect(view.getByRole('button', { name: /Slack/ })).toBeEnabled();
 	});
 
 	it('keeps a completed workflow dismissed when its execution finishes on another artifact', async () => {
@@ -1221,6 +1282,7 @@ describe('InstanceAiSetupPanel interactions', () => {
 			rolesManaged: false,
 		};
 		saved.homeProject = project;
+		mockedStore(useCredentialsStore).usableCredentials = {};
 		const uiStore = mockedStore(useUIStore);
 		const { findByRole } = renderPanel(false, {
 			props: { projectId: undefined },

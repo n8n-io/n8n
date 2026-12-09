@@ -6,12 +6,12 @@ import { mock } from 'vitest-mock-extended';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { ProjectService } from '@/services/project.service.ee';
-import { RoleService } from '@n8n/backend-services';
-import { Telemetry } from '@/telemetry';
+import { type CredentialsFinderService, RoleService, TelemetryProxy } from '@n8n/backend-services';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { createWorkflow } from './mock.utils';
 import { getWorkflowDetails, createWorkflowDetailsTool } from '../tools/get-workflow-details.tool';
+import { workflowDetailsOutputSchema } from '../tools/schemas';
 import { getTriggerDetails } from '../tools/webhook-utils';
 
 vi.mock('../tools/webhook-utils', () => ({
@@ -24,6 +24,7 @@ describe('get-workflow-details MCP tool', () => {
 	const user = Object.assign(new User(), { id: 'user-1' });
 	const baseWebhookUrl = 'https://example.test';
 	const nodeTypes = mock<INodeTypes>();
+	const credentialsFinderService = mock<CredentialsFinderService>();
 
 	describe('smoke tests', () => {
 		test('it creates tool correctly', () => {
@@ -31,7 +32,7 @@ describe('get-workflow-details MCP tool', () => {
 				findWorkflowForUser: vi.fn(),
 			});
 			const credentialsService = mockInstance(CredentialsService, {});
-			const telemetry = mockInstance(Telemetry, {
+			const telemetry = mockInstance(TelemetryProxy, {
 				track: vi.fn(),
 			});
 			const roleService = mockInstance(RoleService, {
@@ -47,6 +48,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				workflowFinderService,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				telemetry,
@@ -86,6 +88,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				workflowFinderService,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,
@@ -152,6 +155,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				workflowFinderService,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,
@@ -182,6 +186,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				workflowFinderService,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,
@@ -206,6 +211,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				workflowFinderService,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,
@@ -220,7 +226,11 @@ describe('get-workflow-details MCP tool', () => {
 				'wf-1',
 				user,
 				['workflow:read'],
-				expect.objectContaining({ includeActiveVersion: true, includeParentFolder: true }),
+				expect.objectContaining({
+					includeActiveVersion: true,
+					includeParentFolder: true,
+					publishHistory: 'none',
+				}),
 			);
 
 			expect(payload.workflow.nodes).toBeUndefined();
@@ -242,6 +252,72 @@ describe('get-workflow-details MCP tool', () => {
 			expect(payload.workflow.nodeCount).toBe(2);
 		});
 
+		describe('pinned data', () => {
+			const pinData = { Fixture: [{ json: { id: 'fx-17' } }, { json: { id: 'fx-18' } }] };
+
+			const getDetails = async (
+				workflow: WorkflowEntity,
+				options: { includePinData?: boolean } = {},
+			) =>
+				await getWorkflowDetails(
+					user,
+					baseWebhookUrl,
+					mockInstance(WorkflowFinderService, {
+						findWorkflowForUser: vi.fn().mockResolvedValue(workflow),
+					}),
+					mockInstance(CredentialsService, {}),
+					credentialsFinderService,
+					nodeTypes,
+					{ webhook: 'webhook', webhookTest: 'webhook-test' },
+					roleService,
+					projectService,
+					{ workflowId: 'wf-1', ...options },
+				);
+
+			test('reports pinned item counts without the items by default', async () => {
+				const payload = await getDetails(createWorkflow({ pinData }));
+
+				expect(payload.workflow.pinnedItemCounts).toEqual({ Fixture: 2 });
+				expect(payload.workflow.pinData).toBeUndefined();
+			});
+
+			test('returns the pinned items when includePinData is true', async () => {
+				const payload = await getDetails(createWorkflow({ pinData }), { includePinData: true });
+
+				expect(payload.workflow.pinnedItemCounts).toEqual({ Fixture: 2 });
+				expect(payload.workflow.pinData).toEqual(pinData);
+			});
+
+			test('omits both fields when the workflow has no pinned data', async () => {
+				const payload = await getDetails(createWorkflow({ pinData: {} }), {
+					includePinData: true,
+				});
+
+				expect(payload.workflow.pinnedItemCounts).toBeUndefined();
+				expect(payload.workflow.pinData).toBeUndefined();
+			});
+
+			test('skips stored pin values that are not lists of items', async () => {
+				const storedPinData = {
+					...pinData,
+					Empty: null,
+					Single: { json: { id: 'fx-19' } },
+					Mixed: [{ json: { id: 'fx-20' } }, null, 'text'],
+				} as unknown as WorkflowEntity['pinData'];
+
+				const payload = await getDetails(createWorkflow({ pinData: storedPinData }), {
+					includePinData: true,
+				});
+
+				expect(payload.workflow.pinnedItemCounts).toEqual({ Fixture: 2, Mixed: 1 });
+				expect(payload.workflow.pinData).toEqual({
+					...pinData,
+					Mixed: [{ json: { id: 'fx-20' } }],
+				});
+				expect(() => workflowDetailsOutputSchema.parse(payload)).not.toThrow();
+			});
+		});
+
 		test("returns all graph fields when detailLevel is 'full'", async () => {
 			const workflow = createWorkflow({ activeVersionId: uuid() });
 			const workflowFinderService = mockInstance(WorkflowFinderService, {
@@ -255,6 +331,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				workflowFinderService,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,
@@ -286,6 +363,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				inSyncFinder,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,
@@ -313,6 +391,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				divergedFinder,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,
@@ -347,6 +426,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				movedFinder,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,
@@ -387,6 +467,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				workflowFinderService,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,
@@ -423,6 +504,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				workflowFinderService,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,
@@ -449,6 +531,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				workflowFinderService,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,
@@ -475,6 +558,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				workflowFinderService,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,
@@ -506,6 +590,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				workflowFinderService,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,
@@ -558,6 +643,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				workflowFinderService,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,
@@ -585,6 +671,7 @@ describe('get-workflow-details MCP tool', () => {
 					baseWebhookUrl,
 					wfFinder,
 					credentialsService,
+					credentialsFinderService,
 					nodeTypes,
 					endpoints,
 					roleService,
@@ -607,6 +694,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				workflowFinderService,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,

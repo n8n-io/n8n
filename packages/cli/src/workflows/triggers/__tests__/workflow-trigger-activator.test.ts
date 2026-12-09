@@ -4,19 +4,26 @@ import type { WorkflowsConfig } from '@n8n/config';
 import type { IWorkflowDb, WorkflowEntity, WorkflowRepository } from '@n8n/db';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { ErrorReporter, Span, Tracing } from 'n8n-core';
-import type { IWebhookData, IWorkflowExecuteAdditionalData } from 'n8n-workflow';
+import type {
+	INode,
+	IWebhookData,
+	IWorkflowBase,
+	IWorkflowExecuteAdditionalData,
+} from 'n8n-workflow';
 import {
-	UserError,
 	WebhookPathTakenError,
 	WorkflowActivationError,
 	WorkflowDeactivationError,
 	WorkflowExpression,
 } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 
 import type { ActivationErrorsService } from '@/activation-errors.service';
 import { TRIGGER_ACTIVATION_MAX_ATTEMPTS, TRIGGER_TEARDOWN_MAX_ATTEMPTS } from '@/constants';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
+import { WorkflowPublicationLifecycleLock } from '@/workflows/publication/workflow-publication-lifecycle-lock';
+import type { AsyncTriggerRegistrar } from '@/workflows/triggers/async-trigger-registrar';
 import type {
 	NonWebhookTriggerRegistrar,
 	PreparedNonWebhookTriggerRegistration,
@@ -55,6 +62,7 @@ type ActivatorOverrides = {
 	activationErrorsService?: ActivationErrorsService;
 	tracing?: Tracing;
 	eventService?: EventService;
+	lifecycleLock?: WorkflowPublicationLifecycleLock;
 };
 
 function buildActivator(overrides: ActivatorOverrides = {}) {
@@ -64,7 +72,11 @@ function buildActivator(overrides: ActivatorOverrides = {}) {
 		overrides.nodeTypes ?? createNodeTypes(),
 		overrides.workflowRepository ?? mock<WorkflowRepository>(),
 		overrides.workflowStaticDataService ?? mock<WorkflowStaticDataService>(),
-		overrides.workflowsConfig ?? mock<WorkflowsConfig>({ useWorkflowPublicationService: true }),
+		overrides.workflowsConfig ??
+			mock<WorkflowsConfig>({
+				useWorkflowPublicationService: true,
+				publicationOutboxLeaseSeconds: 120,
+			}),
 		overrides.triggerExecutionContextFactory ?? mock<TriggerExecutionContextFactory>(),
 		overrides.webhookTriggerRegistrar ?? mock<WebhookTriggerRegistrar>(),
 		overrides.nonWebhookTriggerRegistrar ?? mock<NonWebhookTriggerRegistrar>(),
@@ -72,6 +84,7 @@ function buildActivator(overrides: ActivatorOverrides = {}) {
 		overrides.activationErrorsService ?? mock<ActivationErrorsService>(),
 		overrides.tracing ?? tracing,
 		overrides.eventService ?? eventService,
+		overrides.lifecycleLock ?? new WorkflowPublicationLifecycleLock(),
 	);
 }
 
@@ -355,6 +368,45 @@ describe('WorkflowTriggerActivator', () => {
 		expect(webhookTriggerRegistrar.register).toHaveBeenCalledWith(
 			expect.objectContaining({ webhookData, activation: 'init' }),
 		);
+	});
+
+	test('shares the static data of registered triggers before it registers any node', async () => {
+		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(
+			mock<IWorkflowExecuteAdditionalData>(),
+		);
+		const callOrder: string[] = [];
+		const nonWebhookTriggerRegistrar = mock<NonWebhookTriggerRegistrar>();
+		nonWebhookTriggerRegistrar.createRegistrationContext.mockReturnValue(
+			mock<PreparedNonWebhookTriggerRegistration>(),
+		);
+		nonWebhookTriggerRegistrar.getTriggerNodeIds.mockReturnValue(['t']);
+		nonWebhookTriggerRegistrar.shareStaticData.mockImplementation(() => {
+			callOrder.push('share');
+		});
+		nonWebhookTriggerRegistrar.register.mockImplementation(async () => {
+			callOrder.push('register');
+		});
+		const webhookTriggerRegistrar = mock<WebhookTriggerRegistrar>();
+		webhookTriggerRegistrar.getWebhookTriggers.mockImplementation(() => {
+			callOrder.push('webhooks');
+			return [];
+		});
+		const activator = buildActivator({ webhookTriggerRegistrar, nonWebhookTriggerRegistrar });
+		const nodeIds = new Set(['t']);
+
+		await activator.activate(
+			mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+			{ nodes: [node('t', 'trigger')], connections: {} },
+			nodeIds,
+			'update',
+			abort,
+		);
+
+		const [sharedWorkflow, sharedNodeIds] =
+			nonWebhookTriggerRegistrar.shareStaticData.mock.calls[0];
+		expect(sharedWorkflow).toBe(nonWebhookTriggerRegistrar.register.mock.calls[0][0]);
+		expect(sharedNodeIds).toBe(nodeIds);
+		expect(callOrder[0]).toBe('share');
 	});
 
 	test('keeps the activation isolate until both concurrent phases settle after a phase error', async () => {
@@ -1292,6 +1344,8 @@ describe('WorkflowTriggerActivator', () => {
 			activationErrorsService?: ActivationErrorsService;
 			errorReporter?: ErrorReporter;
 			workflowStaticDataService?: WorkflowStaticDataService;
+			workflowsConfig?: WorkflowsConfig;
+			lifecycleLock?: WorkflowPublicationLifecycleLock;
 		}) {
 			vi.spyOn(WorkflowExpression.prototype, 'acquireIsolate').mockResolvedValue(true);
 			vi.spyOn(WorkflowExpression.prototype, 'releaseIsolate').mockResolvedValue(undefined);
@@ -1327,9 +1381,10 @@ describe('WorkflowTriggerActivator', () => {
 			workflowData: mock<IWorkflowDb>({ id: 'wf-1', name: 'Test workflow' }),
 			mode: 'trigger' as const,
 			activation: 'update' as const,
+			isCurrentRegistration: () => true,
 		};
 
-		test('tears the node down, surfaces the error, runs the error workflow, then reactivates and clears the error', async () => {
+		test('tears the node down, saves static data, surfaces the error and runs the error workflow, without starting the node again', async () => {
 			const callOrder: string[] = [];
 			const nonWebhookTriggerRegistrar = mock<NonWebhookTriggerRegistrar>();
 			nonWebhookTriggerRegistrar.deregister.mockImplementation(async () => {
@@ -1367,18 +1422,57 @@ describe('WorkflowTriggerActivator', () => {
 			onTriggerFailure(failure);
 			await flushPromises();
 
-			expect(callOrder).toEqual([
-				'teardown',
-				'register-error',
-				'error-workflow',
-				'reactivate',
-				'save-static',
-				'clear-error',
-			]);
-			expect(nonWebhookTriggerRegistrar.deregister).toHaveBeenCalledWith('wf-1', 't');
-			expect(workflowStaticDataService.saveStaticData).toHaveBeenCalledTimes(1);
+			expect(callOrder).toEqual(['teardown', 'save-static', 'register-error', 'error-workflow']);
+			expect(nonWebhookTriggerRegistrar.deregister).toHaveBeenCalledWith(
+				'wf-1',
+				't',
+				expect.any(Function),
+			);
 			expect(activationErrorsService.register).toHaveBeenCalledWith('wf-1', 'trigger crashed');
-			expect(activationErrorsService.deregister).toHaveBeenCalledWith('wf-1');
+		});
+
+		test('records the activation error before it releases the workflow lock', async () => {
+			const lifecycleLock = new WorkflowPublicationLifecycleLock();
+			const activationErrorsService = mock<ActivationErrorsService>();
+			let isLockedWhileRecording: boolean | undefined;
+			const onTriggerFailure = await activateAndCaptureFailureHandler({
+				nonWebhookTriggerRegistrar: mock<NonWebhookTriggerRegistrar>(),
+				activationErrorsService,
+				lifecycleLock,
+			});
+			activationErrorsService.register.mockImplementation(async () => {
+				isLockedWhileRecording = lifecycleLock.isLocked('wf-1');
+			});
+
+			onTriggerFailure(failure);
+			await flushPromises();
+
+			expect(isLockedWhileRecording).toBe(true);
+		});
+
+		test('releases the workflow lock and runs the error workflow when recording the activation error stalls', async () => {
+			const lifecycleLock = new WorkflowPublicationLifecycleLock();
+			const activationErrorsService = mock<ActivationErrorsService>();
+			const triggerExecutionContextFactory = mock<TriggerExecutionContextFactory>();
+			const onTriggerFailure = await activateAndCaptureFailureHandler({
+				nonWebhookTriggerRegistrar: mock<NonWebhookTriggerRegistrar>(),
+				activationErrorsService,
+				triggerExecutionContextFactory,
+				lifecycleLock,
+			});
+			activationErrorsService.register.mockReturnValue(new Promise(() => {}));
+			vi.useFakeTimers();
+
+			try {
+				onTriggerFailure(failure);
+				await vi.advanceTimersByTimeAsync(5_000);
+
+				expect(lifecycleLock.isLocked('wf-1')).toBe(false);
+				expect(activationErrorsService.register).toHaveBeenCalledTimes(1);
+				expect(triggerExecutionContextFactory.executeErrorWorkflow).toHaveBeenCalledTimes(1);
+			} finally {
+				vi.useRealTimers();
+			}
 		});
 
 		test('runs the error workflow with a workflow activation error wrapping the cause', async () => {
@@ -1402,35 +1496,237 @@ describe('WorkflowTriggerActivator', () => {
 			expect(passedMode).toBe('trigger');
 		});
 
-		test('leaves the surfaced error in place when reactivation exhausts its retry budget', async () => {
+		test('logs only, when the failing registration is no longer current', async () => {
 			const nonWebhookTriggerRegistrar = mock<NonWebhookTriggerRegistrar>();
-			const errorReporter = mock<ErrorReporter>();
+			const triggerExecutionContextFactory = mock<TriggerExecutionContextFactory>();
 			const activationErrorsService = mock<ActivationErrorsService>();
-
+			const errorReporter = mock<ErrorReporter>();
 			const onTriggerFailure = await activateAndCaptureFailureHandler({
 				nonWebhookTriggerRegistrar,
+				triggerExecutionContextFactory,
 				activationErrorsService,
 				errorReporter,
 			});
+			errorReporter.warn.mockClear();
+			logger.info.mockClear();
 
-			// Reactivation fails transiently on every attempt, exhausting the budget.
-			// Reset first so we only count the reactivation calls, not the initial activation.
-			nonWebhookTriggerRegistrar.register.mockReset();
-			nonWebhookTriggerRegistrar.register.mockRejectedValue(new Error('still broken'));
+			onTriggerFailure({ ...failure, isCurrentRegistration: () => false });
+			await flushPromises();
+
+			expect(logger.info).toHaveBeenCalledWith(
+				'Ignored a runtime error of trigger node "t" from a connection that is not the current one',
+				expect.objectContaining({ workflowId: 'wf-1', nodeId: 't' }),
+			);
+			expect(errorReporter.warn).not.toHaveBeenCalled();
+			expect(nonWebhookTriggerRegistrar.deregister).not.toHaveBeenCalled();
+			expect(triggerExecutionContextFactory.executeErrorWorkflow).not.toHaveBeenCalled();
+			expect(activationErrorsService.register).not.toHaveBeenCalled();
+		});
+
+		test('surfaces the failure and runs the error workflow when the teardown fails', async () => {
+			const nonWebhookTriggerRegistrar = mock<NonWebhookTriggerRegistrar>();
+			const triggerExecutionContextFactory = mock<TriggerExecutionContextFactory>();
+			const activationErrorsService = mock<ActivationErrorsService>();
+			const onTriggerFailure = await activateAndCaptureFailureHandler({
+				nonWebhookTriggerRegistrar,
+				triggerExecutionContextFactory,
+				activationErrorsService,
+			});
+			nonWebhookTriggerRegistrar.deregister.mockRejectedValue(new Error('close failed'));
 
 			onTriggerFailure(failure);
 			await flushPromises();
 
-			// One register call per attempt, all during reactivation.
-			expect(nonWebhookTriggerRegistrar.register).toHaveBeenCalledTimes(MAX_ATTEMPTS);
-			// The node stays down: the surfaced error is registered but never cleared.
 			expect(activationErrorsService.register).toHaveBeenCalledWith('wf-1', 'trigger crashed');
-			expect(activationErrorsService.deregister).not.toHaveBeenCalled();
-			// The reactivation failure is reported (once for the runtime error, once for the giveup).
-			expect(errorReporter.error).toHaveBeenCalledWith(
-				expect.objectContaining({ message: 'still broken' }),
-				expect.anything(),
+			expect(triggerExecutionContextFactory.executeErrorWorkflow).toHaveBeenCalledTimes(1);
+		});
+
+		test('runs the error workflow and logs a recording failure when storing the activation error fails', async () => {
+			const triggerExecutionContextFactory = mock<TriggerExecutionContextFactory>();
+			const activationErrorsService = mock<ActivationErrorsService>();
+			activationErrorsService.register.mockRejectedValue(new Error('cache unavailable'));
+			const onTriggerFailure = await activateAndCaptureFailureHandler({
+				nonWebhookTriggerRegistrar: mock<NonWebhookTriggerRegistrar>(),
+				triggerExecutionContextFactory,
+				activationErrorsService,
+			});
+			logger.error.mockClear();
+
+			onTriggerFailure(failure);
+			await flushPromises();
+
+			expect(triggerExecutionContextFactory.executeErrorWorkflow).toHaveBeenCalledTimes(1);
+			expect(logger.error.mock.calls.map(([message]) => message)).toEqual([
+				'Failed to record the activation error of trigger node "t" of workflow "Test workflow" after a runtime failure',
+			]);
+		});
+
+		test('waits for the workflow lock before it tears the failed node down', async () => {
+			const nonWebhookTriggerRegistrar = mock<NonWebhookTriggerRegistrar>();
+			const lifecycleLock = new WorkflowPublicationLifecycleLock();
+			const onTriggerFailure = await activateAndCaptureFailureHandler({
+				nonWebhookTriggerRegistrar,
+				lifecycleLock,
+			});
+			const publication = createDeferredPromise();
+			const heldByPublication = lifecycleLock.runExclusive({
+				workflowId: 'wf-1',
+				fn: async () => await publication.promise,
+				signal: new AbortController().signal,
+			});
+
+			onTriggerFailure(failure);
+			await flushPromises();
+			expect(nonWebhookTriggerRegistrar.deregister).not.toHaveBeenCalled();
+
+			publication.resolve();
+			await heldByPublication;
+			await flushPromises();
+			expect(nonWebhookTriggerRegistrar.deregister).toHaveBeenCalledTimes(1);
+		});
+
+		test('saves static data before it releases the workflow lock', async () => {
+			const workflowStaticDataService = mock<WorkflowStaticDataService>();
+			const lifecycleLock = new WorkflowPublicationLifecycleLock();
+			const onTriggerFailure = await activateAndCaptureFailureHandler({
+				nonWebhookTriggerRegistrar: mock<NonWebhookTriggerRegistrar>(),
+				workflowStaticDataService,
+				lifecycleLock,
+			});
+			workflowStaticDataService.saveStaticData.mockClear();
+			const save = createDeferredPromise();
+			workflowStaticDataService.saveStaticData.mockReturnValue(save.promise);
+
+			onTriggerFailure(failure);
+			await flushPromises();
+			expect(lifecycleLock.isLocked('wf-1')).toBe(true);
+
+			save.resolve();
+			await flushPromises();
+			expect(lifecycleLock.isLocked('wf-1')).toBe(false);
+		});
+
+		test('keeps the workflow lock until a teardown left pending by a failed durable removal settles', async () => {
+			const nonWebhookTriggerRegistrar = mock<NonWebhookTriggerRegistrar>();
+			const lifecycleLock = new WorkflowPublicationLifecycleLock();
+			const onTriggerFailure = await activateAndCaptureFailureHandler({
+				nonWebhookTriggerRegistrar,
+				lifecycleLock,
+			});
+			const inMemoryTeardown = createDeferredPromise();
+			nonWebhookTriggerRegistrar.deregister.mockImplementation(
+				async (_workflowId, _nodeId, onDetached) => {
+					onDetached?.(inMemoryTeardown.promise);
+					throw new Error('durable job removal failed');
+				},
 			);
+
+			onTriggerFailure(failure);
+			await flushPromises();
+			expect(lifecycleLock.isLocked('wf-1')).toBe(true);
+
+			inMemoryTeardown.resolve();
+			await flushPromises();
+			expect(lifecycleLock.isLocked('wf-1')).toBe(false);
+		});
+
+		test('releases the workflow lock after half a lease when the teardown never settles', async () => {
+			const LEASE_SECONDS = 0.02;
+			const nonWebhookTriggerRegistrar = mock<NonWebhookTriggerRegistrar>();
+			const errorReporter = mock<ErrorReporter>();
+			const lifecycleLock = new WorkflowPublicationLifecycleLock();
+			const onTriggerFailure = await activateAndCaptureFailureHandler({
+				nonWebhookTriggerRegistrar,
+				errorReporter,
+				lifecycleLock,
+				workflowsConfig: mock<WorkflowsConfig>({
+					useWorkflowPublicationService: true,
+					publicationOutboxLeaseSeconds: LEASE_SECONDS,
+				}),
+			});
+			errorReporter.error.mockClear();
+			nonWebhookTriggerRegistrar.deregister.mockReturnValue(new Promise(() => {}));
+
+			onTriggerFailure(failure);
+			await new Promise((resolve) => setTimeout(resolve, LEASE_SECONDS * 1000 * 2));
+
+			expect(lifecycleLock.isLocked('wf-1')).toBe(false);
+			expect(errorReporter.error.mock.calls.map(([error]) => (error as Error).message)).toEqual([
+				'Released the workflow lock while a runtime trigger teardown is still pending',
+			]);
+		});
+
+		test('surfaces the failure and runs the error workflow when the teardown outlives the lock hold', async () => {
+			const LEASE_SECONDS = 0.02;
+			const nonWebhookTriggerRegistrar = mock<NonWebhookTriggerRegistrar>();
+			const triggerExecutionContextFactory = mock<TriggerExecutionContextFactory>();
+			const activationErrorsService = mock<ActivationErrorsService>();
+			const onTriggerFailure = await activateAndCaptureFailureHandler({
+				nonWebhookTriggerRegistrar,
+				triggerExecutionContextFactory,
+				activationErrorsService,
+				workflowsConfig: mock<WorkflowsConfig>({
+					useWorkflowPublicationService: true,
+					publicationOutboxLeaseSeconds: LEASE_SECONDS,
+				}),
+			});
+			nonWebhookTriggerRegistrar.deregister.mockReturnValue(new Promise(() => {}));
+
+			onTriggerFailure(failure);
+			await new Promise((resolve) => setTimeout(resolve, LEASE_SECONDS * 1000 * 2));
+
+			expect(activationErrorsService.register).toHaveBeenCalledWith('wf-1', 'trigger crashed');
+			expect(triggerExecutionContextFactory.executeErrorWorkflow).toHaveBeenCalledTimes(1);
+		});
+
+		test('reports a teardown that fails after it outlived the lock hold', async () => {
+			const LEASE_SECONDS = 0.02;
+			const nonWebhookTriggerRegistrar = mock<NonWebhookTriggerRegistrar>();
+			const errorReporter = mock<ErrorReporter>();
+			const onTriggerFailure = await activateAndCaptureFailureHandler({
+				nonWebhookTriggerRegistrar,
+				errorReporter,
+				workflowsConfig: mock<WorkflowsConfig>({
+					useWorkflowPublicationService: true,
+					publicationOutboxLeaseSeconds: LEASE_SECONDS,
+				}),
+			});
+			errorReporter.error.mockClear();
+			const lateTeardown = createDeferredPromise();
+			nonWebhookTriggerRegistrar.deregister.mockReturnValue(lateTeardown.promise);
+
+			onTriggerFailure(failure);
+			await new Promise((resolve) => setTimeout(resolve, LEASE_SECONDS * 1000 * 2));
+			lateTeardown.reject(new Error('durable job removal failed'));
+			await flushPromises();
+
+			expect(errorReporter.error.mock.calls.map(([error]) => (error as Error).message)).toEqual([
+				'Released the workflow lock while a runtime trigger teardown is still pending',
+				'durable job removal failed',
+			]);
+		});
+
+		test('starts one recovery for two back-to-back failures of the same node', async () => {
+			const nonWebhookTriggerRegistrar = mock<NonWebhookTriggerRegistrar>();
+			const triggerExecutionContextFactory = mock<TriggerExecutionContextFactory>();
+			const onTriggerFailure = await activateAndCaptureFailureHandler({
+				nonWebhookTriggerRegistrar,
+				triggerExecutionContextFactory,
+			});
+			let isRegistrationCurrent = true;
+			nonWebhookTriggerRegistrar.deregister.mockImplementation(async () => {
+				isRegistrationCurrent = false;
+			});
+			const sameConnectionFailure = {
+				...failure,
+				isCurrentRegistration: () => isRegistrationCurrent,
+			};
+
+			onTriggerFailure(sameConnectionFailure);
+			onTriggerFailure(sameConnectionFailure);
+			await flushPromises();
+
+			expect(triggerExecutionContextFactory.executeErrorWorkflow).toHaveBeenCalledTimes(1);
 		});
 	});
 
@@ -1679,6 +1975,604 @@ describe('WorkflowTriggerActivator', () => {
 				'Webhook OK',
 				'Webhook Stuck',
 			]);
+		});
+	});
+
+	describe('async trigger registrar', () => {
+		function createAsyncTriggerRegistrar(
+			handledTypes: string[] = ['leased'],
+			registered: string[] = [],
+		) {
+			const registeredIds = new Set(registered);
+			return {
+				handles: vi.fn(({ type }: Pick<INode, 'type' | 'typeVersion'>) =>
+					handledTypes.includes(type),
+				),
+				register: vi.fn(async (_workflowId: string, nodes: INode[]) => {
+					for (const registeredNode of nodes) registeredIds.add(registeredNode.id);
+				}),
+				deregister: vi.fn(async (_workflowId: string, nodeIds: string[]) => {
+					for (const nodeId of nodeIds) registeredIds.delete(nodeId);
+				}),
+				registeredNodeIds: vi.fn(async (_workflowId: string) => new Set(registeredIds)),
+			} satisfies AsyncTriggerRegistrar;
+		}
+
+		function createLeasedNodeTypes() {
+			const nodeTypes = createNodeTypes();
+			const base = createNodeTypes();
+			nodeTypes.getByNameAndVersion.mockImplementation((type: string, version?: number) =>
+				base.getByNameAndVersion(type === 'leased' ? 'trigger' : type, version),
+			);
+			return nodeTypes;
+		}
+
+		function createInMemoryRegistrar(registered: string[] = []) {
+			const nonWebhookTriggerRegistrar = mock<NonWebhookTriggerRegistrar>();
+			nonWebhookTriggerRegistrar.getTriggerNodeIds.mockImplementation((workflow) =>
+				[...workflow.getTriggerNodes(), ...workflow.getPollNodes()].map(
+					(triggerNode) => triggerNode.id,
+				),
+			);
+			nonWebhookTriggerRegistrar.getRegisteredTriggerNodeIds.mockReturnValue(new Set(registered));
+			nonWebhookTriggerRegistrar.createRegistrationContext.mockReturnValue(
+				mock<PreparedNonWebhookTriggerRegistration>(),
+			);
+			return nonWebhookTriggerRegistrar;
+		}
+
+		function createWebhookRegistrar() {
+			const webhookTriggerRegistrar = mock<WebhookTriggerRegistrar>();
+			webhookTriggerRegistrar.getWebhookTriggers.mockReturnValue([]);
+			webhookTriggerRegistrar.getNodeWebhookTriggers.mockReturnValue([]);
+			webhookTriggerRegistrar.getNodesWithUnregisteredWebhooks.mockResolvedValue(new Set());
+			return webhookTriggerRegistrar;
+		}
+
+		const dbWorkflow = () =>
+			mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} });
+
+		beforeEach(() => {
+			vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(
+				mock<IWorkflowExecuteAdditionalData>(),
+			);
+		});
+
+		test('classifies handled nodes as persisted', () => {
+			const activator = buildActivator({ nodeTypes: createLeasedNodeTypes() });
+			activator.setAsyncTriggerRegistrar(createAsyncTriggerRegistrar());
+
+			const kinds = activator.getTriggerKinds([
+				node('l', 'leased'),
+				node('t', 'trigger'),
+				node('w', 'webhook'),
+			]);
+
+			expect(kinds).toEqual(
+				new Map([
+					['l', 'persisted'],
+					['t', 'in-memory'],
+					['w', 'persisted'],
+				]),
+			);
+		});
+
+		test('never reports a handled node as missing from memory', () => {
+			const activator = buildActivator({
+				nodeTypes: createLeasedNodeTypes(),
+				nonWebhookTriggerRegistrar: createInMemoryRegistrar(),
+			});
+			activator.setAsyncTriggerRegistrar(createAsyncTriggerRegistrar());
+
+			const result = activator.getUnregisteredNonWebhookTriggerNodeIds('wf-1', [
+				node('l', 'leased'),
+				node('t', 'trigger'),
+			]);
+
+			expect(result).toEqual(new Set(['t']));
+		});
+
+		test('reports enabled handled nodes the registrar has not registered', async () => {
+			const registrar = createAsyncTriggerRegistrar(['leased'], ['registered']);
+			const activator = buildActivator({ nodeTypes: createLeasedNodeTypes() });
+			activator.setAsyncTriggerRegistrar(registrar);
+
+			const result = await activator.getUnregisteredAsyncTriggerNodeIds(
+				'wf-1',
+				{
+					nodes: [
+						node('registered', 'leased'),
+						node('missing', 'leased'),
+						node('disabled', 'leased', { disabled: true }),
+						node('t', 'trigger'),
+					],
+					connections: {},
+				},
+				abort,
+			);
+
+			expect(result).toEqual(new Set(['missing']));
+			expect(registrar.registeredNodeIds).toHaveBeenCalledWith('wf-1');
+		});
+
+		test('a registrar read that hangs rejects with the abort reason and leaves no work behind', async () => {
+			const registrar = createAsyncTriggerRegistrar();
+			registrar.registeredNodeIds.mockImplementation(async () => await new Promise(() => {}));
+			const activator = buildActivator({ nodeTypes: createLeasedNodeTypes() });
+			activator.setAsyncTriggerRegistrar(registrar);
+			const controller = new AbortController();
+			const onDetached = vi.fn();
+
+			const check = activator.getUnregisteredAsyncTriggerNodeIds(
+				'wf-1',
+				{ nodes: [node('a', 'leased')], connections: {} },
+				{ signal: controller.signal, onDetached },
+			);
+			await flushPromises();
+			controller.abort(new Error('deadline'));
+
+			await expect(check).rejects.toThrow('deadline');
+			expect(onDetached).not.toHaveBeenCalled();
+		}, 1000);
+
+		test('does not register handled nodes once the signal has fired', async () => {
+			const registrar = createAsyncTriggerRegistrar();
+			const activator = buildActivator({
+				nodeTypes: createLeasedNodeTypes(),
+				nonWebhookTriggerRegistrar: createInMemoryRegistrar(),
+				webhookTriggerRegistrar: createWebhookRegistrar(),
+			});
+			activator.setAsyncTriggerRegistrar(registrar);
+			const controller = new AbortController();
+			controller.abort(new Error('deadline'));
+
+			const outcome = await activator.activate(
+				dbWorkflow(),
+				{ nodes: [node('a', 'leased')], connections: {} },
+				new Set(['a']),
+				'update',
+				{ signal: controller.signal, onDetached: vi.fn() },
+			);
+
+			expect(registrar.register).not.toHaveBeenCalled();
+			expect(outcome.failures).toEqual([
+				{ nodeId: 'a', nodeName: 'a', error: expect.objectContaining({ message: 'deadline' }) },
+			]);
+		});
+
+		test('keeps versions of a handled type that the registrar declines on the leader', async () => {
+			const nonWebhookTriggerRegistrar = createInMemoryRegistrar();
+			const registrar = createAsyncTriggerRegistrar();
+			registrar.handles.mockImplementation(
+				({ type, typeVersion }: Pick<INode, 'type' | 'typeVersion'>) =>
+					type === 'leased' && typeVersion >= 2,
+			);
+			const activator = buildActivator({
+				nodeTypes: createLeasedNodeTypes(),
+				nonWebhookTriggerRegistrar,
+				webhookTriggerRegistrar: createWebhookRegistrar(),
+			});
+			activator.setAsyncTriggerRegistrar(registrar);
+			const v1 = node('v1', 'leased');
+			const v2 = node('v2', 'leased', { typeVersion: 2 });
+
+			expect(activator.getTriggerKinds([v1, v2])).toEqual(
+				new Map([
+					['v1', 'in-memory'],
+					['v2', 'persisted'],
+				]),
+			);
+
+			const outcome = await activator.activate(
+				dbWorkflow(),
+				{ nodes: [v1, v2], connections: {} },
+				new Set(['v1', 'v2']),
+				'update',
+				abort,
+			);
+
+			expect(registrar.register).toHaveBeenCalledExactlyOnceWith('wf-1', [v2]);
+			expect(nonWebhookTriggerRegistrar.register).toHaveBeenCalledExactlyOnceWith(
+				expect.anything(),
+				expect.anything(),
+				'v1',
+			);
+			expect([...outcome.activated].sort()).toEqual(['v1', 'v2']);
+		});
+
+		test('keeps a handled node whose type has webhook methods out of the webhook check', async () => {
+			const nodeTypes = createNodeTypes();
+			const base = createNodeTypes();
+			nodeTypes.getByNameAndVersion.mockImplementation((type: string, version?: number) =>
+				base.getByNameAndVersion(type === 'leased-webhook' ? 'webhook' : type, version),
+			);
+			const webhookTriggerRegistrar = createWebhookRegistrar();
+			webhookTriggerRegistrar.getNodesWithUnregisteredWebhooks.mockImplementation(
+				async (_workflow, _additionalData, nodeIds) => new Set(nodeIds),
+			);
+			const registrar = createAsyncTriggerRegistrar(['leased-webhook'], ['lw']);
+			const activator = buildActivator({ nodeTypes, webhookTriggerRegistrar });
+			activator.setAsyncTriggerRegistrar(registrar);
+
+			const result = await activator.getNodesWithUnregisteredWebhooks(dbWorkflow(), {
+				nodes: [node('lw', 'leased-webhook'), node('w', 'webhook')],
+				connections: {},
+			});
+
+			expect(result).toEqual(new Set(['w']));
+		});
+
+		test('passes the requested handled nodes to the registrar instead of registering them in memory', async () => {
+			const nonWebhookTriggerRegistrar = createInMemoryRegistrar();
+			const registrar = createAsyncTriggerRegistrar();
+			const activator = buildActivator({
+				nodeTypes: createLeasedNodeTypes(),
+				nonWebhookTriggerRegistrar,
+				webhookTriggerRegistrar: createWebhookRegistrar(),
+			});
+			activator.setAsyncTriggerRegistrar(registrar);
+			const leasedA = node('a', 'leased');
+			const leasedB = node('b', 'leased');
+
+			const outcome = await activator.activate(
+				dbWorkflow(),
+				{
+					nodes: [leasedA, leasedB, node('not-requested', 'leased'), node('t', 'trigger')],
+					connections: {},
+				},
+				new Set(['a', 'b', 't']),
+				'update',
+				abort,
+			);
+
+			expect(registrar.register).toHaveBeenCalledExactlyOnceWith('wf-1', [leasedA, leasedB]);
+			expect(nonWebhookTriggerRegistrar.register).toHaveBeenCalledExactlyOnceWith(
+				expect.anything(),
+				expect.anything(),
+				't',
+			);
+			expect([...outcome.activated].sort()).toEqual(['a', 'b', 't']);
+			expect(outcome.failures).toEqual([]);
+		});
+
+		test('fails every handled node of the call with the register error and leaves leader nodes activated', async () => {
+			const error = new Error('lease store down');
+			const registrar = createAsyncTriggerRegistrar();
+			registrar.register.mockRejectedValue(error);
+			const activator = buildActivator({
+				nodeTypes: createLeasedNodeTypes(),
+				nonWebhookTriggerRegistrar: createInMemoryRegistrar(),
+				webhookTriggerRegistrar: createWebhookRegistrar(),
+			});
+			activator.setAsyncTriggerRegistrar(registrar);
+
+			const outcome = await activator.activate(
+				dbWorkflow(),
+				{
+					nodes: [node('a', 'leased'), node('b', 'leased'), node('t', 'trigger')],
+					connections: {},
+				},
+				new Set(['a', 'b', 't']),
+				'update',
+				abort,
+			);
+
+			expect(outcome.activated).toEqual(['t']);
+			expect(outcome.failures).toHaveLength(2);
+			expect(outcome.failures).toEqual(
+				expect.arrayContaining([
+					{ nodeId: 'a', nodeName: 'a', error },
+					{ nodeId: 'b', nodeName: 'b', error },
+				]),
+			);
+		});
+
+		test('passes handled nodes to the registrar on deactivation instead of the in-memory registry', async () => {
+			const nonWebhookTriggerRegistrar = createInMemoryRegistrar(['t']);
+			const registrar = createAsyncTriggerRegistrar(['leased'], ['a']);
+			const activator = buildActivator({
+				nodeTypes: createLeasedNodeTypes(),
+				nonWebhookTriggerRegistrar,
+				webhookTriggerRegistrar: createWebhookRegistrar(),
+			});
+			activator.setAsyncTriggerRegistrar(registrar);
+
+			await activator.deactivate(
+				dbWorkflow(),
+				{ nodes: [node('a', 'leased'), node('t', 'trigger')], connections: {} },
+				new Set(['a', 't']),
+				abort,
+			);
+
+			expect(registrar.deregister).toHaveBeenCalledExactlyOnceWith('wf-1', ['a']);
+			expect(nonWebhookTriggerRegistrar.deregister).toHaveBeenCalledExactlyOnceWith(
+				'wf-1',
+				't',
+				expect.any(Function),
+			);
+		});
+
+		test('fails deactivation when the registrar cannot deregister', async () => {
+			const registrar = createAsyncTriggerRegistrar(['leased'], ['a']);
+			registrar.deregister.mockRejectedValue(new Error('lease store down'));
+			const activator = buildActivator({
+				nodeTypes: createLeasedNodeTypes(),
+				nonWebhookTriggerRegistrar: createInMemoryRegistrar(),
+				webhookTriggerRegistrar: createWebhookRegistrar(),
+			});
+			activator.setAsyncTriggerRegistrar(registrar);
+
+			await expect(
+				activator.deactivate(
+					dbWorkflow(),
+					{ nodes: [node('a', 'leased')], connections: {} },
+					new Set(['a']),
+					abort,
+				),
+			).rejects.toThrow('lease store down');
+		});
+
+		test('abandons handled nodes whose registrar deregistration fails with a UserError', async () => {
+			const registrar = createAsyncTriggerRegistrar(['leased'], ['a']);
+			registrar.deregister.mockRejectedValue(
+				new WorkflowDeactivationError('Failed to deactivate trigger of workflow ID "wf-1"', {
+					cause: new UserError('teardown broken'),
+				}),
+			);
+			const activator = buildActivator({
+				nodeTypes: createLeasedNodeTypes(),
+				nonWebhookTriggerRegistrar: createInMemoryRegistrar(),
+				webhookTriggerRegistrar: createWebhookRegistrar(),
+			});
+			activator.setAsyncTriggerRegistrar(registrar);
+
+			await activator.deactivate(
+				dbWorkflow(),
+				{ nodes: [node('a', 'leased')], connections: {} },
+				new Set(['a']),
+				abort,
+			);
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Abandoned trigger whose deregistration can never succeed',
+				{
+					workflowId: 'wf-1',
+					nodeId: 'a',
+					error: 'Failed to deactivate trigger of workflow ID "wf-1"',
+				},
+			);
+		});
+
+		test('passes unresolvable handled nodes to the registrar by type without loading the type', async () => {
+			const nodeTypes = createNodeTypes();
+			const registrar = createAsyncTriggerRegistrar(['n8n-nodes-gone.trigger']);
+			const activator = buildActivator({
+				nodeTypes,
+				webhookTriggerRegistrar: createWebhookRegistrar(),
+				nonWebhookTriggerRegistrar: createInMemoryRegistrar(),
+			});
+			activator.setAsyncTriggerRegistrar(registrar);
+
+			await activator.deregisterUnresolvableNodes(
+				'wf-1',
+				[node('x', 'n8n-nodes-gone.trigger'), node('y', 'n8n-nodes-gone.other')],
+				abort,
+			);
+
+			expect(registrar.deregister).toHaveBeenCalledExactlyOnceWith('wf-1', ['x']);
+			expect(nodeTypes.getByNameAndVersion).not.toHaveBeenCalled();
+		});
+
+		test('tears down unresolvable handled nodes only through the registrar', async () => {
+			const nonWebhookTriggerRegistrar = createInMemoryRegistrar();
+			const registrar = createAsyncTriggerRegistrar(['n8n-nodes-gone.trigger']);
+			const activator = buildActivator({
+				nodeTypes: createNodeTypes(),
+				webhookTriggerRegistrar: createWebhookRegistrar(),
+				nonWebhookTriggerRegistrar,
+			});
+			activator.setAsyncTriggerRegistrar(registrar);
+
+			await activator.deregisterUnresolvableNodes(
+				'wf-1',
+				[node('x', 'n8n-nodes-gone.trigger'), node('y', 'n8n-nodes-gone.other')],
+				abort,
+			);
+
+			expect(registrar.deregister).toHaveBeenCalledExactlyOnceWith('wf-1', ['x']);
+			expect(nonWebhookTriggerRegistrar.deregister).toHaveBeenCalledExactlyOnceWith(
+				'wf-1',
+				'y',
+				abort.onDetached,
+			);
+		});
+
+		test('records handled nodes whose registration hangs as failed once the signal aborts', async () => {
+			const registrar = createAsyncTriggerRegistrar();
+			registrar.register.mockImplementation(async () => await new Promise(() => {}));
+			const activator = buildActivator({
+				nodeTypes: createLeasedNodeTypes(),
+				nonWebhookTriggerRegistrar: createInMemoryRegistrar(),
+				webhookTriggerRegistrar: createWebhookRegistrar(),
+			});
+			activator.setAsyncTriggerRegistrar(registrar);
+			const controller = new AbortController();
+			const onDetached = vi.fn();
+
+			const activation = activator.activate(
+				dbWorkflow(),
+				{ nodes: [node('a', 'leased')], connections: {} },
+				new Set(['a']),
+				'update',
+				{ signal: controller.signal, onDetached },
+			);
+			await flushPromises();
+			controller.abort(new Error('deadline'));
+
+			const outcome = await activation;
+			expect(outcome.activated).toEqual([]);
+			expect(outcome.failures).toEqual([
+				expect.objectContaining({
+					nodeId: 'a',
+					error: expect.objectContaining({ message: 'deadline' }),
+				}),
+			]);
+			expect(onDetached).toHaveBeenCalledTimes(1);
+			expect(onDetached).toHaveBeenCalledWith(expect.any(Promise));
+		}, 1000);
+
+		test('a deactivation whose registrar deregistration hangs rejects with the abort reason once the signal fires', async () => {
+			const registrar = createAsyncTriggerRegistrar(['leased'], ['a']);
+			registrar.deregister.mockImplementation(async () => await new Promise(() => {}));
+			const activator = buildActivator({
+				nodeTypes: createLeasedNodeTypes(),
+				nonWebhookTriggerRegistrar: createInMemoryRegistrar(),
+				webhookTriggerRegistrar: createWebhookRegistrar(),
+			});
+			activator.setAsyncTriggerRegistrar(registrar);
+			const controller = new AbortController();
+			const onDetached = vi.fn();
+
+			const deactivation = activator.deactivate(
+				dbWorkflow(),
+				{ nodes: [node('a', 'leased')], connections: {} },
+				new Set(['a']),
+				{ signal: controller.signal, onDetached },
+			);
+			await flushPromises();
+			controller.abort(new Error('deadline'));
+
+			await expect(deactivation).rejects.toThrow('deadline');
+			expect(onDetached).toHaveBeenCalledWith(expect.any(Promise));
+		}, 1000);
+
+		test('an unresolvable node teardown whose registrar deregistration hangs rejects with the abort reason once the signal fires', async () => {
+			const registrar = createAsyncTriggerRegistrar(['n8n-nodes-gone.trigger']);
+			registrar.deregister.mockImplementation(async () => await new Promise(() => {}));
+			const activator = buildActivator({
+				nodeTypes: createNodeTypes(),
+				webhookTriggerRegistrar: createWebhookRegistrar(),
+				nonWebhookTriggerRegistrar: createInMemoryRegistrar(),
+			});
+			activator.setAsyncTriggerRegistrar(registrar);
+			const controller = new AbortController();
+			const onDetached = vi.fn();
+
+			const teardown = activator.deregisterUnresolvableNodes(
+				'wf-1',
+				[node('x', 'n8n-nodes-gone.trigger')],
+				{ signal: controller.signal, onDetached },
+			);
+			await flushPromises();
+			controller.abort(new Error('deadline'));
+
+			await expect(teardown).rejects.toThrow('deadline');
+			expect(onDetached).toHaveBeenCalledWith(expect.any(Promise));
+		}, 1000);
+	});
+
+	describe('async trigger results', () => {
+		const leasedNode = node('n-1', 'leased', { name: 'Leased trigger' });
+
+		const publishedWorkflow = (nodes: INode[] = [leasedNode]) =>
+			mock<IWorkflowBase>({ id: 'wf-1', name: 'Test workflow', nodes, connections: {} });
+
+		function setup(published: IWorkflowBase | null) {
+			const triggerExecutionContextFactory = mock<TriggerExecutionContextFactory>();
+			triggerExecutionContextFactory.findPublishedWorkflowData.mockResolvedValue(published);
+			const activationErrorsService = mock<ActivationErrorsService>();
+			const errorReporter = mock<ErrorReporter>();
+			const activator = buildActivator({
+				triggerExecutionContextFactory,
+				activationErrorsService,
+				errorReporter,
+			});
+			return { activator, triggerExecutionContextFactory, activationErrorsService, errorReporter };
+		}
+
+		test('reports a failure of a published node as an activation error and runs the error workflow', async () => {
+			const published = publishedWorkflow();
+			const { activator, triggerExecutionContextFactory, activationErrorsService, errorReporter } =
+				setup(published);
+			const error = new Error('lease lost');
+
+			await activator.reportAsyncTriggerFailure('wf-1', 'n-1', error);
+
+			expect(triggerExecutionContextFactory.findPublishedWorkflowData.mock.calls[0][0]).toBe(
+				'wf-1',
+			);
+			expect(activationErrorsService.register).toHaveBeenCalledExactlyOnceWith(
+				'wf-1',
+				'lease lost',
+			);
+			expect(triggerExecutionContextFactory.executeErrorWorkflow).toHaveBeenCalledTimes(1);
+			const [passedError, passedWorkflowData, passedMode] =
+				triggerExecutionContextFactory.executeErrorWorkflow.mock.calls[0];
+			expect(passedError).toBeInstanceOf(WorkflowActivationError);
+			expect((passedError as WorkflowActivationError).node).toEqual(leasedNode);
+			expect(passedError.cause).toBe(error);
+			expect((passedError as WorkflowActivationError).level).toBe('warning');
+			expect(passedError.message).toBe('The trigger node "Leased trigger" failed at runtime');
+			expect(passedWorkflowData).toBe(published);
+			expect(passedMode).toBe('trigger');
+			expect(errorReporter.warn).toHaveBeenCalledExactlyOnceWith(passedError, {
+				extra: expect.objectContaining({
+					workflowId: 'wf-1',
+					nodeId: 'n-1',
+					nodeName: 'Leased trigger',
+					mode: 'trigger',
+				}),
+				shouldBeLogged: true,
+			});
+		});
+
+		test('ignores a failure for an unpublished workflow', async () => {
+			const { activator, triggerExecutionContextFactory, activationErrorsService, errorReporter } =
+				setup(null);
+
+			await activator.reportAsyncTriggerFailure('wf-1', 'n-1', new Error('lease lost'));
+
+			expect(activationErrorsService.register).not.toHaveBeenCalled();
+			expect(triggerExecutionContextFactory.executeErrorWorkflow).not.toHaveBeenCalled();
+			expect(errorReporter.warn).not.toHaveBeenCalled();
+		});
+
+		test('ignores a failure for a node missing from the published version', async () => {
+			const { activator, triggerExecutionContextFactory, activationErrorsService, errorReporter } =
+				setup(publishedWorkflow([node('other', 'leased')]));
+
+			await activator.reportAsyncTriggerFailure('wf-1', 'n-1', new Error('lease lost'));
+
+			expect(activationErrorsService.register).not.toHaveBeenCalled();
+			expect(triggerExecutionContextFactory.executeErrorWorkflow).not.toHaveBeenCalled();
+			expect(errorReporter.warn).not.toHaveBeenCalled();
+		});
+
+		test('runs the error workflow when recording the activation error fails', async () => {
+			const { activator, triggerExecutionContextFactory, activationErrorsService } = setup(
+				publishedWorkflow(),
+			);
+			activationErrorsService.register.mockRejectedValue(new Error('cache down'));
+
+			await activator.reportAsyncTriggerFailure('wf-1', 'n-1', new Error('lease lost'));
+
+			expect(triggerExecutionContextFactory.executeErrorWorkflow).toHaveBeenCalledTimes(1);
+		});
+
+		test('clears the activation error when a published workflow recovers', async () => {
+			const { activator, activationErrorsService } = setup(publishedWorkflow());
+
+			await activator.reportAsyncTriggerRecovered('wf-1');
+
+			expect(activationErrorsService.deregister).toHaveBeenCalledExactlyOnceWith('wf-1');
+		});
+
+		test('ignores a recovery for an unpublished workflow', async () => {
+			const { activator, activationErrorsService } = setup(null);
+
+			await activator.reportAsyncTriggerRecovered('wf-1');
+
+			expect(activationErrorsService.deregister).not.toHaveBeenCalled();
 		});
 	});
 });

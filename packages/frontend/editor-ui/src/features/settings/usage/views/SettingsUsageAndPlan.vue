@@ -8,6 +8,7 @@ import { i18n as locale } from '@n8n/i18n';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useToast } from '@n8n/composables/useToast';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
+import { usePrefetchModals } from '@/app/composables/usePrefetchModals';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 import { COMMUNITY_PLUS_ENROLLMENT_MODAL } from '../usage.constants';
 import { useUsersStore } from '@n8n/stores/users.store';
@@ -15,14 +16,13 @@ import { getResourcePermissions } from '@n8n/permissions';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import { I18nT } from 'vue-i18n';
 
-import { ElDialog } from 'element-plus';
 import {
 	N8nBadge,
 	N8nButton,
 	N8nDialog,
+	N8nDialogBody,
 	N8nDialogDescription,
 	N8nDialogFooter,
-	N8nHeading,
 	N8nInfoTip,
 	N8nInput,
 	N8nNotice,
@@ -50,7 +50,6 @@ const managePlanUrl = computed(() => `${usageStore.managePlanUrl}&${queryParamCa
 const activationKeyModal = ref(false);
 const activationSuccessModal = ref(false);
 const activationKey = ref('');
-const activationKeyInput = ref<HTMLInputElement | null>(null);
 const eulaModal = ref(false);
 const eulaUrl = ref('');
 // True while the EULA flow runs for a key that came from the URL, so we know we
@@ -192,6 +191,13 @@ onMounted(async () => {
 	}
 });
 
+// After `onMounted` above, which sets `isLoading` before this reads it.
+usePrefetchModals([COMMUNITY_PLUS_ENROLLMENT_MODAL], {
+	// The permission is `undefined` when the user lacks it.
+	enabled: () =>
+		!usageStore.isLoading && isCommunity.value && canUserRegisterCommunityPlus.value === true,
+});
+
 const sendUsageTelemetry = (action: UsageTelemetry['action']) => {
 	const telemetryPayload = usageStore.telemetryPayload;
 	telemetryPayload.action = action;
@@ -212,9 +218,9 @@ const onManagePlan = () => {
 	sendUsageTelemetry('manage_plan');
 };
 
-const onDialogOpened = () => {
-	activationKeyInput.value?.focus();
-};
+function onActivationDialogOpenUpdate(open: boolean) {
+	if (!open) onActivationModalClose();
+}
 
 const openCommunityRegisterModal = () => {
 	uiStore.openModalWithData({
@@ -228,11 +234,9 @@ const openCommunityRegisterModal = () => {
 
 <template>
 	<div class="settings-usage-and-plan">
-		<N8nHeading tag="h2" size="2xlarge">{{
-			locale.baseText('settings.usageAndPlan.title')
-		}}</N8nHeading>
+		<N8nText tag="h2" step="2xl">{{ locale.baseText('settings.usageAndPlan.title') }}</N8nText>
 		<div v-if="!usageStore.isLoading">
-			<N8nHeading tag="h3" :class="$style.title" size="large">
+			<N8nText tag="h3" :class="$style.title" step="lg">
 				<I18nT keypath="settings.usageAndPlan.description" tag="span" scope="global">
 					<template #name>{{ badgedPlanName.name ?? usageStore.planName }}</template>
 					<template #type>
@@ -258,7 +262,7 @@ const openCommunityRegisterModal = () => {
 						<N8nBadge>{{ badgedPlanName.badge }}</N8nBadge>
 					</N8nTooltip>
 				</span>
-			</N8nHeading>
+			</N8nText>
 
 			<N8nNotice v-if="isCommunity && canUserRegisterCommunityPlus" class="mt-0" theme="warning">
 				<I18nT keypath="settings.usageAndPlan.callOut" scope="global">
@@ -305,7 +309,7 @@ const openCommunityRegisterModal = () => {
 
 			<div :class="$style.buttons">
 				<N8nButton
-					variant="subtle"
+					variant="outline"
 					v-if="canUserActivateLicense"
 					:class="$style.buttonTertiary"
 					size="large"
@@ -325,45 +329,41 @@ const openCommunityRegisterModal = () => {
 				</N8nButton>
 			</div>
 
-			<ElDialog
-				v-model="activationKeyModal"
-				width="480px"
-				top="0"
-				:title="locale.baseText('settings.usageAndPlan.dialog.activation.title')"
-				:modal-class="$style.center"
-				@closed="onActivationModalClose"
-				@opened="onDialogOpened"
+			<N8nDialog
+				:open="activationKeyModal"
+				size="medium"
+				:header="locale.baseText('settings.usageAndPlan.dialog.activation.title')"
+				@update:open="onActivationDialogOpenUpdate"
 			>
-				<template #default>
+				<N8nDialogBody>
 					<N8nInput
-						ref="activationKeyInput"
 						v-model="activationKey"
 						:placeholder="locale.baseText('settings.usageAndPlan.dialog.activation.label')"
 					/>
-				</template>
-				<template #footer>
-					<div :class="$style.dialogButtonsContainer">
-						<N8nButton variant="subtle" @click="onActivationCancel">
-							{{ locale.baseText('settings.usageAndPlan.dialog.activation.cancel') }}
-						</N8nButton>
-						<N8nButton :disabled="!activationKey" @click="() => onLicenseActivation()">
-							{{ locale.baseText('settings.usageAndPlan.dialog.activation.activate') }}
-						</N8nButton>
-					</div>
-				</template>
-			</ElDialog>
+				</N8nDialogBody>
+				<N8nDialogFooter>
+					<N8nButton variant="outline" @click="onActivationCancel">
+						{{ locale.baseText('settings.usageAndPlan.dialog.activation.cancel') }}
+					</N8nButton>
+					<N8nButton :disabled="!activationKey" @click="() => onLicenseActivation()">
+						{{ locale.baseText('settings.usageAndPlan.dialog.activation.activate') }}
+					</N8nButton>
+				</N8nDialogFooter>
+			</N8nDialog>
 
 			<N8nDialog
 				v-model:open="activationSuccessModal"
 				size="small"
 				:header="locale.baseText('settings.usageAndPlan.license.activation.success.title')"
 			>
-				<N8nDialogDescription
-					:class="$style.activationSuccessDescription"
-					data-test-id="license-activation-success-dialog"
-				>
-					{{ locale.baseText('settings.usageAndPlan.license.activation.success.message') }}
-				</N8nDialogDescription>
+				<N8nDialogBody>
+					<N8nDialogDescription
+						:class="$style.activationSuccessDescription"
+						data-test-id="license-activation-success-dialog"
+					>
+						{{ locale.baseText('settings.usageAndPlan.license.activation.success.message') }}
+					</N8nDialogDescription>
+				</N8nDialogBody>
 				<N8nDialogFooter>
 					<N8nButton
 						data-test-id="license-activation-success-close-button"
@@ -386,10 +386,6 @@ const openCommunityRegisterModal = () => {
 
 <style lang="scss" module>
 @use '@/app/css/variables' as *;
-
-.center > div {
-	justify-content: center;
-}
 
 .actionBox {
 	margin: var(--spacing--2xl) 0 0;
@@ -480,33 +476,8 @@ div[class*='info'] > span > span:last-child {
 	margin: 0 0 0 var(--spacing--2xs);
 }
 
-.dialogButtonsContainer {
-	display: flex;
-	justify-content: flex-end;
-}
-
 .activationSuccessDescription {
 	display: block;
 	margin-top: var(--spacing--xs);
-}
-</style>
-
-<style lang="scss" scoped>
-.settings-usage-and-plan {
-	:deep(.el-dialog__wrapper) {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-
-		.el-dialog {
-			margin: 0;
-
-			.el-dialog__footer {
-				button {
-					margin-left: var(--spacing--xs);
-				}
-			}
-		}
-	}
 }
 </style>

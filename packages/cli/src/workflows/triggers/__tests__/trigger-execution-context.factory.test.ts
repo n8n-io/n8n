@@ -1,7 +1,10 @@
 /* eslint-disable @typescript-eslint/unbound-method */
 import type { Logger } from '@n8n/backend-common';
-import type { EventService } from '@n8n/backend-services';
-import type { GlobalConfig } from '@n8n/config';
+import type {
+	EventService,
+	PublishedWorkflowDataForExecution,
+	WorkflowPublishedDataService,
+} from '@n8n/backend-services';
 import type { Project, WorkflowEntity } from '@n8n/db';
 import type { IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
@@ -12,7 +15,8 @@ import type {
 	IGetExecutePollFunctions,
 	StorageConfig,
 } from 'n8n-core';
-import { UnexpectedError, UserError, Workflow } from 'n8n-workflow';
+import { Workflow } from 'n8n-workflow';
+import { UnexpectedError, UserError } from '@n8n/errors';
 import type {
 	Cron,
 	CronExpression,
@@ -43,10 +47,7 @@ import type { OwnershipService } from '@/services/ownership.service';
 import type { WorkflowPublisherService } from '@/workflows/workflow-publisher.service';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
 import type { WorkflowExecutionService } from '@/workflows/workflow-execution.service';
-import type {
-	PublishedWorkflowDataForExecution,
-	WorkflowPublishedDataService,
-} from '@/workflows/workflow-published-data.service';
+
 import type { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
 import { EngineV2PayloadFiles } from '@/services/engine-v2-payload-files.service';
 import { EngineV2ActiveTriggers } from '@/workflows/triggers/engine-v2-active-triggers';
@@ -119,7 +120,6 @@ describe('TriggerExecutionContextFactory', () => {
 			ownershipService,
 			nodeTypes,
 			pollCursorService,
-			mock<GlobalConfig>({ scheduler: { pollTimeoutSeconds: 45, leaseDurationSeconds: 60 } }),
 			engineV2ActiveTriggers,
 			workflowPublisherService,
 		);
@@ -159,6 +159,7 @@ describe('TriggerExecutionContextFactory', () => {
 					mode,
 					undefined,
 					undefined,
+					'none',
 				);
 				expect(eventService.emit).toHaveBeenCalledWith('workflow-executed', {
 					workflowId: workflowData.id,
@@ -222,6 +223,7 @@ describe('TriggerExecutionContextFactory', () => {
 					'trigger',
 					undefined,
 					undefined,
+					'none',
 				);
 			});
 
@@ -264,6 +266,7 @@ describe('TriggerExecutionContextFactory', () => {
 					'trigger',
 					undefined,
 					undefined,
+					'none',
 				);
 			});
 
@@ -297,6 +300,7 @@ describe('TriggerExecutionContextFactory', () => {
 					mode,
 					undefined,
 					'wf-1:node-1:1700000000000',
+					'none',
 				);
 			});
 
@@ -327,6 +331,52 @@ describe('TriggerExecutionContextFactory', () => {
 
 				expect(activeExecutions.getPostExecutePromise).toHaveBeenCalledWith('exec-123');
 				await expect(donePromise.promise).resolves.toBe(runResult);
+				// The node waits for the run's end, so the run must not be parked at worker shutdown.
+				expect(workflowExecutionService.runWorkflow).toHaveBeenCalledWith(
+					workflowData,
+					node,
+					[[]],
+					expect.anything(),
+					mode,
+					undefined,
+					undefined,
+					'completion',
+				);
+			});
+
+			test('marks a run as awaited for its response when the trigger passes only a response promise', async () => {
+				const workflowData = mock<WorkflowEntity>({ id: 'wf-1', name: 'Test Workflow' });
+				const additionalData = mock<IWorkflowExecuteAdditionalData>();
+				const mode: WorkflowExecuteMode = 'trigger';
+				const activation: WorkflowActivateMode = 'activate';
+				const workflow = mock<Workflow>({ name: 'Test Workflow' });
+				const node = mock<INode>({ name: 'Trigger Node' });
+
+				const getTriggerFunctions = factory.getExecuteTriggerFunctions(
+					workflowData,
+					additionalData,
+					mode,
+					activation,
+					async () => workflowData,
+					vi.fn(),
+					scheduleCollectionSession,
+				);
+				const context = getTriggerFunctions(workflow, node, additionalData, mode, activation);
+				const responsePromise = createDeferredPromise<IExecuteResponsePromiseData>();
+
+				context.emit([[]], responsePromise);
+				await sleep(0);
+
+				expect(workflowExecutionService.runWorkflow).toHaveBeenCalledWith(
+					workflowData,
+					node,
+					[[]],
+					expect.anything(),
+					mode,
+					responsePromise,
+					undefined,
+					'response',
+				);
 			});
 
 			test('does not emit workflow-executed on DuplicateExecutionError', async () => {
@@ -410,7 +460,10 @@ describe('TriggerExecutionContextFactory', () => {
 					await new Promise((resolve) => setImmediate(resolve));
 				};
 
-				const emitWith = (donePromise?: IDeferredPromise<IRun>) => {
+				const emitWith = (
+					donePromise?: IDeferredPromise<IRun>,
+					responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
+				) => {
 					const workflowData = mock<WorkflowEntity>({ id: 'wf-1', name: 'Test Workflow' });
 					const additionalData = mock<IWorkflowExecuteAdditionalData>();
 					const mode: WorkflowExecuteMode = 'trigger';
@@ -429,7 +482,8 @@ describe('TriggerExecutionContextFactory', () => {
 					);
 					const context = getTriggerFunctions(workflow, node, additionalData, mode, activation);
 
-					context.emit([[]], undefined, donePromise);
+					context.emit([[]], responsePromise, donePromise);
+					return context;
 				};
 
 				test('logs the error and does not emit workflow-executed', async () => {
@@ -451,6 +505,36 @@ describe('TriggerExecutionContextFactory', () => {
 
 					await expect(donePromise.promise).rejects.toThrow('boom');
 					await flush();
+					expect(unhandled).toEqual([]);
+				});
+
+				test('rejects the response promise when the run is refused', async () => {
+					const refusal = new UserError('Execution limit reached');
+					workflowExecutionService.runWorkflow.mockRejectedValueOnce(refusal);
+					const responsePromise = createDeferredPromise<IExecuteResponsePromiseData>();
+
+					emitWith(undefined, responsePromise);
+
+					await expect(responsePromise.promise).rejects.toBe(refusal);
+					await flush();
+					expect(unhandled).toEqual([]);
+				});
+
+				test('runs the next emit after a refused one', async () => {
+					workflowExecutionService.runWorkflow
+						.mockRejectedValueOnce(new UserError('Execution limit reached'))
+						.mockResolvedValueOnce('exec-2');
+
+					const context = emitWith();
+					await flush();
+					context.emit([[]], undefined, undefined, 'wf-1:node-1:1700000060000');
+					await flush();
+
+					expect(workflowExecutionService.runWorkflow).toHaveBeenCalledTimes(2);
+					expect(eventService.emit).toHaveBeenCalledExactlyOnceWith(
+						'workflow-executed',
+						expect.objectContaining({ executionId: 'exec-2' }),
+					);
 					expect(unhandled).toEqual([]);
 				});
 
@@ -554,7 +638,7 @@ describe('TriggerExecutionContextFactory', () => {
 		});
 
 		describe('emitError', () => {
-			test('delegates to the injected onTriggerFailure callback', () => {
+			test('delegates to the injected onTriggerFailure callback with the registration check', () => {
 				const onTriggerFailure =
 					vi.fn<(...args: Parameters<TriggerFailureHandler>) => () => void>();
 				const workflowData = mock<WorkflowEntity>({ id: 'wf-1', name: 'Test Workflow' });
@@ -573,7 +657,15 @@ describe('TriggerExecutionContextFactory', () => {
 					onTriggerFailure,
 					scheduleCollectionSession,
 				);
-				const context = getTriggerFunctions(workflow, node, additionalData, mode, activation);
+				const isCurrentRegistration = () => true;
+				const context = getTriggerFunctions(
+					workflow,
+					node,
+					additionalData,
+					mode,
+					activation,
+					isCurrentRegistration,
+				);
 
 				const error = new Error('Trigger connection failed');
 				context.emitError(error);
@@ -584,7 +676,37 @@ describe('TriggerExecutionContextFactory', () => {
 					workflowData,
 					mode,
 					activation,
+					isCurrentRegistration,
 				});
+			});
+
+			test('treats the registration as current when the caller passes no registration check', () => {
+				const onTriggerFailure =
+					vi.fn<(...args: Parameters<TriggerFailureHandler>) => () => void>();
+				const workflowData = mock<WorkflowEntity>({ id: 'wf-1', name: 'Test Workflow' });
+				const additionalData = mock<IWorkflowExecuteAdditionalData>();
+				const mode: WorkflowExecuteMode = 'trigger';
+				const activation: WorkflowActivateMode = 'activate';
+				const getTriggerFunctions = factory.getExecuteTriggerFunctions(
+					workflowData,
+					additionalData,
+					mode,
+					activation,
+					async () => workflowData,
+					onTriggerFailure,
+					scheduleCollectionSession,
+				);
+				const context = getTriggerFunctions(
+					mock<Workflow>({ name: 'Test Workflow' }),
+					mock<INode>({ name: 'Trigger Node' }),
+					additionalData,
+					mode,
+					activation,
+				);
+
+				context.emitError(new Error('Trigger connection failed'));
+
+				expect(onTriggerFailure.mock.calls[0][0].isCurrentRegistration()).toBe(true);
 			});
 		});
 
@@ -720,6 +842,8 @@ describe('TriggerExecutionContextFactory', () => {
 					expect.objectContaining({ userId: undefined }),
 					mode,
 					undefined,
+					undefined,
+					'none',
 				);
 			});
 
@@ -769,6 +893,8 @@ describe('TriggerExecutionContextFactory', () => {
 					expect.objectContaining({ userId: 'publisher-of-live-version' }),
 					'trigger',
 					undefined,
+					undefined,
+					'none',
 				);
 			});
 
@@ -808,6 +934,8 @@ describe('TriggerExecutionContextFactory', () => {
 					expect.objectContaining({ userId: undefined }),
 					'trigger',
 					undefined,
+					undefined,
+					'none',
 				);
 			});
 
@@ -858,7 +986,10 @@ describe('TriggerExecutionContextFactory', () => {
 					await new Promise((resolve) => setImmediate(resolve));
 				};
 
-				const pollEmitWith = (donePromise?: IDeferredPromise<IRun>) => {
+				const pollEmitWith = (
+					donePromise?: IDeferredPromise<IRun>,
+					responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
+				) => {
 					const workflowData = mock<WorkflowEntity>({ id: 'wf-1', name: 'Test Workflow' });
 					const additionalData = mock<IWorkflowExecuteAdditionalData>();
 
@@ -877,7 +1008,7 @@ describe('TriggerExecutionContextFactory', () => {
 						'activate',
 					);
 
-					context.__emit([[]], undefined, donePromise);
+					context.__emit([[]], responsePromise, donePromise);
 				};
 
 				test('logs the error without a donePromise', async () => {
@@ -897,6 +1028,18 @@ describe('TriggerExecutionContextFactory', () => {
 					pollEmitWith(donePromise);
 
 					await expect(donePromise.promise).rejects.toThrow('boom');
+					await flush();
+					expect(unhandled).toEqual([]);
+				});
+
+				test('rejects the response promise when the run is refused', async () => {
+					const refusal = new UserError('Execution limit reached');
+					workflowExecutionService.runWorkflow.mockRejectedValueOnce(refusal);
+					const responsePromise = createDeferredPromise<IExecuteResponsePromiseData>();
+
+					pollEmitWith(undefined, responsePromise);
+
+					await expect(responsePromise.promise).rejects.toBe(refusal);
 					await flush();
 					expect(unhandled).toEqual([]);
 				});
@@ -1062,6 +1205,22 @@ describe('TriggerExecutionContextFactory', () => {
 			expect(workflowStaticDataService.saveStaticData).toHaveBeenCalledWith(workflow);
 		});
 
+		test('keeps an unmigrated poll on the node static data it started with when the bucket is replaced', async () => {
+			pollCursorService.resolveCursor.mockResolvedValue({ migrated: false });
+			const startBucket = { lastItemId: 'old' };
+			const replacementBucket = { lastItemId: 'old' };
+			workflow.getStaticData.mockReturnValueOnce(startBucket).mockReturnValue(replacementBucket);
+
+			await context.__runPoll(async () => {
+				// A publication installs new node data while this poll awaits.
+				await sleep(0);
+				context.getWorkflowStaticData('node').lastItemId = 'handled-by-old-poll';
+			});
+
+			expect(startBucket.lastItemId).toBe('handled-by-old-poll');
+			expect(replacementBucket.lastItemId).toBe('old');
+		});
+
 		test('migrates on the next poll once resolveCursor reports a row, seeded from what an earlier unmigrated poll mutated', async () => {
 			pollCursorService.resolveCursor.mockResolvedValueOnce({ migrated: false });
 			workflow.getStaticData.mockReturnValue({ lastItemId: 'legacy' });
@@ -1132,9 +1291,61 @@ describe('TriggerExecutionContextFactory', () => {
 				{ lastItemId: 'a' },
 				responsePromise,
 				undefined,
+				'response',
+				false,
 			);
 			expect(workflowExecutionService.runWorkflow).not.toHaveBeenCalled();
 		});
+
+		test.each([
+			{ hasResponse: false, hasDone: false, callerAwaitsOutcome: 'none' },
+			{ hasResponse: false, hasDone: true, callerAwaitsOutcome: 'completion' },
+			{ hasResponse: true, hasDone: true, callerAwaitsOutcome: 'completion' },
+		])(
+			'passes $callerAwaitsOutcome for a cursor-backed poll with response=$hasResponse and done=$hasDone',
+			async ({ hasResponse, hasDone, callerAwaitsOutcome }) => {
+				const responsePromise = hasResponse
+					? createDeferredPromise<IExecuteResponsePromiseData>()
+					: undefined;
+				const donePromise = hasDone ? createDeferredPromise<IRun>() : undefined;
+
+				await context.__runPoll(async () => {
+					context.getWorkflowStaticData('node').lastItemId = 'a';
+					context.__emit(pollData, responsePromise, donePromise);
+				});
+				await sleep(0);
+
+				expect(workflowExecutionService.runPolledWorkflow).toHaveBeenCalledWith(
+					expect.anything(),
+					node,
+					pollData,
+					expect.anything(),
+					mode,
+					{ lastItemId: 'a' },
+					responsePromise,
+					undefined,
+					callerAwaitsOutcome,
+					false,
+				);
+			},
+		);
+
+		test.each([
+			{ declares: true, pollIsBounded: true },
+			{ declares: false, pollIsBounded: false },
+		])(
+			"passes the poll's bounded declaration to the polled run (declares=$declares)",
+			async ({ declares, pollIsBounded }) => {
+				await context.__runPoll(async () => {
+					if (declares) context.declareBoundedPoll?.();
+					context.getWorkflowStaticData('node').lastItemId = 'a';
+					context.__emit(pollData);
+				});
+				await sleep(0);
+
+				expect(workflowExecutionService.runPolledWorkflow.mock.calls[0]?.[9]).toBe(pollIsBounded);
+			},
+		);
 
 		test('routes to runPolledWorkflowV2, not the transactional runPolledWorkflow, on engine v2', async () => {
 			engineV2Dispatcher.handlesWorkflow.mockReturnValue(true);
@@ -1252,14 +1463,16 @@ describe('TriggerExecutionContextFactory', () => {
 		});
 
 		describe('getPollBudgetMs', () => {
+			const NOW = 1_000_000;
+
+			beforeEach(() => {
+				vi.spyOn(performance, 'now').mockReturnValue(NOW);
+			});
+
 			const buildBudgetContext = (
-				pollTimeoutSeconds: number,
-				leaseDurationSeconds: number,
-				fence?: { taskId: string; leaseEpoch: number },
+				timeoutSeconds?: number,
+				deadline = NOW + (timeoutSeconds ?? 0) * 1_000,
 			) => {
-				const globalConfig = mock<GlobalConfig>({
-					scheduler: { pollTimeoutSeconds, leaseDurationSeconds },
-				});
 				const budgetFactory = new TriggerExecutionContextFactory(
 					mock<Logger>({ scoped: vi.fn().mockReturnValue(scopedLogger) }),
 					errorReporter,
@@ -1274,7 +1487,6 @@ describe('TriggerExecutionContextFactory', () => {
 					ownershipService,
 					nodeTypes,
 					pollCursorService,
-					globalConfig,
 					engineV2ActiveTriggers,
 					mock(),
 				);
@@ -1284,34 +1496,50 @@ describe('TriggerExecutionContextFactory', () => {
 					mode,
 					activation,
 					async () => mock<IWorkflowBase>({ id: 'wf-1', name: 'Test Workflow' }),
-					fence,
+					timeoutSeconds === undefined
+						? undefined
+						: {
+								fence: { taskId: 'task-1', leaseEpoch: 1 },
+								timeoutSeconds,
+								remainingMs: () => deadline - performance.now(),
+							},
 				);
 				return getPollFunctions(workflow, node, additionalData, mode, activation);
 			};
 
-			const fence = { taskId: 'task-1', leaseEpoch: 1 };
-
-			// Budget = min(poll timeout, lease duration) minus a margin of
-			// max(20%, 5s), so a node that exhausts it still finishes its
-			// in-flight batch before the engine abandons the tick.
+			// Budget = the timeout of the occurrence minus a margin of max(20%, 5s), so
+			// a node that exhausts it still finishes its in-flight batch before the
+			// executor aborts the run. The lease is renewed, so it does not cap it.
 			test.each([
-				{ pollTimeoutSeconds: 45, leaseDurationSeconds: 60, expected: 36_000 },
-				{ pollTimeoutSeconds: 100, leaseDurationSeconds: 60, expected: 48_000 },
+				{ timeoutSeconds: 45, expected: 36_000 },
+				{ timeoutSeconds: 100, expected: 80_000 },
 				// The margin never eats more than half the ceiling, so a tiny (but
 				// schema-valid) timeout still yields a positive budget.
-				{ pollTimeoutSeconds: 4, leaseDurationSeconds: 60, expected: 2_000 },
+				{ timeoutSeconds: 4, expected: 2_000 },
 			])(
-				'derives $expected ms from a $pollTimeoutSeconds s timeout under a $leaseDurationSeconds s lease',
-				({ pollTimeoutSeconds, leaseDurationSeconds, expected }) => {
-					const budgetContext = buildBudgetContext(pollTimeoutSeconds, leaseDurationSeconds, fence);
+				'derives $expected ms from an occurrence timeout of $timeoutSeconds s',
+				({ timeoutSeconds, expected }) => {
+					const budgetContext = buildBudgetContext(timeoutSeconds);
 					expect(budgetContext.getPollBudgetMs()).toBe(expected);
 				},
 			);
 
+			test('subtracts the time that setup used before the poll', () => {
+				const budgetContext = buildBudgetContext(45, NOW + 45_000);
+				vi.mocked(performance.now).mockReturnValue(NOW + 10_000);
+				expect(budgetContext.getPollBudgetMs()).toBe(26_000);
+			});
+
+			test('returns 0 once setup has used the whole budget', () => {
+				const budgetContext = buildBudgetContext(45, NOW + 45_000);
+				vi.mocked(performance.now).mockReturnValue(NOW + 40_000);
+				expect(budgetContext.getPollBudgetMs()).toBe(0);
+			});
+
 			test('keeps the generous PollContext default for a poll that runs without a lease', () => {
-				// The legacy in-memory path has no poll timeout and no lease, so the
+				// The legacy in-memory path has no occurrence and no lease, so the
 				// scheduler-derived budget must not apply there.
-				const budgetContext = buildBudgetContext(45, 60);
+				const budgetContext = buildBudgetContext();
 				expect(budgetContext.getPollBudgetMs()).toBe(300_000);
 			});
 		});
@@ -1371,6 +1599,8 @@ describe('TriggerExecutionContextFactory', () => {
 				{ lastItemId: 'first-only' },
 				undefined,
 				undefined,
+				'none',
+				false,
 			);
 		});
 
@@ -1577,7 +1807,7 @@ describe('TriggerExecutionContextFactory', () => {
 				mode,
 				activation,
 				async () => mock<IWorkflowBase>({ id: 'wf-1', name: 'Test Workflow' }),
-				fence,
+				{ fence, timeoutSeconds: 45, remainingMs: () => 45_000 },
 			);
 			const fencedContext = getPollFunctions(
 				workflow,
@@ -1602,6 +1832,8 @@ describe('TriggerExecutionContextFactory', () => {
 				{ lastItemId: 'a' },
 				undefined,
 				fence,
+				'none',
+				false,
 			);
 
 			await fencedContext.__runPoll(async () => {
@@ -1689,9 +1921,13 @@ describe('TriggerExecutionContextFactory', () => {
 			const getExecutePollFunctionsSpy = vi
 				.spyOn(factory, 'getExecutePollFunctions')
 				.mockReturnValue(getPollFunctions as unknown as IGetExecutePollFunctions);
-			const fence = { taskId: 'task-1', leaseEpoch: 3 };
+			const leasedPoll = {
+				fence: { taskId: 'task-1', leaseEpoch: 3 },
+				timeoutSeconds: 45,
+				remainingMs: () => 45_000,
+			};
 
-			await factory.createPollExecutionContext(workflowData, pollNode, fence);
+			await factory.createPollExecutionContext(workflowData, pollNode, leasedPoll);
 
 			expect(getExecutePollFunctionsSpy).toHaveBeenCalledWith(
 				workflowData,
@@ -1699,7 +1935,7 @@ describe('TriggerExecutionContextFactory', () => {
 				'trigger',
 				'update',
 				expect.any(Function),
-				fence,
+				leasedPoll,
 				undefined,
 			);
 		});
@@ -1714,10 +1950,14 @@ describe('TriggerExecutionContextFactory', () => {
 			const getExecutePollFunctionsSpy = vi
 				.spyOn(factory, 'getExecutePollFunctions')
 				.mockReturnValue(getPollFunctions as unknown as IGetExecutePollFunctions);
-			const fence = { taskId: 'task-1', leaseEpoch: 3 };
+			const leasedPoll = {
+				fence: { taskId: 'task-1', leaseEpoch: 3 },
+				timeoutSeconds: 45,
+				remainingMs: () => 45_000,
+			};
 			const prefetched = { lastItemId: 'prefetched' };
 
-			await factory.createPollExecutionContext(workflowData, pollNode, fence, prefetched);
+			await factory.createPollExecutionContext(workflowData, pollNode, leasedPoll, prefetched);
 
 			expect(getExecutePollFunctionsSpy).toHaveBeenCalledWith(
 				workflowData,
@@ -1725,7 +1965,7 @@ describe('TriggerExecutionContextFactory', () => {
 				'trigger',
 				'update',
 				expect.any(Function),
-				fence,
+				leasedPoll,
 				prefetched,
 			);
 		});

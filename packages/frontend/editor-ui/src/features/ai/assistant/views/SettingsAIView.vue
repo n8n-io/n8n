@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, computed } from 'vue';
-import { N8nCallout, N8nHeading, N8nCheckbox, N8nText } from '@n8n/design-system';
+import { N8nCallout, N8nCheckbox, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
@@ -19,20 +19,13 @@ const settingsStore = useSettingsStore();
 const allowSendingSchema = ref(true);
 
 const isAssistantEnabled = computed(() => assistantStore.isAssistantEnabled);
-const isAskAiEnabled = computed(() => settingsStore.isAskAiEnabled);
 const allowSendingParameterValues = computed(() => settingsStore.isAiDataSharingEnabled);
 
-const aiSettingsDescription = computed(() => {
-	if (isAssistantEnabled.value && isAskAiEnabled.value) {
-		return i18n.baseText('settings.ai.description.both');
-	} else if (isAssistantEnabled.value) {
-		return i18n.baseText('settings.ai.description.assistantOnly');
-	} else if (isAskAiEnabled.value) {
-		return i18n.baseText('settings.ai.description.askAiOnly');
-	}
-	// Fallback to 'both' if neither is enabled (edge case)
-	return i18n.baseText('settings.ai.description.both');
-});
+const aiSettingsDescription = computed(() =>
+	isAssistantEnabled.value
+		? i18n.baseText('settings.ai.description.assistantOnly')
+		: i18n.baseText('settings.ai.description.both'),
+);
 
 // The setting is deprecated: it can only be turned on.
 const onallowSendingParameterValuesChange = async (newValue: boolean | string | number) => {
@@ -60,7 +53,7 @@ onMounted(async () => {
 <template>
 	<div :class="$style.container" data-test-id="ai">
 		<div :class="$style.header">
-			<N8nHeading size="2xlarge">{{ i18n.baseText('settings.ai') }}</N8nHeading>
+			<N8nText step="2xl">{{ i18n.baseText('settings.ai') }}</N8nText>
 			<N8nText v-n8n-html="aiSettingsDescription" size="small" color="text-light" />
 		</div>
 		<div :class="$style.content">
@@ -142,7 +135,7 @@ onMounted(async () => {
 	padding: var(--spacing--md) var(--spacing--md) var(--spacing--xs);
 
 	label {
-		font-weight: var(--font-weight--bold);
+		font-weight: var(--font-weight--medium);
 		padding-bottom: var(--spacing--5xs);
 	}
 

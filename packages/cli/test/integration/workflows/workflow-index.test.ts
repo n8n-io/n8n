@@ -8,8 +8,14 @@ import {
 } from '@n8n/backend-test-utils';
 import { WorkflowsConfig } from '@n8n/config';
 import type { IWorkflowDb } from '@n8n/db';
-import { WorkflowDependencyRepository, WorkflowRepository } from '@n8n/db';
+import {
+	DataSource,
+	WorkflowDependency,
+	WorkflowDependencyRepository,
+	WorkflowRepository,
+} from '@n8n/db';
 import { Container } from '@n8n/di';
+import { IsNull, Not, type Repository } from '@n8n/typeorm';
 import { ErrorReporter, Tracing } from 'n8n-core';
 import type { INode } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
@@ -23,6 +29,7 @@ let workflowIndexService: WorkflowIndexService;
 let eventService: EventService;
 let workflowRepository: WorkflowRepository;
 let workflowDependencyRepository: WorkflowDependencyRepository;
+let workflowDependencyRawRepo: Repository<WorkflowDependency>;
 
 beforeAll(async () => {
 	await testDb.init();
@@ -30,6 +37,7 @@ beforeAll(async () => {
 	// Get real instances from the container
 	workflowRepository = Container.get(WorkflowRepository);
 	workflowDependencyRepository = Container.get(WorkflowDependencyRepository);
+	workflowDependencyRawRepo = Container.get(DataSource).getRepository(WorkflowDependency);
 	eventService = Container.get(EventService);
 
 	// Create the WorkflowIndexService with real dependencies
@@ -96,7 +104,7 @@ describe('WorkflowIndexService Integration', () => {
 		});
 
 		await retryUntil(async () => {
-			const deps = await workflowDependencyRepository.find({
+			const deps = await workflowDependencyRawRepo.find({
 				where: { workflowId: draftWorkflow.id },
 			});
 			expect(deps).toHaveLength(1);
@@ -138,7 +146,7 @@ describe('WorkflowIndexService Integration', () => {
 
 		// Wait for both draft and published entries to be indexed with their expected content
 		await retryUntil(async () => {
-			const deps = await workflowDependencyRepository.find({
+			const deps = await workflowDependencyRawRepo.find({
 				where: { workflowId: savedWorkflow.id },
 			});
 			expect(deps).toHaveLength(2);
@@ -194,7 +202,7 @@ describe('WorkflowIndexService Integration', () => {
 			});
 
 			await retryUntil(async () => {
-				const dependencies = await workflowDependencyRepository.find({
+				const dependencies = await workflowDependencyRawRepo.find({
 					where: { workflowId },
 				});
 
@@ -220,7 +228,7 @@ describe('WorkflowIndexService Integration', () => {
 			const { workflow, publishedVersionId } = await createAndIndexDraftAndPublishedWorkflow(owner);
 
 			await retryUntil(async () => {
-				const allDependencies = await workflowDependencyRepository.find({
+				const allDependencies = await workflowDependencyRawRepo.find({
 					where: { workflowId: workflow.id },
 					order: { publishedVersionId: 'ASC' },
 				});
@@ -307,7 +315,7 @@ describe('WorkflowIndexService Integration', () => {
 			await workflowIndexService.buildIndex();
 
 			// 4. Verify the published index was built from published nodes, not draft
-			const allDeps = await workflowDependencyRepository.find({
+			const allDeps = await workflowDependencyRawRepo.find({
 				where: { workflowId: workflow.id },
 				order: { dependencyType: 'ASC', dependencyKey: 'ASC' },
 			});
@@ -323,6 +331,152 @@ describe('WorkflowIndexService Integration', () => {
 			const publishedNodeTypes = getDependencyKeys(publishedDeps, 'nodeType').sort();
 			expect(publishedNodeTypes).toEqual(['n8n-nodes-base.httpRequest', 'n8n-nodes-base.webhook']);
 			expect(getDependencyKeys(publishedDeps, 'webhookPath')).toContain('my-webhook');
+		});
+
+		it('should remove published dependencies of unpublished workflows', async () => {
+			const publishedWorkflow = await createWorkflow({ nodes: [httpRequestNode] });
+			await createWorkflowHistory(publishedWorkflow);
+			await setActiveVersion(publishedWorkflow.id, publishedWorkflow.versionId);
+
+			const unpublishedWorkflow = await createWorkflow({ nodes: [webhookNode] });
+			await createWorkflowHistory(unpublishedWorkflow);
+			await setActiveVersion(unpublishedWorkflow.id, unpublishedWorkflow.versionId);
+
+			await workflowIndexService.buildIndex();
+			await workflowRepository.update(unpublishedWorkflow.id, { activeVersionId: null });
+
+			await workflowIndexService.buildIndex();
+
+			expect(
+				await workflowDependencyRawRepo.existsBy({
+					workflowId: unpublishedWorkflow.id,
+					publishedVersionId: Not(IsNull()),
+				}),
+			).toBe(false);
+			expect(
+				await workflowDependencyRawRepo.existsBy({
+					workflowId: unpublishedWorkflow.id,
+					publishedVersionId: IsNull(),
+				}),
+			).toBe(true);
+			expect(
+				await workflowDependencyRawRepo.existsBy({
+					workflowId: publishedWorkflow.id,
+					publishedVersionId: publishedWorkflow.versionId,
+				}),
+			).toBe(true);
+		});
+
+		it('should record the error workflow from the settings in the draft index', async () => {
+			const workflow = await createWorkflow({
+				nodes: [httpRequestNode],
+				settings: { errorWorkflow: 'error-workflow-1' },
+			});
+			// A newer version than the indexed one makes the startup scan pick the workflow up.
+			await workflowRepository.update(workflow.id, { versionCounter: 2 });
+
+			await workflowIndexService.buildIndex();
+
+			const draftDeps = await workflowDependencyRawRepo.find({
+				where: { workflowId: workflow.id, publishedVersionId: IsNull() },
+			});
+			expect(getDependencyKeys(draftDeps, 'errorWorkflow')).toEqual(['error-workflow-1']);
+		});
+
+		it('should record the error workflow from the settings in the published index', async () => {
+			const workflow = await createWorkflow({
+				nodes: [httpRequestNode],
+				settings: { errorWorkflow: 'error-workflow-1' },
+			});
+			await createWorkflowHistory(workflow);
+			await setActiveVersion(workflow.id, workflow.versionId);
+
+			await workflowIndexService.buildIndex();
+
+			const publishedDeps = await workflowDependencyRawRepo.find({
+				where: { workflowId: workflow.id, publishedVersionId: Not(IsNull()) },
+			});
+			expect(getDependencyKeys(publishedDeps, 'errorWorkflow')).toEqual(['error-workflow-1']);
+		});
+	});
+
+	describe('workflow-deactivated event (unpublish)', () => {
+		const nodeWithCredential = (credentialId: string): INode => ({
+			id: 'bq-node',
+			name: 'Google BigQuery',
+			type: 'n8n-nodes-base.googleBigQuery',
+			typeVersion: 2,
+			position: [0, 0],
+			parameters: {},
+			credentials: { googleApi: { id: credentialId, name: `Credential ${credentialId}` } },
+		});
+
+		const credentialKeys = async (workflowId: string) => {
+			const deps = await workflowDependencyRawRepo.find({ where: { workflowId } });
+			return deps
+				.filter((d) => d.dependencyType === 'credentialId')
+				.map((d) => d.dependencyKey)
+				.sort();
+		};
+
+		it('should stop listing the old credential after unpublish and a draft save with a new credential', async () => {
+			const owner = await createOwner();
+			const oldCredentialId = 'old-credential-x';
+			const newCredentialId = 'new-credential-y';
+
+			const workflow = await createWorkflow({ nodes: [nodeWithCredential(oldCredentialId)] });
+			await workflowDependencyRepository.removeDependenciesForWorkflow(workflow.id, {});
+			eventService.emit('workflow-created', {
+				user: createUserPayload(owner),
+				workflow,
+				publicApi: false,
+				projectId: uuid(),
+				projectType: 'personal',
+			});
+			await retryUntil(async () => {
+				expect(await credentialKeys(workflow.id)).toEqual([oldCredentialId]);
+			});
+
+			const publishedVersionId = uuid();
+			await createWorkflowHistory({ ...workflow, versionId: publishedVersionId });
+			await setActiveVersion(workflow.id, publishedVersionId);
+			workflow.activeVersionId = publishedVersionId;
+			eventService.emit('workflow-activated', {
+				user: createUserPayload(owner),
+				workflow,
+				workflowId: workflow.id,
+				publicApi: false,
+			});
+			await retryUntil(async () => {
+				const deps = await workflowDependencyRawRepo.find({
+					where: { workflowId: workflow.id, publishedVersionId },
+				});
+				expect(deps.some((d) => d.dependencyKey === oldCredentialId)).toBe(true);
+			});
+
+			await workflowRepository.update(workflow.id, { active: false, activeVersionId: null });
+			workflow.active = false;
+			workflow.activeVersionId = null;
+			eventService.emit('workflow-deactivated', {
+				user: createUserPayload(owner),
+				workflowId: workflow.id,
+				workflow,
+				publicApi: false,
+				deactivatedVersionId: publishedVersionId,
+			});
+
+			workflow.nodes = [nodeWithCredential(newCredentialId)];
+			workflow.versionCounter = workflow.versionCounter + 1;
+			const savedWorkflow = await workflowRepository.save(workflow);
+			eventService.emit('workflow-saved', {
+				user: createUserPayload(owner),
+				workflow: savedWorkflow,
+				publicApi: false,
+			});
+
+			await retryUntil(async () => {
+				expect(await credentialKeys(workflow.id)).toEqual([newCredentialId]);
+			});
 		});
 	});
 
@@ -342,7 +496,7 @@ describe('WorkflowIndexService Integration', () => {
 
 			// Verify all entries are removed
 			await retryUntil(async () => {
-				const remainingDeps = await workflowDependencyRepository.find({
+				const remainingDeps = await workflowDependencyRawRepo.find({
 					where: { workflowId: workflow.id },
 				});
 				expect(remainingDeps).toHaveLength(0);

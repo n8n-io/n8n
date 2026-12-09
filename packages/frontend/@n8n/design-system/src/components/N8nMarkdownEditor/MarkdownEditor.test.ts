@@ -182,6 +182,7 @@ describe('components/N8nMarkdownEditor', () => {
 		const wrapper = render(N8nMarkdownEditor, {
 			props: {
 				modelValue,
+				placeholder: 'Write instructions...',
 				showToolbar: 'never',
 				onReady: (readyEditor: Editor) => {
 					editor = readyEditor;
@@ -195,6 +196,16 @@ describe('components/N8nMarkdownEditor', () => {
 		return { wrapper, editor: editor as Editor };
 	};
 
+	it('registers one link extension that does not open links on click', async () => {
+		const { editor } = await renderEditor('[n8n](https://n8n.io)');
+		const linkExtensions = editor.extensionManager.extensions.filter(
+			(extension) => extension.name === 'link',
+		);
+
+		expect(linkExtensions).toHaveLength(1);
+		expect(linkExtensions[0].options.openOnClick).toBe(false);
+	});
+
 	it('renders the editor', async () => {
 		const wrapper = render(N8nMarkdownEditor, {
 			props: {
@@ -205,6 +216,24 @@ describe('components/N8nMarkdownEditor', () => {
 		await waitFor(() => expect(getEditorElement(wrapper.container)).toBeInTheDocument());
 		expect(getEditorElement(wrapper.container)).toHaveTextContent('Content');
 	});
+
+	it.each(['', 'Content'])(
+		'keeps text edits from the editor DOM with initial content %j',
+		async (initialContent) => {
+			const { wrapper, editor } = await renderEditor(initialContent);
+			const paragraph = getEditorElement(wrapper.container)!.querySelector('p')!;
+			const updatedContent = `${initialContent}x`;
+
+			// Browser typing changes the DOM before ProseMirror reads the new text.
+			paragraph.textContent = updatedContent;
+
+			await waitFor(() => expect(editor.getMarkdown()).toBe(updatedContent));
+			expect(wrapper.emitted<string[]>('update:modelValue').at(-1)?.[0]).toBe(updatedContent);
+
+			await wrapper.rerender({ modelValue: updatedContent, showToolbar: 'never' });
+			expect(getEditorElement(wrapper.container)).toHaveTextContent(updatedContent);
+		},
+	);
 
 	it('does not show the collapse control by default', async () => {
 		const wrapper = render(N8nMarkdownEditor, {
@@ -279,6 +308,24 @@ describe('components/N8nMarkdownEditor', () => {
 		expect(wrapper.emitted<string[]>('update:modelValue')?.at(-1)?.[0]).toBe(
 			'Inline content expanded content',
 		);
+	});
+
+	it('applies the requested minimum height only in the expanded view', async () => {
+		const wrapper = render(N8nMarkdownEditor, {
+			props: {
+				modelValue: 'Short instructions',
+				allowExpandedView: true,
+				expandedViewMinHeight: '60dvh',
+			},
+		});
+		const editor = wrapper.getByTestId('n8n-markdown-editor');
+		const minHeight = '--markdown-editor-expanded-min-height';
+
+		expect(editor.style.getPropertyValue(minHeight)).toBe('');
+		await fireEvent.click(await wrapper.findByRole('button', { name: 'Expand editor' }));
+		await waitFor(() => expect(editor.style.getPropertyValue(minHeight)).toBe('60dvh'));
+		await fireEvent.click(wrapper.getByRole('button', { name: 'Close editor' }));
+		await waitFor(() => expect(editor.style.getPropertyValue(minHeight)).toBe(''));
 	});
 
 	it('closes the expanded view when Escape is pressed', async function closeExpandedViewWithEscape() {
@@ -431,9 +478,45 @@ describe('components/N8nMarkdownEditor', () => {
 
 		await waitFor(() =>
 			expect(
-				wrapper.container.querySelector('[data-placeholder="Write instructions..."]'),
-			).toBeTruthy(),
+				wrapper.container.querySelector(
+					'.is-editor-empty[data-placeholder="Write instructions..."]',
+				),
+			).toBeInTheDocument(),
 		);
+	});
+
+	it.each(['', 'Existing instructions'])(
+		'keeps empty paragraphs free of placeholders after pasting into %j',
+		async (initialContent) => {
+			const { wrapper, editor } = await renderEditor(initialContent);
+			const textbox = getEditorElement(wrapper.container)!;
+			const markdown = 'First paragraph\n\n<p></p>\n\nSecond paragraph';
+
+			await fireEvent.paste(textbox, {
+				clipboardData: {
+					getData: (type: string) => (type === 'text/plain' ? markdown : ''),
+				},
+			});
+
+			expect(textbox).toHaveTextContent('First paragraph');
+			expect(textbox).toHaveTextContent('Second paragraph');
+			expect(textbox.querySelectorAll('p')).toHaveLength(initialContent ? 4 : 3);
+			expect(textbox.querySelector('.is-editor-empty')).not.toBeInTheDocument();
+
+			editor.commands.setTextSelection(editor.state.doc.child(0).nodeSize + 1);
+			expect(editor.state.selection.$from.parent.content.size).toBe(0);
+			expect(textbox.querySelector('.is-editor-empty')).not.toBeInTheDocument();
+		},
+	);
+
+	it('shows the placeholder again after clearing the editor', async () => {
+		const { wrapper, editor } = await renderEditor('Instructions');
+
+		editor.commands.clearContent();
+
+		expect(
+			wrapper.container.querySelector('.is-editor-empty[data-placeholder="Write instructions..."]'),
+		).toBeInTheDocument();
 	});
 
 	it('disables the editor when disabled', async () => {

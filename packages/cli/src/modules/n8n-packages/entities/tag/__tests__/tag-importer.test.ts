@@ -1,4 +1,3 @@
-import type { GlobalConfig } from '@n8n/config';
 import type { TagEntity, User } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
@@ -9,13 +8,12 @@ import { TagImporter } from '../tag-importer';
 import type { TagImportPlan, TagImportRequest } from '../tag.types';
 import type { ImportContext } from '../../../n8n-packages.types';
 
-const globalConfig = mock<GlobalConfig>({ tags: { disabled: false } });
-
 function contextFor(scopes: Array<'tag:create' | 'tag:update'>): ImportContext {
 	return {
 		user: mock<User>({ id: 'user-1', role: { scopes: scopes.map((slug) => ({ slug })) } }),
 		projectId: 'project-1',
 		folderId: null,
+		publicApi: false,
 	};
 }
 
@@ -23,11 +21,11 @@ function makeImporter() {
 	const tagService = mock<TagService>();
 	tagService.getByIds.mockResolvedValue([]);
 	tagService.getByNames.mockResolvedValue([]);
-	return { importer: new TagImporter(tagService, globalConfig), tagService };
+	return { importer: new TagImporter(tagService), tagService };
 }
 
 const request: TagImportRequest = {
-	requirements: [{ id: 'tag-1', name: 'prod', usedByWorkflows: ['wf-1'] }],
+	requirements: [{ id: 'tag-1', name: 'prod', usedBy: [{ kind: 'workflow', id: 'wf-1' }] }],
 	missingMode: 'create',
 	conflictPolicy: 'skip',
 };
@@ -40,9 +38,7 @@ describe('TagImporter.plan', () => {
 		const plan = await importer.plan(contextFor([]), request, appliedWorkflows);
 
 		expect(plan.creations).toEqual([{ id: 'tag-1', name: 'prod' }]);
-		expect(plan.failures).toEqual([
-			{ kind: 'permission-denied', missingScope: 'tag:create', usedByWorkflows: ['wf-1'] },
-		]);
+		expect(plan.failures).toEqual([{ kind: 'permission-denied', missingScope: 'tag:create' }]);
 	});
 
 	it('fails with permission-denied when the user lacks tag:update for a planned rename', async () => {
@@ -56,9 +52,7 @@ describe('TagImporter.plan', () => {
 		);
 
 		expect(plan.renames).toEqual([{ id: 'tag-1', from: 'production', to: 'prod' }]);
-		expect(plan.failures).toEqual([
-			{ kind: 'permission-denied', missingScope: 'tag:update', usedByWorkflows: ['wf-1'] },
-		]);
+		expect(plan.failures).toEqual([{ kind: 'permission-denied', missingScope: 'tag:update' }]);
 	});
 
 	it('fails with permission-denied when the user lacks tag:update for a planned reconcile', async () => {
@@ -72,9 +66,7 @@ describe('TagImporter.plan', () => {
 		);
 
 		expect(plan.reconciles).toEqual([{ id: 'tag-1', name: 'prod', oldId: 'tag-9' }]);
-		expect(plan.failures).toEqual([
-			{ kind: 'permission-denied', missingScope: 'tag:update', usedByWorkflows: ['wf-1'] },
-		]);
+		expect(plan.failures).toEqual([{ kind: 'permission-denied', missingScope: 'tag:update' }]);
 	});
 });
 

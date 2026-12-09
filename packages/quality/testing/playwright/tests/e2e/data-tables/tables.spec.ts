@@ -5,7 +5,7 @@ import { test, expect } from '../../../fixtures/base';
 test.describe(
 	'Data Table list view',
 	{
-		annotation: [{ type: 'owner', description: 'Adore' }],
+		annotation: [{ type: 'owner', description: 'Knowledge' }],
 	},
 	() => {
 		test.beforeEach(async ({ n8n, api }) => {
@@ -56,7 +56,7 @@ test.describe(
 		}) => {
 			const TEST_DATA_TABLE_NAME = `Data Table ${nanoid(8)}`;
 
-			await n8n.navigate.toDatatables('home');
+			await n8n.navigate.toDatatables();
 
 			await n8n.dataTable.clickAddDataTableAction();
 

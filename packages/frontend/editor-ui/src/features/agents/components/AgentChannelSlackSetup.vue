@@ -3,7 +3,6 @@ import { computed, shallowRef, watch } from 'vue';
 import {
 	N8nButton,
 	N8nCollapsiblePanel,
-	N8nIcon,
 	N8nIconButton,
 	N8nInput,
 	N8nStepper,
@@ -12,7 +11,11 @@ import {
 import AgentChannelSlackSetupSnapshots from './AgentChannelSlackSetupSnapshots.vue';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import type { AgentSlackIntegrationSettings, ChatIntegrationDescriptor } from '@n8n/api-types';
+import type {
+	AgentIntegrationSettings,
+	AgentSlackIntegrationSettings,
+	ChatIntegrationDescriptor,
+} from '@n8n/api-types';
 import type { PermissionsRecord } from '@n8n/permissions';
 import { getSlackAgentAppManifest } from '../channels/slack/api';
 import AgentIntegrationCredentialConnection from './AgentIntegrationCredentialConnection.vue';
@@ -36,6 +39,7 @@ const props = withDefaults(
 		errorIsConflict?: boolean;
 		forceNewCredential?: boolean;
 		setupMode?: 'simple' | 'advanced';
+		savedSettings?: AgentIntegrationSettings;
 	}>(),
 	{
 		connected: false,
@@ -52,6 +56,7 @@ const props = withDefaults(
 		errorMessage: '',
 		errorIsConflict: false,
 		forceNewCredential: false,
+		savedSettings: undefined,
 	},
 );
 
@@ -73,9 +78,12 @@ const slackAppManifest = shallowRef('');
 const manifestLoading = shallowRef(false);
 const manifestError = shallowRef(false);
 const manifestCopied = shallowRef(false);
-const currentSettings = computed<AgentSlackIntegrationSettings>(() => ({
-	messagingExperience: 'agent',
-}));
+// A draft channel keeps its saved settings. A new channel uses the agent experience.
+const currentSettings = computed<AgentSlackIntegrationSettings>(() =>
+	props.savedSettings && 'messagingExperience' in props.savedSettings
+		? props.savedSettings
+		: { messagingExperience: 'agent' },
+);
 
 const steps = computed(() => [
 	{
@@ -191,7 +199,7 @@ defineExpose({ credentialId, currentSettings, validationError: null, loading: se
 							<N8nButton
 								href="https://api.slack.com/apps"
 								target="_blank"
-								variant="subtle"
+								variant="outline"
 								size="medium"
 								icon="slack"
 								data-testid="slack-app-configuration-token-link"
@@ -245,7 +253,7 @@ defineExpose({ credentialId, currentSettings, validationError: null, loading: se
 					</div>
 					<template v-else-if="step.id === 'install-app'">
 						<N8nButton
-							variant="subtle"
+							variant="outline"
 							size="medium"
 							:loading="setupLoading"
 							:disabled="!canInstallApp"
@@ -321,9 +329,6 @@ defineExpose({ credentialId, currentSettings, validationError: null, loading: se
 							data-testid="slack-copy-manifest"
 							@click="copyManifest"
 						>
-							<template #prefix>
-								<N8nIcon :icon="manifestCopied ? 'check' : 'copy'" size="xsmall" />
-							</template>
 							{{
 								manifestCopied
 									? i18n.baseText('agents.builder.addTrigger.copied')

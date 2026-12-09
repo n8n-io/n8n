@@ -16,18 +16,21 @@ import {
 import {
 	createButton,
 	getSendAndWaitConfig,
+	FORM_VERSION_OVERWRITE,
 	getSendAndWaitProperties,
 } from '../../../utils/sendAndWait/utils';
-import { toMailString } from '../utils';
+import { toMailAddressString } from '../utils';
 
 export const description: INodeProperties[] = getSendAndWaitProperties(
 	[fromEmailProperty, toEmailProperty],
 	'email',
+	undefined,
+	{ formVersion: FORM_VERSION_OVERWRITE['n8n-nodes-base.emailSend'] },
 );
 
 export async function execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
-	const fromEmail = toMailString(this.getNodeParameter('fromEmail', 0));
-	const toEmail = toMailString(this.getNodeParameter('toEmail', 0));
+	const fromEmail = toMailAddressString(this.getNodeParameter('fromEmail', 0));
+	const toEmail = toMailAddressString(this.getNodeParameter('toEmail', 0));
 
 	const config = getSendAndWaitConfig(this);
 	const buttons: string[] = [];

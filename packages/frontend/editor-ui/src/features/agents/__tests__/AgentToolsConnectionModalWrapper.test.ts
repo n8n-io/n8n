@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { defineComponent, watchEffect } from 'vue';
+import { defineComponent, nextTick, onMounted, watchEffect } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import { flushPromises } from '@vue/test-utils';
+import { AI_GATEWAY_MANAGED_TAG, type McpRegistryServerResponse } from '@n8n/api-types';
 import { NodeConnectionTypes, type INodeTypeDescription } from 'n8n-workflow';
 
 import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
@@ -9,8 +10,8 @@ import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-avai
 import { mockRestrictedNodeTypes } from '@n8n/frontend-module-type-availability-policies/__tests__/mocks';
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
-import { getWorkflow } from '@/app/api/workflows';
-import { VIEWS } from '@/app/constants';
+import { getNewWorkflowData, getWorkflow } from '@/app/api/workflows';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { AI_MCP_TOOL_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { SAMPLE_SUBWORKFLOW_TRIGGER_ID } from '@/app/constants/samples';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -20,14 +21,20 @@ import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useUsersStore } from '@n8n/stores/users.store';
-import type { ToolConnectionItem } from '@/features/shared/toolsConnection/types';
+import type {
+	ToolConnectionItem,
+	WorkflowConnectionItem,
+} from '@/features/shared/toolsConnection/types';
 import type { IWorkflowDb } from '@/Interface';
 
 import type { ToolPickerMode } from '../components/AgentCapabilitiesSection.types';
 import AgentToolsConnectionModalWrapper from '../components/AgentToolsConnectionModalWrapper.vue';
-import type { AgentToolConfigModalData } from '../components/AgentToolConfigForm.vue';
+import type { AgentToolConfigData } from '../components/AgentToolConfigContent.vue';
+import type { ToolGuardrailsWiring } from '../components/AgentToolGuardrailsSection.vue';
+import { AGENT_GUARDRAIL_MODAL_KEY } from '../constants';
 import type { AgentJsonMcpServerConfig, AgentJsonToolRef } from '../types';
 
 const showMessageMock = vi.fn();
@@ -49,6 +56,16 @@ vi.mock('vue-router', async (importOriginal) => ({
 
 vi.mock('@/app/api/workflows', () => ({
 	getWorkflow: vi.fn(),
+	getNewWorkflowData: vi.fn(),
+}));
+
+const { discoverMcpConnectionMock, fetchMcpRegistryCatalogMock } = vi.hoisted(() => ({
+	discoverMcpConnectionMock: vi.fn(),
+	fetchMcpRegistryCatalogMock: vi.fn().mockResolvedValue([]),
+}));
+vi.mock('@/features/shared/toolsConnection/mcpRegistry.api', () => ({
+	discoverMcpConnection: discoverMcpConnectionMock,
+	fetchMcpRegistryCatalog: fetchMcpRegistryCatalogMock,
 }));
 
 const getWorkflowMock = vi.mocked(getWorkflow);
@@ -133,8 +150,10 @@ const MCP_TOOL: INodeTypeDescription = {
 
 let modalAttrs: Record<string, unknown> = {};
 let multiStepAttrs: Record<string, unknown> = {};
-let configFormData: AgentToolConfigModalData | null = null;
+let configFormData: AgentToolConfigData | null = null;
 let configuredResult: AgentJsonToolRef | AgentJsonMcpServerConfig | null = null;
+/** Node types for which the form stub reports `update:restricted`. Other forms emit nothing, like the registry form. */
+const restrictedFormNodeTypes = new Set<string>();
 
 const AgentModalMultiStepStub = defineComponent({
 	name: 'AgentModalMultiStep',
@@ -157,6 +176,7 @@ const AgentModalMultiStepStub = defineComponent({
 		<section v-if="open" data-test-id="agent-modal-multi-step" :data-step="step">
 			<header>
 				<button v-if="showBack" data-test-id="agent-modal-back" @click="$emit('back')" />
+				<slot name="titlePrefix" />
 				<span>{{ title }}</span>
 			</header>
 			<slot />
@@ -172,28 +192,53 @@ const AgentModalMultiStepStub = defineComponent({
 const AgentToolConfigFormStub = defineComponent({
 	name: 'AgentToolConfigForm',
 	props: ['data'],
-	setup(props, { expose }) {
+	emits: ['update:restricted', 'open-guardrail'],
+	setup(props, { emit, expose }) {
 		watchEffect(() => {
-			configFormData = props.data as AgentToolConfigModalData;
+			configFormData = props.data as AgentToolConfigData;
+		});
+		onMounted(() => {
+			const data = props.data as AgentToolConfigData;
+			if (
+				data.kind !== 'mcpServer' &&
+				data.kind !== 'registryMcpServer' &&
+				data.toolRef.type === 'node' &&
+				restrictedFormNodeTypes.has(data.toolRef.node.nodeType)
+			) {
+				emit('update:restricted', true);
+			}
 		});
 		expose({
+			getToolDraft: () => ('toolRef' in props.data ? props.data.toolRef : undefined),
 			confirm: () => {
-				const data = props.data as AgentToolConfigModalData;
+				const data = props.data as AgentToolConfigData;
 				const result =
-					configuredResult ?? (data.kind === 'mcpServer' ? data.mcpServer : data.toolRef);
-				if (data.kind === 'mcpServer') {
+					configuredResult ??
+					(data.kind === 'mcpServer' || data.kind === 'registryMcpServer'
+						? data.mcpServer
+						: data.toolRef);
+				if (data.kind === 'mcpServer' || data.kind === 'registryMcpServer') {
 					data.onConfirm(result as AgentJsonMcpServerConfig);
 				} else {
 					data.onConfirm(result as AgentJsonToolRef);
 				}
 				return true;
 			},
-			remove: () => (props.data as AgentToolConfigModalData).onRemove?.(),
+			remove: () => (props.data as AgentToolConfigData).onRemove?.(),
 			changeTitle: vi.fn(),
+			saveDisabled: false,
+			titleError: '',
 		});
 		return {};
 	},
-	template: '<div data-test-id="agent-tool-config-form-stub" />',
+	template: `
+		<div data-test-id="agent-tool-config-form-stub">
+			<button
+				data-test-id="stub-open-guardrail"
+				@click="$emit('open-guardrail', { guardrail: null, kind: 'keywords' })"
+			/>
+		</div>
+	`,
 });
 
 const ToolsConnectionModalStub = defineComponent({
@@ -228,6 +273,16 @@ function emitConnect(item: ToolConnectionItem) {
 	(listener as (item: ToolConnectionItem) => void)(item);
 }
 
+function emitSelectCredential(item: ToolConnectionItem, authType: string, credentialId: string) {
+	const listener = modalAttrs.onSelectCredential;
+	if (typeof listener !== 'function') throw new Error('Missing onSelectCredential');
+	(listener as (item: ToolConnectionItem, authType: string, credentialId: string) => void)(
+		item,
+		authType,
+		credentialId,
+	);
+}
+
 function emitOpenDetail(item: ToolConnectionItem) {
 	const listener = modalAttrs.onOpenDetail;
 	if (typeof listener !== 'function') throw new Error('Missing onOpenDetail');
@@ -253,6 +308,7 @@ const renderComponent = createComponentRenderer(AgentToolsConnectionModalWrapper
 	global: {
 		stubs: {
 			AgentModalMultiStep: AgentModalMultiStepStub,
+			AgentRegistryMcpConfigForm: AgentToolConfigFormStub,
 			AgentToolConfigForm: AgentToolConfigFormStub,
 			ToolsConnectionModal: ToolsConnectionModalStub,
 			McpRegistrySuggestionFooter: McpRegistrySuggestionFooterStub,
@@ -276,6 +332,8 @@ describe('AgentToolsConnectionModalWrapper', () => {
 		multiStepAttrs = {};
 		configFormData = null;
 		configuredResult = null;
+		restrictedFormNodeTypes.clear();
+		fetchMcpRegistryCatalogMock.mockResolvedValue([]);
 		createTestingPinia({ stubActions: false });
 
 		nodeTypesStore = mockedStore(useNodeTypesStore);
@@ -291,6 +349,13 @@ describe('AgentToolsConnectionModalWrapper', () => {
 		aiGatewayStore.isNodeTypeVersionSupported = vi.fn().mockReturnValue(true);
 		aiGatewayStore.isCredentialTypeSupported = vi.fn().mockReturnValue(false);
 		nodeTypesStore.getNodeVersions = vi.fn().mockReturnValue([1]);
+		// The node types are in the store by default. The node types tests below empty it.
+		nodeTypesStore.hasNodeTypes = true;
+		nodeTypesStore.loadNodeTypesIfNotLoaded = vi.fn().mockResolvedValue(undefined);
+		const credentialsStore = mockedStore(useCredentialsStore);
+		credentialsStore.fetchCredentialTypes = vi.fn().mockResolvedValue(undefined);
+		credentialsStore.fetchAllCredentials = vi.fn().mockResolvedValue([]);
+		credentialsStore.fetchUsableCredentials = vi.fn().mockResolvedValue([]);
 
 		workflowsStore = mockedStore(useWorkflowsStore);
 		mockedStore(useProjectsStore).myProjects = [
@@ -311,6 +376,7 @@ describe('AgentToolsConnectionModalWrapper', () => {
 		};
 		workflowsListStore.searchWorkflows = vi.fn().mockResolvedValue([]);
 		workflowsStore.createNewWorkflow.mockReset();
+		vi.mocked(getNewWorkflowData).mockResolvedValue({ name: 'My workflow' });
 		mockedStore(useUsersStore).isAdminOrOwner = true;
 
 		uiStore.modalStateById = {
@@ -361,18 +427,32 @@ describe('AgentToolsConnectionModalWrapper', () => {
 		tools: AgentJsonToolRef[] = [],
 		onConfirm = vi.fn(),
 		mcpServers: AgentJsonMcpServerConfig[] = [],
-		projectId?: string,
+		projectId = PROJECT_ID,
 		mode: ToolPickerMode = 'tools',
+		guardrails?: ToolGuardrailsWiring,
+		resumeToolRef?: AgentJsonToolRef,
+		takeWorkflowToolDraft?: InstanceType<
+			typeof AgentToolsConnectionModalWrapper
+		>['$props']['data']['takeWorkflowToolDraft'],
 	) {
 		return renderComponent({
 			props: {
 				modalName: MODAL_NAME,
-				data: { tools, mcpServers, onConfirm, projectId, mode },
+				data: {
+					tools,
+					mcpServers,
+					onConfirm,
+					projectId,
+					mode,
+					...(guardrails ? { guardrails } : {}),
+					...(resumeToolRef ? { resumeToolRef } : {}),
+					takeWorkflowToolDraft,
+				},
 			},
 		});
 	}
 
-	function getConfigData(): AgentToolConfigModalData {
+	function getConfigData(): AgentToolConfigData {
 		if (!configFormData) throw new Error('The configure step is not open');
 		return configFormData;
 	}
@@ -400,6 +480,85 @@ describe('AgentToolsConnectionModalWrapper', () => {
 		expect(getByText('Need another capability?')).toBeInTheDocument();
 		expect(getByText('Suggest a tool')).toBeInTheDocument();
 		expect(modalAttrs.persistentScrollbar ?? modalAttrs['persistent-scrollbar']).toBe(true);
+		expect(modalAttrs.groupSearchResults ?? modalAttrs['group-search-results']).toBe(true);
+	});
+
+	it('shows the loading screen until the project credentials are fetched', async () => {
+		const credentialsStore = mockedStore(useCredentialsStore);
+		let resolveFetch: (value: []) => void = () => {};
+		credentialsStore.fetchUsableCredentials = vi.fn().mockReturnValue(
+			new Promise((resolve) => {
+				resolveFetch = resolve;
+			}),
+		);
+		render();
+		await nextTick();
+
+		expect(credentialsStore.fetchUsableCredentials).toHaveBeenCalledWith({ projectId: PROJECT_ID });
+		expect(modalAttrs.loading).toBe(true);
+
+		resolveFetch([]);
+		await flushPromises();
+
+		expect(modalAttrs.loading).toBe(false);
+	});
+
+	it('stops loading when the project credentials fetch fails', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		mockedStore(useCredentialsStore).fetchUsableCredentials = vi
+			.fn()
+			.mockRejectedValue(new Error('Network error'));
+		render();
+
+		await flushPromises();
+
+		expect(modalAttrs.loading).toBe(false);
+	});
+
+	it('refreshes credentials already fetched for the project without the loading screen', () => {
+		const credentialsStore = mockedStore(useCredentialsStore);
+		credentialsStore.hasUsableCredentialsForScope = vi.fn().mockReturnValue(true);
+		credentialsStore.fetchUsableCredentials = vi.fn().mockReturnValue(new Promise(() => {}));
+		render();
+
+		expect(credentialsStore.hasUsableCredentialsForScope).toHaveBeenCalledWith({
+			projectId: PROJECT_ID,
+		});
+		expect(credentialsStore.fetchUsableCredentials).toHaveBeenCalledTimes(1);
+		expect(modalAttrs.loading).toBe(false);
+	});
+
+	it('shows the loading screen until the node types are loaded', async () => {
+		nodeTypesStore.hasNodeTypes = false;
+		const { promise, resolve } = Promise.withResolvers<void>();
+		nodeTypesStore.loadNodeTypesIfNotLoaded = vi.fn().mockReturnValue(promise);
+		render();
+		await flushPromises();
+
+		expect(nodeTypesStore.loadNodeTypesIfNotLoaded).toHaveBeenCalled();
+		expect(modalAttrs.loading).toBe(true);
+
+		resolve();
+		await flushPromises();
+
+		expect(modalAttrs.loading).toBe(false);
+	});
+
+	it('stops loading when the node types fail to load', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		nodeTypesStore.hasNodeTypes = false;
+		nodeTypesStore.loadNodeTypesIfNotLoaded = vi.fn().mockRejectedValue(new Error('node types'));
+		render();
+
+		await flushPromises();
+
+		expect(modalAttrs.loading).toBe(false);
+	});
+
+	it('does not wait for credentials in workflow mode', () => {
+		render([], vi.fn(), [], PROJECT_ID, 'workflows');
+
+		expect(modalAttrs.loading).toBe(false);
 	});
 
 	// DynamicModalLoader passes `open`/`active`/`mode`/`activeId` on top of the
@@ -410,7 +569,7 @@ describe('AgentToolsConnectionModalWrapper', () => {
 		renderComponent({
 			props: {
 				modalName: MODAL_NAME,
-				data: { mode: 'tools', tools: [], onConfirm: vi.fn() },
+				data: { mode: 'tools', tools: [], projectId: PROJECT_ID, onConfirm: vi.fn() },
 			},
 			attrs: { open: true, active: true, mode: '', activeId: '' },
 		});
@@ -421,15 +580,17 @@ describe('AgentToolsConnectionModalWrapper', () => {
 	});
 
 	it('opens configuration as the next step and returns with Back', async () => {
-		render();
+		const { container } = render();
 		await flushPromises();
 		expect(modalAttrs.open).toBe(true);
+		expect(container.querySelector('[data-testid="agent-tool-config-title-icon"]')).toBeNull();
 
 		const slack = getItems().find((item) => item.id === `nodeType:${SLACK.name}`);
 		emitConnect(slack!);
 		await flushPromises();
 
 		expect(multiStepAttrs.step).toBe('configure');
+		expect(container.querySelector('[data-testid="agent-tool-config-title-icon"]')).toBeVisible();
 		expect(getConfigData()).toMatchObject({
 			toolRef: { type: 'node', node: { nodeType: SLACK.name } },
 		});
@@ -491,10 +652,33 @@ describe('AgentToolsConnectionModalWrapper', () => {
 		expect(modalAttrs.searchPlaceholder ?? modalAttrs['search-placeholder']).toBe(
 			'Search workflows',
 		);
-		expect(modalAttrs.createAction ?? modalAttrs['create-action']).toMatchObject({
+		const createAction = modalAttrs.createAction ?? modalAttrs['create-action'];
+		expect(createAction).toMatchObject({
 			category: 'workflows',
 			label: 'Create workflow',
 		});
+		expect(createAction).not.toHaveProperty('description');
+	});
+
+	it('returns to the configuration step with a new workflow tool draft', async () => {
+		const draft = {
+			type: 'workflow',
+			workflow: 'Send report',
+			workflowId: 'wf-1',
+			name: 'Send weekly report',
+			description: 'Use for weekly reports.',
+			allOutputs: true,
+		} satisfies AgentJsonToolRef;
+		const onConfirm = vi.fn();
+
+		render([], onConfirm, [], PROJECT_ID, 'workflows', undefined, undefined, () => ({ draft }));
+		await flushPromises();
+
+		expect(getConfigData()).toMatchObject({ toolRef: draft });
+		expect(onConfirm).not.toHaveBeenCalled();
+
+		await saveConfiguration(draft);
+		expect(onConfirm).toHaveBeenCalledWith({ tools: [draft], mcpServers: [] });
 	});
 
 	it('installs an uninstalled community tool before adding it, and adds the installed type', async () => {
@@ -809,7 +993,7 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			return getItems().find((item) => item.id === `workflow:${WORKFLOW.id}`)!;
 		}
 
-		it('surfaces incompatible workflows as disabled items with a reason', async () => {
+		it('hides incompatible workflows instead of listing them as disabled items', async () => {
 			workflowsListStore.searchWorkflows = vi.fn().mockResolvedValue([
 				WORKFLOW,
 				{
@@ -832,38 +1016,23 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			await flushPromises();
 
 			const items = getItems();
-			const compatible = items.find((i) => i.id === 'workflow:wf-1');
-			const formDisabled = items.find((i) => i.id === 'workflow-disabled:wf-form');
-			const noTriggerDisabled = items.find((i) => i.id === 'workflow-disabled:wf-no-trigger');
-
-			// Compatible workflow remains selectable.
-			expect(compatible?.disabled).toBeFalsy();
-
-			// Incompatible workflows are visible but disabled, with a reason.
-			expect(formDisabled).toBeTruthy();
-			expect(formDisabled?.disabled).toBe(true);
-			expect(formDisabled?.disabledReason).toContain("aren't supported as agent tools");
-
-			expect(noTriggerDisabled).toBeTruthy();
-			expect(noTriggerDisabled?.disabled).toBe(true);
-			expect(noTriggerDisabled?.disabledReason).toContain(
-				"Needs a 'When Executed by Another Workflow' trigger",
+			// Only the compatible workflow is listed; incompatible ones are
+			// filtered out rather than shown as disabled rows (AGENT-1001).
+			expect(items.filter((i) => i.kind === 'workflow').map((i) => i.id)).toEqual([
+				'workflow:wf-1',
+			]);
+			// The compatible row carries no "Not published" warning.
+			const workflowItem = items.find(
+				(i): i is WorkflowConnectionItem => i.kind === 'workflow' && i.id === 'workflow:wf-1',
 			);
-
-			// Disabled items appear after compatible ones within the category.
-			const workflowItems = items.filter((i) => i.kind === 'workflow');
-			const compatibleIdx = workflowItems.findIndex((i) => i.id === 'workflow:wf-1');
-			const formIdx = workflowItems.findIndex((i) => i.id === 'workflow-disabled:wf-form');
-			const noTriggerIdx = workflowItems.findIndex(
-				(i) => i.id === 'workflow-disabled:wf-no-trigger',
-			);
-			expect(compatibleIdx).toBeLessThan(formIdx);
-			expect(compatibleIdx).toBeLessThan(noTriggerIdx);
+			expect(workflowItem?.warning).toBeUndefined();
 		});
 
 		it('creates a compatible workflow and attaches it after configuration is saved', async () => {
 			const existingTool = toolRef(WIKIPEDIA.name);
 			const onConfirm = vi.fn();
+			// The server picks the next free default name.
+			vi.mocked(getNewWorkflowData).mockResolvedValueOnce({ name: 'My workflow 1' });
 			workflowsStore.createNewWorkflow.mockResolvedValueOnce({
 				...WORKFLOW,
 				id: 'new-workflow-id',
@@ -901,7 +1070,11 @@ describe('AgentToolsConnectionModalWrapper', () => {
 					allOutputs: false,
 				},
 			});
-			if (data.kind === 'mcpServer' || data.toolRef.type !== 'workflow') {
+			if (
+				data.kind === 'mcpServer' ||
+				data.kind === 'registryMcpServer' ||
+				data.toolRef.type !== 'workflow'
+			) {
 				throw new Error('Expected a workflow tool');
 			}
 
@@ -1014,6 +1187,9 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			url: 'https://mcp.example.com',
 			transport: 'streamableHttp',
 			authentication: 'none',
+			toolPermissions: {
+				categories: { read: 'always_allow', write: 'require_approval' },
+			},
 		};
 
 		beforeEach(() => {
@@ -1023,6 +1199,141 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			nodeTypesStore.visibleNodeTypesByOutputConnectionTypeNames = {
 				[NodeConnectionTypes.AiTool]: [MCP_TOOL.name],
 			};
+		});
+
+		it('puts the MCP Client after existing connections in the Connectors category', async () => {
+			render([], vi.fn(), [SERVER]);
+			await flushPromises();
+
+			const connectorItems = getItems().filter((item) => item.category === 'mcp');
+
+			expect(connectorItems[0]?.id).toMatch(/^mcp:/);
+			expect(connectorItems[1]?.id).toBe(`nodeType:${AI_MCP_TOOL_NODE_TYPE}`);
+		});
+
+		it('adds a registry server after credential selection and configuration', async () => {
+			const registryServer: McpRegistryServerResponse = {
+				slug: 'github',
+				nodeTypeName: '@n8n/mcp-registry.github',
+				name: 'io.github',
+				title: 'GitHub',
+				description: 'Manage GitHub repositories',
+				tagline: 'GitHub tools',
+				version: '1.0.0',
+				updatedAt: '2026-09-25T00:00:00.000Z',
+				icons: [],
+				credentials: [
+					{
+						credentialType: 'githubMcpOAuth2Api',
+						name: 'GitHub OAuth2',
+						value: 'oAuth2',
+					},
+				],
+				tools: [{ name: 'list_repositories' }],
+				isTemplated: false,
+				isOfficial: true,
+				status: 'active',
+			};
+			fetchMcpRegistryCatalogMock.mockResolvedValue([registryServer]);
+			const onConfirm = vi.fn();
+			render([], onConfirm);
+			await flushPromises();
+
+			const item = getItems().find((candidate) => candidate.id === 'registry:github');
+			expect(item).toBeDefined();
+			expect(item?.title).toBe('GitHub');
+			emitSelectCredential(item!, 'githubMcpOAuth2Api', 'credential-1');
+			await flushPromises();
+
+			expect(getConfigData()).toMatchObject({
+				kind: 'registryMcpServer',
+				isNew: true,
+				mcpServer: {
+					name: 'GitHub',
+					authentication: 'githubMcpOAuth2Api',
+					credential: 'credential-1',
+					metadata: { nodeTypeName: '@n8n/mcp-registry.github' },
+					connectionTimeoutMs: 60_000,
+				},
+			});
+
+			const configured: AgentJsonMcpServerConfig = {
+				name: 'GitHub',
+				description: registryServer.description,
+				url: 'https://mcp.github.test',
+				transport: 'streamableHttp',
+				authentication: 'githubMcpOAuth2Api',
+				credential: 'credential-1',
+				metadata: { nodeTypeName: registryServer.nodeTypeName },
+				toolPermissions: {
+					categories: { read: 'always_allow', write: 'require_approval' },
+				},
+				connectionTimeoutMs: 60_000,
+			};
+			await saveConfiguration(configured);
+
+			expect(onConfirm).toHaveBeenCalledWith({ tools: [], mcpServers: [configured] });
+		});
+
+		describe('Gateway credits', () => {
+			const firecrawl: McpRegistryServerResponse = {
+				slug: 'firecrawl',
+				nodeTypeName: '@n8n/mcp-registry.firecrawl',
+				name: 'dev.firecrawl/mcp',
+				title: 'Firecrawl',
+				description: 'Scrape the web',
+				tagline: 'Firecrawl tools',
+				version: '1.0.0',
+				updatedAt: '2026-09-25T00:00:00.000Z',
+				icons: [],
+				credentials: [
+					{ credentialType: 'firecrawlMcpOAuth2Api', name: 'OAuth2', value: 'oAuth2' },
+					{
+						credentialType: 'n8nConnectFirecrawlMcpAiGatewayApi',
+						name: 'Gateway credits',
+						value: 'aiGateway',
+					},
+				],
+				tools: [{ name: 'firecrawl_scrape' }],
+				isTemplated: false,
+				isOfficial: true,
+				status: 'active',
+			};
+
+			it('drafts a Gateway credits entry with the Gateway credits marker', async () => {
+				fetchMcpRegistryCatalogMock.mockResolvedValue([firecrawl]);
+				render([], vi.fn());
+				await flushPromises();
+
+				const item = getItems().find((candidate) => candidate.id === 'registry:firecrawl');
+				emitSelectCredential(item!, 'n8nConnectFirecrawlMcpAiGatewayApi', AI_GATEWAY_MANAGED_TAG);
+				await flushPromises();
+
+				const { mcpServer } = getConfigData() as { mcpServer: AgentJsonMcpServerConfig };
+				expect(mcpServer).toMatchObject({
+					authentication: 'none',
+					credential: AI_GATEWAY_MANAGED_TAG,
+					metadata: { nodeTypeName: firecrawl.nodeTypeName },
+				});
+			});
+
+			it('shows a saved Gateway credits entry as connected', async () => {
+				fetchMcpRegistryCatalogMock.mockResolvedValue([firecrawl]);
+				render([], vi.fn(), [
+					{
+						name: 'Firecrawl',
+						url: 'https://mcp.firecrawl.dev/mcp',
+						transport: 'streamableHttp',
+						authentication: 'none',
+						credential: AI_GATEWAY_MANAGED_TAG,
+						metadata: { nodeTypeName: firecrawl.nodeTypeName },
+					},
+				]);
+				await flushPromises();
+
+				const connected = getItems().find((item) => item.id.startsWith('mcp:'));
+				expect(connected).toMatchObject({ status: 'connected', freeCredits: true });
+			});
 		});
 
 		it('commits an added MCP server to the host once its configure step saves', async () => {
@@ -1123,7 +1434,11 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			expect(uiStore.openModalWithData).not.toHaveBeenCalled();
 
 			const data = getConfigData();
-			if (data.kind === 'mcpServer' || data.toolRef.type !== 'node') {
+			if (
+				data.kind === 'mcpServer' ||
+				data.kind === 'registryMcpServer' ||
+				data.toolRef.type !== 'node'
+			) {
 				throw new Error('Expected a node tool');
 			}
 			expect(data.toolRef.node.credentials).toEqual({
@@ -1172,7 +1487,11 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			// Activating a connected managed tool routes through the managed add
 			// path, so the new instance keeps the __aiGatewayManaged credential.
 			const data = getConfigData();
-			if (data.kind === 'mcpServer' || data.toolRef.type !== 'node') {
+			if (
+				data.kind === 'mcpServer' ||
+				data.kind === 'registryMcpServer' ||
+				data.toolRef.type !== 'node'
+			) {
 				throw new Error('Expected a node tool');
 			}
 			expect(data.toolRef.node.credentials).toEqual({
@@ -1198,6 +1517,17 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			await flushPromises();
 
 			expect(fetchForProject).toHaveBeenCalledWith(PROJECT_ID);
+		});
+
+		it('refetches the policy on open, so a policy changed since the builder loaded still applies', async () => {
+			const reload = vi
+				.spyOn(useTypeAvailabilityPoliciesStore(), 'reload')
+				.mockResolvedValue(undefined);
+
+			render([], vi.fn(), [], PROJECT_ID);
+			await flushPromises();
+
+			expect(reload).toHaveBeenCalled();
 		});
 
 		it('flags a restricted tool so the modal can lock it and list it last', async () => {
@@ -1261,14 +1591,57 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			});
 		});
 
-		it('adds nothing when the installed community tool turns out to be restricted', async () => {
+		it('opens the existing configuration of a connected restricted tool', async () => {
+			mockRestrictedNodeTypes({ [SLACK.name]: 'instance' });
+			const ref = toolRef(SLACK.name);
+
+			render([ref]);
+			await flushPromises();
+
+			const connected = getItems().find((item) => item.status === 'connected');
+			emitOpenDetail(connected!);
+			await flushPromises();
+
+			const data = getConfigData();
+			expect(
+				data.kind !== 'mcpServer' && data.kind !== 'registryMcpServer' && data.toolRef,
+			).toEqual(ref);
+			expect(data.onRemove).toBeDefined();
+		});
+
+		it('does not keep Save and the title locked after leaving a restricted tool', async () => {
+			mockRestrictedNodeTypes({ [SLACK.name]: 'instance' });
+			restrictedFormNodeTypes.add(SLACK.name);
+
+			render([toolRef(SLACK.name)]);
+			await flushPromises();
+
+			const connected = getItems().find((item) => item.status === 'connected');
+			emitOpenDetail(connected!);
+			await flushPromises();
+
+			const saveButton = () => document.querySelector('[data-testid="agent-tool-config-save"]');
+			expect(saveButton()).toBeDisabled();
+			expect(multiStepAttrs['editable-title']).toBe(false);
+
+			const back = document.querySelector('[data-test-id="agent-modal-back"]');
+			if (!(back instanceof HTMLButtonElement)) throw new Error('Missing Back button');
+			back.click();
+			await flushPromises();
+
+			// This form never reports a restriction, as with registry MCP servers.
+			const wikipedia = getItems().find((item) => item.id === `nodeType:${WIKIPEDIA.name}`);
+			emitConnect(wikipedia!);
+			await flushPromises();
+
+			expect(saveButton()).not.toBeDisabled();
+			expect(multiStepAttrs['editable-title']).toBe(true);
+		});
+
+		it('adds nothing when the install reports the selected tool as restricted', async () => {
 			mockCommunityPreviewCatalog();
 			mockRestrictedNodeTypes();
-			// The install reloads the policy, which now covers the new node type.
-			installNodeMock.mockImplementation(async () => {
-				mockRestrictedNodeTypes({ [COMMUNITY_INSTALLED.name]: 'instance' });
-				return { success: true };
-			});
+			installNodeMock.mockResolvedValue({ success: true, restricted: true });
 			render();
 			await flushPromises();
 
@@ -1276,8 +1649,12 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			emitConnect(preview!);
 			await flushPromises();
 
+			expect(installNodeMock).toHaveBeenCalledWith(
+				expect.objectContaining({ selectedNodeType: COMMUNITY_PREVIEW.name }),
+			);
 			expect(configFormData).toBeNull();
-			expect(showMessageMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' }));
+			// The install toast names the restricted tool, so no second warning appears.
+			expect(showMessageMock).not.toHaveBeenCalled();
 		});
 
 		it('leaves the list untouched when nothing is restricted', async () => {
@@ -1292,6 +1669,150 @@ describe('AgentToolsConnectionModalWrapper', () => {
 				`nodeType:${WIKIPEDIA.name}`,
 			]);
 			expect(nodeItems.every((item) => !('restriction' in item && item.restriction))).toBe(true);
+		});
+	});
+
+	describe('tool guardrails wiring', () => {
+		it('hands the wiring to the configure step of a connected tool', async () => {
+			// A connected node row activates "add another instance"; a restricted
+			// one opens the existing configuration, which is the path the
+			// guardrails section rides on.
+			mockRestrictedNodeTypes({ [SLACK.name]: 'instance' });
+			const guardrails: ToolGuardrailsWiring = {
+				getGuardrails: () => [],
+				getTools: () => [],
+				onUpdateGuardrails: vi.fn(),
+			};
+
+			render([toolRef(SLACK.name)], vi.fn(), [], PROJECT_ID, 'tools', guardrails);
+			await flushPromises();
+
+			const connected = getItems().find((item) => item.status === 'connected');
+			emitOpenDetail(connected!);
+			await flushPromises();
+
+			const data = getConfigData();
+			const handed =
+				data.kind !== 'mcpServer' && data.kind !== 'registryMcpServer'
+					? data.guardrails
+					: undefined;
+			expect(handed).toBeDefined();
+			// Props arrive behind a reactive proxy, so compare the wiring's own
+			// functions rather than the wrapper object identity.
+			expect(handed?.getGuardrails).toBe(guardrails.getGuardrails);
+			expect(handed?.getTools).toBe(guardrails.getTools);
+			expect(handed?.onUpdateGuardrails).toBe(guardrails.onUpdateGuardrails);
+		});
+
+		it('adds no wiring to the configure step of a tool being added', async () => {
+			const guardrails: ToolGuardrailsWiring = {
+				getGuardrails: () => [],
+				getTools: () => [],
+				onUpdateGuardrails: vi.fn(),
+			};
+
+			render([], vi.fn(), [], PROJECT_ID, 'tools', guardrails);
+			await flushPromises();
+
+			const wikipedia = getItems().find((item) => item.id === `nodeType:${WIKIPEDIA.name}`);
+			emitOpenDetail(wikipedia!);
+			await flushPromises();
+
+			const data = getConfigData();
+			expect(
+				data.kind !== 'mcpServer' && data.kind !== 'registryMcpServer'
+					? data.guardrails
+					: 'unexpected mcp data',
+			).toBeUndefined();
+		});
+
+		it('adds no wiring when the host passes none', async () => {
+			mockRestrictedNodeTypes({ [SLACK.name]: 'instance' });
+			render([toolRef(SLACK.name)]);
+			await flushPromises();
+
+			const connected = getItems().find((item) => item.status === 'connected');
+			emitOpenDetail(connected!);
+			await flushPromises();
+
+			const data = getConfigData();
+			expect(
+				data.kind !== 'mcpServer' && data.kind !== 'registryMcpServer'
+					? data.guardrails
+					: 'unexpected mcp data',
+			).toBeUndefined();
+		});
+
+		it('closes itself and hands over to the guardrail modal, stashing the tool to resume', async () => {
+			// A connected node row activates "add another instance"; a restricted
+			// one opens the existing configuration, which the guardrails flow rides on.
+			mockRestrictedNodeTypes({ [SLACK.name]: 'instance' });
+			const guardrails: ToolGuardrailsWiring = {
+				getGuardrails: () => [],
+				getTools: () => [],
+				onUpdateGuardrails: vi.fn(),
+			};
+			const ref = toolRef(SLACK.name);
+
+			render([ref], vi.fn(), [], PROJECT_ID, 'tools', guardrails);
+			await flushPromises();
+
+			const connected = getItems().find((item) => item.status === 'connected');
+			emitOpenDetail(connected!);
+			await flushPromises();
+
+			const openGuardrail = document.querySelector('[data-test-id="stub-open-guardrail"]');
+			if (!(openGuardrail instanceof HTMLElement)) throw new Error('Missing stub emit button');
+			openGuardrail.click();
+			await flushPromises();
+
+			// The wrapper closes and stashes the tool being configured.
+			expect(uiStore.closeModal).toHaveBeenCalledWith(MODAL_NAME);
+			const stashed = uiStore.modalStateById[MODAL_NAME].data as {
+				resumeToolRef?: AgentJsonToolRef;
+			};
+			expect(stashed.resumeToolRef).toEqual(ref);
+			// The guardrail modal receives the request and the wiring.
+			expect(uiStore.openModalWithData).toHaveBeenCalledWith(
+				expect.objectContaining({
+					name: AGENT_GUARDRAIL_MODAL_KEY,
+					data: expect.objectContaining({
+						guardrail: null,
+						kind: 'keywords',
+						onUpdateGuardrails: guardrails.onUpdateGuardrails,
+					}),
+				}),
+			);
+			const call = vi.mocked(uiStore.openModalWithData).mock.calls.at(-1)?.[0] as unknown as {
+				data: { onExit: () => void };
+			};
+			expect(typeof call.data.onExit).toBe('function');
+
+			// The exit callback reopens the wrapper.
+			const openModalSpy = vi.spyOn(uiStore, 'openModal');
+			call.data.onExit();
+			expect(openModalSpy).toHaveBeenCalledWith(MODAL_NAME);
+		});
+
+		it('reopens on the Guardrails tab of the stashed tool after a guardrail edit', async () => {
+			const guardrails: ToolGuardrailsWiring = {
+				getGuardrails: () => [],
+				getTools: () => [],
+				onUpdateGuardrails: vi.fn(),
+			};
+			const ref = toolRef(SLACK.name);
+
+			render([ref], vi.fn(), [], PROJECT_ID, 'tools', guardrails, ref);
+			await flushPromises();
+
+			// The resume lands directly on the tool's config step, not the picker.
+			const data = getConfigData();
+			expect(data).toMatchObject({ toolRef: ref, initialTab: 'guardrails' });
+			// The stash is consumed, so a later manual open starts at the picker.
+			const stored = uiStore.modalStateById[MODAL_NAME].data as {
+				resumeToolRef?: AgentJsonToolRef;
+			};
+			expect(stored.resumeToolRef).toBeUndefined();
 		});
 	});
 });

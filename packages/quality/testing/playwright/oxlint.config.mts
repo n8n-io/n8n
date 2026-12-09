@@ -106,7 +106,6 @@ export default defineConfig({
 				'pages/WorkflowsPage.ts',
 				'pages/n8nPage.ts',
 				'pages/components/AIBuilderPage.ts',
-				'pages/components/ActionToggle.ts',
 				'pages/components/AddResource.ts',
 				'pages/components/BaseModal.ts',
 				'pages/components/Breadcrumbs.ts',
@@ -173,6 +172,7 @@ export default defineConfig({
 		{
 			files: [
 				'fixtures/langsmith.ts',
+				'fixtures/cli.ts',
 				'fixtures/quarantine.ts',
 				'tests/cli-workflows/workflow-tests.spec.ts',
 				'tests/e2e/chat-hub/fixtures.ts',
@@ -194,7 +194,6 @@ export default defineConfig({
 				'services/tag-api-helper.ts',
 				'services/variables-api-helper.ts',
 				'tests/cli-workflows/setup-workflow-tests.ts',
-				'tests/e2e/projects/projects.spec.ts',
 				'tests/e2e/workflows/editor/expressions/quickjs-engine.spec.ts',
 				'tests/e2e/workflows/executions/list.spec.ts',
 				'tests/e2e/workflows/templates/templates.spec.ts',

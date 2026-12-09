@@ -1,3 +1,5 @@
+import type { AgentTraceCollectionService } from '@/modules/agents/agent-trace-collection.service';
+import { AgentProjectDeletionRepository } from '@/modules/agents/repositories/agent-project-deletion.repository';
 import type {
 	AgentSessionOrigin,
 	AgentSessionQueryFilters,
@@ -12,9 +14,17 @@ import {
 } from '@n8n/agents';
 import { createTeamProject, mockLogger, testDb, testModules } from '@n8n/backend-test-utils';
 import { AgentsConfig, AiConfig } from '@n8n/config';
-import { SettingsRepository, UserRepository, type OperationContext, type User } from '@n8n/db';
+import {
+	ServiceAccountRepository,
+	SettingsRepository,
+	UserRepository,
+	type AgentExecutionStatisticsRepository,
+	type FolderRepository,
+	type OperationContext,
+	type User,
+} from '@n8n/db';
 import { Container } from '@n8n/di';
-import { DataSource, EntityManager } from '@n8n/typeorm';
+import { DataSource, EntityManager, type Repository } from '@n8n/typeorm';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { convertArrayToReadableStream, MockLanguageModelV3 } from 'ai/test';
@@ -26,9 +36,14 @@ import { v4 as uuid } from 'uuid';
 import { mock } from 'vitest-mock-extended';
 import { z } from 'zod';
 
-import type { Telemetry } from '@/telemetry';
-import type { Publisher } from '@/scaling/pubsub/publisher.service';
+import { createAgent, ensureInstanceAgent } from '@test-integration/db/agents';
+
+import type { AgentUsageTelemetryService } from '@/modules/agents/agent-usage-telemetry.service';
+import type { AgentExecutionMetrics } from '@/modules/agents/agent-execution-metrics';
+import type { AgentGoalBasedTelemetryService } from '@/modules/agents/agent-goal-based-telemetry.service';
+import type { Publisher } from '@n8n/backend-services';
 import type { ExternalHooks } from '@/external-hooks';
+import { AgentAttentionFlagRepository } from '@/modules/agents/repositories/agent-attention-flag.repository';
 import { AgentBackgroundJobRepository } from '@/modules/agents/repositories/agent-background-job.repository';
 import { AgentBackgroundJobService } from '@/modules/agents/background/agent-background-job.service';
 import { SubAgentBackgroundRunner } from '@/modules/agents/background/sub-agent-background-runner';
@@ -42,6 +57,7 @@ import type {
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
 import { AgentWakeService } from '@/modules/agents/background/agent-wake.service';
 import { AgentExecutionOrchestratorService } from '@/modules/agents/agent-execution-orchestrator.service';
+import type { AgentSkillRefsService } from '@/modules/agents/agent-skill-refs.service';
 import type { AgentRuntimeCacheService } from '@/modules/agents/agent-runtime-cache.service';
 import type { AgentRunTracingService } from '@/modules/agents/agent-run-tracing.service';
 import type { AgentSandboxRuntimeService } from '@/modules/agents/agent-sandbox-runtime.service';
@@ -49,19 +65,25 @@ import {
 	encodeAgentSandboxHostMetadata,
 	hashAgentSandboxPrincipal,
 } from '@/modules/agents/agent-sandbox-principal';
-import type { IntegrationMessageContextService } from '@/modules/agents/integrations/integration-message-context.service';
+import { IntegrationMessageContextService } from '@/modules/agents/integrations/integration-message-context.service';
+import { AgentResourceRepository } from '@/modules/agents/repositories/agent-resource.repository';
 import type { AgentChatAttachmentService } from '@/modules/agents/agent-chat-attachment.service';
 import type { AgentChatExecutionService } from '@/modules/agents/agent-chat-execution.service';
 import { buildInboundUserMessage } from '@/modules/agents/utils/inbound-attachments';
 import { executionsToMessagesDto } from '@/modules/agents/utils/execution-to-message-mapper';
-import { formatPreviewSessionContext } from '@/modules/agents/builder/format-preview-context';
+import { formatPreviewSessionContext } from '@/modules/agents/format-agent-session-context';
 import { AgentExecutionService } from '@/modules/agents/agent-execution.service';
 import { AgentsSettingsService } from '@/modules/agents/agents-settings.service';
 import type { AgentExecutionUpdateBroadcaster } from '@/modules/agents/agent-execution-update-broadcaster';
+import {
+	AGENT_EXECUTION_LIVENESS_GRACE_MS,
+	AgentExecutionLiveness,
+} from '@/modules/agents/agent-execution-liveness';
 import { AgentInterruptedExecutionSweeper } from '@/modules/agents/agent-interrupted-execution-sweeper';
 import { AgentTurnExecutionService } from '@/modules/agents/agent-turn-execution.service';
 import type { AgentExecutionStreamChunk } from '@/modules/agents/types/agent-steering';
 import type { AgentToolApprovalService } from '@/modules/agents/agent-tool-approval.service';
+import type { AgentKnowledgeUsageTracker } from '@/modules/agents/agent-knowledge-usage-tracker';
 import {
 	AgentMessageQueueService,
 	type ClaimedAgentMessage,
@@ -89,14 +111,19 @@ import { AgentCheckpointRepository } from '@/modules/agents/repositories/agent-c
 import { AgentChatAttachment } from '@/modules/agents/entities/agent-chat-attachment.entity';
 import type { AgentExecutionThread } from '@/modules/agents/entities/agent-execution-thread.entity';
 import type { AgentExecution } from '@/modules/agents/entities/agent-execution.entity';
-import type { Agent } from '@/modules/agents/entities/agent.entity';
 import { AgentChatAttachmentRepository } from '@/modules/agents/repositories/agent-chat-attachment.repository';
+import { AgentUserDeletionRepository } from '@/modules/agents/repositories/agent-user-deletion.repository';
 import { AgentExecutionThreadRepository } from '@/modules/agents/repositories/agent-execution-thread.repository';
+import { AgentPlanRepository } from '@/modules/agents/repositories/agent-plan.repository';
+import type { AgentFileBridge } from '@/modules/agents/agent-file-bridge.service';
 import { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
+import type { SystemAgentUsageRelay } from '@/modules/agents/system-agents/system-agent-usage-relay';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
+import { SystemAgentRegistry } from '@/modules/agents/system-agents/system-agent-registry';
 import { N8N_CHAT_PRODUCTION_SOURCE } from '@/modules/agents/utils/agent-thread-access';
 
 import { createMember, createAdmin } from '../../shared/db/users';
+import type { AgentSandboxFilesService } from '@/modules/agents/agent-sandbox-files.service';
 
 // Share the transaction class loaded by the built BaseRepository.
 const { TypeOrmTransaction, TypeOrmTransactionRunner } = createRequire(__filename)(
@@ -109,6 +136,7 @@ describe('AgentExecutionRepository', () => {
 	let threadRepo: AgentExecutionThreadRepository;
 	let agentRepo: AgentRepository;
 	let attachmentRepo: AgentChatAttachmentRepository;
+	let attachmentTable: Repository<AgentChatAttachment>;
 	let peer: DataSource;
 	let projectId: string;
 	let agentId: string;
@@ -120,6 +148,7 @@ describe('AgentExecutionRepository', () => {
 		threadRepo = Container.get(AgentExecutionThreadRepository);
 		agentRepo = Container.get(AgentRepository);
 		attachmentRepo = Container.get(AgentChatAttachmentRepository);
+		attachmentTable = Container.get(DataSource).getRepository(AgentChatAttachment);
 		peer = await new DataSource({
 			...repository.manager.connection.options,
 			synchronize: false,
@@ -134,15 +163,13 @@ describe('AgentExecutionRepository', () => {
 		const project = await createTeamProject();
 		projectId = project.id;
 
-		const agent = agentRepo.create({
+		const agent = await createAgent({
 			id: uuid(),
 			name: 'Test Agent',
 			projectId,
 			integrations: [],
 			tools: {},
-			skills: {},
-		} as Partial<Agent>);
-		await agentRepo.save(agent);
+		});
 		agentId = agent.id;
 	});
 
@@ -163,14 +190,26 @@ describe('AgentExecutionRepository', () => {
 	function recordingServices(
 		memoryBackend: ReturnType<N8nMemory['getImplementation']> = mock(),
 		connection?: DataSource,
+		systemAgents = new SystemAgentRegistry(),
 	) {
 		const txRunner = new TypeOrmTransactionRunner(
 			connection ?? repository.manager.connection,
 			mockLogger(),
 		);
-		const executions = connection ? new AgentExecutionRepository(connection, txRunner) : repository;
+		const executions = connection
+			? new AgentExecutionRepository(
+					connection,
+					txRunner,
+					new AgentAttentionFlagRepository(connection, txRunner),
+				)
+			: repository;
 		const threads = connection
-			? new AgentExecutionThreadRepository(connection, txRunner)
+			? new AgentExecutionThreadRepository(
+					connection,
+					txRunner,
+					new AgentProjectDeletionRepository(connection, txRunner),
+					new AgentUserDeletionRepository(connection, txRunner),
+				)
 			: threadRepo;
 		const queueRepository = new AgentMessageQueueRepository(
 			connection ?? repository.manager.connection,
@@ -198,7 +237,7 @@ describe('AgentExecutionRepository', () => {
 			executions,
 			threads,
 			memory,
-			mock<Telemetry>(),
+			mock<AgentUsageTelemetryService>(),
 			attachmentService,
 			executionLogStore,
 			mock<StorageConfig>({ modeTag: 'db' }),
@@ -208,6 +247,17 @@ describe('AgentExecutionRepository', () => {
 			txRunner,
 			queueRepository,
 			messageRepository,
+			systemAgents,
+			Container.get(AgentProjectDeletionRepository),
+			new AgentAttentionFlagRepository(connection ?? repository.manager.connection, txRunner),
+			new IntegrationMessageContextService(
+				new AgentThreadRepository(connection ?? repository.manager.connection, txRunner),
+				new AgentResourceRepository(connection ?? repository.manager.connection),
+				mockLogger(),
+			),
+			mock<AgentExecutionMetrics>(),
+			mock<AgentGoalBasedTelemetryService>(),
+			mock<AgentTraceCollectionService>(),
 		);
 		const queueUpdates = mock<AgentExecutionUpdateBroadcaster>();
 		const settingsService = new AgentsSettingsService(
@@ -219,6 +269,7 @@ describe('AgentExecutionRepository', () => {
 			attachmentService,
 			queueUpdates,
 			mockLogger(),
+			systemAgents,
 		);
 		const steering = new AgentMessageSteeringService(
 			txRunner,
@@ -237,14 +288,26 @@ describe('AgentExecutionRepository', () => {
 			executions,
 			executionService,
 			checkpointStorage,
-			connection ? new AgentRepository(connection) : agentRepo,
+			connection
+				? new AgentRepository(
+						connection,
+						txRunner,
+						mock<FolderRepository>(),
+						Container.get(ServiceAccountRepository),
+					)
+				: agentRepo,
 			attachmentService,
 			queueUpdates,
 			messageRepository,
 			steering,
 			settingsService,
+			systemAgents,
+			mock<AgentGoalBasedTelemetryService>(),
 		);
 		const chatExecutionService = mock<AgentChatExecutionService>();
+		chatExecutionService.withTurnLock.mockImplementation(
+			async (_threadId, action) => await action(new AbortController().signal),
+		);
 		chatExecutionService.settle.mockImplementation(async (_executionId, finalize) => {
 			await finalize();
 		});
@@ -268,6 +331,8 @@ describe('AgentExecutionRepository', () => {
 				queue,
 				steering,
 				mock<AgentToolApprovalService>(),
+				mock<AgentKnowledgeUsageTracker>(),
+				mock<AgentSandboxFilesService>(),
 			),
 		};
 	}
@@ -307,11 +372,12 @@ describe('AgentExecutionRepository', () => {
 	}
 
 	function buildAttachment(threadId: string) {
-		return attachmentRepo.create({
+		return attachmentTable.create({
 			id: generateNanoId(),
 			agentId,
 			projectId,
 			threadId,
+			createdByThreadId: threadId,
 			binaryDataId: `attachment:${uuid()}`,
 			fileName: 'attachment.txt',
 			mimeType: 'text/plain',
@@ -379,7 +445,9 @@ describe('AgentExecutionRepository', () => {
 		});
 	}
 
-	describe('background child approvals', () => {
+	describe('background child approvals', { timeout: 20_000 }, () => {
+		const childSettleTimeoutMs = 8_000;
+
 		afterEach(async () => {
 			vi.restoreAllMocks();
 			await Container.get(AgentBackgroundJobRepository).delete({});
@@ -445,10 +513,6 @@ describe('AgentExecutionRepository', () => {
 				},
 			);
 			const wake = mock<AgentWakeService>();
-			const initialSuspensionPersisted = createDeferredPromise();
-			wake.requestWake.mockImplementation(async () => {
-				initialSuspensionPersisted.resolve();
-			});
 			const getService = Container.get.bind(Container);
 			vi.spyOn(Container, 'get').mockImplementation((service) => {
 				if (service === AgentRuntimeReconstructionService) return reconstruction;
@@ -480,6 +544,7 @@ describe('AgentExecutionRepository', () => {
 			};
 			const createMain = () => {
 				const service = new AgentBackgroundJobService(
+					threadRepo,
 					jobs,
 					repository,
 					mock<ExecutionPersistence>(),
@@ -492,6 +557,8 @@ describe('AgentExecutionRepository', () => {
 					mock<AgentExecutionUpdateBroadcaster>(),
 					storage,
 					Container.get(AgentMessageRepository),
+					Container.get(AgentPlanRepository),
+					mock<AgentFileBridge>(),
 				);
 				const runner = new SubAgentBackgroundRunner(
 					new SubAgentRunner(
@@ -501,11 +568,17 @@ describe('AgentExecutionRepository', () => {
 						mockLogger(),
 						new AiConfig(),
 						mock<AgentToolApprovalService>(),
+						repository,
+						mock<SystemAgentUsageRelay>(),
+						mock<AgentChatAttachmentService>({ returnToParent: async () => [] }),
+						mock<AgentSandboxFilesService>(),
+						new SystemAgentRegistry(),
 					),
 					service,
 					mockLogger(),
 					jobs,
 					workspaceService,
+					mock<AgentChatAttachmentService>(),
 				);
 				return { service, runner };
 			};
@@ -529,8 +602,32 @@ describe('AgentExecutionRepository', () => {
 				if (!approval) throw new Error('Expected a pending approval');
 				return { job, approval };
 			};
-			await vi.waitFor(() => expect(wake.requestWake).toHaveBeenCalledWith(parent.id));
-			await initialSuspensionPersisted.promise;
+			// spawn returns before the child suspends. Read the job row before the
+			// wake assertion so a failed child is distinct from a late wake.
+			const deadline = Date.now() + childSettleTimeoutMs;
+			let suspendedJob = await jobs.findById(receipt.jobId);
+			while (suspendedJob?.status === 'running' && Date.now() < deadline) {
+				await new Promise((resolve) => setTimeout(resolve, 50));
+				suspendedJob = await jobs.findById(receipt.jobId);
+			}
+			const jobState = [
+				`status=${suspendedJob?.status ?? 'missing'}`,
+				`error=${suspendedJob?.error ?? 'null'}`,
+			].join(', ');
+			if (!suspendedJob || suspendedJob.status !== 'suspended' || suspendedJob.error !== null) {
+				throw new Error(`Background child did not suspend (${jobState})`);
+			}
+			try {
+				await vi.waitFor(() => expect(wake.requestWake).toHaveBeenCalledWith(parent.id), {
+					timeout: childSettleTimeoutMs,
+					interval: 50,
+				});
+			} catch (error) {
+				throw new Error(
+					`Background child is suspended but requestWake was not called for ${parent.id}`,
+					{ cause: error },
+				);
+			}
 			expect(await jobs.findById(receipt.jobId)).toMatchObject({
 				status: 'suspended',
 				error: null,
@@ -579,11 +676,13 @@ describe('AgentExecutionRepository', () => {
 					{ token: approval.token, resumeData: { approved } },
 					context,
 				);
-				await vi.waitFor(async () =>
-					expect(await jobs.findById(job.id)).toMatchObject({
-						status: 'completed',
-						childThreadId: job.childThreadId,
-					}),
+				await vi.waitFor(
+					async () =>
+						expect(await jobs.findById(job.id)).toMatchObject({
+							status: 'completed',
+							childThreadId: job.childThreadId,
+						}),
+					{ timeout: childSettleTimeoutMs },
 				);
 				expect(fixture.action).toHaveBeenCalledTimes(approved ? 1 : 0);
 				expect(fixture.workspaceService.getAgentWorkspace).toHaveBeenCalledWith(
@@ -620,11 +719,14 @@ describe('AgentExecutionRepository', () => {
 					.runner.resume(job, { token: approval.token, resumeData: { approved: true } }, context),
 			]);
 			expect(outcomes.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
-			await vi.waitFor(async () => {
-				const current = await fixture.readApproval();
-				expect(current.job.status).toBe('suspended');
-				expect(current.approval.token).not.toBe(approval.token);
-			});
+			await vi.waitFor(
+				async () => {
+					const current = await fixture.readApproval();
+					expect(current.job.status).toBe('suspended');
+					expect(current.approval.token).not.toBe(approval.token);
+				},
+				{ timeout: childSettleTimeoutMs },
+			);
 			const next = await fixture.readApproval();
 			expect(
 				await fixture.service.settle(
@@ -648,8 +750,9 @@ describe('AgentExecutionRepository', () => {
 				{ token: next.approval.token, resumeData: { approved: true } },
 				context,
 			);
-			await vi.waitFor(async () =>
-				expect(await jobs.findById(job.id)).toMatchObject({ status: 'completed' }),
+			await vi.waitFor(
+				async () => expect(await jobs.findById(job.id)).toMatchObject({ status: 'completed' }),
+				{ timeout: childSettleTimeoutMs },
 			);
 			expect(fixture.action).toHaveBeenCalledTimes(2);
 		});
@@ -681,8 +784,9 @@ describe('AgentExecutionRepository', () => {
 				{ token: retry.approval.token, resumeData: { approved: true } },
 				context,
 			);
-			await vi.waitFor(async () =>
-				expect(await jobs.findById(job.id)).toMatchObject({ status: 'completed' }),
+			await vi.waitFor(
+				async () => expect(await jobs.findById(job.id)).toMatchObject({ status: 'completed' }),
+				{ timeout: childSettleTimeoutMs },
 			);
 			expect(action).toHaveBeenCalledOnce();
 		});
@@ -1011,16 +1115,13 @@ describe('AgentExecutionRepository', () => {
 		const nestedRunId = uuid();
 		const otherThreadRunId = uuid();
 		const otherAgentRunId = uuid();
-		const otherAgent = await agentRepo.save(
-			agentRepo.create({
-				id: uuid(),
-				name: 'Other Agent',
-				projectId,
-				integrations: [],
-				tools: {},
-				skills: {},
-			}),
-		);
+		const otherAgent = await createAgent({
+			id: uuid(),
+			name: 'Other Agent',
+			projectId,
+			integrations: [],
+			tools: {},
+		});
 		const childThread = await createThread({
 			id: uuid(),
 			agentId: otherAgent.id,
@@ -1129,7 +1230,7 @@ describe('AgentExecutionRepository', () => {
 		const captured = Array.from({ length: count }, () => buildAttachment(thread.id));
 		const late = buildAttachment(thread.id);
 		const unrelated = buildAttachment(otherThread.id);
-		await attachmentRepo.save([...captured, unrelated]);
+		await attachmentTable.save([...captured, unrelated]);
 		const { executionService, attachmentService } = recordingServices();
 		const interceptor = insertAttachmentAfterSnapshot(late);
 
@@ -1139,10 +1240,10 @@ describe('AgentExecutionRepository', () => {
 			interceptor.mockRestore();
 		}
 
-		expect(await attachmentRepo.findByThread(thread.id, { projectId })).toMatchObject([
+		expect(await attachmentRepo.findByThread(thread.id, { projectId }, {})).toMatchObject([
 			{ id: late.id, binaryDataId: late.binaryDataId },
 		]);
-		expect(await attachmentRepo.findOneBy({ id: unrelated.id })).toEqual(unrelated);
+		expect(await attachmentTable.findOneBy({ id: unrelated.id })).toEqual(unrelated);
 		expect(await threadRepo.findOneBy({ id: thread.id })).toBeNull();
 		expect(attachmentService.deleteStoredData).toHaveBeenCalledExactlyOnceWith(
 			captured.map(({ binaryDataId }) => binaryDataId),
@@ -1152,7 +1253,7 @@ describe('AgentExecutionRepository', () => {
 
 	it('rolls back session database cleanup when memory cleanup fails', async () => {
 		const { threadId, suspension, checkpointRepo } = await startSuspendedApprovalRun();
-		const attachment = await attachmentRepo.save(buildAttachment(threadId));
+		const attachment = await attachmentTable.save(buildAttachment(threadId));
 		const memoryBackend = mock<ReturnType<N8nMemory['getImplementation']>>();
 		memoryBackend.deleteThread.mockRejectedValue(new Error('Memory cleanup failed'));
 		const { executionService, attachmentService, executionLogStore } =
@@ -1166,14 +1267,14 @@ describe('AgentExecutionRepository', () => {
 		expect(await checkpointRepo.findByRunId(suspension.runId)).not.toBeNull();
 		expect(await threadRepo.findOneBy({ id: threadId })).not.toBeNull();
 		expect(await repository.findByThreadIdOrdered(threadId)).toEqual(executionsBefore);
-		expect(await attachmentRepo.findOneBy({ id: attachment.id })).toEqual(attachment);
+		expect(await attachmentTable.findOneBy({ id: attachment.id })).toEqual(attachment);
 		expect(attachmentService.deleteStoredData).not.toHaveBeenCalled();
 		expect(executionLogStore.delete).not.toHaveBeenCalled();
 	});
 
 	it('keeps session data when admission wins deletion on another connection', async () => {
 		const thread = await createThread();
-		const attachment = await attachmentRepo.save(buildAttachment(thread.id));
+		const attachment = await attachmentTable.save(buildAttachment(thread.id));
 		const checkpointRepo = Container.get(AgentCheckpointRepository);
 		const checkpoint = await checkpointRepo.save({
 			runId: uuid(),
@@ -1227,7 +1328,7 @@ describe('AgentExecutionRepository', () => {
 				expect.objectContaining({ id: executionId, status: 'running' }),
 			]);
 			expect(await checkpointRepo.findByRunId(checkpoint.runId)).toEqual(checkpoint);
-			expect(await attachmentRepo.findOneBy({ id: attachment.id })).toEqual(attachment);
+			expect(await attachmentTable.findOneBy({ id: attachment.id })).toEqual(attachment);
 			expect(memoryBackend.deleteThread).not.toHaveBeenCalled();
 			expect(attachmentService.deleteStoredData).not.toHaveBeenCalled();
 			expect(executionLogStore.delete).not.toHaveBeenCalled();
@@ -1472,7 +1573,7 @@ describe('AgentExecutionRepository', () => {
 				storage,
 				executionService,
 				turns,
-				mock<Telemetry>(),
+				mock<AgentUsageTelemetryService>(),
 				runtimeCache,
 				mock<IntegrationMessageContextService>(),
 				mock<AgentRunTracingService>(),
@@ -1484,6 +1585,9 @@ describe('AgentExecutionRepository', () => {
 				mock<AgentBackgroundJobRepository>(),
 				mock<AgentBackgroundJobService>(),
 				mock<AgentsSettingsService>(),
+				mock<AgentSkillRefsService>(),
+				mock<UserRepository>(),
+				mock<AgentExecutionStatisticsRepository>(),
 			);
 			const resume = async (
 				user: User,
@@ -1576,7 +1680,7 @@ describe('AgentExecutionRepository', () => {
 			timeline,
 		});
 		await repository.update(executionId, {
-			updatedAt: new Date(Date.now() - AgentInterruptedExecutionSweeper.LIVENESS_GRACE_MS - 1),
+			updatedAt: new Date(Date.now() - AGENT_EXECUTION_LIVENESS_GRACE_MS - 1),
 		});
 		const sweeper = new AgentInterruptedExecutionSweeper(
 			mockLogger(),
@@ -1584,7 +1688,7 @@ describe('AgentExecutionRepository', () => {
 			executionService,
 			mock<AgentBackgroundJobService>(),
 			mock<AgentWakeService>(),
-			new AgentsConfig(),
+			Container.get(AgentExecutionLiveness),
 		);
 		await sweeper.sweep();
 		const recovered = await repository.findOneByOrFail({ id: executionId });
@@ -1638,14 +1742,269 @@ describe('AgentExecutionRepository', () => {
 			item: ClaimedAgentMessage,
 			finishReason: 'stop' | 'error' | 'cancelled' = 'stop',
 			recorder = new ExecutionRecorder(),
+			settle = true,
 		) {
 			if (finishReason === 'error') recorder.record({ type: 'error', error: new Error('Failed') });
 			await services.executionService.finalizeExecution(item.admission.executionId, {
 				...item.recording,
 				record: { ...recorder.getMessageRecord(), finishReason },
 			});
-			await services.queue.settle(item.thread.id, item.admission.executionId);
+
+			if (settle) await services.queue.settle(item.thread.id, item.admission.executionId);
 		}
+
+		it('discards pending session input and keeps the active turn and other sessions', async () => {
+			const services = recordingServices();
+			const threadId = uuid();
+			await enqueue(services, input(threadId, 'Active', 'new'));
+			const active = await claim(services, threadId);
+			const pendingInput = input(threadId, 'Pending');
+			pendingInput.payload.attachments = [
+				{ id: 'pending-file', fileName: 'pending.txt', mimeType: 'text/plain', sizeBytes: 1 },
+			];
+			const pending = await enqueue(services, pendingInput);
+			const steered = await enqueue(services, input(threadId, 'Steered'));
+			await services.queue.steer({
+				projectId,
+				agentId,
+				threadId,
+				userId: owner.id,
+				kind: 'preview',
+				queueId: steered.id,
+				executionId: active.admission.executionId,
+			});
+			const hiddenInput = input(threadId, 'Hidden follow-up');
+			const hidden = await enqueue(services, {
+				...hiddenInput,
+				payload: {
+					kind: 'preview',
+					message: 'Hidden follow-up',
+					userId: owner.id,
+					resourceId: `draft-chat:${owner.id}`,
+					hidden: true,
+				},
+			});
+			const other = await enqueue(services, input(uuid(), 'Other session', 'new'));
+
+			const result = await services.queue.prepareSessionStop(threadId);
+
+			expect(result).toEqual({
+				executionIds: [active.admission.executionId],
+				queueIds: [pending.id, steered.id, hidden.id],
+				attachmentIds: ['pending-file'],
+			});
+			expect(await services.queueRepository.listPending(threadId)).toEqual([]);
+			expect(await services.queueRepository.findOneBy({ id: active.item.id })).not.toBeNull();
+			expect(await services.queueRepository.findOneBy({ id: other.id })).not.toBeNull();
+			for (const item of [pending, steered, hidden]) {
+				expect(await services.queueRepository.findOneBy({ id: item.id })).toBeNull();
+				expect(
+					await services.messageRepository.findOneByOrFail({ id: item.messageId }),
+				).toMatchObject({
+					content: { role: 'user', content: [] },
+					author: null,
+					modelContent: null,
+				});
+			}
+			await finish(services, active, 'cancelled');
+			expect(await services.queue.claimNext(threadId, async () => true)).toBeNull();
+		});
+
+		it.each(
+			(['stop', 'error', 'cancelled'] as const).flatMap((result) =>
+				[true, false].map((settle) => ({ result, settle })),
+			),
+		)(
+			'queues a hidden stop report before later input ($result, settle: $settle)',
+			async ({ result, settle }) => {
+				const services = recordingServices();
+				const remote = recordingServices(undefined, peer);
+				const threadId = uuid();
+
+				await enqueue(services, input(threadId, 'Start', 'new'));
+				const first = await claim(services, threadId);
+				await finish(services, first);
+
+				const stopId = uuid();
+				await services.txRunner.run({}, async (ctx) => {
+					const thread = await services.threads.lockById(threadId, ctx);
+
+					if (!thread) throw new Error('Missing thread');
+
+					await services.threads.saveStop(
+						{
+							threadId,
+							planId: null,
+							requestedAt: new Date().toISOString(),
+							generation: await services.threads.captureStopTargets(threadId, ctx),
+							failures: [],
+							pause: { id: stopId, requestsCompleted: true },
+						},
+						ctx,
+					);
+					await services.queue.enqueueStopReport(thread, stopId, 'Summarize the stop', ctx);
+				});
+
+				const pending = await enqueue(remote, input(threadId, 'Continue'));
+				const report = await claim(remote, threadId);
+
+				expect(report.payload).toMatchObject({ hidden: true, stopReportId: stopId });
+				expect(report.recording.acceptsSteering).toBe(false);
+				expect(report.recording.hideUserMessageFromTranscript).toBe(true);
+				expect(await services.queue.claimNext(threadId, async () => true)).toBeNull();
+				expect((await services.threads.findTaskStop(threadId))?.pause.resumedAt).toBeUndefined();
+
+				const recorder = new ExecutionRecorder();
+
+				if (result === 'stop') {
+					recorder.record({
+						type: 'text-delta',
+						id: 'report-text',
+						delta: 'I stopped. You can continue or change the task.',
+					});
+				}
+
+				await finish(remote, report, result, recorder, settle);
+				const next = await claim(services, threadId);
+
+				expect((await services.threads.findTaskStop(threadId))?.pause).toMatchObject({
+					reportFailed: result !== 'stop',
+					reportedAt: expect.any(String),
+				});
+				expect(next.admission.inputMessageIds).toEqual([pending.messageId]);
+				expect((await services.threads.findTaskStop(threadId))?.pause.resumedAt).toEqual(
+					expect.any(String),
+				);
+
+				await finish(services, next);
+				const detail = await remote.executionService.getThreadDetail(
+					threadId,
+					projectId,
+					agentId,
+					owner.id,
+				);
+
+				expect(detail).not.toBeNull();
+
+				const history = executionsToMessagesDto(detail!.executions);
+				const savedReply = history.find((message) => message.stopReport);
+
+				expect(savedReply).toMatchObject({
+					role: 'assistant',
+					executionId: report.admission.executionId,
+					content:
+						result === 'stop'
+							? [{ type: 'text', text: 'I stopped. You can continue or change the task.' }]
+							: [],
+				});
+				expect(history.map(({ role }) => role)).toEqual(['user', 'assistant', 'user']);
+				expect(JSON.stringify(history)).not.toContain('Summarize the stop');
+			},
+		);
+
+		it.each([false, true])(
+			'runs a queued stop report while later input stays queued (cancel: %s)',
+			async (cancel) => {
+				const services = recordingServices();
+				const threadId = uuid();
+
+				await enqueue(services, input(threadId, 'Start', 'new'));
+				await finish(services, await claim(services, threadId));
+
+				const stopId = uuid();
+				await services.txRunner.run({}, async (ctx) => {
+					const thread = await services.threads.lockById(threadId, ctx);
+
+					if (!thread) throw new Error('Missing thread');
+
+					await services.threads.saveStop(
+						{
+							threadId,
+							planId: null,
+							requestedAt: new Date().toISOString(),
+							generation: await services.threads.captureStopTargets(threadId, ctx),
+							failures: [],
+							pause: { id: stopId, requestsCompleted: true },
+						},
+						ctx,
+					);
+					await services.queue.enqueueStopReport(thread, stopId, 'Summarize the stop', ctx);
+				});
+
+				const pending = await enqueue(services, input(threadId, 'Continue'));
+				const report = await claim(services, threadId);
+				const target = { projectId, agentId, threadId, userId: owner.id, kind: 'preview' as const };
+
+				await expect(
+					services.queue.steer({
+						...target,
+						queueId: pending.id,
+						executionId: report.admission.executionId,
+					}),
+				).rejects.toThrow('This message cannot be added to that execution');
+
+				const { makeAgent, model } = createApprovalAgentFactory(threadId, owner.id, 0);
+				const agent = makeAgent(services.checkpointStorage.getStorage(agentId));
+				const controller = new AbortController();
+
+				try {
+					const chunks = await collect(
+						services.turns.execute({
+							agentInstance: agent,
+							toolRegistry: new Map(),
+							mcpServerAttributions: new Map(),
+							context: { projectId, agentId, threadId },
+							chatSurface: 'preview',
+							chatController: controller,
+							acceptsSteering: false,
+							onExecutionStarted: () => {
+								if (cancel) controller.abort();
+							},
+							admittedExecution: report.admission,
+							prepare: async () => ({
+								type: 'start',
+								input: report.payload.message,
+								options: {
+									toolsEnabled: false,
+									persistence: { threadId, resourceId: report.payload.resourceId },
+								},
+								recording: report.recording,
+							}),
+						}),
+					);
+
+					if (cancel) {
+						expect(chunks).toEqual([{ type: 'finish', finishReason: 'cancelled' }]);
+						expect(model.doStreamCalls).toHaveLength(0);
+					} else {
+						expect(chunks).toContainEqual(
+							expect.objectContaining({ type: 'text-delta', delta: 'Done' }),
+						);
+						expect(model.doStreamCalls).toHaveLength(1);
+						expect(JSON.stringify(model.doStreamCalls[0].prompt)).not.toContain('Continue');
+					}
+
+					expect(await repository.findExecution(report.admission.executionId)).toMatchObject({
+						status: cancel ? 'cancelled' : 'success',
+					});
+					expect((await services.threads.findTaskStop(threadId))?.pause).toMatchObject({
+						reportFailed: cancel,
+						reportedAt: expect.any(String),
+					});
+					expect((await services.queue.listPending(target)).items.map(({ id }) => id)).toEqual([
+						pending.id,
+					]);
+
+					const next = await claim(services, threadId);
+
+					expect(next.admission.inputMessageIds).toEqual([pending.messageId]);
+
+					await finish(services, next);
+				} finally {
+					await agent.close();
+				}
+			},
+		);
 
 		it.each([false, true])(
 			'finishes active work and cancels pending messages when Agents turns off (attachment cleanup fails: %s)',
@@ -1661,7 +2020,14 @@ describe('AgentExecutionRepository', () => {
 				];
 				const pending = await enqueue(remote, pendingInput);
 				const steered = await enqueue(remote, input(threadId, 'Accepted steering'));
-				const target = { projectId, agentId, threadId, userId: owner.id, kind: 'preview' as const };
+				const target = {
+					projectId,
+					agentId,
+					threadId,
+					userId: owner.id,
+					kind: 'preview' as const,
+					resourceId: `draft-chat:${owner.id}`,
+				};
 				await local.queue.steer({
 					...target,
 					queueId: steered.id,
@@ -1776,7 +2142,7 @@ describe('AgentExecutionRepository', () => {
 						services.turns.execute({
 							...common,
 							agentInstance: runtime,
-							previewChat: true,
+							chatSurface: 'preview',
 							automaticPreviewContinuation,
 							onExecutionStarted: (id) => {
 								executionId = id;
@@ -1907,7 +2273,14 @@ describe('AgentExecutionRepository', () => {
 			const local = recordingServices();
 			const remote = recordingServices(undefined, peer);
 			const threadId = uuid();
-			const target = { projectId, agentId, threadId, userId: owner.id, kind: 'preview' as const };
+			const target = {
+				projectId,
+				agentId,
+				threadId,
+				userId: owner.id,
+				kind: 'preview' as const,
+				resourceId: `draft-chat:${owner.id}`,
+			};
 			await enqueue(local, input(threadId, 'A', 'new'));
 			const active = await claim(local, threadId);
 			const executionId = active.admission.executionId;
@@ -2042,7 +2415,14 @@ describe('AgentExecutionRepository', () => {
 		it('rolls back messages and timeline markers if consumption fails', async () => {
 			const services = recordingServices();
 			const threadId = uuid();
-			const target = { projectId, agentId, threadId, userId: owner.id, kind: 'preview' as const };
+			const target = {
+				projectId,
+				agentId,
+				threadId,
+				userId: owner.id,
+				kind: 'preview' as const,
+				resourceId: `draft-chat:${owner.id}`,
+			};
 			await enqueue(services, input(threadId, 'A', 'new'));
 			const active = await claim(services, threadId);
 			const executionId = active.admission.executionId;
@@ -2096,7 +2476,14 @@ describe('AgentExecutionRepository', () => {
 				const local = recordingServices();
 				const remote = recordingServices(undefined, peer);
 				const threadId = uuid();
-				const target = { projectId, agentId, threadId, userId: owner.id, kind: 'preview' as const };
+				const target = {
+					projectId,
+					agentId,
+					threadId,
+					userId: owner.id,
+					kind: 'preview' as const,
+					resourceId: `draft-chat:${owner.id}`,
+				};
 				await enqueue(local, input(threadId, 'A', 'new'));
 				const active = await claim(local, threadId);
 				const executionId = active.admission.executionId;
@@ -2194,6 +2581,7 @@ describe('AgentExecutionRepository', () => {
 					threadId,
 					userId: owner.id,
 					kind: 'preview' as const,
+					resourceId: `draft-chat:${owner.id}`,
 					queueId: c.id,
 					executionId,
 				};
@@ -2567,6 +2955,282 @@ describe('AgentExecutionRepository', () => {
 			);
 		});
 
+		describe('system agents', () => {
+			const systemAgentId = 'test-system-agent';
+
+			async function systemServices() {
+				const registry = new SystemAgentRegistry();
+				registry.register({
+					agentId: systemAgentId,
+					name: 'Test System Agent',
+					authorizeUser: async () => true,
+					authorize: async () => true,
+					prepareTurn: vi.fn(),
+				});
+				await ensureInstanceAgent(systemAgentId, 'Test System Agent');
+				return recordingServices(undefined, undefined, registry);
+			}
+
+			function systemInput(
+				threadId: string,
+				message: string,
+				sessionMode: 'new' | 'existing' = 'existing',
+				kind: 'system' | 'preview' = 'system',
+			): Parameters<AgentMessageQueueService['enqueue']>[0] {
+				return {
+					agentId: systemAgentId,
+					projectId,
+					threadId,
+					sessionMode,
+					source: 'system_chat',
+					payload: { kind, message, userId: owner.id, resourceId: `system-chat:${owner.id}` },
+				};
+			}
+
+			it('queues and claims system messages while custom agents are turned off', async () => {
+				const services = await systemServices();
+				await services.settingsService.setEnabled(false);
+				const threadId = uuid();
+
+				const item = await enqueue(services, systemInput(threadId, 'Hello', 'new'));
+				expect(await services.queue.hasQueuedMessages(threadId)).toBe(true);
+				expect(await threadRepo.findOneByOrFail({ id: threadId })).toMatchObject({
+					agentId: systemAgentId,
+					projectId,
+					accessScope: 'user',
+					ownerId: owner.id,
+				});
+
+				const claimed = await claim(services, threadId);
+				expect(claimed.item.id).toBe(item.id);
+				expect(claimed.payload).toMatchObject({ kind: 'system', message: 'Hello' });
+				// A system thread has its own chat surface, so its recording is not a Preview chat.
+				expect(claimed.recording.previewChat).toBe(false);
+				await finish(services, claimed);
+				expect(await services.queue.hasQueuedMessages(threadId)).toBe(false);
+			});
+
+			it('keeps queued system messages when custom agents are turned off', async () => {
+				const services = await systemServices();
+				const systemThreadId = uuid();
+				const projectThreadId = uuid();
+				const systemItem = await enqueue(services, systemInput(systemThreadId, 'Hello', 'new'));
+				await enqueue(services, input(projectThreadId, 'Hello', 'new'));
+
+				await services.settingsService.setEnabled(false);
+
+				expect(await services.queueRepository.findHead(systemThreadId, {})).toMatchObject({
+					id: systemItem.id,
+				});
+				expect(await services.queueRepository.findHead(projectThreadId, {})).toBeNull();
+			});
+
+			it('refuses a system message for an agent without a registered provider', async () => {
+				const services = recordingServices();
+				await ensureInstanceAgent(systemAgentId, 'Test System Agent');
+
+				await expect(services.queue.enqueue(systemInput(uuid(), 'Hello', 'new'))).rejects.toThrow(
+					'Agent not found',
+				);
+			});
+
+			it('refuses a system message without a provider while custom agents are turned off', async () => {
+				const services = recordingServices();
+				await services.settingsService.setEnabled(false);
+				await ensureInstanceAgent(systemAgentId, 'Test System Agent');
+
+				await expect(services.queue.enqueue(systemInput(uuid(), 'Hello', 'new'))).rejects.toThrow(
+					'Agent not found',
+				);
+			});
+
+			it('refuses a Preview message for a system agent', async () => {
+				const services = await systemServices();
+
+				await expect(
+					services.queue.enqueue(systemInput(uuid(), 'Hello', 'new', 'preview')),
+				).rejects.toThrow('Agent not found');
+			});
+
+			it('refuses a system message for a project agent', async () => {
+				const services = await systemServices();
+				await expect(
+					services.queue.enqueue({
+						...systemInput(uuid(), 'Hello', 'new'),
+						agentId,
+					}),
+				).rejects.toThrow('Agent not found');
+			});
+		});
+
+		it('consumes a hidden turn without listing it and passes turn options through unchanged', async () => {
+			const services = recordingServices();
+			const threadId = uuid();
+			const target = { projectId, agentId, threadId, userId: owner.id, kind: 'preview' as const };
+			await enqueue(services, input(threadId, 'Visible', 'new'));
+			const active = await claim(services, threadId);
+			const options = { mode: 'plan', nested: { ids: ['a', 'b'] } };
+			const hiddenInput = {
+				...input(threadId, 'Machine follow-up'),
+				payload: {
+					kind: 'preview' as const,
+					message: 'Machine follow-up',
+					userId: owner.id,
+					resourceId: `draft-chat:${owner.id}`,
+					hidden: true,
+					options,
+				},
+			};
+			const hidden = await enqueue(services, hiddenInput);
+			const pending = await enqueue(services, input(threadId, 'Pending'));
+
+			expect((await services.queue.listPending(target)).items.map(({ id }) => id)).toEqual([
+				pending.id,
+			]);
+			expect(await services.queueRepository.findOneByOrFail({ id: hidden.id })).toMatchObject({
+				payload: { kind: 'preview', options },
+			});
+			expect(
+				await services.messageRepository.findOneByOrFail({ id: hidden.messageId }),
+			).toMatchObject({ origin: { source: 'chat', hidden: true } });
+			await expect(services.queue.removePending({ ...target, queueId: hidden.id })).rejects.toThrow(
+				'Queued message not found',
+			);
+			await expect(
+				services.queue.updatePending({ ...target, queueId: hidden.id, message: 'Edited' }),
+			).rejects.toThrow('Queued message not found');
+			await expect(
+				services.queue.steer({
+					...target,
+					queueId: hidden.id,
+					executionId: active.admission.executionId,
+				}),
+			).rejects.toThrow('no longer available');
+			// The client only knows the visible items. Reordering them leaves the hidden turn in place.
+			const reordered = await enqueue(services, input(threadId, 'Reordered'));
+			await services.queue.reorderPending({
+				...target,
+				queueId: reordered.id,
+				targetQueueId: pending.id,
+				expectedQueueIds: [pending.id, reordered.id],
+			});
+			expect((await services.queue.listPending(target)).items.map(({ id }) => id)).toEqual([
+				reordered.id,
+				pending.id,
+			]);
+
+			await finish(services, active);
+			const consumed = await claim(services, threadId);
+			expect(consumed.item.id).toBe(hidden.id);
+			expect(consumed.payload).toEqual({
+				kind: 'preview',
+				options,
+				hidden: true,
+				message: 'Machine follow-up',
+				resourceId: hiddenInput.payload.resourceId,
+				attachments: [],
+			});
+			await finish(services, consumed);
+			const detail = await services.executionService.getThreadDetail(
+				threadId,
+				projectId,
+				agentId,
+				owner.id,
+			);
+			expect(
+				executionsToMessagesDto(detail!.executions)
+					.filter(({ role }) => role === 'user')
+					.map(({ content }) => content),
+			).toEqual([[{ type: 'text', text: 'Visible' }]]);
+			expect((await claim(services, threadId)).item.id).toBe(reordered.id);
+		});
+
+		it('lets a user steer and reorder system agent input on its own surface', async () => {
+			// The system kind needs a registered provider and its instance agent row.
+			const systemAgentId = 'test-system-agent';
+			const registry = new SystemAgentRegistry();
+			registry.register({
+				agentId: systemAgentId,
+				name: 'Test System Agent',
+				authorizeUser: async () => true,
+				authorize: async () => true,
+				prepareTurn: vi.fn(),
+			});
+			await ensureInstanceAgent(systemAgentId, 'Test System Agent');
+			const services = recordingServices(undefined, undefined, registry);
+			const threadId = uuid();
+			const target = {
+				projectId,
+				agentId: systemAgentId,
+				threadId,
+				userId: owner.id,
+				kind: 'system' as const,
+			};
+			const systemInput = (message: string, sessionMode: 'new' | 'existing' = 'existing') => ({
+				...input(threadId, message, sessionMode),
+				agentId: systemAgentId,
+				source: 'system_chat',
+				payload: {
+					kind: 'system' as const,
+					message,
+					userId: owner.id,
+					resourceId: `system-chat:${owner.id}`,
+				},
+			});
+			await enqueue(services, systemInput('Active', 'new'));
+			const active = await claim(services, threadId);
+			expect(active.recording.previewChat).toBe(false);
+			const b = await enqueue(services, systemInput('B'));
+			const c = await enqueue(services, systemInput('C'));
+			const steered = await enqueue(services, systemInput('Steer'));
+
+			// A system thread has its own chat surface, so the Preview access rule refuses it.
+			await expect(services.queue.listPending({ ...target, kind: 'preview' })).rejects.toThrow(
+				'Session not found',
+			);
+			const pending = await services.queue.listPending(target);
+			expect(pending.steerableExecutionId).toBe(active.admission.executionId);
+			expect(pending.items.map(({ id }) => id)).toEqual([b.id, c.id, steered.id]);
+			await expect(
+				services.queue.steer({
+					...target,
+					kind: 'preview',
+					queueId: steered.id,
+					executionId: active.admission.executionId,
+				}),
+			).rejects.toThrow('Session not found');
+			await services.queue.steer({
+				...target,
+				queueId: steered.id,
+				executionId: active.admission.executionId,
+			});
+			await services.queue.reorderPending({
+				...target,
+				queueId: c.id,
+				targetQueueId: b.id,
+				expectedQueueIds: [b.id, c.id],
+			});
+			expect((await services.queue.listPending(target)).items.map(({ id }) => id)).toEqual([
+				steered.id,
+				c.id,
+				b.id,
+			]);
+			const recorder = new ExecutionRecorder();
+			const consumed = await services.steering.consume(
+				{
+					...target,
+					executionId: active.admission.executionId,
+					resourceId: `system-chat:${owner.id}`,
+				},
+				{ messages: [], lastCreatedAt: 0, completing: false, canContinue: true },
+				recorder,
+				new AbortController().signal,
+			);
+			expect(consumed.messages.map(({ id }) => id)).toEqual([steered.messageId]);
+			await finish(services, active, 'stop', recorder);
+			expect((await claim(services, threadId)).item.id).toBe(c.id);
+		});
+
 		it.each([
 			['claim', 'remove'],
 			['remove', 'remove'],
@@ -2834,6 +3498,7 @@ describe('AgentExecutionRepository', () => {
 					userId: owner.id,
 					queueId: pending.id,
 					executionId: active.admission.executionId,
+					kind: 'preview',
 				});
 				const runId = uuid();
 				const state: SerializableAgentState = {
@@ -3008,7 +3673,7 @@ describe('AgentExecutionRepository', () => {
 		it('removes pending input, attachments, and acceptance identity on session deletion', async () => {
 			const services = recordingServices(Container.get(N8nMemory).getImplementation(agentId));
 			const threadId = uuid();
-			const attachment = await attachmentRepo.save(buildAttachment(threadId));
+			const attachment = await attachmentTable.save(buildAttachment(threadId));
 			const accepted = input(threadId, 'pending', 'new', uuid());
 			accepted.payload.attachments = [
 				{
@@ -3023,7 +3688,7 @@ describe('AgentExecutionRepository', () => {
 				await services.executionService.deleteThread(projectId, agentId, threadId, owner.id),
 			).toBe(true);
 			expect(await services.queueRepository.countBy({ threadId })).toBe(0);
-			expect(await attachmentRepo.findOneBy({ id: attachment.id })).toBeNull();
+			expect(await attachmentTable.findOneBy({ id: attachment.id })).toBeNull();
 			expect(await services.messageRepository.countBy({ threadId })).toBe(0);
 			expect(services.attachmentService.deleteStoredData).toHaveBeenCalledWith(
 				[attachment.binaryDataId],
@@ -3109,7 +3774,7 @@ describe('AgentExecutionRepository', () => {
 				},
 			],
 		});
-		const attachment = await attachmentRepo.save(buildAttachment(threadId));
+		const attachment = await attachmentTable.save(buildAttachment(threadId));
 		const attachments = [
 			{
 				id: attachment.id,
@@ -3604,16 +4269,13 @@ describe('AgentExecutionRepository', () => {
 		const owner = await createMember();
 		const other = await createAdmin();
 		const otherProject = await createTeamProject();
-		const otherAgent = await agentRepo.save(
-			agentRepo.create({
-				id: uuid(),
-				name: 'Other agent',
-				projectId,
-				integrations: [],
-				tools: {},
-				skills: {},
-			}),
-		);
+		const otherAgent = await createAgent({
+			id: uuid(),
+			name: 'Other agent',
+			projectId,
+			integrations: [],
+			tools: {},
+		});
 		const { executionService, txRunner } = recordingServices();
 		const access = { accessScope: 'user' as const, ownerId: owner.id };
 		const { thread } = await txRunner.run(
@@ -3984,6 +4646,56 @@ describe('AgentExecutionRepository', () => {
 		});
 	});
 
+	describe('failExpiredWaitingApprovals', () => {
+		it('keeps earlier tool failures when an approval expires', async () => {
+			const thread = await createThread();
+			const other = await createThread({ sessionNumber: 2 });
+			const toolFailures = {
+				count: 2,
+				latest: { kind: 'tool' as const, name: 'Lookup', message: 'failed', occurredAt: 10 },
+			};
+			const awaiting = await createExecution({
+				threadId: thread.id,
+				status: 'awaiting',
+				failureSummary: toolFailures,
+			});
+			const clean = await createExecution({
+				threadId: other.id,
+				status: 'awaiting',
+				failureSummary: null,
+			});
+			const succeeded = await createExecution({
+				threadId: thread.id,
+				status: 'success',
+				failureSummary: null,
+			});
+
+			await repository.failExpiredWaitingApprovals([thread.id, other.id]);
+
+			const expired = await repository.findOneByOrFail({ id: awaiting.id });
+			expect(expired.status).toBe('error');
+			expect(expired.error).toBe('This approval expired.');
+			expect(expired.failureSummary?.count).toBe(3);
+			expect(expired.failureSummary?.latest).toMatchObject({
+				kind: 'execution',
+				name: null,
+				message: 'This approval expired.',
+			});
+			expect(expired.failureSummary?.latest.occurredAt).toBeGreaterThan(10);
+
+			const firstExpiry = await repository.findOneByOrFail({ id: clean.id });
+			expect(firstExpiry.status).toBe('error');
+			expect(firstExpiry.failureSummary).toMatchObject({
+				count: 1,
+				latest: { kind: 'execution', message: 'This approval expired.' },
+			});
+
+			const untouched = await repository.findOneByOrFail({ id: succeeded.id });
+			expect(untouched.status).toBe('success');
+			expect(untouched.failureSummary).toBeNull();
+		});
+	});
+
 	describe('failure summaries', () => {
 		it('aggregates counts and the latest failure per thread', async () => {
 			const thread = await createThread();
@@ -4038,9 +4750,15 @@ describe('AgentExecutionRepository', () => {
 				threadId: running.id,
 				status: 'running',
 				failureSummary: null,
+				timeline: [{ type: 'reasoning', content: 'Private reasoning', timestamp: 10 }],
 				createdAt: new Date('2026-01-02T00:00:00Z'),
 			});
-			await createExecution({ threadId: succeeded.id, status: 'success', failureSummary: null });
+			await createExecution({
+				threadId: succeeded.id,
+				status: 'success',
+				failureSummary: null,
+				timeline: [{ type: 'text', content: 'Private response', timestamp: 20 }],
+			});
 			await createExecution({
 				threadId: recovered.id,
 				status: 'success',
@@ -4066,8 +4784,16 @@ describe('AgentExecutionRepository', () => {
 			expect(new Set(await idsFor('succeeded'))).toEqual(new Set([succeeded.id, recovered.id]));
 			expect(await idsFor('error')).toEqual([errored.id]);
 
-			const latestStatuses = await repository.findLatestStatusesByThreadIds([running.id]);
-			expect(latestStatuses.get(running.id)).toBe('running');
+			const latestStatuses = await repository.findLatestStatusesByThreadIds([
+				running.id,
+				succeeded.id,
+			]);
+			expect(latestStatuses.get(running.id)).toEqual({
+				status: 'running',
+				timeline: [{ type: 'reasoning', content: 'Private reasoning', timestamp: 10 }],
+			});
+			expect(latestStatuses.get(succeeded.id)).toEqual({ status: 'success', timeline: null });
+			expect(await repository.findLatestStatusesByThreadIds([])).toEqual(new Map());
 		});
 
 		it('mirrors the displayed origin precedence', async () => {
@@ -4198,6 +4924,112 @@ describe('AgentExecutionRepository', () => {
 			expect(firstPage.threads.map(({ id }) => id)).toEqual([newest.id]);
 			expect(secondPage.threads.map(({ id }) => id)).toEqual([oldest.id]);
 			expect(secondPage.nextCursor).toBeNull();
+		});
+	});
+
+	describe('execution links', () => {
+		/** A top-level turn and two runs that it delegated, each in its own child thread. */
+		async function createDelegation() {
+			const parentThread = await createThread();
+			const childThread = await createThread({ sessionNumber: 2, parentThreadId: parentThread.id });
+			const siblingThread = await createThread({
+				sessionNumber: 3,
+				parentThreadId: parentThread.id,
+			});
+			const turn = await createExecution({
+				threadId: parentThread.id,
+				promptTokens: 1000,
+				cacheReadTokens: 800,
+				cacheWriteTokens: 100,
+				createdAt: new Date('2026-10-08T10:00:00Z'),
+			});
+			const childLinks = await repository.findLinksForChildOf(turn.id);
+			const child = await createExecution({
+				threadId: childThread.id,
+				...childLinks,
+				promptTokens: 300,
+				createdAt: new Date('2026-10-08T10:00:01Z'),
+			});
+			const sibling = await createExecution({
+				threadId: siblingThread.id,
+				...(await repository.findLinksForChildOf(turn.id)),
+				promptTokens: 50,
+				createdAt: new Date('2026-10-08T10:00:02Z'),
+			});
+			return { parentThread, childThread, turn, child, sibling, childLinks };
+		}
+
+		it('links a delegated run to the turn that started it', async () => {
+			const { turn, childLinks } = await createDelegation();
+
+			expect(childLinks).toEqual({ parentExecutionId: turn.id });
+			expect(await repository.findLinksForChildOf(uuid())).toBeNull();
+		});
+
+		it('returns the delegated runs of the given turns, oldest first', async () => {
+			const { parentThread, turn, child, sibling } = await createDelegation();
+			const otherTurn = await createExecution({
+				threadId: parentThread.id,
+				createdAt: new Date('2026-10-08T12:00:00Z'),
+			});
+
+			const turns = await repository.findUsageByThreadId(parentThread.id);
+			expect(turns.map(({ id }) => id)).toEqual([turn.id, otherTurn.id]);
+			expect(turns[0]).toMatchObject({
+				promptTokens: 1000,
+				cacheReadTokens: 800,
+				cacheWriteTokens: 100,
+			});
+
+			const children = await repository.findChildUsageByParentIds([turn.id, otherTurn.id]);
+			expect(children.map(({ id, parentExecutionId }) => [id, parentExecutionId])).toEqual([
+				[child.id, turn.id],
+				[sibling.id, turn.id],
+			]);
+			expect(await repository.findChildUsageByParentIds([])).toEqual([]);
+		});
+
+		it('reuses the link of the first execution in a resumed child thread', async () => {
+			const { parentThread, childThread, turn } = await createDelegation();
+			// A later execution in the child thread links to a different parent turn,
+			// so a lookup of the latest link would return the wrong turn.
+			const laterTurn = await createExecution({
+				threadId: parentThread.id,
+				createdAt: new Date('2026-10-08T10:30:00Z'),
+			});
+			await createExecution({
+				threadId: childThread.id,
+				parentExecutionId: laterTurn.id,
+				createdAt: new Date('2026-10-08T11:00:00Z'),
+			});
+
+			expect(await repository.findFirstLinksInThread(childThread.id)).toEqual({
+				parentExecutionId: turn.id,
+			});
+			expect(await repository.findFirstLinksInThread(uuid())).toBeNull();
+		});
+
+		it('finds the thread of an execution', async () => {
+			const { parentThread, childThread, turn, child } = await createDelegation();
+
+			expect(await repository.findThreadOf(turn.id)).toMatchObject({
+				id: parentThread.id,
+				agentId: parentThread.agentId,
+			});
+			expect(await repository.findThreadOf(child.id)).toMatchObject({ id: childThread.id });
+			expect(await repository.findThreadOf(uuid())).toBeNull();
+		});
+
+		it('keeps delegated executions and clears their link when the parent execution is deleted', async () => {
+			const { turn, child, sibling } = await createDelegation();
+
+			await repository.delete({ id: turn.id });
+
+			for (const { id } of [child, sibling]) {
+				expect(await repository.findOneByOrFail({ id })).toMatchObject({
+					parentExecutionId: null,
+				});
+			}
 		});
 	});
 });

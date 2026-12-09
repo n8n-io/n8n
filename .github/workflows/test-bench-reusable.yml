@@ -24,7 +24,8 @@ jobs:
   bench:
     name: Benchmarks
     if: github.repository == 'n8n-io/n8n'
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-2vcpu-ubuntu-2204' }}
+    runs-on: blacksmith-2vcpu-ubuntu-2204
+    timeout-minutes: 25
     steps:
       - uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
         with:
@@ -34,7 +35,7 @@ jobs:
         uses: ./.github/actions/setup-nodejs
         with:
           # @codspeed/core prebuilds do not load on Node 26 (removed V8 symbol).
-          node-version: '24.18.1'
+          node-version: '24.22.2'
 
       - name: Run benchmarks
         uses: CodSpeedHQ/action@281164b0f014a4e7badd2c02cecad9b595b70537 # v4.11.1

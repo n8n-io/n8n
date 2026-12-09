@@ -6,14 +6,14 @@ test.use(chatHubTestConfig);
 test.describe(
 	'Settings',
 	{
-		annotation: [{ type: 'owner', description: 'Chat' }],
+		annotation: [{ type: 'owner', description: 'instanceAI' }],
 	},
 	() => {
 		test('set global credentials for a provider', async ({ n8n, anthropicCredential }) => {
 			await n8n.navigate.toChatHubSettings();
 
 			// Open Anthropic settings
-			await n8n.chatHubSettings.getProviderActionToggle('Anthropic').click();
+			await n8n.chatHubSettings.getProviderActions('Anthropic').click();
 			await n8n.chatHubSettings.getVisiblePopoverMenuItem('Edit provider').click();
 
 			// Configure default credential
@@ -61,7 +61,7 @@ test.describe(
 			await n8n.navigate.toChatHubSettings();
 
 			// Open Anthropic settings
-			await n8n.chatHubSettings.getProviderActionToggle('Anthropic').click();
+			await n8n.chatHubSettings.getProviderActions('Anthropic').click();
 			await n8n.chatHubSettings.getVisiblePopoverMenuItem('Edit provider').click();
 
 			// Anthropic: configure default credential
@@ -85,7 +85,7 @@ test.describe(
 			await expect(n8n.chatHubSettings.providerModal.getRoot()).toBeHidden();
 
 			// Open OpenAI settings
-			await n8n.chatHubSettings.getProviderActionToggle('OpenAI').click();
+			await n8n.chatHubSettings.getProviderActions('OpenAI').click();
 			await n8n.chatHubSettings.getVisiblePopoverMenuItem('Edit provider').click();
 
 			// OpenAI: disable provider and save

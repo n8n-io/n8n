@@ -3,10 +3,10 @@ import { computed, ref } from 'vue';
 import {
 	DUPLICATE_MODAL_KEY,
 	MODAL_CONFIRM,
-	VIEWS,
 	WORKFLOW_SHARE_MODAL_KEY,
 	WORKFLOW_HISTORY_VERSION_UNPUBLISH,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useMessage } from '@/app/composables/useMessage';
 import { useToast } from '@n8n/composables/useToast';
 import { getResourcePermissions } from '@n8n/permissions';
@@ -27,7 +27,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { ResourceType } from '@/features/collaboration/projects/projects.utils';
 import type { EventBus } from '@n8n/utils/event-bus';
-import type { UserAction, WorkflowResource } from '@/Interface';
+import type { WorkflowResource } from '@/Interface';
 import type { IUser } from 'n8n-workflow';
 import {
 	type ProjectSharingData,
@@ -38,7 +38,7 @@ import { useFoldersStore } from '@/features/core/folders/folders.store';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
 
 import {
-	N8nActionToggle,
+	N8nActionDropdown,
 	N8nBadge,
 	N8nBreadcrumbs,
 	N8nCard,
@@ -46,13 +46,13 @@ import {
 	N8nTags,
 	N8nText,
 	N8nTooltip,
+	type ActionDropdownItem,
 } from '@n8n/design-system';
 // Experiment cleanup: remove with openWorkflowInAssistant.
 import OpenInAssistantCardButton from '@/experiments/openWorkflowInAssistant/components/OpenInAssistantCardButton.vue';
 import { useOpenInAssistantCard } from '@/experiments/openWorkflowInAssistant/composables/useOpenInAssistantCard';
 import WorkflowCardMcpToggle from '@/app/components/WorkflowCardMcpToggle.vue';
-import { useMCPStore } from '@/features/ai/mcpAccess/mcp.store';
-import { useMcp } from '@/features/ai/mcpAccess/composables/useMcp';
+import { useMCPStore, useMcp } from '@n8n/frontend-module-mcp';
 import { useWorkflowActivate } from '@/app/composables/useWorkflowActivate';
 import { createEventBus } from '@n8n/utils/event-bus';
 import { usePrivateCredentials } from '@/features/resolvers/composables/usePrivateCredentials';
@@ -80,7 +80,6 @@ const props = withDefaults(
 		readOnly?: boolean;
 		workflowListEventBus?: EventBus;
 		showOwnershipBadge?: boolean;
-		areTagsEnabled?: boolean;
 		isMcpEnabled?: boolean;
 		isMcpModuleActive?: boolean;
 		canManageInstanceMcp?: boolean;
@@ -91,7 +90,6 @@ const props = withDefaults(
 		readOnly: false,
 		workflowListEventBus: undefined,
 		showOwnershipBadge: false,
-		areTagsEnabled: true,
 		isMcpEnabled: false,
 		isMcpModuleActive: false,
 		canManageInstanceMcp: false,
@@ -184,7 +182,7 @@ const cardBreadcrumbs = computed<PathItem[]>(() => {
 						projectId: props.data.homeProject?.id,
 						folderId: props.data.parentFolder.id,
 					},
-				}).href,
+				}).fullPath,
 			},
 		];
 	}
@@ -192,17 +190,17 @@ const cardBreadcrumbs = computed<PathItem[]>(() => {
 });
 
 const actions = computed(() => {
-	const items: Array<UserAction<IUser>> = [
+	const items: Array<ActionDropdownItem<string>> = [
 		{
 			label: locale.baseText('workflows.item.open'),
-			value: WORKFLOW_LIST_ITEM_ACTIONS.OPEN,
+			id: WORKFLOW_LIST_ITEM_ACTIONS.OPEN,
 		},
 	];
 
 	if (workflowPermissions.value.share) {
 		items.push({
 			label: locale.baseText('workflows.item.share'),
-			value: WORKFLOW_LIST_ITEM_ACTIONS.SHARE,
+			id: WORKFLOW_LIST_ITEM_ACTIONS.SHARE,
 		});
 	}
 
@@ -210,7 +208,7 @@ const actions = computed(() => {
 		label: favoritesStore.isFavorite(props.data.id, 'workflow')
 			? locale.baseText('favorites.remove')
 			: locale.baseText('favorites.add'),
-		value: WORKFLOW_LIST_ITEM_ACTIONS.TOGGLE_FAVORITE,
+		id: WORKFLOW_LIST_ITEM_ACTIONS.TOGGLE_FAVORITE,
 	});
 
 	if (
@@ -221,7 +219,7 @@ const actions = computed(() => {
 	) {
 		items.push({
 			label: locale.baseText('workflows.item.duplicate'),
-			value: WORKFLOW_LIST_ITEM_ACTIONS.DUPLICATE,
+			id: WORKFLOW_LIST_ITEM_ACTIONS.DUPLICATE,
 		});
 	}
 
@@ -235,7 +233,7 @@ const actions = computed(() => {
 	) {
 		items.push({
 			label: locale.baseText('folders.actions.moveToFolder'),
-			value: WORKFLOW_LIST_ITEM_ACTIONS.MOVE_TO_FOLDER,
+			id: WORKFLOW_LIST_ITEM_ACTIONS.MOVE_TO_FOLDER,
 		});
 	}
 
@@ -247,7 +245,7 @@ const actions = computed(() => {
 	) {
 		items.push({
 			label: locale.baseText('menuActions.publish'),
-			value: WORKFLOW_LIST_ITEM_ACTIONS.PUBLISH,
+			id: WORKFLOW_LIST_ITEM_ACTIONS.PUBLISH,
 		});
 	}
 
@@ -259,7 +257,7 @@ const actions = computed(() => {
 	) {
 		items.push({
 			label: locale.baseText('menuActions.unpublish'),
-			value: WORKFLOW_LIST_ITEM_ACTIONS.UNPUBLISH,
+			id: WORKFLOW_LIST_ITEM_ACTIONS.UNPUBLISH,
 		});
 	}
 
@@ -273,13 +271,13 @@ const actions = computed(() => {
 		if (isAvailableInMCP.value) {
 			items.push({
 				label: locale.baseText('workflows.item.disableMCPAccess'),
-				value: WORKFLOW_LIST_ITEM_ACTIONS.REMOVE_MCP_ACCESS,
+				id: WORKFLOW_LIST_ITEM_ACTIONS.REMOVE_MCP_ACCESS,
 				divided: true,
 			});
 		} else {
 			items.push({
 				label: locale.baseText('workflows.item.enableMCPAccess'),
-				value: WORKFLOW_LIST_ITEM_ACTIONS.ENABLE_MCP_ACCESS,
+				id: WORKFLOW_LIST_ITEM_ACTIONS.ENABLE_MCP_ACCESS,
 				divided: true,
 			});
 		}
@@ -289,18 +287,18 @@ const actions = computed(() => {
 		if (!props.data.isArchived) {
 			items.push({
 				label: locale.baseText('workflows.item.archive'),
-				value: WORKFLOW_LIST_ITEM_ACTIONS.ARCHIVE,
+				id: WORKFLOW_LIST_ITEM_ACTIONS.ARCHIVE,
 				divided: true,
 			});
 		} else {
 			items.push({
 				label: locale.baseText('workflows.item.delete'),
-				value: WORKFLOW_LIST_ITEM_ACTIONS.DELETE,
+				id: WORKFLOW_LIST_ITEM_ACTIONS.DELETE,
 				divided: true,
 			});
 			items.push({
 				label: locale.baseText('workflows.item.unarchive'),
-				value: WORKFLOW_LIST_ITEM_ACTIONS.UNARCHIVE,
+				id: WORKFLOW_LIST_ITEM_ACTIONS.UNARCHIVE,
 			});
 		}
 	}
@@ -527,7 +525,7 @@ async function unpublishWorkflow() {
 		name: WORKFLOW_HISTORY_VERSION_UNPUBLISH,
 		data: {
 			workflowId: props.data.id,
-			versionName: props.data.name,
+			workflowName: props.data.name,
 			eventBus: unpublishEventBus,
 		},
 	});
@@ -689,6 +687,7 @@ const tags = computed(
 			[$style.cardArchived]: data.isArchived,
 		}"
 		data-test-id="workflow-card"
+		hoverable
 		@click="onClick"
 	>
 		<template #header>
@@ -738,11 +737,7 @@ const tags = computed(
 					size="small"
 				/>
 			</span>
-			<span
-				v-if="props.areTagsEnabled && data.tags && data.tags.length > 0"
-				v-show="data"
-				:class="$style.cardTags"
-			>
+			<span v-if="data.tags && data.tags.length > 0" v-show="data" :class="$style.cardTags">
 				<N8nTags
 					:tags="tags"
 					:truncate-at="3"
@@ -818,13 +813,14 @@ const tags = computed(
 				/>
 				<!-- Experiment cleanup: remove with openWorkflowInAssistant. -->
 				<OpenInAssistantCardButton :workflow="data" :read-only="readOnly" />
-				<N8nActionToggle
-					:actions="actions"
-					placement="bottom-end"
-					theme="dark"
-					data-test-id="workflow-card-actions"
-					@action="onAction"
-				/>
+				<span data-test-id="workflow-card-actions">
+					<N8nActionDropdown
+						:items="actions"
+						placement="bottom-end"
+						activator-icon-size="medium"
+						@select="onAction"
+					/>
+				</span>
 			</div>
 		</template>
 	</N8nCard>
@@ -834,14 +830,8 @@ const tags = computed(
 @use '@n8n/design-system/css/mixins/breakpoints';
 
 .cardLink {
-	transition: box-shadow 0.3s ease;
-	cursor: pointer;
 	padding: 0;
 	align-items: stretch;
-
-	&:hover {
-		box-shadow: var(--shadow--card-hover);
-	}
 }
 
 .cardHeading {

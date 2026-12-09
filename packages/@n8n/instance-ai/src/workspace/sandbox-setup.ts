@@ -19,13 +19,13 @@
  *     chunks/
  *       *.ts                          # reusable node/workflow modules
  *     knowledge-base/
- *       index.json                    # combined catalog of guides and templates
+ *       index.json                    # combined catalog of guides and references
  *       best-practices/
  *         index.json                  # technique guide catalog
  *         *.md                        # guide content per technique
- *       templates/
- *         index.json                  # curated template catalog
- *         *.ts                        # SDK workflow examples
+ *       reference/
+ *         index.json                  # reference file catalog
+ *         *.md                        # SDK and node reference content
  */
 
 import { getWorkspaceRoot } from '@n8n/agents/sandbox';
@@ -34,11 +34,13 @@ import { createRequire } from 'node:module';
 
 import type { Logger } from '../logger';
 import type { InstanceAiContext, SearchableNodeDescription } from '../types';
+import { computeWorkspaceContentHash } from './compute-workspace-content-hash';
 import {
 	isLinkWorkspaceSdkEnabled,
 	packSandboxLinkedWorkspacePackages,
 	type WorkspacePackageTarball,
 } from './pack-workspace-sdk';
+import type { VerifiedWorkspaceBundles } from './prebaked-workspace-bundle';
 import {
 	runInSandbox,
 	readFileViaSandbox,
@@ -53,7 +55,17 @@ import {
 	WORKFLOW_DIAGNOSTICS_FILENAME,
 } from './sandbox-typescript';
 import { joinWorkspacePath } from './workspace-paths';
-import { materializeKnowledgeBaseIntoWorkspace } from '../knowledge-base/materialize-knowledge-base';
+import { parseVersionedWorkspaceManifest } from './workspace-manifest';
+import {
+	loadWorkspaceSdkBundle,
+	WORKSPACE_SDK_BUNDLE_DIR,
+	WORKSPACE_SDK_BUNDLE_MANIFEST_PATH,
+	type WorkspaceSdkBundle,
+} from './workspace-sdk-bundle';
+import {
+	materializeKnowledgeBaseIntoWorkspace,
+	SANDBOX_KNOWLEDGE_BASE_DIR,
+} from '../knowledge-base/materialize-knowledge-base';
 import { traceSandboxOperation, sandboxFileBytes } from '../tracing/sandbox-tracing';
 
 export { TSCONFIG_JSON } from './sandbox-typescript';
@@ -65,6 +77,7 @@ type SandboxWorkspaceSetupStep =
 	| 'read-initialization-marker'
 	| 'list-node-types'
 	| 'write-workspace-files'
+	| 'copy-assistant-volume'
 	| 'materialize-knowledge-base'
 	| 'install-dependencies'
 	| 'link-workspace-sdk'
@@ -194,10 +207,15 @@ const SANDBOX_TSX_VERSION = resolveHostDepVersion('tsx');
  */
 const SANDBOX_TYPES_NODE_VERSION = '24.10.1';
 
-function buildPackageJson(sdkSpecifier: string | null): string {
+function buildPackageJson(
+	sdkSpecifier: string | null,
+	additionalDependencies: Readonly<Record<string, string>> = {},
+	overrides?: Readonly<Record<string, string>>,
+): string {
 	const dependencies: Record<string, string> = {
 		tsx: SANDBOX_TSX_VERSION,
 		typescript: SANDBOX_TYPESCRIPT_VERSION,
+		...additionalDependencies,
 	};
 	if (sdkSpecifier) {
 		dependencies['@n8n/workflow-sdk'] = sdkSpecifier;
@@ -211,10 +229,24 @@ function buildPackageJson(sdkSpecifier: string | null): string {
 			devDependencies: {
 				'@types/node': SANDBOX_TYPES_NODE_VERSION,
 			},
+			...(overrides ? { overrides } : {}),
 		},
 		null,
 		2,
 	);
+}
+
+export function buildSnapshotPackageJson(
+	packages: ReadonlyArray<Pick<WorkspacePackageTarball, 'filename' | 'packageName'>>,
+): string {
+	const dependencies: Record<string, string> = {};
+	for (const { filename, packageName } of [...packages].sort((a, b) =>
+		a.packageName.localeCompare(b.packageName),
+	)) {
+		dependencies[packageName] = `file:${WORKSPACE_SDK_BUNDLE_DIR}/${filename}`;
+	}
+
+	return buildPackageJson(null, dependencies, dependencies);
 }
 
 /**
@@ -232,6 +264,15 @@ export const PACKAGE_JSON = buildPackageJson(
 );
 
 let linkedPackagesPromise: Promise<WorkspacePackageTarball[] | null> | null = null;
+
+const MAX_INSTALL_OUTPUT_CHARS = 4000;
+
+function tailOutput(output: string): string {
+	const trimmed = output.trim();
+	return trimmed.length > MAX_INSTALL_OUTPUT_CHARS
+		? `…${trimmed.slice(-MAX_INSTALL_OUTPUT_CHARS)}`
+		: trimmed;
+}
 
 export async function linkWorkspaceSdkIfEnabled(
 	workspace: SandboxWorkspace,
@@ -266,17 +307,20 @@ export async function linkWorkspaceSdkIfEnabled(
 	const tarballArgs = remotePaths
 		.map((remotePath) => `'${escapeSingleQuotes(remotePath)}'`)
 		.join(' ');
-	const install = await runInSandbox(
-		workspace,
-		`npm install ${tarballArgs} --no-save --force ${resolveNpmInstallFlags(workspace)}`,
-		root,
-	);
+	const command = `npm install ${tarballArgs} --no-save --force ${resolveNpmInstallFlags(workspace)}`;
+	const install = await runInSandbox(workspace, command, root);
 	if (install.exitCode !== 0) {
+		// Daytona returns all command output in stdout, so stderr alone is empty there.
+		// npm prints its error summary to stderr, so put stderr last and keep the end of the output.
+		const output = tailOutput([install.stdout, install.stderr].filter(Boolean).join('\n'));
 		logger.error('Failed to link workspace packages into sandbox', {
 			exitCode: install.exitCode,
-			stderr: install.stderr,
+			command,
+			output,
 		});
-		throw new Error(`Failed to install workspace package tarballs: ${install.stderr}`);
+		throw new Error(
+			`Failed to install workspace package tarballs (exit code ${install.exitCode}): ${output}`,
+		);
 	}
 
 	logger.info('Linked workspace packages into sandbox', {
@@ -290,9 +334,11 @@ export async function linkWorkspaceSdkIfEnabled(
 
 /**
  * Runner script that executes a workflow TS file via tsx, calls validate() + toJSON(),
- * and outputs structured JSON to stdout. Executed via: node --import tsx build.mjs ./src/workflow.ts
+ * runs the SDK source lint, and outputs structured JSON to stdout.
+ * Executed via: node --import tsx build.mjs ./src/workflow.ts
  */
-export const BUILD_MJS = `const filePath = process.argv[2] || './src/workflow.ts';
+export const BUILD_MJS = `import { readFileSync } from 'node:fs';
+const filePath = process.argv[2] || './src/workflow.ts';
 try {
   const mod = await import(filePath);
   const wf = mod.default;
@@ -306,12 +352,46 @@ try {
     ? wf.generatePinData().toJSON({ tidyUp: true })
     : undefined;
   const declaredOutputFixtures = declaredOutputJson?.pinData;
-  const warnings = [...(validation.errors || []), ...(validation.warnings || [])];
+  // newCredential('name') without an id serializes to undefined. Report the names
+  // apart, so the host can tell when the source asks for a different account.
+  const newCredentialNames = Object.create(null);
+  try {
+    for (const node of json.nodes ?? []) {
+      const configured = wf.getNode?.(node.name)?.config?.credentials;
+      if (!configured || typeof configured !== 'object') continue;
+      for (const [type, value] of Object.entries(configured)) {
+        if (!value || typeof value !== 'object' || value.__newCredential !== true) continue;
+        if (value.id !== undefined || typeof value.name !== 'string') continue;
+        if (!Object.hasOwn(newCredentialNames, node.name)) newCredentialNames[node.name] = Object.create(null);
+        newCredentialNames[node.name][type] = value.name;
+      }
+    }
+  } catch {
+    // The names only refine credential reuse, so a failure must not fail the build.
+  }
+  // The host runs the Python rules again with the real runner import policy.
+  let lintWarnings = [];
+  try {
+    const { validateWorkflowBuilder } = await import('@n8n/workflow-sdk');
+    const source = readFileSync(filePath, 'utf8');
+    lintWarnings = validateWorkflowBuilder(wf, { lint: true, source }).lint
+      .filter((issue) => issue.lintTarget !== 'pythonCode')
+      .map((issue) => ({
+        code: issue.code,
+        message: issue.line ? \`line \${issue.line}: \${issue.message}\` : issue.message,
+        nodeName: issue.nodeName,
+        parameterPath: issue.parameterPath,
+        severity: issue.severity,
+      }));
+  } catch {
+    // Lint findings never block a save, so a lint failure must not fail the build.
+  }
+  const warnings = [...(validation.errors || []), ...(validation.warnings || []), ...lintWarnings];
   // Use a replacer to preserve undefined values as null — newCredential() produces
   // NewCredentialImpl which serializes to undefined in toJSON(). Without this,
   // JSON.stringify drops the credential keys entirely and the server can't resolve them.
   const replacer = (k, v) => v === undefined ? null : v;
-  console.log(JSON.stringify({ success: true, workflow: json, declaredOutputFixtures, warnings }, replacer));
+  console.log(JSON.stringify({ success: true, workflow: json, declaredOutputFixtures, newCredentialNames, warnings }, replacer));
 } catch (e) {
   console.log(JSON.stringify({ success: false, errors: [e instanceof Error ? e.message : String(e)] }));
   process.exit(1);
@@ -356,24 +436,15 @@ async function writeWorkspaceFiles(
 		async () => {
 			const filesystem = workspace.filesystem;
 			if (filesystem) {
-				// `writeFile` only creates parent dirs as a side-effect of writing a file.
-				await Promise.all(
-					ALWAYS_PRESENT_DIRS.map(
+				// Writes only create parent dirs as a side-effect of writing a file, so empty
+				// dirs need their own call. Nothing orders the two, so they run together.
+				await Promise.all([
+					...ALWAYS_PRESENT_DIRS.map(
 						async (dir) =>
 							await createWorkspaceDirectory(workspace, filesystem, joinWorkspacePath(root, dir)),
 					),
-				);
-				await Promise.all(
-					[...files].map(
-						async ([path, content]) =>
-							await writeWorkspaceFile(
-								workspace,
-								filesystem,
-								joinWorkspacePath(root, path),
-								content,
-							),
-					),
-				);
+					writeWorkspaceFileBatch(workspace, filesystem, root, files),
+				]);
 				return;
 			}
 
@@ -393,6 +464,38 @@ async function writeWorkspaceFiles(
 }
 
 type WorkspaceFilesystem = NonNullable<SandboxWorkspace['filesystem']>;
+
+async function writeWorkspaceFileBatch(
+	workspace: SandboxWorkspace,
+	filesystem: WorkspaceFilesystem,
+	root: string,
+	files: Map<string, string>,
+): Promise<void> {
+	const absoluteFiles = [...files].map(([path, content]) => ({
+		path: joinWorkspacePath(root, path),
+		content,
+	}));
+	const writeEach = async () =>
+		await Promise.all(
+			absoluteFiles.map(
+				async ({ path, content }) => await writeWorkspaceFile(workspace, filesystem, path, content),
+			),
+		);
+	if (!filesystem.writeFiles) {
+		await writeEach();
+		return;
+	}
+	try {
+		await filesystem.writeFiles(absoluteFiles);
+	} catch (error) {
+		// Single writes keep their own command fallback.
+		await traceSandboxOperation(
+			'batch-write-fallback',
+			{ inputs: { fileCount: absoluteFiles.length, error: getErrorMessage(error) } },
+			writeEach,
+		);
+	}
+}
 
 async function createWorkspaceDirectory(
 	workspace: SandboxWorkspace,
@@ -459,16 +562,192 @@ async function materializeKnowledgeBaseStep(
 	workspace: SandboxWorkspace,
 	root: string,
 	context: InstanceAiContext,
+	verifiedBundles: VerifiedWorkspaceBundles | undefined,
 ): Promise<void> {
 	await setupStep('materialize-knowledge-base', async () => {
-		const templatesBundle = (await context.templatesService?.getBundle()) ?? null;
 		await materializeKnowledgeBaseIntoWorkspace({
 			workspace,
+			verifiedBundles,
 			root,
 			logger: context.logger,
-			templatesArchive: templatesBundle?.archive ?? null,
 		});
 	});
+}
+
+const INITIALIZATION_MARKER = '.sandbox-initialized';
+const ASSISTANT_VOLUME_MOUNT_PATH = '/mnt/assistant';
+export const ASSISTANT_BUNDLE_MANIFEST_FILENAME = '.assistant-bundle-manifest.json';
+const ASSISTANT_VOLUME_MANIFEST_PATH = `${ASSISTANT_VOLUME_MOUNT_PATH}/${ASSISTANT_BUNDLE_MANIFEST_FILENAME}`;
+export const ASSISTANT_VOLUME_MANIFEST_SCHEMA_VERSION = 1;
+
+/** Fresh sandboxes this process already set up. Their marker may now exist. */
+const initializedFreshSandboxes = new WeakSet<object>();
+const WRITE_MARKER_COMMAND = `date -u +%Y-%m-%dT%H:%M:%SZ > ${INITIALIZATION_MARKER}`;
+
+async function checkBakedWorkspace(
+	workspace: SandboxWorkspace,
+	root: string,
+	expectedWorkspaceFilesHash: string,
+	logger: Logger,
+): Promise<'match' | 'mismatch' | 'absent'> {
+	const manifestPath = joinWorkspacePath(root, ASSISTANT_BUNDLE_MANIFEST_FILENAME);
+	let rawManifest: string | null;
+	try {
+		rawManifest = await readWorkspaceFile(workspace, manifestPath);
+	} catch {
+		return 'absent';
+	}
+	if (rawManifest === null) return 'absent';
+
+	const manifest = parseVersionedWorkspaceManifest(rawManifest, {
+		schemaVersion: ASSISTANT_VOLUME_MANIFEST_SCHEMA_VERSION,
+		hashField: 'workspaceFilesHash',
+	});
+	if (manifest?.hash === expectedWorkspaceFilesHash) return 'match';
+
+	logger.warn('Prebaked Daytona workspace manifest does not match; reinstalling from host bundle', {
+		manifestPath,
+		hashField: 'workspaceFilesHash',
+		expected: expectedWorkspaceFilesHash,
+		actual: manifest?.hash ?? null,
+	});
+	return 'mismatch';
+}
+
+async function uploadWorkspaceSdkTarballs(
+	workspace: SandboxWorkspace,
+	root: string,
+	bundle: WorkspaceSdkBundle,
+): Promise<void> {
+	for (const { filename, tarball } of bundle.packages) {
+		const remotePath = joinWorkspacePath(root, `${WORKSPACE_SDK_BUNDLE_DIR}/${filename}`);
+		if (workspace.filesystem) {
+			await writeWorkspaceFile(workspace, workspace.filesystem, remotePath, tarball);
+		} else {
+			await writeFileViaSandbox(workspace, remotePath, tarball);
+		}
+	}
+}
+
+async function hasMatchingAssistantVolume(
+	workspace: SandboxWorkspace,
+	expectedWorkspaceFilesHash: string,
+	logger: Logger,
+): Promise<boolean> {
+	let rawManifest: string | null;
+	try {
+		rawManifest = await readWorkspaceFile(workspace, ASSISTANT_VOLUME_MANIFEST_PATH);
+	} catch {
+		return false;
+	}
+	if (rawManifest === null) return false;
+
+	const manifest = parseVersionedWorkspaceManifest(rawManifest, {
+		schemaVersion: ASSISTANT_VOLUME_MANIFEST_SCHEMA_VERSION,
+		hashField: 'workspaceFilesHash',
+	});
+	if (manifest?.hash === expectedWorkspaceFilesHash) return true;
+
+	logger.warn('Assistant shared volume manifest does not match; falling back to npm install', {
+		mountPath: ASSISTANT_VOLUME_MOUNT_PATH,
+		hashField: 'workspaceFilesHash',
+		expected: expectedWorkspaceFilesHash,
+		actual: manifest?.hash ?? null,
+	});
+	return false;
+}
+
+function buildCopyAssistantVolumeCommand(configFileNames: Iterable<string>): string {
+	const volumeConfigArgs = Array.from(
+		configFileNames,
+		(fileName) => `'${ASSISTANT_VOLUME_MOUNT_PATH}/${escapeSingleQuotes(fileName)}'`,
+	).join(' ');
+	const knowledgeBaseTempDir = `.${SANDBOX_KNOWLEDGE_BASE_DIR}.tmp`;
+	const layoutDirs = [...ALWAYS_PRESENT_DIRS, 'node-types'].join(' ');
+	return [
+		`test -d '${ASSISTANT_VOLUME_MOUNT_PATH}/node_modules'`,
+		`test -d '${ASSISTANT_VOLUME_MOUNT_PATH}/${SANDBOX_KNOWLEDGE_BASE_DIR}'`,
+		`test -d '${ASSISTANT_VOLUME_MOUNT_PATH}/${WORKSPACE_SDK_BUNDLE_DIR}'`,
+		`mkdir -p ${layoutDirs}`,
+		// Drop source mode bits so copied files stay writable on future upgrades.
+		`cp -f --no-preserve=mode ${volumeConfigArgs} .`,
+		// Stage knowledge-base before moving it into place so a failed copy leaves no manifest.
+		`rm -rf '${knowledgeBaseTempDir}'`,
+		`cp -rT --no-preserve=mode '${ASSISTANT_VOLUME_MOUNT_PATH}/${SANDBOX_KNOWLEDGE_BASE_DIR}' '${knowledgeBaseTempDir}'`,
+		`rm -rf '${SANDBOX_KNOWLEDGE_BASE_DIR}'`,
+		`mv -T '${knowledgeBaseTempDir}' '${SANDBOX_KNOWLEDGE_BASE_DIR}'`,
+		'rm -rf node_modules',
+		`ln -s '${ASSISTANT_VOLUME_MOUNT_PATH}/node_modules' node_modules`,
+		`rm -rf '${WORKSPACE_SDK_BUNDLE_DIR}'`,
+		`ln -s '${ASSISTANT_VOLUME_MOUNT_PATH}/${WORKSPACE_SDK_BUNDLE_DIR}' '${WORKSPACE_SDK_BUNDLE_DIR}'`,
+		WRITE_MARKER_COMMAND,
+	].join(' && ');
+}
+
+async function installDependencies(
+	workspace: SandboxWorkspace,
+	root: string,
+	logger: Logger,
+	options: { writeMarker: boolean; cleanPreviousInstall?: boolean },
+): Promise<void> {
+	await setupStep('install-dependencies', async () => {
+		// One deadline covers both attempts. The signal stops us waiting; it does not kill
+		// the remote command, which the sandbox collects at its own timeout.
+		const deadline = Date.now() + INSTALL_STEP_BUDGET_MS;
+		const cleanPrefix = options.cleanPreviousInstall
+			? 'rm -rf node_modules package-lock.json && '
+			: '';
+		const install = async (flags: string) =>
+			await runInSandbox(
+				workspace,
+				`${cleanPrefix}npm install ${flags}${options.writeMarker ? ` && ${WRITE_MARKER_COMMAND}` : ''}`,
+				{ cwd: root, abortSignal: AbortSignal.timeout(Math.max(1, deadline - Date.now())) },
+			);
+
+		const flags = resolveNpmInstallFlags(workspace);
+		let npmResult = await install(flags);
+		if (
+			npmResult.exitCode !== 0 &&
+			flags !== NPM_INSTALL_FLAGS_REFRESH_METADATA &&
+			Date.now() < deadline
+		) {
+			// A snapshot older than the pinned SDK version holds a packument that cannot
+			// resolve it. That is the one failure the cache causes, and refreshing metadata
+			// is the only way out, so retry once with whatever budget is left. Providers
+			// that already refresh have nothing left to try.
+			logger.warn('Sandbox npm install failed against the cache; refreshing metadata', {
+				stderr: npmResult.stderr.slice(0, 500),
+				remainingMs: deadline - Date.now(),
+			});
+			npmResult = await install(NPM_INSTALL_FLAGS_REFRESH_METADATA);
+		}
+		if (npmResult.exitCode !== 0) {
+			throw new Error(`Sandbox npm install failed: ${npmResult.stderr}`);
+		}
+	});
+}
+
+async function resolveWorkspaceRoot(workspace: SandboxWorkspace): Promise<string> {
+	return await setupStep('resolve-workspace-root', async () => await getWorkspaceRoot(workspace));
+}
+
+async function readInitializationMarker(
+	workspace: SandboxWorkspace,
+	root: string,
+): Promise<string | null> {
+	return await setupStep(
+		'read-initialization-marker',
+		async () => await readWorkspaceFile(workspace, joinWorkspacePath(root, INITIALIZATION_MARKER)),
+	);
+}
+
+/**
+ * Whether workspace setup finished in this sandbox. The marker lives in the
+ * sandbox, so a sandbox that the provider recreated reports `false`.
+ */
+export async function isSandboxWorkspaceInitialized(workspace: SandboxWorkspace): Promise<boolean> {
+	const root = await resolveWorkspaceRoot(workspace);
+	return (await readInitializationMarker(workspace, root)) !== null;
 }
 
 /**
@@ -482,35 +761,42 @@ async function materializeKnowledgeBaseStep(
 export async function setupSandboxWorkspace(
 	workspace: SandboxWorkspace,
 	context: InstanceAiContext,
+	options: { verifiedBundles?: VerifiedWorkspaceBundles } = {},
 ): Promise<boolean> {
 	return await traceSandboxOperation(
 		'initialize-workspace',
 		{ processResult: (initialized) => ({ outputs: { initialized, reused: !initialized } }) },
 		async () => {
-			const root = await setupStep(
-				'resolve-workspace-root',
-				async () => await getWorkspaceRoot(workspace),
-			);
-			const markerFile = joinWorkspacePath(root, '.sandbox-initialized');
-
-			// Check marker file for idempotency
-			const marker = await setupStep(
-				'read-initialization-marker',
-				async () => await readWorkspaceFile(workspace, markerFile),
-			);
+			// Check marker file for idempotency. A sandbox this process just created cannot have one.
+			const root = await resolveWorkspaceRoot(workspace);
+			const sandbox = workspace.sandbox;
+			const marker =
+				sandbox?.createdFreshSandbox && !initializedFreshSandboxes.has(sandbox)
+					? null
+					: await readInitializationMarker(workspace, root);
 			if (marker !== null) {
-				await materializeKnowledgeBaseStep(workspace, root, context);
+				await materializeKnowledgeBaseStep(workspace, root, context, options.verifiedBundles);
 				return false;
 			}
 
 			// ── Collect all files ──────────────────────────────────────────────────
 
+			const linkSdk = isLinkWorkspaceSdkEnabled();
+			const sdkBundle = linkSdk ? null : await loadWorkspaceSdkBundle(context.logger);
 			const files = new Map<string, string>();
 
-			files.set('package.json', PACKAGE_JSON);
+			files.set(
+				'package.json',
+				sdkBundle ? buildSnapshotPackageJson(sdkBundle.packages) : PACKAGE_JSON,
+			);
 			files.set('tsconfig.json', TSCONFIG_JSON);
 			files.set('build.mjs', BUILD_MJS);
 			files.set(WORKFLOW_DIAGNOSTICS_FILENAME, await loadWorkflowDiagnosticsWorker());
+			const configFileNames = [...files.keys()];
+			if (sdkBundle) {
+				files.set(WORKSPACE_SDK_BUNDLE_MANIFEST_PATH, sdkBundle.manifestJson);
+			}
+			const workspaceFilesHash = computeWorkspaceContentHash(files);
 
 			// Node types catalog
 			const nodeTypes = await setupStep(
@@ -518,66 +804,121 @@ export async function setupSandboxWorkspace(
 				async () => await context.nodeService.listSearchable(),
 			);
 			const catalogLines = nodeTypes.map(formatNodeCatalogLine);
-			files.set('node-types/index.txt', catalogLines.join('\n'));
+			const catalogContent = catalogLines.join('\n');
+			files.set('node-types/index.txt', catalogContent);
+
+			if (
+				!linkSdk &&
+				sandbox?.provider === 'n8n-sandbox' &&
+				(await hasMatchingAssistantVolume(workspace, workspaceFilesHash, context.logger))
+			) {
+				await setupStep('write-workspace-files', async () => {
+					if (workspace.filesystem) {
+						await writeWorkspaceFileBatch(
+							workspace,
+							workspace.filesystem,
+							root,
+							new Map([['node-types/index.txt', catalogContent]]),
+						);
+					} else {
+						await writeFileViaSandbox(
+							workspace,
+							joinWorkspacePath(root, 'node-types/index.txt'),
+							catalogContent,
+						);
+					}
+				});
+				await setupStep('copy-assistant-volume', async () => {
+					const copyResult = await runInSandbox(
+						workspace,
+						buildCopyAssistantVolumeCommand(configFileNames),
+						{ cwd: root },
+					);
+					if (copyResult.exitCode !== 0) {
+						const detail = (copyResult.stderr || copyResult.stdout).trim();
+						throw new Error(
+							detail
+								? `Failed to copy assistant shared volume: ${detail}`
+								: `Failed to copy assistant shared volume (exit code ${copyResult.exitCode})`,
+						);
+					}
+				});
+				await materializeKnowledgeBaseStep(workspace, root, context, options.verifiedBundles);
+				context.logger.info('Copied assistant shared volume; skipped npm install', {
+					mountPath: ASSISTANT_VOLUME_MOUNT_PATH,
+					workspaceFilesHash,
+				});
+				initializedFreshSandboxes.add(sandbox);
+				return true;
+			}
+
+			const bakedWorkspaceState =
+				!linkSdk && sandbox?.provider === 'daytona'
+					? await checkBakedWorkspace(workspace, root, workspaceFilesHash, context.logger)
+					: 'absent';
+
+			if (bakedWorkspaceState === 'match' && sandbox) {
+				await setupStep('write-workspace-files', async () => {
+					if (workspace.filesystem) {
+						await writeWorkspaceFileBatch(
+							workspace,
+							workspace.filesystem,
+							root,
+							new Map([['node-types/index.txt', catalogContent]]),
+						);
+					} else {
+						await writeFileViaSandbox(
+							workspace,
+							joinWorkspacePath(root, 'node-types/index.txt'),
+							catalogContent,
+						);
+					}
+				});
+				await materializeKnowledgeBaseStep(workspace, root, context, options.verifiedBundles);
+				await setupStep('write-initialization-marker', async () => {
+					const result = await runInSandbox(workspace, WRITE_MARKER_COMMAND, { cwd: root });
+					if (result.exitCode !== 0) {
+						throw new Error(`Failed to write the initialization marker: ${result.stderr}`);
+					}
+				});
+				context.logger.info('Reused prebaked Daytona workspace; skipped npm install', {
+					workspaceFilesHash,
+				});
+				initializedFreshSandboxes.add(sandbox);
+				return true;
+			}
 
 			// ── Write workspace files ──────────────────────────────────────────────
 
-			await setupStep(
-				'write-workspace-files',
-				async () => await writeWorkspaceFiles(workspace, root, files),
-			);
-			await materializeKnowledgeBaseStep(workspace, root, context);
-
-			// npm install (must run after package.json is in place)
-			await setupStep('install-dependencies', async () => {
-				// One deadline covers both attempts. The signal stops us waiting; it does not kill
-				// the remote command, which the sandbox collects at its own timeout.
-				const deadline = Date.now() + INSTALL_STEP_BUDGET_MS;
-				const install = async (flags: string) =>
-					await runInSandbox(workspace, `npm install ${flags}`, {
-						cwd: root,
-						abortSignal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
-					});
-
-				const flags = resolveNpmInstallFlags(workspace);
-				let npmResult = await install(flags);
-				if (
-					npmResult.exitCode !== 0 &&
-					flags !== NPM_INSTALL_FLAGS_REFRESH_METADATA &&
-					Date.now() < deadline
-				) {
-					// A snapshot older than the pinned SDK version holds a packument that cannot
-					// resolve it. That is the one failure the cache causes, and refreshing metadata
-					// is the only way out, so retry once with whatever budget is left. Providers
-					// that already refresh have nothing left to try.
-					context.logger.warn('Sandbox npm install failed against the cache; refreshing metadata', {
-						stderr: npmResult.stderr.slice(0, 500),
-						remainingMs: deadline - Date.now(),
-					});
-					npmResult = await install(NPM_INSTALL_FLAGS_REFRESH_METADATA);
-				}
-				if (npmResult.exitCode !== 0) {
-					throw new Error(`Sandbox npm install failed: ${npmResult.stderr}`);
+			await setupStep('write-workspace-files', async () => {
+				await writeWorkspaceFiles(workspace, root, files);
+				if (sdkBundle) {
+					await uploadWorkspaceSdkTarballs(workspace, root, sdkBundle);
 				}
 			});
+			await materializeKnowledgeBaseStep(workspace, root, context, options.verifiedBundles);
 
-			if (isLinkWorkspaceSdkEnabled()) {
+			// npm install (must run after package.json is in place). The marker must come
+			// after the SDK link when that runs; otherwise it rides on the install command.
+			await installDependencies(workspace, root, context.logger, {
+				writeMarker: !linkSdk,
+				cleanPreviousInstall: bakedWorkspaceState === 'mismatch',
+			});
+
+			if (linkSdk) {
 				await setupStep(
 					'link-workspace-sdk',
 					async () => await linkWorkspaceSdkIfEnabled(workspace, root, context.logger),
 				);
+				await setupStep('write-initialization-marker', async () => {
+					const result = await runInSandbox(workspace, WRITE_MARKER_COMMAND, { cwd: root });
+					if (result.exitCode !== 0) {
+						throw new Error(`Failed to write the initialization marker: ${result.stderr}`);
+					}
+				});
 			}
 
-			await setupStep(
-				'write-initialization-marker',
-				async () =>
-					await writeWorkspaceFiles(
-						workspace,
-						root,
-						new Map([['.sandbox-initialized', new Date().toISOString()]]),
-					),
-			);
-
+			if (sandbox) initializedFreshSandboxes.add(sandbox);
 			return true;
 		},
 	);

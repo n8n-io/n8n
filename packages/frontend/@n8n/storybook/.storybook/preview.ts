@@ -1,8 +1,5 @@
-// Import from the subpath entries, not the '@n8n/design-system' barrel: preview.ts
-// is a TurboSnap global, and the barrel's `export * from './components'` would make
-// every component a global dep, forcing a full snapshot on any component change.
-// Both specifiers are published `exports` keys, so they resolve outside this
-// monorepo alias too.
+import { N8nTooltipProvider } from '@n8n/design-system';
+// Use subpath entries to avoid loading all components in the preview.
 import { IconBodyLoaderKey, loadLucideIconBody } from '@n8n/design-system/icons/lucide';
 import { N8nPlugin } from '@n8n/design-system/plugin';
 import { i18nInstance } from '@n8n/i18n';
@@ -81,9 +78,6 @@ export const parameters = {
 	docs: {
 		container: ThemedDocsContainer,
 	},
-	chromatic: {
-		disableSnapshot: false,
-	},
 };
 
 const withN8nTheme: Decorator = (storyFn, context) => {
@@ -103,6 +97,12 @@ const withN8nTheme: Decorator = (storyFn, context) => {
 	return storyFn();
 };
 
-export const decorators = [withN8nTheme];
+/** Share tooltip delay state across all triggers in a story. */
+const withTooltipProvider: Decorator = (storyFn) => ({
+	components: { Story: storyFn(), N8nTooltipProvider },
+	template: '<N8nTooltipProvider><Story /></N8nTooltipProvider>',
+});
+
+export const decorators = [withN8nTheme, withTooltipProvider];
 
 export const tags = ['autodocs'];

@@ -1,23 +1,21 @@
 import {
-	createWorkflowWithTriggerAndHistory,
 	createWorkflowWithHistory,
 	createActiveWorkflow,
-	createManyActiveWorkflows,
 	createWorkflow,
 	testDb,
 	getWorkflowById,
 	setActiveVersion,
 } from '@n8n/backend-test-utils';
 import {
+	DataSource,
 	WorkflowRepository,
+	WorkflowDependency,
 	WorkflowDependencyRepository,
 	WorkflowDependencies,
 	WORKFLOW_DEPENDENCY_INDEX_VERSION,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { Scope } from '@n8n/permissions';
-
-import { createWorkflowHistoryItem } from '@test-integration/db/workflow-history';
 
 import { createTestRun } from '../../shared/db/evaluation';
 
@@ -66,147 +64,6 @@ describe('WorkflowRepository', () => {
 
 	afterAll(async () => {
 		await testDb.terminate();
-	});
-
-	describe('publishVersion', () => {
-		it('should publish a specific workflow version', async () => {
-			//
-			// ARRANGE
-			//
-			const workflowRepository = Container.get(WorkflowRepository);
-			const workflow = await createWorkflowWithTriggerAndHistory();
-			const targetVersionId = 'custom-version-123';
-			await createWorkflowHistoryItem(workflow.id, { versionId: targetVersionId });
-
-			//
-			// ACT
-			//
-			await workflowRepository.publishVersion(workflow.id, targetVersionId);
-
-			//
-			// ASSERT
-			//
-			const updatedWorkflow = await getWorkflowById(workflow.id);
-
-			expect(updatedWorkflow?.activeVersionId).toBe(targetVersionId);
-			expect(updatedWorkflow?.active).toBe(true);
-		});
-
-		it('should update activeVersionId when publishing an already published workflow', async () => {
-			//
-			// ARRANGE
-			//
-			const workflowRepository = Container.get(WorkflowRepository);
-			const workflow = await createActiveWorkflow();
-			const newVersionId = 'new-version-id';
-			await createWorkflowHistoryItem(workflow.id, { versionId: newVersionId });
-
-			//
-			// ACT
-			//
-			await workflowRepository.publishVersion(workflow.id, newVersionId);
-
-			//
-			// ASSERT
-			//
-			const updatedWorkflow = await getWorkflowById(workflow.id);
-
-			expect(updatedWorkflow?.activeVersionId).toBe(newVersionId);
-			expect(updatedWorkflow?.active).toBe(true);
-			expect(updatedWorkflow?.versionId).toBe(workflow.versionId);
-		});
-
-		it('should throw error when version does not exist for workflow', async () => {
-			//
-			// ARRANGE
-			//
-			const workflowRepository = Container.get(WorkflowRepository);
-			const workflow = await createWorkflowWithTriggerAndHistory();
-			const nonExistentVersionId = 'non-existent-version';
-
-			//
-			// ACT & ASSERT
-			//
-			await expect(
-				workflowRepository.publishVersion(workflow.id, nonExistentVersionId),
-			).rejects.toThrow(
-				`Version "${nonExistentVersionId}" not found for workflow "${workflow.id}".`,
-			);
-		});
-
-		it('should publish current version when versionId is not provided', async () => {
-			//
-			// ARRANGE
-			//
-			const workflowRepository = Container.get(WorkflowRepository);
-			const workflow = await createWorkflowWithTriggerAndHistory();
-
-			//
-			// ACT
-			//
-			await workflowRepository.publishVersion(workflow.id);
-
-			//
-			// ASSERT
-			//
-			const updatedWorkflow = await getWorkflowById(workflow.id);
-
-			expect(updatedWorkflow?.activeVersionId).toBe(workflow.versionId);
-			expect(updatedWorkflow?.active).toBe(true);
-		});
-
-		it('should throw when workflow does not exist', async () => {
-			const workflowRepository = Container.get(WorkflowRepository);
-
-			await expect(workflowRepository.publishVersion('non-existent-id')).rejects.toThrow(
-				'Workflow "non-existent-id" not found.',
-			);
-		});
-
-		it('should throw when workflow is archived', async () => {
-			const workflowRepository = Container.get(WorkflowRepository);
-			const workflow = await createWorkflowWithTriggerAndHistory({ isArchived: true });
-
-			await expect(workflowRepository.publishVersion(workflow.id)).rejects.toThrow(
-				'Cannot publish archived Workflow',
-			);
-
-			const updatedWorkflow = await getWorkflowById(workflow.id);
-			expect(updatedWorkflow?.activeVersionId).toBeNull();
-			expect(updatedWorkflow?.active).toBe(false);
-		});
-	});
-
-	describe('unpublishAll', () => {
-		it('should unpublish all workflows and clear activeVersionId', async () => {
-			//
-			// ARRANGE
-			//
-			const workflowRepository = Container.get(WorkflowRepository);
-			const workflows = await createManyActiveWorkflows(2);
-
-			// Verify activeVersionId is initially set
-			expect(workflows[0].activeVersionId).not.toBeNull();
-			expect(workflows[1].activeVersionId).not.toBeNull();
-
-			//
-			// ACT
-			//
-			await workflowRepository.unpublishAll();
-			//
-			// ASSERT
-			//
-			// Verify activeVersionId is cleared
-			const workflow1 = await workflowRepository.findOne({
-				where: { id: workflows[0].id },
-			});
-			const workflow2 = await workflowRepository.findOne({
-				where: { id: workflows[1].id },
-			});
-
-			expect(workflow1?.activeVersionId).toBeNull();
-			expect(workflow2?.activeVersionId).toBeNull();
-		});
 	});
 
 	describe('getActiveIds', () => {
@@ -462,7 +319,11 @@ describe('WorkflowRepository', () => {
 				dependencyKey: 'cred-123',
 				dependencyInfo: null,
 			});
-			await workflowDependencyRepository.updateDependenciesForWorkflow(workflow2.id, dependencies2);
+			await workflowDependencyRepository.updateDependenciesForWorkflow(
+				workflow2.id,
+				dependencies2,
+				{},
+			);
 
 			// Workflow 3: Has up-to-date dependencies
 			const workflow3 = await createWorkflow({ versionCounter: 15, nodes: [] });
@@ -472,7 +333,11 @@ describe('WorkflowRepository', () => {
 				dependencyKey: 'n8n-nodes-base.httpRequest',
 				dependencyInfo: null,
 			});
-			await workflowDependencyRepository.updateDependenciesForWorkflow(workflow3.id, dependencies3);
+			await workflowDependencyRepository.updateDependenciesForWorkflow(
+				workflow3.id,
+				dependencies3,
+				{},
+			);
 
 			//
 			// ACT
@@ -498,15 +363,17 @@ describe('WorkflowRepository', () => {
 
 			// Indexed at the current version counter, but by an older indexer version.
 			const outdatedWorkflow = await createWorkflow({ versionCounter: 3, nodes: [] });
-			await workflowDependencyRepository.insert({
-				workflowId: outdatedWorkflow.id,
-				workflowVersionId: 3,
-				publishedVersionId: null,
-				dependencyType: 'nodeType',
-				dependencyKey: 'n8n-nodes-base.httpRequest',
-				dependencyInfo: null,
-				indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION - 1,
-			});
+			await Container.get(DataSource)
+				.getRepository(WorkflowDependency)
+				.insert({
+					workflowId: outdatedWorkflow.id,
+					workflowVersionId: 3,
+					publishedVersionId: null,
+					dependencyType: 'nodeType',
+					dependencyKey: 'n8n-nodes-base.httpRequest',
+					dependencyInfo: null,
+					indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION - 1,
+				});
 
 			// Indexed by the current indexer version.
 			const currentWorkflow = await createWorkflow({ versionCounter: 3, nodes: [] });
@@ -519,6 +386,7 @@ describe('WorkflowRepository', () => {
 			await workflowDependencyRepository.updateDependenciesForWorkflow(
 				currentWorkflow.id,
 				dependencies,
+				{},
 			);
 
 			//
@@ -572,15 +440,17 @@ describe('WorkflowRepository', () => {
 
 			// Published rows exist, but an older indexer version wrote them.
 			const outdatedWorkflow = await createActiveWorkflow();
-			await workflowDependencyRepository.insert({
-				workflowId: outdatedWorkflow.id,
-				workflowVersionId: 1,
-				publishedVersionId: outdatedWorkflow.activeVersionId,
-				dependencyType: 'nodeType',
-				dependencyKey: 'n8n-nodes-base.httpRequest',
-				dependencyInfo: null,
-				indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION - 1,
-			});
+			await Container.get(DataSource)
+				.getRepository(WorkflowDependency)
+				.insert({
+					workflowId: outdatedWorkflow.id,
+					workflowVersionId: 1,
+					publishedVersionId: outdatedWorkflow.activeVersionId,
+					dependencyType: 'nodeType',
+					dependencyKey: 'n8n-nodes-base.httpRequest',
+					dependencyInfo: null,
+					indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION - 1,
+				});
 
 			// Published rows exist at the current indexer version.
 			const currentWorkflow = await createActiveWorkflow();
@@ -597,6 +467,7 @@ describe('WorkflowRepository', () => {
 			await workflowDependencyRepository.updateDependenciesForWorkflow(
 				currentWorkflow.id,
 				dependencies,
+				{},
 			);
 
 			//

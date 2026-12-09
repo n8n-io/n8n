@@ -1,8 +1,12 @@
 import {
 	AgentJsonConfigSchema,
+	agentModelSlots,
+	findSeedFolderIssues,
+	findUnbackedSeedWorkflowTools,
 	getAgentModelProviderCredentialTypes,
-	SUB_AGENT_TASK_DIFFICULTIES,
+	isValidSourceWorkflowId,
 	type AgentJsonConfig,
+	type InstanceAiEvalRestoreThreadRequest,
 	type InstanceAiEvalSeedAgent,
 	type InstanceAiEvalSeedDataTable,
 	type InstanceAiEvalSeedFolder,
@@ -20,6 +24,7 @@ import {
 import type { PolicedWorkflow, PolicyCleared } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
 import { getProviderPrefix } from '@n8n/ai-utilities/agent-config';
+import { seedAgentBuilderTargetMetadata } from '@n8n/instance-ai';
 import { isRecord } from '@n8n/utils/is-record';
 import {
 	jsonParse,
@@ -31,11 +36,13 @@ import {
 import { randomUUID } from 'node:crypto';
 
 import { BadRequestError } from '@n8n/errors';
-import { AgentsService } from '@/modules/agents/agents.service';
-import { DataTableService } from '@/modules/data-table/data-table.service';
+import { AgentDraftService } from '@/modules/agents/agent-draft.service';
+import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
+import { DataTableService } from '@n8n/backend-module-data-table';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { hasViolations, PolicyViolationError } from '@/policy/policy-violation.error';
 import { FolderService } from '@/services/folder.service';
+import { validateWorkflowNodeGroups } from '@/workflow-helpers';
 import { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
 import { WorkflowService } from '@/workflows/workflow.service';
 
@@ -74,6 +81,43 @@ function blankCredentialValues(value: unknown): unknown {
 	);
 }
 
+/** Without the knowledge module and the agent sandbox, an agent gets no
+ *  knowledge tools, and the case would grade it without its documents. */
+function assertFileKnowledgeEnabled(): void {
+	if (Container.get(KnowledgeAvailabilityService).isFileKnowledgeEnabled()) return;
+	throw new BadRequestError(
+		'The seed attaches knowledge files, but this instance cannot search them: file knowledge ' +
+			'needs the knowledge module and the agent sandbox (N8N_AGENTS_AI_SANDBOX_ENABLED). ' +
+			'This is a harness limitation, not an agent failure.',
+	);
+}
+
+/** The part of a restore request that names the artifacts to recreate. The
+ *  messages are read only to build the agent-builder binding. */
+export type SeedArtifactsRequest = Pick<
+	InstanceAiEvalRestoreThreadRequest,
+	'messages' | 'folders' | 'dataTables' | 'workflows' | 'agents' | 'uniquifyNames'
+>;
+
+export interface RestoredSeedArtifacts {
+	/** Created folder ids, positional to the seed `folders`. */
+	folderIds: string[];
+	dataTableIds: string[];
+	/** The seed workflow ids, created or re-applied. */
+	workflowIds: string[];
+	/** Only the workflows this restore created. A re-applied seed is not here. */
+	createdWorkflowIds: string[];
+	publishedWorkflowIds: string[];
+	agentIds: string[];
+	/** The knowledge files stored across the seeded agents. */
+	knowledgeFileCount: number;
+	/** Thread metadata that binds the seeded agents as build targets. Undefined
+	 *  when the restore created no agents. The caller writes it. */
+	agentBuilderBinding: Record<string, unknown> | undefined;
+	/** Best-effort undo of everything this restore created. Never throws. */
+	rollback: () => Promise<void>;
+}
+
 /** Recreates the folders, data tables, workflows and agents a conversation seed
  *  references, so a restored message history's ids resolve. Used by the eval
  *  restore endpoint. */
@@ -91,6 +135,141 @@ export class EvalThreadRestoreService {
 		private readonly folderService: FolderService,
 		private readonly licenseState: LicenseState,
 	) {}
+
+	/**
+	 * Recreate every artifact a seed names, in dependency order: folders, data
+	 * tables, workflows, publish, agents. Then build the agent-builder binding.
+	 * The seed is validated before anything is created. If a step fails, this
+	 * rolls back its own partial work and rethrows. On success, the caller gets a
+	 * `rollback` to undo the restore when a later step of its own fails.
+	 *
+	 * This does not read or write a thread: the caller resolves the project and
+	 * the credential allowlist, and writes the binding and the messages.
+	 */
+	async restoreSeedArtifacts(
+		seed: SeedArtifactsRequest,
+		projectId: string,
+		user: User,
+		allowedCredentialIds?: Set<string>,
+	): Promise<RestoredSeedArtifacts> {
+		const workflows = seed.workflows ?? [];
+		const agents = seed.agents ?? [];
+		const folders = seed.folders ?? [];
+		// Cross-field, so the schema can't own it: a seeded agent's workflow tool is
+		// resolved by DISPLAY NAME, and a name no seeded workflow carries restores a
+		// dead tool (or binds an unrelated ambient workflow of the same name).
+		const unbacked = findUnbackedSeedWorkflowTools(seed);
+		if (unbacked.length > 0) {
+			throw new BadRequestError(
+				unbacked
+					.map(
+						({ agentId, target }) =>
+							`Seed agent ${agentId} has a workflow tool targeting ${JSON.stringify(target)}, which no seeded workflow's name matches`,
+					)
+					.join('; '),
+			);
+		}
+		// Also cross-field: a workflow's `parentFolderId` must name a seeded folder.
+		// Checked before anything is created, so a typo costs no rollback.
+		const folderIssues = findSeedFolderIssues({ folders, workflows });
+		if (folderIssues.length > 0) {
+			throw new BadRequestError(folderIssues.join('; '));
+		}
+		const invalidWorkflowIds = workflows.flatMap(({ id }) =>
+			isValidSourceWorkflowId(id) ? [] : [id],
+		);
+		if (invalidWorkflowIds.length > 0) {
+			throw new BadRequestError(`Invalid seed workflow ids: ${invalidWorkflowIds.join(', ')}`);
+		}
+		if (agents.some((agent) => (agent.knowledgeFiles?.length ?? 0) > 0)) {
+			assertFileKnowledgeEnabled();
+		}
+		// Folders first: the workflows are created inside them. `restoreFolders`
+		// rolls its own partial work back, so nothing else exists yet if it fails.
+		const folderIdMap = await this.restoreFolders(folders, projectId, user);
+		// Positional to `folders`, like `workflowIds` to `workflows`, so the harness
+		// can pair each created id with the seed folder it came from.
+		const folderIds = folders.flatMap((folder) => {
+			const id = folderIdMap.get(folder.id);
+			return id === undefined ? [] : [id];
+		});
+		let dataTableIds: string[] = [];
+		let createdWorkflowIds: string[] = [];
+		let publishedWorkflowIds: string[] = [];
+		let agentIds: string[] = [];
+		// Undo everything created so far, so a partial restore doesn't leak
+		// folders/tables/workflows/agents into the shared eval project.
+		const rollback = async () => {
+			await this.deleteAgents(agentIds, projectId, user);
+			// Every seed this restore published, not only the created ones: a re-applied
+			// seed is not in `createdWorkflowIds`, so the delete below never sees it.
+			await this.unpublishWorkflows(publishedWorkflowIds);
+			await this.deleteWorkflows(createdWorkflowIds);
+			await this.deleteDataTables(dataTableIds, projectId);
+			// Last, with the contents moved to the root: a re-applied seed workflow
+			// (moved into the folder, not created) is kept by this rollback, so the
+			// folder must not take it down.
+			await this.deleteFolders(folders, folderIdMap, projectId, user);
+		};
+		try {
+			// Data tables before workflows: the workflows reference them, and their ids
+			// are rewritten to the recreated tables' ids during workflow restore.
+			const dataTableIdMap = await this.restoreDataTables(seed.dataTables ?? [], projectId, {
+				uniquifyNames: seed.uniquifyNames ?? true,
+			});
+			dataTableIds = [...dataTableIdMap.values()];
+			createdWorkflowIds = await this.restoreWorkflows(
+				workflows,
+				projectId,
+				user,
+				dataTableIdMap,
+				allowedCredentialIds,
+				folderIdMap,
+			);
+			// BEFORE the caller's message write, which the rollback cannot undo: a
+			// refused activation (no trigger, webhook conflict, unresolved credential)
+			// must fail while the restore is still fully rollback-able.
+			publishedWorkflowIds = await this.publishSeedWorkflows(workflows, user);
+			agentIds = await this.restoreAgents(
+				agents,
+				projectId,
+				user,
+				dataTableIdMap,
+				allowedCredentialIds,
+			);
+			// After every create, so the rollback's agent delete also removes what was stored.
+			const knowledgeFileCount = await this.attachKnowledgeFiles(agents, projectId, user);
+			// Built (and validated) here, BEFORE the caller writes the messages: a
+			// rejected binding (two agents whose refs collide) must fail while the
+			// restore is still fully rollback-able.
+			const agentBuilderBinding =
+				agentIds.length > 0
+					? seedAgentBuilderTargetMetadata(
+							agents.map((agent) => ({
+								agentId: agent.id,
+								projectId,
+								name: agent.config.name,
+								ref: agent.config.name,
+							})),
+							seed.messages,
+						)
+					: undefined;
+			return {
+				folderIds,
+				dataTableIds,
+				workflowIds: workflows.map((workflow) => workflow.id),
+				createdWorkflowIds,
+				publishedWorkflowIds,
+				agentIds,
+				knowledgeFileCount,
+				agentBuilderBinding,
+				rollback,
+			};
+		} catch (error) {
+			await rollback();
+			throw error;
+		}
+	}
 
 	/**
 	 * Create each seed folder in the project, parents before children, and map
@@ -119,8 +298,9 @@ export class EvalThreadRestoreService {
 			);
 		}
 		try {
-			// Parents first: a child needs its parent's created id. The endpoint's
-			// `findSeedFolderIssues` pass guarantees every chain ends at a root.
+			// Parents first: a child needs its parent's created id. The
+			// `findSeedFolderIssues` pass in `restoreSeedArtifacts` guarantees every
+			// chain ends at a root.
 			const pending = [...folders];
 			while (pending.length > 0) {
 				const index = pending.findIndex(
@@ -279,17 +459,19 @@ export class EvalThreadRestoreService {
 		}
 	}
 
-	/** Recreate each seed agent, config and skill bodies in one insert — an agent is
-	 *  a single row, so there are no skill files to write. Rolls back on failure.
+	/** Recreate each seed agent from its config. A seed skill body becomes a new
+	 *  skill of that agent only, and the agent ref points to the new id. Deleting
+	 *  the agent deletes the skill, so a rollback on failure leaves no skills behind.
 	 *  Names are not uniquified as seed data tables' are; see `remapSeedArtifactIds`. */
 	async restoreAgents(
 		agents: InstanceAiEvalSeedAgent[],
 		projectId: string,
+		user: User,
 		dataTableIdMap: Map<string, string> = new Map(),
 		allowedCredentialIds?: Set<string>,
 	): Promise<string[]> {
 		if (agents.length === 0) return [];
-		const agentsService = this.agentsService();
+		const agentsService = this.agentDrafts();
 		const created: string[] = [];
 		try {
 			for (const agent of agents) {
@@ -310,52 +492,84 @@ export class EvalThreadRestoreService {
 				);
 				// `create` refuses a colliding id rather than overwriting, so a seed can
 				// never clobber an agent that already exists.
-				await agentsService.create(projectId, schema.name, {
+				await agentsService.createDraft(user, projectId, schema.name, {
 					id: agent.id,
 					schema,
 					...(agent.skills ? { skills: agent.skills } : {}),
+					...(agent.tools ? { tools: agent.tools } : {}),
 				});
 				created.push(agent.id);
 			}
 		} catch (error) {
-			await this.deleteAgents(created, projectId);
+			await this.deleteAgents(created, projectId, user);
 			throw error;
 		}
 		return created;
 	}
 
+	/** Attach each seed agent's documents as its uploaded knowledge files, and
+	 *  return how many were stored. The agents must exist: a delete of an agent
+	 *  also deletes its files, which is what the rollback relies on. */
+	async attachKnowledgeFiles(
+		agents: InstanceAiEvalSeedAgent[],
+		projectId: string,
+		user: User,
+	): Promise<number> {
+		let stored = 0;
+		for (const agent of agents) {
+			const files = agent.knowledgeFiles ?? [];
+			if (files.length === 0) continue;
+			stored += await this.agentDrafts().attachKnowledgeFiles(
+				user,
+				projectId,
+				agent.id,
+				files.map(({ name, content }) => ({ fileName: name, content })),
+			);
+		}
+		return stored;
+	}
+
 	/** Point each model at the thread project's one credential of its provider's
 	 *  type (among those the allowlist admits), as `resolveNodeCredentials` does
 	 *  for a node. Zero or several candidates keep the blank: the case declared no
-	 *  LLM credential, or any pick would be a guess. */
+	 *  LLM credential, or any pick would be a guess. Covers the main model, the
+	 *  sub-agent tiers, and the memory worker models that will run, by the walker
+	 *  the eval's own-model resolver uses (`agentModelSlots`). Episodic memory's
+	 *  embeddings always run on OpenAI, so its credential (even `managed`) binds
+	 *  to `openAiApi`. */
 	private async bindModelCredentials(
 		config: AgentJsonConfig,
 		projectId: string,
 		allowedCredentialIds?: Set<string>,
 	): Promise<AgentJsonConfig> {
-		const resolve = async (model: string) => {
-			const types = getAgentModelProviderCredentialTypes(getProviderPrefix(model));
-			if (types.length === 0) return undefined;
-			const candidates = (
-				await this.credentialsRepo.findByTypesInProject([...types], projectId)
-			).filter((c) => allowedCredentialIds?.has(c.id) ?? true);
-			return candidates.length === 1 ? candidates[0].id : undefined;
-		};
-
-		const bound = { ...config };
-		const credential = config.model ? await resolve(config.model) : undefined;
-		if (credential) bound.credential = credential;
-		const byDifficulty = config.subAgents?.modelsByDifficulty;
-		if (byDifficulty) {
-			const rebound = { ...byDifficulty };
-			for (const level of SUB_AGENT_TASK_DIFFICULTIES) {
-				const entry = rebound[level];
-				const id = entry && (await resolve(entry.model));
-				if (entry && id) rebound[level] = { ...entry, credential: id };
-			}
-			bound.subAgents = { ...config.subAgents, modelsByDifficulty: rebound };
+		const bindType = async (types: readonly string[]) =>
+			await this.soleAllowedCredential(types, projectId, allowedCredentialIds);
+		const bound = structuredClone(config);
+		for (const { target } of agentModelSlots(bound)) {
+			const id = await bindType(
+				getAgentModelProviderCredentialTypes(getProviderPrefix(target.model)),
+			);
+			if (id) target.credential = id;
 		}
+		const episodic = bound.memory?.episodicMemory;
+		const embeddingId = episodic?.enabled
+			? await bindType(getAgentModelProviderCredentialTypes('openai'))
+			: undefined;
+		if (episodic?.enabled && embeddingId) episodic.credential = embeddingId;
 		return bound;
+	}
+
+	/** The project's one credential of these types that the allowlist admits. */
+	private async soleAllowedCredential(
+		types: readonly string[],
+		projectId: string,
+		allowedCredentialIds?: Set<string>,
+	): Promise<string | undefined> {
+		if (types.length === 0) return undefined;
+		const candidates = (
+			await this.credentialsRepo.findByTypesInProject([...types], projectId)
+		).filter((c) => allowedCredentialIds?.has(c.id) ?? true);
+		return candidates.length === 1 ? candidates[0].id : undefined;
 	}
 
 	/** Rewrite the seed's authored data-table ids to the ones the restore just
@@ -376,10 +590,10 @@ export class EvalThreadRestoreService {
 
 	/** Best-effort delete (rollback of a failed restore). Resolved per id so a
 	 *  rollback can never throw over the failure that triggered it. */
-	async deleteAgents(agentIds: string[], projectId: string): Promise<void> {
+	async deleteAgents(agentIds: string[], projectId: string, user: User): Promise<void> {
 		for (const id of agentIds) {
 			try {
-				await this.agentsService().delete(id, projectId);
+				await this.agentDrafts().deleteDraft(user, projectId, id);
 			} catch {
 				// best-effort
 			}
@@ -388,11 +602,11 @@ export class EvalThreadRestoreService {
 
 	/** Lazy: constructor-injecting this would break every seeded restore — workflows
 	 *  and data tables included — on an instance where the agents module is off. */
-	private agentsService(): AgentsService {
+	private agentDrafts(): AgentDraftService {
 		if (!Container.get(ModuleRegistry).isActive('agents')) {
 			throw new BadRequestError('Seeding an agent requires the agents module to be enabled');
 		}
-		return Container.get(AgentsService);
+		return Container.get(AgentDraftService);
 	}
 
 	/** Recreate the seed workflows; returns the ids actually created (newly), and
@@ -417,6 +631,10 @@ export class EvalThreadRestoreService {
 					folderIdMap,
 				);
 				if (isNew) created.push(workflow.id);
+				// Every saved workflow has a history row for its current version, and
+				// publishing looks the version up there ("Version not found" without it),
+				// so a restored draft gets its row as the product's own save would write.
+				await this.workflowHistoryService.snapshotCurrent(workflow.id);
 			}
 		} catch (error) {
 			await this.deleteWorkflows(created);
@@ -442,7 +660,8 @@ export class EvalThreadRestoreService {
 			for (const workflow of workflows) {
 				if (!workflow.published) continue;
 				// Activation looks the versionId up in the history ("Version not found"
-				// without the row); the snapshot writes it once and verifies it landed.
+				// without the row). `restoreWorkflows` already wrote it; this is a no-op
+				// then, and keeps publishing a seed safe for any other caller.
 				await this.workflowHistoryService.snapshotCurrent(workflow.id);
 				// Before the await: activation can throw after its triggers are registered.
 				attempted.push(workflow.id);
@@ -462,7 +681,7 @@ export class EvalThreadRestoreService {
 	async unpublishWorkflows(workflowIds: string[]): Promise<void> {
 		for (const id of workflowIds) {
 			try {
-				await this.workflowService.deactivateWorkflowAsSystem(id);
+				await this.workflowService.deactivateWorkflowAsSystem(id, 'instance-ai-eval-rollback');
 			} catch {
 				// best-effort, like deleteWorkflows
 			}
@@ -476,7 +695,7 @@ export class EvalThreadRestoreService {
 		const deadline = Date.now() + 10_000;
 		for (const id of workflowIds) {
 			try {
-				await this.workflowService.deactivateWorkflowAsSystem(id);
+				await this.workflowService.deactivateWorkflowAsSystem(id, 'instance-ai-eval-rollback');
 			} catch {
 				// best-effort
 			}
@@ -564,6 +783,17 @@ export class EvalThreadRestoreService {
 			throw new BadRequestError(`Seed workflow ${workflow.id} connections must be an object`);
 		}
 
+		const nodeGroups = workflow.nodeGroups ?? [];
+		try {
+			// Structural checks only, as a source-control import applies: groups were
+			// valid on the instance the seed came from.
+			validateWorkflowNodeGroups({ nodes, connections, nodeGroups }, null);
+		} catch (error) {
+			throw new BadRequestError(
+				`Seed workflow ${workflow.id} node groups are invalid: ${error instanceof Error ? error.message : String(error)}`,
+			);
+		}
+
 		// Never overwrite a workflow owned by a different project (id collision).
 		const owningProject = await this.sharedWorkflowRepo.getWorkflowOwningProject(workflow.id);
 		if (owningProject && owningProject.id !== projectId) {
@@ -581,6 +811,8 @@ export class EvalThreadRestoreService {
 			name: workflow.name,
 			nodes,
 			connections,
+			nodeGroups,
+			// oxlint-disable-next-line typescript/no-deprecated -- Initialize the legacy active column for the unpublished seed workflow.
 			active: false,
 			versionId: randomUUID(),
 			parentFolder: parentFolderId === null ? null : { id: parentFolderId },
@@ -590,10 +822,11 @@ export class EvalThreadRestoreService {
 		await this.workflowRepo.runInTransaction({ policyCleared: cleared }, async (em, ctx) => {
 			if (stored) {
 				// oxlint-disable-next-line typescript/no-deprecated
-				const { name, nodes, connections, active, versionId, parentFolder } = entity;
+				const { name, nodes, connections, nodeGroups, active, versionId, parentFolder } = entity;
 				await this.workflowRepo.updateContent(
 					workflow.id,
-					{ name, nodes, connections, active, versionId, parentFolder },
+					// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy active column when restoring a seed workflow.
+					{ name, nodes, connections, nodeGroups, active, versionId, parentFolder },
 					ctx,
 				);
 			} else {
@@ -652,7 +885,7 @@ export class EvalThreadRestoreService {
 	}
 
 	/**
-	 * The caller holds `instanceAi:eval`, but the nodes come from an exported
+	 * The caller holds `instanceAi:manage`, but the nodes come from an exported
 	 * conversation, so they are policed like any authored save into the thread's
 	 * project. A refusal is rethrown naming the seed, so a multi-workflow restore
 	 * says which one policy blocked.

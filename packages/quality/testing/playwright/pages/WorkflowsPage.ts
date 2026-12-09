@@ -1,7 +1,7 @@
 import type { Locator } from '@playwright/test';
 
 import { BasePage } from './BasePage';
-import { ActionToggle } from './components/ActionToggle';
+import { ActionDropdown } from './components/action-dropdown';
 import { AddResource } from './components/AddResource';
 import { ProjectHeader } from './components/ProjectHeader';
 import { ResourceCards } from './components/ResourceCards';
@@ -14,7 +14,7 @@ export class WorkflowsPage extends BasePage {
 
 	readonly addResource = new AddResource(this.page);
 	readonly cards = new ResourceCards(this.page);
-	readonly actionToggle = new ActionToggle(this.page);
+	readonly actionDropdown = new ActionDropdown(this.page);
 	readonly resourceMoveModal = new ResourceMoveModal(this.page);
 	readonly projectHeader = new ProjectHeader(this.page);
 
@@ -53,7 +53,7 @@ export class WorkflowsPage extends BasePage {
 
 	async deleteWorkflow(workflowItem: Locator) {
 		await this.openWorkflowCardActions(workflowItem);
-		await this.actionToggle.getAction('delete').click();
+		await this.actionDropdown.getAction('delete').click();
 		await this.page.getByRole('button', { name: 'delete' }).click();
 	}
 
@@ -88,11 +88,11 @@ export class WorkflowsPage extends BasePage {
 	}
 
 	async openFilters() {
-		await this.clickByTestId('resources-list-filters-trigger');
+		await this.getResourcesListFiltersTrigger().click();
 	}
 
 	async closeFilters() {
-		await this.clickByTestId('resources-list-filters-trigger');
+		await this.getResourcesListFiltersTrigger().click();
 	}
 
 	getShowArchivedCheckbox() {
@@ -123,12 +123,12 @@ export class WorkflowsPage extends BasePage {
 		return this.page.getByTestId('folder-breadcrumbs-actions');
 	}
 
-	getFolderBreadcrumbsActionToggle() {
-		return this.actionToggle.root;
+	getFolderBreadcrumbsActionDropdown() {
+		return this.actionDropdown.root;
 	}
 
 	getFolderBreadcrumbsAction(actionName: string) {
-		return this.actionToggle.getAction(actionName);
+		return this.actionDropdown.getAction(actionName);
 	}
 
 	// Add region for actions

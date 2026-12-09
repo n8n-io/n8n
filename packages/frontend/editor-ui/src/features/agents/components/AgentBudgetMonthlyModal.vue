@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { N8nButton, N8nInputNumber, N8nSwitch2, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nInputNumber, N8nSwitch, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 
 import type { AgentJsonConfig } from '../types';
@@ -75,7 +75,7 @@ function save() {
 <template>
 	<AgentModal
 		:open="open"
-		size="small"
+		size="medium"
 		:title="i18n.baseText('agents.builder.budget.monthly.modalTitle')"
 		data-testid="agent-budget-monthly-modal"
 		@update:open="emit('update:open', $event)"
@@ -90,7 +90,9 @@ function save() {
 					:class="$style.amountInput"
 					data-testid="agent-budget-monthly-amount"
 					@update:model-value="onAmount"
-				/>
+				>
+					<template #prefix>{{ i18n.baseText('agents.builder.budget.currencyPrefix') }}</template>
+				</N8nInputNumber>
 				<N8nText size="small" :class="$style.suffix">{{
 					i18n.baseText('agents.builder.budget.monthly.suffix')
 				}}</N8nText>
@@ -106,7 +108,7 @@ function save() {
 						{{ i18n.baseText('agents.builder.budget.alert.hint') }}
 					</N8nText>
 				</div>
-				<N8nSwitch2
+				<N8nSwitch
 					:model-value="alertOn"
 					:disabled="disabled || !hasAmount()"
 					size="small"

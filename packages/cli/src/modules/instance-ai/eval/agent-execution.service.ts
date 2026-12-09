@@ -1,45 +1,45 @@
+import { isRecord } from '@n8n/utils/is-record';
 import {
 	sanitizeToolName as sanitizeMcpToolName,
+	raceWithAbort,
+	throwIfAborted,
 	type Agent as RuntimeAgent,
+	type AgentMessage,
 	type GenerateResult,
+	type MemoryTaskEvent,
+	type SideCallUsageReport,
 } from '@n8n/agents';
-import {
-	hasNativeWebSearchProvider,
-	isNativeWebSearchRequested,
-} from '@n8n/ai-utilities/agent-config';
 import type {
 	AgentJsonConfig,
 	InstanceAiEvalAgentExecutionRequest,
 	InstanceAiEvalAgentExecutionResult,
+	InstanceAiEvalAgentThreadTurn,
 	InstanceAiEvalAgentScenarioSeed,
 	InstanceAiEvalAgentSkippedFeature,
 	InstanceAiEvalAgentToolCallRecord,
 	InstanceAiEvalInterceptedRequest,
+	InstanceAiEvalAgentMemoryTask,
+	InstanceAiEvalAgentPinnedClock,
+	InstanceAiEvalAgentRunOptions,
+	InstanceAiEvalAgentSideCallUsage,
+	InstanceAiEvalAgentApprovalPolicy,
 } from '@n8n/api-types';
+import { TOOL_CATALOG_CALL_TOOL_NAME } from '@n8n/api-types';
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
 import { ExecutionsConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import type { EvalLlmMockHandler } from 'n8n-core';
-import { nodeNameToToolName } from 'n8n-workflow';
 
-import { CredentialsService } from '@/credentials/credentials.service';
-// Static agents-module imports are safe here: the ModuleRegistry gate decides
-// availability at runtime.
-import { AgentRuntimeReconstructionService } from '@/modules/agents/agent-runtime-reconstruction.service';
-import { hashAgentSandboxPrincipal } from '@/modules/agents/agent-sandbox-principal';
-import { AgentsSettingsService } from '@/modules/agents/agents-settings.service';
-import type { Agent as AgentEntity } from '@/modules/agents/entities/agent.entity';
-import { sanitizeToolName } from '@/modules/agents/json-config/agent-config-composition';
-import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
-import { createAgentCredentialProvider } from '@/modules/agents/utils/agent-credential-provider';
+import type { AgentEvaluationPreparation } from '@/modules/agents/evaluation/agent-evaluation.contracts';
+import { AgentEvaluationService } from '@/modules/agents/evaluation/agent-evaluation.service';
 import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
-import { userHasScopes } from '@/permissions.ee/check-access';
 import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
 
+import { EvalAgentThreadStore, planThreadTurn, type EvalAgentThread } from './agent-eval-threads';
 import { createAgentModelTurnRecorder } from './agent-model-turn-recorder';
-import { generateAgentScenarioSeed, type AgentSeedToolSummary } from './agent-scenario-seed';
+import { generateAgentScenarioSeed } from './agent-scenario-seed';
 import { EvalMockedCredentialsHelper } from './eval-mocked-credentials-helper';
 import { snapshotLedgerBody } from './ledger-snapshot';
 import {
@@ -51,6 +51,33 @@ import { createLlmMockHandler } from './mock-handler';
 import { redactSecretValuePatterns, truncateForLlm } from './request-sanitizer';
 import { createWebSearchMock } from './web-search-mock';
 
+/** A deferred tool runs through the tool catalog's `call_tool`; resolve the real tool it ran. */
+function effectiveToolName(toolName: string, input: unknown): string {
+	if (toolName !== TOOL_CATALOG_CALL_TOOL_NAME) return toolName;
+	if (typeof input !== 'object' || input === null || !('tool' in input)) return toolName;
+	return typeof input.tool === 'string' ? input.tool : toolName;
+}
+
+/**
+ * The tool an approval request is for. A sub-agent's request reaches the parent
+ * as a suspension of the delegate tool, so the real tool is the one the request
+ * names. Otherwise the suspended call's own tool.
+ */
+function approvalToolName(pending: { toolName: string; input: unknown; suspendPayload?: unknown }) {
+	const payload = pending.suspendPayload;
+	if (isRecord(payload) && payload.type === 'approval' && typeof payload.toolName === 'string') {
+		return payload.toolName;
+	}
+	return effectiveToolName(pending.toolName, pending.input);
+}
+
+/** Whether the approval policy refuses a call of `tool`. Omitted: approve all. */
+function deniesApproval(policy: InstanceAiEvalAgentApprovalPolicy | undefined, tool: string) {
+	if (policy === undefined || policy === 'approve') return false;
+	if (policy === 'deny') return true;
+	return policy.deny.includes(tool);
+}
+
 // ---------------------------------------------------------------------------
 // Runs a built first-class Agent for ONE scenario turn:
 //   - the agent's own model call is REAL (builder-chosen model, keys from the
@@ -61,8 +88,10 @@ import { createWebSearchMock } from './web-search-mock';
 //   - MCP servers, the fallback web_search tool, and configured sub-agents
 //     are served by dedicated mocks/seams (see mcp-mock-fetch, web-search-mock
 //     and AgentRuntimeInstrumentation); features the mock layer can't serve
-//     yet (memory, vector stores, SSE-transport MCP, chat integrations) are
-//     pruned from a config copy and reported as `skippedFeatures`.
+//     yet (vector stores, SSE-transport MCP, chat integrations; memory unless
+//     the request keeps it) are pruned from a config copy and reported as
+//     `skippedFeatures`. Kept memory runs for real: worker models, embeddings,
+//     and the runtime's own thread history.
 // The runtime is built UNCACHED (never through AgentRuntimeCacheService) so an
 // instrumented runtime can never leak into a normal chat run.
 // ---------------------------------------------------------------------------
@@ -74,6 +103,7 @@ const DEFAULT_TIMEOUT_MS = 600_000;
 const MAX_SCENARIO_HINT_CHARS = 2_000;
 const DEFAULT_MAX_ITERATIONS = 25;
 const MAX_ITERATIONS_CAP = 40;
+/** Approval decisions (granted or denied) one turn may make before it stops. */
 const MAX_AUTO_APPROVALS = 20;
 const MAX_RECORDED_TOOL_VALUE_CHARS = 4_000;
 
@@ -82,6 +112,117 @@ const MAX_RECORDED_TOOL_VALUE_CHARS = 4_000;
 // a node tool's sanitized name) merges into one record — accepted, the
 // interceptedRequests still disambiguate.
 type ToolLedger = Map<string, InstanceAiEvalInterceptedRequest[]>;
+
+interface AgentRunEvidence {
+	recorder: ReturnType<typeof createAgentModelTurnRecorder>;
+	toolLedger: ToolLedger;
+	credentialHelpers: EvalMockedCredentialsHelper[];
+}
+
+interface AgentRunOutput {
+	result: GenerateResult;
+	segmentToolCalls: NonNullable<GenerateResult['toolCalls']>;
+	autoApprovedToolNames: Set<string>;
+	/** Tools whose approval the run's policy denied. */
+	deniedToolNames: Set<string>;
+	/** A tool call suspended and was resumed, so the turn ran in segments. */
+	resumed: boolean;
+}
+
+type RuntimeInstrumentation = Parameters<AgentEvaluationPreparation['buildRuntime']>[0];
+
+/**
+ * What one simulated user shares across its turns and threads: the prepared
+ * Agent, the generated seed, and the tool mocks that seed steers. The mocks
+ * record into `evidence.current`, which each turn replaces, so a turn reports
+ * only its own tool calls.
+ */
+interface EvalAgentWorld {
+	agentId: string;
+	userId: string;
+	preparation: AgentEvaluationPreparation;
+	seed: InstanceAiEvalAgentScenarioSeed;
+	instrumentation: RuntimeInstrumentation;
+	evidence: { current: AgentRunEvidence };
+	/** The prepared config keeps memory: the runtime keeps the threads. */
+	memoryOn: boolean;
+	/** Every thread of this resource so far, for the memory snapshot. */
+	threadIds: Set<string>;
+	/** The agentRun the world was prepared with, as `agentRunKey`. */
+	agentRunKey: string;
+}
+
+type AgentInput = string | AgentMessage[];
+
+/** A thread turn with memory on: the runtime loads and stores the thread itself. */
+interface MemoryTurn {
+	agentId: string;
+	persistence: { threadId: string; resourceId: string };
+	/** Wait for background memory work before responding (`awaitMemory`). */
+	awaitMemory: boolean;
+	/** Memory tasks that ended during the turn. */
+	tasks: InstanceAiEvalAgentMemoryTask[];
+}
+
+/** A terminal memory task event as the judge sees it; undefined for queued/started. */
+function endedMemoryTask(event: MemoryTaskEvent): InstanceAiEvalAgentMemoryTask | undefined {
+	const { taskKind } = event.task;
+	if (event.type === 'completed') return { taskKind, outcome: 'completed' };
+	if (event.type === 'skipped') return { taskKind, outcome: 'skipped', error: event.reason };
+	if (event.type !== 'failed') return undefined;
+	const error = event.error instanceof Error ? event.error.message : String(event.error);
+	return { taskKind, outcome: 'failed', error };
+}
+
+/** JSON with sorted object keys, so equal values give equal text. */
+function canonicalJson(value: unknown): string {
+	if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+	if (typeof value !== 'object' || value === null) return JSON.stringify(value) ?? 'null';
+	const entries = Object.entries(value)
+		.filter(([, entry]) => entry !== undefined)
+		.sort(([a], [b]) => a.localeCompare(b));
+	return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${canonicalJson(entry)}`).join(',')}}`;
+}
+
+/** Compares memory variants: `keepMemory: false` is the same as leaving it out. */
+function agentRunKey(agentRun: InstanceAiEvalAgentRunOptions | undefined): string {
+	return canonicalJson({
+		keepMemory: agentRun?.keepMemory === true,
+		configOverrides: agentRun?.configOverrides ?? null,
+		now: agentRun?.now ?? null,
+		timezone: agentRun?.timezone ?? null,
+		previewChat: agentRun?.previewChat === true,
+	});
+}
+
+/** The clock a run pins, or undefined to run on the real clock. */
+function pinnedClockOf(
+	agentRun: InstanceAiEvalAgentRunOptions | undefined,
+): InstanceAiEvalAgentPinnedClock | undefined {
+	if (agentRun?.now === undefined) return undefined;
+	return { now: agentRun.now, ...(agentRun.timezone ? { timezone: agentRun.timezone } : {}) };
+}
+
+function sideCallUsageOf(report: SideCallUsageReport): InstanceAiEvalAgentSideCallUsage {
+	return {
+		task: report.task,
+		model: report.model,
+		inputTokens: report.usage.promptTokens,
+		outputTokens: report.usage.completionTokens,
+		...(report.cost !== undefined ? { cost: report.cost } : {}),
+	};
+}
+
+/**
+ * The messages a successful turn adds to its thread. A turn that ran in
+ * segments (approvals) keeps only its final text: its segments' messages may
+ * hold a tool call without its result, which a provider rejects on replay.
+ */
+function threadMessagesOf(output: AgentRunOutput, finalText: string): AgentMessage[] {
+	if (!output.resumed) return output.result.messages;
+	if (finalText.length === 0) return [];
+	return [{ role: 'assistant', content: [{ type: 'text', text: finalText }] }];
+}
 
 /**
  * One URL is the other or a path-boundary prefix of it — bare prefix overlap
@@ -94,14 +235,98 @@ export function mcpUrlsMatch(configUrl: string, remoteUrl: string): boolean {
 	return longer === shorter || longer === base || longer.startsWith(`${base}/`);
 }
 
+/**
+ * Resolve canonical tool catalogs for configured MCP servers, so the mock
+ * exposes the tools the real server would: registry entries carry the
+ * server's declared catalog (matched by remote URL), and a policy with both
+ * categories blocked pins its explicit non-blocked overrides even without a
+ * registry match. Best-effort — without a match the mock's LLM-designed
+ * catalog applies.
+ */
+export async function resolveCanonicalMcpCatalogs(
+	mcpServers: NonNullable<AgentJsonConfig['mcpServers']>,
+	moduleRegistry: ModuleRegistry,
+	logger: Logger,
+): Promise<Record<string, McpMockCanonicalTool[]> | undefined> {
+	if (mcpServers.length === 0) return undefined;
+	const result: Record<string, McpMockCanonicalTool[]> = {};
+
+	if (moduleRegistry.isActive('mcp-registry')) {
+		try {
+			const entries = await Container.get(McpRegistryService).getAll();
+			for (const server of mcpServers) {
+				const matching = entries.filter((candidate) =>
+					candidate.remotes.some((remote) => mcpUrlsMatch(server.url, remote.url)),
+				);
+				// A URL that matches several servers (an origin that hosts more than one) names none
+				// of them. Taking the first would show one server's tools for another.
+				const entry = matching.length === 1 ? matching[0] : undefined;
+				if (entry && entry.tools.length > 0) {
+					result[server.name] = entry.tools.map((tool) => ({
+						name: tool.name,
+						description: tool.title ?? tool.name,
+					}));
+				}
+			}
+		} catch (error) {
+			logger.debug(
+				`[EvalAgentMock] MCP registry catalog lookup failed: ${error instanceof Error ? error.message : String(error)}`,
+			);
+		}
+	}
+
+	for (const server of mcpServers) {
+		if (result[server.name]) continue;
+		const permissions = server.toolPermissions;
+		if (permissions?.categories.read === 'blocked' && permissions.categories.write === 'blocked') {
+			const allowedTools = Object.entries(permissions.tools ?? {})
+				.filter(([, permission]) => permission !== 'blocked')
+				.map(([name]) => ({ name, description: name }));
+			if (allowedTools.length > 0) result[server.name] = allowedTools;
+		}
+	}
+
+	return Object.keys(result).length > 0 ? result : undefined;
+}
+
+function truncateRecordedValue(value: unknown): unknown {
+	if (value === undefined || value === null) return value;
+	let serialized: string;
+	try {
+		serialized = JSON.stringify(value);
+	} catch {
+		return '[unserializable value]';
+	}
+	if (serialized === undefined || serialized.length <= MAX_RECORDED_TOOL_VALUE_CHARS) return value;
+	return truncateForLlm(serialized, MAX_RECORDED_TOOL_VALUE_CHARS);
+}
+
+function extractFinalAssistantText(result: GenerateResult): string {
+	for (let messageIndex = result.messages.length - 1; messageIndex >= 0; messageIndex--) {
+		const message = result.messages[messageIndex];
+		if (!('role' in message) || message.role !== 'assistant') continue;
+		const texts = message.content
+			.filter((part): part is Extract<typeof part, { type: 'text' }> => part.type === 'text')
+			.map((part) => part.text)
+			.filter((text) => text.trim().length > 0);
+		if (texts.length > 0) return texts.join('\n');
+	}
+	return '';
+}
+
 @Service()
 export class EvalAgentExecutionService {
+	private readonly threads = new EvalAgentThreadStore<EvalAgentWorld>();
+
+	/** Resource ids with a turn in flight. One turn per simulated user at a time:
+	 *  turns share the world's evidence and the thread's history. */
+	private readonly busyResources = new Set<string>();
+
 	constructor(
 		private readonly logger: Logger,
 		private readonly executionsConfig: ExecutionsConfig,
 		private readonly moduleRegistry: ModuleRegistry,
 		private readonly outboundHttp: OutboundHttp,
-		private readonly credentialsService: CredentialsService,
 	) {}
 
 	async executeWithLlmMock(
@@ -126,42 +351,232 @@ export class EvalAgentExecutionService {
 		if (!this.moduleRegistry.isActive('agents')) {
 			return this.errorResult('Agent eval execution requires the agents module to be active.');
 		}
-		if (!(await Container.get(AgentsSettingsService).getEnabled())) {
+		if (options.thread)
+			return await this.executeGuardedThreadTurn(agentId, user, options, options.thread);
+		// Only a thread turn passes persistence, so a single-shot run would keep
+		// the memory config without using it.
+		if (options.agentRun?.keepMemory) {
 			return this.errorResult(
-				'Agents are disabled. Ask an instance admin to enable them in Settings > Agents.',
+				'agentRun.keepMemory needs a thread: send the run as a one-turn thread so memory is used',
 			);
 		}
 
-		const { projectId } = options;
-		if (!(await userHasScopes(user, ['agent:execute'], false, { projectId }))) {
-			return this.errorResult(`Agent ${agentId} not found or not accessible`);
-		}
+		const world = await this.createWorld(agentId, user, options, caseInput);
+		if ('error' in world) return world.error;
+		const { output } = await this.runTurn(world, world.seed.openingMessage, options);
+		return output;
+	}
 
-		const agentEntity = await Container.get(AgentRepository).findByIdAndProjectId(
+	/** Run a thread turn unless one is already running for its resource id. */
+	private async executeGuardedThreadTurn(
+		agentId: string,
+		user: User,
+		options: InstanceAiEvalAgentExecutionRequest,
+		turn: InstanceAiEvalAgentThreadTurn,
+	): Promise<InstanceAiEvalAgentExecutionResult> {
+		if (this.busyResources.has(turn.resourceId)) {
+			return this.errorResult(`Resource id ${turn.resourceId} has a turn already running`);
+		}
+		this.busyResources.add(turn.resourceId);
+		try {
+			return await this.executeThreadTurn(agentId, user, options, turn);
+		} finally {
+			this.busyResources.delete(turn.resourceId);
+		}
+	}
+
+	/**
+	 * One turn of a multi-turn run. With memory off, the thread's earlier
+	 * messages are replayed before the new one; with memory on, the runtime
+	 * keeps the thread (`planThreadTurn`). The world is shared by every thread
+	 * of the same resource id. A failed turn is not added to the thread.
+	 */
+	private async executeThreadTurn(
+		agentId: string,
+		user: User,
+		options: InstanceAiEvalAgentExecutionRequest,
+		turn: InstanceAiEvalAgentThreadTurn,
+	): Promise<InstanceAiEvalAgentExecutionResult> {
+		const thread = this.threads.thread(turn.threadId);
+		const refusal =
+			this.threadRefusal(agentId, user, turn, thread) ??
+			this.agentRunRefusal(turn.resourceId, options.agentRun);
+		if (refusal) return this.errorResult(refusal);
+		if (thread && turn.final && turn.message === undefined) return this.releaseThread(turn, thread);
+
+		const world = await this.resolveWorld(agentId, user, options, turn.resourceId);
+		if ('error' in world) return world.error;
+
+		const userMessage = turn.message ?? world.seed.openingMessage;
+		const plan = planThreadTurn({
+			memoryOn: world.memoryOn,
+			threadId: turn.threadId,
+			resourceId: turn.resourceId,
+			history: thread?.messages ?? [],
+			userMessage,
+		});
+		world.threadIds.add(turn.threadId);
+		const memoryTurn = plan.persistence && {
 			agentId,
-			projectId,
-		);
-		if (!agentEntity) {
-			return this.errorResult(`Agent ${agentId} not found or not accessible`);
+			persistence: plan.persistence,
+			awaitMemory: options.awaitMemory === true,
+			tasks: [],
+		};
+		const { output, threadMessages } = await this.runTurn(world, plan.input, options, memoryTurn);
+		const turns = (thread?.turns ?? 0) + 1;
+		if (threadMessages) {
+			const messages = plan.keepsHistory ? [...plan.input, ...threadMessages] : [];
+			this.saveThread(turn, { agentId, userId: user.id }, messages, turns);
 		}
-		if (!agentEntity.schema) {
-			return this.errorResult(`Agent ${agentId} has no JSON config to run.`);
-		}
+		// Read before a final turn drops the world, so its thread ids are still known.
+		const memory = memoryTurn && (await this.memoryState(world, memoryTurn));
+		if (threadMessages && turn.final) this.threads.dropResource(turn.resourceId);
+		const echo = { threadId: turn.threadId, resourceId: turn.resourceId, turn: turns, userMessage };
+		return { ...output, thread: echo, ...(memory ? { memory } : {}) };
+	}
 
-		const { config, skippedFeatures } = pruneConfigForEval(agentEntity.schema);
-		if ((agentEntity.integrations ?? []).length > 0) {
-			skippedFeatures.push({
-				feature: 'integrations',
-				reason:
-					'Chat integrations are not attached in eval runs — the harness drives the agent directly.',
+	/** What the Agent's memory holds for the resource after the turn. Best-effort. */
+	private async memoryState(world: EvalAgentWorld, memoryTurn: MemoryTurn) {
+		const { agentId, persistence, tasks } = memoryTurn;
+		const agentEvaluation = Container.get(AgentEvaluationService);
+		try {
+			const [stored, pendingCandidates] = await Promise.all([
+				agentEvaluation.readStoredMemory(agentId, persistence.resourceId, [...world.threadIds]),
+				agentEvaluation.pendingMemoryCandidateCount(agentId, persistence.resourceId),
+			]);
+			return { ...stored, pendingCandidates, tasks };
+		} catch (error) {
+			this.logger.warn('[EvalAgentMock] Reading the eval Agent memory failed', {
+				error: error instanceof Error ? error.message : String(error),
 			});
+			return undefined;
 		}
-		// The entity is detached (never saved back); mutate the copy the
-		// runtime is built from so pruning applies to reconstruction too.
-		agentEntity.schema = config;
-		agentEntity.integrations = [];
+	}
 
-		const toolSummaries = summarizeTools(config, agentEntity.tools ?? {}, sanitizeToolName);
+	/** A final request with no message: forget the resource, run nothing. */
+	private releaseThread(
+		turn: InstanceAiEvalAgentThreadTurn,
+		thread: EvalAgentThread,
+	): InstanceAiEvalAgentExecutionResult {
+		const seed = this.threads.world(turn.resourceId)?.seed;
+		this.threads.dropResource(turn.resourceId);
+		return {
+			runId: '',
+			success: true,
+			errors: [],
+			finalText: '',
+			toolCalls: [],
+			modelTurns: [],
+			seed: seed ?? { openingMessage: '', globalContext: '', toolHints: {}, warnings: [] },
+			skippedFeatures: [],
+			mockedCredentials: [],
+			thread: {
+				threadId: turn.threadId,
+				resourceId: turn.resourceId,
+				turn: thread.turns,
+				userMessage: '',
+			},
+		};
+	}
+
+	/** The resource's world, made on its first turn. */
+	private async resolveWorld(
+		agentId: string,
+		user: User,
+		options: InstanceAiEvalAgentExecutionRequest,
+		resourceId: string,
+	): Promise<EvalAgentWorld | { error: InstanceAiEvalAgentExecutionResult }> {
+		const existing = this.threads.world(resourceId);
+		if (existing) return existing;
+		const created = await this.createWorld(agentId, user, options);
+		if (!('error' in created)) this.threads.saveWorld(resourceId, created);
+		return created;
+	}
+
+	private saveThread(
+		turn: InstanceAiEvalAgentThreadTurn,
+		owner: { agentId: string; userId: string },
+		messages: AgentMessage[],
+		turns: number,
+	): void {
+		this.threads.saveThread(turn.threadId, {
+			resourceId: turn.resourceId,
+			...owner,
+			messages,
+			turns,
+		});
+	}
+
+	/** A turn must be the next one of the thread the server holds. */
+	private turnStepRefusal(
+		turn: InstanceAiEvalAgentThreadTurn,
+		thread: EvalAgentThread | undefined,
+	): string | undefined {
+		if (!thread) {
+			return turn.expectedTurn === 1
+				? undefined
+				: `Eval thread ${turn.threadId} is unknown or expired, so turn ${String(turn.expectedTurn)} cannot continue it`;
+		}
+		const next = thread.turns + 1;
+		if (turn.expectedTurn === next) return undefined;
+		return `Eval thread ${turn.threadId} is at turn ${String(thread.turns)}, so the next turn is ${String(next)}, not ${String(turn.expectedTurn)}`;
+	}
+
+	/** A resource's world runs one memory variant: a turn must send the same agentRun. */
+	private agentRunRefusal(
+		resourceId: string,
+		agentRun: InstanceAiEvalAgentRunOptions | undefined,
+	): string | undefined {
+		const world = this.threads.world(resourceId);
+		if (!world || world.agentRunKey === agentRunKey(agentRun)) return undefined;
+		return `Resource id ${resourceId} was made with another agentRun (keepMemory, configOverrides, now, timezone, previewChat); send the same agentRun on every turn, or use a new resource id for another variant`;
+	}
+
+	/** Why a thread turn cannot run, or undefined when it can. */
+	private threadRefusal(
+		agentId: string,
+		user: User,
+		turn: InstanceAiEvalAgentThreadTurn,
+		thread: EvalAgentThread | undefined,
+	): string | undefined {
+		const stepRefusal = this.turnStepRefusal(turn, thread);
+		if (stepRefusal) return stepRefusal;
+		if (thread && (thread.agentId !== agentId || thread.userId !== user.id)) {
+			return `Eval thread ${turn.threadId} belongs to another Agent or user`;
+		}
+		if (thread && thread.resourceId !== turn.resourceId) {
+			return `Eval thread ${turn.threadId} belongs to another resource id`;
+		}
+		if (thread && turn.message === undefined && !turn.final) {
+			return `Continuing eval thread ${turn.threadId} needs a message`;
+		}
+		const world = this.threads.world(turn.resourceId);
+		if (world && (world.agentId !== agentId || world.userId !== user.id)) {
+			return `Resource id ${turn.resourceId} was made for another Agent or user`;
+		}
+		return undefined;
+	}
+
+	/**
+	 * Prepare the Agent and generate the world its turns run in: the seed and
+	 * the tool mocks it steers. On failure, the error result to return.
+	 */
+	private async createWorld(
+		agentId: string,
+		user: User,
+		options: InstanceAiEvalAgentExecutionRequest,
+		caseInput?: string,
+	): Promise<EvalAgentWorld | { error: InstanceAiEvalAgentExecutionResult }> {
+		const { projectId } = options;
+		const prepared = await Container.get(AgentEvaluationService).prepare(
+			user,
+			projectId,
+			agentId,
+			options.agentRun,
+		);
+		if (prepared.error !== undefined) return { error: this.errorResult(prepared.error) };
+		const preparation = prepared.preparation;
+		const { config, tools: toolSummaries } = preparation;
 
 		// The scenario signal steers seed + mock generation. A fixed case input
 		// doubles as that signal (bounded) so the generated context, per-tool
@@ -175,6 +590,15 @@ export class EvalAgentExecutionService {
 				? truncateForLlm(redactSecretValuePatterns(caseInput), MAX_SCENARIO_HINT_CHARS)
 				: undefined);
 
+		// A pinned clock also dates the seed and the mocks, so their data agrees
+		// with the today the Agent reads from get_environment.
+		const pinnedClock = pinnedClockOf(options.agentRun);
+		const now = pinnedClock ? new Date(pinnedClock.now) : undefined;
+		// "Today" in the anchors is the day get_environment reports.
+		const timeZone = pinnedClock
+			? Container.get(AgentEvaluationService).environmentTimeZone(pinnedClock)
+			: undefined;
+
 		let seed: InstanceAiEvalAgentScenarioSeed;
 		try {
 			seed = await generateAgentScenarioSeed({
@@ -182,12 +606,16 @@ export class EvalAgentExecutionService {
 				instructions: config.instructions,
 				tools: toolSummaries,
 				scenarioHints: scenarioSignal,
+				now,
+				timeZone,
 			});
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
-			return this.errorResult(
-				message.startsWith('FRAMEWORK ISSUE:') ? message : `FRAMEWORK ISSUE: ${message}`,
-			);
+			return {
+				error: this.errorResult(
+					message.startsWith('FRAMEWORK ISSUE:') ? message : `FRAMEWORK ISSUE: ${message}`,
+				),
+			};
 		}
 
 		// A fixed eval case overrides the generated opening message: keep the
@@ -201,22 +629,88 @@ export class EvalAgentExecutionService {
 			scenarioHints: scenarioSignal,
 			globalContext: seed.globalContext,
 			nodeHints: seed.toolHints,
+			now,
+			timeZone,
 		});
 
-		const toolLedger: ToolLedger = new Map();
-		const credentialHelpers: EvalMockedCredentialsHelper[] = [];
-		const recorder = createAgentModelTurnRecorder(
-			createAiProxyFetch(this.outboundHttp),
-			this.logger,
+		const evidence = { current: this.newEvidence() };
+		const instrumentation = await this.createRuntimeInstrumentation(
+			config,
+			seed,
+			scenarioSignal,
+			mockHandler,
+			evidence,
+			pinnedClock,
 		);
+		return {
+			agentId,
+			userId: user.id,
+			preparation,
+			seed,
+			instrumentation,
+			evidence,
+			memoryOn: config.memory?.enabled === true,
+			threadIds: new Set(),
+			agentRunKey: agentRunKey(options.agentRun),
+		};
+	}
 
+	private newEvidence(): AgentRunEvidence {
+		return {
+			recorder: createAgentModelTurnRecorder(createAiProxyFetch(this.outboundHttp), this.logger),
+			toolLedger: new Map(),
+			credentialHelpers: [],
+		};
+	}
+
+	/** Run one turn in the world, with fresh evidence so it reports only its own calls. */
+	private async runTurn(
+		world: EvalAgentWorld,
+		input: AgentInput,
+		options: InstanceAiEvalAgentExecutionRequest,
+		memoryTurn?: MemoryTurn,
+	) {
+		const evidence = this.newEvidence();
+		world.evidence.current = evidence;
+		const turn = await this.executePreparedRuntime(
+			world.preparation,
+			{ ...world.instrumentation, modelFetch: evidence.recorder.fetch },
+			world.seed,
+			evidence,
+			input,
+			{
+				timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+				memoryTurn,
+				approvals: options.approvals,
+			},
+		);
+		const { pinnedClock } = world.instrumentation;
+		return pinnedClock ? { ...turn, output: { ...turn.output, pinnedClock } } : turn;
+	}
+
+	private async createRuntimeInstrumentation(
+		config: AgentJsonConfig,
+		seed: InstanceAiEvalAgentScenarioSeed,
+		scenarioSignal: string | undefined,
+		mockHandler: EvalLlmMockHandler,
+		evidence: { current: AgentRunEvidence },
+		pinnedClock?: InstanceAiEvalAgentPinnedClock,
+	): Promise<RuntimeInstrumentation> {
+		const now = pinnedClock ? new Date(pinnedClock.now) : undefined;
+		const timeZone = pinnedClock
+			? Container.get(AgentEvaluationService).environmentTimeZone(pinnedClock)
+			: undefined;
 		const pendingMcpCalls = new Map<string, McpMockToolCall[]>();
 		const mcpCallIdentity = (serverName: string, toolName: string) =>
 			JSON.stringify([serverName, toolName]);
 
 		// Always created — delegated sub-agents may bring their own servers.
 		const mcpServers = config.mcpServers ?? [];
-		const knownToolsByServer = await this.resolveCanonicalMcpCatalogs(mcpServers);
+		const knownToolsByServer = await resolveCanonicalMcpCatalogs(
+			mcpServers,
+			this.moduleRegistry,
+			this.logger,
+		);
 		const mcpFetch = createMcpMockFetch({
 			servers: mcpServers.map((server) => ({
 				name: server.name,
@@ -229,6 +723,8 @@ export class EvalAgentExecutionService {
 			serverHints: seed.toolHints,
 			knownToolsByServer,
 			logger: this.logger,
+			now,
+			timeZone,
 			onToolCall: (call) => {
 				const identity = mcpCallIdentity(call.serverName, call.toolName);
 				const calls = pendingMcpCalls.get(identity) ?? [];
@@ -246,6 +742,7 @@ export class EvalAgentExecutionService {
 			if (calls.length === 0) pendingMcpCalls.delete(identity);
 
 			const key = modelToolName ?? sanitizeMcpToolName(`${serverName}_${toolName}`);
+			const toolLedger = evidence.current.toolLedger;
 			let entries = toolLedger.get(key);
 			if (!entries) {
 				entries = [];
@@ -268,7 +765,10 @@ export class EvalAgentExecutionService {
 			globalContext: seed.globalContext,
 			searchHint: seed.toolHints?.web_search,
 			logger: this.logger,
+			now,
+			timeZone,
 			onSearch: (args, result) => {
+				const toolLedger = evidence.current.toolLedger;
 				let entries = toolLedger.get('web_search');
 				if (!entries) {
 					entries = [];
@@ -284,145 +784,255 @@ export class EvalAgentExecutionService {
 			},
 		});
 
-		const reconstruction = Container.get(AgentRuntimeReconstructionService);
-		const credentialProvider = createAgentCredentialProvider(
-			this.credentialsService,
-			projectId,
-			user,
-			agentId,
-		);
+		return {
+			...(pinnedClock ? { pinnedClock } : {}),
+			modelFetch: evidence.current.recorder.fetch,
+			mcpFetch: () => mcpFetch,
+			onMcpToolCallSettled: ({ serverName, toolName, modelToolName }) => {
+				recordSettledMcpCall(serverName, toolName, modelToolName);
+			},
+			webSearch: webSearchMock,
+			configureToolAdditionalData: (additionalData, toolContext) => {
+				const helper = new EvalMockedCredentialsHelper(
+					additionalData.credentialsHelper,
+					undefined,
+					this.logger,
+				);
+				evidence.current.credentialHelpers.push(helper);
+				additionalData.credentialsHelper = helper;
+				additionalData.evalLlmMockHandler = this.createRecordingMockHandler(
+					mockHandler,
+					toolContext.toolName,
+					evidence.current.toolLedger,
+				);
+			},
+		};
+	}
 
+	/** The turn's result, and on success the messages it adds to its thread. */
+	private async executePreparedRuntime(
+		preparation: AgentEvaluationPreparation,
+		instrumentation: RuntimeInstrumentation,
+		seed: InstanceAiEvalAgentScenarioSeed,
+		evidence: AgentRunEvidence,
+		input: AgentInput,
+		{
+			timeoutMs,
+			memoryTurn,
+			approvals,
+		}: {
+			timeoutMs: number;
+			memoryTurn?: MemoryTurn;
+			approvals?: InstanceAiEvalAgentApprovalPolicy;
+		},
+	): Promise<{ output: InstanceAiEvalAgentExecutionResult; threadMessages?: AgentMessage[] }> {
+		const { config, skippedFeatures } = preparation;
+		const { recorder, toolLedger, credentialHelpers } = evidence;
+		const deadline = Date.now() + timeoutMs;
+		const budgetSignal = AbortSignal.timeout(timeoutMs);
 		let agent: RuntimeAgent;
 		try {
-			({ agent } = await reconstruction.reconstructFromAgentEntity(
-				agentEntity,
-				credentialProvider,
-				'test',
-				undefined,
-				user,
-				{
-					modelFetch: recorder.fetch,
-					mcpFetch,
-					onMcpToolCallSettled: ({ serverName, toolName, modelToolName }) => {
-						recordSettledMcpCall(serverName, toolName, modelToolName);
-					},
-					webSearch: webSearchMock,
-					// Delegated (configured) sub-agents inherit every seam above; their
-					// configs get the same pruning, reported under the child's id.
-					transformDelegatedAgentConfig: (childConfig, delegationContext) => {
-						const pruned = pruneConfigForEval(childConfig);
-						skippedFeatures.push(
-							...pruned.skippedFeatures.map((skip) => ({
-								...skip,
-								feature: `subAgent ${delegationContext.subAgentId}: ${skip.feature}`,
-							})),
-						);
-						return pruned.config;
-					},
-					configureToolAdditionalData: (additionalData, toolContext) => {
-						const helper = new EvalMockedCredentialsHelper(
-							additionalData.credentialsHelper,
-							undefined,
-							this.logger,
-						);
-						credentialHelpers.push(helper);
-						additionalData.credentialsHelper = helper;
-						additionalData.evalLlmMockHandler = this.createRecordingMockHandler(
-							mockHandler,
-							toolContext.toolName,
-							toolLedger,
-						);
-					},
-				},
-				'manual',
-				hashAgentSandboxPrincipal({ type: 'n8n-user', userId: user.id }),
-			));
+			agent = await raceWithAbort(async () => {
+				const runtime = await preparation.buildRuntime(instrumentation, budgetSignal);
+				if (budgetSignal.aborted) await this.closeRuntime(runtime);
+				throwIfAborted(budgetSignal);
+				return runtime;
+			}, budgetSignal);
 		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			return this.errorResult(`Failed to build agent runtime: ${message}`, seed, skippedFeatures);
+			return {
+				output: this.errorResult(
+					this.runErrorMessage(error, budgetSignal, timeoutMs, 'Failed to build agent runtime'),
+					seed,
+					skippedFeatures,
+				),
+			};
 		}
 
-		const errors: string[] = [];
-		// GenerateResult.toolCalls carry no toolCallId — approvals are attributed
-		// by tool name, enough to flag auto-approval for the judge.
-		const autoApprovedToolNames = new Set<string>();
-		const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 		const maxIterations = Math.min(
 			config.config?.maxIterations ?? DEFAULT_MAX_ITERATIONS,
 			MAX_ITERATIONS_CAP,
 		);
+		const sideCalls: InstanceAiEvalAgentSideCallUsage[] = [];
+		if (memoryTurn) this.observeMemoryTasks(agent, memoryTurn);
+		let run: AgentRunOutput;
+		let memoryError: string | undefined;
+		try {
+			run = await this.generateWithAutoApprovals(agent, input, approvals, {
+				abortSignal: budgetSignal,
+				maxIterations,
+				...(memoryTurn ? { persistence: memoryTurn.persistence } : {}),
+				onSideCallUsage: (report) => {
+					sideCalls.push(sideCallUsageOf(report));
+				},
+			});
+			// Same agent, before it is closed: the next request builds a new runtime.
+			if (memoryTurn) memoryError = await this.settleMemory(agent, memoryTurn, deadline);
+		} catch (error) {
+			// Flush so the failure result carries the recorded response bodies too.
+			await recorder.flush();
+			return {
+				output: this.errorResult(
+					this.runErrorMessage(error, budgetSignal, timeoutMs, 'Agent run failed'),
+					seed,
+					skippedFeatures,
+					{ modelTurns: recorder.turns, toolLedger, credentialHelpers },
+				),
+			};
+		} finally {
+			await recorder.flush();
+			if (budgetSignal.aborted) void this.closeRuntime(agent);
+			else await this.closeRuntime(agent);
+		}
+		const output = withTurnExtras(this.executionResult(run, preparation, seed, evidence), {
+			sideCalls,
+			memoryError,
+			// Only a turn with persistence used the memory config.
+			memoryConfig: memoryTurn ? config.memory : undefined,
+		});
+		return output.success
+			? { output, threadMessages: threadMessagesOf(run, output.finalText) }
+			: { output };
+	}
 
-		let result: GenerateResult;
-		// Each resume returns its own GenerateResult segment — collect tool
-		// calls across all of them so pre-suspension calls aren't lost.
+	/** Record the memory tasks that end during the turn. */
+	private observeMemoryTasks(agent: RuntimeAgent, memoryTurn: MemoryTurn): void {
+		agent.memoryTaskObserver(
+			(event) => {
+				const ended = endedMemoryTask(event);
+				if (ended) memoryTurn.tasks.push(ended);
+			},
+			{ includeEpisodic: true },
+		);
+	}
+
+	/**
+	 * Wait for the turn's background memory work, so its side-call usage
+	 * reports are in. With `awaitMemory`, also check no flagged memory is left
+	 * pending (an episodic task skipped on a held lock leaves them). The reason
+	 * the next session could not rely on memory, or undefined; never a reason
+	 * without `awaitMemory`.
+	 */
+	private async settleMemory(
+		agent: RuntimeAgent,
+		memoryTurn: MemoryTurn,
+		deadline: number,
+	): Promise<string | undefined> {
+		const waitError = await this.waitForMemoryTasks(agent, deadline);
+		if (!memoryTurn.awaitMemory) return undefined;
+		const reason = waitError ?? (await this.pendingMemoryReason(memoryTurn));
+		return reason && `memory not settled: ${reason}${unfinishedMemoryTasks(memoryTurn.tasks)}`;
+	}
+
+	/** Flagged memories of the resource not yet turned into entries, or undefined. */
+	private async pendingMemoryReason({ agentId, persistence }: MemoryTurn) {
+		const agentEvaluation = Container.get(AgentEvaluationService);
+		const pending = await agentEvaluation.pendingMemoryCandidateCount(
+			agentId,
+			persistence.resourceId,
+		);
+		if (pending === 0) return undefined;
+		return `${String(pending)} flagged memories are still pending for ${persistence.resourceId}`;
+	}
+
+	/** Why the agent's background tasks did not settle in the turn budget, or undefined. */
+	private async waitForMemoryTasks(
+		agent: RuntimeAgent,
+		deadline: number,
+	): Promise<string | undefined> {
+		try {
+			await agent.waitForBackgroundTasks({ timeoutMs: Math.max(1, deadline - Date.now()) });
+			return undefined;
+		} catch (error) {
+			return error instanceof Error ? error.message : String(error);
+		}
+	}
+
+	private async closeRuntime(agent: RuntimeAgent) {
+		try {
+			await agent.close();
+		} catch (error) {
+			this.logger.warn('[EvalAgentMock] Agent runtime teardown failed', {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+	}
+
+	private runErrorMessage(
+		error: unknown,
+		budgetSignal: AbortSignal,
+		timeoutMs: number,
+		prefix: string,
+	) {
+		if (budgetSignal.aborted) {
+			const seconds = Math.round(timeoutMs / 1000);
+			return `Agent run exceeded its ${seconds}s eval budget and was stopped`;
+		}
+		const message = error instanceof Error ? error.message : String(error);
+		return `${prefix}: ${message}`;
+	}
+
+	/** Run the turn, resuming each suspended approval as the policy says. */
+	private async generateWithAutoApprovals(
+		agent: RuntimeAgent,
+		input: AgentInput,
+		approvals: InstanceAiEvalAgentApprovalPolicy | undefined,
+		options: {
+			abortSignal: AbortSignal;
+			maxIterations: number;
+			persistence?: MemoryTurn['persistence'];
+			onSideCallUsage: (report: SideCallUsageReport) => void;
+		},
+	): Promise<AgentRunOutput> {
+		const autoApprovedToolNames = new Set<string>();
+		const deniedToolNames = new Set<string>();
 		const segmentToolCalls: NonNullable<GenerateResult['toolCalls']> = [];
 		const collectToolCalls = (segment: GenerateResult) => {
 			for (const entry of segment.toolCalls ?? []) {
 				if (!segmentToolCalls.includes(entry)) segmentToolCalls.push(entry);
 			}
 		};
-		const budgetSignal = AbortSignal.timeout(timeoutMs);
-		try {
-			result = await agent.generate(seed.openingMessage, {
-				abortSignal: budgetSignal,
-				maxIterations,
-			});
+		let result = await raceWithAbort(
+			async () => await agent.generate(input, options),
+			options.abortSignal,
+		);
+		collectToolCalls(result);
+		let decisions = 0;
+		while (decisions < MAX_AUTO_APPROVALS) {
+			const pending = result.pendingSuspend?.[0];
+			if (!pending) break;
+			const tool = approvalToolName(pending);
+			const deny = deniesApproval(approvals, tool);
+			(deny ? deniedToolNames : autoApprovedToolNames).add(tool);
+			decisions++;
+			const resume = { runId: pending.runId, toolCallId: pending.toolCallId, ...options };
+			result = await raceWithAbort(
+				async () =>
+					deny ? await agent.deny('generate', resume) : await agent.approve('generate', resume),
+				options.abortSignal,
+			);
 			collectToolCalls(result);
-
-			// Approval-gated tools suspend the run. In real usage the user
-			// approves in the UI; the eval happy-path stands in for them, and
-			// flags every call it approved.
-			let approvals = 0;
-			while (approvals < MAX_AUTO_APPROVALS) {
-				const pending = result.pendingSuspend?.[0];
-				if (!pending) break;
-				autoApprovedToolNames.add(pending.toolName);
-				approvals++;
-				result = await agent.approve('generate', {
-					runId: pending.runId,
-					toolCallId: pending.toolCallId,
-					abortSignal: budgetSignal,
-					maxIterations,
-				});
-				collectToolCalls(result);
-			}
-			if ((result.pendingSuspend?.length ?? 0) > 0) {
-				errors.push(`Run still suspended after ${MAX_AUTO_APPROVALS} auto-approvals`);
-			}
-		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			// Flush so the failure result carries the recorded response bodies too.
-			await recorder.flush();
-			// A budget abort is the harness killing the run for time, NOT the builder
-			// failing. Say so in the words the WORKFLOW path already uses, so the one
-			// classifier (`isServerBudgetStop`) covers both — wrapping it as a plain
-			// `Agent run failed:` let a timed-out agent run score as a builder verdict,
-			// which is the misattribution this whole path exists to prevent.
-			if (budgetSignal.aborted) {
-				const seconds = Math.round(timeoutMs / 1000);
-				return this.errorResult(
-					`Agent run exceeded its ${seconds}s eval budget and was stopped`,
-					seed,
-					skippedFeatures,
-					{ modelTurns: recorder.turns, toolLedger, credentialHelpers },
-				);
-			}
-			return this.errorResult(`Agent run failed: ${message}`, seed, skippedFeatures, {
-				modelTurns: recorder.turns,
-				toolLedger,
-				credentialHelpers,
-			});
-		} finally {
-			await recorder.flush();
-			try {
-				await agent.close();
-			} catch (error) {
-				this.logger.warn('[EvalAgentMock] Agent runtime teardown failed', {
-					error: error instanceof Error ? error.message : String(error),
-				});
-			}
 		}
+		return {
+			result,
+			segmentToolCalls,
+			autoApprovedToolNames,
+			deniedToolNames,
+			resumed: decisions > 0,
+		};
+	}
 
+	private executionResult(
+		{ result, segmentToolCalls, autoApprovedToolNames, deniedToolNames }: AgentRunOutput,
+		preparation: AgentEvaluationPreparation,
+		seed: InstanceAiEvalAgentScenarioSeed,
+		{ recorder, toolLedger, credentialHelpers }: AgentRunEvidence,
+	): InstanceAiEvalAgentExecutionResult {
+		const { tools: toolSummaries, skippedFeatures, config } = preparation;
+		const mcpServers = config.mcpServers ?? [];
+		const errors: string[] = [];
+		if ((result.pendingSuspend?.length ?? 0) > 0) {
+			errors.push(`Run still suspended after ${MAX_AUTO_APPROVALS} approval decisions`);
+		}
 		if (result.error !== undefined) {
 			errors.push(
 				`Model run error: ${result.error instanceof Error ? result.error.message : String(result.error)}`,
@@ -439,17 +1049,27 @@ export class EvalAgentExecutionService {
 			(toolLedger.get(tool) ?? []).some((request) => request.nodeType?.startsWith('mcp:'))
 				? 'mcp'
 				: 'other');
+		// A policy decides by tool name, so every call of one tool gets the same decision.
+		const approvalFlags = (tool: string) => ({
+			...(autoApprovedToolNames.has(tool) ? { autoApproved: true } : {}),
+			...(deniedToolNames.has(tool) ? { approvalDenied: true } : {}),
+		});
 		const toolCalls = segmentToolCalls.map((entry): InstanceAiEvalAgentToolCallRecord => {
-			const interceptedRequests = toolLedger.get(entry.tool) ?? [];
+			// The ledger and the tool summaries use the real tool name, not `call_tool`.
+			const tool = effectiveToolName(entry.tool, entry.input);
+			const interceptedRequests = toolLedger.get(tool) ?? [];
+			const error = entry.canceled ? 'canceled' : entry.error;
 			return {
-				tool: entry.tool,
-				kind: kindForTool(entry.tool),
+				tool,
+				kind: kindForTool(tool),
 				input: truncateRecordedValue(entry.input),
 				output: truncateRecordedValue(entry.output),
-				...(entry.canceled ? { error: 'canceled' } : {}),
+				...(error !== undefined
+					? { error: truncateForLlm(error, MAX_RECORDED_TOOL_VALUE_CHARS) }
+					: {}),
 				mocked: interceptedRequests.length > 0,
 				interceptedRequests,
-				...(autoApprovedToolNames.has(entry.tool) ? { autoApproved: true } : {}),
+				...approvalFlags(tool),
 			};
 		});
 		// Ledger entries with no matching toolCalls record are either errored
@@ -466,7 +1086,7 @@ export class EvalAgentExecutionService {
 					'Not attributed to a reported tool call (a delegated sub-agent call, or an errored call) — see interceptedRequests',
 				mocked: interceptedRequests.length > 0,
 				interceptedRequests,
-				...(autoApprovedToolNames.has(tool) ? { autoApproved: true } : {}),
+				...approvalFlags(tool),
 			});
 		}
 
@@ -491,53 +1111,6 @@ export class EvalAgentExecutionService {
 			skippedFeatures,
 			mockedCredentials: credentialHelpers.flatMap((helper) => helper.mockedCredentials),
 		};
-	}
-
-	/**
-	 * Resolve canonical tool catalogs for configured MCP servers, so the mock
-	 * exposes the tools the real server would: registry entries carry the
-	 * server's declared catalog (matched by remote URL), and an allow-mode
-	 * toolFilter pins names even without a registry match. Best-effort —
-	 * without a match the mock's LLM-designed catalog applies.
-	 */
-	private async resolveCanonicalMcpCatalogs(
-		mcpServers: NonNullable<AgentJsonConfig['mcpServers']>,
-	): Promise<Record<string, McpMockCanonicalTool[]> | undefined> {
-		if (mcpServers.length === 0) return undefined;
-		const result: Record<string, McpMockCanonicalTool[]> = {};
-
-		if (this.moduleRegistry.isActive('mcp-registry')) {
-			try {
-				const entries = await Container.get(McpRegistryService).getAll();
-				for (const server of mcpServers) {
-					const entry = entries.find((candidate) =>
-						candidate.remotes.some((remote) => mcpUrlsMatch(server.url, remote.url)),
-					);
-					if (entry && entry.tools.length > 0) {
-						result[server.name] = entry.tools.map((tool) => ({
-							name: tool.name,
-							description: tool.title ?? tool.name,
-						}));
-					}
-				}
-			} catch (error) {
-				this.logger.debug(
-					`[EvalAgentMock] MCP registry catalog lookup failed: ${error instanceof Error ? error.message : String(error)}`,
-				);
-			}
-		}
-
-		for (const server of mcpServers) {
-			if (result[server.name]) continue;
-			if (server.toolFilter?.mode === 'allow' && server.toolFilter.tools.length > 0) {
-				result[server.name] = server.toolFilter.tools.map((name) => ({
-					name,
-					description: name,
-				}));
-			}
-		}
-
-		return Object.keys(result).length > 0 ? result : undefined;
 	}
 
 	/**
@@ -605,6 +1178,38 @@ export class EvalAgentExecutionService {
 	}
 }
 
+/** The turn's failed and skipped memory tasks, as a suffix for "memory not settled". */
+function unfinishedMemoryTasks(tasks: InstanceAiEvalAgentMemoryTask[]): string {
+	const unfinished = tasks.filter((task) => task.outcome !== 'completed');
+	if (unfinished.length === 0) return '';
+	const listed = unfinished.map(
+		(task) => `${task.taskKind} ${task.outcome}${task.error ? `: ${task.error}` : ''}`,
+	);
+	return ` (memory tasks this turn: ${listed.join('; ')})`;
+}
+
+/** Add the turn's side-call usage and, on a thread turn with memory, the memory
+ *  config; fail the turn when memory did not settle. */
+function withTurnExtras(
+	output: InstanceAiEvalAgentExecutionResult,
+	{
+		sideCalls,
+		memoryError,
+		memoryConfig,
+	}: {
+		sideCalls: InstanceAiEvalAgentSideCallUsage[];
+		memoryError?: string;
+		memoryConfig?: AgentJsonConfig['memory'];
+	},
+): InstanceAiEvalAgentExecutionResult {
+	return {
+		...output,
+		...(memoryConfig ? { memoryConfig } : {}),
+		...(sideCalls.length > 0 ? { sideCallUsage: sideCalls } : {}),
+		...(memoryError ? { success: false, errors: [...output.errors, memoryError] } : {}),
+	};
+}
+
 // ---------------------------------------------------------------------------
 // Config pruning
 // ---------------------------------------------------------------------------
@@ -614,51 +1219,6 @@ export class EvalAgentExecutionService {
  * is reported so the judge (and anyone debugging) can see the run diverged
  * from the authored config, and why.
  */
-export function pruneConfigForEval(original: AgentJsonConfig): {
-	config: AgentJsonConfig;
-	skippedFeatures: InstanceAiEvalAgentSkippedFeature[];
-} {
-	const skippedFeatures: InstanceAiEvalAgentSkippedFeature[] = [];
-	const config: AgentJsonConfig = { ...original };
-
-	if (config.memory?.enabled) {
-		skippedFeatures.push({
-			feature: 'memory',
-			reason:
-				'Observational/episodic memory worker models and embeddings are not mockable yet — memory is disabled for the run.',
-		});
-		config.memory = undefined;
-	}
-
-	if ((config.vectorStores?.length ?? 0) > 0) {
-		skippedFeatures.push({
-			feature: 'vectorStores',
-			reason: 'Vector stores use native DB clients the mock layer cannot intercept.',
-		});
-		config.vectorStores = undefined;
-	}
-
-	// Streamable-HTTP MCP servers are served by the mock MCP fetch; only the
-	// non-default SSE transport (stateful long-lived stream) stays unmockable.
-	const sseServers = (config.mcpServers ?? []).filter((server) => server.transport === 'sse');
-	if (sseServers.length > 0) {
-		skippedFeatures.push({
-			feature: 'mcpServers (sse transport)',
-			reason: `SSE-transport MCP servers are not mockable yet (streamable-HTTP ones are): ${sseServers.map((server) => server.name).join(', ')}.`,
-		});
-		const remaining = (config.mcpServers ?? []).filter((server) => server.transport !== 'sse');
-		config.mcpServers = remaining.length > 0 ? remaining : undefined;
-	}
-
-	// Configured sub-agents stay: the delegated child inherits the run's
-	// instrumentation and its config is pruned by the same rules via
-	// `transformDelegatedAgentConfig`. Web search stays too: the native
-	// variant runs inside the real model call and the fallback tool is served
-	// by the web-search mock.
-
-	return { config, skippedFeatures };
-}
-
 // ---------------------------------------------------------------------------
 // Tool summaries + result shaping
 // ---------------------------------------------------------------------------
@@ -683,85 +1243,4 @@ function salvagedToolKind(
 	if (nodeType.startsWith('mcp:')) return 'mcp';
 	if (nodeType === 'web-search:fallback') return 'other';
 	return 'node';
-}
-
-export function summarizeTools(
-	config: AgentJsonConfig,
-	customTools: NonNullable<AgentEntity['tools']>,
-	sanitizeWorkflowToolName: (name: string) => string,
-): AgentSeedToolSummary[] {
-	const summaries: AgentSeedToolSummary[] = [];
-	for (const ref of config.tools ?? []) {
-		if (ref.type === 'node') {
-			summaries.push({
-				name: nodeNameToToolName(ref.name),
-				kind: 'node',
-				description: ref.description,
-				nodeType: ref.node.nodeType,
-			});
-		} else if (ref.type === 'workflow') {
-			summaries.push({
-				name: sanitizeWorkflowToolName(ref.name ?? ref.workflow),
-				kind: 'workflow',
-				description: ref.description,
-			});
-		} else {
-			const descriptor = customTools[ref.id]?.descriptor;
-			if (descriptor) {
-				summaries.push({
-					name: descriptor.name,
-					kind: 'custom',
-					description: descriptor.description,
-				});
-			}
-		}
-	}
-	// MCP servers are summarized by SERVER name — the seed's hint for that name
-	// steers both the generated tool catalog and every tool result it serves.
-	for (const server of config.mcpServers ?? []) {
-		summaries.push({
-			name: server.name,
-			kind: 'mcp',
-			description: server.description ?? `MCP tool server at ${server.url}`,
-		});
-	}
-	// The fallback web_search tool is served by the web-search mock; a hint
-	// keyed by its name steers the generated result sets. Native web search
-	// runs inside the real model call and needs no hint.
-	if (
-		config.config?.webSearch?.enabled &&
-		!(isNativeWebSearchRequested(config) && hasNativeWebSearchProvider(config.model))
-	) {
-		summaries.push({
-			name: 'web_search',
-			kind: 'other',
-			description: 'Web search returning {title, url, snippet} result lists',
-		});
-	}
-	return summaries;
-}
-
-function truncateRecordedValue(value: unknown): unknown {
-	if (value === undefined || value === null) return value;
-	let serialized: string;
-	try {
-		serialized = JSON.stringify(value);
-	} catch {
-		return '[unserializable value]';
-	}
-	if (serialized === undefined || serialized.length <= MAX_RECORDED_TOOL_VALUE_CHARS) return value;
-	return truncateForLlm(serialized, MAX_RECORDED_TOOL_VALUE_CHARS);
-}
-
-function extractFinalAssistantText(result: GenerateResult): string {
-	for (let i = result.messages.length - 1; i >= 0; i--) {
-		const message = result.messages[i];
-		if (!('role' in message) || message.role !== 'assistant') continue;
-		const texts = message.content
-			.filter((part): part is Extract<typeof part, { type: 'text' }> => part.type === 'text')
-			.map((part) => part.text)
-			.filter((text) => text.trim().length > 0);
-		if (texts.length > 0) return texts.join('\n');
-	}
-	return '';
 }

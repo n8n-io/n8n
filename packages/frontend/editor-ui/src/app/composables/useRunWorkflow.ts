@@ -10,17 +10,11 @@ import type {
 	ITaskData,
 	IPinData,
 	StartNodeData,
-	INode,
 	IDataObject,
 	IWorkflowBase,
 	IDestinationNode,
 } from 'n8n-workflow';
-import {
-	createRunExecutionData,
-	NodeConnectionTypes,
-	TelemetryHelpers,
-	BINARY_MODE_COMBINED,
-} from 'n8n-workflow';
+import { createRunExecutionData, NodeConnectionTypes, TelemetryHelpers } from 'n8n-workflow';
 import { retry } from '@n8n/utils/retry';
 import { until } from '@vueuse/core';
 import { computed, getCurrentInstance, type Ref } from 'vue';
@@ -39,7 +33,6 @@ import {
 	RESPOND_TO_WEBHOOK_NODE_TYPE,
 } from '@/app/constants';
 
-import { useRootStore } from '@n8n/stores/useRootStore';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
 import {
@@ -61,6 +54,7 @@ import { useNodeDirtiness } from '@/app/composables/useNodeDirtiness';
 import { useCanvasOperations } from './useCanvasOperations';
 import { chatEventBus } from '@n8n/chat/event-buses';
 import { useAgentRequestStore } from '@n8n/stores/useAgentRequestStore';
+import { useUnusableWorkflowCredentials } from '@/features/credentials/composables/useUnusableWorkflowCredentials';
 import { useWorkflowSaving } from './useWorkflowSaving';
 import { useDocumentTitle } from './useDocumentTitle';
 import { useEditorContext } from './useEditorContext';
@@ -88,13 +82,16 @@ export function useRunWorkflow(useRunWorkflowOpts: {
 	const uiStore = useUIStore();
 	const agentRequestStore = useAgentRequestStore();
 
-	const rootStore = useRootStore();
 	const workflowsStore = useWorkflowsStore();
 	const workflowRunner = useRunWorkflowApi();
 	const workflowDocumentStore =
 		useRunWorkflowOpts.workflowDocumentStore ?? injectWorkflowDocumentStore();
 	const workflowExecutionState = computed(() =>
 		useWorkflowExecutionStateStore(workflowDocumentStore.value.documentId),
+	);
+	const { reason: unusableCredentialReason } = useUnusableWorkflowCredentials(
+		() => workflowDocumentStore.value.usedCredentials,
+		() => workflowDocumentStore.value.allNodes,
 	);
 	const nodeHelpers = useNodeHelpers();
 
@@ -139,6 +136,11 @@ export function useRunWorkflow(useRunWorkflowOpts: {
 		sessionId?: string;
 	}): Promise<IExecutionPushResponse | undefined> {
 		if (workflowExecutionState.value.activeExecutionId) {
+			return;
+		}
+
+		if (unusableCredentialReason.value) {
+			toast.showMessage({ title: unusableCredentialReason.value, type: 'warning' });
 			return;
 		}
 
@@ -187,18 +189,6 @@ export function useRunWorkflow(useRunWorkflowOpts: {
 			}
 
 			const workflowData = workflowDocumentStore.value.serialize();
-
-			if (
-				rootStore.binaryDataMode === 'default' &&
-				workflowData.settings?.binaryMode === BINARY_MODE_COMBINED
-			) {
-				toast.showMessage({
-					title: i18n.baseText('workflowRun.showError.unsupportedExecutionLogic.title'),
-					message: i18n.baseText('workflowRun.showError.unsupportedExecutionLogic.description'),
-					type: 'error',
-				});
-				return undefined;
-			}
 
 			const consolidatedData = consolidateRunDataAndStartNodes(
 				directParentNodes,
@@ -426,7 +416,6 @@ export function useRunWorkflow(useRunWorkflowOpts: {
 				} as IWorkflowDb,
 			};
 			workflowExecutionState.value.setWorkflowExecutionData(executionData);
-			nodeHelpers.updateNodesExecutionIssues();
 
 			useDocumentTitle().setDocumentTitle(workflowDocumentStore.value.name, 'EXECUTING');
 			const runWorkflowApiResponse = await runWorkflowApi(startRunData);
@@ -440,30 +429,10 @@ export function useRunWorkflow(useRunWorkflowOpts: {
 			) {
 				chatEventBus.emit('setupWebsocket', runWorkflowApiResponse.executionId);
 			}
-			const pinData = workflowData.pinData ?? {};
-
-			const getTestUrl = (() => {
-				return (node: INode) => {
-					const path =
-						node.parameters.path ||
-						(node.parameters.options as IDataObject)?.path ||
-						node.webhookId;
-					return `${rootStore.formTestUrl}/${path as string}`;
-				};
-			})();
-
-			try {
-				await displayForm({
-					nodes: workflowData.nodes,
-					runData: workflowExecutionState.value.activeExecution?.data?.resultData?.runData,
-					destinationNode: options.destinationNode?.nodeName,
-					triggerNode: options.triggerNode,
-					pinData,
-					directParentNodes,
-					source: options.source,
-					getTestUrl,
-				});
-			} catch (error) {}
+			displayForm({
+				formTestUrls: runWorkflowApiResponse.formTestUrls ?? [],
+				source: options.source,
+			});
 
 			await externalHooks.run('workflowRun.runWorkflow', {
 				nodeName: options.destinationNode?.nodeName,

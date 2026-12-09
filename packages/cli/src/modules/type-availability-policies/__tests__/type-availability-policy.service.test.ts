@@ -1,23 +1,30 @@
 import type { EventService } from '@n8n/backend-services';
-import { mockLogger } from '@n8n/backend-test-utils';
-import type { OperationContext, TransactionRunner } from '@n8n/db';
+import { ProjectNotFoundError } from '@n8n/backend-services';
+import type { OperationContext, ProjectRepository, TransactionRunner } from '@n8n/db';
+import type { SecurityContext } from '@n8n/permissions';
 import type { NodeLoader } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
-import { ConflictError, NotFoundError } from '@n8n/errors';
+import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
 import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import type { NodeTypes } from '@/node-types';
-import type { CacheService } from '@n8n/backend-services';
 
-import { CREDENTIAL_TYPES_KIND } from '../constants';
+import { CREDENTIAL_TYPES_KIND, NODE_TYPES_KIND } from '../constants';
 import type { TypeAvailabilityPolicyAttachmentRepository } from '../database/repositories/type-availability-policy-attachment.repository';
 import type { TypeAvailabilityPolicyScopeRepository } from '../database/repositories/type-availability-policy-scope.repository';
 import type { TypeAvailabilityPolicyRepository } from '../database/repositories/type-availability-policy.repository';
 import { TypeAvailabilityPolicy } from '../database/entities/type-availability-policy.entity';
 import { TypeAvailabilityPolicyScope } from '../database/entities/type-availability-policy-scope.entity';
-import type { PolicyRule } from '../policy-rule.types';
 import {
-	LOCAL_READ_MAX_ENTRIES,
+	unconfiguredScope,
+	type EffectivePolicy,
+	type ProjectEffectivePolicy,
+} from '../effective-policy';
+import type { ListTypes } from '../listed-node-types';
+import type { PolicyAttachment, PolicyRule } from '../policy-rule.types';
+import type { TypeAvailabilityPolicySnapshot } from '../type-availability-policy-snapshot';
+import {
+	PERSONAL_PROJECT_POLICY,
 	TypeAvailabilityPolicyService,
 } from '../type-availability-policy.service';
 
@@ -45,6 +52,8 @@ const RULE: PolicyRule = {
 	action: 'deny',
 	selector: { kind: 'name', value: 'n8n-nodes-base.slack' },
 };
+
+const RULE_2: PolicyRule = { ...RULE, id: 'r2' };
 
 const DELEGATE_RULE: PolicyRule = {
 	id: 'r-delegate',
@@ -77,15 +86,22 @@ function makePolicy(overrides: Partial<TypeAvailabilityPolicy> = {}) {
 	});
 }
 
+const PROJECT_ID = 'project-1';
+const BOTH_KINDS = [NODE_TYPES_KIND, CREDENTIAL_TYPES_KIND];
+
+const projectScopeOf = (kind: string) =>
+	makeScope({ id: `scope-${kind}`, kind, projectId: PROJECT_ID, version: 1 });
+
 describe('TypeAvailabilityPolicyService', () => {
 	const policyRepository = mock<TypeAvailabilityPolicyRepository>();
 	const scopeRepository = mock<TypeAvailabilityPolicyScopeRepository>();
 	const attachmentRepository = mock<TypeAvailabilityPolicyAttachmentRepository>();
 	const transactionRunner = mock<TransactionRunner>();
 	const eventService = mock<EventService>();
-	const cacheService = mock<CacheService>();
+	const snapshot = mock<TypeAvailabilityPolicySnapshot>();
 	const loadNodesAndCredentials = mock<LoadNodesAndCredentials>();
 	const nodeTypes = mock<NodeTypes>();
+	const projectRepository = mock<ProjectRepository>();
 
 	const service = new TypeAvailabilityPolicyService(
 		policyRepository,
@@ -93,26 +109,40 @@ describe('TypeAvailabilityPolicyService', () => {
 		attachmentRepository,
 		transactionRunner,
 		eventService,
-		cacheService,
+		snapshot,
 		loadNodesAndCredentials,
 		nodeTypes,
-		mockLogger(),
+		projectRepository,
 	);
+
+	const arrangeTeamProject = () =>
+		projectRepository.findTypesByIds.mockResolvedValue([{ id: PROJECT_ID, type: 'team' }]);
+
+	/** `createScopeIfAbsent` reports a new row for the kinds in `missing`, an existing one otherwise. */
+	const arrangeProjectScopes = (missing: string[]) =>
+		scopeRepository.createScopeIfAbsent.mockImplementation(async ({ kind }) => ({
+			scope: projectScopeOf(kind),
+			created: missing.includes(kind),
+		}));
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		// One service instance serves the whole file, and its memo outlives a mock reset.
-		service.resetLocalCaches();
-		// `clearAllMocks` keeps implementations, so without this a test that stubbed a cache
-		// call as never settling leaves every later test waiting on it.
-		cacheService.get.mockResolvedValue(undefined);
-		cacheService.set.mockResolvedValue(undefined);
-		cacheService.deleteMany.mockResolvedValue(undefined);
+		// An unloaded snapshot, so evaluations read the mocked repositories.
+		snapshot.read.mockReturnValue(null);
+		snapshot.projectScopes.mockReturnValue(null);
+		snapshot.refreshAfterWrite.mockResolvedValue(undefined);
 		transactionRunner.run.mockImplementation(async (_ctx, fn) => await fn(ROOT));
-		// The real repository always answers with an array; an unstubbed mock answers undefined.
-		scopeRepository.findScopeKeysByIds.mockResolvedValue([]);
+		// Every project id in these tests names a team project unless a test says otherwise.
+		projectRepository.findTypesByIds.mockImplementation(async (ids) =>
+			ids.map((id) => ({ id, type: 'team' as const })),
+		);
 		// Every fixture rule names `n8n-nodes-base`, so it must resolve as an installed package.
 		loadNodesAndCredentials.loaders = { 'n8n-nodes-base': makeLoader('n8n-nodes-base') };
+		// Fixture `name` rules name Slack, so it must resolve as a loaded node.
+		Object.defineProperty(loadNodesAndCredentials, 'knownNodes', {
+			configurable: true,
+			value: { 'n8n-nodes-base.slack': { className: '', sourcePath: '' } },
+		});
 		nodeTypes.resolveBaseName.mockImplementation((name) => ({
 			baseName: name,
 			isSyntheticTool: false,
@@ -159,6 +189,84 @@ describe('TypeAvailabilityPolicyService', () => {
 		});
 	});
 
+	describe('getAttachments', () => {
+		it.each([
+			[KIND, null],
+			[KIND, 'project-1'],
+			[CREDENTIAL_TYPES_KIND, null],
+			[CREDENTIAL_TYPES_KIND, 'project-1'],
+		])('reads %s attachments for project %s in evaluation order', async (kind, projectId) => {
+			const ctx: OperationContext = {};
+			const scope = makeScope({ kind, projectId, version: 7 });
+			const normalLate: PolicyAttachment = {
+				policyId: 'normal-late',
+				rules: [RULE],
+				priority: 10,
+				isFloor: false,
+			};
+			const floorLate: PolicyAttachment = {
+				policyId: 'floor-late',
+				rules: [],
+				priority: 20,
+				isFloor: true,
+			};
+			const normalEarly: PolicyAttachment = {
+				policyId: 'normal-early',
+				rules: [],
+				priority: -5,
+				isFloor: false,
+			};
+			const floorEarly: PolicyAttachment = {
+				policyId: 'floor-early',
+				rules: [RULE],
+				priority: 0,
+				isFloor: true,
+			};
+			const stored = [normalLate, floorLate, normalEarly, floorEarly];
+			scopeRepository.findScopeByIdAndKind.mockResolvedValue(scope);
+			attachmentRepository.listAttachmentsForScope.mockResolvedValue(stored);
+
+			const result = await service.getAttachments(kind, scope.id, ctx);
+
+			expect(result).toEqual({
+				attachments: [floorEarly, floorLate, normalEarly, normalLate],
+				version: 7,
+			});
+			expect(stored).toEqual([normalLate, floorLate, normalEarly, floorEarly]);
+			expect(scopeRepository.findScopeByIdAndKind).toHaveBeenCalledWith(scope.id, kind, ctx);
+			expect(attachmentRepository.listAttachmentsForScope).toHaveBeenCalledWith(scope.id, ctx);
+			expect(scopeRepository.findScopeByIdAndKind.mock.invocationCallOrder[0]).toBeLessThan(
+				attachmentRepository.listAttachmentsForScope.mock.invocationCallOrder[0],
+			);
+			expect(transactionRunner.run).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalled();
+			expect(snapshot.read).not.toHaveBeenCalled();
+			expect(snapshot.refreshAfterWrite).not.toHaveBeenCalled();
+		});
+
+		it.each([KIND, CREDENTIAL_TYPES_KIND])('rejects an unknown scope for %s', async (kind) => {
+			scopeRepository.findScopeByIdAndKind.mockResolvedValue(null);
+
+			await expect(service.getAttachments(kind, 'missing')).rejects.toThrow(NotFoundError);
+			expect(attachmentRepository.listAttachmentsForScope).not.toHaveBeenCalled();
+		});
+
+		it.each([KIND, CREDENTIAL_TYPES_KIND])(
+			'rejects a scope of another kind for %s',
+			async (kind) => {
+				const otherKind = kind === KIND ? CREDENTIAL_TYPES_KIND : KIND;
+				const scope = makeScope({ kind: otherKind });
+				scopeRepository.findScopeByIdAndKind.mockImplementation(async (id, requestedKind) =>
+					id === scope.id && requestedKind === scope.kind ? scope : null,
+				);
+
+				await expect(service.getAttachments(kind, scope.id)).rejects.toThrow(NotFoundError);
+				expect(scopeRepository.findScopeByIdAndKind).toHaveBeenCalledWith(scope.id, kind, {});
+				expect(attachmentRepository.listAttachmentsForScope).not.toHaveBeenCalled();
+			},
+		);
+	});
+
 	describe('setDefaultAction', () => {
 		it('rejects a delegate defaultAction at project scope before opening a transaction', async () => {
 			await expect(
@@ -167,6 +275,16 @@ describe('TypeAvailabilityPolicyService', () => {
 
 			expect(transactionRunner.run).not.toHaveBeenCalled();
 			expect(scopeRepository.findScopeByKindAndProject).not.toHaveBeenCalled();
+		});
+
+		it('rejects a personal project before opening a transaction', async () => {
+			projectRepository.findTypesByIds.mockResolvedValue([{ id: 'project-1', type: 'personal' }]);
+
+			await expect(
+				service.setDefaultAction(KIND, 'project-1', 'deny', 0, 'user-1'),
+			).rejects.toThrow(PERSONAL_PROJECT_POLICY);
+
+			expect(transactionRunner.run).not.toHaveBeenCalled();
 		});
 
 		it('still allows a delegate defaultAction at instance scope', async () => {
@@ -315,21 +433,153 @@ describe('TypeAvailabilityPolicyService', () => {
 
 			const { warnings } = await service.createPolicyDocument(KIND, [RULE, shadowed], 'user-1');
 
-			expect(warnings).toEqual([{ ruleId: 'r2', shadowedByRuleId: 'r1' }]);
+			expect(warnings).toEqual([{ kind: 'shadowed', ruleId: 'r2', shadowedByRuleId: 'r1' }]);
 			expect(policyRepository.createPolicy).toHaveBeenCalled();
 		});
 
-		it('rejects a package rule naming a package that is not installed', async () => {
+		it('saves a package rule naming a package that is not installed, with a warning', async () => {
+			policyRepository.createPolicy.mockResolvedValue(makePolicy());
 			const rule: PolicyRule = {
 				id: 'r1',
 				action: 'deny',
 				selector: { kind: 'package', value: 'n8n-nodes-not-installed' },
 			};
 
-			await expect(service.createPolicyDocument(KIND, [rule], 'user-1')).rejects.toThrow(
-				'Package rule names a package that is not installed: n8n-nodes-not-installed',
+			const { warnings } = await service.createPolicyDocument(KIND, [rule], 'user-1');
+
+			expect(warnings).toEqual([{ kind: 'notLoaded', ruleId: 'r1' }]);
+			expect(policyRepository.createPolicy).toHaveBeenCalled();
+		});
+
+		it('saves a name rule naming a node type that is not loaded, with a warning', async () => {
+			policyRepository.createPolicy.mockResolvedValue(makePolicy());
+			const rule: PolicyRule = {
+				id: 'r1',
+				action: 'deny',
+				selector: { kind: 'name', value: 'n8n-nodes-base.notLoaded' },
+			};
+
+			const { warnings } = await service.createPolicyDocument(KIND, [rule], 'user-1');
+
+			expect(warnings).toEqual([{ kind: 'notLoaded', ruleId: 'r1' }]);
+		});
+
+		it('checks a synthetic tool variant rule against its base node', async () => {
+			policyRepository.createPolicy.mockResolvedValue(makePolicy());
+			nodeTypes.resolveBaseName.mockImplementation((name) => ({
+				baseName: name.replace(/Tool$/, ''),
+				isSyntheticTool: name.endsWith('Tool'),
+			}));
+			const rules: PolicyRule[] = [
+				{ id: 'r1', action: 'deny', selector: { kind: 'name', value: 'n8n-nodes-base.slackTool' } },
+				{ id: 'r2', action: 'deny', selector: { kind: 'name', value: 'n8n-nodes-base.fooTool' } },
+			];
+
+			const { warnings } = await service.createPolicyDocument(KIND, rules, 'user-1');
+
+			expect(warnings).toEqual([{ kind: 'notLoaded', ruleId: 'r2' }]);
+		});
+
+		it('lists a shadowed warning before a notLoaded warning for the same rule, in rule order', async () => {
+			policyRepository.createPolicy.mockResolvedValue(makePolicy());
+			const missing = (id: string): PolicyRule => ({
+				id,
+				action: 'deny',
+				selector: { kind: 'name', value: 'n8n-nodes-base.notLoaded' },
+			});
+
+			const { warnings } = await service.createPolicyDocument(
+				KIND,
+				[missing('r1'), RULE_2, missing('r3')],
+				'user-1',
 			);
-			expect(policyRepository.createPolicy).not.toHaveBeenCalled();
+
+			expect(warnings).toEqual([
+				{ kind: 'notLoaded', ruleId: 'r1' },
+				{ kind: 'shadowed', ruleId: 'r3', shadowedByRuleId: 'r1' },
+				{ kind: 'notLoaded', ruleId: 'r3' },
+			]);
+		});
+
+		describe('extends rules', () => {
+			const familyRule = (id: string, value: string): PolicyRule => ({
+				id,
+				action: 'deny',
+				selector: { kind: 'extends', value },
+			});
+
+			beforeEach(() => {
+				Object.defineProperty(loadNodesAndCredentials, 'knownCredentials', {
+					configurable: true,
+					value: {
+						oAuth2Api: { className: '', sourcePath: '' },
+						googleSheetsOAuth2Api: { className: '', sourcePath: '', extends: ['oAuth2Api'] },
+					},
+				});
+			});
+
+			afterEach(() => {
+				delete (loadNodesAndCredentials as { knownCredentials?: unknown }).knownCredentials;
+			});
+
+			it('rejects an extends rule in a node type policy', async () => {
+				await expect(
+					service.createPolicyDocument(KIND, [familyRule('r1', 'oAuth2Api')], 'user-1'),
+				).rejects.toThrow('An "extends" rule is only valid in a credential type policy');
+				expect(policyRepository.createPolicy).not.toHaveBeenCalled();
+			});
+
+			it('saves an extends rule naming a credential type that is not installed, with a warning', async () => {
+				policyRepository.createPolicy.mockResolvedValue(
+					makePolicy({ kind: CREDENTIAL_TYPES_KIND }),
+				);
+
+				const { warnings } = await service.createPolicyDocument(
+					CREDENTIAL_TYPES_KIND,
+					[familyRule('r1', 'notLoadedApi')],
+					'user-1',
+				);
+
+				expect(warnings).toEqual([{ kind: 'notLoaded', ruleId: 'r1' }]);
+			});
+
+			it('saves a credential name rule naming a type that is not installed, with a warning', async () => {
+				policyRepository.createPolicy.mockResolvedValue(
+					makePolicy({ kind: CREDENTIAL_TYPES_KIND }),
+				);
+				const rule: PolicyRule = {
+					id: 'r1',
+					action: 'deny',
+					selector: { kind: 'name', value: 'notLoadedApi' },
+				};
+
+				const { warnings } = await service.createPolicyDocument(
+					CREDENTIAL_TYPES_KIND,
+					[rule],
+					'user-1',
+				);
+
+				expect(warnings).toEqual([{ kind: 'notLoaded', ruleId: 'r1' }]);
+			});
+
+			it('warns about a derived-type rule placed after the family rule that covers it', async () => {
+				policyRepository.createPolicy.mockResolvedValue(
+					makePolicy({ kind: CREDENTIAL_TYPES_KIND }),
+				);
+				const allowSheets: PolicyRule = {
+					id: 'r2',
+					action: 'allow',
+					selector: { kind: 'name', value: 'googleSheetsOAuth2Api' },
+				};
+
+				const { warnings } = await service.createPolicyDocument(
+					CREDENTIAL_TYPES_KIND,
+					[familyRule('r1', 'oAuth2Api'), allowSheets],
+					'user-1',
+				);
+
+				expect(warnings).toEqual([{ kind: 'shadowed', ruleId: 'r2', shadowedByRuleId: 'r1' }]);
+			});
 		});
 
 		it('accepts a package rule naming an installed package', async () => {
@@ -342,6 +592,45 @@ describe('TypeAvailabilityPolicyService', () => {
 
 			await expect(service.createPolicyDocument(KIND, [rule], 'user-1')).resolves.toBeDefined();
 		});
+
+		it('rejects a node type rule naming a credential-only node, and names the rule to write instead', async () => {
+			const rule: PolicyRule = {
+				id: 'r1',
+				action: 'deny',
+				selector: { kind: 'name', value: 'n8n-creds-base.virusTotalApi' },
+			};
+
+			await expect(service.createPolicyDocument(KIND, [rule], 'user-1')).rejects.toThrow(
+				'Node type rule names the credential-only node "n8n-creds-base.virusTotalApi", which is HTTP Request with a credential attached. Write a credential type rule on "virusTotalApi" instead.',
+			);
+			expect(policyRepository.createPolicy).not.toHaveBeenCalled();
+		});
+
+		it('accepts a credential type rule on the type a credential-only node wraps', async () => {
+			policyRepository.createPolicy.mockResolvedValue(makePolicy({ kind: CREDENTIAL_TYPES_KIND }));
+			const rule: PolicyRule = {
+				id: 'r1',
+				action: 'deny',
+				selector: { kind: 'name', value: 'virusTotalApi' },
+			};
+
+			await expect(
+				service.createPolicyDocument(CREDENTIAL_TYPES_KIND, [rule], 'user-1'),
+			).resolves.toBeDefined();
+		});
+
+		it('rejects a package rule on the credential-only prefix, which no loader provides', async () => {
+			const rule: PolicyRule = {
+				id: 'r1',
+				action: 'deny',
+				selector: { kind: 'package', value: 'n8n-creds-base' },
+			};
+
+			await expect(service.createPolicyDocument(KIND, [rule], 'user-1')).rejects.toThrow(
+				'Package rule names "n8n-creds-base", which no package provides. Write a credential type rule instead.',
+			);
+			expect(policyRepository.createPolicy).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('updatePolicyDocument', () => {
@@ -351,18 +640,41 @@ describe('TypeAvailabilityPolicyService', () => {
 			scopeRepository.containsProjectScope.mockResolvedValue(false);
 		});
 
-		it('rejects a package rule naming a package that is not installed, before opening a transaction', async () => {
+		it('keeps accepting edits to a document whose package rule names an uninstalled package', async () => {
+			const missingPackage: PolicyRule = {
+				id: 'r-missing',
+				action: 'deny',
+				selector: { kind: 'package', value: 'n8n-nodes-mcp' },
+			};
+			policyRepository.findByIdAndKind.mockResolvedValue(
+				makePolicy({ rules: [missingPackage], version: 1 }),
+			);
+			policyRepository.updateRules.mockResolvedValue(
+				makePolicy({ rules: [missingPackage, RULE], version: 2 }),
+			);
+
+			const { warnings } = await service.updatePolicyDocument(
+				KIND,
+				'policy-1',
+				[missingPackage, RULE],
+				1,
+				'user-1',
+			);
+
+			expect(warnings).toEqual([{ kind: 'notLoaded', ruleId: 'r-missing' }]);
+			expect(policyRepository.updateRules).toHaveBeenCalled();
+		});
+
+		it('rejects a node type rule naming a credential-only node, before opening a transaction', async () => {
 			const rule: PolicyRule = {
 				id: 'r1',
 				action: 'deny',
-				selector: { kind: 'package', value: 'n8n-nodes-not-installed' },
+				selector: { kind: 'name', value: 'n8n-creds-base.virusTotalApi' },
 			};
 
 			await expect(
 				service.updatePolicyDocument(KIND, 'policy-1', [rule], 1, 'user-1'),
-			).rejects.toThrow(
-				'Package rule names a package that is not installed: n8n-nodes-not-installed',
-			);
+			).rejects.toThrow('Node type rule names the credential-only node');
 			expect(transactionRunner.run).not.toHaveBeenCalled();
 		});
 
@@ -546,6 +858,169 @@ describe('TypeAvailabilityPolicyService', () => {
 		});
 	});
 
+	describe('deleteProjectPolicy', () => {
+		const PROJECT_ID = 'project-1';
+		const nodeScope = makeScope({
+			id: 'scope-node',
+			kind: NODE_TYPES_KIND,
+			projectId: PROJECT_ID,
+			version: 3,
+		});
+		const credentialScope = makeScope({
+			id: 'scope-credential',
+			kind: CREDENTIAL_TYPES_KIND,
+			projectId: PROJECT_ID,
+			version: 2,
+		});
+		const nodeDocument = makePolicy({ id: 'policy-node', kind: NODE_TYPES_KIND });
+		const credentialDocument = makePolicy({
+			id: 'policy-credential',
+			kind: CREDENTIAL_TYPES_KIND,
+			rules: [],
+		});
+		const attachment = (policy: TypeAvailabilityPolicy): PolicyAttachment => ({
+			policyId: policy.id,
+			rules: policy.rules,
+			priority: 0,
+			isFloor: false,
+		});
+
+		const arrangeScopes = (
+			node: TypeAvailabilityPolicyScope | null,
+			credential: TypeAvailabilityPolicyScope | null,
+		) => {
+			scopeRepository.findScopeByKindAndProject.mockImplementation(async (kind) =>
+				kind === NODE_TYPES_KIND ? node : credential,
+			);
+		};
+
+		const arrangeBothKinds = () => {
+			arrangeScopes(nodeScope, credentialScope);
+			attachmentRepository.listAttachmentsForScopes.mockResolvedValue(
+				new Map([
+					[nodeScope.id, [attachment(nodeDocument)]],
+					[credentialScope.id, [attachment(credentialDocument)]],
+				]),
+			);
+		};
+
+		it('throws NotFoundError when the project has no scope of either kind', async () => {
+			arrangeScopes(null, null);
+
+			await expect(
+				service.deleteProjectPolicy(
+					PROJECT_ID,
+					{ [NODE_TYPES_KIND]: 4, [CREDENTIAL_TYPES_KIND]: 4 },
+					'user-1',
+				),
+			).rejects.toThrow(NotFoundError);
+			expect(scopeRepository.deleteScope).not.toHaveBeenCalled();
+			expect(snapshot.refreshAfterWrite).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			{ stale: 'node types', versions: { [NODE_TYPES_KIND]: 2, [CREDENTIAL_TYPES_KIND]: 2 } },
+			{ stale: 'credential types', versions: { [NODE_TYPES_KIND]: 3, [CREDENTIAL_TYPES_KIND]: 1 } },
+		])(
+			'throws ConflictError on a stale $stale version and deletes nothing',
+			async ({ versions }) => {
+				arrangeBothKinds();
+
+				await expect(service.deleteProjectPolicy(PROJECT_ID, versions, 'user-1')).rejects.toThrow(
+					ConflictError,
+				);
+				expect(scopeRepository.deleteScope).not.toHaveBeenCalled();
+				expect(snapshot.refreshAfterWrite).not.toHaveBeenCalled();
+				expect(eventService.emit).not.toHaveBeenCalled();
+			},
+		);
+
+		it('names the stale kind in the conflict message', async () => {
+			arrangeBothKinds();
+
+			await expect(
+				service.deleteProjectPolicy(
+					PROJECT_ID,
+					{ [NODE_TYPES_KIND]: 3, [CREDENTIAL_TYPES_KIND]: 1 },
+					'user-1',
+				),
+			).rejects.toThrow(
+				'The credential-types policy scope has changed since it was last read (expected version 1, found 2)',
+			);
+		});
+
+		it('expects version 0 for a kind with no scope', async () => {
+			arrangeScopes(nodeScope, null);
+			attachmentRepository.listAttachmentsForScopes.mockResolvedValue(new Map());
+
+			await expect(
+				service.deleteProjectPolicy(
+					PROJECT_ID,
+					{ [NODE_TYPES_KIND]: 3, [CREDENTIAL_TYPES_KIND]: 1 },
+					'user-1',
+				),
+			).rejects.toThrow(ConflictError);
+
+			await service.deleteProjectPolicy(
+				PROJECT_ID,
+				{ [NODE_TYPES_KIND]: 3, [CREDENTIAL_TYPES_KIND]: 0 },
+				'user-1',
+			);
+			expect(scopeRepository.deleteScope).toHaveBeenCalledTimes(1);
+			expect(scopeRepository.deleteScope).toHaveBeenCalledWith(nodeScope.id, ROOT);
+		});
+
+		it('locks both scopes, then deletes them and keeps their documents', async () => {
+			arrangeBothKinds();
+
+			await service.deleteProjectPolicy(
+				PROJECT_ID,
+				{ [NODE_TYPES_KIND]: 3, [CREDENTIAL_TYPES_KIND]: 2 },
+				'user-1',
+			);
+
+			expect(scopeRepository.findScopeByKindAndProject.mock.calls).toEqual([
+				[NODE_TYPES_KIND, PROJECT_ID, ROOT, true],
+				[CREDENTIAL_TYPES_KIND, PROJECT_ID, ROOT, true],
+			]);
+			expect(scopeRepository.deleteScope).toHaveBeenCalledWith(nodeScope.id, ROOT);
+			expect(scopeRepository.deleteScope).toHaveBeenCalledWith(credentialScope.id, ROOT);
+			expect(policyRepository.deletePolicy).not.toHaveBeenCalled();
+			expect(snapshot.refreshAfterWrite).toHaveBeenCalledTimes(1);
+		});
+
+		it('emits a scope event per deleted scope, with its attachments', async () => {
+			arrangeBothKinds();
+
+			await service.deleteProjectPolicy(
+				PROJECT_ID,
+				{ [NODE_TYPES_KIND]: 3, [CREDENTIAL_TYPES_KIND]: 2 },
+				'user-1',
+			);
+
+			expect(eventService.emit).toHaveBeenCalledTimes(2);
+			expect(eventService.emit).toHaveBeenCalledWith('node-type-policy-scope-deleted', {
+				updatedBy: 'user-1',
+				kind: NODE_TYPES_KIND,
+				projectId: PROJECT_ID,
+				scopeId: nodeScope.id,
+				before: { defaultAction: 'allow', version: 3, attachments: [attachment(nodeDocument)] },
+			});
+			expect(eventService.emit).toHaveBeenCalledWith('node-type-policy-scope-deleted', {
+				updatedBy: 'user-1',
+				kind: CREDENTIAL_TYPES_KIND,
+				projectId: PROJECT_ID,
+				scopeId: credentialScope.id,
+				before: {
+					defaultAction: 'allow',
+					version: 2,
+					attachments: [attachment(credentialDocument)],
+				},
+			});
+		});
+	});
+
 	describe('getPolicyDocument', () => {
 		it('scopes the lookup by kind, so an id alone cannot reach another kind', async () => {
 			const policy = makePolicy();
@@ -573,6 +1048,7 @@ describe('TypeAvailabilityPolicyService', () => {
 						{ policyId: 'p1', priority: 0, isFloor: false },
 						{ policyId: 'p1', priority: 1, isFloor: false },
 					],
+					1,
 					'user-1',
 				),
 			).rejects.toThrow('Duplicate policyId');
@@ -590,6 +1066,7 @@ describe('TypeAvailabilityPolicyService', () => {
 						{ policyId: 'p1', priority: 0, isFloor: false },
 						{ policyId: 'p2', priority: 0, isFloor: false },
 					],
+					1,
 					'user-1',
 				),
 			).rejects.toThrow('Duplicate (isFloor, priority)');
@@ -605,6 +1082,7 @@ describe('TypeAvailabilityPolicyService', () => {
 					KIND,
 					'missing',
 					[{ policyId: 'p1', priority: 0, isFloor: false }],
+					1,
 					'user-1',
 				),
 			).rejects.toThrow(NotFoundError);
@@ -618,7 +1096,7 @@ describe('TypeAvailabilityPolicyService', () => {
 			scopeRepository.findScopeByIdAndKind.mockResolvedValue(null);
 
 			await expect(
-				service.replaceAttachments(CREDENTIAL_TYPES_KIND, 'scope-1', [], 'user-1'),
+				service.replaceAttachments(CREDENTIAL_TYPES_KIND, 'scope-1', [], 1, 'user-1'),
 			).rejects.toThrow(NotFoundError);
 
 			expect(scopeRepository.findScopeByIdAndKind).toHaveBeenCalledWith(
@@ -630,7 +1108,24 @@ describe('TypeAvailabilityPolicyService', () => {
 			expect(attachmentRepository.replaceAttachmentsForScope).not.toHaveBeenCalled();
 		});
 
-		it('replaces attachments, bumps the version, and emits once', async () => {
+		it('throws ConflictError for a stale version and writes nothing', async () => {
+			const scope = makeScope({ version: 2 });
+			scopeRepository.findScopeByIdAndKind.mockResolvedValueOnce(scope);
+
+			const write = service.replaceAttachments(KIND, scope.id, [], 1, 'user-1');
+			await expect(write).rejects.toThrow(ConflictError);
+			await expect(write).rejects.toThrow(
+				'Policy scope has changed since it was last read (expected version 1, found 2)',
+			);
+
+			expect(scopeRepository.findScopeByIdAndKind).toHaveBeenCalledWith(scope.id, KIND, ROOT, true);
+			expect(attachmentRepository.replaceAttachmentsForScope).not.toHaveBeenCalled();
+			expect(scopeRepository.bumpVersion).not.toHaveBeenCalled();
+			expect(snapshot.refreshAfterWrite).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalled();
+		});
+
+		it('replaces attachments with the current version, bumps the version, and emits once', async () => {
 			const scope = makeScope({ version: 1 });
 			scopeRepository.findScopeByIdAndKind.mockResolvedValueOnce(scope);
 			scopeRepository.findScopeById.mockResolvedValueOnce(makeScope({ version: 2 }));
@@ -642,6 +1137,7 @@ describe('TypeAvailabilityPolicyService', () => {
 				KIND,
 				scope.id,
 				[{ policyId: 'p1', priority: 0, isFloor: false }],
+				scope.version,
 				'user-1',
 			);
 
@@ -677,10 +1173,47 @@ describe('TypeAvailabilityPolicyService', () => {
 				KIND,
 				scope.id,
 				[{ policyId: 'p1', priority: 0, isFloor: false }],
+				scope.version,
 				'user-1',
 			);
 
 			expect(result.version).toBe(2);
+		});
+
+		it.each([
+			[KIND, null],
+			[KIND, 'project-1'],
+			[CREDENTIAL_TYPES_KIND, null],
+			[CREDENTIAL_TYPES_KIND, 'project-1'],
+		])('returns %s attachments for project %s in evaluation order', async (kind, projectId) => {
+			const scope = makeScope({ kind, projectId, version: 1 });
+			const stored: PolicyAttachment[] = [
+				{ policyId: 'normal-late', rules: [RULE], priority: 10, isFloor: false },
+				{ policyId: 'floor-late', rules: [], priority: 20, isFloor: true },
+				{ policyId: 'normal-early', rules: [], priority: -5, isFloor: false },
+				{ policyId: 'floor-early', rules: [RULE], priority: 0, isFloor: true },
+			];
+			scopeRepository.findScopeByIdAndKind.mockResolvedValueOnce(scope);
+			scopeRepository.findScopeById.mockResolvedValueOnce(
+				makeScope({ kind, projectId, version: 2 }),
+			);
+			policyRepository.findManyByIds.mockResolvedValue([]);
+			attachmentRepository.listAttachmentsForScope
+				.mockResolvedValueOnce([])
+				.mockResolvedValueOnce(stored);
+
+			const result = await service.replaceAttachments(
+				kind,
+				scope.id,
+				stored.map(({ policyId, priority, isFloor }) => ({ policyId, priority, isFloor })),
+				scope.version,
+				'user-1',
+			);
+
+			expect(result).toEqual({
+				attachments: [stored[3], stored[1], stored[2], stored[0]],
+				version: 2,
+			});
 		});
 
 		it('rejects attaching a document with a delegate rule to a project scope, and writes nothing', async () => {
@@ -698,6 +1231,7 @@ describe('TypeAvailabilityPolicyService', () => {
 						{ policyId: 'p1', priority: 0, isFloor: false },
 						{ policyId: 'p2', priority: 1, isFloor: false },
 					],
+					1,
 					'user-1',
 				),
 			).rejects.toThrow(DELEGATE_RULE_AT_PROJECT_SCOPE);
@@ -717,6 +1251,7 @@ describe('TypeAvailabilityPolicyService', () => {
 				KIND,
 				'scope-1',
 				[{ policyId: 'p-delegating', priority: 0, isFloor: false }],
+				1,
 				'user-1',
 			);
 
@@ -731,11 +1266,58 @@ describe('TypeAvailabilityPolicyService', () => {
 			attachmentRepository.listScopeIdsAttachedToPolicy.mockResolvedValue(['scope-1']);
 		});
 
-		it('rejects a package rule naming a package that is not installed, before opening a transaction', async () => {
+		it('rejects a personal project before opening a transaction', async () => {
+			projectRepository.findTypesByIds.mockResolvedValue([{ id: 'project-1', type: 'personal' }]);
+
+			await expect(
+				service.setEffectivePolicy(
+					KIND,
+					'project-1',
+					{ rules: [RULE], defaultAction: 'deny' },
+					0,
+					'user-1',
+				),
+			).rejects.toThrow(PERSONAL_PROJECT_POLICY);
+			expect(projectRepository.findTypesByIds).toHaveBeenCalledWith(['project-1']);
+			expect(transactionRunner.run).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalled();
+		});
+
+		it('throws ProjectNotFoundError for an unknown project, before opening a transaction', async () => {
+			projectRepository.findTypesByIds.mockResolvedValue([]);
+
+			await expect(
+				service.setEffectivePolicy(
+					KIND,
+					'missing-project',
+					{ rules: [RULE], defaultAction: 'deny' },
+					0,
+					'user-1',
+				),
+			).rejects.toThrow(ProjectNotFoundError);
+			expect(transactionRunner.run).not.toHaveBeenCalled();
+		});
+
+		it('does not look up a project at instance scope', async () => {
+			scopeRepository.findScopeByKindAndProject.mockResolvedValue(makeScope({ version: 2 }));
+
+			await expect(
+				service.setEffectivePolicy(
+					KIND,
+					null,
+					{ rules: [RULE], defaultAction: 'deny' },
+					1,
+					'user-1',
+				),
+			).rejects.toThrow(ConflictError);
+			expect(projectRepository.findTypesByIds).not.toHaveBeenCalled();
+		});
+
+		it('rejects a package rule on the credential-only prefix, before opening a transaction', async () => {
 			const rule: PolicyRule = {
 				id: 'r1',
 				action: 'deny',
-				selector: { kind: 'package', value: 'n8n-nodes-not-installed' },
+				selector: { kind: 'package', value: 'n8n-creds-base' },
 			};
 
 			await expect(
@@ -746,9 +1328,26 @@ describe('TypeAvailabilityPolicyService', () => {
 					0,
 					'user-1',
 				),
-			).rejects.toThrow(
-				'Package rule names a package that is not installed: n8n-nodes-not-installed',
-			);
+			).rejects.toThrow('Package rule names "n8n-creds-base"');
+			expect(transactionRunner.run).not.toHaveBeenCalled();
+		});
+
+		it('rejects a node type rule naming a credential-only node, before opening a transaction', async () => {
+			const rule: PolicyRule = {
+				id: 'r1',
+				action: 'deny',
+				selector: { kind: 'name', value: 'n8n-creds-base.virusTotalApi' },
+			};
+
+			await expect(
+				service.setEffectivePolicy(
+					KIND,
+					null,
+					{ rules: [rule], defaultAction: 'allow' },
+					0,
+					'user-1',
+				),
+			).rejects.toThrow('Node type rule names the credential-only node');
 			expect(transactionRunner.run).not.toHaveBeenCalled();
 		});
 
@@ -830,6 +1429,7 @@ describe('TypeAvailabilityPolicyService', () => {
 			expect(policyRepository.findByIdAndKind.mock.invocationCallOrder[0]).toBeLessThan(
 				attachmentRepository.listScopeIdsAttachedToPolicy.mock.invocationCallOrder[0],
 			);
+			expect(scopeRepository.bumpVersion).toHaveBeenCalledWith(scope.id, ROOT);
 		});
 
 		it('rejects a delegate defaultAction at project scope before opening a transaction', async () => {
@@ -874,7 +1474,7 @@ describe('TypeAvailabilityPolicyService', () => {
 			});
 			policyRepository.createPolicy.mockResolvedValue(makePolicy({ rules: [], version: 1 }));
 			scopeRepository.findScopeById.mockResolvedValue(
-				makeScope({ defaultAction: 'delegate', version: 2 }),
+				makeScope({ defaultAction: 'delegate', version: 1 }),
 			);
 
 			await expect(
@@ -943,7 +1543,7 @@ describe('TypeAvailabilityPolicyService', () => {
 			const createdPolicy = makePolicy({ rules: [RULE], version: 1 });
 			policyRepository.createPolicy.mockResolvedValue(createdPolicy);
 			scopeRepository.findScopeById.mockResolvedValue(
-				makeScope({ defaultAction: 'deny', version: 2 }),
+				makeScope({ defaultAction: 'deny', version: 1 }),
 			);
 
 			const result = await service.setEffectivePolicy(
@@ -954,8 +1554,9 @@ describe('TypeAvailabilityPolicyService', () => {
 				'user-1',
 			);
 
-			expect(result.version).toBe(2);
+			expect(result.version).toBe(1);
 			expect(result.rules).toEqual([RULE]);
+			expect(scopeRepository.bumpVersion).not.toHaveBeenCalled();
 			expect(attachmentRepository.replaceAttachmentsForScope).toHaveBeenCalledWith(
 				createdScope.id,
 				[{ policyId: createdPolicy.id, priority: 0, isFloor: false }],
@@ -976,10 +1577,11 @@ describe('TypeAvailabilityPolicyService', () => {
 				projectId: null,
 				scopeId: createdScope.id,
 				before: null,
-				after: { defaultAction: 'deny', version: 2 },
+				after: { defaultAction: 'deny', version: 1 },
 				rulesBefore: null,
 				rulesAfter: [RULE],
-				warningCount: 0,
+				shadowWarningCount: 0,
+				notLoadedWarningCount: 0,
 			});
 		});
 
@@ -994,7 +1596,7 @@ describe('TypeAvailabilityPolicyService', () => {
 			const updatedPolicy = makePolicy({ rules: [RULE], version: 2 });
 			policyRepository.updateRules.mockResolvedValue(updatedPolicy);
 			scopeRepository.findScopeById.mockResolvedValue(
-				makeScope({ defaultAction: 'deny', version: 3 }),
+				makeScope({ defaultAction: 'deny', version: 2 }),
 			);
 
 			await service.setEffectivePolicy(
@@ -1011,6 +1613,7 @@ describe('TypeAvailabilityPolicyService', () => {
 				'user-2',
 				ROOT,
 			);
+			expect(scopeRepository.bumpVersion).not.toHaveBeenCalled();
 			expect(eventService.emit).toHaveBeenCalledTimes(3);
 			expect(eventService.emit).toHaveBeenCalledWith(
 				'node-type-policy-document-updated',
@@ -1026,11 +1629,51 @@ describe('TypeAvailabilityPolicyService', () => {
 				projectId: null,
 				scopeId: scope.id,
 				before: { defaultAction: 'allow', version: 1 },
-				after: { defaultAction: 'deny', version: 3 },
+				after: { defaultAction: 'deny', version: 2 },
 				rulesBefore: [],
 				rulesAfter: [RULE],
-				warningCount: 0,
+				shadowWarningCount: 0,
+				notLoadedWarningCount: 0,
 			});
+		});
+
+		it('saves a rule for an uninstalled package, returns its warning and counts it apart', async () => {
+			const missingPackage: PolicyRule = {
+				id: 'r-missing',
+				action: 'deny',
+				selector: { kind: 'package', value: 'n8n-nodes-mcp' },
+			};
+			const scope = makeScope({ defaultAction: 'allow', version: 1 });
+			scopeRepository.findScopeByKindAndProject.mockResolvedValue(scope);
+			const existingPolicy = makePolicy({ rules: [missingPackage], version: 1 });
+			attachmentRepository.listAttachmentsForScope.mockResolvedValue([
+				{ policyId: existingPolicy.id, rules: [missingPackage], priority: 0, isFloor: false },
+			]);
+			policyRepository.findByIdAndKind.mockResolvedValue(existingPolicy);
+			policyRepository.updateRules.mockResolvedValue(
+				makePolicy({ rules: [missingPackage, RULE, RULE_2], version: 2 }),
+			);
+			scopeRepository.findScopeById.mockResolvedValue(makeScope({ version: 2 }));
+
+			const result = await service.setEffectivePolicy(
+				KIND,
+				null,
+				{ rules: [missingPackage, RULE, RULE_2], defaultAction: 'allow' },
+				1,
+				'user-2',
+			);
+
+			expect(result.warnings).toEqual([
+				{ kind: 'notLoaded', ruleId: 'r-missing' },
+				{ kind: 'shadowed', ruleId: 'r2', shadowedByRuleId: 'r1' },
+			]);
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'node-type-policy-saved',
+				expect.objectContaining({
+					shadowWarningCount: 1,
+					notLoadedWarningCount: 1,
+				}),
+			);
 		});
 
 		it('throws NotFoundError when the document update unexpectedly finds no row', async () => {
@@ -1099,6 +1742,1352 @@ describe('TypeAvailabilityPolicyService', () => {
 
 			expect(result.defaultAction).toBe('deny');
 			expect(result.version).toBe(1);
+		});
+
+		it('moves the version once when neither the rules nor the default action change', async () => {
+			const scope = makeScope({ defaultAction: 'allow', version: 1 });
+			scopeRepository.findScopeByKindAndProject.mockResolvedValue(scope);
+			const existingPolicy = makePolicy({ rules: [RULE], version: 1 });
+			attachmentRepository.listAttachmentsForScope.mockResolvedValue([
+				{ policyId: existingPolicy.id, rules: [RULE], priority: 0, isFloor: false },
+			]);
+			policyRepository.findByIdAndKind.mockResolvedValue(existingPolicy);
+			policyRepository.updateRules.mockResolvedValue(existingPolicy);
+			scopeRepository.findScopeById.mockResolvedValue(
+				makeScope({ defaultAction: 'allow', version: 2 }),
+			);
+
+			await service.setEffectivePolicy(
+				KIND,
+				null,
+				{ rules: [RULE], defaultAction: 'allow' },
+				1,
+				'user-2',
+			);
+
+			expect(scopeRepository.updateDefaultAction).not.toHaveBeenCalled();
+			expect(scopeRepository.bumpVersion).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	describe('blockedByInstance warnings', () => {
+		const instanceScope = makeScope({ id: 'scope-instance', defaultAction: 'deny', version: 4 });
+		const projectScope = makeScope({
+			id: 'scope-project',
+			projectId: PROJECT_ID,
+			defaultAction: 'allow',
+			version: 1,
+		});
+		const allowSlack: PolicyRule = {
+			id: 'r-allow',
+			action: 'allow',
+			selector: { kind: 'name', value: 'n8n-nodes-base.slack' },
+		};
+		const allowSlackAgain: PolicyRule = { ...allowSlack, id: 'r-again' };
+		const allowMissingPackage: PolicyRule = {
+			id: 'r-missing',
+			action: 'allow',
+			selector: { kind: 'package', value: 'n8n-nodes-mcp' },
+		};
+		const fixtureRules = [allowSlack, allowSlackAgain, allowMissingPackage];
+		const fixtureWarnings = [
+			{ kind: 'blockedByInstance', ruleId: 'r-allow' },
+			{ kind: 'shadowed', ruleId: 'r-again', shadowedByRuleId: 'r-allow' },
+			{ kind: 'notLoaded', ruleId: 'r-missing' },
+		];
+
+		/** The instance denies by default; the project has `projectRules` stored, or no scope at all. */
+		function arrange(projectRules: readonly PolicyRule[] | null, instanceDefault = 'deny') {
+			const instance = makeScope({ ...instanceScope, defaultAction: instanceDefault as 'deny' });
+			scopeRepository.findScopeByKindAndProject.mockImplementation(async (_kind, projectId) =>
+				projectId === null ? instance : projectRules ? projectScope : null,
+			);
+			attachmentRepository.listAttachmentsForScope.mockImplementation(async (scopeId) =>
+				scopeId === projectScope.id && projectRules
+					? [{ policyId: 'policy-project', rules: projectRules, priority: 0, isFloor: false }]
+					: [],
+			);
+		}
+
+		it('warns about a project allow of a tool variant when the instance denies its base node', async () => {
+			nodeTypes.resolveBaseName.mockImplementation((name) => ({
+				baseName: name.replace(/Tool$/, ''),
+				isSyntheticTool: name.endsWith('Tool'),
+			}));
+			const allowGmailTool: PolicyRule = {
+				id: 'r-tool',
+				action: 'allow',
+				selector: { kind: 'name', value: 'n8n-nodes-base.gmailTool' },
+			};
+			const denyGmail: PolicyRule = {
+				id: 'r-deny-gmail',
+				action: 'deny',
+				selector: { kind: 'name', value: 'n8n-nodes-base.gmail' },
+			};
+			scopeRepository.findScopeByKindAndProject.mockImplementation(async (_kind, projectId) =>
+				projectId === null ? makeScope({ defaultAction: 'allow' }) : projectScope,
+			);
+			attachmentRepository.listAttachmentsForScope.mockImplementation(async (scopeId) => [
+				{
+					policyId: 'p',
+					rules: scopeId === projectScope.id ? [allowGmailTool] : [denyGmail],
+					priority: 0,
+					isFloor: false,
+				},
+			]);
+
+			const read = await service.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
+
+			expect(read.warnings).toContainEqual({ kind: 'blockedByInstance', ruleId: 'r-tool' });
+		});
+
+		it('does not warn about a project allow of a base node when the instance delegates its tool variant', async () => {
+			nodeTypes.resolveBaseName.mockImplementation((name) => ({
+				baseName: name.replace(/Tool$/, ''),
+				isSyntheticTool: name.endsWith('Tool'),
+			}));
+			const delegateSlackTool: PolicyRule = {
+				id: 'r-delegate-tool',
+				action: 'delegate',
+				selector: { kind: 'name', value: 'n8n-nodes-base.slackTool' },
+			};
+			const denySlack: PolicyRule = {
+				id: 'r-deny-slack',
+				action: 'deny',
+				selector: { kind: 'name', value: 'n8n-nodes-base.slack' },
+			};
+			scopeRepository.findScopeByKindAndProject.mockImplementation(async (_kind, projectId) =>
+				projectId === null ? makeScope({ defaultAction: 'allow' }) : projectScope,
+			);
+			attachmentRepository.listAttachmentsForScope.mockImplementation(async (scopeId) => [
+				{
+					policyId: 'p',
+					rules: scopeId === projectScope.id ? [allowSlack] : [delegateSlackTool, denySlack],
+					priority: 0,
+					isFloor: false,
+				},
+			]);
+
+			const read = await service.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
+
+			expect(read.warnings).toEqual([]);
+		});
+
+		describe('getEffectivePolicyWithWarnings', () => {
+			it('returns the same warnings as the project save', async () => {
+				arrange(null);
+				scopeRepository.createScopeIfAbsent.mockResolvedValue({
+					scope: projectScope,
+					created: true,
+				});
+				policyRepository.createPolicy.mockResolvedValue(
+					makePolicy({ rules: fixtureRules, version: 1 }),
+				);
+				scopeRepository.findScopeById.mockResolvedValue(projectScope);
+				const saved = await service.setEffectivePolicy(
+					KIND,
+					PROJECT_ID,
+					{ rules: fixtureRules, defaultAction: 'allow' },
+					0,
+					'user-1',
+				);
+
+				arrange(fixtureRules);
+				const read = await service.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
+
+				expect(saved.warnings).toEqual(fixtureWarnings);
+				expect(read.warnings).toEqual(fixtureWarnings);
+				expect(read.rules).toEqual(fixtureRules);
+			});
+
+			it('returns no warnings for a project with no stored policy', async () => {
+				arrange(null);
+
+				const read = await service.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
+
+				expect(read.warnings).toEqual([]);
+				expect(read.version).toBe(0);
+			});
+
+			it('reads the instance policy only for a project scope', async () => {
+				arrange(null);
+				scopeRepository.findScopeByKindAndProject.mockResolvedValue(
+					makeScope({ defaultAction: 'deny' }),
+				);
+				attachmentRepository.listAttachmentsForScope.mockResolvedValue([
+					{ policyId: 'p', rules: [allowSlack], priority: 0, isFloor: false },
+				]);
+
+				const read = await service.getEffectivePolicyWithWarnings(KIND, null);
+
+				expect(read.warnings).toEqual([]);
+				// Only the read of the instance scope itself, no second read for the lint.
+				expect(scopeRepository.findScopeByKindAndProject).toHaveBeenCalledTimes(1);
+			});
+
+			it('skips the instance read when the project has only deny rules', async () => {
+				arrange([RULE]);
+
+				const read = await service.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
+
+				expect(read.warnings).toEqual([]);
+				expect(scopeRepository.findScopeByKindAndProject).not.toHaveBeenCalledWith(
+					KIND,
+					null,
+					expect.anything(),
+				);
+			});
+
+			it('returns stored rules that fail validation, with warnings, and writes nothing', async () => {
+				const credentialOnly: PolicyRule = {
+					id: 'r-bad',
+					action: 'allow',
+					selector: { kind: 'package', value: 'n8n-creds-base' },
+				};
+				arrange([credentialOnly]);
+
+				const read = await service.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
+
+				expect(read.rules).toEqual([credentialOnly]);
+				expect(read.warnings).toEqual([{ kind: 'notLoaded', ruleId: 'r-bad' }]);
+				expect(transactionRunner.run).not.toHaveBeenCalled();
+				expect(policyRepository.updateRules).not.toHaveBeenCalled();
+			});
+
+			it('shows a change to the instance policy on the next read', async () => {
+				arrange(fixtureRules);
+				const before = await service.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
+
+				arrange(fixtureRules, 'allow');
+				const after = await service.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
+
+				expect(before.warnings).toContainEqual({ kind: 'blockedByInstance', ruleId: 'r-allow' });
+				expect(after.warnings).not.toContainEqual({ kind: 'blockedByInstance', ruleId: 'r-allow' });
+			});
+
+			it('lints the rules of every attached document in evaluation order', async () => {
+				arrange(null);
+				scopeRepository.findScopeByKindAndProject.mockImplementation(async (_kind, projectId) =>
+					projectId === null ? makeScope({ defaultAction: 'deny' }) : projectScope,
+				);
+				const denySlack: PolicyRule = { ...RULE, id: 'r-deny' };
+				attachmentRepository.listAttachmentsForScope.mockImplementation(async (scopeId) =>
+					scopeId === projectScope.id
+						? [
+								{ policyId: 'late', rules: [allowSlack], priority: 1, isFloor: false },
+								{ policyId: 'early', rules: [denySlack], priority: 0, isFloor: false },
+							]
+						: [],
+				);
+
+				const read = await service.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
+
+				expect(read.warnings).toEqual([
+					{ kind: 'shadowed', ruleId: 'r-allow', shadowedByRuleId: 'r-deny' },
+				]);
+			});
+		});
+
+		describe('setEffectivePolicy', () => {
+			beforeEach(() => {
+				attachmentRepository.listScopeIdsAttachedToPolicy.mockResolvedValue([projectScope.id]);
+			});
+
+			it('warns about a project allow that the instance denies', async () => {
+				arrange(null);
+				scopeRepository.createScopeIfAbsent.mockResolvedValue({
+					scope: projectScope,
+					created: true,
+				});
+				policyRepository.createPolicy.mockResolvedValue(
+					makePolicy({ rules: [allowSlack], version: 1 }),
+				);
+				scopeRepository.findScopeById.mockResolvedValue(projectScope);
+
+				const result = await service.setEffectivePolicy(
+					KIND,
+					PROJECT_ID,
+					{ rules: [allowSlack], defaultAction: 'allow' },
+					0,
+					'user-1',
+				);
+
+				expect(result.warnings).toEqual([{ kind: 'blockedByInstance', ruleId: 'r-allow' }]);
+			});
+
+			it('never warns at instance scope', async () => {
+				arrange(null);
+				scopeRepository.findScopeByKindAndProject.mockResolvedValue(null);
+				scopeRepository.createScopeIfAbsent.mockResolvedValue({
+					scope: makeScope({ defaultAction: 'deny', version: 1 }),
+					created: true,
+				});
+				policyRepository.createPolicy.mockResolvedValue(
+					makePolicy({ rules: [allowSlack], version: 1 }),
+				);
+				scopeRepository.findScopeById.mockResolvedValue(makeScope({ defaultAction: 'deny' }));
+
+				const result = await service.setEffectivePolicy(
+					KIND,
+					null,
+					{ rules: [allowSlack], defaultAction: 'deny' },
+					0,
+					'user-1',
+				);
+
+				expect(result.warnings).toEqual([]);
+			});
+
+			it('rejects malformed rules before it checks the project type', async () => {
+				projectRepository.findTypesByIds.mockResolvedValue([{ id: PROJECT_ID, type: 'personal' }]);
+				const credentialOnly: PolicyRule = {
+					id: 'r-bad',
+					action: 'allow',
+					selector: { kind: 'package', value: 'n8n-creds-base' },
+				};
+
+				await expect(
+					service.setEffectivePolicy(
+						KIND,
+						PROJECT_ID,
+						{ rules: [credentialOnly], defaultAction: 'allow' },
+						0,
+						'user-1',
+					),
+				).rejects.toThrow('Package rule names "n8n-creds-base"');
+			});
+		});
+
+		describe('setTypeAccess', () => {
+			it('returns the warning when the change leaves the rules as they are', async () => {
+				arrange([allowSlack]);
+
+				const result = await service.setTypeAccess(KIND, PROJECT_ID, [], 1, 'user-1');
+
+				expect(result.warnings).toEqual([{ kind: 'blockedByInstance', ruleId: 'r-allow' }]);
+				expect(transactionRunner.run).not.toHaveBeenCalled();
+			});
+
+			it('keeps the warning on an untouched blocked rule when the change edits the rules', async () => {
+				arrange([allowSlack]);
+				scopeRepository.createScopeIfAbsent.mockResolvedValue({
+					scope: projectScope,
+					created: false,
+				});
+				scopeRepository.findScopeById.mockResolvedValue(projectScope);
+				policyRepository.createPolicy.mockResolvedValue(makePolicy({ rules: [allowSlack] }));
+				attachmentRepository.listScopeIdsAttachedToPolicy.mockResolvedValue([projectScope.id]);
+
+				const result = await service.setTypeAccess(
+					KIND,
+					PROJECT_ID,
+					[{ type: 'n8n-nodes-base.github', access: 'allow' }],
+					1,
+					'user-1',
+				);
+
+				expect(result.warnings).toContainEqual({ kind: 'blockedByInstance', ruleId: 'r-allow' });
+			});
+		});
+
+		describe('policy document writes', () => {
+			it('never carry the warning, since a document has no project', async () => {
+				arrange(null);
+				policyRepository.createPolicy.mockResolvedValue(makePolicy({ rules: [allowSlack] }));
+
+				const result = await service.createPolicyDocument(KIND, [allowSlack], 'user-1');
+
+				expect(result.warnings).toEqual([]);
+				expect(scopeRepository.findScopeByKindAndProject).not.toHaveBeenCalled();
+			});
+		});
+	});
+
+	describe('createProjectPolicy', () => {
+		const emitted = (name: string) =>
+			eventService.emit.mock.calls
+				.filter(([event]) => event === name)
+				.map(([, payload]) => payload);
+
+		beforeEach(() => {
+			arrangeTeamProject();
+		});
+
+		it('creates an empty allow scope of both kinds in one transaction', async () => {
+			arrangeProjectScopes(BOTH_KINDS);
+
+			await service.createProjectPolicy(PROJECT_ID, 'user-1');
+
+			expect(transactionRunner.run).toHaveBeenCalledTimes(1);
+			expect(scopeRepository.createScopeIfAbsent.mock.calls).toEqual(
+				BOTH_KINDS.map((kind) => [
+					{ kind, projectId: PROJECT_ID, defaultAction: 'allow', updatedBy: 'user-1' },
+					ROOT,
+				]),
+			);
+			expect(policyRepository.createPolicy).not.toHaveBeenCalled();
+			expect(attachmentRepository.replaceAttachmentsForScope).not.toHaveBeenCalled();
+		});
+
+		it('emits an audit event and a saved event for each created kind', async () => {
+			arrangeProjectScopes(BOTH_KINDS);
+
+			await service.createProjectPolicy(PROJECT_ID, 'user-1');
+
+			const scope = (kind: string) => ({
+				updatedBy: 'user-1',
+				kind,
+				projectId: PROJECT_ID,
+				scopeId: `scope-${kind}`,
+				before: null,
+				after: { defaultAction: 'allow', version: 1 },
+			});
+			expect(emitted('node-type-policy-scope-updated')).toEqual(
+				BOTH_KINDS.map((kind) => ({ ...scope(kind), loginId: undefined })),
+			);
+			expect(emitted('node-type-policy-saved')).toEqual(
+				BOTH_KINDS.map((kind) => ({
+					...scope(kind),
+					rulesBefore: null,
+					rulesAfter: [],
+					shadowWarningCount: 0,
+					notLoadedWarningCount: 0,
+					origin: 'add-project-policy',
+				})),
+			);
+		});
+
+		it.each(BOTH_KINDS)('creates only the missing kind when %s is missing', async (missing) => {
+			arrangeProjectScopes([missing]);
+
+			await service.createProjectPolicy(PROJECT_ID, 'user-1');
+
+			for (const event of ['node-type-policy-scope-updated', 'node-type-policy-saved']) {
+				expect(emitted(event)).toEqual([expect.objectContaining({ kind: missing })]);
+			}
+		});
+
+		it('throws a conflict when the project has a policy of both kinds', async () => {
+			arrangeProjectScopes([]);
+
+			await expect(service.createProjectPolicy(PROJECT_ID, 'user-1')).rejects.toThrow(
+				ConflictError,
+			);
+
+			expect(snapshot.refreshAfterWrite).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalled();
+		});
+
+		it('throws not found for an unknown project', async () => {
+			projectRepository.findTypesByIds.mockResolvedValue([]);
+
+			await expect(service.createProjectPolicy(PROJECT_ID, 'user-1')).rejects.toThrow(
+				NotFoundError,
+			);
+
+			expect(transactionRunner.run).not.toHaveBeenCalled();
+		});
+
+		it('rejects a personal project', async () => {
+			projectRepository.findTypesByIds.mockResolvedValue([{ id: PROJECT_ID, type: 'personal' }]);
+
+			await expect(service.createProjectPolicy(PROJECT_ID, 'user-1')).rejects.toThrow(
+				BadRequestError,
+			);
+
+			expect(transactionRunner.run).not.toHaveBeenCalled();
+		});
+
+		it('refreshes nothing and emits nothing when the second write fails', async () => {
+			scopeRepository.createScopeIfAbsent
+				.mockResolvedValueOnce({ scope: projectScopeOf(NODE_TYPES_KIND), created: true })
+				.mockRejectedValueOnce(new Error('second write failed'));
+
+			await expect(service.createProjectPolicy(PROJECT_ID, 'user-1')).rejects.toThrow(
+				'second write failed',
+			);
+
+			expect(snapshot.refreshAfterWrite).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('login id on the audit events', () => {
+		type Case = {
+			write: string;
+			events: string[];
+			act: (ctx?: OperationContext) => Promise<unknown>;
+		};
+
+		const serviceAccountCtx: OperationContext = {
+			security: mock<SecurityContext>({ subIdentityId: 'login-1' }),
+		};
+
+		const arrangeFirstEffectiveWrite = () => {
+			scopeRepository.findScopeByKindAndProject.mockResolvedValue(null);
+			scopeRepository.createScopeIfAbsent.mockResolvedValue({
+				scope: makeScope({ version: 1 }),
+				created: true,
+			});
+			policyRepository.createPolicy.mockResolvedValue(makePolicy());
+			scopeRepository.findScopeById.mockResolvedValue(makeScope({ version: 1 }));
+		};
+
+		const arrangeExistingEffectiveWrite = () => {
+			const existingPolicy = makePolicy({ rules: [], version: 1 });
+			scopeRepository.findScopeByKindAndProject.mockResolvedValue(makeScope({ version: 1 }));
+			attachmentRepository.listAttachmentsForScope.mockResolvedValue([
+				{ policyId: existingPolicy.id, rules: [], priority: 0, isFloor: false },
+			]);
+			policyRepository.findByIdAndKind.mockResolvedValue(existingPolicy);
+			attachmentRepository.listScopeIdsAttachedToPolicy.mockResolvedValue(['scope-1']);
+			policyRepository.updateRules.mockResolvedValue(makePolicy({ rules: [RULE], version: 2 }));
+			scopeRepository.findScopeById.mockResolvedValue(makeScope({ version: 2 }));
+		};
+
+		const cases: Case[] = [
+			{
+				write: 'createPolicyDocument',
+				events: ['node-type-policy-document-created'],
+				act: async (ctx) => {
+					policyRepository.createPolicy.mockResolvedValue(makePolicy());
+					return await service.createPolicyDocument(KIND, [RULE], 'user-1', ctx);
+				},
+			},
+			{
+				write: 'updatePolicyDocument',
+				events: ['node-type-policy-document-updated'],
+				act: async (ctx) => {
+					policyRepository.findByIdAndKind.mockResolvedValue(makePolicy({ version: 1 }));
+					policyRepository.updateRules.mockResolvedValue(makePolicy({ version: 2 }));
+					attachmentRepository.listScopeIdsAttachedToPolicy.mockResolvedValue([]);
+					scopeRepository.lockScopesByIds.mockResolvedValue([]);
+					return await service.updatePolicyDocument(KIND, 'policy-1', [RULE], 1, 'user-1', ctx);
+				},
+			},
+			{
+				write: 'deletePolicyDocument',
+				events: ['node-type-policy-document-deleted'],
+				act: async (ctx) => {
+					policyRepository.findByIdAndKind.mockResolvedValue(makePolicy());
+					attachmentRepository.listScopeIdsAttachedToPolicy.mockResolvedValue([]);
+					return await service.deletePolicyDocument(KIND, 'policy-1', 'user-1', ctx);
+				},
+			},
+			{
+				write: 'deleteProjectPolicy',
+				events: ['node-type-policy-scope-deleted'],
+				act: async (ctx) => {
+					scopeRepository.findScopeByKindAndProject.mockImplementation(async (kind) =>
+						kind === NODE_TYPES_KIND ? makeScope({ projectId: 'project-1', version: 1 }) : null,
+					);
+					attachmentRepository.listAttachmentsForScopes.mockResolvedValue(
+						new Map([
+							['scope-1', [{ policyId: 'policy-1', rules: [], priority: 0, isFloor: false }]],
+						]),
+					);
+					return await service.deleteProjectPolicy(
+						'project-1',
+						{ [NODE_TYPES_KIND]: 1, [CREDENTIAL_TYPES_KIND]: 0 },
+						'user-1',
+						ctx,
+					);
+				},
+			},
+			{
+				write: 'replaceAttachments',
+				events: ['node-type-policy-attachments-updated'],
+				act: async (ctx) => {
+					scopeRepository.findScopeByIdAndKind.mockResolvedValue(makeScope({ version: 1 }));
+					scopeRepository.findScopeById.mockResolvedValue(makeScope({ version: 2 }));
+					attachmentRepository.listAttachmentsForScope.mockResolvedValue([]);
+					return await service.replaceAttachments(KIND, 'scope-1', [], 1, 'user-1', ctx);
+				},
+			},
+			{
+				write: 'setEffectivePolicy on first write',
+				events: ['node-type-policy-scope-updated', 'node-type-policy-document-created'],
+				act: async (ctx) => {
+					arrangeFirstEffectiveWrite();
+					return await service.setEffectivePolicy(
+						KIND,
+						null,
+						{ rules: [RULE], defaultAction: 'allow' },
+						0,
+						'user-1',
+						ctx,
+					);
+				},
+			},
+			{
+				write: 'createProjectPolicy',
+				events: ['node-type-policy-scope-updated'],
+				act: async (ctx) => {
+					arrangeTeamProject();
+					arrangeProjectScopes([NODE_TYPES_KIND]);
+					return await service.createProjectPolicy(PROJECT_ID, 'user-1', ctx);
+				},
+			},
+			{
+				write: 'setEffectivePolicy on an existing scope',
+				events: ['node-type-policy-scope-updated', 'node-type-policy-document-updated'],
+				act: async (ctx) => {
+					arrangeExistingEffectiveWrite();
+					return await service.setEffectivePolicy(
+						KIND,
+						null,
+						{ rules: [RULE], defaultAction: 'allow' },
+						1,
+						'user-1',
+						ctx,
+					);
+				},
+			},
+		];
+
+		const payloadsOf = (events: string[]) =>
+			events.map((event) => eventService.emit.mock.calls.find(([name]) => name === event)?.[1]);
+
+		it.each(cases)(
+			'$write passes the login id of the operation context to $events',
+			async ({ act, events }) => {
+				await act(serviceAccountCtx);
+
+				for (const payload of payloadsOf(events)) {
+					expect(payload).toMatchObject({ loginId: 'login-1' });
+				}
+			},
+		);
+
+		it.each(cases)(
+			'$write emits no login id without an operation context',
+			async ({ act, events }) => {
+				await act();
+
+				for (const payload of payloadsOf(events)) {
+					expect(payload).toBeDefined();
+					expect(payload).toMatchObject({ loginId: undefined });
+				}
+			},
+		);
+	});
+
+	describe('getInstanceAccess', () => {
+		const SLACK = 'n8n-nodes-base.slack';
+		const NOTION = 'n8n-nodes-base.notion';
+		const GMAIL = 'n8n-nodes-base.gmail';
+
+		function givenInstanceRules(
+			rules: PolicyRule[],
+			scope: Partial<TypeAvailabilityPolicyScope> = {},
+		) {
+			scopeRepository.findScopeByKindAndProject.mockResolvedValue(
+				makeScope({ projectId: null, ...scope }),
+			);
+			attachmentRepository.listAttachmentsForScope.mockResolvedValue([
+				{ policyId: 'p1', rules, priority: 0, isFloor: false },
+			]);
+		}
+
+		it('reports the instance verdict, the matched rule and the version for every type', async () => {
+			givenInstanceRules(
+				[
+					{ id: 'deny-slack', action: 'deny', selector: { kind: 'name', value: SLACK } },
+					{ id: 'delegate-notion', action: 'delegate', selector: { kind: 'name', value: NOTION } },
+				],
+				{ version: 7 },
+			);
+
+			const result = await service.getInstanceAccess(KIND, [SLACK, NOTION, GMAIL]);
+
+			expect(result).toEqual({
+				scopeId: 'scope-1',
+				version: 7,
+				defaultAction: 'allow',
+				types: [
+					{ name: SLACK, access: 'deny', matchedRuleId: 'deny-slack' },
+					{ name: NOTION, access: 'delegate', matchedRuleId: 'delegate-notion' },
+					{ name: GMAIL, access: 'allow', matchedRuleId: null },
+				],
+			});
+		});
+
+		it('evaluates a node type that is not installed by its name and its package', async () => {
+			const BROWSERLESS = 'n8n-nodes-browserless.browserless';
+			const TAVILY = 'n8n-nodes-tavily.tavily';
+			givenInstanceRules([
+				{ id: 'deny-browserless', action: 'deny', selector: { kind: 'name', value: BROWSERLESS } },
+				{
+					id: 'delegate-tavily',
+					action: 'delegate',
+					selector: { kind: 'package', value: 'n8n-nodes-tavily' },
+				},
+			]);
+
+			const result = await service.getInstanceAccess(KIND, [BROWSERLESS, TAVILY]);
+
+			expect(result.types).toEqual([
+				{ name: BROWSERLESS, access: 'deny', matchedRuleId: 'deny-browserless' },
+				{ name: TAVILY, access: 'delegate', matchedRuleId: 'delegate-tavily' },
+			]);
+		});
+
+		it('reports the default action with no rule when the scope is unconfigured', async () => {
+			scopeRepository.findScopeByKindAndProject.mockResolvedValue(null);
+
+			const result = await service.getInstanceAccess(KIND, [SLACK]);
+
+			expect(result).toEqual({
+				scopeId: null,
+				version: 0,
+				defaultAction: 'allow',
+				types: [{ name: SLACK, access: 'allow', matchedRuleId: null }],
+			});
+		});
+
+		it('reports a deny default action for a type that no rule names', async () => {
+			givenInstanceRules([], { defaultAction: 'deny' });
+
+			const result = await service.getInstanceAccess(KIND, [GMAIL]);
+
+			expect(result.types).toEqual([{ name: GMAIL, access: 'deny', matchedRuleId: null }]);
+		});
+
+		it('applies floor attachments before normal ones', async () => {
+			scopeRepository.findScopeByKindAndProject.mockResolvedValue(makeScope({ projectId: null }));
+			attachmentRepository.listAttachmentsForScope.mockResolvedValue([
+				{
+					policyId: 'normal',
+					rules: [{ id: 'allow-slack', action: 'allow', selector: { kind: 'name', value: SLACK } }],
+					priority: 0,
+					isFloor: false,
+				},
+				{
+					policyId: 'floor',
+					rules: [
+						{
+							id: 'deny-package',
+							action: 'deny',
+							selector: { kind: 'package', value: 'n8n-nodes-base' },
+						},
+					],
+					priority: 0,
+					isFloor: true,
+				},
+			]);
+
+			const result = await service.getInstanceAccess(KIND, [SLACK]);
+
+			expect(result.types).toEqual([
+				{ name: SLACK, access: 'deny', matchedRuleId: 'deny-package' },
+			]);
+		});
+
+		it('judges a generated tool variant by its base type', async () => {
+			const GMAIL_TOOL = 'n8n-nodes-base.gmailTool';
+			nodeTypes.resolveBaseName.mockImplementation((name) => ({
+				baseName: name === GMAIL_TOOL ? GMAIL : name,
+				isSyntheticTool: name === GMAIL_TOOL,
+			}));
+			givenInstanceRules([
+				{ id: 'deny-gmail', action: 'deny', selector: { kind: 'name', value: GMAIL } },
+			]);
+
+			const result = await service.getInstanceAccess(KIND, [GMAIL_TOOL]);
+
+			expect(result.types).toEqual([
+				{ name: GMAIL_TOOL, access: 'deny', matchedRuleId: 'deny-gmail' },
+			]);
+		});
+
+		it('reads the database, not the snapshot', async () => {
+			givenInstanceRules([]);
+
+			await service.getInstanceAccess(KIND, [SLACK]);
+
+			expect(snapshot.read).not.toHaveBeenCalled();
+			expect(scopeRepository.findScopeByKindAndProject).toHaveBeenCalledWith(KIND, null, ROOT);
+		});
+
+		describe('credential types', () => {
+			beforeEach(() => {
+				Object.defineProperty(loadNodesAndCredentials, 'knownCredentials', {
+					configurable: true,
+					value: {
+						oAuth2Api: { className: '', sourcePath: '' },
+						googleOAuth2Api: { className: '', sourcePath: '', extends: ['oAuth2Api'] },
+						googleSheetsOAuth2Api: {
+							className: '',
+							sourcePath: '',
+							extends: ['googleOAuth2Api'],
+						},
+						slackApi: { className: '', sourcePath: '' },
+					},
+				});
+			});
+
+			afterEach(() => {
+				delete (loadNodesAndCredentials as { knownCredentials?: unknown }).knownCredentials;
+			});
+
+			it('gives every type that extends a parent, at any depth, the access of the extends rule', async () => {
+				givenInstanceRules(
+					[
+						{
+							id: 'deny-oauth2',
+							action: 'deny',
+							selector: { kind: 'extends', value: 'oAuth2Api' },
+						},
+					],
+					{ kind: CREDENTIAL_TYPES_KIND },
+				);
+
+				const result = await service.getInstanceAccess(CREDENTIAL_TYPES_KIND, [
+					'oAuth2Api',
+					'googleOAuth2Api',
+					'googleSheetsOAuth2Api',
+					'slackApi',
+				]);
+
+				expect(result.types).toEqual([
+					{ name: 'oAuth2Api', access: 'deny', matchedRuleId: 'deny-oauth2' },
+					{ name: 'googleOAuth2Api', access: 'deny', matchedRuleId: 'deny-oauth2' },
+					{ name: 'googleSheetsOAuth2Api', access: 'deny', matchedRuleId: 'deny-oauth2' },
+					{ name: 'slackApi', access: 'allow', matchedRuleId: null },
+				]);
+			});
+
+			it('lets an earlier name rule decide a type that an extends rule also covers', async () => {
+				givenInstanceRules(
+					[
+						{
+							id: 'allow-sheets',
+							action: 'allow',
+							selector: { kind: 'name', value: 'googleSheetsOAuth2Api' },
+						},
+						{
+							id: 'deny-oauth2',
+							action: 'deny',
+							selector: { kind: 'extends', value: 'oAuth2Api' },
+						},
+					],
+					{ kind: CREDENTIAL_TYPES_KIND },
+				);
+
+				const result = await service.getInstanceAccess(CREDENTIAL_TYPES_KIND, [
+					'googleSheetsOAuth2Api',
+					'googleOAuth2Api',
+				]);
+
+				expect(result.types).toEqual([
+					{ name: 'googleSheetsOAuth2Api', access: 'allow', matchedRuleId: 'allow-sheets' },
+					{ name: 'googleOAuth2Api', access: 'deny', matchedRuleId: 'deny-oauth2' },
+				]);
+			});
+		});
+	});
+
+	describe('getProjectAccess', () => {
+		const PROJECT_ID = 'project-1';
+		const SLACK = 'n8n-nodes-base.slack';
+		const NOTION = 'n8n-nodes-base.notion';
+		const GMAIL = 'n8n-nodes-base.gmail';
+		const GMAIL_TOOL = 'n8n-nodes-base.gmailTool';
+
+		type ScopeSetup = {
+			rules: PolicyRule[];
+			defaultAction?: TypeAvailabilityPolicyScope['defaultAction'];
+			version?: number;
+		};
+
+		/** `project: null` leaves the project without a scope row. */
+		function givenScopes(instance: ScopeSetup, project: ScopeSetup | null) {
+			scopeRepository.findScopeByKindAndProject.mockImplementation(async (_kind, projectId) => {
+				const setup = projectId === null ? instance : project;
+				if (!setup) return null;
+				return makeScope({
+					id: projectId === null ? 'instance-scope' : 'project-scope',
+					projectId,
+					defaultAction: setup.defaultAction ?? 'allow',
+					version: setup.version ?? 1,
+				});
+			});
+			attachmentRepository.listAttachmentsForScope.mockImplementation(async (scopeId) => [
+				{
+					policyId: `${scopeId}-policy`,
+					rules: scopeId === 'instance-scope' ? instance.rules : (project?.rules ?? []),
+					priority: 0,
+					isFloor: false,
+				},
+			]);
+		}
+
+		const delegateNotion: PolicyRule = {
+			id: 'delegate-notion',
+			action: 'delegate',
+			selector: { kind: 'name', value: NOTION },
+		};
+
+		it('reports a delegated type that the project opts in to as allowed by the project', async () => {
+			givenScopes(
+				{ rules: [delegateNotion] },
+				{
+					rules: [
+						{ id: 'allow-notion', action: 'allow', selector: { kind: 'name', value: NOTION } },
+					],
+				},
+			);
+
+			const result = await service.getProjectAccess(KIND, PROJECT_ID, [NOTION]);
+
+			expect(result.types).toEqual([
+				{
+					name: NOTION,
+					access: 'allow',
+					scope: 'project',
+					matchedRuleId: 'allow-notion',
+					optInAvailable: false,
+					blockedAllow: false,
+				},
+			]);
+		});
+
+		it('reports a type that the instance restricts as restricted by the instance, with the project allow blocked', async () => {
+			givenScopes(
+				{ rules: [{ id: 'deny-slack', action: 'deny', selector: { kind: 'name', value: SLACK } }] },
+				{
+					rules: [{ id: 'allow-slack', action: 'allow', selector: { kind: 'name', value: SLACK } }],
+				},
+			);
+
+			const result = await service.getProjectAccess(KIND, PROJECT_ID, [SLACK]);
+
+			expect(result.types).toEqual([
+				{
+					name: SLACK,
+					access: 'deny',
+					scope: 'instance',
+					matchedRuleId: 'deny-slack',
+					optInAvailable: false,
+					blockedAllow: true,
+				},
+			]);
+		});
+
+		it('flags a blocked project allow for each type that a package rule matches and the instance restricts', async () => {
+			givenScopes(
+				{ rules: [{ id: 'deny-slack', action: 'deny', selector: { kind: 'name', value: SLACK } }] },
+				{
+					rules: [
+						{
+							id: 'allow-base',
+							action: 'allow',
+							selector: { kind: 'package', value: 'n8n-nodes-base' },
+						},
+					],
+				},
+			);
+
+			const result = await service.getProjectAccess(KIND, PROJECT_ID, [GMAIL, SLACK]);
+
+			expect(result.types).toEqual([
+				expect.objectContaining({ name: GMAIL, access: 'allow', blockedAllow: false }),
+				expect.objectContaining({ name: SLACK, access: 'deny', blockedAllow: true }),
+			]);
+		});
+
+		it('reports a delegated type without an opt-in as restricted by the instance, with opt-in available', async () => {
+			givenScopes({ rules: [delegateNotion] }, null);
+
+			const result = await service.getProjectAccess(KIND, PROJECT_ID, [NOTION]);
+
+			expect(result.types).toEqual([
+				{
+					name: NOTION,
+					access: 'deny',
+					scope: 'instance',
+					matchedRuleId: 'delegate-notion',
+					optInAvailable: true,
+					blockedAllow: false,
+				},
+			]);
+		});
+
+		it('reports a delegated type under a project deny default as restricted by the project, with opt-in available', async () => {
+			givenScopes({ rules: [delegateNotion] }, { rules: [], defaultAction: 'deny' });
+
+			const result = await service.getProjectAccess(KIND, PROJECT_ID, [NOTION]);
+
+			expect(result.types).toEqual([
+				{
+					name: NOTION,
+					access: 'deny',
+					scope: 'project',
+					matchedRuleId: null,
+					optInAvailable: true,
+					blockedAllow: false,
+				},
+			]);
+		});
+
+		it('reports a type that only the project restricts as restricted by the project', async () => {
+			givenScopes(
+				{ rules: [] },
+				{ rules: [{ id: 'deny-gmail', action: 'deny', selector: { kind: 'name', value: GMAIL } }] },
+			);
+
+			const result = await service.getProjectAccess(KIND, PROJECT_ID, [GMAIL, SLACK]);
+
+			expect(result.types).toEqual([
+				{
+					name: GMAIL,
+					access: 'deny',
+					scope: 'project',
+					matchedRuleId: 'deny-gmail',
+					optInAvailable: false,
+					blockedAllow: false,
+				},
+				{
+					name: SLACK,
+					access: 'allow',
+					scope: 'instance',
+					matchedRuleId: null,
+					optInAvailable: false,
+					blockedAllow: false,
+				},
+			]);
+		});
+
+		it('reports the version of each scope it read', async () => {
+			givenScopes({ rules: [], version: 7 }, { rules: [], version: 3 });
+
+			const result = await service.getProjectAccess(KIND, PROJECT_ID, [SLACK]);
+
+			expect(result).toMatchObject({ instanceVersion: 7, projectVersion: 3 });
+		});
+
+		it('reports version 0 for a project without a policy', async () => {
+			givenScopes({ rules: [], version: 7 }, null);
+
+			const result = await service.getProjectAccess(KIND, PROJECT_ID, [SLACK]);
+
+			expect(result).toMatchObject({ instanceVersion: 7, projectVersion: 0 });
+		});
+
+		it('throws ProjectNotFoundError for an unknown project, before reading a scope', async () => {
+			projectRepository.findTypesByIds.mockResolvedValue([]);
+
+			await expect(service.getProjectAccess(KIND, PROJECT_ID, [SLACK])).rejects.toThrow(
+				ProjectNotFoundError,
+			);
+			expect(scopeRepository.findScopeByKindAndProject).not.toHaveBeenCalled();
+		});
+
+		it('reports the instance rows for a personal project', async () => {
+			projectRepository.findTypesByIds.mockResolvedValue([{ id: PROJECT_ID, type: 'personal' }]);
+			givenScopes(
+				{
+					rules: [{ id: 'deny-slack', action: 'deny', selector: { kind: 'name', value: SLACK } }],
+					version: 7,
+				},
+				null,
+			);
+
+			const result = await service.getProjectAccess(KIND, PROJECT_ID, [SLACK]);
+
+			expect(result).toMatchObject({ instanceVersion: 7, projectVersion: 0 });
+			expect(result.types).toEqual([
+				expect.objectContaining({ name: SLACK, access: 'deny', scope: 'instance' }),
+			]);
+		});
+
+		it('reads the database, not the snapshot', async () => {
+			givenScopes({ rules: [] }, { rules: [] });
+
+			await service.getProjectAccess(KIND, PROJECT_ID, [SLACK]);
+
+			expect(snapshot.read).not.toHaveBeenCalled();
+			expect(scopeRepository.findScopeByKindAndProject).toHaveBeenCalledWith(KIND, null, ROOT);
+			expect(scopeRepository.findScopeByKindAndProject).toHaveBeenCalledWith(
+				KIND,
+				PROJECT_ID,
+				ROOT,
+			);
+		});
+
+		it('lists each scope against its own rules, and keeps a row that either scope lists', async () => {
+			const denyGmailTool: PolicyRule = {
+				id: 'deny-gmail-tool',
+				action: 'deny',
+				selector: { kind: 'name', value: GMAIL_TOOL },
+			};
+			givenScopes({ rules: [delegateNotion] }, { rules: [denyGmailTool] });
+			const listTypesCalls: Array<[unknown[], readonly PolicyRule[]]> = [];
+			// Lists a tool variant only when a rule decides it, as `listedNodeTypes` does.
+			const listTypes: ListTypes = (types, rules) => {
+				listTypesCalls.push([[...types], rules]);
+				return types.filter((type) => type.name !== GMAIL_TOOL || type.matchedRuleId !== null);
+			};
+
+			const result = await service.getProjectAccess(
+				KIND,
+				PROJECT_ID,
+				[NOTION, GMAIL, GMAIL_TOOL],
+				listTypes,
+			);
+
+			expect(listTypesCalls).toEqual([
+				[
+					[
+						expect.objectContaining({ name: NOTION, matchedRuleId: 'delegate-notion' }),
+						expect.objectContaining({ name: GMAIL, matchedRuleId: null }),
+						expect.objectContaining({ name: GMAIL_TOOL, matchedRuleId: null }),
+					],
+					[delegateNotion],
+				],
+				[
+					[
+						expect.objectContaining({ name: NOTION, matchedRuleId: null }),
+						expect.objectContaining({ name: GMAIL, matchedRuleId: null }),
+						expect.objectContaining({ name: GMAIL_TOOL, matchedRuleId: 'deny-gmail-tool' }),
+					],
+					[denyGmailTool],
+				],
+			]);
+			expect(result.types).toEqual([
+				expect.objectContaining({ name: NOTION, scope: 'instance' }),
+				expect.objectContaining({ name: GMAIL, scope: 'instance' }),
+				{
+					name: GMAIL_TOOL,
+					access: 'deny',
+					scope: 'project',
+					matchedRuleId: 'deny-gmail-tool',
+					optInAvailable: false,
+					blockedAllow: false,
+				},
+			]);
+		});
+
+		it('adds no row when neither scope lists the type', async () => {
+			givenScopes({ rules: [] }, { rules: [] });
+			const listTypes: ListTypes = (types) => types.filter((type) => type.name !== GMAIL_TOOL);
+
+			const result = await service.getProjectAccess(
+				KIND,
+				PROJECT_ID,
+				[GMAIL, GMAIL_TOOL],
+				listTypes,
+			);
+
+			expect(result.types.map((type) => type.name)).toEqual([GMAIL]);
+		});
+	});
+
+	describe('access writes', () => {
+		const SLACK = 'n8n-nodes-base.slack';
+		const NOTION = 'n8n-nodes-base.notion';
+		const GMAIL = 'n8n-nodes-base.gmail';
+
+		type ScopeSetup = {
+			id: string;
+			rules: PolicyRule[];
+			defaultAction?: TypeAvailabilityPolicyScope['defaultAction'];
+			version: number;
+		};
+
+		/**
+		 * One document on each scope. The write of `written` ends at `version + 1`, and a read after
+		 * the write returns `laterVersion`, as when another admin saves right after.
+		 */
+		function givenScopes(
+			instance: ScopeSetup,
+			project: ScopeSetup | null,
+			written: 'instance' | 'project',
+			laterVersion = 99,
+		) {
+			const setupOf = (projectId: string | null) => (projectId === null ? instance : project);
+			let writtenReads = 0;
+			scopeRepository.findScopeByKindAndProject.mockImplementation(async (_kind, projectId) => {
+				const setup = setupOf(projectId);
+				if (!setup) return null;
+				const isWritten = (projectId === null) === (written === 'instance');
+				// The read before the write and the locked read in the write see the stored version.
+				const version = isWritten && ++writtenReads > 2 ? laterVersion : setup.version;
+				return makeScope({
+					id: setup.id,
+					projectId,
+					defaultAction: setup.defaultAction ?? 'allow',
+					version,
+				});
+			});
+			attachmentRepository.listAttachmentsForScope.mockImplementation(async (scopeId) => {
+				const setup = scopeId === instance.id ? instance : project;
+				return setup
+					? [{ policyId: `${setup.id}-policy`, rules: setup.rules, priority: 0, isFloor: false }]
+					: [];
+			});
+			const writtenSetup = written === 'instance' ? instance : project!;
+			attachmentRepository.listScopeIdsAttachedToPolicy.mockResolvedValue([writtenSetup.id]);
+			policyRepository.findByIdAndKind.mockResolvedValue(
+				makePolicy({ id: `${writtenSetup.id}-policy`, rules: writtenSetup.rules }),
+			);
+			policyRepository.updateRules.mockImplementation(async (id, rules) =>
+				makePolicy({ id, rules: [...rules], version: 2 }),
+			);
+			scopeRepository.findScopeById.mockResolvedValue(
+				makeScope({
+					id: writtenSetup.id,
+					projectId: written === 'instance' ? null : PROJECT_ID,
+					defaultAction: writtenSetup.defaultAction ?? 'allow',
+					version: writtenSetup.version + 1,
+				}),
+			);
+		}
+
+		describe('setInstanceTypeAccess', () => {
+			it('returns the access of the version that the write left, not of a later read', async () => {
+				givenScopes({ id: 'instance-scope', rules: [], version: 4 }, null, 'instance');
+
+				const result = await service.setInstanceTypeAccess(
+					KIND,
+					[{ type: SLACK, access: 'deny' }],
+					4,
+					'user-1',
+					[SLACK, GMAIL],
+				);
+
+				const [rule] = result.rules;
+				expect(result.version).toBe(5);
+				expect(result.access).toEqual({
+					scopeId: 'instance-scope',
+					version: 5,
+					defaultAction: 'allow',
+					types: [
+						{ name: SLACK, access: 'deny', matchedRuleId: rule.id },
+						{ name: GMAIL, access: 'allow', matchedRuleId: null },
+					],
+				});
+			});
+
+			it('returns the access of the read version when the change leaves the rules as they are', async () => {
+				givenScopes({ id: 'instance-scope', rules: [RULE], version: 4 }, null, 'instance');
+
+				const result = await service.setInstanceTypeAccess(KIND, [], 4, 'user-1', [SLACK]);
+
+				expect(transactionRunner.run).not.toHaveBeenCalled();
+				expect(result.access).toEqual({
+					scopeId: 'instance-scope',
+					version: 4,
+					defaultAction: 'allow',
+					types: [{ name: SLACK, access: 'deny', matchedRuleId: RULE.id }],
+				});
+			});
+
+			it('lists the types with the rules that the write left', async () => {
+				givenScopes({ id: 'instance-scope', rules: [], version: 4 }, null, 'instance');
+				const listTypes: ListTypes = (types, rules) =>
+					types.filter((type) => rules.some((rule) => rule.id === type.matchedRuleId));
+
+				const result = await service.setInstanceTypeAccess(
+					KIND,
+					[{ type: SLACK, access: 'deny' }],
+					4,
+					'user-1',
+					[SLACK, GMAIL],
+					listTypes,
+				);
+
+				expect(result.access.types.map(({ name }) => name)).toEqual([SLACK]);
+			});
+
+			it('fails with a conflict and returns no access when the version is old', async () => {
+				givenScopes({ id: 'instance-scope', rules: [], version: 4 }, null, 'instance');
+
+				await expect(
+					service.setInstanceTypeAccess(KIND, [{ type: SLACK, access: 'deny' }], 3, 'user-1', [
+						SLACK,
+					]),
+				).rejects.toThrow(ConflictError);
+			});
+		});
+
+		describe('setProjectTypeAccess', () => {
+			const delegateNotion: PolicyRule = {
+				id: 'delegate-notion',
+				action: 'delegate',
+				selector: { kind: 'name', value: NOTION },
+			};
+
+			it('composes the written project policy with the instance policy', async () => {
+				givenScopes(
+					{ id: 'instance-scope', rules: [delegateNotion], version: 3 },
+					{ id: 'project-scope', rules: [], version: 1 },
+					'project',
+				);
+
+				const result = await service.setProjectTypeAccess(
+					KIND,
+					PROJECT_ID,
+					[{ type: NOTION, access: 'allow' }],
+					1,
+					'user-1',
+					[NOTION, GMAIL],
+				);
+
+				const [rule] = result.rules;
+				expect(result.version).toBe(2);
+				expect(result.access).toEqual({
+					instanceVersion: 3,
+					projectVersion: 2,
+					types: [
+						{
+							name: NOTION,
+							access: 'allow',
+							scope: 'project',
+							matchedRuleId: rule.id,
+							optInAvailable: false,
+							blockedAllow: false,
+						},
+						{
+							name: GMAIL,
+							access: 'allow',
+							scope: 'instance',
+							matchedRuleId: null,
+							optInAvailable: false,
+							blockedAllow: false,
+						},
+					],
+				});
+			});
+
+			it('reads nothing of the instance policy after the write', async () => {
+				givenScopes(
+					{ id: 'instance-scope', rules: [], version: 3 },
+					{ id: 'project-scope', rules: [], version: 1 },
+					'project',
+				);
+				const readScope = scopeRepository.findScopeByKindAndProject.getMockImplementation()!;
+				scopeRepository.findScopeByKindAndProject.mockImplementation(
+					async (kind, projectId, ...rest) => {
+						if (projectId === null && transactionRunner.run.mock.calls.length > 0) {
+							throw new Error('read after the write');
+						}
+						return await readScope(kind, projectId, ...rest);
+					},
+				);
+
+				const result = await service.setProjectTypeAccess(
+					KIND,
+					PROJECT_ID,
+					[{ type: SLACK, access: 'deny' }],
+					1,
+					'user-1',
+					[SLACK],
+				);
+
+				expect(transactionRunner.run).toHaveBeenCalled();
+				expect(result.access).toMatchObject({ instanceVersion: 3, projectVersion: 2 });
+			});
 		});
 	});
 
@@ -1463,452 +3452,324 @@ describe('TypeAvailabilityPolicyService', () => {
 			});
 		});
 	});
-	/**
-	 * Behaviour the integration suite cannot reach: what a cache failure does, and what the
-	 * TTL is set to. `node-type-policy.store-reads.test.ts` covers hit/miss counts and the
-	 * invalidation of each write path against a real store.
-	 */
-	describe('the evaluation read cache', () => {
-		const INSTANCE_KEY = 'type-availability-policy:scope:node-types:instance';
-		const TYPE = 'n8n-nodes-base.slack';
-		const TEN_MINUTES = 600_000;
 
-		it('caches an unconfigured scope as its allow-all object, not as an absent value', async () => {
-			cacheService.get.mockResolvedValue(undefined);
-			scopeRepository.findScopeByKindAndProject.mockResolvedValue(null);
-
-			await service.evaluateComposedTypesFor(KIND, null, [TYPE]);
-
-			expect(cacheService.set).toHaveBeenCalledWith(
-				INSTANCE_KEY,
-				expect.objectContaining({ scopeId: null, defaultAction: 'allow', version: 0 }),
-				TEN_MINUTES,
-			);
-		});
-
-		it('answers from the cache without reading the store', async () => {
-			cacheService.get.mockResolvedValue({
-				scopeId: 'scope-1',
-				kind: KIND,
-				projectId: null,
-				defaultAction: 'deny',
-				version: 3,
-				rules: [],
-				attachments: [],
-			});
-
-			const result = await service.evaluateComposedTypesFor(KIND, null, [TYPE]);
-
-			expect(scopeRepository.findScopeByKindAndProject).not.toHaveBeenCalled();
-			expect(result.verdicts[0].action).toBe('deny');
-			expect(result.versions).toEqual([{ scope: 'instance', version: 3 }]);
-		});
-
-		it('falls back to the store when the cache read throws', async () => {
-			cacheService.get.mockRejectedValue(new Error('redis is down'));
-			scopeRepository.findScopeByKindAndProject.mockResolvedValue(
-				makeScope({ defaultAction: 'deny', version: 7 }),
-			);
-			attachmentRepository.listAttachmentsForScope.mockResolvedValue([]);
-
-			const result = await service.evaluateComposedTypesFor(KIND, null, [TYPE]);
-
-			expect(result.verdicts[0].action).toBe('deny');
-			expect(result.versions).toEqual([{ scope: 'instance', version: 7 }]);
-		});
-
-		it('still answers when the cache write throws', async () => {
-			cacheService.get.mockResolvedValue(undefined);
-			cacheService.set.mockRejectedValue(new Error('redis is down'));
-			scopeRepository.findScopeByKindAndProject.mockResolvedValue(
-				makeScope({ defaultAction: 'deny', version: 7 }),
-			);
-			attachmentRepository.listAttachmentsForScope.mockResolvedValue([]);
-
-			const result = await service.evaluateComposedTypesFor(KIND, null, [TYPE]);
-
-			expect(result.verdicts[0].action).toBe('deny');
-		});
-
-		it('leaves the cache alone when setDefaultAction changes nothing', async () => {
-			const unchanged = makeScope({ defaultAction: 'deny', version: 4 });
-			scopeRepository.findScopeByKindAndProject.mockResolvedValue(unchanged);
-			scopeRepository.updateDefaultAction.mockResolvedValue(unchanged);
-
-			await service.setDefaultAction(KIND, null, 'deny', 4, 'user-1');
-
-			expect(cacheService.deleteMany).not.toHaveBeenCalled();
-		});
-
-		it('reads the store when the cache read hangs past its timeout', async () => {
-			// Never settles, the way ioredis leaves a command queued while it is disconnected.
-			cacheService.get.mockReturnValue(new Promise(() => {}));
-			scopeRepository.findScopeByKindAndProject.mockResolvedValue(
-				makeScope({ defaultAction: 'deny', version: 7 }),
-			);
-			attachmentRepository.listAttachmentsForScope.mockResolvedValue([]);
-
-			const result = await service.evaluateComposedTypesFor(KIND, null, [TYPE]);
-
-			expect(result.verdicts[0].action).toBe('deny');
-			expect(scopeRepository.findScopeByKindAndProject).toHaveBeenCalled();
-		});
-
-		it('still answers when the cache write hangs past its timeout', async () => {
-			cacheService.get.mockResolvedValue(undefined);
-			cacheService.set.mockReturnValue(new Promise(() => {}));
-			scopeRepository.findScopeByKindAndProject.mockResolvedValue(
-				makeScope({ defaultAction: 'deny', version: 7 }),
-			);
-			attachmentRepository.listAttachmentsForScope.mockResolvedValue([]);
-
-			const result = await service.evaluateComposedTypesFor(KIND, null, [TYPE]);
-
-			expect(result.verdicts[0].action).toBe('deny');
-		});
-
-		it('still answers when the invalidation hangs past its timeout', async () => {
-			const before = makeScope({ defaultAction: 'allow', version: 4 });
-			scopeRepository.findScopeByKindAndProject.mockResolvedValue(before);
-			scopeRepository.updateDefaultAction.mockResolvedValue(
-				makeScope({ defaultAction: 'deny', version: 5 }),
-			);
-			// Never settles, the way ioredis leaves a command queued while it is disconnected.
-			// The write has already committed, so the response must not wait on it.
-			cacheService.deleteMany.mockReturnValue(new Promise(() => {}));
-
-			const result = await service.setDefaultAction(KIND, null, 'deny', 4, 'user-1');
-
-			expect(result.defaultAction).toBe('deny');
-			expect(cacheService.deleteMany).toHaveBeenCalledWith([INSTANCE_KEY]);
-			expect(eventService.emit).toHaveBeenCalledWith(
-				'node-type-policy-scope-updated',
-				expect.anything(),
-			);
-		});
-
-		it('does not invalidate when a policy document edit bumps no scope', async () => {
-			const policy = makePolicy({ version: 1 });
-			attachmentRepository.listScopeIdsAttachedToPolicy.mockResolvedValue([]);
-			scopeRepository.lockScopesByIds.mockResolvedValue([]);
-			policyRepository.findByIdAndKind.mockResolvedValue(policy);
-			policyRepository.updateRules.mockResolvedValue(policy);
-
-			await service.updatePolicyDocument(KIND, 'policy-1', [RULE], 1, 'user-1');
-
-			expect(scopeRepository.findScopeKeysByIds).not.toHaveBeenCalled();
-			expect(cacheService.deleteMany).not.toHaveBeenCalled();
-		});
-
-		it('drops the invalidated keys a second time, after the fill window', async () => {
-			vi.useFakeTimers();
-			try {
-				scopeRepository.findScopeByKindAndProject.mockResolvedValue(
-					makeScope({ defaultAction: 'allow', version: 4 }),
-				);
-				scopeRepository.updateDefaultAction.mockResolvedValue(
-					makeScope({ defaultAction: 'deny', version: 5 }),
-				);
-
-				await service.setDefaultAction(KIND, null, 'deny', 4, 'user-1');
-				expect(cacheService.deleteMany).toHaveBeenCalledTimes(1);
-
-				await vi.advanceTimersByTimeAsync(1_000);
-
-				expect(cacheService.deleteMany).toHaveBeenCalledTimes(2);
-				expect(cacheService.deleteMany).toHaveBeenLastCalledWith([INSTANCE_KEY]);
-			} finally {
-				vi.useRealTimers();
-			}
-		});
-
-		it('cancels a pending repeat delete when the local state is reset', async () => {
-			vi.useFakeTimers();
-			try {
-				scopeRepository.findScopeByKindAndProject.mockResolvedValue(
-					makeScope({ defaultAction: 'allow', version: 4 }),
-				);
-				scopeRepository.updateDefaultAction.mockResolvedValue(
-					makeScope({ defaultAction: 'deny', version: 5 }),
-				);
-
-				await service.setDefaultAction(KIND, null, 'deny', 4, 'user-1');
-				service.resetLocalCaches();
-				await vi.advanceTimersByTimeAsync(1_000);
-
-				expect(cacheService.deleteMany).toHaveBeenCalledTimes(1);
-			} finally {
-				vi.useRealTimers();
-			}
-		});
-	});
-
-	/**
-	 * A decision runs for each execution, each sub-execution and each credential decryption, so
-	 * a burst of them arrives together on a cold entry. These pin that the burst costs one read.
-	 */
-	describe('coalescing concurrent reads', () => {
-		const INSTANCE_KEY = 'type-availability-policy:scope:node-types:instance';
+	describe('reading the snapshot', () => {
+		const PROJECT_ID = 'project-1';
 		const TYPE = 'n8n-nodes-base.slack';
 
-		/** A store read that finishes only once the test opens it. */
-		function gate() {
-			let open!: () => void;
-			const gated = new Promise<void>((resolve) => {
-				open = resolve;
-			});
+		// The composer evaluates `attachments`, so the rules are mirrored into one attachment.
+		function loadedPolicy(overrides: Partial<EffectivePolicy>): EffectivePolicy {
+			const rules = overrides.rules ?? [];
+			const attachments =
+				rules.length === 0 ? [] : [{ policyId: 'p1', rules, priority: 0, isFloor: false }];
 
-			return { open, gated };
+			return { ...unconfiguredScope(KIND, null), attachments, ...overrides };
 		}
 
-		const decide = async (projectId: string | null = null) =>
-			await service.evaluateComposedTypesFor(KIND, projectId, [TYPE]);
+		function givenSnapshotScopes(instance: EffectivePolicy, project: EffectivePolicy) {
+			snapshot.read.mockImplementation((_kind, projectId) =>
+				projectId === null ? instance : project,
+			);
+		}
 
-		beforeEach(() => {
-			attachmentRepository.listAttachmentsForScope.mockResolvedValue([]);
-		});
-
-		it('reads the store once for many decisions that miss the same scope', async () => {
-			const { open, gated } = gate();
-			scopeRepository.findScopeByKindAndProject.mockImplementation(async () => {
-				await gated;
-				return makeScope({ defaultAction: 'deny', version: 7 });
-			});
-
-			const decisions = Array.from({ length: 50 }, async () => await decide());
-			open();
-			const results = await Promise.all(decisions);
-
-			expect(scopeRepository.findScopeByKindAndProject).toHaveBeenCalledTimes(1);
-			expect(cacheService.get).toHaveBeenCalledTimes(1);
-			expect(cacheService.set).toHaveBeenCalledTimes(1);
-			expect(results.every((result) => result.verdicts[0].action === 'deny')).toBe(true);
-		});
-
-		it('coalesces each scope on its own, so one project decision reads two', async () => {
-			const { open, gated } = gate();
-			scopeRepository.findScopeByKindAndProject.mockImplementation(async (_kind, projectId) => {
-				await gated;
-				return makeScope({ projectId, defaultAction: 'allow', version: 7 });
-			});
-
-			const decisions = Array.from({ length: 50 }, async () => await decide('project-1'));
-			open();
-			await Promise.all(decisions);
-
-			expect(scopeRepository.findScopeByKindAndProject).toHaveBeenCalledTimes(2);
-			expect(cacheService.set).toHaveBeenCalledTimes(2);
-		});
-
-		it('does not keep a failed read, so the next decision retries', async () => {
-			scopeRepository.findScopeByKindAndProject.mockRejectedValueOnce(new Error('db is down'));
-
-			await expect(decide()).rejects.toThrow('db is down');
-
-			scopeRepository.findScopeByKindAndProject.mockResolvedValue(
-				makeScope({ defaultAction: 'deny', version: 7 }),
+		it('decides from the snapshot rules without reading a repository', async () => {
+			givenSnapshotScopes(
+				loadedPolicy({ scopeId: 'scope-1', version: 4, rules: [RULE] }),
+				loadedPolicy({ scopeId: 'scope-2', projectId: PROJECT_ID, version: 2 }),
 			);
 
-			expect((await decide()).verdicts[0].action).toBe('deny');
+			const result = await service.evaluateComposedTypesFor(KIND, PROJECT_ID, [TYPE]);
+
+			expect(result.verdicts).toEqual([
+				{
+					name: TYPE,
+					action: 'deny',
+					scope: 'instance',
+					matchedRuleId: 'r1',
+					optInAvailable: false,
+				},
+			]);
+			expect(result.versions).toEqual([
+				{ scope: 'instance', version: 4 },
+				{ scope: 'project', version: 2 },
+			]);
+			expect(scopeRepository.findScopeByKindAndProject).not.toHaveBeenCalled();
+			expect(attachmentRepository.listAttachmentsForScope).not.toHaveBeenCalled();
 		});
 
-		it('does not publish a fill that an invalidation overtook', async () => {
-			const { open, gated } = gate();
-			scopeRepository.findScopeByKindAndProject.mockResolvedValue(
-				makeScope({ defaultAction: 'allow', version: 4 }),
+		it('falls back to the repositories when the snapshot has not loaded', async () => {
+			snapshot.read.mockReturnValue(null);
+			scopeRepository.findScopeByKindAndProject.mockImplementation(async (_kind, projectId) =>
+				makeScope(
+					projectId === null
+						? { projectId: null, version: 4 }
+						: { id: 'scope-2', projectId: PROJECT_ID, version: 2 },
+				),
 			);
-			attachmentRepository.listAttachmentsForScope.mockImplementation(async () => {
-				await gated;
-				return [];
+			attachmentRepository.listAttachmentsForScope.mockResolvedValue([
+				{ policyId: 'p1', rules: [RULE], priority: 0, isFloor: false },
+			]);
+
+			const result = await service.evaluateComposedTypesFor(KIND, PROJECT_ID, [TYPE]);
+
+			expect(scopeRepository.findScopeByKindAndProject).toHaveBeenCalledWith(KIND, null, ROOT);
+			expect(scopeRepository.findScopeByKindAndProject).toHaveBeenCalledWith(
+				KIND,
+				PROJECT_ID,
+				ROOT,
+			);
+			expect(result.verdicts[0]).toMatchObject({ action: 'deny', matchedRuleId: 'r1' });
+			expect(result.versions).toEqual([
+				{ scope: 'instance', version: 4 },
+				{ scope: 'project', version: 2 },
+			]);
+		});
+
+		describe('evaluateComposedTypesForAllProjects', () => {
+			it('uses the snapshot project scopes without reading a repository', async () => {
+				snapshot.read.mockReturnValue(loadedPolicy({ scopeId: 'scope-1' }));
+				snapshot.projectScopes.mockReturnValue([
+					loadedPolicy({
+						scopeId: 'scope-2',
+						projectId: 'project-a',
+						rules: [RULE],
+					}) as EffectivePolicy & {
+						projectId: string;
+					},
+					loadedPolicy({ scopeId: 'scope-3', projectId: 'project-b' }) as EffectivePolicy & {
+						projectId: string;
+					},
+				]);
+
+				const result = await service.evaluateComposedTypesForAllProjects(KIND, [TYPE]);
+
+				expect(snapshot.projectScopes).toHaveBeenCalledWith(KIND);
+				expect(result.byProject.map(({ projectId }) => projectId)).toEqual([
+					'project-a',
+					'project-b',
+				]);
+				expect(result.byProject[0].verdicts[0]).toMatchObject({ action: 'deny', scope: 'project' });
+				expect(result.byProject[1].verdicts[0]).toMatchObject({ action: 'allow' });
+				expect(result.withoutProjectPolicy[0]).toMatchObject({ action: 'allow' });
+				expect(scopeRepository.findProjectScopes).not.toHaveBeenCalled();
+				expect(attachmentRepository.listAttachmentsForScopes).not.toHaveBeenCalled();
 			});
-			scopeRepository.updateDefaultAction.mockResolvedValue(
-				makeScope({ defaultAction: 'deny', version: 5 }),
-			);
 
-			const decision = decide();
-			await service.setDefaultAction(KIND, null, 'deny', 4, 'user-1');
-			open();
-			await decision;
+			it('falls back to the repositories when the snapshot has not loaded', async () => {
+				snapshot.read.mockReturnValue(null);
+				snapshot.projectScopes.mockReturnValue(null);
+				scopeRepository.findScopeByKindAndProject.mockResolvedValue(null);
+				scopeRepository.findProjectScopes.mockResolvedValue([
+					makeScope({ id: 'scope-2', projectId: 'project-a' }) as TypeAvailabilityPolicyScope & {
+						projectId: string;
+					},
+				]);
+				attachmentRepository.listAttachmentsForScopes.mockResolvedValue(
+					new Map([['scope-2', [{ policyId: 'p1', rules: [RULE], priority: 0, isFloor: false }]]]),
+				);
 
-			expect(cacheService.deleteMany).toHaveBeenCalledWith([INSTANCE_KEY]);
-			expect(cacheService.set).not.toHaveBeenCalled();
+				const result = await service.evaluateComposedTypesForAllProjects(KIND, [TYPE]);
+
+				expect(scopeRepository.findProjectScopes).toHaveBeenCalledWith(KIND, {}, undefined);
+				expect(attachmentRepository.listAttachmentsForScopes).toHaveBeenCalledWith(['scope-2'], {});
+				expect(result.byProject).toHaveLength(1);
+				expect(result.byProject[0].projectId).toBe('project-a');
+				expect(result.byProject[0].verdicts[0]).toMatchObject({ action: 'deny', scope: 'project' });
+			});
 		});
 
-		/**
-		 * A read slower than the repeat delete could `set` its snapshot after both deletes of a
-		 * write that committed on another process, which this one cannot see.
-		 */
-		it('does not publish a read that outlived the repeat delete', async () => {
-			// Only `Date` is faked, because faking `setTimeout` would hang the cache timeout.
-			vi.useFakeTimers({ toFake: ['Date'] });
-			try {
-				const { open, gated } = gate();
-				scopeRepository.findScopeByKindAndProject.mockImplementation(async () => {
-					await gated;
-					return makeScope({ defaultAction: 'deny', version: 7 });
+		describe('getTypeProjectAccess', () => {
+			const ALLOW_RULE: PolicyRule = { ...RULE, id: 'r-allow', action: 'allow' };
+			const RULE_FOR_OTHER_TYPE: PolicyRule = {
+				...RULE,
+				id: 'r-other',
+				selector: { kind: 'name', value: 'n8n-nodes-base.gmail' },
+			};
+
+			const projectPolicy = (
+				projectId: string,
+				rules: PolicyRule[] = [],
+			): ProjectEffectivePolicy => ({
+				...loadedPolicy({ scopeId: `scope-${projectId}`, rules }),
+				projectId,
+			});
+
+			function givenScopes(instance: EffectivePolicy, projects: ProjectEffectivePolicy[]) {
+				snapshot.read.mockReturnValue(instance);
+				snapshot.projectScopes.mockReturnValue(projects);
+			}
+
+			beforeEach(() => {
+				projectRepository.findTeamProjectIds.mockResolvedValue(['project-a', 'project-b']);
+			});
+
+			it('throws NotFoundError for an unknown name and reads nothing', async () => {
+				await expect(
+					service.getTypeProjectAccess(KIND, 'n8n-nodes-base.doesNotExist'),
+				).rejects.toThrow(NotFoundError);
+
+				expect(snapshot.read).not.toHaveBeenCalled();
+				expect(projectRepository.findTeamProjectIds).not.toHaveBeenCalled();
+			});
+
+			it('gives a team project without a scope row the unconfigured result', async () => {
+				givenScopes(loadedPolicy({ scopeId: 'scope-1' }), []);
+
+				const result = await service.getTypeProjectAccess(KIND, TYPE);
+
+				expect(result.projects).toEqual([
+					{ projectId: 'project-a', access: 'allow', source: 'instance' },
+					{ projectId: 'project-b', access: 'allow', source: 'instance' },
+				]);
+			});
+
+			it('leaves out a scope row whose project is not a team project', async () => {
+				givenScopes(loadedPolicy({ scopeId: 'scope-1' }), [projectPolicy('personal-1', [RULE])]);
+
+				const result = await service.getTypeProjectAccess(KIND, TYPE);
+
+				expect(result.projects.map(({ projectId }) => projectId)).toEqual([
+					'project-a',
+					'project-b',
+				]);
+			});
+
+			it.each([
+				{
+					case: 'instance deny',
+					instanceRules: [RULE],
+					projectRules: [ALLOW_RULE],
+					expected: { access: 'deny', source: 'instance-lock' },
+				},
+				{
+					case: 'instance delegate, bare project',
+					instanceRules: [DELEGATE_RULE],
+					projectRules: [],
+					expected: { access: 'deny', source: 'instance' },
+				},
+				{
+					case: 'instance delegate, project deny',
+					instanceRules: [DELEGATE_RULE],
+					projectRules: [RULE],
+					expected: { access: 'deny', source: 'project' },
+				},
+				{
+					case: 'instance delegate, project allow rule',
+					instanceRules: [DELEGATE_RULE],
+					projectRules: [ALLOW_RULE],
+					expected: { access: 'allow', source: 'project' },
+				},
+				{
+					case: 'instance allow, project deny',
+					instanceRules: [],
+					projectRules: [RULE],
+					expected: { access: 'deny', source: 'project' },
+				},
+				{
+					case: 'a project scope with no rule for the type',
+					instanceRules: [],
+					projectRules: [RULE_FOR_OTHER_TYPE],
+					expected: { access: 'allow', source: 'instance' },
+				},
+			])('maps $case to $expected.source', async ({ instanceRules, projectRules, expected }) => {
+				givenScopes(loadedPolicy({ scopeId: 'scope-1', rules: instanceRules }), [
+					projectPolicy('project-a', projectRules),
+				]);
+
+				const result = await service.getTypeProjectAccess(KIND, TYPE);
+
+				expect(result.projects[0]).toEqual({ projectId: 'project-a', ...expected });
+			});
+
+			it('reports the instance access before composition', async () => {
+				givenScopes(loadedPolicy({ scopeId: 'scope-1', rules: [DELEGATE_RULE] }), []);
+
+				const result = await service.getTypeProjectAccess(KIND, TYPE);
+
+				expect(result.instance).toEqual({
+					name: TYPE,
+					access: 'delegate',
+					matchedRuleId: DELEGATE_RULE.id,
+				});
+				expect(result.projects[0]).toMatchObject({ access: 'deny' });
+			});
+		});
+
+		describe('after a write', () => {
+			let committed: boolean;
+			let committedAtRefresh: boolean | undefined;
+
+			beforeEach(() => {
+				committed = false;
+				committedAtRefresh = undefined;
+				transactionRunner.run.mockImplementation(async (_ctx, fn) => {
+					const result = await fn(ROOT);
+					committed = true;
+					return result;
+				});
+				snapshot.refreshAfterWrite.mockImplementation(async () => {
+					committedAtRefresh = committed;
+				});
+			});
+
+			function expectRefreshedOnceAfterCommit() {
+				expect(snapshot.refreshAfterWrite).toHaveBeenCalledTimes(1);
+				expect(committedAtRefresh).toBe(true);
+				expect(transactionRunner.run.mock.invocationCallOrder[0]).toBeLessThan(
+					snapshot.refreshAfterWrite.mock.invocationCallOrder[0],
+				);
+			}
+
+			it('refreshes once after setDefaultAction commits a changed scope', async () => {
+				scopeRepository.findScopeByKindAndProject.mockResolvedValue(makeScope({ version: 1 }));
+				scopeRepository.updateDefaultAction.mockResolvedValue(
+					makeScope({ defaultAction: 'deny', version: 2 }),
+				);
+
+				await service.setDefaultAction(KIND, null, 'deny', 1, 'user-2');
+
+				expectRefreshedOnceAfterCommit();
+			});
+
+			it('refreshes once after createProjectPolicy commits', async () => {
+				arrangeTeamProject();
+				arrangeProjectScopes(BOTH_KINDS);
+
+				await service.createProjectPolicy(PROJECT_ID, 'user-1');
+
+				expectRefreshedOnceAfterCommit();
+			});
+
+			it('does not refresh when setDefaultAction changes nothing', async () => {
+				scopeRepository.findScopeByKindAndProject.mockResolvedValue(
+					makeScope({ defaultAction: 'deny', version: 1 }),
+				);
+				scopeRepository.updateDefaultAction.mockResolvedValue(
+					makeScope({ defaultAction: 'deny', version: 1 }),
+				);
+
+				await service.setDefaultAction(KIND, null, 'deny', 1, 'user-2');
+
+				expect(snapshot.refreshAfterWrite).not.toHaveBeenCalled();
+			});
+
+			describe('updatePolicyDocument', () => {
+				beforeEach(() => {
+					scopeRepository.containsProjectScope.mockResolvedValue(false);
 				});
 
-				const decision = decide();
-				vi.setSystemTime(Date.now() + 1_001);
-				open();
+				it('does not refresh when the document version does not change', async () => {
+					const unchanged = makePolicy({ rules: [RULE], version: 1 });
+					policyRepository.findByIdAndKind.mockResolvedValue(unchanged);
+					policyRepository.updateRules.mockResolvedValue(unchanged);
+					attachmentRepository.listScopeIdsAttachedToPolicy.mockResolvedValue(['scope-1']);
+					scopeRepository.lockScopesByIds.mockResolvedValue(['scope-1']);
 
-				expect((await decision).verdicts[0].action).toBe('deny');
-				expect(cacheService.set).not.toHaveBeenCalled();
-			} finally {
-				vi.useRealTimers();
-			}
-		});
+					await service.updatePolicyDocument(KIND, unchanged.id, [RULE], 1, 'user-2');
 
-		/**
-		 * `clearPolicyCache()` in the integration suites resets this state after truncating the
-		 * tables, so a read in flight must not put the pre-truncation rows back.
-		 */
-		it('does not publish a read that a reset overtook', async () => {
-			const { open, gated } = gate();
-			scopeRepository.findScopeByKindAndProject.mockImplementation(async () => {
-				await gated;
-				return makeScope({ defaultAction: 'deny', version: 7 });
+					expect(snapshot.refreshAfterWrite).not.toHaveBeenCalled();
+				});
 			});
-
-			const decision = decide();
-			service.resetLocalCaches();
-			open();
-
-			expect((await decision).verdicts[0].action).toBe('deny');
-			expect(cacheService.set).not.toHaveBeenCalled();
-		});
-
-		it('keeps the read that replaced a failed one', async () => {
-			vi.useFakeTimers({ toFake: ['Date'] });
-			try {
-				const failing = gate();
-				const replacing = gate();
-				scopeRepository.findScopeByKindAndProject
-					.mockImplementationOnce(async () => {
-						await failing.gated;
-						throw new Error('db is down');
-					})
-					.mockImplementationOnce(async () => {
-						await replacing.gated;
-						return makeScope({ defaultAction: 'deny', version: 7 });
-					});
-
-				const first = decide();
-				vi.setSystemTime(Date.now() + 1_001);
-				const second = decide();
-
-				failing.open();
-				await expect(first).rejects.toThrow('db is down');
-
-				// Must share the second read rather than start a third.
-				const third = decide();
-				replacing.open();
-				await Promise.all([second, third]);
-
-				expect(scopeRepository.findScopeByKindAndProject).toHaveBeenCalledTimes(2);
-			} finally {
-				vi.useRealTimers();
-			}
-		});
-	});
-
-	/**
-	 * The memo is what keeps a warm decision off the shared cache — a Redis round trip and a
-	 * parse of every rule, for each decision.
-	 */
-	describe('the in-process memo', () => {
-		const TYPE = 'n8n-nodes-base.slack';
-		const CACHED_DENY = {
-			scopeId: 'scope-1',
-			kind: KIND,
-			projectId: null,
-			defaultAction: 'deny' as const,
-			version: 3,
-			rules: [],
-			attachments: [],
-		};
-
-		const decide = async () => await service.evaluateComposedTypesFor(KIND, null, [TYPE]);
-
-		it('answers a repeat decision without a cache call', async () => {
-			cacheService.get.mockResolvedValue(CACHED_DENY);
-
-			await decide();
-			const result = await decide();
-
-			expect(cacheService.get).toHaveBeenCalledTimes(1);
-			expect(result.verdicts[0].action).toBe('deny');
-		});
-
-		it('reads the cache again once the memo expires', async () => {
-			// Only `Date` is faked, because faking `setTimeout` would hang the cache timeout.
-			vi.useFakeTimers({ toFake: ['Date'] });
-			try {
-				cacheService.get.mockResolvedValue(CACHED_DENY);
-
-				await decide();
-				vi.setSystemTime(Date.now() + 1_001);
-				await decide();
-
-				expect(cacheService.get).toHaveBeenCalledTimes(2);
-			} finally {
-				vi.useRealTimers();
-			}
-		});
-
-		/**
-		 * The cap has to drop the scope nobody has read for longest, not the one that happens to
-		 * have been inserted first — a busy scope is re-read every window and would otherwise be
-		 * evicted while a quiet one survives.
-		 */
-		it('evicts the least recently read scope when it reaches the cap', async () => {
-			vi.useFakeTimers({ toFake: ['Date'] });
-			try {
-				cacheService.get.mockResolvedValue(CACHED_DENY);
-				const decideFor = async (projectId: string) =>
-					await service.evaluateComposedTypesFor(KIND, projectId, [TYPE]);
-
-				// Fill to the cap: the instance scope, one busy project, and quiet ones for the rest.
-				const quietScopes = LOCAL_READ_MAX_ENTRIES - 2;
-
-				await decideFor('busy');
-				vi.setSystemTime(Date.now() + 600);
-				for (let index = 0; index < quietScopes; index++) await decideFor(`quiet-${index}`);
-
-				// Past the busy scope's window, so it is read again, which is the case that used
-				// to leave it at the front of the map.
-				vi.setSystemTime(Date.now() + 401);
-				await decideFor('busy');
-
-				// One over the cap, so exactly one entry is evicted.
-				await decideFor('straw');
-
-				cacheService.get.mockClear();
-				await decideFor('busy');
-				expect(cacheService.get).not.toHaveBeenCalled();
-
-				await decideFor('quiet-0');
-				expect(cacheService.get).toHaveBeenCalledTimes(1);
-			} finally {
-				vi.useRealTimers();
-			}
-		});
-
-		it('is dropped by a write, so the process that wrote sees its own change at once', async () => {
-			cacheService.get.mockResolvedValue(CACHED_DENY);
-			await decide();
-
-			scopeRepository.findScopeByKindAndProject.mockResolvedValue(
-				makeScope({ defaultAction: 'deny', version: 4 }),
-			);
-			scopeRepository.updateDefaultAction.mockResolvedValue(
-				makeScope({ defaultAction: 'allow', version: 5 }),
-			);
-			await service.setDefaultAction(KIND, null, 'allow', 4, 'user-1');
-			cacheService.get.mockResolvedValue({ ...CACHED_DENY, defaultAction: 'allow', version: 5 });
-
-			expect((await decide()).verdicts[0].action).toBe('allow');
-			expect(cacheService.get).toHaveBeenCalledTimes(2);
 		});
 	});
 });

@@ -30,7 +30,6 @@ export const LM_SUBNODE_TYPE_TO_CHATHUB_PROVIDER: Record<string, ChatHubLLMProvi
 // Keep in sync with packages/@n8n/nodes-langchain/nodes/{agents,chains,vendors}/.
 export const AI_ROOT_NODE_TYPES: readonly string[] = [
 	'@n8n/n8n-nodes-langchain.agent',
-	'@n8n/n8n-nodes-langchain.openAiAssistant',
 	'@n8n/n8n-nodes-langchain.chainLlm',
 	'@n8n/n8n-nodes-langchain.chainRetrievalQa',
 	'@n8n/n8n-nodes-langchain.chainSummarization',
@@ -44,6 +43,8 @@ export const AI_ROOT_NODE_TYPES: readonly string[] = [
 	'@n8n/n8n-nodes-langchain.alibabaCloud',
 	'@n8n/n8n-nodes-langchain.miniMax',
 	'@n8n/n8n-nodes-langchain.moonshot',
+	'@n8n/n8n-nodes-langchain.customModelEndpoint',
+	'@n8n/n8n-nodes-langchain.databricksAiAgent',
 ] as const;
 
 const AI_ROOT_NODE_TYPE_SET = new Set<string>(AI_ROOT_NODE_TYPES);

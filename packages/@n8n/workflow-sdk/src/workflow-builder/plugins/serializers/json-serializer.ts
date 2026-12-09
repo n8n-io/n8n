@@ -110,10 +110,13 @@ function serializeNode(
 		parameters: serializedParams,
 	};
 
-	// Generate webhookId for webhook-based nodes so n8n registers clean paths
-	// (e.g., "{uuid}/dashboard" instead of "{workflowId}/{encodedNodeName}/dashboard")
-	if (WEBHOOK_NODE_TYPES.has(instance.type)) {
-		n8nNode.webhookId = config.webhookId ?? randomUUID();
+	// Keep a given webhookId for every node type. A new one changes the URL that an
+	// external service (for example Slack) calls. Generate one only for webhook-based
+	// nodes, so n8n registers clean paths ("{uuid}/dashboard", not "{workflowId}/{nodeName}/dashboard").
+	if (config.webhookId) {
+		n8nNode.webhookId = config.webhookId;
+	} else if (WEBHOOK_NODE_TYPES.has(instance.type)) {
+		n8nNode.webhookId = randomUUID();
 	}
 
 	// Add optional properties
@@ -244,11 +247,11 @@ export const jsonSerializer: SerializerPlugin<WorkflowJSON> = {
 
 		// Calculate positions for nodes without explicit positions
 		const nodePositions = ctx.tidyUp
-			? calculateNodePositionsDagre(ctx.nodes, ctx.nodeGroups)
+			? calculateNodePositionsDagre(ctx.nodes, ctx.nodeGroups, ctx.nodePorts)
 			: calculateNodePositions(ctx.nodes);
 
 		// Sticky notes are placed last: their box depends on where their anchors landed
-		const stickyGeometry = resolveStickyGeometry(ctx.nodes, nodePositions);
+		const stickyGeometry = resolveStickyGeometry(ctx.nodes, nodePositions, ctx.nodePorts);
 
 		// Convert nodes and connections
 		for (const [mapKey, graphNode] of ctx.nodes) {

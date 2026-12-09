@@ -43,6 +43,7 @@ properties:
               required:
                 - kind
                 - value
+          type: object
       required:
         - id
         - action
@@ -56,8 +57,50 @@ properties:
   version:
     type: integer
     minimum: 0
+  warnings:
+    type: array
+    items:
+      oneOf:
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum:
+                - shadowed
+            ruleId:
+              type: string
+            shadowedByRuleId:
+              type: string
+          required:
+            - kind
+            - ruleId
+            - shadowedByRuleId
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum:
+                - notLoaded
+            ruleId:
+              type: string
+          required:
+            - kind
+            - ruleId
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum:
+                - blockedByInstance
+            ruleId:
+              type: string
+          required:
+            - kind
+            - ruleId
+      type: object
 required:
   - scopeId
   - rules
   - defaultAction
   - version
+  - warnings

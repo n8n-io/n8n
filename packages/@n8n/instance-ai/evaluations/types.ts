@@ -6,6 +6,8 @@ import type {
 	AgentSkill,
 	InstanceAiEvalAgentExecutionResult,
 	InstanceAiEvalExecutionResult,
+	InstanceAiEvalFailedExecutionEnvelope,
+	InstanceAiEvalLlmUsage,
 	InstanceAiEvalSeedDataTable,
 	InstanceAiRunDebugResponse,
 	InstanceAiPromptConfiguration,
@@ -13,7 +15,14 @@ import type {
 import type { z } from 'zod';
 
 import type { CheckOutcome } from './binaryChecks/types';
+import type { AgentModelResolution } from './credentials/model-resolver';
 import type { WorkflowResponse } from './clients/n8n-client';
+import type {
+	AgentApprovals,
+	AgentRun,
+	AgentSession,
+	AgentUserTurns,
+} from './harness/agent-run-schema';
 import type { EvalAttribution } from './harness/attribution';
 import type { CaseSeed, ConversationTurnSchema, EvalTestCaseInput } from './harness/schema';
 
@@ -202,6 +211,8 @@ export type ArtifactType = (typeof ARTIFACT_TYPES)[number];
 export interface ArtifactRef {
 	type: ArtifactType;
 	id: string;
+	/** The project the build ran in. Absent means the owner's personal project. */
+	projectId?: string;
 }
 
 /** Structured agent preview. Capture redacts it; persistence validates and caps it. */
@@ -222,12 +233,26 @@ export interface ExecutionScenario {
 	 *  (TRUST-311). Seeded under their exact declared names so the built
 	 *  workflow's by-name data-table references resolve. */
 	seedDataTables?: InstanceAiEvalSeedDataTable[];
+	/** The simulated user's goal and turn cap. Agent runs only. */
+	userTurns?: AgentUserTurns;
+	/** One thread per session, same user. Agent runs only. */
+	sessions?: AgentSession[];
+	/** Separate graded statements about the Agent run. Required in direct mode. */
+	expectations?: string[];
+	/** What the simulated user answers to approval requests. Agent runs only. */
+	approvals?: AgentApprovals;
 }
 
 export type ConversationTurn = z.infer<typeof ConversationTurnSchema>;
 
 /** Seeded credentials use the case schema. The push verifies that the suite retains each field. */
-export type TestCaseCredential = NonNullable<EvalTestCaseInput['credentials']>[number];
+export type TestCaseCredential = NonNullable<EvalTestCaseInput['credentials']>[number] & {
+	/** Set by the own-model resolver (credentials/model-resolver.ts), never authored:
+	 *  this credential backs a seeded Agent's model in a direct run, so it gets the
+	 *  real model key. Every other Anthropic or OpenRouter credential keeps a
+	 *  placeholder, so assistant-built baselines don't move. */
+	realModelKey?: true;
+};
 
 export interface WorkflowTestCase {
 	/** Optional human-readable note on what this case is testing (esp. for behaviour cases). */
@@ -246,8 +271,6 @@ export interface WorkflowTestCase {
 	executionScenarios?: ExecutionScenario[];
 	/** Max follow-up messages the proxy will send. Ignored in auto-approve mode. */
 	messageBudget?: number;
-	/** Optional case override. Unset cases use the suite mode or control. */
-	buildMode?: 'progressive' | 'default';
 	promptVersion?: string;
 	/** Enable the user-run action for credential-free execution cases. */
 	allowUserExecution?: boolean;
@@ -280,6 +303,10 @@ export interface WorkflowTestCase {
 	 *  LangSmith trace at run time and supplies the live turn itself, which is why
 	 *  `conversation` is optional for it. See `harness/schema.ts`. */
 	seed?: CaseSeed;
+	/** How the seeded Agent is run. Omitted: an assistant build. */
+	agentRun?: AgentRun;
+	/** The setup of the simulated services for this case, as `pnpm eval:sim-setup` wrote it. */
+	simSetup?: Record<string, unknown>;
 	/** Logical groupings this case belongs to (e.g. `['pr', 'full']`). Defaults to `['full']`. */
 	datasets: string[];
 }
@@ -296,6 +323,8 @@ export interface ExecutionScenarioResult {
 	agentEvalResult?: InstanceAiEvalAgentExecutionResult;
 	/** Agent the scenario executed, for agent-artifact cases. */
 	agentId?: string;
+	/** How the seeded Agent's models were routed (credentials/model-resolver.ts). */
+	modelResolution?: AgentModelResolution;
 	/** Workflow actually executed for this scenario, after multi-workflow routing. */
 	workflowId?: string;
 	score: number;
@@ -313,6 +342,18 @@ export interface ExecutionScenarioResult {
 	 *  workflow failure). Rendered visibly but kept out of the pass-rate count,
 	 *  mirroring `BuildExpectationResult.incomplete`. */
 	incomplete?: boolean;
+	/** Agent runs graded by `expectations`: one verdict per expectation, keyed
+	 *  `<scenario> › <expectation>` (harness/agent-run-schema.ts). Folded into the
+	 *  case's expectation units by the reshape. */
+	expectationResults?: BuildExpectationResult[];
+	/** Agent runs: user messages sent across all sessions (1 for a single-shot run). */
+	agentTurnCount?: number;
+	/** Agent runs: wall time of the whole scenario row, every turn and the grading included. */
+	durationMs?: number;
+	/** Agent runs: the conversation the judge read, turn by turn, each session of a
+	 *  `sessions` scenario starting with a `heading`. Written to eval-results.json as
+	 *  `scenarios[].runs[].transcript`. */
+	agentTranscript?: TranscriptTurn[];
 }
 
 /**
@@ -323,6 +364,17 @@ export interface ExecutionScenarioResult {
  * execution history is unreachable as a premise: the harness only ever executes a
  * workflow *after* a build.
  */
+/**
+ * A failed run recorded on another instance (`/eval/export-execution`), restored as-is
+ * BEFORE the graded turn. Nothing runs, so every eval sees the same failure, unlike a
+ * `SeedPriorRun`, which the mock layer generates again each time.
+ */
+export interface SeedRecordedRun {
+	/** Seeded workflow the run belongs to, by the `id` the seed declares. */
+	workflow: string;
+	envelope: InstanceAiEvalFailedExecutionEnvelope;
+}
+
 export interface SeedPriorRun {
 	/** Seeded workflow to run, by the `id` the seed declares — the same key
 	 *  `conversation[0].attach.workflow` uses. */
@@ -341,11 +393,19 @@ export interface BuildExpectationResult {
 	expectation: string;
 	pass: boolean;
 	reason: string;
-	/** Judge returned no verdict (flaky/partial). Rendered neutrally, kept out of the count. */
+	/** Judge returned no verdict (flaky/partial), or the expectation was not tested.
+	 *  Rendered neutrally, kept out of the count. */
 	incomplete?: boolean;
+	/** The condition the expectation depends on did not occur in this trial, so the
+	 *  trial did not test it. Always set together with `incomplete`: it is not a pass
+	 *  and not a fail, but it is counted and reported on its own. */
+	notTested?: boolean;
 	/** Who owns a failed expectation. Stamped where the verdicts are attached to
 	 *  a row (the only place that also knows whether the build died on infra). */
 	attribution?: EvalAttribution;
+	/** What the trial produced, in the words of the eval, for a reader to set against
+	 *  the expectation. Absent when the trial was not graded. */
+	observed?: string;
 }
 
 export interface WorkflowTestCaseResult {
@@ -385,6 +445,8 @@ export interface WorkflowTestCaseResult {
 	n8nBaseUrl?: string;
 	/** Per-run LLM step debug captured from the instance-ai debug API after build. */
 	runDebug?: InstanceAiRunDebugResponse[];
+	/** Usage of the eval's own model calls in this iteration: judges, simulated user, mocks. */
+	harnessUsage?: InstanceAiEvalLlmUsage[];
 }
 
 // ---------------------------------------------------------------------------
@@ -400,6 +462,9 @@ export interface TranscriptTurn {
 	seeded?: boolean;
 	/** Main run plus any resumes — the join key for this turn's token usage. */
 	runIds?: string[];
+	/** Rendered on its own line before the turn, e.g. where a new session (thread)
+	 *  of a multi-session Agent run starts. */
+	heading?: string;
 }
 
 /** One ordered step within a turn: a slice of agent narration or a tool interaction. */
@@ -412,7 +477,6 @@ export const USER_TURN_EVENT = 'eval-user-turn';
 export type TranscriptStep = ToolInteraction | { kind: 'agent-text'; text: string };
 
 export type ToolInteraction =
-	| { kind: 'plan'; tasks: PlanTask[] }
 	| { kind: 'ask-user'; questions: AskUserQuestion[]; answers?: AskUserAnswer[] }
 	| {
 			kind: 'setup-card';
@@ -438,7 +502,7 @@ export type ToolInteraction =
 			approved?: boolean;
 			/** Prompt the agent showed when requesting confirmation. */
 			message?: string;
-			/** Free-text the user sent with their decision (e.g. plan-review feedback). */
+			/** Free-text the user sent with their decision. */
 			feedback?: string;
 	  }
 	| {
@@ -450,11 +514,6 @@ export type ToolInteraction =
 			result?: unknown;
 			error?: string;
 	  };
-
-export interface PlanTask {
-	title?: string;
-	description?: string;
-}
 
 export interface AskUserQuestion {
 	id: string;
@@ -510,6 +569,8 @@ export interface BuildExpectationAggregation {
 	runs: BuildExpectationResult[];
 	/** Runs where the judge returned a verdict (excludes `incomplete`). */
 	evaluatedCount: number;
+	/** Runs where the expectation's condition did not occur. Not in `evaluatedCount`. */
+	notTestedCount: number;
 	passCount: number;
 	passRate: number;
 	passAtK: number[];

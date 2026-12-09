@@ -17,9 +17,9 @@ export const credentialSharedPublicSchema = z.object({
 });
 
 export const credentialPublicSchema = publicApiCredentialResponseSchema.extend({
-	description: z.string().nullable().optional().openapi({
+	description: z.string().nullable().openapi({
 		example: 'Read-only key for the reporting database',
-		description: 'Present only when credential descriptions are enabled.',
+		description: 'Plain text description of the credential, or null.',
 	}),
 	resolverId: z.string().nullable(),
 	createdAt: z.string().datetime(),
@@ -53,16 +53,20 @@ export class CreateCredentialPublicDto extends Z.class({
 			description:
 				'An unused credential ID of 1–16 letters, digits, underscores, or hyphens. The supplied ID is preserved exactly. Omit to generate an ID.',
 		}),
-	name: z.string().openapi({ example: "Joe's Github Credentials" }),
+	name: z.string().openapi({
+		example: "Joe's Github Credentials",
+		description: 'The name of the credential',
+	}),
 	description: credentialDescriptionSchema.optional().openapi({
 		example: 'Read-only key for the reporting database',
-		description:
-			'Plain text, up to 512 characters. A blank value is saved as null. Ignored when credential descriptions are disabled.',
+		description: 'Plain text, up to 512 characters. A blank value is saved as null.',
 	}),
-	type: z.string().openapi({ example: 'githubApi' }),
+	type: z.string().openapi({ example: 'githubApi', description: 'The credential type' }),
 	data: z.record(z.string(), z.unknown()).openapi({
 		writeOnly: true,
 		example: { accessToken: 'ada612vad6fa5df4adf5a5dsf4389adsf76da7s' },
+		description:
+			'The credential data. Fields also accept n8n expressions, which are strings that start with "=".',
 	}),
 	isResolvable: z
 		.boolean()
@@ -94,7 +98,7 @@ export class UpdateCredentialPublicDto extends Z.class({
 	description: credentialDescriptionSchema.optional().openapi({
 		example: 'Read-only key for the reporting database',
 		description:
-			'Plain text, up to 512 characters. Send null or a blank value to clear it. Omit it to keep the stored value. Ignored when credential descriptions are disabled.',
+			'Plain text, up to 512 characters. Send null or a blank value to clear it. Omit it to keep the stored value.',
 	}),
 	type: z.string().optional().openapi({
 		example: 'githubApi',
@@ -106,7 +110,9 @@ export class UpdateCredentialPublicDto extends Z.class({
 		.openapi({
 			writeOnly: true,
 			example: { accessToken: 'new_token_value' },
-			description: 'The credential data. Required when changing credential type.',
+			description:
+				'The credential data. Required when changing credential type. ' +
+				'Fields also accept n8n expressions, which are strings that start with "=".',
 		}),
 	isGlobal: z.boolean().optional().openapi({
 		example: false,

@@ -1,7 +1,6 @@
 import { LicenseState } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { createTeamProject, createWorkflow, testDb, testModules } from '@n8n/backend-test-utils';
-import { GlobalConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { jsonParse } from 'n8n-workflow';
 
@@ -77,8 +76,8 @@ describe('workflow package export — with tags', () => {
 				{ id: beta.id, name: 'beta', target: `tags/beta-${beta.id}` },
 			]);
 			expect(manifest.requirements!.tags).toEqual([
-				{ id: alpha.id, name: 'alpha', usedByWorkflows: [workflow.id] },
-				{ id: beta.id, name: 'beta', usedByWorkflows: [workflow.id] },
+				{ id: alpha.id, name: 'alpha', usedBy: [{ kind: 'workflow', id: workflow.id }] },
+				{ id: beta.id, name: 'beta', usedBy: [{ kind: 'workflow', id: workflow.id }] },
 			]);
 
 			const serialized = workflowJson(entries, manifest.workflows![0].target);
@@ -117,7 +116,14 @@ describe('workflow package export — with tags', () => {
 		]);
 		expect(tagFiles(entries)).toHaveLength(1);
 		expect(manifest.requirements!.tags).toEqual([
-			{ id: tag.id, name: 'shared', usedByWorkflows: [wfA.id, wfB.id] },
+			{
+				id: tag.id,
+				name: 'shared',
+				usedBy: [
+					{ kind: 'workflow', id: wfA.id },
+					{ kind: 'workflow', id: wfB.id },
+				],
+			},
 		]);
 
 		for (const entry of manifest.workflows!) {
@@ -192,37 +198,16 @@ describe('workflow package export — with tags', () => {
 		const { stream } = await service.exportPackage({
 			user: owner,
 			workflowIds: [parent.id],
-			missingWorkflowDependencyPolicy: 'include-in-package',
+			dependencyPolicy: 'include-in-package',
 		});
 		const { manifest, entries } = await readExport(stream);
 
 		expect(manifest.tags).toEqual([{ id: tag.id, name: 'prod', target: `tags/prod-${tag.id}` }]);
 		expect(manifest.requirements!.tags).toEqual([
-			{ id: tag.id, name: 'prod', usedByWorkflows: [sub.id] },
+			{ id: tag.id, name: 'prod', usedBy: [{ kind: 'workflow', id: sub.id }] },
 		]);
 
 		const subEntry = manifest.workflows!.find((entry) => entry.id === sub.id)!;
 		expect(workflowJson(entries, subEntry.target).tagIds).toEqual([tag.id]);
-	});
-
-	it('skips tags silently when workflow tags are disabled on the instance', async () => {
-		const owner = await createOwner();
-		const project = await createTeamProject('Project A', owner);
-		const workflow = await createWorkflow({ name: 'Tagged workflow' }, project);
-		await createTag({ name: 'prod' }, workflow);
-
-		const globalConfig = Container.get(GlobalConfig);
-		globalConfig.tags.disabled = true;
-		try {
-			const { stream } = await service.exportPackage({ user: owner, workflowIds: [workflow.id] });
-			const { manifest, entries } = await readExport(stream);
-
-			expect(workflowJson(entries, manifest.workflows![0].target)).not.toHaveProperty('tagIds');
-			expect(tagFiles(entries)).toEqual([]);
-			expect(manifest).not.toHaveProperty('tags');
-			expect(manifest.requirements).toEqual({ nodeTypes: expect.any(Array) });
-		} finally {
-			globalConfig.tags.disabled = false;
-		}
 	});
 });
