@@ -1,0 +1,40 @@
+packages/@n8n/instance-ai/src/tools/workflows/workflow-node-diff.ts
+  s_f4cdc848910d14::t_016f09044aaa55 32-33
+  s_f4cdc848910d14::t_e43fb1dd5ad87b 34,39,42-43,46-53
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/workflow-node-diff.test.ts
+  s_f4cdc848910d14::t_4a7f0b3566589b 5,44-53
+  s_f4cdc848910d14::t_6bf4b3481268bf 54
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/__tests__/assistantArtifactCards.test.ts
+  s_f4cdc848910d14::t_4a7f0b3566589b 488-491,494,498
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/node-version-changes.test.ts
+  s_f4cdc848910d14::t_c167f59b396295 194-208,217-218
+  s_f4cdc848910d14::t_b78320647489ba 1099
+  s_f4cdc848910d14::t_d206dee5c74f34 513-522
+  s_f4cdc848910d14::t_26a9b45c07215d 209-216,219-220,256-257
+  s_f4cdc848910d14::t_732d2bdfc91892 221-226,228-231,234-237,239-255,556,559,887,889,894-902,917-929
+  s_f4cdc848910d14::t_22a9cb20b0beba 227,232-233,238
+  s_f4cdc848910d14::t_5608c90a9ef52d 903-906,908,911-912,914
+  s_f4cdc848910d14::t_289a7f7576bbd9 263
+  s_f4cdc848910d14::t_653aee8173c03d 366-384
+  s_f4cdc848910d14::t_abadb449c88763 784-795
+  s_f4cdc848910d14::t_bab01aa656ac01 930
+packages/@n8n/instance-ai/src/tools/workflows/node-version-changes.ts
+  s_f4cdc848910d14::t_bc25e9c73da8a7 10-13,15,37,41-43,55,101-103,147-151,161,216-226,241-242,244,248-254,256-258,260
+  s_f4cdc848910d14::t_3e684ebb8ec7b9 14,162-163,255,261
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f9909a73548f3eba512d0528ae8ef96b6ed2fb73",
+  "prompts": {},
+  "sessions": {
+    "s_f4cdc848910d14": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5a6e79ee-1e5a-4baf-a18c-ebb85400fc19",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}
