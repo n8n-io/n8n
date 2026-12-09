@@ -88,6 +88,7 @@ import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
 import type { SystemAgentProvider } from '../system-agents/system-agent.types';
 import { SystemAgentUsageRelay } from '../system-agents/system-agent-usage-relay';
 import type { AgentTurnStatus } from '../types/agent-turn-outcome';
+import { createRunOperationContext } from '../utils/run-operation-context';
 
 export interface SubAgentRunContext {
 	/** The parent turn's episodic scope decision. A disabled decision stays disabled for the child. */
@@ -350,6 +351,8 @@ export class SubAgentRunner {
 		const { runtimeSource, agentServiceAccountId, resolvedConfig, model } = systemAgent
 			? await this.resolveInstanceSubAgent(systemAgent, operation, context)
 			: await this.resolveProjectSubAgent(operation, context);
+		// Background jobs have no ctx. A system agent's sub-agent gets one with the user, which its tools need.
+		const ctx = context.ctx ?? (systemAgent ? createRunOperationContext(context.user) : undefined);
 
 		// A delegated run uses the same fresh id for SDK memory and its session
 		// record. A background dispatcher supplies the id itself so the job row
@@ -427,7 +430,7 @@ export class SubAgentRunner {
 				projectId: context.projectId,
 				credentialProvider: context.credentialProvider,
 				...(model !== undefined ? { model } : {}),
-				...(context.ctx !== undefined ? { ctx: context.ctx } : {}),
+				...(ctx !== undefined ? { ctx } : {}),
 				toolDescriptors: runtimeSource.toolDescriptors,
 				toolCodeByName: runtimeSource.toolCodeByName,
 				skills: runtimeSource.skills,
@@ -489,7 +492,7 @@ export class SubAgentRunner {
 							reconstructed.toolRegistry,
 						),
 						...(context.abortSignal !== undefined ? { abortSignal: context.abortSignal } : {}),
-						...(context.ctx !== undefined ? { hostContext: context.ctx } : {}),
+						...(ctx !== undefined ? { hostContext: ctx } : {}),
 						...(telemetry !== undefined ? { telemetry } : {}),
 						...modelStreamStallOptions(this.aiConfig),
 						executionCounter: context.executionCounter,

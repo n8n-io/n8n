@@ -1,13 +1,15 @@
-import type { BuiltTool } from '@n8n/agents';
+import type { BuiltTool, ToolContext } from '@n8n/agents';
+import type { Logger } from '@n8n/backend-common';
 import { Tool } from '@n8n/agents/tool';
 import { UserError } from '@n8n/errors';
 import type { CallToolResult, ToolDefinition } from '@n8n/mcp-browser';
 import { tmpdir } from 'node:os';
 import { z } from 'zod';
 
-import type {
-	CloudBrowserSessionClosedReason,
-	CloudBrowserSessionManager,
+import {
+	safeErrorDetails,
+	type CloudBrowserSessionClosedReason,
+	type CloudBrowserSessionManager,
 } from './cloud-browser-session-manager';
 import type { CloudBrowserSession } from './cloud-browser-session-provider';
 import {
@@ -69,6 +71,8 @@ const SESSION_CLOSED_MESSAGES: Record<CloudBrowserSessionClosedReason, string> =
 	connectionLost: `The browser session closed unexpectedly. Its pages, sign-ins and cookies are gone. ${START_SESSION_HINT}`,
 };
 const NOT_AVAILABLE_MESSAGE = 'The browser is not available in this run.';
+const TOOL_NOT_AVAILABLE_MESSAGE = 'This browser tool is not available.';
+const TOOL_FAILED_MESSAGE = 'The browser tool failed.';
 const RUN_CANCELLED_MESSAGE = 'The run was cancelled, so no browser session was opened.';
 const TURNED_OFF_MESSAGE =
 	'The cloud browser is no longer available, so no browser session was opened.';
@@ -92,11 +96,7 @@ const startSessionInputSchema = z.object({
 });
 
 /** The part of a run that a browser tool reads. */
-interface BrowserToolRunContext {
-	persistence?: { threadId: string };
-	hostContext?: unknown;
-	abortSignal?: AbortSignal;
-}
+type BrowserToolRunContext = Pick<ToolContext, 'persistence' | 'hostContext' | 'abortSignal'>;
 
 /**
  * Builds the cloud browser tools of an agent. Each tool acts on the session of
@@ -107,6 +107,7 @@ export async function createCloudBrowserTools({
 	isAvailable,
 	agentId,
 	projectId,
+	logger,
 }: {
 	sessions: CloudBrowserSessionManager;
 	/** Checked again before each new session: the browser can be turned off while a run lasts. */
@@ -114,6 +115,7 @@ export async function createCloudBrowserTools({
 	agentId: string;
 	/** The project of the agent. An instance agent has none. */
 	projectId?: string;
+	logger: Logger;
 }): Promise<BuiltTool[]> {
 	const attribution = { agentId, ...(projectId && { projectId }) };
 	const { createBrowserTools } = await import('@n8n/mcp-browser');
@@ -134,11 +136,18 @@ export async function createCloudBrowserTools({
 				);
 			}
 			const tool = toolkit.tools.find((candidate) => candidate.name === name);
-			if (!tool) return errorResult(NO_SESSION_MESSAGE);
+			if (!tool) return errorResult(TOOL_NOT_AVAILABLE_MESSAGE);
 			try {
 				return await tool.execute(args, toolkitContext);
 			} catch (error) {
-				return errorResult(error instanceof Error ? error.message : String(error));
+				// A failed tool returns an error result and does not throw, so this error is unexpected.
+				// Its message can contain data that the model must not see, so the model gets a fixed text.
+				logger.warn('A cloud browser tool failed outside the toolkit', {
+					threadId,
+					tool: name,
+					...safeErrorDetails(error),
+				});
+				return errorResult(TOOL_FAILED_MESSAGE);
 			}
 		});
 	};
@@ -154,9 +163,9 @@ export async function createCloudBrowserTools({
 			const threadId = ctx.persistence?.threadId;
 			const userId = getRunOperationContext(ctx.hostContext).requester?.id;
 			if (!threadId || !userId) return errorResult(NOT_AVAILABLE_MESSAGE);
+			if (!(await isAvailable())) return errorResult(TURNED_OFF_MESSAGE);
 			// A cancelled run has released its session. Do not open one that nothing releases.
 			if (ctx.abortSignal?.aborted) return errorResult(RUN_CANCELLED_MESSAGE);
-			if (!(await isAvailable())) return errorResult(TURNED_OFF_MESSAGE);
 
 			let session: CloudBrowserSession;
 			try {

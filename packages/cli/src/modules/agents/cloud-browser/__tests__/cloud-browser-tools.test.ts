@@ -1,4 +1,5 @@
 import type { BuiltTool } from '@n8n/agents';
+import type { Logger } from '@n8n/backend-common';
 import type { BrowserToolkit, CallToolResult } from '@n8n/mcp-browser';
 import { UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
@@ -10,6 +11,7 @@ import { createCloudBrowserTools } from '../cloud-browser-tools';
 describe('createCloudBrowserTools', () => {
 	const sessions = mock<CloudBrowserSessionManager>();
 	const isAvailable = vi.fn(async () => true);
+	const logger = mock<Logger>();
 	/** The toolkit of the open session of each thread. */
 	const toolkits = new Map<string, BrowserToolkit>();
 	const runContext = {
@@ -50,6 +52,7 @@ describe('createCloudBrowserTools', () => {
 			isAvailable,
 			agentId: 'agent-1',
 			projectId: 'project-1',
+			logger,
 		});
 	});
 
@@ -128,19 +131,39 @@ describe('createCloudBrowserTools', () => {
 		expect(sessions.closedReason).toHaveBeenCalledWith('thread-1');
 	});
 
-	it('gives the message of a failed browser tool to the model', async () => {
+	it('gives the model a fixed text and logs no message when a browser tool throws', async () => {
 		const execute = openSessionWith('browser_back', { content: [] });
-		execute.mockRejectedValue(new Error('Page crashed'));
+		// The message can contain the connect URL of the session.
+		execute.mockRejectedValue(new Error('wss://connect.example.com?signingKey=secret'));
 
-		expect(await callTool('browser_back', {})).toEqual(modelText('Page crashed'));
+		expect(await callTool('browser_back', {})).toEqual(modelText('The browser tool failed.'));
+		expect(logger.warn).toHaveBeenCalledWith('A cloud browser tool failed outside the toolkit', {
+			threadId: 'thread-1',
+			tool: 'browser_back',
+			errorName: 'Error',
+		});
+	});
+
+	it('does not tell the model to start a session when the session has no such tool', async () => {
+		openSessionWith('browser_navigate', { content: [] });
+
+		expect(await callTool('browser_back', {})).toEqual(
+			modelText('This browser tool is not available.'),
+		);
 	});
 
 	describe('browser_start_session', () => {
-		it('opens no session for a run that was cancelled', async () => {
+		it('opens no session for a run that was cancelled while the availability check ran', async () => {
+			const run = new AbortController();
+			isAvailable.mockImplementation(async () => {
+				run.abort();
+				return true;
+			});
+
 			const output = await callTool(
 				'browser_start_session',
 				{ url: 'https://example.com' },
-				{ ...runContext, abortSignal: AbortSignal.abort() },
+				{ ...runContext, abortSignal: run.signal },
 			);
 
 			expect(sessions.start).not.toHaveBeenCalled();
@@ -219,7 +242,7 @@ describe('createCloudBrowserTools', () => {
 		});
 
 		it('attributes the session of an agent without a project to the agent alone', async () => {
-			tools = await createCloudBrowserTools({ sessions, isAvailable, agentId: 'agent-1' });
+			tools = await createCloudBrowserTools({ sessions, isAvailable, agentId: 'agent-1', logger });
 
 			await callTool('browser_start_session', { url: 'https://example.com' });
 

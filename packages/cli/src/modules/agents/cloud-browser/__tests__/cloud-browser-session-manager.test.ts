@@ -326,6 +326,46 @@ describe('CloudBrowserSessionManager', () => {
 		expect(connection.disconnect).toHaveBeenCalledTimes(1);
 	});
 
+	it('does not close the next session of a thread when a tool call ends after its run released the session', async () => {
+		const first = fakeToolkit();
+		const second = fakeToolkit();
+		createBrowserTools.mockReturnValueOnce(first.toolkit).mockReturnValue(second.toolkit);
+		await manager.start(scope);
+		let finishCall = () => {};
+		const call = manager.use(
+			'thread-1',
+			async () => await new Promise<void>((resolve) => (finishCall = resolve)),
+		);
+
+		await manager.release('thread-1');
+		await manager.start(scope);
+		// A call that keeps running holds the new session open past the idle time.
+		void manager.use('thread-1', async () => await new Promise<void>(() => {}));
+		finishCall();
+		await call;
+		await vi.advanceTimersByTimeAsync(2 * IDLE_MS);
+
+		expect(first.connection.disconnect).toHaveBeenCalledTimes(1);
+		expect(second.connection.disconnect).not.toHaveBeenCalled();
+	});
+
+	it('does not close the next session of a thread when the connection of the old one drops during a start', async () => {
+		const first = fakeToolkit();
+		const second = fakeToolkit();
+		createBrowserTools.mockReturnValueOnce(first.toolkit).mockReturnValue(second.toolkit);
+		await manager.start(scope);
+
+		// The new start is queued before the drop, so its release of the old session waits behind it.
+		const starting = manager.start(scope);
+		first.drop();
+		await starting;
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(second.connection.disconnect).not.toHaveBeenCalled();
+		expect(await toolkitOf('thread-1')).toBe(second.toolkit);
+		expect(manager.closedReason('thread-1')).toBeUndefined();
+	});
+
 	it('releases the sessions of all threads on shutdown', async () => {
 		const first = fakeToolkit();
 		const second = fakeToolkit();
