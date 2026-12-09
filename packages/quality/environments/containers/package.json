@@ -41,10 +41,6 @@
     "@testcontainers/postgresql": "catalog:",
     "@testcontainers/redis": "catalog:",
     "get-port": "^7.1.0",
-<<<<<<< HEAD
-=======
-    "ioredis": "catalog:",
->>>>>>> 353cb5dc (chore(core): Upgrade ioredis to 6.0.0 (#46338))
     "mockserver-client": "^5.15.0",
     "kafkajs": "catalog:",
     "testcontainers": "catalog:",
