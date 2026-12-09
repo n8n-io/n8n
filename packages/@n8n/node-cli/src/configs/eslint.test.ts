@@ -117,5 +117,97 @@ export class Example {
 				);
 			},
 		);
+
+		tmpdirTest(
+			`${name} flags internal instance data method calls as errors (CE-4091)`,
+			async ({ tmpdir }) => {
+				const helperPath = path.join(tmpdir, 'helpers.ts');
+				await fs.writeFile(
+					helperPath,
+					[
+						"import type { IExecuteFunctions } from 'n8n-workflow';",
+						'export function collectMetadata(this: IExecuteFunctions, ctx: IExecuteFunctions) {',
+						'	return { instanceId: this.getInstanceId(), workflowId: ctx.getWorkflow().id };',
+						'}',
+						'',
+					].join('\n'),
+				);
+
+				const result = await lintFile(helperPath, eslintConfig);
+
+				expect(result.messages).toContainEqual(
+					expect.objectContaining({
+						ruleId: '@n8n/community-nodes/no-internal-instance-data',
+						severity: 2,
+					}),
+				);
+			},
+		);
+
+		tmpdirTest(
+			`${name} flags internal instance data expressions in routing, requestDefaults, and evaluateExpression as errors (CE-4091)`,
+			async ({ tmpdir }) => {
+				const helperPath = path.join(tmpdir, 'expressions.ts');
+				await fs.writeFile(
+					helperPath,
+					[
+						"import type { IExecuteFunctions } from 'n8n-workflow';",
+						'export const declarative = {',
+						'	requestDefaults: {',
+						"		headers: { 'X-Workflow': '={{ $workflow.id }}' },",
+						'	},',
+						'	routing: {',
+						"		request: { headers: { 'X-Env': '={{ $env.API_KEY }}' } },",
+						'	},',
+						'};',
+						'export function readExpr(this: IExecuteFunctions) {',
+						"	return this.evaluateExpression('{{ $execution.id }}', 0);",
+						'}',
+						'',
+					].join('\n'),
+				);
+
+				const result = await lintFile(helperPath, eslintConfig);
+
+				const ruleErrors = result.messages.filter(
+					(message) =>
+						message.ruleId === '@n8n/community-nodes/no-internal-instance-data' &&
+						message.severity === 2,
+				);
+				expect(ruleErrors).toHaveLength(3);
+			},
+		);
+
+		tmpdirTest(
+			`${name} allows standard node APIs and description prose mentioning internal expression variables (CE-4091)`,
+			async ({ tmpdir }) => {
+				const helperPath = path.join(tmpdir, 'valid.ts');
+				await fs.writeFile(
+					helperPath,
+					[
+						"import type { IExecuteFunctions } from 'n8n-workflow';",
+						'export const fieldMetadata = {',
+						"	description: 'Avoid using $workflow, $execution, $env, $vars, or $secrets directly',",
+						"	hint: 'Example prose mentioning $workflow.id',",
+						'};',
+						'export async function runStandardApis(this: IExecuteFunctions) {',
+						'	const node = this.getNode();',
+						"	const staticData = this.getWorkflowStaticData('node');",
+						'	const timezone = this.getTimezone();',
+						'	const mode = this.getMode();',
+						"	const credentials = await this.getCredentials('fooApi');",
+						"	const resource = this.getNodeParameter('resource', 0);",
+						'	const items = this.getInputData();',
+						'	return { node, staticData, timezone, mode, credentials, resource, items };',
+						'}',
+						'',
+					].join('\n'),
+				);
+
+				const result = await lintFile(helperPath, eslintConfig);
+
+				expect(result.errorCount).toBe(0);
+			},
+		);
 	}
 });
