@@ -66,6 +66,8 @@ describe('SystemAgentRegistrationService', () => {
 				'Other Agent',
 				undefined,
 			);
+			// A provider without sub-agents seeds only its own row.
+			expect(agentRepository.updateInstanceAgentIfExists).toHaveBeenCalledTimes(1);
 			expect(registry.get('other-agent')).toBe(provider);
 		});
 

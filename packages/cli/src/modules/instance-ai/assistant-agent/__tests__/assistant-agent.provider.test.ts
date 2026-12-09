@@ -280,6 +280,18 @@ describe('AssistantAgentProvider', () => {
 		});
 	});
 
+	it('registers its browser sub-agent as an instance agent with its own instructions', () => {
+		const { provider } = setup();
+
+		expect(provider.subAgents).toEqual([
+			{
+				id: 'assistant-browser',
+				name: 'Assistant browser',
+				config: expect.objectContaining({ model: '', instructions: expect.any(String) }),
+			},
+		]);
+	});
+
 	describe('isCloudBrowserEnabled', () => {
 		it.each([
 			[
