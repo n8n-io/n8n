@@ -52,6 +52,25 @@ describe('PromotionProviderRepository', () => {
 		});
 	});
 
+	describe('updateProvider', () => {
+		it('scopes updates to the requested id with the provided changes', async () => {
+			const { repository, entityManager } = createFixture();
+			entityManager.update.mockResolvedValueOnce({ generatedMaps: [], raw: [], affected: 1 });
+
+			await repository.updateProvider(
+				'prov-42',
+				{ name: 'Renamed GitLab', auth: 'new-encrypted-token' },
+				ROOT,
+			);
+
+			expect(entityManager.update).toHaveBeenCalledWith(
+				PromotionProvider,
+				{ id: 'prov-42' },
+				{ name: 'Renamed GitLab', auth: 'new-encrypted-token' },
+			);
+		});
+	});
+
 	describe('updateProviderIfUnchanged', () => {
 		const setupQueryBuilder = (entityManager: ReturnType<typeof mock<EntityManager>>) => {
 			const queryBuilder = mock<UpdateQueryBuilder<PromotionProvider>>();
