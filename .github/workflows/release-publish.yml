@@ -66,7 +66,7 @@ jobs:
 
       - name: Dry-run publishing
         run: |
-          "$PNPM_HOME/pnpm" publish -r --no-git-checks --dry-run
+          node .github/scripts/publish-existing-npm-packages.mjs --no-git-checks --dry-run
 
       - name: Pre publishing changes
         run: |
@@ -74,7 +74,8 @@ jobs:
           node .github/scripts/ensure-provenance-fields.mjs
 
       # Since v3 the `n8n` package (packages/cli) is private and is only shipped inside the
-      # Docker image. `pnpm publish -r` skips private packages, so only the libraries go to npm.
+      # Docker image. Only non-private packages that already exist on npm are published;
+      # unpublished packages are skipped so new workspace packages cannot fail a release.
       # Publishing via `pnpm publish -r` is idempotent, as it checks if the package exists
       # and only publishes if it doesn't. So if anything goes wrong, we can easily re-try the run.
       - name: Publish packages to NPM
@@ -86,7 +87,7 @@ jobs:
           if [[ "$PUBLISH_TAG" =~ ^v?[0-9] ]]; then
             PUBLISH_TAG="release-${PUBLISH_TAG}"
           fi
-          "$PNPM_HOME/pnpm" publish -r --publish-branch "$PUBLISH_BRANCH" --access public --tag "$PUBLISH_TAG" --no-git-checks
+          node .github/scripts/publish-existing-npm-packages.mjs --publish-branch "$PUBLISH_BRANCH" --access public --tag "$PUBLISH_TAG" --no-git-checks
 
   publish-to-docker-hub:
     name: Publish to DockerHub
