@@ -42,7 +42,12 @@ import {
 } from './execution-level-tracer.types';
 import { type CustomAttributePrefixes, OtelCustomAttributesConfig } from './otel.config';
 import { toBaggageHeader, toCallerBaggage } from './caller-baggage';
-import { ATTR, BUILT_IN_ATTRIBUTE_KEYS } from './otel.constants';
+import {
+	ATTR,
+	BUILT_IN_ATTRIBUTE_KEYS,
+	NODE_TERMINATION_REASON,
+	type NodeTerminationReason,
+} from './otel.constants';
 import { OtelConfigureHook } from './otel-configure-hook';
 import type { TracingContext } from './tracing-context';
 
@@ -180,7 +185,7 @@ export class ExecutionLevelTracer {
 			});
 			span.setStatus({ code: SpanStatusCode.ERROR });
 			span.recordException(new WorkflowCrashedError());
-			this.endDanglingNodeSpans(params.executionId, 'workflow_crashed');
+			this.endDanglingNodeSpans(params.executionId, NODE_TERMINATION_REASON.workflowCrashed);
 			span.end(params.stoppedAt);
 		} catch (error) {
 			this.logger.warn('Failed to end crashed workflow span', {
@@ -257,7 +262,10 @@ export class ExecutionLevelTracer {
 
 			const replaced = executionNodes.get(params.node.name);
 			if (replaced) {
-				replaced.span.setAttribute(ATTR.NODE_TERMINATION_REASON, 'replaced_by_concurrent_run');
+				replaced.span.setAttribute(
+					ATTR.NODE_TERMINATION_REASON,
+					NODE_TERMINATION_REASON.replacedByConcurrentRun,
+				);
 				replaced.span.end();
 			}
 
@@ -394,7 +402,10 @@ export class ExecutionLevelTracer {
 		);
 	}
 
-	private endDanglingNodeSpans(executionId: string, reason = 'workflow_cancelled'): void {
+	private endDanglingNodeSpans(
+		executionId: string,
+		reason: NodeTerminationReason = NODE_TERMINATION_REASON.workflowCancelled,
+	): void {
 		const executionNodes = this.activeNodeSpansByExecutionId.get(executionId);
 		if (!executionNodes) return;
 
@@ -504,7 +515,7 @@ function getStartTime(span: Span | undefined): TimeInput {
 	return isTimeInputHrTime(startTime) ? startTime : new Date();
 }
 
-function terminateSpan(span: Span, reason: string): void {
+function terminateSpan(span: Span, reason: NodeTerminationReason): void {
 	span.setAttribute(ATTR.NODE_TERMINATION_REASON, reason);
 	span.setStatus({ code: SpanStatusCode.ERROR });
 	span.end();
