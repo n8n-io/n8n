@@ -1,0 +1,23 @@
+packages/cli/test/integration/database/repositories/lease.repository.test.ts
+  s_ebc35b53e219a9::t_e6fde1ca2d4721 218-225
+packages/modules/durable-leases/backend/src/lease-claimer.ts
+  s_ebc35b53e219a9::t_0e572f4d825950 170
+packages/@n8n/db/src/repositories/lease.repository.ts
+  s_ebc35b53e219a9::t_a7957daf215d02 247-257
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c58bbd5deca1a3d907c5db9f2d4806eedfce45bd",
+  "prompts": {},
+  "sessions": {
+    "s_ebc35b53e219a9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "94ae8ee8-763c-4d1a-b0d4-d335bc675fa8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

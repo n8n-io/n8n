@@ -1,0 +1,19 @@
+packages/cli/BREAKING-CHANGES.md
+  s_872812c2613194::t_d77ff47a445108 117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c91a39850d9cabb0b612c5cfee17178c51add769",
+  "prompts": {},
+  "sessions": {
+    "s_872812c2613194": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "357518ba-f8a4-454c-bb23-c460c3b61c9a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}
