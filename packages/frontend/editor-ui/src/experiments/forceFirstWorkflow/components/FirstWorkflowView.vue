@@ -138,10 +138,14 @@ function say(role: ChatMessage['role'], text: string) {
 const questionNumber = (id: QuestionId) => QUESTION_IDS.indexOf(id) + 1;
 
 const canGoBack = computed(() => questionIndex.value > 0);
+// The mailbox is connected or skipped. Going forward from the provider question needs it.
+const isMailboxResolved = ref(false);
+
 const canGoForward = computed(
 	() =>
 		questionIndex.value < QUESTION_IDS.length - 1 &&
-		answers.value[currentQuestion.value] !== undefined,
+		answers.value[currentQuestion.value] !== undefined &&
+		(currentQuestion.value !== 'provider' || isMailboxResolved.value),
 );
 
 function goBack() {
@@ -412,6 +416,7 @@ async function onProviderAnswered(previousProvider: DigestProvider) {
 
 	// Another mailbox needs its own credential, and its connection messages are out of date.
 	digestOptions.value.mailboxCredential = undefined;
+	isMailboxResolved.value = false;
 	flowMessages.value = flowMessages.value.filter((message) => message.after !== providerNumber);
 	flowAnchor.value = providerNumber;
 	connectTarget.value = 'mailbox';
@@ -427,13 +432,27 @@ async function onProviderAnswered(previousProvider: DigestProvider) {
 }
 
 async function onDestinationAnswered() {
-	flowAnchor.value = questionNumber('destination');
+	const destinationNumber = questionNumber('destination');
+
+	// The user can come back to this question after a test. What the flow said after it, and the
+	// test result, belong to the old answer.
+	flowMessages.value = flowMessages.value.filter((message) => message.after < destinationNumber);
+	isTestSuccessful.value = false;
+	hasTested.value = false;
+
+	flowAnchor.value = destinationNumber;
 	await syncCanvas();
 
 	say('assistant', i18n.baseText('experiments.forceFirstWorkflow.chat.built'));
 	if (digestOptions.value.destination === 'slack') {
 		connectTarget.value = 'slack';
 		hasConnectFailed.value = false;
+
+		// Slack is connected already, so only the target is left to choose.
+		if (digestOptions.value.slackCredential) {
+			askSlackKind();
+			return;
+		}
 		say('assistant', i18n.baseText('experiments.forceFirstWorkflow.connect.promptSlack'));
 		stage.value = 'connect';
 		return;
@@ -453,6 +472,8 @@ const hasConnectFailed = ref(false);
 const connectTarget = ref<ConnectTarget>('mailbox');
 const slackKind = ref<SlackTarget['kind']>('channel');
 let stopWatchingCredentials: (() => void) | undefined;
+// The connect step counts once, however often the user comes back to it.
+let hasTrackedConnect = false;
 
 const connectService = computed(() =>
 	connectTarget.value === 'slack' ? 'slack' : digestOptions.value.provider,
@@ -474,7 +495,10 @@ function finishConnecting() {
 	const isConnected =
 		options.mailboxCredential !== undefined &&
 		(options.destination !== 'slack' || options.slackCredential !== undefined);
-	forceFirstWorkflowStore.trackStepCompleted('connect', isConnected);
+	if (!hasTrackedConnect) {
+		hasTrackedConnect = true;
+		forceFirstWorkflowStore.trackStepCompleted('connect', isConnected);
+	}
 	startTesting();
 }
 
@@ -505,8 +529,12 @@ function onSlackKindSelected(kind: SlackTarget['kind']) {
 
 async function onConnected(credential: Pick<ICredentialsResponse, 'id' | 'name'>) {
 	const connected = { id: credential.id, name: credential.name };
-	if (connectTarget.value === 'slack') digestOptions.value.slackCredential = connected;
-	else digestOptions.value.mailboxCredential = connected;
+	if (connectTarget.value === 'slack') {
+		digestOptions.value.slackCredential = connected;
+	} else {
+		digestOptions.value.mailboxCredential = connected;
+		isMailboxResolved.value = true;
+	}
 
 	say(
 		'assistant',
@@ -590,8 +618,35 @@ function skipConnect() {
 		}),
 	);
 
-	if (connectTarget.value === 'slack') finishConnecting();
-	else continueAfterMailbox();
+	if (connectTarget.value === 'slack') {
+		finishConnecting();
+		return;
+	}
+	isMailboxResolved.value = true;
+	continueAfterMailbox();
+}
+
+// The user can go back from every step after the questions, to change an answer. The connections
+// stay, so a step that is done does not ask again.
+const isBackAvailable = computed(() => isConnectStage.value || stage.value === 'test');
+
+function goBackToQuestions() {
+	if (!isBackAvailable.value || isTesting.value) return;
+
+	stopWatchingCredentials?.();
+	isConnecting.value = false;
+	hasConnectFailed.value = false;
+
+	// The mailbox step goes back to the mailbox question. Every later step goes back to the destination.
+	const target: QuestionId =
+		stage.value === 'connect' && connectTarget.value === 'mailbox' ? 'provider' : 'destination';
+	const targetNumber = questionNumber(target);
+	flowMessages.value = flowMessages.value.filter((message) => message.after < targetNumber);
+	isTestSuccessful.value = false;
+	hasTested.value = false;
+
+	questionIndex.value = QUESTION_IDS.indexOf(target);
+	stage.value = 'questions';
 }
 
 onBeforeUnmount(() => stopWatchingCredentials?.());
@@ -718,6 +773,16 @@ async function onPublished() {
 							data-test-id="first-workflow-continue"
 							data-attr="first-workflow-continue"
 							@click="leave"
+						/>
+						<N8nButton
+							v-if="isBackAvailable"
+							variant="ghost"
+							:disabled="isTesting"
+							:label="i18n.baseText('experiments.forceFirstWorkflow.back')"
+							:class="$style.action"
+							data-test-id="first-workflow-back"
+							data-attr="first-workflow-back"
+							@click="goBackToQuestions"
 						/>
 					</div>
 				</div>
