@@ -1,5 +1,5 @@
 import { createTeamProject, linkUserToProject, testModules } from '@n8n/backend-test-utils';
-import { BinaryDataRepository, type Project, type User } from '@n8n/db';
+import { BinaryDataRepository, type Project, ProjectRepository, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
@@ -127,6 +127,9 @@ describe('knowledge collection file routes', () => {
 
 	it('answers 404 for the private collection of an agent', async () => {
 		const agent = await createAgent({ name: 'Support agent', projectId: project.id });
+		const personalProject = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
+			agent.identityId,
+		);
 		const privateId = generateNanoId();
 		await Container.get(DataSource)
 			.getRepository(KnowledgeCollection)
@@ -136,6 +139,7 @@ describe('knowledge collection file routes', () => {
 				slug: `agent_${privateId}`.slice(0, 24),
 				kind: 'agent',
 				agentId: agent.id,
+				projectId: personalProject.id,
 			});
 		const privatePath = `/projects/${project.id}/knowledge/collections/${privateId}`;
 
@@ -144,6 +148,14 @@ describe('knowledge collection file routes', () => {
 		await server.authAgentFor(editor).delete(`${privatePath}/files/any-file`).expect(404);
 		await server.authAgentFor(editor).get(`${privatePath}/agents`).expect(404);
 		expect((await upload(editor, 'guide.txt', 'hello', `${privatePath}/files`)).status).toBe(404);
+
+		// The owner has a global scope, so only the kind keeps the private collection
+		// out of the routes of its home project.
+		const owner = await createOwner();
+		const homePath = `/projects/${personalProject.id}/knowledge/collections/${privateId}`;
+		await server.authAgentFor(owner).get(homePath).expect(404);
+		await server.authAgentFor(owner).get(`${homePath}/files`).expect(404);
+		expect((await upload(owner, 'guide.txt', 'hello', `${homePath}/files`)).status).toBe(404);
 	});
 
 	it('leaves no temp file of a refused upload', async () => {
