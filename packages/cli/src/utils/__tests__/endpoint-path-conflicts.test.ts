@@ -78,9 +78,29 @@ describe('findEndpointPathConflicts', () => {
 		]);
 	});
 
-	it('ignores a webhook-style path under the REST path, because REST has no catch-all route', () => {
+	it('finds a webhook-style path under the REST path, because it registers before the REST routes', () => {
 		const config = defaultConfig();
-		config.endpoints.webhook = 'rest/hooks';
+		config.endpoints.webhook = 'rest/workflows';
+
+		expect(findEndpointPathConflicts(config)).toEqual([
+			'N8N_ENDPOINT_REST="rest" overlaps N8N_ENDPOINT_WEBHOOK="rest/workflows"',
+		]);
+	});
+
+	it('finds a path one segment under a waiting path', () => {
+		const config = defaultConfig();
+		config.endpoints.webhookWaiting = 'foo';
+		config.endpoints.webhook = 'foo/bar';
+
+		expect(findEndpointPathConflicts(config)).toEqual([
+			'N8N_ENDPOINT_WEBHOOK="foo/bar" overlaps N8N_ENDPOINT_WEBHOOK_WAIT="foo"',
+		]);
+	});
+
+	it('ignores a path two segments under a waiting path, because waiting routes match at most two segments', () => {
+		const config = defaultConfig();
+		config.endpoints.webhookWaiting = 'foo';
+		config.endpoints.webhook = 'foo/bar/baz';
 
 		expect(findEndpointPathConflicts(config)).toEqual([]);
 	});
