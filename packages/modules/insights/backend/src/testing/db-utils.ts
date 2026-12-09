@@ -108,5 +108,5 @@ export async function createCompactedInsightsEvent(
 	event.periodUnit = parameters.periodUnit;
 	event.periodStart = parameters.periodStart.toUTC().startOf(parameters.periodUnit).toJSDate();
 
-	return await insightsByPeriodRepository.save(event);
+	return await insightsByPeriodRepository.saveFixtureEvent(event, {});
 }

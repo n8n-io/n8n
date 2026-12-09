@@ -7,7 +7,12 @@ import {
 	testModules,
 } from '@n8n/backend-test-utils';
 import type { Project, User, WorkflowEntity } from '@n8n/db';
-import { DbConnectionOptions, DbLockService, SharedWorkflowRepository } from '@n8n/db';
+import {
+	DbConnectionOptions,
+	DbLockService,
+	SharedWorkflowRepository,
+	TransactionRunner,
+} from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { EntityManager, QueryRunner, SelectQueryBuilder } from '@n8n/typeorm';
 import { DataSource } from '@n8n/typeorm';
@@ -26,7 +31,6 @@ import {
 } from '../insights-by-period.repository';
 import { InsightsConfig } from '../insights.config';
 import { InsightsRaw } from '../insights-raw.entity';
-import { InsightsRawRepository } from '../insights-raw.repository';
 import { TypeToNumber } from '../insights-shared';
 import { createMember } from './test-users';
 
@@ -101,16 +105,19 @@ describe('InsightsByPeriodRepository', () => {
 					getRawMany: vi.fn().mockResolvedValue(mockResult),
 				};
 
-				vi.spyOn(insightsByPeriodRepository.manager, 'createQueryBuilder').mockReturnValueOnce(
+				vi.spyOn(Container.get(DataSource).manager, 'createQueryBuilder').mockReturnValueOnce(
 					queryBuilderMock as unknown as SelectQueryBuilder<InsightsByPeriod>,
 				);
 
-				const result = await insightsByPeriodRepository.getInsightsByTime({
-					startDate: new Date('2023-10-01T00:00:00Z'),
-					endDate: new Date('2023-10-02T00:00:00Z'),
-					periodUnit: 'day',
-					insightTypes: ['success', 'failure', 'time_saved_min'],
-				});
+				const result = await insightsByPeriodRepository.getInsightsByTime(
+					{
+						startDate: new Date('2023-10-01T00:00:00Z'),
+						endDate: new Date('2023-10-02T00:00:00Z'),
+						periodUnit: 'day',
+						insightTypes: ['success', 'failure', 'time_saved_min'],
+					},
+					{},
+				);
 
 				// ASSERT
 				expect(result[0]?.periodStart).not.toBeNull();
@@ -163,13 +170,16 @@ describe('InsightsByPeriodRepository', () => {
 			});
 
 			// ACT
-			const result = await insightsByPeriodRepository.getInsightsByTime({
-				periodUnit: 'day',
-				insightTypes: ['success'],
-				startDate: localDayStart.toJSDate(),
-				endDate: localDayEnd.toJSDate(),
-				timeZone: 'Europe/Berlin',
-			});
+			const result = await insightsByPeriodRepository.getInsightsByTime(
+				{
+					periodUnit: 'day',
+					insightTypes: ['success'],
+					startDate: localDayStart.toJSDate(),
+					endDate: localDayEnd.toJSDate(),
+					timeZone: 'Europe/Berlin',
+				},
+				{},
+			);
 
 			// ASSERT
 			expect(result).toHaveLength(1);
@@ -202,12 +212,15 @@ describe('InsightsByPeriodRepository', () => {
 			});
 
 			// ACT
-			const result = await insightsByPeriodRepository.getInsightsByTime({
-				periodUnit: 'day',
-				insightTypes: ['success'],
-				startDate: utcDayStart.toJSDate(),
-				endDate: utcDayStart.endOf('day').toJSDate(),
-			});
+			const result = await insightsByPeriodRepository.getInsightsByTime(
+				{
+					periodUnit: 'day',
+					insightTypes: ['success'],
+					startDate: utcDayStart.toJSDate(),
+					endDate: utcDayStart.endOf('day').toJSDate(),
+				},
+				{},
+			);
 
 			// ASSERT
 			expect(result).toHaveLength(1);
@@ -244,13 +257,16 @@ describe('InsightsByPeriodRepository', () => {
 			}
 
 			// ACT
-			const result = await insightsByPeriodRepository.getInsightsByTime({
-				periodUnit: 'day',
-				insightTypes: ['success'],
-				startDate: startDate.toJSDate(),
-				endDate: endDate.toJSDate(),
-				timeZone: 'Europe/Berlin',
-			});
+			const result = await insightsByPeriodRepository.getInsightsByTime(
+				{
+					periodUnit: 'day',
+					insightTypes: ['success'],
+					startDate: startDate.toJSDate(),
+					endDate: endDate.toJSDate(),
+					timeZone: 'Europe/Berlin',
+				},
+				{},
+			);
 
 			// ASSERT
 			expect(result).toHaveLength(1);
@@ -286,14 +302,17 @@ describe('InsightsByPeriodRepository', () => {
 			}
 
 			// ACT
-			const result = await insightsByPeriodRepository.getInsightsByTime({
-				periodUnit: 'day',
-				insightTypes: ['success'],
-				startDate: startDate.toJSDate(),
-				endDate: endDate.toJSDate(),
-				timeZone: 'Europe/Berlin',
-				projectId: project.id,
-			});
+			const result = await insightsByPeriodRepository.getInsightsByTime(
+				{
+					periodUnit: 'day',
+					insightTypes: ['success'],
+					startDate: startDate.toJSDate(),
+					endDate: endDate.toJSDate(),
+					timeZone: 'Europe/Berlin',
+					projectId: project.id,
+				},
+				{},
+			);
 
 			// ASSERT
 			expect(
@@ -332,14 +351,17 @@ describe('InsightsByPeriodRepository', () => {
 			}
 
 			// ACT
-			const result = await insightsByPeriodRepository.getInsightsByTime({
-				periodUnit: 'week',
-				insightTypes: ['success'],
-				startDate: startDate.toJSDate(),
-				endDate: endDate.toJSDate(),
-				timeZone: 'Europe/Berlin',
-				projectId: project.id,
-			});
+			const result = await insightsByPeriodRepository.getInsightsByTime(
+				{
+					periodUnit: 'week',
+					insightTypes: ['success'],
+					startDate: startDate.toJSDate(),
+					endDate: endDate.toJSDate(),
+					timeZone: 'Europe/Berlin',
+					projectId: project.id,
+				},
+				{},
+			);
 
 			// ASSERT
 			expect(
@@ -375,16 +397,10 @@ describe('InsightsByPeriodRepository', () => {
 			// ARRANGE
 			const insightsConfig = Container.get(InsightsConfig);
 			const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
-			const transactionSpy = vi.spyOn(insightsByPeriodRepository.manager, 'transaction');
+			const transactionSpy = vi.spyOn(Container.get(DataSource).manager, 'transaction');
 			const project = await createTeamProject();
 			const workflow = await createWorkflow({ nodes: [] }, project);
 			await createMetadata(workflow);
-
-			const batchQuery = insightsByPeriodRepository.getPeriodInsightsBatchQuery({
-				periodUnitToCompactFrom: 'hour',
-				compactionBatchSize: insightsConfig.compactionBatchSize,
-				maxAgeInDays: insightsConfig.compactionHourlyToDailyThresholdDays,
-			});
 
 			// Create test data
 			const promises = [];
@@ -400,11 +416,15 @@ describe('InsightsByPeriodRepository', () => {
 			// ACT
 			for (let i = 0; i < 10; i++) {
 				promises.push(
-					insightsByPeriodRepository.compactSourceDataIntoInsightPeriod({
-						sourceBatchQuery: batchQuery,
-						sourceTableName: insightsByPeriodRepository.metadata.tableName,
-						periodUnitToCompactInto: 'day',
-					}),
+					insightsByPeriodRepository.compactPeriodDataIntoPeriod(
+						{
+							periodUnitToCompactFrom: 'hour',
+							periodUnitToCompactInto: 'day',
+							compactionBatchSize: insightsConfig.compactionBatchSize,
+							maxAgeInDays: insightsConfig.compactionHourlyToDailyThresholdDays,
+						},
+						{},
+					),
 				);
 			}
 
@@ -428,7 +448,6 @@ describe('InsightsByPeriodRepository', () => {
 					'Project',
 				]);
 				const dataSource = Container.get(DataSource);
-				const insightsRawRepository = Container.get(InsightsRawRepository);
 				const project = await createTeamProject();
 				const workflow = await createWorkflow({ nodes: [] }, project);
 				await createMetadata(workflow);
@@ -446,16 +465,13 @@ describe('InsightsByPeriodRepository', () => {
 					Container.get(InsightsByPeriodRepository),
 					new InsightsByPeriodRepository(
 						otherInstance,
+						Container.get(TransactionRunner),
 						Container.get(SharedWorkflowRepository),
 						new DbLockService(otherInstance, Container.get(DatabaseConfig)),
 					),
 				];
 				const compact = async (repository: InsightsByPeriodRepository) =>
-					await repository.compactSourceDataIntoInsightPeriod({
-						sourceBatchQuery: insightsRawRepository.getRawInsightsBatchQuery(500, {}),
-						sourceTableName: insightsRawRepository.getTableName({}),
-						periodUnitToCompactInto: 'hour',
-					});
+					await repository.compactRawDataIntoHour(500, {});
 				const pause = pauseFirstTransactionAfterRead(dataSource.manager);
 
 				// ACT
@@ -475,7 +491,7 @@ describe('InsightsByPeriodRepository', () => {
 				// ASSERT
 				expect(compacted[0] + compacted[1]).toBe(3);
 				await expect(dataSource.getRepository(InsightsRaw).count()).resolves.toBe(0);
-				const hourly = await runners[0].find();
+				const hourly = await dataSource.getRepository(InsightsByPeriod).find();
 				expect(hourly).toHaveLength(1);
 				expect(hourly[0].value).toBe(3);
 			},
@@ -490,8 +506,9 @@ describe('InsightsByPeriodRepository', () => {
 		beforeAll(async () => {
 			if (!isPostgres) return;
 			repository = Container.get(InsightsByPeriodRepository);
-			const { schema, tableName } = repository.metadata;
-			const esc = (name: string): string => repository.manager.connection.driver.escape(name);
+			const dataSource = Container.get(DataSource);
+			const { schema, tableName } = dataSource.getMetadata(InsightsByPeriod);
+			const esc = (name: string): string => dataSource.manager.connection.driver.escape(name);
 			table = schema ? `${esc(schema)}.${esc(tableName)}` : esc(tableName);
 			otherInstance = new DataSource(Container.get(DbConnectionOptions).getOptions());
 			await otherInstance.initialize();
@@ -536,7 +553,9 @@ describe('InsightsByPeriodRepository', () => {
 			const fresh = Array.from({ length: 24 }, (_, hour) =>
 				row(now.minus({ days: 1, hours: hour })),
 			);
-			await repository.save([...old, ...fresh]);
+			await Container.get(DataSource)
+				.getRepository(InsightsByPeriod)
+				.save([...old, ...fresh]);
 			return { old: old.length, fresh: fresh.length };
 		}
 
@@ -576,7 +595,7 @@ describe('InsightsByPeriodRepository', () => {
 				// ACT
 				let affected: number | null | undefined;
 				try {
-					const pending = repository.pruneOldData(10);
+					const pending = repository.pruneOldData(10, {});
 					const outcome = await Promise.race([
 						pending.then(() => 'finished'),
 						sleep(300).then(() => 'blocked'),
@@ -590,7 +609,9 @@ describe('InsightsByPeriodRepository', () => {
 
 				// ASSERT
 				expect(affected).toBe(0);
-				await expect(repository.count()).resolves.toBe(seeded.fresh);
+				await expect(
+					Container.get(DataSource).getRepository(InsightsByPeriod).count(),
+				).resolves.toBe(seeded.fresh);
 			},
 		);
 
@@ -606,7 +627,7 @@ describe('InsightsByPeriodRepository', () => {
 				// ACT
 				let affected: number | null | undefined;
 				try {
-					const pending = repository.pruneOldData(10);
+					const pending = repository.pruneOldData(10, {});
 					await sleep(300);
 					await holder.commitTransaction();
 					({ affected } = await pending);
@@ -616,7 +637,9 @@ describe('InsightsByPeriodRepository', () => {
 
 				// ASSERT
 				expect(affected).toBe(seeded.old - 100);
-				await expect(repository.count()).resolves.toBe(seeded.fresh);
+				await expect(
+					Container.get(DataSource).getRepository(InsightsByPeriod).count(),
+				).resolves.toBe(seeded.fresh);
 			},
 		);
 	});
@@ -651,7 +674,7 @@ describe('InsightsByPeriodRepository', () => {
 				});
 			}
 
-			await expect(repository.getEarliestDataDate()).resolves.toEqual(
+			await expect(repository.getEarliestDataDate({})).resolves.toEqual(
 				new Date('2026-03-16T00:00:00.000Z'),
 			);
 		});
@@ -703,7 +726,7 @@ describe('InsightsByPeriodRepository', () => {
 				await seed(await newWorkflow(), [['billable', 2, '2026-03-20T15:00:00']]);
 
 				await expect(
-					repository.getDailyBillableExecutions({ startDate, endDate }),
+					repository.getDailyBillableExecutions({ startDate, endDate }, {}),
 				).resolves.toEqual([{ day: '2026-03-20', billable: 6 }]);
 			});
 
@@ -718,7 +741,7 @@ describe('InsightsByPeriodRepository', () => {
 				]);
 
 				await expect(
-					repository.getDailyBillableExecutions({ startDate, endDate }),
+					repository.getDailyBillableExecutions({ startDate, endDate }, {}),
 				).resolves.toEqual([{ day: '2026-03-20', billable: 4 }]);
 			});
 
@@ -732,7 +755,7 @@ describe('InsightsByPeriodRepository', () => {
 				]);
 
 				await expect(
-					repository.getDailyBillableExecutions({ startDate, endDate }),
+					repository.getDailyBillableExecutions({ startDate, endDate }, {}),
 				).resolves.toEqual([
 					{ day: '2026-03-20', billable: 3 },
 					{ day: '2026-03-21', billable: 4 },
@@ -747,7 +770,7 @@ describe('InsightsByPeriodRepository', () => {
 				]);
 
 				await expect(
-					repository.getDailyBillableExecutions({ startDate, endDate }),
+					repository.getDailyBillableExecutions({ startDate, endDate }, {}),
 				).resolves.toEqual([
 					{ day: '2026-03-20', billable: 3 },
 					{ day: '2026-03-21', billable: 5 },
@@ -766,7 +789,7 @@ describe('InsightsByPeriodRepository', () => {
 				]);
 
 				await expect(
-					repository.getDailyBillableExecutions({ startDate, endDate }),
+					repository.getDailyBillableExecutions({ startDate, endDate }, {}),
 				).resolves.toEqual([
 					{ day: '2026-03-20', billable: 1 },
 					{ day: '2026-03-21', billable: 2 },
@@ -780,10 +803,13 @@ describe('InsightsByPeriodRepository', () => {
 					['billable', 2, '2026-03-22T10:00:00'],
 				]);
 
-				const days = await repository.getDailyBillableExecutions({
-					startDate,
-					endDate: new Date('2026-03-22T00:00:00.000Z'),
-				});
+				const days = await repository.getDailyBillableExecutions(
+					{
+						startDate,
+						endDate: new Date('2026-03-22T00:00:00.000Z'),
+					},
+					{},
+				);
 
 				expect(days.map(({ day }) => day)).toEqual(['2026-03-20', '2026-03-22']);
 			});
@@ -798,7 +824,7 @@ describe('InsightsByPeriodRepository', () => {
 					['billable', 4, '2026-03-19T10:00:00', 'day'],
 				]);
 
-				await expect(repository.getFirstBillableDay()).resolves.toBe('2026-03-17');
+				await expect(repository.getFirstBillableDay({})).resolves.toBe('2026-03-17');
 			});
 
 			test('returns null without billable rows', async () => {
@@ -807,7 +833,7 @@ describe('InsightsByPeriodRepository', () => {
 					['failure', 1, '2026-03-16T10:00:00'],
 				]);
 
-				await expect(repository.getFirstBillableDay()).resolves.toBeNull();
+				await expect(repository.getFirstBillableDay({})).resolves.toBeNull();
 			});
 		});
 
@@ -826,9 +852,10 @@ describe('InsightsByPeriodRepository', () => {
 
 			async function setSessionTimeZone(timeZone: string) {
 				expect(Container.get(GlobalConfig).database.postgresdb.poolSize).toBe(1);
-				await repository.query(`SET TIME ZONE '${timeZone}'`);
+				const dataSource = Container.get(DataSource);
+				await dataSource.query(`SET TIME ZONE '${timeZone}'`);
 				onTestFinished(async () => {
-					await repository.query('RESET TIME ZONE');
+					await dataSource.query('RESET TIME ZONE');
 				});
 			}
 
@@ -839,7 +866,7 @@ describe('InsightsByPeriodRepository', () => {
 					await setSessionTimeZone(timeZone);
 
 					await expect(
-						repository.getDailyBillableExecutions({ startDate: day, endDate: day }),
+						repository.getDailyBillableExecutions({ startDate: day, endDate: day }, {}),
 					).resolves.toEqual([{ day: '2026-03-20', billable: 111 }]);
 				},
 			);
@@ -850,13 +877,16 @@ describe('InsightsByPeriodRepository', () => {
 					await seedAroundUtcDay('success');
 					await setSessionTimeZone(timeZone);
 
-					const result = await repository.getInsightsByTime({
-						periodUnit: 'day',
-						insightTypes: ['success'],
-						startDate: day,
-						endDate: day,
-						timeZone: 'UTC',
-					});
+					const result = await repository.getInsightsByTime(
+						{
+							periodUnit: 'day',
+							insightTypes: ['success'],
+							startDate: day,
+							endDate: day,
+							timeZone: 'UTC',
+						},
+						{},
+					);
 
 					expect(result).toHaveLength(1);
 					expect(result[0]?.succeeded).toBe(111);
@@ -872,12 +902,15 @@ describe('InsightsByPeriodRepository', () => {
 					await seedAroundUtcDay('success');
 					await setSessionTimeZone(timeZone);
 
-					const result = await repository.getInsightsByTime({
-						periodUnit: 'day',
-						insightTypes: ['success'],
-						startDate: day,
-						endDate: day,
-					});
+					const result = await repository.getInsightsByTime(
+						{
+							periodUnit: 'day',
+							insightTypes: ['success'],
+							startDate: day,
+							endDate: day,
+						},
+						{},
+					);
 
 					expect(result).toEqual([
 						expect.objectContaining({ periodStart: '2026-03-20T00:00:00.000Z', succeeded: 111 }),
@@ -939,10 +972,13 @@ describe('InsightsByPeriodRepository', () => {
 			test('should aggregate both workflows when no access filter is applied', async () => {
 				const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
 
-				const rows = await insightsByPeriodRepository.getPreviousAndCurrentPeriodTypeAggregates({
-					startDate,
-					endDate,
-				});
+				const rows = await insightsByPeriodRepository.getPreviousAndCurrentPeriodTypeAggregates(
+					{
+						startDate,
+						endDate,
+					},
+					{},
+				);
 
 				const currentSuccessTotal = rows.find(
 					(row) => row.period === 'current' && row.type === TypeToNumber.success,
@@ -956,11 +992,14 @@ describe('InsightsByPeriodRepository', () => {
 			test('should exclude workflows outside the access filter', async () => {
 				const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
 
-				const rows = await insightsByPeriodRepository.getPreviousAndCurrentPeriodTypeAggregates({
-					startDate,
-					endDate,
-					accessFilter,
-				});
+				const rows = await insightsByPeriodRepository.getPreviousAndCurrentPeriodTypeAggregates(
+					{
+						startDate,
+						endDate,
+						accessFilter,
+					},
+					{},
+				);
 
 				const currentSuccessTotal = rows.find(
 					(row) => row.period === 'current' && row.type === TypeToNumber.success,
@@ -974,10 +1013,13 @@ describe('InsightsByPeriodRepository', () => {
 			test('should return both workflows when no access filter is applied', async () => {
 				const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
 
-				const { count, rows } = await insightsByPeriodRepository.getInsightsByWorkflow({
-					startDate,
-					endDate,
-				});
+				const { count, rows } = await insightsByPeriodRepository.getInsightsByWorkflow(
+					{
+						startDate,
+						endDate,
+					},
+					{},
+				);
 
 				expect(count).toBe(2);
 				expect(rows.map((row) => row.workflowId).sort()).toEqual(
@@ -988,11 +1030,14 @@ describe('InsightsByPeriodRepository', () => {
 			test('should exclude workflows outside the access filter', async () => {
 				const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
 
-				const { count, rows } = await insightsByPeriodRepository.getInsightsByWorkflow({
-					startDate,
-					endDate,
-					accessFilter,
-				});
+				const { count, rows } = await insightsByPeriodRepository.getInsightsByWorkflow(
+					{
+						startDate,
+						endDate,
+						accessFilter,
+					},
+					{},
+				);
 
 				expect(count).toBe(1);
 				expect(rows).toHaveLength(1);
@@ -1005,12 +1050,15 @@ describe('InsightsByPeriodRepository', () => {
 			test('should aggregate both workflows when no access filter is applied', async () => {
 				const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
 
-				const rows = await insightsByPeriodRepository.getInsightsByTime({
-					startDate,
-					endDate,
-					periodUnit: 'day',
-					insightTypes: ['success'],
-				});
+				const rows = await insightsByPeriodRepository.getInsightsByTime(
+					{
+						startDate,
+						endDate,
+						periodUnit: 'day',
+						insightTypes: ['success'],
+					},
+					{},
+				);
 
 				const totalSucceeded = rows.reduce((sum, row) => sum + (row.succeeded ?? 0), 0);
 
@@ -1020,18 +1068,147 @@ describe('InsightsByPeriodRepository', () => {
 			test('should exclude workflows outside the access filter', async () => {
 				const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
 
-				const rows = await insightsByPeriodRepository.getInsightsByTime({
-					startDate,
-					endDate,
-					periodUnit: 'day',
-					insightTypes: ['success'],
-					accessFilter,
-				});
+				const rows = await insightsByPeriodRepository.getInsightsByTime(
+					{
+						startDate,
+						endDate,
+						periodUnit: 'day',
+						insightTypes: ['success'],
+						accessFilter,
+					},
+					{},
+				);
 
 				const totalSucceeded = rows.reduce((sum, row) => sum + (row.succeeded ?? 0), 0);
 
 				expect(totalSucceeded).toBe(accessibleInsight.value);
 			});
+		});
+	});
+
+	describe('transaction participation', () => {
+		const createEvent = (
+			metaId: number,
+			type: InsightsByPeriod['type'],
+			value: number,
+			periodUnit: InsightsByPeriod['periodUnit'],
+			periodStart: Date,
+		) => {
+			const event = new InsightsByPeriod();
+			event.metaId = metaId;
+			event.type = type;
+			event.value = value;
+			event.periodUnit = periodUnit;
+			event.periodStart = periodStart;
+			return event;
+		};
+
+		async function truncateInsights(): Promise<void> {
+			await testDb.truncate(['InsightsByPeriod', 'InsightsMetadata', 'WorkflowEntity', 'Project']);
+		}
+
+		beforeEach(async () => {
+			await truncateInsights();
+		});
+
+		afterAll(async () => {
+			await truncateInsights();
+		});
+
+		test('reads, writes, and deletes inside an active transaction', async () => {
+			const repository = Container.get(InsightsByPeriodRepository);
+			const transactionRunner = Container.get(TransactionRunner);
+			const project = await createTeamProject();
+			const workflow = await createWorkflow({}, project);
+			const otherWorkflow = await createWorkflow({}, project);
+			const metadata = await createMetadata(workflow);
+			const otherMetadata = await createMetadata(otherWorkflow);
+			const dayStart = new Date('2025-01-10T00:00:00.000Z');
+			const dayEnd = new Date('2025-01-11T00:00:00.000Z');
+
+			await transactionRunner.run({}, async (ctx) => {
+				const saved = await repository.saveFixtureEvent(
+					createEvent(metadata.metaId, 'success', 3, 'day', dayStart),
+					ctx,
+				);
+				expect(saved.id).toBeGreaterThan(0);
+
+				await repository.saveFixtureEvent(
+					createEvent(metadata.metaId, 'billable', 2, 'day', dayStart),
+					ctx,
+				);
+				await repository.saveFixtureEvent(
+					createEvent(otherMetadata.metaId, 'success', 4, 'day', dayStart),
+					ctx,
+				);
+
+				const byWorkflow = await repository.findFixtureByWorkflowIdWithMetadata(workflow.id, ctx);
+				expect(byWorkflow).toHaveLength(2);
+				expect(byWorkflow.every((row) => row.metadata.workflowId === workflow.id)).toBe(true);
+
+				await expect(repository.getEarliestDataDate(ctx)).resolves.toEqual(dayStart);
+				await expect(repository.getFirstBillableDay(ctx)).resolves.toBe('2025-01-10');
+				await expect(
+					repository.getDailyBillableExecutions({ startDate: dayStart, endDate: dayEnd }, ctx),
+				).resolves.toEqual([{ day: '2025-01-10', billable: 2 }]);
+
+				const aggregates = await repository.getPreviousAndCurrentPeriodTypeAggregates(
+					{ startDate: dayStart, endDate: dayEnd },
+					ctx,
+				);
+				expect(
+					Number(
+						aggregates.find((row) => row.period === 'current' && row.type === TypeToNumber.success)
+							?.total_value,
+					),
+				).toBe(7);
+
+				const workflowRows = await repository.getInsightsByWorkflow(
+					{ startDate: dayStart, endDate: dayEnd },
+					ctx,
+				);
+				expect(workflowRows.count).toBe(2);
+
+				const timeRows = await repository.getInsightsByTime(
+					{ periodUnit: 'day', insightTypes: ['success'], startDate: dayStart, endDate: dayEnd },
+					ctx,
+				);
+				expect(timeRows).toHaveLength(1);
+				expect(timeRows[0].succeeded).toBe(7);
+
+				const pruned = await repository.pruneOldData(1, ctx);
+				expect(pruned.affected).toBe(3);
+			});
+
+			await expect(Container.get(DataSource).getRepository(InsightsByPeriod).count()).resolves.toBe(
+				0,
+			);
+		});
+
+		test('rolls back writes when the transaction throws', async () => {
+			const repository = Container.get(InsightsByPeriodRepository);
+			const transactionRunner = Container.get(TransactionRunner);
+			const workflow = await createWorkflow({}, await createTeamProject());
+			const metadata = await createMetadata(workflow);
+			const existing = await repository.saveFixtureEvent(
+				createEvent(metadata.metaId, 'success', 1, 'day', new Date('2024-01-10T00:00:00.000Z')),
+				{},
+			);
+
+			await expect(
+				transactionRunner.run({}, async (ctx) => {
+					await repository.saveFixtureEvent(
+						createEvent(metadata.metaId, 'success', 5, 'day', new Date('2025-01-10T00:00:00.000Z')),
+						ctx,
+					);
+					await repository.pruneOldData(1, ctx);
+					throw new Error('rollback');
+				}),
+			).rejects.toThrow('rollback');
+
+			const remaining = await Container.get(DataSource).getRepository(InsightsByPeriod).find();
+			expect(remaining).toHaveLength(1);
+			expect(remaining[0].id).toBe(existing.id);
 		});
 	});
 });

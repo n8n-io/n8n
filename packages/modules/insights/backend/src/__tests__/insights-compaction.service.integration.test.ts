@@ -8,7 +8,6 @@ import { DateTime } from 'luxon';
 import { mock } from 'vitest-mock-extended';
 
 import { InsightsRaw } from '../insights-raw.entity';
-import { InsightsRawRepository } from '../insights-raw.repository';
 
 import {
 	createMetadata,
@@ -17,7 +16,8 @@ import {
 	createRawInsightsEvents,
 } from '../testing/db-utils';
 import type { PeriodUnit } from '../insights-shared';
-import { InsightsByPeriodRepository } from '../insights-by-period.repository';
+import { InsightsByPeriod } from '../insights-by-period.entity';
+import type { InsightsByPeriodRepository } from '../insights-by-period.repository';
 import { InsightsCompactionService } from '../insights-compaction.service';
 import { InsightsConfig } from '../insights.config';
 
@@ -94,7 +94,7 @@ async function createRawSuccessEvents(
 }
 
 async function getCompactedTotal(periodUnit: PeriodUnit) {
-	const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
+	const insightsByPeriodRepository = Container.get(DataSource).getRepository(InsightsByPeriod);
 	const insights = await insightsByPeriodRepository.find();
 
 	return insights
@@ -139,7 +139,7 @@ describe('compaction', () => {
 			// ARRANGE
 			const insightsCompactionService = Container.get(InsightsCompactionService);
 			const insightsRawRepository = Container.get(DataSource).getRepository(InsightsRaw);
-			const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
+			const insightsByPeriodRepository = Container.get(DataSource).getRepository(InsightsByPeriod);
 
 			const project = await createTeamProject();
 			const workflow = await createWorkflow({}, project);
@@ -170,7 +170,7 @@ describe('compaction', () => {
 			// ARRANGE
 			const insightsCompactionService = Container.get(InsightsCompactionService);
 			const insightsRawRepository = Container.get(DataSource).getRepository(InsightsRaw);
-			const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
+			const insightsByPeriodRepository = Container.get(DataSource).getRepository(InsightsByPeriod);
 
 			const project = await createTeamProject();
 			const workflow = await createWorkflow({}, project);
@@ -203,7 +203,7 @@ describe('compaction', () => {
 			// ARRANGE
 			const insightsCompactionService = Container.get(InsightsCompactionService);
 			const insightsRawRepository = Container.get(DataSource).getRepository(InsightsRaw);
-			const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
+			const insightsByPeriodRepository = Container.get(DataSource).getRepository(InsightsByPeriod);
 
 			const project = await createTeamProject();
 			const workflow1 = await createWorkflow({}, project);
@@ -306,7 +306,7 @@ describe('compaction', () => {
 			// ARRANGE
 			const insightsCompactionService = Container.get(InsightsCompactionService);
 			const insightsRawRepository = Container.get(DataSource).getRepository(InsightsRaw);
-			const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
+			const insightsByPeriodRepository = Container.get(DataSource).getRepository(InsightsByPeriod);
 
 			const project = await createTeamProject();
 			const workflow = await createWorkflow({}, project);
@@ -349,7 +349,7 @@ describe('compaction', () => {
 			// ARRANGE
 			const insightsCompactionService = Container.get(InsightsCompactionService);
 			const insightsRawRepository = Container.get(DataSource).getRepository(InsightsRaw);
-			const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
+			const insightsByPeriodRepository = Container.get(DataSource).getRepository(InsightsByPeriod);
 
 			const project = await createTeamProject();
 			const workflow = await createWorkflow({}, project);
@@ -384,7 +384,6 @@ describe('compaction', () => {
 			const logger = mock<Logger>({ scoped: vi.fn().mockReturnThis() });
 			const insightsCompactionService = new InsightsCompactionService(
 				mock<InsightsByPeriodRepository>(),
-				mock<InsightsRawRepository>(),
 				mock<InsightsConfig>({
 					compactionBatchSize: 2,
 					compactionBatchDelayMilliseconds: 0,
@@ -700,7 +699,7 @@ describe('compaction', () => {
 		])('$name', async ({ periodStarts, batches }) => {
 			// ARRANGE
 			const insightsCompactionService = Container.get(InsightsCompactionService);
-			const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
+			const insightsByPeriodRepository = Container.get(DataSource).getRepository(InsightsByPeriod);
 
 			const project = await createTeamProject();
 			const workflow = await createWorkflow({}, project);
@@ -787,7 +786,7 @@ describe('compaction', () => {
 		])('$name', async ({ periodStarts, batches }) => {
 			// ARRANGE
 			const insightsCompactionService = Container.get(InsightsCompactionService);
-			const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
+			const insightsByPeriodRepository = Container.get(DataSource).getRepository(InsightsByPeriod);
 
 			const project = await createTeamProject();
 			const workflow = await createWorkflow({}, project);
@@ -845,7 +844,7 @@ describe('compaction', () => {
 		test('insights by period older than the hourly to daily threshold are not compacted', async () => {
 			// ARRANGE
 			const insightsCompactionService = Container.get(InsightsCompactionService);
-			const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
+			const insightsByPeriodRepository = Container.get(DataSource).getRepository(InsightsByPeriod);
 			const config = Container.get(InsightsConfig);
 
 			const project = await createTeamProject();
@@ -887,7 +886,7 @@ describe('compaction', () => {
 		test('insights by period older than the daily to weekly threshold are not compacted', async () => {
 			// ARRANGE
 			const insightsCompactionService = Container.get(InsightsCompactionService);
-			const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
+			const insightsByPeriodRepository = Container.get(DataSource).getRepository(InsightsByPeriod);
 			const config = Container.get(InsightsConfig);
 
 			const project = await createTeamProject();
@@ -929,7 +928,7 @@ describe('compaction', () => {
 	describe.runIf(isPostgres)('Postgres session time zone other than UTC', () => {
 		async function setSessionTimeZone(timeZone: string) {
 			expect(Container.get(GlobalConfig).database.postgresdb.poolSize).toBe(1);
-			const repository = Container.get(InsightsByPeriodRepository);
+			const repository = Container.get(DataSource).getRepository(InsightsByPeriod);
 			await repository.query(`SET TIME ZONE '${timeZone}'`);
 			onTestFinished(async () => {
 				await repository.query('RESET TIME ZONE');
@@ -949,9 +948,11 @@ describe('compaction', () => {
 		}
 
 		async function getPeriods(periodUnit: PeriodUnit) {
-			const insights = await Container.get(InsightsByPeriodRepository).find({
-				order: { periodStart: 1 },
-			});
+			const insights = await Container.get(DataSource)
+				.getRepository(InsightsByPeriod)
+				.find({
+					order: { periodStart: 1 },
+				});
 			return insights
 				.filter((insight) => insight.periodUnit === periodUnit)
 				.map(({ periodStart, value }) => ({ periodStart: periodStart.toISOString(), value }));

@@ -893,7 +893,7 @@ describe('InsightsService', () => {
 				expect(mockProjectScopeService.getProjectIds).toHaveBeenCalledWith(user, ['workflow:read']);
 				expect(
 					mockInsightsByPeriodRepository.getPreviousAndCurrentPeriodTypeAggregates,
-				).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'project-1' }));
+				).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'project-1' }), {});
 			});
 
 			it('should query without an access filter for users with the global workflow read scope', async () => {
@@ -903,7 +903,7 @@ describe('InsightsService', () => {
 
 				expect(
 					mockInsightsByPeriodRepository.getPreviousAndCurrentPeriodTypeAggregates,
-				).toHaveBeenCalledWith(expect.objectContaining({ accessFilter: undefined }));
+				).toHaveBeenCalledWith(expect.objectContaining({ accessFilter: undefined }), {});
 			});
 
 			it('should query with an access filter for users without the global workflow read scope', async () => {
@@ -924,6 +924,7 @@ describe('InsightsService', () => {
 							workflowRoles: ['workflow:owner'],
 						},
 					}),
+					{},
 				);
 			});
 		});
@@ -947,7 +948,7 @@ describe('InsightsService', () => {
 
 			expect(
 				mockInsightsByPeriodRepository.getPreviousAndCurrentPeriodTypeAggregates,
-			).toHaveBeenCalledWith(expect.objectContaining({ timeZone: 'Europe/Berlin' }));
+			).toHaveBeenCalledWith(expect.objectContaining({ timeZone: 'Europe/Berlin' }), {});
 		});
 
 		it('forwards timeZone to getInsightsByWorkflow', async () => {
@@ -966,6 +967,7 @@ describe('InsightsService', () => {
 
 			expect(mockInsightsByPeriodRepository.getInsightsByWorkflow).toHaveBeenCalledWith(
 				expect.objectContaining({ timeZone: 'Europe/Berlin' }),
+				{},
 			);
 		});
 
@@ -981,6 +983,7 @@ describe('InsightsService', () => {
 
 			expect(mockInsightsByPeriodRepository.getInsightsByTime).toHaveBeenCalledWith(
 				expect.objectContaining({ timeZone: 'Europe/Berlin' }),
+				{},
 			);
 		});
 	});
@@ -1066,6 +1069,7 @@ describe('InsightsService', () => {
 
 				expect(mockInsightsByPeriodRepository.getInsightsByWorkflow).toHaveBeenCalledWith(
 					expect.objectContaining({ accessFilter: undefined }),
+					{},
 				);
 			});
 
@@ -1085,6 +1089,7 @@ describe('InsightsService', () => {
 							workflowRoles: ['workflow:owner'],
 						},
 					}),
+					{},
 				);
 			});
 		});
@@ -1127,6 +1132,7 @@ describe('InsightsService', () => {
 
 				expect(mockInsightsByPeriodRepository.getInsightsByTime).toHaveBeenCalledWith(
 					expect.objectContaining({ accessFilter: undefined }),
+					{},
 				);
 			});
 
@@ -1146,6 +1152,7 @@ describe('InsightsService', () => {
 							workflowRoles: ['workflow:owner'],
 						},
 					}),
+					{},
 				);
 			});
 		});
@@ -1170,6 +1177,7 @@ describe('InsightsService', () => {
 				expect.objectContaining({
 					insightTypes: ['time_saved_min'],
 				}),
+				{},
 			);
 		});
 	});
@@ -1194,10 +1202,13 @@ describe('InsightsService', () => {
 
 			await insightsService.getDailyBillableExecutions({ startDate, endDate });
 
-			expect(mockInsightsByPeriodRepository.getDailyBillableExecutions).toHaveBeenCalledWith({
-				startDate,
-				endDate,
-			});
+			expect(mockInsightsByPeriodRepository.getDailyBillableExecutions).toHaveBeenCalledWith(
+				{
+					startDate,
+					endDate,
+				},
+				{},
+			);
 		});
 	});
 
