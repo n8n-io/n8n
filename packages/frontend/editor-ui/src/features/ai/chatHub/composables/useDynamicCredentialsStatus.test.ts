@@ -614,6 +614,99 @@ describe('useDynamicCredentialsStatus', () => {
 			}
 		});
 
+		it('should keep the callback error when an in-flight popup-close verification finishes late', async () => {
+			mockAuthorizeDynamicCredential.mockResolvedValue('https://accounts.google.com/oauth');
+
+			const workflowId = ref<string | null>('wf-1');
+			const { credentials, isLoading, authorize } = useDynamicCredentialsStatus(workflowId);
+
+			await vi.waitFor(() => {
+				expect(credentials.value).toHaveLength(2);
+			});
+
+			vi.useFakeTimers();
+			try {
+				const authorizePromise = authorize('cred-1');
+				await vi.advanceTimersByTimeAsync(0);
+
+				// Start a slow popup-close verification refresh.
+				const lateVerificationFetch = createDeferredPromise<WorkflowExecutionStatus>();
+				mockFetchWorkflowExecutionStatus.mockReturnValueOnce(lateVerificationFetch.promise);
+				mockPopup.closed = true;
+				await vi.advanceTimersByTimeAsync(500);
+
+				// Callback error arrives while the verification refresh is still in flight;
+				// the post-error refresh finishes first.
+				mockFetchWorkflowExecutionStatus.mockResolvedValueOnce(createExecutionStatus());
+				window.dispatchEvent(
+					new MessageEvent('message', {
+						origin: window.location.origin,
+						data: { status: 'error', errorCode: 'invalid_client' },
+					}),
+				);
+				await authorizePromise;
+
+				const expectedError =
+					"The OAuth app setup isn't valid. Check the credential settings or contact your administrator. (Error: invalid_client)";
+				expect(credentials.value[0].error).toBe(expectedError);
+				expect(credentials.value[0].isConnecting).toBe(false);
+				expect(isLoading.value).toBe(false);
+
+				// Resolving the stale verification request must not overwrite the published error.
+				lateVerificationFetch.resolve(createExecutionStatus());
+				await Promise.resolve();
+				await nextTick();
+
+				expect(credentials.value[0].error).toBe(expectedError);
+				expect(credentials.value[0].isConnecting).toBe(false);
+				expect(isLoading.value).toBe(false);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('should ignore a stale popup-close verification rejection after publishing the callback error', async () => {
+			mockAuthorizeDynamicCredential.mockResolvedValue('https://accounts.google.com/oauth');
+
+			const workflowId = ref<string | null>('wf-1');
+			const { credentials, authorize } = useDynamicCredentialsStatus(workflowId);
+
+			await vi.waitFor(() => {
+				expect(credentials.value).toHaveLength(2);
+			});
+
+			vi.useFakeTimers();
+			try {
+				const authorizePromise = authorize('cred-1');
+				await vi.advanceTimersByTimeAsync(0);
+
+				const lateVerificationFetch = createDeferredPromise<WorkflowExecutionStatus>();
+				mockFetchWorkflowExecutionStatus.mockReturnValueOnce(lateVerificationFetch.promise);
+				mockPopup.closed = true;
+				await vi.advanceTimersByTimeAsync(500);
+
+				mockFetchWorkflowExecutionStatus.mockResolvedValueOnce(createExecutionStatus());
+				window.dispatchEvent(
+					new MessageEvent('message', {
+						origin: window.location.origin,
+						data: { status: 'error', errorCode: 'invalid_client' },
+					}),
+				);
+				await authorizePromise;
+
+				lateVerificationFetch.reject(new Error('Network timeout'));
+				await Promise.resolve();
+				await nextTick();
+
+				expect(credentials.value).toHaveLength(2);
+				expect(credentials.value[0].error).toBe(
+					"The OAuth app setup isn't valid. Check the credential settings or contact your administrator. (Error: invalid_client)",
+				);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
 		it('should set error when authorize API fails', async () => {
 			mockAuthorizeDynamicCredential.mockRejectedValue(new Error('Server error'));
 

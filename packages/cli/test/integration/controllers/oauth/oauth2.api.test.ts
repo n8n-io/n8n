@@ -722,6 +722,45 @@ describe('OAuth2 API', () => {
 			expect(serializedErrorLogs).toContain('invalid_client');
 		});
 
+		it('should redact configured client credentials from logged error_description on token exchange failure', async () => {
+			const { state } = await startFlowAndSpyOnRender();
+			const loggerErrorMock = vi.mocked(Container.get(Logger).error);
+			loggerErrorMock.mockClear();
+
+			const basicToken = Buffer.from(
+				`${credentialData.clientId}:${credentialData.clientSecret}`,
+			).toString('base64');
+
+			nock('https://test.domain')
+				.post('/oauth2/token')
+				.reply(400, {
+					error: 'invalid_client',
+					error_description: `Invalid secret ${credentialData.clientSecret} in Basic ${basicToken}`,
+				});
+
+			await ownerAgent
+				.get('/oauth2-credential/callback')
+				.query({ code: 'auth_code', state })
+				.expect(200);
+
+			expect(loggerErrorMock).toHaveBeenCalled();
+
+			const realLogger = new Logger(
+				Container.get(GlobalConfig),
+				Container.get(InstanceSettingsConfig),
+				{ isRoot: false },
+			);
+			const internalLogSpy = vi.spyOn(realLogger.getInternalLogger(), 'log');
+			for (const [message, metadata] of loggerErrorMock.mock.calls) {
+				realLogger.error(message, metadata ? { ...metadata } : {});
+			}
+
+			const serializedErrorLogs = JSON.stringify(internalLogSpy.mock.calls);
+			expect(serializedErrorLogs).toContain('Invalid secret [REDACTED] in [REDACTED]');
+			expect(serializedErrorLogs).not.toContain(credentialData.clientSecret);
+			expect(serializedErrorLogs).not.toContain(basicToken);
+		});
+
 		// Regression test for IAM-1933: the error callback page script must pass the safe OAuth2
 		// error code to the editor window instead of posting only a bare "error" string.
 		it('should post the OAuth2 error code from the callback error page without leaking error_description', async () => {

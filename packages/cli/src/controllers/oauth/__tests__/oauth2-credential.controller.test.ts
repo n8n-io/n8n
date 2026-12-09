@@ -2013,5 +2013,149 @@ describe('OAuth2CredentialController', () => {
 				undefined,
 			);
 		});
+
+		it('should redact configured client secret, Basic auth value, and secret patterns before logging OAuth2 error details', async () => {
+			const { AuthError: OAuth2AuthError, ClientOAuth2 } = await import('@n8n/client-oauth2');
+			const clientId = 'my-client-id';
+			const clientSecret = 's3cr+t/&= 99';
+			const basicToken = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
+			const encodedSecret = encodeURIComponent(clientSecret);
+			const rawDescription = `Rejected Basic ${basicToken}, bare ${basicToken}, raw ${clientSecret}, encoded ${encodedSecret}, header Authorization: Bearer top-secret-token-value-12345`;
+			const tokenError = new OAuth2AuthError(
+				'Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method).',
+				{
+					error: 'invalid_client',
+					error_description: rawDescription,
+				},
+			);
+			const mockGetToken = vi.fn().mockRejectedValue(tokenError);
+			oauthService.extractOAuthErrorDetails.mockReturnValueOnce({
+				errorCode: 'invalid_client',
+				errorDescription: rawDescription,
+			});
+			oauthService.extractCallbackErrorMessage.mockReturnValueOnce(tokenError.message);
+			oauthService.extractCallbackErrorReason.mockReturnValueOnce('invalid_client');
+			vi.mocked(ClientOAuth2).mockImplementation(function () {
+				return { code: { getToken: mockGetToken } } as any;
+			});
+
+			const mockResolvedCredential = mock<CredentialsEntity>({ id: '1', type: 'oAuth2Api' });
+			const mockState = {
+				token: 'token',
+				cid: '1',
+				userId: '123',
+				origin: 'static-credential' as const,
+				createdAt: timestamp,
+				data: 'encrypted-data',
+			};
+			oauthService.resolveCredential.mockResolvedValueOnce([
+				mockResolvedCredential,
+				{ csrfSecret: 'csrf-secret' },
+				{
+					clientId,
+					clientSecret,
+					authUrl: 'https://example.domain/oauth2/auth',
+					accessTokenUrl: 'https://example.domain/oauth2/token',
+					scope: 'openid',
+					grantType: 'authorizationCode',
+					authentication: 'body',
+				},
+				mockState,
+				{ csrfSecret: 'csrf-secret' },
+			]);
+			oauthService.getBaseUrl.mockReturnValue('http://localhost:5678/rest/oauth2-credential');
+			externalHooks.run.mockResolvedValue(undefined);
+
+			const req = mock<OAuthRequest.OAuth2Credential.Callback>({
+				query: {
+					code: 'auth_code',
+					state: validState,
+				},
+				originalUrl: '/oauth2-credential/callback?code=auth_code&state=state',
+			});
+
+			await controller.handleCallback(req, res);
+
+			expect(logger.error).toHaveBeenCalledWith('OAuth2 callback failed', {
+				error: tokenError,
+				cause: undefined,
+				errorCode: 'invalid_client',
+				errorDescription:
+					'Rejected [REDACTED], bare [REDACTED], raw [REDACTED], encoded [REDACTED], header Authorization: [REDACTED]',
+			});
+			const loggedDescription = logger.error.mock.calls[0]?.[1]?.errorDescription as string;
+			expect(loggedDescription).not.toContain(clientSecret);
+			expect(loggedDescription).not.toContain(encodedSecret);
+			expect(loggedDescription).not.toContain(basicToken);
+			expect(loggedDescription).not.toContain('top-secret-token-value-12345');
+		});
+
+		it('should redact client secret values updated by oauth2.callback hook before logging', async () => {
+			const { AuthError: OAuth2AuthError, ClientOAuth2 } = await import('@n8n/client-oauth2');
+			const hookSecret = 'hook-injected-secret-value';
+			const hookBasic = Buffer.from(`client_id:${hookSecret}`).toString('base64');
+			const rawDescription = `Rejected ${hookSecret} and ${hookBasic}`;
+			const tokenError = new OAuth2AuthError('Client authentication failed', {
+				error: 'invalid_client',
+				error_description: rawDescription,
+			});
+			const mockGetToken = vi.fn().mockRejectedValue(tokenError);
+			oauthService.extractOAuthErrorDetails.mockReturnValueOnce({
+				errorCode: `custom_${hookSecret}`,
+				errorDescription: rawDescription,
+			});
+			oauthService.extractCallbackErrorMessage.mockReturnValueOnce(tokenError.message);
+			oauthService.extractCallbackErrorReason.mockReturnValueOnce(`custom_${hookSecret}`);
+			vi.mocked(ClientOAuth2).mockImplementation(function () {
+				return { code: { getToken: mockGetToken } } as any;
+			});
+
+			const mockResolvedCredential = mock<CredentialsEntity>({ id: '1', type: 'oAuth2Api' });
+			const mockState = {
+				token: 'token',
+				cid: '1',
+				userId: '123',
+				origin: 'static-credential' as const,
+				createdAt: timestamp,
+				data: 'encrypted-data',
+			};
+			oauthService.resolveCredential.mockResolvedValueOnce([
+				mockResolvedCredential,
+				{ csrfSecret: 'csrf-secret' },
+				{
+					clientId: 'client_id',
+					clientSecret: 'initial_secret',
+					authUrl: 'https://example.domain/oauth2/auth',
+					accessTokenUrl: 'https://example.domain/oauth2/token',
+					scope: 'openid',
+					grantType: 'authorizationCode',
+					authentication: 'header',
+				},
+				mockState,
+				{ csrfSecret: 'csrf-secret' },
+			]);
+			oauthService.getBaseUrl.mockReturnValue('http://localhost:5678/rest/oauth2-credential');
+			externalHooks.run.mockImplementationOnce(async (_hookName, args) => {
+				const [oAuthOptions] = args as [{ clientSecret?: string }];
+				oAuthOptions.clientSecret = hookSecret;
+			});
+
+			const req = mock<OAuthRequest.OAuth2Credential.Callback>({
+				query: {
+					code: 'auth_code',
+					state: validState,
+				},
+				originalUrl: '/oauth2-credential/callback?code=auth_code&state=state',
+			});
+
+			await controller.handleCallback(req, res);
+
+			expect(logger.error).toHaveBeenCalledWith('OAuth2 callback failed', {
+				error: tokenError,
+				cause: undefined,
+				errorCode: 'custom_[REDACTED]',
+				errorDescription: 'Rejected [REDACTED] and [REDACTED]',
+			});
+		});
 	});
 });
