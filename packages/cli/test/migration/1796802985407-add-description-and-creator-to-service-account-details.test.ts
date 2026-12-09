@@ -10,7 +10,7 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { v7 as uuidv7 } from 'uuid';
 
-const MIGRATION_NAME = 'AddDescriptionAndCreatorToServiceAccountDetails1796716548342';
+const MIGRATION_NAME = 'AddDescriptionAndCreatorToServiceAccountDetails1796802985407';
 
 type DetailsRow = Record<string, unknown> & { userId: string };
 
