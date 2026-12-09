@@ -3,6 +3,7 @@ import type {
 	ExecutionLimitPolicyAssignableScope,
 	ResolvedProjectLimit,
 } from '@n8n/api-types';
+import type { PublicApiCaller } from '@n8n/backend-services';
 
 import type { ExecutionLimitPolicyScope } from './execution-limit-policy-scope-assignment.entity';
 import type { ExecutionUsage } from './execution-usage';
@@ -79,3 +80,34 @@ export type RecordedExecutionLimitChange = ExecutionLimitChange & {
 	updatedBy: string | null;
 	loginId?: string;
 };
+
+export type LimitWriteActor = { userId: string; loginId?: string; publicApi: PublicApiCaller };
+
+export type SystemWriteOrigin = { userId: string | null; loginId?: string };
+
+export type LimitPolicySaved = {
+	kind: 'policySaved';
+	action: 'created' | 'updated' | 'duplicated' | 'deleted';
+	policyScope: 'shared' | 'project' | 'instance';
+	policyId: string | null;
+	periodUnit: ExecutionLimitPeriodUnit;
+	maxExecutions: number | null;
+	projectCount: number | null;
+};
+
+export type LimitAssignmentsUpdated = {
+	kind: 'assignmentsUpdated';
+	action: 'assigned' | 'unassigned';
+	target: 'projects' | Exclude<ExecutionLimitPolicyScope, 'instance'>;
+	policyId: string;
+	projectCount: number | null;
+};
+
+export type LimitWriteReport = LimitPolicySaved | LimitAssignmentsUpdated;
+
+type ReportedBy = Pick<LimitWriteActor, 'userId' | 'publicApi'>;
+
+export type ExecutionLimitPolicySavedEvent = Omit<LimitPolicySaved, 'kind'> & ReportedBy;
+
+export type ExecutionLimitAssignmentsUpdatedEvent = Omit<LimitAssignmentsUpdated, 'kind'> &
+	ReportedBy;

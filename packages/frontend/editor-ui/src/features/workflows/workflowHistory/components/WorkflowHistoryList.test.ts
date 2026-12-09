@@ -152,7 +152,7 @@ describe('WorkflowHistoryList', () => {
 
 		const listItem = getAllByTestId('workflow-history-list-item')[index];
 
-		const actionToggle = within(listItem).getByTestId('action-toggle');
+		const actionToggle = within(listItem).getByTestId('workflow-history-list-item-actions');
 		const toggleButton = within(actionToggle).getByRole('button');
 		await userEvent.click(toggleButton);
 
@@ -199,9 +199,9 @@ describe('WorkflowHistoryList', () => {
 			});
 
 			const listItem = getAllByTestId('workflow-history-list-item')[1];
-			const toggleButton = within(within(listItem).getByTestId('action-toggle')).getByRole(
-				'button',
-			);
+			const toggleButton = within(
+				within(listItem).getByTestId('workflow-history-list-item-actions'),
+			).getByRole('button');
 			await userEvent.click(toggleButton);
 			const dropdown = document.getElementById(
 				toggleButton.getAttribute('aria-controls') as string,

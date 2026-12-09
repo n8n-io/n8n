@@ -240,6 +240,9 @@ describe('buildProperties', () => {
 					parameter('count', { schema: { type: 'integer', default: 5, maximum: 10 } }),
 					parameter('page', { schema: { type: 'integer', minimum: 1 } }),
 					parameter('active', { schema: { type: 'boolean' } }),
+					parameter('categories', {
+						schema: { type: 'array', items: { type: 'string', enum: ['nodes', 'database'] } },
+					}),
 					parameter('nodes', { schema: { type: 'array', items: { type: 'object' } } }),
 					parameter('settings', { schema: { anyOf: [{ type: 'string' }, { type: 'object' }] } }),
 				].map((field) => ({ ...field, required: true })),
@@ -255,7 +258,10 @@ describe('buildProperties', () => {
 				hint: property.hint,
 				typeOptions: property.typeOptions,
 				value: property.routing?.send?.value,
-				values: property.type === 'options' ? choicesOf(property).map((c) => c.value) : undefined,
+				values:
+					property.type === 'options' || property.type === 'multiOptions'
+						? choicesOf(property).map((c) => c.value)
+						: undefined,
 			}));
 
 		expect(fields).toEqual([
@@ -278,6 +284,7 @@ describe('buildProperties', () => {
 			{ name: 'count', type: 'number', default: 5, typeOptions: { maxValue: 10 } },
 			{ name: 'page', type: 'number', default: 1, typeOptions: { minValue: 1 } },
 			{ name: 'active', type: 'boolean', default: false },
+			{ name: 'categories', type: 'multiOptions', default: [], values: ['database', 'nodes'] },
 			{ name: 'nodes', type: 'json', default: '[]', value: PARSED_JSON },
 			{ name: 'settings', type: 'json', default: '{}', value: PARSED_JSON },
 		]);

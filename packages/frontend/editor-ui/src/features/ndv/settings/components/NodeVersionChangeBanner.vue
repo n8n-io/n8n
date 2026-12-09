@@ -8,14 +8,19 @@ import {
 	type INodeTypeDescription,
 	type NodeParameterValueType,
 } from 'n8n-workflow';
-import { N8nCallout, N8nIcon } from '@n8n/design-system';
+import { N8nCallout, N8nIcon, N8nInlineAskAssistantButton } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
 import type { INodeUi } from '@/Interface';
+import { useEditorContext } from '@/app/composables/useEditorContext';
+import { useInstanceAiEditorCapability } from '@/app/composables/useInstanceAiEditorCapability';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { MASK } from '@/app/utils/maskSecret';
 import { getInactiveCredentials } from '@/app/utils/nodeTypesUtils';
 import type { NodeVersionChange } from '@/features/ndv/shared/ndv.types';
 import {
+	buildVersionChangeAssistantMessage,
 	collectPasswordNames,
 	formatVersionChangeValue,
 } from '@/features/ndv/settings/nodeVersionPicker.utils';
@@ -28,6 +33,10 @@ const props = defineProps<{
 
 const i18n = useI18n();
 const nodeTypesStore = useNodeTypesStore();
+const settingsStore = useSettingsStore();
+const { instanceAi } = useEditorContext();
+const instanceAiCapability = useInstanceAiEditorCapability();
+const instanceAiReady = useInstanceAiReady();
 
 // The stored issues are empty for a disabled node, but its fields are still highlighted.
 const issues = computed(() =>
@@ -95,7 +104,11 @@ const isBlank = (value: NodeParameterValueType) =>
 	(typeof value === 'object' && isEmpty(value));
 
 const setAsideRows = computed(() => {
-	const passwordNames = collectPasswordNames(oldProperties.value);
+	// A parameter that is a password in either version is masked.
+	const passwordNames = collectPasswordNames([
+		...oldProperties.value,
+		...props.nodeType.properties,
+	]);
 
 	return props.change.setAside
 		.filter(({ value }) => !isBlank(value))
@@ -107,6 +120,18 @@ const setAsideRows = computed(() => {
 			value: oldType.value ? format(value, path, oldProperties.value, passwordNames) : MASK,
 		}));
 });
+
+// The button helps with a field that needs a value and with values that did not carry over.
+// The message carries parameter values, so it obeys the data sharing setting.
+// Before the Assistant setup is complete, the hand-off opens the setup and drops the message.
+const canFixWithAssistant = computed(
+	() =>
+		(hasIssues.value || setAsideRows.value.length > 0) &&
+		instanceAi.value &&
+		instanceAiReady.value &&
+		settingsStore.isAiDataSharingEnabled &&
+		!!instanceAiCapability.openWorkflow,
+);
 
 const changedDefaultRows = computed(() => {
 	// A parameter that is a password in either version is masked on both sides.
@@ -123,6 +148,28 @@ const changedDefaultRows = computed(() => {
 	}));
 });
 
+let isHandingOff = false;
+
+async function onFixWithAssistantClick() {
+	// The hand-off saves the workflow first, so a second click must not start a second thread.
+	if (isHandingOff) return;
+	isHandingOff = true;
+	try {
+		await instanceAiCapability.openWorkflow?.('node_version_banner', {
+			message: buildVersionChangeAssistantMessage({
+				nodeName: props.node.name,
+				fromVersion: props.change.fromVersion,
+				toVersion: props.node.typeVersion,
+				needsAttention: needsAttentionLabels.value,
+				setAside: setAsideRows.value,
+				changedDefaults: changedDefaultRows.value,
+			}),
+			prefillType: 'handoff_node_version_change',
+		});
+	} finally {
+		isHandingOff = false;
+	}
+}
 // "All parameters are set" would contradict the values that did not carry over.
 const headlineKey = computed(() => {
 	if (hasIssues.value) return 'nodeSettings.versionChange.setHighlighted';
@@ -146,8 +193,20 @@ const headlineKey = computed(() => {
 				:class="[$style.icon, isDanger ? $style.dangerIcon : $style.successIcon]"
 			/>
 			<div :class="$style.body">
-				<div>
-					{{ i18n.baseText(headlineKey, { interpolate: { version: String(node.typeVersion) } }) }}
+				<div :class="$style.headline">
+					<div>
+						{{ i18n.baseText(headlineKey, { interpolate: { version: String(node.typeVersion) } }) }}
+					</div>
+					<div
+						v-if="canFixWithAssistant"
+						:class="$style.actions"
+						data-test-id="node-version-change-fix-with-assistant"
+					>
+						<N8nInlineAskAssistantButton
+							:label="i18n.baseText('nodeSettings.versionChange.fixWithAssistant')"
+							@click="onFixWithAssistantClick"
+						/>
+					</div>
 				</div>
 
 				<details
@@ -264,6 +323,19 @@ const headlineKey = computed(() => {
 .content {
 	display: flex;
 	align-items: flex-start;
+	gap: var(--spacing--2xs);
+}
+
+.headline {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: var(--spacing--2xs);
+}
+
+.actions {
+	display: flex;
+	flex: none;
 	gap: var(--spacing--2xs);
 }
 

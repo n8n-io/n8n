@@ -11,6 +11,7 @@ import { ExecutionUsageService } from './execution-usage.service';
 import type {
 	ApplicableLimits,
 	ExecutionLimits,
+	LimitWriteActor,
 	Page,
 	PageRequest,
 	ProjectUsage,
@@ -107,17 +108,25 @@ export class ExecutionLimitsService {
 	 */
 	async updateInstanceLimits(
 		limits: ExecutionLimits,
-		updatedBy: string | null,
-		loginId?: string,
+		actor: LimitWriteActor,
 	): Promise<ExecutionLimits> {
 		const validLimits = toValidLimits(limits);
 
-		return await this.writer.commit(updatedBy, loginId, async (ctx, current) => {
+		return await this.writer.commit(actor, async (ctx, current) => {
 			await this.assignmentRepository.setInstanceLimits(validLimits, ctx);
 
 			return {
 				result: validLimits,
 				changes: diffInstanceLimits(current ?? DEFAULT_INSTANCE_LIMITS, validLimits),
+				// The telemetry contract has no policy id and always `updated` for the instance limit.
+				report: {
+					kind: 'policySaved',
+					action: 'updated',
+					policyScope: 'instance',
+					policyId: null,
+					...validLimits,
+					projectCount: null,
+				},
 			};
 		});
 	}

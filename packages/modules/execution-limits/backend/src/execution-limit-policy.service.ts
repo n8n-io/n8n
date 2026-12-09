@@ -9,6 +9,8 @@ import { isSamePolicy } from './execution-limit-rules';
 import { ExecutionLimitWriter, unaudited } from './execution-limit.writer';
 import type {
 	ExecutionLimits,
+	LimitPolicySaved,
+	LimitWriteActor,
 	Page,
 	PageRequest,
 	SharedPolicyInput,
@@ -34,13 +36,14 @@ export class ExecutionLimitPolicyService {
 	/** The maximum cannot be above the instance limit. The name must be free. */
 	async createPolicy(
 		values: SharedPolicyInput,
-		updatedBy: string | null,
-		loginId?: string,
+		actor: LimitWriteActor,
 	): Promise<SharedPolicyWithProjectCount> {
 		const validValues = toValidPolicyInput(values);
 
-		return await this.writer.commit(updatedBy, loginId, async (ctx, instance) => {
-			return unaudited(await this.insertPolicy(validValues, instance, ctx));
+		return await this.writer.commit(actor, async (ctx, instance) => {
+			const policy = await this.insertPolicy(validValues, instance, ctx);
+
+			return unaudited(policy, savedReport('created', policy));
 		});
 	}
 
@@ -51,10 +54,9 @@ export class ExecutionLimitPolicyService {
 	async updatePolicy(
 		policyId: string,
 		changes: Partial<SharedPolicyInput>,
-		updatedBy: string | null,
-		loginId?: string,
+		actor: LimitWriteActor,
 	): Promise<SharedPolicyWithProjectCount> {
-		return await this.writer.commit(updatedBy, loginId, async (ctx, instance) => {
+		return await this.writer.commit(actor, async (ctx, instance) => {
 			const current = await this.getPolicyOrFail(policyId, ctx);
 			const next = toValidPolicyInput({
 				name: changes.name ?? current.name,
@@ -70,7 +72,9 @@ export class ExecutionLimitPolicyService {
 				await this.policyRepository.updateSharedPolicy(current.id, next, ctx);
 			}
 
-			return unaudited({ id: current.id, ...next, projectCount: current.projectCount });
+			const policy = { id: current.id, ...next, projectCount: current.projectCount };
+
+			return unaudited(policy, savedReport('updated', policy));
 		});
 	}
 
@@ -78,25 +82,25 @@ export class ExecutionLimitPolicyService {
 	async duplicatePolicy(
 		policyId: string,
 		name: string,
-		updatedBy: string | null,
-		loginId?: string,
+		actor: LimitWriteActor,
 	): Promise<SharedPolicyWithProjectCount> {
-		return await this.writer.commit(updatedBy, loginId, async (ctx, instance) => {
+		return await this.writer.commit(actor, async (ctx, instance) => {
 			const { periodUnit, maxExecutions } = await this.getPolicyOrFail(policyId, ctx);
 			const values = toValidPolicyInput({ name, periodUnit, maxExecutions });
+			const policy = await this.insertPolicy(values, instance, ctx);
 
-			return unaudited(await this.insertPolicy(values, instance, ctx));
+			return unaudited(policy, savedReport('duplicated', policy));
 		});
 	}
 
 	/** A policy that a project or a scope uses cannot be deleted, so no limit goes away silently. */
-	async deletePolicy(policyId: string, updatedBy: string | null, loginId?: string): Promise<void> {
-		await this.writer.commit(updatedBy, loginId, async (ctx) => {
-			const { id } = await this.getPolicyOrFail(policyId, ctx);
-			await this.rejectUsedPolicy(id, ctx);
-			await this.policyRepository.deleteSharedPolicies([id], ctx);
+	async deletePolicy(policyId: string, actor: LimitWriteActor): Promise<void> {
+		await this.writer.commit(actor, async (ctx) => {
+			const policy = await this.getPolicyOrFail(policyId, ctx);
+			await this.rejectUsedPolicy(policy.id, ctx);
+			await this.policyRepository.deleteSharedPolicies([policy.id], ctx);
 
-			return unaudited(undefined);
+			return unaudited(undefined, savedReport('deleted', policy));
 		});
 	}
 
@@ -141,4 +145,19 @@ export class ExecutionLimitPolicyService {
 			throw new ConflictError(`An execution limit policy with the name "${name}" already exists`);
 		}
 	}
+}
+
+function savedReport(
+	action: LimitPolicySaved['action'],
+	{ id, periodUnit, maxExecutions, projectCount }: SharedPolicyWithProjectCount,
+): LimitPolicySaved {
+	return {
+		kind: 'policySaved',
+		action,
+		policyScope: 'shared',
+		policyId: id,
+		periodUnit,
+		maxExecutions,
+		projectCount,
+	};
 }

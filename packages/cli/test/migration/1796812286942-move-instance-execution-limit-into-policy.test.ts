@@ -12,7 +12,7 @@ import { jsonParse } from 'n8n-workflow';
 
 import { indexColumnsInOrder } from './shared/index-columns';
 
-const MIGRATION_NAME = 'MoveInstanceExecutionLimitIntoPolicy1796740000128';
+const MIGRATION_NAME = 'MoveInstanceExecutionLimitIntoPolicy1796812286942';
 const SETTINGS_KEY = 'features.executionLimits';
 const SCOPE_INDEX_NAME = 'execution_limit_scope';
 

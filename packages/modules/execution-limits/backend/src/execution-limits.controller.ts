@@ -87,8 +87,7 @@ export class ExecutionLimitsController {
 	): Promise<InstanceExecutionLimitDto> {
 		return await this.executionLimitsService.updateInstanceLimits(
 			{ periodUnit: dto.periodUnit, maxExecutions: dto.maxExecutions },
-			req.user.id,
-			loginIdOf(req.ctx),
+			{ userId: req.user.id, loginId: loginIdOf(req.ctx), publicApi: false },
 		);
 	}
 }

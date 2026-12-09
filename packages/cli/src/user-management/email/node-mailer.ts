@@ -3,7 +3,6 @@ import { GlobalConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
 import { OperationalError } from '@n8n/errors';
 import pick from 'lodash/pick';
-import { ErrorReporter } from 'n8n-core';
 import path from 'node:path';
 import type { Transporter } from 'nodemailer';
 import { createTransport } from 'nodemailer';
@@ -22,7 +21,6 @@ export class NodeMailer {
 	constructor(
 		globalConfig: GlobalConfig,
 		private readonly logger: Logger,
-		private readonly errorReporter: ErrorReporter,
 	) {
 		const smtpConfig = globalConfig.userManagement.emails.smtp;
 		const transportConfig: SMTPTransport.Options = pick(smtpConfig, ['host', 'port', 'secure']);
@@ -73,12 +71,11 @@ export class NodeMailer {
 				`Email sent successfully to the following recipients: ${mailData.emailRecipients.toString()}`,
 			);
 		} catch (error) {
-			this.errorReporter.error(error);
 			this.logger.error('Failed to send email', {
 				recipients: mailData.emailRecipients,
 				error: error as Error,
 			});
-			// Already reported above, so callers must not report it again
+			// SMTP errors are operational and may contain recipient email addresses; do not report to Sentry
 			throw new OperationalError(toError(error).message, { cause: error });
 		}
 

@@ -183,8 +183,7 @@ describe('ExecutionLimitsController handlers', () => {
 
 		expect(service.updateInstanceLimits).toHaveBeenCalledWith(
 			{ periodUnit: 'week', maxExecutions: 500 },
-			'user-1',
-			'login-1',
+			{ userId: 'user-1', loginId: 'login-1', publicApi: false },
 		);
 		expect(result).toEqual({
 			periodUnit: 'week',

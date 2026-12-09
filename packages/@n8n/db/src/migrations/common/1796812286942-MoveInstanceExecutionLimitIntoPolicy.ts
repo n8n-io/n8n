@@ -21,7 +21,7 @@ type StoredSettings = Record<string, unknown>;
  * scope. The settings row keeps its other keys. An instance with no settings row gets no
  * instance policy.
  */
-export class MoveInstanceExecutionLimitIntoPolicy1796740000128 implements ReversibleMigration {
+export class MoveInstanceExecutionLimitIntoPolicy1796812286942 implements ReversibleMigration {
 	async up(context: MigrationContext) {
 		const {
 			schemaBuilder: { createIndex },
