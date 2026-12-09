@@ -5,7 +5,7 @@ import {
 	type CallToolResult,
 } from '@modelcontextprotocol/sdk/types.js';
 import { isRecord } from '@n8n/utils/is-record';
-import { type IDataObject } from 'n8n-workflow';
+import { type IDataObject, NodeOperationError } from 'n8n-workflow';
 import { z } from 'zod';
 
 import { convertJsonSchemaToZod } from '@utils/schemaParsing';
@@ -59,6 +59,15 @@ export const getErrorDescriptionFromToolCall = (result: unknown): string | undef
 	return undefined;
 };
 
+/**
+ * A failed connection is a `NodeOperationError` with a generic message and the
+ * cause in its description. Return both, so the agent knows why the call failed.
+ */
+function describeConnectionError(error: unknown): string | undefined {
+	if (!(error instanceof NodeOperationError) || !error.description) return undefined;
+	return `${error.message}: ${error.description}`;
+}
+
 export const createCallTool =
 	(
 		name: string,
@@ -78,7 +87,9 @@ export const createCallTool =
 
 		function handleError(error: unknown): CallToolResult {
 			const errorDescription =
-				getErrorDescriptionFromToolCall(error) ?? `Failed to execute tool "${name}"`;
+				describeConnectionError(error) ??
+				getErrorDescriptionFromToolCall(error) ??
+				`Failed to execute tool "${name}"`;
 			onError(errorDescription);
 			const content =
 				isRecord(error) && isMcpContentArray(error.content)

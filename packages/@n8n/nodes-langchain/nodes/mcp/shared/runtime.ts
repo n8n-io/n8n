@@ -446,7 +446,13 @@ export async function executeMcpTool(
 		const client = await connectOrThrow(ctx, config, itemIndex);
 
 		try {
-			const mcpTools = selectTools(node, await getAllTools(client), config);
+			// Each call keeps its own session, but the tool list comes from the cache.
+			const allTools = await getToolList(
+				ctx,
+				getCacheKey(ctx, config),
+				async () => await getAllTools(client),
+			);
+			const mcpTools = selectTools(node, allTools, config);
 			if (!mcpTools.length) throw noToolsError(node, itemIndex);
 			await runToolCall({
 				ctx,

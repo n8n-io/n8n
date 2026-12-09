@@ -990,6 +990,40 @@ describe('runtime', () => {
 			expect(Client.prototype.connect).toHaveBeenCalledTimes(1);
 			expect(Client.prototype.listTools).toHaveBeenCalledTimes(1);
 			expect(Client.prototype.callTool).toHaveBeenCalledTimes(1);
+			// The tool call must run on the very client that connected and listed the tools.
+			const [connectedClient] = vi.mocked(Client.prototype.connect).mock.contexts;
+			expect(vi.mocked(Client.prototype.callTool).mock.contexts[0]).toBe(connectedClient);
+		});
+
+		it('reuses the cached tool list for tool calls on node versions without the session cache', async () => {
+			const ctx = createIterationCtx('exec-1', 1.3, {
+				getInputData: vi.fn(() => [{ json: { tool: buildMcpToolName('MCP', 'search') } }]),
+			});
+
+			const result = await buildMcpToolkit(ctx, 0, baseConfig);
+			await result.closeFunction?.();
+			await executeMcpTool(ctx as unknown as IExecuteFunctions, () => baseConfig);
+			await executeMcpTool(ctx as unknown as IExecuteFunctions, () => baseConfig);
+
+			// Each tool call still opens and closes its own session, as before.
+			expect(Client.prototype.connect).toHaveBeenCalledTimes(3);
+			expect(Client.prototype.close).toHaveBeenCalledTimes(3);
+			expect(Client.prototype.callTool).toHaveBeenCalledTimes(2);
+			expect(Client.prototype.listTools).toHaveBeenCalledTimes(1);
+		});
+
+		it('tells the agent why a tool call could not connect', async () => {
+			const ctx = createIterationCtx('exec-1', 1.3);
+			// The first run lists the tools, so the next run connects only when a tool is called.
+			await (await buildMcpToolkit(ctx, 0, baseConfig)).closeFunction?.();
+			const second = await buildMcpToolkit(ctx, 0, baseConfig);
+			vi.mocked(Client.prototype.connect).mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
+
+			const [tool] = (second.response as StructuredToolkit).getTools();
+			const output = await tool.invoke({ query: 'sales' });
+
+			expect(String(output)).toContain('Could not connect to your MCP server');
+			expect(String(output)).toContain('connect ECONNREFUSED');
 		});
 
 		it('keeps a separate tool list for items that resolve to a different server', async () => {
