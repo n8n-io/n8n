@@ -665,6 +665,25 @@ describe('InstanceAiOnboardingWizard', () => {
 		expect(store.setField).toHaveBeenCalledWith('modelName', 'claude-opus-5-5');
 	});
 
+	it('opens a saved Google Vertex AI connection whose project comes from the project list', async () => {
+		const { pinia, store, credentialsStore } = setupStore({
+			modelCredentialId: 'saved-vertex',
+			modelName: 'claude-opus-5-5',
+		});
+		store.$patch({
+			instanceModelCredentials: [{ id: 'saved-vertex', name: 'Vertex', type: 'googleVertexAiApi' }],
+		});
+		vi.mocked(credentialsStore.getCredentialData).mockResolvedValue({
+			data: { email: 'svc@acme.iam.gserviceaccount.com', project: 'listed-project' },
+		} as never);
+		renderWizard({ pinia, props: { editMode: true, surface: 'settings', allowUnchanged: true } });
+
+		// The form has no project list, so the project shows in the project ID field
+		expect(inputFor(await screen.findByTestId('parameter-input-projectId'))).toHaveValue(
+			'listed-project',
+		);
+	});
+
 	describe('API format', () => {
 		const savedCustomEndpoint = (overrides: Record<string, unknown> = {}) => {
 			const stores = setupStore({

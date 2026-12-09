@@ -4,6 +4,7 @@ import type {
 	InstanceAiSandboxProvider,
 } from '@n8n/api-types';
 import type { BaseTextKey } from '@n8n/i18n';
+import type { ICredentialDataDecryptedObject } from 'n8n-workflow';
 
 import { SANDBOX_PROVIDER_LABELS } from './constants';
 
@@ -55,6 +56,9 @@ const AWS_BEDROCK_CREDENTIAL_FIELDS = [
 	'bedrockRuntimeEndpoint',
 ];
 
+/** The value of the Vertex `project` field that means "read the project ID field" */
+const GOOGLE_VERTEX_CUSTOM_PROJECT = '__custom__';
+
 /** How the model step shows the fields of a credential type. A type without an entry shows all its fields. */
 export const MODEL_CREDENTIAL_FORMS: Partial<
 	Record<
@@ -66,6 +70,8 @@ export const MODEL_CREDENTIAL_FORMS: Partial<
 			fields?: readonly string[];
 			/** Fields that the credential type leaves optional, but the Assistant needs */
 			requiredFields?: readonly string[];
+			/** Moves saved values that the form does not show into the fields that it shows */
+			toFormData?: (saved: ICredentialDataDecryptedObject) => ICredentialDataDecryptedObject;
 		}
 	>
 > = {
@@ -78,8 +84,15 @@ export const MODEL_CREDENTIAL_FORMS: Partial<
 		label: 'instanceAi.onboarding.model.signIn.awsRole',
 		fields: AWS_BEDROCK_CREDENTIAL_FIELDS,
 	},
-	// The project list needs a saved credential, so the form asks for the project ID
-	googleVertexAiApi: { fields: ['region', 'email', 'privateKey', 'projectId'] },
+	// The project list needs a saved credential, so the form asks for the project ID.
+	// A project that was selected from the list is saved in `project`.
+	googleVertexAiApi: {
+		fields: ['region', 'email', 'privateKey', 'projectId'],
+		toFormData: ({ project, ...saved }) =>
+			typeof project === 'string' && project && project !== GOOGLE_VERTEX_CUSTOM_PROJECT
+				? { ...saved, projectId: project }
+				: saved,
+	},
 };
 
 export const INSTANCE_AI_MODEL_PROVIDERS: ReadonlyArray<{

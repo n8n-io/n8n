@@ -432,9 +432,10 @@ async function selectExistingCredential(value: unknown): Promise<void> {
 function setInlineCredential(saved: ICredentialDataDecryptedObject = {}): void {
 	// A saved credential also carries values that are not fields, such as its owner
 	const fields = new Set(inlineCredential.mergedProperties.value.map(({ name }) => name));
+	const values = inlineCredentialForm.value?.toFormData?.(saved) ?? saved;
 	inlineCredential.credentialData.value = Object.fromEntries(
 		// A saved empty secret comes back as a placeholder, which is not a value
-		Object.entries(saved).filter(
+		Object.entries(values).filter(
 			([name, value]) => fields.has(name) && value !== CREDENTIAL_EMPTY_VALUE,
 		),
 	);
