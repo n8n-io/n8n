@@ -3,6 +3,7 @@ import type {
 	ResolvedCredential,
 	CredentialListItem,
 	FetchFn,
+	ModelConfig,
 } from '@n8n/agents';
 import { Logger } from '@n8n/backend-common';
 import type { CredentialsEntity, OperationContext, User } from '@n8n/db';
@@ -14,7 +15,10 @@ import type { CredentialsService } from '@/credentials/credentials.service';
 import { CredentialsHelper } from '@/credentials-helper';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 
-import type { AiGatewayModelCredentialResolver } from '../agent-credential-provider.contracts';
+import type {
+	AiGatewayModelCredentialResolver,
+	ChatModelNodeResolver,
+} from '../agent-credential-provider.contracts';
 import type { AiGatewayMcpCredentialResolver } from '../json-config/mcp-client-factory';
 import type { AiGatewaySearchCredentialResolver } from '../json-config/web-search-credential';
 import { decryptAgentCredential } from '../utils/decrypt-agent-credential';
@@ -39,7 +43,8 @@ export class AgentsCredentialProvider
 		CredentialProvider,
 		AiGatewayModelCredentialResolver,
 		AiGatewaySearchCredentialResolver,
-		AiGatewayMcpCredentialResolver
+		AiGatewayMcpCredentialResolver,
+		ChatModelNodeResolver
 {
 	/**
 	 * AI Gateway tokens this provider set in model configs, and the origins they
@@ -197,6 +202,23 @@ export class AgentsCredentialProvider
 			projectId: this.projectId,
 		});
 		return toResolvedCredential(data);
+	}
+
+	/**
+	 * Build a `community/<model>` model from the installed chat model node that
+	 * reads the credential. Only a credential in this provider's scope is used.
+	 */
+	async resolveChatModelNode(model: string, credentialId: string): Promise<ModelConfig> {
+		const credential = await this.findCredentialEntity(credentialId);
+		if (!credential) {
+			throw new Error(`Credential "${credentialId}" not found or not accessible`);
+		}
+		const { buildChatModelNodeModel } = await import('../json-config/chat-model-node.js');
+		return await buildChatModelNodeModel({
+			projectId: this.projectId,
+			credential: { id: credential.id, name: credential.name, type: credential.type },
+			model,
+		});
 	}
 
 	/**

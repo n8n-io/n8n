@@ -1,4 +1,4 @@
-import type { CredentialProvider, FetchFn, ResolvedCredential } from '@n8n/agents';
+import type { CredentialProvider, FetchFn, ModelConfig, ResolvedCredential } from '@n8n/agents';
 
 /**
  * A `CredentialProvider` that can also mint the n8n Connect (AI Gateway)
@@ -12,5 +12,14 @@ export interface AiGatewayModelCredentialResolver {
 	createAiGatewayTokenRefreshFetch(baseFetch: FetchFn): FetchFn;
 }
 
+/**
+ * A `CredentialProvider` that can build a `community/<model>` model from the
+ * installed chat model node that reads the credential, in the provider's project.
+ */
+export interface ChatModelNodeResolver {
+	resolveChatModelNode(model: string, credentialId: string): Promise<ModelConfig>;
+}
+
 export type AgentCredentialProvider = CredentialProvider &
-	Partial<AiGatewayModelCredentialResolver>;
+	Partial<AiGatewayModelCredentialResolver> &
+	Partial<ChatModelNodeResolver>;
