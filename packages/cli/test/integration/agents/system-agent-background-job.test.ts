@@ -82,6 +82,17 @@ describe('System agent background job', () => {
 	const provider: SystemAgentProvider = {
 		agentId: AGENT_ID,
 		name: 'Test System Agent',
+		subAgents: [
+			{
+				id: SUB_AGENT_ID,
+				name: 'Test Sub-Agent',
+				config: {
+					name: 'Test Sub-Agent',
+					model: '',
+					instructions: 'Find what the goal asks for and report it.',
+				},
+			},
+		],
 		authorizeUser: async () => true,
 		authorize: async () => true,
 		async prepareTurn(turn: SystemAgentTurn) {
@@ -129,11 +140,6 @@ describe('System agent background job', () => {
 		service = Container.get(SystemAgentExecutionService);
 		const registration = Container.get(SystemAgentRegistrationService);
 		await registration.register(provider);
-		await registration.ensureInstanceAgent(SUB_AGENT_ID, 'Test Sub-Agent', {
-			name: 'Test Sub-Agent',
-			model: '',
-			instructions: 'Find what the goal asks for and report it.',
-		});
 		Container.get(AgentMessageQueueConsumer).start();
 		owner = await createOwner();
 		projectId = (await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(owner.id))
