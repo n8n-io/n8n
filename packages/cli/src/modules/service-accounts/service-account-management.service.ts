@@ -135,12 +135,15 @@ export class ServiceAccountManagementService {
 		);
 		if (changedFields.length === 0) return await this.get(id);
 
-		await this.transactionRunner.run(ctx, async (txCtx) => {
-			await this.serviceAccountRepository.update(id, changes, txCtx);
+		const updated = await this.transactionRunner.run(ctx, async (txCtx) => {
+			if (!(await this.serviceAccountRepository.update(id, changes, txCtx))) return false;
 			if (changes.name !== undefined) {
 				await this.oauthClientRepository.renameServiceAccountClient(id, changes.name, txCtx);
 			}
+			return true;
 		});
+		// Another request deleted the account after the lookup.
+		if (!updated) throw new NotFoundError('Service account not found');
 
 		this.eventService.emit('service-account-updated', {
 			user: actor,
@@ -188,7 +191,11 @@ export class ServiceAccountManagementService {
 		});
 	}
 
-	/** Disabling a disabled account, or enabling an enabled one, changes nothing and sends no event. */
+	/**
+	 * Disabling a disabled account, or enabling an enabled one, changes nothing
+	 * and sends no event. Only the request whose write changes the state sends
+	 * it, so two requests at once send one event. A deleted account gives 404.
+	 */
 	private async setDisabled(
 		actor: User,
 		id: string,
@@ -197,8 +204,10 @@ export class ServiceAccountManagementService {
 	): Promise<ServiceAccountResponse> {
 		const account = await this.findStandaloneOrFail(id);
 
-		if (account.disabled !== disabled) {
-			await this.serviceAccountRepository.setDisabled(id, disabled, ctx);
+		if (
+			account.disabled !== disabled &&
+			(await this.serviceAccountRepository.setDisabled(id, disabled, ctx))
+		) {
 			this.eventService.emit(disabled ? 'service-account-disabled' : 'service-account-enabled', {
 				user: actor,
 				serviceAccountId: id,

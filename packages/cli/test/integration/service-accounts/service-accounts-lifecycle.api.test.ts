@@ -308,6 +308,54 @@ describe('DELETE /service-accounts/:id', () => {
 	});
 });
 
+describe('writes that race with another request', () => {
+	const repository = () => Container.get(ServiceAccountRepository);
+
+	test('setDisabled changes a row only when the account is in the other state', async () => {
+		const account = await createAccount();
+
+		expect(await repository().setDisabled(account.id, true)).toBe(true);
+		expect(await repository().setDisabled(account.id, true)).toBe(false);
+		expect(await repository().setDisabled(account.id, false)).toBe(true);
+	});
+
+	test('setDisabled and update change nothing for a deleted account', async () => {
+		const account = await createAccount();
+		await repo(User).delete({ id: account.id });
+
+		expect(await repository().setDisabled(account.id, true)).toBe(false);
+		expect(await repository().update(account.id, { name: 'Gone' })).toBe(false);
+	});
+
+	test('a disable that another request already made sends no second event', async () => {
+		const account = await createAccount();
+		// The other request flips the state between the lookup and this write.
+		vi.spyOn(repository(), 'setDisabled').mockResolvedValue(false);
+		watchEventsAndHooks();
+
+		const response = await testServer
+			.authAgentFor(owner)
+			.post(`/service-accounts/${account.id}/disable`);
+
+		expect(response.statusCode).toBe(200);
+		expect(emit).not.toHaveBeenCalledWith('service-account-disabled', expect.anything());
+	});
+
+	test('an update of an account that another request deleted answers 404 and sends no event', async () => {
+		const account = await createAccount();
+		vi.spyOn(repository(), 'update').mockResolvedValue(false);
+		watchEventsAndHooks();
+
+		const response = await testServer
+			.authAgentFor(owner)
+			.patch(`/service-accounts/${account.id}`)
+			.send({ name: 'Release bot' });
+
+		expect(response.statusCode).toBe(404);
+		expect(emit).not.toHaveBeenCalledWith('service-account-updated', expect.anything());
+	});
+});
+
 test('a delete that loses a race with another delete answers 404 and sends no event', async () => {
 	const account = await createAccount();
 	vi.spyOn(Container.get(ServiceAccountService), 'remove').mockResolvedValue(false);
