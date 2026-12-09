@@ -100,7 +100,8 @@ Rules:
 
 The smoke test starts the runtime as user `1000:1000`, on the sandbox base
 image, without Node.js and without network. The runtime must send its ready
-message, answer a start message, and stop when its control socket closes.
+message, run a task with the right result, and stop when its control socket
+closes.
 
 ## Preview an Assistant volume in GitHub Actions
 

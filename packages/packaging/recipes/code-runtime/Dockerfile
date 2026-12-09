@@ -37,6 +37,6 @@ ENV HOME=/home/user
 # - read-only volume
 # - no network
 FROM code-base AS smoke
-COPY smoke.mjs /smoke/
+COPY smoke.mjs smoke-task.json /smoke/
 RUN --network=none --mount=type=bind,from=extracted-volume,target=/mnt/code-runtime \
     /mnt/code-runtime/bin/node /smoke/smoke.mjs
