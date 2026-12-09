@@ -94,7 +94,7 @@ export const createPublishWorkflowTool = (
 			readOnlyHint: false,
 			destructiveHint: false,
 			idempotentHint: true,
-			openWorldHint: false,
+			openWorldHint: true,
 		},
 	},
 	handler: async ({ workflowId, versionId, name, description }: z.infer<typeof inputSchema>) => {

@@ -48,6 +48,8 @@ describe('unpublish-workflow MCP tool', () => {
 			expect(tool.config.inputSchema).toBeDefined();
 			expect(tool.config.outputSchema).toBeDefined();
 			expect(typeof tool.handler).toBe('function');
+			// Unpublishing stops production triggers, like Unpublish Agent
+			expect(tool.config.annotations).toMatchObject({ destructiveHint: true, openWorldHint: true });
 		});
 	});
 

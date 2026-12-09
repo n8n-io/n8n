@@ -57,6 +57,11 @@ describe('publish-workflow MCP tool', () => {
 			expect(tool.config.inputSchema).toBeDefined();
 			expect(tool.config.outputSchema).toBeDefined();
 			expect(typeof tool.handler).toBe('function');
+			// Publishing registers triggers with outside services, like Publish Agent
+			expect(tool.config.annotations).toMatchObject({
+				destructiveHint: false,
+				openWorldHint: true,
+			});
 		});
 	});
 

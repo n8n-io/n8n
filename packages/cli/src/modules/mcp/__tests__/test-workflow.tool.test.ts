@@ -105,6 +105,8 @@ describe('test-workflow MCP tool', () => {
 			expect(tool.config.inputSchema).toBeDefined();
 			expect(tool.config.outputSchema).toBeDefined();
 			expect(typeof tool.handler).toBe('function');
+			// Test runs can execute nodes against outside systems, like Call Agent
+			expect(tool.config.annotations).toMatchObject({ destructiveHint: true, openWorldHint: true });
 		});
 	});
 
