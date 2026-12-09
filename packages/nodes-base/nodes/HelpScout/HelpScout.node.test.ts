@@ -17,7 +17,7 @@ describe('HelpScout Node', () => {
 		typeof GenericFunctions.helpscoutApiRequest
 	>;
 	const mockHelpscoutApiRequestAllItems =
-		GenericFunctions.helpscoutApiRequestAllItems as jest.MockedFunction<
+		GenericFunctions.helpscoutApiRequestAllItems as MockedFunction<
 			typeof GenericFunctions.helpscoutApiRequestAllItems
 		>;
 
@@ -462,7 +462,7 @@ describe('HelpScout Node', () => {
 			expect(mockHelpscoutApiRequestAllItems).toHaveBeenCalledWith(
 				'_embedded.conversations',
 				'GET',
-				'/v2/conversations',
+				expect.objectContaining({ value: '/v2/conversations' }),
 				{},
 				expect.objectContaining({ modifiedSince: '2024-01-01T00:00:00Z' }),
 			);
@@ -480,7 +480,7 @@ describe('HelpScout Node', () => {
 			expect(mockHelpscoutApiRequestAllItems).toHaveBeenCalledWith(
 				'_embedded.conversations',
 				'GET',
-				'/v2/conversations',
+				expect.objectContaining({ value: '/v2/conversations' }),
 				{},
 				expect.objectContaining({ modifiedSince: '2024-06-15T12:00:00Z' }),
 			);
@@ -506,7 +506,7 @@ describe('HelpScout Node', () => {
 			expect(mockHelpscoutApiRequestAllItems).toHaveBeenCalledWith(
 				'_embedded.customers',
 				'GET',
-				'/v2/customers',
+				expect.objectContaining({ value: '/v2/customers' }),
 				{},
 				expect.objectContaining({ modifiedSince: '2024-03-01T00:00:00Z' }),
 			);
@@ -524,7 +524,7 @@ describe('HelpScout Node', () => {
 			expect(mockHelpscoutApiRequestAllItems).toHaveBeenCalledWith(
 				'_embedded.customers',
 				'GET',
-				'/v2/customers',
+				expect.objectContaining({ value: '/v2/customers' }),
 				{},
 				expect.objectContaining({ modifiedSince: '2024-09-01T00:00:00Z' }),
 			);

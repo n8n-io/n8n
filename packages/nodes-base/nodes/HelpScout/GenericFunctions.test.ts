@@ -1,25 +1,22 @@
-import type { IDataObject, IExecuteFunctions } from 'n8n-workflow';
+import type { IExecuteFunctions } from 'n8n-workflow';
+import { requestPath } from 'n8n-workflow';
+import type { Mock } from 'vitest';
 
 import { helpscoutApiRequestAllItems } from './GenericFunctions';
 
-jest.mock('n8n-workflow', () => {
-	const original = jest.requireActual('n8n-workflow');
-	return { ...original, NodeApiError: original.NodeApiError };
-});
-
 describe('HelpScout GenericFunctions', () => {
 	let mockContext: IExecuteFunctions;
-	let mockRequestOAuth2: jest.Mock;
+	let mockRequestOAuth2: Mock;
 
 	beforeEach(() => {
-		mockRequestOAuth2 = jest.fn();
+		mockRequestOAuth2 = vi.fn();
 		mockContext = {
 			helpers: {
 				requestOAuth2: mockRequestOAuth2,
 			},
-			getNode: jest.fn().mockReturnValue({ name: 'HelpScout', type: 'helpScout' }),
+			getNode: vi.fn().mockReturnValue({ name: 'HelpScout', type: 'helpScout' }),
 		} as unknown as IExecuteFunctions;
-		jest.clearAllMocks();
+		vi.clearAllMocks();
 	});
 
 	describe('helpscoutApiRequestAllItems', () => {
@@ -32,7 +29,7 @@ describe('HelpScout GenericFunctions', () => {
 				mockContext,
 				'_embedded.items',
 				'GET',
-				'/v2/conversations',
+				requestPath`/v2/conversations`,
 				{},
 				{ status: 'active', sortField: 'createdAt' },
 			);
@@ -57,7 +54,7 @@ describe('HelpScout GenericFunctions', () => {
 				mockContext,
 				'_embedded.items',
 				'GET',
-				'/v2/conversations',
+				requestPath`/v2/conversations`,
 				{},
 				{ status: 'active' },
 			);
@@ -84,7 +81,7 @@ describe('HelpScout GenericFunctions', () => {
 				mockContext,
 				'_embedded.items',
 				'GET',
-				'/v2/items',
+				requestPath`/v2/items`,
 				{},
 				{ limit: 2 },
 			);
@@ -111,7 +108,7 @@ describe('HelpScout GenericFunctions', () => {
 				mockContext,
 				'_embedded.items',
 				'GET',
-				'/v2/items',
+				requestPath`/v2/items`,
 			);
 
 			expect(result).toEqual([{ id: 1 }, { id: 2 }, { id: 3 }]);
