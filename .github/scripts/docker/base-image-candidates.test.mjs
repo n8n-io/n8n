@@ -16,6 +16,7 @@ import {
 	compareVersions,
 	updateKindOf,
 	nodeCheckFailed,
+	nodeWaiting,
 	pickFallback,
 	readEarlierResults,
 	retag,
@@ -366,6 +367,7 @@ describe('findNodePatch', () => {
 		assert.deepEqual(patch.waiting, {
 			version: '26.13.2',
 			tags: ['dhi.io/node:26.13.2-debian13-dev'],
+			security: true,
 		});
 	});
 
@@ -426,6 +428,19 @@ describe('findNodePatch', () => {
 		const patch = findNodePatch(bake('26.13.0', '26.13.1-debian13-dev'), releases, resolve);
 		assert.deepEqual(patch.misaligned, ['DEBIAN_DHI_REF']);
 		assert.deepEqual(patch.pins, []);
+	});
+});
+
+describe('nodeWaiting', () => {
+	it('reports the Node version that waits, without platforms', () => {
+		const waiting = { version: '26.14.2', tags: ['node:26.14.2-trixie-slim'], security: false };
+		const result = nodeWaiting('variable "NODE_VERSION" { default = "26.13.1" }\n', waiting);
+		assert.equal(result.source, 'NODE_VERSION');
+		assert.equal(result.status, 'node-waiting');
+		assert.equal(result.pinned, '26.13.1');
+		assert.equal(result.newest, '26.14.2');
+		assert.deepEqual(result.platforms, []);
+		assert.equal(result.waiting, waiting);
 	});
 });
 

@@ -59,9 +59,12 @@ export function autoMergeOf(pins) {
 export const autoMergeOutput = ({ ready, reasons }) =>
 	`auto-merge=${ready}\nauto-merge-reason=${reasons.join('; ')}\n`;
 
+/** The line of the body of a PR that is ready for auto-merge. */
+export const READY_LINE = '**Ready for auto-merge: yes.**';
+
 /** The line of the PR body that tells the auto-merge decision. */
 export function renderAutoMerge({ ready, reasons }) {
-	if (ready) return '**Ready for auto-merge: yes.**';
+	if (ready) return READY_LINE;
 	const why = reasons.length > 0 ? ` Reasons: ${reasons.join('; ')}.` : '';
 	return `**Ready for auto-merge: no.** A person must review this PR before the merge.${why}`;
 }

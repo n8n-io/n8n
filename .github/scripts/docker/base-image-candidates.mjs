@@ -196,7 +196,7 @@ export function retag(tag, from, to) {
  * digest of each pin (empty when no newer version is complete), `kind` is
  * `minor` or `patch`, and `waiting` holds the newest version and the tags that
  * it waits for. `security` tells whether nodejs.org marks a release up to `to`
- * as a security release.
+ * (or up to the waiting version) as a security release.
  */
 export function findNodePatch(hcl, releases, resolve) {
 	const from = readNodeVersion(hcl);
@@ -223,6 +223,9 @@ export function findNodePatch(hcl, releases, resolve) {
 		waiting ??= {
 			version,
 			tags: missing.map((entry) => `${entry.pin.repository}:${entry.tag}`),
+			security: versions.some(
+				(release) => release.security && compareVersions(release.version, version) <= 0,
+			),
 		};
 	}
 	return { from, to: null, pins: [], waiting };
@@ -253,6 +256,22 @@ async function nodeReleases() {
 		console.log(`No Node patch check: ${error.message}`);
 		return { error: error.message };
 	}
+}
+
+/**
+ * The result that tells the alerts that a newer Node version waits, because a
+ * Node pin does not publish its tag. It has no platforms, so the PRs and the
+ * report skip it.
+ */
+export function nodeWaiting(hcl, waiting) {
+	return {
+		source: 'NODE_VERSION',
+		status: 'node-waiting',
+		pinned: readNodeVersion(hcl),
+		newest: waiting.version,
+		platforms: [],
+		waiting,
+	};
 }
 
 /**
@@ -709,6 +728,7 @@ async function main() {
 			console.log(`No Node patch check: ${error}`);
 		}
 		if (error) results.push(nodeCheckFailed(hcl, error));
+		if (nodePatch?.waiting) results.push(nodeWaiting(hcl, nodePatch.waiting));
 		for (const { pin, tag, digest } of nodePatch?.pins ?? []) {
 			const scans = scansOf.get(pin.name);
 			const candidateOf = (candidateDigest) => ({
