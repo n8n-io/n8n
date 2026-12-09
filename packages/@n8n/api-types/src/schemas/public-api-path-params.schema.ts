@@ -28,7 +28,7 @@ export const agentVersionIdParamSchema = stringIdParamSchema('The ID of the agen
 export const skillIdParamSchema = stringIdParamSchema('The ID of the skill.');
 export const workflowVersionIdParamSchema = stringIdParamSchema('The ID of the workflow version');
 export const testRunIdParamSchema = stringIdParamSchema('The ID of the test run.');
-export const projectIdParamSchema = stringIdParamSchema('The ID of the project.');
+export const projectIdParamSchema = stringIdParamSchema('The ID of the project');
 export const tagIdParamSchema = stringIdParamSchema('The ID of the tag.');
 export const folderIdParamSchema = stringIdParamSchema('The ID of the folder.');
 export const userIdParamSchema = stringIdParamSchema('The ID of the user.');
@@ -37,7 +37,7 @@ export const userIdentifierParamSchema = z
 	.refine((value) => validator.isUUID(value) || validator.isEmail(value), {
 		message: 'must be a valid ID or email',
 	})
-	.openapi({ param: { description: 'The ID or email of the user.' } });
+	.openapi({ param: { description: 'The ID or email of the user' } });
 export const userUuidParamSchema = z
 	.string()
 	.refine((value) => validator.isUUID(value), { message: 'must be a valid ID' })
@@ -64,7 +64,7 @@ export const promotionDirectionParamSchema = z.string().openapi({
 	enum: [...promotionDirectionSchema.options],
 	param: { description: 'The direction of the promotion: apply or promote.' },
 });
-export const credentialIdParamSchema = stringIdParamSchema('The ID of the credential.');
+export const credentialIdParamSchema = stringIdParamSchema('The ID of the credential');
 export const credentialTypeNameParamSchema = stringIdParamSchema(
 	'The credential type name that you want to get the schema for',
 );

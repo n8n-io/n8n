@@ -3,6 +3,15 @@ const { packWorkspaceSdkMockState, resolveMockWorkspaceRoot, sandboxFsMockState 
 		packWorkspaceSdkMockState: {
 			isEnabled: false,
 			packSandboxLinkedWorkspacePackages: vi.fn(),
+			packSnapshotWorkspacePackages: vi.fn().mockResolvedValue([
+				{
+					filename: 'n8n-workflow-sdk-1.6.0.tgz',
+					packageName: '@n8n/workflow-sdk',
+					packagePath: '/repo/packages/@n8n/workflow-sdk',
+					tarball: Buffer.from('sdk-tarball'),
+					version: '1.6.0',
+				},
+			]),
 		},
 		resolveMockWorkspaceRoot: async (workspace: {
 			filesystem?: { basePath?: string };
@@ -34,6 +43,7 @@ const { packWorkspaceSdkMockState, resolveMockWorkspaceRoot, sandboxFsMockState 
 vi.mock('../pack-workspace-sdk', () => ({
 	isLinkWorkspaceSdkEnabled: () => packWorkspaceSdkMockState.isEnabled,
 	packSandboxLinkedWorkspacePackages: packWorkspaceSdkMockState.packSandboxLinkedWorkspacePackages,
+	packSnapshotWorkspacePackages: packWorkspaceSdkMockState.packSnapshotWorkspacePackages,
 }));
 
 vi.mock('@n8n/agents/sandbox', async (importOriginal) => {
@@ -75,8 +85,8 @@ import { computeWorkspaceContentHash } from '../compute-workspace-content-hash';
 import type { SandboxWorkspace } from '../sandbox-fs';
 import {
 	BUILD_MJS,
+	buildSnapshotPackageJson,
 	isSandboxWorkspaceInitialized,
-	PACKAGE_JSON,
 	setupSandboxWorkspace,
 	TSCONFIG_JSON,
 	type formatNodeCatalogLine as formatNodeCatalogLineFunction,
@@ -85,6 +95,10 @@ import {
 	loadWorkflowDiagnosticsWorker,
 	WORKFLOW_DIAGNOSTICS_FILENAME,
 } from '../sandbox-typescript';
+import {
+	buildWorkspaceSdkBundle,
+	WORKSPACE_SDK_BUNDLE_MANIFEST_PATH,
+} from '../workspace-sdk-bundle';
 
 type SetupSandboxWorkspace = typeof setupSandboxWorkspace;
 type FormatNodeCatalogLine = typeof formatNodeCatalogLineFunction;
@@ -276,21 +290,18 @@ describe('PACKAGE_JSON', () => {
 	it('should use local tarballs for snapshot workspace packages', async () => {
 		const { buildSnapshotPackageJson } = await import('../sandbox-setup.js');
 
-		const packageJson = jsonParse<{ dependencies: Record<string, string> }>(
+		const packageJson = jsonParse<{
+			dependencies: Record<string, string>;
+			overrides: Record<string, string>;
+		}>(
 			buildSnapshotPackageJson([
 				{
 					filename: 'n8n-utils-1.55.0.tgz',
 					packageName: '@n8n/utils',
-					packagePath: '/repo/packages/@n8n/utils',
-					tarball: Buffer.from('utils'),
-					version: '1.55.0',
 				},
 				{
 					filename: 'n8n-workflow-sdk-0.41.0.tgz',
 					packageName: '@n8n/workflow-sdk',
-					packagePath: '/repo/packages/@n8n/workflow-sdk',
-					tarball: Buffer.from('sdk'),
-					version: '0.41.0',
 				},
 			]),
 		);
@@ -300,6 +311,10 @@ describe('PACKAGE_JSON', () => {
 			'@n8n/workflow-sdk': 'file:.n8n-packages/n8n-workflow-sdk-0.41.0.tgz',
 			tsx: expect.any(String),
 			typescript: '7.0.2',
+		});
+		expect(packageJson.overrides).toEqual({
+			'@n8n/utils': 'file:.n8n-packages/n8n-utils-1.55.0.tgz',
+			'@n8n/workflow-sdk': 'file:.n8n-packages/n8n-workflow-sdk-0.41.0.tgz',
 		});
 	});
 });
@@ -506,6 +521,7 @@ describe('setupSandboxWorkspace', () => {
 		// One batch for the setup files, one for the knowledge base.
 		expect(writeFiles).toHaveBeenCalledTimes(2);
 		expect(writeFiles.mock.calls[0][0].map(({ path }) => path).sort()).toEqual([
+			'/home/daytona/workspace/.n8n-packages/manifest.json',
 			'/home/daytona/workspace/build.mjs',
 			'/home/daytona/workspace/node-types/index.txt',
 			'/home/daytona/workspace/package.json',
@@ -929,12 +945,20 @@ describe('setupSandboxWorkspace', () => {
 	});
 
 	async function expectedWorkspaceFilesHash(): Promise<string> {
+		const sdkBundle = buildWorkspaceSdkBundle([
+			{
+				filename: 'n8n-workflow-sdk-1.6.0.tgz',
+				packageName: '@n8n/workflow-sdk',
+				tarball: Buffer.from('sdk-tarball'),
+			},
+		]);
 		return computeWorkspaceContentHash(
 			new Map([
-				['package.json', PACKAGE_JSON],
+				['package.json', buildSnapshotPackageJson(sdkBundle.packages)],
 				['tsconfig.json', TSCONFIG_JSON],
 				['build.mjs', BUILD_MJS],
 				[WORKFLOW_DIAGNOSTICS_FILENAME, await loadWorkflowDiagnosticsWorker()],
+				[WORKSPACE_SDK_BUNDLE_MANIFEST_PATH, sdkBundle.manifestJson],
 			]),
 		);
 	}
@@ -1052,6 +1076,7 @@ describe('setupSandboxWorkspace', () => {
 			[
 				"test -d '/mnt/assistant/node_modules'",
 				"test -d '/mnt/assistant/knowledge-base'",
+				"test -d '/mnt/assistant/.n8n-packages'",
 				'mkdir -p src chunks node-types',
 				"cp -f --no-preserve=mode '/mnt/assistant/package.json' '/mnt/assistant/tsconfig.json' '/mnt/assistant/build.mjs' '/mnt/assistant/workflow-diagnostics.mts' .",
 				"rm -rf '.knowledge-base.tmp'",
@@ -1060,6 +1085,8 @@ describe('setupSandboxWorkspace', () => {
 				"mv -T '.knowledge-base.tmp' 'knowledge-base'",
 				'rm -rf node_modules',
 				"ln -s '/mnt/assistant/node_modules' node_modules",
+				"rm -rf '.n8n-packages'",
+				"ln -s '/mnt/assistant/.n8n-packages' '.n8n-packages'",
 				'date -u +%Y-%m-%dT%H:%M:%SZ > .sandbox-initialized',
 			].join(' && '),
 		]);
@@ -1107,6 +1134,7 @@ describe('setupSandboxWorkspace', () => {
 		await expect(fixture.setup(fixture.workspace, context)).resolves.toBe(true);
 
 		expect(fixture.writeFiles.mock.calls[0][0].map(({ path }) => path).sort()).toEqual([
+			`${PORTABLE_WORKSPACE_ROOT}/.n8n-packages/manifest.json`,
 			`${PORTABLE_WORKSPACE_ROOT}/build.mjs`,
 			`${PORTABLE_WORKSPACE_ROOT}/node-types/index.txt`,
 			`${PORTABLE_WORKSPACE_ROOT}/package.json`,
@@ -1223,6 +1251,111 @@ describe('setupSandboxWorkspace', () => {
 			message: expect.stringContaining('Failed to copy assistant shared volume'),
 		});
 		expect(installCommandsFrom(fixture.runInSandbox)).toEqual([]);
+	});
+
+	it('reuses a prebaked Daytona workspace without overwriting package.json or running npm install', async () => {
+		const workspaceFilesHash = await expectedWorkspaceFilesHash();
+		const files = new Map<string, string | Buffer>([
+			[
+				`${PORTABLE_WORKSPACE_ROOT}/.assistant-bundle-manifest.json`,
+				JSON.stringify({ schemaVersion: 1, workspaceFilesHash }),
+			],
+		]);
+		const writeFile = vi.fn(async (filePath: string, content: string | Buffer) => {
+			files.set(filePath, content);
+		});
+		const writeFiles = vi.fn(async (entries: Array<{ path: string; content: string | Buffer }>) => {
+			for (const entry of entries) files.set(entry.path, entry.content);
+		});
+		const readFile = vi.fn(async (filePath: string) => {
+			const content = files.get(filePath);
+			if (content === undefined) return await Promise.reject(new Error(`ENOENT: ${filePath}`));
+			return await Promise.resolve(content);
+		});
+		const runInSandbox: RunInSandboxMock = vi.fn(
+			async () => await Promise.resolve({ exitCode: 0, stdout: '', stderr: '' }),
+		);
+		const setup = loadSetupSandboxWorkspaceWithFsMocks(
+			runInSandbox,
+			vi.fn(async () => await Promise.resolve(null)),
+		);
+		const workspace: SandboxWorkspace = {
+			sandbox: { provider: 'daytona', exec: vi.fn() } as unknown as SandboxWorkspace['sandbox'],
+			filesystem: {
+				basePath: PORTABLE_WORKSPACE_ROOT,
+				mkdir: vi.fn(async () => {}),
+				writeFile,
+				writeFiles,
+				readFile,
+			} as unknown as SandboxWorkspace['filesystem'],
+		};
+
+		await expect(setup(workspace, createSetupContext())).resolves.toBe(true);
+
+		expect(installCommandsFrom(runInSandbox)).toEqual([]);
+		expect(files.has(`${PORTABLE_WORKSPACE_ROOT}/package.json`)).toBe(false);
+		expect(files.has(`${PORTABLE_WORKSPACE_ROOT}/node-types/index.txt`)).toBe(true);
+		expect(
+			runInSandbox.mock.calls.some(([, command]) => command.includes('.sandbox-initialized')),
+		).toBe(true);
+	});
+
+	it('uploads host SDK tarballs when a prebaked Daytona workspace manifest does not match', async () => {
+		const files = new Map<string, string | Buffer>([
+			[
+				`${PORTABLE_WORKSPACE_ROOT}/.assistant-bundle-manifest.json`,
+				JSON.stringify({ schemaVersion: 1, workspaceFilesHash: 'stale0000000' }),
+			],
+		]);
+		const writeFile = vi.fn(async (filePath: string, content: string | Buffer) => {
+			files.set(filePath, content);
+		});
+		const writeFiles = vi.fn(async (entries: Array<{ path: string; content: string | Buffer }>) => {
+			for (const entry of entries) files.set(entry.path, entry.content);
+		});
+		const readFile = vi.fn(async (filePath: string) => {
+			const content = files.get(filePath);
+			if (content === undefined) return await Promise.reject(new Error(`ENOENT: ${filePath}`));
+			return await Promise.resolve(content);
+		});
+		const runInSandbox: RunInSandboxMock = vi.fn(
+			async () => await Promise.resolve({ exitCode: 0, stdout: '', stderr: '' }),
+		);
+		const setup = loadSetupSandboxWorkspaceWithFsMocks(
+			runInSandbox,
+			vi.fn(async () => await Promise.resolve(null)),
+		);
+		const workspace: SandboxWorkspace = {
+			sandbox: { provider: 'daytona', exec: vi.fn() } as unknown as SandboxWorkspace['sandbox'],
+			filesystem: {
+				basePath: PORTABLE_WORKSPACE_ROOT,
+				mkdir: vi.fn(async () => {}),
+				writeFile,
+				writeFiles,
+				readFile,
+			} as unknown as SandboxWorkspace['filesystem'],
+		};
+		const context = createSetupContext();
+
+		await expect(setup(workspace, context)).resolves.toBe(true);
+
+		expect(
+			files.get(`${PORTABLE_WORKSPACE_ROOT}/.n8n-packages/n8n-workflow-sdk-1.6.0.tgz`),
+		).toEqual(Buffer.from('sdk-tarball'));
+		expect(String(files.get(`${PORTABLE_WORKSPACE_ROOT}/package.json`))).toContain(
+			'file:.n8n-packages/n8n-workflow-sdk-1.6.0.tgz',
+		);
+		expect(
+			runInSandbox.mock.calls.some(([, command]) =>
+				command.startsWith(
+					'rm -rf node_modules package-lock.json && npm install --ignore-scripts --no-audit --no-fund --prefer-offline',
+				),
+			),
+		).toBe(true);
+		expect(context.logger.warn).toHaveBeenCalledWith(
+			'Prebaked Daytona workspace manifest does not match; reinstalling from host bundle',
+			expect.objectContaining({ actual: 'stale0000000' }),
+		);
 	});
 
 	it('does not copy the volume or write the marker when writing the node catalog fails', async () => {
