@@ -206,10 +206,10 @@ function openPicker() {
 }
 
 /** A new tab keeps the agent open. */
-function openCollection(collectionId: string, projectId = props.projectId) {
+function openCollection(collectionId: string) {
 	const { href } = router.resolve({
 		name: VIEWS.KNOWLEDGE_COLLECTION,
-		params: { projectId, collectionId },
+		params: { projectId: props.projectId, collectionId },
 	});
 	window.open(href, '_blank', 'noopener');
 }
@@ -218,22 +218,10 @@ function onPickerCreate() {
 	createOpen.value = true;
 }
 
-async function onCollectionCreated(collection: KnowledgeCollectionDto) {
-	const { projectId, agentId } = props;
-	const isSameAgent = () => projectId === props.projectId && agentId === props.agentId;
-	try {
-		await addAgentKnowledgeCollection(rootStore.restApiContext, projectId, agentId, collection.id);
-	} catch (error) {
-		if (isSameAgent()) {
-			showError(error, i18n.baseText('agents.builder.collections.addError'));
-		}
-	}
+function onCollectionCreated(collection: KnowledgeCollectionDto) {
 	createOpen.value = false;
-	// The collection exists even when the add failed, so it opens either way.
-	openCollection(collection.id, projectId);
-	if (isSameAgent()) {
-		void load();
-	}
+	openCollection(collection.id);
+	void setMembership(collection.id, true);
 }
 
 function openManageCollections() {
