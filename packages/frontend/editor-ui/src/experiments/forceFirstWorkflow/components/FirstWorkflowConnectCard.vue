@@ -1,13 +1,18 @@
 <script lang="ts" setup>
+import { computed } from 'vue';
 import { N8nButton, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import NodeIcon from '@/app/components/NodeIcon.vue';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { PROVIDER_OPTIONS } from '../questions';
-import { MAILBOX_NODE_TYPE, type DigestProvider } from '../workflows/dailyInboxDigest';
+import {
+	MAILBOX_NODE_TYPE,
+	SLACK_NODE_TYPE,
+	type DigestProvider,
+} from '../workflows/dailyInboxDigest';
 
 const props = defineProps<{
-	provider: DigestProvider;
+	service: DigestProvider | 'slack';
 	isConnecting: boolean;
 	hasFailed: boolean;
 }>();
@@ -17,19 +22,41 @@ const emit = defineEmits<{ connect: []; skip: [] }>();
 const i18n = useI18n();
 const nodeTypesStore = useNodeTypesStore();
 
-const providerOption = PROVIDER_OPTIONS.find((option) => option.value === props.provider);
+const isSlack = computed(() => props.service === 'slack');
+const nodeType = computed(() =>
+	props.service === 'slack' ? SLACK_NODE_TYPE : MAILBOX_NODE_TYPE[props.service],
+);
+const serviceName = computed(() => {
+	if (props.service === 'slack') {
+		return i18n.baseText('experiments.forceFirstWorkflow.destination.slack');
+	}
+	const option = PROVIDER_OPTIONS.find((candidate) => candidate.value === props.service);
+	return option ? i18n.baseText(option.labelKey) : '';
+});
+const buttonKey = computed(() => {
+	if (props.service === 'slack') return 'experiments.forceFirstWorkflow.connect.buttonSlack';
+	return props.service === 'gmail'
+		? 'experiments.forceFirstWorkflow.connect.buttonGoogle'
+		: 'experiments.forceFirstWorkflow.connect.buttonMicrosoft';
+});
 </script>
 
 <template>
 	<section :class="$style.card" data-test-id="first-workflow-connect">
 		<header :class="$style.header">
 			<span :class="$style.iconTile" aria-hidden="true">
-				<NodeIcon :node-type="nodeTypesStore.getNodeType(MAILBOX_NODE_TYPE[provider])" :size="28" />
+				<NodeIcon :node-type="nodeTypesStore.getNodeType(nodeType)" :size="28" />
 			</span>
 			<span :class="$style.text">
-				<N8nText bold>{{ providerOption ? i18n.baseText(providerOption.labelKey) : '' }}</N8nText>
+				<N8nText bold>{{ serviceName }}</N8nText>
 				<N8nText size="small" color="text-light">
-					{{ i18n.baseText('experiments.forceFirstWorkflow.connect.reason') }}
+					{{
+						i18n.baseText(
+							isSlack
+								? 'experiments.forceFirstWorkflow.connect.reasonSlack'
+								: 'experiments.forceFirstWorkflow.connect.reason',
+						)
+					}}
 				</N8nText>
 			</span>
 		</header>
@@ -38,13 +65,7 @@ const providerOption = PROVIDER_OPTIONS.find((option) => option.value === props.
 			size="large"
 			:loading="isConnecting"
 			:class="$style.connect"
-			:label="
-				i18n.baseText(
-					provider === 'gmail'
-						? 'experiments.forceFirstWorkflow.connect.buttonGoogle'
-						: 'experiments.forceFirstWorkflow.connect.buttonMicrosoft',
-				)
-			"
+			:label="i18n.baseText(buttonKey)"
 			data-test-id="first-workflow-connect-button"
 			data-attr="first-workflow-connect-button"
 			@click="emit('connect')"
@@ -59,7 +80,7 @@ const providerOption = PROVIDER_OPTIONS.find((option) => option.value === props.
 			{{
 				i18n.baseText('experiments.forceFirstWorkflow.connect.error', {
 					interpolate: {
-						provider: providerOption ? i18n.baseText(providerOption.labelKey) : '',
+						provider: serviceName,
 					},
 				})
 			}}
