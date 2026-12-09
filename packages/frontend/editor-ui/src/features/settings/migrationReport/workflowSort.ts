@@ -5,6 +5,12 @@ import { ownerLabel } from './workflowLabels';
 
 type Row = BreakingChangeRuleDetailWorkflow;
 
+/** The fields that the sort reads. The Security Center sorts its rows too, and they have no owner. */
+export type SortableWorkflow = Pick<Row, 'name' | 'numberOfExecutions' | 'owner'> & {
+	lastExecutedAt?: Date | string;
+	lastUpdatedAt: Date | string;
+};
+
 export interface SortBy {
 	id: string;
 	desc: boolean;
@@ -59,13 +65,17 @@ export function sortOptionFor(sortBy: SortBy[]): string | undefined {
 		?.value;
 }
 
-export function sortWorkflows(rows: Row[], sortBy: SortBy[], unassignedLabel: string): Row[] {
+export function sortWorkflows<R extends SortableWorkflow>(
+	rows: R[],
+	sortBy: SortBy[],
+	unassignedLabel: string,
+): R[] {
 	if (!sortBy.length) return rows;
 
 	// The owner cell shows a label, so it sorts by that label and not by the owner object.
 	// Dates come from JSON as strings, and a workflow that never ran has no date.
 	// A timestamp sorts them right, with a missing date as the oldest.
-	const sortValues: Record<string, (row: Row) => string | number> = {
+	const sortValues: Record<string, (row: R) => string | number> = {
 		owner: (row) => ownerLabel(row, unassignedLabel),
 		lastExecutedAt: (row) => (row.lastExecutedAt ? new Date(row.lastExecutedAt).getTime() : 0),
 		lastUpdatedAt: (row) => new Date(row.lastUpdatedAt).getTime(),

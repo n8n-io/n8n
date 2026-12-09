@@ -7,20 +7,59 @@ import { readdir, readFile } from 'fs/promises';
 import { RoutingNode, UnrecognizedNodeTypeError } from 'n8n-core';
 import type { ExecuteContext } from 'n8n-core';
 import type { INodeType, INodeTypeDescription, INodeTypes, IVersionedNodeType } from 'n8n-workflow';
-import { deepCopy, isHitlToolType, NodeHelpers } from 'n8n-workflow';
+import { deepCopy, isHitlToolType, NodeHelpers, NodeVersionNotFoundError } from 'n8n-workflow';
 import { UnexpectedError, UserError } from '@n8n/errors';
 import { join, dirname } from 'path';
 
 import { LoadNodesAndCredentials } from './load-nodes-and-credentials';
+import { NodeSoftExcludeService } from './node-soft-exclude/node-soft-exclude.service';
 import { convertNodeToAiTool, convertNodeToHitlTool } from './tool-generation';
 import { satisfiesToolCapability, shouldAssignExecuteMethod, stripToolSuffix } from './utils';
+
+function allVersions(type: INodeType | IVersionedNodeType): number[] {
+	if ('nodeVersions' in type) return Object.keys(type.nodeVersions).map(Number);
+	const { version } = type.description;
+	return Array.isArray(version) ? [...version] : [version];
+}
+
+function resolveVersion(type: INodeType | IVersionedNodeType, version?: number): number {
+	if (version) return version;
+	if ('nodeVersions' in type) return type.currentVersion;
+	return Math.max(...allVersions(type));
+}
 
 @Service()
 export class NodeTypes implements INodeTypes {
 	constructor(
 		private readonly logger: Logger,
 		private readonly loadNodesAndCredentials: LoadNodesAndCredentials,
+		private readonly nodeSoftExclude: NodeSoftExcludeService,
 	) {}
+
+	/**
+	 * Throws for a soft-excluded node version, as for a version that does not exist. Marks a
+	 * blocked version as deprecated and hidden, so the deprecated-node checks freeze it. A blocked
+	 * node can only become excluded later, so the mark is never removed at runtime.
+	 */
+	private applySoftExclude(
+		nodeTypeName: string,
+		type: INodeType | IVersionedNodeType,
+		version: number | undefined,
+		description: INodeTypeDescription,
+	) {
+		const resolvedVersion = resolveVersion(type, version);
+		if (this.nodeSoftExclude.isVersionExcluded(nodeTypeName, resolvedVersion)) {
+			const available = allVersions(type).filter(
+				(v) => !this.nodeSoftExclude.isVersionExcluded(nodeTypeName, v),
+			);
+			throw new NodeVersionNotFoundError(nodeTypeName, resolvedVersion, available);
+		}
+
+		if (this.nodeSoftExclude.getBlockReason(nodeTypeName, resolvedVersion)) {
+			description.deprecated = true;
+			description.hidden = true;
+		}
+	}
 
 	/**
 	 * Resolves a tool-variant name (`…Tool`/`…HitlTool`) to the base node type it
@@ -53,9 +92,11 @@ export class NodeTypes implements INodeTypes {
 	): { description: INodeTypeDescription } & { sourcePath: string } {
 		const nodeType = this.loadNodesAndCredentials.getNode(nodeTypeName);
 		const { description } = NodeHelpers.getVersionedNodeType(nodeType.type, version);
+		const descriptionCopy = { ...description };
+		this.applySoftExclude(nodeTypeName, nodeType.type, version, descriptionCopy);
 
 		return {
-			description: { ...description },
+			description: descriptionCopy,
 			sourcePath: this.loadNodesAndCredentials.resolveNodeSourcePath(
 				nodeTypeName,
 				nodeType.sourcePath,
@@ -106,11 +147,15 @@ export class NodeTypes implements INodeTypes {
 		// If an existing node name ends in `Tool`, then return that node, instead of creating a fake Tool node
 		if (nodeType.endsWith('Tool') && !isSyntheticTool) {
 			const node = this.loadNodesAndCredentials.getNode(nodeType);
-			return NodeHelpers.getVersionedNodeType(node.type, version);
+			const toolNodeType = NodeHelpers.getVersionedNodeType(node.type, version);
+			this.applySoftExclude(nodeType, node.type, version, toolNodeType.description);
+			return toolNodeType;
 		}
 
 		const node = this.loadNodesAndCredentials.getNode(baseName);
 		const versionedNodeType = NodeHelpers.getVersionedNodeType(node.type, version);
+		// Applied to the base node. A synthetic tool inherits the mark through its prototype.
+		this.applySoftExclude(baseName, node.type, version, versionedNodeType.description);
 		if (isSyntheticTool && typeof versionedNodeType.supplyData === 'function') {
 			throw new UnexpectedError('Node already has a `supplyData` method', {
 				extra: { nodeType: baseName },
@@ -182,19 +227,21 @@ export class NodeTypes implements INodeTypes {
 			const { baseName, isSyntheticTool } = this.resolveBaseName(nodeTypeName);
 
 			const { type } = this.loadNodesAndCredentials.getNode(baseName);
+			const isAvailable = (version: number) =>
+				!this.nodeSoftExclude.isVersionExcluded(baseName, version);
 
 			if ('nodeVersions' in type) {
 				return Object.entries(type.nodeVersions)
 					.filter(
 						([, versioned]) => !isSyntheticTool || satisfiesToolCapability(nodeTypeName, versioned),
 					)
-					.map(([version]) => Number(version));
+					.map(([version]) => Number(version))
+					.filter(isAvailable);
 			}
 
 			if (isSyntheticTool && !satisfiesToolCapability(nodeTypeName, type)) return [];
 
-			const { version } = type.description;
-			return Array.isArray(version) ? [...version] : [version];
+			return allVersions(type).filter(isAvailable);
 		} catch (error) {
 			if (!(error instanceof UnrecognizedNodeTypeError)) {
 				this.logger.warn('Failed to resolve node type while listing supported versions', {
@@ -258,6 +305,7 @@ export class NodeTypes implements INodeTypes {
 			const descriptionCopy = isSyntheticTool
 				? this.buildSyntheticToolDescription(nodeTypeName, description)
 				: { ...description };
+			this.applySoftExclude(baseName, nodeType.type, nodeTypeVersion, descriptionCopy);
 
 			// TODO: do we still need this?
 			descriptionCopy.name = descriptionCopy.name.startsWith('n8n-nodes')

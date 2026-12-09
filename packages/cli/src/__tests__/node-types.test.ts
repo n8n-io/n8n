@@ -1,3 +1,4 @@
+import { NodesConfig } from '@n8n/config';
 import type { Logger } from '@n8n/backend-common';
 import { RoutingNode, UnrecognizedNodeTypeError } from 'n8n-core';
 import type {
@@ -12,12 +13,17 @@ import { mock } from 'vitest-mock-extended';
 
 import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { NodeTypes } from '@/node-types';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 
 describe('NodeTypes', () => {
 	const logger = mock<Logger>();
 	const loadNodesAndCredentials = mock<LoadNodesAndCredentials>({ excludeNodes: [] });
 
-	const nodeTypes: NodeTypes = new NodeTypes(logger, loadNodesAndCredentials);
+	const nodeTypes: NodeTypes = new NodeTypes(
+		logger,
+		loadNodesAndCredentials,
+		new NodeSoftExcludeService(mock(), new NodesConfig()),
+	);
 
 	const nonVersionedNode: LoadedClass<INodeType> = {
 		sourcePath: '',

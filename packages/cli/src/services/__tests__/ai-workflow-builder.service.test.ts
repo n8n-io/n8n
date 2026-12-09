@@ -1,3 +1,4 @@
+import { NodesConfig } from '@n8n/config';
 import type { Mock, MockedClass } from 'vitest';
 import { AiWorkflowBuilderService } from '@n8n/ai-workflow-builder';
 import type { Logger } from '@n8n/backend-common';
@@ -20,6 +21,7 @@ import { WorkflowBuilderService } from '@/services/ai-workflow-builder.service';
 import type { DynamicNodeParametersService } from '@/services/dynamic-node-parameters.service';
 import type { UrlService } from '@n8n/backend-services';
 import type { Telemetry } from '@/telemetry';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 
 vi.mock('@n8n/ai-workflow-builder', () => ({
 	AiWorkflowBuilderService: vi.fn(),
@@ -874,6 +876,7 @@ describe('WorkflowBuilderService - node type loading', () => {
 			mock(),
 			mock(),
 			mock(),
+			new NodeSoftExcludeService(mock(), new NodesConfig()),
 		);
 		loadNodesAndCredentials.excludeNodes = [];
 

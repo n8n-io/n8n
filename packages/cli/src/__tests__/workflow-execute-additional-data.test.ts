@@ -8,7 +8,7 @@ import {
 	WorkflowPublishedDataService,
 } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
-import { ExecutionsConfig, GlobalConfig, type NodesConfig, WorkflowsConfig } from '@n8n/config';
+import { ExecutionsConfig, GlobalConfig, NodesConfig, WorkflowsConfig } from '@n8n/config';
 import type { WorkflowEntity, Project, WorkflowHistory } from '@n8n/db';
 import {
 	ExecutionRepository,
@@ -82,6 +82,7 @@ import { SubworkflowPolicyDenialError } from '@/errors/subworkflow-policy-denial
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 
 import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.service';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 
 const EXECUTION_ID = '123';
 const LAST_NODE_EXECUTED = 'Last node executed';
@@ -190,6 +191,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 			mock<Logger>(),
 			mock<NodesConfig>({ blockDeprecated: true }),
 			deprecatedNodeTypes,
+			new NodeSoftExcludeService(mock(), new NodesConfig()),
 		),
 	);
 	const workflowsConfig = Container.get(WorkflowsConfig);

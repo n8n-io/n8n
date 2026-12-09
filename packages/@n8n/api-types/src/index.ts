@@ -166,6 +166,21 @@ export type {
 } from './schemas/ai-preference.schema';
 
 export type { BannerName } from './schemas/banner-name.schema';
+export type {
+	SecurityRuleSeverity,
+	SecurityRuleItemState,
+	SecurityRuleScope,
+	SecurityCenterRuleSummary,
+	SecurityCenterOverview,
+	SecurityCenterAffectedWorkflow,
+	SecurityCenterRuleDetail,
+	SecurityCenterFixResult,
+	SecurityRuleBanner,
+} from './schemas/security-center.schema';
+export {
+	SECURITY_RULE_SEVERITIES,
+	securityRuleBannerName,
+} from './schemas/security-center.schema';
 export { ViewableMimeTypes } from './schemas/binary-data.schema';
 export { passwordSchema, createPasswordSchema } from './schemas/password.schema';
 export { n8nIdSchema } from './schemas/id.schema';
