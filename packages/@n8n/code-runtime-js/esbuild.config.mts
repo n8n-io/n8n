@@ -3,6 +3,7 @@
 // eslint-disable-next-line import-x-alias/no-extraneous-dependencies -- runs at build time only
 import * as esbuild from 'esbuild';
 import type { Plugin } from 'esbuild';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 // A snapshot cannot hold the bindings of `http` and `https`, so they load on first use
@@ -19,9 +20,64 @@ const lazyHttpPlugin: Plugin = {
 	},
 };
 
-await esbuild.build({
+const NODE_MODULES = 'node_modules/';
+const LICENSE_FILE = /^(licen[cs]e|copying|notice)/i;
+const NOTICE_SEPARATOR = `\n${'-'.repeat(80)}\n\n`;
+
+/** Returns the directory of the npm package that holds the file, or undefined for a file of the workspace. */
+function packageDirectory(file: string): string | undefined {
+	const start = file.lastIndexOf(NODE_MODULES);
+	if (start >= 0) {
+		const [scope, name] = file.slice(start + NODE_MODULES.length).split('/');
+		const packageName = scope.startsWith('@') ? `${scope}/${name}` : scope;
+		return path.resolve(
+			import.meta.dirname,
+			file.slice(0, start + NODE_MODULES.length),
+			packageName,
+		);
+	}
+	return undefined;
+}
+
+/** Returns the value of a text field of a package manifest. An absent field gives `UNKNOWN`. */
+function manifestField(manifest: unknown, field: string): string {
+	const value =
+		typeof manifest === 'object' && manifest !== null ? Reflect.get(manifest, field) : undefined;
+	return typeof value === 'string' ? value : 'UNKNOWN';
+}
+
+/** Returns the name, the version, the license identifier and the license texts of one npm package. */
+async function licenseNotice(directory: string): Promise<string> {
+	const manifest: unknown = JSON.parse(
+		await readFile(path.join(directory, 'package.json'), 'utf8'),
+	);
+	const licenseFiles = (await readdir(directory)).filter((file) => LICENSE_FILE.test(file)).sort();
+	const texts = await Promise.all(
+		licenseFiles.map(async (file) => await readFile(path.join(directory, file), 'utf8')),
+	);
+	return [
+		`${manifestField(manifest, 'name')}@${manifestField(manifest, 'version')}`,
+		`License: ${manifestField(manifest, 'license')}`,
+		...texts.map((text) => `\n${text.trim()}`),
+	].join('\n');
+}
+
+/** Returns the license notices of the npm packages that hold the files, in a stable order. */
+async function thirdPartyLicenses(files: string[]): Promise<string> {
+	const directories = new Set(
+		files.map(packageDirectory).filter((directory) => directory !== undefined),
+	);
+	const notices = await Promise.all([...directories].map(licenseNotice));
+	return `${notices.sort().join(NOTICE_SEPARATOR)}\n`;
+}
+
+const outfile = process.argv[2] ?? path.join(import.meta.dirname, 'dist/snapshot-bundle.js');
+
+const { metafile } = await esbuild.build({
 	entryPoints: [path.join(import.meta.dirname, 'src/snapshot.ts')],
-	outfile: process.argv[2] ?? path.join(import.meta.dirname, 'dist/snapshot-bundle.js'),
+	outfile,
+	absWorkingDir: import.meta.dirname,
+	metafile: true,
 	bundle: true,
 	platform: 'node',
 	format: 'iife',
@@ -29,3 +85,9 @@ await esbuild.build({
 	plugins: [lazyHttpPlugin],
 	logLevel: 'error',
 });
+
+// The bundle holds the code of npm packages, so their license notices go with it
+await writeFile(
+	path.join(path.dirname(outfile), 'third-party-licenses.txt'),
+	await thirdPartyLicenses(Object.keys(metafile.inputs)),
+);
