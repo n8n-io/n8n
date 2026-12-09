@@ -81,6 +81,7 @@ describe('DeleteCollectionDialog', () => {
 
 		expect(dialog).toHaveTextContent('Delete Customer support?');
 		expect(dialog).toHaveTextContent('This deletes the collection and everything in it.');
+		expect(dialog).not.toHaveTextContent('for every project it is shared with.');
 		expect(getByTestId('collection-delete-cancel')).toHaveTextContent('Cancel');
 		expect(getByTestId('collection-delete-confirm')).toHaveTextContent('Delete collection');
 	});
