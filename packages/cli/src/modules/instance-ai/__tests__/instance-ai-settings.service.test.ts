@@ -3513,6 +3513,16 @@ describe('InstanceAiSettingsService', () => {
 
 			expect(service.getTrustedDomains().size).toBe(0);
 		});
+
+		it('warns about entries that are not domains and drops them', () => {
+			setTrustedDomainsConfig(false, ['docs.example.com', 'a*b.example.com']);
+
+			expect(service.getTrustedDomains()).toEqual(new Set(['docs.example.com']));
+			expect(logger.warn).toHaveBeenCalledWith(
+				expect.stringContaining('N8N_INSTANCE_AI_TRUSTED_DOMAINS'),
+				{ entries: ['a*b.example.com'] },
+			);
+		});
 	});
 
 	describe('MCP tool permissions', () => {

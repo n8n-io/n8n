@@ -30,14 +30,19 @@ describe('allowed domains', () => {
 			['.example.com', 'example.com'],
 			['example.com.', 'example.com'],
 			['https://docs.example.com/guide?x=1', 'docs.example.com'],
+			['https://*.example.com', 'example.com'],
+			['https://.example.com/docs', 'example.com'],
 			['docs.example.com:8443/path', 'docs.example.com'],
 		])('turns %j into %j', (entry, expected) => {
 			expect(normalizeTrustedDomain(entry)).toBe(expected);
 		});
 
-		it.each(['', '   ', '*.', 'http://', 'exa mple.com'])('rejects %j', (entry) => {
-			expect(normalizeTrustedDomain(entry)).toBeUndefined();
-		});
+		it.each(['', '   ', '*.', 'http://', 'exa mple.com', 'a*b.example.com', '..example.com'])(
+			'rejects %j',
+			(entry) => {
+				expect(normalizeTrustedDomain(entry)).toBeUndefined();
+			},
+		);
 	});
 
 	describe('buildTrustedDomains', () => {

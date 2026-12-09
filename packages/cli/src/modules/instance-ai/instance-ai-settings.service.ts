@@ -10,6 +10,7 @@ import {
 	deriveInstanceAiSetupState,
 	INSTANCE_AI_MODEL_CREDENTIAL_TYPES,
 	INSTANCE_AI_SEARCH_CREDENTIAL_TYPES,
+	normalizeTrustedDomain,
 	resolveInstanceAiPermissions,
 } from '@n8n/api-types';
 import type {
@@ -1427,9 +1428,23 @@ export class InstanceAiSettingsService {
 	 * Built from the env config once, because it can't change at runtime.
 	 */
 	getTrustedDomains(): ReadonlySet<string> {
-		this.trustedDomains ??= buildTrustedDomains({
+		if (this.trustedDomains) return this.trustedDomains;
+
+		const customDomains = this.config.trustedDomains;
+		const invalidEntries = customDomains.filter(
+			(entry) => entry.trim() !== '' && normalizeTrustedDomain(entry) === undefined,
+		);
+		if (invalidEntries.length > 0) {
+			Container.get(Logger)
+				.scoped('instance-ai')
+				.warn('Ignoring invalid entries in N8N_INSTANCE_AI_TRUSTED_DOMAINS', {
+					entries: invalidEntries,
+				});
+		}
+
+		this.trustedDomains = buildTrustedDomains({
 			includeDefaults: this.config.defaultTrustedDomainsEnabled,
-			customDomains: this.config.trustedDomains,
+			customDomains,
 		});
 		return this.trustedDomains;
 	}

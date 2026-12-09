@@ -239,16 +239,21 @@ export function isAllowedDomain(
  * `https://example.com/docs`. Returns `undefined` for an entry that is not a hostname.
  */
 export function normalizeTrustedDomain(entry: string): string | undefined {
-	const trimmed = entry.trim().replace(/^\*?\./, '');
+	const trimmed = entry.trim();
 	if (!trimmed) return undefined;
 
+	let hostname: string;
 	try {
-		const url = new URL(trimmed.includes('://') ? trimmed : `http://${trimmed}`);
-		const host = url.hostname.replace(/\.$/, '');
-		return host || undefined;
+		hostname = new URL(trimmed.includes('://') ? trimmed : `http://${trimmed}`).hostname;
 	} catch {
 		return undefined;
 	}
+
+	// Strip the prefix after parsing, so `https://*.example.com` works like `*.example.com`.
+	const host = hostname.replace(/^\*?\./, '').replace(/\.$/, '');
+	// A wildcard or an empty label left in the host can never match a real hostname.
+	if (!host || host.includes('*') || host.split('.').includes('')) return undefined;
+	return host;
 }
 
 /**
