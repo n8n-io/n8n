@@ -108,7 +108,7 @@ describe('Send and Wait utils tests', () => {
 		it('should return correct config for single approval', () => {
 			mockExecuteFunctions.getNodeParameter.mockImplementation((parameterName: string) => {
 				const params: { [key: string]: any } = {
-					message: 'Test message',
+					message: '  Test &lt;message&gt;<br>line 2  ',
 					subject: 'Test subject',
 					'approvalOptions.values': {
 						approvalType: 'single',
@@ -127,7 +127,7 @@ describe('Send and Wait utils tests', () => {
 			expect(config).toEqual({
 				appendAttribution: undefined,
 				title: 'Test subject',
-				message: 'Test message',
+				message: 'Test <message>\nline 2',
 				options: [
 					{
 						label: 'Approve',

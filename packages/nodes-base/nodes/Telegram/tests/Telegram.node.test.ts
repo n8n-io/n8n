@@ -870,6 +870,20 @@ describe('Telegram node', () => {
 	});
 
 	describe('message:sendMessageDraft', () => {
+		it('offers the thread ID and HTML parse mode in Additional Fields', () => {
+			const fields = new Telegram().description.properties.find(
+				(field) =>
+					field.name === 'additionalFields' &&
+					field.displayOptions?.show?.operation?.includes('sendMessageDraft'),
+			);
+			expect(fields?.options).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({ name: 'message_thread_id', type: 'number' }),
+					expect.objectContaining({ name: 'parse_mode', default: 'HTML' }),
+				]),
+			);
+		});
+
 		it('should send the draft with chat_id, draft_id, text and additional fields', async () => {
 			executeFunctionsMock.getNodeParameter.mockImplementation((p) => {
 				switch (p) {
