@@ -144,6 +144,22 @@ watch(
 	},
 );
 
+// The credential is often auto-selected after the first fetch, so that fetch
+// goes out without it. Fetch again once it is set, unless fields already loaded.
+watch(
+	() => props.node?.credentials,
+	async (currentValue, oldValue) => {
+		if (
+			currentValue &&
+			Object.keys(currentValue).length > 0 &&
+			!isEqual(currentValue, oldValue) &&
+			state.paramValue.schema.length === 0
+		) {
+			await initFetching();
+		}
+	},
+);
+
 onDocumentVisible(async () => {
 	await checkStaleFields();
 });
