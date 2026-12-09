@@ -9,6 +9,7 @@
  */
 
 import { $, echo, fs, chalk, YAML } from 'zx';
+import { createRequire } from 'node:module';
 import path from 'path';
 import os from 'os';
 
@@ -238,6 +239,25 @@ try {
 	await $`cd ${config.rootDir} && NODE_ENV=production DOCKER_BUILD=true pnpm --filter=n8n ${deployFlags} deploy --no-optional ./compiled`;
 	await verifyNoPnpmIntermediateLinks(config.compiledAppDir);
 	await removePnpmDeployFiles(config.compiledAppDir);
+
+	// Pack from the checkout before the deployment strips TypeScript declarations.
+	const instanceAiRequire = createRequire(
+		path.join(config.rootDir, 'packages/@n8n/instance-ai/package.json'),
+	);
+	const { packSnapshotWorkspacePackages } = instanceAiRequire(
+		'./dist/workspace/pack-workspace-sdk',
+	);
+	const { buildWorkspaceSdkBundleFiles, WORKSPACE_SDK_BUNDLE_DIR } = instanceAiRequire(
+		'./dist/workspace/workspace-sdk-bundle',
+	);
+	const sdkPackages = await packSnapshotWorkspacePackages(console);
+	const deployedInstanceAiDir = await fs.realpath(
+		path.join(config.compiledAppDir, 'node_modules/@n8n/instance-ai'),
+	);
+	await fs.ensureDir(path.join(deployedInstanceAiDir, WORKSPACE_SDK_BUNDLE_DIR));
+	for (const [filename, content] of buildWorkspaceSdkBundleFiles(sdkPackages)) {
+		await fs.writeFile(path.join(deployedInstanceAiDir, filename), content);
+	}
 
 	// The napi-rs wrappers list their native bindings as optional dependencies, so
 	// `--no-optional` drops them. They cannot be regular dependencies of a published
@@ -470,6 +490,8 @@ try {
 	const runtimeAssetGlobs = [
 		'*/@n8n/instance-ai/skills/*',
 		'*/@n8n/instance-ai/knowledge-base/*',
+		'*/@n8n/instance-ai/.n8n-packages/manifest.json',
+		'*/@n8n/instance-ai/.n8n-packages/*.tgz',
 		'*/dist/node-definitions/*',
 		// source-map-support reads these for our own stack traces.
 		`${workspacePackageGlob}/dist/*.js.map`,
