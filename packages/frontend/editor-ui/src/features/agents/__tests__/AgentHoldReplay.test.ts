@@ -1,10 +1,11 @@
 import { ResponseError } from '@n8n/rest-api-client/utils';
 import { createTestingPinia } from '@pinia/testing';
-import { configure, fireEvent, screen, waitFor } from '@testing-library/vue';
+import { configure, fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { nextTick, ref } from 'vue';
+import { defineComponent, nextTick, ref, type PropType } from 'vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
+import type { AgentTestRunCommitResult } from '@/features/agents/composables/useAgentApi';
 import type { ToolCall } from '@/features/ai/shared/agentsChat/types';
 
 import AgentHeldActionsTray from '../components/chatMode/AgentHeldActionsTray.vue';
@@ -14,10 +15,16 @@ import AgentTestRunEmptyState from '../components/chatMode/AgentTestRunEmptyStat
 import {
 	extractHeldActions,
 	formatCommitTime,
+	heldActionRowLabel,
+	heldActionTarget,
+	heldActionTitle,
 	isHeldWriteToolCall,
 	type AgentHeldAction,
-} from '../components/chatMode/heldActions';
-import { useAgentHeldActions } from '../components/chatMode/useAgentHeldActions';
+} from '@/features/agents/components/chatMode/heldActions';
+import {
+	mergeCommitResponses,
+	useAgentHeldActions,
+} from '@/features/agents/components/chatMode/useAgentHeldActions';
 import { TOOL_CALL_STATE } from '../constants';
 import { AgentModalTestStub } from './utils/AgentModalTestStub';
 
@@ -57,6 +64,17 @@ const sampleActions: AgentHeldAction[] = [
 		icon: 'check-square',
 	},
 ];
+
+/** A simulated tool call that the backend holds as a write. */
+function heldCall(tool: string, input: Record<string, unknown>, toolCallId = 'call-1'): ToolCall {
+	return {
+		tool,
+		toolCallId,
+		input,
+		state: TOOL_CALL_STATE.DONE,
+		simulation: { route: 'simulated', reason: 'served_from_world', evidence: ['world_write'] },
+	};
+}
 
 describe('heldActions helpers', () => {
 	it('selects only simulated tool calls with world_write evidence', () => {
@@ -148,10 +166,112 @@ describe('heldActions helpers', () => {
 		},
 	);
 
+	it.each([
+		['microsoft_teams_send_message', 'Microsoft Teams', 'Send message'],
+		['microsoft_outlook_send_email', 'Outlook', 'Send email'],
+		['google_sheets_append_row', 'Google Sheets', 'Append row'],
+		['google_calendar_create_event', 'Google Calendar', 'Create event'],
+		['google_drive_upload_file', 'Google Drive', 'Upload file'],
+		['mcp_microsoft_teams_send_message', 'Microsoft Teams', 'Send message'],
+	])('drops the whole app name of %s from its action', (tool, appName, actionLabel) => {
+		const [held] = extractHeldActions([heldCall(tool, {})]);
+
+		expect(held.appName).toBe(appName);
+		expect(held.actionLabel).toBe(actionLabel);
+		expect(heldActionRowLabel(held)).toBe(`${appName}: ${actionLabel}`);
+	});
+
+	it.each([
+		['hubspot_contact_create', 'HubSpot', 'Create contact'],
+		['notion_page_archive', 'Notion', 'Archive page'],
+		['hubspot_deal_update_stage', 'HubSpot', 'Update deal stage'],
+		['microsoft_teams_channel_create', 'Microsoft Teams', 'Create channel'],
+	])('keeps the object word of %s after the verb', (tool, appName, actionLabel) => {
+		const [held] = extractHeldActions([heldCall(tool, {})]);
+
+		expect(held.appName).toBe(appName);
+		expect(held.actionLabel).toBe(actionLabel);
+	});
+
+	it('reads every word before the verb as the app for an unknown multi-word app', () => {
+		const [held] = extractHeldActions([heldCall('zoho_crm_create_lead', {})]);
+
+		expect(held.appName).toBe('Zoho Crm');
+		expect(held.actionLabel).toBe('Create lead');
+		expect(held.nodeType).toBeUndefined();
+	});
+
+	it('keeps the first word as the app when the name has no known verb', () => {
+		const [held] = extractHeldActions([heldCall('zoho_crm_lead_upsert', {})]);
+
+		expect(held.appName).toBe('Zoho');
+		expect(held.actionLabel).toBe('Crm lead upsert');
+	});
+
 	it('formats committedAt timestamps as HH:MM', () => {
 		const date = new Date(2026, 10, 20, 9, 5, 0);
 		expect(formatCommitTime(date.toISOString())).toBe('09:05');
 		expect(formatCommitTime('not-a-date')).toBe('');
+	});
+});
+
+describe('heldActionTitle', () => {
+	function heldFrom(tool: string, input: Record<string, unknown>) {
+		const [held] = extractHeldActions([heldCall(tool, input)]);
+		return held;
+	}
+
+	it.each([
+		['linear__update_issue', { issueId: 'BILL-482', priority: 1 }, 'Update issue BILL-482'],
+		['github_close_issue', { issueNumber: 42 }, 'Close issue #42'],
+		['slack__post_message', { channel: 'support', text: 'On it' }, 'Post message in #support'],
+		[
+			'slack__post_message',
+			{ channel: 'C0BRF4PSMGD', text: 'On it' },
+			'Post message in C0BRF4PSMGD',
+		],
+		[
+			'slack__post_message',
+			{ channel: { __rl: true, value: 'C0BRF4PSMGD', cachedResultName: '#billing' } },
+			'Post message in #billing',
+		],
+		[
+			'discord_send_message',
+			{ channelId: '1234567890', content: 'On it' },
+			'Send message in 1234567890',
+		],
+		['gmail_send_email', { to: 'ana@acme.com', subject: 'Refund' }, 'Send email to ana@acme.com'],
+		[
+			'gmail_send_email',
+			{ to: ['ana@acme.com', 'bo@acme.com', 'cy@acme.com'] },
+			'Send email to ana@acme.com and 2 more',
+		],
+		['google_sheets_append_row', { sheetName: 'Refunds', values: ['a'] }, 'Append row in Refunds'],
+		[
+			'google_sheets_update_row',
+			{ sheetName: 'Refunds', rowNumber: 12 },
+			'Update row 12 in Refunds',
+		],
+	])('names %s by its action and target', (tool, input, title) => {
+		expect(heldActionTitle(heldFrom(tool, input))).toBe(title);
+	});
+
+	it('falls back to the app and verb when the arguments name no target', () => {
+		const held = heldFrom('linear__update_issue', { issueId: '2f1c6c9e-uuid', title: 'Hi' });
+		expect(heldActionTarget(held.input)).toBeUndefined();
+		expect(heldActionTitle(held)).toBe(heldActionRowLabel(held));
+		expect(heldActionTitle(held)).toBe('Linear: Update issue');
+	});
+
+	it('does not read a phone number as an issue number', () => {
+		const held = heldFrom('twilio_send_sms', { number: '15551234567', message: 'Hi' });
+		expect(heldActionTarget(held.input)).toBeUndefined();
+		expect(heldActionTitle(held)).toBe('Twilio: Send sms');
+	});
+
+	it('falls back when the tool name has no verb', () => {
+		const held = heldFrom('github', { issueNumber: 7 });
+		expect(heldActionTitle(held)).toBe('GitHub');
 	});
 });
 
@@ -212,8 +332,8 @@ describe('AgentHeldActionsTray', () => {
 		expect(
 			getAllByTestId('agent-held-action-preview-toggle').map((row) => row.textContent),
 		).toEqual([
-			expect.stringContaining('Slack: Post message'),
-			expect.stringContaining('Linear: Create issue'),
+			expect.stringContaining('Post message in #ops'),
+			expect.stringContaining('Create issue ENG-123'),
 		]);
 
 		// Expand first per-app preview
@@ -230,6 +350,112 @@ describe('AgentHeldActionsTray', () => {
 		expect(runBtn).toHaveTextContent('Run 2 actions');
 		await fireEvent.click(runBtn);
 		expect(emitted('run-actions')).toEqual([[sampleActions]]);
+	});
+
+	it('runs one action from its card', async () => {
+		const { getByTestId, getAllByTestId, emitted } = renderTray({
+			props: { actions: sampleActions },
+		});
+
+		await fireEvent.click(getByTestId('agent-held-actions-toggle'));
+		await waitFor(() => expect(getAllByTestId('agent-held-action-run-btn')).toHaveLength(2));
+		const runOne = getAllByTestId('agent-held-action-run-btn')[1];
+		expect(runOne).toHaveTextContent('Run 1 action');
+		// Each card's button names its own action for screen readers.
+		expect(
+			getAllByTestId('agent-held-action-run-btn').map((button) =>
+				button.getAttribute('aria-label'),
+			),
+		).toEqual(['Run 1 action: Post message in #ops', 'Run 1 action: Create issue ENG-123']);
+
+		await fireEvent.click(runOne);
+		expect(emitted('run-actions')).toEqual([[[sampleActions[1]]]]);
+	});
+
+	it('keeps the other actions on hold after one ran', async () => {
+		const { getByTestId, getAllByTestId, queryAllByTestId, emitted } = renderTray({
+			props: {
+				actions: [...sampleActions, { ...sampleActions[0], actionId: 'call-3' }],
+				committed: {
+					committedAt: new Date(2026, 10, 20, 14, 7, 0).toISOString(),
+					results: [{ actionId: 'call-2', toolName: 'linear__create_issue', status: 'done' }],
+				},
+			},
+		});
+
+		const tray = getByTestId('agent-held-actions-tray');
+		expect(tray).toHaveAttribute('data-state', 'on-hold');
+		expect(getByTestId('agent-held-actions-count')).toHaveTextContent('2 actions on hold');
+		// The note must not read as if every action ran.
+		await waitFor(() =>
+			expect(getByTestId('agent-held-actions-done-summary')).toHaveTextContent(
+				'1 of 3 actions done. 2 actions still on hold.',
+			),
+		);
+		const rows = getAllByTestId('agent-held-action-preview');
+		expect(rows[1].querySelector('[data-icon="check"]')).toBeInTheDocument();
+		// Screen readers hear which action ran, not only sighted users.
+		expect(
+			within(rows[1]).getByRole('button', { name: 'Create issue ENG-123 Done' }),
+		).toBeInTheDocument();
+		expect(within(rows[0]).queryByTestId('agent-held-action-done')).not.toBeInTheDocument();
+		expect(queryAllByTestId('agent-held-action-run-btn')).toHaveLength(2);
+		expect(rows[1].querySelector('[data-testid="agent-held-action-run-btn"]')).toBeNull();
+
+		const runBtn = getByTestId('agent-held-actions-run-btn');
+		expect(runBtn).toHaveTextContent('Run 2 actions');
+		await fireEvent.click(runBtn);
+		expect(emitted('run-actions')).toEqual([
+			[[sampleActions[0], { ...sampleActions[0], actionId: 'call-3' }]],
+		]);
+	});
+
+	it.each<[string, AgentTestRunCommitResult[], string, string]>([
+		[
+			'one ran and one is on hold',
+			[{ actionId: 'call-1', toolName: 'slack__post_message', status: 'done' }],
+			'agent-held-actions-done-summary',
+			'1 of 2 actions done. 1 action still on hold.',
+		],
+		[
+			'one failed and one is on hold',
+			[{ actionId: 'call-1', toolName: 'slack__post_message', status: 'failed' }],
+			'agent-held-actions-done-summary',
+			'0 of 2 actions done and 1 failed. 1 action still on hold.',
+		],
+		[
+			'no result came back for these actions',
+			[],
+			'agent-held-actions-note',
+			'Nothing was sent or saved.',
+		],
+	])('describes the actions in the note when %s', async (_, results, noteTestId, note) => {
+		const { getByTestId } = renderTray({
+			props: {
+				actions: sampleActions,
+				committed: { committedAt: new Date(2026, 10, 20, 15, 30, 0).toISOString(), results },
+			},
+		});
+
+		await waitFor(() => expect(getByTestId(noteTestId)).toHaveTextContent(note));
+		expect(getByTestId(noteTestId)).not.toHaveTextContent('Done in your real apps');
+	});
+
+	it('shows no run button on the card when only one action is on hold', async () => {
+		const { getByTestId, queryAllByTestId } = renderTray({
+			props: {
+				actions: sampleActions,
+				committed: {
+					committedAt: new Date(2026, 10, 20, 14, 7, 0).toISOString(),
+					results: [{ actionId: 'call-1', toolName: 'slack__post_message', status: 'done' }],
+				},
+			},
+		});
+
+		await waitFor(() =>
+			expect(getByTestId('agent-held-actions-run-btn')).toHaveTextContent('Run 1 action'),
+		);
+		expect(queryAllByTestId('agent-held-action-run-btn')).toHaveLength(0);
 	});
 
 	it('does not emit run-actions while the run is disabled', async () => {
@@ -299,9 +525,9 @@ describe('AgentHeldActionsTray', () => {
 			'Some actions failed. The rest ran in your real apps at 14:07.',
 		);
 		const rows = getAllByTestId('agent-held-action-preview-toggle');
-		expect(rows[0]).toHaveTextContent('Slack: Post message');
+		expect(rows[0]).toHaveTextContent('Post message in #ops');
 		expect(rows[0].querySelector('[data-icon="check"]')).toBeInTheDocument();
-		expect(rows[1]).toHaveTextContent('Linear: Create issue');
+		expect(rows[1]).toHaveTextContent('Create issue ENG-123');
 		expect(rows[1].querySelector('[data-icon="check"]')).not.toBeInTheDocument();
 		expect(getByTestId('agent-held-action-failed')).toHaveTextContent('Failed');
 		expect(getByTestId('agent-held-actions-committed-banner')).toHaveTextContent(
@@ -363,7 +589,8 @@ describe('AgentHeldActionsTray', () => {
 
 		await waitFor(() => expect(getAllByTestId('agent-held-action-preview-toggle')).toHaveLength(2));
 		const rows = getAllByTestId('agent-held-action-preview-toggle');
-		expect(rows[0]).toHaveTextContent('Linear: Create issue');
+		expect(rows[0]).toHaveTextContent('Create issue ENG-123');
+		// No target in the arguments, so the row keeps the app and the verb.
 		expect(rows[1]).toHaveTextContent('Linear: Delete issue');
 		for (const row of rows) {
 			expect(row).not.toHaveTextContent(/saved|sent/);
@@ -413,13 +640,34 @@ describe('AgentRunHeldActionsModal', () => {
 		expect(screen.getByTestId('agent-run-held-actions-description')).toHaveTextContent(
 			"These actions from this test will run in your real apps. This can't be undone.",
 		);
-		expect(items[0]).toHaveTextContent('Slack: Post message');
-		expect(items[0]).toHaveTextContent('#ops');
-		expect(items[1]).toHaveTextContent('Linear: Create issue');
-		expect(items[1]).toHaveTextContent('ENG-123');
+		expect(items[0]).toHaveTextContent('Post message in #ops');
+		expect(items[1]).toHaveTextContent('Create issue ENG-123');
 
 		await fireEvent.click(screen.getByTestId('agent-run-held-actions-confirm'));
 		expect(emitted('confirm')).toHaveLength(1);
+	});
+
+	it('uses the singular for one action', () => {
+		renderModal({ props: { open: true, actions: [sampleActions[1]] } });
+
+		expect(screen.getByRole('heading', { name: 'Run this action for real?' })).toBeInTheDocument();
+		expect(screen.getByTestId('agent-run-held-actions-description')).toHaveTextContent(
+			"This action from this test will run in your real app. This can't be undone.",
+		);
+		expect(screen.getByTestId('agent-run-held-actions-confirm')).toHaveTextContent('Run 1 action');
+	});
+
+	it('shows the target under the title only when the title does not name it', () => {
+		const [named] = extractHeldActions([heldCall('linear__update_issue', { issueId: 'BILL-482' })]);
+		const [unnamed] = extractHeldActions([
+			heldCall('linear__update_issue', { issueId: '2f1c6c9e-uuid', title: 'Hi' }, 'call-2'),
+		]);
+		renderModal({ props: { open: true, actions: [named, unnamed] } });
+
+		const items = screen.getAllByTestId('agent-run-held-actions-item');
+		expect(items[0]).toHaveTextContent(/^Update issue BILL-482$/);
+		expect(items[1]).toHaveTextContent('Linear: Update issue');
+		expect(items[1]).toHaveTextContent('2f1c6c9e-uuid');
 	});
 });
 
@@ -460,6 +708,66 @@ describe('useAgentHeldActions', () => {
 		);
 		expect(state.confirmModalOpen.value).toBe(false);
 		expect(state.committedByReply.value['reply-1']).toEqual(response);
+	});
+
+	it('runs one action of a reply, then the rest, and keeps both results', async () => {
+		commitAgentTestRunActionsMock
+			.mockResolvedValueOnce({
+				committedAt: new Date(2026, 10, 20, 15, 30, 0).toISOString(),
+				results: [{ actionId: 'call-2', toolName: 'linear__create_issue', status: 'done' }],
+			})
+			.mockResolvedValueOnce({
+				committedAt: new Date(2026, 10, 20, 15, 31, 0).toISOString(),
+				results: [{ actionId: 'call-1', toolName: 'slack__post_message', status: 'done' }],
+			});
+
+		const state = useAgentHeldActions({
+			projectId: ref('p1'),
+			agentId: ref('a1'),
+			sessionId: ref('chat-1'),
+		});
+
+		state.openConfirmModal('reply-1', [sampleActions[1]]);
+		expect(await state.confirmCommit()).toBe(true);
+		expect(commitAgentTestRunActionsMock).toHaveBeenLastCalledWith(expect.anything(), 'p1', 'a1', {
+			testChatId: 'chat-1',
+			actionIds: ['call-2'],
+		});
+		expect(state.committedByReply.value['reply-1'].results.map((r) => r.actionId)).toEqual([
+			'call-2',
+		]);
+
+		state.openConfirmModal('reply-1', [sampleActions[0]]);
+		expect(await state.confirmCommit()).toBe(true);
+		expect(state.committedByReply.value['reply-1'].results.map((r) => r.actionId)).toEqual([
+			'call-2',
+			'call-1',
+		]);
+		expect(state.sentCount.value).toBe(2);
+	});
+
+	it('keeps the first result of an action that a later run reports as already committed', () => {
+		const merged = mergeCommitResponses(
+			{
+				committedAt: 'first',
+				results: [{ actionId: 'call-1', toolName: 'slack__post_message', status: 'done' }],
+			},
+			{
+				committedAt: 'second',
+				results: [
+					{ actionId: 'call-1', toolName: 'slack__post_message', status: 'already_committed' },
+					{ actionId: 'call-2', toolName: 'linear__create_issue', status: 'failed' },
+				],
+			},
+		);
+
+		expect(merged).toEqual({
+			committedAt: 'second',
+			results: [
+				{ actionId: 'call-1', toolName: 'slack__post_message', status: 'done' },
+				{ actionId: 'call-2', toolName: 'linear__create_issue', status: 'failed' },
+			],
+		});
 	});
 
 	it('keeps the busy state of a new commit when a commit for an earlier chat settles', async () => {
@@ -620,6 +928,130 @@ describe('useAgentHeldActions', () => {
 		state.openConfirmModal('reply-2', [{ ...sampleActions[0], actionId: 'call-3' }]);
 		await state.confirmCommit();
 		expect(state.sentCount.value).toBe(2);
+	});
+});
+
+describe('focus after a run of held actions', () => {
+	const thirdAction: AgentHeldAction = { ...sampleActions[0], actionId: 'call-3' };
+
+	/** The tray and the confirm dialog, wired as in the agent builder. */
+	const Harness = defineComponent({
+		components: { AgentHeldActionsTray, AgentRunHeldActionsModal },
+		props: { actions: { type: Array as PropType<AgentHeldAction[]>, required: true } },
+		setup() {
+			const state = useAgentHeldActions({
+				projectId: ref('p1'),
+				agentId: ref('a1'),
+				sessionId: ref('chat-1'),
+			});
+			return { state };
+		},
+		template: `
+			<div>
+				<AgentHeldActionsTray
+					reply-id="reply-1"
+					:actions="actions"
+					:committed="state.committedByReply.value['reply-1']"
+					:busy="state.committingReplyId.value === 'reply-1'"
+					@run-actions="state.openConfirmModal('reply-1', $event)"
+				/>
+				<AgentRunHeldActionsModal
+					v-model:open="state.confirmModalOpen.value"
+					:actions="state.pendingActions.value"
+					:busy="state.committingReplyId.value !== null"
+					@confirm="state.confirmCommit"
+					@cancel="state.cancelConfirmModal"
+					@close-auto-focus="state.onConfirmModalCloseAutoFocus"
+				/>
+			</div>
+		`,
+	});
+
+	const renderHarness = createComponentRenderer(Harness, {
+		pinia: createTestingPinia(),
+		global: { stubs: { AgentModal: AgentModalTestStub } },
+	});
+
+	function commitsAs(actionIds: string[]) {
+		commitAgentTestRunActionsMock.mockResolvedValueOnce({
+			committedAt: new Date(2026, 10, 20, 15, 30, 0).toISOString(),
+			results: actionIds.map((actionId) => ({ actionId, toolName: 'tool', status: 'done' })),
+		});
+	}
+
+	async function runAndConfirm(button: HTMLElement) {
+		button.focus();
+		await fireEvent.click(button);
+		await fireEvent.click(await screen.findByTestId('agent-run-held-actions-confirm'));
+		await waitFor(() =>
+			expect(screen.queryByTestId('agent-run-held-actions-confirm')).not.toBeInTheDocument(),
+		);
+	}
+
+	beforeEach(() => {
+		commitAgentTestRunActionsMock.mockReset();
+	});
+
+	it("moves focus to the next card's run button", async () => {
+		commitsAs(['call-1']);
+		const { getByTestId, getAllByTestId } = renderHarness({
+			props: { actions: [...sampleActions, thirdAction] },
+		});
+		await fireEvent.click(getByTestId('agent-held-actions-toggle'));
+		await waitFor(() => expect(getAllByTestId('agent-held-action-run-btn')).toHaveLength(3));
+
+		await runAndConfirm(getAllByTestId('agent-held-action-run-btn')[0]);
+
+		await waitFor(() =>
+			expect(document.activeElement).toHaveAttribute(
+				'aria-label',
+				'Run 1 action: Create issue ENG-123',
+			),
+		);
+	});
+
+	it('moves focus to the run-all button when no card button is left', async () => {
+		commitsAs(['call-1']);
+		const { getByTestId, getAllByTestId } = renderHarness({ props: { actions: sampleActions } });
+		await fireEvent.click(getByTestId('agent-held-actions-toggle'));
+		await waitFor(() => expect(getAllByTestId('agent-held-action-run-btn')).toHaveLength(2));
+
+		await runAndConfirm(getAllByTestId('agent-held-action-run-btn')[0]);
+
+		await waitFor(() =>
+			expect(document.activeElement).toBe(getByTestId('agent-held-actions-run-btn')),
+		);
+		expect(getByTestId('agent-held-actions-run-btn')).toHaveTextContent('Run 1 action');
+	});
+
+	it('moves focus to the tray toggle when every action ran', async () => {
+		commitsAs(['call-1', 'call-2']);
+		const { getByTestId } = renderHarness({ props: { actions: sampleActions } });
+		await fireEvent.click(getByTestId('agent-held-actions-toggle'));
+
+		await runAndConfirm(await waitFor(() => getByTestId('agent-held-actions-run-btn')));
+
+		await waitFor(() =>
+			expect(document.activeElement).toBe(getByTestId('agent-held-actions-toggle')),
+		);
+	});
+
+	it('leaves focus alone when the dialog is cancelled', async () => {
+		const { getByTestId, getAllByTestId } = renderHarness({ props: { actions: sampleActions } });
+		await fireEvent.click(getByTestId('agent-held-actions-toggle'));
+		await waitFor(() => expect(getAllByTestId('agent-held-action-run-btn')).toHaveLength(2));
+		const runOne = getAllByTestId('agent-held-action-run-btn')[0];
+		runOne.focus();
+
+		await fireEvent.click(runOne);
+		await fireEvent.click(await screen.findByTestId('agent-modal-cancel'));
+		await waitFor(() =>
+			expect(screen.queryByTestId('agent-run-held-actions-confirm')).not.toBeInTheDocument(),
+		);
+		await nextTick();
+
+		expect(commitAgentTestRunActionsMock).not.toHaveBeenCalled();
+		expect(document.activeElement).toBe(runOne);
 	});
 });
 
