@@ -45,7 +45,6 @@ import {
 	unsupportedEphemeralNodeOperationMessage,
 } from './node-tool-operation-support';
 
-/** What a model built from a chat model node must respect when it sends a request. */
 export type ModelEndpointChecks = {
 	readonly egressFilter: NodeEgressFilter;
 	/**
@@ -59,7 +58,13 @@ export type ModelEndpointChecks = {
 };
 
 /**
- * As for the OpenAI nodes: the URL of a credential is its pinned URL.
+ * The Agent runtime calls this, through the checks of `supplyLanguageModel`,
+ * before it sends a credential to a URL. Built-in chat model nodes check the
+ * allowed domains of their credential themselves. A community node can omit this
+ * check, and outside a workflow the Agent sends the requests, not the node.
+ * This check makes the allowed domains apply to every chat model node.
+ *
+ * As for the OpenAI nodes, the URL of a credential is its pinned URL.
  * The restriction "None" blocks only the HTTP Request and GraphQL nodes. A chat
  * model node is the credential's own node, so a credential without a URL to pin
  * stays usable in it, as it is in a workflow.
@@ -82,10 +87,12 @@ function assertCredentialsAllowUrl(
 }
 
 /**
- * The credential pins a base URL, and the model sends its requests to paths
- * below it, such as `/chat/completions`. Such a request counts as the pinned URL
- * when it also keeps the query parameters of the pinned URL, which can select a
- * deployment. Any other URL stays as it is, so the check of the credential rejects it.
+ * Lets the model call the endpoints of a pinned base URL. A credential pins a
+ * base URL such as `https://api.example.com/v1`, but the model calls paths below
+ * it, such as `/v1/chat/completions`. The check of the credential accepts only
+ * the exact pinned URL, so this function maps such a request to the pinned URL.
+ * The request must keep the query parameters of the pinned URL, because they can
+ * select a deployment. Any other URL stays as it is, so the check rejects it.
  */
 function requestUrlWithinPinnedUrl(url: string, pinnedUrl: unknown): string {
 	const canCompare = typeof pinnedUrl === 'string' && URL.canParse(url) && URL.canParse(pinnedUrl);
@@ -101,11 +108,10 @@ function requestUrlWithinPinnedUrl(url: string, pinnedUrl: unknown): string {
 			requestValues.every((value, index) => value === pinnedValues[index])
 		);
 	});
-	const isWithin =
-		request.origin === pinned.origin &&
-		(request.pathname === pinned.pathname || request.pathname.startsWith(basePath)) &&
-		keepsPinnedQuery;
-	return isWithin ? pinnedUrl : url;
+	const isSameOrigin = request.origin === pinned.origin;
+	const isPinnedPathOrBelow =
+		request.pathname === pinned.pathname || request.pathname.startsWith(basePath);
+	return isSameOrigin && isPinnedPathOrBelow && keepsPinnedQuery ? pinnedUrl : url;
 }
 
 /** Minimal tool shape for constructing an in-memory single-node execution. */
@@ -443,10 +449,12 @@ export class EphemeralNodeExecutor {
 	}
 
 	/**
-	 * Calls `supplyData` of a chat model node outside a workflow and passes the
-	 * response to the callback, with the checks that the model must send its
-	 * requests through. The resources of the node close when the callback
-	 * returns, so the callback must not keep the response.
+	 * Lets an Agent use a chat model node as its model, also a node from a
+	 * community package. The node builds its model config with its own code and
+	 * credential, as in a workflow, so the Agent needs no code for each provider.
+	 * The project check, the run policy and the allowed domains of the credential
+	 * still apply. The resources of the node close when the callback returns, so
+	 * the callback must not keep the response.
 	 */
 	async supplyLanguageModel<T>(
 		tool: EphemeralWorkflowToolLike,
