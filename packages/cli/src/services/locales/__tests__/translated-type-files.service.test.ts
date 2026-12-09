@@ -1,0 +1,207 @@
+import type { Logger } from '@n8n/backend-common';
+import type { GlobalConfig } from '@n8n/config';
+import type { InstanceSettings, Types } from 'n8n-core';
+import {
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import type { ICredentialType, INodeTypeDescription } from 'n8n-workflow';
+import { mock } from 'vitest-mock-extended';
+
+import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+
+import { LocalesService } from '../locales.service';
+import { NodeTranslationsService } from '../node-translations.service';
+import { TranslatedTypeFilesService } from '../translated-type-files.service';
+
+const node = (name: string, displayName: string) =>
+	({
+		displayName,
+		name,
+		description: `Use ${displayName}`,
+		version: 1,
+		properties: [{ displayName: 'Resource', name: 'resource', type: 'string', default: '' }],
+	}) as INodeTypeDescription;
+
+const TYPES: Types = {
+	nodes: [
+		node('n8n-nodes-base.gmail', 'Gmail'),
+		node('n8n-nodes-base.gmailTool', 'Gmail Tool'),
+		node('@n8n/n8n-nodes-langchain.agent', 'AI Agent'),
+		node('n8n-nodes-base.slack', 'Slack'),
+	],
+	credentials: [
+		{
+			name: 'gmailOAuth2',
+			displayName: 'Gmail OAuth2 API',
+			properties: [{ displayName: 'Client ID', name: 'clientId', type: 'string', default: '' }],
+		} as ICredentialType,
+	],
+};
+
+describe('TranslatedTypeFilesService', () => {
+	let rootDir: string;
+	let localesDir: string;
+	let typesDir: string;
+	let logger: ReturnType<typeof mock<Logger>>;
+	let localesService: LocalesService;
+	let service: TranslatedTypeFilesService;
+
+	const writeLocaleFile = (relativePath: string, content: unknown) => {
+		const file = path.join(localesDir, relativePath);
+		mkdirSync(path.dirname(file), { recursive: true });
+		writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content));
+	};
+
+	const readTypeFile = (fileName: string) =>
+		JSON.parse(readFileSync(path.join(typesDir, fileName), 'utf-8')) as Array<{
+			name: string;
+			displayName: string;
+			properties: Array<{ name: string; displayName: string }>;
+		}>;
+
+	const displayNames = (fileName: string) =>
+		readTypeFile(fileName).map(({ displayName }) => displayName);
+
+	const messages = (level: 'warn' | 'info') => logger[level].mock.calls.map(([message]) => message);
+
+	beforeEach(() => {
+		rootDir = mkdtempSync(path.join(tmpdir(), 'n8n-translated-types-test-'));
+		localesDir = path.join(rootDir, 'locales');
+		const staticCacheDir = path.join(rootDir, 'cache');
+		typesDir = path.join(staticCacheDir, 'types');
+		mkdirSync(localesDir);
+		mkdirSync(typesDir, { recursive: true });
+
+		logger = mock<Logger>();
+		const instanceSettings = mock<InstanceSettings>({ staticCacheDir });
+		const nodeTranslationsService = new NodeTranslationsService(logger);
+		localesService = new LocalesService(
+			logger,
+			mock<GlobalConfig>({ localization: { defaultLocale: 'en', localesDir } }),
+			instanceSettings,
+			nodeTranslationsService,
+		);
+		service = new TranslatedTypeFilesService(
+			logger,
+			instanceSettings,
+			localesService,
+			nodeTranslationsService,
+			mock<LoadNodesAndCredentials>({
+				// A tool variant is not a node of a package
+				recognizesNode: (type: string) => type !== 'n8n-nodes-base.gmailTool',
+			}),
+		);
+	});
+
+	afterEach(() => {
+		rmSync(rootDir, { recursive: true, force: true });
+	});
+
+	it('writes one translated copy of the type files for each language', async () => {
+		writeLocaleFile('es/nodes/n8n-nodes-base.gmail.json', {
+			header: { displayName: 'Correo Gmail' },
+			nodeView: { 'resource.displayName': 'Recurso', 'removed.displayName': 'Eliminado' },
+		});
+		writeLocaleFile('es/nodes/n8n-nodes-base.gmailTool.json', {
+			header: { displayName: 'Herramienta Gmail' },
+		});
+		writeLocaleFile('es/nodes/@n8n/n8n-nodes-langchain.agent.json', {
+			header: { displayName: 'Agente de IA' },
+		});
+		writeLocaleFile('es/nodes/n8n-nodes-base.notInstalled.json', {});
+		writeLocaleFile('es/credentials/gmailOAuth2.json', {
+			'clientId.displayName': 'ID de cliente',
+		});
+		mkdirSync(path.join(localesDir, 'de'));
+		await localesService.loadFromDir(localesDir);
+
+		await service.write(TYPES);
+
+		expect(readdirSync(typesDir).sort()).toEqual([
+			'credentials.de.json',
+			'credentials.es.json',
+			'nodes.de.json',
+			'nodes.es.json',
+		]);
+		expect(displayNames('nodes.es.json')).toEqual([
+			'Correo Gmail',
+			'Gmail Tool',
+			'Agente de IA',
+			'Slack',
+		]);
+		expect(readTypeFile('nodes.es.json')[0].properties).toEqual([
+			{ displayName: 'Recurso', name: 'resource', type: 'string', default: '' },
+		]);
+		expect(readTypeFile('credentials.es.json')[0].properties[0].displayName).toBe('ID de cliente');
+		// A language without node files gets a copy with the English text
+		expect(readTypeFile('nodes.de.json')).toEqual(TYPES.nodes);
+		expect(readTypeFile('credentials.de.json')).toEqual(TYPES.credentials);
+		expect(messages('info')).toEqual([
+			'Applied the node translations of the locale "de". Files that match no installed node or credential type: 0. Keys that match no parameter: 0. English texts that match no parameter: 0.',
+			'Applied the node translations of the locale "es". Files that match no installed node or credential type: 2 (nodes/n8n-nodes-base.gmailTool.json, nodes/n8n-nodes-base.notInstalled.json). Keys that match no parameter: 1. English texts that match no parameter: 0.',
+		]);
+		expect(messages('warn')).toEqual([]);
+	});
+
+	it('shows English text for a file that n8n must not use, and names the file in the log', async () => {
+		const outsideFile = path.join(rootDir, 'outside.json');
+		writeFileSync(outsideFile, '{"header":{"displayName":"Fuera"}}');
+		writeLocaleFile('es/nodes/n8n-nodes-base.gmail.json', '{ not json');
+		writeLocaleFile('es/nodes/@n8n/n8n-nodes-langchain.agent.json', '["an array"]');
+		symlinkSync(outsideFile, path.join(localesDir, 'es/nodes/n8n-nodes-base.slack.json'));
+		await localesService.loadFromDir(localesDir);
+
+		await service.write(TYPES);
+
+		expect(displayNames('nodes.es.json')).toEqual(['Gmail', 'Gmail Tool', 'AI Agent', 'Slack']);
+		const nodesDir = path.join(localesDir, 'es/nodes');
+		expect(messages('warn')).toEqual([
+			`Skipped the translation file "${path.join(nodesDir, '@n8n/n8n-nodes-langchain.agent.json')}", because it is not a JSON object. Its text shows in English.`,
+			`Skipped the translation file "${path.join(nodesDir, 'n8n-nodes-base.gmail.json')}", because n8n could not read it. Its text shows in English.`,
+			`Skipped the translation file "${path.join(nodesDir, 'n8n-nodes-base.slack.json')}", because it is outside the locales folder. Its text shows in English.`,
+		]);
+	});
+
+	it('removes the copies of a language that is not available any more', async () => {
+		for (const fileName of [
+			'nodes.json',
+			'node-versions.json',
+			'credentials.json',
+			'nodes.fr.json',
+			'credentials.fr.json',
+		]) {
+			writeFileSync(path.join(typesDir, fileName), '[]');
+		}
+		mkdirSync(path.join(localesDir, 'es'));
+		await localesService.loadFromDir(localesDir);
+
+		await service.write(TYPES);
+
+		expect(readdirSync(typesDir).sort()).toEqual([
+			'credentials.es.json',
+			'credentials.json',
+			'node-versions.json',
+			'nodes.es.json',
+			'nodes.json',
+		]);
+	});
+
+	it('uses the files of the latest load of the locales folder', async () => {
+		writeLocaleFile('es/nodes/n8n-nodes-base.gmail.json', { header: { displayName: 'Correo' } });
+		await localesService.loadFromDir(localesDir);
+		rmSync(path.join(localesDir, 'es/nodes'), { recursive: true });
+		await localesService.loadFromDir(localesDir);
+
+		await service.write(TYPES);
+
+		expect(displayNames('nodes.es.json')[0]).toBe('Gmail');
+	});
+});

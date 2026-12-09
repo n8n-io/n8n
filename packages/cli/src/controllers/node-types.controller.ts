@@ -1,5 +1,4 @@
 import { GetNodeTypesByIdentifierRequestDto } from '@n8n/api-types';
-import { GlobalConfig } from '@n8n/config';
 import { Body, Post, RestController } from '@n8n/decorators';
 import { Request } from 'express';
 import get from 'lodash/get';
@@ -7,6 +6,8 @@ import type { INodeTypeDescription, INodeTypeNameVersion } from 'n8n-workflow';
 import { coerce } from 'semver';
 
 import { NodeTypes } from '@/node-types';
+import { LocalesService } from '@/services/locales/locales.service';
+import { NodeTranslationsService } from '@/services/locales/node-translations.service';
 
 /**
  * Parse a node type identifier string (name@version) into name and version
@@ -30,21 +31,17 @@ function parseNodeTypeIdentifier(identifier: string): { name: string; version: n
 export class NodeTypesController {
 	constructor(
 		private readonly nodeTypes: NodeTypes,
-		private readonly globalConfig: GlobalConfig,
+		private readonly localesService: LocalesService,
+		private readonly nodeTranslationsService: NodeTranslationsService,
 	) {}
 
 	@Post('/')
 	async getNodeInfo(req: Request) {
 		const nodeInfos = get(req, 'body.nodeInfos', []) as INodeTypeNameVersion[];
-		const defaultLocale = this.globalConfig.localization.defaultLocale;
 
-		const descriptions = await Promise.all(
-			nodeInfos.map(async ({ name, version }) => {
-				return await this.nodeTypes.getDescriptionWithTranslation(name, version, defaultLocale);
-			}),
+		return await Promise.all(
+			nodeInfos.map(async ({ name, version }) => await this.getDescription(name, version)),
 		);
-
-		return descriptions;
 	}
 
 	/**
@@ -56,7 +53,6 @@ export class NodeTypesController {
 		@Body payload: GetNodeTypesByIdentifierRequestDto,
 	): Promise<INodeTypeDescription[]> {
 		const { identifiers = [] } = payload;
-		const defaultLocale = this.globalConfig.localization.defaultLocale;
 		const nodeTypes: INodeTypeDescription[] = [];
 
 		for (const identifier of identifiers) {
@@ -64,17 +60,30 @@ export class NodeTypesController {
 			if (!parsed) continue;
 
 			try {
-				const description = await this.nodeTypes.getDescriptionWithTranslation(
-					parsed.name,
-					parsed.version,
-					defaultLocale,
-				);
-				nodeTypes.push(description);
+				nodeTypes.push(await this.getDescription(parsed.name, parsed.version));
 			} catch {
 				// Skip node types that don't exist (may have been removed)
 			}
 		}
 
 		return nodeTypes;
+	}
+
+	/** Returns the description in the language that the editor shows. */
+	private async getDescription(name: string, version: number): Promise<INodeTypeDescription> {
+		const locale = this.localesService.getDefaultLocale();
+
+		// A language of the locales folder gets its text from the files of the operator. Each
+		// other language uses the translation files of the node package.
+		const translator = this.nodeTranslationsService.createTranslator(locale);
+		if (!translator) {
+			return await this.nodeTypes.getDescriptionWithTranslation(name, version, locale);
+		}
+
+		const description = await this.nodeTypes.getDescriptionWithTranslation(name, version, 'en');
+		// A tool variant of a node stays English.
+		return this.nodeTypes.resolveBaseName(name).isSyntheticTool
+			? description
+			: translator.translateNode(description);
 	}
 }

@@ -353,12 +353,22 @@ describe('useNodeTypesStore', () => {
 			mocks.getAllNodeTypes.mockResolvedValue([dbNode]);
 		});
 
+		it('should load the node types of a language that the instance offers', async () => {
+			mocks.rootStore.defaultLocale = 'es';
+			useSettingsStore().settings.availableLocales = [{ code: 'en' }, { code: 'es' }];
+			const store = useNodeTypesStore();
+
+			await store.getNodeTypes();
+
+			expect(nodeTypesApi.getNodeTypes).toHaveBeenCalledWith(mocks.rootStore.baseUrl, 'es');
+		});
+
 		it('should load node types from REST when the data worker is disabled', async () => {
 			const store = useNodeTypesStore();
 
 			await store.getNodeTypes();
 
-			expect(nodeTypesApi.getNodeTypes).toHaveBeenCalledWith(mocks.rootStore.baseUrl);
+			expect(nodeTypesApi.getNodeTypes).toHaveBeenCalledWith(mocks.rootStore.baseUrl, undefined);
 			expect(mocks.getAllNodeTypes).not.toHaveBeenCalled();
 			expect(store.nodeTypes[restNode.name]).toBeDefined();
 		});
@@ -400,7 +410,7 @@ describe('useNodeTypesStore', () => {
 			await store.getNodeTypes();
 
 			expect(mocks.loadNodeTypes).not.toHaveBeenCalled();
-			expect(nodeTypesApi.getNodeTypes).toHaveBeenCalledWith(mocks.rootStore.baseUrl);
+			expect(nodeTypesApi.getNodeTypes).toHaveBeenCalledWith(mocks.rootStore.baseUrl, undefined);
 			expect(store.nodeTypes[restNode.name]).toBeDefined();
 		});
 
@@ -411,7 +421,7 @@ describe('useNodeTypesStore', () => {
 
 			await store.getNodeTypes();
 
-			expect(nodeTypesApi.getNodeTypes).toHaveBeenCalledWith(mocks.rootStore.baseUrl);
+			expect(nodeTypesApi.getNodeTypes).toHaveBeenCalledWith(mocks.rootStore.baseUrl, undefined);
 			expect(store.nodeTypes[restNode.name]).toBeDefined();
 		});
 
@@ -422,7 +432,7 @@ describe('useNodeTypesStore', () => {
 
 			await store.getNodeTypes();
 
-			expect(nodeTypesApi.getNodeTypes).toHaveBeenCalledWith(mocks.rootStore.baseUrl);
+			expect(nodeTypesApi.getNodeTypes).toHaveBeenCalledWith(mocks.rootStore.baseUrl, undefined);
 			expect(store.nodeTypes[restNode.name]).toBeDefined();
 		});
 	});

@@ -1,0 +1,358 @@
+import type { ICredentialType, INodeProperties, INodeTypeDescription } from 'n8n-workflow';
+
+import {
+	DescriptionTranslator,
+	toNodeTranslationFile,
+	type CredentialTranslationFile,
+} from '../node-translations';
+
+const GMAIL = 'n8n-nodes-base.gmail';
+
+const messageId: INodeProperties = {
+	displayName: 'Message ID',
+	name: 'messageId',
+	type: 'string',
+	default: '',
+	placeholder: '172ce2c4a72cc243',
+	displayOptions: { show: { resource: ['message'] } },
+};
+
+const draftId: INodeProperties = {
+	...messageId,
+	displayName: 'Draft ID',
+	displayOptions: { show: { resource: ['draft'] } },
+};
+
+const gmail = (properties: INodeProperties[], version = 2) =>
+	({
+		displayName: 'Gmail',
+		name: GMAIL,
+		description: 'Consume the Gmail API',
+		version,
+		defaults: { name: 'Gmail' },
+		properties,
+	}) as INodeTypeDescription;
+
+const createTranslator = (
+	nodeFiles: Record<string, unknown> = {},
+	credentialFiles: Record<string, CredentialTranslationFile> = {},
+) =>
+	new DescriptionTranslator({
+		nodes: new Map(
+			Object.entries(nodeFiles).map(([type, content]) => [
+				type,
+				toNodeTranslationFile(content as Record<string, unknown>),
+			]),
+		),
+		credentials: new Map(Object.entries(credentialFiles)),
+	});
+
+describe('DescriptionTranslator', () => {
+	it('translates the header and the text of a parameter and its options', () => {
+		const translator = createTranslator({
+			[GMAIL]: {
+				header: { displayName: 'Correo Gmail', description: 'Usa la API de Gmail' },
+				nodeView: {
+					'resource.displayName': 'Recurso',
+					'resource.description': 'El recurso',
+					'resource.hint': 'Una pista',
+					'resource.options.message.displayName': 'Mensaje',
+					'resource.options.message.description': 'Un mensaje',
+					'resource.options.message.action': 'Obtener un mensaje',
+					'messageId.placeholder': 'ID de ejemplo',
+				},
+			},
+		});
+
+		const translated = translator.translateNode(
+			gmail([
+				{
+					displayName: 'Resource',
+					name: 'resource',
+					type: 'options',
+					default: 'message',
+					description: 'The resource',
+					hint: 'A hint',
+					options: [
+						{
+							name: 'Message',
+							value: 'message',
+							description: 'A message',
+							action: 'Get a message',
+						},
+						{ name: 'Draft', value: 'draft' },
+					],
+				},
+				messageId,
+			]),
+		);
+
+		expect(translated).toEqual({
+			displayName: 'Correo Gmail',
+			name: GMAIL,
+			description: 'Usa la API de Gmail',
+			version: 2,
+			defaults: { name: 'Gmail' },
+			properties: [
+				{
+					displayName: 'Recurso',
+					name: 'resource',
+					type: 'options',
+					default: 'message',
+					description: 'El recurso',
+					hint: 'Una pista',
+					options: [
+						{
+							name: 'Mensaje',
+							value: 'message',
+							description: 'Un mensaje',
+							action: 'Obtener un mensaje',
+						},
+						{ name: 'Draft', value: 'draft' },
+					],
+				},
+				{ ...messageId, placeholder: 'ID de ejemplo' },
+			],
+		});
+		expect(translator.getSummary()).toEqual({
+			unmatchedFiles: [],
+			unmatchedKeys: 0,
+			unmatchedEnglishTexts: 0,
+		});
+	});
+
+	it('gives two parameters with the same key the translation of their English text', () => {
+		const translator = createTranslator({
+			[GMAIL]: {
+				nodeView: {
+					'messageId.displayName': {
+						'Message ID': 'ID del mensaje',
+						'Draft ID': 'ID del borrador',
+						'Thread ID': 'ID del hilo',
+					},
+				},
+			},
+		});
+
+		const { properties } = translator.translateNode(
+			gmail([messageId, draftId, { ...messageId, displayName: 'Label ID' }]),
+		);
+
+		expect(properties.map(({ displayName }) => displayName)).toEqual([
+			'ID del mensaje',
+			'ID del borrador',
+			'Label ID',
+		]);
+		expect(translator.getSummary()).toEqual({
+			unmatchedFiles: [],
+			unmatchedKeys: 0,
+			unmatchedEnglishTexts: 1,
+		});
+	});
+
+	it('translates the fields of a collection and the groups of a fixed collection', () => {
+		const translator = createTranslator({
+			[GMAIL]: {
+				nodeView: {
+					'additionalFields.placeholder': 'Añadir campo',
+					'additionalFields.options.cc.displayName': 'Con copia',
+					'additionalFields.options.format.options.html.displayName': 'Formato HTML',
+					'filters.multipleValueButtonText': 'Añadir condición',
+					'filters.addOptionalFieldButtonText': 'Añadir opción',
+					'filters.options.conditions.displayName': 'Condiciones',
+					'filters.options.conditions.values.field.displayName': 'Campo',
+				},
+			},
+		});
+
+		const { properties } = translator.translateNode(
+			gmail([
+				{
+					displayName: 'Additional Fields',
+					name: 'additionalFields',
+					type: 'collection',
+					placeholder: 'Add Field',
+					default: {},
+					options: [
+						{ displayName: 'CC', name: 'cc', type: 'string', default: '' },
+						{
+							displayName: 'Format',
+							name: 'format',
+							type: 'options',
+							default: 'html',
+							options: [{ name: 'HTML', value: 'html' }],
+						},
+					],
+				},
+				{
+					displayName: 'Filters',
+					name: 'filters',
+					type: 'fixedCollection',
+					default: {},
+					typeOptions: {
+						multipleValues: true,
+						multipleValueButtonText: 'Add Condition',
+						addOptionalFieldButtonText: 'Add Option',
+					},
+					options: [
+						{
+							displayName: 'Conditions',
+							name: 'conditions',
+							values: [{ displayName: 'Field', name: 'field', type: 'string', default: '' }],
+						},
+					],
+				},
+			]),
+		);
+
+		expect(properties).toEqual([
+			{
+				displayName: 'Additional Fields',
+				name: 'additionalFields',
+				type: 'collection',
+				placeholder: 'Añadir campo',
+				default: {},
+				options: [
+					{ displayName: 'Con copia', name: 'cc', type: 'string', default: '' },
+					{
+						displayName: 'Format',
+						name: 'format',
+						type: 'options',
+						default: 'html',
+						options: [{ name: 'Formato HTML', value: 'html' }],
+					},
+				],
+			},
+			{
+				displayName: 'Filters',
+				name: 'filters',
+				type: 'fixedCollection',
+				default: {},
+				typeOptions: {
+					multipleValues: true,
+					multipleValueButtonText: 'Añadir condición',
+					addOptionalFieldButtonText: 'Añadir opción',
+				},
+				options: [
+					{
+						displayName: 'Condiciones',
+						name: 'conditions',
+						values: [{ displayName: 'Campo', name: 'field', type: 'string', default: '' }],
+					},
+				],
+			},
+		]);
+		expect(translator.getSummary().unmatchedKeys).toBe(0);
+	});
+
+	it('shows a text with expression and message syntax characters as it is written', () => {
+		const text = 'Usa {{ $json.id }} | correo@ejemplo.com {n}';
+		const translator = createTranslator({
+			[GMAIL]: { nodeView: { 'messageId.displayName': text } },
+		});
+
+		const { properties } = translator.translateNode(gmail([messageId]));
+
+		expect(properties[0].displayName).toBe(text);
+	});
+
+	it('applies one file to all versions and counts a key that no version has', () => {
+		const translator = createTranslator({
+			[GMAIL]: {
+				header: { subtitle: 'Sin uso' },
+				nodeView: {
+					'messageId.displayName': 'ID del mensaje',
+					'labelId.displayName': 'ID de la etiqueta',
+					'removed.displayName': 'Eliminado',
+					'messageId.placeholder': 42,
+				},
+			},
+		});
+
+		const versionOne = translator.translateNode(gmail([messageId], 1));
+		const versionTwo = translator.translateNode(
+			gmail([{ ...messageId, displayName: 'Label ID', name: 'labelId' }], 2),
+		);
+
+		expect(versionOne.properties[0].displayName).toBe('ID del mensaje');
+		expect(versionOne.properties[0].placeholder).toBe('172ce2c4a72cc243');
+		expect(versionTwo.properties[0].displayName).toBe('ID de la etiqueta');
+		// `header.subtitle`, `removed.displayName`, and `messageId.placeholder` with a value of a wrong type
+		expect(translator.getSummary()).toEqual({
+			unmatchedFiles: [],
+			unmatchedKeys: 3,
+			unmatchedEnglishTexts: 0,
+		});
+	});
+
+	it('keeps the English text for an empty translation', () => {
+		const translator = createTranslator({
+			[GMAIL]: { header: { displayName: '' }, nodeView: { 'messageId.displayName': '' } },
+		});
+
+		const translated = translator.translateNode(gmail([messageId]));
+
+		expect(translated.displayName).toBe('Gmail');
+		expect(translated.properties[0].displayName).toBe('Message ID');
+	});
+
+	it('leaves a node type without a file unchanged and reports the files that match no type', () => {
+		const translator = createTranslator(
+			{ [GMAIL]: { header: { displayName: 'Correo' } }, 'n8n-nodes-base.gmailTool': {} },
+			{ slackApi: {} },
+		);
+		const trigger = { ...gmail([messageId]), name: 'n8n-nodes-base.gmailTrigger' };
+
+		expect(translator.translateNode(trigger)).toBe(trigger);
+		expect(translator.getSummary().unmatchedFiles).toEqual([
+			'nodes/n8n-nodes-base.gmail.json',
+			'nodes/n8n-nodes-base.gmailTool.json',
+			'credentials/slackApi.json',
+		]);
+	});
+
+	it('translates the fields of a credential type and does not change the source', () => {
+		const translator = createTranslator(
+			{},
+			{
+				gmailOAuth2: {
+					'region.displayName': 'Región',
+					'region.description': 'La región de la cuenta',
+					'region.options.eu.displayName': 'Europa',
+				},
+			},
+		);
+		const credential = {
+			name: 'gmailOAuth2',
+			displayName: 'Gmail OAuth2 API',
+			properties: [
+				{
+					displayName: 'Region',
+					name: 'region',
+					type: 'options',
+					default: 'eu',
+					description: 'The region of the account',
+					options: [{ name: 'Europe', value: 'eu' }],
+				},
+			],
+		} as ICredentialType;
+		const source = structuredClone(credential);
+
+		expect(translator.translateCredential(credential)).toEqual({
+			name: 'gmailOAuth2',
+			displayName: 'Gmail OAuth2 API',
+			properties: [
+				{
+					displayName: 'Región',
+					name: 'region',
+					type: 'options',
+					default: 'eu',
+					description: 'La región de la cuenta',
+					options: [{ name: 'Europa', value: 'eu' }],
+				},
+			],
+		});
+		expect(credential).toEqual(source);
+		expect(translator.getSummary().unmatchedFiles).toEqual([]);
+	});
+});

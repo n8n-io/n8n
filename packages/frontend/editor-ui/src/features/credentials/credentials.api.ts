@@ -36,8 +36,16 @@ async function fetchCredentialTypesJsonWithRetry(url: string, retries = 5, delay
 	throw new Error('Could not fetch credential types');
 }
 
-export async function getCredentialTypes(baseUrl: string): Promise<ICredentialType[]> {
-	return await fetchCredentialTypesJsonWithRetry(baseUrl + 'types/credentials.json');
+/**
+ * @param locale A language for which the instance serves translated credential types. Without
+ * it, the credential types are English.
+ */
+export async function getCredentialTypes(
+	baseUrl: string,
+	locale?: string,
+): Promise<ICredentialType[]> {
+	const fileName = locale ? `credentials.${locale}.json` : 'credentials.json';
+	return await fetchCredentialTypesJsonWithRetry(`${baseUrl}types/${fileName}`);
 }
 
 export async function getCredentialsNewName(
