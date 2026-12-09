@@ -1,6 +1,8 @@
 import { getN8nVersion } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 import { UserError } from '@n8n/errors';
+import { deepFreeze } from '@n8n/utils/object/deep-freeze';
+import { LRUCache } from 'lru-cache';
 import { InstanceSettings } from 'n8n-core';
 import { jsonParse } from 'n8n-workflow';
 import path from 'node:path';
@@ -367,8 +369,76 @@ export function derivePackage(
 	return packageManifestSchema.parse(canonicalizeManifest(manifest));
 }
 
+/** A derived package that the reader can share between calls. Callers must not change it. */
+export type DerivedPackage = Readonly<{
+	inventory: PackageDirectoryInventory;
+	manifest: PackageManifest;
+}>;
+
+/** Enough for the baseline and head of a few open reviews and the current Apply. */
+const CACHE_ENTRIES = 16;
+
+/**
+ * The parsed package takes a few times the bytes of its files. This bound on file bytes keeps
+ * the cache to a few hundred MB. A larger package is read again on each call.
+ */
+const CACHE_MAX_SOURCE_BYTES = 128 * 1024 * 1024;
+
+/** Counts the bytes that a read takes from its source, so the cache can weigh the result. */
+function countingSource(source: PackageFileSource): {
+	source: PackageFileSource;
+	bytes: () => number;
+} {
+	let bytes = 0;
+	return {
+		source: {
+			listEntries: async () => await source.listEntries(),
+			readFile: async (entryPath) => {
+				const content = await source.readFile(entryPath);
+				bytes += content.byteLength;
+				return content;
+			},
+		},
+		bytes: () => bytes,
+	};
+}
+
+/**
+ * Freezes a derived package so callers cannot change a shared result. Each workflow is frozen
+ * on its own, so a workflow nested too deeply to freeze gets an error that names its file.
+ */
+export function freezeDerivedPackage(value: DerivedPackage | null): DerivedPackage | null {
+	if (value === null) return null;
+	const { inventory, manifest } = value;
+	for (const workflow of inventory.workflows) {
+		try {
+			deepFreeze(workflow);
+		} catch (cause) {
+			if (!(cause instanceof RangeError)) throw cause;
+			throw nestedTooDeeply(workflow.path, cause);
+		}
+	}
+	Object.freeze(inventory.workflows);
+	const { workflows: _frozen, ...rest } = inventory;
+	deepFreeze(rest);
+	deepFreeze(manifest);
+	Object.freeze(inventory);
+	return Object.freeze(value);
+}
+
 @Service()
 export class DerivedPackageReader {
+	/**
+	 * `null` is a source without a package. The wrapper keeps it apart from a miss. A cached
+	 * inventory keeps the credential data that the credential types allowed when it was read.
+	 * A type that is missing then keeps less data, and every value comes from the branch.
+	 */
+	private readonly cache = new LRUCache<string, { value: DerivedPackage | null; bytes: number }>({
+		max: CACHE_ENTRIES,
+		maxSize: CACHE_MAX_SOURCE_BYTES,
+		sizeCalculation: ({ bytes }) => Math.max(bytes, 1),
+	});
+
 	constructor(
 		private readonly inventoryReader: PackageDirectoryInventoryReader,
 		private readonly instanceSettings: InstanceSettings,
@@ -380,10 +450,27 @@ export class DerivedPackageReader {
 
 	/**
 	 * `sourceId` is the instance that reads the branch, not the one that exported it.
+	 *
+	 * Pass a `cacheKey` only for content that cannot change, such as a commit SHA and the
+	 * package directory. The result is then deep-frozen and shared with later calls.
 	 */
 	async read(
 		source: PackageFileSource,
-	): Promise<{ inventory: PackageDirectoryInventory; manifest: PackageManifest } | null> {
+		options: { cacheKey?: string } = {},
+	): Promise<DerivedPackage | null> {
+		const { cacheKey } = options;
+		if (cacheKey === undefined) return await this.readUncached(source);
+
+		const cached = this.cache.get(cacheKey);
+		if (cached) return cached.value;
+		const counted = countingSource(source);
+		const value = freezeDerivedPackage(await this.readUncached(counted.source));
+		// A result above `maxSize` is not stored.
+		this.cache.set(cacheKey, { value, bytes: counted.bytes() });
+		return value;
+	}
+
+	private async readUncached(source: PackageFileSource): Promise<DerivedPackage | null> {
 		const entries = await source.listEntries();
 
 		if (!entries.includes(MANIFEST_FILE)) {

@@ -21,6 +21,7 @@ import {
 	canonicalizeManifest,
 	DerivedPackageReader,
 	derivePackage,
+	freezeDerivedPackage,
 	type DerivedPackageHeader,
 	type RequirementExtractors,
 } from '../derived-package';
@@ -544,6 +545,47 @@ describe('DerivedPackageReader', () => {
 		]);
 	});
 
+	describe('cache', () => {
+		const files = () =>
+			filesOf({
+				'manifest.json': { packageFormatVersion: '1' },
+				'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
+			});
+
+		it('reads a source once for one cache key and returns a frozen package', async () => {
+			const first = new GitCommitPackageReader(files());
+			const listEntries = vi.spyOn(first, 'listEntries');
+
+			const a = await reader.read(first, { cacheKey: 'sha-1:package' });
+			const b = await reader.read(new GitCommitPackageReader(new Map()), {
+				cacheKey: 'sha-1:package',
+			});
+
+			expect(b).toBe(a);
+			expect(listEntries).toHaveBeenCalled();
+			listEntries.mockClear();
+			await reader.read(first, { cacheKey: 'sha-1:package' });
+			expect(listEntries).not.toHaveBeenCalled();
+			expect(Object.isFrozen(a?.manifest.projects)).toBe(true);
+		});
+
+		it('caches a source without a package', async () => {
+			await reader.read(new GitCommitPackageReader(new Map()), { cacheKey: 'sha-2:package' });
+
+			expect(
+				await reader.read(new GitCommitPackageReader(files()), { cacheKey: 'sha-2:package' }),
+			).toBeNull();
+		});
+
+		it('reads the source again without a cache key', async () => {
+			const a = await reader.read(new GitCommitPackageReader(files()));
+			const b = await reader.read(new GitCommitPackageReader(files()));
+
+			expect(b).not.toBe(a);
+			expect(Object.isFrozen(a?.manifest)).toBe(false);
+		});
+	});
+
 	it('throws a UserError that names the file for a workflow nested too deeply', async () => {
 		// JSON.stringify overflows at this depth too, so build the file text directly.
 		const depth = 20_000;
@@ -565,5 +607,25 @@ describe('DerivedPackageReader', () => {
 		await expect(read).rejects.toThrow(
 			'projects/alpha-p1/workflows/deep-w1/workflow.json is nested too deeply',
 		);
+	});
+});
+
+describe('freezeDerivedPackage', () => {
+	it('throws a UserError that names the file for a workflow too deep to freeze', () => {
+		let value: Record<string, unknown> = {};
+		for (let depth = 0; depth < 200_000; depth++) value = { nested: value };
+		const workflow = inventoryWorkflow({
+			id: 'w1',
+			name: 'Deep',
+			path: 'projects/p/workflows/deep-w1/workflow.json',
+		});
+		workflow.content.settings = value;
+
+		expect(() =>
+			freezeDerivedPackage({
+				inventory: emptyInventory({ workflows: [workflow] }),
+				manifest: { packageFormatVersion: '1', sourceN8nVersion: '1', sourceId: 'i' },
+			}),
+		).toThrow('projects/p/workflows/deep-w1/workflow.json is nested too deeply');
 	});
 });
