@@ -949,6 +949,8 @@ Scripts in `.github/scripts/`:
 | `prepare-rerelease.mjs`       | Bump root + cli for a re-release | `release-recreate-failed-release.yml` |
 | `trim-fe-packageJson.js`      | Strip frontend devDeps     | `release-publish.yml`   |
 | `ensure-provenance-fields.mjs`| Add license/author fields  | `release-publish.yml`   |
+| `publish-existing-npm-packages.mjs` | Publish only packages that already exist on npm and reject unpublished runtime dependencies | `ci-pr-quality.yml`, `util-check-static-analysis.yml`, `release-publish.yml`, `set-latest-for-monorepo-packages.mjs` |
+| `onboard-npm-package.mjs` | Interactive CLI to bootstrap a new npm package and configure GitHub Actions Trusted Publishing | Manual (local admin) |
 
 ### Docker Scripts
 
