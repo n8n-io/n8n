@@ -119,6 +119,7 @@
       "date-fns": "2.30.0",
       "date-fns-tz": "2.0.0",
       "flatted": "3.4.2",
+      "ioredis": "6.0.0",
       "nodemailer": "10.1.4",
       "validator": "13.15.26",
       "lodash": "4.18.1",

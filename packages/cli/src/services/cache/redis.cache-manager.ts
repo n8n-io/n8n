@@ -167,8 +167,15 @@ export async function redisStore(
 	options ||= {};
 	const redisCache =
 		'clusterConfig' in options
-			? new Redis.Cluster(options.clusterConfig.nodes, options.clusterConfig.options)
-			: new Redis(options);
+			? new Redis.Cluster(options.clusterConfig.nodes, {
+					...options.clusterConfig.options,
+					redisOptions: {
+						protocol: 2,
+						family: 4,
+						...options.clusterConfig.options?.redisOptions,
+					},
+				})
+			: new Redis({ protocol: 2, family: 4, ...options });
 
 	return redisStoreUsingClient(redisCache, options);
 }

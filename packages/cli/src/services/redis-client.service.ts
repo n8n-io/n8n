@@ -151,13 +151,18 @@ export class RedisClientService extends TypedEmitter<RedisEventMap> {
 			username,
 			password,
 			db,
+			// ioredis 6 defaults to RESP3 (HELLO 3). Keep RESP2 as in ioredis 5.
+			protocol: 2,
 			enableReadyCheck: false,
 			maxRetriesPerRequest: null,
 			retryStrategy: this.retryStrategy(),
 			...extraOptions,
 		};
 
-		if (dualStack) options.family = 0;
+		// ioredis 6 defaults family to 0. Keep 4 unless dualStack.
+		options.family = dualStack ? 0 : 4;
+		// ioredis 6 defaults keepAlive to 30000. Keep 0 (off) as in ioredis 5.
+		options.keepAlive = 0;
 
 		if (tls) options.tls = {}; // enable TLS with default Node.js settings
 
