@@ -23,12 +23,14 @@ import type {
 	ProjectOfPolicy,
 } from './execution-limits.types';
 
-/** One assignment of a policy to a project, with the values of the policy. */
-export type PolicyAssignmentRow = ExecutionLimits & {
-	projectId: string;
+/** A policy with its values. */
+export type PolicyLimitsRow = ExecutionLimits & {
 	policyId: string;
 	name: string | null;
 };
+
+/** One assignment of a policy to a project, with the values of the policy. */
+export type PolicyAssignmentRow = PolicyLimitsRow & { projectId: string };
 
 class AssignmentTable extends BaseRepository<ExecutionLimitPolicyAssignment> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -214,6 +216,26 @@ export class ExecutionLimitAssignmentRepository {
 		});
 
 		return row?.policyId ?? null;
+	}
+
+	/** The named policy of the scope, with its limits. A scope has one policy. */
+	async findScopePolicy(
+		scope: ExecutionLimitPolicyScope,
+		ctx: OperationContext,
+	): Promise<PolicyLimitsRow | null> {
+		const row = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(ExecutionLimitPolicyScopeAssignment, 'assignment')
+			.innerJoin(ExecutionLimitPolicy, 'policy', 'policy.id = assignment.policyId')
+			.select('policy.id', 'policyId')
+			.addSelect('policy.name', 'name')
+			.addSelect('policy.periodUnit', 'periodUnit')
+			.addSelect('policy.maxExecutions', 'maxExecutions')
+			.where('assignment.scope = :scope', { scope })
+			.andWhere('policy.name IS NOT NULL')
+			.getRawOne<PolicyLimitsRow>();
+
+		return row ?? null;
 	}
 
 	async findInstanceLimits(ctx: OperationContext): Promise<ExecutionLimits | null> {

@@ -197,6 +197,7 @@ filters:
       - scripts/codespace-env.mjs
       - scripts/codespace-preview/**
       - scripts/format.mjs
+      - scripts/i18n/**
       - scripts/licenses/**
       - scripts/mutation-health/**
       - scripts/telemetry/**
