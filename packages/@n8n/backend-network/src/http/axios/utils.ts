@@ -162,6 +162,34 @@ function removeCredentials(redirectedRequest: Record<string, any>): void {
 	delete redirectedRequest.auth;
 }
 
+/**
+ * Restores `Authorization`, `Cookie`, and `auth` from `axiosConfig` onto a redirect request.
+ * Axios strips `authorization` and `cookie` before `beforeRedirect` on any origin change,
+ * which includes same-host `http:` to `https:` upgrades.
+ */
+function restoreCredentials(
+	redirectedRequest: Record<string, any>,
+	axiosConfig: AxiosRequestConfig,
+): void {
+	if (axiosConfig.headers && redirectedRequest.headers) {
+		for (const [name, value] of Object.entries(axiosConfig.headers)) {
+			const lowerName = name.toLowerCase();
+			if (!value || (lowerName !== 'authorization' && lowerName !== 'cookie')) {
+				continue;
+			}
+			for (const existingName of Object.keys(redirectedRequest.headers)) {
+				if (existingName.toLowerCase() === lowerName) {
+					delete redirectedRequest.headers[existingName];
+				}
+			}
+			redirectedRequest.headers[name] = value;
+		}
+	}
+	if (axiosConfig.auth) {
+		redirectedRequest.auth = `${axiosConfig.auth.username}:${axiosConfig.auth.password}`;
+	}
+}
+
 /** Returns an axios `beforeRedirect` callback that re-applies agents and auth headers. */
 export const getBeforeRedirectFn =
 	(
@@ -205,12 +233,7 @@ export const getBeforeRedirectFn =
 			(originalHref !== undefined && isSameHostHttpsUpgrade(originalHref, targetUrl)) ||
 			sendCredentialsOnCrossOriginRedirect
 		) {
-			if (axiosConfig.headers?.Authorization) {
-				redirectedRequest.headers.Authorization = axiosConfig.headers.Authorization;
-			}
-			if (axiosConfig.auth) {
-				redirectedRequest.auth = `${axiosConfig.auth.username}:${axiosConfig.auth.password}`;
-			}
+			restoreCredentials(redirectedRequest, axiosConfig);
 		} else {
 			// follow-redirects keeps credential headers on subdomain and http-to-https hops.
 			removeCredentials(redirectedRequest);

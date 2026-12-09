@@ -251,6 +251,33 @@ describe('getBeforeRedirectFn', () => {
 		);
 	});
 
+	test('should restore lowercase authorization and cookie headers on same-host http-to-https upgrade', () => {
+		const upgradeConfig: AxiosRequestConfig = {
+			url: 'http://example.com/api',
+			headers: {
+				authorization: 'Bearer secret',
+				Cookie: 'session=secret',
+				'Proxy-Authorization': 'Basic proxy',
+				'X-Custom': 'keep',
+			},
+		};
+		const beforeRedirect = getBeforeRedirectFn(agentOptions, upgradeConfig, undefined, false);
+		const redirectedRequest: Record<string, unknown> = {
+			href: 'https://example.com/api',
+			hostname: 'example.com',
+			headers: { Authorization: 'stale', 'X-Custom': 'keep' } as Record<string, string>,
+			agents: {},
+		};
+
+		beforeRedirect(redirectedRequest);
+
+		expect(redirectedRequest.headers).toEqual({
+			authorization: 'Bearer secret',
+			Cookie: 'session=secret',
+			'X-Custom': 'keep',
+		});
+	});
+
 	test('should call ssrfBridge.validateRedirectSync when provided', () => {
 		const ssrfBridge = {
 			validateRedirectSync: vi.fn(),

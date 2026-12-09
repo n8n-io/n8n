@@ -199,7 +199,7 @@ catalog:
   agent-browser: 0.26.0
   ai: ^7.0.185
   astro: ^7.2.0
-  axios: 1.20.0
+  axios: 1.22.0
   basic-auth: 2.0.1
   cache-manager: 5.2.3
   callsites: 3.1.0
