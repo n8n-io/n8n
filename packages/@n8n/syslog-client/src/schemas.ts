@@ -28,7 +28,8 @@ export const clientOptionsSchema = z.object({
 	dateFormatter: z
 		.custom<(date: Date) => string>((value) => typeof value === 'function')
 		.optional(),
-	// `isIP` accepts IPv6 zone IDs such as `fe80::1%eth0`, which `z.ipv6()` rejects.
+	// Uses `isIP` to keep accepting IPv6 zone IDs such as `fe80::1%eth0`, as the
+	// zod 3 `.ip()` check did. `z.ipv6()` rejects them.
 	udpBindAddress: z
 		.string()
 		.refine((value) => isIP(value) !== 0, { message: 'Invalid IP address' })
