@@ -4,11 +4,18 @@ packages/nodes-base/nodes/N8n/v2/N8nV2.node.ts
   s_77adb3c1dad32d::t_e27df3b9ae3667 19
 packages/nodes-base/nodes/N8n/test/v2/node/workflow.test.ts
   s_77adb3c1dad32d::t_991f64161ed186 93-161,162-204
+  s_77adb3c1dad32d::t_dab4c52c89eea6 1
+  s_77adb3c1dad32d::t_97d3f0f286ca9c 92
 packages/nodes-base/nodes/N8n/v2/PublicApiError.ts
   s_77adb3c1dad32d::t_c898540725f123 31
   s_77adb3c1dad32d::t_83affe24edd5b1 1-23,25-30,32-41,43-61
   s_77adb3c1dad32d::t_d12869e253123c 42
   s_77adb3c1dad32d::t_00ea48735aa85f 24
+packages/nodes-base/nodes/N8n/test/v2/node/execution.test.ts
+  s_77adb3c1dad32d::t_7beaaa98333802 79-97
+  s_77adb3c1dad32d::t_ccefc529abf4f9 1
+packages/nodes-base/nodes/N8n/test/v2/node/helpers.ts
+  s_77adb3c1dad32d::t_29dcfda273022c 44-48
 ---
 {
   "schema_version": "authorship/3.0.0",
