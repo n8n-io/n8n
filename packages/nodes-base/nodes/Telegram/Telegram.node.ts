@@ -3,6 +3,7 @@ import type {
 	IExecuteFunctions,
 	IDataObject,
 	INodeExecutionData,
+	INodeProperties,
 	INodeType,
 	INodeTypeDescription,
 	IHttpRequestMethods,
@@ -35,6 +36,14 @@ import {
 	getSendAndWaitProperties,
 	SEND_AND_WAIT_WAITING_TOOLTIP,
 } from '../../utils/sendAndWait/utils';
+
+const messageThreadId: INodeProperties = {
+	displayName: 'Message Thread ID',
+	name: 'message_thread_id',
+	type: 'number',
+	default: 0,
+	description: 'The unique identifier of the forum topic',
+};
 
 export class Telegram implements INodeType {
 	description: INodeTypeDescription = {
@@ -1797,9 +1806,7 @@ export class Telegram implements INodeType {
 						description: 'If the message is a reply, ID of the original message',
 					},
 					{
-						displayName: 'Message Thread ID',
-						name: 'message_thread_id',
-						type: 'number',
+						...messageThreadId,
 						displayOptions: {
 							show: {
 								'/operation': [
@@ -1816,8 +1823,6 @@ export class Telegram implements INodeType {
 								],
 							},
 						},
-						default: 0,
-						description: 'The unique identifier of the forum topic',
 					},
 					{
 						displayName: 'Title',
@@ -1926,13 +1931,7 @@ export class Telegram implements INodeType {
 				},
 				default: {},
 				options: [
-					{
-						displayName: 'Message Thread ID',
-						name: 'message_thread_id',
-						type: 'number',
-						default: 0,
-						description: 'The unique identifier of the forum topic',
-					},
+					messageThreadId,
 					{
 						displayName: 'Parse Mode',
 						name: 'parse_mode',
@@ -1999,13 +1998,7 @@ export class Telegram implements INodeType {
 						description:
 							'Unique identifier of the message effect to be added to the message; for private chats only',
 					},
-					{
-						displayName: 'Message Thread ID',
-						name: 'message_thread_id',
-						type: 'number',
-						default: 0,
-						description: 'The unique identifier of the forum topic',
-					},
+					messageThreadId,
 					{
 						displayName: 'Preserve Line Breaks',
 						name: 'preserveLineBreaks',
@@ -2062,6 +2055,7 @@ export class Telegram implements INodeType {
 					noButtonStyle: true,
 					defaultApproveLabel: '✅ Approve',
 					defaultDisapproveLabel: '❌ Decline',
+					extraOptions: [messageThreadId],
 				},
 			).filter((p) => p.name !== 'subject'),
 		],

@@ -1,7 +1,12 @@
 import { buildHitlCallbackReference, parseHitlCallbackReference } from 'n8n-core';
 import type { MockProxy } from 'vitest-mock-extended';
 import { mock } from 'vitest-mock-extended';
-import { type INode, SEND_AND_WAIT_OPERATION, type IExecuteFunctions } from 'n8n-workflow';
+import {
+	type IDataObject,
+	type INode,
+	SEND_AND_WAIT_OPERATION,
+	type IExecuteFunctions,
+} from 'n8n-workflow';
 
 import * as genericFunctions from '../../GenericFunctions';
 import { Telegram } from '../../Telegram.node';
@@ -17,12 +22,29 @@ vi.mock('../../GenericFunctions', async () => {
 });
 
 describe('Test Telegram, message => sendAndWait', () => {
+	const items = [{ json: { data: 'test' } }];
+	let parameters: IDataObject;
 	let telegram: Telegram;
 	let mockExecuteFunctions: MockProxy<IExecuteFunctions>;
 
 	beforeEach(() => {
 		telegram = new Telegram();
 		mockExecuteFunctions = mock<IExecuteFunctions>();
+		parameters = {
+			operation: SEND_AND_WAIT_OPERATION,
+			resource: 'message',
+			chatId: 'chatID',
+			message: 'my message',
+		};
+		mockExecuteFunctions.getInputData.mockReturnValue(items);
+		mockExecuteFunctions.getNode.mockReturnValue(mock<INode>());
+		mockExecuteFunctions.getInstanceId.mockReturnValue('instanceId');
+		mockExecuteFunctions.getSignedResumeUrl.mockReturnValue(
+			'http://localhost/waiting-webhook/nodeID?approved=true&signature=abc',
+		);
+		mockExecuteFunctions.getNodeParameter.mockImplementation(
+			(name, _index, fallback) => parameters[name] ?? fallback,
+		);
 	});
 
 	afterEach(() => {
@@ -30,32 +52,6 @@ describe('Test Telegram, message => sendAndWait', () => {
 	});
 
 	it('should send message and put execution to wait', async () => {
-		const items = [{ json: { data: 'test' } }];
-		//node
-		mockExecuteFunctions.getInputData.mockReturnValue(items);
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce(SEND_AND_WAIT_OPERATION);
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce('message');
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce(false);
-		mockExecuteFunctions.getNode.mockReturnValue(mock<INode>());
-		mockExecuteFunctions.getInstanceId.mockReturnValue('instanceId');
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce(false); // chatApproval (prepareChatApproval)
-
-		//createSendAndWaitMessageBody
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce('chatID');
-
-		//getSendAndWaitConfig
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce('my message');
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce('my subject');
-		mockExecuteFunctions.getSignedResumeUrl.mockReturnValue(
-			'http://localhost/waiting-webhook/nodeID?approved=true&signature=abc',
-		);
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce({}); // approvalOptions
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce({}); // options
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce('approval');
-
-		// configureWaitTillDate
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce({}); //options.limitWaitTime.values
-
 		const result = await telegram.execute.call(mockExecuteFunctions);
 
 		expect(result).toEqual([items]);
@@ -81,23 +77,6 @@ describe('Test Telegram, message => sendAndWait', () => {
 	});
 
 	it('should route API errors to error output when continueOnFail is true', async () => {
-		const items = [{ json: { data: 'test' } }];
-		mockExecuteFunctions.getInputData.mockReturnValue(items);
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce(SEND_AND_WAIT_OPERATION);
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce('message');
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce(false);
-		mockExecuteFunctions.getNode.mockReturnValue(mock<INode>());
-		mockExecuteFunctions.getInstanceId.mockReturnValue('instanceId');
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce(false); // chatApproval (prepareChatApproval)
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce('chatID');
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce('my message');
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce('my subject');
-		mockExecuteFunctions.getSignedResumeUrl.mockReturnValue(
-			'http://localhost/waiting-webhook/nodeID?approved=true&signature=abc',
-		);
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce({});
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce({});
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce('approval');
 		mockExecuteFunctions.continueOnFail.mockReturnValue(true);
 
 		(genericFunctions.apiRequest as Mock).mockRejectedValueOnce(new Error('chat_not_found'));
@@ -109,23 +88,6 @@ describe('Test Telegram, message => sendAndWait', () => {
 	});
 
 	it('should rethrow API errors when continueOnFail is false', async () => {
-		const items = [{ json: { data: 'test' } }];
-		mockExecuteFunctions.getInputData.mockReturnValue(items);
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce(SEND_AND_WAIT_OPERATION);
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce('message');
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce(false);
-		mockExecuteFunctions.getNode.mockReturnValue(mock<INode>());
-		mockExecuteFunctions.getInstanceId.mockReturnValue('instanceId');
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce(false); // chatApproval (prepareChatApproval)
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce('chatID');
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce('my message');
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce('my subject');
-		mockExecuteFunctions.getSignedResumeUrl.mockReturnValue(
-			'http://localhost/waiting-webhook/nodeID?approved=true&signature=abc',
-		);
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce({});
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce({});
-		mockExecuteFunctions.getNodeParameter.mockReturnValueOnce('approval');
 		mockExecuteFunctions.continueOnFail.mockReturnValue(false);
 
 		(genericFunctions.apiRequest as Mock).mockRejectedValueOnce(new Error('chat_not_found'));
@@ -154,6 +116,8 @@ describe('createSendAndWaitMessageBody - chat approval callback references', () 
 			switch (name) {
 				case 'chatId':
 					return 'chatID';
+				case 'options':
+					return { message_thread_id: 123 };
 				case 'message':
 					return 'my message';
 				case 'subject':
@@ -172,6 +136,8 @@ describe('createSendAndWaitMessageBody - chat approval callback references', () 
 		});
 
 		const body = genericFunctions.createSendAndWaitMessageBody(context, true);
+
+		expect(body).toHaveProperty('message_thread_id', 123);
 
 		const buttons = body.reply_markup.inline_keyboard[0] as Array<{
 			text: string;

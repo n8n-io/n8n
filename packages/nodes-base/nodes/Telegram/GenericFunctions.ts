@@ -480,6 +480,7 @@ export function getSecretToken(this: IHookFunctions | IWebhookFunctions) {
 export function createSendAndWaitMessageBody(context: IExecuteFunctions, chatApproval = false) {
 	const chat_id = context.getNodeParameter('chatId', 0) as string;
 
+	const { message_thread_id } = context.getNodeParameter('options', 0, {});
 	const config = getSendAndWaitConfig(context);
 	let text = config.message;
 
@@ -492,6 +493,7 @@ export function createSendAndWaitMessageBody(context: IExecuteFunctions, chatApp
 
 	const body = {
 		chat_id,
+		...(message_thread_id ? { message_thread_id } : {}),
 		text,
 
 		disable_web_page_preview: true,
