@@ -75,8 +75,7 @@ describe('LinearTrigger', () => {
 				id: `webhook-${i}`,
 				url: 'https://other.example.com',
 				enabled: true,
-				// Webhooks for all public teams have no team
-				team: i === 0 ? null : { id: `team-${i}`, name: `Team ${i}` },
+				team: { id: `team-${i}`, name: `Team ${i}` },
 			}));
 			httpRequestWithAuthentication
 				.mockResolvedValueOnce(page('webhooks', firstPage, true, 'cursor-1'))

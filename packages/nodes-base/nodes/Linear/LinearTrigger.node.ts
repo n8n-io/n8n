@@ -163,8 +163,7 @@ export class LinearTrigger implements INodeType {
 				const nodes = await linearApiRequestAllItems.call(this, 'data.webhooks', body);
 
 				for (const node of nodes) {
-					// Webhooks for all public teams have no team
-					if (node.url === webhookUrl && node.team?.id === teamId && node.enabled === true) {
+					if (node.url === webhookUrl && node.team.id === teamId && node.enabled === true) {
 						webhookData.webhookId = node.id as string;
 						return true;
 					}
