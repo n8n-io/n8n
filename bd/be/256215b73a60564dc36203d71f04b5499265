@@ -1,0 +1,46 @@
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionSettings.generated.yml
+  ai_agent 8,10-11
+packages/modules/promotions/frontend/src/views/PromotionEnvironmentView.test.ts
+  s_1abbadc4527fb0::t_c3ddfdce794292 139,365
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/updatePromotionSettings.generated.yml
+  ai_agent 8,10-11,46-48
+packages/modules/promotions/frontend/src/components/PromotionSettingsRows.vue
+  s_1abbadc4527fb0::t_eabd1906a55bf0 17-18
+packages/cli/test/integration/public-api/promotions.test.ts
+  s_1abbadc4527fb0::t_6c524893b2d894 316,350,352,354-356,366-371,382-383,389-392,398,407,409-410,416-417,420,426-428,438,442,445-446,448-449,457,460,468-477
+packages/modules/promotions/frontend/src/views/PromotionsSettingsView.test.ts
+  s_1abbadc4527fb0::t_66f74c98accdc4 30,34,134,145,440-442,444-451,461-464,472-474,483-487,510,532
+  s_1abbadc4527fb0::t_752b9e23ab2cca 135-138
+packages/modules/promotions/frontend/src/views/PromotionsSettingsView.vue
+  s_1abbadc4527fb0::t_7fee5546e8e096 67
+packages/@n8n/api-types/src/dto/promotions/promotion-settings.dto.ts
+  s_1abbadc4527fb0::t_73737d9f3df881 35-38,44,54,61
+packages/@n8n/cli/docs/commands/promotions.md
+  s_1abbadc4527fb0::t_62ee1d5eabae01 26-27
+packages/modules/promotions/frontend/src/components/PromotionSettingsRows.test.ts
+  s_1abbadc4527fb0::t_c3ddfdce794292 29
+packages/cli/src/modules/promotions.ee/promotion-settings.service.ts
+  s_1abbadc4527fb0::t_2f8f779a68b5c0 65,83-86,97-99,121,124-125
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_1abbadc4527fb0::t_2f8f779a68b5c0 107-108,112,123-124,128
+packages/cli/src/public-api/v1/shared/spec/schemas/promotionSettingsPublicDto.generated.yml
+  ai_agent 30-32,38
+packages/modules/promotions/frontend/src/components/PromotionProjectEnvironmentsRow.vue
+  s_1abbadc4527fb0::t_7fee5546e8e096 8,20,35-36,43-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "bdbe256215b73a60564dc36203d71f04b5499265",
+  "prompts": {},
+  "sessions": {
+    "s_1abbadc4527fb0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "538eacab-7d8c-4f48-aaa5-68f2ed1579d9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

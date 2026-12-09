@@ -1,0 +1,31 @@
+packages/frontend/editor-ui/src/features/settings/context/catalog/skillCatalog.ts
+  s_bc27ac3adda411::t_cf531beea26aef 79,137,173,326,383,395
+  s_bc27ac3adda411::t_790c965fa177c1 29,58-67,90,101-110,122-126,148-161,184-189,202-207,219-223,234,246,262,277-281,293-301,314,338-354,367-371
+packages/frontend/editor-ui/src/features/settings/context/catalog/README.md
+  s_bc27ac3adda411::t_8587d1c2b0094c 4-7,49-53
+packages/frontend/editor-ui/src/features/settings/context/catalog/SkillCatalogDetail.test.ts
+  s_bc27ac3adda411::t_4a523844dda50a 48-50,63
+  s_bc27ac3adda411::t_8587d1c2b0094c 10-13,20,38-39,72,80
+packages/frontend/editor-ui/src/features/settings/context/catalog/SkillCatalogDetail.vue
+  s_bc27ac3adda411::t_a8ffb1ecac0e8d 169-174
+  s_bc27ac3adda411::t_4a523844dda50a 39,47-57
+  s_bc27ac3adda411::t_8587d1c2b0094c 2,18,37-38,62,93,162,293
+packages/frontend/editor-ui/src/features/settings/context/catalog/catalogSkillFiles.ts
+  s_bc27ac3adda411::t_8587d1c2b0094c 16,38,40,42-43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "e77c4cd0c4066de6f94625946263080f0878510d",
+  "prompts": {},
+  "sessions": {
+    "s_bc27ac3adda411": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e944-3dbf-7aa3-9124-352b45e22dd3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Arvin Ansari <arvin.ansari@n8n.io>"
+    }
+  }
+}

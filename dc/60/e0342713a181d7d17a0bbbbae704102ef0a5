@@ -1,0 +1,17 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dc60e0342713a181d7d17a0bbbbae704102ef0a5",
+  "prompts": {},
+  "sessions": {
+    "s_3327c391716409": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a174dd5fb72a34706",
+        "model": "unknown"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}

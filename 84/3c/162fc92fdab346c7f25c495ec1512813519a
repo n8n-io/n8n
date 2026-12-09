@@ -1,0 +1,19 @@
+.github/workflows/ci-pull-requests.yml
+  s_f5b6971a0ab7f6::t_86cadbd2c51e1d 479
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "843c162fc92fdab346c7f25c495ec1512813519a",
+  "prompts": {},
+  "sessions": {
+    "s_f5b6971a0ab7f6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "34345f33-68d5-4c0e-9308-7e63f21dd4db",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Dmitrii Kulikov <dmitrii.kulikov@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+packages/cli/src/modules/n8n-packages/engine/__tests__/newer-source-version.test.ts
+  s_664fd464efa02a::t_eeb0cfb536d251 1-3,25-41
+packages/cli/src/modules/n8n-packages/io/directory/package-directory-inventory-reader.ts
+  s_664fd464efa02a::t_be257595b9cad7 22,306
+packages/cli/src/modules/n8n-packages/engine/newer-source-version.ts
+  s_664fd464efa02a::t_be257595b9cad7 3,22-30
+packages/cli/src/modules/n8n-packages/io/__tests__/package-directory-inventory-reader.test.ts
+  s_664fd464efa02a::t_eeb0cfb536d251 53,66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "8340ffe1b0b020652d48b4aaed001fee8b42330f",
+  "prompts": {},
+  "sessions": {
+    "s_664fd464efa02a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ee5f7d67-648a-442a-b5b1-3de057d84bd1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+packages/frontend/editor-ui/src/features/workflows/canvas/components/Canvas.vue
+  s_732b2a97de304f::t_d1df79d14ca745 1327-1333,1336-1338,1340-1342
+packages/frontend/editor-ui/src/features/workflows/canvas/components/Canvas.test.ts
+  s_732b2a97de304f::t_b32ba6446a6994 3037,3042,3089-3094,3099,3106,3108-3110,3132-3145
+  s_732b2a97de304f::t_bdedf1e1b7a63c 3086-3088,3095-3098,3100-3105,3107,3111-3131,3146-3148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "791d9c36985eb841ae54af2b6c0f4b527c09c5bd",
+  "prompts": {},
+  "sessions": {
+    "s_732b2a97de304f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a50fe7a0-5c1c-4ebc-bbd1-55a23c743d07",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

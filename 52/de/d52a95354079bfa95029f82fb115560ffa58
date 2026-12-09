@@ -1,0 +1,19 @@
+packages/cli/src/modules/agents/agent-session-stop.service.ts
+  s_ae69bebd6af63a::t_f2a07f1b13456d 53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "52ded52a95354079bfa95029f82fb115560ffa58",
+  "prompts": {},
+  "sessions": {
+    "s_ae69bebd6af63a": {
+      "agent_id": {
+        "tool": "github-copilot-jetbrains",
+        "id": "1795623764720",
+        "model": "unknown"
+      },
+      "human_author": "Eugene Molodkin <eugene@n8n.io>"
+    }
+  }
+}

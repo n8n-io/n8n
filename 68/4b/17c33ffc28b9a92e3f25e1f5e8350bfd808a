@@ -1,0 +1,29 @@
+packages/nodes-base/nodes/Microsoft/Sql/test/utils.test.ts
+  s_009fd3e9b598eb::t_7f9f2f76790d41 672-681,688
+  s_009fd3e9b598eb::t_ec4ff8c05ad863 682-686
+packages/nodes-base/nodes/Microsoft/Sql/MicrosoftSql.node.ts
+  s_009fd3e9b598eb::t_be129e70f86821 267-269
+  s_009fd3e9b598eb::t_407908693812a6 264
+packages/nodes-base/nodes/Microsoft/Sql/test/MicrosoftSql.node.test.ts
+  s_009fd3e9b598eb::t_67531795047c03 5-10
+  s_009fd3e9b598eb::t_e9243569b776d4 142-149,151,159
+  s_009fd3e9b598eb::t_a13f56726c2951 99,103,109,111-112,116-141,150,152-158
+packages/nodes-base/nodes/Microsoft/Sql/GenericFunctions.ts
+  s_009fd3e9b598eb::t_a38d0c0d76d21d 138-143
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "684b17c33ffc28b9a92e3f25e1f5e8350bfd808a",
+  "prompts": {},
+  "sessions": {
+    "s_009fd3e9b598eb": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "14d0956c-6bf3-4880-8b0a-efbbd3afd635",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}
