@@ -21,8 +21,9 @@ import { validateStepContext } from './validate-step-context';
  * position, so a second run creates and announces nothing.
  *
  * The engine does not check the target node of an action. A spawned step whose
- * node is not in the graph stays `running` when the step worker claims it, for
- * reconciliation to resolve.
+ * node is not in the graph stays `running` when the step worker claims it. The
+ * running-step repair cannot resolve it yet, because it also needs the node in
+ * the graph. CET-1299 adds the repair of such a step.
  */
 export class RoundRecordedHandler {
 	constructor(
