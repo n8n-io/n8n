@@ -71,8 +71,9 @@ function mapNested(
 	depth: number,
 	transform: (candidate: unknown) => unknown,
 	seen: WeakMap<object, unknown>,
+	cutoff: WeakSet<object>,
 ): unknown {
-	return walkNested(value, depth, transform, seen).value;
+	return walkNested(value, depth, transform, seen, cutoff).value;
 }
 
 function walkNested(
@@ -80,6 +81,7 @@ function walkNested(
 	depth: number,
 	transform: (candidate: unknown) => unknown,
 	seen: WeakMap<object, unknown>,
+	cutoff: WeakSet<object>,
 ): { value: unknown; truncated: boolean } {
 	const transformed = transform(value);
 	if (transformed !== value) return { value: transformed, truncated: false };
@@ -91,7 +93,16 @@ function walkNested(
 	if (seen.has(value as object)) {
 		const cached = seen.get(value as object);
 		if (cached === IN_PROGRESS) return { value, truncated: true };
-		return { value: cached, truncated: false };
+		// A subtree cached because it was reached at the cutoff was not walked below there. It is
+		// reusable from another path that also stops at the cutoff, and must be walked again from
+		// a shallower one, where its children are reachable.
+		if (cutoff.has(value as object)) {
+			if (depth >= MAX_BUFFER_NESTING_DEPTH) return { value, truncated: true };
+			seen.delete(value as object);
+			cutoff.delete(value as object);
+		} else {
+			return { value: cached, truncated: false };
+		}
 	}
 
 	// A container reached here may reappear shallower, where its children are reachable, so a
@@ -99,6 +110,10 @@ function walkNested(
 	// nothing below it, so stopping there is a complete result and needs no marker.
 	if (depth >= MAX_BUFFER_NESTING_DEPTH) {
 		const isContainer = Array.isArray(value) || isObjectLiteral(value);
+		if (isContainer) {
+			seen.set(value as object, value);
+			cutoff.add(value as object);
+		}
 		return { value, truncated: isContainer };
 	}
 
@@ -107,7 +122,7 @@ function walkNested(
 		let result: unknown[] | undefined;
 		let truncated = false;
 		value.forEach((item, index) => {
-			const mapped = walkNested(item, depth + 1, transform, seen);
+			const mapped = walkNested(item, depth + 1, transform, seen, cutoff);
 			truncated = truncated || mapped.truncated;
 			if (mapped.value !== item) {
 				result ??= [...value];
@@ -126,7 +141,7 @@ function walkNested(
 		let result: Record<string, unknown> | undefined;
 		let truncated = false;
 		for (const [key, nested] of Object.entries(value)) {
-			const mapped = walkNested(nested, depth + 1, transform, seen);
+			const mapped = walkNested(nested, depth + 1, transform, seen, cutoff);
 			truncated = truncated || mapped.truncated;
 			if (mapped.value !== nested) {
 				result ??= { ...value };
@@ -153,6 +168,7 @@ export function serializeBuffers(value: unknown): unknown {
 		0,
 		(candidate) => (Buffer.isBuffer(candidate) ? serializeBuffer(candidate) : candidate),
 		new WeakMap(),
+		new WeakSet(),
 	);
 }
 
@@ -171,5 +187,6 @@ export function reviveBuffers(value: unknown): unknown {
 		0,
 		(candidate) => (isSerializedBuffer(candidate) ? toBuffer(candidate) : candidate),
 		new WeakMap(),
+		new WeakSet(),
 	);
 }
