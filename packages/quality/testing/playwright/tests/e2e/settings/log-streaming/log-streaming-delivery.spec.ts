@@ -15,7 +15,6 @@ import { nanoid } from 'nanoid';
 import { test, expect } from '../../../../fixtures/base';
 import type { ApiHelpers } from '../../../../services/api-helper';
 import {
-	PROXY_INTERNAL_URL,
 	deliveredEvents,
 	getHeader,
 	makeSink,
@@ -74,14 +73,14 @@ test.describe(
 			n8n,
 			services,
 		}) => {
-			const { path } = await makeSink(services.proxy, 'PUT');
+			const { path, url } = await makeSink(services.proxy, 'PUT');
 			const headerName = 'X-Custom-Header';
 			const headerValue = `value-${nanoid()}`;
 
 			await n8n.navigate.toLogStreaming();
 			await n8n.settingsLogStreaming.openDestinationModalForType(0); // Webhook
 			await n8n.settingsLogStreaming.setDestinationName('UI Webhook');
-			await n8n.settingsLogStreaming.writeUrlToDestinationUrlInput(`${PROXY_INTERNAL_URL}${path}`);
+			await n8n.settingsLogStreaming.writeUrlToDestinationUrlInput(url);
 			await n8n.settingsLogStreaming.selectMethod('PUT');
 			await n8n.settingsLogStreaming.toggleSendHeaders();
 			await n8n.settingsLogStreaming.selectSpecifyHeaders('Using JSON');

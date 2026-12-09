@@ -3,7 +3,7 @@ import type { ProxyServer, RequestMade } from 'n8n-containers/services/proxy';
 import { nanoid } from 'nanoid';
 
 // n8n reaches the proxy container via its internal docker network alias.
-export const PROXY_INTERNAL_URL = 'http://proxyserver:1080';
+const PROXY_INTERNAL_URL = 'http://proxyserver:1080';
 
 /** A request body recorded by MockServer can be a raw string or a wrapped object. */
 function parseBody(body: unknown): unknown {
