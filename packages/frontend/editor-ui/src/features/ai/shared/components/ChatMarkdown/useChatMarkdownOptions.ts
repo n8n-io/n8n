@@ -5,6 +5,7 @@ import type { StateCore } from 'markdown-it';
 import markdownItKatex from '@vscode/markdown-it-katex';
 import markdownItFootnote from 'markdown-it-footnote';
 import { truncateBeforeLast } from '@n8n/utils/string/truncate';
+import { chatLinkSafetyPlugin } from './chatLinkSafety';
 import 'katex/dist/katex.min.css';
 
 type FootnoteEnv = {
@@ -149,6 +150,7 @@ export function useChatMarkdownOptions(
 		};
 
 		return [
+			chatLinkSafetyPlugin,
 			linksNewTabPlugin,
 			tablePlugin,
 			...(resolvedConfig.math ? [mathPlugin] : []),

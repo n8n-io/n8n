@@ -10,6 +10,7 @@ import type { TimelineItem } from '../../session-timeline.types';
 import AgentPersonalisationIcon from '../AgentPersonalisationIcon.vue';
 import AgentChatMessageAttachments from '../AgentChatMessageAttachments.vue';
 import SessionTurnUsage from './SessionTurnUsage.vue';
+import { chatLinkSafetyPlugin } from '@/features/ai/shared/components/ChatMarkdown/chatLinkSafety';
 
 interface MessageItem {
 	item: TimelineItem;
@@ -22,6 +23,7 @@ interface MessageItem {
 }
 
 const COLLAPSED_MAX_HEIGHT = 256;
+const markdownPlugins = [chatLinkSafetyPlugin];
 
 const props = defineProps<MessageItem>();
 const i18n = useI18n();
@@ -87,7 +89,7 @@ const time = computed(() => formatTimelineTime(props.item.timestamp));
 						:agent-id="agentId"
 						:thread-id="threadId"
 					/>
-					<N8nMarkdown :content="props.messageMarkdown" />
+					<N8nMarkdown :content="props.messageMarkdown" :plugins="markdownPlugins" />
 				</div>
 			</CollapsibleContent>
 			<div v-if="isCollapsible" :class="$style.expandButtonContainer">
