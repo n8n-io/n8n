@@ -169,7 +169,8 @@ jobs:
               packages/quality/testing/playwright/**
               packages/quality/testing/janitor/**
             package-manifests:
-              '**/package.json'
+              **/package.json
+              pnpm-workspace.yaml
               .github/scripts/publish-existing-npm-packages.mjs
 
   check-static-analysis:

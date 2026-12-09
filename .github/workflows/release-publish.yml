@@ -20,7 +20,7 @@ concurrency:
 jobs:
   verify-trusted-publishing:
     name: Verify npm Trusted Publishing
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/release/'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: npm
@@ -51,6 +51,7 @@ jobs:
         env:
           PACKAGE_PATH: ${{ inputs.verify-package-path }}
           RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           PACKAGE_DIR=$(node --input-type=module <<'NODE'
           import { getMonorepoProjects } from './.github/scripts/pnpm-utils.mjs';
@@ -61,8 +62,9 @@ jobs:
           console.log(pkg.path);
           NODE
           )
+          node .github/scripts/ensure-provenance-fields.mjs
           cd "$PACKAGE_DIR"
-          npm pkg set "version=0.0.0-tp.${RUN_ID}"
+          npm pkg set "version=0.0.0-tp.${RUN_ID}.${RUN_ATTEMPT}"
           "$PNPM_HOME/pnpm" publish --access public --tag tp-setup --no-git-checks --ignore-scripts
 
   determine-version-info:

@@ -1,10 +1,13 @@
-import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { execFile, spawn } from 'node:child_process';
+import { existsSync, writeFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { promisify } from 'node:util';
 
 import { getMonorepoProjects } from './pnpm-utils.mjs';
 import { isPackagePublishedOnNpm } from './publish-existing-npm-packages.mjs';
+
+const execFileAsync = promisify(execFile);
 
 const BOOTSTRAP_VERSION = '0.0.0-tp';
 const BOOTSTRAP_TAG = 'tp-setup';
@@ -80,6 +83,29 @@ async function runInteractive(command, args, options = {}) {
 	}
 }
 
+/**
+ * Check whether the expected GitHub Actions Trusted Publisher is already configured.
+ *
+ * @param {string} packageName
+ * @returns {Promise<boolean>}
+ */
+async function isTrustedPublishingConfigured(packageName) {
+	try {
+		const { stdout } = await execFileAsync('npm', ['trust', 'list', packageName, '--json']);
+		if (!stdout.trim()) return false;
+		const parsed = JSON.parse(stdout);
+		const configs = Array.isArray(parsed) ? parsed : [parsed];
+		return configs.some(
+			(config) =>
+				config?.repository === TRUST_REPO &&
+				config?.file === TRUST_WORKFLOW_FILE &&
+				config?.environment === TRUST_ENVIRONMENT,
+		);
+	} catch {
+		return false;
+	}
+}
+
 async function main() {
 	const rawArgs = process.argv.slice(2);
 	const dryRun = rawArgs.includes('--dry-run');
@@ -96,7 +122,7 @@ async function main() {
 
 	const projects = await getMonorepoProjects();
 	const pkg = resolveOnboardPackage(packagePathArg ?? '', projects);
-	const relativePkgPath = path.relative(process.cwd(), pkg.path);
+	const relativePkgPath = path.relative(process.cwd(), pkg.path).split(path.sep).join('/');
 	const exists = await isPackagePublishedOnNpm(pkg.name);
 
 	const pnpmHomeBin = process.env.PNPM_HOME ? path.join(process.env.PNPM_HOME, 'pnpm') : null;
@@ -106,6 +132,8 @@ async function main() {
 		'workflow',
 		'run',
 		TRUST_WORKFLOW_FILE,
+		'--repo',
+		TRUST_REPO,
 		'--ref',
 		verifyRef,
 		'-f',
@@ -130,6 +158,18 @@ async function main() {
 		console.log(`Bootstrapping ${pkg.name}@${BOOTSTRAP_VERSION} on npm (tag: ${BOOTSTRAP_TAG})...`);
 		const manifestPath = path.join(pkg.path, 'package.json');
 		const originalManifest = await readFile(manifestPath, 'utf8');
+		let restored = false;
+		const restoreSync = () => {
+			if (restored) return;
+			restored = true;
+			writeFileSync(manifestPath, originalManifest);
+		};
+		const onSignal = (signal) => {
+			restoreSync();
+			process.exit(signal === 'SIGINT' ? 130 : 143);
+		};
+		process.on('SIGINT', onSignal);
+		process.on('SIGTERM', onSignal);
 		try {
 			const parsed = JSON.parse(originalManifest);
 			parsed.version = BOOTSTRAP_VERSION;
@@ -148,14 +188,20 @@ async function main() {
 				{ cwd: pkg.path },
 			);
 		} finally {
-			await writeFile(manifestPath, originalManifest);
+			process.off('SIGINT', onSignal);
+			process.off('SIGTERM', onSignal);
+			restoreSync();
 		}
 	} else {
 		console.log(`${pkg.name} already exists on npm; skipping bootstrap publish.`);
 	}
 
-	console.log(`Configuring npm Trusted Publishing for ${pkg.name}...`);
-	await runInteractive('npm', trustArgs);
+	if (await isTrustedPublishingConfigured(pkg.name)) {
+		console.log(`npm Trusted Publishing is already configured for ${pkg.name}; skipping setup.`);
+	} else {
+		console.log(`Configuring npm Trusted Publishing for ${pkg.name}...`);
+		await runInteractive('npm', trustArgs);
+	}
 
 	if (!skipVerify) {
 		console.log(`Dispatching OIDC verification in ${TRUST_WORKFLOW_FILE} (ref: ${verifyRef})...`);

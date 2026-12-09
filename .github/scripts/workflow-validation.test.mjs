@@ -812,7 +812,10 @@ describe('unpublished package handling', () => {
 
 	it('isolates workflow_dispatch in release-publish.yml to verify-trusted-publishing only', () => {
 		const { jobs } = releasePublish;
-		assert.equal(jobs['verify-trusted-publishing'].if, "github.event_name == 'workflow_dispatch'");
+		assert.equal(
+			jobs['verify-trusted-publishing'].if,
+			"github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/release/'))",
+		);
 		assert.equal(
 			jobs['determine-version-info'].if,
 			"github.event_name == 'pull_request' && github.event.pull_request.merged == true",

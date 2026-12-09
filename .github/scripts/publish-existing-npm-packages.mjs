@@ -116,7 +116,7 @@ export async function findUnpublishedDependencies(
 			const deps = manifest[section];
 			if (!deps || typeof deps !== 'object') continue;
 			for (const [depName, specifier] of Object.entries(deps)) {
-				if (typeof specifier !== 'string' || !specifier.startsWith('workspace:')) continue;
+				if (typeof specifier !== 'string') continue;
 				const target = allByName.get(depName);
 				if (!target || publishedNames.has(depName)) continue;
 				violations.push({
@@ -143,10 +143,25 @@ export function formatUnpublishedDependencyError(violations) {
 		({ dependent, dependency, section, reason }) =>
 			`  - ${dependent} (${section}) -> ${dependency} (${reason})`,
 	);
+	const hasPrivate = violations.some(({ reason }) => reason === 'private');
+	const hasUnpublished = violations.some(({ reason }) => reason === 'unpublished');
+	const guidance = [
+		'Remove or bundle the dependency if it should remain internal.',
+		...(hasUnpublished
+			? [
+					'For non-private unpublished packages, onboard with `node .github/scripts/onboard-npm-package.mjs <package-path>`.',
+				]
+			: []),
+		...(hasPrivate
+			? [
+					'Private packages must have `"private"` removed before they can be onboarded with `onboard-npm-package.mjs`.',
+				]
+			: []),
+	];
 	return [
 		'Published npm packages depend on workspace packages that are not published on npm:',
 		...lines,
-		'Either remove/bundle the dependency or onboard the package with `node .github/scripts/onboard-npm-package.mjs <package-path>`.',
+		...guidance,
 	].join('\n');
 }
 

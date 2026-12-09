@@ -147,7 +147,7 @@ describe('findUnpublishedDependencies', () => {
 				{
 					dependencies: {
 						'@n8n/utils': 'workspace:*',
-						'@n8n/new-helper': 'workspace:*',
+						'@n8n/new-helper': '^0.1.0',
 						zod: 'catalog:',
 					},
 					optionalDependencies: {
@@ -179,9 +179,13 @@ describe('findUnpublishedDependencies', () => {
 				reason: 'private',
 			},
 		]);
-		assert.match(
-			formatUnpublishedDependencyError(violations),
-			/n8n-workflow \(dependencies\) -> @n8n\/new-helper \(unpublished\)/,
+		const formatted = formatUnpublishedDependencyError(violations);
+		assert.match(formatted, /n8n-workflow \(dependencies\) -> @n8n\/new-helper \(unpublished\)/);
+		assert.match(formatted, /onboard-npm-package\.mjs/);
+		assert.match(formatted, /Private packages must have `"private"` removed/);
+		assert.doesNotMatch(
+			formatUnpublishedDependencyError([violations[1]]),
+			/For non-private unpublished packages/,
 		);
 	});
 
