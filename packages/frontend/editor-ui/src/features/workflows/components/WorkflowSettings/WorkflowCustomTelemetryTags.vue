@@ -14,7 +14,6 @@ import {
 	N8nInputLabel,
 	N8nSettingsRow,
 	N8nText,
-	N8nTooltip,
 } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import type { ICustomTelemetryTag } from 'n8n-workflow';
