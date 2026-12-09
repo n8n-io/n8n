@@ -4,7 +4,7 @@ import type { InstanceAiConfig } from '@n8n/config';
 import { UserError } from '@n8n/errors';
 import type { AzureOpenAiModelConfig } from '@n8n/instance-ai';
 
-import { entraSsrfBridge } from '@/modules/agents/json-config/model-config';
+import { entraSsrfBridge } from '@/utils/entra-ssrf-bridge';
 
 import { azureFoundryDeployment } from './model-config-name';
 import { readSavedCredentialData } from './saved-credential-data';
