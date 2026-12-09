@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { N8nButton, N8nHeading, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nText } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useStorage } from '@n8n/composables/useStorage';
 import { useToast } from '@n8n/composables/useToast';
@@ -12,6 +12,7 @@ import {
 	createWorkflowDocumentId,
 	useWorkflowDocumentStore,
 } from '@/app/stores/workflowDocument.store';
+import { usePushConnectionStore } from '@/app/stores/pushConnection.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useCredentialOAuth } from '@/features/credentials/composables/useCredentialOAuth';
@@ -63,6 +64,7 @@ const toast = useToast();
 const usersStore = useUsersStore();
 const workflowsStore = useWorkflowsStore();
 const uiStore = useUIStore();
+const pushConnectionStore = usePushConnectionStore();
 const credentialsStore = useCredentialsStore();
 const credentialOAuth = useCredentialOAuth();
 const forceFirstWorkflowStore = useForceFirstWorkflowStore();
@@ -132,6 +134,8 @@ function goForward() {
 }
 
 onMounted(async () => {
+	// This route has no layout that opens the push connection. A test run fails without it.
+	pushConnectionStore.pushConnect();
 	forceFirstWorkflowStore.trackExposure();
 	// The flow has its own success state. Mark the one-time "workflow is active" modal as seen
 	// so it does not open on top of it.
@@ -477,9 +481,9 @@ async function onPublished() {
 							<N8nText color="text-light" bold>
 								{{ i18n.baseText('experiments.forceFirstWorkflow.welcome') }}
 							</N8nText>
-							<N8nHeading tag="h1" size="2xlarge" bold>
+							<N8nText tag="h1" size="xlarge" bold>
 								{{ i18n.baseText('experiments.forceFirstWorkflow.headline') }}
-							</N8nHeading>
+							</N8nText>
 						</header>
 
 						<FirstWorkflowMessage
