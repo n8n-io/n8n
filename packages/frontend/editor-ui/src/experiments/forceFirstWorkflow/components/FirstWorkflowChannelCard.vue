@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { computed, onMounted, ref } from 'vue';
-import { N8nButton, N8nCombobox2, N8nText, type ComboboxItem } from '@n8n/design-system';
+import { N8nButton, N8nCombobox2, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import {
@@ -12,6 +12,8 @@ import {
 } from '../workflows/dailyInboxDigest';
 
 const props = defineProps<{
+	/** The list to load: the channels, or the people. The other list is never requested. */
+	kind: SlackTarget['kind'];
 	credential: DigestCredential;
 	workflowId?: string;
 }>();
@@ -25,84 +27,62 @@ const MAX_PAGES = 10;
 const i18n = useI18n();
 const nodeTypesStore = useNodeTypesStore();
 
-const channels = ref<SlackTarget[]>([]);
-const people = ref<SlackTarget[]>([]);
-const selectedKey = ref<string>();
+const targets = ref<SlackTarget[]>([]);
+const selectedId = ref<string>();
 const isLoading = ref(true);
 const hasFailed = ref(false);
 
-const keyOf = (target: SlackTarget) => `${target.kind}:${target.id}`;
-
-const items = computed<ComboboxItem[]>(() => {
-	const groups: ComboboxItem[] = [];
-	if (people.value.length) {
-		groups.push({
-			type: 'group',
-			label: i18n.baseText('experiments.forceFirstWorkflow.channel.groupPeople'),
-			items: people.value.map((target) => ({ value: keyOf(target), label: target.name })),
-		});
-	}
-	if (channels.value.length) {
-		groups.push({
-			type: 'group',
-			label: i18n.baseText('experiments.forceFirstWorkflow.channel.groupChannels'),
-			items: channels.value.map((target) => ({ value: keyOf(target), label: `#${target.name}` })),
-		});
-	}
-	return groups;
-});
-
-const hasTargets = computed(() => channels.value.length > 0 || people.value.length > 0);
+const isPerson = computed(() => props.kind === 'user');
+const items = computed(() =>
+	targets.value.map((target) => ({
+		value: target.id,
+		label: isPerson.value ? target.name : `#${target.name}`,
+	})),
+);
 const selectedTarget = computed(() =>
-	[...people.value, ...channels.value].find((target) => keyOf(target) === selectedKey.value),
+	targets.value.find((target) => target.id === selectedId.value),
 );
 
-/** Reads every page of one list of the Slack node: its channels, or its people. */
-async function loadTargets(kind: SlackTarget['kind']): Promise<SlackTarget[]> {
-	const targets: SlackTarget[] = [];
-	let paginationToken: string | undefined;
-
-	for (let page = 0; page < MAX_PAGES; page++) {
-		const response = await nodeTypesStore.getResourceLocatorResults({
-			nodeTypeAndVersion: { name: SLACK_NODE_TYPE, version: SLACK_NODE_VERSION },
-			path: kind === 'user' ? 'user' : 'channelId',
-			methodName: kind === 'user' ? 'getUsers' : 'getChannels',
-			currentNodeParameters: {
-				authentication: 'oAuth2',
-				resource: 'message',
-				operation: 'post',
-				select: kind,
-			},
-			credentials: { [SLACK_CREDENTIAL_TYPE]: props.credential },
-			workflowId: props.workflowId,
-			paginationToken,
-		});
-
-		targets.push(
-			...response.results.map((result) => ({ kind, id: String(result.value), name: result.name })),
-		);
-
-		if (response.paginationToken === undefined) break;
-		paginationToken = String(response.paginationToken);
-	}
-	return targets;
-}
-
 async function load() {
-	// One list can fail, for example when the app has no access to people. The other still works.
-	const [channelsResult, peopleResult] = await Promise.allSettled([
-		loadTargets('channel'),
-		loadTargets('user'),
-	]);
+	try {
+		let paginationToken: string | undefined;
 
-	if (channelsResult.status === 'fulfilled') channels.value = channelsResult.value;
-	if (peopleResult.status === 'fulfilled') people.value = peopleResult.value;
-	hasFailed.value = channelsResult.status === 'rejected' && peopleResult.status === 'rejected';
-	isLoading.value = false;
+		for (let page = 0; page < MAX_PAGES; page++) {
+			const response = await nodeTypesStore.getResourceLocatorResults({
+				nodeTypeAndVersion: { name: SLACK_NODE_TYPE, version: SLACK_NODE_VERSION },
+				path: isPerson.value ? 'user' : 'channelId',
+				methodName: isPerson.value ? 'getUsers' : 'getChannels',
+				currentNodeParameters: {
+					authentication: 'oAuth2',
+					resource: 'message',
+					operation: 'post',
+					select: props.kind,
+				},
+				credentials: { [SLACK_CREDENTIAL_TYPE]: props.credential },
+				workflowId: props.workflowId,
+				paginationToken,
+			});
+
+			targets.value.push(
+				...response.results.map((result) => ({
+					kind: props.kind,
+					id: String(result.value),
+					name: result.name,
+				})),
+			);
+
+			if (response.paginationToken === undefined) break;
+			paginationToken = String(response.paginationToken);
+		}
+	} catch {
+		hasFailed.value = true;
+	} finally {
+		isLoading.value = false;
+	}
 }
 
 function onSelect(value: unknown) {
-	selectedKey.value = typeof value === 'string' ? value : undefined;
+	selectedId.value = typeof value === 'string' ? value : undefined;
 }
 
 function confirm() {
@@ -122,15 +102,25 @@ onMounted(load);
 			{{ i18n.baseText('experiments.forceFirstWorkflow.channel.error') }}
 		</N8nText>
 
-		<N8nText v-else-if="!hasTargets" color="text-light" data-test-id="first-workflow-channel-empty">
+		<N8nText
+			v-else-if="!targets.length"
+			color="text-light"
+			data-test-id="first-workflow-channel-empty"
+		>
 			{{ i18n.baseText('experiments.forceFirstWorkflow.channel.empty') }}
 		</N8nText>
 
 		<template v-else>
 			<N8nCombobox2
-				:model-value="selectedKey"
+				:model-value="selectedId"
 				:items="items"
-				:placeholder="i18n.baseText('experiments.forceFirstWorkflow.channel.placeholder')"
+				:placeholder="
+					i18n.baseText(
+						isPerson
+							? 'experiments.forceFirstWorkflow.channel.placeholderUser'
+							: 'experiments.forceFirstWorkflow.channel.placeholderChannel',
+					)
+				"
 				:empty-text="i18n.baseText('experiments.forceFirstWorkflow.channel.noMatch')"
 				data-test-id="first-workflow-channel-select"
 				@update:model-value="onSelect"

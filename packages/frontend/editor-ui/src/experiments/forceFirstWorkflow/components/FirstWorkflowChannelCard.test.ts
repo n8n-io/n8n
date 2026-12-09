@@ -4,6 +4,7 @@ import { fireEvent, waitFor } from '@testing-library/vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 
+import type { SlackTarget } from '../workflows/dailyInboxDigest';
 import FirstWorkflowChannelCard from './FirstWorkflowChannelCard.vue';
 
 const renderComponent = createComponentRenderer(FirstWorkflowChannelCard);
@@ -12,40 +13,33 @@ const credential = { id: 'cred-2', name: 'Slack account' };
 
 type Page = Awaited<ReturnType<ReturnType<typeof useNodeTypesStore>['getResourceLocatorResults']>>;
 
-interface Lookups {
-	/** Pages for `getChannels`, one after the other. An `Error` makes the lookup fail. */
-	getChannels?: Array<Page | Error>;
-	getUsers?: Array<Page | Error>;
-}
-
-/** Renders the card, and answers each lookup of the Slack node from its own list of pages. */
-const renderCard = (lookups: Lookups) => {
+/** Renders the card, and answers the lookups of the Slack node with one page after the other. */
+const renderCard = (kind: SlackTarget['kind'], pages: Array<Page | Error>) => {
 	const pinia = createTestingPinia();
 	const nodeTypesStore = useNodeTypesStore(pinia);
-	const calls = { getChannels: 0, getUsers: 0 };
+	const lookup = vi.mocked(nodeTypesStore.getResourceLocatorResults);
 
-	vi.mocked(nodeTypesStore.getResourceLocatorResults).mockImplementation(async (request) => {
-		const method = request.methodName === 'getUsers' ? 'getUsers' : 'getChannels';
-		const page = lookups[method]?.[calls[method]++] ?? { results: [] };
-		if (page instanceof Error) throw page;
-		return await Promise.resolve(page);
+	pages.forEach((page) => {
+		if (page instanceof Error) lookup.mockRejectedValueOnce(page);
+		else lookup.mockResolvedValueOnce(page);
 	});
+	lookup.mockResolvedValue({ results: [] });
 
 	return {
 		nodeTypesStore,
-		...renderComponent({ props: { credential, workflowId: 'wf-1' }, pinia }),
+		...renderComponent({ props: { kind, credential, workflowId: 'wf-1' }, pinia }),
 	};
 };
 
 describe('FirstWorkflowChannelCard', () => {
-	it('asks Slack for the channels and the people of the connected account', async () => {
-		const { nodeTypesStore, getByTestId } = renderCard({
-			getChannels: [{ results: [{ name: 'general', value: 'C1' }] }],
-			getUsers: [{ results: [{ name: 'Ada', value: 'U1' }] }],
-		});
+	it('asks Slack for the channels, and only for the channels', async () => {
+		const { nodeTypesStore, getByTestId } = renderCard('channel', [
+			{ results: [{ name: 'general', value: 'C1' }] },
+		]);
 
 		await waitFor(() => expect(getByTestId('first-workflow-channel-select')).toBeInTheDocument());
 
+		expect(nodeTypesStore.getResourceLocatorResults).toHaveBeenCalledTimes(1);
 		expect(nodeTypesStore.getResourceLocatorResults).toHaveBeenCalledWith(
 			expect.objectContaining({
 				methodName: 'getChannels',
@@ -54,54 +48,49 @@ describe('FirstWorkflowChannelCard', () => {
 				workflowId: 'wf-1',
 			}),
 		);
+	});
+
+	it('asks Slack for the people, and only for the people', async () => {
+		const { nodeTypesStore, getByTestId } = renderCard('user', [
+			{ results: [{ name: 'Ada', value: 'U1' }] },
+		]);
+
+		await waitFor(() => expect(getByTestId('first-workflow-channel-select')).toBeInTheDocument());
+
+		expect(nodeTypesStore.getResourceLocatorResults).toHaveBeenCalledTimes(1);
 		expect(nodeTypesStore.getResourceLocatorResults).toHaveBeenCalledWith(
 			expect.objectContaining({ methodName: 'getUsers', path: 'user' }),
 		);
 	});
 
-	it('reads every page of a list', async () => {
-		const { nodeTypesStore, getByTestId } = renderCard({
-			getChannels: [
-				{ results: [{ name: 'a', value: 'C1' }], paginationToken: 'next' },
-				{ results: [{ name: 'b', value: 'C2' }] },
-			],
-		});
+	it('reads every page of the list', async () => {
+		const { nodeTypesStore, getByTestId } = renderCard('channel', [
+			{ results: [{ name: 'a', value: 'C1' }], paginationToken: 'next' },
+			{ results: [{ name: 'b', value: 'C2' }] },
+		]);
 
 		await waitFor(() => expect(getByTestId('first-workflow-channel-select')).toBeInTheDocument());
 
-		expect(nodeTypesStore.getResourceLocatorResults).toHaveBeenCalledWith(
-			expect.objectContaining({ methodName: 'getChannels', paginationToken: 'next' }),
+		expect(nodeTypesStore.getResourceLocatorResults).toHaveBeenCalledTimes(2);
+		expect(nodeTypesStore.getResourceLocatorResults).toHaveBeenLastCalledWith(
+			expect.objectContaining({ paginationToken: 'next' }),
 		);
 	});
 
-	it('still offers the channels when the people do not load', async () => {
-		const { getByTestId, queryByTestId } = renderCard({
-			getChannels: [{ results: [{ name: 'general', value: 'C1' }] }],
-			getUsers: [new Error('missing_scope')],
-		});
-
-		await waitFor(() => expect(getByTestId('first-workflow-channel-select')).toBeInTheDocument());
-
-		expect(queryByTestId('first-workflow-channel-error')).not.toBeInTheDocument();
-	});
-
-	it('shows an error when neither list loads', async () => {
-		const { getByTestId } = renderCard({
-			getChannels: [new Error('failed')],
-			getUsers: [new Error('failed')],
-		});
+	it('shows an error when the list does not load', async () => {
+		const { getByTestId } = renderCard('channel', [new Error('failed')]);
 
 		await waitFor(() => expect(getByTestId('first-workflow-channel-error')).toBeInTheDocument());
 	});
 
-	it('shows a message when there are no people and no channels', async () => {
-		const { getByTestId } = renderCard({});
+	it('shows a message when the list is empty', async () => {
+		const { getByTestId } = renderCard('user', [{ results: [] }]);
 
 		await waitFor(() => expect(getByTestId('first-workflow-channel-empty')).toBeInTheDocument());
 	});
 
 	it('lets the user skip', async () => {
-		const { getByTestId, emitted } = renderCard({});
+		const { getByTestId, emitted } = renderCard('channel', [{ results: [] }]);
 
 		await fireEvent.click(getByTestId('first-workflow-channel-skip'));
 
