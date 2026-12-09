@@ -39,6 +39,7 @@ describe('createChatLinkSafetyPlugin', () => {
 		['[Site](http://example.com)', 'href="http://example.com"'],
 		['[Mail](mailto:a@example.com)', 'href="mailto:a@example.com"'],
 		['[Call](tel:123)', 'href="tel:123"'],
+		['[Files](ftp://example.com/a.txt)', 'href="ftp://example.com/a.txt"'],
 		['[Flow](/workflow/abc)', 'href="/workflow/abc"'],
 		['[Build](#agent-build)', 'href="#agent-build"'],
 	])('keeps the link %s', (content, expected) => {
