@@ -12,6 +12,7 @@ import {
 	CHAT_NODE_TYPE,
 	Expression,
 	isNodeClassInstance,
+	LoggerProxy,
 	NodeConnectionTypes,
 	NodeHelpers,
 	WAIT_FOR_SUB_EXECUTION,
@@ -33,6 +34,7 @@ import { toActionsDeclaration, toEngineResponse } from './engine-actions';
 import { isEngineRequest, isV1NodeStepConfig } from './guards';
 import { fromStepInputs, toStepOutputs } from './io';
 import { convergingSlots, itemLinks, relinkOutputItems } from './item-links';
+import { collectSubNodeRuns } from './sub-node-journal';
 import { SubWorkflowCalls } from './sub-workflow-calls';
 import { attachResponseHooks } from './v1-response-hooks';
 import type {
@@ -204,28 +206,47 @@ export class V1StepExecutor implements IStepExecutor {
 		const response = request.continuation ? toEngineResponse(request.continuation) : undefined;
 		context.subNodeExecutionResults = response;
 
-		return await workflow.expression.withIsolate(async () => {
-			const nodeResult = await this.runNode({ nodeType, context, stepConfig, response });
-			if (Array.isArray(nodeResult)) {
-				const outputs = stepConfig.alwaysOutputData
-					? ensureAlwaysOutputData(
+		const appendSubNodeRuns = async () => {
+			const entries = collectSubNodeRuns(
+				context.runExecutionData.resultData.runData,
+				stepConfig.subNodes,
+			);
+			if (entries.length > 0) await request.appendToJournal(entries);
+		};
+
+		try {
+			return await workflow.expression.withIsolate(async () => {
+				const nodeResult = await this.runNode({ nodeType, context, stepConfig, response });
+				if (Array.isArray(nodeResult)) {
+					const outputs = stepConfig.alwaysOutputData
+						? ensureAlwaysOutputData(
+								nodeResult,
+								request.inputs,
+								countMainOutputs(workflow, node, nodeType),
+							)
+						: nodeResult;
+					return toStepResult(context, relinkOutputItems(outputs, links));
+				} else {
+					return {
+						actions: toActionsDeclaration(
 							nodeResult,
-							request.inputs,
-							countMainOutputs(workflow, node, nodeType),
-						)
-					: nodeResult;
-				return toStepResult(context, relinkOutputItems(outputs, links));
-			} else {
-				return {
-					actions: toActionsDeclaration(
-						nodeResult,
-						node.name,
-						stepConfig.subNodes ?? [],
-						fromStepInputs(request.inputs)[0] ?? [],
-					),
-				};
-			}
-		});
+							node.name,
+							stepConfig.subNodes ?? [],
+							fromStepInputs(request.inputs)[0] ?? [],
+						),
+					};
+				}
+			});
+		} finally {
+			// The journal only feeds the logs, so a failed append does not fail the step.
+			await appendSubNodeRuns().catch((error: unknown) =>
+				LoggerProxy.warn('Failed to write the sub-node runs of a step to the journal', {
+					executionId: request.context.executionId,
+					nodeName: node.name,
+					error,
+				}),
+			);
+		}
 	}
 
 	private validateExpressionEngine(): void {
