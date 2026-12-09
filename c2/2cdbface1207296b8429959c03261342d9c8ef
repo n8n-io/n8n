@@ -1,0 +1,38 @@
+packages/cli/src/modules/oauth-server/oauth-client-credentials.service.ts
+  s_b9752e010b965f::t_23fa1b8a36f6f2 171
+packages/@n8n/telemetry/src/index.ts
+  s_b9752e010b965f::t_b40c3b4c8442ce 15
+packages/cli/src/events/maps/relay.event-map.ts
+  s_b9752e010b965f::t_3d0dde081993f6 1443-1444
+packages/cli/src/modules/oauth-server/__tests__/oauth-client-credentials-grant.integration.test.ts
+  s_b9752e010b965f::t_cbd805d1914414 655
+packages/@n8n/telemetry/src/events/service-accounts.ts
+  s_b9752e010b965f::t_829ed9f39b4e68 21
+  s_b9752e010b965f::t_b95687753dda68 1-19,23-28,30,32-45
+  s_b9752e010b965f::t_4c6815fe8123a4 20,22
+  s_b9752e010b965f::t_a634519019a504 29,31
+packages/@n8n/telemetry/src/telemetry-events.ts
+  s_b9752e010b965f::t_43a08586a2f2e0 21
+  s_b9752e010b965f::t_b8f1df087ba3d6 49
+packages/@n8n/telemetry/src/__tests__/service-account-usage.test.ts
+  s_b9752e010b965f::t_197535ed9bd025 1-45,50-96,105-121,125-127
+  s_b9752e010b965f::t_be08bc2cdcfa37 46-49,97-104,122-124
+packages/cli/src/events/__tests__/log-streaming-event-relay.test.ts
+  s_b9752e010b965f::t_5a2439b7741919 1495
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c22cdbface1207296b8429959c03261342d9c8ef",
+  "prompts": {},
+  "sessions": {
+    "s_b9752e010b965f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d70bf6a4-b0f7-43ec-b45d-fcfabe865bba",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}
