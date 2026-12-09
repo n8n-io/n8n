@@ -157,7 +157,7 @@ describe('useLevered', () => {
 		});
 
 		expect(mockTrack).toHaveBeenCalledWith(
-			TELEMETRY_EVENT.PLATFORM.USER_EXPOSED_TO_LEVERED_VARIANT,
+			TELEMETRY_EVENT.PLATFORM.USER_EXPOSED_TO_LEVERED_EXPERIMENT,
 			{
 				optimization_id: 'opt-1',
 				optimization_name: 'First workflow',

@@ -49,7 +49,7 @@ export function resetLeveredClient() {
  * composable returns the fallback, which must be today's version.
  *
  * The Levered SDK calls `onExposure` when it fetches a variant. The composable
- * forwards that event to the "User exposed to Levered variant" telemetry
+ * forwards that event to the "User exposed to Levered experiment" telemetry
  * event. The data warehouse builds the exposure table from there.
  */
 export function useLevered() {
@@ -70,7 +70,7 @@ export function useLevered() {
 	);
 
 	function trackExposure(event: ExposureEvent) {
-		telemetry.track(TELEMETRY_EVENT.PLATFORM.USER_EXPOSED_TO_LEVERED_VARIANT, {
+		telemetry.track(TELEMETRY_EVENT.PLATFORM.USER_EXPOSED_TO_LEVERED_EXPERIMENT, {
 			optimization_id: event.optimizationId,
 			optimization_name: event.optimizationName,
 			variant: JSON.stringify(event.variant),

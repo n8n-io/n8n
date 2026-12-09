@@ -50,8 +50,8 @@ export const PLATFORM_TELEMETRY = defineTelemetryEvents({
 			variant: z.union([z.string(), z.boolean()]).describe('Variant assigned to the user'),
 		}),
 	},
-	USER_EXPOSED_TO_LEVERED_VARIANT: {
-		name: 'User exposed to Levered variant',
+	USER_EXPOSED_TO_LEVERED_EXPERIMENT: {
+		name: 'User exposed to Levered experiment',
 		description:
 			'Levered served a variant of an optimization to the user in the editor. Reported each time the Levered SDK fetches a variant, so one user can have several events for one optimization.',
 		properties: z.object({
