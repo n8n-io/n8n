@@ -1053,26 +1053,25 @@ describe('Package import rejection cases', () => {
 		return await buildImportPackageBuffer([serializedWorkflow({ id: 'wf-x', name: 'X' })]);
 	}
 
-	it('rejects packages with an invalid manifest', async () => {
-		const owner = await createOwner();
-		const writer = new TarPackageWriter();
-		writer.writeFile(
-			'manifest.json',
-			JSON.stringify({
-				packageFormatVersion: '99',
-				sourceN8nVersion: '1.0.0',
-				sourceId: 'bad-manifest',
-			}),
-		);
-		const tarBuffer = await streamToBuffer(writer.finalize());
+	it.each(['3', '99'])(
+		'rejects unsupported format %s before content writes',
+		async (packageFormatVersion) => {
+			const owner = await createOwner();
+			const workflowRepo = Container.get(WorkflowRepository);
+			const projectRepo = Container.get(ProjectRepository);
+			const projectsBefore = await projectRepo.count();
+			const tarBuffer = await buildImportPackageBuffer(
+				[serializedWorkflow({ id: 'unsupported-format', name: 'Support' })],
+				{ manifestExtras: { packageFormatVersion } as Partial<PackageManifest> },
+			);
 
-		await expect(
-			importPackage({
-				user: owner,
-				packageBuffer: tarBuffer,
-			}),
-		).rejects.toThrow(BadRequestError);
-	});
+			await expect(importPackage({ user: owner, packageBuffer: tarBuffer })).rejects.toThrow(
+				`Package format ${packageFormatVersion} is not supported. Update the destination n8n instance`,
+			);
+			expect(await workflowRepo.count()).toBe(0);
+			expect(await projectRepo.count()).toBe(projectsBefore);
+		},
+	);
 
 	it('rejects a workflow without its metadata file', async () => {
 		const owner = await createOwner();
