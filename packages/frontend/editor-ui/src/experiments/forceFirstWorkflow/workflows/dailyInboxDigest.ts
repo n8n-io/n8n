@@ -19,7 +19,9 @@ export const SLACK_CREDENTIAL_TYPE = 'slackOAuth2Api';
 export const SLACK_NODE_TYPE = 'n8n-nodes-base.slack';
 export const SLACK_NODE_VERSION = 2.3;
 
-export interface SlackChannel {
+/** Where in Slack the digest goes: a channel, or a direct message to one person. */
+export interface SlackTarget {
+	kind: 'channel' | 'user';
 	id: string;
 	name: string;
 }
@@ -43,8 +45,8 @@ export interface DailyInboxDigestOptions {
 	/** The connected mailbox. It reads the inbox, and it also sends the digest by email. */
 	mailboxCredential?: DigestCredential;
 	slackCredential?: DigestCredential;
-	/** The channel the user chose. Without one, the Slack node has no channel. */
-	slackChannel?: SlackChannel;
+	/** The channel or person the user chose. Without one, the Slack node has no target. */
+	slackTarget?: SlackTarget;
 }
 
 /** Names of the nodes. They are shown on the canvas, so the caller translates them. */
@@ -124,8 +126,23 @@ function withMailboxCredential(
 	return { ...node, credentials: { [MAILBOX_CREDENTIAL_TYPE[provider]]: mailboxCredential } };
 }
 
+/** The Slack node asks for a channel or a user. With no target yet, it shows an empty channel. */
+function slackTargetParameters(target?: SlackTarget) {
+	const locator = (value: string, name?: string) => ({
+		__rl: true,
+		mode: 'list',
+		value,
+		...(name ? { cachedResultName: name } : {}),
+	});
+
+	if (target?.kind === 'user') {
+		return { select: 'user', user: locator(target.id, target.name) };
+	}
+	return { select: 'channel', channelId: locator(target?.id ?? '', target?.name) };
+}
+
 function buildSendNode(
-	{ provider, destination, recipientEmail, slackCredential, slackChannel }: DailyInboxDigestOptions,
+	{ provider, destination, recipientEmail, slackCredential, slackTarget }: DailyInboxDigestOptions,
 	name: string,
 ): WorkflowNode {
 	const base = { id: NODE_IDS.send, name, position: [720, 0] as [number, number] };
@@ -139,13 +156,7 @@ function buildSendNode(
 				authentication: 'oAuth2',
 				resource: 'message',
 				operation: 'post',
-				select: 'channel',
-				channelId: {
-					__rl: true,
-					mode: 'list',
-					value: slackChannel?.id ?? '',
-					...(slackChannel ? { cachedResultName: slackChannel.name } : {}),
-				},
+				...slackTargetParameters(slackTarget),
 				text: '={{ $json.digest }}',
 				otherOptions: {},
 			},

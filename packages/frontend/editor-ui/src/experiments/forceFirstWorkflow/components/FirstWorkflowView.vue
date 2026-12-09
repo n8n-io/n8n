@@ -38,7 +38,7 @@ import {
 	MAILBOX_NODE_TYPE,
 	SLACK_CREDENTIAL_TYPE,
 	SLACK_NODE_TYPE,
-	type SlackChannel,
+	type SlackTarget,
 	type DigestNodeNames,
 } from '../workflows/dailyInboxDigest';
 import FirstWorkflowCanvas from './FirstWorkflowCanvas.vue';
@@ -446,13 +446,16 @@ async function onConnected(credential: Pick<ICredentialsResponse, 'id' | 'name'>
 	connectNext();
 }
 
-async function onChannelSelected(channel: SlackChannel) {
-	digestOptions.value.slackChannel = channel;
+async function onTargetSelected(target: SlackTarget) {
+	digestOptions.value.slackTarget = target;
 	say(
 		'assistant',
-		i18n.baseText('experiments.forceFirstWorkflow.channel.reply', {
-			interpolate: { channel: channel.name },
-		}),
+		i18n.baseText(
+			target.kind === 'user'
+				? 'experiments.forceFirstWorkflow.channel.replyUser'
+				: 'experiments.forceFirstWorkflow.channel.reply',
+			{ interpolate: { name: target.name } },
+		),
 	);
 	await syncCanvas();
 	finishConnecting();
@@ -602,7 +605,7 @@ async function onPublished() {
 							v-else-if="stage === 'channel' && digestOptions.slackCredential"
 							:credential="digestOptions.slackCredential"
 							:workflow-id="workflowId"
-							@select="onChannelSelected"
+							@select="onTargetSelected"
 							@skip="skipChannel"
 						/>
 						<N8nButton
