@@ -735,6 +735,61 @@ describe('AgentMessageList — observation masking', () => {
 		expect(prompt).toContain('sig-m6');
 	});
 
+	it('keeps the signatures of the suspended run after a checkpoint round-trip and history refresh', () => {
+		const signedStep = (id: string, createdAt: Date): AgentDbMessage => ({
+			id,
+			createdAt,
+			role: 'assistant',
+			content: [
+				{
+					type: 'reasoning',
+					text: 'thinking',
+					providerMetadata: { anthropic: { signature: `sig-${id}` } },
+				},
+				{
+					type: 'tool-call',
+					toolCallId: `call-${id}`,
+					toolName: 'send_email',
+					input: {},
+					state: 'resolved',
+					output: 'approved',
+				},
+			],
+		});
+		const earlierRun = signedStep('m2', at(2));
+		const list = new AgentMessageList();
+		list.addHistory([dbMsgWithId('m1', 'observed question', at(1)), earlierRun]);
+		list.addInput([
+			{
+				id: 'm3',
+				createdAt: at(3),
+				role: 'user',
+				content: [{ type: 'text', text: 'send the report' }],
+			},
+		]);
+		list.addResponse([signedStep('m4', at(4))]);
+
+		// The run suspends for approval: the checkpoint is JSON, and the resumed run
+		// reloads history from the store, which already holds the suspended step.
+		const restored = AgentMessageList.deserialize(
+			JSON.parse(JSON.stringify(list.serialize())) as ReturnType<typeof list.serialize>,
+		);
+		restored.refreshHistory([
+			dbMsgWithId('m1', 'observed question', at(1)),
+			earlierRun,
+			signedStep('m4', at(4)),
+		]);
+		restored.maskObservedMessages({ lastObservedAt: at(1), lastObservedMessageId: 'm1' });
+		restored.addResponse([signedStep('m5', at(5))]);
+
+		const prompt = JSON.stringify(
+			restored.forLlm('base', undefined, undefined, true, 'anthropic').messages,
+		);
+		expect(prompt).not.toContain('sig-m2');
+		expect(prompt).toContain('sig-m4');
+		expect(prompt).toContain('sig-m5');
+	});
+
 	it('drops every signature when the masked window holds no user message', () => {
 		const list = new AgentMessageList();
 		list.addHistory([
