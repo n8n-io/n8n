@@ -6,6 +6,8 @@ import {
 	STALE_MS,
 	WAIT_MS,
 	findPublishedRun,
+	laggingPins,
+	withConflicts,
 	nodeMismatch,
 	planAlerts,
 	renderAlerts,
@@ -380,6 +382,131 @@ describe('planAlerts for the refresh PRs and the chains', () => {
 		assert.equal(
 			stopped.alerts[0],
 			'The chain stopped: `build-base-image.yml` published `fffffff` more than 48 hours ago (<https://github.com/n8n-io/n8n/actions/runs/4|run>), but `RUNTIME_IMAGE`, `DEBIAN_RUNTIME_IMAGE` still pin older images.',
+		);
+	});
+});
+
+describe('laggingPins', () => {
+	const pin = (name, char) =>
+		`variable "${name}" {\n  default = "dhi.io/node:26@${digest(char)}"\n}\n`;
+	const changes = [
+		{
+			source: 'DHI_REF',
+			pinned: `dhi.io/node:26@${digest('a')}`,
+			newest: `dhi.io/node:26@${digest('b')}`,
+		},
+		{
+			source: 'DEBIAN_DHI_REF',
+			pinned: `dhi.io/node:26@${digest('a')}`,
+			newest: `dhi.io/node:26@${digest('b')}`,
+		},
+	];
+
+	it('lists the pins of the PR that the branch does not have', () => {
+		const master = pin('DHI_REF', 'b') + pin('DEBIAN_DHI_REF', 'b');
+		const branch = pin('DHI_REF', 'b') + pin('DEBIAN_DHI_REF', 'a');
+		assert.deepEqual(laggingPins(changes, master, branch), ['DEBIAN_DHI_REF']);
+	});
+
+	it('skips a pin that master changed again, and a pin that the branch does not have', () => {
+		const master = pin('DHI_REF', 'c') + pin('DEBIAN_DHI_REF', 'b');
+		const branch = pin('DHI_REF', 'a');
+		assert.deepEqual(laggingPins(changes, master, branch), []);
+	});
+});
+
+describe('planAlerts for the backports', () => {
+	const pr = (mergedAt) => ({
+		number: 46540,
+		url: 'https://github.com/n8n-io/n8n/pull/46540',
+		mergedAt,
+	});
+	const copy = (extra) => ({
+		number: 46700,
+		url: 'https://github.com/n8n-io/n8n/pull/46700',
+		state: 'open',
+		draft: false,
+		failedChecks: [],
+		...extra,
+	});
+	const backport = (extra) => ({
+		pr: pr(ago(WAIT_MS)),
+		branch: 'release-candidate/3.5.x',
+		lagging: ['DHI_REF'],
+		copy: null,
+		...extra,
+	});
+
+	it('alerts at once on a backport PR with conflicts', () => {
+		const { alerts } = planAlerts(
+			[],
+			{},
+			{
+				now,
+				backports: [backport({ pr: pr(ago(DAY / 24)), copy: copy({ draft: true }) })],
+			},
+		);
+		assert.deepEqual(alerts, [
+			'<https://github.com/n8n-io/n8n/pull/46700|#46700>, the backport of <https://github.com/n8n-io/n8n/pull/46540|#46540> to `release-candidate/3.5.x`, has conflicts. Resolve them, then merge the PR.',
+		]);
+	});
+
+	it('waits 48 hours before it alerts on a branch without the pins', () => {
+		const early = planAlerts([], {}, { now, backports: [backport({ pr: pr(ago(DAY)) })] });
+		assert.deepEqual(early.alerts, []);
+		const late = planAlerts([], {}, { now, backports: [backport({})] });
+		assert.deepEqual(late.alerts, [
+			'`release-candidate/3.5.x` does not pin the images of <https://github.com/n8n-io/n8n/pull/46540|#46540> 48 hours after its merge: `DHI_REF`. No backport PR exists. Run "Util: Backport pull request changes" for the PR.',
+		]);
+	});
+
+	it('tells the state of the backport PR', () => {
+		const { alerts } = planAlerts(
+			[],
+			{},
+			{
+				now,
+				backports: [
+					backport({ copy: copy({ failedChecks: ['Required Checks'] }) }),
+					backport({ branch: 'release-candidate/3.6.x', copy: copy({ state: 'closed' }) }),
+				],
+			},
+		);
+		assert.match(
+			alerts[0],
+			/The backport PR <[^>]+\|#46700> has failed checks: Required Checks\.$/,
+		);
+		assert.match(alerts[1], /The backport PR <[^>]+\|#46700> is closed without a merge\.$/);
+	});
+
+	it('does not alert when the branch has the pins', () => {
+		const { alerts } = planAlerts(
+			[],
+			{},
+			{
+				now,
+				backports: [backport({ lagging: [], copy: copy({ state: 'merged' }) })],
+			},
+		);
+		assert.deepEqual(alerts, []);
+	});
+
+	it('repeats an alert after 7 days only', () => {
+		const first = planAlerts([], {}, { now, backports: [backport({})] });
+		const again = planAlerts([], first.state, { now: now + DAY, backports: [backport({})] });
+		assert.deepEqual(again.alerts, []);
+		const later = planAlerts([], first.state, { now: now + REPEAT_MS, backports: [backport({})] });
+		assert.equal(later.alerts.length, 1);
+	});
+});
+
+describe('withConflicts', () => {
+	it('adds the conflicts once', () => {
+		const entry = (number, copyNumber) => ({ pr: { number }, copy: { number: copyNumber } });
+		const result = withConflicts([entry(1, 10), entry(2, null)], [entry(1, 10), entry(3, 30)]);
+		assert.deepEqual(
+			result.map(({ copy }) => copy.number),
+			[10, null, 30],
 		);
 	});
 });

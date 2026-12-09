@@ -7,8 +7,10 @@
  * publisher check failed, a publish time stays missing, a version update is
  * necessary, a finding stays fixable for 7 days without a new digest, a
  * manual run skipped the 24-hour gate, a refresh PR has failed checks, the
- * daily or the review PR stays open for 48 hours, or a chain stops for 48
- * hours after master published its images. The state file of the last run keeps the
+ * daily or the review PR stays open for 48 hours, a chain stops for 48
+ * hours after master published its images, a backport PR of a refresh PR has
+ * conflicts, or the beta or stable branch does not pin the images of a refresh
+ * PR 48 hours after its merge. The state file of the last run keeps the
  * first time that a run saw each finding, and the last time of each alert. An
  * alert repeats every 7 days while its cause stays. A failed publisher check
  * alerts on each run.
@@ -24,7 +26,9 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
+import { listRemoteTagsWithCommits } from '../github-helpers.mjs';
 import { readNodeVersion } from '../resolve-node-version.mjs';
+import { BACKPORT_TRACKS, changedPins, readPins, releaseBranches } from './base-image-backport.mjs';
 import { readPin } from './base-image-candidates.mjs';
 import {
 	CHAIN,
@@ -95,16 +99,28 @@ export function nodeMismatch(hcl) {
 	return { version, lagging };
 }
 
+/** The pins that a refresh PR set and that master still has, but `branchHcl` does not. */
+export function laggingPins(prChanges, masterHcl, branchHcl) {
+	const master = readPins(masterHcl);
+	const branch = readPins(branchHcl);
+	return prChanges
+		.filter(({ source, newest }) => master.get(source) === newest && branch.has(source))
+		.filter(({ source, newest }) => branch.get(source) !== newest)
+		.map(({ source }) => source);
+}
+
 /**
  * The alerts of one run, and the state for the next run. `state` is the state
  * of the last run, or an empty object. `prs` are the open refresh PRs,
- * `chains` the newest publish of each chain workflow (see collectChains), and
- * `node` the Node pins that are not on NODE_VERSION (see nodeMismatch).
+ * `chains` the newest publish of each chain workflow (see collectChains),
+ * `node` the Node pins that are not on NODE_VERSION (see nodeMismatch), and
+ * `backports` the release branches of the merged refresh PRs (see
+ * collectBackports).
  */
 export function planAlerts(
 	results,
 	state,
-	{ now, manual = false, actor, prs = [], chains = [], node = null },
+	{ now, manual = false, actor, prs = [], chains = [], node = null, backports = [] },
 ) {
 	const iso = new Date(now).toISOString();
 	const lastAlert = state.lastAlert ?? {};
@@ -230,6 +246,37 @@ export function planAlerts(
 		);
 	}
 
+	// backport.yml auto-merges a copy without conflicts. A copy with conflicts
+	// is a draft that a person resolves and merges.
+	for (const { pr, branch, copy, lagging } of backports) {
+		const link = `<${pr.url}|#${pr.number}>`;
+		const copyLink = copy && `<${copy.url}|#${copy.number}>`;
+		if (copy?.state === 'open' && copy.draft) {
+			if (due(`backport-conflict ${copy.number}`)) {
+				alerts.push(
+					`${copyLink}, the backport of ${link} to \`${branch}\`, has conflicts. Resolve them, then merge the PR.`,
+				);
+			}
+			continue;
+		}
+		const open = now - Date.parse(pr.mergedAt);
+		if (lagging.length === 0 || open < WAIT_MS) continue;
+		if (!due(`backport-lag ${branch} ${pr.number}`)) continue;
+		let status = 'No backport PR exists. Run "Util: Backport pull request changes" for the PR.';
+		if (copy?.state === 'open' && copy.failedChecks.length > 0) {
+			status = `The backport PR ${copyLink} has failed checks: ${copy.failedChecks.join(', ')}.`;
+		} else if (copy?.state === 'open') {
+			status = `The backport PR ${copyLink} is open without a merge.`;
+		} else if (copy?.state === 'merged') {
+			status = `The backport PR ${copyLink} merged, but a later change on the branch replaced these pins.`;
+		} else if (copy) {
+			status = `The backport PR ${copyLink} is closed without a merge.`;
+		}
+		alerts.push(
+			`\`${branch}\` does not pin the images of ${link} ${Math.floor(open / (60 * 60 * 1000))} hours after its merge: ${lagging.map((name) => `\`${name}\``).join(', ')}. ${status}`,
+		);
+	}
+
 	// A Node update moves the pins in two steps (the Node PR, then its chain PR),
 	// so a mismatch is normal for some hours. After 48 hours a chain stopped, or a
 	// person changed only some pins: the Alpine and the Debian images can run
@@ -261,6 +308,20 @@ const REFRESH_BRANCHES = [
 	NODE_CHAIN.branch,
 ];
 
+/** The names of the failed checks of a commit. */
+async function failedChecksOf(sha) {
+	const { check_runs: runs } = await json(`commits/${sha}/check-runs?per_page=100`);
+	const { statuses } = await json(`commits/${sha}/status`);
+	return [
+		...new Set([
+			...runs.filter((run) => FAILED_CONCLUSIONS.has(run.conclusion)).map((run) => run.name),
+			...statuses
+				.filter((status) => status.state === 'failure' || status.state === 'error')
+				.map((status) => status.context),
+		]),
+	];
+}
+
 /** The open refresh PRs, with the names of their failed checks. */
 export async function collectPullRequests() {
 	const owner = process.env.GITHUB_REPOSITORY.split('/')[0];
@@ -270,24 +331,125 @@ export async function collectPullRequests() {
 		)
 	).flat();
 	return await Promise.all(
-		pulls.map(async (pr) => {
-			const { check_runs: runs } = await json(`commits/${pr.head.sha}/check-runs?per_page=100`);
-			const { statuses } = await json(`commits/${pr.head.sha}/status`);
-			const failedChecks = [
-				...runs.filter((run) => FAILED_CONCLUSIONS.has(run.conclusion)).map((run) => run.name),
-				...statuses
-					.filter((status) => status.state === 'failure' || status.state === 'error')
-					.map((status) => status.context),
-			];
-			return {
-				number: pr.number,
-				url: pr.html_url,
-				branch: pr.head.ref,
-				createdAt: pr.created_at,
-				failedChecks: [...new Set(failedChecks)],
-			};
-		}),
+		pulls.map(async (pr) => ({
+			number: pr.number,
+			url: pr.html_url,
+			branch: pr.head.ref,
+			createdAt: pr.created_at,
+			failedChecks: await failedChecksOf(pr.head.sha),
+		})),
 	);
+}
+
+/** The backports and the conflicts, without a backport PR twice. */
+export function withConflicts(backports, conflicts) {
+	const seen = new Set(backports.map(({ copy }) => copy?.number));
+	return [...backports, ...conflicts.filter(({ copy }) => !seen.has(copy.number))];
+}
+
+/** A refresh PR older than this has no alert for a branch without its pins. */
+export const BACKPORT_WINDOW_MS = 14 * DAY_MS;
+
+/** The branch of a backport PR that backport.yml opened. */
+const BACKPORT_BRANCH = /^backport-(\d+)-to-(.+)$/;
+
+/**
+ * The backport PRs with conflicts: drafts with the `automation:backport` label
+ * whose source is a refresh PR. They alert until a person resolves them, also
+ * after BACKPORT_WINDOW_MS.
+ */
+export async function collectConflicts() {
+	const issues = [];
+	for (let page = 1; ; page++) {
+		const batch = await json(
+			`issues?state=open&labels=automation%3Abackport&per_page=100&page=${page}`,
+		);
+		issues.push(...batch);
+		if (batch.length < 100) break;
+	}
+	const conflicts = [];
+	for (const issue of issues) {
+		if (!issue.pull_request) continue;
+		const copy = await json(`pulls/${issue.number}`);
+		const match = BACKPORT_BRANCH.exec(copy.head.ref);
+		if (!copy.draft || !match) continue;
+		const source = await json(`pulls/${match[1]}`);
+		if (!source.head.ref.startsWith(REFRESH_BRANCH)) continue;
+		conflicts.push({
+			pr: { number: source.number, url: source.html_url, mergedAt: source.merged_at },
+			branch: match[2],
+			lagging: [],
+			copy: {
+				number: copy.number,
+				url: copy.html_url,
+				state: 'open',
+				draft: true,
+				failedChecks: [],
+			},
+		});
+	}
+	return conflicts;
+}
+
+/**
+ * For each refresh PR that merged in the last 14 days with a backport label:
+ * the release branch of the label, the backport PR that backport.yml opened
+ * (branch `backport-<number>-to-<branch>`), and the pins of the PR that the
+ * branch does not have.
+ */
+export async function collectBackports(masterHcl, now) {
+	const owner = process.env.GITHUB_REPOSITORY.split('/')[0];
+	// Many PRs close each hour, so read the closed PRs of each refresh branch.
+	const merged = (
+		await Promise.all(
+			REFRESH_BRANCHES.map((branch) =>
+				json(`pulls?state=closed&head=${owner}:${branch}&per_page=30`),
+			),
+		)
+	)
+		.flat()
+		.filter(
+			(pr) =>
+				pr.merged_at &&
+				now - Date.parse(pr.merged_at) < BACKPORT_WINDOW_MS &&
+				pr.labels.some(({ name }) => Object.hasOwn(BACKPORT_TRACKS, name)),
+		);
+
+	const backports = [];
+	if (merged.length > 0) {
+		const tagToSha = listRemoteTagsWithCommits();
+		if (tagToSha.size === 0) throw new Error('git ls-remote --tags origin returned no tags');
+		const branches = releaseBranches(tagToSha);
+		const branchHcl = new Map();
+		for (const pr of merged) {
+			const { parents } = await json(`commits/${pr.merge_commit_sha}`);
+			const changes = changedPins(
+				await bakeFileAt(parents[0].sha),
+				await bakeFileAt(pr.merge_commit_sha),
+			);
+			for (const { name } of pr.labels) {
+				const branch = Object.hasOwn(BACKPORT_TRACKS, name) && branches[BACKPORT_TRACKS[name]];
+				if (!branch) continue;
+				if (!branchHcl.has(branch)) branchHcl.set(branch, await bakeFileAt(branch));
+				const [copy] = await json(
+					`pulls?state=all&head=${owner}:backport-${pr.number}-to-${branch}`,
+				);
+				backports.push({
+					pr: { number: pr.number, url: pr.html_url, mergedAt: pr.merged_at },
+					branch,
+					lagging: laggingPins(changes, masterHcl, branchHcl.get(branch)),
+					copy: copy && {
+						number: copy.number,
+						url: copy.html_url,
+						state: copy.merged_at ? 'merged' : copy.state,
+						draft: copy.draft,
+						failedChecks: copy.state === 'open' ? await failedChecksOf(copy.head.sha) : [],
+					},
+				});
+			}
+		}
+	}
+	return backports;
 }
 
 /**
@@ -382,6 +544,11 @@ async function main() {
 		prs: await collect('refresh PRs', collectPullRequests),
 		chains: await collect('chains', () => collectChains(hcl)),
 		node: await collect('Node pins', async () => nodeMismatch(hcl)),
+		backports: withConflicts(
+			await collect('backports', () => collectBackports(hcl, Date.now())),
+			// A separate lookup, so that its failure keeps the other backport alerts.
+			await collect('backport conflicts', collectConflicts),
+		),
 	});
 	alerts.push(...failures);
 	writeFileSync(values['state-out'], `${JSON.stringify(next, null, 2)}\n`);
