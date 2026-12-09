@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, nextTick, ref, type PropType } from 'vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
+import type { AgentTestRunCommitResult } from '@/features/agents/composables/useAgentApi';
 import type { ToolCall } from '@/features/ai/shared/agentsChat/types';
 
 import AgentHeldActionsTray from '../components/chatMode/AgentHeldActionsTray.vue';
@@ -385,9 +386,10 @@ describe('AgentHeldActionsTray', () => {
 		const tray = getByTestId('agent-held-actions-tray');
 		expect(tray).toHaveAttribute('data-state', 'on-hold');
 		expect(getByTestId('agent-held-actions-count')).toHaveTextContent('2 actions on hold');
+		// The note must not read as if every action ran.
 		await waitFor(() =>
 			expect(getByTestId('agent-held-actions-done-summary')).toHaveTextContent(
-				'Done in your real apps at 14:07.',
+				'1 of 3 actions done. 2 actions still on hold.',
 			),
 		);
 		const rows = getAllByTestId('agent-held-action-preview');
@@ -406,6 +408,37 @@ describe('AgentHeldActionsTray', () => {
 		expect(emitted('run-actions')).toEqual([
 			[[sampleActions[0], { ...sampleActions[0], actionId: 'call-3' }]],
 		]);
+	});
+
+	it.each<[string, AgentTestRunCommitResult[], string, string]>([
+		[
+			'one ran and one is on hold',
+			[{ actionId: 'call-1', toolName: 'slack__post_message', status: 'done' }],
+			'agent-held-actions-done-summary',
+			'1 of 2 actions done. 1 action still on hold.',
+		],
+		[
+			'one failed and one is on hold',
+			[{ actionId: 'call-1', toolName: 'slack__post_message', status: 'failed' }],
+			'agent-held-actions-done-summary',
+			'0 of 2 actions done and 1 failed. 1 action still on hold.',
+		],
+		[
+			'no result came back for these actions',
+			[],
+			'agent-held-actions-note',
+			'Nothing was sent or saved.',
+		],
+	])('describes the actions in the note when %s', async (_, results, noteTestId, note) => {
+		const { getByTestId } = renderTray({
+			props: {
+				actions: sampleActions,
+				committed: { committedAt: new Date(2026, 10, 20, 15, 30, 0).toISOString(), results },
+			},
+		});
+
+		await waitFor(() => expect(getByTestId(noteTestId)).toHaveTextContent(note));
+		expect(getByTestId(noteTestId)).not.toHaveTextContent('Done in your real apps');
 	});
 
 	it('shows no run button on the card when only one action is on hold', async () => {

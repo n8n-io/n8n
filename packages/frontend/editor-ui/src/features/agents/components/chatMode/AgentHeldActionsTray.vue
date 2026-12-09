@@ -172,6 +172,28 @@ const doneSummaryText = computed(() => {
 	return i18n.baseText(key, { interpolate: { time: committedTime.value } });
 });
 
+const hasRunActions = computed(() => heldActions.value.length < props.actions.length);
+
+/** After a partial run, the note counts what ran and what is still on hold. */
+const mixedSummaryText = computed(() => {
+	const done = committedSucceededCount.value;
+	const failed = (props.committed?.results.length ?? 0) - done;
+	const held = heldActions.value.length;
+	const key =
+		failed > 0
+			? 'agents.testRun.holdReplay.mixedSummaryFailed'
+			: 'agents.testRun.holdReplay.mixedSummary';
+	return i18n.baseText(key, {
+		adjustToNumber: held,
+		interpolate: { done, failed, held, total: props.actions.length },
+	});
+});
+
+const noteText = computed(() => {
+	if (!hasRunActions.value) return i18n.baseText('agents.testRun.holdReplay.nothingSent');
+	return heldActions.value.length > 0 ? mixedSummaryText.value : doneSummaryText.value;
+});
+
 function setActionPreviewOpen(actionId: string, open: boolean) {
 	expandedActionIds.value = { ...expandedActionIds.value, [actionId]: open };
 }
@@ -255,18 +277,13 @@ function onRunOneClick(action: AgentHeldAction) {
 
 			<N8nAnimatedCollapsibleContent>
 				<div :class="$style.body" data-testid="agent-held-actions-body">
-					<!-- After a partial run, the summary covers the actions that ran. The rest show a run button. -->
 					<p
 						:class="$style.note"
 						:data-testid="
-							props.committed ? 'agent-held-actions-done-summary' : 'agent-held-actions-note'
+							hasRunActions ? 'agent-held-actions-done-summary' : 'agent-held-actions-note'
 						"
 					>
-						{{
-							props.committed
-								? doneSummaryText
-								: i18n.baseText('agents.testRun.holdReplay.nothingSent')
-						}}
+						{{ noteText }}
 					</p>
 
 					<ul :class="$style.list">
