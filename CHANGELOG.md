@@ -1,3 +1,11 @@
+## [1.123.105](https://github.com/n8n-io/n8n/compare/n8n@1.123.104...n8n@1.123.105) (2026-12-09)
+
+
+### Bug Fixes
+
+* Bump mysql2, alasql, brace-expansion, domutils and markdown-it ([#46678](https://github.com/n8n-io/n8n/issues/46678)) ([2deff5b](https://github.com/n8n-io/n8n/commit/2deff5b919db6b84e6ca5db59fb56c0ac3f0901a))
+
+
 ## [1.123.104](https://github.com/n8n-io/n8n/compare/n8n@1.123.103...n8n@1.123.104) (2026-12-07)
 
 
