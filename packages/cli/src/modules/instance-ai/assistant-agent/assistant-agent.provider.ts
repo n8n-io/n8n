@@ -52,6 +52,7 @@ import type {
 	SystemAgentAfterThreadDeletion,
 	SystemAgentDelegatedRunUsageReport,
 	SystemAgentDelegatedSideCallUsageReport,
+	SystemAgentEndedBackgroundJob,
 	SystemAgentProvider,
 	SystemAgentStartTurn,
 	SystemAgentSubAgentModel,
@@ -126,6 +127,11 @@ import {
 import { AssistantThreadTabsService } from './assistant-thread-tabs.service';
 import { AssistantTurnTracer, type AssistantTurnTrace } from './assistant-turn-trace';
 import { ASSISTANT_BROWSER_AGENT, ASSISTANT_BROWSER_AGENT_ID } from './assistant-browser-agent';
+import {
+	cloudBrowserJobOutcome,
+	formatBackgroundJobResults,
+	isCloudBrowserJob,
+} from './assistant-background-job-results';
 import {
 	ASSISTANT_AGENT_ID,
 	ASSISTANT_AGENT_NAME,
@@ -264,6 +270,28 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		if (agentId !== ASSISTANT_BROWSER_AGENT_ID) return undefined;
 		if (!parentThreadId) throw new UnexpectedError('A browser job of the Assistant has no thread');
 		return { instanceAiThreadId: parentThreadId, instanceAiTaskId: threadId };
+	}
+
+	/** A browser job reports back in the browser task block. Any other job gets a plain report. */
+	formatBackgroundJobsMessage({
+		user,
+		thread,
+		jobs,
+	}: {
+		user: User;
+		thread: AgentExecutionThread;
+		jobs: SystemAgentEndedBackgroundJob[];
+	}): string {
+		for (const job of jobs.filter(isCloudBrowserJob)) {
+			this.telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BROWSER_TASK_ENDED, {
+				user_id: user.id,
+				thread_id: thread.id,
+				task_id: job.id,
+				outcome: cloudBrowserJobOutcome(job),
+				duration_ms: job.settledAt ? job.settledAt.getTime() - job.createdAt.getTime() : null,
+			});
+		}
+		return formatBackgroundJobResults(jobs);
 	}
 
 	/** A sub-agent runs on the main model of the thread's owner, as a turn does. */

@@ -17,6 +17,7 @@ import { mock } from 'vitest-mock-extended';
 import type {
 	SystemAgentDelegatedRunUsageReport,
 	SystemAgentDelegatedSideCallUsageReport,
+	SystemAgentEndedBackgroundJob,
 	SystemAgentResumeTurn,
 	SystemAgentSandboxFiles,
 	SystemAgentStartTurn,
@@ -352,6 +353,61 @@ describe('AssistantAgentProvider', () => {
 					threadId: 'child-thread-1',
 				}),
 			).toThrow(UnexpectedError);
+		});
+	});
+
+	describe('formatBackgroundJobsMessage', () => {
+		it('reports each ended browser job to telemetry, with its outcome and duration, and no other job', () => {
+			const { provider, telemetry } = setup();
+			const createdAt = new Date('2026-12-09T10:00:00Z');
+			const job = (overrides: Partial<SystemAgentEndedBackgroundJob>) =>
+				({
+					id: 'job-1',
+					title: 'Check prices',
+					status: 'completed',
+					subAgentId: 'assistant-browser',
+					result: 'succeeded: the price is 10 EUR',
+					error: null,
+					files: null,
+					skippedFiles: null,
+					createdAt,
+					settledAt: new Date('2026-12-09T10:01:30Z'),
+					...overrides,
+				}) as SystemAgentEndedBackgroundJob;
+
+			const message = provider.formatBackgroundJobsMessage({
+				user,
+				thread: thread as AgentExecutionThread,
+				jobs: [
+					job({}),
+					job({ id: 'job-2', status: 'cancelled', result: null, settledAt: null }),
+					job({ id: 'job-3', subAgentId: 'other-agent' }),
+				],
+			});
+
+			expect(message).toContain('<task taskId="job-1" outcome="succeeded">');
+			expect(telemetry.track.mock.calls).toEqual([
+				[
+					TELEMETRY_EVENT.INSTANCE_AI.BROWSER_TASK_ENDED,
+					{
+						user_id: 'user-1',
+						thread_id: 'thread-1',
+						task_id: 'job-1',
+						outcome: 'succeeded',
+						duration_ms: 90000,
+					},
+				],
+				[
+					TELEMETRY_EVENT.INSTANCE_AI.BROWSER_TASK_ENDED,
+					{
+						user_id: 'user-1',
+						thread_id: 'thread-1',
+						task_id: 'job-2',
+						outcome: 'cancelled',
+						duration_ms: null,
+					},
+				],
+			]);
 		});
 	});
 

@@ -584,7 +584,16 @@ export interface SystemAgentBackgroundJobRequest {
 /** A background job that ended: it completed, failed, timed out or was cancelled. */
 export type SystemAgentEndedBackgroundJob = Pick<
 	AgentBackgroundJob,
-	'id' | 'title' | 'status' | 'subAgentId' | 'result' | 'error' | 'files' | 'skippedFiles'
+	| 'id'
+	| 'title'
+	| 'status'
+	| 'subAgentId'
+	| 'result'
+	| 'error'
+	| 'files'
+	| 'skippedFiles'
+	| 'createdAt'
+	| 'settledAt'
 >;
 
 /** The model that the sub-agents of a system agent run on. */
