@@ -68,7 +68,10 @@ import type { ObservationResumeState } from '../../types/sdk/observation';
 import type { AgentRuntimeConfig } from '../../types/runtime/agent-runtime';
 import { promptSizeOf } from '../loop/prompt-size-usage';
 import { computeSideCallCost } from '../loop/side-call-cost';
-import { stripEncryptedReasoning } from '../model/encrypted-reasoning';
+import {
+	stripEncryptedReasoning,
+	type RejectedReasoningProvider,
+} from '../model/encrypted-reasoning';
 import type { AgentMessageList } from '../model/message-list';
 import { getPromptCacheRetentionMs } from '../model/prompt-cache';
 import { estimateObservationTokens, type TokenCounter } from '../model/model-token-counter';
@@ -458,7 +461,19 @@ export class MemoryOrchestrator {
 		if (!notes && reason !== 'over-limit') return withCompactedHistory(view);
 		await resume.moveTo(resumeAt, notes, modelId);
 		logger.debug('Observation resume point moved at turn start', { threadId, reason });
-		return withCompactedHistory(resumeView(all, resume.current));
+		const nextView = resumeView(all, resume.current);
+		const result = withCompactedHistory(nextView);
+		if (nextView.messages.length < view.messages.length || nextView.notes !== view.notes) {
+			// Earlier messages were trimmed or prepended notes changed, so Anthropic
+			// prefix-bound thinking signatures on surviving history are now stale.
+			const candidates = result.messages.map((message) => ({ ...message }));
+			const stripped = stripEncryptedReasoning(candidates, 'anthropic');
+			if (stripped.length > 0) {
+				result.messages = candidates;
+				await this.persistStrippedReasoningHistory(stripped, persistence, telemetry);
+			}
+		}
+		return result;
 	}
 
 	/** Run the Observer over the whole backlog and return the new cursor. */
@@ -680,8 +695,11 @@ export class MemoryOrchestrator {
 	async stripRejectedReasoning(
 		list: AgentMessageList,
 		options: (RunOptions & ExecutionOptions) | undefined,
+		provider: RejectedReasoningProvider = 'openai',
 	): Promise<void> {
-		const changedIds = new Set(stripEncryptedReasoning(list.messages()).map(({ id }) => id));
+		const changedIds = new Set(
+			stripEncryptedReasoning(list.messages(), provider).map(({ id }) => id),
+		);
 		const memory = this.config.memory;
 		const persistence = options?.persistence;
 		if (!memory || !persistence || changedIds.size === 0) return;
@@ -692,6 +710,7 @@ export class MemoryOrchestrator {
 			});
 			const history = stripEncryptedReasoning(
 				stored.filter(({ id }) => changedIds.has(id)).map((message) => ({ ...message })),
+				provider,
 			);
 			if (history.length === 0) return;
 			// Keep the execution links already on the stored messages.
@@ -705,6 +724,31 @@ export class MemoryOrchestrator {
 			);
 		} catch (error) {
 			logger.warn('Failed to persist history without rejected reasoning', {
+				error,
+				threadId: persistence.threadId,
+			});
+		}
+	}
+
+	private async persistStrippedReasoningHistory(
+		messages: AgentDbMessage[],
+		persistence: AgentPersistenceOptions,
+		telemetry: BuiltTelemetry | undefined,
+	): Promise<void> {
+		const memory = this.config.memory;
+		if (!memory) return;
+		try {
+			// Keep the execution links already on the stored messages.
+			await this.saveMessagesWithSpan(
+				memory,
+				persistence.threadId,
+				persistence.resourceId,
+				messages,
+				telemetry,
+				undefined,
+			);
+		} catch (error) {
+			logger.warn('Failed to persist history without stale thinking signatures', {
 				error,
 				threadId: persistence.threadId,
 			});

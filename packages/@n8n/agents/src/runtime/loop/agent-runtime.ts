@@ -67,10 +67,7 @@ import { createFilteredLogger } from '../logger';
 import { MemoryOrchestrator } from '../memory/memory-orchestrator';
 import { sanitizeOffloadedToolResultsForMemory } from '../memory/tool-result-memory';
 import { generateThreadTitle } from '../memory/title-generation';
-import {
-	isEncryptedReasoningRejected,
-	withoutEncryptedReasoning,
-} from '../model/encrypted-reasoning';
+import { rejectedReasoningProvider, withoutEncryptedReasoning } from '../model/encrypted-reasoning';
 import { AgentMessageList, type SerializedMessageList } from '../model/message-list';
 import { createModelTokenCounter } from '../model/model-token-counter';
 import { getEffectiveAnthropicCacheTtl } from '../model/prompt-cache';
@@ -1329,13 +1326,17 @@ export class AgentRuntime {
 			let turn: ModelTurnResult;
 			try {
 				turn = await sink.callModel(modelCallContext).catch(async (error: unknown) => {
-					if (!isEncryptedReasoningRejected(error)) throw error;
-					// The history holds reasoning from another org (for example after a
-					// change from Gateway credits to an own key). Retry once without it.
+					const provider = rejectedReasoningProvider(error);
+					if (!provider) throw error;
+					const retryMessages = withoutEncryptedReasoning(modelCallContext.messages, provider);
+					if (retryMessages === modelCallContext.messages) throw error;
+					// The history holds reasoning the provider rejected (for example OpenAI
+					// reasoning from another org, or an Anthropic signed thinking block whose
+					// preceding history changed). Retry once without it.
 					this.assertNotAborted(ctx.abortScope);
-					await this.memory.stripRejectedReasoning(ctx.list, ctx.options);
+					await this.memory.stripRejectedReasoning(ctx.list, ctx.options, provider);
 					this.updateState({ messageList: ctx.list.serialize() });
-					modelCallContext.messages = withoutEncryptedReasoning(modelCallContext.messages);
+					modelCallContext.messages = retryMessages;
 					return await sink.callModel(modelCallContext);
 				});
 			} catch (error) {
