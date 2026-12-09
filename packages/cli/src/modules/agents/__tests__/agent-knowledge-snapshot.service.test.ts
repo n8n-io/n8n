@@ -1,10 +1,8 @@
 import { mock } from 'vitest-mock-extended';
 
 import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/test-utils/knowledge-availability.service';
-import type {
-	KnowledgeFileRepository,
-	KnowledgeFileTotals,
-} from '@/modules/knowledge/repositories/knowledge-file.repository';
+import type { KnowledgeOwnFileSourceService } from '@/modules/knowledge/files/own-file-source.service';
+import type { KnowledgeFileTotals } from '@/modules/knowledge/repositories/knowledge-file.repository';
 
 import { AgentKnowledgeSnapshotService } from '../agent-knowledge-snapshot.service';
 import type { AgentRepository, PublishedAgentVectorStores } from '../repositories/agent.repository';
@@ -16,14 +14,14 @@ describe('AgentKnowledgeSnapshotService', () => {
 		{ isKnowledgeActive = true } = {},
 	) {
 		const agentRepository = mock<AgentRepository>();
-		const knowledgeFileRepository = mock<KnowledgeFileRepository>();
+		const knowledgeOwnFileSource = mock<KnowledgeOwnFileSourceService>();
 
 		for (const page of pages) {
 			agentRepository.findPublishedVectorStoreProvidersPage.mockResolvedValueOnce(page);
 		}
 
 		agentRepository.findPublishedVectorStoreProvidersPage.mockResolvedValue([]);
-		knowledgeFileRepository.getKnowledgeTotalsByAgentIds.mockImplementation(
+		knowledgeOwnFileSource.getTotalsByAgentIds.mockImplementation(
 			async (agentIds) =>
 				new Map(
 					agentIds
@@ -35,11 +33,11 @@ describe('AgentKnowledgeSnapshotService', () => {
 		return {
 			service: new AgentKnowledgeSnapshotService(
 				agentRepository,
-				knowledgeFileRepository,
+				knowledgeOwnFileSource,
 				makeKnowledgeAvailabilityService({ isKnowledgeActive }),
 			),
 			agentRepository,
-			knowledgeFileRepository,
+			knowledgeOwnFileSource,
 		};
 	}
 
@@ -72,7 +70,7 @@ describe('AgentKnowledgeSnapshotService', () => {
 	});
 
 	it('counts no files and does not read the file totals when the knowledge module is inactive', async () => {
-		const { service, knowledgeFileRepository } = makeService(
+		const { service, knowledgeOwnFileSource } = makeService(
 			[
 				[
 					{ agentId: 'files-only', vectorStoreProviders: [] },
@@ -96,7 +94,7 @@ describe('AgentKnowledgeSnapshotService', () => {
 			vector_store_count: 1,
 			vector_store_providers: { pinecone: 1 },
 		});
-		expect(knowledgeFileRepository.getKnowledgeTotalsByAgentIds).not.toHaveBeenCalled();
+		expect(knowledgeOwnFileSource.getTotalsByAgentIds).not.toHaveBeenCalled();
 	});
 
 	it('returns zero counts when no agent is published', async () => {

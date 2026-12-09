@@ -40,11 +40,13 @@ export function separateDatabaseContent(
 	};
 }
 
-/** A new knowledge file and its owner: an agent, or a collection, never both. */
-type KnowledgeFileOwnerReference = { fileId: string } & (
+/** The owner of a knowledge file: an agent, or a collection, never both. */
+export type KnowledgeFileOwner =
 	| { agentId: string; collectionId?: never }
-	| { collectionId: string; agentId?: never }
-);
+	| { collectionId: string; agentId?: never };
+
+/** A new knowledge file and its owner. */
+type KnowledgeFileOwnerReference = { fileId: string } & KnowledgeFileOwner;
 
 /**
  * Marks a key written by the former BinaryDataService layout. On `fs` those

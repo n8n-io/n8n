@@ -11,7 +11,9 @@ import { KnowledgeProjectDeletionService } from './collections/knowledge-project
 export function registerUserDeletionHandler() {
 	Container.get(OwnershipTransferHandlerRegistry).register({
 		resource: 'knowledge-collection-files',
-		// Moves the rows to the transferee project. Empty: the files do not move, `finalizeUserDeletion` deletes them.
+		// Moves the rows to the transferee project. Empty: the files do not move, `finalizeUserDeletion`
+		// deletes them. An agent delete passes its team project as the transferee of the service account,
+		// so a move would put the private collection of the agent there, right before the cascade removes it.
 		transferAll: async () => {},
 		// Deletes the rows of a project with no transferee. Empty: `finalizeUserDeletion` does it, except on an LDAP reset.
 		deleteAll: async () => {},

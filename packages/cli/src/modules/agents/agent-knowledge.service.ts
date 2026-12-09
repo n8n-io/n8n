@@ -1,6 +1,6 @@
 import type { AgentFileDto, AgentKnowledgeCollectionDto } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import type { User } from '@n8n/db';
+import { ProjectRepository, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 
@@ -8,6 +8,7 @@ import { KnowledgeCollectionCatalogService } from '@/modules/knowledge/collectio
 import { KnowledgeFileCleanupService } from '@/modules/knowledge/files/knowledge-file-cleanup.service';
 import {
 	KnowledgeFileService,
+	type KnowledgeOwnFileWrite,
 	type KnowledgeWriteRunner,
 	type KnowledgeFileUploadResult,
 	type KnowledgeTextFile,
@@ -22,11 +23,19 @@ import { AgentRepository } from './repositories/agent.repository';
 import { assertAgentNotArchived } from './utils/agent-draft.utils';
 import { getAgentOrThrow } from './utils/get-agent-or-throw';
 
+interface OwnFileWrite {
+	scope: KnowledgeConsumerScope;
+	write: KnowledgeOwnFileWrite;
+}
+
 /**
  * The agent-facing entry point for uploaded-file knowledge. It checks that the
  * knowledge module is active and that the agent belongs to the project, then
  * delegates to the knowledge module with an agent scope and the
- * project-deletion fence.
+ * project-deletion fence. The fence of an upload and of a single-file delete
+ * covers the team project of the agent and the personal project of its service
+ * account, the home of its private collection, so a service-account delete that
+ * set its marker refuses the write too.
  */
 @Service()
 export class AgentKnowledgeService {
@@ -38,6 +47,7 @@ export class AgentKnowledgeService {
 		private readonly projectDeletion: AgentProjectDeletionRepository,
 		private readonly knowledgeFileCleanupService: KnowledgeFileCleanupService,
 		private readonly collectionCatalogService: KnowledgeCollectionCatalogService,
+		private readonly projectRepository: ProjectRepository,
 		private readonly logger: Logger,
 	) {
 		this.logger = this.logger.scoped('agents');
@@ -48,16 +58,17 @@ export class AgentKnowledgeService {
 		projectId: string,
 		files: Express.Multer.File[],
 	): Promise<KnowledgeFileUploadResult[]> {
-		let scope: KnowledgeConsumerScope;
+		let ownFileWrite: OwnFileWrite;
 		try {
-			scope = await this.scopeFor(agentId, projectId, { forWrite: true });
+			ownFileWrite = await this.ownFileWriteFor(agentId, projectId);
 		} catch (error) {
 			// The knowledge module removes the temp files it receives; these never reach it.
 			await cleanupUploadedTempFiles(files);
 			throw error;
 		}
 
-		return await this.knowledgeFileService.uploadFiles(scope, files, this.writeFence(projectId));
+		const { scope, write } = ownFileWrite;
+		return await this.knowledgeFileService.uploadFiles(scope, files, write);
 	}
 
 	/** Attaches text documents without a multer request, through the checks of an upload. */
@@ -66,12 +77,8 @@ export class AgentKnowledgeService {
 		projectId: string,
 		files: KnowledgeTextFile[],
 	): Promise<KnowledgeFileUploadResult[]> {
-		const scope = await this.scopeFor(agentId, projectId, { forWrite: true });
-		return await this.knowledgeFileService.uploadTextFiles(
-			scope,
-			files,
-			this.writeFence(projectId),
-		);
+		const { scope, write } = await this.ownFileWriteFor(agentId, projectId);
+		return await this.knowledgeFileService.uploadTextFiles(scope, files, write);
 	}
 
 	async listFiles(agentId: string, projectId: string): Promise<AgentFileDto[]> {
@@ -86,9 +93,9 @@ export class AgentKnowledgeService {
 
 	/** Returns false when the agent has no file with this id, so nothing was deleted. */
 	async deleteFile(agentId: string, projectId: string, fileId: string): Promise<boolean> {
-		const scope = await this.scopeFor(agentId, projectId, { forWrite: true });
+		const { scope, write } = await this.ownFileWriteFor(agentId, projectId);
 
-		return await this.knowledgeFileService.deleteFile(scope, fileId, this.writeFence(projectId));
+		return await this.knowledgeFileService.deleteFile(scope, fileId, write.writeFence);
 	}
 
 	async listCollections(
@@ -146,9 +153,30 @@ export class AgentKnowledgeService {
 		await this.knowledgeRetrievalService.destroySandbox({ kind: 'agent', projectId, agentId });
 	}
 
-	/** Each write waits for, and blocks, the deletion of the project. */
-	private writeFence(projectId: string): KnowledgeWriteRunner {
-		return async (write) => await this.projectDeletion.withWritableProject(projectId, write);
+	/** Each write waits for, and blocks, the deletion of the projects. */
+	private writeFence(...projectIds: string[]): KnowledgeWriteRunner {
+		return async (write) => await this.projectDeletion.withWritableProjects(projectIds, write);
+	}
+
+	/**
+	 * The scope of a write to the own files of the agent, with the fence on both
+	 * of its projects and what the first upload needs to create its private collection.
+	 */
+	private async ownFileWriteFor(agentId: string, projectId: string): Promise<OwnFileWrite> {
+		this.knowledgeAvailabilityService.assertModuleActive();
+		const agent = await getAgentOrThrow(this.agentRepository, agentId, projectId);
+		assertAgentNotArchived(agent);
+		const personalProject = await this.projectRepository.getPersonalProjectForUserOrFail(
+			agent.identityId,
+		);
+
+		return {
+			scope: { kind: 'agent', projectId, agentId },
+			write: {
+				writeFence: this.writeFence(projectId, personalProject.id),
+				home: { personalProjectId: personalProject.id, agentName: agent.name },
+			},
+		};
 	}
 
 	/** The scope of a feature call: the module must be active and the agent must be in the project. */
