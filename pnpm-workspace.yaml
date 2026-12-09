@@ -444,7 +444,7 @@ overrides:
   # Astro 7 needs Zod 4. The scoped overrides keep the backend docs site working under the pin above.
   'astro>zod': catalog:zod-v4
   '@astrojs/sitemap>zod': catalog:zod-v4
-  js-yaml: 4.3.2
+  js-yaml: 4.3.3
   katex: 0.18.2
   body-parser: 2.4.0
   glob@10: 10.5.0
