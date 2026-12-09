@@ -2042,6 +2042,7 @@ describe('InstanceAiSettingsService', () => {
 				kind: 'aws-bedrock',
 				id: 'aws-bedrock/us.anthropic.claude-opus-4-8',
 				region: 'us-east-1',
+				baseURL: 'https://bedrock-runtime.us-east-1.amazonaws.com',
 				accessKeyId: 'AKIAENV',
 				secretAccessKey: 'env-secret',
 			});
@@ -2075,9 +2076,23 @@ describe('InstanceAiSettingsService', () => {
 					model: 'aws-bedrock/us.anthropic.claude-opus-4-8',
 					...variables,
 				});
+				persistedSettingsValue = JSON.stringify({ modelName: 'eu.anthropic.claude-sonnet-4-5' });
+				instanceCredentialBroker.resolveForUse.mockResolvedValue({
+					id: 'saved-model',
+					name: 'Saved model',
+					type: 'aws',
+					data: { region: 'eu-central-1', accessKeyId: 'AKIASAVED', secretAccessKey: 'saved' },
+				});
 
 				expect((await service.getAdminSettings()).modelEnvConfigured).toBe(false);
-				expect((await service.getAdminSettings()).modelEnvConfigured).toBe(false);
+				await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+					kind: 'aws-bedrock',
+					id: 'aws-bedrock/eu.anthropic.claude-sonnet-4-5',
+					region: 'eu-central-1',
+					baseURL: 'https://bedrock-runtime.eu-central-1.amazonaws.com',
+					accessKeyId: 'AKIASAVED',
+					secretAccessKey: 'saved',
+				});
 				expect(logger.warn).toHaveBeenCalledTimes(1);
 				expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining(warning));
 			},
@@ -2101,6 +2116,7 @@ describe('InstanceAiSettingsService', () => {
 				kind: 'aws-bedrock',
 				id: 'aws-bedrock/us.anthropic.claude-opus-4-8',
 				region: 'us-east-1',
+				baseURL: 'https://bedrock-runtime.us-east-1.amazonaws.com',
 				credentialProvider: expect.any(Function),
 			});
 			expect((await service.getAdminSettings()).modelEnvConfigured).toBe(true);
@@ -3066,6 +3082,7 @@ describe('InstanceAiSettingsService', () => {
 				kind: 'aws-bedrock',
 				id: 'aws-bedrock/us.anthropic.claude-sonnet-4-5',
 				region: 'us-east-1',
+				baseURL: 'https://bedrock-runtime.us-east-1.amazonaws.com',
 				credentialProvider: expect.any(Function),
 			});
 		});

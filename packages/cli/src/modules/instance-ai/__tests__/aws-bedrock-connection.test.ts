@@ -71,8 +71,16 @@ describe('readAwsBedrockEnvironment', () => {
 	])('signs in with %s', (_name, variables, auth) => {
 		expect(readAwsBedrockEnvironment({ ...environment, ...variables }, true)).toEqual({
 			region: 'us-east-1',
+			baseURL: 'https://bedrock-runtime.us-east-1.amazonaws.com',
 			auth,
 		});
+	});
+
+	it('uses the regional endpoint of the AWS partition without an endpoint override', () => {
+		expect(
+			readAwsBedrockEnvironment({ ...environment, ...keys, bedrockRegion: 'cn-north-1' }, false)
+				.baseURL,
+		).toBe('https://bedrock-runtime.cn-north-1.amazonaws.com.cn');
 	});
 
 	it('fills the region into the endpoint', () => {
@@ -121,7 +129,9 @@ describe('readAwsBedrockCredential', () => {
 			bedrockRuntimeEndpoint: 'https://old.example.com',
 		};
 
-		expect(readAwsBedrockCredential('aws', data).baseURL).toBeUndefined();
+		expect(readAwsBedrockCredential('aws', data).baseURL).toBe(
+			'https://bedrock-runtime.eu-central-1.amazonaws.com',
+		);
 		expect(readAwsBedrockCredential('aws', { ...data, customEndpoints: true }).baseURL).toBe(
 			'https://old.example.com',
 		);

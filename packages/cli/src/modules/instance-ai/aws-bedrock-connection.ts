@@ -14,6 +14,7 @@ import { LruCache } from '@n8n/utils/lru-cache';
 import { singleFlight } from '@n8n/utils/promise/single-flight';
 import {
 	assertSupportedAwsRegion,
+	getAwsDomain,
 	validateBedrockEndpointOverride,
 	type AWSRegion,
 } from 'n8n-nodes-base/aws-credentials';
@@ -34,7 +35,7 @@ type AwsAuth =
 /** How n8n signs in to Bedrock, after the checks of a credential or of the environment. */
 export interface AwsBedrockSignIn {
 	region: AWSRegion;
-	baseURL?: string;
+	baseURL: string;
 	auth: AwsAuth;
 }
 
@@ -46,9 +47,14 @@ const RENEW_BEFORE_EXPIRY_MS = 5 * Time.minutes.toMilliseconds;
 /** The identity of the host states no expiry, so n8n reads it again after this time. */
 const UNDATED_CREDENTIALS_TTL_MS = Time.minutes.toMilliseconds;
 
-/** A URL with a login would show up, password included, in transport errors. */
-function readBedrockEndpoint(endpoint: string | undefined, region: AWSRegion): string | undefined {
-	if (!endpoint?.trim()) return undefined;
+/**
+ * The endpoint override, or else the endpoint of the region. n8n sets the regional endpoint
+ * itself: the model client does not know the domain of each AWS partition, and it reads an
+ * endpoint from the environment of the host. A URL with a login would show up, password
+ * included, in transport errors.
+ */
+function readBedrockEndpoint(endpoint: string | undefined, region: AWSRegion): string {
+	if (!endpoint?.trim()) return `https://bedrock-runtime.${region}.${getAwsDomain(region)}`;
 	const baseURL = validateBedrockEndpointOverride(endpoint.trim(), region);
 	const { username, password } = new URL(baseURL);
 	if (username || password) {
@@ -179,9 +185,8 @@ export class AwsBedrockConnection {
 		baseURL,
 		auth,
 	}: AwsBedrockSignIn): Omit<AwsBedrockModelConfig, 'kind' | 'id'> {
-		const endpoint = baseURL ? { baseURL } : {};
-		if (auth.type === 'keys') return { region, ...endpoint, ...auth.credentials };
-		return { region, ...endpoint, credentialProvider: this.credentialProviderFor(region, auth) };
+		if (auth.type === 'keys') return { region, baseURL, ...auth.credentials };
+		return { region, baseURL, credentialProvider: this.credentialProviderFor(region, auth) };
 	}
 
 	private credentialProviderFor(
