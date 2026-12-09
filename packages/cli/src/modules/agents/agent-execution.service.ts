@@ -13,7 +13,8 @@ import type {
 import { Logger } from '@n8n/backend-common';
 import type { StorageLocation } from '@n8n/blob-storage';
 import { TransactionRunner, type OperationContext } from '@n8n/db';
-import { Service } from '@n8n/di';
+import { EventService } from '@n8n/backend-services';
+import { Container, Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import chunk from 'lodash/chunk';
 import groupBy from 'lodash/groupBy';
@@ -570,6 +571,10 @@ export class AgentExecutionService {
 			throw error;
 		} finally {
 			this.executionsNeedingTitleSync.delete(executionId);
+			// The run ended, unless it is suspended: a suspended run waits for the user and then continues.
+			if (params.hitlStatus !== 'suspended') {
+				Container.get(EventService).emit('agent-run-ended', { threadId: params.threadId });
+			}
 		}
 	}
 

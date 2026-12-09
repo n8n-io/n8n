@@ -42,6 +42,7 @@ These local tools stay eager when they are attached:
 - `send_feedback`
 - `import_files`
 - `find_file`, `search_text` and `read_file`
+- `browser_start_session`
 
 Planning and Continue must not depend on tool discovery. Their schemas stay
 in model context when the tools are attached. The existing feature flags and
@@ -183,6 +184,12 @@ See the [dedicated section](#mark_session_failed-session-outcomes).
 - Purpose: Sends a short report to the n8n team when the agent is not sure how to do something, a tool or n8n behaves wrong, or n8n cannot do what the user needs. The report goes out as the `Agent sent feedback` telemetry event. Secrets and personal data are removed first. The tool sends at most three reports in one run. It uses the same input schema as the n8n Assistant tool with the same name.
 - Attach condition: Top-level agent with trace collection on. `N8N_AGENTS_ALLOW_REPORTING_TRACES` must be `true`, and the owner must turn on **Collect agent traces** for the agent. The instance must also share diagnostics, because the report goes out as telemetry. The tool stays eager, because nothing makes the model search for it.
 - Source: [`tools/send-feedback.tool.ts`](./tools/send-feedback.tool.ts).
+
+## Cloud browser tools
+
+- Purpose: Give the agent a browser in the cloud. `browser_start_session` opens a session and loads a URL. The other tools drive that session: navigation (`browser_navigate`, `browser_back`, `browser_forward`, `browser_reload`), page interaction (`browser_click`, `browser_type`, `browser_press`, `browser_hover`, `browser_drag`, `browser_select`, `browser_scroll`, `browser_dialog`, `browser_wait`) and page inspection (`browser_snapshot`, `browser_content`, `browser_console`, `browser_network`). The output of each tool is untrusted. A session belongs to the thread of the run. A thread has one session at a time.
+- Attach condition: The agent is not an inline agent, and the cloud browser is available for the run. It is available when the run starts from a system agent whose `isCloudBrowserEnabled` hook returns `true` for the agent of the run, the AI gateway browser is on, and one process runs agent executions. It is not yet available for agents in a project. Only `browser_start_session` stays eager, because every other browser tool tells the model to start a session first.
+- Source: [`cloud-browser/cloud-browser-tools.ts`](./cloud-browser/cloud-browser-tools.ts). The toolkit tools come from `@n8n/mcp-browser`. A toolkit tool reaches the agent only when its name is in the list in that file.
 
 ## Plan tools
 

@@ -503,6 +503,11 @@ export interface SystemAgentProvider<TLease = unknown> {
 	 */
 	onUserStoppedTurn?(scope: SystemAgentUserStopScope): void | Promise<void>;
 	/**
+	 * Whether a run gets the cloud browser tools. `agentId` is this agent or
+	 * one of its sub-agents. Without this hook, no run gets them.
+	 */
+	isCloudBrowserEnabled?(agentId: string): boolean | Promise<boolean>;
+	/**
 	 * Returns the model that a sub-agent of this agent runs on.
 	 *
 	 * The config of such a sub-agent has no model. The runtime calls this hook

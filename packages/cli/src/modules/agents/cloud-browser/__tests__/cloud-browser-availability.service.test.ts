@@ -1,0 +1,72 @@
+import { mock } from 'vitest-mock-extended';
+
+import type { AiGatewayBrowserUseService } from '@/services/ai-gateway-browser-use.service';
+
+import type { AgentExecutionLiveness } from '../../agent-execution-liveness';
+import { SystemAgentRegistry } from '../../system-agents/system-agent-registry';
+import type { SystemAgentProvider } from '../../system-agents/system-agent.types';
+import { CloudBrowserAvailabilityService } from '../cloud-browser-availability.service';
+
+describe('CloudBrowserAvailabilityService', async () => {
+	function setup({ gatewayEnabled = true, singleProcess = true } = {}) {
+		const gateway = mock<AiGatewayBrowserUseService>();
+		gateway.isGatewayBrowserUseEnabled.mockReturnValue(gatewayEnabled);
+		const liveness = mock<AgentExecutionLiveness>();
+		liveness.isSingleProcess.mockReturnValue(singleProcess);
+		const systemAgents = new SystemAgentRegistry();
+		systemAgents.register(
+			mock<SystemAgentProvider>({
+				agentId: 'system-agent',
+				// A provider can ask a remote service, so the hook can answer later.
+				isCloudBrowserEnabled: async (agentId) => agentId === 'browser-agent',
+			}),
+		);
+		systemAgents.register(
+			mock<SystemAgentProvider>({
+				agentId: 'plain-system-agent',
+				isCloudBrowserEnabled: undefined,
+			}),
+		);
+		return new CloudBrowserAvailabilityService(gateway, liveness, systemAgents);
+	}
+
+	it('is available for an agent that its system agent turned the browser on for, on one process with the gateway browser on', async () => {
+		await expect(
+			setup().isAvailable({ rootAgentId: 'system-agent', agentId: 'browser-agent' }),
+		).resolves.toBe(true);
+	});
+
+	it('is not available for an agent that its system agent did not turn the browser on for', async () => {
+		await expect(
+			setup().isAvailable({ rootAgentId: 'system-agent', agentId: 'other-agent' }),
+		).resolves.toBe(false);
+	});
+
+	it('is not available for a system agent that has no cloud browser hook', async () => {
+		await expect(
+			setup().isAvailable({ rootAgentId: 'plain-system-agent', agentId: 'browser-agent' }),
+		).resolves.toBe(false);
+	});
+
+	it('is not available for a run of a project agent', async () => {
+		await expect(
+			setup().isAvailable({ rootAgentId: 'project-agent', agentId: 'browser-agent' }),
+		).resolves.toBe(false);
+	});
+
+	it('is not available when the gateway browser is off', async () => {
+		const service = setup({ gatewayEnabled: false });
+
+		await expect(
+			service.isAvailable({ rootAgentId: 'system-agent', agentId: 'browser-agent' }),
+		).resolves.toBe(false);
+	});
+
+	it('is not available when more than one process runs agent executions', async () => {
+		const service = setup({ singleProcess: false });
+
+		await expect(
+			service.isAvailable({ rootAgentId: 'system-agent', agentId: 'browser-agent' }),
+		).resolves.toBe(false);
+	});
+});

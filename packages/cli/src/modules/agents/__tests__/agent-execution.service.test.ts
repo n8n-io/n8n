@@ -34,6 +34,8 @@ import { MARK_SESSION_FAILED_TOOL_NAME } from '../tools/mark-session-failed.tool
 import { MAX_ITERATIONS_STOPPED_MESSAGE } from '../utils/fatal-session-outcome';
 import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
 import type { SystemAgentProvider } from '../system-agents/system-agent.types';
+import { EventService } from '@n8n/backend-services';
+import { Container } from '@n8n/di';
 
 const previewAccess = { accessScope: 'user' as const, ownerId: 'user-1' };
 
@@ -195,6 +197,41 @@ describe('AgentExecutionService', () => {
 		);
 		return await service.finalizeExecution(executionId, params);
 	}
+
+	it.each([
+		[undefined, [{ threadId: 'thread-1' }]],
+		['resumed' as const, [{ threadId: 'thread-1' }]],
+		// A suspended run can continue, so it has not ended.
+		['suspended' as const, []],
+	])('tells that the run of the thread ended, for HITL status %s', async (hitlStatus, events) => {
+		const ended: unknown[] = [];
+		const onEnded = (event: unknown) => ended.push(event);
+		Container.get(EventService).on('agent-run-ended', onEnded);
+		agentExecutionThreadRepository.findOrCreate.mockResolvedValue({
+			thread: makeThread(),
+			created: false,
+		});
+		agentExecutionRepository.create.mockImplementation((data) => data as AgentExecution);
+		agentExecutionRepository.saveInContext.mockResolvedValue({
+			id: 'execution-1',
+		} as AgentExecution);
+
+		try {
+			await recordExecution({
+				threadId: 'thread-1',
+				agentId: 'agent-1',
+				agentName: 'Agent',
+				projectId: 'project-1',
+				userMessage: 'Run',
+				record: makeMessageRecord(),
+				hitlStatus,
+			});
+		} finally {
+			Container.get(EventService).off('agent-run-ended', onEnded);
+		}
+
+		expect(ended).toEqual(events);
+	});
 
 	it('broadcasts public usage fields without changing saved totals', () => {
 		const context = {

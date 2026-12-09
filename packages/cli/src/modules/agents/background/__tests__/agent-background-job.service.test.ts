@@ -12,7 +12,7 @@ import { mock } from 'vitest-mock-extended';
 import type { AgentExecutionThreadRepository } from '@/modules/agents/repositories/agent-execution-thread.repository';
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
 import { ExecutionService } from '@/executions/execution.service';
-import type { Publisher } from '@n8n/backend-services';
+import { EventService, type Publisher } from '@n8n/backend-services';
 
 import type { N8NCheckpointStorage } from '../../integrations/n8n-checkpoint-storage';
 import type { AgentBackgroundJob } from '../../entities/agent-background-job.entity';
@@ -1200,6 +1200,24 @@ describe('result consumption updates', () => {
 });
 
 describe('cancel', () => {
+	it('tells that the run of a suspended sub-agent job ended when the job is cancelled', async () => {
+		const { service, jobRepository } = setup();
+		const ended: unknown[] = [];
+		const onEnded = (event: unknown) => ended.push(event);
+		Container.get(EventService).on('agent-run-ended', onEnded);
+		const job = makeJob({ id: 'suspended', status: 'suspended', childThreadId: 'child-thread-9' });
+		jobRepository.findByParentThread.mockResolvedValue([job]);
+		jobRepository.settleIfActive.mockResolvedValue(true);
+
+		try {
+			await service.cancelForSession('agent-1', 'thread-1');
+		} finally {
+			Container.get(EventService).off('agent-run-ended', onEnded);
+		}
+
+		expect(ended).toEqual([{ threadId: 'child-thread-9' }]);
+	});
+
 	it.each([false, true])('settles cancellable jobs (resource scoped: %s)', async (scoped) => {
 		const { service, jobRepository, checkpointStorage } = setup();
 		checkpointStorage.getStatus.mockResolvedValue({ status: 'not-found' });
