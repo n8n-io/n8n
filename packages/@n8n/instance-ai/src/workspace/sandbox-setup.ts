@@ -667,6 +667,7 @@ function buildCopyAssistantVolumeCommand(configFileNames: Iterable<string>): str
 	return [
 		`test -d '${ASSISTANT_VOLUME_MOUNT_PATH}/node_modules'`,
 		`test -d '${ASSISTANT_VOLUME_MOUNT_PATH}/${SANDBOX_KNOWLEDGE_BASE_DIR}'`,
+		`test -d '${ASSISTANT_VOLUME_MOUNT_PATH}/${WORKSPACE_SDK_BUNDLE_DIR}'`,
 		`mkdir -p ${layoutDirs}`,
 		// Drop source mode bits so copied files stay writable on future upgrades.
 		`cp -f --no-preserve=mode ${volumeConfigArgs} .`,
@@ -677,6 +678,8 @@ function buildCopyAssistantVolumeCommand(configFileNames: Iterable<string>): str
 		`mv -T '${knowledgeBaseTempDir}' '${SANDBOX_KNOWLEDGE_BASE_DIR}'`,
 		'rm -rf node_modules',
 		`ln -s '${ASSISTANT_VOLUME_MOUNT_PATH}/node_modules' node_modules`,
+		`rm -rf '${WORKSPACE_SDK_BUNDLE_DIR}'`,
+		`ln -s '${ASSISTANT_VOLUME_MOUNT_PATH}/${WORKSPACE_SDK_BUNDLE_DIR}' '${WORKSPACE_SDK_BUNDLE_DIR}'`,
 		WRITE_MARKER_COMMAND,
 	].join(' && ');
 }

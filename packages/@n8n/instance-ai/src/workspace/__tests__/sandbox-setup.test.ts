@@ -1076,6 +1076,7 @@ describe('setupSandboxWorkspace', () => {
 			[
 				"test -d '/mnt/assistant/node_modules'",
 				"test -d '/mnt/assistant/knowledge-base'",
+				"test -d '/mnt/assistant/.n8n-packages'",
 				'mkdir -p src chunks node-types',
 				"cp -f --no-preserve=mode '/mnt/assistant/package.json' '/mnt/assistant/tsconfig.json' '/mnt/assistant/build.mjs' '/mnt/assistant/workflow-diagnostics.mts' .",
 				"rm -rf '.knowledge-base.tmp'",
@@ -1084,6 +1085,8 @@ describe('setupSandboxWorkspace', () => {
 				"mv -T '.knowledge-base.tmp' 'knowledge-base'",
 				'rm -rf node_modules',
 				"ln -s '/mnt/assistant/node_modules' node_modules",
+				"rm -rf '.n8n-packages'",
+				"ln -s '/mnt/assistant/.n8n-packages' '.n8n-packages'",
 				'date -u +%Y-%m-%dT%H:%M:%SZ > .sandbox-initialized',
 			].join(' && '),
 		]);
