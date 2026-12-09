@@ -97,7 +97,7 @@ describe('ExecutionLimitsPublicController route metadata', () => {
 		},
 	);
 
-	it.each(['getProjectExecutionLimit', 'putProjectExecutionLimit', 'deleteProjectExecutionLimit'])(
+	it.each(['putProjectExecutionLimit', 'deleteProjectExecutionLimit'])(
 		'%s documents 400 for a personal project and 404 for an unknown project',
 		(handlerName) => {
 			const route = metadata.routes.get(handlerName);
@@ -106,6 +106,13 @@ describe('ExecutionLimitsPublicController route metadata', () => {
 			expect(route?.errorResponses?.some((response) => response.status === 404)).toBe(true);
 		},
 	);
+
+	it('getProjectExecutionLimit documents 404 only, as personal projects are readable', () => {
+		const route = metadata.routes.get('getProjectExecutionLimit');
+
+		expect(route?.errorResponses?.some((response) => response.status === 404)).toBe(true);
+		expect(route?.errorResponses?.some((response) => response.status === 400)).toBe(false);
+	});
 });
 
 describe('ExecutionLimitsPublicController with the module disabled', () => {
