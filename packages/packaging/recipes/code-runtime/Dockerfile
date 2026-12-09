@@ -1,5 +1,5 @@
 # Keep the version equal to NODE_VERSION in docker/docker-bake.hcl.
-FROM node:26.13.1-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9 AS node
+FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS node
 
 # The official Node.js binary needs libatomic.so.1
 FROM node AS self-contained-node
