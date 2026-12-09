@@ -618,6 +618,22 @@ describe('AppNavigation', () => {
 			expect(within(list).getByText('Sales workflows')).toBeInTheDocument();
 		});
 
+		it('keeps one project open at a time', async () => {
+			const result = setupProjects();
+			const list = await openProjects(result);
+			const [, marketing, sales] = within(list).getAllByTestId('app-nav-projects-toggle');
+
+			await fireEvent.click(marketing);
+			await fireEvent.click(sales);
+
+			expect(marketing).toHaveAttribute('aria-expanded', 'false');
+			expect(within(list).queryByText('Marketing workflows')).not.toBeInTheDocument();
+			expect(sales).toHaveAttribute('aria-expanded', 'true');
+
+			await fireEvent.click(sales);
+			expect(sales).toHaveAttribute('aria-expanded', 'false');
+		});
+
 		it('opens the project of the open page', async () => {
 			navProjects.value[2].isCurrent = true;
 			const result = setupProjects();
@@ -976,6 +992,17 @@ describe('AppNavigation', () => {
 
 			expect(overview).toHaveTextContent('Overview');
 			expect(getByTestId('app-nav-project')).toHaveTextContent('Marketing');
+		});
+
+		it('shows larger rail icons when the user turned them on', async () => {
+			const { getByTestId, uiStore } = setup({ collapsed: false });
+			const navigation = getByTestId('app-navigation');
+			expect(navigation).not.toHaveClass('railLargeIcons');
+
+			uiStore.railLargeIcons = true;
+			await nextTick();
+
+			expect(navigation).toHaveClass('railLargeIcons');
 		});
 
 		it('opens no floating panel on hover', async () => {

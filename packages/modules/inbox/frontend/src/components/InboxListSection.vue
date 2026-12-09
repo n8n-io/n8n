@@ -71,7 +71,12 @@ function sectionTitle(key: 'waiting' | 'authored') {
 			:aria-label="section.key === 'closed' ? i18n.baseText('inbox.tabs.closed') : undefined"
 		>
 			<template v-if="!collapsed">
-				<div v-for="item in section.items" :key="`${item.type}:${item.id}`" role="listitem">
+				<div
+					v-for="item in section.items"
+					:key="`${item.type}:${item.id}`"
+					:class="$style.row"
+					role="listitem"
+				>
 					<InboxListItem
 						:item="item"
 						:selected="selectedKey === `${item.type}:${item.id}`"
@@ -124,6 +129,19 @@ function sectionTitle(key: 'waiting' | 'authored') {
 	flex-direction: column;
 	gap: var(--spacing--2xs);
 	min-width: 0;
+}
+
+/* One line between the rows, in place of a box around each row. */
+.group {
+	gap: 0;
+}
+
+.row {
+	padding-block: var(--spacing--4xs);
+}
+
+.row + .row {
+	border-top: var(--border);
 }
 
 .sectionHeader {

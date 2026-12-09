@@ -8807,6 +8807,8 @@
 	"settings.personal.personalisation": "Personalization",
 	"settings.personal.railLabels": "Show navigation labels",
 	"settings.personal.railLabels.description": "Show the name of each item under its icon in the navigation bar on the left.",
+	"settings.personal.railLargeIcons": "Use larger navigation icons",
+	"settings.personal.railLargeIcons.description": "Show bigger icons in the navigation bar on the left.",
 	"settings.personal.theme": "Theme",
 	"settings.personal.theme.description": "How n8n looks in this browser.",
 	"settings.personal.theme.systemDefault": "System default",

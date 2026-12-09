@@ -32,14 +32,11 @@ const emit = defineEmits<{
 const i18n = useI18n();
 const { startDrag, endDrag } = useProjectPinDrag();
 
-// The open projects stay open across reloads, like the folders of a file tree.
-const expandedIds = useLocalStorage<string[]>('appNavigation.expandedProjects', []);
-const expanded = computed(() => new Set(expandedIds.value));
+// One project is open at a time, so the list stays short. It stays open across reloads.
+const expandedId = useLocalStorage<string>('appNavigation.expandedProject', '');
 
 function toggle(projectId: string) {
-	expandedIds.value = expanded.value.has(projectId)
-		? expandedIds.value.filter((id) => id !== projectId)
-		: [...expandedIds.value, projectId];
+	expandedId.value = expandedId.value === projectId ? '' : projectId;
 }
 
 // The project of the open page opens, so its current page shows.
@@ -47,9 +44,7 @@ const currentProjectId = computed(() => props.projects.find((project) => project
 watch(
 	currentProjectId,
 	(projectId) => {
-		if (projectId && !expanded.value.has(projectId)) {
-			expandedIds.value = [...expandedIds.value, projectId];
-		}
+		if (projectId) expandedId.value = projectId;
 	},
 	{ immediate: true },
 );
@@ -107,7 +102,7 @@ function onDragStart(event: DragEvent, project: AppNavProject) {
 					<button
 						type="button"
 						:class="$style.projectToggle"
-						:aria-expanded="expanded.has(project.id)"
+						:aria-expanded="expandedId === project.id"
 						data-test-id="app-nav-projects-toggle"
 						@click="toggle(project.id)"
 					>
@@ -122,7 +117,7 @@ function onDragStart(event: DragEvent, project: AppNavProject) {
 						<N8nIcon
 							icon="chevron-right"
 							size="small"
-							:class="[$style.chevron, { [$style.chevronOpen]: expanded.has(project.id) }]"
+							:class="[$style.chevron, { [$style.chevronOpen]: expandedId === project.id }]"
 						/>
 					</button>
 					<N8nTooltip
@@ -151,7 +146,7 @@ function onDragStart(event: DragEvent, project: AppNavProject) {
 						/>
 					</N8nTooltip>
 				</div>
-				<div v-if="expanded.has(project.id)" :class="$style.pages">
+				<div v-if="expandedId === project.id" :class="$style.pages">
 					<div
 						v-for="link in project.links"
 						:key="link.id"

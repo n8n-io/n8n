@@ -53,6 +53,12 @@ describe('InstanceAiViewHeader', function () {
 		expect(button).not.toHaveAttribute('data-icon-only', 'true');
 	});
 
+	it('hides Chat history when the page has no thread yet', function () {
+		const { queryByRole } = renderHeader({ props: { showHistory: false } });
+
+		expect(queryByRole('button', { name: 'Chat history' })).not.toBeInTheDocument();
+	});
+
 	it('shows the instance balance and the thread total that it gets', function () {
 		mockedStore(useAssistantCreditsStore).creditsRemaining = 40;
 

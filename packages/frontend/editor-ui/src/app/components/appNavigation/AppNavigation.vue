@@ -132,6 +132,7 @@ const SETTINGS_PANEL_ID = 'settings';
 
 const isExpanded = computed(() => !(uiStore.sidebarMenuCollapsed ?? false));
 const railLabelsShown = computed(() => uiStore.railLabelsShown);
+const railLargeIcons = computed(() => uiStore.railLargeIcons);
 
 // Pinning a floating panel keeps showing that item until the next navigation. A navigation
 // does not close the floating panel: it stays until the pointer leaves for the page, so a
@@ -526,7 +527,11 @@ onBeforeUnmount(() => {
 		:data-docked="isDocked"
 		:class="[
 			$style.navigation,
-			{ [$style.expanded]: isExpanded, [$style.railLabeled]: railLabelsShown },
+			{
+				[$style.expanded]: isExpanded,
+				[$style.railLabeled]: railLabelsShown,
+				[$style.railLargeIcons]: railLargeIcons,
+			},
 		]"
 		data-test-id="app-navigation"
 		@focusout="onFocusOut"
@@ -933,6 +938,21 @@ $panel-width: 240px;
 
 	.dropSlotOver .railIcon {
 		border-color: var(--border-color--strong);
+	}
+}
+
+// The icons size themselves from the font, so a larger font gives 20px icons. The box that
+// shows the hover and selected state grows with them: the item without names, the icon box
+// with names.
+.railLargeIcons {
+	.railIcon {
+		font-size: var(--font-size--xl);
+	}
+
+	&:not(.railLabeled) .railItem,
+	&.railLabeled .railIcon {
+		width: var(--height--xl);
+		height: var(--height--xl);
 	}
 }
 
