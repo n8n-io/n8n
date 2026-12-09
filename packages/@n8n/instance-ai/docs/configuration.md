@@ -192,8 +192,11 @@ The model name is the deployment name. n8n does not look up the model of a deplo
 It reads a name that starts with `claude-`, for example `claude-opus-5-5`, as the Claude
 model ID: the deployment runs on the Anthropic API with thinking. A Claude deployment
 with any other name needs the `anthropic/` prefix, for example `anthropic/opus-prod`,
-and runs without thinking. Other deployments use the Responses API, unless the API
-format is `chat`. A complete Foundry sign-in from the
+and runs without thinking. Any other deployment uses Chat Completions, which every
+Foundry model has. A name that starts like an OpenAI model (`gpt-`, `o1`, `o3`, `o4`,
+`codex`, but not `gpt-oss`) uses the Responses API. The API format setting, or
+`N8N_INSTANCE_AI_MODEL_API_FORMAT`, replaces this choice for the main model. A
+complete Foundry sign-in from the
 environment wins over it. For all three providers, the Settings check and every model
 request of a run (main, utility and judge model) use the same connection. None of them
 has a default utility model, so the main model does that work unless

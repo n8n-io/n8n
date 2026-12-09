@@ -185,11 +185,11 @@ const signInItems = computed(() =>
 );
 const modelNameLocked = computed(() => store.settings?.envManaged?.model?.model === true);
 const modelApiFormatLocked = computed(() => store.settings?.envManaged?.model?.apiFormat === true);
-// Only an OpenAI-compatible endpoint with its own URL has a choice of API format.
+// Only an option whose endpoint can serve both APIs has a choice of API format.
 // A model with built-in defaults always uses Chat Completions, so it has none.
 const showModelApiFormat = computed(
 	() =>
-		modelProvider.value === 'custom' &&
+		modelConfig.value.apiFormatHint !== undefined &&
 		!modelConnectionLocked.value &&
 		!selectedExistingCredentialId.value &&
 		!hasCustomModelDefaults(modelName.value),
@@ -1152,7 +1152,7 @@ const stepLede = computed(() => {
 							color="text-light"
 							:class="$style.fieldHint"
 						>
-							{{ i18n.baseText('instanceAi.onboarding.model.apiFormat.hint') }}
+							{{ modelConfig.apiFormatHint ? i18n.baseText(modelConfig.apiFormatHint) : '' }}
 						</N8nText>
 					</div>
 

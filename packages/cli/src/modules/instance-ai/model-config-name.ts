@@ -1,22 +1,41 @@
 import { AZURE_FOUNDRY_ANTHROPIC_PREFIX, splitModelId } from '@n8n/ai-utilities/agent-config';
+import type { InstanceAiModelApiFormat } from '@n8n/api-types';
 import type { AzureOpenAiModelConfig, ModelConfig } from '@n8n/instance-ai';
 
+/** The start of an OpenAI model name. The open-weight `gpt-oss` models have no Responses API. */
+const OPENAI_MODEL_NAME = /^(?:gpt-(?!oss)|o\d|codex)/;
+
 /**
- * The id of a Foundry deployment. A name that starts with `claude-` is read as a Claude model
- * id: the deployment runs on the Anthropic API, and it gets the catalog id of that model, so
- * the runtime knows its limits and turns thinking on. Any other Claude deployment needs the
- * `anthropic/` prefix, and runs without thinking.
+ * How n8n calls a Foundry deployment. n8n does not look up the model of a deployment, so the
+ * name decides.
+ *
+ * A name that starts with `claude-` is read as a Claude model id: the deployment runs on the
+ * Anthropic API, and it gets the catalog id of that model, so the runtime knows its limits and
+ * turns thinking on. Any other Claude deployment needs the `anthropic/` prefix, and runs
+ * without thinking.
+ *
+ * Every Foundry model has Chat Completions, so it is the default. A name that starts like an
+ * OpenAI model runs on the Responses API, because the Assistant runs OpenAI models there.
+ * `apiFormat` replaces this choice.
  */
-export function azureFoundryModelId(
+export function azureFoundryDeployment(
 	deployment: string,
-): Pick<AzureOpenAiModelConfig, 'id' | 'catalogModelId'> {
+	apiFormat?: InstanceAiModelApiFormat,
+): Pick<AzureOpenAiModelConfig, 'id' | 'catalogModelId' | 'apiStyle'> {
 	const name = deployment.startsWith(AZURE_FOUNDRY_ANTHROPIC_PREFIX)
 		? deployment.slice(AZURE_FOUNDRY_ANTHROPIC_PREFIX.length)
 		: deployment;
-	if (!name.startsWith('claude-')) return { id: `azure-openai/${deployment}` };
+	if (name.startsWith('claude-')) {
+		return {
+			id: `azure-openai/${AZURE_FOUNDRY_ANTHROPIC_PREFIX}${name}`,
+			catalogModelId: `azure-openai/${name}`,
+		};
+	}
+	const usesResponses =
+		apiFormat === 'responses' || (apiFormat !== 'chat' && OPENAI_MODEL_NAME.test(deployment));
 	return {
-		id: `azure-openai/${AZURE_FOUNDRY_ANTHROPIC_PREFIX}${name}`,
-		catalogModelId: `azure-openai/${name}`,
+		id: `azure-openai/${deployment}`,
+		...(usesResponses ? { apiStyle: 'responses' } : {}),
 	};
 }
 
@@ -48,8 +67,9 @@ export function withModelName(
 		case 'aws-bedrock':
 			return { ...config, id: `aws-bedrock/${nameFor('aws-bedrock')}` };
 		case 'azure-openai': {
-			const { catalogModelId: _servedModel, ...connection } = config;
-			return { ...connection, ...azureFoundryModelId(nameFor('azure-openai')) };
+			// A pinned API format is for the main model. Another deployment follows its own name.
+			const { catalogModelId: _servedModel, apiStyle: _apiStyle, ...connection } = config;
+			return { ...connection, ...azureFoundryDeployment(nameFor('azure-openai')) };
 		}
 		case 'endpoint': {
 			const provider = splitModelId(config.id).provider || 'custom';

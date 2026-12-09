@@ -2176,7 +2176,6 @@ describe('InstanceAiSettingsService', () => {
 						catalogModelId: 'azure-openai/claude-opus-5-5',
 						endpointType: 'foundry',
 						baseURL: foundryEndpoint,
-						apiStyle: 'responses',
 						...signIn,
 					});
 					expect(instanceCredentialBroker.resolveForUse).not.toHaveBeenCalled();
@@ -2204,7 +2203,6 @@ describe('InstanceAiSettingsService', () => {
 					endpointType: 'foundry',
 					baseURL: 'https://saved.services.ai.azure.com/openai/v1',
 					apiKey: 'saved-key',
-					apiStyle: 'responses',
 				};
 				await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual(saved);
 				await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual(saved);
@@ -3297,13 +3295,17 @@ describe('InstanceAiSettingsService', () => {
 					expected: {
 						id: 'azure-openai/anthropic/claude-opus-5-5',
 						catalogModelId: 'azure-openai/claude-opus-5-5',
-						apiStyle: 'responses',
 					},
 				},
 				{
-					deployment: 'anthropic/opus-prod',
+					deployment: 'glm-5',
 					apiFormat: undefined,
-					expected: { id: 'azure-openai/anthropic/opus-prod', apiStyle: 'responses' },
+					expected: { id: 'azure-openai/glm-5' },
+				},
+				{
+					deployment: 'glm-5',
+					apiFormat: 'responses' as const,
+					expected: { id: 'azure-openai/glm-5', apiStyle: 'responses' },
 				},
 				{
 					deployment: 'gpt-6-luna',

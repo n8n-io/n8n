@@ -763,6 +763,9 @@ describe('InstanceAiOnboardingWizard', () => {
 		expect(screen.queryByTestId('parameter-input-endpointType')).toBeNull();
 		expect(screen.queryByTestId('parameter-input-resourceName')).toBeNull();
 		expect(screen.getByText('instanceAi.onboarding.model.foundryModelHint')).toBeVisible();
+		// A Foundry endpoint serves both APIs, so the admin can select one
+		expect(screen.getByTestId('assistant-model-api-format')).toHaveRole('combobox');
+		expect(screen.getByText('instanceAi.onboarding.model.apiFormat.foundryHint')).toBeVisible();
 		await type('parameter-input-foundryEndpoint', foundryEndpoint);
 		await type('parameter-input-apiKey', 'az-key');
 
@@ -826,7 +829,7 @@ describe('InstanceAiOnboardingWizard', () => {
 			return stores;
 		};
 
-		it('shows the control only for a custom endpoint, and masks an environment value', async () => {
+		it('shows the control for a custom endpoint and not for an API key option, and masks an environment value', async () => {
 			const otherProvider = renderWizard({ pinia: setupStore().pinia });
 			await screen.findByTestId('assistant-model-api-key');
 			expect(screen.queryByTestId('assistant-model-api-format')).toBeNull();

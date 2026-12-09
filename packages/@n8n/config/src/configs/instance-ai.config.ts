@@ -68,6 +68,7 @@ export class InstanceAiConfig {
 	 * API format that the n8n Assistant uses for an OpenAI-format model on a custom base URL, such as a model gateway.
 	 * One of `auto`, which uses the format from Settings > Assistant and by default tries the Responses API before Chat Completions, `responses`, which uses the Responses API with no fallback, or `chat`, which uses Chat Completions.
 	 * Models that n8n always sends to Chat Completions, such as a model name with no provider prefix, stay there with every value.
+	 * For an `azure-openai/*` model on Microsoft Foundry, `auto` uses the Responses API when the deployment name starts like an OpenAI model name, such as `gpt-` or `o4`, and Chat Completions for any other name. Claude deployments ignore this variable.
 	 */
 	@Env('N8N_INSTANCE_AI_MODEL_API_FORMAT', modelApiFormatSchema)
 	modelApiFormat: z.infer<typeof modelApiFormatSchema> = 'auto';

@@ -6,7 +6,7 @@ import type { AzureOpenAiModelConfig } from '@n8n/instance-ai';
 
 import { entraSsrfBridge } from '@/modules/agents/json-config/model-config';
 
-import { azureFoundryModelId } from './model-config-name';
+import { azureFoundryDeployment } from './model-config-name';
 import { readSavedCredentialData } from './saved-credential-data';
 
 /** How n8n signs in to a Foundry endpoint, after the checks of a credential or of the environment. */
@@ -76,10 +76,7 @@ export function readAzureFoundryEnvironment(env: InstanceAiConfig): AzureFoundry
 	return readSignIn(ENTRA_CREDENTIAL_TYPE, { ...endpoint, ...entra });
 }
 
-/**
- * The model config of a deployment. A deployment that is not Claude runs on the Responses API,
- * because the Assistant runs OpenAI models there, unless the admin pinned Chat Completions.
- */
+/** The model config of a deployment. `apiFormat` is the API format that the admin pinned, if any. */
 export function azureFoundryModelConfig(
 	signIn: AzureFoundrySignIn,
 	deployment: string,
@@ -89,7 +86,6 @@ export function azureFoundryModelConfig(
 		kind: 'azure-openai',
 		...signIn,
 		...entraSsrfBridge(signIn),
-		...azureFoundryModelId(deployment),
-		...(apiFormat === 'chat' ? {} : { apiStyle: 'responses' }),
+		...azureFoundryDeployment(deployment, apiFormat),
 	};
 }

@@ -1,6 +1,6 @@
 import type { ModelConfig } from '@n8n/instance-ai';
 
-import { azureFoundryModelId, modelNameForProvider, withModelName } from '../model-config-name';
+import { azureFoundryDeployment, modelNameForProvider, withModelName } from '../model-config-name';
 
 describe('withModelName', () => {
 	it.each<[ModelConfig, string, ModelConfig]>([
@@ -74,13 +74,12 @@ describe('withModelName', () => {
 		});
 	});
 
-	it('keeps the sign-in of a Foundry config and reads the served Claude model from the new name', () => {
+	it('keeps the sign-in of a Foundry config and reads the model and its API from the new name', () => {
 		const connection = {
 			kind: 'azure-openai',
 			endpointType: 'foundry',
 			baseURL: 'https://acme.services.ai.azure.com/openai/v1',
 			apiKey: 'az-key',
-			apiStyle: 'responses',
 		} as const;
 		const config: ModelConfig = {
 			...connection,
@@ -97,22 +96,43 @@ describe('withModelName', () => {
 		});
 		expect(
 			withModelName(config, 'azure-openai/gpt-6-luna', { dropMainProviderPrefix: true }),
-		).toEqual({ ...connection, id: 'azure-openai/gpt-6-luna' });
+		).toEqual({ ...connection, id: 'azure-openai/gpt-6-luna', apiStyle: 'responses' });
+		// The API of the old deployment does not stay
+		expect(
+			withModelName(
+				{ ...connection, id: 'azure-openai/gpt-6-luna', apiStyle: 'responses' },
+				'glm-5',
+			),
+		).toEqual({ ...connection, id: 'azure-openai/glm-5' });
 	});
 
-	it.each([
-		['claude-opus-5-5', 'azure-openai/anthropic/claude-opus-5-5', 'azure-openai/claude-opus-5-5'],
-		[
-			'anthropic/claude-opus-5-5',
-			'azure-openai/anthropic/claude-opus-5-5',
-			'azure-openai/claude-opus-5-5',
-		],
-		['anthropic/opus-prod', 'azure-openai/anthropic/opus-prod', undefined],
-		['gpt-6-luna', 'azure-openai/gpt-6-luna', undefined],
-	])('reads the Foundry deployment %s as %s', (deployment, id, catalogModelId) => {
-		expect(azureFoundryModelId(deployment)).toEqual({
-			id,
-			...(catalogModelId ? { catalogModelId } : {}),
+	describe('azureFoundryDeployment', () => {
+		const claude = {
+			id: 'azure-openai/anthropic/claude-opus-5-5',
+			catalogModelId: 'azure-openai/claude-opus-5-5',
+		};
+		const responses = { apiStyle: 'responses' };
+
+		it.each([
+			// A Claude model id runs on the Anthropic API, with or without the prefix
+			['claude-opus-5-5', undefined, claude],
+			['anthropic/claude-opus-5-5', undefined, claude],
+			['claude-opus-5-5', 'responses', claude],
+			['anthropic/opus-prod', undefined, { id: 'azure-openai/anthropic/opus-prod' }],
+			// An OpenAI model name runs on the Responses API
+			['gpt-6-luna', undefined, { id: 'azure-openai/gpt-6-luna', ...responses }],
+			['gpt-6-luna', 'auto', { id: 'azure-openai/gpt-6-luna', ...responses }],
+			['o4-mini', undefined, { id: 'azure-openai/o4-mini', ...responses }],
+			['codex-mini', undefined, { id: 'azure-openai/codex-mini', ...responses }],
+			// Any other name runs on Chat Completions
+			['glm-5', undefined, { id: 'azure-openai/glm-5' }],
+			['gpt-oss-120b', undefined, { id: 'azure-openai/gpt-oss-120b' }],
+			['prod-gpt', undefined, { id: 'azure-openai/prod-gpt' }],
+			// A pinned API format wins over the name
+			['prod-gpt', 'responses', { id: 'azure-openai/prod-gpt', ...responses }],
+			['gpt-6-luna', 'chat', { id: 'azure-openai/gpt-6-luna' }],
+		] as const)('reads %s with the API format %s', (deployment, apiFormat, expected) => {
+			expect(azureFoundryDeployment(deployment, apiFormat)).toEqual(expected);
 		});
 	});
 

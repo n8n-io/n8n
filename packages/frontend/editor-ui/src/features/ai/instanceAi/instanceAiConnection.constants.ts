@@ -122,6 +122,8 @@ export const INSTANCE_AI_MODEL_PROVIDERS: ReadonlyArray<{
 	/** The placeholder of the model field, for an option without a model list */
 	modelPlaceholder?: string;
 	modelHint?: BaseTextKey;
+	/** Says what the automatic API format does. An option with it lets the admin select the API format. */
+	apiFormatHint?: BaseTextKey;
 }> = [
 	{
 		id: 'anthropic',
@@ -166,12 +168,14 @@ export const INSTANCE_AI_MODEL_PROVIDERS: ReadonlyArray<{
 		// The name of a deployment
 		modelPlaceholder: 'claude-opus-5-5',
 		modelHint: 'instanceAi.onboarding.model.foundryModelHint',
+		apiFormatHint: 'instanceAi.onboarding.model.apiFormat.foundryHint',
 	},
 	{
 		id: 'custom',
 		credentialTypes: [CUSTOM_MODEL_ENDPOINT_CREDENTIAL_TYPE],
 		label: null,
 		modelPlaceholder: 'qwen3-coder',
+		apiFormatHint: 'instanceAi.onboarding.model.apiFormat.hint',
 	},
 ];
 
