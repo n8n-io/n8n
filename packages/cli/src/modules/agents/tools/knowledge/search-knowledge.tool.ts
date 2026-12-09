@@ -54,13 +54,8 @@ const SEARCH_TEXT_COLLECTIONS_HINT =
 const READ_FILE_COLLECTIONS_HINT =
 	'A file of a knowledge collection has the file value `<collection>/<name>`.';
 
-// Chat renderers turn file names and relative paths into links that open nothing.
-const FILE_MENTION_RULE =
-	'In a reply, name a file by its `displayName` as plain text, never as a link.';
-
-function toolDescription(description: string, hint: string, collectionsEnabled: boolean) {
-	const withHint = collectionsEnabled ? `${description} ${hint}` : description;
-	return `${withHint} ${FILE_MENTION_RULE}`;
+function withCollectionsHint(description: string, hint: string, collectionsEnabled: boolean) {
+	return collectionsEnabled ? `${description} ${hint}` : description;
 }
 
 function formatKnowledgeToolError(error: unknown): KnowledgeToolErrorOutput {
@@ -372,10 +367,12 @@ export function createKnowledgeRetrievalTools({
 	/** Adds the collection hints to the descriptions. */
 	collectionsEnabled?: boolean;
 }) {
+	// The file name rule is on this tool only: eager tools put it into every model call already.
+	// Chat renderers turn file names and relative paths into links that open nothing.
 	const findFilesTool = new Tool(FIND_FILE_TOOL_NAME)
 		.description(
-			toolDescription(
-				'List the knowledge files of this agent by filename pattern: `*` for every file, `*.pdf` for a type, `*handbook*` for a name fragment. Call it first to find candidate files, then pass the returned `file` values to search_text or read_file. Returns metadata only, paged with `limit` and `offset` while `hasMore` is true.',
+			withCollectionsHint(
+				'List the knowledge files of this agent by filename pattern: `*` for every file, `*.pdf` for a type, `*handbook*` for a name fragment. Call it first to find candidate files, then pass the returned `file` values to search_text or read_file. Returns metadata only, paged with `limit` and `offset` while `hasMore` is true. In a reply, name a file by its `displayName` as plain text, never as a link.',
 				FIND_FILES_COLLECTIONS_HINT,
 				collectionsEnabled,
 			),
@@ -392,7 +389,7 @@ export function createKnowledgeRetrievalTools({
 
 	const searchTextTool = new Tool(SEARCH_TEXT_TOOL_NAME)
 		.description(
-			toolDescription(
+			withCollectionsHint(
 				'Search the contents of the knowledge files with a ripgrep regex `pattern`: line-based, not semantic. Omit `path` to search every file, or pass up to 20 exact `file` values from earlier results; a guessed path or a fileId is not accepted. Answer from the snippets when they are enough; use read_file only for exact quotes, citations or more context.',
 				SEARCH_TEXT_COLLECTIONS_HINT,
 				collectionsEnabled,
@@ -416,7 +413,7 @@ export function createKnowledgeRetrievalTools({
 
 	const readFileTool = new Tool(READ_FILE_TOOL_NAME)
 		.description(
-			toolDescription(
+			withCollectionsHint(
 				`Read one knowledge file by an exact \`file\` or \`fileId\` from an earlier result, for exact quotes, citations or context that search_text snippets do not cover. Prefer narrow line ranges, and read every range of one file in one call (up to ${MAX_READ_RANGES}); large output is truncated. Do not use it to scan files.`,
 				READ_FILE_COLLECTIONS_HINT,
 				collectionsEnabled,
