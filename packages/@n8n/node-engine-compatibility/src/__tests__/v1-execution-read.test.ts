@@ -62,9 +62,13 @@ describe('toV1RunExecutionData', () => {
 			[step()],
 		);
 
-		expect(Object.keys(data.resultData.runData)).toEqual(['__proto__']);
-		expect(data.resultData.runData['__proto__']).toHaveLength(1);
+		const { runData } = data.resultData;
+		expect(Object.keys(runData)).toEqual(['__proto__']);
+		expect(Object.hasOwn(runData, '__proto__')).toBe(true);
+		expect(runData['__proto__']).toHaveLength(1);
 		expect(Object.keys(Object.prototype)).toEqual([]);
+		// Readers of run data, such as the expression proxy, call its object methods.
+		expect(Object.getPrototypeOf(runData)).toBe(Object.prototype);
 	});
 
 	it('reports no run data for an execution with no steps', () => {
@@ -748,8 +752,10 @@ describe('toV1RunDataByNodeId', () => {
 		});
 
 		expect(Object.keys(runData)).toEqual(['__proto__']);
+		expect(Object.hasOwn(runData, '__proto__')).toBe(true);
 		expect(runData['__proto__']).toHaveLength(1);
 		expect(Object.keys(Object.prototype)).toEqual([]);
+		expect(Object.getPrototypeOf(runData)).toBe(Object.prototype);
 	});
 
 	it('notes a sub-execution on the step that started it', () => {

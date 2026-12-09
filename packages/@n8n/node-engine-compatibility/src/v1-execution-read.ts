@@ -280,19 +280,27 @@ function toRunData<Run extends { step: { iteration: number }; taskData: ITaskDat
 	runs: Run[],
 	keyOf: (run: Run) => string,
 ): IRunData {
-	// No prototype: a key is a node name or a node id, which can be any string.
-	const runData: IRunData = Object.create(null);
+	// A key is a node name or a node id, which can be any string, such as
+	// `__proto__`. A Map holds any key. `fromEntries` then makes each key an own
+	// property, and the result keeps the methods of a plain object, such as
+	// `hasOwnProperty`, that readers of run data call.
+	const tasksByKey = new Map<string, ITaskData[]>();
 
 	for (const run of runs) {
 		const { step, taskData } = run;
-		const tasks = (runData[keyOf(run)] ??= []);
+		const key = keyOf(run);
+		let tasks = tasksByKey.get(key);
+		if (tasks === undefined) {
+			tasks = [];
+			tasksByKey.set(key, tasks);
+		}
 		while (tasks.length < step.iteration) {
 			tasks.push(emptyRun(tasks.length));
 		}
 		tasks[step.iteration] = taskData;
 	}
 
-	return runData;
+	return Object.fromEntries(tasksByKey);
 }
 
 /** `stack` is not restored: `ExecutionBaseError.toJSON` drops it anyway. */
