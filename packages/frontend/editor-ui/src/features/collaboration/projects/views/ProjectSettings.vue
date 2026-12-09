@@ -409,7 +409,8 @@ const updateProject = async () => {
 			);
 		}
 
-		if (isWorkerPoolsEnabled.value && hasWorkerPoolsChanges()) {
+		// While the pool settings load, the form can hold the pool of the previous project.
+		if (isWorkerPoolsEnabled.value && !isLoadingPoolSettings.value && hasWorkerPoolsChanges()) {
 			tasks.push(
 				projectsStore.updateCurrentProjectPoolSettings(projectId, {
 					defaultPool: formData.value.defaultPool ?? '',

@@ -1489,6 +1489,42 @@ describe('ProjectSettings', () => {
 
 			expect(getInput(poolSelect)).toHaveValue('pool-b');
 		});
+
+		it('unlocks the pool selector when the pool settings fetch fails', async () => {
+			projectsStore.fetchProjectPoolSettings.mockRejectedValueOnce(new Error('network down'));
+			const { getByTestId } = renderComponent();
+			await waitForPoolFetches(1);
+
+			await vi.waitFor(() =>
+				expect(getInput(getByTestId('project-default-pool-input'))).toBeEnabled(),
+			);
+		});
+
+		it('saves no pool while the pool settings load', async () => {
+			// The store still holds the pool settings of the project opened before.
+			projectsStore.currentProjectPoolSettings = {
+				defaultPool: 'pool-a',
+				availablePools: ['pool-a'],
+			};
+			const fetch = createDeferredPromise();
+			projectsStore.fetchProjectPoolSettings.mockImplementationOnce(async () => {
+				projectsStore.currentProjectPoolSettings = null;
+				await fetch.promise;
+			});
+			const { getByTestId } = renderComponent();
+			await waitForPoolFetches(1);
+
+			await userEvent.type(getInput(getByTestId('project-settings-name-input')), ' Renamed');
+			await userEvent.click(getByTestId('project-settings-save-button'));
+
+			await vi.waitFor(() =>
+				expect(projectsStore.updateProject).toHaveBeenCalledWith(
+					'123',
+					expect.objectContaining({ name: 'Test Project Renamed' }),
+				),
+			);
+			expect(projectsStore.updateCurrentProjectPoolSettings).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('External secrets permission (no project:update)', () => {
