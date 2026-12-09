@@ -1,0 +1,123 @@
+packages/@n8n/module-cli/frontend-module-guide.md
+  s_29d95df604872c::t_9d72f9e65123d9 649,653-655
+packages/@n8n/module-cli/src/frontend.mjs
+  s_29d95df604872c::t_b18fc091ad4486 44
+packages/@n8n/module-cli/src/frontend.test.mjs
+  s_29d95df604872c::t_c0725c2a2290de 109
+packages/@n8n/module-cli/src/templates/frontend/package.json.template
+  s_29d95df604872c::t_d959313cdd2026 11
+packages/@n8n/module-cli/src/templates/frontend/tsconfig.json.template
+  s_29d95df604872c::t_054934ea59e0fd 16-17
+packages/@n8n/module-cli/src/templates/frontend/tsconfig.vite.json.template
+  s_29d95df604872c::t_ea8b473200aa7b 1-3
+packages/@n8n/typescript-config/package.json
+  s_29d95df604872c::t_f9cb30b0b14816 10-11
+packages/@n8n/typescript-config/tsconfig.frontend-module-vite.json
+  s_29d95df604872c::t_459616fce64556 1-16
+packages/modules/api-keys/frontend/package.json
+  s_29d95df604872c::t_abf7018141d5bc 12
+packages/modules/api-keys/frontend/tsconfig.json
+  s_29d95df604872c::t_e6893fc9e01325 16-17
+packages/modules/api-keys/frontend/tsconfig.vite.json
+  s_29d95df604872c::t_a86db392e193ad 1-3
+packages/modules/apps/frontend/package.json
+  s_29d95df604872c::t_592788b1df8830 11
+packages/modules/apps/frontend/tsconfig.json
+  s_29d95df604872c::t_5fe17762f7737f 16-17
+packages/modules/apps/frontend/tsconfig.vite.json
+  s_29d95df604872c::t_ea6378f15e1407 1-3
+packages/modules/engine-v2/frontend/package.json
+  s_29d95df604872c::t_9074d27f757ec8 12
+packages/modules/engine-v2/frontend/tsconfig.json
+  s_29d95df604872c::t_e8087a84412091 16-17
+packages/modules/engine-v2/frontend/tsconfig.vite.json
+  s_29d95df604872c::t_e282c2419ab444 1-3
+packages/modules/html-display-mode/frontend/package.json
+  s_29d95df604872c::t_04c4a5fd0d6a5a 11
+packages/modules/html-display-mode/frontend/tsconfig.json
+  s_29d95df604872c::t_bb9eb51be6eac2 16-17
+packages/modules/html-display-mode/frontend/tsconfig.vite.json
+  s_29d95df604872c::t_6138c599985fc3 1-3
+packages/modules/inbox/frontend/package.json
+  s_29d95df604872c::t_98c5885ed06da5 11
+packages/modules/inbox/frontend/tsconfig.json
+  s_29d95df604872c::t_d376615ed5a569 16-17
+packages/modules/inbox/frontend/tsconfig.vite.json
+  s_29d95df604872c::t_7a27fd7a335704 1-3
+packages/modules/insights/frontend/package.json
+  s_29d95df604872c::t_8f91ebe66bbc6c 12
+packages/modules/insights/frontend/tsconfig.json
+  s_29d95df604872c::t_c909c527740241 23-24
+packages/modules/insights/frontend/tsconfig.vite.json
+  s_29d95df604872c::t_d35576e2a14056 1-3
+packages/modules/instance-registry/frontend/package.json
+  s_29d95df604872c::t_42167e8896a589 11
+packages/modules/instance-registry/frontend/tsconfig.json
+  s_29d95df604872c::t_645cdf094b357c 16-17
+packages/modules/instance-registry/frontend/tsconfig.vite.json
+  s_29d95df604872c::t_35babd54b2fc00 1-3
+packages/modules/log-streaming.ee/frontend/package.json
+  s_29d95df604872c::t_f9bfe31b953701 12
+packages/modules/log-streaming.ee/frontend/tsconfig.json
+  s_29d95df604872c::t_a64ba742406cc2 16-17
+packages/modules/log-streaming.ee/frontend/tsconfig.vite.json
+  s_29d95df604872c::t_5faf08c3c1cf29 1-3
+packages/modules/mcp-servers/frontend/package.json
+  s_29d95df604872c::t_8dcba22e566794 11
+packages/modules/mcp-servers/frontend/tsconfig.json
+  s_29d95df604872c::t_3ca47bbf332bb4 16-17
+packages/modules/mcp-servers/frontend/tsconfig.vite.json
+  s_29d95df604872c::t_bdf8f2d770bc17 1-3
+packages/modules/mcp/frontend/package.json
+  s_29d95df604872c::t_d5f0ee5f28f641 12
+packages/modules/mcp/frontend/tsconfig.json
+  s_29d95df604872c::t_829ac12ee04a1b 16-17
+packages/modules/mcp/frontend/tsconfig.vite.json
+  s_29d95df604872c::t_ba5afcf11da021 1-3
+packages/modules/otel/frontend/package.json
+  s_29d95df604872c::t_11fc19766dd193 11
+packages/modules/otel/frontend/tsconfig.json
+  s_29d95df604872c::t_b534f1dc1a1c65 16-17
+packages/modules/otel/frontend/tsconfig.vite.json
+  s_29d95df604872c::t_fab7b1305bcee1 1-3
+packages/modules/promotions/frontend/package.json
+  s_29d95df604872c::t_2029ed36b21b09 12
+packages/modules/promotions/frontend/tsconfig.json
+  s_29d95df604872c::t_29393e0d2fc919 16-17
+packages/modules/promotions/frontend/tsconfig.vite.json
+  s_29d95df604872c::t_14a8557e3afc8a 1-3
+packages/modules/roles/frontend/package.json
+  s_29d95df604872c::t_6abb6da3febf6d 12
+packages/modules/roles/frontend/tsconfig.json
+  s_29d95df604872c::t_967dd7feb4f524 16-17
+packages/modules/roles/frontend/tsconfig.vite.json
+  s_29d95df604872c::t_8ae78885796afd 1-3
+packages/modules/self-healing/frontend/package.json
+  s_29d95df604872c::t_8f43a0732b1367 11
+packages/modules/self-healing/frontend/tsconfig.json
+  s_29d95df604872c::t_4bdf3a009360fd 16-17
+packages/modules/self-healing/frontend/tsconfig.vite.json
+  s_29d95df604872c::t_f3bfbc5cfa730e 1-3
+packages/modules/type-availability-policies/frontend/package.json
+  s_29d95df604872c::t_52601633470e27 12
+packages/modules/type-availability-policies/frontend/tsconfig.json
+  s_29d95df604872c::t_ae280e08d3b2c1 16-17
+packages/modules/type-availability-policies/frontend/tsconfig.vite.json
+  s_29d95df604872c::t_1b5e8b74348ce9 1-3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "879ad1b686b3cbf07aaa9df3875b4e76f1430f56",
+  "prompts": {},
+  "sessions": {
+    "s_29d95df604872c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "821a1257-3eb8-475b-85ca-00804f3e2d30",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}
