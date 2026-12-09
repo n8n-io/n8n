@@ -262,6 +262,29 @@ describe('CredentialCard', () => {
 			const globalBadge = getByTestId('credential-global-badge');
 			expect(globalBadge).toBeInTheDocument();
 			expect(globalBadge).toHaveTextContent('Global');
+			expect(globalBadge).toHaveClass('n8n-badge', 'outline');
+		});
+
+		it('should render share count as an outline badge alongside project and global badges', () => {
+			const data = createCredential({
+				isGlobal: true,
+				homeProject: {
+					id: '1',
+					name: 'Admin User',
+				},
+				sharedWithProjects: [
+					{ id: '2', name: 'Project A' },
+					{ id: '3', name: 'Project B' },
+				],
+			});
+
+			const { getByTestId } = renderComponent({ props: { data } });
+
+			expect(getByTestId('card-badge')).toBeInTheDocument();
+			expect(getByTestId('credential-global-badge')).toHaveClass('n8n-badge', 'outline');
+			const countBadge = getByTestId('card-count-badge');
+			expect(countBadge).toHaveTextContent('+2');
+			expect(countBadge).toHaveClass('n8n-badge', 'outline');
 		});
 	});
 

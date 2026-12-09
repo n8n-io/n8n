@@ -108,7 +108,7 @@ const workflowPickerItems = computed<ComboboxItem[]>(() =>
 		.map(({ id, name }) => ({
 			value: id,
 			label: name,
-			icon: 'workflow',
+			icon: { type: 'icon', value: 'workflow' },
 			disabled: reservedWorkflows.value.has(id),
 			// Keep the menu open so users can add several workflows in a row.
 			onSelect: (event: Event) => {
@@ -543,7 +543,7 @@ onBeforeRouteUpdate(async (to, from) => {
 								id="self-healing-workflows"
 								v-model:open="workflowPickerOpen"
 								model-value=""
-								icon="search"
+								:icon="{ type: 'icon', value: 'search' }"
 								open-on-click
 								:class="$style.searchPicker"
 								:items="workflowPickerItems"

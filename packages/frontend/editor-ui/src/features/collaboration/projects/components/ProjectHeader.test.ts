@@ -154,6 +154,7 @@ describe('ProjectHeader', () => {
 	});
 
 	afterEach(() => {
+		delete route.params.projectId;
 		vi.clearAllMocks();
 	});
 
@@ -938,6 +939,55 @@ describe('ProjectHeader', () => {
 					},
 				}),
 			);
+		});
+
+		it('disables credential creation while the route project has not loaded yet', async () => {
+			route.params.projectId = 'team-project';
+			projectsStore.currentProject = null;
+			projectsStore.personalProject = createTestProject({
+				id: 'personal-project',
+				type: ProjectTypes.Personal,
+				scopes: ['credential:create'],
+			});
+
+			const { getByTestId, queryByTestId, rerender } = renderComponent({
+				props: { mainButton: 'credential' },
+			});
+
+			expect(getByTestId('add-resource-credential')).toBeDisabled();
+			expect(queryByTestId('project-name')).not.toBeInTheDocument();
+
+			projectsStore.currentProject = createTestProject({
+				id: 'team-project',
+				name: 'Team Project',
+				scopes: ['credential:create'],
+			});
+			await rerender({ mainButton: 'credential' });
+
+			expect(getByTestId('add-resource-credential')).toBeEnabled();
+			await userEvent.click(getByTestId('add-resource-credential'));
+
+			expect(mockPush).toHaveBeenCalledWith(
+				expect.objectContaining({
+					name: VIEWS.PROJECTS_CREDENTIALS,
+					params: {
+						projectId: 'team-project',
+						credentialId: 'create',
+					},
+				}),
+			);
+		});
+
+		it('disables credential creation while the loaded project belongs to a different route', () => {
+			route.params.projectId = 'team-project-b';
+			projectsStore.currentProject = createTestProject({
+				id: 'team-project-a',
+				scopes: ['credential:create'],
+			});
+
+			const { getByTestId } = renderComponent({ props: { mainButton: 'credential' } });
+
+			expect(getByTestId('add-resource-credential')).toBeDisabled();
 		});
 
 		it('should enable variable create button if project scope allows it', () => {

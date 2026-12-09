@@ -6,6 +6,7 @@ export type * from './scaling';
 export type * from './process-internals';
 export * from './frontend-settings';
 export type * from './user';
+export type * from './service-accounts';
 export * from './consent';
 export type * from './api-keys';
 export type * from './community-node-types';
@@ -168,6 +169,7 @@ export type { BannerName } from './schemas/banner-name.schema';
 export { ViewableMimeTypes } from './schemas/binary-data.schema';
 export { passwordSchema, createPasswordSchema } from './schemas/password.schema';
 export { n8nIdSchema } from './schemas/id.schema';
+export { isGeneratedWorkflowId, isValidSourceWorkflowId } from './schemas/workflow-id.schema';
 export {
 	agentExecutionIdParamSchema,
 	agentIdParamSchema,
@@ -250,6 +252,7 @@ export type {
 } from './schemas/dependency-counts.schema';
 
 export type { ProjectType, ProjectIcon, ProjectRelation } from './schemas/project.schema';
+export { projectTypeSchema } from './schemas/project.schema';
 
 export {
 	isSourceControlledFileStatus,
