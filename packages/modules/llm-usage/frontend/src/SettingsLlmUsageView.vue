@@ -3,12 +3,11 @@ import { LLM_USAGE_RANGE_DAYS } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nEmptyState,
-	N8nHeading,
-	N8nOption,
-	N8nSelect,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
+	N8nText,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { onMounted } from 'vue';
 
@@ -71,16 +70,16 @@ onMounted(async () => await load());
 				<LlmUsageSummary :totals="store.summary.totals" />
 
 				<section :class="[$style.section, $style.panel]">
-					<N8nHeading tag="h2" size="small" bold>
+					<N8nText tag="h2" size="small" bold>
 						{{ i18n.baseText('settings.llmUsage.chart.title') }}
-					</N8nHeading>
+					</N8nText>
 					<LlmUsageSpendChart :daily="store.summary.daily" :days="store.days" />
 				</section>
 
 				<section :class="$style.section">
-					<N8nHeading tag="h2" size="small" bold>
+					<N8nText tag="h2" size="small" bold>
 						{{ i18n.baseText('settings.llmUsage.top.title') }}
-					</N8nHeading>
+					</N8nText>
 					<LlmUsageTopSpenders
 						:top="store.summary.top"
 						:total-cost-usd="store.summary.totals.costUsd"
@@ -88,9 +87,9 @@ onMounted(async () => await load());
 				</section>
 
 				<section :class="$style.section">
-					<N8nHeading tag="h2" size="small" bold>
+					<N8nText tag="h2" size="small" bold>
 						{{ i18n.baseText('settings.llmUsage.calls.title') }}
-					</N8nHeading>
+					</N8nText>
 					<LlmUsageCallsTable />
 				</section>
 			</template>

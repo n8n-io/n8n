@@ -197,7 +197,7 @@ describe('SettingsLlmUsageView', () => {
 		const table = await screen.findByTestId('llm-usage-calls');
 		await within(table).findByText('Classify ticket');
 
-		await fireEvent.mouseDown(within(table).getByText('Estimated cost'));
+		await fireEvent.click(within(table).getByText('Estimated cost'));
 		await waitFor(() =>
 			expect(fetchCallsMock).toHaveBeenLastCalledWith(
 				expect.anything(),
@@ -205,7 +205,7 @@ describe('SettingsLlmUsageView', () => {
 			),
 		);
 
-		await fireEvent.mouseDown(within(table).getByText('Model'));
+		await fireEvent.click(within(table).getByText('Model'));
 		await waitFor(() =>
 			expect(fetchCallsMock).toHaveBeenLastCalledWith(
 				expect.anything(),

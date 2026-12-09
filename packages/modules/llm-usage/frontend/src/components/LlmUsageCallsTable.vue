@@ -5,7 +5,7 @@ import {
 	type LlmUsageCallSortKey,
 } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nDataTableServer, type TableHeader, type TableOptions } from '@n8n/design-system';
+import { N8nDataTableServer, type TableHeader, type TableOptions } from '@n8n/design-system/legacy';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { computed } from 'vue';
