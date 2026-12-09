@@ -1,6 +1,6 @@
 import { Service } from '@n8n/di';
-import { PROJECT_OWNER_ROLE_SLUG } from '@n8n/permissions';
-import { DataSource } from '@n8n/typeorm';
+import { GLOBAL_AGENT_ROLE_SLUG, PROJECT_OWNER_ROLE_SLUG } from '@n8n/permissions';
+import { DataSource, Not } from '@n8n/typeorm';
 import { UnexpectedError } from '@n8n/errors';
 
 import { BaseRepository } from './base-repository';
@@ -26,7 +26,17 @@ class ServiceAccountTable extends BaseRepository<ServiceAccount> {
 export type NewServiceAccount = {
 	name: string;
 	role: Role;
+	description?: string | null;
+	/** The user who creates the account. Absent when n8n creates it. */
+	createdById?: string | null;
 };
+
+/**
+ * A standalone account is a service account that does not belong to an agent,
+ * for example one that an admin created. The accounts of agents have the agent
+ * role, and a standalone account never has it.
+ */
+const standaloneAccount = { role: { slug: Not(GLOBAL_AGENT_ROLE_SLUG) } };
 
 /**
  * Loads service accounts only. Each query filters on `kind = 'service'`. The
@@ -51,7 +61,10 @@ export class ServiceAccountRepository {
 	 * Creates the `user` row and the details row in one transaction. If one
 	 * insert fails, neither row is saved. The name must not be blank.
 	 */
-	async create({ name, role }: NewServiceAccount, ctx: OperationContext = {}) {
+	async create(
+		{ name, role, description = null, createdById = null }: NewServiceAccount,
+		ctx: OperationContext = {},
+	) {
 		if (name.trim() === '') {
 			throw new UnexpectedError('A service account needs a name');
 		}
@@ -59,9 +72,42 @@ export class ServiceAccountRepository {
 		return await this.table.runInTransaction(ctx, async (tx) => {
 			const serviceAccount = await tx.save(tx.create(ServiceAccount, { role }));
 			serviceAccount.details = await tx.save(
-				tx.create(ServiceAccountDetails, { userId: serviceAccount.id, name }),
+				tx.create(ServiceAccountDetails, {
+					userId: serviceAccount.id,
+					name,
+					description,
+					createdById,
+				}),
 			);
 			return serviceAccount;
+		});
+	}
+
+	/**
+	 * A page of the standalone accounts, newest first, with their role and
+	 * creator, and the total count.
+	 */
+	async findStandaloneAccountsAndCount(
+		{ skip, take }: { skip: number; take: number },
+		ctx: OperationContext = {},
+	): Promise<[ServiceAccount[], number]> {
+		return await this.table.managerFor(ctx).findAndCount(ServiceAccount, {
+			where: standaloneAccount,
+			relations: { details: { createdBy: true }, role: true },
+			order: { createdAt: 'DESC', id: 'ASC' },
+			skip,
+			take,
+		});
+	}
+
+	/** The standalone account with this ID, with its role and creator. Null for the account of an agent. */
+	async findStandaloneAccountById(
+		id: string,
+		ctx: OperationContext = {},
+	): Promise<ServiceAccount | null> {
+		return await this.table.managerFor(ctx).findOne(ServiceAccount, {
+			where: { id, ...standaloneAccount },
+			relations: { details: { createdBy: true }, role: true },
 		});
 	}
 

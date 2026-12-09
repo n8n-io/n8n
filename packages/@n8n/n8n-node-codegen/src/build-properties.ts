@@ -68,17 +68,24 @@ function numberField({ default: value, minimum, maximum }: Schema): Field {
 	};
 }
 
+const optionsOf = (choices: unknown[]) =>
+	choices
+		.map((value) => ({ name: displayNameOf(String(value)), value: String(value) }))
+		.sort(byName);
+
 function fieldOf({ schema, location }: ApiParameter): Field {
 	if (isBooleanString(schema)) {
 		return { type: 'boolean', default: schema.default === 'true', value: '={{ String($value) }}' };
 	}
 	const choices = choicesOf(schema);
 	if (choices) {
-		const options = choices
-			.map((value) => ({ name: displayNameOf(String(value)), value: String(value) }))
-			.sort(byName);
 		const value = typeof schema.default === 'string' ? schema.default : '';
-		return { type: 'options', default: value, options };
+		return { type: 'options', default: value, options: optionsOf(choices) };
+	}
+	const itemChoices = schema.type === 'array' && schema.items && choicesOf(schema.items);
+	if (itemChoices) {
+		const values = Array.isArray(schema.default) ? schema.default.map(String) : [];
+		return { type: 'multiOptions', default: values, options: optionsOf(itemChoices) };
 	}
 	switch (schema.type) {
 		case 'string':

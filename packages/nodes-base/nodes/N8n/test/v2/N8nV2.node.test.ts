@@ -12,11 +12,20 @@ describe('N8nV2', () => {
 		expect(description.requestDefaults?.headers).toMatchObject({ 'x-n8n-client': 'n8n-node' });
 	});
 
+	const fields = description.properties.flatMap((property) => [
+		property,
+		...(property.options ?? []).filter((option) => 'type' in option),
+	]);
+
+	it('should define each load options method that a field uses', () => {
+		const missing = fields
+			.map(({ typeOptions }) => typeOptions?.loadOptionsMethod)
+			.filter((name) => name !== undefined && !(name in methods.loadOptions));
+
+		expect(missing).toEqual([]);
+	});
+
 	it('should define each search list method that a resource locator uses', () => {
-		const fields = description.properties.flatMap((property) => [
-			property,
-			...(property.options ?? []).filter((option) => 'type' in option),
-		]);
 		const missing = fields
 			.flatMap(({ modes }) => modes ?? [])
 			.map(({ typeOptions }) => typeOptions?.searchListMethod)
