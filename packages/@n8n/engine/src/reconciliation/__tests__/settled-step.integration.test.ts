@@ -199,9 +199,11 @@ describe('settled step with no message (integration)', () => {
 			await runtime.stop();
 		}
 
-		expect(['completed', 'cancelled']).toContain(await statusOf(executionId, 'node-b'));
 		expect(await statusOf(executionId, 'node-a')).toBe('failed');
+		// Node B completed if it ran before the repair, and was cancelled if not.
 		expect(execute.mock.calls.length).toBeLessThanOrEqual(1);
+		const ran = execute.mock.calls.length === 1;
+		expect(await statusOf(executionId, 'node-b')).toBe(ran ? 'completed' : 'cancelled');
 	});
 
 	it('changes nothing with a message for a step whose successor row exists', async () => {
