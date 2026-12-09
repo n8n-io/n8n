@@ -162,6 +162,13 @@ function setup(
 			async (_user: User, _error: unknown): Promise<FormattedTurnError | undefined> => undefined,
 		),
 		normalizeResumeData: vi.fn((data: unknown) => ({ normalized: data })),
+		subAgents: [
+			{
+				id: 'sub-agent-1',
+				name: 'Sub-agent',
+				config: { name: 'Sub-agent', model: '', instructions: 'Do the task.' },
+			},
+		],
 		...(workspace ? { workspace } : {}),
 	} satisfies SystemAgentProvider<TestLease>;
 	registry.register(provider);
@@ -633,13 +640,38 @@ describe('SystemAgentExecutionService', () => {
 			);
 		});
 
-		it('refuses a sub-agent that is not an instance agent', async () => {
+		it('refuses a sub-agent that the provider does not declare', async () => {
+			const { service, provider, backgroundRunner, agentRepository } = setup([textChunk]);
+			agentRepository.findInstanceAgentById.mockResolvedValue(mock<Agent>());
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+			const turn = provider.prepareTurn.mock.calls[0][0];
+
+			await expect(
+				turn.startBackgroundJob({ ...request, subAgentId: 'other-instance-agent' }),
+			).rejects.toThrow(NotFoundError);
+			expect(agentRepository.findInstanceAgentById).not.toHaveBeenCalled();
+			expect(backgroundRunner.spawn).not.toHaveBeenCalled();
+		});
+
+		it('refuses a declared sub-agent that has no instance agent row', async () => {
 			const { service, provider, backgroundRunner, agentRepository } = setup([textChunk]);
 			agentRepository.findInstanceAgentById.mockResolvedValue(null);
 			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
 			const turn = provider.prepareTurn.mock.calls[0][0];
 
 			await expect(turn.startBackgroundJob(request)).rejects.toThrow(NotFoundError);
+			expect(backgroundRunner.spawn).not.toHaveBeenCalled();
+		});
+
+		it('refuses a declared sub-agent whose row has no config', async () => {
+			const { service, provider, backgroundRunner, agentRepository } = setup([textChunk]);
+			agentRepository.findInstanceAgentById.mockResolvedValue(mock<Agent>({ schema: null }));
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+			const turn = provider.prepareTurn.mock.calls[0][0];
+
+			await expect(turn.startBackgroundJob(request)).rejects.toThrow(
+				'Sub-agent "sub-agent-1" has no config',
+			);
 			expect(backgroundRunner.spawn).not.toHaveBeenCalled();
 		});
 

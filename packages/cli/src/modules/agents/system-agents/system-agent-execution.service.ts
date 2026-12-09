@@ -814,7 +814,7 @@ export class SystemAgentExecutionService {
 						emitTransientHostEvent: hostEvents.emitTransient,
 						...this.threadFilesOf(thread, resourceId),
 						...(await this.sandboxFilesOf(thread, resourceId)),
-						...this.backgroundJobsOf(thread, user, resourceId, turnExecution),
+						...this.backgroundJobsOf(provider, thread, user, resourceId, turnExecution),
 						executionId: admission.executionId,
 						message: payload.message,
 						attachments,
@@ -917,7 +917,7 @@ export class SystemAgentExecutionService {
 					emitTransientHostEvent: hostEvents.emitTransient,
 					...this.threadFilesOf(thread, resourceId),
 					...(await this.sandboxFilesOf(thread, resourceId)),
-					...this.backgroundJobsOf(thread, params.user, resourceId, turnExecution),
+					...this.backgroundJobsOf(provider, thread, params.user, resourceId, turnExecution),
 					runId,
 					toolCallId: pending.toolCallId,
 					checkpointHostMetadata,
@@ -1091,8 +1091,12 @@ export class SystemAgentExecutionService {
 		};
 	}
 
-	/** Starts background jobs of the turn with the runner that project agents use. */
+	/**
+	 * Starts background jobs of the turn with the runner that project agents use.
+	 * Only a sub-agent that the provider declares can start.
+	 */
 	private backgroundJobsOf(
+		provider: SystemAgentProvider,
 		thread: AgentExecutionThread,
 		user: User,
 		resourceId: string,
@@ -1100,9 +1104,19 @@ export class SystemAgentExecutionService {
 	): Pick<SystemAgentStartTurn, 'startBackgroundJob'> {
 		return {
 			startBackgroundJob: async ({ subAgentId, title, goal, context }) => {
-				if (!(await this.agentRepository.findInstanceAgentById(subAgentId))) {
+				const isDeclared = provider.subAgents?.some((subAgent) => subAgent.id === subAgentId);
+				if (!isDeclared) {
+					throw new NotFoundError(`"${subAgentId}" is not a sub-agent of this agent`);
+				}
+
+				const agent = await this.agentRepository.findInstanceAgentById(subAgentId);
+				if (!agent) {
 					throw new NotFoundError(`Sub-agent "${subAgentId}" not found`);
 				}
+				if (!agent.schema) {
+					throw new UserError(`Sub-agent "${subAgentId}" has no config`);
+				}
+
 				return await this.backgroundRunner.spawn(
 					{
 						subAgentId,

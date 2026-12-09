@@ -69,6 +69,24 @@ describe('SystemAgentRegistrationService', () => {
 			expect(registry.get('other-agent')).toBe(provider);
 		});
 
+		it('makes sure the row of each sub-agent exists, with its config', async () => {
+			const { service, agentRepository, registry, provider } = setup();
+			agentRepository.updateInstanceAgentIfExists.mockResolvedValue(true);
+			const withSubAgent = {
+				...provider,
+				subAgents: [{ id: 'other-agent-helper', name: 'Helper', config }],
+			};
+
+			await service.register(withSubAgent);
+
+			expect(agentRepository.updateInstanceAgentIfExists).toHaveBeenCalledWith(
+				'other-agent-helper',
+				'Helper',
+				config,
+			);
+			expect(registry.get('other-agent')).toBe(withSubAgent);
+		});
+
 		it('does not register a provider whose agent row cannot be seeded', async () => {
 			const { service, agentRepository, registry, provider } = setup();
 			agentRepository.updateInstanceAgentIfExists.mockRejectedValue(new Error('project agent'));

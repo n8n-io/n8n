@@ -27,9 +27,12 @@ export class SystemAgentRegistrationService {
 		private readonly agentServiceAccount: AgentServiceAccountService,
 	) {}
 
-	/** Register a provider and make sure its instance agent row exists. */
+	/** Register a provider and make sure the instance agent rows of it and its sub-agents exist. */
 	async register<TLease>(provider: SystemAgentProvider<TLease>): Promise<void> {
 		await this.ensureInstanceAgent(provider.agentId, provider.name);
+		for (const { id, name, config } of provider.subAgents ?? []) {
+			await this.ensureInstanceAgent(id, name, config);
+		}
 		this.registry.register(provider);
 	}
 

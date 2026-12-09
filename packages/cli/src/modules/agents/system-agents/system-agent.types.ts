@@ -13,7 +13,7 @@ import type {
 	TokenUsage,
 	Workspace,
 } from '@n8n/agents';
-import type { AgentToolOutputFile, AgentToolSkippedFile } from '@n8n/api-types';
+import type { AgentToolOutputFile, AgentToolSkippedFile, StoredAgentConfig } from '@n8n/api-types';
 import type { User } from '@n8n/db';
 import type { IBinaryData } from 'n8n-workflow';
 
@@ -125,8 +125,8 @@ interface SystemAgentTurnBase<TLease> {
 	sandboxFiles?: SystemAgentSandboxFiles;
 	/**
 	 * Starts a background job that runs a sub-agent of this agent. The
-	 * sub-agent must be an instance agent. The job continues after the turn
-	 * ends.
+	 * sub-agent must be one of the `subAgents` of the provider. The job
+	 * continues after the turn ends.
 	 */
 	startBackgroundJob(request: SystemAgentBackgroundJobRequest): Promise<BackgroundJobReceipt>;
 }
@@ -422,6 +422,12 @@ export interface SystemAgentWorkspaceSource<TLease = unknown> {
 export interface SystemAgentProvider<TLease = unknown> {
 	readonly agentId: string;
 	readonly name: string;
+	/**
+	 * Sub-agents that this agent starts as background jobs, and the only ones it can start.
+	 * Each is an instance agent: its row is made with the agent's row, and the runtime builds
+	 * it from `config`.
+	 */
+	readonly subAgents?: ReadonlyArray<{ id: string; name: string; config: StoredAgentConfig }>;
 	/** The sandbox workspace source. Without a source, the turns of the agent have no sandbox. */
 	readonly workspace?: SystemAgentWorkspaceSource<TLease>;
 	/**
