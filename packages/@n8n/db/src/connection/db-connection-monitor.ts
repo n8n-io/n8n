@@ -103,7 +103,8 @@ export class DbConnectionMonitor {
 	private stopped = false; // Latched on stop()
 	private stopAbortController = new AbortController();
 
-	private lastPoolProgressAt = Date.now();
+	// Monotonic, so a wall-clock step does not make the pool look stuck.
+	private lastPoolProgressAt = performance.now();
 	private stuckPoolDetectionEnabled = false;
 	private readonly progressTrackedClients = new WeakSet<object>();
 
@@ -161,7 +162,7 @@ export class DbConnectionMonitor {
 	// Called after migrations: a migration lock wait holds a connection with no time limit.
 	enableStuckPoolDetection() {
 		this.stuckPoolDetectionEnabled = true;
-		this.lastPoolProgressAt = Date.now();
+		this.lastPoolProgressAt = performance.now();
 	}
 
 	async stop() {
@@ -226,7 +227,7 @@ export class DbConnectionMonitor {
 					return;
 				}
 				this.logger.warn(
-					`Every pooled connection is in use with no pool activity for ${Date.now() - this.lastPoolProgressAt}ms, so the pool is stuck`,
+					`Every pooled connection is in use with no pool activity for ${Math.round(performance.now() - this.lastPoolProgressAt)}ms, so the pool is stuck`,
 				);
 			}
 			if (this.recoveryEnabled && !(await this.probeOutsidePool())) {
@@ -609,7 +610,7 @@ export class DbConnectionMonitor {
 		}
 
 		const markProgress = () => {
-			this.lastPoolProgressAt = Date.now();
+			this.lastPoolProgressAt = performance.now();
 		};
 
 		// pg-pool emits 'error' for idle clients that fail (e.g. server-side pg_terminate_backend or RDS failover).
@@ -628,7 +629,7 @@ export class DbConnectionMonitor {
 			this.progressTrackedClients.add(client);
 			client.connection.on('readyForQuery', markProgress);
 		});
-		this.lastPoolProgressAt = Date.now();
+		this.lastPoolProgressAt = performance.now();
 		this.logger.debug('Attached pool listeners to Postgres driver');
 	}
 
@@ -646,7 +647,7 @@ export class DbConnectionMonitor {
 		}
 
 		const stuckAfterMs = statementTimeoutMs + this.databaseConfig.pingTimeoutMs;
-		return Date.now() - this.lastPoolProgressAt >= stuckAfterMs;
+		return performance.now() - this.lastPoolProgressAt >= stuckAfterMs;
 	}
 
 	/**

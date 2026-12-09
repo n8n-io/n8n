@@ -553,7 +553,7 @@ describe('DbConnectionMonitor', () => {
 
 			beforeEach(() => {
 				now = startedAt;
-				vi.spyOn(Date, 'now').mockImplementation(() => now);
+				vi.spyOn(performance, 'now').mockImplementation(() => now);
 				stuckPool = Object.assign(new EventEmitter(), {
 					connect: vi.fn().mockReturnValue(new Promise(() => {})),
 					options: { host: 'db.example', max: 2 },
@@ -572,7 +572,7 @@ describe('DbConnectionMonitor', () => {
 			});
 
 			afterEach(() => {
-				vi.mocked(Date.now).mockRestore();
+				vi.mocked(performance.now).mockRestore();
 			});
 
 			it('should count pings and start recovery once the full pool made no progress for the statement timeout plus the ping timeout', async () => {
