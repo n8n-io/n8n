@@ -235,6 +235,22 @@ export default defineConfig({
 			rules: { 'prefer-const': 'off' },
 		},
 		{
+			// `@n8n/ai-gym` is optional: npm skips it on platforms that the Gym does not list.
+			// These files load it with a dynamic import and handle its absence.
+			files: [
+				'./src/modules/agents/simulation/gym/packaged-ai-gym.ts',
+				'./src/modules/instance-ai/eval/sim-gym.ts',
+				'./src/modules/agents/simulation/__tests__/packaged-ai-gym-test-chat.test.ts',
+			],
+			jsPlugins: ['@n8n/oxlint-config/import-x-alias'],
+			rules: {
+				'import-x-alias/no-extraneous-dependencies': [
+					'error',
+					{ devDependencies: ['**/__tests__/**'], optionalDependencies: true },
+				],
+			},
+		},
+		{
 			files: ['./src/modules/skills/**/*.ts'],
 			excludeFiles: ['./src/modules/skills/**/__tests__/**/*.ts'],
 			rules: {

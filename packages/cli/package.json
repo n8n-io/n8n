@@ -160,7 +160,6 @@
     "@modelcontextprotocol/server": "catalog:",
     "@mozilla/readability": "catalog:",
     "@n8n/agents": "workspace:*",
-    "@n8n/ai-gym": "catalog:",
     "@n8n/ai-node-sdk": "workspace:*",
     "@n8n/ai-utilities": "workspace:*",
     "@n8n/ai-workflow-builder": "workspace:*",
@@ -310,6 +309,9 @@
     "yargs-parser": "21.1.1",
     "zod": "catalog:",
     "zod-to-json-schema": "catalog:"
+  },
+  "optionalDependencies": {
+    "@n8n/ai-gym": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"
 }
