@@ -19,6 +19,7 @@ import { ExternalHooks } from '@/external-hooks';
 import { bodyParser, corsMiddleware, rawBodyReader } from '@/middlewares';
 import { sendErrorResponse } from '@/response-helper';
 import { DatabaseIndependentRoutes } from '@/services/database-independent-routes.service';
+import { findEndpointPathConflicts } from '@/utils/endpoint-path-conflicts';
 import { createHandlebarsEngine } from '@/utils/handlebars.util';
 import { LiveWebhooks } from '@/webhooks/live-webhooks';
 import { SlackInteractionWebhooks } from '@/webhooks/slack-interaction-webhooks';
@@ -115,6 +116,20 @@ export abstract class AbstractServer {
 		this.endpointHealth = resolveBackendHealthEndpointPath(this.globalConfig);
 
 		this.logger = Container.get(Logger);
+
+		this.warnAboutEndpointPathConflicts();
+	}
+
+	/** Warn instead of failing, so an upgrade does not stop an instance that runs today. */
+	private warnAboutEndpointPathConflicts() {
+		const conflicts = findEndpointPathConflicts(this.globalConfig);
+		if (conflicts.length === 0) return;
+
+		this.logger.warn(
+			'Some endpoint paths overlap. Requests to one of these paths can reach the wrong handler and fail with a 404.\n' +
+				conflicts.map((conflict) => `  - ${conflict}`).join('\n') +
+				'\nChange one of these environment variables so that no path is equal to, or starts with, another path.',
+		);
 	}
 
 	async configure(): Promise<void> {
