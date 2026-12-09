@@ -15,6 +15,7 @@ const contextOf = (
 ): ExecutionAdmissionContext => ({
 	artifact: { kind: 'workflow', id: 'wf-1', name: 'Nightly sync' },
 	projectId: PROJECT_ID,
+	projectType: 'team',
 	mode: 'trigger',
 	source: null,
 	engine: 'v1',
@@ -152,12 +153,31 @@ describe('ExecutionLimitPolicyCheck', () => {
 		setLimits(null, 50);
 		setUsage(null, 50);
 
-		const violations = await run(contextOf({ projectId: null }));
+		const violations = await run(contextOf({ projectId: null, projectType: null }));
 
 		expect(violations).toHaveLength(1);
 		expect(violations[0]).not.toHaveProperty('projectId');
 		expect(violations[0]).not.toHaveProperty('policyId');
 		expect(usageService.getCachedUsage).toHaveBeenCalledExactlyOnceWith({ type: 'instance' });
+	});
+
+	describe('project type', () => {
+		it.each(['personal', 'team'] as const)(
+			'passes the type of a %s project to the limit and the usage reads',
+			async (projectType) => {
+				await run(contextOf({ projectType }));
+
+				expect(limitsService.getApplicableLimits).toHaveBeenCalledExactlyOnceWith(
+					PROJECT_ID,
+					projectType,
+				);
+				expect(usageService.getCachedUsage).toHaveBeenCalledWith({
+					type: 'project',
+					projectId: PROJECT_ID,
+					projectType,
+				});
+			},
+		);
 	});
 
 	describe('fails open', () => {

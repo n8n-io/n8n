@@ -1,15 +1,23 @@
-import type { Scope, Role } from '@n8n/permissions';
+import type { Role } from '@n8n/permissions';
 import { ProjectTypes } from '@n8n/rest-api-client';
 import type {
 	Project,
 	ProjectImplicitMember,
+	ProjectListItem,
 	ProjectRelation,
 	ProjectSharingData,
 	ProjectType,
 } from '@n8n/rest-api-client';
 
 export { ProjectTypes };
-export type { Project, ProjectImplicitMember, ProjectRelation, ProjectSharingData, ProjectType };
+export type {
+	Project,
+	ProjectImplicitMember,
+	ProjectListItem,
+	ProjectRelation,
+	ProjectSharingData,
+	ProjectType,
+};
 
 export type ProjectMemberData = {
 	id: string;
@@ -23,10 +31,6 @@ export type ProjectMemberData = {
 	instanceRole?: { slug: string; displayName: string };
 	isPendingUser?: boolean;
 	isCurrentUser?: boolean;
-};
-export type ProjectListItem = ProjectSharingData & {
-	role: Role['slug'];
-	scopes?: Scope[];
 };
 export type ProjectsCount = Record<ProjectType, number>;
 

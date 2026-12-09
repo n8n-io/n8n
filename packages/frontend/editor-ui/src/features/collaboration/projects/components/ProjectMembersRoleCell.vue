@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import type { AllRolesMap, Role } from '@n8n/permissions';
 import { computed } from 'vue';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 import type { ProjectMemberData } from '../projects.types';

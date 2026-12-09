@@ -15,39 +15,56 @@ type NewPromotionProvider = Pick<
 	'name' | 'type' | 'authType' | 'config' | 'auth'
 >;
 
-@Service()
-export class PromotionProviderRepository extends BaseRepository<PromotionProvider> {
+// File-private. Never exported, never registered with DI.
+class PromotionProviderTable extends BaseRepository<PromotionProvider> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		super(PromotionProvider, dataSource.manager, transactionRunner);
 	}
+}
 
-	async findById(id: string, ctx: OperationContext = {}): Promise<PromotionProvider | null> {
-		return await this.managerFor(ctx).findOne(PromotionProvider, { where: { id } });
+@Service()
+export class PromotionProviderRepository {
+	private readonly table: PromotionProviderTable;
+
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		this.table = new PromotionProviderTable(dataSource, transactionRunner);
 	}
 
-	async insertProvider(provider: NewPromotionProvider): Promise<PromotionProvider> {
-		return await this.save(this.create(provider));
+	async findById(id: string, ctx: OperationContext): Promise<PromotionProvider | null> {
+		return await this.table.managerFor(ctx).findOne(PromotionProvider, { where: { id } });
+	}
+
+	async insertProvider(
+		provider: NewPromotionProvider,
+		ctx: OperationContext,
+	): Promise<PromotionProvider> {
+		const manager = this.table.managerFor(ctx);
+		return await manager.save(PromotionProvider, manager.create(PromotionProvider, provider));
 	}
 
 	/** Replaces name and credentials. Type and auth type are immutable. */
 	async updateProvider(
 		id: string,
 		changes: Partial<Pick<PromotionProvider, 'name' | 'config' | 'auth'>>,
+		ctx: OperationContext,
 	): Promise<void> {
-		await this.update({ id }, changes);
+		await this.table.managerFor(ctx).update(PromotionProvider, { id }, changes);
 	}
 
 	async updateProviderIfUnchanged(
 		id: string,
 		expected: Pick<PromotionProvider, 'config' | 'auth'>,
 		changes: Partial<Pick<PromotionProvider, 'name' | 'config' | 'auth'>>,
+		ctx: OperationContext,
 	): Promise<boolean> {
+		const manager = this.table.managerFor(ctx);
 		// PostgreSQL json needs jsonb equality. SQLite stores serialized JSON text.
 		const configUnchanged =
-			this.manager.connection.options.type === 'postgres'
+			manager.connection.options.type === 'postgres'
 				? 'CAST("config" AS jsonb) = CAST(:expectedConfig AS jsonb)'
 				: '"config" = :expectedConfig';
-		const result = await this.createQueryBuilder()
+		const result = await manager
+			.createQueryBuilder()
 			.update(PromotionProvider)
 			.set(changes)
 			.where('"id" = :id', { id })
@@ -62,9 +79,9 @@ export class PromotionProviderRepository extends BaseRepository<PromotionProvide
 	 * environment created after the caller's check still cannot lose its provider.
 	 */
 	/** Returns false when no row was deleted, for example after a concurrent delete. */
-	async deleteProvider(id: string): Promise<boolean> {
+	async deleteProvider(id: string, ctx: OperationContext): Promise<boolean> {
 		try {
-			const result = await this.delete({ id });
+			const result = await this.table.managerFor(ctx).delete(PromotionProvider, { id });
 			return (result.affected ?? 0) > 0;
 		} catch (error) {
 			if (isForeignKeyConstraintError(error)) {
@@ -74,12 +91,13 @@ export class PromotionProviderRepository extends BaseRepository<PromotionProvide
 		}
 	}
 
-	async listProviders(options: { offset: number; limit: number }) {
+	async listProviders(options: { offset: number; limit: number }, ctx: OperationContext) {
+		const manager = this.table.managerFor(ctx);
 		// TypeORM omits the LIMIT clause when `take` is falsy, so `take: 0` would
 		// return every row instead of none. Short-circuit to honor the limit.
-		if (options.limit <= 0) return { count: await this.count(), data: [] };
+		if (options.limit <= 0) return { count: await manager.count(PromotionProvider), data: [] };
 
-		const [data, count] = await this.findAndCount({
+		const [data, count] = await manager.findAndCount(PromotionProvider, {
 			order: { id: 'ASC' },
 			skip: options.offset,
 			take: options.limit,

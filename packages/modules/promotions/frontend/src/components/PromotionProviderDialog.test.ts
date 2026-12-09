@@ -86,6 +86,24 @@ describe('PromotionProviderDialog', () => {
 		api.fetchPromotionEnvironments.mockResolvedValue([]);
 	});
 
+	it('shows a message and blocks saving when the GitLab base URL is a repository URL', async () => {
+		await renderAddDialog('gitlab');
+
+		await fill({
+			name: 'GitLab',
+			'base-url': 'https://gitlab.com/acme/workflows.git',
+			password: 'test-token',
+		});
+		expect(screen.getByTestId('promotion-provider-base-url-error')).toHaveTextContent(
+			'Enter the server address, not a repository URL.',
+		);
+		expect(saveButton()).toBeDisabled();
+
+		await fill({ 'base-url': 'https://gitlab.com' });
+		expect(screen.queryByTestId('promotion-provider-base-url-error')).not.toBeInTheDocument();
+		expect(saveButton()).toBeEnabled();
+	});
+
 	it('requires a token for a new GitLab provider and keeps the dialog open to retry a failed save', async () => {
 		api.createPromotionProvider
 			.mockRejectedValueOnce(new Error('GitLab authentication failed.'))

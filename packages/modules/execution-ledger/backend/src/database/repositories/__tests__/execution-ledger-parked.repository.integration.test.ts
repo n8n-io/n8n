@@ -4,16 +4,10 @@ import { Container } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
 import { DataSource } from '@n8n/typeorm';
 
-import { ledgerRow } from '../../../__tests__/ledger-rows';
+import { ledgerRow, rawRow } from '../../../__tests__/ledger-rows';
 import { ExecutionLedgerParkedEntity } from '../../entities/execution-ledger-parked.entity';
 import type { RawLedgerRow } from '../../ledger-row.parser';
 import { ExecutionLedgerParkedRepository } from '../execution-ledger-parked.repository';
-
-const rawRow = (id: number, overrides: Partial<RawLedgerRow> = {}): RawLedgerRow => ({
-	id: String(id),
-	...ledgerRow({ executionId: `exec-${id}` }),
-	...overrides,
-});
 
 describe('ExecutionLedgerParkedRepository', () => {
 	let parked: ExecutionLedgerParkedRepository;
@@ -164,5 +158,134 @@ describe('ExecutionLedgerParkedRepository', () => {
 			['second', '1'],
 			['second', '2'],
 		]);
+	});
+
+	describe('findMaxParkedIdForStep', () => {
+		it('returns null when the step has no parked rows', async () => {
+			await park('other', [rawRow(1)]);
+
+			expect(await parked.findMaxParkedIdForStep('first')).toBeNull();
+		});
+
+		it('returns the highest parked primary key for that step only', async () => {
+			await park('first', [rawRow(1), rawRow(2)]);
+			await park('other', [rawRow(3)]);
+			const firstRows = (await parkedRows()).filter((r) => r.step === 'first');
+
+			expect(await parked.findMaxParkedIdForStep('first')).toBe(
+				Math.max(...firstRows.map((r) => r.id)),
+			);
+		});
+	});
+
+	describe('findBatchForReplay', () => {
+		it('reads in numeric ledgerId order, paginates with afterLedgerId, and respects maxParkedId', async () => {
+			await park('first', [rawRow(10), rawRow(2), rawRow(1)]);
+			await park('other', [rawRow(3)]);
+			const watermark = (await parked.findMaxParkedIdForStep('first'))!;
+			await park('first', [rawRow(20)]);
+
+			const firstPage = await txRunner.run(
+				{},
+				async (ctx) =>
+					await parked.findBatchForReplay({ step: 'first', maxParkedId: watermark, limit: 2 }, ctx),
+			);
+			expect(firstPage.map((r) => r.ledgerId)).toEqual(['1', '2']);
+			expect(firstPage.map((r) => String(r.raw.id))).toEqual(['1', '2']);
+
+			const secondPage = await txRunner.run(
+				{},
+				async (ctx) =>
+					await parked.findBatchForReplay(
+						{
+							step: 'first',
+							maxParkedId: watermark,
+							afterLedgerId: firstPage[firstPage.length - 1].ledgerId,
+							limit: 2,
+						},
+						ctx,
+					),
+			);
+			expect(secondPage.map((r) => r.ledgerId)).toEqual(['10']);
+		});
+
+		it('throws UnexpectedError without a transaction', async () => {
+			await expect(
+				parked.findBatchForReplay({ step: 'first', maxParkedId: 10, limit: 10 }, {}),
+			).rejects.toThrow(UnexpectedError);
+		});
+	});
+
+	describe('deleteByStepAndIds', () => {
+		it('deletes only the specified ids for that step, including more than 500 ids', async () => {
+			const rows = Array.from({ length: 600 }, (_, i) => rawRow(i + 1));
+			await park('first', rows);
+			await park('second', [rawRow(1)]);
+			const all = await parkedRows();
+			const firstIds = all.filter((r) => r.step === 'first').map((r) => r.id);
+			const secondId = all.find((r) => r.step === 'second')!.id;
+
+			const deleted = await txRunner.run(
+				{},
+				async (ctx) => await parked.deleteByStepAndIds('first', [...firstIds, secondId], ctx),
+			);
+
+			expect(deleted).toBe(600);
+			expect((await parkedRows()).map((r) => [r.step, r.ledgerId])).toEqual([['second', '1']]);
+		});
+
+		it('throws UnexpectedError without a transaction', async () => {
+			await expect(parked.deleteByStepAndIds('first', [1], {})).rejects.toThrow(UnexpectedError);
+		});
+	});
+
+	describe('deleteOccurredBefore', () => {
+		it('deletes rows strictly older than cutoff in batches and returns per-step counts', async () => {
+			const cutoff = new Date('2025-09-21T00:00:00.000Z');
+			await park('alpha', [
+				rawRow(1, { occurredAt: new Date('2025-09-19T12:00:00.000Z') }),
+				rawRow(2, { occurredAt: new Date('2025-09-20T23:59:59.999Z') }),
+				rawRow(3, { occurredAt: cutoff }),
+			]);
+			await park('beta', [
+				rawRow(4, { occurredAt: new Date('2025-09-18T00:00:00.000Z') }),
+				rawRow(5, { occurredAt: new Date('2025-09-22T00:00:00.000Z') }),
+			]);
+
+			const firstBatch = await txRunner.run(
+				{},
+				async (ctx) => await parked.deleteOccurredBefore(cutoff, 2, ctx),
+			);
+			expect(firstBatch).toEqual({ beta: 1, alpha: 1 });
+
+			const secondBatch = await txRunner.run(
+				{},
+				async (ctx) => await parked.deleteOccurredBefore(cutoff, 10, ctx),
+			);
+			expect(secondBatch).toEqual({ alpha: 1 });
+
+			const kept = await parkedRows();
+			expect(kept.map((r) => [r.step, r.ledgerId])).toEqual([
+				['alpha', '3'],
+				['beta', '5'],
+			]);
+		});
+
+		it('throws UnexpectedError without a transaction', async () => {
+			await expect(parked.deleteOccurredBefore(new Date(), 10, {})).rejects.toThrow(
+				UnexpectedError,
+			);
+		});
+	});
+
+	describe('countRowsByStep', () => {
+		it('returns an empty object when the table is empty and grouped counts otherwise', async () => {
+			expect(await parked.countRowsByStep()).toEqual({});
+
+			await park('alpha', [rawRow(1), rawRow(2)]);
+			await park('_unreadable', [rawRow(3)]);
+
+			expect(await parked.countRowsByStep()).toEqual({ alpha: 2, _unreadable: 1 });
+		});
 	});
 });

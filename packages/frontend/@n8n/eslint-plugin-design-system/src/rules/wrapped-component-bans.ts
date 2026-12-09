@@ -147,7 +147,7 @@ export const wrappedComponentBans = [
 	},
 	{
 		library: 'reka-ui',
-		prefixes: ['Tooltip'],
+		prefixes: ['Tooltip', 'injectTooltipProviderContext'],
 		allowedFolders: ['components/N8nTooltip'],
 		replacement: 'N8nTooltip',
 	},
@@ -162,6 +162,14 @@ export const wrappedComponentBans = [
 		prefixes: ['VisuallyHidden'],
 		allowedFolders: ['components/N8nVisuallyHidden'],
 		replacement: 'N8nVisuallyHidden',
+	},
+	{
+		library: 'element-plus',
+		names: ['ElDialog'],
+		componentPaths: ['dialog'],
+		templateNames: ['el-dialog', 'ElDialog'],
+		allowedFolders: ['components/N8nDialog'],
+		replacement: 'N8nDialog',
 	},
 	{
 		library: 'element-plus',

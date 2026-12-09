@@ -78,6 +78,7 @@ import { activateSkillDependencyTools } from '../skills/skill-dependency-tools';
 import type { MemoryTaskInfo } from '../memory/scoped-memory-task-runner';
 import { BackgroundTaskTracker } from '../state/background-task-tracker';
 import { AgentEventBus, type AgentAbortScope } from '../state/event-bus';
+import { OutputLimitReachedError } from '../model/output-limit-reached-error';
 import { generateRunId, RunStateManager, StaleResumeError } from '../state/run-state';
 import { startStreamSession } from '../streaming/stream-session';
 import type { StreamWriterGuard } from '../streaming/stream-writer-guard';
@@ -1156,7 +1157,12 @@ export class AgentRuntime {
 		sink.onTurnFolded?.();
 
 		if (turn.aiFinishReason !== 'tool-calls') {
-			if (turn.errorReason) throw new Error(turn.errorReason.message);
+			if (turn.errorReason) {
+				const { message } = turn.errorReason;
+				throw turn.aiFinishReason === 'length'
+					? new OutputLimitReachedError(message, modelCallContext.outputLimit)
+					: new Error(message);
+			}
 			state.structuredOutput = turn.structuredOutput;
 			this.emitTurnEnd(turn.newMessages, extractSettledToolCalls(turn.newMessages));
 			state.reachedStopCondition = true;
@@ -1215,6 +1221,7 @@ export class AgentRuntime {
 			providerOptions: prompt.providerOptions,
 			outputSpec: staticContext.outputSpec,
 			maxOutputTokens: staticContext.maxOutputTokens,
+			outputLimit: staticContext.outputLimit,
 			aiSdkOptions: this.buildAiSdkOptions(tools.toolMap, options),
 			onInputRejected: this.createInputRejectionHandler(ctx),
 			onToolInputStart: this.createWorkspacePrewarmHandler(tools.toolMap),

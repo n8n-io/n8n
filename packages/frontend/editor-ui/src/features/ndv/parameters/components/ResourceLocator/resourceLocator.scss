@@ -115,16 +115,6 @@ $--mode-selector-width: 92px;
 	min-height: 30px;
 }
 
-.selectIcon {
-	cursor: pointer;
-	transition: transform 0.3s;
-	transform: rotateZ(0);
-
-	&.isReverse {
-		transform: rotateZ(180deg);
-	}
-}
-
 .listModeInputContainer {
 	position: relative;
 	* {

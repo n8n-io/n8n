@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { policyActionSchema, type PolicyAction } from '@n8n/api-types';
-import { N8nIcon, type IconColor, type IconName } from '@n8n/design-system';
+import { N8nIcon, N8nSpinner, type IconColor, type IconName } from '@n8n/design-system';
 import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed } from 'vue';
@@ -63,16 +63,15 @@ function onChange(value: unknown) {
 			i18n.baseText('typeAvailabilityPolicies.access.ariaLabel', { interpolate: { name: label } })
 		"
 		size="small"
-		:class="$style.select"
+		:class="[$style.select, { [$style.disabled]: disabled }]"
 		data-test-id="type-access-select"
 		@update:model-value="onChange"
 	>
 		<template v-if="loading || valueIcon" #prefix>
-			<N8nIcon
+			<N8nSpinner
 				v-if="loading"
-				icon="loader-circle"
+				type="dots"
 				size="small"
-				spin
 				data-test-id="type-access-select-loading"
 			/>
 			<N8nIcon
@@ -106,6 +105,14 @@ function onChange(value: unknown) {
 .select {
 	width: 9.5rem;
 	flex-shrink: 0;
+}
+
+// The default disabled select looks like an enabled one, so a locked access would look editable.
+// An access that is not loaded keeps the default look, so it does not flash grey while it loads.
+.disabled :global(.el-input__inner) {
+	background-color: var(--background--disabled);
+	color: var(--text-color--disabled);
+	-webkit-text-fill-color: var(--text-color--disabled);
 }
 
 .option {

@@ -1,33 +1,18 @@
-import {
-	executionLimitSettingsSchema,
-	type ExecutionLimitPeriodUnit,
-	type ExecutionLimitSettings,
-} from '@n8n/api-types';
+import type { ExecutionLimitPeriodUnit } from '@n8n/api-types';
 
-import type { PolicyAssignmentRow } from './execution-limit-assignment.repository';
+import type { PolicyAssignmentRow, PolicyLimitsRow } from './execution-limit-assignment.repository';
 import type {
 	ExecutionLimitChange,
 	ExecutionLimits,
-	ProjectLimit,
+	ProjectLimits,
 	SharedPolicyInput,
 } from './execution-limits.types';
 
-/** A default limit for new projects equal to the instance limit is allowed. */
-export function isDefaultProjectLimitAboveInstanceLimit({
-	instanceMaxExecutions,
-	defaultProjectMaxExecutions,
-}: ExecutionLimitSettings): boolean {
-	return (
-		instanceMaxExecutions !== null &&
-		defaultProjectMaxExecutions !== null &&
-		defaultProjectMaxExecutions > instanceMaxExecutions
-	);
-}
-
-/** The instance limit will move out of the settings, so read it from the settings only here. */
-export function instanceLimitsFrom(settings: ExecutionLimitSettings): ExecutionLimits {
-	return { periodUnit: settings.periodUnit, maxExecutions: settings.instanceMaxExecutions };
-}
+/** What an instance has until an admin saves an instance limit for the first time. */
+export const DEFAULT_INSTANCE_LIMITS: ExecutionLimits = {
+	periodUnit: 'month',
+	maxExecutions: null,
+};
 
 /**
  * True when the maximum is above the instance limit and each policy period fits in one
@@ -48,42 +33,22 @@ export function isAboveInstanceLimit(
 	);
 }
 
-export function diffLimitSettings(
-	before: ExecutionLimitSettings,
-	after: ExecutionLimitSettings,
+export function diffInstanceLimits(
+	before: ExecutionLimits,
+	after: ExecutionLimits,
 ): ExecutionLimitChange[] {
-	return executionLimitSettingsSchema
-		.keyof()
-		.options.filter((field) => before[field] !== after[field])
-		.map((field) => ({
-			projectId: null,
-			field,
-			oldValue: before[field],
-			newValue: after[field],
-		}));
-}
+	const fields = [
+		{ field: 'periodUnit', oldValue: before.periodUnit, newValue: after.periodUnit },
+		{
+			field: 'instanceMaxExecutions',
+			oldValue: before.maxExecutions,
+			newValue: after.maxExecutions,
+		},
+	] as const;
 
-export function diffProjectLimits(
-	before: ProjectLimit[],
-	after: ProjectLimit[],
-): ExecutionLimitChange[] {
-	const oldValues = new Map(
-		before.map(({ projectId, maxExecutions }) => [projectId, maxExecutions]),
-	);
-	const newValues = new Map(
-		after.map(({ projectId, maxExecutions }) => [projectId, maxExecutions]),
-	);
-
-	return [...new Set([...newValues.keys(), ...oldValues.keys()])]
-		.map(
-			(projectId): ExecutionLimitChange => ({
-				projectId,
-				field: 'projectMaxExecutions',
-				oldValue: oldValues.get(projectId) ?? null,
-				newValue: newValues.get(projectId) ?? null,
-			}),
-		)
-		.filter(({ oldValue, newValue }) => oldValue !== newValue);
+	return fields
+		.filter(({ oldValue, newValue }) => oldValue !== newValue)
+		.map((change) => ({ projectId: null, ...change }));
 }
 
 /** True when the name, the period and the maximum stay the same. */
@@ -96,6 +61,11 @@ const PERIOD_DAYS: Record<ExecutionLimitPeriodUnit, number> = {
 	week: 7,
 	month: 30,
 };
+
+export function toProjectLimits(row: PolicyLimitsRow): ProjectLimits {
+	const { policyId, name, periodUnit, maxExecutions } = row;
+	return { periodUnit, maxExecutions, policy: { id: policyId, name } };
+}
 
 /**
  * The policy that applies to each project: the lowest daily rate when a project has several.

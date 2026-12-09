@@ -7,11 +7,13 @@ import { collectBinaryDataIds } from 'n8n-core';
 import type { JSONSchema7 } from 'json-schema';
 import type {
 	IDataObject,
+	INode,
 	INodeCredentialsDetails,
 	INodeParameters,
+	INodeType,
 	IWorkflowExecuteAdditionalData,
 } from 'n8n-workflow';
-import { nodeNameToToolName } from 'n8n-workflow';
+import { NodeHelpers, nodeNameToToolName } from 'n8n-workflow';
 import { z } from 'zod';
 
 import { resolveToolNodeType, type EphemeralNodeExecutor } from '@/node-execution';
@@ -152,6 +154,62 @@ async function resolveInputSchema(
 	return { schema: z.object({ files: FILES_INPUT_SCHEMA }).passthrough(), acceptsFiles: true };
 }
 
+type NodeToolSchema = Extract<AgentJsonToolConfig, { type: 'node' }>;
+
+function nonEmptyString(value: unknown): string | undefined {
+	return typeof value === 'string' && value.trim() ? value : undefined;
+}
+
+function resolveNodeToolDescription(toolSchema: NodeToolSchema, resolvedNodeType: string): string {
+	const parameters = toolSchema.node.nodeParameters as INodeParameters | undefined;
+	const toolDescription = nonEmptyString(parameters?.toolDescription);
+	const refDescription = nonEmptyString(toolSchema.description);
+
+	if (parameters?.descriptionType !== 'auto' && toolDescription) return toolDescription;
+	if (refDescription) return refDescription;
+
+	return (
+		generatedToolDescription(toolSchema, resolvedNodeType) ?? `Execute the ${resolvedNodeType} node`
+	);
+}
+
+/**
+ * Build the description the canvas builds for `descriptionType: 'auto'`.
+ * A node type the helper cannot read falls through to the generic text.
+ */
+function generatedToolDescription(
+	toolSchema: NodeToolSchema,
+	resolvedNodeType: string,
+): string | undefined {
+	let nodeType: INodeType;
+	try {
+		nodeType = Container.get(NodeTypesProxy).getByNameAndVersion(
+			resolvedNodeType,
+			toolSchema.node.nodeTypeVersion,
+		);
+	} catch (error) {
+		if (error instanceof NodeTypesProviderMissingError) throw error;
+		return undefined;
+	}
+
+	if (!Array.isArray(nodeType?.description?.properties)) return undefined;
+
+	const node: INode = {
+		id: toolSchema.name,
+		name: toolSchema.name,
+		type: resolvedNodeType,
+		typeVersion: toolSchema.node.nodeTypeVersion,
+		position: [0, 0],
+		parameters: (toolSchema.node.nodeParameters ?? {}) as INodeParameters,
+	};
+
+	try {
+		return nonEmptyString(NodeHelpers.getToolDescriptionForNode(node, nodeType));
+	} catch {
+		return undefined;
+	}
+}
+
 /**
  * Convert a single {@link NodeToolDescriptor} marker (from `ToolFromNode.build()`) into
  * a real `BuiltTool` backed by {@link EphemeralNodeExecutor}.
@@ -190,7 +248,7 @@ export async function resolveNodeTool(
 
 	const { schema, acceptsFiles } = await resolveInputSchema(toolSchema, ctx);
 	const built = new Tool(sanitizedName)
-		.description(toolSchema.description ?? `Execute the ${nodeType} node`)
+		.description(resolveNodeToolDescription(toolSchema, nodeType))
 		.input(schema)
 		.handler(async (toolInput: Record<string, unknown>, toolCtx) => {
 			const { files, ...rest } = toolInput;
