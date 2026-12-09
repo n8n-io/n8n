@@ -2089,6 +2089,30 @@ describe('StepReadyHandler spawned steps', () => {
 		expect(queue.publish).not.toHaveBeenCalled();
 	});
 
+	it('runs the node again with the inputs of its action and the sub-execution result when a sub-execution resume dispatches the step', async () => {
+		const cause = {
+			kind: 'subExecution' as const,
+			executionId: 'exec-sub',
+			status: 'completed' as const,
+			result: [{ nodeId: 'x', iteration: 0, outputs: [[{ json: { from: 'sub-execution' } }]] }],
+		};
+		const { handler, stepStore, executor } = setup({
+			step: { ...spawnedStep, waitDeclaration: { subExecutionId: 'exec-sub' }, resumeCause: cause },
+		});
+
+		await handler.handle(spawnedEvent);
+
+		expect(executor?.execute).toHaveBeenCalledWith(
+			expect.objectContaining({ inputs: [[{ json: { q: 2 } }], null], resume: cause }),
+		);
+		expect(stepStore.completeStep).toHaveBeenCalledExactlyOnceWith(
+			'step-s',
+			1,
+			[[{ json: { ok: true } }]],
+			null,
+		);
+	});
+
 	it.each<[string, Parameters<typeof setup>[0], string]>([
 		[
 			'its round does not exist',
@@ -2103,6 +2127,16 @@ describe('StepReadyHandler spawned steps', () => {
 		[
 			'the inputs of its action are of an unknown kind',
 			{ actions: [round.actions[0], { nodeId: 'b', inputs: { kind: 'ref', step: 'x' } }] },
+			'whose inputs are of an unknown kind or shape',
+		],
+		[
+			'the inputs of its action carry a slot list under a kind other than raw',
+			{
+				actions: [
+					round.actions[0],
+					{ nodeId: 'b', inputs: { kind: 'ref', value: [[{ json: { q: 2 } }]] } },
+				],
+			},
 			'whose inputs are of an unknown kind or shape',
 		],
 		[

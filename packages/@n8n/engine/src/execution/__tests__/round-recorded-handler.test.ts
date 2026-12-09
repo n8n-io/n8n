@@ -291,13 +291,16 @@ describe('RoundRecordedHandler', () => {
 		expect(stepQueue.publish).not.toHaveBeenCalled();
 	});
 
-	it('throws, creating nothing, when an action names no target node', async () => {
+	it.each([
+		['names no target node', { inputs: { kind: 'raw', value: [] } }],
+		['names an empty target node', { nodeId: '', inputs: { kind: 'raw', value: [] } }],
+	])('throws, creating nothing, when an action %s', async (_, action) => {
 		const stepStore = makeStepStore(
 			{},
 			{
 				loadRound: vi.fn().mockResolvedValue({
 					...round,
-					actions: [round.actions[0], { inputs: { kind: 'raw', value: [] } }],
+					actions: [round.actions[0], action],
 				}),
 			},
 		);
