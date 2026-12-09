@@ -146,7 +146,7 @@ export function formatUnpublishedDependencyError(violations) {
 	return [
 		'Published npm packages depend on workspace packages that are not published on npm:',
 		...lines,
-		'Either remove/bundle the dependency or bootstrap the package on npm and configure Trusted Publishing.',
+		'Either remove/bundle the dependency or onboard the package with `node .github/scripts/onboard-npm-package.mjs <package-path>`.',
 	].join('\n');
 }
 

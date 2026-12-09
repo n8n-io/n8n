@@ -1,0 +1,147 @@
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
+import { getMonorepoProjects } from './pnpm-utils.mjs';
+import { isPackagePublishedOnNpm } from './publish-existing-npm-packages.mjs';
+
+const BOOTSTRAP_VERSION = '0.0.0-tp';
+const BOOTSTRAP_TAG = 'tp-setup';
+const TRUST_REPO = 'n8n-io/n8n';
+const TRUST_WORKFLOW_FILE = 'release-publish.yml';
+const TRUST_ENVIRONMENT = 'npm';
+
+/**
+ * Resolve and validate a workspace package from a relative or absolute path.
+ *
+ * @param {string} packagePathArg
+ * @param {import('./pnpm-utils.mjs').PnpmPackage[]} projects
+ * @param {string} [cwd]
+ * @returns {import('./pnpm-utils.mjs').PnpmPackage}
+ */
+export function resolveOnboardPackage(packagePathArg, projects, cwd = process.cwd()) {
+	if (!packagePathArg) {
+		throw new Error(
+			'Usage: node .github/scripts/onboard-npm-package.mjs <package-path> [--dry-run]',
+		);
+	}
+	const resolvedTarget = path.resolve(cwd, packagePathArg);
+	const pkg = projects.find((entry) => path.resolve(entry.path) === resolvedTarget);
+	if (!pkg) {
+		throw new Error(`No workspace package found at '${packagePathArg}'`);
+	}
+	if (pkg.private || pkg.name === 'n8n-monorepo') {
+		throw new Error(`Package '${pkg.name}' is private and cannot be published to npm`);
+	}
+	return pkg;
+}
+
+/**
+ * Build the npm trust command arguments for configuring GitHub Actions OIDC trusted publishing.
+ *
+ * @param {string} packageName
+ * @returns {string[]}
+ */
+export function buildNpmTrustArgs(packageName) {
+	return [
+		'trust',
+		'github',
+		packageName,
+		'--repo',
+		TRUST_REPO,
+		'--file',
+		TRUST_WORKFLOW_FILE,
+		'--env',
+		TRUST_ENVIRONMENT,
+		'--allow-publish',
+		'--yes',
+	];
+}
+
+/**
+ * Run a command inheriting stdio so interactive 2FA prompts work cleanly.
+ *
+ * @param {string} command
+ * @param {string[]} args
+ * @param {{ cwd?: string }} [options]
+ */
+async function runInteractive(command, args, options = {}) {
+	const exitCode = await new Promise((resolve, reject) => {
+		const child = spawn(command, args, { stdio: 'inherit', cwd: options.cwd });
+		child.on('error', reject);
+		child.on('close', (code, signal) => {
+			if (signal) reject(new Error(`${command} terminated by signal ${signal}`));
+			else resolve(code ?? 1);
+		});
+	});
+	if (exitCode !== 0) {
+		throw new Error(`${command} ${args.join(' ')} exited with code ${exitCode}`);
+	}
+}
+
+async function main() {
+	const rawArgs = process.argv.slice(2);
+	const dryRun = rawArgs.includes('--dry-run');
+	const packagePathArg = rawArgs.find((arg) => !arg.startsWith('--'));
+
+	const projects = await getMonorepoProjects();
+	const pkg = resolveOnboardPackage(packagePathArg ?? '', projects);
+	const exists = await isPackagePublishedOnNpm(pkg.name);
+
+	const pnpmHomeBin = process.env.PNPM_HOME ? path.join(process.env.PNPM_HOME, 'pnpm') : null;
+	const pnpmBin = pnpmHomeBin && existsSync(pnpmHomeBin) ? pnpmHomeBin : 'pnpm';
+	const trustArgs = buildNpmTrustArgs(pkg.name);
+
+	if (dryRun) {
+		console.log(`[dry-run] Package: ${pkg.name} (${pkg.path})`);
+		console.log(
+			exists
+				? `[dry-run] Already exists on npm — would skip ${BOOTSTRAP_VERSION} bootstrap publish`
+				: `[dry-run] Would publish ${pkg.name}@${BOOTSTRAP_VERSION} under tag '${BOOTSTRAP_TAG}'`,
+		);
+		console.log(`[dry-run] Would run: npm ${trustArgs.join(' ')}`);
+		return;
+	}
+
+	if (!exists) {
+		console.log(`Bootstrapping ${pkg.name}@${BOOTSTRAP_VERSION} on npm (tag: ${BOOTSTRAP_TAG})...`);
+		const manifestPath = path.join(pkg.path, 'package.json');
+		const originalManifest = await readFile(manifestPath, 'utf8');
+		try {
+			const parsed = JSON.parse(originalManifest);
+			parsed.version = BOOTSTRAP_VERSION;
+			await writeFile(manifestPath, `${JSON.stringify(parsed, null, 2)}\n`);
+			await runInteractive(
+				pnpmBin,
+				[
+					'publish',
+					'--access',
+					'public',
+					'--tag',
+					BOOTSTRAP_TAG,
+					'--no-git-checks',
+					'--ignore-scripts',
+				],
+				{ cwd: pkg.path },
+			);
+		} finally {
+			await writeFile(manifestPath, originalManifest);
+		}
+	} else {
+		console.log(`${pkg.name} already exists on npm; skipping bootstrap publish.`);
+	}
+
+	console.log(`Configuring npm Trusted Publishing for ${pkg.name}...`);
+	await runInteractive('npm', trustArgs);
+	console.log(
+		`Done. ${pkg.name} is onboarded for ${TRUST_REPO}/${TRUST_WORKFLOW_FILE} (env: ${TRUST_ENVIRONMENT}).`,
+	);
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+	main().catch((err) => {
+		console.error(err);
+		process.exit(1);
+	});
+}
