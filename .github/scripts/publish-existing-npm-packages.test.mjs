@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 
 import {
 	buildPnpmPublishArgs,
+	findUnpublishedDependencies,
+	formatUnpublishedDependencyError,
 	isPackagePublishedOnNpm,
 	partitionPublishedPackages,
 } from './publish-existing-npm-packages.mjs';
@@ -78,7 +80,7 @@ describe('isPackagePublishedOnNpm', () => {
 });
 
 describe('partitionPublishedPackages', () => {
-	it('ignores private packages and separates published from unpublished packages', async () => {
+	it('ignores private packages, separates published from unpublished, and bounds concurrency', async () => {
 		const packages = [
 			{ name: 'n8n', private: true, version: '3.6.0', path: '/repo/packages/cli' },
 			{
@@ -94,25 +96,107 @@ describe('partitionPublishedPackages', () => {
 				path: '/repo/packages/@n8n/unreleased',
 			},
 			{ name: 'n8n-workflow', private: false, version: '3.6.0', path: '/repo/packages/workflow' },
+			{ name: '@n8n/utils', private: false, version: '2.6.0', path: '/repo/packages/@n8n/utils' },
 		];
 		const checked = [];
+		let active = 0;
+		let maxActive = 0;
 		const { published, unpublished } = await partitionPublishedPackages(packages, {
 			checkPublished: async (name) => {
+				active++;
+				maxActive = Math.max(maxActive, active);
 				checked.push(name);
+				await new Promise((resolve) => setTimeout(resolve, 10));
+				active--;
 				return name !== '@n8n/unreleased';
 			},
 			concurrency: 2,
 		});
 
-		assert.deepEqual(checked.sort(), ['@n8n/unreleased', '@n8n/workflow-sdk', 'n8n-workflow']);
+		assert.equal(maxActive, 2);
+		assert.deepEqual(checked.sort(), [
+			'@n8n/unreleased',
+			'@n8n/utils',
+			'@n8n/workflow-sdk',
+			'n8n-workflow',
+		]);
 		assert.deepEqual(
 			published.map((pkg) => pkg.name),
-			['@n8n/workflow-sdk', 'n8n-workflow'],
+			['@n8n/workflow-sdk', 'n8n-workflow', '@n8n/utils'],
 		);
 		assert.deepEqual(
 			unpublished.map((pkg) => pkg.name),
 			['@n8n/unreleased'],
 		);
+	});
+});
+
+describe('findUnpublishedDependencies', () => {
+	it('reports published packages that depend on unpublished or private workspace packages', async () => {
+		const allPackages = [
+			{ name: 'n8n-workflow', private: false, version: '3.6.0', path: '/repo/workflow' },
+			{ name: '@n8n/utils', private: false, version: '2.6.0', path: '/repo/utils' },
+			{ name: '@n8n/new-helper', private: false, version: '0.1.0', path: '/repo/new-helper' },
+			{ name: '@n8n/internal', private: true, version: '0.1.0', path: '/repo/internal' },
+			{ name: '@n8n/dev-only', private: true, version: '0.1.0', path: '/repo/dev-only' },
+		];
+		const publishedPackages = allPackages.slice(0, 2);
+		const manifests = new Map([
+			[
+				'/repo/workflow',
+				{
+					dependencies: {
+						'@n8n/utils': 'workspace:*',
+						'@n8n/new-helper': 'workspace:*',
+						zod: 'catalog:',
+					},
+					optionalDependencies: {
+						'@n8n/internal': 'workspace:*',
+					},
+					devDependencies: {
+						'@n8n/dev-only': 'workspace:*',
+					},
+				},
+			],
+			['/repo/utils', { dependencies: {} }],
+		]);
+
+		const violations = await findUnpublishedDependencies(publishedPackages, allPackages, {
+			readManifest: async (pkgPath) => manifests.get(pkgPath),
+		});
+
+		assert.deepEqual(violations, [
+			{
+				dependent: 'n8n-workflow',
+				dependency: '@n8n/new-helper',
+				section: 'dependencies',
+				reason: 'unpublished',
+			},
+			{
+				dependent: 'n8n-workflow',
+				dependency: '@n8n/internal',
+				section: 'optionalDependencies',
+				reason: 'private',
+			},
+		]);
+		assert.match(
+			formatUnpublishedDependencyError(violations),
+			/n8n-workflow \(dependencies\) -> @n8n\/new-helper \(unpublished\)/,
+		);
+	});
+
+	it('returns an empty list when all runtime workspace dependencies are published', async () => {
+		const allPackages = [
+			{ name: 'n8n-workflow', private: false, version: '3.6.0', path: '/repo/workflow' },
+			{ name: '@n8n/utils', private: false, version: '2.6.0', path: '/repo/utils' },
+		];
+
+		const violations = await findUnpublishedDependencies(allPackages, allPackages, {
+			readManifest: async (pkgPath) =>
+				pkgPath === '/repo/workflow' ? { dependencies: { '@n8n/utils': 'workspace:*' } } : {},
+		});
+
+		assert.deepEqual(violations, []);
 	});
 });
 

@@ -86,6 +86,10 @@ async function setLatestForMonorepoPackages() {
 	const { published: publishedPackages, unpublished } =
 		await partitionPublishedPackages(candidates);
 
+	if (publishedPackages.length === 0) {
+		throw new Error('No already-published npm packages found in the workspace');
+	}
+
 	for (const pkg of unpublished) {
 		console.log(`Skipped ${pkg.name}: not published on npm`);
 	}

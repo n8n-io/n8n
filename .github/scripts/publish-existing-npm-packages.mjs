@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -9,6 +10,7 @@ const NPM_REGISTRY = 'https://registry.npmjs.org';
 const DEFAULT_CONCURRENCY = 8;
 const DEFAULT_RETRIES = 2;
 const DEFAULT_RETRY_DELAY_MS = 1000;
+const RUNTIME_DEPENDENCY_SECTIONS = ['dependencies', 'peerDependencies', 'optionalDependencies'];
 
 /**
  * Check whether a package already exists on the npm registry.
@@ -87,6 +89,68 @@ export async function partitionPublishedPackages(
 }
 
 /**
+ * Find runtime workspace dependencies of published packages that are not published on npm.
+ * Publishing a package that points to a skipped or private workspace package would upload
+ * an uninstallable manifest.
+ *
+ * @param {import('./pnpm-utils.mjs').PnpmPackage[]} publishedPackages
+ * @param {import('./pnpm-utils.mjs').PnpmPackage[]} allPackages
+ * @param {{ readManifest?: (pkgPath: string) => Promise<Record<string, unknown>> }} [options]
+ * @returns {Promise<Array<{ dependent: string, dependency: string, section: string, reason: 'private' | 'unpublished' }>>}
+ */
+export async function findUnpublishedDependencies(
+	publishedPackages,
+	allPackages,
+	{
+		readManifest = async (pkgPath) =>
+			JSON.parse(await readFile(path.join(pkgPath, 'package.json'), 'utf8')),
+	} = {},
+) {
+	const allByName = new Map(allPackages.map((pkg) => [pkg.name, pkg]));
+	const publishedNames = new Set(publishedPackages.map((pkg) => pkg.name));
+	const violations = [];
+
+	for (const pkg of publishedPackages) {
+		const manifest = await readManifest(pkg.path);
+		for (const section of RUNTIME_DEPENDENCY_SECTIONS) {
+			const deps = manifest[section];
+			if (!deps || typeof deps !== 'object') continue;
+			for (const [depName, specifier] of Object.entries(deps)) {
+				if (typeof specifier !== 'string' || !specifier.startsWith('workspace:')) continue;
+				const target = allByName.get(depName);
+				if (!target || publishedNames.has(depName)) continue;
+				violations.push({
+					dependent: pkg.name,
+					dependency: depName,
+					section,
+					reason: target.private ? 'private' : 'unpublished',
+				});
+			}
+		}
+	}
+
+	return violations;
+}
+
+/**
+ * Format dependency violations into an actionable error message.
+ *
+ * @param {Array<{ dependent: string, dependency: string, section: string, reason: 'private' | 'unpublished' }>} violations
+ * @returns {string}
+ */
+export function formatUnpublishedDependencyError(violations) {
+	const lines = violations.map(
+		({ dependent, dependency, section, reason }) =>
+			`  - ${dependent} (${section}) -> ${dependency} (${reason})`,
+	);
+	return [
+		'Published npm packages depend on workspace packages that are not published on npm:',
+		...lines,
+		'Either remove/bundle the dependency or bootstrap the package on npm and configure Trusted Publishing.',
+	].join('\n');
+}
+
+/**
  * Build pnpm CLI arguments to recursively publish only the given packages.
  *
  * @param {import('./pnpm-utils.mjs').PnpmPackage[]} publishedPackages
@@ -106,13 +170,33 @@ export function buildPnpmPublishArgs(publishedPackages, extraArgs) {
 }
 
 async function main() {
-	const extraArgs = process.argv.slice(2);
+	const rawArgs = process.argv.slice(2);
+	const checkOnly = rawArgs.includes('--check-only');
+	const extraArgs = rawArgs.filter((arg) => arg !== '--check-only');
+
 	const projects = await getMonorepoProjects();
 	const { published, unpublished } = await partitionPublishedPackages(projects);
 
 	for (const pkg of unpublished) {
 		console.log(`Skipping unpublished npm package: ${pkg.name}`);
 	}
+
+	if (published.length === 0) {
+		throw new Error('No already-published npm packages found in the workspace');
+	}
+
+	const violations = await findUnpublishedDependencies(published, projects);
+	if (violations.length > 0) {
+		throw new Error(formatUnpublishedDependencyError(violations));
+	}
+
+	if (checkOnly) {
+		console.log(
+			`Verified ${published.length} published npm package(s) have no unpublished workspace dependencies`,
+		);
+		return;
+	}
+
 	console.log(
 		`Publishing ${published.length} existing npm package(s) (skipped ${unpublished.length} unpublished)`,
 	);
