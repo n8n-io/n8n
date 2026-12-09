@@ -2245,6 +2245,7 @@
 	"agentSessions.timeline.workflowError": "Workflow call did not produce an execution",
 	"agentSessions.timeline.nodeError": "Tool experienced an error",
 	"agentSessions.timeline.executionFailed": "Execution failed",
+	"agentSessions.timeline.fixErrorsPrompt": "Find and fix the errors in session {sessionId}",
 	"agentSessions.timeline.executionInterrupted": "Execution interrupted",
 	"agentSessions.timeline.executionFailedFallback": "The agent execution failed before completing.",
 	"agentSessions.timeline.executionInterruptedFallback": "The agent execution was interrupted before completing.",
