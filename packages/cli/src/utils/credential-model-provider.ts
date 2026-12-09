@@ -15,4 +15,5 @@ export const CREDENTIAL_TO_MODEL_PROVIDER: Record<string, string> = {
 	customModelEndpointApi: 'openai',
 	aws: 'aws-bedrock',
 	awsAssumeRole: 'aws-bedrock',
+	googleVertexAiApi: 'google-vertex',
 } satisfies Record<(typeof INSTANCE_AI_MODEL_CREDENTIAL_TYPES)[number], string>;

@@ -3,6 +3,7 @@ import type {
 	INSTANCE_AI_SEARCH_CREDENTIAL_TYPES,
 	InstanceAiSandboxProvider,
 } from '@n8n/api-types';
+import type { BaseTextKey } from '@n8n/i18n';
 
 import { SANDBOX_PROVIDER_LABELS } from './constants';
 
@@ -11,8 +12,10 @@ export type InstanceAiModelProvider =
 	| 'openai'
 	| 'openrouter'
 	| 'aws-bedrock'
+	| 'google-vertex'
 	| 'custom';
 export type InstanceAiSearchProvider = 'searxng' | 'brave' | 'disabled';
+type ModelCredentialType = (typeof INSTANCE_AI_MODEL_CREDENTIAL_TYPES)[number];
 
 export const INSTANCE_AI_CURATED_MODELS = {
 	anthropic: ['claude-opus-5-5', 'claude-sonnet-5-5'],
@@ -26,6 +29,7 @@ export const INSTANCE_AI_CURATED_MODELS = {
 		'moonshotai/kimi-k3',
 	],
 	'aws-bedrock': [],
+	'google-vertex': [],
 	custom: [],
 } as const satisfies Record<InstanceAiModelProvider, readonly string[]>;
 
@@ -33,14 +37,8 @@ export const INSTANCE_AI_CURATED_MODELS = {
 export const CUSTOM_MODEL_ENDPOINT_CREDENTIAL_TYPE =
 	'customModelEndpointApi' satisfies (typeof INSTANCE_AI_MODEL_CREDENTIAL_TYPES)[number];
 
-/** Bedrock signs in with access keys, or with an IAM role that n8n assumes. The first is the default. */
-export const AWS_BEDROCK_CREDENTIAL_TYPES = [
-	'aws',
-	'awsAssumeRole',
-] as const satisfies ReadonlyArray<(typeof INSTANCE_AI_MODEL_CREDENTIAL_TYPES)[number]>;
-
 /** The fields of the AWS credential types that the Assistant reads. The other fields are for other AWS services. */
-export const AWS_BEDROCK_CREDENTIAL_FIELDS: ReadonlySet<string> = new Set([
+const AWS_BEDROCK_CREDENTIAL_FIELDS = [
 	'region',
 	'accessKeyId',
 	'secretAccessKey',
@@ -55,14 +53,52 @@ export const AWS_BEDROCK_CREDENTIAL_FIELDS: ReadonlySet<string> = new Set([
 	'roleSessionName',
 	'customEndpoints',
 	'bedrockRuntimeEndpoint',
-]);
+];
 
-export const INSTANCE_AI_MODEL_PROVIDERS = [
+/** How the model step shows the fields of a credential type. A type without an entry shows all its fields. */
+export const MODEL_CREDENTIAL_FORMS: Partial<
+	Record<
+		ModelCredentialType,
+		{
+			/** The name of the sign-in method, for an option with more than one credential type */
+			label?: BaseTextKey;
+			/** The fields that the Assistant reads. Only these fields are shown and saved. */
+			fields?: readonly string[];
+			/** Fields that the credential type leaves optional, but the Assistant needs */
+			requiredFields?: readonly string[];
+		}
+	>
+> = {
+	aws: {
+		label: 'instanceAi.onboarding.model.signIn.awsKeys',
+		fields: AWS_BEDROCK_CREDENTIAL_FIELDS,
+		requiredFields: ['accessKeyId', 'secretAccessKey'],
+	},
+	awsAssumeRole: {
+		label: 'instanceAi.onboarding.model.signIn.awsRole',
+		fields: AWS_BEDROCK_CREDENTIAL_FIELDS,
+	},
+	// The project list needs a saved credential, so the form asks for the project ID
+	googleVertexAiApi: { fields: ['region', 'email', 'privateKey', 'projectId'] },
+};
+
+export const INSTANCE_AI_MODEL_PROVIDERS: ReadonlyArray<{
+	id: InstanceAiModelProvider;
+	/** The credential types that the option saves. The first is the default. */
+	credentialTypes: readonly [ModelCredentialType, ...ModelCredentialType[]];
+	label: string | null;
+	/** The placeholder of the API key field. An option without it shows the fields of its credential type instead. */
+	placeholder?: string;
+	/** The placeholder of the model field, for an option without a model list */
+	modelPlaceholder?: string;
+	modelHint?: BaseTextKey;
+}> = [
 	{
 		id: 'anthropic',
 		credentialTypes: ['anthropicApi'],
 		label: 'Anthropic',
 		placeholder: 'sk-ant-…',
+		modelHint: 'instanceAi.onboarding.model.anthropicHint',
 	},
 	{
 		id: 'openai',
@@ -78,24 +114,27 @@ export const INSTANCE_AI_MODEL_PROVIDERS = [
 	},
 	{
 		id: 'aws-bedrock',
-		credentialTypes: AWS_BEDROCK_CREDENTIAL_TYPES,
+		// Access keys, or an IAM role that n8n assumes
+		credentialTypes: ['aws', 'awsAssumeRole'],
 		label: 'Amazon Bedrock',
-		placeholder: undefined,
+		// The ID of a model or of an inference profile
+		modelPlaceholder: 'eu.anthropic.claude-opus-5-5',
+		modelHint: 'instanceAi.onboarding.model.bedrockModelHint',
+	},
+	{
+		id: 'google-vertex',
+		credentialTypes: ['googleVertexAiApi'],
+		label: 'Google Vertex AI',
+		modelPlaceholder: 'claude-opus-5-5',
+		modelHint: 'instanceAi.onboarding.model.vertexModelHint',
 	},
 	{
 		id: 'custom',
 		credentialTypes: [CUSTOM_MODEL_ENDPOINT_CREDENTIAL_TYPE],
 		label: null,
-		placeholder: undefined,
+		modelPlaceholder: 'qwen3-coder',
 	},
-] as const satisfies ReadonlyArray<{
-	id: InstanceAiModelProvider;
-	/** The credential types that the option saves. The first is the default. */
-	credentialTypes: ReadonlyArray<(typeof INSTANCE_AI_MODEL_CREDENTIAL_TYPES)[number]>;
-	label: string | null;
-	/** The placeholder of the API key field. Options with credential fields of their own have no such field. */
-	placeholder?: string;
-}>;
+];
 
 /** The model option that saves this credential type. */
 export function modelProviderForCredentialType(type: string | undefined) {

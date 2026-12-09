@@ -71,6 +71,44 @@ const awsTypes = {
 		],
 	},
 } satisfies Record<string, ICredentialType>;
+// The Vertex type takes the service account fields of its parent, which also has a field of other Google services
+const googleTypes = {
+	googleApi: {
+		name: 'googleApi',
+		displayName: 'Google Service Account API',
+		properties: [
+			{
+				displayName: 'Region',
+				name: 'region',
+				type: 'options',
+				options: [{ name: 'Global', value: 'global' }],
+				default: 'global',
+			},
+			string('email', { required: true }),
+			string('privateKey', { required: true, typeOptions: { password: true } }),
+			string('delegatedEmail'),
+		],
+	},
+	googleVertexAiApi: {
+		name: 'googleVertexAiApi',
+		displayName: 'Google Vertex AI',
+		extends: ['googleApi'],
+		properties: [
+			{
+				displayName: 'Project',
+				name: 'project',
+				type: 'options',
+				options: [{ name: 'Custom', value: '__custom__' }],
+				default: '__custom__',
+				required: true,
+			},
+			string('projectId', {
+				required: true,
+				displayOptions: { show: { project: ['__custom__'] } },
+			}),
+		],
+	},
+} satisfies Record<string, ICredentialType>;
 
 vi.mock('@/app/stores/pushConnection.store', () => ({
 	usePushConnectionStore: () => ({ addEventListener: vi.fn() }),
@@ -98,6 +136,15 @@ function inputFor(element: HTMLElement): HTMLInputElement {
 	const input = element.querySelector('input');
 	if (!input) throw new Error('Expected an input');
 	return input;
+}
+
+async function chooseModelProvider(label: string) {
+	await fireEvent.click(inputFor(await screen.findByTestId('assistant-model-provider')));
+	await fireEvent.click(await screen.findByText(label));
+}
+
+async function type(testId: string, value: string) {
+	await fireEvent.update(inputFor(await screen.findByTestId(testId)), value);
 }
 
 function setupStore(overrides: Record<string, unknown> = {}) {
@@ -137,6 +184,7 @@ function setupStore(overrides: Record<string, unknown> = {}) {
 	credentialsStore.state.credentialTypes = {
 		customModelEndpointApi: customModelEndpointType,
 		...awsTypes,
+		...googleTypes,
 	};
 	return { pinia, store, credentialsStore };
 }
@@ -475,21 +523,12 @@ describe('InstanceAiOnboardingWizard', () => {
 	describe('Amazon Bedrock', () => {
 		const bedrockModel = 'us.anthropic.claude-sonnet-4-5-v1:0';
 
-		async function chooseBedrock() {
-			await fireEvent.click(inputFor(await screen.findByTestId('assistant-model-provider')));
-			await fireEvent.click(await screen.findByText('Amazon Bedrock'));
-		}
-
-		async function type(testId: string, value: string) {
-			await fireEvent.update(inputFor(await screen.findByTestId(testId)), value);
-		}
-
 		it('saves the fields of the chosen sign-in method and nothing else', async () => {
 			const { pinia, store } = setupStore();
 			vi.mocked(store.verifyModel).mockResolvedValue({ ok: true });
 			renderWizard({ pinia });
 
-			await chooseBedrock();
+			await chooseModelProvider('Amazon Bedrock');
 			expect(await screen.findByTestId('parameter-input-accessKeyId')).toBeVisible();
 			expect(screen.queryByTestId('parameter-input-lambdaEndpoint')).toBeNull();
 			await type('parameter-input-region', 'eu-central-1');
@@ -498,10 +537,10 @@ describe('InstanceAiOnboardingWizard', () => {
 			// The AWS (IAM) type leaves the keys optional, but Bedrock needs them
 			expect(screen.getByTestId('wizard-primary')).toBeDisabled();
 
-			await userEvent.click(screen.getByTestId('assistant-model-bedrock-sign-in'));
+			await userEvent.click(screen.getByTestId('assistant-model-sign-in'));
 			await userEvent.click(
 				within(await screen.findByRole('listbox')).getByText(
-					'instanceAi.onboarding.model.bedrockSignIn.role',
+					'instanceAi.onboarding.model.signIn.awsRole',
 				),
 			);
 			expect(await screen.findByTestId('parameter-input-roleArn')).toBeVisible();
@@ -584,11 +623,46 @@ describe('InstanceAiOnboardingWizard', () => {
 				'arn:aws:iam::123456789012:role/bedrock',
 			);
 			expect(inputFor(screen.getByTestId('parameter-input-region'))).toHaveValue('eu-west-1');
-			expect(screen.getByTestId('assistant-model-bedrock-sign-in')).toHaveTextContent(
-				'instanceAi.onboarding.model.bedrockSignIn.role',
+			expect(screen.getByTestId('assistant-model-sign-in')).toHaveTextContent(
+				'instanceAi.onboarding.model.signIn.awsRole',
 			);
 			expect(inputFor(screen.getByTestId('n8n-agent-model-name-input'))).toHaveValue(bedrockModel);
 		});
+	});
+
+	it('saves the service account fields of a Google Vertex AI connection with a typed model ID', async () => {
+		const { pinia, store } = setupStore();
+		vi.mocked(store.verifyModel).mockResolvedValue({ ok: true });
+		renderWizard({ pinia });
+
+		await chooseModelProvider('Google Vertex AI');
+		expect(await screen.findByTestId('parameter-input-region')).toBeVisible();
+		// The project list needs a saved credential, and the other field is for other Google services
+		expect(screen.queryByTestId('parameter-input-project')).toBeNull();
+		expect(screen.queryByTestId('parameter-input-delegatedEmail')).toBeNull();
+		expect(screen.queryByTestId('assistant-model-api-key')).toBeNull();
+		expect(screen.queryByTestId('assistant-model-sign-in')).toBeNull();
+		expect(screen.getByText('instanceAi.onboarding.model.vertexModelHint')).toBeVisible();
+		await type('parameter-input-email', 'svc@acme.iam.gserviceaccount.com');
+		await type('parameter-input-privateKey', 'private-key');
+		await type('parameter-input-projectId', 'acme');
+		await userEvent.type(inputFor(screen.getByTestId('assistant-model-name')), 'claude-opus-5-5');
+		await fireEvent.click(screen.getByTestId('wizard-primary'));
+
+		const connection = {
+			type: 'googleVertexAiApi',
+			data: {
+				region: 'global',
+				email: 'svc@acme.iam.gserviceaccount.com',
+				privateKey: 'private-key',
+				projectId: 'acme',
+			},
+		};
+		await waitFor(() =>
+			expect(store.verifyModel).toHaveBeenCalledWith({ connection, modelName: 'claude-opus-5-5' }),
+		);
+		await waitFor(() => expect(store.setField).toHaveBeenCalledWith('modelConnection', connection));
+		expect(store.setField).toHaveBeenCalledWith('modelName', 'claude-opus-5-5');
 	});
 
 	describe('API format', () => {
