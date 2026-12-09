@@ -8,6 +8,7 @@ import type {
 	INodePropertyCollection,
 } from 'n8n-workflow';
 import { requestPath } from 'n8n-workflow';
+import { Readable } from 'stream';
 
 import * as GenericFunctions from '../GenericFunctions';
 import { Jira } from '../Jira.node';
@@ -657,7 +658,7 @@ describe('Jira Node', () => {
 		});
 	});
 
-	describe('issueAttachment add stream cleanup', () => {
+	describe('issueAttachment add', () => {
 		const setupAttachmentParams = () => {
 			executeFunctionsMock.getNodeParameter.mockImplementation((parameterName: string) => {
 				const params: Record<string, unknown> = {
@@ -683,29 +684,15 @@ describe('Jira Node', () => {
 			);
 		};
 
-		it('should destroy the binary stream when attachment upload fails', async () => {
-			const { Readable } = await import('stream');
-			setupAttachmentParams();
-			const stream = Readable.from([Buffer.from('attachment')]);
-			executeFunctionsMock.helpers.getBinaryStream.mockResolvedValueOnce(stream);
-			jiraSoftwareCloudApiRequestMock.mockRejectedValueOnce(new Error('Credential error'));
-
-			await expect(jiraNode.execute.call(executeFunctionsMock)).rejects.toThrow('Credential error');
-
-			expect(stream.destroyed).toBe(true);
-		});
-
-		it('should read the full stream on attachment upload success (control)', async () => {
-			const { Readable } = await import('stream');
+		it('should upload the attachment and send the binary stream', async () => {
 			setupAttachmentParams();
 			const stream = Readable.from([Buffer.from('jira-'), Buffer.from('file')]);
 			executeFunctionsMock.helpers.getBinaryStream.mockResolvedValueOnce(stream);
 			const received: Buffer[] = [];
 			jiraSoftwareCloudApiRequestMock.mockImplementationOnce(
 				async (_ep, _m, _b, _qs, _uri, option) => {
-					const fileStream = (
-						option as { formData: { file: { value: import('stream').Readable } } }
-					).formData.file.value;
+					const fileStream = (option as { formData: { file: { value: Readable } } }).formData.file
+						.value;
 					for await (const chunk of fileStream) {
 						received.push(Buffer.from(chunk as Buffer));
 					}
@@ -717,6 +704,17 @@ describe('Jira Node', () => {
 
 			expect(Buffer.concat(received).toString()).toBe('jira-file');
 			expect(result[0][0].json).toEqual([{ id: '100', filename: 'attach.txt' }]);
+		});
+
+		it('should destroy the binary stream when attachment upload fails', async () => {
+			setupAttachmentParams();
+			const stream = Readable.from([Buffer.from('attachment')]);
+			executeFunctionsMock.helpers.getBinaryStream.mockResolvedValueOnce(stream);
+			jiraSoftwareCloudApiRequestMock.mockRejectedValueOnce(new Error('Credential error'));
+
+			await expect(jiraNode.execute.call(executeFunctionsMock)).rejects.toThrow('Credential error');
+
+			expect(stream.destroyed).toBe(true);
 		});
 	});
 });

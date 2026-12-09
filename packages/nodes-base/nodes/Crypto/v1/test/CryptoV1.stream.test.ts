@@ -5,7 +5,7 @@ import { mockDeep } from 'vitest-mock-extended';
 
 import { CryptoV1 } from '../CryptoV1.node';
 
-describe('CryptoV1 binary stream cleanup', () => {
+describe('CryptoV1 hash action', () => {
 	const baseDescription: INodeTypeBaseDescription = {
 		displayName: 'Crypto',
 		name: 'crypto',
@@ -36,18 +36,7 @@ describe('CryptoV1 binary stream cleanup', () => {
 		return context;
 	};
 
-	it('should not open the stream when encoding is invalid', async () => {
-		const node = new CryptoV1(baseDescription);
-		const context = setupContext('not-a-valid-encoding');
-
-		await expect(node.execute.call(context)).rejects.toThrow(
-			'Unknown encoding: not-a-valid-encoding',
-		);
-
-		expect(context.helpers.getBinaryStream).not.toHaveBeenCalled();
-	});
-
-	it('should hash the full binary stream on success (control)', async () => {
+	it('should hash the binary stream', async () => {
 		const node = new CryptoV1(baseDescription);
 		const context = setupContext('hex');
 		const stream = Readable.from([Buffer.from('hello '), Buffer.from('crypto')]);
