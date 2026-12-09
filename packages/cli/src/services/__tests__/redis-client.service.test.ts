@@ -6,10 +6,9 @@ import Redis from 'ioredis';
 import { RedisClientService } from '@/services/redis-client.service';
 
 jest.mock('ioredis', () => {
-	return jest.fn().mockImplementation(() => {
-		return {
-			on: jest.fn(),
-		};
+	const client = () => ({ on: jest.fn() });
+	return Object.assign(jest.fn().mockImplementation(client), {
+		Cluster: jest.fn().mockImplementation(client),
 	});
 });
 
@@ -52,6 +51,35 @@ describe('RedisClientService', () => {
 				maxRetriesPerRequest: null,
 			}),
 		);
+	});
+
+	it('should set family to 0 when dualStack is enabled', () => {
+		globalConfig.queue.bull.redis.dualStack = true;
+		try {
+			const service = new RedisClientService(logger, globalConfig);
+			service.createClient({ type: 'client(bull)' });
+
+			expect(Redis).toHaveBeenCalledWith(expect.objectContaining({ family: 0 }));
+		} finally {
+			globalConfig.queue.bull.redis.dualStack = false;
+		}
+	});
+
+	it('should pass protocol 2, family 4 and keepAlive 0 to cluster client redisOptions', () => {
+		globalConfig.queue.bull.redis.clusterNodes = 'node1:6379';
+		try {
+			const service = new RedisClientService(logger, globalConfig);
+			service.createClient({ type: 'client(bull)' });
+
+			expect(Redis.Cluster).toHaveBeenCalledWith(
+				[{ host: 'node1', port: 6379 }],
+				expect.objectContaining({
+					redisOptions: expect.objectContaining({ protocol: 2, family: 4, keepAlive: 0 }),
+				}),
+			);
+		} finally {
+			globalConfig.queue.bull.redis.clusterNodes = '';
+		}
 	});
 
 	it('should set reconnectOnFailover when configured', () => {
