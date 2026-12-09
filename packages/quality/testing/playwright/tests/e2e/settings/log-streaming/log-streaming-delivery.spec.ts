@@ -10,74 +10,19 @@
  * - Log streaming feature enabled (enterprise license, @licensed)
  * - The proxy capability starts MockServer
  */
-import type { ProxyServer, RequestMade } from 'n8n-containers/services/proxy';
 import { nanoid } from 'nanoid';
 
 import { test, expect } from '../../../../fixtures/base';
 import type { ApiHelpers } from '../../../../services/api-helper';
-
-// n8n reaches the proxy container via its internal docker network alias.
-const PROXY_INTERNAL_URL = 'http://proxyserver:1080';
+import {
+	PROXY_INTERNAL_URL,
+	deliveredEvents,
+	getHeader,
+	makeSink,
+	requestsForPath,
+} from '../../../../utils/log-streaming-sink';
 
 test.use({ capability: 'proxy' });
-
-/** A request body recorded by MockServer can be a raw string or a wrapped object. */
-function parseBody(body: unknown): unknown {
-	if (body === undefined || body === null) return undefined;
-	if (typeof body === 'string') {
-		try {
-			return JSON.parse(body);
-		} catch {
-			return body;
-		}
-	}
-	if (typeof body === 'object') {
-		const wrapped = body as { json?: unknown };
-		if (wrapped.json !== undefined) return wrapped.json;
-	}
-	return body;
-}
-
-/** Read a header value case-insensitively from a recorded request. */
-function getHeader(request: RequestMade['httpRequest'], name: string): string | undefined {
-	const headers = request?.headers as Record<string, string[]> | undefined;
-	if (!headers) return undefined;
-	const lower = name.toLowerCase();
-	for (const [key, value] of Object.entries(headers)) {
-		if (key.toLowerCase() === lower) return Array.isArray(value) ? value[0] : String(value);
-	}
-	return undefined;
-}
-
-/** All requests MockServer received for the given path. */
-async function requestsForPath(proxy: ProxyServer, path: string): Promise<RequestMade[]> {
-	const all = await proxy.getAllRequestsMade();
-	return all.filter((r) => r.httpRequest?.path === path);
-}
-
-/** Parsed event payloads delivered to the given path. */
-async function deliveredEvents(
-	proxy: ProxyServer,
-	path: string,
-): Promise<Array<Record<string, unknown>>> {
-	const requests = await requestsForPath(proxy, path);
-	return requests
-		.map((r) => parseBody(r.httpRequest?.body))
-		.filter((b): b is Record<string, unknown> => typeof b === 'object' && b !== null);
-}
-
-/** Unique proxy path + a matching 200 expectation so MockServer serves rather than forwards. */
-async function makeSink(
-	proxy: ProxyServer,
-	method = 'POST',
-): Promise<{ path: string; url: string }> {
-	const path = `/log-stream/${nanoid()}`;
-	await proxy.createExpectation({
-		httpRequest: { method, path },
-		httpResponse: { statusCode: 200, body: 'ok' },
-	});
-	return { path, url: `${PROXY_INTERNAL_URL}${path}` };
-}
 
 /** Run a throwaway manual workflow to emit `n8n.workflow.*` events. Returns the execution id. */
 async function triggerWorkflowEvents(api: ApiHelpers): Promise<string> {
