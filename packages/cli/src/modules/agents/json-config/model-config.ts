@@ -117,7 +117,7 @@ function isFoundryOpenAiModelConfig(
 }
 
 /** Entra ID token mints for Azure OpenAI must follow the instance's outbound policy. */
-function entraSsrfBridge(raw: ResolvedCredential) {
+export function entraSsrfBridge(raw: ResolvedCredential) {
 	if (!isAzureEntraCredential(raw)) return {};
 	if (!Container.get(SsrfProtectionConfig).enabled) return {};
 	return { ssrfBridge: Container.get(SsrfProtectionService) };

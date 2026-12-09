@@ -1,5 +1,24 @@
-import { splitModelId } from '@n8n/ai-utilities/agent-config';
-import type { ModelConfig } from '@n8n/instance-ai';
+import { AZURE_FOUNDRY_ANTHROPIC_PREFIX, splitModelId } from '@n8n/ai-utilities/agent-config';
+import type { AzureOpenAiModelConfig, ModelConfig } from '@n8n/instance-ai';
+
+/**
+ * The id of a Foundry deployment. A name that starts with `claude-` is read as a Claude model
+ * id: the deployment runs on the Anthropic API, and it gets the catalog id of that model, so
+ * the runtime knows its limits and turns thinking on. Any other Claude deployment needs the
+ * `anthropic/` prefix, and runs without thinking.
+ */
+export function azureFoundryModelId(
+	deployment: string,
+): Pick<AzureOpenAiModelConfig, 'id' | 'catalogModelId'> {
+	const name = deployment.startsWith(AZURE_FOUNDRY_ANTHROPIC_PREFIX)
+		? deployment.slice(AZURE_FOUNDRY_ANTHROPIC_PREFIX.length)
+		: deployment;
+	if (!name.startsWith('claude-')) return { id: `azure-openai/${deployment}` };
+	return {
+		id: `azure-openai/${AZURE_FOUNDRY_ANTHROPIC_PREFIX}${name}`,
+		catalogModelId: `azure-openai/${name}`,
+	};
+}
 
 /**
  * Replaces the model name in a `provider/model` config and keeps the provider
@@ -28,6 +47,10 @@ export function withModelName(
 			return { ...config, id: `google-vertex/${nameFor('google-vertex')}` };
 		case 'aws-bedrock':
 			return { ...config, id: `aws-bedrock/${nameFor('aws-bedrock')}` };
+		case 'azure-openai': {
+			const { catalogModelId: _servedModel, ...connection } = config;
+			return { ...connection, ...azureFoundryModelId(nameFor('azure-openai')) };
+		}
 		case 'endpoint': {
 			const provider = splitModelId(config.id).provider || 'custom';
 			return { ...config, id: `${provider}/${nameFor(provider)}` };

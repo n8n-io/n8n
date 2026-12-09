@@ -2,7 +2,11 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 import { createHash } from 'node:crypto';
 
-import { AZURE_FOUNDRY_ANTHROPIC_PREFIX, splitModelId } from '@n8n/ai-utilities/agent-config';
+import {
+	AZURE_FOUNDRY_ANTHROPIC_PREFIX,
+	isAzureFoundryAnthropicModel,
+	splitModelId,
+} from '@n8n/ai-utilities/agent-config';
 import {
 	AZURE_AI_FOUNDRY_AUDIENCE,
 	ensureUrlPathSuffix,
@@ -37,7 +41,7 @@ import {
 import type { BuiltTelemetry } from '../../types/telemetry';
 import { traceModelRequests } from '../telemetry/model-request-tracing';
 import type { ModelConfig } from '../../types/sdk/agent';
-import { getModelIdString } from '../../utils/model';
+import { getCatalogModelId, getModelIdString } from '../../utils/model';
 import { resolveDefaultMaxOutputTokens } from './provider-quirks';
 
 /**
@@ -455,12 +459,15 @@ export function usesOfficialAnthropicApi(model: ModelConfig): boolean {
  * The Anthropic SDK gives such a name an output limit of 4096 tokens. It reads
  * a name with `claude-` in it (case-sensitive) as a Claude model, and uses the
  * limit of that model family. Claude on Bedrock counts too: the Bedrock SDK
- * sends a fixed thinking budget plus 4096 tokens, or no limit.
+ * sends a fixed thinking budget plus 4096 tokens, or no limit. A Claude
+ * deployment on Foundry counts when the SDK gets neither its served model nor
+ * a deployment name with `claude-` in it.
  */
 export function usesAnthropicSdkOutputLimit(model: ModelConfig): boolean {
 	const modelId = getModelIdString(model);
 	return (
 		isAwsBedrockAnthropicModel(modelId) ||
+		(isAzureFoundryAnthropicModel(modelId) && !getCatalogModelId(model).includes('claude-')) ||
 		(modelId.startsWith('anthropic/') &&
 			!modelId.includes('claude-') &&
 			resolveDefaultMaxOutputTokens(modelId) === undefined)

@@ -433,12 +433,16 @@ function setInlineCredential(saved: ICredentialDataDecryptedObject = {}): void {
 	// A saved credential also carries values that are not fields, such as its owner
 	const fields = new Set(inlineCredential.mergedProperties.value.map(({ name }) => name));
 	const values = inlineCredentialForm.value?.toFormData?.(saved) ?? saved;
-	inlineCredential.credentialData.value = Object.fromEntries(
-		// A saved empty secret comes back as a placeholder, which is not a value
-		Object.entries(values).filter(
-			([name, value]) => fields.has(name) && value !== CREDENTIAL_EMPTY_VALUE,
+	inlineCredential.credentialData.value = {
+		...Object.fromEntries(
+			// A saved empty secret comes back as a placeholder, which is not a value
+			Object.entries(values).filter(
+				([name, value]) => fields.has(name) && value !== CREDENTIAL_EMPTY_VALUE,
+			),
 		),
-	);
+		// The fixed values also decide which fields the form shows
+		...inlineCredentialForm.value?.fixedValues,
+	};
 	inlineCredential.setCredentialPropertyDefaults();
 }
 
@@ -659,7 +663,7 @@ function modelConnection(): InstanceAiConnectionUpdate {
 				name in values ? [[name, values[name]]] : [],
 			),
 		);
-		return { type, data };
+		return { type, data: { ...inlineCredentialForm.value.fixedValues, ...data } };
 	}
 	const data: Record<string, unknown> = {};
 	if (modelApiKey.value.trim()) data.apiKey = modelApiKey.value.trim();

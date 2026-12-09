@@ -110,6 +110,72 @@ const googleTypes = {
 	},
 } satisfies Record<string, ICredentialType>;
 
+// The Foundry types also have classic endpoints. The Entra type takes its client fields from its parent.
+const foundryEndpointFields = [
+	{
+		displayName: 'Endpoint Type',
+		name: 'endpointType',
+		type: 'options' as const,
+		options: [
+			{ name: 'Classic', value: 'classic' },
+			{ name: 'Microsoft Foundry', value: 'foundry' },
+		],
+		default: 'classic',
+	},
+	string('resourceName', {
+		required: true,
+		displayOptions: { show: { endpointType: ['classic'] } },
+	}),
+	string('foundryEndpoint', {
+		required: true,
+		displayOptions: { show: { endpointType: ['foundry'] } },
+	}),
+];
+const clientFieldsShown = { show: { useDynamicClientRegistration: [false] } };
+const foundryTypes = {
+	azureOpenAiApi: {
+		name: 'azureOpenAiApi',
+		displayName: 'Microsoft Foundry (API Key)',
+		properties: [
+			...foundryEndpointFields,
+			string('apiKey', { required: true, typeOptions: { password: true } }),
+		],
+	},
+	oAuth2Api: {
+		name: 'oAuth2Api',
+		displayName: 'OAuth2 API',
+		properties: [
+			{
+				displayName: 'Use Dynamic Client Registration',
+				name: 'useDynamicClientRegistration',
+				type: 'hidden',
+				default: false,
+			},
+			string('clientId', { required: true, displayOptions: clientFieldsShown }),
+			string('clientSecret', {
+				required: true,
+				typeOptions: { password: true },
+				displayOptions: clientFieldsShown,
+			}),
+		],
+	},
+	azureEntraCognitiveServicesOAuth2Api: {
+		name: 'azureEntraCognitiveServicesOAuth2Api',
+		displayName: 'Microsoft Foundry (Entra ID)',
+		extends: ['oAuth2Api'],
+		properties: [
+			{
+				displayName: 'Grant Type',
+				name: 'grantType',
+				type: 'hidden',
+				default: 'clientCredentials',
+			},
+			...foundryEndpointFields,
+			string('tenantId', { required: true }),
+		],
+	},
+} satisfies Record<string, ICredentialType>;
+
 vi.mock('@/app/stores/pushConnection.store', () => ({
 	usePushConnectionStore: () => ({ addEventListener: vi.fn() }),
 }));
@@ -185,6 +251,7 @@ function setupStore(overrides: Record<string, unknown> = {}) {
 		customModelEndpointApi: customModelEndpointType,
 		...awsTypes,
 		...googleTypes,
+		...foundryTypes,
 	};
 	return { pinia, store, credentialsStore };
 }
@@ -682,6 +749,62 @@ describe('InstanceAiOnboardingWizard', () => {
 		expect(inputFor(await screen.findByTestId('parameter-input-projectId'))).toHaveValue(
 			'listed-project',
 		);
+	});
+
+	it('saves a Microsoft Foundry connection with the Foundry endpoint type and a typed deployment name', async () => {
+		const foundryEndpoint = 'https://acme.services.ai.azure.com/openai/v1';
+		const { pinia, store } = setupStore();
+		vi.mocked(store.verifyModel).mockResolvedValue({ ok: true });
+		renderWizard({ pinia });
+
+		await chooseModelProvider('Microsoft Foundry');
+		expect(await screen.findByTestId('parameter-input-foundryEndpoint')).toBeVisible();
+		expect(screen.getByTestId('parameter-input-apiKey')).toBeVisible();
+		expect(screen.queryByTestId('parameter-input-endpointType')).toBeNull();
+		expect(screen.queryByTestId('parameter-input-resourceName')).toBeNull();
+		expect(screen.getByText('instanceAi.onboarding.model.foundryModelHint')).toBeVisible();
+		await type('parameter-input-foundryEndpoint', foundryEndpoint);
+		await type('parameter-input-apiKey', 'az-key');
+
+		await userEvent.click(screen.getByTestId('assistant-model-sign-in'));
+		await userEvent.click(
+			within(await screen.findByRole('listbox')).getByText(
+				'instanceAi.onboarding.model.signIn.entraId',
+			),
+		);
+		// The endpoint stays, and the client fields come from the parent type
+		expect(await screen.findByTestId('parameter-input-clientSecret')).toBeVisible();
+		expect(screen.queryByTestId('parameter-input-apiKey')).toBeNull();
+		expect(inputFor(screen.getByTestId('parameter-input-foundryEndpoint'))).toHaveValue(
+			foundryEndpoint,
+		);
+		await type('parameter-input-tenantId', 'tenant-id');
+		await type('parameter-input-clientId', 'client-id');
+		await type('parameter-input-clientSecret', 'client-secret');
+		await userEvent.type(
+			inputFor(screen.getByTestId('assistant-model-name')),
+			'anthropic/claude-opus-5-5',
+		);
+		await fireEvent.click(screen.getByTestId('wizard-primary'));
+
+		const connection = {
+			type: 'azureEntraCognitiveServicesOAuth2Api',
+			data: {
+				endpointType: 'foundry',
+				foundryEndpoint,
+				tenantId: 'tenant-id',
+				clientId: 'client-id',
+				clientSecret: 'client-secret',
+			},
+		};
+		await waitFor(() =>
+			expect(store.verifyModel).toHaveBeenCalledWith({
+				connection,
+				modelName: 'anthropic/claude-opus-5-5',
+			}),
+		);
+		await waitFor(() => expect(store.setField).toHaveBeenCalledWith('modelConnection', connection));
+		expect(store.setField).toHaveBeenCalledWith('modelName', 'anthropic/claude-opus-5-5');
 	});
 
 	describe('API format', () => {

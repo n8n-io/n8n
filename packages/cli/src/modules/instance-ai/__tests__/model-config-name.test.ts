@@ -1,6 +1,6 @@
 import type { ModelConfig } from '@n8n/instance-ai';
 
-import { modelNameForProvider, withModelName } from '../model-config-name';
+import { azureFoundryModelId, modelNameForProvider, withModelName } from '../model-config-name';
 
 describe('withModelName', () => {
 	it.each<[ModelConfig, string, ModelConfig]>([
@@ -71,6 +71,48 @@ describe('withModelName', () => {
 		expect(withModelName(config, 'us.anthropic.claude-haiku-4-5')).toEqual({
 			...config,
 			id: 'aws-bedrock/us.anthropic.claude-haiku-4-5',
+		});
+	});
+
+	it('keeps the sign-in of a Foundry config and reads the served Claude model from the new name', () => {
+		const connection = {
+			kind: 'azure-openai',
+			endpointType: 'foundry',
+			baseURL: 'https://acme.services.ai.azure.com/openai/v1',
+			apiKey: 'az-key',
+			apiStyle: 'responses',
+		} as const;
+		const config: ModelConfig = {
+			...connection,
+			id: 'azure-openai/anthropic/claude-opus-5-5',
+			catalogModelId: 'azure-openai/claude-opus-5-5',
+		};
+
+		expect(
+			withModelName(config, 'anthropic/claude-haiku-5-5', { dropMainProviderPrefix: true }),
+		).toEqual({
+			...connection,
+			id: 'azure-openai/anthropic/claude-haiku-5-5',
+			catalogModelId: 'azure-openai/claude-haiku-5-5',
+		});
+		expect(
+			withModelName(config, 'azure-openai/gpt-6-luna', { dropMainProviderPrefix: true }),
+		).toEqual({ ...connection, id: 'azure-openai/gpt-6-luna' });
+	});
+
+	it.each([
+		['claude-opus-5-5', 'azure-openai/anthropic/claude-opus-5-5', 'azure-openai/claude-opus-5-5'],
+		[
+			'anthropic/claude-opus-5-5',
+			'azure-openai/anthropic/claude-opus-5-5',
+			'azure-openai/claude-opus-5-5',
+		],
+		['anthropic/opus-prod', 'azure-openai/anthropic/opus-prod', undefined],
+		['gpt-6-luna', 'azure-openai/gpt-6-luna', undefined],
+	])('reads the Foundry deployment %s as %s', (deployment, id, catalogModelId) => {
+		expect(azureFoundryModelId(deployment)).toEqual({
+			id,
+			...(catalogModelId ? { catalogModelId } : {}),
 		});
 	});
 

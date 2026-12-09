@@ -38,6 +38,7 @@ export class InstanceAiConfig {
 
 	/**
 	 * Base URL for an OpenAI-compatible endpoint, for example `http://localhost:1234/v1` for LM Studio. An `openai/` model on a custom endpoint gets no default reasoning effort from n8n, so the model's default applies; explicitly configured effort is still sent.
+	 * For an `azure-openai/*` model, set it to the Microsoft Foundry endpoint, for example `https://my-resource.services.ai.azure.com/openai/v1`.
 	 */
 	@Env('N8N_INSTANCE_AI_MODEL_URL')
 	modelUrl: string = '';
@@ -53,12 +54,12 @@ export class InstanceAiConfig {
 	@Env('N8N_INSTANCE_AI_MODEL_REQUEST_LABELS')
 	modelRequestLabels: boolean = false;
 
-	/** API key for the custom model endpoint (optional — some local servers don't require one). */
+	/** API key for the custom model endpoint or the Microsoft Foundry endpoint. It's optional because some local servers don't need one. */
 	@Env('N8N_INSTANCE_AI_MODEL_API_KEY')
 	modelApiKey: string = '';
 
 	/**
-	 * Extra HTTP headers that n8n sends with every request to the Assistant's model when you set the model with environment variables, as a JSON object of header names and values, for example `{"x-team":"platform","x-env":"prod"}`. Use it when a gateway in front of the model needs headers to accept or route a request. n8n doesn't send them for Google Vertex, Amazon Bedrock, or OpenRouter models, or for a model connection saved in Settings, and it ignores a value that isn't a JSON object and an entry that isn't a valid HTTP header.
+	 * Extra HTTP headers that n8n sends with every request to the Assistant's model when you set the model with environment variables, as a JSON object of header names and values, for example `{"x-team":"platform","x-env":"prod"}`. Use it when a gateway in front of the model needs headers to accept or route a request. n8n doesn't send them for Google Vertex, Amazon Bedrock, Microsoft Foundry, or OpenRouter models, or for a model connection saved in Settings, and it ignores a value that isn't a JSON object and an entry that isn't a valid HTTP header.
 	 */
 	@Env('N8N_INSTANCE_AI_MODEL_HEADERS')
 	modelHeaders: string = '';
@@ -137,6 +138,22 @@ export class InstanceAiConfig {
 	 */
 	@Env('N8N_INSTANCE_AI_BEDROCK_ENDPOINT')
 	bedrockEndpoint: string = '';
+
+	/**
+	 * Directory (tenant) ID of the Microsoft Entra app registration that signs in to Microsoft Foundry for an `azure-openai/*` model.
+	 * Set it with `N8N_INSTANCE_AI_FOUNDRY_CLIENT_ID`, `N8N_INSTANCE_AI_FOUNDRY_CLIENT_SECRET`, and `N8N_INSTANCE_AI_MODEL_URL`, instead of `N8N_INSTANCE_AI_MODEL_API_KEY`.
+	 * When the values are incomplete or the API key is also set, n8n logs a warning and uses Settings > Assistant.
+	 */
+	@Env('N8N_INSTANCE_AI_FOUNDRY_TENANT_ID')
+	foundryTenantId: string = '';
+
+	/** Application (client) ID of the Entra app registration in `N8N_INSTANCE_AI_FOUNDRY_TENANT_ID`. */
+	@Env('N8N_INSTANCE_AI_FOUNDRY_CLIENT_ID')
+	foundryClientId: string = '';
+
+	/** Client secret of the Entra app registration in `N8N_INSTANCE_AI_FOUNDRY_CLIENT_ID`. */
+	@Env('N8N_INSTANCE_AI_FOUNDRY_CLIENT_SECRET')
+	foundryClientSecret: string = '';
 
 	/** Comma-separated name=url pairs for MCP servers (e.g. "github=https://mcp.github.com/sse"). */
 	@Env('N8N_INSTANCE_AI_MCP_SERVERS')

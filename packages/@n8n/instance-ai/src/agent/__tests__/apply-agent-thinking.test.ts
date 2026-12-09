@@ -336,6 +336,37 @@ describe('applyAgentThinking', () => {
 		});
 	});
 
+	describe('Microsoft Foundry reasoning', () => {
+		it.each([
+			{
+				model: 'azure-openai/anthropic/claude-opus-5-5',
+				configured: undefined,
+				expected: 'medium',
+			},
+			{ model: 'azure-openai/anthropic/claude-opus-5-5', configured: 'high', expected: 'high' },
+			{ model: 'azure-openai/gpt-6-luna', configured: 'minimal', expected: 'minimal' },
+		])(
+			'uses effort $expected for $model with configured effort $configured',
+			({ model, configured, expected }) => {
+				vi.stubEnv('N8N_INSTANCE_AI_REASONING_EFFORT', configured);
+				applyAgentThinking(new Agent('test'), model);
+				expect(mockAgentInstances[0]?.reasoning).toHaveBeenCalledWith(expected);
+				expect(mockAgentInstances[0]?.thinking).not.toHaveBeenCalled();
+			},
+		);
+
+		it('gives an OpenAI deployment no default effort', () => {
+			applyAgentThinking(new Agent('test'), 'azure-openai/gpt-6-luna');
+			expect(mockAgentInstances[0]?.reasoning).not.toHaveBeenCalled();
+			expect(mockAgentInstances[0]?.thinking).not.toHaveBeenCalled();
+		});
+
+		it('prefers an explicit effort for an OpenAI deployment', () => {
+			applyAgentThinking(new Agent('test'), 'azure-openai/gpt-6-luna', 'low');
+			expect(mockAgentInstances[0]?.reasoning).toHaveBeenCalledWith('low');
+		});
+	});
+
 	it('enables medium reasoning effort for Grok 4.5 via xAI', () => {
 		const agent = new Agent('test');
 		applyAgentThinking(agent, 'xai/grok-4.5');
