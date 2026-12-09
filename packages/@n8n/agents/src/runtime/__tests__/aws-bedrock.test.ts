@@ -115,6 +115,21 @@ describe('Bedrock sign-in', () => {
 		expect(requests[0].headers.get('authorization')).toContain('Credential=AKIDSTATIC/');
 		expect(requests[0].headers.get('x-amz-security-token')).toBe('static-token');
 	});
+
+	it('does not take the session token of the host for static keys', async () => {
+		vi.stubEnv('AWS_SESSION_TOKEN', 'host-token');
+		const { fetch, requests } = recordRequests();
+		const model = createModel({ id: CLAUDE, ...STATIC_KEYS }, fetch);
+
+		try {
+			await generateText({ model, prompt: 'Hi', maxRetries: 0 });
+		} finally {
+			vi.unstubAllEnvs();
+		}
+
+		expect(requests[0].headers.get('authorization')).toContain('Credential=AKIDSTATIC/');
+		expect(requests[0].headers.has('x-amz-security-token')).toBe(false);
+	});
 });
 
 describe('Bedrock prompt caching', () => {
