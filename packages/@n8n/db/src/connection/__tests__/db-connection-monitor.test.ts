@@ -613,7 +613,9 @@ describe('DbConnectionMonitor', () => {
 					'a query finished on a pooled connection that stays checked out',
 					() => {
 						const connection = new EventEmitter();
+						now = startedAt;
 						stuckPool.emit('acquire', { connection });
+						now = startedAt + 1_000;
 						connection.emit('readyForQuery');
 					},
 				],
