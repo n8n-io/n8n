@@ -16,6 +16,7 @@ import {
 	N8nTabs,
 	N8nText,
 	type BadgeVariant,
+	N8nCount,
 } from '@n8n/design-system';
 import { componentRegistry, type PromotionChangesState } from '@n8n/frontend-module-sdk';
 import { useI18n } from '@n8n/i18n';
@@ -268,9 +269,7 @@ async function onApprove() {
 		<div :class="[$style.tabRow, $style.gutter]">
 			<N8nTabs v-model="tab" :options="tabOptions" data-test-id="inbox-promotion-review-tab-bar">
 				<template #trailing="{ option }">
-					<N8nBadge v-if="option.value === 'issues'" size="xxxsmall">
-						{{ issueCount }}
-					</N8nBadge>
+					<N8nCount v-if="option.value === 'issues'" :count="issueCount" />
 				</template>
 			</N8nTabs>
 			<!-- In the tab row, like the Review button of workflow reviews. -->

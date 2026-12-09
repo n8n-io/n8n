@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { SelfHealingResultDetail } from '@n8n/api-types';
 import {
-	N8nBadge,
 	N8nButton,
 	N8nCallout,
 	N8nDropdownMenu,
@@ -11,6 +10,7 @@ import {
 	N8nTabs,
 	N8nText,
 	type DropdownMenuItemProps,
+	N8nCount,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
@@ -154,9 +154,10 @@ function onTabChange(tab: string) {
 					@update:model-value="onTabChange"
 				>
 					<template #trailing="{ option }">
-						<N8nBadge v-if="option.value === 'changes' && isMultiWorkflow" size="xxxsmall">
-							{{ detail.suggestions.length }}
-						</N8nBadge>
+						<N8nCount
+							v-if="option.value === 'changes' && isMultiWorkflow"
+							:count="detail.suggestions.length"
+						/>
 					</template>
 				</N8nTabs>
 				<div v-if="isOpen" :class="$style.actions">

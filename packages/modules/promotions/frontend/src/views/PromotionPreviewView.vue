@@ -2,7 +2,6 @@
 import type { PromotionDirection } from '@n8n/api-types';
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import {
-	N8nBadge,
 	N8nButton,
 	N8nCallout,
 	N8nEmptyState,
@@ -13,6 +12,7 @@ import {
 	N8nText,
 	N8nTooltip,
 	useResizablePanel,
+	N8nCount,
 } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
 import { VIEWS } from '@n8n/frontend-constants/views';
@@ -543,12 +543,8 @@ const treeResizer = useResizablePanel({
 					data-test-id="promotion-preview-tabs"
 				>
 					<template #trailing="{ option }">
-						<N8nBadge v-if="option.value === 'changes' && graph" size="xxxsmall">
-							{{ totalChanges }}
-						</N8nBadge>
-						<N8nBadge v-else-if="option.value === 'blockers'" size="xxxsmall">
-							{{ blockerCount }}
-						</N8nBadge>
+						<N8nCount v-if="option.value === 'changes' && graph" :count="totalChanges" />
+						<N8nCount v-else-if="option.value === 'blockers'" :count="blockerCount" />
 					</template>
 				</N8nTabs>
 			</div>
