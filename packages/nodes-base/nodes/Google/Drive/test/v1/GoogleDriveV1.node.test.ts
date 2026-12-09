@@ -33,7 +33,7 @@ describe('GoogleDriveV1', () => {
 		);
 	});
 
-	describe('file upload stream cleanup', () => {
+	describe('file upload', () => {
 		const createNode = () =>
 			new GoogleDriveV1({
 				displayName: 'Google Drive',
@@ -71,24 +71,7 @@ describe('GoogleDriveV1', () => {
 			return context;
 		};
 
-		it('should destroy the stream when resumable upload initiation rejects', async () => {
-			const node = createNode();
-			const context = setupUploadContext();
-			const stream = Readable.from([Buffer.from('content')]);
-			context.helpers.getBinaryMetadata.mockResolvedValue({
-				fileSize: 7,
-				fileName: 'file.txt',
-				mimeType: 'text/plain',
-			});
-			context.helpers.getBinaryStream.mockResolvedValue(stream);
-			context.helpers.requestOAuth2.mockRejectedValueOnce(new Error('Upload init failed'));
-
-			await expect(node.execute.call(context)).rejects.toThrow('Upload init failed');
-
-			expect(stream.destroyed).toBe(true);
-		});
-
-		it('should read the full stream on resumable upload success (control)', async () => {
+		it('should upload the file with a resumable upload and send the binary stream', async () => {
 			const node = createNode();
 			const context = setupUploadContext();
 			const stream = Readable.from([Buffer.from('hello '), Buffer.from('drive')]);
@@ -111,6 +94,23 @@ describe('GoogleDriveV1', () => {
 
 			expect(Buffer.concat(uploaded).toString()).toBe('hello drive');
 			expect(result[0][0].json).toEqual({ id: 'file-1', name: 'file.txt' });
+		});
+
+		it('should destroy the stream when resumable upload initiation rejects', async () => {
+			const node = createNode();
+			const context = setupUploadContext();
+			const stream = Readable.from([Buffer.from('content')]);
+			context.helpers.getBinaryMetadata.mockResolvedValue({
+				fileSize: 7,
+				fileName: 'file.txt',
+				mimeType: 'text/plain',
+			});
+			context.helpers.getBinaryStream.mockResolvedValue(stream);
+			context.helpers.requestOAuth2.mockRejectedValueOnce(new Error('Upload init failed'));
+
+			await expect(node.execute.call(context)).rejects.toThrow('Upload init failed');
+
+			expect(stream.destroyed).toBe(true);
 		});
 	});
 });

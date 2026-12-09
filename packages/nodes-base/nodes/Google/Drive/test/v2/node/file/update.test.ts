@@ -54,36 +54,7 @@ describe('test GoogleDriveV2: file update', () => {
 		);
 	});
 
-	it('should destroy the stream when resumable update initiation fails', async () => {
-		const nodeParameters = {
-			operation: 'update',
-			fileId: { __rl: true, value: 'fileIDxxxxxx', mode: 'list' },
-			changeFileContent: true,
-			inputDataFieldName: 'data',
-			newUpdatedFileName: '',
-			options: {},
-		};
-		const fakeExecuteFunction = createMockExecuteFunction(nodeParameters, driveNode);
-		const stream = Readable.from([Buffer.from('updated-bytes')]);
-		fakeExecuteFunction.helpers.assertBinaryData = vi.fn().mockReturnValue({
-			id: 'binary-id',
-			data: '',
-			mimeType: 'text/plain',
-		});
-		fakeExecuteFunction.helpers.getBinaryMetadata = vi.fn().mockResolvedValue({
-			fileSize: 13,
-			fileName: 'test.txt',
-			mimeType: 'text/plain',
-		});
-		fakeExecuteFunction.helpers.getBinaryStream = vi.fn().mockResolvedValue(stream);
-		vi.mocked(transport.googleApiRequest).mockRejectedValueOnce(new Error('Init failed'));
-
-		await expect(update.execute.call(fakeExecuteFunction, 0)).rejects.toThrow('Init failed');
-
-		expect(stream.destroyed).toBe(true);
-	});
-
-	it('should read the full stream on resumable update success (control)', async () => {
+	it('should update the file content with a resumable update and send the binary stream', async () => {
 		const nodeParameters = {
 			operation: 'update',
 			fileId: { __rl: true, value: 'fileIDxxxxxx', mode: 'list' },
@@ -121,5 +92,34 @@ describe('test GoogleDriveV2: file update', () => {
 
 		expect(Buffer.concat(uploadedChunks).toString()).toBe('hello world');
 		expect(result[0].json).toEqual({ id: 'fileIDxxxxxx', name: 'test.txt' });
+	});
+
+	it('should destroy the stream when resumable update initiation fails', async () => {
+		const nodeParameters = {
+			operation: 'update',
+			fileId: { __rl: true, value: 'fileIDxxxxxx', mode: 'list' },
+			changeFileContent: true,
+			inputDataFieldName: 'data',
+			newUpdatedFileName: '',
+			options: {},
+		};
+		const fakeExecuteFunction = createMockExecuteFunction(nodeParameters, driveNode);
+		const stream = Readable.from([Buffer.from('updated-bytes')]);
+		fakeExecuteFunction.helpers.assertBinaryData = vi.fn().mockReturnValue({
+			id: 'binary-id',
+			data: '',
+			mimeType: 'text/plain',
+		});
+		fakeExecuteFunction.helpers.getBinaryMetadata = vi.fn().mockResolvedValue({
+			fileSize: 13,
+			fileName: 'test.txt',
+			mimeType: 'text/plain',
+		});
+		fakeExecuteFunction.helpers.getBinaryStream = vi.fn().mockResolvedValue(stream);
+		vi.mocked(transport.googleApiRequest).mockRejectedValueOnce(new Error('Init failed'));
+
+		await expect(update.execute.call(fakeExecuteFunction, 0)).rejects.toThrow('Init failed');
+
+		expect(stream.destroyed).toBe(true);
 	});
 });

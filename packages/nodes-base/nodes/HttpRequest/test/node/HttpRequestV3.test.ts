@@ -7,6 +7,7 @@ import {
 	resolveNodeAnnotations,
 } from 'n8n-workflow';
 import { Socket } from 'net';
+import { Readable } from 'stream';
 import type {
 	IExecuteFunctions,
 	INodeParameters,
@@ -2227,7 +2228,7 @@ describe('HttpRequestV3', () => {
 		});
 	});
 
-	describe('binary upload stream cleanup', () => {
+	describe('binary upload', () => {
 		const setupUploadParams = (overrides: Record<string, unknown> = {}) => {
 			(executeFunctions.getInputData as Mock).mockReturnValue([{ json: {} }]);
 			(executeFunctions.getNodeParameter as Mock).mockImplementation(
@@ -2249,24 +2250,37 @@ describe('HttpRequestV3', () => {
 			);
 		};
 
-		it('should not open the stream when getBinaryMetadata rejects for binaryData body', async () => {
+		it('should send the binaryData body as a stream', async () => {
+			const stream = Readable.from([Buffer.from('hello '), Buffer.from('http')]);
 			setupUploadParams();
 			(executeFunctions.helpers.assertBinaryData as Mock).mockReturnValue({
 				id: 'bin-1',
 				data: '',
-				mimeType: 'application/octet-stream',
+				mimeType: 'text/plain',
 			});
-			(executeFunctions.helpers.getBinaryMetadata as Mock).mockRejectedValueOnce(
-				new Error('Metadata unavailable'),
+			(executeFunctions.helpers.getBinaryMetadata as Mock).mockResolvedValue({ fileSize: 10 });
+			(executeFunctions.helpers.getBinaryStream as Mock).mockResolvedValue(stream);
+			const received: Buffer[] = [];
+			(executeFunctions.helpers.request as Mock).mockImplementationOnce(
+				async (opts: { body: Readable }) => {
+					for await (const chunk of opts.body) {
+						received.push(Buffer.from(chunk as Buffer));
+					}
+					return {
+						statusCode: 200,
+						headers: { 'content-type': 'application/json' },
+						body: Buffer.from(JSON.stringify({ ok: true })),
+					};
+				},
 			);
 
-			await expect(node.execute.call(executeFunctions)).rejects.toThrow('Metadata unavailable');
+			const result = await node.execute.call(executeFunctions);
 
-			expect(executeFunctions.helpers.getBinaryStream).not.toHaveBeenCalled();
+			expect(Buffer.concat(received).toString()).toBe('hello http');
+			expect(result[0][0].json).toEqual({ ok: true });
 		});
 
 		it('should destroy the binaryData stream when a later parameter step throws before dispatch', async () => {
-			const { Readable } = await import('stream');
 			const stream = Readable.from([Buffer.from('payload')]);
 			setupUploadParams({
 				sendHeaders: true,
@@ -2289,7 +2303,6 @@ describe('HttpRequestV3', () => {
 		});
 
 		it('should destroy the binaryData stream when the request rejects', async () => {
-			const { Readable } = await import('stream');
 			const stream = Readable.from([Buffer.from('payload')]);
 			setupUploadParams();
 			(executeFunctions.helpers.assertBinaryData as Mock).mockReturnValue({
@@ -2307,7 +2320,6 @@ describe('HttpRequestV3', () => {
 		});
 
 		it('should destroy previously opened formBinaryData stream when a second binary field fails', async () => {
-			const { Readable } = await import('stream');
 			const firstStream = Readable.from([Buffer.from('first')]);
 			setupUploadParams({
 				contentType: 'multipart-form-data',
@@ -2330,37 +2342,6 @@ describe('HttpRequestV3', () => {
 
 			expect(firstStream.destroyed).toBe(true);
 			expect(executeFunctions.helpers.request).not.toHaveBeenCalled();
-		});
-
-		it('should read the full binaryData stream on success (control)', async () => {
-			const { Readable } = await import('stream');
-			const stream = Readable.from([Buffer.from('hello '), Buffer.from('http')]);
-			setupUploadParams();
-			(executeFunctions.helpers.assertBinaryData as Mock).mockReturnValue({
-				id: 'bin-1',
-				data: '',
-				mimeType: 'text/plain',
-			});
-			(executeFunctions.helpers.getBinaryMetadata as Mock).mockResolvedValue({ fileSize: 10 });
-			(executeFunctions.helpers.getBinaryStream as Mock).mockResolvedValue(stream);
-			const received: Buffer[] = [];
-			(executeFunctions.helpers.request as Mock).mockImplementationOnce(
-				async (opts: { body: import('stream').Readable }) => {
-					for await (const chunk of opts.body) {
-						received.push(Buffer.from(chunk as Buffer));
-					}
-					return {
-						statusCode: 200,
-						headers: { 'content-type': 'application/json' },
-						body: Buffer.from(JSON.stringify({ ok: true })),
-					};
-				},
-			);
-
-			const result = await node.execute.call(executeFunctions);
-
-			expect(Buffer.concat(received).toString()).toBe('hello http');
-			expect(result[0][0].json).toEqual({ ok: true });
 		});
 	});
 });

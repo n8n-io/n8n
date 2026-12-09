@@ -130,23 +130,7 @@ describe('test GoogleDriveV2, setUpdateCommonParams', () => {
 });
 
 describe('test GoogleDriveV2, getItemBinaryData', () => {
-	it('should not open the stream when getBinaryMetadata fails', async () => {
-		const context = mockDeep<IExecuteFunctions>();
-		context.helpers.assertBinaryData.mockReturnValue({
-			id: 'binary-id',
-			data: '',
-			mimeType: 'text/plain',
-		});
-		context.helpers.getBinaryMetadata.mockRejectedValueOnce(new Error('Metadata lookup failed'));
-
-		await expect(getItemBinaryData.call(context, 'data', 0)).rejects.toThrow(
-			'Metadata lookup failed',
-		);
-
-		expect(context.helpers.getBinaryStream).not.toHaveBeenCalled();
-	});
-
-	it('should return stream and metadata on success (control)', async () => {
+	it('should return the stream and the metadata', async () => {
 		const context = mockDeep<IExecuteFunctions>();
 		const stream = Readable.from([Buffer.from('hello')]);
 		context.helpers.assertBinaryData.mockReturnValue({

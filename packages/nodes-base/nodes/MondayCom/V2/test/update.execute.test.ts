@@ -49,19 +49,7 @@ describe('addFileToUpdate', () => {
 		} as unknown as IExecuteFunctions;
 	}
 
-	it('destroys the binary stream when client.uploadFile rejects', async () => {
-		const stream = Readable.from([Buffer.from('pdf-bytes!')]);
-		const context = makeContext(stream);
-		const client = {
-			uploadFile: vi.fn().mockRejectedValueOnce(new Error('Upload failed')),
-		} as unknown as MondayGraphQLClient;
-
-		await expect(addFileToUpdate.call(context, client, 0)).rejects.toThrow('Upload failed');
-
-		expect(stream.destroyed).toBe(true);
-	});
-
-	it('reads the full stream on upload success (control)', async () => {
+	it('should upload the file and send the binary stream', async () => {
 		const stream = Readable.from([Buffer.from('pdf-bytes!')]);
 		const context = makeContext(stream);
 		const chunks: Buffer[] = [];
@@ -78,5 +66,17 @@ describe('addFileToUpdate', () => {
 
 		expect(Buffer.concat(chunks).toString()).toBe('pdf-bytes!');
 		expect(result.json).toEqual({ id: 'asset-1', name: 'doc.pdf' });
+	});
+
+	it('should destroy the binary stream when client.uploadFile rejects', async () => {
+		const stream = Readable.from([Buffer.from('pdf-bytes!')]);
+		const context = makeContext(stream);
+		const client = {
+			uploadFile: vi.fn().mockRejectedValueOnce(new Error('Upload failed')),
+		} as unknown as MondayGraphQLClient;
+
+		await expect(addFileToUpdate.call(context, client, 0)).rejects.toThrow('Upload failed');
+
+		expect(stream.destroyed).toBe(true);
 	});
 });

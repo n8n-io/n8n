@@ -390,7 +390,7 @@ describe('Ftp', () => {
 		);
 	});
 
-	describe('upload binary stream cleanup', () => {
+	describe('upload operation', () => {
 		const setupUpload = (protocol: 'ftp' | 'sftp') => {
 			executeFunctions.getCredentials.mockResolvedValue({
 				host: 'test.com',
@@ -437,7 +437,7 @@ describe('Ftp', () => {
 			expect(stream.destroyed).toBe(true);
 		});
 
-		it('should read the full stream on sftp upload success (control)', async () => {
+		it('should upload a file over SFTP and send the binary stream', async () => {
 			setupUpload('sftp');
 			const stream = Readable.from([Buffer.from('sftp-'), Buffer.from('ok')]);
 			executeFunctions.helpers.getBinaryStream.mockResolvedValueOnce(stream);
@@ -497,7 +497,7 @@ describe('Ftp', () => {
 			expect(stream.destroyed).toBe(true);
 		});
 
-		it('should read the full stream on ftp upload success (control)', async () => {
+		it('should upload a file over FTP and send the binary stream', async () => {
 			setupUpload('ftp');
 			const stream = Readable.from([Buffer.from('ftp-'), Buffer.from('ok')]);
 			executeFunctions.helpers.getBinaryStream.mockResolvedValueOnce(stream);

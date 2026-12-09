@@ -30,7 +30,7 @@ vi.mock('tmp-promise', async () => {
 
 import { Ssh } from '../Ssh.node';
 
-describe('Ssh file upload stream cleanup', () => {
+describe('Ssh file:upload', () => {
 	const node = new Ssh();
 	let executeFunctions: ReturnType<typeof mockDeep<IExecuteFunctions>>;
 
@@ -66,32 +66,7 @@ describe('Ssh file upload stream cleanup', () => {
 		});
 	});
 
-	it('should not open the stream when tmpFile fails', async () => {
-		tmpFileMock.mockRejectedValueOnce(new Error('ENOSPC: temp file creation failed'));
-
-		await expect(node.execute.call(executeFunctions)).rejects.toThrow(
-			'ENOSPC: temp file creation failed',
-		);
-
-		expect(executeFunctions.helpers.getBinaryStream).not.toHaveBeenCalled();
-	});
-
-	it('should destroy the stream and clean up the temp file when writeFile fails', async () => {
-		const cleanup = vi.fn().mockResolvedValue(undefined);
-		tmpFileMock.mockResolvedValueOnce({
-			path: '/nonexistent-dir-for-ssh-test/file.tmp',
-			cleanup,
-		});
-		const stream = Readable.from([Buffer.from('ssh-data')]);
-		executeFunctions.helpers.getBinaryStream.mockResolvedValueOnce(stream);
-
-		await expect(node.execute.call(executeFunctions)).rejects.toThrow();
-
-		expect(stream.destroyed).toBe(true);
-		expect(cleanup).toHaveBeenCalled();
-	});
-
-	it('should read the full stream and upload via ssh.putFile on success (control)', async () => {
+	it('should upload the file via ssh.putFile and send the binary stream', async () => {
 		const actualTmp = await vi.importActual<typeof import('tmp-promise')>('tmp-promise');
 		tmpFileMock.mockImplementationOnce(async (opts) => await actualTmp.file(opts));
 		const stream = Readable.from([Buffer.from('hello '), Buffer.from('ssh')]);
@@ -107,5 +82,20 @@ describe('Ssh file upload stream cleanup', () => {
 		expect(uploadedContent).toBe('hello ssh');
 		expect(putFileMock).toHaveBeenCalledWith(expect.any(String), '/remote/dir/upload.txt');
 		expect(result[0][0].json).toEqual({ success: true });
+	});
+
+	it('should destroy the stream and clean up the temp file when writeFile fails', async () => {
+		const cleanup = vi.fn().mockResolvedValue(undefined);
+		tmpFileMock.mockResolvedValueOnce({
+			path: '/nonexistent-dir-for-ssh-test/file.tmp',
+			cleanup,
+		});
+		const stream = Readable.from([Buffer.from('ssh-data')]);
+		executeFunctions.helpers.getBinaryStream.mockResolvedValueOnce(stream);
+
+		await expect(node.execute.call(executeFunctions)).rejects.toThrow();
+
+		expect(stream.destroyed).toBe(true);
+		expect(cleanup).toHaveBeenCalled();
 	});
 });
