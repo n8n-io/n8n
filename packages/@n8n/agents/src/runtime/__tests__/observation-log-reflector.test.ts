@@ -487,22 +487,35 @@ describe('renderObservationLogForReflection', () => {
 });
 
 describe('normalizeObservationLogReflection', () => {
-	it('ignores child-only removal while the parent remains active', () => {
+	it('allows child-only drops and merges while the parent remains active', () => {
 		const parent = observation({ id: 'parent' });
-		const child = observation({ id: 'child', parentId: parent.id, marker: 'completion' });
+		const noisyChild = observation({ id: 'noisy-child', parentId: parent.id, marker: 'info' });
+		const detailA = observation({ id: 'detail-a', parentId: parent.id, marker: 'important' });
+		const detailB = observation({ id: 'detail-b', parentId: parent.id, marker: 'important' });
 
 		expect(
-			normalizeObservationLogReflection([parent, child], {
-				drop: [child.id],
+			normalizeObservationLogReflection([parent, noisyChild, detailA, detailB], {
+				drop: [noisyChild.id, detailA.id],
 				merge: [
 					{
-						supersedes: [child.id],
+						supersedes: [detailA.id, detailB.id],
 						marker: 'important',
-						text: 'Child-only replacement',
+						text: 'Combined child detail',
+						parentId: parent.id,
 					},
 				],
 			}),
-		).toEqual({ drop: [], merge: [] });
+		).toEqual({
+			drop: [noisyChild.id],
+			merge: [
+				{
+					supersedes: [detailA.id, detailB.id],
+					marker: 'important',
+					text: 'Combined child detail',
+					parentId: parent.id,
+				},
+			],
+		});
 	});
 
 	it('expands parent drops to active descendants and lets merge win conflicting drops', () => {

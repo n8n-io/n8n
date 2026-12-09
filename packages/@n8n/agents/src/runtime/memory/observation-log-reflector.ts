@@ -150,18 +150,12 @@ export function normalizeObservationLogReflection(
 		childrenByParent.set(entry.parentId, children);
 	}
 
-	const dropSeeds = new Set(reflection.drop.filter((id) => activeById.has(id)));
-	const allMergeSeeds = new Set(
-		reflection.merge.flatMap((merge) => merge.supersedes).filter((id) => activeById.has(id)),
-	);
 	const claimedMergeIds = new Set<string>();
 	const merge = reflection.merge
 		.map((entry) => {
-			const ownSeeds = new Set(entry.supersedes.filter((id) => activeById.has(id)));
 			const supersedes = uniqueStrings(
 				entry.supersedes
 					.filter((id) => activeById.has(id))
-					.filter((id) => !isChildOnlyRemoval(id, ownSeeds, allMergeSeeds, dropSeeds, activeById))
 					.flatMap((id) => [id, ...descendantIds(id, childrenByParent)]),
 			).filter((id) => !claimedMergeIds.has(id));
 
@@ -178,8 +172,6 @@ export function normalizeObservationLogReflection(
 	const droppedIds = new Set<string>();
 	for (const id of reflection.drop) {
 		if (!activeById.has(id) || claimedMergeIds.has(id)) continue;
-		if (hasAncestorIn(id, dropSeeds, activeById)) continue;
-		if (isChildOnlyRemoval(id, dropSeeds, dropSeeds, claimedMergeIds, activeById)) continue;
 
 		for (const candidateId of [id, ...descendantIds(id, childrenByParent)]) {
 			if (!claimedMergeIds.has(candidateId)) droppedIds.add(candidateId);
@@ -340,33 +332,6 @@ function descendantIds(id: string, childrenByParent: Map<string, ObservationLogE
 	};
 	visit(id);
 	return descendants;
-}
-
-function hasAncestorIn(
-	id: string,
-	ids: Set<string>,
-	activeById: Map<string, ObservationLogEntry>,
-): boolean {
-	let parentId = activeById.get(id)?.parentId ?? null;
-	while (parentId) {
-		if (ids.has(parentId)) return true;
-		parentId = activeById.get(parentId)?.parentId ?? null;
-	}
-	return false;
-}
-
-function isChildOnlyRemoval(
-	id: string,
-	ownActionIds: Set<string>,
-	allSameKindActionIds: Set<string>,
-	otherRemovalIds: Set<string>,
-	activeById: Map<string, ObservationLogEntry>,
-): boolean {
-	const parentId = activeById.get(id)?.parentId;
-	if (!parentId) return false;
-	if (hasAncestorIn(id, ownActionIds, activeById)) return false;
-	if (hasAncestorIn(id, allSameKindActionIds, activeById)) return true;
-	return !hasAncestorIn(id, otherRemovalIds, activeById);
 }
 
 function normalizeReplacementParentId(
