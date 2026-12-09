@@ -114,12 +114,14 @@ export class StepSettledHandler {
 	/** Applies the consequences of the settled step to its execution. */
 	private async advanceExecution(
 		execution: ExecutionRecord,
-		step: StepRecord,
+		settled: StepRecord,
 		node: GraphNode,
 	): Promise<void> {
+		let step = settled;
 		if (step.status === 'failed') {
-			await this.handleFailure(execution, step, node);
-			return;
+			const continued = await this.handleFailure(execution, step, node);
+			if (!continued) return;
+			step = continued;
 		}
 
 		// A `waiting` execution is live, and this settlement may be what lets it
@@ -148,30 +150,44 @@ export class StepSettledHandler {
 	}
 
 	/**
-	 * Applies the node's retry rules to a failed step: the step runs again
-	 * after a wait, or its failure ends the whole execution, not just its
-	 * branch (v1 parity).
+	 * Applies the node's retry rules to a failed step. The step runs again
+	 * after a wait, or the execution goes on past it, or its failure ends the
+	 * whole execution, not just its branch (v1 parity).
+	 *
+	 * Returns the step completed when the execution goes on past it, so the
+	 * caller handles it as any completed step.
 	 */
 	private async handleFailure(
 		execution: ExecutionRecord,
 		step: StepRecord,
 		node: GraphNode,
-	): Promise<void> {
+	): Promise<StepRecord | undefined> {
 		const decision = decideFailure(node, step);
-		if (decision.kind === 'retry' && isLiveExecutionStatus(execution.status)) {
+		const live = isLiveExecutionStatus(execution.status);
+
+		if (decision.kind === 'retry' && live) {
 			const scheduled = await this.stepStore.scheduleRetry(step.id, step.attempt, {
 				resumeAt: decision.resumeAt,
 				retry: true,
 			});
 			if (scheduled) {
 				this.onRetryScheduled();
-				return;
+				return undefined;
 			}
-			// Another handler of this failure scheduled the retry first, which
-			// happens when reconciliation publishes the settled event again.
-			const current = await this.stepStore.loadStep(step.id);
-			if (current.status !== 'failed' || current.attempt !== step.attempt) return;
-			// Otherwise the execution ended in the meantime, and the step stays failed.
+			if (await this.otherHandlerDecided(step)) return undefined;
+		}
+
+		if (decision.kind === 'continue' && live) {
+			if (await this.stepStore.continueStep(step.id, step.attempt)) {
+				const outputs = step.outputs ?? [];
+				this.lifecycleEventPublisherFactory.create(execution).publish({
+					type: 'step:completed',
+					...stepEventFields(step, node),
+					outputs,
+				});
+				return { ...step, status: 'completed', outputs };
+			}
+			if (await this.otherHandlerDecided(step)) return undefined;
 		}
 
 		// Here, and not in the step worker, so a run that is retried announces no failure.
@@ -181,6 +197,17 @@ export class StepSettledHandler {
 			error: step.error ?? { name: 'Error', message: `Step ${step.id} failed` },
 		});
 		await this.failExecution(execution, step, node);
+		return undefined;
+	}
+
+	/**
+	 * Whether another handler of this failure already decided it, which happens
+	 * when reconciliation publishes the settled event again. Otherwise the
+	 * execution ended in the meantime, and the step stays failed.
+	 */
+	private async otherHandlerDecided(step: StepRecord): Promise<boolean> {
+		const current = await this.stepStore.loadStep(step.id);
+		return current.status !== 'failed' || current.attempt !== step.attempt;
 	}
 
 	private async executionIsGone(executionId: string): Promise<boolean> {

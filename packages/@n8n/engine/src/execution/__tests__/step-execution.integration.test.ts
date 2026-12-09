@@ -33,6 +33,7 @@ import { noopExecutionResponseSender } from '../../response-channel';
 import { createEngineRuntime } from '../../runtime';
 import type { SeededSteps, TriggerOutputs } from '../execution.types';
 import type { StartExecutionResult, StartExecutionService } from '../start-execution.service';
+import { attachContinueOutputs } from '../step-error-details';
 import { StepReadyHandler } from '../step-ready-handler';
 
 const graph: WorkflowGraph = {
@@ -313,6 +314,50 @@ describe('step execution (integration)', () => {
 			expect(execution.status).toBe('completed');
 			expect(step).toMatchObject({ status: 'completed', attempt: 2, error: null });
 			expect(step?.outputs).toEqual([[{ json: { ok: true } }]]);
+		});
+
+		it('goes on past a step whose last run failed when its rule says so', async () => {
+			const continueGraph: WorkflowGraph = {
+				...graph,
+				nodes: graph.nodes.map((node) =>
+					node.id === 'node-a'
+						? {
+								...node,
+								retry: [
+									{
+										match: { kind: 'everything' },
+										maxAttempts: 2,
+										initialDelayMs: 50,
+										afterLastAttempt: 'continue',
+									},
+								],
+							}
+						: node,
+				),
+			};
+			const executor: IStepExecutor = {
+				execute: async () => {
+					await Promise.resolve();
+					throw attachContinueOutputs(new Error('still down'), [[{ json: { passed: 'through' } }]]);
+				},
+			};
+
+			const { execution, steps, events } = await runWorkflow(executor, [{}], {
+				graph: continueGraph,
+			});
+			const step = steps.find(({ nodeId }) => nodeId === 'node-a');
+
+			expect(events.map(({ type }) => type)).toEqual([
+				'execution:started',
+				'step:started',
+				'step:started',
+				'step:completed',
+				'execution:completed',
+			]);
+			expect(execution.status).toBe('completed');
+			expect(step).toMatchObject({ status: 'completed', attempt: 2 });
+			expect(step?.outputs).toEqual([[{ json: { passed: 'through' } }]]);
+			expect(step?.error).toMatchObject({ message: 'still down' });
 		});
 
 		it('fails the execution with the error of the last run', async () => {

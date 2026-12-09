@@ -37,7 +37,7 @@ import {
 import { classifyEdge, sourceRow } from './iteration-mapping';
 import { exitSourcesInto, loadTerminalIterations } from './loop-ledger';
 import { InvalidParentLinkError, type StartExecutionService } from './start-execution.service';
-import { stepErrorDetails } from './step-error-details';
+import { continueOutputsOf, stepErrorDetails } from './step-error-details';
 import {
 	announceStepFailed,
 	refreshLiveStatusAndAnnounceWait,
@@ -142,7 +142,7 @@ export class StepReadyHandler {
 			| { kind: 'outputs'; outputs: StepSlots; outputSources: StepOutputSources | null }
 			| { kind: 'wait'; wait: ExecutorWaitDeclaration }
 			| { kind: 'subExecution'; subExecution: SubExecutionDeclaration }
-			| { kind: 'error'; error: StepError };
+			| { kind: 'error'; error: StepError; continueOutputs?: StepSlots };
 		try {
 			if (dispatch.kind === 'batch') {
 				run = { kind: 'outputs', ...(await this.runBatchNode(step, execution, node)) };
@@ -160,7 +160,7 @@ export class StepReadyHandler {
 				}
 			}
 		} catch (error) {
-			run = { kind: 'error', error: toStepError(error) };
+			run = { kind: 'error', error: toStepError(error), continueOutputs: continueOutputsOf(error) };
 		}
 
 		if (run.kind === 'subExecution') {
@@ -187,7 +187,11 @@ export class StepReadyHandler {
 		} else if (run.kind === 'wait') {
 			recorded = await this.stepStore.suspendStep(event.stepId, step.attempt, run.wait);
 		} else {
-			recorded = await this.stepStore.failStep(event.stepId, step.attempt, run.error);
+			const { error, continueOutputs } = run;
+			recorded =
+				continueOutputs === undefined
+					? await this.stepStore.failStep(event.stepId, step.attempt, error)
+					: await this.stepStore.failStep(event.stepId, step.attempt, error, continueOutputs);
 		}
 
 		// Recording is a CAS on `running` and on the attempt, so losing it means

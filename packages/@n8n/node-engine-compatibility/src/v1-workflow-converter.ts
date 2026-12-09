@@ -42,23 +42,32 @@ const RETRY_BOUNDS = { maxTries: [2, 5], waitBetweenTriesMs: [0, 5000] } as cons
 const clamp = (value: number, [min, max]: readonly [number, number]) =>
 	Math.min(max, Math.max(min, value));
 
+/** Whether the node goes on past an error that it throws, as v1's On Error settings say. */
+function continuesOnFailure(node: INode): boolean {
+	return node.continueOnFail === true || node.onError === 'continueRegularOutput';
+}
+
 /**
- * The retry rules of a node. The node's Retry On Fail setting is the only
- * source for now, as one rule for every error, with v1's defaults and bounds.
- * Later sources, such as an instance default, merge into the same list.
+ * The retry rules of a node. The node's own settings are the only source for
+ * now: Retry On Fail, with v1's defaults and bounds, and On Error. They become
+ * one rule for every error. Later sources, such as an instance default, merge
+ * into the same list.
  */
 function toRetryRules(node: INode): RetryRule[] | undefined {
-	if (node.retryOnFail !== true) return undefined;
-	return [
-		{
-			match: { kind: 'everything' },
-			maxAttempts: clamp(node.maxTries || RETRY_DEFAULTS.maxTries, RETRY_BOUNDS.maxTries),
-			initialDelayMs: clamp(
-				node.waitBetweenTries || RETRY_DEFAULTS.waitBetweenTriesMs,
-				RETRY_BOUNDS.waitBetweenTriesMs,
-			),
-		},
-	];
+	const retries = node.retryOnFail === true;
+	const continues = continuesOnFailure(node);
+	if (!retries && !continues) return undefined;
+
+	const rule: RetryRule = { match: { kind: 'everything' } };
+	if (retries) {
+		rule.maxAttempts = clamp(node.maxTries || RETRY_DEFAULTS.maxTries, RETRY_BOUNDS.maxTries);
+		rule.initialDelayMs = clamp(
+			node.waitBetweenTries || RETRY_DEFAULTS.waitBetweenTriesMs,
+			RETRY_BOUNDS.waitBetweenTriesMs,
+		);
+	}
+	if (continues) rule.afterLastAttempt = 'continue';
+	return [rule];
 }
 
 /**
@@ -211,7 +220,8 @@ export class V1WorkflowConverter {
 			nodeType: node.type,
 			typeVersion: node.typeVersion,
 			parameters: node.parameters,
-			continueOnFail: node.continueOnFail === true || node.onError === 'continueRegularOutput',
+			// Read by nodes that go on past an error for one item, inside their own run.
+			continueOnFail: continuesOnFailure(node),
 		};
 		// Set only when present, so a node without them serializes without the keys.
 		if (node.alwaysOutputData === true) config.alwaysOutputData = true;

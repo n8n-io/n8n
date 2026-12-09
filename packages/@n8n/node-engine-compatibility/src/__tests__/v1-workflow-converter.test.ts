@@ -356,6 +356,7 @@ describe('V1WorkflowConverter', () => {
 					parameters: { mode: 'manual', includeOtherFields: true },
 					continueOnFail: true,
 				},
+				retry: [{ match: { kind: 'everything' }, afterLastAttempt: 'continue' }],
 			});
 		});
 
@@ -407,6 +408,15 @@ describe('V1WorkflowConverter', () => {
 				expect(convert({ retryOnFail: true, maxTries: 10, waitBetweenTries: 9000 })?.retry).toEqual(
 					[{ match: everything, maxAttempts: 5, initialDelayMs: 5000 }],
 				);
+			});
+
+			it('lets the rule go on past the last failure when the node continues on failure', () => {
+				expect(convert({ retryOnFail: true, continueOnFail: true })?.retry).toEqual([
+					{ match: everything, maxAttempts: 3, initialDelayMs: 1000, afterLastAttempt: 'continue' },
+				]);
+				expect(convert({ onError: 'continueRegularOutput' })?.retry).toEqual([
+					{ match: everything, afterLastAttempt: 'continue' },
+				]);
 			});
 
 			it('puts no retry rules on a node that does not retry', () => {

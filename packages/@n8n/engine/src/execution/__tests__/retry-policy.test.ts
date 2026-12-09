@@ -87,4 +87,44 @@ describe('decideFailure', () => {
 			kind: 'fail',
 		});
 	});
+
+	it('goes on past the step after the last run when the rule says so', () => {
+		const rules: RetryRule[] = [
+			{ match: everything, maxAttempts: 2, afterLastAttempt: 'continue' },
+		];
+
+		expect(decideFailure(node(rules), failedStep({ attempt: 1 }), NOW).kind).toBe('retry');
+		expect(decideFailure(node(rules), failedStep({ attempt: 2 }), NOW)).toEqual({
+			kind: 'continue',
+		});
+		expect(
+			decideFailure(node([{ match: everything, afterLastAttempt: 'continue' }]), failedStep(), NOW),
+		).toEqual({ kind: 'continue' });
+	});
+
+	it('goes on past a failed sub-execution resume without running the node again', () => {
+		const step = failedStep({
+			resumeCause: {
+				kind: 'subExecution',
+				executionId: 'exec-child',
+				status: 'failed',
+				error: { name: 'Error', message: 'child failed' },
+			},
+		});
+		const rules: RetryRule[] = [
+			{ match: everything, maxAttempts: 3, afterLastAttempt: 'continue' },
+		];
+
+		expect(decideFailure(node(rules), step, NOW)).toEqual({ kind: 'continue' });
+	});
+
+	it('does not go on past an error that the engine wrote itself', () => {
+		const step = failedStep({
+			error: { name: 'StaleRunningStepError', message: 'did not finish', origin: 'engine' },
+		});
+
+		expect(
+			decideFailure(node([{ match: everything, afterLastAttempt: 'continue' }]), step, NOW),
+		).toEqual({ kind: 'fail' });
+	});
 });

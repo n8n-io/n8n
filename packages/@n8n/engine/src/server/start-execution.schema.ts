@@ -12,6 +12,7 @@ const retryRuleSchema = z.object({
 	match: z.object({ kind: z.literal('everything') }),
 	maxAttempts: z.number().optional(),
 	initialDelayMs: z.number().optional(),
+	afterLastAttempt: z.enum(['fail', 'continue']).optional(),
 });
 
 // Non-empty: lifecycle events reship both as identifiers.

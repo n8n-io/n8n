@@ -1,4 +1,5 @@
 import type { JsonValue } from '../common';
+import type { StepSlots } from './execution.types';
 
 /**
  * How a step executor hands structured failure detail across the seam.
@@ -23,4 +24,27 @@ export function attachStepErrorDetails<E extends Error>(error: E, details: JsonV
 export function stepErrorDetails(error: Error): JsonValue | undefined {
 	const carrier: Error & WithStepErrorDetails = error;
 	return carrier[STEP_ERROR_DETAILS];
+}
+
+const CONTINUE_OUTPUTS = Symbol('continueOutputs');
+
+interface WithContinueOutputs {
+	[CONTINUE_OUTPUTS]?: StepSlots;
+}
+
+/**
+ * Attaches the outputs that the step emits if the engine continues past this
+ * error. The executor knows them, for example the input items that a v1 node
+ * passes through. The node's retry rules decide if the engine uses them.
+ */
+export function attachContinueOutputs<E extends Error>(error: E, outputs: StepSlots): E {
+	const carrier: E & WithContinueOutputs = error;
+	carrier[CONTINUE_OUTPUTS] = outputs;
+	return error;
+}
+
+export function continueOutputsOf(error: unknown): StepSlots | undefined {
+	if (!(error instanceof Error)) return undefined;
+	const carrier: Error & WithContinueOutputs = error;
+	return carrier[CONTINUE_OUTPUTS];
 }

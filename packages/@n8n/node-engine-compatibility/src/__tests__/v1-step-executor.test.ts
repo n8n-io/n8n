@@ -5,7 +5,7 @@ import type {
 	StepSlots,
 	WorkflowGraph,
 } from '@n8n/engine';
-import { mintApprovalCallback, stepErrorDetails } from '@n8n/engine';
+import { continueOutputsOf, mintApprovalCallback, stepErrorDetails } from '@n8n/engine';
 import {
 	parseHitlCallbackReference,
 	prepareUrlForSigning,
@@ -41,6 +41,16 @@ import type { SubWorkflowResolver, V1StepExecutorDeps } from '../types';
 import { V1StepExecutor } from '../v1-step-executor';
 
 /** Items as a node sees and passes them on: each linked to its position in the input. */
+/** The error that a step execution fails with. */
+async function failureOf(execution: Promise<unknown>): Promise<unknown> {
+	return await execution.then(
+		() => {
+			throw new Error('Expected the step to fail');
+		},
+		(error: unknown) => error,
+	);
+}
+
 function linked(slots: StepSlots): StepSlots {
 	return slots.map((items) =>
 		Array.isArray(items)
@@ -376,8 +386,10 @@ describe('V1StepExecutor', () => {
 		const { chunks, respond } = recordingEmitter();
 		request.respond = respond;
 
-		const result = await testStepExecutor(graph).execute(request);
-		expect(result.outputs).toEqual([[{ json: { keep: 'me' }, pairedItem: { item: 0 } }]]);
+		// The step fails. The engine decides to go on past it with these outputs.
+		const error = await failureOf(testStepExecutor(graph).execute(request));
+		expect(error).toMatchObject({ message: 'boom from node' });
+		expect(continueOutputsOf(error)).toEqual([[{ json: { keep: 'me' }, pairedItem: { item: 0 } }]]);
 		expect(chunks).toContainEqual(expect.objectContaining({ type: 'error' }));
 		expect(JSON.stringify(chunks)).not.toContain('boom from node');
 	});
@@ -1057,10 +1069,10 @@ describe('V1StepExecutor', () => {
 		(workflow.nodes[1] as { onError?: string }).onError = 'continueRegularOutput';
 		const graph = converter.convert(workflow);
 
-		const result = await testStepExecutor(graph).execute(
-			stepRequest(graph, 'n', items({ keep: 'me' })),
+		const error = await failureOf(
+			testStepExecutor(graph).execute(stepRequest(graph, 'n', items({ keep: 'me' }))),
 		);
-		expect(result.outputs).toEqual([[{ json: { keep: 'me' }, pairedItem: { item: 0 } }]]);
+		expect(continueOutputsOf(error)).toEqual([[{ json: { keep: 'me' }, pairedItem: { item: 0 } }]]);
 	});
 });
 
@@ -1266,11 +1278,11 @@ describe('sub-workflows', () => {
 		expect(subject).toBeDefined();
 		(subject!.config as { continueOnFail?: boolean }).continueOnFail = true;
 
-		const result = await executor.execute(stepRequest(graph, 'n', input));
+		const error = await failureOf(executor.execute(stepRequest(graph, 'n', input)));
 
-		// The node's own outcome stands: its input passes through, and no sub-execution is owed.
-		expect(result.subExecution).toBeUndefined();
-		expect(result.outputs).toEqual(linked(input));
+		// The node's own outcome stands: it failed, its input is what passes
+		// through, and no sub-execution is owed.
+		expect(continueOutputsOf(error)).toEqual(linked(input));
 		expect(resolveSubWorkflow).toHaveBeenCalledTimes(1);
 	});
 });

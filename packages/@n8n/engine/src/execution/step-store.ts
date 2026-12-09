@@ -289,8 +289,17 @@ export interface StepStore {
 	 */
 	acknowledgeSettledStep(id: string): Promise<void>;
 
-	/** Record a failed run: persist `error` and mark the step failed. As `completeStep`. */
-	failStep(id: string, attempt: number, error: StepError): Promise<boolean>;
+	/**
+	 * Record a failed run: persist `error` and mark the step failed. As
+	 * `completeStep`. `continueOutputs` are the outputs that the step emits if
+	 * the orchestrator continues past the failure (see `continueStep`).
+	 */
+	failStep(
+		id: string,
+		attempt: number,
+		error: StepError,
+		continueOutputs?: StepSlots,
+	): Promise<boolean>;
 
 	/**
 	 * Fail a step that waits on a sub-execution the engine could not start. As
@@ -310,6 +319,13 @@ export interface StepStore {
 	 * that ends it), because nothing resumes a wait in an ended execution.
 	 */
 	scheduleRetry(id: string, attempt: number, wait: RetryWaitDeclaration): Promise<boolean>;
+
+	/**
+	 * Continue past a failed step: `failed -> completed`, with the outputs that
+	 * `failStep` recorded, or none. The step keeps its error. A compare-and-set
+	 * on `failed` and on the attempt of the failed run, as `scheduleRetry`.
+	 */
+	continueStep(id: string, attempt: number): Promise<boolean>;
 
 	/**
 	 * Settle a claimed step that will not run, because its execution ended

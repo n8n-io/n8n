@@ -152,6 +152,7 @@ function makeStepStore(
 		failStep: vi.fn(),
 		failWaitingStep: vi.fn(),
 		scheduleRetry: vi.fn().mockResolvedValue(true),
+		continueStep: vi.fn().mockResolvedValue(true),
 		cancelStep: vi.fn(),
 		cancelPendingSteps: vi.fn(),
 		// like the store: only requested keys that have rows appear
@@ -1434,5 +1435,31 @@ describe('StepSettledHandler retries', () => {
 		await handler.handle(event);
 
 		expect(stepStore.scheduleRetry).not.toHaveBeenCalled();
+	});
+
+	it('goes on past a failed step after its last run, as a completed step', async () => {
+		const continueGraph: WorkflowGraph = {
+			...graph,
+			nodes: graph.nodes.map((node) =>
+				node.id === 'a'
+					? { ...node, retry: [{ match: { kind: 'everything' }, afterLastAttempt: 'continue' }] }
+					: node,
+			),
+		};
+		const outputs = [[{ json: { passed: 'through' } }]];
+		const stepStore = makeStepStore({ status: 'failed', error, outputs });
+		const { handler, executionStore, lifecycleEventPublisher } = makeHandler(stepStore, {
+			executionStore: makeExecutionStore({ graph: continueGraph }),
+		});
+
+		await handler.handle(event);
+
+		expect(stepStore.continueStep).toHaveBeenCalledExactlyOnceWith('step-a', 1);
+		expect(lifecycleEventPublisher.publish).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ type: 'step:completed', stepId: 'step-a', outputs }),
+		);
+		expect(executionStore.finishExecution).not.toHaveBeenCalledWith('exec-1', 'failed');
+		// Planned like any completed step: a's successors read its outputs.
+		expect(stepStore.loadStepSummariesByKeys).toHaveBeenCalled();
 	});
 });

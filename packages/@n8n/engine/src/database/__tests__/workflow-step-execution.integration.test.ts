@@ -412,6 +412,28 @@ describe('workflow_step_execution table (integration)', () => {
 			expect((await store.loadStep(id)).status).toBe('failed');
 		});
 
+		it('continues past the failure with the outputs that failStep recorded, and keeps the error', async () => {
+			const executionId = await createExecution();
+			const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
+			const { id } = await seedStep({ executionId, nodeId: 'a', status: 'running' });
+			const outputs = [[{ json: { passed: 'through' } }]];
+			await store.failStep(id, 1, error, outputs);
+
+			expect(await store.continueStep(id, 1)).toBe(true);
+			expect(await store.continueStep(id, 1)).toBe(false);
+
+			expect(await store.loadStep(id)).toMatchObject({ status: 'completed', outputs, error });
+		});
+
+		it('continues with no outputs when failStep recorded none', async () => {
+			const executionId = await createExecution();
+			const { store, id } = await failedStep(executionId);
+
+			expect(await store.continueStep(id, 1)).toBe(true);
+
+			expect(await store.loadStep(id)).toMatchObject({ status: 'completed', outputs: [] });
+		});
+
 		it('clears the error when the next run completes', async () => {
 			const executionId = await createExecution();
 			const { store, id } = await failedStep(executionId);

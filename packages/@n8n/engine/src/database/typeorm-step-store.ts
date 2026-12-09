@@ -449,8 +449,13 @@ export class TypeOrmStepStore implements StepStore {
 		return await this.transition(id, 'running', 'cancelled', {}, { attempt });
 	}
 
-	async failStep(id: string, attempt: number, error: StepError): Promise<boolean> {
-		return await this.failStepFrom('running', id, error, { attempt });
+	async failStep(
+		id: string,
+		attempt: number,
+		error: StepError,
+		continueOutputs?: StepSlots,
+	): Promise<boolean> {
+		return await this.failStepFrom('running', id, error, { attempt }, continueOutputs);
 	}
 
 	async failWaitingStep(id: string, error: StepError): Promise<boolean> {
@@ -489,18 +494,39 @@ export class TypeOrmStepStore implements StepStore {
 		});
 	}
 
+	async continueStep(id: string, attempt: number): Promise<boolean> {
+		const result = await this.repo
+			.createQueryBuilder()
+			.update(WorkflowStepExecution)
+			.set({
+				status: 'completed',
+				// A step without continue outputs has no live output, so its branch ends.
+				outputs: () => "COALESCE(outputs, '[]'::jsonb)",
+				staleAfter: this.staleAfterFor('completed'),
+			})
+			.where({ id, status: 'failed', attempt })
+			.execute();
+		return result.affected === 1;
+	}
+
 	/** `observed` adds a test on the values that the caller read or holds. */
 	private async failStepFrom(
 		from: StepStatus,
 		id: string,
 		error: StepError,
 		observed: { staleAfter?: Date; attempt?: number } = {},
+		continueOutputs?: StepSlots,
 	): Promise<boolean> {
 		// A failed step does not end its execution by itself. The orchestrator
 		// decides that when it handles the step's settled event.
 		const result = await this.repo.update(
 			{ id, status: from, ...observed },
-			{ error, status: 'failed', staleAfter: this.staleAfterFor('failed') },
+			{
+				error,
+				status: 'failed',
+				staleAfter: this.staleAfterFor('failed'),
+				...(continueOutputs === undefined ? {} : { outputs: continueOutputs }),
+			},
 		);
 		return result.affected === 1;
 	}
