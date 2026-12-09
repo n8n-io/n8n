@@ -313,6 +313,10 @@ defineSlots<{
 	 */
 	'composer-attachments'?: () => unknown;
 	/**
+	 * Controls before the built-in attach button at the start of the composer footer.
+	 */
+	'composer-footer-start'?: () => unknown;
+	/**
 	 * Controls at the start of the composer footer. `disabled` is true while the
 	 * composer does not take input, as for the built-in attach button.
 	 */
@@ -2286,6 +2290,7 @@ onBeforeUnmount(() => {
 							</N8nAttachmentGroup>
 						</template>
 						<template #footer-start>
+							<slot name="composer-footer-start" />
 							<N8nTooltip
 								v-if="showAttach && showAttachButton"
 								as-child

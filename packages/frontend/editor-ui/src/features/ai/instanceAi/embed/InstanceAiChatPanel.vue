@@ -114,6 +114,7 @@ const slots = defineSlots<{
 	/** A host's welcome state, rendered by the conversation until the thread has its first message. */
 	empty?: () => unknown;
 	'composer-header'?: () => unknown;
+	'composer-footer-start'?: () => unknown;
 	'composer-footer'?: () => unknown;
 }>();
 
@@ -785,6 +786,9 @@ const ThreadScope = defineComponent({
 				{
 					...(slots.empty ? { empty: slots.empty } : {}),
 					...(slots['composer-header'] ? { 'composer-header': slots['composer-header'] } : {}),
+					...(slots['composer-footer-start']
+						? { 'composer-footer-start': slots['composer-footer-start'] }
+						: {}),
 					...(slots['composer-footer'] ? { 'composer-footer': slots['composer-footer'] } : {}),
 					'composer-controls': () => h(ApprovalModeSelector, { threadId: scopeProps.threadId }),
 				},

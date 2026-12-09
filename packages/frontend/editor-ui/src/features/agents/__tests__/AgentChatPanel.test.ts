@@ -4949,6 +4949,27 @@ describe('AgentChatPanel', () => {
 				);
 			});
 
+			it('renders the composer-footer-start slot inside the composer before the attach button', () => {
+				const wrapper = mountPanel(
+					{},
+					undefined,
+					{
+						'composer-footer-start': '<div data-testid="host-mode-toggle" />',
+					},
+					{
+						attachButtonIcon: 'plus',
+					},
+				);
+
+				const html = wrapper.html();
+				expect(
+					wrapper.find('[data-testid="chat-input"] [data-testid="host-mode-toggle"]').exists(),
+				).toBe(true);
+				expect(html.indexOf('host-mode-toggle')).toBeLessThan(
+					html.indexOf('data-test-id="chat-input-attach-button"'),
+				);
+			});
+
 			it('renders the composer-attachments slot without staged files', () => {
 				const wrapper = mountPanel({}, undefined, {
 					'composer-attachments': '<span data-testid="host-chip" />',

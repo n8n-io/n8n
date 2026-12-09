@@ -132,6 +132,8 @@ defineSlots<{
 	 * The scroll-to-bottom button shares its line.
 	 */
 	'composer-header'?: () => unknown;
+	/** Controls to the left of the composer's add menu. */
+	'composer-footer-start'?: () => unknown;
 	/** Controls to the right of the composer's add menu. */
 	'composer-controls'?: () => unknown;
 	'composer-footer'?: () => unknown;
@@ -1155,6 +1157,9 @@ defineExpose({
 									@stop="handleStop"
 									@dismiss-context-chip="dismissComposerContextChip"
 								>
+									<template v-if="$slots['composer-footer-start']" #footer-start>
+										<slot name="composer-footer-start" />
+									</template>
 									<template v-if="$slots['composer-controls']" #footer-after-menu>
 										<slot name="composer-controls" />
 									</template>

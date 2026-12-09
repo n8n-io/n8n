@@ -179,6 +179,9 @@ defineExpose({ focusInput, getConversationMarkdown, clearBudgetStops });
 				<template v-if="$slots['composer-header']" #composer-header>
 					<slot name="composer-header" />
 				</template>
+				<template v-if="$slots['composer-footer-start']" #composer-footer-start>
+					<slot name="composer-footer-start" />
+				</template>
 				<template v-if="$slots['composer-footer']" #composer-footer>
 					<slot name="composer-footer" />
 				</template>
