@@ -1023,12 +1023,12 @@ export class AgentBackgroundJobService {
 		expected?: ExpectedBackgroundJobState,
 		options: { wakeParent?: boolean } = {},
 	): Promise<'cancelled' | 'already-settled'> {
-		const { id: jobId, parentThreadId } = job;
+		const { id: jobId } = job;
 		if (job.status !== 'running' && job.status !== 'suspended' && job.status !== 'paused')
 			return 'already-settled';
 
 		if (job.kind === 'workflow' || job.kind === 'approval')
-			return await this.cancelWorkflowJob(job);
+			return await this.cancelWorkflowJob(job, options);
 
 		const claimed = await this.jobRepository.settleIfActive(
 			jobId,
@@ -1055,10 +1055,7 @@ export class AgentBackgroundJobService {
 		}
 
 		await this.clearChildCheckpoint(job);
-		// Wake the parent agent to inform it of the cancellation.
-		// Needed when the cancellation is not requested by the parent, e.g. when a user cancels a job from the UI.
-		if (options.wakeParent) await this.requestWakeSafely(parentThreadId);
-		else await this.consumeCancelledMail(parentThreadId, jobId);
+		await this.reportCancel(job, options);
 		return 'cancelled';
 	}
 
@@ -1421,6 +1418,7 @@ export class AgentBackgroundJobService {
 	 */
 	private async cancelWorkflowJob(
 		job: AgentBackgroundJob,
+		options: { wakeParent?: boolean } = {},
 	): Promise<'cancelled' | 'already-settled'> {
 		if (!(await this.stopWorkflowJobExecution(job))) {
 			if (job.pauseRequestId || job.kind === 'approval')
@@ -1445,8 +1443,20 @@ export class AgentBackgroundJobService {
 			this.updateBroadcaster.notifyBackgroundJobsUpdated(job.parentAgentId, job.parentThreadId);
 		}
 		// Reconciliation still needs the receipt to close a suspended approval call.
-		if (job.kind !== 'approval') await this.consumeCancelledMail(job.parentThreadId, job.id);
+		if (job.kind !== 'approval') await this.reportCancel(job, options);
 		return 'cancelled';
+	}
+
+	/**
+	 * A cancel that the parent did not ask for, such as one from the user, wakes it.
+	 * Otherwise the parent already knows, so the result is marked as delivered.
+	 */
+	private async reportCancel(
+		job: AgentBackgroundJob,
+		options: { wakeParent?: boolean },
+	): Promise<void> {
+		if (options.wakeParent) await this.requestWakeSafely(job.parentThreadId);
+		else await this.consumeCancelledMail(job.parentThreadId, job.id);
 	}
 
 	/**

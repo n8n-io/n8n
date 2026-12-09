@@ -185,6 +185,10 @@ export class CloudBrowserSessionManager {
 		}
 		// The session can end or change while the provider answers. Its link is then old.
 		if (this.sessions.get(threadId) !== connected) return { status: 'starting' };
+		// The connection can close before its cleanup removes the session.
+		if (!connected.toolkit.connection.isConnected) {
+			return { status: 'closed', reason: 'connectionLost' };
+		}
 		return { status: 'live', liveViewUrl };
 	}
 

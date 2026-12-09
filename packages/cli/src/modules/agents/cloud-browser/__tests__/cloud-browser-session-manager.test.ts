@@ -645,6 +645,21 @@ describe('CloudBrowserSessionManager', () => {
 			expect(await manager.getLiveView('thread-1', 'user-1')).toEqual({ status: 'starting' });
 		});
 
+		it('gives no link when the connection closed while the link was asked for', async () => {
+			const { toolkit, connection } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+			provider.getLiveViewUrl.mockImplementation(async () => {
+				connection.isConnected = false;
+				return 'https://live.test/sess-1';
+			});
+
+			expect(await manager.getLiveView('thread-1', 'user-1')).toEqual({
+				status: 'closed',
+				reason: 'connectionLost',
+			});
+		});
+
 		it('asks the client to try again, and keeps the link out of the log, when the provider fails', async () => {
 			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
 			await manager.start(scope);
