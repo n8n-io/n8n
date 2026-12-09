@@ -3519,8 +3519,17 @@ describe('InstanceAiSettingsService', () => {
 
 			expect(service.getTrustedDomains()).toEqual(new Set(['docs.example.com']));
 			expect(logger.warn).toHaveBeenCalledWith(
-				expect.stringContaining('N8N_INSTANCE_AI_TRUSTED_DOMAINS'),
-				{ entries: ['a*b.example.com'] },
+				'Ignoring 1 invalid entry in N8N_INSTANCE_AI_TRUSTED_DOMAINS',
+			);
+		});
+
+		it('checks the trusted domains at startup', async () => {
+			setTrustedDomainsConfig(false, ['a*b.example.com']);
+
+			await service.loadFromDb();
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Ignoring 1 invalid entry in N8N_INSTANCE_AI_TRUSTED_DOMAINS',
 			);
 		});
 	});

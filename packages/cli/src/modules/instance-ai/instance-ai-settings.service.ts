@@ -436,6 +436,8 @@ export class InstanceAiSettingsService {
 		if (sandboxStatus.unavailableReason) {
 			logger.warn(`Sandbox unavailable: ${sandboxStatus.unavailableReason}`);
 		}
+		// Validate the trusted domains at startup, so a typo shows before the first run.
+		this.getTrustedDomains();
 		await this.keepEnabledIfInUse();
 	}
 
@@ -1431,15 +1433,16 @@ export class InstanceAiSettingsService {
 		if (this.trustedDomains) return this.trustedDomains;
 
 		const customDomains = this.config.trustedDomains;
-		const invalidEntries = customDomains.filter(
+		const invalidCount = customDomains.filter(
 			(entry) => entry.trim() !== '' && normalizeTrustedDomain(entry) === undefined,
-		);
-		if (invalidEntries.length > 0) {
+		).length;
+		// Log only the count: a rejected entry can be a pasted URL with credentials in it.
+		if (invalidCount > 0) {
 			Container.get(Logger)
 				.scoped('instance-ai')
-				.warn('Ignoring invalid entries in N8N_INSTANCE_AI_TRUSTED_DOMAINS', {
-					entries: invalidEntries,
-				});
+				.warn(
+					`Ignoring ${invalidCount} invalid ${invalidCount === 1 ? 'entry' : 'entries'} in N8N_INSTANCE_AI_TRUSTED_DOMAINS`,
+				);
 		}
 
 		this.trustedDomains = buildTrustedDomains({

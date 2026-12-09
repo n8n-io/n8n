@@ -250,7 +250,11 @@ export function normalizeTrustedDomain(entry: string): string | undefined {
 	}
 
 	// Strip the prefix after parsing, so `https://*.example.com` works like `*.example.com`.
-	const host = hostname.replace(/^\*?\./, '').replace(/\.$/, '');
+	// The URL parser lowercases only http(s) and other special schemes, so lowercase here too.
+	const host = hostname
+		.replace(/^\*?\./, '')
+		.replace(/\.$/, '')
+		.toLowerCase();
 	// A wildcard or an empty label left in the host can never match a real hostname.
 	if (!host || host.includes('*') || host.split('.').includes('')) return undefined;
 	return host;
