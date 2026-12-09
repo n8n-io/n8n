@@ -2807,7 +2807,14 @@ describe('executeWebhook in responseNode mode when the Respond node never runs',
 	 * `WorkflowRunner`, plus the post-execute deferred and the response callback.
 	 * The caller decides in which order the two settle.
 	 */
-	const startWebhook = async () => {
+	const startWebhook = async ({
+		responseMode = 'responseNode',
+		startError,
+	}: {
+		responseMode?: string;
+		/** Models a run that fails before it starts, as `WorkflowRunner.run` does it. */
+		startError?: Error;
+	} = {}) => {
 		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(
 			mock<IWorkflowExecuteAdditionalData>({ otel: undefined }),
 		);
@@ -2815,9 +2822,16 @@ describe('executeWebhook in responseNode mode when the Respond node never runs',
 			mock<Project>({ id: 'project-1', name: 'Project 1' }),
 		);
 		webhookService.runWebhook.mockResolvedValue({ workflowData: [[{ json: {} }]] });
-		workflowRunner.run.mockResolvedValue(EXECUTION_ID);
+		workflowRunner.run.mockImplementation(
+			async (_runData, _loadStaticData, _realtime, _restartData, responsePromise) => {
+				// A failed start rejects the response promise, then is finalized and removed.
+				if (startError) responsePromise?.reject(startError);
+				return EXECUTION_ID;
+			},
+		);
 
 		const postExecute = createDeferredPromise<IRun | undefined>();
+		activeExecutions.has.mockReturnValue(startError === undefined);
 		activeExecutions.getPostExecutePromise.mockReturnValue(postExecute.promise);
 
 		const workflow = mock<Workflow>({
@@ -2842,7 +2856,7 @@ describe('executeWebhook in responseNode mode when the Respond node never runs',
 		});
 
 		const webhookData = {
-			webhookDescription: { name: 'default', responseMode: 'responseNode' },
+			webhookDescription: { name: 'default', responseMode },
 			workflowId: WORKFLOW_ID,
 		} as unknown as IWebhookData;
 
@@ -2897,6 +2911,30 @@ describe('executeWebhook in responseNode mode when the Respond node never runs',
 				lastNodeExecuted: 'Agent',
 			},
 		);
+	});
+
+	it('responds 500 without a lookup when the run failed before it started', async () => {
+		const { responseCallback } = await startWebhook({
+			responseMode: 'lastNode',
+			startError: new Error('Credential is not accessible'),
+		});
+
+		expect(responseCallback).toHaveBeenCalledExactlyOnceWith(null, {
+			data: { message: 'Error in workflow' },
+			responseCode: 500,
+		});
+		expect(activeExecutions.getPostExecutePromise).not.toHaveBeenCalled();
+		expect(Container.get(ErrorReporter).error).not.toHaveBeenCalled();
+	});
+
+	it('answers once with the start error when the run failed before it started', async () => {
+		const startError = new Error('Credential is not accessible');
+
+		const { responseCallback } = await startWebhook({ startError });
+		await new Promise(process.nextTick);
+
+		expect(responseCallback).toHaveBeenCalledExactlyOnceWith(startError, {});
+		expect(activeExecutions.getPostExecutePromise).not.toHaveBeenCalled();
 	});
 
 	it('responds 500 when the post-execute promise settles first', async () => {
@@ -3063,6 +3101,7 @@ describe('executeWebhook manual chat history', () => {
 		vi.clearAllMocks();
 
 		postExecute = createDeferredPromise<IRun | undefined>();
+		activeExecutions.has.mockReturnValue(true);
 		activeExecutions.getPostExecutePromise.mockReturnValue(postExecute.promise);
 		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(
 			mock<IWorkflowExecuteAdditionalData>({ otel: undefined }),
