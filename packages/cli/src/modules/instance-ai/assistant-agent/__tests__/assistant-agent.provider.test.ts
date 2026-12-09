@@ -20,7 +20,7 @@ import type {
 	SystemAgentThreadScope,
 } from '@/modules/agents/system-agents/system-agent.types';
 import type { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
-import type { EventService, TelemetryProxy } from '@n8n/backend-services';
+import type { EventService, PostHogClient, TelemetryProxy } from '@n8n/backend-services';
 
 import type { InstanceAiCreditService } from '../../instance-ai-credit.service';
 import { InstanceAiErrorReporterService } from '../../instance-ai-error-reporter.service';
@@ -123,6 +123,7 @@ function setup() {
 	const usageService = mock<AssistantUsageService>();
 	const globalConfig = mock<GlobalConfig>({ ai: {}, agents: { tracingRecordAssistant: false } });
 	const eventService = mock<EventService>();
+	const postHogClient = mock<PostHogClient>();
 	const provider = new AssistantAgentProvider(
 		logger,
 		globalConfig,
@@ -143,8 +144,10 @@ function setup() {
 		turnEvents,
 		usageService,
 		eventService,
+		postHogClient,
 	);
 	return {
+		postHogClient,
 		globalConfig,
 		eventService,
 		turnEvents,
@@ -266,6 +269,28 @@ describe('AssistantAgentProvider', () => {
 			runId: expect.stringMatching(/^run_/),
 			messageGroupId: expect.stringMatching(/^mg_/),
 			request: { timeZone: 'UTC' },
+		});
+	});
+
+	describe('isCloudBrowserEnabled', () => {
+		it.each([
+			[
+				'the browser sub-agent with the setting and the flag on',
+				'assistant-browser',
+				true,
+				true,
+				true,
+			],
+			['the browser sub-agent with the setting off', 'assistant-browser', false, true, false],
+			['the browser sub-agent with the flag off', 'assistant-browser', true, false, false],
+			['the Assistant itself', 'assistant', true, true, false],
+			['any other agent', 'other-agent', true, true, false],
+		])('decides the browser tools for %s', async (_, agentId, adminSetting, flag, expected) => {
+			const { provider, settingsService, postHogClient } = setup();
+			settingsService.isCloudBrowserEnabled.mockReturnValue(adminSetting);
+			postHogClient.getFeatureFlagForInstance.mockResolvedValue(flag);
+
+			await expect(provider.isCloudBrowserEnabled(agentId)).resolves.toBe(expected);
 		});
 	});
 

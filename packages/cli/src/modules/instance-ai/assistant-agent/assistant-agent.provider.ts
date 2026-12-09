@@ -8,6 +8,7 @@ import {
 import {
 	ASSISTANT_RUN_EVENT,
 	ASSISTANT_WORKFLOWS_ARCHIVED_EVENT,
+	INSTANCE_AI_CLOUD_BROWSER_FLAG,
 	InstanceAiConfirmRequestDto,
 	type AiPreferencesAppliedPayload,
 	type InstanceAiAgentAttachment,
@@ -57,7 +58,7 @@ import type {
 	SystemAgentUserStopScope,
 } from '@/modules/agents/system-agents/system-agent.types';
 import { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
-import { EventService, TelemetryProxy } from '@n8n/backend-services';
+import { EventService, PostHogClient, TelemetryProxy } from '@n8n/backend-services';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { modelStreamStallOptions } from '@/utils/model-stream-stall-options';
 import { toUserLike } from '@/utils/to-user-like';
@@ -114,6 +115,7 @@ import {
 } from './assistant-temporary-workflow-markers';
 import { AssistantThreadTabsService } from './assistant-thread-tabs.service';
 import { AssistantTurnTracer, type AssistantTurnTrace } from './assistant-turn-trace';
+import { ASSISTANT_BROWSER_AGENT, ASSISTANT_BROWSER_AGENT_ID } from './assistant-browser-agent';
 import {
 	ASSISTANT_AGENT_ID,
 	ASSISTANT_AGENT_NAME,
@@ -187,6 +189,8 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 
 	readonly name = ASSISTANT_AGENT_NAME;
 
+	readonly subAgents = [ASSISTANT_BROWSER_AGENT];
+
 	private readonly logger: Logger;
 
 	private readonly aiConfig: AiConfig;
@@ -213,10 +217,23 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		private readonly turnEvents: SystemAgentTurnEventsService,
 		private readonly usageService: AssistantUsageService,
 		private readonly eventService: EventService,
+		private readonly postHogClient: PostHogClient,
 	) {
 		this.logger = logger.scoped('instance-ai');
 		this.aiConfig = globalConfig.ai;
 		this.agentsConfig = globalConfig.agents;
+	}
+
+	/**
+	 * Only the browser sub-agent gets the cloud browser, and only while the admin allows it and
+	 * the rollout flag is on. A job that already runs loses the tools when either goes off.
+	 */
+	async isCloudBrowserEnabled(agentId: string): Promise<boolean> {
+		return (
+			agentId === ASSISTANT_BROWSER_AGENT_ID &&
+			this.settingsService.isCloudBrowserEnabled() &&
+			(await this.postHogClient.getFeatureFlagForInstance(INSTANCE_AI_CLOUD_BROWSER_FLAG)) === true
+		);
 	}
 
 	/** The OTel spans of a turn record inputs and outputs only when the operator opts in. */
