@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+	N8nAnimatedHeight,
 	N8nButton,
 	N8nDialog,
 	N8nDialogBody,
@@ -10,17 +11,21 @@ import {
 import { useI18n } from '@n8n/i18n';
 import { computed, ref } from 'vue';
 
-import AnimatedHeight from './AnimatedHeight.vue';
 import NodeActionsSection from './NodeActionsSection.vue';
 import TypeAccessSection from './TypeAccessSection.vue';
 import { focusDialogContent } from './focusDialogContent';
 import { getNodeActions } from './nodeActions';
 import { useRelatedTypeIndex } from './useRelatedTypeIndex';
-import { useTypeAccessEdits } from './useTypeAccessEdits';
+import { useTypeAccessDialogText } from './useTypeAccessDialogText';
 import { ANY_CREDENTIAL_NODE_TYPES } from '../../related-types/relatedTypes.constants';
 import { getRelatedTypes } from '../../related-types/relatedTypes';
+import type { TypeAccessScope } from '../../policy-access/typeAccessScope';
 
-const { nodeType } = defineProps<{ nodeType: string }>();
+const { nodeType, scope, projectName } = defineProps<{
+	nodeType: string;
+	scope: TypeAccessScope;
+	projectName?: string;
+}>();
 
 const open = defineModel<boolean>('open', { default: false });
 
@@ -29,10 +34,24 @@ const RELATED_TAB = 'related';
 
 const i18n = useI18n();
 const { typesLoaded, index, nodeTypeOf, catalogIconOf, nodeLabel, toSections } =
-	useRelatedTypeIndex();
-const { canManage, accessOf } = useTypeAccessEdits();
+	useRelatedTypeIndex(scope);
 
 const nodeName = computed(() => nodeLabel(nodeType));
+
+const { title, projectNote } = useTypeAccessDialogText(
+	'node',
+	() => nodeName.value,
+	() => projectName,
+);
+
+// A project cannot lift what the instance restricts, so its actions stay restricted too.
+const actionsNotice = computed(() =>
+	projectName !== undefined && scope.isLocked('node', nodeType)
+		? i18n.baseText('typeAvailabilityPolicies.projectPolicy.nodeDialog.actions.lockedByInstance', {
+				interpolate: { name: nodeName.value },
+			})
+		: undefined,
+);
 const sections = computed(() => toSections(getRelatedTypes(nodeType, index.value)));
 
 const actionGroups = computed(() => {
@@ -66,17 +85,17 @@ const activeTab = ref(ACTIONS_TAB);
 <template>
 	<N8nDialog
 		v-model:open="open"
-		:header="
-			i18n.baseText('typeAvailabilityPolicies.nodeDialog.title', {
-				interpolate: { name: nodeName },
-			})
-		"
+		:header="title"
 		size="xlarge"
 		data-test-id="node-type-access-dialog"
 		@open-auto-focus="focusDialogContent"
 	>
 		<N8nDialogBody :class="$style.body">
+			<N8nText v-if="projectNote" tag="p" size="small" color="text-dark">
+				{{ projectNote }}
+			</N8nText>
 			<TypeAccessSection
+				:scope="scope"
 				kind="node"
 				:heading="i18n.baseText('typeAvailabilityPolicies.nodeDialog.node')"
 				:items="[{ name: nodeType, label: nodeName, icon: catalogIconOf(nodeType) }]"
@@ -87,12 +106,13 @@ const activeTab = ref(ACTIONS_TAB);
 
 			<N8nTabs v-model="activeTab" :class="$style.tabs" :options="tabs">
 				<template #content>
-					<AnimatedHeight>
+					<N8nAnimatedHeight>
 						<NodeActionsSection
 							v-if="typesLoaded && activeTab === ACTIONS_TAB"
 							:groups="actionGroups"
 							:node-name="nodeName"
-							:access="accessOf('node', nodeType)"
+							:access="scope.accessOf('node', nodeType)"
+							:notice="actionsNotice"
 							data-test-id="node-type-access-actions"
 						/>
 
@@ -101,7 +121,7 @@ const activeTab = ref(ACTIONS_TAB);
 								tag="p"
 								size="small"
 								color="text-dark"
-								v-if="ANY_CREDENTIAL_NODE_TYPES.has(nodeType) && canManage('credential')"
+								v-if="ANY_CREDENTIAL_NODE_TYPES.has(nodeType) && scope.canManage('credential')"
 								data-test-id="node-type-access-any-credential"
 							>
 								{{
@@ -133,6 +153,7 @@ const activeTab = ref(ACTIONS_TAB);
 								</N8nText>
 								<TypeAccessSection
 									v-for="section in sections"
+									:scope="scope"
 									:key="`${nodeType}:${section.kind}`"
 									:kind="section.kind"
 									:heading="section.heading"
@@ -142,7 +163,7 @@ const activeTab = ref(ACTIONS_TAB);
 								/>
 							</template>
 						</template>
-					</AnimatedHeight>
+					</N8nAnimatedHeight>
 				</template>
 			</N8nTabs>
 		</N8nDialogBody>

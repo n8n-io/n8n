@@ -4,7 +4,7 @@ import { Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
 
 /**
  * Execution limits that apply to each project of the policy on its own. A policy with no
- * name holds the own limits of the one project it is assigned to.
+ * name holds the project-specific limits of the one project it is assigned to.
  */
 @Entity('execution_limit_policy')
 export class ExecutionLimitPolicy extends WithTimestamps {

@@ -197,6 +197,34 @@ const agentKnowledgeModification = {
 };
 
 /**
+ * Aggregate Skill version-pin state of the Agent draft at event time. Counts
+ * draft references in `agent_skill_dependency` only — never automatic pins in
+ * saved Agent versions (`agent_version_skill_dependency`). Always reports zero
+ * counts after CONTEXT-645; absent on rows before CONTEXT-645 or when metadata
+ * lookup failed.
+ */
+const agentDraftSkillPinState = {
+	draft_skill_count: z
+		.number()
+		.optional()
+		.describe(
+			'Total Skills attached to the Agent draft, including 0. Absent on rows before CONTEXT-645.',
+		),
+	draft_pinned_skill_count: z
+		.number()
+		.optional()
+		.describe(
+			'Attached draft Skills pinned to a specific saved Skill version, including 0. Excludes automatic pins in saved Agent versions. Absent on rows before CONTEXT-645.',
+		),
+	draft_outdated_pinned_skill_count: z
+		.number()
+		.optional()
+		.describe(
+			'Attached draft Skills pinned to a version older than the Skill latest saved version at event time, including 0. Absent on rows before CONTEXT-645.',
+		),
+};
+
+/**
  * Shared by the six creation and modification events, which differ only in
  * which surface wrote and whether the write was the agent's first — so they
  * union into one picture of every agent write. `event_version` is per-event.
@@ -204,6 +232,7 @@ const agentKnowledgeModification = {
 const agentWrite = {
 	...agentActorIdentity,
 	...agentCapabilityProfile,
+	...agentDraftSkillPinState,
 	changed_parts: z
 		.array(agentConfigPart)
 		.describe(
@@ -252,6 +281,7 @@ const goalBasedFlagProperties = {
 const agentPublish = {
 	...agentActorIdentity,
 	...agentCapabilityProfile,
+	...agentDraftSkillPinState,
 	trigger: agentPublishTrigger,
 	version_id: z.string().describe('AgentHistory versionId that became active'),
 	knowledge_file_count: z
@@ -269,7 +299,12 @@ const agentPublish = {
 };
 
 /** Upload checks that the editor makes before it sends the files. */
-const knowledgeUploadClientFailureReason = z.enum(['file_size', 'too_many_files', 'total_limit']);
+const knowledgeUploadClientFailureReason = z.enum([
+	'file_type',
+	'file_size',
+	'too_many_files',
+	'total_limit',
+]);
 
 /** Upload checks that the server makes. `unknown` covers every other error. */
 const knowledgeUploadServerFailureReason = z.enum([
@@ -396,6 +431,53 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 				.string()
 				.describe('Written by the agent. Secrets and personal data are removed before sending'),
 			tool_name: z.string().optional().describe('The tool that the feedback is about'),
+		}),
+	},
+	AGENT_SKILL_VERSION_CHANGED: {
+		name: 'Agent skill version changed',
+		description:
+			"An Agent draft changed how one attached Skill selects its version: pinned a version, changed a pin to another version, or returned to following the latest version. Fires once per affected Skill after the database transaction commits. Failed and unchanged requests emit nothing. Automatic pins in saved Agent versions emit nothing. Filter `origin = 'explicit'` to count deliberate version selection separately from `agent_restore` (restoring an Agent version) and `skill_edit_unpin` (automatic unpin when editing a Skill pinned to latest). Payloads contain IDs, enums, booleans, and version numbers only — never Skill names, instructions, or file contents.",
+		properties: z.object({
+			...agentActorIdentity,
+			skill_id: z.string().describe('Attached Skill ID. Never a Skill name or content.'),
+			action: z
+				.enum(['pin', 'change_pin', 'use_latest'])
+				.describe(
+					'`pin`: set a version pin on a Skill that followed latest or was attached with a pin. `change_pin`: switched from one pinned version to another. `use_latest`: removed a pin to follow the latest version.',
+				),
+			origin: z
+				.enum(['explicit', 'agent_restore', 'skill_edit_unpin'])
+				.describe(
+					'`explicit`: deliberate draft config update. `agent_restore`: pin created or changed by restoring an Agent version. `skill_edit_unpin`: automatic unpin when editing a Skill that was pinned to its latest version.',
+				),
+			surface: z
+				.enum(['user', 'builder', 'mcp'])
+				.describe(
+					'Actor surface that persisted the change: editor/API user, Instance AI builder, or MCP client.',
+				),
+			previous_selection: z
+				.enum(['latest', 'pinned', 'unattached'])
+				.describe(
+					'Selection state before the change. `unattached` means the Skill was attached directly with a pin.',
+				),
+			selection: z.enum(['latest', 'pinned']).describe('Selection state after the change.'),
+			previous_version: z
+				.number()
+				.optional()
+				.describe(
+					'Skill version number the draft ran before the change. Absent when `previous_selection` is `unattached`.',
+				),
+			selected_version: z
+				.number()
+				.describe('Skill version number the draft runs after the change.'),
+			latest_version: z
+				.number()
+				.describe('Latest saved version number of the Skill when the change committed.'),
+			is_older_than_latest: z
+				.boolean()
+				.describe(
+					'True when the draft is now pinned to a version older than `latest_version`. Always false for `use_latest`.',
+				),
 		}),
 	},
 	AGENT_RAN_SKILL_WORKFLOW: {
@@ -1269,7 +1351,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	USER_FAILED_AGENT_KNOWLEDGE_UPLOAD: {
 		name: 'User failed agent knowledge upload',
 		description:
-			'A file upload to the knowledge of an agent was rejected. stage client: the editor rejected it before sending. stage server: the server rejected it, and sent no files. When only some chosen files are too large, the editor reports a client file_size failure and still uploads the other files, so the same upload can also send "User uploaded agent knowledge files".',
+			'A file upload to the knowledge of an agent was rejected. stage client: the editor rejected it before sending. stage server: the server rejected it, and sent no files. When only some chosen files have a type that is not allowed or are too large, the editor reports a client file_type or file_size failure, one event for each reason, and still uploads the other files, so the same upload can also send "User uploaded agent knowledge files".',
 		properties: z.discriminatedUnion('stage', [
 			z.object({
 				stage: z.literal('client'),

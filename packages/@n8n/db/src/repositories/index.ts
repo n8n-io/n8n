@@ -85,6 +85,7 @@ export {
 	ProjectRepository,
 	ProjectIdConflictError,
 	type ProjectListOptions,
+	type ServiceAccountProjectFilter,
 	type TeamProjectWithMemberCount,
 } from './project.repository';
 export { RoleRepository } from './role.repository';

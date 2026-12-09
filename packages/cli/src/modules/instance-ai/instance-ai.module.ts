@@ -64,14 +64,19 @@ export class InstanceAiModule implements ModuleInterface {
 		await Container.get(InstanceAiSetupTelemetryService).recordSetupCompletedIfNeeded();
 		await import('./instance-ai.controller.js');
 		await import('./assistant.controller.js');
+		await import('./assistant-usage/assistant-usage.controller.js');
 		await import('./mcp/instance-ai-mcp-connection.controller.js');
+		// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+		await import('./unpublished-workflows-reminder/unpublished-workflows-reminder.controller.js');
+		// EOF Experiment cleanup
 		if (Container.get(InstanceAiConfig).evalInstance) {
 			await import('./eval/eval.controller.js');
 		}
+		// Status routes stay registered when suggestions are off, so their callers get an empty answer.
+		await import('./self-healing/self-healing-status.controller.js');
 		if (Container.get(InstanceAiConfig).workflowSuggestionsEnabled) {
 			await import('./self-healing/self-healing-results.controller.js');
 			await import('./self-healing/self-healing-configurations.controller.js');
-			await import('./self-healing/self-healing-status.controller.js');
 			const { InboxSourceRegistry } = await import('../inbox/inbox-source.registry.js');
 			const { SelfHealingResultService } = await import(
 				'./self-healing/self-healing-result.service.js'
@@ -117,10 +122,12 @@ export class InstanceAiModule implements ModuleInterface {
 		}
 	}
 
-	/** Serve agent test runs with the LLM mock. */
+	/** Serve agent test runs with the LLM mock, unless another simulation backend is selected. */
 	private async registerSimulationBackend(): Promise<void> {
 		const { ModuleRegistry } = await import('@n8n/backend-common');
 		if (!Container.get(ModuleRegistry).eligibleModules.includes('agents')) return;
+		const { AgentsConfig } = await import('@n8n/config');
+		if (Container.get(AgentsConfig).simulationBackend !== 'llm-mock') return;
 		const { SimulationBackendRegistry } = await import(
 			'@/modules/agents/simulation/simulation-backend-registry.js'
 		);

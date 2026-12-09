@@ -1,76 +1,100 @@
-import type { PolicyAction } from '@n8n/api-types';
+import type { NonDelegatingPolicyAction, PolicyAction, ProjectTypeAccess } from '@n8n/api-types';
+import { useToast } from '@n8n/composables/useToast';
+import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed, onMounted } from 'vue';
 
 import { useProjectPolicyStore } from './project-policy.store';
 import type { TypeAccessRow } from '../policy-access/typeAccessTable.types';
-import { useBulkSelection } from '../policy-access/useBulkSelection';
-import { usePendingTypeAccess, type PendingChange } from '../policy-access/usePendingTypeAccess';
+import { useTypeAccessChanges } from '../policy-access/useTypeAccessChanges';
 import { isLockedByInstance, setByOf } from './typeAccessSetBy';
 import { usePolicyAccess } from '../policy-access/usePolicyAccess';
 import type { RestrictedTypeKind, TypeAccessSetBy } from '../type-availability-policies.constants';
 
-type ProjectTypeAccessRow = TypeAccessRow & { setBy: TypeAccessSetBy };
+type ProjectTypeAccessRow = TypeAccessRow & { setBy: TypeAccessSetBy; blockedAllow: boolean };
 
-/** The access of every type of one kind in the open project, for a tab of the project page. */
-export function useProjectTypeAccess(kind: RestrictedTypeKind) {
+// A project can only restrict more than the instance.
+const PROJECT_ACTIONS: readonly PolicyAction[] = ['allow', 'deny'];
+
+const BULK_SAVED_KEY: Record<NonDelegatingPolicyAction, Record<RestrictedTypeKind, BaseTextKey>> = {
+	allow: {
+		node: 'typeAvailabilityPolicies.projectPolicy.bulk.allowed.node',
+		credential: 'typeAvailabilityPolicies.projectPolicy.bulk.allowed.credential',
+	},
+	deny: {
+		node: 'typeAvailabilityPolicies.projectPolicy.bulk.restricted.node',
+		credential: 'typeAvailabilityPolicies.projectPolicy.bulk.restricted.credential',
+	},
+};
+
+/**
+ * The access of every type of one kind in the open project, for a tab of the project page. A tab
+ * adds its own bulk selection.
+ */
+export function useProjectTypeAccess(kind: RestrictedTypeKind, projectName: () => string) {
+	const i18n = useI18n();
+	const toast = useToast();
 	const store = useProjectPolicyStore();
 	const { loadAccess, setAccessMany } = usePolicyAccess(store, [kind]);
-	const { pending, start, settle } = usePendingTypeAccess(() => store.typeAccess[kind]?.version);
 
-	const types = computed<ProjectTypeAccessRow[]>(() =>
-		Array.from(store.typeAccess[kind]?.types.values() ?? [], (type) => {
-			const pick = pending.get(type.name);
-			return {
-				name: type.name,
-				access: pick?.access ?? type.access,
-				matchedRuleId: type.matchedRuleId,
-				editable: !isLockedByInstance(type),
-				checking: false,
-				setBy: setByOf(type, pick?.access),
-			};
-		}),
-	);
+	function showBulkSaved(access: PolicyAction, count: number) {
+		if (access === 'delegate') return;
+		toast.showMessage({
+			type: 'success',
+			title: i18n.baseText(BULK_SAVED_KEY[access][kind], {
+				adjustToNumber: count,
+				interpolate: {
+					count: String(count),
+					project: projectName(),
+				},
+			}),
+		});
+	}
+
+	const { pending } = store.pendingAccess[kind];
+	const { isChecking, changeAccess, changeAccessMany } = useTypeAccessChanges(kind, {
+		usage: store,
+		pending: store.pendingAccess[kind],
+		rowOf: (name) => rowOf(name),
+		actions: PROJECT_ACTIONS,
+		// Allowed removes the rule of the project: an `allow` rule would show the type as set by
+		// the project.
+		save: async (names, access) =>
+			await setAccessMany(kind, names, access === 'allow' ? 'inherit' : 'deny'),
+		onBulkSaved: showBulkSaved,
+	});
+
+	const toRow = (type: ProjectTypeAccess): ProjectTypeAccessRow => {
+		const pick = pending.get(type.name);
+		return {
+			name: type.name,
+			access: pick?.access ?? type.access,
+			matchedRuleId: type.matchedRuleId,
+			editable: !isLockedByInstance(type),
+			checking: isChecking(type.name),
+			setBy: setByOf(type, pick?.access),
+			blockedAllow: type.blockedAllow,
+		};
+	};
+
+	const types = computed(() => Array.from(store.typeAccess[kind]?.types.values() ?? [], toRow));
+
+	const rowOf = (name: string) => {
+		const type = store.typeAccess[kind]?.types.get(name);
+		return type && toRow(type);
+	};
 
 	const loading = computed(() => store.accessLoading[kind] || store.loadStates[kind] === 'loading');
 
-	// A read that failed before the tab opened gets another try. A read that still runs does not.
+	// A read that failed before the tab or a dialog opened gets another try.
 	onMounted(() => {
-		if (!loading.value) void loadAccess();
+		void loadAccess();
 	});
 
-	/**
-	 * Restricts the types, or allows them again, in one save. Types that a project cannot change, or
-	 * that already have the access, are left out. Allowed removes the rule of the project, because a
-	 * project can only restrict more: an `allow` rule would show the type as set by the project.
-	 * Returns `true` when the save went through.
-	 */
-	async function changeAccessMany(
-		selected: ReadonlyArray<{ name: string }>,
-		access: PolicyAction,
-	): Promise<boolean> {
-		if (access !== 'allow' && access !== 'deny') return false;
-
-		const byName = new Map(types.value.map((type) => [type.name, type]));
-		const names = selected.flatMap(({ name }) => {
-			const type = byName.get(name);
-			// A save that still runs can fail, so its access does not count as the current access.
-			const change = pending.get(name);
-			const unsaved = change !== undefined && change.savedVersion === undefined;
-			return type?.editable && (type.access !== access || unsaved) ? [name] : [];
-		});
-		if (names.length === 0) return false;
-
-		const changes = names.map((name): [string, PendingChange] => [name, start(name, access)]);
-		const result = await setAccessMany(kind, names, access === 'allow' ? 'inherit' : 'deny');
-		settle(changes, result.status === 'saved' ? result.version : undefined);
-		return result.status === 'saved';
-	}
-
-	async function changeAccess(typeName: string, access: PolicyAction) {
-		await changeAccessMany([{ name: typeName }], access);
-	}
-
-	const { selection, bulkBusy, bulkChange } = useBulkSelection(changeAccessMany);
-
-	return { types, loading, changeAccess, changeAccessMany, selection, bulkBusy, bulkChange };
+	return {
+		types,
+		rowOf,
+		loading,
+		changeAccess,
+		changeAccessMany,
+	};
 }

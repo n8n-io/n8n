@@ -63,16 +63,29 @@ export class InstancePolicyPage extends BasePage {
 		await this.page.getByRole('option', { name: access, exact: true }).click();
 	}
 
-	/** Holds the saves of the instance policy until `release` runs, so the dialog can close first. */
-	async holdPolicySaves(kind: TypeKind): Promise<() => void> {
+	/**
+	 * Holds the saves of the instance policy, so the dialog can close first. The returned function
+	 * lets them go and waits for the answer to the first one.
+	 */
+	async holdPolicySaves(kind: TypeKind): Promise<() => Promise<void>> {
+		const path = `/rest/${kind}-type-policies/instance/access`;
 		let release = () => {};
 		const released = new Promise<void>((resolve) => (release = resolve));
-		// The access read uses the same path, so only the write waits.
-		await this.page.route(`**/rest/${kind}-type-policies/instance/access`, async (route) => {
+		// The access read uses the same path, so only the write waits. The node write has a query.
+		const isPolicyAccess = (url: URL) => url.pathname.endsWith(path);
+		await this.page.route(isPolicyAccess, async (route) => {
 			if (route.request().method() === 'PATCH') await released;
 			await route.fallback();
 		});
-		return release;
+		return async () => {
+			const saved = this.page.waitForResponse(
+				(response) =>
+					isPolicyAccess(new URL(response.url())) && response.request().method() === 'PATCH',
+			);
+			release();
+			const response = await saved;
+			if (!response.ok()) throw new Error(`The held save failed with ${response.status()}`);
+		};
 	}
 
 	getDoneButton(kind: TypeKind): Locator {

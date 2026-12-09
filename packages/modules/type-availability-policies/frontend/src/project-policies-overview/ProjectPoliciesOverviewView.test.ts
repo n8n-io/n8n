@@ -25,6 +25,7 @@ import {
 	POLICIES_LANDING_VIEW,
 	PROJECT_POLICY_VIEW,
 } from '../type-availability-policies.constants';
+import { setProjectPoliciesFlag } from '../__tests__/projectPoliciesFlag';
 
 const { push, replace, showMessage, api } = vi.hoisted(() => ({
 	push: vi.fn(),
@@ -130,9 +131,13 @@ const renderView = createComponentRenderer(ProjectPoliciesOverviewView, {
 	},
 });
 
-function render(scopes = ['nodeTypePolicy:manage', 'credentialTypePolicy:manage']) {
+function render(
+	scopes = ['nodeTypePolicy:manage', 'credentialTypePolicy:manage'],
+	{ projectPoliciesEnabled = true } = {},
+) {
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
+	setProjectPoliciesFlag(projectPoliciesEnabled);
 	useRBACStore().setGlobalScopes(scopes as never);
 	return renderView({ pinia });
 }
@@ -667,13 +672,23 @@ describe('ProjectPoliciesOverviewView', () => {
 		expect(await findByTestId('project-policies-table')).toBeInTheDocument();
 	});
 
+	it('sends the admin to the landing page when project policies are off', async () => {
+		const { queryByTestId } = render(undefined, { projectPoliciesEnabled: false });
+		await flushPromises();
+
+		expect(replace).toHaveBeenCalledWith({ name: POLICIES_LANDING_VIEW });
+		expect(api.fetchProjectPolicies).not.toHaveBeenCalled();
+		expect(queryByTestId('project-policies-overview-view')).not.toBeInTheDocument();
+	});
+
 	it('sends a user with one policy scope to the instance page', async () => {
 		api.fetchProjectPolicies.mockResolvedValue({ projects: [], instance: INSTANCE });
-		render(['nodeTypePolicy:manage']);
+		const { queryByTestId } = render(['nodeTypePolicy:manage']);
 		await flushPromises();
 
 		expect(replace).toHaveBeenCalledWith({ name: INSTANCE_POLICY_VIEW });
 		expect(api.fetchProjectPolicies).not.toHaveBeenCalled();
+		expect(queryByTestId('project-policies-overview-view')).not.toBeInTheDocument();
 	});
 	describe('Check access to a node or credential', () => {
 		it('offers the types that the instance lists, grouped under Nodes and Credentials', async () => {
@@ -855,7 +870,7 @@ describe('ProjectPoliciesOverviewView', () => {
 			);
 			await waitFor(() =>
 				expect(typeAccessCell(view.container, 'Global instance policy').textContent?.trim()).toBe(
-					'Open to project opt-in',
+					'Projects decide',
 				),
 			);
 			expect(typeAccessCell(view.container, 'Finance Automation')).toHaveTextContent(

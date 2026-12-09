@@ -42,6 +42,8 @@ class AgentsModuleArray extends CommaSeparatedStringArray<AgentsModuleName> {
 	}
 }
 
+const simulationBackendSchema = z.enum(['llm-mock', 'gym']);
+
 @Config
 export class AgentsConfig {
 	@Env('N8N_AGENTS_PLAN_TOOLS_ENABLED')
@@ -78,6 +80,16 @@ export class AgentsConfig {
 	 */
 	@Env('N8N_AGENTS_TRACING_RECORD_OUTPUTS')
 	tracingRecordOutputs: boolean = true;
+
+	/**
+	 * Whether OpenTelemetry traces of n8n Assistant turns include prompts,
+	 * responses, and tool inputs and outputs. These can hold workflow and
+	 * execution data from the whole instance. When enabled,
+	 * `N8N_AGENTS_TRACING_RECORD_INPUTS` and `N8N_AGENTS_TRACING_RECORD_OUTPUTS`
+	 * still decide which of them n8n records.
+	 */
+	@Env('N8N_AGENTS_TRACING_RECORD_ASSISTANT')
+	tracingRecordAssistant: boolean = false;
 
 	/**
 	 * Whether users can share agent traces with the n8n team. When enabled, each
@@ -117,6 +129,14 @@ export class AgentsConfig {
 	 */
 	@Env('N8N_AGENTS_SERVICE_ACCOUNTS_ENABLED')
 	serviceAccountsEnabled: boolean = false;
+
+	/**
+	 * Which simulator answers the tools of an agent test chat. `llm-mock` invents each reply.
+	 * `gym` serves it from the in-process AI Gym, so a later read sees an earlier write; it needs
+	 * a module that binds the Gym, and without one every simulated call is blocked.
+	 */
+	@Env('N8N_AGENTS_SIMULATION_BACKEND', simulationBackendSchema)
+	simulationBackend: 'llm-mock' | 'gym' = 'llm-mock';
 
 	/** Enable sandbox-backed agent knowledge base operations. */
 	@Env('N8N_AGENTS_AI_SANDBOX_ENABLED')

@@ -1,7 +1,7 @@
 import type { PolicyAction } from '@n8n/api-types';
 import { ref } from 'vue';
 
-type SelectedType = { name: string; label: string };
+export type SelectedType = { name: string; label: string };
 
 /**
  * The selection of a table and the bulk change of its rows. `changeMany` returns `true` when the

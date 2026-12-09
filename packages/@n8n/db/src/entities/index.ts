@@ -86,6 +86,7 @@ import { TestCaseExecution } from './test-case-execution.ee';
 import { TestRun } from './test-run.ee';
 import { Person } from './person';
 import { ServiceAccount } from './service-account';
+import { ServiceAccountClientCredential } from './service-account-client-credential';
 import { ServiceAccountDetails } from './service-account-details';
 import { User, type UserKind } from './user';
 import { Variables } from './variables';
@@ -130,6 +131,7 @@ export {
 	Person,
 	ServiceAccount,
 	ServiceAccountDetails,
+	ServiceAccountClientCredential,
 	type UserKind,
 	ActivityEvent,
 	activityEventCategories,
@@ -283,6 +285,7 @@ export const entities = {
 	Person,
 	ServiceAccount,
 	ServiceAccountDetails,
+	ServiceAccountClientCredential,
 	WorkflowDependency,
 	WorkflowEntity,
 	WorkflowStatistics,

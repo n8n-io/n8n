@@ -7,6 +7,7 @@ import {
 	TypeProjectAccessQueryDto,
 	UpdatePolicyDocumentDto,
 	type InstanceTypeAccessResponse,
+	type InstanceTypeAccessWriteResult,
 	type NodeTypeUsageResponse,
 	type TypeProjectAccessResponse,
 	type TypeProjectPoliciesResponse,
@@ -36,7 +37,10 @@ import { UninstalledCommunityNodes, withUninstalledCommunityTypes } from './comm
 import { NODE_TYPES_KIND } from './constants';
 import { ListedNodeTypes } from './listed-node-types';
 import { NodeTypeUsageService } from './node-type-usage.service';
-import { TypeAvailabilityPolicyService } from './type-availability-policy.service';
+import {
+	TypeAvailabilityPolicyService,
+	type AccessWritePolicy,
+} from './type-availability-policy.service';
 
 /**
  * Instance-scope REST surface for node type availability policies. Every route requires
@@ -58,13 +62,14 @@ export class TypeAvailabilityPolicyInstanceController {
 	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
 	@GlobalScope('nodeTypePolicy:manage')
 	async getInstancePolicy() {
-		const effective = await this.service.getEffectivePolicy(NODE_TYPES_KIND, null);
+		const effective = await this.service.getEffectivePolicyWithWarnings(NODE_TYPES_KIND, null);
 
 		return {
 			scopeId: effective.scopeId,
 			rules: effective.rules,
 			defaultAction: effective.defaultAction,
 			version: effective.version,
+			warnings: effective.warnings,
 		};
 	}
 
@@ -76,6 +81,14 @@ export class TypeAvailabilityPolicyInstanceController {
 		_res: Response,
 		@Query query: GetInstanceNodeTypeAccessQueryDto,
 	): Promise<InstanceTypeAccessResponse> {
+		const { typeNames, listTypes, catalogNodes } = await this.accessInputs(query);
+		const access = await this.service.getInstanceAccess(NODE_TYPES_KIND, typeNames, listTypes);
+
+		return withUninstalledCommunityTypes(access, catalogNodes);
+	}
+
+	/** One evaluation covers both lists, so that the `version` of the access holds for each row. */
+	private async accessInputs(query: GetInstanceNodeTypeAccessQueryDto) {
 		const installedNames = Object.keys(this.nodeTypes.getKnownTypes());
 		const [catalogNodes, listTypes] = await Promise.all([
 			query.includeUninstalledCommunityTypes
@@ -83,14 +96,12 @@ export class TypeAvailabilityPolicyInstanceController {
 				: [],
 			this.listedNodeTypes.filter(),
 		]);
-		// One evaluation for both lists, so that the `version` of the response holds for each row.
-		const access = await this.service.getInstanceAccess(
-			NODE_TYPES_KIND,
-			[...installedNames, ...catalogNodes.map((node) => node.name)],
-			listTypes,
-		);
 
-		return withUninstalledCommunityTypes(access, catalogNodes);
+		return {
+			typeNames: [...installedNames, ...catalogNodes.map((node) => node.name)],
+			listTypes,
+			catalogNodes,
+		};
 	}
 
 	@Get('/project-access')
@@ -111,13 +122,16 @@ export class TypeAvailabilityPolicyInstanceController {
 		req: AuthenticatedRequest,
 		_res: Response,
 		@Body dto: SetInstanceTypeAccessDto,
-	) {
-		const result = await this.service.setTypeAccess(
+		@Query query: GetInstanceNodeTypeAccessQueryDto,
+	): Promise<AccessWritePolicy & InstanceTypeAccessWriteResult> {
+		const { typeNames, listTypes, catalogNodes } = await this.accessInputs(query);
+		const result = await this.service.setInstanceTypeAccess(
 			NODE_TYPES_KIND,
-			null,
 			dto.changes,
 			dto.version,
 			req.user.id,
+			typeNames,
+			listTypes,
 		);
 
 		return {
@@ -126,6 +140,7 @@ export class TypeAvailabilityPolicyInstanceController {
 			defaultAction: result.defaultAction,
 			version: result.version,
 			warnings: result.warnings,
+			access: withUninstalledCommunityTypes(result.access, catalogNodes),
 		};
 	}
 

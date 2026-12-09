@@ -15,11 +15,13 @@ import {
 	integrationNeedsCredential,
 	isDraftIntegration,
 	nodeTypeAvailabilityScopeSchema,
+	TOOL_GUARDRAIL_RESPONSES,
 	type AgentConfigValidationIssue,
 	type AgentConfigValidationIssueCode,
 	type AgentConfigValidationResponse,
 	type AgentConfigValidationRestriction,
 	type AgentConfigValidationWarning,
+	type AgentHitlConfiguration,
 	type AgentIntegrationConfig,
 	type AgentTaskConfig,
 	type AgentJsonConfig,
@@ -30,7 +32,7 @@ import {
 import { WorkflowRepository, type User, type WorkflowEntity } from '@n8n/db';
 import type { PolicyViolation } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
-import { AgentsConfig } from '@n8n/config';
+import { AgentsConfig, isHumanReviewEnabled } from '@n8n/config';
 import {
 	isMcpOAuth2Authentication,
 	NodeHelpers,
@@ -402,7 +404,7 @@ export class AgentValidationService {
 		this.collectVectorStoreIssues(config, issues);
 		// Tool guardrails ride the approvals module: with it off, stale guardrails
 		// stay inert at run time and must not block publish or run with issues.
-		const toolGuardrailsEnabled = Container.get(AgentsConfig).humanReviewEnabled;
+		const toolGuardrailsEnabled = await isHumanReviewEnabled(Container.get(AgentsConfig));
 		// Runs in both scopes: a dangling guardrail ref blocks publish and run,
 		// but never the draft save (which does not reach this service).
 		if (toolGuardrailsEnabled) this.collectToolGuardrailRefIssues(config, issues);
@@ -437,6 +439,7 @@ export class AgentValidationService {
 		await this.collectSkillWorkflowIssues(ctx, skillWorkflowTools, workflowsByReference, issues);
 		if (toolGuardrailsEnabled) {
 			this.collectGuardrailWorkflowIssues(config, guardrailWorkflowsById, issues, scope);
+			await this.collectGuardrailReviewIssues(ctx, issues, scope);
 		}
 		await this.collectMcpServerIssues(config, findCredential, issues);
 		await this.collectHumanReviewIssues(ctx, findCredential, issues, scope);
@@ -955,33 +958,10 @@ export class AgentValidationService {
 			const path = `hitlConfigurations.${index}`;
 			const capability = { kind: 'humanReview' as const, id: configuration.id, index };
 			if (configuration.method === 'workflow') {
-				const workflow = await this.workflowRepository.findOneByAgentToolReference(
-					ctx.projectId,
-					{ workflowId: configuration.workflowId, workflowName: configuration.name },
-					{ withActiveVersion: scope === 'publish' },
-				);
-				if (!workflow || workflow.isArchived) {
-					issues.push(issue('missing_reference', `${path}.workflowId`, capability));
-					continue;
+				const problem = await this.findReviewWorkflowProblem(ctx.projectId, configuration, scope);
+				if (problem) {
+					issues.push(issue(problem.code, `${path}.workflowId`, capability, problem.reason));
 				}
-				if (scope === 'publish' && !workflow.activeVersionId) {
-					issues.push(
-						issue('incompatible_reference', `${path}.workflowId`, capability, 'not_published'),
-					);
-					continue;
-				}
-				const nodes = scope === 'publish' ? workflow.activeVersion?.nodes : workflow.nodes;
-				if (
-					!nodes?.some((node) => node.type === AGENT_DECISION_TRIGGER_NODE_TYPE && !node.disabled)
-				)
-					issues.push(
-						issue(
-							'incompatible_reference',
-							`${path}.workflowId`,
-							capability,
-							'no_decision_trigger',
-						),
-					);
 				continue;
 			}
 			const platform = this.chatIntegrationRegistry.get(configuration.channel);
@@ -1001,6 +981,93 @@ export class AgentValidationService {
 			if (!credential) issues.push(issue('invalid_credential', `${path}.credentialId`, capability));
 			else if (credential.type !== platform.hitl.credentialType)
 				issues.push(issue('incompatible_credential', `${path}.credentialId`, capability));
+		}
+	}
+
+	/**
+	 * Why a workflow review destination cannot receive a request, or undefined
+	 * when it can. The runtime loads the published version for published runs,
+	 * so publish scope checks that version.
+	 */
+	private async findReviewWorkflowProblem(
+		projectId: string,
+		configuration: Extract<AgentHitlConfiguration, { method: 'workflow' }>,
+		scope: AgentValidationScope,
+	): Promise<
+		| { code: 'missing_reference'; reason?: undefined }
+		| { code: 'incompatible_reference'; reason: 'not_published' | 'no_decision_trigger' }
+		| undefined
+	> {
+		const workflow = await this.workflowRepository.findOneByAgentToolReference(
+			projectId,
+			{ workflowId: configuration.workflowId, workflowName: configuration.name },
+			{ withActiveVersion: scope === 'publish' },
+		);
+		if (!workflow || workflow.isArchived) return { code: 'missing_reference' };
+		if (scope === 'publish' && !workflow.activeVersionId) {
+			return { code: 'incompatible_reference', reason: 'not_published' };
+		}
+		const nodes = scope === 'publish' ? workflow.activeVersion?.nodes : workflow.nodes;
+		if (!nodes?.some((node) => node.type === AGENT_DECISION_TRIGGER_NODE_TYPE && !node.disabled)) {
+			return { code: 'incompatible_reference', reason: 'no_decision_trigger' };
+		}
+		return undefined;
+	}
+
+	/**
+	 * A `Send to review` guardrail must point at a review destination that can
+	 * receive its request. The run keeps going when the request cannot route, so
+	 * this is the only place that the builder shows the gap before it happens.
+	 */
+	private async collectGuardrailReviewIssues(
+		ctx: ConfigurationValidationContext,
+		issues: AgentConfigValidationIssue[],
+		scope: AgentValidationScope,
+	): Promise<void> {
+		const guardrails = ctx.config.config?.guardrails?.tools ?? [];
+		const configurations = new Map(
+			(ctx.config.hitlConfigurations ?? []).map((configuration) => [
+				configuration.id,
+				configuration,
+			]),
+		);
+		for (let index = 0; index < guardrails.length; index++) {
+			const guardrail = guardrails[index];
+			const response = guardrail.response ?? TOOL_GUARDRAIL_RESPONSES[guardrail.kind].default;
+			if (response !== 'approval') continue;
+
+			const path = `config.guardrails.tools.${index}.approvalConfigurationId`;
+			const capability: AgentConfigValidationIssue['capability'] = {
+				kind: 'guardrail',
+				id: guardrail.id,
+			};
+			const configuration =
+				guardrail.approvalConfigurationId === undefined
+					? undefined
+					: configurations.get(guardrail.approvalConfigurationId);
+			if (!configuration) {
+				issues.push(issue('missing_reference', path, capability));
+				continue;
+			}
+			if (configuration.method === 'channel') {
+				issues.push(
+					issue('incompatible_reference', path, capability, 'review_channel_unsupported'),
+				);
+				continue;
+			}
+			const problem = await this.findReviewWorkflowProblem(ctx.projectId, configuration, scope);
+			if (problem) {
+				// Qualified reasons: the frontend resolves the reason before the code, and
+				// the plain ones carry copy that names a workflow, not a guardrail.
+				issues.push(
+					issue(
+						problem.code,
+						path,
+						capability,
+						problem.reason === undefined ? undefined : `review_${problem.reason}`,
+					),
+				);
+			}
 		}
 	}
 
