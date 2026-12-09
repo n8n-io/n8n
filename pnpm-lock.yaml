@@ -900,6 +900,9 @@ catalogs:
     '@internationalized/date':
       specifier: ^3.9.0
       version: 3.9.0
+    '@pinia/testing':
+      specifier: ^0.1.6
+      version: 0.1.6
     '@sentry/vue':
       specifier: 10.70.0
       version: 10.70.0
@@ -915,6 +918,9 @@ catalogs:
     '@testing-library/vue':
       specifier: ^8.1.0
       version: 8.1.0
+    '@types/dateformat':
+      specifier: ^3.0.0
+      version: 3.0.1
     '@vitejs/plugin-vue':
       specifier: ^6.0.8
       version: 6.0.8
@@ -939,6 +945,9 @@ catalogs:
     chart.js:
       specifier: ^4.4.0
       version: 4.4.0
+    dateformat:
+      specifier: ^3.0.3
+      version: 3.0.3
     element-plus:
       specifier: 2.4.3
       version: 2.4.3
@@ -948,6 +957,9 @@ catalogs:
     pinia:
       specifier: ^2.2.4
       version: 2.2.4
+    reka-ui:
+      specifier: ^2.5.0
+      version: 2.5.0
     unplugin-icons:
       specifier: ^23.0.1
       version: 23.0.1
@@ -6252,7 +6264,7 @@ importers:
         specifier: workspace:*
         version: link:../../../@n8n/vitest-config
       '@pinia/testing':
-        specifier: ^0.1.6
+        specifier: catalog:frontend
         version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
       '@testing-library/jest-dom':
         specifier: catalog:frontend
@@ -6366,7 +6378,7 @@ importers:
         specifier: ^2.1.1
         version: 2.1.1
       dateformat:
-        specifier: ^3.0.3
+        specifier: catalog:frontend
         version: 3.0.3
       element-plus:
         specifier: catalog:frontend
@@ -6396,7 +6408,7 @@ importers:
         specifier: ^0.11.1
         version: 0.11.1
       reka-ui:
-        specifier: ^2.5.0
+        specifier: catalog:frontend
         version: 2.5.0(patch_hash=aae76c02ce4d2dd6366e80dbb2026f6c8be88e358e9315016de1d82a4469eba6)(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       sanitize-html:
         specifier: 'catalog:'
@@ -6448,7 +6460,7 @@ importers:
         specifier: catalog:frontend
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(typescript@6.0.2))
       '@types/dateformat':
-        specifier: ^3.0.0
+        specifier: catalog:frontend
         version: 3.0.1
       '@types/lodash':
         specifier: 'catalog:'
@@ -6696,7 +6708,7 @@ importers:
         specifier: workspace:*
         version: link:../../../@n8n/vitest-config
       '@pinia/testing':
-        specifier: ^0.1.6
+        specifier: catalog:frontend
         version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
       '@testing-library/vue':
         specifier: catalog:frontend
@@ -7324,7 +7336,7 @@ importers:
         specifier: 0.0.4
         version: 0.0.4
       '@pinia/testing':
-        specifier: ^0.1.6
+        specifier: catalog:frontend
         version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
       '@replit/codemirror-indentation-markers':
         specifier: ^6.5.3
@@ -7351,7 +7363,7 @@ importers:
         specifier: catalog:frontend
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(typescript@6.0.2))
       '@types/dateformat':
-        specifier: ^3.0.0
+        specifier: catalog:frontend
         version: 3.0.1
       '@types/estree':
         specifier: 'catalog:'
@@ -7465,7 +7477,7 @@ importers:
         specifier: ^4.12.0
         version: 4.12.0
       dateformat:
-        specifier: ^3.0.3
+        specifier: catalog:frontend
         version: 3.0.3
       element-plus:
         specifier: catalog:frontend
@@ -7549,7 +7561,7 @@ importers:
         specifier: 0.14.1
         version: 0.14.1
       reka-ui:
-        specifier: ^2.5.0
+        specifier: catalog:frontend
         version: 2.5.0(patch_hash=aae76c02ce4d2dd6366e80dbb2026f6c8be88e358e9315016de1d82a4469eba6)(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       sass-embedded:
         specifier: 'catalog:'
@@ -7702,7 +7714,7 @@ importers:
         specifier: catalog:frontend
         version: 2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       reka-ui:
-        specifier: ^2.5.0
+        specifier: catalog:frontend
         version: 2.5.0(patch_hash=aae76c02ce4d2dd6366e80dbb2026f6c8be88e358e9315016de1d82a4469eba6)(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       vue:
         specifier: catalog:frontend
@@ -7739,7 +7751,7 @@ importers:
         specifier: workspace:*
         version: link:../../../@n8n/vitest-config
       '@pinia/testing':
-        specifier: ^0.1.6
+        specifier: catalog:frontend
         version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
       '@testing-library/jest-dom':
         specifier: catalog:frontend
@@ -8630,7 +8642,7 @@ importers:
         specifier: catalog:frontend
         version: 2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       reka-ui:
-        specifier: ^2.5.0
+        specifier: catalog:frontend
         version: 2.5.0(patch_hash=aae76c02ce4d2dd6366e80dbb2026f6c8be88e358e9315016de1d82a4469eba6)(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       vue:
         specifier: catalog:frontend
@@ -8670,7 +8682,7 @@ importers:
         specifier: workspace:*
         version: link:../../../@n8n/vitest-config
       '@pinia/testing':
-        specifier: ^0.1.6
+        specifier: catalog:frontend
         version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
       '@testing-library/jest-dom':
         specifier: catalog:frontend
@@ -8848,7 +8860,7 @@ importers:
         specifier: catalog:frontend
         version: 4.4.0
       dateformat:
-        specifier: ^3.0.3
+        specifier: catalog:frontend
         version: 3.0.3
       lodash:
         specifier: 4.18.1
@@ -8891,7 +8903,7 @@ importers:
         specifier: workspace:*
         version: link:../../../@n8n/vitest-config
       '@pinia/testing':
-        specifier: ^0.1.6
+        specifier: catalog:frontend
         version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
       '@testing-library/jest-dom':
         specifier: catalog:frontend
@@ -8903,7 +8915,7 @@ importers:
         specifier: catalog:frontend
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(typescript@6.0.2))
       '@types/dateformat':
-        specifier: ^3.0.0
+        specifier: catalog:frontend
         version: 3.0.1
       '@types/lodash':
         specifier: 'catalog:'
@@ -9091,7 +9103,7 @@ importers:
         specifier: workspace:*
         version: link:../../../@n8n/vitest-config
       '@pinia/testing':
-        specifier: ^0.1.6
+        specifier: catalog:frontend
         version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
       '@testing-library/jest-dom':
         specifier: catalog:frontend
@@ -9387,7 +9399,7 @@ importers:
         specifier: catalog:frontend
         version: 2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       reka-ui:
-        specifier: ^2.5.0
+        specifier: catalog:frontend
         version: 2.5.0(patch_hash=aae76c02ce4d2dd6366e80dbb2026f6c8be88e358e9315016de1d82a4469eba6)(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       vue:
         specifier: catalog:frontend
@@ -9424,7 +9436,7 @@ importers:
         specifier: workspace:*
         version: link:../../../@n8n/vitest-config
       '@pinia/testing':
-        specifier: ^0.1.6
+        specifier: catalog:frontend
         version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
       '@testing-library/jest-dom':
         specifier: catalog:frontend
@@ -9542,7 +9554,7 @@ importers:
         specifier: workspace:*
         version: link:../../../@n8n/vitest-config
       '@pinia/testing':
-        specifier: ^0.1.6
+        specifier: catalog:frontend
         version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
       '@testing-library/jest-dom':
         specifier: catalog:frontend
@@ -9623,7 +9635,7 @@ importers:
         specifier: catalog:frontend
         version: 14.3.0(vue@3.5.47(typescript@6.0.2))
       dateformat:
-        specifier: ^3.0.3
+        specifier: catalog:frontend
         version: 3.0.3
       lodash:
         specifier: 4.18.1
@@ -9635,7 +9647,7 @@ importers:
         specifier: catalog:frontend
         version: 2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       reka-ui:
-        specifier: ^2.5.0
+        specifier: catalog:frontend
         version: 2.5.0(patch_hash=aae76c02ce4d2dd6366e80dbb2026f6c8be88e358e9315016de1d82a4469eba6)(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       vue:
         specifier: catalog:frontend
@@ -9672,7 +9684,7 @@ importers:
         specifier: workspace:*
         version: link:../../../@n8n/vitest-config
       '@pinia/testing':
-        specifier: ^0.1.6
+        specifier: catalog:frontend
         version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
       '@testing-library/jest-dom':
         specifier: catalog:frontend
@@ -9684,7 +9696,7 @@ importers:
         specifier: catalog:frontend
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(typescript@6.0.2))
       '@types/dateformat':
-        specifier: ^3.0.0
+        specifier: catalog:frontend
         version: 3.0.1
       '@types/lodash':
         specifier: 'catalog:'
@@ -9826,7 +9838,7 @@ importers:
         specifier: catalog:frontend
         version: 14.3.0(vue@3.5.47(typescript@6.0.2))
       dateformat:
-        specifier: ^3.0.3
+        specifier: catalog:frontend
         version: 3.0.3
       lodash:
         specifier: 4.18.1
@@ -9869,7 +9881,7 @@ importers:
         specifier: workspace:*
         version: link:../../../@n8n/vitest-config
       '@pinia/testing':
-        specifier: ^0.1.6
+        specifier: catalog:frontend
         version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
       '@testing-library/jest-dom':
         specifier: catalog:frontend
@@ -9881,7 +9893,7 @@ importers:
         specifier: catalog:frontend
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(typescript@6.0.2))
       '@types/dateformat':
-        specifier: ^3.0.0
+        specifier: catalog:frontend
         version: 3.0.1
       '@types/lodash':
         specifier: 'catalog:'
@@ -10099,7 +10111,7 @@ importers:
         specifier: workspace:*
         version: link:../../../@n8n/vitest-config
       '@pinia/testing':
-        specifier: ^0.1.6
+        specifier: catalog:frontend
         version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
       '@testing-library/jest-dom':
         specifier: catalog:frontend
