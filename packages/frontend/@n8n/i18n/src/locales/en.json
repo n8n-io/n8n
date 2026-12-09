@@ -3555,6 +3555,7 @@
 	"nodeSettings.versionChange.behavior": "This version can also change how the node behaves.",
 	"nodeSettings.versionChange.on": "On",
 	"nodeSettings.versionChange.off": "Off",
+	"nodeSettings.versionChange.fixWithAssistant": "Fix with Assistant",
 	"typeAvailabilityPolicies.instancePolicy.title": "Global instance policy",
 	"typeAvailabilityPolicies.instancePolicy.description": "Applies to every project. Projects can restrict it, not lift it.",
 	"typeAvailabilityPolicies.instancePolicy.back": "Node and credential policies",
