@@ -113,7 +113,7 @@ export class PublicApiHelper {
 
 	async sendWithApiKey<T>(
 		apiKey: string,
-		method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+		method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
 		path: string,
 		data?: object,
 	): Promise<T> {
