@@ -3,7 +3,7 @@
 declare module '@n8n/ai-gym' {
 	export class Tenant {
 		run<T>(
-			options: { services?: string[]; unmatched?: 'passthrough' | 'block' },
+			options: { services?: string[]; hosts?: string[]; unmatched?: 'passthrough' | 'block' },
 			fn: () => T | Promise<T>,
 		): T | Promise<T>;
 	}

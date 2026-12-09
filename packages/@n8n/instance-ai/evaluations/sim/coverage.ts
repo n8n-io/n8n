@@ -9,7 +9,7 @@
 
 import { isRecord } from '@n8n/utils/is-record';
 
-import type { SimService } from './sim-admin-client';
+import { GENERIC_HTTP, type SimService } from './sim-admin-client';
 import type { WorkflowNodeResponse } from '../clients/n8n-client';
 
 export interface NodeCredentialOption {
@@ -154,9 +154,11 @@ export interface SimCatalog {
 	 */
 	serviceForHost(host: string, preferred?: string[], issues?: string): SimService | undefined;
 	credentialSource(type: string, hint?: CredentialSourceHint): CredentialSource | undefined;
+	/** The service that answers a host from seeded routes when no vendor service covers the host. */
+	generic?: SimService;
 }
 
-function hostMatches(pattern: string, host: string): boolean {
+export function hostMatches(pattern: string, host: string): boolean {
 	if (pattern.startsWith('*.')) return host.endsWith(pattern.slice(1)) || host === pattern.slice(2);
 	return host === pattern;
 }
@@ -181,6 +183,7 @@ export function buildCatalog(services: SimService[]): SimCatalog {
 		}
 	}
 	return {
+		generic: services.find((s) => s.slug === GENERIC_HTTP),
 		serviceForHost: (host, preferred, issues) => {
 			const h = host.toLowerCase();
 			const matches = ranked.filter(
@@ -216,8 +219,10 @@ export type NodeCoverage =
 			credentialType?: string;
 			/** Parameters that make the node sign in with `credentialType`. */
 			signIn?: Record<string, string>;
-			/** The node signs in with a generic credential: simulate it only when the case has data for the service. */
+			/** Simulate the node only when the run has data for it: a generic credential, or a host of the generic service. */
 			withDataOnly?: true;
+			/** The host of a node on the generic HTTP service: the run needs a seeded route for it. */
+			host?: string;
 	  }
 	| { kind: 'mocked'; reason: string; service?: SimService };
 
@@ -300,7 +305,12 @@ export function classifyNode(
 	if (host === null) return { kind: 'internal' };
 	if (host !== undefined) {
 		const service = catalog.serviceForHost(host, withData);
-		if (!service) return { kind: 'mocked', reason: `no simulated service for ${host}` };
+		if (!service) {
+			// No vendor covers the host. The generic service answers it when the run has a route for it.
+			return catalog.generic
+				? { kind: 'service', service: catalog.generic, withDataOnly: true, host }
+				: { kind: 'mocked', reason: `no simulated service for ${host}` };
+		}
 		if (service.modelProvider) return { kind: 'mocked', reason: 'the eval answers AI model calls' };
 		if (params.authentication === 'predefinedCredentialType') {
 			const type = typeof params.nodeCredentialType === 'string' ? params.nodeCredentialType : '';
