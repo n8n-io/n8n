@@ -1,6 +1,6 @@
 import type { CreateRoleDto, UpdateRoleDto } from '@n8n/api-types';
 import { LicenseState } from '@n8n/backend-common';
-import { testDb } from '@n8n/backend-test-utils';
+import { createWorkflow, testDb } from '@n8n/backend-test-utils';
 import { ProjectRepository } from '@n8n/db';
 import { RoleMappingRuleRepository, RoleRepository, UserRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -9,13 +9,21 @@ import {
 	GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS,
 	MANDATORY_INSTANCE_SCOPES,
 } from '@n8n/permissions';
+import type { INode } from 'n8n-workflow';
 
-import { BadRequestError, NotFoundError } from '@n8n/errors';
+import { BadRequestError, NotFoundError, UserError } from '@n8n/errors';
+import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks';
 import { License } from '@/license';
 import { ProvisioningRoleDeletionChecker } from '@/modules/provisioning.ee/role-deletion-checker.ee';
 import { ProjectService } from '@/services/project.service.ee';
-import { RoleDeletionCheckProxy, RoleService } from '@n8n/backend-services';
+import {
+	CacheService,
+	PROJECT_OWNER_CACHE_KEY,
+	RoleDeletionCheckProxy,
+	RoleService,
+} from '@n8n/backend-services';
 
+import { createCredentials } from '../shared/db/credentials';
 import {
 	createRole,
 	createSystemRole,
@@ -1358,6 +1366,250 @@ describe('RoleService', () => {
 					userId: 'test-user-id',
 				}),
 			).rejects.toThrow(`A role with the name "${existingRole.displayName}" already exists`);
+		});
+
+		describe('credential permission checks after custom global role scope updates', () => {
+			let cacheService: CacheService;
+			let permissionChecker: CredentialsPermissionChecker;
+
+			const buildCredentialNode = (credential: { id: string; name: string }): INode => ({
+				id: 'http-request-node',
+				name: 'HTTP Request',
+				type: 'n8n-nodes-base.httpRequest',
+				typeVersion: 1,
+				parameters: {},
+				position: [0, 0],
+				credentials: {
+					httpHeaderAuth: {
+						id: credential.id,
+						name: credential.name,
+					},
+				},
+			});
+
+			const waitForProjectOwnerCacheEntry = async (userId: string) => {
+				const personalProject = await projectRepository.getPersonalProjectForUserOrFail(userId);
+				await vi.waitFor(async () => {
+					const cachedOwner = await cacheService.getHashValue<{ id: string }>(
+						PROJECT_OWNER_CACHE_KEY,
+						personalProject.id,
+					);
+					expect(cachedOwner?.id).toBe(userId);
+				});
+			};
+
+			beforeEach(async () => {
+				cacheService = Container.get(CacheService);
+				await cacheService.init();
+				await cacheService.reset();
+				permissionChecker = Container.get(CredentialsPermissionChecker);
+			});
+
+			afterEach(async () => {
+				await cacheService.reset();
+				await testDb.truncate([
+					'SharedWorkflow',
+					'WorkflowEntity',
+					'SharedCredentials',
+					'CredentialsEntity',
+				]);
+			});
+
+			it('should continue allowing unshared credential checks when credential:use remains on a custom global role', async () => {
+				//
+				// ARRANGE
+				//
+				const createdRole = await roleService.createCustomRole({
+					displayName: 'Global Credential User',
+					roleType: 'global',
+					scopes: ['credential:list', 'credential:read', 'credential:use'],
+				});
+				const persistedRole = await roleRepository.findBySlug(createdRole.slug);
+				expect(persistedRole).not.toBeNull();
+
+				const credentialOwner = await createUser();
+				const credentialOwnerProject = await projectRepository.getPersonalProjectForUserOrFail(
+					credentialOwner.id,
+				);
+				const otherProjectCredential = await createCredentials(
+					{ name: 'Other Project Credential', type: 'httpHeaderAuth', data: '{}' },
+					credentialOwnerProject,
+				);
+
+				const assignee = await createUser({ role: persistedRole! });
+				const workflow = await createWorkflow(
+					{ nodes: [buildCredentialNode(otherProjectCredential)] },
+					assignee,
+				);
+
+				await expect(
+					permissionChecker.check(workflow.id, workflow.nodes, assignee.id),
+				).resolves.not.toThrow();
+				await waitForProjectOwnerCacheEntry(assignee.id);
+
+				//
+				// ACT
+				//
+				const updatedRole = await roleService.updateCustomRole({
+					slug: createdRole.slug,
+					newRole: {
+						displayName: 'Global Credential User Renamed',
+						scopes: ['credential:list', 'credential:read', 'credential:use'],
+					},
+					userId: credentialOwner.id,
+				});
+
+				//
+				// ASSERT
+				//
+				expect(updatedRole.scopes).toContain('credential:use');
+				await expect(
+					permissionChecker.check(workflow.id, workflow.nodes, assignee.id),
+				).resolves.not.toThrow();
+			});
+
+			it('should immediately reject unshared credentials for all assignees after removing credential:use from a custom global role', async () => {
+				// IAM-1840: ensure cached personal-project owners reflect custom global role scope updates immediately
+				//
+				// ARRANGE
+				//
+				const createdRole = await roleService.createCustomRole({
+					displayName: 'Shared Global Credential Role',
+					roleType: 'global',
+					scopes: ['credential:list', 'credential:read', 'credential:use'],
+				});
+				const persistedRole = await roleRepository.findBySlug(createdRole.slug);
+				expect(persistedRole).not.toBeNull();
+
+				const credentialOwner = await createUser();
+				const credentialOwnerProject = await projectRepository.getPersonalProjectForUserOrFail(
+					credentialOwner.id,
+				);
+				const otherProjectCredential = await createCredentials(
+					{ name: 'Other Project Credential', type: 'httpHeaderAuth', data: '{}' },
+					credentialOwnerProject,
+				);
+
+				const assigneeOne = await createUser({ role: persistedRole! });
+				const assigneeTwo = await createUser({ role: persistedRole! });
+
+				const workflowOne = await createWorkflow(
+					{ nodes: [buildCredentialNode(otherProjectCredential)] },
+					assigneeOne,
+				);
+				const workflowTwo = await createWorkflow(
+					{ nodes: [buildCredentialNode(otherProjectCredential)] },
+					assigneeTwo,
+				);
+
+				// Prime the personal-project owner cache for both assignees while credential:use is active.
+				await expect(
+					permissionChecker.check(workflowOne.id, workflowOne.nodes, assigneeOne.id),
+				).resolves.not.toThrow();
+				await waitForProjectOwnerCacheEntry(assigneeOne.id);
+
+				await expect(
+					permissionChecker.check(workflowTwo.id, workflowTwo.nodes, assigneeTwo.id),
+				).resolves.not.toThrow();
+				await waitForProjectOwnerCacheEntry(assigneeTwo.id);
+
+				//
+				// ACT
+				//
+				const updatedRole = await roleService.updateCustomRole({
+					slug: createdRole.slug,
+					newRole: { scopes: ['credential:list', 'credential:read'] },
+					userId: credentialOwner.id,
+				});
+
+				//
+				// ASSERT
+				//
+				expect(updatedRole.scopes).not.toContain('credential:use');
+
+				await expect(
+					permissionChecker.check(workflowOne.id, workflowOne.nodes, assigneeOne.id),
+				).rejects.toThrow(UserError);
+				await expect(permissionChecker.check(workflowOne.id, workflowOne.nodes)).rejects.toThrow(
+					UserError,
+				);
+
+				await expect(
+					permissionChecker.check(workflowTwo.id, workflowTwo.nodes, assigneeTwo.id),
+				).rejects.toThrow(UserError);
+				await expect(permissionChecker.check(workflowTwo.id, workflowTwo.nodes)).rejects.toThrow(
+					UserError,
+				);
+			});
+
+			it('should immediately reject unshared credentials for all assignees after removing a custom global role and reassigning them', async () => {
+				//
+				// ARRANGE
+				//
+				const createdRole = await roleService.createCustomRole({
+					displayName: 'Removable Global Credential Role',
+					roleType: 'global',
+					scopes: ['credential:list', 'credential:read', 'credential:use'],
+				});
+				const persistedRole = await roleRepository.findBySlug(createdRole.slug);
+				expect(persistedRole).not.toBeNull();
+
+				const credentialOwner = await createUser();
+				const credentialOwnerProject = await projectRepository.getPersonalProjectForUserOrFail(
+					credentialOwner.id,
+				);
+				const otherProjectCredential = await createCredentials(
+					{ name: 'Other Project Credential', type: 'httpHeaderAuth', data: '{}' },
+					credentialOwnerProject,
+				);
+
+				const assigneeOne = await createUser({ role: persistedRole! });
+				const assigneeTwo = await createUser({ role: persistedRole! });
+				const workflowOne = await createWorkflow(
+					{ nodes: [buildCredentialNode(otherProjectCredential)] },
+					assigneeOne,
+				);
+				const workflowTwo = await createWorkflow(
+					{ nodes: [buildCredentialNode(otherProjectCredential)] },
+					assigneeTwo,
+				);
+
+				await expect(
+					permissionChecker.check(workflowOne.id, workflowOne.nodes, assigneeOne.id),
+				).resolves.not.toThrow();
+				await waitForProjectOwnerCacheEntry(assigneeOne.id);
+
+				await expect(
+					permissionChecker.check(workflowTwo.id, workflowTwo.nodes, assigneeTwo.id),
+				).resolves.not.toThrow();
+				await waitForProjectOwnerCacheEntry(assigneeTwo.id);
+
+				//
+				// ACT
+				//
+				await roleService.removeCustomRole({
+					slug: createdRole.slug,
+					reassignRoleSlug: 'global:member',
+					userId: credentialOwner.id,
+				});
+
+				//
+				// ASSERT
+				//
+				await expect(
+					permissionChecker.check(workflowOne.id, workflowOne.nodes, assigneeOne.id),
+				).rejects.toThrow(UserError);
+				await expect(permissionChecker.check(workflowOne.id, workflowOne.nodes)).rejects.toThrow(
+					UserError,
+				);
+
+				await expect(
+					permissionChecker.check(workflowTwo.id, workflowTwo.nodes, assigneeTwo.id),
+				).rejects.toThrow(UserError);
+				await expect(permissionChecker.check(workflowTwo.id, workflowTwo.nodes)).rejects.toThrow(
+					UserError,
+				);
+			});
 		});
 	});
 
