@@ -51,8 +51,9 @@ AMD64 uses `n8n-assistant-<version>.tar.gz`. ARM64 uses
 The Assistant manifest contains the n8n version and the workspace content hash
 of `package.json`, `tsconfig.json`, `build.mjs`, and `workflow-diagnostics.mts`,
 keyed by filename. The smoke test requires the manifest version to match the
-requested version. Consumers can verify the archive attestation and compare
-the manifest version with the GitHub release tag.
+requested version. Each release attaches `<archive>.sigstore.json` alongside the
+archive so consumers can verify the Sigstore attestation bundle offline and
+compare the manifest version with the GitHub release tag.
 
 For a preview from a published image, pass its immutable reference to the CLI:
 
