@@ -10,6 +10,7 @@ import type {
 	AgentsListSortBy,
 	AgentVectorStoreProvider,
 	ListAgentsOptions,
+	StoredAgentConfig,
 } from '@n8n/api-types';
 import {
 	AgentTagMapping,
@@ -774,10 +775,16 @@ export class AgentRepository extends BaseRepository<Agent> {
 		);
 	}
 
+	/** An instance agent by id. Project agents are not returned. */
+	async findInstanceAgentById(id: string): Promise<Agent | null> {
+		return await this.findOne({ where: { id, scope: 'instance' } });
+	}
+
 	/**
 	 * Inserts the row of a code-defined instance agent. The row anchors threads,
-	 * executions and queue items through foreign keys. It stores no config,
-	 * because the runtime comes from code. Returns false when a row with this id
+	 * executions and queue items through foreign keys. It stores a config only
+	 * for an agent that the runtime builds from its row; the runtime of other
+	 * instance agents comes from code. Returns false when a row with this id
 	 * already exists. On PostgreSQL the transaction is then aborted, so the
 	 * caller must roll it back.
 	 */
@@ -786,16 +793,19 @@ export class AgentRepository extends BaseRepository<Agent> {
 		name: string,
 		identityId: string,
 		ctx: OperationContext,
+		schema: StoredAgentConfig | null = null,
 	): Promise<boolean> {
 		try {
+			// `schema` is a free-form JSON column, which QueryDeepPartialEntity
+			// cannot express, so cast at this boundary.
 			await this.managerFor(ctx).insert(Agent, {
 				id,
 				name,
 				scope: 'instance',
 				projectId: null,
-				schema: null,
+				schema,
 				identityId,
-			});
+			} as QueryDeepPartialEntity<Agent>);
 			return true;
 		} catch (error) {
 			if (isUniqueConstraintError(error)) return false;
@@ -804,22 +814,32 @@ export class AgentRepository extends BaseRepository<Agent> {
 	}
 
 	/**
-	 * Renames an instance agent and its identity when the name changed. Returns
-	 * false when no agent has this id. Throws when the id belongs to a project agent.
+	 * Renames an instance agent and its identity when the name changed. With a
+	 * `schema`, it also replaces the stored config when that differs. Returns
+	 * false when no agent has this id. Throws when the id belongs to a project
+	 * agent.
 	 */
-	async renameInstanceAgentIfExists(id: string, name: string): Promise<boolean> {
+	async updateInstanceAgentIfExists(
+		id: string,
+		name: string,
+		schema?: StoredAgentConfig,
+	): Promise<boolean> {
 		const existing = await this.findOne({
-			select: ['id', 'name', 'scope', 'identityId'],
+			select: ['id', 'name', 'scope', 'identityId', 'schema'],
 			where: { id },
 		});
 		if (!existing) return false;
 		if (existing.scope !== 'instance') {
 			throw new UnexpectedError(`Agent "${id}" exists as a project agent`);
 		}
-		if (existing.name !== name) {
+		const renamed = existing.name !== name;
+		const reconfigured = schema !== undefined && !isEqual(existing.schema, schema);
+		if (renamed || reconfigured) {
 			await this.runInTransaction({}, async (tx, ctx) => {
-				await tx.update(Agent, { id, scope: 'instance' }, { name });
-				await this.renameIdentity(existing, name, ctx);
+				// The partial-entity type of `update` rejects free-form JSON, same cast as in `insertInstanceAgent`.
+				const changes = { name, ...(reconfigured && { schema }) } as QueryDeepPartialEntity<Agent>;
+				await tx.update(Agent, { id, scope: 'instance' }, changes);
+				if (renamed) await this.renameIdentity(existing, name, ctx);
 			});
 		}
 		return true;

@@ -262,8 +262,9 @@ jobs:
             exit 0
           fi
           git fetch --no-tags --depth=2 origin "$GITHUB_SHA"
-          git show "HEAD^1:$NODE_FILE" > "$RUNNER_TEMP/n8n-node-base.ts"
-          pnpm --filter @n8n/n8n-node-codegen generate --check --base "$RUNNER_TEMP/n8n-node-base.ts"
+          mkdir -p "$RUNNER_TEMP/n8n-node-base"
+          git archive "HEAD^1:$(dirname "$NODE_FILE")" | tar -x -C "$RUNNER_TEMP/n8n-node-base"
+          pnpm --filter @n8n/n8n-node-codegen generate --check --base "$RUNNER_TEMP/n8n-node-base/$(basename "$NODE_FILE")"
 
   check-knip:
     name: Unused Dependencies
