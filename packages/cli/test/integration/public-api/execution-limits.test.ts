@@ -66,7 +66,7 @@ afterEach(async () => {
 });
 
 describe('Public API /api/v1/execution-limits/instance', () => {
-	test('reads a month with no maximum when the instance has no instance limit', async () => {
+	test('reads a month with no maximum when no limit was ever set', async () => {
 		const response = await testServer.publicApiAgentFor(owner).get(INSTANCE_PATH);
 
 		expect(response.statusCode).toBe(200);
@@ -108,6 +108,7 @@ describe('Public API /api/v1/execution-limits/instance', () => {
 			.put(INSTANCE_PATH)
 			.send({ periodUnit: 'week', maxExecutions: null });
 		expect(write.statusCode).toBe(200);
+		expect(write.body).toEqual({ periodUnit: 'week', maxExecutions: null });
 
 		const read = await testServer.publicApiAgentFor(owner).get(INSTANCE_PATH);
 		expect(read.statusCode).toBe(200);

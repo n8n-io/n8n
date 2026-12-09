@@ -65,7 +65,7 @@ afterAll(async () => {
 });
 
 describe('Internal API /rest/execution-limits/instance', () => {
-	test('reads a month with no maximum when the instance has no instance limit', async () => {
+	test('reads a month with no maximum when no limit was ever set', async () => {
 		const response = await testServer.authAgentFor(owner).get(INSTANCE_PATH);
 
 		expect(response.statusCode).toBe(200);
@@ -108,6 +108,7 @@ describe('Internal API /rest/execution-limits/instance', () => {
 			.put(INSTANCE_PATH)
 			.send({ periodUnit: 'week', maxExecutions: null });
 		expect(write.statusCode).toBe(200);
+		expect(write.body.data).toEqual({ periodUnit: 'week', maxExecutions: null });
 
 		const read = await testServer.authAgentFor(owner).get(INSTANCE_PATH);
 		expect(read.statusCode).toBe(200);
