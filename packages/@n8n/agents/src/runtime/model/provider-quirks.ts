@@ -103,20 +103,6 @@ function anthropicUsesAdaptiveThinking(modelId: string): boolean {
 	return modelId.includes('claude-');
 }
 
-/**
- * Block binding alone, for an Anthropic model that runs without a thinking
- * config. Newer Claude models can still return signed thinking blocks by default,
- * and replaying one after history was trimmed is rejected. The options carry no
- * thinking `type`, so the model keeps its default thinking behaviour. Not used with
- * a reasoning level: the AI SDK then skips its own reasoning mapping.
- */
-export function anthropicBlockBindingOptions(
-	modelId: string,
-): Record<string, Record<string, unknown>> | undefined {
-	if (!anthropicUsesAdaptiveThinking(modelId)) return undefined;
-	return { anthropic: { thinking: { blockBinding: { prefixMismatchBehavior: 'drop_block' } } } };
-}
-
 /** Map effort to top-level `reasoningEffort` (OpenAI-compatible chat). */
 function reasoningEffortQuirk(
 	provider: ProviderId,

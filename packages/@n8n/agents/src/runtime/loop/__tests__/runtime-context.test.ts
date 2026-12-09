@@ -159,32 +159,6 @@ describe('Vertex thinking options', () => {
 	});
 });
 
-describe('Anthropic block binding without a thinking config', () => {
-	const dropBlock = {
-		anthropic: { thinking: { blockBinding: { prefixMismatchBehavior: 'drop_block' } } },
-	};
-	const optionsFor = (model: ModelConfig, reasoning?: 'low') =>
-		new RuntimeContextBuilder(
-			{ name: 'test', model, instructions: '', reasoning },
-			undefined,
-		).buildStaticLoopContext().providerOptions;
-
-	it('asks Anthropic to drop stale signed blocks when no reasoning is set', () => {
-		expect(optionsFor('anthropic/claude-haiku-5-5')).toEqual(dropBlock);
-	});
-
-	it('keeps the AI SDK reasoning mapping when a reasoning level is set', () => {
-		expect(optionsFor('anthropic/claude-haiku-5-5', 'low')).toBeUndefined();
-	});
-
-	it('does not send it to models without adaptive thinking or to a custom base URL', () => {
-		expect(optionsFor('anthropic/claude-haiku-4-5')).toBeUndefined();
-		expect(
-			optionsFor({ id: 'anthropic/claude-haiku-5-5', url: 'https://proxy.example.com' }),
-		).toBeUndefined();
-	});
-});
-
 describe('Foundry reasoning', () => {
 	it.each([
 		{ modelId: 'azure-openai/anthropic/my-claude', catalogModelId: undefined, expected: undefined },
