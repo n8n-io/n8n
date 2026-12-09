@@ -148,7 +148,6 @@ describe('secretKeys guardrail', () => {
 			`gldt-${'0'.repeat(20)}`,
 			`glrt-${'0'.repeat(20)}`,
 			`sntryu_${'0'.repeat(64)}`,
-			`pplx-${'0'.repeat(48)}`,
 			`HRKU-${'0'.repeat(60)}`,
 			`pul-${'0'.repeat(40)}`,
 			`pat-na1-${'0'.repeat(8)}-0000-0000-0000-${'0'.repeat(12)}`,
@@ -156,7 +155,7 @@ describe('secretKeys guardrail', () => {
 		];
 
 		it.each(['strict', 'balanced', 'permissive'] as const)(
-			'detects GitLab, Sentry, Perplexity, Heroku, Pulumi and HubSpot tokens in %s mode',
+			'detects GitLab, Sentry, Heroku, Pulumi and HubSpot tokens in %s mode',
 			(threshold) => {
 				const config: SecretKeysConfig = { threshold, customRegex: [] };
 
@@ -168,6 +167,14 @@ describe('secretKeys guardrail', () => {
 				}
 			},
 		);
+
+		it('does not flag model names that look like a prefix, such as Perplexity models', () => {
+			const config: SecretKeysConfig = { threshold: 'balanced', customRegex: [] };
+
+			const result = secretKeysCheck('model pplx-embed-v1-4b', config);
+
+			expect(result.tripwireTriggered).toBe(false);
+		});
 	});
 
 	it('detects vendor-prefixed keys that end with a file suffix in strict mode', () => {

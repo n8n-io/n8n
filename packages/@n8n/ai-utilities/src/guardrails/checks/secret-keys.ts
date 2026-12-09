@@ -47,8 +47,6 @@ const VENDOR_KEY_PREFIXES = [
 	'glrt-',
 	// Sentry user auth tokens
 	'sntryu_',
-	// Perplexity API keys
-	'pplx-',
 	// Heroku API keys
 	'HRKU-',
 	// Pulumi access tokens
