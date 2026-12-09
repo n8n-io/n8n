@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import { nextTick, ref, computed, reactive, type Component } from 'vue';
+import { createWebHistory, type RouterHistory } from 'vue-router';
 import { createPinia, setActivePinia } from 'pinia';
 import {
 	AGENT_SAFE_TESTING_FLAG,
@@ -34,7 +35,11 @@ import type {
 	CustomToolEntry,
 } from '../types';
 import { getRandomAgentPersonalisationGradient } from '@n8n/api-types';
-import { agentsEventBus, type AgentCredentialHelpRequest } from '../agents.eventBus';
+import {
+	agentsEventBus,
+	type AgentCredentialHelpRequest,
+	type AgentWorkflowPublishHelpRequest,
+} from '../agents.eventBus';
 import AgentMarkdownChunk from '../components/AgentMarkdownChunk.vue';
 import type { SetupTask } from '../components/AgentSetupTasks/agentSetupTasks.registry';
 import { AGENT_TEMPLATES, AGENT_TEMPLATE_SUGGESTIONS_VERSION } from '../agentTemplates';
@@ -52,6 +57,7 @@ import {
 	OPEN_PREVIEW_PARAM,
 	AGENT_TOOL_CONFIG_MODAL_KEY,
 	AGENT_UNPUBLISHED_WORKFLOWS_MODAL_KEY,
+	PENDING_ASSISTANT_HANDOFF_STATE,
 } from '../constants';
 
 const setupHeaderVariant = ref<string | boolean>();
@@ -74,6 +80,7 @@ vi.mock('@/experiments/agentBuilder/stores/agentBuilder.store', () => ({
 }));
 const routerPush = vi.fn();
 const routerReplace = vi.fn();
+let routerHistory: RouterHistory | undefined;
 const routeQuery = reactive<Record<string, string | undefined>>({});
 const routeParams = reactive({ projectId: 'p1', agentId: 'a1' });
 // A single reactive `route` (rather than a fresh plain object per `useRoute()`
@@ -124,11 +131,13 @@ const {
 		canUnpublish: { value: true },
 	},
 }));
-vi.mock('vue-router', () => ({
+vi.mock('vue-router', async (importOriginal) => ({
+	createWebHistory: (await importOriginal<typeof import('vue-router')>()).createWebHistory,
 	useRouter: () => ({
 		push: routerPush,
 		replace: routerReplace,
 		resolve: () => ({ href: '#' }),
+		options: { history: routerHistory },
 	}),
 	useRoute: () => routeState,
 	onBeforeRouteLeave: (guard: RouteGuard) => {
@@ -575,6 +584,9 @@ ${String(options?.interpolate?.diagnostics ?? '')}
 	}
 	if (key === 'agents.builder.templates.prompt') {
 		return `Build ${String(options?.interpolate?.name ?? '')} agent to ${String(options?.interpolate?.description ?? '')}`;
+	}
+	if (key === 'agents.toolConfig.workflow.target.notPublished.prompt') {
+		return `Publish the "${String(options?.interpolate?.name ?? '')}" workflow (ID: ${String(options?.interpolate?.id ?? '')}) so this agent can call it.`;
 	}
 	return map[key] ?? key;
 }
@@ -2090,6 +2102,57 @@ describe('AgentBuilderView — preview routing', () => {
 		expect(localStorage.getItem('N8N_AGENT_PREVIEW_OPEN:p1:a1')).toBe(expectedStored);
 	});
 
+	it('clears the pending session fix before handing it to the Assistant and closing preview', async ({
+		onTestFinished,
+	}) => {
+		getAgentMock.mockResolvedValue(makeAgentResponse({ activeVersionId: 'v1' }));
+		localStorage.setItem('N8N_AGENT_AI_PANEL_OPEN:p1:a1', 'false');
+		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery.continueSessionId = 'thread-1';
+		fetchedSessionThreads.push({ id: 'thread-1', updatedAt: '2026-01-01T00:00:00Z' });
+		const text = 'Find and fix the errors in session thread-1';
+		const webHistory = createWebHistory();
+		routerHistory = webHistory;
+		onTestFinished(() => {
+			webHistory.destroy();
+			routerHistory = undefined;
+		});
+		webHistory.replace(webHistory.location, {
+			[PENDING_ASSISTANT_HANDOFF_STATE]: { threadId: 'thread-1', text },
+			existingState: 'keep',
+		});
+		const location = window.location.href;
+		handoffMock.mockImplementationOnce(() => {
+			expect(window.location.href).toBe(location);
+			expect(history.state).toMatchObject({
+				[PENDING_ASSISTANT_HANDOFF_STATE]: null,
+				existingState: 'keep',
+			});
+			expect(webHistory.state[PENDING_ASSISTANT_HANDOFF_STATE]).toBeNull();
+			return true;
+		});
+
+		const wrapper = await renderView();
+		await flushPromises();
+
+		expect(wrapper.find('[data-testid="agent-ai-dock"]').exists()).toBe(true);
+		expect(handoffMock).toHaveBeenCalledExactlyOnceWith(
+			{
+				source: 'agent-preview',
+				agentId: 'a1',
+				threadId: 'thread-1',
+				agentName: 'Agent One',
+			},
+			{ text, prefillType: 'handoff_agent_change_request' },
+		);
+		expect(setPrefillMock).not.toHaveBeenCalled();
+		expect(routerPush).toHaveBeenCalledWith(
+			expect.objectContaining({
+				name: AGENT_BUILDER_VIEW,
+			}),
+		);
+	});
+
 	it('keeps the user in the Agent UI when Assistant setup is incomplete', async () => {
 		instanceAiReadyRef.value = false;
 		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
@@ -2230,6 +2293,76 @@ describe('AgentBuilderView — preview routing', () => {
 		agentsEventBus.emit('credentialHelpRequested', request);
 		expect(request.handle).toBeUndefined();
 		expect(handoffMock).not.toHaveBeenCalled();
+	});
+
+	it.each([true, false])(
+		'opens the left panel with a prefilled publish prompt for an unpublished workflow (accepted: %s)',
+		async (accepted) => {
+			setPrefillMock.mockReturnValueOnce(accepted);
+			modalsByIdMock[AGENT_TOOL_CONFIG_MODAL_KEY] = { open: true };
+			const wrapper = await renderView();
+			const onAccepted = vi.fn();
+			const request: AgentWorkflowPublishHelpRequest = {
+				projectId: 'p1',
+				agentId: 'a1',
+				workflow: { id: 'wf-42', name: 'Notify Sales' },
+				onAccepted,
+			};
+			agentsEventBus.emit('workflowPublishHelpRequested', request);
+			expect(await request.handle?.()).toBe(accepted);
+			await flushPromises();
+
+			expect(wrapper.find('[data-testid="agent-ai-dock"]').exists()).toBe(true);
+			expect(setPrefillMock).toHaveBeenCalledWith(
+				{
+					text: 'Publish the "Notify Sales" workflow (ID: wf-42) so this agent can call it.',
+					prefillType: 'handoff_agent_change_request',
+				},
+				{ preserveDirty: true },
+			);
+			expect(closeModalMock).toHaveBeenCalledTimes(accepted ? 1 : 0);
+			expect(onAccepted).toHaveBeenCalledTimes(accepted ? 1 : 0);
+			if (accepted) {
+				expect(onAccepted.mock.invocationCallOrder[0]).toBeLessThan(
+					closeModalMock.mock.invocationCallOrder[0],
+				);
+				expect(closeModalMock).toHaveBeenCalledWith(AGENT_TOOL_CONFIG_MODAL_KEY);
+			}
+			expect(routerPush).not.toHaveBeenCalled();
+		},
+	);
+
+	it('ignores workflow publish help for another agent, artifact mode, and after unmount', async () => {
+		const artifact = await renderView({
+			props: { artifactMode: true, artifactProjectId: 'p1', artifactAgentId: 'a1' },
+		});
+		const artifactRequest: AgentWorkflowPublishHelpRequest = {
+			projectId: 'p1',
+			agentId: 'a1',
+			workflow: { id: 'wf-42', name: 'Notify Sales' },
+		};
+		agentsEventBus.emit('workflowPublishHelpRequested', artifactRequest);
+		expect(artifactRequest.handle).toBeUndefined();
+		artifact.unmount();
+
+		const wrapper = await renderView();
+		const otherAgentRequest: AgentWorkflowPublishHelpRequest = {
+			projectId: 'p1',
+			agentId: 'a2',
+			workflow: { id: 'wf-42', name: 'Notify Sales' },
+		};
+		agentsEventBus.emit('workflowPublishHelpRequested', otherAgentRequest);
+		expect(otherAgentRequest.handle).toBeUndefined();
+		wrapper.unmount();
+
+		const afterUnmountRequest: AgentWorkflowPublishHelpRequest = {
+			projectId: 'p1',
+			agentId: 'a1',
+			workflow: { id: 'wf-42', name: 'Notify Sales' },
+		};
+		agentsEventBus.emit('workflowPublishHelpRequested', afterUnmountRequest);
+		expect(afterUnmountRequest.handle).toBeUndefined();
+		expect(setPrefillMock).not.toHaveBeenCalled();
 	});
 
 	it('queues a hand-off requested from the standalone preview route and applies it once the assistant panel mounts', async () => {

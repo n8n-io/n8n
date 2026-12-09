@@ -452,6 +452,28 @@ describe('Package import idPolicy: source', () => {
 		expect(await Container.get(WorkflowRepository).findOneBy({ id: 'STILTON' })).toBeNull();
 	});
 
+	it('rejects an invalid source id on an update, and leaves the matched workflow unchanged', async () => {
+		const owner = await createOwner();
+		const project = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
+			owner.id,
+		);
+		const existing = await seedExistingWorkflow(project, 'Stilton v1', 'a.b');
+
+		await expect(
+			importPackage({
+				user: owner,
+				packageBuffer: await buildImportPackageBuffer([
+					serializedWorkflow({ id: 'a.b', name: 'Stilton v2' }),
+				]),
+				conflictPolicy: ImportConflictPolicy.NewVersion,
+				idPolicy: WorkflowIdPolicy.Source,
+			}),
+		).rejects.toThrow('Invalid workflow ids in package: a.b');
+
+		const stored = await Container.get(WorkflowRepository).findOneByOrFail({ id: existing.id });
+		expect(stored.name).toBe('Stilton v1');
+	});
+
 	it('updates in place when re-imported into the same folder', async () => {
 		const owner = await createOwner();
 		const personalProject = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(

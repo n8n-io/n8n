@@ -166,6 +166,40 @@ describe('AgentKnowledgeService', () => {
 		expect(knowledgeFileService.listFiles).toHaveBeenCalledWith(scope);
 	});
 
+	it('reads the content of a file of the agent through the knowledge module', async () => {
+		knowledgeFileService.readFileContent.mockResolvedValue({ content: 'hello', truncated: false });
+
+		await expect(service.readFileContent(agentId, projectId, 'file-1')).resolves.toEqual({
+			content: 'hello',
+			truncated: false,
+		});
+
+		expect(knowledgeFileService.readFileContent).toHaveBeenCalledWith(scope, 'file-1');
+	});
+
+	it('answers not found for a file that the agent does not have', async () => {
+		knowledgeFileService.readFileContent.mockResolvedValue(null);
+
+		const read = service.readFileContent(agentId, projectId, 'missing-file');
+
+		await expect(read).rejects.toThrow(NotFoundError);
+		await expect(read).rejects.toThrow('Knowledge file not found');
+	});
+
+	it('reads the content of a file of an archived agent', async () => {
+		agentRepository.findByIdAndProjectId.mockResolvedValue({
+			id: agentId,
+			projectId,
+			isArchived: true,
+		} as never);
+		knowledgeFileService.readFileContent.mockResolvedValue({ content: 'hello', truncated: false });
+
+		await expect(service.readFileContent(agentId, projectId, 'file-1')).resolves.toEqual({
+			content: 'hello',
+			truncated: false,
+		});
+	});
+
 	it('warms the knowledge sandbox of the agent through the knowledge module', async () => {
 		await expect(service.warmKnowledgeSandbox(agentId, projectId)).resolves.toBeUndefined();
 
@@ -214,6 +248,7 @@ describe('AgentKnowledgeService', () => {
 	it.each([
 		['uploadFiles', async () => await service.uploadFiles(agentId, projectId, [makeMulterFile()])],
 		['listFiles', async () => await service.listFiles(agentId, projectId)],
+		['readFileContent', async () => await service.readFileContent(agentId, projectId, 'file-1')],
 		['warmKnowledgeSandbox', async () => await service.warmKnowledgeSandbox(agentId, projectId)],
 		['deleteFile', async () => await service.deleteFile(agentId, projectId, 'file-1')],
 	])('rejects %s for an agent outside the project before delegating', async (_name, call) => {
@@ -223,6 +258,7 @@ describe('AgentKnowledgeService', () => {
 
 		expect(knowledgeFileService.uploadFiles).not.toHaveBeenCalled();
 		expect(knowledgeFileService.listFiles).not.toHaveBeenCalled();
+		expect(knowledgeFileService.readFileContent).not.toHaveBeenCalled();
 		expect(knowledgeRetrievalService.warmSandbox).not.toHaveBeenCalled();
 		expect(knowledgeFileService.deleteFile).not.toHaveBeenCalled();
 	});
@@ -278,6 +314,7 @@ describe('AgentKnowledgeService', () => {
 					await service.uploadTextFiles(agentId, projectId, [{ fileName: 'a.md', content: 'a' }]),
 			],
 			['listFiles', async () => await service.listFiles(agentId, projectId)],
+			['readFileContent', async () => await service.readFileContent(agentId, projectId, 'file-1')],
 			['warmKnowledgeSandbox', async () => await service.warmKnowledgeSandbox(agentId, projectId)],
 			['deleteFile', async () => await service.deleteFile(agentId, projectId, 'file-1')],
 		])('rejects %s before delegating', async (_name, call) => {
@@ -287,6 +324,7 @@ describe('AgentKnowledgeService', () => {
 			expect(knowledgeFileService.uploadFiles).not.toHaveBeenCalled();
 			expect(knowledgeFileService.uploadTextFiles).not.toHaveBeenCalled();
 			expect(knowledgeFileService.listFiles).not.toHaveBeenCalled();
+			expect(knowledgeFileService.readFileContent).not.toHaveBeenCalled();
 			expect(knowledgeFileService.deleteFile).not.toHaveBeenCalled();
 			expect(knowledgeRetrievalService.warmSandbox).not.toHaveBeenCalled();
 		});

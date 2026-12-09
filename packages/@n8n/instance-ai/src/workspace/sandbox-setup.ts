@@ -57,6 +57,12 @@ import {
 import { joinWorkspacePath } from './workspace-paths';
 import { parseVersionedWorkspaceManifest } from './workspace-manifest';
 import {
+	loadWorkspaceSdkBundle,
+	WORKSPACE_SDK_BUNDLE_DIR,
+	WORKSPACE_SDK_BUNDLE_MANIFEST_PATH,
+	type WorkspaceSdkBundle,
+} from './workspace-sdk-bundle';
+import {
 	materializeKnowledgeBaseIntoWorkspace,
 	SANDBOX_KNOWLEDGE_BASE_DIR,
 } from '../knowledge-base/materialize-knowledge-base';
@@ -204,6 +210,7 @@ const SANDBOX_TYPES_NODE_VERSION = '24.10.1';
 function buildPackageJson(
 	sdkSpecifier: string | null,
 	additionalDependencies: Readonly<Record<string, string>> = {},
+	overrides?: Readonly<Record<string, string>>,
 ): string {
 	const dependencies: Record<string, string> = {
 		tsx: SANDBOX_TSX_VERSION,
@@ -222,21 +229,24 @@ function buildPackageJson(
 			devDependencies: {
 				'@types/node': SANDBOX_TYPES_NODE_VERSION,
 			},
+			...(overrides ? { overrides } : {}),
 		},
 		null,
 		2,
 	);
 }
 
-export function buildSnapshotPackageJson(packages: readonly WorkspacePackageTarball[]): string {
+export function buildSnapshotPackageJson(
+	packages: ReadonlyArray<Pick<WorkspacePackageTarball, 'filename' | 'packageName'>>,
+): string {
 	const dependencies: Record<string, string> = {};
 	for (const { filename, packageName } of [...packages].sort((a, b) =>
 		a.packageName.localeCompare(b.packageName),
 	)) {
-		dependencies[packageName] = `file:.n8n-packages/${filename}`;
+		dependencies[packageName] = `file:${WORKSPACE_SDK_BUNDLE_DIR}/${filename}`;
 	}
 
-	return buildPackageJson(null, dependencies);
+	return buildPackageJson(null, dependencies, dependencies);
 }
 
 /**
@@ -566,12 +576,58 @@ async function materializeKnowledgeBaseStep(
 
 const INITIALIZATION_MARKER = '.sandbox-initialized';
 const ASSISTANT_VOLUME_MOUNT_PATH = '/mnt/assistant';
-const ASSISTANT_VOLUME_MANIFEST_PATH = `${ASSISTANT_VOLUME_MOUNT_PATH}/.assistant-bundle-manifest.json`;
-const ASSISTANT_VOLUME_MANIFEST_SCHEMA_VERSION = 1;
+export const ASSISTANT_BUNDLE_MANIFEST_FILENAME = '.assistant-bundle-manifest.json';
+const ASSISTANT_VOLUME_MANIFEST_PATH = `${ASSISTANT_VOLUME_MOUNT_PATH}/${ASSISTANT_BUNDLE_MANIFEST_FILENAME}`;
+export const ASSISTANT_VOLUME_MANIFEST_SCHEMA_VERSION = 1;
 
 /** Fresh sandboxes this process already set up. Their marker may now exist. */
 const initializedFreshSandboxes = new WeakSet<object>();
 const WRITE_MARKER_COMMAND = `date -u +%Y-%m-%dT%H:%M:%SZ > ${INITIALIZATION_MARKER}`;
+
+async function checkBakedWorkspace(
+	workspace: SandboxWorkspace,
+	root: string,
+	expectedWorkspaceFilesHash: string,
+	logger: Logger,
+): Promise<'match' | 'mismatch' | 'absent'> {
+	const manifestPath = joinWorkspacePath(root, ASSISTANT_BUNDLE_MANIFEST_FILENAME);
+	let rawManifest: string | null;
+	try {
+		rawManifest = await readWorkspaceFile(workspace, manifestPath);
+	} catch {
+		return 'absent';
+	}
+	if (rawManifest === null) return 'absent';
+
+	const manifest = parseVersionedWorkspaceManifest(rawManifest, {
+		schemaVersion: ASSISTANT_VOLUME_MANIFEST_SCHEMA_VERSION,
+		hashField: 'workspaceFilesHash',
+	});
+	if (manifest?.hash === expectedWorkspaceFilesHash) return 'match';
+
+	logger.warn('Prebaked Daytona workspace manifest does not match; reinstalling from host bundle', {
+		manifestPath,
+		hashField: 'workspaceFilesHash',
+		expected: expectedWorkspaceFilesHash,
+		actual: manifest?.hash ?? null,
+	});
+	return 'mismatch';
+}
+
+async function uploadWorkspaceSdkTarballs(
+	workspace: SandboxWorkspace,
+	root: string,
+	bundle: WorkspaceSdkBundle,
+): Promise<void> {
+	for (const { filename, tarball } of bundle.packages) {
+		const remotePath = joinWorkspacePath(root, `${WORKSPACE_SDK_BUNDLE_DIR}/${filename}`);
+		if (workspace.filesystem) {
+			await writeWorkspaceFile(workspace, workspace.filesystem, remotePath, tarball);
+		} else {
+			await writeFileViaSandbox(workspace, remotePath, tarball);
+		}
+	}
+}
 
 async function hasMatchingAssistantVolume(
 	workspace: SandboxWorkspace,
@@ -611,6 +667,7 @@ function buildCopyAssistantVolumeCommand(configFileNames: Iterable<string>): str
 	return [
 		`test -d '${ASSISTANT_VOLUME_MOUNT_PATH}/node_modules'`,
 		`test -d '${ASSISTANT_VOLUME_MOUNT_PATH}/${SANDBOX_KNOWLEDGE_BASE_DIR}'`,
+		`test -d '${ASSISTANT_VOLUME_MOUNT_PATH}/${WORKSPACE_SDK_BUNDLE_DIR}'`,
 		`mkdir -p ${layoutDirs}`,
 		// Drop source mode bits so copied files stay writable on future upgrades.
 		`cp -f --no-preserve=mode ${volumeConfigArgs} .`,
@@ -621,6 +678,8 @@ function buildCopyAssistantVolumeCommand(configFileNames: Iterable<string>): str
 		`mv -T '${knowledgeBaseTempDir}' '${SANDBOX_KNOWLEDGE_BASE_DIR}'`,
 		'rm -rf node_modules',
 		`ln -s '${ASSISTANT_VOLUME_MOUNT_PATH}/node_modules' node_modules`,
+		`rm -rf '${WORKSPACE_SDK_BUNDLE_DIR}'`,
+		`ln -s '${ASSISTANT_VOLUME_MOUNT_PATH}/${WORKSPACE_SDK_BUNDLE_DIR}' '${WORKSPACE_SDK_BUNDLE_DIR}'`,
 		WRITE_MARKER_COMMAND,
 	].join(' && ');
 }
@@ -629,16 +688,19 @@ async function installDependencies(
 	workspace: SandboxWorkspace,
 	root: string,
 	logger: Logger,
-	options: { writeMarker: boolean },
+	options: { writeMarker: boolean; cleanPreviousInstall?: boolean },
 ): Promise<void> {
 	await setupStep('install-dependencies', async () => {
 		// One deadline covers both attempts. The signal stops us waiting; it does not kill
 		// the remote command, which the sandbox collects at its own timeout.
 		const deadline = Date.now() + INSTALL_STEP_BUDGET_MS;
+		const cleanPrefix = options.cleanPreviousInstall
+			? 'rm -rf node_modules package-lock.json && '
+			: '';
 		const install = async (flags: string) =>
 			await runInSandbox(
 				workspace,
-				`npm install ${flags}${options.writeMarker ? ` && ${WRITE_MARKER_COMMAND}` : ''}`,
+				`${cleanPrefix}npm install ${flags}${options.writeMarker ? ` && ${WRITE_MARKER_COMMAND}` : ''}`,
 				{ cwd: root, abortSignal: AbortSignal.timeout(Math.max(1, deadline - Date.now())) },
 			);
 
@@ -719,13 +781,21 @@ export async function setupSandboxWorkspace(
 
 			// ── Collect all files ──────────────────────────────────────────────────
 
+			const linkSdk = isLinkWorkspaceSdkEnabled();
+			const sdkBundle = linkSdk ? null : await loadWorkspaceSdkBundle(context.logger);
 			const files = new Map<string, string>();
 
-			files.set('package.json', PACKAGE_JSON);
+			files.set(
+				'package.json',
+				sdkBundle ? buildSnapshotPackageJson(sdkBundle.packages) : PACKAGE_JSON,
+			);
 			files.set('tsconfig.json', TSCONFIG_JSON);
 			files.set('build.mjs', BUILD_MJS);
 			files.set(WORKFLOW_DIAGNOSTICS_FILENAME, await loadWorkflowDiagnosticsWorker());
 			const configFileNames = [...files.keys()];
+			if (sdkBundle) {
+				files.set(WORKSPACE_SDK_BUNDLE_MANIFEST_PATH, sdkBundle.manifestJson);
+			}
 			const workspaceFilesHash = computeWorkspaceContentHash(files);
 
 			// Node types catalog
@@ -737,7 +807,6 @@ export async function setupSandboxWorkspace(
 			const catalogContent = catalogLines.join('\n');
 			files.set('node-types/index.txt', catalogContent);
 
-			const linkSdk = isLinkWorkspaceSdkEnabled();
 			if (
 				!linkSdk &&
 				sandbox?.provider === 'n8n-sandbox' &&
@@ -783,18 +852,57 @@ export async function setupSandboxWorkspace(
 				return true;
 			}
 
+			const bakedWorkspaceState =
+				!linkSdk && sandbox?.provider === 'daytona'
+					? await checkBakedWorkspace(workspace, root, workspaceFilesHash, context.logger)
+					: 'absent';
+
+			if (bakedWorkspaceState === 'match' && sandbox) {
+				await setupStep('write-workspace-files', async () => {
+					if (workspace.filesystem) {
+						await writeWorkspaceFileBatch(
+							workspace,
+							workspace.filesystem,
+							root,
+							new Map([['node-types/index.txt', catalogContent]]),
+						);
+					} else {
+						await writeFileViaSandbox(
+							workspace,
+							joinWorkspacePath(root, 'node-types/index.txt'),
+							catalogContent,
+						);
+					}
+				});
+				await materializeKnowledgeBaseStep(workspace, root, context, options.verifiedBundles);
+				await setupStep('write-initialization-marker', async () => {
+					const result = await runInSandbox(workspace, WRITE_MARKER_COMMAND, { cwd: root });
+					if (result.exitCode !== 0) {
+						throw new Error(`Failed to write the initialization marker: ${result.stderr}`);
+					}
+				});
+				context.logger.info('Reused prebaked Daytona workspace; skipped npm install', {
+					workspaceFilesHash,
+				});
+				initializedFreshSandboxes.add(sandbox);
+				return true;
+			}
+
 			// ── Write workspace files ──────────────────────────────────────────────
 
-			await setupStep(
-				'write-workspace-files',
-				async () => await writeWorkspaceFiles(workspace, root, files),
-			);
+			await setupStep('write-workspace-files', async () => {
+				await writeWorkspaceFiles(workspace, root, files);
+				if (sdkBundle) {
+					await uploadWorkspaceSdkTarballs(workspace, root, sdkBundle);
+				}
+			});
 			await materializeKnowledgeBaseStep(workspace, root, context, options.verifiedBundles);
 
 			// npm install (must run after package.json is in place). The marker must come
 			// after the SDK link when that runs; otherwise it rides on the install command.
 			await installDependencies(workspace, root, context.logger, {
 				writeMarker: !linkSdk,
+				cleanPreviousInstall: bakedWorkspaceState === 'mismatch',
 			});
 
 			if (linkSdk) {

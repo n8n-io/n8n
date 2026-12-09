@@ -78,6 +78,7 @@ describe('ProjectService', () => {
 		let policyService: ExecutionLimitPolicyService;
 		let assignmentService: ExecutionLimitAssignmentService;
 		let owner: User;
+		const actor = () => ({ userId: owner.id, publicApi: false }) as const;
 
 		const assignmentsOf = async (projectId: string) =>
 			(
@@ -102,7 +103,7 @@ describe('ProjectService', () => {
 			await assignmentService.setProjectSpecificLimits(
 				project.id,
 				{ periodUnit: 'week', maxExecutions: 10 },
-				owner.id,
+				actor(),
 			);
 			const [ownPolicyId] = await assignmentsOf(project.id);
 
@@ -123,9 +124,9 @@ describe('ProjectService', () => {
 				project = await createTeamProject('Limited', owner);
 				({ id: policyId } = await policyService.createPolicy(
 					{ name: 'Limited', periodUnit: 'month', maxExecutions: 10 },
-					owner.id,
+					actor(),
 				));
-				await assignmentService.assignPolicyToProjects(policyId, [project.id], owner.id);
+				await assignmentService.assignPolicyToProjects(policyId, [project.id], actor());
 				changes.length = 0;
 			});
 
@@ -161,7 +162,7 @@ describe('ProjectService', () => {
 				(
 					await policyService.createPolicy(
 						{ name, periodUnit: 'month', maxExecutions: 10 },
-						owner.id,
+						actor(),
 					)
 				).id;
 			const createProject = async (name: string) =>
@@ -169,7 +170,7 @@ describe('ProjectService', () => {
 
 			it('gives the new project the newProjects policy', async () => {
 				const policyId = await createPolicy('New projects');
-				await assignmentService.assignPolicyToScope(policyId, 'newProjects', owner.id);
+				await assignmentService.assignPolicyToScope(policyId, 'newProjects', actor());
 
 				const project = await createProject('New');
 
@@ -187,7 +188,7 @@ describe('ProjectService', () => {
 
 			it('assigns no policy when the instance is not licensed', async () => {
 				const policyId = await createPolicy('New projects');
-				await assignmentService.assignPolicyToScope(policyId, 'newProjects', owner.id);
+				await assignmentService.assignPolicyToScope(policyId, 'newProjects', actor());
 				const licensedSpy = vi
 					.spyOn(Container.get(LicenseState), 'isExecutionLimitsLicensed')
 					.mockReturnValue(false);
@@ -203,12 +204,12 @@ describe('ProjectService', () => {
 
 			it('keeps the policy of the project when newProjects changes later', async () => {
 				const [first, second] = [await createPolicy('First'), await createPolicy('Second')];
-				await assignmentService.assignPolicyToScope(first, 'newProjects', owner.id);
+				await assignmentService.assignPolicyToScope(first, 'newProjects', actor());
 				const project = await createProject('New');
 
-				await assignmentService.assignPolicyToScope(second, 'newProjects', owner.id);
+				await assignmentService.assignPolicyToScope(second, 'newProjects', actor());
 				expect(await assignmentsOf(project.id)).toEqual([first]);
-				await assignmentService.unassignPolicyFromScope('newProjects', owner.id);
+				await assignmentService.unassignPolicyFromScope('newProjects', actor());
 				expect(await assignmentsOf(project.id)).toEqual([first]);
 			});
 		});

@@ -9,6 +9,7 @@
  */
 
 import { $, echo, fs, chalk, YAML } from 'zx';
+import { createRequire } from 'node:module';
 import path from 'path';
 import os from 'os';
 
@@ -239,6 +240,25 @@ try {
 	await verifyNoPnpmIntermediateLinks(config.compiledAppDir);
 	await removePnpmDeployFiles(config.compiledAppDir);
 
+	// Pack from the checkout before the deployment strips TypeScript declarations.
+	const instanceAiRequire = createRequire(
+		path.join(config.rootDir, 'packages/@n8n/instance-ai/package.json'),
+	);
+	const { packSnapshotWorkspacePackages } = instanceAiRequire(
+		'./dist/workspace/pack-workspace-sdk',
+	);
+	const { buildWorkspaceSdkBundleFiles, WORKSPACE_SDK_BUNDLE_DIR } = instanceAiRequire(
+		'./dist/workspace/workspace-sdk-bundle',
+	);
+	const sdkPackages = await packSnapshotWorkspacePackages(console);
+	const deployedInstanceAiDir = await fs.realpath(
+		path.join(config.compiledAppDir, 'node_modules/@n8n/instance-ai'),
+	);
+	await fs.ensureDir(path.join(deployedInstanceAiDir, WORKSPACE_SDK_BUNDLE_DIR));
+	for (const [filename, content] of buildWorkspaceSdkBundleFiles(sdkPackages)) {
+		await fs.writeFile(path.join(deployedInstanceAiDir, filename), content);
+	}
+
 	// The napi-rs wrappers list their native bindings as optional dependencies, so
 	// `--no-optional` drops them. They cannot be regular dependencies of a published
 	// package: npm rejects every binding that does not match the host. Add the musl
@@ -277,10 +297,12 @@ try {
 			const expected = lockfilePackages[`${binding}@${version}`]?.resolution?.integrity;
 			if (!expected) throw new Error(`pnpm-lock.yaml has no integrity for ${binding}@${version}`);
 
-			const [{ filename, integrity }] = JSON.parse(
-				(await $`npm pack ${binding}@${version} --pack-destination ${bindingTarballDir} --json`)
-					.stdout,
-			);
+			const packOutput = JSON.parse((await $`npm pack ${binding}@${version} --pack-destination ${bindingTarballDir} --json`).stdout);
+
+			const [{ filename, integrity }] = Array.isArray(packOutput)
+				? packOutput
+				: Object.values(packOutput);
+
 			if (integrity !== expected) {
 				throw new Error(`${binding}@${version} does not match the pnpm-lock.yaml integrity`);
 			}
@@ -468,6 +490,8 @@ try {
 	const runtimeAssetGlobs = [
 		'*/@n8n/instance-ai/skills/*',
 		'*/@n8n/instance-ai/knowledge-base/*',
+		'*/@n8n/instance-ai/.n8n-packages/manifest.json',
+		'*/@n8n/instance-ai/.n8n-packages/*.tgz',
 		'*/dist/node-definitions/*',
 		// source-map-support reads these for our own stack traces.
 		`${workspacePackageGlob}/dist/*.js.map`,

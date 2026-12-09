@@ -195,7 +195,7 @@ describe('Internal API /rest/execution-limits/instance/usage', () => {
 	test('reads the usage against the instance limit', async () => {
 		await Container.get(ExecutionLimitsService).updateSettings(
 			{ instanceMaxExecutions: 100 },
-			owner.id,
+			{ userId: owner.id, publicApi: false },
 		);
 		await countToday(45, 5);
 
@@ -210,7 +210,10 @@ describe('Internal API /rest/execution-limits/instance/usage', () => {
 	});
 
 	test('uses the period unit of the instance settings', async () => {
-		await Container.get(ExecutionLimitsService).updateSettings({ periodUnit: 'day' }, owner.id);
+		await Container.get(ExecutionLimitsService).updateSettings(
+			{ periodUnit: 'day' },
+			{ userId: owner.id, publicApi: false },
+		);
 		const today = new Date().toISOString().slice(0, 10);
 
 		const response = await testServer.authAgentFor(owner).get(USAGE_PATH);

@@ -24,8 +24,8 @@ export type PromotionSelectSetting = PromotionProjectAccessSetting | 'requireApp
 export const PROJECT_ACCESS_SETTINGS_ON_ENVIRONMENTS_PAGE: readonly PromotionProjectAccessSetting[] =
 	['whoCanPromote', 'whoCanApply'];
 
-/** The promotion review settings that Settings > Policies shows. */
-export const PROMOTION_REVIEW_SETTINGS_ON_POLICIES_PAGE: readonly PromotionSelectSetting[] = [
+/** The promotion review settings that the Environments settings page shows. */
+export const PROMOTION_REVIEW_SETTINGS_ON_ENVIRONMENTS_PAGE: readonly PromotionSelectSetting[] = [
 	'requireApproval',
 	'whoCanApprove',
 ];

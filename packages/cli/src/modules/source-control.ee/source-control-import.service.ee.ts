@@ -1,4 +1,8 @@
-import type { SourceControlledFile, WorkflowPublishBlockedDetails } from '@n8n/api-types';
+import {
+	isValidSourceWorkflowId,
+	type SourceControlledFile,
+	type WorkflowPublishBlockedDetails,
+} from '@n8n/api-types';
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import type {
 	FindOptionsWhere,
@@ -965,6 +969,10 @@ export class SourceControlImportService {
 			return;
 		}
 		const existingWorkflow = existingWorkflows.find((e) => e.id === id);
+
+		if (!existingWorkflow && !isValidSourceWorkflowId(id)) {
+			throw new UserError(`Workflow file ${candidate.file} has an invalid workflow id "${id}"`);
+		}
 
 		// Apply the same deprecated-node enforcement as the REST/public API
 		// endpoints. A re-sync that leaves the deprecated nodes untouched is
