@@ -99,6 +99,7 @@ export abstract class AbstractServer {
 		this.sslCert = this.globalConfig.ssl_cert;
 
 		const { endpoints } = this.globalConfig;
+		this.app.locals.maxFormDataSize = endpoints.formDataFileSizeMax;
 		this.restEndpoint = endpoints.rest;
 
 		this.endpointForm = endpoints.form;
