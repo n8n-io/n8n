@@ -100,9 +100,14 @@ export const STEP_STATUSES = [
 export type StepStatus = (typeof STEP_STATUSES)[number];
 
 /**
- * A settled step has reached a terminal state: its status and outputs are
- * immutable, and it will never produce more data. Planning decisions are made
- * over settled predecessors only, so they hold no matter when they're computed.
+ * A settled step has stopped running, and its worker is done with it. Planning
+ * decisions are made over settled predecessors only, so they hold no matter
+ * when they're computed.
+ *
+ * `failed` is the one exception to immutability. The orchestrator handles the
+ * step's settled event and decides the failure's consequence: it moves the step
+ * to `waiting` for a retry, completes it to continue past the failure, or ends
+ * the execution.
  */
 export const SETTLED_STEP_STATUSES = ['completed', 'failed', 'skipped', 'cancelled'] as const;
 
@@ -111,6 +116,13 @@ export type SettledStepStatus = (typeof SETTLED_STEP_STATUSES)[number];
 export function isSettledStatus(status: StepStatus): status is SettledStepStatus {
 	return (SETTLED_STEP_STATUSES as readonly StepStatus[]).includes(status);
 }
+
+/**
+ * The statuses that count towards the end of an execution: each step that the
+ * graph expects ends in one of them. A `failed` step does not count, so an
+ * execution with an unhandled failure cannot complete.
+ */
+export const FINISHED_STEP_STATUSES = ['completed', 'skipped'] as const;
 
 /**
  * The settled statuses that have a `step:settled` message on the orchestration

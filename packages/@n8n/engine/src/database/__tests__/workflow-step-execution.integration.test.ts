@@ -272,98 +272,91 @@ describe('workflow_step_execution table (integration)', () => {
 		expect((await store.loadStep(id)).status).toBe('running');
 	});
 
-	it('TypeOrmStepStore.claimStep refuses once any step in the execution failed', async () => {
+	it('TypeOrmStepStore.claimStep refuses once the execution ended, and ignores failed steps', async () => {
 		const executionId = await createExecution();
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
-		// b is planned first, then a's failure lands before b's step:ready is claimed
 		const { id } = await createStep(store, executionId, {
 			nodeId: 'b',
 			iteration: 0,
 			status: 'queued',
 		});
+		// A failed step does not end the execution. Its settled event does.
 		await seedStep({ executionId, nodeId: 'a', iteration: 0, status: 'failed' });
-
-		expect(await store.claimStep(id)).toBeNull();
-		expect((await store.loadStep(id)).status).toBe('queued');
-
-		// a failure in one execution doesn't block claims in another
-		const otherExecutionId = await createExecution();
-		const other = await createStep(store, otherExecutionId, {
-			nodeId: 'a',
+		const { id: otherId } = await createStep(store, executionId, {
+			nodeId: 'c',
 			iteration: 0,
 			status: 'queued',
 		});
-		expect(await store.claimStep(other.id)).not.toBeNull();
+		expect(await store.claimStep(otherId)).not.toBeNull();
+
+		await dataSource.getRepository(WorkflowExecution).update(executionId, { status: 'failed' });
+
+		expect(await store.claimStep(id)).toBeNull();
+		expect((await store.loadStep(id)).status).toBe('queued');
 	});
 
-	it('TypeOrmStepStore.createSteps creates nothing once any step in the execution failed', async () => {
+	it('TypeOrmStepStore.createSteps creates nothing once the execution ended, and ignores failed steps', async () => {
 		const executionId = await createExecution();
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
 		await seedStep({ executionId, nodeId: 'a', iteration: 0, status: 'failed' });
 
-		// rows planned after the cancellation sweep would be stuck queued forever
-		const created = await store.createSteps(executionId, [
-			{ nodeId: 'b', iteration: 0, status: 'queued' },
-		]);
+		expect(
+			await store.createSteps(executionId, [{ nodeId: 'b', iteration: 0, status: 'queued' }]),
+		).toHaveLength(1);
 
-		expect(created).toEqual([]);
+		await dataSource.getRepository(WorkflowExecution).update(executionId, { status: 'failed' });
+
+		// rows planned after the cancellation sweep would be stuck queued forever
+		expect(
+			await store.createSteps(executionId, [{ nodeId: 'c', iteration: 0, status: 'queued' }]),
+		).toEqual([]);
 		const stepRepo = dataSource.getRepository(WorkflowStepExecution);
-		expect(await stepRepo.count({ where: { executionId } })).toBe(1);
+		expect(await stepRepo.count({ where: { executionId } })).toBe(2);
 	});
 
-	it('TypeOrmStepStore.createSteps waits out a concurrently committing failure and creates nothing', async () => {
+	/** Starts an uncommitted write that ends the execution, as `finishExecution` does. */
+	async function startEndingExecution(executionId: string) {
+		const end = dataSource.createQueryRunner();
+		await end.connect();
+		await end.startTransaction();
+		await end.query("UPDATE workflow_execution SET status = 'failed' WHERE id = $1", [executionId]);
+		return {
+			async commit() {
+				await end.commitTransaction();
+				await end.release();
+			},
+		};
+	}
+
+	it('TypeOrmStepStore.createSteps waits out a concurrently committing end and creates nothing', async () => {
 		const executionId = await createExecution();
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
-		const failing = await seedStep({ executionId, nodeId: 'a', iteration: 0, status: 'running' });
+		const end = await startEndingExecution(executionId);
 
-		const failure = dataSource.createQueryRunner();
-		await failure.connect();
-		await failure.startTransaction();
-		await failure.query('SELECT id FROM workflow_execution WHERE id = $1 FOR NO KEY UPDATE', [
-			executionId,
-		]);
-		await failure.query("UPDATE workflow_step_execution SET status = 'failed' WHERE id = $1", [
-			failing.id,
-		]);
-
-		// the insert must park on the execution lock until the failure commits
+		// the insert must park on the execution lock until the end commits
 		const create = store.createSteps(executionId, [
 			{ nodeId: 'b', iteration: 0, status: 'queued' },
 		]);
 		await new Promise((resolve) => setTimeout(resolve, 150));
-		await failure.commitTransaction();
-		await failure.release();
+		await end.commit();
 
 		expect(await create).toEqual([]);
 	});
 
-	it('TypeOrmStepStore.claimStep waits out a concurrently committing failure and refuses', async () => {
+	it('TypeOrmStepStore.claimStep waits out a concurrently committing end and refuses', async () => {
 		const executionId = await createExecution();
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
-		const failing = await seedStep({ executionId, nodeId: 'a', iteration: 0, status: 'running' });
 		const { id } = await createStep(store, executionId, {
 			nodeId: 'b',
 			iteration: 0,
 			status: 'queued',
 		});
+		const end = await startEndingExecution(executionId);
 
-		// A failStep mid-transaction, with the lock held and the failed row
-		// uncommitted. Without the lock, the claim would see no failure and succeed.
-		const failure = dataSource.createQueryRunner();
-		await failure.connect();
-		await failure.startTransaction();
-		await failure.query('SELECT id FROM workflow_execution WHERE id = $1 FOR NO KEY UPDATE', [
-			executionId,
-		]);
-		await failure.query("UPDATE workflow_step_execution SET status = 'failed' WHERE id = $1", [
-			failing.id,
-		]);
-
-		// the claim must park on the execution lock until the failure commits
+		// the claim must park on the execution lock until the end commits
 		const claim = store.claimStep(id);
 		await new Promise((resolve) => setTimeout(resolve, 150));
-		await failure.commitTransaction();
-		await failure.release();
+		await end.commit();
 
 		expect(await claim).toBeNull();
 		expect((await store.loadStep(id)).status).toBe('queued');
@@ -536,14 +529,14 @@ describe('workflow_step_execution table (integration)', () => {
 		expect((await store.loadStep(id)).status).toBe('cancelled');
 	});
 
-	it('TypeOrmStepStore.countSettledSteps does not count a waiting step', async () => {
+	it('TypeOrmStepStore.countFinishedSteps does not count a waiting step', async () => {
 		const executionId = await createExecution();
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
 		const { id } = await seedStep({ executionId, nodeId: 'a', iteration: 0, status: 'running' });
 		await store.suspendStep(id, 1, { resumeBinding: 'execution' });
 
 		// expected but pending: the execution stays open until the wait resolves
-		expect(await store.countSettledSteps(executionId)).toBe(0);
+		expect(await store.countFinishedSteps(executionId)).toBe(0);
 	});
 
 	it('TypeOrmStepStore.resumeStep queues a waiting step and records what resumed it', async () => {
@@ -1153,7 +1146,7 @@ describe('workflow_step_execution table (integration)', () => {
 		expect(await store.loadStepsByKeys('00000000-0000-7000-8000-000000000000', [])).toEqual({});
 	});
 
-	it('TypeOrmStepStore.countSettledSteps counts terminal rows only, per execution', async () => {
+	it('TypeOrmStepStore.countFinishedSteps counts completed and skipped rows only, per execution', async () => {
 		const executionId = await createExecution();
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
 		await store.createSteps(executionId, [
@@ -1179,8 +1172,8 @@ describe('workflow_step_execution table (integration)', () => {
 			outputs: [{}],
 		});
 
-		// trigger, a, b, e — not c (queued) or d (running)
-		expect(await store.countSettledSteps(executionId)).toBe(4);
+		// trigger and a — not b (cancelled), c (queued), d (running) or e (failed)
+		expect(await store.countFinishedSteps(executionId)).toBe(2);
 	});
 
 	it('rejects an invalid status (check constraint)', async () => {

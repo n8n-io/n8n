@@ -104,8 +104,7 @@ export class RunningStepRepair implements Repair<Kind> {
 	): NoRetryReason | undefined {
 		if (node.idempotent !== true) return 'not-idempotent';
 		if (step.attempt >= this.maxAttempts) return 'no-attempt-left';
-		// No worker runs a step of an ended execution, and `claimStep` refuses
-		// every step of an execution that has a failed step.
+		// No worker runs a step of an ended execution: `claimStep` refuses it.
 		if (!isLiveExecutionStatus(execution.status)) return 'execution-ended';
 		return undefined;
 	}

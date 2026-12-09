@@ -131,8 +131,8 @@ export interface StepStore {
 	 * the same node is a new row, not a duplicate. We return the actually created rows
 	 * so the caller knows which step creations it needs to publish.
 	 *
-	 * Creates nothing once any step in the execution has failed (serialized with
-	 * `failStep`), so a planning insert cannot land after the failure's
+	 * Creates nothing once the execution has ended (serialized with the write
+	 * that ends it), so a planning insert cannot land after the end's
 	 * cancellation sweep and strand rows `queued` forever.
 	 */
 	createSteps(
@@ -148,9 +148,9 @@ export interface StepStore {
 	 * so it returns the claimed step for at most one caller — `null` means the
 	 * claim was lost and duplicate/redelivered events are handled idempotently.
 	 *
-	 * The claim also refuses once any step in the execution has failed
-	 * (serialized with `failStep`), so fail-fast holds even for a `step:ready`
-	 * published before the failure landed.
+	 * The claim also refuses once the execution has ended (serialized with the
+	 * write that ends it), so fail-fast holds even for a `step:ready` published
+	 * before the end.
 	 *
 	 * Transitions are exposed one named method at a time rather than as a generic
 	 * `(from, to)` pair, so the interface can't express a transition the
@@ -375,17 +375,14 @@ export interface StepStore {
 	loadWaitingSteps(executionId: string): Promise<StepRecord[]>;
 
 	/**
-	 * How many of the execution's steps have settled (completed, failed,
-	 * skipped, or cancelled). Rows are unique per `(node, iteration)`, only exist
-	 * for reachable nodes, and never unsettle, so comparing this against the
-	 * number of rows the execution owes answers "has everything settled?" exactly.
-	 * A loop makes that number more than the node count, so the comparison runs
-	 * against `expectedSettledRows` rather than against the graph.
+	 * How many of the execution's steps are completed or skipped. Rows are
+	 * unique per `(node, iteration)`, only exist for reachable nodes, and never
+	 * leave these statuses, so comparing this against the number of rows the
+	 * execution owes answers "has everything finished?" exactly. A loop makes
+	 * that number more than the node count, so the comparison runs against
+	 * `countExpectedSettledSteps` rather than against the graph.
 	 */
-	countSettledSteps(executionId: string): Promise<number>;
-
-	/** Whether any of the execution's steps failed. */
-	hasFailedSteps(executionId: string): Promise<boolean>;
+	countFinishedSteps(executionId: string): Promise<number>;
 
 	/**
 	 * The execution's failed steps by settle time, the first to settle first.

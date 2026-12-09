@@ -13,7 +13,7 @@ import { KEEP_UPDATED_AT } from './keep-updated-at';
 import { UnexpectedError } from '../common';
 import {
 	ANNOUNCED_STEP_STATUSES,
-	SETTLED_STEP_STATUSES,
+	FINISHED_STEP_STATUSES,
 	isAnnouncedStatus,
 	isLiveExecutionStatus,
 	stepKeyId,
@@ -122,20 +122,16 @@ export class TypeOrmStepStore implements StepStore {
 
 		for (const record of records) assertCreatableRecord(record);
 
-		// The execution-row lock serializes this insert with `failStep`, so rows
-		// land before the failure (its sweep cancels them) or not at all.
-		// Otherwise rows inserted after the sweep would stay `queued` forever.
+		// The execution-row lock orders this insert with the write that ends the
+		// execution. Rows land before the end, and its sweep cancels them, or
+		// not at all. Otherwise rows inserted after the sweep would stay `queued`
+		// forever.
 		return await this.repo.manager.transaction(async (manager) => {
-			await manager.query('SELECT id FROM workflow_execution WHERE id = $1 FOR SHARE', [
-				executionId,
-			]);
-			const [failed] = await manager.query<Array<{ id: string }>>(
-				`SELECT id FROM workflow_step_execution
-				 WHERE execution_id = $1 AND status = 'failed'
-				 LIMIT 1`,
+			const [execution] = await manager.query<Array<{ status: ExecutionStatus }>>(
+				'SELECT status FROM workflow_execution WHERE id = $1 FOR SHARE',
 				[executionId],
 			);
-			if (failed) return [];
+			if (!execution || !isLiveExecutionStatus(execution.status)) return [];
 
 			// Ids are assigned here because the entity's insert hook only runs on class
 			// instances, and these are plain values. `stale_after` is computed after
@@ -186,30 +182,23 @@ export class TypeOrmStepStore implements StepStore {
 		// out of `queued` and carries both. A deadline resume reads its captured
 		// outputs straight off the claim, so dispatching one costs no extra read.
 		//
-		// The execution-row lock serializes the claim with `failStep`, so no
-		// step starts running once its execution has a failed step. Claims
-		// don't block each other (shared lock).
+		// The execution-row lock orders the claim with the write that ends the
+		// execution, so no step starts running once its execution has ended.
+		// Claims don't block each other (shared lock).
 		return await this.repo.manager.transaction(async (manager) => {
-			const [execution] = await manager.query<Array<{ id: string }>>(
-				`SELECT id FROM workflow_execution
+			const [execution] = await manager.query<Array<{ status: ExecutionStatus }>>(
+				`SELECT status FROM workflow_execution
 				 WHERE id = (SELECT execution_id FROM workflow_step_execution WHERE id = $1)
 				 FOR SHARE`,
 				[id],
 			);
-			if (!execution) return null;
+			if (!execution || !isLiveExecutionStatus(execution.status)) return null;
 
 			const result = await manager
 				.createQueryBuilder()
 				.update(WorkflowStepExecution)
 				.set({ status: 'running', staleAfter: this.staleAfterFor('running') })
 				.where({ id, status: 'queued' })
-				.andWhere(
-					`NOT EXISTS (
-						SELECT 1 FROM workflow_step_execution sibling
-						WHERE sibling.execution_id = :executionId AND sibling.status = 'failed'
-					)`,
-					{ executionId: execution.id },
-				)
 				.returning([
 					'id',
 					'executionId',
@@ -472,23 +461,13 @@ export class TypeOrmStepStore implements StepStore {
 		error: StepError,
 		observed: { staleAfter?: Date; attempt?: number } = {},
 	): Promise<boolean> {
-		// Locking the execution row makes concurrent claims and planning inserts
-		// wait for this failure to commit (see `claimStep` and `createSteps`).
-		// NO KEY UPDATE, not UPDATE, so plain FK checks don't queue behind it.
-		return await this.repo.manager.transaction(async (manager) => {
-			await manager.query(
-				`SELECT id FROM workflow_execution
-				 WHERE id = (SELECT execution_id FROM workflow_step_execution WHERE id = $1)
-				 FOR NO KEY UPDATE`,
-				[id],
-			);
-			const result = await manager.update(
-				WorkflowStepExecution,
-				{ id, status: from, ...observed },
-				{ error, status: 'failed', staleAfter: this.staleAfterFor('failed') },
-			);
-			return result.affected === 1;
-		});
+		// A failed step does not end its execution by itself. The orchestrator
+		// decides that when it handles the step's settled event.
+		const result = await this.repo.update(
+			{ id, status: from, ...observed },
+			{ error, status: 'failed', staleAfter: this.staleAfterFor('failed') },
+		);
+		return result.affected === 1;
 	}
 
 	/**
@@ -597,14 +576,10 @@ export class TypeOrmStepStore implements StepStore {
 		return await this.repo.find({ where: { executionId, status: 'waiting' } });
 	}
 
-	async countSettledSteps(executionId: string): Promise<number> {
+	async countFinishedSteps(executionId: string): Promise<number> {
 		return await this.repo.count({
-			where: { executionId, status: In([...SETTLED_STEP_STATUSES]) },
+			where: { executionId, status: In([...FINISHED_STEP_STATUSES]) },
 		});
-	}
-
-	async hasFailedSteps(executionId: string): Promise<boolean> {
-		return await this.repo.exists({ where: { executionId, status: 'failed' } });
 	}
 
 	async loadFailedSteps(executionId: string): Promise<StepRecord[]> {
