@@ -1,10 +1,10 @@
 import type { Logger } from '@n8n/backend-common';
-import { UserError } from '@n8n/errors';
+import { OperationalError, UserError } from '@n8n/errors';
 import type { BrowserToolkit } from '@n8n/mcp-browser';
 import { mock } from 'vitest-mock-extended';
 
 import type { AiGatewayCloudBrowserSessionProvider } from '../ai-gateway-cloud-browser-session-provider';
-import { CloudBrowserSessionManager } from '../cloud-browser-session-manager';
+import { CloudBrowserSessionManager, safeErrorDetails } from '../cloud-browser-session-manager';
 import type { CloudBrowserSessionScope } from '../cloud-browser-session-provider';
 import { EventService } from '@n8n/backend-services';
 
@@ -155,9 +155,12 @@ describe('CloudBrowserSessionManager', () => {
 		expect(provider.createSession).toHaveBeenCalledWith(scope, { proxyCountry: 'DE' });
 		expect(createBrowserTools).toHaveBeenCalledWith(
 			{ mode: 'remote' },
-			expect.objectContaining({
+			{
 				cdpEndpoint: 'wss://connect.test/sess-1?signingKey=secret',
-			}),
+				maxPageEventEntries: 1000,
+				releaseConsoleHandles: true,
+				trackVisitedOrigins: true,
+			},
 		);
 		expect(connection.connect).toHaveBeenCalledTimes(1);
 		expect(await toolkitOf('thread-1')).toBe(toolkit);
@@ -211,6 +214,11 @@ describe('CloudBrowserSessionManager', () => {
 
 		expect(provider.releaseSession).toHaveBeenCalledWith(scope, 'sess-1');
 		expect(await toolkitOf('thread-1')).toBeUndefined();
+		expect(logger.warn).toHaveBeenCalledWith('Failed to disconnect from a cloud browser session', {
+			threadId: 'thread-1',
+			sessionId: 'sess-1',
+			errorName: 'Error',
+		});
 	});
 
 	it('releases the session of a thread when its run ends', async () => {
@@ -247,6 +255,11 @@ describe('CloudBrowserSessionManager', () => {
 		expect(connection.disconnect).toHaveBeenCalledTimes(1);
 		expect(provider.releaseSession).toHaveBeenCalledWith(scope, 'sess-1');
 		expect(await toolkitOf('thread-1')).toBeUndefined();
+		expect(logger.warn).toHaveBeenCalledWith('Failed to release cloud browser session', {
+			threadId: 'thread-1',
+			sessionId: 'sess-1',
+			errorName: 'Error',
+		});
 	});
 
 	it('releases the session and keeps the connect URL out of the log when the tools cannot connect', async () => {
@@ -260,6 +273,11 @@ describe('CloudBrowserSessionManager', () => {
 
 		expect(provider.releaseSession).toHaveBeenCalledWith(scope, 'sess-1');
 		expect(await toolkitOf('thread-1')).toBeUndefined();
+		expect(logger.warn).toHaveBeenCalledWith('Failed to connect to a cloud browser session', {
+			threadId: 'thread-1',
+			sessionId: 'sess-1',
+			errorName: 'Error',
+		});
 		expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('signingKey');
 	});
 
@@ -302,6 +320,17 @@ describe('CloudBrowserSessionManager', () => {
 		expect(connection.disconnect).toHaveBeenCalledTimes(1);
 		expect(provider.releaseSession).toHaveBeenCalledWith(scope, 'sess-1');
 		expect(await toolkitOf('thread-1')).toBeUndefined();
+		expect(manager.closedReason('thread-1')).toBe('idleTimeout');
+	});
+
+	it('releases a session that no tool used after its start', async () => {
+		const { toolkit, connection } = fakeToolkit();
+		createBrowserTools.mockReturnValue(toolkit);
+		await manager.start(scope);
+
+		await vi.advanceTimersByTimeAsync(IDLE_MS);
+
+		expect(connection.disconnect).toHaveBeenCalledTimes(1);
 		expect(manager.closedReason('thread-1')).toBe('idleTimeout');
 	});
 
@@ -406,5 +435,43 @@ describe('CloudBrowserSessionManager', () => {
 		expect(connection.disconnect).toHaveBeenCalledTimes(1);
 		expect(provider.releaseSession).toHaveBeenCalledWith(scope, 'sess-1');
 		expect(await toolkitOf('thread-1')).toBeUndefined();
+	});
+});
+
+describe('safeErrorDetails', () => {
+	it('gives only the class of an error that is not a gateway error', () => {
+		expect(safeErrorDetails(new Error('wss://connect.test/sess-1?signingKey=secret'))).toEqual({
+			errorName: 'Error',
+		});
+	});
+
+	it('gives the status code and the error of the gateway, and no other detail', () => {
+		const error = new OperationalError('wss://connect.test/sess-1?signingKey=secret', {
+			extra: {
+				statusCode: 402,
+				gatewayErrorType: 'insufficient_credits',
+				gatewayErrorMessage: 'Not enough credits',
+				connectUrl: 'wss://connect.test/sess-1?signingKey=secret',
+			},
+		});
+
+		expect(safeErrorDetails(error)).toEqual({
+			errorName: 'OperationalError',
+			statusCode: 402,
+			gatewayErrorType: 'insufficient_credits',
+			gatewayErrorMessage: 'Not enough credits',
+		});
+	});
+
+	it('leaves out gateway details of the wrong type', () => {
+		const error = new OperationalError('failed', {
+			extra: {
+				statusCode: '402',
+				gatewayErrorType: { url: 'wss://connect.test' },
+				gatewayErrorMessage: 500,
+			},
+		});
+
+		expect(safeErrorDetails(error)).toEqual({ errorName: 'OperationalError' });
 	});
 });

@@ -107,6 +107,26 @@ describe('createCloudBrowserTools', () => {
 		expect(await callTool('browser_back', {})).toEqual(modelText('No previous page.\nStay here.'));
 	});
 
+	it('gives only the text parts of a result to the model', async () => {
+		openSessionWith('browser_back', {
+			content: [
+				{ type: 'image', data: 'aW1hZ2U=', mimeType: 'image/png' },
+				{ type: 'text', text: 'Went back.' },
+			],
+		});
+
+		expect(await callTool('browser_back', {})).toEqual(modelText('Went back.'));
+	});
+
+	it('runs no browser tool for a run without a thread', async () => {
+		openSessionWith('browser_back', { content: [{ type: 'text', text: 'Went back.' }] });
+
+		expect(await callTool('browser_back', {}, { hostContext: runContext.hostContext })).toEqual(
+			modelText('The browser is not available in this run.'),
+		);
+		expect(sessions.use).not.toHaveBeenCalled();
+	});
+
 	it('tells the model to start a session when the thread has none', async () => {
 		expect(await callTool('browser_back', {})).toEqual(
 			modelText(
@@ -225,6 +245,86 @@ describe('createCloudBrowserTools', () => {
 					'{"browserLocation":{"regionCountry":"US","proxyCountry":"DE"},"url":"https://example.com/"}',
 				),
 			);
+		});
+
+		it('tells the model the region country of a session without a proxy', async () => {
+			sessions.start.mockImplementation(async () => {
+				openSessionWith('browser_navigate', {
+					content: [],
+					structuredContent: { url: 'https://example.com/' },
+				});
+				return { id: 'sess-1', regionId: 'us-east-1', regionCountry: 'US' };
+			});
+
+			expect(await callTool('browser_start_session', { url: 'https://example.com' })).toEqual(
+				modelText('{"browserLocation":{"regionCountry":"US"},"url":"https://example.com/"}'),
+			);
+		});
+
+		it('adds no location to a session whose countries are not known', async () => {
+			sessions.start.mockImplementation(async () => {
+				openSessionWith('browser_navigate', {
+					content: [],
+					structuredContent: { url: 'https://example.com/' },
+				});
+				return { id: 'sess-1', regionId: 'us-east-1' };
+			});
+
+			expect(await callTool('browser_start_session', { url: 'https://example.com' })).toEqual(
+				modelText('{"url":"https://example.com/"}'),
+			);
+		});
+
+		it('adds no location to a page that failed to load, also when the error has structured content', async () => {
+			sessions.start.mockImplementation(async () => {
+				openSessionWith('browser_navigate', {
+					content: [],
+					structuredContent: { error: 'Navigation failed' },
+					isError: true,
+				});
+				return { id: 'sess-1', regionId: 'us-east-1', regionCountry: 'US' };
+			});
+
+			expect(await callTool('browser_start_session', { url: 'https://example.com' })).toEqual(
+				modelText('{"error":"Navigation failed"}'),
+			);
+		});
+
+		it('opens a session for an http address', async () => {
+			await callTool('browser_start_session', { url: 'http://example.com' });
+
+			expect(sessions.start).toHaveBeenCalledTimes(1);
+		});
+
+		it('opens no session for a URL that does not parse', async () => {
+			const tool = tools.find((candidate) => candidate.name === 'browser_start_session');
+
+			const output = await tool?.handler?.({ url: 'not a url' }, runContext);
+
+			expect(sessions.start).not.toHaveBeenCalled();
+			expect(output).toEqual({
+				content: [
+					{
+						type: 'text',
+						text: 'This browser action only works on websites. Use a website address.',
+					},
+				],
+				isError: true,
+			});
+		});
+
+		it.each(['DEU', 'D', 'D1'])('refuses %s as a proxy country', (proxyCountry) => {
+			const schema = tools.find((candidate) => candidate.name === 'browser_start_session')
+				?.inputSchema as z.ZodType;
+
+			const parsed = schema.safeParse({
+				url: 'https://example.com',
+				proxyCountry,
+			});
+
+			expect(parsed.error?.issues.map((issue) => issue.message)).toEqual([
+				'proxyCountry must be a two-letter country code, for example "DE".',
+			]);
 		});
 
 		it('adds no location to a page that failed to load', async () => {

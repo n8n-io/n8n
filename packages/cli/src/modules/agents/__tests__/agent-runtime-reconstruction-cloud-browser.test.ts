@@ -251,6 +251,22 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 		expect(builtAgent.nativeToolDeferral).not.toHaveBeenCalledWith(eagerStartTool);
 	});
 
+	it('adds only the start tool to the eager tools of a run with the cloud browser', async () => {
+		const { service, availability } = setup({ available: false });
+		await reconstruct(service);
+		const [[withoutBrowser]] = builtAgent.nativeToolDeferral.mock.calls;
+		builtAgent.nativeToolDeferral.mockClear();
+		availability.isAvailable.mockResolvedValue(true);
+
+		await reconstruct(service);
+
+		const [[withBrowser]] = builtAgent.nativeToolDeferral.mock.calls;
+		expect(withBrowser.eagerToolNames).toEqual([
+			...withoutBrowser.eagerToolNames,
+			'browser_start_session',
+		]);
+	});
+
 	it('attaches no browser tool to an agent that a workflow node defines', async () => {
 		const { service, availability } = setup();
 
