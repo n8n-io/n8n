@@ -8,6 +8,7 @@ import type {
 	EngineErrorResponse,
 	ExecutionSnapshot,
 	ExecutionStatus,
+	ExecutionStatusSnapshot,
 	FindLatestExecutionRequest,
 	ResolveStepRequest,
 	ResolveStepResponse,
@@ -125,6 +126,32 @@ export class EngineDataPlaneClient implements EngineDataPlaneProvider {
 		if (response.statusCode >= 300) throw this.toError(response.statusCode, response.body);
 
 		return response.body as ExecutionSnapshot;
+	}
+
+	async getExecutionStatus(
+		id: ExecutionIdV2,
+		options?: { resultsFor?: readonly string[] },
+	): Promise<ExecutionStatusSnapshot | undefined> {
+		// One `resultsFor` for each node: a node id is an opaque string, so no
+		// separator inside one value is safe.
+		const query = new URLSearchParams(
+			(options?.resultsFor ?? []).map((nodeId) => ['resultsFor', nodeId]),
+		).toString();
+
+		const response = await this.http.request<ExecutionStatusSnapshot | EngineErrorResponse>({
+			url: `/api/workflow-executions/${encodeURIComponent(id)}/status${query ? `?${query}` : ''}`,
+			method: 'GET',
+			json: true,
+			returnFullResponse: true,
+			ignoreHttpStatusErrors: true,
+			disableFollowRedirect: true,
+		});
+
+		if (response.statusCode === 404) return undefined;
+
+		if (response.statusCode >= 300) throw this.toError(response.statusCode, response.body);
+
+		return response.body as ExecutionStatusSnapshot;
 	}
 
 	/** Lists executions stored in the engine's data plane, matching `request`. */

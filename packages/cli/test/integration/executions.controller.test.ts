@@ -9,7 +9,7 @@ import {
 import type { User } from '@n8n/db';
 import { WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
-import type { ExecutionSnapshot, StepDetail } from '@n8n/engine';
+import type { ExecutionSnapshot, ExecutionStatusSnapshot, StepDetail } from '@n8n/engine';
 import { parse, stringify } from 'flatted';
 import type { INode, IRun } from 'n8n-workflow';
 import { MANUAL_TRIGGER_NODE_TYPE } from 'n8n-workflow';
@@ -308,11 +308,13 @@ describe('GET /executions/:id', () => {
 		const V2_EXECUTION_ID = '01a038ae-c4a8-7799-8a3e-e3c2ca055cfa';
 		const startExecution = vi.fn();
 		const getExecution = vi.fn();
+		const getExecutionStatus = vi.fn();
 
 		beforeAll(() => {
 			Container.get(EngineDataPlaneProxyService).registerProvider({
 				startExecution,
 				getExecution,
+				getExecutionStatus,
 				searchExecutions: vi.fn().mockResolvedValue({ items: [], nextCursor: null, total: 0 }),
 				findLatestExecution: vi.fn(),
 				cancelExecution: vi.fn(),
@@ -324,6 +326,7 @@ describe('GET /executions/:id', () => {
 
 		beforeEach(() => {
 			getExecution.mockReset();
+			getExecutionStatus.mockReset();
 		});
 
 		/** The workflow as the data plane stored it when the run started. */
@@ -466,6 +469,117 @@ describe('GET /executions/:id', () => {
 			expect(getExecution).toHaveBeenCalledWith(V2_EXECUTION_ID, { includeSteps: true });
 			// The id was understood; there is just nothing behind it.
 			expect(v2.body).toEqual(v1.body);
+		});
+
+		describe('GET /executions/:id/status', () => {
+			const statusSnapshot = (workflowId: string): ExecutionStatusSnapshot => ({
+				id: V2_EXECUTION_ID,
+				workflowId,
+				status: 'running',
+				mode: 'manual',
+				hostMode: 'manual',
+				parent: null,
+				createdAt: '2026-08-25T10:00:00.000Z',
+				finishedAt: null,
+				steps: [
+					{
+						id: 'step-1',
+						nodeId: 'trigger-id',
+						iteration: 0,
+						status: 'completed',
+						createdAt: '2026-08-25T10:00:00.000Z',
+						updatedAt: '2026-08-25T10:00:00.250Z',
+					},
+					{
+						id: 'step-2',
+						nodeId: 'http-id',
+						iteration: 0,
+						status: 'running',
+						createdAt: '2026-08-25T10:00:01.000Z',
+						updatedAt: '2026-08-25T10:00:01.000Z',
+					},
+				],
+				subExecutions: [],
+			});
+
+			test('serves the status of each run by node id, and asks for the data of the named nodes', async () => {
+				const workflow = await createWorkflow({}, owner);
+				getExecutionStatus.mockResolvedValue(statusSnapshot(workflow.id));
+
+				const response = await testServer
+					.authAgentFor(owner)
+					.get(`/executions/${V2_EXECUTION_ID}/status`)
+					.query({ dataFor: ['http-id', 'trigger-id'] })
+					.expect(200);
+
+				expect(getExecutionStatus).toHaveBeenCalledWith(V2_EXECUTION_ID, {
+					resultsFor: ['http-id', 'trigger-id'],
+				});
+				expect(response.body.data).toEqual({
+					id: V2_EXECUTION_ID,
+					workflowId: workflow.id,
+					status: 'running',
+					runDataByNodeId: {
+						'trigger-id': [
+							{
+								startTime: 1787652000000,
+								executionTime: 250,
+								executionIndex: 0,
+								source: [],
+								executionStatus: 'success',
+							},
+						],
+						'http-id': [
+							{
+								startTime: 1787652001000,
+								executionTime: 0,
+								executionIndex: 1,
+								source: [],
+								executionStatus: 'running',
+							},
+						],
+					},
+				});
+			});
+
+			test('asks for no data when the request names one node, or none', async () => {
+				const workflow = await createWorkflow({}, owner);
+				getExecutionStatus.mockResolvedValue(statusSnapshot(workflow.id));
+				const agent = testServer.authAgentFor(owner);
+
+				await agent.get(`/executions/${V2_EXECUTION_ID}/status`).expect(200);
+				await agent
+					.get(`/executions/${V2_EXECUTION_ID}/status`)
+					.query({ dataFor: 'http-id' })
+					.expect(200);
+
+				expect(getExecutionStatus).toHaveBeenNthCalledWith(1, V2_EXECUTION_ID, { resultsFor: [] });
+				expect(getExecutionStatus).toHaveBeenNthCalledWith(2, V2_EXECUTION_ID, {
+					resultsFor: ['http-id'],
+				});
+			});
+
+			test('answers the same for an execution the caller cannot read and for one that does not exist', async () => {
+				const workflow = await createWorkflow({}, owner);
+				// Give the member a workflow, so the request reaches the reader.
+				await createWorkflow({}, member);
+				const agent = testServer.authAgentFor(member);
+
+				getExecutionStatus.mockResolvedValue(statusSnapshot(workflow.id));
+				const inaccessible = await agent.get(`/executions/${V2_EXECUTION_ID}/status`).expect(404);
+				getExecutionStatus.mockResolvedValue(undefined);
+				const missing = await agent.get(`/executions/${V2_EXECUTION_ID}/status`).expect(404);
+
+				expect(inaccessible.body).toEqual(missing.body);
+			});
+
+			test('reports an engine v1 execution as not found', async () => {
+				await createWorkflow({}, owner);
+
+				await testServer.authAgentFor(owner).get('/executions/123/status').expect(404);
+
+				expect(getExecutionStatus).not.toHaveBeenCalled();
+			});
 		});
 	});
 });

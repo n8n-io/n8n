@@ -32,7 +32,10 @@ export type {
 	CancelExecutionResponse,
 	EngineErrorResponse,
 	ExecutionSnapshot,
+	ExecutionStatusSnapshot,
 	StepDetail,
+	StepResultDetail,
+	StepStatusDetail,
 	SubExecutionDetail,
 } from './server';
 export type {

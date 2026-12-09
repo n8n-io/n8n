@@ -1,8 +1,8 @@
-import type { StepDetail, StepStatus, WorkflowGraph } from '@n8n/engine';
+import type { StepDetail, StepStatus, StepStatusDetail, WorkflowGraph } from '@n8n/engine';
 import type { ExecutionStatus } from 'n8n-workflow';
 import { describe, expect, it } from 'vitest';
 
-import { toV1RunExecutionData } from '../v1-execution-read';
+import { toV1RunDataByNodeId, toV1RunExecutionData } from '../v1-execution-read';
 
 // Trigger ──► Set ──► Tail
 const graph: WorkflowGraph = {
@@ -615,6 +615,180 @@ describe('toV1RunExecutionData', () => {
 			for (const run of data.resultData.runData.Loop) {
 				expect(run.source).toEqual([{ previousNode: 'Trigger', previousNodeOutput: 0 }]);
 			}
+		});
+	});
+});
+
+describe('toV1RunDataByNodeId', () => {
+	const stepStatus = (overrides: Partial<StepStatusDetail> = {}): StepStatusDetail => ({
+		id: 'step-1',
+		nodeId: 't',
+		iteration: 0,
+		status: 'completed',
+		createdAt: '2026-08-25T10:00:00.000Z',
+		updatedAt: '2026-08-25T10:00:00.250Z',
+		...overrides,
+	});
+
+	it('keys the runs by node id, with status and timing and no data', () => {
+		const runData = toV1RunDataByNodeId({
+			steps: [
+				stepStatus(),
+				stepStatus({ id: 'step-2', nodeId: 's', status: 'running' }),
+				stepStatus({ id: 'step-3', nodeId: 'w', status: 'waiting' }),
+				stepStatus({ id: 'step-4', nodeId: 'f', status: 'failed' }),
+			],
+		});
+
+		expect(runData).toEqual({
+			t: [
+				{
+					startTime: 1787652000000,
+					executionTime: 250,
+					executionIndex: 0,
+					source: [],
+					executionStatus: 'success',
+				},
+			],
+			s: [
+				{
+					startTime: 1787652000000,
+					executionTime: 250,
+					executionIndex: 1,
+					source: [],
+					executionStatus: 'running',
+				},
+			],
+			w: [
+				{
+					startTime: 1787652000000,
+					executionTime: 250,
+					executionIndex: 2,
+					source: [],
+					executionStatus: 'waiting',
+				},
+			],
+			f: [
+				{
+					startTime: 1787652000000,
+					executionTime: 250,
+					executionIndex: 3,
+					source: [],
+					executionStatus: 'error',
+				},
+			],
+		});
+	});
+
+	it.each<StepStatus>(['queued', 'cancelled', 'skipped'])(
+		'reports no run for a %s step, as the full read does',
+		(status) => {
+			const steps = [stepStatus(), stepStatus({ id: 'step-2', nodeId: 's', status })];
+
+			expect(Object.keys(toV1RunDataByNodeId({ steps }))).toEqual(['t']);
+			expect(
+				Object.keys(
+					toV1RunExecutionData(
+						graph,
+						steps.map((s) => step(s)),
+					).resultData.runData,
+				),
+			).toEqual(['Trigger']);
+		},
+	);
+
+	it('puts each pass at its iteration and fills a gap, as the full read does', () => {
+		const steps = [
+			stepStatus(),
+			stepStatus({ id: 'step-2', nodeId: 's', iteration: 2 }),
+			stepStatus({ id: 'step-3', nodeId: 's', iteration: 0, status: 'failed' }),
+		];
+
+		const byNodeId = toV1RunDataByNodeId({ steps });
+		const byName = toV1RunExecutionData(
+			graph,
+			steps.map((s) => step({ ...s, outputs: null })),
+		).resultData.runData;
+
+		expect(byNodeId.s.map((task) => task.executionStatus)).toEqual(['error', undefined, 'success']);
+		expect(byName.Set.map((task) => task.executionStatus)).toEqual(['error', undefined, 'success']);
+		expect(byNodeId.s.map((task) => task.executionIndex)).toEqual([2, 1, 1]);
+		expect(byName.Set.map((task) => task.executionIndex)).toEqual([2, 1, 1]);
+	});
+
+	it('gives a step its result: the outputs under `main`, or the error', () => {
+		const runData = toV1RunDataByNodeId({
+			steps: [
+				stepStatus(),
+				stepStatus({ id: 'step-2', nodeId: 's' }),
+				stepStatus({ id: 'step-3', nodeId: 'x', status: 'failed' }),
+			],
+			results: [
+				{
+					id: 'step-2',
+					outputs: [[{ json: { n: 1 } }], null],
+					outputSources: null,
+					error: null,
+				},
+				{
+					id: 'step-3',
+					outputs: null,
+					outputSources: null,
+					error: { name: 'NodeOperationError', message: 'It broke' },
+				},
+			],
+		});
+
+		expect(runData.t[0]).not.toHaveProperty('data');
+		expect(runData.s[0].data).toEqual({ main: [[{ json: { n: 1 } }], []] });
+		expect(runData.s[0]).not.toHaveProperty('error');
+		expect(runData.x[0]).not.toHaveProperty('data');
+		expect(runData.x[0].error).toMatchObject({ message: 'It broke' });
+	});
+
+	it('links the items of a result to their source when it knows the name of the node', () => {
+		const steps = [stepStatus({ id: 'step-2', nodeId: 's' })];
+		const results = [
+			{
+				id: 'step-2',
+				outputs: [[{ json: { n: 1 } }]],
+				outputSources: [[{ nodeId: 't', outputIndex: 0, iteration: 0, offset: 3, itemCount: 1 }]],
+				error: null,
+			},
+		];
+
+		expect(toV1RunDataByNodeId({ steps, results }, new Map([['t', 'Trigger']])).s[0].data).toEqual({
+			main: [
+				[
+					{
+						json: { n: 1 },
+						pairedItem: {
+							item: 3,
+							sourceOverwrite: {
+								previousNode: 'Trigger',
+								previousNodeOutput: 0,
+								previousNodeRun: 0,
+							},
+						},
+					},
+				],
+			],
+		});
+		expect(toV1RunDataByNodeId({ steps, results }).s[0].data).toEqual({
+			main: [[{ json: { n: 1 } }]],
+		});
+	});
+
+	it('notes a sub-execution on the step that started it', () => {
+		const runData = toV1RunDataByNodeId({
+			steps: [stepStatus(), stepStatus({ id: 'step-2', nodeId: 's', status: 'waiting' })],
+			subExecutions: [{ executionId: 'sub-1', workflowId: 'wf-sub', stepId: 'step-2' }],
+		});
+
+		expect(runData.t[0]).not.toHaveProperty('metadata');
+		expect(runData.s[0].metadata).toEqual({
+			subExecution: { executionId: 'sub-1', workflowId: 'wf-sub' },
+			subExecutionsCount: 1,
 		});
 	});
 });

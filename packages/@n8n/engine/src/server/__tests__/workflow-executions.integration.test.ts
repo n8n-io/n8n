@@ -979,6 +979,178 @@ describe('GET /api/workflow-executions/:id (integration)', () => {
 	});
 });
 
+describe('GET /api/workflow-executions/:id/status (integration)', () => {
+	async function createExecution(): Promise<string> {
+		const response = await request(url)
+			.post('/api/workflow-executions')
+			.set(authHeader())
+			.send(startBody({ callerContext: { hostMode: 'manual' }, mode: 'manual' }));
+		return (response.body as { executionId: string }).executionId;
+	}
+
+	async function createStep(step: Partial<WorkflowStepExecution>): Promise<string> {
+		const stepRepo = dataSource.getRepository(WorkflowStepExecution);
+		const { id } = await stepRepo.save(stepRepo.create({ iteration: 0, ...step }));
+		return id;
+	}
+
+	const getStatus = (executionId: string) =>
+		request(url).get(`/api/workflow-executions/${executionId}/status`).set(authHeader());
+
+	it('reports where each step stands, without the graph, the workflow or a step payload', async () => {
+		const executionId = await createExecution();
+		const completed = await createStep({
+			executionId,
+			nodeId: 'a',
+			status: 'completed',
+			outputs: [[{ json: { secret: 'value' } }]],
+		});
+		const running = await createStep({ executionId, nodeId: 'b', status: 'running' });
+		const subExecutionId = await startSubExecution({
+			executionId,
+			stepId: running,
+			awaited: true,
+		});
+
+		const response = await getStatus(executionId);
+
+		expect(response.status).toBe(200);
+		const body = response.body as { createdAt: string; steps: Array<Record<string, unknown>> };
+		expect(body).toEqual({
+			id: executionId,
+			workflowId: 'wf-1',
+			status: 'queued',
+			mode: 'manual',
+			hostMode: 'manual',
+			parent: null,
+			createdAt: expect.any(String),
+			finishedAt: null,
+			steps: [
+				{
+					id: completed,
+					nodeId: 'a',
+					iteration: 0,
+					status: 'completed',
+					createdAt: expect.any(String),
+					updatedAt: expect.any(String),
+				},
+				{
+					id: running,
+					nodeId: 'b',
+					iteration: 0,
+					status: 'running',
+					createdAt: expect.any(String),
+					updatedAt: expect.any(String),
+				},
+			],
+			subExecutions: [{ executionId: subExecutionId, workflowId: 'wf-sub', stepId: running }],
+		});
+		expect(new Date(body.createdAt).toISOString()).toBe(body.createdAt);
+	});
+
+	it('returns the result of the last pass of a named node, with the workflow', async () => {
+		const executionId = await createExecution();
+		await createStep({
+			executionId,
+			nodeId: 'loop',
+			iteration: 0,
+			status: 'completed',
+			outputs: [[{ json: { pass: 0 } }]],
+		});
+		const lastPass = await createStep({
+			executionId,
+			nodeId: 'loop',
+			iteration: 1,
+			status: 'completed',
+			outputs: [[{ json: { pass: 1 } }], null],
+		});
+		const failed = await createStep({
+			executionId,
+			nodeId: 'failing',
+			status: 'failed',
+			error: { name: 'NodeOperationError', message: 'It broke' },
+		});
+		await createStep({ executionId, nodeId: 'running', status: 'running' });
+		await createStep({
+			executionId,
+			nodeId: 'not-named',
+			status: 'completed',
+			outputs: [[{ json: { other: true } }]],
+		});
+
+		const response = await getStatus(executionId).query({
+			resultsFor: ['loop', 'failing', 'running'],
+		});
+
+		expect(response.status).toBe(200);
+		const { results } = response.body as {
+			results: { workflow: unknown; steps: Array<{ id: string }> };
+		};
+		expect(results.workflow).toEqual(sampleWorkflow);
+		expect([...results.steps].sort((a, b) => a.id.localeCompare(b.id))).toEqual(
+			[
+				{
+					id: lastPass,
+					outputs: [[{ json: { pass: 1 } }], null],
+					outputSources: null,
+					error: null,
+				},
+				{
+					id: failed,
+					outputs: null,
+					outputSources: null,
+					error: { name: 'NodeOperationError', message: 'It broke' },
+				},
+			].sort((a, b) => a.id.localeCompare(b.id)),
+		);
+	});
+
+	it('returns no results while the named node still runs', async () => {
+		const executionId = await createExecution();
+		await createStep({ executionId, nodeId: 'running', status: 'running' });
+
+		const response = await getStatus(executionId).query({ resultsFor: 'running' });
+
+		expect(response.status).toBe(200);
+		expect(response.body).not.toHaveProperty('results');
+	});
+
+	it('does not report the result of a step of another execution', async () => {
+		const executionId = await createExecution();
+		const foreignStep = await createStep({
+			executionId: await createExecution(),
+			nodeId: 'a',
+			status: 'completed',
+			outputs: [[{ json: { foreign: true } }]],
+		});
+
+		const results = await createStores(dataSource).executionViewStore.loadStepResultsView(
+			executionId,
+			[foreignStep],
+		);
+
+		expect(results).toEqual({ workflow: sampleWorkflow, steps: [] });
+	});
+
+	it('returns 404 not_found for an unknown execution id', async () => {
+		const response = await getStatus('00000000-0000-0000-0000-000000000000');
+
+		expect(response.status).toBe(404);
+		expect(response.body).toEqual({ error: 'not_found' });
+	});
+
+	it('returns 400 invalid_request for a misspelled query key', async () => {
+		const executionId = await createExecution();
+
+		// Stripping it would answer 200 with no results, which reads the same as
+		// a node that has not settled.
+		const response = await getStatus(executionId).query({ resultFor: 'a' });
+
+		expect(response.status).toBe(400);
+		expect((response.body as { error: string }).error).toBe('invalid_request');
+	});
+});
+
 describe('POST /api/workflow-executions/:id/cancel (integration)', () => {
 	const cancel = (id: string) =>
 		request(url).post(`/api/workflow-executions/${id}/cancel`).set(authHeader());

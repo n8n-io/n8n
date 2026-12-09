@@ -6,11 +6,17 @@ import {
 	type CancelExecutionResult,
 	type CancelExecutionService,
 	type ExecutionQueryService,
+	type ExecutionStatusWithResults,
 	type ExecutionView,
 	type ExecutionWithStepsView,
 	type StepView,
 } from '../../execution';
-import type { CancelExecutionResponse, ExecutionSnapshot, StepDetail } from '../api.types';
+import type {
+	CancelExecutionResponse,
+	ExecutionSnapshot,
+	ExecutionStatusSnapshot,
+	StepDetail,
+} from '../api.types';
 import { fail } from '../error-response';
 
 const ExecutionIdParams = z.object({ id: z.string().uuid() });
@@ -21,6 +27,23 @@ const ExecutionIdParams = z.object({ id: z.string().uuid() });
  * execution that ran none.
  */
 const GetExecutionQuery = z.object({ includeSteps: z.enum(['true', 'false']).optional() }).strict();
+
+/** The most nodes one status request can ask the results of. */
+const MAX_RESULT_NODES = 100;
+
+/**
+ * `resultsFor` names nodes by id, once for each node: `?resultsFor=a&resultsFor=b`.
+ * A node id is an opaque string, so no separator inside one value is safe.
+ * `strict` for the same reason as `GetExecutionQuery`.
+ */
+const GetExecutionStatusQuery = z
+	.object({
+		resultsFor: z
+			.union([z.string().min(1), z.array(z.string().min(1)).max(MAX_RESULT_NODES)])
+			.optional()
+			.transform((value) => (value === undefined ? [] : [value].flat())),
+	})
+	.strict();
 
 const datetimeStringWithOffset = () => z.string().datetime({ offset: true });
 
@@ -187,6 +210,50 @@ export function createGetExecutionHandler(executionQuery: ExecutionQueryService)
 		}
 
 		res.status(200).json(toExecutionSnapshot(execution));
+	};
+}
+
+function toExecutionStatusSnapshot(record: ExecutionStatusWithResults): ExecutionStatusSnapshot {
+	return {
+		id: record.id,
+		workflowId: record.workflowId,
+		status: record.status,
+		mode: record.mode,
+		hostMode: record.hostMode,
+		parent: record.parent,
+		createdAt: record.createdAt.toISOString(),
+		finishedAt: record.finishedAt?.toISOString() ?? null,
+		steps: record.steps,
+		subExecutions: record.subExecutions,
+		...(record.results ? { results: record.results } : {}),
+	};
+}
+
+export function createGetExecutionStatusHandler(
+	executionQuery: ExecutionQueryService,
+): RequestHandler {
+	return async (req, res) => {
+		const id = parseExecutionId(req, res);
+		if (id === null) return;
+
+		const query = GetExecutionStatusQuery.safeParse(req.query);
+		if (!query.success) {
+			fail(res, 400, { error: 'invalid_request', details: query.error.flatten() });
+			return;
+		}
+
+		let status: ExecutionStatusWithResults;
+		try {
+			status = await executionQuery.getExecutionStatus(id, query.data.resultsFor);
+		} catch (error) {
+			if (error instanceof ExecutionNotFoundError) {
+				fail(res, 404, { error: 'not_found' });
+				return;
+			}
+			throw error;
+		}
+
+		res.status(200).json(toExecutionStatusSnapshot(status));
 	};
 }
 

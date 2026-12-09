@@ -259,6 +259,47 @@ describe('EngineDataPlaneClient', () => {
 		});
 	});
 
+	describe('getExecutionStatus', () => {
+		it('reads the status, and names each node of `resultsFor` in its own value', async () => {
+			const snapshot = { id: EXECUTION_ID, workflowId: 'wf-1', status: 'running', steps: [] };
+			respondWith(200, snapshot);
+
+			await expect(
+				client.getExecutionStatus(EXECUTION_ID, { resultsFor: ['node-1', 'a,b&c'] }),
+			).resolves.toEqual(snapshot);
+
+			expect(http.request).toHaveBeenCalledWith(
+				expect.objectContaining({
+					url: `/api/workflow-executions/${EXECUTION_ID}/status?resultsFor=node-1&resultsFor=a%2Cb%26c`,
+					method: 'GET',
+					disableFollowRedirect: true,
+				}),
+			);
+		});
+
+		it('sends no query when it asks for no results', async () => {
+			respondWith(200, { id: EXECUTION_ID });
+
+			await client.getExecutionStatus(EXECUTION_ID);
+
+			expect(http.request).toHaveBeenCalledWith(
+				expect.objectContaining({ url: `/api/workflow-executions/${EXECUTION_ID}/status` }),
+			);
+		});
+
+		it('returns undefined for an execution the engine does not have', async () => {
+			respondWith(404, { error: 'not_found' });
+
+			await expect(client.getExecutionStatus(EXECUTION_ID)).resolves.toBeUndefined();
+		});
+
+		it('throws on any other engine failure', async () => {
+			respondWith(500, { error: 'internal' });
+
+			await expect(client.getExecutionStatus(EXECUTION_ID)).rejects.toThrow(OperationalError);
+		});
+	});
+
 	describe('findLatestExecution', () => {
 		const filter = { workflowIds: ['wf-1'], status: ['completed' as const] };
 

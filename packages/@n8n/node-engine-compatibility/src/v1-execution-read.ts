@@ -5,7 +5,15 @@
  * iteration.
  */
 
-import type { StepDetail, StepError, StepSlots, StepStatus, WorkflowGraph } from '@n8n/engine';
+import type {
+	StepDetail,
+	StepError,
+	StepResultDetail,
+	StepSlots,
+	StepStatus,
+	StepStatusDetail,
+	WorkflowGraph,
+} from '@n8n/engine';
 import type {
 	INodeExecutionData,
 	ExecutionError,
@@ -94,7 +102,7 @@ export function toV1RunExecutionData(
 
 	return createRunExecutionData({
 		resultData: {
-			runData: toRunData(runs),
+			runData: toRunData(runs, (run) => run.nodeName),
 			pinData,
 			error: failed?.taskData.error,
 			lastNodeExecuted: (failed ?? bySettleTime.at(-1))?.nodeName,
@@ -105,6 +113,65 @@ export function toV1RunExecutionData(
 		// A v2 execution has no resume token. The factory otherwise mints one.
 		resumeToken: '',
 	});
+}
+
+/** What `toV1RunDataByNodeId` reads of the status of an execution. */
+export interface ExecutionStatusRead {
+	/** Every step of the execution, oldest first. */
+	steps: StepStatusDetail[];
+	subExecutions?: Array<LinkedExecution & { stepId: string }>;
+	/** The results of some of the steps. A step without one gets a task without data. */
+	results?: StepResultDetail[];
+}
+
+/**
+ * The run data of an execution, keyed by node id instead of node name, from
+ * the status of its steps. Read path only.
+ *
+ * It reports the same runs, in the same order, as `toV1RunExecutionData`, so a
+ * reader can compare the two. It needs no graph, and so it reports no input
+ * lineage: `source` is empty. A step with a result gets its data and its error.
+ *
+ * @param namesById Node names by node id, to link the items of a loop node to
+ * their sources. Without a name, the items stay unlinked.
+ */
+export function toV1RunDataByNodeId(
+	{ steps, subExecutions = [], results = [] }: ExecutionStatusRead,
+	namesById: Map<string, string> = new Map(),
+): IRunData {
+	const resultsByStepId = new Map(results.map((result) => [result.id, result]));
+
+	const runs: Array<{ step: StepStatusDetail; taskData: ITaskData }> = [];
+	for (const step of steps) {
+		const executionStatus = TASK_STATUS_V1.get(step.status);
+		if (executionStatus === undefined) continue;
+
+		const result = resultsByStepId.get(step.id);
+		runs.push({
+			step,
+			taskData: {
+				...toTaskTiming(step),
+				executionIndex: runs.length,
+				source: [],
+				executionStatus,
+				...(result?.outputs
+					? {
+							data: {
+								[MAIN_CONNECTION_TYPE]: linkOutputSources(
+									fromStepInputs(result.outputs),
+									result.outputSources,
+									namesById,
+								),
+							},
+						}
+					: {}),
+				...(result?.error ? { error: toV1Error(result.error) } : {}),
+			},
+		});
+	}
+	noteSubExecutions(runs, subExecutions);
+
+	return toRunData(runs, (run) => run.step.nodeId);
 }
 
 /** Writes each link onto the task v1 keeps it on. A link to a step that is not reported is dropped. */
@@ -123,13 +190,22 @@ function noteLinks(
 		if (triggerRun) note(triggerRun, { parentExecution: parent });
 	}
 
+	noteSubExecutions(runs, subExecutions);
+}
+
+/** Writes each sub-execution onto the task of the step that started it. */
+function noteSubExecutions(
+	runs: Array<Pick<StepRun, 'taskData'> & { step: { id: string } }>,
+	subExecutions: NonNullable<ExecutionLinks['subExecutions']>,
+) {
 	for (const { stepId, ...subExecution } of subExecutions) {
 		const run = runs.find(({ step }) => step.id === stepId);
 		if (!run) continue;
-		note(run, {
+		run.taskData.metadata = {
+			...run.taskData.metadata,
 			subExecution,
 			subExecutionsCount: (run.taskData.metadata?.subExecutionsCount ?? 0) + 1,
-		});
+		};
 	}
 }
 
@@ -199,12 +275,8 @@ function toTaskData(
 	source: Array<ISourceData | null>,
 	namesById: Map<string, string>,
 ): ITaskData {
-	// TODO(CAT-4234): report real run timing. Row timestamps include queue time.
-	const startTime = Date.parse(step.createdAt);
-
 	return {
-		startTime,
-		executionTime: Math.max(0, Date.parse(step.updatedAt) - startTime),
+		...toTaskTiming(step),
 		executionIndex,
 		source,
 		executionStatus,
@@ -216,15 +288,27 @@ function toTaskData(
 	};
 }
 
+function toTaskTiming(step: Pick<StepDetail, 'createdAt' | 'updatedAt'>) {
+	// TODO(CAT-4234): report real run timing. Row timestamps include queue time.
+	const startTime = Date.parse(step.createdAt);
+
+	return { startTime, executionTime: Math.max(0, Date.parse(step.updatedAt) - startTime) };
+}
+
 function toMainOutputs(step: StepDetail, namesById: Map<string, string>): INodeExecutionData[][] {
 	return linkOutputSources(fromStepInputs(step.outputs ?? []), step.outputSources, namesById);
 }
 
-function toRunData(runs: StepRun[]): IRunData {
+/** @param keyOf The key of a run in the result: v1 uses the node name. */
+function toRunData<Run extends { step: { iteration: number }; taskData: ITaskData }>(
+	runs: Run[],
+	keyOf: (run: Run) => string,
+): IRunData {
 	const runData: IRunData = {};
 
-	for (const { step, nodeName, taskData } of runs) {
-		const tasks = (runData[nodeName] ??= []);
+	for (const run of runs) {
+		const { step, taskData } = run;
+		const tasks = (runData[keyOf(run)] ??= []);
 		while (tasks.length < step.iteration) {
 			tasks.push(emptyRun(tasks.length));
 		}

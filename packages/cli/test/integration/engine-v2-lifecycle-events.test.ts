@@ -142,6 +142,7 @@ beforeAll(async () => {
 	Container.get(EngineDataPlaneProxyService).registerProvider({
 		startExecution,
 		getExecution: vi.fn(),
+		getExecutionStatus: vi.fn(),
 		searchExecutions: vi.fn(),
 		findLatestExecution: vi.fn(),
 		cancelExecution: vi.fn(),

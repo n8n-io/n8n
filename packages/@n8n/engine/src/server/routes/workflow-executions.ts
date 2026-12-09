@@ -6,6 +6,7 @@ import {
 	createCancelExecutionHandler,
 	createFindLatestExecutionHandler,
 	createGetExecutionHandler,
+	createGetExecutionStatusHandler,
 	createSearchExecutionsHandler,
 } from './workflow-executions.handlers';
 import { AdmittanceRejectedError } from '../../admittance';
@@ -87,6 +88,7 @@ export function createWorkflowExecutionsRouter(deps: EngineServerDeps): RouterTy
 	});
 
 	router.get('/:id', createGetExecutionHandler(deps.executionQuery));
+	router.get('/:id/status', createGetExecutionStatusHandler(deps.executionQuery));
 	router.post('/:id/cancel', createCancelExecutionHandler(deps.cancelExecution));
 
 	return router;

@@ -6,7 +6,10 @@ import type {
 	ExecutionViewStore,
 	ExecutionListItemView,
 	ExecutionView,
+	ExecutionStatusView,
 	ExecutionWithStepsView,
+	StepResultsView,
+	StepStatusView,
 	StepView,
 } from '../execution-view-store';
 
@@ -18,6 +21,8 @@ function makeViewStore(overrides: Partial<ExecutionViewStore> = {}): ExecutionVi
 		loadExecutionView: vi.fn(),
 		loadExecutionWithStepsView: vi.fn(),
 		loadLatestExecutionWithStepsView: vi.fn(),
+		loadExecutionStatusView: vi.fn(),
+		loadStepResultsView: vi.fn(),
 		...overrides,
 	};
 }
@@ -122,5 +127,92 @@ describe('ExecutionQueryService', () => {
 		await expect(service.getExecutionWithSteps('exec-1')).rejects.toBeInstanceOf(
 			ExecutionNotFoundError,
 		);
+	});
+
+	describe('getExecutionStatus', () => {
+		const step = (
+			id: string,
+			nodeId: string,
+			iteration: number,
+			status: StepStatusView['status'],
+		): StepStatusView => ({
+			id,
+			nodeId,
+			iteration,
+			status,
+			createdAt: '2026-01-01T00:00:00.000Z',
+			updatedAt: '2026-01-01T00:00:01.000Z',
+		});
+
+		const statusView = (steps: StepStatusView[]) =>
+			({
+				id: 'exec-1',
+				status: 'running',
+				steps,
+				subExecutions: [],
+			}) as unknown as ExecutionStatusView;
+
+		it('reads no results when the request names no node', async () => {
+			const status = statusView([step('s1', 'a', 0, 'completed')]);
+			const viewStore = makeViewStore({
+				loadExecutionStatusView: vi.fn().mockResolvedValue(status),
+			});
+
+			await expect(new ExecutionQueryService(viewStore).getExecutionStatus('exec-1')).resolves.toBe(
+				status,
+			);
+			expect(viewStore.loadStepResultsView).not.toHaveBeenCalled();
+		});
+
+		it('reads no results while the last pass of a named node has none', async () => {
+			const status = statusView([
+				step('s1', 'loop-body', 0, 'completed'),
+				step('s2', 'loop-body', 1, 'running'),
+				step('s3', 'wait', 0, 'waiting'),
+				step('s4', 'other', 0, 'completed'),
+			]);
+			const viewStore = makeViewStore({
+				loadExecutionStatusView: vi.fn().mockResolvedValue(status),
+			});
+
+			await expect(
+				new ExecutionQueryService(viewStore).getExecutionStatus('exec-1', [
+					'loop-body',
+					'wait',
+					'not-started',
+				]),
+			).resolves.toBe(status);
+			expect(viewStore.loadStepResultsView).not.toHaveBeenCalled();
+		});
+
+		it('reads the result of the last pass of each named node that has one', async () => {
+			const status = statusView([
+				step('s1', 'loop-body', 1, 'completed'),
+				step('s2', 'loop-body', 0, 'completed'),
+				step('s3', 'failing', 0, 'failed'),
+				step('s4', 'running', 0, 'running'),
+				step('s5', 'not-named', 0, 'completed'),
+			]);
+			const results: StepResultsView = {
+				workflow: { id: 'wf-1' },
+				steps: [
+					{ id: 's1', outputs: [[{ json: { n: 1 } }]], outputSources: null, error: null },
+					{ id: 's3', outputs: null, outputSources: null, error: { name: 'E', message: 'no' } },
+				],
+			};
+			const viewStore = makeViewStore({
+				loadExecutionStatusView: vi.fn().mockResolvedValue(status),
+				loadStepResultsView: vi.fn().mockResolvedValue(results),
+			});
+
+			await expect(
+				new ExecutionQueryService(viewStore).getExecutionStatus('exec-1', [
+					'loop-body',
+					'failing',
+					'running',
+				]),
+			).resolves.toEqual({ ...status, results });
+			expect(viewStore.loadStepResultsView).toHaveBeenCalledWith('exec-1', ['s1', 's3']);
+		});
 	});
 });

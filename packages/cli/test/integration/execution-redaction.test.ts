@@ -7,6 +7,7 @@ import {
 } from '@n8n/backend-test-utils';
 import { WorkflowRepository, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
+import type { ExecutionStatusSnapshot } from '@n8n/engine';
 import { stringify } from 'flatted';
 import type {
 	IBinaryKeyData,
@@ -20,6 +21,7 @@ import { createRunExecutionData, NodeApiError, NodeOperationError } from 'n8n-wo
 
 import { ConcurrencyControlService } from '@/concurrency/concurrency-control.service';
 import { InstanceRedactionEnforcementService } from '@/modules/redaction/instance-redaction-enforcement.service';
+import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
 import { WaitTracker } from '@/wait-tracker';
 
 import { createExecution } from './shared/db/executions';
@@ -660,6 +662,140 @@ describe('GET /executions/:id — Execution Redaction', () => {
 // ---------------------------------------------------------------------------
 // GET /workflows/:workflowId/executions/last-successful — Execution Redaction
 // ---------------------------------------------------------------------------
+
+describe('GET /executions/:id/status — Execution Redaction', () => {
+	const V2_EXECUTION_ID = '01a038ae-c4a8-7799-8a3e-e3c2ca055cfa';
+	const getExecutionStatus = vi.fn();
+
+	beforeAll(() => {
+		Container.get(EngineDataPlaneProxyService).registerProvider({
+			startExecution: vi.fn(),
+			getExecution: vi.fn(),
+			getExecutionStatus,
+			searchExecutions: vi.fn().mockResolvedValue({ items: [], nextCursor: null, total: 0 }),
+			findLatestExecution: vi.fn(),
+			cancelExecution: vi.fn(),
+			locateResume: vi.fn(),
+			resolveStep: vi.fn(),
+			readApprovalCallback: vi.fn(),
+		});
+	});
+
+	/**
+	 * The status of a run in which one node ended and the caller asked for its
+	 * data. The answer holds the run of that node only as part of the run data.
+	 */
+	const statusWithData = (
+		workflowId: string,
+		policy: 'none' | 'non-manual' | 'all',
+		hostMode: 'manual' | 'trigger',
+	): ExecutionStatusSnapshot => ({
+		id: V2_EXECUTION_ID,
+		workflowId,
+		status: 'running',
+		mode: hostMode === 'manual' ? 'manual' : 'production',
+		hostMode,
+		parent: null,
+		createdAt: '2026-08-25T10:00:00.000Z',
+		finishedAt: null,
+		steps: [
+			{
+				id: 'step-1',
+				nodeId: 'trigger-id',
+				iteration: 0,
+				status: 'completed',
+				createdAt: '2026-08-25T10:00:00.000Z',
+				updatedAt: '2026-08-25T10:00:00.250Z',
+			},
+			{
+				id: 'step-2',
+				nodeId: STACK_NODE.id,
+				iteration: 0,
+				status: 'completed',
+				createdAt: '2026-08-25T10:00:01.000Z',
+				updatedAt: '2026-08-25T10:00:02.000Z',
+			},
+		],
+		subExecutions: [],
+		results: {
+			workflow: {
+				id: workflowId,
+				name: 'As it ran',
+				nodes: [
+					{
+						id: STACK_NODE.id,
+						name: STACK_NODE.name,
+						type: STACK_NODE.type,
+						typeVersion: STACK_NODE.typeVersion,
+						position: [0, 0],
+						parameters: {},
+					},
+				],
+				connections: {},
+				settings: { redactionPolicy: policy },
+			},
+			steps: [
+				{
+					id: 'step-2',
+					outputs: [[{ json: { ...SENSITIVE_JSON }, binary: { file: { ...BINARY_DATA } } }]],
+					outputSources: null,
+					error: null,
+				},
+			],
+		},
+	});
+
+	const getStatus = async (user: User) =>
+		await testServer
+			.authAgentFor(user)
+			.get(`/executions/${V2_EXECUTION_ID}/status`)
+			.query({ dataFor: STACK_NODE.id })
+			.expect(200);
+
+	test.each([
+		['all', 'manual'],
+		['all', 'trigger'],
+		['non-manual', 'trigger'],
+	] as const)(
+		'policy "%s" with %s mode — returns the data of the node redacted',
+		async (policy, mode) => {
+			const workflow = await createWorkflow({}, owner);
+			getExecutionStatus.mockResolvedValue(statusWithData(workflow.id, policy, mode));
+
+			const response = await getStatus(owner);
+
+			expect(response.body.data.runDataByNodeId[STACK_NODE.id]).toEqual([
+				expect.objectContaining({
+					executionStatus: 'success',
+					data: {
+						main: [
+							[{ json: {}, redaction: { redacted: true, reason: 'workflow_redaction_policy' } }],
+						],
+					},
+				}),
+			]);
+			expect(JSON.stringify(response.body)).not.toContain('sensitive-value');
+			expect(JSON.stringify(response.body)).not.toContain('base64data');
+		},
+	);
+
+	test.each([
+		['none', 'trigger'],
+		['non-manual', 'manual'],
+	] as const)(
+		'policy "%s" with %s mode — returns the data of the node unredacted',
+		async (policy, mode) => {
+			const workflow = await createWorkflow({}, owner);
+			getExecutionStatus.mockResolvedValue(statusWithData(workflow.id, policy, mode));
+
+			const response = await getStatus(owner);
+
+			expect(response.body.data.runDataByNodeId[STACK_NODE.id][0].data).toEqual({
+				main: [[{ json: SENSITIVE_JSON, binary: { file: BINARY_DATA } }]],
+			});
+		},
+	);
+});
 
 describe('GET /workflows/:workflowId/executions/last-successful — Execution Redaction', () => {
 	describe('policy-based redaction (no query param)', () => {

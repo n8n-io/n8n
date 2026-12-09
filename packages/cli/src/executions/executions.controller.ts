@@ -1,6 +1,11 @@
-import { DeleteExecutionsDto, ExecutionRedactionQueryDtoSchema } from '@n8n/api-types';
+import {
+	DeleteExecutionsDto,
+	ExecutionRedactionQueryDtoSchema,
+	GetExecutionStatusQueryDto,
+	type ExecutionStatusResponse,
+} from '@n8n/api-types';
 import type { AuthenticatedRequest, User, ExecutionSummaries } from '@n8n/db';
-import { Body, Get, Patch, Post, RestController } from '@n8n/decorators';
+import { Body, Get, Patch, Post, Query, RestController } from '@n8n/decorators';
 import type { Scope } from '@n8n/permissions';
 import type { Response } from 'express';
 
@@ -9,6 +14,7 @@ import { License } from '@/license';
 import { isPositiveInteger } from '@/utils';
 import { WorkflowSharingService } from '@n8n/backend-services';
 
+import { EngineV2ExecutionStatusService } from './engine-v2-execution-status.service';
 import { isExecutionIdV2 } from './execution-id';
 import { ExecutionListService } from './execution-list.service';
 import { ExecutionService } from './execution.service';
@@ -25,6 +31,7 @@ export class ExecutionsController {
 		private readonly workflowSharingService: WorkflowSharingService,
 		private readonly license: License,
 		private readonly executionListService: ExecutionListService,
+		private readonly engineV2ExecutionStatusService: EngineV2ExecutionStatusService,
 	) {}
 
 	private async getAccessibleWorkflowIds(user: User, scopes: Scope[]) {
@@ -81,6 +88,33 @@ export class ExecutionsController {
 		return this.license.isSharingEnabled()
 			? await this.enterpriseExecutionService.findOne(req, workflowIds)
 			: await this.executionService.findOne(req, workflowIds);
+	}
+
+	/**
+	 * Where an engine v2 execution and its nodes stand. A light read for the
+	 * editor: it returns the data of a node only when `dataFor` names the node.
+	 */
+	@Get('/:id/status')
+	async getStatus(
+		req: ExecutionRequest.GetOne,
+		_res: Response,
+		@Query query: GetExecutionStatusQueryDto,
+	): Promise<ExecutionStatusResponse> {
+		const executionId = req.params.id;
+		// Engine v1 reports the progress of a run through the push connection only.
+		if (!isExecutionIdV2(executionId)) throw new NotFoundError('Execution not found');
+
+		const workflowIds = await this.getAccessibleWorkflowIds(req.user, ['execution:read']);
+
+		const status = await this.engineV2ExecutionStatusService.find(
+			executionId,
+			workflowIds,
+			query.dataFor,
+			{ user: req.user, ipAddress: req.ip ?? '', userAgent: req.headers['user-agent'] ?? '' },
+		);
+		if (!status) throw new NotFoundError('Execution not found');
+
+		return status;
 	}
 
 	@Post('/:id/stop')

@@ -123,6 +123,59 @@ export interface ExecutionWithStepsView extends ExecutionView {
 }
 
 /**
+ * Status view of a step: what a caller needs to know where the step stands,
+ * with none of what the step produced. A row of this view costs the same for
+ * a step that produced nothing and a step that produced megabytes.
+ */
+export interface StepStatusView {
+	id: string;
+	nodeId: string;
+	iteration: number;
+	status: StepStatus;
+	createdAt: string;
+	updatedAt: string;
+}
+
+/**
+ * Status view of an execution and its steps. It omits `graph` and `workflow`,
+ * which grow with the workflow, and every step payload, which grows with the
+ * data.
+ */
+export interface ExecutionStatusView {
+	id: string;
+	workflowId: string;
+	status: ExecutionStatus;
+	mode: ExecutionMode;
+	/** The host's finer execution mode. */
+	hostMode: string;
+	/** The parent link, or `null` for a top-level execution. */
+	parent: ParentLink | null;
+	createdAt: Date;
+	finishedAt: Date | null;
+	/** Every graph step of the execution, oldest first. */
+	steps: StepStatusView[];
+	/** The executions that the steps started, oldest first. */
+	subExecutions: SubExecutionView[];
+}
+
+/** What a settled step produced: its outputs, or the error that failed it. */
+export interface StepResultView {
+	id: string;
+	outputs: StepSlots | null;
+	outputSources: StepOutputSources | null;
+	error: StepError | null;
+}
+
+/**
+ * The results of some steps of one execution, with the workflow the run came
+ * from: a reader needs it to decide what of the results a caller may see.
+ */
+export interface StepResultsView {
+	workflow: WorkflowDocument;
+	steps: StepResultView[];
+}
+
+/**
  * Persistence interface for the read path, held apart from `ExecutionStore` and
  * `StepStore` so a reader cannot reach a transition, and so read concerns
  * (projection, pagination) can grow without widening the interfaces the engine
@@ -155,4 +208,18 @@ export interface ExecutionViewStore {
 	loadLatestExecutionWithStepsView(
 		filter: ExecutionListFilter,
 	): Promise<ExecutionWithStepsView | undefined>;
+
+	/**
+	 * Status view of one execution and its steps. One query, as for
+	 * `loadExecutionWithStepsView`. It reads no step payload, and neither `graph`
+	 * nor `workflow`. Throws `ExecutionNotFoundError` if absent.
+	 */
+	loadExecutionStatusView(id: string): Promise<ExecutionStatusView>;
+
+	/**
+	 * The results of the named steps of one execution. A step id that belongs to
+	 * another execution is not reported. Throws `ExecutionNotFoundError` if the
+	 * execution is absent.
+	 */
+	loadStepResultsView(executionId: string, stepIds: readonly string[]): Promise<StepResultsView>;
 }
