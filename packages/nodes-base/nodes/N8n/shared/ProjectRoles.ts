@@ -4,7 +4,7 @@ import {
 	PROJECT_EDITOR_ROLE_SLUG,
 	PROJECT_VIEWER_ROLE_SLUG,
 } from '@n8n/permissions';
-import type { ILoadOptionsFunctions, INodeProperties, INodePropertyOptions } from 'n8n-workflow';
+import type { ILoadOptionsFunctions, INodePropertyOptions } from 'n8n-workflow';
 import { NodeApiError, requestPath } from 'n8n-workflow';
 
 import { apiRequest } from './GenericFunctions';
@@ -58,12 +58,3 @@ export async function getProjectRoles(
 		}))
 		.sort((a, b) => a.name.localeCompare(b.name, 'en'));
 }
-
-export const projectRoleField: Partial<INodeProperties> = {
-	displayName: 'Role Name or ID',
-	type: 'options',
-	typeOptions: { loadOptionsMethod: 'getProjectRoles' },
-	default: 'project:viewer',
-	description:
-		'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
-};

@@ -1,9 +1,17 @@
 import type { INodeProperties } from 'n8n-workflow';
 
-import { projectRoleField } from '../shared/ProjectRoles';
 import { workflowIdLocator } from '../shared/WorkflowLocator';
 
 type Fields = Record<string, Partial<INodeProperties>>;
+
+const projectRoleField: Partial<INodeProperties> = {
+	displayName: 'Role Name or ID',
+	type: 'options',
+	typeOptions: { loadOptionsMethod: 'getProjectRoles' },
+	default: 'project:viewer',
+	description:
+		'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+};
 
 interface Overrides {
 	'*'?: { fields: Fields };
