@@ -769,6 +769,30 @@ describe('AgentRuntimeCacheService', () => {
 			});
 		});
 
+		it('fails a published runtime whose agent account is missing', async () => {
+			const { service, agentRepository, reconstructionService, serviceAccountRepository } =
+				makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(
+				makeAgent({
+					activeVersion: {
+						schema: { name: 'Published', model: 'openai:gpt-4o', instructions: 'Ship' },
+						tools: {},
+					} as Agent['activeVersion'],
+				}),
+			);
+			reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+			serviceAccountRepository.findWithRoleById.mockResolvedValue(null);
+
+			await expect(
+				service.getRuntime({
+					agentId,
+					projectId,
+					usePublishedVersion: true,
+					integrationType: 'slack',
+				}),
+			).rejects.toThrow('Agent service account not found');
+		});
+
 		it('gives a draft runtime no agent account', async () => {
 			const { service, agentRepository, reconstructionService, serviceAccountRepository } =
 				makeService();

@@ -9,7 +9,7 @@ import {
 } from '@n8n/db';
 import { OnPubSubEvent, type PubSubCommandMap } from '@n8n/decorators';
 import { Service } from '@n8n/di';
-import { UserError } from '@n8n/errors';
+import { UnexpectedError, UserError } from '@n8n/errors';
 import type { Principal } from '@n8n/permissions';
 
 import { CredentialsService } from '@/credentials/credentials.service';
@@ -429,14 +429,20 @@ export class AgentRuntimeCacheService {
 		};
 	}
 
-	/** The principal of the agent's account, for a published runtime only. */
+	/**
+	 * The principal of the agent's account, for a published runtime only. The
+	 * account always exists, so a missing one is a bug: a run without it would
+	 * act with no identity and send no audit event.
+	 */
 	private async loadAgentAccount(
 		identityId: string,
 		usePublishedVersion: boolean | undefined,
 	): Promise<Principal | undefined> {
 		if (!usePublishedVersion) return undefined;
 		const account = await this.serviceAccountRepository.findWithRoleById(identityId);
-		return account ? principalFromUser(account) : undefined;
+		if (!account)
+			throw new UnexpectedError('Agent service account not found', { extra: { identityId } });
+		return principalFromUser(account);
 	}
 
 	private async acquireCachedRuntime(
