@@ -287,7 +287,10 @@ vi.mock('@/features/agents/composables/useAgentsN8nChatFlag', () => ({
 vi.mock('@/features/agents/n8nChatPage/components/N8nChatAgentSection.vue', () => ({
 	default: {
 		name: 'N8nChatAgentSectionStub',
-		template: '<div data-test-id="n8n-chat-agent-section-stub" />',
+		emits: ['empty'],
+		// The button stands in for the section finishing its load with no agents (or failing).
+		template:
+			'<div data-test-id="n8n-chat-agent-section-stub"><button data-test-id="n8n-chat-agent-section-stub-empty" @click="$emit(\'empty\')" /></div>',
 	},
 }));
 
@@ -1441,6 +1444,33 @@ describe('InstanceAiEmptyView', () => {
 			'workflowPreviewsLayout',
 		);
 		expect(getByTestId('n8n-chat-agent-section-stub')).toBeInTheDocument();
+		expect(getByTestId('instance-ai-input-placeholder-key')).toHaveTextContent(
+			'experiments.instanceAiWorkflowPreviewSuggestions.input.placeholder',
+		);
+	});
+
+	it('shows the n8n Chat variant A agent picker without suggestions while it has agents or is loading', () => {
+		agentsN8nChatVariant.value = 'variant-a';
+
+		const { getByTestId } = renderView();
+
+		expect(getByTestId('n8n-chat-agent-section-stub')).toBeInTheDocument();
+		expect(getByTestId('instance-ai-input-suggestions')).toHaveTextContent('unset');
+		expect(getByTestId('instance-ai-input-suggestions-component')).toHaveTextContent('unset');
+	});
+
+	it('swaps the n8n Chat variant A agent picker for the default suggestions when it has no agents or fails to load', async () => {
+		agentsN8nChatVariant.value = 'variant-a';
+
+		const { getByTestId, queryByTestId } = renderView();
+		await fireEvent.click(getByTestId('n8n-chat-agent-section-stub-empty'));
+
+		expect(queryByTestId('n8n-chat-agent-section-stub')).not.toBeInTheDocument();
+		expect(getByTestId('instance-ai-input-suggestions')).toHaveTextContent('4');
+		expect(getByTestId('instance-ai-input-suggestions-component')).toHaveTextContent('set');
+		expect(getByTestId('instance-ai-input-suggestion-catalog-version')).toHaveTextContent(
+			'v3-workflow-preview',
+		);
 		expect(getByTestId('instance-ai-input-placeholder-key')).toHaveTextContent(
 			'experiments.instanceAiWorkflowPreviewSuggestions.input.placeholder',
 		);
