@@ -1379,6 +1379,7 @@ const {
 	fetchAgentFiles,
 	uploadFiles: onUploadAgentFiles,
 	deleteFile: onDeleteAgentFile,
+	loadFileContent: loadAgentFileContent,
 	warmKnowledgeSandbox: warmAgentKnowledgeSandboxForPage,
 	reset: resetAgentKnowledge,
 } = useAgentKnowledge({
@@ -3942,6 +3943,7 @@ useKeybindings({
 					:agent-files-uploading="agentFilesUploading"
 					:knowledge-base-enabled="isKnowledgeBaseEnabled"
 					:deleting-agent-file-id="deletingAgentFileId"
+					:load-agent-file-content="loadAgentFileContent"
 					:applied-skills="appliedSkills"
 					:connected-triggers="connectedTriggers"
 					:can-edit-agent="effectiveCanEditAgent"
