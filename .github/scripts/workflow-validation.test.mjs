@@ -185,7 +185,15 @@ describe('ownership workflow routing', () => {
 		'Evaluate reviews with the caller on master',
 	);
 
-	const runDispatch = (t, { owner = 'n8n-io', numbers = '123\n', failure = '' } = {}) => {
+	const runDispatch = (
+		t,
+		{
+			branch = 'feature/"$(exit 1)',
+			sha = 'abc123def456',
+			nodes = [{ number: 123, headRefOid: sha }],
+			failure = '',
+		} = {},
+	) => {
 		const directory = mkdtempSync(join(tmpdir(), 'ownership-dispatch-'));
 		t.after(() => rmSync(directory, { recursive: true, force: true }));
 		const log = join(directory, 'calls.jsonl');
@@ -197,7 +205,12 @@ const { appendFileSync } = require('node:fs');
 const args = process.argv.slice(2);
 appendFileSync(process.env.MOCK_LOG, JSON.stringify(args) + '\\n');
 if (args.includes(process.env.MOCK_FAILURE)) process.exit(1);
-if (args.includes('GET')) process.stdout.write(process.env.MOCK_NUMBERS);
+if (args.includes('graphql')) {
+	const nodes = JSON.parse(process.env.MOCK_NODES);
+	for (const node of nodes) {
+		process.stdout.write(JSON.stringify(node) + '\\n');
+	}
+}
 `,
 			{ mode: 0o755 },
 		);
@@ -207,14 +220,15 @@ if (args.includes('GET')) process.stdout.write(process.env.MOCK_NUMBERS);
 				PATH: `${directory}:${process.env.PATH}`,
 				GH_TOKEN: 'test-token',
 				GITHUB_REPOSITORY: 'n8n-io/n8n',
-				RUN_HEAD_OWNER: owner,
-				RUN_HEAD_BRANCH: 'feature/"$(exit 1)',
+				RUN_HEAD_BRANCH: branch,
+				RUN_HEAD_SHA: sha,
 				MOCK_LOG: log,
-				MOCK_NUMBERS: numbers,
+				MOCK_NODES: JSON.stringify(nodes),
 				MOCK_FAILURE: failure,
 			},
 		});
-		return readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse);
+		const raw = readFileSync(log, 'utf8').trim();
+		return raw ? raw.split('\n').map(JSON.parse) : [];
 	};
 
 	it('uses base-branch callers and keeps the external pins in sync', () => {
@@ -234,33 +248,47 @@ if (args.includes('GET')) process.stdout.write(process.env.MOCK_NUMBERS);
 		assert.ok(reviews.jobs['dispatch-review'].steps.every((step) => !step.uses));
 	});
 
-	for (const owner of ['n8n-io', 'contributor']) {
-		it(`dispatches each open PR from ${owner} on master`, (t) => {
-			const [lookup, ...calls] = runDispatch(t, { owner, numbers: '123\n456\n' });
-			assert.ok(lookup.includes('--paginate'));
-			assert.ok(lookup.includes('state=open'));
-			assert.ok(lookup.includes(`head=${owner}:feature/"$(exit 1)`));
-			assert.deepEqual(
-				calls,
-				['123', '456'].map((number) => [
-					'api',
-					'-X',
-					'POST',
-					'repos/n8n-io/n8n/actions/workflows/ci-owners-required-reviews.yml/dispatches',
-					'-f',
-					'ref=master',
-					'-f',
-					`inputs[pr_number]=${number}`,
-				]),
-			);
+	it('dispatches each open PR matching head branch and commit SHA on master', (t) => {
+		const sha = 'abc123def456';
+		const [lookup, ...calls] = runDispatch(t, {
+			sha,
+			nodes: [
+				{ number: 123, headRefOid: sha },
+				{ number: 999, headRefOid: 'other-sha' },
+				{ number: 456, headRefOid: sha },
+			],
+		});
+		assert.ok(lookup.includes('graphql'));
+		assert.ok(lookup.includes('--paginate'));
+		assert.ok(lookup.includes('owner=n8n-io'));
+		assert.ok(lookup.includes('repo=n8n'));
+		assert.ok(lookup.includes('branch=feature/"$(exit 1)'));
+		assert.deepEqual(
+			calls,
+			['123', '456'].map((number) => [
+				'api',
+				'-X',
+				'POST',
+				'repos/n8n-io/n8n/actions/workflows/ci-owners-required-reviews.yml/dispatches',
+				'-f',
+				'ref=master',
+				'-f',
+				`inputs[pr_number]=${number}`,
+			]),
+		);
+	});
+
+	it('does not dispatch when no open PR matches', (t) => {
+		assert.equal(runDispatch(t, { nodes: [{ number: 999, headRefOid: 'other-sha' }] }).length, 1);
+	});
+
+	for (const missing of [{ branch: '' }, { sha: '' }]) {
+		it(`exits without calling gh when ${Object.keys(missing)[0]} is empty`, (t) => {
+			assert.deepEqual(runDispatch(t, missing), []);
 		});
 	}
 
-	it('does not dispatch when no open PR matches', (t) => {
-		assert.equal(runDispatch(t, { numbers: '' }).length, 1);
-	});
-
-	for (const failure of ['GET', 'POST']) {
+	for (const failure of ['graphql', 'POST']) {
 		it(`fails when the ${failure} request fails`, (t) => {
 			assert.throws(() => runDispatch(t, { failure }));
 		});
@@ -780,5 +808,33 @@ describe('unpublished package handling', () => {
 		assert.equal(releasePublish.jobs['setup-trusted-publishing'], undefined);
 		assert.deepEqual(publish.needs, ['determine-version-info']);
 		assert.equal(publish.if, 'github.event.pull_request.merged == true');
+	});
+
+	it('isolates workflow_dispatch in release-publish.yml to verify-trusted-publishing only', () => {
+		const { jobs } = releasePublish;
+		assert.equal(
+			jobs['verify-trusted-publishing'].if,
+			"github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/release/'))",
+		);
+		assert.equal(
+			jobs['determine-version-info'].if,
+			"github.event_name == 'pull_request' && github.event.pull_request.merged == true",
+		);
+
+		for (const [name, job] of Object.entries(jobs)) {
+			if (name === 'verify-trusted-publishing' || name === 'determine-version-info') continue;
+			const needs = Array.isArray(job.needs) ? job.needs : job.needs ? [job.needs] : [];
+			assert.ok(
+				needs.includes('determine-version-info'),
+				`Job '${name}' must depend on determine-version-info so workflow_dispatch skips it`,
+			);
+			if (typeof job.if === 'string' && job.if.includes('always()')) {
+				assert.ok(
+					job.if.includes('github.event.pull_request.merged == true') ||
+						job.if.includes("needs.publish-to-npm.result == 'success'"),
+					`Job '${name}' uses always() without guarding against workflow_dispatch`,
+				);
+			}
+		}
 	});
 });

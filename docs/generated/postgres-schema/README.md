@@ -168,7 +168,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.self_healing_investigation](public.self_healing_investigation.md) | 13 |  | BASE TABLE |
 | [public.self_healing_result](public.self_healing_result.md) | 14 |  | BASE TABLE |
 | [public.service_account_client_credential](public.service_account_client_credential.md) | 7 |  | BASE TABLE |
-| [public.service_account_details](public.service_account_details.md) | 4 |  | BASE TABLE |
+| [public.service_account_details](public.service_account_details.md) | 6 |  | BASE TABLE |
 | [public.settings](public.settings.md) | 3 |  | BASE TABLE |
 | [public.shared_credentials](public.shared_credentials.md) | 5 |  | BASE TABLE |
 | [public.shared_knowledge_collection](public.shared_knowledge_collection.md) | 5 |  | BASE TABLE |
@@ -493,6 +493,7 @@ erDiagram
 "public.self_healing_result" }o--|| "public.self_healing_configuration" : "FOREIGN KEY (#quot;configurationId#quot;) REFERENCES self_healing_configuration(id) ON DELETE CASCADE"
 "public.service_account_client_credential" }o--|| "public.trusted_source" : "FOREIGN KEY (#quot;trustedSourceId#quot;) REFERENCES trusted_source(id) ON DELETE CASCADE"
 "public.service_account_client_credential" }o--|| "public.service_account_details" : "FOREIGN KEY (#quot;serviceAccountId#quot;) REFERENCES service_account_details(#quot;userId#quot;) ON DELETE CASCADE"
+"public.service_account_details" }o--o| "public.user" : "FOREIGN KEY (#quot;createdById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
 "public.service_account_details" |o--|| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE CASCADE"
 "public.shared_credentials" }o--|| "public.credentials_entity" : "FOREIGN KEY (#quot;credentialsId#quot;) REFERENCES credentials_entity(id) ON DELETE CASCADE"
 "public.shared_credentials" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
@@ -2215,6 +2216,8 @@ erDiagram
 }
 "public.service_account_details" {
   timestamp_3__with_time_zone createdAt
+  uuid createdById FK
+  text description
   varchar_128_ name
   timestamp_3__with_time_zone updatedAt
   uuid userId FK

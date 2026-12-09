@@ -184,14 +184,10 @@ filters:
     forks: true
     paths:
       - .github/scripts/**
-      - .github/actions/ci-filter/**
+      - .github/actions/**
       - .github/ci-filters/**
+      - .github/workflows/**
       - packages/packaging/**
-      - .github/workflows/ci-pull-requests.yml
-      - .github/workflows/ci-pr-policy-reusable.yml
-      - .github/workflows/release-*-volume-reusable.yml
-      - .github/workflows/sbom-validation-callable.yml
-      - .github/workflows/test-workflow-scripts-reusable.yml
       - .devcontainer/codespaces/*.mjs
       - OWNERS
       - .gitignore

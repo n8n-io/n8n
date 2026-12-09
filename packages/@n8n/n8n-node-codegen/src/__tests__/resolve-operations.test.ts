@@ -176,6 +176,48 @@ describe('resolveOperations', () => {
 		]);
 	});
 
+	it('should replace a flattened object with its fields, which are optional when the object is optional', () => {
+		const additionalOptions = {
+			name: 'additionalOptions',
+			location: 'body' as const,
+			required: false,
+			deprecated: false,
+			schema: {
+				type: 'object',
+				required: ['days'],
+				properties: {
+					days: { type: 'integer' },
+					categories: { type: 'array', items: { type: 'string', enum: ['nodes'] } },
+				},
+			},
+		};
+		const { rows, errors } = resolveOperations(
+			spec(operation('generateAudit', { parameters: [additionalOptions] })),
+			{ generateAudit: { flatten: 'additionalOptions', default: true } },
+			'workflow',
+		);
+
+		expect(errors).toEqual([]);
+		expect(rows[0].operation.parameters).toEqual([
+			{
+				name: 'days',
+				location: 'body',
+				property: 'additionalOptions.days',
+				required: false,
+				deprecated: false,
+				schema: { type: 'integer' },
+			},
+			{
+				name: 'categories',
+				location: 'body',
+				property: 'additionalOptions.categories',
+				required: false,
+				deprecated: false,
+				schema: { type: 'array', items: { type: 'string', enum: ['nodes'] } },
+			},
+		]);
+	});
+
 	it('should report a flatten entry that the generator cannot apply', () => {
 		const list = (name: string, location: 'body' | 'wholeBody' = 'body') => ({
 			name,
@@ -198,7 +240,7 @@ describe('resolveOperations', () => {
 		);
 
 		expect(errors).toEqual([
-			'flatten: "createUser" has no body field "body" that is a list of objects.',
+			'flatten: "createUser" has no body field "body" that is an object or a list of objects.',
 			'flatten: "createTags" gets two fields with the name "name".',
 		]);
 	});

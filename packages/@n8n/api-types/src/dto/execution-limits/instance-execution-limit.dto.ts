@@ -16,11 +16,6 @@ const instanceExecutionLimitShape = {
 		description: 'Maximum executions allowed across the instance per period, or null for no limit.',
 		example: 100_000,
 	}),
-	defaultProjectMaxExecutions: executionLimitMaxExecutionsSchema.nullable().openapi({
-		description:
-			'Default execution limit for new team projects, or null for no default. Cannot be above maxExecutions.',
-		example: 10_000,
-	}),
 };
 
 /** Instance execution limit returned by `GET` and `PUT` on both internal and public APIs. */
@@ -37,6 +32,5 @@ export function toInstanceExecutionLimit(
 	return {
 		periodUnit: settings.periodUnit,
 		maxExecutions: settings.instanceMaxExecutions,
-		defaultProjectMaxExecutions: settings.defaultProjectMaxExecutions,
 	};
 }
