@@ -4,6 +4,7 @@ import type { IConnections, IWorkflowBase, Workflow } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
+import { SubWorkflowCallCarrier } from '../sub-workflow-call-carrier';
 import { WorkflowPreExecute } from '../workflow-pre-execute';
 
 import { PreExecuteBlockedError } from '@/errors/pre-execute-blocked.error';
@@ -57,6 +58,7 @@ describe('WorkflowPreExecute', () => {
 			workflowContext,
 			'user',
 			undefined,
+			undefined,
 		]);
 	});
 
@@ -76,6 +78,7 @@ describe('WorkflowPreExecute', () => {
 			workflowContext,
 			undefined,
 			{ id: 'parent-wf' },
+			expect.any(SubWorkflowCallCarrier),
 		]);
 	});
 
@@ -119,6 +122,7 @@ describe('WorkflowPreExecute', () => {
 			workflow,
 			'manual',
 			workflowContext,
+			undefined,
 			undefined,
 			undefined,
 		]);
@@ -192,6 +196,116 @@ describe('WorkflowPreExecute', () => {
 		await preExecute.run(data, 'manual', undefined, pinData);
 
 		expect(data.pinData).toBeUndefined();
+	});
+
+	describe('sub-workflow call hook', () => {
+		const onlyHooks = (...names: string[]) =>
+			externalHooks.hasHook.mockImplementation((name) => names.includes(name));
+
+		const runAsSubWorkflow = async (data: IWorkflowBase = workflowData) =>
+			await preExecute.run(data, 'integrated', undefined, undefined, 'project-1', 'parent-wf');
+
+		it('runs workflow.preSubWorkflowCall for a sub-workflow run', async () => {
+			await runAsSubWorkflow();
+
+			expect(externalHooks.run).toHaveBeenCalledWith('workflow.preSubWorkflowCall', [
+				{ callerWorkflowId: 'parent-wf', targetWorkflowId: 'wf-1', targetWorkflowName: 'Test' },
+				expect.any(SubWorkflowCallCarrier),
+			]);
+		});
+
+		it('does not run it when no workflow called this one', async () => {
+			await preExecute.run(workflowData, 'webhook', 'user');
+
+			expect(externalHooks.run).not.toHaveBeenCalledWith(
+				'workflow.preSubWorkflowCall',
+				expect.anything(),
+			);
+		});
+
+		it('gives workflow.preExecute the carrier that the caller hook filled', async () => {
+			externalHooks.run.mockImplementation(async (name, args) => {
+				if (name === 'workflow.preSubWorkflowCall') {
+					(args![1] as SubWorkflowCallCarrier).set('secret-token');
+				}
+			});
+
+			await runAsSubWorkflow();
+
+			const preExecuteArgs = externalHooks.run.mock.calls.find(
+				([name]) => name === 'workflow.preExecute',
+			)![1] as unknown[];
+			const carrier = preExecuteArgs[5] as SubWorkflowCallCarrier;
+			expect(carrier.get()).toBe('secret-token');
+		});
+
+		it('runs the caller hook before workflow.preExecute', async () => {
+			await runAsSubWorkflow();
+
+			expect(externalHooks.run.mock.calls.map(([name]) => name)).toEqual([
+				'workflow.preSubWorkflowCall',
+				'workflow.preExecute',
+			]);
+		});
+
+		it('runs the caller hook when no workflow.preExecute hook is registered', async () => {
+			onlyHooks('workflow.preSubWorkflowCall');
+
+			await runAsSubWorkflow();
+
+			expect(externalHooks.run).toHaveBeenCalledTimes(1);
+			expect(externalHooks.run).toHaveBeenCalledWith(
+				'workflow.preSubWorkflowCall',
+				expect.anything(),
+			);
+		});
+
+		it('gives workflow.preExecute no carrier when the run has no caller', async () => {
+			await preExecute.run(workflowData, 'webhook', 'user');
+
+			const [, args] = externalHooks.run.mock.calls[0];
+			expect((args as unknown[])[5]).toBeUndefined();
+		});
+
+		it('blocks the run and skips workflow.preExecute when the caller hook throws', async () => {
+			const blocked = new UserError('token exchange failed');
+			externalHooks.run.mockImplementation(async (name) => {
+				if (name === 'workflow.preSubWorkflowCall') throw blocked;
+			});
+
+			await expect(runAsSubWorkflow()).rejects.toSatisfy(
+				(error: unknown) => error instanceof PreExecuteBlockedError && error.cause === blocked,
+			);
+
+			expect(externalHooks.run).not.toHaveBeenCalledWith('workflow.preExecute', expect.anything());
+		});
+
+		it('does not run the caller hook when admission refuses the run', async () => {
+			policyEnforcementService.hasChecksFor.mockReturnValue(true);
+			policyEnforcementService.enforceExecutionAdmission.mockRejectedValue(
+				new PolicyViolationError([{ message: 'Execution blocked' } as PolicyViolation]),
+			);
+
+			await expect(runAsSubWorkflow()).rejects.toBeInstanceOf(PolicyViolationError);
+
+			expect(externalHooks.run).not.toHaveBeenCalled();
+		});
+
+		it('does not write the carrier value onto the workflow data', async () => {
+			externalHooks.run.mockImplementation(async (name, args) => {
+				if (name === 'workflow.preSubWorkflowCall') {
+					(args![1] as SubWorkflowCallCarrier).set('secret-token');
+				}
+			});
+			const data: IWorkflowBase = { ...workflowData };
+
+			const workflow = await runAsSubWorkflow(data);
+
+			expect(JSON.stringify(data)).not.toContain('secret-token');
+			expect(JSON.stringify([workflow?.staticData, workflow?.settings])).not.toContain(
+				'secret-token',
+			);
+		});
 	});
 
 	describe('execution admission', () => {
