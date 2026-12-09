@@ -50,6 +50,21 @@ export const PLATFORM_TELEMETRY = defineTelemetryEvents({
 			variant: z.union([z.string(), z.boolean()]).describe('Variant assigned to the user'),
 		}),
 	},
+	USER_EXPOSED_TO_LEVERED_EXPERIMENT: {
+		name: 'User exposed to Levered experiment',
+		description:
+			'Levered served a variant of an optimization to the user in the editor. Reported each time the Levered SDK fetches a variant, so one user can have several events for one optimization.',
+		properties: z.object({
+			optimization_id: z.string().describe('Levered optimization UUID'),
+			optimization_name: z.string().optional().describe('Levered optimization display name'),
+			variant: z.string().describe('JSON object with the factor values that Levered served'),
+			is_holdout: z.boolean().describe('Levered routed the user to the holdout (control) group'),
+			trained: z
+				.boolean()
+				.describe('The Levered model had enough data to route. False means a random variant'),
+			exposed_at: z.string().describe('ISO 8601 time when the editor received the variant'),
+		}),
+	},
 	USER_OPENED_ACCOUNT_MENU: {
 		name: 'User opened account menu',
 		description:

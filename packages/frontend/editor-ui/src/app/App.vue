@@ -9,6 +9,7 @@ import { useBannersStore } from '@/features/shared/banners/banners.store';
 import AppChatPanel from '@/app/components/app/AppChatPanel.vue';
 import E2ETestModeMarker from '@/app/components/app/E2ETestModeMarker.vue';
 
+import { useLevered } from '@/app/composables/useLevered';
 import { useHistoryHelper } from '@/app/composables/useHistoryHelper';
 import { useBackendStatus } from '@/app/composables/useBackendStatus';
 import { useTelemetryContext } from '@/app/composables/useTelemetryContext';
@@ -86,6 +87,21 @@ useHistoryHelper(route, workflowDocumentId);
 useWorkflowDiffRouting();
 
 useTelemetryInitializer();
+
+// TEMP Levered smoke test. Do not commit. Revert with `git checkout -- src/app/App.vue`.
+const leveredSmokeTest = useLevered();
+watch(
+	leveredSmokeTest.isEnabled,
+	async (enabled) => {
+		const optimizationId = 'a194c89c-5c7a-4ec3-a456-0a41817f961b';
+		// eslint-disable-next-line no-console
+		console.log('[levered] enabled:', enabled, 'anonymousId:', leveredSmokeTest.anonymousId.value);
+		if (!enabled) return;
+		// eslint-disable-next-line no-console
+		console.log('[levered]', await leveredSmokeTest.getVariant({ optimizationId, fallback: {} }));
+	},
+	{ immediate: true },
+);
 
 // Initialize global backend status tracking
 useBackendStatus();

@@ -334,6 +334,9 @@ catalogs:
     '@langchain/openai':
       specifier: 1.4.4
       version: 1.4.4
+    '@levered_dev/sdk':
+      specifier: 0.3.3
+      version: 0.3.3
     '@lezer/generator':
       specifier: 1.8.0
       version: 1.8.0
@@ -7136,6 +7139,9 @@ importers:
 
   packages/frontend/editor-ui:
     dependencies:
+      '@levered_dev/sdk':
+        specifier: 'catalog:'
+        version: 0.3.3(react@18.2.0)
       cronstrue:
         specifier: 'catalog:'
         version: 3.27.0
@@ -14246,6 +14252,14 @@ packages:
     engines: {node: '>=20'}
     peerDependencies:
       '@langchain/core': ^1.0.0
+
+  '@levered_dev/sdk@0.3.3':
+    resolution: {integrity: sha512-o3Nfrq9Gi8qNA42yHu5qG18m2ykBAX6B31Mlx7qzznDvDG93EYw5DPb/45XmBG5cc1MVigR1t4Y9oMxph2QXlA==}
+    peerDependencies:
+      react: '>=18.0.0'
+    peerDependenciesMeta:
+      react:
+        optional: true
 
   '@lezer/common@1.2.1':
     resolution: {integrity: sha512-yemX0ZD2xS/73llMZIK6KplkjIjf2EvAHcinDi/TfJ9hS25G0388+ClHt6/3but0oOxinTcQHJLDXh6w1crzFQ==}
@@ -32868,6 +32882,10 @@ snapshots:
       weaviate-client: 3.9.0(patch_hash=fa0a287aabbb267a9390a72cb310a641afd7fb1d96311589acd38137739f4a99)(encoding@0.1.13)
     transitivePeerDependencies:
       - encoding
+
+  '@levered_dev/sdk@0.3.3(react@18.2.0)':
+    optionalDependencies:
+      react: 18.2.0
 
   '@lezer/common@1.2.1': {}
 
