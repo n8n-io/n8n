@@ -3,7 +3,6 @@ import { onBeforeMount, ref, watch, watchEffect, computed, h } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { IWorkflowDb, UserAction } from '@/Interface';
 import {
-	VIEWS,
 	WORKFLOW_HISTORY_VERSION_UNPUBLISH,
 	WORKFLOW_HISTORY_PUBLISH_MODAL_KEY,
 	WORKFLOW_HISTORY_NAME_VERSION_MODAL_KEY,
@@ -11,6 +10,7 @@ import {
 	WORKFLOW_HISTORY_PUBLISH_TIMELINE_TAB,
 	EnterpriseEditionFeature,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import type {
@@ -24,7 +24,6 @@ import WorkflowHistoryList from '../components/WorkflowHistoryList.vue';
 import WorkflowHistoryContent from '../components/WorkflowHistoryContent.vue';
 import WorkflowHistoryDiff from './WorkflowHistoryDiff.vue';
 import WorkflowPublishTimelineContent from '../components/WorkflowPublishTimelineContent.vue';
-import Modal from '@/app/components/Modal.vue';
 import { useWorkflowHistoryStore } from '../workflowHistory.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
@@ -36,7 +35,7 @@ import { getResourcePermissions } from '@n8n/permissions';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import type { IUser } from 'n8n-workflow';
 
-import { N8nBadge, N8nHeading, N8nIcon, N8nTabs } from '@n8n/design-system';
+import { N8nBadge, N8nDialog, N8nDialogBody, N8nText, N8nIcon, N8nTabs } from '@n8n/design-system';
 import type { TabOptions } from '@n8n/design-system';
 import { createEventBus } from '@n8n/utils/event-bus';
 import type { WorkflowHistoryVersionUnpublishModalEventBusEvents } from '../components/WorkflowHistoryVersionUnpublishModal.vue';
@@ -124,10 +123,15 @@ const publishedWorkflowVersionId = computed(() => {
 	return publishedVersionId;
 });
 
+// One slow action at a time, so a repeated click cannot clone twice.
+const pendingVersionId = ref<WorkflowVersionId | null>(null);
+
 const actions = computed<Array<UserAction<IUser>>>(() =>
 	availableActionTypes.value.map((value) => ({
 		label: i18n.baseText(`workflowHistory.item.actions.${value}`),
 		disabled:
+			(pendingVersionId.value !== null &&
+				(value === 'clone' || value === 'restore' || value === 'download')) ||
 			(value === 'clone' && !workflowPermissions.value.create) ||
 			((value === 'restore' || value === 'name') && !workflowPermissions.value.update) ||
 			((value === 'publish' || value === 'unpublish') && !workflowPermissions.value.publish),
@@ -319,7 +323,7 @@ const publishWorkflowVersion = (id: WorkflowVersionId, data: WorkflowHistoryActi
 
 				if (success) {
 					// Refresh the published workflow to get the latest publishedVersion from workflowPublishHistory
-					publishedWorkflow.value = workflowsListStore.getWorkflowById(workflowId.value);
+					publishedWorkflow.value = workflowsListStore.getWorkflowById(workflowId.value) ?? null;
 
 					// Update the history list with the new name, description, and workflowPublishHistory
 					const historyItem = workflowHistory.value.find(
@@ -362,7 +366,7 @@ const publishWorkflowVersion = (id: WorkflowVersionId, data: WorkflowHistoryActi
 	});
 };
 
-const unpublishWorkflowVersion = (id: WorkflowVersionId, data: WorkflowHistoryAction['data']) => {
+const unpublishWorkflowVersion = (id: WorkflowVersionId) => {
 	if (publishedWorkflowVersionId.value !== id) {
 		return;
 	}
@@ -377,7 +381,7 @@ const unpublishWorkflowVersion = (id: WorkflowVersionId, data: WorkflowHistoryAc
 			return;
 		}
 
-		publishedWorkflow.value = workflowsListStore.getWorkflowById(workflowId.value);
+		publishedWorkflow.value = workflowsListStore.getWorkflowById(workflowId.value) ?? null;
 
 		toast.showMessage({
 			title: i18n.baseText('workflowHistory.action.unpublish.success.title'),
@@ -391,7 +395,7 @@ const unpublishWorkflowVersion = (id: WorkflowVersionId, data: WorkflowHistoryAc
 		name: WORKFLOW_HISTORY_VERSION_UNPUBLISH,
 		data: {
 			workflowId: workflowId.value,
-			versionName: data.versionName,
+			workflowName: publishedWorkflow.value?.name ?? '',
 			eventBus: unpublishEventBus,
 		},
 	});
@@ -458,6 +462,19 @@ const nameWorkflowVersion = async (id: WorkflowVersionId, data: WorkflowHistoryA
 	});
 };
 
+const runSlowAction = async (id: WorkflowVersionId, run: () => Promise<void>) => {
+	if (pendingVersionId.value) {
+		return;
+	}
+
+	pendingVersionId.value = id;
+	try {
+		await run();
+	} finally {
+		pendingVersionId.value = null;
+	}
+};
+
 const onAction = async ({ action, id, data }: WorkflowHistoryAction) => {
 	try {
 		switch (action) {
@@ -466,22 +483,28 @@ const onAction = async ({ action, id, data }: WorkflowHistoryAction) => {
 				sendTelemetry('User opened version in new tab');
 				break;
 			case WORKFLOW_HISTORY_ACTIONS.DOWNLOAD:
-				await workflowHistoryStore.downloadVersion(workflowId.value, id, data);
-				sendTelemetry('User downloaded version');
+				await runSlowAction(id, async () => {
+					await workflowHistoryStore.downloadVersion(workflowId.value, id, data);
+					sendTelemetry('User downloaded version');
+				});
 				break;
 			case WORKFLOW_HISTORY_ACTIONS.CLONE:
-				await cloneWorkflowVersion(id, data);
-				sendTelemetry('User cloned version');
+				await runSlowAction(id, async () => {
+					await cloneWorkflowVersion(id, data);
+					sendTelemetry('User cloned version');
+				});
 				break;
 			case WORKFLOW_HISTORY_ACTIONS.RESTORE:
-				await restoreWorkflowVersion(id);
-				sendTelemetry('User restored version');
+				await runSlowAction(id, async () => {
+					await restoreWorkflowVersion(id);
+					sendTelemetry('User restored version');
+				});
 				break;
 			case WORKFLOW_HISTORY_ACTIONS.PUBLISH:
 				publishWorkflowVersion(id, data);
 				break;
 			case WORKFLOW_HISTORY_ACTIONS.UNPUBLISH:
-				unpublishWorkflowVersion(id, data);
+				unpublishWorkflowVersion(id);
 				break;
 			case WORKFLOW_HISTORY_ACTIONS.NAME:
 				await nameWorkflowVersion(id, data);
@@ -553,7 +576,11 @@ const onDiffVersionsChange = async ({
 	await router.push(createCompareRoute(sourceVersionId, targetVersionId));
 };
 
-const closeCompareView = async () => {
+const historyDiffModalOpen = computed(
+	() => uiStore.modalsById[WORKFLOW_HISTORY_DIFF_MODAL_KEY]?.open === true,
+);
+
+const closeCompareView = async (): Promise<void> => {
 	if (uiStore.modalsById[WORKFLOW_HISTORY_DIFF_MODAL_KEY]?.open) {
 		uiStore.closeModal(WORKFLOW_HISTORY_DIFF_MODAL_KEY);
 	}
@@ -569,6 +596,10 @@ const closeCompareView = async () => {
 		query,
 	});
 };
+
+function onHistoryDiffOpenUpdate(open: boolean) {
+	if (!open) void closeCompareView();
+}
 
 watchEffect(() => {
 	const shouldOpenDiffModal = Boolean(
@@ -621,11 +652,11 @@ watchEffect(async () => {
 <template>
 	<div :class="$style.view">
 		<div :class="$style.header">
-			<N8nHeading tag="h2" size="medium">
+			<N8nText tag="h2" step="md">
 				{{ publishedWorkflow?.name }}
-			</N8nHeading>
+			</N8nText>
 			<span v-if="publishedWorkflow?.isArchived">
-				<N8nBadge class="ml-s" theme="tertiary" bold data-test-id="workflow-archived-tag">
+				<N8nBadge class="ml-s" variant="outline" data-test-id="workflow-archived-tag">
 					{{ i18n.baseText('workflows.item.archived') }}
 				</N8nBadge>
 			</span>
@@ -657,6 +688,7 @@ watchEffect(async () => {
 				:evaluated-prune-time-in-hours="workflowHistoryStore.evaluatedPruneTime"
 				:is-list-loading="isListLoading"
 				:published-version-id="publishedWorkflowVersionId"
+				:pending-version-id="pendingVersionId"
 				:is-workflow-diffs-enabled="isWorkflowDiffsEnabled"
 				@action="onAction"
 				@preview="onPreview"
@@ -664,7 +696,9 @@ watchEffect(async () => {
 				@load-more="loadMore"
 				@upgrade="onUpgrade"
 			/>
+			<!-- Keep pagination state scoped to one workflow. -->
 			<WorkflowPublishTimelineContent
+				:key="workflowId"
 				v-if="canRender && activeTab === 'publishTimeline'"
 				:workflow-id="workflowId"
 				:selected-version-id="versionId"
@@ -680,22 +714,24 @@ watchEffect(async () => {
 				:actions="actions"
 				:is-list-loading="isListLoading"
 				:is-first-item-shown="isFirstItemShown"
+				:pending-version-id="pendingVersionId"
 				@action="onAction"
 			/>
 		</div>
-		<Modal
+		<N8nDialog
 			v-if="isWorkflowDiffsEnabled && diffWithVersionId && versionId"
-			:name="WORKFLOW_HISTORY_DIFF_MODAL_KEY"
-			:custom-class="$style.workflowHistoryDiffModal"
-			height="100%"
-			width="100%"
-			max-width="100%"
-			max-height="100%"
-			:close-on-press-escape="false"
-			:show-close="false"
-			:before-close="closeCompareView"
+			:open="historyDiffModalOpen"
+			size="cover"
+			:show-close-button="false"
+			:close-on-escape="false"
+			:aria-label="i18n.baseText('workflowDiff.compare')"
+			:container-class="$style.workflowHistoryDiffModal"
+			@update:open="onHistoryDiffOpenUpdate"
 		>
-			<template #content>
+			<N8nDialogBody
+				:class="$style.workflowHistoryDiffBody"
+				data-test-id="workflowHistoryDiff-modal"
+			>
 				<WorkflowHistoryDiff
 					:key="`${versionId}:${diffWithVersionId}`"
 					:workflow-id="workflowId"
@@ -705,8 +741,8 @@ watchEffect(async () => {
 					@versions-change="onDiffVersionsChange"
 					@close="closeCompareView"
 				/>
-			</template>
-		</Modal>
+			</N8nDialogBody>
+		</N8nDialog>
 	</div>
 </template>
 <style module lang="scss">
@@ -734,18 +770,8 @@ watchEffect(async () => {
 	align-items: center;
 	padding: var(--spacing--xs) 0 0 var(--spacing--sm);
 	border-left: var(--border-width) var(--border-style) var(--color--foreground);
+	border-bottom: var(--border-width) var(--border-style) var(--color--foreground);
 	position: relative;
-
-	&::after {
-		content: '';
-		position: absolute;
-		bottom: 1px;
-		left: 0;
-		right: 0;
-		height: var(--border-width);
-		background-color: var(--color--foreground);
-		z-index: 1;
-	}
 }
 
 .closeButton {
@@ -781,21 +807,11 @@ watchEffect(async () => {
 }
 
 .workflowHistoryDiffModal {
-	margin-bottom: 0;
-	border-radius: 0;
+	--n8n-dialog-content--padding: 0;
+	overflow: hidden;
+}
 
-	:global(.el-dialog__header) {
-		display: none;
-		padding: 0;
-		margin: 0;
-	}
-
-	:global(.el-dialog__body) {
-		padding: 0;
-	}
-
-	:global(.el-dialog__headerbtn) {
-		display: none;
-	}
+.workflowHistoryDiffBody {
+	overflow: hidden;
 }
 </style>

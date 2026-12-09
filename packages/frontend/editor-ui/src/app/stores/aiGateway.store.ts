@@ -1,10 +1,10 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
-import type { INode } from 'n8n-workflow';
+import { isMcpAiGatewayAuthentication, type INode } from 'n8n-workflow';
 import type { AiGatewayConfigDto, AiGatewayUsageEntry } from '@n8n/api-types';
 import { STORES } from '@n8n/stores';
 import { useRootStore } from '@n8n/stores/useRootStore';
-
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import {
 	getGatewayConfig,
 	getGatewayWallet,
@@ -13,6 +13,14 @@ import {
 import { TIME } from '@/app/constants';
 
 const OPERATION_ONLY = '__operation_only__';
+
+function hasNestedProperty(value: unknown, key: string): boolean {
+	if (Array.isArray(value)) return value.some((item) => hasNestedProperty(item, key));
+	if (value === null || typeof value !== 'object') return false;
+
+	if (Object.prototype.hasOwnProperty.call(value, key)) return true;
+	return Object.values(value).some((item) => hasNestedProperty(item, key));
+}
 
 // The balance is shown in passive spots (sidebar pill, model selectors, node
 // creator) that each fetch on mount, so it gets re-requested constantly during a
@@ -70,8 +78,26 @@ export function usesFreeCreditsLabel(
 	return hasEverToppedUp !== true && (balance === undefined || balance > 0);
 }
 
+// On trial and free plans, the gateway hides the premium models of these nodes.
+const PREMIUM_MODEL_NODE_TYPES = new Set([
+	'@n8n/n8n-nodes-langchain.openAi',
+	'@n8n/n8n-nodes-langchain.anthropic',
+	'@n8n/n8n-nodes-langchain.googleGemini',
+	'@n8n/n8n-nodes-langchain.lmChatOpenAi',
+	'@n8n/n8n-nodes-langchain.lmChatAnthropic',
+	'@n8n/n8n-nodes-langchain.lmChatGoogleGemini',
+	'@n8n/n8n-nodes-langchain.lmOpenAi',
+	'@n8n/n8n-nodes-langchain.openAiAssistant',
+]);
+
 export const useAiGatewayStore = defineStore(STORES.AI_GATEWAY, () => {
 	const rootStore = useRootStore();
+	const settingsStore = useSettingsStore();
+
+	const isTrialOrFreePlan = computed(() => {
+		const planGroup = settingsStore.settings.license?.planGroup;
+		return planGroup === 'trial' || planGroup === 'free';
+	});
 
 	const config = ref<AiGatewayConfigDto | null>(null);
 	const balance = ref<number | undefined>(undefined);
@@ -144,10 +170,16 @@ export const useAiGatewayStore = defineStore(STORES.AI_GATEWAY, () => {
 	}
 
 	function isNodeSupported(nodeName: string): boolean {
-		return config.value?.nodes.includes(nodeName) ?? false;
+		if (!config.value) return false;
+		return (
+			config.value.nodes.includes(nodeName) ||
+			config.value.nodes.includes(stripToolSuffix(nodeName))
+		);
 	}
 
 	function isCredentialTypeSupported(credentialType: string): boolean {
+		// Registry MCP servers generate these types only for a server the AI Gateway lists.
+		if (isMcpAiGatewayAuthentication(credentialType)) return true;
 		return config.value?.credentialTypes.includes(credentialType) ?? false;
 	}
 
@@ -199,9 +231,46 @@ export const useAiGatewayStore = defineStore(STORES.AI_GATEWAY, () => {
 		return typeVersion >= minVersion;
 	}
 
+	/** Checks whether AI Gateway can replace the node's custom credential. */
+	function isNodeEligible(
+		node: Pick<INode, 'type' | 'typeVersion' | 'parameters'>,
+		credentialType: string,
+		resolvedParameters: Record<string, unknown> = node.parameters,
+	): boolean {
+		if (!config.value || !isNodeSupported(node.type)) return false;
+		if (!isCredentialTypeSupported(credentialType)) return false;
+		if (!isNodeTypeVersionSupported(node.type, node.typeVersion)) return false;
+
+		const nodeKey = config.value.nodes.includes(node.type) ? node.type : stripToolSuffix(node.type);
+		const hiddenProperties = config.value.hiddenNodeProperties?.[nodeKey];
+		if (hiddenProperties?.some((property) => hasNestedProperty(node.parameters, property))) {
+			return false;
+		}
+
+		const supportedActions = config.value.supportedActions?.[nodeKey];
+		if (!supportedActions) return true;
+
+		const resource =
+			typeof resolvedParameters.resource === 'string'
+				? resolvedParameters.resource
+				: OPERATION_ONLY;
+		const operation =
+			typeof resolvedParameters.operation === 'string' ? resolvedParameters.operation : undefined;
+
+		return operation !== undefined && supportedActions[resource]?.includes(operation) === true;
+	}
+
 	function hasGatewayManagedCredential(node: INode | null): node is INode {
 		if (!node?.credentials) return false;
 		return Object.values(node.credentials).some((cred) => cred.__aiGatewayManaged === true);
+	}
+
+	function hasHiddenPremiumModels(node: INode | null): boolean {
+		return (
+			isTrialOrFreePlan.value &&
+			hasGatewayManagedCredential(node) &&
+			PREMIUM_MODEL_NODE_TYPES.has(stripToolSuffix(node.type))
+		);
 	}
 
 	function isNodePropertyHidden(node: INode | null, propertyName: string): boolean {
@@ -258,6 +327,7 @@ export const useAiGatewayStore = defineStore(STORES.AI_GATEWAY, () => {
 		fetchUsage,
 		fetchMoreUsage,
 		isNodeSupported,
+		isNodeEligible,
 		isNodeTypeVersionSupported,
 		isCredentialTypeSupported,
 		canServeCredentialType,
@@ -265,5 +335,6 @@ export const useAiGatewayStore = defineStore(STORES.AI_GATEWAY, () => {
 		isActionOptionVisible,
 		isNodePropertyHidden,
 		hasGatewayManagedCredential,
+		hasHiddenPremiumModels,
 	};
 });

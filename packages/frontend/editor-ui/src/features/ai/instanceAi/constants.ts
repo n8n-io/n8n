@@ -2,22 +2,13 @@ import { INSTANCE_AI_THREAD_SOURCES, type InstanceAiThreadSource } from '@n8n/ap
 
 export const INSTANCE_AI_VIEW = 'InstanceAi';
 export const INSTANCE_AI_THREAD_VIEW = 'InstanceAiThread';
-export const INSTANCE_AI_SETTINGS_VIEW = 'InstanceAiSettings';
+/** The session timeline of an Assistant agent thread. */
+export const INSTANCE_AI_THREAD_SESSION_VIEW = 'InstanceAiThreadSession';
+export const INSTANCE_AI_THREADS_VIEW = 'InstanceAiThreads';
+export { INSTANCE_AI_SETTINGS_VIEW } from '@n8n/frontend-constants/instance-ai';
 export const INSTANCE_AI_PROJECT_ID_QUERY = 'projectId';
-/**
- * Query flag for the new-agent view: `mode=manual` skips the Instance AI flow
- * and opens the standalone builder directly. A mode switch only — the agent id
- * still travels exclusively in history state.
- */
-export const INSTANCE_AI_CREATE_AGENT_MODE_QUERY = 'mode';
-export const INSTANCE_AI_CREATE_AGENT_MODE_MANUAL = 'manual';
-/**
- * History-state key for the agent id minted at the click. Carried to the
- * new-agent view so the "clicked" and "created" events share a join key even
- * though no agent exists yet. Kept out of the URL so a hand-authored query
- * cannot force the view to adopt an arbitrary id.
- */
-export const INSTANCE_AI_PENDING_AGENT_ID_STATE = 'instanceAiPendingAgentId';
+export const INSTANCE_AI_APP_ID_QUERY = 'appId';
+export const INSTANCE_AI_PENDING_APP_ID_QUERY = 'pendingAppId';
 /** Entry-point source carried into the empty view when a hand-off can't create a thread yet. */
 export const INSTANCE_AI_SOURCE_QUERY = 'source';
 
@@ -27,8 +18,24 @@ export const SANDBOX_PROVIDER_LABELS = {
 	'n8n-sandbox': 'n8n Sandbox Service',
 } as const;
 
+/** The env var behind each admin switch. When set, it wins over the saved value. */
+export const INSTANCE_AI_SWITCH_ENV_VARS = {
+	enabled: 'N8N_INSTANCE_AI_ENABLED',
+	sandboxEnabled: 'N8N_INSTANCE_AI_SANDBOX_ENABLED',
+	browserUseEnabled: 'N8N_INSTANCE_AI_BROWSER_USE_ENABLED',
+	cloudBrowserEnabled: 'N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED',
+} as const;
+
+export type InstanceAiEnvManagedSwitch = keyof typeof INSTANCE_AI_SWITCH_ENV_VARS;
+
+export function isInstanceAiEnvManagedSwitch(key: string): key is InstanceAiEnvManagedSwitch {
+	return key in INSTANCE_AI_SWITCH_ENV_VARS;
+}
+
 export type InstanceAiConnectionKind = 'model' | 'sandbox' | 'search';
 export const INSTANCE_AI_NEW_VIEW = 'InstanceAiNew';
+/** Offers "Set up automatically" (Browser Use) on the credential setup card. Off until the option ships again. */
+export const INSTANCE_AI_BROWSER_CREDENTIAL_SETUP_ENABLED = false;
 export const INSTANCE_AI_AGENT_BUILDER_TARGET_METADATA_KEY = 'instanceAiAgentBuilderTarget';
 export const INSTANCE_AI_AGENT_PREVIEW_VIEW_METADATA_KEY = 'instanceAiAgentPreviewView';
 /** Mirrors `AGENT_PREVIEW_SESSION_METADATA_KEY` in `@n8n/instance-ai`. */
@@ -40,10 +47,16 @@ export const INSTANCE_AI_AGENT_PREVIEW_SESSION_METADATA_KEY = 'instanceAiAgentPr
  * `@n8n/instance-ai`.
  */
 export const INSTANCE_AI_PENDING_AGENT_METADATA_KEY = 'instanceAiPendingAgentTarget';
+/** Every agent the model has addressed in this conversation. Mirrors `REGISTRY_METADATA_KEY` in `agent-target-binding.ts` (backend-only). */
+export const INSTANCE_AI_AGENT_BUILDER_TARGETS_METADATA_KEY = 'instanceAiAgentBuilderTargets';
 export const NEW_CONVERSATION_TITLE = 'New conversation';
-export { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
+export {
+	AI_GATEWAY_MANAGED_TAG,
+	INSTANCE_AI_APP_TARGETS_METADATA_KEY,
+	INSTANCE_AI_MCP_SERVER_TARGET_METADATA_KEY,
+	INSTANCE_AI_PENDING_APP_TARGET_METADATA_KEY,
+} from '@n8n/api-types';
 export const BROWSER_USE_CONNECTION_TYPE = 'browser-use';
-export const COMPUTER_USE_CONNECTION_TYPE = 'computer-use';
 
 export const BROWSER_USE_EXTENSION_ID = 'cegmdpndekdfpnafgacidejijecomlhh';
 export const CHROME_EXTENSION_URL = `https://chromewebstore.google.com/detail/n8n-browser-use/${BROWSER_USE_EXTENSION_ID}`;
@@ -57,6 +70,8 @@ export function isInstanceAiThreadSource(value: unknown): value is InstanceAiThr
 const INSTANCE_AI_CHAT_ROUTE_NAMES: ReadonlySet<string> = new Set([
 	INSTANCE_AI_VIEW,
 	INSTANCE_AI_THREAD_VIEW,
+	INSTANCE_AI_THREAD_SESSION_VIEW,
+	INSTANCE_AI_THREADS_VIEW,
 	INSTANCE_AI_NEW_VIEW,
 ]);
 
@@ -75,6 +90,8 @@ export function isNodeChipRemovalKey(key: string): boolean {
 	return NODE_CHIP_REMOVAL_KEYS.has(key);
 }
 
-export const INSTANCE_AI_COMPUTER_USE_SETUP_MODAL_KEY = 'instanceAiComputerUseSetup';
 export const INSTANCE_AI_BROWSER_USE_SETUP_MODAL_KEY = 'instanceAiBrowserUseSetup';
 export const INSTANCE_AI_TOOLS_CONNECTION_MODAL_KEY = 'instanceAiToolsConnection';
+
+/** The personal settings query parameter that opens the list of saved browser logins. */
+export const SAVED_LOGINS_QUERY = 'savedLogins';

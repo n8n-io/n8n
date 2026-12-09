@@ -14,8 +14,6 @@ import type { InstanceAiThreadRepository } from '../repositories/instance-ai-thr
 // The adapter service (a value dependency of the service under test) pulls in
 // the heavy AI runtime at module-load time; stub it out.
 vi.mock('@n8n/instance-ai', () => ({
-	BuilderTemplatesService: class {},
-	builderTemplatesOptionsFromEnv: vi.fn(),
 	wrapUntrustedData: vi.fn((value: unknown) => value),
 }));
 
@@ -43,10 +41,16 @@ function createService() {
 	adapterService.createContext.mockReturnValue(context);
 	adapterService.resolveExperimentGates.mockResolvedValue({
 		configEvalsEnabled: false,
-		mcpConnectionsEnabled: false,
 		conversationHistoryEnabled: false,
+		draftWorkflowPreviewEnabled: false,
+		conciseStyleEnabled: false,
+		setupPanelEnabled: false,
 		nodeUsageEnabled: false,
 		folderExplorationEnabled: false,
+		approvalModesEnabled: false,
+		instanceContextEnabled: false,
+		assistantSkillsEnabled: false,
+		customMcpServersEnabled: false,
 	});
 
 	const service = new InstanceAiTemporaryWorkflowService(

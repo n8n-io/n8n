@@ -1,39 +1,61 @@
-import type { InstanceAiConfig } from '@n8n/config';
-import type { IntervalSchedule } from '@n8n/scheduler';
-import { validateSchedule } from '@n8n/scheduler';
+import type { DatabaseConfig, InstanceAiConfig } from '@n8n/config';
+import { MAX_TIMER_DELAY_SECONDS } from '@n8n/constants';
 import { mock } from 'vitest-mock-extended';
 
 import { InstanceAiCheckpointPruningTask } from '../instance-ai-checkpoint-pruning.task';
 import type { InstanceAiService } from '../instance-ai.service';
+import type { SelfHealingTemporaryWorkflowService } from '../self-healing/self-healing-temporary-workflow.service';
 
 describe('InstanceAiCheckpointPruningTask', () => {
 	const config = mock<InstanceAiConfig>({ pruneInterval: 60 * 60 * 1000 });
 	const instanceAiService = mock<InstanceAiService>();
-	const task = new InstanceAiCheckpointPruningTask(config, instanceAiService);
+	const temporaryWorkflows = mock<SelfHealingTemporaryWorkflowService>();
+	const databaseConfig = mock<DatabaseConfig>({
+		type: 'postgresdb',
+		postgresdb: { statementTimeoutMs: 300_000 },
+	});
+	const task = new InstanceAiCheckpointPruningTask(
+		config,
+		databaseConfig,
+		instanceAiService,
+		temporaryWorkflows,
+	);
 
 	it('should declare the configured prune cadence', () => {
 		expect(task.name).toBe('instance-ai-checkpoint-pruning');
 		expect(task.schedule).toEqual({ kind: 'interval', intervalSeconds: 3600 });
-		expect(task.effects).toBe('idempotent');
-		expect(task.durable).toBe(false);
-		expect(task.runOnTakeover).toBe(true);
-		expect(task.retryDelaySeconds).toBe(30);
+		expect(task.target).toEqual({
+			scope: 'cluster',
+			scheduler: { retryOnFailure: true, timeoutSeconds: 1260 },
+			leaderTimer: { runOnTakeover: true, retryDelaySeconds: 30 },
+		});
+	});
+
+	it('should declare a fractional prune interval as is', () => {
+		const task = new InstanceAiCheckpointPruningTask(
+			mock<InstanceAiConfig>({ pruneInterval: 1_500 }),
+			databaseConfig,
+			instanceAiService,
+			temporaryWorkflows,
+		);
+
+		expect(task.schedule).toEqual({ kind: 'interval', intervalSeconds: 1.5 });
 	});
 
 	it.each([
-		{ pruneInterval: 1_500, expected: 2 },
-		{ pruneInterval: 500, expected: 1 },
-		{ pruneInterval: 1, expected: 1 },
-	])(
-		'should schedule a whole number of seconds for a prune interval of $pruneInterval ms',
-		({ pruneInterval, expected }) => {
-			const task = new InstanceAiCheckpointPruningTask(
-				mock<InstanceAiConfig>({ pruneInterval }),
-				instanceAiService,
-			);
+		{ type: 'postgresdb', statementTimeoutMs: 300_000, timeoutSeconds: 1260 },
+		{ type: 'postgresdb', statementTimeoutMs: 1_200_000, timeoutSeconds: 3960 },
+		{ type: 'postgresdb', statementTimeoutMs: 0, timeoutSeconds: MAX_TIMER_DELAY_SECONDS },
+		{ type: 'sqlite', statementTimeoutMs: 0, timeoutSeconds: 1260 },
+	] as const)(
+		'should time out 5 minutes after three statement timeouts and the cleanup budget ($type, $statementTimeoutMs ms)',
+		({ type, statementTimeoutMs, timeoutSeconds }) => {
+			const database = mock<DatabaseConfig>({ type, postgresdb: { statementTimeoutMs } });
 
-			expect(task.schedule).toEqual({ kind: 'interval', intervalSeconds: expected });
-			expect(() => validateSchedule(task.schedule as IntervalSchedule)).not.toThrow();
+			expect(
+				new InstanceAiCheckpointPruningTask(config, database, instanceAiService, temporaryWorkflows)
+					.target.scheduler.timeoutSeconds,
+			).toBe(timeoutSeconds);
 		},
 	);
 
@@ -42,6 +64,7 @@ describe('InstanceAiCheckpointPruningTask', () => {
 
 		await task.run(signal);
 
+		expect(temporaryWorkflows.cleanupAbandoned).toHaveBeenCalledWith(signal);
 		expect(instanceAiService.pruneExpiredData).toHaveBeenCalledTimes(1);
 		expect(instanceAiService.pruneExpiredData).toHaveBeenCalledWith(expect.any(Number), signal);
 	});

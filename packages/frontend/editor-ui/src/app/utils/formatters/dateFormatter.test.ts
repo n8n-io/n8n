@@ -1,4 +1,4 @@
-import { formatTimeAgo } from './dateFormatter';
+import { convertToDisplayDate, formatTimeAgo } from './dateFormatter';
 
 describe('formatTimeAgo', () => {
 	const now = new Date('2023-07-15T12:00:00Z');
@@ -59,6 +59,13 @@ describe('formatTimeAgo', () => {
 		expect(formatTimeAgo(yesterday)).toBe('Yesterday');
 	});
 
+	test('should count calendar days, not 24 hour windows', () => {
+		// 23 hours ago, but on the previous calendar day
+		expect(formatTimeAgo(new Date('2023-07-14T13:00:00Z'))).toBe('Yesterday');
+		// 47 hours ago, two calendar days back (Thursday)
+		expect(formatTimeAgo(new Date('2023-07-13T13:00:00Z'))).toBe('Thursday');
+	});
+
 	test('should handle edge cases at boundaries', () => {
 		// Exactly 7 days ago
 		const exactlySevenDaysAgo = new Date('2023-07-08T12:00:00Z');
@@ -71,5 +78,59 @@ describe('formatTimeAgo', () => {
 		// Exactly 31 days ago
 		const exactlyThirtyOneDaysAgo = new Date('2023-06-14T12:00:00Z');
 		expect(formatTimeAgo(exactlyThirtyOneDaysAgo)).toBe('June 14, 2023');
+	});
+});
+
+describe('convertToDisplayDate', () => {
+	beforeEach(() => {
+		vi.useFakeTimers({
+			now: new Date('2026-10-27T12:00:00.000Z'),
+			toFake: ['Date'],
+		});
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.unstubAllEnvs();
+	});
+
+	test('formats local date and time without a time zone label by default', () => {
+		vi.stubEnv('TZ', 'Europe/Berlin');
+
+		expect(convertToDisplayDate('2026-10-27T10:20:28.000Z')).toEqual({
+			date: 'Oct 27',
+			time: '11:20:28',
+		});
+	});
+
+	test.each([
+		['Europe/Berlin', '2026-10-27T10:20:28.000Z', 'Oct 27', '11:20:28 GMT+1'],
+		['Europe/Berlin', '2026-07-15T10:20:28.000Z', 'Jul 15', '12:20:28 GMT+2'],
+		['UTC', '2026-10-27T10:20:28.000Z', 'Oct 27', '10:20:28 UTC'],
+		['America/New_York', '2026-10-27T10:20:28.000Z', 'Oct 27', '06:20:28 EDT'],
+		['Asia/Kolkata', '2026-10-27T10:20:28.000Z', 'Oct 27', '15:50:28 GMT+5:30'],
+	])(
+		'includes the short time zone label for %s at %s when includeTimeZone is true',
+		(tz, isoDate, expectedDate, expectedTime) => {
+			vi.stubEnv('TZ', tz);
+
+			expect(convertToDisplayDate(isoDate, { includeTimeZone: true })).toEqual({
+				date: expectedDate,
+				time: expectedTime,
+			});
+		},
+	);
+
+	test('includes the year for dates outside the current year and handles epoch 0', () => {
+		vi.stubEnv('TZ', 'UTC');
+
+		expect(convertToDisplayDate('2025-01-01T00:00:00.000Z', { includeTimeZone: true })).toEqual({
+			date: 'Jan 1, 2025',
+			time: '00:00:00 UTC',
+		});
+		expect(convertToDisplayDate(0, { includeTimeZone: true })).toEqual({
+			date: 'Jan 1, 1970',
+			time: '00:00:00 UTC',
+		});
 	});
 });

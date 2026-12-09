@@ -10,6 +10,39 @@ import { N8nSandboxServiceSandbox } from '../../../workspace/sandbox/n8n-sandbox
 import type { SandboxConfig } from '../../../workspace/sandbox/types';
 
 describe('createSandbox', () => {
+	it.each([
+		[undefined, undefined],
+		['none', true],
+		['public', false],
+	] as const)('maps egress %s to Daytona networkBlockAll=%s', async (egress, networkBlockAll) => {
+		const sandbox = await createSandbox({
+			enabled: true,
+			provider: 'daytona',
+			daytonaApiKey: 'test-key',
+			egress,
+		});
+
+		expect(
+			(sandbox as unknown as { options: { networkBlockAll?: boolean } }).options.networkBlockAll,
+		).toBe(networkBlockAll);
+	});
+
+	it.each([undefined, 'none', 'public'] as const)(
+		'passes egress %s to the n8n sandbox adapter',
+		async (egress) => {
+			const sandbox = await createSandbox({
+				enabled: true,
+				provider: 'n8n-sandbox',
+				serviceUrl: 'https://sandbox.example.com',
+				egress,
+			});
+
+			expect(
+				(sandbox as unknown as { options: { egress?: 'none' | 'public' } }).options.egress,
+			).toBe(egress);
+		},
+	);
+
 	it('returns undefined when sandbox is disabled', async () => {
 		const config: SandboxConfig = { enabled: false, provider: 'n8n-sandbox' };
 
@@ -148,6 +181,55 @@ describe('createSandbox', () => {
 
 		expect(result).toBeInstanceOf(N8nSandboxServiceSandbox);
 		expect(result?.id).toBe('11111111-1111-4111-8111-111111111111');
+	});
+
+	it('passes ephemeral through to the N8nSandboxServiceSandbox', async () => {
+		const config: SandboxConfig = {
+			enabled: true,
+			provider: 'n8n-sandbox',
+			serviceUrl: 'https://sandbox.example.com',
+			ephemeral: true,
+			timeout: 45_000,
+		};
+
+		const result = await createSandbox(config);
+
+		expect(result).toBeInstanceOf(N8nSandboxServiceSandbox);
+		expect((result as unknown as { options: { ephemeral?: boolean } }).options.ephemeral).toBe(
+			true,
+		);
+	});
+
+	it('passes volumes through to the N8nSandboxServiceSandbox', async () => {
+		const volumes = [{ name: 'n8n-assistant-3.4.1', mountPath: '/mnt/assistant', optional: true }];
+		const config: SandboxConfig = {
+			enabled: true,
+			provider: 'n8n-sandbox',
+			serviceUrl: 'https://sandbox.example.com',
+			volumes,
+		};
+
+		const result = await createSandbox(config);
+
+		expect(result).toBeInstanceOf(N8nSandboxServiceSandbox);
+		expect((result as unknown as { options: { volumes?: unknown } }).options.volumes).toEqual(
+			volumes,
+		);
+	});
+
+	it('omits ephemeral from the N8nSandboxServiceSandbox when not configured', async () => {
+		const config: SandboxConfig = {
+			enabled: true,
+			provider: 'n8n-sandbox',
+			serviceUrl: 'https://sandbox.example.com',
+			timeout: 45_000,
+		};
+
+		const result = await createSandbox(config);
+
+		expect(
+			(result as unknown as { options: { ephemeral?: boolean } }).options.ephemeral,
+		).toBeUndefined();
 	});
 
 	it('does not include sandbox secrets in unsupported provider errors', async () => {

@@ -4,7 +4,7 @@ import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
 import { faker } from '@faker-js/faker';
 import { STORES } from '@n8n/stores';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import ExecutionsList from './GlobalExecutionsList.vue';
 import { randomInt, type ExecutionSummary } from 'n8n-workflow';
 import type { MockedStore } from '@/__tests__/utils';
@@ -32,10 +32,8 @@ vi.mock('@n8n/i18n', async (importOriginal) => ({
 	...(await importOriginal()),
 	useI18n: () => ({
 		displayTimer: (timer: number) => timer,
-		baseText: (key: string, options: { interpolate: { count: string } }) => {
-			if (key === 'generic.list.selected') {
-				return `${options.interpolate.count} executions selected`;
-			} else if (key === 'executionsList.retryOf') {
+		baseText: (key: string) => {
+			if (key === 'executionsList.retryOf') {
 				return 'Retry of';
 			} else if (key === 'executionsList.successRetry') {
 				return 'Success retry';
@@ -129,11 +127,11 @@ describe('GlobalExecutionsList', () => {
 		});
 		await waitAllPromises();
 
-		await userEvent.click(getByTestId('execution-auto-refresh-checkbox'));
+		await userEvent.click(getByTestId('execution-auto-refresh-switch'));
 
 		expect(queryAllByTestId('select-execution-checkbox').length).toBe(0);
 		expect(queryByTestId('load-more-button')).not.toBeInTheDocument();
-		expect(queryByTestId('select-all-executions-checkbox')).not.toBeInTheDocument();
+		expect(queryByTestId('select-all-executions-button')).not.toBeInTheDocument();
 		expect(getByTestId('execution-list-empty')).toBeInTheDocument();
 	});
 
@@ -147,16 +145,15 @@ describe('GlobalExecutionsList', () => {
 		});
 		await waitAllPromises();
 
+		const checkedRows = () =>
+			getAllByTestId('select-execution-checkbox').filter(
+				(el) => el.getAttribute('data-state') === 'checked',
+			).length;
+
 		await userEvent.click(getByTestId('select-visible-executions-checkbox'));
 
-		await retry(() => {
-			expect(
-				getAllByTestId('select-execution-checkbox').filter(
-					(el) => el.getAttribute('data-state') === 'checked',
-				).length,
-			).toBe(10);
-		});
-		expect(getByTestId('select-all-executions-checkbox')).toBeInTheDocument();
+		await retry(() => expect(checkedRows()).toBe(10));
+		expect(getByTestId('select-all-executions-button')).toBeInTheDocument();
 		expect(getByTestId('selected-items-info').textContent).toContain(10);
 
 		await userEvent.click(getByTestId('load-more-button'));
@@ -165,32 +162,25 @@ describe('GlobalExecutionsList', () => {
 			filteredExecutions: executionsData[0].results.concat(executionsData[1].results),
 		});
 
+		// Rows loaded later are not selected, so the header checkbox and the offer clear.
 		await waitFor(() => expect(getAllByTestId('select-execution-checkbox').length).toBe(20));
-		expect(
-			getAllByTestId('select-execution-checkbox').filter(
-				(el) => el.getAttribute('data-state') === 'checked',
-			).length,
-		).toBe(10);
+		expect(checkedRows()).toBe(10);
+		expect(getByTestId('select-visible-executions-checkbox')).not.toHaveAttribute(
+			'data-state',
+			'checked',
+		);
+		expect(queryByTestId('select-all-executions-button')).not.toBeInTheDocument();
 
-		await userEvent.click(getByTestId('select-all-executions-checkbox'));
-		expect(getAllByTestId('select-execution-checkbox').length).toBe(20);
-		expect(
-			getAllByTestId('select-execution-checkbox').filter(
-				(el) => el.getAttribute('data-state') === 'checked',
-			).length,
-		).toBe(20);
+		await userEvent.click(getByTestId('select-visible-executions-checkbox'));
+		await userEvent.click(getByTestId('select-all-executions-button'));
+		expect(checkedRows()).toBe(20);
 		expect(getByTestId('selected-items-info').textContent).toContain(20);
+		expect(queryByTestId('select-all-executions-button')).not.toBeInTheDocument();
 
 		await userEvent.click(getAllByTestId('select-execution-checkbox')[2]);
-		expect(getAllByTestId('select-execution-checkbox').length).toBe(20);
-		expect(
-			getAllByTestId('select-execution-checkbox').filter(
-				(el) => el.getAttribute('data-state') === 'checked',
-			).length,
-		).toBe(19);
+		expect(checkedRows()).toBe(19);
 		expect(getByTestId('selected-items-info').textContent).toContain(19);
-		expect(getByTestId('select-visible-executions-checkbox')).toBeInTheDocument();
-		expect(queryByTestId('select-all-executions-checkbox')).not.toBeInTheDocument();
+		expect(queryByTestId('select-all-executions-button')).not.toBeInTheDocument();
 	}, 10000);
 
 	it('should stop offering "load more" once all executions are shown, even on a large instance', async () => {

@@ -21,7 +21,8 @@ const context = {
 	workflowId: 'wf-1',
 	mode: 'production',
 	iteration: 0,
-	callerContext: {},
+	callerContext: { hostMode: 'trigger' },
+	responseExpectation: { kind: 'none' },
 } as const;
 
 describe('createEngineStepDataLoader', () => {
@@ -32,7 +33,7 @@ describe('createEngineStepDataLoader', () => {
 		const stepStore = {
 			// the trigger's completed step carries its payload as output slot 0, and
 			// `a` ran twice, once per pass of a loop
-			loadAllSteps: vi.fn().mockResolvedValue([
+			loadAllGraphSteps: vi.fn().mockResolvedValue([
 				{
 					nodeId: 't',
 					iteration: 0,
@@ -49,7 +50,7 @@ describe('createEngineStepDataLoader', () => {
 		const stepData = await loadStepData(context);
 
 		expect(executionStore.loadExecution).toHaveBeenCalledWith('exec-1');
-		expect(stepStore.loadAllSteps).toHaveBeenCalledWith('exec-1');
+		expect(stepStore.loadAllGraphSteps).toHaveBeenCalledWith('exec-1');
 		expect(stepData.graph).toBe(graph);
 		// keyed by iteration, so a loop member's passes stay apart. Incomplete steps
 		// are omitted, not mapped to null, so expressions referencing them fail as
@@ -58,5 +59,34 @@ describe('createEngineStepDataLoader', () => {
 			t: { 0: [{ body: { hello: 'world' } }] },
 			a: { 0: [[{ json: { from: 'a' } }]], 1: [[{ json: { from: 'a2' } }]] },
 		});
+	});
+
+	it('keeps the output sources of a node whose id is `__proto__` under its own key', async () => {
+		const sources = [
+			[{ nodeId: 't', outputIndex: 0, iteration: 0, offset: 0, itemCount: 1 }],
+			null,
+		];
+		const executionStore = {
+			loadExecution: vi.fn().mockResolvedValue({ id: 'exec-1', graph }),
+		} as unknown as ExecutionStore;
+		const stepStore = {
+			loadAllGraphSteps: vi.fn().mockResolvedValue([
+				{
+					nodeId: '__proto__',
+					iteration: 0,
+					status: 'completed',
+					outputs: [[{ json: {} }], null],
+					outputSources: sources,
+				},
+			]),
+		} as unknown as StepStore;
+
+		const stepData = await createEngineStepDataLoader(executionStore, stepStore)(context);
+
+		expect(Object.keys(stepData.outputSourcesByNode ?? {})).toEqual(['__proto__']);
+		expect(
+			Object.getOwnPropertyDescriptor(stepData.outputSourcesByNode, '__proto__')?.value,
+		).toEqual({ 0: sources });
+		expect(Object.prototype).not.toHaveProperty('0');
 	});
 });

@@ -8,7 +8,7 @@ import type { MockInstance } from 'vitest';
 import { captor, mock } from 'vitest-mock-extended';
 import { type WebSocket, Server as WSServer } from 'ws';
 
-import { BadRequestError } from '@/errors/response-errors/bad-request.error';
+import { BadRequestError } from '@n8n/errors';
 import { Push } from '@/push';
 import { SSEPush } from '@/push/sse.push';
 import type { WebSocketPushRequest, SSEPushRequest, PushResponse } from '@/push/types';
@@ -59,6 +59,13 @@ describe('Push', () => {
 
 				expect(wssSpy).not.toHaveBeenCalled();
 				expect(server.on).not.toHaveBeenCalled();
+			});
+
+			test('should not claim the push path for upgrade requests', () => {
+				config.backend = 'sse';
+				push = new Push(config, mock(), logger, mock(), mock());
+
+				expect(push.isWebSocketPath('/rest/push', restEndpoint)).toBe(false);
 			});
 		});
 

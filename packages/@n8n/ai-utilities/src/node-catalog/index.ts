@@ -13,6 +13,9 @@ export type { ParsedNodeType } from './node-type-parser';
 
 export { NodeSearchEngine, SCORE_WEIGHTS } from './search-engine';
 
+export { getDefaultNodeVersion, selectDefaultNodeDescription } from './default-version';
+export type { VersionedNodeDescription } from './default-version';
+
 export { searchCodeBuilderNodes, formatNodeResult } from './search';
 export type {
 	CodeBuilderSearchResult,
@@ -23,12 +26,15 @@ export {
 	getNodeTypeDefinition,
 	getNodeTypes,
 	isValidPathComponent,
+	isValidVersionSegment,
+	listOperationOnlyValues,
+	resolveOperationOnlyFile,
 	validatePathWithinBase,
 	parseNodeId,
 	toSnakeCase,
 	versionDirToNumber,
 } from './get';
-export type { NodeRequest, CodeBuilderGetToolOptions } from './get';
+export type { NodeRequest, CodeBuilderGetToolOptions, OperationOnlyResolution } from './get';
 
 export { getSuggestedNodes, categoryList } from './suggested';
 

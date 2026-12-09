@@ -1,11 +1,24 @@
 import { inject, type InjectionKey } from 'vue';
+import type { InstanceAiPrefillType } from '@n8n/api-types';
 
 export type InstanceAiEditorActionSource =
 	| 'canvas_action_button'
 	| 'canvas_choice_prompt'
 	| 'credential_edit'
 	| 'credentials_list'
-	| 'node_error_view';
+	| 'node_error_view'
+	| 'node_version_banner'
+	| 'workflow_error_nudge';
+
+/**
+ * A first message that n8n wrote for a workflow hand-off. With an opener, the host
+ * saves unsaved changes first, does not attach the run on the canvas, and opens the
+ * node panel again if the thread fails to start.
+ */
+export interface InstanceAiWorkflowOpener {
+	message: string;
+	prefillType: InstanceAiPrefillType;
+}
 
 /** The credential type (and optional node) the user wants setup guidance for. */
 export interface InstanceAiCredentialContext {
@@ -31,6 +44,8 @@ export interface InstanceAiCredentialContext {
 	documentationUrl?: string;
 	/** OAuth redirect/callback URL shown in the modal, when this is an OAuth credential. */
 	oauthRedirectUrl?: string;
+	/** Instance-specific setup guidance appended to the help question. */
+	setupContext?: string;
 }
 
 /**
@@ -52,8 +67,14 @@ export type InstanceAiCredentialHelpHandler = (
  * `openCredential` (the workflow is already the thread's subject).
  */
 export interface InstanceAiEditorCapability {
-	/** Open Instance AI about the editor's current workflow. */
-	openWorkflow?(source: InstanceAiEditorActionSource): Promise<void>;
+	/**
+	 * Open Instance AI about the editor's current workflow. With an `opener`, the host
+	 * first saves unsaved changes, then sends the opener as the first message.
+	 */
+	openWorkflow?(
+		source: InstanceAiEditorActionSource,
+		opener?: InstanceAiWorkflowOpener,
+	): Promise<void>;
 	/**
 	 * Open Instance AI for guidance setting up a credential. Resolves to whether
 	 * the originating credential modal should close (false = keep open for a

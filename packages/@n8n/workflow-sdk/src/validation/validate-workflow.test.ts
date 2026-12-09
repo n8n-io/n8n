@@ -134,7 +134,7 @@ describe('Validation', () => {
 			expect(disconnectedWarnings).toHaveLength(0);
 		});
 
-		it.each(['n8n-nodes-base.cron', 'n8n-nodes-base.start', 'n8n-nodes-base.emailReadImap'])(
+		it.each(['n8n-nodes-base.start', 'n8n-nodes-base.emailReadImap'])(
 			'should treat %s as a trigger (canonical trigger detection)',
 			(type) => {
 				const result = validateWorkflow({
@@ -3586,6 +3586,26 @@ describe('Validation', () => {
 			const warnings = getTerminalSwitchWarnings(createTerminalSwitchWorkflow(true));
 
 			expect(warnings).toHaveLength(0);
+		});
+
+		it.each([false, true])(
+			'does not require an output on a disabled Switch with incoming connection: %s',
+			(connectedInput) => {
+				const workflowJson = createTerminalSwitchWorkflow();
+				workflowJson.nodes[1].disabled = true;
+				if (!connectedInput) workflowJson.connections = {};
+
+				expect(getTerminalSwitchWarnings(workflowJson)).toHaveLength(0);
+			},
+		);
+
+		it('requires an output when a disabled Switch is enabled again', () => {
+			const workflowJson = createTerminalSwitchWorkflow();
+			workflowJson.nodes[1].disabled = true;
+			expect(getTerminalSwitchWarnings(workflowJson)).toHaveLength(0);
+
+			workflowJson.nodes[1].disabled = false;
+			expect(getTerminalSwitchWarnings(workflowJson)).toHaveLength(1);
 		});
 	});
 

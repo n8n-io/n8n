@@ -3,25 +3,36 @@ import { Service } from '@n8n/di';
 import type express from 'express';
 import promClient from 'prom-client';
 
+import { DatabaseIndependentRoutes } from '@/services/database-independent-routes.service';
+
 import { PrometheusActiveWorkflowMetricsService } from './active-workflow-metrics.service';
+import { PrometheusAgentMetricsService } from './agent-metrics.service';
 import type { PrometheusMetricsCollector } from './base';
 import { PrometheusCacheMetricsService } from './cache-metrics.service';
+import { METRICS_PATH } from './constant';
 import { PrometheusDbPoolMetricsService } from './db-pool-metrics.service';
 import { PrometheusDefaultMetricsService } from './default-metrics.service';
 import { PrometheusDnsCacheMetricsService } from './dns-cache-metrics.service';
+import { PrometheusEncryptionMetricsService } from './encryption-metrics.service';
 import { PrometheusEventBusMetricsService } from './event-bus-metrics.service';
 import { PrometheusExecutionDataMetricsService } from './execution-data-metrics.service';
+import { PrometheusExecutionLedgerMetricsService } from './execution-ledger-metrics.service';
+import { PrometheusExecutionLimitsMetricsService } from './execution-limits-metrics.service';
 import { PrometheusInstanceAiMetricsService } from './instance-ai-metrics.service';
 import { PrometheusInstanceRoleMetricsService } from './instance-role-metrics.service';
+import { PrometheusMcpPostSaveMetricsService } from './mcp-post-save-metrics.service';
+import { PrometheusMemoryGuardMetricsService } from './memory-guard-metrics.service';
 import { PrometheusPollTriggerMetricsService } from './poll-trigger-metrics.service';
 import { PrometheusPssMetricsService } from './pss-metrics.service';
 import { PrometheusQueueMetricsService } from './queue-metrics.service';
 import { PrometheusRouteMetricsService } from './route-metrics.service';
 import { PrometheusSchedulerMetricsService } from './scheduler-metrics.service';
 import { PrometheusSsrfMetricsService } from './ssrf-metrics.service';
+import { PrometheusSystemTaskMetricsService } from './system-task-metrics.service';
 import { PrometheusTokenExchangeMetricsService } from './token-exchange-metrics.service';
 import { PrometheusVersionMetricsService } from './version-metrics.service';
 import { PrometheusWebhookAndFormMetricsService } from './webhook-and-form-metrics.service';
+import { PrometheusWorkflowEngineMetricsService } from './workflow-engine-metrics.service';
 import { PrometheusWorkflowExecutionDurationMetricsService } from './workflow-execution-duration-metrics.service';
 import { PrometheusWorkflowInfoMetricsService } from './workflow-info-metrics.service';
 import { PrometheusWorkflowPublicationMetricsService } from './workflow-publication-metrics.service';
@@ -41,6 +52,7 @@ export class PrometheusMetricsService {
 		route: PrometheusRouteMetricsService,
 		roleInstance: PrometheusInstanceRoleMetricsService,
 		activeWorkflow: PrometheusActiveWorkflowMetricsService,
+		workflowEngine: PrometheusWorkflowEngineMetricsService,
 		workflowExecutionDuration: PrometheusWorkflowExecutionDurationMetricsService,
 		workflowStatistics: PrometheusWorkflowStatisticsMetricsService,
 		executionData: PrometheusExecutionDataMetricsService,
@@ -53,10 +65,18 @@ export class PrometheusMetricsService {
 		webhook: PrometheusWebhookAndFormMetricsService,
 		workflowInfo: PrometheusWorkflowInfoMetricsService,
 		instanceAi: PrometheusInstanceAiMetricsService,
+		agent: PrometheusAgentMetricsService,
+		mcpPostSave: PrometheusMcpPostSaveMetricsService,
 		dbPool: PrometheusDbPoolMetricsService,
 		workflowPublication: PrometheusWorkflowPublicationMetricsService,
 		scheduler: PrometheusSchedulerMetricsService,
 		pollTrigger: PrometheusPollTriggerMetricsService,
+		encryption: PrometheusEncryptionMetricsService,
+		systemTask: PrometheusSystemTaskMetricsService,
+		memoryGuard: PrometheusMemoryGuardMetricsService,
+		executionLedger: PrometheusExecutionLedgerMetricsService,
+		executionLimits: PrometheusExecutionLimitsMetricsService,
+		private readonly databaseIndependentRoutes: DatabaseIndependentRoutes,
 	) {
 		this.logger = logger.scoped('metrics');
 		this.collectors = [
@@ -66,6 +86,7 @@ export class PrometheusMetricsService {
 			route,
 			roleInstance,
 			activeWorkflow,
+			workflowEngine,
 			workflowExecutionDuration,
 			workflowStatistics,
 			executionData,
@@ -78,10 +99,17 @@ export class PrometheusMetricsService {
 			webhook,
 			workflowInfo,
 			instanceAi,
+			agent,
+			mcpPostSave,
 			dbPool,
 			workflowPublication,
 			scheduler,
 			pollTrigger,
+			encryption,
+			systemTask,
+			memoryGuard,
+			executionLedger,
+			executionLimits,
 		];
 	}
 
@@ -110,10 +138,11 @@ export class PrometheusMetricsService {
 
 	private mountMetricsEndpoint(app: express.Application) {
 		this.logger.debug("Initialization of prometheus metrics: register endpoint 'metrics/'");
-		app.get('/metrics', async (_req: express.Request, res: express.Response) => {
+		app.get(METRICS_PATH, async (_req: express.Request, res: express.Response) => {
 			const metrics = await promClient.register.metrics();
 			res.setHeader('Content-Type', promClient.register.contentType);
 			res.send(metrics).end();
 		});
+		this.databaseIndependentRoutes.add(METRICS_PATH);
 	}
 }

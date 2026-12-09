@@ -3,7 +3,7 @@ import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useI18n } from '@n8n/i18n';
 import { computed, onMounted } from 'vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useAgentReturnContextStore } from '@/features/agents/agentReturnContext.store';
 import BackToWorkflowBanner from '@/features/agents/components/BackToWorkflowBanner.vue';
 
@@ -37,6 +37,20 @@ async function onBackToWorkflow() {
 	if (!ctx) return;
 
 	returnContext.clear();
+	if (ctx.returnPath) {
+		returnContext.setPendingArtifactReturn({
+			workflowId: ctx.workflowId,
+			...(ctx.nodeId ? { nodeId: ctx.nodeId } : {}),
+		});
+		try {
+			const failure = await router.push({ path: ctx.returnPath });
+			if (failure) returnContext.consumePendingArtifactReturn();
+		} catch (error) {
+			returnContext.consumePendingArtifactReturn();
+			throw error;
+		}
+		return;
+	}
 
 	await router.push({
 		name: VIEWS.WORKFLOW,

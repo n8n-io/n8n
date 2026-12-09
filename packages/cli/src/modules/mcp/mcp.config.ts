@@ -1,4 +1,4 @@
-import { Config, Env } from '@n8n/config';
+import { Config, Env, positiveIntSchema } from '@n8n/config';
 import { z } from 'zod';
 
 /** Normalized to origin + path without a trailing slash; query and fragment are dropped. */
@@ -44,4 +44,35 @@ export class McpConfig {
 	 */
 	@Env('N8N_MCP_BASE_URL', baseUrlSchema)
 	baseUrl: string = '';
+
+	/**
+	 * Whether the workflow-builder tools may offer verified community nodes that
+	 * are not installed on this instance, and install them on request.
+	 *
+	 * When off, `search_nodes` and `get_node_types` report installed nodes only
+	 * and `install_community_node` is not registered at all. Installing still
+	 * additionally requires the MCP client to hold the `communityPackage:install`
+	 * scope and the user to hold that global scope, so turning this on does not
+	 * by itself grant any client the ability to install packages.
+	 */
+	@Env('N8N_MCP_COMMUNITY_NODE_DISCOVERY_ENABLED')
+	communityNodeDiscoveryEnabled: boolean = true;
+
+	/**
+	 * Whether AI chat apps that support MCP Apps, such as Claude and ChatGPT, can show the
+	 * form of a published Form Trigger workflow in the chat. When the user sends the form,
+	 * n8n runs the published workflow, so the user needs permission to run it. This setting
+	 * works only when `N8N_MCP_APPS_ENABLED` is also on.
+	 */
+	@Env('N8N_MCP_WORKFLOW_FORMS_ENABLED')
+	workflowFormsEnabled: boolean = true;
+
+	/**
+	 * Maximum length, in characters, of workflow code accepted by the
+	 * `validate_workflow` and `create_workflow_from_code` MCP tools. Raise this
+	 * value if you generate large workflows through MCP. Higher values increase
+	 * main-process memory and CPU usage while parsing Workflow SDK code.
+	 */
+	@Env('N8N_MCP_MAX_WORKFLOW_CODE_LENGTH', positiveIntSchema)
+	maxWorkflowCodeLength: number = 300_000;
 }

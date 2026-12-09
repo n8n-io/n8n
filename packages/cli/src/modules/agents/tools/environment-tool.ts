@@ -1,4 +1,5 @@
 import { Tool } from '@n8n/agents/tool';
+import type { InstanceAiEvalAgentPinnedClock } from '@n8n/api-types';
 import { GlobalConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { DateTime } from 'luxon';
@@ -10,15 +11,24 @@ const DESCRIPTION =
 	'current ISO date/time, instance timezone (IANA), and day of week. ' +
 	'Call when reasoning about "today", deadlines, or scheduling. Tool always requires an empty object as input.';
 
-export function createGetEnvironmentTool() {
+export const GET_ENVIRONMENT_TOOL_NAME = 'get_environment';
+
+/** The zone the Agent sees: the pinned one, else the instance's. */
+export function environmentTimeZone(pinnedClock?: InstanceAiEvalAgentPinnedClock): string {
+	return pinnedClock?.timezone ?? Container.get(GlobalConfig).generic.timezone;
+}
+
+/** `pinnedClock`: set by eval runs only, so a case sees the same date on any day. */
+export function createGetEnvironmentTool(pinnedClock?: InstanceAiEvalAgentPinnedClock) {
 	return (
-		new Tool('get_environment')
+		new Tool(GET_ENVIRONMENT_TOOL_NAME)
 			.description(DESCRIPTION)
 			.input(z.object({}))
 			// eslint-disable-next-line @typescript-eslint/require-await -- Tool.handler() expects an async callback
 			.handler(async () => {
-				const timezone = Container.get(GlobalConfig).generic.timezone;
-				const now = DateTime.now().setZone(timezone);
+				const timezone = environmentTimeZone(pinnedClock);
+				const instant = pinnedClock ? DateTime.fromISO(pinnedClock.now) : DateTime.now();
+				const now = instant.setZone(timezone);
 				return {
 					now: now.toISO(),
 					timezone,

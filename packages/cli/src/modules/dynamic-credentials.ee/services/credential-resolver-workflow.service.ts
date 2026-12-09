@@ -1,15 +1,28 @@
-import { CredentialsEntity, CredentialsRepository, In, User, WorkflowRepository } from '@n8n/db';
+import {
+	CredentialsEntity,
+	CredentialsRepository,
+	In,
+	User,
+	WorkflowEntity,
+	WorkflowRepository,
+} from '@n8n/db';
 import { ICredentialResolver } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { Cipher } from 'n8n-core';
-import { ICredentialContext, INode, isNodeWithWorkflowSelector, jsonParse } from 'n8n-workflow';
+import {
+	CHAT_TRIGGER_NODE_TYPE,
+	ICredentialContext,
+	INode,
+	isNodeWithWorkflowSelector,
+	jsonParse,
+} from 'n8n-workflow';
 
 import { DynamicCredentialsProxy } from '@/credentials/dynamic-credentials-proxy';
-import { BadRequestError } from '@/errors/response-errors/bad-request.error';
-import { NotFoundError } from '@/errors/response-errors/not-found.error';
+import { BadRequestError, NotFoundError } from '@n8n/errors';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { DynamicCredentialResolverRegistry } from './credential-resolver-registry.service';
+import { carriesN8nIdentity } from '../credential-resolvers/identifiers/n8n-identifier';
 import { DynamicCredentialResolverRepository } from '../database/repositories/credential-resolver.repository';
 
 // Upper bound on distinct workflows traversed per status check. Bounds the number of sequential
@@ -29,6 +42,20 @@ type ResolvedResolver = {
 	resolverInstance: ICredentialResolver;
 	resolverConfig: Record<string, unknown>;
 };
+
+type WorkflowForStatusCheck = {
+	workflow: WorkflowEntity;
+	nodes: INode[];
+};
+
+function hasAvailableChatTrigger(nodes: INode[]): boolean {
+	return nodes.some(
+		(node) =>
+			!node.disabled &&
+			node.type === CHAT_TRIGGER_NODE_TYPE &&
+			node.parameters?.availableInChat === true,
+	);
+}
 
 function isCredentialStatus(obj: unknown): obj is CredentialStatus {
 	if (typeof obj !== 'object' || obj === null) {
@@ -88,15 +115,21 @@ export class CredentialResolverWorkflowService {
 	 *
 	 * @param workflowId - The (root) workflow ID to check
 	 * @param credentialContext - Identity context used for credential authorization
-	 * @param user - Optional n8n session user whose access is enforced on the root workflow
+	 * @param options.user - Optional n8n session user whose access is enforced on the root workflow
+	 * @param options.rootNodes - Optional root-workflow nodes from the caller's own snapshot (the
+	 *   running workflow version). When given, the root's credentials are collected from these nodes
+	 *   instead of the persisted entity, so only nodes that can run on this trigger are checked and
+	 *   the check stays pinned to the running version (a draft rename can't skip a credential). Omit
+	 *   to collect from every enabled node of the persisted workflow.
 	 * @returns Array of credential statuses (configured/missing) with resolver info
 	 * @throws {Error} When the root workflow is not found or resolver configuration is invalid
 	 */
 	async getWorkflowStatus(
 		workflowId: string,
 		credentialContext: ICredentialContext,
-		user?: User,
+		options: { user?: User; rootNodes?: INode[] } = {},
 	): Promise<CredentialStatus[]> {
+		const { user, rootNodes } = options;
 		const visited = new Set<string>();
 		// credentialId -> set of distinct effective resolverIds of the workflows it appears in
 		// (fallback only; a credential-level resolverId still takes priority during the status
@@ -110,6 +143,7 @@ export class CredentialResolverWorkflowService {
 			visited,
 			user,
 			true,
+			rootNodes,
 		);
 
 		if (credentialFallbackResolvers.size === 0) {
@@ -149,11 +183,55 @@ export class CredentialResolverWorkflowService {
 	}
 
 	/**
+	 * Finds a workflow an authenticated user can inspect for execution status.
+	 *
+	 * Users with `workflow:read` keep the default behavior (the persisted workflow
+	 * and its nodes). Chat-only users (`workflow:execute-chat` without
+	 * `workflow:read`) can only check non-archived, published Chat Hub workflows
+	 * and inspect `activeVersion.nodes`, so unpublished drafts, archived workflows,
+	 * and non-chat workflows stay hidden.
+	 */
+	private async findWorkflowForStatusCheck(
+		workflowId: string,
+		user: User,
+	): Promise<WorkflowForStatusCheck | null> {
+		const workflow = await this.workflowFinderService.findWorkflowForUser(workflowId, user, [
+			'workflow:read',
+		]);
+		if (workflow) {
+			return { workflow, nodes: workflow.nodes ?? [] };
+		}
+
+		const chatWorkflow = await this.workflowFinderService.findWorkflowForUser(
+			workflowId,
+			user,
+			['workflow:execute-chat'],
+			{ includeActiveVersion: true, publishHistory: 'none' },
+		);
+		const publishedNodes = chatWorkflow?.activeVersion?.nodes;
+		if (
+			!chatWorkflow ||
+			chatWorkflow.isArchived ||
+			!publishedNodes ||
+			!hasAvailableChatTrigger(publishedNodes)
+		) {
+			return null;
+		}
+
+		return { workflow: chatWorkflow, nodes: publishedNodes };
+	}
+
+	/**
 	 * Recursively walks a workflow and its sub-workflows, recording every resolvable-credential id
 	 * on an enabled node, mapped to the effective resolver of the workflow it was found in.
-	 * Disabled nodes are skipped so their accounts never appear in the status result. The
-	 * `visited` set prevents processing the same workflow twice (cycles, self-references,
-	 * diamond references).
+	 * Disabled nodes are skipped so their accounts never appear in the status result. When
+	 * `rootNodesOverride` is given, the root workflow's nodes are taken from it (the caller's
+	 * running snapshot) instead of the persisted entity — the entity is still loaded for access
+	 * enforcement and resolver settings, but its node list is not used for the root. This both
+	 * scopes the root to nodes that can run on the trigger and keeps the check pinned to the
+	 * running version. The override applies to the root only; sub-workflows are always read from
+	 * the persisted entity by id (over-inclusive, never fail-open). The `visited` set prevents
+	 * processing the same workflow twice (cycles, self-references, diamond references).
 	 */
 	private async collectResolvableCredentials(
 		workflowId: string,
@@ -161,6 +239,7 @@ export class CredentialResolverWorkflowService {
 		visited: Set<string>,
 		user: User | undefined,
 		isRoot: boolean,
+		rootNodesOverride: INode[] | undefined,
 	): Promise<void> {
 		if (visited.has(workflowId)) {
 			return;
@@ -176,25 +255,38 @@ export class CredentialResolverWorkflowService {
 
 		// Enforce the session user's access on the root workflow only. Sub-workflows resolve by id
 		// to match execution-time semantics (a sub-workflow runs regardless of who can read it).
-		const workflow =
-			isRoot && user
-				? await this.workflowFinderService.findWorkflowForUser(workflowId, user, ['workflow:read'])
-				: await this.workflowRepository.get({ id: workflowId });
+		let workflow: WorkflowEntity | null;
+		let defaultNodes: INode[];
 
-		if (!workflow) {
-			if (isRoot) {
+		if (isRoot && user) {
+			const access = await this.findWorkflowForStatusCheck(workflowId, user);
+			if (!access) {
 				throw new NotFoundError('Workflow not found');
 			}
-			// A referenced sub-workflow may have been deleted; skip it rather than failing the check.
-			return;
+			workflow = access.workflow;
+			defaultNodes = access.nodes;
+		} else {
+			workflow = await this.workflowRepository.get({ id: workflowId });
+			if (!workflow) {
+				if (isRoot) {
+					throw new NotFoundError('Workflow not found');
+				}
+				// A referenced sub-workflow may have been deleted; skip it rather than failing the check.
+				return;
+			}
+			defaultNodes = workflow.nodes ?? [];
 		}
 
 		const resolverId = this.dynamicCredentialsProxy.getEffectiveResolverId(workflow.settings);
 
-		for (const node of workflow.nodes ?? []) {
-			if (node.disabled) {
-				continue;
-			}
+		// Source of nodes to check. On the root, prefer the caller's running snapshot when given
+		// (already scoped to trigger-reachable nodes and pinned to the executing version); otherwise
+		// use the nodes authorized for this caller (persisted workflow for `workflow:read`, or
+		// `activeVersion.nodes` for chat-only users). Disabled nodes never run, so skip them.
+		const nodeSource = isRoot && rootNodesOverride ? rootNodesOverride : defaultNodes;
+		const runnableNodes = nodeSource.filter((node) => !node.disabled);
+
+		for (const node of runnableNodes) {
 			for (const credentialName in node.credentials ?? {}) {
 				const credentialId = node.credentials?.[credentialName]?.id;
 				if (!credentialId) {
@@ -206,8 +298,10 @@ export class CredentialResolverWorkflowService {
 			}
 		}
 
-		for (const subWorkflowId of this.extractSubWorkflowIds(workflow.nodes ?? [])) {
-			await this.collectResolvableCredentials(subWorkflowId, acc, visited, user, false);
+		for (const subWorkflowId of this.extractSubWorkflowIds(runnableNodes)) {
+			// The root-node override is the caller's root snapshot; sub-workflows resolve by id
+			// from the persisted entity, so it isn't propagated into them.
+			await this.collectResolvableCredentials(subWorkflowId, acc, visited, user, false, undefined);
 		}
 	}
 
@@ -293,6 +387,18 @@ export class CredentialResolverWorkflowService {
 			credentialResolverId,
 			options.resolverCache,
 		);
+
+		// The effective resolver can come from workflow settings rather than the credential
+		// itself, so it is not necessarily one that may receive this identity. Report it the
+		// same way as an absent resolver: there is no resolver that can serve this caller.
+		if (carriesN8nIdentity(options.credentialContext) && !resolverInstance.resolveOwningUserId) {
+			return {
+				credentialId: credential.id,
+				credentialName: credential.name,
+				status: 'resolver_missing' as const,
+				credentialType: credential.type,
+			};
+		}
 
 		try {
 			await resolverInstance.getSecret(credential.id, options.credentialContext, {

@@ -10,18 +10,24 @@
 import type {
 	InstanceAiEvalAgentExecutionResult,
 	InstanceAiEvalExecutionResult,
+	InstanceAiEvalLlmUsage,
 	InstanceAiRunDebugResponse,
 } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 import type { Run } from 'langsmith/schemas';
 import { z } from 'zod';
 
+import { agentModelResolutionSchema } from '../credentials/model-resolver';
+
 import { CHECK_DIMENSIONS, type CheckOutcome } from '../binaryChecks/types';
 import type { WorkflowResponse } from '../clients/n8n-client';
 import type { WorkflowTestCaseWithFile } from '../data/workflows';
+import { isAgentArtifact } from '../harness/artifacts/agent-artifact';
 import { EVAL_ATTRIBUTIONS, type EvalAttribution } from '../harness/attribution';
 import { BUILD_ONLY_SCENARIO_NAME } from '../langsmith/dataset-sync';
 import type {
+	AgentArtifact,
+	BuildTimeout,
 	BuildTrace,
 	BuildExpectationResult,
 	ExecutionScenarioResult,
@@ -46,17 +52,27 @@ export const expectationResultsSchema = z.array(
 		pass: z.boolean(),
 		reason: z.string().default(''),
 		incomplete: z.boolean().optional(),
+		notTested: z.boolean().optional(),
 		/** Stamped in case-pipeline's `stampExpectations` — zod strips unknown
 		 *  keys, so an omission here silently drops it from `eval-results.json`. */
 		attribution: z.enum(EVAL_ATTRIBUTIONS).optional(),
 	}),
 );
 
+const buildTimeoutSchema = z.object({
+	kind: z.enum(['turn', 'conversation', 'inactivity']),
+	turn: z.number(),
+	elapsedMs: z.number(),
+});
+
 const targetOutputSchema = z.object({
 	buildSuccess: z.boolean().default(false),
 	passed: z.boolean().default(false),
 	score: z.number().default(0),
 	reasoning: z.string().default(''),
+	/** The budget that ended the conversation, when one did (harness/timeouts.ts).
+	 *  Repeats on every row of the case's build. */
+	buildTimeout: buildTimeoutSchema.optional(),
 	workflowId: z.string().optional(),
 	scenarioWorkflowId: z.string().optional(),
 	/** Set when the scenario ran against a built first-class Agent instead of a workflow. */
@@ -71,11 +87,26 @@ const targetOutputSchema = z.object({
 	incomplete: z.boolean().optional(),
 	// `.catch` so one malformed field can't void the whole row in `safeParse`.
 	expectationResults: expectationResultsSchema.optional().catch(undefined),
+	/** This row's own Agent scenario expectation verdicts, keyed `<scenario> ›
+	 *  <expectation>`. Unlike `expectationResults`, which repeats the
+	 *  case's verdicts on every row, each row carries only its scenario's. */
+	scenarioExpectationResults: expectationResultsSchema.optional().catch(undefined),
+	/** Agent runs: user messages sent across all sessions of the scenario. */
+	agentTurnCount: z.number().optional(),
+	/** The scenario is graded by its expectations, so its row is not a scored
+	 *  scenario unit. */
+	expectationGraded: z.boolean().optional(),
+	/** Agent runs: the conversation the judge read (`TranscriptTurn[]`). */
+	agentTranscript: z.unknown().optional(),
 	execErrors: z.array(z.string()).default([]),
 	evalResult: z.unknown().optional(),
 	agentEvalResult: z.unknown().optional(),
 	/** Rendered agent config + skills — attached to every agent row, deduped on reshape (first write wins). */
 	agentContext: z.string().optional(),
+	/** Structured, redacted agent preview. Persistence validates and caps it for export. */
+	agentArtifact: z.unknown().optional(),
+	/** How the seeded Agent's models were routed (credentials/model-resolver.ts). */
+	modelResolution: agentModelResolutionSchema.optional().catch(undefined),
 	/** Only set on the scenario that initiated the build. */
 	buildDurationMs: z.number().optional(),
 	/** `claude` build spend in USD (--build-via-mcp only). Repeats on every row
@@ -96,10 +127,17 @@ const targetOutputSchema = z.object({
 
 export type TargetOutput = Omit<
 	z.infer<typeof targetOutputSchema>,
-	'evalResult' | 'agentEvalResult' | 'workflowJson' | 'buildTrace'
+	| 'evalResult'
+	| 'agentEvalResult'
+	| 'agentArtifact'
+	| 'workflowJson'
+	| 'buildTrace'
+	| 'agentTranscript'
 > & {
+	agentTranscript?: TranscriptTurn[];
 	evalResult?: InstanceAiEvalExecutionResult;
 	agentEvalResult?: InstanceAiEvalAgentExecutionResult;
+	agentArtifact?: AgentArtifact;
 	workflowJson?: WorkflowResponse;
 	buildTrace?: BuildTrace;
 };
@@ -137,6 +175,14 @@ function isWorkflowResponse(v: unknown): v is WorkflowResponse {
 	);
 }
 
+/** A transcript as `conversationTranscript` builds it: turns with a steps array. */
+function isTranscript(v: unknown): v is TranscriptTurn[] {
+	return (
+		Array.isArray(v) &&
+		v.every((turn) => isRecord(turn) && Array.isArray(turn.steps) && turn.steps.every(isRecord))
+	);
+}
+
 function isBuildTrace(v: unknown): v is BuildTrace {
 	if (!isRecord(v)) return false;
 	return (
@@ -162,11 +208,28 @@ export function parseTargetOutput(raw: unknown): TargetOutput | undefined {
 		agentEvalResult: isAgentEvalResult(parsed.data.agentEvalResult)
 			? parsed.data.agentEvalResult
 			: undefined,
+		agentArtifact: isAgentArtifact(parsed.data.agentArtifact)
+			? parsed.data.agentArtifact
+			: undefined,
 		workflowJson: isWorkflowResponse(parsed.data.workflowJson)
 			? parsed.data.workflowJson
 			: undefined,
 		buildTrace: isBuildTrace(parsed.data.buildTrace) ? parsed.data.buildTrace : undefined,
+		agentTranscript: isTranscript(parsed.data.agentTranscript)
+			? parsed.data.agentTranscript
+			: undefined,
 	};
+}
+
+/** The case's expectation units for one iteration: its build expectations, then
+ *  each Agent scenario's own (already keyed by scenario). Undefined when none. */
+function withScenarioExpectations(
+	buildVerdicts: BuildExpectationResult[] | undefined,
+	scenarioResults: ExecutionScenarioResult[],
+): BuildExpectationResult[] | undefined {
+	const scenarioVerdicts = scenarioResults.flatMap((result) => result.expectationResults ?? []);
+	if (scenarioVerdicts.length === 0) return buildVerdicts;
+	return [...(buildVerdicts ?? []), ...scenarioVerdicts];
 }
 
 /**
@@ -244,6 +307,8 @@ export function reshapeLangSmithRuns(
 	buildExpectationsByKey: Map<string, BuildExpectationResult[]>,
 	n8nBaseUrl: string | undefined,
 	runDebugByThreadId: Map<string, InstanceAiRunDebugResponse[]> = new Map(),
+	/** Keyed by the build-cache key (`iteration:fileSlug`). */
+	harnessUsageByKey: Map<string, InstanceAiEvalLlmUsage[]> = new Map(),
 ): WorkflowTestCaseResult[][] {
 	// Index runs by (iteration, testCaseFile, scenarioName) using the `_iteration`
 	// we injected in expandExamplesForIterations. Falls back to 0 for single-run.
@@ -264,6 +329,7 @@ export function reshapeLangSmithRuns(
 			let workflowId: string | undefined;
 			let agentId: string | undefined;
 			let agentArtifactContext: string | undefined;
+			let agentArtifact: AgentArtifact | undefined;
 			let buildError: string | undefined;
 			let threadId: string | undefined;
 			let workflowChecks: CheckOutcome[] | undefined;
@@ -271,6 +337,7 @@ export function reshapeLangSmithRuns(
 			let buildTrace: BuildTrace | undefined;
 			let buildCostUsd: number | undefined;
 			let buildTurns: number | undefined;
+			let buildTimeout: BuildTimeout | undefined;
 
 			for (const scenario of testCase.executionScenarios ?? []) {
 				const run = byKey.get(`${String(iter)}/${fileSlug}/${scenario.name}`);
@@ -297,6 +364,7 @@ export function reshapeLangSmithRuns(
 				if (output.agentId && !agentId) agentId = output.agentId;
 				if (output.agentContext && !agentArtifactContext)
 					agentArtifactContext = output.agentContext;
+				if (output.agentArtifact && !agentArtifact) agentArtifact = output.agentArtifact;
 				if (output.threadId) threadId = output.threadId;
 				if (!output.buildSuccess && output.reasoning) buildError = output.reasoning;
 				if (output.workflowChecks && !workflowChecks) workflowChecks = output.workflowChecks;
@@ -305,6 +373,7 @@ export function reshapeLangSmithRuns(
 				// Every row of the case repeats the build's spend — first defined wins.
 				buildCostUsd ??= output.buildCostUsd;
 				buildTurns ??= output.buildTurns;
+				buildTimeout ??= output.buildTimeout;
 				executionScenarioResults.push({
 					scenario,
 					success: output.passed,
@@ -312,12 +381,21 @@ export function reshapeLangSmithRuns(
 					...(output.agentEvalResult ? { agentEvalResult: output.agentEvalResult } : {}),
 					workflowId: output.scenarioWorkflowId ?? output.workflowId,
 					...(output.agentId ? { agentId: output.agentId } : {}),
+					...(output.modelResolution ? { modelResolution: output.modelResolution } : {}),
 					score: output.score,
 					reasoning: output.reasoning,
 					failureCategory: output.failureCategory,
 					attribution: output.attribution,
 					rootCause: output.rootCause,
 					...(output.incomplete ? { incomplete: true } : {}),
+					...(output.scenarioExpectationResults
+						? { expectationResults: output.scenarioExpectationResults }
+						: {}),
+					// `execDurationMs` spans the row's whole agent run (every turn and the grading).
+					...(output.agentTurnCount !== undefined
+						? { agentTurnCount: output.agentTurnCount, durationMs: output.execDurationMs }
+						: {}),
+					...(output.agentTranscript ? { agentTranscript: output.agentTranscript } : {}),
 				});
 			}
 
@@ -330,6 +408,7 @@ export function reshapeLangSmithRuns(
 					workflowId = output.workflowId;
 					agentId = output.agentId;
 					agentArtifactContext = output.agentContext;
+					agentArtifact = output.agentArtifact;
 					threadId = output.threadId;
 					if (!output.buildSuccess && output.reasoning) buildError = output.reasoning;
 					workflowChecks = output.workflowChecks;
@@ -337,11 +416,17 @@ export function reshapeLangSmithRuns(
 					buildTrace = output.buildTrace;
 					buildCostUsd = output.buildCostUsd;
 					buildTurns = output.buildTurns;
+					buildTimeout = output.buildTimeout;
 				}
 			}
 
-			const transcript = threadId ? transcriptByThreadId.get(threadId) : undefined;
-			const buildExpectationResults = buildExpectationsByKey.get(`${String(iter)}:${fileSlug}`);
+			const buildKey = `${String(iter)}:${fileSlug}`;
+			// Thread-less (MCP) builds stash their transcript under the build key.
+			const transcript = transcriptByThreadId.get(threadId ?? buildKey);
+			const buildExpectationResults = withScenarioExpectations(
+				buildExpectationsByKey.get(buildKey),
+				executionScenarioResults,
+			);
 			runResults.push({
 				testCase,
 				fileSlug,
@@ -349,8 +434,10 @@ export function reshapeLangSmithRuns(
 				workflowId,
 				agentId,
 				agentArtifactContext,
+				agentArtifact,
 				executionScenarioResults,
 				buildError,
+				buildTimeout,
 				threadId,
 				transcript,
 				buildExpectationResults,
@@ -361,6 +448,7 @@ export function reshapeLangSmithRuns(
 				buildTurns,
 				n8nBaseUrl,
 				runDebug: threadId ? runDebugByThreadId.get(threadId) : undefined,
+				harnessUsage: harnessUsageByKey.get(buildKey),
 			});
 		}
 		allRunResults.push(runResults);

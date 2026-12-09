@@ -9,13 +9,17 @@ import type { WorkflowVersion } from '@n8n/rest-api-client/api/workflowHistory';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { useMessage } from '@/app/composables/useMessage';
-import { EnterpriseEditionFeature, MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import { EnterpriseEditionFeature, MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { formatBytes } from '@n8n/utils/number/bytes';
 import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
 import { getResourcePermissions } from '@n8n/permissions';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
+import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
+import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
 import type { AnnotationVote, ExecutionSummary } from 'n8n-workflow';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -24,11 +28,16 @@ import { useEvaluationsWizardSidepanelStore } from '@/features/ai/evaluation.ee/
 import { useWorkflowHistoryStore } from '@/features/workflows/workflowHistory/workflowHistory.store';
 import { useAddExecutionToDataset } from '@/features/ai/evaluation.ee/composables/useAddExecutionToDataset';
 
-import { ElDropdown, ElDropdownItem, ElDropdownMenu } from 'element-plus';
-import { N8nButton, N8nIconButton, N8nSpinner, N8nText, N8nTooltip } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nDropdownMenu,
+	N8nIconButton,
+	N8nSpinner,
+	N8nText,
+	N8nTooltip,
+	type DropdownMenuExposed,
+} from '@n8n/design-system';
 import VoteButtons from './VoteButtons.vue';
-
-type RetryDropdownRef = InstanceType<typeof ElDropdown>;
 
 const props = defineProps<{
 	execution?: ExecutionSummary;
@@ -48,12 +57,18 @@ const executionHelpers = useExecutionHelpers();
 const message = useMessage();
 const executionDebugging = useExecutionDebugging();
 const workflowsListStore = useWorkflowsListStore();
+const sourceControlStore = useSourceControlStore();
+const collaborationStore = useCollaborationStore();
 const settingsStore = useSettingsStore();
-const retryDropdownRef = ref<RetryDropdownRef | null>(null);
+const retryDropdownRef = ref<DropdownMenuExposed | null>(null);
 const workflowId = useInjectWorkflowId();
 const workflowPermissions = computed(
 	() =>
 		getResourcePermissions(workflowsListStore.getWorkflowById(workflowId.value)?.scopes).workflow,
+);
+const executionPermissions = computed(
+	() =>
+		getResourcePermissions(workflowsListStore.getWorkflowById(workflowId.value)?.scopes).execution,
 );
 const executionId = computed(() => route.params.executionId as string);
 const nodeId = computed(() => route.params.nodeId as string);
@@ -74,6 +89,47 @@ const debugButtonData = computed(() =>
 const isRetriable = computed(
 	() => !!props.execution && executionHelpers.isExecutionRetriable(props.execution),
 );
+const retryItems = computed(() => [
+	{
+		id: 'current-workflow',
+		label: locale.baseText('executionsList.retryWithCurrentlySavedWorkflow'),
+	},
+	{
+		id: 'original-workflow',
+		label: locale.baseText('executionsList.retryWithOriginalWorkflow'),
+	},
+]);
+
+// Read from the per-execution data store that ExecutionPreviewHost below already
+// fills, so no extra request is needed. Keyed by execution id, not by document scope.
+const redactionInfo = computed(
+	() =>
+		useExecutionDataStore(createExecutionDataId(executionId.value)).execution?.data?.redactionInfo,
+);
+// Copying to the editor pins the fetched items. Without a reveal, the fetch
+// returns empty placeholders, so pinning would erase real node data. The reason
+// is deliberately not named: end-user credential data is unrevealable to
+// everyone but the executing user, so no scope can unblock it.
+const pinBlockedByRedaction = computed(
+	() => redactionInfo.value?.isRedacted === true && redactionInfo.value.canReveal !== true,
+);
+const debugDisabledReason = computed(() => {
+	if (workflowPermissions.value.update) {
+		if (workflowsListStore.getWorkflowById(workflowId.value)?.isArchived) {
+			return locale.baseText('executionsList.debug.button.archived.tooltip');
+		}
+		if (sourceControlStore.preferences.branchReadOnly) {
+			return locale.baseText('readOnlyEnv.showMessage.workflows.message');
+		}
+		if (collaborationStore.shouldBeReadOnly) {
+			return locale.baseText('executionsList.debug.button.collaborationReadOnly.tooltip');
+		}
+	}
+	if (pinBlockedByRedaction.value) {
+		return locale.baseText('executionsList.debug.button.redacted.tooltip');
+	}
+	return undefined;
+});
 
 const { isFeatureEnabled: isAddToDatasetFeatureEnabled } = useAddExecutionToDataset(workflowId);
 
@@ -241,7 +297,7 @@ function handleStopClick() {
 function onRetryButtonBlur(event: FocusEvent) {
 	// Hide dropdown when clicking outside of current document
 	if (retryDropdownRef.value && event.relatedTarget === null) {
-		retryDropdownRef.value.handleClose();
+		retryDropdownRef.value.close();
 	}
 }
 
@@ -265,19 +321,19 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 		<N8nText :class="$style.newMessage" color="text-light">
 			{{ locale.baseText('executionDetails.newMessage') }}
 		</N8nText>
-		<N8nButton variant="subtle" class="mt-l" @click="handleStopClick">
+		<N8nButton variant="outline" class="mt-l" @click="handleStopClick">
 			{{ locale.baseText('executionsList.stopExecution') }}
 		</N8nButton>
 	</div>
 	<div v-else-if="executionUIDetails?.name === 'running'" :class="$style.runningInfo">
-		<div :class="$style.spinner">
-			<N8nSpinner type="ring" />
+		<div>
+			<N8nSpinner type="brand" size="xxlarge" />
 		</div>
 		<N8nText :class="$style.runningMessage" color="text-light">
 			{{ locale.baseText('executionDetails.runningMessage') }}
 		</N8nText>
 		<N8nButton
-			variant="subtle"
+			variant="outline"
 			data-test-id="stop-execution"
 			class="mt-l"
 			:disabled="!workflowPermissions.execute"
@@ -306,11 +362,7 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 					/>
 				</div>
 				<div :class="$style.executionDetailsInfo">
-					<N8nSpinner
-						v-if="executionUIDetails?.name === 'running'"
-						size="small"
-						:class="[$style.spinner, 'mr-4xs']"
-					/>
+					<N8nSpinner v-if="executionUIDetails?.name === 'running'" size="small" class="mr-4xs" />
 					<N8nText
 						size="medium"
 						:class="[$style.status, $style[executionUIDetails.name]]"
@@ -391,6 +443,8 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 
 			<div :class="$style.actions">
 				<RouterLink
+					v-slot="{ href, navigate }"
+					custom
 					:to="{
 						name: VIEWS.EXECUTION_DEBUG,
 						params: {
@@ -399,54 +453,51 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 						},
 					}"
 				>
-					<N8nButton
-						size="medium"
-						variant="subtle"
-						:class="$style.debugLink"
-						:disabled="!workflowPermissions.update"
-					>
-						<span
+					<N8nTooltip as-child :content="debugDisabledReason" :disabled="!debugDisabledReason">
+						<template #content>{{ debugDisabledReason }}</template>
+						<N8nButton
+							size="medium"
+							variant="outline"
+							:class="$style.debugLink"
+							:href="workflowPermissions.update && !debugDisabledReason ? href : undefined"
+							:disabled="!workflowPermissions.update || !!debugDisabledReason"
+							:focusable-when-disabled="!!debugDisabledReason"
 							data-test-id="execution-debug-button"
-							@click="executionDebugging.handleDebugLinkClick"
+							@click="
+								executionDebugging.handleDebugLinkClick($event);
+								navigate($event);
+							"
 						>
 							{{ debugButtonData.text }}
-						</span>
-					</N8nButton>
+						</N8nButton>
+					</N8nTooltip>
 				</RouterLink>
 
-				<ElDropdown
+				<N8nDropdownMenu
 					v-if="isRetriable"
-					ref="retryDropdown"
-					trigger="click"
-					@command="handleRetryClick"
+					ref="retryDropdownRef"
+					:items="retryItems"
+					placement="bottom-end"
+					@select="handleRetryClick"
 				>
-					<span class="retry-button">
-						<N8nIconButton
-							variant="subtle"
-							size="medium"
-							:title="locale.baseText('executionsList.retryExecution')"
-							:disabled="!workflowPermissions.update"
-							icon="redo-2"
-							data-test-id="execution-preview-retry-button"
-							@blur="onRetryButtonBlur"
-						/>
-					</span>
-
-					<template #dropdown>
-						<ElDropdownMenu>
-							<ElDropdownItem command="current-workflow">
-								{{ locale.baseText('executionsList.retryWithCurrentlySavedWorkflow') }}
-							</ElDropdownItem>
-							<ElDropdownItem command="original-workflow">
-								{{ locale.baseText('executionsList.retryWithOriginalWorkflow') }}
-							</ElDropdownItem>
-						</ElDropdownMenu>
+					<template #trigger>
+						<span class="retry-button">
+							<N8nIconButton
+								variant="outline"
+								size="medium"
+								:title="locale.baseText('executionsList.retryExecution')"
+								:disabled="!workflowPermissions.update"
+								icon="redo-2"
+								data-test-id="execution-preview-retry-button"
+								@blur="onRetryButtonBlur"
+							/>
+						</span>
 					</template>
-				</ElDropdown>
+				</N8nDropdownMenu>
 
 				<N8nButton
 					v-if="showAddToDataset"
-					variant="subtle"
+					variant="outline"
 					size="medium"
 					icon="list-plus"
 					:disabled="!workflowPermissions.update"
@@ -462,9 +513,9 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 				/>
 
 				<N8nIconButton
-					variant="subtle"
+					variant="outline"
 					:title="locale.baseText('executionDetails.deleteExecution')"
-					:disabled="!workflowPermissions.update"
+					:disabled="!executionPermissions.delete"
 					icon="trash-2"
 					size="medium"
 					data-test-id="execution-preview-delete-button"
@@ -473,38 +524,41 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 			</div>
 		</div>
 
-		<ExecutionPreviewHost :workflow-id="workflowId" :execution-id="executionId" :node-id="nodeId" />
+		<ExecutionPreviewHost
+			:class="$style.previewHost"
+			:workflow-id="workflowId"
+			:execution-id="executionId"
+			:node-id="nodeId"
+		/>
 	</div>
 </template>
 
 <style module lang="scss">
 .previewContainer {
-	position: relative;
+	display: flex;
+	flex-direction: column;
 	height: 100%;
 	overflow: hidden;
 }
 
 .executionDetails {
-	position: absolute;
-	// Stack above the native canvas below it; the canvas owns its own stacking
-	// context, so without this its panes would intercept clicks on these actions.
-	z-index: 1;
+	flex-shrink: 0;
 	padding: var(--spacing--md);
 	width: 100%;
 	display: flex;
 	justify-content: space-between;
 	align-items: flex-start;
-	transition: all 150ms ease-in-out;
-	pointer-events: none;
+	background-color: var(--background--surface);
 
 	> div:last-child {
 		display: flex;
 		align-items: center;
 	}
+}
 
-	& * {
-		pointer-events: all;
-	}
+.previewHost {
+	flex: 1;
+	min-height: 0;
 }
 
 .executionDetailsLeft {
@@ -523,16 +577,7 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 	margin-bottom: 2px;
 }
 
-.spinner {
-	div div {
-		width: 30px;
-		height: 30px;
-		border-width: 2px;
-	}
-}
-
-.running,
-.spinner {
+.running {
 	color: var(--color--warning);
 }
 

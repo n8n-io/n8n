@@ -1,3 +1,4 @@
+import { isEnvFeatureEnabled } from '@n8n/backend-common';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import type { ModuleInterface } from '@n8n/decorators';
 import { BackendModule, OnShutdown } from '@n8n/decorators';
@@ -9,7 +10,7 @@ import { Container } from '@n8n/di';
  * credentials" capability is always on once the module is licensed.
  */
 function isExternalResolversEnabled(): boolean {
-	return process.env.N8N_ENV_FEAT_DYNAMIC_CREDENTIALS === 'true';
+	return isEnvFeatureEnabled('N8N_ENV_FEAT_DYNAMIC_CREDENTIALS');
 }
 
 @BackendModule({ name: 'dynamic-credentials', licenseFlag: LICENSE_FEATURES.DYNAMIC_CREDENTIALS })
@@ -53,9 +54,26 @@ export class DynamicCredentialsModule implements ModuleInterface {
 		const { CredentialConnectionStatusProxy } = await import(
 			'../../credentials/credential-connection-status-proxy.js'
 		);
-		Container.get(CredentialConnectionStatusProxy).setProvider(
-			Container.get(CredentialConnectionStatusService),
+		const connectionStatusService = Container.get(CredentialConnectionStatusService);
+		Container.get(CredentialConnectionStatusProxy).setProvider(connectionStatusService);
+
+		// Register the connection cleanup provider so core services (such as
+		// RoleService) can prune orphaned per-user connections inside their
+		// active transaction.
+		const { CredentialConnectionCleanupProxy, ExecutingUserIdentifierProxy } = await import(
+			'@n8n/backend-services'
 		);
+		Container.get(CredentialConnectionCleanupProxy).registerProvider({
+			cleanupOrphanedEntriesForUsers: async (userIds, ctx) => {
+				await connectionStatusService.cleanupOrphanedEntriesForUsersInContext(userIds, ctx);
+			},
+		});
+
+		// Register the executing-user identifier so the redaction layer can attribute
+		// a run to its user from the established identity carrier — the same source
+		// credential resolution uses.
+		const { N8NIdentifier } = await import('./credential-resolvers/identifiers/n8n-identifier.js');
+		Container.get(ExecutingUserIdentifierProxy).setProvider(Container.get(N8NIdentifier));
 	}
 
 	async entities() {

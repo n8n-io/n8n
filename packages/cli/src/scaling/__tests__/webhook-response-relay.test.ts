@@ -1,20 +1,15 @@
 import type { Logger } from '@n8n/backend-common';
 import type { ExecutionsConfig } from '@n8n/config';
-import { FileLocation, FileTooLargeError } from 'n8n-core';
+import { decodeBufferBody, ENCODED_BUFFER_KEY, FileLocation, FileTooLargeError } from 'n8n-core';
 import type { BinaryDataConfig, BinaryDataService } from 'n8n-core';
-import { OperationalError } from 'n8n-workflow';
+import { OperationalError } from '@n8n/errors';
 import type { IBinaryData, IExecuteResponsePromiseData } from 'n8n-workflow';
 import { Readable } from 'node:stream';
 import { mock } from 'vitest-mock-extended';
 
 import { WebhookResponseTooLargeError } from '@/errors/webhook-response-too-large.error';
 
-import {
-	decodeRelayedWebhookResponse,
-	ENCODED_BUFFER_KEY,
-	OFFLOADED_BODY_KIND_KEY,
-	WebhookResponseRelay,
-} from '../webhook-response-relay';
+import { OFFLOADED_BODY_KIND_KEY, WebhookResponseRelay } from '../webhook-response-relay';
 
 const ONE_MIB = 1024 * 1024;
 const SIZE_MAX_IN_MIB = 2;
@@ -52,7 +47,6 @@ const buildRelay = ({
 	const relay = new WebhookResponseRelay(
 		logger,
 		binaryDataService,
-		mock<BinaryDataConfig>({ mode }),
 		mock<ExecutionsConfig>({
 			webhookResponseRelaySizeMaxMiB: SIZE_MAX_IN_MIB,
 			webhookResponseRelayOffloadEnabled: offloadEnabled,
@@ -342,40 +336,6 @@ describe('WebhookResponseRelay', () => {
 
 			expect(bodyOf(prepared)).toEqual({ [ENCODED_BUFFER_KEY]: 'aGVsbG8=' });
 			expect(binaryDataService.store).not.toHaveBeenCalled();
-		});
-	});
-
-	describe('prepare, over the limit without a store', () => {
-		it.each([
-			['a Buffer body', Buffer.alloc(3 * ONE_MIB)],
-			['a string body', 'x'.repeat(3 * ONE_MIB)],
-			['a multi-byte string body', 'é'.repeat(2 * ONE_MIB)],
-			['a JSON body', { blob: 'x'.repeat(3 * ONE_MIB) }],
-			['a JSON body nested in an array', { items: [{ blob: 'x'.repeat(3 * ONE_MIB) }] }],
-		])('rejects %s where bytes are only kept in memory', async (_label, body) => {
-			const { relay, binaryDataService } = buildRelay({ mode: 'default' });
-
-			await expect(relay.prepare(fullResponse(body), ctx)).rejects.toThrow(
-				WebhookResponseTooLargeError,
-			);
-			expect(binaryDataService.store).not.toHaveBeenCalled();
-		});
-
-		it('names the limit and both ways out', async () => {
-			const { relay } = buildRelay({ mode: 'default' });
-
-			const error = await relay
-				.prepare(fullResponse('x'.repeat(3 * ONE_MIB)), ctx)
-				.catch((e: WebhookResponseTooLargeError) => e);
-
-			expect((error as WebhookResponseTooLargeError).message).not.toContain('MiB');
-			expect((error as WebhookResponseTooLargeError).description).toContain('The limit is 2 MiB');
-			expect((error as WebhookResponseTooLargeError).description).toContain(
-				'N8N_DEFAULT_BINARY_DATA_MODE',
-			);
-			expect((error as WebhookResponseTooLargeError).description).toContain(
-				'N8N_WEBHOOK_RESPONSE_RELAY_SIZE_MAX',
-			);
 		});
 	});
 
@@ -751,11 +711,11 @@ describe('WebhookResponseRelay', () => {
 	});
 });
 
-describe('decodeRelayedWebhookResponse', () => {
+describe('decodeBufferBody on a relayed response', () => {
 	it('restores a base64 envelope to a Buffer', () => {
 		const response = fullResponse({ [ENCODED_BUFFER_KEY]: 'aGVsbG8=' });
 
-		const decoded = decodeRelayedWebhookResponse(response);
+		const decoded = decodeBufferBody(response);
 
 		expect(decoded).toBe(response);
 		expect(bodyOf(decoded)).toEqual(Buffer.from('hello'));
@@ -765,7 +725,7 @@ describe('decodeRelayedWebhookResponse', () => {
 		const { relay } = buildRelay();
 		const body = Buffer.from([0x00, 0xff, 0x10]);
 
-		const decoded = decodeRelayedWebhookResponse(await relay.prepare(fullResponse(body), ctx));
+		const decoded = decodeBufferBody(await relay.prepare(fullResponse(body), ctx));
 
 		expect(bodyOf(decoded)).toEqual(body);
 	});
@@ -780,7 +740,7 @@ describe('decodeRelayedWebhookResponse', () => {
 		],
 		['an envelope whose payload is not a string', { [ENCODED_BUFFER_KEY]: 42 }],
 	])('leaves %s untouched', (_label, body) => {
-		const decoded = decodeRelayedWebhookResponse(fullResponse(body));
+		const decoded = decodeBufferBody(fullResponse(body));
 
 		expect(bodyOf(decoded)).toEqual(body);
 	});
@@ -788,6 +748,6 @@ describe('decodeRelayedWebhookResponse', () => {
 	it('leaves a payload that is not a full response untouched', () => {
 		const payload = { toolResult: 'done' };
 
-		expect(decodeRelayedWebhookResponse(payload)).toBe(payload);
+		expect(decodeBufferBody(payload)).toBe(payload);
 	});
 });

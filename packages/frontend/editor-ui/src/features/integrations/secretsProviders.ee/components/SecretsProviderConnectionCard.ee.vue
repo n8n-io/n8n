@@ -1,14 +1,7 @@
 <script lang="ts" setup>
 import { computed, toRef } from 'vue';
 import SecretsProviderImage from './SecretsProviderImage.ee.vue';
-import {
-	N8nActionToggle,
-	N8nBadge,
-	N8nCard,
-	N8nHeading,
-	N8nText,
-	N8nTooltip,
-} from '@n8n/design-system';
+import { N8nActionDropdown, N8nBadge, N8nCard, N8nText, N8nTooltip } from '@n8n/design-system';
 import type { SecretProviderConnection, SecretProviderTypeResponse } from '@n8n/api-types';
 import { DateTime } from 'luxon';
 import { isDateObject } from '@/app/utils/typeGuards';
@@ -118,35 +111,35 @@ const actionDropdownOptions = computed(() => {
 	const options = [
 		{
 			label: i18n.baseText('generic.edit'),
-			value: 'edit',
+			id: 'edit',
 		},
 	];
 
 	if (isDisabled.value) {
 		options.push({
 			label: i18n.baseText('generic.activate'),
-			value: 'activate',
+			id: 'activate',
 		});
 	}
 
 	if (isProjectScopedSecretsEnabled) {
 		options.push({
 			label: i18n.baseText('settings.secretsProviderConnections.actions.share'),
-			value: 'share',
+			id: 'share',
 		});
 	}
 
 	if (provider.value.state === 'connected' && canSync.value && !isDisabled.value) {
 		options.push({
 			label: i18n.baseText('settings.externalSecrets.card.actionDropdown.reload'),
-			value: 'reload',
+			id: 'reload',
 		});
 	}
 
 	if (canDelete.value) {
 		options.push({
 			label: i18n.baseText('generic.delete'),
-			value: 'delete',
+			id: 'delete',
 		});
 	}
 
@@ -179,22 +172,15 @@ function onAction(action: string) {
 		</template>
 		<template #header>
 			<div :class="$style.headerContainer">
-				<N8nHeading tag="h2" bold data-test-id="secrets-provider-name">{{
+				<N8nText tag="h2" bold data-test-id="secrets-provider-name" step="md">{{
 					provider.name
-				}}</N8nHeading>
-				<N8nBadge
-					v-if="isDisabled"
-					theme="tertiary"
-					:bold="false"
-					size="xsmall"
-					data-test-id="disabled-badge"
-				>
+				}}</N8nText>
+				<N8nBadge v-if="isDisabled" variant="outline" size="xsmall" data-test-id="disabled-badge">
 					{{ i18n.baseText('settings.secretsProviderConnections.state.disabled') }}
 				</N8nBadge>
 				<N8nBadge
 					v-else-if="showDisconnectedBadge"
-					theme="warning"
-					:bold="false"
+					variant="warning"
 					size="xsmall"
 					data-test-id="disconnected-badge"
 				>
@@ -232,7 +218,7 @@ function onAction(action: string) {
 			<N8nTooltip v-if="!isDisabled" :class="$style.cardBadge" placement="top">
 				<N8nBadge
 					:class="$style.badge"
-					theme="tertiary"
+					variant="outline"
 					:data-test-id="
 						isGlobal ? 'secrets-provider-global-badge' : 'secrets-provider-project-badge'
 					"
@@ -249,11 +235,14 @@ function onAction(action: string) {
 					{{ badgeTooltip }}
 				</template>
 			</N8nTooltip>
-			<N8nActionToggle
-				:actions="actionDropdownOptions"
-				data-test-id="secrets-provider-action-toggle"
-				@action="onAction"
-			/>
+			<span data-test-id="secrets-provider-action-toggle" @click.stop>
+				<N8nActionDropdown
+					:items="actionDropdownOptions"
+					placement="bottom-end"
+					:modal="false"
+					@select="onAction"
+				/>
+			</span>
 		</template>
 	</N8nCard>
 </template>

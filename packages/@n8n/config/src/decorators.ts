@@ -40,6 +40,16 @@ const readEnv = (envName: string) => {
 // `echo value > file`); strip both so parsing doesn't silently fall back to the default value.
 const normalizeEnvValue = (value: string) => value.trim().replace(/^(['"])(.*)\1$/, '$2');
 
+/**
+ * Reads an env value the way `@Env` does — including the `_FILE` variant and
+ * whitespace/quote normalization — for code that must inspect raw values the
+ * config schema rejects (e.g. detecting removed modes).
+ */
+export const readEnvValue = (envName: string): string | undefined => {
+	const value = readEnv(envName);
+	return value === undefined ? undefined : normalizeEnvValue(value);
+};
+
 export const Config: ClassDecorator = (ConfigClass: Class) => {
 	const factory = function (...args: unknown[]) {
 		const config = new (ConfigClass as new (...a: unknown[]) => Record<PropertyKey, unknown>)(
@@ -56,6 +66,14 @@ export const Config: ClassDecorator = (ConfigClass: Class) => {
 			} else if (envName) {
 				const value = readEnv(envName);
 				if (value === undefined) continue;
+
+				// A set-but-blank var (common in .env templates) must mean "unset" for
+				// a numeric field: both `Number('')` and `z.coerce.number()` turn it
+				// into 0, and 0 is a meaningful value for many of them (e.g. "disable"
+				// or "wait indefinitely"). Normalized first, so a quoted blank (`""`
+				// from a compose env_file) counts too, and checked before the schema
+				// branch, which would otherwise coerce it.
+				if (type === Number && normalizeEnvValue(value).trim() === '') continue;
 
 				if (schema) {
 					const result = schema.safeParse(normalizeEnvValue(value));

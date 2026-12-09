@@ -8,6 +8,7 @@ import { rateLimit as expressRateLimit } from 'express-rate-limit';
 import { ErrorReporter } from 'n8n-core';
 import * as a from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import {
 	type IncomingMessage,
 	STATUS_CODES,
@@ -140,12 +141,9 @@ export class TaskBrokerServer {
 			}
 		});
 
-		await new Promise<void>((resolve) => {
-			a.ok(this.server);
-			this.server.listen(port, address, () => resolve());
-		});
+		await once(this.server.listen(port, address), 'listening');
 
-		this.logger.info(`n8n Task Broker ready on ${address}, port ${port}`);
+		this.logger.info(`n8n Task Broker ready on ${address}, port ${this.port}`);
 	}
 
 	/** Creates WebSocket server for handling upgrade requests */
@@ -166,9 +164,9 @@ export class TaskBrokerServer {
 	private async setupErrorHandlers() {
 		const { app } = this;
 
-		// Augment errors sent to Sentry
 		if (this.globalConfig.sentry.backendDsn) {
 			const { setupExpressErrorHandler } = await import('@sentry/node');
+			// oxlint-disable-next-line typescript/no-deprecated
 			setupExpressErrorHandler(app);
 		}
 	}
@@ -267,12 +265,26 @@ export class TaskBrokerServer {
 				this.taskBrokerWsServer.add(runnerId, ws);
 			});
 		} catch (error) {
+			const requestPathname = this.getRequestPathname(request.url);
 			this.errorReporter.error(error, {
-				extra: { requestUrl: request.url },
+				extra: {
+					...(requestPathname !== undefined && { requestUrl: requestPathname }),
+				},
 			});
 			this.failUpgradeRequest(socket, 500);
 		}
 	};
+
+	private getRequestPathname(url: string | undefined): string | undefined {
+		if (!url) {
+			return undefined;
+		}
+		try {
+			return new URL(url, 'http://localhost').pathname;
+		} catch {
+			return undefined;
+		}
+	}
 
 	/**
 	 * Resolves the ID to register a connecting runner under.

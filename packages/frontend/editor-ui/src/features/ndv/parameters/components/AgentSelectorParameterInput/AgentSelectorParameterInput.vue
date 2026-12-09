@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import type { ComponentPublicInstance } from 'vue';
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue';
 import type { EventBus } from '@n8n/utils/event-bus';
 import { createEventBus } from '@n8n/utils/event-bus';
+import { isPlaceholderValue } from '@n8n/utils/placeholder';
 import type {
 	INodeParameterResourceLocator,
 	INodeProperties,
@@ -10,11 +10,11 @@ import type {
 	ResourceLocatorModes,
 } from 'n8n-workflow';
 import { useI18n } from '@n8n/i18n';
-import { onClickOutside } from '@vueuse/core';
 import { useRouter } from 'vue-router';
 import DraggableTarget from '@/app/components/DraggableTarget.vue';
 import ExpressionParameterInput from '../ExpressionParameterInput.vue';
 import ResourceLocatorDropdown from '../ResourceLocator/ResourceLocatorDropdown.vue';
+import ResourceLocatorListToggle from '../ResourceLocator/ResourceLocatorListToggle.vue';
 import ParameterIssues from '../ParameterIssues.vue';
 import { useResourceLocatorDropdown } from '../../composables/useResourceLocatorDropdown';
 import { useResourceLocatorModes } from '../../composables/useResourceLocatorModes';
@@ -27,15 +27,8 @@ import { useDebounce } from '@n8n/composables/useDebounce';
 import { DEBOUNCE_TIME } from '@/app/constants';
 import { openSafeUrl } from '@/app/utils/htmlUtils';
 
-import {
-	N8nButton,
-	N8nIcon,
-	N8nInput,
-	N8nLink,
-	N8nOption,
-	N8nSelect,
-	N8nText,
-} from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nInput, N8nLink, N8nText } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
 export interface Props {
 	modelValue: INodeParameterResourceLocator;
@@ -80,8 +73,8 @@ const { onDocumentVisible } = useDocumentVisibility();
 const { debounce } = useDebounce();
 
 const container = ref<HTMLDivElement>();
-const dropdown = ref<ComponentPublicInstance<typeof ResourceLocatorDropdown>>();
-const inputRef = ref<HTMLInputElement | undefined>();
+const dropdownTriggerRef = ref<InstanceType<typeof ResourceLocatorListToggle>>();
+const dropdown = ref<InstanceType<typeof ResourceLocatorDropdown>>();
 const width = ref(0);
 
 // Scope to the workflow's owning project so the picker only lists agents that
@@ -95,6 +88,7 @@ const { resolveProjectName } = useAgentProjectNameResolver();
 
 const {
 	agentsResources,
+	archivedSelection,
 	isLoadingResources,
 	loadError,
 	hasMoreAgentsToLoad,
@@ -106,27 +100,28 @@ const {
 	refreshAgentName,
 } = useAgentResourcesLocator(projectId, resolveProjectName);
 
+// The dropdown shows an archived item only while it is the selected value.
+const dropdownResources = computed(() => {
+	const archived = archivedSelection.value;
+	if (!archived || archived.value !== props.modelValue?.value) return agentsResources.value;
+	return [archived, ...agentsResources.value];
+});
+
 const { isListMode, getUpdatedModePayload, selectedMode, supportedModes, getModeLabel } =
 	useResourceLocatorModes(
 		computed(() => props.modelValue),
 		getAgentName,
 	);
 
-const { hideDropdown, isDropdownVisible, showDropdown } = useResourceLocatorDropdown(
-	isListMode,
-	inputRef,
-);
+const { hideDropdown, isDropdownVisible, showDropdown, toggleDropdown, openFromKeyboard } =
+	useResourceLocatorDropdown(isListMode, dropdown, dropdownTriggerRef);
 
 const valueToDisplay = computed<INodeParameterResourceLocator['value']>(() => {
-	if (typeof props.modelValue !== 'object') {
-		return props.modelValue ?? '';
-	}
-
-	if (isListMode.value) {
-		return props.modelValue ? (props.modelValue.cachedResultName ?? props.modelValue.value) : '';
-	}
-
-	return props.modelValue ? props.modelValue.value : '';
+	const value = typeof props.modelValue === 'object' ? props.modelValue?.value : props.modelValue;
+	const fallback = isPlaceholderValue(value) ? '' : (value ?? '');
+	return isListMode.value && typeof props.modelValue === 'object'
+		? (props.modelValue?.cachedResultName ?? fallback)
+		: fallback;
 });
 
 const placeholder = computed(() => {
@@ -143,7 +138,7 @@ const placeholder = computed(() => {
 const agentUrl = computed(() => {
 	if (!isListMode.value || !projectId.value) return null;
 	const agentId = props.modelValue?.value;
-	if (typeof agentId !== 'string' || !agentId) return null;
+	if (typeof agentId !== 'string' || !agentId || isPlaceholderValue(agentId)) return null;
 	return router.resolve({
 		name: AGENT_BUILDER_VIEW,
 		params: { projectId: projectId.value, agentId },
@@ -219,7 +214,10 @@ function onModeSwitched(mode: ResourceLocatorModes) {
 function onKeyDown(e: KeyboardEvent) {
 	if (isDropdownVisible.value) {
 		props.eventBus.emit('keyDown', e);
+		return;
 	}
+
+	openFromKeyboard(e, props.isReadOnly, setWidth);
 }
 
 // Heal a stale `cachedResultName` (e.g. the agent was renamed in the builder) by
@@ -229,7 +227,12 @@ async function refreshCachedAgent() {
 	// Read-only surfaces (execution preview, history) must never write the param.
 	if (props.isReadOnly) return;
 	const modelValue = props.modelValue;
-	if (modelValue?.mode !== 'list' || typeof modelValue.value !== 'string' || !modelValue.value) {
+	if (
+		modelValue?.mode !== 'list' ||
+		typeof modelValue.value !== 'string' ||
+		!modelValue.value ||
+		isPlaceholderValue(modelValue.value)
+	) {
 		return;
 	}
 	const freshName = await refreshAgentName(modelValue.value);
@@ -268,6 +271,11 @@ onUnmounted(() => {
 	window.removeEventListener('resize', setWidth);
 });
 
+// The mount refresh skips ID mode. Refresh again when the mode or the selected agent changes.
+watch([() => props.modelValue?.mode, () => props.modelValue?.value], () => {
+	void refreshCachedAgent();
+});
+
 watch(
 	() => props.isValueExpression,
 	(isValueExpression) => {
@@ -277,13 +285,6 @@ watch(
 		}
 	},
 );
-
-onClickOutside(dropdown, (event) => {
-	if (event.target instanceof HTMLElement && dropdown.value?.isWithinDropdown(event.target)) {
-		return;
-	}
-	isDropdownVisible.value = false;
-});
 
 defineExpose({ showDropdown });
 </script>
@@ -298,7 +299,7 @@ defineExpose({ showDropdown });
 			:show="isDropdownVisible"
 			:filterable="true"
 			:filter-required="false"
-			:resources="agentsResources"
+			:resources="dropdownResources"
 			:loading="isLoadingResources"
 			:filter="searchFilter"
 			:has-more="hasMoreAgentsToLoad"
@@ -308,6 +309,7 @@ defineExpose({ showDropdown });
 			:model-value="modelValue"
 			:disable-inactive-items="false"
 			@update:model-value="onListItemSelected"
+			@update:show="!$event && hideDropdown()"
 			@filter="onSearchFilter"
 			@load-more="loadMore"
 		>
@@ -375,7 +377,6 @@ defineExpose({ showDropdown });
 							>
 								<ExpressionParameterInput
 									v-if="isValueExpression || forceShowExpression"
-									ref="input"
 									:model-value="expressionDisplayValue"
 									:path="path"
 									:is-read-only="isReadOnly"
@@ -385,7 +386,6 @@ defineExpose({ showDropdown });
 								/>
 								<N8nInput
 									v-else
-									ref="input"
 									:class="{ [$style.selectInput]: isListMode }"
 									:size="inputSize"
 									:model-value="valueToDisplay"
@@ -400,12 +400,11 @@ defineExpose({ showDropdown });
 									@blur="onInputBlur"
 								>
 									<template v-if="isListMode" #suffix>
-										<N8nIcon
-											icon="chevron-down"
-											:class="{
-												[$style.selectIcon]: true,
-												[$style.isReverse]: isDropdownVisible,
-											}"
+										<ResourceLocatorListToggle
+											ref="dropdownTriggerRef"
+											:expanded="isDropdownVisible"
+											:disabled="isReadOnly"
+											@click.stop="toggleDropdown(setWidth)"
 										/>
 									</template>
 								</N8nInput>

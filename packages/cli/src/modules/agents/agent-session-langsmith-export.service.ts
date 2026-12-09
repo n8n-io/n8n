@@ -1,21 +1,18 @@
 import { redactDeep, redactText } from '@n8n/agents';
 import type { AgentSessionLangSmithExportResponse } from '@n8n/api-types';
 import { buildProxyHeaders } from '@n8n/api-types';
-import { Logger } from '@n8n/backend-common';
+import { getN8nVersion, Logger } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import { SUPPORTED_PII_CATEGORIES } from '@n8n/utils/redaction/pii-patterns';
 import type { Client } from 'langsmith';
-import { UserError } from 'n8n-workflow';
+import { InstanceSettings } from 'n8n-core';
 import { nanoid } from 'nanoid';
 import { v5 as uuidv5 } from 'uuid';
 
-import { N8N_VERSION } from '@/constants';
-import { ConflictError } from '@/errors/response-errors/conflict.error';
-import { NotFoundError } from '@/errors/response-errors/not-found.error';
-import { ServiceUnavailableError } from '@/errors/response-errors/service-unavailable.error';
+import { ConflictError, NotFoundError, ServiceUnavailableError, UserError } from '@n8n/errors';
 import { AiService } from '@/services/ai.service';
 import { ProxyTokenManager } from '@/services/proxy-token-manager';
 import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
@@ -26,7 +23,11 @@ import type { AgentExecution } from './entities/agent-execution.entity';
 import type { TimelineEvent } from './execution-recorder';
 import { AgentExecutionThreadRepository } from './repositories/agent-execution-thread.repository';
 
-const LANGSMITH_PROJECT = 'n8n-user-agents-debug';
+/** Sessions that a user sends by hand to debug them. */
+const MANUAL_EXPORT_PROJECT = 'n8n-user-agents-debug';
+/** Turns of agents whose owners opted in to trace collection. */
+const COLLECTION_PROJECT = 'n8n-user-agents';
+const COLLECTION_TAG = 'agent-trace-collection';
 const MAX_RUNS_PER_BATCH = 100;
 const MAX_BATCH_SIZE_BYTES = 5 * 1024 * 1024;
 const MAX_FIELD_CHARS = 50_000;
@@ -40,6 +41,14 @@ const REDACTION_OPTIONS = {
 	preserveUrlStructure: true,
 	redactSensitiveKeys: true,
 };
+
+/** A session that has not finished. A collected turn leaves it out instead of failing. */
+class SessionRunningError extends ConflictError {}
+class SessionDataUnavailableError extends ServiceUnavailableError {}
+
+function isUnsettledSessionError(error: unknown): boolean {
+	return error instanceof SessionRunningError || error instanceof SessionDataUnavailableError;
+}
 
 type LangSmithRun = NonNullable<Parameters<Client['batchIngestRuns']>[0]['runCreates']>[number];
 type DottedOrderConverter = (
@@ -74,6 +83,30 @@ interface ExportSessionInput {
 	user: User;
 }
 
+interface ExportTurnInput {
+	projectId: string;
+	agentId: string;
+	threadId: string;
+	executionId: string;
+	/** Subject of the AI proxy token. The proxy treats it as an opaque scope. */
+	tokenSubject: string;
+	/** Decides from the sub-agent's ID whether its delegated session goes into the trace. */
+	includeChildSession: (agentId: string) => Promise<boolean>;
+}
+
+interface ExportDestination {
+	project: string;
+	/** Set on the root run only. LangSmith filters traces by their root tags. */
+	rootTags?: string[];
+}
+
+interface ExportLogContext {
+	projectId: string;
+	agentId: string;
+	threadId: string;
+	executionId?: string;
+}
+
 @Service()
 export class AgentSessionLangSmithExportService {
 	constructor(
@@ -82,6 +115,7 @@ export class AgentSessionLangSmithExportService {
 		private readonly outboundHttp: OutboundHttp,
 		private readonly agentExecutionService: AgentExecutionService,
 		private readonly threadRepository: AgentExecutionThreadRepository,
+		private readonly instanceSettings: InstanceSettings,
 	) {}
 
 	async exportSession(input: ExportSessionInput): Promise<AgentSessionLangSmithExportResponse> {
@@ -91,25 +125,81 @@ export class AgentSessionLangSmithExportService {
 			input.threadId,
 			input.projectId,
 			input.agentId,
+			input.user.id,
 			new Set(),
 		);
 		const draft = buildSessionRun(tree, `sessions/${tree.thread.id}`);
+		return await this.send(draft, input.user.id, input, { project: MANUAL_EXPORT_PROJECT });
+	}
+
+	/**
+	 * Exports one finished turn as its own trace, with the sub-agent sessions
+	 * that the turn delegated to. Runs without a signed-in user, so it reads a
+	 * private session through its owner.
+	 */
+	async exportTurn(input: ExportTurnInput): Promise<AgentSessionLangSmithExportResponse> {
+		this.ensureEnabled();
+
+		const thread = await this.threadRepository.findOneBy({ id: input.threadId });
+		if (!thread) throw new NotFoundError(`Thread "${input.threadId}" not found`);
+		const accessUserId = thread.ownerId ?? '';
+		const detail = await this.agentExecutionService.getThreadDetail(
+			input.threadId,
+			input.projectId,
+			input.agentId,
+			accessUserId,
+		);
+		const execution = detail?.executions.find(({ id }) => id === input.executionId);
+		if (!detail || !execution) {
+			throw new NotFoundError(`Turn "${input.executionId}" not found`);
+		}
+		this.ensureSettled({ thread: detail.thread, executions: [execution] });
+
+		const children = await this.loadDelegatedChildren(
+			detail.thread,
+			execution,
+			accessUserId,
+			input.includeChildSession,
+		);
+		const turn = buildTurnRun(detail.thread, execution, children);
+		const draft = {
+			...turn,
+			metadata: {
+				...turn.metadata,
+				// Kept apart from `source`, which says where the turn came from (chat, task, …).
+				traceCollection: true,
+				instanceId: this.instanceSettings.instanceId,
+			},
+		};
+		return await this.send(draft, input.tokenSubject, input, {
+			project: COLLECTION_PROJECT,
+			rootTags: [COLLECTION_TAG, `agent:${input.agentId}`],
+		});
+	}
+
+	private async send(
+		draft: DraftRun,
+		tokenSubject: string,
+		logContext: ExportLogContext,
+		destination: ExportDestination,
+	): Promise<AgentSessionLangSmithExportResponse> {
 		const traceId = uuidv5(canonicalSerialize(draft), EXPORT_NAMESPACE);
 		const { convertToDottedOrderFormat } = await import('langsmith/run_trees');
-		const runs = materializeRuns(draft, traceId, convertToDottedOrderFormat);
+		const runs = materializeRuns(draft, traceId, convertToDottedOrderFormat, destination);
 		const startedAt = Date.now();
 		let batchCount = 0;
 
 		try {
 			const batches = batchRuns(runs);
 			batchCount = batches.length;
-			const client = await this.createClient(input.user);
+			const client = await this.createClient(tokenSubject);
 			await sendBatchesWithTimeout(client, batches);
 		} catch (error) {
 			this.logger.error('Failed to export agent session to LangSmith', {
-				projectId: input.projectId,
-				agentId: input.agentId,
-				threadId: input.threadId,
+				projectId: logContext.projectId,
+				agentId: logContext.agentId,
+				threadId: logContext.threadId,
+				...(logContext.executionId ? { executionId: logContext.executionId } : {}),
 				runCount: runs.length,
 				batchCount,
 				elapsedMs: Date.now() - startedAt,
@@ -119,6 +209,62 @@ export class AgentSessionLangSmithExportService {
 		}
 
 		return { traceId };
+	}
+
+	/**
+	 * Loads the sub-agent sessions that one turn delegated to. A session is left
+	 * out when its agent did not opt in, or when it has not finished yet.
+	 */
+	private async loadDelegatedChildren(
+		thread: AgentExecutionThread,
+		execution: AgentExecution,
+		accessUserId: string,
+		includeChildSession: ExportTurnInput['includeChildSession'],
+	): Promise<Map<string, LoadedSession>> {
+		const delegatedIds = new Set(
+			(execution.timeline ?? []).map(delegatedChildThreadId).filter((id) => id !== undefined),
+		);
+		const children = new Map<string, LoadedSession>();
+		if (delegatedIds.size === 0) return children;
+
+		const childThreads = await this.threadRepository.findByParentThreadId(
+			thread.id,
+			thread.projectId,
+		);
+		for (const child of childThreads) {
+			if (!delegatedIds.has(child.id)) continue;
+			this.ensureValidChildLink(child, thread);
+			if (!(await includeChildSession(child.agentId))) continue;
+			try {
+				children.set(
+					child.id,
+					await this.loadSessionTree(
+						child.id,
+						thread.projectId,
+						child.agentId,
+						accessUserId,
+						new Set([thread.id]),
+						includeChildSession,
+					),
+				);
+			} catch (error) {
+				if (!isUnsettledSessionError(error)) throw error;
+				this.logger.debug('Left an unfinished sub-agent session out of a collected turn', {
+					threadId: child.id,
+				});
+			}
+		}
+		return children;
+	}
+
+	private ensureValidChildLink(child: AgentExecutionThread, parent: AgentExecutionThread) {
+		if (
+			child.parentThreadId !== parent.id ||
+			child.parentAgentId !== parent.agentId ||
+			child.projectId !== parent.projectId
+		) {
+			throw new ConflictError('Agent session child link is invalid');
+		}
 	}
 
 	private ensureEnabled() {
@@ -131,14 +277,22 @@ export class AgentSessionLangSmithExportService {
 		threadId: string,
 		projectId: string,
 		agentId: string,
+		userId: string,
 		visited: Set<string>,
+		/** Without it, every nested session is included, as in a manual export. */
+		includeChildSession?: ExportTurnInput['includeChildSession'],
 	): Promise<LoadedSession> {
 		if (visited.has(threadId)) {
 			throw new ConflictError('Agent session contains a cyclic child link');
 		}
 		visited.add(threadId);
 
-		const detail = await this.agentExecutionService.getThreadDetail(threadId, projectId, agentId);
+		const detail = await this.agentExecutionService.getThreadDetail(
+			threadId,
+			projectId,
+			agentId,
+			userId,
+		);
 		if (!detail) {
 			throw new NotFoundError(`Thread "${threadId}" not found`);
 		}
@@ -147,14 +301,18 @@ export class AgentSessionLangSmithExportService {
 		const childThreads = await this.threadRepository.findByParentThreadId(threadId, projectId);
 		const children: LoadedSession[] = [];
 		for (const child of childThreads) {
-			if (
-				child.parentThreadId !== detail.thread.id ||
-				child.parentAgentId !== detail.thread.agentId ||
-				child.projectId !== detail.thread.projectId
-			) {
-				throw new ConflictError('Agent session child link is invalid');
-			}
-			children.push(await this.loadSessionTree(child.id, projectId, child.agentId, visited));
+			this.ensureValidChildLink(child, detail.thread);
+			if (includeChildSession && !(await includeChildSession(child.agentId))) continue;
+			children.push(
+				await this.loadSessionTree(
+					child.id,
+					projectId,
+					child.agentId,
+					userId,
+					visited,
+					includeChildSession,
+				),
+			);
 		}
 
 		return { ...detail, children };
@@ -162,31 +320,31 @@ export class AgentSessionLangSmithExportService {
 
 	private ensureSettled(detail: ThreadDetail) {
 		if (detail.executions.some((execution) => execution.status === 'running')) {
-			throw new ConflictError('Session is still running');
+			throw new SessionRunningError('Session is still running');
 		}
 		if (
 			detail.executions.some(
 				(execution) => execution.storedAt !== 'db' && execution.timeline === null,
 			)
 		) {
-			throw new ServiceUnavailableError(
+			throw new SessionDataUnavailableError(
 				"Session couldn't be exported because some execution data is unavailable. Try again.",
 			);
 		}
 	}
 
-	private async createClient(user: User): Promise<Client> {
+	private async createClient(tokenSubject: string): Promise<Client> {
 		const proxyClient = await this.aiService.getClient();
 		const proxyBaseUrl = proxyClient.getApiProxyBaseUrl().replace(/\/$/, '');
 		const tokenManager = new ProxyTokenManager(async () => {
 			return await proxyClient.getBuilderApiProxyToken(
-				{ id: user.id },
+				{ id: tokenSubject },
 				{ userMessageId: nanoid() },
 			);
 		});
 		const proxyHeaders = buildProxyHeaders({
 			feature: 'agent-builder',
-			n8nVersion: N8N_VERSION,
+			n8nVersion: getN8nVersion(),
 		});
 		const transportFetch = createAiProxyFetch(this.outboundHttp);
 		const fetchImplementation: typeof globalThis.fetch = async (request, init) => {
@@ -246,24 +404,38 @@ function buildSessionRun(session: LoadedSession, path: string): DraftRun {
 			executionCount: session.executions.length,
 			childSessionCount: session.children.length,
 		},
-		metadata: {
-			n8nVersion: N8N_VERSION,
-			threadId: session.thread.id,
-			agentId: session.thread.agentId,
-			agentName: session.thread.agentName,
-			projectId: session.thread.projectId,
-			parentThreadId: session.thread.parentThreadId,
-			parentAgentId: session.thread.parentAgentId,
-			sessionNumber: session.thread.sessionNumber,
-			taskId: session.thread.taskId,
-			taskVersionId: session.thread.taskVersionId,
-			totalPromptTokens: session.thread.totalPromptTokens,
-			totalCompletionTokens: session.thread.totalCompletionTokens,
-			totalCost: session.thread.totalCost,
-			totalDuration: session.thread.totalDuration,
-		},
+		metadata: sessionMetadata(session.thread),
 		children: [...executionRuns, ...unmatchedChildren],
 	});
+}
+
+function sessionMetadata(thread: AgentExecutionThread): Record<string, unknown> {
+	return {
+		n8nVersion: getN8nVersion(),
+		threadId: thread.id,
+		agentId: thread.agentId,
+		agentName: thread.agentName,
+		projectId: thread.projectId,
+		parentThreadId: thread.parentThreadId,
+		parentAgentId: thread.parentAgentId,
+		sessionNumber: thread.sessionNumber,
+		taskId: thread.taskId,
+		taskVersionId: thread.taskVersionId,
+		totalPromptTokens: thread.totalPromptTokens,
+		totalCompletionTokens: thread.totalCompletionTokens,
+		totalCost: thread.totalCost,
+		totalDuration: thread.totalDuration,
+	};
+}
+
+/** A turn as the root run. It carries the session metadata, because no session run wraps it. */
+function buildTurnRun(
+	thread: AgentExecutionThread,
+	execution: AgentExecution,
+	children: Map<string, LoadedSession>,
+): DraftRun {
+	const run = buildExecutionRun(execution, `sessions/${thread.id}`, children, new Set());
+	return { ...run, metadata: { ...sessionMetadata(thread), ...run.metadata } };
 }
 
 function buildExecutionRun(
@@ -308,86 +480,186 @@ function buildExecutionRun(
 
 function buildEventRun(event: TimelineEvent, execution: AgentExecution, path: string): DraftRun {
 	switch (event.type) {
-		case 'text':
+		case 'input':
 			return {
 				path,
-				name: 'Agent response',
-				runType: 'llm',
-				startTime: event.timestamp,
-				endTime: event.endTime ?? event.timestamp,
-				inputs: {},
-				outputs: { text: event.content },
-				metadata: executionUsageMetadata(execution),
-				children: [],
-			};
-		case 'reasoning':
-			return {
-				path,
-				name: 'Reasoning',
-				runType: 'chain',
-				startTime: event.timestamp,
-				endTime: event.endTime ?? event.timestamp,
-				inputs: {},
-				outputs: { content: event.content },
-				metadata: {},
-				children: [],
-			};
-		case 'suspension':
-			return {
-				path,
-				name: 'Suspension',
+				name: 'Additional user input',
 				runType: 'chain',
 				startTime: event.timestamp,
 				endTime: event.timestamp,
 				inputs: {
-					toolName: event.toolName,
-					toolCallId: event.toolCallId,
+					message: execution.inputMessages?.find(({ id }) => id === event.messageId),
 				},
-				outputs: { status: 'suspended' },
+				outputs: {},
 				metadata: {},
 				children: [],
 			};
+		case 'background-task-signal':
+			return buildBackgroundTaskSignalRun(event, path);
+		case 'text':
+			return buildTextRun(event, execution, path);
+		case 'reasoning':
+			return buildReasoningRun(event, path);
+		case 'suspension':
+			return buildSuspensionRun(event, path);
 		case 'hitl-response':
+			return buildHitlResponseRun(event, path);
+		case 'host-event':
+			return buildHostEventRun(event, path);
+		case 'tool-call':
+			return buildToolCallRun(event, path);
+		case 'guardrail':
 			return {
 				path,
-				name: 'HITL response',
+				name: 'Guardrail stop',
 				runType: 'chain',
 				startTime: event.timestamp,
 				endTime: event.timestamp,
-				inputs: { toolCallId: event.toolCallId },
-				outputs: toRecord(event.response),
+				inputs: { code: event.code },
+				outputs: { status: 'stopped' },
 				metadata: {},
 				children: [],
 			};
-		case 'tool-call':
-			return {
-				path,
-				name: event.name,
-				runType: 'tool',
-				startTime: event.startTime,
-				endTime: event.endTime,
-				inputs: toRecord(event.input),
-				outputs: {
-					...toRecord(event.output),
-					...(event.childTrace ? { childTrace: event.childTrace } : {}),
-				},
-				error: event.success ? undefined : toolError(event.output),
-				metadata: {
-					kind: event.kind,
-					toolCallId: event.toolCallId,
-					success: event.success,
-					workflowId: event.workflowId,
-					workflowName: event.workflowName,
-					workflowExecutionId: event.workflowExecutionId,
-					triggerType: event.triggerType,
-					nodeType: event.nodeType,
-					nodeTypeVersion: event.nodeTypeVersion,
-					nodeDisplayName: event.nodeDisplayName,
-					nodeParameters: event.nodeParameters,
-				},
-				children: [],
-			};
 	}
+}
+
+function buildBackgroundTaskSignalRun(
+	event: Extract<TimelineEvent, { type: 'background-task-signal' }>,
+	path: string,
+): DraftRun {
+	return {
+		path,
+		name: 'Background task results received',
+		runType: 'chain',
+		startTime: event.timestamp,
+		endTime: event.timestamp,
+		inputs: { tasks: event.signal.tasks },
+		outputs: {},
+		metadata: {},
+		children: [],
+	};
+}
+
+function buildTextRun(
+	event: Extract<TimelineEvent, { type: 'text' }>,
+	execution: AgentExecution,
+	path: string,
+): DraftRun {
+	return {
+		path,
+		name: 'Agent response',
+		runType: 'llm',
+		startTime: event.timestamp,
+		endTime: event.endTime ?? event.timestamp,
+		inputs: {},
+		outputs: { text: event.content },
+		metadata: executionUsageMetadata(execution),
+		children: [],
+	};
+}
+
+function buildReasoningRun(
+	event: Extract<TimelineEvent, { type: 'reasoning' }>,
+	path: string,
+): DraftRun {
+	return {
+		path,
+		name: 'Reasoning',
+		runType: 'chain',
+		startTime: event.timestamp,
+		endTime: event.endTime ?? event.timestamp,
+		inputs: {},
+		outputs: { content: event.content },
+		metadata: {},
+		children: [],
+	};
+}
+
+function buildSuspensionRun(
+	event: Extract<TimelineEvent, { type: 'suspension' }>,
+	path: string,
+): DraftRun {
+	return {
+		path,
+		name: 'Suspension',
+		runType: 'chain',
+		startTime: event.timestamp,
+		endTime: event.timestamp,
+		inputs: {
+			toolName: event.toolName,
+			toolCallId: event.toolCallId,
+		},
+		outputs: { status: 'suspended' },
+		metadata: {},
+		children: [],
+	};
+}
+
+function buildHitlResponseRun(
+	event: Extract<TimelineEvent, { type: 'hitl-response' }>,
+	path: string,
+): DraftRun {
+	return {
+		path,
+		name: 'HITL response',
+		runType: 'chain',
+		startTime: event.timestamp,
+		endTime: event.timestamp,
+		inputs: { toolCallId: event.toolCallId },
+		outputs: toRecord(event.response),
+		metadata: {},
+		children: [],
+	};
+}
+
+function buildHostEventRun(
+	event: Extract<TimelineEvent, { type: 'host-event' }>,
+	path: string,
+): DraftRun {
+	return {
+		path,
+		name: `Host event: ${event.name}`,
+		runType: 'chain',
+		startTime: event.timestamp,
+		endTime: event.timestamp,
+		inputs: {},
+		outputs: { payload: event.payload },
+		metadata: event.key !== undefined ? { key: event.key } : {},
+		children: [],
+	};
+}
+
+function buildToolCallRun(
+	event: Extract<TimelineEvent, { type: 'tool-call' }>,
+	path: string,
+): DraftRun {
+	return {
+		path,
+		name: event.name,
+		runType: 'tool',
+		startTime: event.startTime,
+		endTime: event.endTime,
+		inputs: toRecord(event.input),
+		outputs: {
+			...toRecord(event.output),
+			...(event.childTrace ? { childTrace: event.childTrace } : {}),
+		},
+		error: event.success ? undefined : toolError(event.output),
+		metadata: {
+			kind: event.kind,
+			toolCallId: event.toolCallId,
+			success: event.success,
+			workflowId: event.workflowId,
+			workflowName: event.workflowName,
+			workflowExecutionId: event.workflowExecutionId,
+			triggerType: event.triggerType,
+			nodeType: event.nodeType,
+			nodeTypeVersion: event.nodeTypeVersion,
+			nodeDisplayName: event.nodeDisplayName,
+			nodeParameters: event.nodeParameters,
+		},
+		children: [],
+	};
 }
 
 function executionMetadata(execution: AgentExecution): Record<string, unknown> {
@@ -461,6 +733,7 @@ function materializeRuns(
 	root: DraftRun,
 	traceId: string,
 	convertToDottedOrderFormat: DottedOrderConverter,
+	destination: ExportDestination,
 ): LangSmithRun[] {
 	const runs: LangSmithRun[] = [];
 
@@ -489,7 +762,8 @@ function materializeRuns(
 			run_type: draft.runType,
 			start_time: draft.startTime,
 			end_time: draft.endTime,
-			session_name: LANGSMITH_PROJECT,
+			session_name: destination.project,
+			...(!parentRunId && destination.rootTags ? { tags: destination.rootTags } : {}),
 		});
 
 		draft.children.forEach((child, index) => {

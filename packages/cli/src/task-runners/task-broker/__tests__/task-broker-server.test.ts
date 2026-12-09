@@ -1,8 +1,12 @@
 import type { Logger } from '@n8n/backend-common';
 import type { GlobalConfig } from '@n8n/config';
+import type { ErrorReporter } from 'n8n-core';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer as createHttpServer, type Server } from 'node:http';
 import type { Socket } from 'node:net';
 import request from 'supertest';
-import { mock } from 'vitest-mock-extended';
+import { mock, type MockProxy } from 'vitest-mock-extended';
 import type { Server as WSServer, WebSocket } from 'ws';
 
 import type { TaskBrokerAuthController } from '@/task-runners/task-broker/auth/task-broker-auth.controller';
@@ -14,24 +18,65 @@ describe('TaskBrokerServer', () => {
 	const createServer = (overrides?: {
 		authController?: TaskBrokerAuthController;
 		logger?: Logger;
+		port?: number;
+		errorReporter?: MockProxy<ErrorReporter>;
 	}) => {
 		const authController = overrides?.authController ?? mock<TaskBrokerAuthController>();
 		const taskBrokerWsServer = mock<TaskBrokerWsServer>();
+		const errorReporter = overrides?.errorReporter ?? mock<ErrorReporter>();
 
 		const server = new TaskBrokerServer(
 			overrides?.logger ?? mock<Logger>(),
 			mock<GlobalConfig>({
-				taskRunners: { path: '/runners', authToken: 'token' },
+				taskRunners: {
+					path: '/runners',
+					authToken: 'token',
+					port: overrides?.port ?? 0,
+					listenAddress: '127.0.0.1',
+				},
 				endpoints: { health: '/health' },
 				sentry: { backendDsn: '' },
 			}),
 			authController,
 			taskBrokerWsServer,
-			mock(),
+			errorReporter,
 		);
 
-		return { server, authController, taskBrokerWsServer };
+		return { server, authController, taskBrokerWsServer, errorReporter };
 	};
+
+	describe('start', () => {
+		let server: TaskBrokerServer | undefined;
+		let occupyingServer: Server | undefined;
+
+		afterEach(async () => {
+			await server?.stop();
+			occupyingServer?.close();
+			server = undefined;
+			occupyingServer = undefined;
+		});
+
+		it('should listen on an OS-assigned port when the configured port is 0', async () => {
+			({ server } = createServer({ port: 0 }));
+
+			await server.start();
+
+			expect(server.port).toBeGreaterThan(0);
+			await request(`http://127.0.0.1:${server.port}`)
+				.get('/healthz')
+				.expect(200, { status: 'ok' });
+		});
+
+		it('should reject when the configured port is already in use', async () => {
+			occupyingServer = createHttpServer().listen(0, '127.0.0.1');
+			await once(occupyingServer, 'listening');
+			const address = occupyingServer.address();
+			assert(address && typeof address !== 'string');
+			({ server } = createServer({ port: address.port }));
+
+			await expect(server.start()).rejects.toMatchObject({ code: 'EADDRINUSE' });
+		});
+	});
 
 	describe('GET /healthz', () => {
 		it('should return 200 regardless of N8N_ENDPOINT_HEALTH', async () => {
@@ -263,6 +308,90 @@ describe('TaskBrokerServer', () => {
 
 				expect(taskBrokerWsServer.add).toHaveBeenCalledWith('external-1', mockWs);
 				expect(logger.warn).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('unexpected errors', () => {
+			it('should strip query parameters from requestUrl before reporting and return 500', async () => {
+				const unexpectedError = new Error('Unexpected auth controller failure');
+				const authController = mock<TaskBrokerAuthController>();
+				authController.validateUpgradeRequest.mockRejectedValueOnce(unexpectedError);
+
+				const { server, errorReporter } = createServer({ authController });
+				const socket = createSocket();
+
+				// @ts-expect-error Private property
+				server.wsServer = mock<WSServer>();
+
+				// @ts-expect-error Private property
+				await server.handleUpgradeRequest(
+					mock<TaskBrokerServerInitRequest>({
+						url: '/runners/_ws?id=runner1&token=secret-query-token&email=alice@example.com',
+						headers: { authorization: 'Bearer valid-token' },
+					}),
+					socket,
+					Buffer.from(''),
+				);
+
+				expect(errorReporter.error).toHaveBeenCalledTimes(1);
+				expect(errorReporter.error).toHaveBeenCalledWith(unexpectedError, {
+					extra: { requestUrl: '/runners/_ws' },
+				});
+
+				const serializedCalls = JSON.stringify(errorReporter.error.mock.calls);
+				expect(serializedCalls).not.toContain('secret-query-token');
+				expect(serializedCalls).not.toContain('alice@example.com');
+				expect(serializedCalls).not.toContain('runner1');
+				expect(serializedCalls).not.toContain('?');
+
+				expect(socket.write).toHaveBeenCalledWith('HTTP/1.1 500 Internal Server Error\r\n\r\n');
+				expect(socket.destroy).toHaveBeenCalled();
+			});
+
+			it('should omit requestUrl when request.url is malformed and still report the 500 error', async () => {
+				const { server, errorReporter } = createServer();
+				const socket = createSocket();
+
+				// @ts-expect-error Private property
+				await server.handleUpgradeRequest(
+					mock<TaskBrokerServerInitRequest>({
+						url: 'http://[invalid/runners/_ws?token=secret-query-token',
+						headers: {},
+					}),
+					socket,
+					Buffer.from(''),
+				);
+
+				expect(errorReporter.error).toHaveBeenCalledTimes(1);
+				expect(errorReporter.error).toHaveBeenCalledWith(expect.any(Error), {
+					extra: {},
+				});
+				const serializedOptions = JSON.stringify(errorReporter.error.mock.calls[0][1]);
+				expect(serializedOptions).not.toContain('secret-query-token');
+				expect(socket.write).toHaveBeenCalledWith('HTTP/1.1 500 Internal Server Error\r\n\r\n');
+				expect(socket.destroy).toHaveBeenCalled();
+			});
+
+			it('should omit requestUrl when request.url is undefined and still report the 500 error', async () => {
+				const { server, errorReporter } = createServer();
+				const socket = createSocket();
+
+				// @ts-expect-error Private property
+				await server.handleUpgradeRequest(
+					mock<TaskBrokerServerInitRequest>({
+						url: undefined,
+						headers: {},
+					}),
+					socket,
+					Buffer.from(''),
+				);
+
+				expect(errorReporter.error).toHaveBeenCalledTimes(1);
+				expect(errorReporter.error).toHaveBeenCalledWith(expect.any(Error), {
+					extra: {},
+				});
+				expect(socket.write).toHaveBeenCalledWith('HTTP/1.1 500 Internal Server Error\r\n\r\n');
+				expect(socket.destroy).toHaveBeenCalled();
 			});
 		});
 	});

@@ -54,7 +54,7 @@ function evaluation(
 			}>;
 			expectations?: Array<{
 				text: string;
-				passes: Array<boolean | 'incomplete'>;
+				passes: Array<boolean | 'incomplete' | 'notTested'>;
 			}>;
 		}>;
 	} = {},
@@ -100,6 +100,7 @@ function evaluation(
 						pass: pass === true,
 						reason: pass === 'incomplete' ? '' : 'reason',
 						...(pass === 'incomplete' ? { incomplete: true } : {}),
+						...(pass === 'notTested' ? { incomplete: true, notTested: true } : {}),
 					}),
 				);
 				const evaluated = runs.filter((run) => !run.incomplete);
@@ -108,6 +109,7 @@ function evaluation(
 					expectation: ea.text,
 					runs,
 					evaluatedCount: evaluated.length,
+					notTestedCount: runs.filter((run) => run.notTested).length,
 					passCount,
 					passRate: evaluated.length > 0 ? passCount / evaluated.length : 0,
 					passAtK: new Array(evaluated.length).fill(passCount > 0 ? 1 : 0) as number[],
@@ -167,6 +169,16 @@ describe('formatComparisonMarkdown', () => {
 		expect(md).toMatch(/`a\/happy`/);
 		expect(md).toMatch(/0\/3 \(0%\)/);
 		expect(md).toMatch(/-100pp ↓/);
+	});
+
+	it('labels Agent eval reports and uses a generic test-case column', () => {
+		const md = formatComparisonMarkdown(evalFixture, undefined, { subject: 'agent' });
+		const terminal = formatComparisonTerminal(evalFixture, undefined, { subject: 'agent' });
+
+		expect(md).toMatch(/^### Instance AI Agent Eval/);
+		expect(md).toContain('| Test case | Status | pass@3 | pass^3 |');
+		expect(md).not.toContain('| Workflow |');
+		expect(terminal).toMatch(/^Instance AI Agent Eval/);
 	});
 
 	it('renders run-level pass metrics and the LangSmith experiment link when provided', () => {
@@ -551,6 +563,22 @@ describe('formatComparisonMarkdown', () => {
 		expect(md).toMatch(/Run 1 \[builder_issue\]: Builder produced/);
 	});
 
+	it('marks a case that built an Agent as "(agent)" in both renderers', () => {
+		const ev = evaluation({
+			totalRuns: 2,
+			testCases: [{ scenarios: [{ name: 'happy', passCount: 2, passes: [true, true] }] }],
+		});
+		ev.testCases[0].runs[1].agentId = 'agent-1';
+		const slugs = slugMap(ev, ['a']);
+		const pr = bucket('pr', [s('a', 'happy', 2, 2)]);
+		const outcome = ok(compareBuckets(pr, pr));
+
+		expect(formatComparisonMarkdown(ev, outcome, { slugByTestCase: slugs })).toMatch(
+			/`a` \(agent\)/,
+		);
+		expect(formatComparisonTerminal(ev, outcome, { slugByTestCase: slugs })).toMatch(/a \(agent\)/);
+	});
+
 	it('uses `file/scenario` slug headers in the bottom Failure details section', () => {
 		const evalWithFailures = evaluation({
 			totalRuns: 3,
@@ -779,6 +807,28 @@ describe('formatComparisonTerminal', () => {
 		expect(out).toMatch(/a\/happy/);
 		expect(out).not.toMatch(/^###/m);
 		expect(out).not.toMatch(/\| /);
+	});
+
+	it('lists expectations that were not tested, with their trial counts', () => {
+		const out = formatComparisonTerminal(
+			evaluation({
+				totalRuns: 3,
+				testCases: [
+					{
+						userText: 'flight alert',
+						expectations: [
+							{
+								text: 'if told FlightAware, builds against it',
+								passes: [true, 'notTested', 'notTested'],
+							},
+							{ text: 'asks for the source', passes: [true, false, true] },
+						],
+					},
+				],
+			}),
+		);
+		expect(out).toMatch(/not tested 2\/3\s+flight alert :: if told FlightAware, builds against it/);
+		expect(out).not.toMatch(/not tested .*asks for the source/);
 	});
 
 	it('renders LangSmith-disabled message when outcome is undefined', () => {

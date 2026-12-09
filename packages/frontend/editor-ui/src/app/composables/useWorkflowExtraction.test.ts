@@ -2,6 +2,7 @@ import { setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 import type { IConnections, INode, IWorkflowGroup } from 'n8n-workflow';
 import { NodeConnectionTypes } from 'n8n-workflow';
+import { EXECUTE_WORKFLOW_NODE_TYPE, EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE } from '@/app/constants';
 import type { INodeUi } from '@/Interface';
 import type { WorkflowDataCreate } from '@n8n/rest-api-client/api/workflows';
 
@@ -27,6 +28,7 @@ const {
 		homeProject: { id: 'home-project' },
 		parentFolder: null as { id: string } | null,
 		getNodeById: vi.fn(),
+		getNodesByIds: vi.fn().mockReturnValue([]),
 		getNodeByName: vi.fn(),
 		getParentNodes: vi.fn().mockReturnValue([]),
 		getChildNodes: vi.fn().mockReturnValue([]),
@@ -37,6 +39,8 @@ const {
 		deleteGroup: vi.fn(),
 	},
 	mockNodeTypesStore: {
+		isNodeTypeUnavailable: vi.fn(),
+		isNodeDeprecated: vi.fn(),
 		getNodeType: vi.fn().mockReturnValue({
 			displayName: 'Set',
 			name: 'n8n-nodes-base.set',
@@ -126,7 +130,6 @@ vi.mock('vue-router', () => ({
 
 import { useWorkflowExtraction } from '@/app/composables/useWorkflowExtraction';
 import { RemoveNodeGroupCommand, UpdateNodeGroupCommand } from '@/app/models/history';
-import { useSettingsStore } from '@n8n/stores/settings.store';
 
 function makeNode(name: string, position: [number, number] = [0, 0]): INodeUi {
 	return {
@@ -148,6 +151,9 @@ function setWorkflowNodes(nodes: INodeUi[]) {
 	const nodesByName = new Map(nodes.map((node) => [node.name, node]));
 
 	mockWorkflowDocumentStore.getNodeById.mockImplementation((id: string) => nodesById.get(id));
+	mockWorkflowDocumentStore.getNodesByIds.mockImplementation((ids: string[]) =>
+		ids.flatMap((id) => nodesById.get(id) ?? []),
+	);
 	mockWorkflowDocumentStore.getNodeByName.mockImplementation(
 		(name: string) => nodesByName.get(name) ?? null,
 	);
@@ -187,6 +193,8 @@ describe('useWorkflowExtraction', () => {
 		mockWorkflowDocumentStore.addNodesToGroup.mockReset();
 		mockWorkflowDocumentStore.deleteGroup.mockReset();
 		mockNodeTypesStore.getNodeType.mockClear();
+		mockNodeTypesStore.isNodeTypeUnavailable.mockReset().mockReturnValue(false);
+		mockNodeTypesStore.isNodeDeprecated.mockReset().mockReturnValue(false);
 		mockHistoryStore.startRecordingUndo.mockClear();
 		mockHistoryStore.stopRecordingUndo.mockClear();
 		mockHistoryStore.pushCommandToUndo.mockClear();
@@ -204,14 +212,27 @@ describe('useWorkflowExtraction', () => {
 			expect(mockTelemetry.track).not.toHaveBeenCalled();
 		});
 
-		it('does not start extraction when executeWorkflow is excluded', () => {
-			const settingsStore = useSettingsStore();
-			vi.spyOn(settingsStore, 'isSubworkflowConversionDisabled', 'get').mockReturnValue(true);
+		it.each([EXECUTE_WORKFLOW_NODE_TYPE, EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE])(
+			'does not start extraction when %s is not loaded',
+			(missingType) => {
+				mockNodeTypesStore.isNodeTypeUnavailable.mockImplementation((type) => type === missingType);
+
+				const { extractWorkflow } = useWorkflowExtraction();
+				extractWorkflow(['id-A']);
+
+				expect(mockTelemetry.track).not.toHaveBeenCalled();
+				expect(mockUIStore.openModalWithData).not.toHaveBeenCalled();
+			},
+		);
+
+		it('does not start extraction when the selection has a deprecated node', () => {
+			const nodeA = makeNode('A');
+			setWorkflowNodes([nodeA]);
+			mockNodeTypesStore.isNodeDeprecated.mockReturnValue(true);
 
 			const { extractWorkflow } = useWorkflowExtraction();
-			extractWorkflow(['id-A']);
+			extractWorkflow([nodeA.id]);
 
-			expect(mockTelemetry.track).not.toHaveBeenCalled();
 			expect(mockUIStore.openModalWithData).not.toHaveBeenCalled();
 		});
 
@@ -584,6 +605,101 @@ describe('useWorkflowExtraction', () => {
 			);
 
 			expect(mockCanvasOperations.deleteNodes.mock.calls[0][0]).toEqual([agentB.id]);
+		});
+	});
+
+	describe('without iterator helpers', () => {
+		// Iterator helpers reached Firefox 131 and Safari 18.4, and .browserslistrc still
+		// covers older builds. The bundler downlevels syntax only, so a helper called on a
+		// Map iterator ships as-is and throws there. Deleting them reproduces those browsers.
+		const HELPERS = ['map', 'filter', 'flatMap', 'take', 'drop', 'toArray'] as const;
+		const removed = new Map<string, unknown>();
+
+		beforeEach(() => {
+			const proto = Object.getPrototypeOf(Object.getPrototypeOf(new Map().entries()));
+			for (const helper of HELPERS) {
+				if (!(helper in proto)) continue;
+				removed.set(helper, proto[helper]);
+				delete proto[helper];
+			}
+		});
+
+		afterEach(() => {
+			const proto = Object.getPrototypeOf(Object.getPrototypeOf(new Map().entries()));
+			for (const [helper, impl] of removed) {
+				Object.defineProperty(proto, helper, {
+					value: impl,
+					writable: true,
+					enumerable: false,
+					configurable: true,
+				});
+			}
+			removed.clear();
+		});
+
+		it('has no iterator helpers to call', () => {
+			expect(new Map().entries()).not.toHaveProperty('map');
+			expect(new Map().keys()).not.toHaveProperty('map');
+		});
+
+		it('builds the trigger inputs and the return node for a selection that reads and is read', async () => {
+			const upstream = makeNode('Upstream', [-200, 0]);
+			const nodeA = makeNode('A', [0, 0]);
+			const nodeB = makeNode('B', [200, 0]);
+			const downstream = makeNode('Downstream', [400, 0]);
+
+			// A reads a node outside the selection, so the sub-workflow needs a trigger input.
+			nodeA.parameters = { value: "={{ $('Upstream').item.json.foo }}" };
+			// Downstream reads a node inside the selection, so the sub-workflow needs a Return node.
+			downstream.parameters = { value: "={{ $('B').item.json.bar }}" };
+
+			setWorkflowNodes([upstream, nodeA, nodeB, downstream]);
+			mockWorkflowDocumentStore.connectionsBySourceNode = {
+				Upstream: {
+					[NodeConnectionTypes.Main]: [[{ node: 'A', type: NodeConnectionTypes.Main, index: 0 }]],
+				},
+				A: {
+					[NodeConnectionTypes.Main]: [[{ node: 'B', type: NodeConnectionTypes.Main, index: 0 }]],
+				},
+				B: {
+					[NodeConnectionTypes.Main]: [
+						[{ node: 'Downstream', type: NodeConnectionTypes.Main, index: 0 }],
+					],
+				},
+			};
+			mockWorkflowDocumentStore.getChildNodes.mockImplementation((name: string) =>
+				name === 'B' ? ['Downstream'] : [],
+			);
+
+			mockSuccessfulWorkflowCreation();
+
+			const { extractNodesIntoSubworkflow } = useWorkflowExtraction();
+
+			await expect(
+				extractNodesIntoSubworkflow({ start: 'A', end: 'B' }, [nodeA, nodeB], 'Sub-workflow'),
+			).resolves.not.toBe(false);
+
+			expect(mockWorkflowsStore.createNewWorkflow).toHaveBeenCalledTimes(1);
+			const created = mockWorkflowsStore.createNewWorkflow.mock.calls[0][0] as WorkflowDataCreate;
+
+			const trigger = (created.nodes ?? []).find(
+				(n: INode) => n.type === 'n8n-nodes-base.executeWorkflowTrigger',
+			);
+			expect(trigger?.parameters.workflowInputs).toEqual({
+				values: [{ name: expect.any(String), type: 'any' }],
+			});
+
+			const returnNode = (created.nodes ?? []).find((n: INode) => n.name === 'Return');
+			const assignments = (
+				returnNode?.parameters.assignments as { assignments: Array<{ name: string }> }
+			).assignments;
+			expect(assignments).toHaveLength(1);
+			expect(assignments[0]).toEqual({
+				id: expect.any(String),
+				name: expect.any(String),
+				value: expect.any(String),
+				type: 'string',
+			});
 		});
 	});
 

@@ -2,28 +2,64 @@
 import NodeIcon from '@/app/components/NodeIcon.vue';
 import { AI_MCP_TOOL_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { useToast } from '@n8n/composables/useToast';
-import { useUIStore } from '@/app/stores/ui.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
-import type { AgentConfigValidationIssue, AgentJsonTaskConfig, AgentTaskDto } from '@n8n/api-types';
-import { N8nButton, N8nDropdownMenu, N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
+import { useUIStore } from '@/app/stores/ui.store';
+import { usePostHog } from '@/app/stores/posthog.store';
+import { WORKFLOWS_IN_SKILLS_EXPERIMENT } from '@/app/constants/experiments';
+import type { AgentConfigValidationIssue, AgentJsonTaskConfig } from '@n8n/api-types';
+import {
+	N8nBadge,
+	N8nDropdownMenu,
+	N8nDropdownMenuItem,
+	N8nIcon,
+	N8nTag,
+	N8nTooltip,
+} from '@n8n/design-system';
 import type { IconName } from '@n8n/design-system';
-import { useI18n, type BaseTextKey } from '@n8n/i18n';
+import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, onMounted, ref, watch } from 'vue';
 import type { AgentJsonConfig, AgentJsonMcpServerConfig, AgentJsonToolRef } from '../types';
 import type { AgentSkill, CustomToolEntry } from '../types';
-import { getAgentTasks } from '../composables/useAgentApi';
+import type { AgentListItem } from '../agent.types';
+import { listAgentsPage } from '../composables/useAgentApi';
 import { useProjectAgentsList } from '../composables/useProjectAgentsList';
+import { useAgentPermissions } from '../composables/useAgentPermissions';
+import { useCreateAgent } from '../composables/useCreateAgent';
+import { useAgentCapabilityIssueMessages } from '../composables/useAgentCapabilityIssueMessages';
 import { toolRefToNode } from '../composables/useAgentToolRefAdapter';
-import { AGENT_SUB_AGENTS_MODAL_KEY, AGENT_TASK_MODAL_KEY } from '../constants';
+import { AGENT_SUB_AGENTS_MODAL_KEY } from '../constants';
 import { formatToolNameForDisplay } from '../utils/toolDisplayName';
-import { isWarningIssue } from '../utils/validationIssues';
-import { workflowToolTriggerLabel } from '../utils/workflowToolTriggers';
-import type { ToolMenuItem, ToolOpenTarget, ToolRow } from './AgentCapabilitiesSection.types';
-import { buildToolRows } from './AgentCapabilitiesSection.utils';
+import { findSkillWorkflows } from '@/features/agents/utils/skillWorkflows';
+import { useSkillWorkflowNames } from '@/features/agents/composables/useSkillWorkflowToolNames';
+import {
+	isRestrictedByInlineTool,
+	isRestrictedIssue,
+	isWarningIssue,
+	skillWorkflowIdOfIssue,
+} from '../utils/validationIssues';
+import type {
+	ChipRestriction,
+	ToolMenuItem,
+	ToolOpenTarget,
+	ToolPickerMode,
+	ToolRow,
+	GroupedToolRow,
+	SingleToolRow,
+} from './AgentCapabilitiesSection.types';
+import { buildToolRows, chipRestrictionText } from './AgentCapabilitiesSection.utils';
+
 import AgentChipButton from './AgentChipButton.vue';
+import AgentCapabilitiesSubSection from './AgentCapabilitiesSubSection.vue';
+import AgentChipRow from './AgentChipRow.vue';
+import AgentItemContextMenu from './AgentItemContextMenu.vue';
+import AgentSkillsSection from './AgentSkillsSection.vue';
+import AgentSuggestedIcons, { type AgentSuggestedIconItem } from './AgentSuggestedIcons.vue';
+import AgentWebSearchSection from './AgentWebSearchSection.vue';
 
 export type AgentCapabilitySection = 'tools' | 'tasks' | 'skills' | 'subAgents';
+export type AgentCapabilityRowVariant = 'subSection' | 'chipRow';
+type CapabilityRow = Exclude<AgentCapabilitySection, 'tasks'> | 'workflows';
 
 const props = withDefaults(
 	defineProps<{
@@ -31,6 +67,9 @@ const props = withDefaults(
 		tools: AgentJsonToolRef[];
 		customTools?: Record<string, CustomToolEntry>;
 		skills: Array<{ id: string; skill: AgentSkill }>;
+		/** Skills that use an older version. Their chips show a warning. */
+		outdatedSkillIds?: string[];
+		supportsActivation?: boolean;
 		disabled?: boolean;
 		projectId: string;
 		agentId: string;
@@ -45,16 +84,31 @@ const props = withDefaults(
 		/** Capability sections to render. */
 
 		sections?: AgentCapabilitySection[];
+		showSkillWorkflows?: boolean;
+		/** `chipRow` renders compact rows with no description, for the NDV. */
+		rowVariant?: AgentCapabilityRowVariant;
 	}>(),
 	{
 		disabled: false,
+		showSkillWorkflows: true,
+		supportsActivation: false,
 		taskRefs: () => [],
+		outdatedSkillIds: () => [],
 
 		validationIssues: () => [],
 
-		sections: () => ['tools', 'skills', 'subAgents', 'tasks'],
+		sections: () => ['tools', 'subAgents', 'skills', 'tasks'],
+		rowVariant: 'subSection',
 	},
 );
+
+const rowComponent = computed(() =>
+	props.rowVariant === 'chipRow' ? AgentChipRow : AgentCapabilitiesSubSection,
+);
+
+function rowHeading(title: string, description: string) {
+	return props.rowVariant === 'chipRow' ? { label: title } : { title, description };
+}
 
 const visibleSections = computed(() => new Set(props.sections));
 function showSection(section: AgentCapabilitySection): boolean {
@@ -64,7 +118,7 @@ function showSection(section: AgentCapabilitySection): boolean {
 const emit = defineEmits<{
 	'open-tool': [target: ToolOpenTarget];
 	'open-skill': [id: string];
-	'add-tool': [];
+	'add-tool': [mode: ToolPickerMode];
 	'add-skill': [];
 	'remove-tool': [index: number];
 	'remove-skill': [id: string];
@@ -76,21 +130,19 @@ const emit = defineEmits<{
 const i18n = useI18n();
 const toast = useToast();
 const rootStore = useRootStore();
-const uiStore = useUIStore();
 const nodeTypesStore = useNodeTypesStore();
+const uiStore = useUIStore();
+const posthogStore = usePostHog();
+const { createAgent } = useCreateAgent();
+const openToolGroup = ref<number | null>(null);
 
 const projectIdRef = computed(() => props.projectId);
+const { canCreate: canCreateAgent } = useAgentPermissions(projectIdRef);
 const {
 	list: projectAgents,
 	ensureLoaded: ensureProjectAgentsLoaded,
 	refresh: refreshProjectAgents,
 } = useProjectAgentsList(projectIdRef);
-
-type TaskRow = AgentTaskDto & {
-	enabled: boolean;
-	invalid: boolean;
-	invalidReasons: string[];
-};
 
 const mcpServers = computed(() => props.config?.mcpServers ?? []);
 const selectedSubAgentRefs = computed(() => props.config?.subAgents?.agents ?? []);
@@ -99,135 +151,32 @@ const selectedSubAgentIds = computed(() =>
 );
 const selectedSubAgentIdSet = computed(() => new Set(selectedSubAgentIds.value));
 const availableSubAgents = computed(() =>
-	(projectAgents.value ?? []).filter(
-		(agent) => agent.id !== props.agentId && !selectedSubAgentIdSet.value.has(agent.id),
-	),
+	(projectAgents.value ?? []).filter((agent) => agent.id !== props.agentId),
 );
+const archivedSubAgents = ref<AgentListItem[]>([]);
 const selectedSubAgents = computed(() =>
-	selectedSubAgentRefs.value.map(({ agentId, useWhen }) => {
-		const agent = projectAgents.value?.find((candidate) => candidate.id === agentId);
-		const validationReasons = subAgentIssueMessages.value.get(agentId) ?? [];
+	selectedSubAgentRefs.value.map(({ agentId, useWhen, enabled }) => {
+		const agent =
+			projectAgents.value?.find((candidate) => candidate.id === agentId) ??
+			archivedSubAgents.value.find((candidate) => candidate.id === agentId);
+		const validationReasons =
+			enabled === false ? [] : (subAgentIssueMessages.value.get(agentId) ?? []);
 		const reasons =
-			validationReasons.length > 0 || agent || projectAgents.value === null
+			validationReasons.length > 0 || agent || projectAgents.value === null || enabled === false
 				? validationReasons
 				: [i18n.baseText('agents.builder.validation.issue.subAgent.missingReference')];
 		return {
 			id: agentId,
+			enabled: enabled !== false,
 			name: agent?.name ?? i18n.baseText('agents.builder.subAgents.unavailable'),
+			isArchived: agent?.isArchived === true,
 			useWhen: useWhen ?? '',
 			invalid: reasons.length > 0,
 			invalidReasons: reasons,
 		};
 	}),
 );
-const taskBodies = ref<AgentTaskDto[]>([]);
-const taskErrorMessage = ref('');
-
-const taskRows = computed<TaskRow[]>(() => {
-	const bodiesById = new Map(taskBodies.value.map((body) => [body.id, body]));
-	return props.taskRefs
-		.map((taskRef) => {
-			const body = bodiesById.get(taskRef.id);
-			if (!body) return null;
-			const reasons = taskIssueMessages.value.get(taskRef.id) ?? [];
-			return {
-				...body,
-				enabled: taskRef.enabled,
-				invalid: reasons.length > 0,
-				invalidReasons: reasons,
-			};
-		})
-		.filter((task): task is TaskRow => task !== null);
-});
-
-// `as BaseTextKey`: these keys are new (see en.json) and not yet reflected in
-// @n8n/i18n's built type declarations — matches the same workaround already
-// used for `agents.builder.preview.disabledTooltip` in AgentBuilderHeader.vue.
-const GENERIC_ISSUE_KEYS: Record<AgentConfigValidationIssue['code'], BaseTextKey> = {
-	missing_required: 'agents.builder.validation.issue.missingRequired' as BaseTextKey,
-	invalid_value: 'agents.builder.validation.issue.invalidValue' as BaseTextKey,
-	missing_credential: 'agents.builder.validation.issue.missingCredential' as BaseTextKey,
-	invalid_credential: 'agents.builder.validation.issue.invalidCredential' as BaseTextKey,
-	incompatible_credential: 'agents.builder.validation.issue.incompatibleCredential' as BaseTextKey,
-	missing_reference: 'agents.builder.validation.issue.missingReference' as BaseTextKey,
-	incompatible_reference: 'agents.builder.validation.issue.incompatibleReference' as BaseTextKey,
-};
-
-/** Kind-specific overrides, keyed `<kind>.<code>` or `tool.<toolType>.<code>`. */
-const SPECIFIC_ISSUE_KEYS: Record<string, BaseTextKey> = {
-	'subAgent.missing_reference':
-		'agents.builder.validation.issue.subAgent.missingReference' as BaseTextKey,
-	'subAgent.incompatible_reference':
-		'agents.builder.validation.issue.subAgent.incompatibleReference' as BaseTextKey,
-	'skill.missing_reference':
-		'agents.builder.validation.issue.skill.missingReference' as BaseTextKey,
-	'task.invalid_value': 'agents.builder.validation.issue.task.invalidValue' as BaseTextKey,
-	'tool.workflow.missing_reference':
-		'agents.builder.validation.issue.tool.workflow.missingReference' as BaseTextKey,
-	'tool.workflow.incompatible_reference':
-		'agents.builder.validation.issue.tool.workflow.incompatibleReference' as BaseTextKey,
-	'tool.custom.missing_reference':
-		'agents.builder.validation.issue.tool.custom.missingReference' as BaseTextKey,
-	'tool.node.missing_reference':
-		'agents.builder.validation.issue.tool.node.missingReference' as BaseTextKey,
-	'mcpServer.incompatible_credential':
-		'agents.builder.validation.issue.mcpServer.incompatibleCredential' as BaseTextKey,
-};
-
-/**
- * Reason-specific overrides for `incompatible_reference` issues that carry a
- * `reason` discriminator (currently workflow tools). Keyed by the `reason`
- * string emitted by the backend. Takes precedence over the kind/code key so
- * the message names the actual problem (e.g. "contains a Wait node") instead
- * of the generic "can't be used as an agent tool".
- */
-const REASON_SPECIFIC_KEYS: Record<string, BaseTextKey> = {
-	incompatible_nodes:
-		'agents.builder.validation.issue.tool.workflow.incompatibleNodes' as BaseTextKey,
-	no_supported_trigger:
-		'agents.builder.validation.issue.tool.workflow.noSupportedTrigger' as BaseTextKey,
-	not_published: 'agents.builder.validation.issue.tool.workflow.notPublished' as BaseTextKey,
-};
-
-function issueMessage(issue: AgentConfigValidationIssue): string {
-	const { kind, toolType, id } = issue.capability;
-	const key =
-		(issue.reason ? REASON_SPECIFIC_KEYS[issue.reason] : undefined) ??
-		(kind === 'tool' && toolType
-			? SPECIFIC_ISSUE_KEYS[`tool.${toolType}.${issue.code}`]
-			: undefined) ??
-		SPECIFIC_ISSUE_KEYS[`${kind}.${issue.code}`] ??
-		GENERIC_ISSUE_KEYS[issue.code];
-	return i18n.baseText(key, {
-		interpolate: { id: id ?? '', trigger: workflowToolTriggerLabel() },
-	});
-}
-
-function issueMessages(issues: AgentConfigValidationIssue[]): string[] {
-	return [...new Set(issues.map(issueMessage))];
-}
-
-function issuesFor(kind: AgentConfigValidationIssue['capability']['kind']) {
-	return props.validationIssues.filter((issue) => issue.capability.kind === kind);
-}
-
-/** Group a capability kind's issues into per-key message lists, keyed by `keyOf`. */
-function groupIssueMessages<TKey>(
-	kind: AgentConfigValidationIssue['capability']['kind'],
-	keyOf: (issue: AgentConfigValidationIssue) => TKey | undefined,
-	include: (issue: AgentConfigValidationIssue) => boolean = () => true,
-): Map<TKey, string[]> {
-	const byKey = new Map<TKey, AgentConfigValidationIssue[]>();
-	for (const issue of issuesFor(kind)) {
-		if (!include(issue)) continue;
-		const key = keyOf(issue);
-		if (key === undefined) continue;
-		const existing = byKey.get(key);
-		if (existing) existing.push(issue);
-		else byKey.set(key, [issue]);
-	}
-	return new Map([...byKey].map(([key, issues]) => [key, issueMessages(issues)]));
-}
+const { groupIssueMessages } = useAgentCapabilityIssueMessages(() => props.validationIssues);
 
 // Warnings (an unpublished workflow) render orange and leave the preview usable;
 // everything else is a red error.
@@ -241,78 +190,104 @@ const toolIssueMessages = computed(() =>
 const toolWarningMessages = computed(() =>
 	groupIssueMessages('tool', (issue) => issue.capability.index, isWarningIssue),
 );
+const skillWorkflowIssueMessages = computed(() =>
+	groupIssueMessages('tool', skillWorkflowIdOfIssue, (issue) => !isWarningIssue(issue)),
+);
+const skillWorkflowWarningMessages = computed(() =>
+	groupIssueMessages('tool', skillWorkflowIdOfIssue, isWarningIssue),
+);
 const mcpServerIssueMessages = computed(() =>
 	groupIssueMessages('mcpServer', (issue) => issue.capability.id),
-);
-const skillIssueMessages = computed(() =>
-	groupIssueMessages('skill', (issue) => issue.capability.id),
-);
-const taskIssueMessages = computed(() =>
-	groupIssueMessages('task', (issue) => issue.capability.id),
 );
 const subAgentIssueMessages = computed(() =>
 	groupIssueMessages('subAgent', (issue) => issue.capability.id),
 );
 
-async function reloadTasks() {
-	taskErrorMessage.value = '';
-	if (props.agentUnsaved) {
-		taskBodies.value = [];
-		return;
+/**
+ * The restricted capabilities, from the validation issues: the backend reports what its own
+ * publish gate would refuse, so the reported lock and the blocked Publish agree. Tools key on
+ * their position, MCP servers on their name. While an edit is unsaved the builder drops the
+ * stale result, so a lock can disappear until the next validation.
+ */
+const restrictedIssues = computed(() => {
+	const tools = new Map<number, AgentConfigValidationIssue>();
+	const mcpServers = new Map<string, AgentConfigValidationIssue>();
+	for (const issue of props.validationIssues) {
+		if (!isRestrictedIssue(issue)) continue;
+		const { kind, index, id } = issue.capability;
+		if (kind === 'tool' && index !== undefined) tools.set(index, issue);
+		if (kind === 'mcpServer' && id !== undefined) mcpServers.set(id, issue);
 	}
-	try {
-		taskBodies.value = await getAgentTasks(
-			rootStore.restApiContext,
-			props.projectId,
-			props.agentId,
-		);
-	} catch (error) {
-		taskErrorMessage.value =
-			error instanceof Error && error.message
-				? error.message
-				: i18n.baseText('agents.builder.tasks.loadError');
+	return { tools, mcpServers };
+});
+
+function toolRestriction(
+	entry: CapabilityToolEntry,
+	nodeType = toolNodeType(entry),
+): ChipRestriction | null {
+	const issue =
+		entry.kind === 'mcpServer'
+			? restrictedIssues.value.mcpServers.get(entry.server.name)
+			: restrictedIssues.value.tools.get(entry.index);
+	if (!issue) return null;
+
+	// The entry's own type is fine, so naming it in the lock would be wrong: it carries plain text.
+	if (isRestrictedByInlineTool(issue)) {
+		return {
+			typeLabel: toolTypeLabel(entry, nodeType),
+			message: i18n.baseText('agents.builder.validation.issue.restrictedByInlineTool'),
+		};
 	}
+
+	// Name the type the policy denied; it is not always the one this entry displays.
+	const deniedType = issue.restriction?.nodeType;
+	const denied = deniedType ? nodeTypesStore.getNodeType(deniedType) : null;
+	return {
+		scope: issue.restriction?.scope,
+		typeLabel:
+			denied?.displayName.replace(/ Tool$/, '') ?? deniedType ?? toolTypeLabel(entry, nodeType),
+	};
 }
 
+// An older lookup can finish last. Only the latest lookup sets the archived sub-agents.
+let subAgentNamesRequest = 0;
+
 async function ensureSubAgentNamesLoaded() {
+	const request = ++subAgentNamesRequest;
 	const agents = await ensureProjectAgentsLoaded();
-	const loadedIds = new Set(agents.map((agent) => agent.id));
-	if (selectedSubAgentIds.value.some((agentId) => !loadedIds.has(agentId))) {
-		await refreshProjectAgents();
-	}
+	const known = knownArchivedSubAgents();
+	const knownIds = new Set([...agents, ...known].map((agent) => agent.id));
+	const isResolved = selectedSubAgentIds.value.every((agentId) => knownIds.has(agentId));
+	let archived = known;
+	if (!isResolved) archived = await fetchArchivedSubAgents(await refreshProjectAgents());
+	if (request === subAgentNamesRequest) archivedSubAgents.value = archived;
+}
+
+// A resolved archived sub-agent needs no new lookup while it stays selected in this project.
+function knownArchivedSubAgents() {
+	return archivedSubAgents.value.filter(
+		(agent) => agent.projectId === props.projectId && selectedSubAgentIdSet.value.has(agent.id),
+	);
+}
+
+// The project list hides archived agents. Load the selected sub-agents that it does not contain.
+async function fetchArchivedSubAgents(listedAgents: AgentListItem[]) {
+	const listedIds = new Set(listedAgents.map((agent) => agent.id));
+	const ids = selectedSubAgentIds.value.filter((agentId) => !listedIds.has(agentId));
+	if (ids.length === 0) return [];
+	const { data } = await listAgentsPage(rootStore.restApiContext, props.projectId, {
+		filter: { ids, includeArchived: true },
+	});
+	return data.filter((agent) => agent.isArchived);
 }
 
 onMounted(() => {
-	if (showSection('tasks')) void reloadTasks();
 	if (showSection('subAgents')) void ensureSubAgentNamesLoaded().catch(() => {});
-});
-
-watch([() => props.reloadKey, () => props.projectId, () => props.agentId], () => {
-	if (showSection('tasks')) void reloadTasks();
 });
 
 watch([() => props.projectId, selectedSubAgentIds], () => {
 	if (showSection('subAgents')) void ensureSubAgentNamesLoaded().catch(() => {});
 });
-
-function openTaskModal(task: TaskRow | null) {
-	uiStore.openModalWithData({
-		name: AGENT_TASK_MODAL_KEY,
-		data: {
-			projectId: props.projectId,
-			agentId: props.agentId,
-			task,
-			isPublished: props.isPublished,
-			taskState: task
-				? {
-						enabled: task.enabled,
-					}
-				: undefined,
-			onToggle: (payload: { id: string; enabled: boolean }) => emit('toggle-task', payload),
-			onSaved: () => emit('tasks-changed'),
-		},
-	});
-}
 
 type CapabilityToolEntry =
 	| {
@@ -417,18 +392,22 @@ function toolTypeLabel(entry: CapabilityToolEntry, nodeType = toolNodeType(entry
 
 function toolEntryReasons(entry: CapabilityToolEntry): string[] {
 	if (entry.kind === 'mcpServer') return mcpServerIssueMessages.value.get(entry.server.name) ?? [];
+	if (entry.tool.enabled === false) return [];
 	return toolIssueMessages.value.get(entry.index) ?? [];
 }
 
-const toolRows = computed<ToolRow[]>(() => {
+function buildCapabilityToolRows(entries: CapabilityToolEntry[]): ToolRow[] {
 	return buildToolRows(
-		capabilityTools.value.map((entry) => {
+		entries.map((entry) => {
 			const nodeType = toolNodeType(entry);
 			const reasons = toolEntryReasons(entry);
 			const warningReasons =
-				entry.kind === 'tool' ? (toolWarningMessages.value.get(entry.index) ?? []) : [];
+				entry.kind === 'tool' && entry.tool.enabled !== false
+					? (toolWarningMessages.value.get(entry.index) ?? [])
+					: [];
 			return {
 				index: entry.index,
+				enabled: entry.kind === 'mcpServer' || entry.tool.enabled !== false,
 				label: toolLabel(entry),
 				typeLabel: toolTypeLabel(entry, nodeType),
 				nodeType,
@@ -439,9 +418,97 @@ const toolRows = computed<ToolRow[]>(() => {
 				invalidReasons: reasons,
 				warning: warningReasons.length > 0,
 				warningReasons,
+				restriction: toolRestriction(entry, nodeType),
 			};
 		}),
 	);
+}
+
+const toolRows = computed<ToolRow[]>(() =>
+	buildCapabilityToolRows(
+		capabilityTools.value.filter(
+			(entry) => entry.kind === 'mcpServer' || entry.tool.type !== 'workflow',
+		),
+	),
+);
+
+/**
+ * Hints of the most used tool groups.
+ */
+const SUGGESTED_TOOL_NODE_TYPES = [
+	'n8n-nodes-base.gmail',
+	'n8n-nodes-base.googleSheets',
+	'n8n-nodes-base.notion',
+	'n8n-nodes-base.googleCalendar',
+] as const;
+
+const suggestedTools = computed<AgentSuggestedIconItem[]>(() =>
+	SUGGESTED_TOOL_NODE_TYPES.flatMap((name) => {
+		const nodeType = nodeTypesStore.getNodeType(name);
+		return nodeType ? [{ label: nodeType.displayName, nodeType }] : [];
+	}),
+);
+
+const workflowRows = computed<SingleToolRow[]>(() =>
+	buildCapabilityToolRows(
+		capabilityTools.value.filter(
+			(entry) => entry.kind === 'tool' && entry.tool.type === 'workflow',
+		),
+	).filter((row): row is SingleToolRow => !row.isGrouped),
+);
+
+const skillWorkflowsEnabled = computed(
+	() =>
+		props.showSkillWorkflows &&
+		posthogStore.isVariantEnabled(
+			WORKFLOWS_IN_SKILLS_EXPERIMENT.name,
+			WORKFLOWS_IN_SKILLS_EXPERIMENT.variant,
+		),
+);
+
+const { workflowName } = useSkillWorkflowNames(() =>
+	skillWorkflowsEnabled.value
+		? findSkillWorkflows(props.skills, props.tools).map(({ workflowId }) => workflowId)
+		: [],
+);
+
+const skillWorkflows = computed(() =>
+	skillWorkflowsEnabled.value ? findSkillWorkflows(props.skills, props.tools, workflowName) : [],
+);
+
+const skillWorkflowRows = computed(() =>
+	skillWorkflows.value.map((workflow) => {
+		const invalidReasons = skillWorkflowIssueMessages.value.get(workflow.workflowId) ?? [];
+		const warningReasons = skillWorkflowWarningMessages.value.get(workflow.workflowId) ?? [];
+		return {
+			...workflow,
+			label: workflowName(workflow.workflowId) ?? (workflow.name || workflow.workflowId),
+			invalidReasons,
+			warningReasons,
+		};
+	}),
+);
+
+const workflowRowCount = computed(() => workflowRows.value.length + skillWorkflowRows.value.length);
+
+const capabilityRowItemCounts = computed<Record<CapabilityRow, number>>(() => ({
+	tools: toolRows.value.length,
+	workflows: workflowRowCount.value,
+	skills: props.skills.length,
+	subAgents: selectedSubAgents.value.length,
+}));
+
+const orderedCapabilityRows = computed(() => {
+	const rows = props.sections.flatMap<CapabilityRow>((section) => {
+		if (section === 'tasks') return [];
+		if (section === 'tools') return ['tools', 'workflows'];
+		return [section];
+	});
+
+	return [
+		...rows.filter((row) => capabilityRowItemCounts.value[row] > 0),
+		...rows.filter((row) => capabilityRowItemCounts.value[row] === 0),
+	];
 });
 
 function toTargetKey(target: ToolOpenTarget): string {
@@ -475,18 +542,56 @@ function toolMenuItems(tool: ToolRow): ToolMenuItem[] {
 		id: toTargetKey(item.openTarget),
 		label: item.label,
 		data: {
+			index: item.index,
+			enabled: item.enabled,
 			nodeType: item.nodeType,
 			openTarget: item.openTarget,
 			invalid: item.invalid,
 			invalidReasons: item.invalidReasons,
+			restriction: item.restriction,
 		},
 	}));
 }
 
 function onToolMenuSelect(key: string) {
+	openToolGroup.value = null;
+	if (props.disabled) return;
 	const target = fromTargetKey(key);
 	if (!target) return;
 	emit('open-tool', target);
+}
+
+function removeTool(index: number) {
+	if (props.disabled) return;
+	openToolGroup.value = null;
+	emit('remove-tool', index);
+}
+
+function toggleTool(index: number, enabled: boolean) {
+	if (props.disabled || !props.supportsActivation || !props.tools[index]) return;
+	openToolGroup.value = null;
+	emit('update:config', {
+		tools: props.tools.map((ref, i) => (i === index ? { ...ref, enabled } : ref)),
+	});
+}
+
+function toggleSubAgent(agentId: string, enabled: boolean) {
+	if (props.disabled || !props.supportsActivation) return;
+	emitSubAgentRefs(
+		selectedSubAgentRefs.value.map((ref) => (ref.agentId === agentId ? { ...ref, enabled } : ref)),
+	);
+}
+
+function removeToolGroup(group: GroupedToolRow) {
+	if (props.disabled) return;
+	openToolGroup.value = null;
+	const indices = new Set(group.tools.map(({ index }) => index));
+	emit('update:config', { tools: props.tools.filter((_, index) => !indices.has(index)) });
+}
+
+function removeSubAgent(agentId: string) {
+	if (props.disabled) return;
+	emitSubAgentRefs(selectedSubAgentRefs.value.filter((ref) => ref.agentId !== agentId));
 }
 
 function emitSubAgentRefs(agents: typeof selectedSubAgentRefs.value) {
@@ -499,9 +604,11 @@ function emitSubAgentRefs(agents: typeof selectedSubAgentRefs.value) {
 }
 
 function toSubAgentRef(agentId: string, useWhen?: string) {
+	const current = selectedSubAgentRefs.value.find((ref) => ref.agentId === agentId);
 	return {
 		agentId,
 		...(useWhen ? { useWhen } : {}),
+		...(current?.enabled !== undefined ? { enabled: current.enabled } : {}),
 	};
 }
 
@@ -516,15 +623,33 @@ async function openSubAgentsModal() {
 	uiStore.openModalWithData({
 		name: AGENT_SUB_AGENTS_MODAL_KEY,
 		data: {
-			agents: availableSubAgents.value.map(({ id, name }) => ({
-				id,
-				name,
-			})),
+			agents: availableSubAgents.value.map(({ id, name, personalisation }) => {
+				const selectedRef = selectedSubAgentRefs.value.find((ref) => ref.agentId === id);
+				return {
+					id,
+					name,
+					personalisation: personalisation ?? undefined,
+					added: Boolean(selectedRef),
+					useWhen: selectedRef?.useWhen,
+					invalidReasons: subAgentIssueMessages.value.get(id) ?? [],
+					agentHref: `/projects/${encodeURIComponent(props.projectId)}/agents/${encodeURIComponent(id)}`,
+				};
+			}),
+			onCreateAgent: canCreateAgent.value
+				? () => createAgent('button', props.projectId)
+				: undefined,
 			onConfirm: ({ agentId, useWhen }: { agentId: string; useWhen?: string }) => {
-				if (selectedSubAgentIdSet.value.has(agentId)) return;
+				const nextRef = toSubAgentRef(agentId, useWhen);
+				if (selectedSubAgentIdSet.value.has(agentId)) {
+					emitSubAgentRefs(
+						selectedSubAgentRefs.value.map((ref) => (ref.agentId === agentId ? nextRef : ref)),
+					);
+					return;
+				}
 
-				emitSubAgentRefs([...selectedSubAgentRefs.value, toSubAgentRef(agentId, useWhen)]);
+				emitSubAgentRefs([...selectedSubAgentRefs.value, nextRef]);
 			},
+			onRemove: removeSubAgent,
 		},
 	});
 }
@@ -552,9 +677,7 @@ function openExistingSubAgentModal(subAgent: {
 					),
 				);
 			},
-			onRemove: (agentId: string) => {
-				emitSubAgentRefs(selectedSubAgentRefs.value.filter((ref) => ref.agentId !== agentId));
-			},
+			onRemove: removeSubAgent,
 		},
 	});
 }
@@ -563,358 +686,341 @@ function openExistingSubAgentModal(subAgent: {
 <template>
 	<div>
 		<div :class="$style.section" data-testid="agent-capabilities-section">
-			<div v-if="showSection('tools')" :class="$style.capabilityRow">
-				<N8nText v-if="toolRows.length > 0" bold :class="$style.rowLabel">
-					{{ i18n.baseText('agents.builder.tools.title') }}
-				</N8nText>
-
-				<div :class="$style.chips">
-					<div
-						v-for="(tool, toolIndex) in toolRows"
-						:key="`tool-${tool.index}`"
-						:class="$style.chipGroup"
-					>
+			<template v-for="section in orderedCapabilityRows" :key="section">
+				<component
+					:is="rowComponent"
+					v-if="section === 'tools'"
+					v-bind="
+						rowHeading(
+							i18n.baseText('agents.builder.tools.title'),
+							i18n.baseText('agents.builder.capabilities.tools.description'),
+						)
+					"
+					:item-count="toolRows.length"
+					:add-label="i18n.baseText('agents.builder.tools.add')"
+					add-button-test-id="agent-capabilities-add-tool"
+					:disabled="props.disabled"
+					@add="emit('add-tool', 'tools')"
+				>
+					<template v-if="toolRows.length === 0 && suggestedTools.length > 0" #suggestions>
+						<span :class="$style.suggestionsDivider" aria-hidden="true" />
+						<AgentSuggestedIcons
+							:items="suggestedTools"
+							test-id="agent-capabilities-suggested-tools"
+						/>
+					</template>
+					<div v-for="tool in toolRows" :key="`tool-${tool.index}`" :class="$style.chipGroup">
 						<N8nDropdownMenu
 							v-if="tool.isGrouped"
+							:model-value="openToolGroup === tool.index"
 							:items="toolMenuItems(tool)"
 							:disabled="props.disabled"
 							placement="bottom-start"
 							data-testid="agent-capabilities-tool-group"
-							@select="onToolMenuSelect"
+							@update:model-value="openToolGroup = $event ? tool.index : null"
 						>
 							<template #trigger>
-								<AgentChipButton
-									:invalid="tool.invalid"
-									:invalid-reasons="tool.invalidReasons"
-									:warning="tool.warning"
-									:warning-reasons="tool.warningReasons"
+								<AgentItemContextMenu :disabled="props.disabled" @remove="removeToolGroup(tool)">
+									<AgentChipButton
+										:invalid="tool.invalid"
+										:deactivated="!tool.enabled"
+										:invalid-reasons="tool.invalidReasons"
+										:warning="tool.warning"
+										:warning-reasons="tool.warningReasons"
+										:restriction="tool.restriction"
+										:disabled="props.disabled"
+										:class="$style.capabilityChip"
+										data-testid="agent-capabilities-tool-row"
+									>
+										<template #icon>
+											<NodeIcon :node-type="tool.nodeType" :size="16" />
+										</template>
+										<span :class="$style.groupChipLabel">
+											{{ tool.label }}
+											<N8nIcon icon="chevron-down" :size="12" color="text-light" />
+										</span>
+									</AgentChipButton>
+								</AgentItemContextMenu>
+							</template>
+							<template #item="{ item }">
+								<AgentItemContextMenu
+									v-if="item.data"
 									:disabled="props.disabled"
-									:class="$style.capabilityChip"
-									data-testid="agent-capabilities-tool-row"
+									:enabled="props.supportsActivation ? item.data.enabled : undefined"
+									@update:enabled="toggleTool(item.data.index, $event)"
+									@remove="removeTool(item.data.index)"
 								>
-									<template #icon>
-										<NodeIcon :node-type="tool.nodeType" :size="16" />
-									</template>
-									<span :class="$style.groupChipLabel">
-										{{ tool.label }}
-										<N8nIcon icon="chevron-down" :size="12" color="text-light" />
-									</span>
-								</AgentChipButton>
-							</template>
-							<template #item-leading="{ item, ui }">
-								<NodeIcon
-									v-if="item.data?.nodeType"
-									:node-type="item.data.nodeType"
-									:size="16"
-									:class="ui.class"
-								/>
-							</template>
-							<template #item-trailing="{ item }">
-								<N8nTooltip
-									v-if="item.data?.invalid"
-									:disabled="(item.data.invalidReasons ?? []).length === 0"
-									placement="top"
-								>
-									<N8nIcon
-										icon="triangle-alert"
-										:size="14"
-										data-testid="agent-capabilities-tool-menu-invalid-icon"
-									/>
-									<template #content>
-										<div v-for="reason in item.data.invalidReasons" :key="reason">
-											{{ reason }}
-										</div>
-									</template>
-								</N8nTooltip>
+									<div>
+										<N8nDropdownMenuItem
+											v-bind="item"
+											:class="{ [$style.deactivatedTool]: !item.data.enabled }"
+											@select="onToolMenuSelect"
+										>
+											<template #item-leading="{ ui }">
+												<NodeIcon
+													v-if="item.data?.nodeType"
+													:node-type="item.data.nodeType"
+													:size="16"
+													:class="ui.class"
+												/>
+											</template>
+											<template #item-trailing>
+												<N8nTag
+													v-if="!item.data.enabled"
+													:text="i18n.baseText('agents.builder.capabilities.deactivated')"
+													:clickable="false"
+												/>
+												<N8nTooltip v-else-if="item.data?.restriction" placement="left">
+													<N8nIcon icon="lock" size="xsmall" data-test-id="node-restricted-icon" />
+													<template #content>{{
+														chipRestrictionText(item.data.restriction)
+													}}</template>
+												</N8nTooltip>
+												<N8nTooltip
+													v-else-if="item.data?.invalid"
+													:disabled="(item.data.invalidReasons ?? []).length === 0"
+													placement="top"
+												>
+													<N8nIcon
+														icon="triangle-alert"
+														:size="14"
+														data-testid="agent-capabilities-tool-menu-invalid-icon"
+													/>
+													<template #content>
+														<div v-for="reason in item.data.invalidReasons" :key="reason">
+															{{ reason }}
+														</div>
+													</template>
+												</N8nTooltip>
+											</template>
+										</N8nDropdownMenuItem>
+									</div>
+								</AgentItemContextMenu>
 							</template>
 						</N8nDropdownMenu>
-						<AgentChipButton
-							v-else-if="tool.nodeType"
-							:invalid="tool.invalid"
-							:invalid-reasons="tool.invalidReasons"
-							:warning="tool.warning"
-							:warning-reasons="tool.warningReasons"
-							:disabled="props.disabled"
-							:class="$style.capabilityChip"
-							data-testid="agent-capabilities-tool-row"
-							@click="emit('open-tool', tool.tool.openTarget)"
-						>
-							<template #icon>
-								<NodeIcon :node-type="tool.nodeType" :size="16" />
-							</template>
-							{{ tool.label }}
-						</AgentChipButton>
-						<AgentChipButton
+						<AgentItemContextMenu
 							v-else
-							:icon="tool.fallbackIcon"
-							:invalid="tool.invalid"
-							:invalid-reasons="tool.invalidReasons"
-							:warning="tool.warning"
-							:warning-reasons="tool.warningReasons"
 							:disabled="props.disabled"
-							:class="$style.capabilityChip"
-							data-testid="agent-capabilities-tool-row"
-							@click="emit('open-tool', tool.tool.openTarget)"
+							:enabled="
+								props.supportsActivation && tool.tool.openTarget.kind === 'tool'
+									? tool.enabled
+									: undefined
+							"
+							@update:enabled="toggleTool(tool.index, $event)"
+							@remove="removeTool(tool.index)"
 						>
-							{{ tool.label }}
-						</AgentChipButton>
-						<N8nTooltip
-							v-if="toolIndex === toolRows.length - 1"
-							:content="i18n.baseText('agents.builder.tools.add')"
-							placement="top"
-						>
-							<N8nButton
-								variant="ghost"
-								size="medium"
-								icon-only
+							<AgentChipButton
+								v-if="tool.nodeType"
+								:deactivated="!tool.enabled"
+								:invalid="tool.invalid"
+								:invalid-reasons="tool.invalidReasons"
+								:warning="tool.warning"
+								:warning-reasons="tool.warningReasons"
+								:restriction="tool.restriction"
 								:disabled="props.disabled"
-								data-testid="agent-capabilities-add-tool"
-								@click="emit('add-tool')"
+								:class="$style.capabilityChip"
+								data-testid="agent-capabilities-tool-row"
+								@click="emit('open-tool', tool.tool.openTarget)"
 							>
 								<template #icon>
-									<N8nIcon icon="plus" :size="16" color="text-light" />
+									<NodeIcon :node-type="tool.nodeType" :size="16" />
 								</template>
-							</N8nButton>
-						</N8nTooltip>
-					</div>
-
-					<div v-if="toolRows.length === 0" :class="$style.chipGroup">
-						<N8nTooltip
-							disabled
-							:content="i18n.baseText('agents.builder.tools.add')"
-							placement="top"
-						>
-							<N8nButton
-								:class="$style.addButtonEmpty"
-								variant="ghost"
-								size="medium"
+								{{ tool.label }}
+							</AgentChipButton>
+							<AgentChipButton
+								v-else
+								:icon="tool.fallbackIcon"
+								:deactivated="!tool.enabled"
+								:invalid="tool.invalid"
+								:invalid-reasons="tool.invalidReasons"
+								:warning="tool.warning"
+								:warning-reasons="tool.warningReasons"
+								:restriction="tool.restriction"
 								:disabled="props.disabled"
-								data-testid="agent-capabilities-add-tool"
-								@click="emit('add-tool')"
+								:class="$style.capabilityChip"
+								data-testid="agent-capabilities-tool-row"
+								@click="emit('open-tool', tool.tool.openTarget)"
 							>
-								{{ i18n.baseText('agents.builder.tools.add') }}
-							</N8nButton>
-						</N8nTooltip>
+								{{ tool.label }}
+							</AgentChipButton>
+						</AgentItemContextMenu>
 					</div>
-				</div>
-			</div>
+				</component>
 
-			<div v-if="showSection('skills')" :class="$style.capabilityRow">
-				<N8nText v-if="skills.length > 0" bold :class="$style.rowLabel">
-					{{ i18n.baseText('agents.builder.skills.title') }}
-				</N8nText>
-
-				<div :class="$style.chips">
-					<div v-for="({ id, skill }, skillIndex) in skills" :key="id" :class="$style.chipGroup">
-						<AgentChipButton
-							icon="sparkles"
-							:invalid="(skillIssueMessages.get(id) ?? []).length > 0"
-							:invalid-reasons="skillIssueMessages.get(id) ?? []"
-							:disabled="props.disabled"
-							:class="$style.capabilityChip"
-							data-testid="agent-capabilities-skill-row"
-							@click="emit('open-skill', id)"
-						>
-							{{ skill.name || id }}
-						</AgentChipButton>
-
-						<N8nTooltip
-							v-if="skillIndex === skills.length - 1"
-							:content="i18n.baseText('agents.builder.skills.add')"
-							placement="top"
-						>
-							<N8nButton
-								variant="ghost"
-								size="medium"
-								icon-only
-								:disabled="props.disabled"
-								data-testid="agent-capabilities-add-skill"
-								@click="emit('add-skill')"
-							>
-								<template #icon>
-									<N8nIcon icon="plus" :size="16" color="text-light" />
-								</template>
-							</N8nButton>
-						</N8nTooltip>
-					</div>
-
-					<div v-if="skills.length === 0" :class="$style.chipGroup">
-						<N8nTooltip
-							disabled
-							:content="i18n.baseText('agents.builder.skills.add')"
-							placement="top"
-						>
-							<N8nButton
-								:class="$style.addButtonEmpty"
-								variant="ghost"
-								size="medium"
-								:disabled="props.disabled"
-								data-testid="agent-capabilities-add-skill"
-								@click="emit('add-skill')"
-							>
-								{{ i18n.baseText('agents.builder.skills.add') }}
-							</N8nButton>
-						</N8nTooltip>
-					</div>
-				</div>
-			</div>
-			<div v-if="showSection('subAgents')" :class="$style.capabilityRow">
-				<N8nText v-if="selectedSubAgents.length > 0" bold :class="$style.rowLabel">
-					{{ i18n.baseText('agents.builder.subAgents.title') }}
-				</N8nText>
-
-				<div :class="$style.chips">
+				<component
+					:is="rowComponent"
+					v-else-if="section === 'workflows'"
+					v-bind="
+						rowHeading(
+							i18n.baseText('generic.workflows'),
+							i18n.baseText('agents.builder.capabilities.workflows.description'),
+						)
+					"
+					:item-count="workflowRowCount"
+					:add-label="i18n.baseText('workflows.add')"
+					add-button-test-id="agent-capabilities-add-workflow"
+					:disabled="props.disabled"
+					@add="emit('add-tool', 'workflows')"
+				>
 					<div
-						v-for="(subAgent, subAgentIndex) in selectedSubAgents"
-						:key="subAgent.id"
+						v-for="workflow in workflowRows"
+						:key="`workflow-${workflow.index}`"
 						:class="$style.chipGroup"
 					>
+						<AgentItemContextMenu
+							:disabled="props.disabled"
+							:enabled="props.supportsActivation ? workflow.enabled : undefined"
+							@update:enabled="toggleTool(workflow.index, $event)"
+							@remove="removeTool(workflow.index)"
+						>
+							<AgentChipButton
+								:icon="workflow.fallbackIcon"
+								:deactivated="!workflow.enabled"
+								:invalid="workflow.invalid"
+								:invalid-reasons="workflow.invalidReasons"
+								:warning="workflow.warning"
+								:warning-reasons="workflow.warningReasons"
+								:disabled="props.disabled"
+								:class="$style.capabilityChip"
+								data-testid="agent-capabilities-workflow-row"
+								@click="emit('open-tool', workflow.tool.openTarget)"
+							>
+								{{ workflow.label }}
+							</AgentChipButton>
+						</AgentItemContextMenu>
+					</div>
+					<div
+						v-for="workflow in skillWorkflowRows"
+						:key="`skill-workflow-${workflow.workflowId}`"
+						:class="[$style.chipGroup, $style.skillWorkflowChipGroup]"
+					>
 						<AgentChipButton
-							icon="bot"
-							:invalid="subAgent.invalid"
-							:invalid-reasons="subAgent.invalidReasons"
+							icon="workflow"
+							:invalid="workflow.invalidReasons.length > 0"
+							:invalid-reasons="workflow.invalidReasons"
+							:warning="workflow.warningReasons.length > 0"
+							:warning-reasons="workflow.warningReasons"
 							:disabled="props.disabled"
 							:class="$style.capabilityChip"
-							data-testid="agent-capabilities-sub-agent-row"
-							@click="openExistingSubAgentModal(subAgent)"
+							data-testid="agent-capabilities-skill-workflow-row"
+							data-attr="agent-capabilities-skill-workflow-row"
+							@click="emit('open-skill', workflow.skillId)"
 						>
-							{{ subAgent.name }}
+							<span :class="$style.skillWorkflowLabel">
+								<span :class="$style.skillWorkflowName">{{ workflow.label }}</span>
+								{{ ' ' }}
+								<span
+									:class="$style.skillNote"
+									:title="
+										i18n.baseText('agents.builder.tools.workflow.fromSkill', {
+											interpolate: { skill: workflow.skillName },
+										})
+									"
+									data-testid="agent-capabilities-skill-workflow-source"
+								>
+									<N8nIcon icon="book-open" :size="12" :class="$style.skillNoteIcon" />
+									<span :class="$style.skillNoteName" aria-hidden="true">{{
+										workflow.skillName
+									}}</span>
+									{{ ' ' }}
+									<span :class="$style.srOnly">{{
+										i18n.baseText('agents.builder.tools.workflow.fromSkill', {
+											interpolate: { skill: workflow.skillName },
+										})
+									}}</span>
+								</span>
+							</span>
 						</AgentChipButton>
-
-						<N8nTooltip
-							v-if="subAgentIndex === selectedSubAgents.length - 1"
-							:content="i18n.baseText('agents.builder.subAgents.modal.title')"
-							placement="top"
-						>
-							<N8nButton
-								variant="ghost"
-								size="medium"
-								icon-only
-								:disabled="props.disabled"
-								data-testid="agent-capabilities-add-sub-agent"
-								@click="openSubAgentsModal"
-							>
-								<template #icon>
-									<N8nIcon icon="plus" :size="16" color="text-light" />
-								</template>
-							</N8nButton>
-						</N8nTooltip>
 					</div>
+				</component>
 
-					<div v-if="selectedSubAgents.length === 0" :class="$style.chipGroup">
-						<N8nTooltip
-							disabled
-							:content="i18n.baseText('agents.builder.subAgents.modal.title')"
-							placement="top"
-						>
-							<N8nButton
-								:class="$style.addButtonEmpty"
-								variant="ghost"
-								size="medium"
-								:disabled="props.disabled"
-								data-testid="agent-capabilities-add-sub-agent"
-								@click="openSubAgentsModal"
-							>
-								{{ i18n.baseText('agents.builder.subAgents.add') }}
-							</N8nButton>
-						</N8nTooltip>
-					</div>
-				</div>
-			</div>
-			<div v-if="showSection('tasks')" :class="$style.capabilityRow">
-				<N8nText v-if="taskRows.length > 0" bold :class="$style.rowLabel">
-					{{ i18n.baseText('agents.builder.tasks.title') }}
-				</N8nText>
+				<AgentSkillsSection
+					v-else-if="section === 'skills'"
+					:skills="skills"
+					:disabled="props.disabled"
+					:tools="props.tools"
+					:validation-issues="props.validationIssues"
+					:outdated-skill-ids="props.outdatedSkillIds"
+					:row-variant="props.rowVariant"
+					@open-skill="emit('open-skill', $event)"
+					@add-skill="emit('add-skill')"
+					@remove-skill="emit('remove-skill', $event)"
+				/>
 
-				<div :class="$style.chips">
-					<div v-for="(task, taskIndex) in taskRows" :key="task.id" :class="$style.chipGroup">
-						<AgentChipButton
-							icon="clipboard-list"
-							:invalid="task.invalid"
-							:invalid-reasons="task.invalidReasons"
+				<component
+					:is="rowComponent"
+					v-else
+					v-bind="
+						rowHeading(
+							i18n.baseText(
+								props.rowVariant === 'chipRow'
+									? 'agents.builder.subAgents.title'
+									: 'agents.builder.capabilities.subAgents.title',
+							),
+							i18n.baseText('agents.builder.capabilities.subAgents.description'),
+						)
+					"
+					:item-count="selectedSubAgents.length"
+					:add-label="i18n.baseText('agents.builder.subAgents.add')"
+					add-button-test-id="agent-capabilities-add-sub-agent"
+					:disabled="props.disabled"
+					@add="openSubAgentsModal"
+				>
+					<div v-for="subAgent in selectedSubAgents" :key="subAgent.id" :class="$style.chipGroup">
+						<AgentItemContextMenu
 							:disabled="props.disabled"
-							:class="$style.capabilityChip"
-							data-testid="agent-capabilities-task-row"
-							@click="openTaskModal(task)"
+							:enabled="props.supportsActivation ? subAgent.enabled : undefined"
+							@update:enabled="toggleSubAgent(subAgent.id, $event)"
+							@remove="removeSubAgent(subAgent.id)"
 						>
-							{{ task.name }}
-						</AgentChipButton>
-
-						<N8nTooltip
-							v-if="taskIndex === taskRows.length - 1"
-							:content="i18n.baseText('agents.builder.tasks.add')"
-							placement="top"
-						>
-							<N8nButton
-								variant="ghost"
-								size="medium"
-								icon-only
+							<AgentChipButton
+								:deactivated="!subAgent.enabled"
+								icon="bot"
+								:invalid="subAgent.invalid"
+								:invalid-reasons="subAgent.invalidReasons"
 								:disabled="props.disabled"
-								data-testid="agent-capabilities-add-task"
-								@click="openTaskModal(null)"
+								:class="$style.capabilityChip"
+								data-testid="agent-capabilities-sub-agent-row"
+								@click="openExistingSubAgentModal(subAgent)"
 							>
-								<template #icon>
-									<N8nIcon icon="plus" :size="16" color="text-light" />
-								</template>
-							</N8nButton>
-						</N8nTooltip>
+								{{ subAgent.name }}
+								<N8nBadge
+									v-if="subAgent.isArchived"
+									class="ml-3xs"
+									variant="outline"
+									data-testid="agent-capabilities-sub-agent-archived"
+								>
+									{{ i18n.baseText('workflows.item.archived') }}
+								</N8nBadge>
+							</AgentChipButton>
+						</AgentItemContextMenu>
 					</div>
-
-					<div v-if="taskRows.length === 0" :class="$style.chipGroup">
-						<N8nTooltip
-							disabled
-							:content="i18n.baseText('agents.builder.tasks.add')"
-							placement="top"
-						>
-							<N8nButton
-								:class="$style.addButtonEmpty"
-								variant="ghost"
-								size="medium"
-								:disabled="props.disabled"
-								data-testid="agent-capabilities-add-task"
-								@click="openTaskModal(null)"
-							>
-								{{ i18n.baseText('agents.builder.tasks.add') }}
-							</N8nButton>
-						</N8nTooltip>
-					</div>
-
-					<N8nText v-if="taskErrorMessage" size="small" :class="$style.error">
-						{{ taskErrorMessage }}
-					</N8nText>
-				</div>
-			</div>
+				</component>
+				<div v-if="props.rowVariant === 'subSection'" :class="$style.divider" aria-hidden="true" />
+			</template>
+			<div v-if="props.rowVariant === 'chipRow'" :class="$style.divider" aria-hidden="true" />
+			<AgentWebSearchSection
+				:config="props.config"
+				:disabled="props.disabled"
+				:project-id="props.projectId"
+				@update:config="emit('update:config', $event)"
+			/>
 		</div>
 	</div>
 </template>
 
 <style module lang="scss">
+@use '@n8n/design-system/css/mixins/utils';
+
+.deactivatedTool {
+	color: var(--text-color--subtle);
+}
+
 .section {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--sm);
 	width: 100%;
-}
-
-.capabilityRow {
-	display: flex;
-	align-items: flex-start;
-	gap: var(--spacing--2xs);
-}
-
-.rowLabel {
-	--n8n--row-label-width: max(7%, calc(var(--spacing--3xl) + var(--spacing--sm)));
-	flex: 0 0 var(--n8n--row-label-width);
-	line-height: var(--line-height--sm);
-	margin-top: var(--spacing--3xs);
-}
-
-.chips {
-	display: flex;
-	align-items: center;
-	flex-wrap: wrap;
-	gap: var(--spacing--3xs);
-	min-width: 0;
 }
 
 .chipGroup {
@@ -931,10 +1037,44 @@ function openExistingSubAgentModal(subAgent: {
 	}
 }
 
-.addButtonEmpty {
-	--button--color: var(--text-color--subtler);
-	margin-left: calc(-1 * var(--spacing--xs));
-	margin-top: calc(-1 * var(--spacing--4xs));
+.skillWorkflowChipGroup {
+	max-width: 100%;
+}
+
+.skillWorkflowLabel {
+	display: grid;
+	grid-template-columns: minmax(0, max-content) minmax(0, max-content);
+	column-gap: var(--spacing--4xs);
+}
+
+.skillWorkflowName,
+.skillNoteName {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.skillNote {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--spacing--5xs);
+	min-width: 0;
+	padding: 0 var(--spacing--4xs);
+	border-radius: var(--radius--sm);
+	background: var(--background--subtle);
+	color: var(--text-color--subtle);
+	font-size: var(--font-size--2xs);
+}
+
+.skillNoteIcon {
+	flex-shrink: 0;
+}
+
+.skillNoteName {
+	white-space: nowrap;
+}
+
+.srOnly {
+	@include utils.utils-sr-only;
 }
 
 .groupChipLabel {
@@ -943,19 +1083,18 @@ function openExistingSubAgentModal(subAgent: {
 	gap: var(--spacing--4xs);
 }
 
-.error {
-	color: var(--color--danger);
+.divider {
+	flex: initial;
+	height: 1px;
+	background-color: var(--border-color--subtle);
+	margin-inline: calc(var(--spacing--sm) * -1);
 }
 
-@media (max-width: 768px) {
-	.capabilityRow {
-		flex-direction: column;
-		gap: var(--spacing--xs);
-	}
-
-	.rowLabel {
-		flex-basis: auto;
-		line-height: var(--line-height--sm);
-	}
+.suggestionsDivider {
+	flex-shrink: 0;
+	align-self: center;
+	width: 1px;
+	height: var(--spacing--md);
+	background-color: var(--border-color--subtle);
 }
 </style>

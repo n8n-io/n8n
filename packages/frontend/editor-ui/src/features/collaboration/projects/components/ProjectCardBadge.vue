@@ -5,7 +5,7 @@ import { ResourceType, splitName } from '../projects.utils';
 import type { Project } from '../projects.types';
 import { ProjectTypes } from '../projects.types';
 import type { CredentialsResource, FolderResource, WorkflowResource } from '@/Interface';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { type IconOrEmoji, isIconOrEmoji } from '@n8n/design-system';
 import ProjectIcon from './ProjectIcon.vue';
 import { N8nBadge, N8nTooltip } from '@n8n/design-system';
@@ -161,7 +161,7 @@ const projectLocation = computed(() => {
 });
 </script>
 <template>
-	<div :class="{ [$style.wrapper]: true, [$style['no-border']]: showBadgeBorder }" v-bind="$attrs">
+	<div :class="$style.wrapper" v-bind="$attrs">
 		<N8nTooltip
 			v-if="badgeText"
 			:disabled="!badgeTooltip || numberOfMembersInHomeTeamProject !== 0"
@@ -169,32 +169,28 @@ const projectLocation = computed(() => {
 		>
 			<N8nBadge
 				:class="[$style.badge, $style.projectBadge, projectLocation && $style.link]"
-				theme="tertiary"
+				:variant="showBadgeBorder ? 'outline' : 'ghost'"
 				data-test-id="card-badge"
-				:show-border="showBadgeBorder"
 			>
 				<ProjectIcon :icon="badgeIcon" :border-less="true" size="mini" />
 				<RouterLink v-if="projectLocation" :to="projectLocation">
 					<span v-n8n-truncate:20="badgeText" :class="$style.nowrap" />
 				</RouterLink>
 				<span v-else v-n8n-truncate:20="badgeText" :class="$style.nowrap" />
+				<slot />
 			</N8nBadge>
 			<template #content>
 				{{ badgeTooltip }}
 			</template>
 		</N8nTooltip>
-		<slot />
 
 		<N8nTooltip v-if="global" placement="top">
-			<div
-				:class="$style['global-badge']"
-				data-test-id="credential-global-badge"
-				theme="tertiary"
-				bold
-			>
-				<ProjectIcon :icon="{ type: 'icon', value: 'globe' }" :border-less="true" size="mini" />
+			<N8nBadge variant="outline" data-test-id="credential-global-badge">
+				<template #leading>
+					<ProjectIcon :icon="{ type: 'icon', value: 'globe' }" :border-less="true" size="mini" />
+				</template>
 				{{ i18n.baseText('projects.badge.global') }}
-			</div>
+			</N8nBadge>
 			<template #content>
 				{{
 					i18n.baseText('projects.badge.tooltip.global', {
@@ -210,9 +206,9 @@ const projectLocation = computed(() => {
 			:disabled="!badgeTooltip || numberOfMembersInHomeTeamProject === 0"
 			placement="top"
 		>
-			<div :class="$style['count-badge']" theme="tertiary" bold>
+			<N8nBadge variant="outline" data-test-id="card-count-badge">
 				+{{ numberOfMembersInHomeTeamProject }}
-			</div>
+			</N8nBadge>
 			<template #content>
 				{{ badgeTooltip }}
 			</template>
@@ -224,52 +220,32 @@ const projectLocation = computed(() => {
 .wrapper {
 	display: flex;
 	align-items: center;
-	border: var(--border);
-	border-radius: var(--radius);
-
-	&.no-border {
-		border: none;
-	}
+	gap: var(--spacing--4xs);
+	min-width: 0;
 }
 
 .badge {
-	padding: var(--spacing--4xs) var(--spacing--2xs);
-	background-color: var(--color--background--light-3);
-	border-color: var(--color--foreground);
+	border: var(--border);
 
-	z-index: 1;
-	position: relative;
-	height: 23px;
 	:global(.n8n-text),
 	a {
 		color: var(--color--text);
+		font-size: var(--font-size--xs);
+		font-weight: var(--font-weight--medium);
 	}
 }
 
 .projectBadge {
 	& > span {
 		display: flex;
-		gap: var(--spacing--3xs);
+		gap: var(--n8n-badge--gap);
+		justify-content: center;
+		align-items: center;
 	}
 }
 
 .link:hover {
 	background-color: var(--background--hover);
-}
-
-.count-badge {
-	font-size: var(--font-size--2xs);
-	padding: var(--spacing--4xs) var(--spacing--3xs);
-	color: var(--color--text);
-	border-left: var(--border);
-	line-height: var(--line-height--md);
-}
-
-.global-badge {
-	composes: count-badge;
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--3xs);
 }
 
 .nowrap {

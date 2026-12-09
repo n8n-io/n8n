@@ -1,18 +1,28 @@
 <script lang="ts" setup>
 import { useI18n } from '@n8n/i18n';
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, onBeforeUnmount } from 'vue';
 import { useDataTableStore } from '@/features/core/dataTable/dataTable.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useToast } from '@n8n/composables/useToast';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { DATA_TABLE_SYSTEM_COLUMNS } from 'n8n-workflow';
 
-import { N8nButton, N8nIcon, N8nText, N8nCallout } from '@n8n/design-system';
-import Modal from '@/app/components/Modal.vue';
+import {
+	N8nButton,
+	N8nCallout,
+	N8nDialog,
+	N8nDialogBody,
+	N8nDialogDescription,
+	N8nDialogFooter,
+	N8nIcon,
+	N8nText,
+} from '@n8n/design-system';
 import { ElUpload } from 'element-plus';
 import type { UploadFile } from 'element-plus';
 import type { DataTable } from '@/features/core/dataTable/dataTable.types';
 
+defineOptions({ inheritAttrs: false });
 type Props = {
 	modalName: string;
 	dataTable: DataTable;
@@ -30,6 +40,7 @@ const uiStore = useUIStore();
 const i18n = useI18n();
 const toast = useToast();
 const telemetry = useTelemetry();
+const { next: nextUpload } = useLatestFetch();
 
 const selectedFile = ref<File | null>(null);
 const uploadedFileId = ref<string | null>(null);
@@ -57,9 +68,17 @@ const canImport = computed(() => {
 		uploaded.value &&
 		matchedColumns.value.length > 0 &&
 		unrecognizedColumns.value.length === 0 &&
+		!isUploading.value &&
 		!isImporting.value
 	);
 });
+
+const clearUploadMetadata = () => {
+	uploadedFileId.value = null;
+	csvRowCount.value = 0;
+	matchedColumns.value = [];
+	unrecognizedColumns.value = [];
+};
 
 const handleFileChange = (uploadFile: UploadFile) => {
 	if (uploadFile.raw) {
@@ -69,16 +88,19 @@ const handleFileChange = (uploadFile: UploadFile) => {
 };
 
 const processUpload = async () => {
-	if (!selectedFile.value) return;
+	const file = selectedFile.value;
+	if (!file) return;
 
+	const isCurrent = nextUpload();
 	isUploading.value = true;
+	clearUploadMetadata();
+
 	try {
-		const response = await dataTableStore.uploadCsvFile(selectedFile.value, true);
+		const response = await dataTableStore.uploadCsvFile(file, true);
+		if (!isCurrent()) return;
+
 		uploadedFileId.value = response.id;
 		csvRowCount.value = response.rowCount;
-
-		matchedColumns.value = [];
-		unrecognizedColumns.value = [];
 
 		for (const csvCol of response.columns) {
 			if (DATA_TABLE_SYSTEM_COLUMNS.includes(csvCol.name)) {
@@ -90,10 +112,13 @@ const processUpload = async () => {
 			}
 		}
 	} catch (error) {
+		if (!isCurrent()) return;
+
 		toast.showError(error, i18n.baseText('dataTable.upload.error'));
 		reset();
 	} finally {
-		isUploading.value = false;
+		// On a current failure, reset() advances the generation and clears isUploading.
+		if (isCurrent()) isUploading.value = false;
 	}
 };
 
@@ -133,16 +158,23 @@ const onImport = async () => {
 };
 
 const reset = () => {
+	nextUpload();
+	isUploading.value = false;
 	selectedFile.value = null;
-	uploadedFileId.value = null;
-	csvRowCount.value = 0;
-	matchedColumns.value = [];
-	unrecognizedColumns.value = [];
+	clearUploadMetadata();
 };
 
-const isModalOpen = computed(() => uiStore.modalsById[props.modalName]?.open);
+const modalOpen = computed(() => uiStore.modalsById[props.modalName]?.open === true);
 
-watch(isModalOpen, (open) => {
+function closeDialog() {
+	uiStore.closeModal(props.modalName);
+}
+
+function onDialogOpenUpdate(open: boolean) {
+	if (!open) void closeDialog();
+}
+
+watch(modalOpen, (open) => {
 	if (!open) {
 		reset();
 	}
@@ -152,22 +184,24 @@ const onClose = () => {
 	reset();
 	emit('close');
 };
+
+onBeforeUnmount(() => {
+	nextUpload();
+});
 </script>
 
 <template>
-	<Modal
-		:name="props.modalName"
-		:title="i18n.baseText('dataTable.importCsv.title')"
-		:center="true"
-		width="540px"
-		:event-bus="undefined"
+	<N8nDialog
+		:open="modalOpen"
+		size="large"
+		:header="i18n.baseText('dataTable.importCsv.title')"
+		@update:open="onDialogOpenUpdate"
 	>
-		<template #content>
+		<N8nDialogBody>
+			<N8nDialogDescription>
+				{{ i18n.baseText('dataTable.importCsv.description') }}
+			</N8nDialogDescription>
 			<div :class="$style.content">
-				<N8nText color="text-light" size="small">
-					{{ i18n.baseText('dataTable.importCsv.description') }}
-				</N8nText>
-
 				<ElUpload
 					:class="$style.uploadDemo"
 					drag
@@ -180,7 +214,7 @@ const onClose = () => {
 					@mouseleave="isUploadHovered = false"
 				>
 					<N8nIcon
-						icon="file"
+						icon="cloud-arrow-up"
 						:size="24"
 						:color="isUploadHovered ? 'text-dark' : 'text-light'"
 						:class="$style.uploadIcon"
@@ -260,18 +294,16 @@ const onClose = () => {
 					</N8nText>
 				</div>
 			</div>
-		</template>
-		<template #footer>
+		</N8nDialogBody>
+		<N8nDialogFooter>
 			<div :class="$style.footer">
 				<N8nButton
-					variant="subtle"
-					size="large"
+					variant="outline"
 					:label="i18n.baseText('generic.cancel')"
 					data-test-id="import-csv-cancel"
 					@click="onClose"
 				/>
 				<N8nButton
-					size="large"
 					:label="i18n.baseText('dataTable.importCsv.importButton')"
 					:disabled="!canImport"
 					:loading="isImporting"
@@ -279,8 +311,8 @@ const onClose = () => {
 					@click="onImport"
 				/>
 			</div>
-		</template>
-	</Modal>
+		</N8nDialogFooter>
+	</N8nDialog>
 </template>
 
 <style module lang="scss">
@@ -337,7 +369,7 @@ const onClose = () => {
 }
 
 .readyToImport {
-	font-weight: var(--font-weight--bold);
+	font-weight: var(--font-weight--medium);
 }
 
 .footer {

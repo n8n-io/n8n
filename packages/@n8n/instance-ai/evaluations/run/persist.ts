@@ -5,6 +5,7 @@
 // crash path that still writes whatever completed when the run threw.
 // ---------------------------------------------------------------------------
 
+import type { InstanceAiEvalAgentSideCallUsage } from '@n8n/api-types';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 
@@ -15,15 +16,31 @@ import { roundRobinCaseRows } from './rows';
 import { aggregateWorkflowChecks, statusMap } from '../binaryChecks/aggregate';
 import type { CliArgs } from '../cli/args';
 import type { ComparisonOutcome, ComparisonResult } from '../comparison/compare';
-import { formatComparisonMarkdown, type RerunHint } from '../comparison/format';
+import {
+	formatComparisonMarkdown,
+	type EvaluationSubject,
+	type RerunHint,
+} from '../comparison/format';
 import { evaluateGate, isGatedTier, type GateResult } from '../comparison/gate';
 import type { WorkflowTestCaseWithFile } from '../data/workflows';
+import {
+	AGENT_ARTIFACT_CASE_CAP_BYTES,
+	sanitizeAgentArtifact,
+} from '../harness/artifacts/agent-artifact';
+import {
+	DIRECT_AGENT_BUILD_PATH,
+	isDirectAgentRun,
+	isExpectationGraded,
+	isScoredScenarioRun,
+} from '../harness/agent-run-schema';
 import type { EvalLogger } from '../harness/logger';
 import { extractErrorMessage } from '../harness/transient-error';
 import { rollupCaseVerification } from '../summary';
 import type {
+	AgentArtifact,
 	BuildExpectationResult,
 	MultiRunEvaluation,
+	TestCaseAggregation,
 	WorkflowTestCase,
 	WorkflowTestCaseResult,
 } from '../types';
@@ -90,6 +107,14 @@ function computeAggregateMetrics(evaluation: MultiRunEvaluation): AggregateMetri
 	};
 }
 
+/** Expectation trials across the run whose condition did not occur. */
+function countNotTested(testCases: TestCaseAggregation[]): number {
+	return testCases.reduce(
+		(sum, tc) => sum + tc.buildExpectations.reduce((n, ea) => n + ea.notTestedCount, 0),
+		0,
+	);
+}
+
 /** Pass rate of each iteration (over units = scenarios + evaluated expectations). */
 export function computePassRatePerIter(evaluation: MultiRunEvaluation): string {
 	const { totalRuns, testCases } = evaluation;
@@ -105,7 +130,7 @@ export function computePassRatePerIter(evaluation: MultiRunEvaluation): string {
 		for (const tc of testCases) {
 			for (const sa of tc.executionScenarios) {
 				const runResult = sa.runs[i];
-				if (runResult?.incomplete) continue;
+				if (runResult && !isScoredScenarioRun(runResult)) continue;
 				total++;
 				if (runResult?.success) passed++;
 			}
@@ -283,6 +308,54 @@ export async function runEvalAndPersist(
 ): Promise<PersistedEval> {
 	const partialResults: WorkflowTestCaseResult[][] = [];
 	let persisted = false;
+	const writePartial = (why: string): void => {
+		try {
+			// Prefer sink recovery — row-granular and fed by BOTH drivers; fall
+			// back to the direct driver's per-iteration channel.
+			const sinkRows = config.rowSink?.readRows() ?? [];
+			const recovered =
+				sinkRows.length > 0 && config.testCasesWithFiles
+					? recoverCompleteIterations(sinkRows, config.testCasesWithFiles)
+					: [];
+			const runResults = recovered.length > 0 ? recovered : partialResults;
+			const evaluation: MultiRunEvaluation =
+				runResults.length > 0
+					? aggregateResults(runResults, runResults.length)
+					: { totalRuns: config.iterations, testCases: [] };
+			const recoverySlugByTestCase = config.testCasesWithFiles
+				? new Map(config.testCasesWithFiles.map(({ testCase, fileSlug }) => [testCase, fileSlug]))
+				: undefined;
+			const { jsonPath } = writeEvalResults(
+				evaluation,
+				Date.now() - config.startTime,
+				config.outputDir,
+				undefined,
+				undefined,
+				config.commitSha,
+				recoverySlugByTestCase,
+				config.rerun,
+				undefined,
+				config.mcpBuildSpend,
+				undefined,
+				config.tier === 'agents' ? 'agent' : 'workflow',
+			);
+			config.logger.error(
+				`${why} — wrote partial results (${String(runResults.length)} iteration(s)) to ${jsonPath}`,
+			);
+		} catch (writeError: unknown) {
+			config.logger.error(
+				`Failed to write partial eval results: ${extractErrorMessage(writeError)}`,
+			);
+		}
+	};
+	// A dispatcher that gives up on the run sends SIGTERM. Node would exit before
+	// the `finally` below runs, and the rows the run had already graded would be
+	// lost with it; the write is synchronous, so it fits in the handler.
+	const onSigterm = (): void => {
+		if (!persisted) writePartial('Received SIGTERM');
+		process.exit(143);
+	};
+	process.once('SIGTERM', onSigterm);
 	try {
 		const out = await runEval(partialResults);
 		// Gated tiers report an absolute green verdict in place of the baseline comparison.
@@ -301,50 +374,83 @@ export async function runEvalAndPersist(
 			gate,
 			config.mcpBuildSpend,
 			out.experimentUrl,
+			config.tier === 'agents' ? 'agent' : 'workflow',
 		);
 		persisted = true;
 		return { ...out, gate, jsonPath, prCommentPath };
 	} finally {
-		if (!persisted) {
-			try {
-				// Prefer sink recovery — row-granular and fed by BOTH drivers; fall
-				// back to the direct driver's per-iteration channel.
-				const sinkRows = config.rowSink?.readRows() ?? [];
-				const recovered =
-					sinkRows.length > 0 && config.testCasesWithFiles
-						? recoverCompleteIterations(sinkRows, config.testCasesWithFiles)
-						: [];
-				const runResults = recovered.length > 0 ? recovered : partialResults;
-				const evaluation: MultiRunEvaluation =
-					runResults.length > 0
-						? aggregateResults(runResults, runResults.length)
-						: { totalRuns: config.iterations, testCases: [] };
-				const recoverySlugByTestCase = config.testCasesWithFiles
-					? new Map(config.testCasesWithFiles.map(({ testCase, fileSlug }) => [testCase, fileSlug]))
-					: undefined;
-				const { jsonPath } = writeEvalResults(
-					evaluation,
-					Date.now() - config.startTime,
-					config.outputDir,
-					undefined,
-					undefined,
-					config.commitSha,
-					recoverySlugByTestCase,
-					config.rerun,
-					undefined,
-					config.mcpBuildSpend,
-					undefined,
-				);
-				config.logger.error(
-					`Eval run did not finish cleanly — wrote partial results (${String(runResults.length)} iteration(s)) to ${jsonPath}`,
-				);
-			} catch (writeError: unknown) {
-				config.logger.error(
-					`Failed to write partial eval results: ${extractErrorMessage(writeError)}`,
-				);
-			}
+		process.off('SIGTERM', onSigterm);
+		if (!persisted) writePartial('Eval run did not finish cleanly');
+	}
+}
+
+type SerializedAgentArtifacts = {
+	agentArtifact?: AgentArtifact;
+	agentArtifactPerRun: Array<AgentArtifact | null>;
+};
+
+const artifactPayloadEncoder = new TextEncoder();
+const artifactPayloadBaselineBytes = artifactPayloadEncoder.encode(
+	JSON.stringify({ testCases: [{ before: null, after: null }] }, null, 2),
+).byteLength;
+
+/** Measure these fields with the same indentation they receive in eval-results.json. */
+function formattedAgentArtifactFieldsBytes(fields: SerializedAgentArtifacts): number {
+	const embeddedFields = {
+		testCases: [{ before: null, ...fields, after: null }],
+	};
+	return (
+		artifactPayloadEncoder.encode(JSON.stringify(embeddedFields, null, 2)).byteLength -
+		artifactPayloadBaselineBytes
+	);
+}
+
+function serializeAgentArtifacts(runs: WorkflowTestCaseResult[]): {
+	agentArtifact?: AgentArtifact;
+	agentArtifactPerRun?: Array<AgentArtifact | null>;
+} {
+	const agentAnchored = runs.some(
+		(run) => run.agentId !== undefined || run.agentArtifact !== undefined,
+	);
+	if (!agentAnchored) return {};
+
+	const agentArtifactPerRun = runs.map((): AgentArtifact | null => null);
+	for (const [index, run] of runs.entries()) {
+		const artifact = sanitizeAgentArtifact(run.agentArtifact);
+		if (!artifact) continue;
+
+		agentArtifactPerRun[index] = artifact;
+		if (
+			formattedAgentArtifactFieldsBytes({ agentArtifactPerRun }) > AGENT_ARTIFACT_CASE_CAP_BYTES
+		) {
+			agentArtifactPerRun[index] = null;
 		}
 	}
+
+	const agentArtifact = agentArtifactPerRun.find((artifact) => artifact !== null);
+	if (!agentArtifact) return { agentArtifactPerRun };
+
+	const withCompatibility = { agentArtifact, agentArtifactPerRun };
+	return formattedAgentArtifactFieldsBytes(withCompatibility) <= AGENT_ARTIFACT_CASE_CAP_BYTES
+		? withCompatibility
+		: { agentArtifactPerRun };
+}
+
+/**
+ * An Agent run's side calls (title, memory workers, embeddings), and their
+ * total in USD as the agent runtime priced each call (models.dev catalog).
+ * Calls with no known pricing are counted, not guessed. Nothing without side calls.
+ */
+function sideCallRowFields(sideCallUsage: InstanceAiEvalAgentSideCallUsage[] | undefined) {
+	if (!sideCallUsage || sideCallUsage.length === 0) return {};
+	const priced = sideCallUsage.flatMap((call) => (call.cost !== undefined ? [call.cost] : []));
+	const total = priced.reduce((sum, cost) => sum + cost, 0);
+	return {
+		sideCallUsage,
+		// Micro-dollar precision: summed floats otherwise carry noise digits.
+		sideCallCostUsd: Math.round(total * 1_000_000) / 1_000_000,
+		unpricedSideCalls: sideCallUsage.length - priced.length,
+	};
 }
 
 export function writeEvalResults(
@@ -359,6 +465,7 @@ export function writeEvalResults(
 	gate: GateResult | undefined,
 	mcpBuildSpend?: McpBuildSpend[],
 	experimentUrl?: string,
+	subject: EvaluationSubject = 'workflow',
 ): { jsonPath: string; prCommentPath: string } {
 	const { totalRuns, testCases } = evaluation;
 	const metrics = computeAggregateMetrics(evaluation);
@@ -387,6 +494,9 @@ export function writeEvalResults(
 			// Cases where nothing could be scored (all units incomplete / skipped) —
 			// reported apart from the pass rate, never as a silent pass.
 			notVerified: verification.notVerified,
+			// Expectation trials whose condition did not occur. Kept out of the pass
+			// rate, and reported here so an expectation that never triggers stays visible.
+			notTested: countNotTested(testCases),
 			...(checksSummary ? { workflowChecks: checksSummary } : {}),
 			...(buildSpendSummary ? { mcpBuild: buildSpendSummary } : {}),
 		},
@@ -408,6 +518,10 @@ export function writeEvalResults(
 		testCases: testCases.map((tc) => ({
 			name: caseDisplayPrompt(tc.testCase, tc.runs[0]?.transcript).slice(0, 70),
 			testCaseFile: slugByTestCase?.get(tc.testCase),
+			// A direct Agent run had no assistant turn: lang-tracer keeps its history,
+			// Slack summaries and tickets apart from assistant builds.
+			// Absent on every other case, so existing output is unchanged.
+			...(isDirectAgentRun(tc.testCase) ? { buildPath: DIRECT_AGENT_BUILD_PATH } : {}),
 			// `notVerified` when no scenario or expectation was scored across runs —
 			// consumers must not treat a zero pass rate here as a pass.
 			status: tc.status,
@@ -416,6 +530,9 @@ export function writeEvalResults(
 			// it (its Dockerfile used to sed-inject this exact field; keep the
 			// expression verbatim so that patch detects upstream support and no-ops).
 			workflowJson: tc.runs[0]?.workflowJson,
+			// Keep the single-artifact field for one-run and legacy consumers.
+			// The positional array preserves missing artifacts between iterations.
+			...serializeAgentArtifacts(tc.runs),
 			totalRuns,
 			workflowChecksPerRun: tc.runs.map((run) =>
 				run.workflowChecks ? statusMap(run.workflowChecks) : null,
@@ -425,6 +542,7 @@ export function writeEvalResults(
 				expectation: ea.expectation,
 				passCount: ea.passCount,
 				evaluatedCount: ea.evaluatedCount,
+				notTestedCount: ea.notTestedCount,
 				passAtK: terminalRate(ea.passAtK),
 				passHatK: terminalRate(ea.passHatK),
 			})),
@@ -434,6 +552,10 @@ export function writeEvalResults(
 			// Transcript content is redacted at capture (transcript-from-events).
 			transcriptPerRun: tc.runs.map((run) => run.transcript ?? null),
 			buildErrorPerRun: tc.runs.map((run) => run.buildError ?? null),
+			// The budget that ended each iteration's conversation, when one did
+			// (harness/timeouts.ts). Its rows arrive `incomplete` with attribution
+			// `timeout`; this says which clock fired and on which user turn.
+			buildTimeoutPerRun: tc.runs.map((run) => run.buildTimeout ?? null),
 			// `claude` build spend per iteration (--build-via-mcp only) — the
 			// dedupe-safe source for per-case cost (LangSmith feedback repeats the
 			// value on every row of a case's build).
@@ -443,6 +565,10 @@ export function writeEvalResults(
 						buildTurnsPerRun: tc.runs.map((run) => run.buildTurns ?? null),
 					}
 				: {}),
+			// Tokens of the eval's own model calls (judges, simulated user, mocks) per
+			// iteration, by agent and model. Null when the iteration was not measured,
+			// e.g. one recovered from the row journal after a crash.
+			harnessUsagePerRun: tc.runs.map((run) => run.harnessUsage ?? null),
 			scenarios: tc.executionScenarios.map((sa) => ({
 				name: sa.scenario.name,
 				passCount: sa.passCount,
@@ -454,6 +580,23 @@ export function writeEvalResults(
 					workflowId: sr.workflowId ?? tc.runs[runIndex]?.workflowId ?? null,
 					...((sr.agentId ?? tc.runs[runIndex]?.agentId)
 						? { agentId: sr.agentId ?? tc.runs[runIndex]?.agentId }
+						: {}),
+					...(sr.modelResolution ? { modelResolution: sr.modelResolution } : {}),
+					...(sr.agentTurnCount !== undefined ? { agentTurnCount: sr.agentTurnCount } : {}),
+					...(sr.durationMs !== undefined ? { durationMs: sr.durationMs } : {}),
+					...(sr.agentTranscript ? { transcript: sr.agentTranscript } : {}),
+					// The scenario is graded by its expectations. A run with no verdicts
+					// still counts as a failed trial of the scenario (`isScoredScenarioRun`).
+					...(isExpectationGraded(sa.scenario) ? { expectationGraded: true } : {}),
+					// Agent memory runs: the config the run used, the memory it stored.
+					...(sr.agentEvalResult?.memoryConfig
+						? { memoryConfig: sr.agentEvalResult.memoryConfig }
+						: {}),
+					...(sr.agentEvalResult?.memory ? { memoryState: sr.agentEvalResult.memory } : {}),
+					...sideCallRowFields(sr.agentEvalResult?.sideCallUsage),
+					// The date the Agent saw, when the case pinned it.
+					...(sr.agentEvalResult?.pinnedClock
+						? { pinnedClock: sr.agentEvalResult.pinnedClock }
 						: {}),
 					passed: sr.success,
 					...(sr.incomplete ? { incomplete: true } : {}),
@@ -484,6 +627,7 @@ export function writeEvalResults(
 	writeFileSync(
 		prCommentPath,
 		formatComparisonMarkdown(evaluation, outcome, {
+			subject,
 			commitSha,
 			slugByTestCase,
 			rerun,

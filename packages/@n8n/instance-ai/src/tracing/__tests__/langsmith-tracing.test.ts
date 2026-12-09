@@ -1,5 +1,6 @@
 /* eslint-disable import-x/order */
 import { createRuntimeSkillRegistry, type BuiltTool } from '@n8n/agents';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { Context, ContextManager } from '@opentelemetry/api';
 import * as langsmithModule from 'langsmith';
 import { jsonParse } from 'n8n-workflow';
@@ -7,20 +8,36 @@ import type * as AsyncHooks from 'node:async_hooks';
 import type { Mock } from 'vitest';
 
 import { executeTool } from '../../__tests__/tool-test-utils';
+import { AGENT_BUILDER_TEST_TOOL_NAME } from '@n8n/api-types';
+import {
+	recordAgentBuilderToolResult,
+	recordAgentSelected,
+} from '../../tools/orchestration/agent-build-metrics';
+import type { AgentValidationSummary, OrchestrationContext } from '../../types';
 import { createToolRegistry } from '../../tool-registry';
 import { createAskUserTool } from '../../tools/shared/ask-user.tool';
 import {
+	getCurrentHelperTelemetry,
 	buildAgentTraceInputs,
+	canEmitTraceOnlyChildRun,
 	createInstanceAiTraceContext,
 	createInternalOperationTraceContext,
 	createTraceReplayOnlyContext,
 	continueInstanceAiTraceContext,
+	mergeTraceRunInputs,
 	redactLangSmithTelemetrySpan,
 	releaseTraceClient,
 	shutdownProductTelemetryProviders,
+	setTraceApprovalMode,
+	setTraceModelId,
+	setTracePromptVersion,
 	submitLangsmithUserFeedback,
 	withCurrentTraceSpan,
+	withSandboxLifecycleTrace,
 } from '../langsmith-tracing';
+import { traceSandboxOperation, sandboxCommandTraceResult } from '../sandbox-tracing';
+import { runInSandbox } from '../../workspace/sandbox-fs';
+import { writeWorkspaceFileMap } from '../../workspace/workspace-files';
 import { TraceWriter, type TraceToolCall, type TraceToolSuspend } from '../trace-replay';
 
 vi.mock('@n8n/agents', async () => {
@@ -46,6 +63,7 @@ vi.mock('@n8n/agents', async () => {
 
 	let spanCounter = 0;
 	let buildError: Error | undefined;
+	let lastTransformExportedSpan: ((span: unknown) => unknown) | undefined;
 	let startSpanError: Error | undefined;
 	const contextStorage = new AsyncLocalStorage<Context>();
 	const contextManager: ContextManager = {
@@ -139,6 +157,10 @@ vi.mock('@n8n/agents', async () => {
 	};
 
 	class MockLangSmithTelemetry {
+		constructor(config?: { transformExportedSpan?: (span: unknown) => unknown }) {
+			lastTransformExportedSpan = config?.transformExportedSpan;
+		}
+
 		private functionIdValue?: string;
 		private metadataValue?: Record<string, unknown>;
 		private recordInputsValue = true;
@@ -210,6 +232,7 @@ vi.mock('@n8n/agents', async () => {
 			},
 			getSpans: () => spans,
 			getProvider: () => provider,
+			getLastTransformExportedSpan: () => lastTransformExportedSpan,
 		},
 	};
 });
@@ -303,6 +326,7 @@ type AgentsMockModule = {
 			forceFlush: Mock<(...args: []) => Promise<void>>;
 			shutdown: Mock<(...args: []) => Promise<void>>;
 		};
+		getLastTransformExportedSpan: () => ((span: unknown) => unknown) | undefined;
 	};
 };
 
@@ -427,6 +451,165 @@ describe('createInstanceAiTraceContext', () => {
 		expect(tracing?.orchestratorRun.parentRunId).toBe(tracing?.messageRun.id);
 	});
 
+	it('keeps a long user message whole in the turn inputs', async () => {
+		const message = 'Plan the pilot budget. '.repeat(400);
+
+		const tracing = await createInstanceAiTraceContext({
+			threadId: 'thread-1',
+			messageId: 'message-1',
+			runId: 'run-1',
+			userId: 'user-1',
+			input: { message },
+		});
+
+		expect(tracing?.rootRun.inputs?.message).toBe(message);
+	});
+
+	it('caps a very large user message in the turn inputs and marks the cut', async () => {
+		const message = 'word '.repeat(30_000);
+
+		const tracing = await createInstanceAiTraceContext({
+			threadId: 'thread-1',
+			messageId: 'message-1',
+			runId: 'run-1',
+			userId: 'user-1',
+			input: { message },
+		});
+
+		const traced = tracing?.rootRun.inputs?.message;
+		expect(typeof traced).toBe('string');
+		expect(traced).toMatch(/^(word ){20000}\[truncated 50000 chars\]$/);
+	});
+
+	it('scrubs a secret that crosses the user message cap', async () => {
+		const secret = 'sk-proj-1234567890abcdefghijklmnopqrst';
+		const message = `${'word '.repeat(19_998)}${secret} ${'word '.repeat(200)}`;
+
+		const tracing = await createInstanceAiTraceContext({
+			threadId: 'thread-1',
+			messageId: 'message-1',
+			runId: 'run-1',
+			userId: 'user-1',
+			input: { message },
+		});
+
+		expect(tracing?.rootRun.inputs?.message).not.toContain('sk-proj');
+	});
+
+	it('cuts a long unbroken run inside the user message and keeps the words around it', async () => {
+		const message = `Here is my data: ${'x'.repeat(50_000)} thanks`;
+
+		const tracing = await createInstanceAiTraceContext({
+			threadId: 'thread-1',
+			messageId: 'message-1',
+			runId: 'run-1',
+			userId: 'user-1',
+			input: { message },
+		});
+
+		expect(tracing?.rootRun.inputs?.message).toBe(
+			`Here is my data: ${'x'.repeat(2_000)} [truncated 48000 chars] thanks`,
+		);
+	});
+
+	it('counts every dropped character when a long unbroken run fills the scan window', async () => {
+		const tail = ' word'.repeat(10_000);
+		const message = `${'x'.repeat(150_000)}${tail}.`;
+
+		const tracing = await createInstanceAiTraceContext({
+			threadId: 'thread-1',
+			messageId: 'message-1',
+			runId: 'run-1',
+			userId: 'user-1',
+			input: { message },
+		});
+
+		expect(tracing?.rootRun.inputs?.message).toBe(
+			`${'x'.repeat(2_000)} [truncated 148000 chars]${tail}.`,
+		);
+	});
+
+	it('marks the unscanned tail of a message that stays long after the runs are cut', async () => {
+		const keptRun = `${'x'.repeat(2_000)} [truncated 148000 chars]`;
+		const words = ` ${'word '.repeat(30_000)}`;
+
+		const tracing = await createInstanceAiTraceContext({
+			threadId: 'thread-1',
+			messageId: 'message-1',
+			runId: 'run-1',
+			userId: 'user-1',
+			input: { message: `${'x'.repeat(150_000)}${words}` },
+		});
+
+		const afterCut = `${keptRun}${words}`;
+		expect(tracing?.rootRun.inputs?.message).toBe(
+			`${afterCut.slice(0, 100_000)}[truncated ${afterCut.length - 100_000} chars]`,
+		);
+	});
+
+	it('keeps the 2,000-character cap on a message in a child run', async () => {
+		const tracing = await createInstanceAiTraceContext({
+			threadId: 'thread-1',
+			messageId: 'message-1',
+			runId: 'run-1',
+			userId: 'user-1',
+			input: { message: 'hi' },
+		});
+
+		const child = await tracing!.startChildRun(tracing!.rootRun, {
+			name: 'agent: orchestrator',
+			inputs: { message: 'd'.repeat(5_000) },
+		});
+
+		expect(child.inputs?.message).toBe(`${'d'.repeat(2_000)}...`);
+	});
+
+	it('keeps a long assistant response whole in the turn outputs', async () => {
+		const response = 'Here are the revised settings. '.repeat(300);
+		const tracing = await createInstanceAiTraceContext({
+			threadId: 'thread-1',
+			messageId: 'message-1',
+			runId: 'run-1',
+			userId: 'user-1',
+			input: { message: 'hi' },
+		});
+
+		await tracing!.finishRun(tracing!.rootRun, {
+			outputs: { status: 'completed', response, note: 'c'.repeat(5_000) },
+		});
+
+		expect(tracing?.rootRun.outputs?.response).toBe(response);
+		expect(tracing?.rootRun.outputs?.note).toBe(`${'c'.repeat(2_000)}...`);
+	});
+
+	it('keeps the capped user message stable when more inputs merge into the turn', async () => {
+		const tracing = await createInstanceAiTraceContext({
+			threadId: 'thread-1',
+			messageId: 'message-1',
+			runId: 'run-1',
+			userId: 'user-1',
+			input: { message: 'word '.repeat(30_000) },
+		});
+		const capped = tracing?.rootRun.inputs?.message;
+
+		mergeTraceRunInputs(tracing?.rootRun, { attachmentCount: 1 });
+
+		expect(tracing?.rootRun.inputs?.message).toBe(capped);
+		expect(tracing?.rootRun.inputs?.attachmentCount).toBe(1);
+	});
+
+	it('still caps long values other than the user message in the turn inputs', async () => {
+		const tracing = await createInstanceAiTraceContext({
+			threadId: 'thread-1',
+			messageId: 'message-1',
+			runId: 'run-1',
+			userId: 'user-1',
+			input: { message: 'hi', note: 'b'.repeat(5_000) },
+		});
+
+		expect(tracing?.rootRun.inputs?.note).toBe(`${'b'.repeat(2_000)}...`);
+	});
+
 	it('creates native telemetry with thread and run metadata', async () => {
 		const tracing = await createInstanceAiTraceContext({
 			threadId: 'thread-1',
@@ -436,11 +619,19 @@ describe('createInstanceAiTraceContext', () => {
 			runId: 'run-1',
 			userId: 'user-1',
 			input: { message: 'What workflows do I have?' },
-			metadata: { n8n_version: '2.19.0' },
+			metadata: {
+				n8n_version: '2.19.0',
+				self_healing: true,
+				self_healing_workflow_id: 'workflow-1',
+				self_healing_execution_id: 'execution-1',
+				self_healing_project_id: 'project-1',
+			},
 			browserExtension: { connectionState: 'connected', version: '0.0.7' },
 		});
 
 		expect(tracing?.getTelemetry).toBeDefined();
+		setTracePromptVersion(tracing, undefined);
+		expect(tracing?.rootRun.metadata).not.toHaveProperty('prompt_version');
 
 		const telemetryOrBuilder = tracing!.getTelemetry!({
 			agentRole: 'orchestrator',
@@ -455,6 +646,7 @@ describe('createInstanceAiTraceContext', () => {
 		expect(telemetry.recordInputs).toBe(true);
 		expect(telemetry.recordOutputs).toBe(true);
 		expect(telemetry.runtimeRootSpanEnabled).toBe(false);
+		expect(telemetry.metadata).not.toHaveProperty('prompt_version');
 		expect(telemetry.metadata).toEqual(
 			expect.objectContaining({
 				thread_id: 'thread-1',
@@ -477,6 +669,13 @@ describe('createInstanceAiTraceContext', () => {
 		);
 		expect(typeof telemetry.metadata?.agents_version).toBe('string');
 		expect(typeof telemetry.metadata?.workflow_sdk_version).toBe('string');
+		const rootSpan = agentsMock.getSpans().find((span) => span.id === tracing?.rootRun.otelSpanId);
+		expect(rootSpan?.attributes).toMatchObject({
+			'langsmith.metadata.self_healing': true,
+			'langsmith.metadata.self_healing_workflow_id': 'workflow-1',
+			'langsmith.metadata.self_healing_execution_id': 'execution-1',
+			'langsmith.metadata.self_healing_project_id': 'project-1',
+		});
 
 		await telemetry.provider?.shutdown();
 	});
@@ -564,6 +763,7 @@ describe('createInstanceAiTraceContext', () => {
 			input: { message: 'What workflows do I have?' },
 		});
 		const actorRun = await startForegroundActor(tracing!);
+		setTracePromptVersion(tracing, 'default@1');
 
 		const telemetryOrBuilder = tracing!.getTelemetry!({
 			agentRole: 'orchestrator',
@@ -576,11 +776,97 @@ describe('createInstanceAiTraceContext', () => {
 			expect.objectContaining({
 				langsmith_root_run_id: tracing?.rootRun.id,
 				langsmith_actor_run_id: actorRun.id,
+				prompt_version: 'default@1',
 			}),
 		);
+		expect(tracing?.rootRun.metadata).toHaveProperty('prompt_version', 'default@1');
+		expect(actorRun.metadata).toHaveProperty('prompt_version', 'default@1');
+		for (const run of [tracing!.rootRun, actorRun]) {
+			const span = agentsMock.getSpans().find((entry) => entry.id === run.otelSpanId);
+			expect(span?.attributes).toHaveProperty('langsmith.metadata.prompt_version', 'default@1');
+		}
 
 		await telemetry.provider?.shutdown();
 	});
+
+	it('writes span tags as one comma-separated string', async () => {
+		const tracing = await createInstanceAiTraceContext({
+			threadId: 'thread-1',
+			conversationId: 'conversation-1',
+			messageId: 'message-1',
+			messageGroupId: 'group-1',
+			runId: 'run-1',
+			userId: 'user-1',
+			input: { message: 'Hello' },
+		});
+
+		const span = agentsMock.getSpans().find((entry) => entry.id === tracing!.rootRun.otelSpanId);
+		expect(span?.attributes['langsmith.span.tags']).toBe('instance-ai, message-turn');
+	});
+
+	it('stamps model_id on root and actor runs and native telemetry metadata', async () => {
+		const tracing = await createInstanceAiTraceContext({
+			threadId: 'thread-1',
+			conversationId: 'conversation-1',
+			messageId: 'message-1',
+			messageGroupId: 'group-1',
+			runId: 'run-1',
+			userId: 'user-1',
+			input: { message: 'What workflows do I have?' },
+		});
+		const actorRun = await startForegroundActor(tracing!);
+		setTraceModelId(tracing, {
+			modelId: 'kimi-k3',
+			config: { provider: 'moonshotai.chat' },
+		});
+
+		const telemetryOrBuilder = tracing!.getTelemetry!({
+			agentRole: 'orchestrator',
+			functionId: 'instance-ai.orchestrator',
+		});
+		const telemetry =
+			'build' in telemetryOrBuilder ? await telemetryOrBuilder.build() : telemetryOrBuilder;
+
+		expect(telemetry.metadata).toEqual(
+			expect.objectContaining({
+				model_id: 'moonshotai/kimi-k3',
+			}),
+		);
+		expect(tracing?.rootRun.metadata).toHaveProperty('model_id', 'moonshotai/kimi-k3');
+		expect(actorRun.metadata).toHaveProperty('model_id', 'moonshotai/kimi-k3');
+		for (const run of [tracing!.rootRun, actorRun]) {
+			const span = agentsMock.getSpans().find((entry) => entry.id === run.otelSpanId);
+			expect(span?.attributes).toHaveProperty('langsmith.metadata.model_id', 'moonshotai/kimi-k3');
+		}
+
+		await telemetry.provider?.shutdown();
+	});
+
+	it.each([
+		{ approvalMode: 'auto', recorded: 'auto' },
+		// The run has no mode when the approval modes are not available.
+		{ approvalMode: undefined, recorded: 'unavailable' },
+	] as const)(
+		'stamps approval_mode "$recorded" on root and actor runs',
+		async ({ approvalMode, recorded }) => {
+			const tracing = await createInstanceAiTraceContext({
+				threadId: 'thread-1',
+				messageId: 'message-1',
+				runId: 'run-1',
+				userId: 'user-1',
+				input: { message: 'Publish my workflow' },
+			});
+			const actorRun = await startForegroundActor(tracing!);
+
+			setTraceApprovalMode(tracing, approvalMode);
+
+			for (const run of [tracing!.rootRun, actorRun]) {
+				expect(run.metadata).toHaveProperty('approval_mode', recorded);
+				const span = agentsMock.getSpans().find((entry) => entry.id === run.otelSpanId);
+				expect(span?.attributes).toHaveProperty('langsmith.metadata.approval_mode', recorded);
+			}
+		},
+	);
 
 	it('redacts secret-bearing native telemetry span attributes', () => {
 		const span = {
@@ -617,13 +903,13 @@ describe('createInstanceAiTraceContext', () => {
 				'ai.prompt.messages': JSON.stringify([
 					{
 						role: 'user',
-						content: [{ type: 'text', text: 'use [REDACTED]' }],
-						credentials: '[redacted]',
+						content: [{ type: 'text', text: 'use [REDACTED:secret]' }],
+						credentials: '[REDACTED:secret]',
 					},
 				]),
 				// The Bearer value is redacted; the header label survives (the generic
 				// assignment pattern skips already-redacted values for idempotency).
-				'ai.response.text': 'Authorization: [REDACTED]',
+				'ai.response.text': 'Authorization: [REDACTED:secret]',
 				'ai.telemetry.metadata.thread_id': 'thread-1',
 				'ai.usage.inputTokens': 123,
 				'ai.usage.outputTokens': 45,
@@ -644,8 +930,8 @@ describe('createInstanceAiTraceContext', () => {
 					total_tokens: 168,
 					input_token_details: { cache_read: 67 },
 				}),
-				'headers.authorization': '[redacted]',
-				'metadata.access_token': '[redacted]',
+				'headers.authorization': '[REDACTED:secret]',
+				'metadata.access_token': '[REDACTED:secret]',
 				'langsmith.span.parent_id': 'parent-run-1',
 				'langsmith.span.kind': 'llm',
 				'langsmith.is_root': true,
@@ -691,7 +977,7 @@ describe('createInstanceAiTraceContext', () => {
 		expect(serialized).not.toContain('ghp_1234567890abcdefghijklmnop');
 		expect(serialized).not.toContain('secret123');
 		expect(serialized).not.toContain('abcdefghijklmnopqrstuvwxyz');
-		expect(serialized).toContain('[REDACTED]');
+		expect(serialized).toContain('[REDACTED:secret]');
 	});
 
 	it('redacts PII (email, credit-card, SSN) from telemetry strings', () => {
@@ -711,7 +997,96 @@ describe('createInstanceAiTraceContext', () => {
 		expect(serialized).not.toContain('jane.doe@example.com');
 		expect(serialized).not.toContain('4111 1111 1111 1111');
 		expect(serialized).not.toContain('123-45-6789');
-		expect(serialized).toContain('[REDACTED]');
+		expect(serialized).toContain('[REDACTED:email]');
+		expect(serialized).toContain('[REDACTED:credit-card]');
+		expect(serialized).toContain('[REDACTED:ssn-us]');
+	});
+
+	it('redacts dates (birthdates included) from telemetry strings and structured values', () => {
+		const span = {
+			attributes: {
+				'ai.operationId': 'ai.streamText.doStream',
+				'ai.response.text': 'Saved Jane, born April 12, 1990, to the sheet.',
+				'ai.prompt.messages': JSON.stringify([
+					{ role: 'user', content: 'Mein Geburtsdatum ist 12.04.1990' },
+				]),
+				'ai.toolCall.result': JSON.stringify({ row: { name: 'Jane', dob: '1990-04-12' } }),
+				'gen_ai.completion': JSON.stringify({ outputs: { note: 'Born 1990-04-12' } }),
+			},
+		};
+
+		const redacted = redactLangSmithTelemetrySpan(span);
+		const serialized = JSON.stringify(redacted);
+
+		expect(serialized).not.toMatch(/1990|April 12/);
+		expect(serialized).toContain('born [REDACTED:date], to the sheet');
+		expect(serialized).toContain('Mein Geburtsdatum ist [REDACTED:date]');
+	});
+
+	it('keeps dates in span fields that are not conversation content', () => {
+		const span = {
+			attributes: {
+				'ai.operationId': 'ai.streamText.doStream',
+				'ai.response.timestamp': '2026-12-04T10:15:12.000Z',
+				'langsmith.metadata.started_at': '2026-12-04',
+				'ai.response.text': 'Done on 2026-12-04, contact jane@example.com',
+			},
+			events: [{ name: 'row', attributes: { time: '12/04/2026' } }],
+			status: { code: 2, message: 'Invalid date 2026-12-04T00:00:00Z for jane@example.com' },
+		};
+
+		const redacted = redactLangSmithTelemetrySpan(span) as {
+			attributes: Record<string, string>;
+			events: Array<{ attributes: Record<string, string> }>;
+			status: { message: string };
+		};
+
+		expect(redacted.attributes['ai.response.timestamp']).toBe('2026-12-04T10:15:12.000Z');
+		expect(redacted.attributes['langsmith.metadata.started_at']).toBe('2026-12-04');
+		expect(redacted.events[0].attributes.time).toBe('12/04/2026');
+		expect(redacted.status.message).toBe('Invalid date 2026-12-04T00:00:00Z for [REDACTED:email]');
+		expect(redacted.attributes['ai.response.text']).toBe(
+			'Done on [REDACTED:date], contact [REDACTED:email]',
+		);
+	});
+
+	it('redacts birth-date values whatever they look like, and walks other objects', () => {
+		const span = {
+			attributes: {
+				'ai.operationId': 'ai.streamText.doStream',
+				dateOfBirth: '12. huhtikuuta 1990',
+				'ai.toolCall.result': JSON.stringify({
+					row: {
+						name: 'Jane',
+						syntymäaika: '12. huhtikuuta 1990',
+						dateOfBirth: 19900412,
+						birth: { year: 1990, month: 4, day: 12 },
+						adobe_id: 'kept',
+					},
+					connections: {
+						'Check Birthdays': { main: [[{ node: 'Send Card', type: 'main', index: 0 }]] },
+					},
+				}),
+			},
+		};
+
+		const redacted = redactLangSmithTelemetrySpan(span) as {
+			attributes: Record<string, string>;
+		};
+
+		expect(redacted.attributes.dateOfBirth).toBe('[REDACTED:date]');
+		expect(JSON.parse(redacted.attributes['ai.toolCall.result'])).toEqual({
+			row: {
+				name: 'Jane',
+				syntymäaika: '[REDACTED:date]',
+				dateOfBirth: '[REDACTED:date]',
+				birth: '[REDACTED:date]',
+				adobe_id: 'kept',
+			},
+			connections: {
+				'Check Birthdays': { main: [[{ node: 'Send Card', type: 'main', index: 0 }]] },
+			},
+		});
 	});
 
 	it('uses cache-only Anthropic input tokens for LangSmith prompt totals', () => {
@@ -1040,7 +1415,7 @@ describe('createInstanceAiTraceContext', () => {
 			name: 'credentials',
 			content: JSON.stringify({
 				ok: true,
-				items: [{ name: 'Slack account', apiKey: '[redacted]' }],
+				items: [{ name: 'Slack account', apiKey: '[REDACTED:secret]' }],
 			}),
 		});
 
@@ -1108,6 +1483,23 @@ describe('createInstanceAiTraceContext', () => {
 		expect(provider.shutdown).toHaveBeenCalledTimes(1);
 	});
 
+	it('reports whether a trace-only child run can still export', async () => {
+		const tracing = await createInstanceAiTraceContext({
+			threadId: 'thread-can-emit',
+			messageId: 'message-can-emit',
+			runId: 'run-can-emit',
+			userId: 'user-can-emit',
+			input: { message: 'hello' },
+		});
+
+		expect(canEmitTraceOnlyChildRun(undefined)).toBe(false);
+		expect(canEmitTraceOnlyChildRun(tracing)).toBe(true);
+
+		await tracing!.finishRun(tracing!.rootRun, { outputs: { status: 'done' } });
+
+		expect(canEmitTraceOnlyChildRun(tracing)).toBe(false);
+	});
+
 	it('shuts down product telemetry once when releasing a trace client, with no outstanding memory-task leases', async () => {
 		const tracing = await createInstanceAiTraceContext({
 			threadId: 'thread-release',
@@ -1127,6 +1519,66 @@ describe('createInstanceAiTraceContext', () => {
 		// spans to flush — only the provider shuts down.
 		expect(provider.forceFlush).not.toHaveBeenCalled();
 		expect(provider.shutdown).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps the trace open for a background operation that outlives the root run', async () => {
+		const tracing = await createInstanceAiTraceContext({
+			threadId: 'thread-background-op',
+			messageId: 'message-background-op',
+			runId: 'run-background-op',
+			userId: 'user-background-op',
+			input: { message: 'hi' },
+		});
+		expect(tracing).toBeDefined();
+		await startForegroundActor(tracing!);
+		const provider = agentsMock.getProvider();
+
+		const started = createDeferredPromise<undefined>();
+		const operation = tracing!.withActiveSpan(tracing!.actorRun, async () => {
+			await withCurrentTraceSpan({ name: 'background: start' }, async () => await started.promise);
+			await withCurrentTraceSpan({ name: 'background: finish' }, async () => {});
+		});
+		tracing!.keepOpenUntilSettled?.(operation);
+
+		await tracing!.finishRun(tracing!.rootRun, { outputs: { status: 'done' } });
+		expect(provider.shutdown).not.toHaveBeenCalled();
+		expect(tracing?.isLive?.()).toBe(true);
+
+		started.resolve(undefined);
+		await operation;
+		await vi.waitFor(() => expect(provider.shutdown).toHaveBeenCalledTimes(1));
+
+		const spans = agentsMock.getSpans();
+		const startSpan = spans.find((span) => span.name === 'background: start');
+		expect(startSpan?.ended).toBe(true);
+		expect(startSpan?.status?.message).toBeUndefined();
+		expect(spans.find((span) => span.name === 'background: finish')?.ended).toBe(true);
+		expect(tracing?.isLive?.()).toBe(false);
+	});
+
+	it('releases the trace after a time limit when a background operation does not settle', async () => {
+		const tracing = await createInstanceAiTraceContext({
+			threadId: 'thread-stuck-op',
+			messageId: 'message-stuck-op',
+			runId: 'run-stuck-op',
+			userId: 'user-stuck-op',
+			input: { message: 'hi' },
+		});
+		expect(tracing).toBeDefined();
+		const provider = agentsMock.getProvider();
+
+		vi.useFakeTimers();
+		try {
+			tracing!.keepOpenUntilSettled?.(new Promise<void>(() => {}));
+			await tracing!.finishRun(tracing!.rootRun, { outputs: { status: 'done' } });
+			expect(provider.shutdown).not.toHaveBeenCalled();
+
+			await vi.advanceTimersByTimeAsync(2 * 60 * 1000);
+			expect(provider.shutdown).toHaveBeenCalledTimes(1);
+			expect(tracing?.isLive?.()).toBe(false);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('keeps the provider alive for a queued memory task until it releases, then exports its span and shuts down', async () => {
@@ -1336,6 +1788,7 @@ describe('createInstanceAiTraceContext', () => {
 		});
 
 		expect(tracing).toBeDefined();
+		setTracePromptVersion(tracing, 'concise@1');
 
 		const continuedTracing = await continueInstanceAiTraceContext(tracing!, {
 			threadId: 'thread-1',
@@ -1358,6 +1811,7 @@ describe('createInstanceAiTraceContext', () => {
 		expect(continuedTracing.rootRun.metadata).toEqual(
 			expect.objectContaining({
 				'instance_ai.canonical_name': 'instance-ai.orchestrator_resume',
+				prompt_version: 'concise@1',
 			}),
 		);
 		expect(continuedTracing.rootRun.metadata).toEqual(
@@ -1377,6 +1831,7 @@ describe('createInstanceAiTraceContext', () => {
 		expect(continuedTracing.orchestratorRun.metadata).toEqual(
 			expect.objectContaining({
 				'instance_ai.canonical_name': 'instance-ai.agent.orchestrator',
+				prompt_version: 'concise@1',
 			}),
 		);
 	});
@@ -1478,16 +1933,16 @@ describe('createInstanceAiTraceContext', () => {
 		expect(JSON.stringify(inputs)).not.toContain('custom.endpoint');
 	});
 
-	it('attaches runtime skill metadata to trace inputs without skill bodies', () => {
+	it('attaches skill metadata to trace inputs without skill bodies', () => {
 		const inputs = buildAgentTraceInputs({
 			tools: createToolRegistry(),
-			runtimeSkills: createRuntimeSkillRegistry([
+			skills: createRuntimeSkillRegistry([
 				{
 					id: 'data-table-manager',
 					name: 'data-table-manager',
 					description: 'Manage n8n Data Tables directly.',
 					category: 'data',
-					recommendedTools: ['data-tables'],
+					recommendedToolGroups: ['data_tables'],
 					instructions: 'Full skill instructions must stay out of trace inputs.',
 				},
 			]),
@@ -1499,6 +1954,22 @@ describe('createInstanceAiTraceContext', () => {
 		expect(inputs.runtime_skill_categories).toEqual(['data']);
 		expect(JSON.stringify(inputs)).toContain('data-table-manager');
 		expect(JSON.stringify(inputs)).not.toContain('Full skill instructions');
+	});
+
+	it('records the selected profile and system prompt hash in trace inputs', () => {
+		const inputs = buildAgentTraceInputs({
+			systemPrompt: 'Test instructions.',
+			promptConfiguration: {
+				version: 'default@1',
+				systemPromptVersion: 'instance-agent@1',
+				skillVariants: [],
+				skillsHash: 'selected-skills',
+				fallbackFrom: 'retired@1',
+			},
+		});
+		expect(inputs).toHaveProperty('prompt_configuration.version', 'default@1');
+		expect(inputs).toHaveProperty('prompt_configuration.fallbackFrom', 'retired@1');
+		expect(inputs.system_prompt_hash).toMatch(/^[a-f0-9]{64}$/);
 	});
 
 	it('redacts model secrets from trace metadata', async () => {
@@ -1606,13 +2077,13 @@ describe('createInstanceAiTraceContext', () => {
 		await startForegroundActor(tracing!);
 
 		const wrappedTools = tracing!.wrapTools(
-			createToolRegistry([['ask-user', createAskUserTool()]]),
+			createToolRegistry([['ask_user', createAskUserTool()]]),
 			{ agentRole: 'orchestrator', tags: ['orchestrator'] },
 		);
-		const wrappedAskUser = wrappedTools.get('ask-user');
+		const wrappedAskUser = wrappedTools.get('ask_user');
 		expect(wrappedAskUser).toBeDefined();
 		if (!isExecutableTool(wrappedAskUser)) {
-			throw new Error('Wrapped ask-user tool is not executable');
+			throw new Error('Wrapped ask_user tool is not executable');
 		}
 
 		await tracing!.withActiveSpan(tracing!.orchestratorRun, async () => {
@@ -1703,6 +2174,58 @@ describe('createInstanceAiTraceContext', () => {
 		});
 	});
 
+	it.each([
+		['the live trace', 'live'],
+		['the replay recording', 'record'],
+	] as const)('passes the suspend options to the native suspend in %s', async (_label, mode) => {
+		const tracing =
+			mode === 'live'
+				? await createInstanceAiTraceContext({
+						threadId: 'thread-1',
+						messageGroupId: 'group-1',
+						messageId: 'message-1',
+						runId: 'run-1',
+						userId: 'user-1',
+						input: { message: 'Publish the agent' },
+					})
+				: createTraceReplayOnlyContext();
+		if (!tracing) throw new Error('Expected a trace context');
+		if (mode === 'live') await startForegroundActor(tracing);
+		else {
+			tracing.replayMode = 'record';
+			tracing.traceWriter = new TraceWriter('record-suspend-options');
+		}
+
+		const options = {
+			continuation: { revision: 3 },
+			resumeSchema: { type: 'object' as const },
+		};
+		const tool: BuiltTool = {
+			name: 'publish-tool',
+			description: 'Asks before it publishes.',
+			suspendSchema: {},
+			handler: async (_input, context) => {
+				if (!('suspend' in context) || typeof context.suspend !== 'function') {
+					throw new Error('Expected interruptible tool context');
+				}
+				return await context.suspend({ message: 'Publish?' }, options);
+			},
+		};
+		const wrapped = tracing.wrapTools(createToolRegistry([['publish-tool', tool]]), {
+			agentRole: 'orchestrator',
+		});
+		const wrappedTool = wrapped.get('publish-tool');
+		if (!isExecutableTool(wrappedTool)) throw new Error('Wrapped tool is not executable');
+
+		const nativeSuspend = vi.fn(async () => await Promise.resolve(undefined as never));
+		const run = async () =>
+			await executeTool(wrappedTool, {}, { resumeData: undefined, suspend: nativeSuspend });
+		if (mode === 'live') await tracing.withActiveSpan(tracing.orchestratorRun, run);
+		else await run();
+
+		expect(nativeSuspend).toHaveBeenCalledWith({ message: 'Publish?' }, options);
+	});
+
 	it('records suspend calls before the native suspend interrupts execution', async () => {
 		const writer = new TraceWriter('record-interrupted-suspend');
 		const tracing = createTraceReplayOnlyContext();
@@ -1711,8 +2234,8 @@ describe('createInstanceAiTraceContext', () => {
 
 		const suspendPayload = {
 			requestId: 'request-1',
-			inputType: 'plan-review',
-			message: 'Review the plan',
+			inputType: 'questions',
+			message: 'Answer the questions',
 		};
 		const interruptibleTool: BuiltTool = {
 			name: 'plan-tool',
@@ -1891,13 +2414,13 @@ describe('createInstanceAiTraceContext', () => {
 		await startForegroundActor(tracing!);
 
 		const wrappedTools = tracing!.wrapTools(
-			createToolRegistry([['ask-user', createAskUserTool()]]),
+			createToolRegistry([['ask_user', createAskUserTool()]]),
 			{ agentRole: 'orchestrator', tags: ['orchestrator'] },
 		);
-		const wrappedAskUser = wrappedTools.get('ask-user');
+		const wrappedAskUser = wrappedTools.get('ask_user');
 		expect(wrappedAskUser).toBeDefined();
 		if (!isExecutableTool(wrappedAskUser)) {
-			throw new Error('Wrapped ask-user tool is not executable');
+			throw new Error('Wrapped ask_user tool is not executable');
 		}
 
 		const result = await tracing!.withActiveSpan(tracing!.orchestratorRun, async () => {
@@ -2023,6 +2546,35 @@ describe('createInstanceAiTraceContext', () => {
 		).resolves.toBeUndefined();
 	});
 
+	it('shares product telemetry with helpers only inside an active trace', async () => {
+		expect(getCurrentHelperTelemetry('verification-helper')).toBeUndefined();
+		const tracing = await createInstanceAiTraceContext({
+			threadId: 'helper-thread',
+			messageId: 'message',
+			runId: 'run',
+			userId: 'user',
+			input: {},
+		});
+		expect(tracing).toBeDefined();
+		await startForegroundActor(tracing!);
+		await tracing!.withActiveSpan(tracing!.orchestratorRun, async () => {
+			const helper = getCurrentHelperTelemetry('verification-helper');
+			expect(helper).toMatchObject({
+				enabled: true,
+				rootAnchored: false,
+				recordInputs: false,
+				recordOutputs: false,
+				metadata: {
+					thread_id: 'helper-thread',
+					evalRole: 'helper',
+					agent_role: 'verification-helper',
+				},
+			});
+			expect(helper?.provider).toBe(agentsMock.getProvider());
+		});
+		expect(getCurrentHelperTelemetry('verification-helper')).toBeUndefined();
+	});
+
 	it('runs ad-hoc span callbacks when product span creation fails', async () => {
 		const tracing = await createInstanceAiTraceContext({
 			threadId: 'thread-span-start-failure',
@@ -2114,6 +2666,38 @@ describe('createInstanceAiTraceContext', () => {
 		expect(tracing).toBeDefined();
 		expect(tracing?.messageRun).toBeDefined();
 		expect(tracing?.orchestratorRun).toBeDefined();
+	});
+
+	it.each([
+		[undefined, 'instance-ai'],
+		[['model-training-opt-out'], 'instance-ai, model-training-opt-out'],
+	])('adds proxy trace tags %j to every exported span', async (traceTags, expectedTags) => {
+		await createInstanceAiTraceContext({
+			threadId: 'thread-tags',
+			messageId: 'message-tags',
+			runId: 'run-tags',
+			userId: 'user-tags',
+			input: { message: 'tag test' },
+			proxyConfig: {
+				apiUrl: 'https://proxy.example.com/langsmith',
+				getAuthHeaders: async () => ({ Authorization: 'Bearer proxy-token' }),
+				traceTags,
+			},
+		});
+		const transform = agentsMock.getLastTransformExportedSpan();
+
+		const productSpan = transform?.({
+			name: 'turn',
+			attributes: { 'langsmith.span.tags': 'instance-ai' },
+		}) as { attributes: Record<string, unknown> };
+		expect(productSpan.attributes['langsmith.span.tags']).toBe(expectedTags);
+
+		const llmSpan = transform?.({ name: 'llm', attributes: {} }) as {
+			attributes: Record<string, unknown>;
+		};
+		expect(llmSpan.attributes['langsmith.span.tags']).toBe(
+			traceTags ? 'model-training-opt-out' : undefined,
+		);
 	});
 
 	it('respects diagnostics opt-out before proxy auto-enable', async () => {
@@ -2280,6 +2864,448 @@ describe('createInstanceAiTraceContext', () => {
 
 		expect(tracing).toBeUndefined();
 	});
+	describe('sandbox tracing', () => {
+		const createSandboxTrace = async (threadId = 'sandbox-thread') => {
+			const tracing = await createInstanceAiTraceContext({
+				threadId,
+				runId: 'run',
+				messageId: 'message',
+				userId: 'user',
+				input: 'test',
+			});
+			if (!tracing) throw new Error('Expected a trace');
+			return tracing;
+		};
+
+		it('records command metadata under the current turn without command contents', async () => {
+			const first = await createSandboxTrace();
+			await first.finishRun(first.rootRun);
+			const second = await createSandboxTrace();
+			const command = 'node -e "writeFile(payload)"';
+			const executeCommand = vi.fn(
+				async () =>
+					await Promise.resolve({
+						exitCode: 0,
+						stdout: 'private file contents',
+						stderr: '',
+					}),
+			);
+			await second.withActiveSpan(
+				second.rootRun,
+				async () => await runInSandbox({ sandbox: { executeCommand } }, command),
+			);
+			const span = agentsMock.getSpans().find((entry) => entry.name === 'sandbox: execute-command');
+			expect(span).toMatchObject({ parentSpanId: second.rootRun.otelSpanId, ended: true });
+			expect(span?.attributes['langsmith.metadata.thread_id']).toBe('sandbox-thread');
+			expect(jsonParse<Record<string, unknown>>(String(span?.attributes['gen_ai.prompt']))).toEqual(
+				{
+					commandBytes: Buffer.byteLength(command),
+				},
+			);
+			expect(JSON.stringify(span)).not.toContain('private file contents');
+			expect(JSON.stringify(span)).not.toContain(command);
+		});
+
+		it('records a nonzero command exit as a completed result', async () => {
+			const tracing = await createSandboxTrace();
+			const commandResult = { exitCode: 1, stdout: '', stderr: 'No matching entry' };
+			const executeCommand = vi.fn(async () => await Promise.resolve(commandResult));
+			const result = await tracing.withActiveSpan(
+				tracing.rootRun,
+				async () => await runInSandbox({ sandbox: { executeCommand } }, 'grep pattern file'),
+			);
+			expect(result).toEqual(commandResult);
+			const span = agentsMock.getSpans().find((entry) => entry.name === 'sandbox: execute-command');
+			expect(span).toMatchObject({ ended: true, status: { code: 1 } });
+			expect(span?.attributes['langsmith.metadata.final_status']).toBe('completed');
+			expect(
+				jsonParse<Record<string, unknown>>(String(span?.attributes['gen_ai.completion'])),
+			).toMatchObject({ exitCode: 1, stderr: 'No matching entry' });
+		});
+
+		it('records a thrown command execution error and preserves it for the caller', async () => {
+			const tracing = await createSandboxTrace();
+			const error = new Error('Command execution unavailable');
+			const executeCommand = vi.fn(async () => await Promise.reject(error));
+			await expect(
+				tracing.withActiveSpan(
+					tracing.rootRun,
+					async () => await runInSandbox({ sandbox: { executeCommand } }, 'command'),
+				),
+			).rejects.toBe(error);
+			const span = agentsMock.getSpans().find((entry) => entry.name === 'sandbox: execute-command');
+			expect(span).toMatchObject({ ended: true, status: { code: 2 } });
+			expect(span?.attributes['langsmith.metadata.final_status']).toBe('error');
+		});
+
+		it.each([
+			{ status: { exitCode: 1 }, expectedError: undefined },
+			{ status: { exitCode: 0, timedOut: true }, expectedError: 'Command timed out' },
+			{ status: { exitCode: 0, killed: true }, expectedError: 'Command was killed' },
+		])('keeps bounded diagnostics for command result %j', async ({ status, expectedError }) => {
+			const key = `-----BEGIN PRIVATE KEY-----\n${'A'.repeat(2300)}\n-----END PRIVATE KEY-----`;
+			const result = await sandboxCommandTraceResult({
+				...status,
+				stdout: 'npm error EAI_AGAIN registry.npmjs.org',
+				stderr: key,
+			});
+			expect(result.error).toBe(expectedError);
+			expect(result.outputs).toEqual(
+				expect.objectContaining({
+					stdout: 'npm error EAI_AGAIN registry.npmjs.org',
+				}),
+			);
+			expect(JSON.stringify(result.outputs)).not.toContain('A'.repeat(20));
+			expect(JSON.stringify(result.outputs)).not.toContain('BEGIN PRIVATE KEY');
+			const long = await sandboxCommandTraceResult({
+				...status,
+				stdout: 'x '.repeat(3000),
+				stderr: 'y '.repeat(3000),
+			});
+			const diagnostics = long.outputs as { stdout: string; stderr: string };
+			expect(diagnostics.stdout.length).toBeLessThanOrEqual(2000);
+			expect(diagnostics.stderr.length).toBeLessThanOrEqual(2000);
+		});
+
+		it.each(['privateKey', 'private_key', 'private-key'])(
+			'filters %s fields in exported spans',
+			(key) => {
+				const value = 'opaque-test-material';
+				const span = {
+					attributes: { [key]: value },
+					events: [
+						{
+							name: 'operation',
+							attributes: { [key]: value, details: { [key]: value, format: 'example' } },
+						},
+					],
+				};
+				const filtered = redactLangSmithTelemetrySpan(span);
+				expect(filtered).toMatchObject({
+					attributes: { [key]: '[REDACTED:secret]' },
+					events: [
+						{
+							name: 'operation',
+							attributes: {
+								[key]: '[REDACTED:secret]',
+								details: { [key]: '[REDACTED:secret]', format: 'example' },
+							},
+						},
+					],
+				});
+				expect(JSON.stringify(filtered)).not.toContain(value);
+			},
+		);
+
+		it('filters status and exception fields before export', () => {
+			const message = 'Could not open person@example.com.workflow.ts';
+			const span = {
+				attributes: {},
+				status: { code: 2, message },
+				events: [
+					{
+						name: 'exception',
+						time: [1, 2],
+						attributes: {
+							'exception.message': message,
+							'exception.stacktrace': `Error: ${message}\n at run()`,
+						},
+					},
+				],
+			};
+			const filtered = redactLangSmithTelemetrySpan(span);
+			expect(JSON.stringify(filtered)).not.toContain('person@example.com');
+			expect(filtered).toMatchObject({
+				status: { code: 2 },
+				events: [{ name: 'exception', time: [1, 2] }],
+			});
+		});
+
+		it('ends pending operations when their turn closes and preserves the eventual result', async () => {
+			const tracing = await createSandboxTrace();
+			const started = createDeferredPromise();
+			const release = createDeferredPromise<number>();
+			const operation = tracing.withActiveSpan(
+				tracing.rootRun,
+				async () =>
+					await traceSandboxOperation('initialize-workspace', {}, async () => {
+						started.resolve();
+						return await release.promise;
+					}),
+			);
+			await started.promise;
+			await tracing.finishRun(tracing.rootRun);
+			const span = agentsMock
+				.getSpans()
+				.find((entry) => entry.name === 'sandbox: initialize-workspace');
+			expect(span).toMatchObject({ ended: true, status: { code: 2 } });
+			expect(span?.attributes['langsmith.metadata.final_status']).toBe('cancelled');
+			release.resolve(42);
+			await expect(operation).resolves.toBe(42);
+			expect(span?.attributes['langsmith.metadata.final_status']).toBe('cancelled');
+		});
+
+		it('returns batch failure before remaining writes finish', async () => {
+			const tracing = await createSandboxTrace();
+			const slowWrite = createDeferredPromise();
+			const writeFile = vi.fn(async (path: string) => {
+				if (path === 'first') throw new Error('first write failed');
+				await slowWrite.promise;
+			});
+			const batch = tracing.withActiveSpan(
+				tracing.rootRun,
+				async () =>
+					await writeWorkspaceFileMap(
+						{ filesystem: { writeFile } },
+						new Map([
+							['first', 'one'],
+							['second', 'two'],
+						]),
+					),
+			);
+			let rejected = false;
+			const outcome = batch.catch((error: unknown) => {
+				rejected = true;
+				return error;
+			});
+			try {
+				await vi.waitFor(() => expect(rejected).toBe(true));
+				expect(writeFile).toHaveBeenCalledTimes(2);
+				expect(await outcome).toBeInstanceOf(Error);
+				const span = agentsMock.getSpans().find((entry) => entry.name === 'sandbox: write-files');
+				expect(span).toMatchObject({ ended: true, status: { code: 2 } });
+			} finally {
+				slowWrite.resolve();
+				await outcome;
+			}
+		});
+
+		it('creates detached lifecycle roots despite a live ambient turn', async () => {
+			const tracing = await createSandboxTrace();
+			await tracing.withActiveSpan(
+				tracing.rootRun,
+				async () =>
+					await withSandboxLifecycleTrace('sandbox-thread', 'evict-cache', {}, async () => {}, {
+						detached: true,
+					}),
+			);
+			const span = agentsMock
+				.getSpans()
+				.find((entry) => entry.name === 'internal: sandbox-evict-cache');
+			expect(span?.parentSpanId).toBeUndefined();
+			expect(span?.traceId).not.toBe(tracing.rootRun.otelTraceId);
+			expect(span?.attributes['langsmith.metadata.thread_id']).toBe('sandbox-thread');
+			expect(span?.attributes['langsmith.metadata.final_status']).toBe('completed');
+		});
+
+		it.each(['error', 'cancelled'])(
+			'records lifecycle status %s and preserves the error',
+			async (status) => {
+				const error = new Error('cleanup failed');
+				if (status === 'cancelled') error.name = 'AbortError';
+				await expect(
+					withSandboxLifecycleTrace(
+						'sandbox-thread',
+						'destroy',
+						{},
+						async () => await Promise.reject(error),
+					),
+				).rejects.toBe(error);
+				const span = agentsMock
+					.getSpans()
+					.find((entry) => entry.name === 'internal: sandbox-destroy');
+				expect(span?.attributes['langsmith.metadata.final_status']).toBe(status);
+				expect(span).toMatchObject({ ended: true, status: { code: 2 } });
+			},
+		);
+
+		it('uses supplied owner configuration for proxy lifecycle traces', async () => {
+			delete process.env.LANGSMITH_API_KEY;
+			const getAuthHeaders = vi.fn(
+				async () => await Promise.resolve({ Authorization: 'Bearer proxy-test' }),
+			);
+			await withSandboxLifecycleTrace(
+				'deleted-thread',
+				'destroy',
+				{},
+				async () => {
+					expect(getAuthHeaders).toHaveBeenCalledTimes(1);
+					await Promise.resolve();
+				},
+				{
+					resolveConfig: async () =>
+						await Promise.resolve({
+							userId: 'owner',
+							proxyConfig: { apiUrl: 'https://proxy.example.com/langsmith', getAuthHeaders },
+						}),
+				},
+			);
+			const span = agentsMock
+				.getSpans()
+				.find((entry) => entry.name === 'internal: sandbox-destroy');
+			expect(span?.attributes['langsmith.metadata.thread_id']).toBe('deleted-thread');
+			expect(span?.attributes['langsmith.metadata.user_id']).toBe('owner');
+			expect(getAuthHeaders).toHaveBeenCalled();
+		});
+
+		it('continues cleanup after the trace setup deadline and releases a late context', async () => {
+			vi.useFakeTimers();
+			try {
+				const headers = createDeferredPromise<Record<string, string>>();
+				const started = createDeferredPromise();
+				const cleanup = vi.fn(async () => await Promise.resolve('done'));
+				const operation = withSandboxLifecycleTrace('sandbox-thread', 'destroy', {}, cleanup, {
+					resolveConfig: async () =>
+						await Promise.resolve({
+							userId: 'owner',
+							proxyConfig: {
+								apiUrl: 'https://proxy.example.com/langsmith',
+								getAuthHeaders: async () => {
+									started.resolve();
+									return await headers.promise;
+								},
+							},
+						}),
+				});
+				await started.promise;
+				await vi.advanceTimersByTimeAsync(1000);
+				await expect(operation).resolves.toBe('done');
+				expect(cleanup).toHaveBeenCalledTimes(1);
+				headers.resolve({});
+				await vi.waitFor(() => expect(agentsMock.getProvider().shutdown).toHaveBeenCalledTimes(1));
+				expect(cleanup).toHaveBeenCalledTimes(1);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('preserves results when trace creation or result processing fails', async () => {
+			const tracing = await createSandboxTrace();
+			await expect(
+				tracing.withActiveSpan(
+					tracing.rootRun,
+					async () =>
+						await traceSandboxOperation(
+							'operation',
+							{
+								processResult: () => {
+									throw new Error('format failed');
+								},
+							},
+							async () => await Promise.resolve(42),
+						),
+				),
+			).resolves.toBe(42);
+			agentsMock.setBuildError(new Error('trace setup failed'));
+			const cleanup = vi.fn(async () => await Promise.resolve(43));
+			await expect(
+				withSandboxLifecycleTrace('another-thread', 'destroy', {}, cleanup),
+			).resolves.toBe(43);
+			expect(cleanup).toHaveBeenCalledTimes(1);
+		});
+
+		it('runs operations when tracing is disabled', async () => {
+			process.env.LANGSMITH_TRACING = 'false';
+			const operation = vi.fn(async () => await Promise.resolve(42));
+			await expect(traceSandboxOperation('write-file', {}, operation)).resolves.toBe(42);
+			await expect(withSandboxLifecycleTrace('thread', 'destroy', {}, operation)).resolves.toBe(42);
+			expect(operation).toHaveBeenCalledTimes(2);
+			expect(agentsMock.getSpans()).toEqual([]);
+		});
+	});
+
+	describe('agent build metrics', () => {
+		const METRICS = ['agent_shown', 'agent_test', 'agent_build', 'agent_verification'];
+
+		async function runAgentBuild(options: { withProxy?: boolean } = {}) {
+			const tracing = await createInstanceAiTraceContext({
+				threadId: 'thread-agent-build',
+				messageId: 'message-agent-build',
+				runId: 'run-agent-build',
+				userId: 'user-agent-build',
+				input: { message: 'Build a support agent' },
+				...(options.withProxy
+					? {
+							proxyConfig: {
+								apiUrl: 'https://proxy.example.com/langsmith',
+								getAuthHeaders: async () =>
+									await Promise.resolve({ Authorization: 'Bearer proxy-token' }),
+							},
+						}
+					: {}),
+			});
+			expect(tracing).toBeDefined();
+			const actorRun = await startForegroundActor(tracing!);
+			const validation = createDeferredPromise<AgentValidationSummary>();
+			const context = {
+				tracing,
+				logger: { debug: vi.fn() },
+				domainContext: {
+					builderDelegate: { validateAgent: vi.fn(async () => await validation.promise) },
+				},
+			} as unknown as OrchestrationContext;
+			const provider = agentsMock.getProvider();
+			let endedAtShutdown: string[] = [];
+			provider.shutdown.mockImplementation(async () => {
+				endedAtShutdown = agentsMock
+					.getSpans()
+					.filter((span) => span.ended)
+					.map((span) => span.name);
+				await Promise.resolve();
+			});
+
+			// Tool calls run inside the orchestrator span.
+			await tracing!.withActiveSpan(actorRun, async () => {
+				recordAgentSelected(context, 'agent-1', { created: true });
+				recordAgentBuilderToolResult(context, 'agent-1', {
+					toolName: 'agent_builder_patch_config',
+					isError: false,
+					configMutated: true,
+				});
+				recordAgentBuilderToolResult(context, 'agent-1', {
+					toolName: AGENT_BUILDER_TEST_TOOL_NAME,
+					isError: false,
+					output: { status: 'completed' },
+					configMutated: false,
+				});
+				await Promise.resolve();
+			});
+
+			// The service order at the end of a run: finalize the orchestrator span,
+			// then finish the message trace.
+			await tracing!.finishRun(tracing!.actorRun, { outputs: { status: 'completed' } });
+			await tracing!.finishRun(tracing!.rootRun, { outputs: { status: 'completed' } });
+			// The Publish validation settles after both spans finished.
+			validation.resolve({ valid: true, issueCodes: [], issueCount: 0, capabilityCount: 1 });
+			await vi.waitFor(() => expect(provider.shutdown).toHaveBeenCalledTimes(1));
+
+			return { actorRun, endedAtShutdown: () => endedAtShutdown };
+		}
+
+		it.each([{ withProxy: false }, { withProxy: true }])(
+			'exports every metric under the orchestrator run before the trace shuts down (proxy: $withProxy)',
+			async ({ withProxy }) => {
+				const { actorRun, endedAtShutdown } = await runAgentBuild({ withProxy });
+
+				const spans = agentsMock.getSpans();
+				for (const name of METRICS) {
+					const span = spans.find((candidate) => candidate.name === name);
+					expect(span, name).toBeDefined();
+					expect({ name, traceId: span?.traceId, parent: span?.parentSpanId }).toEqual({
+						name,
+						traceId: actorRun.otelTraceId,
+						parent: actorRun.otelSpanId,
+					});
+					expect(span?.attributes).toHaveProperty('langsmith.metadata.success', true);
+					expect(span?.attributes).toHaveProperty(
+						'langsmith.metadata.thread_id',
+						'thread-agent-build',
+					);
+				}
+				expect(endedAtShutdown()).toEqual(expect.arrayContaining(METRICS));
+			},
+		);
+	});
 });
 
 describe('submitLangsmithUserFeedback', () => {
@@ -2342,6 +3368,20 @@ describe('submitLangsmithUserFeedback', () => {
 				sourceInfo: { thread_id: 'thread-1' },
 				feedbackSourceType: 'api',
 			},
+		});
+	});
+
+	it('redacts PII from the feedback comment', async () => {
+		await submitLangsmithUserFeedback({
+			langsmithRunId: 'ls-run-1',
+			langsmithTraceId: 'ls-trace-1',
+			key: 'user_score',
+			score: 0,
+			comment: 'It saved my birthday 12.04.1990 wrong, mail me at jane@example.com',
+		});
+
+		expect(langsmithMock.getCreateFeedbackCalls()[0]?.options).toMatchObject({
+			comment: 'It saved my birthday [REDACTED:date] wrong, mail me at [REDACTED:email]',
 		});
 	});
 

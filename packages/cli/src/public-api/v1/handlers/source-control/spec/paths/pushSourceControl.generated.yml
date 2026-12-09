@@ -2,11 +2,13 @@ operationId: pushSourceControl
 tags:
   - SourceControl
 summary: Push local source control changes
-description: Commits and pushes the selected files to the connected Git repository. Each entry in `fileNames` is resolved against a fresh preview of the pending changes.
+description: |-
+  Commits and pushes the selected files to the connected Git branch. Each entry in `fileNames` is resolved against a fresh preview of the pending changes.
+
+  Requires the `sourceControl:push` API key scope.
 x-required-scope: sourceControl:push
-x-eov-operation-id: unreachable
-x-eov-operation-handler: v1/handlers/decorator-routed.handler
-x-decorator-routed: true
+parameters:
+  - $ref: ../../../../shared/spec/parameters/idempotencyKey.yml
 requestBody:
   required: true
   content:
@@ -140,6 +142,7 @@ responses:
                         enum:
                           - review_pending
                           - changes_requested
+                          - review_required
                           - insufficient_api_key_scope
                           - insufficient_permissions
                       workflowReviewRequestId:
@@ -173,6 +176,21 @@ responses:
                               type: string
                             matchedRuleId:
                               type: string
+                            projectId:
+                              type: string
+                            optInAvailable:
+                              type: boolean
+                            limit:
+                              type: number
+                            usage:
+                              type: number
+                            resetsAt:
+                              type: string
+                            policyId:
+                              type: string
+                            policyName:
+                              type: string
+                              nullable: true
                           required:
                             - kind
                             - checkId
@@ -210,7 +228,7 @@ responses:
   '403':
     $ref: ../../../../shared/spec/responses/forbidden.yml
   '409':
-    description: 'The push includes files with unresolved conflicts. Retry with `force: true` to push anyway.'
+    description: 'The push includes files with unresolved conflicts, or the remote branch has commits that the instance has not pulled. To keep those remote commits, pull first. Retry with `force: true` to push anyway. A forced push overwrites remote commits that the instance has not pulled.'
     content:
       application/json:
         schema:
@@ -304,6 +322,7 @@ responses:
                         enum:
                           - review_pending
                           - changes_requested
+                          - review_required
                           - insufficient_api_key_scope
                           - insufficient_permissions
                       workflowReviewRequestId:
@@ -337,6 +356,21 @@ responses:
                               type: string
                             matchedRuleId:
                               type: string
+                            projectId:
+                              type: string
+                            optInAvailable:
+                              type: boolean
+                            limit:
+                              type: number
+                            usage:
+                              type: number
+                            resetsAt:
+                              type: string
+                            policyId:
+                              type: string
+                            policyName:
+                              type: string
+                              nullable: true
                           required:
                             - kind
                             - checkId
@@ -367,6 +401,9 @@ responses:
                   - updatedAt
           required:
             - message
-            - conflicts
   '415':
     $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
+  '422':
+    $ref: ../../../../shared/spec/responses/unprocessableEntity.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml

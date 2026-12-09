@@ -1,15 +1,19 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { EVALUATION_TRIGGER_NODE_TYPE, type ExecutionSummary } from 'n8n-workflow';
+import type { ExecutionSummary } from 'n8n-workflow';
 import { useI18n } from '@n8n/i18n';
-import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nSpinner, N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
 
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useExecutionsStore } from '@/features/execution/executions/executions.store';
 import type { IExecutionResponse } from '@/features/execution/executions/executions.types';
 import { useEvaluationsWizardSidepanelStore } from '../../wizardSidepanel.store';
-import { readFirstOutputItem, readFirstInputItemViaGraph } from '../../composables/useSliceInputs';
+import {
+	readFirstOutputItem,
+	readFirstInputItemViaGraph,
+	buildEvaluationTriggerSources,
+} from '../../composables/useSliceInputs';
 import { formatShortDateTime, stringifyValue } from '../../evaluation.utils';
 
 const props = defineProps<{
@@ -66,12 +70,10 @@ const items = computed<{ input?: Record<string, unknown>; output?: Record<string
 		const isTrigger = allNodes.some(
 			(n) => n.name === probe && nodeTypesStore.isTriggerNode(n.type),
 		);
-		const evaluationTriggerNames = new Set(
-			allNodes.filter((n) => n.type === EVALUATION_TRIGGER_NODE_TYPE).map((n) => n.name),
-		);
+		const evaluationTriggers = buildEvaluationTriggerSources(allNodes);
 		const input = isTrigger
-			? readFirstOutputItem(runData, probe)
-			: readFirstInputItemViaGraph(runData, connections, probe, evaluationTriggerNames);
+			? readFirstOutputItem(runData, probe, evaluationTriggers)
+			: readFirstInputItemViaGraph(runData, connections, probe, evaluationTriggers);
 		const output = readFirstOutputItem(runData, probe);
 		return { input, output };
 	},
@@ -132,7 +134,7 @@ const outputEntries = computed(() => toEntries(items.value.output));
 			:data-test-id="`tests-execution-detail-${execution.id}`"
 		>
 			<div v-if="loading" :class="$style.loading">
-				<N8nIcon icon="spinner" size="small" :spin="true" />
+				<N8nSpinner type="dots" size="small" />
 			</div>
 			<template v-else>
 				<div v-if="inputEntries.length > 0" :class="$style.group">

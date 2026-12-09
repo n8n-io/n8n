@@ -8,6 +8,7 @@ import type { WorkflowExecuteMode } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import { ExecutionCrashService } from '@/executions/execution-crash.service';
+import type { InProcessRunLeases } from '@/scaling/in-process-run-leases';
 import { ScalingService } from '@/scaling/scaling.service';
 import { WorkflowStatisticsService } from '@/services/workflow-statistics.service';
 
@@ -42,6 +43,8 @@ describe('ScalingService queue recovery', () => {
 			mock(),
 			mock(),
 			Container.get(ExecutionCrashService),
+			mock(),
+			mock<InProcessRunLeases>({ findLeased: async () => new Set() }),
 		);
 	});
 
@@ -119,7 +122,7 @@ describe('ScalingService queue recovery', () => {
 		});
 
 		await scalingService.recoverFromQueue();
-		await Container.get(ExecutionCrashService).markAsCrashed(execution.id);
+		await Container.get(ExecutionCrashService).markAsCrashed(execution.id, 'queue-recovery');
 
 		const laterWorkflow = await createWorkflow();
 		await createDanglingExecution('trigger', laterWorkflow);

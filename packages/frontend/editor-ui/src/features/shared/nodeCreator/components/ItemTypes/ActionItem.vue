@@ -10,7 +10,7 @@ import { useViewStacks } from '../../composables/useViewStacks';
 import { useActions } from '../../composables/useActions';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 
-import { N8nNodeCreatorNode } from '@n8n/design-system';
+import { N8nNodeCreatorNode } from '@n8n/design-system/legacy';
 export interface Props {
 	nodeType: SimplifiedNodeType;
 	action: ActionTypeDescription;
@@ -121,6 +121,8 @@ const { draggableDataTransfer, dragging } = toRefs(state);
 </template>
 
 <style lang="scss" module>
+@use '@/app/css/variables' as *;
+
 .action {
 	--node-creator--name--font-size: var(--font-size--2xs);
 	--node-creator--name--font-weight: var(--font-weight--regular);

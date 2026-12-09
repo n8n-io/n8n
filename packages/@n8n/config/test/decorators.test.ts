@@ -2,7 +2,7 @@ import { Container } from '@n8n/di';
 import fs from 'fs';
 import { z } from 'zod';
 
-import { Config, Env } from '../src/decorators';
+import { Config, Env, readEnvValue } from '../src/decorators';
 
 vi.mock('fs');
 const mockFs = vi.mocked(fs);
@@ -28,9 +28,69 @@ describe('decorators', () => {
 				value = 'string';
 			}
 			Container.get(InvalidConfig);
-		}).toThrowError(
+		}).toThrow(
 			'Invalid decorator metadata on key "value" on InvalidConfig\n Please use explicit typing on all config fields',
 		);
+	});
+
+	it('should treat a set-but-blank number env value as unset', () => {
+		process.env.NUMBER_VALUE = '';
+		process.env.OPTIONAL_NUMBER_VALUE = '   ';
+		// A coercing schema turns '' into 0 too, so the guard must run before it.
+		process.env.SCHEMA_NUMBER_VALUE = '';
+		// A blank often arrives quoted (e.g. from a compose env_file), and
+		// stripping the quotes can leave inner padding behind.
+		process.env.QUOTED_BLANK_NUMBER_VALUE = '""';
+		process.env.QUOTED_BLANK_SCHEMA_VALUE = "'  '";
+
+		@Config
+		class TestConfig {
+			@Env('NUMBER_VALUE')
+			value: number = 42;
+
+			@Env('OPTIONAL_NUMBER_VALUE')
+			optionalValue?: number;
+
+			@Env('SCHEMA_NUMBER_VALUE', z.coerce.number().int().gte(0))
+			schemaValue: number = 30_000;
+
+			@Env('QUOTED_BLANK_NUMBER_VALUE')
+			quotedValue: number = 7;
+
+			@Env('QUOTED_BLANK_SCHEMA_VALUE', z.coerce.number().int().gte(0))
+			quotedSchemaValue: number = 5_000;
+		}
+
+		const config = Container.get(TestConfig);
+		expect(config.value).toBe(42);
+		expect(config.optionalValue).toBeUndefined();
+		expect(config.schemaValue).toBe(30_000);
+		expect(config.quotedValue).toBe(7);
+		expect(config.quotedSchemaValue).toBe(5_000);
+	});
+
+	it('should still parse a quoted number env value', () => {
+		process.env.QUOTED_NUMBER_VALUE = '"30"';
+
+		@Config
+		class TestConfig {
+			@Env('QUOTED_NUMBER_VALUE', z.coerce.number())
+			value: number = 1;
+		}
+
+		expect(Container.get(TestConfig).value).toBe(30);
+	});
+
+	it('should still parse a blank env value for a non-numeric schema field', () => {
+		process.env.STRING_SCHEMA_VALUE = '';
+
+		@Config
+		class TestConfig {
+			@Env('STRING_SCHEMA_VALUE', z.string())
+			value: string = 'default';
+		}
+
+		expect(Container.get(TestConfig).value).toBe('');
 	});
 
 	it('should read value from _FILE env variable', () => {
@@ -125,5 +185,33 @@ describe('decorators', () => {
 		expect(config.value).toBe('legacy');
 		expect(consoleWarnSpy).toHaveBeenCalledWith(expect.stringContaining('the value was trimmed'));
 		consoleWarnSpy.mockRestore();
+	});
+
+	describe('readEnvValue', () => {
+		it('should return undefined when the env var is not set', () => {
+			expect(readEnvValue('TEST_VALUE')).toBeUndefined();
+		});
+
+		it('should return the value when set', () => {
+			process.env.TEST_VALUE = 'default';
+
+			expect(readEnvValue('TEST_VALUE')).toBe('default');
+		});
+
+		it('should strip surrounding quotes and whitespace', () => {
+			process.env.TEST_VALUE = ' "default" ';
+
+			expect(readEnvValue('TEST_VALUE')).toBe('default');
+		});
+
+		it('should read and trim the _FILE variant', () => {
+			process.env.TEST_VALUE_FILE = '/path/to/secret';
+			mockFs.readFileSync.mockReturnValueOnce('default\n');
+			const consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+			expect(readEnvValue('TEST_VALUE')).toBe('default');
+
+			consoleWarnSpy.mockRestore();
+		});
 	});
 });

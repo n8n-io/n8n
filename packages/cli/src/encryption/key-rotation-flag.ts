@@ -7,7 +7,10 @@
  * module folds it into the write descriptor and into its module settings.
  * Module load, key seeding, and the provider wiring stay unconditional (see
  * `EncryptionKeyManagerModule`).
+ *
+ * On by default. Set `N8N_ENV_FEAT_ENCRYPTION_KEY_ROTATION=false` to revert
+ * new writes to the legacy format. Reads of both formats are unaffected.
  */
 export function isKeyRotationEnabled(): boolean {
-	return process.env.N8N_ENV_FEAT_ENCRYPTION_KEY_ROTATION === 'true';
+	return process.env.N8N_ENV_FEAT_ENCRYPTION_KEY_ROTATION !== 'false';
 }

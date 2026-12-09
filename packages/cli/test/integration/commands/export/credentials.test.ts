@@ -1,4 +1,6 @@
 import { createTeamProject, mockInstance, testDb } from '@n8n/backend-test-utils';
+import { CredentialsEntity, CredentialsRepository } from '@n8n/db';
+import { Container } from '@n8n/di';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -7,7 +9,7 @@ import { ExportCredentialsCommand } from '@/commands/export/credentials';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { setupTestCommand } from '@test-integration/utils/test-command';
 
-import { createCredentials } from '../../shared/db/credentials';
+import { createCredentials, encryptCredentialData } from '../../shared/db/credentials';
 
 mockInstance(LoadNodesAndCredentials);
 
@@ -24,6 +26,56 @@ afterEach(() => {
 	if (fs.existsSync(testOutputDir)) {
 		fs.rmSync(testOutputDir, { recursive: true, force: true });
 	}
+});
+
+describe.each([true, false])('credential exports with decrypted=%s', (decrypted) => {
+	test('exports descriptions', async () => {
+		const credential = await createCredentials({
+			...(await encryptCredentialData(
+				Object.assign(new CredentialsEntity(), {
+					name: 'Reporting account',
+					type: 'test',
+					data: { apiKey: 'test-key' },
+				}),
+			)),
+			description: 'Read-only reporting account',
+		});
+		const outputFile = path.join(testOutputDir, 'output.json');
+
+		await command.run(['--all', `--output=${outputFile}`, ...(decrypted ? ['--decrypted'] : [])]);
+
+		const exported: Array<{ id: string; description?: string }> = JSON.parse(
+			fs.readFileSync(outputFile, 'utf-8'),
+		);
+		expect(exported).toHaveLength(1);
+		expect(exported[0].id).toBe(credential.id);
+		expect(exported[0].description).toBe('Read-only reporting account');
+		const stored = await Container.get(CredentialsRepository).findOneByOrFail({
+			id: credential.id,
+		});
+		expect(stored.description).toBe('Read-only reporting account');
+	});
+
+	test('exports an empty description as null', async () => {
+		await createCredentials({
+			...(await encryptCredentialData(
+				Object.assign(new CredentialsEntity(), {
+					name: 'Undescribed account',
+					type: 'test',
+					data: { apiKey: 'test-key' },
+				}),
+			)),
+		});
+		const outputFile = path.join(testOutputDir, 'output.json');
+
+		await command.run(['--all', `--output=${outputFile}`, ...(decrypted ? ['--decrypted'] : [])]);
+
+		const exported: Array<Record<string, unknown>> = JSON.parse(
+			fs.readFileSync(outputFile, 'utf-8'),
+		);
+		expect(exported).toHaveLength(1);
+		expect(exported[0]).toHaveProperty('description', null);
+	});
 });
 
 test('should reject --all with --projectId', async () => {

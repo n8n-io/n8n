@@ -2,6 +2,8 @@ import { isRecord } from '@n8n/utils/is-record';
 import type { Tracer } from '@opentelemetry/api';
 import type { Telemetry as AiSdkTelemetry } from 'ai';
 
+import { ensureContextManager } from './context-manager';
+import { createGenAiUsageTracer } from './gen-ai-usage-tracer';
 import { createMetadataEnrichedTracer } from './metadata-enriched-tracer';
 import type {
 	AttributeValue,
@@ -12,9 +14,16 @@ import type {
 
 type RedactFn = (data: Record<string, unknown>) => Record<string, unknown>;
 type ExecuteHookKey = 'executeLanguageModelCall' | 'executeTool';
+type DurableHookKey = 'experimental_durable';
 // Future on* hooks are wrapped automatically; other SDK members must be classified explicitly.
 type RedactableTelemetry = AiSdkTelemetry &
-	Record<Exclude<keyof AiSdkTelemetry, `on${string}` | ExecuteHookKey>, never>;
+	Record<
+		Exclude<
+			keyof AiSdkTelemetry,
+			`on${string}` | `experimental_on${string}` | ExecuteHookKey | DurableHookKey
+		>,
+		never
+	>;
 type UnknownMethod = (this: unknown, ...args: unknown[]) => unknown;
 
 const EXECUTION_CONTROL_FIELDS: Record<ExecuteHookKey, string[]> = {
@@ -68,7 +77,11 @@ function isExecuteHookKey(property: PropertyKey): property is ExecuteHookKey {
 }
 
 function isTelemetryHook(property: PropertyKey): boolean {
-	return (typeof property === 'string' && property.startsWith('on')) || isExecuteHookKey(property);
+	return (
+		(typeof property === 'string' &&
+			(property.startsWith('on') || property.startsWith('experimental_on'))) ||
+		isExecuteHookKey(property)
+	);
 }
 
 function isMethod(value: unknown): value is UnknownMethod {
@@ -88,6 +101,21 @@ function redactHookArgument(property: PropertyKey, argument: unknown, redact: Re
 	return redacted;
 }
 
+function wrapDurableWithRedaction(
+	durable: NonNullable<AiSdkTelemetry['experimental_durable']>,
+	redact: RedactFn,
+): NonNullable<AiSdkTelemetry['experimental_durable']> {
+	return {
+		...durable,
+		captureContext: (event) =>
+			durable.captureContext(
+				redactHookArgument('experimental_durable.captureContext', event, redact) as Parameters<
+					typeof durable.captureContext
+				>[0],
+			),
+	};
+}
+
 /**
  * Wrap an AI SDK telemetry integration so every hook passes event data through
  * the redact callback before forwarding to the original hook.
@@ -97,11 +125,24 @@ function wrapIntegrationWithRedaction(
 	redact: RedactFn,
 ): AiSdkTelemetry {
 	const methodCache = new Map<PropertyKey, { original: UnknownMethod; wrapped: UnknownMethod }>();
+	let durableCache:
+		| {
+				original: NonNullable<AiSdkTelemetry['experimental_durable']>;
+				wrapped: NonNullable<AiSdkTelemetry['experimental_durable']>;
+		  }
+		| undefined;
 	const facade: AiSdkTelemetry = {};
 
 	return new Proxy(facade, {
 		get(_target, property) {
 			const original: unknown = Reflect.get(integration, property, integration);
+			if (property === 'experimental_durable' && isRecord(original)) {
+				const durable = original as NonNullable<AiSdkTelemetry['experimental_durable']>;
+				if (durableCache?.original === durable) return durableCache.wrapped;
+				const wrapped = wrapDurableWithRedaction(durable, redact);
+				durableCache = { original: durable, wrapped };
+				return wrapped;
+			}
 			if (!isTelemetryHook(property) || !isMethod(original)) return original;
 
 			const cached = methodCache.get(property);
@@ -138,7 +179,9 @@ async function createAiSdkOpenTelemetryIntegrationFactory(
 
 	const { LegacyOpenTelemetry } = await import('@ai-sdk/otel');
 	return (metadata) =>
-		new LegacyOpenTelemetry({ tracer: createMetadataEnrichedTracer(tracer, metadata) });
+		new LegacyOpenTelemetry({
+			tracer: createGenAiUsageTracer(createMetadataEnrichedTracer(tracer, metadata)),
+		});
 }
 
 /**
@@ -164,6 +207,7 @@ async function createOtlpTracer(endpoint: string): Promise<{
 		SimpleSpanProcessor: new (exporter: unknown) => unknown;
 	};
 
+	await ensureContextManager();
 	const exporter = new OTLPTraceExporter({ url: endpoint });
 	const provider = new NodeTracerProvider({
 		spanProcessors: [new SimpleSpanProcessor(exporter)],

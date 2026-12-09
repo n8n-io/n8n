@@ -1,4 +1,5 @@
 import { Logger } from '@n8n/backend-common';
+import { GlobalConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
 // eslint-disable-next-line import-x/order
 import {
@@ -8,12 +9,13 @@ import {
 	PERSONAL_SPACE_PUBLISHING_SETTING,
 	PROJECT_OWNER_ROLE_SLUG,
 	PERSONAL_SPACE_SHARING_SETTING,
-	EXTERNAL_SECRETS_SYSTEM_ROLES_ENABLED_SETTING,
 	PROJECT_ADMIN_ROLE_SLUG,
 	PROJECT_EDITOR_ROLE_SLUG,
+	PROMOTION_PROJECT_ACCESS_SETTING_KEYS,
+	readPromotionProjectAccess,
+	getPromotionScopesOfProjectRoles,
 } from '@n8n/permissions';
 
-// eslint-disable-next-line n8n-local-rules/misplaced-n8n-typeorm-import
 import { In } from '@n8n/typeorm';
 import type { EntityManager } from '@n8n/typeorm';
 
@@ -25,6 +27,7 @@ export class AuthRolesService {
 	constructor(
 		private readonly logger: Logger,
 		private readonly dbLockService: DbLockService,
+		private readonly globalConfig: GlobalConfig,
 	) {}
 
 	private async syncScopes(tx: EntityManager) {
@@ -144,35 +147,37 @@ export class AuthRolesService {
 		return scopes;
 	}
 
-	private async getExternalSecretsSystemRolesScopes(
-		roleSlug: string,
+	/**
+	 * Canvas-only mode lets an operator take some scopes away from the personal
+	 * owner role through `N8N_CANVAS_ONLY_PERSONAL_SPACE_SCOPE_DENY_LIST`.
+	 * The config already limits the list to the scopes that may be removed.
+	 */
+	private removeCanvasOnlyPersonalOwnerScopes(scopes: string[]) {
+		const { enabled, personalSpaceScopeDenyList } = this.globalConfig.canvasOnly;
+		if (!enabled || personalSpaceScopeDenyList.length === 0) return scopes;
+
+		this.logger.debug(
+			`Canvas-only mode - removing ${personalSpaceScopeDenyList.join(', ')} scopes from ${PROJECT_OWNER_ROLE_SLUG} role`,
+		);
+		const denied: readonly string[] = personalSpaceScopeDenyList;
+		return scopes.filter((slug) => !denied.includes(slug));
+	}
+
+	private async getPromotionProjectRoleScopes(
+		roleSlug: typeof PROJECT_ADMIN_ROLE_SLUG | typeof PROJECT_EDITOR_ROLE_SLUG,
 		tx: EntityManager,
 	): Promise<string[]> {
-		const settingRow = await tx.findOneBy(Settings, {
-			key: EXTERNAL_SECRETS_SYSTEM_ROLES_ENABLED_SETTING.key,
+		const rows = await tx.findBy(Settings, {
+			key: In(Object.values(PROMOTION_PROJECT_ACCESS_SETTING_KEYS)),
 		});
-
-		if (settingRow?.value !== 'true') {
-			return [];
-		}
-
-		const roleScopeMap = EXTERNAL_SECRETS_SYSTEM_ROLES_ENABLED_SETTING.roleScopeMap;
-		const scopesForRole = roleScopeMap[roleSlug];
-
-		if (scopesForRole) {
-			this.logger.debug(
-				`${EXTERNAL_SECRETS_SYSTEM_ROLES_ENABLED_SETTING.key} is enabled - allowing ${scopesForRole.join(', ')} scopes to ${roleSlug} role`,
-			);
-			return scopesForRole;
-		}
-
-		return [];
+		return getPromotionScopesOfProjectRoles(readPromotionProjectAccess(rows))[roleSlug];
 	}
 
 	/**
 	 * Modifies the expected scopes for a role based on settings.
 	 * Uses a "closed first" approach: certain scopes are not in the base definition
-	 * and are added when the corresponding setting is enabled.
+	 * and are added when the corresponding setting is enabled. Canvas-only mode
+	 * can also remove scopes from the personal owner role through config.
 	 */
 	private async updateScopesBasedOnSettings(
 		roleSlug: string,
@@ -183,11 +188,11 @@ export class AuthRolesService {
 		// Special handling for project:personalOwner role
 		if (roleSlug === PROJECT_OWNER_ROLE_SLUG) {
 			scopes.push(...(await this.getPersonalOwnerSettingsScopes(tx)));
+			return this.removeCanvasOnlyPersonalOwnerScopes(scopes);
 		}
 
-		// External secrets system roles scopes
 		if (roleSlug === PROJECT_ADMIN_ROLE_SLUG || roleSlug === PROJECT_EDITOR_ROLE_SLUG) {
-			scopes.push(...(await this.getExternalSecretsSystemRolesScopes(roleSlug, tx)));
+			scopes.push(...(await this.getPromotionProjectRoleScopes(roleSlug, tx)));
 		}
 
 		return scopes;

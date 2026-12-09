@@ -1,3 +1,4 @@
+import { usePostHog } from '@/app/stores/posthog.store';
 import { MODAL_CONFIRM } from '@/app/constants';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -122,6 +123,7 @@ describe('useQuickConnect()', () => {
 		);
 
 		settingsStore = mockedStore(useSettingsStore);
+		mockedStore(usePostHog).isFeatureEnabled.mockReturnValue(true);
 		settingsStore.moduleSettings['quick-connect'] = undefined;
 		mockUsersState.currentUser = null;
 	});
@@ -269,6 +271,38 @@ describe('useQuickConnect()', () => {
 			});
 		});
 
+		describe('getQuickConnectOptionForContext()', () => {
+			it('returns node-scoped option when nodeType is given', () => {
+				const { getQuickConnectOptionForContext } = useQuickConnect();
+
+				expect(
+					getQuickConnectOptionForContext('googleSheetsOAuth2Api', 'n8n-nodes-base.googleSheets'),
+				).toEqual(quickConnectOptionData);
+			});
+
+			it('returns undefined when the node package does not match', () => {
+				const { getQuickConnectOptionForContext } = useQuickConnect();
+
+				expect(
+					getQuickConnectOptionForContext('googleSheetsOAuth2Api', 'other-package.googleSheets'),
+				).toBe(undefined);
+			});
+
+			it('matches by credential type on node-less surfaces', () => {
+				const { getQuickConnectOptionForContext } = useQuickConnect();
+
+				expect(getQuickConnectOptionForContext('googleSheetsOAuth2Api', undefined)).toEqual(
+					quickConnectOptionData,
+				);
+			});
+
+			it('returns undefined on node-less surfaces when nothing matches', () => {
+				const { getQuickConnectOptionForContext } = useQuickConnect();
+
+				expect(getQuickConnectOptionForContext('non-matching', undefined)).toBe(undefined);
+			});
+		});
+
 		describe('getQuickConnectOptionByPackageName()', () => {
 			it('returns correct option for configured package', () => {
 				const { getQuickConnectOptionByPackageName } = useQuickConnect();
@@ -316,6 +350,24 @@ describe('useQuickConnect()', () => {
 				});
 			});
 
+			it('tracks null node_type on node-less surfaces', async () => {
+				const { connect } = useQuickConnect();
+				const telemetry = useTelemetry();
+
+				await connect({
+					credentialTypeName: 'googleSheetsOAuth2Api',
+					nodeType: undefined,
+					source: 'credential_type',
+					serviceName: 'Google',
+				});
+
+				expect(telemetry.track).toHaveBeenCalledWith('User clicked quick connect button', {
+					source: 'credential_type',
+					credential_type: 'googleSheetsOAuth2Api',
+					node_type: null,
+				});
+			});
+
 			it('passes nodeType to createAndAuthorize for OAuth credentials', async () => {
 				mockIsOAuthCredentialType.mockReturnValue(true);
 				mockCreateAndAuthorize.mockResolvedValue(null);
@@ -331,6 +383,25 @@ describe('useQuickConnect()', () => {
 				expect(mockCreateAndAuthorize).toHaveBeenCalledWith(
 					'slackOAuth2Api',
 					'n8n-nodes-base.slack',
+				);
+			});
+
+			it('passes the description to OAuth Quick Connect', async () => {
+				mockIsOAuthCredentialType.mockReturnValue(true);
+				mockCreateAndAuthorize.mockResolvedValue(null);
+
+				await useQuickConnect().connect({
+					credentialTypeName: 'slackOAuth2Api',
+					nodeType: 'n8n-nodes-base.slack',
+					source: 'credential_type',
+					serviceName: 'Slack',
+					description: 'Use for production alerts',
+				});
+
+				expect(mockCreateAndAuthorize).toHaveBeenCalledExactlyOnceWith(
+					'slackOAuth2Api',
+					'n8n-nodes-base.slack',
+					{ description: 'Use for production alerts' },
 				);
 			});
 
@@ -409,6 +480,41 @@ describe('useQuickConnect()', () => {
 							},
 							'project-123',
 						);
+						expect(result).toEqual(mockCredential);
+					});
+
+					it('creates credential without a node type on node-less surfaces', async () => {
+						const mockPopup = {
+							open: vi.fn(),
+						};
+						mockPineconeConnectPopup.mockImplementation(({ onConnect }) => {
+							// Simulate user connecting and providing API key
+							setTimeout(() => onConnect({ key: 'test-api-key-123' }), 0);
+							return mockPopup;
+						});
+
+						const mockCredential = {
+							id: 'cred-123',
+							name: 'Pinecone API',
+							type: 'pineconeApi',
+						};
+						mockCreateNewCredential.mockResolvedValue(mockCredential);
+
+						const { connect } = useQuickConnect();
+						const result = await connect({
+							credentialTypeName: 'pineconeApi',
+							nodeType: undefined,
+							source: 'credential_type',
+							serviceName: 'Pinecone',
+						});
+
+						expect(mockPineconeConnectPopup).toHaveBeenCalledWith({
+							onConnect: expect.any(Function),
+							onCancel: expect.any(Function),
+							integrationId: 'test-integration-id',
+						});
+						expect(mockPopup.open).toHaveBeenCalled();
+						expect(mockCreateNewCredential).toHaveBeenCalled();
 						expect(result).toEqual(mockCredential);
 					});
 
@@ -652,6 +758,24 @@ describe('useQuickConnect()', () => {
 
 							expect(mockGetQuickConnectApiKey).toHaveBeenCalled();
 							expect(result).toEqual(mockCredential);
+						});
+
+						it('includes the description in the created credential', async () => {
+							await useQuickConnect().connect({
+								credentialTypeName: 'firecrawlApi',
+								nodeType: 'n8n-nodes-firecrawl.firecrawl',
+								source: 'credential_type',
+								serviceName: 'Firecrawl',
+								description: 'Use for test crawls',
+							});
+
+							expect(mockCreateNewCredential).toHaveBeenCalledExactlyOnceWith(
+								expect.objectContaining({
+									description: 'Use for test crawls',
+									data: { apiKey: 'firecrawl-api-key', allowedHttpRequestDomains: 'none' },
+								}),
+								'project-123',
+							);
 						});
 
 						describe('user data replacement in consent text', () => {

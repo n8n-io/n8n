@@ -2,6 +2,7 @@
 	"extends": "@n8n/typescript-config/tsconfig.frontend.json",
 	"compilerOptions": {
 		"noEmit": false,
+		"incremental": false,
 		"declaration": true,
 		"emitDeclarationOnly": true,
 		"outDir": "dist",
@@ -22,6 +23,7 @@
 		"src/**/__tests__/**",
 		"src/styleguide/**",
 		"src/icons/lucide/vite.ts",
-		"src/components/N8nBreadcrumbs/AsyncLoadingCacheDemo.vue"
+		"src/components/N8nBreadcrumbs/AsyncLoadingCacheDemo.vue",
+		"src/components/N8nSettingsSaveBar/quickSaveNotification.ts"
 	]
 }

@@ -13,12 +13,15 @@ export type OtelSettings = {
 	tracesSampleRate: number;
 	startupConnectivityTimeoutMs: number;
 	includeNodeSpans: boolean;
+	emitWorkflowStartSpan: boolean;
+	emitNodeStartSpan: boolean;
 	injectOutbound: boolean;
 	productionExecutionsOnly: boolean;
 };
 
 export type OtelSettingsResponse = OtelSettings & {
 	envManagedFields: Array<keyof OtelSettings>;
+	samplerUsesSampleRate: boolean;
 };
 
 export async function getOtelSettings(context: IRestApiContext): Promise<OtelSettingsResponse> {

@@ -2,7 +2,7 @@ import { useCalloutHelpers } from '@/app/composables/useCalloutHelpers';
 import { updateCurrentUserSettings } from '@n8n/rest-api-client/api/users';
 import { createTestingPinia } from '@pinia/testing';
 import { SampleTemplates } from '@/features/workflows/templates/utils/workflowSamples';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 const mocks = vi.hoisted(() => ({
 	resolve: vi.fn(),
@@ -96,7 +96,6 @@ describe('useCalloutHelpers()', () => {
 			openSampleWorkflowTemplate(SampleTemplates.RagStarterTemplate, {
 				telemetry: {
 					source: 'nodeCreator',
-					section: 'testSection',
 				},
 			});
 

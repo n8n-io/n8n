@@ -1,10 +1,11 @@
 import { VIEWS } from '@n8n/frontend-constants/views';
-import type { FrontendModuleDescription } from '@n8n/frontend-module-sdk';
+import { capabilities, capabilityRegistry, defineFrontendModule } from '@n8n/frontend-module-sdk';
 import { RouterView } from 'vue-router';
 
 const InsightsDashboard = async () => await import('./components/InsightsDashboard.vue');
+const InsightsAssistantView = async () => await import('./components/InsightsAssistantView.vue');
 
-export const InsightsModule: FrontendModuleDescription = {
+export const InsightsModule = defineFrontendModule({
 	id: 'insights',
 	name: 'Insights',
 	description: 'Provides insights and analytics features for projects.',
@@ -39,7 +40,17 @@ export const InsightsModule: FrontendModuleDescription = {
 					component: InsightsDashboard,
 					props: true,
 				},
+				{
+					// A static segment, so vue-router ranks it above `:insightType?` in any order.
+					path: 'assistant',
+					name: VIEWS.INSIGHTS_ASSISTANT,
+					beforeEnter: () =>
+						capabilityRegistry.tryUse(capabilities.assistantUsageAvailable)?.() === true || {
+							name: VIEWS.INSIGHTS,
+						},
+					component: InsightsAssistantView,
+				},
 			],
 		},
 	],
-};
+});

@@ -21,6 +21,10 @@ const groupContext = injectRadioGroupRootContext(null);
 const arrowKeyPressed = inject(radioGroupArrowKeyPressedKey, null);
 const isVertical = computed(() => (groupContext?.orientation.value ?? 'vertical') === 'vertical');
 
+function hasLabel() {
+	return Boolean(props.label || props.description || slots.label);
+}
+
 // Completes arrow-key selection when a parent stops keydown propagation — see RadioGroup.vue.
 function onItemFocusIn(event: FocusEvent) {
 	if (!arrowKeyPressed?.value) return;
@@ -43,17 +47,22 @@ function onItemFocusIn(event: FocusEvent) {
 		>
 			<RadioGroupIndicator :class="$style.dot" />
 		</RekaRadioGroupItem>
-		<Label
-			v-if="label || description || !!slots.label"
-			:for="uuid"
-			:class="$style.content"
-			:data-disabled="disabled ? '' : undefined"
-		>
-			<slot name="label" :label="label" :description="description">
-				<span :class="$style.label">{{ label }}</span>
-				<span v-if="description" :class="$style.description">{{ description }}</span>
-			</slot>
-		</Label>
+		<div v-if="hasLabel() || slots.content" :class="$style.body">
+			<Label
+				v-if="hasLabel()"
+				:for="uuid"
+				:class="$style.content"
+				:data-disabled="disabled ? '' : undefined"
+			>
+				<slot name="label" :label="label" :description="description">
+					<span :class="$style.label">{{ label }}</span>
+					<span v-if="description" :class="$style.description">{{ description }}</span>
+				</slot>
+			</Label>
+			<div v-if="slots.content" :class="$style.followUp">
+				<slot name="content" />
+			</div>
+		</div>
 	</div>
 </template>
 
@@ -66,7 +75,10 @@ function onItemFocusIn(event: FocusEvent) {
 	gap: var(--spacing--2xs);
 	cursor: pointer;
 
-	&:has(.description) {
+	// Top-align the control only when the label column is taller than the control.
+	// A label-only option stays centered.
+	&:has(.description),
+	&:has(.followUp > *) {
 		align-items: flex-start;
 	}
 
@@ -85,25 +97,22 @@ function onItemFocusIn(event: FocusEvent) {
 	height: var(--spacing--sm);
 	background: var(--background--surface);
 	border: var(--border);
+	border-color: var(--input--border-color, var(--border-color));
 	border-radius: var(--radius--full);
 	cursor: inherit;
 	flex-shrink: 0;
-
-	.item:has(.description) & {
-		margin-top: 1px;
-	}
 
 	&[data-disabled] {
 		cursor: not-allowed;
 	}
 
 	&:hover:not([data-disabled]):not([data-state='checked']) {
-		border-color: var(--background--brand);
+		border-color: var(--input--border-color--hover, var(--background--brand));
 	}
 
 	&[data-state='checked']:not([data-disabled]) {
 		background-color: var(--background--brand);
-		border-color: var(--background--brand--hover);
+		border-color: var(--input--border-color, var(--background--brand--hover));
 	}
 
 	&[data-disabled]:not([data-state='checked']) {
@@ -127,6 +136,20 @@ function onItemFocusIn(event: FocusEvent) {
 	border-radius: var(--radius--full);
 	background-color: var(--background--surface);
 	transform: translate(-50%, -50%);
+}
+
+.body {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+
+	.itemVertical & {
+		flex: 1;
+	}
+}
+
+.followUp {
+	cursor: auto;
 }
 
 .content {

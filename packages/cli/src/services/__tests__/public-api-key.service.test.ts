@@ -1,13 +1,14 @@
 import type { Logger } from '@n8n/backend-common';
 import type { ApiKey, ApiKeyRepository, User } from '@n8n/db';
+import { GLOBAL_MEMBER_ROLE, ServiceAccount, ServiceAccountDetails } from '@n8n/db';
 import { hasGlobalScope } from '@n8n/permissions';
+import type { SelectQueryBuilder } from '@n8n/typeorm';
 import { mock } from 'vitest-mock-extended';
 
-import { BadRequestError } from '@/errors/response-errors/bad-request.error';
-import { NotFoundError } from '@/errors/response-errors/not-found.error';
+import { BadRequestError, NotFoundError } from '@n8n/errors';
 import type { UserManagementMailer } from '@/user-management/email';
 
-import type { JwtService } from '../jwt.service';
+import type { JwtService } from '@n8n/backend-services';
 import { PublicApiKeyService } from '../public-api-key.service';
 
 vi.mock('@n8n/permissions', async () => ({
@@ -28,6 +29,38 @@ describe('PublicApiKeyService', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		mailer.notifyApiKeyRevoked.mockResolvedValue({ emailSent: true });
+	});
+
+	describe('getRedactedApiKeys', () => {
+		it('shows a service account owner by its name with no last name and an empty email', async () => {
+			hasGlobalScopeMock.mockReturnValue(false);
+			const serviceAccount = Object.assign(new ServiceAccount(), {
+				id: 'sa-1',
+				role: GLOBAL_MEMBER_ROLE,
+				details: Object.assign(new ServiceAccountDetails(), { name: 'Deploy bot' }),
+			});
+			const apiKey = mock<ApiKey>({
+				id: 'key-1',
+				label: 'Deploy key',
+				apiKey: 'n8n_api_xxxxxxxaaa5',
+				userId: 'sa-1',
+				user: serviceAccount,
+			});
+			const qb = mock<SelectQueryBuilder<ApiKey>>();
+			qb.leftJoinAndSelect.mockReturnValue(qb);
+			qb.setFindOptions.mockReturnValue(qb);
+			qb.getManyAndCount.mockResolvedValue([[apiKey], 1]);
+			apiKeyRepository.createQueryBuilder.mockReturnValue(qb);
+
+			const result = await service.getRedactedApiKeys(serviceAccount);
+
+			expect(result.items[0].owner).toEqual({
+				id: 'sa-1',
+				firstName: 'Deploy bot',
+				lastName: null,
+				email: '',
+			});
+		});
 	});
 
 	describe('deleteApiKey', () => {
@@ -105,12 +138,13 @@ describe('PublicApiKeyService', () => {
 			});
 
 			apiKeyRepository.findOne.mockResolvedValue(existingKey);
-			jwtService.decode.mockReturnValue({ exp: futureExp });
+			jwtService.decodeUnverified.mockReturnValue({ exp: futureExp });
 			jwtService.sign.mockReturnValue('new-token');
 
 			const result = await service.rotateApiKey(owner, 'key-1');
 
 			expect(jwtService.sign).toHaveBeenCalledWith(
+				'publicApiKey',
 				expect.objectContaining({ sub: 'owner-1' }),
 				expect.objectContaining({ expiresIn: expect.any(Number) }),
 			);
@@ -138,10 +172,53 @@ describe('PublicApiKeyService', () => {
 			apiKeyRepository.findOne.mockResolvedValue(
 				mock<ApiKey>({ id: 'key-1', userId: 'owner-1', apiKey: 'old-token' }),
 			);
-			jwtService.decode.mockReturnValue({ exp: pastExp });
+			jwtService.decodeUnverified.mockReturnValue({ exp: pastExp });
 
 			await expect(service.rotateApiKey(owner, 'key-1')).rejects.toThrow(BadRequestError);
 			expect(apiKeyRepository.update).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('createPublicApiKeyForUser', () => {
+		const user = mock<User>({ id: 'user-1' });
+		const now = new Date('2026-01-01T00:00:00.000Z');
+		const nowInSeconds = now.getTime() / 1000;
+
+		beforeEach(() => {
+			vi.setSystemTime(now);
+			jwtService.sign.mockReturnValue('new-token');
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('signs a token without expiry when expiresAt is null', async () => {
+			await service.createPublicApiKeyForUser(user, {
+				label: 'My API Key',
+				expiresAt: null,
+				scopes: ['workflow:create'],
+			});
+
+			expect(jwtService.sign).toHaveBeenCalledWith(
+				'publicApiKey',
+				expect.objectContaining({ sub: 'user-1' }),
+				{},
+			);
+		});
+
+		it('signs an expired token when expiresAt is 0', async () => {
+			await service.createPublicApiKeyForUser(user, {
+				label: 'My API Key',
+				expiresAt: 0,
+				scopes: ['workflow:create'],
+			});
+
+			expect(jwtService.sign).toHaveBeenCalledWith(
+				'publicApiKey',
+				expect.objectContaining({ sub: 'user-1' }),
+				{ expiresIn: -nowInSeconds },
+			);
 		});
 	});
 });

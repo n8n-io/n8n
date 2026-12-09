@@ -1,3 +1,4 @@
+// oxlint-disable typescript/no-deprecated
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable @typescript-eslint/prefer-nullish-coalescing */
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
@@ -25,19 +26,15 @@ import type {
 	IDataObject,
 	IHttpRequestOptions,
 	INode,
+	INodeCredentialsDetails,
 	IOAuth2Options,
 	IRequestOptions,
 	IWorkflowExecuteAdditionalData,
 	WorkflowExecuteMode,
 	Logger as WorkflowLogger,
 } from 'n8n-workflow';
-import {
-	OperationalError,
-	jsonParse,
-	NodeOperationError,
-	UserError,
-	UnexpectedError,
-} from 'n8n-workflow';
+import { jsonParse, NodeOperationError } from 'n8n-workflow';
+import { OperationalError, UserError, UnexpectedError } from '@n8n/errors';
 import type { Token } from 'oauth-1.0a';
 import clientOAuth1 from 'oauth-1.0a';
 import { Stream } from 'stream';
@@ -146,7 +143,41 @@ function buildOAuth2ReconnectError(node: INode, credentialsType: string): NodeOp
 	);
 }
 
+/**
+ * Removes a per-user token whose refresh token the provider rejected, so the
+ * next run asks the caller to connect again. A failure here must not hide the
+ * reconnect error, so it is only logged.
+ */
+async function discardRejectedToken(
+	ctx: RefreshOAuth2TokenContext,
+	nodeCredentials: INodeCredentialsDetails,
+): Promise<void> {
+	const rejectedRefreshToken = ctx.token.refreshToken;
+	if (!rejectedRefreshToken) return;
+
+	try {
+		await ctx.additionalData.credentialsHelper.discardRejectedOauthTokenData?.(
+			nodeCredentials,
+			ctx.credentialsType,
+			rejectedRefreshToken,
+			ctx.additionalData,
+		);
+	} catch (error) {
+		ctx.logger.warn(`Could not discard the rejected OAuth2 token for "${ctx.credentialsType}"`, {
+			error,
+		});
+	}
+}
+
 const inFlightRefreshes = new SingleFlightLease<ClientOAuth2Token>();
+
+/**
+ * Whether the node's credential is n8n Connect's: its token comes from the AI gateway for
+ * each execution, and it has no stored credential to refresh it on.
+ */
+function isAiGatewayManaged(node: INode, credentialsType: string): boolean {
+	return node.credentials?.[credentialsType]?.__aiGatewayManaged === true;
+}
 
 async function refreshOrFetchToken(ctx: RefreshOAuth2TokenContext): Promise<ClientOAuth2Token> {
 	const nodeCredentials = ctx.node.credentials?.[ctx.credentialsType];
@@ -187,7 +218,7 @@ async function refreshOrFetchToken(ctx: RefreshOAuth2TokenContext): Promise<Clie
 			currentCredential?.oauthTokenData?.access_token;
 
 		// if the access token value changed, the refresh already happend in another process, so we can just return the new token
-		if (currentAccessToken !== token.accessToken) {
+		if (currentAccessToken && currentAccessToken !== token.accessToken) {
 			return buildSigningToken(
 				token.client,
 				currentCredential?.oauthTokenData as ClientOAuth2TokenData,
@@ -201,7 +232,7 @@ async function refreshOrFetchToken(ctx: RefreshOAuth2TokenContext): Promise<Clie
 				client_id: credentials.clientId,
 				...(credentials.grantType === 'authorizationCode' &&
 					credentials.clientCredentialType !== 'certificate' && {
-						client_secret: credentials.clientSecret as string,
+						client_secret: credentials.clientSecret,
 					}),
 			};
 			tokenRefreshOptions.body = body;
@@ -226,6 +257,9 @@ async function refreshOrFetchToken(ctx: RefreshOAuth2TokenContext): Promise<Clie
 			}
 		} catch (error) {
 			if (isRevokedOAuth2GrantError(error)) {
+				if (credentials.grantType !== 'clientCredentials') {
+					await discardRejectedToken(ctx, nodeCredentials);
+				}
 				throw buildOAuth2ReconnectError(node, credentialsType);
 			}
 			throw error;
@@ -244,6 +278,11 @@ async function refreshOrFetchToken(ctx: RefreshOAuth2TokenContext): Promise<Clie
 		// previous token data to ensure it's not lost on refresh.
 		if (!newOAuthTokenData.resource && token.data.resource) {
 			newOAuthTokenData.resource = token.data.resource;
+		}
+
+		// Salesforce requires the instance URL even when the refresh response returns an empty value.
+		if (!newOAuthTokenData.instance_url && token.data.instance_url) {
+			newOAuthTokenData.instance_url = token.data.instance_url;
 		}
 
 		const refreshedTokenData = await decryptOAuth2TokenDataIfConfigured(
@@ -310,8 +349,39 @@ async function refreshOrFetchToken(ctx: RefreshOAuth2TokenContext): Promise<Clie
 function resolveTokenExpiredStatusCode(
 	oAuth2Options?: IOAuth2Options,
 	credentials?: OAuth2CredentialData,
-): number {
-	return credentials?.tokenExpiredStatusCode ?? oAuth2Options?.tokenExpiredStatusCode ?? 401;
+): number | number[] {
+	const credentialStatusCode = credentials?.tokenExpiredStatusCode;
+	if (credentialStatusCode === undefined) {
+		return oAuth2Options?.tokenExpiredStatusCode ?? 401;
+	}
+
+	return Array.isArray(credentialStatusCode)
+		? credentialStatusCode.map((statusCode) => Number(statusCode))
+		: Number(credentialStatusCode);
+}
+
+// Some gateways signal an expired token with different codes on different endpoints
+// (e.g. 403 on legacy paths, 404 on newer ones), so a single caller may need to match more
+// than one status.
+export function isTokenExpiredStatusCode(
+	status: unknown,
+	tokenExpiredStatusCode: number | number[],
+) {
+	return Array.isArray(tokenExpiredStatusCode)
+		? tokenExpiredStatusCode.includes(status as number)
+		: status === tokenExpiredStatusCode;
+}
+
+/** Refresh a little before the stored expiry, so a token that dies mid-request still refreshes. */
+const TOKEN_EXPIRY_BUFFER_MS = 60_000;
+
+/**
+ * Whether the stored token still has time left on it. An absent or unparsable expiry counts as
+ * expired, so callers fall back to refreshing when the expiry is unknown.
+ */
+export function isTokenExpiryInFuture(expiresAt: unknown): boolean {
+	const timestamp = Number(expiresAt);
+	return Number.isFinite(timestamp) && Date.now() + TOKEN_EXPIRY_BUFFER_MS < timestamp;
 }
 
 function isSingleUseValue(value: unknown): boolean {
@@ -409,9 +479,11 @@ export async function requestOAuth2(
 		}
 
 		const nodeCredentials = node.credentials[credentialsType];
+		// Stamp the expiry now so `skipRefreshWhileTokenIsFresh` can tell a live first token
+		// from one that must be renewed.
 		const initialTokenData = (await decryptOAuth2TokenDataIfConfigured(
 			additionalData,
-			data,
+			addExpiresAt(data),
 			credentials.jweEnabled === true,
 		)) as ClientOAuth2TokenData;
 		credentials.oauthTokenData = initialTokenData;
@@ -460,6 +532,19 @@ export async function requestOAuth2(
 	const tokenExpiredStatusCode = resolveTokenExpiredStatusCode(oAuth2Options, credentials);
 	const shouldSkipTokenRefresh = oAuth2Options?.skipTokenRefresh === true;
 
+	/**
+	 * A 401 means the server rejected the token, so it always earns a refresh. Any other
+	 * configured status can be ambiguous (a gateway that answers 404 for both an expired token
+	 * and a missing page), so `skipRefreshWhileTokenIsFresh` lets a caller ask for the stored
+	 * expiry to be checked first, instead of paying a refresh per missing item.
+	 */
+	const shouldRefreshToken = (status: unknown): boolean => {
+		if (shouldSkipTokenRefresh || isAiGatewayManaged(node, credentialsType)) return false;
+		if (!isTokenExpiredStatusCode(status, tokenExpiredStatusCode)) return false;
+		if (status === 401 || oAuth2Options?.skipRefreshWhileTokenIsFresh !== true) return true;
+		return !isTokenExpiryInFuture(credentials.oauthTokenData?.n8n_expires_at);
+	};
+
 	const refreshCtx: RefreshOAuth2TokenContext = {
 		credentials,
 		token,
@@ -498,7 +583,7 @@ export async function requestOAuth2(
 
 	if (isN8nRequest) {
 		return await this.helpers.httpRequest(newRequestOptions).catch(async (error: AxiosError) => {
-			if (!shouldSkipTokenRefresh && error.response?.status === tokenExpiredStatusCode) {
+			if (shouldRefreshToken(error.response?.status)) {
 				return await retryWithNewToken(
 					async (opts) => await this.helpers.httpRequest(opts),
 					() => {
@@ -515,19 +600,18 @@ export async function requestOAuth2(
 		.then((response) => {
 			const requestOptions = newRequestOptions as any;
 			if (
-				!shouldSkipTokenRefresh &&
 				requestOptions.resolveWithFullResponse === true &&
 				requestOptions.simple === false &&
-				response.statusCode === tokenExpiredStatusCode
+				shouldRefreshToken(response.statusCode)
 			) {
 				throw response;
 			}
 			return response;
 		})
 		.catch(async (error: IResponseError) => {
-			if (!shouldSkipTokenRefresh && error.statusCode === tokenExpiredStatusCode) {
+			if (shouldRefreshToken(error.statusCode)) {
 				return await retryWithNewToken(
-					async (opts) => await this.helpers.request(opts as IRequestOptions),
+					async (opts) => await this.helpers.request(opts),
 					() => {
 						// Under simple:false the "error" is the full 401 response thrown above;
 						// hand it back resolved, matching what the caller gets without a retry
@@ -629,13 +713,22 @@ export async function refreshOAuth2Token(
 	const credentials = (await this.getCredentials(
 		credentialsType,
 	)) as unknown as OAuth2CredentialData;
+	// Nothing to refresh: the node's next request surfaces the gateway's own error.
+	if (isAiGatewayManaged(node, credentialsType)) {
+		return credentials.oauthTokenData as ClientOAuth2TokenData;
+	}
 	if (credentials.grantType === 'authorizationCode' && credentials.oauthTokenData === undefined) {
 		throw new UserError('OAuth credentials not connected');
 	}
 
 	const oAuthClient = createOAuth2Client(credentials, additionalData.ssrfBridge);
-	const oauthTokenData = credentials.oauthTokenData as ClientOAuth2TokenData;
-	const token = buildSigningToken(oAuthClient, oauthTokenData, oAuth2Options);
+	const oauthTokenData = credentials.oauthTokenData as ClientOAuth2TokenData | undefined;
+	// Client-credentials grants acquire their first token through refreshOrFetchToken as well.
+	const token = buildSigningToken(
+		oAuthClient,
+		oauthTokenData ?? { access_token: '', refresh_token: '' },
+		oAuth2Options,
+	);
 
 	const newToken = await refreshOrFetchToken({
 		credentials,

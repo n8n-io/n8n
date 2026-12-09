@@ -2,7 +2,9 @@ import * as openai from '@langchain/openai';
 import type { ISupplyDataFunctions } from 'n8n-workflow';
 
 import * as langchainChatModelAdapter from 'src/adapters/langchain-chat-model';
-import { supplyModel } from 'src/suppliers/supplyModel';
+import { BaseChatModel } from 'src/chat-model/base';
+import type { ChatModel } from 'src/types/chat-model';
+import { isOpenAiModel, supplyModel } from 'src/suppliers/supplyModel';
 import * as failedAttemptHandler from 'src/utils/failed-attempt-handler/n8nLlmFailedAttemptHandler';
 import * as httpProxyAgent from 'src/utils/http-proxy-agent';
 import * as n8nLlmTracing from 'src/utils/n8n-llm-tracing';
@@ -20,6 +22,7 @@ vi.mock('@langchain/openai', () => ({
 
 vi.mock('src/utils/http-proxy-agent', () => ({
 	getProxyAgent: vi.fn().mockReturnValue({ __agent: true }),
+	aiClientFetch: vi.fn(),
 }));
 
 vi.mock('src/utils/n8n-llm-tracing', () => ({
@@ -34,24 +37,27 @@ vi.mock('src/utils/failed-attempt-handler/n8nLlmFailedAttemptHandler', () => ({
 
 vi.mock('src/adapters/langchain-chat-model', () => ({
 	LangchainChatModelAdapter: vi.fn(function () {
-		return mockLangchainAdapterInstance;
+		return { ...mockLangchainAdapterInstance };
 	}),
 }));
 
 const ChatOpenAI = vi.mocked(openai.ChatOpenAI);
 const LangchainChatModelAdapter = vi.mocked(langchainChatModelAdapter.LangchainChatModelAdapter);
 const getProxyAgent = vi.mocked(httpProxyAgent.getProxyAgent);
+const aiClientFetch = vi.mocked(httpProxyAgent.aiClientFetch);
 const makeN8nLlmFailedAttemptHandler = vi.mocked(
 	failedAttemptHandler.makeN8nLlmFailedAttemptHandler,
 );
 const N8nLlmTracing = vi.mocked(n8nLlmTracing.N8nLlmTracing);
 
 describe('supplyModel', () => {
+	const egressFilter = { createSecureLookup: vi.fn() };
 	const mockCtx = {
 		getNode: vi.fn(),
 		addOutputData: vi.fn(),
 		addInputData: vi.fn(),
 		getNextRunIndex: vi.fn(),
+		helpers: { getSecureEgressFilter: vi.fn().mockReturnValue(egressFilter) },
 	} as unknown as ISupplyDataFunctions;
 
 	beforeEach(() => {
@@ -80,6 +86,7 @@ describe('supplyModel', () => {
 					model: 'gpt-4',
 					apiKey: 'test-key',
 					configuration: expect.objectContaining({
+						fetch: aiClientFetch,
 						baseURL: 'https://api.openai.com',
 					}),
 					onFailedAttempt: expect.any(Function),
@@ -190,10 +197,14 @@ describe('supplyModel', () => {
 				timeout: 12345,
 			});
 
-			expect(getProxyAgent).toHaveBeenCalledWith('https://api.openai.com', {
-				headersTimeout: 12345,
-				bodyTimeout: 12345,
-			});
+			expect(getProxyAgent).toHaveBeenCalledWith(
+				'https://api.openai.com',
+				{
+					headersTimeout: 12345,
+					bodyTimeout: 12345,
+				},
+				egressFilter,
+			);
 
 			expect(ChatOpenAI).toHaveBeenCalledWith(
 				expect.objectContaining({
@@ -253,5 +264,52 @@ describe('supplyModel', () => {
 			expect(LangchainChatModelAdapter).toHaveBeenCalledWith(modelWithoutType, mockCtx);
 			expect(ChatOpenAI).not.toHaveBeenCalled();
 		});
+	});
+});
+
+describe('isOpenAiModel', () => {
+	class OpenAiTypedChatModel extends BaseChatModel {
+		readonly type = 'openai';
+
+		async generate(): Promise<never> {
+			throw new Error('not used');
+		}
+
+		stream(): AsyncIterable<never> {
+			throw new Error('not used');
+		}
+	}
+
+	it('accepts an OpenAI-compatible config', () => {
+		expect(
+			isOpenAiModel({ type: 'openai', baseUrl: 'https://llm.test/v1', apiKey: 'k', model: 'm' }),
+		).toBe(true);
+	});
+
+	it.each([
+		['a BaseChatModel with type "openai"', new OpenAiTypedChatModel('vendor', 'm')],
+		[
+			'a plain ChatModel',
+			{
+				provider: 'vendor',
+				modelId: 'm',
+				generate: vi.fn<ChatModel['generate']>(),
+				stream: vi.fn<ChatModel['stream']>(),
+				withTools: vi.fn<ChatModel['withTools']>(),
+			} satisfies ChatModel,
+		],
+		[
+			'a ChatModel with type "openai" that fails instanceof (another copy of the package)',
+			{
+				type: 'openai',
+				provider: 'vendor',
+				modelId: 'm',
+				generate: vi.fn<ChatModel['generate']>(),
+				stream: vi.fn<ChatModel['stream']>(),
+				withTools: vi.fn<ChatModel['withTools']>(),
+			} satisfies ChatModel & { type: 'openai' },
+		],
+	])('rejects %s', (_, model) => {
+		expect(isOpenAiModel(model)).toBe(false);
 	});
 });

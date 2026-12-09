@@ -1,8 +1,10 @@
 import { NodeConnectionTypes, NodeOperationError, parseErrorMetadata } from 'n8n-workflow';
 import type {
+	DisplayCondition,
 	ExecuteWorkflowData,
 	IExecuteFunctions,
 	INodeExecutionData,
+	INodeProperties,
 	INodeType,
 	INodeTypeDescription,
 } from 'n8n-workflow';
@@ -13,6 +15,56 @@ import { localResourceMapping } from './methods';
 import { generatePairedItemData } from '../../../utils/utilities';
 import { getCurrentWorkflowInputData } from '../../../utils/workflowInputsResourceMapping/GenericFunctions';
 
+// Two variants of the same property: 1.4+ sets `alwaysConvertFieldsToString`, so the
+// engine derives string casting from the description instead of the stored
+// `convertFieldsToString` value. Earlier versions keep reading the stored value,
+// because deriving it there would reject inputs that saved workflows pass through.
+const workflowInputsProperty = (
+	versionCondition: DisplayCondition,
+	alwaysConvertFieldsToString: boolean,
+): INodeProperties => ({
+	displayName: 'Workflow Inputs',
+	name: 'workflowInputs',
+	type: 'resourceMapper',
+	noDataExpression: true,
+	default: {
+		mappingMode: 'defineBelow',
+		value: null,
+	},
+	required: true,
+	builderHint: {
+		propertyHint:
+			"The default { mappingMode: 'defineBelow', value: null } is only a temporary UI initialization state and must never be emitted in a workflow. Omit workflowInputs when the selected sub-workflow's trigger is set to 'Accept all data'. When the trigger declares inputs, pass the full Resource Mapper object and make the value and schema fields exactly match the declared input names and types.",
+	},
+	typeOptions: {
+		loadOptionsDependsOn: ['workflowId.value'],
+		resourceMapper: {
+			localResourceMapperMethod: 'loadSubWorkflowInputs',
+			valuesLabel: 'Workflow Inputs',
+			mode: 'map',
+			fieldWords: {
+				singular: 'input',
+				plural: 'inputs',
+			},
+			addAllFields: true,
+			multiKeyMatch: false,
+			supportAutoMap: false,
+			showTypeConversionOptions: true,
+			alwaysConvertFieldsToString,
+			refreshStaleSchemaOnOpen: true,
+		},
+	},
+	displayOptions: {
+		show: {
+			source: ['database'],
+			'@version': [versionCondition],
+		},
+		hide: {
+			workflowId: [''],
+		},
+	},
+});
+
 export class ExecuteWorkflow implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'Execute Sub-workflow',
@@ -20,7 +72,7 @@ export class ExecuteWorkflow implements INodeType {
 		icon: 'node:execute-sub-workflow',
 		iconColor: 'orange-red',
 		group: ['transform'],
-		version: [1, 1.1, 1.2, 1.3],
+		version: [1, 1.1, 1.2, 1.3, 1.4],
 		subtitle: '={{"Workflow: " + $parameter["workflowId"]}}',
 		description: 'Execute another workflow',
 		defaults: {
@@ -66,7 +118,6 @@ workflowInputs: {
     },
   ],
   attemptToConvertTypes: false,
-  convertFieldsToString: true,
 }
 </pattern>
 </patterns>`,
@@ -105,37 +156,14 @@ workflowInputs: {
 						description: 'Load the workflow from the database by ID',
 					},
 					{
-						name: 'Local File',
-						value: 'localFile',
-						description: 'Load the workflow from a locally saved file',
-					},
-					{
 						name: 'Parameter',
 						value: 'parameter',
 						description: 'Load the workflow from a parameter',
-					},
-					{
-						name: 'URL',
-						value: 'url',
-						description: 'Load the workflow from an URL',
 					},
 				],
 				default: 'database',
 				description: 'Where to get the workflow to execute from',
 				displayOptions: { show: { '@version': [{ _cnd: { lte: 1.1 } }] } },
-			},
-			{
-				displayName:
-					'The "Local File" and "URL" sources are deprecated and will be removed in a future version. Import the workflow into this n8n instance and use the "Database" source, or paste its JSON into the "Parameter" source instead.',
-				name: 'sourceDeprecationNotice',
-				type: 'notice',
-				default: '',
-				displayOptions: {
-					show: {
-						source: ['localFile', 'url'],
-						'@version': [{ _cnd: { lte: 1.1 } }],
-					},
-				},
 			},
 			{
 				displayName: 'Source',
@@ -191,24 +219,6 @@ workflowInputs: {
 				required: true,
 			},
 			// ----------------------------------
-			//         source:localFile
-			// ----------------------------------
-			{
-				displayName: 'Workflow Path',
-				name: 'workflowPath',
-				type: 'string',
-				displayOptions: {
-					show: {
-						source: ['localFile'],
-					},
-				},
-				default: '',
-				placeholder: '/data/workflow.json',
-				required: true,
-				description: 'The path to local JSON workflow file to execute',
-			},
-
-			// ----------------------------------
 			//         source:parameter
 			// ----------------------------------
 			{
@@ -228,23 +238,6 @@ workflowInputs: {
 				description: 'The workflow JSON code to execute',
 			},
 
-			// ----------------------------------
-			//         source:url
-			// ----------------------------------
-			{
-				displayName: 'Workflow URL',
-				name: 'workflowUrl',
-				type: 'string',
-				displayOptions: {
-					show: {
-						source: ['url'],
-					},
-				},
-				default: '',
-				placeholder: 'https://example.com/workflow.json',
-				required: true,
-				description: 'The URL from which to load the workflow from',
-			},
 			{
 				displayName:
 					'Any data you pass into this node will be output by the Execute Workflow Trigger. <a href="https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.executeworkflow/" target="_blank">More info</a>',
@@ -253,47 +246,8 @@ workflowInputs: {
 				default: '',
 				displayOptions: { show: { '@version': [{ _cnd: { lte: 1.1 } }] } },
 			},
-			{
-				displayName: 'Workflow Inputs',
-				name: 'workflowInputs',
-				type: 'resourceMapper',
-				noDataExpression: true,
-				default: {
-					mappingMode: 'defineBelow',
-					value: null,
-				},
-				required: true,
-				builderHint: {
-					propertyHint:
-						"The default { mappingMode: 'defineBelow', value: null } is only a temporary UI initialization state and must never be emitted in a workflow. Omit workflowInputs when the selected sub-workflow's trigger is set to 'Accept all data'. When the trigger declares inputs, pass the full Resource Mapper object and make the value and schema fields exactly match the declared input names and types.",
-				},
-				typeOptions: {
-					loadOptionsDependsOn: ['workflowId.value'],
-					resourceMapper: {
-						localResourceMapperMethod: 'loadSubWorkflowInputs',
-						valuesLabel: 'Workflow Inputs',
-						mode: 'map',
-						fieldWords: {
-							singular: 'input',
-							plural: 'inputs',
-						},
-						addAllFields: true,
-						multiKeyMatch: false,
-						supportAutoMap: false,
-						showTypeConversionOptions: true,
-						refreshStaleSchemaOnOpen: true,
-					},
-				},
-				displayOptions: {
-					show: {
-						source: ['database'],
-						'@version': [{ _cnd: { gte: 1.2 } }],
-					},
-					hide: {
-						workflowId: [''],
-					},
-				},
-			},
+			workflowInputsProperty({ _cnd: { between: { from: 1.2, to: 1.3 } } }, false),
+			workflowInputsProperty({ _cnd: { gte: 1.4 } }, true),
 			{
 				displayName: 'Mode',
 				name: 'mode',
@@ -314,18 +268,6 @@ workflowInputs: {
 					},
 				],
 				default: 'once',
-			},
-			{
-				displayName:
-					'"Run once for each item" is deprecated and will be removed in a future version. To run the sub-workflow once per item, add a "Loop Over Items" node before this node and use "Run once with all items".',
-				name: 'eachModeDeprecationNotice',
-				type: 'notice',
-				default: '',
-				displayOptions: {
-					show: {
-						mode: ['each'],
-					},
-				},
 			},
 			{
 				displayName: 'Options',

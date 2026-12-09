@@ -15,10 +15,11 @@ import {
 	type CreateCredentialFn,
 } from './tools';
 import type { N8nClient } from '../../clients/n8n-client';
-import { createOneCredential } from '../../credentials/seeder';
+import { createOneCredential, type SimulatedCredentialData } from '../../credentials/seeder';
 import { buildAutoApprovePayload } from '../../harness/chat-loop';
 import type { NextMessageDecision } from '../../harness/chat-loop';
 import type { EvalLogger } from '../../harness/logger';
+import { savedWorkflowsFromEvents } from '../../outcome/event-parser';
 import type { CapturedEvent, ConversationTurn } from '../../types';
 import { getEventPayload } from '../confirmation-payload';
 import { getNestedRecord, getString } from '../safe-extract';
@@ -50,6 +51,10 @@ export interface CredentialCreationConfig {
 	 *  credentials with no way to tell which one an agent picked). Defaults to
 	 *  a fresh, unshared `Map` if omitted. */
 	nameCounts?: Map<string, number>;
+	/** The build's project. Absent: the client's personal project. */
+	projectId?: string;
+	/** Set in a run against simulated services: a credential of a type they issue is a real account there. */
+	simulatedData?: SimulatedCredentialData;
 }
 
 /**
@@ -92,6 +97,7 @@ const DEFAULT_MESSAGE_BUDGET = 5;
 export interface UserProxyConfig {
 	conversation: ConversationTurn[];
 	messageBudget?: number;
+	allowUserExecution?: boolean;
 	modelId?: string;
 	logger?: EvalLogger;
 	/** Test seam — inject a fake agent. */
@@ -99,6 +105,8 @@ export interface UserProxyConfig {
 	/** Wire this in to let `manual` create a real credential when a setup card
 	 *  shows zero existing candidates — see `CredentialCreationConfig`. */
 	credentialCreation?: CredentialCreationConfig;
+	/** What the user knows of their own accounts on the run's services. See `PromptContext`. */
+	accountNotes?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -123,8 +131,11 @@ export class UserProxyLlm {
 	private readonly responseByRequestId = new Map<string, InstanceAiConfirmRequest>();
 	private readonly sentScriptUserTurnIndexes = new Set<number>();
 	private readonly decisionStats: ProxyDecisionStats = {};
+	private readonly allowUserExecution: boolean;
+	private savedWorkflows: ReturnType<typeof savedWorkflowsFromEvents> = [];
 
 	private readonly credentialCreation?: CredentialCreationConfig;
+	private readonly accountNotes?: string;
 	/** Mutable running copy of `credentialCreation.allowlistedCredentialIds` —
 	 *  grows as `createCredential` mints new ones, since the allowlist endpoint
 	 *  replaces the whole list rather than appending. */
@@ -139,11 +150,18 @@ export class UserProxyLlm {
 
 	constructor(config: UserProxyConfig) {
 		this.script = config.conversation;
+		this.allowUserExecution = config.allowUserExecution ?? false;
 		this.messageBudget = config.messageBudget ?? DEFAULT_MESSAGE_BUDGET;
 		this.logger = config.logger;
 		this.agent =
-			config.agent ?? createUserProxyAgent({ modelId: config.modelId, logger: config.logger });
+			config.agent ??
+			createUserProxyAgent({
+				modelId: config.modelId,
+				logger: config.logger,
+				allowUserExecution: config.allowUserExecution,
+			});
 		this.credentialCreation = config.credentialCreation;
+		this.accountNotes = config.accountNotes;
 		this.allowlistedCredentialIds = config.credentialCreation?.allowlistedCredentialIds ?? [];
 		this.bypassCredentialTestIds = config.credentialCreation?.bypassCredentialTestIds ?? [];
 		this.createdCredentialNameCounts =
@@ -161,6 +179,14 @@ export class UserProxyLlm {
 	}
 
 	ingestEvents(events: CapturedEvent[]): void {
+		if (this.allowUserExecution) {
+			this.savedWorkflows = [
+				...new Map(
+					savedWorkflowsFromEvents(events).map((workflow) => [workflow.id, workflow]),
+				).values(),
+			];
+		}
+
 		const newEvents = events.slice(this.ingestedEventCount);
 		this.ingestedEventCount = events.length;
 
@@ -183,6 +209,12 @@ export class UserProxyLlm {
 				this.actualTranscript.push({ role: 'assistant', text: pendingAssistantText });
 			}
 		}
+	}
+
+	/** Record a whole assistant reply, for builders that don't emit n8n SSE events. */
+	recordAssistantMessage(text: string): void {
+		if (text.trim().length === 0) return;
+		this.actualTranscript.push({ role: 'assistant', text });
 	}
 
 	async respondToConfirmation(event: CapturedEvent): Promise<InstanceAiConfirmRequest> {
@@ -254,13 +286,20 @@ export class UserProxyLlm {
 			// throw here means that invariant broke, not a normal runtime failure.
 			throw new Error('createCredential invoked without a credentialCreation config');
 		}
-		const { client, threadId, createdCredentialIds } = this.credentialCreation;
+		const { client, threadId, createdCredentialIds, projectId, simulatedData } =
+			this.credentialCreation;
 		const created = await createOneCredential(
 			client,
 			credentialType,
 			undefined,
 			this.createdCredentialNameCounts,
-			{ logger: this.logger, setupHint: options?.setupHint },
+			{
+				logger: this.logger,
+				setupHint: options?.setupHint,
+				projectId,
+				// A credential that the user says does not authenticate keeps its placeholder token.
+				...(options?.works === false ? {} : { simulatedData }),
+			},
 		);
 		createdCredentialIds?.add(created.id);
 		this.allowlistedCredentialIds = [...this.allowlistedCredentialIds, created.id];
@@ -269,7 +308,9 @@ export class UserProxyLlm {
 		// Registering the bypass here — in the allowlist call the creation already
 		// makes — keeps it strictly before the confirmation response is sent, which
 		// is when the product runs that test. Keep this ordering if you refactor.
-		if (options?.works === true) {
+		// An account on a simulated service passes its real test, and a bypass would
+		// also turn its lookups off.
+		if (options?.works === true && !created.simulated) {
 			this.bypassCredentialTestIds = [...this.bypassCredentialTestIds, created.id];
 			this.bumpStat('credential-test-bypassed');
 		}
@@ -310,7 +351,11 @@ export class UserProxyLlm {
 		}
 
 		const prompt = buildFollowUpPrompt(this.promptContext());
-		const decision = await this.agent.decide(prompt, 'user-turn');
+		const decision = await this.agent.decide(
+			prompt,
+			'user-turn',
+			this.savedWorkflows.map(({ id }) => id),
+		);
 		if (!decision) {
 			const [next] = this.remainingUserScriptTurns();
 			if (!next || hasStageDirection(next.text)) {
@@ -337,6 +382,9 @@ export class UserProxyLlm {
 				kind: 'followUp',
 				message,
 				...(decision.renameWorkflowTo ? { renameWorkflowTo: decision.renameWorkflowTo } : {}),
+				// Like the rename, the mid-run execution is a harness side effect at
+				// this turn boundary, not something the user says.
+				...(decision.runWorkflowId ? { runWorkflowId: decision.runWorkflowId } : {}),
 			};
 		}
 		if (decision.action !== 'declare_done') {
@@ -357,6 +405,8 @@ export class UserProxyLlm {
 		return {
 			script: this.script,
 			actualTranscript: this.actualTranscript,
+			savedWorkflows: this.allowUserExecution ? this.savedWorkflows : undefined,
+			accountNotes: this.accountNotes,
 		};
 	}
 
@@ -413,14 +463,7 @@ export class UserProxyLlm {
 			return undefined;
 		}
 
-		// ask-user questions go to the LLM; only single-blob plan-review/text are scripted here.
-		if (inputType === 'plan-review') {
-			const userInput = this.consumeAllRemainingUserScriptTurns(
-				'Before I approve, use these details:',
-			);
-			if (userInput) return { kind: 'approval', approved: false, userInput };
-		}
-
+		// ask_user questions go to the LLM; only single-blob text is scripted here.
 		if (inputType === 'text') {
 			const userInput = this.consumeAllRemainingUserScriptTurns();
 			if (userInput) return { kind: 'approval', approved: true, userInput };
@@ -455,7 +498,7 @@ export class UserProxyLlm {
 		const turns: Array<{ index: number; text: string }> = [];
 		for (let index = 0; index < this.script.length; index++) {
 			const turn = this.script[index];
-			if (!turn || turn.role !== 'user' || this.sentScriptUserTurnIndexes.has(index)) continue;
+			if (turn?.role !== 'user' || this.sentScriptUserTurnIndexes.has(index)) continue;
 			turns.push({ index, text: turn.text });
 		}
 		return turns;

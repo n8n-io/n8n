@@ -1,0 +1,15 @@
+type: object
+properties:
+  policyId:
+    type: string
+    nullable: true
+    format: uuid
+    description: The ID of the policy, or null for no policy.
+  policyName:
+    type: string
+    nullable: true
+    description: The name of the policy, or null for no policy.
+    example: Standard team
+required:
+  - policyId
+  - policyName

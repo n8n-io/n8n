@@ -5,8 +5,9 @@ import type { RouteLocationNormalizedLoaded } from 'vue-router';
 import { useRoute, useRouter } from 'vue-router';
 import WorkflowExecutionsCard from './WorkflowExecutionsCard.vue';
 import WorkflowExecutionsInfoAccordion from './WorkflowExecutionsInfoAccordion.vue';
+import WorkflowExecutionsLastRunInfo from './WorkflowExecutionsLastRunInfo.vue';
 import ExecutionsFilter from '../ExecutionsFilter.vue';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { ExecutionSummary } from 'n8n-workflow';
 import { useExecutionsStore } from '../../executions.store';
 import type { IWorkflowDb } from '@/Interface';
@@ -20,7 +21,8 @@ import ExecutionStopAllText from '../ExecutionStopAllText.vue';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import { useIntersectionObserver } from '@/app/composables/useIntersectionObserver';
 
-import { N8nCheckbox, N8nHeading, N8nLoading, N8nText } from '@n8n/design-system';
+import { N8nSwitch, N8nText } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 type AutoScrollDeps = { activeExecutionSet: boolean; cardsMounted: boolean; scroll: boolean };
 
 const props = defineProps<{
@@ -172,9 +174,12 @@ const goToUpgrade = () => {
 <template>
 	<div :class="['executions-sidebar', $style.container]" data-test-id="executions-sidebar">
 		<div :class="$style.heading">
-			<N8nHeading tag="h2" size="medium" color="text-dark">
-				{{ i18n.baseText('generic.executions') }}
-			</N8nHeading>
+			<div :class="$style.title">
+				<N8nText tag="h2" step="md" color="text-dark">
+					{{ i18n.baseText('generic.executions') }}
+				</N8nText>
+				<WorkflowExecutionsLastRunInfo />
+			</div>
 
 			<ConcurrentExecutionsHeader
 				v-if="showConcurrencyHeader"
@@ -188,13 +193,14 @@ const goToUpgrade = () => {
 			<ExecutionStopAllText :executions="props.executions" />
 		</div>
 		<div :class="$style.controls">
-			<N8nCheckbox
+			<N8nSwitch
 				v-model="executionsStore.autoRefresh"
-				data-test-id="auto-refresh-checkbox"
+				data-test-id="auto-refresh-switch"
 				:label="i18n.baseText('executionsList.autoRefresh')"
 				@update:model-value="onAutoRefreshChange"
 			/>
 			<ExecutionsFilter
+				:initial-filters="executionsStore.filters"
 				popover-side="right"
 				popover-align="start"
 				:workflow-id="props.workflow?.id"
@@ -276,6 +282,12 @@ const goToUpgrade = () => {
 	padding-right: var(--spacing--md);
 }
 
+.title {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--3xs);
+}
+
 .controls {
 	display: flex;
 	align-items: center;
@@ -301,7 +313,7 @@ const goToUpgrade = () => {
 	}
 
 	// Lower first execution card so fader is not visible when not scrolled
-	& > div:first-child {
+	& > div:first-child:not(.noResultsContainer) {
 		margin-top: 3px;
 	}
 }
@@ -322,7 +334,10 @@ const goToUpgrade = () => {
 
 .noResultsContainer {
 	width: 100%;
-	margin-top: var(--spacing--2xl);
+	height: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
 	text-align: center;
 }
 

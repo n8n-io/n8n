@@ -3,9 +3,12 @@ import { describe, it, expect } from 'vitest';
 import {
 	HIGH_REASONING_DEFAULT_MAX_OUTPUT_TOKENS,
 	applyToolProviderOptionDefaults,
+	fitThinkingBudgetIntoOutputLimit,
 	getProviderQuirks,
 	resolveDefaultMaxOutputTokens,
 } from '../model/provider-quirks';
+
+const OFFICIAL = { isOfficialApi: true };
 
 describe('getProviderQuirks', () => {
 	it('returns an empty object for an unknown provider', () => {
@@ -37,7 +40,11 @@ describe('applyToolProviderOptionDefaults', () => {
 describe('thinkingToProviderOptions', () => {
 	it('anthropic: budget-thinking model defaults budgetTokens to 10000', () => {
 		expect(
-			getProviderQuirks('anthropic').thinkingToProviderOptions?.({}, 'anthropic/claude-sonnet-4-5'),
+			getProviderQuirks('anthropic').thinkingToProviderOptions?.(
+				{},
+				'anthropic/claude-sonnet-4-5',
+				OFFICIAL,
+			),
 		).toEqual({
 			anthropic: { thinking: { type: 'enabled', budgetTokens: 10000 } },
 		});
@@ -48,6 +55,26 @@ describe('thinkingToProviderOptions', () => {
 			getProviderQuirks('anthropic').thinkingToProviderOptions?.(
 				{ mode: 'adaptive' },
 				'anthropic/claude-sonnet-5',
+				OFFICIAL,
+			),
+		).toEqual({
+			anthropic: {
+				thinking: {
+					type: 'adaptive',
+					display: 'summarized',
+					blockBinding: { prefixMismatchBehavior: 'drop_block' },
+				},
+				effort: 'medium',
+			},
+		});
+	});
+
+	it('anthropic: omits blockBinding when the model does not call the official API', () => {
+		expect(
+			getProviderQuirks('anthropic').thinkingToProviderOptions?.(
+				{ mode: 'adaptive' },
+				'anthropic/claude-haiku-5-5',
+				{ isOfficialApi: false },
 			),
 		).toEqual({
 			anthropic: {
@@ -62,10 +89,15 @@ describe('thinkingToProviderOptions', () => {
 			getProviderQuirks('anthropic').thinkingToProviderOptions?.(
 				{ mode: 'adaptive', effort: 'high' },
 				'anthropic/claude-sonnet-5',
+				OFFICIAL,
 			),
 		).toEqual({
 			anthropic: {
-				thinking: { type: 'adaptive', display: 'summarized' },
+				thinking: {
+					type: 'adaptive',
+					display: 'summarized',
+					blockBinding: { prefixMismatchBehavior: 'drop_block' },
+				},
 				effort: 'high',
 			},
 		});
@@ -78,10 +110,15 @@ describe('thinkingToProviderOptions', () => {
 			getProviderQuirks('anthropic').thinkingToProviderOptions?.(
 				{ budgetTokens: 4000 },
 				'anthropic/claude-sonnet-5',
+				OFFICIAL,
 			),
 		).toEqual({
 			anthropic: {
-				thinking: { type: 'adaptive', display: 'summarized' },
+				thinking: {
+					type: 'adaptive',
+					display: 'summarized',
+					blockBinding: { prefixMismatchBehavior: 'drop_block' },
+				},
 				effort: 'medium',
 			},
 		});
@@ -92,6 +129,7 @@ describe('thinkingToProviderOptions', () => {
 			getProviderQuirks('anthropic').thinkingToProviderOptions?.(
 				{ mode: 'adaptive' },
 				'anthropic/claude-sonnet-4-5',
+				OFFICIAL,
 			),
 		).toEqual({
 			anthropic: { thinking: { type: 'enabled', budgetTokens: 10000 } },
@@ -103,6 +141,7 @@ describe('thinkingToProviderOptions', () => {
 			getProviderQuirks('anthropic').thinkingToProviderOptions?.(
 				{ mode: 'enabled', effort: 'medium' },
 				'anthropic/claude-sonnet-4-5',
+				OFFICIAL,
 			),
 		).toEqual({
 			anthropic: {
@@ -117,6 +156,7 @@ describe('thinkingToProviderOptions', () => {
 			getProviderQuirks('anthropic').thinkingToProviderOptions?.(
 				{ mode: 'enabled', effort: 'medium', budgetTokens: 5000 },
 				'anthropic/claude-sonnet-4-5',
+				OFFICIAL,
 			),
 		).toEqual({
 			anthropic: {
@@ -131,6 +171,7 @@ describe('thinkingToProviderOptions', () => {
 			getProviderQuirks('google-vertex-anthropic').thinkingToProviderOptions?.(
 				{ mode: 'adaptive', effort: 'medium' },
 				'google-vertex-anthropic/claude-opus-4-8',
+				OFFICIAL,
 			),
 		).toEqual({
 			anthropic: {
@@ -148,7 +189,9 @@ describe('thinkingToProviderOptions', () => {
 	});
 
 	it('openai: defaults reasoningEffort to medium', () => {
-		expect(getProviderQuirks('openai').thinkingToProviderOptions?.({}, 'openai/gpt-5')).toEqual({
+		expect(
+			getProviderQuirks('openai').thinkingToProviderOptions?.({}, 'openai/gpt-5', OFFICIAL),
+		).toEqual({
 			openai: { reasoningEffort: 'medium', reasoningSummary: null },
 		});
 	});
@@ -158,6 +201,7 @@ describe('thinkingToProviderOptions', () => {
 			getProviderQuirks('openai').thinkingToProviderOptions?.(
 				{ reasoningEffort: 'medium' },
 				'openai/gpt-5.6-sol',
+				OFFICIAL,
 			),
 		).toEqual({
 			openai: { reasoningEffort: 'medium', reasoningSummary: null },
@@ -166,6 +210,7 @@ describe('thinkingToProviderOptions', () => {
 			getProviderQuirks('openai').thinkingToProviderOptions?.(
 				{ reasoningEffort: 'xhigh' },
 				'openai/gpt-5.6-sol',
+				OFFICIAL,
 			),
 		).toEqual({
 			openai: { reasoningEffort: 'xhigh', reasoningSummary: null },
@@ -177,6 +222,7 @@ describe('thinkingToProviderOptions', () => {
 			getProviderQuirks('google').thinkingToProviderOptions?.(
 				{ thinkingBudget: 2048, thinkingLevel: 'high' },
 				'google/gemini-3-pro',
+				OFFICIAL,
 			),
 		).toEqual({
 			google: { thinkingConfig: { thinkingBudget: 2048, thinkingLevel: 'high' } },
@@ -184,7 +230,9 @@ describe('thinkingToProviderOptions', () => {
 	});
 
 	it('xai: defaults reasoningEffort to high', () => {
-		expect(getProviderQuirks('xai').thinkingToProviderOptions?.({}, 'xai/grok-4')).toEqual({
+		expect(
+			getProviderQuirks('xai').thinkingToProviderOptions?.({}, 'xai/grok-4', OFFICIAL),
+		).toEqual({
 			xai: { reasoningEffort: 'high' },
 		});
 	});
@@ -196,16 +244,25 @@ describe('thinkingToProviderOptions', () => {
 					reasoningEffort: 'high',
 				},
 				'custom/Kimi-K3',
+				OFFICIAL,
 			),
 		).toEqual({
 			custom: { reasoningEffort: 'high' },
 		});
 	});
 
+	it('ollama: forwards an explicit reasoning setting without a default', () => {
+		const options = getProviderQuirks('ollama').thinkingToProviderOptions;
+		expect(options?.({ reasoningEffort: 'none' }, 'ollama/gemma4:latest', OFFICIAL)).toEqual({
+			ollama: { reasoningEffort: 'none' },
+		});
+		expect(options?.({}, 'ollama/gemma4:latest', OFFICIAL)).toEqual({});
+	});
+
 	it('custom: omits reasoning effort when unset', () => {
-		expect(getProviderQuirks('custom').thinkingToProviderOptions?.({}, 'custom/Kimi-K3')).toEqual(
-			{},
-		);
+		expect(
+			getProviderQuirks('custom').thinkingToProviderOptions?.({}, 'custom/Kimi-K3', OFFICIAL),
+		).toEqual({});
 	});
 
 	it('moonshotai: maps reasoningEffort to providerOptions.moonshotai', () => {
@@ -215,6 +272,7 @@ describe('thinkingToProviderOptions', () => {
 					reasoningEffort: 'low',
 				},
 				'moonshotai/kimi-k3',
+				OFFICIAL,
 			),
 		).toEqual({
 			moonshotai: { reasoningEffort: 'low' },
@@ -232,8 +290,58 @@ describe('resolveDefaultMaxOutputTokens', () => {
 		expect(resolveDefaultMaxOutputTokens(modelId)).toBe(HIGH_REASONING_DEFAULT_MAX_OUTPUT_TOKENS);
 	});
 
+	it.each(['minimax/MiniMax-M3', 'MiniMax/MiniMax-M2.7'] as const)(
+		'raises the output cap for a direct MiniMax model: %s',
+		(modelId) => {
+			expect(resolveDefaultMaxOutputTokens(modelId)).toBe(HIGH_REASONING_DEFAULT_MAX_OUTPUT_TOKENS);
+		},
+	);
+
 	it('leaves unrelated models unset', () => {
 		expect(resolveDefaultMaxOutputTokens('custom/deepseek-ai/DeepSeek-V4-Pro')).toBeUndefined();
 		expect(resolveDefaultMaxOutputTokens('anthropic/claude-sonnet-4-5')).toBeUndefined();
+		expect(resolveDefaultMaxOutputTokens('openrouter/minimax/minimax-m3')).toBeUndefined();
+	});
+});
+
+describe('fitThinkingBudgetIntoOutputLimit', () => {
+	const withBudget = (budgetTokens: number) => ({
+		anthropic: { thinking: { type: 'enabled', budgetTokens }, effort: 'low' },
+	});
+
+	it.each([
+		{ limit: 32_000, maxOutputTokens: 22_000, budgetTokens: 10_000 },
+		{ limit: 10_500, maxOutputTokens: 5_250, budgetTokens: 5_250 },
+		{ limit: 5_000, maxOutputTokens: 2_500, budgetTokens: 2_500 },
+		{ limit: 2_048, maxOutputTokens: 1_024, budgetTokens: 1_024 },
+	])(
+		'keeps a budget of $budgetTokens inside a limit of $limit',
+		({ limit, maxOutputTokens, budgetTokens }) => {
+			expect(fitThinkingBudgetIntoOutputLimit(limit, withBudget(10_000))).toEqual({
+				maxOutputTokens,
+				providerOptions: withBudget(budgetTokens),
+			});
+		},
+	);
+
+	it('turns thinking off when the limit cannot hold the minimum budget', () => {
+		expect(fitThinkingBudgetIntoOutputLimit(2_000, withBudget(10_000))).toEqual({
+			maxOutputTokens: 2_000,
+			providerOptions: { anthropic: { effort: 'low' } },
+		});
+	});
+
+	it.each<{ name: string; providerOptions?: Record<string, Record<string, unknown>> }>([
+		{
+			name: 'adaptive thinking',
+			providerOptions: { anthropic: { thinking: { type: 'adaptive' } } },
+		},
+		{ name: 'another provider', providerOptions: { openai: { reasoningEffort: 'high' } } },
+		{ name: 'no provider options' },
+	])('gives the whole limit to the request with $name', ({ providerOptions }) => {
+		expect(fitThinkingBudgetIntoOutputLimit(5_000, providerOptions)).toEqual({
+			maxOutputTokens: 5_000,
+			providerOptions,
+		});
 	});
 });

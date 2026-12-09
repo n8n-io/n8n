@@ -12,7 +12,7 @@ import { useI18n } from '@n8n/i18n';
 import { toRefs } from '@vueuse/core';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 
-import { N8nButton, N8nCard, N8nFormInputs, N8nHeading, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nCard, N8nFormInputs, N8nText } from '@n8n/design-system';
 // ---------------------------------------------------------------------------
 // #region Props
 // ---------------------------------------------------------------------------
@@ -200,11 +200,11 @@ onMounted(() => {
 		<N8nLogo size="large" :release-channel="releaseChannel" />
 		<N8nCard>
 			<div :class="$style.headerContainer">
-				<N8nHeading size="xlarge" color="text-dark">{{
+				<N8nText step="xl" color="text-dark">{{
 					showRecoveryCodeForm
 						? i18.baseText('mfa.recovery.modal.title')
 						: i18.baseText('mfa.code.modal.title')
-				}}</N8nHeading>
+				}}</N8nText>
 			</div>
 			<div :class="[$style.formContainer, reportError ? $style.formError : '']">
 				<N8nFormInputs
@@ -241,7 +241,7 @@ onMounted(() => {
 			</div>
 			<div :class="$style.footer">
 				<N8nButton
-					variant="subtle"
+					variant="outline"
 					float="left"
 					:label="i18.baseText('mfa.button.back')"
 					size="large"

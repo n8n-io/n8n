@@ -1,52 +1,108 @@
-import { render } from '@testing-library/vue';
+import { render, screen } from '@testing-library/vue';
 
 import N8nBadge from './Badge.vue';
 
-describe('components', () => {
-	describe('N8nBadge', () => {
-		describe('props', () => {
-			it('should render default theme correctly', () => {
+describe('components', function describeComponents() {
+	describe('N8nBadge', function describeN8nBadge() {
+		describe('props', function describeProps() {
+			it('should render with default values correctly', function testDefaultValues() {
 				const wrapper = render(N8nBadge, {
-					props: {
-						theme: 'default',
-						size: 'large',
-						bold: true,
-					},
 					slots: {
-						default: '<n8n-text>Default badge</n8n-text>',
-					},
-					global: {
-						stubs: ['N8nText'],
+						default: 'Default badge',
 					},
 				});
+
+				expect(screen.getByText('Default badge')).toBeVisible();
+				expect(wrapper.container.firstElementChild).toHaveClass('n8n-badge');
 				expect(wrapper.html()).toMatchSnapshot();
 			});
-			it('should render secondary theme correctly', () => {
+
+			it('should not render an empty label without a slot', function testNoLabel() {
+				const wrapper = render(N8nBadge, { props: { leadingIcon: 'arrow-up' } });
+
+				expect(wrapper.container.querySelector('.n8n-badge')).toBeInTheDocument();
+				expect(wrapper.container.querySelector('.n8n-text')).toBeNull();
+			});
+
+			it('should render the selected variant and size', function testVariantAndSize() {
 				const wrapper = render(N8nBadge, {
 					props: {
-						theme: 'secondary',
+						variant: 'secondary',
 						size: 'medium',
-						bold: false,
 					},
 					slots: {
-						default: '<n8n-text>Secondary badge</n8n-text>',
-					},
-					global: {
-						stubs: ['N8nText'],
+						default: 'Secondary badge',
 					},
 				});
+
+				expect(screen.getByText('Secondary badge')).toBeVisible();
 				expect(wrapper.html()).toMatchSnapshot();
 			});
-			it('should render with default values correctly', () => {
+
+			it('should render a button when clickable', function testClickable() {
 				const wrapper = render(N8nBadge, {
-					slots: {
-						default: '<n8n-text>A Badge</n8n-text>',
+					props: {
+						clickable: true,
 					},
-					global: {
-						stubs: ['N8nText'],
+					slots: {
+						default: 'Clickable badge',
 					},
 				});
+
+				expect(screen.getByRole('button', { name: 'Clickable badge' })).toHaveAttribute(
+					'type',
+					'button',
+				);
+				expect(screen.getByRole('button', { name: 'Clickable badge' })).toHaveClass('n8n-badge');
 				expect(wrapper.html()).toMatchSnapshot();
+			});
+
+			it('should apply the icon class when leading and trailing icons are present', function testIconClass() {
+				render(N8nBadge, {
+					props: {
+						leadingIcon: 'check',
+						trailingIcon: 'x',
+					},
+					slots: {
+						default: 'Badge with icons',
+					},
+				});
+
+				expect(screen.getByText('Badge with icons')).toHaveClass('hasIcon');
+			});
+
+			it.each([
+				{ size: 'xxsmall', pixels: '12px' },
+				{ size: 'xsmall', pixels: '12px' },
+				{ size: 'small', pixels: '14px' },
+				{ size: 'medium', pixels: '14px' },
+				{ size: 'large', pixels: '20px' },
+				{ size: 'xlarge', pixels: '20px' },
+			] as const)(
+				'should render $pixels icons for size $size',
+				function testIconSize({ size, pixels }) {
+					const { container } = render(N8nBadge, {
+						props: { size, leadingIcon: 'check', trailingIcon: 'x' },
+						slots: { default: 'Badge' },
+					});
+
+					for (const icon of ['check', 'x']) {
+						const element = container.querySelector(`[data-icon="${icon}"]`);
+						expect(element).toHaveAttribute('width', pixels);
+						expect(element).toHaveAttribute('height', pixels);
+					}
+				},
+			);
+
+			it('should render small icons at the default size', function testDefaultIconSize() {
+				const { container } = render(N8nBadge, {
+					props: { leadingIcon: 'check' },
+					slots: { default: 'Badge' },
+				});
+
+				const element = container.querySelector('[data-icon="check"]');
+				expect(element).toHaveAttribute('width', '12px');
+				expect(element).toHaveAttribute('height', '12px');
 			});
 		});
 	});

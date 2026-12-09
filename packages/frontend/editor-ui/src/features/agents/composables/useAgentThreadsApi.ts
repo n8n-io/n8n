@@ -1,12 +1,22 @@
 import type {
+	AgentAttentionFlag,
+	AgentAttentionFlagType,
+	AgentMessageAuthor,
+	AgentPersistedMessageDto,
+	AgentSessionPreviewAccess,
 	AgentSessionLangSmithExportResponse,
 	AgentSessionOrigin,
 	AgentSessionStatus,
+	AgentSessionStopResponse,
+	AgentThreadMemoryDto,
+	AgentSessionLatestActivity,
 } from '@n8n/api-types';
 import { makeRestApiRequest } from '@n8n/rest-api-client';
 import type { IRestApiContext } from '@n8n/rest-api-client';
 
-export interface AgentExecutionThread {
+import type { AgentChatChannel } from './useAgentApi';
+
+export interface AgentExecutionThread extends AgentSessionPreviewAccess {
 	id: string;
 	agentId: string;
 	agentName: string;
@@ -29,9 +39,16 @@ export interface AgentExecutionThread {
 	source?: string | null;
 	failureSummary?: ThreadFailureSummary | null;
 	status?: AgentSessionStatus | null;
+	latestActivity?: AgentSessionLatestActivity | null;
 }
 
-export type AgentExecutionStatus = 'running' | 'success' | 'error' | 'cancelled' | 'interrupted';
+export type AgentExecutionStatus =
+	| 'running'
+	| 'success'
+	| 'error'
+	| 'cancelled'
+	| 'interrupted'
+	| 'awaiting';
 export type AgentExecutionHitlStatus = 'suspended' | 'resumed';
 export type AgentExecutionFailureKind = 'execution' | 'tool' | 'node' | 'workflow';
 export type { AgentSessionOrigin, AgentSessionStatus };
@@ -41,6 +58,8 @@ export interface AgentSessionFilters {
 	origin: AgentSessionOrigin | 'all';
 	startDate: string | Date;
 	endDate: string | Date;
+	/** Limits the list to these sessions. An empty list matches no sessions. */
+	sessionIds?: string[];
 }
 
 export function defaultAgentSessionFilters(): AgentSessionFilters {
@@ -89,9 +108,17 @@ export interface AgentExecution {
 	stoppedAt: string | null;
 	duration: number;
 	userMessage: string | null;
+	inputMessages?: AgentPersistedMessageDto[];
+	/** Chat platform user who wrote the turn; null outside chat integrations. */
+	author: AgentMessageAuthor | null;
 	attachments: AgentExecutionAttachment[] | null;
 	model: string | null;
+	/** Input tokens of the turn, cached input included. */
 	promptTokens: number | null;
+	/** Input tokens read from the provider prompt cache. A subset of `promptTokens`. */
+	cacheReadTokens?: number | null;
+	/** Input tokens written to the provider prompt cache. A subset of `promptTokens`. */
+	cacheWriteTokens?: number | null;
 	completionTokens: number | null;
 	totalTokens: number | null;
 	cost: number | null;
@@ -100,11 +127,14 @@ export interface AgentExecution {
 	failureSummary: AgentExecutionFailureSummary | null;
 	hitlStatus: AgentExecutionHitlStatus | null;
 	source: string | null;
+	finishReason: string | null;
+	guardrailCode: string | null;
 }
 
 export interface ThreadDetail {
 	thread: AgentExecutionThread;
 	executions: AgentExecution[];
+	memory?: AgentThreadMemoryDto;
 }
 
 export interface ThreadsPage {
@@ -120,11 +150,21 @@ export const listThreads = async (
 	context: IRestApiContext,
 	projectId: string,
 	agentId: string,
-	options: { limit: number; cursor?: string; filters?: AgentSessionFilters },
+	options: {
+		limit: number;
+		cursor?: string;
+		filters?: AgentSessionFilters;
+		previewOnly?: boolean;
+		/** Limits the list to these sessions. An empty list matches no sessions. */
+		sessionIds?: string[];
+	},
 ): Promise<ThreadsPage> => {
 	const params = new URLSearchParams({ limit: String(options.limit) });
 	if (options.cursor) params.set('cursor', options.cursor);
+	if (options.previewOnly) params.set('previewOnly', 'true');
 	const { filters } = options;
+	const sessionIds = options.sessionIds ?? filters?.sessionIds;
+	if (sessionIds) params.set('sessionIds', sessionIds.join(','));
 	if (filters?.status && filters.status !== 'all') params.set('status', filters.status);
 	if (filters?.origin && filters.origin !== 'all') params.set('origin', filters.origin);
 	if (filters?.startDate) {
@@ -140,17 +180,51 @@ export const listThreads = async (
 	);
 };
 
+/**
+ * A system agent thread loads through the system agent routes, which find its
+ * project from the thread. The project route loads project agents only.
+ */
+export const listAttentionFlags = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	type?: AgentAttentionFlagType,
+): Promise<AgentAttentionFlag[]> => {
+	const query = type ? `?${new URLSearchParams({ type }).toString()}` : '';
+	return await makeRestApiRequest<AgentAttentionFlag[]>(
+		context,
+		'GET',
+		`${agentBasePath(projectId, agentId)}/attention-flags${query}`,
+	);
+};
+
+/** Send only flag IDs from a list response. A new error on the same session gets a new ID. */
+export const dismissAttentionFlags = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	body: { type: AgentAttentionFlagType; flagIds: string[] },
+): Promise<{ success: boolean }> => {
+	return await makeRestApiRequest<{ success: boolean }>(
+		context,
+		'POST',
+		`${agentBasePath(projectId, agentId)}/attention-flags/dismiss`,
+		body,
+	);
+};
+
 export const getThreadDetail = async (
 	context: IRestApiContext,
 	projectId: string,
 	agentId: string,
 	threadId: string,
+	channel: AgentChatChannel = 'chat',
 ): Promise<ThreadDetail> => {
-	return await makeRestApiRequest<ThreadDetail>(
-		context,
-		'GET',
-		`${agentBasePath(projectId, agentId)}/threads/${encodeURIComponent(threadId)}`,
-	);
+	const path =
+		channel === 'system'
+			? `/agents/system/${encodeURIComponent(agentId)}/threads/${encodeURIComponent(threadId)}/detail`
+			: `${agentBasePath(projectId, agentId)}/threads/${encodeURIComponent(threadId)}`;
+	return await makeRestApiRequest<ThreadDetail>(context, 'GET', path);
 };
 
 export const deleteThread = async (
@@ -163,6 +237,34 @@ export const deleteThread = async (
 		context,
 		'DELETE',
 		`${agentBasePath(projectId, agentId)}/threads/${encodeURIComponent(threadId)}`,
+	);
+};
+
+export const resumeTaskApproval = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	threadId: string,
+	body: { toolCallId: string; resumeData: unknown },
+): Promise<{ success: boolean }> => {
+	return await makeRestApiRequest<{ success: boolean }>(
+		context,
+		'POST',
+		`${agentBasePath(projectId, agentId)}/threads/${encodeURIComponent(threadId)}/approval`,
+		body,
+	);
+};
+
+export const stopSession = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	threadId: string,
+): Promise<AgentSessionStopResponse> => {
+	return await makeRestApiRequest<AgentSessionStopResponse>(
+		context,
+		'POST',
+		`${agentBasePath(projectId, agentId)}/threads/${encodeURIComponent(threadId)}/stop`,
 	);
 };
 

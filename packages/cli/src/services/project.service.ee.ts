@@ -1,17 +1,32 @@
 import type { CreateProjectDto, ProjectType, UpdateProjectDto } from '@n8n/api-types';
 import { LicenseState, Logger, ModuleRegistry } from '@n8n/backend-common';
-import { UNLIMITED_LICENSE_QUOTA } from '@n8n/constants';
+import {
+	CredentialsFinderService,
+	EventService,
+	loginIdOf,
+	ProjectMutationHooksProxy,
+	ProjectNotFoundError,
+	RoleService,
+} from '@n8n/backend-services';
 import {
 	type User,
 	FolderRepository,
 	Project,
+	TransactionRunner,
 	ProjectRelation,
 	ProjectRelationRepository,
 	ProjectRepository,
+	ProjectIdConflictError,
 	SharedCredentialsRepository,
 	SharedWorkflowRepository,
+	UserRepository,
 	type ProjectListOptions,
+	type OperationContext,
+	RoleRepository,
+	type ServiceAccountProjectFilter,
+	type UserKind,
 } from '@n8n/db';
+import { AgentsConfig } from '@n8n/config';
 import { Container, Service } from '@n8n/di';
 import {
 	combineScopes,
@@ -21,22 +36,41 @@ import {
 	type GlobalRole,
 	type ProjectRole,
 	AssignableProjectRole,
+	IMPLICIT_TEAM_PROJECT_MEMBER_ROLE_SLUGS,
 	PROJECT_OWNER_ROLE_SLUG,
-	PROJECT_ADMIN_ROLE_SLUG,
 	isAssignableProjectRoleSlug,
 } from '@n8n/permissions';
-import type { FindOptionsWhere, EntityManager } from '@n8n/typeorm';
-import { In } from '@n8n/typeorm';
-import { UserError } from 'n8n-workflow';
+import type { EntityManager } from '@n8n/typeorm';
 
-import { BadRequestError } from '@/errors/response-errors/bad-request.error';
-import { ForbiddenError } from '@/errors/response-errors/forbidden.error';
-import { NotFoundError } from '@/errors/response-errors/not-found.error';
-import { EventService } from '@/events/event.service';
+import {
+	BadRequestError,
+	ConflictError,
+	ForbiddenError,
+	NotFoundError,
+	UserError,
+} from '@n8n/errors';
+import type { PublicApiCaller } from '@/public-api/public-api-client';
 import { UserManagementMailer } from '@/user-management/email';
+import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { OwnershipService } from './ownership.service';
-import { RoleService } from './role.service';
+import { type AccountProject, ServiceAccountProjects } from './service-account-projects';
+import { isServiceAccountsFeatureEnabled } from './service-accounts-flag';
+
+/** Pickers ask for service accounts only where a share to one has an effect. */
+export type SharingCandidateOptions = ProjectListOptions & { includeServiceAccounts?: boolean };
+
+export type ProjectWithAccountKind = Project & {
+	accountKind?: UserKind;
+	accountProject?: AccountProject;
+};
+
+const INSTANCE_ACCESS_ROLE_ERROR =
+	"This user has access through their instance role. Project roles can't change their access in this project.";
+const INSTANCE_ACCESS_REMOVE_ERROR =
+	"This user has access through their instance role and can't be removed from the project.";
+const PERSONAL_PROJECT_MEMBERS_ERROR = "Personal projects can't have members.";
+const PERSONAL_PROJECT_UPDATE_ERROR = "Personal projects can't be updated.";
 
 export class TeamProjectOverQuotaError extends UserError {
 	constructor(limit: number) {
@@ -52,20 +86,7 @@ export class UnlicensedProjectRoleError extends UserError {
 	}
 }
 
-export class ProjectNotFoundError extends NotFoundError {
-	constructor(readonly projectId: string) {
-		super(`Could not find project with ID: ${projectId}`);
-	}
-
-	static isDefinedAndNotNull<T>(
-		value: T | undefined | null,
-		projectId: string,
-	): asserts value is T {
-		if (value === undefined || value === null) {
-			throw new ProjectNotFoundError(projectId);
-		}
-	}
-}
+export { ProjectNotFoundError } from '@n8n/backend-services';
 
 export interface ProjectCreateOverrides {
 	id?: string;
@@ -93,6 +114,14 @@ export class ProjectService {
 		private readonly logger: Logger,
 		private readonly eventService: EventService,
 		private readonly userManagementMailer: UserManagementMailer,
+		private readonly userRepository: UserRepository,
+		private readonly roleRepository: RoleRepository,
+		private readonly txRunner: TransactionRunner,
+		private readonly agentsConfig: AgentsConfig,
+		private readonly serviceAccountProjects: ServiceAccountProjects,
+		private readonly projectMutationHooks: ProjectMutationHooksProxy,
+		private readonly workflowFinderService: WorkflowFinderService,
+		private readonly credentialsFinderService: CredentialsFinderService,
 	) {}
 
 	private get workflowService() {
@@ -107,8 +136,20 @@ export class ProjectService {
 		);
 	}
 
+	private get ownershipTransferService() {
+		return import('@/services/ownership-transfer/ownership-transfer.service.js').then(
+			({ OwnershipTransferService }) => Container.get(OwnershipTransferService),
+		);
+	}
+
+	private get variablesService() {
+		return import('@/environments.ee/variables/variables.service.ee.js').then(
+			({ VariablesService }) => Container.get(VariablesService),
+		);
+	}
+
 	private get dataTableService() {
-		return import('@/modules/data-table/data-table.service.js').then(({ DataTableService }) =>
+		return import('@n8n/backend-module-data-table').then(({ DataTableService }) =>
 			Container.get(DataTableService),
 		);
 	}
@@ -119,27 +160,15 @@ export class ProjectService {
 		);
 	}
 
-	private get agentRepository() {
-		return import('@/modules/agents/repositories/agent.repository.js').then(({ AgentRepository }) =>
-			Container.get(AgentRepository),
+	private get agentProjectCleanupService() {
+		return import('@/modules/agents/agent-project-cleanup.service.js').then(
+			({ AgentProjectCleanupService }) => Container.get(AgentProjectCleanupService),
 		);
 	}
 
-	private get agentKnowledgeService() {
-		return import('@/modules/agents/agent-knowledge.service.js').then(({ AgentKnowledgeService }) =>
-			Container.get(AgentKnowledgeService),
-		);
-	}
-
-	private get agentExecutionService() {
-		return import('@/modules/agents/agent-execution.service.js').then(({ AgentExecutionService }) =>
-			Container.get(AgentExecutionService),
-		);
-	}
-
-	private get agentChatAttachmentService() {
-		return import('@/modules/agents/agent-chat-attachment.service.js').then(
-			({ AgentChatAttachmentService }) => Container.get(AgentChatAttachmentService),
+	private get knowledgeProjectDeletionService() {
+		return import('@/modules/knowledge/collections/knowledge-project-deletion.service.js').then(
+			({ KnowledgeProjectDeletionService }) => Container.get(KnowledgeProjectDeletionService),
 		);
 	}
 
@@ -152,7 +181,11 @@ export class ProjectService {
 	async deleteProject(
 		user: User,
 		projectId: string,
-		{ migrateToProject }: { migrateToProject?: string } = {},
+		{
+			migrateToProject,
+			publicApi = false,
+		}: { migrateToProject?: string; publicApi?: PublicApiCaller } = {},
+		ctx: OperationContext = {},
 	) {
 		const workflowService = await this.workflowService;
 		const credentialsService = await this.credentialsService;
@@ -172,11 +205,12 @@ export class ProjectService {
 				'credential:create',
 				'workflow:create',
 				'dataTable:create',
+				'folder:create',
 			]);
 
 			if (!targetProject) {
 				throw new NotFoundError(
-					`Could not find project to migrate to. ID: ${targetProject}. You may lack permissions to create workflow, credentials or data tables in the target project.`,
+					`Could not find project to migrate to. ID: ${migrateToProject}. You may lack permissions to create workflows, credentials, data tables or folders in the target project.`,
 				);
 			}
 		}
@@ -206,19 +240,33 @@ export class ProjectService {
 			}
 		}
 
-		// 1. delete or migrate workflows owned by this project
+		if (targetProject) {
+			const ownershipTransferService = await this.ownershipTransferService;
+			await ownershipTransferService.enforceTransferPolicy(project.id, targetProject.id, {
+				kind: 'user',
+				user,
+			});
+		}
+
 		const ownedSharedWorkflows = await this.sharedWorkflowRepository.find({
 			where: { projectId: project.id, role: 'workflow:owner' },
 		});
+		const workflowIds = ownedSharedWorkflows.map((sw) => sw.workflowId);
 
 		if (targetProject) {
-			await this.sharedWorkflowRepository.makeOwner(
-				ownedSharedWorkflows.map((sw) => sw.workflowId),
-				targetProject.id,
+			await this.assertCanMoveAll(
+				user,
+				workflowIds,
+				ownedCredentials.map((sc) => sc.credentialsId),
 			);
+		}
+
+		// 1. delete or migrate workflows owned by this project
+		if (targetProject) {
+			await this.sharedWorkflowRepository.makeOwner(workflowIds, targetProject.id);
 		} else {
 			for (const sharedWorkflow of ownedSharedWorkflows) {
-				await workflowService.delete(user, sharedWorkflow.workflowId, true);
+				await workflowService.delete(user, sharedWorkflow.workflowId, true, { publicApi }, ctx);
 			}
 		}
 
@@ -230,7 +278,7 @@ export class ProjectService {
 			);
 		} else {
 			for (const sharedCredential of ownedCredentials) {
-				await credentialsService.delete(user, sharedCredential.credentials.id);
+				await credentialsService.delete(user, sharedCredential.credentials.id, {}, ctx);
 			}
 		}
 
@@ -262,42 +310,24 @@ export class ProjectService {
 			await secretsProvidersConnectionsService.cleanupConnectionsForProjectDeletion(project.id);
 		}
 
-		// 8. delete agent knowledge files before project removal cascades delete agent_files rows.
+		// 8. Remove agent data before project removal cascades delete its records.
 		if (this.moduleRegistry.isActive('agents')) {
-			const [agentRepository, agentKnowledgeService, agentExecutionService, agentChatAttachments] =
-				await Promise.all([
-					this.agentRepository,
-					this.agentKnowledgeService,
-					this.agentExecutionService,
-					this.agentChatAttachmentService,
-				]);
-			const agents = await agentRepository.findByProjectId(project.id);
-			for (const agent of agents) {
-				try {
-					await agentKnowledgeService.deleteAllFilesForAgent(project.id, agent.id);
-				} catch (error) {
-					this.logger.warn('Failed to delete knowledge files on project delete', {
-						agentId: agent.id,
-						projectId: project.id,
-						error: error instanceof Error ? error.message : error,
-					});
-				}
+			await (await this.agentProjectCleanupService).cleanupProject(project.id, {
+				actor: user,
+				transferId: targetProject?.id,
+				ctx,
+			});
+		}
 
-				// Delete chat attachment bytes before the project removal cascades away
-				// the agent_chat_attachments rows that hold the binaryDataId handles.
-				try {
-					await agentChatAttachments.deleteByAgent(agent.id);
-				} catch (error) {
-					this.logger.warn('Failed to delete chat attachments on project delete', {
-						agentId: agent.id,
-						projectId: project.id,
-						error: error instanceof Error ? error.message : error,
-					});
-				}
+		// 8b. From now on, refuse uploads to the knowledge collections of the project. After the
+		// agents step, so that a failed agents cleanup does not leave uploads refused.
+		const isKnowledgeActive = this.moduleRegistry.isActive('knowledge');
+		const knowledgeProjectDeletionService = isKnowledgeActive
+			? await this.knowledgeProjectDeletionService
+			: undefined;
 
-				await agentKnowledgeService.destroyKnowledgeSandbox(project.id, agent.id);
-				await agentExecutionService.deleteExecutionLogsForAgent(agent.id);
-			}
+		if (knowledgeProjectDeletionService) {
+			await knowledgeProjectDeletionService.beginProjectDeletion(project.id);
 		}
 
 		// Capture member user IDs before the project (and its relations) are removed,
@@ -305,8 +335,72 @@ export class ProjectService {
 		const projectMembers = await this.projectRelationRepository.findBy({ projectId: project.id });
 		const memberUserIds = projectMembers.map((pr) => pr.userId);
 
-		// 9. delete project
-		await this.projectRepository.remove(project);
+		// 9. Delete the project and its deletion markers in one transaction.
+		const deletion = { projectId: project.id, userId: user.id, loginId: loginIdOf(ctx) };
+		const { afterProjectDeleted, knowledgeFilesStoredOutsideDatabase } = await this.txRunner.run(
+			{},
+			async (ctx) => {
+				// Let the modules act in this transaction. Their callback runs after the commit.
+				const afterProjectDeletedCallback = await this.projectMutationHooks.beforeProjectDeleted(
+					deletion,
+					ctx,
+				);
+
+				// Delete the knowledge content in the database and the upload marker.
+				const knowledgeFilesStoredOutsideDatabase = knowledgeProjectDeletionService
+					? await knowledgeProjectDeletionService.completeProjectDeletion(projectId, ctx)
+					: [];
+
+				// Delete the project. The cascade deletes its collections and file rows.
+				await this.projectRepository.removeProjectForDeletion(project, ctx);
+
+				// Delete the deletion marker of the agents module.
+				if (this.moduleRegistry.isActive('agents')) {
+					const agentProjectCleanupService = await this.agentProjectCleanupService;
+					await agentProjectCleanupService.completeProjectDeletion(projectId, ctx);
+				}
+
+				// Give the work that must wait for the commit to the code below.
+				return {
+					afterProjectDeleted: afterProjectDeletedCallback,
+					knowledgeFilesStoredOutsideDatabase,
+				};
+			},
+		);
+
+		await afterProjectDeleted();
+
+		// Delete the content on disk, in S3 or in Azure only now, after the commit.
+		// Must be outside the transaction because a failed transaction keeps the file
+		// rows, and they would still need this content.
+		if (knowledgeProjectDeletionService) {
+			await knowledgeProjectDeletionService.deleteStoredFiles(
+				project.id,
+				knowledgeFilesStoredOutsideDatabase,
+			);
+		}
+
+		if (targetProject) {
+			// The cascade removes the source owner rows. Invalidate after the transaction commits.
+			try {
+				await this.ownershipService.invalidateWorkflowProjectCacheByIds(workflowIds);
+			} catch (error) {
+				this.logger.warn('Failed to invalidate the workflow project cache on project delete', {
+					projectId,
+					error: error instanceof Error ? error.message : error,
+				});
+			}
+		}
+
+		// The cascade deletes the project's variables. Refresh the cache so their keys are free again.
+		try {
+			await (await this.variablesService).updateCache();
+		} catch (error) {
+			this.logger.warn('Failed to refresh the variables cache on project delete', {
+				projectId: project.id,
+				error: error instanceof Error ? error.message : error,
+			});
+		}
 
 		// 10. delete project relations
 		// Cascading deletes take care of this.
@@ -326,6 +420,27 @@ export class ProjectService {
 		});
 	}
 
+	/** A transfer moves every owned workflow and credential, so the user needs the move scope on each. */
+	private async assertCanMoveAll(user: User, workflowIds: string[], credentialIds: string[]) {
+		const [movableWorkflowIds, movableCredentialIds] = await Promise.all([
+			this.workflowFinderService.findWorkflowIdsWithScopeForUser(workflowIds, user, [
+				'workflow:move',
+			]),
+			this.credentialsFinderService.findCredentialIdsWithScopeForUser(credentialIds, user, [
+				'credential:move',
+			]),
+		]);
+
+		if (
+			workflowIds.some((id) => !movableWorkflowIds.has(id)) ||
+			credentialIds.some((id) => !movableCredentialIds.has(id))
+		) {
+			throw new ForbiddenError(
+				"You don't have permission to move all workflows and credentials in this project. Ask for permission to move them, or delete the project without transferring its contents.",
+			);
+		}
+	}
+
 	/**
 	 * Find all the projects where a workflow is accessible,
 	 * along with the roles of a user in those projects.
@@ -334,24 +449,25 @@ export class ProjectService {
 		return await this.sharedWorkflowRepository.findProjectIds(workflowId);
 	}
 
+	async findTeamProjectsWorkflowIsIn(workflowId: string) {
+		return await this.sharedWorkflowRepository.findTeamProjectIds(workflowId);
+	}
+
 	/**
 	 * Enrich projects with the requesting user's role and scopes.
 	 * Mirrors the logic in getMyProjects controller: for each project,
 	 * find the user's ProjectRelation and combine global + project scopes.
 	 */
-	async addUserScopes(
+	async addUserScopes<T extends Project>(
 		user: User,
-		projects: Project[],
-	): Promise<Array<Project & { role: string; scopes: Scope[] }>> {
+		projects: T[],
+	): Promise<Array<T & { role: string; scopes: Scope[] }>> {
 		if (projects.length === 0) return [];
 
-		const relations = await this.projectRelationRepository.find({
-			where: {
-				userId: user.id,
-				projectId: In(projects.map((p) => p.id)),
-			},
-			relations: ['role'],
-		});
+		const relations = await this.projectRelationRepository.findByUserAndProjects(
+			user.id,
+			projects.map((p) => p.id),
+		);
 		const relationsByProject = new Map(relations.map((r) => [r.projectId, r]));
 		const globalScopes = getAuthPrincipalScopes(user);
 
@@ -372,10 +488,22 @@ export class ProjectService {
 		});
 	}
 
+	/**
+	 * Which personal projects of service accounts project lists, pickers and the
+	 * Assistant include. The accounts of agents show with their switch on.
+	 * Standalone accounts show with the service accounts flag on.
+	 */
+	private serviceAccountListOptions(): { serviceAccounts?: ServiceAccountProjectFilter } {
+		const agents = this.agentsConfig.serviceAccountsEnabled;
+		const standalone = isServiceAccountsFeatureEnabled();
+		if (agents && standalone) return {};
+		return { serviceAccounts: { agents, standalone } };
+	}
+
 	async getAccessibleProjects(user: User): Promise<Project[]> {
 		// This user is probably an admin, show them everything
 		if (hasGlobalScope(user, 'project:read')) {
-			return await this.projectRepository.find();
+			return await this.projectRepository.findAllProjects(this.serviceAccountListOptions());
 		}
 		return await this.projectRepository.getAccessibleProjects(user.id);
 	}
@@ -383,10 +511,12 @@ export class ProjectService {
 	async getAccessibleProjectsAndCount(
 		user: User,
 		options: ProjectListOptions,
-	): Promise<{ projects: Project[]; count: number }> {
+	): Promise<{ projects: ProjectWithAccountKind[]; count: number }> {
+		const listOptions = { ...options, ...this.serviceAccountListOptions() };
 		const [projects, count] = hasGlobalScope(user, 'project:read')
-			? await this.projectRepository.findAllProjectsAndCount(options)
-			: await this.projectRepository.getAccessibleProjectsAndCount(user.id, options);
+			? await this.projectRepository.findAllProjectsAndCount(listOptions)
+			: await this.projectRepository.getAccessibleProjectsAndCount(user.id, listOptions);
+		await this.ownershipService.addAccountKinds<ProjectWithAccountKind>(projects);
 		return { projects, count };
 	}
 
@@ -396,12 +526,50 @@ export class ProjectService {
 	// other users. See `ProjectRepository.getShareableProjectsAndCount`.
 	async getShareableProjectsAndCount(
 		user: User,
-		options: ProjectListOptions,
-	): Promise<{ projects: Project[]; count: number }> {
-		const [projects, count] = hasGlobalScope(user, 'project:read')
-			? await this.projectRepository.findAllProjectsAndCount(options)
-			: await this.projectRepository.getShareableProjectsAndCount(user.id, options);
+		{ includeServiceAccounts = false, ...options }: SharingCandidateOptions,
+	): Promise<{ projects: ProjectWithAccountKind[]; count: number }> {
+		const isAdmin = hasGlobalScope(user, 'project:read');
+		const listOptions = {
+			...options,
+			serviceAccounts: await this.findShareableServiceAccounts(
+				user,
+				isAdmin,
+				includeServiceAccounts,
+			),
+		};
+		const [projects, count] = isAdmin
+			? await this.projectRepository.findAllProjectsAndCount(listOptions)
+			: await this.projectRepository.getShareableProjectsAndCount(user.id, listOptions);
+		await this.ownershipService.addAccountKinds<ProjectWithAccountKind>(projects);
 		return { projects, count };
+	}
+
+	/**
+	 * The service accounts that the user can pick for a new share. `undefined`
+	 * means all of them.
+	 *
+	 * Standalone accounts are share targets like people, with the service
+	 * accounts flag on. The accounts of agents need their switch and
+	 * `includeAgentAccounts`. Existing shares still show on the resource, so
+	 * users can revoke them. A member sees only the agents of their own
+	 * projects, so the agents of other projects stay private.
+	 */
+	private async findShareableServiceAccounts(
+		user: User,
+		isAdmin: boolean,
+		includeAgentAccounts: boolean,
+	): Promise<ServiceAccountProjectFilter | undefined> {
+		const standalone = isServiceAccountsFeatureEnabled();
+		const agentsShareable = includeAgentAccounts && this.agentsConfig.serviceAccountsEnabled;
+		if (!agentsShareable) return { agents: false, standalone };
+		if (isAdmin) return standalone ? undefined : { agents: true, standalone: false };
+
+		// The only ID list: bounded by the projects of this member, not by the instance.
+		const relations = await this.projectRelationRepository.findAllByUser(user.id);
+		const agentIds = await this.serviceAccountProjects.findAccountIdsInProjects(
+			relations.map((relation) => relation.projectId),
+		);
+		return { agents: false, standalone, accountIds: agentIds };
 	}
 
 	async getProjectsAndCount({
@@ -414,6 +582,7 @@ export class ProjectService {
 		const [projects, count] = await this.projectRepository.findAndCount({
 			skip: offset,
 			take: limit,
+			order: { createdAt: 'ASC', id: 'ASC' },
 		});
 		return { projects, count };
 	}
@@ -479,49 +648,32 @@ export class ProjectService {
 		return results;
 	}
 
-	private async createTeamProjectWithEntityManager(
-		adminUser: User,
-		data: CreateProjectDto,
-		trx: EntityManager,
-		overrides: ProjectCreateOverrides = {},
-	) {
-		const limit = this.licenseState.getMaxTeamProjects();
-		if (limit !== UNLIMITED_LICENSE_QUOTA) {
-			const teamProjectCount = await trx.count(Project, { where: { type: 'team' } });
-			if (teamProjectCount >= limit) {
-				throw new TeamProjectOverQuotaError(limit);
-			}
-		}
-
-		const project = await trx.save(
-			Project,
-			this.projectRepository.create({
-				...data,
-				...overrides,
-				type: 'team',
-				creatorId: adminUser.id,
-			}),
-		);
-
-		// Link admin
-		await this.addUser(project.id, { userId: adminUser.id, role: 'project:admin' }, trx);
-
-		return project;
-	}
-
 	async createTeamProject(
 		adminUser: User,
 		data: CreateProjectDto,
 		overrides: ProjectCreateOverrides = {},
 	): Promise<Project> {
-		// This needs to be SERIALIZABLE otherwise the count would not block a
-		// concurrent transaction and we could insert multiple projects.
-		const project = await this.projectRepository.manager.transaction(
-			'SERIALIZABLE',
-			async (trx) => {
-				return await this.createTeamProjectWithEntityManager(adminUser, data, trx, overrides);
-			},
-		);
+		const limit = this.licenseState.getMaxTeamProjects();
+		let project: Project | null;
+		try {
+			project = await this.projectRepository.insertTeamProjectWithAdmin(
+				{
+					name: data.name,
+					icon: data.icon ?? null,
+					id: overrides.id,
+					description: overrides.description ?? null,
+					customTelemetryTags: overrides.customTelemetryTags ?? [],
+				},
+				adminUser.id,
+				limit,
+			);
+		} catch (error) {
+			if (error instanceof ProjectIdConflictError) throw new ConflictError(error.message);
+			throw error;
+		}
+		if (!project) throw new TeamProjectOverQuotaError(limit);
+
+		await this.projectMutationHooks.afterTeamProjectCreated(project.id);
 
 		this.eventService.emit('team-project-created', {
 			userId: adminUser.id,
@@ -536,16 +688,23 @@ export class ProjectService {
 		user: User,
 		projectId: string,
 		{ name, icon, description, customTelemetryTags }: UpdateProjectDto,
+		{ preserveCustomTelemetryTags = false }: { preserveCustomTelemetryTags?: boolean } = {},
 	): Promise<void> {
-		const trimmedTags = customTelemetryTags
-			?.map(({ key, value }) => ({ key: key.trim(), value }))
-			.filter(({ key }) => key !== '');
+		const tags = preserveCustomTelemetryTags
+			? customTelemetryTags
+			: customTelemetryTags
+					?.map(({ key, value }) => ({ key: key.trim(), value }))
+					.filter(({ key }) => key !== '');
 
 		const result = await this.projectRepository.update(
 			{ id: projectId, type: 'team' },
-			{ name, icon, description, customTelemetryTags: trimmedTags },
+			{ name, icon, description, customTelemetryTags: tags },
 		);
 		if (!result.affected) {
+			const project = await this.projectRepository.findOneBy({ id: projectId });
+			if (project?.type === 'personal') {
+				throw new ForbiddenError(PERSONAL_PROJECT_UPDATE_ERROR);
+			}
 			throw new ProjectNotFoundError(projectId);
 		}
 
@@ -566,11 +725,13 @@ export class ProjectService {
 		return await this.projectRepository.getPersonalProjectForUser(user.id);
 	}
 
+	/**
+	 * The user's project relations with project, role and role scopes. This runs on
+	 * most editor requests (scope resolution for lists and single resources), so the
+	 * repository keeps the row count proportional to the number of relations.
+	 */
 	async getProjectRelationsForUser(user: User): Promise<ProjectRelation[]> {
-		return await this.projectRelationRepository.find({
-			where: { userId: user.id },
-			relations: ['project', 'role'],
-		});
+		return await this.projectRelationRepository.findAllByUser(user.id, { withProject: true });
 	}
 
 	async syncProjectRelations(
@@ -628,12 +789,16 @@ export class ProjectService {
 		sharer: User,
 		project: Project,
 		newSharees: Array<{ userId: string; role: AssignableProjectRole }>,
+		publicApi: PublicApiCaller,
+		ctx: OperationContext = {},
 	) {
 		if (newSharees.length === 0) return;
 		await this.userManagementMailer.notifyProjectShared({
 			sharer,
 			newSharees,
 			project: { id: project.id, name: project.name },
+			publicApi,
+			ctx,
 		});
 	}
 
@@ -654,9 +819,18 @@ export class ProjectService {
 	 * Throws if the relations contain `project:personalOwner`.
 	 */
 	async addUsersToProject(
-		user: User,
-		projectId: string,
-		relations: Array<{ userId: string; role: AssignableProjectRole }>,
+		{
+			user,
+			projectId,
+			relations,
+			publicApi = false,
+		}: {
+			user: User;
+			projectId: string;
+			relations: Array<{ userId: string; role: AssignableProjectRole }>;
+			publicApi?: PublicApiCaller;
+		},
+		ctx: OperationContext = {},
 	) {
 		const project = await this.getTeamProjectWithRelations(projectId);
 		this.checkRolesLicensed(project, relations);
@@ -667,26 +841,24 @@ export class ProjectService {
 			'project',
 		);
 
-		if (project.type === 'personal') {
-			throw new ForbiddenError("Can't add users to personal projects.");
-		}
-
 		if (relations.some((r) => r.role === PROJECT_OWNER_ROLE_SLUG)) {
 			throw new ForbiddenError("Can't add a personalOwner to a team project.");
 		}
 
+		const memberRelations = await this.withoutInstanceAdmins(relations);
+
 		const existingUserIds = new Set(project.projectRelations.map((pr) => pr.userId));
-		const newSharees = relations.filter((relation) => !existingUserIds.has(relation.userId));
+		const newSharees = memberRelations.filter((relation) => !existingUserIds.has(relation.userId));
 
 		await this.projectRelationRepository.save(
-			relations.map((relation) => ({
+			memberRelations.map((relation) => ({
 				projectId,
 				userId: relation.userId,
 				role: { slug: relation.role },
 			})),
 		);
 
-		await this.notifyNewSharees(user, project, newSharees);
+		await this.notifyNewSharees(user, project, newSharees, publicApi, ctx);
 		await this.emitProjectMembersUpdated(user, projectId);
 	}
 
@@ -718,6 +890,8 @@ export class ProjectService {
 			'project',
 		);
 
+		const memberRelations = await this.withoutInstanceAdmins(relations);
+
 		const existingByUserId = new Map(project.projectRelations.map((r) => [r.userId, r]));
 		const added: Array<{ userId: string; role: AssignableProjectRole }> = [];
 		const conflicts: Array<{
@@ -726,7 +900,7 @@ export class ProjectService {
 			requestedRole: AssignableProjectRole;
 		}> = [];
 
-		for (const rel of relations) {
+		for (const rel of memberRelations) {
 			const existing = existingByUserId.get(rel.userId);
 			if (!existing) continue; // will be inserted below
 			const current = existing.role?.slug;
@@ -736,7 +910,7 @@ export class ProjectService {
 		}
 
 		// Insert only non-existing users
-		const toInsert = relations.filter((rel) => !existingByUserId.has(rel.userId));
+		const toInsert = memberRelations.filter((rel) => !existingByUserId.has(rel.userId));
 		if (toInsert.length > 0) {
 			// Use insert to avoid accidental upsert of different role
 			await this.projectRelationRepository.insert(
@@ -749,7 +923,7 @@ export class ProjectService {
 			added.push(...toInsert);
 		}
 
-		await this.notifyNewSharees(user, project, added);
+		await this.notifyNewSharees(user, project, added, false);
 		await this.emitProjectMembersUpdated(user, project.id);
 
 		return { project, added, conflicts };
@@ -757,10 +931,13 @@ export class ProjectService {
 
 	private async getTeamProjectWithRelations(projectId: string) {
 		const project = await this.projectRepository.findOne({
-			where: { id: projectId, type: 'team' },
+			where: { id: projectId },
 			relations: { projectRelations: { role: true } },
 		});
 		ProjectNotFoundError.isDefinedAndNotNull(project, projectId);
+		if (project.type === 'personal') {
+			throw new ForbiddenError(PERSONAL_PROJECT_MEMBERS_ERROR);
+		}
 		return project;
 	}
 
@@ -779,6 +956,39 @@ export class ProjectService {
 		}
 	}
 
+	/**
+	 * Ids of enabled instance owners and admins. Their project access comes from
+	 * their global role, so project membership does not apply to them.
+	 */
+	private async findInstanceAdminIds(userIds: string[]): Promise<Set<string>> {
+		if (userIds.length === 0) return new Set();
+		const users = await this.userRepository.findManyByIds(userIds, { includeRole: true });
+		return new Set(
+			users
+				.filter(
+					(u) =>
+						!u.disabled &&
+						!!u.role &&
+						IMPLICIT_TEAM_PROJECT_MEMBER_ROLE_SLUGS.includes(u.role.slug),
+				)
+				.map((u) => u.id),
+		);
+	}
+
+	/**
+	 * Drops instance owners and admins from an add request. They already have
+	 * access, so they are treated like members who already hold the role.
+	 */
+	private async withoutInstanceAdmins<T extends { userId: string }>(relations: T[]): Promise<T[]> {
+		const instanceAdminIds = await this.findInstanceAdminIds(relations.map((r) => r.userId));
+		return relations.filter((r) => !instanceAdminIds.has(r.userId));
+	}
+
+	private async assertNoInstanceAdmins(userIds: string[], message: string) {
+		const instanceAdminIds = await this.findInstanceAdminIds(userIds);
+		if (instanceAdminIds.size > 0) throw new ForbiddenError(message);
+	}
+
 	private isUserProjectOwner(project: Project, userId: string) {
 		return project.projectRelations.some(
 			(pr) => pr.userId === userId && pr.role.slug === PROJECT_OWNER_ROLE_SLUG,
@@ -792,6 +1002,8 @@ export class ProjectService {
 		if (this.isUserProjectOwner(project, userId)) {
 			throw new ForbiddenError('Project owner cannot be removed from the project');
 		}
+
+		await this.assertNoInstanceAdmins([userId], INSTANCE_ACCESS_REMOVE_ERROR);
 
 		const proxy = await this.connectionStatusProxy;
 
@@ -819,6 +1031,10 @@ export class ProjectService {
 		await this.roleService.checkRolesExist([role], 'project');
 
 		ProjectNotFoundError.isDefinedAndNotNull(project, projectId);
+
+		// Instance owners and admins are listed as members without a relation, so
+		// check them first to return the reason instead of "not found".
+		await this.assertNoInstanceAdmins([userId], INSTANCE_ACCESS_ROLE_ERROR);
 
 		const projectUserExists = project.projectRelations.some((r) => r.userId === userId);
 		if (!projectUserExists) {
@@ -867,65 +1083,30 @@ export class ProjectService {
 		user: User,
 		projectId: string,
 		scopes: Scope[],
-		entityManager?: EntityManager,
+		ctx: OperationContext = {},
 	) {
-		const em = entityManager ?? this.projectRepository.manager;
-		let where: FindOptionsWhere<Project> = {
-			id: projectId,
-		};
+		const projectRoles = hasGlobalScope(user, scopes, { mode: 'allOf' })
+			? undefined
+			: await this.roleService.rolesWithScope(
+					'project',
+					scopes,
+					async () => await this.roleRepository.findAll(ctx),
+				);
 
-		if (!hasGlobalScope(user, scopes, { mode: 'allOf' })) {
-			// Use the same EntityManager as the project lookup (including when callers pass a
-			// transaction manager). Otherwise role resolution can open a second pooled connection
-			// while a transaction already holds a connection
-			const projectRoles = await this.roleService.rolesWithScope('project', scopes, em);
-
-			where = {
-				...where,
-				projectRelations: {
-					role: In(projectRoles),
-					userId: user.id,
-				},
-			};
-		}
-
-		return await em.findOne(Project, {
-			where,
-		});
+		return await this.projectRepository.findOneWithUserRoles(projectId, user.id, projectRoles, ctx);
 	}
 
 	async getProjectIdsWithScope(user: User, scopes: Scope[], projectIds?: string[]) {
-		const where: FindOptionsWhere<Project> = {};
-		if (projectIds) {
-			where.id = In(projectIds);
-		}
+		const projectRoles = hasGlobalScope(user, scopes, { mode: 'allOf' })
+			? undefined
+			: await this.roleService.rolesWithScope('project', scopes);
 
-		if (!hasGlobalScope(user, scopes, { mode: 'allOf' })) {
-			const projectRoles = await this.roleService.rolesWithScope('project', scopes);
-			// if we're not checking specific projects, restrict to team projects
-			if (!projectIds) {
-				where.type = 'team';
-			}
-			where.projectRelations = {
-				role: In(projectRoles),
-				userId: user.id,
-			};
-		}
-
-		const projects = await this.projectRepository.find({
-			where,
-			select: ['id'],
-		});
-		return projects.map((p) => p.id);
+		return await this.projectRepository.findIdsWithUserRoles(user.id, projectRoles, projectIds);
 	}
 
 	async findExistingProjectIds(projectIds: string[]): Promise<Set<string>> {
 		if (projectIds.length === 0) return new Set();
-		const projects = await this.projectRepository.find({
-			select: ['id'],
-			where: { id: In(projectIds) },
-		});
-		return new Set(projects.map(({ id }) => id));
+		return new Set(await this.projectRepository.findExistingIds(projectIds));
 	}
 
 	async findProjectsByIdsForUser(
@@ -937,22 +1118,11 @@ export class ProjectService {
 			return [];
 		}
 
-		const where: FindOptionsWhere<Project> = {
-			id: In(projectIds),
-		};
+		const projectRoles = hasGlobalScope(user, scopes, { mode: 'allOf' })
+			? undefined
+			: await this.roleService.rolesWithScope('project', scopes);
 
-		if (!hasGlobalScope(user, scopes, { mode: 'allOf' })) {
-			const projectRoles = await this.roleService.rolesWithScope('project', scopes);
-			where.projectRelations = {
-				role: In(projectRoles),
-				userId: user.id,
-			};
-		}
-
-		return await this.projectRepository.find({
-			where,
-			order: { createdAt: 'ASC', id: 'ASC' },
-		});
+		return await this.projectRepository.findByIdsWithUserRoles(projectIds, user.id, projectRoles);
 	}
 
 	/**
@@ -994,6 +1164,21 @@ export class ProjectService {
 		});
 	}
 
+	/**
+	 * Users who always reach this project through their global role, whether or
+	 * not a project relation exists for them. Personal projects are never shared
+	 * this way, so they return an empty list.
+	 */
+	async getImplicitProjectMembers(project: Pick<Project, 'id' | 'type'>): Promise<User[]> {
+		if (project.type !== 'team') return [];
+
+		return await this.userRepository.findEligibleByProjectOrGlobalRoles({
+			projectId: project.id,
+			projectRoleSlugs: [],
+			globalRoleSlugs: IMPLICIT_TEAM_PROJECT_MEMBER_ROLE_SLUGS,
+		});
+	}
+
 	async findUserIdsByProjectId(projectId: string): Promise<string[]> {
 		return await this.projectRelationRepository.findUserIdsByProjectId(projectId);
 	}
@@ -1015,6 +1200,7 @@ export class ProjectService {
 		const [members, count] = await this.projectRelationRepository.findAndCount({
 			where: { projectId },
 			relations: { user: true, role: true },
+			order: { createdAt: 'ASC', userId: 'ASC' },
 			skip: offset,
 			take: limit,
 		});
@@ -1032,14 +1218,7 @@ export class ProjectService {
 	}
 
 	async getUserOwnedOrAdminProjects(userId: string): Promise<Project[]> {
-		return await this.projectRepository.find({
-			where: {
-				projectRelations: {
-					userId,
-					role: In([PROJECT_OWNER_ROLE_SLUG, PROJECT_ADMIN_ROLE_SLUG]),
-				},
-			},
-		});
+		return await this.projectRepository.findOwnedOrAdminByUser(userId);
 	}
 
 	async getProjectCounts(): Promise<Record<ProjectType, number>> {

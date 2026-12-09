@@ -4,16 +4,42 @@ import { mount } from '@vue/test-utils';
 import { nextTick, ref } from 'vue';
 import type * as VueUse from '@vueuse/core';
 
+import type { AgentSandboxEgressPolicy } from '@n8n/api-types';
 import AgentAdvancedPanel from '../components/AgentAdvancedPanel.vue';
+import AgentWebSearchSection from '../components/AgentWebSearchSection.vue';
 import type { ProviderCatalog } from '../composables/useAgentApi';
 import type { AgentJsonConfig } from '../types';
 
 const ensureLoadedMock = vi.fn();
+const openNewCredentialMock = vi.hoisted(() => vi.fn());
 const modelCatalog = ref<ProviderCatalog>({});
+
+type MockProject = { id: string; scopes: string[] };
+const CREDENTIAL_CREATE_SCOPES = ['credential:create'];
+// Mutable per test (reset in beforeEach) so the project → permission resolution can be exercised.
+const projectsStoreState = vi.hoisted(() => ({
+	currentProject: null as MockProject | null,
+	personalProject: null as MockProject | null,
+	myProjects: [] as MockProject[],
+}));
+
+const settingsStoreState = vi.hoisted(() => ({
+	moduleSettings: {
+		agents: {
+			sandboxEnabled: false,
+			sandboxEgressPolicy: 'disabled' as AgentSandboxEgressPolicy,
+		},
+	} as {
+		agents?: {
+			sandboxEnabled?: boolean;
+			sandboxEgressPolicy?: AgentSandboxEgressPolicy;
+		};
+	},
+}));
 
 vi.mock('../composables/useModelCatalog', () => ({
 	useModelCatalog: () => ({
-		catalog: modelCatalog,
+		getModelInfo: (provider: string, model: string) => modelCatalog.value[provider]?.models[model],
 		ensureLoaded: ensureLoadedMock,
 	}),
 }));
@@ -26,7 +52,25 @@ vi.mock('@n8n/i18n', () => ({
 				'agents.builder.advanced.reasoning.unsupportedHint':
 					'This model does not support reasoning',
 				'agents.builder.advanced.reasoning.noModelHint': 'No model selected',
+				'agents.builder.advanced.sandboxEgress.hint':
+					'Send and receive information over the public internet',
+				'agents.builder.advanced.sandboxEgress.disabledHint': 'Disabled at the instance level',
+				'nodeCredentials.createNew': 'Create new credential',
+				'nodeCredentials.createNew.permissionDenied':
+					'Your current role does not allow you to create credentials',
 			})[key] ?? key,
+	}),
+}));
+
+// The web-search section pulls in the gateway composable; keep it disabled here
+// so no managed option renders and the real gateway store stays out of the mount.
+vi.mock('@/app/composables/useAiGateway', () => ({
+	useAiGateway: () => ({
+		isEnabled: { value: false },
+		balance: { value: undefined },
+		fetchConfig: vi.fn().mockResolvedValue(undefined),
+		fetchWallet: vi.fn().mockResolvedValue(undefined),
+		canServeCredentialType: () => false,
 	}),
 }));
 
@@ -36,7 +80,29 @@ vi.mock('@/features/credentials/credentials.store', () => ({
 			{ id: 'brave-1', name: 'Brave Key', type: 'braveSearchApi' },
 			{ id: 'searxng-1', name: 'SearXNG', type: 'searXngApi' },
 		],
+		getCredentialTypeByName: (type: string) => ({ displayName: type }),
 	}),
+}));
+
+vi.mock('@/features/collaboration/projects/projects.store', () => ({
+	useProjectsStore: () => projectsStoreState,
+}));
+
+vi.mock('@/app/stores/ui.store', () => ({
+	useUIStore: () => ({ openNewCredential: openNewCredentialMock }),
+}));
+
+vi.mock('@n8n/stores/settings.store', () => ({
+	useSettingsStore: () => settingsStoreState,
+}));
+
+vi.mock('../components/AgentMemoryModelSetting.vue', () => ({
+	default: {
+		name: 'AgentMemoryModelSetting',
+		template: '<div data-testid="agent-memory-model-setting" />',
+		props: ['config', 'disabled', 'projectId'],
+		emits: ['update:config'],
+	},
 }));
 
 // Numeric/reasoning sub-controls debounce — execute synchronously in the test.
@@ -57,11 +123,18 @@ const globalStubs = {
 		template:
 			'<input :value="modelValue" :disabled="disabled" @input="$emit(\'update:modelValue\', Number($event.target.value))" />',
 	},
+	// Keep <select> as the single root so `findComponent('[data-testid=…]')` matches the stub;
+	// the footer slot is where CredentialsDropdown renders "Create new credential".
 	N8nSelect: {
 		props: ['modelValue', 'disabled'],
 		emits: ['update:modelValue'],
 		template:
-			'<select v-bind="$attrs" :value="modelValue" :disabled="disabled" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /></select>',
+			'<select v-bind="$attrs" :value="modelValue" :disabled="disabled" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /><slot name="footer" /></select>',
+	},
+	N8nTooltip: {
+		props: ['disabled', 'content'],
+		template:
+			'<span :data-tooltip-disabled="String(disabled)" :data-tooltip-content="content"><slot /></span>',
 	},
 	N8nOption: {
 		name: 'N8nOption',
@@ -72,7 +145,7 @@ const globalStubs = {
 		props: ['value', 'label'],
 		template: '<option :value="value">{{ label }}</option>',
 	},
-	N8nSwitch2: {
+	N8nSwitch: {
 		props: ['modelValue', 'disabled'],
 		emits: ['update:modelValue'],
 		template:
@@ -137,9 +210,9 @@ function makeCatalog(): ProviderCatalog {
 			id: 'aws-bedrock',
 			name: 'AWS Bedrock',
 			models: {
-				'anthropic.claude-sonnet-4-5-v1:0': {
-					id: 'anthropic.claude-sonnet-4-5-v1:0',
-					name: 'Claude Sonnet 4.5',
+				'anthropic.claude-sonnet-5-5': {
+					id: 'anthropic.claude-sonnet-5-5',
+					name: 'Claude Sonnet 5.5',
 					reasoning: true,
 					toolCall: true,
 				},
@@ -162,219 +235,41 @@ function findStubComponent(wrapper: ReturnType<typeof mount>, testId: string) {
 	};
 }
 
-type WebSearchConfig = {
-	enabled: boolean;
-	provider?: string;
-	credential?: string;
-};
-
-function getWebSearchConfig(changes: Partial<AgentJsonConfig>): WebSearchConfig | undefined {
-	return (
-		changes.config as
-			| (NonNullable<AgentJsonConfig['config']> & { webSearch?: WebSearchConfig })
-			| undefined
-	)?.webSearch;
-}
-
 describe('AgentAdvancedPanel', () => {
 	beforeEach(() => {
 		ensureLoadedMock.mockReset();
+		openNewCredentialMock.mockReset();
 		modelCatalog.value = makeCatalog();
+		projectsStoreState.currentProject = { id: 'project-1', scopes: CREDENTIAL_CREATE_SCOPES };
+		projectsStoreState.personalProject = null;
+		projectsStoreState.myProjects = [];
+		settingsStoreState.moduleSettings = {
+			agents: { sandboxEnabled: false, sandboxEgressPolicy: 'disabled' },
+		};
 	});
 
-	it('renders the collapsible heading and toggles the advanced content', async () => {
-		const wrapper = mount(AgentAdvancedPanel, {
-			props: { config: makeConfig(), collapsible: true },
-			global: { stubs: globalStubs },
-		});
-
-		const title = wrapper.find('[data-testid="agent-advanced-title"]');
-		const trigger = wrapper.find('[data-testid="agent-advanced-trigger"]');
-		const chevron = wrapper.find('[data-testid="agent-advanced-chevron"]');
-		const content = wrapper.find('[data-testid="agent-advanced-content"]');
-
-		expect(title.text()).toContain('agents.builder.advanced.title');
-		expect(chevron.exists()).toBe(true);
-		expect(content.isVisible()).toBe(false);
-
-		await trigger.trigger('click');
-
-		expect(content.isVisible()).toBe(true);
-	});
-
-	it('treats sparse native web search config as disabled', async () => {
+	it('renders the advanced section without a collapsible heading', () => {
 		const wrapper = mount(AgentAdvancedPanel, {
 			props: { config: makeConfig() },
 			global: { stubs: globalStubs },
 		});
 
-		const method = findStubComponent(wrapper, 'agent-web-search-method');
-		expect(method.exists()).toBe(true);
-		expect(method.props('modelValue')).toBe('off');
-
-		emitSelectValue(wrapper, 'agent-web-search-method', 'native');
-		await nextTick();
-		const events = wrapper.emitted('update:config') ?? [];
-		const last = events[events.length - 1][0] as Partial<AgentJsonConfig>;
-		expect(getWebSearchConfig(last)).toEqual({ enabled: true, provider: 'native' });
-		expect(last.providerTools).toEqual({ 'anthropic.web_search': { maxUses: 5 } });
+		expect(wrapper.text()).toContain('agents.builder.advanced.title');
+		expect(wrapper.find('[data-testid="agent-memory-model-setting"]').exists()).toBe(true);
+		expect(wrapper.find('[data-testid="agent-advanced-trigger"]').exists()).toBe(false);
+		expect(wrapper.find('[data-testid="agent-advanced-chevron"]').exists()).toBe(false);
+		expect(wrapper.find('[data-testid="agent-behavior-panel"]').isVisible()).toBe(true);
+		expect(wrapper.find('[data-testid="agent-reasoning-toggle"]').isVisible()).toBe(true);
 	});
 
-	it('emits provider-specific web search options', async () => {
-		const config = makeConfig({
-			model: 'openai/gpt-5',
-			config: { webSearch: { enabled: true } },
-			providerTools: { 'openai.web_search': {} },
-		} as Partial<AgentJsonConfig>);
+	it('does not render web search controls', function doesNotRenderWebSearchControls() {
 		const wrapper = mount(AgentAdvancedPanel, {
-			props: { config },
+			props: { config: makeConfig() },
 			global: { stubs: globalStubs },
 		});
 
-		await wrapper.find('[data-testid="agent-web-search-external-access"]').trigger('click');
-
-		const events = wrapper.emitted('update:config') ?? [];
-		const last = events[events.length - 1][0] as Partial<AgentJsonConfig>;
-		expect(last.providerTools).toEqual({
-			'openai.web_search': {
-				externalWebAccess: false,
-				searchContextSize: 'medium',
-			},
-		});
-	});
-
-	it('strips native web search provider tools when native web search is disabled', async () => {
-		const config = makeConfig({
-			config: { webSearch: { enabled: true } },
-			providerTools: {
-				'anthropic.web_search': { maxUses: 5 },
-				'openai.image_generation': {},
-			},
-		} as Partial<AgentJsonConfig>);
-		const wrapper = mount(AgentAdvancedPanel, {
-			props: { config },
-			global: { stubs: globalStubs },
-		});
-
-		emitSelectValue(wrapper, 'agent-web-search-method', 'off');
-		await nextTick();
-
-		const events = wrapper.emitted('update:config') ?? [];
-		const last = events[events.length - 1][0] as Partial<AgentJsonConfig>;
-		expect(getWebSearchConfig(last)).toEqual({ enabled: false });
-		expect(last.providerTools).toEqual({ 'openai.image_generation': {} });
-	});
-
-	it('enables fallback web search for providers without native web search', async () => {
-		const config = makeConfig({ model: 'deepseek/deepseek-chat' });
-		const wrapper = mount(AgentAdvancedPanel, {
-			props: { config },
-			global: { stubs: globalStubs },
-		});
-
-		emitSelectValue(wrapper, 'agent-web-search-method', 'brave');
-		await nextTick();
-
-		const events = wrapper.emitted('update:config') ?? [];
-		const last = events[events.length - 1][0] as Partial<AgentJsonConfig>;
-		expect(getWebSearchConfig(last)).toEqual({ enabled: true, provider: 'brave' });
-	});
-
-	it('keeps fallback controls visible on native-capable models', async () => {
-		const config = makeConfig({
-			config: { webSearch: { enabled: true, provider: 'brave', credential: 'brave-1' } },
-			providerTools: { 'anthropic.web_search': { maxUses: 5 } },
-		} as Partial<AgentJsonConfig>);
-		const wrapper = mount(AgentAdvancedPanel, {
-			props: { config },
-			global: { stubs: globalStubs },
-		});
-
-		expect(wrapper.find('[data-testid="agent-web-search-method"]').exists()).toBe(true);
-		expect(wrapper.find('[data-testid="agent-web-search-fallback-credential"]').exists()).toBe(
-			true,
-		);
-		expect(wrapper.find('[data-testid="agent-web-search-max-uses"]').exists()).toBe(false);
-	});
-
-	it('switches fallback web search to native and emits native provider tools', async () => {
-		const config = makeConfig({
-			config: { webSearch: { enabled: true, provider: 'brave', credential: 'brave-1' } },
-		} as Partial<AgentJsonConfig>);
-		const wrapper = mount(AgentAdvancedPanel, {
-			props: { config },
-			global: { stubs: globalStubs },
-		});
-
-		emitSelectValue(wrapper, 'agent-web-search-method', 'native');
-		await nextTick();
-
-		const events = wrapper.emitted('update:config') ?? [];
-		const last = events[events.length - 1][0] as Partial<AgentJsonConfig>;
-		expect(getWebSearchConfig(last)).toEqual({ enabled: true, provider: 'native' });
-		expect(last.providerTools).toEqual({ 'anthropic.web_search': { maxUses: 5 } });
-	});
-
-	it('preserves fallback web search credential when switching away and back to the same fallback provider', async () => {
-		const config = makeConfig({
-			config: { webSearch: { enabled: true, provider: 'brave', credential: 'brave-1' } },
-		} as Partial<AgentJsonConfig>);
-		const wrapper = mount(AgentAdvancedPanel, {
-			props: { config },
-			global: { stubs: globalStubs },
-		});
-
-		emitSelectValue(wrapper, 'agent-web-search-method', 'native');
-		await nextTick();
-		emitSelectValue(wrapper, 'agent-web-search-method', 'brave');
-		await nextTick();
-
-		const events = wrapper.emitted('update:config') ?? [];
-		const last = events[events.length - 1][0] as Partial<AgentJsonConfig>;
-		expect(getWebSearchConfig(last)).toEqual({
-			enabled: true,
-			provider: 'brave',
-			credential: 'brave-1',
-		});
-	});
-
-	it('clears fallback web search credential when switching fallback providers', async () => {
-		const config = makeConfig({
-			config: { webSearch: { enabled: true, provider: 'brave', credential: 'brave-1' } },
-		} as Partial<AgentJsonConfig>);
-		const wrapper = mount(AgentAdvancedPanel, {
-			props: { config },
-			global: { stubs: globalStubs },
-		});
-
-		emitSelectValue(wrapper, 'agent-web-search-method', 'searxng');
-		await nextTick();
-
-		const events = wrapper.emitted('update:config') ?? [];
-		const last = events[events.length - 1][0] as Partial<AgentJsonConfig>;
-		expect(getWebSearchConfig(last)).toEqual({ enabled: true, provider: 'searxng' });
-	});
-
-	it('switches native web search to fallback and strips native provider tools', async () => {
-		const config = makeConfig({
-			config: { webSearch: { enabled: true, provider: 'native' } },
-			providerTools: {
-				'anthropic.web_search': { maxUses: 5 },
-				'openai.image_generation': {},
-			},
-		} as Partial<AgentJsonConfig>);
-		const wrapper = mount(AgentAdvancedPanel, {
-			props: { config },
-			global: { stubs: globalStubs },
-		});
-
-		emitSelectValue(wrapper, 'agent-web-search-method', 'brave');
-		await nextTick();
-
-		const events = wrapper.emitted('update:config') ?? [];
-		const last = events[events.length - 1][0] as Partial<AgentJsonConfig>;
-		expect(getWebSearchConfig(last)).toEqual({ enabled: true, provider: 'brave' });
-		expect(last.providerTools).toEqual({ 'openai.image_generation': {} });
+		expect(wrapper.findComponent(AgentWebSearchSection).exists()).toBe(false);
+		expect(wrapper.find('[data-testid="agent-web-search-method"]').exists()).toBe(false);
 	});
 
 	it('loads the model catalog for the current project', () => {
@@ -404,7 +299,7 @@ describe('AgentAdvancedPanel', () => {
 
 	it('shows the reasoning toggle when the selected model supports reasoning', () => {
 		const config = makeConfig({
-			model: 'aws-bedrock/anthropic.claude-sonnet-4-5-v1:0',
+			model: 'aws-bedrock/anthropic.claude-sonnet-5-5',
 		});
 		const wrapper = mount(AgentAdvancedPanel, {
 			props: { config, projectId: 'project-1' },
@@ -617,31 +512,86 @@ describe('AgentAdvancedPanel', () => {
 		expect(wrapper.emitted('update:config')).toBeUndefined();
 	});
 
-	it('shows the Anthropic ttl dropdown, defaulting to 1h, with no on/off toggle', async () => {
-		const config = makeConfig();
+	it.each([
+		'anthropic/claude-sonnet-5-5',
+		'openrouter/anthropic/claude-sonnet-5.5',
+		'google-vertex/claude-sonnet-5-5',
+	])('shows a default 1h cache duration for %s', async (model) => {
+		const config = makeConfig({ model });
 		const wrapper = mount(AgentAdvancedPanel, {
 			props: { config },
 			global: { stubs: globalStubs },
 		});
 		await nextTick();
-		expect(wrapper.find('[data-testid="agent-prompt-caching-toggle"]').exists()).toBe(false);
+		expect(findStubComponent(wrapper, 'agent-prompt-caching-toggle').props('modelValue')).toBe(
+			true,
+		);
 		const ttlSelect = findStubComponent(wrapper, 'agent-prompt-caching-ttl-select');
 		expect(ttlSelect.exists()).toBe(true);
 		expect(ttlSelect.props('modelValue')).toBe('1h');
 	});
 
-	it('hides the prompt-caching row entirely for OpenAI (mandatory, no user-facing control)', () => {
+	it('shows the prompt caching toggle without a cache duration for OpenAI', () => {
 		const config = makeConfig({ model: 'openai/gpt-5.1' });
 		const wrapper = mount(AgentAdvancedPanel, {
 			props: { config },
 			global: { stubs: globalStubs },
 		});
-		expect(wrapper.find('[data-testid="agent-prompt-caching-toggle"]').exists()).toBe(false);
+		expect(findStubComponent(wrapper, 'agent-prompt-caching-toggle').props('modelValue')).toBe(
+			true,
+		);
 		expect(wrapper.find('[data-testid="agent-prompt-caching-ttl-select"]').exists()).toBe(false);
 	});
 
-	it('hides the prompt-caching row entirely for providers that do not support it', () => {
-		const config = makeConfig({ model: 'google/gemini-pro' });
+	it('saves enabled: false when the user turns prompt caching off', async () => {
+		const config = makeConfig({
+			model: 'openai/gpt-5.1',
+			config: { promptCaching: { enabled: true } },
+		});
+		const wrapper = mount(AgentAdvancedPanel, {
+			props: { config },
+			global: { stubs: globalStubs },
+		});
+		await wrapper.find('[data-testid="agent-prompt-caching-toggle"]').trigger('click');
+		const last = wrapper.emitted('update:config')?.at(-1)?.[0] as Partial<AgentJsonConfig>;
+		expect(last.config?.promptCaching).toEqual({ enabled: false });
+	});
+
+	it('shows prompt caching as off and hides the cache duration when the config turned it off', () => {
+		const config = makeConfig({
+			model: 'anthropic/claude-sonnet-5-5',
+			config: { promptCaching: { enabled: false, anthropic: { ttl: '5m' } } },
+		});
+		const wrapper = mount(AgentAdvancedPanel, {
+			props: { config },
+			global: { stubs: globalStubs },
+		});
+		expect(findStubComponent(wrapper, 'agent-prompt-caching-toggle').props('modelValue')).toBe(
+			false,
+		);
+		expect(wrapper.find('[data-testid="agent-prompt-caching-ttl-select"]').exists()).toBe(false);
+	});
+
+	it('keeps the Anthropic cache duration when the user turns prompt caching back on', async () => {
+		const config = makeConfig({
+			model: 'anthropic/claude-sonnet-5-5',
+			config: { promptCaching: { enabled: false, anthropic: { ttl: '5m' } } },
+		});
+		const wrapper = mount(AgentAdvancedPanel, {
+			props: { config },
+			global: { stubs: globalStubs },
+		});
+		await wrapper.find('[data-testid="agent-prompt-caching-toggle"]').trigger('click');
+		const last = wrapper.emitted('update:config')?.at(-1)?.[0] as Partial<AgentJsonConfig>;
+		expect(last.config?.promptCaching).toEqual({ enabled: true, anthropic: { ttl: '5m' } });
+	});
+
+	it.each([
+		'google/gemini-pro',
+		'openrouter/google/gemini-2.5-pro',
+		'google-vertex/gemini-2.5-pro',
+	])('hides the cache duration for %s', (model) => {
+		const config = makeConfig({ model });
 		const wrapper = mount(AgentAdvancedPanel, {
 			props: { config },
 			global: { stubs: globalStubs },
@@ -650,8 +600,12 @@ describe('AgentAdvancedPanel', () => {
 		expect(wrapper.find('[data-testid="agent-prompt-caching-ttl-select"]').exists()).toBe(false);
 	});
 
-	it('emits { enabled: true, anthropic: { ttl } } when the ttl dropdown changes', () => {
-		const config = makeConfig();
+	it.each([
+		'anthropic/claude-sonnet-5-5',
+		'openrouter/anthropic/claude-sonnet-5.5',
+		'google-vertex/claude-sonnet-5-5',
+	])('saves the selected cache duration for %s', (model) => {
+		const config = makeConfig({ model });
 		const wrapper = mount(AgentAdvancedPanel, {
 			props: { config },
 			global: { stubs: globalStubs },
@@ -669,8 +623,6 @@ describe('AgentAdvancedPanel', () => {
 			props: { config, disabled: true },
 			global: { stubs: globalStubs },
 		});
-		const webSearchMethod = findStubComponent(wrapper, 'agent-web-search-method');
-		expect(webSearchMethod.props('disabled')).toBe(true);
 		expect(
 			wrapper.find('[data-testid="agent-reasoning-toggle"]').attributes('disabled'),
 		).toBeDefined();
@@ -696,7 +648,7 @@ describe('AgentAdvancedPanel', () => {
 			global: { stubs: globalStubs },
 		});
 		const input = wrapper.find('[data-testid="agent-max-iterations-input"]');
-		expect(Number(input.element.getAttribute('value'))).toBe(30);
+		expect(Number(input.element.getAttribute('value'))).toBe(100);
 	});
 
 	it('initialises max-iterations input from config', () => {
@@ -737,6 +689,45 @@ describe('AgentAdvancedPanel', () => {
 		expect(last.config).not.toHaveProperty('maxIterations');
 	});
 
+	it.each([
+		['config has not loaded', null],
+		['config block is absent', makeConfig()],
+		['toolCallConcurrency is unset', makeConfig({ config: { toolCallConcurrency: undefined } })],
+	] as const)('shows the runtime concurrency default when %s', (_description, config) => {
+		const wrapper = mount(AgentAdvancedPanel, {
+			props: { config },
+			global: { stubs: globalStubs },
+		});
+		const input = wrapper.find('[data-testid="agent-concurrency-input"]');
+		expect(Number(input.element.getAttribute('value'))).toBe(1);
+		expect(wrapper.emitted('update:config')).toBeUndefined();
+	});
+
+	it('shows explicit concurrency and restores the runtime default when it is removed', async () => {
+		const wrapper = mount(AgentAdvancedPanel, {
+			props: { config: makeConfig({ config: { toolCallConcurrency: 7 } }) },
+			global: { stubs: globalStubs },
+		});
+		const input = wrapper.find('[data-testid="agent-concurrency-input"]');
+		expect(Number(input.element.getAttribute('value'))).toBe(7);
+		await wrapper.setProps({ config: makeConfig({ config: {} }) });
+		expect(Number(input.element.getAttribute('value'))).toBe(1);
+		expect(wrapper.emitted('update:config')).toBeUndefined();
+	});
+
+	it('resets cleared concurrency to the runtime default and preserves other settings', async () => {
+		const wrapper = mount(AgentAdvancedPanel, {
+			props: { config: makeConfig({ config: { toolCallConcurrency: 7, maxIterations: 42 } }) },
+			global: { stubs: globalStubs },
+		});
+		const input = wrapper.find('[data-testid="agent-concurrency-input"]');
+		await input.setValue('abc');
+		expect(Number(input.element.getAttribute('value'))).toBe(1);
+		expect(wrapper.emitted('update:config')).toEqual([
+			[{ config: { toolCallConcurrency: 1, maxIterations: 42 } }],
+		]);
+	});
+
 	it('emits update:config with toolCallConcurrency when the concurrency field changes', async () => {
 		const wrapper = mount(AgentAdvancedPanel, {
 			props: { config: makeConfig() },
@@ -748,5 +739,231 @@ describe('AgentAdvancedPanel', () => {
 		expect(events.length).toBeGreaterThan(0);
 		const last = events[events.length - 1][0] as Partial<AgentJsonConfig>;
 		expect(last.config?.toolCallConcurrency).toBe(5);
+	});
+
+	describe('sandbox internet access', () => {
+		it('hides the sandbox internet access setting when sandboxes are disabled on the instance', () => {
+			settingsStoreState.moduleSettings = {
+				agents: { sandboxEnabled: false, sandboxEgressPolicy: 'opt-in' },
+			};
+
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: { config: makeConfig() },
+				global: { stubs: globalStubs },
+			});
+
+			expect(wrapper.find('[data-testid="agent-sandbox-egress-row"]').exists()).toBe(false);
+		});
+
+		it('hides the sandbox internet access setting when agents module settings are absent', () => {
+			settingsStoreState.moduleSettings = {};
+
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: { config: makeConfig() },
+				global: { stubs: globalStubs },
+			});
+
+			expect(wrapper.find('[data-testid="agent-sandbox-egress-row"]').exists()).toBe(false);
+		});
+
+		it('shows the toggle disabled and off with an instance-level hint when policy is disabled', async () => {
+			settingsStoreState.moduleSettings = {
+				agents: { sandboxEnabled: true, sandboxEgressPolicy: 'disabled' },
+			};
+
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: { config: makeConfig({ config: { sandboxEgress: true } }) },
+				global: { stubs: globalStubs },
+			});
+
+			const toggle = findStubComponent(wrapper, 'agent-sandbox-egress-toggle');
+			expect(toggle.exists()).toBe(true);
+			expect(toggle.props('modelValue')).toBe(false);
+			expect(toggle.props('disabled')).toBe(true);
+			expect(wrapper.find('[data-testid="agent-sandbox-egress-hint"]').text()).toBe(
+				'Disabled at the instance level',
+			);
+
+			await wrapper.find('[data-testid="agent-sandbox-egress-toggle"]').trigger('click');
+			expect(wrapper.emitted('update:config')).toBeUndefined();
+		});
+
+		it('defaults to off under opt-in policy and emits sandboxEgress when toggled', async () => {
+			settingsStoreState.moduleSettings = {
+				agents: { sandboxEnabled: true, sandboxEgressPolicy: 'opt-in' },
+			};
+
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: { config: makeConfig({ config: { maxIterations: 25 } }) },
+				global: { stubs: globalStubs },
+			});
+
+			const toggle = findStubComponent(wrapper, 'agent-sandbox-egress-toggle');
+			expect(toggle.props('modelValue')).toBe(false);
+			expect(toggle.props('disabled')).toBe(false);
+			expect(wrapper.find('[data-testid="agent-sandbox-egress-hint"]').text()).toBe(
+				'Send and receive information over the public internet',
+			);
+
+			await wrapper.find('[data-testid="agent-sandbox-egress-toggle"]').trigger('click');
+			expect(wrapper.emitted('update:config')).toEqual([
+				[{ config: { maxIterations: 25, sandboxEgress: true } }],
+			]);
+		});
+
+		it('defaults to on under opt-out policy and emits false when turned off', async () => {
+			settingsStoreState.moduleSettings = {
+				agents: { sandboxEnabled: true, sandboxEgressPolicy: 'opt-out' },
+			};
+
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: { config: makeConfig({ config: { maxIterations: 25 } }) },
+				global: { stubs: globalStubs },
+			});
+
+			const toggle = findStubComponent(wrapper, 'agent-sandbox-egress-toggle');
+			expect(toggle.props('modelValue')).toBe(true);
+			expect(toggle.props('disabled')).toBe(false);
+
+			await wrapper.find('[data-testid="agent-sandbox-egress-toggle"]').trigger('click');
+			expect(wrapper.emitted('update:config')).toEqual([
+				[{ config: { maxIterations: 25, sandboxEgress: false } }],
+			]);
+		});
+
+		it('disables the toggle when the panel is read-only even under opt-in policy', () => {
+			settingsStoreState.moduleSettings = {
+				agents: { sandboxEnabled: true, sandboxEgressPolicy: 'opt-in' },
+			};
+
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: { config: makeConfig(), disabled: true },
+				global: { stubs: globalStubs },
+			});
+
+			expect(findStubComponent(wrapper, 'agent-sandbox-egress-toggle').props('disabled')).toBe(
+				true,
+			);
+		});
+	});
+
+	describe('responses API', () => {
+		it('hides the switch for an Anthropic model', () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: { config: makeConfig(), projectId: 'project-1' },
+				global: { stubs: globalStubs },
+			});
+
+			expect(wrapper.find('[data-testid="agent-responses-api-row"]').exists()).toBe(false);
+		});
+
+		it('shows the switch for a Foundry OpenAI deployment', () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({ model: 'azure-openai/gpt-6-luna' }),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			expect(wrapper.find('[data-testid="agent-responses-api-row"]').exists()).toBe(true);
+		});
+
+		it('hides the switch for a Claude deployment on Foundry', () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({ model: 'azure-openai/anthropic/my-claude' }),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			expect(wrapper.find('[data-testid="agent-responses-api-row"]').exists()).toBe(false);
+		});
+
+		it('stores responsesApiEnabled when the switch turns on', async () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({
+						model: 'azure-openai/gpt-6-luna',
+						config: { maxIterations: 25 },
+					}),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			await wrapper.find('[data-testid="agent-responses-api-toggle"]').trigger('click');
+
+			expect(wrapper.emitted('update:config')).toEqual([
+				[{ config: { maxIterations: 25, responsesApiEnabled: true } }],
+			]);
+		});
+
+		it('removes responsesApiEnabled when the switch turns off', async () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({
+						model: 'azure-openai/gpt-6-luna',
+						config: { maxIterations: 25, responsesApiEnabled: true },
+					}),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			await wrapper.find('[data-testid="agent-responses-api-toggle"]').trigger('click');
+
+			expect(wrapper.emitted('update:config')).toEqual([[{ config: { maxIterations: 25 } }]]);
+		});
+
+		it.each(['openai/gpt-4.1', 'azure-openai/anthropic/my-claude'])(
+			'clears responsesApiEnabled when the model changes to %s',
+			async (model) => {
+				const wrapper = mount(AgentAdvancedPanel, {
+					props: {
+						config: makeConfig({
+							model: 'azure-openai/gpt-6-luna',
+							config: { maxIterations: 25, responsesApiEnabled: true },
+						}),
+						projectId: 'project-1',
+					},
+					global: { stubs: globalStubs },
+				});
+
+				await wrapper.setProps({
+					config: makeConfig({
+						model,
+						config: { maxIterations: 25, responsesApiEnabled: true },
+					}),
+				});
+				await nextTick();
+
+				expect(wrapper.emitted('update:config')).toEqual([[{ config: { maxIterations: 25 } }]]);
+			},
+		);
+
+		it('keeps responsesApiEnabled when the model stays a Foundry OpenAI deployment', async () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({
+						model: 'azure-openai/gpt-6-luna',
+						config: { maxIterations: 25, responsesApiEnabled: true },
+					}),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			await wrapper.setProps({
+				config: makeConfig({
+					model: 'azure-openai/gpt-4o',
+					config: { maxIterations: 25, responsesApiEnabled: true },
+				}),
+			});
+			await nextTick();
+
+			expect(wrapper.emitted('update:config')).toBeUndefined();
+		});
 	});
 });

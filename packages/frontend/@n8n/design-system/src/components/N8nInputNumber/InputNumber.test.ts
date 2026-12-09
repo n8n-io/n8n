@@ -1,3 +1,5 @@
+import { expectFormFieldControl } from '../../__tests__/formField';
+
 import userEvent from '@testing-library/user-event';
 import { render, waitFor } from '@testing-library/vue';
 import { mount } from '@vue/test-utils';
@@ -6,6 +8,28 @@ import type { InputNumberExposed } from './InputNumber.types';
 import InputNumber from './InputNumber.vue';
 
 describe('components/N8nInputNumber', () => {
+	it('should connect the field attributes and label to the input', async () => {
+		await expectFormFieldControl(InputNumber);
+	});
+
+	it('should update and remove field attributes on the input', async () => {
+		const { container, rerender } = render(InputNumber, {
+			attrs: { 'aria-invalid': true, 'aria-describedby': 'hint', 'aria-required': true },
+		});
+		const input = container.querySelector('input');
+		expect(input).toHaveAttribute('aria-invalid', 'true');
+		expect(input).toHaveAttribute('aria-describedby', 'hint');
+		expect(input).toHaveAttribute('aria-required', 'true');
+		await rerender({
+			'aria-invalid': false,
+			'aria-describedby': undefined,
+			'aria-required': undefined,
+		});
+		expect(input).toHaveAttribute('aria-invalid', 'false');
+		expect(input).not.toHaveAttribute('aria-describedby');
+		expect(input).not.toHaveAttribute('aria-required');
+	});
+
 	describe('rendering', () => {
 		it('should render with placeholder text', () => {
 			const wrapper = render(InputNumber, {
@@ -44,6 +68,29 @@ describe('components/N8nInputNumber', () => {
 			});
 			const input = wrapper.container.querySelector('input');
 			expect(input).toHaveValue('7');
+		});
+
+		it('should not group digits by default', () => {
+			const wrapper = render(InputNumber, {
+				props: {
+					modelValue: 1433,
+					locale: 'en-US',
+					controls: false,
+				},
+			});
+			expect(wrapper.container.querySelector('input')).toHaveValue('1433');
+		});
+
+		it('should group digits when useGrouping is true', () => {
+			const wrapper = render(InputNumber, {
+				props: {
+					modelValue: 1433,
+					locale: 'en-US',
+					useGrouping: true,
+					controls: false,
+				},
+			});
+			expect(wrapper.container.querySelector('input')).toHaveValue('1,433');
 		});
 	});
 
@@ -305,6 +352,20 @@ describe('components/N8nInputNumber', () => {
 	});
 
 	describe('slots', () => {
+		it('should not render a prefix by default', () => {
+			const wrapper = render(InputNumber);
+			expect(wrapper.container.querySelector('.prefix')).not.toBeInTheDocument();
+		});
+
+		it('should render prefix slot content', () => {
+			const wrapper = render(InputNumber, {
+				slots: {
+					prefix: '$',
+				},
+			});
+			expect(wrapper.getByText('$')).toBeInTheDocument();
+		});
+
 		it('should render custom increment slot', () => {
 			const wrapper = render(InputNumber, {
 				props: {

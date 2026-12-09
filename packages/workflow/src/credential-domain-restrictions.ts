@@ -11,10 +11,19 @@ export type DomainRestrictionMode = 'all' | 'domains' | 'none';
 
 const DEFAULT_SURFACE = 'HTTP Request';
 
+/** The credential field that holds the restriction mode. */
+export const DOMAIN_RESTRICTION_MODE_FIELD = 'allowedHttpRequestDomains';
+
+/** The credential field that holds the allowed domains. It is read only in the `domains` mode. */
+export const DOMAIN_RESTRICTION_DOMAINS_FIELD = 'allowedDomains';
+
+/** The one mode in which the allowed domains list applies. */
+export const DOMAIN_RESTRICTION_DOMAINS_MODE: DomainRestrictionMode = 'domains';
+
 export const DOMAIN_RESTRICTION_FIELDS: INodeProperties[] = [
 	{
 		displayName: 'Allowed HTTP Request Domains',
-		name: 'allowedHttpRequestDomains',
+		name: DOMAIN_RESTRICTION_MODE_FIELD,
 		type: 'options',
 		options: [
 			{
@@ -39,14 +48,14 @@ export const DOMAIN_RESTRICTION_FIELDS: INodeProperties[] = [
 	},
 	{
 		displayName: 'Allowed Domains',
-		name: 'allowedDomains',
+		name: DOMAIN_RESTRICTION_DOMAINS_FIELD,
 		type: 'string',
 		default: '',
 		placeholder: 'example.com, *.subdomain.com',
 		description: 'Comma-separated list of allowed domains (supports wildcards with *)',
 		displayOptions: {
 			show: {
-				allowedHttpRequestDomains: ['domains'],
+				[DOMAIN_RESTRICTION_MODE_FIELD]: [DOMAIN_RESTRICTION_DOMAINS_MODE],
 			},
 		},
 	},
@@ -59,14 +68,14 @@ function isRestrictionMode(value: unknown): value is DomainRestrictionMode {
 function readMode(
 	credentialData: ICredentialDataDecryptedObject,
 ): DomainRestrictionMode | undefined {
-	const value = credentialData.allowedHttpRequestDomains;
+	const value = credentialData[DOMAIN_RESTRICTION_MODE_FIELD];
 	return isRestrictionMode(value) ? value : undefined;
 }
 
 function readAllowedDomainsField(
 	credentialData: ICredentialDataDecryptedObject,
 ): string | undefined {
-	const value = credentialData.allowedDomains;
+	const value = credentialData[DOMAIN_RESTRICTION_DOMAINS_FIELD];
 	if (typeof value !== 'string') return undefined;
 	const trimmed = value.trim();
 	return trimmed.length > 0 ? trimmed : undefined;
@@ -92,10 +101,37 @@ export function injectDomainRestrictionFields(credentialType: ICredentialType): 
 	if (!shouldInjectDomainRestrictionFields(credentialType)) {
 		return properties;
 	}
-	if (properties.some((prop) => prop.name === 'allowedHttpRequestDomains')) {
+	if (properties.some((prop) => prop.name === DOMAIN_RESTRICTION_MODE_FIELD)) {
 		return properties;
 	}
 	return [...properties, ...DOMAIN_RESTRICTION_FIELDS];
+}
+
+/**
+ * Rewrites a configured domain into the ASCII form `URL#hostname` reports, so an
+ * allowlist entry written in its unicode form (`münchen.de`) still matches the
+ * punycode hostname the URL parser produces (`xn--mnchen-3ya.de`).
+ *
+ * Entries that are not a plain hostname (`example.com:8080`, `foo bar`) are kept
+ * verbatim, so they keep behaving as before and never match by accident. That
+ * includes a backslash or a percent sign: `URL` treats `\` as a separator, so
+ * `example.com\evil.com` would otherwise collapse to `example.com` and match a
+ * domain the customer never configured.
+ */
+function normalizeAllowedDomain(domain: string): string {
+	const isWildcard = domain.startsWith('*.');
+	const host = isWildcard ? domain.slice(2) : domain;
+	if (host === '' || /[\s\\/:?#@%]/.test(host)) return domain;
+
+	let asciiHost: string;
+	try {
+		asciiHost = new URL(`https://${host}`).hostname;
+	} catch {
+		return domain;
+	}
+	if (asciiHost === '') return domain;
+
+	return isWildcard ? `*.${asciiHost}` : asciiHost;
 }
 
 /** `*.example.com` matches subdomains only, never the bare domain. */
@@ -110,7 +146,7 @@ export function isDomainAllowed(options: { url: string; allowedDomains: string }
 
 	const allowedDomainsList = allowedDomains
 		.split(',')
-		.map((domain) => domain.trim().toLowerCase().replace(/\.$/, ''))
+		.map((domain) => normalizeAllowedDomain(domain.trim().toLowerCase().replace(/\.$/, '')))
 		.filter(Boolean);
 
 	for (const allowedDomain of allowedDomainsList) {
@@ -142,7 +178,7 @@ function toDisplayHost(url: string): string {
 }
 
 /** Hostname of an absolute URL, normalised for matching. `undefined` when there is none. */
-function toHostname(url: string | undefined): string | undefined {
+export function toHostname(url: string | undefined): string | undefined {
 	if (!url) return undefined;
 	try {
 		return new URL(url).hostname.toLowerCase().replace(/\.$/, '') || undefined;
@@ -270,4 +306,35 @@ export function assertCredentialAllowsUrl(options: {
 	}
 
 	return undefined;
+}
+
+/**
+ * Allowlist for a request the credential itself issues — its own token exchange, against a
+ * host the credential declares. `undefined` means unrestricted.
+ *
+ * This is a credential-owned surface in the sense `getCredentialAllowedDomains` means it,
+ * so `'none'` is a no-op here for the same reason it is there: the editor writes `'none'`
+ * by default when it creates OAuth and quick-connect credentials, and blocking on it would
+ * stop those credentials obtaining a token at all. Only an explicit `'domains'` list
+ * applies. Unlike that function it takes no `INode`, because `runPreAuthentication` has
+ * none to give.
+ *
+ * The list is never widened by the host being requested: unlike a node endpoint declared
+ * in a node definition, a hook's target is read from a credential field the user typed.
+ *
+ * @throws {UserError} if `'domains'` is set with an empty list.
+ */
+export function getCredentialOwnRequestAllowedDomains(
+	credentialData: ICredentialDataDecryptedObject,
+): string | undefined {
+	if (readMode(credentialData) !== 'domains') return undefined;
+
+	const allowedDomains = readAllowedDomainsField(credentialData);
+	if (!allowedDomains) {
+		throw new UserError(
+			'No allowed domains specified. Configure allowed domains or change restriction setting.',
+		);
+	}
+
+	return allowedDomains;
 }

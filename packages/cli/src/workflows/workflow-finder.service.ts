@@ -1,27 +1,49 @@
-import type { SharedWorkflow, User, WorkflowEntity, ListQuery } from '@n8n/db';
-import { SharedWorkflowRepository, FolderRepository, WorkflowRepository, chunkIds } from '@n8n/db';
+import {
+	DEFAULT_WORKFLOW_LIST_SORT_FIELD,
+	DEFAULT_WORKFLOW_LIST_SORT_ORDER,
+	type WorkflowListSortField,
+	type WorkflowListSortOrder,
+} from '@n8n/api-types';
+import { RoleService } from '@n8n/backend-services';
+import type {
+	SharedWorkflow,
+	User,
+	WorkflowEntity,
+	ListQuery,
+	PublishHistoryScope,
+	OperationContext,
+} from '@n8n/db';
+import {
+	SharedWorkflowRepository,
+	FolderRepository,
+	WorkflowRepository,
+	RoleRepository,
+	chunkIds,
+} from '@n8n/db';
 import { Service } from '@n8n/di';
-import { hasGlobalScope, type Scope } from '@n8n/permissions';
+import { hasGlobalScope, type AuthPrincipal, type Scope } from '@n8n/permissions';
 import type { EntityManager, FindOptionsWhere } from '@n8n/typeorm';
 import { In, IsNull } from '@n8n/typeorm';
 
 import { userHasScopes } from '@/permissions.ee/check-access';
-import { RoleService } from '@/services/role.service';
 
 export type FindWorkflowsForUserOptions = {
 	filters?: {
 		name?: string;
 		active?: boolean;
+		isArchived?: boolean;
 		tagNames?: string[];
 		folderId?: string;
 		projectId?: string;
 	};
 	offset?: number;
 	limit?: number;
+	sortBy?: `${WorkflowListSortField}:${WorkflowListSortOrder}`;
 	includePinnedData?: boolean;
 	includeTags?: boolean;
 	includeProjects?: boolean;
 	includeActiveVersion?: boolean;
+	includeParentFolder?: boolean;
 };
 
 @Service()
@@ -31,6 +53,7 @@ export class WorkflowFinderService {
 		private readonly folderRepository: FolderRepository,
 		private readonly roleService: RoleService,
 		private readonly workflowRepository: WorkflowRepository,
+		private readonly roleRepository: RoleRepository,
 	) {}
 
 	async findWorkflowForUser(
@@ -41,17 +64,18 @@ export class WorkflowFinderService {
 			includeTags?: boolean;
 			includeParentFolder?: boolean;
 			includeActiveVersion?: boolean;
-			em?: EntityManager;
-		} = {},
+			publishHistory?: PublishHistoryScope;
+		} & ({ em?: EntityManager; ctx?: never } | { ctx?: OperationContext; em?: never }) = {},
 	) {
-		const where = await this.buildSingleWorkflowReadWhere(user, scopes, options.em);
+		const where = await this.buildSingleWorkflowReadWhere(user, scopes, options.em ?? options.ctx);
 
 		const sharedWorkflow = await this.sharedWorkflowRepository.findWorkflowWithOptions(workflowId, {
 			where,
 			includeTags: options.includeTags,
 			includeParentFolder: options.includeParentFolder,
 			includeActiveVersion: options.includeActiveVersion,
-			em: options.em,
+			publishHistory: options.publishHistory,
+			...(options.em ? { em: options.em } : { ctx: options.ctx }),
 		});
 
 		if (!sharedWorkflow) {
@@ -70,7 +94,7 @@ export class WorkflowFinderService {
 		workflowId: string,
 		user: User,
 		scopes: Scope[],
-	): Promise<{ versionId: string; updatedAt: Date } | null> {
+	): Promise<{ versionId: string; activeVersionId: string | null; updatedAt: Date } | null> {
 		const where = await this.buildSingleWorkflowReadWhere(user, scopes);
 		const sw = await this.sharedWorkflowRepository.findOne({
 			where: { workflowId, ...where },
@@ -78,23 +102,32 @@ export class WorkflowFinderService {
 			select: {
 				workflowId: true,
 				projectId: true,
-				workflow: { id: true, versionId: true, updatedAt: true },
+				workflow: { id: true, versionId: true, activeVersionId: true, updatedAt: true },
 			},
 		});
 		if (!sw?.workflow) return null;
-		return { versionId: sw.workflow.versionId, updatedAt: sw.workflow.updatedAt };
+		return {
+			versionId: sw.workflow.versionId,
+			activeVersionId: sw.workflow.activeVersionId,
+			updatedAt: sw.workflow.updatedAt,
+		};
 	}
 
 	private async buildSingleWorkflowReadWhere(
 		user: User,
 		scopes: Scope[],
-		em?: EntityManager,
+		context?: EntityManager | OperationContext,
 	): Promise<FindOptionsWhere<SharedWorkflow>> {
 		if (hasGlobalScope(user, scopes, { mode: 'allOf' })) return {};
+		const loadRoles = context ? async () => await this.roleRepository.findAll(context) : undefined;
+		const rolesWithScope = async (namespace: 'project' | 'workflow') =>
+			loadRoles
+				? await this.roleService.rolesWithScope(namespace, scopes, loadRoles)
+				: await this.roleService.rolesWithScope(namespace, scopes);
 
 		const [projectRoles, workflowRoles] = await Promise.all([
-			this.roleService.rolesWithScope('project', scopes, em),
-			this.roleService.rolesWithScope('workflow', scopes, em),
+			rolesWithScope('project'),
+			rolesWithScope('workflow'),
 		]);
 
 		return {
@@ -108,7 +141,12 @@ export class WorkflowFinderService {
 		};
 	}
 
-	private async findAllWhere(user: User, scopes: Scope[], folderId?: string, projectId?: string) {
+	private async findAllWhere(
+		user: AuthPrincipal & Pick<User, 'id'>,
+		scopes: Scope[],
+		folderId?: string,
+		projectId?: string,
+	) {
 		let where: FindOptionsWhere<SharedWorkflow> = {};
 
 		if (folderId) {
@@ -156,11 +194,12 @@ export class WorkflowFinderService {
 
 	async findWorkflowIdsWithScopeForUser(
 		workflowIds: string[],
-		user: User,
+		user: AuthPrincipal & Pick<User, 'id'>,
 		scopes: Scope[],
+		projectId?: string,
 	): Promise<Set<string>> {
 		if (workflowIds.length === 0) return new Set();
-		const where = await this.findAllWhere(user, scopes);
+		const where = await this.findAllWhere(user, scopes, undefined, projectId);
 
 		const found = new Set<string>();
 		for (const chunk of chunkIds(workflowIds)) {
@@ -192,33 +231,22 @@ export class WorkflowFinderService {
 	): Promise<WorkflowEntity[]> {
 		if (workflowIds.length === 0) return [];
 
-		const where = await this.findAllWhere(user, scopes);
+		// A user with these scopes globally reaches every workflow, so needs no roles.
+		const [projectRoles, workflowRoles] = hasGlobalScope(user, scopes, { mode: 'allOf' })
+			? [[], []]
+			: await Promise.all([
+					this.roleService.rolesWithScope('project', scopes),
+					this.roleService.rolesWithScope('workflow', scopes),
+				]);
 
-		// A workflow may appear via several share paths (project membership +
-		// direct share); dedupe so callers see one entity per id.
-		const seen = new Set<string>();
-		const workflows: WorkflowEntity[] = [];
-
-		for (const chunk of chunkIds(workflowIds)) {
-			const sharedWorkflows = await this.sharedWorkflowRepository.find({
-				where: { ...where, workflowId: In(chunk) },
-				relations: {
-					workflow: {
-						parentFolder: options.includeParentFolder,
-						tags: options.includeTags,
-						activeVersion: options.includeActiveVersion,
-					},
-				},
-			});
-
-			for (const { workflow } of sharedWorkflows) {
-				if (seen.has(workflow.id)) continue;
-				seen.add(workflow.id);
-				workflows.push(workflow);
-			}
-		}
-
-		return workflows;
+		// One read per workflow, with the access check in the same statement, rather than one
+		// read per share the workflow is reachable through.
+		return await this.workflowRepository.findAccessibleByIds(
+			user,
+			{ scopes, projectRoles, workflowRoles },
+			workflowIds,
+			options,
+		);
 	}
 
 	async findWorkflowIdsByFolder(
@@ -256,6 +284,18 @@ export class WorkflowFinderService {
 		return byFolder;
 	}
 
+	async findOwnedWorkflowRemovalCandidates(
+		projectId: string,
+		workflowIds: string[],
+		options: { includeArchived?: boolean } = {},
+	) {
+		return await this.sharedWorkflowRepository.findOwnedWorkflowRemovalCandidates(
+			projectId,
+			workflowIds,
+			options,
+		);
+	}
+
 	/**
 	 * Workflows a project owns, each paired with the folder holding it (`null` at the
 	 * project root). Archived workflows are excluded unless asked for; a reconciling
@@ -263,8 +303,7 @@ export class WorkflowFinderService {
 	 *
 	 * The widest of the three scope lookups here — use {@link findRootWorkflowIdsInProject} when
 	 * only the project root matters, or {@link findWorkflowIdsByFolder} for folders that need not
-	 * belong to one project. This one is for reconciling a whole project, so it is the only one
-	 * that carries names and filters archived rows.
+	 * belong to one project. For explicit removals, use {@link findOwnedWorkflowRemovalCandidates}.
 	 */
 	async findOwnedWorkflowPlacementsInProject(
 		projectId: string,
@@ -412,12 +451,14 @@ export class WorkflowFinderService {
 			filters = {},
 			offset = 0,
 			limit,
+			sortBy = `${DEFAULT_WORKFLOW_LIST_SORT_FIELD}:${DEFAULT_WORKFLOW_LIST_SORT_ORDER}`,
 			includePinnedData = false,
 			includeTags = false,
 			includeProjects = false,
 			includeActiveVersion = false,
+			includeParentFolder = false,
 		} = options;
-		const { name, active, tagNames, folderId, projectId } = filters;
+		const { name, active, isArchived, tagNames, folderId, projectId } = filters;
 
 		const [projectRoles, workflowRoles] = await Promise.all([
 			this.roleService.rolesWithScope('project', scopes),
@@ -428,6 +469,7 @@ export class WorkflowFinderService {
 			? [folderId, ...(await this.folderRepository.getAllFolderIdsInHierarchy(folderId, projectId))]
 			: undefined;
 
+		// oxlint-disable-next-line typescript/no-deprecated
 		const select: NonNullable<ListQuery.Options['select']> = {
 			id: true,
 			name: true,
@@ -444,13 +486,14 @@ export class WorkflowFinderService {
 			meta: true,
 			versionId: true,
 			triggerCount: true,
-			// ListQuery select keys: `ownedBy` = share rows + project relation (nested);
-			// `shared` = share rows only without project relation.
-			...(includeProjects ? { ownedBy: true } : { shared: true }),
+			// Shares and tags are passed as collections below, not selected here.
 			...(includeActiveVersion && { activeVersion: true }),
 			...(includePinnedData && { pinData: true }),
-			...(includeTags && { tags: true }),
+			...(includeParentFolder && { parentFolder: true }),
 		};
+
+		// A page query rejects ORDER BY on a column it does not select.
+		select[sortBy.slice(0, sortBy.indexOf(':'))] = true;
 
 		const { workflows, count } = await this.workflowRepository.getManyAndCountWithSharingSubquery(
 			user,
@@ -459,13 +502,22 @@ export class WorkflowFinderService {
 				filter: {
 					...(name !== undefined && { name }),
 					...(active !== undefined && { active }),
+					...(isArchived !== undefined && { isArchived }),
 					...(tagNames?.length && { tags: tagNames }),
 					...(projectId && { projectId }),
 					...(parentFolderIds && { parentFolderIds }),
 				},
 				select,
-				sortBy: 'id:asc',
+				sortBy,
 				...(limit !== undefined && { skip: offset, take: limit }),
+			},
+			{
+				shared: includeProjects ? { project: true } : true,
+				tags: includeTags,
+				// The project filter joins `shared` on that project, and the list used to read
+				// shares through the same join, so a filtered list has always returned only the
+				// filtered project's share. Keep that.
+				sharedProjectId: projectId || undefined,
 			},
 		);
 

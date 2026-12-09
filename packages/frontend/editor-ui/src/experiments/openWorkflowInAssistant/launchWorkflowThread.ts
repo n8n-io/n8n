@@ -1,10 +1,10 @@
 import type { LocationQuery, RouteLocationRaw } from 'vue-router';
 
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import {
 	ensurePersonalProjectId,
-	provisionLaunchedThread,
+	provisionWorkflowThread,
 } from '@/features/ai/instanceAi/composables/useInstanceAiHandoff';
 import {
 	INSTANCE_AI_SOURCE_QUERY,
@@ -50,9 +50,9 @@ export async function launchWorkflowThread(
 		query[INSTANCE_AI_SOURCE_QUERY] === 'workflow_list_button'
 			? 'workflow_list_button'
 			: 'workflow_list_auto';
-	const threadId = await provisionLaunchedThread(
+	const threadId = await provisionWorkflowThread(
 		projectId,
-		{ message: '', attachments: [{ type: 'workflow', id: workflowId, name }] },
+		{ type: 'workflow', id: workflowId, name },
 		{ source, origin: 'internal', sourceContext: { workflowId } },
 	);
 	if (!threadId) return editorFallback;

@@ -6,7 +6,8 @@ import { useProjectsStore } from '../projects.store';
 import { useSecretsProvidersList } from '@/features/integrations/secretsProviders.ee/composables/useSecretsProvidersList.ee';
 import type { SecretProviderConnection } from '@n8n/api-types';
 import { useUIStore } from '@/app/stores/ui.store';
-import { SECRETS_PROVIDER_CONNECTION_MODAL_KEY, VIEWS } from '@/app/constants';
+import { SECRETS_PROVIDER_CONNECTION_MODAL_KEY } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRouter } from 'vue-router';
 
@@ -16,11 +17,10 @@ import {
 	N8nIcon,
 	N8nInput,
 	N8nEmptyState,
-	N8nHeading,
 	N8nText,
-	N8nDataTableServer,
 } from '@n8n/design-system';
-import type { TableHeader } from '@n8n/design-system';
+import { N8nDataTableServer } from '@n8n/design-system/legacy';
+import type { TableHeader } from '@n8n/design-system/legacy';
 import { useSecretsProviderConnection } from '@/features/integrations/secretsProviders.ee/composables/useSecretsProviderConnection.ee';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 
@@ -305,9 +305,9 @@ defineExpose({
 			description="yes"
 		>
 			<template #description>
-				<N8nHeading tag="h3" size="small" class="mb-2xs">
+				<N8nText tag="h3" step="sm" class="mb-2xs">
 					{{ emptyStateConfig.heading }}
-				</N8nHeading>
+				</N8nText>
 				<N8nText size="small" color="text-base" :class="$style.description">
 					{{ emptyStateConfig.description }}
 				</N8nText>
@@ -325,7 +325,7 @@ defineExpose({
 					{{ i18n.baseText('generic.learnMore') }} <N8nIcon icon="arrow-up-right" />
 				</N8nButton>
 				<N8nButton
-					variant="subtle"
+					variant="outline"
 					size="xsmall"
 					:data-test-id="`${emptyStateType}-button`"
 					@click="emptyStateConfig.buttonAction"
@@ -344,7 +344,6 @@ defineExpose({
 						:placeholder="i18n.baseText('projects.settings.externalSecrets.search.placeholder')"
 						clearable
 						data-test-id="secrets-providers-search"
-						size="small"
 					>
 						<template #prefix>
 							<N8nIcon icon="search" />
@@ -354,7 +353,7 @@ defineExpose({
 				<N8nButton
 					v-if="hasProjectExternalSecretsCreatePermission"
 					variant="outline"
-					size="small"
+					size="large"
 					data-test-id="external-secrets-add-button"
 					@click="onAddSecretsStore"
 				>

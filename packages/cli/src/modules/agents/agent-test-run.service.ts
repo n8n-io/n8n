@@ -1,71 +1,127 @@
 import { randomUUID } from 'node:crypto';
-import { isDeepStrictEqual } from 'node:util';
 import {
 	type CredentialProvider,
 	type SerializableAgentState,
 	type StreamChunk,
 } from '@n8n/agents';
+import type { ApprovalSuspendPayload } from '@n8n/agents/tool';
 import {
-	APPROVAL_RESUME_SCHEMA,
-	APPROVAL_SUSPEND_SCHEMA,
-	type ApprovalSuspendPayload,
-} from '@n8n/agents/tool';
-import { zodToJsonSchema } from '@n8n/ai-utilities/json-schema';
-import { N8N_CHAT_INTEGRATION_TYPE } from '@n8n/api-types';
-import type { User } from '@n8n/db';
+	N8N_CHAT_INTEGRATION_TYPE,
+	type AgentChatMode,
+	type ToolCallSimulation,
+} from '@n8n/api-types';
+import type { OperationContext, User } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { UserError } from 'n8n-workflow';
+import { ForbiddenError, UnexpectedError, UserError } from '@n8n/errors';
 import { z } from 'zod';
 
-import type { StoredAttachmentRef } from './agent-chat-attachment.service';
-import { AgentExecutionOrchestratorService } from './agent-execution-orchestrator.service';
-import { AgentExecutionService, threadBelongsTo } from './agent-execution.service';
+import { userHasScopes } from '@/permissions.ee/check-access';
+
+import {
+	AgentExecutionOrchestratorService,
+	type ExecuteForChatConfig,
+	type ResumeForChatConfig,
+} from './agent-execution-orchestrator.service';
+import { AgentExecutionService } from './agent-execution.service';
 import { AgentValidationService } from './agent-validation.service';
 import { N8NCheckpointStorage } from './integrations/n8n-checkpoint-storage';
-import { draftChatMemoryResourceId } from './utils/agent-memory-scope';
+import type { SimulationSession } from './simulation/simulation-session';
+import { SimulationSessionService } from './simulation/simulation-session.service';
+import { findPendingStandardApproval, parseStandardApprovalSuspension } from './standard-approval';
+import type { AgentExecutionStreamChunk } from './types/agent-steering';
+import { draftChatMemoryResourceId, publicApiMemoryResourceId } from './utils/agent-memory-scope';
+import type { AgentSessionMode } from './utils/agent-thread-access';
 
 interface PrepareDraftRunInput {
 	agentId: string;
 	projectId: string;
+	user: User;
 	sessionId?: string;
+	previewChat?: boolean;
+	newSession?: boolean;
 	credentialProvider: CredentialProvider;
 }
 
 export type PrepareDraftRunResult =
-	| { status: 'ready'; sessionId: string }
+	| { status: 'ready'; sessionId: string; sessionMode: AgentSessionMode }
 	| { status: 'session_not_found' }
 	| { status: 'agent_misconfigured'; missing: string[] };
 
-interface StreamDraftRunInput {
-	agentId: string;
-	projectId: string;
-	message: string;
-	user: User;
-	sessionId: string;
-	attachments?: StoredAttachmentRef[];
-	source?: string;
-	onExecutionRecorded?: (executionId: string) => void;
-	abortSignal?: AbortSignal;
-}
-
-interface ExecuteDraftRunInput extends PrepareDraftRunInput {
-	message: string;
-	user: User;
-	source?: string;
-	abortSignal?: AbortSignal;
-}
-
-interface ResumeDraftRunInput {
-	agentId: string;
-	projectId: string;
-	sessionId: string;
-	runId: string;
-	toolCallId: string;
-	resumeData: unknown;
-	user: User;
-	source?: string;
+interface DraftRunState {
 	response: string;
-	abortSignal?: AbortSignal;
+	toolCallInputs: Map<string, unknown>;
+	simulatedToolCalls: SimulatedToolCall[];
+	localToolCalls: LocalToolCall[];
+	suspensions: AgentTestRunSuspension[];
+	maxIterations: boolean;
+	errorChunk?: Extract<StreamChunk, { type: 'error' }>;
+	observerFailed: boolean;
+	observerError?: unknown;
+}
+
+interface DraftRunConsumptionOptions {
+	errorMode?: 'throw' | 'forward';
+	onChunk?: (chunk: AgentExecutionStreamChunk) => void;
+}
+
+export interface SimulatedToolCall extends ToolCallSimulation {
+	toolCallId: string;
+	toolName: string;
+	input?: unknown;
+}
+
+export interface LocalToolCall {
+	toolCallId: string;
+	toolName: string;
+}
+
+/** Absent for a live run. */
+export interface DraftRunSimulation {
+	/** Absent when the simulator was unavailable. */
+	worldId?: string;
+	toolCalls: SimulatedToolCall[];
+	localToolCalls?: LocalToolCall[];
+}
+
+export interface ExecutePreparedDraftRunInput
+	extends Omit<ExecuteForChatConfig, 'memory'>,
+		DraftRunConsumptionOptions {
+	sessionId: string;
+	/** `test` asks for a test run. Absent or `live` runs live, unless the chat is already a test run. */
+	chatMode?: AgentChatMode;
+}
+
+export interface ResumePreparedDraftRunInput
+	extends Omit<ResumeForChatConfig, 'integrationType' | 'usePublishedVersion' | 'chatSurface'>,
+		DraftRunConsumptionOptions {
+	user: User;
+	/** A draft resume runs in the preview chat or on no chat surface, never in n8n Chat. */
+	chatSurface?: 'preview';
+	initialResponse?: string;
+	/** `test` requires a test run so a resumed turn never runs live. */
+	chatMode?: AgentChatMode;
+}
+
+type ExecuteDraftRunInput = PrepareDraftRunInput &
+	Pick<ExecuteForChatConfig, 'message' | 'user' | 'source' | 'abortSignal'> &
+	Pick<ExecutePreparedDraftRunInput, 'chatMode'>;
+
+interface ResumeDraftRunInput
+	extends Omit<
+		ResumeForChatConfig,
+		| 'expectedMemory'
+		| 'integrationType'
+		| 'usePublishedVersion'
+		| 'onExecutionRecorded'
+		| 'chatSurface'
+	> {
+	sessionId: string;
+	user: User;
+	/** A draft resume runs in the preview chat or on no chat surface, never in n8n Chat. */
+	chatSurface?: 'preview';
+	response: string;
+	/** `test` requires a test run so a resumed turn never runs live. */
+	chatMode?: AgentChatMode;
 }
 
 export const agentTestRunContinuationSchema = z
@@ -92,21 +148,32 @@ export interface AgentTestRunApproval extends ApprovalSuspendPayload {
 	continuation: AgentTestRunContinuation;
 }
 
+export type PreparedDraftRunResult = {
+	response: string;
+	executionId: string;
+	/** The run stopped on the iteration cap. It did not finish its work. */
+	maxIterations?: true;
+	simulation?: DraftRunSimulation;
+} & ({ status: 'completed' } | { status: 'suspended'; suspensions: AgentTestRunSuspension[] });
+
 export type AgentTestRunResult =
-	| { status: 'completed'; response: string; sessionId: string; executionId?: string }
-	| {
-			status: 'suspended';
-			response: string;
-			sessionId: string;
-			executionId?: string;
-			suspensions: AgentTestRunSuspension[];
-	  }
-	| { status: 'session_not_found' }
-	| { status: 'agent_misconfigured'; missing: string[] };
+	| (PreparedDraftRunResult & { sessionId: string })
+	| Exclude<PrepareDraftRunResult, { status: 'ready' }>;
 
-type CollectedDraftRunResult = Extract<AgentTestRunResult, { status: 'completed' | 'suspended' }>;
+export interface ExecutePublishedRunInput {
+	agentId: string;
+	projectId: string;
+	user: User;
+	sessionId?: string;
+	message: string;
+	/** The `ctx` of the Public API request, with the API key user as requester. */
+	ctx?: OperationContext;
+	abortSignal?: AbortSignal;
+}
 
-const expectedApprovalResumeJsonSchema = zodToJsonSchema(APPROVAL_RESUME_SCHEMA);
+export type PublishedRunResult =
+	| (PreparedDraftRunResult & { sessionId: string })
+	| { status: 'session_not_found' };
 
 export class InvalidAgentTestRunCheckpointError extends UserError {
 	readonly code = 'invalid_checkpoint';
@@ -114,19 +181,6 @@ export class InvalidAgentTestRunCheckpointError extends UserError {
 	constructor() {
 		super('This test run can no longer be resumed.');
 	}
-}
-
-export function parseStandardApprovalSuspension(
-	suspension: AgentTestRunSuspension,
-): ApprovalSuspendPayload | undefined {
-	const payload = APPROVAL_SUSPEND_SCHEMA.safeParse(suspension.suspendPayload);
-	if (
-		!payload.success ||
-		!isDeepStrictEqual(suspension.resumeSchema, expectedApprovalResumeJsonSchema)
-	) {
-		return undefined;
-	}
-	return payload.data;
 }
 
 export function collectStandardApprovals(
@@ -156,17 +210,30 @@ export class AgentTestRunService {
 		private readonly agentValidationService: AgentValidationService,
 		private readonly agentExecutionOrchestratorService: AgentExecutionOrchestratorService,
 		private readonly n8nCheckpointStorage: N8NCheckpointStorage,
+		private readonly simulationSessions: SimulationSessionService,
 	) {}
 
 	async prepareDraftRun({
 		agentId,
 		projectId,
+		user,
 		sessionId,
+		previewChat,
+		newSession,
 		credentialProvider,
 	}: PrepareDraftRunInput): Promise<PrepareDraftRunResult> {
+		await this.assertCanRunDraft(user, projectId);
+		const sessionMode: AgentSessionMode = !sessionId || newSession ? 'new' : 'existing';
 		if (sessionId) {
-			const existing = await this.agentExecutionService.findThreadById(sessionId);
-			if (existing && !threadBelongsTo(existing, projectId, agentId)) {
+			if (
+				!(await this.agentExecutionService.canUseDraftThread(
+					sessionId,
+					projectId,
+					agentId,
+					user.id,
+					{ previewChat, sessionMode },
+				))
+			) {
 				return { status: 'session_not_found' };
 			}
 		}
@@ -178,80 +245,177 @@ export class AgentTestRunService {
 		);
 		if (missing.length > 0) return { status: 'agent_misconfigured', missing };
 
-		return { status: 'ready', sessionId: sessionId ?? randomUUID() };
+		return {
+			status: 'ready',
+			// An empty id means a new session, like an omitted one.
+			sessionId: sessionId || randomUUID(),
+			sessionMode,
+		};
 	}
 
-	streamDraftRun({
+	/**
+	 * A draft is unpublished config, so running it needs `agent:read` on top of
+	 * the `agent:execute` the routes check. A chat-only member reaches published
+	 * agents through n8n Chat instead.
+	 */
+	async assertCanRunDraft(user: User, projectId: string): Promise<void> {
+		if (!(await userHasScopes(user, ['agent:read'], false, { projectId }))) {
+			throw new ForbiddenError('You do not have permission to run the draft of this agent.');
+		}
+	}
+
+	async executePreparedDraftRun({
+		sessionId,
+		errorMode,
+		onChunk,
+		onExecutionRecorded,
+		chatMode,
+		...execution
+	}: ExecutePreparedDraftRunInput): Promise<PreparedDraftRunResult> {
+		let executionId: string | undefined;
+		const simulation = this.simulationResolver(execution, execution.message, chatMode === 'test');
+		const stream = this.agentExecutionOrchestratorService.executeForChat({
+			...execution,
+			memory: {
+				threadId: sessionId,
+				resourceId: draftChatMemoryResourceId(execution.user.id),
+			},
+			simulation: simulation.resolve,
+			onExecutionRecorded: (id) => {
+				executionId = id;
+				onExecutionRecorded?.(id);
+			},
+		});
+
+		return await this.collectDraftRun(stream, '', () => executionId, {
+			errorMode,
+			onChunk,
+			simulation: simulation.session,
+		});
+	}
+
+	async resumePreparedDraftRun({
+		initialResponse = '',
+		errorMode,
+		onChunk,
+		onExecutionRecorded,
+		chatMode,
+		...execution
+	}: ResumePreparedDraftRunInput): Promise<PreparedDraftRunResult> {
+		await this.assertCanRunDraft(execution.user, execution.projectId);
+		let executionId: string | undefined;
+		const simulation = this.simulationResolver(execution, '', chatMode === 'test');
+		const stream = this.agentExecutionOrchestratorService.resumeForChat({
+			...execution,
+			usePublishedVersion: false,
+			integrationType: N8N_CHAT_INTEGRATION_TYPE,
+			simulation: simulation.resolve,
+			onExecutionRecorded: (id) => {
+				executionId = id;
+				onExecutionRecorded?.(id);
+			},
+		});
+
+		return await this.collectDraftRun(stream, initialResponse, () => executionId, {
+			errorMode,
+			onChunk,
+			simulation: simulation.session,
+		});
+	}
+
+	async executeDraftRun({
+		credentialProvider,
+		...input
+	}: ExecuteDraftRunInput): Promise<AgentTestRunResult> {
+		const prepared = await this.prepareDraftRun({ ...input, credentialProvider });
+		if (prepared.status !== 'ready') return prepared;
+
+		const result = await this.executePreparedDraftRun({
+			...input,
+			sessionId: prepared.sessionId,
+			sessionMode: prepared.sessionMode,
+		});
+		return { ...result, sessionId: prepared.sessionId };
+	}
+
+	/**
+	 * Run the published version for the Public API. The session belongs to the
+	 * API key's user and only continues other `public_api` runs of this agent.
+	 * A published agent is validated at publish time, so this skips the draft
+	 * runnable checks.
+	 */
+	async executePublishedRun({
 		agentId,
 		projectId,
-		message,
 		user,
 		sessionId,
-		attachments,
-		source,
-		onExecutionRecorded,
+		message,
+		ctx,
 		abortSignal,
-	}: StreamDraftRunInput): AsyncGenerator<StreamChunk> {
-		return this.agentExecutionOrchestratorService.executeForChat({
+	}: ExecutePublishedRunInput): Promise<PublishedRunResult> {
+		const sessionMode: AgentSessionMode = sessionId ? 'existing' : 'new';
+		if (
+			sessionId &&
+			!(await this.agentExecutionService.canUsePublicApiThread(
+				sessionId,
+				projectId,
+				agentId,
+				user.id,
+				sessionMode,
+			))
+		) {
+			return { status: 'session_not_found' };
+		}
+		const resolvedSessionId = sessionId ?? randomUUID();
+
+		let executionId: string | undefined;
+		const stream = this.agentExecutionOrchestratorService.executeForPublicApiPublished({
+			...(ctx ? { ctx } : {}),
 			agentId,
 			projectId,
 			message,
-			user,
 			memory: {
-				threadId: sessionId,
-				resourceId: draftChatMemoryResourceId(user.id),
+				threadId: resolvedSessionId,
+				resourceId: publicApiMemoryResourceId(user.id),
 			},
-			attachments,
-			source,
-			onExecutionRecorded,
-			abortSignal,
-		});
-	}
-
-	async executeDraftRun(input: ExecuteDraftRunInput): Promise<AgentTestRunResult> {
-		const prepared = await this.prepareDraftRun(input);
-		if (prepared.status !== 'ready') return prepared;
-
-		let executionId: string | undefined;
-		const stream = this.streamDraftRun({
-			...input,
-			sessionId: prepared.sessionId,
+			user,
+			sessionMode,
 			onExecutionRecorded: (id) => {
 				executionId = id;
 			},
+			...(abortSignal ? { abortSignal } : {}),
 		});
 
-		return await this.collectDraftRun(stream, prepared.sessionId, '', () => executionId);
+		const result = await this.collectDraftRun(stream, '', () => executionId, {});
+		return { ...result, sessionId: resolvedSessionId };
 	}
 
-	async resumeDraftRun(input: ResumeDraftRunInput): Promise<AgentTestRunResult> {
-		const existing = await this.agentExecutionService.findThreadById(input.sessionId);
-		if (existing && !threadBelongsTo(existing, input.projectId, input.agentId)) {
+	async resumeDraftRun({
+		sessionId,
+		response,
+		...input
+	}: ResumeDraftRunInput): Promise<AgentTestRunResult> {
+		if (
+			!(await this.agentExecutionService.canUseDraftThread(
+				sessionId,
+				input.projectId,
+				input.agentId,
+				input.user.id,
+				{ previewChat: input.chatSurface === 'preview', sessionMode: 'existing' },
+			))
+		) {
 			return { status: 'session_not_found' };
 		}
 
-		let executionId: string | undefined;
-		const stream = this.agentExecutionOrchestratorService.resumeForChat({
-			agentId: input.agentId,
-			projectId: input.projectId,
-			runId: input.runId,
-			toolCallId: input.toolCallId,
-			resumeData: input.resumeData,
-			user: input.user,
-			usePublishedVersion: false,
-			integrationType: N8N_CHAT_INTEGRATION_TYPE,
+		const result = await this.resumePreparedDraftRun({
+			...input,
 			expectedMemory: {
-				threadId: input.sessionId,
+				threadId: sessionId,
 				resourceId: draftChatMemoryResourceId(input.user.id),
 			},
-			source: input.source,
-			onExecutionRecorded: (id) => {
-				executionId = id;
-			},
-			...(input.abortSignal ? { abortSignal: input.abortSignal } : {}),
+			initialResponse: response,
 		});
-
-		return await this.collectDraftRun(stream, input.sessionId, input.response, () => executionId);
+		return { ...result, sessionId };
 	}
 
 	async resumeDraftApproval(input: {
@@ -261,38 +425,13 @@ export class AgentTestRunService {
 		approved: boolean;
 		user: User;
 		source?: string;
+		chatMode?: AgentChatMode;
 		abortSignal?: AbortSignal;
 	}): Promise<AgentTestRunResult> {
 		const continuation = agentTestRunContinuationSchema.safeParse(input.continuation);
 		if (!continuation.success) throw new InvalidAgentTestRunCheckpointError();
 
-		let checkpoint: SerializableAgentState | undefined;
-		try {
-			checkpoint = await this.n8nCheckpointStorage.load(continuation.data.runId, input.agentId);
-		} catch (error) {
-			if (error instanceof UserError) throw new InvalidAgentTestRunCheckpointError();
-			throw error;
-		}
-
-		const pendingToolCall = checkpoint?.pendingToolCalls[continuation.data.toolCallId];
-		const expectedResourceId = draftChatMemoryResourceId(input.user.id);
-		if (
-			checkpoint?.status !== 'suspended' ||
-			checkpoint.persistence?.delegated === true ||
-			checkpoint.persistence?.threadId !== continuation.data.sessionId ||
-			checkpoint.persistence?.resourceId !== expectedResourceId ||
-			!pendingToolCall?.suspended ||
-			pendingToolCall.runId !== continuation.data.runId ||
-			!parseStandardApprovalSuspension({
-				runId: pendingToolCall.runId,
-				toolCallId: pendingToolCall.toolCallId,
-				toolName: pendingToolCall.toolName,
-				suspendPayload: pendingToolCall.suspendPayload,
-				resumeSchema: pendingToolCall.resumeSchema,
-			})
-		) {
-			throw new InvalidAgentTestRunCheckpointError();
-		}
+		await this.validateDraftApprovalCheckpoint(continuation.data, input.agentId, input.user.id);
 
 		return await this.resumeDraftRun({
 			agentId: input.agentId,
@@ -303,6 +442,7 @@ export class AgentTestRunService {
 			resumeData: { approved: input.approved },
 			user: input.user,
 			source: input.source,
+			...(input.chatMode ? { chatMode: input.chatMode } : {}),
 			response: continuation.data.response,
 			...(input.abortSignal ? { abortSignal: input.abortSignal } : {}),
 		});
@@ -312,10 +452,13 @@ export class AgentTestRunService {
 		agentId,
 		suspensions,
 		userId,
+		resourceId = draftChatMemoryResourceId(userId),
 	}: {
 		agentId: string;
 		suspensions: Array<Pick<AgentTestRunSuspension, 'runId'>>;
 		userId: string;
+		/** The memory scope the suspended run lives in. A draft run defaults to the draft scope. */
+		resourceId?: string;
 	}): Promise<boolean> {
 		const runIds = [...new Set(suspensions.map(({ runId }) => runId))];
 		try {
@@ -325,7 +468,7 @@ export class AgentTestRunService {
 						await this.agentExecutionOrchestratorService.cancelChatRun({
 							agentId,
 							runId,
-							resourceId: draftChatMemoryResourceId(userId),
+							resourceId,
 						}),
 				),
 			);
@@ -335,41 +478,174 @@ export class AgentTestRunService {
 		}
 	}
 
+	// The orchestrator resolves the session once it knows the thread; `session()` reads it back.
+	// The user is required: without one the flag and the test chat marker cannot be checked,
+	// so a missing user must never quietly mean a live run.
+	private simulationResolver(
+		execution: { user: User; agentId: string; projectId: string },
+		message: string,
+		testRunRequested = false,
+	) {
+		let resolved: SimulationSession | undefined;
+		const { user } = execution;
+		return {
+			resolve: async (threadId: string) => {
+				resolved = await this.simulationSessions.openForDraftRun({
+					user,
+					agentId: execution.agentId,
+					projectId: execution.projectId,
+					testChatId: threadId,
+					message,
+					testRunRequested,
+				});
+				return resolved;
+			},
+			session: () => resolved,
+		};
+	}
+
 	private async collectDraftRun(
-		stream: AsyncIterable<StreamChunk>,
-		sessionId: string,
+		stream: AsyncIterable<AgentExecutionStreamChunk>,
 		initialResponse: string,
 		getExecutionId: () => string | undefined,
-	): Promise<CollectedDraftRunResult> {
-		let response = initialResponse;
-		const suspensions: AgentTestRunSuspension[] = [];
+		{
+			errorMode = 'throw',
+			onChunk,
+			simulation,
+		}: DraftRunConsumptionOptions & { simulation?: () => SimulationSession | undefined },
+	): Promise<PreparedDraftRunResult> {
+		const state: DraftRunState = {
+			response: initialResponse,
+			toolCallInputs: new Map(),
+			simulatedToolCalls: [],
+			localToolCalls: [],
+			suspensions: [],
+			maxIterations: false,
+			observerFailed: false,
+		};
+		try {
+			for await (const rawChunk of stream) {
+				const chunk = this.withSimulation(rawChunk, simulation?.(), state);
+				this.observeDraftChunk(chunk, onChunk, state);
+				this.collectDraftChunk(chunk, errorMode, state);
+			}
+		} catch (error) {
+			if (state.observerFailed) throw state.observerError;
+			throw error;
+		}
+		if (state.observerFailed) throw state.observerError;
+		// Drain first so terminal usage and finalization errors are preserved.
+		if (state.errorChunk) throw state.errorChunk.error;
+		const executionId = getExecutionId();
+		if (!executionId) throw new UnexpectedError('Agent execution completed without a recorded ID');
+		const session = simulation?.();
+		const metadata = {
+			response: state.response,
+			executionId,
+			...(state.maxIterations ? { maxIterations: true as const } : {}),
+			...(session
+				? {
+						simulation: {
+							...(session.worldId ? { worldId: session.worldId } : {}),
+							toolCalls: state.simulatedToolCalls,
+							...(state.localToolCalls.length > 0 ? { localToolCalls: state.localToolCalls } : {}),
+						},
+					}
+				: {}),
+		};
+		if (state.suspensions.length > 0) {
+			return { status: 'suspended', ...metadata, suspensions: state.suspensions };
+		}
+		return { status: 'completed', ...metadata };
+	}
 
-		for await (const chunk of stream) {
-			if (chunk.type === 'error') {
-				throw chunk.error;
-			}
-			if (chunk.type === 'text-delta') {
-				response += chunk.delta;
-			} else if (chunk.type === 'tool-call-suspended') {
-				suspensions.push({
-					runId: chunk.runId,
-					toolCallId: chunk.toolCallId,
-					toolName: chunk.toolName,
-					...(chunk.input !== undefined ? { input: chunk.input } : {}),
-					...(chunk.suspendPayload !== undefined ? { suspendPayload: chunk.suspendPayload } : {}),
-					...(chunk.resumeSchema !== undefined ? { resumeSchema: chunk.resumeSchema } : {}),
-				});
-			}
+	private async validateDraftApprovalCheckpoint(
+		continuation: AgentTestRunContinuation,
+		agentId: string,
+		userId: string,
+	): Promise<void> {
+		let checkpoint: SerializableAgentState | undefined;
+		try {
+			checkpoint = await this.n8nCheckpointStorage.load(continuation.runId, agentId);
+		} catch (error) {
+			if (error instanceof UserError) throw new InvalidAgentTestRunCheckpointError();
+			throw error;
 		}
 
-		const executionId = getExecutionId();
-		const metadata = {
-			response,
-			sessionId,
-			...(executionId ? { executionId } : {}),
+		const expected = {
+			runId: continuation.runId,
+			toolCallId: continuation.toolCallId,
+			threadId: continuation.sessionId,
+			resourceId: draftChatMemoryResourceId(userId),
 		};
-		return suspensions.length > 0
-			? { status: 'suspended', ...metadata, suspensions }
-			: { status: 'completed', ...metadata };
+		if (!findPendingStandardApproval(checkpoint, expected)) {
+			throw new InvalidAgentTestRunCheckpointError();
+		}
+	}
+
+	private withSimulation(
+		chunk: AgentExecutionStreamChunk,
+		session: SimulationSession | undefined,
+		state: DraftRunState,
+	): AgentExecutionStreamChunk {
+		if (!session || chunk.type !== 'tool-result') return chunk;
+		const simulation = session.takeDecision(chunk.toolCallId);
+		// Only the session knows which calls were local: a call with no decision may have sent nothing.
+		const local = session.takeLocalCall(chunk.toolCallId);
+		if (!simulation) {
+			if (local)
+				state.localToolCalls.push({ toolCallId: chunk.toolCallId, toolName: chunk.toolName });
+			return chunk;
+		}
+		const input = state.toolCallInputs.get(chunk.toolCallId);
+		state.simulatedToolCalls.push({
+			toolCallId: chunk.toolCallId,
+			toolName: chunk.toolName,
+			...simulation,
+			...(input !== undefined ? { input } : {}),
+		});
+		return { ...chunk, simulation };
+	}
+
+	private observeDraftChunk(
+		chunk: AgentExecutionStreamChunk,
+		onChunk: DraftRunConsumptionOptions['onChunk'],
+		state: DraftRunState,
+	): void {
+		if (state.observerFailed || !onChunk) return;
+		try {
+			onChunk(chunk);
+		} catch (error) {
+			state.observerFailed = true;
+			state.observerError = error;
+		}
+	}
+
+	private collectDraftChunk(
+		chunk: AgentExecutionStreamChunk,
+		errorMode: DraftRunConsumptionOptions['errorMode'],
+		state: DraftRunState,
+	): void {
+		if (chunk.type === 'error' && errorMode === 'throw' && !state.observerFailed) {
+			state.errorChunk ??= chunk;
+			return;
+		}
+		if (state.errorChunk) return;
+		if (chunk.type === 'tool-call') {
+			state.toolCallInputs.set(chunk.toolCallId, chunk.input);
+		} else if (chunk.type === 'text-delta') {
+			state.response += chunk.delta;
+		} else if (chunk.type === 'finish' && chunk.finishReason === 'max-iterations') {
+			state.maxIterations = true;
+		} else if (chunk.type === 'tool-call-suspended') {
+			state.suspensions.push({
+				runId: chunk.runId,
+				toolCallId: chunk.toolCallId,
+				toolName: chunk.toolName,
+				...(chunk.input !== undefined ? { input: chunk.input } : {}),
+				...(chunk.suspendPayload !== undefined ? { suspendPayload: chunk.suspendPayload } : {}),
+				...(chunk.resumeSchema !== undefined ? { resumeSchema: chunk.resumeSchema } : {}),
+			});
+		}
 	}
 }

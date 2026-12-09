@@ -80,6 +80,7 @@ function makeEval(totalRuns: number, cases: CaseSpec[]) {
 				expectation: e.text,
 				runs,
 				evaluatedCount: evaluated.length,
+				notTestedCount: 0,
 				passCount,
 				passRate: evaluated.length > 0 ? passCount / evaluated.length : 0,
 				passAtK: [] as number[],
@@ -111,6 +112,7 @@ function makeEval(totalRuns: number, cases: CaseSpec[]) {
 describe('isGatedTier', () => {
 	it('is true only for known gated tiers', () => {
 		expect(isGatedTier('pr')).toBe(true);
+		expect(isGatedTier('agents')).toBe(true);
 		expect(isGatedTier('mcp-gate')).toBe(true);
 		expect(isGatedTier('full')).toBe(false);
 		expect(isGatedTier('mcp')).toBe(false);

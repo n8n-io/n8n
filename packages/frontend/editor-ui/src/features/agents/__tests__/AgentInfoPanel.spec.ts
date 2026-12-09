@@ -22,9 +22,9 @@ function makeCatalog(): ProviderCatalog {
 			id: 'anthropic',
 			name: 'Anthropic',
 			models: {
-				'claude-sonnet-4-5': {
-					id: 'claude-sonnet-4-5',
-					name: 'Claude Sonnet 4.5',
+				'claude-sonnet-5-5': {
+					id: 'claude-sonnet-5-5',
+					name: 'Claude Sonnet 5.5',
 					reasoning: true,
 					toolCall: true,
 				},
@@ -64,7 +64,6 @@ vi.mock('@n8n/i18n', () => ({
 		baseText: (key: string, options?: { interpolate?: Record<string, string> }) =>
 			({
 				'agents.builder.agent.instructions.label': 'Instructions',
-				'agents.builder.agent.instructions.placeholder': 'Enter instructions here',
 				'agents.builder.agent.instructions.characterCount': `${options?.interpolate?.count ?? '0'} characters`,
 				'agents.builder.agent.model.defaultSelected.title': 'Default model selected',
 				'agents.builder.agent.model.defaultSelected.description':
@@ -75,9 +74,18 @@ vi.mock('@n8n/i18n', () => ({
 }));
 
 vi.mock('@n8n/design-system', () => ({
+	N8nVisuallyHidden: { template: '<slot />', props: ['asChild'] },
 	N8nMarkdownEditor: {
 		name: 'N8nMarkdownEditor',
-		props: ['modelValue', 'variant', 'showToolbar', 'placeholder', 'readonly', 'maxHeight'],
+		props: [
+			'modelValue',
+			'variant',
+			'showToolbar',
+			'placeholder',
+			'readonly',
+			'maxHeight',
+			'expandedViewMinHeight',
+		],
 		emits: ['update:modelValue'],
 		template:
 			'<div v-bind="$attrs" data-testid="markdown-editor">{{ modelValue }} {{ placeholder }}</div>',
@@ -110,13 +118,6 @@ vi.mock('@n8n/stores/users.store', () => ({
 	useUsersStore: () => ({ currentUserId: 'user-1' }),
 }));
 
-vi.mock('@/features/credentials/credentials.store', () => ({
-	useCredentialsStore: () => ({
-		getCredentialById: () => undefined,
-		getCredentialData: async () => undefined,
-	}),
-}));
-
 vi.mock('../composables/useAgentProjectId', () => ({
 	useAgentProjectId: () => ref('project-1'),
 }));
@@ -130,15 +131,15 @@ vi.mock('../composables/useAgentModelCredentials', () => ({
 
 vi.mock('../composables/useModelCatalog', () => ({
 	useModelCatalog: () => ({
-		catalog: modelCatalog,
+		getModelInfo: (provider: string, model: string) => modelCatalog.value[provider]?.models[model],
 		ensureLoaded: ensureLoadedMock,
 		getModelsForPicker: () => ({
 			anthropic: {
 				models: [
 					{
 						provider: 'anthropic',
-						model: 'claude-sonnet-4-5',
-						name: 'Claude Sonnet 4.5',
+						model: 'claude-sonnet-5-5',
+						name: 'Claude Sonnet 5.5',
 						description: null,
 						createdAt: null,
 						metadata: { functionCalling: true, available: true },
@@ -164,15 +165,16 @@ vi.mock('../components/AgentModelSelector.vue', () => ({
 		name: 'AgentModelSelector',
 		template: '<div data-testid="agent-model-selector" />',
 		props: ['selectedModel', 'credentials', 'warnMissingCredentials', 'modelsByProvider'],
-		emits: ['change', 'select-credential', 'configure-credential'],
+		emits: ['change', 'select-credential', 'configure-credential', 'close'],
 	},
 }));
 
 function mountPanel(
 	instructions = '# Role\nHelp users.',
 	overrides: Partial<{
-		showInstructionsToolbar: boolean;
 		showModel: boolean;
+		showInstructions: boolean;
+		embedded: boolean;
 		config: Record<string, unknown>;
 	}> = {},
 ) {
@@ -181,7 +183,7 @@ function mountPanel(
 		props: {
 			config: {
 				name: 'Support agent',
-				model: 'anthropic/claude-sonnet-4-5',
+				model: 'anthropic/claude-sonnet-5-5',
 				credential: 'credential-1',
 				instructions,
 				...configOverride,
@@ -217,7 +219,49 @@ describe('AgentInfoPanel', () => {
 		defaultModelHolder.value = null;
 	});
 
-	it('renders instructions as a contained markdown editor with a floating toolbar', () => {
+	it('keeps the card heading accessible in the builder', function rendersCardHeader() {
+		const wrapper = mountPanel(undefined, { showModel: true, embedded: false });
+		const header = wrapper.getComponent({ name: 'AgentPanelHeader' });
+
+		expect(header.props()).toMatchObject({
+			title: 'agents.builder.agent.title',
+			headerVisibility: 'visually-hidden',
+			description: undefined,
+		});
+		expect(wrapper.get('h3').text()).toBe('agents.builder.agent.title');
+		expect(wrapper.attributes('aria-labelledby')).toBe(wrapper.get('h3').attributes('id'));
+		expect(wrapper.text()).not.toContain('agents.builder.agent.description');
+	});
+
+	it('keeps the card heading accessible in embedded controls', function hidesEmbeddedHeader() {
+		const wrapper = mountPanel();
+		const header = wrapper.getComponent({ name: 'AgentPanelHeader' });
+
+		expect(header.props()).toMatchObject({
+			title: 'agents.builder.agent.title',
+			headerVisibility: 'visually-hidden',
+			description: undefined,
+		});
+		expect(wrapper.get('h3').text()).toBe('agents.builder.agent.title');
+		expect(wrapper.attributes('aria-labelledby')).toBe(wrapper.get('h3').attributes('id'));
+		expect(wrapper.text()).not.toContain('agents.builder.agent.description');
+	});
+
+	it.each([
+		{ showModel: true, showInstructions: true, hasDivider: true },
+		{ showModel: true, showInstructions: false, hasDivider: false },
+		{ showModel: false, showInstructions: true, hasDivider: false },
+		{ showModel: false, showInstructions: false, hasDivider: false },
+	])(
+		'shows a divider only between visible sections: $showModel / $showInstructions',
+		function rendersSectionDivider({ showModel, showInstructions, hasDivider }) {
+			const wrapper = mountPanel(undefined, { showModel, showInstructions });
+
+			expect(wrapper.find('[aria-hidden="true"]').exists()).toBe(hasDivider);
+		},
+	);
+
+	it('renders instructions as a contained markdown editor with a floating toolbar', function rendersInstructions() {
 		const wrapper = mountPanel();
 
 		const editor = wrapper.findComponent({ name: 'N8nMarkdownEditor' });
@@ -225,37 +269,33 @@ describe('AgentInfoPanel', () => {
 			modelValue: '# Role\nHelp users.',
 			variant: 'contained',
 			showToolbar: 'floating',
-			maxHeight: '360px',
+			maxHeight: undefined,
+			expandedViewMinHeight: 'min(60dvh, calc(var(--height--5xl) * 5))',
+			placeholder: 'agents.builder.agent.instructions.placeholder',
 		});
-		expect(editor.props('placeholder')).toBeUndefined();
 		expect(wrapper.find('[data-testid="agent-instructions-document"]').exists()).toBe(true);
 		expect(wrapper.text()).not.toContain('characters');
-		expect(wrapper.text()).not.toContain('Enter instructions here');
 	});
 
-	it('keeps the markdown toolbar floating when the instructions toolbar is enabled', () => {
-		const wrapper = mountPanel('# Role\nHelp users.', { showInstructionsToolbar: true });
-
-		const editor = wrapper.findComponent({ name: 'N8nMarkdownEditor' });
-		expect(editor.props()).toMatchObject({
-			showToolbar: 'floating',
-			variant: 'contained',
-		});
-	});
-
-	it('does not pass placeholder text to the instructions editor', () => {
+	it('passes a placeholder to the empty instructions editor', function passesInstructionsPlaceholder() {
 		const wrapper = mountPanel('');
 
 		const editor = wrapper.findComponent({ name: 'N8nMarkdownEditor' });
 		expect(editor.props('modelValue')).toBe('');
-		expect(editor.props('placeholder')).toBeUndefined();
-		expect(wrapper.text()).not.toContain('Enter instructions here');
+		expect(editor.props('placeholder')).toBe('agents.builder.agent.instructions.placeholder');
+	});
+
+	it('reports instructions input before its debounced config update', () => {
+		const wrapper = mountPanel('Cris');
+		wrapper.getComponent({ name: 'N8nMarkdownEditor' }).vm.$emit('update:modelValue', 'Crisp.');
+
+		expect(wrapper.emitted('draft:config')).toHaveLength(1);
 	});
 
 	it('removes reasoning immediately when selecting a model that does not support it', async () => {
 		const config: AgentJsonConfig = {
 			name: 'Support agent',
-			model: 'anthropic/claude-sonnet-4-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			credential: 'credential-1',
 			instructions: 'Help users.',
 			config: { reasoning: 'high', toolCallConcurrency: 2 },
@@ -276,12 +316,67 @@ describe('AgentInfoPanel', () => {
 			toolCallConcurrency: 2,
 			promptCaching: { enabled: true },
 		});
+		// A user-driven pick carries no meta — only an auto-applied default does.
+		expect(events.at(-1)?.[1]).toBeUndefined();
+	});
+
+	it.each([
+		{ provider: 'openrouter', model: 'anthropic/claude-sonnet-5.5', supported: true },
+		{ provider: 'openrouter', model: 'openai/gpt-5', supported: false },
+		{ provider: 'google-vertex', model: 'claude-sonnet-5-5', supported: true },
+		{ provider: 'google-vertex', model: 'gemini-2.5-pro', supported: false },
+	])(
+		'normalizes caching when selecting $provider/$model',
+		async ({ provider, model, supported }) => {
+			credsHolder.value[provider] = 'credential-2';
+			const wrapper = mountModelPanel({
+				name: 'Support agent',
+				model: 'anthropic/claude-sonnet-5-5',
+				credential: 'credential-1',
+				instructions: 'Help users.',
+				config: {
+					toolCallConcurrency: 2,
+					promptCaching: { enabled: true, anthropic: { ttl: '5m' } },
+				},
+			});
+			wrapper.findComponent({ name: 'AgentModelSelector' }).vm.$emit('change', { provider, model });
+			await wrapper.vm.$nextTick();
+
+			const changes = wrapper.emitted('update:config')?.at(-1)?.[0] as Partial<AgentJsonConfig>;
+			expect(changes.model).toBe(`${provider}/${model}`);
+			expect(changes.config?.toolCallConcurrency).toBe(2);
+			expect(changes.config?.promptCaching).toEqual(
+				supported ? { enabled: true, anthropic: { ttl: '5m' } } : undefined,
+			);
+		},
+	);
+
+	it('forwards the model selector\'s own "auto" source through to update:config', async () => {
+		const config: AgentJsonConfig = {
+			name: 'Support agent',
+			model: 'anthropic/claude-sonnet-5-5',
+			credential: 'credential-1',
+			instructions: 'Help users.',
+		};
+		const wrapper = mountModelPanel(config);
+
+		// The selector resolves its own verified default after a credential
+		// selection and tags it 'auto' — the panel must forward that tag, not
+		// treat it like a direct user pick.
+		wrapper
+			.findComponent({ name: 'AgentModelSelector' })
+			.vm.$emit('change', { provider: 'anthropic', model: 'claude-3-haiku' }, 'auto');
+		await wrapper.vm.$nextTick();
+
+		const events = wrapper.emitted('update:config') ?? [];
+		expect(events).toHaveLength(1);
+		expect(events[0][1]).toEqual({ source: 'auto' });
 	});
 
 	it('preserves reasoning when selecting a model that supports it', async () => {
 		const config: AgentJsonConfig = {
 			name: 'Support agent',
-			model: 'anthropic/claude-sonnet-4-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			credential: 'credential-1',
 			instructions: 'Help users.',
 			config: { reasoning: 'high' },
@@ -290,7 +385,7 @@ describe('AgentInfoPanel', () => {
 
 		wrapper.findComponent({ name: 'AgentModelSelector' }).vm.$emit('change', {
 			provider: 'anthropic',
-			model: 'claude-sonnet-4-5',
+			model: 'claude-sonnet-5-5',
 		});
 		await wrapper.vm.$nextTick();
 
@@ -305,7 +400,7 @@ describe('AgentInfoPanel', () => {
 		async (model) => {
 			const config: AgentJsonConfig = {
 				name: 'Support agent',
-				model: 'anthropic/claude-sonnet-4-5',
+				model: 'anthropic/claude-sonnet-5-5',
 				credential: 'credential-1',
 				instructions: 'Help users.',
 				config: { reasoning: 'high' },
@@ -326,6 +421,35 @@ describe('AgentInfoPanel', () => {
 	);
 
 	describe('model credential resolution', () => {
+		it('keeps the saved Ollama pair until a model is picked for the new credential', async () => {
+			const wrapper = mountModelPanel({
+				name: 'Support agent',
+				model: 'ollama/gemma4:latest',
+				credential: 'ollama-1',
+				instructions: 'Help users.',
+			});
+			const selector = wrapper.getComponent({ name: 'AgentModelSelector' });
+
+			selector.vm.$emit('select-credential', 'ollama', 'ollama-2');
+			await wrapper.vm.$nextTick();
+			expect(selector.props('credentials')).toMatchObject({ ollama: 'ollama-2' });
+			expect(wrapper.emitted('update:config')).toBeUndefined();
+
+			selector.vm.$emit('close');
+			await wrapper.vm.$nextTick();
+			expect(selector.props('credentials')).toMatchObject({ ollama: 'ollama-1' });
+			expect(selectCredentialMock).not.toHaveBeenCalled();
+			expect(wrapper.emitted('update:config')).toBeUndefined();
+
+			selector.vm.$emit('select-credential', 'ollama', 'ollama-2');
+			selector.vm.$emit('change', { provider: 'ollama', model: 'qwen3:8b' });
+			selector.vm.$emit('close');
+			expect(wrapper.emitted('update:config')).toEqual([
+				[expect.objectContaining({ model: 'ollama/qwen3:8b', credential: 'ollama-2' }), undefined],
+			]);
+			expect(selectCredentialMock).toHaveBeenCalledExactlyOnceWith('ollama', 'ollama-2');
+		});
+
 		it('persists the verified default after selecting a credential for an empty draft', async () => {
 			const wrapper = mountModelPanel({
 				name: 'Support agent',
@@ -334,8 +458,8 @@ describe('AgentInfoPanel', () => {
 			});
 			defaultModelHolder.value = {
 				provider: 'anthropic',
-				model: 'claude-sonnet-4-5',
-				name: 'Claude Sonnet 4.5',
+				model: 'claude-sonnet-5-5',
+				name: 'Claude Sonnet 5.5',
 				description: null,
 				createdAt: null,
 				metadata: { functionCalling: true, available: true },
@@ -348,17 +472,18 @@ describe('AgentInfoPanel', () => {
 
 			expect(wrapper.emitted('update:config')).toContainEqual([
 				expect.objectContaining({
-					model: 'anthropic/claude-sonnet-4-5',
+					model: 'anthropic/claude-sonnet-5-5',
 					credential: 'credential-1',
 				}),
+				{ source: 'auto' },
 			]);
 		});
 
 		it('applies the verified default on mount when a credential is already available', async () => {
 			defaultModelHolder.value = {
 				provider: 'anthropic',
-				model: 'claude-sonnet-4-5',
-				name: 'Claude Sonnet 4.5',
+				model: 'claude-sonnet-5-5',
+				name: 'Claude Sonnet 5.5',
 				description: null,
 				createdAt: null,
 				metadata: { functionCalling: true, available: true },
@@ -375,11 +500,30 @@ describe('AgentInfoPanel', () => {
 
 			expect(wrapper.emitted('update:config')).toContainEqual([
 				expect.objectContaining({
-					model: 'anthropic/claude-sonnet-4-5',
+					model: 'anthropic/claude-sonnet-5-5',
 					credential: 'credential-1',
 				}),
+				{ source: 'auto' },
 			]);
 			expect(wrapper.find('[data-testid="agent-default-model-hint"]').exists()).toBe(true);
+		});
+
+		it('seeds the Google default when both Google and Ollama have credentials', async () => {
+			credsHolder.value = { google: 'google-1', ollama: 'ollama-1' };
+			defaultModelHolder.value = {
+				provider: 'google',
+				model: 'gemini-2.5-pro',
+				name: 'Gemini 2.5 Pro',
+			};
+			const wrapper = mountModelPanel({ name: 'Support agent', model: '', instructions: '' });
+			await wrapper.vm.$nextTick();
+			await wrapper.vm.$nextTick();
+
+			expect(getDefaultModelForPickerMock).toHaveBeenCalledWith(credsHolder.value, 'google');
+			expect(wrapper.emitted('update:config')).toContainEqual([
+				expect.objectContaining({ model: 'google/gemini-2.5-pro', credential: 'google-1' }),
+				{ source: 'auto' },
+			]);
 		});
 
 		it('seeds the managed openai fallback on mount when only n8n credits are available', async () => {
@@ -406,6 +550,7 @@ describe('AgentInfoPanel', () => {
 					model: 'openai/gpt-5-mini',
 					credential: AI_GATEWAY_MANAGED_TAG,
 				}),
+				{ source: 'auto' },
 			]);
 		});
 
@@ -413,8 +558,8 @@ describe('AgentInfoPanel', () => {
 			credsHolder.value = { anthropic: AI_GATEWAY_MANAGED_TAG };
 			defaultModelHolder.value = {
 				provider: 'anthropic',
-				model: 'claude-sonnet-4-5',
-				name: 'Claude Sonnet 4.5',
+				model: 'claude-sonnet-5-5',
+				name: 'Claude Sonnet 5.5',
 				description: null,
 				createdAt: null,
 				metadata: { functionCalling: true, available: true },
@@ -434,8 +579,8 @@ describe('AgentInfoPanel', () => {
 		it('does not touch a draft that already has a model on mount', async () => {
 			defaultModelHolder.value = {
 				provider: 'anthropic',
-				model: 'claude-sonnet-4-5',
-				name: 'Claude Sonnet 4.5',
+				model: 'claude-sonnet-5-5',
+				name: 'Claude Sonnet 5.5',
 				description: null,
 				createdAt: null,
 				metadata: { functionCalling: true, available: true },
@@ -464,8 +609,8 @@ describe('AgentInfoPanel', () => {
 
 			defaultModelHolder.value = {
 				provider: 'anthropic',
-				model: 'claude-sonnet-4-5',
-				name: 'Claude Sonnet 4.5',
+				model: 'claude-sonnet-5-5',
+				name: 'Claude Sonnet 5.5',
 				description: null,
 				createdAt: null,
 				metadata: { functionCalling: true, available: true },
@@ -496,8 +641,8 @@ describe('AgentInfoPanel', () => {
 			});
 			defaultModelHolder.value = {
 				provider: 'anthropic',
-				model: 'claude-sonnet-4-5',
-				name: 'Claude Sonnet 4.5',
+				model: 'claude-sonnet-5-5',
+				name: 'Claude Sonnet 5.5',
 				description: null,
 				createdAt: null,
 				metadata: { functionCalling: true, available: true },
@@ -551,5 +696,24 @@ describe('AgentInfoPanel', () => {
 			const props = selectorProps(wrapper);
 			expect((props.credentials as Record<string, string>).anthropic).toBe('credential-1');
 		});
+	});
+
+	it('has no deployment-name field and emits no deployment name for an Azure model', () => {
+		credsHolder.value = { 'azure-openai': 'azure-foundry-1' };
+		const wrapper = mountModelPanel({
+			name: 'Azure agent',
+			model: 'azure-openai/gpt-4o',
+			credential: 'azure-foundry-1',
+			instructions: 'Help users.',
+		});
+
+		wrapper
+			.findComponent({ name: 'AgentModelSelector' })
+			.vm.$emit('change', { provider: 'azure-openai', model: 'my-chat-deployment' });
+
+		expect(wrapper.find('[data-testid="agent-deployment-name-field"]').exists()).toBe(false);
+		const last = wrapper.emitted('update:config')?.at(-1)?.[0] as Record<string, unknown>;
+		expect(last.model).toBe('azure-openai/my-chat-deployment');
+		expect(last).not.toHaveProperty('modelDeploymentName');
 	});
 });

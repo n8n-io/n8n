@@ -1,13 +1,13 @@
 import { Logger } from '@n8n/backend-common';
+import { EventService } from '@n8n/backend-services';
 import { createTeamProject, createWorkflow, testDb } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import { ActivityEventRepository, WorkflowRepository } from '@n8n/db';
-import type { Project, User, WorkflowEntity, ActivityEvent } from '@n8n/db';
+import type { Project, Person, WorkflowEntity, ActivityEvent } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { INode } from 'n8n-workflow';
 
-import { EventService } from '@/events/event.service';
 import { ActivityEventRelay } from '@/events/relays/activity.event-relay';
 import { ActivityPruningTask } from '@/services/pruning/activity-pruning.task';
 import { WorkflowService } from '@/workflows/workflow.service';
@@ -33,7 +33,7 @@ describe('ActivityEventRelay', () => {
 	let eventService: EventService;
 	let project: Project;
 	let workflow: WorkflowEntity;
-	let owner: User;
+	let owner: Person;
 
 	/** `activity_event.userId` is a foreign key, so the acting user has to be a real row. */
 	const actor = () => ({
@@ -48,7 +48,6 @@ describe('ActivityEventRelay', () => {
 		await testDb.init();
 		repository = Container.get(ActivityEventRepository);
 		eventService = Container.get(EventService);
-		Container.get(GlobalConfig).activityLog.enabled = true;
 		Container.get(ActivityEventRelay).init();
 	});
 
@@ -64,7 +63,11 @@ describe('ActivityEventRelay', () => {
 	/** A handler awaits a lookup and an insert, so the row lands some turns after the emit. */
 	const waitForEntry = async (projectId: string) =>
 		await vi.waitFor(async () => {
-			const entries = await repository.findFeed({ projectIds: [projectId], limit: 10 });
+			const entries = await repository.findFeed({
+				projectIds: [projectId],
+				allowedCategories: ['workflow', 'credential'],
+				limit: 10,
+			});
 			expect(entries).not.toHaveLength(0);
 			return entries;
 		});
