@@ -1,3 +1,4 @@
+import userEvent from '@testing-library/user-event';
 import { createComponentRenderer } from '@/__tests__/render';
 import WorkflowSettingsRowTitle from './WorkflowSettingsRowTitle.vue';
 
@@ -26,6 +27,17 @@ describe('WorkflowSettingsRowTitle', () => {
 		});
 
 		expect(getByTestId('workflow-settings-help-icon')).toBeInTheDocument();
+	});
+
+	it('opens the tooltip when the help icon gets keyboard focus', async () => {
+		const { getByRole, findAllByText } = renderComponent({
+			props: { title: 'Timezone', tooltip: 'The timezone of the workflow' },
+		});
+
+		await userEvent.tab();
+
+		expect(getByRole('button', { name: 'More info about Timezone' })).toHaveFocus();
+		expect((await findAllByText('The timezone of the workflow')).length).toBeGreaterThan(0);
 	});
 
 	it('renders a label for the control when labelFor is set', () => {

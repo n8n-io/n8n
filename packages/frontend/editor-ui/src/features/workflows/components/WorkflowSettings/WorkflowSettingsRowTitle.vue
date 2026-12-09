@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { N8nIcon, N8nTooltip } from '@n8n/design-system';
+import { useI18n } from '@n8n/i18n';
 
 type WorkflowSettingsRowTitleProps = {
 	title: string;
@@ -21,6 +22,8 @@ defineSlots<{
 	trailing?: () => unknown;
 	tooltip?: () => unknown;
 }>();
+
+const i18n = useI18n();
 </script>
 
 <template>
@@ -32,13 +35,21 @@ defineSlots<{
 		<span v-if="nested" :class="$style.connector" aria-hidden="true">└─</span>
 		<span :class="$style.text">{{ title }}</span>
 		<slot />
-		<N8nTooltip v-if="tooltip || $slots.tooltip" placement="top">
+		<N8nTooltip v-if="tooltip || $slots.tooltip" as-child placement="top">
 			<template #content>
 				<slot name="tooltip">
 					<div>{{ tooltip }}</div>
 				</slot>
 			</template>
-			<N8nIcon :class="$style.help" icon="circle-help" data-test-id="workflow-settings-help-icon" />
+			<!-- A button, so that keyboard focus opens the tooltip. -->
+			<button
+				type="button"
+				:class="$style.help"
+				:aria-label="i18n.baseText('workflowSettings.helpIcon.label', { interpolate: { title } })"
+				data-test-id="workflow-settings-help-icon"
+			>
+				<N8nIcon icon="circle-help" />
+			</button>
 		</N8nTooltip>
 		<slot name="trailing" />
 	</component>
@@ -65,14 +76,21 @@ defineSlots<{
 	color: var(--color--text--tint-1);
 }
 
-// The help icon shows only when the pointer is on the title, to keep the list quiet.
+// The help icon shows only when the pointer is on the title or the icon has keyboard focus,
+// to keep the list quiet.
 .help {
 	display: inline-flex;
 	flex-shrink: 0;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	cursor: default;
 	opacity: 0;
 	transition: opacity 0.3s ease;
 
-	.title:hover & {
+	.title:hover &,
+	&:focus-visible {
 		opacity: 1;
 	}
 }
