@@ -154,6 +154,7 @@ function save() {
 										<N8nIcon
 											:icon="destination.method === 'workflow' ? 'workflow' : destination.channel"
 											size="small"
+											:class="$style.selectIcon"
 											aria-hidden="true"
 										/>
 										<span :class="$style.selectLabel">{{ destination.name }}</span>
@@ -279,10 +280,18 @@ function save() {
 	width: fit-content;
 	max-width: 100%;
 	min-width: 0;
+	grid-template-columns: minmax(0, 1fr);
+
+	> * {
+		min-width: 0;
+		max-width: 100%;
+	}
+}
+.selectIcon {
+	flex-shrink: 0;
 }
 .selectLabel {
-	display: inline-block;
-	max-width: var(--spacing--5xl);
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
