@@ -65,7 +65,7 @@ afterAll(async () => {
 });
 
 describe('Internal API /rest/execution-limits/instance', () => {
-	test('reads default settings on a fresh instance', async () => {
+	test('reads a month with no maximum when the instance has no instance limit', async () => {
 		const response = await testServer.authAgentFor(owner).get(INSTANCE_PATH);
 
 		expect(response.statusCode).toBe(200);
@@ -75,7 +75,7 @@ describe('Internal API /rest/execution-limits/instance', () => {
 		});
 	});
 
-	test('allows an admin to read and write', async () => {
+	test('allows an admin to create the instance limit with a write and read it back', async () => {
 		const write = await testServer.authAgentFor(admin).put(INSTANCE_PATH).send({
 			periodUnit: 'week',
 			maxExecutions: 100_000,
@@ -95,6 +95,23 @@ describe('Internal API /rest/execution-limits/instance', () => {
 		const roundTrip = await testServer.authAgentFor(admin).put(INSTANCE_PATH).send(read.body.data);
 		expect(roundTrip.statusCode).toBe(200);
 		expect(roundTrip.body.data).toEqual(read.body.data);
+	});
+
+	test('keeps the period when a write sets no maximum', async () => {
+		await testServer
+			.authAgentFor(owner)
+			.put(INSTANCE_PATH)
+			.send({ periodUnit: 'week', maxExecutions: 100 });
+
+		const write = await testServer
+			.authAgentFor(owner)
+			.put(INSTANCE_PATH)
+			.send({ periodUnit: 'week', maxExecutions: null });
+		expect(write.statusCode).toBe(200);
+
+		const read = await testServer.authAgentFor(owner).get(INSTANCE_PATH);
+		expect(read.statusCode).toBe(200);
+		expect(read.body.data).toEqual({ periodUnit: 'week', maxExecutions: null });
 	});
 
 	test.each([

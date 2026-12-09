@@ -97,7 +97,7 @@ export class ExecutionLimitsPublicController {
 	@GlobalScope('executionLimit:read')
 	@ApiSummary('Preview: Retrieve the instance execution limit')
 	@ApiDescription(
-		`${PREVIEW}Returns the instance execution limit and the period unit. A fresh instance returns \`periodUnit: month\` and \`maxExecutions: null\`.`,
+		`${PREVIEW}Returns the instance execution limit and the period unit. An instance with no limit returns \`periodUnit: month\` and \`maxExecutions: null\`.`,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, InstanceExecutionLimitDto)
@@ -176,7 +176,7 @@ export class ExecutionLimitsPublicController {
 	@GlobalScope('executionLimit:update')
 	@ApiSummary('Preview: Replace the instance execution limit')
 	@ApiDescription(
-		`${PREVIEW}Replaces the instance execution limit settings. Both fields are required, and a \`GET\` response is a valid \`PUT\` body.`,
+		`${PREVIEW}Replaces the instance execution limit. Both fields are required, and a \`GET\` response is a valid \`PUT\` body. \`maxExecutions: null\` removes the maximum and keeps the period.`,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, InstanceExecutionLimitDto)
