@@ -25,6 +25,24 @@ export const query = {
 					}
 			}}`;
 	},
+	getWebhooks() {
+		return `query Webhooks ($first: Int, $after: String){
+				webhooks (first: $first, after: $after){
+					nodes {
+						id
+						url
+						enabled
+						team {
+							id
+							name
+						}
+					}
+					pageInfo {
+						hasNextPage
+						endCursor
+					}
+			}}`;
+	},
 	getStates() {
 		return `query States ($first: Int, $after: String, $filter: WorkflowStateFilter){
 				workflowStates (first: $first, after: $after, filter: $filter){

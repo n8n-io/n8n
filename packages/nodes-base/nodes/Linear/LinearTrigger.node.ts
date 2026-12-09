@@ -1,4 +1,5 @@
 import {
+	type IDataObject,
 	type IHookFunctions,
 	type IWebhookFunctions,
 	type ILoadOptionsFunctions,
@@ -9,8 +10,13 @@ import {
 	NodeConnectionTypes,
 } from 'n8n-workflow';
 
-import { capitalizeFirstLetter, linearApiRequest } from './GenericFunctions';
+import {
+	capitalizeFirstLetter,
+	linearApiRequest,
+	linearApiRequestAllItems,
+} from './GenericFunctions';
 import { verifySignature } from './LinearTriggerHelpers';
+import { query } from './Queries';
 
 export class LinearTrigger implements INodeType {
 	description: INodeTypeDescription = {
@@ -134,30 +140,13 @@ export class LinearTrigger implements INodeType {
 	methods = {
 		loadOptions: {
 			async getTeams(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
-				const returnData: INodePropertyOptions[] = [];
-				const body = {
-					query: `query Teams {
-							 teams {
-								nodes {
-									id
-									name
-								}
-							}
-						}`,
-				};
-				const {
-					data: {
-						teams: { nodes },
-					},
-				} = await linearApiRequest.call(this, body);
+				const body = { query: query.getTeams(), variables: {} };
+				const teams = await linearApiRequestAllItems.call(this, 'data.teams', body);
 
-				for (const node of nodes) {
-					returnData.push({
-						name: node.name,
-						value: node.id,
-					});
-				}
-				return returnData;
+				return teams.map((team: IDataObject) => ({
+					name: team.name as string,
+					value: team.id as string,
+				}));
 			},
 		},
 	};
@@ -168,31 +157,14 @@ export class LinearTrigger implements INodeType {
 				const webhookUrl = this.getNodeWebhookUrl('default');
 				const webhookData = this.getWorkflowStaticData('node');
 				const teamId = this.getNodeParameter('teamId') as string;
-				const body = {
-					query: `query {
-							 webhooks {
-									nodes {
-										id
-										url
-										enabled
-										team {
-											id
-											name
-										}
-									}
-							}
-						}`,
-				};
+				const body = { query: query.getWebhooks(), variables: {} };
 				// Check all the webhooks which exist already if it is identical to the
 				// one that is supposed to get created.
-				const {
-					data: {
-						webhooks: { nodes },
-					},
-				} = await linearApiRequest.call(this, body);
+				const nodes = await linearApiRequestAllItems.call(this, 'data.webhooks', body);
 
 				for (const node of nodes) {
-					if (node.url === webhookUrl && node.team.id === teamId && node.enabled === true) {
+					// Webhooks for all public teams have no team
+					if (node.url === webhookUrl && node.team?.id === teamId && node.enabled === true) {
 						webhookData.webhookId = node.id as string;
 						return true;
 					}
