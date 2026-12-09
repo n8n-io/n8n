@@ -8,18 +8,22 @@ import type { Logger } from '@n8n/backend-common';
 import type { GlobalConfig } from '@n8n/config';
 import type { User, UserRepository } from '@n8n/db';
 import { hasGlobalScope } from '@n8n/permissions';
-import { UserError } from '@n8n/errors';
+import { UnexpectedError, UserError } from '@n8n/errors';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import type { ModelConfig } from '@n8n/instance-ai';
 import type { ErrorReporter } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
 import type {
+	SystemAgentDelegatedRunUsageReport,
+	SystemAgentDelegatedSideCallUsageReport,
 	SystemAgentResumeTurn,
 	SystemAgentSandboxFiles,
 	SystemAgentStartTurn,
 	SystemAgentThreadScope,
 } from '@/modules/agents/system-agents/system-agent.types';
 import type { AgentExecutionLiveness } from '@/modules/agents/agent-execution-liveness';
+import type { AgentExecutionThread } from '@/modules/agents/entities/agent-execution-thread.entity';
 import type { AiGatewayBrowserUseService } from '@/services/ai-gateway-browser-use.service';
 import type { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
 import type { EventService, PostHogClient, TelemetryProxy } from '@n8n/backend-services';
@@ -311,6 +315,128 @@ describe('AssistantAgentProvider', () => {
 			postHogClient.getFeatureFlagForInstance.mockResolvedValue(flag);
 
 			await expect(provider.isCloudBrowserEnabled(agentId)).resolves.toBe(expected);
+		});
+	});
+
+	describe('resolveSubAgentModel', () => {
+		it("gives a sub-agent the main model of the thread's owner", async () => {
+			const { provider, turnEnvironment } = setup();
+			turnEnvironment.resolveSubAgentModel.mockResolvedValue('anthropic/claude-sonnet');
+
+			await expect(provider.resolveSubAgentModel({ user, threadId: 'thread-1' })).resolves.toEqual({
+				model: 'anthropic/claude-sonnet',
+				modelId: 'anthropic/claude-sonnet',
+			});
+			expect(turnEnvironment.resolveSubAgentModel).toHaveBeenCalledWith(user, 'thread-1');
+		});
+
+		it('fails a sub-agent run when the model has no id', async () => {
+			const { provider, turnEnvironment } = setup();
+			turnEnvironment.resolveSubAgentModel.mockResolvedValue({} as ModelConfig);
+
+			await expect(
+				provider.resolveSubAgentModel({ user, threadId: 'thread-1' }),
+			).rejects.toBeInstanceOf(UnexpectedError);
+		});
+	});
+
+	describe('delegated run usage', () => {
+		const ownedThread = {
+			id: 'thread-1',
+			projectId: 'project-1',
+			ownerId: 'user-1',
+		} as AgentExecutionThread;
+		const usage = { promptTokens: 100, completionTokens: 20, totalTokens: 120 };
+		const runReport = {
+			executionId: 'child-exec-1',
+			threadId: 'child-thread-1',
+			parentExecutionId: 'exec-1',
+			status: 'completed',
+			model: 'anthropic/claude-sonnet',
+			usage,
+		} as SystemAgentDelegatedRunUsageReport;
+		const sideCallReport = {
+			executionId: 'child-exec-1',
+			threadId: 'child-thread-1',
+			parentExecutionId: 'exec-1',
+			task: 'title',
+			reportId: 'report-1',
+			model: 'anthropic/claude-haiku',
+			usage,
+		} as SystemAgentDelegatedSideCallUsageReport;
+
+		it('records the tokens of a run and claims them once on the Assistant thread', async () => {
+			const { provider, userRepository, usageService, creditService } = setup();
+			userRepository.findOneBy.mockResolvedValue(user);
+
+			await provider.onDelegatedRunUsage(runReport, { thread: ownedThread });
+
+			const items = [
+				{
+					type: 'llmTokens',
+					model: 'anthropic/claude-sonnet',
+					uncachedInput: 100,
+					cacheRead: 0,
+					cacheWrite: 0,
+					output: 20,
+					maxPromptTokens: 100,
+				},
+			];
+			expect(userRepository.findOneBy).toHaveBeenCalledWith({ id: 'user-1' });
+			expect(usageService.recordTokens).toHaveBeenCalledWith(
+				{ userId: 'user-1', threadId: 'thread-1', projectId: 'project-1' },
+				items,
+			);
+			expect(creditService.claimRunUsage).toHaveBeenCalledExactlyOnceWith(
+				user,
+				'thread-1',
+				'child-exec-1',
+				items,
+				'completed',
+			);
+		});
+
+		it('claims a side call of a run with a key that is stable for the call', async () => {
+			const { provider, userRepository, usageService, creditService } = setup();
+			userRepository.findOneBy.mockResolvedValue(user);
+
+			await provider.onDelegatedSideCallUsage(sideCallReport, { thread: ownedThread });
+
+			expect(usageService.recordTokens).toHaveBeenCalledWith(
+				{ userId: 'user-1', threadId: 'thread-1', projectId: 'project-1' },
+				[
+					{
+						type: 'llmTokens',
+						model: 'anthropic/claude-haiku',
+						uncachedInput: 100,
+						cacheRead: 0,
+						cacheWrite: 0,
+						output: 20,
+						maxPromptTokens: 100,
+					},
+				],
+			);
+			expect(creditService.claimSideCallUsage).toHaveBeenCalledExactlyOnceWith(
+				user,
+				'thread-1',
+				'child-exec-1:title:report-1',
+				sideCallReport,
+			);
+		});
+
+		it.each([
+			['has no owner', { ...ownedThread, ownerId: null }],
+			['has an owner that no longer exists', ownedThread],
+		])('bills nothing when the thread %s', async (_, thread) => {
+			const { provider, userRepository, usageService, creditService } = setup();
+			userRepository.findOneBy.mockResolvedValue(null);
+
+			await provider.onDelegatedRunUsage(runReport, { thread });
+			await provider.onDelegatedSideCallUsage(sideCallReport, { thread });
+
+			expect(usageService.recordTokens).not.toHaveBeenCalled();
+			expect(creditService.claimRunUsage).not.toHaveBeenCalled();
+			expect(creditService.claimSideCallUsage).not.toHaveBeenCalled();
 		});
 	});
 

@@ -27,7 +27,7 @@ import { Logger } from '@n8n/backend-common';
 import { GlobalConfig, type AgentsConfig, type AiConfig } from '@n8n/config';
 import { UserRepository, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { UserError } from '@n8n/errors';
+import { UnexpectedError, UserError } from '@n8n/errors';
 import {
 	MAX_STEPS,
 	modelConfigId,
@@ -50,8 +50,11 @@ import { nanoid } from 'nanoid';
 
 import type {
 	SystemAgentAfterThreadDeletion,
+	SystemAgentDelegatedRunUsageReport,
+	SystemAgentDelegatedSideCallUsageReport,
 	SystemAgentProvider,
 	SystemAgentStartTurn,
+	SystemAgentSubAgentModel,
 	SystemAgentThreadDeletionScope,
 	SystemAgentThreadScope,
 	SystemAgentTurn,
@@ -61,6 +64,7 @@ import type {
 	SystemAgentUserStopScope,
 } from '@/modules/agents/system-agents/system-agent.types';
 import { AgentExecutionLiveness } from '@/modules/agents/agent-execution-liveness';
+import type { AgentExecutionThread } from '@/modules/agents/entities/agent-execution-thread.entity';
 import { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
 import { AiGatewayBrowserUseService } from '@/services/ai-gateway-browser-use.service';
 import { EventService, PostHogClient, TelemetryProxy } from '@n8n/backend-services';
@@ -241,6 +245,63 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			this.settingsService.isCloudBrowserEnabled() &&
 			(await this.postHogClient.getFeatureFlagForInstance(INSTANCE_AI_CLOUD_BROWSER_FLAG)) === true
 		);
+	}
+
+	/** A sub-agent runs on the main model of the thread's owner, as a turn does. */
+	async resolveSubAgentModel({
+		user,
+		threadId,
+	}: {
+		user: User;
+		threadId: string;
+	}): Promise<SystemAgentSubAgentModel> {
+		const model = await this.turnEnvironment.resolveSubAgentModel(user, threadId);
+		const modelId = modelConfigId(model);
+		if (!modelId) throw new UnexpectedError('The Assistant model has no model id');
+		return { model, modelId };
+	}
+
+	/** A delegated run uses the Assistant credits of the thread's owner, as a turn does. */
+	async onDelegatedRunUsage(
+		report: SystemAgentDelegatedRunUsageReport,
+		{ thread }: { thread: AgentExecutionThread },
+	): Promise<void> {
+		const owner = await this.delegatedUsageOwner(thread);
+		if (!owner) return;
+		const usage = tokenUsageToBuilderUsageItems(report.model ?? 'unknown', report.usage);
+		void this.usageService.recordTokens(toThreadUsageScope(owner, thread), usage);
+		await this.creditService.claimRunUsage(
+			owner,
+			thread.id,
+			report.executionId,
+			usage,
+			report.status,
+		);
+	}
+
+	/** A side call of a delegated run, such as its title, uses the same credits. */
+	async onDelegatedSideCallUsage(
+		report: SystemAgentDelegatedSideCallUsageReport,
+		{ thread }: { thread: AgentExecutionThread },
+	): Promise<void> {
+		const owner = await this.delegatedUsageOwner(thread);
+		if (!owner) return;
+		void this.usageService.recordTokens(
+			toThreadUsageScope(owner, thread),
+			tokenUsageToBuilderUsageItems(report.model, report.usage),
+		);
+		await this.claimSideCallUsage(owner, thread.id, report.executionId, report);
+	}
+
+	private async delegatedUsageOwner(thread: AgentExecutionThread): Promise<User | undefined> {
+		const owner = thread.ownerId
+			? await this.userRepository.findOneBy({ id: thread.ownerId })
+			: null;
+		if (!owner) {
+			this.logger.warn('Delegated run usage has no thread owner to bill', { threadId: thread.id });
+			return undefined;
+		}
+		return owner;
 	}
 
 	/** The OTel spans of a turn record inputs and outputs only when the operator opts in. */
@@ -1222,7 +1283,14 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 
 /** The user, thread and working project that the usage records of a turn name. */
 function toUsageScope(turn: SystemAgentTurn<AssistantSandboxLease>): AssistantUsageScope {
-	return { userId: turn.user.id, threadId: turn.thread.id, projectId: turn.thread.projectId };
+	return toThreadUsageScope(turn.user, turn.thread);
+}
+
+function toThreadUsageScope(
+	user: Pick<User, 'id'>,
+	thread: Pick<AgentExecutionThread, 'id' | 'projectId'>,
+): AssistantUsageScope {
+	return { userId: user.id, threadId: thread.id, projectId: thread.projectId };
 }
 
 /**

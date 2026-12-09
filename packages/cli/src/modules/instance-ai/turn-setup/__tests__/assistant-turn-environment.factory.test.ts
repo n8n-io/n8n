@@ -763,6 +763,36 @@ describe('AssistantTurnEnvironmentFactory', () => {
 		});
 	});
 
+	describe('resolveSubAgentModel', () => {
+		it('stops before it resolves a model when the balance is used up', async () => {
+			const modelService = {
+				getCredits: vi.fn(async () => ({ creditsQuota: 800, creditsClaimed: 800 })),
+				resolveAgentModelConfig: vi.fn(),
+			};
+			const factory = createFactory({ modelService, logger: { debug: vi.fn() } });
+
+			await expect(factory.resolveSubAgentModel(user, 'thread-1')).rejects.toBeInstanceOf(
+				QuotaExhaustedStreamError,
+			);
+			expect(modelService.resolveAgentModelConfig).not.toHaveBeenCalled();
+		});
+
+		it('gives the main model, labeled with the thread, while credits are left', async () => {
+			const modelService = {
+				getCredits: vi.fn(async () => ({ creditsQuota: 800, creditsClaimed: 10 })),
+				resolveAgentModelConfig: vi.fn(async () => 'anthropic/claude-sonnet'),
+			};
+			const factory = createFactory({ modelService, logger: { debug: vi.fn() } });
+
+			await expect(factory.resolveSubAgentModel(user, 'thread-1')).resolves.toBe(
+				'anthropic/claude-sonnet',
+			);
+			expect(modelService.resolveAgentModelConfig).toHaveBeenCalledWith(user, {
+				threadId: 'thread-1',
+			});
+		});
+	});
+
 	describe('OAuth callback URL', () => {
 		// Regression: the OAuth callback URL exposed to browser-assisted credential
 		// setup must come from urlService.getInstanceBaseUrl() (which honors WEBHOOK_URL
