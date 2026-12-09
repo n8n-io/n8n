@@ -1,0 +1,19 @@
+packages/packaging/README.md
+  s_ddf912a0c3cba6::t_4ef90481f3aa5b 81-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "30206083abc82e6f71fe0f01fe470726bd27b939",
+  "prompts": {},
+  "sessions": {
+    "s_ddf912a0c3cba6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f7360bff-291d-4623-97be-49c945644dfb",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
