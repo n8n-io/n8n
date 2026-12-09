@@ -161,6 +161,7 @@ describe('Assistant on an OpenAI-compatible endpoint saved in settings', () => {
 			modelUrl: '',
 			modelApiKey: '',
 			n8nSandboxServiceUrl: '',
+			permissions: '',
 		} as unknown as InstanceAiConfig,
 		deployment: { type: 'default' },
 	} as unknown as GlobalConfig;
