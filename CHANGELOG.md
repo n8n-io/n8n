@@ -1,3 +1,14 @@
+## [3.5.5](https://github.com/n8n-io/n8n/compare/n8n@3.5.4...n8n@3.5.5) (2026-12-09)
+
+
+### Bug Fixes
+
+* **editor:** Collapse resolved rules in the migration report by default ([#46704](https://github.com/n8n-io/n8n/issues/46704)) ([b8b1d2b](https://github.com/n8n-io/n8n/commit/b8b1d2b636d09dd1d0bfa3ce3300ff340ff376d6))
+* **editor:** Leave hidden archived workflows out of migration rule quick filter counts ([#46554](https://github.com/n8n-io/n8n/issues/46554)) ([315e9bc](https://github.com/n8n-io/n8n/commit/315e9bc24e911181373fb504e0af3d7693056181))
+* **editor:** Show resolved rules in their own section of the migration report ([#46640](https://github.com/n8n-io/n8n/issues/46640)) ([1e9b4de](https://github.com/n8n-io/n8n/commit/1e9b4decf717c5f1600b6ae89031013ec5442892))
+* **OpenAI Chat Model Node:** Update default model to gpt-6.1-terra ([#46603](https://github.com/n8n-io/n8n/issues/46603)) ([d80f056](https://github.com/n8n-io/n8n/commit/d80f056aa8e6576b82f673b872c311040d2d6228))
+
+
 ## [3.5.4](https://github.com/n8n-io/n8n/compare/n8n@3.5.3...n8n@3.5.4) (2026-12-07)
 
 
