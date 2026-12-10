@@ -374,7 +374,6 @@ $expand-easing: motion.$blur-motion-easing;
 }
 
 .disabled {
-	background-color: var(--background--subtle);
 	cursor: not-allowed;
 
 	.visual {

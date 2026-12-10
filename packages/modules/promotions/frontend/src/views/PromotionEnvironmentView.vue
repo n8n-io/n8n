@@ -408,7 +408,7 @@ onBeforeRouteLeave(() => {
 						<N8nIcon :icon="provider.icon" size="xlarge" />
 					</template>
 					<template #action>
-						<N8nBadge variant="filled">
+						<N8nBadge variant="subtle" size="small">
 							{{ i18n.baseText('settings.promotions.environment.provider.comingSoon') }}
 						</N8nBadge>
 					</template>
