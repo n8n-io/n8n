@@ -83,7 +83,7 @@ const promotionCredentialDataValueSchema: z.ZodType<PromotionCredentialDataValue
 	});
 
 export const promotionCredentialExpressionDataSchema = z
-	.record(promotionCredentialDataValueSchema)
+	.record(z.string(), promotionCredentialDataValueSchema)
 	.openapi({
 		description: 'Credential expressions.',
 	});

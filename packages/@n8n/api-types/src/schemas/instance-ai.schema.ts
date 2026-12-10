@@ -749,6 +749,7 @@ export const workflowSetupNodeSchema = z.object({
 		// `id` is null only when `__aiGatewayManaged` is true
 		credentials: z
 			.record(
+				z.string(),
 				z.union([
 					z.object({ id: z.string(), name: z.string() }),
 					z.object({ id: z.null(), name: z.string(), __aiGatewayManaged: z.literal(true) }),
