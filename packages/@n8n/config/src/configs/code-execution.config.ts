@@ -47,6 +47,16 @@ export class CodeSandboxConfig {
 	 */
 	@Env('N8N_CODE_SANDBOX_TASK_TIMEOUT_SECONDS', positiveIntSchema)
 	taskTimeoutSeconds: number = 1 * Time.minutes.toSeconds;
+
+	/**
+	 * Experimental and not ready for production use. Where n8n gets the
+	 * JavaScript runtime archive that it publishes to the code sandbox service.
+	 * An `https://` URL or a `file://` path, for example
+	 * `file:///data/code-runtime.tar.gz`. When unset, n8n downloads the archive
+	 * of its own version and CPU architecture from the n8n GitHub releases.
+	 */
+	@Env('N8N_CODE_SANDBOX_JS_RUNTIME_VOLUME_URL')
+	jsRuntimeVolumeUrl: string = '';
 }
 
 @Config
