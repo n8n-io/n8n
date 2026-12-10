@@ -5,6 +5,8 @@ import {
 	AI_CATEGORY_AGENTS,
 	AI_CATEGORY_CHAINS,
 	MESSAGE_AN_AGENT_NODE_TYPE,
+	OTHER_TRIGGER_NODES_SUBCATEGORY,
+	SCHEDULE_TRIGGER_NODE_TYPE,
 } from '@/app/constants';
 import type { INodeTypeDescription } from 'n8n-workflow';
 import { MANUAL_TRIGGER_NODE_TYPE } from 'n8n-workflow';
@@ -20,6 +22,7 @@ import {
 import { mockNodeTypeDescription } from '@/__tests__/mocks';
 import { useTemplatesStore } from '@/features/workflows/templates/templates.store';
 import type { SimplifiedNodeType } from '@/Interface';
+import { useTriggerPickerScheduleFirstStore } from '@/experiments/triggerPickerScheduleFirst/stores/triggerPickerScheduleFirst.store'; // Experiment cleanup (P-GROX-1969 trigger picker schedule first)
 
 const getNodeType = vi.fn();
 const isNodeTypeModuleDisabled = vi.fn();
@@ -260,5 +263,45 @@ describe('viewsData', () => {
 			expect(groupItem?.key).toBe(ADD_EMPTY_GROUP_NODE_CREATOR_ITEM);
 			expect(groupItem?.type).toBe('command');
 		});
+
+		// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+		it('keeps the manual trigger first outside the treatment', () => {
+			vi.mocked(useTriggerPickerScheduleFirstStore().shouldPutScheduleFirst).mockReturnValue(false);
+
+			const result = TriggerView();
+
+			expect(result.items[0]?.key).toBe(MANUAL_TRIGGER_NODE_TYPE);
+			expect(result.items[0]?.properties).not.toHaveProperty('tag');
+		});
+
+		it('puts the schedule first and the manual trigger second in the treatment', () => {
+			vi.mocked(useTriggerPickerScheduleFirstStore().shouldPutScheduleFirst).mockReturnValue(false);
+			const defaultKeys = TriggerView().items.map((item) => item.key);
+			vi.mocked(useTriggerPickerScheduleFirstStore().shouldPutScheduleFirst).mockReturnValue(true);
+
+			const result = TriggerView();
+			const keys = result.items.map((item) => item.key);
+			const [schedule, manual] = result.items;
+
+			expect(keys.slice(0, 2)).toEqual([SCHEDULE_TRIGGER_NODE_TYPE, MANUAL_TRIGGER_NODE_TYPE]);
+			// The other triggers keep the order of the control
+			expect(keys.slice(2)).toEqual(
+				defaultKeys.filter(
+					(key) => key !== SCHEDULE_TRIGGER_NODE_TYPE && key !== MANUAL_TRIGGER_NODE_TYPE,
+				),
+			);
+			expect(keys.slice(-2)).toEqual([
+				OTHER_TRIGGER_NODES_SUBCATEGORY,
+				ADD_EMPTY_GROUP_NODE_CREATOR_ITEM,
+			]);
+			expect(schedule?.properties).toMatchObject({
+				tag: { text: 'Suggested', pill: true, variant: 'primary' },
+			});
+			expect(manual?.properties).toMatchObject({
+				description: 'Runs only when you click Execute. Good for tests and one-time runs.',
+				tag: { text: 'One-time', pill: true, variant: 'filled' },
+			});
+		});
+		// EOF Experiment cleanup
 	});
 });

@@ -26,6 +26,12 @@ const unpublishedWorkflowsReminderTreatmentProperties = {
 };
 // EOF Experiment cleanup
 
+// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+const triggerPickerScheduleFirstVariant = z
+	.enum(['control', 'variant'])
+	.describe('Variant of the 167_trigger_picker_schedule_first feature flag');
+// EOF Experiment cleanup
+
 export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 	USER_GROUPED_NODES: {
 		name: 'User grouped nodes',
@@ -302,6 +308,18 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 			resumed: z
 				.boolean()
 				.describe('true when it reopened the Assistant thread that an earlier click started'),
+		}),
+	},
+	// EOF Experiment cleanup
+	// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+	TRIGGER_PICKER_SCHEDULE_FIRST_EXPOSED: {
+		name: 'Trigger picker schedule first exposed',
+		description:
+			'Fires in every variant, including control, when the user opens the trigger list of the node creator. In the variant, the list shows On a schedule first and Trigger manually second. Fires once per page load.',
+		properties: z.object({
+			variant: triggerPickerScheduleFirstVariant,
+			// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+			'$feature/167_trigger_picker_schedule_first': triggerPickerScheduleFirstVariant,
 		}),
 	},
 	// EOF Experiment cleanup
