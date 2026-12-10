@@ -1001,6 +1001,27 @@ describe('LeaseClaimer', () => {
 			expect(leaseOf('b').signal.aborted).toBe(false);
 		});
 
+		it('runs no queued check once its session is replaced', async () => {
+			await claimHeld(['a']);
+			nowMs = 100;
+			let finishRead!: (
+				rows: Array<{ key: string; fencingToken: number; revoked: boolean }>,
+			) => void;
+			leases.fetchHeldKeysAndTokens.mockImplementationOnce(
+				async () => await new Promise((resolve) => (finishRead = resolve)),
+			);
+			leases.fetchHeldKeysAndTokens.mockResolvedValue([]);
+
+			await beat('session-1');
+			await beat('session-1');
+			session.currentSessionId = 'session-2';
+			finishRead([{ key: 'a', fencingToken: 11, revoked: false }]);
+			await vi.advanceTimersByTimeAsync(0);
+
+			expect(leases.fetchHeldKeysAndTokens).toHaveBeenCalledTimes(1);
+			expect(leaseOf('a').signal.aborted).toBe(false);
+		});
+
 		it('starts no read for a renewal after the claimer stopped', async () => {
 			await claimHeld(['a']);
 			nowMs = 100;
