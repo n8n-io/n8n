@@ -1849,7 +1849,7 @@ export class InstanceAiSettingsService {
 		if (
 			(touchesSandboxSettings || update.sandboxEgressEnabled !== undefined) &&
 			update.sandboxEnabled !== false &&
-			(update.sandboxEgressEnabled ?? this.config.sandboxEgressEnabled) === false &&
+			!(update.sandboxEgressEnabled ?? this.config.sandboxEgressEnabled) &&
 			normalizeSandboxProvider(
 				sandboxProviderOverride ?? update.sandboxProvider ?? this.config.sandboxProvider,
 			) === 'daytona'

@@ -384,7 +384,7 @@ export class InstanceAiSandboxService {
 		}
 
 		// Leave the field out when egress is on, so the config of existing sandboxes stays the same.
-		const egress = sandboxEgressEnabled === false ? { egress: 'none' as const } : {};
+		const egress = sandboxEgressEnabled ? {} : { egress: 'none' as const };
 
 		if (provider === 'daytona') {
 			return {
