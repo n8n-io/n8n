@@ -67,15 +67,8 @@ import FromAiOverrideButton from '../ParameterInputOverrides/FromAiOverrideButto
 import FromAiOverrideField from '../ParameterInputOverrides/FromAiOverrideField.vue';
 import ParameterOverrideSelectableList from '../ParameterInputOverrides/ParameterOverrideSelectableList.vue';
 
-import {
-	N8nIcon,
-	N8nInput,
-	N8nLink,
-	N8nNotice,
-	N8nOption,
-	N8nSelect,
-	N8nText,
-} from '@n8n/design-system';
+import { N8nIcon, N8nInput, N8nLink, N8nNotice, N8nText } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 /**
  * Regular expression to check if the error message contains credential-related phrases.
  */

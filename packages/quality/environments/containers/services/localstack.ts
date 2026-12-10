@@ -420,7 +420,7 @@ export class S3Client {
 	}
 
 	/** Create a bucket. Succeeds if the account already owns the bucket. */
-	async createBucket(bucket: string): Promise<void> {
+	async createBucket(bucket: string, options: { abortSignal?: AbortSignal } = {}): Promise<void> {
 		validateBucketName(bucket);
 		try {
 			await this.client.send(
@@ -430,6 +430,7 @@ export class S3Client {
 						? { LocationConstraint: this.region }
 						: undefined,
 				}),
+				options.abortSignal ? { abortSignal: options.abortSignal } : undefined,
 			);
 		} catch (error) {
 			if (error instanceof Error && error.name === 'BucketAlreadyOwnedByYou') {
@@ -631,6 +632,11 @@ export class S3Client {
 	async clear(): Promise<void> {
 		const buckets = await this.listBuckets();
 		await Promise.all(buckets.map(async (bucket) => await this.deleteBucket(bucket)));
+	}
+
+	/** Close underlying HTTP sockets so short-lived CLI processes can exit cleanly. */
+	destroy(): void {
+		this.client.destroy();
 	}
 }
 

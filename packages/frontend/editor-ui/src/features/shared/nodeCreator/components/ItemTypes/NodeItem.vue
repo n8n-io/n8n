@@ -32,7 +32,8 @@ import {
 	shouldShowCommunityNodeDetails,
 } from '../../nodeCreator.utils';
 
-import { N8nIcon, N8nNodeCreatorNode, N8nTooltip } from '@n8n/design-system';
+import { N8nIcon, N8nTooltip, type NodeCreatorTag } from '@n8n/design-system';
+import { N8nNodeCreatorNode } from '@n8n/design-system/legacy';
 import { RestrictedNodePopover } from '@n8n/frontend-module-type-availability-policies';
 export interface Props {
 	nodeType: SimplifiedNodeType;
@@ -168,7 +169,7 @@ const author = computed(() => {
 	return communityNodeType.value?.displayName ?? displayName.value;
 });
 
-const tag = computed(() => {
+const tag = computed<NodeCreatorTag | undefined>(() => {
 	if (isEngineIncompatible.value) {
 		return { text: i18n.baseText('nodeCreator.nodeItem.notCompatible'), type: 'info' };
 	}

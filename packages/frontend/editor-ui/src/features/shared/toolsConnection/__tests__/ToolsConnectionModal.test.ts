@@ -2,6 +2,7 @@ import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { fireEvent, waitFor } from '@testing-library/vue';
 import { createComponentRenderer, renderComponent } from '@/__tests__/render';
 import { createTestingPinia } from '@pinia/testing';
+import type { SlotToolsConnectionModalProps } from '@n8n/frontend-module-sdk';
 
 const scrollToKeyMock = vi.hoisted(() => vi.fn());
 const scrollToMock = vi.hoisted(() => vi.fn());
@@ -825,5 +826,59 @@ describe('ToolsConnectionModal', () => {
 		await waitFor(() => {
 			expect(document.activeElement).toBe(getByPlaceholderText('Search all tools...'));
 		});
+	});
+});
+
+describe('tools-connection-modal slot contract', () => {
+	// Modules render this component from the component registry and rely on these names.
+	// A rename here breaks them with no type error, so this test pins the contract.
+	// `satisfies` checks the SDK type here, and the renderer checks the component props.
+	const contractProps = {
+		open: true,
+		items: [
+			{
+				id: 'workflow:wf-1',
+				kind: 'workflow',
+				category: 'workflows',
+				workflowId: 'wf-1',
+				title: 'Look up a customer',
+				status: 'none',
+			},
+		],
+		categories: ['workflows'],
+		createAction: { category: 'workflows', label: 'Create workflow', testId: 'contract-create' },
+		embedded: true,
+		showConnectActions: true,
+	} satisfies SlotToolsConnectionModalProps;
+
+	function renderContract() {
+		return renderModal({
+			props: contractProps,
+			slots: {
+				'row-footer': `<template #row-footer="{ item }">
+					<span data-test-id="contract-row-footer">{{ item.title }}</span>
+				</template>`,
+			},
+			pinia: createTestingPinia(),
+		});
+	}
+
+	it('emits connect, open-detail and create, and renders row-footer with the item', async () => {
+		const { getByTestId, getAllByTestId, emitted } = renderContract();
+
+		expect(getByTestId('contract-row-footer')).toHaveTextContent('Look up a customer');
+
+		await fireEvent.click(getAllByTestId('tools-connection-row-connect')[0]);
+		expect(emitted().connect?.[0]).toEqual([
+			expect.objectContaining({ workflowId: 'wf-1', kind: 'workflow' }),
+		]);
+
+		await fireEvent.click(getAllByTestId('tools-connection-row-main')[0]);
+		expect(emitted()['open-detail']?.[0]).toEqual([
+			expect.objectContaining({ workflowId: 'wf-1' }),
+		]);
+
+		await fireEvent.click(getByTestId('contract-create'));
+		expect(emitted().create?.[0]).toEqual(['workflows']);
 	});
 });

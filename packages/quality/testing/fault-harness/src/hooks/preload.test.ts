@@ -225,6 +225,18 @@ describe('preload', () => {
 		expect(events(r.lines, 'hit').map((e) => e?.detail)).toEqual([{ out: 'done' }]);
 	});
 
+	it('returns the original result of an after-fault hook that is not armed', async () => {
+		const r = await run(
+			[{ ...service, point: 'late', method: 'cancellable', kind: 'fault' }],
+			`const p = s.cancellable();
+			report('cancel', typeof p.cancel === 'function' ? p.cancel() : 'missing');
+			await settle('run', () => p);`,
+		);
+		expect(result(r, 'cancel')).toBe('cancelled');
+		expect(result(r, 'run')).toBe('done');
+		expect(events(r.lines, 'hit')).toEqual([]);
+	});
+
 	it('drops every call while armed and keeps the arm by default', async () => {
 		arm('skip');
 		const r = await run(
@@ -311,6 +323,40 @@ describe('preload', () => {
 		expect(events(r.lines, 'hit').map((e) => e?.detail)).toEqual([{ value: 2 }, { value: 2 }]);
 		expect(events(r.lines, 'release')).toEqual([]);
 		expect(result(r, 'third')).toEqual({ doubled: 4 });
+	});
+
+	it('pauses a synchronous call after it returns and keeps its value', async () => {
+		arm('sync');
+		const r = await finish(
+			start(
+				[
+					{
+						...service,
+						point: 'sync',
+						method: 'settings',
+						phase: 'after',
+						detail: { high: 'result.high' },
+					},
+				],
+				`await settle('paused', () => s.settings());
+				report('direct', s.settings());`,
+			),
+			releaseOnHit('sync'),
+		);
+		expect(events(r.lines, 'hit').map((e) => e?.detail)).toEqual([{ high: 2 }]);
+		expect(events(r.lines, 'release')).toHaveLength(1);
+		expect(result(r, 'paused')).toEqual({ high: 2, low: 1, interval: 10 });
+		expect(result(r, 'direct')).toEqual({ high: 2, low: 1, interval: 10 });
+	});
+
+	it('observes a file-armed call once each time it is armed', async () => {
+		arm('seen');
+		const r = await run(
+			[{ ...service, point: 'seen', method: 'work', kind: 'observe', arm: 'file' }],
+			twoCalls,
+		);
+		expect(events(r.lines, 'hit')).toHaveLength(1);
+		expect(existsSync(join(controlDir, 'seen.arm'))).toBe(false);
 	});
 
 	it('observes a call after it resolves and exposes its result', async () => {

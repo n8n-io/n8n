@@ -9,6 +9,10 @@ Read the [quality](../../AGENTS.md) and [testing](../AGENTS.md) instructions fir
 
 - Keep product UI and API journeys in `tests/e2e/`.
 - Keep database, queue, multi-main, encryption, and process lifecycle tests in `tests/infrastructure/`.
+- Keep published-image deployment compatibility cells in `tests/deployment/` (`test:deployment`). Call `createN8NStack` directly (do not use `fixtures/sut.ts`).
+- Keep external-URL browser smoke journeys in `tests/smoke/` (`test:smoke`). Target an already-running instance via `N8N_BASE_URL` without `n8n-containers`, `fixtures/sut.ts`, or `/rest/e2e/*` calls.
+- Keep K3s Helm topology tests in `tests/helm/` (`test:helm`). Test unreleased n8n builds and in-app behavior only; leave chart-only checks to `n8n-io/n8n-hosting`.
+- Reuse `DeploymentProbe` from `tests/deployment/probe.ts` for API-only deployment and Helm specs. Do not write a new REST probe. Do not add unit tests for `probe.ts`; nightly cell and Helm runs exercise it directly.
 - Keep Playwright-backed memory and canvas checks in `tests/performance/`. Keep infrastructure load specs in `tests/infrastructure/benchmarks/`.
 - Keep local-only container benchmarks in `tests/infrastructure/benchmarks-local/`.
 - Keep pure fixture logic tests next to the code as `*.test.ts`. Run them with `test:unit`. Use product specs to exercise the fixtures.

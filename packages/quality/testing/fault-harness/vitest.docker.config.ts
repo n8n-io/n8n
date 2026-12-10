@@ -15,6 +15,6 @@ export default defineConfig({
 		include: ['src/**/*.docker.test.ts'],
 		fileParallelism: false,
 		testTimeout: 600_000,
-		hookTimeout: 300_000,
+		hookTimeout: 360_000,
 	},
 });

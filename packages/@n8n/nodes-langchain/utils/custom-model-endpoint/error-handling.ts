@@ -184,11 +184,12 @@ function isClosingUsageFrame(parsed: Record<string, unknown>): boolean {
  * is matched here, and everything else is filtered.
  *
  * `error` being truthy is the client's own test for a refusal, which the Responses format
- * needs: it carries `error: null` on every normal lifecycle frame.
+ * needs: it carries `error: null` on every normal lifecycle frame. `detail` is the same
+ * test in the FastAPI and LiteLLM spelling, and no answer below carries one.
  */
 function isAnswer(parsed: unknown): boolean {
 	if (Array.isArray(parsed)) return true;
-	if (!isRecord(parsed) || parsed.error) return false;
+	if (!isRecord(parsed) || parsed.error || parsed.detail) return false;
 	// `response.failed` is an answer-shaped frame whose error sits one level down
 	if (isRecord(parsed.response) && parsed.response.error) return false;
 
@@ -213,9 +214,14 @@ function frameData(frame: string): string | undefined {
 	return data.length > 0 ? data : undefined;
 }
 
+/** The frame that closes an SSE stream. It is protocol, and it is not JSON. */
+const STREAM_DONE = '[DONE]';
+
 /** Reads one frame, or a whole body from a gateway that framed nothing. */
-function isAnswerText(text: string): boolean {
-	return isAnswer(parseJson(frameData(text) ?? text.trim()));
+function isAnswerFrame(data: string | undefined, text: string): boolean {
+	if (data === STREAM_DONE) return true;
+
+	return isAnswer(parseJson(data ?? text.trim()));
 }
 
 function endOfLastFrame(text: string): number {
@@ -291,8 +297,10 @@ function framesOf(text: string): string[] {
 
 /**
  * A gateway can refuse inside a frame of a 200, which the error path below never sees.
- * Only a frame carrying a refusal is filtered: an answer is the user's own content, and
- * replacing a credential that is also an ordinary word would corrupt it.
+ * The payload of a refusal is filtered and the payload of an answer is not: an answer is
+ * the user's own content, and replacing a credential that is also an ordinary word would
+ * corrupt it. The lines beside a payload are the gateway's either way, so they are
+ * filtered either way.
  *
  * `redactSecrets` is deliberately not used here. It re-serialises the JSON it walks, and a
  * re-indented frame no longer parses as one.
@@ -317,9 +325,22 @@ function withoutSecretsInStream(
 	let seam = '';
 	const tailOf = (text: string) => text.slice(-(LONGEST_BOUNDARY - 1));
 
-	/** A whole frame can be read, so an answer passes through untouched. */
+	/**
+	 * A whole frame can be read, so the payload of an answer passes through untouched: a
+	 * credential that is also an ordinary word would corrupt the user's own content. The
+	 * `event:` and `id:` lines beside it are the gateway's, so their values take the same
+	 * filter a refusal's do, which leaves the field names and the framing alone. The
+	 * terminator joins this path on the same terms. A body that was never framed has no
+	 * such lines, so it goes out whole.
+	 */
 	const emit = (text: string, controller: TransformStreamDefaultController<Uint8Array>) => {
-		const safe = isAnswerText(text) ? text : withoutSecretsInFrame(text, secrets);
+		const data = frameData(text);
+		let safe: string;
+		if (!isAnswerFrame(data, text)) {
+			safe = withoutSecretsInFrame(text, secrets);
+		} else {
+			safe = data === undefined ? text : withoutSecretsInMetadata(text, secrets);
+		}
 		controller.enqueue(encoder.encode(safe));
 	};
 

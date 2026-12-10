@@ -104,6 +104,15 @@ export class InstanceSettingsLoaderConfig {
 	@Env('N8N_WORKFLOW_REVIEWS_ALWAYS_REQUIRED')
 	workflowReviewsAlwaysRequired: boolean = false;
 
+	/**
+	 * Which executions n8n redacts in every workflow. One of `none`, `production`, or
+	 * `manual-and-production`. With `none`, each workflow uses its own redaction settings.
+	 * n8n reads this only when `N8N_SECURITY_POLICY_MANAGED_BY_ENV` is true, and it has no
+	 * effect without a data redaction license.
+	 */
+	@Env('N8N_DATA_REDACTION_ENFORCEMENT_SCOPE')
+	dataRedactionEnforcementScope: string = 'none';
+
 	// --- SAML ---
 
 	/** XML metadata string from the identity provider. */

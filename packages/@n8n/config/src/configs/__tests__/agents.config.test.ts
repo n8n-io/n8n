@@ -47,17 +47,20 @@ describe('AgentsConfig sandbox egress policy', () => {
 	});
 });
 
-describe('AgentsConfig human review', () => {
+describe('AgentsConfig approvals', () => {
 	afterEach(() => {
 		vi.unstubAllEnvs();
 		Container.reset();
 	});
 	it.each([
-		['', false],
-		['human-review', true],
-	])('enables configured approvals with modules=%s', (modules, enabled) => {
+		['', []],
+		['approval', ['approval']],
+		['human-review', ['approval']],
+	])('parses N8N_AGENTS_MODULES=%s for approvals', (modules, expected) => {
 		vi.stubEnv('N8N_AGENTS_MODULES', modules);
 		Container.reset();
-		expect(Container.get(AgentsConfig).humanReviewEnabled).toBe(enabled);
+		const config = Container.get(AgentsConfig);
+		expect(config.modules).toEqual(expected);
+		expect(config.humanReviewEnabled).toBe(expected.length > 0);
 	});
 });
