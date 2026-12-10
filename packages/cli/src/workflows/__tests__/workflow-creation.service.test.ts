@@ -1,6 +1,6 @@
 import type { Logger, LicenseState } from '@n8n/backend-common';
 import { ModuleRegistry } from '@n8n/backend-common';
-import { EngineConfig } from '@n8n/config';
+import { EngineConfig, WorkflowsConfig } from '@n8n/config';
 import type {
 	EntityManager,
 	Folder,
@@ -67,6 +67,7 @@ describe('WorkflowCreationService', () => {
 	let nodeGroupRulesFlagGateMock: MockProxy<NodeGroupRulesFlagGate>;
 	let loggerMock: MockProxy<Logger>;
 	let engineConfig: EngineConfig;
+	let workflowsConfig: WorkflowsConfig;
 	let moduleRegistry: ModuleRegistry;
 
 	beforeEach(() => {
@@ -113,6 +114,7 @@ describe('WorkflowCreationService', () => {
 
 		// Default: engine v1 for new workflows, and the engine-v2 module is not active.
 		engineConfig = new EngineConfig();
+		workflowsConfig = new WorkflowsConfig();
 		moduleRegistry = new ModuleRegistry(mock(), mock(), mock(), mock(), mock());
 
 		workflowCreationService = new WorkflowCreationService(
@@ -140,6 +142,7 @@ describe('WorkflowCreationService', () => {
 			nodeGroupRulesFlagGateMock,
 			mock(),
 			new WorkflowEngineDefaults(engineConfig, moduleRegistry),
+			workflowsConfig,
 		);
 	});
 
@@ -176,6 +179,7 @@ describe('WorkflowCreationService', () => {
 				[],
 				user,
 				['credential:read'],
+				{ excludeSeeOnlyRoles: true },
 			);
 			expect(context.allowedCredentialIds).toEqual(new Set(['target-credential']));
 			expect(enterpriseWorkflowServiceMock.findMissingCredentialIds).not.toHaveBeenCalled();
@@ -239,7 +243,7 @@ describe('WorkflowCreationService', () => {
 				['credential-1'],
 				user,
 				['credential:read'],
-				{ ignoreGlobalOverride: true },
+				{ ignoreGlobalOverride: true, excludeSeeOnlyRoles: true },
 			);
 		});
 
@@ -407,12 +411,65 @@ describe('WorkflowCreationService', () => {
 					workflowCreationService.createWorkflow(mock<User>(), makeWorkflow({ id }), {
 						projectId: 'project-1',
 					}),
-				).rejects.toThrow('Invalid workflow id');
+				).rejects.toThrow(BadRequestError);
 
 				expect(projectServiceMock.getProjectWithScope).not.toHaveBeenCalled();
 				expect(workflowRepositoryMock.createContent).not.toHaveBeenCalled();
 			},
 		);
+
+		describe('preset workflow id', () => {
+			const createWithId = async (id: string, source?: 'import') =>
+				await workflowCreationService.createWorkflow(mock<User>(), makeWorkflow({ id }), {
+					projectId: 'project-1',
+					source,
+				});
+
+			// The project lookup is the first step after the id check, so a rejection there means the id passed.
+			beforeEach(() => {
+				projectServiceMock.getProjectWithScope.mockRejectedValue(new Error('id accepted'));
+			});
+
+			it('accepts a generated id when custom ids are disabled', async () => {
+				await expect(createWithId('a1B2c3D4e5F6g7H8')).rejects.toThrow('id accepted');
+			});
+
+			it.each(['550e8400-e29b-41d4-a716-446655440000', 'my-workflow', '115'])(
+				'rejects the custom id "%s" when custom ids are disabled',
+				async (id) => {
+					await expect(createWithId(id)).rejects.toThrow('Custom workflow ids are disabled');
+					expect(projectServiceMock.getProjectWithScope).not.toHaveBeenCalled();
+				},
+			);
+
+			it('accepts a custom id in the source format when custom ids are enabled', async () => {
+				workflowsConfig.allowCustomIds = true;
+
+				await expect(createWithId('my-workflow')).rejects.toThrow('id accepted');
+			});
+
+			it.each(['../etc', '-abc', 'a.b', 'con'])(
+				'rejects the id "%s" when custom ids are enabled',
+				async (id) => {
+					workflowsConfig.allowCustomIds = true;
+
+					await expect(createWithId(id)).rejects.toThrow('Invalid workflow id');
+				},
+			);
+
+			it('accepts a source-format id from a package import when custom ids are disabled', async () => {
+				await expect(
+					createWithId('550e8400-e29b-41d4-a716-446655440000', 'import'),
+				).rejects.toThrow('id accepted');
+			});
+
+			it.each(['../etc', '-abc', 'a.b', 'nul'])(
+				'rejects the id "%s" from a package import',
+				async (id) => {
+					await expect(createWithId(id, 'import')).rejects.toThrow('Invalid workflow id');
+				},
+			);
+		});
 
 		it('should throw BadRequestError for invalid workflow structure', async () => {
 			projectServiceMock.getProjectWithScope.mockResolvedValue({ id: 'project-1' } as never);
@@ -506,12 +563,13 @@ describe('WorkflowCreationService', () => {
 					['credential-1'],
 					user,
 					['credential:read'],
+					{ excludeSeeOnlyRoles: true },
 				);
 			});
 
 			it.each([
-				['team', [{ ignoreGlobalOverride: true }]],
-				['personal', []],
+				['team', [{ ignoreGlobalOverride: true, excludeSeeOnlyRoles: true }]],
+				['personal', [{ excludeSeeOnlyRoles: true }]],
 			] as const)(
 				'should check the credentials of a new %s project workflow the same way a run does',
 				async (type, extraArgs) => {
@@ -735,7 +793,9 @@ describe('WorkflowCreationService', () => {
 
 				expect(
 					credentialsFinderServiceMock.findCredentialIdsWithScopeForUser,
-				).toHaveBeenLastCalledWith(['absent-credential'], user, ['credential:read']);
+				).toHaveBeenLastCalledWith(['absent-credential'], user, ['credential:read'], {
+					excludeSeeOnlyRoles: true,
+				});
 				// The reference resolves as every other reference does: no allowance and no cached value.
 				expect(WorkflowHelpers.replaceInvalidCredentials).toHaveBeenCalledWith(
 					newWorkflow,
@@ -761,7 +821,9 @@ describe('WorkflowCreationService', () => {
 
 				expect(
 					credentialsFinderServiceMock.findCredentialIdsWithScopeForUser,
-				).toHaveBeenLastCalledWith(['absent-credential'], user, ['credential:read']);
+				).toHaveBeenLastCalledWith(['absent-credential'], user, ['credential:read'], {
+					excludeSeeOnlyRoles: true,
+				});
 				expect(batchContext.missingCredentialIds).toEqual(new Set());
 				expect(batchContext.allowedCredentialIds).toEqual(new Set(['absent-credential']));
 				expect(workflowRepositoryMock.createContent).toHaveBeenCalled();
@@ -787,7 +849,9 @@ describe('WorkflowCreationService', () => {
 				expect(enterpriseWorkflowServiceMock.findMissingCredentialIds).toHaveBeenCalledTimes(2);
 				expect(
 					credentialsFinderServiceMock.findCredentialIdsWithScopeForUser,
-				).toHaveBeenLastCalledWith(['absent-credential'], user, ['credential:read']);
+				).toHaveBeenLastCalledWith(['absent-credential'], user, ['credential:read'], {
+					excludeSeeOnlyRoles: true,
+				});
 				expect(workflowRepositoryMock.createContent).not.toHaveBeenCalled();
 			});
 

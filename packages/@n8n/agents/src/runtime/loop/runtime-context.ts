@@ -42,6 +42,7 @@ import {
 import { applyNativeToolDeferral, type NativeToolDeferral } from '../model/native-tool-deferral';
 import { applyOpenRouterPromptCache } from '../model/openrouter-prompt-cache';
 import {
+	applyBedrockCachePoints,
 	applyRuntimeCacheBreakpoints,
 	isAnthropicToolDeferred,
 	buildCallPromptCacheOptions,
@@ -323,7 +324,12 @@ export class RuntimeContextBuilder {
 			promptCaching: this.config.promptCaching,
 			modelId: this.modelId,
 		});
-		return { ...cached, messages: moved.messages, ...openRouterCache };
+		const bedrockCache = applyBedrockCachePoints({
+			system: openRouterCache.system,
+			messages: moved.messages,
+			modelId: this.modelId,
+		});
+		return { ...cached, ...openRouterCache, ...bedrockCache };
 	}
 
 	/** Native search and the tool catalog both keep the tool prefix fixed, so it can carry a cache point. */

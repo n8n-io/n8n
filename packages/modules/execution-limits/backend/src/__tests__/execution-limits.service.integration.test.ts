@@ -1,4 +1,3 @@
-import { DEFAULT_EXECUTION_LIMIT_SETTINGS } from '@n8n/api-types';
 import { LicenseState } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
@@ -25,6 +24,7 @@ import { ExecutionUsageService } from '../execution-usage.service';
 import {
 	assignPolicyToProject,
 	assignPolicyToScope,
+	createPersonalProject,
 	insertPolicy,
 	scopePolicyIds,
 } from './policy-rows';
@@ -76,8 +76,13 @@ describe('ExecutionLimitsService', () => {
 		await testDb.terminate();
 	});
 
-	const policyRows = async () =>
+	const allPolicyRows = async () =>
 		await Container.get(DataSource).getRepository(ExecutionLimitPolicy).find();
+	// Leaves out the instance policy, which each write of the instance limit makes or changes.
+	const policyRows = async () => {
+		const instancePolicyIds = await scopePolicyIds('instance');
+		return (await allPolicyRows()).filter(({ id }) => !instancePolicyIds.includes(id));
+	};
 	const assignments = () => Container.get(ExecutionLimitAssignmentRepository);
 	const reloadSnapshot = async () => await Container.get(ExecutionLimitsSnapshot).reload();
 	const policyIdsOf = async (projectId: string) =>
@@ -103,76 +108,70 @@ describe('ExecutionLimitsService', () => {
 				await assignmentService.removePolicyOfDeletedProject(projectId, USER_ID, undefined, ctx),
 		);
 
-	describe('settings', () => {
-		it('reads the default settings when none were saved', async () => {
-			expect(await service.getSettings()).toEqual(DEFAULT_EXECUTION_LIMIT_SETTINGS);
-		});
+	describe('instance limits', () => {
+		const SETTINGS_KEY = 'features.executionLimits';
 
-		it('saves the first change on top of the default settings', async () => {
-			const saved = await service.updateSettings({ instanceMaxExecutions: 1000 }, ACTOR);
-
-			const expected = { ...DEFAULT_EXECUTION_LIMIT_SETTINGS, instanceMaxExecutions: 1000 };
-			expect(saved).toEqual(expected);
-			expect(await service.getSettings()).toEqual(expected);
-		});
-
-		it('keeps the settings that a change does not name', async () => {
-			await service.updateSettings({ periodUnit: 'week', instanceMaxExecutions: 1000 }, ACTOR);
-
-			await service.updateSettings({ periodUnit: 'day' }, ACTOR);
-
-			expect(await service.getSettings()).toEqual({
-				periodUnit: 'day',
-				instanceMaxExecutions: 1000,
+		it('reads a monthly period with no maximum when there is no instance policy', async () => {
+			expect(await service.getInstanceLimits()).toEqual({
+				periodUnit: 'month',
+				maxExecutions: null,
 			});
 		});
 
-		it('removes a limit that a change sets to null', async () => {
-			await service.updateSettings({ instanceMaxExecutions: 1000 }, ACTOR);
+		it('saves the limits in the instance policy, changes the same policy on each write, and leaves the settings row empty', async () => {
+			const saved = await service.updateInstanceLimits(
+				{ periodUnit: 'week', maxExecutions: 1000 },
+				ACTOR,
+			);
+			await service.updateInstanceLimits({ periodUnit: 'day', maxExecutions: null }, ACTOR);
 
-			await service.updateSettings({ instanceMaxExecutions: null }, ACTOR);
-
-			expect((await service.getSettings()).instanceMaxExecutions).toBeNull();
+			expect(saved).toEqual({ periodUnit: 'week', maxExecutions: 1000 });
+			// The lock makes an empty settings row. The limits are not stored in it.
+			expect(await Container.get(SettingsRepository).findByKey(SETTINGS_KEY)).toMatchObject({
+				value: '{}',
+				loadOnStartup: false,
+			});
+			expect(await service.getInstanceLimits()).toEqual({ periodUnit: 'day', maxExecutions: null });
+			const [instancePolicy] = await allPolicyRows();
+			expect(await allPolicyRows()).toEqual([
+				expect.objectContaining({ name: null, periodUnit: 'day', maxExecutions: null }),
+			]);
+			expect(await scopePolicyIds('instance')).toEqual([instancePolicy.id]);
 		});
 
-		it('rejects a change that is not valid and stores nothing', async () => {
-			await service.updateSettings({ instanceMaxExecutions: 1000 }, ACTOR);
+		it('rejects a maximum that is not valid and stores nothing', async () => {
+			await service.updateInstanceLimits({ periodUnit: 'month', maxExecutions: 1000 }, ACTOR);
 
-			await expect(service.updateSettings({ instanceMaxExecutions: 0 }, ACTOR)).rejects.toThrow(
-				BadRequestError,
-			);
+			await expect(
+				service.updateInstanceLimits({ periodUnit: 'month', maxExecutions: 0 }, ACTOR),
+			).rejects.toThrow(BadRequestError);
 
-			expect((await service.getSettings()).instanceMaxExecutions).toBe(1000);
+			expect(await service.getInstanceLimits()).toEqual({
+				periodUnit: 'month',
+				maxExecutions: 1000,
+			});
 			expect(events).toHaveLength(1);
 			expect(await readAuditRows()).toHaveLength(1);
 		});
 
-		it('reads an old settings row, then writes and audits it without the removed field', async () => {
+		it('ignores the limit fields of the settings row, and a write leaves that row as it is', async () => {
 			const settingsRepository = Container.get(SettingsRepository);
-			await settingsRepository.upsertByKey(
-				'features.executionLimits',
-				JSON.stringify({
-					periodUnit: 'week',
-					instanceMaxExecutions: 100,
-					defaultProjectMaxExecutions: 50,
-				}),
-				false,
-				{},
-			);
+			const oldRow = JSON.stringify({ periodUnit: 'week', instanceMaxExecutions: 100 });
+			await settingsRepository.upsertByKey(SETTINGS_KEY, oldRow, false, {});
 
-			expect(await service.getSettings()).toEqual({
-				periodUnit: 'week',
-				instanceMaxExecutions: 100,
+			expect(await service.getInstanceLimits()).toEqual({
+				periodUnit: 'month',
+				maxExecutions: null,
 			});
 
-			await service.updateSettings({ instanceMaxExecutions: 200 }, ACTOR);
+			await service.updateInstanceLimits({ periodUnit: 'day', maxExecutions: 200 }, ACTOR);
 
-			const row = await settingsRepository.findByKey('features.executionLimits');
-			expect(JSON.parse(row!.value)).toEqual({ periodUnit: 'week', instanceMaxExecutions: 200 });
+			expect((await settingsRepository.findByKey(SETTINGS_KEY))?.value).toBe(oldRow);
+			const instance = { projectId: null, updatedBy: USER_ID };
 			expect(await readAuditRows()).toEqual([
-				expect.objectContaining({ field: 'instanceMaxExecutions' }),
+				{ ...instance, field: 'periodUnit', oldValue: 'month', newValue: 'day' },
+				{ ...instance, field: 'instanceMaxExecutions', oldValue: null, newValue: 200 },
 			]);
-			expect(events).toEqual([expect.objectContaining({ field: 'instanceMaxExecutions' })]);
 		});
 	});
 
@@ -180,14 +179,14 @@ describe('ExecutionLimitsService', () => {
 		it('returns the saved instance limit from memory after each write', async () => {
 			const project = await createTeamProject();
 
-			await service.updateSettings({ periodUnit: 'day', instanceMaxExecutions: 1000 }, ACTOR);
-			expect(service.getApplicableLimits(project.id)).toEqual({
+			await service.updateInstanceLimits({ periodUnit: 'day', maxExecutions: 1000 }, ACTOR);
+			expect(service.getApplicableLimits(project.id, 'team')).toEqual({
 				instance: { periodUnit: 'day', maxExecutions: 1000 },
 				project: null,
 			});
 
-			await service.updateSettings({ instanceMaxExecutions: null }, ACTOR);
-			expect(service.getApplicableLimits(project.id)?.instance).toBeNull();
+			await service.updateInstanceLimits({ periodUnit: 'month', maxExecutions: null }, ACTOR);
+			expect(service.getApplicableLimits(project.id, 'team')?.instance).toBeNull();
 		});
 
 		it('returns the limit of the policy of a project after a snapshot reload', async () => {
@@ -196,8 +195,8 @@ describe('ExecutionLimitsService', () => {
 
 			await reloadSnapshot();
 
-			expect(service.getApplicableLimits(limited.id)?.project?.maxExecutions).toBe(25);
-			expect(service.getApplicableLimits(free.id)?.project).toBeNull();
+			expect(service.getApplicableLimits(limited.id, 'team')?.project?.maxExecutions).toBe(25);
+			expect(service.getApplicableLimits(free.id, 'team')?.project).toBeNull();
 		});
 
 		it('applies the lowest policy of a project with two rows, and names that policy', async () => {
@@ -209,7 +208,7 @@ describe('ExecutionLimitsService', () => {
 
 			await reloadSnapshot();
 
-			expect(service.getApplicableLimits(project.id)?.project).toMatchObject({
+			expect(service.getApplicableLimits(project.id, 'team')?.project).toMatchObject({
 				maxExecutions: 20,
 				policy: { id: low, name: 'Low' },
 			});
@@ -219,19 +218,19 @@ describe('ExecutionLimitsService', () => {
 			const project = await createTeamProject();
 			await assignPolicyToProject(await insertPolicy({ maxExecutions: 500 }), project.id);
 
-			await service.updateSettings({ instanceMaxExecutions: 100 }, ACTOR);
+			await service.updateInstanceLimits({ periodUnit: 'month', maxExecutions: 100 }, ACTOR);
 
-			const limits = service.getApplicableLimits(project.id);
+			const limits = service.getApplicableLimits(project.id, 'team');
 			expect(limits?.instance?.maxExecutions).toBe(100);
 			expect(limits?.project?.maxExecutions).toBe(500);
 		});
 	});
 
 	describe('audit', () => {
-		it('records one row and emits one event for each setting that is set, changed or removed', async () => {
-			await service.updateSettings({ periodUnit: 'week', instanceMaxExecutions: 1000 }, ACTOR);
-			await service.updateSettings({ instanceMaxExecutions: 500 }, ACTOR);
-			await service.updateSettings({ instanceMaxExecutions: null }, ACTOR);
+		it('records one row and emits one event for each instance limit field that is set, changed or removed', async () => {
+			await service.updateInstanceLimits({ periodUnit: 'week', maxExecutions: 1000 }, ACTOR);
+			await service.updateInstanceLimits({ periodUnit: 'week', maxExecutions: 500 }, ACTOR);
+			await service.updateInstanceLimits({ periodUnit: 'week', maxExecutions: null }, ACTOR);
 
 			const instance = { projectId: null, updatedBy: USER_ID };
 			expect(events).toEqual([
@@ -249,11 +248,11 @@ describe('ExecutionLimitsService', () => {
 		});
 
 		it('records and emits nothing for a write that changes no value', async () => {
-			await service.updateSettings({ instanceMaxExecutions: 1000 }, ACTOR);
+			await service.updateInstanceLimits({ periodUnit: 'month', maxExecutions: 1000 }, ACTOR);
 			events.length = 0;
 			const rowsBefore = await readAuditRows();
 
-			await service.updateSettings({ instanceMaxExecutions: 1000 }, ACTOR);
+			await service.updateInstanceLimits({ periodUnit: 'month', maxExecutions: 1000 }, ACTOR);
 
 			expect(events).toEqual([]);
 			expect(await readAuditRows()).toEqual(rowsBefore);
@@ -264,11 +263,14 @@ describe('ExecutionLimitsService', () => {
 				new Error('The audit table is not available'),
 			);
 
-			await expect(service.updateSettings({ instanceMaxExecutions: 1000 }, ACTOR)).rejects.toThrow(
-				'The audit table is not available',
-			);
+			await expect(
+				service.updateInstanceLimits({ periodUnit: 'month', maxExecutions: 1000 }, ACTOR),
+			).rejects.toThrow('The audit table is not available');
 
-			expect((await service.getSettings()).instanceMaxExecutions).toBeNull();
+			expect(await service.getInstanceLimits()).toEqual({
+				periodUnit: 'month',
+				maxExecutions: null,
+			});
 			expect(events).toEqual([]);
 		});
 
@@ -300,8 +302,8 @@ describe('ExecutionLimitsService', () => {
 		});
 
 		it('adds the login of a service account to the event and the row', async () => {
-			await service.updateSettings(
-				{ instanceMaxExecutions: 1000 },
+			await service.updateInstanceLimits(
+				{ periodUnit: 'month', maxExecutions: 1000 },
 				{ ...ACTOR, loginId: 'login-1' },
 			);
 
@@ -382,7 +384,7 @@ describe('ExecutionLimitsService', () => {
 			);
 
 			it('stores a policy with its period and no maximum, also below an instance limit', async () => {
-				await service.updateSettings({ instanceMaxExecutions: 100 }, ACTOR);
+				await service.updateInstanceLimits({ periodUnit: 'month', maxExecutions: 100 }, ACTOR);
 
 				const policy = await policyService.createPolicy(
 					{ name: 'Unlimited', periodUnit: 'week', maxExecutions: null },
@@ -410,7 +412,7 @@ describe('ExecutionLimitsService', () => {
 			});
 
 			it('rejects a maximum above the instance limit and accepts one equal to it', async () => {
-				await service.updateSettings({ instanceMaxExecutions: 100 }, ACTOR);
+				await service.updateInstanceLimits({ periodUnit: 'month', maxExecutions: 100 }, ACTOR);
 
 				await expect(
 					policyService.createPolicy(
@@ -429,14 +431,14 @@ describe('ExecutionLimitsService', () => {
 			});
 
 			it('compares the maximum with the instance limit only when the period fits in it', async () => {
-				await service.updateSettings({ instanceMaxExecutions: 100 }, ACTOR);
+				await service.updateInstanceLimits({ periodUnit: 'month', maxExecutions: 100 }, ACTOR);
 				const create = async (name: string, periodUnit: 'day' | 'week') =>
 					await policyService.createPolicy({ name, periodUnit, maxExecutions: 101 }, ACTOR);
 
 				await expect(create('Daily', 'day')).rejects.toThrow(BadRequestError);
 				await expect(create('Weekly', 'week')).resolves.toMatchObject({ name: 'Weekly' });
 
-				await service.updateSettings({ periodUnit: 'day' }, ACTOR);
+				await service.updateInstanceLimits({ periodUnit: 'day', maxExecutions: 100 }, ACTOR);
 				await expect(
 					policyService.createPolicy(
 						{ name: 'Monthly', periodUnit: 'month', maxExecutions: 1000 },
@@ -456,8 +458,8 @@ describe('ExecutionLimitsService', () => {
 
 				await policyService.updatePolicy(policyId, { maxExecutions: 30 }, ACTOR);
 
-				expect(service.getApplicableLimits(first.id)?.project?.maxExecutions).toBe(30);
-				expect(service.getApplicableLimits(second.id)?.project?.maxExecutions).toBe(30);
+				expect(service.getApplicableLimits(first.id, 'team')?.project?.maxExecutions).toBe(30);
+				expect(service.getApplicableLimits(second.id, 'team')?.project?.maxExecutions).toBe(30);
 			});
 
 			it('renames a policy and keeps its maximum and its projects', async () => {
@@ -490,7 +492,7 @@ describe('ExecutionLimitsService', () => {
 
 			it('rejects a maximum above the instance limit and stores nothing', async () => {
 				const policyId = await insertPolicy({ maxExecutions: 10 });
-				await service.updateSettings({ instanceMaxExecutions: 100 }, ACTOR);
+				await service.updateInstanceLimits({ periodUnit: 'month', maxExecutions: 100 }, ACTOR);
 
 				await expect(
 					policyService.updatePolicy(policyId, { maxExecutions: 101 }, ACTOR),
@@ -501,7 +503,7 @@ describe('ExecutionLimitsService', () => {
 
 			it('rejects a period change that puts the maximum above the instance limit', async () => {
 				const policyId = await insertPolicy({ periodUnit: 'week', maxExecutions: 500 });
-				await service.updateSettings({ instanceMaxExecutions: 100 }, ACTOR);
+				await service.updateInstanceLimits({ periodUnit: 'month', maxExecutions: 100 }, ACTOR);
 
 				await expect(
 					policyService.updatePolicy(policyId, { periodUnit: 'day' }, ACTOR),
@@ -512,7 +514,7 @@ describe('ExecutionLimitsService', () => {
 
 			it('allows a rename when the maximum is already above a lowered instance limit', async () => {
 				const policyId = await insertPolicy({ name: 'Old', maxExecutions: 500 });
-				await service.updateSettings({ instanceMaxExecutions: 100 }, ACTOR);
+				await service.updateInstanceLimits({ periodUnit: 'month', maxExecutions: 100 }, ACTOR);
 
 				await expect(
 					policyService.updatePolicy(policyId, { name: 'New' }, ACTOR),
@@ -641,7 +643,7 @@ describe('ExecutionLimitsService', () => {
 
 			it('rejects a copy above a lowered instance limit', async () => {
 				const source = await insertPolicy({ maxExecutions: 500 });
-				await service.updateSettings({ instanceMaxExecutions: 100 }, ACTOR);
+				await service.updateInstanceLimits({ periodUnit: 'month', maxExecutions: 100 }, ACTOR);
 
 				await expect(policyService.duplicatePolicy(source, 'Copy', ACTOR)).rejects.toThrow(
 					BadRequestError,
@@ -670,7 +672,7 @@ describe('ExecutionLimitsService', () => {
 
 				expect(await policyRows()).toHaveLength(1);
 				expect(await assignments().findAllAssignments({})).toHaveLength(1);
-				expect(service.getApplicableLimits(project.id)?.project).not.toBeNull();
+				expect(service.getApplicableLimits(project.id, 'team')?.project).not.toBeNull();
 			});
 
 			it('rejects a policy that the new-projects scope uses', async () => {
@@ -680,6 +682,15 @@ describe('ExecutionLimitsService', () => {
 				await expect(policyService.deletePolicy(policyId, ACTOR)).rejects.toThrow(ConflictError);
 
 				expect(await scopePolicyIds('newProjects')).toEqual([policyId]);
+			});
+
+			it('rejects a policy that the personal-projects scope uses', async () => {
+				const policyId = await insertPolicy({ name: 'Personal cap', maxExecutions: 10 });
+				await assignPolicyToScope(policyId, 'personalProjects');
+
+				await expect(policyService.deletePolicy(policyId, ACTOR)).rejects.toThrow(ConflictError);
+
+				expect(await scopePolicyIds('personalProjects')).toEqual([policyId]);
 			});
 
 			it('rejects a policy that does not exist', async () => {
@@ -727,8 +738,8 @@ describe('ExecutionLimitsService', () => {
 
 			expect(await policyIdsOf(first.id)).toEqual([policyId]);
 			expect(await policyIdsOf(second.id)).toEqual([policyId]);
-			expect(service.getApplicableLimits(first.id)?.project?.maxExecutions).toBe(15);
-			expect(service.getApplicableLimits(second.id)?.project?.maxExecutions).toBe(15);
+			expect(service.getApplicableLimits(first.id, 'team')?.project?.maxExecutions).toBe(15);
+			expect(service.getApplicableLimits(second.id, 'team')?.project?.maxExecutions).toBe(15);
 		});
 
 		it('replaces both policies of a project that has two', async () => {
@@ -845,11 +856,11 @@ describe('ExecutionLimitsService', () => {
 
 			const announce = await deleteProjectLimits(project.id);
 			await Container.get(ProjectRepository).delete({ id: project.id });
-			expect(service.getApplicableLimits(project.id)?.project?.maxExecutions).toBe(10);
+			expect(service.getApplicableLimits(project.id, 'team')?.project?.maxExecutions).toBe(10);
 			await announce();
 
 			expect(await policyIdsOf(project.id)).toEqual([]);
-			expect(service.getApplicableLimits(project.id)?.project).toBeNull();
+			expect(service.getApplicableLimits(project.id, 'team')?.project).toBeNull();
 			expect(events).toEqual([]);
 			expect(await readAuditRows()).toEqual([]);
 		});
@@ -961,7 +972,7 @@ describe('ExecutionLimitsService', () => {
 		});
 
 		it('rejects limits above the instance limit, for a personal project and for an unknown project', async () => {
-			await service.updateSettings({ instanceMaxExecutions: 10 }, ACTOR);
+			await service.updateInstanceLimits({ periodUnit: 'month', maxExecutions: 10 }, ACTOR);
 			const team = await createTeamProject();
 			const projects = Container.get(ProjectRepository);
 			const personal = await projects.save(projects.create({ name: 'Personal', type: 'personal' }));
@@ -995,7 +1006,7 @@ describe('ExecutionLimitsService', () => {
 			const project = await createTeamProject();
 			const monthly = { periodUnit: 'month' as const, maxExecutions: 20 };
 			await assignmentService.setProjectSpecificLimits(project.id, monthly, ACTOR);
-			await service.updateSettings({ instanceMaxExecutions: 10 }, ACTOR);
+			await service.updateInstanceLimits({ periodUnit: 'month', maxExecutions: 10 }, ACTOR);
 
 			await expect(
 				assignmentService.setProjectSpecificLimits(project.id, monthly, ACTOR),
@@ -1291,7 +1302,7 @@ describe('ExecutionLimitsService', () => {
 		});
 
 		it('setProjectLimit with source project rejects a maximum above the instance limit', async () => {
-			await service.updateSettings({ instanceMaxExecutions: 10 }, ACTOR);
+			await service.updateInstanceLimits({ periodUnit: 'month', maxExecutions: 10 }, ACTOR);
 			const project = await createTeamProject();
 
 			await expect(
@@ -1310,12 +1321,43 @@ describe('ExecutionLimitsService', () => {
 			);
 		});
 
-		it('getProjectLimits throws BadRequestError for a personal project', async () => {
+		it('getProjectLimits reads null for a personal project when the personalProjects scope has no policy', async () => {
 			const personal = await createPersonalProject();
 
-			await expect(assignmentService.getProjectLimits(personal.id)).rejects.toThrow(
-				BadRequestError,
-			);
+			await expect(assignmentService.getProjectLimits(personal.id)).resolves.toBeNull();
+		});
+
+		it('getProjectLimits reads the personalProjects policy for a personal project', async () => {
+			const personal = await createPersonalProject();
+			const policyId = await insertPolicy({
+				name: 'Personal cap',
+				periodUnit: 'week',
+				maxExecutions: 9,
+			});
+			await assignPolicyToScope(policyId, 'personalProjects');
+
+			await expect(assignmentService.getProjectLimits(personal.id)).resolves.toEqual({
+				periodUnit: 'week',
+				maxExecutions: 9,
+				policy: { id: policyId, name: 'Personal cap' },
+			});
+		});
+
+		it('getProjectLimits ignores a direct assignment of a personal project', async () => {
+			const personal = await createPersonalProject();
+			const direct = await insertPolicy({ name: 'Direct', maxExecutions: 3 });
+			await assignPolicyToProject(direct, personal.id);
+
+			await expect(assignmentService.getProjectLimits(personal.id)).resolves.toBeNull();
+
+			const scoped = await insertPolicy({ name: 'Scoped', maxExecutions: 40 });
+			await assignPolicyToScope(scoped, 'personalProjects');
+
+			await expect(assignmentService.getProjectLimits(personal.id)).resolves.toEqual({
+				periodUnit: 'month',
+				maxExecutions: 40,
+				policy: { id: scoped, name: 'Scoped' },
+			});
 		});
 
 		it('removeProjectLimits throws NotFoundError for an unknown project', async () => {
@@ -1512,6 +1554,59 @@ describe('ExecutionLimitsService', () => {
 		});
 	});
 
+	describe('personal projects policy', () => {
+		it('assigns a policy, replaces it with another and removes it', async () => {
+			const [first, second] = [await insertPolicy(), await insertPolicy()];
+
+			await assignmentService.assignPolicyToScope(first, 'personalProjects', ACTOR);
+			expect(await scopePolicyIds('personalProjects')).toEqual([first]);
+			await assignmentService.assignPolicyToScope(second, 'personalProjects', ACTOR);
+			expect(await scopePolicyIds('personalProjects')).toEqual([second]);
+			await assignmentService.unassignPolicyFromScope('personalProjects', ACTOR);
+			expect(await scopePolicyIds('personalProjects')).toEqual([]);
+		});
+
+		it('rejects a policy that does not exist', async () => {
+			await expect(
+				assignmentService.assignPolicyToScope(UNKNOWN_POLICY_ID, 'personalProjects', ACTOR),
+			).rejects.toThrow(NotFoundError);
+		});
+
+		it('gives personal projects the limit and leaves a team project without one', async () => {
+			const [personal, team] = [await createPersonalProject(), await createTeamProject()];
+			const policyId = await insertPolicy({ name: 'Personal cap', maxExecutions: 5 });
+
+			await assignmentService.assignPolicyToScope(policyId, 'personalProjects', ACTOR);
+
+			expect(service.getApplicableLimits(personal.id, 'personal')?.project).toMatchObject({
+				maxExecutions: 5,
+				policy: { id: policyId, name: 'Personal cap' },
+			});
+			expect(service.getApplicableLimits(team.id, 'team')?.project).toBeNull();
+
+			await assignmentService.unassignPolicyFromScope('personalProjects', ACTOR);
+
+			expect(service.getApplicableLimits(personal.id, 'personal')?.project).toBeNull();
+		});
+
+		it('updates the limit of personal projects when the assigned policy is updated', async () => {
+			const personal = await createPersonalProject();
+			const policyId = await insertPolicy({ name: 'Personal cap', maxExecutions: 5 });
+			await assignmentService.assignPolicyToScope(policyId, 'personalProjects', ACTOR);
+
+			await policyService.updatePolicy(
+				policyId,
+				{ name: 'Personal cap', periodUnit: 'month', maxExecutions: 12 },
+				ACTOR,
+			);
+
+			expect(service.getApplicableLimits(personal.id, 'personal')?.project).toMatchObject({
+				maxExecutions: 12,
+				policy: { id: policyId, name: 'Personal cap' },
+			});
+		});
+	});
+
 	describe('new project policy', () => {
 		const settingsRow = async () =>
 			await Container.get(SettingsRepository).findByKey('features.executionLimits');
@@ -1524,7 +1619,7 @@ describe('ExecutionLimitsService', () => {
 			await assignmentService.assignPolicyToNewProject(project.id);
 
 			expect(await policyIdsOf(project.id)).toEqual([policyId]);
-			expect(service.getApplicableLimits(project.id)?.project?.maxExecutions).toBe(10);
+			expect(service.getApplicableLimits(project.id, 'team')?.project?.maxExecutions).toBe(10);
 			expect(events).toEqual([]);
 			expect(await readAuditRows()).toEqual([]);
 		});
@@ -1637,7 +1732,7 @@ describe('ExecutionLimitsService', () => {
 		});
 
 		it('reads the usage with the instance limit', async () => {
-			await service.updateSettings({ instanceMaxExecutions: 100 }, ACTOR);
+			await service.updateInstanceLimits({ periodUnit: 'month', maxExecutions: 100 }, ACTOR);
 			await countToday(45, 5);
 
 			expect(await service.getInstanceUsage()).toMatchObject({
@@ -1646,8 +1741,8 @@ describe('ExecutionLimitsService', () => {
 			});
 		});
 
-		it('uses the period unit of the settings', async () => {
-			await service.updateSettings({ periodUnit: 'day' }, ACTOR);
+		it('uses the period of the instance policy', async () => {
+			await service.updateInstanceLimits({ periodUnit: 'day', maxExecutions: null }, ACTOR);
 
 			expect((await service.getInstanceUsage()).usage.period).toEqual(periodRange('day', NOW));
 		});
@@ -2015,7 +2110,7 @@ describe('ExecutionLimitsService', () => {
 		});
 
 		it('reports an update of the instance limit with the instance values', async () => {
-			await service.updateSettings({ periodUnit: 'week', instanceMaxExecutions: 1000 }, ACTOR);
+			await service.updateInstanceLimits({ periodUnit: 'week', maxExecutions: 1000 }, ACTOR);
 
 			expect(saved).toEqual([
 				{
@@ -2145,7 +2240,7 @@ describe('ExecutionLimitsService', () => {
 			});
 
 			it('returns null usage and null limits for a project with no policy, even when it has executions and the instance has a period', async () => {
-				await service.updateSettings({ periodUnit: 'day', instanceMaxExecutions: 100 }, ACTOR);
+				await service.updateInstanceLimits({ periodUnit: 'day', maxExecutions: 100 }, ACTOR);
 				const project = await createTeamProject();
 				await countToday(project.id, 4);
 
@@ -2172,18 +2267,61 @@ describe('ExecutionLimitsService', () => {
 
 				const { limits } = await service.getProjectUsage(projectId);
 
-				expect(limits).toEqual(service.getApplicableLimits(projectId)?.project);
+				expect(limits).toEqual(service.getApplicableLimits(projectId, 'team')?.project);
 				expect(limits).toMatchObject({ periodUnit: 'day', maxExecutions: 5 });
 			});
 
-			it('rejects an unknown project with NotFoundError and a personal project with BadRequestError', async () => {
-				const projects = Container.get(ProjectRepository);
-				const personal = await projects.save(
-					projects.create({ name: 'Personal', type: 'personal' }),
-				);
+			it('returns null usage and null limits for a personal project when the personalProjects scope has no policy', async () => {
+				const personal = await createPersonalProject();
+				await countToday(personal.id, 4);
 
+				expect(await service.getProjectUsage(personal.id)).toEqual({
+					projectId: personal.id,
+					usage: null,
+					limits: null,
+				});
+			});
+
+			it('returns the usage of a personal project against the personalProjects policy', async () => {
+				const personal = await createPersonalProject();
+				const policyId = await insertPolicy({
+					name: 'Personal cap',
+					periodUnit: 'week',
+					maxExecutions: 50,
+				});
+				await assignPolicyToScope(policyId, 'personalProjects');
+				await countToday(personal.id, 12, 2);
+
+				expect(await service.getProjectUsage(personal.id)).toEqual({
+					projectId: personal.id,
+					usage: {
+						scope: { type: 'project', projectId: personal.id },
+						period: periodRange('week', NOW),
+						executions: 10,
+						lastCountedAt: expect.any(Date),
+					},
+					limits: {
+						periodUnit: 'week',
+						maxExecutions: 50,
+						policy: { id: policyId, name: 'Personal cap' },
+					},
+				});
+			});
+
+			it('returns the usage of a personal project when the personalProjects policy has no maximum', async () => {
+				const personal = await createPersonalProject();
+				const policyId = await insertPolicy({ name: 'Personal', maxExecutions: null });
+				await assignPolicyToScope(policyId, 'personalProjects');
+				await countToday(personal.id, 7);
+
+				expect(await service.getProjectUsage(personal.id)).toMatchObject({
+					usage: { executions: 7 },
+					limits: { maxExecutions: null, policy: { id: policyId, name: 'Personal' } },
+				});
+			});
+
+			it('rejects an unknown project with NotFoundError', async () => {
 				await expect(service.getProjectUsage('unknown-project')).rejects.toThrow(NotFoundError);
-				await expect(service.getProjectUsage(personal.id)).rejects.toThrow(BadRequestError);
 			});
 		});
 
@@ -2248,6 +2386,19 @@ describe('ExecutionLimitsService', () => {
 				expect(await service.listProjectUsage({ offset: 0, limit: 10 })).toEqual({
 					items: [],
 					count: 0,
+				});
+			});
+
+			it('leaves out personal projects, even when the personalProjects scope has a policy', async () => {
+				const personal = await createPersonalProject();
+				await assignPolicyToScope(await insertPolicy(), 'personalProjects');
+
+				expect(await service.listProjectUsage({ offset: 0, limit: 10 })).toEqual({
+					items: [],
+					count: 0,
+				});
+				expect(await service.getProjectUsage(personal.id)).toMatchObject({
+					limits: { policy: { name: expect.any(String) } },
 				});
 			});
 		});

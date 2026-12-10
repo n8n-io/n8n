@@ -10,6 +10,7 @@ const createCollection = vi.fn();
 const getCollection = vi.fn();
 const listCollectionFiles = vi.fn();
 const uploadCollectionFiles = vi.fn();
+const getCollectionFileContent = vi.fn();
 const deleteCollectionFile = vi.fn();
 const listCollectionAgents = vi.fn();
 const fetchCollections = vi.fn();
@@ -21,6 +22,7 @@ vi.mock('./collections.api', () => ({
 	getCollection: async (...args: unknown[]) => await getCollection(...args),
 	listCollectionFiles: async (...args: unknown[]) => await listCollectionFiles(...args),
 	uploadCollectionFiles: async (...args: unknown[]) => await uploadCollectionFiles(...args),
+	getCollectionFileContent: async (...args: unknown[]) => await getCollectionFileContent(...args),
 	deleteCollectionFile: async (...args: unknown[]) => await deleteCollectionFile(...args),
 	listCollectionAgents: async (...args: unknown[]) => await listCollectionAgents(...args),
 	fetchCollections: async (...args: unknown[]) => await fetchCollections(...args),
@@ -161,12 +163,14 @@ describe('useCollectionsStore', () => {
 		await store.getCollection('proj-1', 'c1');
 		await store.listCollectionFiles('proj-1', 'c1');
 		await store.uploadCollectionFiles('proj-1', 'c1', files);
+		await store.getCollectionFileContent('proj-1', 'c1', 'f1');
 		await store.deleteCollectionFile('proj-1', 'c1', 'f1');
 		await store.listCollectionAgents('proj-1', 'c1');
 
 		expect(getCollection).toHaveBeenCalledWith(context, 'proj-1', 'c1');
 		expect(listCollectionFiles).toHaveBeenCalledWith(context, 'proj-1', 'c1');
 		expect(uploadCollectionFiles).toHaveBeenCalledWith(context, 'proj-1', 'c1', files);
+		expect(getCollectionFileContent).toHaveBeenCalledWith(context, 'proj-1', 'c1', 'f1');
 		expect(deleteCollectionFile).toHaveBeenCalledWith(context, 'proj-1', 'c1', 'f1');
 		expect(listCollectionAgents).toHaveBeenCalledWith(context, 'proj-1', 'c1');
 	});

@@ -109,12 +109,16 @@ export function applyAgentThinking(
 		return;
 	}
 
+	// The capability check above lets only Claude through on Bedrock.
 	if (
 		provider === 'anthropic' ||
+		provider === 'aws-bedrock' ||
 		provider === 'google-vertex-anthropic' ||
 		isGoogleVertexAnthropicModel(resolvedModelId)
 	) {
-		agent.thinking(provider === 'anthropic' ? 'anthropic' : 'google-vertex-anthropic', {
+		const claudeProvider =
+			provider === 'anthropic' || provider === 'aws-bedrock' ? provider : 'google-vertex-anthropic';
+		agent.thinking(claudeProvider, {
 			mode: 'adaptive',
 			effort: effort ?? getConfiguredEffort() ?? 'medium',
 		});
