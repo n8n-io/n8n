@@ -585,16 +585,14 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: Unlink a project from a promotion environment')
 	@ApiDescription(
 		BETA_NOTE +
-			'Unlinks a team project from a project-scoped environment. The project then uses the instance environment of that direction. An unlink from a Promote environment first removes the project from the repository of that environment, when its base branch holds the project. n8n commits the removal to the base branch and pushes it. This commit does not use a promotion branch (`createBranchOnPromotion`) and does not wait for an approval. An unlink from an Apply environment changes nothing in Git. A project that is not linked returns 204. While project environments are off, the request returns 403. Open promotion reviews of a Promote environment that hold the project return 409. Close them first. For a Promote unlink, another operation on the project environment returns 423. When the Git host rejects the push, for example on a protected branch, the unlink fails with 400 and the link stays. Other Git errors are those of a Promote (400 or 503). When n8n pushed the commit but did not delete the link, the request returns 503 or 500 and the message says so. Send the request again.',
+			'Unlinks a team project from a project-scoped environment. The project then uses the instance environment of that direction. The unlink changes nothing in Git, and the repository of the project environment keeps its last content. A project that is not linked returns 204. While project environments are off, the request returns 403. Without `project:update` on the project, the request returns 403. When the project is linked to another environment of that direction, the request returns 409. Open promotion reviews of a Promote environment that hold the project return 409. Close them first. For a Promote unlink, another operation on the project environment returns 423.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(204)
-	@ApiErrorResponse(400)
 	@ApiErrorResponse(403)
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(409)
 	@ApiErrorResponse(423)
-	@ApiErrorResponse(500)
 	@ApiErrorResponse(503)
 	async removeProjectFromPromotionEnvironment(
 		req: AuthenticatedRequest,

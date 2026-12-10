@@ -1242,15 +1242,13 @@ branch, the link fails and nothing is saved. Other Git errors are those of a
 reviews of the instance Promote environment that hold the project stop the
 link. Another operation on the project environment also stops it.
 
-`remove-project` with a Promote environment first removes the project from the
-repository of that environment, when its base branch holds the project. n8n
-commits the removal to the base branch and pushes it, without a promotion
-branch or an approval. When the Git host rejects the push, the unlink fails and
-the link stays. Open promotion reviews of a Promote environment that hold the
-project stop the unlink. An Apply unlink changes nothing in Git. n8n refuses the
-unlink while project environments are off. Another operation on a
-Promote environment also stops its unlink: try again when it finishes. When n8n pushed
-the commit but did not delete the link, run the command again.
+`remove-project` changes nothing in Git. The repository of the project
+environment keeps its last content. n8n refuses the unlink while project
+environments are off, and when you cannot update the project. A project that is
+linked to another environment of that direction stops the unlink. Open
+promotion reviews of a Promote environment that hold the project stop the
+unlink. Close them first. Another operation on a Promote environment also stops
+its unlink: try again when it finishes.
 
 ## `promotion-review list` / `get`
 
