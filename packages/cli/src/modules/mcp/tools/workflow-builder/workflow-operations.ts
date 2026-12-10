@@ -7,6 +7,7 @@ import type {
 	INode,
 	INodeExecutionData,
 	INodeParameters,
+	INodeTypes,
 	IPinData,
 	IWorkflowBase,
 	IWorkflowGroup,
@@ -21,8 +22,6 @@ import {
 } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
 import { z } from 'zod';
-
-import type { NodeTypes } from '@/node-types';
 
 const positionSchema = () =>
 	z
@@ -572,7 +571,7 @@ const parseJsonPointer = (path: string): string[] | 'malformed' | 'unsafe' => {
  */
 export const nodeOwnsParametersKey = (
 	node: { type: string; typeVersion: number; parameters?: Record<string, unknown> },
-	nodeTypes?: NodeTypes,
+	nodeTypes?: INodeTypes,
 ): boolean => {
 	if (nodeTypes) {
 		try {
@@ -841,7 +840,7 @@ interface ApplyContext {
 	 */
 	groupOperations: Map<string, GroupOperationRef>;
 	/** Resolves the `parameters` path prefix of setNodeParameter (see `nodeOwnsParametersKey`). */
-	nodeTypes?: NodeTypes;
+	nodeTypes?: INodeTypes;
 }
 
 /**
@@ -1474,7 +1473,7 @@ const OPERATION_HANDLERS: { [K in PartialUpdateOperation['type']]: OpHandler<K> 
 export function applyOperations(
 	input: WorkflowSlice,
 	operations: PartialUpdateOperation[],
-	nodeTypes?: NodeTypes,
+	nodeTypes?: INodeTypes,
 ): ApplyOperationsResult {
 	const skippedOperations: SkippedOperation[] = [];
 

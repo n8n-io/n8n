@@ -1,6 +1,4 @@
-import type { IConnections, INode } from 'n8n-workflow';
-
-import type { NodeTypes } from '@/node-types';
+import type { IConnections, INode, INodeTypes } from 'n8n-workflow';
 
 import {
 	applyOperations,
@@ -295,7 +293,7 @@ describe('applyOperations', () => {
 								: [{ name: 'jsCode' }],
 					},
 				}),
-			} as unknown as NodeTypes;
+			} as unknown as INodeTypes;
 
 			test('keeps the leading parameters segment when the node type declares it', () => {
 				const wf = baseWorkflow();
