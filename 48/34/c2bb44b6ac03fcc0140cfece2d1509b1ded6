@@ -1,0 +1,40 @@
+.agents/skills/ui-review/references/components.md
+  h_f8b427917eda26 24
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenu.stories.ts
+  h_f8b427917eda26 711-763
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenu.test.ts
+  h_f8b427917eda26 833,901-934
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenu.types.ts
+  h_f8b427917eda26 229-232
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/component-dropdown-menu.md
+  h_f8b427917eda26 62,340-383
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderHeader.test.ts
+  h_f8b427917eda26 370,384,390,394-398,407,452,455-456
+packages/frontend/editor-ui/src/features/agents/components/AgentBuilderHeader.vue
+  h_f8b427917eda26 127-139,142-145,206
+packages/frontend/editor-ui/src/features/agents/n8nChatPage/components/N8nChatThreadHistory.vue
+  h_f8b427917eda26 9,32-33,87-90,141-166,174,195-199
+packages/frontend/editor-ui/src/features/ai/assistant-at-mentions/AssistantAtMentionPicker.test.ts
+  h_f8b427917eda26 244,257,268
+packages/frontend/editor-ui/src/features/ai/assistant-at-mentions/AssistantAtMentionPicker.vue
+  h_f8b427917eda26 214-229,232-236,255
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiThreadList.vue
+  h_f8b427917eda26 156-157,251-274,436-443,496,583-585,590
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/__tests__/InstanceAiThreadList.test.ts
+  h_f8b427917eda26 15-19,293-327
+packages/frontend/editor-ui/src/features/ai/shared/components/ChatHistoryDropdown.test.ts
+  h_f8b427917eda26 173-208
+packages/frontend/editor-ui/src/features/ai/shared/components/ChatHistoryDropdown.vue
+  h_f8b427917eda26 35,48,132,142,151,165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4834c2bb44b6ac03fcc0140cfece2d1509b1ded6",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
