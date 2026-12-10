@@ -20,11 +20,14 @@ const serializedCredentialDataValueSchema: z.ZodType<SerializedCredentialDataVal
 		z.number().finite(),
 		z.boolean(),
 		z.array(serializedCredentialDataValueSchema),
-		z.record(serializedCredentialDataValueSchema),
+		z.record(z.string(), serializedCredentialDataValueSchema),
 	]),
 );
 
-export const serializedCredentialDataSchema = z.record(serializedCredentialDataValueSchema);
+export const serializedCredentialDataSchema = z.record(
+	z.string(),
+	serializedCredentialDataValueSchema,
+);
 
 export type SerializedCredentialData = z.infer<typeof serializedCredentialDataSchema>;
 

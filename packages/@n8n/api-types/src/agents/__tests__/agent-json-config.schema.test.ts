@@ -200,7 +200,7 @@ describe('AgentJsonConfigSchema — tools', () => {
 			});
 			expect(result.success).toBe(false);
 			if (!result.success) {
-				expect(result.error.errors[0].message).toBe('Duplicate custom tool id: "duplicate"');
+				expect(result.error.issues[0].message).toBe('Duplicate custom tool id: "duplicate"');
 			}
 		});
 
@@ -522,7 +522,7 @@ describe('AgentJsonConfigSchema — vectorStores', () => {
 		});
 		expect(result.success).toBe(false);
 		if (!result.success) {
-			expect(result.error.errors[0].message).toBe(
+			expect(result.error.issues[0].message).toBe(
 				'Vector store names must be unique within an agent',
 			);
 		}
@@ -552,7 +552,7 @@ describe('AgentJsonConfigSchema — vectorStores', () => {
 		});
 		expect(result.success).toBe(false);
 		if (!result.success) {
-			expect(result.error.errors[0].message).toBe(
+			expect(result.error.issues[0].message).toBe(
 				'Vector store names must be unique within an agent',
 			);
 		}
@@ -696,7 +696,7 @@ describe('AgentJsonConfigSchema — skills', () => {
 
 		expect(result.success).toBe(false);
 		if (!result.success) {
-			expect(result.error.errors[0].message).toBe('Duplicate skill id: "summarize_notes"');
+			expect(result.error.issues[0].message).toBe('Duplicate skill id: "summarize_notes"');
 		}
 	});
 });
@@ -711,7 +711,7 @@ describe('AgentJsonConfigSchema — model/credential coupling', () => {
 
 		expect(result.success).toBe(false);
 		if (!result.success) {
-			expect(result.error.errors[0].path).toEqual(['credential']);
+			expect(result.error.issues[0].path).toEqual(['credential']);
 		}
 	});
 
@@ -1043,7 +1043,7 @@ describe('AgentJsonConfigSchema — config.guardrails.tools', () => {
 
 		expect(result.success).toBe(false);
 		if (!result.success) {
-			expect(result.error.errors[0].message).toBe('Duplicate tool guardrail id: "guardrail_1"');
+			expect(result.error.issues[0].message).toBe('Duplicate tool guardrail id: "guardrail_1"');
 		}
 	});
 
@@ -1085,7 +1085,7 @@ describe('AgentJsonConfigSchema — config.guardrails.tools', () => {
 		]);
 		expect(result.success).toBe(false);
 		if (!result.success) {
-			expect(result.error.errors[0].message).toBe(
+			expect(result.error.issues[0].message).toBe(
 				'A workflow guardrail cannot run after a tool call',
 			);
 		}
@@ -1131,7 +1131,7 @@ describe('AgentJsonConfigSchema — config.guardrails.tools', () => {
 		]);
 		expect(reviewless.success).toBe(false);
 		if (!reviewless.success) {
-			expect(reviewless.error.errors[0].message).toBe(
+			expect(reviewless.error.issues[0].message).toBe(
 				'Send to review requires a human-review configuration',
 			);
 		}
@@ -1147,7 +1147,7 @@ describe('AgentJsonConfigSchema — config.guardrails.tools', () => {
 		]);
 		expect(misconfigured.success).toBe(false);
 		if (!misconfigured.success) {
-			expect(misconfigured.error.errors[0].message).toBe(
+			expect(misconfigured.error.issues[0].message).toBe(
 				'A human-review configuration only applies to send to review',
 			);
 		}
@@ -1175,7 +1175,7 @@ describe('AgentJsonConfigSchema — config.guardrails.tools', () => {
 		});
 		expect(result.success).toBe(false);
 		if (!result.success) {
-			expect(result.error.errors[0].message).toBe(
+			expect(result.error.issues[0].message).toBe(
 				'Select a human-review configuration of this agent',
 			);
 		}
@@ -1233,7 +1233,7 @@ describe('AgentJsonConfigSchema — config.guardrails.tools', () => {
 		});
 		expect(result.success).toBe(false);
 		if (!result.success) {
-			expect(result.error.errors[0].message).toBe(
+			expect(result.error.issues[0].message).toBe(
 				'Send to review requires a workflow review; a channel review cannot receive guardrail flags',
 			);
 		}
