@@ -1,0 +1,326 @@
+import type { INodeCredentials } from 'n8n-workflow';
+
+import {
+	createModelUsageRecord,
+	credentialFromNode,
+	enrichModelCallContext,
+	getModelCallContext,
+	isModelUsageCredential,
+	normalizeProvider,
+	providerFromCredential,
+	reportModelUsage,
+	runWithModelCallContext,
+	setModelUsageSink,
+	type ModelCallContext,
+	type ModelUsage,
+	type ModelUsageRecord,
+} from '..';
+
+const FINISHED_AT = new Date('2026-12-10T10:00:00.000Z');
+const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+const usage = (overrides: Partial<ModelUsage> = {}): ModelUsage => ({
+	provider: 'openai',
+	model: 'gpt-x',
+	inputTokens: 10,
+	outputTokens: 5,
+	finishedAt: FINISHED_AT,
+	...overrides,
+});
+
+const nodeContext: ModelCallContext = { callerType: 'node', workflowId: 'wf-1', nodeName: 'Agent' };
+
+describe('model-usage', () => {
+	let records: ModelUsageRecord[];
+
+	const useCollectingSink = () => setModelUsageSink({ write: (record) => records.push(record) });
+
+	beforeEach(() => {
+		records = [];
+	});
+
+	afterEach(() => {
+		setModelUsageSink(undefined);
+	});
+
+	describe('reportModelUsage', () => {
+		it('reports nothing and opens no scope without a sink', async () => {
+			const scopeSeen = await runWithModelCallContext(nodeContext, async () => {
+				reportModelUsage(usage());
+				return getModelCallContext();
+			});
+
+			expect(scopeSeen).toBeUndefined();
+			expect(records).toEqual([]);
+		});
+
+		it('gives the same provider call the same ID, and a call with other tokens another one', async () => {
+			useCollectingSink();
+
+			await runWithModelCallContext(nodeContext, async () => {
+				reportModelUsage(usage({ providerResponseId: 'chatcmpl-1' }));
+				reportModelUsage(usage({ providerResponseId: 'chatcmpl-1' }));
+				// Local servers such as Ollama reuse response IDs across calls.
+				reportModelUsage(usage({ providerResponseId: 'chatcmpl-1', outputTokens: 6 }));
+			});
+
+			expect(records.map((record) => record.id)).toEqual([
+				'dfae3d00a0cb26b3291856be4e224ce5686a105008531b3ea2f62c58c199babb',
+				'dfae3d00a0cb26b3291856be4e224ce5686a105008531b3ea2f62c58c199babb',
+				'ce9fe1da6fd28c54435f5837773cc5d8c04ed2313f29e8277a36c1d1a98830fa',
+			]);
+			expect(records[0].context).toEqual(nodeContext);
+		});
+
+		it('drops IDs that client libraries make up and gives each such call its own ID', () => {
+			useCollectingSink();
+
+			reportModelUsage(usage({ providerResponseId: 'run-abc' }));
+			reportModelUsage(usage({ providerResponseId: 'aitxt-abc' }));
+			reportModelUsage(usage({ providerResponseId: 'aitxt-abc' }));
+
+			expect(records.map((record) => record.providerResponseId)).toEqual([
+				undefined,
+				undefined,
+				undefined,
+			]);
+			for (const record of records) expect(record.id).toMatch(UUID_V7);
+			expect(new Set(records.map((record) => record.id)).size).toBe(3);
+			expect(records[0].context).toEqual({ callerType: 'unknown' });
+		});
+
+		it('counts malformed token counts as 0 and rounds fractions', () => {
+			useCollectingSink();
+
+			reportModelUsage(
+				usage({
+					inputTokens: Number.NaN,
+					outputTokens: 2.6,
+					cacheReadTokens: -1,
+					cacheWriteTokens: Number.POSITIVE_INFINITY,
+				}),
+			);
+
+			expect(records[0]).toMatchObject({
+				inputTokens: 0,
+				outputTokens: 3,
+				cacheReadTokens: 0,
+				cacheWriteTokens: 0,
+			});
+		});
+
+		it('keeps known units, counts malformed quantities as 0 and does not round them', () => {
+			useCollectingSink();
+
+			reportModelUsage(
+				usage({
+					units: {
+						webSearchCall: 2,
+						fileSearchCall: Number.NaN,
+						codeExecutionCall: 1.5,
+						// @ts-expect-error A unit name that the storage does not know.
+						unknownUnit: 4,
+					},
+				}),
+			);
+			reportModelUsage(usage());
+
+			expect(records[0].units).toEqual({
+				webSearchCall: 2,
+				fileSearchCall: 0,
+				codeExecutionCall: 1.5,
+			});
+			expect(records[1]).not.toHaveProperty('units');
+		});
+
+		it('records the credential of the call, else the credential of the scope', async () => {
+			useCollectingSink();
+
+			await runWithModelCallContext(
+				{ callerType: 'instance-ai', credential: { managedBy: 'assistant' } },
+				async () => {
+					reportModelUsage(usage());
+					reportModelUsage(usage({ credential: { id: 'cred-1' } }));
+				},
+			);
+			reportModelUsage(usage());
+
+			expect(records.map((record) => record.credential)).toEqual([
+				{ managedBy: 'assistant' },
+				{ id: 'cred-1' },
+				undefined,
+			]);
+		});
+
+		it('does not throw when the sink throws', () => {
+			setModelUsageSink({
+				write: () => {
+					throw new Error('sink failed');
+				},
+			});
+
+			expect(() => reportModelUsage(usage())).not.toThrow();
+		});
+
+		it('takes an explicit context over the scope context', async () => {
+			useCollectingSink();
+
+			await runWithModelCallContext(nodeContext, async () => {
+				reportModelUsage(usage(), { callerType: 'agent', agentId: 'agent-1' });
+			});
+
+			expect(records[0].context).toEqual({ callerType: 'agent', agentId: 'agent-1' });
+		});
+	});
+
+	describe('createModelUsageRecord', () => {
+		it('builds the record that reportModelUsage sends', () => {
+			useCollectingSink();
+			const input = usage({ provider: 'vertexai', providerResponseId: 'resp-1' });
+
+			reportModelUsage(input, nodeContext);
+
+			expect(createModelUsageRecord(input, nodeContext)).toEqual(records[0]);
+			expect(records[0]).toMatchObject({ provider: 'google-vertex', context: nodeContext });
+		});
+
+		it('returns undefined for usage it cannot read', () => {
+			// @ts-expect-error A library can report a provider that is not a string.
+			const malformed = usage({ provider: 42 });
+
+			expect(createModelUsageRecord(malformed, nodeContext)).toBeUndefined();
+		});
+	});
+
+	describe('call context', () => {
+		it('uses the inner context in nested scopes and keeps parallel scopes apart', async () => {
+			useCollectingSink();
+			const inner: ModelCallContext = { callerType: 'node', workflowId: 'wf-child' };
+			const other: ModelCallContext = { callerType: 'agent', agentId: 'agent-1' };
+
+			await Promise.all([
+				runWithModelCallContext(nodeContext, async () => {
+					await runWithModelCallContext(inner, async () => reportModelUsage(usage({ model: 'a' })));
+					await new Promise((resolve) => setTimeout(resolve, 5));
+					reportModelUsage(usage({ model: 'b' }));
+				}),
+				runWithModelCallContext(other, async () => reportModelUsage(usage({ model: 'c' }))),
+			]);
+
+			const contextByModel = Object.fromEntries(
+				records.map((record) => [record.model, record.context]),
+			);
+			expect(contextByModel).toEqual({ a: inner, b: nodeContext, c: other });
+		});
+
+		it('adds fields to the current scope, so later reports carry them', async () => {
+			useCollectingSink();
+
+			await runWithModelCallContext({ callerType: 'instance-ai', threadId: 't-1' }, async () => {
+				enrichModelCallContext({ projectId: 'project-1' });
+				reportModelUsage(usage());
+			});
+			// Outside a scope there is nothing to add to.
+			enrichModelCallContext({ projectId: 'outside' });
+			reportModelUsage(usage());
+
+			expect(records.map((record) => record.context)).toEqual([
+				{ callerType: 'instance-ai', threadId: 't-1', projectId: 'project-1' },
+				{ callerType: 'unknown' },
+			]);
+		});
+
+		it('shares the sink and the scope with a second copy of the module', async () => {
+			useCollectingSink();
+
+			// A process can load the ES and the CommonJS build. Each is a new copy of the module.
+			vi.resetModules();
+			const copy = await import('../index.js');
+
+			copy.reportModelUsage(usage({ model: 'from-copy' }));
+			const scopeSeen = await copy.runWithModelCallContext(nodeContext, async () =>
+				getModelCallContext(),
+			);
+
+			expect(records.map((record) => record.model)).toEqual(['from-copy']);
+			expect(scopeSeen).toEqual(nodeContext);
+		});
+	});
+
+	describe('providers', () => {
+		it.each([
+			['google_genai', 'google'],
+			['vertexai', 'google-vertex'],
+			['google_vertexai', 'google-vertex'],
+			['google-vertex-anthropic', 'google-vertex-anthropic'],
+			['azure', 'azure-openai'],
+			['azure_openai', 'azure-openai'],
+			['amazon_bedrock', 'aws-bedrock'],
+			['amazon-bedrock', 'aws-bedrock'],
+			['moonshot', 'moonshotai'],
+			['DashScope', 'alibaba'],
+			['openai.responses', 'openai'],
+			['constructor', 'constructor'],
+		])('maps the provider %s to the catalog host %s', (name, host) => {
+			expect(normalizeProvider(name)).toBe(host);
+		});
+
+		it.each([
+			['googleVertexAiApi', 'google-vertex'],
+			['azureOpenAiApi', 'azure-openai'],
+			['moonshotApi', 'moonshotai'],
+			['deepSeekApi', 'deepseek'],
+			['httpHeaderAuth', undefined],
+			['toString', undefined],
+			[undefined, undefined],
+		])('maps the credential type %s to the host %s', (credentialType, host) => {
+			expect(providerFromCredential(credentialType)).toBe(host);
+		});
+	});
+
+	describe('credentialFromNode', () => {
+		const openAiAndHeader: INodeCredentials = {
+			openAiApi: { id: 'cred-openai', name: 'OpenAI' },
+			httpHeaderAuth: { id: 'cred-header', name: 'Header' },
+		};
+
+		it('picks the slot of the given credential type', () => {
+			expect(credentialFromNode(openAiAndHeader, 'httpHeaderAuth')).toEqual({ id: 'cred-header' });
+		});
+
+		it('picks the only model credential when no type is given', () => {
+			expect(credentialFromNode(openAiAndHeader)).toEqual({ id: 'cred-openai' });
+		});
+
+		it('leaves the credential out when the choice is not clear', () => {
+			const twoModelCredentials: INodeCredentials = {
+				openAiApi: { id: 'cred-openai', name: 'OpenAI' },
+				anthropicApi: { id: 'cred-anthropic', name: 'Anthropic' },
+			};
+
+			expect(credentialFromNode(twoModelCredentials)).toBeUndefined();
+			expect(credentialFromNode(openAiAndHeader, 'toString')).toBeUndefined();
+			expect(credentialFromNode(undefined)).toBeUndefined();
+		});
+
+		it('marks a slot that Gateway credits pay for, without an ID', () => {
+			const gateway: INodeCredentials = {
+				openAiApi: { id: null, name: 'Gateway', __aiGatewayManaged: true },
+			};
+
+			expect(credentialFromNode(gateway)).toEqual({ managedBy: 'aiGateway' });
+		});
+	});
+
+	it.each([
+		[{ id: 'cred-1' }, true],
+		[{ managedBy: 'aiGateway' }, true],
+		[{ managedBy: 'assistant' }, true],
+		[{ managedBy: 'other' }, false],
+		[{ id: 1 }, false],
+		['cred-1', false],
+		[undefined, false],
+	])('accepts only known credential shapes: %o is %s', (value, expected) => {
+		expect(isModelUsageCredential(value)).toBe(expected);
+	});
+});
