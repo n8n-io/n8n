@@ -225,7 +225,7 @@ describe('AssistantUsage', () => {
 	it('shows the tokens of each user as a short total', async () => {
 		const { findByTestId } = renderComponent();
 
-		expect(await findByTestId('assistant-usage-tokens-user-1')).toHaveTextContent('62.7K');
+		expect(await findByTestId('assistant-usage-users-tokens-user-1')).toHaveTextContent('62.7K');
 		expect(fetchAssistantUsageUsers).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({ skip: 0, take: 10, sortBy: 'messages:desc' }),
@@ -240,7 +240,7 @@ describe('AssistantUsage', () => {
 		expect(table).not.toHaveTextContent('alice@example.com');
 		expect(table).toHaveTextContent('instanceAi.usage.projects.personal');
 		expect(table).toHaveTextContent('instanceAi.usage.projects.none');
-		expect(await findByTestId('assistant-usage-project-tokens-personal-1')).toHaveTextContent(
+		expect(await findByTestId('assistant-usage-projects-tokens-personal-1')).toHaveTextContent(
 			'50.5K',
 		);
 		expect(fetchAssistantUsageProjects).toHaveBeenCalledWith(expect.anything(), {
