@@ -72,13 +72,13 @@ const skillAttribution = {
 		.enum(skillNavigationSourceSchema.options)
 		.optional()
 		.describe(
-			'The entry point that opened Skills or the Agent picker. Direct links have no known origin.',
+			'The entry point that opened Skills, the Agent picker or the skill picker of a custom MCP server. Direct links have no known origin.',
 		),
 	flow_id: z
 		.uuid()
 		.optional()
 		.describe(
-			'One Skills page visit or Agent picker session. Joins browsing, add starts and committed results.',
+			'One Skills page visit, or one session of the Agent picker or the skill picker of a custom MCP server. Joins browsing, add starts and committed results.',
 		),
 	add_entry_point: z
 		.enum(skillAddEntryPointSchema.options)
@@ -170,9 +170,9 @@ const emptyPreferencesNoteVariant = z
 	);
 
 const recommendedSkillsEntryPoint = z
-	.enum(['empty_state', 'create_menu', 'agent_skill_modal'])
+	.enum(['empty_state', 'create_menu', 'agent_skill_modal', 'mcp_server_skill_modal'])
 	.describe(
-		'`empty_state` is the Skills page with no skills. `create_menu` is the entry in the "Create skills" menu, which shows the cards in a dialog. `agent_skill_modal` is the "Recommended" tab of the skill picker of an agent',
+		'`empty_state` is the Skills page with no skills. `create_menu` is the entry in the "Create skills" menu, which shows the cards in a dialog. `agent_skill_modal` is the "Recommended" tab of the skill picker of an agent. `mcp_server_skill_modal` is the same tab in the skill picker of a custom MCP server',
 	);
 
 export const CONTEXT_TELEMETRY = defineTelemetryEvents({
@@ -584,7 +584,7 @@ export const CONTEXT_TELEMETRY = defineTelemetryEvents({
 	USER_VIEWED_RECOMMENDED_SKILLS: {
 		name: 'User viewed recommended skills',
 		description:
-			'The recommended skills of experiment 143 appeared: as cards on the Skills settings page (in the empty state or in the dialog of the "Create skills" menu), or in the skill picker of an agent. Fires each time the cards appear, and each time the skill picker opens.',
+			'The recommended skills of experiment 143 appeared: as cards on the Skills settings page (in the empty state or in the dialog of the "Create skills" menu), or in the skill picker of an agent or a custom MCP server. Fires each time the cards appear, and each time the skill picker opens.',
 		properties: z.object({
 			entry_point: recommendedSkillsEntryPoint,
 			variant: recommendedSkillsVariant,

@@ -12,7 +12,7 @@ import ProjectIcon from '@/features/collaboration/projects/components/ProjectIco
 import { DEFAULT_PROJECT_ICON } from '@/features/collaboration/projects/projects.constants';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { splitName } from '@/features/collaboration/projects/projects.utils';
-import { useCollectionPermissions } from '@/features/settings/context/composables/useCollectionPermissions';
+import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
 
 type HomeProject = KnowledgeCollectionDto['homeProject'];
 type CollectionAction = 'edit' | 'delete';

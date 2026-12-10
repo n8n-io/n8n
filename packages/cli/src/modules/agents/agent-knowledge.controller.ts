@@ -1,3 +1,4 @@
+import type { KnowledgeFileContentDto } from '@n8n/api-types';
 import { TelemetryProxy } from '@n8n/backend-services';
 import type { AuthenticatedRequest } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -93,6 +94,19 @@ export class AgentKnowledgeController {
 			this.trackUploadFailed(req, projectId, agentId, files.length, error);
 			throw error;
 		}
+	}
+
+	@Get('/:agentId/files/:fileId/content')
+	@ProjectScope('agent:read')
+	async getFileContent(
+		_req: AuthenticatedRequest<{ projectId: string }>,
+		_res: Response,
+		@Param('projectId') projectId: string,
+		@Param('agentId') agentId: string,
+		@Param('fileId') fileId: string,
+	): Promise<KnowledgeFileContentDto> {
+		this.assertFileKnowledgeEnabled();
+		return await this.agentKnowledgeService.readFileContent(agentId, projectId, fileId);
 	}
 
 	@Delete('/:agentId/files/:fileId')

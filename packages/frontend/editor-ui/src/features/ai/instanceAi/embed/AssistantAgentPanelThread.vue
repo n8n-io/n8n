@@ -86,8 +86,10 @@ const props = withDefaults(
 		visible?: boolean;
 		composerHeight?: string;
 		beforeSend?: () => Promise<void>;
+		/** Centers the empty state and the composer until the new thread gets its first message. */
+		centerEmptyState?: boolean;
 	}>(),
-	{ visible: true },
+	{ visible: true, centerEmptyState: false },
 );
 
 const emit = defineEmits<{
@@ -324,6 +326,8 @@ defineExpose({
 		mode="inline"
 		:continue-session-id="props.threadId"
 		:new-session="isNewSession"
+		:center-empty-state="props.centerEmptyState"
+		:animate-composer-move="props.centerEmptyState"
 		:agent-config="agentConfig"
 		empty-state-icon="n8n-assistant"
 		:accepted-mime-types="ASSISTANT_AGENT_ACCEPTED_MIME_TYPES"

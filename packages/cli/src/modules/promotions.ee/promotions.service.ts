@@ -85,6 +85,7 @@ import {
 	ApplyPreviewService,
 	instanceApplyRequest,
 	withCreatableExpressions,
+	withoutMovesBetweenProjectsWithOwnEnvironment,
 } from './apply-preview.service';
 import { PromotionCredentialSelectionService } from './promotion-credential-selection.service';
 import { PromotePreviewService } from './promote-preview.service';
@@ -1448,6 +1449,8 @@ export class PromotionsService {
 	): Promise<ApplyPackageResultDto> {
 		this.assertInstanceScope(input, 'Apply');
 		await this.ensureCheckout(input, signal);
+		const projectIdsWithOwnEnvironment =
+			await this.resolver.findProjectIdsWithOwnEnvironment('apply');
 
 		const tip = await this.readApplyTip(input, expectedSource);
 		if (tip.status === 'source-changed') return tip;
@@ -1457,18 +1460,34 @@ export class PromotionsService {
 		const previewChanged = await this.previewChanged(
 			identity,
 			expectedPreviewRevision,
-			async () => await this.applyPreviewService.buildInstance({ user: actor, files }),
+			async () =>
+				await this.applyPreviewService.buildInstance({
+					user: actor,
+					files,
+					projectIdsWithOwnEnvironment,
+				}),
 		);
 		if (previewChanged) return previewChanged;
 
 		const reader = new GitCommitPackageReader(files);
 		const inventory = await this.inventoryReader.read(reader);
-		const moves = await this.applyPreviewService.findCrossProjectMoves(inventory);
-		const request = { ...instanceApplyRequest(actor, publicApi, confirmDestructiveChanges), ctx };
+		const moves = withoutMovesBetweenProjectsWithOwnEnvironment(
+			await this.applyPreviewService.findCrossProjectMoves(inventory),
+			projectIdsWithOwnEnvironment,
+		);
+		const request = {
+			...instanceApplyRequest(
+				actor,
+				publicApi,
+				projectIdsWithOwnEnvironment,
+				confirmDestructiveChanges,
+			),
+			ctx,
+		};
 		const checkedPlan = await this.n8nPackagesService.planPackage(request, reader, 'enforce');
 		const check = blockingCheck(
 			await this.applyPreviewService.check(checkedPlan, inventory, undefined, moves),
-			await this.applyPreviewService.projectDeletions(inventory),
+			await this.applyPreviewService.projectDeletions(inventory, projectIdsWithOwnEnvironment),
 		);
 		const confirmations = {
 			destructiveChanges: confirmDestructiveChanges,
@@ -2092,11 +2111,19 @@ export class PromotionsService {
 			(projectId) => confirmed.has(projectId) && !imported.has(projectId),
 		);
 
+		const deletedProjectIds: string[] = [];
 		for (const projectId of removedProjectIds) {
+			// Read for each project: a project can get its own Apply environment while another one is deleted.
+			const withOwnEnvironment = await this.resolver.findProjectIdsWithOwnEnvironment('apply');
+			if (withOwnEnvironment.has(projectId)) {
+				this.logger.info('Apply kept a project that got its own Apply environment', { projectId });
+				continue;
+			}
 			await this.projectService.deleteProject(actor, projectId, { publicApi }, ctx);
+			deletedProjectIds.push(projectId);
 		}
 
-		return { deletedProjectIds: removedProjectIds };
+		return { deletedProjectIds };
 	}
 
 	private commitAuthor(user: User): { name: string; email: string } {

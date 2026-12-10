@@ -11,7 +11,7 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import type { ProjectListItem } from '@/features/collaboration/projects/projects.types';
 
 import SettingsCollectionsView from './SettingsCollectionsView.vue';
-import { useCollectionsStore } from '../collections.store';
+import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
 
 const push = vi.fn();
 const showErrorMock = vi.fn();
@@ -236,7 +236,7 @@ describe('SettingsCollectionsView', () => {
 		expect(getByTestId('collections-table')).toContainElement(emptyState);
 		expect(emptyState).toHaveTextContent('No collections yet');
 		expect(emptyState).toHaveTextContent(
-			'A collection is a set of files and vector stores many agents can search. Change it once and every agent gets the update.',
+			'A collection is a set of files many agents can search. Change it once and every agent gets the update.',
 		);
 
 		await userEvent.click(getByTestId('collections-empty-create-button'));

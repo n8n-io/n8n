@@ -69,18 +69,6 @@ describe('ExecutionLimitsController handlers', () => {
 		vi.clearAllMocks();
 	});
 
-	it('getInstanceLimit maps instanceMaxExecutions to maxExecutions', async () => {
-		service.getSettings.mockResolvedValue({
-			periodUnit: 'month',
-			instanceMaxExecutions: 100_000,
-		});
-
-		expect(await controller.getInstanceLimit()).toEqual({
-			periodUnit: 'month',
-			maxExecutions: 100_000,
-		});
-	});
-
 	it('getInstanceUsage maps the usage and the limit to the usage DTO', async () => {
 		service.getInstanceUsage.mockResolvedValue({
 			usage: {
@@ -177,10 +165,7 @@ describe('ExecutionLimitsController handlers', () => {
 	});
 
 	it('putInstanceLimit forwards fields, user id and loginId from request context', async () => {
-		service.updateSettings.mockResolvedValue({
-			periodUnit: 'week',
-			instanceMaxExecutions: 500,
-		});
+		service.updateInstanceLimits.mockResolvedValue({ periodUnit: 'week', maxExecutions: 500 });
 		const req = mock<AuthenticatedRequest>({
 			user: mock<User>({ id: 'user-1' }),
 			ctx: {
@@ -196,13 +181,9 @@ describe('ExecutionLimitsController handlers', () => {
 
 		const result = await controller.putInstanceLimit(req, undefined, dto);
 
-		expect(service.updateSettings).toHaveBeenCalledWith(
-			{
-				periodUnit: 'week',
-				instanceMaxExecutions: 500,
-			},
-			'user-1',
-			'login-1',
+		expect(service.updateInstanceLimits).toHaveBeenCalledWith(
+			{ periodUnit: 'week', maxExecutions: 500 },
+			{ userId: 'user-1', loginId: 'login-1', publicApi: false },
 		);
 		expect(result).toEqual({
 			periodUnit: 'week',

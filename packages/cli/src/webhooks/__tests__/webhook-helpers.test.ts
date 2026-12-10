@@ -3461,6 +3461,103 @@ describe('executeWebhook response-mode callback contract', () => {
 	});
 });
 
+describe('executeWebhook onReceived response body', () => {
+	const startTriggerWebhook = async (
+		webhookResult: IWebhookResponseData,
+		responseData?: string,
+	) => {
+		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(
+			mock<IWorkflowExecuteAdditionalData>({ otel: undefined }),
+		);
+		ownershipService.getWorkflowProjectCached.mockResolvedValue(
+			mock<Project>({ id: 'project-1', name: 'Project 1' }),
+		);
+		webhookService.runWebhook.mockResolvedValue(webhookResult);
+		workflowRunner.run.mockResolvedValue(EXECUTION_ID);
+
+		const workflow = mock<Workflow>({
+			id: WORKFLOW_ID,
+			name: 'Test Workflow',
+			nodeTypes: {
+				getByNameAndVersion: vi
+					.fn()
+					.mockReturnValue(mock<INodeType>({ description: { name: 'typeformTrigger' } })),
+			},
+			// Apply the default only for an unset parameter, as the real implementation does.
+			expression: {
+				getSimpleParameterValue: vi.fn(
+					(...args: Parameters<Workflow['expression']['getSimpleParameterValue']>) =>
+						args[1] === undefined ? args[5] : args[1],
+				),
+				getComplexParameterValue: vi.fn(
+					(...args: Parameters<Workflow['expression']['getComplexParameterValue']>) =>
+						args[1] === undefined ? args[5] : args[1],
+				),
+			},
+		});
+
+		const responseCallback = vi.fn();
+
+		await executeWebhook(
+			workflow,
+			{
+				webhookDescription: {
+					name: 'default',
+					httpMethod: 'POST',
+					responseMode: 'onReceived',
+					path: 'webhook',
+					responseData,
+				},
+				workflowId: WORKFLOW_ID,
+			} as unknown as IWebhookData,
+			mock<IWorkflowBase>({ id: WORKFLOW_ID, name: 'Test Workflow' }),
+			mock<INode>({
+				name: 'Typeform Trigger',
+				type: 'n8n-nodes-base.typeformTrigger',
+				typeVersion: 1,
+				parameters: {},
+			}),
+			'webhook',
+			undefined,
+			undefined,
+			undefined,
+			mock<WebhookRequest>({ method: 'POST', contentType: undefined, headers: {} }),
+			mock<express.Response>({ headersSent: false }),
+			responseCallback,
+		);
+
+		await new Promise(process.nextTick);
+
+		return { responseCallback };
+	};
+
+	beforeEach(() => {
+		vi.restoreAllMocks();
+		vi.clearAllMocks();
+	});
+
+	it.each([
+		[
+			'the default message when no response is set',
+			undefined,
+			{ workflowData: [[{ json: {} }]] },
+			{ message: 'Workflow was started' },
+		],
+		[
+			'the webhook response that the trigger returns',
+			undefined,
+			{ workflowData: [[{ json: {} }]], webhookResponse: { accepted: true } },
+			{ accepted: true },
+		],
+		['the configured response data', 'thanks!', { workflowData: [[{ json: {} }]] }, 'thanks!'],
+	])('answers with %s', async (_label, responseData, webhookResult, body) => {
+		const { responseCallback } = await startTriggerWebhook(webhookResult, responseData);
+
+		expect(responseCallback).toHaveBeenCalledTimes(1);
+		expect(responseCallback).toHaveBeenCalledWith(null, expect.objectContaining({ body }));
+	});
+});
+
 describe('executeWebhook policy refusals', () => {
 	const NOW = new Date('2026-12-01T00:00:00.000Z');
 	const startNode = mock<INode>({

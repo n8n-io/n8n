@@ -5,6 +5,7 @@ import {
 	type ContinueApplyPackageDto,
 	type PromotePackageResultDto,
 	type PromotionApplyCheck,
+	type PromotionDirection,
 	type PromotionProviderType,
 } from '@n8n/api-types';
 import { LicenseState } from '@n8n/backend-common';
@@ -41,6 +42,7 @@ import {
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { Scope } from '@n8n/permissions';
+import { DataSource } from '@n8n/typeorm';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { Cipher, InstanceSettings } from 'n8n-core';
 import { jsonParse, type INode } from 'n8n-workflow';
@@ -114,6 +116,7 @@ import {
 import { createProjectVariable, createVariable } from '@test-integration/db/variables';
 import { initNodeTypes, initCredentialsTypes, setupTestServer } from '@test-integration/utils';
 
+import { PromotionProvider } from '../database/entities/promotion-provider.entity';
 import { PromotionEnvironmentProjectRepository } from '../database/repositories/promotion-environment-project.repository';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
 import { PromotionRunRepository } from '../database/repositories/promotion-run.repository';
@@ -207,7 +210,7 @@ beforeEach(async () => {
 	await Container.get(PromotionRunRepository).delete({});
 	await linkRepository.delete({});
 	await environmentRepository.delete({});
-	await providerRepository.delete({});
+	await Container.get(DataSource).getRepository(PromotionProvider).delete({});
 	await Container.get(SettingsRepository).delete({ key: 'promotions.projectEnvironments' });
 	await testDb.truncate([
 		'WorkflowTagMapping',
@@ -317,20 +320,23 @@ async function createInstanceEnvironments(
 	createBranchOnPromotion = false,
 	providerType: PromotionProviderType = 'git',
 ) {
-	const provider = await providerRepository.insertProvider({
-		name: 'Bot user',
-		type: providerType,
-		authType: 'token',
-		config: {
-			schemaVersion: 1,
-			...(providerType === 'gitlab' && { baseUrl: 'https://gitlab.example.com' }),
+	const provider = await providerRepository.insertProvider(
+		{
+			name: 'Bot user',
+			type: providerType,
+			authType: 'token',
+			config: {
+				schemaVersion: 1,
+				...(providerType === 'gitlab' && { baseUrl: 'https://gitlab.example.com' }),
+			},
+			auth: JSON.stringify({
+				schemaVersion: 1,
+				username: providerType === 'gitlab' ? 'n8n' : 'git-user',
+				password: 'git-password',
+			}),
 		},
-		auth: JSON.stringify({
-			schemaVersion: 1,
-			username: providerType === 'gitlab' ? 'n8n' : 'git-user',
-			password: 'git-password',
-		}),
-	});
+		{},
+	);
 	const fields = {
 		name: 'Production',
 		scope: 'instance' as const,
@@ -1275,6 +1281,33 @@ describe('Promote and Apply', () => {
 		assert(result.status === 'applied', JSON.stringify(result));
 		expect(result.counts.projects.deleted).toBe(0);
 		expect(await projectRepository.findOneBy({ id: unlisted.id })).not.toBeNull();
+	});
+
+	it('ignores a tag file that is not valid JSON', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		await service.clone(environments.apply.id, owner);
+		const sourceProject = await createTeamProject('Orders', owner);
+		const exportDir = path.join(remote.workingDir, 'n8n');
+		await packagesService.exportPackageToDirectory(
+			{
+				user: owner,
+				projectIds: [sourceProject.id],
+				includeVariableValues: true,
+				includeTags: true,
+				dependencyPolicy: ExportDependencyPolicy.Fail,
+				versionPolicy: ExportVersionPolicy.Latest,
+			},
+			{ targetDir: exportDir },
+		);
+		// Apply reads tags from the manifest. Only the derived package reads tag files.
+		await mkdir(path.join(exportDir, 'tags', 'broken-t1'), { recursive: true });
+		await writeFile(path.join(exportDir, 'tags', 'broken-t1', 'tag.json'), 'not json');
+		await commitAndPushRemote(remote, 'Add a broken tag file');
+
+		const result = await service.apply(environments.apply.id, owner);
+
+		assert(result.status === 'applied', JSON.stringify(result));
 	});
 
 	it('applies a package whose workflow sits two folders deep', async () => {
@@ -4413,6 +4446,326 @@ describe('Create the projects of the Apply package that are missing here', () =>
 	});
 });
 
+describe('Instance Apply with projects that have their own Apply environment', () => {
+	/**
+	 * Exports `Orders` and `Billing` to the branch, then renames `Orders` and both workflows on this
+	 * instance. `Process order` uses a global variable. Without `ordersOnBranch`, `Orders` is
+	 * created after the export.
+	 */
+	async function prepareApply({ ordersOnBranch = true } = {}) {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		await service.clone(environments.apply.id, owner);
+		await createVariable('ORDER_URL', 'https://example.com');
+		const createOrders = async () => {
+			const orders = await createTeamProject('Orders', owner);
+			const order = await buildWorkflowReferencingVariables({
+				name: 'Process order',
+				project: orders,
+				variableNames: ['ORDER_URL'],
+			});
+			return { orders, order };
+		};
+		const {
+			workflows: [invoice],
+		} = await setupProjectWithWorkflows('Billing', ['Send invoice']);
+		const early = ordersOnBranch ? await createOrders() : undefined;
+		await exportPackageToRemote(remote);
+		const { orders, order } = early ?? (await createOrders());
+		const workflows = Container.get(WorkflowRepository);
+		await workflows.update(order.id, { name: 'Local order' });
+		await workflows.update(invoice.id, { name: 'Local invoice' });
+		await projectRepository.update(orders.id, { name: 'Local orders' });
+		return { remote, environments, orders, order, invoice };
+	}
+
+	async function giveOwnEnvironment(
+		{
+			environments,
+			remote,
+		}: Pick<Awaited<ReturnType<typeof prepareApply>>, 'environments' | 'remote'>,
+		projectIds: string[],
+		{ enabled = true, direction = 'apply' as PromotionDirection } = {},
+	) {
+		vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+		await Container.get(PromotionSettingsService).update(owner, { projectEnvironments: enabled });
+		const environment = await createProjectEnvironment({
+			providerId: environments.apply.providerId,
+			remoteUrl: remote.bareDir,
+			direction,
+		});
+		for (const projectId of projectIds) {
+			await linkRepository.linkProject(projectId, environment.id, direction);
+		}
+		return environment;
+	}
+
+	const preview = async (environmentId: string) =>
+		await changeService().getInstanceApplyPreview(owner, environmentId);
+	const keysWith = (
+		{ resources }: Awaited<ReturnType<typeof preview>>,
+		matches: (change: string) => boolean,
+	) =>
+		resources
+			.filter(({ change }) => matches(change))
+			.map(({ key }) => key)
+			.sort();
+	const changed = (reviewed: Awaited<ReturnType<typeof preview>>) =>
+		keysWith(reviewed, (change) => change !== 'unchanged');
+	const confirmApply = async (
+		environmentId: string,
+		reviewed: Awaited<ReturnType<typeof preview>>,
+	) =>
+		await service.continueApply(environmentId, owner, {
+			expectedSource: {
+				environmentId: reviewed.source.environmentId,
+				commitSha: reviewed.commitSha,
+				branchName: 'main',
+			},
+			expectedPreviewRevision: reviewed.revision,
+			confirmDestructiveChanges: true,
+		});
+	const deletionOf = (id: string, name: string) => ({
+		kind: 'project',
+		code: 'project-deletion',
+		project: { id, name },
+	});
+	const workflowName = async (id: string) =>
+		(await Container.get(WorkflowRepository).findOneByOrFail({ id })).name;
+
+	it('lists no change for a project with its own Apply environment and changes nothing in it', async () => {
+		const fixture = await prepareApply();
+		const { environments, orders, order, invoice } = fixture;
+		await giveOwnEnvironment(fixture, [orders.id]);
+
+		const reviewed = await preview(environments.apply.id);
+		expect(changed(reviewed)).toEqual([`workflow:${invoice.id}`]);
+		const result = await service.apply(environments.apply.id, owner, {
+			expectedPreviewRevision: reviewed.revision,
+		});
+
+		expect(result.status).toBe('applied');
+		expect(await workflowName(invoice.id)).toBe('Send invoice');
+		expect(await workflowName(order.id)).toBe('Local order');
+		expect(await projectRepository.findOneByOrFail({ id: orders.id })).toMatchObject({
+			name: 'Local orders',
+		});
+	});
+
+	it('does not list a sub-workflow in a project with its own Apply environment that the default repository does not hold', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		await service.clone(environments.apply.id, owner);
+		const helperId = 'ownEnvHelper0001';
+		const billing = await createTeamProject('Billing', owner);
+		await createWorkflow(
+			{ name: 'Send invoice', nodes: [executeWorkflowNode(helperId)], connections: {} },
+			billing,
+		);
+		await exportPackageToRemote(remote);
+		const orders = await createTeamProject('Orders', owner);
+		await createWorkflow(
+			{
+				id: helperId,
+				name: 'Helper',
+				nodes: [],
+				connections: {},
+				settings: { callerPolicy: 'any' },
+			},
+			orders,
+		);
+		await giveOwnEnvironment({ environments, remote }, [orders.id]);
+
+		const reviewed = await preview(environments.apply.id);
+
+		expect(reviewed.check.missingDependencies).toEqual([]);
+		expect(reviewed.check.conflicts).toEqual([]);
+	});
+
+	it('is not blocked when only the copy of a project with its own Apply environment needs a credential that this instance lacks', async () => {
+		const fixture = await prepareCredentialApply();
+		const { environments, project, credential, reportCredential } = fixture;
+		const credentials = Container.get(CredentialsRepository);
+		await credentials.delete([credential.id, reportCredential.id]);
+		await giveOwnEnvironment(fixture, [project.id]);
+
+		const result = await service.apply(environments.apply.id, owner);
+
+		expect(result.status).toBe('applied');
+		expect(
+			await Promise.all(
+				[credential.id, reportCredential.id].map(async (id) => await credentials.findOneBy({ id })),
+			),
+		).toEqual([null, null]);
+	});
+
+	it('deletes only the projects without their own Apply environment that the default repository does not hold', async () => {
+		const fixture = await prepareApply({ ordersOnBranch: false });
+		const { environments, orders, invoice } = fixture;
+		await giveOwnEnvironment(fixture, [orders.id]);
+		const {
+			project: localOnly,
+			workflows: [localReport],
+		} = await setupProjectWithWorkflows('Local only', ['Local report']);
+
+		const reviewed = await preview(environments.apply.id);
+		expect(reviewed.check.conflicts).toEqual([deletionOf(localOnly.id, 'Local only')]);
+		expect(keysWith(reviewed, (change) => change === 'deleted')).toEqual(
+			[`project:${localOnly.id}`, `workflow:${localReport.id}`].sort(),
+		);
+		const blocked = await service.apply(environments.apply.id, owner, {
+			expectedPreviewRevision: reviewed.revision,
+		});
+		assert(blocked.status === 'blocked', JSON.stringify(blocked));
+		expect(blocked.check.conflicts).toEqual([deletionOf(localOnly.id, 'Local only')]);
+
+		const result = await confirmApply(environments.apply.id, reviewed);
+
+		assert(result.status === 'applied', JSON.stringify(result));
+		expect(result.counts.projects.deleted).toBe(1);
+		expect(await projectRepository.findOneBy({ id: localOnly.id })).toBeNull();
+		expect(await projectRepository.findOneBy({ id: orders.id })).not.toBeNull();
+		expect(await workflowName(fixture.order.id)).toBe('Local order');
+		expect(await workflowName(invoice.id)).toBe('Send invoice');
+	});
+
+	it.each([
+		{ case: 'project environments are off', enabled: false, direction: 'apply' as const },
+		{
+			case: 'it has only its own Promote environment',
+			enabled: true,
+			direction: 'promote' as const,
+		},
+	])('covers a project with its own environment when $case', async ({ enabled, direction }) => {
+		const fixture = await prepareApply();
+		const { environments, orders, order } = fixture;
+		const { project: returns } = await setupProjectWithWorkflows('Returns', []);
+		await giveOwnEnvironment(fixture, [orders.id, returns.id], { enabled, direction });
+
+		const reviewed = await preview(environments.apply.id);
+
+		expect(reviewed.resources).toContainEqual(
+			expect.objectContaining({ key: `workflow:${order.id}`, change: 'modified' }),
+		);
+		expect(reviewed.check.conflicts).toEqual([deletionOf(returns.id, 'Returns')]);
+	});
+
+	it('covers the project again after its own Apply environment is removed', async () => {
+		const fixture = await prepareApply();
+		const { environments, orders, order } = fixture;
+		const ownEnvironment = await giveOwnEnvironment(fixture, [orders.id]);
+		expect(changed(await preview(environments.apply.id))).not.toContain(`workflow:${order.id}`);
+
+		await Container.get(PromotionEnvironmentsService).removeProject({
+			user: owner,
+			environmentId: ownEnvironment.id,
+			projectId: orders.id,
+		});
+		const reviewed = await preview(environments.apply.id);
+		expect(reviewed.resources).toContainEqual(
+			expect.objectContaining({ key: `workflow:${order.id}`, change: 'modified' }),
+		);
+		const result = await service.apply(environments.apply.id, owner, {
+			expectedPreviewRevision: reviewed.revision,
+		});
+
+		expect(result.status).toBe('applied');
+		expect(await workflowName(order.id)).toBe('Process order');
+	});
+
+	it('does not block on a move between two projects with their own Apply environment', async () => {
+		const fixture = await prepareApply();
+		const { environments, orders, order } = fixture;
+		const { project: returns } = await setupProjectWithWorkflows('Returns', []);
+		await Container.get(SharedWorkflowRepository).update(
+			{ workflowId: order.id, role: 'workflow:owner' },
+			{ projectId: returns.id },
+		);
+		await giveOwnEnvironment(fixture, [orders.id, returns.id]);
+
+		const reviewed = await preview(environments.apply.id);
+		expect(reviewed.check.movedWorkflows).toEqual([]);
+		const result = await service.apply(environments.apply.id, owner, {
+			expectedPreviewRevision: reviewed.revision,
+		});
+
+		expect(result.status).toBe('applied');
+		expect(
+			await Container.get(SharedWorkflowRepository).findOneBy({
+				workflowId: order.id,
+				role: 'workflow:owner',
+			}),
+		).toMatchObject({ projectId: returns.id });
+		expect(await workflowName(order.id)).toBe('Local order');
+	});
+
+	it('blocks on a move between a project with its own Apply environment and a covered project', async () => {
+		const fixture = await prepareApply();
+		const { environments, order } = fixture;
+		const { project: returns } = await setupProjectWithWorkflows('Returns', []);
+		await Container.get(SharedWorkflowRepository).update(
+			{ workflowId: order.id, role: 'workflow:owner' },
+			{ projectId: returns.id },
+		);
+		await giveOwnEnvironment(fixture, [returns.id]);
+
+		const reviewed = await preview(environments.apply.id);
+		expect(reviewed.check.movedWorkflows).toEqual([expect.objectContaining({ id: order.id })]);
+		const result = await service.apply(environments.apply.id, owner, {
+			expectedPreviewRevision: reviewed.revision,
+		});
+
+		expect(result.status).toBe('blocked');
+	});
+
+	it('stops a confirmed Apply when a project got its own Apply environment after the review', async () => {
+		const fixture = await prepareApply({ ordersOnBranch: false });
+		const { environments, orders } = fixture;
+		const ownEnvironment = await giveOwnEnvironment(fixture, []);
+		const reviewed = await preview(environments.apply.id);
+		expect(reviewed.check.conflicts).toEqual([deletionOf(orders.id, 'Local orders')]);
+		await linkRepository.linkProject(orders.id, ownEnvironment.id, 'apply');
+
+		const result = await confirmApply(environments.apply.id, reviewed);
+
+		expect(result.status).toBe('preview-changed');
+		expect(await projectRepository.findOneBy({ id: orders.id })).not.toBeNull();
+	});
+
+	it('does not delete a project that got its own Apply environment while another project was deleted', async () => {
+		const fixture = await prepareApply({ ordersOnBranch: false });
+		const { environments, orders } = fixture;
+		const ownEnvironment = await giveOwnEnvironment(fixture, []);
+		const { project: localOnly } = await setupProjectWithWorkflows('Local only', []);
+		const reviewed = await preview(environments.apply.id);
+		let linkedId: string | undefined;
+		const deleteProject = projectService.deleteProject.bind(projectService);
+		const deleteSpy = vi
+			.spyOn(projectService, 'deleteProject')
+			.mockImplementationOnce(async (...args) => {
+				await deleteProject(...args);
+				linkedId = args[1] === orders.id ? localOnly.id : orders.id;
+				await linkRepository.linkProject(linkedId, ownEnvironment.id, 'apply');
+			});
+
+		try {
+			const result = await confirmApply(environments.apply.id, reviewed);
+
+			assert(result.status === 'applied', JSON.stringify(result));
+			expect(result.counts.projects.deleted).toBe(1);
+		} finally {
+			deleteSpy.mockRestore();
+		}
+		assert(linkedId);
+		const deletedId = linkedId === orders.id ? localOnly.id : orders.id;
+		expect(await projectRepository.findOneBy({ id: linkedId })).not.toBeNull();
+		expect(await projectRepository.findOneBy({ id: deletedId })).toBeNull();
+	});
+});
+
 describe('Apply a project selection over the public API', () => {
 	it('applies a selected workflow over the wire and preserves unselected content', async () => {
 		const remote = await createRemote();
@@ -5448,6 +5801,12 @@ describe('Promote a project selection — branch effects', () => {
 			reviewed.git.commitSha,
 		);
 		expect((await remoteGit.revparse(['main'])).trim()).toBe(direct.git.commitSha);
+		expect(reviewed.counts.workflows).toBe(1);
+
+		const { dir: reviewedDir } = await inspectBranch(remote.bareDir, reviewed.git.branchName);
+		const reviewedIds = (await readBranchEntities(reviewedDir, 'workflow.json')).map((w) => w.id);
+		expect(reviewedIds).toContain(w4.id);
+		expect(reviewedIds).toContain(w3.id);
 	});
 
 	it('updates only the selected workflow, leaving others untouched', async () => {

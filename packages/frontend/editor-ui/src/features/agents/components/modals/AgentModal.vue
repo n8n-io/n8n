@@ -35,6 +35,12 @@ const props = withDefaults(
 		headerDivider?: boolean;
 		/** Warning colors the divider over the body, to match a warning strip at the top of it. */
 		headerDividerTone?: 'default' | 'warning';
+		/** Subtle colors the body and its notices, without a divider above the footer, for read-only content. */
+		bodyTone?: 'default' | 'subtle';
+		/** Baseline aligns a text suffix with the title. Center suits a control, such as a menu. */
+		titleSuffixAlign?: 'center' | 'baseline';
+		/** A CSS length. A taller body scrolls. */
+		bodyMaxHeight?: string;
 		bodyScrollable?: boolean;
 		bodyFlush?: boolean;
 		/** Keep the dialog height stable between steps when requested. */
@@ -58,6 +64,9 @@ const props = withDefaults(
 		cancelLabel: undefined,
 		headerDivider: false,
 		headerDividerTone: 'default',
+		bodyTone: 'default',
+		titleSuffixAlign: 'center',
+		bodyMaxHeight: undefined,
 		bodyScrollable: true,
 		bodyFlush: false,
 		stableHeight: false,
@@ -158,7 +167,12 @@ function onOpenAutoFocus(event: Event) {
 		<N8nDialogHeader
 			:class="[$style.header, props.headerDivider && !props.fixedSize && $style.headerDivider]"
 		>
-			<div :class="$style.headerContent">
+			<div
+				:class="[
+					$style.headerContent,
+					props.titleSuffixAlign === 'baseline' && $style.headerContentBaseline,
+				]"
+			>
 				<N8nIconButton
 					v-if="props.showBack"
 					icon="arrow-left"
@@ -216,6 +230,14 @@ function onOpenAutoFocus(event: Event) {
 			</N8nText>
 		</N8nDialogHeader>
 
+		<!-- Notices about the whole body stay in view while the body scrolls. -->
+		<div
+			v-if="$slots.headerNotice"
+			:class="[$style.headerNotice, props.bodyTone === 'subtle' && $style.headerNoticeSubtle]"
+		>
+			<slot name="headerNotice" />
+		</div>
+
 		<!-- A fixed dialog keeps the split layout, so the panel can slide in and out. -->
 		<!-- A fixed dialog draws the divider over each column, so the body and the panel can differ. -->
 		<div
@@ -229,7 +251,13 @@ function onOpenAutoFocus(event: Event) {
 			<div :class="$style.main">
 				<N8nDialogBody
 					ref="bodyRoot"
-					:class="[$style.body, props.stableHeight && $style.bodyStableHeight]"
+					:class="[
+						$style.body,
+						props.stableHeight && $style.bodyStableHeight,
+						props.bodyTone === 'subtle' && $style.bodySubtle,
+						props.bodyTone === 'subtle' && $slots.headerNotice && $style.bodySubtleUnderNotice,
+					]"
+					:style="props.bodyMaxHeight ? { maxHeight: props.bodyMaxHeight } : undefined"
 					:data-flush="props.bodyFlush ? 'true' : undefined"
 					:data-scrollable="props.bodyScrollable ? 'true' : 'false'"
 					data-testid="agent-modal-body"
@@ -245,7 +273,10 @@ function onOpenAutoFocus(event: Event) {
 					<slot />
 				</N8nDialogBody>
 
-				<N8nDialogFooter v-if="hasFooter" :class="$style.footer">
+				<N8nDialogFooter
+					v-if="hasFooter"
+					:class="[$style.footer, props.bodyTone === 'subtle' && $style.footerSubtle]"
+				>
 					<slot name="footer">
 						<div :class="$style.footerLayout">
 							<div :class="$style.footerLeft">
@@ -287,6 +318,11 @@ function onOpenAutoFocus(event: Event) {
 		var(--spacing--md) + (var(--n8n-dialog-title--line) - var(--n8n-dialog-close--size)) / 2
 	);
 	--n8n-dialog-close--inset-inline-end: var(--spacing--lg);
+	/* One step darker than the dialog surface, in light and dark mode. */
+	--agent-modal--subtle-background: light-dark(
+		var(--background--subtle),
+		var(--background--surface)
+	);
 	max-height: calc(100dvh - var(--agent-modal--viewport-gap) * 2);
 }
 
@@ -328,6 +364,25 @@ function onOpenAutoFocus(event: Event) {
 	gap: var(--spacing--2xs);
 	width: 100%;
 	min-width: 0;
+}
+
+.headerContentBaseline {
+	align-items: baseline;
+}
+
+.headerNotice {
+	display: flex;
+	flex-direction: column;
+	flex-shrink: 0;
+	gap: var(--spacing--xs);
+	padding: 0 var(--spacing--lg) var(--spacing--md);
+}
+
+/* The tint joins the body. The body adds no top padding under the notices,
+   so the notices have the same space above and below. */
+.headerNoticeSubtle {
+	padding-block: var(--spacing--xs);
+	background-color: var(--agent-modal--subtle-background);
 }
 
 .backButton {
@@ -460,6 +515,10 @@ function onOpenAutoFocus(event: Event) {
 	border-top: var(--border);
 }
 
+.footerSubtle {
+	border-top: none;
+}
+
 .body {
 	--agent-modal-body--padding-inline: var(--spacing--lg);
 	--agent-modal-body--padding-block-end: var(--spacing--md);
@@ -494,6 +553,22 @@ function onOpenAutoFocus(event: Event) {
 .body[data-scrollable='true'] > * {
 	// Keep the bottom inset after scrolling past a tall form.
 	flex-shrink: 0;
+}
+
+/* The tint starts under the header, so the body keeps no overlap for a focus ring. */
+.body[data-slot='dialog-body'].bodySubtle {
+	margin-block-start: 0;
+	padding-block-start: var(--spacing--md);
+	background-color: var(--agent-modal--subtle-background);
+
+	&:last-child {
+		border-end-start-radius: var(--radius--lg);
+		border-end-end-radius: var(--radius--lg);
+	}
+}
+
+.body[data-slot='dialog-body'].bodySubtleUnderNotice {
+	padding-block-start: 0;
 }
 
 .bodyStableHeight {
@@ -563,7 +638,8 @@ function onOpenAutoFocus(event: Event) {
 		);
 	}
 
-	.footer {
+	.footer,
+	.headerNotice {
 		padding-inline: var(--spacing--md);
 	}
 

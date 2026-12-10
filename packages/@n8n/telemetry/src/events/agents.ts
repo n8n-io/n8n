@@ -299,7 +299,12 @@ const agentPublish = {
 };
 
 /** Upload checks that the editor makes before it sends the files. */
-const knowledgeUploadClientFailureReason = z.enum(['file_size', 'too_many_files', 'total_limit']);
+const knowledgeUploadClientFailureReason = z.enum([
+	'file_type',
+	'file_size',
+	'too_many_files',
+	'total_limit',
+]);
 
 /** Upload checks that the server makes. `unknown` covers every other error. */
 const knowledgeUploadServerFailureReason = z.enum([
@@ -1136,6 +1141,15 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			agent_id: optionalAgentId,
 		}),
 	},
+	USER_CREATED_GUARDRAIL_CHECK_WORKFLOW: {
+		name: 'User created guardrail check workflow',
+		description:
+			'The user created a new workflow from the Check workflow dropdown of a workflow guardrail. Fires after the workflow is created and selected. Failed creations send nothing.',
+		properties: z.object({
+			agent_id: optionalAgentId,
+			workflow_id: z.string().describe('The new workflow'),
+		}),
+	},
 	USER_CLICKED_AGENTS_TAB: {
 		name: 'User clicked agents tab',
 		description:
@@ -1346,7 +1360,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	USER_FAILED_AGENT_KNOWLEDGE_UPLOAD: {
 		name: 'User failed agent knowledge upload',
 		description:
-			'A file upload to the knowledge of an agent was rejected. stage client: the editor rejected it before sending. stage server: the server rejected it, and sent no files. When only some chosen files are too large, the editor reports a client file_size failure and still uploads the other files, so the same upload can also send "User uploaded agent knowledge files".',
+			'A file upload to the knowledge of an agent was rejected. stage client: the editor rejected it before sending. stage server: the server rejected it, and sent no files. When only some chosen files have a type that is not allowed or are too large, the editor reports a client file_type or file_size failure, one event for each reason, and still uploads the other files, so the same upload can also send "User uploaded agent knowledge files".',
 		properties: z.discriminatedUnion('stage', [
 			z.object({
 				stage: z.literal('client'),
@@ -1377,6 +1391,21 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			agent_id: z.string(),
 			project_id: z.string(),
 			user_id: z.string(),
+		}),
+	},
+	USER_OPENED_KNOWLEDGE_FILE: {
+		name: 'User opened knowledge file',
+		description:
+			'The text of a knowledge file showed in the file viewer, from the knowledge tab of an agent or from the page of a collection. Sent once each time the viewer opens, when the text first loads. Not sent when the text does not load.',
+		properties: z.object({
+			source: z
+				.enum(['agent', 'collection'])
+				.describe('agent: a file of one agent. collection: a file of a collection.'),
+			file_type: z.enum(['csv', 'markdown', 'pdf', 'txt', 'other']),
+			truncated: z
+				.boolean()
+				.describe('The file has more text than the viewer shows, so it shows only the first part'),
+			push_ref: pushRef,
 		}),
 	},
 	USER_STARTED_AGENT_CHANNEL_SETUP: {
