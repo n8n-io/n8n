@@ -339,6 +339,59 @@ describe('DatabaseLeaseProvider', () => {
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
+	it('rejects each registration after one lease length while one server version read stays pending', async () => {
+		leases.readPostgresServerVersion.mockReturnValue(new Promise<number>(() => {}));
+
+		const outcomes: unknown[] = [];
+		for (const kind of ['kind-a', 'kind-b']) {
+			let outcome: unknown = 'pending';
+			const registering = provider.registerHolder(kind, options, hold).then(
+				() => (outcome = 'resolved'),
+				(error: unknown) => (outcome = error),
+			);
+			await vi.advanceTimersByTimeAsync(config.leaseSeconds * 1000 - 1);
+			outcomes.push(outcome);
+			await vi.advanceTimersByTimeAsync(1);
+			await registering;
+			outcomes.push(outcome);
+		}
+
+		expect(outcomes).toEqual([
+			'pending',
+			expect.any(OperationalError),
+			'pending',
+			expect.any(OperationalError),
+		]);
+		expect(leases.readPostgresServerVersion).toHaveBeenCalledTimes(1);
+	});
+
+	it('reads the server version again when a read that a registration gave up on fails', async () => {
+		let failVersion!: (error: Error) => void;
+		leases.readPostgresServerVersion
+			.mockReturnValueOnce(new Promise<number>((_, reject) => (failVersion = reject)))
+			.mockResolvedValue(170000);
+
+		const registering = expect(provider.registerHolder('test-kind', options, hold)).rejects.toThrow(
+			OperationalError,
+		);
+		await vi.advanceTimersByTimeAsync(config.leaseSeconds * 1000);
+		await registering;
+		failVersion(new Error('database unavailable'));
+		await vi.advanceTimersByTimeAsync(0);
+
+		await expect(provider.registerHolder('test-kind', options, hold)).resolves.toBeUndefined();
+	});
+
+	it('ends a registration without a session when stop runs and the server version read stays pending', async () => {
+		leases.readPostgresServerVersion.mockReturnValue(new Promise<number>(() => {}));
+
+		const registering = provider.registerHolder('test-kind', options, hold);
+		await provider.stop();
+
+		await expect(registering).resolves.toBeUndefined();
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
 	it('passes the session events of a kind with a source to the claimer', async () => {
 		const setListener = vi.spyOn(LeaseSessionManager.prototype, 'setListener');
 		const started = vi
