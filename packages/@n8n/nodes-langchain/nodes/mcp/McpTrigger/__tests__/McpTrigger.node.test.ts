@@ -855,7 +855,29 @@ describe('McpTrigger', () => {
 				expect.any(String),
 				notReadyGate,
 				undefined,
+				expect.any(Function),
 			);
+		});
+
+		it('passes the admission check of the context to handlePostMessage for tool calls', async () => {
+			setupWebhookContext({
+				webhookName: 'default',
+				rawBody: createValidToolCallMessage('some_tool', {}),
+			});
+			mockMcpServer.getSessionId.mockReturnValue('test-session');
+			mockContext.checkExecutionAdmission.mockResolvedValue({
+				allowed: false,
+				message: 'The execution limit is reached',
+			});
+
+			await mcpTrigger.webhook(mockContext);
+
+			const checkAdmission = mockMcpServer.handlePostMessage.mock.calls[0][6];
+			expect(mockContext.checkExecutionAdmission).not.toHaveBeenCalled();
+			await expect(checkAdmission?.()).resolves.toEqual({
+				allowed: false,
+				message: 'The execution limit is reached',
+			});
 		});
 
 		it('does not pass the gate result to handlePostMessage for non-tool-call messages', async () => {
@@ -870,6 +892,7 @@ describe('McpTrigger', () => {
 				expect.anything(),
 				expect.any(Array),
 				expect.any(String),
+				undefined,
 				undefined,
 				undefined,
 			);
@@ -932,6 +955,49 @@ describe('McpTrigger', () => {
 									sessionId: 'relay-session-789',
 									messageId: 'msg-456',
 									marker: 'mcp_list_tools_request',
+								},
+							},
+						},
+					],
+				],
+			});
+		});
+	});
+
+	describe('tool refusal relay', () => {
+		it('returns the refusal relay data when another main holds the SSE session', async () => {
+			validateWebhookAuthenticationMock.mockResolvedValue(undefined);
+			const req = createMockRequest({
+				method: 'POST',
+				query: { sessionId: 'test-session' },
+				rawBody: createValidToolCallMessage('some_tool', {}, 'msg-456'),
+			});
+			mockMcpServer.getSessionId.mockReturnValue('test-session');
+			mockMcpServer.handlePostMessage.mockResolvedValue({
+				wasToolCall: false,
+				messageId: 'msg-456',
+				relaySessionId: 'test-session',
+				refusalMessage: 'The execution limit is reached',
+			});
+			mockContext.getWebhookName.mockReturnValue('default');
+			mockContext.getRequestObject.mockReturnValue(req as never);
+			mockContext.getResponseObject.mockReturnValue(createMockResponse() as never);
+			mockContext.getNode.mockReturnValue(
+				mock<INode>({ typeVersion: 2, name: 'MCP Server Trigger' }),
+			);
+
+			const result = await mcpTrigger.webhook(mockContext);
+
+			expect(result).toEqual({
+				noWebhookResponse: true,
+				workflowData: [
+					[
+						{
+							json: {
+								mcpErrorRelay: {
+									sessionId: 'test-session',
+									messageId: 'msg-456',
+									marker: { _mcpToolRefusal: true, message: 'The execution limit is reached' },
 								},
 							},
 						},

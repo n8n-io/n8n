@@ -2,6 +2,7 @@ import { Logger } from '@n8n/backend-common';
 import {
 	EventService,
 	JwtService,
+	Publisher,
 	type WorkflowPublishedDataService,
 	type WorkflowVersionedSettingsService,
 } from '@n8n/backend-services';
@@ -68,6 +69,7 @@ import type {
 	IWebhookData,
 	IWorkflowExecuteAdditionalData,
 	CredentialCheckResult,
+	ExecutionAdmissionResult,
 	IRun,
 	IExecuteResponsePromiseData,
 	IDestinationNode,
@@ -95,7 +97,11 @@ import { AuthService } from '@/auth/auth.service';
 import { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
 import * as ExecutionLifecycleHooks from '@/execution-lifecycle/execution-lifecycle-hooks';
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
-import type { CredentialsPermissionChecker } from '@/executions/pre-execution-checks';
+import type {
+	CredentialsPermissionChecker,
+	PreExecuteResult,
+} from '@/executions/pre-execution-checks';
+import { PreExecuteBlockedError } from '@/errors/pre-execute-blocked.error';
 import type { ExternalHooks } from '@/external-hooks';
 import type { EngineV2ResumeRequest } from '@/interfaces';
 import { rawBodyReader } from '@/middlewares';
@@ -3222,7 +3228,7 @@ describe('executeWebhook manual chat history', () => {
 				mock(),
 			);
 			vi.spyOn(runner, 'establishContextForPersistence').mockResolvedValueOnce(undefined);
-			vi.spyOn(runner, 'prepareNewExecution').mockResolvedValueOnce({ admission: mock() });
+			workflowRunner.prepareNewExecution.mockResolvedValueOnce({ admission: mock() });
 			workflowRunner.run.mockImplementationOnce(runner.run.bind(runner));
 
 			activeExecutions.addNewRun.mockResolvedValueOnce(EXECUTION_ID);
@@ -3555,6 +3561,212 @@ describe('executeWebhook onReceived response body', () => {
 
 		expect(responseCallback).toHaveBeenCalledTimes(1);
 		expect(responseCallback).toHaveBeenCalledWith(null, expect.objectContaining({ body }));
+	});
+});
+
+describe('executeWebhook execution admission', () => {
+	const admission = mock<PreExecuteResult['admission']>();
+	const startNode = mock<INode>({
+		name: 'MCP Server Trigger',
+		type: MCP_TRIGGER_NODE_TYPE,
+		typeVersion: 2,
+		parameters: {},
+	});
+
+	/**
+	 * Runs `executeWebhook`. `onWebhook` stands in for the node's `webhook()` method,
+	 * so it gets the `additionalData` that the webhook layer extended.
+	 */
+	const runWebhook = async ({
+		onWebhook,
+		executionId,
+		workflowData = mock<IWorkflowBase>({ id: WORKFLOW_ID, name: 'Test Workflow' }),
+	}: {
+		onWebhook: (additionalData: IWorkflowExecuteAdditionalData) => Promise<IWebhookResponseData>;
+		executionId?: string;
+		workflowData?: IWorkflowBase;
+	}) => {
+		ownershipService.getWorkflowProjectCached.mockResolvedValue(
+			mock<Project>({ id: 'project-1', name: 'Project 1', type: 'team' }),
+		);
+		workflowRunner.run.mockResolvedValue(EXECUTION_ID);
+		activeExecutions.getPostExecutePromise.mockReturnValue(new Promise(() => {}));
+		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(
+			{} as unknown as IWorkflowExecuteAdditionalData,
+		);
+		webhookService.runWebhook.mockImplementation(
+			async (_workflow, _webhookData, _node, additionalData) => await onWebhook(additionalData),
+		);
+
+		const workflow = mock<Workflow>({
+			id: WORKFLOW_ID,
+			name: 'Test Workflow',
+			nodeTypes: {
+				getByNameAndVersion: vi
+					.fn()
+					.mockReturnValue(mock<INodeType>({ description: { name: 'mcpTrigger' } })),
+			},
+			expression: {
+				getSimpleParameterValue: vi.fn().mockReturnValue('onReceived'),
+				getComplexParameterValue: vi.fn().mockReturnValue('firstEntryJson'),
+			},
+		});
+
+		await executeWebhook(
+			workflow,
+			{ webhookDescription: { name: 'default' }, workflowId: WORKFLOW_ID } as IWebhookData,
+			workflowData,
+			startNode,
+			'webhook',
+			undefined,
+			undefined,
+			executionId,
+			mock<WebhookRequest>({ method: 'POST', contentType: undefined, headers: {}, query: {} }),
+			mock<express.Response>({ headersSent: false }),
+			vi.fn(),
+		);
+	};
+
+	/** Runs the webhook and returns what the node got from the admission check. */
+	const checkAdmissionInWebhook = async (executionId?: string) => {
+		let result: Promise<ExecutionAdmissionResult> | undefined;
+		await runWebhook({
+			executionId,
+			onWebhook: async (additionalData) => {
+				result = additionalData.checkExecutionAdmission!();
+				await result.catch(() => {});
+				return { noWebhookResponse: true };
+			},
+		});
+		return await result!;
+	};
+
+	beforeEach(() => {
+		vi.restoreAllMocks();
+		vi.clearAllMocks();
+	});
+
+	it('runs the admission check one time and gives the same result to the runner', async () => {
+		const workflowData = mock<IWorkflowBase>({ id: WORKFLOW_ID, name: 'Test Workflow' });
+		workflowRunner.prepareNewExecution.mockResolvedValue({ admission });
+		let checked: ExecutionAdmissionResult | undefined;
+
+		await runWebhook({
+			workflowData,
+			onWebhook: async (additionalData) => {
+				checked = await additionalData.checkExecutionAdmission!();
+				return { workflowData: [[{ json: {} }]] };
+			},
+		});
+
+		expect(checked).toEqual({ allowed: true });
+		expect(workflowRunner.prepareNewExecution).toHaveBeenCalledTimes(1);
+		expect(workflowRunner.prepareNewExecution).toHaveBeenCalledWith(
+			{
+				executionMode: 'webhook',
+				workflowData,
+				pinData: undefined,
+				projectId: 'project-1',
+				projectType: 'team',
+			},
+			true,
+		);
+		expect(vi.mocked(workflowRunner.prepareNewExecution).mock.calls[0][0].workflowData).toBe(
+			workflowData,
+		);
+
+		const [runData, , , , , prepareExecution] = vi.mocked(workflowRunner.run).mock.calls[0];
+		expect(runData.workflowData).toBe(workflowData);
+		await expect(prepareExecution!(runData, true)).resolves.toEqual({ admission });
+		expect(workflowRunner.prepareNewExecution).toHaveBeenCalledTimes(1);
+	});
+
+	it('refuses with the public message of a policy violation', async () => {
+		workflowRunner.prepareNewExecution.mockRejectedValue(
+			new PreExecuteBlockedError(
+				new PolicyViolationError([
+					{
+						kind: 'execution-limit',
+						checkId: 'execution-limit',
+						message: 'The execution limit is reached',
+						projectId: 'project-secret',
+						matchedRuleId: 'rule-secret',
+					},
+				]),
+			),
+		);
+
+		await expect(checkAdmissionInWebhook()).resolves.toEqual({
+			allowed: false,
+			message: 'The execution limit is reached',
+		});
+		expect(Container.get(ErrorReporter).error).not.toHaveBeenCalled();
+	});
+
+	it('refuses with the public message and reports a failed policy check', async () => {
+		const error = new PolicyCheckFailedError('executionAdmission', ['correlation-1']);
+		workflowRunner.prepareNewExecution.mockRejectedValue(error);
+
+		await expect(checkAdmissionInWebhook()).resolves.toEqual({
+			allowed: false,
+			message: 'Could not verify policy, so the action was blocked',
+		});
+		expect(Container.get(ErrorReporter).error).toHaveBeenCalledWith(error);
+	});
+
+	it('refuses with the message of a workflow.preExecute hook error', async () => {
+		workflowRunner.prepareNewExecution.mockRejectedValue(
+			new PreExecuteBlockedError(new Error('The quota of this instance is used up')),
+		);
+
+		await expect(checkAdmissionInWebhook()).resolves.toEqual({
+			allowed: false,
+			message: 'The quota of this instance is used up',
+		});
+	});
+
+	it('rethrows an error that is not a refusal', async () => {
+		workflowRunner.prepareNewExecution.mockRejectedValue(new Error('The database is down'));
+
+		await expect(checkAdmissionInWebhook()).rejects.toThrow('The database is down');
+	});
+
+	it('admits a resumed execution without a new admission check', async () => {
+		await expect(checkAdmissionInWebhook(EXECUTION_ID)).resolves.toEqual({ allowed: true });
+		expect(workflowRunner.prepareNewExecution).not.toHaveBeenCalled();
+	});
+
+	describe('in queue mode', () => {
+		const executionsConfig = Container.get(ExecutionsConfig);
+		const publisher = mockInstance(Publisher);
+
+		beforeEach(() => {
+			executionsConfig.mode = 'queue';
+		});
+
+		afterEach(() => {
+			executionsConfig.mode = 'regular';
+		});
+
+		it('relays a cross-main refusal to the main that holds the SSE session', async () => {
+			const marker = { _mcpToolRefusal: true, message: 'The execution limit is reached' };
+
+			await runWebhook({
+				onWebhook: async () => ({
+					noWebhookResponse: true,
+					workflowData: [
+						[{ json: { mcpErrorRelay: { sessionId: 'session-1', messageId: 'msg-1', marker } } }],
+					],
+				}),
+			});
+
+			expect(publisher.publishMcpRelay).toHaveBeenCalledWith({
+				sessionId: 'session-1',
+				messageId: 'msg-1',
+				response: marker,
+			});
+			expect(workflowRunner.run).not.toHaveBeenCalled();
+		});
 	});
 });
 

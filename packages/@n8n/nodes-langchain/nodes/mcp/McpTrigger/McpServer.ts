@@ -13,7 +13,7 @@ import { Container } from '@n8n/di';
 import { randomUUID } from 'crypto';
 import type * as express from 'express';
 import type { IncomingMessage } from 'http';
-import type { CredentialCheckResult, Logger } from 'n8n-workflow';
+import type { CredentialCheckResult, ExecutionAdmissionResult, Logger } from 'n8n-workflow';
 import { jsonParse } from 'n8n-workflow';
 import { OperationalError } from '@n8n/errors';
 
@@ -27,7 +27,7 @@ import {
 } from './protocol/MessageFormatter';
 import { MessageParser } from './protocol/MessageParser';
 import type { McpToolCallInfo, McpToolResult } from './protocol/types';
-import { MCP_LIST_TOOLS_REQUEST_MARKER } from './protocol/types';
+import { MCP_LIST_TOOLS_REQUEST_MARKER, isMcpToolRefusalRelayMarker } from './protocol/types';
 import { InMemorySessionStore } from './session/InMemorySessionStore';
 import { SessionManager } from './session/SessionManager';
 import type { SessionStore } from './session/SessionStore';
@@ -58,6 +58,7 @@ export interface HandlePostResult {
 	messageId?: string;
 	relaySessionId?: string;
 	needsListToolsRelay?: boolean;
+	refusalMessage?: string;
 }
 
 interface PendingResponse {
@@ -83,6 +84,7 @@ export class McpServer {
 	 * a single `handlePostMessage` on the transport-holding main.
 	 */
 	private pendingGateResults: Record<string, CredentialCheckResult> = {};
+	private pendingAdmissionChecks: Record<string, () => Promise<ExecutionAdmissionResult>> = {};
 	private logger: Logger;
 
 	private idleTtlMs: number;
@@ -160,6 +162,7 @@ export class McpServer {
 		serverName?: string,
 		gateResult?: CredentialCheckResult,
 		instructions?: string,
+		checkAdmission?: () => Promise<ExecutionAdmissionResult>,
 	): Promise<HandlePostResult> {
 		const sessionId = this.getSessionId(req);
 		// A request on a known session counts as activity (no-op for unknown ids).
@@ -196,6 +199,7 @@ export class McpServer {
 
 		const isToolCall = MessageParser.isToolCall(rawBody);
 		const isListToolsRequest = MessageParser.isListToolsRequest(rawBody);
+		let wasRefused = false;
 
 		if (
 			sessionId &&
@@ -209,6 +213,18 @@ export class McpServer {
 			);
 			const message = jsonParse(rawBody);
 			messageId = MessageParser.getRequestId(message);
+			if (isToolCall && checkAdmission) {
+				const admission = await checkAdmission();
+				if (!admission.allowed) {
+					resp.status(202).send('Accepted');
+					return {
+						wasToolCall: false,
+						messageId,
+						relaySessionId: sessionId,
+						refusalMessage: admission.message,
+					};
+				}
+			}
 			resp.status(202).send('Accepted');
 			return {
 				wasToolCall: isToolCall,
@@ -230,6 +246,14 @@ export class McpServer {
 				this.pendingGateResults[callId] = gateResult;
 			}
 
+			if (isToolCall && checkAdmission) {
+				this.pendingAdmissionChecks[callId] = async () => {
+					const admission = await checkAdmission();
+					if (!admission.allowed) wasRefused = true;
+					return admission;
+				};
+			}
+
 			try {
 				await new Promise<void>((resolve) => {
 					this.resolveFunctions[callId] = resolve;
@@ -246,6 +270,7 @@ export class McpServer {
 			} finally {
 				delete this.resolveFunctions[callId];
 				delete this.pendingGateResults[callId];
+				delete this.pendingAdmissionChecks[callId];
 			}
 		} else {
 			this.logger.warn(`No transport found for session ${sessionId}`);
@@ -260,7 +285,7 @@ export class McpServer {
 		const wasGated = !!gateResult && !gateResult.readyToExecute;
 
 		return {
-			wasToolCall: MessageParser.isToolCall(rawBody) && !wasGated,
+			wasToolCall: isToolCall && !wasGated && !wasRefused,
 			toolCallInfo,
 			messageId,
 		};
@@ -350,6 +375,19 @@ export class McpServer {
 					jsonrpc: '2.0',
 					id: messageId,
 					result: { tools: toolDescriptors(this.sessionManager.getTools(sessionId) ?? []) },
+				};
+				void transport.send(response);
+			}
+			return;
+		}
+
+		if (isMcpToolRefusalRelayMarker(result)) {
+			const transport = this.sessionManager.getTransport(sessionId);
+			if (transport && transport.transportType === 'sse' && messageId) {
+				const response: JSONRPCMessage = {
+					jsonrpc: '2.0',
+					id: messageId,
+					result: MessageFormatter.formatToolResult(result.message, true),
 				};
 				void transport.send(response);
 			}
@@ -653,6 +691,15 @@ export class McpServer {
 				const gateResult = this.pendingGateResults[callId];
 				if (gateResult && !gateResult.readyToExecute) {
 					return await this.handleCredentialGate(server, gateResult, callId);
+				}
+
+				const checkAdmission = this.pendingAdmissionChecks[callId];
+				if (checkAdmission) {
+					const admission = await checkAdmission();
+					if (!admission.allowed) {
+						// A tool error, not an HTTP or protocol error: SSE clients and tool discovery stay intact.
+						return MessageFormatter.formatToolResult(admission.message, true);
+					}
 				}
 
 				try {
