@@ -8,7 +8,7 @@ import {
 	N8nLink,
 	N8nPopover,
 	N8nSelect2,
-	N8nSwitch2,
+	N8nSwitch,
 	N8nText,
 } from '@n8n/design-system';
 
@@ -245,7 +245,7 @@ onBeforeUnmount(function cleanUp() {
 								@update:model-value="setTag(item.id, $event === true)"
 							/>
 						</fieldset>
-						<N8nSwitch2
+						<N8nSwitch
 							id="search-and-filter-usage-only-mine"
 							v-model="filters.onlyMine"
 							label="Only my workflows"

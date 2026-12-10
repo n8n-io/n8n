@@ -86,6 +86,11 @@ function handleKeydown(event: KeyboardEvent, index: number) {
 </script>
 
 <template>
+	<!--
+		N8nTabs is not used on purpose. It has no tablist or tabpanel roles, and it renders one content
+		slot. This component renders a panel for each package manager in the static HTML, so the
+		commands show without JavaScript. It also keeps all tab sets on the page in sync.
+	-->
 	<div :class="$style.container" class="not-prose docs-demo">
 		<div :class="$style.tabs" role="tablist" aria-label="Package manager">
 			<button
@@ -109,7 +114,7 @@ function handleKeydown(event: KeyboardEvent, index: number) {
 			:key="manager"
 			role="tabpanel"
 			:aria-labelledby="`${id}-${manager}-tab`"
-			:hidden="selected !== manager"
+			v-show="selected === manager"
 			tabindex="0"
 		>
 			<slot :name="manager" />

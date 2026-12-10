@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, useTemplateRef } from 'vue';
 import {
 	N8nButton,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
+	N8nFormField,
 	N8nIconButton,
 	N8nInput,
-	N8nInputLabel,
 	N8nTooltip,
 } from '@n8n/design-system';
 
@@ -26,6 +26,7 @@ const savedSkills = ref<Skill[]>([
 ]);
 let nextSkillId = 2;
 
+const nameInput = useTemplateRef<InstanceType<typeof N8nInput>>('nameInput');
 const open = ref(false);
 const isSaving = ref(false);
 const form = ref<Omit<Skill, 'id'> & { id?: number }>({ name: '', description: '' });
@@ -49,7 +50,7 @@ function openEdit(skill: Skill) {
 /** Puts focus on the first field when the dialog opens. */
 function onOpenAutoFocus(event: Event) {
 	event.preventDefault();
-	document.getElementById('forms-dialog-name')?.focus();
+	nameInput.value?.focus();
 }
 
 /** Simulates a save request, then closes the dialog. */
@@ -93,17 +94,16 @@ function onRemove() {
 		<N8nDialog v-model:open="open" :header="title" size="medium" @open-auto-focus="onOpenAutoFocus">
 			<form @submit.prevent="onSubmit">
 				<N8nDialogBody :class="$style.form">
-					<N8nInputLabel label="Name" input-name="forms-dialog-name" required>
-						<N8nInput id="forms-dialog-name" v-model="form.name" required />
-					</N8nInputLabel>
-					<N8nInputLabel label="Description" input-name="forms-dialog-description">
-						<N8nInput
-							id="forms-dialog-description"
-							v-model="form.description"
-							type="textarea"
-							:rows="3"
-						/>
-					</N8nInputLabel>
+					<N8nFormField v-slot="{ controlProps }" label="Name" required>
+						<N8nInput ref="nameInput" v-model="form.name" v-bind="controlProps" required />
+					</N8nFormField>
+					<N8nFormField
+						v-slot="{ controlProps }"
+						label="Description"
+						hint="Tell the agent when to use this skill."
+					>
+						<N8nInput v-model="form.description" v-bind="controlProps" type="textarea" :rows="3" />
+					</N8nFormField>
 				</N8nDialogBody>
 				<N8nDialogFooter :class="$style.footer">
 					<N8nTooltip v-if="isEditing" content="Remove skill">

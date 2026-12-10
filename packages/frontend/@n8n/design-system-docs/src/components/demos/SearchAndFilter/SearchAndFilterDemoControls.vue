@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { N8nCheckbox, N8nSelect2, N8nSwitch2, N8nText } from '@n8n/design-system';
+import { N8nCheckbox, N8nSelect2, N8nSwitch, N8nText } from '@n8n/design-system';
 
 type Status = 'all' | 'published' | 'draft';
 type Tag = 'sales' | 'finance' | 'ops';
@@ -58,7 +58,7 @@ function setTag(tag: Tag, checked: boolean) {
 		</fieldset>
 
 		<div :class="$style.group">
-			<N8nSwitch2
+			<N8nSwitch
 				id="search-and-filter-controls-only-mine"
 				v-model="onlyMine"
 				label="Only my workflows"

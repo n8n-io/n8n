@@ -1,44 +1,36 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { N8nSettingsRow, N8nSettingsRowGroup, N8nSwitch2, N8nText } from '@n8n/design-system';
+import { N8nForm, N8nFormField, N8nFormSection, N8nSwitch } from '@n8n/design-system';
 
 const saveManual = ref(true);
 const saveProduction = ref(false);
 </script>
 
 <template>
-	<section :class="$style.section" aria-labelledby="forms-settings-heading">
-		<N8nText id="forms-settings-heading" tag="h3" bold>Execution data</N8nText>
-		<N8nSettingsRowGroup>
-			<N8nSettingsRow
-				title="Save manual executions"
-				description="Keep data from executions that you start in the editor."
+	<N8nForm :class="$style.form">
+		<N8nFormSection title="Execution data">
+			<N8nFormField
+				v-slot="{ controlProps }"
+				label="Save manual executions"
+				hint="Keep data from executions that you start in the editor."
+				orientation="horizontal"
 			>
-				<template #action>
-					<N8nSwitch2 v-model="saveManual" size="large" aria-label="Save manual executions" />
-				</template>
-			</N8nSettingsRow>
-			<N8nSettingsRow
-				title="Save production executions"
-				description="Keep data from executions that production triggers start."
+				<N8nSwitch v-model="saveManual" v-bind="controlProps" size="large" />
+			</N8nFormField>
+			<N8nFormField
+				v-slot="{ controlProps }"
+				label="Save production executions"
+				hint="Keep data from executions that production triggers start."
+				orientation="horizontal"
 			>
-				<template #action>
-					<N8nSwitch2
-						v-model="saveProduction"
-						size="large"
-						aria-label="Save production executions"
-					/>
-				</template>
-			</N8nSettingsRow>
-		</N8nSettingsRowGroup>
-	</section>
+				<N8nSwitch v-model="saveProduction" v-bind="controlProps" size="large" />
+			</N8nFormField>
+		</N8nFormSection>
+	</N8nForm>
 </template>
 
 <style module lang="scss">
-.section {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--xs);
+.form {
 	width: 100%;
 }
 </style>

@@ -12,7 +12,7 @@ const rows = [
 	<div :class="$style.frame">
 		<div :class="$style.indicator">
 			<N8nSpinner size="small" />
-			<N8nText size="small">Loading...</N8nText>
+			<N8nText size="small">Loading…</N8nText>
 		</div>
 		<table :class="$style.table">
 			<thead>

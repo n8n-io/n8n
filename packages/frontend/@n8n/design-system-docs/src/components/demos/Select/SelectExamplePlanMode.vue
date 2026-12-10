@@ -33,7 +33,7 @@ function getDescription(item: SelectOptionBase) {
 
 <template>
 	<div :class="$style.composer">
-		<N8nText size="small" color="text-light">Ask n8n AI to build a workflow...</N8nText>
+		<N8nText size="small" color="text-light">Ask n8n AI to build a workflow…</N8nText>
 		<div :class="$style.toolbar">
 			<N8nSelect2
 				v-model="mode"

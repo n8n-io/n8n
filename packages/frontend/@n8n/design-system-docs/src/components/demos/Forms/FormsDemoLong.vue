@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { N8nButton, N8nInput, N8nInputLabel, N8nSelect2, N8nText } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nForm,
+	N8nFormField,
+	N8nFormSection,
+	N8nInput,
+	N8nSelect2,
+} from '@n8n/design-system';
 
 const firstName = ref('');
 const lastName = ref('');
@@ -16,41 +23,39 @@ const roles = [
 
 <template>
 	<form :class="$style.form" @submit.prevent>
-		<section :class="$style.section" aria-labelledby="forms-long-personal">
-			<N8nText id="forms-long-personal" tag="h3" bold>Personal details</N8nText>
-			<div :class="$style.row">
-				<N8nInputLabel label="First name" input-name="forms-long-first" required>
-					<N8nInput id="forms-long-first" v-model="firstName" autocomplete="given-name" required />
-				</N8nInputLabel>
-				<N8nInputLabel label="Last name" input-name="forms-long-last" required>
-					<N8nInput id="forms-long-last" v-model="lastName" autocomplete="family-name" required />
-				</N8nInputLabel>
-			</div>
-			<N8nInputLabel label="Email" input-name="forms-long-email" required>
-				<N8nInput
-					id="forms-long-email"
-					v-model="email"
-					type="email"
-					autocomplete="email"
-					required
-				/>
-			</N8nInputLabel>
-		</section>
-		<section :class="$style.section" aria-labelledby="forms-long-work">
-			<N8nText id="forms-long-work" tag="h3" bold>Work</N8nText>
-			<N8nInputLabel label="Company" input-name="forms-long-company">
-				<N8nInput id="forms-long-company" v-model="company" />
-			</N8nInputLabel>
-			<N8nInputLabel label="Team" input-name="forms-long-role">
-				<N8nSelect2
-					id="forms-long-role"
-					size="large"
-					v-model="role"
-					:items="roles"
-					placeholder="Select a team"
-				/>
-			</N8nInputLabel>
-		</section>
+		<N8nForm>
+			<N8nFormSection title="Personal details" layout="column">
+				<N8nFormField v-slot="{ controlProps }" label="First name" required>
+					<N8nInput v-model="firstName" v-bind="controlProps" autocomplete="given-name" required />
+				</N8nFormField>
+				<N8nFormField v-slot="{ controlProps }" label="Last name" required>
+					<N8nInput v-model="lastName" v-bind="controlProps" autocomplete="family-name" required />
+				</N8nFormField>
+				<N8nFormField v-slot="{ controlProps }" label="Email" required :class="$style.fullRow">
+					<N8nInput
+						v-model="email"
+						v-bind="controlProps"
+						type="email"
+						autocomplete="email"
+						required
+					/>
+				</N8nFormField>
+			</N8nFormSection>
+			<N8nFormSection title="Work" description="Tell us where you work.">
+				<N8nFormField v-slot="{ controlProps }" label="Company">
+					<N8nInput v-model="company" v-bind="controlProps" autocomplete="organization" />
+				</N8nFormField>
+				<N8nFormField v-slot="{ controlProps }" label="Team">
+					<N8nSelect2
+						v-model="role"
+						v-bind="controlProps"
+						size="large"
+						:items="roles"
+						placeholder="Select a team"
+					/>
+				</N8nFormField>
+			</N8nFormSection>
+		</N8nForm>
 		<div :class="$style.footer">
 			<N8nButton variant="outline" label="Cancel" />
 			<N8nButton type="submit" label="Save profile" />
@@ -62,21 +67,13 @@ const roles = [
 .form {
 	display: flex;
 	flex-direction: column;
-	gap: var(--spacing--lg);
+	gap: var(--spacing--sm);
 	width: 100%;
 	max-width: 32rem;
 }
 
-.section {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--sm);
-}
-
-.row {
-	display: grid;
-	grid-template-columns: 1fr 1fr;
-	gap: var(--spacing--sm);
+.fullRow {
+	grid-column: 1 / -1;
 }
 
 .footer {

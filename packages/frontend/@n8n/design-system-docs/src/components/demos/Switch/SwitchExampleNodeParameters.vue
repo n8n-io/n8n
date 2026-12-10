@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { N8nSwitch2 } from '@n8n/design-system';
+import { N8nSwitch } from '@n8n/design-system';
 
 const parameters = ref([
 	{ name: 'ignoreResponseCode', label: 'Never error', value: false },
@@ -11,7 +11,7 @@ const parameters = ref([
 
 <template>
 	<div :class="$style.panel">
-		<N8nSwitch2
+		<N8nSwitch
 			v-for="parameter in parameters"
 			:id="`switch-node-parameters-${parameter.name}`"
 			:key="parameter.name"

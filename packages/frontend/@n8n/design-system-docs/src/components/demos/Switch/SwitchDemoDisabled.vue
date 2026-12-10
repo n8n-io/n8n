@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { N8nSwitch2, N8nText } from '@n8n/design-system';
+import { N8nSwitch, N8nText } from '@n8n/design-system';
 </script>
 
 <template>
 	<div :class="$style.field">
-		<N8nSwitch2
+		<N8nSwitch
 			:model-value="false"
 			size="large"
 			disabled

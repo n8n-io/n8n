@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { N8nAlertDialog, N8nSwitch2, N8nText } from '@n8n/design-system';
+import { N8nAlertDialog, N8nSwitch, N8nText } from '@n8n/design-system';
 
 const enforced = ref(false);
 const showEnableDialog = ref(false);
@@ -48,7 +48,7 @@ function confirmDisable() {
 					Redact execution data for all workflows on this instance.
 				</N8nText>
 			</div>
-			<N8nSwitch2
+			<N8nSwitch
 				:model-value="enforced"
 				aria-label="Enforce data redaction"
 				@update:model-value="onToggle"

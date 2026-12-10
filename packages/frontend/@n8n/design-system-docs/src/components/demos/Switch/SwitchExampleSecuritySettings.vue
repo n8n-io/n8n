@@ -4,7 +4,7 @@ import {
 	N8nBadge,
 	N8nSettingsRow,
 	N8nSettingsRowGroup,
-	N8nSwitch2,
+	N8nSwitch,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
@@ -26,7 +26,7 @@ const personalSpaceSharing = ref(true);
 			</template>
 			<template #action>
 				<N8nTooltip content="Upgrade to the Enterprise plan to use this feature." placement="top">
-					<N8nSwitch2
+					<N8nSwitch
 						:model-value="false"
 						size="large"
 						disabled
@@ -43,7 +43,7 @@ const personalSpaceSharing = ref(true);
 				</N8nText>
 			</template>
 			<template #action>
-				<N8nSwitch2
+				<N8nSwitch
 					v-model="personalSpaceSharing"
 					size="large"
 					aria-label="Sharing from personal spaces"

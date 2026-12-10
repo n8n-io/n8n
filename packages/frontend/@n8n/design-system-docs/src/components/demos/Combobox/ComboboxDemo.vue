@@ -14,7 +14,7 @@ const items = [
 	<N8nCombobox2
 		v-model="status"
 		:items="items"
-		placeholder="Search status..."
+		placeholder="Search status…"
 		aria-label="Workflow status"
 	/>
 </template>

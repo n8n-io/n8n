@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { N8nSettingsRow, N8nSettingsRowGroup, N8nSwitch2 } from '@n8n/design-system';
+import { N8nSettingsRow, N8nSettingsRowGroup, N8nSwitch } from '@n8n/design-system';
 
 const redactProduction = ref(false);
 </script>
@@ -12,7 +12,7 @@ const redactProduction = ref(false);
 			description="Hide input and output data of production executions."
 		>
 			<template #action>
-				<N8nSwitch2
+				<N8nSwitch
 					v-model="redactProduction"
 					size="large"
 					aria-label="Redact production execution data"

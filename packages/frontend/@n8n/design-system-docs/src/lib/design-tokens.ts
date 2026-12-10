@@ -294,6 +294,7 @@ export function getTokenSections(): string[] {
 	const sections = [
 		colourSection,
 		typeSection,
+		['## Spacing', tokenTable(withPrefix(primitives, '--spacing'))],
 		['## Radius', tokenTable(withPrefix(primitives, '--radius'))],
 		[
 			'## Shadow',

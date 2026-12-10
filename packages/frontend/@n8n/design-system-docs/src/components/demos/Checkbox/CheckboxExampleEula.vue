@@ -24,7 +24,7 @@ const accepted = ref(false);
 			</N8nCheckbox>
 			<div :class="$style.footer">
 				<N8nButton variant="outline">Cancel</N8nButton>
-				<N8nButton variant="solid" :disabled="!accepted">Accept and activate</N8nButton>
+				<N8nButton variant="solid">Accept and activate</N8nButton>
 			</div>
 		</div>
 	</N8nCard>

@@ -32,7 +32,7 @@ function onSearch(value: string) {
 	<N8nDropdownMenu
 		:items="filteredItems"
 		searchable
-		search-placeholder="Search users..."
+		search-placeholder="Search users…"
 		empty-text="No users found"
 		@search="onSearch"
 		@select="select"

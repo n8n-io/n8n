@@ -165,6 +165,10 @@ watch(open, (isOpen) => {
 
 <template>
 	<div :class="$style.container">
+		<!--
+			A raw button is used on purpose. The trigger must look like a search field with a
+			keyboard shortcut hint. N8nButton has no variant for this style.
+		-->
 		<button :class="$style.search" @click="open = true">
 			<N8nIcon icon="search" color="text-light" aria-hidden="true" />
 			<N8nText step="sm" color="text-light">Search</N8nText>

@@ -6,5 +6,5 @@ const tags = ref(['workflow', 'production']);
 </script>
 
 <template>
-	<N8nTagsInput2 v-model="tags" placeholder="Add tags..." aria-label="Workflow tags" />
+	<N8nTagsInput2 v-model="tags" placeholder="Add tags…" aria-label="Workflow tags" />
 </template>
