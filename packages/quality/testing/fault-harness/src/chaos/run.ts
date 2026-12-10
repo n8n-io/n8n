@@ -274,8 +274,9 @@ function harnessExecutor(harness: HarnessStack) {
 						fault.forMs,
 					);
 					await point.disarm();
-					if (hit) await restart(container, 'SIGKILL');
-					return { hit };
+					const fired = hit || hitBetween(await logs(container), fault.point, armedAt, Date.now());
+					if (fired) await restart(container, 'SIGKILL');
+					return { hit: fired };
 				}
 				const armedAt = Date.now();
 				await point.arm();
