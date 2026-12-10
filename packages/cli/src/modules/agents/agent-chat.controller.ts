@@ -3,7 +3,9 @@ import {
 	type AgentBackgroundJobsResponse,
 	type AgentSessionFilesResponse,
 	AgentChatMessageDto,
+	AgentPreviewChatMessageDto,
 	AgentChatCancelDto,
+	AgentChatMessagesQueryDto,
 	AgentTaskCancellationDto,
 	type AgentTaskCancellationState,
 	AgentChatQueueUpdateDto,
@@ -12,9 +14,10 @@ import {
 	type AgentChatMessagesResponse,
 	type AgentChatQueueResponse,
 	AgentChatResumeDto,
+	GenerateAgentTestScenariosDto,
+	type GenerateAgentTestScenariosResponse,
 	N8N_CHAT_INTEGRATION_TYPE,
 } from '@n8n/api-types';
-import { AgentsConfig } from '@n8n/config';
 import type { AuthenticatedRequest } from '@n8n/db';
 import {
 	Body,
@@ -32,6 +35,7 @@ import { redactDeep } from '@n8n/utils/redaction/redact-text';
 import type { Response } from 'express';
 import { randomUUID } from 'node:crypto';
 
+import { AgentGoalBasedTelemetryService } from './agent-goal-based-telemetry.service';
 import { AgentPlanService } from './agent-plan.service';
 import { presentPlan } from './plans/agent-plan-tools';
 import { AgentTaskCancellationService } from './agent-task-cancellation.service';
@@ -56,6 +60,7 @@ import { messagesToDto } from './agent-message-mapper';
 import type { FlushableResponse } from './agent-sse-stream';
 import { AgentTestChatService, chatThreadId } from './agent-test-chat.service';
 import { AgentTestRunService } from './agent-test-run.service';
+import { AgentTestScenariosService } from './agent-test-scenarios.service';
 import { AgentsService } from './agents.service';
 import { AgentBackgroundJobService } from './background/agent-background-job.service';
 import { N8NCheckpointStorage } from './integrations/n8n-checkpoint-storage';
@@ -64,6 +69,7 @@ import {
 	productionChatMemoryResourceId,
 	userIdFromDraftChatMemoryResourceId,
 } from './utils/agent-memory-scope';
+import { isOlderChatHistoryPage, parseChatHistoryPage } from './utils/chat-history-page';
 import {
 	ownCheckpoint,
 	threadMessagesResponse,
@@ -85,9 +91,10 @@ export class AgentChatController {
 		private readonly backgroundJobService: AgentBackgroundJobService,
 		private readonly chatExecutionService: AgentChatExecutionService,
 		private readonly messageQueue: AgentMessageQueueService,
-		private readonly agentsConfig: AgentsConfig,
 		private readonly chatRelay: AgentChatRelayService,
 		private readonly plans: AgentPlanService,
+		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
+		private readonly agentTestScenariosService: AgentTestScenariosService,
 	) {}
 
 	private async requireProductionChat(agentId: string, projectId: string): Promise<void> {
@@ -255,17 +262,18 @@ export class AgentChatController {
 		req: AuthenticatedRequest<{ projectId: string }>,
 		res: FlushableResponse,
 		@Param('agentId') agentId: string,
-		@Body payload: AgentChatMessageDto,
+		@Body payload: AgentPreviewChatMessageDto,
 	) {
 		const { projectId } = req.params;
 		// The text-or-attachment invariant is enforced by the DTO schema.
-		const { message, sessionId, messageId, newSession, attachments } = payload;
+		const { message, sessionId, messageId, newSession, attachments, mode } = payload;
 
 		const credentialProvider = new AgentsCredentialProvider(
 			this.credentialsService,
 			projectId,
 			req.user,
 			agentId,
+			req.ctx,
 		);
 
 		await this.chatRelay.relayQueuedMessage(res, async (send, abortSignal) => {
@@ -304,6 +312,7 @@ export class AgentChatController {
 					kind: 'preview',
 					message,
 					messageId,
+					...(mode ? { mode } : {}),
 					attachments: await this.chatRelay.storeChatAttachments({
 						attachments,
 						agentId,
@@ -340,6 +349,8 @@ export class AgentChatController {
 				errorMode: 'forward',
 				onChunk,
 				onBudgetNotice: (notice) => send({ type: 'budget-notice', ...notice }),
+				onGuardrailNotice: (notice) =>
+					send({ type: 'guardrail-notice', outcome: 'approval-failed', ...notice }),
 				onExecutionStarted,
 			});
 			if (result.status === 'completed') {
@@ -370,6 +381,13 @@ export class AgentChatController {
 			surface: 'preview',
 			...(payload.scope ? { scope: payload.scope } : {}),
 		});
+		void this.goalBasedTelemetry.trackUserStoppedRun({
+			agentId,
+			threadId,
+			userId: req.user.id,
+			surface: 'preview',
+			stopKind: 'foreground',
+		});
 		return { cancelRequested };
 	}
 
@@ -386,12 +404,23 @@ export class AgentChatController {
 		const agent = await this.agentsService.findById(agentId, projectId);
 		if (!agent) throw new NotFoundError(`Agent "${agentId}" not found`);
 
+		const threadId = await this.resolveSuspendedRunThreadId(runId, agentId);
+
 		const cancelled = await this.agentExecutionOrchestratorService.cancelChatRun({
 			agentId,
 			runId,
 			resourceId: draftChatMemoryResourceId(req.user.id),
 			...(payload.scope === 'foreground' ? { cancelBackgroundJobs: false } : {}),
 		});
+		if (cancelled && threadId) {
+			void this.goalBasedTelemetry.trackUserStoppedRun({
+				agentId,
+				threadId,
+				userId: req.user.id,
+				surface: 'preview',
+				stopKind: 'foreground',
+			});
+		}
 		return { cancelled };
 	}
 
@@ -407,17 +436,23 @@ export class AgentChatController {
 	) {
 		await this.requireProductionChat(agentId, req.params.projectId);
 		await this.requireProductionThread(threadId, req.params.projectId, agentId, req.user.id);
-		return {
-			cancelRequested: await this.chatExecutionService.requestCancel({
-				projectId: req.params.projectId,
-				agentId,
-				threadId,
-				executionId,
-				userId: req.user.id,
-				surface: 'n8n-chat',
-				...(payload.scope ? { scope: payload.scope } : {}),
-			}),
-		};
+		void this.goalBasedTelemetry.trackUserStoppedRun({
+			agentId,
+			threadId,
+			userId: req.user.id,
+			surface: 'n8n_chat',
+			stopKind: 'foreground',
+		});
+		const cancelRequested = await this.chatExecutionService.requestCancel({
+			projectId: req.params.projectId,
+			agentId,
+			threadId,
+			executionId,
+			userId: req.user.id,
+			surface: 'n8n-chat',
+			...(payload.scope ? { scope: payload.scope } : {}),
+		});
+		return { cancelRequested };
 	}
 
 	@Delete('/:agentId/n8n-chat/runs/:runId')
@@ -430,14 +465,40 @@ export class AgentChatController {
 		@Query payload: AgentChatCancelDto = {},
 	) {
 		await this.requireProductionChat(agentId, req.params.projectId);
-		return {
-			cancelled: await this.agentExecutionOrchestratorService.cancelChatRun({
+		const threadId = await this.resolveSuspendedRunThreadId(runId, agentId);
+
+		const cancelled = await this.agentExecutionOrchestratorService.cancelChatRun({
+			agentId,
+			runId,
+			resourceId: productionChatMemoryResourceId(req.user.id),
+			...(payload.scope === 'foreground' ? { cancelBackgroundJobs: false } : {}),
+		});
+		if (cancelled && threadId) {
+			void this.goalBasedTelemetry.trackUserStoppedRun({
 				agentId,
-				runId,
-				resourceId: productionChatMemoryResourceId(req.user.id),
-				...(payload.scope === 'foreground' ? { cancelBackgroundJobs: false } : {}),
-			}),
-		};
+				threadId,
+				userId: req.user.id,
+				surface: 'n8n_chat',
+				stopKind: 'foreground',
+			});
+		}
+		return { cancelled };
+	}
+
+	private async resolveSuspendedRunThreadId(
+		runId: string,
+		agentId: string,
+	): Promise<string | undefined> {
+		if (!this.goalBasedTelemetry.isEnabled()) return undefined;
+
+		try {
+			const status = await this.checkpointStorage.getStatus(runId, agentId);
+			return status && status.status !== 'not-found'
+				? status.checkpoint?.persistence?.threadId
+				: undefined;
+		} catch {
+			return undefined;
+		}
 	}
 
 	// The n8n Chat audience (`project:chatUser`) holds `agent:execute`, not
@@ -450,8 +511,11 @@ export class AgentChatController {
 	@ProjectScope('agent:execute')
 	async getProductionChatMessages(
 		req: AuthenticatedRequest<{ projectId: string; agentId: string; threadId: string }>,
+		_res: Response,
+		@Query query: AgentChatMessagesQueryDto = {},
 	): Promise<AgentChatMessagesResponse> {
 		const { projectId, agentId, threadId } = req.params;
+		const page = parseChatHistoryPage(query);
 		await this.requireProductionChat(agentId, projectId);
 		await this.requireProductionThread(threadId, projectId, agentId, req.user.id);
 		const history = await this.agentExecutionOrchestratorService.getConversationHistory({
@@ -459,8 +523,10 @@ export class AgentChatController {
 			projectId,
 			agentId,
 			userId: req.user.id,
+			page,
 		});
 		if (!history) throw new NotFoundError('Session not found');
+		if (isOlderChatHistoryPage(page)) return threadMessagesResponse(history, null);
 		const checkpoint = await this.checkpointStorage.findSuspendedForThread(agentId, threadId);
 		return threadMessagesResponse(
 			history,
@@ -635,10 +701,15 @@ export class AgentChatController {
 		req: AuthenticatedRequest<{ projectId: string; agentId: string; threadId: string }>,
 	): Promise<AgentBackgroundJobsResponse> {
 		const { projectId, agentId, threadId } = req.params;
-		if (!this.agentsConfig.backgroundTasksEnabled)
-			throw new BadRequestError('Background tasks are not enabled');
 		await this.requireProductionChat(agentId, projectId);
 		await this.requireProductionThread(threadId, projectId, agentId, req.user.id);
+		void this.goalBasedTelemetry.trackUserStoppedRun({
+			agentId,
+			threadId,
+			userId: req.user.id,
+			surface: 'n8n_chat',
+			stopKind: 'stop_background_tasks',
+		});
 		await this.backgroundJobService.requestPause(
 			agentId,
 			threadId,
@@ -869,7 +940,6 @@ export class AgentChatController {
 
 	private async requireTaskThread(
 		req: AuthenticatedRequest<{ projectId: string; agentId: string; threadId: string }>,
-		requireTaskFeatures = true,
 	) {
 		const { projectId, agentId, threadId } = req.params;
 
@@ -884,13 +954,6 @@ export class AgentChatController {
 			))
 		)
 			throw new NotFoundError('Session not found');
-
-		if (
-			requireTaskFeatures &&
-			!this.agentsConfig.backgroundTasksEnabled &&
-			!this.agentsConfig.planToolsEnabled
-		)
-			throw new BadRequestError('Background tasks are not enabled');
 	}
 
 	@Post('/:agentId/chat/:threadId/task-cancellation')
@@ -930,9 +993,6 @@ export class AgentChatController {
 
 		await this.requireProductionChat(agentId, projectId);
 		await this.requireProductionThread(threadId, projectId, agentId, req.user.id);
-
-		if (!this.agentsConfig.backgroundTasksEnabled && !this.agentsConfig.planToolsEnabled)
-			throw new BadRequestError('Background tasks are not enabled');
 	}
 
 	@Post('/:agentId/n8n-chat/:threadId/task-cancellation')
@@ -1002,8 +1062,7 @@ export class AgentChatController {
 	async getPlan(
 		req: AuthenticatedRequest<{ projectId: string; agentId: string; threadId: string }>,
 	) {
-		// Reading a plan stays available when the flags are off, so the UI can still show earlier plans.
-		await this.requireTaskThread(req, false);
+		await this.requireTaskThread(req);
 
 		return presentPlan(await this.plans.findLatestPlan(req.params.threadId, {}));
 	}
@@ -1027,8 +1086,13 @@ export class AgentChatController {
 		const agent = await this.agentsService.findById(agentId, projectId);
 		if (!agent) throw new NotFoundError(`Agent "${agentId}" not found`);
 		await this.requirePreviewThread(threadId, projectId, agentId, req.user.id);
-		if (!this.agentsConfig.backgroundTasksEnabled)
-			throw new BadRequestError('Background tasks are not enabled');
+		void this.goalBasedTelemetry.trackUserStoppedRun({
+			agentId,
+			threadId,
+			userId: req.user.id,
+			surface: 'preview',
+			stopKind: 'stop_background_tasks',
+		});
 		await this.backgroundJobService.requestPause(
 			agentId,
 			threadId,
@@ -1063,8 +1127,11 @@ export class AgentChatController {
 	@ProjectScope('agent:read')
 	async getChatMessages(
 		req: AuthenticatedRequest<{ projectId: string; agentId: string; threadId: string }>,
+		_res: Response,
+		@Query query: AgentChatMessagesQueryDto = {},
 	): Promise<AgentChatMessagesResponse> {
 		const { projectId, agentId, threadId } = req.params;
+		const page = parseChatHistoryPage(query);
 		const agent = await this.agentsService.findById(agentId, projectId);
 		if (!agent) throw new NotFoundError(`Agent "${agentId}" not found`);
 		const thread = await this.agentExecutionService.findThreadById(threadId);
@@ -1079,7 +1146,9 @@ export class AgentChatController {
 			projectId,
 			agentId,
 			userId: req.user.id,
+			page,
 		});
+		// Also for a page of older turns: the checkpoint can deny access to the thread.
 		const checkpoint = await this.findReadableCheckpoint(
 			thread,
 			threadId,
@@ -1088,7 +1157,7 @@ export class AgentChatController {
 			req.user.id,
 		);
 		if (!history && !checkpoint) throw new NotFoundError(`Thread "${threadId}" not found`);
-		return threadMessagesResponse(history, checkpoint);
+		return threadMessagesResponse(history, isOlderChatHistoryPage(page) ? null : checkpoint);
 	}
 
 	@Get('/:agentId/chat/messages')
@@ -1193,5 +1262,21 @@ export class AgentChatController {
 		}
 		await this.agentTestChatService.clearTestChatMessages(agentId, req.user.id);
 		return { ok: true };
+	}
+
+	@Post('/:agentId/chat/test-scenarios')
+	@ProjectScope('agent:execute')
+	async generateTestScenarios(
+		req: AuthenticatedRequest<{ projectId: string; agentId: string }>,
+		_res: unknown,
+		@Body payload: GenerateAgentTestScenariosDto,
+	): Promise<GenerateAgentTestScenariosResponse> {
+		const { projectId, agentId } = req.params;
+		return await this.agentTestScenariosService.generateTestScenarios(
+			req.user,
+			projectId,
+			agentId,
+			payload,
+		);
 	}
 }

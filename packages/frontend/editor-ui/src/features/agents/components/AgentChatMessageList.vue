@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue';
+import { computed, inject, ref } from 'vue';
 import {
 	N8nButton,
 	N8nCallout,
@@ -7,24 +7,31 @@ import {
 	N8nIcon,
 	N8nIconButton,
 	N8nLink,
+	N8nSpinner,
 	N8nText,
 } from '@n8n/design-system';
 import { APPROVAL_TOOL_NAME, N8N_CHAT_ACTION_TOOL_NAME } from '@n8n/api-types';
 import { isAwaitingCard } from '@/features/ai/shared/agentsChat/n8nChatInteraction';
 import { useI18n } from '@n8n/i18n';
-import { useResizeObserver, useSessionStorage } from '@vueuse/core';
+import { useSessionStorage } from '@vueuse/core';
 import { TIME } from '@/app/constants/durations';
 import type { RouteLocationRaw } from 'vue-router';
 import {
 	DISPLAY_GROUP_KIND,
 	isAssistantGroup,
 	type DisplayGroup,
+	type TurnDisplayGroup,
 } from '@/features/ai/shared/agentsChat/displayGroups';
-import { getMessageInteractives, isRecord } from '@/features/ai/shared/agentsChat/messageMappers';
+import {
+	getMessageInteractives,
+	isRecord,
+	isStoppedMessage,
+} from '@/features/ai/shared/agentsChat/messageMappers';
 import {
 	AGENTS_CHAT_INTERACTION_EXTENSIONS,
 	appendHostEventSources,
 	findHostEventRenderer,
+	findToolFooterRenderer,
 	findToolResultRenderer,
 	getHostEventItems,
 	type AgentsChatHostEventItems,
@@ -39,19 +46,19 @@ import type {
 	InteractivePayload,
 	ToolCall,
 } from '@/features/ai/shared/agentsChat/types';
-import AiReasoningBlock from '@/features/ai/shared/components/AiReasoningBlock.vue';
-import AiThinkingBlock from '@/features/ai/shared/components/AiThinkingBlock.vue';
 import AgentChatMemoryUsed from './AgentChatMemoryUsed.vue';
 import AgentChatBackgroundJobSignal from './AgentChatBackgroundJobSignal.vue';
 import AgentChatHostEvents from './AgentChatHostEvents.vue';
 import AgentChatMessageActions from './AgentChatMessageActions.vue';
 import AgentChatMessageAttachments from './AgentChatMessageAttachments.vue';
-import AgentChatToolSteps from './AgentChatToolSteps.vue';
+import AgentChatActivity from './AgentChatActivity.vue';
+import AgentChatUserMessageText from './AgentChatUserMessageText.vue';
 import AgentChatRetryError from './AgentChatRetryError.vue';
 import AgentMarkdownChunk from './AgentMarkdownChunk.vue';
 import AgentChatTaskSummary from './AgentChatTaskSummary.vue';
-import AgentTypingIndicator from './AgentTypingIndicator.vue';
+import AiTypingIndicator from '@/features/ai/shared/components/AiTypingIndicator.vue';
 import AgentBudgetNoticeCard from './AgentBudgetNoticeCard.vue';
+import AgentChatGuardrailReviewFailedCallout from './AgentChatGuardrailReviewFailedCallout.vue';
 import InteractiveCard from './interactive/InteractiveCard.vue';
 import type { AgentFixWithAssistantFailure, AgentSendToAssistantEvent } from '../types';
 import { looksLikeAgentChangeRequest } from '../utils/agent-change-request';
@@ -85,6 +92,20 @@ const props = defineProps<{
 	preparingSummary?: boolean;
 	/** The results were not summarized in time. */
 	summaryMissing?: boolean;
+	/** The thread has turns older than `messages`. */
+	hasOlderMessages?: boolean;
+	/** An older page is loading. */
+	loadingOlderMessages?: boolean;
+	/** The last older page failed to load. */
+	loadOlderMessagesFailed?: boolean;
+	/** Replaces the generic "Thinking" of the thinking blocks. The Assistant sets it. */
+	thinkingLabel?: string;
+	/** Replaces the generic "Session stopped" of a stopped turn. The Assistant sets it. */
+	stoppedLabel?: string;
+	/** The chat runs in test mode. */
+	testRun?: boolean;
+	/** The open card that the panel shows in place of the composer. */
+	dockedToolCallId?: string;
 }>();
 
 const emit = defineEmits<{
@@ -97,14 +118,34 @@ const emit = defineEmits<{
 	];
 	sendToAssistant: [event?: AgentSendToAssistantEvent];
 	'increase-budget': [payload: { field: 'monthlyBudgetUsd' | 'sessionCostCapUsd'; amount: number }];
+	/** The user asks to load the older page again after a failure. */
+	'retry-load-older': [];
 }>();
 
-defineSlots<{
+const slots = defineSlots<{
 	/** Temporary status at the end of the transcript. */
 	status?: () => unknown;
 	/** Host actions for a finished agent reply, next to the default copy action. */
 	'message-actions'?: (props: { message: ChatMessage; executionId?: string }) => unknown;
+	/**
+	 * Content rendered directly below an assistant reply that executed tool calls (for example held actions).
+	 * `complete` is false while the reply can still get more tool calls.
+	 */
+	'after-reply'?: (props: { groupId: string; toolCalls: ToolCall[]; complete: boolean }) => unknown;
+	/**
+	 * The `references` of a user message, for example mentioned workflows. They
+	 * show before the files of the message, in the same group.
+	 */
+	'user-message-references'?: (props: { message: ChatMessage }) => unknown;
 }>();
+
+function showsReferences(message: ChatMessage): boolean {
+	return (
+		message.role === CHAT_MESSAGE_ROLE.USER &&
+		!!message.references?.length &&
+		!!slots['user-message-references']
+	);
+}
 
 const i18n = useI18n();
 const canSendToAssistant = computed(() =>
@@ -151,11 +192,13 @@ function externalWaitPlatform(tc: ToolCall): string | undefined {
 }
 
 /**
- * Tool approvals replace the composer. Answered chat cards collapse into
- * their tool-step summary. Display-only cards remain in the conversation.
+ * Tool approvals and docked cards replace the composer. Answered chat cards
+ * collapse into their tool-step summary. Display-only cards remain in the
+ * conversation.
  */
 function shouldRenderInteractive(payload: InteractivePayload): boolean {
 	if (payload.toolName === APPROVAL_TOOL_NAME) return false;
+	if (payload.toolCallId === props.dockedToolCallId) return false;
 	if (!payload.resolvedAt) return !!payload.runId;
 	return payload.toolName === N8N_CHAT_ACTION_TOOL_NAME && !isAwaitingCard(payload.input.card);
 }
@@ -209,9 +252,6 @@ function getMessageRenderItems(message: ChatMessage): MessageRenderItem[] {
 
 const interactionExtensions = inject(AGENTS_CHAT_INTERACTION_EXTENSIONS, undefined);
 
-const scrollRef = useTemplateRef<HTMLDivElement>('scrollRef');
-const statusRef = useTemplateRef<HTMLDivElement>('statusRef');
-
 /** True when the bubble of `message` shows something besides host events. */
 function hasBubbleContent(message: ChatMessage): boolean {
 	return !!(
@@ -224,7 +264,8 @@ function hasBubbleContent(message: ChatMessage): boolean {
 		message.interactive ||
 		message.interactives?.length ||
 		message.attachments?.length ||
-		message.budgetNotices?.length
+		message.budgetNotices?.length ||
+		message.guardrailNotices?.length
 	);
 }
 
@@ -280,8 +321,8 @@ const tailSummaryId = computed(() => {
 interface GroupToolCalls {
 	/** Calls that render as default tool steps. */
 	steps: ToolCall[];
-	/** Finished calls that a host extension renders in place of a step. */
-	hostResults: Array<{ toolCall: ToolCall; renderer: AgentsChatToolResultRenderer }>;
+	/** Finished calls that a host extension renders after the steps: in place of a step, or as a footer. */
+	hostResults: Array<{ key: string; toolCall: ToolCall; renderer: AgentsChatToolResultRenderer }>;
 }
 
 const NO_GROUP_TOOL_CALLS: GroupToolCalls = { steps: [], hostResults: [] };
@@ -304,8 +345,13 @@ const toolCallsByGroupId = computed(() => {
 		for (const toolCall of toolCalls) {
 			const renderer =
 				extensions.length > 0 ? findToolResultRenderer(toolCall, extensions) : undefined;
-			if (renderer) split.hostResults.push({ toolCall, renderer });
+			const { toolCallId } = toolCall;
+			if (renderer) split.hostResults.push({ key: `result-${toolCallId}`, toolCall, renderer });
 			else split.steps.push(toolCall);
+			const footer =
+				extensions.length > 0 ? findToolFooterRenderer(toolCall, extensions) : undefined;
+			if (footer)
+				split.hostResults.push({ key: `footer-${toolCallId}`, toolCall, renderer: footer });
 		}
 		byGroupId.set(group.id, split);
 	}
@@ -321,11 +367,22 @@ const retryErrorMessageId = computed(() => {
 	return props.retryMessageId && isRetryableChatError(message) ? message?.id : undefined;
 });
 
-const EMPTY_HOST_EVENT_ITEMS: AgentsChatHostEventItems = { start: [], end: [], thinking: [] };
+const EMPTY_HOST_EVENT_ITEMS: AgentsChatHostEventItems = {
+	start: [],
+	end: [],
+	thinking: [],
+	toolCalls: new Map(),
+};
+
+/** The calls that a group shows as tool steps, for host events that show next to their call. */
+function getStepToolCallIds(groupId: string): Set<string> {
+	return new Set(getGroupToolCalls(groupId).steps.map((toolCall) => toolCall.toolCallId));
+}
 
 /**
  * Host event components of each assistant group. `transient` events show only
  * before text. `thinking` events need the thinking block of the group.
+ * `tool-call` events need the tool step of their call.
  */
 const hostEventItems = computed(() => {
 	const itemsByGroupId = new Map<string, AgentsChatHostEventItems>();
@@ -339,6 +396,7 @@ const hostEventItems = computed(() => {
 					getHostEventItems(group.hostEvents, extensions, {
 						showTransient: !group.finalMessage?.content.trim(),
 						hasThinkingBlock: group.thinkingSegments.length > 0,
+						stepToolCallIds: getStepToolCallIds(group.id),
 					}),
 				);
 				break;
@@ -352,6 +410,7 @@ const hostEventItems = computed(() => {
 					getHostEventItems(sources, extensions, {
 						showTransient: !message.content.trim(),
 						hasThinkingBlock: group.thinkingSegments.length > 0,
+						stepToolCallIds: getStepToolCallIds(group.id),
 					}),
 				);
 				break;
@@ -381,13 +440,35 @@ const streamingGroupId = computed(() =>
 		: undefined,
 );
 
+/** The last reply while its run is active. More tool calls can still arrive in it. */
+const activeReplyGroupId = computed(() =>
+	props.messagingState !== 'idle' || props.messages.at(-1)?.status === CHAT_MESSAGE_STATUS.STREAMING
+		? displayGroups.value.at(-1)?.id
+		: undefined,
+);
+
+const UNSETTLED_TOOL_CALL_STATES: ReadonlySet<string> = new Set([
+	TOOL_CALL_STATE.PENDING,
+	TOOL_CALL_STATE.RUNNING,
+	TOOL_CALL_STATE.SUSPENDED,
+]);
+
+/** A reply is complete when its run has ended and each of its tool calls has settled. */
+function isReplyComplete(groupId: string, toolCalls: readonly ToolCall[]): boolean {
+	return (
+		groupId !== activeReplyGroupId.value &&
+		!toolCalls.some((toolCall) => UNSETTLED_TOOL_CALL_STATES.has(toolCall.state))
+	);
+}
+
 const formatChatDividerTimestamp = useChatDividerTimestamp();
 
 /**
  * Divider label by group id: the first user message gets one, and so does any
  * later user message whose gap since the previous one exceeds the window above.
  * Messages without a `createdAt` (older history) are skipped and never become
- * the "previous" reference.
+ * the "previous" reference. While older pages are not loaded, the first message
+ * gets no divider: the gap to the message before it is not known yet.
  */
 const dividerLabels = computed(() => {
 	const labels = new Map<string, string>();
@@ -400,8 +481,9 @@ const dividerLabels = computed(() => {
 		// A new local day always earns a divider, even inside the window: without
 		// it a chat that crosses midnight files today's messages under a
 		// "Yesterday at ..." heading.
-		if (
-			previousUserCreatedAt === undefined ||
+		if (previousUserCreatedAt === undefined) {
+			if (!props.hasOlderMessages) labels.set(group.id, formatChatDividerTimestamp(createdAt));
+		} else if (
 			createdAt - previousUserCreatedAt > TIME.HOUR ||
 			!isSameLocalDay(new Date(createdAt), new Date(previousUserCreatedAt))
 		) {
@@ -462,6 +544,21 @@ function isThinkingActive(message: ChatMessage): boolean {
 		message.status === CHAT_MESSAGE_STATUS.STREAMING ||
 		message.status === CHAT_MESSAGE_STATUS.AWAITING_USER
 	);
+}
+
+/** The thinking of a run sits on its head group but is live while the last group of the run is. */
+function getThinkingLiveState(group: TurnDisplayGroup): {
+	active: boolean;
+	awaitingInput: boolean;
+} {
+	const tail = group.runTail ?? group;
+	if (tail.kind === DISPLAY_GROUP_KIND.TOOL_RUN) {
+		return { active: tail.active || tail.awaitingInput, awaitingInput: tail.awaitingInput };
+	}
+	return {
+		active: isThinkingActive(tail.message),
+		awaitingInput: tail.message.status === CHAT_MESSAGE_STATUS.AWAITING_USER,
+	};
 }
 
 function getAssistantGroupContent(group: DisplayGroup): string {
@@ -607,108 +704,32 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 			? null
 			: openMemoryFooterGroupId.value;
 }
-
-// How close to the bottom the user has to be for incoming chunks to keep
-// following them. Small enough that a deliberate scroll-up breaks the lock,
-// large enough that sub-pixel DOM growth during markdown rendering doesn't
-// falsely count as "scrolled up".
-const SCROLL_STICK_THRESHOLD_PX = 80;
-
-/**
- * True when the user is (or was last) near the bottom of the chat and wants
- * incoming stream chunks to keep scrolling into view. Flipped to false when
- * the user scrolls up away from the bottom, and back to true when they
- * scroll back down or send a new message.
- */
-const isStickToBottom = ref(true);
-
-function isNearBottom(): boolean {
-	const el = scrollRef.value;
-	if (!el) return true;
-	return el.scrollHeight - el.scrollTop - el.clientHeight <= SCROLL_STICK_THRESHOLD_PX;
-}
-
-function onScroll(): void {
-	isStickToBottom.value = isNearBottom();
-}
-
-function scrollToBottom(): void {
-	void nextTick(() => {
-		// Double rAF — async children (markdown, highlighters) can grow content
-		// after the first frame, so we measure on the second one.
-		requestAnimationFrame(() => {
-			requestAnimationFrame(() => {
-				if (scrollRef.value) {
-					scrollRef.value.scrollTop = scrollRef.value.scrollHeight;
-					isStickToBottom.value = true;
-				}
-			});
-		});
-	});
-}
-
-function autoScrollIfSticky(): void {
-	if (isStickToBottom.value) scrollToBottom();
-}
-
-// Snap to the bottom on initial render with a preloaded history. Two hooks on
-// purpose: the watcher with `immediate: true` fires after setup / initial
-// render, and `onMounted` covers cases where the post-flush scroll measured an
-// incomplete height because async content (markdown, highlighters) was still
-// expanding.
-onMounted(() => {
-	if (props.messages.length > 0) scrollToBottom();
-});
-
-// New message appended. If it's the user's own message we always follow to
-// the bottom (they just sent — they want to see the response). For
-// assistant messages and state transitions, follow only if the user is
-// sticking to the bottom.
-watch(
-	() => props.messages.length,
-	(newLen, oldLen) => {
-		if ((oldLen ?? 0) < newLen) {
-			const last = props.messages[newLen - 1];
-			if (last?.role === CHAT_MESSAGE_ROLE.USER) {
-				scrollToBottom();
-				return;
-			}
-		}
-		autoScrollIfSticky();
-	},
-	{ flush: 'post' },
-);
-
-watch(() => props.messagingState, autoScrollIfSticky, { flush: 'post' });
-
-watch(() => props.preparingSummary, autoScrollIfSticky, { flush: 'post' });
-
-useResizeObserver(statusRef, autoScrollIfSticky);
-
-// Content within the last message grew (streaming text, tool calls, thinking,
-// host events). Only follow the stream down if the user is still near the
-// bottom — otherwise we yank them away from whatever they scrolled up to read.
-watch(
-	[
-		() => {
-			const last = props.messages[props.messages.length - 1];
-			if (!last) return '';
-			const thinking = getMessageThinkingSegments(last)
-				.map((segment) => segment.content)
-				.join('');
-			return `${last.content}|${last.toolCalls?.length ?? 0}|${getMessageInteractives(last).length}|${thinking}`;
-		},
-		// A new host event, or a keyed update of one, sets a new `hostEvents`
-		// array, so the reference changes even when the text does not.
-		() => props.messages.at(-1)?.hostEvents,
-	],
-	autoScrollIfSticky,
-	{ flush: 'post' },
-);
 </script>
 
 <template>
-	<div ref="scrollRef" :class="$style.messages" @scroll.passive="onScroll">
+	<div :class="$style.messages">
+		<!-- Takes no space, so the messages do not move when it shows or hides. -->
+		<div
+			v-if="loadingOlderMessages || loadOlderMessagesFailed"
+			:class="$style.olderMessagesStatus"
+			data-older-messages-status
+		>
+			<N8nSpinner v-if="loadingOlderMessages" data-testid="agent-chat-older-messages-loading" />
+			<!-- A thread too short to scroll cannot leave the top, so it needs a button to try again. -->
+			<div
+				v-else
+				:class="$style.olderMessagesError"
+				role="alert"
+				data-testid="agent-chat-older-messages-error"
+			>
+				<N8nText size="small" color="text-light">
+					{{ i18n.baseText('agents.chat.loadOlder.error') }}
+				</N8nText>
+				<N8nButton variant="ghost" size="xsmall" @click="emit('retry-load-older')">
+					{{ i18n.baseText('generic.retry') }}
+				</N8nButton>
+			</div>
+		</div>
 		<template v-for="group in displayGroups" :key="group.id">
 			<div
 				v-if="dividerLabels.has(group.id)"
@@ -736,19 +757,28 @@ watch(
 			>
 				<N8nChatMessage role="assistant">
 					<AgentChatHostEvents :items="getGroupHostEventItems(group.id).start" />
-					<AgentChatToolSteps
-						v-if="getGroupToolCalls(group.id).steps.length"
+					<AgentChatActivity
+						v-if="getGroupToolCalls(group.id).steps.length || group.thinkingSegments.length"
 						:tool-calls="getGroupToolCalls(group.id).steps"
+						:thinking="{
+							segments: group.thinkingSegments,
+							...getThinkingLiveState(group),
+							durationSec: getThinkingDurationSec(group.thinkingSegments),
+							idleLabel: props.thinkingLabel,
+							hostEvents: getGroupHostEventItems(group.id).thinking,
+						}"
 						:project-id="projectId"
 						:agent-id="agentId"
 						:can-fix-with-assistant="canSendToAssistant"
 						:dismissed-tool-call-ids="dismissedFixToolCallIds"
 						:execution-id="group.executionId"
+						:host-events="getGroupHostEventItems(group.id).toolCalls"
+						:test-run="testRun"
 						@fix-with-assistant="onFixWithAssistant(group, $event)"
 					/>
 					<div
 						v-for="result in getGroupToolCalls(group.id).hostResults"
-						:key="`result-${result.toolCall.toolCallId}`"
+						:key="result.key"
 						:class="$style.toolResult"
 						data-testid="agent-chat-host-tool-result"
 					>
@@ -801,15 +831,14 @@ watch(
 					/>
 					<div
 						v-else-if="group.finalMessage?.content"
-						:class="{ [$style.chatMessageError]: group.finalMessage.status === 'error' }"
+						:class="{ [$style.chatMessageError]: group.finalMessage.errorNotice }"
+						:data-testid="group.finalMessage.errorNotice ? 'agent-chat-error-notice' : undefined"
 					>
-						<div :class="$style.markdownContent">
-							<AgentMarkdownChunk
-								:source="group.finalMessage.content"
-								:can-open-build="standaloneBuilder && canSendToAssistant"
-								@open-build="onBuildLink($event, group.finalMessage)"
-							/>
-						</div>
+						<AgentMarkdownChunk
+							:source="group.finalMessage.content"
+							:can-open-build="standaloneBuilder && canSendToAssistant"
+							@open-build="onBuildLink($event, group.finalMessage)"
+						/>
 					</div>
 					<AgentBudgetNoticeCard
 						v-for="notice in group.budgetNotices"
@@ -819,25 +848,12 @@ watch(
 						:pending="budgetIncreasePending"
 						@increase="emit('increase-budget', $event)"
 					/>
+					<AgentChatGuardrailReviewFailedCallout
+						v-for="notice in group.guardrailNotices"
+						:key="notice.id"
+						:reason="notice.reason"
+					/>
 					<AgentChatHostEvents :items="getGroupHostEventItems(group.id).end" />
-					<template #after-actions>
-						<AiThinkingBlock
-							v-if="group.thinkingSegments.length"
-							:segments="group.thinkingSegments"
-							:active="group.active || group.awaitingInput"
-							:awaiting-input="group.awaitingInput"
-							:duration-sec="getThinkingDurationSec(group.thinkingSegments)"
-							test-id="agent-chat-thinking-block"
-						>
-							<AgentChatHostEvents :items="getGroupHostEventItems(group.id).thinking" />
-							<AiReasoningBlock
-								v-for="segment in group.thinkingSegments"
-								:key="segment.id"
-								:entry="segment"
-								:streaming="group.active && segment.endTime === undefined"
-							/>
-						</AiThinkingBlock>
-					</template>
 					<template #actions v-if="shouldShowAssistantFooter(group.id)">
 						<div :class="$style.messageFooter" :data-open="openMemoryFooterGroupId === group.id">
 							<AgentChatMemoryUsed
@@ -860,7 +876,7 @@ watch(
 							</AgentChatMessageActions>
 						</div>
 					</template>
-					<AgentTypingIndicator
+					<AiTypingIndicator
 						v-if="
 							group.id === streamingGroupId &&
 							!taskSummaryGroupIds.has(group.id) &&
@@ -869,6 +885,13 @@ watch(
 							!group.thinkingSegments.length
 						"
 						:class="$style.typingIndicator"
+					/>
+					<slot
+						v-if="$slots['after-reply'] && group.toolCalls.length > 0"
+						name="after-reply"
+						:group-id="group.id"
+						:tool-calls="group.toolCalls"
+						:complete="isReplyComplete(group.id, group.toolCalls)"
 					/>
 				</N8nChatMessage>
 			</div>
@@ -880,11 +903,21 @@ watch(
 				]"
 			>
 				<AgentChatMessageAttachments
-					v-if="group.message.attachments?.length && projectId && agentId"
-					:attachments="group.message.attachments"
+					v-if="
+						(group.message.attachments?.length || showsReferences(group.message)) &&
+						projectId &&
+						agentId
+					"
+					:attachments="group.message.attachments ?? []"
 					:project-id="projectId"
 					:agent-id="agentId"
-				/>
+				>
+					<slot
+						v-if="showsReferences(group.message)"
+						name="user-message-references"
+						:message="group.message"
+					/>
+				</AgentChatMessageAttachments>
 				<N8nText
 					v-if="group.message.role === CHAT_MESSAGE_ROLE.USER && group.message.author"
 					size="xsmall"
@@ -896,19 +929,28 @@ watch(
 				</N8nText>
 				<N8nChatMessage :role="group.message.role">
 					<AgentChatHostEvents :items="getGroupHostEventItems(group.id).start" />
-					<AgentChatToolSteps
-						v-if="getGroupToolCalls(group.id).steps.length"
+					<AgentChatActivity
+						v-if="getGroupToolCalls(group.id).steps.length || group.thinkingSegments.length"
 						:tool-calls="getGroupToolCalls(group.id).steps"
+						:thinking="{
+							segments: group.thinkingSegments,
+							...getThinkingLiveState(group),
+							durationSec: getThinkingDurationSec(group.thinkingSegments),
+							idleLabel: props.thinkingLabel,
+							hostEvents: getGroupHostEventItems(group.id).thinking,
+						}"
 						:project-id="projectId"
 						:agent-id="agentId"
 						:can-fix-with-assistant="canSendToAssistant"
 						:dismissed-tool-call-ids="dismissedFixToolCallIds"
 						:execution-id="group.message.executionId"
+						:host-events="getGroupHostEventItems(group.id).toolCalls"
+						:test-run="testRun"
 						@fix-with-assistant="onFixWithAssistant(group, $event)"
 					/>
 					<div
 						v-for="result in getGroupToolCalls(group.id).hostResults"
-						:key="`result-${result.toolCall.toolCallId}`"
+						:key="result.key"
 						:class="$style.toolResult"
 						data-testid="agent-chat-host-tool-result"
 					>
@@ -948,7 +990,7 @@ watch(
 						v-else-if="group.message.role === CHAT_MESSAGE_ROLE.USER && group.message.content"
 						:class="$style.chatMessage"
 					>
-						{{ group.message.content }}
+						<AgentChatUserMessageText :text="group.message.content" />
 					</div>
 					<div
 						v-else-if="group.message.stopReport"
@@ -961,7 +1003,7 @@ watch(
 								group.message.status !== CHAT_MESSAGE_STATUS.STREAMING
 							"
 						>
-							<div :class="[$style.chatMessage, $style.markdownContent, $style.stopReplyText]">
+							<div :class="[$style.chatMessage, $style.stopReplyText]">
 								<AgentMarkdownChunk
 									v-if="group.message.content.trim()"
 									:source="group.message.content"
@@ -979,6 +1021,14 @@ watch(
 							</N8nLink>
 						</template>
 					</div>
+					<div
+						v-else-if="isStoppedMessage(group.message)"
+						:class="$style.stoppedNotice"
+						data-testid="agent-chat-stopped"
+					>
+						<N8nIcon icon="circle-x" size="small" />
+						<span>{{ props.stoppedLabel ?? i18n.baseText('agentSessions.stopped') }}</span>
+					</div>
 					<template v-else>
 						<AgentChatRetryError
 							v-if="isRetryableChatError(group.message)"
@@ -992,15 +1042,14 @@ watch(
 						<template v-for="item in getMessageRenderItems(group.message)" v-else :key="item.key">
 							<div
 								v-if="item.type === 'text'"
-								:class="{ [$style.chatMessageError]: group.message.status === 'error' }"
+								:class="{ [$style.chatMessageError]: group.message.errorNotice }"
+								:data-testid="group.message.errorNotice ? 'agent-chat-error-notice' : undefined"
 							>
-								<div :class="$style.markdownContent">
-									<AgentMarkdownChunk
-										:source="item.text"
-										:can-open-build="standaloneBuilder && canSendToAssistant"
-										@open-build="onBuildLink($event, group.message)"
-									/>
-								</div>
+								<AgentMarkdownChunk
+									:source="item.text"
+									:can-open-build="standaloneBuilder && canSendToAssistant"
+									@open-build="onBuildLink($event, group.message)"
+								/>
 							</div>
 							<div v-else :class="$style.interactives">
 								<InteractiveCard
@@ -1020,6 +1069,11 @@ watch(
 						:can-increase="canIncreaseForNotice(notice)"
 						:pending="budgetIncreasePending"
 						@increase="emit('increase-budget', $event)"
+					/>
+					<AgentChatGuardrailReviewFailedCallout
+						v-for="notice in group.message.guardrailNotices ?? []"
+						:key="notice.id"
+						:reason="notice.reason"
 					/>
 					<AgentChatHostEvents :items="getGroupHostEventItems(group.id).end" />
 					<template #after-actions>
@@ -1057,26 +1111,6 @@ watch(
 								</N8nButton>
 							</template>
 						</N8nCallout>
-
-						<AiThinkingBlock
-							v-if="group.thinkingSegments.length"
-							:segments="group.thinkingSegments"
-							:active="isThinkingActive(group.message)"
-							:awaiting-input="group.message.status === CHAT_MESSAGE_STATUS.AWAITING_USER"
-							:duration-sec="getThinkingDurationSec(group.thinkingSegments)"
-							test-id="agent-chat-thinking-block"
-						>
-							<AgentChatHostEvents :items="getGroupHostEventItems(group.id).thinking" />
-							<AiReasoningBlock
-								v-for="segment in group.thinkingSegments"
-								:key="segment.id"
-								:entry="segment"
-								:streaming="
-									group.message.status === CHAT_MESSAGE_STATUS.STREAMING &&
-									segment.endTime === undefined
-								"
-							/>
-						</AiThinkingBlock>
 					</template>
 					<template #actions v-if="shouldShowAssistantFooter(group.id)">
 						<div :class="$style.messageFooter" :data-open="openMemoryFooterGroupId === group.id">
@@ -1100,7 +1134,7 @@ watch(
 							/>
 						</div>
 					</template>
-					<AgentTypingIndicator
+					<AiTypingIndicator
 						v-if="
 							group.message.role === CHAT_MESSAGE_ROLE.ASSISTANT &&
 							!taskSummaryGroupIds.has(group.id) &&
@@ -1111,22 +1145,38 @@ watch(
 						"
 						:class="$style.typingIndicator"
 					/>
+					<slot
+						v-if="
+							$slots['after-reply'] &&
+							group.message.role === CHAT_MESSAGE_ROLE.ASSISTANT &&
+							group.message.toolCalls?.length
+						"
+						name="after-reply"
+						:group-id="group.id"
+						:tool-calls="group.message.toolCalls"
+						:complete="
+							group.message.status !== CHAT_MESSAGE_STATUS.STREAMING &&
+							isReplyComplete(group.id, group.message.toolCalls)
+						"
+					/>
 				</N8nChatMessage>
 			</div>
 		</template>
 
 		<div v-if="(preparingSummary || summaryMissing) && !tailSummaryId" :class="$style.message">
-			<AgentChatTaskSummary :preparing="!!preparingSummary" :trace-route="taskTraceRoute" />
+			<N8nChatMessage role="assistant">
+				<AgentChatTaskSummary :preparing="!!preparingSummary" :trace-route="taskTraceRoute" />
+			</N8nChatMessage>
 		</div>
 		<div
 			v-else-if="messagingState === 'waitingFirstChunk' && !tailSummaryId"
 			:class="$style.message"
 		>
 			<div :class="$style.content">
-				<AgentTypingIndicator :class="$style.typingIndicator" />
+				<AiTypingIndicator :class="$style.typingIndicator" />
 			</div>
 		</div>
-		<div v-if="$slots.status" ref="statusRef" :class="$style.message">
+		<div v-if="$slots.status" :class="$style.message">
 			<slot name="status" />
 		</div>
 	</div>
@@ -1134,10 +1184,8 @@ watch(
 
 <style lang="scss" module>
 .messages {
-	flex: 1;
-	width: 100%;
-	min-height: 0;
-	overflow-y: auto;
+	// A host panel can cover the end of the chat. The messages center in the space it leaves.
+	width: calc(100% - var(--agent-chat-reserved-end, 0px));
 	padding: var(--spacing--lg) var(--spacing--md) var(--spacing--sm);
 	padding-bottom: var(--spacing--xl);
 	display: flex;
@@ -1145,15 +1193,34 @@ watch(
 	gap: var(--spacing--sm);
 	max-width: var(--agent-chat-max-width, 800px);
 	margin: 0 auto;
+	// An offset, not a transform: a transform would move fixed-position descendants.
+	position: relative;
+	left: calc(var(--agent-chat-reserved-end, 0px) / -2);
+}
 
-	// AGENT: use mixin instead
-	mask-image: linear-gradient(to bottom, black 0%, black 95%, transparent 100%);
+// Sticks to the top of the view. The zero height and the negative margin
+// cancel the flex gap, so the status takes no space.
+.olderMessagesStatus {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	display: flex;
+	justify-content: center;
+	align-items: flex-start;
+	height: 0;
+	margin-bottom: calc(-1 * var(--spacing--sm));
+	overflow: visible;
+}
 
-	// AGENT: Use mixin insteasd
-	scrollbar-width: none;
-	&::-webkit-scrollbar {
-		display: none;
-	}
+.olderMessagesError {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--2xs);
+	padding: var(--spacing--4xs) var(--spacing--4xs) var(--spacing--4xs) var(--spacing--sm);
+	background-color: var(--background--surface);
+	border: var(--border);
+	border-radius: var(--radius--full);
+	box-shadow: var(--shadow--xs);
 }
 
 .message {
@@ -1207,6 +1274,14 @@ watch(
 .toolResult {
 	margin-top: var(--spacing--2xs);
 	margin-bottom: var(--spacing--2xs);
+}
+
+.stoppedNotice {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--3xs);
+	font-size: var(--font-size--2xs);
+	color: var(--color--text--tint-1);
 }
 
 /* Stretches past the right-aligned user bubble it follows, and stacks the
@@ -1267,7 +1342,11 @@ watch(
 	color: var(--text-color--danger);
 }
 
+/* Takes the row of the thinking header that replaces it, so the dots have the
+   same space above and below. */
 .typingIndicator {
-	margin-top: var(--spacing--xs);
+	align-items: center;
+	height: calc(var(--font-size--sm) * var(--line-height--lg));
+	margin-block: var(--spacing--4xs);
 }
 </style>

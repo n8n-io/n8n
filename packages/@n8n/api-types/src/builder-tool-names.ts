@@ -6,6 +6,8 @@
  * former name to `LEGACY_BUILDER_TOOL_NAMES` so stored data still resolves.
  */
 
+import { isRecord } from '@n8n/utils/is-record';
+
 /** Tools that the Instance AI orchestrator uses to build workflows. */
 export const WORKFLOW_BUILDER_TOOL_NAMES = {
 	LIST_WORKFLOWS: 'list_workflows',
@@ -91,6 +93,7 @@ export const SHARED_BUILDER_TOOL_NAMES = {
 	INSERT_DATA_TABLE_ROWS: 'insert_data_table_rows',
 	UPDATE_DATA_TABLE_ROWS: 'update_data_table_rows',
 	DELETE_DATA_TABLE_ROWS: 'delete_data_table_rows',
+	CHANGE_DATA_TABLES: 'change_data_tables',
 	LIST_PROJECTS: 'list_projects',
 	LIST_TAGS: 'list_tags',
 	TAG_WORKFLOW: 'tag_workflow',
@@ -103,6 +106,15 @@ export const SHARED_BUILDER_TOOL_NAMES = {
 	GET_NODE_TYPES: 'get_node_types',
 	GET_NODE_PARAMETER_OPTIONS: 'get_node_parameter_options',
 	EXECUTE_NODE: 'execute_node',
+	CREATE_APP: 'create_app',
+	LIST_APPS: 'list_apps',
+	GET_APP: 'get_app',
+	OPEN_APP: 'open_app',
+	LIST_APP_BINDINGS: 'list_app_bindings',
+	BIND_APP_RESOURCE: 'bind_app_resource',
+	UNBIND_APP_RESOURCE: 'unbind_app_resource',
+	COMMIT_APP: 'commit_app',
+	DISCARD_APP_CHANGES: 'discard_app_changes',
 } as const;
 
 export type WorkflowBuilderToolName =
@@ -226,9 +238,14 @@ export const DATA_TABLE_TOOL_NAME_BY_ACTION = {
 
 export type DataTableToolAction = keyof typeof DATA_TABLE_TOOL_NAME_BY_ACTION;
 
-export const DATA_TABLE_TOOL_NAMES: readonly string[] = Object.values(
-	DATA_TABLE_TOOL_NAME_BY_ACTION,
-);
+/** One tool that applies an ordered list of table changes behind a single approval. */
+export const CHANGE_DATA_TABLES_TOOL_NAME = SHARED_BUILDER_TOOL_NAMES.CHANGE_DATA_TABLES;
+
+/** Every data table tool name, including the batch tool that has no single action. */
+export const DATA_TABLE_TOOL_NAMES: readonly string[] = [
+	...Object.values(DATA_TABLE_TOOL_NAME_BY_ACTION),
+	CHANGE_DATA_TABLES_TOOL_NAME,
+];
 
 function isDataTableToolAction(key: string): key is DataTableToolAction {
 	return Object.hasOwn(DATA_TABLE_TOOL_NAME_BY_ACTION, key);
@@ -238,6 +255,33 @@ function isDataTableToolAction(key: string): key is DataTableToolAction {
 export const DATA_TABLE_TOOL_ACTIONS: readonly DataTableToolAction[] = Object.keys(
 	DATA_TABLE_TOOL_NAME_BY_ACTION,
 ).filter(isDataTableToolAction);
+
+export const DATA_TABLE_READ_TOOL_ACTIONS = [
+	'list',
+	'schema',
+	'query',
+] as const satisfies readonly DataTableToolAction[];
+
+export type DataTableReadToolAction = (typeof DATA_TABLE_READ_TOOL_ACTIONS)[number];
+export type DataTableWriteToolAction = Exclude<DataTableToolAction, DataTableReadToolAction>;
+
+/** Whether a value names a data table action that changes data or schema. */
+export function isDataTableWriteToolAction(value: unknown): value is DataTableWriteToolAction {
+	return (
+		typeof value === 'string' &&
+		isDataTableToolAction(value) &&
+		!DATA_TABLE_READ_TOOL_ACTIONS.some((read) => read === value)
+	);
+}
+
+/** Every action that is not a read. The batch tool now runs these. */
+export const DATA_TABLE_WRITE_TOOL_ACTIONS: readonly DataTableWriteToolAction[] =
+	DATA_TABLE_TOOL_ACTIONS.filter(isDataTableWriteToolAction);
+
+/** Former one-action write tools. Stored calls still use these names, so keep them. */
+export const DATA_TABLE_WRITE_TOOL_NAMES: readonly string[] = DATA_TABLE_WRITE_TOOL_ACTIONS.map(
+	(action) => DATA_TABLE_TOOL_NAME_BY_ACTION[action],
+);
 
 /** Returns the action that a data table tool performs. Session grant keys still use the action. */
 export function getDataTableToolAction(toolName: string): DataTableToolAction | undefined {
@@ -312,6 +356,31 @@ export const WORKSPACE_FOLDER_TOOL_ACTIONS: readonly WorkspaceToolAction[] = [
 
 const SPLIT_WORKSPACE_TOOL: SplitBuilderTool = { actions: INSTANCE_TOOL_NAME_BY_ACTION };
 
+/** The tool for each n8n App action. */
+export const APP_TOOL_NAME_BY_ACTION = {
+	create: SHARED_BUILDER_TOOL_NAMES.CREATE_APP,
+	list: SHARED_BUILDER_TOOL_NAMES.LIST_APPS,
+	get: SHARED_BUILDER_TOOL_NAMES.GET_APP,
+	open: SHARED_BUILDER_TOOL_NAMES.OPEN_APP,
+	bindings: SHARED_BUILDER_TOOL_NAMES.LIST_APP_BINDINGS,
+	bind: SHARED_BUILDER_TOOL_NAMES.BIND_APP_RESOURCE,
+	unbind: SHARED_BUILDER_TOOL_NAMES.UNBIND_APP_RESOURCE,
+	commit: SHARED_BUILDER_TOOL_NAMES.COMMIT_APP,
+	discard: SHARED_BUILDER_TOOL_NAMES.DISCARD_APP_CHANGES,
+} as const;
+
+export type AppToolAction = keyof typeof APP_TOOL_NAME_BY_ACTION;
+
+export const APP_TOOL_NAMES: readonly string[] = Object.values(APP_TOOL_NAME_BY_ACTION);
+
+function isAppToolAction(key: string): key is AppToolAction {
+	return Object.hasOwn(APP_TOOL_NAME_BY_ACTION, key);
+}
+
+/** Derived from the map, so a new action always gets a registered tool. */
+export const APP_TOOL_ACTIONS: readonly AppToolAction[] =
+	Object.keys(APP_TOOL_NAME_BY_ACTION).filter(isAppToolAction);
+
 /** Former multi-action tools that became one tool for each action. Never remove an entry. */
 export const SPLIT_BUILDER_TOOLS: Readonly<Record<string, SplitBuilderTool>> = {
 	credentials: SPLIT_CREDENTIALS_TOOL,
@@ -378,6 +447,35 @@ export function getExecutionCallAction(
 		return EXECUTION_TOOL_ACTIONS.find((known) => known === action);
 	}
 	return EXECUTION_TOOL_ACTIONS.find((known) => EXECUTION_TOOL_NAME_BY_ACTION[known] === toolName);
+}
+
+/**
+ * Whether a tool call gives conversation files to a run. The run can send the
+ * files to an outside service, so the user confirms each such call: no "Always
+ * allow" grant, `always_allow` permission or Auto mode judge approves it.
+ */
+export function callCarriesInputFiles(toolName: string, args: unknown): boolean {
+	if (!isRecord(args)) return false;
+	const executionAction = getExecutionCallAction(toolName, args.action);
+	if (executionAction === 'run') return hasEntries(args.files);
+	if (executionAction === 'run-step') return itemsCarryFiles(args.mockInput);
+	const resolved = resolveBuilderToolName(toolName);
+	if (
+		resolved === SHARED_BUILDER_TOOL_NAMES.EXECUTE_NODE ||
+		(resolved === WORKFLOW_BUILDER_TOOL_NAMES.NODES && args.action === 'execute')
+	) {
+		return itemsCarryFiles(args.input);
+	}
+	return false;
+}
+
+function hasEntries(value: unknown): boolean {
+	return isRecord(value) && Object.keys(value).length > 0;
+}
+
+/** Whether any input item names files, as in `[{ json, files: { data: fileId } }]`. */
+function itemsCarryFiles(items: unknown): boolean {
+	return Array.isArray(items) && items.some((item) => isRecord(item) && hasEntries(item.files));
 }
 
 /** Whether a stored tool name is the former multi-action workspace tool. */

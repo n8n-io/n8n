@@ -19,7 +19,7 @@ import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import Csrf from 'csrf';
 import type { Request, Response } from 'express';
-import { Credentials, Cipher } from 'n8n-core';
+import { Credentials } from 'n8n-core';
 import type { ICredentialDataDecryptedObject, IWorkflowExecuteAdditionalData } from 'n8n-workflow';
 import { jsonParse, MANAGED_VERSION_KEY } from 'n8n-workflow';
 
@@ -34,7 +34,6 @@ import {
 	BadRequestError,
 	NotFoundError,
 	OperationalError,
-	UnexpectedError,
 	UserError,
 } from '@n8n/errors';
 import type { OAuthRequest } from '@/requests';
@@ -60,6 +59,7 @@ import pkceChallenge from 'pkce-challenge';
 import * as qs from 'querystring';
 import split from 'lodash/split';
 import { ExternalHooks } from '@/external-hooks';
+import type { RelayEventMap } from '@/events/maps/relay.event-map';
 import { createHmac } from 'crypto';
 import type { RequestOptions } from 'oauth-1.0a';
 import clientOAuth1 from 'oauth-1.0a';
@@ -89,9 +89,7 @@ export type OauthFlowState = {
 	/**
 	 * The CSRF state payload (credential id, origin, user identity, browser
 	 * binding hash, and for dynamic credentials the caller's bearer token).
-	 * Held here instead of encrypted in the `state` URL parameter so the
-	 * authorization URL stays small. Optional so flows started before this
-	 * change (which carried the payload in the URL) still resolve.
+	 * The callback reads it only from here, never from the `state` URL parameter.
 	 */
 	stateData?: CreateCsrfStateData;
 	/** OAuth2 PKCE verifier, needed to exchange the code in the callback. */
@@ -127,7 +125,13 @@ export function isAuthorizationResponseIssuerValid(
 	return iss === flowState.issuer;
 }
 
+type ClientRegistrationResult = Pick<
+	RelayEventMap['oauth-client-registered'],
+	'method' | 'serverSupportsCimd' | 'serverSupportsDcr'
+>;
+
 const OAUTH_FLOW_CACHE_PREFIX = 'oauth:flow:';
+const INVALID_CALLBACK_STATE_MESSAGE = 'The OAuth callback state is invalid!';
 const OAUTH_REQUEST_TIMEOUT_MS = 30 * Time.seconds.toMilliseconds; // This might be added to a OAuth Config (there is currently none)
 const OFFLINE_ACCESS_SCOPE = 'offline_access';
 
@@ -140,6 +144,25 @@ export interface OAuth2CredentialRefreshResult {
 export interface OAuth2CredentialTokenRevision {
 	accessToken?: string;
 	expiresAt?: number;
+}
+
+function getOAuth2AccessToken(tokenData: unknown): string | undefined {
+	if (!isRecord(tokenData)) return undefined;
+	const accessToken = tokenData.access_token ?? tokenData.accessToken;
+	return typeof accessToken === 'string' && accessToken.length > 0 ? accessToken : undefined;
+}
+
+/**
+ * The access token and expiry of stored OAuth2 token data. `refreshOAuth2CredentialById`
+ * compares them, so it does not repeat a refresh that another caller already finished.
+ */
+export function getOAuth2TokenRevision(tokenData: unknown): OAuth2CredentialTokenRevision {
+	const accessToken = getOAuth2AccessToken(tokenData);
+	const expiresAt = isRecord(tokenData) ? Number(tokenData.n8n_expires_at) : Number.NaN;
+	return {
+		...(accessToken ? { accessToken } : {}),
+		...(Number.isFinite(expiresAt) ? { expiresAt } : {}),
+	};
 }
 
 export function shouldSkipAuthOnOAuthCallback() {
@@ -197,7 +220,6 @@ export class OauthService {
 		private readonly urlService: UrlService,
 		private readonly globalConfig: GlobalConfig,
 		private readonly externalHooks: ExternalHooks,
-		private readonly cipher: Cipher,
 		private readonly dynamicCredentialsProxy: DynamicCredentialsProxy,
 		private readonly authService: AuthService,
 		private readonly oauthJweServiceProxy: OAuthJweServiceProxy,
@@ -532,8 +554,8 @@ export class OauthService {
 
 	/**
 	 * Read the per-flow OAuth state without consuming it. Used while decoding the
-	 * callback `state` to recover the payload that used to live in the URL; the
-	 * entry is still consumed (deleted) later by {@link consumeOauthFlowState}.
+	 * callback `state` to recover the flow payload; the entry is still consumed
+	 * (deleted) later by {@link consumeOauthFlowState}.
 	 */
 	protected async peekOauthFlowState(stateToken: string): Promise<OauthFlowState | undefined> {
 		return await this.cacheService.get<OauthFlowState>(this.oauthFlowCacheKey(stateToken));
@@ -562,51 +584,47 @@ export class OauthService {
 	}
 
 	protected async decodeCsrfState(
-		encodedState: string,
+		encodedState: unknown,
 		req: AuthenticatedRequest,
 	): Promise<[CsrfState & CreateCsrfStateData, CredentialsEntity | null]> {
-		const errorMessage = 'Invalid state format';
-		const decodedState = Buffer.from(encodedState, 'base64').toString();
-		const decoded = jsonParse<CsrfState>(decodedState, {
-			errorMessage,
+		// The query parser can also produce an array or an object for `state`.
+		if (typeof encodedState !== 'string') {
+			throw new BadRequestError(INVALID_CALLBACK_STATE_MESSAGE);
+		}
+		const decoded = jsonParse<unknown>(Buffer.from(encodedState, 'base64').toString(), {
+			fallbackValue: null,
 		});
-
-		// The CSRF state payload now lives server-side in the per-flow cache (keyed
-		// by the state token). Fall back to the encrypted URL blob for flows that
-		// were initiated before this change and are still in flight.
-		const flowState =
-			typeof decoded.token === 'string' ? await this.peekOauthFlowState(decoded.token) : undefined;
-		const decryptedState =
-			flowState?.stateData ??
-			(typeof decoded.data === 'string'
-				? jsonParse<CreateCsrfStateData>(await this.cipher.decryptV2(decoded.data), {
-						errorMessage,
-					})
-				: undefined);
-
-		// A parseable token with no recoverable payload means the per-flow entry is
-		// gone — the flow was already consumed (replay) or expired out of the cache.
-		// Surface that as an invalid callback state rather than a generic format error.
-		if (!decryptedState) {
-			throw new UnexpectedError('The OAuth callback state is invalid!');
+		if (!isRecord(decoded) || typeof decoded.token !== 'string') {
+			throw new BadRequestError(INVALID_CALLBACK_STATE_MESSAGE);
 		}
 
-		if (typeof decryptedState.cid !== 'string' || typeof decoded.token !== 'string') {
-			throw new UnexpectedError(errorMessage);
+		// The CSRF state payload lives only in the per-flow cache, keyed by the state
+		// token. Other fields in the URL state are ignored. A missing entry means the
+		// flow never existed, was already consumed, or expired. All invalid states
+		// produce the same error.
+		const flowState = await this.peekOauthFlowState(decoded.token);
+		const stateData = flowState?.stateData;
+		if (!stateData || typeof stateData.cid !== 'string') {
+			throw new BadRequestError(INVALID_CALLBACK_STATE_MESSAGE);
 		}
+
+		const csrfState: CsrfState = {
+			token: decoded.token,
+			createdAt: typeof decoded.createdAt === 'number' ? decoded.createdAt : 0,
+		};
 
 		// Browser binding check runs before any origin-specific branch, so that
 		// dynamic-credential and N8N_SKIP_AUTH_ON_OAUTH_CALLBACK flows — which
 		// otherwise have no user-identity check at callback time — are also
 		// protected. A bindingHash is only set when binding was enabled at /auth;
 		// states without it pre-date the feature and are accepted.
-		if (typeof decryptedState.bindingHash === 'string' && decryptedState.bindingHash.length > 0) {
-			const result = this.browserBindingService.verifyBinding(req, decryptedState.bindingHash);
+		if (typeof stateData.bindingHash === 'string' && stateData.bindingHash.length > 0) {
+			const result = this.browserBindingService.verifyBinding(req, stateData.bindingHash);
 			if (!result.ok) {
 				this.eventService.emit('oauth-callback-binding-rejected', {
 					reason: result.reason,
-					credentialId: decryptedState.cid,
-					origin: decryptedState.origin,
+					credentialId: stateData.cid,
+					origin: stateData.origin,
 				});
 				throw new AuthError(
 					'This OAuth flow was started in a different browser. Please retry from your original window.',
@@ -623,36 +641,33 @@ export class OauthService {
 		// flag does not relax this: a dynamic flow that cannot carry the session uses
 		// N8N_OAUTH_BROWSER_BINDING instead. Externally started flows (external-subject
 		// resolvers) carry no userId and keep the unauthenticated path.
-		if (decryptedState.origin === 'dynamic-credential') {
-			if (decryptedState.userId !== undefined && decryptedState.userId !== req.user?.id) {
+		if (stateData.origin === 'dynamic-credential') {
+			if (stateData.userId !== undefined && stateData.userId !== req.user?.id) {
 				throw new AuthError('Unauthorized');
 			}
 			return [
-				{ ...decoded, ...decryptedState },
-				await this.getCredentialWithoutUser(decryptedState.cid, { onlyProjectCredentials: true }),
+				{ ...csrfState, ...stateData },
+				await this.getCredentialWithoutUser(stateData.cid, { onlyProjectCredentials: true }),
 			];
 		}
 
 		// Static credentials: skip user validation only when N8N_SKIP_AUTH_ON_OAUTH_CALLBACK is true (e.g. embed/iframe)
 		if (skipAuthOnOAuthCallback) {
-			return [
-				{ ...decoded, ...decryptedState },
-				await this.getCredentialWithoutUser(decryptedState.cid),
-			];
+			return [{ ...csrfState, ...stateData }, await this.getCredentialWithoutUser(stateData.cid)];
 		}
 
-		if (req.user?.id === undefined || decryptedState.userId !== req.user.id) {
+		if (req.user?.id === undefined || stateData.userId !== req.user.id) {
 			throw new AuthError('Unauthorized');
 		}
 
 		const credential = await this.credentialsFinderService.findCredentialForUser(
-			decryptedState.cid,
+			stateData.cid,
 			req.user,
 			['credential:update'],
 			{ includeInstanceCredentials: true },
 		);
 
-		return [{ ...decoded, ...decryptedState }, credential];
+		return [{ ...csrfState, ...stateData }, credential];
 	}
 
 	protected verifyCsrfState(flowState: OauthFlowState | undefined, state: CsrfState): boolean {
@@ -690,7 +705,7 @@ export class OauthService {
 		const flowState = await this.consumeOauthFlowState(state.token);
 
 		if (!flowState || !this.verifyCsrfState(flowState, state)) {
-			throw new UnexpectedError('The OAuth callback state is invalid!');
+			throw new BadRequestError(INVALID_CALLBACK_STATE_MESSAGE);
 		}
 
 		// The state holds the verified starter; the callback request may carry no user at all.
@@ -907,26 +922,11 @@ export class OauthService {
 			: merged;
 	}
 
-	private getOAuth2AccessToken(tokenData: unknown): string | undefined {
-		if (!isRecord(tokenData)) return undefined;
-		const accessToken = tokenData.access_token ?? tokenData.accessToken;
-		return typeof accessToken === 'string' && accessToken.length > 0 ? accessToken : undefined;
-	}
-
-	private getOAuth2TokenRevision(tokenData: unknown): OAuth2CredentialTokenRevision {
-		const accessToken = this.getOAuth2AccessToken(tokenData);
-		const expiresAt = isRecord(tokenData) ? Number(tokenData.n8n_expires_at) : Number.NaN;
-		return {
-			...(accessToken ? { accessToken } : {}),
-			...(Number.isFinite(expiresAt) ? { expiresAt } : {}),
-		};
-	}
-
 	private oauth2TokenRevisionChanged(
 		initial: OAuth2CredentialTokenRevision,
 		current: ClientOAuth2TokenData,
 	): boolean {
-		const currentRevision = this.getOAuth2TokenRevision(current);
+		const currentRevision = getOAuth2TokenRevision(current);
 		return (
 			initial.accessToken !== currentRevision.accessToken ||
 			initial.expiresAt !== currentRevision.expiresAt
@@ -935,7 +935,7 @@ export class OauthService {
 
 	private buildOAuth2RefreshResult(
 		tokenData: ClientOAuth2TokenData,
-		accessToken = this.getOAuth2AccessToken(tokenData),
+		accessToken = getOAuth2AccessToken(tokenData),
 	): OAuth2CredentialRefreshResult | null {
 		if (!accessToken) return null;
 
@@ -973,7 +973,7 @@ export class OauthService {
 		const oauthCredentials = await this.getOAuthCredentials<OAuth2CredentialData>(credential);
 		const oauthTokenData = oauthCredentials.oauthTokenData as ClientOAuth2TokenData | undefined;
 		if (!oauthTokenData) return null;
-		const tokenRevision = knownTokenRevision ?? this.getOAuth2TokenRevision(oauthTokenData);
+		const tokenRevision = knownTokenRevision ?? getOAuth2TokenRevision(oauthTokenData);
 
 		const runRefresh = async (): Promise<OAuth2CredentialRefreshResult | null> => {
 			const currentCredential = await this.credentialsRepository.findOne({
@@ -1219,14 +1219,29 @@ export class OauthService {
 		// Automatic registration returns the server metadata. The callback checks `iss` against its issuer.
 		let authorizationServerMetadata: OAuthAuthorizationServerMetadata | undefined;
 		if (oauthCredentials.useDynamicClientRegistration && oauthCredentials.serverUrl) {
-			authorizationServerMetadata = await this.registerClient(
-				oauthCredentials,
-				authorizationServerUrl!,
-				toUpdate,
-				toDelete,
-				discoveredScopes,
-				this.getDeclaredScope(credential.type),
-			);
+			const registration: ClientRegistrationResult = {};
+			let success = false;
+			try {
+				authorizationServerMetadata = await this.registerClient(
+					oauthCredentials,
+					authorizationServerUrl!,
+					toUpdate,
+					toDelete,
+					discoveredScopes,
+					this.getDeclaredScope(credential.type),
+					registration,
+				);
+				success = true;
+			} finally {
+				this.eventService.emit('oauth-client-registered', {
+					userId: csrfUserId(csrfData),
+					credentialId: credential.id,
+					credentialType: credential.type,
+					...registration,
+					success,
+					cimdEnabled: this.globalConfig.auth.oauthCimdEnabled,
+				});
+			}
 		}
 
 		this.validateOAuthUrlOrThrow(oauthCredentials.authUrl ?? '');
@@ -1276,8 +1291,8 @@ export class OauthService {
 		const returnUri = oAuthObj.code.getUri();
 
 		this.logger.debug('OAuth2 authorization url created for credential', {
-			csrfData,
 			credentialId: credential.id,
+			origin: csrfData.origin,
 		});
 
 		return returnUri.toString();
@@ -1302,6 +1317,7 @@ export class OauthService {
 		toDelete: string[],
 		discoveredResourceScopes?: string[],
 		declaredScope?: string,
+		registration: ClientRegistrationResult = {},
 	): Promise<OAuthAuthorizationServerMetadata> {
 		// Step 2: Discover Authorization Server Metadata (RFC 8414 / OpenID Connect)
 		const dcrAuthorizationServerUrl = authorizationServerUrl ?? oauthCredentials.serverUrl;
@@ -1393,7 +1409,10 @@ export class OauthService {
 		}
 
 		const clientMetadataUrl = this.selectClientMetadataUrl(metadata, oauthCredentials);
+		registration.serverSupportsCimd = metadata.client_id_metadata_document_supported === true;
+		registration.serverSupportsDcr = registration_endpoint !== undefined;
 		if (clientMetadataUrl) {
+			registration.method = 'cimd';
 			// With CIMD the metadata document URL is the client ID, so no registration request is sent.
 			this.applyDcrManagedFields(oauthCredentials, toUpdate, toDelete, {
 				authUrl: authorization_endpoint,
@@ -1408,10 +1427,12 @@ export class OauthService {
 		}
 
 		if (!registration_endpoint) {
+			registration.method = 'none_available';
 			throw new BadRequestError(
 				'The OAuth2 server does not support automatic client registration. Enter the client ID of your own OAuth app instead.',
 			);
 		}
+		registration.method = 'dcr';
 
 		const { grantType, authentication, usePkce } = this.selectGrantTypeAndAuthenticationMethod(
 			metadata.grant_types_supported ?? ['authorization_code', 'implicit'],
@@ -1639,8 +1660,8 @@ export class OauthService {
 		});
 
 		this.logger.debug('OAuth1 authorization url created for credential', {
-			csrfData,
 			credentialId: credential.id,
+			origin: csrfData.origin,
 		});
 
 		return returnUri;

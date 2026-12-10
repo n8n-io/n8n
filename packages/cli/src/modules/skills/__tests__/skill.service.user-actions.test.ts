@@ -12,7 +12,7 @@ import type { SkillVersion } from '../database/entities/skill-version.entity';
 import type { Skill } from '../database/entities/skill.entity';
 import type { SkillAccessService } from '../services/skill-access.service';
 import type { SkillService } from '../services/skill.service';
-import type { ResolvedSkillRow } from '../utils/skill-content';
+import { toAgentSkill, type ResolvedSkillRow } from '../utils/skill-content';
 
 vi.mock('@n8n/permissions', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@n8n/permissions')>()),
@@ -75,11 +75,12 @@ describe('SkillService user actions', () => {
 		telemetry: skillsTelemetry,
 		usage,
 		skillUsage,
-		assistantGate: rollout,
 		access,
 		links,
 		skillSyncGate,
 		service,
+		instanceWriteAccess,
+		syncedFrom,
 	} = createSkillServices();
 	let canAccess: MockInstance<SkillAccessService['canAccess']>;
 	let accessCheck: MockInstance<SkillAccessService['accessCheck']>;
@@ -93,13 +94,14 @@ describe('SkillService user actions', () => {
 	let visible: Skill[];
 
 	beforeEach(async () => {
+		instanceWriteAccess.setReadOnly(false);
+		syncedFrom.of.mockReset();
 		await resetSkillMocks({ skills: repository, usage, txRunner, links, skillSyncGate });
 		// Support bot is the only agent, in project-1, and uses no skill.
 		await usage.seed({
 			agents: [{ key: 'agent-1', name: 'Support bot', project: 'project-1' }],
 			skills: [],
 		});
-		rollout.isEnabled.mockResolvedValue(true);
 		visible = Object.keys(NAMES).map((id) => skill(id));
 		projectScopeService.getProjectIds.mockResolvedValue(['project-1']);
 		vi.mocked(hasGlobalScope).mockReturnValue(false);
@@ -126,7 +128,8 @@ describe('SkillService user actions', () => {
 				new Map(visible.filter((s) => ids.includes(s.id)).map((s) => [s.id, row(s, 2)] as const)),
 		);
 		repository.findProjects.mockImplementation(
-			async (ids) => new Map(ids.map((id) => [id, { name: 'Team', type: 'team' as const }])),
+			async (ids) =>
+				new Map(ids.map((id) => [id, { name: 'Team', type: 'team' as const, icon: null }])),
 		);
 		canAccess = vi.spyOn(access, 'canAccess').mockResolvedValue(true);
 		accessCheck = vi.spyOn(access, 'accessCheck').mockResolvedValue(() => true);
@@ -141,6 +144,48 @@ describe('SkillService user actions', () => {
 	});
 
 	describe('list', () => {
+		it.each([false, true])('returns write flags for protected mode=%s', async (protectedMode) => {
+			instanceWriteAccess.setReadOnly(protectedMode);
+			visible = [skill('skill_a'), skill('skill_b', { projectId: 'project-1' })];
+			skillSyncGate.isEnabled.mockResolvedValue(true);
+			links.findSyncStates.mockResolvedValue(
+				new Map([['skill_b', { state: 'up_to_date', sourceId: 'source-1' }]]),
+			);
+			syncedFrom.of.mockResolvedValue({
+				sourceId: 'source-1',
+				type: 'github',
+				label: 'acme/skills',
+				ref: 'main',
+				webUrl: 'https://github.com/acme/skills',
+				canStopSyncing: true,
+			});
+
+			const { data } = await service.list(user, query());
+			const detail = await service.get(user, 'skill_b');
+
+			expect(data).toMatchObject([
+				{
+					id: 'skill_a',
+					canEdit: !protectedMode,
+					canDelete: !protectedMode,
+					canStopSyncing: false,
+				},
+				{
+					id: 'skill_b',
+					canEdit: false,
+					canDelete: !protectedMode,
+					canStopSyncing: !protectedMode,
+				},
+			]);
+			expect(detail).toMatchObject({
+				canEdit: false,
+				canDelete: !protectedMode,
+				canStopSyncing: !protectedMode,
+				syncedFrom: { canStopSyncing: !protectedMode },
+				skill: { name: 'Cite sources', instructions: 'Do it.' },
+			});
+		});
+
 		it('names the creator of each skill, with one user query for the page', async () => {
 			visible = [
 				skill('skill_a', { createdById: 'user-2' }),
@@ -362,7 +407,7 @@ describe('SkillService user actions', () => {
 				],
 			});
 			repository.findProjects.mockResolvedValue(
-				new Map([['project-1', { name: 'Team', type: 'team' as const }]]),
+				new Map([['project-1', { name: 'Team', type: 'team' as const, icon: null }]]),
 			);
 			accessCheck.mockImplementation(async (_user, op) => () => op === 'update');
 
@@ -376,6 +421,7 @@ describe('SkillService user actions', () => {
 				projectId: 'project-1',
 				projectName: 'Team',
 				projectType: 'team',
+				projectIcon: null,
 				source: 'ui',
 				createdBy: null,
 				latestVersion: 2,
@@ -386,7 +432,7 @@ describe('SkillService user actions', () => {
 				canDelete: false,
 				canStopSyncing: false,
 				syncState: null,
-				canCheckForUpdates: false,
+				sourceId: null,
 				createdAt: DATE.toISOString(),
 				updatedAt: DATE.toISOString(),
 			});
@@ -419,7 +465,9 @@ describe('SkillService user actions', () => {
 			visible = [skill('skill_a', { projectId: 'project-1' })];
 			skillSyncGate.isEnabled.mockResolvedValue(on);
 			links.findSyncStates.mockResolvedValue(
-				new Map(linked ? [['skill_a', 'up_to_date' as const]] : []),
+				new Map(
+					linked ? [['skill_a', { state: 'up_to_date' as const, sourceId: 'source-1' }]] : [],
+				),
 			);
 			accessCheck.mockImplementation(async (_user, op) => () => op === 'update' && update);
 
@@ -427,7 +475,7 @@ describe('SkillService user actions', () => {
 
 			expect(item).toMatchObject({
 				canStopSyncing: can,
-				canCheckForUpdates: can,
+				sourceId: linked ? 'source-1' : null,
 				syncState: linked ? 'up_to_date' : null,
 				canEdit: update && !linked,
 			});
@@ -612,14 +660,25 @@ describe('SkillService user actions', () => {
 
 		it('reports the create with the method the client sent', async () => {
 			vi.mocked(hasGlobalScope).mockReturnValue(true);
-
-			await service.create(user, payload({ method: 'upload' }));
+			const attribution = {
+				navigation_source: 'context_settings' as const,
+				flow_id: 'b23b6134-b7a7-4912-a635-6d38cbbe0ae8',
+				add_entry_point: 'skills_create_menu' as const,
+			};
+			skillsTelemetry.experimentContext.mockResolvedValue({
+				...attribution,
+				variant: 'variant',
+				'$feature/143_recommended_skills': 'variant',
+			});
+			await service.create(user, payload({ method: 'upload', telemetry: attribution }));
+			expect(skillsTelemetry.experimentContext).toHaveBeenCalledWith(user, attribution);
 
 			expect(skillsTelemetry.created).toHaveBeenCalledWith(
 				user.id,
 				[{ id: 'skill_new', projectId: null }],
 				'ui',
 				'upload',
+				expect.objectContaining(attribution),
 			);
 		});
 
@@ -633,6 +692,21 @@ describe('SkillService user actions', () => {
 				[{ id: 'skill_new', projectId: null }],
 				'mcp',
 				'ai',
+				undefined,
+			);
+		});
+
+		it('reports a create from the public API with its own method', async () => {
+			vi.mocked(hasGlobalScope).mockReturnValue(true);
+
+			await service.create(user, payload({}), 'api');
+
+			expect(skillsTelemetry.created).toHaveBeenCalledWith(
+				user.id,
+				[{ id: 'skill_new', projectId: null }],
+				'api',
+				'api',
+				undefined,
 			);
 		});
 
@@ -646,6 +720,7 @@ describe('SkillService user actions', () => {
 				[{ id: 'skill_new', projectId: null }],
 				'ui',
 				'manual',
+				undefined,
 			);
 		});
 
@@ -672,16 +747,6 @@ describe('SkillService user actions', () => {
 
 			expect(txRunner.run).not.toHaveBeenCalled();
 			expect(setAssistantAvailability).not.toHaveBeenCalled();
-		});
-
-		it('refuses the Assistant availability when the Assistant flag is off', async () => {
-			vi.mocked(hasGlobalScope).mockReturnValue(true);
-			rollout.isEnabled.mockResolvedValue(false);
-
-			await expect(service.create(user, payload({ availableToAssistant: true }))).rejects.toThrow(
-				UserError,
-			);
-			expect(createTrusted).not.toHaveBeenCalled();
 		});
 
 		it('stores the source the caller passed', async () => {
@@ -743,6 +808,7 @@ describe('SkillService user actions', () => {
 
 	describe('update', () => {
 		const update = (fields: Partial<SaveSkillDto>) => fields as SaveSkillDto;
+		const latestHash = getSkillHash(toAgentSkill(row(skill('skill_a'), 2)));
 		const saved = {
 			versionId: 'v3',
 			version: 3,
@@ -751,26 +817,18 @@ describe('SkillService user actions', () => {
 			followingAgentIds: ['agent-1'],
 		};
 
-		it('refuses availability changes when the Assistant flag is off', async () => {
-			rollout.isEnabled.mockResolvedValue(false);
-			await expect(
-				service.update(user, 'skill_a', update({ availableToAssistant: true })),
-			).rejects.toThrow(NotFoundError);
-			expect(setAssistantAvailability).not.toHaveBeenCalled();
-		});
-
 		it('saves the update for a user who may edit the skill', async () => {
 			saveTrusted.mockResolvedValue(saved);
 
 			const result = await service.update(
 				user,
 				'skill_a',
-				update({ instructions: 'New.', baseSkillHash: 'base' }),
+				update({ instructions: 'New.', baseSkillHash: latestHash }),
 			);
 
 			expect(saveTrusted).toHaveBeenCalledWith(
 				'skill_a',
-				{ instructions: 'New.', baseSkillHash: 'base' },
+				{ instructions: 'New.', baseSkillHash: latestHash },
 				user.id,
 			);
 			expect(canAccess).toHaveBeenCalledWith(user, visible[0], 'update');
@@ -789,7 +847,7 @@ describe('SkillService user actions', () => {
 			await service.update(
 				user,
 				'skill_a',
-				update({ instructions: 'New.', baseSkillHash: 'base' }),
+				update({ instructions: 'New.', baseSkillHash: latestHash }),
 				'assistant',
 			);
 
@@ -842,7 +900,7 @@ describe('SkillService user actions', () => {
 		it('moves the skill and saves it in one transaction, then refreshes after the commit', async () => {
 			projectScopeService.hasScopes.mockResolvedValue(true);
 			repository.findProjects.mockResolvedValue(
-				new Map([['project-1', { name: 'Team', type: 'team' as const }]]),
+				new Map([['project-1', { name: 'Team', type: 'team' as const, icon: null }]]),
 			);
 			saveTrusted.mockResolvedValue(saved);
 			assertCanMove.mockResolvedValue({ projectId: null });
@@ -862,6 +920,7 @@ describe('SkillService user actions', () => {
 				// A refusal names only the agents in projects the user may read.
 				{
 					nameAfterMove: undefined,
+					contentAfterMove: { instructions: undefined, references: undefined },
 					checkedSource: { projectId: null },
 					agentProjectIds: ['project-1'],
 				},
@@ -909,7 +968,11 @@ describe('SkillService user actions', () => {
 		it('reports nothing for a save that stored no new version', async () => {
 			saveTrusted.mockResolvedValue({ ...saved, created: false, followingAgentIds: [] });
 
-			await service.update(user, 'skill_a', update({ instructions: 'Do it.', baseSkillHash: 'b' }));
+			await service.update(
+				user,
+				'skill_a',
+				update({ instructions: 'Do it.', baseSkillHash: latestHash }),
+			);
 
 			expect(skillsTelemetry.updated).not.toHaveBeenCalled();
 		});
@@ -976,4 +1039,14 @@ describe('SkillService user actions', () => {
 			expect(skillsTelemetry.deleted).not.toHaveBeenCalled();
 		});
 	});
+});
+
+it('rejects ordinary Skill writes while the instance is protected', async () => {
+	const { service, instanceWriteAccess, skills, txRunner } = createSkillServices();
+	instanceWriteAccess.setReadOnly(true);
+	await expect(service.create(user, mock<CreateSkillDto>())).rejects.toThrow(ForbiddenError);
+	await expect(service.update(user, 'skill', mock<SaveSkillDto>())).rejects.toThrow(ForbiddenError);
+	await expect(service.delete(user, 'skill')).rejects.toThrow(ForbiddenError);
+	expect(txRunner.run).not.toHaveBeenCalled();
+	expect(skills.deleteSkill).not.toHaveBeenCalled();
 });

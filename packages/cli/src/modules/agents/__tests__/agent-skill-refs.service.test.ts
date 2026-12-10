@@ -398,6 +398,82 @@ describe('AgentSkillRefsService', () => {
 		});
 	});
 
+	describe('findSkillVersionsForAgents', () => {
+		it('resolves followers and pins separately in one list read', async () => {
+			agentSkillRepository.findDependencies.mockResolvedValue(
+				new Map([
+					['following', [{ skillId: 'tone', versionId: null }]],
+					['pinned', [{ skillId: 'tone', versionId: 'tone-v1' }]],
+				]),
+			);
+			agentSkillRepository.findPinsForVersions.mockResolvedValue([
+				{ agentVersionId: 'agent-v1', skillId: 'tone', skillVersionId: 'tone-v1' },
+			]);
+			skillRuntime.findVersionRefs.mockResolvedValue(
+				new Map([['tone-v1', { skillId: 'tone', version: 1 }]]),
+			);
+			skillRuntime.runtimeVersions.mockResolvedValue((ref) => ({
+				version: ref.versionId ? 1 : 2,
+				latest: 2,
+				pinned: Boolean(ref.versionId),
+			}));
+			const versions = await service.findSkillVersionsForAgents(
+				[
+					{ id: 'following', activeVersionId: 'agent-v1' },
+					{ id: 'pinned', activeVersionId: null },
+				],
+				ctx,
+			);
+			expect(versions.get('following')).toEqual({
+				tone: { draft: 2, published: 1, latest: 2, pinned: false },
+			});
+			expect(versions.get('pinned')).toEqual({
+				tone: { draft: 1, published: null, latest: 2, pinned: true },
+			});
+			expect(agentSkillRepository.findDependencies).toHaveBeenCalledTimes(1);
+			expect(agentSkillRepository.findPinsForVersions).toHaveBeenCalledWith(['agent-v1'], ctx);
+			expect(skillRuntime.runtimeVersions).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	describe('matchesVersion', () => {
+		it.each<{ snapshot: [string, string][]; matches: boolean }>([
+			{ snapshot: [['tone', 'tone-v1']], matches: true },
+			{ snapshot: [['tone', 'tone-v2']], matches: false },
+			{ snapshot: [['another', 'tone-v1']], matches: false },
+			{ snapshot: [], matches: false },
+			{
+				snapshot: [
+					['tone', 'tone-v1'],
+					['another', 'other-v1'],
+				],
+				matches: false,
+			},
+		])('compares saved pins with $snapshot', async ({ snapshot, matches }) => {
+			agentSkillRepository.findPins.mockResolvedValue([
+				{ skillId: 'tone', skillVersionId: 'tone-v1' },
+			]);
+			await expect(service.matchesVersion('agent-v1', new Map(snapshot), ctx)).resolves.toBe(
+				matches,
+			);
+		});
+	});
+
+	describe('matchesDraftVersions', () => {
+		it.each<{ expected: Record<string, number>; matches: boolean }>([
+			{ expected: { tone: 2 }, matches: true },
+			{ expected: { tone: 1 }, matches: false },
+			{ expected: {}, matches: false },
+		])('checks the exact snapshot against $expected', async ({ expected, matches }) => {
+			skillRuntime.findVersionRefs.mockResolvedValue(
+				new Map([['tone-v2', { skillId: 'tone', version: 2 }]]),
+			);
+			await expect(
+				service.matchesDraftVersions(new Map([['tone', 'tone-v2']]), expected, ctx),
+			).resolves.toBe(matches);
+		});
+	});
+
 	describe('findOutdatedSkillIds', () => {
 		const body = (instructions: string) => ({
 			name: 'Skill',
@@ -437,6 +513,43 @@ describe('AgentSkillRefsService', () => {
 				service.findOutdatedSkillIds([{ type: 'skill', id: 'unpinned' }], {}, ctx),
 			).resolves.toEqual([]);
 			expect(skillRuntime.resolveForAgentDraft).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('assertCanReadNewSkillMentions', () => {
+		const body = {
+			name: 'New',
+			description: 'New description',
+			instructions: 'Run [Report](n8n://workflow/wf1).',
+		};
+		const user = mock<User>({ id: 'user-1' });
+
+		it('checks only the bodies that become new skills, outside a transaction', async () => {
+			skillRuntime.findTargets.mockResolvedValueOnce(new Map([['shared', { projectId: null }]]));
+
+			await service.assertCanReadNewSkillMentions(
+				[
+					{ type: 'skill', id: 'shared' },
+					{ type: 'skill', id: 'seed_skill' },
+				],
+				{ shared: { ...body, name: 'Shared' }, seed_skill: body },
+				user,
+			);
+
+			expect(skillRuntime.findTargets).toHaveBeenCalledWith(['shared', 'seed_skill'], {});
+			expect(skillAccess.assertCanReadMentionedWorkflows).toHaveBeenCalledTimes(1);
+			expect(skillAccess.assertCanReadMentionedWorkflows).toHaveBeenCalledWith(user, body);
+		});
+
+		it('checks nothing without a user who creates the skills', async () => {
+			await service.assertCanReadNewSkillMentions(
+				[{ type: 'skill', id: 'seed_skill' }],
+				{ seed_skill: body },
+				null,
+			);
+
+			expect(skillRuntime.findTargets).not.toHaveBeenCalled();
+			expect(skillAccess.assertCanReadMentionedWorkflows).not.toHaveBeenCalled();
 		});
 	});
 
@@ -836,6 +949,15 @@ describe('AgentSkillRefsService attach check', () => {
 	});
 
 	describe('checkRefs', () => {
+		it('checks the current scope after waiting for an attach lock', async () => {
+			skillRuntime.findTargets
+				.mockResolvedValueOnce(new Map([['skill_new', { projectId: null }]]))
+				.mockResolvedValueOnce(new Map([['skill_new', { projectId: 'other-project' }]]));
+			await expect(
+				service.checkRefs({ id: 'agent', projectId: 'p1' }, [{ id: 'skill_new' }], TX_CTX),
+			).rejects.toThrow('is not available to this agent');
+		});
+
 		const agent = { id: 'agent-1', projectId: PROJECT };
 
 		function givenAgentRefs(refs: Array<{ skillId: string; versionId?: string }>) {

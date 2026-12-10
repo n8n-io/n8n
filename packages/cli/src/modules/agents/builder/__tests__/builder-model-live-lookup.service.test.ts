@@ -1,3 +1,4 @@
+import { listOllamaModels } from '@n8n/ai-utilities/model-discovery';
 import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
 import type { CustomFetch, HttpTransport, OutboundHttp } from '@n8n/backend-network';
 import type { User } from '@n8n/db';
@@ -30,7 +31,8 @@ function makeService() {
 	const credentialsService = mock<CredentialsService>();
 	const credentialsHelper = mock<CredentialsHelper>();
 	const transport = mock<HttpTransport>();
-	transport.asCustomFetch.mockReturnValue(vi.fn() as unknown as CustomFetch);
+	const fetch = vi.fn<CustomFetch>();
+	transport.asCustomFetch.mockReturnValue(fetch);
 	const outboundHttp = mock<OutboundHttp>();
 	outboundHttp.transport.mockReturnValue(transport);
 	const aiGatewayService = mock<AiGatewayService>();
@@ -47,6 +49,7 @@ function makeService() {
 		service,
 		credentialsService,
 		credentialsHelper,
+		fetch,
 		aiGatewayService,
 		azureFoundryDeploymentsService,
 	};
@@ -165,6 +168,78 @@ describe('BuilderModelLiveLookupService', () => {
 	});
 
 	describe('lookup', () => {
+		it.each([
+			{ models: [] },
+			{
+				models: [
+					{
+						id: 'gemma4:latest',
+						name: 'gemma4:latest',
+						metadata: { toolCall: true, reasoning: true, limits: { context: 262144 } },
+					},
+				],
+			},
+		])('discovers the connected Ollama server models: $models', async ({ models }) => {
+			const { service, credentialsService, credentialsHelper } = makeService();
+			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue(
+				usable('ollama-1', 'ollamaApi'),
+			);
+			credentialsHelper.getDecrypted.mockResolvedValue({
+				baseUrl: 'http://localhost:11434',
+				apiKey: '',
+			});
+			listModelsForProvider.mockResolvedValue(models);
+			expect(await service.lookup(user, projectId, 'ollama-1', 'ollamaApi', 'ollama')).toEqual({
+				status: 'success',
+				policy: 'endpoint-only',
+				models: models.map(({ id, name, metadata }) => ({ name, value: id, metadata })),
+			});
+			expect(listModelsForProvider).toHaveBeenCalledWith(
+				'ollama',
+				expect.objectContaining({ apiKey: '', baseURL: 'http://localhost:11434' }),
+			);
+		});
+		it.each([
+			{ mode: 'none', allowedDomains: '', calls: 0 },
+			{ mode: 'domains', allowedDomains: ' ', calls: 0 },
+			{ mode: 'domains', allowedDomains: 'other.example.com', calls: 0 },
+			{ mode: 'domains', allowedDomains: 'models.example.com', calls: 1 },
+			{ mode: 'domains', allowedDomains: 'models.example.com,other.example.com', calls: 2 },
+		])(
+			'checks the Ollama discovery destination with $mode / $allowedDomains',
+			async ({ mode, allowedDomains, calls }) => {
+				const { service, credentialsService, credentialsHelper, fetch } = makeService();
+				credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue(
+					usable('ollama-1', 'ollamaApi'),
+				);
+				credentialsHelper.getDecrypted.mockResolvedValue({
+					baseUrl: 'https://models.example.com',
+					allowedHttpRequestDomains: mode,
+					allowedDomains,
+				});
+				fetch
+					.mockResolvedValueOnce(
+						new Response(null, {
+							status: 307,
+							headers: { location: 'https://other.example.com/api/tags' },
+						}),
+					)
+					.mockResolvedValueOnce(Response.json({ models: [] }));
+				listModelsForProvider.mockImplementation(
+					async (_provider: string, options: Parameters<typeof listOllamaModels>[0]) =>
+						await listOllamaModels(options),
+				);
+
+				expect(
+					await service.lookup(user, projectId, 'ollama-1', 'ollamaApi', 'ollama'),
+				).toMatchObject({
+					status: calls === 2 ? 'success' : 'unavailable',
+					policy: 'endpoint-only',
+				});
+				expect(fetch).toHaveBeenCalledTimes(calls);
+			},
+		);
+
 		it('returns a deterministic catalog for an eval credential without using its secret', async () => {
 			const { service, credentialsService, credentialsHelper, aiGatewayService } = makeService();
 			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue(
@@ -178,7 +253,7 @@ describe('BuilderModelLiveLookupService', () => {
 			expect(result).toEqual({
 				status: 'success',
 				policy: 'curated',
-				models: [{ name: 'gpt-5.6-terra', value: 'gpt-5.6-terra' }],
+				models: [{ name: 'gpt-6.1-terra', value: 'gpt-6.1-terra' }],
 			});
 			expect(credentialsHelper.getDecrypted).not.toHaveBeenCalled();
 			expect(getBaseMock).not.toHaveBeenCalled();
@@ -201,7 +276,7 @@ describe('BuilderModelLiveLookupService', () => {
 			expect(result).toEqual({
 				status: 'success',
 				policy: 'managed',
-				models: [{ name: 'gpt-5.6-terra', value: 'gpt-5.6-terra' }],
+				models: [{ name: 'gpt-6.1-terra', value: 'gpt-6.1-terra' }],
 			});
 			expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).not.toHaveBeenCalled();
 			expect(credentialsHelper.getDecrypted).not.toHaveBeenCalled();

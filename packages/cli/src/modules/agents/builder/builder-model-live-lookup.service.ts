@@ -1,3 +1,4 @@
+import { mapCredentialForProvider } from '@n8n/agents';
 import {
 	AI_GATEWAY_MANAGED_TAG,
 	getAgentModelProviderCredentialTypes,
@@ -12,9 +13,9 @@ import { CredentialsService } from '@/credentials/credentials.service';
 import { CredentialsHelper } from '@/credentials-helper';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
+import { createAuthFetch, resolveAllowedDomains } from '@/utils/auth-fetch';
 
 import type { ModelChoice } from './model-lookup.types';
-import { mapCredentialForProvider } from '@/credentials/credential-field-mapping';
 import { AzureFoundryDeploymentsService } from '../azure-foundry-deployments.service';
 import { LLM_PROVIDER_DEFAULTS } from '../llm-provider-defaults';
 import { decryptAgentCredential } from '../utils/decrypt-agent-credential';
@@ -254,20 +255,30 @@ export class BuilderModelLiveLookupService {
 			typeof mapped.baseURL === 'string' && mapped.baseURL ? mapped.baseURL : undefined;
 		const policy =
 			policyOverride ??
-			(provider === 'openai' && isOpenAiCustomEndpoint(baseURL) ? 'endpoint-only' : 'curated');
+			(provider === 'ollama' || (provider === 'openai' && isOpenAiCustomEndpoint(baseURL))
+				? 'endpoint-only'
+				: 'curated');
 		const headers = this.getOpenAiHeaders(provider, credentialData);
 
 		try {
+			const baseFetch = createAiProxyFetch(this.outboundHttp);
+			const fetch =
+				provider === 'ollama'
+					? createAuthFetch({
+							baseFetch,
+							initialHeaders: {},
+							allowedDomains: resolveAllowedDomains(credentialData),
+						})
+					: baseFetch;
 			const models = await listModelsForProvider(provider, {
 				apiKey,
 				baseURL,
-				fetch: createAiProxyFetch(this.outboundHttp),
+				fetch,
 				...(headers ? { headers } : {}),
 			});
 
-			// Every supported chat provider offers models, so an empty list means a
-			// broken request or a drifted response shape, not a zero-model account.
-			if (models.length === 0) {
+			// An Ollama server can have no installed chat models.
+			if (models.length === 0 && provider !== 'ollama') {
 				throw new Error(`Provider ${provider} returned no models`);
 			}
 
@@ -277,6 +288,7 @@ export class BuilderModelLiveLookupService {
 					name: model.name,
 					value: model.id,
 					...(model.priority !== undefined ? { priority: model.priority } : {}),
+					...(model.metadata !== undefined ? { metadata: model.metadata } : {}),
 				})),
 				policy,
 			};

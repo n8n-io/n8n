@@ -6,11 +6,11 @@ import type {
 import {
 	AiChatRequestDto,
 	AiApplySuggestionRequestDto,
-	AiAskRequestDto,
 	AiFreeCreditsRequestDto,
 	AiBuilderChatRequestDto,
 	AiSessionRetrievalRequestDto,
 	AiUsageSettingsRequestDto,
+	AiModelTrainingSettingsRequestDto,
 	AiTruncateMessagesRequestDto,
 	AiClearSessionRequestDto,
 	AiGatewayUsageQueryDto,
@@ -29,6 +29,7 @@ import {
 	ContentTooLargeError,
 	InternalServerError,
 	NotFoundError,
+	ResponseError,
 	ServiceUnavailableError,
 	TooManyRequestsError,
 } from '@n8n/errors';
@@ -68,6 +69,9 @@ export class AiController {
 
 	/** Maps a failure from a service call to the HTTP error the client should see. */
 	private toResponseError(error: unknown) {
+		if (error instanceof ResponseError) {
+			return error;
+		}
 		// The AI assistant service could not be reached (DNS, refused connection, timeout).
 		if (error instanceof NetworkError) {
 			return new ServiceUnavailableError(error.message);
@@ -214,26 +218,6 @@ export class AiController {
 		}
 	}
 
-	/**
-	 * @deprecated Both callers are deprecated: the Code node's "Ask AI" tab is
-	 * hidden, and the AI Transform node is hidden and has an automated migration
-	 * to the Code node. Removed in v3.
-	 */
-	@Licensed('feat:askAi')
-	@Post('/ask-ai', { ipRateLimit: { limit: 100 } })
-	async askAi(
-		req: AuthenticatedRequest,
-		_: Response,
-		@Body payload: AiAskRequestDto,
-	): Promise<AiAssistantSDK.AskAiResponsePayload> {
-		try {
-			// oxlint-disable-next-line typescript/no-deprecated
-			return await this.aiService.askAi(payload, req.user.toIUser());
-		} catch (e) {
-			throw this.toResponseError(e);
-		}
-	}
-
 	@Post('/free-credits')
 	async aiCredits(req: AuthenticatedRequest, _: Response, @Body payload: AiFreeCreditsRequestDto) {
 		try {
@@ -368,5 +352,15 @@ export class AiController {
 		} catch (e) {
 			throw this.toResponseError(e);
 		}
+	}
+
+	@Post('/model-training-settings')
+	@GlobalScope('aiAssistant:manage')
+	async updateModelTrainingSettings(
+		_req: AuthenticatedRequest,
+		_res: Response,
+		@Body payload: AiModelTrainingSettingsRequestDto,
+	): Promise<void> {
+		await this.aiUsageService.updateModelTrainingSetting(payload.allowModelTraining);
 	}
 }

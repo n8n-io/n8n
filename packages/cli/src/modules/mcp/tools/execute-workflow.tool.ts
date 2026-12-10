@@ -1,19 +1,23 @@
-import type { WorkflowsConfig } from '@n8n/config';
+import { GlobalConfig, type WorkflowsConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
+import { Container } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import {
 	CHAT_TRIGGER_NODE_TYPE,
+	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
 	FORM_TRIGGER_NODE_TYPE,
 	MANUAL_TRIGGER_NODE_TYPE,
 	WEBHOOK_NODE_TYPE,
 	type INode,
 	type IPinData,
+	type IWorkflowSettings,
 	type IWorkflowExecutionDataProcess,
 	type WorkflowExecuteMode,
 	jsonStringify,
 	SCHEDULE_TRIGGER_NODE_TYPE,
 	createRunExecutionData,
 } from 'n8n-workflow';
+import { randomUUID } from 'node:crypto';
 import z from 'zod';
 
 import {
@@ -37,10 +41,18 @@ import {
 import { getMcpWorkflow, type FoundWorkflow } from './workflow-validation.utils';
 
 import type { McpService } from '@/modules/mcp/mcp.service';
-import type { Telemetry } from '@/telemetry';
 import type { WorkflowRunner } from '@/workflow-runner';
+import {
+	inferInputSchema,
+	toSubWorkflowTriggerOutput,
+} from '@/workflows/callable/callable-workflow-input';
+import { buildCallableTriggerPinData } from '@/workflows/callable/callable-workflow-triggers';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
-import type { WorkflowPublishedDataService } from '@n8n/backend-services';
+import {
+	type TelemetryProxy,
+	type WorkflowPublishedDataService,
+	WorkflowVersionedSettingsService,
+} from '@n8n/backend-services';
 
 export { type FoundWorkflow };
 
@@ -60,7 +72,7 @@ const inputSchema = z.object({
 	inputs: workflowInputsSchema
 		.optional()
 		.describe(
-			'Trigger payload. Required for webhook, chat, and form triggers. Must be omitted for schedule and manual triggers. Use get_workflow_details to see the expected payload for each trigger.',
+			'Trigger payload. Required for webhook, chat, form, and "When Executed by Another Workflow" triggers. Must be omitted for schedule and manual triggers. Use get_workflow_details to see the expected payload for each trigger.',
 		),
 });
 
@@ -83,7 +95,7 @@ export const createExecuteWorkflowTool = (
 	user: User,
 	workflowFinderService: WorkflowFinderService,
 	workflowRunner: WorkflowRunner,
-	telemetry: Telemetry,
+	telemetry: TelemetryProxy,
 	mcpService: McpService,
 	workflowsConfig: WorkflowsConfig,
 	workflowPublishedDataService: WorkflowPublishedDataService,
@@ -228,8 +240,14 @@ const getVersionDataForExecution = async (
 	workflowPublishedDataService: WorkflowPublishedDataService,
 ) => {
 	if (executionMode !== 'production') {
-		return { nodes: workflow.nodes ?? [], connections: workflow.connections ?? {} };
+		return {
+			nodes: workflow.nodes ?? [],
+			connections: workflow.connections ?? {},
+			settings: workflow.settings,
+		};
 	}
+
+	const workflowVersionedSettings = Container.get(WorkflowVersionedSettingsService);
 
 	// Behind the flag, the workflow_published_version mapping is the source of
 	// truth — consult it directly rather than gating on activeVersionId. This
@@ -247,6 +265,10 @@ const getVersionDataForExecution = async (
 		return {
 			nodes: publishedData.publishedVersion.nodes,
 			connections: publishedData.publishedVersion.connections,
+			settings: workflowVersionedSettings.forPublishedRun(
+				workflow.settings,
+				publishedData.publishedVersion,
+			),
 		};
 	}
 
@@ -260,6 +282,9 @@ const getVersionDataForExecution = async (
 	return {
 		nodes: workflow.activeVersion?.nodes ?? [],
 		connections: workflow.activeVersion?.connections ?? {},
+		settings: workflow.activeVersion
+			? workflowVersionedSettings.forPublishedRun(workflow.settings, workflow.activeVersion)
+			: workflow.settings,
 	};
 };
 
@@ -274,7 +299,7 @@ const buildRunData = async (
 	workflowPublishedDataService: WorkflowPublishedDataService,
 	triggerNodeName?: string,
 ): Promise<IWorkflowExecutionDataProcess> => {
-	const { nodes, connections } = await getVersionDataForExecution(
+	const { nodes, connections, settings } = await getVersionDataForExecution(
 		workflow,
 		workflowId,
 		executionMode,
@@ -289,7 +314,7 @@ const buildRunData = async (
 	const isManualExecution = executionMode === 'manual';
 	const runData: IWorkflowExecutionDataProcess = {
 		executionMode: isManualExecution ? 'manual' : getExecutionModeForTrigger(triggerNode),
-		workflowData: { ...workflow, nodes, connections },
+		workflowData: { ...workflow, nodes, connections, settings },
 		userId,
 		// MCP metadata for queue mode support
 		isMcpExecution: mcpService.isQueueMode,
@@ -302,7 +327,7 @@ const buildRunData = async (
 	// This will enable us to run the workflow from the trigger node with the provided inputs without waiting for an actual trigger event
 	runData.startNodes = [{ name: triggerNode.name, sourceData: null }];
 
-	const triggerPinData = await getPinDataForTrigger(triggerNode, inputs);
+	const triggerPinData = await getPinDataForTrigger(triggerNode, inputs, settings);
 	const workflowPinData = isManualExecution ? (workflow.pinData ?? {}) : {};
 	runData.pinData = { ...workflowPinData, ...triggerPinData };
 
@@ -370,7 +395,7 @@ const resolveExecuteWorkflowTrigger = (
 		if (!isMcpSupportedTriggerType(named.type, executionMode)) {
 			if (named.type === MANUAL_TRIGGER_NODE_TYPE && executionMode === 'production') {
 				throw new WorkflowAccessError(
-					`Trigger node "${triggerNodeName}" cannot be used in production mode. Use a webhook, form, chat, or schedule trigger, or execute in manual mode.`,
+					`Trigger node "${triggerNodeName}" cannot be used in production mode. Use a webhook, form, chat, schedule, or "When Executed by Another Workflow" trigger, or execute in manual mode.`,
 					'unsupported_trigger',
 				);
 			}
@@ -384,9 +409,14 @@ const resolveExecuteWorkflowTrigger = (
 		return named;
 	}
 
-	const noPayloadTriggers = eligible.filter((node) => !triggerRequiresInputs(node.type));
-	if (eligible.length === 1 && noPayloadTriggers.length === 1) {
-		return noPayloadTriggers[0];
+	const triggersOtherThanSubWorkflow = eligible.filter(
+		(node) => node.type !== EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
+	);
+	if (
+		triggersOtherThanSubWorkflow.length === 1 &&
+		!triggerRequiresInputs(triggersOtherThanSubWorkflow[0].type)
+	) {
+		return triggersOtherThanSubWorkflow[0];
 	}
 
 	if (eligible.length === 0) throw noEligibleTriggerError(executionMode);
@@ -431,6 +461,8 @@ const inputsMatchTrigger = (nodeType: string, inputs: WorkflowInputs): boolean =
 			return 'formData' in inputs;
 		case WEBHOOK_NODE_TYPE:
 			return 'webhookData' in inputs;
+		case EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE:
+			return 'workflowInputs' in inputs;
 		default:
 			return false;
 	}
@@ -468,12 +500,13 @@ const getExecutionModeForTrigger = (node: INode): WorkflowExecuteMode => {
 };
 
 /**
- * Constructs pin data for the trigger node based on provided inputs.
- * Callers must validate inputs against the trigger before this runs.
+ * Constructs the trigger items from the provided inputs, keyed by node name.
+ * Callers must check the input shape against the trigger before this runs.
  */
 const getPinDataForTrigger = async (
 	node: INode,
 	inputs: ExecuteWorkflowInput['inputs'],
+	settings: IWorkflowSettings | undefined,
 ): Promise<IPinData> => {
 	switch (node.type) {
 		case MANUAL_TRIGGER_NODE_TYPE:
@@ -500,7 +533,7 @@ const getPinDataForTrigger = async (
 				[node.name]: [
 					{
 						json: {
-							sessionId: `mcp-session-${Date.now()}`,
+							sessionId: `mcp-session-${randomUUID()}`,
 							action: 'sendMessage',
 							chatInput,
 						},
@@ -522,30 +555,30 @@ const getPinDataForTrigger = async (
 				],
 			};
 		}
-		case SCHEDULE_TRIGGER_NODE_TYPE: {
-			const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-			const moment = (await import('moment-timezone')).default;
-			const momentTz = moment.tz(timezone);
+		case EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE: {
+			const workflowInputs = inputs && 'workflowInputs' in inputs ? inputs.workflowInputs : {};
+			const parsed = inferInputSchema(node, 'executeWorkflow').safeParse(workflowInputs);
+			if (!parsed.success) {
+				const issues = parsed.error.issues
+					.map((issue) => `${issue.path.join('.')}: ${issue.message}`)
+					.join('; ');
+				throw new WorkflowAccessError(
+					`Trigger node "${node.name}" inputs do not match its declared fields. ${issues}.`,
+					'invalid_inputs',
+				);
+			}
 			return {
-				[node.name]: [
-					{
-						json: {
-							timestamp: momentTz.toISOString(true),
-							'Readable date': momentTz.format('MMMM Do YYYY, h:mm:ss a'),
-							'Readable time': momentTz.format('h:mm:ss a'),
-							'Day of week': momentTz.format('dddd'),
-							Year: momentTz.format('YYYY'),
-							Month: momentTz.format('MMMM'),
-							'Day of month': momentTz.format('DD'),
-							Hour: momentTz.format('HH'),
-							Minute: momentTz.format('mm'),
-							Second: momentTz.format('ss'),
-							Timezone: `${timezone} (UTC${momentTz.format('Z')})`,
-						},
-					},
-				],
+				[node.name]: [{ json: toSubWorkflowTriggerOutput(node, parsed.data) }],
 			};
 		}
+		case SCHEDULE_TRIGGER_NODE_TYPE:
+			// Same items as a custom MCP server tool: the workflow timezone, then the instance one.
+			return await buildCallableTriggerPinData(
+				{ node, triggerType: 'scheduleTrigger' },
+				{},
+				{ settings },
+				Container.get(GlobalConfig).generic.timezone,
+			);
 		default:
 			return { [node.name]: [{ json: {} }] };
 	}
@@ -588,6 +621,9 @@ const getInputMetaData = (
 			inputs.webhookData?.query ? Object.keys(inputs.webhookData.query).length : 0,
 			inputs.webhookData?.headers ? Object.keys(inputs.webhookData.headers).length : 0,
 		].reduce((a, b) => a + b, 0);
+	} else if ('workflowInputs' in inputs) {
+		metadata.type = 'workflowInputs';
+		metadata.parameter_count = Object.keys(inputs.workflowInputs).length;
 	}
 	return metadata;
 };

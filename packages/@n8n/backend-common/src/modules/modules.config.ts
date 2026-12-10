@@ -32,6 +32,7 @@ export const MODULE_NAMES = [
 	'instance-registry',
 	'instance-ai',
 	'mcp-registry',
+	'mcp-guard',
 	'otel',
 	'token-exchange',
 	'instance-version-history',
@@ -45,12 +46,15 @@ export const MODULE_NAMES = [
 	'type-availability-policies',
 	'instance-reporting',
 	'inbound-auth-core',
+	'service-accounts',
 	'scim',
 	'skills',
 	'apps',
 	'knowledge',
 	'execution-limits',
 	'execution-ledger',
+	'mcp-servers',
+	'durable-leases',
 ] as const;
 
 export type ModuleName = (typeof MODULE_NAMES)[number];

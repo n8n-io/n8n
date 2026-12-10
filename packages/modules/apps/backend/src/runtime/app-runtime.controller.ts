@@ -25,7 +25,6 @@ import {
 	Post,
 	RootLevelController,
 } from '@n8n/decorators';
-import { principalFromUser } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { NotFoundError } from '@n8n/errors';
 import type { Principal } from '@n8n/permissions';
@@ -54,16 +53,18 @@ import {
 import { toRuntimeBinding } from '../bindings/app-bindings.service';
 import { AppRuntimeError } from '../bindings/app-runtime.error';
 import { AppPreviewService } from '../preview/app-preview.service';
-import { AppHostService } from '../serving/app-host.service';
+import { AppHostService, type AppHostKind } from '../serving/app-host.service';
 import type { AppVersion } from '../versions/app-version.entity';
 import { AppVersionRepository } from '../versions/app-version.repository';
+import { AppAgentTurnLimiter, type AppAgentTurnSlot } from './app-agent-turn-limiter';
 
 export const APP_RUNTIME_MAX_BODY_BYTES = 1024 * 1024;
 const SSE_HEARTBEAT_INTERVAL_MS = 30_000;
 const VISITOR_ERROR_MESSAGE = 'The agent could not answer.';
 
+/** Without `read`, the response must not show which rows matched the filter. */
 function readableRows(binding: AppDataTableBinding, rows: AppRow[]): AppRow[] {
-	return binding.permissions.includes('read') ? rows : rows.map(({ id }) => ({ id }));
+	return binding.permissions.includes('read') ? rows : [];
 }
 
 const parseCookies = cookieParser();
@@ -80,15 +81,18 @@ interface AppRuntimeContext {
 	user: AppRuntimeUser;
 	versionId: string;
 	isPreview: boolean;
+	/** The n8n OAuth access token of the session. */
+	sessionToken: string;
 }
 
 /** The app host of the request. A preview host serves a version that can be an unpublished draft. */
-type AppRuntimeHost = { kind: 'published' | 'preview'; namespace: string };
+type AppRuntimeHost = { kind: AppHostKind; namespace: string };
 
 interface AppRuntimeAdmission {
 	app: App;
 	versionId: string | null;
 	user: AppRuntimeUser;
+	sessionToken: string;
 }
 
 export interface AppRuntimeRequest<P = Record<string, string>> extends Request<P> {
@@ -97,6 +101,12 @@ export interface AppRuntimeRequest<P = Record<string, string>> extends Request<P
 
 type KeyRequest = AppRuntimeRequest<{ key: string }>;
 type RunRequest = AppRuntimeRequest<{ key: string; executionId: string }>;
+
+/** A resolved agent request. `open` starts the turn after the turn limits admit it. */
+interface AgentTurnRequest {
+	ctx: AppCallContext;
+	open: () => Promise<AppAgentTurn>;
+}
 
 async function run(handler: RequestHandler, req: Request, res: Response) {
 	await new Promise<void>((resolve, reject) => {
@@ -135,6 +145,7 @@ export class AppRuntimeController {
 		private readonly agents: AppAgentPort,
 		private readonly logger: Logger,
 		private readonly events: EventService,
+		private readonly agentTurns: AppAgentTurnLimiter,
 	) {}
 
 	/** App hosts bypass the main server middleware, so this parses cookies and bodies itself. */
@@ -146,9 +157,7 @@ export class AppRuntimeController {
 			this.assertSameOriginRequest(req, host);
 			await run(parseCookies, req, res);
 			const isPreview = host?.kind === 'preview';
-			const { app, versionId, user } = isPreview
-				? await this.admitPreview(req)
-				: await this.admitPublished(req);
+			const { app, versionId, user, sessionToken } = await this.admit(req, isPreview);
 			const version = await this.servedVersion(app, versionId);
 			await this.parseBody(req, res);
 			req.appRuntime = {
@@ -157,6 +166,7 @@ export class AppRuntimeController {
 				user,
 				versionId: version.id,
 				isPreview,
+				sessionToken,
 			};
 			next();
 		} catch (error) {
@@ -167,7 +177,7 @@ export class AppRuntimeController {
 	@Get('/me', routeOptions)
 	async me(req: AppRuntimeRequest, res: Response) {
 		await this.answer(res, () => {
-			const { app, user } = this.context(req);
+			const { user } = this.context(req);
 			const body: AppRuntimeMeResponse = {
 				user: {
 					id: user.id,
@@ -175,7 +185,6 @@ export class AppRuntimeController {
 					firstName: user.firstName ?? null,
 					lastName: user.lastName ?? null,
 				},
-				visibility: app.visibility,
 			};
 			return body;
 		});
@@ -240,6 +249,13 @@ export class AppRuntimeController {
 	async runWorkflow(req: KeyRequest, res: Response) {
 		await this.answer(res, async () => {
 			const { ctx, binding } = this.resolve(req, 'workflow');
+			const { app, user, sessionToken, isPreview } = this.context(req);
+			ctx.runnerIdentity = await this.auth.sealVisitor(
+				app,
+				sessionToken,
+				user.id,
+				isPreview ? 'preview' : 'published',
+			);
 			const result = await this.workflows.run(ctx, binding.workflowId, req.body ?? {});
 			this.interacted(req, 'workflow_run');
 			if (result.status === 'running') res.status(202);
@@ -259,21 +275,29 @@ export class AppRuntimeController {
 
 	@Post('/agents/:key/chat', routeOptions)
 	async chat(req: KeyRequest, res: Response) {
-		await this.stream(res, async (signal) => {
+		await this.stream(res, (signal) => {
 			const { ctx, binding } = this.resolve(req, 'agent', 'chat');
 			const body = parse(appAgentChatRequestSchema, req.body, 'The message is invalid.');
-			const turn = await this.agents.chat(ctx, binding.agentId, body, signal);
-			this.interacted(req, 'agent_message');
-			return turn;
+			return {
+				ctx,
+				open: async () => {
+					const turn = await this.agents.chat(ctx, binding.agentId, body, signal);
+					this.interacted(req, 'agent_message');
+					return turn;
+				},
+			};
 		});
 	}
 
 	@Post('/agents/:key/chat/resume', routeOptions)
 	async resume(req: KeyRequest, res: Response) {
-		await this.stream(res, async (signal) => {
+		await this.stream(res, (signal) => {
 			const { ctx, binding } = this.resolve(req, 'agent', 'chat');
 			const body = parse(appAgentResumeRequestSchema, req.body, 'The resume request is invalid.');
-			return await this.agents.resume(ctx, binding.agentId, body, signal);
+			return {
+				ctx,
+				open: async () => await this.agents.resume(ctx, binding.agentId, body, signal),
+			};
 		});
 	}
 
@@ -332,17 +356,20 @@ export class AppRuntimeController {
 		return published ? { kind: 'published', namespace: published } : undefined;
 	}
 
-	/** Only here does a `NotFoundError` mean that the host has no published app. */
-	private async admitPublished(req: Request): Promise<AppRuntimeAdmission> {
-		let admission: Awaited<ReturnType<AppAuthService['admit']>>;
+	/** Only here does a `NotFoundError` mean that the host has no app to serve. */
+	private async admit(req: Request, isPreview: boolean): Promise<AppRuntimeAdmission> {
 		try {
-			admission = await this.auth.admit(req);
+			return isPreview ? await this.admitPreview(req) : await this.admitPublished(req);
 		} catch (error) {
 			if (error instanceof NotFoundError) {
 				throw new AppRuntimeError(404, 'app_not_found', 'App not found.');
 			}
 			throw error;
 		}
+	}
+
+	private async admitPublished(req: Request): Promise<AppRuntimeAdmission> {
+		const admission = await this.auth.admit(req);
 		if (!admission.ok) {
 			throw admission.reason === 'insufficient_scope'
 				? new AppRuntimeError(403, 'forbidden', "You don't have access to this app.")
@@ -352,6 +379,7 @@ export class AppRuntimeController {
 			app: admission.app,
 			versionId: admission.app.publishedVersionId,
 			user: admission.security.subject,
+			sessionToken: admission.token,
 		};
 	}
 
@@ -365,10 +393,8 @@ export class AppRuntimeController {
 				'This preview session ended. Open the preview again.',
 			);
 		}
-		const { app, versionId, user } = admitted;
-		// A service account has no email or name.
-		const { id, email, firstName, lastName } = principalFromUser(user);
-		return { app, versionId, user: { id, email, firstName, lastName } };
+		const { app, versionId, security, token } = admitted;
+		return { app, versionId, user: security.subject, sessionToken: token };
 	}
 
 	private interacted(req: AppRuntimeRequest, interactionType: AppInteractionType) {
@@ -466,19 +492,34 @@ export class AppRuntimeController {
 		}
 	}
 
-	/** Refusals answer as JSON before the stream opens. Failures inside the run become SSE `error` events. */
-	private async stream(res: Response, open: (signal: AbortSignal) => Promise<AppAgentTurn>) {
+	/**
+	 * Refusals answer as JSON before the stream opens. Failures inside the run become SSE `error` events.
+	 * The turn slot is held until the run stops, including after the visitor disconnects.
+	 */
+	private async stream(res: Response, prepare: (signal: AbortSignal) => AgentTurnRequest) {
 		const abortController = new AbortController();
 		res.once('close', () => abortController.abort());
 
-		let turn: AppAgentTurn;
+		let slot: AppAgentTurnSlot | undefined;
 		try {
-			turn = await open(abortController.signal);
-		} catch (error) {
-			this.sendError(res, error);
-			return;
+			let turn: AppAgentTurn;
+			try {
+				const { ctx, open } = prepare(abortController.signal);
+				slot = this.agentTurns.claim(ctx);
+				turn = await open();
+			} catch (error) {
+				// The turn did not start, so it does not count toward the hourly limit.
+				slot?.refund();
+				this.sendError(res, error);
+				return;
+			}
+			await this.sendEvents(res, turn);
+		} finally {
+			slot?.release();
 		}
+	}
 
+	private async sendEvents(res: Response, turn: AppAgentTurn) {
 		res.status(200).set({
 			'Content-Type': 'text/event-stream; charset=UTF-8',
 			'Cache-Control': 'no-cache, no-transform',

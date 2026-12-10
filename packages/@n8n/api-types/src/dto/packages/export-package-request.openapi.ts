@@ -1,6 +1,22 @@
 import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
 
 export const exportPackageRequestFieldDocs = {
+	preferenceIds: {
+		description:
+			'Preference IDs to export. Personal Preferences must belong to the caller. Project Preferences can belong to team or personal projects and require project access. Requires aiPreference:export.',
+	},
+	includePreferences: {
+		description:
+			'Include the Preferences of selected team or personal projects. Requires projectIds. Defaults to false. Instance and user-scoped Preferences require explicit preferenceIds. Requires package format 2 support on the destination.',
+	},
+	skillIds: {
+		description:
+			'Project or instance Skill IDs to export at their latest saved version. No Agent is required.',
+	},
+	includeSkills: {
+		description:
+			'Include all Skills owned by the selected projects. Requires projectIds and Skill read access.',
+	},
 	agentIds: {
 		description: 'IDs of the agents to include. Requires the agents module.',
 		example: ['uT9LdQx7rK2MvB4f'],
@@ -39,12 +55,12 @@ export const exportPackageRequestFieldDocs = {
 	},
 	credentialExportPolicy: {
 		description:
-			'Whether expression values from credential data are bundled into the package. `expression-values-only` includes credential fields whose value is an n8n expression (for example `={{ $secrets.apiKey }}`). A literal value travels only when it decides whether another credential field shows (a toggle or an auth type, for example) and an exported expression sits in that field. No other literal value travels. `no-values` keeps credential data out of the package entirely, so each credential file carries only its id, name and type.',
+			'Which credential data travels in the package. `expression-values-only` (the default) includes credential fields whose value is an n8n expression (for example `={{ $secrets.apiKey }}`). A literal value travels only when it decides whether another credential field shows and an exported expression sits in that field. Packages that use it stay readable by older n8n versions. `expressions-and-settings` also includes settings: the values of toggle, dropdown, multi-select and number fields that the credential type declares, that are not password fields, and that hold a valid value for the field. The allowed domains list travels together with its mode. Secrets and other text stay out of the package, and the file lists the names of those fields in `omittedFields`, never their values. Older n8n versions cannot read files with `omittedFields`. `no-values` keeps credential data out of the package entirely, so each credential file carries only its id, name, type and description.',
 		example: 'expression-values-only' as const,
 	},
-	includeArchivedWorkflows: {
+	includeArchived: {
 		description:
-			'Whether folder and project exports include their archived workflows. When `false` (default) they are left out. When `true` they travel with `isArchived: true` and are archived on import. Workflows listed in `workflowIds` always export, also when archived.',
+			'Whether folder exports include archived workflows and project exports include archived workflows and agents. When `false` (default) they are left out. When `true` they travel with `isArchived: true` and are archived on import. Workflows listed in `workflowIds` and agents listed in `agentIds` always export, also when archived.',
 		example: false,
 	},
 } satisfies Record<string, ZodOpenAPIMetadata>;

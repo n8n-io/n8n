@@ -126,15 +126,12 @@ vi.mock('@n8n/frontend-module-type-availability-policies', async (importOriginal
 		props: ['open', 'typeName', 'kind', 'audience'],
 		template: '<div v-if="open" data-testid="contact-admin-modal">{{ typeName }}</div>',
 	},
-}));
-
-vi.mock('../components/model-selector/ModelSelectorRestrictedMarker.vue', () => ({
-	default: {
-		name: 'ModelSelectorRestrictedMarker',
-		props: ['name', 'restriction'],
+	RestrictedMenuItemMarker: {
+		name: 'RestrictedMenuItemMarker',
+		props: ['kind', 'nodeTypeName', 'restriction'],
 		emits: ['contactAdmin'],
 		template:
-			'<button data-testid="restricted-marker" @click="$emit(\'contactAdmin\', \'project\')">{{ name }}</button>',
+			'<button data-testid="restricted-marker" @click="$emit(\'contactAdmin\', \'project\')">{{ nodeTypeName }}</button>',
 	},
 }));
 
@@ -260,8 +257,8 @@ const modelsByProvider: AgentModelsByProvider = {
 		models: [
 			{
 				provider: 'anthropic',
-				model: 'claude-sonnet-4-5',
-				name: 'Claude Sonnet 4.5',
+				model: 'claude-sonnet-5-5',
+				name: 'Claude Sonnet 5.5',
 				description: null,
 				createdAt: null,
 				metadata: { functionCalling: true, available: true },
@@ -275,6 +272,7 @@ async function mountSelector(
 	extraProps: {
 		credentialModalAppendToBody?: boolean;
 		boundCredentialId?: string | null;
+		requireBoundManagedCredential?: boolean;
 		selectedModel?: AgentModelOption | null;
 		modelsByProvider?: AgentModelsByProvider;
 	} = {},
@@ -321,6 +319,23 @@ function getFreeOpenAiCreditsItem(wrapper: VueWrapper) {
 }
 
 describe('AgentModelSelector', () => {
+	it('offers Ollama through its existing credential type', async () => {
+		const wrapper = await mountSelector({ ollama: null }, { selectedModel: null });
+		expect(getProviderItem(wrapper, 'ollama')).toMatchObject({
+			label: 'Ollama',
+			data: { credentialType: 'ollamaApi' },
+		});
+	});
+	it('notifies the host when the dropdown closes', async () => {
+		const wrapper = await mountSelector({ ollama: null }, { selectedModel: null });
+		const dropdown = getDropdown(wrapper);
+		dropdown.vm.$emit('update:modelValue', true);
+		expect(wrapper.emitted('close')).toBeUndefined();
+
+		dropdown.vm.$emit('update:modelValue', false);
+		expect(wrapper.emitted('close')).toEqual([[]]);
+	});
+
 	beforeEach(() => {
 		setActivePinia(createTestingPinia());
 		vi.clearAllMocks();
@@ -432,10 +447,11 @@ describe('AgentModelSelector', () => {
 		restrictedCredentialTypes.value = { openAiApi: 'project' };
 
 		const wrapper = await mountSelector({ anthropic: null });
-		const marker = wrapper.findComponent({ name: 'ModelSelectorRestrictedMarker' });
+		const marker = wrapper.findComponent({ name: 'RestrictedMenuItemMarker' });
 
 		expect(marker.props()).toEqual({
-			name: 'OpenAI credentials',
+			kind: 'credential',
+			nodeTypeName: 'OpenAI credentials',
 			restriction: { name: 'openAiApi', available: false, scope: 'project' },
 		});
 		expect(wrapper.findComponent({ name: 'ContactAdminModal' }).props('open')).toBe(false);
@@ -671,7 +687,7 @@ describe('AgentModelSelector', () => {
 		const wrapper = await mountSelector({ anthropic: AI_GATEWAY_MANAGED_TAG });
 		const anthropicItem = getProviderItem(wrapper, 'anthropic');
 
-		expect(JSON.stringify(anthropicItem?.children ?? [])).toContain('Claude Sonnet 4.5');
+		expect(JSON.stringify(anthropicItem?.children ?? [])).toContain('Claude Sonnet 5.5');
 	});
 
 	it('shows the remaining balance on the n8n credits option', async () => {
@@ -712,6 +728,45 @@ describe('AgentModelSelector', () => {
 		expect(dropdown.props('credentialsMissing')).toBe(false);
 		// Shown as plain text (like an own credential name), not a custom badge.
 		expect(dropdown.props('selectedCredentialName')).toBe('Gateway credits');
+	});
+
+	it('flags credentials missing for the main model when the managed default is not bound', async () => {
+		const wrapper = await mountSelector(
+			{ anthropic: AI_GATEWAY_MANAGED_TAG },
+			{ boundCredentialId: null, requireBoundManagedCredential: true },
+		);
+
+		expect(getDropdown(wrapper).props('credentialsMissing')).toBe(true);
+	});
+
+	it.each([
+		{
+			label: 'main model, unbound',
+			props: { requireBoundManagedCredential: true },
+			checked: false,
+		},
+		{
+			label: 'main model, bound',
+			props: { requireBoundManagedCredential: true, boundCredentialId: AI_GATEWAY_MANAGED_TAG },
+			checked: true,
+		},
+		{ label: 'memory/sub-agent picker, unbound', props: {}, checked: true },
+	])('sets the Gateway credits row checked state ($label)', async ({ props, checked }) => {
+		aiGatewayState.isEnabled.value = true;
+		aiGatewayState.supportedTypes = new Set(['anthropicApi']);
+
+		const wrapper = await mountSelector({ anthropic: AI_GATEWAY_MANAGED_TAG }, props);
+
+		expect(getN8nCreditsItem(wrapper, 'anthropic')?.checked).toBe(checked);
+	});
+
+	it('accepts a bound managed credential for the main model', async () => {
+		const wrapper = await mountSelector(
+			{ anthropic: AI_GATEWAY_MANAGED_TAG },
+			{ boundCredentialId: AI_GATEWAY_MANAGED_TAG, requireBoundManagedCredential: true },
+		);
+
+		expect(getDropdown(wrapper).props('credentialsMissing')).toBe(false);
 	});
 
 	it('keeps the warning hidden while Gateway credits load on mount and remount', async () => {
@@ -778,7 +833,7 @@ describe('AgentModelSelector', () => {
 
 		expect(dropdown.props('credentialsMissing')).toBe(true);
 		expect(dropdown.props('selectedCredentialName')).toBeUndefined();
-		expect(JSON.stringify(anthropicItem?.children ?? [])).not.toContain('Claude Sonnet 4.5');
+		expect(JSON.stringify(anthropicItem?.children ?? [])).not.toContain('Claude Sonnet 5.5');
 	});
 
 	it('reports missing credentials when the picker resolves one the config has not bound', async () => {
@@ -800,8 +855,8 @@ describe('AgentModelSelector', () => {
 
 		expect(dropdown.props('credentialsMissing')).toBe(false);
 		expect(dropdown.props('selectedCredentialName')).toBe('Anthropic credential');
-		expect(JSON.stringify(anthropicItem?.children ?? [])).toContain('Claude Sonnet 4.5');
-		expect(getMenuItemByLabel(anthropicItem?.children ?? [], 'Claude Sonnet 4.5')?.checked).toBe(
+		expect(JSON.stringify(anthropicItem?.children ?? [])).toContain('Claude Sonnet 5.5');
+		expect(getMenuItemByLabel(anthropicItem?.children ?? [], 'Claude Sonnet 5.5')?.checked).toBe(
 			true,
 		);
 	});
@@ -824,10 +879,10 @@ describe('AgentModelSelector', () => {
 	it('emits change with no auto source for a direct model pick', async () => {
 		const wrapper = await mountSelector({ anthropic: 'anthropic-cred' });
 
-		getDropdown(wrapper).vm.$emit('select', 'anthropic::model::claude-sonnet-4-5');
+		getDropdown(wrapper).vm.$emit('select', 'anthropic::model::claude-sonnet-5-5');
 
 		expect(wrapper.emitted('change')).toEqual([
-			[{ provider: 'anthropic', model: 'claude-sonnet-4-5' }],
+			[{ provider: 'anthropic', model: 'claude-sonnet-5-5' }],
 		]);
 	});
 

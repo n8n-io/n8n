@@ -1,13 +1,16 @@
 import { DynamicTool, type Tool } from '@langchain/core/tools';
+import { UserError } from '@n8n/errors';
 import { StructuredToolkit } from 'n8n-core';
 import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
 import { NodeOperationError } from 'n8n-workflow';
 import type { ISupplyDataFunctions, IExecuteFunctions, INode } from 'n8n-workflow';
+import { mock } from 'vitest-mock-extended';
 import { z } from 'zod';
 
 import {
 	escapeSingleCurlyBrackets,
 	getConnectedTools,
+	getRequiredApiKey,
 	mergeCustomHeaders,
 	parseJsonParameter,
 	unwrapNestedOutput,
@@ -997,5 +1000,35 @@ describe('mergeCustomHeaders', () => {
 		const result = mergeCustomHeaders(credentials, defaultHeaders);
 
 		expect(result).toEqual({ Authorization: 'Bearer new-token' });
+	});
+
+	it('rejects a custom header name or value that HTTP headers cannot carry', () => {
+		const valueError = () =>
+			mergeCustomHeaders({ header: true, headerName: 'X-Custom', headerValue: 'value\u202f' }, {});
+		const nameError = () =>
+			mergeCustomHeaders({ header: true, headerName: 'X-\u044f', headerValue: 'value' }, {});
+
+		expect(valueError).toThrow(UserError);
+		expect(nameError).toThrow(UserError);
+		expect(valueError).toThrow(/cannot be sent in an HTTP header/);
+	});
+});
+
+describe('getRequiredApiKey', () => {
+	const node = mock<INode>();
+
+	it('should return the API key', () => {
+		expect(getRequiredApiKey(node, 'key')).toBe('key');
+	});
+
+	it.each([[''], ['   '], [undefined], [null], [123]])('should throw for %j', (apiKey) => {
+		expect(() => getRequiredApiKey(node, apiKey)).toThrow(NodeOperationError);
+	});
+
+	it('rejects an API key that HTTP headers cannot carry', () => {
+		expect(() => getRequiredApiKey(node, 'sk-test\u202f')).toThrow(NodeOperationError);
+		expect(() => getRequiredApiKey(node, 'sk-test\u2060')).toThrow(
+			/cannot be sent in an HTTP header/,
+		);
 	});
 });

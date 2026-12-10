@@ -3,15 +3,17 @@ import ProjectIcon from '@/features/collaboration/projects/components/ProjectIco
 import type { InstanceAiHandoffContext, TaskItem } from '@n8n/api-types';
 import {
 	isIconOrEmoji,
-	N8nHeading,
+	N8nText,
 	N8nIcon,
 	N8nIconButton,
-	N8nLoading,
+	N8nSpinner,
 	type IconName,
 } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { computed, inject, type Ref } from 'vue';
 import { useBuildingArtifactIds } from '../composables/useBuildingArtifactIds';
+import InstanceAiCloudBrowsersCard from './InstanceAiCloudBrowsersCard.vue';
 import { useArtifactThread } from '../artifactThread';
 import { useInstanceAiStore } from '../instanceAi.store';
 import type { ResourceEntry } from '../useResourceRegistry';
@@ -60,6 +62,10 @@ const openAgentPreview = inject<((id: string, projectId: string) => void) | unde
 );
 const openSkillPreview = inject<((id: string) => void) | undefined>('openSkillPreview', undefined);
 const openAppPreview = inject<((id: string) => void) | undefined>('openAppPreview', undefined);
+const openMcpServerPreview = inject<((id: string, projectId?: string) => void) | undefined>(
+	'openMcpServerPreview',
+	undefined,
+);
 const pendingComposerContext = inject<Readonly<Ref<InstanceAiHandoffContext | null>> | undefined>(
 	'pendingComposerContext',
 	undefined,
@@ -102,6 +108,10 @@ function handleArtifactClick(artifact: ResourceEntry, e: MouseEvent) {
 		if (!openAppPreview) return;
 		e.preventDefault();
 		openAppPreview(artifact.id);
+	} else if (artifact.type === 'mcp-server' && artifact.id) {
+		if (!artifact.projectId || !openMcpServerPreview) return;
+		e.preventDefault();
+		openMcpServerPreview(artifact.id, artifact.projectId);
 	}
 }
 
@@ -110,15 +120,12 @@ const tasks = computed(() => thread.currentTasks);
 const visibleTasks = computed(() => tasks.value?.tasks ?? []);
 const hasTasks = computed(() => visibleTasks.value.length > 0);
 
-const statusIconMap: Record<
-	TaskItem['status'],
-	{ icon: IconName; spin: boolean; className: string }
-> = {
-	todo: { icon: 'circle', spin: false, className: 'todoIcon' },
-	in_progress: { icon: 'spinner', spin: true, className: 'inProgressIcon' },
-	done: { icon: 'check', spin: false, className: 'doneIcon' },
-	failed: { icon: 'circle-x', spin: false, className: 'failedIcon' },
-	cancelled: { icon: 'ban', spin: false, className: 'cancelledIcon' },
+const statusIconMap: Record<TaskItem['status'], { icon: IconName; className: string }> = {
+	todo: { icon: 'circle', className: 'todoIcon' },
+	in_progress: { icon: 'spinner', className: 'inProgressIcon' },
+	done: { icon: 'check', className: 'doneIcon' },
+	failed: { icon: 'circle-x', className: 'failedIcon' },
+	cancelled: { icon: 'ban', className: 'cancelledIcon' },
 };
 
 // --- Artifacts ---
@@ -132,7 +139,8 @@ const artifacts = computed((): ResourceEntry[] => {
 			entry.type === 'data-table' ||
 			entry.type === 'agent' ||
 			entry.type === 'skill' ||
-			entry.type === 'app'
+			entry.type === 'app' ||
+			entry.type === 'mcp-server'
 		) {
 			result.push(entry);
 		}
@@ -145,7 +153,8 @@ const artifactIconMap: Record<string, IconName> = {
 	'data-table': 'table',
 	agent: 'robot',
 	skill: 'book-open',
-	app: 'layout-template',
+	app: 'app-window',
+	'mcp-server': 'mcp',
 };
 
 function artifactHref(artifact: ResourceEntry) {
@@ -164,6 +173,10 @@ function contextEntryFor(context: InstanceAiHandoffContext): ContextEntry | unde
 	if (context.source === 'setup-panel-execute') return undefined;
 	// The workflow attachment already shows the workflow the finding is about.
 	if (context.source === 'migration-report') return undefined;
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	// The workflow attachment already shows the workflow the reminder is about.
+	if (context.source === 'unpublished-workflows-reminder') return undefined;
+	// EOF Experiment cleanup
 
 	if (context.source === 'agent-preview') {
 		return {
@@ -200,12 +213,12 @@ const contextEntries = computed<ContextEntry[]>(() => {
 		entries.push(pendingEntry);
 	}
 
-	for (const message of [...thread.messages].reverse()) {
-		if (message.role !== 'user' || !message.context) continue;
+	for (const turn of [...thread.artifactTurns].reverse()) {
+		if (turn.role !== 'user' || !turn.context) continue;
 
-		const key = handoffContextKey(message.context);
+		const key = handoffContextKey(turn.context);
 		if (seen.has(key) || dismissedKeys.has(key)) continue;
-		const entry = contextEntryFor(message.context);
+		const entry = contextEntryFor(turn.context);
 		if (!entry) continue;
 		seen.add(key);
 		entries.push(entry);
@@ -234,21 +247,26 @@ async function dismissContext(key: string) {
 			<!-- Project section -->
 			<div :class="$style.section">
 				<div :class="$style.sectionHeader">
-					<N8nHeading tag="h3" size="small" :class="$style.sectionTitle">
+					<N8nText tag="h3" step="sm" :class="$style.sectionTitle">
 						{{ i18n.baseText('instanceAi.artifactsPanel.project') }}
-					</N8nHeading>
+					</N8nText>
 				</div>
 
 				<div :class="$style.artifactList">
 					<div v-if="project" :class="[$style.artifactRow]">
 						<span :class="$style.artifactIconWrap">
-							<ProjectIcon :icon="project.icon" size="small" border-less />
+							<ProjectIcon
+								:icon="project.icon"
+								size="small"
+								border-less
+								:class="$style.projectIcon"
+							/>
 						</span>
 						<span :class="$style.artifactName">{{ project.name }}</span>
 					</div>
 					<div
 						v-else
-						:class="$style.artifactRow"
+						:class="[$style.artifactRow, $style.artifactRowSkeleton]"
 						data-test-id="instance-ai-artifacts-project-loading"
 					>
 						<span :class="[$style.artifactIconWrap, $style.iconSkeleton]">
@@ -264,9 +282,9 @@ async function dismissContext(key: string) {
 			<!-- Context section -->
 			<div v-if="contextEntries.length > 0" :class="$style.section">
 				<div :class="$style.sectionHeader">
-					<N8nHeading tag="h3" size="small" :class="$style.sectionTitle">
+					<N8nText tag="h3" step="sm" :class="$style.sectionTitle">
 						{{ i18n.baseText('instanceAi.artifactsPanel.context.title') }}
-					</N8nHeading>
+					</N8nText>
 				</div>
 
 				<div :class="$style.contextList">
@@ -300,9 +318,9 @@ async function dismissContext(key: string) {
 			<!-- Artifacts section -->
 			<div :class="$style.section">
 				<div :class="$style.sectionHeader">
-					<N8nHeading tag="h3" size="small" :class="$style.sectionTitle">
+					<N8nText tag="h3" step="sm" :class="$style.sectionTitle">
 						{{ i18n.baseText('instanceAi.artifactsPanel.title') }}
-					</N8nHeading>
+					</N8nText>
 				</div>
 
 				<div v-if="artifacts.length > 0" :class="$style.artifactList">
@@ -316,10 +334,9 @@ async function dismissContext(key: string) {
 						@click="handleArtifactClick(artifact, $event)"
 					>
 						<span :class="$style.artifactIconWrap">
-							<N8nIcon
+							<N8nSpinner
 								v-if="buildingArtifactIds.has(artifact.id)"
-								icon="spinner"
-								spin
+								type="dots"
 								size="large"
 								:class="$style.artifactIcon"
 								data-test-id="instance-ai-artifact-building-spinner"
@@ -361,9 +378,9 @@ async function dismissContext(key: string) {
 			<!-- Tasks section -->
 			<div v-if="hasTasks" :class="$style.section">
 				<div :class="$style.sectionHeader">
-					<N8nHeading tag="h3" size="small" :class="$style.sectionTitle">
+					<N8nText tag="h3" step="sm" :class="$style.sectionTitle">
 						{{ i18n.baseText('instanceAi.artifactsPanel.tasks') }}
-					</N8nHeading>
+					</N8nText>
 				</div>
 
 				<div :class="$style.taskList">
@@ -377,10 +394,16 @@ async function dismissContext(key: string) {
 							task.status === 'cancelled' ? $style.cancelledTask : '',
 						]"
 					>
+						<N8nSpinner
+							v-if="task.status === 'in_progress'"
+							type="dots"
+							:class="$style[statusIconMap[task.status].className]"
+							size="medium"
+						/>
 						<N8nIcon
+							v-else
 							:icon="statusIconMap[task.status].icon"
 							:class="$style[statusIconMap[task.status].className]"
-							:spin="statusIconMap[task.status].spin"
 							size="medium"
 						/>
 						<span :class="$style.taskDescription" :title="task.description">{{
@@ -390,6 +413,7 @@ async function dismissContext(key: string) {
 				</div>
 			</div>
 		</div>
+		<InstanceAiCloudBrowsersCard />
 	</aside>
 </template>
 
@@ -522,11 +546,19 @@ async function dismissContext(key: string) {
 	}
 }
 
+// One icon width for all rows, so the icons and the names line up. The wider project
+// icon box centers on the same axis as the other icons.
 .artifactIconWrap {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
 	flex-shrink: 0;
+	width: var(--spacing--sm);
+}
+
+// Keeps the project row as tall as the artifact rows.
+.artifactIconWrap .projectIcon {
+	height: var(--spacing--sm);
 }
 
 .artifactIcon {
@@ -544,10 +576,10 @@ async function dismissContext(key: string) {
 	min-width: 0;
 }
 
-/* Same footprint as the resolved project row (small ProjectIcon + one text line) */
+/* Same footprint as the resolved project row: the 16px icon slot and one text line */
 .iconSkeleton {
-	width: var(--spacing--lg);
-	height: var(--spacing--lg);
+	width: var(--spacing--sm);
+	height: var(--spacing--sm);
 }
 
 .nameSkeleton {
@@ -556,7 +588,7 @@ async function dismissContext(key: string) {
 	height: var(--font-size--sm);
 }
 
-/* Artifact rows are shorter: one text line at its line height, plus the row padding (border-box) */
+/* A loading row is as tall as a loaded one: one text line at its line height, plus the row padding (border-box) */
 .artifactRowSkeleton {
 	min-height: calc(var(--font-size--sm) * var(--line-height--lg) + 2 * var(--spacing--2xs));
 }

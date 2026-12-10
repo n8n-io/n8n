@@ -1,6 +1,6 @@
 import { capabilities, capabilityRegistry, type ProjectContext } from '@n8n/frontend-module-sdk';
 import { createComponentRenderer, mockedStore } from '@n8n/frontend-test-utils';
-import type { IUser } from '@n8n/rest-api-client';
+import { ResponseError, type IUser } from '@n8n/rest-api-client';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
@@ -10,13 +10,12 @@ import userEvent from '@testing-library/user-event';
 import { mock } from 'vitest-mock-extended';
 import { computed, reactive, ref } from 'vue';
 
-import {
-	invalidateInstancePromotionConnection,
-	useInstancePromotionConnection,
-} from '../composables/useInstancePromotionConnection';
 import type * as PromotionsApi from '../promotionsSettings.api';
 import type { PromotionEnvironment } from '../promotionsSettings.api';
-import { PROMOTIONS_SETTINGS_SCOPES } from '../promotions.constants';
+import {
+	PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW,
+	PROMOTIONS_SETTINGS_SCOPES,
+} from '../promotions.constants';
 import PromotionsSettingsView from './PromotionsSettingsView.vue';
 
 const api = vi.hoisted(() => ({
@@ -30,6 +29,14 @@ const api = vi.hoisted(() => ({
 
 vi.mock('../promotionsSettings.api', () => api);
 
+const getPromotionSettings = vi.hoisted(() => vi.fn());
+const updatePromotionSettings = vi.hoisted(() => vi.fn());
+vi.mock('../promotions.api', async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	getPromotionSettings,
+	updatePromotionSettings,
+}));
+
 // The protected instance setting of the shell.
 const shell = reactive({ isProtected: false });
 const switchTo = vi.fn();
@@ -42,19 +49,22 @@ const environmentsSettings = {
 };
 
 const mockConfirm = vi.fn();
+const showMessage = vi.fn();
+const showError = vi.fn();
 
-vi.mock('@n8n/design-system', async () => ({
-	...(await vi.importActual<object>('@n8n/design-system')),
+vi.mock('@n8n/design-system/legacy', async () => ({
+	...(await vi.importActual<object>('@n8n/design-system/legacy')),
 	useMessage: () => ({ confirm: mockConfirm }),
 }));
 
 vi.mock('@n8n/composables/useToast', () => ({
-	useToast: () => ({ showError: vi.fn(), showMessage: vi.fn() }),
+	useToast: () => ({ showError, showMessage }),
 }));
 
+const push = vi.hoisted(() => vi.fn());
 vi.mock('vue-router', async () => ({
 	...(await vi.importActual<object>('vue-router')),
-	useRouter: () => ({ push: vi.fn() }),
+	useRouter: () => ({ push }),
 }));
 
 const timestamps = {
@@ -77,10 +87,19 @@ const applyEnvironment: PromotionEnvironment = {
 	},
 	settings: { schemaVersion: 1, branchName: 'main' },
 	checkout: { hasCheckout: true, matchesEnvironment: true },
+	projects: [],
 	...timestamps,
 };
 
 const renderView = createComponentRenderer(PromotionsSettingsView);
+
+const menuButton = (card: HTMLElement) =>
+	within(within(card).getByTestId('promotion-environment-menu')).getByRole('button');
+
+async function testConnection(card: HTMLElement) {
+	await userEvent.click(menuButton(card));
+	await userEvent.click(await screen.findByTestId('action-connect'));
+}
 
 describe('PromotionsSettingsView', () => {
 	beforeEach(() => {
@@ -90,7 +109,6 @@ describe('PromotionsSettingsView', () => {
 			git: null,
 			data: [{ id: 'missing-project', name: 'Billing' }],
 		});
-		invalidateInstancePromotionConnection();
 		createTestingPinia({ stubActions: false });
 		shell.isProtected = false;
 		environmentsSettings.setProtected.mockImplementation(async (value) => {
@@ -117,6 +135,31 @@ describe('PromotionsSettingsView', () => {
 			else expect(button).toBeDisabled();
 		},
 	);
+
+	it('shows the Promotion reviews and Project access settings to a user who manages environments', async () => {
+		useRBACStore().setGlobalScopes([
+			...PROMOTIONS_SETTINGS_SCOPES,
+			'promotions:manageEnvironments',
+		]);
+		api.fetchPromotionEnvironments.mockResolvedValue([]);
+		getPromotionSettings.mockResolvedValue({
+			whoCanPromote: 'projectAdmins',
+			whoCanApprove: 'instanceAdmins',
+			whoCanApply: 'instanceAdmins',
+			reviewsEnabled: true,
+			requireApproval: 'whenConfigured',
+			projectEnvironments: false,
+		});
+		renderView();
+
+		const section = await screen.findByTestId('promotion-project-access-section');
+		expect(within(section).getByRole('combobox', { name: 'Who can promote' })).toBeVisible();
+		expect(within(section).getByRole('combobox', { name: 'Who can apply' })).toBeVisible();
+
+		const reviews = screen.getByTestId('promotion-reviews-section');
+		expect(within(reviews).getByRole('combobox', { name: 'Require approval' })).toBeVisible();
+		expect(within(reviews).getByRole('combobox', { name: 'Who can approve' })).toBeVisible();
+	});
 
 	it('shows the Preview and limited enterprise readiness tags next to the title on enterprise', () => {
 		mockedStore(useSettingsStore).isEnterprisePlan = true;
@@ -157,15 +200,13 @@ describe('PromotionsSettingsView', () => {
 		expect(api.fetchMissingPromotionProjects).toHaveBeenCalledTimes(2);
 	});
 
-	it('removes the environment, then its provider, then refreshes the cached environments', async () => {
+	it('removes the environment, then its provider', async () => {
 		useRBACStore().setGlobalScopes([...PROMOTIONS_SETTINGS_SCOPES, 'project:create']);
 		api.fetchPromotionEnvironments.mockResolvedValue([applyEnvironment]);
 		api.fetchPromotionEnvironment.mockResolvedValue(applyEnvironment);
 		const removal = Promise.withResolvers<undefined>();
 		api.deletePromotionEnvironment.mockReturnValueOnce(removal.promise);
 		mockConfirm.mockResolvedValue('confirm');
-		const cachedEnvironments = useInstancePromotionConnection();
-		await cachedEnvironments.load();
 		renderView();
 
 		const card = await screen.findByTestId('promotion-environment-card-apply');
@@ -194,8 +235,6 @@ describe('PromotionsSettingsView', () => {
 		expect(api.deletePromotionEnvironment.mock.invocationCallOrder[0]).toBeLessThan(
 			api.deleteProviderIfUnused.mock.invocationCallOrder[0],
 		);
-		await cachedEnvironments.load();
-		expect(cachedEnvironments.hasApplyConfig.value).toBe(false);
 	});
 
 	it.each([
@@ -248,17 +287,17 @@ describe('PromotionsSettingsView', () => {
 		expect(switchTo).toHaveBeenCalledWith('v1');
 	});
 
-	it('keeps each card busy until its own retry finishes', async () => {
-		mockedStore(useUsersStore).currentUser = mock<IUser>({ globalScopes: ['promotions:connect'] });
-		const notConnected = { hasCheckout: false, matchesEnvironment: false };
+	it('keeps each card busy until its own connection test finishes', async () => {
+		mockedStore(useUsersStore).currentUser = mock<IUser>({
+			globalScopes: ['promotions:manageEnvironments'],
+		});
 		const promoteEnvironment = {
 			...applyEnvironment,
 			id: 'environment-promote',
 			direction: 'promote',
 			settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
-			checkout: notConnected,
 		} as PromotionEnvironment;
-		const environments = [{ ...applyEnvironment, checkout: notConnected }, promoteEnvironment];
+		const environments = [applyEnvironment, promoteEnvironment];
 		api.fetchPromotionEnvironments.mockResolvedValue(environments);
 		api.fetchPromotionEnvironment.mockImplementation(
 			async (_, id) => environments.find((environment) => environment.id === id)!,
@@ -276,19 +315,104 @@ describe('PromotionsSettingsView', () => {
 
 		const applyCard = await screen.findByTestId('promotion-environment-card-apply');
 		const promoteCard = screen.getByTestId('promotion-environment-card-promote');
-		await userEvent.click(within(applyCard).getByTestId('promotion-environment-retry'));
-		await userEvent.click(within(promoteCard).getByTestId('promotion-environment-retry'));
+		await testConnection(applyCard);
+		await testConnection(promoteCard);
 
-		const applyMenu = within(within(applyCard).getByTestId('promotion-environment-menu')).getByRole(
-			'button',
-		);
-		const promoteMenu = within(
-			within(promoteCard).getByTestId('promotion-environment-menu'),
-		).getByRole('button');
-		await waitFor(() => expect(promoteMenu).toBeEnabled());
+		const applyMenu = menuButton(applyCard);
+		await waitFor(() => expect(menuButton(promoteCard)).toBeEnabled());
 		expect(applyMenu).toBeDisabled();
+		expect(within(applyCard).getByTestId('promotion-environment-connecting')).toBeInTheDocument();
 		finishApply();
 		await waitFor(() => expect(applyMenu).toBeEnabled());
+	});
+
+	it('shows the connection test result on the card', async () => {
+		mockedStore(useUsersStore).currentUser = mock<IUser>({
+			globalScopes: ['promotions:manageEnvironments'],
+		});
+		api.fetchPromotionEnvironments.mockResolvedValue([applyEnvironment]);
+		api.fetchPromotionEnvironment.mockResolvedValue(applyEnvironment);
+		api.connectPromotionCheckout
+			.mockRejectedValueOnce(new Error('Authentication failed'))
+			.mockResolvedValueOnce(mock());
+		renderView();
+
+		const card = await screen.findByTestId('promotion-environment-card-apply');
+		expect(screen.queryByTestId('promotion-environment-retry')).not.toBeInTheDocument();
+		await testConnection(card);
+
+		expect(await screen.findByTestId('promotion-environment-connect-error')).toHaveTextContent(
+			'Authentication failed',
+		);
+		expect(showMessage).not.toHaveBeenCalled();
+
+		await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+		await waitFor(() =>
+			expect(screen.queryByTestId('promotion-environment-connect-error')).not.toBeInTheDocument(),
+		);
+		expect(showMessage).toHaveBeenCalledWith({
+			title: 'Connected to Development',
+			type: 'success',
+		});
+		expect(screen.queryByTestId('promotion-environment-retry')).not.toBeInTheDocument();
+	});
+
+	it('sets the Remove action apart from the other actions with a divider', async () => {
+		api.fetchPromotionEnvironments.mockResolvedValue([applyEnvironment]);
+		api.fetchPromotionEnvironment.mockResolvedValue(applyEnvironment);
+		renderView();
+
+		await userEvent.click(
+			menuButton(await screen.findByTestId('promotion-environment-card-apply')),
+		);
+
+		const remove = await screen.findByTestId('action-remove');
+		const separators = screen.getAllByRole('separator');
+		expect(separators).toHaveLength(1);
+		expect(separators[0].nextElementSibling).toBe(remove);
+	});
+
+	it('hides the connection test from a user who cannot connect', async () => {
+		api.fetchPromotionEnvironments.mockResolvedValue([applyEnvironment]);
+		api.fetchPromotionEnvironment.mockResolvedValue(applyEnvironment);
+		renderView();
+
+		await userEvent.click(
+			menuButton(await screen.findByTestId('promotion-environment-card-apply')),
+		);
+
+		expect(await screen.findByTestId('action-remove')).toBeInTheDocument();
+		expect(screen.queryByTestId('action-connect')).not.toBeInTheDocument();
+	});
+
+	// Each main has its own local copy, so the card must not depend on it.
+	it.each([
+		['has a local copy', { hasCheckout: true, matchesEnvironment: true }],
+		['has no local copy', { hasCheckout: false, matchesEnvironment: false }],
+		['has an out-of-date local copy', { hasCheckout: true, matchesEnvironment: false }],
+	])('shows the same card when the instance %s', async (_, checkout) => {
+		mockedStore(useUsersStore).currentUser = mock<IUser>({
+			globalScopes: ['promotions:promote', 'promotions:apply'],
+		});
+		const promoteEnvironment = {
+			...applyEnvironment,
+			id: 'environment-promote',
+			direction: 'promote',
+			settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
+			checkout,
+		} as PromotionEnvironment;
+		const environments = [{ ...applyEnvironment, checkout }, promoteEnvironment];
+		api.fetchPromotionEnvironments.mockResolvedValue(environments);
+		api.fetchPromotionEnvironment.mockImplementation(
+			async (_, id) => environments.find((environment) => environment.id === id)!,
+		);
+		renderView();
+
+		expect(await screen.findByTestId('apply-instance-button')).toBeEnabled();
+		expect(screen.getByTestId('promote-instance-button')).toBeEnabled();
+		expect(screen.queryByText(/connected|out of date/i)).not.toBeInTheDocument();
+		expect(api.fetchMissingPromotionProjects).toHaveBeenCalledTimes(1);
 	});
 
 	it('allows a toggle only after the current protection state loads', async () => {
@@ -321,5 +445,162 @@ describe('PromotionsSettingsView', () => {
 
 		expect(environmentsSettings.setProtected).toHaveBeenCalled();
 		expect(toggle).toBeChecked();
+	});
+
+	describe('project environments setting', () => {
+		// What the server stored. The Project access rows read the same settings.
+		let stored: boolean;
+
+		beforeEach(() => {
+			stored = false;
+			getPromotionSettings.mockImplementation(async () => ({
+				whoCanPromote: 'instanceAdmins',
+				whoCanApprove: 'instanceAdmins',
+				whoCanApply: 'instanceAdmins',
+				reviewsEnabled: true,
+				requireApproval: 'whenConfigured',
+				projectEnvironments: stored,
+			}));
+			api.fetchPromotionEnvironments.mockResolvedValue([]);
+			useSettingsStore().moduleSettings = { promotions: { projectEnvironmentsAvailable: true } };
+		});
+
+		it('turns project environments on for a user who manages environments', async () => {
+			useRBACStore().setGlobalScopes([
+				...PROMOTIONS_SETTINGS_SCOPES,
+				'promotions:manageEnvironments',
+			]);
+			updatePromotionSettings.mockImplementation(async (_context, changes) => {
+				stored = changes.projectEnvironments;
+				return await getPromotionSettings();
+			});
+			renderView();
+
+			const toggle = await screen.findByRole('switch', { name: 'Project environments' });
+			await waitFor(() => expect(toggle).toBeEnabled());
+			expect(toggle).not.toBeChecked();
+			await userEvent.click(toggle);
+
+			expect(updatePromotionSettings).toHaveBeenCalledWith(expect.anything(), {
+				projectEnvironments: true,
+			});
+			await waitFor(() => expect(toggle).toBeChecked());
+		});
+
+		it('shows the Project environments row only while project environments are on, and opens the page from it', async () => {
+			useRBACStore().setGlobalScopes([
+				...PROMOTIONS_SETTINGS_SCOPES,
+				'promotions:manageEnvironments',
+			]);
+			updatePromotionSettings.mockImplementation(async (_context, changes) => {
+				stored = changes.projectEnvironments;
+				return await getPromotionSettings();
+			});
+			renderView();
+
+			const toggle = await screen.findByRole('switch', { name: 'Project environments' });
+			await waitFor(() => expect(toggle).toBeEnabled());
+			expect(screen.queryByTestId('promotion-project-environments-row')).not.toBeInTheDocument();
+			await userEvent.click(toggle);
+			await userEvent.click(await screen.findByTestId('promotion-project-environments-row'));
+
+			expect(push).toHaveBeenCalledWith({ name: PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW });
+		});
+
+		it('says to delete the project environments first when the server refuses to turn them off', async () => {
+			useRBACStore().setGlobalScopes([
+				...PROMOTIONS_SETTINGS_SCOPES,
+				'promotions:manageEnvironments',
+			]);
+			stored = true;
+			updatePromotionSettings.mockRejectedValue(
+				new ResponseError('Conflict', { httpStatusCode: 409 }),
+			);
+			renderView();
+
+			const toggle = await screen.findByRole('switch', { name: 'Project environments' });
+			await waitFor(() => expect(toggle).toBeEnabled());
+			await userEvent.click(toggle);
+
+			await waitFor(() => {
+				expect(showMessage).toHaveBeenCalledWith({
+					title: 'Delete the project environments first, then turn off project environments',
+					type: 'error',
+					duration: 0,
+				});
+				expect(toggle).toBeChecked();
+			});
+		});
+
+		it('shows what the server stored and an error when saving fails', async () => {
+			useRBACStore().setGlobalScopes([
+				...PROMOTIONS_SETTINGS_SCOPES,
+				'promotions:manageEnvironments',
+			]);
+			// The server saves the change, but the response fails.
+			updatePromotionSettings.mockImplementation(async () => {
+				stored = true;
+				throw new Error('Request failed');
+			});
+			renderView();
+
+			const toggle = await screen.findByRole('switch', { name: 'Project environments' });
+			await waitFor(() => expect(toggle).toBeEnabled());
+			expect(toggle).not.toBeChecked();
+			await userEvent.click(toggle);
+
+			await waitFor(() =>
+				expect(showError).toHaveBeenCalledWith(
+					expect.anything(),
+					"Couldn't update the project environments setting",
+					expect.anything(),
+				),
+			);
+			expect(toggle).toBeChecked();
+		});
+
+		it('keeps the switch disabled and shows an error when loading fails', async () => {
+			useRBACStore().setGlobalScopes([
+				...PROMOTIONS_SETTINGS_SCOPES,
+				'promotions:manageEnvironments',
+			]);
+			getPromotionSettings.mockRejectedValue(new Error('Request failed'));
+			renderView();
+
+			const toggle = await screen.findByRole('switch', { name: 'Project environments' });
+			await waitFor(() =>
+				expect(showError).toHaveBeenCalledWith(
+					expect.anything(),
+					"Couldn't load the project environments setting",
+					expect.anything(),
+				),
+			);
+			expect(toggle).toBeDisabled();
+		});
+
+		it('hides the setting from a user who cannot manage environments', async () => {
+			useRBACStore().setGlobalScopes([...PROMOTIONS_SETTINGS_SCOPES]);
+			renderView();
+
+			await screen.findByRole('switch', { name: 'Protected instance' });
+			expect(
+				screen.queryByRole('switch', { name: 'Project environments' }),
+			).not.toBeInTheDocument();
+			expect(getPromotionSettings).not.toHaveBeenCalled();
+		});
+
+		it('hides the setting when project environments are not available', async () => {
+			useRBACStore().setGlobalScopes([
+				...PROMOTIONS_SETTINGS_SCOPES,
+				'promotions:manageEnvironments',
+			]);
+			useSettingsStore().moduleSettings = {};
+			renderView();
+
+			await screen.findByRole('switch', { name: 'Protected instance' });
+			expect(
+				screen.queryByRole('switch', { name: 'Project environments' }),
+			).not.toBeInTheDocument();
+		});
 	});
 });

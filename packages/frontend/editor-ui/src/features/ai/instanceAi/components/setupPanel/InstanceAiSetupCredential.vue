@@ -160,9 +160,14 @@ const connected = computed(
 		!needsAuthorization.value,
 );
 const usableCredentials = computed(() =>
-	credentialsStore.hasUsableCredentialsForScope({ workflowId: props.workflowId })
-		? credentialsStore.getUsableCredentialByType(props.item.credentialType)
-		: [],
+	Object.values(
+		credentialsStore.getUsableCredentialsForScope({
+			workflowId: props.workflowId,
+			forAssistant: true,
+		}) ?? {},
+	)
+		.filter(({ type }) => type === props.item.credentialType)
+		.sort((a, b) => a.name.localeCompare(b.name)),
 );
 const storedCredential = computed(() =>
 	binding.value?.id
@@ -505,7 +510,7 @@ async function saveKey() {
 	credentialsStore.upsertCredential(credential);
 	if (!active || props.workflowId !== workflowId) return;
 	// Creation succeeded. A picker refresh must not force another credential creation.
-	await credentialsStore.fetchUsableCredentials({ workflowId }).catch(() => {});
+	await credentialsStore.fetchUsableCredentials({ workflowId, forAssistant: true }).catch(() => {});
 	emitBinding(credential.id, details.data);
 }
 
@@ -553,6 +558,7 @@ async function connect() {
 				{
 					projectId: props.projectId,
 					workflowId: props.workflowId,
+					credentialFetchScope: { workflowId: props.workflowId, forAssistant: true },
 					data: submittedData,
 					name: form.credentialName.value || undefined,
 					onAuthorizationStarted: (reopen) => {
@@ -684,7 +690,9 @@ onScopeDispose(() => {
 				:workflow-id="workflowId"
 				:credential-setup-hint="item.setupHint"
 				:credentials-field-label="i18n.baseText('instanceAi.setupPanel.credential')"
+				:credentials="usableCredentials"
 				standalone
+				for-assistant
 				hide-issues
 				skip-auto-select
 				@credential-selected="onCredentialSelected"
@@ -767,24 +775,21 @@ onScopeDispose(() => {
 			</template>
 			<template #action-leading>
 				<N8nText v-if="useCredits && balanceLabel" step="xs">{{ balanceLabel }}</N8nText>
-				<N8nTooltip
-					v-else-if="!useCredits"
-					as-child
-					:disabled="!helpDisabled"
-					:content="i18n.baseText('instanceAi.setupPanel.helpUnavailableWhileBuilding')"
-				>
-					<span :class="$style.helpTrigger" :tabindex="helpDisabled ? 0 : undefined">
-						<N8nButton
-							variant="ghost"
-							size="small"
-							:class="$style.help"
-							:disabled="helpDisabled || busy"
-							@click="askForHelp"
-						>
-							<N8nIcon icon="sparkles" size="small" />
-							{{ helpLabel }}
-						</N8nButton>
-					</span>
+				<N8nTooltip v-else-if="!useCredits" as-child :disabled="!helpDisabled">
+					<template #content>{{
+						i18n.baseText('instanceAi.setupPanel.helpUnavailableWhileBuilding')
+					}}</template>
+					<N8nButton
+						variant="ghost"
+						size="small"
+						:class="$style.help"
+						:disabled="helpDisabled || busy"
+						:focusable-when-disabled="helpDisabled"
+						@click="askForHelp"
+					>
+						<N8nIcon icon="sparkles" size="small" />
+						{{ helpLabel }}
+					</N8nButton>
 				</N8nTooltip>
 			</template>
 			<N8nText v-if="needsAuthorization" size="small">{{ value }}</N8nText>
@@ -852,15 +857,9 @@ onScopeDispose(() => {
 	color: var(--text-color--subtle);
 }
 
-// The tooltip anchors to this wrapper. Inline-flex keeps it the size of the
-// button; a plain inline span around the button spans the full row.
-.helpTrigger {
-	display: inline-flex;
-	// Offset the button padding so the label aligns with the content above
-	margin-inline-start: calc(-1 * var(--spacing--2xs));
-}
-
 .help {
+	// Offset the button padding so the label aligns with the content above.
+	margin-inline-start: calc(-1 * var(--spacing--2xs));
 	--button--color: var(--text-color--subtler);
 	padding-inline: var(--spacing--2xs);
 }

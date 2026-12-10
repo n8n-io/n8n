@@ -9,6 +9,11 @@ import {
 } from './tool-adapter';
 import { CALL_TOOL_TOOL_NAME, FIND_TOOLS_TOOL_NAME } from './tool-catalog';
 import {
+	describeInvalidToolInput,
+	INVALID_TOOL_INPUT_PREFIX,
+	isInvalidToolInputError,
+} from './tool-input-error';
+import {
 	guardToolErrorForModel,
 	guardToolMessageForModel,
 	guardToolResultForModel,
@@ -24,6 +29,7 @@ import { isCancellation } from '../../sdk/cancellation';
 import { isLlmMessage } from '../../sdk/message';
 import type { BuiltTool, ToolSuspendOptions } from '../../types';
 import { AgentEvent } from '../../types/runtime/event';
+import { GuardrailStopError } from '../guardrails/guardrail-stop-error';
 import type {
 	ProcessToolCallParams,
 	ToolCallExecutorDeps,
@@ -36,6 +42,7 @@ import { isZodSchema } from '../../utils/zod';
 import { GuardrailRunner } from '../guardrails/guardrail-runner';
 import { incrementToolCallCount } from '../loop/execution-counter';
 import { stringifyError } from '../loop/runtime-helpers';
+import { withMcpHttpStatus } from '../mcp/http-error';
 import type { AgentMessageList } from '../model/message-list';
 import type { AgentEventBus } from '../state/event-bus';
 import type { RuntimeTelemetry } from '../telemetry/runtime-telemetry';
@@ -69,6 +76,18 @@ function getToolResumeJsonSchema(
 	const resolvedSchema = resumeSchemaOverride ?? tool.resumeSchema;
 	if (!resolvedSchema) return undefined;
 	return isZodSchema(resolvedSchema) ? zodSchemaToJsonSchema(resolvedSchema) : resolvedSchema;
+}
+
+/**
+ * The tool name and input that a call asked for, before a former name or
+ * `call_tool` resolved it. The input keeps fields such as `action`.
+ */
+function requestedCall(toolName: string, input: JSONValue): { name: string; input: JSONValue } {
+	const isObject = typeof input === 'object' && input !== null && !Array.isArray(input);
+	if (toolName !== CALL_TOOL_TOOL_NAME || !isObject || typeof input.tool !== 'string') {
+		return { name: toolName, input };
+	}
+	return { name: input.tool, input: input.arguments ?? {} };
 }
 
 /** Execute one tool call and keep its result, cancellation, and lifecycle events together. */
@@ -106,24 +125,30 @@ export class ToolCallRunner {
 		// models then call them by that name. Invalid input returns the schema.
 		const target = resolveToolCallTarget(toolMap, toolName, callParams.input);
 
-		if (!target) {
-			const hint = toolMap.has(CALL_TOOL_TOOL_NAME)
-				? ` Find the right name with ${FIND_TOOLS_TOOL_NAME} (query), then run it with ${CALL_TOOL_TOOL_NAME}.`
-				: '';
-			return await this.toolError(callParams, new Error(`Tool ${toolName} not found.${hint}`));
-		}
+		if (!target) return await this.toolNotFound(callParams, toolName);
 		// A dispatcher (the tool catalog's call_tool) hands the call to the tool it
 		// names. That tool's schema, approval, and suspension then apply.
 		const builtTool = target.tool;
-		const params: ProcessToolCallParams = target.dispatchedBy
-			? { ...callParams, input: target.input as JSONValue }
-			: callParams;
+		const requested = requestedCall(toolName, callParams.input);
+		const resumeOnly = requested.name === builtTool.name ? undefined : builtTool.legacyResumeOnly;
+		// Former names of this tool are for stored calls only. A new call fails as unknown.
+		if (resumeOnly && !callParams.previouslySuspended) {
+			return await this.toolNotFound(callParams, requested.name);
+		}
+		const params: ProcessToolCallParams = resumeOnly
+			? {
+					...callParams,
+					input: resumeOnly.convert(requested.name, requested.input),
+				}
+			: target.dispatchedBy
+				? { ...callParams, input: target.input as JSONValue }
+				: callParams;
 
 		// Already settled by the AI SDK (e.g. provider-executed tools): emit the
 		// lifecycle end and skip re-execution.
 		const settledBlock = this.findSettledToolCall(list, toolCallId);
 		if (settledBlock) {
-			return await this.completeSettledToolCall(params, settledBlock);
+			return await this.completeSettledToolCall(params, settledBlock, builtTool);
 		}
 
 		if (isCancellation(resumeData) && !builtTool.handleCancellation) {
@@ -139,7 +164,12 @@ export class ToolCallRunner {
 			incrementToolCallCount(params.executionCounter);
 		}
 
-		const validation = await this.validateToolInput(params, builtTool, !!target.dispatchedBy);
+		// A checkpointed input that a guardrail redacted was validated before
+		// the redaction: re-running validation would reject the mask, which is
+		// the guardrail working as configured, not a bad input.
+		const validation = params.inputRedacted
+			? { ok: true as const, input: params.input }
+			: await this.validateToolInput(params, builtTool, !!target.dispatchedBy);
 		if (!validation.ok) return validation.outcome;
 		const input = validation.input;
 
@@ -156,29 +186,40 @@ export class ToolCallRunner {
 		if (guardrails && guardCtx && !params.previouslySuspended) {
 			const stop = await guardrails.beforeTool(guardCtx);
 			if (stop) {
-				return await this.toolError(
-					params,
-					new Error(`Tool call stopped by guardrail: ${stop.code}`),
-				);
+				return await this.toolError(params, new GuardrailStopError('before', stop.code));
 			}
 		}
+		// A before-stage redact rewrote the input inside the context. The
+		// context wins whenever it exists, so a redaction to `null` or
+		// `undefined` is preserved instead of falling back to the original.
+		const effectiveInput = (guardCtx !== undefined ? guardCtx.input : input) as typeof input;
+		const inputRedacted =
+			params.inputRedacted === true || (guardCtx !== undefined && guardCtx.input !== input);
 
 		if (shouldEmitToolExecutionStart(builtTool, resumeData)) {
 			this.eventBus.emit({
 				type: AgentEvent.ToolExecutionStart,
 				toolCallId,
 				toolName,
-				args: input,
+				args: effectiveInput,
 			});
 		}
 
-		return await this.executeValidatedToolCall(params, builtTool, input, guardrails, guardCtx);
+		return await this.executeValidatedToolCall(
+			params,
+			builtTool,
+			effectiveInput,
+			inputRedacted,
+			guardrails,
+			guardCtx,
+		);
 	}
 
 	private async executeValidatedToolCall(
 		params: ProcessToolCallParams,
 		builtTool: BuiltTool,
 		input: JSONValue,
+		inputRedacted: boolean,
 		guardrails: GuardrailRunner | undefined,
 		guardCtx: ReturnType<GuardrailRunner['toolCallContext']> | undefined,
 	): Promise<ToolCallOutcome> {
@@ -189,14 +230,21 @@ export class ToolCallRunner {
 			payload: undefined,
 		};
 		try {
-			toolResult = await this.runToolHandler(params, builtTool, input, async (payload, options) => {
-				suspension.didSuspend = true;
-				suspension.payload = payload;
-				suspension.options = options;
-				if (suspension.abortObserved || params.abortSignal?.aborted) {
-					await this.cleanupInterruptedSuspension(params, builtTool, input, suspension);
-				}
-			});
+			toolResult = await this.runToolHandler(
+				params,
+				builtTool,
+				input,
+				async (payload, options) => {
+					suspension.didSuspend = true;
+					suspension.payload = payload;
+					suspension.options = options;
+					if (suspension.abortObserved || params.abortSignal?.aborted) {
+						await this.cleanupInterruptedSuspension(params, builtTool, input, suspension);
+					}
+				},
+				guardrails,
+				guardCtx,
+			);
 		} catch (error) {
 			if (isAbortError(error) || params.abortSignal?.aborted) {
 				suspension.abortObserved = true;
@@ -208,15 +256,18 @@ export class ToolCallRunner {
 					'[Tool call canceled because the run stopped]',
 				);
 			}
+			// A guardrail refusal is runtime-authored text: it reaches the model
+			// plainly even for untrusted tools, matching the before-stage stop.
+			if (error instanceof GuardrailStopError) {
+				return await this.toolError(params, error);
+			}
 			return await this.toolError(params, error, builtTool);
 		}
 
 		if (isSuspendedToolResult(toolResult)) {
-			return await this.buildSuspendedOutcome(params, builtTool, toolResult);
+			return await this.buildSuspendedOutcome(params, builtTool, toolResult, input, inputRedacted);
 		}
 
-		// Final result only: a call that suspended reports once, after resume.
-		if (guardrails && guardCtx) await guardrails.afterTool(guardCtx, toolResult);
 		return await this.buildSuccessOutcome(params, builtTool, input, toolResult);
 	}
 
@@ -275,6 +326,7 @@ export class ToolCallRunner {
 			abortSignal: params.abortSignal,
 			executionCounter: params.executionCounter,
 			approvalContext: params.approvalContext,
+			hostContext: params.hostContext,
 			suspendPayload: params.suspendPayload,
 			continuation: params.continuation,
 			resumeSchema: params.resumeSchema,
@@ -300,7 +352,9 @@ export class ToolCallRunner {
 			result: error,
 			isError: true,
 		});
-		const errorText = stringifyError(error);
+		const errorText = builtTool?.mcpTool
+			? await withMcpHttpStatus(error, stringifyError(error))
+			: stringifyError(error);
 		const guardedError = await guardToolErrorForModel(
 			builtTool?.outputTrust === 'untrusted'
 				? protectUntrustedToolError(errorText, builtTool)
@@ -330,6 +384,7 @@ export class ToolCallRunner {
 	private async completeSettledToolCall(
 		params: ProcessToolCallParams,
 		settledBlock: SettledToolCall,
+		builtTool: BuiltTool,
 	): Promise<ToolCallOutcome> {
 		const settledResult =
 			settledBlock.state === 'resolved' ? settledBlock.output : settledBlock.error;
@@ -341,8 +396,13 @@ export class ToolCallRunner {
 			isError: settledBlock.state === 'rejected',
 		});
 		if (settledBlock.state === 'rejected' && !settledBlock.providerExecuted) {
+			// The AI SDK rejects a call whose input fails the schema with a long raw
+			// validation dump. Give the model a short message it can act on.
+			const error = isInvalidToolInputError(settledBlock.error)
+				? ((await describeInvalidToolInput(builtTool, settledBlock.input)) ?? settledBlock.error)
+				: settledBlock.error;
 			const guardedError = await guardToolErrorForModel(
-				settledBlock.error,
+				error,
 				this.deps.tokenCounter,
 				this.getResultStorage(params),
 			);
@@ -375,6 +435,16 @@ export class ToolCallRunner {
 		};
 	}
 
+	private async toolNotFound(
+		params: ProcessToolCallParams,
+		toolName: string,
+	): Promise<ToolCallOutcome> {
+		const hint = params.toolMap.has(CALL_TOOL_TOOL_NAME)
+			? ` Find the right name with ${FIND_TOOLS_TOOL_NAME} (query), then run it with ${CALL_TOOL_TOOL_NAME}.`
+			: '';
+		return await this.toolError(params, new Error(`Tool ${toolName} not found.${hint}`));
+	}
+
 	/** Validate input against the tool's input schema (if any). */
 	private async validateToolInput(
 		params: ProcessToolCallParams,
@@ -387,7 +457,8 @@ export class ToolCallRunner {
 			const reason = result.schemaInvalid
 				? `Tool ${params.toolName} has an input schema that could not be compiled: ${result.error}`
 				: !dispatched && params.toolName === builtTool.name
-					? `Invalid tool input: ${result.error}`
+					? ((await describeInvalidToolInput(builtTool, params.input)) ??
+						`${INVALID_TOOL_INPUT_PREFIX} ${params.toolName}: ${result.error}`)
 					: // Dispatched calls carry no schema in the request, so return it to retry with.
 						`Invalid arguments for ${builtTool.name}: ${result.error}\nInput schema: ${JSON.stringify(
 							isZodSchema(builtTool.inputSchema)
@@ -405,6 +476,8 @@ export class ToolCallRunner {
 		builtTool: BuiltTool,
 		input: JSONValue,
 		onSuspend: (payload: unknown, options?: ToolSuspendOptions) => void,
+		guardrails: GuardrailRunner | undefined,
+		guardCtx: ReturnType<GuardrailRunner['toolCallContext']> | undefined,
 	): Promise<unknown> {
 		const {
 			toolCallId,
@@ -414,6 +487,7 @@ export class ToolCallRunner {
 			resolvedTelemetry,
 			executionCounter,
 			approvalContext,
+			hostContext,
 			abortSignal,
 			suspendPayload,
 			continuation,
@@ -426,24 +500,46 @@ export class ToolCallRunner {
 			input,
 			resolvedTelemetry,
 			async () =>
-				await raceWithAbort(
-					async () =>
-						await executeTool(input, builtTool, resumeData, resolvedTelemetry, toolCallId, {
+				await raceWithAbort(async () => {
+					const run = async () => {
+						// An interceptor can await before it calls `run`; the run may be aborted by then.
+						abortSignal?.throwIfAborted();
+						return await executeTool(input, builtTool, resumeData, resolvedTelemetry, toolCallId, {
 							runId,
 							persistence,
-							...(this.deps.loadSkill ? { loadSkill: this.deps.loadSkill } : {}),
 							emitEvent: (event) => this.eventBus.emit(event),
 							abortSignal,
 							executionCounter,
 							approvalContext,
+							hostContext,
 							suspendPayload,
 							continuation,
 							resumeSchema,
 							onSuspend,
 							onGuardrailNotice: params.guardrails?.onNotice,
-						}),
-					abortSignal,
-				),
+						});
+					};
+					const interceptor = this.deps.toolCallInterceptor;
+					// Guard the result the model receives, also when an interceptor replaces it.
+					const result = interceptor
+						? await interceptor({ tool: builtTool, toolCallId, input }, run)
+						: await run();
+					// Final result only: a call that suspended reports once,
+					// after resume. The after-stage check runs inside the span
+					// so a refused result is recorded as the refusal, never as
+					// span output; the throw becomes a tool error upstream. An
+					// after-stage redact returns the rewritten result instead.
+					if (guardrails && guardCtx && !isSuspendedToolResult(result)) {
+						const outcome = await guardrails.afterTool(guardCtx, result);
+						if (outcome && 'stop' in outcome) {
+							throw new GuardrailStopError('after', outcome.stop.code);
+						}
+						if (outcome && 'redacted' in outcome) {
+							return outcome.redacted;
+						}
+					}
+					return result;
+				}, abortSignal),
 		);
 	}
 
@@ -452,6 +548,8 @@ export class ToolCallRunner {
 		params: ProcessToolCallParams,
 		builtTool: BuiltTool,
 		toolResult: SuspendedToolResult,
+		input: JSONValue,
+		inputRedacted: boolean,
 	): Promise<ToolCallOutcome> {
 		if (builtTool.suspendSchema) {
 			const parseResult = await parseWithSchema(builtTool.suspendSchema, toolResult.payload);
@@ -472,6 +570,10 @@ export class ToolCallRunner {
 		}
 		return {
 			outcome: 'suspended',
+			// The input the tool received, redactions included, so the
+			// executor can persist the redacted input instead of the original.
+			input,
+			inputRedacted,
 			payload: toolResult.payload,
 			resumeSchema,
 			...(toolResult.continuation !== undefined ? { continuation: toolResult.continuation } : {}),

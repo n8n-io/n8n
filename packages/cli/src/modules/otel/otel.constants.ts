@@ -20,10 +20,10 @@ export const OTEL_ENV_VARS = {
 } as const;
 
 export const CUSTOM_ATTRIBUTE_PREFIXES_ENV_VAR = 'N8N_OTEL_TRACES_CUSTOM_ATTRIBUTE_PREFIXES';
-const RESERVED_BAGGAGE_KEY_PREFIX = 'n8n.';
+const RESERVED_KEY_PREFIX = 'n8n.';
 
-export function isReservedBaggageKey(key: string): boolean {
-	return key.toLowerCase().startsWith(RESERVED_BAGGAGE_KEY_PREFIX);
+export function isReservedKey(key: string): boolean {
+	return key.toLowerCase().startsWith(RESERVED_KEY_PREFIX);
 }
 
 export const DEFAULT_CUSTOM_ATTRIBUTE_PREFIXES = {
@@ -70,5 +70,14 @@ export const ATTR = {
 
 	CONTINUATION_REASON: 'n8n.continuation.reason',
 } as const;
+
+export const NODE_TERMINATION_REASON = {
+	workflowCancelled: 'workflow_cancelled',
+	workflowCrashed: 'workflow_crashed',
+	replacedByConcurrentRun: 'replaced_by_concurrent_run',
+} as const;
+
+export type NodeTerminationReason =
+	(typeof NODE_TERMINATION_REASON)[keyof typeof NODE_TERMINATION_REASON];
 
 export const BUILT_IN_ATTRIBUTE_KEYS: ReadonlySet<string> = new Set(Object.values(ATTR));

@@ -1,7 +1,7 @@
 import type { ApiKeyWithRawValue } from '@n8n/api-types';
 import { testDb, randomValidPassword, mockInstance } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
-import type { User } from '@n8n/db';
+import type { Person, User } from '@n8n/db';
 import { ApiKeyRepository, GLOBAL_MEMBER_ROLE, GLOBAL_OWNER_ROLE } from '@n8n/db';
 import { Container } from '@n8n/di';
 import {
@@ -62,7 +62,7 @@ describe('When public API is disabled', () => {
 });
 
 describe('Owner shell', () => {
-	let ownerShell: User;
+	let ownerShell: Person;
 
 	beforeEach(async () => {
 		ownerShell = await createUserShell(GLOBAL_OWNER_ROLE);
@@ -105,6 +105,22 @@ describe('Owner shell', () => {
 			.post('/api-keys')
 			.send({ label: 'My API Key', expiresAt: null, scopes: ['wrong'] })
 			.expect(400);
+	});
+
+	test.each([
+		{ name: 'is 0', expiresAt: 0 },
+		{ name: 'is not a whole number', expiresAt: Math.floor(Date.now() / 1000) + 1000.5 },
+	])('POST /api-keys should reject an expiration timestamp that $name', async ({ expiresAt }) => {
+		await testServer
+			.authAgentFor(ownerShell)
+			.post('/api-keys')
+			.send({ label: 'My API Key', expiresAt, scopes: ['workflow:create'] })
+			.expect(400);
+
+		const storedApiKey = await Container.get(ApiKeyRepository).findOneBy({
+			userId: ownerShell.id,
+		});
+		expect(storedApiKey).toBeNull();
 	});
 
 	test('POST /api-keys should create an api key with expiration', async () => {
@@ -391,7 +407,7 @@ describe('Owner shell', () => {
 
 describe('Member', () => {
 	const memberPassword = randomValidPassword();
-	let member: User;
+	let member: Person;
 
 	beforeEach(async () => {
 		member = await createUser({

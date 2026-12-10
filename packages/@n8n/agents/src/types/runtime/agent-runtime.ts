@@ -3,7 +3,7 @@ import type { JSONSchema7 } from 'json-schema';
 import type { z } from 'zod';
 
 import type { FetchFn } from '../../runtime/model/model-factory';
-import type { ScopedMemoryTaskEvent } from '../../runtime/memory/scoped-memory-task-runner';
+import type { MemoryTaskEvent } from '../../runtime/memory/scoped-memory-task-runner';
 import type { AgentEventBus } from '../../runtime/state/event-bus';
 import type { RunStateManager } from '../../runtime/state/run-state';
 import type { ModelCost } from '../../sdk/catalog';
@@ -24,6 +24,7 @@ import type {
 	ReasoningLevel,
 	ThinkingConfig,
 	TitleGenerationConfig,
+	ToolCallInterceptor,
 } from '../index';
 import type {
 	AgentPersistenceOptions,
@@ -51,10 +52,10 @@ export interface ContextCueRequest {
 	/** Messages the model sees, oldest first, before this model call. */
 	messages: readonly AgentMessage[];
 	/**
-	 * Whether a skill is active in this run. The runtime state is the source,
-	 * because compaction can hide the `load_skill` call from `messages`.
+	 * Skills that `load_skill` loaded anywhere in the thread, also in messages
+	 * that compaction hides. Without it, only `messages` count.
 	 */
-	isSkillActive(skillId: string): boolean;
+	loadedSkillIds?: ReadonlySet<string>;
 	/** Ids of the cues that the conversation already contains. */
 	sentCueIds: ReadonlySet<string>;
 	persistence?: AgentPersistenceOptions;
@@ -116,10 +117,14 @@ export interface AgentRuntimeConfig {
 	checkpointStorage?: 'memory' | CheckpointStore;
 	thinking?: ThinkingConfig;
 	reasoning?: ReasoningLevel;
+	/** The output token limit of each model call. */
+	maxOutputTokens?: number;
 	promptCaching?: PromptCachingConfig;
 	eventBus?: AgentEventBus;
 	/** Number of tool calls to execute concurrently. Default `1` (sequential). */
 	toolCallConcurrency?: number;
+	/** Runs around every tool handler. See {@link ToolCallInterceptor}. */
+	toolCallInterceptor?: ToolCallInterceptor;
 	titleGeneration?: TitleGenerationConfig;
 	telemetry?: BuiltTelemetry;
 	/** Existing run id to continue, used when resuming a suspended run. */
@@ -135,7 +140,7 @@ export interface AgentRuntimeConfig {
 	 */
 	runState?: RunStateManager;
 	/** Host callback for observational-memory background task lifecycle events. */
-	onMemoryTaskEvent?: (event: ScopedMemoryTaskEvent) => void;
+	onMemoryTaskEvent?: (event: MemoryTaskEvent) => void;
 	/**
 	 * Per-server MCP connection failures recorded during `Agent.build()` when
 	 * resolving MCP tools. Tools from these servers were skipped; the runtime

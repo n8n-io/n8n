@@ -16,8 +16,8 @@ import {
 	promotionProviderTypeCapabilities,
 	supportsPromotionAuthType,
 } from '@n8n/api-types';
-import { EventService } from '@n8n/backend-services';
-import type { User } from '@n8n/db';
+import { EventService, loginIdOf } from '@n8n/backend-services';
+import type { OperationContext, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { Cipher } from 'n8n-core';
 import { jsonParse } from 'n8n-workflow';
@@ -58,6 +58,7 @@ export class PromotionProvidersService {
 	async create(
 		input: CreatePromotionProviderDto,
 		actor: User,
+		ctx: OperationContext = {},
 	): Promise<PromotionProviderCreatedPublicDto> {
 		return await observePromotion(
 			async () => await this.createProvider(input),
@@ -74,6 +75,7 @@ export class PromotionProvidersService {
 					outcome: observed.ok ? 'success' : 'failed',
 					...(!observed.ok && { failureKind: observed.failureKind }),
 					durationMs: observed.durationMs,
+					loginId: loginIdOf(ctx),
 				}),
 		);
 	}
@@ -89,13 +91,16 @@ export class PromotionProvidersService {
 		);
 		await this.validateHostAccess(input.type, config, credentials);
 		const auth = await this.encryptCredentials(credentials);
-		const provider = await this.providerRepository.insertProvider({
-			name: input.name,
-			type: input.type,
-			authType: input.auth.authType,
-			config,
-			auth,
-		});
+		const provider = await this.providerRepository.insertProvider(
+			{
+				name: input.name,
+				type: input.type,
+				authType: input.auth.authType,
+				config,
+				auth,
+			},
+			{},
+		);
 		return { provider: this.toPublic(provider), publicKey: this.publicKeyOf(provider) };
 	}
 
@@ -104,7 +109,7 @@ export class PromotionProvidersService {
 	}
 
 	async list(offset: number, limit: number) {
-		const { data, count } = await this.providerRepository.listProviders({ offset, limit });
+		const { data, count } = await this.providerRepository.listProviders({ offset, limit }, {});
 		return { count, data: data.map((provider) => this.toSummary(provider)) };
 	}
 
@@ -150,6 +155,7 @@ export class PromotionProvidersService {
 		id: string,
 		input: UpdatePromotionProviderDto,
 		actor: User,
+		ctx: OperationContext = {},
 	): Promise<PromotionProviderPublicDto> {
 		if (Object.keys(input).length === 0) {
 			throw new BadRequestError('At least one field is required');
@@ -175,6 +181,7 @@ export class PromotionProvidersService {
 					outcome: observed.ok ? 'success' : 'failed',
 					...(!observed.ok && { failureKind: observed.failureKind }),
 					durationMs: observed.durationMs,
+					loginId: loginIdOf(ctx),
 				}),
 		);
 	}
@@ -198,19 +205,26 @@ export class PromotionProvidersService {
 		}
 		if (credentials) changes.auth = await this.encryptCredentials(credentials);
 
-		if (updatesAuthentication) {
-			const updated = await this.providerRepository.updateProviderIfUnchanged(
-				id,
-				{ config: current.config, auth: current.auth },
-				changes,
-			);
-			if (!updated) {
-				throw new ConflictError('The provider changed during the update. Reload it and try again.');
+		const writeProvider = async () => {
+			if (updatesAuthentication) {
+				const updated = await this.providerRepository.updateProviderIfUnchanged(
+					id,
+					{ config: current.config, auth: current.auth },
+					changes,
+					{},
+				);
+				if (!updated) {
+					throw new ConflictError(
+						'The provider changed during the update. Reload it and try again.',
+					);
+				}
+			} else {
+				await this.providerRepository.updateProvider(id, changes, {});
 			}
-		} else {
-			await this.providerRepository.updateProvider(id, changes);
-		}
-		if (changesHostUrl) await this.checkoutCleanup.resetCheckoutsForHostChange(id);
+		};
+		// Lock after the host access check, so the locks are held only for the write.
+		if (changesHostUrl) await this.checkoutCleanup.changeHostUrl(id, writeProvider);
+		else await writeProvider();
 		// Read the row back. A provider deleted in between fails the update.
 		return this.toPublic(await this.getEntity(id));
 	}
@@ -219,13 +233,13 @@ export class PromotionProvidersService {
 	 * A provider in use cannot be deleted. The pre-check answers 409 for the normal
 	 * case; the foreign key is the final guard when an environment appears in between.
 	 */
-	async delete(id: string, actor: User): Promise<void> {
+	async delete(id: string, actor: User, ctx: OperationContext = {}): Promise<void> {
 		const provider = await this.getEntity(id);
 		if ((await this.environmentRepository.countByProviderId(id)) > 0) {
 			throw new ConflictError('This provider is used by a promotion environment');
 		}
 		const deleted = await mapPromotionConflicts(
-			async () => await this.providerRepository.deleteProvider(id),
+			async () => await this.providerRepository.deleteProvider(id, {}),
 		);
 		if (!deleted) return;
 		this.eventService.emit('promotion-provider-deleted', {
@@ -235,11 +249,12 @@ export class PromotionProvidersService {
 			providerType: provider.type,
 			authType: provider.authType,
 			hostBaseUrl: gitHostBaseUrl(provider),
+			loginId: loginIdOf(ctx),
 		});
 	}
 
 	async getEntity(id: string): Promise<PromotionProvider> {
-		const provider = await this.providerRepository.findById(id);
+		const provider = await this.providerRepository.findById(id, {});
 		if (!provider) throw new NotFoundError('Promotion provider not found');
 		return provider;
 	}

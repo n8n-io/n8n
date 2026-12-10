@@ -1,16 +1,19 @@
+import type { Logger } from '@n8n/backend-common';
+import type { OutboundHttp } from '@n8n/backend-network';
 import { mockInstance } from '@n8n/backend-test-utils';
-import { EngineConfig, ExecutionsConfig, GlobalConfig } from '@n8n/config';
+import { EngineConfig, ExecutionsConfig, GlobalConfig, PrometheusMetricsConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
+import promClient from 'prom-client';
 import { mock } from 'vitest-mock-extended';
 
 import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
 import { EngineV2WebhookResponseRegistry } from '@/modules/engine-v2/webhook-response/webhook-response-registry.service';
 import { RedisClientService } from '@n8n/backend-services';
 
-import { EngineControlPlaneServer } from '../engine-control-plane-server';
+import { EngineControlPlaneServer } from '../control-plane/engine-control-plane-server';
 import { EngineDataPlaneClient } from '../engine-data-plane-client';
-import { EngineTlsMaterial } from '../engine-tls-material';
-import { EngineV2LifecycleSubscriptions } from '../engine-lifecycle-event-subscriptions';
+import { EngineMtls } from '../engine-mtls';
+import { EngineV2LifecycleSubscriptions } from '../lifecycle-events/engine-lifecycle-event-subscriptions';
 import { EngineV2Module } from '../engine-v2.module';
 import { EngineV2Runtime } from '../engine-v2.runtime';
 import { ExecutionChannelReceiver } from '../execution-channel/execution-channel-receiver';
@@ -18,12 +21,14 @@ import { ExecutionChannelSender } from '../execution-channel/execution-channel-s
 import { LifecycleEventChannelSender } from '../execution-channel/lifecycle-event-sender';
 import type { RedisChannelSubscriber } from '../execution-channel/redis-execution-channel-subscriber';
 
-const tls = { cert: Buffer.from('cert'), key: Buffer.from('key'), ca: Buffer.from('ca') };
 /** The real boot check, over files this test does not need to write. */
-const useTls = (value: EngineTlsMaterial['tls']) => {
-	const material = new EngineTlsMaterial(Container.get(EngineConfig));
-	vi.spyOn(material, 'tls', 'get').mockReturnValue(value);
-	Container.set(EngineTlsMaterial, material);
+const useTls = (enabled: boolean) => {
+	const logger = mock<Logger>();
+	logger.scoped.mockReturnValue(logger);
+	const mtls = new EngineMtls(Container.get(EngineConfig), mock<OutboundHttp>(), logger);
+	vi.spyOn(mtls, 'enabled', 'get').mockReturnValue(enabled);
+	Container.set(EngineMtls, mtls);
+	return mtls;
 };
 
 describe('EngineV2Module', () => {
@@ -48,7 +53,7 @@ describe('EngineV2Module', () => {
 			resumeSecret: '',
 			tlsInsecureAllowPlainHttp: false,
 		});
-		useTls(undefined);
+		useTls(false);
 		runtime = mockInstance(EngineV2Runtime);
 		client = mockInstance(EngineDataPlaneClient);
 		controlPlaneServer = mockInstance(EngineControlPlaneServer);
@@ -78,6 +83,35 @@ describe('EngineV2Module', () => {
 
 			expect(runtime.init).toHaveBeenCalled();
 		});
+
+		it('runs the in-process engine on work queues in memory, without Redis', async () => {
+			await module.init();
+			const workQueueFactory = vi.mocked(runtime.init).mock.calls[0][0].workQueueFactory;
+			const handler = vi.fn(async () => {});
+			workQueueFactory
+				.createConsumer('step', { concurrency: 1, parse: (value) => value, logger: mock<Logger>() })
+				.start(handler);
+
+			await workQueueFactory.createPublisher('step').publish({ n: 1 });
+
+			await vi.waitFor(() => expect(handler).toHaveBeenCalledWith({ n: 1 }));
+			expect(redisClientService.createClient).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			{ enable: true, registry: promClient.register, given: 'the global metrics registry' },
+			{ enable: false, registry: undefined, given: 'no metrics registry' },
+		])(
+			'gives the control plane server and the in-process engine $given when N8N_METRICS is $enable',
+			async ({ enable, registry }) => {
+				mockInstance(PrometheusMetricsConfig, { enable });
+
+				await module.init();
+
+				expect(controlPlaneServer.start).toHaveBeenCalledWith({ metricsRegistry: registry });
+				expect(vi.mocked(runtime.init).mock.calls[0][0].metricsRegistry).toBe(registry);
+			},
+		);
 
 		it('registers the client as the data plane provider', async () => {
 			const proxy = Container.get(EngineDataPlaneProxyService);
@@ -124,13 +158,14 @@ describe('EngineV2Module', () => {
 			expect(runtime.init).toHaveBeenCalledWith({
 				responseSender: expect.any(ExecutionChannelSender),
 				lifecycleEventSender: expect.any(LifecycleEventChannelSender),
+				workQueueFactory: expect.anything(),
 			});
 		});
 
 		it('delivers a lifecycle event from the engine to its subscriber', async () => {
 			await module.init();
 			const [receiver] = vi.mocked(lifecycleSubscriptions.useReceiver).mock.calls[0];
-			const lifecycleEventSender = vi.mocked(runtime.init).mock.calls[0][0]?.lifecycleEventSender;
+			const lifecycleEventSender = vi.mocked(runtime.init).mock.calls[0][0].lifecycleEventSender;
 			const handler = vi.fn();
 			const event = {
 				type: 'execution:completed' as const,
@@ -152,7 +187,7 @@ describe('EngineV2Module', () => {
 		});
 
 		it('refuses TLS files, which only remote mode uses', async () => {
-			useTls(tls);
+			useTls(true);
 
 			await expect(module.init()).rejects.toThrow('N8N_ENGINE_MODE=remote');
 			expect(controlPlaneServer.start).not.toHaveBeenCalled();
@@ -176,7 +211,7 @@ describe('EngineV2Module', () => {
 		});
 
 		it('starts over mutual TLS with an https data plane address', async () => {
-			useTls(tls);
+			useTls(true);
 			engineConfig.baseUrl = 'https://engine:3000';
 			engineConfig.tlsInsecureAllowPlainHttp = false;
 
@@ -193,7 +228,7 @@ describe('EngineV2Module', () => {
 		});
 
 		it('refuses an http data plane address when TLS is on', async () => {
-			useTls(tls);
+			useTls(true);
 
 			await expect(module.init()).rejects.toThrow('N8N_ENGINE_BASE_URL must start with https://');
 			expect(controlPlaneServer.start).not.toHaveBeenCalled();
@@ -204,6 +239,16 @@ describe('EngineV2Module', () => {
 
 			expect(controlPlaneServer.start).toHaveBeenCalled();
 			expect(runtime.init).not.toHaveBeenCalled();
+		});
+
+		it('gives the control plane server the global metrics registry when N8N_METRICS is on', async () => {
+			mockInstance(PrometheusMetricsConfig, { enable: true });
+
+			await module.init();
+
+			expect(controlPlaneServer.start).toHaveBeenCalledWith({
+				metricsRegistry: promClient.register,
+			});
 		});
 
 		it('starts in queue mode', async () => {
@@ -333,6 +378,14 @@ describe('EngineV2Module', () => {
 			expect(vi.mocked(controlPlaneServer.stop).mock.invocationCallOrder[0]).toBeGreaterThan(
 				vi.mocked(runtime.shutdown).mock.invocationCallOrder[0],
 			);
+		});
+
+		it('stops watching the TLS files', async () => {
+			const close = vi.spyOn(useTls(false), 'close');
+
+			await module.shutdown();
+
+			expect(close).toHaveBeenCalledOnce();
 		});
 	});
 });

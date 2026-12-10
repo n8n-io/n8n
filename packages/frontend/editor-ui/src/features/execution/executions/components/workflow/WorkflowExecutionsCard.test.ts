@@ -8,6 +8,8 @@ import type { ExecutionSummary } from 'n8n-workflow';
 import { WorkflowIdKey } from '@/app/constants/injectionKeys';
 import { computed } from 'vue';
 import userEvent from '@testing-library/user-event';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import { mockedStore } from '@/__tests__/utils';
 
 vi.mock('vue-router', () => ({
 	useRoute: () => ({
@@ -211,6 +213,7 @@ describe('WorkflowExecutionsCard', () => {
 
 	afterEach(() => {
 		vitest.useRealTimers();
+		vitest.unstubAllEnvs();
 	});
 
 	test('uses `createdAt` to calculate running time if `startedAt` is undefined', () => {
@@ -333,5 +336,58 @@ describe('WorkflowExecutionsCard', () => {
 			expect(executionTimeInStatus).toBeVisible();
 			expect(executionTimeInStatus?.textContent).toContain('for');
 		});
+	});
+
+	describe('engine badge', () => {
+		const renderWithId = (id: string) =>
+			renderComponent({
+				props: {
+					execution: { id, mode: 'manual', status: 'success' } as unknown as ExecutionSummary,
+					workflowPermissions: { execute: true },
+				},
+			});
+
+		test.each([
+			['123', 'Engine v1'],
+			['019a3b2c-4d5e-7f60-8a1b-2c3d4e5f6a7b', 'Engine v2'],
+		])('shows the engine of execution %s with the engine-v2 module active', (id, label) => {
+			mockedStore(useSettingsStore).isEngineV2Enabled = true;
+
+			const { getByTestId } = renderWithId(id);
+
+			expect(getByTestId('execution-engine-badge')).toHaveTextContent(new RegExp(`^${label}$`));
+		});
+
+		test('shows no engine with the engine-v2 module inactive', () => {
+			mockedStore(useSettingsStore).isEngineV2Enabled = false;
+
+			const { queryByTestId } = renderWithId('019a3b2c-4d5e-7f60-8a1b-2c3d4e5f6a7b');
+
+			expect(queryByTestId('execution-engine-badge')).not.toBeInTheDocument();
+		});
+	});
+
+	test('displays the local time zone label in the execution start timestamp', () => {
+		vitest.stubEnv('TZ', 'Europe/Berlin');
+		vitest.useFakeTimers({
+			now: new Date('2026-10-27T12:00:00.000Z'),
+			toFake: ['Date'],
+		});
+
+		const { getByTestId } = renderComponent({
+			props: {
+				execution: {
+					id: '1',
+					mode: 'manual',
+					status: 'error',
+					createdAt: new Date('2026-10-27T10:20:28.000Z'),
+					startedAt: new Date('2026-10-27T10:20:28.000Z'),
+					stoppedAt: new Date('2026-10-27T10:23:12.000Z'),
+				} as ExecutionSummary,
+				workflowPermissions: { execute: true },
+			},
+		});
+
+		expect(getByTestId('execution-time').textContent?.trim()).toBe('Oct 27, 11:20:28 GMT+1');
 	});
 });

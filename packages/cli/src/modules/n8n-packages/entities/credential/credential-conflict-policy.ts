@@ -72,14 +72,19 @@ export function mergeIntoStored(
 }
 
 /**
- * Whether `overwrite` would change the destination credential: a different name, or stored
- * data that changes when the package values merge into it. Arrays never count.
+ * Whether `overwrite` would change the destination credential: a different name, a different
+ * description, or stored data that changes when the package values merge into it. Arrays never
+ * count. The description counts only when the package decides it: packages from older n8n
+ * versions do not carry one.
  */
 export function credentialDiffers(
-	stored: { name: string; data: ICredentialDataDecryptedObject },
-	incoming: { name: string; data?: SerializedCredentialData },
+	stored: { name: string; data: ICredentialDataDecryptedObject; description?: string | null },
+	incoming: { name: string; data?: SerializedCredentialData; description?: string | null },
 ): boolean {
 	if (stored.name !== incoming.name) return true;
+	if (incoming.description !== undefined && (stored.description ?? null) !== incoming.description) {
+		return true;
+	}
 	if (incoming.data === undefined) return false;
 
 	return !isEqual(mergeIntoStored(stored.data, incoming.data), stored.data);
@@ -87,7 +92,11 @@ export function credentialDiffers(
 
 /** What a package credential would write, so that two payloads compare by effect. */
 function writtenPayload(candidate: CredentialUpdateCandidate) {
-	return { name: candidate.name, data: mergeIntoStored({}, candidate.data ?? {}) };
+	return {
+		name: candidate.name,
+		description: candidate.description,
+		data: mergeIntoStored({}, candidate.data ?? {}),
+	};
 }
 
 function uniqueSorted(values: string[]): string[] {
@@ -185,17 +194,21 @@ export function credentialConflicts(
 }
 
 /**
- * The destination credentials that the import writes, each with the package credentials that
- * resolve to it. Only `overwrite` writes. Divergence blocks the import, so all entries of one
- * destination write the same payload.
+ * Every destination credential that the import saves, grouped by destination: the updates under
+ * `overwrite`, plus the selected credential updates under any policy.
  */
 export function plannedCredentialUpdates(
 	policy: CredentialConflictPolicy,
-	plans: Array<Pick<CredentialImportPlan, 'updates'>>,
+	plans: Array<
+		Pick<CredentialImportPlan, 'updates'> & Partial<Pick<CredentialImportPlan, 'selected'>>
+	>,
 ): Map<string, CredentialUpdateCandidate[]> {
-	if (policy !== CredentialConflictPolicy.Overwrite) return new Map();
-
-	return groupByTarget(plans.flatMap(({ updates }) => updates));
+	return groupByTarget([
+		...(policy === CredentialConflictPolicy.Overwrite
+			? plans.flatMap(({ updates }) => updates)
+			: []),
+		...plans.flatMap(({ selected }) => selected?.updates ?? []),
+	]);
 }
 
 /**

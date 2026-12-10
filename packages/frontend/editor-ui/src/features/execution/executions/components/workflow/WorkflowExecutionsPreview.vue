@@ -9,13 +9,16 @@ import type { WorkflowVersion } from '@n8n/rest-api-client/api/workflowHistory';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { useMessage } from '@/app/composables/useMessage';
-import { EnterpriseEditionFeature, MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import { EnterpriseEditionFeature, MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { formatBytes } from '@n8n/utils/number/bytes';
 import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
 import { getResourcePermissions } from '@n8n/permissions';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
+import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
 import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
 import type { AnnotationVote, ExecutionSummary } from 'n8n-workflow';
 import { computed, ref, watch } from 'vue';
@@ -54,6 +57,8 @@ const executionHelpers = useExecutionHelpers();
 const message = useMessage();
 const executionDebugging = useExecutionDebugging();
 const workflowsListStore = useWorkflowsListStore();
+const sourceControlStore = useSourceControlStore();
+const collaborationStore = useCollaborationStore();
 const settingsStore = useSettingsStore();
 const retryDropdownRef = ref<DropdownMenuExposed | null>(null);
 const workflowId = useInjectWorkflowId();
@@ -108,6 +113,23 @@ const redactionInfo = computed(
 const pinBlockedByRedaction = computed(
 	() => redactionInfo.value?.isRedacted === true && redactionInfo.value.canReveal !== true,
 );
+const debugDisabledReason = computed(() => {
+	if (workflowPermissions.value.update) {
+		if (workflowsListStore.getWorkflowById(workflowId.value)?.isArchived) {
+			return locale.baseText('executionsList.debug.button.archived.tooltip');
+		}
+		if (sourceControlStore.preferences.branchReadOnly) {
+			return locale.baseText('readOnlyEnv.showMessage.workflows.message');
+		}
+		if (collaborationStore.shouldBeReadOnly) {
+			return locale.baseText('executionsList.debug.button.collaborationReadOnly.tooltip');
+		}
+	}
+	if (pinBlockedByRedaction.value) {
+		return locale.baseText('executionsList.debug.button.redacted.tooltip');
+	}
+	return undefined;
+});
 
 const { isFeatureEnabled: isAddToDatasetFeatureEnabled } = useAddExecutionToDataset(workflowId);
 
@@ -304,8 +326,8 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 		</N8nButton>
 	</div>
 	<div v-else-if="executionUIDetails?.name === 'running'" :class="$style.runningInfo">
-		<div :class="$style.spinner">
-			<N8nSpinner type="ring" />
+		<div>
+			<N8nSpinner type="brand" size="xxlarge" />
 		</div>
 		<N8nText :class="$style.runningMessage" color="text-light">
 			{{ locale.baseText('executionDetails.runningMessage') }}
@@ -340,11 +362,7 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 					/>
 				</div>
 				<div :class="$style.executionDetailsInfo">
-					<N8nSpinner
-						v-if="executionUIDetails?.name === 'running'"
-						size="small"
-						:class="[$style.spinner, 'mr-4xs']"
-					/>
+					<N8nSpinner v-if="executionUIDetails?.name === 'running'" size="small" class="mr-4xs" />
 					<N8nText
 						size="medium"
 						:class="[$style.status, $style[executionUIDetails.name]]"
@@ -424,34 +442,36 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 			</div>
 
 			<div :class="$style.actions">
-				<N8nTooltip
-					:content="locale.baseText('executionsList.debug.button.redacted.tooltip')"
-					:disabled="!pinBlockedByRedaction"
+				<RouterLink
+					v-slot="{ href, navigate }"
+					custom
+					:to="{
+						name: VIEWS.EXECUTION_DEBUG,
+						params: {
+							workflowId: execution.workflowId,
+							executionId: execution.id,
+						},
+					}"
 				>
-					<RouterLink
-						:to="{
-							name: VIEWS.EXECUTION_DEBUG,
-							params: {
-								workflowId: execution.workflowId,
-								executionId: execution.id,
-							},
-						}"
-					>
+					<N8nTooltip as-child :content="debugDisabledReason" :disabled="!debugDisabledReason">
+						<template #content>{{ debugDisabledReason }}</template>
 						<N8nButton
 							size="medium"
 							variant="outline"
 							:class="$style.debugLink"
-							:disabled="!workflowPermissions.update || pinBlockedByRedaction"
+							:href="workflowPermissions.update && !debugDisabledReason ? href : undefined"
+							:disabled="!workflowPermissions.update || !!debugDisabledReason"
+							:focusable-when-disabled="!!debugDisabledReason"
+							data-test-id="execution-debug-button"
+							@click="
+								executionDebugging.handleDebugLinkClick($event);
+								navigate($event);
+							"
 						>
-							<span
-								data-test-id="execution-debug-button"
-								@click="executionDebugging.handleDebugLinkClick"
-							>
-								{{ debugButtonData.text }}
-							</span>
+							{{ debugButtonData.text }}
 						</N8nButton>
-					</RouterLink>
-				</N8nTooltip>
+					</N8nTooltip>
+				</RouterLink>
 
 				<N8nDropdownMenu
 					v-if="isRetriable"
@@ -557,16 +577,7 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 	margin-bottom: 2px;
 }
 
-.spinner {
-	div div {
-		width: 30px;
-		height: 30px;
-		border-width: 2px;
-	}
-}
-
-.running,
-.spinner {
+.running {
 	color: var(--color--warning);
 }
 

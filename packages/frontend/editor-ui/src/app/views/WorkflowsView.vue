@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import Draggable from '@/app/components/Draggable.vue';
 import EmptySharedSectionActionBox from '@/features/core/folders/components/EmptySharedSectionActionBox.vue';
 import FolderBreadcrumbs from '@/features/core/folders/components/FolderBreadcrumbs.vue';
@@ -12,6 +13,9 @@ import ResourcesListLoadingState from '@/app/components/layouts/ResourcesListLoa
 import ResourcesListLayout from '@/app/components/layouts/ResourcesListLayout.vue';
 import ProjectHeader from '@/features/collaboration/projects/components/ProjectHeader.vue';
 import WorkflowCard from '@/app/components/WorkflowCard.vue';
+// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+import UnpublishedWorkflowsReminderCardHighlight from '@/experiments/unpublishedWorkflowsReminder/components/UnpublishedWorkflowsReminderCardHighlight.vue';
+// EOF Experiment cleanup
 import WorkflowTagsDropdown from '@/features/shared/tags/components/WorkflowTagsDropdown.vue';
 import { useAutoScrollOnDrag } from '@/app/composables/useAutoScrollOnDrag';
 import { getDebounceTime, useDebounce } from '@n8n/composables/useDebounce';
@@ -35,8 +39,8 @@ import {
 	DEFAULT_WORKFLOW_PAGE_SIZE,
 	EnterpriseEditionFeature,
 	MODAL_CONFIRM,
-	VIEWS,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { COMMUNITY_PLUS_ENROLLMENT_MODAL } from '@/features/settings/usage/usage.constants';
 import { useAITemplatesStarterCollectionStore } from '@/experiments/aiTemplatesStarterCollection/stores/aiTemplatesStarterCollection.store';
 import SuggestedWorkflowCard from '@/experiments/personalizedTemplates/components/SuggestedWorkflowCard.vue';
@@ -120,11 +124,9 @@ import {
 	N8nInlineTextEdit,
 	N8nInputLabel,
 	N8nLink,
-	N8nLoading,
-	N8nOption,
-	N8nSelect,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nLoading, N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
 const SEARCH_DEBOUNCE_TIME = getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH);
 const FILTERS_DEBOUNCE_TIME = 100;
@@ -219,6 +221,7 @@ const workflowListEventBus = createEventBus<WorkflowListEventMap>();
 type BreadcrumbAction = UserAction<IUser> & {
 	children?: BreadcrumbAction[];
 	tooltip?: string;
+	suppressCloseAutoFocus?: boolean;
 };
 
 type McpAccessScope = {
@@ -250,7 +253,7 @@ const showCardsBadge = ref(false);
  * 'onlyAvailableOn' is used to specify where the action should be available, if not specified it will be available on both
  */
 const folderActions = computed<
-	Array<UserAction<IUser> & { onlyAvailableOn?: 'mainBreadcrumbs' | 'card' }>
+	Array<BreadcrumbAction & { onlyAvailableOn?: 'mainBreadcrumbs' | 'card' }>
 >(() => [
 	{
 		label: i18n.baseText('generic.open'),
@@ -281,6 +284,8 @@ const folderActions = computed<
 		label: i18n.baseText('generic.rename'),
 		value: FOLDER_LIST_ITEM_ACTIONS.RENAME,
 		disabled: readOnlyEnv.value || !hasPermissionToUpdateFolders.value,
+		// Focus moves to the name input; returning it to the trigger blurs and ends the edit.
+		suppressCloseAutoFocus: true,
 	},
 	{
 		label: i18n.baseText('folders.actions.moveToFolder'),
@@ -301,11 +306,10 @@ const folderCardActions = computed(
 		),
 );
 
-const mainBreadcrumbsActions = computed(
-	(): Array<UserAction<IUser>> =>
-		folderActions.value.filter(
-			(action) => !action.onlyAvailableOn || action.onlyAvailableOn === 'mainBreadcrumbs',
-		),
+const mainBreadcrumbsActions = computed((): BreadcrumbAction[] =>
+	folderActions.value.filter(
+		(action) => !action.onlyAvailableOn || action.onlyAvailableOn === 'mainBreadcrumbs',
+	),
 );
 
 const isShareable = computed(
@@ -747,7 +751,8 @@ const onFolderDeleted = async (payload: {
 	} else {
 		await fetchWorkflows();
 	}
-	telemetry.track('User deleted folder', {
+	telemetry.track(TELEMETRY_EVENT.PLATFORM.USER_DELETED_FOLDER, {
+		resource_type: 'workflow',
 		folder_id: payload.folderId,
 		deleted_sub_folders: payload.folderCount,
 		deleted_sub_workflows: payload.workflowCount,
@@ -1326,6 +1331,9 @@ const onShowArchived = async () => {
 
 const onClearWontExecuteFilter = async () => {
 	filters.value.executionBlockedBy = [];
+	telemetry.track(TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_CHANGED_WILL_NOT_EXECUTE_FILTER, {
+		selected_causes: [],
+	});
 	await onFiltersUpdated();
 };
 
@@ -1815,18 +1823,7 @@ const createFolder = async (
 	const projectId = currentBreadcrumbsProject.value?.id;
 	if (!projectId) return;
 
-	const promptResponsePromise = message.prompt(
-		i18n.baseText('folders.add.to.parent.message', { interpolate: { parent: parent.name } }),
-		{
-			confirmButtonText: i18n.baseText('generic.create'),
-			cancelButtonText: i18n.baseText('generic.cancel'),
-			inputValidator: folderHelpers.validateFolderName,
-			customClass: 'add-folder-modal',
-		},
-	);
-	const promptResponse = await promptResponsePromise;
-	if (promptResponse.action === MODAL_CONFIRM) {
-		const folderName = promptResponse.value;
+	uiStore.openCreateFolderModal(parent.name, async (folderName) => {
 		try {
 			const newFolder = await foldersStore.createFolder(
 				folderName,
@@ -1854,7 +1851,8 @@ const createFolder = async (
 				},
 				type: 'success',
 			});
-			telemetry.track('User created folder', {
+			telemetry.track(TELEMETRY_EVENT.PLATFORM.USER_CREATED_FOLDER, {
+				resource_type: 'workflow',
 				folder_id: newFolder.id,
 			});
 			if (options.openAfterCreate) {
@@ -1889,7 +1887,7 @@ const createFolder = async (
 		} catch (error) {
 			toast.showError(error, i18n.baseText('folders.create.error.title'));
 		}
-	}
+	});
 };
 
 const renameFolder = async (folderId: string) => {
@@ -1918,7 +1916,8 @@ const renameFolder = async (folderId: string) => {
 				type: 'success',
 			});
 			await fetchWorkflows();
-			telemetry.track('User renamed folder', {
+			telemetry.track(TELEMETRY_EVENT.PLATFORM.USER_RENAMED_FOLDER, {
+				resource_type: 'workflow',
 				folder_id: folderId,
 			});
 		} catch (error) {
@@ -2203,7 +2202,8 @@ const onWorkflowMoved = async (payload: WorkflowListEventMap['workflow-moved']) 
 			},
 			type: 'success',
 		});
-		telemetry.track('User moved content', {
+		telemetry.track(TELEMETRY_EVENT.PLATFORM.USER_MOVED_CONTENT, {
+			resource_type: 'workflow',
 			workflow_id: payload.workflow.id,
 			source_folder_id: payload.workflow.oldParentId,
 			destination_folder_id: payload.newParent.id,
@@ -2227,11 +2227,7 @@ const onCreateWorkflowClick = () => {
 
 const renameInput = useTemplateRef('renameInput');
 function onNameToggle() {
-	setTimeout(() => {
-		if (renameInput.value?.forceFocus) {
-			renameInput.value.forceFocus();
-		}
-	}, 0);
+	renameInput.value?.forceFocus();
 }
 
 const onNameSubmit = async (name: string) => {
@@ -2272,7 +2268,8 @@ const onNameSubmit = async (name: string) => {
 				}),
 				type: 'success',
 			});
-			telemetry.track('User renamed folder', {
+			telemetry.track(TELEMETRY_EVENT.PLATFORM.USER_RENAMED_FOLDER, {
+				resource_type: 'workflow',
 				folder_id: currentFolder.value.id,
 			});
 		} catch (error) {
@@ -2501,40 +2498,46 @@ const onNameSubmit = async (name: string) => {
 						</N8nText>
 					</N8nCard>
 				</template>
-				<WorkflowCard
-					data-test-id="resources-list-item-workflow"
-					data-target="workflow"
-					:class="{
-						['mb-2xs']: true,
-						[$style['drag-active']]: isDragging,
-						[$style.dragging]:
-							foldersStore.draggedElement?.type === 'workflow' &&
-							foldersStore.draggedElement?.id === (data as WorkflowResource).id,
-					}"
-					:data="data as WorkflowResource"
-					:workflow-list-event-bus="workflowListEventBus"
+				<!-- Experiment cleanup (P-GROX-1813 unpublished workflows reminder): remove the wrapper -->
+				<UnpublishedWorkflowsReminderCardHighlight
+					:workflow="data as WorkflowResource"
 					:read-only="readOnlyEnv"
-					:data-resourceid="(data as WorkflowResource).id"
-					:data-resourcename="(data as WorkflowResource).name"
-					:show-ownership-badge="showCardsBadge"
-					:are-folders-enabled="settingsStore.isFoldersFeatureEnabled"
-					:are-tags-enabled="settingsStore.areTagsEnabled"
-					:is-mcp-enabled="mcpEnabled"
-					:is-mcp-module-active="mcpModuleActive"
-					:can-manage-instance-mcp="canManageInstanceMcp"
-					:is-workflow-card-mcp-toggle-enabled="isWorkflowCardMcpToggleEnabled"
-					@click:tag="onClickTag"
-					@workflow:deleted="refreshWorkflows"
-					@workflow:archived="refreshWorkflows"
-					@workflow:unarchived="refreshWorkflows"
-					@workflow:moved="fetchWorkflows"
-					@workflow:duplicated="fetchWorkflows"
-					@workflow:unpublished="onWorkflowUnpublished"
-					@workflow:published="onWorkflowPublished"
-					@workflow:active-toggle="onWorkflowActiveToggle"
-					@action:move-to-folder="moveWorkflowToFolder"
-					@mouseenter="isDragging ? folderHelpers.resetDropTarget() : {}"
-				/>
+				>
+					<WorkflowCard
+						data-test-id="resources-list-item-workflow"
+						data-target="workflow"
+						:class="{
+							['mb-2xs']: true,
+							[$style['drag-active']]: isDragging,
+							[$style.dragging]:
+								foldersStore.draggedElement?.type === 'workflow' &&
+								foldersStore.draggedElement?.id === (data as WorkflowResource).id,
+						}"
+						:data="data as WorkflowResource"
+						:workflow-list-event-bus="workflowListEventBus"
+						:read-only="readOnlyEnv"
+						:data-resourceid="(data as WorkflowResource).id"
+						:data-resourcename="(data as WorkflowResource).name"
+						:show-ownership-badge="showCardsBadge"
+						:are-folders-enabled="settingsStore.isFoldersFeatureEnabled"
+						:is-mcp-enabled="mcpEnabled"
+						:is-mcp-module-active="mcpModuleActive"
+						:can-manage-instance-mcp="canManageInstanceMcp"
+						:is-workflow-card-mcp-toggle-enabled="isWorkflowCardMcpToggleEnabled"
+						@click:tag="onClickTag"
+						@workflow:deleted="refreshWorkflows"
+						@workflow:archived="refreshWorkflows"
+						@workflow:unarchived="refreshWorkflows"
+						@workflow:moved="fetchWorkflows"
+						@workflow:duplicated="fetchWorkflows"
+						@workflow:unpublished="onWorkflowUnpublished"
+						@workflow:published="onWorkflowPublished"
+						@workflow:active-toggle="onWorkflowActiveToggle"
+						@action:move-to-folder="moveWorkflowToFolder"
+						@mouseenter="isDragging ? folderHelpers.resetDropTarget() : {}"
+					/>
+				</UnpublishedWorkflowsReminderCardHighlight>
+				<!-- EOF Experiment cleanup -->
 			</Draggable>
 		</template>
 		<template #empty>
@@ -2557,7 +2560,7 @@ const onNameSubmit = async (name: string) => {
 			</div>
 		</template>
 		<template #filters="{ setKeyValue }">
-			<div v-if="settingsStore.areTagsEnabled" class="mb-s">
+			<div class="mb-s">
 				<N8nInputLabel
 					:label="i18n.baseText('workflows.filters.tags')"
 					:bold="false"
@@ -2700,7 +2703,7 @@ const onNameSubmit = async (name: string) => {
 }
 
 .drag-active *,
-.drag-active :global(.action-toggle) {
+.drag-active :global(.action-dropdown-container) {
 	cursor: grabbing !important;
 }
 
@@ -2732,21 +2735,5 @@ const onNameSubmit = async (name: string) => {
 
 .pointer-disabled {
 	pointer-events: none;
-}
-</style>
-
-<style lang="scss">
-.add-folder-modal {
-	width: 500px;
-	padding-bottom: 0;
-	.el-message-box__message {
-		font-size: var(--font-size--xl);
-	}
-	.el-message-box__btns {
-		padding: 0 var(--spacing--lg) var(--spacing--lg);
-	}
-	.el-message-box__content {
-		padding: var(--spacing--lg);
-	}
 }
 </style>

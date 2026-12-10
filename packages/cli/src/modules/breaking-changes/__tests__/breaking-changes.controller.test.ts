@@ -171,6 +171,7 @@ describe('BreakingChangesController', () => {
 			const callOrder: string[] = [];
 			syncService.syncIfStale.mockImplementation(async () => {
 				callOrder.push('syncIfStale');
+				return true;
 			});
 			queryService.getLightReport.mockImplementation(async () => {
 				callOrder.push('getLightReport');
@@ -243,6 +244,7 @@ describe('BreakingChangesController', () => {
 			const callOrder: string[] = [];
 			syncService.sync.mockImplementation(async () => {
 				callOrder.push('sync');
+				return true;
 			});
 			queryService.getLightReport.mockImplementation(async () => {
 				callOrder.push('getLightReport');
@@ -295,6 +297,7 @@ describe('BreakingChangesController', () => {
 			const callOrder: string[] = [];
 			syncService.syncIfStale.mockImplementation(async () => {
 				callOrder.push('syncIfStale');
+				return true;
 			});
 			queryService.getLightReport.mockImplementation(async () => {
 				callOrder.push('getLightReport');
@@ -318,7 +321,8 @@ describe('BreakingChangesController', () => {
 			);
 			expect(res.send).toHaveBeenCalledTimes(1);
 			const [body] = res.send.mock.calls[0];
-			expect(body).toMatch(/^target_version,current_version,synced_at,/);
+			// A byte order mark makes Excel read the file as UTF-8.
+			expect(body).toMatch(/^\uFEFFtarget_version,current_version,synced_at,/);
 			expect(body).toContain('v2,2.0.0,2026-01-01T00:00:00.000Z,3,2,0');
 		});
 
@@ -375,6 +379,7 @@ describe('BreakingChangesController', () => {
 			const callOrder: string[] = [];
 			syncService.syncIfStale.mockImplementation(async () => {
 				callOrder.push('syncIfStale');
+				return true;
 			});
 			queryService.getRuleFindings.mockImplementation(async () => {
 				callOrder.push('getRuleFindings');
@@ -431,6 +436,82 @@ describe('BreakingChangesController', () => {
 			).rejects.toBeInstanceOf(NotFoundError);
 			expect(syncService.syncIfStale).not.toHaveBeenCalled();
 			expect(queryService.getRuleFindings).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('GET /report/:ruleId/export', () => {
+		beforeEach(() => {
+			vi.useFakeTimers({ now: new Date('2026-12-04T10:00:00.000Z'), toFake: ['Date'] });
+			const getMetadata = () =>
+				({ version: 'v3' }) as ReturnType<IBreakingChangeRule['getMetadata']>;
+			ruleRegistry.getRule.calledWith('removed-nodes-v3').mockReturnValue({
+				id: 'removed-nodes-v3',
+				getMetadata,
+				detectWorkflow: vi.fn(),
+			} as unknown as IBreakingChangeRule);
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('sends the rule detail in the user scope as a CSV attachment', async () => {
+			req.user = member;
+			queryService.getRuleFindings.mockResolvedValue(ruleResult('removed-nodes-v3'));
+
+			await controller.exportRuleReport(req, res, 'removed-nodes-v3', { workflowIds: [] });
+
+			expect(syncService.syncIfStale).toHaveBeenCalledWith('v3');
+			expect(queryService.getRuleFindings).toHaveBeenCalledWith('v3', 'removed-nodes-v3', {
+				kind: 'workflows',
+				workflowIds: ['wf-1', 'wf-2'],
+			});
+			expect(res.setHeader).toHaveBeenCalledWith('Content-Type', 'text/csv; charset=utf-8');
+			expect(res.setHeader).toHaveBeenCalledWith(
+				'Content-Disposition',
+				'attachment; filename="migration-report-removed-nodes-v3-2026-12-04.csv"',
+			);
+			const [body] = res.send.mock.calls[0];
+			expect(body).toMatch(/^\uFEFFrule_id,rule_title,workflow_id,/);
+		});
+
+		it('writes only the requested workflows of the user, in the requested order', async () => {
+			const result = ruleResult('removed-nodes-v3');
+			const row = (id: string): BreakingChangeRuleDetailResult['affectedWorkflows'][number] => ({
+				id,
+				name: `Workflow ${id}`,
+				active: false,
+				isArchived: false,
+				numberOfExecutions: 0,
+				lastUpdatedAt: new Date(),
+				issues: [],
+				status: 'open',
+			});
+			result.affectedWorkflows = [row('wf-1'), row('wf-2'), row('wf-3')];
+			queryService.getRuleFindings.mockResolvedValue(result);
+
+			// `wf-9` is not a finding of this user, and `wf-3` appears twice.
+			await controller.exportRuleReport(req, res, 'removed-nodes-v3', {
+				workflowIds: ['wf-3', 'wf-9', 'wf-1', 'wf-3'],
+			});
+
+			const [body] = res.send.mock.calls[0];
+			const workflowIds = (body as string)
+				.trim()
+				.split('\r\n')
+				.slice(1)
+				.map((line) => line.split(',')[2]);
+			expect(workflowIds).toEqual(['wf-3', 'wf-1']);
+		});
+
+		it('rejects an unknown rule with not-found before syncing or reading', async () => {
+			ruleRegistry.getRule.mockReturnValue(undefined);
+
+			await expect(
+				controller.exportRuleReport(req, res, 'unknown', { workflowIds: ['wf-1'] }),
+			).rejects.toBeInstanceOf(NotFoundError);
+			expect(syncService.syncIfStale).not.toHaveBeenCalled();
+			expect(res.send).not.toHaveBeenCalled();
 		});
 	});
 

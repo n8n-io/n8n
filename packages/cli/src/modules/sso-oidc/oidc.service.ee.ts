@@ -8,13 +8,14 @@ import {
 	isPerson,
 	isValidEmail,
 	GLOBAL_MEMBER_ROLE,
+	type Person,
 	PersonRepository,
 	SettingsRepository,
-	type User,
 	UserRepository,
 } from '@n8n/db';
 import { OnPubSubEvent } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
+import { isRecord } from '@n8n/utils/is-record';
 import { randomUUID } from 'crypto';
 import { Cipher, InstanceSettings } from 'n8n-core';
 import { jsonParse } from 'n8n-workflow';
@@ -34,7 +35,11 @@ import {
 	setCurrentAuthenticationMethod,
 } from '@/sso.ee/sso-helpers';
 
-import { OIDC_CLIENT_SECRET_REDACTED_VALUE, OIDC_PREFERENCES_DB_KEY } from './constants';
+import {
+	OIDC_CLIENT_SECRET_REDACTED_VALUE,
+	OIDC_ID_TOKEN_PURPOSE,
+	OIDC_PREFERENCES_DB_KEY,
+} from './constants';
 
 const DEFAULT_OIDC_CONFIG: OidcConfigDto = {
 	clientId: '',
@@ -290,7 +295,7 @@ export class OidcService {
 		callbackUrl: URL,
 		storedState: string,
 		storedNonce: string,
-	): Promise<{ user: User; idToken?: string }> {
+	): Promise<{ user: Person; idToken?: string }> {
 		this.assertOidcLoginEnabled();
 		await this.loadOpenIdClient();
 		const configuration = await this.getOidcConfiguration();
@@ -385,7 +390,7 @@ export class OidcService {
 		}
 
 		const user = await this.userRepository.manager.transaction(async (trx) => {
-			const { user: newUser } = await this.userRepository.createUserWithProject(
+			const { user: newUser } = await this.personRepository.createPersonWithProject(
 				{
 					firstName: typeof userInfo.given_name === 'string' ? userInfo.given_name : undefined,
 					lastName: typeof userInfo.family_name === 'string' ? userInfo.family_name : undefined,
@@ -418,18 +423,30 @@ export class OidcService {
 	 * be stored in an httpOnly cookie without exposing its claims.
 	 */
 	async encryptIdToken(idToken: string): Promise<string> {
-		return await this.cipher.encryptV2(idToken);
+		return await this.cipher.encryptV2({ purpose: OIDC_ID_TOKEN_PURPOSE, idToken });
 	}
 
 	/**
 	 * Decrypts a previously stored OIDC ID token. Returns `undefined` when
 	 * the value cannot be decrypted (e.g. tampered cookie or rotated
-	 * encryption key), in which case sign-out degrades to a local logout.
+	 * encryption key) or was not created by {@link encryptIdToken}, in which
+	 * case sign-out degrades to a local logout.
 	 */
 	async decryptIdToken(encryptedIdToken: string): Promise<string | undefined> {
 		try {
-			const idToken = await this.cipher.decryptV2(encryptedIdToken);
-			return idToken === '' ? undefined : idToken;
+			const stored = jsonParse<unknown>(await this.cipher.decryptV2(encryptedIdToken), {
+				fallbackValue: null,
+			});
+			if (
+				isRecord(stored) &&
+				stored.purpose === OIDC_ID_TOKEN_PURPOSE &&
+				typeof stored.idToken === 'string' &&
+				stored.idToken !== ''
+			) {
+				return stored.idToken;
+			}
+			this.logger.warn('The stored OIDC ID token has an unexpected format');
+			return undefined;
 		} catch (error) {
 			this.logger.warn('Failed to decrypt the stored OIDC ID token', {
 				cause: safeStringify(error),
@@ -597,13 +614,13 @@ export class OidcService {
 	}
 
 	private async applySsoProvisioning(
-		user: User,
+		person: Person,
 		claims: Record<string, unknown>,
 		userInfo: Record<string, unknown>,
 	) {
 		if (await this.provisioningService.isExpressionMappingEnabled()) {
 			const context = buildOidcClaimsContext(claims, userInfo);
-			await this.provisioningService.provisionExpressionMappedRolesForUser(user, context);
+			await this.provisioningService.provisionExpressionMappedRolesForUser(person, context);
 			return;
 		}
 
@@ -611,9 +628,9 @@ export class OidcService {
 		const projectRoleMapping = claims[provisioningConfig.scopesProjectsRolesClaimName];
 		const instanceRole = claims[provisioningConfig.scopesInstanceRoleClaimName];
 		// Called even when the claim is missing so the configured default condition applies
-		await this.provisioningService.provisionInstanceRoleForUser(user, instanceRole);
+		await this.provisioningService.provisionInstanceRoleForUser(person, instanceRole);
 		if (projectRoleMapping) {
-			await this.provisioningService.provisionProjectRolesForUser(user.id, projectRoleMapping);
+			await this.provisioningService.provisionProjectRolesForUser(person.id, projectRoleMapping);
 		}
 	}
 
@@ -842,15 +859,25 @@ export class OidcService {
 			this.oidcConfig.clientId !== this.cachedOidcConfiguration.clientId ||
 			this.oidcConfig.clientSecret !== this.cachedOidcConfiguration.clientSecret
 		) {
-			this.cachedOidcConfiguration = {
+			const configPromise = this.createProxyAwareConfiguration(
+				this.oidcConfig.discoveryEndpoint,
+				this.oidcConfig.clientId,
+				this.oidcConfig.clientSecret,
+			);
+
+			const cacheEntry = {
 				...this.oidcConfig,
-				configuration: this.createProxyAwareConfiguration(
-					this.oidcConfig.discoveryEndpoint,
-					this.oidcConfig.clientId,
-					this.oidcConfig.clientSecret,
-				),
+				configuration: configPromise,
 				validTill: new Date(Date.now() + 60 * 60 * 1000), // Cache for 1 hour
 			};
+
+			this.cachedOidcConfiguration = cacheEntry;
+
+			configPromise.catch(() => {
+				if (this.cachedOidcConfiguration === cacheEntry) {
+					this.cachedOidcConfiguration = undefined;
+				}
+			});
 		}
 
 		return await this.cachedOidcConfiguration.configuration;
