@@ -121,6 +121,12 @@
 		return hitAt;
 	}
 
+	/** Clears a release left from an earlier call before the hit is logged, so only a release written after the hit frees this call. @param {Hook} hook @param {Context} ctx */
+	async function pause(hook, ctx) {
+		fs.rmSync(file(hook.point, 'release'), { force: true });
+		return await waitRelease(hook, hit(hook, ctx));
+	}
+
 	/** @type {Map<string, MethodRef & { storage: InstanceType<typeof AsyncLocalStorage>, installed?: boolean }>} */
 	const scopes = new Map();
 	const scopeKey = (/** @type {MethodRef} */ scope) =>
@@ -133,6 +139,16 @@
 		if (hook.scope && !scopes.has(scopeKey(hook.scope))) {
 			scopes.set(scopeKey(hook.scope), { ...hook.scope, storage: new AsyncLocalStorage() });
 		}
+	}
+
+	/** Checks what can be known before the call: argument conditions, scope and arm. @param {Hook} hook @param {Context} ctx */
+	function mayFire(hook, ctx) {
+		const early = (hook.where || []).filter(
+			(rule) => rule.path !== 'result' && !rule.path.startsWith('result.'),
+		);
+		if (!matches({ ...hook, where: early }, ctx)) return false;
+		if (hook.scope && (!ctx.scope || ctx.scope.fired.has(hook.point))) return false;
+		return isArmed(hook);
 	}
 
 	/** @param {Hook} hook @param {Context} ctx */
@@ -168,7 +184,7 @@
 				return result;
 			}
 			if (hook.kind === 'fault' && hook.phase !== 'before') {
-				if (!isArmed(hook)) return original.apply(this, args);
+				if (!mayFire(hook, ctx)) return original.apply(this, args);
 				const result = original.apply(this, args);
 				/** @type {any} */
 				const failed = Promise.resolve(result).then((value) => {
@@ -187,7 +203,7 @@
 				const settle = (/** @type {unknown} */ value) => {
 					const after = { ...ctx, result: value };
 					if (!shouldFire(hook, after)) return value;
-					return waitRelease(hook, hit(hook, after)).then(() => value);
+					return pause(hook, after).then(() => value);
 				};
 				return typeof result?.then === 'function' ? result.then(settle) : settle(result);
 			}
@@ -200,7 +216,7 @@
 				hit(hook, ctx);
 				return Promise.reject(new Error(`fault-harness fault at ${hook.point}`));
 			}
-			return waitRelease(hook, hit(hook, ctx)).then(() => original.apply(this, args));
+			return pause(hook, ctx).then(() => original.apply(this, args));
 		};
 	}
 
