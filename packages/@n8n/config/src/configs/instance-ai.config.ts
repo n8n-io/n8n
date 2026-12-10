@@ -253,12 +253,19 @@ export class InstanceAiConfig {
 	sandboxSharedVolumeEnabled: boolean = false;
 
 	/**
-	 * Whether n8n automatically downloads and publishes the versioned shared volume to your `n8n-sandbox` service.
+	 * Whether n8n automatically downloads, verifies, and publishes the versioned shared volume to your `n8n-sandbox` service.
 	 * Takes effect only when `N8N_INSTANCE_AI_SANDBOX_SHARED_VOLUME_ENABLED` is `true` and your sandbox API key has permission to publish shared volumes.
-	 * The published volume is for `linux/amd64`, so leave this off when your `n8n-sandbox` service runs on ARM64.
 	 */
-	@Env('N8N_INSTANCE_AI_SANDBOX_SHARED_VOLUME_AUTO_PUBLISH')
-	sandboxSharedVolumeAutoPublish: boolean = false;
+	@Env('N8N_INSTANCE_AI_SANDBOX_SHARED_VOLUME_AUTO_PROVISIONING')
+	sandboxSharedVolumeAutoProvisioning: boolean = false;
+
+	/**
+	 * Location of the shared volume archive that n8n publishes, as an `https:` or `file:` URL, for example `file:///data/n8n-assistant-3.6.0.tar.gz`.
+	 * n8n reads the signature from the same location with `.sigstore.json` added to the path, and publishes the archive only when the signature matches this n8n version, so update it when you upgrade n8n.
+	 * When unset, n8n downloads the archive for its own CPU architecture from the GitHub release of its version.
+	 */
+	@Env('N8N_INSTANCE_AI_SANDBOX_SHARED_VOLUME_AUTO_PROVISIONING_LOCATION')
+	sandboxSharedVolumeAutoProvisioningLocation: string = '';
 
 	/**
 	 * Set to true only on a throwaway instance that runs n8n Assistant evaluations. It turns on

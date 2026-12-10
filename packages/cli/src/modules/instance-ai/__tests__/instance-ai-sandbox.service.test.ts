@@ -1512,7 +1512,7 @@ describe('InstanceAiSandboxService', () => {
 		});
 	});
 
-	describe('assistant bundle auto-publish hooks', () => {
+	describe('assistant bundle auto-provisioning hooks', () => {
 		const PUBLISH_TARGET = {
 			serviceUrl: 'https://sandbox.example',
 			apiKey: 'admin-key',
@@ -1520,7 +1520,7 @@ describe('InstanceAiSandboxService', () => {
 		};
 
 		/** Starts an n8n-sandbox sandbox whose create reports `volume` and returns the publisher hooks. */
-		async function startSandbox(volume: object, sandboxSharedVolumeAutoPublish = true) {
+		async function startSandbox(volume: object, sandboxSharedVolumeAutoProvisioning = true) {
 			const bundlePublisher = {
 				ensurePublishedInBackground: vi.fn(),
 				notifyVolumeNotFound: vi.fn(),
@@ -1532,7 +1532,7 @@ describe('InstanceAiSandboxService', () => {
 					n8nSandboxServiceUrl: PUBLISH_TARGET.serviceUrl,
 					n8nSandboxServiceApiKey: PUBLISH_TARGET.apiKey,
 					sandboxSharedVolumeEnabled: true,
-					sandboxSharedVolumeAutoPublish,
+					sandboxSharedVolumeAutoProvisioning,
 				},
 				bundlePublisher,
 			});
@@ -1565,7 +1565,7 @@ describe('InstanceAiSandboxService', () => {
 			expect(publisher.notifyVolumeNotFound).not.toHaveBeenCalled();
 		});
 
-		it('does not use the publisher when auto-publish is off', async () => {
+		it('does not use the publisher when auto-provisioning is off', async () => {
 			const publisher = await startSandbox({ attached: false, reason: 'not_found' }, false);
 
 			expect(publisher.ensurePublishedInBackground).not.toHaveBeenCalled();

@@ -121,7 +121,7 @@ export class InstanceAiModule implements ModuleInterface {
 		if (
 			instanceAiConfig.sandboxEnabled &&
 			instanceAiConfig.sandboxSharedVolumeEnabled &&
-			instanceAiConfig.sandboxSharedVolumeAutoPublish
+			instanceAiConfig.sandboxSharedVolumeAutoProvisioning
 		) {
 			const { AssistantBundlePublisherService } = await import(
 				'./sandbox/assistant-bundle-publisher.service.js'

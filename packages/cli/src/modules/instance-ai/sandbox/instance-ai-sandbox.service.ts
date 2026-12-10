@@ -287,7 +287,7 @@ export class InstanceAiSandboxService {
 		return this.options.identityScheme ?? 'instance-ai';
 	}
 
-	/** Imports the publisher on first use, so it and `@sigstore/*` load only with auto-publish. */
+	/** Imports the publisher on first use, so it and `@sigstore/*` load only with auto-provisioning. */
 	private withBundlePublisher(use: (publisher: AssistantBundlePublishHooks) => void): void {
 		if (this.options.bundlePublisher) {
 			use(this.options.bundlePublisher);
@@ -588,7 +588,7 @@ export class InstanceAiSandboxService {
 			this.failedStartRuns.get(threadId) === runId;
 
 		const publishTarget =
-			this.instanceAiConfig.sandboxSharedVolumeAutoPublish &&
+			this.instanceAiConfig.sandboxSharedVolumeAutoProvisioning &&
 			config.provider === 'n8n-sandbox' &&
 			config.volumes?.length &&
 			config.serviceUrl
