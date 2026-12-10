@@ -5970,7 +5970,7 @@
 	"settings.promotions.reviews.requireApproval.title": "Require approval",
 	"settings.promotions.reviews.requireApproval.option.whenConfigured": "Set per environment",
 	"settings.promotions.reviews.requireApproval.option.alwaysRequired": "Always required",
-	"settings.promotions.reviews.genericGit.notSupported": "Generic Git doesn't support reviews. Its environments push without one, even when approval is always required.",
+	"settings.promotions.reviews.genericGit.notSupported": "Generic Git doesn't support reviews. Environments that use a Generic Git repository can promote without a review, even when approval is always required.",
 	"settings.promotions.reviews.requireApproval.success": "Approval setting updated",
 	"settings.promotions.reviews.success.enabled": "Promotion reviews enabled",
 	"settings.promotions.reviews.success.disabled": "Promotion reviews disabled",
