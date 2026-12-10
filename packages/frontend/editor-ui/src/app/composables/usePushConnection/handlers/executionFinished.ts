@@ -25,6 +25,7 @@ import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/execu
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useBuilderStore } from '@/features/ai/assistant/builder.store';
 import { useLowBalanceRunToast } from '@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceRunToast';
+import { useRunsOnGatewayCredits } from '@/experiments/gatewayCreditsTopUpNudges/composables/useRunsOnGatewayCredits';
 import {
 	WORKFLOW_ERROR_NUDGE_TOAST_CUSTOM_CLASS,
 	dismissWorkflowErrorNudge,
@@ -232,17 +233,12 @@ export function refreshWalletAfterBilledRun(
 		return undefined;
 	}
 
-	const aiGatewayStore = useAiGatewayStore();
 	const { nodes } = useWorkflowDocumentStore(documentId).getSnapshot();
-	// A disabled node does not run, so its credential does not spend credits.
-	const usedManagedCredential = nodes.some(
-		(node) => node.disabled !== true && aiGatewayStore.hasGatewayManagedCredential(node),
-	);
-	if (!usedManagedCredential) {
+	if (!useRunsOnGatewayCredits().runsOnGatewayCredits(nodes)) {
 		return undefined;
 	}
 
-	return aiGatewayStore.fetchWallet({ force: true });
+	return useAiGatewayStore().fetchWallet({ force: true });
 }
 
 /**
