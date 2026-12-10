@@ -1,3 +1,22 @@
+## [2.50.9](https://github.com/n8n-io/n8n/compare/n8n@2.50.8...n8n@2.50.9) (2026-12-10)
+
+
+### Bug Fixes
+
+* Bump mysql2, alasql, brace-expansion, domutils and markdown-it ([#46677](https://github.com/n8n-io/n8n/issues/46677)) ([c7a93c1](https://github.com/n8n-io/n8n/commit/c7a93c1813ec284123abccbe38f2282b3635a1a1))
+* **core:** Invalidate project-owner cache when global roles change ([#46933](https://github.com/n8n-io/n8n/issues/46933)) ([1b2d22a](https://github.com/n8n-io/n8n/commit/1b2d22af193a0a8f3968b8544ad8f21a10bc9326))
+* **core:** Release Postgres connection when session setup fails ([#46251](https://github.com/n8n-io/n8n/issues/46251)) ([7c2ea57](https://github.com/n8n-io/n8n/commit/7c2ea5779b10180dfde5a7e73b10f589c0542668))
+* **editor:** Collapse resolved rules in the migration report by default ([#46705](https://github.com/n8n-io/n8n/issues/46705)) ([8ebc0dc](https://github.com/n8n-io/n8n/commit/8ebc0dc87c92b1815bab8931c2e1db329394c997))
+* **editor:** Leave hidden archived workflows out of migration rule quick filter counts ([#46556](https://github.com/n8n-io/n8n/issues/46556)) ([48b256c](https://github.com/n8n-io/n8n/commit/48b256c8d205f5a7be7d6998b015f60cebe20802))
+* **editor:** Render shared and global credential indicators as badges ([#46848](https://github.com/n8n-io/n8n/issues/46848)) ([6ca2534](https://github.com/n8n-io/n8n/commit/6ca2534a5728c7334344e166d2035c70064556cd))
+* **editor:** Show resolved rules in their own section of the migration report ([#46642](https://github.com/n8n-io/n8n/issues/46642)) ([3b78b18](https://github.com/n8n-io/n8n/commit/3b78b189933641355d8c0022754390f671b9e1e4))
+
+
+### Features
+
+* **core:** Support OTEL_TRACES_SAMPLER to choose the OpenTelemetry sampler ([#46605](https://github.com/n8n-io/n8n/issues/46605)) ([c507716](https://github.com/n8n-io/n8n/commit/c507716adf34b5062c6b29673a295f9ecdf58ef5))
+
+
 ## [2.50.8](https://github.com/n8n-io/n8n/compare/n8n@2.50.7...n8n@2.50.8) (2026-12-07)
 
 
