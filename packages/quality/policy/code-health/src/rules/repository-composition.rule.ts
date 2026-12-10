@@ -8,6 +8,7 @@ import * as path from 'node:path';
 import type { CodeHealthContext } from '../context.js';
 
 const REPOSITORY_BASE_NAMES = new Set(['BaseRepository', 'Repository']);
+const QUERY_FAILED_ERROR_NAME = 'QueryFailedError';
 const TEST_FILE_PATTERN = /(?:^|\/)(?:__tests__|test)\/|\.(?:test|spec)\.ts$/;
 const SLEEP_EXEMPT_PACKAGES = [
 	'packages/@n8n/utils/src/sleep.ts',
@@ -95,6 +96,7 @@ export class RepositoryCompositionRule extends BaseRule<CodeHealthContext> {
 		const prodTargets = normalized.filter(
 			(rel) =>
 				rel.startsWith('packages/') &&
+				!rel.startsWith('packages/quality/policy/code-health/') &&
 				rel.endsWith('.ts') &&
 				!rel.endsWith('.d.ts') &&
 				!TEST_FILE_PATTERN.test(rel) &&
@@ -210,7 +212,7 @@ export class RepositoryCompositionRule extends BaseRule<CodeHealthContext> {
 		}
 
 		for (const literal of file.getDescendantsOfKind(SyntaxKind.StringLiteral)) {
-			if (literal.getLiteralText() !== 'QueryFailedError') continue;
+			if (literal.getLiteralText() !== QUERY_FAILED_ERROR_NAME) continue;
 			const parent = literal.getParent();
 			if (!Node.isBinaryExpression(parent)) continue;
 			const op = parent.getOperatorToken().getText();

@@ -1,6 +1,5 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const CORE_LAYERS = ['graph', 'execution', 'reconciliation', 'retention', 'admittance'] as const;
@@ -41,7 +40,7 @@ function extractImportSpecifiers(source: string): string[] {
 }
 
 describe('engine core layer dependency purity', () => {
-	const srcRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+	const srcRoot = resolve(__dirname, '..');
 
 	it('forbids express, pg, TypeORM, config, DI, and database/ imports in core engine layers', () => {
 		const violations: string[] = [];

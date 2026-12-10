@@ -1,13 +1,12 @@
 import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { parseWorkflowCodeToBuilder, validateWorkflowBuilder } from '../index';
 
 describe('README workflow example', () => {
 	it('parses and validates cleanly with the SDK interpreter', () => {
-		const pkgRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+		const pkgRoot = resolve(__dirname, '..', '..');
 		const readme = readFileSync(resolve(pkgRoot, 'README.md'), 'utf-8');
 
 		const match = /## Example[\s\S]*?```typescript\n([\s\S]*?)```/.exec(readme);
