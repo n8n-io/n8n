@@ -101,8 +101,8 @@ export class V1WorkflowConverter {
 		const trigger = this.resolveFiredTrigger(workflow, firedTriggerName, options);
 		// Rooted first: a disabled node must not cut the reachable set short.
 		const rooted = trigger === undefined ? workflow : rootAt(workflow, trigger);
-		// Before the sub-nodes are read, so that a node in the main flow with a
-		// sub-node connection gets the error that names this problem.
+		// Before the sub-nodes are read, so that an error is thrown if a node in the
+		// main flow also has a sub-node connection.
 		let edges = this.toEdges(rooted);
 
 		const mainNodes = rooted.nodes.filter((node) => node.disabled !== true);

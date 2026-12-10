@@ -1421,6 +1421,7 @@ describe('V1WorkflowConverter', () => {
 			expect(graph.edges).toEqual(mainEdges);
 			expect(configOf(graph, agent.name)).toHaveProperty('subNodes', [
 				entry(chatModel, 'ai_languageModel'),
+				// TODO: in the future we might not want to expose the subtools of a nested agent. See CET-1424.
 				entry(researchAgent, 'ai_tool', { subNodes: researchSubNodes }),
 			]);
 			expect(configOf(graph, researchAgent.name)).toHaveProperty('subNodes', researchSubNodes);

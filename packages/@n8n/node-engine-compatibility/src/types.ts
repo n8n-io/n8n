@@ -48,7 +48,7 @@ export interface V1NodeStepConfig {
 
 /**
  * A node connected to its parent over a connection other than `main`, such
- * as a chat model or a tool of an AI Agent. The engine does not read it.
+ * as a chat model or a tool of an AI Agent. This config gets passed opaquely to the node
  */
 export interface SubNode {
 	id: string;
