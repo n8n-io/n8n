@@ -360,7 +360,7 @@ describe('resolveWorkflowTool() — metadata attachment', () => {
 			[6, 2],
 			[9, 3],
 		]) {
-			await tool.handler?.({ sides, count: 99, label: 'model value' }, {});
+			await tool.handler?.({ sides }, {});
 			expect(run).toHaveBeenLastCalledWith(
 				expect.objectContaining({
 					pinData: { [TRIGGER_NAME]: [{ json: { sides, count, label: '={{ literal }}' } }] },
@@ -395,6 +395,52 @@ describe('resolveWorkflowTool() — metadata attachment', () => {
 		});
 		expect(executor.evaluateExpressions).toHaveBeenCalledTimes(4);
 		expect(run).toHaveBeenCalledTimes(2);
+	});
+
+	it('rejects a model key that names a configured input', async () => {
+		const trigger = makeExecuteWorkflowTriggerNode({
+			parameters: {
+				inputSource: 'jsonExample',
+				jsonExample: JSON.stringify({ sides: 6, label: '' }),
+			},
+		});
+		const context = makeContext(makeWorkflow({}, trigger));
+		const run = vi.fn();
+		context.workflowRunner.run = run;
+		const tool = await resolveWorkflowTool(
+			{
+				type: 'workflow',
+				workflow: 'My Test Workflow',
+				inputs: { label: { mode: 'fixed', value: 'configured' } },
+			},
+			context,
+		);
+
+		await expect(tool.handler?.({ sides: 6, label: 'from the model' }, {})).rejects.toThrow(
+			/Invalid input for tool/,
+		);
+		expect(run).not.toHaveBeenCalled();
+	});
+
+	it('rejects an unknown key when the tool has no configured inputs', async () => {
+		const trigger = makeExecuteWorkflowTriggerNode({
+			parameters: {
+				inputSource: 'jsonExample',
+				jsonExample: JSON.stringify({ sides: 6 }),
+			},
+		});
+		const context = makeContext(makeWorkflow({}, trigger));
+		const run = vi.fn();
+		context.workflowRunner.run = run;
+		const tool = await resolveWorkflowTool(
+			{ type: 'workflow', workflow: 'My Test Workflow' },
+			context,
+		);
+
+		await expect(tool.handler?.({ sides: 6, extra: true }, {})).rejects.toThrow(
+			/Invalid input for tool/,
+		);
+		expect(run).not.toHaveBeenCalled();
 	});
 });
 

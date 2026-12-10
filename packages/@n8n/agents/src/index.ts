@@ -431,6 +431,8 @@ export { READ_HISTORY_TOOL_NAME } from './runtime/memory/history-recall-tool';
 export { createPlannerTodosTool } from './runtime/tools/planner-todos-tool';
 export type { CreatePlannerTodosToolOptions } from './runtime/tools/planner-todos-tool';
 export type { CreateWriteTodosToolOptions } from './runtime/tools/write-todos-tool';
+export { describeInvalidToolInput } from './runtime/tools/tool-input-error';
+export type { ToolInputSchemaSource } from './runtime/tools/tool-input-error';
 export { isAttachmentValidationError } from './runtime/model/attachment-validation-error';
 export { PromptCacheParamsError } from './runtime/model/prompt-cache-params-error';
 export { OutputLimitReachedError } from './runtime/model/output-limit-reached-error';
