@@ -865,6 +865,7 @@ export {
 export {
 	PROMOTION_BRANCH_PREFIX,
 	PROMOTION_COMMIT_MESSAGE_MAX_LENGTH,
+	PROMOTION_DISPLAY_NAME_MAX_LENGTH,
 	promotionCommitMessageSchema,
 	promotionDisplayNameSchema,
 } from './promotions/promotion-common.dto';

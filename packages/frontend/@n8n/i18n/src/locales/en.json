@@ -5856,6 +5856,7 @@
 	"settings.promotions.provider.dialog.ariaDescription": "Set the credentials this provider uses to reach Git.",
 	"settings.promotions.provider.dialog.key.ariaDescription": "Copy the deploy key and add it to your Git provider.",
 	"settings.promotions.provider.form.name": "Name",
+	"settings.promotions.provider.form.name.tooLong": "Use {max} characters or fewer.",
 	"settings.promotions.providers.type.git": "Generic Git",
 	"settings.promotions.providers.type.gitlab": "GitLab",
 	"settings.promotions.provider.form.baseUrl": "GitLab base URL",

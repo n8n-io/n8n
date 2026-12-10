@@ -110,6 +110,8 @@ describe('PromotionProviderDialog', () => {
 		await userEvent.type(nameInput, 'a');
 
 		expect(nameInput).toHaveValue(maxLengthName);
+		expect(nameInput).not.toHaveAttribute('aria-invalid');
+		expect(screen.queryByTestId('promotion-provider-name-error')).not.toBeInTheDocument();
 		expect(saveButton()).toBeEnabled();
 
 		await userEvent.click(saveButton());
@@ -128,14 +130,24 @@ describe('PromotionProviderDialog', () => {
 
 		const nameInput = await enterName('a'.repeat(MAX_PROVIDER_NAME_LENGTH));
 		expect(saveButton()).toBeEnabled();
+		expect(screen.queryByTestId('promotion-provider-name-error')).not.toBeInTheDocument();
 
 		await userEvent.type(nameInput, 'a');
 
 		expect(nameInput).toHaveValue('a'.repeat(MAX_PROVIDER_NAME_LENGTH + 1));
+		expect(nameInput).toHaveAttribute('aria-invalid', 'true');
+		expect(nameInput).toHaveAccessibleDescription('Use 128 characters or fewer.');
+		expect(screen.getByTestId('promotion-provider-name-error')).toHaveTextContent(
+			'Use 128 characters or fewer.',
+		);
 		expect(saveButton()).toBeDisabled();
-		expect(screen.getByTestId('promotion-provider-form-step')).toHaveTextContent(/128/);
+
+		await userEvent.type(nameInput, '{Enter}');
+		expect(api.createPromotionProvider).not.toHaveBeenCalled();
 
 		await userEvent.type(nameInput, '{Backspace}');
+		expect(nameInput).not.toHaveAttribute('aria-invalid');
+		expect(screen.queryByTestId('promotion-provider-name-error')).not.toBeInTheDocument();
 		expect(saveButton()).toBeEnabled();
 	});
 
@@ -148,11 +160,46 @@ describe('PromotionProviderDialog', () => {
 		await userEvent.type(nameInput, 'a');
 
 		expect(nameInput).toHaveValue('a'.repeat(MAX_PROVIDER_NAME_LENGTH + 1));
+		expect(nameInput).toHaveAttribute('aria-invalid', 'true');
+		expect(screen.getByTestId('promotion-provider-name-error')).toHaveTextContent(
+			'Use 128 characters or fewer.',
+		);
 		expect(saveButton()).toBeDisabled();
-		expect(screen.getByTestId('promotion-provider-form-step')).toHaveTextContent(/128/);
+
+		await userEvent.type(nameInput, '{Enter}');
+		expect(api.updatePromotionProvider).not.toHaveBeenCalled();
 
 		await userEvent.type(nameInput, '{Backspace}');
+		expect(nameInput).not.toHaveAttribute('aria-invalid');
+		expect(screen.queryByTestId('promotion-provider-name-error')).not.toBeInTheDocument();
 		expect(saveButton()).toBeEnabled();
+	});
+
+	it('ignores leading and trailing spaces when checking the 128-character provider name limit', async () => {
+		const maxLengthName = 'a'.repeat(MAX_PROVIDER_NAME_LENGTH);
+		api.createPromotionProvider.mockResolvedValue({
+			provider: sshProvider({ name: maxLengthName }),
+			publicKey: 'ssh-ed25519 NEW-KEY',
+		});
+		await renderAddDialog('git');
+
+		await enterName(' '.repeat(MAX_PROVIDER_NAME_LENGTH + 1));
+		expect(screen.queryByTestId('promotion-provider-name-error')).not.toBeInTheDocument();
+		expect(saveButton()).toBeDisabled();
+
+		await enterName(`  ${maxLengthName}  `);
+		expect(screen.queryByTestId('promotion-provider-name-error')).not.toBeInTheDocument();
+		expect(saveButton()).toBeEnabled();
+
+		await userEvent.click(saveButton());
+
+		await waitFor(() =>
+			expect(api.createPromotionProvider).toHaveBeenCalledWith(expect.anything(), {
+				name: maxLengthName,
+				type: 'git',
+				auth: { authType: 'ssh-key', keyType: 'ed25519' },
+			}),
+		);
 	});
 
 	it('shows a message and blocks saving when the GitLab base URL is a repository URL', async () => {
