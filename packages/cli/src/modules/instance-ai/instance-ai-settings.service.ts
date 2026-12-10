@@ -439,9 +439,11 @@ export class InstanceAiSettingsService {
 		if (sandboxStatus.unavailableReason) {
 			logger.warn(`Sandbox unavailable: ${sandboxStatus.unavailableReason}`);
 		}
-		const namePrefixError = c.sandboxEgressEnabled
-			? null
-			: getNoEgressNamePrefixError(c.sandboxNamePrefix);
+		// Only Daytona puts the prefix in the sandbox name.
+		const namePrefixError =
+			c.sandboxEgressEnabled || normalizeSandboxProvider(c.sandboxProvider) !== 'daytona'
+				? null
+				: getNoEgressNamePrefixError(c.sandboxNamePrefix);
 		if (namePrefixError) logger.error(namePrefixError);
 		// Validate the trusted domains at startup, so a typo shows before the first run.
 		this.getTrustedDomains();
@@ -1832,7 +1834,13 @@ export class InstanceAiSettingsService {
 		current: PersistedAdminSettings,
 		sandboxProviderOverride?: InstanceAiSandboxProvider,
 	): void {
-		if (update.sandboxEgressEnabled === false) {
+		if (
+			update.sandboxEgressEnabled === false &&
+			normalizeSandboxProvider(
+				sandboxProviderOverride ?? update.sandboxProvider ?? this.config.sandboxProvider,
+			) === 'daytona'
+		) {
+			// Only Daytona puts the prefix in the sandbox name.
 			const namePrefixError = getNoEgressNamePrefixError(this.config.sandboxNamePrefix);
 			if (namePrefixError) throw new UnprocessableRequestError(namePrefixError);
 		}

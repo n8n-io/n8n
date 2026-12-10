@@ -20,7 +20,7 @@ import {
 } from '@n8n/instance-ai';
 import type { ErrorReporter } from 'n8n-core';
 import { lowercaseUuidSchema } from '@n8n/api-types';
-import { OperationalError, UnexpectedError } from '@n8n/errors';
+import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import { nanoid } from 'nanoid';
 import { v5 as uuidv5, validate as isUuid } from 'uuid';
 
@@ -185,7 +185,8 @@ function buildUncutSandboxName(
 ): string {
 	if (noEgress && namePrefix) {
 		const prefixError = getNoEgressNamePrefixError(namePrefix, scheme);
-		if (prefixError) throw new OperationalError(prefixError);
+		// An admin setting causes this, and a retry does not fix it.
+		if (prefixError) throw new UserError(prefixError);
 	}
 	const baseName = getThreadScopedSandboxName(threadId, scheme, noEgress);
 	const prefixBudget = Math.min(
@@ -431,7 +432,7 @@ export class InstanceAiSandboxService {
 		};
 	}
 
-	async resolveSandboxConfig(user: User): Promise<SandboxConfig> {
+	async resolveSandboxConfig(user: Pick<User, 'id'>): Promise<SandboxConfig> {
 		const base = this.getSandboxConfigFromEnv();
 		if (!base.enabled) return base;
 		if (base.provider === 'daytona') {
@@ -785,11 +786,11 @@ export class InstanceAiSandboxService {
 	}
 
 	/**
-	 * Delete the remote sandbox for a thread with no cache entry (after a
-	 * restart or an idle eviction). Only the n8n-sandbox provider supports
-	 * this: its id is recomputable from the thread id, and a delete for an id
-	 * that never existed is a cheap 404. Daytona is left to its own
-	 * auto-stop/auto-delete lifecycle.
+	 * Delete the remote sandboxes of a thread that are not in the cache: all of them
+	 * after a restart or an idle eviction, or the one from before the egress setting
+	 * changed. The identities are recomputable from the thread id, and a delete for a
+	 * sandbox that never existed is a cheap not-found. Daytona needs the user id of the
+	 * thread, because the assistant proxy authenticates as that user.
 	 */
 	private async destroyUncachedSandbox(
 		threadId: string,
@@ -798,26 +799,17 @@ export class InstanceAiSandboxService {
 		skipSandboxId?: string,
 	): Promise<void> {
 		try {
-			if (
-				!this.instanceAiConfig.sandboxEnabled ||
-				normalizeSandboxProvider(this.instanceAiConfig.sandboxProvider) !== 'n8n-sandbox'
-			)
-				return;
+			if (!this.instanceAiConfig.sandboxEnabled) return;
+			const provider = normalizeSandboxProvider(this.instanceAiConfig.sandboxProvider);
+			if (provider === 'daytona' && !userId) return;
 
 			await withSandboxLifecycleTrace(
 				threadId,
 				'destroy',
 				{ reason, cached: false },
 				async () => {
-					const base = this.getSandboxConfigFromEnv();
-					if (!base.enabled || base.provider !== 'n8n-sandbox') return;
-
-					const settings = await this.options.settingsService.resolveN8nSandboxConfig();
-					const resolved = {
-						...base,
-						serviceUrl: settings.serviceUrl ?? base.serviceUrl,
-						apiKey: settings.apiKey ?? base.apiKey,
-					};
+					const resolved = await this.resolveCleanupSandboxConfig(provider, userId);
+					if (!resolved?.enabled) return;
 					// The egress setting can have changed since the sandbox was created, and each
 					// setting has its own identity, so delete both. A thread without a UUID can
 					// only have the sandbox with egress.
@@ -840,9 +832,14 @@ export class InstanceAiSandboxService {
 						await traceSandboxOperation(
 							'destroy-remote',
 							{
-								inputs: { sandboxId: sandbox?.id, provider: base.provider },
+								inputs: { sandboxId: sandbox?.id, provider: resolved.provider },
 							},
-							async () => await sandbox?.destroy?.(),
+							async () => {
+								// This process never started the sandbox. On Daytona, destroy() only deletes
+								// a sandbox the adapter acquired, and deleteRemote() deletes it by name.
+								if (sandbox?.deleteRemote) await sandbox.deleteRemote();
+								else await sandbox?.destroy?.();
+							},
 						);
 					}
 				},
@@ -855,6 +852,23 @@ export class InstanceAiSandboxService {
 				error: error instanceof Error ? error.message : String(error),
 			});
 		}
+	}
+
+	private async resolveCleanupSandboxConfig(
+		provider: ReturnType<typeof normalizeSandboxProvider>,
+		userId: string | undefined,
+	): Promise<SandboxConfig | undefined> {
+		if (provider === 'daytona') {
+			return userId ? await this.resolveSandboxConfig({ id: userId }) : undefined;
+		}
+		const base = this.getSandboxConfigFromEnv();
+		if (!base.enabled || base.provider !== 'n8n-sandbox') return undefined;
+		const settings = await this.options.settingsService.resolveN8nSandboxConfig();
+		return {
+			...base,
+			serviceUrl: settings.serviceUrl ?? base.serviceUrl,
+			apiKey: settings.apiKey ?? base.apiKey,
+		};
 	}
 
 	private lifecycleTraceConfig(threadId: string, userId?: string) {

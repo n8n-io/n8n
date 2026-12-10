@@ -8,7 +8,7 @@ import {
 import type { InstanceAiConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import type { ErrorReporter } from 'n8n-core';
-import { OperationalError } from '@n8n/errors';
+import { OperationalError, UserError } from '@n8n/errors';
 
 vi.mock('@n8n/instance-ai', () => ({
 	createSandbox: vi.fn(),
@@ -1022,6 +1022,87 @@ describe('InstanceAiSandboxService', () => {
 				egressService.stopSandboxExpiryTimers();
 			});
 
+			it('deletes both Daytona names by name for the thread user when the thread has no cache entry', async () => {
+				const deleteRemote = vi.fn(async () => {});
+				const destroy = vi.fn(async () => {});
+				(createSandbox as Mock).mockImplementation(async (config: { id: string }) => ({
+					id: config.id,
+					deleteRemote,
+					destroy,
+				}));
+				const { service, logger } = createSandboxService({
+					config: daytonaConfig,
+					identityScheme: 'assistant',
+				});
+
+				await service.destroySandbox(threadId, 'thread_cleanup', fakeUser.id);
+
+				expect(createdConfigs().map((config) => config.name)).toEqual([
+					`assistant-${threadId}`,
+					`assistant-${threadId}-noegress`,
+				]);
+				expect(createdConfigs()[0]).toMatchObject({ daytonaApiKey: 'test-daytona-key' });
+				// destroy() on Daytona skips a sandbox that this process never started.
+				expect(deleteRemote).toHaveBeenCalledTimes(2);
+				expect(destroy).not.toHaveBeenCalled();
+				expect(logger.warn).not.toHaveBeenCalled();
+			});
+
+			it('authenticates the Daytona cleanup through the proxy as the thread user', async () => {
+				const getInstanceAiApiProxyToken = vi.fn(async () => ({ accessToken: 'token-1' }));
+				const client = {
+					getSandboxProxyConfig: vi.fn(async () => ({ image: 'proxy-image' })),
+					getSandboxProxyBaseUrl: vi.fn(() => 'https://proxy.base'),
+					getInstanceAiApiProxyToken,
+				};
+				const { service } = createSandboxService({
+					config: daytonaConfig,
+					identityScheme: 'assistant',
+					aiService: {
+						isProxyEnabled: vi.fn(() => true),
+						getClient: vi.fn(async () => client),
+					},
+				});
+				(createSandbox as Mock).mockResolvedValue({ deleteRemote: vi.fn(async () => {}) });
+
+				await service.destroySandbox(threadId, 'thread_cleanup', fakeUser.id);
+
+				const [config] = (createSandbox as Mock).mock.calls[0] as [
+					{ daytonaApiUrl: string; getAuthToken: () => Promise<string> },
+				];
+				expect(config.daytonaApiUrl).toBe('https://proxy.base');
+				await expect(config.getAuthToken()).resolves.toBe('token-1');
+				expect(getInstanceAiApiProxyToken).toHaveBeenCalledWith(
+					{ id: fakeUser.id },
+					expect.anything(),
+				);
+			});
+
+			it('also deletes the Daytona sandbox of the other egress setting when the thread has a cache entry', async () => {
+				const deleteRemote = vi.fn(async () => {});
+				(createSandbox as Mock).mockImplementation(async (config: { id: string }) => ({
+					id: config.id,
+					deleteRemote,
+				}));
+				const workspace = { init: vi.fn(async () => {}), destroy: vi.fn(async () => {}) };
+				(createWorkspace as Mock).mockReturnValue(workspace);
+				const { service } = createSandboxService({
+					config: { ...daytonaConfig, sandboxEgressEnabled: false },
+					identityScheme: 'assistant',
+				});
+				await service.getOrCreateWorkspace(threadId, fakeUser, {} as InstanceAiContext);
+
+				await service.destroySandbox(threadId, 'thread_cleanup', fakeUser.id);
+
+				const [created, ...deleted] = createdConfigs().map((config) => config.name);
+				expect(created).toBe(`assistant-${threadId}-noegress`);
+				expect(workspace.destroy).toHaveBeenCalledTimes(1);
+				// The cached sandbox is destroyed through its workspace, so only the other one is deleted.
+				expect(deleted).toEqual([`assistant-${threadId}`]);
+				expect(deleteRemote).toHaveBeenCalledTimes(1);
+				service.stopSandboxExpiryTimers();
+			});
+
 			it('gives a Daytona sandbox without egress its own name, label and network policy', async () => {
 				const { service: egressService } = createSandboxService({
 					config: daytonaConfig,
@@ -1118,9 +1199,10 @@ describe('InstanceAiSandboxService', () => {
 						identityScheme,
 					});
 
-					await expect(
-						service.getOrCreateWorkspace(threadId, fakeUser, {} as InstanceAiContext),
-					).rejects.toThrow(error);
+					const result = service.getOrCreateWorkspace(threadId, fakeUser, {} as InstanceAiContext);
+					await expect(result).rejects.toThrow(error);
+					// An admin setting causes it, so it is not reported as an operational failure.
+					await expect(result).rejects.toBeInstanceOf(UserError);
 					expect(createSandbox).not.toHaveBeenCalled();
 				},
 			);
@@ -1721,8 +1803,9 @@ describe('InstanceAiSandboxService', () => {
 		it.each([
 			{ sandboxEnabled: false, sandboxProvider: 'n8n-sandbox' },
 			{ sandboxEnabled: false, sandboxProvider: 'daytona' },
+			// Without the thread user, the proxy cannot authenticate the Daytona delete.
 			{ sandboxEnabled: true, sandboxProvider: 'daytona' },
-		])('skips uncached cleanup and tracing for %j', async (config) => {
+		])('skips uncached cleanup and tracing without a user id for %j', async (config) => {
 			const resolveTracingConfig = vi.fn(async () => await Promise.resolve({ userId: 'owner' }));
 			const { service } = createSandboxService({ config, resolveTracingConfig });
 			await service.destroySandbox('thread-1');
