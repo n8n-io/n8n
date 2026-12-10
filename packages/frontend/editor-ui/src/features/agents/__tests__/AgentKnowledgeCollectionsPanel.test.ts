@@ -252,11 +252,14 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 
 	it('opens a new collection without adding it, and says why, while no sandbox is configured', async () => {
 		sandbox.configured = false;
+		let server = [collection('a', true), collection('b')];
+		listAgentKnowledgeCollections.mockImplementation(async () => server);
 		const open = vi.spyOn(window, 'open').mockReturnValue(null);
 		const result = await render({}, ['agent:update']);
 		await userEvent.click(result.getByTestId('agent-collections-add'));
 		await userEvent.click(await result.findByTestId('agent-collections-picker-create'));
 
+		server = [...server, collection('new')];
 		await userEvent.click(result.getByTestId('collection-modal-emit-created'));
 
 		await waitFor(() =>
@@ -267,6 +270,11 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 			),
 		);
 		expect(addAgentKnowledgeCollection).not.toHaveBeenCalled();
+		await waitFor(() =>
+			expect(result.getAllByTestId('picker-row').map((row) => row.textContent)).toContain(
+				'Collection newAbout newsettings.context.collections.fileCount 3',
+			),
+		);
 		expect(showMessage).toHaveBeenCalledWith({
 			type: 'info',
 			title: 'agents.builder.collections.createdNotAdded.title',

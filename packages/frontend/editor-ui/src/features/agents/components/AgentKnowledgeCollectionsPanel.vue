@@ -233,6 +233,8 @@ function onCollectionCreated(collection: KnowledgeCollectionDto) {
 		void setMembership(collection.id, true);
 		return;
 	}
+	// Without the add, nothing reads the list again, so the open picker would miss the new collection.
+	void load();
 	showMessage({
 		type: 'info',
 		title: i18n.baseText('agents.builder.collections.createdNotAdded.title'),
