@@ -65,6 +65,7 @@ function createSetupFactory() {
 				preferencesNoteVariant: undefined as string | undefined,
 				skillSourcesEnabled: undefined as boolean | undefined,
 				workflowsInSkillsEnabled: undefined as boolean | undefined,
+				nodeVersionChangesEnabled: undefined as boolean | undefined,
 			})),
 		},
 		settingsService: {
@@ -534,6 +535,21 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			expect(fields.adapterService.createContext).toHaveBeenCalledWith(
 				user,
 				expect.objectContaining({ skillSourcesEnabled: true, workflowsInSkillsEnabled: true }),
+			);
+		});
+
+		it('passes the node version changes gate of the turn to the tool context', async () => {
+			const { factory, fields } = createSetupFactory();
+			fields.adapterService.resolveExperimentGates.mockResolvedValue({
+				...(await fields.adapterService.resolveExperimentGates()),
+				nodeVersionChangesEnabled: true,
+			});
+
+			await factory.create(params, createRuntime());
+
+			expect(fields.adapterService.createContext).toHaveBeenCalledWith(
+				user,
+				expect.objectContaining({ nodeVersionChangesEnabled: true }),
 			);
 		});
 

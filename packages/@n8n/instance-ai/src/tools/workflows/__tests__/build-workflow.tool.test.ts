@@ -643,9 +643,9 @@ describe('createBuildWorkflowTool', () => {
 		});
 
 		/** A stored Kafka node at version 1, and a build of the node at the given version. */
-		const buildKafka = (built: WorkflowJSON) => {
+		const buildKafka = (built: WorkflowJSON, nodeVersionChangesEnabled = true) => {
 			const { context, filePath } = makeContext({
-				overrides: { nodeTypesProvider: kafkaNodeTypes },
+				overrides: { nodeTypesProvider: kafkaNodeTypes, nodeVersionChangesEnabled },
 			});
 			vi.mocked(context.workflowService.getAsWorkflowJSON).mockResolvedValue(
 				kafkaWorkflow(1, true),
@@ -698,6 +698,13 @@ describe('createBuildWorkflowTool', () => {
 					],
 				},
 			]);
+		});
+
+		it('returns no change list when the gate of the list is closed', async () => {
+			const result = await buildKafka(kafkaWorkflow(2, 'gzip'), false).run();
+
+			expect(result.success).toBe(true);
+			expect(result).not.toHaveProperty('nodeVersionChanges');
 		});
 
 		it('returns no change list when no node changed version', async () => {

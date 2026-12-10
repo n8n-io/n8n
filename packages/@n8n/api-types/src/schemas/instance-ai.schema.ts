@@ -3366,6 +3366,12 @@ export const INSTANCE_AI_SETUP_PANEL_ENABLED_VARIANT = 'variant';
  *  action and the `nodeTypes` filter on `list_workflows`. */
 export const INSTANCE_AI_NODE_USAGE_FLAG = '109_instance_ai_node_usage';
 
+/**
+ * Rollout flag of the node version picker. The editor reads the same key. On the backend it
+ * gates the node version change list in the save result of the Assistant.
+ */
+export const NODE_VERSION_PICKER_FLAG = '154_node_version_picker';
+
 /** Rollout gate for cloud browser use in the n8n Assistant. */
 export const INSTANCE_AI_CLOUD_BROWSER_FLAG = '129_instance_ai_cloud_browser';
 

@@ -1262,8 +1262,11 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 
 			// The list shows what the model wrote, so read it here. Two later steps can change a
 			// parameter: credential resolution, and `prepareWorkflowForSave`, which puts a stored
-			// setup value back over a placeholder.
-			const versionChanges = collectNodeVersionChanges(json, savedWorkflowSnapshot, context);
+			// setup value back over a placeholder. The list follows the node version picker flag.
+			const versionChanges =
+				context.nodeVersionChangesEnabled === true
+					? collectNodeVersionChanges(json, savedWorkflowSnapshot, context)
+					: {};
 
 			const credentialMap = await buildCredentialMap(context.credentialService);
 			const setupSelections = await applyPendingSetupCredentialSelections(
