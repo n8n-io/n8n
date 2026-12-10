@@ -882,6 +882,34 @@ describe('N8nDropdownMenu', () => {
 			});
 		});
 
+		it('selects a footer action with Enter after moving the pointer from a result', async () => {
+			const select = vi.fn();
+			const user = userEvent.setup();
+			const { findByRole, queryByRole } = render(DropdownMenu, {
+				props: { items: createItems(1), modelValue: true, searchable: true },
+				global: { components: { DropdownMenuItem } },
+				slots: {
+					footer: {
+						setup: () => ({ select }),
+						template: '<DropdownMenuItem id="create" label="Create" @select="select" />',
+					},
+				},
+			});
+
+			const search = await findByRole('textbox');
+			const result = await findByRole('menuitem', { name: 'Item 0' });
+			const action = await findByRole('menuitem', { name: 'Create' });
+			await user.hover(result);
+			await waitFor(() => expect(search).toHaveFocus());
+			await user.hover(action);
+
+			await waitFor(() => expect(search).toHaveFocus());
+			expect(search).toHaveAttribute('aria-activedescendant', action.id);
+			await user.keyboard('{Enter}');
+			expect(select).toHaveBeenCalledExactlyOnceWith('create');
+			expect(queryByRole('menu')).not.toBeInTheDocument();
+		});
+
 		it('should render search placeholder', async () => {
 			render(DropdownMenu, {
 				props: {
@@ -1222,6 +1250,38 @@ describe('N8nDropdownMenu', () => {
 
 			await userEvent.keyboard('{Enter}');
 			expect(wrapper.selected).toEqual(['parent']);
+		});
+
+		it('restores only the parent highlight when navigation closes a submenu after hovering the footer', async () => {
+			const user = userEvent.setup();
+			const { findByRole, queryByRole, textareaRef, selected } = renderExternalDropdown(
+				[
+					{
+						id: 'parent',
+						label: 'Parent',
+						selectable: true,
+						children: [{ id: 'child', label: 'Child' }],
+					},
+				],
+				shallowRef({ id: 'create', label: 'Create' }),
+			);
+			const parent = await findByRole('menuitem', { name: 'Parent' });
+			const action = await findByRole('menuitem', { name: 'Create' });
+			await waitFor(() => expect(textareaRef.value).toHaveFocus());
+			await user.keyboard('{ArrowDown}{ArrowRight}');
+			await findByRole('menuitem', { name: 'Child' });
+			await user.hover(action);
+			expect(textareaRef.value).toHaveAttribute('aria-activedescendant', action.id);
+
+			await user.keyboard('{ArrowDown}');
+			await waitFor(() =>
+				expect(queryByRole('menuitem', { name: 'Child' })).not.toBeInTheDocument(),
+			);
+			expect(textareaRef.value).toHaveAttribute('aria-activedescendant', parent.id);
+			expect(parent).toHaveAttribute('data-virtual-highlighted');
+			expect(action).not.toHaveAttribute('data-virtual-highlighted');
+			await user.keyboard('{Enter}');
+			expect(selected).toEqual(['parent']);
 		});
 
 		it('should highlight the first child that arrives after opening a sub-menu with ArrowRight', async () => {

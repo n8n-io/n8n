@@ -269,7 +269,7 @@ onBeforeUnmount(() => {
 			@update:open="handleSubMenuOpenChange"
 		>
 			<DropdownMenuSubTrigger
-				:id="htmlId"
+				:data-searchable-item-id="htmlId"
 				:data-virtual-highlighted="highlighted ? '' : undefined"
 				:disabled="disabled"
 				:data-test-id="testId"
