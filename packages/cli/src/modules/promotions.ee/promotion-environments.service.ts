@@ -44,8 +44,8 @@ import {
 import { PromotionCheckoutCleanupService } from './promotion-checkout-cleanup.service';
 import { mapPromotionConflicts } from './promotion-conflicts';
 import { PromotionOpenReviewsHoldProjectError } from './promotion-open-reviews-hold-project.error';
-import { PromotionReviewGateService } from './promotion-review-gate.service';
 import { PromotionProvidersService } from './promotion-providers.service';
+import { PromotionReviewGateService } from './promotion-review-gate.service';
 import { PromotionSettingsService } from './promotion-settings.service';
 import { PromotionWorkingDirectoryService } from './promotion-working-directory.service';
 import { PromotionsGitService } from './promotions-git.service';
@@ -298,7 +298,8 @@ export class PromotionEnvironmentsService {
 			environmentId,
 			async () => {
 				if (direction === 'promote') {
-					for (const link of await this.linkRepository.findLinksByEnvironmentIds([environmentId])) {
+					const links = await this.linkRepository.findLinksByEnvironmentIds([environmentId]);
+					for (const link of links) {
 						await this.assertNoOpenReviewsHold(
 							{ environmentId, environmentName: name },
 							{ id: link.projectId, name: link.projectName },
@@ -416,7 +417,7 @@ export class PromotionEnvironmentsService {
 
 	/**
 	 * A Promote unlink first removes the project from the base branch of the project environment,
-	 * so the next instance Promote adds it again from this instance only.
+	 * so the next instance Promote adds it again.
 	 */
 	async removeProject(
 		{ user, environmentId, projectId }: ManageProjectLinkOptions,
@@ -433,32 +434,28 @@ export class PromotionEnvironmentsService {
 		if (!existing) return;
 		if (existing.environmentId !== environmentId) throw this.linkedElsewhere(direction);
 
+		const project = await this.getTeamProject(projectId);
 		const unlink = async () => await this.linkRepository.unlinkProject(projectId, environmentId);
-		let removed: number;
-		let commitSha: string | undefined;
-		if (direction === 'promote') {
-			const project = await this.getTeamProject(projectId);
-			const outcome = await this.promotionsService.removeProjectFromProjectPromoteEnvironment(
-				environmentId,
-				project,
-				user,
-				{
-					beforeRemoval: async (current) => {
-						const link = await this.linkRepository.findForProject(projectId, direction);
-						if (!link) return false;
-						if (link.environmentId !== environmentId) throw this.linkedElsewhere(direction);
-						await this.assertNoOpenReviewsHold(current, project);
-						return true;
-					},
-					afterRemoval: unlink,
-				},
-			);
-			if (!outcome) return;
-			removed = outcome.result;
-			commitSha = outcome.removal?.commitSha;
-		} else {
-			removed = await unlink();
-		}
+		const outcome =
+			direction === 'promote'
+				? await this.promotionsService.removeProjectFromProjectPromoteEnvironment(
+						environmentId,
+						project,
+						user,
+						{
+							beforeRemoval: async (current) => {
+								const link = await this.linkRepository.findForProject(projectId, direction);
+								if (!link) return false;
+								if (link.environmentId !== environmentId) throw this.linkedElsewhere(direction);
+								await this.assertNoOpenReviewsHold(current, project);
+								return true;
+							},
+							afterRemoval: unlink,
+						},
+					)
+				: { result: await unlink(), removal: null };
+		if (!outcome) return;
+		const { result: removed, removal } = outcome;
 
 		if (removed > 0) {
 			this.eventService.emit('promotion-environment-project-unlinked', {
@@ -467,14 +464,14 @@ export class PromotionEnvironmentsService {
 				environmentName: environment.name,
 				direction,
 				projectId,
-				...(commitSha && { commitSha }),
+				...(removal && { commitSha: removal.commitSha }),
 				loginId: loginIdOf(ctx),
 			});
 			return;
 		}
-		if (commitSha) {
+		if (removal) {
 			this.logger.warn('The project link was gone after the project removal was pushed', {
-				commitSha,
+				commitSha: removal.commitSha,
 				projectId,
 				userId: user.id,
 			});

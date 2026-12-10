@@ -913,13 +913,31 @@ describe('Unlinking a project from its own environment', () => {
 	});
 
 	it('answers 204 for a project that is not linked and reports no unlink', async () => {
-		await linkAndPromoteOrders();
+		expect((await link(ownPromote.id, orders.id)).status).toBe(200);
 		const rows = await linkRows();
 		emit.mockClear();
 
 		const response = await unlink(ownPromote.id, billing.id);
 
 		expect(response.status).toBe(204);
+		expect(await linkRows()).toEqual(rows);
+		expect(unlinkedEvents()).toEqual([]);
+	});
+
+	it('fails without a commit when n8n cannot read the open reviews', async () => {
+		const ownRemote = await linkAndPromoteOrders();
+		const rows = await linkRows();
+		const before = await head(ownRemote);
+		emit.mockClear();
+		vi.spyOn(
+			Container.get(PromotionReviewRepository),
+			'findOpenByEnvironmentId',
+		).mockRejectedValueOnce(new Error('connection lost'));
+
+		const response = await unlink(ownPromote.id, orders.id);
+
+		expect(response.status).toBe(500);
+		expect(await head(ownRemote)).toBe(before);
 		expect(await linkRows()).toEqual(rows);
 		expect(unlinkedEvents()).toEqual([]);
 	}, 60_000);
@@ -987,9 +1005,9 @@ describe('A failure after the pushed removal', () => {
 			send: async () => await link(ownPromote.id, orders.id),
 			retryStatus: 200,
 			lockLost:
-				'n8n removed the project from the instance Promote environment, but did not save the link, because it could not confirm that no other operation is running. Link the project again.',
+				"n8n removed the project from the instance Promote environment, but didn't save the link, because it couldn't confirm that no other operation is running. Link the project again.",
 			failed:
-				'n8n pushed the commit that removes the project from the instance Promote environment, but could not save the link. Link the project again.',
+				"n8n pushed the commit that removes the project from the instance Promote environment, but couldn't save the link. Link the project again.",
 			write: 'linkProject' as const,
 		},
 		{
@@ -998,9 +1016,9 @@ describe('A failure after the pushed removal', () => {
 			send: async () => await unlink(ownPromote.id, orders.id),
 			retryStatus: 204,
 			lockLost:
-				'n8n removed the project from the project environment, but did not delete the link, because it could not confirm that no other operation is running. Unlink the project again.',
+				"n8n removed the project from the project environment, but didn't delete the link, because it couldn't confirm that no other operation is running. Unlink the project again.",
 			failed:
-				'n8n pushed the commit that removes the project from the project environment, but could not delete the link. Unlink the project again.',
+				"n8n pushed the commit that removes the project from the project environment, but couldn't delete the link. Unlink the project again.",
 			write: 'unlinkProject' as const,
 		},
 	];

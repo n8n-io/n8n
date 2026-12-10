@@ -254,10 +254,6 @@ export class PromotionEnvironmentProjectPublicDto extends Z.class(
 export const PROMOTIONS_OPEN_REVIEWS_HOLD_PROJECT_CODE =
 	'promotions-open-reviews-hold-project' as const;
 
-export type PromotionsOpenReviewsHoldProjectMeta = {
-	code: typeof PROMOTIONS_OPEN_REVIEWS_HOLD_PROJECT_CODE;
-};
-
 export class PromotionEnvironmentProjectListPublicDto extends Z.class({
 	projectIds: z.array(n8nIdSchema),
 }) {}

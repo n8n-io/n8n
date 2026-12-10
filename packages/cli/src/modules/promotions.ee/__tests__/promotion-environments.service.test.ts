@@ -675,6 +675,10 @@ describe('PromotionEnvironmentsService', () => {
 				settings: { schemaVersion: 1, branchName: 'main' },
 			}) as PromotionEnvironment;
 
+		beforeEach(() => {
+			projectRepository.findOneBy.mockResolvedValue(mock<Project>({ id: 'p1', type: 'team' }));
+		});
+
 		it('rejects linking a project the caller cannot edit', async () => {
 			userHasScopesMock.mockResolvedValue(false);
 

@@ -88,8 +88,8 @@ export function buildSelectionPromotionCommitMessage({
 	return [title, ...sections].filter(Boolean).join('\n\n');
 }
 
-// A line break in a project name would move the rest of the title into the commit body.
-const titleName = (name: string) => name.replace(/[\s\p{Cc}]+/gu, ' ');
+// A line break or a format character in a project name would break or disguise the title line.
+const titleName = (name: string) => name.replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ');
 
 /** The commit that removes a project from the instance Promote repository when it gets its own. */
 export function buildProjectRemovalCommitMessage({ id, name }: NamedRef): string {

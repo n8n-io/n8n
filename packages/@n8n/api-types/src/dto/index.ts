@@ -947,7 +947,6 @@ export {
 	type PromotionEnvironmentScope,
 	type PromotionEnvironmentSettings,
 	type PromotionEnvironmentSummary,
-	type PromotionsOpenReviewsHoldProjectMeta,
 } from './promotions/promotion-environment.dto';
 export {
 	ApplyPackageDto,

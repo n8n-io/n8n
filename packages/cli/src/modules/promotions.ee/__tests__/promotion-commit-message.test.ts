@@ -143,7 +143,10 @@ describe.each([
 		title: 'Move project "Orders EU" back to the instance Promote environment',
 	},
 ])('$build.name', ({ build, title }) => {
-	it('keeps the project name on the title line', () => {
-		expect(build({ id: 'p1', name: 'Orders\n\n\tEU' })).toBe(`${title}\n\nProject ID: p1`);
+	it.each([
+		{ chars: 'line breaks and tabs', name: 'Orders\n\n\tEU' },
+		{ chars: 'a text direction override', name: 'Orders\u202EEU' },
+	])('puts a project name with $chars on one title line', ({ name }) => {
+		expect(build({ id: 'p1', name })).toBe(`${title}\n\nProject ID: p1`);
 	});
 });

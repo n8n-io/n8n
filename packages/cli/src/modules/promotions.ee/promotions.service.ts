@@ -157,9 +157,9 @@ const PROJECT_LINK_REMOVAL: ProjectRemovalTexts = {
 	pushRejected:
 		'The Git host rejected the push. To link a project, n8n commits directly to the base branch of the instance Promote environment. Check the branch protection and push rules of this branch on the Git host, and allow the provider credentials to push to it.',
 	lockLostAfterPush:
-		'n8n removed the project from the instance Promote environment, but did not save the link, because it could not confirm that no other operation is running. Link the project again.',
+		"n8n removed the project from the instance Promote environment, but didn't save the link, because it couldn't confirm that no other operation is running. Link the project again.",
 	failedAfterPush:
-		'n8n pushed the commit that removes the project from the instance Promote environment, but could not save the link. Link the project again.',
+		"n8n pushed the commit that removes the project from the instance Promote environment, but couldn't save the link. Link the project again.",
 	afterPushLog: 'Failed to save the project link after the project removal was pushed',
 };
 
@@ -170,9 +170,9 @@ const PROJECT_UNLINK_REMOVAL: ProjectRemovalTexts = {
 	pushRejected:
 		'The Git host rejected the push. To unlink a project, n8n commits directly to the base branch of the project environment. Check the branch protection and push rules of this branch on the Git host, and allow the provider credentials to push to it.',
 	lockLostAfterPush:
-		'n8n removed the project from the project environment, but did not delete the link, because it could not confirm that no other operation is running. Unlink the project again.',
+		"n8n removed the project from the project environment, but didn't delete the link, because it couldn't confirm that no other operation is running. Unlink the project again.",
 	failedAfterPush:
-		'n8n pushed the commit that removes the project from the project environment, but could not delete the link. Unlink the project again.',
+		"n8n pushed the commit that removes the project from the project environment, but couldn't delete the link. Unlink the project again.",
 	afterPushLog: 'Failed to delete the project link after the project removal was pushed',
 };
 
@@ -467,13 +467,13 @@ export class PromotionsService {
 		},
 	): Promise<{ result: T; removal: ProjectRemoval | null }> {
 		return await this.environmentLock.run(targetEnvironmentId, async (targetSignal) => {
+			// A target deleted before the lock fails here with 404, before any commit.
 			await this.resolver.resolveForEnvironment(targetEnvironmentId, 'promote');
-			const afterRemoval = async () => {
-				throwIfLockLost(targetSignal);
-				return await steps.afterRemoval();
-			};
 			const input = await this.resolver.resolveInstanceEnvironment('promote');
-			if (!input) return { result: await afterRemoval(), removal: null };
+			if (!input) {
+				throwIfLockLost(targetSignal);
+				return { result: await steps.afterRemoval(), removal: null };
+			}
 			return await this.withProjectRemovalLock(
 				input,
 				PROJECT_LINK_REMOVAL,
@@ -483,9 +483,9 @@ export class PromotionsService {
 						current,
 						project,
 						actor,
-						signal,
+						AbortSignal.any([signal, targetSignal]),
 						PROJECT_LINK_REMOVAL,
-						afterRemoval,
+						steps.afterRemoval,
 					);
 				},
 			);
