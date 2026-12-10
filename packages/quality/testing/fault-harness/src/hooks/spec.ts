@@ -27,12 +27,12 @@ export const hookSpecSchema = methodRef
 				z
 					.object({
 						path: z.string().min(1),
-						equals: z.unknown().optional(),
+						equals: z.union([z.string(), z.number().finite(), z.boolean(), z.null()]).optional(),
 						truthy: z.boolean().optional(),
 					})
 					.strict()
 					.refine(
-						(rule) => 'equals' in rule !== 'truthy' in rule,
+						(rule) => (rule.equals !== undefined) !== (rule.truthy !== undefined),
 						'set exactly one of equals and truthy',
 					),
 			)

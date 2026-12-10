@@ -24,6 +24,19 @@ describe('hookSpecSchema', () => {
 	it.each(['has space', 'dot.point', 'slash/point', ''])('rejects the point %j', (point) => {
 		expect(hookSpecSchema.safeParse({ ...base, point }).success).toBe(false);
 	});
+
+	it.each([undefined, Number.NaN, new Date(0), { id: 1 }, [1]])(
+		'rejects the where value %j',
+		(equals) => {
+			const where = [{ path: 'args.0.id', equals }];
+			expect(hookSpecSchema.safeParse({ ...base, point: 'p', where }).success).toBe(false);
+		},
+	);
+
+	it('accepts a null where value', () => {
+		const where = [{ path: 'args.0.id', equals: null }];
+		expect(hookSpecSchema.safeParse({ ...base, point: 'p', where }).success).toBe(true);
+	});
 });
 
 describe('parseHookSpecs', () => {
