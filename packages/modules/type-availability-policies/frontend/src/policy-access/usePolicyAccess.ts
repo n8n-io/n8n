@@ -60,17 +60,10 @@ export function usePolicyAccess(
 		typeNames: readonly string[],
 		action: TypeAccessChange['access'],
 	): Promise<PolicySaveResult> {
-		return await setAccess(
+		const result = await store.setAccess(
 			kind,
 			typeNames.map((type) => ({ type, access: action })),
 		);
-	}
-
-	async function setAccess(
-		kind: RestrictedTypeKind,
-		changes: readonly TypeAccessChange[],
-	): Promise<PolicySaveResult> {
-		const result = await store.setAccess(kind, changes);
 
 		if (result.status === 'changed') {
 			toast.showMessage({

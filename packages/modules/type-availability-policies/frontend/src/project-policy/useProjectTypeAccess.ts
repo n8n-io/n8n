@@ -57,7 +57,6 @@ export function useProjectTypeAccess(kind: RestrictedTypeKind, projectName: () =
 		pending: store.pendingAccess[kind],
 		rowOf: (name) => rowOf(name),
 		actions: PROJECT_ACTIONS,
-		// The server decides which project rules give each type the access.
 		save: async (names, access) => await setAccessMany(kind, names, access),
 		onBulkSaved: showBulkSaved,
 	});

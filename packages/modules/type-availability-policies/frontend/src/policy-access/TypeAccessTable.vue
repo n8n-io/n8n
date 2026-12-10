@@ -287,9 +287,7 @@ const isRestrictedByDefault = (row: TypeAccessTableRow) =>
 const matchesAccess = (row: TypeAccessTableRow, filter: AccessFilter) =>
 	filter === 'all' ||
 	row.setBy === filter ||
-	(filter === 'byDefault'
-		? isRestrictedByDefault(row)
-		: row.access === filter && !isRestrictedByDefault(row));
+	(isRestrictedByDefault(row) ? filter === 'byDefault' : row.access === filter);
 
 const matchesSource = (row: TypeAccessTableRow, source: SourceFilter) =>
 	source === 'all' || (source === 'community') === (row.community !== undefined);
