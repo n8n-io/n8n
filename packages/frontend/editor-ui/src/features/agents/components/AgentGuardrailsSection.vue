@@ -24,6 +24,7 @@ import {
 	guardrailRefMatchesTool,
 	withModelGuardrails,
 	withToolGuardrails,
+	type GuardrailSavePayload,
 	type GuardrailTarget,
 } from '../utils/guardrails';
 import AgentBudgetPanel from './AgentBudgetPanel.vue';
@@ -174,19 +175,49 @@ function onOpenGuardrail(guardrail: AgentToolGuardrailConfig, target: GuardrailT
 	modalOpen.value = true;
 }
 
-function onModalSave(guardrail: AgentToolGuardrailConfig, target: GuardrailTarget) {
-	if (target === 'model') {
-		const current = modelGuardrails.value;
-		const next = editingGuardrail.value
-			? current.map((entry) => (entry.id === guardrail.id ? guardrail : entry))
-			: [...current, guardrail];
-		emit('update:config', withModelGuardrails(props.config, next));
-		return;
+function onModalSave(payload: GuardrailSavePayload) {
+	const editing = editingGuardrail.value;
+	const originalTarget = modalTarget.value;
+	let tools = [...guardrails.value];
+	let main = [...modelGuardrails.value];
+	let toolsChanged = false;
+	let mainChanged = false;
+
+	// An edit that cleared its own side removes that entry. The other side,
+	// when checked, is a new entry.
+	if (editing && originalTarget === 'tool' && !payload.tool) {
+		tools = tools.filter((entry) => entry.id !== editing.id);
+		toolsChanged = true;
 	}
-	const next = editingGuardrail.value
-		? guardrails.value.map((entry) => (entry.id === guardrail.id ? guardrail : entry))
-		: [...guardrails.value, guardrail];
-	emit('update:config', withToolGuardrails(props.config, next));
+	if (editing && originalTarget === 'model' && !payload.model) {
+		main = main.filter((entry) => entry.id !== editing.id);
+		mainChanged = true;
+	}
+	if (payload.tool) {
+		const tool = payload.tool;
+		const index = tools.findIndex((entry) => entry.id === tool.id);
+		tools = index === -1 ? [...tools, tool] : tools.map((entry, i) => (i === index ? tool : entry));
+		toolsChanged = true;
+	}
+	if (payload.model) {
+		const model = payload.model;
+		const index = main.findIndex((entry) => entry.id === model.id);
+		main = index === -1 ? [...main, model] : main.map((entry, i) => (i === index ? model : entry));
+		mainChanged = true;
+	}
+	if (!toolsChanged && !mainChanged) return;
+
+	// One emit: a second emit would read the config from before the first write.
+	emit('update:config', {
+		config: {
+			...props.config?.config,
+			guardrails: {
+				...props.config?.config?.guardrails,
+				...(toolsChanged ? { tools } : {}),
+				...(mainChanged ? { main } : {}),
+			},
+		},
+	});
 }
 
 function removeGuardrail(id: string, target: GuardrailTarget = 'tool') {

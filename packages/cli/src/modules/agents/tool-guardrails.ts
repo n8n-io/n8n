@@ -348,7 +348,6 @@ function buildModelHook(
 		code,
 		response,
 		modelKind: isModelKind(guardrail),
-		notice,
 		...(approval
 			? {
 					routeApproval: (value, result) => {
