@@ -1147,6 +1147,7 @@ describe('withToolGuardrails model guardrails', () => {
 		expect(hooks).toHaveLength(1);
 		expect(hooks[0].before).toBeTypeOf('function');
 		expect(hooks[0].after).toBeUndefined();
+		expect(hooks[0].checksInput).toBe(true);
 		expect(hooks[0].checksOutput).toBeUndefined();
 	});
 
@@ -1159,6 +1160,7 @@ describe('withToolGuardrails model guardrails', () => {
 		expect(hooks).toHaveLength(1);
 		expect(hooks[0].after).toBeTypeOf('function');
 		expect(hooks[0].before).toBeUndefined();
+		expect(hooks[0].checksInput).toBeUndefined();
 		expect(hooks[0].checksOutput).toBe(true);
 	});
 
@@ -1171,6 +1173,7 @@ describe('withToolGuardrails model guardrails', () => {
 		expect(hooks).toHaveLength(1);
 		expect(hooks[0].before).toBeTypeOf('function');
 		expect(hooks[0].after).toBeTypeOf('function');
+		expect(hooks[0].checksInput).toBe(true);
 		expect(hooks[0].checksOutput).toBe(true);
 	});
 

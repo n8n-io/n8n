@@ -5,9 +5,9 @@ import type { AgentMessage, MessageContent } from '../../types/sdk/message';
 
 /**
  * Helpers for the model-call guardrail stages. A before-stage check reads the
- * last user message; an after-stage check reads the assistant text. These
+ * stored user text. An after-stage check reads the assistant text. These
  * helpers rewrite the message list the caller passes. The caller stores a
- * before-stage redact so the next turn reloads that text.
+ * before-stage redact on the history message.
  */
 
 function textOfContent(parts: MessageContent[]): string {
@@ -32,6 +32,43 @@ export function lastUserMessageText(messages: ModelMessage[]): string | undefine
 		return textOfContent(content as MessageContent[]) || undefined;
 	}
 	return undefined;
+}
+
+/**
+ * Returns a new message list with the stored user text replaced inside the
+ * last real user message. Text that only the model copy has, such as a file
+ * label or observation notes, stays. Runtime reminders stay as they are.
+ */
+export function withStoredUserText(
+	messages: ModelMessage[],
+	storedTextParts: readonly string[],
+	redacted: string,
+): ModelMessage[] {
+	if (storedTextParts.length === 0) return messages;
+	const stored = new Set(storedTextParts);
+	const joined = storedTextParts.join('');
+	const result = [...messages];
+	for (let i = result.length - 1; i >= 0; i--) {
+		const message = result[i];
+		if (message.role !== 'user' || isRuntimeMessage(message)) continue;
+		const content = message.content;
+		if (typeof content === 'string') {
+			if (content === joined || stored.has(content)) {
+				result[i] = { ...message, content: redacted };
+			}
+			break;
+		}
+		let inserted = false;
+		const next = content.flatMap((part) => {
+			if (part.type !== 'text' || (!stored.has(part.text) && part.text !== joined)) return [part];
+			if (inserted) return [];
+			inserted = true;
+			return [{ ...part, text: redacted }];
+		});
+		result[i] = { ...message, content: next };
+		break;
+	}
+	return result;
 }
 
 /**

@@ -64,10 +64,9 @@ import { getCatalogModelId, getModelIdString } from '../../utils/model';
 import { removeToolResultRun } from '../../workspace';
 import { GuardrailRunner } from '../guardrails/guardrail-runner';
 import {
-	lastUserMessageText,
 	modelOutputText,
-	withLastUserMessageText,
 	withModelOutputText,
+	withStoredUserText,
 } from '../guardrails/model-call-content';
 import { createFilteredLogger } from '../logger';
 import { MemoryOrchestrator } from '../memory/memory-orchestrator';
@@ -203,6 +202,8 @@ interface LoopState {
 	iterationCount: number;
 	reachedStopCondition: boolean;
 	guardrailStop?: GuardrailStop;
+	/** User message the before-model content check already ran on. */
+	checkedUserMessageId?: string;
 }
 
 type ToolBatchSettlement<T> = { suspended: false } | { suspended: true; result: T };
@@ -1324,20 +1325,44 @@ export class AgentRuntime {
 	): Promise<ModelTurnResult | undefined> {
 		const guardrails = GuardrailRunner.from(ctx.options?.guardrails);
 		const callModel = async (): Promise<ModelTurnResult | undefined> => {
-			// Before-model check: the last user message. A redact rewrites the
-			// copy the model receives and the stored user message, so the next
-			// turn reloads the redacted text.
-			const userInput = lastUserMessageText(modelCallContext.messages);
+			// Before-model check: the stored user text. A redact rewrites that text
+			// on the stored message and in the model copy. A file label or
+			// observation note stays on the model copy and is not saved.
+			// Content hooks run once for that message. A later step and an
+			// empty-turn retry reuse the result. A spend check still runs
+			// before every model call.
+			const storedTextParts = ctx.list.lastUserTextParts();
+			const userInput =
+				storedTextParts !== undefined && storedTextParts.length > 0
+					? storedTextParts.join('')
+					: undefined;
+			const userMessageId = ctx.list.lastUserMessageId();
+			const contentChecked =
+				userMessageId !== undefined && userMessageId === state.checkedUserMessageId;
 			const guardCtx = guardrails?.modelCallContext('turn', this.modelIdString, userInput);
 			if (guardrails && guardCtx) {
-				const stop = await guardrails.before(guardCtx);
+				const stop = await guardrails.before(
+					guardCtx,
+					contentChecked ? { contentChecked: true } : undefined,
+				);
+				if (!contentChecked && userMessageId !== undefined) {
+					state.checkedUserMessageId = userMessageId;
+				}
 				if (stop) {
 					state.guardrailStop = stop;
 					return undefined;
 				}
-				if (guardCtx.input !== userInput) {
+				if (
+					storedTextParts !== undefined &&
+					storedTextParts.length > 0 &&
+					guardCtx.input !== userInput
+				) {
 					const text = String(guardCtx.input);
-					modelCallContext.messages = withLastUserMessageText(modelCallContext.messages, text);
+					modelCallContext.messages = withStoredUserText(
+						modelCallContext.messages,
+						storedTextParts,
+						text,
+					);
 					ctx.list.replaceLastUserMessageText(text);
 					// The raw message was stored before this check. Write the
 					// redacted text now, under the same message id.

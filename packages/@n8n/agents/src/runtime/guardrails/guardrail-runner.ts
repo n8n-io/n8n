@@ -54,8 +54,14 @@ export class GuardrailRunner {
 		return { ...call, ...this.ids };
 	}
 
-	async before(ctx: GuardrailModelCallContext): Promise<GuardrailStop | undefined> {
+	async before(
+		ctx: GuardrailModelCallContext,
+		options?: { contentChecked?: boolean },
+	): Promise<GuardrailStop | undefined> {
 		for (const hook of this.hooks) {
+			// This user message was already checked. Skip hooks that read it.
+			// A spend check still runs before every model call.
+			if (options?.contentChecked && hook.checksInput === true) continue;
 			const decision = await hook.before?.(ctx);
 			if (decision?.action === 'stop') return { code: decision.code };
 			// A redact rewrites the input the model receives; later hooks see

@@ -2081,6 +2081,70 @@ describe('AgentRuntime — guardrails', () => {
 		expect(JSON.stringify(stored)).not.toContain('555-0100');
 	});
 
+	it('redacts the stored user text and does not save a file attachment label', async () => {
+		generateText.mockResolvedValue(makeGenerateSuccess('Done'));
+		const seen: unknown[] = [];
+		const hook = makeGuardrail({
+			checksInput: true,
+			before: vi.fn<NonNullable<ModelGuardrail['before']>>().mockImplementation(async (ctx) => {
+				seen.push(ctx.input);
+				const text = String(ctx.input);
+				if (!text.includes('555-0100')) return { action: 'allow' };
+				return {
+					action: 'redact',
+					code: 'guardrail.pii',
+					value: text.replace('555-0100', '[phone]'),
+				};
+			}),
+		});
+		const memory = new InMemoryMemory();
+		const save = memory.saveMessages.bind(memory);
+		vi.spyOn(memory, 'saveMessages').mockImplementation(async (args) => {
+			await save({ ...args, messages: structuredClone(args.messages) });
+		});
+		const runtime = new AgentRuntime({
+			name: 'test',
+			model: 'openai/gpt-4o-mini',
+			instructions: 'test',
+			memory,
+			fileStore: { load: vi.fn().mockResolvedValue(new Uint8Array([1])) },
+			checkpointStorage: 'memory',
+		});
+		const persistence = { threadId: 'thread-file', resourceId: 'user-1' };
+		const guardrails = guardrailsOption(hook);
+		const message: Message = {
+			id: 'user-file',
+			role: 'user',
+			content: [
+				{ type: 'text', text: 'Call 555-0100' },
+				{
+					type: 'file',
+					mediaType: 'text/plain',
+					fileRef: { id: 'file-1', fileName: 'note.txt' },
+				},
+			],
+		};
+
+		await runtime.generate([message], { guardrails, persistence });
+		await runtime.generate('What file did I send?', { guardrails, persistence });
+
+		expect(seen[0]).toBe('Call 555-0100');
+		expect(String(seen[0])).not.toContain('File attachment');
+		const labels = (call: number) =>
+			JSON.stringify(generateText.mock.calls[call]?.[0]?.messages).split('File attachment').length -
+			1;
+		expect(labels(0)).toBe(1);
+		expect(labels(1)).toBe(1);
+		expect(JSON.stringify(generateText.mock.calls[0]?.[0]?.messages)).toContain('Call [phone]');
+		expect(JSON.stringify(generateText.mock.calls[1]?.[0]?.messages)).not.toContain('555-0100');
+		const stored = await memory.getMessages(persistence.threadId, {
+			resourceId: persistence.resourceId,
+		});
+		expect(JSON.stringify(stored)).toContain('Call [phone]');
+		expect(JSON.stringify(stored)).not.toContain('File attachment');
+		expect(JSON.stringify(stored)).toContain('file-1');
+	});
+
 	it('ends a stream run with a finish chunk that carries the guardrail stop', async () => {
 		const hook = makeGuardrail({ before: vi.fn().mockResolvedValue(stopDecision('test.stop')) });
 		const { runtime } = createRuntime();
@@ -2287,6 +2351,87 @@ describe('AgentRuntime — guardrails', () => {
 			threadId: 'thread-1',
 		});
 		expect(usage).toMatchObject({ promptTokens: 10, completionTokens: 5, totalTokens: 15 });
+	});
+
+	it('runs a before-model content check once across tool steps', async () => {
+		generateText
+			.mockResolvedValueOnce(makeGenerateWithToolCall('tc-1', 'echo', { v: 'x' }))
+			.mockResolvedValueOnce(makeGenerateSuccess('Done'));
+		const seen: unknown[] = [];
+		const content = makeGuardrail({
+			checksInput: true,
+			before: vi.fn<NonNullable<ModelGuardrail['before']>>().mockImplementation(async (ctx) => {
+				// `after` rewrites this object, so keep the value from the call.
+				seen.push(ctx.input);
+				const text = String(ctx.input);
+				if (!text.includes('555-0100')) return { action: 'allow' };
+				return { action: 'redact', code: 'guardrail.pii', value: 'Call [phone]' };
+			}),
+		});
+		const spend = makeGuardrail();
+		const runtime = createRuntimeWithEchoTool(async () => ({ ok: true }));
+
+		await runtime.generate('Call 555-0100', {
+			guardrails: { hooks: [content, spend], agentId: 'agent-1', threadId: 'thread-1' },
+		});
+
+		expect(generateText).toHaveBeenCalledTimes(2);
+		expect(seen).toEqual(['Call 555-0100']);
+		expect(spend.before).toHaveBeenCalledTimes(2);
+		expect(content.after).toHaveBeenCalledTimes(2);
+		const secondCall = JSON.stringify(generateText.mock.calls[1]?.[0]?.messages);
+		expect(secondCall).toContain('Call [phone]');
+		expect(secondCall).not.toContain('555-0100');
+	});
+
+	it('does not run a before-model content check again on an empty-turn retry', async () => {
+		generateText
+			.mockResolvedValueOnce(makeGenerateEmpty())
+			.mockResolvedValueOnce(makeGenerateSuccess('Recovered'));
+		const hook = makeGuardrail({ checksInput: true });
+		const { runtime } = createRuntime();
+
+		const result = await runtime.generate('hi', { guardrails: guardrailsOption(hook) });
+
+		expect(generateText).toHaveBeenCalledTimes(2);
+		expect(result.finishReason).toBe('stop');
+		expect(hook.before).toHaveBeenCalledTimes(1);
+		expect(hook.after).toHaveBeenCalledTimes(2);
+	});
+
+	it('runs the before-model content check again for a new user message', async () => {
+		generateText
+			.mockResolvedValueOnce(makeGenerateWithToolCall('tc-1', 'echo', { v: 'x' }))
+			.mockResolvedValueOnce(makeGenerateSuccess('Done'));
+		const seen: unknown[] = [];
+		const hook = makeGuardrail({
+			checksInput: true,
+			before: vi.fn<NonNullable<ModelGuardrail['before']>>().mockImplementation(async (ctx) => {
+				// `after` rewrites this object, so keep the value from the call.
+				seen.push(ctx.input);
+				return { action: 'allow' };
+			}),
+		});
+		let boundary = 0;
+		const runtime = createRuntimeWithEchoTool(async () => ({ ok: true }));
+
+		await runtime.generate('first', {
+			guardrails: guardrailsOption(hook),
+			onInputBoundary: async () => {
+				boundary++;
+				if (boundary !== 2) return [];
+				return [
+					{
+						id: 'steered',
+						createdAt: new Date(),
+						role: 'user',
+						content: [{ type: 'text', text: 'second message' }],
+					},
+				];
+			},
+		});
+
+		expect(seen).toEqual(['first', 'second message']);
 	});
 
 	it('checks each empty-turn retry as a new call', async () => {

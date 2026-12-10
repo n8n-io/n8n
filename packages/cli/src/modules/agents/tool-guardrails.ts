@@ -304,6 +304,7 @@ function buildModelHook(
 		const check = createWorkflowGuardrailCheck(guardrail, guardrailWorkflowContext);
 		const hook: ModelGuardrail = {};
 		if (stages.has('before')) {
+			hook.checksInput = true;
 			hook.before = async (ctx): Promise<GuardrailModelCallDecision | undefined> => {
 				const result = await check('model', ctx.input);
 				if (result.executionFailed) return { action: 'stop', code };
@@ -359,6 +360,7 @@ function buildModelHook(
 
 	const hook: ModelGuardrail = {};
 	if (stages.has('before')) {
+		hook.checksInput = true;
 		hook.before = async (ctx): Promise<GuardrailModelCallDecision | undefined> => {
 			const decision = await run(
 				modelGuardrailCallId(ctx.callId, guardrail, 'before'),
