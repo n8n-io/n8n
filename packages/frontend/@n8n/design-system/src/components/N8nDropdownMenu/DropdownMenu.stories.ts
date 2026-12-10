@@ -708,6 +708,59 @@ export const SearchableRoot: Story = {
 	},
 };
 
+export const SearchableWithAction: Story = {
+	parameters: {
+		docs: {
+			description: {
+				story:
+					'Put an action in `items` as the last menu item, not in the `#footer` slot. ArrowDown reaches it and Enter runs it. Add the action after the filter, so that a search does not remove it.',
+			},
+		},
+	},
+	render: () => ({
+		components: { DropdownMenu },
+		setup() {
+			const CREATE_ID = 'create';
+			const agents: Array<DropdownMenuItemProps<string>> = [
+				{ id: 'support', label: 'Customer support' },
+				{ id: 'sales', label: 'Sales assistant' },
+				{ id: 'onboarding', label: 'Onboarding guide' },
+				{ id: 'research', label: 'Research helper' },
+			];
+
+			const { filteredItems, handleSearch } = useDropdownSearch(agents);
+
+			const items = computed<Array<DropdownMenuItemProps<string>>>(() => [
+				...filteredItems.value,
+				{
+					id: CREATE_ID,
+					label: 'New agent',
+					icon: { type: 'icon', value: 'plus' },
+					divided: true,
+				},
+			]);
+
+			const handleSelect = (id: string) => {
+				console.log(id === CREATE_ID ? 'Create agent' : `Open agent: ${id}`);
+			};
+
+			return { items, handleSearch, handleSelect };
+		},
+		template: `
+		<div>
+			<DropdownMenu
+				:items="items"
+				placement="bottom-start"
+				searchable
+				search-placeholder="Search agents"
+				@search="handleSearch"
+				@select="handleSelect"
+			/>
+		</div>
+		`,
+	}),
+};
+
 export const ExternalSearch: Story = {
 	render: () => ({
 		components: { DropdownMenu },
