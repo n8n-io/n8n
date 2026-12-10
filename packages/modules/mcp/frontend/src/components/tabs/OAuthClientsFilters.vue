@@ -2,7 +2,6 @@
 import { computed } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import type { BaseTextKey } from '@n8n/i18n';
-import type { IUser } from '@n8n/design-system';
 import {
 	N8nBadge,
 	N8nButton,
@@ -11,6 +10,7 @@ import {
 	N8nPopover,
 	N8nSelect2,
 	N8nUserSelect,
+	type IUser,
 	type SelectValue,
 } from '@n8n/design-system';
 
