@@ -47,7 +47,10 @@ import { PromotionEnvironmentRepository } from '../database/repositories/promoti
 import { PromotionReviewRepository } from '../database/repositories/promotion-review.repository';
 import { PromotionRunRepository } from '../database/repositories/promotion-run.repository';
 import { GIT_DEFAULT_COMMIT_EMAIL, GIT_DEFAULT_COMMIT_NAME } from '../constants';
-import { PromotionEnvironmentLockService } from '../promotion-environment-lock.service';
+import {
+	PromotionEnvironmentLockService,
+	promotionEnvironmentLockKey,
+} from '../promotion-environment-lock.service';
 import { PromotionEnvironmentsService } from '../promotion-environments.service';
 import { PromotionSettingsService } from '../promotion-settings.service';
 import { PromotionWorkingDirectoryService } from '../promotion-working-directory.service';
@@ -698,6 +701,9 @@ describe('Link checks on the target project environment and on open reviews', ()
 		await release();
 
 		expect(response.status).toBe(423);
+		expect(response.body.message).toBe(
+			"Another promotion operation is running for this project environment. n8n didn't link the project. Try again when the operation finishes.",
+		);
 		expect(await head()).toBe(before);
 		expect(await linkRows()).toEqual([]);
 		expect(linkedEvents()).toEqual([]);
@@ -1023,9 +1029,16 @@ describe('A failure after the pushed removal', () => {
 		},
 	];
 
-	it.each(cases)(
-		'says so when the lock is lost after the $action push, and a retry finishes without a second commit',
-		async ({ setup, send, retryStatus, lockLost }) => {
+	const [linkCase, unlinkCase] = cases;
+	const lockLostCases = [
+		{ ...linkCase, lease: 'target', leaseEnvironmentId: () => ownPromote.id },
+		{ ...linkCase, lease: 'instance', leaseEnvironmentId: () => defaultEnvironment.id },
+		{ ...unlinkCase, lease: 'project environment', leaseEnvironmentId: () => ownPromote.id },
+	];
+
+	it.each(lockLostCases)(
+		'says so when the $lease lock is lost after the $action push, and a retry finishes without a second commit',
+		async ({ setup, send, retryStatus, lockLost, leaseEnvironmentId }) => {
 			const { remote } = await setup();
 			const rows = await linkRows();
 			const before = await head(remote);
@@ -1039,7 +1052,12 @@ describe('A failure after the pushed removal', () => {
 						await withLease(
 							namespace,
 							key,
-							async (signal) => await fn(AbortSignal.any([signal, controller.signal])),
+							async (signal) =>
+								await fn(
+									key === promotionEnvironmentLockKey(leaseEnvironmentId())
+										? AbortSignal.any([signal, controller.signal])
+										: signal,
+								),
 							options,
 						),
 				);

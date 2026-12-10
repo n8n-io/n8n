@@ -692,7 +692,6 @@ describe('PromotionEnvironmentsService', () => {
 
 		it('reports not found when the environment or project is deleted before the link is saved', async () => {
 			environmentRepository.findByIdWithProvider.mockResolvedValue(applyEnvironment());
-			projectRepository.findOneBy.mockResolvedValue(mock<Project>({ id: 'p1', type: 'team' }));
 			linkRepository.findForProject.mockResolvedValue(null);
 			linkRepository.linkProject.mockResolvedValue(null);
 

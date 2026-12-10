@@ -163,6 +163,9 @@ const PROJECT_LINK_REMOVAL: ProjectRemovalTexts = {
 	afterPushLog: 'Failed to save the project link after the project removal was pushed',
 };
 
+const PROJECT_LINK_TARGET_LOCKED =
+	"Another promotion operation is running for this project environment. n8n didn't link the project. Try again when the operation finishes.";
+
 const PROJECT_UNLINK_REMOVAL: ProjectRemovalTexts = {
 	commitMessage: buildProjectMoveBackCommitMessage,
 	locked:
@@ -466,30 +469,39 @@ export class PromotionsService {
 			afterRemoval: () => Promise<T>;
 		},
 	): Promise<{ result: T; removal: ProjectRemoval | null }> {
-		return await this.environmentLock.run(targetEnvironmentId, async (targetSignal) => {
-			// A target deleted before the lock fails here with 404, before any commit.
-			await this.resolver.resolveForEnvironment(targetEnvironmentId, 'promote');
-			const input = await this.resolver.resolveInstanceEnvironment('promote');
-			if (!input) {
-				throwIfLockLost(targetSignal);
-				return { result: await steps.afterRemoval(), removal: null };
+		let targetLocked = true;
+		try {
+			return await this.environmentLock.run(targetEnvironmentId, async (targetSignal) => {
+				targetLocked = false;
+				// A target deleted before the lock fails here with 404, before any commit.
+				await this.resolver.resolveForEnvironment(targetEnvironmentId, 'promote');
+				const input = await this.resolver.resolveInstanceEnvironment('promote');
+				if (!input) {
+					throwIfLockLost(targetSignal);
+					return { result: await steps.afterRemoval(), removal: null };
+				}
+				return await this.withProjectRemovalLock(
+					input,
+					PROJECT_LINK_REMOVAL,
+					async (current, signal) => {
+						await steps.beforeRemoval(current);
+						return await this.commitRemovalThen(
+							current,
+							project,
+							actor,
+							AbortSignal.any([signal, targetSignal]),
+							PROJECT_LINK_REMOVAL,
+							steps.afterRemoval,
+						);
+					},
+				);
+			});
+		} catch (error) {
+			if (targetLocked && error instanceof LockedError) {
+				throw new LockedError(PROJECT_LINK_TARGET_LOCKED);
 			}
-			return await this.withProjectRemovalLock(
-				input,
-				PROJECT_LINK_REMOVAL,
-				async (current, signal) => {
-					await steps.beforeRemoval(current);
-					return await this.commitRemovalThen(
-						current,
-						project,
-						actor,
-						AbortSignal.any([signal, targetSignal]),
-						PROJECT_LINK_REMOVAL,
-						steps.afterRemoval,
-					);
-				},
-			);
-		});
+			throw error;
+		}
 	}
 
 	/**
