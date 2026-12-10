@@ -1354,6 +1354,51 @@ describe('AgentBuilderView — preview routing', () => {
 		).toEqual([]);
 	});
 
+	it('deletes individual items and entire groups from the canvas hover toolbar', async () => {
+		intendedConfig = {
+			...intendedConfig!,
+			memory: { enabled: true, storage: 'n8n' },
+			mcpServers: [
+				{ name: 'GitHub', url: 'https://mcp.github.example' },
+				{ name: 'Linear', url: 'https://mcp.linear.example' },
+			],
+		};
+		const wrapper = await renderView({
+			props: { builderLayout: undefined },
+			stubs: {
+				AgentVisualization: {
+					name: 'AgentVisualization',
+					template: '<section />',
+					emits: ['delete'],
+				},
+			},
+		});
+
+		const canvas = wrapper.getComponent({ name: 'AgentVisualization' });
+		canvas.vm.$emit('delete', {
+			id: 'mcp-0',
+			editSection: 'mcp:GitHub',
+			label: 'GitHub',
+			icon: 'mcp',
+		});
+		await nextTick();
+		expect(
+			wrapper.getComponent({ name: 'AgentBuilderEditorColumn' }).props('localConfig')?.mcpServers,
+		).toEqual([{ name: 'Linear', url: 'https://mcp.linear.example' }]);
+
+		canvas.vm.$emit('delete', { id: 'mcp', label: 'MCP servers', icon: 'plug' });
+		await nextTick();
+		expect(
+			wrapper.getComponent({ name: 'AgentBuilderEditorColumn' }).props('localConfig')?.mcpServers,
+		).toEqual([]);
+
+		canvas.vm.$emit('delete', { id: 'memory', label: 'Memory', icon: 'brain' });
+		await nextTick();
+		expect(
+			wrapper.getComponent({ name: 'AgentBuilderEditorColumn' }).props('localConfig')?.memory,
+		).toBeUndefined();
+	});
+
 	it.each([
 		{ chatWidth: 'current', testChat: 'dock' },
 		{ chatWidth: 'wide', testChat: 'dock' },

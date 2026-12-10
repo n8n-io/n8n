@@ -334,11 +334,13 @@ export function buildAgentVisualization(
 		knowledge.children?.push(skillsGroup);
 		if (!configured.includes(knowledge)) configured.push(knowledge);
 	}
+	const channelsGroup = groups.find((node) => node.id === 'channels');
+	const schedulesGroup = groups.find((node) => node.id === 'schedules');
 	const invocation = group(
 		'invocation',
 		'agents.builder.visualization.invocation',
 		'messages-square',
-		configured.filter((node) => node.id === 'channels' || node.id === 'schedules'),
+		[...(channelsGroup?.children ?? []), ...(schedulesGroup?.children ?? [])],
 	);
 	invocation.description = invocation.children?.length
 		? undefined

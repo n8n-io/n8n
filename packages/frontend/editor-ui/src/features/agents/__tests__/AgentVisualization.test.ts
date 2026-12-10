@@ -58,10 +58,13 @@ function render() {
 	});
 }
 describe('AgentVisualization', () => {
-	it('supports zoom controls, reset, and fit to view', async () => {
+	it('supports zoom controls, fit to view, and expand/collapse all groups', async () => {
 		const wrapper = render();
 		const scene = wrapper.get('[data-testid="agent-visualization-scene"]');
-		await wrapper.get('[data-testid="agent-visualization-zoom-reset"]').trigger('click');
+		expect(wrapper.find('[data-testid="agent-visualization-zoom-reset"]').exists()).toBe(false);
+		await wrapper
+			.get('[data-testid="agent-visualization-viewport"]')
+			.trigger('keydown', { key: '0' });
 		expect(Number(scene.attributes('data-scale'))).toBe(1);
 		await wrapper.get('[data-testid="agent-visualization-zoom-in"]').trigger('click');
 		expect(Number(scene.attributes('data-scale'))).toBeCloseTo(1.2);
@@ -69,6 +72,16 @@ describe('AgentVisualization', () => {
 		expect(Number(scene.attributes('data-scale'))).toBeCloseTo(1);
 		await wrapper.get('[data-testid="agent-visualization-fit"]').trigger('click');
 		expect(Number(scene.attributes('data-scale'))).toBeLessThan(1);
+
+		const expandAll = wrapper.get('[data-testid="agent-visualization-expand-all"]');
+		const collapseAll = wrapper.get('[data-testid="agent-visualization-collapse-all"]');
+		expect(collapseAll.attributes('disabled')).toBeDefined();
+		await expandAll.trigger('click');
+		expect(wrapper.find('[data-testid="agent-visualization-node-guide"]').exists()).toBe(true);
+		expect(expandAll.attributes('disabled')).toBeDefined();
+		expect(collapseAll.attributes('disabled')).toBeUndefined();
+		await collapseAll.trigger('click');
+		expect(wrapper.find('[data-testid="agent-visualization-node-guide"]').exists()).toBe(false);
 		wrapper.unmount();
 	});
 	it('zooms around the pointer and prevents browser scrolling for a pinch gesture', async () => {
@@ -170,7 +183,9 @@ describe('AgentVisualization', () => {
 	});
 	it('keeps the same world point centered when the available canvas size changes', async () => {
 		const wrapper = render();
-		await wrapper.get('[data-testid="agent-visualization-zoom-reset"]').trigger('click');
+		await wrapper
+			.get('[data-testid="agent-visualization-viewport"]')
+			.trigger('keydown', { key: '0' });
 		const scene = wrapper.get('[data-testid="agent-visualization-scene"]');
 		const initialX = Number(scene.attributes('data-x'));
 		const initialY = Number(scene.attributes('data-y'));
@@ -446,15 +461,31 @@ describe('AgentVisualization', () => {
 			},
 			global: { stubs: { AgentPersonalisationIcon: true } },
 		});
-		expect(wrapper.get('[data-node-id="tools"]').classes()).toContain('nodeInvalid');
-		expect(wrapper.get('[data-node-id="instructions"]').classes()).not.toContain('nodeInvalid');
+		expect(wrapper.get('[data-node-id="tools"]').classes()).toContain('nodeError');
+		expect(wrapper.get('[data-node-id="instructions"]').classes()).not.toContain('nodeError');
+		expect(wrapper.find('[data-testid="agent-visualization-status-tools"]').exists()).toBe(true);
 		await wrapper.get('[data-testid="agent-visualization-node-tools"]').trigger('click');
-		expect(wrapper.get('[data-node-id="tool-0"]').classes()).toContain('nodeInvalid');
+		expect(wrapper.get('[data-node-id="tool-0"]').classes()).toContain('nodeError');
 		await wrapper.get('[data-testid="agent-visualization-node-tool-0"]').trigger('click');
 		expect(wrapper.emitted('edit')).toEqual([['tool-0']]);
 		expect(
 			wrapper.get('[data-testid="agent-visualization-node-tool-0"]').attributes('aria-description'),
 		).toContain('Credential is missing');
+		wrapper.unmount();
+	});
+	it('emits delete from the node hover toolbar when editable and hides it when read-only', async () => {
+		const wrapper = mount(AgentVisualization, {
+			props: { root, canEdit: true },
+			global: { stubs: { AgentPersonalisationIcon: true } },
+		});
+		const deleteBtn = wrapper.get('[data-testid="agent-visualization-delete-knowledge"]');
+		await deleteBtn.trigger('click');
+		expect(wrapper.emitted('delete')).toEqual([[root.children![0]]]);
+
+		await wrapper.setProps({ canEdit: false });
+		expect(wrapper.find('[data-testid="agent-visualization-delete-knowledge"]').exists()).toBe(
+			false,
+		);
 		wrapper.unmount();
 	});
 	it('opens existing editors directly and keeps add actions out of read-only mode', async () => {
@@ -728,7 +759,7 @@ describe('buildAgentVisualization', () => {
 		expect(
 			graph.children
 				?.find((node) => node.id === 'invocation')
-				?.children?.find((node) => node.id === 'channels')?.children?.[0],
+				?.children?.find((node) => node.id === 'channel-0'),
 		).toMatchObject({
 			label: 'Slack',
 			editSection: 'channel:slack',
@@ -847,17 +878,15 @@ describe('buildAgentVisualization', () => {
 			},
 		);
 		const invocation = graph.children?.find((node) => node.id === 'invocation');
-		expect(
-			invocation?.children?.find((node) => node.id === 'schedules')?.children?.[0],
-		).toMatchObject({
+		expect(invocation?.children?.find((node) => node.id === 'task-weekly')).toMatchObject({
 			label: 'Weekly report',
 			editSection: 'task:weekly',
 			description: expect.stringContaining('Monday'),
 			content: 'Prepare the report',
 		});
-		expect(
-			invocation?.children?.find((node) => node.id === 'channels')?.children?.[0].description,
-		).toBe('agents.builder.visualization.onMention');
+		expect(invocation?.children?.find((node) => node.id === 'channel-0')?.description).toBe(
+			'agents.builder.visualization.onMention',
+		);
 		expect(graph.children?.find((node) => node.id === 'workflows')?.children?.[0].description).toBe(
 			'Summarise a report',
 		);

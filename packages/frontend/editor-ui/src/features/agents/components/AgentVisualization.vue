@@ -19,13 +19,16 @@ import {
 import {
 	N8nButton,
 	N8nIcon,
+	N8nIconPicker,
 	N8nTooltip,
 	N8nDropdownMenu,
 	N8nButtonList,
 	N8nIconButton,
+	type IconOrEmoji,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import {
+	DEFAULT_AGENT_PERSONALISATION,
 	resolveAgentPersonalisation,
 	type AgentJsonConfig,
 	type AgentConfigValidationIssue,
@@ -70,6 +73,8 @@ const emit = defineEmits<{
 	'close-preview': [];
 	edit: [section: string];
 	add: [section: string];
+	delete: [node: AgentVisualizationNode];
+	'update:personalisation': [personalisation: NonNullable<AgentJsonConfig['personalisation']>];
 }>();
 const i18n = useI18n();
 const markerId = `agent-visualization-arrow-${useId()}`;
@@ -119,6 +124,39 @@ const issueMessages = computed(() => {
 function issuesFor(node: AgentVisualizationNode): string[] {
 	return issueMessages.value.get(node.id) ?? [];
 }
+function statusIconFor(
+	node: AgentVisualizationNode,
+): 'node-execution-error' | 'node-validation-error' | null {
+	if (props.failedNodeIds?.includes(node.id)) return 'node-execution-error';
+	if (issuesFor(node).length > 0) return 'node-validation-error';
+	return null;
+}
+function canDeleteNode(node: AgentVisualizationNode): boolean {
+	if (props.canEdit !== true || props.isBuilding) return false;
+	if (node.id === 'invocation') return Boolean(node.children?.length);
+	return true;
+}
+const resolvedPersonalisation = computed(() => resolveAgentPersonalisation(props.personalisation));
+const hubPersonalisationStyle = computed<Record<string, string>>(() => ({
+	'--agent-personalisation-gradient-from': resolvedPersonalisation.value.gradient.from,
+	'--agent-personalisation-gradient-to': resolvedPersonalisation.value.gradient.to,
+	'--agent-personalisation-gradient-angle': `${resolvedPersonalisation.value.gradient.angle}deg`,
+	'--agent-personalisation-gradient-from-stop': `${resolvedPersonalisation.value.gradient.fromStop}%`,
+	'--agent-personalisation-gradient-to-stop': `${resolvedPersonalisation.value.gradient.toStop}%`,
+}));
+const hubIconPickerModel = computed<IconOrEmoji>({
+	get: (): IconOrEmoji => ({
+		type: 'icon',
+		value: resolvedPersonalisation.value.icon,
+	}),
+	set: (value: IconOrEmoji) => {
+		if (value.type !== 'icon') return;
+		emit('update:personalisation', {
+			icon: value.value,
+			gradient: { ...resolvedPersonalisation.value.gradient },
+		});
+	},
+});
 
 const expanded = ref(new Set<string>());
 const viewport = useTemplateRef<HTMLElement>('viewport');
@@ -589,6 +627,31 @@ function isExpandable(node: AgentVisualizationNode) {
 		node.children?.length || (props.canEdit && !props.isBuilding && node.addActions?.length),
 	);
 }
+const allExpandableKeys = computed(() => {
+	const keys: string[] = [];
+	function visit(parentKey: string, nodes: AgentVisualizationNode[] | undefined) {
+		for (const node of nodes ?? []) {
+			const key = `${parentKey}/${node.id}`;
+			if (isExpandable(node)) {
+				keys.push(key);
+				visit(key, node.children);
+			}
+		}
+	}
+	visit(VISUALIZATION_ROOT, props.root.children);
+	return keys;
+});
+const allGroupsExpanded = computed(
+	() =>
+		allExpandableKeys.value.length > 0 &&
+		allExpandableKeys.value.every((key) => expanded.value.has(key)),
+);
+function expandAll() {
+	expanded.value = new Set(allExpandableKeys.value);
+}
+function collapseAll() {
+	expanded.value = new Set();
+}
 function open(key: string, node: AgentVisualizationNode) {
 	if (closing.value[key]) return;
 	if (suppressClick) {
@@ -769,7 +832,7 @@ watch(
 									[$style.nodeActive]: activeNodeIds?.includes(node.id),
 									[$style.expanded]: expanded.has(key),
 									[$style.closing]: Boolean(closing[key]),
-									[$style.nodeInvalid]: issuesFor(node).length > 0,
+									[$style.nodeError]: issuesFor(node).length > 0,
 									[$style.entryNode]: incoming && !add,
 									[$style.addNode]: add,
 								},
@@ -815,6 +878,21 @@ watch(
 								></template>
 							</N8nDropdownMenu>
 							<template v-else>
+								<div v-if="canDeleteNode(node)" :class="$style.nodeToolbar">
+									<div :class="$style.nodeToolbarItems">
+										<N8nTooltip :content="i18n.baseText('node.delete')" placement="top">
+											<N8nIconButton
+												variant="ghost"
+												size="small"
+												icon="node-trash"
+												:aria-label="i18n.baseText('node.delete')"
+												:data-testid="`agent-visualization-delete-${node.id}`"
+												@pointerdown.stop
+												@click.stop="emit('delete', node)"
+											/>
+										</N8nTooltip>
+									</div>
+								</div>
 								<button
 									type="button"
 									:class="$style.nodeButton"
@@ -846,16 +924,21 @@ watch(
 									<span data-node-label :class="$style.nodeLabel"
 										><span data-node-label-text>{{ node.label }}</span></span
 									>
-									<span v-if="node.children?.length" :class="$style.count">{{
-										node.children.length
-									}}</span>
-									<N8nIcon
-										v-if="issuesFor(node).length"
-										icon="triangle-alert"
-										size="small"
-										:class="[$style.warningIcon, $style.nodeWarning]"
-									/>
 								</button>
+								<div v-if="statusIconFor(node)" :class="$style.statusIcons">
+									<N8nTooltip
+										:content="issuesFor(node).join(' · ')"
+										:show-after="300"
+										placement="bottom"
+									>
+										<N8nIcon
+											:icon="statusIconFor(node)!"
+											size="large"
+											:class="$style.errorIcon"
+											:data-testid="`agent-visualization-status-${node.id}`"
+										/>
+									</N8nTooltip>
+								</div>
 							</template>
 						</div>
 					</TransitionGroup>
@@ -865,6 +948,7 @@ watch(
 							tabindex="-1"
 							:aria-label="center.label"
 							:class="$style.hub"
+							:style="hubPersonalisationStyle"
 							data-testid="agent-visualization-hub"
 						>
 							<AgentBuildingIndicator
@@ -873,13 +957,35 @@ watch(
 								:label="i18n.baseText('agents.builder.visualization.running')"
 								:class="$style.runRing"
 							/>
-							<N8nTooltip v-if="issuesFor(center).length" :content="issuesFor(center).join(' · ')"
-								><N8nIcon
-									icon="triangle-alert"
-									:class="[$style.warningIcon, $style.hubWarning]"
-									:aria-label="issuesFor(center).join(' · ')"
-							/></N8nTooltip>
-							<AgentPersonalisationIcon :personalisation="personalisation" :size="80" />
+							<div
+								v-if="statusIconFor(center)"
+								:class="[$style.statusIcons, $style.hubStatusIcons]"
+							>
+								<N8nTooltip
+									:content="issuesFor(center).join(' · ')"
+									:show-after="300"
+									placement="bottom"
+								>
+									<N8nIcon
+										:icon="statusIconFor(center)!"
+										size="large"
+										:class="$style.errorIcon"
+										:aria-label="issuesFor(center).join(' · ')"
+									/>
+								</N8nTooltip>
+							</div>
+							<N8nIconPicker
+								v-if="canEdit && !isBuilding"
+								v-model="hubIconPickerModel"
+								:button-tooltip="i18n.baseText('agents.builder.agent.personalisation.change')"
+								button-size="xlarge"
+								icons-only
+								:fallback-icon="DEFAULT_AGENT_PERSONALISATION.icon"
+								:container-class="$style.hubIconPicker"
+								:button-class="$style.hubIconButton"
+								data-testid="agent-visualization-avatar-picker"
+							/>
+							<AgentPersonalisationIcon v-else :personalisation="personalisation" :size="80" />
 						</div>
 					</div>
 				</div>
@@ -890,7 +996,7 @@ watch(
 			:class="$style.navigationControls"
 			data-testid="agent-visualization-navigation"
 		>
-			<N8nTooltip :content="i18n.baseText('nodeView.zoomToFit')"
+			<N8nTooltip :content="i18n.baseText('nodeView.zoomToFit')" placement="top"
 				><N8nIconButton
 					variant="ghost"
 					size="large"
@@ -900,27 +1006,7 @@ watch(
 					data-attr="agent-visualization-fit"
 					@click="fitView"
 			/></N8nTooltip>
-			<N8nTooltip :content="i18n.baseText('nodeView.zoomOut')"
-				><N8nIconButton
-					variant="ghost"
-					size="large"
-					icon="zoom-out"
-					:aria-label="i18n.baseText('nodeView.zoomOut')"
-					:disabled="camera.scale <= 0.15"
-					data-testid="agent-visualization-zoom-out"
-					data-attr="agent-visualization-zoom-out"
-					@click="zoomTo(camera.scale / 1.2)"
-			/></N8nTooltip>
-			<N8nButton
-				variant="ghost"
-				size="small"
-				:aria-label="i18n.baseText('agents.builder.visualization.resetZoom')"
-				data-testid="agent-visualization-zoom-reset"
-				data-attr="agent-visualization-zoom-reset"
-				@click="zoomTo(1)"
-				>{{ Math.round(camera.scale * 100) }}%</N8nButton
-			>
-			<N8nTooltip :content="i18n.baseText('nodeView.zoomIn')"
+			<N8nTooltip :content="i18n.baseText('nodeView.zoomIn')" placement="top"
 				><N8nIconButton
 					variant="ghost"
 					size="large"
@@ -931,21 +1017,56 @@ watch(
 					data-attr="agent-visualization-zoom-in"
 					@click="zoomTo(camera.scale * 1.2)"
 			/></N8nTooltip>
+			<N8nTooltip :content="i18n.baseText('nodeView.zoomOut')" placement="top"
+				><N8nIconButton
+					variant="ghost"
+					size="large"
+					icon="zoom-out"
+					:aria-label="i18n.baseText('nodeView.zoomOut')"
+					:disabled="camera.scale <= 0.15"
+					data-testid="agent-visualization-zoom-out"
+					data-attr="agent-visualization-zoom-out"
+					@click="zoomTo(camera.scale / 1.2)"
+			/></N8nTooltip>
+			<N8nTooltip :content="i18n.baseText('agents.builder.visualization.expandAll')" placement="top"
+				><N8nIconButton
+					variant="ghost"
+					size="large"
+					icon="maximize-2"
+					:aria-label="i18n.baseText('agents.builder.visualization.expandAll')"
+					:disabled="allExpandableKeys.length === 0 || allGroupsExpanded"
+					data-testid="agent-visualization-expand-all"
+					@click="expandAll"
+			/></N8nTooltip>
+			<N8nTooltip
+				:content="i18n.baseText('agents.builder.visualization.collapseAll')"
+				placement="top"
+				><N8nIconButton
+					variant="ghost"
+					size="large"
+					icon="minimize-2"
+					:aria-label="i18n.baseText('agents.builder.visualization.collapseAll')"
+					:disabled="expanded.size === 0"
+					data-testid="agent-visualization-collapse-all"
+					@click="collapseAll"
+			/></N8nTooltip>
 		</N8nButtonList>
 		<div :class="$style.controls">
 			<N8nTooltip v-if="issuesFor(root).length" :content="issuesFor(root).join(' · ')"
-				><N8nIcon icon="triangle-alert" :class="$style.warningIcon"
+				><N8nIcon icon="node-validation-error" size="large" :class="$style.errorIcon"
 			/></N8nTooltip>
-			<N8nButton
-				variant="outline"
-				size="small"
-				icon="brain"
-				:disabled="isBuilding"
-				:class="$style.modelButton"
-				:label="root.description || i18n.baseText('agents.builder.visualization.chooseModel')"
-				data-testid="agent-visualization-model"
-				@click="!isBuilding && emit('edit', 'model')"
-			/>
+			<slot name="model">
+				<N8nButton
+					variant="outline"
+					size="small"
+					icon="brain"
+					:disabled="isBuilding"
+					:class="$style.modelButton"
+					:label="root.description || i18n.baseText('agents.builder.visualization.chooseModel')"
+					data-testid="agent-visualization-model"
+					@click="!isBuilding && emit('edit', 'model')"
+				/>
+			</slot>
 		</div>
 		<div v-if="!isBuilding" :class="$style.executionButtonsContainer">
 			<div :class="$style.executionButtons">
@@ -1012,9 +1133,15 @@ watch(
 }
 .navigationControls {
 	position: absolute;
-	bottom: var(--spacing--lg);
-	right: var(--spacing--lg);
+	bottom: var(--spacing--sm);
+	left: var(--spacing--sm);
 	z-index: 10;
+	background: var(--background--surface);
+	border: var(--border);
+	box-shadow: var(--shadow--xs);
+	border-radius: var(--radius--full);
+	padding: var(--spacing--5xs);
+	gap: var(--spacing--5xs);
 }
 .executionButtonsContainer {
 	position: absolute;
@@ -1040,7 +1167,8 @@ watch(
 	}
 
 	@container (max-width: 520px) {
-		left: var(--spacing--lg);
+		right: var(--spacing--sm);
+		left: auto;
 		transform: none;
 	}
 }
@@ -1152,12 +1280,36 @@ watch(
 	overflow: hidden;
 	overflow-wrap: anywhere;
 }
-.count {
+.nodeToolbar {
 	position: absolute;
-	top: var(--spacing--2xs);
-	right: var(--spacing--2xs);
-	color: var(--text-color--subtle);
-	font-size: var(--font-size--2xs);
+	bottom: 100%;
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 3;
+	padding-bottom: var(--spacing--xs);
+	display: flex;
+	justify-content: center;
+	pointer-events: none;
+}
+.nodeToolbarItems {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background-color: var(--canvas--color--background);
+	border-radius: var(--radius);
+	opacity: 0;
+	transition: opacity 0.1s ease-in;
+	pointer-events: none;
+
+	:global(.button) {
+		--button--color--text: var(--color--text--tint-1);
+	}
+}
+.node:hover .nodeToolbarItems,
+.node:focus-within .nodeToolbarItems,
+.nodeToolbar:hover .nodeToolbarItems {
+	opacity: 1;
+	pointer-events: auto;
 }
 .inactive {
 	opacity: 0.5;
@@ -1171,22 +1323,68 @@ watch(
 	--canvas-node--border-color: var(--color--primary);
 	z-index: 2;
 }
-.nodeInvalid {
-	@include nodeStyles.status-warning;
+.nodeError {
+	@include nodeStyles.status-error;
 }
-.nodeWarning {
+.statusIcons {
 	position: absolute;
-	bottom: var(--spacing--2xs);
-	left: var(--spacing--2xs);
+	bottom: var(--spacing--3xs);
+	right: var(--spacing--3xs);
+	z-index: 2;
+	display: flex;
+	align-items: center;
 }
-.hubWarning {
-	position: absolute;
-	top: 0;
-	right: 0;
-	z-index: 1;
+.hubStatusIcons {
+	bottom: var(--spacing--3xs);
+	right: var(--spacing--3xs);
 }
-.warningIcon {
-	color: var(--color--warning);
+.errorIcon {
+	color: var(--color--danger);
+}
+.hubIconPicker {
+	--agent-personalisation-squircle-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill='black' d='M32 0C55.5 0 64 8.5 64 32C64 55.5 55.5 64 32 64C8.5 64 0 55.5 0 32C0 8.5 8.5 0 32 0Z'/%3E%3C/svg%3E");
+	width: calc(var(--height--xl) * 2);
+	height: calc(var(--height--xl) * 2);
+	overflow: visible;
+}
+.hubIconButton.hubIconButton {
+	--button--height: calc(var(--height--xl) * 2);
+	--button--padding: 0;
+	--button--radius: 24px;
+	--button--color--background: transparent;
+	--button--color--background-hover: transparent;
+	--button--color--background-active: transparent;
+	--button--shadow: none;
+	--button--shadow--hover: none;
+	--button--shadow--active: none;
+	--button--border--shadow: none;
+	--button--border--shadow--hover: none;
+	--button--border--shadow--active: none;
+
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: calc(var(--height--xl) * 2);
+	height: calc(var(--height--xl) * 2);
+	border: none;
+	color: var(--color--neutral-white);
+	background: linear-gradient(
+		var(--agent-personalisation-gradient-angle),
+		var(--agent-personalisation-gradient-from) var(--agent-personalisation-gradient-from-stop),
+		var(--agent-personalisation-gradient-to) var(--agent-personalisation-gradient-to-stop)
+	);
+	-webkit-mask-image: var(--agent-personalisation-squircle-mask);
+	mask-image: var(--agent-personalisation-squircle-mask);
+	-webkit-mask-size: 100% 100%;
+	mask-size: 100% 100%;
+	-webkit-mask-repeat: no-repeat;
+	mask-repeat: no-repeat;
+	cursor: pointer;
+
+	svg {
+		width: calc(var(--height--xl) * 0.9);
+		height: calc(var(--height--xl) * 0.9);
+	}
 }
 .addNode {
 	width: var(--height--2xl);

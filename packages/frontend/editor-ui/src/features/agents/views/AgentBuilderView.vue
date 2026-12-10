@@ -3,6 +3,8 @@ import { useAgentVisualizationActivity } from '@/features/agents/composables/use
 import { useAgentApprovalDestinationsEnabled } from '@/features/agents/composables/useAgentApprovalDestinationsEnabled';
 import { toToolIconSource } from '../utils/toolIconSource';
 import AgentVisualization from '../components/AgentVisualization.vue';
+import type { AgentVisualizationNode } from '../components/AgentVisualization.types';
+import AgentInfoPanel from '../components/AgentInfoPanel.vue';
 import AgentChannelModal, { type ChannelView } from '../components/AgentChannelModal.vue';
 import AgentHitlConfigurationModal from '../components/AgentHitlConfigurationModal.vue';
 import type { AgentHitlContext } from '../components/agent-hitl.types';
@@ -86,6 +88,8 @@ import {
 	moveAgent,
 	createAgentTask,
 	deleteAgent,
+	deleteAgentTask,
+	disconnectIntegration,
 	updateAgentSkill,
 } from '../composables/useAgentApi';
 import { useAgentKnowledge } from '../composables/useAgentKnowledge';
@@ -3927,6 +3931,208 @@ async function onVisualizationAdd(section: string) {
 	}
 }
 
+async function onVisualizationDelete(node: AgentVisualizationNode) {
+	if (
+		!effectiveCanEditAgent.value ||
+		isEditingLocked.value ||
+		embeddedAiWorking.value ||
+		embeddedAiBuilding.value ||
+		!localConfig.value
+	)
+		return;
+	const config = localConfig.value;
+	if (node.id === 'invocation') {
+		const channels = (config.integrations ?? []).map((item) => item.type);
+		const tasks = (config.tasks ?? []).map((item) => item.id);
+		try {
+			await Promise.all([
+				...channels.map(async (type) => {
+					await disconnectIntegration(
+						rootStore.restApiContext,
+						projectId.value,
+						agentId.value,
+						type,
+					);
+					onVisualizationChannelDisconnected(type);
+				}),
+				...tasks.map(async (taskId) => {
+					await deleteAgentTask(rootStore.restApiContext, projectId.value, agentId.value, taskId);
+				}),
+			]);
+			if (channels.length > 0) await refreshAgentAfterIntegrationChange();
+			if (tasks.length > 0) await onConfigUpdated();
+		} catch (error) {
+			showError(error, locale.baseText('error'));
+		}
+		return;
+	}
+	if (node.editSection?.startsWith('channel:')) {
+		const type = node.editSection.slice(8);
+		try {
+			await disconnectIntegration(rootStore.restApiContext, projectId.value, agentId.value, type);
+			onVisualizationChannelDisconnected(type);
+			await refreshAgentAfterIntegrationChange();
+		} catch (error) {
+			showError(error, locale.baseText('error'));
+		}
+		return;
+	}
+	if (node.editSection?.startsWith('task:')) {
+		const taskId = node.editSection.slice(5);
+		try {
+			await deleteAgentTask(rootStore.restApiContext, projectId.value, agentId.value, taskId);
+			await onConfigUpdated();
+		} catch (error) {
+			showError(error, locale.baseText('error'));
+		}
+		return;
+	}
+	if (node.id === 'tools') {
+		onConfigFieldUpdate({
+			tools: (config.tools ?? []).filter((tool) => tool.type === 'workflow'),
+			providerTools: {},
+		});
+		return;
+	}
+	if (node.id === 'workflows') {
+		onConfigFieldUpdate({
+			tools: (config.tools ?? []).filter((tool) => tool.type !== 'workflow'),
+		});
+		return;
+	}
+	if (node.id.startsWith('tool-')) {
+		const index = Number(node.id.slice(5));
+		if (config.tools?.[index]) caps.onRemoveTool(index);
+		return;
+	}
+	if (node.id.startsWith('provider-')) {
+		const name = node.id.slice(9);
+		const { [name]: _removed, ...rest } = config.providerTools ?? {};
+		onConfigFieldUpdate({ providerTools: rest });
+		return;
+	}
+	if (node.id === 'mcp') {
+		onConfigFieldUpdate({ mcpServers: [] });
+		return;
+	}
+	if (node.editSection?.startsWith('mcp:')) {
+		const serverName = node.editSection.slice(4);
+		onConfigFieldUpdate({
+			mcpServers: (config.mcpServers ?? []).filter((server) => server.name !== serverName),
+		});
+		return;
+	}
+	if (node.id === 'skills') {
+		onConfigFieldUpdate({ skills: [] });
+		return;
+	}
+	if (node.id.startsWith('skill-')) {
+		caps.onRemoveSkill(node.id.slice(6));
+		return;
+	}
+	if (node.id === 'knowledge') {
+		for (const file of [...agentFiles.value]) {
+			void onDeleteAgentFile(file);
+		}
+		onConfigFieldUpdate({ vectorStores: [], skills: [] });
+		return;
+	}
+	if (node.id.startsWith('file-')) {
+		const fileId = node.id.slice(5);
+		const file = agentFiles.value.find((item) => item.id === fileId);
+		if (file) void onDeleteAgentFile(file);
+		return;
+	}
+	if (node.id.startsWith('store-')) {
+		const store = config.vectorStores?.[Number(node.id.slice(6))];
+		if (store) onRemoveVectorStore(store);
+		return;
+	}
+	if (node.id === 'sub-agents') {
+		onConfigFieldUpdate({
+			subAgents: config.subAgents ? { ...config.subAgents, agents: [] } : undefined,
+		});
+		return;
+	}
+	if (node.editSection?.startsWith('sub-agent:')) {
+		const subAgentId = node.editSection.slice(10);
+		onConfigFieldUpdate({
+			subAgents: {
+				...config.subAgents,
+				agents: (config.subAgents?.agents ?? []).filter((item) => item.agentId !== subAgentId),
+			},
+		});
+		return;
+	}
+	if (node.id === 'guardrails') {
+		onConfigFieldUpdate({
+			config: {
+				...config.config,
+				guardrails: {
+					...config.config?.guardrails,
+					tools: [],
+				},
+			},
+		});
+		return;
+	}
+	if (node.id.startsWith('guardrail-')) {
+		const guardrailId = node.id.slice(10);
+		onConfigFieldUpdate({
+			config: {
+				...config.config,
+				guardrails: {
+					...config.config?.guardrails,
+					tools: (config.config?.guardrails?.tools ?? []).filter((item) => item.id !== guardrailId),
+				},
+			},
+		});
+		return;
+	}
+	if (node.id === 'approvals') {
+		const removedIds = new Set((config.hitlConfigurations ?? []).map((entry) => entry.id));
+		const clearRoutes = (route: Parameters<typeof updateReviewRoute>[0]) => {
+			let next = route;
+			for (const id of removedIds) next = updateReviewRoute(next, id, false);
+			return next;
+		};
+		onConfigFieldUpdate({
+			hitlConfigurations: [],
+			tools: config.tools?.map((tool) => ({
+				...tool,
+				approvalRoute: clearRoutes(tool.approvalRoute),
+			})),
+			mcpServers: config.mcpServers?.map((server) => ({
+				...server,
+				approvalRoute: clearRoutes(server.approvalRoute),
+			})),
+		});
+		return;
+	}
+	if (node.id.startsWith('approval-')) {
+		const id = node.id.slice(9);
+		onConfigFieldUpdate({
+			hitlConfigurations: (config.hitlConfigurations ?? []).filter((entry) => entry.id !== id),
+			tools: config.tools?.map((tool) => ({
+				...tool,
+				approvalRoute: updateReviewRoute(tool.approvalRoute, id, false),
+			})),
+			mcpServers: config.mcpServers?.map((server) => ({
+				...server,
+				approvalRoute: updateReviewRoute(server.approvalRoute, id, false),
+			})),
+		});
+		return;
+	}
+	if (node.id === 'memory') {
+		onConfigFieldUpdate({ memory: undefined });
+		return;
+	}
+	if (node.id === 'instructions') {
+		onConfigFieldUpdate({ instructions: '' });
+	}
+}
+
 function onRemoveVectorStore(vectorStore: AgentJsonVectorStoreConfig) {
 	onConfigFieldUpdate({
 		vectorStores: (localConfig.value?.vectorStores ?? []).filter(
@@ -4038,6 +4244,9 @@ useKeybindings({
 			:tasks="areSetupTasksVisible && !isSetupHeaderEnabled ? setupTasks : undefined"
 			:visualizing="isVisualizing"
 			:canvas-builder="canvasBuilder"
+			:name="localConfig?.name ?? agent?.name"
+			:can-edit="effectiveCanEditAgent"
+			@rename="(name) => onConfigFieldUpdate({ name })"
 			@settings="openVisualizationSettings"
 			@visualize="isVisualizing = !isVisualizing"
 			@setup-task-action="onSetupTaskAction"
@@ -4163,6 +4372,8 @@ useKeybindings({
 			:can-edit="effectiveCanEditAgent && !isEditingLocked"
 			@edit="onVisualizationEdit"
 			@add="onVisualizationAdd"
+			@delete="onVisualizationDelete"
+			@update:personalisation="(personalisation) => onConfigFieldUpdate({ personalisation })"
 			:personalisation="localConfig?.personalisation"
 			:style="{
 				left:
@@ -4184,7 +4395,19 @@ useKeybindings({
 			@open-preview="onOpenPreview('primary')"
 			@close-preview="closeTestChat"
 			@close="canvasBuilder ? (visualizationSection = undefined) : (isVisualizing = false)"
-		/>
+		>
+			<template #model>
+				<AgentInfoPanel
+					pill
+					:config="localConfig"
+					:project-id="projectId"
+					:disabled="
+						!effectiveCanEditAgent || isEditingLocked || embeddedAiWorking || embeddedAiBuilding
+					"
+					@update:config="(changes, meta) => onConfigFieldUpdate(changes, meta)"
+				/>
+			</template>
+		</AgentVisualization>
 		<div
 			ref="builderContainer"
 			data-testid="agent-builder-container"
