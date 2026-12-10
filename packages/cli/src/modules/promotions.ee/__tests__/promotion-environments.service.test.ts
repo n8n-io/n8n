@@ -688,10 +688,7 @@ describe('PromotionEnvironmentsService', () => {
 			linkRepository.findProjectIdsByEnvironment.mockResolvedValue([]);
 			linkRepository.linkProject.mockResolvedValue(null);
 			promotionsService.requireSingleRepositoryProject.mockImplementation(
-				async (_environmentId, _projectId, _signal, saveLink) => ({
-					result: await saveLink(),
-					removal: null,
-				}),
+				async (_environmentId, _projectId, _signal, saveLink) => await saveLink(),
 			);
 
 			await expect(

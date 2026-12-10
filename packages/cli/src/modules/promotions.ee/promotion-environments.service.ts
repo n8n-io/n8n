@@ -390,6 +390,7 @@ export class PromotionEnvironmentsService {
 		user: User,
 	) {
 		return await this.environmentLock.run(environmentId, async (signal) => {
+			// A delete that finished before the lock answers 404.
 			await this.getEntity(environmentId);
 			await this.assertNoOtherProject(environmentId, project.id);
 			const saveLink = async () => {
@@ -406,12 +407,15 @@ export class PromotionEnvironmentsService {
 						user,
 						saveLink,
 					)
-				: await this.promotionsService.requireSingleRepositoryProject(
-						environmentId,
-						project.id,
-						signal,
-						saveLink,
-					);
+				: {
+						result: await this.promotionsService.requireSingleRepositoryProject(
+							environmentId,
+							project.id,
+							signal,
+							saveLink,
+						),
+						removal: null,
+					};
 		});
 	}
 

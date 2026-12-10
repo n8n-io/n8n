@@ -482,7 +482,7 @@ export class PromotionsService {
 		projectId: string,
 		signal: AbortSignal,
 		saveLink: () => Promise<T>,
-	): Promise<{ result: T; removal: null }> {
+	): Promise<T> {
 		const input = await this.resolver.resolveForEnvironment(environmentId, 'apply');
 		const { project } = await this.findSingleRepositoryProject(async () => {
 			await this.ensureCheckout(input, signal);
@@ -495,12 +495,9 @@ export class PromotionsService {
 		}
 
 		const instance = await this.resolver.resolveInstanceEnvironment('apply');
-		if (!instance) return { result: await saveLink(), removal: null };
+		if (!instance) return await saveLink();
 		try {
-			return await this.environmentLock.run(instance.environmentId, async (instanceSignal) => {
-				throwIfLockLost(instanceSignal);
-				return { result: await saveLink(), removal: null };
-			});
+			return await this.environmentLock.run(instance.environmentId, saveLink);
 		} catch (error) {
 			if (error instanceof LockedError) throw new LockedError(APPLY_LINK_LOCKED_MESSAGE);
 			throw error;
@@ -1592,7 +1589,7 @@ export class PromotionsService {
 		const resolve = async () => await this.resolver.resolveForEnvironment(environmentId, 'apply');
 		const input = await this.ensureCheckoutForRead(await resolve(), resolve);
 
-		const read = await this.readPackageProjects(input);
+		const read = await this.readPackageProjects(await this.fetchApplyHead(input));
 		if (!read) return { environmentId, git: null, data: [] };
 
 		const existingIds = await this.existingProjectIds(read.projects);
@@ -1640,8 +1637,9 @@ export class PromotionsService {
 			if (error instanceof PromotionRemoteBranchMissingError) return null;
 			throw error;
 		}
+		let head: ApplyHead | null;
 		try {
-			return await this.readPackageProjects(input);
+			head = await this.fetchApplyHead(input);
 		} catch (error) {
 			// With a checkout, a branch removed from the remote fails the fetch like any Git error.
 			if (await this.gitService.hasRemoteBranch(await this.applyBranchOperation(input))) {
@@ -1649,11 +1647,11 @@ export class PromotionsService {
 			}
 			return null;
 		}
+		return await this.readPackageProjects(head);
 	}
 
 	/** Reads projects the way Apply does, so the result matches what the project Apply finds. */
-	private async readPackageProjects(input: PromotionOperationInput) {
-		const head = await this.fetchApplyHead(input);
+	private async readPackageProjects(head: ApplyHead | null) {
 		const files = head && (await this.readApplyTree(head));
 		if (!head || !files?.size) return null;
 		const { projects } = await this.inventoryReader.read(new GitCommitPackageReader(files));
