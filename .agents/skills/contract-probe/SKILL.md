@@ -21,8 +21,9 @@ instance, the Slack channel and the Linear ids; this skill holds the pattern.
 ## Targets and access
 
 Three instances exist and the user names the one they mean; if they name
-none, ask. Before any build, say what access the target needs and stop if it
-is missing, with the exact place to get it:
+none, ask. Before any build, say what access the target needs. If it is
+missing, stop and say where to get it. The user can then give access, or
+create the workflow by hand in the UI from the JSON you built:
 
 | Target | When | Access |
 | --- | --- | --- |
@@ -36,8 +37,7 @@ instances and their project and credential ids.
 
 ## Prerequisites
 
-- Access to the target as in the table above. Without an API key or MCP,
-  do every step in the UI.
+- Access to the target as in the table above.
 - A provider project on the instance that holds the credential for the node
   (`Microsoft`, `Google`, `Relational engines`, ...). Credentials never live
   in a personal project. No credential, no probe: ask the project owner.
@@ -110,8 +110,11 @@ Read, chain (the write-surface exception to rule 1), unhappy, trigger plus check
    whose type the node declares (`list_credentials` with the project id, or
    `GET /credentials/schema/{type}` plus the project's credential list), the
    `Alerts:` workflow is the project's error workflow, and the operations
-   are the ones the branch diff touches when the user names none. Ask only
-   when two credentials match or the project does not exist.
+   are the ones the branch diff touches when the user names none. A probe
+   without a vendor node (HTTP Request on a registry row or a raw API) carries
+   no provider, so take the project and the credential from the request. Ask
+   when the request does not name them, when two credentials match, or when
+   the project does not exist.
 2. Build the workflow JSON from the read, write or trigger template in
    [reference.md](reference.md). Keep the Assert shape code as it is; only the
    `required` map in the Config node changes.

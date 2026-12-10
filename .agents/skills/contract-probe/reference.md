@@ -129,9 +129,11 @@ Schedule Trigger, Create (`probe-{{ $workflow.id }}-{{ $execution.id }}`),
 Wait (15 s or more where the vendor lists lag), Get, Get Many (assert the new
 entity is listed), Update, Delete, Assert. Every step after Create has
 `"onError": "continueErrorOutput"` and its error output connected to the
-Delete node, so a failed step still tears down. The sweeper relies on the
-name prefix, not on a recorded id; a Set node right after Create may keep the
-id for the Assert message, nothing else needs it.
+Delete node, so a failed step still tears down. Get, Update and Delete read
+the id of the created entity from the Create step, for example
+`{{ $('Create').first().json.id }}`, not from the step before them, so the
+teardown works whichever step failed. The sweeper relies on the name prefix,
+not on a recorded id.
 
 ## Unhappy probe
 
