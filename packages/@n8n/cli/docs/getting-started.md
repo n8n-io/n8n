@@ -56,7 +56,7 @@ Use one of these options:
 ```bash
 n8n-cli config set-api-endpoint custom-api
 export N8N_PUBLIC_API_ENDPOINT=custom-api
-n8n-cli --api-endpoint=custom-api workflow list
+n8n-cli workflow list --api-endpoint=custom-api
 ```
 
 `n8n-cli login` saves the API endpoint with the URL and API key. It asks for the

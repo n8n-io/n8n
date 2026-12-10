@@ -1,5 +1,6 @@
 import { Args, Command } from '@oclif/core';
 
+import { DEFAULT_API_ENDPOINT, normalizeApiEndpoint } from '../../client';
 import { readConfig, writeConfig } from '../../config';
 
 export default class ConfigSetApiEndpoint extends Command {
@@ -17,9 +18,18 @@ export default class ConfigSetApiEndpoint extends Command {
 
 	async run(): Promise<void> {
 		const { args } = await this.parse(ConfigSetApiEndpoint);
+		const endpoint = normalizeApiEndpoint(args.endpoint);
 		const config = readConfig();
-		config.apiEndpoint = args.endpoint;
+		if (endpoint === DEFAULT_API_ENDPOINT) {
+			delete config.apiEndpoint;
+		} else {
+			config.apiEndpoint = endpoint;
+		}
 		writeConfig(config);
-		this.log(`API endpoint set to ${args.endpoint}`);
+		this.log(
+			endpoint === DEFAULT_API_ENDPOINT
+				? `API endpoint reset to ${DEFAULT_API_ENDPOINT} (default)`
+				: `API endpoint set to ${endpoint}`,
+		);
 	}
 }

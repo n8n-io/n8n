@@ -1,7 +1,7 @@
 import { Command, Flags } from '@oclif/core';
 import * as readline from 'node:readline';
 
-import { N8nClient, ApiError, DEFAULT_API_ENDPOINT } from '../client';
+import { N8nClient, ApiError, DEFAULT_API_ENDPOINT, normalizeApiEndpoint } from '../client';
 import { readConfig, writeConfig } from '../config';
 
 async function prompt(question: string): Promise<string> {
@@ -43,9 +43,10 @@ export default class Login extends Command {
 		const url = (await prompt(`n8n instance URL${urlDefault}: `)) || existing.url;
 		const apiKey = (await prompt(`API key${keyHint}: `)) || existing.apiKey;
 		const endpointDefault = existing.apiEndpoint ?? DEFAULT_API_ENDPOINT;
-		const apiEndpoint =
+		const apiEndpoint = normalizeApiEndpoint(
 			flags.apiEndpoint ??
-			((await prompt(`API endpoint (${endpointDefault}): `)) || endpointDefault);
+				((await prompt(`API endpoint (${endpointDefault}): `)) || endpointDefault),
+		);
 
 		if (!url) {
 			this.error('URL is required.');

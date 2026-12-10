@@ -1,6 +1,7 @@
 import * as path from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import ConfigSetApiEndpoint from '../commands/config/set-api-endpoint';
 import Login from '../commands/login';
 import Logout from '../commands/logout';
 import { deleteConfig, readConfig, writeConfig, type CliConfig } from '../config';
@@ -99,6 +100,40 @@ describe('login and logout with a public API endpoint', () => {
 
 		expect(questions).toHaveLength(2);
 		expect(requestedUrls()[0]).toMatch(/^https:\/\/b\.example\.com\/flag-api\/v1\/users/);
+	});
+
+	it('normalizes slashes on the API endpoint before saving in login', async () => {
+		answers.push('https://b.example.com', 'new-key');
+
+		await Login.run(['--api-endpoint=/api/'], PACKAGE_ROOT);
+
+		expect(requestedUrls()[0]).toMatch(/^https:\/\/b\.example\.com\/api\/v1\/users/);
+		expect(writeConfig).toHaveBeenCalledWith({
+			url: 'https://b.example.com',
+			apiKey: 'new-key',
+			apiEndpoint: undefined,
+		});
+	});
+
+	it('normalizes slashes in config set-api-endpoint and clears the default', async () => {
+		givenConfig({ url: 'https://a.example.com', apiKey: 'key' });
+
+		await ConfigSetApiEndpoint.run(['/custom-api/'], PACKAGE_ROOT);
+
+		expect(writeConfig).toHaveBeenLastCalledWith({
+			url: 'https://a.example.com',
+			apiKey: 'key',
+			apiEndpoint: 'custom-api',
+		});
+
+		givenConfig({ url: 'https://a.example.com', apiKey: 'key', apiEndpoint: 'custom-api' });
+
+		await ConfigSetApiEndpoint.run(['/api/'], PACKAGE_ROOT);
+
+		expect(writeConfig).toHaveBeenLastCalledWith({
+			url: 'https://a.example.com',
+			apiKey: 'key',
+		});
 	});
 
 	it('removes a config file that holds only the API endpoint on logout', async () => {

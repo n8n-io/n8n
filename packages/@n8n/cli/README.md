@@ -55,7 +55,7 @@ The CLI sends requests to `<url>/api/v1` by default. If the instance sets
 ```bash
 n8n-cli config set-api-endpoint custom-api   # config file
 export N8N_PUBLIC_API_ENDPOINT=custom-api    # environment variable
-n8n-cli --api-endpoint=custom-api workflow list   # flag
+n8n-cli workflow list --api-endpoint=custom-api   # flag
 ```
 
 `n8n-cli login` saves the API endpoint with the URL and API key. It asks for the

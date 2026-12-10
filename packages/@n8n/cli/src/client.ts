@@ -35,6 +35,11 @@ export interface ClientOptions {
 export const DEFAULT_API_ENDPOINT = 'api';
 const API_VERSION = 'v1';
 
+/** Strip leading and trailing whitespace and slashes, falling back to the default endpoint. */
+export function normalizeApiEndpoint(apiEndpoint?: string): string {
+	return apiEndpoint?.trim().replace(/^\/+|\/+$/g, '') || DEFAULT_API_ENDPOINT;
+}
+
 /** The path of a URL, or the whole string if it is not a valid URL. */
 function urlPath(url: string): string {
 	try {
@@ -281,7 +286,7 @@ export class N8nClient {
 
 	constructor(options: ClientOptions) {
 		const url = options.baseUrl.replace(/\/+$/, '');
-		const endpoint = options.apiEndpoint?.replace(/^\/+|\/+$/g, '') || DEFAULT_API_ENDPOINT;
+		const endpoint = normalizeApiEndpoint(options.apiEndpoint);
 		const suffix = `/${endpoint}/${API_VERSION}`;
 		// A full API URL is used as is. The default `/api/v1` path is always accepted,
 		// so a saved custom endpoint does not break a full URL for another instance.
