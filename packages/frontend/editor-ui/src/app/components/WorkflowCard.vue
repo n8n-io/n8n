@@ -23,7 +23,7 @@ import PublicationIndicator from '@/app/components/PublicationIndicator.vue';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import type { WorkflowListPublicationStatus } from '@n8n/api-types';
 import type { StatusDotVariant } from '@n8n/design-system';
-import { RouterLink, useRoute, useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { ResourceType } from '@/features/collaboration/projects/projects.utils';
 import type { EventBus } from '@n8n/utils/event-bus';
@@ -836,18 +836,17 @@ const tags = computed(
 					source="workflow_card"
 					data-test-id="workflow-card-dependencies"
 				/>
-				<RouterLink
+				<N8nBadge
 					v-if="selfHealingOpenFixCount > 0"
 					:to="selfHealingFixesLocation"
-					:class="$style.selfHealingFixesLink"
+					variant="warning"
+					leading-icon="shield-check"
 					data-test-id="workflow-card-self-healing-fixes"
 					data-attr="workflow-card-self-healing-fixes"
 					@click="onSelfHealingFixesClick"
 				>
-					<N8nBadge variant="warning" leading-icon="shield-check">
-						{{ selfHealingFixesLabel }}
-					</N8nBadge>
-				</RouterLink>
+					{{ selfHealingFixesLabel }}
+				</N8nBadge>
 				<N8nTooltip
 					v-else-if="isSelfHealingCovered"
 					:content="locale.baseText('workflows.item.selfHealing.covered')"
@@ -986,25 +985,6 @@ const tags = computed(
 .privateCredentialIndicator {
 	display: inline-flex;
 	align-items: center;
-}
-
-.selfHealingFixesLink {
-	display: inline-flex;
-	text-decoration: none;
-	border-radius: var(--radius--2xs);
-	outline: none;
-
-	&:hover :global(.n8n-badge) {
-		background-color: color-mix(in srgb, var(--n8n-badge--background), black 5%);
-	}
-
-	&:active :global(.n8n-badge) {
-		background-color: color-mix(in srgb, var(--n8n-badge--background), black 10%);
-	}
-
-	&:focus-visible {
-		@include focus.focus-ring-with-border;
-	}
 }
 
 .selfHealingShield {

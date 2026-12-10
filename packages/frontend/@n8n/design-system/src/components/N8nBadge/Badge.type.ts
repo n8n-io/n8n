@@ -1,3 +1,5 @@
+import type { RouteLocationRaw } from 'vue-router';
+
 import type { IconName } from '../N8nIcon';
 
 export const BADGE_VARIANT = [
@@ -20,6 +22,7 @@ export interface BadgeProps {
 	size?: BadgeSize;
 	clickable?: boolean;
 	disabled?: boolean;
+	to?: RouteLocationRaw;
 	leadingIcon?: IconName;
 	trailingIcon?: IconName;
 }

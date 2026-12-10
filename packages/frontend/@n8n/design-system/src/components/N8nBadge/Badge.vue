@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { Primitive } from 'reka-ui';
 import { computed } from 'vue';
+import { RouterLink } from 'vue-router';
 
 import type { IconSize } from '../../types';
 import N8nIcon from '../N8nIcon';
@@ -14,6 +15,8 @@ const props = withDefaults(defineProps<BadgeProps>(), {
 	size: 'xsmall',
 	clickable: false,
 });
+
+const isLink = computed(() => props.to !== undefined);
 
 const effectiveIconSize = computed(function getEffectiveIconSize(): IconSize {
 	switch (props.size) {
@@ -43,15 +46,20 @@ const effectiveTextSize = computed(function getEffectiveTextSize() {
 
 <template>
 	<Primitive
-		:as="props.clickable ? 'button' : 'span'"
-		:type="props.clickable ? 'button' : undefined"
-		:disabled="props.clickable ? props.disabled : undefined"
+		:as="isLink ? (props.disabled ? 'span' : RouterLink) : props.clickable ? 'button' : 'span'"
+		:to="isLink && !props.disabled ? props.to : undefined"
+		:type="!isLink && props.clickable ? 'button' : undefined"
+		:disabled="!isLink && props.clickable ? props.disabled : undefined"
+		:aria-disabled="isLink && props.disabled ? 'true' : undefined"
 		:class="[
 			'n8n-badge',
 			$style.badge,
 			$style[variant],
 			$style[size],
-			{ [$style.clickable]: props.clickable },
+			{
+				[$style.clickable]: isLink ? !props.disabled : props.clickable,
+				[$style.disabled]: isLink && props.disabled,
+			},
 		]"
 	>
 		<N8nIcon
@@ -116,6 +124,7 @@ const effectiveTextSize = computed(function getEffectiveTextSize() {
 .clickable {
 	outline: none;
 	cursor: pointer;
+	text-decoration: none;
 
 	&:not(:disabled):hover {
 		background-color: color-mix(in srgb, var(--n8n-badge--background), black 5%);
@@ -133,6 +142,11 @@ const effectiveTextSize = computed(function getEffectiveTextSize() {
 	&:focus-visible {
 		@include focus.focus-ring-with-border;
 	}
+}
+
+.disabled {
+	opacity: 0.6;
+	cursor: not-allowed;
 }
 
 .xxsmall {

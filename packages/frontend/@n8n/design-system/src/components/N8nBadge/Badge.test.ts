@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/vue';
+import { createMemoryHistory, createRouter } from 'vue-router';
 
 import N8nBadge from './Badge.vue';
 
@@ -55,6 +56,53 @@ describe('components', function describeComponents() {
 				);
 				expect(screen.getByRole('button', { name: 'Clickable badge' })).toHaveClass('n8n-badge');
 				expect(wrapper.html()).toMatchSnapshot();
+			});
+
+			it('should render a router link when `to` is provided', async function testLink() {
+				const router = createRouter({
+					history: createMemoryHistory(),
+					routes: [
+						{ path: '/', component: { template: '<div />' } },
+						{ path: '/inbox', name: 'Inbox', component: { template: '<div />' } },
+					],
+				});
+				await router.push('/');
+				await router.isReady();
+
+				render(N8nBadge, {
+					props: {
+						to: { name: 'Inbox' },
+						variant: 'warning',
+					},
+					slots: {
+						default: '1 fix to review',
+					},
+					global: {
+						plugins: [router],
+					},
+				});
+
+				const link = screen.getByRole('link', { name: '1 fix to review' });
+				expect(link).toHaveAttribute('href', '/inbox');
+				expect(link).toHaveClass('n8n-badge');
+				expect(link).not.toHaveAttribute('type');
+			});
+
+			it('should render a disabled span instead of a link when `to` and `disabled` are both set', function testDisabledLink() {
+				render(N8nBadge, {
+					props: {
+						to: '/inbox',
+						disabled: true,
+					},
+					slots: {
+						default: 'Disabled link badge',
+					},
+				});
+
+				expect(screen.queryByRole('link')).not.toBeInTheDocument();
+				const badge = screen.getByText('Disabled link badge').closest('.n8n-badge');
+				expect(badge?.tagName).toBe('SPAN');
+				expect(badge).toHaveAttribute('aria-disabled', 'true');
 			});
 
 			it('should apply the icon class when leading and trailing icons are present', function testIconClass() {
