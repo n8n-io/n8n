@@ -125,7 +125,7 @@ describe('PromotionProviderDialog', () => {
 		);
 	});
 
-	it('shows a length error and blocks saving while typing a provider name longer than 128 characters', async () => {
+	it('shows a length error while typing and blocks submit with focus when a provider name is longer than 128 characters', async () => {
 		await renderAddDialog('git');
 
 		const nameInput = await enterName('a'.repeat(MAX_PROVIDER_NAME_LENGTH));
@@ -140,18 +140,24 @@ describe('PromotionProviderDialog', () => {
 		expect(screen.getByTestId('promotion-provider-name-error')).toHaveTextContent(
 			'Use 128 characters or fewer.',
 		);
-		expect(saveButton()).toBeDisabled();
+		expect(saveButton()).toBeEnabled();
+
+		await userEvent.click(saveButton());
+		expect(api.createPromotionProvider).not.toHaveBeenCalled();
+		expect(nameInput).toHaveFocus();
 
 		await userEvent.type(nameInput, '{Enter}');
 		expect(api.createPromotionProvider).not.toHaveBeenCalled();
+		expect(nameInput).toHaveFocus();
 
 		await userEvent.type(nameInput, '{Backspace}');
 		expect(nameInput).not.toHaveAttribute('aria-invalid');
+		expect(nameInput).not.toHaveAttribute('aria-describedby');
 		expect(screen.queryByTestId('promotion-provider-name-error')).not.toBeInTheDocument();
 		expect(saveButton()).toBeEnabled();
 	});
 
-	it('blocks saving while typing a provider name longer than 128 characters when editing', async () => {
+	it('shows a length error while typing and blocks submit with focus when editing a provider', async () => {
 		await renderEditDialog(gitlabProvider());
 
 		const nameInput = await enterName('a'.repeat(MAX_PROVIDER_NAME_LENGTH));
@@ -161,16 +167,23 @@ describe('PromotionProviderDialog', () => {
 
 		expect(nameInput).toHaveValue('a'.repeat(MAX_PROVIDER_NAME_LENGTH + 1));
 		expect(nameInput).toHaveAttribute('aria-invalid', 'true');
+		expect(nameInput).toHaveAccessibleDescription('Use 128 characters or fewer.');
 		expect(screen.getByTestId('promotion-provider-name-error')).toHaveTextContent(
 			'Use 128 characters or fewer.',
 		);
-		expect(saveButton()).toBeDisabled();
+		expect(saveButton()).toBeEnabled();
+
+		await userEvent.click(saveButton());
+		expect(api.updatePromotionProvider).not.toHaveBeenCalled();
+		expect(nameInput).toHaveFocus();
 
 		await userEvent.type(nameInput, '{Enter}');
 		expect(api.updatePromotionProvider).not.toHaveBeenCalled();
+		expect(nameInput).toHaveFocus();
 
 		await userEvent.type(nameInput, '{Backspace}');
 		expect(nameInput).not.toHaveAttribute('aria-invalid');
+		expect(nameInput).not.toHaveAttribute('aria-describedby');
 		expect(screen.queryByTestId('promotion-provider-name-error')).not.toBeInTheDocument();
 		expect(saveButton()).toBeEnabled();
 	});

@@ -151,7 +151,6 @@ const isBaseUrlRepositoryUrl = computed(
 
 const saveDisabledReason = computed(() => {
 	if (!form.name.trim()) return i18n.baseText('settings.promotions.provider.form.incomplete');
-	if (nameError.value) return nameError.value;
 	if (capabilities.value.hasHostApi && !form.baseUrl.trim())
 		return i18n.baseText('settings.promotions.provider.form.incomplete');
 	if (isBaseUrlRepositoryUrl.value)
@@ -214,6 +213,10 @@ onMounted(async () => {
 
 async function submit() {
 	if (isSaveDisabled.value) return;
+	if (nameError.value) {
+		nameInput.value?.focus();
+		return;
+	}
 
 	const existing = current.value;
 	isSubmitting.value = true;
