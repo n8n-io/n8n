@@ -20,11 +20,11 @@ const settingsApi = vi.hoisted(() => ({
 }));
 vi.mock('../promotionsSettings.api', () => settingsApi);
 
-const environment = (
-	direction: 'promote' | 'apply',
-	type: 'gitlab' | 'git',
-): PromotionEnvironmentSummary =>
-	({ direction, provider: { type } }) as unknown as PromotionEnvironmentSummary;
+const promoteEnvironment = (type: 'gitlab' | 'git'): PromotionEnvironmentSummary =>
+	({ direction: 'promote', provider: { type } }) as unknown as PromotionEnvironmentSummary;
+
+const GENERIC_GIT_NOTE =
+	"Generic Git doesn't support reviews. Its environments push without one, even when approval is always required.";
 
 const { showError, showToast } = vi.hoisted(() => ({
 	showError: vi.fn(),
@@ -86,7 +86,7 @@ it('asks before it turns reviews off', async () => {
 	await userEvent.click(await enabledToggle());
 
 	expect(api.updatePromotionSettings).not.toHaveBeenCalled();
-	await userEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
+	await userEvent.click(await screen.findByRole('button', { name: 'Disable reviews' }));
 
 	expect(api.updatePromotionSettings).toHaveBeenCalledWith(expect.anything(), {
 		reviewsEnabled: false,
@@ -108,6 +108,53 @@ it('saves only the chosen approval option', async () => {
 	});
 });
 
+it('keeps reviews on when the disable confirmation is cancelled', async () => {
+	renderSection();
+	const toggle = await enabledToggle();
+
+	await userEvent.click(toggle);
+	await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+
+	expect(api.updatePromotionSettings).not.toHaveBeenCalled();
+	expect(toggle).toBeChecked();
+	expect(screen.getByRole('combobox', { name: 'Require approval' })).toBeVisible();
+});
+
+describe('when a save fails', () => {
+	beforeEach(() => {
+		api.getPromotionSettings.mockResolvedValueOnce({ ...stored, reviewsEnabled: false });
+		api.updatePromotionSettings.mockRejectedValue(new Error('Save failed'));
+	});
+
+	async function turnOnAndFail() {
+		renderSection();
+		const toggle = await enabledToggle();
+		await userEvent.click(toggle);
+		await waitFor(() =>
+			expect(showError).toHaveBeenCalledWith(
+				expect.any(Error),
+				"Couldn't save promotion review settings",
+			),
+		);
+		await waitFor(() => expect(toggle).toBeEnabled());
+		expect(showToast).not.toHaveBeenCalled();
+		return toggle;
+	}
+
+	it('shows what the server stored', async () => {
+		// The server saved the change and failed after it.
+		api.getPromotionSettings.mockResolvedValueOnce({ ...stored, reviewsEnabled: true });
+
+		expect(await turnOnAndFail()).toBeChecked();
+	});
+
+	it('goes back to the previous value when the settings cannot be read again', async () => {
+		api.getPromotionSettings.mockRejectedValueOnce(new Error('Request failed'));
+
+		expect(await turnOnAndFail()).not.toBeChecked();
+	});
+});
+
 it('keeps the controls disabled when the settings cannot load', async () => {
 	api.getPromotionSettings.mockRejectedValue(new Error('Request failed'));
 	renderSection();
@@ -115,38 +162,38 @@ it('keeps the controls disabled when the settings cannot load', async () => {
 	await waitFor(() =>
 		expect(showError).toHaveBeenCalledWith(
 			expect.any(Error),
-			'Failed to load promotion review settings',
+			"Couldn't load promotion review settings",
 		),
 	);
 	expect(screen.getByRole('switch', { name: 'Enable promotion reviews' })).toBeDisabled();
 });
 
 it.each([
-	{ environments: [environment('promote', 'git')], shown: true },
-	{ environments: [environment('promote', 'gitlab')], shown: false },
-	{ environments: [environment('apply', 'git')], shown: false },
-])(
-	'warns about Generic Git only for a Generic Git Promote environment ($environments.0.direction, $environments.0.provider.type)',
-	async ({ environments, shown }) => {
-		settingsApi.fetchPromotionEnvironments.mockResolvedValue(environments);
-		renderSection();
-		await enabledToggle();
+	{ type: 'git' as const, shown: true },
+	{ type: 'gitlab' as const, shown: false },
+])('shows the note only for a Generic Git Promote environment ($type)', async ({ type, shown }) => {
+	settingsApi.fetchPromotionEnvironments.mockResolvedValue([promoteEnvironment(type)]);
+	renderSection();
+	await enabledToggle();
 
-		await waitFor(() => expect(settingsApi.fetchPromotionEnvironments).toHaveBeenCalled());
-		if (shown) {
-			expect(await screen.findByText('Generic Git only pushes the branch.')).toBeVisible();
-		} else {
-			expect(screen.queryByText('Generic Git only pushes the branch.')).toBeNull();
-		}
-	},
-);
+	await waitFor(() =>
+		expect(settingsApi.fetchPromotionEnvironments).toHaveBeenCalledWith(expect.anything(), {
+			direction: 'promote',
+		}),
+	);
+	if (shown) {
+		expect(await screen.findByText(GENERIC_GIT_NOTE)).toBeVisible();
+	} else {
+		expect(screen.queryByText(GENERIC_GIT_NOTE)).toBeNull();
+	}
+});
 
-it('hides the Generic Git warning while reviews are off', async () => {
+it('hides the note while reviews are off', async () => {
 	api.getPromotionSettings.mockResolvedValue({ ...stored, reviewsEnabled: false });
-	settingsApi.fetchPromotionEnvironments.mockResolvedValue([environment('promote', 'git')]);
+	settingsApi.fetchPromotionEnvironments.mockResolvedValue([promoteEnvironment('git')]);
 	renderSection();
 	await enabledToggle();
 
 	await waitFor(() => expect(settingsApi.fetchPromotionEnvironments).toHaveBeenCalled());
-	expect(screen.queryByText('Generic Git only pushes the branch.')).toBeNull();
+	expect(screen.queryByText(GENERIC_GIT_NOTE)).toBeNull();
 });

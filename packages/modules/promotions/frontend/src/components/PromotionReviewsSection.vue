@@ -36,20 +36,20 @@ const requireApprovalOptions = computed<Array<SelectOptionBase<string>>>(() => [
 	{
 		value: 'whenConfigured',
 		label: i18n.baseText('settings.promotions.reviews.requireApproval.option.whenConfigured'),
-		icon: 'lock-unlocked',
+		icon: { type: 'icon', value: 'lock-unlocked' },
 	},
 	{
 		value: 'alwaysRequired',
 		label: i18n.baseText('settings.promotions.reviews.requireApproval.option.alwaysRequired'),
-		icon: 'lock',
+		icon: { type: 'icon', value: 'lock' },
 	},
 ]);
 
 onMounted(async () => {
-	void fetchPromotionEnvironments(rootStore.publicApiContext)
+	void fetchPromotionEnvironments(rootStore.publicApiContext, { direction: 'promote' })
 		.then((environments) => {
 			hasGenericGitPromote.value = environments.some(
-				(environment) => environment.direction === 'promote' && environment.provider.type === 'git',
+				(environment) => environment.provider.type === 'git',
 			);
 		})
 		.catch(() => {
@@ -111,7 +111,7 @@ function onRequireApproval(selected: SelectValue | undefined) {
 <template>
 	<div>
 		<N8nSettingsRowGroup>
-			<N8nSettingsRow :show-divider="!(enabled && hasGenericGitPromote)">
+			<N8nSettingsRow>
 				<template #info>
 					<N8nText :bold="true">
 						{{ i18n.baseText('settings.promotions.reviews.enable.title') }}
@@ -120,6 +120,16 @@ function onRequireApproval(selected: SelectValue | undefined) {
 					<N8nText size="small" color="text-light">
 						{{ i18n.baseText('settings.promotions.reviews.enable.description') }}
 					</N8nText>
+					<span
+						v-if="enabled && hasGenericGitPromote"
+						:class="$style.notice"
+						data-test-id="promotion-reviews-generic-git-notice"
+					>
+						<N8nIcon icon="triangle-alert" color="warning" size="small" />
+						<N8nText size="small" color="text-light">
+							{{ i18n.baseText('settings.promotions.reviews.genericGit.notSupported') }}
+						</N8nText>
+					</span>
 				</template>
 				<template #action>
 					<N8nSwitch
@@ -133,16 +143,6 @@ function onRequireApproval(selected: SelectValue | undefined) {
 					/>
 				</template>
 			</N8nSettingsRow>
-			<div
-				v-if="enabled && hasGenericGitPromote"
-				:class="$style.notice"
-				data-test-id="promotion-reviews-generic-git-notice"
-			>
-				<N8nIcon icon="triangle-alert" color="warning" size="small" />
-				<N8nText size="small" color="text-light">
-					{{ i18n.baseText('settings.promotions.reviews.genericGit.notSupported') }}
-				</N8nText>
-			</div>
 			<N8nSettingsRow
 				v-if="enabled"
 				:title="i18n.baseText('settings.promotions.reviews.requireApproval.title')"
@@ -167,6 +167,9 @@ function onRequireApproval(selected: SelectValue | undefined) {
 			:open="showDisableDialog"
 			:title="i18n.baseText('settings.promotions.reviews.confirmDisable.headline')"
 			:description="i18n.baseText('settings.promotions.reviews.confirmDisable.message')"
+			:action-label="i18n.baseText('settings.promotions.reviews.confirmDisable.action')"
+			:cancel-label="i18n.baseText('generic.cancel')"
+			action-variant="destructive"
 			@action="confirmDisable"
 			@cancel="showDisableDialog = false"
 			@update:open="showDisableDialog = $event"
@@ -175,15 +178,9 @@ function onRequireApproval(selected: SelectValue | undefined) {
 </template>
 
 <style lang="scss" module>
-// A second line of the toggle row: same side inset as the row, and the row divider below it.
 .notice {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--3xs);
-	margin-inline: var(--spacing--sm);
-	// Puts the note right under the description, one line height apart, like a second line.
-	margin-top: calc(-1 * var(--spacing--xs));
-	padding-bottom: var(--spacing--sm);
-	border-bottom: var(--border-width, 1px) solid var(--border-color--subtle);
 }
 </style>

@@ -419,7 +419,8 @@ describe('PromotionEnvironmentView', () => {
 				expect.anything(),
 				'environment-apply',
 				expect.objectContaining({
-					settings: expect.objectContaining({ createBranchOnPromotion: false }),
+					name: 'Staging',
+					settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
 				}),
 			),
 		);
