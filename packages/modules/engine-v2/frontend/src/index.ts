@@ -1,7 +1,6 @@
 // The module's public entry for consumers. The shell imports the descriptor from
-// `./engine-v2.module` instead, so the boot chunk does not pull in this entry. Export
-// here anything else the shell (or a test) needs: deep paths into `src/` are not
-// part of the contract.
+// `./engine-v2.module` instead. Export here anything else the shell (or a test) needs:
+// deep paths into `src/` are not part of the contract.
 export { EngineV2Module } from './engine-v2.module';
 export type { EngineCompatibilityReason } from './engineV2Check';
 export {

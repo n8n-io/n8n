@@ -374,9 +374,11 @@ There are two reasons. The first reason applies today.
    when the module is inactive.
 
 **The shell descriptors are not all correct yet.** Five descriptors are still in the shell, and
-all of them load their view components lazily. But `core/dataTable` calls `useI18n()` at module
-scope. Correct the descriptor that you extract. Copy a descriptor from a module package, not from
-the shell.
+all of them load their view components lazily. But four of them call `i18n` at module scope:
+`core/dataTable` calls `useI18n()`, and `agents`, `ai/chatHub` and `ai/instanceAi` call
+`i18n.baseText()` in a `settingsPages` literal. Correct the descriptor that you extract: put each
+call in a getter, as `otel.module.ts` does. Copy a descriptor from a module package, not from the
+shell.
 
 ## Imports and boundaries
 

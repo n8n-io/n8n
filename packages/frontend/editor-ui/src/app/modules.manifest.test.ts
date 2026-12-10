@@ -22,9 +22,16 @@ const SDK = '@n8n/frontend-module-sdk';
 
 const manifest = readFileSync(join(editorUiDir, 'src', 'app', 'modules.manifest.ts'), 'utf8');
 
-const moduleImports = [...manifest.matchAll(/^import\b[^;]*?\bfrom\s+'([^']+)';/gm)]
-	.map(([, specifier]) => specifier)
-	.filter((specifier) => specifier.startsWith(MODULE_PREFIX) && specifier !== SDK);
+/**
+ * The module specifiers of each static import and re-export in a source: `import … from`,
+ * `export … from` and a bare `import '…'`. Each one puts its target in the boot chunk.
+ */
+const moduleSpecifiers = (source: string) =>
+	[...source.matchAll(/^(?:import|export)\b[^;]*?\bfrom\s+'([^']+)'|^import\s+'([^']+)'/gm)]
+		.map(([, from, bare]) => from ?? bare)
+		.filter((specifier) => specifier.startsWith(MODULE_PREFIX) && specifier !== SDK);
+
+const moduleImports = moduleSpecifiers(manifest);
 
 /** The package name and the descriptor subpath that a manifest import must use. */
 const expected = (specifier: string) => {
@@ -48,6 +55,28 @@ const exportsOf = (packageName: string) => {
 };
 
 describe('modules.manifest.ts', () => {
+	it('reads every static import form that can pull in a barrel', () => {
+		const source = [
+			"import type { FrontendModuleDescription } from '@n8n/frontend-module-sdk';",
+			"import { AModule } from '@n8n/frontend-module-a/a.module';",
+			"import '@n8n/frontend-module-b';",
+			"export { C } from '@n8n/frontend-module-c';",
+			"export * from '@n8n/frontend-module-d';",
+			'import {',
+			'\tEModule,',
+			"} from '@n8n/frontend-module-e';",
+			"const lazy = async () => await import('@n8n/frontend-module-f');",
+		].join('\n');
+
+		expect(moduleSpecifiers(source)).toEqual([
+			'@n8n/frontend-module-a/a.module',
+			'@n8n/frontend-module-b',
+			'@n8n/frontend-module-c',
+			'@n8n/frontend-module-d',
+			'@n8n/frontend-module-e',
+		]);
+	});
+
 	it('imports at least one module package', () => {
 		// Without this, a change to the import regex would make the tests below pass on nothing.
 		expect(moduleImports.length).toBeGreaterThan(0);
