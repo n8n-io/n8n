@@ -218,13 +218,15 @@ describe('ActionsDropdownMenu', () => {
 		}
 
 		it('shows the item and the hint in the editor when the Assistant is available', async () => {
-			const { getByTestId } = renderMenu();
+			const { getByTestId, queryByTestId } = renderMenu();
 			await settle();
 
 			expect(getByTestId(HINT)).toBeInTheDocument();
 
 			await userEvent.click(getByTestId('workflow-menu'));
 
+			// The hint would cover the open menu.
+			expect(queryByTestId(HINT)).not.toBeInTheDocument();
 			expect(getByTestId(ITEM)).toBeInTheDocument();
 			expect(getByTestId(ITEM)).not.toHaveClass('disabled');
 		});
@@ -306,6 +308,25 @@ describe('ActionsDropdownMenu', () => {
 			await settle();
 
 			await userEvent.click(first.getByTestId(`${HINT}-got-it`));
+			await settle();
+
+			expect(first.queryByTestId(HINT)).not.toBeInTheDocument();
+			first.unmount();
+
+			const second = renderMenu();
+			await settle();
+
+			expect(second.queryByTestId(HINT)).not.toBeInTheDocument();
+		});
+
+		it('stops showing the hint after the user clicks the item', async () => {
+			const first = renderMenu({
+				capability: { openWorkflow: vi.fn().mockResolvedValue(undefined) },
+			});
+			await settle();
+
+			await userEvent.click(first.getByTestId('workflow-menu'));
+			await userEvent.click(first.getByTestId(ITEM));
 			await settle();
 
 			expect(first.queryByTestId(HINT)).not.toBeInTheDocument();

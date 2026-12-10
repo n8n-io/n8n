@@ -13,6 +13,7 @@ import WorkflowProductionChecklist from '@/app/components/WorkflowProductionChec
 import HintPopover from '@/app/components/HintPopover.vue';
 import type { WorkflowDataUpdate } from '@n8n/rest-api-client';
 import { useToast } from '@n8n/composables/useToast';
+import { useStorage } from '@n8n/composables/useStorage';
 import { useI18n } from '@n8n/i18n';
 import { createEventBus } from '@n8n/utils/event-bus';
 import {
@@ -105,6 +106,7 @@ const { instanceAi } = useEditorContext();
 const instanceAiReady = useInstanceAiReady();
 const instanceAiCapability = useInstanceAiEditorCapability();
 const isWorkflowMenuOpen = ref(false);
+const reviewHintDismissed = useStorage(LOCAL_STORAGE_REVIEW_WITH_ASSISTANT_HINT_DISMISSED);
 
 // Only the editor host provides `openWorkflow`, so the entry point hides inside the Assistant.
 const showReviewWithAssistant = computed(
@@ -402,6 +404,8 @@ async function reviewWithAssistant() {
 	// The hand-off saves the workflow first, so a second click must not start a second thread.
 	if (isHandingOff) return;
 	isHandingOff = true;
+	// Using the item is enough: the hint must not point to it again.
+	reviewHintDismissed.value = 'true';
 	workflowTelemetry.track(TELEMETRY_EVENT.INSTANCE_AI.USER_CLICKED_REVIEW_WITH_ASSISTANT, {
 		source: 'workflow_menu',
 		workflow_id: props.id,
