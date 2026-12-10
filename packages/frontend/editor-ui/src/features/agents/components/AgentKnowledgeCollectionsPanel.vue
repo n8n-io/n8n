@@ -11,6 +11,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import CollectionModal from '@/features/shared/knowledge/CollectionModal.vue';
+import { fetchProjectCollections } from '@/features/shared/knowledge/collections.api';
 import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
 import { useIsKnowledgeSandboxConfigured } from '@/features/shared/knowledge/useIsKnowledgeSandboxConfigured';
 import ToolsConnectionModal from '@/features/shared/toolsConnection/ToolsConnectionModal.vue';
@@ -34,6 +35,9 @@ const props = defineProps<{
 	projectId: string;
 	agentId: string;
 	agentName?: string;
+	/** The agent has no database row yet, so the agent routes answer 404. */
+	agentUnsaved?: boolean;
+	ensureAgentPersisted?: () => Promise<void>;
 	disabled?: boolean;
 }>();
 
@@ -107,6 +111,16 @@ const pickerItems = computed<CollectionConnectionItem[]>(() =>
 let busyIds = new Set<string>();
 const { next: nextRead } = useLatestFetch();
 
+/** The agent route answers 404 for a new agent, so the project route lists its collections. */
+async function readCollections(
+	projectId: string,
+	agentId: string,
+): Promise<AgentKnowledgeCollectionDto[]> {
+	return props.agentUnsaved
+		? await fetchProjectCollections(rootStore.restApiContext, projectId)
+		: await listAgentKnowledgeCollections(rootStore.restApiContext, projectId, agentId);
+}
+
 /**
  * A read that returns while a request runs is dropped, because the server can answer before it
  * applies the request. The last request to finish reads the list again.
@@ -116,7 +130,7 @@ async function load() {
 	const isLatest = nextRead();
 	loading.value = true;
 	try {
-		const list = await listAgentKnowledgeCollections(rootStore.restApiContext, projectId, agentId);
+		const list = await readCollections(projectId, agentId);
 		if (isLatest() && busyIds.size === 0) {
 			collections.value = list;
 		}
@@ -131,6 +145,7 @@ async function load() {
 	}
 }
 
+// Not on agentUnsaved: the first add saves the agent while it runs, and a reset would drop it.
 watch(
 	() => [props.projectId, props.agentId],
 	() => {
@@ -149,7 +164,8 @@ function setUsedByAgent(collectionId: string, usedByAgent: boolean) {
 
 /**
  * The change shows at once, and a failed request puts the previous state back. A second click
- * on the same collection waits for the first request, as the skill picker does.
+ * on the same collection waits for the first request, as the skill picker does. The first add
+ * saves a new agent, as the first file upload does.
  */
 async function setMembership(collectionId: string, added: boolean) {
 	if (busyIds.has(collectionId)) {
@@ -161,6 +177,9 @@ async function setMembership(collectionId: string, added: boolean) {
 	busy.add(collectionId);
 	setUsedByAgent(collectionId, added);
 	try {
+		if (props.agentUnsaved) {
+			await props.ensureAgentPersisted?.();
+		}
 		const request = added ? addAgentKnowledgeCollection : removeAgentKnowledgeCollection;
 		await request(rootStore.restApiContext, projectId, agentId, collectionId);
 	} catch (error) {
