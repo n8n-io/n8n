@@ -489,6 +489,49 @@ describe('LeaseClaimer', () => {
 			},
 		);
 
+		it.each([
+			{ thrown: 'plain failure', message: 'plain failure' },
+			{ thrown: { code: 42 }, message: '[object Object]' },
+		])(
+			'records $message as the error when the holder throws a non-Error before ready',
+			async ({ thrown, message }) => {
+				hold.mockRejectedValue(thrown);
+
+				await startAndPoll();
+
+				expectEnding({ type: 'start-failed', error: message });
+			},
+		);
+
+		it('records a runtime failure with the string form of a non-Error thrown after ready', async () => {
+			leases.markReadyIfStillHeld.mockResolvedValue(true);
+			hold.mockImplementation(async (lease) => {
+				await lease.ready();
+				throw 'plain failure';
+			});
+
+			await startAndPoll();
+
+			expectEnding({
+				type: 'run-failed',
+				error: 'plain failure',
+				backoffSeconds: expect.closeTo(10, 10),
+			});
+		});
+
+		it('releases the lease when the lease ends with start-timeout after ready, even when the holder throws', async () => {
+			leases.markReadyIfStillHeld.mockResolvedValue(true);
+			hold.mockImplementation(async (lease) => {
+				await lease.ready();
+				(lease as HeldLease).abort('start-timeout');
+				throw new Error('crashed');
+			});
+
+			await startAndPoll();
+
+			expectEnding({ type: 'released' });
+		});
+
 		it('releases the lease when the holder returns after ready', async () => {
 			leases.markReadyIfStillHeld.mockResolvedValue(true);
 			hold.mockImplementation(async (lease) => {

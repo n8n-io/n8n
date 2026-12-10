@@ -628,6 +628,31 @@ describe('LeaseRepository', () => {
 			expect((await findRow('a')).lastError).toBe('x'.repeat(2048));
 		});
 
+		it('cuts a runtime failure error longer than 2048 characters to 2048', async () => {
+			await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
+
+			const result = await repository.releaseIfStillHeld(
+				fence('a', ownSessionId, 7),
+				{ type: 'run-failed', error: 'x'.repeat(3000), backoffSeconds: 5 },
+				{},
+			);
+
+			expect(result).toBe(true);
+			expect((await findRow('a')).lastError).toBe('x'.repeat(2048));
+		});
+
+		it('keeps an error of exactly 2048 characters whole', async () => {
+			await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
+
+			await repository.releaseIfStillHeld(
+				fence('a', ownSessionId, 7),
+				{ type: 'start-failed', error: 'y'.repeat(2048) },
+				{},
+			);
+
+			expect((await findRow('a')).lastError).toBe('y'.repeat(2048));
+		});
+
 		it('gives a start attempt back: lowers attempts by one and clears the backoff', async () => {
 			const errorAt = new Date(Date.now() - 5000);
 			await insertLease('a', {
