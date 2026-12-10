@@ -12,10 +12,6 @@ export interface AiGatewayModelCredentialResolver {
 	createAiGatewayTokenRefreshFetch(baseFetch: FetchFn): FetchFn;
 }
 
-/**
- * A `CredentialProvider` that can build a `community/<model>` model from the
- * installed chat model node that reads the credential, in the provider's project.
- */
 export interface ChatModelNodeResolver {
 	resolveChatModelNode(model: string, credentialId: string): Promise<ModelConfig>;
 }

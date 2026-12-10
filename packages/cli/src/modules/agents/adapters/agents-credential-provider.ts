@@ -204,10 +204,6 @@ export class AgentsCredentialProvider
 		return toResolvedCredential(data);
 	}
 
-	/**
-	 * Build a `community/<model>` model from the installed chat model node that
-	 * reads the credential. Only a credential in this provider's scope is used.
-	 */
 	async resolveChatModelNode(model: string, credentialId: string): Promise<ModelConfig> {
 		const credential = await this.findCredentialEntity(credentialId);
 		if (!credential) {
