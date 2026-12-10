@@ -2,9 +2,9 @@
 import {
 	N8nButton,
 	N8nIcon,
-	N8nSettingsRow,
+	N8nItem,
+	N8nItemGroup,
 	N8nSettingsRowConfigure,
-	N8nSettingsRowGroup,
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
@@ -60,8 +60,8 @@ const i18n = useI18n();
 				</div>
 			</div>
 
-			<N8nSettingsRowGroup v-else :class="$style.checklist">
-				<N8nSettingsRow
+			<N8nItemGroup v-else as="ul" :class="$style.checklist">
+				<N8nItem
 					v-for="item in [
 						{
 							id: 'model' as const,
@@ -83,17 +83,22 @@ const i18n = useI18n();
 						},
 					]"
 					:key="item.id"
-					:title="item.title"
 					:description="item.description"
-					clickable
-					:data-test-id="`assistant-setup-checklist-${item.id}`"
-					@click="emit('openStep', item.id)"
 				>
-					<template #action>
+					<template #title>
+						<button
+							type="button"
+							:data-test-id="`assistant-setup-checklist-${item.id}`"
+							@click="emit('openStep', item.id)"
+						>
+							<N8nText bold step="sm" color="text-dark">{{ item.title }}</N8nText>
+						</button>
+					</template>
+					<template #actions>
 						<N8nSettingsRowConfigure :value="item.value" />
 					</template>
-				</N8nSettingsRow>
-			</N8nSettingsRowGroup>
+				</N8nItem>
+			</N8nItemGroup>
 
 			<div :class="$style.actions">
 				<N8nButton

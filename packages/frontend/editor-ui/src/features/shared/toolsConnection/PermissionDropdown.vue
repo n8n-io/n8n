@@ -2,9 +2,9 @@
 import { computed, ref } from 'vue';
 import type { McpToolPermission } from '@n8n/api-types';
 import {
+	N8nButton,
 	N8nDropdownMenu,
-	N8nSettingsRowButton,
-	N8nText,
+	N8nIcon,
 	type DropdownMenuItemProps,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
@@ -66,9 +66,10 @@ const items = computed<Array<DropdownMenuItemProps<McpToolPermission>>>(() =>
 		@select="emit('update:modelValue', $event)"
 	>
 		<template #trigger>
-			<N8nSettingsRowButton :disabled="disabled" :expanded="open">
-				<N8nText size="small" color="text-base">{{ selectedLabel }}</N8nText>
-			</N8nSettingsRowButton>
+			<N8nButton variant="ghost" size="small" :disabled="disabled">
+				{{ selectedLabel }}
+				<N8nIcon icon="chevron-down" size="small" />
+			</N8nButton>
 		</template>
 	</N8nDropdownMenu>
 </template>

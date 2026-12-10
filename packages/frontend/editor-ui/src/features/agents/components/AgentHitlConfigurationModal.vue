@@ -6,7 +6,7 @@ import {
 	N8nIcon,
 	N8nIconButton,
 	N8nSelect2,
-	N8nSettingsRowGroup,
+	N8nItemGroup,
 	N8nText,
 } from '@n8n/design-system';
 import { VIEWS } from '@n8n/frontend-constants/views';
@@ -115,7 +115,7 @@ function save() {
 <template>
 	<AgentModal :open="true" v-model:title="name" editable-title stacked @update:open="emit('close')">
 		<div :class="$style.fields">
-			<N8nSettingsRowGroup :class="$style.group">
+			<N8nItemGroup divider="none" :class="$style.group">
 				<div :class="$style.row">
 					<AgentFormSettingRow
 						action-max-width="50%"
@@ -177,8 +177,8 @@ function save() {
 						{{ i18n.baseText('agents.hitl.guardrailDestinationHint') }}
 					</N8nText>
 				</div>
-			</N8nSettingsRowGroup>
-			<N8nSettingsRowGroup :class="$style.group">
+			</N8nItemGroup>
+			<N8nItemGroup divider="none" :class="$style.group">
 				<div v-if="hasTools" :class="$style.row">
 					<AgentHitlToolsSelect
 						embedded
@@ -201,7 +201,7 @@ function save() {
 						@update:model-value="updateExpiry"
 					/>
 				</AgentFormSettingRow>
-			</N8nSettingsRowGroup>
+			</N8nItemGroup>
 		</div>
 		<template v-if="!hideRemove" #footerLeft>
 			<N8nButton
@@ -230,6 +230,8 @@ function save() {
 	gap: var(--spacing--sm);
 }
 .group {
+	--n8n-item-group--shadow: none;
+
 	overflow: visible;
 	background: transparent;
 }

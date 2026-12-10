@@ -14,15 +14,6 @@ describe('N8nSettingsRowGroup', () => {
 		expect(screen.getByTestId('row')).toBeInTheDocument();
 	});
 
-	it('renders the requested tag', () => {
-		render(N8nSettingsRowGroup, {
-			props: { tag: 'section' },
-			slots: { default: 'content' },
-		});
-
-		expect(screen.getByTestId('settings-row-group').tagName).toBe('SECTION');
-	});
-
 	it('draws the dividers between rows itself, so rows in the group render none', () => {
 		const { container } = render({
 			components: { N8nSettingsRowGroup, N8nSettingsRow },

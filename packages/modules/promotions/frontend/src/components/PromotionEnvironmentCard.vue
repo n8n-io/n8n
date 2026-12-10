@@ -4,7 +4,7 @@ import {
 	N8nButton,
 	N8nIcon,
 	N8nIconButton,
-	N8nSettingsRow,
+	N8nItem,
 	N8nText,
 	type ActionDropdownItem,
 } from '@n8n/design-system';
@@ -85,20 +85,20 @@ function onAction(action: 'edit' | 'connect' | 'remove') {
 
 <template>
 	<div :class="$style.card">
-		<N8nSettingsRow :show-divider="false">
-			<template #info>
-				<div :style="{ display: 'flex', alignItems: 'center', gap: 'var(--spacing--2xs)' }">
+		<N8nItem>
+			<template #content>
+				<div :class="$style.heading">
 					<N8nIcon
 						:icon="promotionDirectionIcon[environment.direction]"
 						color="text-dark"
 						size="small"
 					/>
-					<N8nText bold size="medium" color="text-dark">
+					<N8nText bold step="sm" color="text-dark">
 						{{ i18n.baseText(`settings.promotions.environments.${environment.direction}.title`) }}
 					</N8nText>
 				</div>
 			</template>
-			<template #action>
+			<template #actions>
 				<span data-test-id="promotion-environment-menu">
 					<N8nActionDropdown
 						:items="actions"
@@ -118,9 +118,9 @@ function onAction(action: 'edit' | 'connect' | 'remove') {
 					</N8nActionDropdown>
 				</span>
 			</template>
-		</N8nSettingsRow>
-		<N8nSettingsRow :show-divider="false">
-			<template #info>
+		</N8nItem>
+		<N8nItem>
+			<template #content>
 				<div :class="$style.details">
 					<div :class="$style.providerIcon">
 						<N8nIcon
@@ -130,8 +130,8 @@ function onAction(action: 'edit' | 'connect' | 'remove') {
 						/>
 					</div>
 					<div :class="$style.description">
-						<N8nText bold color="text-dark">{{ environment.name }}</N8nText>
-						<N8nText :class="$style.remote" size="small" color="text-light">
+						<N8nText bold step="sm" color="text-dark">{{ environment.name }}</N8nText>
+						<N8nText :class="$style.remote" step="sm" color="text-light">
 							{{
 								i18n.baseText('settings.promotions.environment.remoteSummary', {
 									interpolate: {
@@ -149,7 +149,7 @@ function onAction(action: 'edit' | 'connect' | 'remove') {
 							v-if="busy === 'connect'"
 							role="status"
 							:class="$style.connectState"
-							size="small"
+							step="sm"
 							color="text-light"
 							data-test-id="promotion-environment-connecting"
 						>
@@ -159,7 +159,7 @@ function onAction(action: 'edit' | 'connect' | 'remove') {
 							v-else-if="connectError"
 							role="alert"
 							:class="$style.connectState"
-							size="small"
+							step="sm"
 							color="danger"
 							data-test-id="promotion-environment-connect-error"
 						>
@@ -168,10 +168,10 @@ function onAction(action: 'edit' | 'connect' | 'remove') {
 					</div>
 				</div>
 			</template>
-		</N8nSettingsRow>
-		<!-- No info here: the buttons get the whole row, and wrap when they do not fit. -->
-		<N8nSettingsRow :class="$style.actionsRow" :show-divider="false" action-max-width="100%">
-			<template #action>
+		</N8nItem>
+		<!-- No content here: the buttons get the whole row, and wrap when they do not fit. -->
+		<N8nItem :class="$style.actionsRow">
+			<template #actions>
 				<div :class="$style.actions">
 					<N8nButton
 						v-if="connectError && canConnect"
@@ -201,7 +201,7 @@ function onAction(action: 'edit' | 'connect' | 'remove') {
 					</N8nButton>
 				</div>
 			</template>
-		</N8nSettingsRow>
+		</N8nItem>
 
 		<PromoteInstanceDialog
 			v-if="dialogOpen && environment.direction === 'promote'"
@@ -220,6 +220,12 @@ function onAction(action: 'edit' | 'connect' | 'remove') {
 .card {
 	display: flex;
 	flex-direction: column;
+}
+
+.heading {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--2xs);
 }
 
 .details {
@@ -255,6 +261,9 @@ function onAction(action: 'edit' | 'connect' | 'remove') {
 
 // Pin the action row to the bottom of the card so side-by-side cards stay aligned.
 .actionsRow {
+	--n8n-item--actions-max-width: 100%;
+
+	justify-content: flex-end;
 	margin-block-start: auto;
 }
 
