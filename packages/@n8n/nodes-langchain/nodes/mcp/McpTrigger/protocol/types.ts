@@ -24,10 +24,10 @@ export const MCP_RELAY_KEYS = {
 	toolRefusal: 'mcpRefusalRelay',
 } as const;
 
-export interface McpToolRefusalRelayMarker {
+export type McpToolRefusalRelayMarker = {
 	_mcpToolRefusal: true;
 	message: string;
-}
+};
 
 export function isMcpToolRefusalRelayMarker(value: unknown): value is McpToolRefusalRelayMarker {
 	return isRecord(value) && value._mcpToolRefusal === true && typeof value.message === 'string';

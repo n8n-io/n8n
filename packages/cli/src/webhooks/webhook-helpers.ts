@@ -1169,10 +1169,7 @@ export async function executeWebhook(
 	});
 
 	let preparedExecution: Promise<PreExecuteResult> | undefined;
-	const prepareExecution = async (
-		data: IWorkflowExecutionDataProcess,
-		loadStaticData?: boolean,
-	): Promise<PreExecuteResult> => {
+	const prepareExecution: WorkflowRunner['prepareNewExecution'] = async (data, loadStaticData) => {
 		preparedExecution ??= Container.get(WorkflowRunner).prepareNewExecution(data, loadStaticData);
 		return await preparedExecution;
 	};

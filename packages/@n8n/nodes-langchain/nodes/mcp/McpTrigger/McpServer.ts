@@ -13,7 +13,7 @@ import { Container } from '@n8n/di';
 import { randomUUID } from 'crypto';
 import type * as express from 'express';
 import type { IncomingMessage } from 'http';
-import type { CredentialCheckResult, ExecutionAdmissionResult, Logger } from 'n8n-workflow';
+import type { CredentialCheckResult, IWebhookFunctions, Logger } from 'n8n-workflow';
 import { jsonParse } from 'n8n-workflow';
 import { OperationalError } from '@n8n/errors';
 
@@ -84,7 +84,7 @@ export class McpServer {
 	 * a single `handlePostMessage` on the transport-holding main.
 	 */
 	private pendingGateResults: Record<string, CredentialCheckResult> = {};
-	private pendingAdmissionChecks: Record<string, () => Promise<ExecutionAdmissionResult>> = {};
+	private pendingAdmissionChecks: Record<string, IWebhookFunctions['checkExecutionAdmission']> = {};
 	private logger: Logger;
 
 	private idleTtlMs: number;
@@ -162,7 +162,7 @@ export class McpServer {
 		serverName?: string,
 		gateResult?: CredentialCheckResult,
 		instructions?: string,
-		checkAdmission?: () => Promise<ExecutionAdmissionResult>,
+		checkAdmission?: IWebhookFunctions['checkExecutionAdmission'],
 	): Promise<HandlePostResult> {
 		const sessionId = this.getSessionId(req);
 		// A request on a known session counts as activity (no-op for unknown ids).

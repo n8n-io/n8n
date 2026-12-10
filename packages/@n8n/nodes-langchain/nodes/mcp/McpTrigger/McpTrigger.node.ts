@@ -25,7 +25,7 @@ import { getConnectedTools } from '@utils/helpers';
 import { createCredentialGateTool } from './CredentialGateTool';
 import { McpServer, MCP_LIST_TOOLS_REQUEST_MARKER } from './McpServer';
 import { MessageParser } from './protocol/MessageParser';
-import { MCP_RELAY_KEYS } from './protocol/types';
+import { MCP_RELAY_KEYS, type McpToolRefusalRelayMarker } from './protocol/types';
 import type { CompressionResponse } from './transport';
 
 /**
@@ -390,14 +390,19 @@ export class McpTrigger extends Node {
 						};
 					}
 
-					if ((needsListToolsRelay || refusalMessage) && relaySessionId && messageId) {
+					const refusalMarker = refusalMessage
+						? ({
+								_mcpToolRefusal: true,
+								message: refusalMessage,
+							} satisfies McpToolRefusalRelayMarker)
+						: undefined;
+					const relayMarker = needsListToolsRelay ? MCP_LIST_TOOLS_REQUEST_MARKER : refusalMarker;
+					if (relayMarker && relaySessionId && messageId) {
 						const workflowData = {
 							[needsListToolsRelay ? MCP_RELAY_KEYS.listTools : MCP_RELAY_KEYS.toolRefusal]: {
 								sessionId: relaySessionId,
 								messageId,
-								marker: needsListToolsRelay
-									? MCP_LIST_TOOLS_REQUEST_MARKER
-									: { _mcpToolRefusal: true, message: refusalMessage },
+								marker: relayMarker,
 							},
 						};
 						return {
