@@ -12,7 +12,7 @@ import ProjectSharing from './ProjectSharing.vue';
 /**
  * The `project-filter` component slot (see `@n8n/frontend-module-sdk`): a project
  * picker for callers that must not import this feature. It owns the store access,
- * the search strategy and the project order, and hands the caller back
+ * the search strategy and the personal-project filter, and hands the caller back
  * only the chosen project id.
  */
 defineProps<{
@@ -37,7 +37,11 @@ const i18n = useI18n();
 const projectsStore = useProjectsStore();
 const searchFn = useAvailableProjectSearch();
 
-const filterFn = (project: ProjectListItem) => !!project.name;
+// A personal project has the name `First Last <email>`. A user without a full name, such as a
+// pending user, gets only `<email>`. Such a user has usually not signed in, so hide the project.
+const emailPattern = /^<([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})>$/;
+const filterFn = (project: ProjectListItem) =>
+	!!project.name && !emailPattern.test(project.name.trim());
 
 const selected = ref<ProjectSharingData | null>(null);
 

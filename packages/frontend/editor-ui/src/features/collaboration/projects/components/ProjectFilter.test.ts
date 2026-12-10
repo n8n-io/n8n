@@ -58,7 +58,7 @@ describe('ProjectFilter', () => {
 		});
 	});
 
-	it('lists team projects before personal projects', async () => {
+	it('lists team projects first, then personal projects, and hides the projects of pending users', async () => {
 		const { getByTestId } = renderComponent({ props: { modelValue: null } });
 
 		const select = getByTestId('project-sharing-select');
@@ -67,13 +67,9 @@ describe('ProjectFilter', () => {
 		const items = await getDropdownItems(select);
 		const texts = [...items].map((item) => item.textContent?.trim() ?? '');
 		const teamNames = teamProjects.map((project) => project.name ?? '').sort();
-		expect(texts).toHaveLength(projects.length);
-		texts.slice(0, teamNames.length).forEach((text, index) => {
-			expect(text).toContain(teamNames[index]);
-		});
-		const personalTexts = texts.slice(teamNames.length);
-		expect(personalTexts.some((text) => text.includes('Owner Name'))).toBe(true);
-		expect(personalTexts.some((text) => text.includes('pending@example.com'))).toBe(true);
+		expect(texts).toHaveLength(teamNames.length + 1);
+		teamNames.forEach((name, index) => expect(texts[index]).toContain(name));
+		expect(texts[teamNames.length]).toContain('Owner Name');
 	});
 
 	it('preloads projects only when the caller cannot list them remotely', async () => {
