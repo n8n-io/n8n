@@ -1004,7 +1004,7 @@ describe('endless page loops', () => {
 		const handler = createLlmMockHandler();
 
 		const result = await callHandler(handler, {
-			url: 'https://api.acme.io/v1/items',
+			url: 'https://api.mygoogleapis.com/v1/items',
 			method: 'GET',
 		} as IHttpRequestOptions);
 
@@ -1023,6 +1023,27 @@ describe('endless page loops', () => {
 		expect(repeats.slice(0, 200).every((r) => !isMockErrorSentinel(r))).toBe(true);
 		expect(repeats[200].body).toMatchObject({ _evalMockError: true });
 		expect((repeats[200].body as { message: string }).message).toContain('200');
+	});
+
+	it('starts the repeat count again when the node sends a different request', async () => {
+		llmSubmits({ type: 'json', body: { files: [] } });
+		llmSubmits({ type: 'json', body: { files: [] } });
+		const handler = createLlmMockHandler();
+		const otherRequest = { ...driveRequest, qs: { q: 'other' } } as IHttpRequestOptions;
+		const repeat = async (times: number) =>
+			await Promise.all(
+				Array.from(
+					{ length: times },
+					async () => await callHandler(handler, driveRequest, driveNode),
+				),
+			);
+
+		await callHandler(handler, driveRequest, driveNode);
+		const before = await repeat(150);
+		await callHandler(handler, otherRequest, driveNode);
+		const after = await repeat(150);
+
+		expect([...before, ...after].every((r) => !isMockErrorSentinel(r))).toBe(true);
 	});
 });
 

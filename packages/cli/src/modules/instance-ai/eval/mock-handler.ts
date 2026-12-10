@@ -401,12 +401,10 @@ interface Generation {
 	promise: Promise<EvalMockHttpResponse>;
 	controller: AbortController;
 	waiters: number;
-	/** Times this answer was served from the cache. */
-	hits: number;
 }
 
-// A node that gets the same answer this many times is caught in a loop (most often a list that
-// never reports its last page), so the mock stops it with an error instead of a timeout.
+// A node that gets the same answer this many times in a row is caught in a loop (most often a list
+// that never reports its last page), so the mock stops it with an error instead of a timeout.
 const MAX_CACHED_REPLIES = 200;
 
 async function awaitGeneration(
@@ -463,6 +461,8 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 	const writeLedger: WriteLedgerEntry[] = [];
 	// Writes of this handler for each service. It counts up for ever, also when the ledger drops old entries.
 	const writeVersions = new Map<string, number>();
+	// The request each node sent last, and how many times in a row it was repeated.
+	const repeatStreaks = new Map<string, { key: string | undefined; count: number }>();
 
 	// Drops a generation from the cache, unless a newer one has taken its key.
 	const dropGeneration = (key: string, generation: Generation) => {
@@ -519,16 +519,19 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 			const cachedEntry = cacheKey ? responseCache.get(cacheKey) : undefined;
 			// A generation that every caller gave up is dead until it settles. A new request starts its own.
 			const cached = cachedEntry?.controller.signal.aborted ? undefined : cachedEntry;
+			const streak = repeatStreaks.get(node.name);
+			const repeats = cacheKey !== undefined && streak?.key === cacheKey ? streak.count + 1 : 0;
+			repeatStreaks.set(node.name, { key: cacheKey, count: repeats });
 			if (cached) {
-				if (++cached.hits > MAX_CACHED_REPLIES) {
+				await sleep(CACHED_REPLY_DELAY_MS);
+				if (repeats > MAX_CACHED_REPLIES) {
 					throw new OperationalError(
-						`The mock served the same answer to this request ${MAX_CACHED_REPLIES} times. The node is likely in a loop, for example asking for the next page of a list forever`,
+						`The mock served the same answer to this request ${MAX_CACHED_REPLIES} times in a row. The node is likely in a loop, for example asking for the next page of a list forever`,
 					);
 				}
 				Container.get(Logger).debug(
 					`[EvalMock] Serving cached mock for ${requestOptions.method ?? 'GET'} ${extractEndpoint(requestOptions.url, options?.redactSecrets)} ("${node.name}")`,
 				);
-				await sleep(CACHED_REPLY_DELAY_MS);
 				const response = cloneMockResponse(await awaitGeneration(cached, signal));
 				if (signal?.aborted) return buildCancelledResponse();
 				record(requestOptions, node.name, response);
@@ -551,7 +554,7 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 				now: options?.now,
 				timeZone: options?.timeZone,
 			});
-			const generation: Generation = { promise: pending, controller, waiters: 0, hits: 0 };
+			const generation: Generation = { promise: pending, controller, waiters: 0 };
 
 			if (cacheKey) {
 				responseCache.set(cacheKey, generation);
@@ -1292,7 +1295,8 @@ function applyEndpointNormalizers(
  * them ask for the same page forever.
  */
 function normalizeGoogleLastPage(request: { url: string }, spec: MockResponseSpec): void {
-	if (!extractHostname(request.url)?.endsWith('googleapis.com')) return;
+	const host = extractHostname(request.url);
+	if (host !== 'googleapis.com' && !host?.endsWith('.googleapis.com')) return;
 	if (isRecord(spec.body) && spec.body.nextPageToken === null) delete spec.body.nextPageToken;
 }
 
