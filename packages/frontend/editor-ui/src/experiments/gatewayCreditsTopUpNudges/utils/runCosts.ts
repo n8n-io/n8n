@@ -31,8 +31,11 @@ export function summarizeRunCosts(
 }
 
 /** Whole runs that the balance still pays for. 0 when there is no average. */
-export function estimateRunsLeft(balance: number, averageRunCost: number | undefined): number {
-	if (!averageRunCost || balance <= 0) return 0;
+export function estimateRunsLeft(
+	balance: number | undefined,
+	averageRunCost: number | undefined,
+): number {
+	if (!averageRunCost || balance === undefined || balance <= 0) return 0;
 	// Floating-point division can land just below a whole number, for example 0.3 / 0.1.
 	return Math.floor(balance / averageRunCost + 1e-9);
 }

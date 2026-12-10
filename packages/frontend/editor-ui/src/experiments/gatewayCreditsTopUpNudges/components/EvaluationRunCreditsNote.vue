@@ -35,7 +35,7 @@ const runCost = ref<number>();
 const isCostChecked = ref(false);
 
 const level = computed(() => getBalanceLevel(aiGatewayStore.balance));
-const runsLeft = computed(() => estimateRunsLeft(aiGatewayStore.balance ?? 0, runCost.value));
+const runsLeft = computed(() => estimateRunsLeft(aiGatewayStore.balance, runCost.value));
 
 const usesGatewayCredits = computed(() =>
 	runsOnGatewayCredits(
@@ -61,7 +61,7 @@ const isVisible = computed(() => applies.value && experimentStore.shouldShowNudg
 
 const balanceText = computed(() => {
 	const interpolate = {
-		balance: formatUsd(aiGatewayStore.balance ?? 0),
+		balance: formatUsd(aiGatewayStore.balance),
 		count: String(runsLeft.value),
 	};
 	if (!runCost.value) {

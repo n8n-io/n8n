@@ -13,8 +13,9 @@ export function getBalanceLevel(balance: number | undefined): BalanceLevel | und
 	return balance < LOW_BALANCE_THRESHOLD ? 'low' : 'ok';
 }
 
-export function formatUsd(amount: number): string {
-	const clamped = Math.max(amount, 0);
+/** An unknown amount shows as $0.00. */
+export function formatUsd(amount: number | undefined): string {
+	const clamped = Math.max(amount ?? 0, 0);
 	// A cheap run costs a fraction of a cent, which two decimals would show as $0.00.
 	if (clamped > 0 && clamped < 0.001) return '<$0.001';
 	const decimals = clamped > 0 && clamped < 0.01 ? 3 : 2;

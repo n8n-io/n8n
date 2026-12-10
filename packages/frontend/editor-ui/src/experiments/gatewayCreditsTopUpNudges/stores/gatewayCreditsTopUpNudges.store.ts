@@ -77,8 +77,7 @@ export const useGatewayCreditsTopUpNudgesStore = defineStore(
 			);
 		}
 
-		watch(experimentVariant, (variant) => {
-			if (!variant) return;
+		watch(experimentVariant, () => {
 			const placements = [...pendingPlacements];
 			pendingPlacements.clear();
 			placements.forEach(trackExposure);
