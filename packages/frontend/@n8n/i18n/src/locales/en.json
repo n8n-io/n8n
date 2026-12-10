@@ -11423,7 +11423,7 @@
 	"agents.builder.guardrails.approval.configuration.none": "Add an approval destination to this agent first.",
 	"agents.builder.guardrails.approval.configuration.add": "Add reviewer",
 	"agents.builder.guardrails.workflow.checkWorkflow.label": "Check workflow",
-	"agents.builder.guardrails.workflow.checkWorkflow.hint": "The workflow runs before each tool call, receives the call as its input, and stops it when an output item reports tripwireTriggered true.",
+	"agents.builder.guardrails.workflow.checkWorkflow.hint": "n8n runs this workflow before each tool call. The workflow gets the tool name and the inputs of the call. The call stops if the workflow returns an item with allowToolCall set to false. The call also stops if the workflow fails.",
 	"agents.builder.guardrails.workflow.checkWorkflow.idNotFound": "This workflow is not available to this agent.",
 	"agents.builder.guardrails.tools.label": "Which tools",
 	"agents.builder.guardrails.tools.all": "All tools",
