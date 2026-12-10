@@ -4,13 +4,14 @@ import {
 	instanceAiApprovalResumeSchema,
 	instanceAiConfirmationSeveritySchema,
 } from '@n8n/api-types';
-import { Tool } from '@n8n/agents';
+import { isAbortError, throwIfAborted, Tool } from '@n8n/agents';
 import { hasPlaceholderDeep } from '@n8n/utils/placeholder';
 import { SDK_IMPORTABLE_FUNCTIONS, type WorkflowJSON } from '@n8n/workflow-sdk';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
 
 import { computeChatModelValidationWarnings } from './chat-model-validation';
+import { detectCodeNodeSecrets } from './detect-code-node-secrets.service';
 import { planVerificationSimulation } from './plan-verification-simulation';
 import { prepareWorkflowForSave } from './prepare-workflow-for-save';
 import {
@@ -1447,6 +1448,39 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 					});
 				}
 
+				const codeSecretBlocking = await detectCodeNodeSecrets({
+					workflow: json,
+					savedWorkflow: savedWorkflowSnapshot,
+					model: context.modelId,
+					utilityModel: context.utilityModelId,
+					modelFetch: context.modelFetch,
+					onHelperUsage: context.onHelperUsage,
+					abortSignal: ctx.abortSignal,
+					logger: context.logger,
+				});
+				if (codeSecretBlocking.length > 0) {
+					return await handleValidationFailure({
+						abortSignal: ctx.abortSignal,
+						context,
+						blocking: codeSecretBlocking,
+						informational,
+						reason: 'workflow_source_validation_failed',
+						guidance:
+							'Edit the workspace source file using the validation diagnostics, then run workflow_builder_build_workflow through call_tool again with the same filePath.',
+						summary: 'Workflow source failed validation.',
+						binding,
+						sourceHash,
+						targetWorkflowId,
+						filePath,
+						resolvedWorkItemId,
+						resolvedTaskId,
+						isSupportingWorkflow,
+						isAuxiliarySupportingWorkflow,
+						withEscalation,
+						targetEngine,
+					});
+				}
+
 				const overCeiling = topLevelItemsWarning(json, topLevel);
 				if (overCeiling) {
 					const accepted = groupingDecision === 'not_warranted' && groupingReason;
@@ -1749,6 +1783,8 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 					};
 				};
 
+				throwIfAborted(ctx.abortSignal);
+
 				if (targetWorkflowId) {
 					const updateOptions = binding.workflowChecksum
 						? { expectedChecksum: binding.workflowChecksum }
@@ -1768,6 +1804,7 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 				await recordSessionOwnedWorkflow(context, created.id);
 				return await createSuccessResponse(created, 'create');
 			} catch (error) {
+				if (ctx.abortSignal?.aborted || isAbortError(error)) throw error;
 				const message = error instanceof Error ? error.message : 'Unknown error';
 
 				if (error instanceof FolderResolutionError) {
