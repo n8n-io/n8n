@@ -25,6 +25,51 @@ const nodeTypes = (workflow: ReturnType<typeof build>) =>
 	workflow.nodes?.map((node) => node.type) ?? [];
 
 describe('buildDailyInboxDigestWorkflow', () => {
+	describe('with only the steps that the user has answered', () => {
+		it('has no node before any step is shown', () => {
+			const workflow = build({ shownSteps: [] });
+
+			expect(workflow.nodes).toEqual([]);
+			expect(workflow.connections).toEqual({});
+		});
+
+		it('shows the schedule trigger once the schedule is answered', () => {
+			const workflow = build({ shownSteps: ['trigger'] });
+
+			expect(workflow.nodes?.map((node) => node.name)).toEqual(['Every day at 8:00 AM']);
+		});
+
+		it('shows the mailbox node once the mailbox is answered', () => {
+			const workflow = build({ shownSteps: ['trigger', 'read'] });
+
+			expect(nodeTypes(workflow)).toEqual([
+				'n8n-nodes-base.scheduleTrigger',
+				'n8n-nodes-base.gmail',
+			]);
+			expect(workflow.connections).toEqual({
+				'Every day at 8:00 AM': { main: [[{ node: 'Get unread emails', type: 'main', index: 0 }]] },
+			});
+		});
+
+		it('keeps the order of the steps, whatever order they were answered in', () => {
+			const workflow = build({ shownSteps: ['send', 'build', 'trigger'] });
+
+			expect(workflow.nodes?.map((node) => node.name)).toEqual([
+				'Every day at 8:00 AM',
+				'Group by priority',
+				'Email me the digest',
+			]);
+		});
+
+		it('connects only two steps that are both shown', () => {
+			const workflow = build({ shownSteps: ['trigger', 'build', 'send'] });
+
+			expect(workflow.connections).toEqual({
+				'Group by priority': { main: [[{ node: 'Email me the digest', type: 'main', index: 0 }]] },
+			});
+		});
+	});
+
 	it('chains the schedule, the mailbox, the digest and the delivery', () => {
 		const workflow = build();
 

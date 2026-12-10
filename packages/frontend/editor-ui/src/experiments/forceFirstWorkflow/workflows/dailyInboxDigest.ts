@@ -47,15 +47,20 @@ export interface DailyInboxDigestOptions {
 	slackCredential?: DigestCredential;
 	/** The channel or person the user chose. Without one, the Slack node has no target. */
 	slackTarget?: SlackTarget;
+	/**
+	 * The steps to put in the workflow. The flow adds them as the user answers, so the canvas grows
+	 * with the conversation. Without it, the workflow has every step.
+	 */
+	shownSteps?: DigestStep[];
 }
 
+/** The steps of the workflow, in the order they run. */
+export type DigestStep = 'trigger' | 'read' | 'build' | 'send';
+
+const DIGEST_STEPS: DigestStep[] = ['trigger', 'read', 'build', 'send'];
+
 /** Names of the nodes. They are shown on the canvas, so the caller translates them. */
-export interface DigestNodeNames {
-	trigger: string;
-	read: string;
-	build: string;
-	send: string;
-}
+export type DigestNodeNames = Record<DigestStep, string>;
 
 export const DEFAULT_DIGEST_OPTIONS: DailyInboxDigestOptions = {
 	format: 'priority',
@@ -219,74 +224,89 @@ function buildSendNode(
 	};
 }
 
+/** The nodes of every step, in the order of `DIGEST_STEPS`. */
+function buildNodes(
+	options: DailyInboxDigestOptions,
+	names: DigestNodeNames,
+): Array<NonNullable<WorkflowDataCreate['nodes']>[number]> {
+	const { format, hour, minute, weekdaysOnly, provider } = options;
+
+	return [
+		{
+			id: NODE_IDS.trigger,
+			name: names.trigger,
+			type: 'n8n-nodes-base.scheduleTrigger',
+			typeVersion: 1.2,
+			position: [0, 0],
+			parameters: {
+				rule: {
+					interval: [
+						weekdaysOnly
+							? {
+									field: 'weeks',
+									triggerAtDay: [1, 2, 3, 4, 5],
+									triggerAtHour: hour,
+									triggerAtMinute: minute,
+								}
+							: { field: 'days', triggerAtHour: hour, triggerAtMinute: minute },
+					],
+				},
+			},
+		},
+		withMailboxCredential(buildReadNode(provider, names.read), options),
+		{
+			id: NODE_IDS.build,
+			name: names.build,
+			type: 'n8n-nodes-base.set',
+			typeVersion: 3.4,
+			position: [480, 0],
+			// The digest covers all the emails, so one item goes on to the delivery step.
+			executeOnce: true,
+			parameters: {
+				mode: 'manual',
+				assignments: {
+					assignments: [
+						{
+							id: NODE_IDS.buildField,
+							name: 'digest',
+							type: 'string',
+							value: buildDigestExpression(format, provider, names.read),
+						},
+					],
+				},
+				options: {},
+			},
+		},
+		options.destination === 'email'
+			? withMailboxCredential(buildSendNode(options, names.send), options)
+			: buildSendNode(options, names.send),
+	];
+}
+
 /**
  * The first workflow of the force-the-first-workflow experiment: every day, read the unread
  * emails of the user's mailbox, build a digest and send it. The answers of the flow set the
- * digest format, the run time and cadence, and the mailbox.
+ * digest format, the run time and cadence, and the mailbox. `shownSteps` limits it to the steps
+ * the user has answered so far. A connection needs both of its steps.
  */
 export function buildDailyInboxDigestWorkflow(
 	options: DailyInboxDigestOptions,
 	names: DigestNodeNames,
 ): WorkflowDataCreate {
-	const { format, hour, minute, weekdaysOnly, provider } = options;
+	const shown = new Set(options.shownSteps ?? DIGEST_STEPS);
+	const connections: NonNullable<WorkflowDataCreate['connections']> = {};
+
+	DIGEST_STEPS.forEach((step, index) => {
+		const next = DIGEST_STEPS[index + 1];
+		if (next && shown.has(step) && shown.has(next)) {
+			connections[names[step]] = { main: [[{ node: names[next], type: 'main', index: 0 }]] };
+		}
+	});
 
 	return {
 		name: 'Daily inbox digest',
 		settings: { executionOrder: 'v1' },
-		nodes: [
-			{
-				id: NODE_IDS.trigger,
-				name: names.trigger,
-				type: 'n8n-nodes-base.scheduleTrigger',
-				typeVersion: 1.2,
-				position: [0, 0],
-				parameters: {
-					rule: {
-						interval: [
-							weekdaysOnly
-								? {
-										field: 'weeks',
-										triggerAtDay: [1, 2, 3, 4, 5],
-										triggerAtHour: hour,
-										triggerAtMinute: minute,
-									}
-								: { field: 'days', triggerAtHour: hour, triggerAtMinute: minute },
-						],
-					},
-				},
-			},
-			withMailboxCredential(buildReadNode(provider, names.read), options),
-			{
-				id: NODE_IDS.build,
-				name: names.build,
-				type: 'n8n-nodes-base.set',
-				typeVersion: 3.4,
-				position: [480, 0],
-				// The digest covers all the emails, so one item goes on to the delivery step.
-				executeOnce: true,
-				parameters: {
-					mode: 'manual',
-					assignments: {
-						assignments: [
-							{
-								id: NODE_IDS.buildField,
-								name: 'digest',
-								type: 'string',
-								value: buildDigestExpression(format, provider, names.read),
-							},
-						],
-					},
-					options: {},
-				},
-			},
-			options.destination === 'email'
-				? withMailboxCredential(buildSendNode(options, names.send), options)
-				: buildSendNode(options, names.send),
-		],
-		connections: {
-			[names.trigger]: { main: [[{ node: names.read, type: 'main', index: 0 }]] },
-			[names.read]: { main: [[{ node: names.build, type: 'main', index: 0 }]] },
-			[names.build]: { main: [[{ node: names.send, type: 'main', index: 0 }]] },
-		},
+		nodes: buildNodes(options, names).filter((_, index) => shown.has(DIGEST_STEPS[index])),
+		connections,
 	};
 }

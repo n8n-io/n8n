@@ -54,7 +54,7 @@ function renderView() {
 		connections: {},
 	} as unknown as Awaited<ReturnType<typeof workflowsStore.updateWorkflow>>);
 
-	return renderComponent({ pinia });
+	return { ...renderComponent({ pinia }), workflowsStore };
 }
 
 type View = ReturnType<typeof renderView>;
@@ -93,6 +93,35 @@ describe('FirstWorkflowView', () => {
 
 		await waitFor(() => expect(view.getByTestId('first-workflow-question')).toBeInTheDocument());
 		expect(view.getByTestId('first-workflow-option-slack')).toBeInTheDocument();
+	});
+
+	it('adds a node to the workflow with each answer', async () => {
+		const { workflowsStore, getByTestId } = renderView();
+		const savedNodeTypes = () =>
+			vi
+				.mocked(workflowsStore.updateWorkflow)
+				.mock.calls.at(-1)?.[1]
+				.nodes?.map((node) => node.type);
+
+		// The format answers first, and it sets the digest step.
+		await fireEvent.click(getByTestId('first-workflow-next'));
+		await waitFor(() => expect(savedNodeTypes()).toEqual(['n8n-nodes-base.set']));
+
+		// The schedule adds the trigger.
+		await fireEvent.click(getByTestId('first-workflow-next'));
+		await waitFor(() =>
+			expect(savedNodeTypes()).toEqual(['n8n-nodes-base.scheduleTrigger', 'n8n-nodes-base.set']),
+		);
+
+		// The mailbox adds the node that reads the inbox.
+		await fireEvent.click(getByTestId('first-workflow-next'));
+		await waitFor(() =>
+			expect(savedNodeTypes()).toEqual([
+				'n8n-nodes-base.scheduleTrigger',
+				'n8n-nodes-base.gmail',
+				'n8n-nodes-base.set',
+			]),
+		);
 	});
 
 	it('records what the user pressed in the chat as their answer', async () => {
