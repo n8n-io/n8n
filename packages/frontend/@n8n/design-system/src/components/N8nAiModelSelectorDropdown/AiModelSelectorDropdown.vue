@@ -3,6 +3,7 @@
 	lang="ts"
 	generic="TData extends AiModelSelectorMenuItemData = AiModelSelectorMenuItemData"
 >
+import type { Placement } from '@floating-ui/vue';
 import { truncateBeforeLast } from '@n8n/utils/string/truncate';
 import { Primitive } from 'reka-ui';
 import { computed, getCurrentInstance, useCssModule, useTemplateRef } from 'vue';
@@ -38,6 +39,8 @@ const {
 	noMatchLabel,
 	showBorder = true,
 	disabled = false,
+	placement = 'bottom-start',
+	menuWidth = 'var(--reka-dropdown-menu-trigger-width)',
 	dataTestId,
 	credentialDataTestId,
 } = defineProps<{
@@ -61,6 +64,10 @@ const {
 	showBorder?: boolean;
 	/** Whether the trigger is disabled and cannot open the dropdown. */
 	disabled?: boolean;
+	/** Placement of the dropdown menu relative to its trigger. */
+	placement?: Placement;
+	/** CSS width of the dropdown menu panel. */
+	menuWidth?: string;
 	/** Test id applied to the trigger button. */
 	dataTestId: string;
 	/** Test id applied to the selected credential label. */
@@ -77,6 +84,14 @@ const emit = defineEmits<{
 }>();
 
 defineSlots<{
+	trigger?: (props: {
+		selectedLabel: string;
+		selectedCredentialName?: string;
+		credentialsMissing: boolean;
+		restrictedLabel?: string;
+		isLoading: boolean;
+		disabled: boolean;
+	}) => void;
 	'trigger-leading'?: (props: { ui: { class: string } }) => void;
 	'item-leading'?: (props: { item: AiModelSelectorMenuItem<TData>; ui: { class: string } }) => void;
 	'item-restricted'?: (props: { item: AiModelSelectorMenuItem<TData> }) => void;
@@ -117,56 +132,66 @@ defineExpose({
 		:items="items"
 		:empty-text="noMatchLabel"
 		v-bind="searchListenerAttrs"
-		placement="bottom-start"
+		:placement="placement"
 		teleported
 		searchable
-		width="var(--reka-dropdown-menu-trigger-width)"
+		:width="menuWidth"
 		:sub-menu-max-height="SUB_MENU_MAX_HEIGHT"
 		@select="handleSelect"
 	>
 		<template #trigger>
-			<Primitive
-				as="button"
-				:class="[$style.dropdownButton, !showBorder && $style.dropdownButtonBorderless]"
+			<slot
+				name="trigger"
+				:selected-label="selectedLabel"
+				:selected-credential-name="selectedCredentialName"
+				:credentials-missing="credentialsMissing"
+				:restricted-label="restrictedLabel"
+				:is-loading="isLoading"
 				:disabled="disabled"
-				:data-test-id="dataTestId"
 			>
-				<div :class="$style.selected">
-					<slot name="trigger-leading" :ui="{ class: $style.icon }" />
-					<div :class="$style.selectedLabel">
-						<N8nText bold truncate>
-							{{ truncateBeforeLast(selectedLabel, MAX_SELECTED_NAME_CHARS) }}
-						</N8nText>
-						<span v-if="isLoading" :class="$style.loading"></span>
-						<N8nBadge
-							v-else-if="restrictedLabel"
-							variant="danger"
-							size="xxsmall"
-							:class="$style.badge"
-							data-test-id="ai-model-selector-restricted-badge"
-						>
-							{{ restrictedLabel }}
-						</N8nBadge>
-						<N8nBadge
-							v-else-if="credentialsMissing"
-							variant="danger"
-							size="xxsmall"
-							:class="$style.badge"
-						>
-							{{ resolvedCredentialsMissingLabel }}
-						</N8nBadge>
-						<N8nText
-							v-else-if="selectedCredentialName"
-							bold
-							color="text-light"
-							:data-test-id="credentialDataTestId"
-						>
-							{{ truncateBeforeLast(selectedCredentialName, MAX_SELECTED_NAME_CHARS) }}
-						</N8nText>
+				<Primitive
+					as="button"
+					:class="[$style.dropdownButton, !showBorder && $style.dropdownButtonBorderless]"
+					:disabled="disabled"
+					:data-test-id="dataTestId"
+				>
+					<div :class="$style.selected">
+						<slot name="trigger-leading" :ui="{ class: $style.icon }" />
+						<div :class="$style.selectedLabel">
+							<N8nText bold truncate>
+								{{ truncateBeforeLast(selectedLabel, MAX_SELECTED_NAME_CHARS) }}
+							</N8nText>
+							<span v-if="isLoading" :class="$style.loading"></span>
+							<N8nBadge
+								v-else-if="restrictedLabel"
+								variant="danger"
+								size="xxsmall"
+								:class="$style.badge"
+								data-test-id="ai-model-selector-restricted-badge"
+							>
+								{{ restrictedLabel }}
+							</N8nBadge>
+							<N8nBadge
+								v-else-if="credentialsMissing"
+								variant="danger"
+								size="xxsmall"
+								:class="$style.badge"
+							>
+								{{ resolvedCredentialsMissingLabel }}
+							</N8nBadge>
+							<N8nText
+								v-else-if="selectedCredentialName"
+								bold
+								color="text-light"
+								:data-test-id="credentialDataTestId"
+							>
+								{{ truncateBeforeLast(selectedCredentialName, MAX_SELECTED_NAME_CHARS) }}
+							</N8nText>
+						</div>
 					</div>
-				</div>
-				<N8nIcon :class="$style.chevron" icon="chevron-down" size="medium" />
-			</Primitive>
+					<N8nIcon :class="$style.chevron" icon="chevron-down" size="medium" />
+				</Primitive>
+			</slot>
 		</template>
 
 		<template #item-leading="{ item, ui }">

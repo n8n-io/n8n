@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { Placement } from '@floating-ui/vue';
 import { computed, onMounted, ref, useTemplateRef, watch } from 'vue';
 import {
 	N8nAiModelSelectorDropdown,
@@ -110,6 +111,8 @@ const {
 	disabled?: boolean;
 	/** Render credential modals outside the current container. */
 	credentialModalAppendToBody?: boolean;
+	placement?: Placement;
+	menuWidth?: string;
 }>();
 
 const emit = defineEmits<{
@@ -781,12 +784,17 @@ defineExpose({
 			:restricted-label="restrictedLabel"
 			:no-match-label="i18n.baseText('agents.modelSelector.noMatch')"
 			:disabled="disabled"
+			:placement="placement"
+			:menu-width="menuWidth"
 			data-test-id="agent-model-selector"
 			credential-data-test-id="agent-model-selector-credential"
 			@search="handleSearch"
 			@select="onSelect"
 			@update:model-value="(open: boolean) => !open && emit('close')"
 		>
+			<template v-if="$slots.trigger" #trigger="slotProps">
+				<slot name="trigger" v-bind="slotProps" />
+			</template>
 			<template #trigger-leading="{ ui }">
 				<ModelSelectorTriggerIcon
 					:credential-type-name="triggerCredentialTypeName"

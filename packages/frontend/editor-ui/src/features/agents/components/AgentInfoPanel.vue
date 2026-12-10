@@ -7,7 +7,13 @@ import AgentPanel from './AgentPanel.vue';
  */
 import { computed, ref, useId, watch } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
-import { N8nCallout, N8nIconButton, N8nMarkdownEditor, N8nText } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nCallout,
+	N8nIconButton,
+	N8nMarkdownEditor,
+	N8nText,
+} from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 
 import { getDebounceTime } from '@n8n/composables/useDebounce';
@@ -43,6 +49,8 @@ const props = withDefaults(
 		projectId?: string;
 		showModel?: boolean;
 		showInstructions?: boolean;
+		/** Render only a compact pill trigger for the model selector dropdown (used on the canvas). */
+		pill?: boolean;
 		/**
 		 * Emit instructions edits per keystroke instead of debounced. For hosts
 		 * whose updates are cheap local writes (inline agent → node parameter);
@@ -55,6 +63,7 @@ const props = withDefaults(
 		embedded: false,
 		showModel: true,
 		showInstructions: true,
+		pill: false,
 		immediateUpdates: false,
 	},
 );
@@ -292,7 +301,41 @@ defineExpose({ focusInstructions, focusModel });
 </script>
 
 <template>
+	<AgentModelSelector
+		v-if="props.pill"
+		ref="modelSelector"
+		:disabled="props.disabled"
+		:selected-model="selectedAgent"
+		:credentials="pickerCredentials"
+		:models-by-provider="pickerModels"
+		:is-loading="isLoading"
+		:project-id="projectId"
+		:warn-missing-credentials="true"
+		:bound-credential-id="props.config?.credential ?? null"
+		placement="bottom-end"
+		menu-width="300px"
+		data-testid="agent-model-selector"
+		@change="onModelChange"
+		@select-credential="onSelectCredential"
+		@close="pendingOllamaCredential = null"
+	>
+		<template #trigger="{ disabled: triggerDisabled }">
+			<N8nButton
+				variant="outline"
+				size="small"
+				icon="brain"
+				:disabled="triggerDisabled"
+				:class="$style.modelPillButton"
+				:label="
+					modelToString(props.config?.model) ||
+					i18n.baseText('agents.builder.visualization.chooseModel')
+				"
+				data-testid="agent-visualization-model"
+			/>
+		</template>
+	</AgentModelSelector>
 	<AgentPanel
+		v-else
 		:header="i18n.baseText('agents.builder.agent.title')"
 		header-visibility="visually-hidden"
 		data-testid="agent-info-panel"
@@ -396,6 +439,13 @@ defineExpose({ focusInstructions, focusModel });
 	flex-direction: column;
 	gap: var(--spacing--lg);
 	width: 100%;
+}
+
+.modelPillButton {
+	min-width: 0;
+	max-width: calc(var(--height--5xl) * 3);
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .panels > * {
