@@ -20,6 +20,7 @@ import { useWorkflowExecutionStateStore } from '../stores/workflowExecutionState
 import { useNodeTypesStore } from '../stores/nodeTypes.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useRBACStore } from '@n8n/stores/rbac.store';
 import { renderComponent } from '@/__tests__/render';
 import NodeView from './NodeView.vue';
 import {
@@ -28,8 +29,8 @@ import {
 	SET_NODE_TYPE,
 	SPLIT_IN_BATCHES_NODE_TYPE,
 	STICKY_NODE_TYPE,
-	VIEWS,
 } from '../constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { WorkflowIdKey, WorkflowDocumentStoreKey } from '../constants/injectionKeys';
 import { computed, defineComponent, nextTick, shallowRef } from 'vue';
 import { nodeViewEventBus } from '@/app/event-bus';
@@ -41,7 +42,9 @@ import {
 	AddNodeCommand,
 	AddNodeGroupCommand,
 	BulkCommand,
+	historyBus,
 } from '@/app/models/history';
+import type { RevertChangeNodeVersionPayload } from '@/app/models/history';
 import { useNodeCreatorStore } from '@/features/shared/nodeCreator/nodeCreator.store';
 import { useCanvasStore } from '@/app/stores/canvas.store';
 import { DEFAULT_NODE_SIZE, snapPositionToGrid } from '@/app/utils/nodeViewUtils';
@@ -101,6 +104,13 @@ const routeMock = vi.hoisted(() => ({
 	// mock has to carry it — a missing `meta` throws while Vue renders.
 	meta: {} as Record<string, unknown>,
 }));
+
+// Experiment cleanup (158_build_manually_by_default)
+const buildManuallyStore = vi.hoisted(() => ({ isComposerVariant: false }));
+vi.mock('@/experiments/buildManuallyByDefault/stores/buildManuallyByDefault.store', () => ({
+	useBuildManuallyByDefaultStore: () => buildManuallyStore,
+}));
+// EOF Experiment cleanup
 
 vi.mock('vue-router', () => ({
 	useRouter: () => routerMock,
@@ -228,6 +238,9 @@ describe('NodeView', () => {
 						</>`,
 					}),
 					LazySetupWorkflowCredentialsButton: { render: () => null },
+					LazyEmptyCanvasComposer: {
+						template: '<div data-test-id="empty-canvas-composer-stub" />',
+					},
 					WorkflowCanvas: defineComponent({
 						emits: [
 							'copy:nodes',
@@ -1022,6 +1035,165 @@ describe('NodeView', () => {
 		});
 	});
 
+	describe('Revert of a node version change', () => {
+		const payload = (): RevertChangeNodeVersionPayload => ({
+			nodeId: 'set-1',
+			restoreTo: { name: 'Set', typeVersion: 1, parameters: { mode: 'manual' } },
+			fromVersion: 2,
+			connections: [],
+			onBeforeRevert: vi.fn(),
+			onStale: vi.fn(),
+		});
+
+		beforeEach(() => {
+			workflowDocumentStore.setNodes([
+				createTestNode({
+					id: 'set-1',
+					type: SET_NODE_TYPE,
+					name: 'Set',
+					typeVersion: 2,
+					parameters: { mode: 'raw' },
+				}),
+			]);
+			useNodeTypesStore().setNodeTypes([
+				mockNodeTypeDescription({ name: SET_NODE_TYPE, version: [1, 2] }),
+			]);
+		});
+
+		it('reverts the node inside the emit on an editable canvas', async () => {
+			routeMock.meta = { nodeView: true };
+			useWorkflowsListStore().addWorkflow(
+				createTestWorkflow({ id: 'w0', scopes: ['workflow:read', 'workflow:update'] }),
+			);
+			const { findByTestId } = renderNodeView();
+			await findByTestId('canvas-stub-replace-first');
+			expect(workflowDocumentStore.getNodeById('set-1')?.typeVersion).toBe(2);
+			const revert = payload();
+			// The store mutates the node in place, so keep what the handler receives.
+			const onBeforeRevert = vi.fn((live: RevertChangeNodeVersionPayload['restoreTo']) => ({
+				typeVersion: live.typeVersion,
+				parameters: { ...live.parameters },
+			}));
+
+			historyBus.emit('revertChangeNodeVersion', { ...revert, onBeforeRevert });
+
+			expect(onBeforeRevert).toHaveBeenCalledTimes(1);
+			expect(onBeforeRevert).toHaveReturnedWith({ typeVersion: 2, parameters: { mode: 'raw' } });
+			expect(workflowDocumentStore.getNodeById('set-1')).toMatchObject({
+				typeVersion: 1,
+				parameters: { mode: 'manual' },
+			});
+		});
+
+		it.each([
+			['canvas', () => (routeMock.name = VIEWS.DEMO)],
+			['route', () => (routeMock.meta = { nodeView: true, readOnlyCanvas: true })],
+		])('ignores the revert on a read-only %s', async (_, makeReadOnly) => {
+			useWorkflowsListStore().addWorkflow(
+				createTestWorkflow({ id: 'w0', scopes: ['workflow:read', 'workflow:update'] }),
+			);
+			makeReadOnly();
+			const { findByTestId } = renderNodeView();
+			await findByTestId('canvas-stub-replace-first');
+			const revert = payload();
+
+			historyBus.emit('revertChangeNodeVersion', revert);
+
+			expect(revert.onBeforeRevert).not.toHaveBeenCalled();
+			// A read-only canvas keeps the entry: the revert can still run once editing is back.
+			expect(revert.onStale).not.toHaveBeenCalled();
+			expect(workflowDocumentStore.getNodeById('set-1')).toMatchObject({
+				typeVersion: 2,
+				parameters: { mode: 'raw' },
+			});
+		});
+	});
+
+	// Experiment cleanup (158_build_manually_by_default)
+	describe('Empty canvas composer', () => {
+		function setInstanceAi({ setupCompleted }: { setupCompleted: boolean }) {
+			const settingsStore = useSettingsStore();
+			settingsStore.settings.activeModules = ['instance-ai'];
+			settingsStore.moduleSettings = {
+				'instance-ai': {
+					enabled: true,
+					setupCompleted,
+					mcpConnectionsAvailable: true,
+					browserUseEnabled: true,
+					proxyEnabled: false,
+					cloudManaged: false,
+					sandboxEnabled: true,
+					workflowBuilderAvailable: true,
+					sandboxUnavailableReason: null,
+					runDebugEnabled: false,
+					workflowSuggestionsEnabled: false,
+					assistantAgentEnabled: false,
+				},
+			};
+			useRBACStore().setGlobalScopes(['instanceAi:message']);
+		}
+
+		beforeEach(() => {
+			buildManuallyStore.isComposerVariant = true;
+			setInstanceAi({ setupCompleted: true });
+			// An editable workflow, so only the case under test makes the canvas read-only.
+			routeMock.name = VIEWS.NEW_WORKFLOW;
+			routeMock.meta = { nodeView: true };
+			useWorkflowsListStore().addWorkflow(
+				createTestWorkflow({ id: 'w0', scopes: ['workflow:read', 'workflow:update'] }),
+			);
+		});
+
+		afterEach(() => {
+			buildManuallyStore.isComposerVariant = false;
+		});
+
+		it('shows the composer in the canvas-composer arm', async () => {
+			const { findByTestId } = renderNodeView();
+
+			expect(await findByTestId('empty-canvas-composer-stub')).toBeInTheDocument();
+		});
+
+		it('does not show the composer in the other arms', async () => {
+			buildManuallyStore.isComposerVariant = false;
+
+			const { findByTestId, queryByTestId } = renderNodeView();
+
+			await findByTestId('canvas-stub-copy');
+			expect(queryByTestId('empty-canvas-composer-stub')).not.toBeInTheDocument();
+		});
+
+		it('does not show the composer before the Assistant setup is finished', async () => {
+			setInstanceAi({ setupCompleted: false });
+			// An admin can open the Assistant before setup, but a prompt cannot start a thread yet.
+			useRBACStore().setGlobalScopes(['instanceAi:message', 'instanceAi:manage']);
+
+			const { findByTestId, queryByTestId } = renderNodeView();
+
+			await findByTestId('canvas-stub-copy');
+			expect(queryByTestId('empty-canvas-composer-stub')).not.toBeInTheDocument();
+		});
+
+		it('does not show the composer on a template import, which fills the canvas after it renders', async () => {
+			routeMock.name = VIEWS.TEMPLATE_IMPORT;
+
+			const { findByTestId, queryByTestId } = renderNodeView();
+
+			await findByTestId('canvas-stub-copy');
+			expect(queryByTestId('empty-canvas-composer-stub')).not.toBeInTheDocument();
+		});
+
+		it('does not show the composer on a read-only canvas', async () => {
+			routeMock.name = VIEWS.DEMO;
+
+			const { findByTestId, queryByTestId } = renderNodeView();
+
+			await findByTestId('canvas-stub-copy');
+			expect(queryByTestId('empty-canvas-composer-stub')).not.toBeInTheDocument();
+		});
+	});
+	// EOF Experiment cleanup
+
 	describe('Canvas-only mode', () => {
 		it('shows the n8n logo on the canvas when canvas-only mode is enabled', async () => {
 			useSettingsStore().settings.canvasOnly = true;
@@ -1157,10 +1329,10 @@ describe('NodeView', () => {
 
 		const incompatible = createTestNode({ type: SET_NODE_TYPE, name: 'Incompatible' });
 		const blockingReason: EngineCompatibilityReason = {
-			code: 'ERROR_WORKFLOW',
+			code: 'END_USER_CREDENTIALS',
 			kind: 'temporary',
 			severity: 'blocking',
-			message: 'Engine v2 does not run an error workflow yet.',
+			message: 'Engine v2 does not support end-user credentials yet.',
 		};
 
 		// A reason for every node of the incompatible type, so the button follows the canvas.
@@ -1195,7 +1367,9 @@ describe('NodeView', () => {
 
 			const aboveToolbar = await findByTestId('node-creation-stub-above-toolbar');
 			expect(aboveToolbar).toContainElement(await findByTestId(BUTTON));
-			expect(await reasonsText(findByTestId)).toContain("Error workflows aren't supported yet.");
+			expect(await reasonsText(findByTestId)).toContain(
+				"End-user credentials aren't supported yet.",
+			);
 		});
 
 		// Enter on the focused button must open the findings, not the panel of the selected node.

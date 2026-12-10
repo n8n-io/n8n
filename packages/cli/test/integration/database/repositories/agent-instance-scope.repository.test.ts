@@ -64,6 +64,24 @@ describe('AgentRepository instance scope', () => {
 			expect(rows[0]).toMatchObject({ name: 'Renamed agent', scope: 'instance' });
 		});
 
+		it('stores a config and replaces it on the next start', async () => {
+			const config = { name: 'Instance agent', model: '', instructions: 'First.' };
+			await ensureInstanceAgent(instanceAgentId, 'Instance agent', config);
+			expect((await agentRepo.findOneByOrFail({ id: instanceAgentId })).schema).toEqual(config);
+
+			const next = { ...config, instructions: 'Second.' };
+			await ensureInstanceAgent(instanceAgentId, 'Instance agent', next);
+			expect((await agentRepo.findOneByOrFail({ id: instanceAgentId })).schema).toEqual(next);
+		});
+
+		it('keeps the stored config when a start gives none', async () => {
+			const config = { name: 'Instance agent', model: '', instructions: 'First.' };
+			await ensureInstanceAgent(instanceAgentId, 'Instance agent', config);
+			await ensureInstanceAgent(instanceAgentId, 'Instance agent');
+
+			expect((await agentRepo.findOneByOrFail({ id: instanceAgentId })).schema).toEqual(config);
+		});
+
 		it('refuses to take over a project agent with the same id', async () => {
 			await expect(ensureInstanceAgent(projectAgentId, 'Taken over')).rejects.toThrow(
 				'exists as a project agent',

@@ -207,6 +207,8 @@ export const MCP_BUILD_KEY_SUPPORT: Record<
 	// declaring them needs no build-side setup.
 	processExpectations: 'supported',
 	outcomeExpectations: 'supported',
+	// Read by a `--mocking sim` run after the build; the build needs nothing from it.
+	simSetup: 'supported',
 	// Forbidden legacy key — the schema rejects it at load, so it can never
 	// reach this check; classified only to keep the map schema-complete.
 	buildExpectations: 'supported',

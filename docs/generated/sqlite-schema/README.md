@@ -41,7 +41,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [agent_thread_grants](agent_thread_grants.md) | 4 |  | table |
 | [agent_version_skill_dependency](agent_version_skill_dependency.md) | 4 |  | table |
 | [agent_workflow_dependency](agent_workflow_dependency.md) | 3 |  | table |
-| [agents](agents.md) | 20 |  | table |
+| [agents](agents.md) | 21 |  | table |
 | [agents_memory_entries](agents_memory_entries.md) | 13 |  | table |
 | [agents_memory_entry_candidates](agents_memory_entry_candidates.md) | 14 |  | table |
 | [agents_memory_entry_locks](agents_memory_entry_locks.md) | 6 |  | table |
@@ -59,6 +59,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [app](app.md) | 8 |  | table |
 | [app_artifact](app_artifact.md) | 8 |  | table |
 | [app_version](app_version.md) | 13 |  | table |
+| [assistant_usage_event](assistant_usage_event.md) | 14 |  | table |
 | [auth_identity](auth_identity.md) | 5 |  | table |
 | [auth_provider_sync_history](auth_provider_sync_history.md) | 11 |  | table |
 | [binary_data](binary_data.md) | 9 |  | table |
@@ -128,19 +129,21 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [mcp_server](mcp_server.md) | 9 |  | table |
 | [mcp_server_block](mcp_server_block.md) | 4 |  | table |
 | [mcp_server_connection](mcp_server_connection.md) | 6 |  | table |
+| [mcp_server_reserved_slug](mcp_server_reserved_slug.md) | 3 |  | table |
 | [mcp_server_tool](mcp_server_tool.md) | 11 |  | table |
+| [mcp_server_tool_call](mcp_server_tool_call.md) | 14 |  | table |
 | [migration_finding](migration_finding.md) | 10 |  | table |
 | [migration_finding_sync](migration_finding_sync.md) | 3 |  | table |
 | [migration_workflow_owner](migration_workflow_owner.md) | 7 |  | table |
-| [oauth_access_tokens](oauth_access_tokens.md) | 3 |  | table |
+| [oauth_access_tokens](oauth_access_tokens.md) | 5 |  | table |
 | [oauth_authorization_codes](oauth_authorization_codes.md) | 13 |  | table |
-| [oauth_clients](oauth_clients.md) | 10 |  | table |
-| [oauth_refresh_tokens](oauth_refresh_tokens.md) | 8 |  | table |
-| [oauth_user_consents](oauth_user_consents.md) | 5 |  | table |
+| [oauth_client_credential](oauth_client_credential.md) | 12 |  | table |
+| [oauth_clients](oauth_clients.md) | 11 |  | table |
+| [oauth_refresh_tokens](oauth_refresh_tokens.md) | 10 |  | table |
+| [oauth_user_consents](oauth_user_consents.md) | 6 |  | table |
 | [poller_state](poller_state.md) | 7 |  | table |
 | [processed_data](processed_data.md) | 5 |  | table |
 | [project](project.md) | 9 |  | table |
-| [project_execution_limit](project_execution_limit.md) | 4 |  | table |
 | [project_pool_settings](project_pool_settings.md) | 4 |  | table |
 | [project_relation](project_relation.md) | 5 |  | table |
 | [project_secrets_provider_access](project_secrets_provider_access.md) | 5 |  | table |
@@ -148,7 +151,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [promotion_environment](promotion_environment.md) | 9 |  | table |
 | [promotion_environment_project](promotion_environment_project.md) | 5 |  | table |
 | [promotion_provider](promotion_provider.md) | 8 |  | table |
-| [promotion_review](promotion_review.md) | 10 |  | table |
+| [promotion_review](promotion_review.md) | 11 |  | table |
 | [promotion_run](promotion_run.md) | 8 |  | table |
 | [role](role.md) | 7 |  | table |
 | [role_mapping_rule](role_mapping_rule.md) | 7 |  | table |
@@ -163,7 +166,8 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [self_healing_configuration_workflow](self_healing_configuration_workflow.md) | 3 |  | table |
 | [self_healing_investigation](self_healing_investigation.md) | 13 |  | table |
 | [self_healing_result](self_healing_result.md) | 14 |  | table |
-| [service_account_details](service_account_details.md) | 4 |  | table |
+| [service_account_client_credential](service_account_client_credential.md) | 7 |  | table |
+| [service_account_details](service_account_details.md) | 6 |  | table |
 | [settings](settings.md) | 3 |  | table |
 | [shared_credentials](shared_credentials.md) | 5 |  | table |
 | [shared_knowledge_collection](shared_knowledge_collection.md) | 5 |  | table |
@@ -172,7 +176,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [skill_file](skill_file.md) | 6 |  | table |
 | [skill_source](skill_source.md) | 15 |  | table |
 | [skill_source_link](skill_source_link.md) | 14 |  | table |
-| [skill_version](skill_version.md) | 12 |  | table |
+| [skill_version](skill_version.md) | 14 |  | table |
 | [tag_entity](tag_entity.md) | 4 |  | table |
 | [test_case_execution](test_case_execution.md) | 16 |  | table |
 | [test_run](test_run.md) | 16 |  | table |
@@ -185,7 +189,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [type_availability_policy](type_availability_policy.md) | 7 |  | table |
 | [type_availability_policy_attachment](type_availability_policy_attachment.md) | 6 |  | table |
 | [type_availability_policy_scope](type_availability_policy_scope.md) | 8 |  | table |
-| [user](user.md) | 16 |  | table |
+| [user](user.md) | 17 |  | table |
 | [user_api_keys](user_api_keys.md) | 9 |  | table |
 | [user_favorites](user_favorites.md) | 4 |  | table |
 | [variables](variables.md) | 5 |  | table |
@@ -312,6 +316,8 @@ erDiagram
 "app_version" }o--o| "app_artifact" : "FOREIGN KEY (bundleArtifactId) REFERENCES app_artifact (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "app_version" }o--|| "app_artifact" : "FOREIGN KEY (sourceArtifactId) REFERENCES app_artifact (id) ON UPDATE NO ACTION ON DELETE RESTRICT MATCH NONE"
 "app_version" }o--|| "app" : "FOREIGN KEY (appId) REFERENCES app (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"assistant_usage_event" }o--o| "project" : "FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"assistant_usage_event" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "auth_identity" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE NO ACTION MATCH NONE"
 "chat_hub_agent_tools" |o--|| "chat_hub_tools" : "FOREIGN KEY (toolId) REFERENCES chat_hub_tools (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "chat_hub_agent_tools" |o--|| "chat_hub_agents" : "FOREIGN KEY (agentId) REFERENCES chat_hub_agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
@@ -403,23 +409,32 @@ erDiagram
 "mcp_server_connection" |o--|| "oauth_clients" : "FOREIGN KEY (oauthClientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "mcp_server_connection" |o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "mcp_server_connection" |o--|| "mcp_server" : "FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"mcp_server_reserved_slug" }o--|| "mcp_server" : "FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "mcp_server_tool" }o--|| "mcp_server" : "FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"mcp_server_tool_call" }o--o| "oauth_clients" : "FOREIGN KEY (oauthClientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"mcp_server_tool_call" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"mcp_server_tool_call" }o--o| "mcp_server_tool" : "FOREIGN KEY (toolId) REFERENCES mcp_server_tool (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"mcp_server_tool_call" }o--|| "mcp_server" : "FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "migration_finding" }o--|| "workflow_entity" : "FOREIGN KEY (workflowId) REFERENCES workflow_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "migration_workflow_owner" }o--o| "user" : "FOREIGN KEY (assignedById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "migration_workflow_owner" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "migration_workflow_owner" |o--|| "workflow_entity" : "FOREIGN KEY (workflowId) REFERENCES workflow_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "oauth_access_tokens" }o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "oauth_access_tokens" }o--|| "oauth_clients" : "FOREIGN KEY (clientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"oauth_access_tokens" }o--o| "oauth_client_credential" : "FOREIGN KEY (credentialId) REFERENCES oauth_client_credential (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "oauth_authorization_codes" }o--|| "oauth_clients" : "FOREIGN KEY (clientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "oauth_authorization_codes" }o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
-"oauth_refresh_tokens" }o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"oauth_client_credential" }o--o| "user" : "FOREIGN KEY (revokedById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"oauth_client_credential" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"oauth_client_credential" }o--|| "oauth_clients" : "FOREIGN KEY (clientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"oauth_clients" }o--o| "service_account_details" : "FOREIGN KEY (serviceAccountId) REFERENCES service_account_details (userId) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "oauth_refresh_tokens" }o--|| "oauth_clients" : "FOREIGN KEY (clientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
-"oauth_user_consents" }o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"oauth_refresh_tokens" }o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "oauth_user_consents" }o--|| "oauth_clients" : "FOREIGN KEY (clientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"oauth_user_consents" }o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "poller_state" |o--|| "workflow_entity" : "FOREIGN KEY (workflowId) REFERENCES workflow_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "processed_data" |o--|| "workflow_entity" : "FOREIGN KEY (workflowId) REFERENCES workflow_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "project" }o--o| "user" : "FOREIGN KEY (creatorId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
-"project_execution_limit" |o--|| "project" : "FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "project_pool_settings" |o--|| "project" : "FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "project_relation" }o--|| "role" : "FOREIGN KEY (role) REFERENCES role (slug) ON UPDATE NO ACTION ON DELETE NO ACTION MATCH NONE"
 "project_relation" |o--|| "project" : "FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
@@ -433,6 +448,7 @@ erDiagram
 "promotion_review" }o--o| "user" : "FOREIGN KEY (approvedById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "promotion_review" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "promotion_review" }o--o| "promotion_environment" : "FOREIGN KEY (environmentId) REFERENCES promotion_environment (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"promotion_review" }o--o| "project" : "FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "promotion_run" }o--o| "promotion_review" : "FOREIGN KEY (reviewId) REFERENCES promotion_review (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "promotion_run" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "promotion_run" }o--o| "promotion_environment" : "FOREIGN KEY (environmentId) REFERENCES promotion_environment (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
@@ -458,7 +474,10 @@ erDiagram
 "self_healing_result" }o--|| "project" : "FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "self_healing_result" }o--|| "workflow_entity" : "FOREIGN KEY (workflowId) REFERENCES workflow_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "self_healing_result" }o--|| "self_healing_configuration" : "FOREIGN KEY (configurationId) REFERENCES self_healing_configuration (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"service_account_client_credential" |o--|| "trusted_source" : "FOREIGN KEY (trustedSourceId) REFERENCES trusted_source (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"service_account_client_credential" |o--|| "service_account_details" : "FOREIGN KEY (serviceAccountId) REFERENCES service_account_details (userId) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "service_account_details" |o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"service_account_details" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "shared_credentials" |o--|| "project" : "FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "shared_credentials" |o--|| "credentials_entity" : "FOREIGN KEY (credentialsId) REFERENCES credentials_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "shared_knowledge_collection" |o--|| "project" : "FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
@@ -897,6 +916,7 @@ erDiagram
   varchar_36_ activeVersionId FK
   varchar_36_ approvalWorkflowId FK
   boolean availableInMCP
+  BOOLEAN collectTraces
   datetime_3_ createdAt
   varchar_36_ id PK
   varchar identityId FK
@@ -1090,6 +1110,22 @@ erDiagram
   varchar_255_ label
   INTEGER sourceArtifactId FK
   datetime_3_ updatedAt
+}
+"assistant_usage_event" {
+  INTEGER cacheReadTokens
+  INTEGER cacheWriteTokens
+  datetime_3_ createdAt
+  TEXT data
+  INTEGER id
+  INTEGER inputTokens
+  varchar_128_ model
+  INTEGER outputTokens
+  varchar_36_ projectId FK
+  varchar_64_ resourceId
+  varchar_32_ resourceType
+  varchar_128_ threadId
+  varchar_64_ type
+  varchar userId FK
 }
 "auth_identity" {
   timestamp createdAt
@@ -1779,6 +1815,11 @@ erDiagram
   varchar serverId PK
   varchar userId PK
 }
+"mcp_server_reserved_slug" {
+  datetime_3_ reservedAt
+  varchar serverId FK
+  varchar_128_ slug PK
+}
 "mcp_server_tool" {
   datetime_3_ createdAt
   TEXT description
@@ -1791,6 +1832,22 @@ erDiagram
   TEXT toolData
   varchar_64_ toolName
   datetime_3_ updatedAt
+}
+"mcp_server_tool_call" {
+  varchar_255_ clientName
+  INTEGER durationMs
+  TEXT errorMessage
+  varchar_36_ executionId
+  INTEGER id
+  varchar oauthClientId FK
+  varchar serverId FK
+  datetime_3_ startedAt
+  varchar_16_ status
+  varchar_36_ targetId
+  varchar toolId FK
+  varchar_16_ toolKind
+  varchar_64_ toolName
+  varchar userId FK
 }
 "migration_finding" {
   datetime_3_ createdAt
@@ -1820,6 +1877,8 @@ erDiagram
 }
 "oauth_access_tokens" {
   varchar clientId FK
+  VARCHAR credentialId FK
+  VARCHAR resource
   varchar token PK
   varchar userId FK
 }
@@ -1838,6 +1897,20 @@ erDiagram
   boolean used
   varchar userId FK
 }
+"oauth_client_credential" {
+  varchar clientId FK
+  datetime_3_ createdAt
+  varchar createdById FK
+  datetime_3_ expiresAt
+  varchar id PK
+  datetime_3_ lastUsedAt
+  varchar_128_ name
+  datetime_3_ revokedAt
+  varchar revokedById FK
+  varchar_32_ type
+  datetime_3_ updatedAt
+  TEXT verifier
+}
 "oauth_clients" {
   varchar_255_ clientSecret
   bigint clientSecretExpiresAt
@@ -1847,13 +1920,16 @@ erDiagram
   boolean isFirstParty
   varchar_255_ name
   TEXT redirectUris
+  VARCHAR serviceAccountId FK
   varchar_255_ tokenEndpointAuthMethod
   datetime_3_ updatedAt
 }
 "oauth_refresh_tokens" {
   varchar clientId FK
+  bigint consumedAt
   datetime_3_ createdAt
   bigint expiresAt
+  varchar familyId
   varchar resource
   TEXT scope
   varchar_255_ token PK
@@ -1864,6 +1940,7 @@ erDiagram
   varchar clientId FK
   bigint grantedAt
   INTEGER id
+  datetime_3_ lastUsedAt
   TEXT scope
   varchar userId FK
 }
@@ -1892,12 +1969,6 @@ erDiagram
   varchar_36_ id PK
   varchar_255_ name
   varchar_36_ type
-  datetime_3_ updatedAt
-}
-"project_execution_limit" {
-  datetime_3_ createdAt
-  INTEGER maxExecutions
-  varchar_36_ projectId PK
   datetime_3_ updatedAt
 }
 "project_pool_settings" {
@@ -1963,6 +2034,7 @@ erDiagram
   varchar environmentId FK
   varchar id PK
   datetime_3_ lastStateChangeAt
+  varchar_36_ projectId FK
   varchar_255_ remoteReviewId
   varchar_32_ state
   varchar_16_ type
@@ -2117,8 +2189,19 @@ erDiagram
   TEXT usage
   varchar_36_ workflowId FK
 }
+"service_account_client_credential" {
+  varchar clientId
+  datetime_3_ createdAt
+  TEXT secret
+  varchar serviceAccountId PK
+  varchar_36_ trustedSourceId PK
+  varchar_32_ type
+  datetime_3_ updatedAt
+}
 "service_account_details" {
   datetime_3_ createdAt
+  VARCHAR createdById FK
+  TEXT description
   varchar_128_ name
   datetime_3_ updatedAt
   varchar userId PK
@@ -2209,10 +2292,12 @@ erDiagram
   varchar id PK
   TEXT instructions
   varchar_128_ name
+  varchar originVersionId
   varchar_36_ skillId FK
   varchar_255_ sourceRevision
   datetime_3_ updatedAt
   INTEGER version
+  TEXT versionNote
 }
 "tag_entity" {
   datetime_3_ createdAt
@@ -2355,6 +2440,7 @@ erDiagram
   varchar password
   TEXT personalizationAnswers
   varchar_128_ roleSlug FK
+  INTEGER sessionGeneration
   TEXT settings
   datetime_3_ updatedAt
 }

@@ -16,8 +16,10 @@ import { mockProjectPolicy } from '../__tests__/mocks';
 import {
 	INSTANCE_POLICY_DOCS_URL,
 	INSTANCE_POLICY_VIEW,
+	PROJECT_POLICIES_VIEW,
 	PROJECT_POLICY_VIEW,
 } from '../type-availability-policies.constants';
+import { setProjectPoliciesFlag } from '../__tests__/projectPoliciesFlag';
 
 const { push, replace, api } = vi.hoisted(() => ({
 	push: vi.fn(),
@@ -37,7 +39,7 @@ vi.mock('vue-router', () => ({
 vi.mock('../type-availability-policies.api', () => api);
 
 // Element Plus selects do not open in jsdom, so a native select stands in for it.
-vi.mock('@n8n/design-system', async (importOriginal) => ({
+vi.mock('@n8n/design-system/legacy', async (importOriginal) => ({
 	...(await importOriginal<object>()),
 	N8nSelect: {
 		name: 'N8nSelect',
@@ -88,9 +90,10 @@ const renderView = createComponentRenderer(PoliciesLandingView, {
 
 const renderDefault = () => renderView({ pinia: createTestingPinia() });
 
-function renderForAdmin() {
+function renderForAdmin({ projectPoliciesEnabled = true } = {}) {
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
+	setProjectPoliciesFlag(projectPoliciesEnabled);
 	useRBACStore().setGlobalScopes(['nodeTypePolicy:manage', 'credentialTypePolicy:manage']);
 	return renderView({ pinia });
 }
@@ -130,6 +133,28 @@ describe('PoliciesLandingView', () => {
 		);
 	});
 
+	it('describes policies across the instance and per project when project policies are on', () => {
+		const { getByText } = renderForAdmin();
+
+		expect(
+			getByText(
+				'Choose which nodes and credentials people can use, across the instance and per project.',
+				{ exact: false },
+			),
+		).toBeInTheDocument();
+	});
+
+	it('describes only instance policies when project policies are off', () => {
+		const { getByText, queryByText } = renderForAdmin({ projectPoliciesEnabled: false });
+
+		expect(
+			getByText('Choose which nodes and credentials people can use across the instance.', {
+				exact: false,
+			}),
+		).toBeInTheDocument();
+		expect(queryByText(/per project/)).not.toBeInTheDocument();
+	});
+
 	it('marks the page as a preview', () => {
 		const { getByTestId } = renderDefault();
 
@@ -152,6 +177,8 @@ describe('PoliciesLandingView', () => {
 		expect(await findByTestId('policies-landing-instance-counts')).toHaveTextContent(
 			'1 of 2 nodes restricted · 2 of 4 credentials restricted, 1 open to project opt-in',
 		);
+		// The counts need no catalog rows, so the request leaves them out.
+		expect(api.fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'node');
 	});
 
 	it('shows no counts when the access list fails to load', async () => {
@@ -237,6 +264,17 @@ describe('PoliciesLandingView', () => {
 			);
 		});
 
+		it('opens the project policies overview from View all', async () => {
+			api.fetchProjectPolicies.mockResolvedValue({ projects: nineProjects });
+			const { findByTestId, getByTestId } = renderForAdmin();
+
+			await findByTestId('policies-landing-all-projects-row');
+			expect(getByTestId('policies-landing-all-projects-row')).toHaveTextContent('View all');
+			await fireEvent.click(getByTestId('policies-landing-all-projects-row'));
+
+			expect(push).toHaveBeenCalledWith({ name: PROJECT_POLICIES_VIEW });
+		});
+
 		afterEach(() => {
 			vi.useRealTimers();
 		});
@@ -252,8 +290,18 @@ describe('PoliciesLandingView', () => {
 						hasPolicy: true,
 						memberCount: 6,
 						updatedAt: '2026-11-09T00:00:00.000Z',
-						node: { restricted: 5, optedIn: 0, effective: { allowed: 0, restricted: 0 } },
-						credential: { restricted: 2, optedIn: 0, effective: { allowed: 0, restricted: 0 } },
+						node: {
+							restricted: 5,
+							optedIn: 0,
+							effective: { allowed: 0, restricted: 0 },
+							version: 1,
+						},
+						credential: {
+							restricted: 2,
+							optedIn: 0,
+							effective: { allowed: 0, restricted: 0 },
+							version: 1,
+						},
 					}),
 				],
 			});
@@ -395,6 +443,15 @@ describe('PoliciesLandingView', () => {
 			expect(api.fetchProjectPolicies).toHaveBeenCalled();
 			expect(getByTestId('policies-landing-instance-row')).toBeInTheDocument();
 			expect(queryByTestId('policies-landing-projects-section')).not.toBeInTheDocument();
+		});
+
+		it('shows no Projects section and reads no project list when project policies are off', async () => {
+			const { getByTestId, queryByTestId } = renderForAdmin({ projectPoliciesEnabled: false });
+			await flushPromises();
+
+			expect(getByTestId('policies-landing-instance-row')).toBeInTheDocument();
+			expect(queryByTestId('policies-landing-projects-section')).not.toBeInTheDocument();
+			expect(api.fetchProjectPolicies).not.toHaveBeenCalled();
 		});
 
 		it.each(['nodeTypePolicy:manage', 'credentialTypePolicy:manage'] as const)(

@@ -6,7 +6,8 @@
  * holds it, so an edit keeps its target.
  */
 import dateformat from 'dateformat';
-import { N8nIconButton, N8nInput, N8nOption, N8nSelect, N8nText } from '@n8n/design-system';
+import { N8nIconButton, N8nInput, N8nText } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
@@ -16,7 +17,7 @@ import {
 	getGuardrailCheckWorkflowIncompatibilityReason,
 } from '@n8n/api-types';
 
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useAgentToolCatalog } from '../composables/useAgentToolCatalog';
 
 const props = withDefaults(

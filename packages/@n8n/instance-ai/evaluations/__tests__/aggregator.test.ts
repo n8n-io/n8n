@@ -193,7 +193,12 @@ describe('aggregateResults — build expectations as units', () => {
 	};
 
 	function expectationRun(
-		verdicts: Array<{ expectation: string; pass: boolean; incomplete?: boolean }>,
+		verdicts: Array<{
+			expectation: string;
+			pass: boolean;
+			incomplete?: boolean;
+			notTested?: boolean;
+		}>,
 	): WorkflowTestCaseResult {
 		return {
 			testCase: expectationCase,
@@ -204,9 +209,39 @@ describe('aggregateResults — build expectations as units', () => {
 				pass: v.pass,
 				reason: v.pass ? 'ok' : 'nope',
 				...(v.incomplete ? { incomplete: true } : {}),
+				...(v.notTested ? { incomplete: true, notTested: true } : {}),
 			})),
 		};
 	}
+
+	it('counts not-tested verdicts apart, neither as a pass nor as a fail', () => {
+		const allRuns = [
+			[expectationRun([{ expectation: 'asks before building', pass: true }])],
+			[expectationRun([{ expectation: 'asks before building', pass: false }])],
+			[expectationRun([{ expectation: 'asks before building', pass: true, notTested: true }])],
+			[expectationRun([{ expectation: 'asks before building', pass: false, incomplete: true }])],
+		];
+
+		const evaluation = aggregateResults(allRuns, 4);
+		const [process] = evaluation.testCases[0].buildExpectations;
+
+		expect(process).toMatchObject({ evaluatedCount: 2, passCount: 1, notTestedCount: 1 });
+	});
+
+	it('marks a case notVerified when every expectation was not tested', () => {
+		const allRuns = [
+			[
+				expectationRun([
+					{ expectation: 'asks before building', pass: false, notTested: true },
+					{ expectation: 'workflow has a trigger', pass: false, notTested: true },
+				]),
+			],
+		];
+
+		const evaluation = aggregateResults(allRuns, 1);
+
+		expect(evaluation.testCases[0].status).toBe('notVerified');
+	});
 
 	it('aggregates per-expectation counts in process-then-outcome order', () => {
 		const allRuns = [

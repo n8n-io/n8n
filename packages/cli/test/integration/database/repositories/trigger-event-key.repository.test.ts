@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { createWorkflow, testDb } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
 import {
-	dbNowLiteral,
+	dbTxNowLiteral,
 	ExecutionEntity,
 	parseDbTime,
 	TransactionRunner,
@@ -30,7 +30,7 @@ describe('TriggerEventKeyRepository', () => {
 	const readDbNow = async () => {
 		const isPostgres = Container.get(GlobalConfig).database.type === 'postgresdb';
 		const [row]: { dbNow: Date | string }[] = await dataSource().query(
-			`SELECT ${dbNowLiteral(isPostgres)} AS "dbNow"`,
+			`SELECT ${dbTxNowLiteral(isPostgres)} AS "dbNow"`,
 		);
 		return parseDbTime(row.dbNow).getTime();
 	};

@@ -14,7 +14,6 @@ export {
 export { default as N8nAssistantAvatar } from './AskAssistantAvatar';
 export { default as N8nAssistantText } from './AskAssistantText';
 export { default as N8nActionDropdown } from './N8nActionDropdown';
-export { default as N8nActionToggle } from './N8nActionToggle';
 export { default as N8nDropdownMenu } from './N8nDropdownMenu/DropdownMenu.vue';
 export { default as N8nDropdownMenuItem } from './N8nDropdownMenu/DropdownMenuItem.vue';
 export { useDropdownSearch } from './N8nDropdownMenu/composables/useDropdownSearch';
@@ -78,7 +77,6 @@ export { default as N8nCanvasCollaborationPill } from './CanvasCollaborationPill
 export { default as N8nCard } from './N8nCard';
 export { default as N8nCircleLoader } from './N8nCircleLoader';
 export { default as N8nCollapsiblePanel } from './N8nCollapsiblePanel';
-export { default as N8nColorPicker } from './N8nColorPicker';
 export { default as N8nCopyInput } from './N8nCopyInput';
 export { default as N8nDatatable } from './N8nDatatable';
 export { default as N8nEmptyState, N8nEmptyStateIconCards } from './N8nEmptyState';
@@ -88,7 +86,6 @@ export { default as N8nFloatingWindow } from './N8nFloatingWindow';
 export { default as N8nFormBox } from './N8nFormBox';
 export { default as N8nFormInputs } from './N8nFormInputs';
 export { default as N8nFormInput } from './N8nFormInput';
-export { default as N8nHeading } from './N8nHeading';
 export { default as N8nHeaderAction } from './N8nHeaderAction';
 export { default as N8nHoverCard } from './N8nHoverCard';
 export { default as N8nHtmlPreview } from './N8nHtmlPreview';
@@ -121,16 +118,12 @@ export type {
 	ListboxValue,
 } from './N8nListbox';
 export { default as N8nLogo } from './N8nLogo';
-export { default as N8nLoading } from './N8nLoading';
 export { default as N8nMarkdown } from './N8nMarkdown';
 /** @deprecated Use N8nChatActions with `showRating` instead. */
 export { default as N8nMessageRating } from './AskAssistantChat/messages/MessageRating.vue';
 export { default as N8nMenuItem } from './N8nMenuItem';
-export { default as N8nNavigationDropdown } from './N8nNavigationDropdown';
-export { default as N8nNodeCreatorNode } from './N8nNodeCreatorNode';
 export { default as N8nNodeIcon } from './N8nNodeIcon';
 export { default as N8nNotice } from './N8nNotice';
-export { default as N8nOption } from './N8nOption';
 export { default as N8nPagination, PAGINATION_ALL_ITEMS_PER_PAGE } from './N8nPagination';
 export { default as N8nSectionHeader } from './N8nSectionHeader';
 export { default as N8nSelectableList } from './N8nSelectableList';
@@ -164,7 +157,10 @@ export {
 	useChatInputAutoFocus,
 	type ChatInputAutoFocusOptions,
 	type ChatInputAutoFocusTarget,
+	type ChatInputTokenQueryEnd,
+	type N8nChatInputTokenOptions,
 } from './N8nChatInput';
+export { default as N8nChatToken, type N8nChatTokenProps } from './N8nChatToken';
 export { default as N8nChatMessage } from './N8nChatMessage';
 export { default as N8nChatScrollArea } from './N8nChatScrollArea';
 export type {
@@ -192,7 +188,6 @@ export { default as N8nRecycleScroller } from './N8nRecycleScroller';
 export { default as N8nResizeWrapper } from './N8nResizeWrapper';
 export { default as N8nSidebar } from './N8nSidebar';
 export type { SidebarProps, SidebarSide } from './N8nSidebar';
-export { default as N8nSelect } from './N8nSelect';
 export { default as N8nSpinner } from './N8nSpinner';
 export { default as N8nStatusDot } from './N8nStatusDot';
 export type { StatusDotAppearance, StatusDotProps, StatusDotVariant } from './N8nStatusDot';
@@ -223,6 +218,7 @@ export { default as N8nText } from './N8nText';
 export { default as N8nTimeAgo } from './N8nTimeAgo';
 export type { TimeAgoProps } from './N8nTimeAgo';
 export { default as N8nTooltip } from './N8nTooltip';
+export { default as N8nTooltipProvider } from './N8nTooltip/TooltipProvider.vue';
 export type { N8nTooltipProps, N8nTooltipSlots } from './N8nTooltip';
 export { default as N8nAiActivityStepButton } from './N8nAiActivityStepButton';
 export { default as N8nAiActivityStepChevron } from './N8nAiActivityStepChevron';
@@ -230,6 +226,7 @@ export { default as N8nAiActivityStepGroup } from './N8nAiActivityStepGroup';
 export { default as N8nAiActivityStepResultSection } from './N8nAiActivityStepResultSection';
 export { default as N8nAiActivityStep } from './N8nAiActivityStep';
 export { default as N8nAnimatedCollapsibleContent } from './N8nAnimatedCollapsibleContent';
+export { default as N8nAnimatedHeight } from './N8nAnimatedHeight';
 export { default as N8nToggle } from './N8nToggle';
 export { default as N8nToggleGroup } from './N8nToggleGroup';
 export { default as N8nTree } from './N8nTree';
@@ -245,8 +242,6 @@ export { default as N8nIconPicker } from './N8nIconPicker';
 export { default as N8nBreadcrumbs } from './N8nBreadcrumbs';
 export type { PathItem } from './N8nBreadcrumbs';
 export { default as N8nTableBase } from './TableBase';
-export { default as N8nDataTableServer } from './N8nDataTableServer';
-export type { TableHeader, TableOptions } from './N8nDataTableServer';
 export { default as N8nTableHeaderControlsButton } from './TableHeaderControlsButton';
 export { default as N8nInlineTextEdit } from './N8nInlineTextEdit';
 export { default as N8nScrollArea } from './N8nScrollArea';

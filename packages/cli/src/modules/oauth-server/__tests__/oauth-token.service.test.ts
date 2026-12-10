@@ -225,7 +225,7 @@ describe('OAuthTokenService', () => {
 			expect(grantTransactionRunner.run).toHaveBeenCalled();
 
 			expect(accessTokenRepository.insertToken).toHaveBeenCalledWith(
-				{ token: accessToken, clientId, userId },
+				{ token: accessToken, clientId, userId, resource: TEST_RESOURCE_URL },
 				expect.anything(),
 			);
 
@@ -237,9 +237,21 @@ describe('OAuthTokenService', () => {
 					expiresAt: expect.any(Number),
 					scope: ['workflow:read'],
 					resource: TEST_RESOURCE_URL,
+					familyId: expect.any(String),
 				},
 				expect.anything(),
 			);
+		});
+
+		it('should start a new token family for each sign-in', async () => {
+			await service.saveTokenPair('a1', 'r1', 'client', 'user', [], TEST_RESOURCE_URL);
+			await service.saveTokenPair('a2', 'r2', 'client', 'user', [], TEST_RESOURCE_URL);
+
+			const [first, second] = refreshTokenRepository.insertToken.mock.calls.map(
+				([token]) => token.familyId,
+			);
+			expect(first).toEqual(expect.any(String));
+			expect(first).not.toBe(second);
 		});
 	});
 
@@ -290,7 +302,39 @@ describe('OAuthTokenService', () => {
 			expect(refreshTokenRepository.findByToken).toHaveBeenCalled();
 			expect(refreshTokenRepository.deleteValidByToken).toHaveBeenCalled();
 			expect(accessTokenRepository.insertToken).toHaveBeenCalledTimes(1);
+			expect(accessTokenRepository.insertToken).toHaveBeenCalledWith(
+				{
+					token: result.access_token,
+					clientId,
+					userId: 'user-456',
+					resource: TEST_RESOURCE_URL,
+				},
+				expect.anything(),
+			);
 			expect(refreshTokenRepository.insertToken).toHaveBeenCalledTimes(1);
+		});
+
+		it('carries the family onto the rotated refresh token', async () => {
+			const clientId = 'client-123';
+			refreshTokenRepository.findByToken.mockResolvedValue(
+				mock<RefreshToken>({
+					token: 'current-token',
+					clientId,
+					userId: 'user-456',
+					expiresAt: Date.now() + 1000000,
+					scope: [],
+					resource: TEST_RESOURCE_URL,
+					familyId: 'family-1',
+				}),
+			);
+			refreshTokenRepository.deleteValidByToken.mockResolvedValue(1);
+
+			await service.validateAndRotateRefreshToken('current-token', clientId);
+
+			expect(refreshTokenRepository.insertToken).toHaveBeenCalledWith(
+				expect.objectContaining({ familyId: 'family-1' }),
+				expect.anything(),
+			);
 		});
 
 		it('should honor resource when rotating refresh token', async () => {
@@ -787,6 +831,57 @@ describe('OAuthTokenService', () => {
 				userId: undefined,
 				count: 0,
 			});
+		});
+
+		it('forwards the operation context when provided', async () => {
+			const ctx: OperationContext = {};
+			refreshTokenRepository.deleteByResource.mockResolvedValue(1);
+			refreshTokenRepository.deleteByUserAndResource.mockResolvedValue(2);
+
+			await expect(service.revokeRefreshTokensForResource(resource, undefined, ctx)).resolves.toBe(
+				1,
+			);
+			await expect(service.revokeRefreshTokensForResource(resource, 'user-1', ctx)).resolves.toBe(
+				2,
+			);
+
+			expect(refreshTokenRepository.deleteByResource).toHaveBeenCalledTimes(1);
+			expect(refreshTokenRepository.deleteByResource).toHaveBeenCalledWith(resource, ctx);
+			expect(refreshTokenRepository.deleteByResource.mock.calls[0]?.[1]).toBe(ctx);
+			expect(refreshTokenRepository.deleteByUserAndResource).toHaveBeenCalledTimes(1);
+			expect(refreshTokenRepository.deleteByUserAndResource).toHaveBeenCalledWith(
+				'user-1',
+				resource,
+				ctx,
+			);
+			expect(refreshTokenRepository.deleteByUserAndResource.mock.calls[0]?.[2]).toBe(ctx);
+		});
+	});
+
+	describe('revokeAccessTokensForResource', () => {
+		const resource = 'https://n8n.example.com/mcp-servers/acme';
+
+		it('deletes the access tokens of all users for the resource and logs the count', async () => {
+			accessTokenRepository.deleteByResource.mockResolvedValue(2);
+
+			await expect(service.revokeAccessTokensForResource(resource)).resolves.toBe(2);
+
+			expect(accessTokenRepository.deleteByResource).toHaveBeenCalledWith(resource, {});
+			expect(logger.info).toHaveBeenCalledWith('Access tokens revoked for resource', {
+				resource,
+				count: 2,
+			});
+		});
+
+		it('forwards the operation context when provided', async () => {
+			const ctx: OperationContext = {};
+			accessTokenRepository.deleteByResource.mockResolvedValue(1);
+
+			await expect(service.revokeAccessTokensForResource(resource, ctx)).resolves.toBe(1);
+
+			expect(accessTokenRepository.deleteByResource).toHaveBeenCalledTimes(1);
+			expect(accessTokenRepository.deleteByResource).toHaveBeenCalledWith(resource, ctx);
+			expect(accessTokenRepository.deleteByResource.mock.calls[0]?.[1]).toBe(ctx);
 		});
 	});
 

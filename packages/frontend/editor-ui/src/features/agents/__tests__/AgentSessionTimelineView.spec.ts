@@ -1,14 +1,21 @@
 /* eslint-disable import-x/no-extraneous-dependencies -- test-only patterns */
 import type * as AgentThreadsApiModule from '../composables/useAgentThreadsApi';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { shallowMount, flushPromises, enableAutoUnmount } from '@vue/test-utils';
-import { nextTick, reactive, ref } from 'vue';
+import { mount, shallowMount, flushPromises, enableAutoUnmount } from '@vue/test-utils';
+import { computed, defineComponent, nextTick, reactive, ref } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import { N8nIconButton } from '@n8n/design-system';
 import AgentSessionTimelineView from '../views/AgentSessionTimelineView.vue';
 import AgentSessionTimelinePanel from '../components/AgentSessionTimelinePanel.vue';
 import AgentSessionTimelineHeader from '../components/AgentSessionTimelineHeader.vue';
-import { AGENT_SESSION_DETAIL_VIEW, AGENT_SESSIONS_LIST_VIEW } from '../constants';
+import SessionExecutionErrorItem from '@/features/agents/components/timeline-items/SessionExecutionErrorItem.vue';
+import {
+	AGENT_BUILDER_VIEW,
+	AGENT_SESSION_DETAIL_VIEW,
+	AGENT_SESSIONS_LIST_VIEW,
+	PENDING_ASSISTANT_HANDOFF_STATE,
+} from '../constants';
+import type { TimelineItem } from '@/features/agents/session-timeline.types';
 
 enableAutoUnmount(afterEach);
 
@@ -46,6 +53,11 @@ const canDeleteSession = ref(true);
 const canExecute = ref(true);
 const stopSession = vi.hoisted(() => vi.fn());
 const sendSession = vi.fn();
+const instanceAiReady = ref(true);
+
+vi.mock('@/features/ai/instanceAi/composables/useInstanceAiAvailability', () => ({
+	useInstanceAiReady: () => computed(() => instanceAiReady.value),
+}));
 
 vi.mock('@n8n/composables/useClipboard', () => ({ useClipboard: () => ({ copy: clipboardCopy }) }));
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showError, showMessage }) }));
@@ -99,6 +111,40 @@ vi.mock('@/features/agents/composables/useAgentConfig', () => ({
 	}),
 }));
 
+const failedExecutionItem: TimelineItem = {
+	kind: 'execution-error',
+	executionId: 'e1',
+	executionStatus: 'error',
+	content: 'Incorrect API key provided',
+	timestamp: 0,
+};
+
+const TimelinePanelWithErrorRow = defineComponent({
+	name: 'AgentSessionTimelinePanel',
+	components: { SessionExecutionErrorItem },
+	emits: ['loaded'],
+	setup: () => ({ item: failedExecutionItem }),
+	template: '<SessionExecutionErrorItem :item="item" :selected="false" />',
+});
+
+async function renderTimelineWithErrorRow() {
+	const wrapper = mount(AgentSessionTimelineView, {
+		global: {
+			stubs: {
+				AgentSessionTimelineHeader: true,
+				AgentSessionTimelinePanel: TimelinePanelWithErrorRow,
+			},
+		},
+	});
+	await flushPromises();
+	wrapper.getComponent(TimelinePanelWithErrorRow).vm.$emit('loaded', {
+		thread: sessionThread('thread-a'),
+		executions: [],
+	});
+	await nextTick();
+	return wrapper;
+}
+
 async function renderTimeline() {
 	const wrapper = shallowMount(AgentSessionTimelineView);
 	await flushPromises();
@@ -119,6 +165,7 @@ describe('AgentSessionTimelineView', () => {
 		canExecute.value = true;
 		stopSession.mockReset().mockResolvedValue({ cancelRequested: true });
 		confirmDeletion.mockResolvedValue('confirm');
+		instanceAiReady.value = true;
 	});
 
 	afterEach(() => {
@@ -454,6 +501,37 @@ describe('AgentSessionTimelineView', () => {
 		expect(showError).toHaveBeenCalledWith(error, expect.any(String));
 		expect(routerPush).not.toHaveBeenCalled();
 		expect(wrapper.getComponent(AgentSessionTimelineHeader).props('isDeletingSession')).toBe(false);
+	});
+
+	it.each([
+		{ ready: true, shown: true },
+		{ ready: false, shown: false },
+	])(
+		'shows the Fix with Assistant button on an error row: $shown when the Assistant ready is $ready',
+		async ({ ready, shown }) => {
+			instanceAiReady.value = ready;
+			const wrapper = await renderTimelineWithErrorRow();
+
+			expect(wrapper.find('[data-test-id="timeline-execution-error-fix"]').exists()).toBe(shown);
+		},
+	);
+
+	it('opens the builder with the fix prompt in router state, not in the query', async () => {
+		const wrapper = await renderTimelineWithErrorRow();
+
+		await wrapper.get('[data-test-id="timeline-execution-error-fix"]').trigger('click');
+
+		expect(routerPush).toHaveBeenCalledExactlyOnceWith({
+			name: AGENT_BUILDER_VIEW,
+			params: { projectId: 'p1', agentId: 'a1' },
+			state: {
+				[PENDING_ASSISTANT_HANDOFF_STATE]: {
+					threadId: 'thread-a',
+					text: 'Find and fix the errors in session thread-a',
+				},
+			},
+		});
+		expect(routerPush.mock.calls[0]?.[0]).not.toHaveProperty('query');
 	});
 
 	it('navigates to the selected session', async () => {

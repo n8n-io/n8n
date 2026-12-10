@@ -95,6 +95,7 @@ function renderWith(
 		showSuggestionFooter: boolean;
 		groupSearchResults: boolean;
 		hideEmptyCategories: boolean;
+		keepItemOrder: boolean;
 		createAction: {
 			category?: ToolCategoryKey;
 			label: string;
@@ -112,6 +113,7 @@ function renderWith(
 			showSuggestionFooter: props.showSuggestionFooter,
 			groupSearchResults: props.groupSearchResults,
 			hideEmptyCategories: props.hideEmptyCategories,
+			keepItemOrder: props.keepItemOrder,
 			createAction: props.createAction,
 		},
 		slots: {
@@ -311,6 +313,49 @@ describe('ToolsConnectionModal', () => {
 
 		await fireEvent.click(getByTestId('tab-app-action'));
 		await waitFor(() => expect(hasFreeCreditsPill()).toEqual([false, false]));
+	});
+
+	describe('order of the All tab', () => {
+		const skill = (id: string, status: ToolConnectionItem['status']): ToolConnectionItem => ({
+			id: `skill:${id}`,
+			kind: 'skill',
+			skillId: id,
+			title: id,
+			category: 'project',
+			status,
+			attached: status === 'connected',
+		});
+		const items = [skill('alpha', 'none'), skill('beta', 'none'), skill('gamma', 'connected')];
+		const rowTitles = (rows: HTMLElement[]) =>
+			rows.map((row) => row.textContent?.match(/alpha|beta|gamma/)?.[0]);
+
+		it('lists connected items first by default', async () => {
+			const { getAllByTestId } = renderWith({ items, categories: ['all', 'project'] });
+
+			await waitFor(() =>
+				expect(rowTitles(getAllByTestId('tools-connection-row'))).toEqual([
+					'gamma',
+					'alpha',
+					'beta',
+				]),
+			);
+		});
+
+		it('keeps the order of the items with keepItemOrder', async () => {
+			const { getAllByTestId } = renderWith({
+				items,
+				categories: ['all', 'project'],
+				keepItemOrder: true,
+			});
+
+			await waitFor(() =>
+				expect(rowTitles(getAllByTestId('tools-connection-row'))).toEqual([
+					'alpha',
+					'beta',
+					'gamma',
+				]),
+			);
+		});
 	});
 
 	it('lists connectors on Gateway credits first on the Connectors tab, keeping their order', async () => {
@@ -880,5 +925,32 @@ describe('tools-connection-modal slot contract', () => {
 
 		await fireEvent.click(getByTestId('contract-create'));
 		expect(emitted().create?.[0]).toEqual(['workflows']);
+	});
+});
+
+describe('empty slot', () => {
+	function renderWithEmptySlot(items: ToolConnectionItem[]) {
+		return renderModal({
+			props: { open: true, items, categories: ALL_CATEGORIES, detailItem: null },
+			slots: { empty: '<div data-test-id="custom-empty">Nothing here</div>' },
+			pinia: createTestingPinia(),
+		});
+	}
+
+	it('replaces the default empty message when the list is empty', () => {
+		const { getByTestId, queryByTestId } = renderWithEmptySlot([]);
+
+		expect(getByTestId('custom-empty')).toBeTruthy();
+		expect(queryByTestId('tools-connection-empty')).toBeNull();
+	});
+
+	it('keeps the no-results message when a search matches nothing', async () => {
+		const { getByPlaceholderText, getByTestId, queryByTestId } =
+			renderWithEmptySlot(realisticItems);
+
+		await fireEvent.update(getByPlaceholderText('Search all tools...'), 'zzzznomatch');
+
+		await waitFor(() => expect(getByTestId('tools-connection-empty')).toBeTruthy());
+		expect(queryByTestId('custom-empty')).toBeNull();
 	});
 });

@@ -13,10 +13,9 @@ import {
 	N8nInput,
 	N8nInputLabel,
 	N8nNotice,
-	N8nOption,
-	N8nSelect,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, nextTick, onMounted, reactive, ref, useTemplateRef, watch } from 'vue';
@@ -33,6 +32,7 @@ import {
 	buildProviderCreatePayload,
 	buildProviderUpdatePayload,
 	emptyProviderForm,
+	isLikelyRepositoryUrl,
 	isSamePromotionHostUrl,
 	providerFormFrom,
 	type PromotionProviderChange,
@@ -131,10 +131,16 @@ const hasChanges = computed(() => {
 	return Object.keys(buildProviderUpdatePayload(form, current.value)).length > 0;
 });
 
+const isBaseUrlRepositoryUrl = computed(
+	() => capabilities.value.hasHostApi && isLikelyRepositoryUrl(form.baseUrl),
+);
+
 const saveDisabledReason = computed(() => {
 	if (!form.name.trim()) return i18n.baseText('settings.promotions.provider.form.incomplete');
 	if (capabilities.value.hasHostApi && !form.baseUrl.trim())
 		return i18n.baseText('settings.promotions.provider.form.incomplete');
+	if (isBaseUrlRepositoryUrl.value)
+		return i18n.baseText('settings.promotions.provider.form.baseUrl.repositoryUrl');
 	if (areCredentialsIncomplete.value)
 		return i18n.baseText('settings.promotions.provider.form.credentials.required');
 	if (!hasChanges.value) return i18n.baseText('settings.promotions.provider.form.noChanges');
@@ -334,6 +340,8 @@ async function submit() {
 						v-if="capabilities.hasHostApi"
 						input-name="promotion-provider-base-url"
 						:label="i18n.baseText('settings.promotions.provider.form.baseUrl')"
+						:tooltip-text="i18n.baseText('settings.promotions.provider.form.baseUrl.tooltip')"
+						show-tooltip
 					>
 						<N8nInput
 							id="promotion-provider-base-url"
@@ -343,6 +351,15 @@ async function submit() {
 							:disabled="isLoading || isSubmitting"
 							data-test-id="promotion-provider-base-url-input"
 						/>
+						<N8nText
+							v-if="isBaseUrlRepositoryUrl"
+							size="small"
+							:class="$style.hint"
+							color="danger"
+							data-test-id="promotion-provider-base-url-error"
+						>
+							{{ i18n.baseText('settings.promotions.provider.form.baseUrl.repositoryUrl') }}
+						</N8nText>
 					</N8nInputLabel>
 
 					<N8nInputLabel

@@ -7,6 +7,7 @@ import {
 	TransactionRunner,
 	chunkIds,
 	escapeLike,
+	parseDbTime,
 	type OperationContext,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -72,6 +73,16 @@ export type SkillMatchFilter = Omit<SkillListFilter, 'skip' | 'take'>;
 
 /** Name sorts by the latest version, without case. */
 export type SkillListSort = { by: 'name' | 'updatedAt'; order: 'ASC' | 'DESC' };
+
+/** The matching skills of one source, or of no source when `sourceId` is null. */
+export type SkillGroupSize = {
+	sourceId: string | null;
+	count: number;
+	/** Epoch milliseconds. Use it to order groups. */
+	firstUpdatedAt: number;
+	/** Epoch milliseconds. Use it to order groups. */
+	lastUpdatedAt: number;
+};
 
 /** Latest version of a skill without its content. */
 export type SkillSummary = { name: string; description: string; version: number };
@@ -168,21 +179,36 @@ export class SkillRepository {
 		return skills;
 	}
 
-	/** Matching group sizes. Local skills have `sourceId` null. The service orders the groups. */
+	/**
+	 * Matching group sizes, with the first and the last update of each group in epoch
+	 * milliseconds. Local skills have `sourceId` null. The service orders the groups.
+	 */
 	async findSourceGroupSizes(
 		visibility: SkillVisibility,
 		filter: SkillMatchFilter,
 		ctx: OperationContext = {},
-	): Promise<Array<{ sourceId: string | null; count: number }>> {
+	): Promise<SkillGroupSize[]> {
 		const query = this.filteredQuery(visibility, filter, ctx);
 		if (!query) return [];
 		const rows = await query
 			.leftJoin(SkillSourceLink, 'groupLink', 'groupLink.skillId = skill.id')
 			.select('groupLink.sourceId', 'sourceId')
 			.addSelect('COUNT(*)', 'count')
+			.addSelect('MIN(skill.updatedAt)', 'firstUpdatedAt')
+			.addSelect('MAX(skill.updatedAt)', 'lastUpdatedAt')
 			.groupBy('groupLink.sourceId')
-			.getRawMany<{ sourceId: string | null; count: string | number }>();
-		return rows.map((row) => ({ sourceId: row.sourceId ?? null, count: Number(row.count) }));
+			.getRawMany<{
+				sourceId: string | null;
+				count: string | number;
+				firstUpdatedAt: Date | string;
+				lastUpdatedAt: Date | string;
+			}>();
+		return rows.map((row) => ({
+			sourceId: row.sourceId ?? null,
+			count: Number(row.count),
+			firstUpdatedAt: parseDbTime(row.firstUpdatedAt).getTime(),
+			lastUpdatedAt: parseDbTime(row.lastUpdatedAt).getTime(),
+		}));
 	}
 
 	/** The visible skills that match the filter, without an order or a page cut. */
@@ -572,9 +598,11 @@ export class SkillRepository {
 	async findVersionList(
 		skillId: string,
 		ctx: OperationContext = {},
-	): Promise<Array<Pick<SkillVersion, 'id' | 'version' | 'createdById' | 'createdAt'>>> {
+	): Promise<
+		Array<Pick<SkillVersion, 'id' | 'version' | 'createdById' | 'createdAt' | 'versionNote'>>
+	> {
 		return await this.table.managerFor(ctx).find(SkillVersion, {
-			select: ['id', 'version', 'createdById', 'createdAt'],
+			select: ['id', 'version', 'createdById', 'createdAt', 'versionNote'],
 			where: { skillId },
 			order: { version: 'DESC' },
 		});
@@ -634,6 +662,17 @@ export class SkillRepository {
 				{ name: project.name, type: project.type, icon: project.icon },
 			]),
 		);
+	}
+
+	/** Skill IDs in the selected projects, in a fixed order. */
+	async findIdsInProjects(projectIds: string[]): Promise<string[]> {
+		if (projectIds.length === 0) return [];
+		const rows = await this.table.find({
+			select: ['id'],
+			where: { projectId: In(projectIds) },
+			order: { id: 'ASC' },
+		});
+		return rows.map(({ id }) => id);
 	}
 
 	/** Ids of every skill, optionally of one source, in id order. For test fixtures. */

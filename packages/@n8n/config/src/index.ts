@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { ActivityLogConfig } from './configs/activity-log.config';
 import { AgentsConfig } from './configs/agents.config';
@@ -118,6 +118,7 @@ export { ExpressionEngineConfig } from './configs/expression-engine.config';
 export { TracingSourcesConfig } from './configs/tracing-sources.config';
 export { PasswordConfig } from './configs/password.config';
 export { AgentsConfig } from './configs/agents.config';
+export { isHumanReviewEnabled, setHumanReviewFlagResolver } from './configs/agents-human-review';
 export { CompressionNodeConfig } from './configs/compression.config';
 export { RedisConfig } from './configs/redis.config';
 export { SchedulerConfig } from './configs/scheduler.config';

@@ -1212,6 +1212,34 @@ describe('AgentChatController budget notice', () => {
 	});
 });
 
+describe('AgentChatController guardrail notice', () => {
+	it('emits a guardrail-notice event when the resumed preview run reports a failed review request', async () => {
+		const { controller, agentExecutionOrchestratorService } = makeController();
+		agentExecutionOrchestratorService.resumeForChat.mockImplementation(async function* (config) {
+			config.onGuardrailNotice?.({ code: 'guardrail.keywords.g1', reason: 'no_trigger' });
+			yield { type: 'finish', finishReason: 'stop' };
+		});
+
+		const writes: string[] = [];
+		await controller.chatResume(
+			{ params: { projectId: 'project-1' }, user: { id: 'user-1' } } as never,
+			makeSseResponse(writes),
+			'agent-1',
+			{ runId: 'run-1', toolCallId: 'tc-1', resumeData: { approved: true } } as never,
+		);
+
+		const events = writes
+			.filter((line) => line.startsWith('data: '))
+			.map((line) => JSON.parse(line.slice(6).trim()) as { type: string });
+		expect(events).toContainEqual({
+			type: 'guardrail-notice',
+			code: 'guardrail.keywords.g1',
+			outcome: 'approval-failed',
+			reason: 'no_trigger',
+		});
+	});
+});
+
 describe('AgentChatController execution cancellation', () => {
 	it.each([undefined, 'all', 'foreground'] as const)(
 		'forwards scope %s for the current preview execution',
@@ -1366,7 +1394,7 @@ describe('AgentChatController attachment cleanup on failed turns', () => {
 	])('queues the chat mode with a preview message (mode: $mode)', async ({ mode, expected }) => {
 		const { controller, messageQueue } = makeController();
 		const { res } = makeCleanupSseResponse();
-		void controller.chat(
+		const request = controller.chat(
 			{ params: { projectId: 'project-1' }, user: { id: 'user-1' } } as never,
 			res,
 			'agent-1',
@@ -1383,6 +1411,7 @@ describe('AgentChatController attachment cleanup on failed turns', () => {
 		expect(payload).toMatchObject({ kind: 'preview', ...expected });
 		if (!mode) expect(payload).not.toHaveProperty('mode');
 		res.emit('close');
+		await request;
 	});
 
 	it('keeps accepted input and attachments when the waiting browser disconnects', async () => {

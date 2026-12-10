@@ -1,6 +1,6 @@
 import type { Agent, FetchFn, McpToolCallSettledEvent, ToolCallInterceptor } from '@n8n/agents';
 import type { IWorkflowExecuteAdditionalData } from 'n8n-workflow';
-import type { AgentJsonConfig } from '@n8n/api-types';
+import type { AgentJsonConfig, InstanceAiEvalAgentPinnedClock } from '@n8n/api-types';
 
 import type { ReferencedToolKind } from '../tool-registry';
 
@@ -90,6 +90,11 @@ export interface AgentRuntimeInstrumentation {
 	 * Also applies to sub-agents. Set by test runs.
 	 */
 	disableProviderTools?: boolean;
+	/**
+	 * The time `get_environment` reports instead of the real clock. Set by eval
+	 * runs of a case that pins its date. Also applies to sub-agents.
+	 */
+	pinnedClock?: InstanceAiEvalAgentPinnedClock;
 	/**
 	 * Transforms a configured sub-agent's config before its delegated runtime
 	 * is reconstructed (the child inherits this instrumentation, so its seams

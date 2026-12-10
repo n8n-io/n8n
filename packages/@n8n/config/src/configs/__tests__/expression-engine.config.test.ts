@@ -14,8 +14,8 @@ describe('ExpressionEngineConfig', () => {
 			expect(Container.get(ExpressionEngineConfig).engine).toBe('vm');
 		});
 
-		test('frontendEngine defaults to legacy', () => {
-			expect(Container.get(ExpressionEngineConfig).frontendEngine).toBe('legacy');
+		test('frontendEngine defaults to quickjs', () => {
+			expect(Container.get(ExpressionEngineConfig).frontendEngine).toBe('quickjs');
 		});
 
 		test('bridgeTimeout defaults to 5000', () => {
@@ -24,6 +24,39 @@ describe('ExpressionEngineConfig', () => {
 
 		test('bridgeMemoryLimit defaults to 128', () => {
 			expect(Container.get(ExpressionEngineConfig).bridgeMemoryLimit).toBe(128);
+		});
+
+		test('lazyAcquire defaults to true', () => {
+			expect(Container.get(ExpressionEngineConfig).lazyAcquire).toBe(true);
+		});
+
+		test('compileCache defaults to true', () => {
+			expect(Container.get(ExpressionEngineConfig).compileCache).toBe(true);
+		});
+
+		test('nativeEvaluation defaults to true', () => {
+			expect(Container.get(ExpressionEngineConfig).nativeEvaluation).toBe(true);
+		});
+	});
+
+	describe('N8N_EXPRESSION_ENGINE_COMPILE_CACHE', () => {
+		test('turns compileCache off', () => {
+			vi.stubEnv('N8N_EXPRESSION_ENGINE_COMPILE_CACHE', 'false');
+			expect(Container.get(ExpressionEngineConfig).compileCache).toBe(false);
+		});
+	});
+
+	describe('N8N_EXPRESSION_ENGINE_LAZY_ACQUIRE', () => {
+		test('turns lazyAcquire off', () => {
+			vi.stubEnv('N8N_EXPRESSION_ENGINE_LAZY_ACQUIRE', 'false');
+			expect(Container.get(ExpressionEngineConfig).lazyAcquire).toBe(false);
+		});
+	});
+
+	describe('N8N_EXPRESSION_ENGINE_NATIVE_EVALUATION', () => {
+		test('turns nativeEvaluation off', () => {
+			vi.stubEnv('N8N_EXPRESSION_ENGINE_NATIVE_EVALUATION', 'false');
+			expect(Container.get(ExpressionEngineConfig).nativeEvaluation).toBe(false);
 		});
 	});
 
@@ -43,17 +76,17 @@ describe('ExpressionEngineConfig', () => {
 	});
 
 	describe('N8N_EXPRESSION_ENGINE_FRONTEND', () => {
-		test('overrides frontendEngine to quickjs', () => {
-			vi.stubEnv('N8N_EXPRESSION_ENGINE_FRONTEND', 'quickjs');
-			expect(Container.get(ExpressionEngineConfig).frontendEngine).toBe('quickjs');
+		test('overrides frontendEngine to legacy', () => {
+			vi.stubEnv('N8N_EXPRESSION_ENGINE_FRONTEND', 'legacy');
+			expect(Container.get(ExpressionEngineConfig).frontendEngine).toBe('legacy');
 		});
 
 		// isolated-vm is a native module, so the editor can never run it.
-		test('rejects vm and falls back to legacy', () => {
+		test('rejects vm and falls back to quickjs', () => {
 			const consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
 			vi.stubEnv('N8N_EXPRESSION_ENGINE_FRONTEND', 'vm');
-			expect(Container.get(ExpressionEngineConfig).frontendEngine).toBe('legacy');
+			expect(Container.get(ExpressionEngineConfig).frontendEngine).toBe('quickjs');
 			expect(consoleWarnSpy).toHaveBeenCalled();
 		});
 
@@ -61,16 +94,16 @@ describe('ExpressionEngineConfig', () => {
 			const consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
 			vi.stubEnv('N8N_EXPRESSION_ENGINE_FRONTEND', 'not-an-engine');
-			expect(Container.get(ExpressionEngineConfig).frontendEngine).toBe('legacy');
+			expect(Container.get(ExpressionEngineConfig).frontendEngine).toBe('quickjs');
 			expect(consoleWarnSpy).toHaveBeenCalled();
 		});
 
 		test('is independent of the backend engine', () => {
 			vi.stubEnv('N8N_EXPRESSION_ENGINE', 'vm');
-			vi.stubEnv('N8N_EXPRESSION_ENGINE_FRONTEND', 'quickjs');
+			vi.stubEnv('N8N_EXPRESSION_ENGINE_FRONTEND', 'legacy');
 			const config = Container.get(ExpressionEngineConfig);
 			expect(config.engine).toBe('vm');
-			expect(config.frontendEngine).toBe('quickjs');
+			expect(config.frontendEngine).toBe('legacy');
 		});
 	});
 

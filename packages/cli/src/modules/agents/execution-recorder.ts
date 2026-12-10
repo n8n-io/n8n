@@ -11,7 +11,14 @@ import {
 import { isRecord } from '@n8n/utils/is-record';
 import { isSensitiveKey } from '@n8n/utils/redaction/sensitive-key';
 import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
-import { extractFromAICalls, isFromAIOnlyExpression } from 'n8n-workflow';
+import escapeRegExp from 'lodash/escapeRegExp';
+import { isDeepStrictEqual } from 'node:util';
+import {
+	extractFromAICalls,
+	isBlankFromAINumberDefault,
+	isFromAIOnlyExpression,
+	type FromAIArgument,
+} from 'n8n-workflow';
 
 import type { ToolRegistry, ToolRegistryEntry } from './tool-registry';
 
@@ -36,11 +43,9 @@ function resolveTemplatesInValue(value: unknown, llmArgs: Record<string, unknown
 	if (typeof value === 'string') return resolveTemplatesInString(value, llmArgs);
 	if (Array.isArray(value)) return value.map((v) => resolveTemplatesInValue(v, llmArgs));
 	if (value !== null && typeof value === 'object') {
-		const out: Record<string, unknown> = {};
-		for (const [k, v] of Object.entries(value)) {
-			out[k] = resolveTemplatesInValue(v, llmArgs);
-		}
-		return out;
+		return Object.fromEntries(
+			Object.entries(value).map(([k, v]) => [k, resolveTemplatesInValue(v, llmArgs)]),
+		);
 	}
 	return value;
 }
@@ -49,6 +54,12 @@ function resolveTemplatesInString(str: string, llmArgs: Record<string, unknown>)
 	const afterFromAI = resolveFromAIInString(str, llmArgs);
 	if (typeof afterFromAI !== 'string') return afterFromAI;
 	return resolveJsonRefsInString(afterFromAI, llmArgs);
+}
+
+function resolveFromAIArgument(call: FromAIArgument, llmArgs: Record<string, unknown>): unknown {
+	if (Object.hasOwn(llmArgs, call.key)) return llmArgs[call.key];
+	if (isBlankFromAINumberDefault(call.type, call.defaultValue)) return undefined;
+	return call.defaultValue;
 }
 
 function resolveFromAIInString(str: string, llmArgs: Record<string, unknown>): unknown {
@@ -65,10 +76,8 @@ function resolveFromAIInString(str: string, llmArgs: Record<string, unknown>): u
 	// Full-string `$fromAI(...)` — replace the entire value with the resolved
 	// arg so the timeline shows e.g. the literal prompt text, not `={{ ... }}`.
 	if (isFromAIOnlyExpression(str)) {
-		const call = calls[0];
-		if (call.key in llmArgs) return llmArgs[call.key];
-		if (call.defaultValue !== undefined) return call.defaultValue;
-		return str;
+		const resolved = resolveFromAIArgument(calls[0], llmArgs);
+		return resolved === undefined ? str : resolved;
 	}
 
 	// Mixed-content expression — substitute each `$fromAI(...)` call inline.
@@ -80,13 +89,7 @@ function resolveFromAIInString(str: string, llmArgs: Record<string, unknown>): u
 		try {
 			const inner = extractFromAICalls(match);
 			if (inner.length === 0) return match;
-			const call = inner[0];
-			const resolved =
-				call.key in llmArgs
-					? llmArgs[call.key]
-					: call.defaultValue !== undefined
-						? call.defaultValue
-						: undefined;
+			const resolved = resolveFromAIArgument(inner[0], llmArgs);
 			if (resolved === undefined) return match;
 			if (typeof resolved === 'object') return JSON.stringify(resolved);
 			return String(resolved);
@@ -131,7 +134,7 @@ function lookupJsonPath(root: Record<string, unknown>, dottedPath: string): unkn
 	let cur: unknown = root;
 	for (const seg of segments) {
 		if (cur === null || cur === undefined) return undefined;
-		if (typeof cur !== 'object') return undefined;
+		if (typeof cur !== 'object' || !Object.hasOwn(cur, seg)) return undefined;
 		cur = (cur as Record<string, unknown>)[seg];
 	}
 	return cur;
@@ -188,10 +191,12 @@ function sanitizeExecutionLogValue(value: unknown, seen = new WeakSet<object>())
 	if (seen.has(value)) return CIRCULAR_VALUE;
 	seen.add(value);
 
-	const sanitized: Record<string, unknown> = {};
-	for (const [key, item] of Object.entries(value)) {
-		sanitized[key] = isSensitiveKey(key) ? REDACTED_VALUE : sanitizeExecutionLogValue(item, seen);
-	}
+	const sanitized = Object.fromEntries(
+		Object.entries(value).map(([key, item]) => [
+			key,
+			isSensitiveKey(key) ? REDACTED_VALUE : sanitizeExecutionLogValue(item, seen),
+		]),
+	);
 
 	seen.delete(value);
 	return sanitized;
@@ -203,17 +208,71 @@ function sanitizeExecutionLogRecord(value: unknown): Record<string, unknown> | u
 }
 
 export function buildApprovalArgs(input: unknown, entry?: ToolRegistryEntry): unknown {
-	const sanitizedInput = sanitizeExecutionLogValue(input);
+	const formattedInput = sanitizeExecutionLogValue(input);
 	if (!entry?.nodeParameters || Object.keys(entry.nodeParameters).length === 0) {
-		return sanitizedInput;
+		return formattedInput;
 	}
 
+	const parameters = sanitizeExecutionLogValue(
+		resolveTemplatesInValue(entry.nodeParameters, isRecord(formattedInput) ? formattedInput : {}),
+	);
 	return {
-		parameters: sanitizeExecutionLogRecord(
-			resolveTemplatesInValue(entry.nodeParameters, isRecord(sanitizedInput) ? sanitizedInput : {}),
-		),
-		...(isRecord(input) && Object.keys(input).length === 0 ? {} : { input: sanitizedInput }),
+		parameters: isRecord(parameters) ? parameters : undefined,
+		...(isRecord(input) && Object.keys(input).length === 0 ? {} : { input: formattedInput }),
 	};
+}
+
+function normalizeSummaryText(text: string): string {
+	return text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+function summaryCouldExposeNodeParameter(
+	value: unknown,
+	input: Record<string, unknown>,
+	summary: string,
+	masked = false,
+): boolean {
+	if (Array.isArray(value)) {
+		return value.some((item) => summaryCouldExposeNodeParameter(item, input, summary, masked));
+	}
+	if (isRecord(value)) {
+		return Object.entries(value).some(([key, item]) =>
+			summaryCouldExposeNodeParameter(item, input, summary, masked || isSensitiveKey(key)),
+		);
+	}
+	if (typeof value !== 'string' && typeof value !== 'number') return false;
+
+	if (typeof value === 'string') {
+		const isTemplate = value.includes('$fromAI') || (value.startsWith('=') && value.includes('{{'));
+		// The display resolver does not support all expressions in masked parameters.
+		if (masked && isTemplate) return true;
+		const resolved = isTemplate ? resolveTemplatesInString(value, input) : value;
+		if (!isDeepStrictEqual(resolved, sanitizeExecutionLogValue(resolved))) return true;
+	}
+
+	// A fixed value does not hide the summary unless the summary repeats it.
+	if (!masked) return false;
+	const text = normalizeSummaryText(String(value));
+	if (!text) return false;
+	return text.length > 3
+		? summary.includes(text)
+		: new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRegExp(text)}(?![\\p{L}\\p{N}_])`, 'u').test(summary);
+}
+
+export function approvalSummaryNeedsRedaction(
+	input: unknown,
+	summary: string,
+	entry?: ToolRegistryEntry,
+): boolean {
+	return (
+		!isDeepStrictEqual(input, sanitizeExecutionLogValue(input)) ||
+		(entry?.nodeParameters !== undefined &&
+			summaryCouldExposeNodeParameter(
+				entry.nodeParameters,
+				isRecord(input) ? input : {},
+				normalizeSummaryText(summary),
+			))
+	);
 }
 
 export interface RecordedUsage {

@@ -16,9 +16,9 @@ import { ExecutionEntity } from '../entities/execution-entity';
 import { TriggerEventKey, type TriggerEventKeyClaim } from '../entities/trigger-event-key';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
 import {
-	dbNowLiteral,
-	dbNowPlusColumnSecondsLiteral,
-	dbNowPlusMsLiteral,
+	dbTxNowLiteral,
+	dbTxNowPlusColumnSecondsLiteral,
+	dbTxNowPlusMsLiteral,
 } from '../utils/dialect-time';
 import { BaseRepository } from './base-repository';
 
@@ -133,7 +133,7 @@ export class TriggerEventKeyRepository {
 			.update(TriggerEventKey)
 			.set({
 				status,
-				expiresAt: () => dbNowPlusColumnSecondsLiteral(this.isPostgres, '"windowSeconds"'),
+				expiresAt: () => dbTxNowPlusColumnSecondsLiteral(this.isPostgres, '"windowSeconds"'),
 			})
 			.where('"executionId" = :executionId', { executionId })
 			.execute();
@@ -142,7 +142,7 @@ export class TriggerEventKeyRepository {
 	/** Deletes at most `batchSize` rows that expired more than the prune grace period ago, and returns the number deleted. */
 	async deleteExpired(batchSize: number, ctx: OperationContext): Promise<number> {
 		const manager = this.table.managerFor(ctx);
-		const cutoff = dbNowPlusMsLiteral(this.isPostgres, -TRIGGER_EVENT_KEY_PRUNE_GRACE_MS);
+		const cutoff = dbTxNowPlusMsLiteral(this.isPostgres, -TRIGGER_EVENT_KEY_PRUNE_GRACE_MS);
 		const rows = await manager
 			.createQueryBuilder(TriggerEventKey, 'row')
 			.select('"row"."key"', 'key')
@@ -179,7 +179,7 @@ export class TriggerEventKeyRepository {
 				executionId: null,
 				status: null,
 				windowSeconds: claim.windowSeconds,
-				expiresAt: () => dbNowPlusMsLiteral(this.isPostgres, claim.windowSeconds * 1000),
+				expiresAt: () => dbTxNowPlusMsLiteral(this.isPostgres, claim.windowSeconds * 1000),
 			})
 			.orIgnore();
 		// The TypeORM fork throws on RETURNING for SQLite, so both drivers decide the claim from the affected-row count.
@@ -197,7 +197,7 @@ export class TriggerEventKeyRepository {
 		const query = manager
 			.createQueryBuilder(TriggerEventKey, 'row')
 			.addSelect(
-				`CASE WHEN "row"."expiresAt" <= ${dbNowLiteral(this.isPostgres)} THEN 1 ELSE 0 END`,
+				`CASE WHEN "row"."expiresAt" <= ${dbTxNowLiteral(this.isPostgres)} THEN 1 ELSE 0 END`,
 				'expired',
 			)
 			.where('"row"."key" = :key', { key: claim.key });
@@ -260,7 +260,7 @@ export class TriggerEventKeyRepository {
 				executionId: null,
 				status: null,
 				windowSeconds: claim.windowSeconds,
-				expiresAt: () => dbNowPlusMsLiteral(this.isPostgres, claim.windowSeconds * 1000),
+				expiresAt: () => dbTxNowPlusMsLiteral(this.isPostgres, claim.windowSeconds * 1000),
 			})
 			.where('"key" = :key', { key: claim.key });
 		// Match the old owner, so that the take-over never replaces an owner that another claim set.

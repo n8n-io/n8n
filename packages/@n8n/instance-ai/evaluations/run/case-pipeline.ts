@@ -18,6 +18,7 @@ import { sentinelOutcomeFromVerdicts, type TargetOutput } from './reshape';
 import { EvalUsageMeter } from '../../src/utils/eval-usage';
 import type { CliArgs } from '../cli/args';
 import {
+	agentContextWithConfigOverrides,
 	draftAgentVerdict,
 	seededAgentConfig,
 	seededAgentResolution,
@@ -182,8 +183,8 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 		return agentRow ? { agentTurnCount: turnsBeforeError(error) } : {};
 	};
 
-	/** A scenario graded by expectations is not a scored unit; its row says so on
-	 *  every outcome, so the baseline fetch can skip it too. */
+	/** A scenario graded by expectations says so on every row. The baseline
+	 *  fetch counts such a row as a trial only when it has no verdicts. */
 	const markExpectationGraded = (inputs: ScenarioRowInputs, output: TargetOutput): TargetOutput => {
 		const scenario = testCaseByFileSlug
 			.get(inputs.testCaseFile)
@@ -423,13 +424,17 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 		// Agent scenario path — real model, mocked tool HTTP. Mirrors the
 		// workflow branch below (retry loop, framework_issue guard, output shape).
 		if (agentRunnable && agentRef) {
-			const capturedAgent = await agentContextByKey.get(cacheKey);
+			const testCase = testCaseByFileSlug.get(inputs.testCaseFile);
+			// The judge grades the config the run used: the seed plus the case's overrides.
+			const capturedAgent = agentContextWithConfigOverrides(
+				await agentContextByKey.get(cacheKey),
+				testCase?.agentRun?.configOverrides,
+			);
 			const agentContext = capturedAgent?.rendered ?? '(agent configuration could not be fetched)';
 			const agentArtifactFields = {
 				...(capturedAgent?.artifact ? { agentArtifact: capturedAgent.artifact } : {}),
 				...modelResolutionFields,
 			};
-			const testCase = testCaseByFileSlug.get(inputs.testCaseFile);
 			// An Agent that cannot run throws before its first model turn; running it
 			// only produces a red the judge pins on the builder. Decide ownership here.
 			const draft = draftAgentVerdict(
@@ -506,7 +511,7 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 							seedContext,
 							projectId: agentRef.projectId,
 							...(testCase && isDirectAgentRun(testCase)
-								? { agentRun: agentRunOptions(testCase.agentRun) }
+								? { agentRun: agentRunOptions(testCase) }
 								: {}),
 						});
 						break;
@@ -624,6 +629,12 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 						workflowJsons: build.workflowJsons,
 						buildTrace: build.buildTrace,
 						seedContext,
+						fileSlug: inputs.testCaseFile,
+						simRefs: build.simRefs,
+						liveTurn:
+							testCaseByFileSlug.get(inputs.testCaseFile)?.seed?.mode === 'replay'
+								? build.transcript?.find((turn) => !turn.seeded)?.userMessage
+								: undefined,
 						timeoutMs: effectiveTimeoutMs(
 							testCaseByFileSlug.get(inputs.testCaseFile)?.complexity,
 							args.timeoutMs,

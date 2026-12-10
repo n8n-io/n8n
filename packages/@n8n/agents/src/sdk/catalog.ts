@@ -80,6 +80,8 @@ export interface ModelInfo {
 export interface DeprecatedModelInfo {
 	/** Model family (e.g. 'gpt-mini'). */
 	family?: string;
+	/** Whether the model supports reasoning / thinking. */
+	reasoning?: boolean;
 	/** Whether the model accepts a temperature sampling parameter. */
 	temperature?: boolean;
 }
@@ -221,12 +223,13 @@ export async function fetchProviderCatalog(options: {
 			const modelResult = modelsDevModelSchema.safeParse(rawModel);
 			if (!modelResult.success) continue;
 			const model = modelResult.data;
-			// Never offer deprecated models in `models`. Record the id, the family
-			// and temperature support, so validation can warn about the model,
-			// name newer ones, and still check its parameters.
+			// Never offer deprecated models in `models`. Record the id, the family,
+			// and reasoning and temperature support, so validation can warn about
+			// the model, name newer ones, and still check its parameters.
 			if (model.status === 'deprecated') {
 				const info: DeprecatedModelInfo = {
 					...(model.family !== undefined && { family: model.family }),
+					...(model.reasoning !== undefined && { reasoning: model.reasoning }),
 					...(model.temperature !== undefined && { temperature: model.temperature }),
 				};
 				for (const id of [modelId, model.id]) {
@@ -332,10 +335,11 @@ export async function getModelCost(
 	modelId: string,
 	fetch?: typeof globalThis.fetch,
 ): Promise<ModelCost | undefined> {
+	const { provider, model: modelName } = splitModelId(modelId);
+	// Ollama pricing depends on the server. Do not infer a hosted model price.
+	if (provider === 'ollama') return undefined;
 	const catalog = await getCachedCatalog({ fetch });
 	if (!catalog) return undefined;
-
-	const { provider, model: modelName } = splitModelId(modelId);
 
 	return catalog[provider]?.models[modelName]?.cost;
 }

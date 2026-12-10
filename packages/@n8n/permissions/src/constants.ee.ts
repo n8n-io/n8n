@@ -1,3 +1,5 @@
+import type { Scope } from './types.ee';
+
 export const DEFAULT_OPERATIONS = ['create', 'read', 'update', 'delete', 'list'] as const;
 
 export const RESOURCES = {
@@ -117,19 +119,20 @@ export const RESOURCES = {
 	mcp: ['manage', 'oauth'] as const,
 	mcpApiKey: ['create', 'rotate'] as const,
 	// Custom MCP servers of a project. `mcp` is the instance MCP. `connect` lets a person
-	// connect an AI client to a server.
-	mcpServer: [...DEFAULT_OPERATIONS, 'connect'] as const,
+	// connect an AI client to a server. `manage` lets an instance admin enable or disable the feature.
+	mcpServer: [...DEFAULT_OPERATIONS, 'connect', 'manage'] as const,
 	chatHub: ['manage', 'message'] as const,
 	chatHubAgent: [...DEFAULT_OPERATIONS] as const,
 	breakingChanges: ['list', 'migrate'] as const,
 	apiKey: ['manage', 'create', 'update'] as const,
 	encryptionKey: ['manage'] as const,
 	credentialResolver: [...DEFAULT_OPERATIONS] as const,
-	instanceAi: ['message', 'manage', 'gateway'] as const,
+	instanceAi: ['message', 'manage', 'gateway', 'viewUsage'] as const,
 	roleMappingRule: [...DEFAULT_OPERATIONS] as const,
 	otel: ['manage'] as const,
 	workflowSettings: ['manage'] as const,
 	trustedSource: [...DEFAULT_OPERATIONS] as const,
+	serviceAccount: ['create', 'read', 'list'] as const,
 } as const;
 
 export const API_KEY_RESOURCES = {
@@ -146,7 +149,7 @@ export const API_KEY_RESOURCES = {
 		'execute',
 	] as const,
 	aiPreference: ['import', 'export', 'read', 'list', 'create', 'update', 'delete'] as const,
-	skill: ['read', 'list', 'create', 'update', 'delete'] as const,
+	skill: ['import', 'export', 'read', 'list', 'create', 'update', 'delete'] as const,
 	tag: [...DEFAULT_OPERATIONS] as const,
 	workflow: [
 		...DEFAULT_OPERATIONS,
@@ -205,6 +208,97 @@ export const GLOBAL_AGENT_ROLE_SLUG = 'global:agent';
  * role-mapping rule can assign them.
  */
 export const RESERVED_GLOBAL_ROLE_SLUGS = [GLOBAL_OWNER_ROLE_SLUG, GLOBAL_AGENT_ROLE_SLUG] as const;
+/**
+ * The only scopes that a custom global role may hold to be given to a service
+ * account. A role with any other scope is refused. A scope that a later version
+ * adds is refused until it is added here.
+ *
+ * Left out on purpose: managing people, roles and service accounts, API keys
+ * (a service account never holds one), and the sign-in setup (SAML, LDAP).
+ */
+export const SERVICE_ACCOUNT_ALLOWED_SCOPES = [
+	// Apps, MCP servers and AI
+	'aiAssistant:manage',
+	'aiPreference:create',
+	'aiPreference:delete',
+	'aiPreference:list',
+	'aiPreference:manage',
+	'aiPreference:read',
+	'aiPreference:update',
+	'app:create',
+	'app:delete',
+	'app:list',
+	'app:read',
+	'app:update',
+	'chatHub:manage',
+	'chatHub:message',
+	'instanceAi:gateway',
+	'instanceAi:manage',
+	'instanceAi:message',
+	'mcp:manage',
+	'mcp:oauth',
+	'mcpServer:create',
+	'mcpServer:delete',
+	'mcpServer:list',
+	'mcpServer:manage',
+	'mcpServer:read',
+	'mcpServer:update',
+	'skill:create',
+	'skill:delete',
+	'skill:list',
+	'skill:manage',
+	'skill:read',
+	'skill:update',
+	// Credentials and secrets
+	'credential:create',
+	'credential:delete',
+	'credential:list',
+	'credential:move',
+	'credential:read',
+	'credential:share',
+	'credential:unshare',
+	'credential:update',
+	'credential:use',
+	'credentialResolver:create',
+	'credentialResolver:delete',
+	'credentialResolver:list',
+	'credentialResolver:read',
+	'credentialResolver:update',
+	'externalSecretsProvider:list',
+	'externalSecretsProvider:update',
+	// Work in projects
+	'breakingChanges:list',
+	'dataTable:list',
+	'insights:list',
+	'insights:read',
+	'project:create',
+	'tag:create',
+	'tag:delete',
+	'tag:list',
+	'tag:read',
+	'tag:update',
+	'variable:create',
+	'variable:delete',
+	'variable:list',
+	'variable:read',
+	'variable:update',
+	// Instance settings that are not about identity
+	'eventBusDestination:create',
+	'eventBusDestination:delete',
+	'eventBusDestination:list',
+	'eventBusDestination:read',
+	'eventBusDestination:test',
+	'eventBusDestination:update',
+	'logStreaming:manage',
+	'otel:manage',
+	'securitySettings:manage',
+	'sourceControl:manage',
+	'workflowSettings:manage',
+	// Looking up people and roles, never managing them
+	'role:read',
+	'user:list',
+	'user:read',
+] as const satisfies readonly Scope[];
 export const PROJECT_OWNER_ROLE_SLUG = 'project:personalOwner';
 export const PROJECT_ADMIN_ROLE_SLUG = 'project:admin';
 export const PROJECT_EDITOR_ROLE_SLUG = 'project:editor';

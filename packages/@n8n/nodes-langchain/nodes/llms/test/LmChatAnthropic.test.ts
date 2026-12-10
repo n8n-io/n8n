@@ -3,14 +3,16 @@
 import { ChatAnthropic } from '@langchain/anthropic';
 import {
 	N8nLlmTracing,
+	aiClientFetch,
 	makeN8nLlmFailedAttemptHandler,
 	getProxyAgent,
 	proxyFetch,
-	aiClientFetch,
 } from '@n8n/ai-utilities';
 import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
 import type { ILoadOptionsFunctions, INode, ISupplyDataFunctions } from 'n8n-workflow';
 import type { Mock, Mocked } from 'vitest';
+
+import { expectFetchReachesBoundedFetch } from '@utils/tests/bounded-fetch';
 
 import { LmChatAnthropic } from '../LMChatAnthropic/LmChatAnthropic.node';
 
@@ -23,7 +25,6 @@ const MockedChatAnthropic = vi.mocked(ChatAnthropic);
 const MockedN8nLlmTracing = vi.mocked(N8nLlmTracing);
 const mockedMakeN8nLlmFailedAttemptHandler = vi.mocked(makeN8nLlmFailedAttemptHandler);
 const mockedGetProxyAgent = vi.mocked(getProxyAgent);
-const mockedAiClientFetch = vi.mocked(aiClientFetch);
 
 describe('LmChatAnthropic', () => {
 	let lmChatAnthropic: LmChatAnthropic;
@@ -118,13 +119,16 @@ describe('LmChatAnthropic', () => {
 					onFailedAttempt: expect.any(Function),
 					invocationKwargs: {},
 					clientOptions: {
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
+						authToken: null,
 						fetchOptions: {
 							dispatcher: {},
 						},
 					},
 				}),
 			);
+
+			await expectFetchReachesBoundedFetch(MockedChatAnthropic, vi.mocked(aiClientFetch));
 
 			expect(result).toEqual({
 				response: expect.any(Object),
@@ -153,7 +157,8 @@ describe('LmChatAnthropic', () => {
 					onFailedAttempt: expect.any(Function),
 					invocationKwargs: {},
 					clientOptions: {
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
+						authToken: null,
 						fetchOptions: {
 							dispatcher: {},
 						},
@@ -188,7 +193,8 @@ describe('LmChatAnthropic', () => {
 					onFailedAttempt: expect.any(Function),
 					invocationKwargs: {},
 					clientOptions: {
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
+						authToken: null,
 						fetchOptions: {
 							dispatcher: {},
 						},
@@ -224,7 +230,8 @@ describe('LmChatAnthropic', () => {
 					onFailedAttempt: expect.any(Function),
 					invocationKwargs: {},
 					clientOptions: {
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
+						authToken: null,
 						fetchOptions: {
 							dispatcher: {},
 						},
@@ -266,7 +273,8 @@ describe('LmChatAnthropic', () => {
 					onFailedAttempt: expect.any(Function),
 					invocationKwargs: {},
 					clientOptions: {
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
+						authToken: null,
 						fetchOptions: {
 							dispatcher: {},
 						},
@@ -310,7 +318,8 @@ describe('LmChatAnthropic', () => {
 						temperature: undefined,
 					},
 					clientOptions: {
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
+						authToken: null,
 						fetchOptions: {
 							dispatcher: {},
 						},
@@ -376,7 +385,8 @@ describe('LmChatAnthropic', () => {
 			expect(MockedChatAnthropic).toHaveBeenCalledWith(
 				expect.objectContaining({
 					clientOptions: {
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
+						authToken: null,
 						fetchOptions: {
 							dispatcher: {},
 						},
@@ -418,7 +428,8 @@ describe('LmChatAnthropic', () => {
 					onFailedAttempt: expect.any(Function),
 					invocationKwargs: {},
 					clientOptions: {
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
+						authToken: null,
 						fetchOptions: {
 							dispatcher: {},
 						},

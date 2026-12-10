@@ -4,7 +4,12 @@ import type { MemoryTaskUsageReport } from '@n8n/agents';
 import type { InstanceAiConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
-import type { InstanceAiContext, ModelConfig, OrchestrationContext } from '@n8n/instance-ai';
+import type {
+	BuilderUsageItem,
+	InstanceAiContext,
+	ModelConfig,
+	OrchestrationContext,
+} from '@n8n/instance-ai';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
@@ -139,6 +144,7 @@ describe('AssistantAgentFactory — createAgentMemoryOptions', () => {
 			utilityModelId?: ModelConfig,
 			observerThresholdTokens?: number,
 			generateTitle?: boolean,
+			recordModelUsage?: (usage: BuilderUsageItem[]) => void,
 		) => {
 			observationalMemory: {
 				observerThresholdTokens: number;
@@ -334,6 +340,43 @@ describe('AssistantAgentFactory — createAgentMemoryOptions', () => {
 			report,
 		);
 	});
+
+	it.each(['observer', 'reflector'] as const)(
+		'records the tokens of each %s call as Assistant usage',
+		async (task) => {
+			const service = buildService();
+			const recordModelUsage = vi.fn();
+			const { onTaskUsage } = service.createAgentMemoryOptions(
+				{ id: 'user-1' } as User,
+				'thread-1',
+				'run-1',
+				undefined,
+				undefined,
+				false,
+				recordModelUsage,
+			).observationalMemory;
+
+			await onTaskUsage({
+				task,
+				model: 'anthropic/claude-sonnet-4-5',
+				usage: {
+					promptTokens: 100,
+					completionTokens: 20,
+					totalTokens: 120,
+					inputTokenDetails: { noCache: 100 },
+				},
+				reportId: 'report-1',
+			});
+
+			expect(recordModelUsage).toHaveBeenCalledWith([
+				expect.objectContaining({
+					model: 'anthropic/claude-sonnet-4-5',
+					uncachedInput: 100,
+					output: 20,
+				}),
+			]);
+		},
+	);
 });
 
 describe('AssistantAgentFactory — model transport', () => {
@@ -365,6 +408,37 @@ describe('AssistantAgentFactory — model transport', () => {
 
 		expect(createInstanceAgent).toHaveBeenCalledWith(
 			expect.objectContaining({ requestLabels: modelRequestLabels }),
+		);
+	});
+
+	it('passes the output token limit from the config', async () => {
+		createInstanceAgent.mockClear();
+		createInstanceAgent.mockResolvedValue({ agent: {}, mcpConnectionFailures: [] });
+		const factory = Object.assign(Object.create(AssistantAgentFactory.prototype) as object, {
+			bindAgentContextReader: vi.fn(),
+			bindAgentPreviewSession: vi.fn(),
+			buildMcpServers: vi.fn(async () => []),
+			createAgentMemoryOptions: vi.fn(() => ({})),
+			subscribeToAgentErrors: vi.fn(),
+			instanceAiConfig: { thinkingEnabled: true, maxOutputTokens: 20_000 },
+			_mcpClientManager: {},
+			modelService: { getLabeledModelFetch: vi.fn() },
+		}) as unknown as AssistantAgentFactory;
+
+		await factory.createAgent(
+			{
+				modelId: 'anthropic/my-gateway-alias',
+				context: {},
+				orchestrationContext: {},
+			} as unknown as Parameters<AssistantAgentFactory['createAgent']>[0],
+			{
+				turnState: { getObserverThresholdTokens: vi.fn() },
+			} as unknown as Parameters<AssistantAgentFactory['createAgent']>[1],
+			{ user: { id: 'user-1' } as User, threadId: 'thread-1', runId: 'run-1' },
+		);
+
+		expect(createInstanceAgent).toHaveBeenCalledWith(
+			expect.objectContaining({ maxOutputTokens: 20_000 }),
 		);
 	});
 
