@@ -1,5 +1,4 @@
 import { mount, flushPromises } from '@vue/test-utils';
-import { N8nSelect2 } from '@n8n/design-system';
 import type { AgentHitlConfiguration } from '@n8n/api-types';
 import AgentHitlConfigurationModal from '../components/AgentHitlConfigurationModal.vue';
 import AgentApprovalDestinationMenu from '../components/AgentApprovalDestinationMenu.vue';
@@ -159,12 +158,19 @@ it('opens the selected approval workflow in a new tab from the external link but
 
 it('updates expiry through N8nSelect2', async () => {
 	const wrapper = render();
-	const select = wrapper.getComponent(N8nSelect2);
-	expect(select.props('modelValue')).toBe('none');
-	select.vm.$emit('update:modelValue', '86400');
+	const trigger = wrapper.get('[data-testid="agent-hitl-expiry"]');
+	expect(trigger.text()).toBe('Never expires');
+	await trigger.trigger('keydown', { key: 'Enter' });
 	await flushPromises();
 
-	expect(select.props('modelValue')).toBe('86400');
+	const dayOption = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+		(item) => item.textContent?.trim() === '1 day',
+	);
+	expect(dayOption).toBeTruthy();
+	dayOption!.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+	await flushPromises();
+
+	expect(trigger.text()).toBe('1 day');
 	await wrapper.get('[data-testid="agent-hitl-save"]').trigger('click');
 	expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({ expirySeconds: 86400 });
 	wrapper.unmount();
