@@ -1,7 +1,8 @@
 import { render, fireEvent } from '@testing-library/vue';
 import { describe, it, expect, vi } from 'vitest';
 
-import N8nSuggestedActions from './SuggestedActions.vue';
+import { WithWarningAction } from './SuggestedActions.stories';
+import N8nSuggestedActions, { type SuggestedActionsProps } from './SuggestedActions.vue';
 
 const mockActions = [
 	{
@@ -295,6 +296,31 @@ describe('N8nSuggestedActions', () => {
 
 		const link = moreInfoLinks[0].closest('a') as HTMLAnchorElement;
 		expect(link.getAttribute('href')).toBe('https://docs.n8n.io/evaluations');
+	});
+
+	it('renders the action label as a link that emits action-click', async () => {
+		const wrapper = render(N8nSuggestedActions, {
+			props: {
+				actions: [
+					{ id: 'credits', title: 'Top up', description: 'Runs left.', actionLabel: 'Top up now' },
+				],
+				open: true,
+				title: 'Test Title',
+			},
+			global: { stubs },
+		});
+
+		await fireEvent.click(wrapper.getByText('Top up now'));
+
+		expect(wrapper.emitted('action-click')).toEqual([['credits']]);
+	});
+
+	it('shows a warning icon for the warning action only', async () => {
+		// The story has one warning action and one plain action.
+		const props = { ...WithWarningAction.args, open: true } as SuggestedActionsProps;
+		const wrapper = render(N8nSuggestedActions, { props, global: { stubs } });
+
+		expect(wrapper.getAllByTestId('suggested-action-warning-icon')).toHaveLength(1);
 	});
 
 	it('respects popoverAlignment prop', async () => {

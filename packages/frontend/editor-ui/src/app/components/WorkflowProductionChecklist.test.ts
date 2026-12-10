@@ -35,6 +35,24 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { MCP_DOCS_PAGE_URL, MCP_SETTINGS_VIEW } from '@n8n/frontend-module-mcp';
 
+const gatewayCreditsItemMock = ref<{
+	title: string;
+	description: string;
+	actionLabel: string;
+	variant: 'warning';
+	completed: false;
+} | null>(null);
+vi.mock(
+	'@/experiments/gatewayCreditsTopUpNudges/composables/useProductionChecklistCreditsItem',
+	() => ({
+		useProductionChecklistCreditsItem: () => ({ item: gatewayCreditsItemMock }),
+	}),
+);
+const openTopUpMock = vi.fn();
+vi.mock('@/app/composables/useAiGatewayTopUp', () => ({
+	useAiGatewayTopUp: () => ({ openTopUp: openTopUpMock }),
+}));
+
 vi.mock('vue-router', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('vue-router')>();
 	return {
@@ -205,6 +223,49 @@ describe('WorkflowProductionChecklist', () => {
 		mockN8nSuggestedActionsProps = {};
 		mockN8nSuggestedActionsEmits = {};
 		mockEvaluationSetOutputsNodeExist.value = false;
+		gatewayCreditsItemMock.value = null;
+	});
+
+	describe('Gateway credits action', () => {
+		const creditsItem = {
+			title: 'Top up Gateway credits',
+			description: 'About 40 runs of this automation left.',
+			actionLabel: 'Top up',
+			variant: 'warning' as const,
+			completed: false as const,
+		};
+
+		it('lists the credits action first and opens the top-up flow', async () => {
+			gatewayCreditsItemMock.value = creditsItem;
+
+			renderComponent({ pinia: createTestingPinia() });
+			await vi.waitFor(() =>
+				expect(mockN8nSuggestedActionsProps.actions?.length).toBeGreaterThan(0),
+			);
+
+			expect(mockN8nSuggestedActionsProps.actions[0]).toEqual({
+				id: 'gatewayCredits',
+				...creditsItem,
+			});
+
+			mockN8nSuggestedActionsEmits['action-click']('gatewayCredits');
+			await nextTick();
+			expect(openTopUpMock).toHaveBeenCalledWith({ source: 'production_checklist' });
+		});
+
+		it('hides the credits action when the user ignored it', async () => {
+			gatewayCreditsItemMock.value = creditsItem;
+			vi.mocked(workflowsCache.getMergedWorkflowSettings).mockResolvedValue({
+				suggestedActions: { gatewayCredits: { ignored: true } },
+			});
+
+			renderComponent({ pinia: createTestingPinia() });
+			await vi.waitFor(() => expect(workflowsCache.getMergedWorkflowSettings).toHaveBeenCalled());
+			await nextTick();
+
+			const ids = (mockN8nSuggestedActionsProps.actions ?? []).map(({ id }: { id: string }) => id);
+			expect(ids).not.toContain('gatewayCredits');
+		});
 	});
 
 	describe('Action visibility', () => {
@@ -507,6 +568,7 @@ describe('WorkflowProductionChecklist', () => {
 					'timeSaved',
 					'workflow-mcp-access',
 					'instance-mcp-access',
+					'gatewayCredits',
 				]);
 				expect(telemetry.track).toHaveBeenCalledWith(
 					'user clicked ignore suggested actions for all workflows',
