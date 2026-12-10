@@ -35,7 +35,7 @@ A `before` run passes only when it shows the bug as the spec describes. A `befor
 
 The command prints the results directory when it finishes. By default it is `fault-harness-results/<timestamp>/` under your system temporary directory, and `--out` changes it. Each variant writes a Playwright JSON report, `<scenario>.<variant>.json`, with one test result per run. Each result has a `scenario` attachment, base64-encoded JSON, that holds the record of the run: the values the scenario recorded, the checks that failed, any error, and a timeline of the steps with their times in milliseconds.
 
-The container logs of each run are in `<scenario>.<variant>/<test>/logs/`, one file for each n8n process: `main.log`, `worker-1.log` and so on.
+The container logs of a run are in `<scenario>.<variant>/<test>/logs/`, one file for each n8n process: `main.log`, `worker-1.log` and so on. The runner writes them when the scenario body throws. A spec that calls `s.collectLogs()` writes them on every run.
 
 To run one spec without the table, run Playwright from its package:
 
