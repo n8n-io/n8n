@@ -112,6 +112,22 @@ export class SandboxSettingsService {
 		return this.agentsConfig.sandboxEnabled || this.config.sandboxEnabled;
 	}
 
+	/**
+	 * Whether an Agent sandbox can start: the switch is on and the selected provider has a
+	 * connection. The switch can be on while no connection is set.
+	 */
+	async isAgentSandboxConfigured(): Promise<boolean> {
+		if (!this.isAgentSandboxEnabled()) return false;
+
+		if (this.getProvider() === 'daytona') {
+			if (this.aiService.isProxyEnabled()) return true;
+			return Boolean((await this.resolveDaytonaConfig()).apiKey);
+		}
+
+		// n8n Sandbox accepts keyless clients, so the service URL completes the connection.
+		return Boolean((await this.resolveN8nSandboxConfig()).serviceUrl);
+	}
+
 	getProvider(): InstanceAiSandboxProvider {
 		return normalizeRuntimeSandboxProvider(this.config.sandboxProvider);
 	}

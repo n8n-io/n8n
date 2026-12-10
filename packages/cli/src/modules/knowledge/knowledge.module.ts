@@ -14,9 +14,11 @@ export class KnowledgeModule implements ModuleInterface {
 	 * rejects an upload with these limits before the request, so a configured
 	 * limit shows up as the friendly client message and not as a server error.
 	 * `collectionsEnabled` is the operator override of the collections flag.
+	 * `sandboxConfigured` tells the editor whether agents can search collections.
 	 */
 	async settings() {
 		const { KnowledgeConfig } = await import('./knowledge.config.js');
+		const { KnowledgeAvailabilityService } = await import('./knowledge-availability.service.js');
 		const config = Container.get(KnowledgeConfig);
 
 		return {
@@ -26,6 +28,7 @@ export class KnowledgeModule implements ModuleInterface {
 				maxTotalSizeBytes: config.maxTotalSizeBytes,
 			},
 			collectionsEnabled: config.collectionsEnabled,
+			sandboxConfigured: await Container.get(KnowledgeAvailabilityService).isSandboxConfigured(),
 		} satisfies FrontendModuleSettings['knowledge'];
 	}
 

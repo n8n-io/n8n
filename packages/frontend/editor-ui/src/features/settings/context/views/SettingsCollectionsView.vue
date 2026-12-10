@@ -5,22 +5,42 @@ import { useRouter } from 'vue-router';
 import { useI18n } from '@n8n/i18n';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nButton, N8nSettingsLayout, N8nSettingsPageHeader, N8nText } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nEmptyState,
+	N8nLink,
+	N8nSettingsLayout,
+	N8nSettingsPageHeader,
+	N8nText,
+} from '@n8n/design-system';
+import { INSTANCE_AI_SETTINGS_VIEW } from '@n8n/frontend-constants/instance-ai';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { VIEWS } from '@n8n/frontend-constants/views';
+import { canManageInstanceAi } from '@/features/ai/instanceAi/instanceAiPermissions';
 import CollectionModal from '@/features/shared/knowledge/CollectionModal.vue';
 import CollectionsTable from '@/features/settings/context/components/CollectionsTable.vue';
 import DeleteCollectionDialog from '@/features/settings/context/components/DeleteCollectionDialog.vue';
 import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
 import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
+import { useIsKnowledgeSandboxConfigured } from '@/features/shared/knowledge/useIsKnowledgeSandboxConfigured';
+
+const SANDBOX_DOCS_URL = 'https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-n8n-assistant';
 
 const i18n = useI18n();
 const router = useRouter();
 const documentTitle = useDocumentTitle();
 const collectionsStore = useCollectionsStore();
+const settingsStore = useSettingsStore();
 const { showError } = useToast();
 const { canCreate } = useCollectionPermissions();
+const sandboxConfigured = useIsKnowledgeSandboxConfigured();
+
+// The Assistant settings page holds the sandbox setup, and only an Assistant admin can open it.
+const canSetUpSandbox = computed(
+	() => settingsStore.isModuleActive('instance-ai') === true && canManageInstanceAi(),
+);
 
 const modalOpen = ref(false);
 /** The collection the dialog edits. None means the dialog creates one. */
@@ -92,9 +112,15 @@ async function goBack() {
 	await router.push({ name: VIEWS.SETTINGS_CONTEXT });
 }
 
+async function openSandboxSettings() {
+	await router.push({ name: INSTANCE_AI_SETTINGS_VIEW });
+}
+
 onMounted(async () => {
 	documentTitle.set(i18n.baseText('settings.context.collections.title'));
-	await load();
+	if (sandboxConfigured.value) {
+		await load();
+	}
 });
 </script>
 
@@ -113,7 +139,30 @@ onMounted(async () => {
 			:show-docs-link="false"
 		/>
 
-		<div v-if="canCreate" :class="$style.toolbar">
+		<N8nEmptyState
+			v-if="!sandboxConfigured"
+			:icon="{ type: 'icon', value: 'triangle-alert' }"
+			:heading="i18n.baseText('settings.context.collections.sandboxOff.title')"
+			:description="i18n.baseText('settings.context.collections.sandboxOff.description')"
+			:button-text="
+				canSetUpSandbox ? i18n.baseText('settings.context.collections.sandboxOff.setUp') : undefined
+			"
+			data-test-id="collections-sandbox-off"
+			@click:button="openSandboxSettings"
+		>
+			<template v-if="!canSetUpSandbox" #additionalContent>
+				<div :class="$style.sandboxHelp">
+					<N8nText color="text-light">
+						{{ i18n.baseText('settings.context.collections.sandboxOff.askAdmin') }}
+					</N8nText>
+					<N8nLink :to="SANDBOX_DOCS_URL" new-window data-test-id="collections-sandbox-docs-link">
+						{{ i18n.baseText('settings.context.collections.sandboxOff.docs') }}
+					</N8nLink>
+				</div>
+			</template>
+		</N8nEmptyState>
+
+		<div v-else-if="canCreate" :class="$style.toolbar">
 			<N8nButton
 				:label="i18n.baseText('settings.context.collections.actions.create')"
 				data-test-id="collections-create-button"
@@ -122,6 +171,7 @@ onMounted(async () => {
 		</div>
 
 		<CollectionsTable
+			v-if="sandboxConfigured"
 			:collections="collectionsStore.collections"
 			:loading="collectionsStore.loading"
 			:show-empty="showEmptyState"
@@ -183,6 +233,13 @@ onMounted(async () => {
 	display: flex;
 	justify-content: flex-end;
 	width: 100%;
+}
+
+.sandboxHelp {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--spacing--3xs);
 }
 
 .empty {

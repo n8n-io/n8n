@@ -1,5 +1,7 @@
 import type { KnowledgeCollectionDto } from '@n8n/api-types';
 import type { Scope } from '@n8n/permissions';
+import type { FrontendModuleSettings } from '@n8n/api-types';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
 import { createTestingPinia } from '@pinia/testing';
@@ -15,6 +17,11 @@ import { useCollectionsStore } from '@/features/shared/knowledge/collections.sto
 
 const push = vi.fn();
 const showErrorMock = vi.fn();
+const permissions = vi.hoisted(() => ({ manageInstanceAi: false }));
+
+vi.mock('@/features/ai/instanceAi/instanceAiPermissions', () => ({
+	canManageInstanceAi: () => permissions.manageInstanceAi,
+}));
 
 vi.mock('vue-router', () => ({
 	useRouter: () => ({ push }),
@@ -91,6 +98,15 @@ function collection(id: string, name: string): KnowledgeCollectionDto {
 	};
 }
 
+function setSandbox(enabled: boolean) {
+	mockedStore(useSettingsStore).moduleSettings = {
+		knowledge: {
+			limits: { maxFileSizeBytes: 1, maxFilesPerUpload: 1, maxTotalSizeBytes: 1 },
+			sandboxConfigured: enabled,
+		},
+	} satisfies FrontendModuleSettings;
+}
+
 function personalProject(scopes: Scope[]) {
 	return createTestProject({ id: 'personal-1', type: 'personal', scopes });
 }
@@ -125,6 +141,8 @@ describe('SettingsCollectionsView', () => {
 	beforeEach(() => {
 		createTestingPinia();
 		mockedStore(useProjectsStore).personalProject = personalProject(['agent:read', 'agent:update']);
+		setSandbox(true);
+		permissions.manageInstanceAi = false;
 		push.mockClear();
 		showErrorMock.mockClear();
 	});
@@ -139,6 +157,58 @@ describe('SettingsCollectionsView', () => {
 		);
 		expect(getByTestId('collections-create-button')).toHaveTextContent('Create collection');
 		expect(getByTestId('collection-modal-stub')).toHaveAttribute('data-open', 'false');
+	});
+
+	describe('with the sandbox off', () => {
+		beforeEach(() => {
+			setSandbox(false);
+		});
+
+		it('shows the warning instead of the collections, and offers no create action', async () => {
+			const collectionsStore = mockedStore(useCollectionsStore);
+			const { getByTestId, queryByTestId } = renderView();
+			await new Promise(process.nextTick);
+
+			expect(getByTestId('collections-sandbox-off')).toHaveTextContent(
+				'Collections need a code sandbox',
+			);
+			expect(collectionsStore.fetchCollections).not.toHaveBeenCalled();
+			expect(queryByTestId('collections-create-button')).toBeNull();
+			expect(queryByTestId('collections-empty-state')).toBeNull();
+		});
+
+		it('sends an Assistant admin to the sandbox setup', async () => {
+			permissions.manageInstanceAi = true;
+			mockedStore(useSettingsStore).isModuleActive.mockImplementation(
+				(name: string) => name === 'instance-ai',
+			);
+			const { getByTestId, getByRole, queryByTestId } = renderView();
+
+			await userEvent.click(getByRole('button', { name: 'Set up sandbox' }));
+
+			expect(push).toHaveBeenCalledWith({ name: 'InstanceAiSettings' });
+			expect(getByTestId('collections-sandbox-off')).not.toHaveTextContent(
+				'Ask an admin to set up a code sandbox.',
+			);
+			expect(queryByTestId('collections-sandbox-docs-link')).toBeNull();
+		});
+
+		it.each([
+			{ user: 'a user who cannot manage the Assistant', manageInstanceAi: false },
+			{ user: 'an Assistant admin while the Assistant module is off', manageInstanceAi: true },
+		])('tells $user to ask an admin and links the sandbox docs', ({ manageInstanceAi }) => {
+			permissions.manageInstanceAi = manageInstanceAi;
+			const { getByTestId, getByRole, queryByRole } = renderView();
+
+			expect(getByTestId('collections-sandbox-off')).toHaveTextContent(
+				'Ask an admin to set up a code sandbox.',
+			);
+			expect(getByRole('link', { name: 'Sandbox setup docs' })).toHaveAttribute(
+				'href',
+				'https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-n8n-assistant',
+			);
+			expect(queryByRole('button', { name: 'Set up sandbox' })).toBeNull();
+		});
 	});
 
 	it('goes back to the Context page', async () => {

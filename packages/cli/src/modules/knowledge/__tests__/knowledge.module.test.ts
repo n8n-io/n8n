@@ -15,6 +15,7 @@ import {
 	SharedKnowledgeCollection,
 } from '../entities';
 import { KnowledgeFileStore } from '../files/knowledge-file-store';
+import { KnowledgeAvailabilityService } from '../knowledge-availability.service';
 import { KnowledgeConfig } from '../knowledge.config';
 import { KnowledgeModule } from '../knowledge.module';
 
@@ -29,7 +30,11 @@ describe('KnowledgeModule', () => {
 	});
 
 	describe('settings()', () => {
-		it('exposes the configured upload limits in bytes and counts, and the collections override', async () => {
+		it('exposes the configured upload limits in bytes and counts, the collections override and the sandbox state', async () => {
+			Container.set(
+				KnowledgeAvailabilityService,
+				mock<KnowledgeAvailabilityService>({ isSandboxConfigured: async () => false }),
+			);
 			Container.set(
 				KnowledgeConfig,
 				mock<KnowledgeConfig>({
@@ -47,6 +52,7 @@ describe('KnowledgeModule', () => {
 					maxTotalSizeBytes: 500 * 1024 * 1024,
 				},
 				collectionsEnabled: true,
+				sandboxConfigured: false,
 			});
 		});
 	});
