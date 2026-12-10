@@ -1325,7 +1325,8 @@ export class AgentRuntime {
 		const guardrails = GuardrailRunner.from(ctx.options?.guardrails);
 		const callModel = async (): Promise<ModelTurnResult | undefined> => {
 			// Before-model check: the last user message. A redact rewrites the
-			// in-memory copy the model receives; the stored history is untouched.
+			// copy the model receives and the stored user message, so the next
+			// turn reloads the redacted text.
 			const userInput = lastUserMessageText(modelCallContext.messages);
 			const guardCtx = guardrails?.modelCallContext('turn', this.modelIdString, userInput);
 			if (guardrails && guardCtx) {
@@ -1335,10 +1336,12 @@ export class AgentRuntime {
 					return undefined;
 				}
 				if (guardCtx.input !== userInput) {
-					modelCallContext.messages = withLastUserMessageText(
-						modelCallContext.messages,
-						String(guardCtx.input),
-					);
+					const text = String(guardCtx.input);
+					modelCallContext.messages = withLastUserMessageText(modelCallContext.messages, text);
+					ctx.list.replaceLastUserMessageText(text);
+					// The raw message was stored before this check. Write the
+					// redacted text now, under the same message id.
+					await this.memory.persistInputMessages(ctx.list, ctx.options);
 				}
 			}
 			// An after-model guardrail may block or redact the output, so hold

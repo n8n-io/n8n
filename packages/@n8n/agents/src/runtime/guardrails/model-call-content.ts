@@ -1,13 +1,13 @@
 import type { ModelMessage } from 'ai';
 
-import { filterLlmMessages } from '../../sdk/message';
+import { filterLlmMessages, isRuntimeMessage } from '../../sdk/message';
 import type { AgentMessage, MessageContent } from '../../types/sdk/message';
 
 /**
  * Helpers for the model-call guardrail stages. A before-stage check reads the
- * last user message; an after-stage check reads the assistant text. A redact
- * rewrites only the in-memory copy the model or the user sees — the stored
- * history keeps the original.
+ * last user message; an after-stage check reads the assistant text. These
+ * helpers rewrite the message list the caller passes. The caller stores a
+ * before-stage redact so the next turn reloads that text.
  */
 
 function textOfContent(parts: MessageContent[]): string {
@@ -18,13 +18,15 @@ function textOfContent(parts: MessageContent[]): string {
 }
 
 /**
- * The text of the last user message the model receives. `undefined` when no
- * user message is present, so the before-stage check can skip cleanly.
+ * The text of the last user message the model receives. Runtime reminders,
+ * cues, and skill updates use the user role too, and this skips them.
+ * `undefined` when no user message is present, so the before-stage check can
+ * skip cleanly.
  */
 export function lastUserMessageText(messages: ModelMessage[]): string | undefined {
 	for (let i = messages.length - 1; i >= 0; i--) {
 		const message = messages[i];
-		if (message.role !== 'user') continue;
+		if (message.role !== 'user' || isRuntimeMessage(message)) continue;
 		const content = message.content;
 		if (typeof content === 'string') return content;
 		return textOfContent(content as MessageContent[]) || undefined;
@@ -33,15 +35,15 @@ export function lastUserMessageText(messages: ModelMessage[]): string | undefine
 }
 
 /**
- * Returns a new message list with the last user message's text replaced. The
- * stored history is not touched — the caller rewrites only the in-memory copy
- * the model receives.
+ * Returns a new message list with the last real user message's text replaced.
+ * Runtime reminders stay as they are. Non-text parts stay. The caller stores
+ * the same text on the history message.
  */
 export function withLastUserMessageText(messages: ModelMessage[], text: string): ModelMessage[] {
 	const result = [...messages];
 	for (let i = result.length - 1; i >= 0; i--) {
 		const message = result[i];
-		if (message.role !== 'user') continue;
+		if (message.role !== 'user' || isRuntimeMessage(message)) continue;
 		const content = message.content;
 		if (typeof content === 'string') {
 			result[i] = { ...message, content: text };
