@@ -2,7 +2,7 @@ import type { BaseTextKey } from '@n8n/i18n';
 
 import type { DigestDestination, DigestFormat, DigestProvider } from './workflows/dailyInboxDigest';
 
-export const QUESTION_IDS = ['format', 'schedule', 'provider', 'destination'] as const;
+export const QUESTION_IDS = ['schedule', 'provider', 'format', 'destination'] as const;
 export type QuestionId = (typeof QUESTION_IDS)[number];
 
 export type QuestionAnswer =

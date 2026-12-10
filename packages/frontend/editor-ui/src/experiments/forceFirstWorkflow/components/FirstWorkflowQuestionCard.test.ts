@@ -15,7 +15,7 @@ describe('FirstWorkflowQuestionCard', () => {
 	it('shows the progress of the question', () => {
 		const { getByText } = renderCard({ props: { questionId: 'provider' } });
 
-		expect(getByText('Question 3 of 4')).toBeInTheDocument();
+		expect(getByText('Question 2 of 4')).toBeInTheDocument();
 	});
 
 	it('answers with the recommended choice when the user does not change it', async () => {

@@ -1806,7 +1806,7 @@
 	"experiments.forceFirstWorkflow.steps.publish": "Publish",
 	"experiments.forceFirstWorkflow.welcome": "Welcome to n8n",
 	"experiments.forceFirstWorkflow.headline": "Automate your inbox. Save 30 minutes a day.",
-	"experiments.forceFirstWorkflow.chat.intro": "Let's start with building a daily email brief that helps you spot what you'd otherwise miss. Three quick questions and it's ready.",
+	"experiments.forceFirstWorkflow.chat.intro": "Let's start with building a daily email brief that helps you spot what you'd otherwise miss. A few quick questions and it's ready.",
 	"experiments.forceFirstWorkflow.chat.built": "Thanks, I've built it from your answers.",
 	"experiments.forceFirstWorkflow.chat.ready": "Your workflow is ready to test. I'll run it once and show you the result.",
 	"experiments.forceFirstWorkflow.chat.testSuccess": "It works. Publish it so it runs on its own.",
