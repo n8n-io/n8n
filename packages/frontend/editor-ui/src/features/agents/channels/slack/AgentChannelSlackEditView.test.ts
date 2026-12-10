@@ -81,15 +81,25 @@ describe('AgentChannelSlackEditView', () => {
 				{ id: 'U1', kind: 'user', name: 'Alex' },
 			],
 		});
-		const { wrapper } = mountForm({ savedCredentialId: 'slack-credential' });
+		const { wrapper } = mountForm({ savedCredentialId: 'slack-credential' }, false, document.body);
 		const view = within(wrapper.element);
 		const trigger = view.getByRole('button', { name: 'Who can chat with this agent' });
 		expect(trigger).toHaveTextContent('Anyone');
 		expect(wrapper.vm.currentSettings).toBeUndefined();
 		expect(getAgentSlackAccessOptions).not.toHaveBeenCalled();
 		await userEvent.click(trigger);
-		await userEvent.click(await view.findByRole('button', { name: 'general' }));
-		await userEvent.click(view.getByRole('button', { name: 'Alex' }));
+		const general = await view.findByRole('option', { name: 'general' });
+		const search = view.getByRole('textbox', { name: 'Search' });
+		await userEvent.click(search);
+		await userEvent.tab();
+		await userEvent.keyboard('{End}');
+		expect(general).toHaveFocus();
+		await userEvent.keyboard('{Enter}');
+		expect(search).toHaveFocus();
+		await userEvent.tab();
+		await userEvent.keyboard('{End}');
+		expect(view.getByRole('option', { name: 'Alex' })).toHaveFocus();
+		await userEvent.keyboard('{Enter}');
 
 		expect(trigger).toHaveTextContent('Selected channels and users');
 		expect(trigger).toHaveAttribute('aria-expanded', 'true');
@@ -132,12 +142,12 @@ describe('AgentChannelSlackEditView', () => {
 			);
 			const view = within(wrapper.element);
 			await userEvent.click(view.getByRole('button', { name: 'Who can chat with this agent' }));
-			await view.findByRole('button', { name: 'Alex' });
+			await view.findByRole('option', { name: 'Alex' });
 			await userEvent.type(view.getByRole('textbox', { name: 'Search' }), 'Sam');
 
 			await view.findByText(message);
 			await userEvent.click(view.getByRole('button', { name: 'Retry' }));
-			expect(await view.findByRole('button', { name: 'Sam' })).toBeVisible();
+			expect(await view.findByRole('option', { name: 'Sam' })).toBeVisible();
 			expect(view.queryByText(message)).not.toBeInTheDocument();
 			expect(getAgentSlackAccessOptions).toHaveBeenLastCalledWith(
 				expect.anything(),
@@ -166,9 +176,9 @@ describe('AgentChannelSlackEditView', () => {
 		const view = within(wrapper.element);
 		const trigger = view.getByRole('button', { name: 'Who can chat with this agent' });
 		await userEvent.click(trigger);
-		await userEvent.click(await view.findByRole('button', { name: 'ops' }));
+		await userEvent.click(await view.findByRole('option', { name: 'ops' }));
 
-		expect(view.queryByRole('button', { name: 'finance' })).not.toBeInTheDocument();
+		expect(view.queryByRole('option', { name: 'finance' })).not.toBeInTheDocument();
 		expect(trigger).toHaveAttribute('aria-expanded', 'true');
 		expect(wrapper.vm.currentSettings?.chatAllowlist).toEqual([
 			{ id: 'C1', kind: 'conversation', name: '#finance' },

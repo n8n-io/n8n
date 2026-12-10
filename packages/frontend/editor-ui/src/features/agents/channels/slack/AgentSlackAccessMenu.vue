@@ -3,7 +3,14 @@ import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import type { AgentHitlOption } from '@n8n/api-types';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
-import { N8nIcon, N8nInput, N8nPopover } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nIcon,
+	N8nInput,
+	N8nListbox,
+	N8nListboxItem,
+	N8nPopover,
+} from '@n8n/design-system';
 import { DEBOUNCE_TIME } from '@n8n/frontend-constants/durations';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
@@ -39,6 +46,7 @@ const open = ref(false);
 const query = ref('');
 const searchArea = ref<HTMLElement>();
 const list = ref<HTMLElement>();
+const listboxRevision = ref(0);
 const cache = new Map<string, RecipientPage>();
 const page = shallowRef<RecipientPage>();
 
@@ -150,20 +158,21 @@ function onScroll(event: Event) {
 	}
 }
 
-function choose(row: Recipient, event: MouseEvent) {
+function choose(row: Recipient, event: Event) {
+	event.preventDefault();
 	if (disabled) return;
+	const focused = event.target === document.activeElement;
 	emit('select', row);
-	const target = event.currentTarget;
-	if (target instanceof HTMLButtonElement && target === document.activeElement) {
-		const next = target.nextElementSibling;
-		void nextTick(() => {
-			const focusTarget =
-				next instanceof HTMLButtonElement
-					? next
-					: (list.value?.querySelector('button') ?? searchArea.value?.querySelector('input'));
-			focusTarget?.focus({ preventScroll: true });
-		});
+	if (focused) {
+		// The selected row disappears. Clear the listbox's reference to that row.
+		listboxRevision.value++;
+		void nextTick(() => searchArea.value?.querySelector('input')?.focus({ preventScroll: true }));
 	}
+}
+
+function chooseAnyone(event: Event) {
+	event.preventDefault();
+	if (!disabled) emit('allowAnyone');
 }
 </script>
 
@@ -188,31 +197,43 @@ function choose(row: Recipient, event: MouseEvent) {
 						@update:model-value="setQuery"
 					/>
 				</div>
-				<button
-					:class="[$style.item, $style.unrestricted]"
-					type="button"
-					:disabled="disabled"
-					:aria-pressed="unrestricted"
-					@click="emit('allowAnyone')"
-				>
-					{{ i18n.baseText('agents.channels.slack.settings.chatAccessAnyone') }}
-					<N8nIcon v-if="unrestricted" icon="check" :class="$style.check" aria-hidden="true" />
-				</button>
 				<div ref="list" :class="$style.results" @scroll="onScroll">
-					<div v-for="group in groups" :key="group.label" :class="$style.group">
-						<div :class="$style.caption">{{ group.label }}</div>
-						<button
-							v-for="row in group.rows"
-							:key="row.id"
-							:class="$style.item"
-							type="button"
-							:disabled="disabled"
-							@click="choose(row, $event)"
+					<N8nListbox
+						:key="listboxRevision"
+						:label="i18n.baseText('agents.channels.slack.settings.chatAccess')"
+						:model-value="unrestricted ? 'anyone' : undefined"
+						:disabled="disabled"
+					>
+						<div :class="$style.group">
+							<N8nListboxItem value="anyone" :disabled="disabled" @select="chooseAnyone">
+								{{ i18n.baseText('agents.channels.slack.settings.chatAccessAnyone') }}
+								<template v-if="unrestricted" #trailing>
+									<N8nIcon icon="check" aria-hidden="true" />
+								</template>
+							</N8nListboxItem>
+						</div>
+						<div
+							v-for="group in groups"
+							:key="group.label"
+							:class="$style.group"
+							role="group"
+							:aria-label="group.label"
 						>
-							<N8nIcon :icon="row.kind === 'channel' ? 'hash' : 'user'" aria-hidden="true" />
-							{{ row.kind === 'channel' ? row.name.replace(/^#/, '') : row.name }}
-						</button>
-					</div>
+							<div :class="$style.caption" aria-hidden="true">{{ group.label }}</div>
+							<N8nListboxItem
+								v-for="row in group.rows"
+								:key="row.id"
+								:value="`${row.kind}:${row.id}`"
+								:disabled="disabled"
+								@select="choose(row, $event)"
+							>
+								<template #leading>
+									<N8nIcon :icon="row.kind === 'channel' ? 'hash' : 'user'" aria-hidden="true" />
+								</template>
+								{{ row.kind === 'channel' ? row.name.replace(/^#/, '') : row.name }}
+							</N8nListboxItem>
+						</div>
+					</N8nListbox>
 					<div v-if="page?.loading" :class="$style.caption" role="status">
 						{{ i18n.baseText('agents.hitl.loading') }}
 					</div>
@@ -230,9 +251,9 @@ function choose(row: Recipient, event: MouseEvent) {
 							)
 						}}
 					</div>
-					<button :class="$style.item" type="button" @click="load()">
+					<N8nButton variant="ghost" size="small" @click="load()">
 						{{ i18n.baseText('generic.retry') }}
-					</button>
+					</N8nButton>
 				</div>
 			</div>
 		</template>
@@ -263,33 +284,5 @@ function choose(row: Recipient, event: MouseEvent) {
 .caption {
 	font-size: var(--font-size--2xs);
 	color: var(--text-color--subtler);
-}
-.item {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-	width: 100%;
-	padding: var(--spacing--2xs) var(--spacing--xs);
-	border: 0;
-	text-align: start;
-	background: transparent;
-	color: var(--text-color);
-	font-size: var(--font-size--sm);
-	cursor: pointer;
-
-	&:hover,
-	&:focus-visible {
-		background: var(--background--hover);
-	}
-	&:disabled {
-		opacity: 0.5;
-		cursor: default;
-	}
-}
-.item.unrestricted {
-	border-bottom: var(--border);
-}
-.check {
-	margin-inline-start: auto;
 }
 </style>

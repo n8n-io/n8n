@@ -174,10 +174,15 @@ defineExpose({ currentSettings, validationError, loading, beforeSave });
 				{{ i18n.baseText('agents.channels.slack.settings.permissions') }}
 			</N8nText>
 			<N8nSettingsRowGroup :class="$style.settingsGroup" data-testid="slack-permission-settings">
-				<N8nSettingsRow v-if="$slots.additionalSettings" layout="custom">
+				<N8nSettingsRow
+					v-if="$slots.additionalSettings"
+					layout="custom"
+					:show-divider="false"
+					:class="$style.permissionDivider"
+				>
 					<slot name="additionalSettings" />
 				</N8nSettingsRow>
-				<N8nSettingsRow layout="custom" :class="$style.accessRow">
+				<N8nSettingsRow layout="custom" :show-divider="false" :class="$style.accessRow">
 					<AgentFormSettingRow
 						:class="$style.accessSetting"
 						control-id="slack-chat-access-picker"
@@ -260,10 +265,10 @@ defineExpose({ currentSettings, validationError, loading, beforeSave });
 .settingsGroup.settingsGroup {
 	background: transparent;
 	overflow: visible;
+}
 
-	> * > [data-test-id='settings-row-divider'] {
-		inset-inline: 0;
-	}
+.permissionDivider {
+	border-block-end: var(--border-width, 1px) solid var(--border-color--subtle);
 }
 
 .accessRow .accessPills.accessPills {
