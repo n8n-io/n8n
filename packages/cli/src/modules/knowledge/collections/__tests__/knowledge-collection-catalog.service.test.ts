@@ -896,5 +896,23 @@ describe('KnowledgeCollectionCatalogService', () => {
 			});
 			expect(collectionRepository.addAgent).toHaveBeenCalledWith('collection-1', 'agent-1', ctx);
 		});
+
+		it('saves the link and reports an unknown change when the read before the write fails', async () => {
+			const { service, collectionRepository } = makeLinkService({
+				linked: false,
+				agentCount: 1,
+				agentCollectionIds: ['collection-1'],
+			});
+			collectionRepository.findAgentCollectionIds.mockReset();
+			collectionRepository.findAgentCollectionIds
+				.mockRejectedValueOnce(new Error('db down'))
+				.mockResolvedValue(['collection-1']);
+
+			await expect(service.addAgent(user, ref, 'agent-1', writeFence)).resolves.toEqual({
+				changed: undefined,
+				counts: { collectionAgentCount: 1, agentCollectionCount: 1, collectionFileCount: 0 },
+			});
+			expect(collectionRepository.addAgent).toHaveBeenCalledWith('collection-1', 'agent-1', ctx);
+		});
 	});
 });

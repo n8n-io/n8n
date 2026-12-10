@@ -7,13 +7,7 @@ import type {
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { EventService, ProjectScopeService } from '@n8n/backend-services';
-import {
-	isUniqueConstraintError,
-	type OperationContext,
-	ProjectRepository,
-	TransactionRunner,
-	type User,
-} from '@n8n/db';
+import { isUniqueConstraintError, ProjectRepository, TransactionRunner, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ConflictError, ForbiddenError, NotFoundError, UnexpectedError } from '@n8n/errors';
 import type { Scope } from '@n8n/permissions';
@@ -53,8 +47,11 @@ export interface KnowledgeCollectionLinkCounts {
 
 /** The result of a link write between a collection and an agent, with the counts after it. */
 export interface KnowledgeCollectionLinkChange {
-	/** False when the link was already there (add) or was not there (remove). */
-	changed: boolean;
+	/**
+	 * False when the link was already there (add) or was not there (remove).
+	 * Undefined when the state before the write could not be read.
+	 */
+	changed?: boolean;
 	/** Undefined when the counts could not be read. The write is saved all the same. */
 	counts?: KnowledgeCollectionLinkCounts;
 }
@@ -326,11 +323,12 @@ export class KnowledgeCollectionCatalogService {
 	): Promise<KnowledgeCollectionLinkChange> {
 		await this.getInProject(user, ref, 'agent:update');
 		const { collectionId } = ref;
-		const changed = await writeFence(async (ctx) => {
-			const existed = await this.hasAgentLink(collectionId, agentId, ctx);
+		// Read before the write and outside the transaction, so a failed read cannot fail the write.
+		const existed = await this.readAgentLink(collectionId, agentId);
+		await writeFence(async (ctx) => {
 			await this.collectionRepository.addAgent(collectionId, agentId, ctx);
-			return !existed;
 		});
+		const changed = existed === undefined ? undefined : !existed;
 		return { changed, counts: await this.readLinkCounts(collectionId, agentId) };
 	}
 
@@ -346,17 +344,27 @@ export class KnowledgeCollectionCatalogService {
 	): Promise<KnowledgeCollectionLinkChange> {
 		await this.getInProject(user, ref, 'agent:update');
 		const { collectionId } = ref;
-		const changed = await writeFence(async (ctx) => {
-			const existed = await this.hasAgentLink(collectionId, agentId, ctx);
+		// Read before the write and outside the transaction, so a failed read cannot fail the write.
+		const changed = await this.readAgentLink(collectionId, agentId);
+		await writeFence(async (ctx) => {
 			await this.collectionRepository.removeAgent(collectionId, agentId, ctx);
-			return existed;
 		});
 		return { changed, counts: await this.readLinkCounts(collectionId, agentId) };
 	}
 
-	private async hasAgentLink(collectionId: string, agentId: string, ctx: OperationContext) {
-		const collectionIds = await this.collectionRepository.findAgentCollectionIds(agentId, ctx);
-		return collectionIds.includes(collectionId);
+	/** Best effort: a failed read returns undefined, so the write still goes ahead. */
+	private async readAgentLink(collectionId: string, agentId: string): Promise<boolean | undefined> {
+		try {
+			const collectionIds = await this.collectionRepository.findAgentCollectionIds(agentId, {});
+			return collectionIds.includes(collectionId);
+		} catch (error) {
+			this.logger.warn('Could not read a collection link for telemetry', {
+				collectionId,
+				agentId,
+				error: getErrorMessage(error),
+			});
+			return undefined;
+		}
 	}
 
 	/**

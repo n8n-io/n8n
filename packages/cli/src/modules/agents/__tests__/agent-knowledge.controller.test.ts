@@ -536,6 +536,24 @@ describe('AgentKnowledgeController collections', () => {
 		expect(telemetry.track).not.toHaveBeenCalled();
 	});
 
+	it('tracks nothing when the state before the link write could not be read', async () => {
+		const { controller, agentKnowledgeService, runtimeCacheService, telemetry } = makeController();
+		agentKnowledgeService.addCollection.mockResolvedValue({ ...linkResult, changed: undefined });
+		agentKnowledgeService.removeCollection.mockResolvedValue({ ...linkResult, changed: undefined });
+
+		await controller.addCollection(req, undefined as never, 'project-1', 'agent-1', 'collection-1');
+		await controller.removeCollection(
+			req,
+			undefined as never,
+			'project-1',
+			'agent-1',
+			'collection-1',
+		);
+
+		expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledTimes(2);
+		expect(telemetry.track).not.toHaveBeenCalled();
+	});
+
 	it('tracks nothing when the link counts could not be read', async () => {
 		const { controller, agentKnowledgeService, runtimeCacheService, telemetry } = makeController();
 		agentKnowledgeService.addCollection.mockResolvedValue({ ...linkResult, counts: undefined });
