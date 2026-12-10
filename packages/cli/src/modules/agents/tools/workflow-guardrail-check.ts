@@ -8,8 +8,6 @@ import {
 } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 
-import { detectTriggerNode, inferInputSchema } from '@/workflows/callable/callable-workflow-input';
-
 import {
 	executeWorkflow,
 	type WorkflowToolContext,
@@ -102,20 +100,11 @@ export function createWorkflowGuardrailCheck(
 					requestedAt: new Date().toISOString(),
 				};
 			} else {
-				const { node: triggerNode, triggerType } = detectTriggerNode(workflow);
-				// The trigger only forwards declared fields, so an empty non-passthrough
-				// declaration would strip the reserved guardrail keys. Merge them back
-				// so the check workflow can always inspect the tool call via $json.input.
-				checkInput = {
-					toolName,
-					input,
-					guardrailName,
-					...inferInputSchema(triggerNode, triggerType).parse({
-						toolName,
-						input,
-						guardrailName,
-					}),
-				};
+				// The guardrail contract always carries the reserved keys, regardless of
+				// the trigger's declared fields. Build them directly so a strict or empty
+				// trigger schema cannot strip or reject them, and the check workflow can
+				// always inspect the tool call via $json.input.
+				checkInput = { toolName, input, guardrailName };
 			}
 
 			const runContext: WorkflowToolRunContext = {

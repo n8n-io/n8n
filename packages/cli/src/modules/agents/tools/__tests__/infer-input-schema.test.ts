@@ -168,8 +168,12 @@ describe('inferInputSchema — executeWorkflow', () => {
 		const schema = inferInputSchema(trigger, 'executeWorkflow');
 		expect(listWorkflowInputFields(trigger)).toEqual([]);
 		// Only passthrough keeps arbitrary keys; an empty declaration is closed.
-		expect(zodSchemaToJsonSchema(schema)).toMatchObject({ type: 'object', properties: {} });
-		expect(schema.parse({ extra: true })).toEqual({});
+		expect(zodSchemaToJsonSchema(schema)).toMatchObject({
+			type: 'object',
+			properties: {},
+			additionalProperties: false,
+		});
+		expect(schema.safeParse({ extra: true }).success).toBe(false);
 	});
 });
 

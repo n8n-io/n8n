@@ -196,8 +196,9 @@ export function inferInputSchema(
 				return z.object({}).catchall(z.unknown());
 			}
 			// Only passthrough accepts arbitrary keys. A non-passthrough trigger forwards
-			// only its declared fields, so an empty declaration is a closed, empty schema.
-			return schemaFromFieldDefs(listWorkflowInputFields(triggerNode)) ?? z.object({});
+			// only its declared fields, so an empty declaration is a closed, strict schema
+			// that rejects unknown keys instead of silently dropping them.
+			return schemaFromFieldDefs(listWorkflowInputFields(triggerNode)) ?? z.object({}).strict();
 		}
 
 		default:
