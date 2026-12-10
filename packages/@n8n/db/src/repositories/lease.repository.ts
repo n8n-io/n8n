@@ -283,7 +283,7 @@ export class LeaseRepository {
 			case 'start-failed':
 				return {
 					...cleared,
-					lastError: ending.error.slice(0, LAST_ERROR_MAX_LENGTH),
+					lastError: ending.error.replaceAll('\u0000', '').slice(0, LAST_ERROR_MAX_LENGTH),
 					lastErrorAt: () => dbStatementStartLiteral(this.isPostgres),
 				};
 			case 'start-given-back':
@@ -298,7 +298,7 @@ export class LeaseRepository {
 					...cleared,
 					nextStartAttemptAt: () =>
 						dbStatementStartPlusMsLiteral(this.isPostgres, ending.backoffSeconds * 1000),
-					lastError: ending.error.slice(0, LAST_ERROR_MAX_LENGTH),
+					lastError: ending.error.replaceAll('\u0000', '').slice(0, LAST_ERROR_MAX_LENGTH),
 					lastErrorAt: () => dbStatementStartLiteral(this.isPostgres),
 				};
 		}

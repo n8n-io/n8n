@@ -615,6 +615,23 @@ describe('LeaseRepository', () => {
 			expect(row.lastErrorAt!.getTime()).toBeLessThanOrEqual(dbAfter + 1000);
 		});
 
+		it.each<LeaseHoldEnding>([
+			{ type: 'start-failed', error: 'bad\u0000text' },
+			{ type: 'run-failed', error: 'bad\u0000text', backoffSeconds: 5 },
+		])(
+			'releases the lease and drops NUL characters from the error of a $type ending',
+			async (ending) => {
+				await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
+
+				const result = await repository.releaseIfStillHeld(fence('a', ownSessionId, 7), ending, {});
+
+				const row = await findRow('a');
+				expect(result).toBe(true);
+				expect(row.leaseSessionId).toBeNull();
+				expect(row.lastError).toBe('badtext');
+			},
+		);
+
 		it('cuts an error longer than 2048 characters to 2048', async () => {
 			await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
 
