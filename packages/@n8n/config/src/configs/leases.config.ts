@@ -67,6 +67,12 @@ export class LeasesConfig {
 	backoffMaxSeconds: number = 300;
 
 	/**
+	 * How long an instance waits before it retries a lease that failed after it started, in seconds, as a whole number from 1 to 2147483. The actual wait varies at random by up to 20 percent in either direction, so instances don't retry at the same time.
+	 */
+	@Env('N8N_LEASES_RUNTIME_BACKOFF_SECONDS', leaseSecondsSchema)
+	runtimeBackoffSeconds: number = 5;
+
+	/**
 	 * How long a lease whose data changed or that is no longer wanted stays with its current holder before another instance may take it over, in seconds, as a whole number from 1 to 2147483.
 	 */
 	@Env('N8N_LEASES_HANDOVER_SECONDS', leaseSecondsSchema)
