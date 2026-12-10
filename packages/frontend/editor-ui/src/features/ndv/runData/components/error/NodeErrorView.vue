@@ -211,8 +211,16 @@ function nodeVersionTag(nodeType: NodeError['node']): string {
 	});
 }
 
+const HTML_TAG_PATTERN = /<\/?[a-z][^>]*>/i;
+const LINE_BREAK_PATTERN = /\r?\n/g;
+
 function prepareDescription(description: string): string {
-	return sanitizeHtml(description.replace(/`(.*?)`/g, '<code>$1</code>'));
+	// HTML ignores line breaks in plain text, so change them to <br>.
+	// Markup sets its own layout, and line breaks between its tags must not add empty lines.
+	const text = HTML_TAG_PATTERN.test(description)
+		? description
+		: description.trim().replace(LINE_BREAK_PATTERN, '<br>');
+	return sanitizeHtml(text.replace(/`(.*?)`/g, '<code>$1</code>'));
 }
 
 function getErrorDescription(): string {

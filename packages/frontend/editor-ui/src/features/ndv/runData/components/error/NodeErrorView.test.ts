@@ -177,6 +177,67 @@ describe('NodeErrorView.vue', () => {
 		);
 	});
 
+	describe('multi-line descriptions', () => {
+		function renderDescription(extra: Partial<NodeError>) {
+			const { getByTestId } = renderComponent({
+				props: { error: { ...error, context: {}, ...extra } as NodeError },
+			});
+			return getByTestId('node-error-description').innerHTML;
+		}
+
+		it('shows each line of a plain-text description on its own line', () => {
+			expect(renderDescription({ description: 'Line one\nLine two\r\nLine three' })).toBe(
+				'Line one<br>Line two<br>Line three',
+			);
+		});
+
+		it('shows each line of a description template on its own line', () => {
+			expect(
+				renderDescription({
+					description: 'Unused',
+					context: { descriptionTemplate: 'Check the value\nThen try again' },
+				}),
+			).toBe('Check the value<br>Then try again');
+		});
+
+		it('adds no empty line for line breaks at the start or end', () => {
+			expect(renderDescription({ description: '\nLine one\nLine two\n' })).toBe(
+				'Line one<br>Line two',
+			);
+		});
+
+		it('keeps code formatting on each line', () => {
+			expect(renderDescription({ description: 'Use `.first()`\nOr `.last()`' })).toBe(
+				'Use <code>.first()</code><br>Or <code>.last()</code>',
+			);
+		});
+
+		it('adds no line breaks to a description with HTML markup', () => {
+			expect(renderDescription({ description: '<ul>\n<li>One</li>\n<li>Two</li>\n</ul>' })).toBe(
+				'<ul>\n<li>One</li>\n<li>Two</li>\n</ul>',
+			);
+		});
+
+		it('keeps a single-line description as it is', () => {
+			expect(renderDescription({ description: 'Test error description' })).toBe(
+				'Test error description',
+			);
+		});
+
+		it.each([
+			['pairedItemInvalidInfo', 2],
+			['pairedItemNoInfoCodeNode', 0],
+			['pairedItemNoConnection', 2],
+		])('adds no line breaks to the %s text', (descriptionKey, lineBreaks) => {
+			const html = renderDescription({
+				context: { descriptionKey, nodeCause: 'Test node cause' },
+			});
+
+			expect(html.match(/<br>/g) ?? []).toHaveLength(lineBreaks);
+			expect(html).not.toContain('\n');
+		});
+	});
+
 	it('renders stack trace if showDetails is set to true', () => {
 		const { getByText } = renderComponent({
 			props: { error, showDetails: true },
