@@ -79,11 +79,80 @@ const fill = async (fields: Record<string, string | undefined>) => {
 
 const saveButton = () => screen.getByTestId('promotion-provider-save-button');
 
+// Matches promotionDisplayNameSchema in @n8n/api-types (varchar(128)).
+const MAX_PROVIDER_NAME_LENGTH = 128;
+
+const enterName = async (value: string) => {
+	const input = screen.getByTestId('promotion-provider-name-input');
+	await userEvent.clear(input);
+	await userEvent.click(input);
+	await userEvent.paste(value);
+	return input;
+};
+
 describe('PromotionProviderDialog', () => {
 	beforeEach(() => {
 		vi.resetAllMocks();
 		createTestingPinia();
 		api.fetchPromotionEnvironments.mockResolvedValue([]);
+	});
+
+	// LIGO-1657: Validate provider name length while typing against the 128-character API limit.
+	it('allows saving a provider name at the 128-character limit', async () => {
+		const maxLengthName = 'a'.repeat(MAX_PROVIDER_NAME_LENGTH);
+		api.createPromotionProvider.mockResolvedValue({
+			provider: sshProvider({ name: maxLengthName }),
+			publicKey: 'ssh-ed25519 NEW-KEY',
+		});
+		await renderAddDialog('git');
+
+		const nameInput = await enterName('a'.repeat(MAX_PROVIDER_NAME_LENGTH - 1));
+		await userEvent.type(nameInput, 'a');
+
+		expect(nameInput).toHaveValue(maxLengthName);
+		expect(saveButton()).toBeEnabled();
+
+		await userEvent.click(saveButton());
+
+		await waitFor(() =>
+			expect(api.createPromotionProvider).toHaveBeenCalledWith(expect.anything(), {
+				name: maxLengthName,
+				type: 'git',
+				auth: { authType: 'ssh-key', keyType: 'ed25519' },
+			}),
+		);
+	});
+
+	it('shows a length error and blocks saving while typing a provider name longer than 128 characters', async () => {
+		await renderAddDialog('git');
+
+		const nameInput = await enterName('a'.repeat(MAX_PROVIDER_NAME_LENGTH));
+		expect(saveButton()).toBeEnabled();
+
+		await userEvent.type(nameInput, 'a');
+
+		expect(nameInput).toHaveValue('a'.repeat(MAX_PROVIDER_NAME_LENGTH + 1));
+		expect(saveButton()).toBeDisabled();
+		expect(screen.getByTestId('promotion-provider-form-step')).toHaveTextContent(/128/);
+
+		await userEvent.type(nameInput, '{Backspace}');
+		expect(saveButton()).toBeEnabled();
+	});
+
+	it('blocks saving while typing a provider name longer than 128 characters when editing', async () => {
+		await renderEditDialog(gitlabProvider());
+
+		const nameInput = await enterName('a'.repeat(MAX_PROVIDER_NAME_LENGTH));
+		expect(saveButton()).toBeEnabled();
+
+		await userEvent.type(nameInput, 'a');
+
+		expect(nameInput).toHaveValue('a'.repeat(MAX_PROVIDER_NAME_LENGTH + 1));
+		expect(saveButton()).toBeDisabled();
+		expect(screen.getByTestId('promotion-provider-form-step')).toHaveTextContent(/128/);
+
+		await userEvent.type(nameInput, '{Backspace}');
+		expect(saveButton()).toBeEnabled();
 	});
 
 	it('shows a message and blocks saving when the GitLab base URL is a repository URL', async () => {
