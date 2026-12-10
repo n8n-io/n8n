@@ -14,8 +14,8 @@ vi.mock('@n8n/stores/useRootStore', () => ({
 vi.mock('vue-router', () => ({
 	useRouter: () => ({ currentRoute: { value: { name: 'other' } }, replace: vi.fn() }),
 }));
-vi.mock('@n8n/design-system', async () => ({
-	...(await vi.importActual<object>('@n8n/design-system')),
+vi.mock('@n8n/design-system/legacy', async () => ({
+	...(await vi.importActual<object>('@n8n/design-system/legacy')),
 	useMessage: () => ({ confirm }),
 }));
 vi.mock('./usePromotionOutcome', () => ({

@@ -18,10 +18,13 @@ const stringIdParamSchema = (description: string) => z.string().openapi({ param:
 
 const NANOID_REGEX = /^[A-Za-z0-9]{16}$/;
 
-export const executionIdParamSchema = numericIdParamSchema('The ID of the execution.');
+export const executionIdParamSchema = numericIdParamSchema('The ID of the execution');
 
 export const workflowIdParamSchema = stringIdParamSchema('The ID of the workflow');
 export const agentIdParamSchema = stringIdParamSchema('The ID of the agent.');
+export const agentExecutionIdParamSchema = stringIdParamSchema('The ID of the agent execution.');
+export const agentVersionIdParamSchema = stringIdParamSchema('The ID of the agent version.');
+export const skillIdParamSchema = stringIdParamSchema('The ID of the skill.');
 export const workflowVersionIdParamSchema = stringIdParamSchema('The ID of the workflow version');
 export const testRunIdParamSchema = stringIdParamSchema('The ID of the test run.');
 export const projectIdParamSchema = stringIdParamSchema('The ID of the project.');

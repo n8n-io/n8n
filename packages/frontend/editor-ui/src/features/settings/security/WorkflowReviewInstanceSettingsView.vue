@@ -13,7 +13,8 @@ import {
 	N8nSettingsPageHeader,
 	N8nText,
 } from '@n8n/design-system';
-import type { SelectOptionBase, TableOptions } from '@n8n/design-system';
+import type { SelectOptionBase } from '@n8n/design-system';
+import type { TableOptions } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { getDebounceTime } from '@n8n/composables/useDebounce';

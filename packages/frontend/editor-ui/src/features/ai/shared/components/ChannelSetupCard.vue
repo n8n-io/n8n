@@ -8,14 +8,8 @@
  * `resolve` event that the consumer translates into its own confirm/resolve
  * transport call.
  */
-import {
-	N8nButton,
-	N8nIcon,
-	N8nLoading,
-	N8nText,
-	updatedIconSet,
-	type IconName,
-} from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nText, updatedIconSet, type IconName } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
 import { N8N_CHAT_INTEGRATION_TYPE, type ChatIntegrationDescriptor } from '@n8n/api-types';

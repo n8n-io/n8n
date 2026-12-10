@@ -106,14 +106,11 @@ export const getItemsMessage = z
  *    Requiring it here would replace that error with a generic zod
  *    message. The host also validates the regex `[a-zA-Z0-9_-]{0,64}`;
  *    we don't pre-empt that either.
- * 2. `defaultValue` is `z.unknown()` because the host accepts any value
- *    as the fallback return (`handleFromAi` returns it directly via
- *    `??`). Structured-clone at the bridge boundary still prevents
- *    functions and other non-cloneable values from crossing.
+ * 2. `defaultValue` is `z.unknown()` because the host decides how to
+ *    interpret the fallback. Structured clone at the bridge boundary
+ *    prevents functions and other non-cloneable values from crossing.
  *
- * `description` and `type` are forwarded even though the host currently
- * ignores them (`_description`, `_type`), so the protocol matches the
- * documented call signature.
+ * Forward `description` and `valueType` to match the documented call signature.
  */
 export const fromAiMessage = z
 	.object({
@@ -206,55 +203,6 @@ export const evaluateExpressionMessage = z
 	.strict();
 
 /**
- * `ISourceData` — the source record that accompanies a paired-item
- * traversal step. Mirrors the host interface used by
- * `WorkflowDataProxy.getPairedItem`.
- */
-const sourceDataSchema = z
-	.object({
-		previousNode: z.string(),
-		previousNodeOutput: z.number().int().nonnegative().optional(),
-		previousNodeRun: z.number().int().nonnegative().optional(),
-	})
-	.strict();
-
-/**
- * `IPairedItemData` — one paired-item record. `sourceOverwrite` lets a
- * node override the upstream source while the helper walks the ancestry
- * chain; the field is optional and recurses through the same schema.
- */
-const pairedItemDataSchema = z
-	.object({
-		item: z.number().int().nonnegative(),
-		input: z.number().int().nonnegative().optional(),
-		sourceOverwrite: sourceDataSchema.optional(),
-	})
-	.strict();
-
-/**
- * `$getPairedItem(destinationNodeName, incomingSourceData, initialPairedItem)` —
- * traverse the paired-item ancestry chain back to the named upstream node
- * and return the matching execution item.
- *
- * Two host-side fields are deliberately omitted from the schema:
- * - `usedMethodName` defaults to `$getPairedItem` on the host; the isolate
- *   has no reason to spoof a different method name in the error path.
- * - `nodeBeforeLast` is an internal recursion argument; only the host
- *   itself sets it during the recursive walk.
- *
- * `incomingSourceData` is nullable because the host's signature accepts
- * `ISourceData | null` (and throws a paired-item-not-found error when null).
- */
-export const getPairedItemMessage = z
-	.object({
-		type: z.literal('getPairedItem'),
-		destinationNodeName: z.string(),
-		incomingSourceData: sourceDataSchema.nullable(),
-		initialPairedItem: pairedItemDataSchema,
-	})
-	.strict();
-
-/**
  * The full set of messages the bridge will accept. Discriminator is `type`.
  *
  * Use `.strict()` on each member so unknown fields are rejected rather than
@@ -275,7 +223,6 @@ export const bridgeMessageSchema = z.discriminatedUnion('type', [
 	getNodeItemMessage,
 	checkNodeMessage,
 	evaluateExpressionMessage,
-	getPairedItemMessage,
 ]);
 
 export type BridgeMessage = z.infer<typeof bridgeMessageSchema>;

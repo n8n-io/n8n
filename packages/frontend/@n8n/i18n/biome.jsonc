@@ -1,4 +1,8 @@
 {
 	"$schema": "../../../../node_modules/@biomejs/biome/configuration_schema.json",
-	"extends": ["../../../../biome.jsonc"]
+	"extends": ["../../../../biome.jsonc"],
+	"files": {
+		// Over Biome's 1 MiB file size limit. Prettier formats it (see `.prettierignore`).
+		"ignore": ["src/locales/en.json"]
+	}
 }

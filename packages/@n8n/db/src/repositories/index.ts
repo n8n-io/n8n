@@ -67,6 +67,14 @@ export { InstanceCredentialAssignmentRepository } from './instance-credential-as
 export { AgentExecutionStatisticsRepository } from './agent-execution-statistics.repository';
 export { LeaseKindRepository } from './lease-kind.repository';
 export { LeaseSessionRepository, type NewLeaseSession } from './lease-session.repository';
+export {
+	LeaseRepository,
+	type ClaimableFilter,
+	type ClaimableLease,
+	type HeldLeaseToken,
+	type LeaseAssignment,
+	type LeaseHolderFence,
+} from './lease.repository';
 export { LicenseMetricsRepository } from './license-metrics.repository';
 export { ProjectPoolSettingsRepository } from './project-pool-settings.repository.ee';
 export { ProjectWorkflowReviewSettingsRepository } from './project-workflow-review-settings.repository.ee';
@@ -119,6 +127,7 @@ export { SharedCredentialsRepository } from './shared-credentials.repository';
 export {
 	WorkflowRepository,
 	agentToolReferenceWhere,
+	type WorkflowCountByEngine,
 	type WorkflowIdsQuery,
 } from './workflow.repository';
 export { WorkflowPublicationOutboxRepository } from './workflow-publication-outbox.repository';

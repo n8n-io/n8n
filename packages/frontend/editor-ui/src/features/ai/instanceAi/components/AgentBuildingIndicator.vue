@@ -123,7 +123,7 @@ useIntervalFn(() => {
 	inset-inline: 0;
 	z-index: 10;
 	isolation: isolate;
-	border-bottom: 1px solid var(--n8n-wave--border);
+	border-bottom: var(--n8n-wave--border) solid var(--border-color);
 	pointer-events: none;
 	@include motion.fade-in-up;
 	animation-fill-mode: backwards;

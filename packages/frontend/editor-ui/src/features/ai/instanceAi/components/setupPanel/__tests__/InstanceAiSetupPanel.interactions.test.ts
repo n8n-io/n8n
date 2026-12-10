@@ -80,6 +80,10 @@ vi.mock('@/app/api/workflows', async (importOriginal) => ({
 	...(await importOriginal<object>()),
 	getWorkflow: vi.fn(),
 }));
+vi.mock('@/features/credentials/credentials.api', async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	getUsableCredentials: vi.fn().mockResolvedValue([]),
+}));
 vi.mock('@/app/composables/useNodeHelpers', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('@/app/composables/useNodeHelpers')>();
 	return {
@@ -92,8 +96,11 @@ vi.mock('@/app/composables/useNodeHelpers', async (importOriginal) => {
 	};
 });
 
+// The tests set the agent tree. The panel reads the artifact turns that it maps to.
 let thread: SetupPanelThreadSource &
-	Pick<ThreadRuntime, 'id' | 'sendMessage' | 'rememberManualExecution'>;
+	Pick<ThreadRuntime, 'id' | 'sendMessage' | 'rememberManualExecution'> & {
+		messages: Array<{ agentTree?: InstanceAiAgentNode }>;
+	};
 let threadMetadata = ref<Record<string, unknown>>({});
 vi.mock('../../../instanceAi.store', () => ({
 	useThread: () => thread,
@@ -636,6 +643,22 @@ describe('InstanceAiSetupPanel interactions', () => {
 			credential.type,
 		);
 		expect(updateWorkflow).not.toHaveBeenCalled();
+	});
+
+	it('keeps credential rows available after an Assistant-scoped credential fetch', async () => {
+		const credentials = mockedStore(useCredentialsStore);
+		credentials.fetchUsableCredentials.mockReset();
+		// @ts-expect-error Resets the getter override from beforeEach to the real computed.
+		credentials.hasUsableCredentialsForScope = undefined;
+		const view = renderPanel();
+		const row = await view.findByRole('button', { name: /Slack/ });
+		await waitFor(() => expect(row).toBeEnabled());
+
+		// The credential detail, the existing-credential picker and setup cards fetch this scope.
+		await credentials.fetchUsableCredentials({ workflowId: 'wf-1', forAssistant: true });
+		await flushPromises();
+
+		expect(view.getByRole('button', { name: /Slack/ })).toBeEnabled();
 	});
 
 	it('keeps a completed workflow dismissed when its execution finishes on another artifact', async () => {

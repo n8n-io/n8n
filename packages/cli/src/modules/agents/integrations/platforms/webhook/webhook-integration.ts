@@ -48,6 +48,10 @@ export class WebhookIntegration extends AgentChatIntegration {
 		useNodeToolWhen: [
 			'The agent itself must call an external HTTP API. Use an HTTP Request node tool for that.',
 		],
+		setupSteps: [
+			'Choose who can send messages: None lets anyone with the URL, Header Auth and JWT Auth need a credential. For a credential, click New credential in the card.',
+			'Send POST requests to the endpoint URL from the card. The response contains the reply and a conversation ID. The Agent answers only after it is published.',
+		],
 	};
 
 	acceptedCredentialTypes(integration: AgentIntegrationConfig): string[] {

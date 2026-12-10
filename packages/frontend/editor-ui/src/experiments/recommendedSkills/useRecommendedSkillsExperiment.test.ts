@@ -81,20 +81,22 @@ describe('useRecommendedSkillsExperiment', () => {
 		});
 	});
 
-	it('remembers each added recommended skill once in local storage', async () => {
-		const { trackSkillAdded } = useRecommendedSkillsExperiment();
+	it('remembers each created skill of an added recommended skill in local storage', async () => {
+		const { trackSkillAdded, addedSkillIds } = useRecommendedSkillsExperiment();
 		trackSkillAdded('research', 'skill-1', 'create_menu');
+		await nextTick();
+		trackSkillAdded('research', 'skill-2', 'create_menu');
 		await nextTick();
 		trackSkillAdded('research', 'skill-2', 'create_menu');
 		await nextTick();
 		trackSkillAdded('humanizer', 'skill-3', 'empty_state');
 
-		expect(track).toHaveBeenCalledTimes(3);
-
-		expect(JSON.parse(localStorage.getItem(LOCAL_STORAGE_ADDED_RECOMMENDED_SKILLS)!)).toEqual([
-			'research',
-			'humanizer',
-		]);
+		expect(track).toHaveBeenCalledTimes(4);
+		expect(addedSkillIds.value).toEqual(['humanizer', 'research']);
+		expect(JSON.parse(localStorage.getItem(LOCAL_STORAGE_ADDED_RECOMMENDED_SKILLS)!)).toEqual({
+			research: ['skill-1', 'skill-2'],
+			humanizer: ['skill-3'],
+		});
 	});
 
 	it('keeps the skills that another instance added', async () => {
@@ -104,10 +106,51 @@ describe('useRecommendedSkillsExperiment', () => {
 		await nextTick();
 		second.trackSkillAdded('humanizer', 'skill-2', 'create_menu');
 
-		expect(JSON.parse(localStorage.getItem(LOCAL_STORAGE_ADDED_RECOMMENDED_SKILLS)!)).toEqual([
-			'research',
-			'humanizer',
-		]);
+		expect(JSON.parse(localStorage.getItem(LOCAL_STORAGE_ADDED_RECOMMENDED_SKILLS)!)).toEqual({
+			research: ['skill-1'],
+			humanizer: ['skill-2'],
+		});
+	});
+
+	it('does not show a recommended skill as added without the created skill id', () => {
+		const { trackSkillAdded, addedSkillIds } = useRecommendedSkillsExperiment();
+		trackSkillAdded('humanizer', undefined, 'agent_skill_modal');
+
+		expect(addedSkillIds.value).toEqual([]);
+	});
+
+	it('stops showing a recommended skill as added when its last created skill is deleted', async () => {
+		const { trackSkillAdded, forgetDeletedSkill, addedSkillIds } = useRecommendedSkillsExperiment();
+		trackSkillAdded('research', 'skill-1', 'create_menu');
+		await nextTick();
+		trackSkillAdded('research', 'skill-2', 'create_menu');
+		await nextTick();
+		trackSkillAdded('humanizer', 'skill-3', 'create_menu');
+		await nextTick();
+
+		forgetDeletedSkill('skill-1');
+		await nextTick();
+		expect(addedSkillIds.value).toEqual(['humanizer', 'research']);
+
+		forgetDeletedSkill('skill-2');
+		await nextTick();
+		expect(addedSkillIds.value).toEqual(['humanizer']);
+		expect(JSON.parse(localStorage.getItem(LOCAL_STORAGE_ADDED_RECOMMENDED_SKILLS)!)).toEqual({
+			humanizer: ['skill-3'],
+		});
+
+		forgetDeletedSkill('unrelated');
+		expect(addedSkillIds.value).toEqual(['humanizer']);
+	});
+
+	it.each([
+		['the old list format', '["research","humanizer"]'],
+		['invalid JSON', '{'],
+		['unknown entries', '{"unknown":["skill-1"],"research":[1]}'],
+	])('ignores %s in local storage', (_, stored) => {
+		localStorage.setItem(LOCAL_STORAGE_ADDED_RECOMMENDED_SKILLS, stored);
+
+		expect(useRecommendedSkillsExperiment().addedSkillIds.value).toEqual([]);
 	});
 
 	it('registers the experiment for centralized enrollment tracking', () => {

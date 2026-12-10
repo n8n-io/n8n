@@ -23,7 +23,10 @@
 			"packages/@n8n/hooks-api/api/**",
 			"api/v*.d.ts",
 			"**/benchmark/scripts/mock-api/**",
-			"**/expectations/**"
+			"**/expectations/**",
+			// Over Biome's 1 MiB file size limit. Prettier formats it (see `.prettierignore`).
+			// format:check runs inside the package, so its own `biome.jsonc` ignores it too.
+			"packages/frontend/@n8n/i18n/src/locales/en.json"
 		]
 	},
 	"formatter": {

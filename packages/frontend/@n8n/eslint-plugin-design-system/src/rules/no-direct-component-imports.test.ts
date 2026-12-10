@@ -140,8 +140,8 @@ ruleTester.run('no-direct-component-imports', NoDirectComponentImportsRule, {
 		{ name: 'element-plus default import bypass', code: "import ElementPlus from 'element-plus';" },
 		{
 			name: 'deep path star re-export in the allowed wrapper',
-			code: "export * from 'element-plus/es/components/menu';",
-			filename: wrapperFile('components/N8nNavigationDropdown', 'menu.ts'),
+			code: "export * from 'element-plus/es/components/tabs';",
+			filename: wrapperFile('components/N8nTabs', 'tabs.ts'),
 		},
 		{
 			name: 'a pending element-plus deep path',
@@ -363,7 +363,6 @@ ruleTester.run('no-direct-component-imports', NoDirectComponentImportsRule, {
 	],
 });
 
-const menuWrapper = wrapperFile('components/N8nNavigationDropdown', 'NavigationDropdown.vue');
 const radioWrapper = wrapperFile('components/N8nRadioGroup', 'RadioGroup.vue');
 
 vueRuleTester.run('no-direct-component-imports templates', NoDirectComponentImportsRule, {
@@ -372,11 +371,6 @@ vueRuleTester.run('no-direct-component-imports templates', NoDirectComponentImpo
 			name: 'a longer template name does not match',
 			filename: 'Component.vue',
 			code: template('<el-menu-button />'),
-		},
-		{
-			name: 'template tags in the allowed wrapper path',
-			filename: menuWrapper,
-			code: template('<el-menu><ElMenu /></el-menu>'),
 		},
 		{
 			name: 'tabs template tags in the allowed wrapper path',
