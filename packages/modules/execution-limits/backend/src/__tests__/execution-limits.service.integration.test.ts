@@ -1,10 +1,13 @@
 import { LicenseState } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
-import { ProjectRepository, SettingsRepository, TransactionRunner } from '@n8n/db';
+import { DatabaseConfig } from '@n8n/config';
+import { DbLockService, ProjectRepository, SettingsRepository, TransactionRunner } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
+import { createDeferredPromise, type IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
+import { sleep } from '@n8n/utils/sleep';
 
 import { ExecutionLimitAudit } from '../execution-limit-audit.entity';
 import { ExecutionLimitAuditRepository } from '../execution-limit-audit.repository';
@@ -15,6 +18,7 @@ import { ExecutionLimitAssignmentRepository } from '../execution-limit-assignmen
 import { ExecutionLimitAssignmentService } from '../execution-limit-assignment.service';
 import { ExecutionLimitPolicyRepository } from '../execution-limit-policy.repository';
 import { ExecutionLimitPolicyService } from '../execution-limit-policy.service';
+import { ExecutionLimitWriter } from '../execution-limit.writer';
 import { ExecutionLimitsSnapshot } from '../execution-limits-snapshot';
 import type { ExecutionLimitsEventMap } from '../execution-limits.events';
 import type { ExecutionLimits } from '../execution-limits.types';
@@ -41,6 +45,8 @@ describe('ExecutionLimitsService', () => {
 	const events: Array<ExecutionLimitsEventMap['execution-limit-audit-recorded']> = [];
 
 	beforeAll(async () => {
+		// Parallel writes must use separate Postgres connections, or the pool runs them in turn.
+		Container.get(DatabaseConfig).postgresdb.poolSize = 4;
 		await testModules.loadModules(['execution-limits'], {
 			'execution-limits': async () => await import('../execution-limits.module.js'),
 		});
@@ -84,6 +90,13 @@ describe('ExecutionLimitsService', () => {
 		return (await allPolicyRows()).filter(({ id }) => !instancePolicyIds.includes(id));
 	};
 	const assignments = () => Container.get(ExecutionLimitAssignmentRepository);
+	const settingsRow = async () =>
+		await Container.get(SettingsRepository).findByKey('features.executionLimits');
+	const spyOnWriteLock = () => {
+		const lockSpy = vi.spyOn(Container.get(DbLockService), 'lockInTransaction');
+		onTestFinished(() => lockSpy.mockRestore());
+		return lockSpy;
+	};
 	const reloadSnapshot = async () => await Container.get(ExecutionLimitsSnapshot).reload();
 	const policyIdsOf = async (projectId: string) =>
 		(await assignments().findAssignmentsOfProjects([projectId], {})).map(
@@ -118,7 +131,7 @@ describe('ExecutionLimitsService', () => {
 			});
 		});
 
-		it('saves the limits in the instance policy, changes the same policy on each write, and leaves the settings row empty', async () => {
+		it('saves the limits in the instance policy, changes the same policy on each write, and creates no settings row', async () => {
 			const saved = await service.updateInstanceLimits(
 				{ periodUnit: 'week', maxExecutions: 1000 },
 				ACTOR,
@@ -126,11 +139,7 @@ describe('ExecutionLimitsService', () => {
 			await service.updateInstanceLimits({ periodUnit: 'day', maxExecutions: null }, ACTOR);
 
 			expect(saved).toEqual({ periodUnit: 'week', maxExecutions: 1000 });
-			// The lock makes an empty settings row. The limits are not stored in it.
-			expect(await Container.get(SettingsRepository).findByKey(SETTINGS_KEY)).toMatchObject({
-				value: '{}',
-				loadOnStartup: false,
-			});
+			expect(await settingsRow()).toBeNull();
 			expect(await service.getInstanceLimits()).toEqual({ periodUnit: 'day', maxExecutions: null });
 			const [instancePolicy] = await allPolicyRows();
 			expect(await allPolicyRows()).toEqual([
@@ -1409,17 +1418,15 @@ describe('ExecutionLimitsService', () => {
 			]);
 		});
 
-		it('takes no settings lock for a deleted project with no policy', async () => {
+		it('takes no write lock for a deleted project with no policy', async () => {
 			const project = await createTeamProject();
+			const lockSpy = spyOnWriteLock();
 
 			await (await deleteProjectLimits(project.id))();
 
 			expect(events).toEqual([]);
 			expect(await readAuditRows()).toEqual([]);
-			// The lock creates the settings row, so no row means no lock.
-			expect(
-				await Container.get(SettingsRepository).findByKey('features.executionLimits'),
-			).toBeNull();
+			expect(lockSpy).not.toHaveBeenCalled();
 		});
 	});
 
@@ -2159,10 +2166,7 @@ describe('ExecutionLimitsService', () => {
 	});
 
 	describe('new project policy', () => {
-		const settingsRow = async () =>
-			await Container.get(SettingsRepository).findByKey('features.executionLimits');
-
-		it('gives a new team project the newProjects policy and reloads the limits in memory', async () => {
+		it('gives a new team project the newProjects policy, reloads the limits in memory, and creates no settings row', async () => {
 			const project = await createTeamProject();
 			const policyId = await insertPolicy({ maxExecutions: 10 });
 			await assignPolicyToScope(policyId, 'newProjects');
@@ -2182,16 +2186,18 @@ describe('ExecutionLimitsService', () => {
 			};
 			expect(await readAuditRows()).toEqual([row]);
 			expect(events).toEqual([expect.objectContaining(row)]);
+			expect(await settingsRow()).toBeNull();
 		});
 
-		it('assigns no policy and takes no settings lock when newProjects has no policy', async () => {
+		it('assigns no policy and takes no write lock when newProjects has no policy', async () => {
 			const project = await createTeamProject();
 			await assignPolicyToScope(await insertPolicy(), 'personalProjects');
+			const lockSpy = spyOnWriteLock();
 
 			await assignmentService.assignPolicyToNewProject(project.id);
 
 			expect(await policyIdsOf(project.id)).toEqual([]);
-			expect(await settingsRow()).toBeNull();
+			expect(lockSpy).not.toHaveBeenCalled();
 		});
 
 		it('keeps the policy of a project when newProjects changes later', async () => {
@@ -2995,6 +3001,124 @@ describe('ExecutionLimitsService', () => {
 					limits: { policy: { name: expect.any(String) } },
 				});
 			});
+		});
+	});
+
+	describe('write lock', () => {
+		const unchanged = { result: undefined, changes: [] };
+
+		// Runs a project delete that removes the policy of the project, resolves `lockTaken` once
+		// it holds the write lock, and runs `finish` after `release`. The test end resolves
+		// `release`, so a failed assertion does not leave the transaction open for the next test.
+		const startProjectDelete = async (
+			projectId: string,
+			lockTaken: IDeferredPromise<void>,
+			release: IDeferredPromise<void>,
+			finish: () => Promise<void>,
+		) => {
+			const projectDelete = Container.get(TransactionRunner).run({}, async (ctx) => {
+				const announce = await assignmentService.removePolicyOfDeletedProject(
+					projectId,
+					USER_ID,
+					undefined,
+					ctx,
+				);
+				lockTaken.resolve();
+				await release.promise;
+				await finish();
+				return announce;
+			});
+			onTestFinished(async () => {
+				release.resolve();
+				await projectDelete.catch(() => {});
+			});
+			return await projectDelete;
+		};
+
+		it('runs two parallel limit writes one after the other, and creates no settings row', async () => {
+			const writer = Container.get(ExecutionLimitWriter);
+			const order: string[] = [];
+			const firstEntered = createDeferredPromise();
+			const releaseFirst = createDeferredPromise();
+			onTestFinished(() => releaseFirst.resolve());
+
+			const first = writer.commit(ACTOR, async () => {
+				order.push('first');
+				firstEntered.resolve();
+				await releaseFirst.promise;
+				order.push('first done');
+				return unchanged;
+			});
+			await firstEntered.promise;
+			const second = writer.commit(ACTOR, async () => {
+				order.push('second');
+				return unchanged;
+			});
+			await sleep(50);
+			expect(order).toEqual(['first']);
+
+			releaseFirst.resolve();
+			await Promise.all([first, second]);
+
+			expect(order).toEqual(['first', 'first done', 'second']);
+			expect(await settingsRow()).toBeNull();
+		});
+
+		it('holds the lock of a project delete until its transaction commits, and creates no settings row', async () => {
+			const project = await createTeamProject();
+			await setProjectSpecific(project.id, { periodUnit: 'week', maxExecutions: 10 });
+			const order: string[] = [];
+			const lockTaken = createDeferredPromise();
+			const releaseDelete = createDeferredPromise();
+
+			const projectDelete = startProjectDelete(project.id, lockTaken, releaseDelete, async () => {
+				order.push('delete done');
+			});
+			await lockTaken.promise;
+			const write = Container.get(ExecutionLimitWriter).commit(ACTOR, async () => {
+				order.push('write');
+				return unchanged;
+			});
+			await sleep(50);
+			expect(order).toEqual([]);
+
+			releaseDelete.resolve();
+			await (await projectDelete)();
+			await write;
+
+			expect(order).toEqual(['delete done', 'write']);
+			expect(await policyIdsOf(project.id)).toEqual([]);
+			expect(await settingsRow()).toBeNull();
+		});
+
+		it('releases the lock when a project delete transaction rolls back', async () => {
+			const project = await createTeamProject();
+			const policyId = await setProjectSpecific(project.id, {
+				periodUnit: 'week',
+				maxExecutions: 10,
+			});
+			const order: string[] = [];
+			const lockTaken = createDeferredPromise();
+			const releaseDelete = createDeferredPromise();
+
+			const projectDelete = startProjectDelete(project.id, lockTaken, releaseDelete, async () => {
+				order.push('delete failed');
+				throw new Error('Project delete failed');
+			});
+			await lockTaken.promise;
+			const write = Container.get(ExecutionLimitWriter).commit(ACTOR, async () => {
+				order.push('write');
+				return unchanged;
+			});
+			await sleep(50);
+			expect(order).toEqual([]);
+
+			releaseDelete.resolve();
+			await expect(projectDelete).rejects.toThrow('Project delete failed');
+			await write;
+
+			expect(order).toEqual(['delete failed', 'write']);
+			expect(await policyIdsOf(project.id)).toEqual([policyId]);
 		});
 	});
 });

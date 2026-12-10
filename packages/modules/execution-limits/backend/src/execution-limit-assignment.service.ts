@@ -220,7 +220,7 @@ export class ExecutionLimitAssignmentService {
 	/** Removes the shared policy or the project-specific limits of a team project. */
 	async removeProjectLimits(projectId: string, actor: LimitWriteActor): Promise<void> {
 		await this.rejectUnlessTeamProjects([projectId]);
-		// A project with no limit skips the settings lock and the reload of every process.
+		// A project with no limit skips the write lock and the reload of every process.
 		// A write that races this read is safe: the last write wins.
 		const rows = await this.assignmentRepository.findAssignmentsOfProjects([projectId], {});
 		if (rows.length === 0) return;
@@ -313,7 +313,7 @@ export class ExecutionLimitAssignmentService {
 		loginId: string | undefined,
 		ctx: OperationContext,
 	): Promise<() => Promise<void>> {
-		// Most projects have no policy, so their delete does not take the settings lock. A
+		// Most projects have no policy, so their delete does not take the write lock. A
 		// concurrent policy write can leave an unassigned project-specific policy, and the
 		// deleted project can stay in the snapshot until the next reload.
 		const rows = await this.assignmentRepository.findAssignmentsOfProjects([projectId], ctx);
@@ -352,7 +352,7 @@ export class ExecutionLimitAssignmentService {
 		});
 	}
 
-	// Each write holds the settings lock, so no other write changes the assignments in between.
+	// Each write holds the write lock, so no other write changes the assignments in between.
 	private async auditProjects<T>(
 		projectIds: string[],
 		ctx: OperationContext,
@@ -405,7 +405,7 @@ export class ExecutionLimitAssignmentService {
 	}
 
 	// The project check runs before the transaction, so a delete can land in between.
-	// The policy is read under the settings lock, so only the project key can fail.
+	// The policy is read under the write lock, so only the project key can fail.
 	private async notFoundIfProjectWasDeleted<T>(write: () => Promise<T>): Promise<T> {
 		try {
 			return await write();
