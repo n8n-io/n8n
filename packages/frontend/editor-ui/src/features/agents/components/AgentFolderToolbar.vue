@@ -73,7 +73,6 @@ function onDrop(event: DragEvent) {
 		>
 			<template #trigger>
 				<N8nIconButton
-					class="action-toggle"
 					variant="ghost"
 					icon="ellipsis-12"
 					size="small"

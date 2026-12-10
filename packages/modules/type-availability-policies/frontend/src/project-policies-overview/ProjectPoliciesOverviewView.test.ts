@@ -1,4 +1,9 @@
-import type { ProjectPolicySummary } from '@n8n/api-types';
+import type {
+	InstanceTypeAccess,
+	ProjectPolicySummary,
+	TeamProjectTypeAccess,
+	TypeProjectAccessResponse,
+} from '@n8n/api-types';
 import {
 	createComponentRenderer,
 	waitAllPromises as flushPromises,
@@ -6,6 +11,7 @@ import {
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { createTestingPinia } from '@pinia/testing';
 import { fireEvent, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
@@ -13,12 +19,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ProjectPoliciesOverviewView from './ProjectPoliciesOverviewView.vue';
 import { mockProjectPolicy } from '../__tests__/mocks';
-import { findPopupItem, OPTION } from '../__tests__/popups';
+import { findPopupItem, OPTION, popupLabels } from '../__tests__/popups';
 import {
 	INSTANCE_POLICY_VIEW,
 	POLICIES_LANDING_VIEW,
 	PROJECT_POLICY_VIEW,
 } from '../type-availability-policies.constants';
+import { setProjectPoliciesFlag } from '../__tests__/projectPoliciesFlag';
 
 const { push, replace, showMessage, api } = vi.hoisted(() => ({
 	push: vi.fn(),
@@ -28,6 +35,10 @@ const { push, replace, showMessage, api } = vi.hoisted(() => ({
 		fetchProjectPolicies: vi.fn(),
 		createProjectPolicy: vi.fn(),
 		deleteProjectPolicy: vi.fn(),
+		fetchInstanceAccess: vi.fn(),
+		fetchNodeTypeSummaries: vi.fn(),
+		fetchCredentialTypeSummaries: vi.fn(),
+		fetchTypeProjectAccess: vi.fn(),
 	},
 }));
 
@@ -120,9 +131,13 @@ const renderView = createComponentRenderer(ProjectPoliciesOverviewView, {
 	},
 });
 
-function render(scopes = ['nodeTypePolicy:manage', 'credentialTypePolicy:manage']) {
+function render(
+	scopes = ['nodeTypePolicy:manage', 'credentialTypePolicy:manage'],
+	{ projectPoliciesEnabled = true } = {},
+) {
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
+	setProjectPoliciesFlag(projectPoliciesEnabled);
 	useRBACStore().setGlobalScopes(scopes as never);
 	return renderView({ pinia });
 }
@@ -142,6 +157,51 @@ function rowOf(container: Element, name: string) {
 	return row as HTMLElement;
 }
 
+const NOTION_TRIGGER = 'n8n-nodes-base.notionTrigger';
+const ANTHROPIC = '@n8n/n8n-nodes-langchain.lmChatAnthropic';
+
+const listed = (name: string): InstanceTypeAccess => ({
+	name,
+	access: 'allow',
+	matchedRuleId: null,
+});
+
+// The instance lists no tool variant, so the picker must not offer the one in the summaries.
+const NODE_ACCESS = [NOTION_TRIGGER, 'n8n-nodes-base.notion', ANTHROPIC].map(listed);
+const CREDENTIAL_ACCESS = ['notionApi'].map(listed);
+
+const summary = (displayName: string) => ({ displayName, hidden: false });
+const NODE_SUMMARIES = new Map([
+	[NOTION_TRIGGER, summary('Notion Trigger')],
+	['n8n-nodes-base.notion', summary('Notion')],
+	['n8n-nodes-base.notionTool', summary('Notion Tool')],
+	[ANTHROPIC, summary('Anthropic Chat Model')],
+]);
+const CREDENTIAL_SUMMARIES = new Map([['notionApi', { displayName: 'Notion API' }]]);
+
+function projectAccess(
+	instance: InstanceTypeAccess['access'],
+	sourceOf: (projectId: string) => Omit<TeamProjectTypeAccess, 'projectId'>,
+): TypeProjectAccessResponse {
+	return {
+		instance: { name: 'picked', access: instance, matchedRuleId: null },
+		projects: PROJECTS.map(({ projectId }) => ({ projectId, ...sourceOf(projectId) })),
+	};
+}
+
+const TYPE_ACCESS_LABEL = 'Check which projects can use a node or credential';
+
+async function pickType(view: Awaited<ReturnType<typeof renderLoaded>>, label: string) {
+	const input = view.getByRole('combobox', { name: TYPE_ACCESS_LABEL });
+	await userEvent.click(input);
+	await userEvent.type(input, label);
+	await userEvent.click(await findPopupItem(OPTION, label));
+}
+
+function typeAccessCell(container: Element, name: string) {
+	return within(rowOf(container, name)).getByTestId('project-policies-type-access-cell');
+}
+
 /** The confirm renders in a portal, outside the rendered component. */
 const findConfirm = async () => await within(document.body).findByRole('dialog');
 
@@ -153,6 +213,14 @@ describe('ProjectPoliciesOverviewView', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		api.deleteProjectPolicy.mockResolvedValue({ success: true });
+		api.fetchInstanceAccess.mockImplementation(async (_context, kind: 'node' | 'credential') => ({
+			scopeId: null,
+			version: 1,
+			defaultAction: 'allow',
+			types: kind === 'node' ? NODE_ACCESS : CREDENTIAL_ACCESS,
+		}));
+		api.fetchNodeTypeSummaries.mockResolvedValue(NODE_SUMMARIES);
+		api.fetchCredentialTypeSummaries.mockResolvedValue(CREDENTIAL_SUMMARIES);
 	});
 
 	it('shows the title, the instance row first, and one row for each team project', async () => {
@@ -604,12 +672,291 @@ describe('ProjectPoliciesOverviewView', () => {
 		expect(await findByTestId('project-policies-table')).toBeInTheDocument();
 	});
 
+	it('sends the admin to the landing page when project policies are off', async () => {
+		const { queryByTestId } = render(undefined, { projectPoliciesEnabled: false });
+		await flushPromises();
+
+		expect(replace).toHaveBeenCalledWith({ name: POLICIES_LANDING_VIEW });
+		expect(api.fetchProjectPolicies).not.toHaveBeenCalled();
+		expect(queryByTestId('project-policies-overview-view')).not.toBeInTheDocument();
+	});
+
 	it('sends a user with one policy scope to the instance page', async () => {
 		api.fetchProjectPolicies.mockResolvedValue({ projects: [], instance: INSTANCE });
-		render(['nodeTypePolicy:manage']);
+		const { queryByTestId } = render(['nodeTypePolicy:manage']);
 		await flushPromises();
 
 		expect(replace).toHaveBeenCalledWith({ name: INSTANCE_POLICY_VIEW });
 		expect(api.fetchProjectPolicies).not.toHaveBeenCalled();
+		expect(queryByTestId('project-policies-overview-view')).not.toBeInTheDocument();
+	});
+	describe('Check access to a node or credential', () => {
+		it('offers the types that the instance lists, grouped under Nodes and Credentials', async () => {
+			const view = await renderLoaded();
+			const input = view.getByRole('combobox', { name: TYPE_ACCESS_LABEL });
+			expect(input).toHaveAttribute('placeholder', 'Check access to a node or credential');
+
+			await userEvent.click(input);
+			await userEvent.type(input, 'notion');
+
+			await findPopupItem(OPTION, 'Notion Trigger');
+			expect(popupLabels(OPTION)).toEqual(['Notion', 'Notion Trigger', 'Notion API']);
+			const listbox = document.querySelector('[role="listbox"]') as HTMLElement;
+			expect(within(listbox).getByText('Nodes')).toBeInTheDocument();
+			expect(within(listbox).getByText('Credentials')).toBeInTheDocument();
+		});
+
+		it('lists every type again when the admin opens the field after a pick', async () => {
+			api.fetchTypeProjectAccess.mockResolvedValue(
+				projectAccess('deny', () => ({ access: 'deny', source: 'instance-lock' })),
+			);
+			const view = await renderLoaded();
+			await pickType(view, 'Notion Trigger');
+			await view.findByText('Notion Trigger access');
+
+			// The admin leaves the field, then comes back to it.
+			await userEvent.tab();
+			await userEvent.click(view.getByRole('combobox', { name: TYPE_ACCESS_LABEL }));
+
+			expect(await findPopupItem(OPTION, 'Anthropic Chat Model')).toBeInTheDocument();
+		});
+
+		it('disables the field and keeps the table when the type lists do not load', async () => {
+			api.fetchInstanceAccess.mockRejectedValue(new Error('offline'));
+			const view = await renderLoaded();
+
+			await waitFor(() =>
+				expect(view.getByRole('combobox', { name: TYPE_ACCESS_LABEL })).toBeDisabled(),
+			);
+			expect(rowOf(view.container, 'Finance Automation')).toBeInTheDocument();
+		});
+
+		it('offers no type before the display names load', async () => {
+			const summaries = createDeferredPromise<typeof NODE_SUMMARIES>();
+			api.fetchNodeTypeSummaries.mockReturnValue(summaries.promise);
+			const view = await renderLoaded();
+			const input = view.getByRole('combobox', { name: TYPE_ACCESS_LABEL });
+
+			await userEvent.click(input);
+			await userEvent.type(input, 'notion');
+			expect(popupLabels(OPTION)).toEqual([]);
+
+			summaries.resolve(NODE_SUMMARIES);
+			await findPopupItem(OPTION, 'Notion Trigger');
+			expect(popupLabels(OPTION)).toEqual(['Notion', 'Notion Trigger', 'Notion API']);
+		});
+
+		it('filters on the first key typed after the field is cleared', async () => {
+			api.fetchTypeProjectAccess.mockResolvedValue(
+				projectAccess('deny', () => ({ access: 'deny', source: 'instance-lock' })),
+			);
+			const view = await renderLoaded();
+			await pickType(view, 'Notion Trigger');
+			await view.findByText('Notion Trigger access');
+
+			await userEvent.click(view.getByRole('button', { name: 'Clear selection' }));
+			await userEvent.keyboard('h');
+
+			await findPopupItem(OPTION, 'Anthropic Chat Model');
+			expect(popupLabels(OPTION)).toEqual(['Anthropic Chat Model']);
+		});
+
+		it('lists at most 50 types of a kind and keeps the picked type in the list', async () => {
+			const names = Array.from({ length: 60 }, (_, index) => `n8n-nodes-base.many${index}`);
+			const label = (index: number) => `Type ${String(index).padStart(2, '0')}`;
+			api.fetchInstanceAccess.mockImplementation(async (_context, kind: 'node' | 'credential') => ({
+				scopeId: null,
+				version: 1,
+				defaultAction: 'allow',
+				types: kind === 'node' ? names.map(listed) : CREDENTIAL_ACCESS,
+			}));
+			api.fetchNodeTypeSummaries.mockResolvedValue(
+				new Map(names.map((name, index) => [name, summary(label(index))])),
+			);
+			api.fetchTypeProjectAccess.mockResolvedValue(
+				projectAccess('allow', () => ({ access: 'allow', source: 'instance' })),
+			);
+			const view = await renderLoaded();
+			const input = view.getByRole('combobox', { name: TYPE_ACCESS_LABEL });
+
+			await userEvent.click(input);
+			await findPopupItem(OPTION, 'Type 00');
+			expect(popupLabels(OPTION)).toEqual([
+				...Array.from({ length: 50 }, (_, index) => label(index)),
+				'Notion API',
+			]);
+
+			await userEvent.type(input, 'Type 59');
+			await userEvent.click(await findPopupItem(OPTION, 'Type 59'));
+			await view.findByText('Type 59 access');
+			await userEvent.tab();
+			await userEvent.click(input);
+
+			await findPopupItem(OPTION, 'Type 00');
+			expect(popupLabels(OPTION)).toEqual([
+				...Array.from({ length: 50 }, (_, index) => label(index)),
+				'Type 59',
+				'Notion API',
+			]);
+			expect(input).toHaveValue('Type 59');
+		});
+
+		it('shows Locked by instance in every project when the instance restricts the type', async () => {
+			api.fetchTypeProjectAccess.mockResolvedValue(
+				projectAccess('deny', () => ({ access: 'deny', source: 'instance-lock' })),
+			);
+			const view = await renderLoaded();
+
+			await pickType(view, 'Notion Trigger');
+
+			expect(await view.findByText('Notion Trigger access')).toBeInTheDocument();
+			expect(api.fetchTypeProjectAccess).toHaveBeenCalledWith(
+				expect.anything(),
+				'node',
+				NOTION_TRIGGER,
+			);
+			for (const { name } of PROJECTS) {
+				await waitFor(() =>
+					expect(typeAccessCell(view.container, name)).toHaveTextContent(
+						'RestrictedLocked by instance',
+					),
+				);
+			}
+			// The instance row has no source line.
+			expect(typeAccessCell(view.container, 'Global instance policy').textContent?.trim()).toBe(
+				'Restricted',
+			);
+			const headers = view.getAllByRole('columnheader').map((header) => header.textContent ?? '');
+			const setBy = headers.findIndex((header) => header.startsWith('Set by'));
+			expect(headers[setBy + 1]).toBe('Notion Trigger access');
+		});
+
+		it('names the project policy as the source in the project that restricts the type', async () => {
+			api.fetchTypeProjectAccess.mockResolvedValue(
+				projectAccess('allow', (projectId) =>
+					projectId === 'finance'
+						? { access: 'deny', source: 'project' }
+						: { access: 'allow', source: 'instance' },
+				),
+			);
+			const view = await renderLoaded();
+
+			await pickType(view, 'Anthropic Chat Model');
+
+			await waitFor(() =>
+				expect(typeAccessCell(view.container, 'Finance Automation')).toHaveTextContent(
+					'RestrictedSet by this project',
+				),
+			);
+			for (const { name } of PROJECTS.filter(({ projectId }) => projectId !== 'finance')) {
+				expect(typeAccessCell(view.container, name)).toHaveTextContent('AllowedFrom the instance');
+			}
+			expect(typeAccessCell(view.container, 'Global instance policy')).toHaveTextContent('Allowed');
+		});
+
+		it('shows a delegated type as open to project opt-in on the instance row', async () => {
+			api.fetchTypeProjectAccess.mockResolvedValue(
+				projectAccess('delegate', () => ({ access: 'deny', source: 'instance' })),
+			);
+			const view = await renderLoaded();
+
+			await pickType(view, 'Notion API');
+
+			expect(await view.findByText('Notion API access')).toBeInTheDocument();
+			expect(api.fetchTypeProjectAccess).toHaveBeenCalledWith(
+				expect.anything(),
+				'credential',
+				'notionApi',
+			);
+			await waitFor(() =>
+				expect(typeAccessCell(view.container, 'Global instance policy').textContent?.trim()).toBe(
+					'Projects decide',
+				),
+			);
+			expect(typeAccessCell(view.container, 'Finance Automation')).toHaveTextContent(
+				'RestrictedFrom the instance',
+			);
+		});
+
+		it('keeps the column when the admin searches or filters the projects, and removes it on clear', async () => {
+			api.fetchTypeProjectAccess.mockResolvedValue(
+				projectAccess('deny', () => ({ access: 'deny', source: 'instance-lock' })),
+			);
+			const view = await renderLoaded();
+			await pickType(view, 'Notion Trigger');
+			await view.findByText('Notion Trigger access');
+
+			await fireEvent.update(view.getByTestId('project-policies-search'), 'fin');
+			await waitFor(() => expect(view.queryByText('Marketing')).not.toBeInTheDocument());
+			expect(view.getByText('Notion Trigger access')).toBeInTheDocument();
+
+			await userEvent.click(view.getByRole('combobox', { name: 'Filter by who sets the policy' }));
+			await userEvent.click(await findPopupItem(OPTION, 'Project policy (1)'));
+			await waitFor(() =>
+				expect(
+					view.getByRole('combobox', { name: 'Filter by who sets the policy' }),
+				).toHaveTextContent('Project policy (1)'),
+			);
+			expect(view.getByText('Notion Trigger access')).toBeInTheDocument();
+			expect(typeAccessCell(view.container, 'Finance Automation')).toHaveTextContent(
+				'RestrictedLocked by instance',
+			);
+			expect(api.fetchTypeProjectAccess).toHaveBeenCalledTimes(1);
+
+			await userEvent.click(view.getByRole('button', { name: 'Clear selection' }));
+			await waitFor(() =>
+				expect(view.queryByText('Notion Trigger access')).not.toBeInTheDocument(),
+			);
+		});
+
+		it('shows an error in the column and keeps the table usable when the access does not load', async () => {
+			api.fetchTypeProjectAccess.mockRejectedValue(new Error('Unknown type'));
+			const view = await renderLoaded();
+
+			await pickType(view, 'Notion Trigger');
+
+			expect(await view.findByTestId('project-policies-type-access-error')).toHaveTextContent(
+				'The access did not load',
+			);
+			expect(typeAccessCell(view.container, 'Finance Automation').textContent?.trim()).toBe('—');
+			await fireEvent.click(rowOf(view.container, 'Finance Automation'));
+			expect(push).toHaveBeenCalledWith({
+				name: PROJECT_POLICY_VIEW,
+				params: { teamProjectId: 'finance' },
+			});
+		});
+
+		it('reads the access again after a policy delete', async () => {
+			api.fetchTypeProjectAccess.mockResolvedValue(
+				projectAccess('allow', (projectId) =>
+					projectId === 'finance'
+						? { access: 'deny', source: 'project' }
+						: { access: 'allow', source: 'instance' },
+				),
+			);
+			const view = await renderLoaded();
+			await pickType(view, 'Anthropic Chat Model');
+			await waitFor(() =>
+				expect(typeAccessCell(view.container, 'Finance Automation')).toHaveTextContent(
+					'Set by this project',
+				),
+			);
+			api.fetchTypeProjectAccess.mockResolvedValue(
+				projectAccess('allow', () => ({ access: 'allow', source: 'instance' })),
+			);
+
+			await openMenu(rowOf(view.container, 'Finance Automation'));
+			await fireEvent.click(await view.findByText('Delete policy'));
+			await fireEvent.click(
+				within(await findConfirm()).getByRole('button', { name: 'Delete policy' }),
+			);
+
+			await waitFor(() =>
+				expect(typeAccessCell(view.container, 'Finance Automation')).toHaveTextContent(
+					'AllowedFrom the instance',
+				),
+			);
+			expect(api.fetchTypeProjectAccess).toHaveBeenCalledTimes(2);
+		});
 	});
 });

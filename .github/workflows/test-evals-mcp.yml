@@ -55,7 +55,7 @@ on:
         description: 'Anthropic model id for the claude MCP build step (injected as ANTHROPIC_MODEL)'
         required: false
         type: string
-        default: 'claude-opus-4-8'
+        default: 'claude-opus-5-5'
       experiment-name:
         description: 'LangSmith experiment name (mcp-baseline refreshes the baseline)'
         required: false
@@ -120,7 +120,7 @@ on:
       build-model:
         description: 'Anthropic model id for the claude MCP build step (injected as ANTHROPIC_MODEL)'
         required: false
-        default: 'claude-opus-4-8'
+        default: 'claude-opus-5-5'
       experiment-name:
         description: 'LangSmith experiment name (set to mcp-baseline to refresh the baseline)'
         required: false
@@ -140,7 +140,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           ref: ${{ inputs.branch || github.ref }}
           fetch-depth: 1

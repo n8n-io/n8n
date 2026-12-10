@@ -19,6 +19,7 @@ import {
 } from 'n8n-workflow';
 
 import { getCustomCredentialHeader, getRequiredApiKey } from '@utils/helpers';
+import { getAnthropicClientIdentity, withoutHostEnvHeaders } from '@utils/host-env-guard';
 import { MODEL_SELECTION_HINT } from '@utils/model-builder-hints';
 
 import { searchModels } from './methods/searchModels';
@@ -562,7 +563,7 @@ export class LmChatAnthropic implements INodeType {
 			headerName?: string;
 			headerValue?: string;
 		}>('anthropicApi');
-		const baseURL = credentials.url ?? 'https://api.anthropic.com';
+		const baseURL = credentials.url || 'https://api.anthropic.com';
 		const version = this.getNode().typeVersion;
 		const modelName =
 			version >= 1.3
@@ -652,8 +653,14 @@ export class LmChatAnthropic implements INodeType {
 			};
 		}
 
+		const customHeader = getCustomCredentialHeader(credentials);
 		const clientOptions: NonNullable<ChatAnthropicInput['clientOptions']> = {
-			fetch: aiClientFetch,
+			fetch: withoutHostEnvHeaders(aiClientFetch, {
+				'x-api-key': credentials.apiKey as string | undefined,
+				...(customHeader ? { [customHeader.name]: customHeader.value } : {}),
+			}),
+			// Explicit values for every option the SDK would otherwise read from the host environment.
+			...getAnthropicClientIdentity(),
 			// undici v7 and the SDK's bundled fetch types disagree structurally
 			// (FormData iterators), so the dispatcher cannot carry its own type here.
 			fetchOptions: {
@@ -661,7 +668,6 @@ export class LmChatAnthropic implements INodeType {
 			} as NonNullable<ChatAnthropicInput['clientOptions']>['fetchOptions'],
 		};
 
-		const customHeader = getCustomCredentialHeader(credentials);
 		if (customHeader) {
 			clientOptions.defaultHeaders = {
 				[customHeader.name]: customHeader.value,

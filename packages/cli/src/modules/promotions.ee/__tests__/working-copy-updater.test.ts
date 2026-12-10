@@ -878,6 +878,125 @@ describe('WorkingCopyUpdater', () => {
 			expect((await readWrittenManifest()).requirements?.tags).toBeUndefined();
 		});
 
+		describe('the reason of a requirement row', () => {
+			const beta = { id: 'p2', name: 'Beta', target: 'projects/beta' };
+			const betaWorkflow = {
+				id: 'w-beta',
+				name: 'W-BETA',
+				target: 'projects/beta/workflows/w-beta',
+				isArchived: false,
+			};
+			const usedBy = (...ids: string[]) => ids.map((id) => ({ kind: 'workflow' as const, id }));
+			const branchFiles = {
+				'projects/alpha/project.json': projectFile,
+				'projects/alpha/workflows/w1/workflow.json': workflowFile('w1'),
+				'projects/beta/project.json': JSON.stringify({ id: beta.id, name: beta.name }),
+				'projects/beta/workflows/w-beta/workflow.json': workflowFile('w-beta'),
+			};
+			const stagingFiles = {
+				'projects/alpha/project.json': projectFile,
+				'projects/alpha/workflows/w1/workflow.json': workflowFile('w1', { v: 2 }),
+			};
+			const branchWith = (requirements: PackageManifest['requirements']): Side => ({
+				manifest: makeManifest({
+					projects: [alpha, beta],
+					workflows: [wf('w1'), betaWorkflow],
+					requirements,
+				}),
+				files: branchFiles,
+			});
+			const stagingWith = (requirements: PackageManifest['requirements']): Side => ({
+				manifest: makeManifest({ projects: [alpha], workflows: [wf('w1')], requirements }),
+				files: stagingFiles,
+			});
+
+			it('takes the reason of the staged row, also when the branch row has none', async () => {
+				await apply(
+					branchWith({
+						credentials: [{ id: 'c1', name: 'CRM', type: 't', usedBy: usedBy('w1', 'w-beta') }],
+						workflows: [{ id: 'sub', usedBy: usedBy('w1') }],
+					}),
+					stagingWith({
+						credentials: [
+							{
+								id: 'c1',
+								name: 'CRM',
+								type: 't',
+								reason: 'confirmed-missing',
+								usedBy: usedBy('w1'),
+							},
+						],
+						workflows: [{ id: 'sub', reason: 'missing-on-source', usedBy: usedBy('w1') }],
+					}),
+					{ workflowIds: ['w1'] },
+				);
+
+				const { requirements } = await readWrittenManifest();
+				expect(requirements?.credentials).toEqual([
+					{
+						id: 'c1',
+						name: 'CRM',
+						type: 't',
+						reason: 'confirmed-missing',
+						usedBy: usedBy('w-beta', 'w1'),
+					},
+				]);
+				expect(requirements?.workflows).toEqual([
+					{ id: 'sub', reason: 'missing-on-source', usedBy: usedBy('w1') },
+				]);
+			});
+
+			it('clears an older reason when the staged row has none', async () => {
+				// w-beta is not selected. It keeps the branch rows, so the staged rows merge into them.
+				await apply(
+					branchWith({
+						credentials: [
+							{
+								id: 'c1',
+								name: 'CRM',
+								type: 't',
+								reason: 'confirmed-missing',
+								usedBy: usedBy('w1', 'w-beta'),
+							},
+						],
+						workflows: [{ id: 'sub', reason: 'confirmed-missing', usedBy: usedBy('w1', 'w-beta') }],
+					}),
+					stagingWith({
+						credentials: [{ id: 'c1', name: 'CRM', type: 't', usedBy: usedBy('w1') }],
+						workflows: [{ id: 'sub', usedBy: usedBy('w1') }],
+					}),
+					{ workflowIds: ['w1'] },
+				);
+
+				const { requirements } = await readWrittenManifest();
+				expect(requirements?.credentials).toEqual([
+					{ id: 'c1', name: 'CRM', type: 't', usedBy: usedBy('w-beta', 'w1') },
+				]);
+				expect(requirements?.workflows).toEqual([{ id: 'sub', usedBy: usedBy('w-beta', 'w1') }]);
+			});
+
+			it('keeps the reason of a row that only another project uses', async () => {
+				const betaRows = {
+					credentials: [
+						{
+							id: 'c-beta',
+							name: 'Billing',
+							type: 't',
+							reason: 'confirmed-missing' as const,
+							usedBy: usedBy('w-beta'),
+						},
+					],
+					workflows: [
+						{ id: 'gone', reason: 'missing-on-source' as const, usedBy: usedBy('w-beta') },
+					],
+				};
+
+				await apply(branchWith(betaRows), stagingWith(undefined), { workflowIds: ['w1'] });
+
+				expect((await readWrittenManifest()).requirements).toEqual(betaRows);
+			});
+		});
+
 		it('leaves an unused credential stub the selection dropped', async () => {
 			await apply(
 				{
@@ -1409,6 +1528,53 @@ describe('WorkingCopyUpdater', () => {
 		});
 	});
 
+	describe('removeProjectFolder', () => {
+		it('refuses a folder named for the project ID that holds another project', async () => {
+			const other = JSON.stringify({ id: 'p2', name: 'Beta' });
+			await writeTree(exportFolder, {
+				'manifest.json': manifestFile(makeManifest()),
+				'projects/alpha-p1/project.json': other,
+			});
+
+			await expect(updater.removeProjectFolder(exportFolder, 'p1', () => {})).rejects.toThrow(
+				'"projects/alpha-p1" on the branch holds another project. Remove it and retry.',
+			);
+			expect(await readExported('projects/alpha-p1/project.json')).toBe(other);
+		});
+
+		it('refuses a folder named for the project ID that holds another project deeper down', async () => {
+			const nested = JSON.stringify({ id: 'p2', name: 'Beta' });
+			await writeTree(exportFolder, {
+				'manifest.json': manifestFile(makeManifest()),
+				'projects/alpha-p1/project.json': projectFile,
+				'projects/alpha-p1/sub/project.json': nested,
+			});
+
+			await expect(updater.removeProjectFolder(exportFolder, 'p1', () => {})).rejects.toThrow(
+				'"projects/alpha-p1/sub" on the branch holds another project. Remove it and retry.',
+			);
+			expect(await readExported('projects/alpha-p1/sub/project.json')).toBe(nested);
+		});
+
+		it('removes nothing when the check before the first write fails', async () => {
+			const manifest = manifestFile(
+				makeManifest({ projects: [{ ...alpha, target: 'projects/alpha-p1' }] }),
+			);
+			await writeTree(exportFolder, {
+				'manifest.json': manifest,
+				'projects/alpha-p1/project.json': projectFile,
+			});
+
+			await expect(
+				updater.removeProjectFolder(exportFolder, 'p1', () => {
+					throw new Error('lease lost');
+				}),
+			).rejects.toThrow('lease lost');
+			expect(await readExported('projects/alpha-p1/project.json')).toBe(projectFile);
+			expect(await readExported('manifest.json')).toBe(manifest);
+		});
+	});
+
 	describe('symbolic links on the branch', () => {
 		let outside: string;
 
@@ -1443,6 +1609,43 @@ describe('WorkingCopyUpdater', () => {
 			await expect(updater.readBranchLayout(exportFolder)).rejects.toThrow(
 				/"\." on the branch is a symbolic link/,
 			);
+		});
+
+		it('refuses a manifest that is a symbolic link', async () => {
+			await writeTree(outside, { 'manifest.json': manifestFile(makeManifest()) });
+			await writeTree(exportFolder, { 'projects/alpha-p1/project.json': projectFile });
+			await symlink(path.join(outside, 'manifest.json'), path.join(exportFolder, 'manifest.json'));
+
+			await expect(updater.removeProjectFolder(exportFolder, 'p1', () => {})).rejects.toThrow(
+				/"manifest.json" on the branch is a symbolic link/,
+			);
+			expect(await readFile(path.join(outside, 'manifest.json'), 'utf-8')).toBe(
+				manifestFile(makeManifest()),
+			);
+			expect(await readExported('projects/alpha-p1/project.json')).toBe(projectFile);
+		});
+
+		it('refuses a projects folder that is a symbolic link', async () => {
+			await writeTree(outside, { 'alpha-p1/project.json': projectFile });
+			await writeTree(exportFolder, { 'manifest.json': manifestFile(makeManifest()) });
+			await symlink(outside, path.join(exportFolder, 'projects'));
+
+			await expect(updater.removeProjectFolder(exportFolder, 'p1', () => {})).rejects.toThrow(
+				/"projects" on the branch is a symbolic link/,
+			);
+			expect(await readdir(path.join(outside, 'alpha-p1'))).toEqual(['project.json']);
+		});
+
+		it('refuses a project folder that is a symbolic link', async () => {
+			await writeTree(outside, { 'project.json': projectFile });
+			await writeTree(exportFolder, { 'manifest.json': manifestFile(makeManifest()) });
+			await mkdir(path.join(exportFolder, 'projects'));
+			await symlink(outside, path.join(exportFolder, 'projects/alpha-p1'));
+
+			await expect(updater.removeProjectFolder(exportFolder, 'p1', () => {})).rejects.toThrow(
+				/"projects\/alpha-p1" on the branch is a symbolic link/,
+			);
+			expect(await readdir(outside)).toEqual(['project.json']);
 		});
 
 		it('rejects a stale target whose parent is a symbolic link instead of deleting through it', async () => {

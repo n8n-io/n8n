@@ -13,11 +13,6 @@ import { Container } from '@n8n/di';
 @BackendModule({ name: 'execution-limits' })
 export class ExecutionLimitsModule implements ModuleInterface {
 	async init() {
-		const { FoldStepRegistry } = await import('@n8n/db');
-		const { ExecutionLimitUsageFoldStep } = await import('./execution-limit-usage.fold-step.js');
-
-		Container.get(FoldStepRegistry).register(Container.get(ExecutionLimitUsageFoldStep));
-
 		// Loaded even when unlicensed so an unlicensed instance returns 403 instead of 404.
 		await import('./execution-limits.controller.js');
 
@@ -26,19 +21,22 @@ export class ExecutionLimitsModule implements ModuleInterface {
 		const hooks = Container.get(ProjectMutationHooksProxy);
 		hooks.registerProvider({
 			beforeProjectDeleted: async ({ projectId, userId, loginId }, ctx) => {
-				const { ExecutionLimitsService } = await import('./execution-limits.service.js');
-				return await Container.get(ExecutionLimitsService).removeLimitOfDeletedProject(
+				const { ExecutionLimitAssignmentService } = await import(
+					'./execution-limit-assignment.service.js'
+				);
+				return await Container.get(ExecutionLimitAssignmentService).removePolicyOfDeletedProject(
 					projectId,
 					userId,
 					loginId,
 					ctx,
 				);
 			},
-			// The licence can change while n8n runs, so check it on each call.
 			afterTeamProjectCreated: async (projectId) => {
 				if (!Container.get(LicenseState).isExecutionLimitsLicensed()) return;
-				const { ExecutionLimitsService } = await import('./execution-limits.service.js');
-				await Container.get(ExecutionLimitsService).applyDefaultLimitToNewProject(projectId);
+				const { ExecutionLimitAssignmentService } = await import(
+					'./execution-limit-assignment.service.js'
+				);
+				await Container.get(ExecutionLimitAssignmentService).assignPolicyToNewProject(projectId);
 			},
 		});
 
@@ -56,6 +54,13 @@ export class ExecutionLimitsModule implements ModuleInterface {
 
 		const { ExecutionUsageCache } = await import('./execution-usage-cache.js');
 		await Container.get(ExecutionUsageCache).start();
+	}
+
+	async registerFoldSteps() {
+		const { FoldStepRegistry } = await import('@n8n/db');
+		const { ExecutionLimitUsageFoldStep } = await import('./execution-limit-usage.fold-step.js');
+
+		Container.get(FoldStepRegistry).register(Container.get(ExecutionLimitUsageFoldStep));
 	}
 
 	async systemTasks() {
@@ -78,10 +83,8 @@ export class ExecutionLimitsModule implements ModuleInterface {
 			'./execution-limit-policy-scope-assignment.entity.js'
 		);
 		const { ExecutionLimitUsage } = await import('./execution-limit-usage.entity.js');
-		const { ProjectExecutionLimit } = await import('./project-execution-limit.entity.js');
 
 		return [
-			ProjectExecutionLimit,
 			ExecutionLimitPolicy,
 			ExecutionLimitPolicyAssignment,
 			ExecutionLimitPolicyScopeAssignment,

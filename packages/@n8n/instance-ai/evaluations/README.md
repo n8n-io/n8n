@@ -202,6 +202,7 @@ dotenvx run -f ../../../.env.local -- pnpm eval:instance-ai --iterations 3
 | `--prebuilt-workflows` | — | Path to a JSON manifest mapping test-case slugs to existing workflow IDs. Skips the orchestrator build for matched test cases — see [Running evals against pre-built workflows](#running-evals-against-pre-built-workflows) |
 | `--keep-workflows` | `false` | Don't delete any build artifacts after the run — workflows, data tables, and threads (with their sandboxes) all survive. Pair with the HTML report's "view in n8n" links to inspect each scenario's canvas execution. Sandboxes have no auto-cleanup, so use with `--filter` on a few cases rather than full baselines |
 | `--delete-prebuilt-workflows` | `false` | With `--prebuilt-workflows`, delete successfully used manifest workflows after the eval run. Mutually exclusive with `--keep-workflows` |
+| `--mocking` | `llm` | `llm` answers vendor calls with the LLM mock. `sim` runs each scenario on the eval instance against simulated services. `sim` also takes `--sim-data` and `--sim-examples`. See [sim/README.md](sim/README.md) |
 | `--base-url` | `http://localhost:5678` | n8n instance URL |
 | `--email` | E2E test owner | Override login email (or `N8N_EVAL_EMAIL`) |
 | `--password` | E2E test owner | Override login password (or `N8N_EVAL_PASSWORD`) |
@@ -217,7 +218,7 @@ dotenvx run -f ../../../.env.local -- pnpm eval:instance-ai --iterations 3
 | `--suite` | — | LangTracer suite slug (or numeric id) to pull when `--source langtracer` (required in that mode) |
 | `--build-via-mcp` | `false` | Build each workflow by driving the lane's MCP server with `claude -p`, then verify it on that same lane — see [Building via MCP (`--build-via-mcp`)](#building-via-mcp---build-via-mcp). Works across multiple `--base-url` lanes; requires `LANGSMITH_API_KEY`; mutually exclusive with `--prebuilt-workflows` |
 | `--mcp-server` | `n8n-local` | MCP server name for the staged `claude` config + tool allowlist (`--build-via-mcp`) |
-| `ANTHROPIC_MODEL` (env) | `claude-opus-4-8` | Anthropic model for the `claude` MCP build (`--build-via-mcp`); distinct from the verifier model. Not a flag: it rides `claude`'s native env var, and the CLI pins the default when unset so builds never float with claude-code's bundled default |
+| `ANTHROPIC_MODEL` (env) | `claude-opus-5-5` | Anthropic model for the `claude` MCP build (`--build-via-mcp`); distinct from the verifier model. Not a flag: it rides `claude`'s native env var, and the CLI pins the default when unset so builds never float with claude-code's bundled default |
 | `--build-cwd` | — | Working directory for the `claude` build subprocess (`--build-via-mcp`); loads that project's Claude config/skills. When unset, each build runs isolated (see [Building via MCP](#building-via-mcp---build-via-mcp)) |
 | `--build-max-attempts` | `3` | Retries per workflow when `claude` returns no id (`--build-via-mcp`) |
 | `--build-mcp-timeout-ms` | `120000` | `MCP_TIMEOUT` passed to the `claude` build subprocess — bounds one MCP tool call (`--build-via-mcp`) |
@@ -678,7 +679,7 @@ LangSmith path, whose lane allocator caps builds at 4 per lane globally (the
 keyless direct loop parallelizes iterations, which would multiply concurrent
 `claude` sessions by the iteration count). Plus the `claude` CLI installed and
 authenticated (the build subprocess reads `ANTHROPIC_API_KEY`; set
-`ANTHROPIC_MODEL` to pick the build model, defaulting to `claude-opus-4-8` when
+`ANTHROPIC_MODEL` to pick the build model, defaulting to `claude-opus-5-5` when
 unset); each lane reachable and seeded with the E2E owner. The MCP module is on
 by default, so no server-side config is needed beyond a running instance.
 
@@ -1216,6 +1217,36 @@ For a **synthetic, sanitized** seed you want pinned in git (never a real user's 
 
 Schema in `harness/conversation-seed.ts` — `messages` plus optional `workflows`, `dataTables`, `agents`, `folders` and `projects` (all default to `[]`, so a messages-only seed is valid). Two constraints worth knowing: a workflow or agent `id` must be ≥8 characters (`remapSeedArtifactIds` refuses to rewrite shorter ids safely), and a seeded `workflow_builder_build_workflow` tool call's `output.workflowId` must match the seeded workflow's `id`, or the remap separates them and the agent can't find the workflow it's meant to act on.
 
+##### `seed.agents[].knowledgeFiles` — documents for a knowledge agent
+
+A seeded agent can carry synthetic documents as its uploaded knowledge files, so
+its `find_file`, `search_text` and `read_file` tools have something to find:
+
+```json
+"agents": [
+  {
+    "id": "hotelDesk0001",
+    "config": { "name": "Front Desk", "model": "anthropic/claude-sonnet-5-5", "instructions": "Answer from the manuals." },
+    "knowledgeFiles": [
+      { "name": "check-in.md", "content": "# Check-in\n\nCheck-in starts at 3 pm." }
+    ]
+  }
+]
+```
+
+- Text only: the name ends in `.md`, `.txt` or `.csv`, and has no path in it.
+- At most 10 files per agent, each at most 200 KB (UTF-8 bytes), with unique names,
+  and at most 512 KB across all agents of the seed.
+- The restore attaches the files right after it creates the agents, through the
+  same checks and storage as a user upload, and reports how many it stored. The
+  harness fails the run when that is fewer than the seed carries. Deleting the agent (rollback or
+  cleanup) deletes its files.
+- The knowledge tools need the knowledge module and the agent sandbox
+  (`N8N_AGENTS_AI_SANDBOX_ENABLED`). On an instance without them the restore
+  refuses the seed, and the run is reported as a framework issue, never as a
+  pass or a fail.
+- Write the documents yourself. Never copy them from a user's agent.
+
 **Each message must carry the envelope** — `id`, `role` (`user` or `assistant`), `type` (`llm`, `custom`, …), `createdAt` (a parseable timestamp; ordering before the live turn depends on it), and `content` as an array of blocks each with a `type`. Only the envelope is validated: **unknown block types are accepted**, because block shapes belong to the agent's message store rather than to the harness, and unknown keys are preserved rather than stripped. A `type: 'custom'` message is the one exception — it's stored but never rendered, so it may omit `role` and carry any `content` shape. The envelope is checked because a malformed message would otherwise be stored verbatim *and* skipped by `transcriptPrefixFromSeed`, leaving the case graded against a transcript that doesn't match what the agent saw.
 
 ##### `{role, text}` shorthand — a prose prelude
@@ -1472,7 +1503,7 @@ For model A/B experiments, dispatch **Instance AI Evals: Experiments** (`test-ev
 | Experiment | `model` | `model-url` | `model-key` → secret |
 |------------|---------|-------------|----------------------|
 | Anthropic / OpenAI / OpenRouter / xAI | `anthropic/…`, `openai/…`, etc. | empty | (prefix → `EVALS_*`) |
-| Google Vertex | `google-vertex/gemini-4-neon`, `google-vertex/claude-opus-5-5`, `google-vertex-anthropic/claude-opus-4-8` | empty | (prefix → `EVALS_VERTEX_KEY` + `EVALS_VERTEX_PROJECT_ID`; optional `EVALS_VERTEX_LOCATION`, default `global`) |
+| Google Vertex | `google-vertex/gemini-4-neon`, `google-vertex/claude-opus-5-5`, `google-vertex-anthropic/claude-opus-5-5` | empty | (prefix → `EVALS_VERTEX_KEY` + `EVALS_VERTEX_PROJECT_ID`; optional `EVALS_VERTEX_LOCATION`, default `global`) |
 | Baseten | `custom/<model>` | `https://inference.baseten.co/v1` | `baseten` → `EVALS_BASETEN_KEY` |
 | Fireworks | `custom/accounts/fireworks/models/…` | `https://api.fireworks.ai/inference/v1` | `fireworks` → `EVALS_FIREWORKS_KEY` |
 | Together | `custom/moonshotai/Kimi-K3` | `https://api.together.ai/v1` | `together` → `EVALS_TOGETHER_KEY` |

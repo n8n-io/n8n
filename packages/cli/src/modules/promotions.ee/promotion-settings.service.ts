@@ -6,6 +6,7 @@ import {
 import { EventService, loginIdOf, RoleService } from '@n8n/backend-services';
 import { type OperationContext, SettingsRepository, TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { ConflictError } from '@n8n/errors';
 import {
 	getPromotionScopesOfProjectRoles,
 	PROJECT_ADMIN_ROLE_SLUG,
@@ -18,13 +19,16 @@ import {
 
 import type { UserLike } from '@/types/user-like.types';
 
+import { PromotionEnvironmentRepository } from './database/repositories/promotion-environment.repository';
 import { isProjectEnvironmentsAvailable } from './project-environments-flag';
 
+const REVIEWS_ENABLED_KEY = 'promotions.reviewsEnabled';
 const REQUIRE_APPROVAL_KEY = 'promotions.requireApproval';
 const PROJECT_ENVIRONMENTS_KEY = 'promotions.projectEnvironments';
 
 const PROMOTION_SETTINGS = [
 	...PROMOTION_PROJECT_ACCESS_SETTINGS,
+	'reviewsEnabled',
 	'requireApproval',
 	'projectEnvironments',
 ] as const;
@@ -32,6 +36,7 @@ type PromotionSetting = (typeof PROMOTION_SETTINGS)[number];
 
 const SETTING_KEYS = {
 	...PROMOTION_PROJECT_ACCESS_SETTING_KEYS,
+	reviewsEnabled: REVIEWS_ENABLED_KEY,
 	requireApproval: REQUIRE_APPROVAL_KEY,
 	projectEnvironments: PROJECT_ENVIRONMENTS_KEY,
 } as const satisfies Record<PromotionSetting, string>;
@@ -40,6 +45,7 @@ const POLICY_SETTING_NAMES = {
 	whoCanPromote: 'promotions_who_can_promote',
 	whoCanApprove: 'promotions_who_can_approve',
 	whoCanApply: 'promotions_who_can_apply',
+	reviewsEnabled: 'promotions_reviews_enabled',
 	requireApproval: 'promotions_require_approval',
 	projectEnvironments: 'promotions_project_environments',
 } as const satisfies Record<PromotionSetting, string>;
@@ -50,6 +56,12 @@ const readRequireApproval = (value: string | undefined) => {
 	return parsed.success ? parsed.data : 'whenConfigured';
 };
 
+/** Reviews stay on without a stored row, so environments keep their review setting. */
+const readReviewsEnabled = (value: string | undefined) => value !== 'false';
+
+/** How the instance settings change the review setting of a Promote environment. */
+export type PromotionReviewPolicy = 'off' | 'perEnvironment' | 'alwaysRequired';
+
 @Service()
 export class PromotionSettingsService {
 	constructor(
@@ -57,24 +69,34 @@ export class PromotionSettingsService {
 		private readonly txRunner: TransactionRunner,
 		private readonly roleService: RoleService,
 		private readonly eventService: EventService,
+		private readonly environmentRepository: PromotionEnvironmentRepository,
 	) {}
 
 	async get(): Promise<PromotionSettings> {
 		const rows = await this.settingsRepository.findByKeys(Object.values(SETTING_KEYS));
 		return {
 			...readPromotionProjectAccess(rows),
+			reviewsEnabled: readReviewsEnabled(rows.find((r) => r.key === REVIEWS_ENABLED_KEY)?.value),
 			requireApproval: readRequireApproval(rows.find((r) => r.key === REQUIRE_APPROVAL_KEY)?.value),
 			projectEnvironments: rows.find((r) => r.key === PROJECT_ENVIRONMENTS_KEY)?.value === 'true',
 		};
 	}
 
 	/**
-	 * Whether every promote must push a new branch, whatever the environment setting is.
-	 * A failed read throws, so a promote never pushes past the review.
+	 * Whether the instance turns reviews off, leaves them to each Promote environment, or
+	 * sends every promote to a new branch. A failed read throws, so a promote never pushes
+	 * past the review.
 	 */
-	async isApprovalAlwaysRequired(): Promise<boolean> {
-		const row = await this.settingsRepository.findByKey(REQUIRE_APPROVAL_KEY);
-		return readRequireApproval(row?.value) === 'alwaysRequired';
+	async getReviewPolicy(): Promise<PromotionReviewPolicy> {
+		const rows = await this.settingsRepository.findByKeys([
+			REVIEWS_ENABLED_KEY,
+			REQUIRE_APPROVAL_KEY,
+		]);
+		const valueOf = (key: string) => rows.find((r) => r.key === key)?.value;
+		if (!readReviewsEnabled(valueOf(REVIEWS_ENABLED_KEY))) return 'off';
+		return readRequireApproval(valueOf(REQUIRE_APPROVAL_KEY)) === 'alwaysRequired'
+			? 'alwaysRequired'
+			: 'perEnvironment';
 	}
 
 	async update(
@@ -85,6 +107,24 @@ export class PromotionSettingsService {
 		const before = await this.get();
 
 		await this.txRunner.run(ctx, async (trxCtx) => {
+			if (settings.projectEnvironments !== undefined) {
+				// Lock whenever the request carries the switch, so concurrent changes take the row in one order.
+				const stored = await this.settingsRepository.getOrCreateWithWriteLock(
+					PROJECT_ENVIRONMENTS_KEY,
+					'false',
+					false,
+					trxCtx,
+				);
+				if (
+					!settings.projectEnvironments &&
+					stored.value === 'true' &&
+					(await this.environmentRepository.hasProjectEnvironments(trxCtx))
+				) {
+					throw new ConflictError(
+						'Delete the project environments before you turn off project environments',
+					);
+				}
+			}
 			for (const setting of PROMOTION_SETTINGS) {
 				const value = settings[setting];
 				// A setting that the request leaves out keeps its value.
@@ -114,7 +154,16 @@ export class PromotionSettingsService {
 	/** Has no license check: callers live in the licensed module or behind a licensed route. */
 	async isProjectEnvironmentsEnabled(ctx: OperationContext = {}): Promise<boolean> {
 		if (!isProjectEnvironmentsAvailable()) return false;
-		const row = await this.settingsRepository.findByKeyInContext(PROJECT_ENVIRONMENTS_KEY, ctx);
+		// In a transaction, hold a read lock until it commits, so turning the setting off waits for it.
+		// The locked read inserts a 'false' row when none exists, because a lock needs a row.
+		const row = ctx.trx
+			? await this.settingsRepository.getOrCreateWithReadLock(
+					PROJECT_ENVIRONMENTS_KEY,
+					'false',
+					false,
+					ctx,
+				)
+			: await this.settingsRepository.findByKeyInContext(PROJECT_ENVIRONMENTS_KEY, ctx);
 		return row?.value === 'true';
 	}
 

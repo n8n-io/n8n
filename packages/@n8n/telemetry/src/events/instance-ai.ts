@@ -141,6 +141,20 @@ const threadActionSource = z.enum([
 ]);
 const prefillType = z.enum([...INSTANCE_AI_PREFILL_TYPES, INSTANCE_AI_PREFILL_TYPE_FALLBACK]);
 
+// Experiment cleanup (162_onboarding_builds_prompt)
+const onboardingPromptVariant = z.literal('variant');
+const onboardingPromptProperties = {
+	variant: onboardingPromptVariant,
+	// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+	'$feature/162_onboarding_builds_prompt': onboardingPromptVariant,
+	onboarding_action: z
+		.enum(['build', 'edit'])
+		.describe(
+			'The action the editor received from Cloud. A build can fall back to manual submission.',
+		),
+};
+// EOF Experiment cleanup
+
 const instanceContextTurnSchema = z.object({
 	hub_skill_snapshot_sequence: z
 		.number()
@@ -270,6 +284,15 @@ const instanceContextTurnSchema = z.object({
 		.enum(['completed', 'cancelled', 'errored', 'suspended'])
 		.describe('How this segment ended'),
 });
+
+// Experiment cleanup (158_build_manually_by_default)
+const buildManuallyVariant = z.enum(['control', 'canvas', 'canvas-composer']);
+const buildManuallyComposerVariant = z.literal('canvas-composer');
+const buildManuallyComposerProps = {
+	variant: buildManuallyComposerVariant,
+	'$feature/158_build_manually_by_default': buildManuallyComposerVariant,
+};
+// EOF Experiment cleanup
 
 export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 	SETUP_PANEL_STATE_OBSERVED: {
@@ -401,7 +424,7 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 	INSPIRATION_FROM_TAXONOMY_EXPOSED: {
 		name: 'AI Assistant inspiration from taxonomy exposed',
 		description:
-			'A sales-and-marketing respondent assigned to 142_aia_inspiration_from_taxonomy_v3 reached the n8n Assistant empty state, the view that shows the prompt suggestions, including the control variant. Fires once per visit. Does not fire on a thread, nor for the proactive starter, split empty-state, n8n Chat agent picker, or workflow-preview layouts, which replace this suggestion list. Not fired for any other experiment.',
+			'A sales-and-marketing respondent assigned to 142_aia_inspiration_from_taxonomy_v3 reached the n8n Assistant empty state, the view that shows the prompt suggestions, including the control variant. Fires once per visit. Does not fire on a thread, nor for the proactive starter, split empty-state, or workflow-preview layouts, which replace this suggestion list. Does not fire while the n8n Chat agent picker shows agents. Fires when the picker loads no agents and gives the suggestion list back. Not fired for any other experiment.',
 		properties: z.object({
 			variant: taxonomyInspirationVariant.describe(
 				'Variant of the 142_aia_inspiration_from_taxonomy_v3 feature flag the user saw: control or variant',
@@ -519,6 +542,16 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			decision: z.enum(['approve', 'ask']).describe('approve ran the action without a card'),
 			decided_by: z.enum(instanceAiAutoApprovalDeciderSchema.options),
 			judge_failed: z.boolean().describe('The judge model failed or timed out, so the card showed'),
+			judge_failure_reason: z
+				.enum(['timeout', 'stopped', 'invalid_output', 'http_error', 'network_error', 'unknown'])
+				.optional()
+				.describe(
+					'Why the judge failed. timeout: the review deadline ended the call. stopped: the run stopped during the review. invalid_output: the model answered without a valid verdict. http_error: the provider answered with an error status (see judge_http_status). network_error: the provider did not answer. Absent when the judge did not fail',
+				),
+			judge_http_status: z
+				.number()
+				.optional()
+				.describe('The HTTP status of the provider answer when judge_failure_reason is http_error'),
 			judge_duration_ms: z.number().optional().describe('The judge model call alone'),
 			review_duration_ms: z
 				.number()
@@ -951,6 +984,29 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			kind: assistantMentionKind,
 		}),
 	},
+	// Experiment cleanup (162_onboarding_builds_prompt)
+	USER_LOADED_ONBOARDING_PROMPT_IN_ASSISTANT: {
+		name: 'User loaded onboarding prompt in Assistant',
+		description: 'The editor filled the Assistant composer with the Cloud onboarding prompt.',
+		properties: z.object(onboardingPromptProperties),
+	},
+	ASSISTANT_ACCEPTED_ONBOARDING_PROMPT: {
+		name: 'Assistant accepted onboarding prompt',
+		description:
+			'The Assistant accepted the first message from a composer that Cloud onboarding filled.',
+		properties: z.object({
+			...onboardingPromptProperties,
+			submission_mode: z
+				.enum(['auto', 'manual'])
+				.describe('How the editor submitted this message.'),
+			prompt_change: z
+				.enum(['unchanged', 'edited', 'replaced'])
+				.describe(
+					'Compares the submitted text with the Cloud prompt. Replaced means the user cleared or replaced the whole prompt and submitted different text.',
+				),
+		}),
+	},
+	// EOF Experiment cleanup
 	USER_SENT_BUILDER_MESSAGE: {
 		name: 'User sent builder message',
 		description:
@@ -1048,7 +1104,8 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			error: z
 				.string()
 				.optional()
-				.describe('The error message, with secrets and personal data removed'),
+				.meta({ deprecated: true })
+				.describe('Deprecated: the error message of the run. No longer emitted.'),
 		}),
 	},
 	USER_STARTED_AI_ASSISTANT_ONBOARDING: {
@@ -1200,4 +1257,48 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 				.strict(),
 		]),
 	},
+	// Experiment cleanup (158_build_manually_by_default)
+	FIRST_EDITOR_LANDING_REACHED: {
+		name: 'User reached first editor landing',
+		description:
+			'A user on the build-manually track of experiment 158 reached their first landing in the editor, on `/` or on the n8n Cloud onboarding link. Fires in all three arms, one time for each user in each browser. The canvas arms open a new workflow there; control keeps the Assistant. Users whose first page is another link, such as a template or a workflow, do not send it until they open one of these two routes.',
+		properties: z.object({
+			variant: buildManuallyVariant,
+			'$feature/158_build_manually_by_default': buildManuallyVariant,
+			entry_point: z
+				.enum(['root', 'onboarding_link'])
+				.describe('The route of the landing: `/`, or `/assistant?source=onboarding`'),
+			destination: z
+				.enum(['canvas', 'assistant'])
+				.describe('Where the landing went: a new workflow, or the Assistant as today'),
+		}),
+	},
+	EMPTY_CANVAS_COMPOSER_SHOWN: {
+		name: 'Empty canvas composer shown',
+		description:
+			'The Assistant composer appeared on an empty canvas for a user in the canvas-composer variant of experiment 158. Fires each time the canvas becomes empty and the composer shows, including after all nodes are removed.',
+		properties: z.object(buildManuallyComposerProps),
+	},
+	EMPTY_CANVAS_COMPOSER_PROMPT_SENT: {
+		name: 'User sent prompt from empty canvas composer',
+		description:
+			'A user in the canvas-composer variant of experiment 158 sent a prompt from the empty canvas composer. n8n then opens the Assistant view and starts a new thread with the prompt.',
+		properties: z.object({
+			...buildManuallyComposerProps,
+			prompt_length: z.number().int().describe('Number of characters in the sent prompt'),
+		}),
+	},
+	EMPTY_CANVAS_COMPOSER_MINIMIZED: {
+		name: 'Empty canvas composer minimized',
+		description:
+			'The empty canvas composer hid and moved into the canvas Assistant button because the canvas got its first node. Fires for users in the canvas-composer variant of experiment 158. The node can come from any source: the user adds it by hand, pastes or imports it, or the Assistant builds it. It also fires when the user opens a workflow with nodes after an empty one.',
+		properties: z.object(buildManuallyComposerProps),
+	},
+	CANVAS_ASSISTANT_BUTTON_TIP_SHOWN: {
+		name: 'Canvas Assistant button tip shown',
+		description:
+			'The tip "Ask the Assistant anytime" appeared next to the canvas Assistant button after the empty canvas composer minimized. Fires for users in the canvas-composer variant of experiment 158, once for each minimize.',
+		properties: z.object(buildManuallyComposerProps),
+	},
+	// EOF Experiment cleanup
 });

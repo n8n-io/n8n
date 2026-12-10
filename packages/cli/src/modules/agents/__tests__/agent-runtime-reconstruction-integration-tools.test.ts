@@ -1,4 +1,4 @@
-import type { BuiltTool, Tool } from '@n8n/agents';
+import type { BuiltTool, InterruptibleToolContext, Tool } from '@n8n/agents';
 import type { WorkflowsInSkillsFlagGate } from '@/modules/skills';
 import type { FolderService } from '@/services/folder.service';
 import type { AgentPublishHistoryRepository } from '../repositories/agent-publish-history.repository';
@@ -22,6 +22,7 @@ import { mockLogger } from '@n8n/backend-test-utils';
 import type { AgentsConfig, AiConfig, GlobalConfig } from '@n8n/config';
 import type {
 	AgentExecutionStatisticsRepository,
+	ServiceAccountRepository,
 	TransactionRunner,
 	Person,
 	UserRepository,
@@ -72,6 +73,7 @@ import { AgentRuntimeReconstructionService } from '../agent-runtime-reconstructi
 import type { AgentKnowledgeUsageTracker } from '../agent-knowledge-usage-tracker';
 import type { AgentSandboxRuntimeService } from '../agent-sandbox-runtime.service';
 import { AgentSaveCompletionService } from '../agent-save-completion.service';
+import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
 import { AgentDefinitionService } from '../agent-definition.service';
 import type { AgentServiceAccountService } from '../agent-service-account.service';
 import type { AgentUpdateBroadcaster } from '../agent-update-broadcaster';
@@ -286,14 +288,17 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			agentSandboxRuntimeService,
 			skillRefs,
 			goalBasedFlags,
+			mock<ServiceAccountRepository>(),
 		);
 		Container.set(AgentRuntimeCacheService, runtimeCacheService);
 		const modificationTelemetry = mock<AgentModificationTelemetryService>();
+		const skillVersionTelemetry = mock<AgentSkillVersionTelemetryService>();
 		const agentUpdateBroadcaster = mock<AgentUpdateBroadcaster>();
 		const saveCompletion = new AgentSaveCompletionService(
 			mock<EventService>(),
 			agentUpdateBroadcaster,
 			modificationTelemetry,
+			skillVersionTelemetry,
 		);
 		const transactionRunner = mock<TransactionRunner>();
 		transactionRunner.run.mockImplementation(async (ctx, fn) => await fn(ctx));
@@ -328,6 +333,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			skillRefs,
 			mock<ChatIntegrationRegistry>(),
 			mock<AgentDefinitionService>(),
+			skillVersionTelemetry,
 		);
 		agentExecutionOrchestratorService = new AgentExecutionOrchestratorService(
 			logger,
@@ -372,6 +378,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			mock<AgentDefinitionService>(),
 			transactionRunner,
 			mock<UrlService>(),
+			skillVersionTelemetry,
 		);
 		agentValidationService = new AgentValidationService(
 			agentRepository,
@@ -407,6 +414,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			}),
 			mock<AgentPublishHistoryRepository>(),
 			makeKnowledgeAvailabilityService(),
+			skillVersionTelemetry,
 		);
 		agentTestChatService = new AgentTestChatService(n8nMemory, mock<AgentChatAttachmentService>());
 		agentsService = new AgentsService(
@@ -439,6 +447,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			mock(),
 			mock<AgentServiceAccountService>(),
 			mock<AgentsConfig>({ allowReportingTraces: false }),
+			skillVersionTelemetry,
 		);
 		service = agentExecutionOrchestratorService;
 		markSharedTestSetupAsUsed(
@@ -534,6 +543,83 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 						openai: { deferLoading: false },
 					});
 				}
+			},
+		);
+
+		it.each([true, false])(
+			'adds approval guidance only for supported actions (match: %s)',
+			async (matches) => {
+				const registry = new ChatIntegrationRegistry();
+				registry.register(new SlackIntegration(mock<AgentRepository>(), mock()));
+				Container.set(ChatIntegrationRegistry, registry);
+				Container.set(IntegrationMessageContextService, mock<IntegrationMessageContextService>());
+				const executor = mock<ChatIntegrationActionExecutor>();
+				executor.execute.mockResolvedValue({ ok: true });
+				Container.set(ChatIntegrationActionExecutor, executor);
+				Container.set(
+					ChatIntegrationContextQueryExecutor,
+					mock<ChatIntegrationContextQueryExecutor>(),
+				);
+				const attached: BuiltTool[] = [];
+				await (
+					makeRuntimeReconstructionService() as unknown as {
+						attachIntegrationTools(params: Record<string, unknown>): Promise<void>;
+					}
+				).attachIntegrationTools({
+					agent: { tool: (tool: BuiltTool) => attached.push(tool) },
+					agentId,
+					projectId,
+					credentialIntegrations: [
+						{
+							type: 'slack',
+							credentialId: 'cred-a',
+							approval: {
+								mode: 'selected',
+								tools: [matches ? 'send_channel_message' : 'send_template'],
+							},
+						},
+					],
+				});
+				const action = attached.find(({ name }) => name === 'slack_action')!;
+				const suspend = vi.fn();
+				const ctx: InterruptibleToolContext = { suspend, resumeData: undefined };
+				if (matches) {
+					expect(action.description).toContain(
+						'Actions that require approval: send_channel_message. Call each of these actions on its own.',
+					);
+					expect(action.inputSchema).toHaveProperty('properties.__approvalDescription');
+					expect(action.inputSchema).not.toMatchObject({
+						required: expect.arrayContaining(['__approvalDescription']),
+					});
+					const sendToChannel = {
+						action: 'send_channel_message',
+						input: { channelId: 'slack:C999', message: { text: 'Hi' } },
+					};
+					await expect(action.handler!(sendToChannel, ctx)).rejects.toThrow(
+						'Include __approvalDescription',
+					);
+					await action.handler!(
+						{ ...sendToChannel, __approvalDescription: 'Send a channel message.' },
+						ctx,
+					);
+					expect(suspend).toHaveBeenCalledWith(
+						expect.objectContaining({ type: 'approval', description: 'Send a channel message.' }),
+						expect.anything(),
+					);
+					expect(executor.execute).not.toHaveBeenCalled();
+					suspend.mockClear();
+				} else {
+					expect(action.description).not.toContain('Actions that require approval:');
+					expect(action.inputSchema).not.toHaveProperty('properties.__approvalDescription');
+				}
+				await action.handler!(
+					{ action: 'send_dm', input: { userId: 'slack:U1', message: { text: 'Hi' } } },
+					ctx,
+				);
+				expect(suspend).not.toHaveBeenCalled();
+				expect(executor.execute).toHaveBeenCalledWith(
+					expect.objectContaining({ action: 'send_dm' }),
+				);
 			},
 		);
 

@@ -9,8 +9,9 @@ import type {
 import { PolicyCheck } from '@n8n/decorators';
 
 import { ExecutionLimitsService } from './execution-limits.service';
+import type { LimitPolicyRef } from './execution-limits.types';
 import { ExecutionUsageService } from './execution-usage.service';
-import type { UsageScope } from './execution-usage';
+import type { CachedUsageScope } from './execution-usage';
 
 export const EXECUTION_LIMIT_CHECK_ID = 'execution-limit';
 
@@ -56,7 +57,7 @@ export class ExecutionLimitPolicyCheck implements RegisteredPolicyCheck {
 		if (!this.licenseState.isExecutionLimitsLicensed()) return [];
 
 		// Execution limits apply to workflow runs only.
-		const { artifact, projectId, mode, source } = context;
+		const { artifact, projectId, projectType, mode, source } = context;
 		if (artifact.kind !== 'workflow') return [];
 
 		const counts = countsTowardExecutionLimit({
@@ -68,7 +69,7 @@ export class ExecutionLimitPolicyCheck implements RegisteredPolicyCheck {
 		});
 		if (!counts) return [];
 
-		const limits = this.limitsService.getApplicableLimits(projectId);
+		const limits = this.limitsService.getApplicableLimits(projectId, projectType);
 		if (!limits) {
 			this.logUnknownUsage('The execution limits are not loaded', context);
 			return [];
@@ -77,17 +78,23 @@ export class ExecutionLimitPolicyCheck implements RegisteredPolicyCheck {
 		const reached = [
 			projectId === null
 				? null
-				: this.reachedLimit({ type: 'project', projectId }, limits.projectMaxExecutions, context),
-			this.reachedLimit({ type: 'instance' }, limits.instanceMaxExecutions, context),
+				: this.reachedLimit(
+						{ type: 'project', projectId, projectType },
+						limits.project?.maxExecutions ?? null,
+						context,
+						limits.project?.policy,
+					),
+			this.reachedLimit({ type: 'instance' }, limits.instance?.maxExecutions ?? null, context),
 		];
 
 		return reached.filter((violation) => violation !== null);
 	}
 
 	private reachedLimit(
-		scope: UsageScope,
+		scope: CachedUsageScope,
 		max: number | null,
 		context: ExecutionAdmissionContext,
+		policy?: LimitPolicyRef,
 	): PolicyViolation | null {
 		if (max === null) return null;
 
@@ -109,6 +116,7 @@ export class ExecutionLimitPolicyCheck implements RegisteredPolicyCheck {
 			limit: max,
 			usage: usage.executions,
 			resetsAt,
+			...(policy && { policyId: policy.id, policyName: policy.name }),
 		};
 	}
 

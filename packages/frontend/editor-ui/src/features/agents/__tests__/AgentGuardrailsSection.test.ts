@@ -175,6 +175,7 @@ function mountSection(
 		disabled: boolean;
 		validationIssues: AgentConfigValidationIssue[];
 		approvalContext: AgentHitlContext;
+		toolGuardrailsEnabled: boolean;
 	}> = {},
 	approval?: string,
 ) {
@@ -232,6 +233,34 @@ afterEach(() => {
 });
 
 describe('AgentGuardrailsSection', () => {
+	it('hides the tool-guardrails disclosure while the approvals module is off, and keeps the budget panel', () => {
+		const wrapper = mountSection({ toolGuardrailsEnabled: false });
+
+		expect(wrapper.find('[data-testid="agent-guardrails-disclosure"]').exists()).toBe(false);
+		expect(wrapper.find('[data-testid="agent-guardrails-add"]').exists()).toBe(false);
+		expect(wrapper.find('[data-testid="agent-guardrails-chip"]').exists()).toBe(false);
+		// The budget guardrail stays available without the approvals module.
+		expect(wrapper.find('[data-testid="agent-budget-panel-stub"]').exists()).toBe(true);
+	});
+
+	it('warns that saved guardrails do not run while human review is off', () => {
+		const wrapper = mountSection({ toolGuardrailsEnabled: false });
+
+		const warning = wrapper.find('[data-testid="agent-guardrails-review-disabled"]');
+		expect(warning.exists()).toBe(true);
+		expect(warning.text()).toContain('agents.builder.guardrails.reviewDisabled');
+	});
+
+	it('shows no warning without saved guardrails or while human review is on', () => {
+		const noGuardrails = mountSection({ toolGuardrailsEnabled: false, config: config([]) });
+		const enabled = mountSection({ toolGuardrailsEnabled: true });
+
+		expect(noGuardrails.find('[data-testid="agent-guardrails-review-disabled"]').exists()).toBe(
+			false,
+		);
+		expect(enabled.find('[data-testid="agent-guardrails-review-disabled"]').exists()).toBe(false);
+	});
+
 	it('renders one chip per configured guardrail with covered-tool icons', () => {
 		const wrapper = mountSection();
 

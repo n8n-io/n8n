@@ -14,6 +14,8 @@ import { useInstanceAiStore } from '../../instanceAi.store';
 import { useAssistantAgentThreadsStore } from '../../assistantAgent/assistantAgentThreads.store';
 import { INSTANCE_AI_THREAD_VIEW, INSTANCE_AI_VIEW } from '../../constants';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useUsersStore } from '@n8n/stores/users.store';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 
 const routerPush = vi.fn();
 vi.mock('vue-router', async (importOriginal) => ({
@@ -428,6 +430,7 @@ describe('InstanceAiThreadList', () => {
 
 		it('shows its recent threads from the store in the recent-only list, without a paged request', async () => {
 			n8nChatFlag.value = true;
+			mockedStore(useUsersStore).currentUser = { globalScopes: ['agent:execute'] } as never;
 			mockedStore(useAssistantAgentThreadsStore).recentThreads = [agentRuntimeThread];
 
 			const { findAllByTestId } = await renderList();
@@ -527,6 +530,8 @@ describe('InstanceAiThreadList', () => {
 	describe('with the n8n Chat flag on', () => {
 		beforeEach(() => {
 			n8nChatFlag.value = true;
+			mockedStore(useUsersStore).currentUser = { globalScopes: ['agent:execute'] } as never;
+			mockedStore(useProjectsStore).myProjects = [];
 			const store = mockedStore(useInstanceAiStore);
 			store.threadHistory = {
 				search: '',
@@ -661,6 +666,18 @@ describe('InstanceAiThreadList', () => {
 			expect(getAllByTestId('instance-ai-thread-item')).toHaveLength(2);
 			expect(queryAllByTestId('instance-ai-agent-thread-item')).toHaveLength(0);
 			expect(listN8nChatThreadsMock).not.toHaveBeenCalled();
+		});
+
+		it('does not load agent threads when the user cannot execute an agent', async () => {
+			mockedStore(useUsersStore).currentUser = { globalScopes: [] } as never;
+			mockedStore(useAgentN8nChatThreadsStore).recentThreads = [
+				agentThread('g1', '2026-01-05T00:00:00.000Z'),
+			];
+
+			const { queryAllByTestId } = await renderList();
+
+			expect(queryAllByTestId('instance-ai-agent-thread-item')).toHaveLength(0);
+			expect(mockedStore(useAgentN8nChatThreadsStore).fetchRecent).not.toHaveBeenCalled();
 		});
 
 		it('refreshes the shared recent agent threads when the menu opens', async () => {

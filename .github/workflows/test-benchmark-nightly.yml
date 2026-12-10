@@ -116,5 +116,5 @@ jobs:
           SLACK_TOKEN: ${{ secrets.QBOT_SLACK_TOKEN }}
         run: |
           node .github/scripts/slack/notify.mjs \
-            --channel '#team-catalysts' \
+            --channel '#team-developer-platform' \
             --text "Benchmark run failed for n8n tag \`${{ inputs.n8n_tag || 'nightly' }}\` - ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

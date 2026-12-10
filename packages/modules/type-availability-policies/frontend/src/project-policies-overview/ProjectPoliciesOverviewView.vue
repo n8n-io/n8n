@@ -17,6 +17,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
 import ProjectPoliciesTable from './ProjectPoliciesTable.vue';
+import { useTypeProjectAccess } from '../policy-access/useTypeProjectAccess';
 import PolicySelectionBar from '../components/PolicySelectionBar.vue';
 import { usePolicyAdminAccess } from '../composables/usePolicyAdminAccess';
 import { useProjectPolicies } from '../composables/useProjectPolicies';
@@ -33,8 +34,14 @@ const router = useRouter();
 const toast = useToast();
 const rootStore = useRootStore();
 const documentTitle = useDocumentTitle();
-const { entryRouteName } = usePolicyAdminAccess();
+const { entryRouteName, canManageProjectPolicies } = usePolicyAdminAccess();
+// The page redirects when this is false, so it renders nothing in the meantime.
+const canOpen = computed(
+	() => entryRouteName.value === POLICIES_LANDING_VIEW && canManageProjectPolicies.value,
+);
 const { projects, instance, load } = useProjectPolicies();
+const typeAccess = useTypeProjectAccess();
+const { picked: pickedType, column: typeAccessColumn } = typeAccess;
 
 const loading = ref(true);
 const selection = ref<string[]>([]);
@@ -46,7 +53,8 @@ const withoutPolicy = computed(() => (projects.value ?? []).filter((p) => !p.has
 const canAdd = computed(() => withoutPolicy.value.length > 0);
 
 async function reload() {
-	const loaded = await load();
+	// A policy change moves the access of the picked type too.
+	const [loaded] = await Promise.all([load(), typeAccess.refresh()]);
 	loading.value = false;
 	return loaded;
 }
@@ -212,7 +220,7 @@ function onConfirmOpenChange(open: boolean) {
 
 onMounted(() => {
 	// The Policies row skips the landing page for some users, and a direct link must skip it too.
-	if (entryRouteName.value !== POLICIES_LANDING_VIEW) {
+	if (!canOpen.value) {
 		void router.replace({ name: entryRouteName.value });
 		return;
 	}
@@ -223,6 +231,7 @@ onMounted(() => {
 
 <template>
 	<N8nSettingsLayout
+		v-if="canOpen"
 		show-back
 		full-width
 		:back-label="i18n.baseText('typeAvailabilityPolicies.landing.title')"
@@ -260,8 +269,10 @@ onMounted(() => {
 		<template v-if="projects && instance">
 			<ProjectPoliciesTable
 				v-model:selection="selection"
+				v-model:selected-type="pickedType"
 				:projects="projects"
 				:instance="instance"
+				:type-access="typeAccessColumn"
 				@edit="onEdit"
 				@delete="(project) => askToDelete([project], false)"
 			/>
