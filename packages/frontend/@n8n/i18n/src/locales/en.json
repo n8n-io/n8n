@@ -2458,6 +2458,7 @@
 	"expressionTip.typeDotObject": "Type <code>.</code> for data transformation options, or to access fields. <a target=\"_blank\" href=\"https://docs.n8n.io/code/builtin/data-transformation-functions/\">Learn more</a>",
 	"expressionTip.javascript": "Anything inside <code>{'{{ }}'}</code> is JavaScript. <a target=\"_blank\" href=\"https://docs.n8n.io/code-examples/expressions/\">Learn more</a>",
 	"expressionModalInput.noExecutionData": "Execute previous nodes for preview",
+	"expressionModalInput.previewNotAvailable": "Preview not available",
 	"expressionModalInput.noNodeExecutionData": "Execute node ‘{node}’ for preview",
 	"expressionModalInput.noInputConnection": "No input connected",
 	"expressionModalInput.pairedItemConnectionError": "No path back to node",
