@@ -443,6 +443,7 @@ describe('Linking a project to its own Promote environment', () => {
 			{ status: 404, send: async () => await link(ownPromote.id, 'doesNotExist') },
 			{ status: 404, send: async () => await link(uuidv7(), billing.id) },
 			{ status: 409, send: async () => await link(ownPromote.id, orders.id) },
+			{ status: 409, send: async () => await link(otherPromote.id, billing.id) },
 			{
 				status: 403,
 				send: async () => {
@@ -478,6 +479,23 @@ describe('Linking a project to its own Promote environment', () => {
 		expect(response.body.message).toMatch(
 			/instance Promote environment\. n8n didn't link the project\./,
 		);
+		expect(await head()).toBe(before);
+		expect(await linkRows()).toEqual([]);
+		expect(linkedEvents()).toEqual([]);
+	});
+
+	it('fails with 423 and changes nothing while another operation holds the project Promote environment', async () => {
+		const before = await head();
+		const release = await holdEnvironmentLock(
+			Container.get(PromotionEnvironmentLockService),
+			ownPromote.id,
+		);
+
+		const response = await link(ownPromote.id, orders.id);
+		await release();
+
+		expect(response.status).toBe(423);
+		expect(response.body.message).not.toMatch(/instance Promote environment/);
 		expect(await head()).toBe(before);
 		expect(await linkRows()).toEqual([]);
 		expect(linkedEvents()).toEqual([]);

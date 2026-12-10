@@ -139,6 +139,7 @@ describe('PromotionEnvironmentsService', () => {
 				publisher,
 				mock<InstanceSettings>({ isMultiMain: true }),
 			),
+			environmentLock,
 			reviewRepository,
 			txRunner,
 			logger,
@@ -684,6 +685,7 @@ describe('PromotionEnvironmentsService', () => {
 			} as PromotionEnvironment);
 			projectRepository.findOneBy.mockResolvedValue(mock<Project>({ id: 'p1', type: 'team' }));
 			linkRepository.findForProject.mockResolvedValue(null);
+			linkRepository.findProjectIdsByEnvironment.mockResolvedValue([]);
 			linkRepository.linkProject.mockResolvedValue(null);
 
 			await expect(

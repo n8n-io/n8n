@@ -14,7 +14,13 @@ import type {
 import { isPromotionGitHostType } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { EventService, loginIdOf } from '@n8n/backend-services';
-import { ProjectRepository, TransactionRunner, type OperationContext, type User } from '@n8n/db';
+import {
+	ProjectRepository,
+	TransactionRunner,
+	type OperationContext,
+	type Project,
+	type User,
+} from '@n8n/db';
 import { Service } from '@n8n/di';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -43,6 +49,10 @@ import {
 } from './project-environments-flag';
 import { PromotionCheckoutCleanupService } from './promotion-checkout-cleanup.service';
 import { mapPromotionConflicts } from './promotion-conflicts';
+import {
+	PromotionEnvironmentLockService,
+	throwIfLockLost,
+} from './promotion-environment-lock.service';
 import { PromotionProvidersService } from './promotion-providers.service';
 import { PromotionSettingsService } from './promotion-settings.service';
 import { PromotionWorkingDirectoryService } from './promotion-working-directory.service';
@@ -97,6 +107,7 @@ export class PromotionEnvironmentsService {
 		private readonly gitService: PromotionsGitService,
 		private readonly workingDirectory: PromotionWorkingDirectoryService,
 		private readonly checkoutCleanup: PromotionCheckoutCleanupService,
+		private readonly environmentLock: PromotionEnvironmentLockService,
 		private readonly reviewRepository: PromotionReviewRepository,
 		private readonly txRunner: TransactionRunner,
 		private readonly logger: Logger,
@@ -322,8 +333,8 @@ export class PromotionEnvironmentsService {
 	}
 
 	/**
-	 * A Promote link first removes the project from the base branch of the instance Promote
-	 * environment, so the instance Promote stops shipping it.
+	 * An environment links one project. A Promote link first removes the project from the base
+	 * branch of the instance Promote environment, so the instance Promote stops shipping it.
 	 */
 	async addProject(
 		{ user, environmentId, projectId }: ManageProjectLinkOptions,
@@ -343,22 +354,13 @@ export class PromotionEnvironmentsService {
 		if (existing) {
 			throw new ConflictError(`This project already has a ${direction} promotion environment`);
 		}
+		await this.assertNoOtherProject(environmentId, projectId);
 
-		const saveLink = async () => {
-			const saved = await mapPromotionConflicts(
-				async () => await this.linkRepository.linkProject(projectId, environmentId, direction),
-			);
-			if (!saved) throw new NotFoundError('Promotion environment or project not found');
-			return saved;
-		};
-		const { result: saved, removal } =
-			direction === 'promote'
-				? await this.promotionsService.removeProjectFromInstancePromoteEnvironment(
-						project,
-						user,
-						saveLink,
-					)
-				: { result: await saveLink(), removal: null };
+		const { result: saved, removal } = await this.saveLinkUnderTargetLock(
+			environment,
+			project,
+			user,
+		);
 
 		if (saved.created) {
 			this.eventService.emit('promotion-environment-project-linked', {
@@ -375,6 +377,36 @@ export class PromotionEnvironmentsService {
 			});
 		}
 		return { projectId: saved.link.projectId, environmentId: saved.link.environmentId };
+	}
+
+	/**
+	 * Checks the one-project rule and saves the link while it holds the lock of the target
+	 * environment, so two links to one environment cannot both pass the check.
+	 */
+	private async saveLinkUnderTargetLock(
+		{ id: environmentId, direction }: PromotionEnvironment,
+		project: Project,
+		user: User,
+	) {
+		return await this.environmentLock.run(environmentId, async (signal) => {
+			await this.getEntity(environmentId);
+			await this.assertNoOtherProject(environmentId, project.id);
+			const saveLink = async () => {
+				throwIfLockLost(signal);
+				const saved = await mapPromotionConflicts(
+					async () => await this.linkRepository.linkProject(project.id, environmentId, direction),
+				);
+				if (!saved) throw new NotFoundError('Promotion environment or project not found');
+				return saved;
+			};
+			return direction === 'promote'
+				? await this.promotionsService.removeProjectFromInstancePromoteEnvironment(
+						project,
+						user,
+						saveLink,
+					)
+				: { result: await saveLink(), removal: null };
+		});
 	}
 
 	async removeProject({ user, environmentId, projectId }: ManageProjectLinkOptions): Promise<void> {
@@ -528,6 +560,15 @@ export class PromotionEnvironmentsService {
 			throw new BadRequestError('Only team projects can be linked to a promotion environment');
 		}
 		return project;
+	}
+
+	private async assertNoOtherProject(environmentId: string, projectId: string) {
+		const linked = await this.linkRepository.findProjectIdsByEnvironment(environmentId);
+		if (linked.some((id) => id !== projectId)) {
+			throw new ConflictError(
+				'This promotion environment already has a linked project. An environment can have one project.',
+			);
+		}
 	}
 
 	private linkedElsewhere(direction: PromotionDirection) {
