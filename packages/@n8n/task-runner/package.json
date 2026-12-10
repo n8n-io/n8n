@@ -1,6 +1,6 @@
 {
   "name": "@n8n/task-runner",
-  "version": "2.50.6",
+  "version": "2.50.9",
   "scripts": {
     "clean": "rimraf dist .turbo",
     "start": "node dist/start.js",

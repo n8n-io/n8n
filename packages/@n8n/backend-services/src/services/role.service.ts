@@ -202,6 +202,15 @@ export class RoleService {
 		}
 
 		await this.roleRepository.reassignUsersAndRemove(role, reassignRoleSlug);
+		await this.invalidateProjectOwnerCacheForGlobalRole(role);
+	}
+
+	private async invalidateProjectOwnerCacheForGlobalRole(
+		role: Pick<Role, 'roleType'>,
+	): Promise<void> {
+		if (role.roleType === 'global') {
+			await this.roleCacheService.invalidateProjectOwnerCache();
+		}
 	}
 
 	private async resolveScopes(
@@ -259,14 +268,19 @@ export class RoleService {
 		const roleType = slug.startsWith('project:') ? 'project' : 'global';
 
 		try {
+			const resolvedScopes = await this.resolveScopes(scopeSlugs, roleType);
 			const updatedRole = await this.roleRepository.updateRole(slug, {
 				displayName,
 				description,
-				scopes: await this.resolveScopes(scopeSlugs, roleType),
+				scopes: resolvedScopes,
 			});
 
 			// Invalidate cache after role update
 			await this.roleCacheService.invalidateCache();
+
+			if (resolvedScopes !== undefined) {
+				await this.invalidateProjectOwnerCacheForGlobalRole(updatedRole);
+			}
 
 			const result = this.dbRoleToRoleDTO(updatedRole);
 
@@ -529,6 +543,7 @@ export class RoleService {
 		role.scopes.push(...scopesToAdd);
 		await this.roleRepository.save(role);
 		await this.roleCacheService.refreshCache();
+		await this.invalidateProjectOwnerCacheForGlobalRole(role);
 		this.logger.debug(
 			`Added scopes ${scopesToAdd.map((s) => s.slug).join(', ')} to role ${roleSlug}`,
 		);
@@ -547,6 +562,7 @@ export class RoleService {
 		role.scopes = role.scopes.filter((s) => !scopeSlugs.includes(s.slug));
 		await this.roleRepository.save(role);
 		await this.roleCacheService.refreshCache();
+		await this.invalidateProjectOwnerCacheForGlobalRole(role);
 		this.logger.debug(`Removed scopes ${scopeSlugs.join(', ')} from role ${roleSlug}`);
 	}
 }

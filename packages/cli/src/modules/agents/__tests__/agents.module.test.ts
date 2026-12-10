@@ -208,6 +208,26 @@ describe('AgentsModule', () => {
 				expect(settings.proxyEnabled).toBe(proxyEnabled);
 			},
 		);
+
+		it.each([true, false])('reports serviceAccountsEnabled=%s from the config', async (value) => {
+			Container.set(
+				AgentsConfig,
+				mock<AgentsConfig>({ modules: [], serviceAccountsEnabled: value }),
+			);
+			Container.set(
+				KnowledgeAvailabilityService,
+				makeKnowledgeAvailabilityService({ isSandboxEnabled: false, isKnowledgeActive: false }),
+			);
+			Container.set(
+				SandboxSettingsService,
+				mock<SandboxSettingsService>({ isAgentSandboxEnabled: () => false }),
+			);
+			Container.set(AiService, mock<AiService>({ isProxyEnabled: () => false }));
+
+			const settings = await module.settings();
+
+			expect(settings.serviceAccountsEnabled).toBe(value);
+		});
 	});
 
 	describe('init()', () => {

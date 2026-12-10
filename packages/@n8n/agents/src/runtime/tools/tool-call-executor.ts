@@ -208,6 +208,7 @@ export class ToolCallExecutor {
 						executionCounter: ctx.executionCounter,
 						guardrails: ctx.guardrails,
 						approvalContext: ctx.approvalContext,
+						hostContext: ctx.hostContext,
 						abortSignal: ctx.abortSignal,
 						countToolCall: true,
 					}),
@@ -479,6 +480,7 @@ export class ToolCallExecutor {
 			executionCounter: ctx.executionCounter,
 			guardrails: ctx.guardrails,
 			approvalContext: ctx.approvalContext,
+			hostContext: ctx.hostContext,
 			abortSignal: ctx.abortSignal,
 			isAborted: ctx.isAborted,
 		});
@@ -536,6 +538,7 @@ export class ToolCallExecutor {
 			executionCounter: ctx.executionCounter,
 			guardrails: ctx.guardrails,
 			approvalContext: ctx.approvalContext,
+			hostContext: ctx.hostContext,
 			abortSignal: ctx.abortSignal,
 			countToolCall: false,
 			previouslySuspended: entry.suspended,

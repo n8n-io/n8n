@@ -1,6 +1,6 @@
 {
   "name": "n8n-nodes-base",
-  "version": "2.50.6",
+  "version": "2.50.9",
   "description": "Base nodes of n8n",
   "main": "index.js",
   "typesVersions": {
@@ -973,7 +973,7 @@
     "@napi-rs/canvas": "catalog:",
     "@napi-rs/image": "catalog:",
     "@thednp/dommatrix": "^3.1.1",
-    "alasql": "4.4.0",
+    "alasql": "4.4.3",
     "amqplib": "0.10.6",
     "aws4": "1.11.0",
     "basic-auth": "catalog:",
@@ -1012,7 +1012,7 @@
     "mongodb": "6.11.0",
     "mqtt": "5.16.0",
     "mqtt-packet": "catalog:",
-    "mssql": "12.7.0",
+    "mssql": "12.8.4",
     "mysql2": "catalog:",
     "n8n-workflow": "workspace:*",
     "node-html-markdown": "1.2.0",

@@ -884,9 +884,10 @@ export type ICredentialTestFunction = (
 
 export interface ICredentialTestFunctions {
 	logger: Logger;
-	helpers: SSHTunnelFunctions & {
-		request: (uriOrObject: string | object, options?: object) => Promise<any>;
-	};
+	helpers: SSHTunnelFunctions &
+		Pick<RequestHelperFunctions, 'getSecureEgressFilter'> & {
+			request: (uriOrObject: string | object, options?: object) => Promise<any>;
+		};
 }
 
 export interface BaseHelperFunctions {
@@ -3670,6 +3671,11 @@ export interface RelatedAgentRun {
 	 */
 	userId?: string;
 	/**
+	 * The person who asked the agent, when the run knows them. Unlike `userId`, a
+	 * published run sets it. The run does not use it to gate access.
+	 */
+	requesterId?: string;
+	/**
 	 * The agent's service account (`agents.identityId`), for attribution in workflow
 	 * log events only: the execution does not run as this account. Set only when
 	 * agent service accounts are enabled and the agent has one.
@@ -3722,6 +3728,12 @@ export interface ITaskMetadata {
 	 */
 	preserveSourceOverwrite?: boolean;
 	preservedSourceOverwrite?: ISourceData;
+	/**
+	 * Identifies one wait of a node that sends approval buttons. The button references sign it,
+	 * so a button resumes only the wait that sent it. Persisted for waiting executions, so the
+	 * key must not be renamed.
+	 */
+	approvalWaitId?: string;
 	/**
 	 * Indicates that this node execution is resuming from a previous pause (e.g., AI agent
 	 * resuming after tool execution). When true, the nodeExecuteBefore hook is skipped to
@@ -4080,6 +4092,8 @@ export interface ExecuteWorkflowOptions {
 	parentExecution?: RelatedExecution;
 	executionMode?: WorkflowExecuteMode;
 	returnLastRunOnly?: boolean; // Forces the caller to receive only the items from the terminal node's final run.
+	/** Aborts when the calling execution is cancelled, so an awaited sub-workflow stops with it. */
+	abortSignal?: AbortSignal;
 }
 
 export type AiEvent =

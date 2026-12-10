@@ -256,6 +256,7 @@ function onMenuSelect(id: string) {
 			</span>
 			<AgentSetupTasks
 				v-if="tasks && tasks.length > 0 && !agent?.isArchived"
+				:agent-id="agentId"
 				:tasks="tasks"
 				@action="emit('setup-task-action', $event)"
 			/>

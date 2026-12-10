@@ -344,6 +344,23 @@ describe('CloudBrowserLocalMcpServer', () => {
 				},
 			);
 
+			it.each([
+				'javascript://example.com/%0Adocument.title',
+				'chrome://settings',
+				'ftp://example.com/file.txt',
+			])(
+				'refuses %s, which is not an http or https URL, and opens no session even when every site is allowed',
+				async (url) => {
+					const { sessionProvider, domainGate, start } = setup();
+					domainGate.permissionMode = 'always_allow';
+
+					const result = await start({ url });
+
+					expect(result).toEqual(noHostResult);
+					expect(sessionProvider.createSession).not.toHaveBeenCalled();
+				},
+			);
+
 			it('refuses a host called "browser", which cannot load in the cloud browser', async () => {
 				const { sessionProvider, start } = setup();
 

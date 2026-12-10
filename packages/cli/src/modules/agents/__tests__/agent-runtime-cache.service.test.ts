@@ -3,8 +3,9 @@ import type { Agent as RuntimeAgent } from '@n8n/agents';
 import type { AgentToolGuardrailConfig } from '@n8n/api-types';
 import type { LanguageModel } from 'ai';
 import { mockLogger } from '@n8n/backend-test-utils';
+import type { AgentsCredentialProvider } from '../adapters/agents-credential-provider';
 import type { GlobalConfig } from '@n8n/config';
-import type { User } from '@n8n/db';
+import type { ServiceAccount, ServiceAccountRepository, User } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 import { OperationalError } from '@n8n/errors';
 
@@ -25,11 +26,18 @@ import { createAgentSkillRefsService, storedRunSource } from './test-utils/store
 const agentId = 'agent-1';
 const projectId = 'project-1';
 const defaultGoalBasedFlags = { planToolsEnabled: false, backgroundTasksEnabled: false };
+const agentAccountRole = { slug: 'global:agent' };
+const agentAccount = {
+	id: 'agent-account-1',
+	kind: 'service',
+	role: agentAccountRole,
+} as unknown as ServiceAccount;
 
 function makeAgent(overrides: Partial<ProjectAgent> = {}): ProjectAgent {
 	return {
 		id: agentId,
 		projectId,
+		identityId: 'agent-account-1',
 		versionId: 'draft-version',
 		activeVersionId: null,
 		activeVersion: null,
@@ -67,6 +75,8 @@ function makeService({
 		backgroundTasksEnabled: false,
 	});
 	const globalConfig = { multiMainSetup: { enabled: multiMain } } as GlobalConfig;
+	const serviceAccountRepository = mock<ServiceAccountRepository>();
+	serviceAccountRepository.findWithRoleById.mockResolvedValue(agentAccount);
 
 	publisher.publishCommand.mockResolvedValue();
 
@@ -79,9 +89,17 @@ function makeService({
 		sandboxRuntimeService,
 		createAgentSkillRefsService(),
 		goalBasedFlags,
+		serviceAccountRepository,
 	);
 
-	return { service, agentRepository, publisher, reconstructionService, goalBasedFlags };
+	return {
+		service,
+		agentRepository,
+		publisher,
+		reconstructionService,
+		goalBasedFlags,
+		serviceAccountRepository,
+	};
 }
 
 describe('AgentRuntimeCacheService', () => {
@@ -119,6 +137,20 @@ describe('AgentRuntimeCacheService', () => {
 			undefined,
 			{ goalBasedFlags: defaultGoalBasedFlags },
 		);
+	});
+
+	it('builds the credential provider of a new runtime with the ctx of the run that asks', async () => {
+		const { service, agentRepository, reconstructionService } = makeService();
+		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+		const ctx = { requester: { id: 'user-1', type: 'person' as const, role: {} as never } };
+
+		await service.getRuntime({ agentId, projectId, ctx });
+
+		const [, provider, , , , , , , extras] =
+			reconstructionService.reconstructFromAgentEntity.mock.calls[0];
+		expect((provider as AgentsCredentialProvider).ctx).toBe(ctx);
+		expect(extras?.ctx).toBe(ctx);
 	});
 
 	it('carries the tool guardrails from the reconstruction onto the cached runtime', async () => {
@@ -632,6 +664,72 @@ describe('AgentRuntimeCacheService', () => {
 			expect.objectContaining({ agent: freshRuntime.agent }),
 		);
 		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
+	});
+
+	describe('agent account', () => {
+		it('gives a published runtime the principal of the agent account', async () => {
+			const { service, agentRepository, reconstructionService, serviceAccountRepository } =
+				makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(
+				makeAgent({
+					activeVersion: {
+						schema: { name: 'Published', model: 'openai:gpt-4o', instructions: 'Ship' },
+						tools: {},
+					} as Agent['activeVersion'],
+				}),
+			);
+			reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+
+			const runtime = await service.getRuntime({
+				agentId,
+				projectId,
+				usePublishedVersion: true,
+				integrationType: 'slack',
+			});
+
+			expect(serviceAccountRepository.findWithRoleById).toHaveBeenCalledWith('agent-account-1');
+			expect(runtime.agentAccount).toEqual({
+				id: 'agent-account-1',
+				type: 'service',
+				role: agentAccountRole,
+			});
+		});
+
+		it('fails a published runtime whose agent account is missing', async () => {
+			const { service, agentRepository, reconstructionService, serviceAccountRepository } =
+				makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(
+				makeAgent({
+					activeVersion: {
+						schema: { name: 'Published', model: 'openai:gpt-4o', instructions: 'Ship' },
+						tools: {},
+					} as Agent['activeVersion'],
+				}),
+			);
+			reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+			serviceAccountRepository.findWithRoleById.mockResolvedValue(null);
+
+			await expect(
+				service.getRuntime({
+					agentId,
+					projectId,
+					usePublishedVersion: true,
+					integrationType: 'slack',
+				}),
+			).rejects.toThrow('Agent service account not found');
+		});
+
+		it('gives a draft runtime no agent account', async () => {
+			const { service, agentRepository, reconstructionService, serviceAccountRepository } =
+				makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+			reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+
+			const runtime = await service.getRuntime({ agentId, projectId });
+
+			expect(serviceAccountRepository.findWithRoleById).not.toHaveBeenCalled();
+			expect(runtime.agentAccount).toBeUndefined();
+		});
 	});
 
 	it('loads published snapshot data when running a published runtime', async () => {

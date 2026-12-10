@@ -4,11 +4,14 @@ import {
 	type CredentialProvider,
 } from '@n8n/agents';
 import type { AgentJsonVectorStoreConfig, VectorStoreTestResult } from '@n8n/api-types';
+import { OutboundHttp } from '@n8n/backend-network';
 import { Service } from '@n8n/di';
+
+import { AI_REQUEST_TIMEOUT_MS } from '@/utils/ai-proxy-fetch';
 
 import { resolveEmbeddingProviderOptionsFromCredential } from './embedding-credential';
 import { createVectorStoreErrorSanitizer } from './error-sanitizer';
-import { buildVectorStoreBackend } from './factory';
+import { buildVectorStoreBackend, type VectorStoreTransport } from './factory';
 
 const TEST_QUERY = 'n8n connection test';
 const TEST_TIMEOUT_MS = 15_000;
@@ -86,6 +89,7 @@ async function checkQdrantDimension(
 	url: unknown,
 	apiKey: unknown,
 	actualDimensions: number,
+	transport?: VectorStoreTransport,
 ): Promise<string | null> {
 	if (typeof url !== 'string' || !url) return null;
 	try {
@@ -93,6 +97,7 @@ async function checkQdrantDimension(
 		const client = new QdrantClient({
 			url,
 			...(typeof apiKey === 'string' && apiKey ? { apiKey } : {}),
+			...(transport ? { dispatcher: transport.getDispatcher() } : {}),
 		});
 		const collection = await client.getCollection(config.collectionName);
 		const expected = extractQdrantVectorSize(collection.config?.params?.vectors);
@@ -107,6 +112,17 @@ async function checkQdrantDimension(
 
 @Service()
 export class VectorStoreConnectionTestService {
+	constructor(private readonly outboundHttp: OutboundHttp) {}
+	private sdkTransport(): VectorStoreTransport {
+		return this.outboundHttp.transport({
+			proxy: 'env',
+			timeouts: {
+				headersTimeout: AI_REQUEST_TIMEOUT_MS,
+				bodyTimeout: AI_REQUEST_TIMEOUT_MS,
+			},
+		});
+	}
+
 	/**
 	 * Validates a vector store connection end to end: resolves the credential,
 	 * embeds a test query with the chosen embedding model/credential, and runs
@@ -138,6 +154,7 @@ export class VectorStoreConnectionTestService {
 					vectorStore,
 					sanitizer.credentialProvider,
 					rawCredential,
+					this.sdkTransport(),
 				);
 				if (settled) {
 					// The race already produced a response before this backend
@@ -177,6 +194,7 @@ export class VectorStoreConnectionTestService {
 						rawCredential.qdrantUrl,
 						rawCredential.apiKey,
 						actualDimensions,
+						this.sdkTransport(),
 					),
 					warning: null,
 				};

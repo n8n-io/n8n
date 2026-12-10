@@ -2,6 +2,9 @@
 import { defineComponent, ref } from 'vue';
 import { mount } from '@vue/test-utils';
 import { setActivePinia, createPinia } from 'pinia';
+import { AGENTS_N8N_CHAT_FLAG } from '@n8n/api-types';
+
+import { usePostHog } from '@/app/stores/posthog.store';
 
 import { useMergedChatHistory, type UseMergedChatHistoryOptions } from './useMergedChatHistory';
 
@@ -116,6 +119,42 @@ describe('useMergedChatHistory', () => {
 	afterEach(() => {
 		mountedWrappers.forEach((wrapper) => wrapper.unmount());
 		mountedWrappers = [];
+	});
+
+	describe('n8n Chat variant C', () => {
+		const assistantThread = {
+			id: 'a1',
+			title: 'Assistant chat',
+			createdAt: '2026-01-01T00:00:00.000Z',
+			updatedAt: '2026-01-01T00:00:00.000Z',
+		};
+
+		it('keeps agent threads out of the merged history, and does not request them', async () => {
+			usePostHog().overrides = { [AGENTS_N8N_CHAT_FLAG]: { value: 'variant-c' } };
+			assistantHistory.value = { ...assistantHistory.value, threads: [assistantThread] };
+			listN8nChatThreadsMock.mockResolvedValue({
+				data: [agentThread('ag1', '2026-01-05T00:00:00.000Z')],
+				nextCursor: null,
+			});
+
+			const wrapper = mountComposable();
+			await wrapper.vm.$nextTick();
+
+			expect(itemIds(wrapper.vm.items)).toEqual(['assistant:a1']);
+			expect(listN8nChatThreadsMock).not.toHaveBeenCalled();
+		});
+
+		it('merges agent threads in for variant A', async () => {
+			usePostHog().overrides = { [AGENTS_N8N_CHAT_FLAG]: { value: 'variant-a' } };
+			assistantHistory.value = { ...assistantHistory.value, threads: [assistantThread] };
+			listN8nChatThreadsMock.mockResolvedValue({
+				data: [agentThread('ag1', '2026-01-05T00:00:00.000Z')],
+				nextCursor: null,
+			});
+
+			const wrapper = mountComposable();
+			await vi.waitFor(() => expect(itemIds(wrapper.vm.items)).toContain('agent:ag1'));
+		});
 	});
 
 	describe('Assistant agent threads', () => {

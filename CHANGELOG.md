@@ -1,3 +1,55 @@
+## [2.50.9](https://github.com/n8n-io/n8n/compare/n8n@2.50.8...n8n@2.50.9) (2026-12-10)
+
+
+### Bug Fixes
+
+* Bump mysql2, alasql, brace-expansion, domutils and markdown-it ([#46677](https://github.com/n8n-io/n8n/issues/46677)) ([c7a93c1](https://github.com/n8n-io/n8n/commit/c7a93c1813ec284123abccbe38f2282b3635a1a1))
+* **core:** Invalidate project-owner cache when global roles change ([#46933](https://github.com/n8n-io/n8n/issues/46933)) ([1b2d22a](https://github.com/n8n-io/n8n/commit/1b2d22af193a0a8f3968b8544ad8f21a10bc9326))
+* **core:** Release Postgres connection when session setup fails ([#46251](https://github.com/n8n-io/n8n/issues/46251)) ([7c2ea57](https://github.com/n8n-io/n8n/commit/7c2ea5779b10180dfde5a7e73b10f589c0542668))
+* **editor:** Collapse resolved rules in the migration report by default ([#46705](https://github.com/n8n-io/n8n/issues/46705)) ([8ebc0dc](https://github.com/n8n-io/n8n/commit/8ebc0dc87c92b1815bab8931c2e1db329394c997))
+* **editor:** Leave hidden archived workflows out of migration rule quick filter counts ([#46556](https://github.com/n8n-io/n8n/issues/46556)) ([48b256c](https://github.com/n8n-io/n8n/commit/48b256c8d205f5a7be7d6998b015f60cebe20802))
+* **editor:** Render shared and global credential indicators as badges ([#46848](https://github.com/n8n-io/n8n/issues/46848)) ([6ca2534](https://github.com/n8n-io/n8n/commit/6ca2534a5728c7334344e166d2035c70064556cd))
+* **editor:** Show resolved rules in their own section of the migration report ([#46642](https://github.com/n8n-io/n8n/issues/46642)) ([3b78b18](https://github.com/n8n-io/n8n/commit/3b78b189933641355d8c0022754390f671b9e1e4))
+
+
+### Features
+
+* **core:** Support OTEL_TRACES_SAMPLER to choose the OpenTelemetry sampler ([#46605](https://github.com/n8n-io/n8n/issues/46605)) ([c507716](https://github.com/n8n-io/n8n/commit/c507716adf34b5062c6b29673a295f9ecdf58ef5))
+
+
+## [2.50.8](https://github.com/n8n-io/n8n/compare/n8n@2.50.7...n8n@2.50.8) (2026-12-07)
+
+
+### Bug Fixes
+
+* **core:** Check move permissions when a project is deleted with a transfer target ([#46364](https://github.com/n8n-io/n8n/issues/46364)) ([0f655e8](https://github.com/n8n-io/n8n/commit/0f655e88630cd28df2164256279350cb2cea4373))
+* **core:** Point the Docker deployment notices to the one-line Docker install ([#46476](https://github.com/n8n-io/n8n/issues/46476)) ([e406fd1](https://github.com/n8n-io/n8n/commit/e406fd1498e2c6e28c0622424152e91b0ddfa7a6))
+
+
+### Features
+
+* **core:** Export a migration rule's affected workflows and owners as CSV ([#46442](https://github.com/n8n-io/n8n/issues/46442)) ([80ec4a8](https://github.com/n8n-io/n8n/commit/80ec4a883126a27c9cf874cb788c2898364e21f7))
+* **core:** Turn on lazy isolate acquisition, native expression evaluation, and the compile cache by default ([#46485](https://github.com/n8n-io/n8n/issues/46485)) ([e614477](https://github.com/n8n-io/n8n/commit/e614477f796f8afbdc1d279eede554bdf11b474d))
+
+
+## [2.50.7](https://github.com/n8n-io/n8n/compare/n8n@2.50.6...n8n@2.50.7) (2026-12-04)
+
+
+### Bug Fixes
+
+* **core:** Catch throwing non-enumerable cause getters in Error transfer ([#46218](https://github.com/n8n-io/n8n/issues/46218)) ([3ea614a](https://github.com/n8n-io/n8n/commit/3ea614a970ed5549d1fc956bf6e6c0d1ddda822e))
+* **core:** Only clear leader key on shutdown if this instance still holds it ([#46044](https://github.com/n8n-io/n8n/issues/46044)) ([e5cf8a1](https://github.com/n8n-io/n8n/commit/e5cf8a1153e346cc62926b65cc481767e1cf98af))
+* **core:** Validate the resolved request target before dispatch ([#46080](https://github.com/n8n-io/n8n/issues/46080)) ([ffb5d30](https://github.com/n8n-io/n8n/commit/ffb5d30141858459e6aa2d96068efb3004dacdd6))
+
+
+### Features
+
+* **core:** Expose the agent service accounts flag to the editor ([#46263](https://github.com/n8n-io/n8n/issues/46263)) ([7ad8662](https://github.com/n8n-io/n8n/commit/7ad8662ed351126edb490369984ab77e2f4293bb))
+* **core:** Manage the data redaction enforcement scope with an environment variable ([#46064](https://github.com/n8n-io/n8n/issues/46064)) ([ea1d9ca](https://github.com/n8n-io/n8n/commit/ea1d9ca651f78143be26a69e63e9a88de5d02c55))
+* **core:** Pass a host context from an agent run to its tool handlers ([#46264](https://github.com/n8n-io/n8n/issues/46264)) ([7407545](https://github.com/n8n-io/n8n/commit/74075458c8b50ac6f67cb1307ced85187ace74b7))
+* **editor:** Make QuickJS the default expression engine of the editor ([#46344](https://github.com/n8n-io/n8n/issues/46344)) ([304ce84](https://github.com/n8n-io/n8n/commit/304ce84ecb6ebc46d30896ab304eb43e8341c243))
+
+
 ## [2.50.6](https://github.com/n8n-io/n8n/compare/n8n@2.50.5...n8n@2.50.6) (2026-12-02)
 
 

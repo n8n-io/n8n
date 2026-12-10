@@ -1,6 +1,6 @@
 {
   "name": "@n8n/backend-network",
-  "version": "1.24.6",
+  "version": "1.24.9",
   "scripts": {
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",
@@ -40,6 +40,11 @@
       "import": "./src/egress.ts",
       "require": "./dist/egress.js"
     },
+    "./smtp": {
+      "types": "./dist/smtp.d.ts",
+      "import": "./src/smtp.ts",
+      "require": "./dist/smtp.js"
+    },
     "./proxy": {
       "types": "./dist/proxy/index.d.ts",
       "import": "./src/proxy/index.ts",
@@ -56,6 +61,9 @@
       ],
       "egress": [
         "dist/egress.d.ts"
+      ],
+      "smtp": [
+        "dist/smtp.d.ts"
       ],
       "proxy": [
         "dist/proxy/index.d.ts"

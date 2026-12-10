@@ -727,7 +727,7 @@ describe('GlobalConfig', () => {
 		},
 		expressionEngine: {
 			engine: 'vm',
-			frontendEngine: 'legacy',
+			frontendEngine: 'quickjs',
 			poolSize: 1,
 			maxCodeCacheSize: 1024,
 			bridgeTimeout: 5000,
@@ -737,9 +737,9 @@ describe('GlobalConfig', () => {
 			slowEvaluationThresholdMs: 50,
 			tracesSampleRate: 0.0,
 			allowWebhookIsolateSkip: true,
-			lazyAcquire: false,
-			compileCache: false,
-			nativeEvaluation: false,
+			lazyAcquire: true,
+			compileCache: true,
+			nativeEvaluation: true,
 			nativeEvaluationVerifySample: 0,
 		},
 		instanceSettingsLoader: {
@@ -1278,7 +1278,7 @@ describe('GlobalConfig', () => {
 			expect(globalConfig.taskRunners.mode).toEqual('internal');
 			expect(consoleWarnMock).toHaveBeenCalledWith(
 				expect.stringContaining(
-					"Invalid value for N8N_RUNNERS_MODE - Invalid enum value. Expected 'internal' | 'external', received 'non-existing-mode'. Falling back to default value.",
+					'Invalid value for N8N_RUNNERS_MODE - Invalid option: expected one of "internal"|"external". Falling back to default value.',
 				),
 			);
 

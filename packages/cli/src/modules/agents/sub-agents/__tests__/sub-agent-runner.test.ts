@@ -1,3 +1,4 @@
+import type { EventService } from '@n8n/backend-services';
 import type { AgentKnowledgeUsageTracker } from '../../agent-knowledge-usage-tracker';
 import type { AgentMessageSteeringService } from '../../agent-message-steering.service';
 import {
@@ -184,6 +185,7 @@ describe('SubAgentRunner', () => {
 				toolApprovalService,
 				knowledgeUsageTracker,
 				mock<AgentSandboxFilesService>(),
+				mock<EventService>(),
 			),
 			checkpointStorage,
 			logger,
@@ -220,6 +222,23 @@ describe('SubAgentRunner', () => {
 		});
 
 		expect(reconstructionService.reconstructFromResolvedSource).toHaveBeenCalledTimes(1);
+	});
+
+	it('gives the child the ctx of the parent run for its build and its run', async () => {
+		const ctx = { requester: { id: 'user-1', type: 'person' as const, role: {} as never } };
+
+		await runner.run(spawnRequest, {
+			parentAgentId,
+			projectId,
+			credentialProvider,
+			runType: 'production',
+			ctx,
+		});
+
+		expect(reconstructionService.reconstructFromResolvedSource).toHaveBeenCalledWith(
+			expect.objectContaining({ ctx }),
+		);
+		expect(childAgent.stream.mock.calls[0][1]?.hostContext).toBe(ctx);
 	});
 
 	it('sends the knowledge use of the child run when it ends', async () => {

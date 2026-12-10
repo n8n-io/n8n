@@ -1,13 +1,28 @@
 import { mount } from '@vue/test-utils';
 import { ref } from 'vue';
 import type { BaseTextKey } from '@n8n/i18n';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const { isVariantC } = vi.hoisted(() => ({ isVariantC: { value: false } }));
+vi.mock('../composables/useAgentsN8nChatVariantC', () => ({
+	useAgentsN8nChatVariantC: () => ({ isVariantC }),
+	n8nChatDescriptionKey: () =>
+		isVariantC.value
+			? 'agents.channels.n8nChat.listDescriptionVariantC'
+			: 'agents.channels.n8nChat.listDescription',
+	n8nChatConnectLabelKey: () =>
+		isVariantC.value ? 'generic.connect' : 'agents.channels.n8nChat.makeAvailable',
+}));
 
 import { getAgentChannelPlatform, isRegisteredAgentChannelPlatform } from './registry';
 
 const text = (key: BaseTextKey) => key;
 
 describe('agent channel platform registry', () => {
+	afterEach(() => {
+		isVariantC.value = false;
+	});
+
 	it('provides a safe fallback for unknown catalog entries', () => {
 		const platform = getAgentChannelPlatform('future-channel');
 		const action = platform.getConnectAction(
@@ -203,6 +218,18 @@ describe('agent channel platform registry', () => {
 		expect(platform.setupComponent).toBeDefined();
 		expect(platform.editComponent).toBeDefined();
 		expect(platform.setupComponent).toBe(platform.editComponent);
+	});
+
+	it('uses the Chat wording for n8n Chat in variant C', () => {
+		isVariantC.value = true;
+		const platform = getAgentChannelPlatform('n8n_chat');
+
+		expect(platform.getListDescription?.({ text })).toBe(
+			'agents.channels.n8nChat.listDescriptionVariantC',
+		);
+		expect(
+			platform.getConnectAction({ text }, { loading: ref(false), load: async () => {} }),
+		).toEqual({ label: 'generic.connect' });
 	});
 
 	it('presents the generic Slack disconnect warning contract', () => {

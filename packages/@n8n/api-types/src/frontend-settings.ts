@@ -477,6 +477,11 @@ export type FrontendModuleSettings = {
 		knowledgeBaseEnabled: boolean;
 		/** Whether the AI Assistant proxy is available to the agents module. */
 		proxyEnabled: boolean;
+		/**
+		 * Whether agents act as their own service account (`N8N_AGENTS_SERVICE_ACCOUNTS_ENABLED`).
+		 * The editor hides the agent identity UI when this is off.
+		 */
+		serviceAccountsEnabled?: boolean;
 	};
 
 	/**

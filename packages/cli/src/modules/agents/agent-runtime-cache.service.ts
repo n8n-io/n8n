@@ -1,10 +1,16 @@
 import type { Agent as RuntimeAgent } from '@n8n/agents';
 import { Logger } from '@n8n/backend-common';
 import { Time } from '@n8n/constants';
-import type { User } from '@n8n/db';
+import {
+	principalFromUser,
+	ServiceAccountRepository,
+	type OperationContext,
+	type User,
+} from '@n8n/db';
 import { OnPubSubEvent, type PubSubCommandMap } from '@n8n/decorators';
 import { Service } from '@n8n/di';
-import { UserError } from '@n8n/errors';
+import { UnexpectedError, UserError } from '@n8n/errors';
+import type { Principal } from '@n8n/permissions';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { TtlMap } from '@/utils/ttl-map';
@@ -47,6 +53,13 @@ export interface GetRuntimeParams {
 	allowBackgroundTasks?: boolean;
 	attributionUserId?: string;
 	/**
+	 * The `ctx` of the run that asks for the runtime. It builds the provider and
+	 * the MCP client of a new runtime. It is not part of the cache key, so a
+	 * cached runtime keeps the `ctx` of its first build. A run passes its own
+	 * `ctx` to the tools in the run options.
+	 */
+	ctx?: OperationContext;
+	/**
 	 * Build for the in-app preview chat, which gets an extra instruction saying
 	 * the agent cannot change its own setup. It makes the runtime unusable for
 	 * every other surface, so it is part of the cache key.
@@ -75,6 +88,11 @@ export interface AgentRuntime extends ReconstructedAgentRuntime {
 	userToolAccessSnapshot?: UserToolAccessSnapshot;
 	/** Epoch ms of the last passing tool-access re-check (build counts as one). */
 	toolAccessCheckedAt: number;
+	/**
+	 * The agent's service account. Set only on a published runtime: a published
+	 * run acts as this account. Draft and preview runtimes keep the builder.
+	 */
+	agentAccount?: Principal;
 }
 
 interface RuntimeInitialization {
@@ -125,6 +143,7 @@ export class AgentRuntimeCacheService {
 		private readonly agentSandboxRuntimeService: AgentSandboxRuntimeService,
 		private readonly agentSkillRefs: AgentSkillRefsService,
 		private readonly goalBasedFlags: AgentGoalBasedFlagGate,
+		private readonly serviceAccountRepository: ServiceAccountRepository,
 	) {}
 
 	private computeRuntimeCacheKey(
@@ -327,6 +346,7 @@ export class AgentRuntimeCacheService {
 			allowBackgroundTasks,
 			previewChat,
 			attributionUserId,
+			ctx,
 		} = params;
 
 		const agentEntity = await getAgentOrThrow(
@@ -335,6 +355,8 @@ export class AgentRuntimeCacheService {
 			projectId,
 			`Agent ${agentId} not found`,
 		);
+
+		const agentAccount = await this.loadAgentAccount(agentEntity.identityId, usePublishedVersion);
 
 		const runSource = await resolveAgentRunSource(
 			agentEntity,
@@ -354,6 +376,7 @@ export class AgentRuntimeCacheService {
 			projectId,
 			user,
 			agentId,
+			ctx,
 		);
 		const reconstruction = this.agentRuntimeReconstructionService.reconstructFromAgentEntity(
 			runSource,
@@ -364,7 +387,7 @@ export class AgentRuntimeCacheService {
 			undefined,
 			usePublishedVersion ? 'integrated' : 'manual',
 			sandboxPrincipalHash,
-			{ previewChat, allowBackgroundTasks, attributionUserId, goalBasedFlags },
+			{ previewChat, allowBackgroundTasks, attributionUserId, goalBasedFlags, ctx },
 		);
 		const {
 			agent: agentInstance,
@@ -388,7 +411,24 @@ export class AgentRuntimeCacheService {
 			telemetryConfiguration: buildAgentConfigurationTelemetry(runSource),
 			...(userToolAccessSnapshot !== undefined ? { userToolAccessSnapshot } : {}),
 			toolAccessCheckedAt: Date.now(),
+			...(agentAccount !== undefined ? { agentAccount } : {}),
 		};
+	}
+
+	/**
+	 * The principal of the agent's account, for a published runtime only. The
+	 * account always exists, so a missing one is a bug: a run without it would
+	 * act with no identity and send no audit event.
+	 */
+	private async loadAgentAccount(
+		identityId: string,
+		usePublishedVersion: boolean | undefined,
+	): Promise<Principal | undefined> {
+		if (!usePublishedVersion) return undefined;
+		const account = await this.serviceAccountRepository.findWithRoleById(identityId);
+		if (!account)
+			throw new UnexpectedError('Agent service account not found', { extra: { identityId } });
+		return principalFromUser(account);
 	}
 
 	private async acquireCachedRuntime(

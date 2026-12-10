@@ -1,0 +1,143 @@
+diff --git a/dist/cjs/api-client.js b/dist/cjs/api-client.js
+index b137b907346e418feae4818bae1a2b6be70051ba..e26ee5142e7788c6719c4628a1dd4651aae25566 100644
+--- a/dist/cjs/api-client.js
++++ b/dist/cjs/api-client.js
+@@ -11,7 +11,7 @@ function createApis(baseUrl, args) {
+     const client = createClient(baseUrl, args);
+     return (0, generated_api_client_js_1.createClientApi)(client);
+ }
+-function createClient(baseUrl, { headers, timeout, connections }) {
++function createClient(baseUrl, { headers, timeout, connections, dispatcher }) {
+     const use = [];
+     use.push((url, init, next) => {
+         const ctx = (0, context_headers_js_1.getContextHeaders)();
+@@ -66,12 +66,14 @@ function createClient(baseUrl, { headers, timeout, connections }) {
+         baseUrl,
+         init: {
+             headers,
+-            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+-            dispatcher: typeof process !== 'undefined' &&
+-                // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+-                process.versions?.node
+-                ? (0, dispatcher_js_1.createDispatcher)(connections)
+-                : undefined,
++            // A caller-supplied dispatcher replaces the default agent; falls
++            // back to the package's own Node-only dispatcher
++            dispatcher: dispatcher ??
++                (typeof process !== 'undefined' &&
++                    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
++                    process.versions?.node
++                    ? (0, dispatcher_js_1.createDispatcher)(connections)
++                    : undefined),
+         },
+         use,
+     });
+diff --git a/dist/cjs/qdrant-client.js b/dist/cjs/qdrant-client.js
+index 88db1c7f327b96297458298370e81947c9a894c2..f5166a9dd11b8a8b7b11888723e4e77a4a15ea64 100644
+--- a/dist/cjs/qdrant-client.js
++++ b/dist/cjs/qdrant-client.js
+@@ -55,7 +55,10 @@ class QdrantClient {
+         const address = this._port ? `${this._host}:${this._port}` : this._host;
+         this._restUri = `${this._scheme}://${address}${this._prefix}`;
+         const connections = args.maxConnections;
+-        const restArgs = { headers, timeout, connections };
++        // A caller-supplied dispatcher replaces the default undici agent, so an
++        // egress-filtered dispatcher can validate every dispatched request
++        const dispatcher = args.dispatcher;
++        const restArgs = { headers, timeout, connections, dispatcher };
+         this._openApiClient = (0, api_client_js_1.createApis)(this._restUri, restArgs);
+         if (checkCompatibility) {
+             this._openApiClient
+diff --git a/dist/esm/api-client.js b/dist/esm/api-client.js
+index 76c01a861b808edab9d2e9fafc60ac13bf1ea4a7..654d76b09278e2d51973097096378975b8b8babb 100644
+--- a/dist/esm/api-client.js
++++ b/dist/esm/api-client.js
+@@ -7,7 +7,7 @@ export function createApis(baseUrl, args) {
+     const client = createClient(baseUrl, args);
+     return createClientApi(client);
+ }
+-export function createClient(baseUrl, { headers, timeout, connections }) {
++export function createClient(baseUrl, { headers, timeout, connections, dispatcher }) {
+     const use = [];
+     use.push((url, init, next) => {
+         const ctx = getContextHeaders();
+@@ -62,12 +62,14 @@ export function createClient(baseUrl, { headers, timeout, connections }) {
+         baseUrl,
+         init: {
+             headers,
+-            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+-            dispatcher: typeof process !== 'undefined' &&
+-                // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+-                process.versions?.node
+-                ? createDispatcher(connections)
+-                : undefined,
++            // A caller-supplied dispatcher replaces the default agent; falls
++            // back to the package's own Node-only dispatcher
++            dispatcher: dispatcher ??
++                (typeof process !== 'undefined' &&
++                    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
++                    process.versions?.node
++                    ? createDispatcher(connections)
++                    : undefined),
+         },
+         use,
+     });
+diff --git a/dist/esm/qdrant-client.js b/dist/esm/qdrant-client.js
+index 04bbbd5d929262ba26a75460d2834786599d852f..b6128baf77f2bf2334eaf9152615185fdd7e50b9 100644
+--- a/dist/esm/qdrant-client.js
++++ b/dist/esm/qdrant-client.js
+@@ -52,7 +52,10 @@ export class QdrantClient {
+         const address = this._port ? `${this._host}:${this._port}` : this._host;
+         this._restUri = `${this._scheme}://${address}${this._prefix}`;
+         const connections = args.maxConnections;
+-        const restArgs = { headers, timeout, connections };
++        // A caller-supplied dispatcher replaces the default undici agent, so an
++        // egress-filtered dispatcher can validate every dispatched request
++        const dispatcher = args.dispatcher;
++        const restArgs = { headers, timeout, connections, dispatcher };
+         this._openApiClient = createApis(this._restUri, restArgs);
+         if (checkCompatibility) {
+             this._openApiClient
+diff --git a/dist/types/api-client.d.ts b/dist/types/api-client.d.ts
+index f133945543bcb9bbfc838bde6f6aec1529a00d46..eea629f89983f4f6f06efc1c6dc6742e44624661 100644
+--- a/dist/types/api-client.d.ts
++++ b/dist/types/api-client.d.ts
+@@ -5,4 +5,4 @@ import { ClientApi } from './openapi/generated_client_type.js';
+ export type Client = ReturnType<typeof Fetcher.for<paths>>;
+ export declare function createApis(baseUrl: string, args: RestArgs): ClientApi;
+ export type OpenApiClient = ReturnType<typeof createApis>;
+-export declare function createClient(baseUrl: string, { headers, timeout, connections }: RestArgs): Client;
++export declare function createClient(baseUrl: string, { headers, timeout, connections, dispatcher }: RestArgs): Client;
+diff --git a/dist/types/qdrant-client.d.ts b/dist/types/qdrant-client.d.ts
+index 96312f44c8fbd1baef29a92cdb729897b2b7cfd8..103f9becc8262f268fbe09dd5931aa18659fb7a8 100644
+--- a/dist/types/qdrant-client.d.ts
++++ b/dist/types/qdrant-client.d.ts
+@@ -21,6 +21,12 @@ export type QdrantClientParams = {
+      * to open simultaneously while building a request pool in memory.
+      */
+     maxConnections?: number;
++    /**
++     * A custom undici dispatcher for every request. When set, it replaces
++     * the client's default agent, so an egress-filtered dispatcher can
++     * validate each dispatched request.
++     */
++    dispatcher?: import('undici').Dispatcher;
+     /**
+      * Check compatibility with the server version. Default: `true`
+      */
+diff --git a/dist/types/types.d.ts b/dist/types/types.d.ts
+index e3765a7cb3870b7af849c63a6bf21d329c483b6f..a99b37128c44327271bd2d8db3d28edb1927cc22 100644
+--- a/dist/types/types.d.ts
++++ b/dist/types/types.d.ts
+@@ -3,5 +3,11 @@ export interface RestArgs {
+     headers: Headers;
+     timeout: number;
+     connections?: number;
++    /**
++     * A custom undici dispatcher for every request. When set, it replaces
++     * the client's default agent, so an egress-filtered dispatcher can
++     * validate each dispatched request.
++     */
++    dispatcher?: import('undici').Dispatcher;
+ }
+ export type Schemas = components['schemas'];

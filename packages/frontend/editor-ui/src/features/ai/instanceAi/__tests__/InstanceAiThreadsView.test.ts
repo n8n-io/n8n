@@ -51,6 +51,10 @@ vi.mock('@/features/agents/composables/useAgentsN8nChatFlag', () => ({
 	useAgentsN8nChatFlag: () => n8nChatFlag,
 }));
 
+vi.mock('@/features/agents/composables/useAgentsN8nChatVariantC', () => ({
+	useAgentsInChat: () => n8nChatFlag,
+}));
+
 const listN8nChatThreadsMock = vi.fn().mockResolvedValue({ data: [], nextCursor: null });
 const listSystemAgentThreadsMock = vi.fn().mockResolvedValue({ data: [], nextCursor: null });
 vi.mock('@/features/agents/composables/useAgentApi', () => ({

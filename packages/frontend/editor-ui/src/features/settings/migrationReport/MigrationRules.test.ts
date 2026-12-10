@@ -418,9 +418,9 @@ describe('MigrationRules', () => {
 
 			renderComponent();
 
-			await waitFor(() => {
-				expect(screen.getAllByTestId('migration-rule-finding-counts')).toHaveLength(3);
-			});
+			await userEvent.click(await screen.findByRole('button', { name: 'Show 1 resolved rule' }));
+
+			expect(screen.getAllByTestId('migration-rule-finding-counts')).toHaveLength(3);
 			const counts = screen
 				.getAllByTestId('migration-rule-finding-counts')
 				.map((element) => element.textContent?.replace(/\s+/g, ' ').trim());
@@ -438,7 +438,7 @@ describe('MigrationRules', () => {
 			nbWontFixWorkflows: 2,
 		};
 
-		it('lists a rule without open findings last, as resolved, with a link to its detail page', async () => {
+		it('hides the rules without open findings in a collapsed section after the open rules', async () => {
 			vi.mocked(breakingChangesApi.getReport).mockResolvedValue(
 				createMockReport({
 					report: {
@@ -454,26 +454,42 @@ describe('MigrationRules', () => {
 			renderComponent();
 
 			await waitFor(() => {
-				expect(screen.getByText('Resolved')).toBeInTheDocument();
+				expect(screen.getByText('Test Rule 1')).toBeInTheDocument();
 			});
-			expect(screen.getByText('Resolved').closest('a')).toBeInTheDocument();
-			expect(screen.queryByText('0 Workflows')).not.toBeInTheDocument();
+			expect(screen.queryByText('Resolved Rule')).not.toBeInTheDocument();
+			// The tab counts only the rule with open findings.
+			expect(screen.getByText('Workflow issues').parentElement).toHaveTextContent('1');
+
+			await userEvent.click(screen.getByRole('button', { name: 'Show 1 resolved rule' }));
+
 			const titles = screen
 				.getAllByRole('heading', { level: 3 })
 				.map((heading) => heading.textContent?.trim());
 			expect(titles).toEqual(['Test Rule 1', 'Resolved Rule']);
-			// The tab counts only the rule with open findings.
-			expect(screen.getByText('Workflow issues').parentElement).toHaveTextContent('1');
+			expect(screen.getByText('Resolved').closest('a')).toBeInTheDocument();
+			expect(screen.queryByText('0 Workflows')).not.toBeInTheDocument();
+			expect(
+				screen.getByText(
+					"These rules have no open workflows. Select a rule to reopen a workflow marked as won't fix.",
+				),
+			).toBeInTheDocument();
+			expect(screen.getByRole('button', { name: 'Hide resolved rules' })).toHaveAttribute(
+				'aria-expanded',
+				'true',
+			);
 		});
 
-		it('shows the empty state and keeps the resolved rules listed when no rule has open findings', async () => {
+		it('shows the empty state above the collapsed resolved rules when no rule has open findings', async () => {
 			vi.mocked(breakingChangesApi.getReport).mockResolvedValue(
 				createMockReport({
 					report: {
 						generatedAt: new Date('2024-01-01'),
 						targetVersion: '2.0.0',
 						currentVersion: '1.0.0',
-						workflowResults: [resolvedRule],
+						workflowResults: [
+							resolvedRule,
+							{ ...resolvedRule, ruleId: 'rule-resolved-2', ruleTitle: 'Other Resolved Rule' },
+						],
 						instanceResults: [],
 					},
 				}),
@@ -484,7 +500,11 @@ describe('MigrationRules', () => {
 			await waitFor(() => {
 				expect(screen.getByText('No workflow issues detected')).toBeInTheDocument();
 			});
-			expect(screen.getByText('Resolved Rule')).toBeInTheDocument();
+			expect(screen.getByRole('button', { name: 'Show 2 resolved rules' })).toHaveAttribute(
+				'aria-expanded',
+				'false',
+			);
+			expect(screen.queryByText('Resolved Rule')).not.toBeInTheDocument();
 			expect(screen.getByText('Workflow issues').parentElement).not.toHaveTextContent(/\d/);
 		});
 	});

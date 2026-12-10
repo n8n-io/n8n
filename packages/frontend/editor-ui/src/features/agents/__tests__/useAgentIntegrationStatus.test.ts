@@ -28,6 +28,44 @@ describe('useAgentIntegrationStatus', () => {
 		clearAgentIntegrationStatusCache(projectId, agentId);
 	});
 
+	describe('concurrent reads', () => {
+		function deferredStatus() {
+			let resolve!: (value: unknown) => void;
+			const promise = new Promise((r) => (resolve = r));
+			return { promise, resolve };
+		}
+
+		it('shares one request between concurrent plain reads', async () => {
+			const first = deferredStatus();
+			apiMocks.getIntegrationStatus.mockReturnValueOnce(first.promise);
+			const status = useAgentIntegrationStatus(projectId, agentId);
+
+			const a = status.fetchStatus(['n8n_chat']);
+			const b = status.fetchStatus(['n8n_chat']);
+			first.resolve({ integrations: [], n8nChat: { publishedEnabled: false } });
+			await Promise.all([a, b]);
+
+			expect(apiMocks.getIntegrationStatus).toHaveBeenCalledTimes(1);
+		});
+
+		it('reads again after a forced read arrives while an older one is in flight (a publish)', async () => {
+			const stale = deferredStatus();
+			apiMocks.getIntegrationStatus
+				.mockReturnValueOnce(stale.promise)
+				.mockResolvedValueOnce({ integrations: [], n8nChat: { publishedEnabled: true } });
+			const status = useAgentIntegrationStatus(projectId, agentId);
+
+			const before = status.fetchStatus(['n8n_chat']);
+			const afterPublish = status.fetchStatus(['n8n_chat'], { force: true });
+			// The read that started before the publish answers last, with the old state.
+			stale.resolve({ integrations: [], n8nChat: { publishedEnabled: false } });
+			await Promise.all([before, afterPublish]);
+
+			expect(apiMocks.getIntegrationStatus).toHaveBeenCalledTimes(2);
+			expect(status.n8nChatPublishedEnabled.value).toBe(true);
+		});
+	});
+
 	it.each([
 		{ serverStatus: 'configured' as const, connected: false },
 		{ serverStatus: 'starting' as const, connected: false },

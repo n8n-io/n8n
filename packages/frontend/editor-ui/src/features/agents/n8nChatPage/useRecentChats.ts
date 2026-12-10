@@ -5,7 +5,7 @@ import { INSTANCE_AI_THREAD_VIEW } from '@/features/ai/instanceAi/constants';
 import { useAssistantAgentThreadsStore } from '@/features/ai/instanceAi/assistantAgent/assistantAgentThreads.store';
 import { useInstanceAiStore } from '@/features/ai/instanceAi/instanceAi.store';
 import { useInstanceAiSettingsStore } from '@/features/ai/instanceAi/instanceAiSettings.store';
-import { useAgentsN8nChatFlag } from '../composables/useAgentsN8nChatFlag';
+import { useAgentsInChat } from '../composables/useAgentsN8nChatVariantC';
 import { AGENT_N8N_CHAT_VIEW, RECENT_CHATS_LIMIT } from '../constants';
 import { useAgentN8nChatThreadsStore } from './n8nChatThreads.store';
 import { mergeRecentChats, type RecentChatItem } from './mergeRecentChats';
@@ -21,7 +21,8 @@ const asRouteParam = (value: unknown): string | undefined =>
  */
 export function useRecentChats() {
 	const route = useRoute();
-	const isAgentsN8nChatFlag = useAgentsN8nChatFlag();
+	// Off for variant C: agent chats live on their own page, not in the recent chats.
+	const isAgentsN8nChatFlag = useAgentsInChat();
 	const instanceAiStore = useInstanceAiStore();
 	const agentThreadsStore = useAgentN8nChatThreadsStore();
 	const assistantAgentThreadsStore = useAssistantAgentThreadsStore();

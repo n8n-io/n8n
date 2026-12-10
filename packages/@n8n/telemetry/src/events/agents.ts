@@ -1119,6 +1119,35 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			push_ref: pushRef,
 		}),
 	},
+	USER_CLICKED_FINISH_SETUP: {
+		name: 'User clicked finish setup',
+		description:
+			'The user opened the Finish setup checklist in the agent builder. Excludes popover closure.',
+		properties: z.object({
+			agent_id: z.string().optional(),
+			push_ref: pushRef,
+		}),
+	},
+	USER_CLICKED_SETUP_LIST_ITEM: {
+		name: 'User clicked setup list item',
+		description:
+			'The user selected an incomplete setup item from the Finish setup checklist in the agent builder by click or keyboard.',
+		properties: z.object({
+			agent_id: z.string().optional(),
+			item_name: z
+				.enum([
+					'choose-model',
+					'add-tool',
+					'add-instructions',
+					'test-agent',
+					'add-channel',
+					'add-trigger',
+					'publish-agent',
+				])
+				.describe('Identifier of the selected setup checklist item'),
+			push_ref: pushRef,
+		}),
+	},
 	USER_SAVED_AGENT_SKILL: {
 		name: 'User saved agent skill',
 		description: 'An agent skill autosave completed in the builder.',

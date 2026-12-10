@@ -1,6 +1,6 @@
 {
   "name": "@n8n/backend-module-code-sandbox",
-  "version": "0.3.6",
+  "version": "0.3.9",
   "main": "dist/index.js",
   "module": "dist/index.js",
   "types": "dist/index.d.ts",

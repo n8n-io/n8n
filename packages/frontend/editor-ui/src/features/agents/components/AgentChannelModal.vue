@@ -12,6 +12,10 @@ import {
 	getAgentChannelPlatform,
 } from '../channels/registry';
 import { useN8nChatChannel } from '../channels/n8nChat/useN8nChatChannel';
+import {
+	n8nChatConnectLabelKey,
+	n8nChatRemoveLabelKey,
+} from '../composables/useAgentsN8nChatVariantC';
 import type {
 	AgentChannelRestart,
 	AgentChannelRuntime,
@@ -119,19 +123,18 @@ const isN8nChatSelected = computed(() => selectedChannelType.value === N8N_CHAT_
 const { withN8nChat } = useN8nChatChannel();
 const channelList = computed(() => withN8nChat(catalog.value ?? []));
 const n8nChatAvailableLabel = computed(() => i18n.baseText('agents.channels.n8nChat.available'));
+// Variant C reads "Remove" for Chat; control and variant A read "Make unavailable".
 const removeChannelLabel = computed(() =>
 	i18n.baseText(
-		isN8nChatSelected.value
-			? 'agents.channels.n8nChat.makeUnavailable'
-			: 'agents.channels.modal.removeChannel',
+		isN8nChatSelected.value ? n8nChatRemoveLabelKey() : 'agents.channels.modal.removeChannel',
 	),
 );
 const n8nChatSaveLabel = computed(() =>
-	i18n.baseText(isSetupMode.value ? 'agents.channels.n8nChat.makeAvailable' : 'generic.save'),
+	i18n.baseText(isSetupMode.value ? n8nChatConnectLabelKey() : 'generic.save'),
 );
 const n8nChatMenuItems = computed<Array<DropdownMenuItemProps<string>>>(() => [
 	{ id: 'edit', label: i18n.baseText('agents.channels.n8nChat.edit') },
-	{ id: 'remove', label: i18n.baseText('agents.channels.n8nChat.makeUnavailable') },
+	{ id: 'remove', label: i18n.baseText(n8nChatRemoveLabelKey()) },
 ]);
 
 const currentIntegration = computed(() => {

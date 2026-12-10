@@ -12,6 +12,12 @@ import { aiClientFetch } from '@n8n/ai-utilities';
 import { OpenAI as OpenAIClient } from 'openai';
 
 import { getConnectedTools, mergeCustomHeaders, getRequiredApiKey } from '@utils/helpers';
+import {
+	bearerAuthHeaders,
+	getOpenAiClientIdentity,
+	organizationHeaders,
+	withoutHostEnvHeaders,
+} from '@utils/host-env-guard';
 import { getTracingConfig } from '@utils/tracing';
 
 import { formatToOpenAIAssistantTool } from './utils';
@@ -356,11 +362,16 @@ export class OpenAiAssistant implements INodeType {
 				}
 
 				const client = new OpenAIClient({
-					fetch: aiClientFetch,
+					fetch: withoutHostEnvHeaders(aiClientFetch, {
+						...bearerAuthHeaders(credentials.apiKey),
+						...organizationHeaders(credentials.organizationId),
+						...defaultHeaders,
+					}),
 					apiKey: getRequiredApiKey(this.getNode(), credentials.apiKey),
 					maxRetries: options.maxRetries ?? 2,
 					timeout: options.timeout ?? 10000,
-					baseURL: options.baseURL,
+					baseURL: options.baseURL ?? 'https://api.openai.com/v1',
+					...getOpenAiClientIdentity(credentials.organizationId),
 					defaultHeaders,
 				});
 				let agent;

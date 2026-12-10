@@ -512,7 +512,7 @@ describe('v2 npm release metadata', () => {
 			},
 		);
 	const deprecation =
-		'deprecate n8n@2.50.10 The n8n npm package is deprecated since v3 and only receives security fixes. Use the official Docker image instead: https://docs.n8n.io/deploy/host-n8n ';
+		'deprecate n8n@2.50.10 The n8n npm package is deprecated since v3 and only receives security fixes. Use our one-line Docker install instead: https://docs.n8n.io/deploy/host-n8n ';
 	const promotion = 'dist-tag add n8n@2.50.10 latest';
 
 	it('runs after npm publish and reports failures', () => {

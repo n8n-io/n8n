@@ -17,6 +17,12 @@ import type {
 import { Container } from '@n8n/di';
 import { AiConfig } from '@n8n/config';
 import { getCustomCredentialHeader, mergeCustomHeaders, getRequiredApiKey } from '@utils/helpers';
+import {
+	bearerAuthHeaders,
+	getOpenAiClientIdentity,
+	organizationHeaders,
+	withoutHostEnvHeaders,
+} from '@utils/host-env-guard';
 
 import { assertOpenAiCredentialAllowsUrl } from '../../vendors/OpenAi/helpers/credentials';
 
@@ -269,7 +275,13 @@ export class LmOpenAi implements INodeType {
 		const defaultHeaders = mergeCustomHeaders(credentials, openAiDefaultHeaders ?? {});
 		const timeout = options.timeout;
 		const configuration: ClientOptions = {
-			fetch: aiClientFetch,
+			fetch: withoutHostEnvHeaders(aiClientFetch, {
+				...bearerAuthHeaders(credentials.apiKey),
+				...organizationHeaders(credentials.organizationId),
+				...defaultHeaders,
+			}),
+			baseURL: 'https://api.openai.com/v1',
+			...getOpenAiClientIdentity(credentials.organizationId),
 			fetchOptions: {
 				dispatcher: getProxyAgent(
 					options.baseURL ?? 'https://api.openai.com/v1',

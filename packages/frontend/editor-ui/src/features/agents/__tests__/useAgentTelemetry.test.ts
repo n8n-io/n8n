@@ -415,4 +415,41 @@ describe('useAgentTelemetry', () => {
 
 		expect(trackMock).not.toHaveBeenCalled();
 	});
+
+	it('trackClickedFinishSetup tracks with and without agentId and stays best-effort', () => {
+		const telemetry = useAgentTelemetry();
+		telemetry.trackClickedFinishSetup({ agentId: 'ag-1' });
+		expect(trackMock).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.AGENTS.USER_CLICKED_FINISH_SETUP,
+			{ agent_id: 'ag-1', push_ref: 'session-xyz' },
+		);
+
+		trackMock.mockReset();
+		telemetry.trackClickedFinishSetup();
+		expect(trackMock).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.AGENTS.USER_CLICKED_FINISH_SETUP,
+			{ push_ref: 'session-xyz' },
+		);
+
+		trackMock.mockImplementationOnce(() => {
+			throw new Error('telemetry unavailable');
+		});
+		expect(() => telemetry.trackClickedFinishSetup({ agentId: 'ag-1' })).not.toThrow();
+	});
+
+	it.each([
+		'choose-model',
+		'add-tool',
+		'add-instructions',
+		'test-agent',
+		'add-trigger',
+		'publish-agent',
+	] as const)('trackClickedSetupListItem tracks %s with item_name and agentId', (itemName) => {
+		const telemetry = useAgentTelemetry();
+		telemetry.trackClickedSetupListItem({ agentId: 'ag-1', itemName });
+		expect(trackMock).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.AGENTS.USER_CLICKED_SETUP_LIST_ITEM,
+			{ agent_id: 'ag-1', item_name: itemName, push_ref: 'session-xyz' },
+		);
+	});
 });

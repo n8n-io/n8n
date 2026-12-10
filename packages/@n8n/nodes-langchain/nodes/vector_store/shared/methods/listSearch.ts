@@ -59,7 +59,10 @@ export async function supabaseTableNameSearch(this: ILoadOptionsFunctions) {
 export async function qdrantCollectionsSearch(this: ILoadOptionsFunctions) {
 	const credentials = await this.getCredentials('qdrantApi');
 
-	const client = createQdrantClient(credentials as QdrantCredential);
+	const client = createQdrantClient(
+		credentials as QdrantCredential,
+		this.helpers.getSecureEgressFilter(),
+	);
 
 	const response = await client.getCollections();
 
