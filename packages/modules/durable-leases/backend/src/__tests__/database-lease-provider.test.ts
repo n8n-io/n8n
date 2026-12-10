@@ -614,12 +614,10 @@ describe('DatabaseLeaseProvider', () => {
 		it('waits on stop for the pass in flight', async () => {
 			kinds.setAndFetchLastFullSyncAtIfDue.mockResolvedValue(WRITTEN_AT);
 			const source = await registerSynced();
-			let finishPage!: () => void;
-			source.pageDesired.mockImplementationOnce(
-				async () =>
-					await new Promise((resolve) => {
-						finishPage = () => resolve({ specs: [], nextCursor: undefined });
-					}),
+			source.pageDesired.mockImplementationOnce(async () => await new Promise(() => {}));
+			let finishClear!: () => void;
+			kinds.clearLastFullSyncAtIfUnchanged.mockImplementationOnce(
+				async () => await new Promise<void>((resolve) => (finishClear = resolve)),
 			);
 			await vi.advanceTimersByTimeAsync(TICK_MAX_MS);
 			expect(source.pageDesired).toHaveBeenCalledTimes(1);
@@ -631,8 +629,7 @@ describe('DatabaseLeaseProvider', () => {
 			await vi.advanceTimersByTimeAsync(1000);
 			expect(stopped).toBe(false);
 
-			finishPage();
-			await vi.advanceTimersByTimeAsync(1000);
+			finishClear();
 			await stopping;
 			expect(stopped).toBe(true);
 		});
