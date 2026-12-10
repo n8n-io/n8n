@@ -586,6 +586,7 @@ describe('DatabaseLeaseProvider', () => {
 				WRITTEN_AT,
 				{},
 			);
+			expect(logger.warn).not.toHaveBeenCalledWith('Periodic lease sync failed', expect.anything());
 		});
 
 		it('keeps the last full sync time after a successful pass', async () => {
