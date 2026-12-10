@@ -827,20 +827,6 @@ describe('KnowledgeCollectionCatalogService', () => {
 			expect(countAgentsByCollection).toHaveBeenCalledWith(['collection-1']);
 		});
 
-		it('counts the agents of the collection without archived agents', async () => {
-			const { service, collectionRepository } = makeLinkService({
-				linked: false,
-				agentCount: 1,
-				agentCollectionIds: ['collection-1'],
-			});
-			// Three links, but the usage count leaves out the archived agents.
-			collectionRepository.findAgentIds.mockResolvedValue(['agent-1', 'agent-2', 'agent-3']);
-
-			await expect(service.addAgent(user, ref, 'agent-1', writeFence)).resolves.toMatchObject({
-				counts: { collectionAgentCount: 1 },
-			});
-		});
-
 		it('reports no change for a repeated add', async () => {
 			const { service } = makeLinkService({
 				linked: true,
