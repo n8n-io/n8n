@@ -215,6 +215,42 @@ describe('knowledge collection routes', () => {
 		});
 	});
 
+	describe('GET /projects/:projectId/knowledge/collections', () => {
+		async function listProject(user: User, projectId = project.id) {
+			return await server.authAgentFor(user).get(`/projects/${projectId}/knowledge/collections`);
+		}
+
+		it('lists the collections that the project owns to a user who can read its agents', async () => {
+			const docs = (await create(editor, input({ name: 'Docs collection' }))).body.data;
+			const otherTeam = await createTeamProject('Sales', owner);
+			const sales = (await create(owner, input({ name: 'Sales collection' }), otherTeam.id)).body
+				.data;
+			// A share row alone does not give the project's agents the collection.
+			await Container.get(DataSource).getRepository(SharedKnowledgeCollection).insert({
+				knowledgeCollectionId: sales.id,
+				projectId: project.id,
+				role: 'knowledgeCollection:user',
+			});
+
+			const response = await listProject(viewer);
+
+			expect(response.status).toBe(200);
+			expect(response.body.data).toEqual({ count: 1, data: [docs] });
+		});
+
+		it('answers 403 to a user who is not in the project', async () => {
+			await create(editor, input());
+
+			expect((await listProject(outsider)).status).toBe(403);
+		});
+
+		it('answers 404 when collections are off', async () => {
+			Container.get(KnowledgeConfig).collectionsEnabled = false;
+
+			expect((await listProject(editor)).status).toBe(404);
+		});
+	});
+
 	describe('GET /knowledge/collections', () => {
 		async function list(user: User) {
 			return await server.authAgentFor(user).get('/knowledge/collections');

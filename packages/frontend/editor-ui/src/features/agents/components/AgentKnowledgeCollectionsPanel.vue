@@ -11,7 +11,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import CollectionModal from '@/features/shared/knowledge/CollectionModal.vue';
-import { fetchCollections } from '@/features/shared/knowledge/collections.api';
+import { fetchProjectCollections } from '@/features/shared/knowledge/collections.api';
 import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
 import ToolsConnectionModal from '@/features/shared/toolsConnection/ToolsConnectionModal.vue';
 import type {
@@ -111,9 +111,8 @@ async function readCollections(
 	if (!props.agentUnsaved) {
 		return await listAgentKnowledgeCollections(rootStore.restApiContext, projectId, agentId);
 	}
-	const { data } = await fetchCollections(rootStore.restApiContext);
+	const { data } = await fetchProjectCollections(rootStore.restApiContext, projectId);
 	return data
-		.filter(({ homeProject }) => homeProject.id === projectId)
 		.map(({ id, name, description, fileCount }) => ({
 			id,
 			name,

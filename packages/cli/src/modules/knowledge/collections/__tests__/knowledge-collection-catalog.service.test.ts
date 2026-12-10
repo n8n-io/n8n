@@ -438,6 +438,54 @@ describe('KnowledgeCollectionCatalogService', () => {
 		});
 	});
 
+	describe('listForProject', () => {
+		it('lists only the collections that the project owns, with their agent counts', async () => {
+			const { service, collectionRepository } = makeService();
+			const sharedIn = {
+				...summary,
+				collection: mock<KnowledgeCollection>({ ...summary.collection, id: 'collection-2' }),
+				homeProject: { id: 'project-2', name: 'Sales', type: 'team' as const },
+			};
+			collectionRepository.findSharedSummaries.mockResolvedValue([summary, sharedIn]);
+
+			const result = await service.listForProject(user, projectId);
+
+			expect(collectionRepository.findSharedSummaries).toHaveBeenCalledWith(['project-1'], {});
+			expect(result).toEqual({
+				count: 1,
+				data: [
+					{
+						id: 'collection-1',
+						name: input.name,
+						description: input.description,
+						slug: 'returns_playbook',
+						homeProject: { id: 'project-1', name: 'Docs', type: 'team' },
+						fileCount: 2,
+						totalFileSizeBytes: 300,
+						agentCount: 1,
+						createdAt: '2026-11-20T10:00:00.000Z',
+						updatedAt: '2026-11-20T11:00:00.000Z',
+					},
+				],
+			});
+		});
+
+		it('refuses a user who cannot read agents in the project', async () => {
+			grantScopes();
+			const { service, collectionRepository } = makeService();
+
+			await expect(service.listForProject(user, projectId)).rejects.toThrow(ForbiddenError);
+			expect(collectionRepository.findSharedSummaries).not.toHaveBeenCalled();
+		});
+
+		it('answers not found and reads nothing when collections are off', async () => {
+			const { service, collectionRepository } = makeService({ collectionsFlag: false });
+
+			await expect(service.listForProject(user, projectId)).rejects.toThrow(NotFoundError);
+			expect(collectionRepository.findSharedSummaries).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('update', () => {
 		const changes = { name: 'Refunds playbook', description: 'How we refund' };
 

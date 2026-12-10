@@ -23,9 +23,9 @@ vi.mock('@/features/agents/composables/useAgentApi', () => ({
 	removeAgentKnowledgeCollection: async (...args: unknown[]) =>
 		await removeAgentKnowledgeCollection(...args),
 }));
-const fetchCollections = vi.fn();
+const fetchProjectCollections = vi.fn();
 vi.mock('@/features/shared/knowledge/collections.api', () => ({
-	fetchCollections: async (...args: unknown[]) => await fetchCollections(...args),
+	fetchProjectCollections: async (...args: unknown[]) => await fetchProjectCollections(...args),
 }));
 vi.mock('@/features/agents/composables/useAgentProjectBreadcrumb', () => ({
 	useAgentProjectBreadcrumb: () => ({ projectName: computed(() => 'Darwin') }),
@@ -309,13 +309,13 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 	});
 
 	describe('agent that is not saved yet', () => {
-		function sharedCollection(id: string, name: string, projectId: string): KnowledgeCollectionDto {
+		function sharedCollection(id: string, name: string): KnowledgeCollectionDto {
 			return {
 				id,
 				name,
 				description: `About ${id}`,
 				slug: id,
-				homeProject: { id: projectId, name: projectId, type: 'team' },
+				homeProject: { id: 'project-1', name: 'Darwin', type: 'team' },
 				fileCount: 2,
 				totalFileSizeBytes: 10,
 				agentCount: 1,
@@ -329,24 +329,21 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 				props: { agentUnsaved: true, ensureAgentPersisted },
 				pinia: createTestingPinia({ initialState: projectsState(['agent:update']) }),
 			});
-			await waitFor(() => expect(fetchCollections).toHaveBeenCalledWith({}));
+			await waitFor(() => expect(fetchProjectCollections).toHaveBeenCalledWith({}, 'project-1'));
 			await userEvent.click(result.getByTestId('agent-collections-add'));
 			await waitFor(() => expect(result.getAllByTestId('picker-row')).toHaveLength(2));
 			return result;
 		}
 
 		beforeEach(() => {
-			fetchCollections.mockResolvedValue({
-				count: 3,
-				data: [
-					sharedCollection('z', 'Zebra', 'project-1'),
-					sharedCollection('o', 'Other project', 'project-2'),
-					sharedCollection('b', 'Billing', 'project-1'),
-				],
+			// The route lists the newest first, and the picker lists by name.
+			fetchProjectCollections.mockResolvedValue({
+				count: 2,
+				data: [sharedCollection('z', 'Zebra'), sharedCollection('b', 'Billing')],
 			});
 		});
 
-		it('lists the collections of the agent project, none of them added, without the agent route', async () => {
+		it('lists the collections of the agent project by name, none of them added, without the agent route', async () => {
 			const result = await renderUnsaved();
 
 			expect(result.getAllByTestId('picker-row').map((row) => row.textContent?.trim())).toEqual([

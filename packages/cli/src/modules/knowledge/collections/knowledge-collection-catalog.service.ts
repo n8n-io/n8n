@@ -339,6 +339,28 @@ export class KnowledgeCollectionCatalogService {
 			listableProjectIds ?? 'all',
 			{},
 		);
+
+		return await this.toListResponse(summaries);
+	}
+
+	/**
+	 * The collections that the project owns, newest first. These are the collections that
+	 * its agents can use, as `listForAgent` lists them.
+	 */
+	async listForProject(user: User, projectId: string): Promise<KnowledgeCollectionListResponse> {
+		await this.assertCanAccessProject(user, projectId, 'agent:read');
+
+		// The share rows can also bring in a collection that another project owns.
+		const summaries = await this.collectionRepository.findSharedSummaries([projectId], {});
+
+		return await this.toListResponse(
+			summaries.filter(({ homeProject }) => homeProject.id === projectId),
+		);
+	}
+
+	private async toListResponse(
+		summaries: KnowledgeCollectionSummary[],
+	): Promise<KnowledgeCollectionListResponse> {
 		const agentCounts = await this.collectionUsage.countAgentsByCollection(
 			summaries.map(({ collection }) => collection.id),
 		);

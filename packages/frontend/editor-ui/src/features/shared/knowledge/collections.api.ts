@@ -22,6 +22,18 @@ export async function fetchCollections(
 	);
 }
 
+/** The collections that the project owns, newest first. */
+export async function fetchProjectCollections(
+	context: IRestApiContext,
+	projectId: string,
+): Promise<KnowledgeCollectionListResponse> {
+	return await makeRestApiRequest<KnowledgeCollectionListResponse>(
+		context,
+		'GET',
+		`/projects/${projectId}/knowledge/collections`,
+	);
+}
+
 export async function createCollection(
 	context: IRestApiContext,
 	projectId: string,

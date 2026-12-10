@@ -6,6 +6,7 @@ import {
 	deleteCollection,
 	deleteCollectionFile,
 	fetchCollections,
+	fetchProjectCollections,
 	getCollection,
 	getCollectionFileContent,
 	listCollectionAgents,
@@ -32,6 +33,19 @@ describe('collections.api', () => {
 		await expect(fetchCollections(context)).resolves.toBe(list);
 
 		expect(makeRestApiRequest).toHaveBeenCalledWith(context, 'GET', '/knowledge/collections');
+	});
+
+	it('lists the collections of one project from the project route', async () => {
+		const list = { count: 1, data: [{ id: 'c1', name: 'Support' }] };
+		vi.mocked(makeRestApiRequest).mockResolvedValue(list);
+
+		await expect(fetchProjectCollections(context, 'proj-1')).resolves.toBe(list);
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'GET',
+			'/projects/proj-1/knowledge/collections',
+		);
 	});
 
 	it('creates the collection in the project of the URL', async () => {

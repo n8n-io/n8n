@@ -1,6 +1,7 @@
 import {
 	CreateKnowledgeCollectionDto,
 	type KnowledgeCollectionDto,
+	type KnowledgeCollectionListResponse,
 	UpdateKnowledgeCollectionDto,
 } from '@n8n/api-types';
 import type { AuthenticatedRequest } from '@n8n/db';
@@ -25,6 +26,18 @@ import { KnowledgeCollectionCatalogService } from './knowledge-collection-catalo
 @RestController('/projects/:projectId/knowledge/collections')
 export class KnowledgeCollectionsController {
 	constructor(private readonly catalogService: KnowledgeCollectionCatalogService) {}
+
+	// Stryker disable BlockStatement: a pass-through route, covered by the integration test.
+	@Get('/')
+	@ProjectScope('agent:read')
+	async list(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Param('projectId') projectId: string,
+	): Promise<KnowledgeCollectionListResponse> {
+		return await this.catalogService.listForProject(req.user, projectId);
+	}
+	// Stryker restore BlockStatement
 
 	@Post('/')
 	@ProjectScope('agent:update')
