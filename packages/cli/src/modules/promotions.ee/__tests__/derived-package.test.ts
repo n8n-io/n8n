@@ -551,6 +551,11 @@ describe('DerivedPackageReader', () => {
 				'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
 			});
 
+		const countManifestReads = (source: GitCommitPackageReader) => {
+			const readFile = vi.spyOn(source, 'readFile');
+			return () => readFile.mock.calls.filter(([entry]) => entry === 'manifest.json').length;
+		};
+
 		it('reads a source once for one cache key and returns a frozen package', async () => {
 			const first = new GitCommitPackageReader(files());
 			const listEntries = vi.spyOn(first, 'listEntries');
@@ -583,6 +588,61 @@ describe('DerivedPackageReader', () => {
 			expect(b).not.toBe(a);
 			expect(Object.isFrozen(a?.manifest)).toBe(false);
 		});
-	});
 
+		it('shares one read between concurrent calls for one cache key', async () => {
+			const source = new GitCommitPackageReader(files());
+			const manifestReads = countManifestReads(source);
+
+			const [a, b] = await Promise.all([
+				reader.read(source, { cacheKey: 'sha-3:package' }),
+				reader.read(source, { cacheKey: 'sha-3:package' }),
+			]);
+
+			expect(b).toBe(a);
+			expect(manifestReads()).toBe(1);
+		});
+
+		it('reads the source again after a concurrent read fails', async () => {
+			const broken = new GitCommitPackageReader(filesOf({ 'manifest.json': 'not json {' }));
+
+			await expect(
+				Promise.all([
+					reader.read(broken, { cacheKey: 'sha-4:package' }),
+					reader.read(broken, { cacheKey: 'sha-4:package' }),
+				]),
+			).rejects.toThrow('manifest.json is not valid JSON');
+
+			expect(
+				await reader.read(new GitCommitPackageReader(files()), { cacheKey: 'sha-4:package' }),
+			).not.toBeNull();
+		});
+
+		it('keeps at most 16 packages', async () => {
+			const first = new GitCommitPackageReader(files());
+			await reader.read(first, { cacheKey: 'lru-0' });
+			for (let i = 1; i <= 16; i++) {
+				await reader.read(new GitCommitPackageReader(files()), { cacheKey: `lru-${i}` });
+			}
+			const manifestReads = countManifestReads(first);
+
+			await reader.read(first, { cacheKey: 'lru-0' });
+
+			expect(manifestReads()).toBe(1);
+		});
+
+		it('does not keep a package whose files take more than 128 MB', async () => {
+			const large = files();
+			// The cache weighs the byte length of each file. A real 128 MB buffer is too slow for a unit test.
+			Object.defineProperty(large.get('manifest.json'), 'byteLength', {
+				value: 128 * 1024 * 1024 + 1,
+			});
+			const source = new GitCommitPackageReader(large);
+			const manifestReads = countManifestReads(source);
+
+			await reader.read(source, { cacheKey: 'sha-5:package' });
+			await reader.read(source, { cacheKey: 'sha-5:package' });
+
+			expect(manifestReads()).toBe(2);
+		});
+	});
 });

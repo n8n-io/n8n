@@ -397,6 +397,9 @@ export class DerivedPackageReader {
 		sizeCalculation: ({ bytes }) => Math.max(bytes, 1),
 	});
 
+	/** Lets concurrent cold reads of one key share a single read. */
+	private readonly pending = new Map<string, Promise<DerivedPackage | null>>();
+
 	constructor(
 		private readonly inventoryReader: PackageDirectoryInventoryReader,
 		private readonly instanceSettings: InstanceSettings,
@@ -421,6 +424,21 @@ export class DerivedPackageReader {
 
 		const cached = this.cache.get(cacheKey);
 		if (cached) return cached.value;
+
+		const pending = this.pending.get(cacheKey);
+		if (pending) return await pending;
+
+		const read = this.readAndCache(source, cacheKey).finally(() => {
+			this.pending.delete(cacheKey);
+		});
+		this.pending.set(cacheKey, read);
+		return await read;
+	}
+
+	private async readAndCache(
+		source: PackageFileSource,
+		cacheKey: string,
+	): Promise<DerivedPackage | null> {
 		const counted = countingSource(source);
 		const value = freezeDerivedPackage(await this.readUncached(counted.source));
 		// A result above `maxSize` is not stored.
