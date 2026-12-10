@@ -594,8 +594,8 @@ catalogs:
       specifier: 4.4.0
       version: 4.4.0
     cron-parser:
-      specifier: 5.6.1
-      version: 5.6.1
+      specifier: 5.10.7
+      version: 5.10.7
     cronstrue:
       specifier: ^3.27.0
       version: 3.27.0
@@ -4523,7 +4523,7 @@ importers:
         version: link:../utils
       cron-parser:
         specifier: 'catalog:'
-        version: 5.6.1
+        version: 5.10.7
       luxon:
         specifier: 'catalog:'
         version: 3.7.2
@@ -19439,8 +19439,8 @@ packages:
     engines: {node: '>=12.0.0'}
     deprecated: v4 is no longer maintained, upgrade to v5
 
-  cron-parser@5.6.1:
-    resolution: {integrity: sha512-QBm4o1PwZiuY7KFbVvW7FLC8bozy7YWzv+Fz6KRS7sQghzcbDZCGxr/Bc5b6TQreAoSwuWVP491dIcK0THCX6A==}
+  cron-parser@5.10.7:
+    resolution: {integrity: sha512-ST6Y7vq40qyah/5sGTKpj2DpABiRL9khy8xC+amICUXbwAWXzzzWs11wxyV/hG+SVQHMLyUKRxBZpqElsJo8+Q==}
     engines: {node: '>=18'}
 
   cron@4.4.0:
@@ -38276,7 +38276,7 @@ snapshots:
     dependencies:
       luxon: 3.7.2
 
-  cron-parser@5.6.1:
+  cron-parser@5.10.7:
     dependencies:
       luxon: 3.7.2
 
