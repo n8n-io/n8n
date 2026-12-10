@@ -1,0 +1,27 @@
+packages/nodes-base/nodes/N8n/v2/PublicApiError.ts
+  s_77adb3c1dad32d::t_282fe8a6e7e1de 1-61
+packages/nodes-base/nodes/N8n/test/v2/node/helpers.ts
+  s_77adb3c1dad32d::t_282fe8a6e7e1de 44-48
+packages/nodes-base/nodes/N8n/test/v2/node/execution.test.ts
+  s_77adb3c1dad32d::t_282fe8a6e7e1de 1,79-94
+packages/nodes-base/nodes/N8n/test/v2/node/workflow.test.ts
+  s_77adb3c1dad32d::t_282fe8a6e7e1de 4,131-243
+packages/nodes-base/nodes/N8n/v2/N8nV2.node.ts
+  s_77adb3c1dad32d::t_282fe8a6e7e1de 3,12,15-19,49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9f8fde9efb52e4ea3803f56b9a1c9350d4fe30d4",
+  "prompts": {},
+  "sessions": {
+    "s_77adb3c1dad32d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbd56318-8a02-443c-bedf-eb74af5e8bdd",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}
