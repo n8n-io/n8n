@@ -2018,6 +2018,8 @@ defineExpose({
 		() => isStreaming.value || isSubmissionBlocked.value || hasOpenInteraction.value,
 	),
 	isLoadingHistory: computed(() => isLoadingHistory.value),
+	/** The background jobs of the thread. Empty while `backgroundJobsActive` is off. */
+	backgroundJobs: computed(() => backgroundJobs.value),
 });
 
 onMounted(() => {

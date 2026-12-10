@@ -50,6 +50,8 @@ import AttachmentPreview from '../components/AttachmentPreview.vue';
 import InstanceAiCanvasRunOverlay from '../components/InstanceAiCanvasRunOverlay.vue';
 import InstanceAiAgentPreview from '../components/InstanceAiAgentPreview.vue';
 import InstanceAiArtifactsPanel from '../components/InstanceAiArtifactsPanel.vue';
+import { CloudBrowserLiveViewsKey } from '../composables/useCloudBrowserLiveViews';
+import { CloudBrowserTasksKey } from '../composables/useCloudBrowserTasks';
 import InstanceAiAppPreview from '../components/InstanceAiAppPreview.vue';
 import InstanceAiMcpServerEmptyState from '@/features/ai/instanceAi/components/InstanceAiMcpServerEmptyState.vue';
 import InstanceAiMcpServerPreview from '@/features/ai/instanceAi/components/InstanceAiMcpServerPreview.vue';
@@ -133,6 +135,9 @@ import {
 	type PendingAssistantAgentMessage,
 } from './assistantAgentThreads';
 import { assistantAnsweredQuestionsExtension } from './assistantAnsweredQuestions';
+import AssistantBrowserLiveView from './AssistantBrowserLiveView.vue';
+import { useAssistantBrowserLiveViews } from './useAssistantBrowserLiveViews';
+import { useAssistantBrowserTasks } from './useAssistantBrowserTasks';
 import { assistantAutoApprovalExtension } from './assistantAutoApproval';
 import { assistantConfirmationExtension } from './assistantConfirmation';
 import { assistantHostEventExtensions } from './assistantHostEvents';
@@ -643,8 +648,18 @@ provide(AGENT_TOOL_STEP_LABEL_KEY, (toolName, input) =>
 );
 // EOF Experiment cleanup
 
+const {
+	activeJobs: activeBrowserJobs,
+	tasks: browserTasks,
+	stop: stopBrowserTask,
+} = useAssistantBrowserTasks(
+	() => panel.value?.backgroundJobs ?? [],
+	() => props.threadId,
+);
+
 const preview = useCanvasPreview({
 	thread,
+	cloudBrowserTasks: () => browserTasks.value,
 	threadId: () => props.threadId,
 	initialAgentId: () => launchAgentTargets?.bound?.agentId,
 	initialAppId: () => requestedAppId.value ?? appTargets.value[0]?.appId,
@@ -663,6 +678,19 @@ const preview = useCanvasPreview({
 });
 
 const canvasRunState = draftPreview.useCanvasRunState(preview);
+
+// Each active task loads a live view: the Browsers card shows it, and so does an open tab.
+const { views: browserLiveViews } = useAssistantBrowserLiveViews(
+	() => activeBrowserJobs.value,
+	() => props.threadId,
+);
+
+// The Browsers card in the sidebar reads these.
+provide(CloudBrowserTasksKey, browserTasks);
+provide(CloudBrowserLiveViewsKey, browserLiveViews);
+provide('openCloudBrowserTab', preview.openCloudBrowserTab);
+// It handles its own errors, so the card does not wait for it.
+provide('stopCloudBrowserTask', stopBrowserTask);
 
 // --- Setup panel (checklist docked above the composer) ---
 const setupPanelRef = useTemplateRef<InstanceType<typeof InstanceAiSetupPanel>>('setupPanel');
@@ -1476,6 +1504,18 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 								:pending="preview.activeAgentPending.value"
 								@preview-open-change="handleAgentTestDockOpenChange"
 								@assistant-handoff="handleAgentPreviewAssistantHandoff"
+							/>
+							<!-- Keep each opened live view mounted, so a switch back does not reload it. -->
+							<AssistantBrowserLiveView
+								v-for="browserTab in preview.viewedBrowserTabs.value"
+								v-show="
+									preview.isPreviewVisible.value &&
+									preview.activeBrowserTab.value?.id === browserTab.id
+								"
+								:key="browserTab.id"
+								:class="$style.previewSlot"
+								:job-id="browserTab.taskId"
+								:view="browserLiveViews.get(browserTab.taskId)"
 							/>
 							<!-- Retain each open skill's draft while another artifact is visible. -->
 							<KeepAlive v-for="tab in openSkillTabs" :key="tab.id">

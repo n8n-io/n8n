@@ -21,6 +21,9 @@ import type { InstanceAiMessageAuthorship } from '../prefills';
 /** Id of the n8n Assistant system agent on the agents runtime. */
 export const ASSISTANT_AGENT_ID = 'assistant';
 
+/** Id of the Assistant's browser sub-agent. Its background jobs run a cloud browser. */
+export const ASSISTANT_BROWSER_AGENT_ID = 'assistant-browser';
+
 /**
  * The file types that the Assistant agent chat accepts: the images and PDFs
  * that the model reads, and the files that the `parse-file` tool reads.

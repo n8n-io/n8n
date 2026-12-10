@@ -64,6 +64,7 @@ export type BackgroundJobGroupItem = Pick<
 	AgentBackgroundJob,
 	| 'id'
 	| 'kind'
+	| 'subAgentId'
 	| 'title'
 	| 'status'
 	| 'createdAt'
@@ -177,6 +178,7 @@ export class AgentBackgroundJobRepository extends BaseRepository<AgentBackground
 			select: [
 				'id',
 				'kind',
+				'subAgentId',
 				'title',
 				'status',
 				'createdAt',

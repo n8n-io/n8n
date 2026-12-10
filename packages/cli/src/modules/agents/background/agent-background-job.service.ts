@@ -954,9 +954,10 @@ export class AgentBackgroundJobService {
 		parentThreadId: string,
 		jobId: string,
 		expected?: ExpectedBackgroundJobState,
+		options: { wakeParent?: boolean } = {},
 	): Promise<'cancelled' | 'not-found' | 'already-settled'> {
 		const [job] = await this.jobRepository.findByParentThread(parentThreadId, [jobId]);
-		return job ? await this.cancelJob(job, expected) : 'not-found';
+		return job ? await this.cancelJob(job, expected, options) : 'not-found';
 	}
 
 	/**
@@ -1087,6 +1088,14 @@ export class AgentBackgroundJobService {
 		await this.cancelChildren(parentAgentId, parentThreadId);
 	}
 
+	/**
+	 * Cancel every active job of the session because the user asked. Unlike `cancelForSession`,
+	 * the results are not marked as delivered, so the wake tells the parent agent.
+	 */
+	async cancelForSessionByUser(parentAgentId: string, parentThreadId: string): Promise<void> {
+		await this.cancelChildren(parentAgentId, parentThreadId, undefined, { wakeParent: true });
+	}
+
 	requestCancelForSession(parentAgentId: string, parentThreadId: string): void {
 		this.markPendingChildrenCancelled(parentAgentId, parentThreadId);
 	}
@@ -1095,6 +1104,7 @@ export class AgentBackgroundJobService {
 		parentAgentId: string,
 		parentThreadId: string,
 		parentResourceId?: string,
+		options: { wakeParent?: boolean } = {},
 	): Promise<void> {
 		this.markPendingChildrenCancelled(parentAgentId, parentThreadId, parentResourceId);
 		const jobs = await this.jobRepository.findByParentThread(parentThreadId);
@@ -1110,12 +1120,13 @@ export class AgentBackgroundJobService {
 			if (job.kind === 'approval' && job.childExecutionId && job.notifiedAt === null) {
 				// An approval that settled just before Stop may still be waiting to resume.
 				const checkpointClosed = await this.closeBackgroundApprovalCheckpoint(job);
-				if (activeStatus) await this.cancel(parentThreadId, job.id, { status: activeStatus });
+				if (activeStatus)
+					await this.cancel(parentThreadId, job.id, { status: activeStatus }, options);
 				if (checkpointClosed) {
 					await this.consumeCancelledApproval(job, job.childExecutionId);
 				}
 			} else if ((job.kind === 'subagent' || job.kind === 'approval') && activeStatus) {
-				await this.cancel(parentThreadId, job.id, { status: activeStatus });
+				await this.cancel(parentThreadId, job.id, { status: activeStatus }, options);
 			}
 		}
 	}
