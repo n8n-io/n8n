@@ -9,12 +9,17 @@ import McpCollectionAddModal from './McpCollectionAddModal.vue';
 
 vi.mock('../mcp-servers.api', () => ({ addCollections: vi.fn() }));
 vi.mock('@n8n/stores/useRootStore', () => ({ useRootStore: () => ({ restApiContext: {} }) }));
+vi.mock('vue-router', async (importOriginal) => ({
+	...(await importOriginal<typeof import('vue-router')>()),
+	useRouter: () => ({ resolve: () => ({ href: '/home/settings/context/collections' }) }),
+}));
 
 /** Renders an Add and a Remove button per row, as the shell picker does for collections. */
 const PickerStub = defineComponent({
 	props: { items: { type: Array as PropType<SlotToolConnectionItem[]>, required: true } },
 	emits: ['remove', 'select'],
 	template: `<div>
+		<slot name="footerLeft" />
 		<div v-for="item in items" :key="item.id">
 			<button :data-test-id="'select-' + item.id" @click="$emit('select', item)">Add</button>
 			<button
@@ -82,5 +87,14 @@ describe('McpCollectionAddModal', () => {
 		await userEvent.click(screen.getByTestId('remove-collection:c2'));
 
 		await vi.waitFor(() => expect(status('c2')).toBe('none'));
+	});
+
+	it('opens Manage collections in a new tab, as the agent builder does', async () => {
+		const open = vi.spyOn(window, 'open').mockReturnValue(null);
+		setup([candidate('c1', false)]);
+
+		await userEvent.click(screen.getByTestId('mcp-collection-picker-manage'));
+
+		expect(open).toHaveBeenCalledWith('/home/settings/context/collections', '_blank', 'noopener');
 	});
 });

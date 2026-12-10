@@ -58,7 +58,7 @@ function onOpenChange(open: boolean) {
 		<template v-if="collection">
 			<N8nDialogHeader>
 				<div :class="$style.header">
-					<N8nIcon icon="folder" :size="18" :class="$style.icon" />
+					<N8nIcon icon="book-open" :size="18" :class="$style.icon" />
 					<N8nDialogTitle>{{ collection.toolName }}</N8nDialogTitle>
 				</div>
 			</N8nDialogHeader>

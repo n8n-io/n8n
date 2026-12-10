@@ -25,7 +25,7 @@ const KIND_CONFIG: Record<McpServerToolKind, { icon: IconName; labelKey: BaseTex
 		labelKey: 'mcpServers.card.items.group.skill',
 	},
 	collection: {
-		icon: 'folder',
+		icon: 'book-open',
 		labelKey: 'mcpServers.card.items.group.collection',
 	},
 };

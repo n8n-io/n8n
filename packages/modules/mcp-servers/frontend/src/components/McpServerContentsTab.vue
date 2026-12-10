@@ -1041,7 +1041,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 			>
 				<McpServerChipRow
 					v-if="collectionTools.length > 0 || canUpdate"
-					:label="i18n.baseText('mcpServers.files.title')"
+					:label="i18n.baseText('mcpServers.files.rowLabel')"
 					:item-count="collectionTools.length"
 					:add-label="i18n.baseText('mcpServers.files.add')"
 					add-button-test-id="mcp-server-add-collection"
