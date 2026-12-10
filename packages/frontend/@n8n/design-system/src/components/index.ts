@@ -14,7 +14,6 @@ export {
 export { default as N8nAssistantAvatar } from './AskAssistantAvatar';
 export { default as N8nAssistantText } from './AskAssistantText';
 export { default as N8nActionDropdown } from './N8nActionDropdown';
-export { default as N8nActionToggle } from './N8nActionToggle';
 export { default as N8nDropdownMenu } from './N8nDropdownMenu/DropdownMenu.vue';
 export { default as N8nDropdownMenuItem } from './N8nDropdownMenu/DropdownMenuItem.vue';
 export { useDropdownSearch } from './N8nDropdownMenu/composables/useDropdownSearch';
@@ -219,6 +218,7 @@ export { default as N8nText } from './N8nText';
 export { default as N8nTimeAgo } from './N8nTimeAgo';
 export type { TimeAgoProps } from './N8nTimeAgo';
 export { default as N8nTooltip } from './N8nTooltip';
+export { default as N8nTooltipProvider } from './N8nTooltip/TooltipProvider.vue';
 export type { N8nTooltipProps, N8nTooltipSlots } from './N8nTooltip';
 export { default as N8nAiActivityStepButton } from './N8nAiActivityStepButton';
 export { default as N8nAiActivityStepChevron } from './N8nAiActivityStepChevron';

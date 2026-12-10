@@ -745,6 +745,52 @@ describe('toPreviewCheck: missing dependencies', () => {
 		expect(check.missingDependencies).toEqual([]);
 	});
 
+	it('ignores plain-text $vars and reports optional-chaining and template-literal references like dot notation', () => {
+		const check = checkPackage({
+			workflows: [
+				workflow('wf-a', ALPHA.id, [
+					variableNode('Fixed text', 'Documentation example: $vars.LITERAL_ONLY'),
+					variableNode('Optional dot', '={{ $vars?.DEFINED_OPT }}'),
+					variableNode('Optional bracket', "={{ $vars?.['DEFINED_BRACKET'] }}"),
+					variableNode('Template literal', '={{ $vars[`MISSING_TEMPLATE`] }}'),
+				]),
+			],
+			variables: [variableFile('DEFINED_OPT', ALPHA.id), variableFile('DEFINED_BRACKET', null)],
+		});
+
+		expect(check.missingBindings).toEqual([
+			expect.objectContaining({ kind: 'variable', name: 'DEFINED_BRACKET' }),
+			expect.objectContaining({ kind: 'variable', name: 'DEFINED_OPT' }),
+		]);
+		expect(check.missingDependencies).toEqual([
+			{
+				kind: 'variable',
+				name: 'DEFINED_BRACKET',
+				...needsAction,
+				reason: 'not-on-instance',
+				blocking: true,
+				consumers: [consumer(ALPHA, 'wf-a')],
+			},
+			{
+				kind: 'variable',
+				name: 'DEFINED_OPT',
+				...needsAction,
+				reason: 'not-on-instance',
+				blocking: true,
+				consumers: [consumer(ALPHA, 'wf-a')],
+			},
+		]);
+		expect(check.conflicts).toEqual([
+			{
+				kind: 'variable',
+				code: 'missing-definition',
+				name: 'MISSING_TEMPLATE',
+				consumers: [consumer(ALPHA, 'wf-a')],
+				referenceFiles: ['projects/p1/workflows/wf-a/workflow.json'],
+			},
+		]);
+	});
+
 	it('lists a missing variable next to its binding, and no variable without a definition or with a shadow', () => {
 		const check = checkPackage(
 			{

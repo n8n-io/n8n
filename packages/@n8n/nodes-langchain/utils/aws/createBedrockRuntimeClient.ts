@@ -58,6 +58,8 @@ export async function createBedrockRuntimeClient(params: {
 	const clientConfig: BedrockRuntimeClientConfig = {
 		region,
 		credentials,
+		// Set the signing scheme here. The SDK otherwise reads it from the process environment.
+		authSchemePreference: ['sigv4'],
 		// Set endpoint only for overrides; otherwise let the SDK derive its default.
 		...(bedrockRuntimeEndpoint ? { endpoint } : {}),
 	};

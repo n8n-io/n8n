@@ -72,10 +72,11 @@ export class InstanceAiModule implements ModuleInterface {
 		if (Container.get(InstanceAiConfig).evalInstance) {
 			await import('./eval/eval.controller.js');
 		}
+		// Status routes stay registered when suggestions are off, so their callers get an empty answer.
+		await import('./self-healing/self-healing-status.controller.js');
 		if (Container.get(InstanceAiConfig).workflowSuggestionsEnabled) {
 			await import('./self-healing/self-healing-results.controller.js');
 			await import('./self-healing/self-healing-configurations.controller.js');
-			await import('./self-healing/self-healing-status.controller.js');
 			const { InboxSourceRegistry } = await import('../inbox/inbox-source.registry.js');
 			const { SelfHealingResultService } = await import(
 				'./self-healing/self-healing-result.service.js'
@@ -214,6 +215,18 @@ export class InstanceAiModule implements ModuleInterface {
 				'./assistant-usage/assistant-usage-pruning.task.js'
 			);
 			tasks.push(AssistantUsagePruningTask);
+		}
+
+		// Loaded only with auto-provisioning on, so the Sigstore verifier loads only then.
+		if (
+			config.sandboxEnabled &&
+			config.sandboxSharedVolumeEnabled &&
+			config.sandboxSharedVolumeAutoProvisioning
+		) {
+			const { AssistantBundleProvisioningTask } = await import(
+				'./sandbox/assistant-bundle-provisioning.task.js'
+			);
+			tasks.push(AssistantBundleProvisioningTask);
 		}
 		return tasks;
 	}

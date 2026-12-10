@@ -1,12 +1,19 @@
+import type { ObservabilityProvider } from '@n8n/expression-runtime';
+import { EXPRESSION_METRICS } from '@n8n/expression-runtime';
+import { mock } from 'vitest-mock-extended';
+
 import { Expression } from '../src/expression';
 
 describe('Expression.initExpressionEngine', () => {
 	beforeEach(async () => {
 		await Expression.disposeExpressionEngine();
+		Expression.setNativeEvaluation(false);
 	});
 
 	afterAll(async () => {
 		await Expression.disposeExpressionEngine();
+		Expression.setNativeEvaluation(false);
+		Expression.setExpressionEngine('legacy');
 	});
 
 	it('leaves the legacy evaluator in place when the runtime bundle does not load', async () => {
@@ -26,6 +33,41 @@ describe('Expression.initExpressionEngine', () => {
 		// A half-started engine reports the selected engine as active while no
 		// bridge is acquired, which blocks both a retry and the legacy fallback.
 		expect(Expression.getActiveImplementation()).toBe('legacy');
+	});
+
+	it('keeps native evaluation on when the engine fails to start', async () => {
+		const observability = mock<ObservabilityProvider>({
+			metrics: { counter: vi.fn(), gauge: vi.fn(), histogram: vi.fn() },
+		});
+
+		await expect(
+			Expression.initExpressionEngine({
+				engine: 'quickjs',
+				runtimeBundle: 'this is not javascript (((',
+				poolSize: 1,
+				maxCodeCacheSize: 1024,
+				bridgeTimeout: 5000,
+				bridgeMemoryLimit: 128,
+				nativeEvaluation: true,
+				observability,
+			}),
+		).rejects.toThrow();
+
+		vi.mocked(observability.metrics.counter).mockClear();
+
+		expect(Expression.getActiveImplementation()).toBe('legacy');
+		expect(
+			new Expression('UTC').resolveSimpleParameterValue('={{ $json.email }}', {
+				$json: { email: 'alice@example.com' },
+				$thisRunIndex: 0,
+				$thisItemIndex: 0,
+			} as never),
+		).toBe('alice@example.com');
+		expect(observability.metrics.counter).toHaveBeenCalledExactlyOnceWith(
+			EXPRESSION_METRICS.nativeEvaluations.name,
+			1,
+			{ result: 'handled', reason: 'none' },
+		);
 	});
 
 	it('fails loudly on Node when an engine is recorded but never started', async () => {

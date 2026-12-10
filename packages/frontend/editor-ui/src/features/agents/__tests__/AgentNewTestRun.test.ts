@@ -59,11 +59,11 @@ describe('AgentNewTestRunButton', () => {
 
 		expect(queryByRole('dialog')).not.toBeInTheDocument();
 		const button = getByTestId('agent-new-test-run-button');
-		expect(button).toHaveTextContent('New test run');
+		expect(button).toHaveTextContent('New test chat');
 
 		await fireEvent.click(button);
 		const dialog = getByRole('dialog');
-		expect(dialog).toHaveTextContent('Start a new test run?');
+		expect(dialog).toHaveTextContent('Start a new test chat?');
 		expect(dialog).toHaveTextContent("Starts fresh, without this chat's changes.");
 		expect(emitted('confirm')).toBeUndefined();
 

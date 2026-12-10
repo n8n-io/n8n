@@ -9,6 +9,8 @@ import type {
 } from '@n8n/agents';
 import type { ToolCallSimulation } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
+import type { OperationContext } from '@n8n/db';
+import type { Principal } from '@n8n/permissions';
 import { mock } from 'vitest-mock-extended';
 
 import type { AgentKnowledgeUsageTracker } from '../agent-knowledge-usage-tracker';
@@ -878,5 +880,104 @@ describe('host instructions at the completing boundary', () => {
 			expect.anything(),
 			expect.anything(),
 		);
+	});
+});
+
+describe('run identity', () => {
+	const agentAccount = {
+		id: 'agent-account-1',
+		type: 'service',
+		role: { slug: 'global:agent' },
+	} as unknown as Principal;
+	const requester = { id: 'user-1', type: 'person' } as unknown as Principal;
+
+	function finishedStream() {
+		return new ReadableStream<StreamChunk>({
+			start(controller) {
+				controller.enqueue({ type: 'finish', finishReason: 'stop' });
+				controller.close();
+			},
+		});
+	}
+
+	async function runTurn(
+		turn: { type: 'start' | 'resume'; options: Record<string, unknown> },
+		config: { agentAccount?: Principal; ctx?: OperationContext },
+	) {
+		const executions = mock<AgentExecutionService>();
+		executions.finalizeExecution.mockResolvedValue('exec-1');
+		executions.getAbortSignal.mockReturnValue(new AbortController().signal);
+		const service = new AgentTurnExecutionService(
+			mock<Logger>(),
+			executions,
+			mock<AgentChatExecutionService>(),
+			mock<AgentMessageQueueService>(),
+			mock<AgentMessageSteeringService>(),
+			mock<AgentToolApprovalService>(),
+			mock<AgentKnowledgeUsageTracker>(),
+			mock<AgentSandboxFilesService>(),
+		);
+		const agentInstance = mock<RuntimeAgent>();
+		agentInstance.stream.mockResolvedValue({ stream: finishedStream(), runId: 'sdk-run' } as never);
+		agentInstance.resume.mockResolvedValue({ stream: finishedStream(), runId: 'run-1' } as never);
+		const recording = { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' };
+		const request = {
+			...turn,
+			input: 'hello',
+			resumeData: {},
+			options: {
+				abortSignal: new AbortController().signal,
+				persistence: { threadId: 'thread-1', resourceId: 'user-1' },
+				...turn.options,
+			},
+			recording,
+		} as unknown as AgentTurnRequest;
+		for await (const _chunk of service.execute({
+			...config,
+			admittedExecution: { executionId: 'exec-1', startedAt: new Date(), inputMessageIds: [] },
+			agentInstance,
+			toolRegistry: new Map(),
+			mcpServerAttributions: new Map(),
+			context: recording,
+			prepare: async () => request,
+		})) {
+			// Read the stream to the end.
+		}
+		const call =
+			turn.type === 'start'
+				? agentInstance.stream.mock.calls[0][1]
+				: agentInstance.resume.mock.calls[0][2];
+		return call as ExecutionOptions & { runId?: string; hostContext?: OperationContext };
+	}
+
+	it('runs a published turn as the agent account, with no sub-identity', async () => {
+		const options = await runTurn(
+			{ type: 'start', options: {} },
+			{ agentAccount, ctx: { requester } },
+		);
+
+		expect(options.hostContext).toEqual({
+			requester,
+			security: { subject: agentAccount, authMethod: 'agent-run' },
+		});
+	});
+
+	it('runs a resumed turn as the agent account', async () => {
+		const options = await runTurn(
+			{ type: 'resume', options: { runId: 'run-1', toolCallId: 'call-1' } },
+			{ agentAccount },
+		);
+
+		expect(options.hostContext).toEqual({
+			security: { subject: agentAccount, authMethod: 'agent-run' },
+		});
+	});
+
+	it('leaves the ctx of a turn without an agent account unchanged', async () => {
+		const ctx = { requester };
+
+		const options = await runTurn({ type: 'start', options: {} }, { ctx });
+
+		expect(options.hostContext).toBe(ctx);
 	});
 });
