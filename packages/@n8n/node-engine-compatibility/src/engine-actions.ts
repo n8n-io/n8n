@@ -54,7 +54,9 @@ function findTool(subNodes: SubNode[], name: string): SubNode | undefined {
 }
 
 export function toEngineResponse(continuation: Continuation): EngineResponse | undefined {
-	// As in engine v1, the node gets only the last round. The payload holds its history.
+	// As in engine v1, the node gets only the last round. Its payload holds the
+	// history of all earlier rounds, so storage grows quadratically with the round count.
+	// TODO(CET-1427): rebuild the history from the stored rounds instead.
 	const round = continuation.at(-1);
 	if (!round) return undefined;
 
@@ -67,7 +69,7 @@ export function toEngineResponse(continuation: Continuation): EngineResponse | u
 	};
 }
 
-export function toV1Action(metadata: JsonValue): V1Action {
+function toV1Action(metadata: JsonValue): V1Action {
 	if (!isV1Action(metadata)) {
 		throw new UnexpectedError('The metadata of an action is not a v1 action', {
 			extra: { metadata },

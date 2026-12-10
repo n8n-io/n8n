@@ -567,8 +567,7 @@ class SubNodeTrees {
 
 			this.assertSupportedSubNode(source, parent);
 			assertSupportedExecutionSettings(source);
-			const isSpawnable = type === NodeConnectionTypes.AiTool;
-			if (isSpawnable) this.spawnableByName.set(source.name, source);
+			if (type === NodeConnectionTypes.AiTool) this.spawnableByName.set(source.name, source);
 
 			subNodesByKey.set(entryKey, {
 				id: source.id,
