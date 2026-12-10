@@ -393,18 +393,15 @@ async function enableEnvironmentSandboxIfNeeded(): Promise<boolean> {
 
 useSetupPageViewTelemetry('settings');
 
-// With approval modes on, Ask first can be confirmed by the automatic check of Auto mode.
-const permissionsDescription = computed(() => {
-	const description = i18n.baseText('settings.n8nAgent.permissions.description');
-	return store.approvalModesAvailable
-		? `${description} ${i18n.baseText('settings.n8nAgent.permissions.askFirst.description')}`
-		: description;
-});
+// Ask first can be confirmed by the automatic check of Auto mode.
+const permissionsDescription = computed(
+	() =>
+		`${i18n.baseText('settings.n8nAgent.permissions.description')} ${i18n.baseText('settings.n8nAgent.permissions.askFirst.description')}`,
+);
 
 onMounted(() => {
 	documentTitle.set(i18n.baseText('settings.n8nAgent'));
 	void store.fetch();
-	void store.fetchPreferences();
 	void credentialsStore.fetchCredentialTypes(false);
 });
 

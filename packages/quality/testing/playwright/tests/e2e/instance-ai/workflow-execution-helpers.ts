@@ -1,7 +1,16 @@
 import type { IWorkflowBase } from 'n8n-workflow';
 
-export function seededExecutionWorkflow(name: string, setNodeName: string): Partial<IWorkflowBase> {
+/**
+ * A fixed `id` keeps the recording valid: the Assistant reads the workflow ID from
+ * the instance context, so the recorded tool calls carry it.
+ */
+export function seededExecutionWorkflow(
+	id: string,
+	name: string,
+	setNodeName: string,
+): Partial<IWorkflowBase> {
 	return {
+		id,
 		name,
 		active: false,
 		nodes: [

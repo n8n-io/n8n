@@ -6,6 +6,9 @@ import {
 
 test.use(instanceAiTestConfig);
 
+const RUN_BUTTON_WORKFLOW_ID = 'ExecRunButton001';
+const FULL_EXECUTION_WORKFLOW_ID = 'ExecFullRun00002';
+
 test.describe(
 	'Instance AI workflow execution',
 	{
@@ -17,7 +20,7 @@ test.describe(
 		test('should show run workflow button in preview', async ({ n8n }) => {
 			const workflowName = 'Run Button Visibility Workflow';
 			await n8n.api.workflows.createWorkflow(
-				seededExecutionWorkflow(workflowName, 'run button visibility test'),
+				seededExecutionWorkflow(RUN_BUTTON_WORKFLOW_ID, workflowName, 'run button visibility test'),
 			);
 
 			await n8n.navigate.toInstanceAi();
@@ -42,7 +45,7 @@ test.describe(
 			test.setTimeout(180_000);
 			const workflowName = 'Full Execution Workflow';
 			const workflow = await n8n.api.workflows.createWorkflow(
-				seededExecutionWorkflow(workflowName, 'full execution test'),
+				seededExecutionWorkflow(FULL_EXECUTION_WORKFLOW_ID, workflowName, 'full execution test'),
 			);
 
 			await n8n.navigate.toInstanceAi();
@@ -85,7 +88,9 @@ test.describe(
 			async ({ n8n }) => {
 				const workflowName = 'Run Button Visibility Workflow';
 				const setNodeName = 'run button visibility test';
-				await n8n.api.workflows.createWorkflow(seededExecutionWorkflow(workflowName, setNodeName));
+				await n8n.api.workflows.createWorkflow(
+					seededExecutionWorkflow(RUN_BUTTON_WORKFLOW_ID, workflowName, setNodeName),
+				);
 
 				await n8n.navigate.toInstanceAi();
 

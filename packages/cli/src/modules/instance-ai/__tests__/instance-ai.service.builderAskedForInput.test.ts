@@ -228,7 +228,7 @@ describe('InstanceAiService — "Builder asked for input" telemetry', () => {
 
 		expect(service.telemetry.track).toHaveBeenCalledWith(
 			TELEMETRY_EVENT.INSTANCE_AI.BUILDER_ASKED_FOR_INPUT,
-			expect.objectContaining({ type: 'approval', num_steps: 1, approval_mode: 'unavailable' }),
+			expect.objectContaining({ type: 'approval', num_steps: 1 }),
 		);
 	});
 

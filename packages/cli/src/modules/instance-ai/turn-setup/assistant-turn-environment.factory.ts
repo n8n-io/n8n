@@ -411,8 +411,8 @@ export class AssistantTurnEnvironmentFactory {
 		// Auto mode reviews an approval before its card shows. Manual mode keeps every card,
 		// and keeps a user's MCP settings as they are. In Auto, a user's MCP settings can only
 		// make the admin's stricter, so an admin's Ask first still reaches the review.
-		const approvalMode = this.approvalModeService.resolveMode(user, gates.approvalModesEnabled);
-		if (gates.approvalModesEnabled) context.approvalMode = approvalMode;
+		const approvalMode = this.approvalModeService.resolveMode(user);
+		context.approvalMode = approvalMode;
 		context.enforceAdminMcpPermissions = approvalMode === 'auto';
 		if (approvalMode === 'auto') {
 			context.approvalReviewer = this.approvalReviewerFactory.create({

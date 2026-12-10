@@ -74,7 +74,7 @@ async function onSelect(value: unknown) {
 
 <template>
 	<div
-		v-if="settingsStore.approvalModesAvailable"
+		v-if="settingsStore.preferencesLoaded"
 		:class="$style.container"
 		data-test-id="instance-ai-approval-mode-selector"
 	>

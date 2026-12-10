@@ -133,7 +133,10 @@ async function render() {
 
 describe('AssistantAgentPanelThread', () => {
 	beforeEach(() => {
-		setActivePinia(createTestingPinia());
+		// With loaded preferences, a send reports its telemetry at once.
+		setActivePinia(
+			createTestingPinia({ initialState: { instanceAiSettings: { preferencesLoaded: true } } }),
+		);
 		panelProps.current = {};
 		sendMessageFromOutside.mockReset();
 		setDraft.mockReset();

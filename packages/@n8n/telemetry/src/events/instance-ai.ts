@@ -128,9 +128,10 @@ const mentionContextProperties = {
 const openWorkflowInAssistantVariant = z.enum(['control', 'variant']);
 
 const approvalModeProperty = z
-	.enum([...instanceAiApprovalModeSchema.options, 'unavailable'])
+	.enum(instanceAiApprovalModeSchema.options)
+	.optional()
 	.describe(
-		'The approval mode of the run: auto or manual. A thread that builds an agent is manual. unavailable while approval modes are off',
+		'The approval mode of the run: auto or manual. A thread that builds an agent is manual. Absent when the mode is not known',
 	);
 
 // Both taxonomies are owned by `@n8n/api-types`, beside the request schemas that

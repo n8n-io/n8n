@@ -6,6 +6,9 @@ import {
 
 test.use(instanceAiTestConfig);
 
+const NDV_OUTPUT_WORKFLOW_ID = 'ExecNdvOutput003';
+const RERUN_WORKFLOW_ID = 'ExecRerunFlow004';
+
 test.describe(
 	'Instance AI workflow execution results',
 	{
@@ -20,7 +23,7 @@ test.describe(
 			test.setTimeout(180_000);
 			const workflowName = 'NDV Output Workflow';
 			const workflow = await n8n.api.workflows.createWorkflow(
-				seededExecutionWorkflow(workflowName, 'ndv output test'),
+				seededExecutionWorkflow(NDV_OUTPUT_WORKFLOW_ID, workflowName, 'ndv output test'),
 			);
 
 			await n8n.navigate.toInstanceAi();
@@ -62,7 +65,7 @@ test.describe(
 		test('should allow re-running workflow after initial execution', async ({ n8n }) => {
 			const workflowName = 'Re-run Execution Workflow';
 			const workflow = await n8n.api.workflows.createWorkflow(
-				seededExecutionWorkflow(workflowName, 're-run test'),
+				seededExecutionWorkflow(RERUN_WORKFLOW_ID, workflowName, 're-run test'),
 			);
 
 			await n8n.navigate.toInstanceAi();

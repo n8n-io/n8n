@@ -1796,13 +1796,7 @@ describe('SettingsInstanceAiView', () => {
 			);
 		});
 
-		it('explains who confirms Ask first only while approval modes are available', async () => {
-			const first = renderComponent();
-			await first.findByText(/settings.n8nAgent.permissions.description/);
-			expect(first.queryByText(/settings.n8nAgent.permissions.askFirst.description/)).toBeNull();
-			first.unmount();
-
-			store.$patch({ approvalModesAvailable: true });
+		it('explains who confirms Ask first', async () => {
 			const { findByText } = renderComponent();
 
 			await expect(
