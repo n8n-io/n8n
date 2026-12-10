@@ -39,6 +39,12 @@ import type {
 
 export type { AgentHostInstruction as SystemAgentHostInstruction } from '../types/agent-host-instruction';
 
+/** The thread of a system-agent turn, as the provider hooks receive it. */
+export type { AgentExecutionThread as SystemAgentThread } from '../entities/agent-execution-thread.entity';
+
+/** Who pays for a cloud browser session. See `cloudBrowserSessionAttribution`. */
+export type { CloudBrowserRequestAttribution as SystemAgentCloudBrowserAttribution } from '../cloud-browser/cloud-browser-session-provider';
+
 /** The stream chunks that a system-agent provider sees through `onChunk`. */
 export type { AgentExecutionStreamChunk, SteeredMessageEvent } from '../types/agent-steering';
 
@@ -124,6 +130,11 @@ interface SystemAgentTurnBase<TLease> {
 	 * the sandbox files flag is on.
 	 */
 	sandboxFiles?: SystemAgentSandboxFiles;
+	/**
+	 * Whether this instance can run a cloud browser. The provider hook
+	 * {@link SystemAgentProvider.isCloudBrowserEnabled} decides if it is on.
+	 */
+	cloudBrowserSupportedOnInstance: boolean;
 	/**
 	 * Starts a background job that runs a sub-agent of this agent. The
 	 * sub-agent must be one of the `subAgents` of the provider. The job

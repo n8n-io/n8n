@@ -21,11 +21,9 @@ import type {
 	SystemAgentResumeTurn,
 	SystemAgentSandboxFiles,
 	SystemAgentStartTurn,
+	SystemAgentThread,
 	SystemAgentThreadScope,
 } from '@/modules/agents/system-agents/system-agent.types';
-import type { AgentExecutionLiveness } from '@/modules/agents/agent-execution-liveness';
-import type { AgentExecutionThread } from '@/modules/agents/entities/agent-execution-thread.entity';
-import type { AiGatewayBrowserUseService } from '@/services/ai-gateway-browser-use.service';
 import type { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
 import type { EventService, PostHogClient, TelemetryProxy } from '@n8n/backend-services';
 
@@ -131,8 +129,6 @@ function setup() {
 	const globalConfig = mock<GlobalConfig>({ ai: {}, agents: { tracingRecordAssistant: false } });
 	const eventService = mock<EventService>();
 	const postHogClient = mock<PostHogClient>();
-	const gatewayBrowserUse = mock<AiGatewayBrowserUseService>();
-	const liveness = mock<AgentExecutionLiveness>();
 	const provider = new AssistantAgentProvider(
 		logger,
 		globalConfig,
@@ -154,13 +150,9 @@ function setup() {
 		usageService,
 		eventService,
 		postHogClient,
-		gatewayBrowserUse,
-		liveness,
 	);
 	return {
 		postHogClient,
-		gatewayBrowserUse,
-		liveness,
 		globalConfig,
 		eventService,
 		turnEvents,
@@ -211,6 +203,7 @@ function startTurn(
 		thread,
 		resourceId: 'system-chat:user-1',
 		abortSignal: new AbortController().signal,
+		cloudBrowserSupportedOnInstance: true,
 		emitHostEvent: vi.fn(),
 		emitTransientHostEvent: vi.fn(),
 		memory: mock<SystemAgentStartTurn['memory']>(),
@@ -377,7 +370,7 @@ describe('AssistantAgentProvider', () => {
 
 			const message = provider.formatBackgroundJobsMessage({
 				user,
-				thread: thread as AgentExecutionThread,
+				thread: thread as SystemAgentThread,
 				jobs: [
 					job({}),
 					job({ id: 'job-2', status: 'cancelled', result: null, settledAt: null }),
@@ -438,7 +431,7 @@ describe('AssistantAgentProvider', () => {
 			id: 'thread-1',
 			projectId: 'project-1',
 			ownerId: 'user-1',
-		} as AgentExecutionThread;
+		} as SystemAgentThread;
 		const usage = { promptTokens: 100, completionTokens: 20, totalTokens: 120 };
 		const runReport = {
 			executionId: 'child-exec-1',
@@ -723,18 +716,9 @@ describe('AssistantAgentProvider', () => {
 
 		async function cloudBrowserOf(
 			turn: SystemAgentStartTurn<AssistantSandboxLease>,
-			{ gateway = true, singleProcess = true, enabled = true } = {},
+			{ enabled = true } = {},
 		) {
-			const {
-				provider,
-				turnEnvironment,
-				gatewayBrowserUse,
-				liveness,
-				settingsService,
-				postHogClient,
-			} = setup();
-			gatewayBrowserUse.isGatewayBrowserUseEnabled.mockReturnValue(gateway);
-			liveness.isSingleProcess.mockReturnValue(singleProcess);
+			const { provider, turnEnvironment, settingsService, postHogClient } = setup();
 			settingsService.isCloudBrowserEnabled.mockReturnValue(enabled);
 			postHogClient.getFeatureFlagForInstance.mockResolvedValue(true);
 			await provider.prepareTurn(turn);
@@ -744,14 +728,14 @@ describe('AssistantAgentProvider', () => {
 		}
 
 		it.each([
-			{ gateway: true, singleProcess: true, enabled: true, available: true },
-			{ gateway: false, singleProcess: true, enabled: true, available: false },
-			{ gateway: true, singleProcess: false, enabled: true, available: false },
-			{ gateway: true, singleProcess: true, enabled: false, available: false },
+			{ supported: true, enabled: true, available: true },
+			{ supported: false, enabled: true, available: false },
+			{ supported: true, enabled: false, available: false },
 		])(
-			'is available: $available (gateway $gateway, single process $singleProcess, enabled $enabled)',
+			'is available: $available (supported on the instance $supported, enabled $enabled)',
 			async ({ available, ...availability }) => {
-				const cloudBrowser = await cloudBrowserOf(startTurn(), availability);
+				const turn = startTurn({ cloudBrowserSupportedOnInstance: availability.supported });
+				const cloudBrowser = await cloudBrowserOf(turn, availability);
 
 				await expect(cloudBrowser.isAvailable()).resolves.toBe(available);
 			},
@@ -1365,6 +1349,7 @@ describe('AssistantAgentProvider', () => {
 				thread,
 				resourceId: start.resourceId,
 				abortSignal: start.abortSignal,
+				cloudBrowserSupportedOnInstance: true,
 				emitHostEvent: start.emitHostEvent,
 				emitTransientHostEvent: start.emitTransientHostEvent,
 				memory: start.memory,
@@ -1850,6 +1835,7 @@ describe('AssistantAgentProvider', () => {
 					thread,
 					resourceId: start.resourceId,
 					abortSignal: start.abortSignal,
+					cloudBrowserSupportedOnInstance: true,
 					emitHostEvent: start.emitHostEvent,
 					emitTransientHostEvent: start.emitTransientHostEvent,
 					memory: start.memory,
@@ -2089,6 +2075,7 @@ describe('AssistantAgentProvider', () => {
 					thread,
 					resourceId: start.resourceId,
 					abortSignal: start.abortSignal,
+					cloudBrowserSupportedOnInstance: true,
 					emitHostEvent: start.emitHostEvent,
 					emitTransientHostEvent: start.emitTransientHostEvent,
 					memory: start.memory,
@@ -2463,6 +2450,7 @@ describe('AssistantAgentProvider', () => {
 				thread,
 				resourceId: start.resourceId,
 				abortSignal: start.abortSignal,
+				cloudBrowserSupportedOnInstance: true,
 				emitHostEvent: start.emitHostEvent,
 				emitTransientHostEvent: start.emitTransientHostEvent,
 				memory: start.memory,
@@ -2615,6 +2603,7 @@ describe('AssistantAgentProvider', () => {
 					thread,
 					resourceId: start.resourceId,
 					abortSignal: start.abortSignal,
+					cloudBrowserSupportedOnInstance: true,
 					emitHostEvent: start.emitHostEvent,
 					emitTransientHostEvent: start.emitTransientHostEvent,
 					memory: start.memory,
@@ -2732,6 +2721,7 @@ describe('AssistantAgentProvider', () => {
 						thread,
 						resourceId: start.resourceId,
 						abortSignal: start.abortSignal,
+						cloudBrowserSupportedOnInstance: true,
 						emitHostEvent: start.emitHostEvent,
 						emitTransientHostEvent: start.emitTransientHostEvent,
 						memory: start.memory,

@@ -18,10 +18,21 @@ export class CloudBrowserAvailabilityService {
 	) {}
 
 	/**
-	 * `agentId` is the agent of the run. `rootAgentId` is the agent at the root
-	 * of its delegation tree.
+	 * Whether this instance can run a cloud browser: the gateway browser is on,
+	 * and one process runs agent executions.
 	 */
-	async isAvailable({
+	isSupportedOnInstance(): boolean {
+		if (!this.gatewayBrowserUse.isGatewayBrowserUseEnabled()) return false;
+
+		// No multi-main support for now: the browser session lives in the memory of the process that opened it.
+		return this.liveness.isSingleProcess();
+	}
+
+	/**
+	 * Whether a run of `agentId` gets the cloud browser tools. `rootAgentId` is
+	 * the agent at the root of its delegation tree.
+	 */
+	async isAvailableForAgent({
 		rootAgentId,
 		agentId,
 	}: { rootAgentId: string; agentId: string }): Promise<boolean> {
@@ -29,10 +40,7 @@ export class CloudBrowserAvailabilityService {
 		const systemAgent = this.systemAgents.get(rootAgentId);
 		if (!systemAgent?.isCloudBrowserEnabled) return false;
 
-		if (!this.gatewayBrowserUse.isGatewayBrowserUseEnabled()) return false;
-
-		// No multi-main support for now: the browser session lives in the memory of the process that opened it.
-		if (!this.liveness.isSingleProcess()) return false;
+		if (!this.isSupportedOnInstance()) return false;
 
 		try {
 			return await systemAgent.isCloudBrowserEnabled(agentId);

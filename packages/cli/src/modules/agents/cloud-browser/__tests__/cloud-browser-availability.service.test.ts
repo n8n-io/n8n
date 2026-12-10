@@ -45,9 +45,23 @@ describe('CloudBrowserAvailabilityService', async () => {
 		vi.clearAllMocks();
 	});
 
+	it.each([
+		{ gatewayEnabled: true, singleProcess: true, supported: true },
+		{ gatewayEnabled: false, singleProcess: true, supported: false },
+		{ gatewayEnabled: true, singleProcess: false, supported: false },
+	])(
+		'is supported on the instance: $supported (gateway browser $gatewayEnabled, single process $singleProcess)',
+		({ supported, ...instance }) => {
+			expect(setup(instance).isSupportedOnInstance()).toBe(supported);
+		},
+	);
+
 	it('is not available, and logs the error, when the hook of the system agent fails', async () => {
 		await expect(
-			setup().isAvailable({ rootAgentId: 'failing-system-agent', agentId: 'browser-agent' }),
+			setup().isAvailableForAgent({
+				rootAgentId: 'failing-system-agent',
+				agentId: 'browser-agent',
+			}),
 		).resolves.toBe(false);
 		expect(logger.warn).toHaveBeenCalledWith(
 			'Could not check if the cloud browser is on for an agent',
@@ -57,31 +71,34 @@ describe('CloudBrowserAvailabilityService', async () => {
 
 	it('is available for an agent that its system agent turned the browser on for, on one process with the gateway browser on', async () => {
 		await expect(
-			setup().isAvailable({ rootAgentId: 'system-agent', agentId: 'browser-agent' }),
+			setup().isAvailableForAgent({ rootAgentId: 'system-agent', agentId: 'browser-agent' }),
 		).resolves.toBe(true);
 	});
 
 	it('is not available for an agent that its system agent did not turn the browser on for', async () => {
 		await expect(
-			setup().isAvailable({ rootAgentId: 'system-agent', agentId: 'other-agent' }),
+			setup().isAvailableForAgent({ rootAgentId: 'system-agent', agentId: 'other-agent' }),
 		).resolves.toBe(false);
 	});
 
 	it('is not available for a system agent that has no cloud browser hook', async () => {
 		await expect(
-			setup().isAvailable({ rootAgentId: 'plain-system-agent', agentId: 'browser-agent' }),
+			setup().isAvailableForAgent({ rootAgentId: 'plain-system-agent', agentId: 'browser-agent' }),
 		).resolves.toBe(false);
 	});
 
 	it('does not check the gateway for a system agent that has no cloud browser hook', async () => {
-		await setup().isAvailable({ rootAgentId: 'plain-system-agent', agentId: 'browser-agent' });
+		await setup().isAvailableForAgent({
+			rootAgentId: 'plain-system-agent',
+			agentId: 'browser-agent',
+		});
 
 		expect(gateway.isGatewayBrowserUseEnabled).not.toHaveBeenCalled();
 	});
 
 	it('is not available for a run of a project agent', async () => {
 		await expect(
-			setup().isAvailable({ rootAgentId: 'project-agent', agentId: 'browser-agent' }),
+			setup().isAvailableForAgent({ rootAgentId: 'project-agent', agentId: 'browser-agent' }),
 		).resolves.toBe(false);
 	});
 
@@ -89,7 +106,7 @@ describe('CloudBrowserAvailabilityService', async () => {
 		const service = setup({ gatewayEnabled: false });
 
 		await expect(
-			service.isAvailable({ rootAgentId: 'system-agent', agentId: 'browser-agent' }),
+			service.isAvailableForAgent({ rootAgentId: 'system-agent', agentId: 'browser-agent' }),
 		).resolves.toBe(false);
 	});
 
@@ -97,7 +114,7 @@ describe('CloudBrowserAvailabilityService', async () => {
 		const service = setup({ singleProcess: false });
 
 		await expect(
-			service.isAvailable({ rootAgentId: 'system-agent', agentId: 'browser-agent' }),
+			service.isAvailableForAgent({ rootAgentId: 'system-agent', agentId: 'browser-agent' }),
 		).resolves.toBe(false);
 	});
 });

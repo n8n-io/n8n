@@ -50,12 +50,14 @@ import { nanoid } from 'nanoid';
 
 import type {
 	SystemAgentAfterThreadDeletion,
+	SystemAgentCloudBrowserAttribution,
 	SystemAgentDelegatedRunUsageReport,
 	SystemAgentDelegatedSideCallUsageReport,
 	SystemAgentEndedBackgroundJob,
 	SystemAgentProvider,
 	SystemAgentStartTurn,
 	SystemAgentSubAgentModel,
+	SystemAgentThread,
 	SystemAgentThreadDeletionScope,
 	SystemAgentThreadScope,
 	SystemAgentTurn,
@@ -64,11 +66,7 @@ import type {
 	SystemAgentTurnOutcome,
 	SystemAgentUserStopScope,
 } from '@/modules/agents/system-agents/system-agent.types';
-import { AgentExecutionLiveness } from '@/modules/agents/agent-execution-liveness';
-import type { CloudBrowserRequestAttribution } from '@/modules/agents/cloud-browser/cloud-browser-session-provider';
-import type { AgentExecutionThread } from '@/modules/agents/entities/agent-execution-thread.entity';
 import { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
-import { AiGatewayBrowserUseService } from '@/services/ai-gateway-browser-use.service';
 import { EventService, PostHogClient, TelemetryProxy } from '@n8n/backend-services';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { modelStreamStallOptions } from '@/utils/model-stream-stall-options';
@@ -234,8 +232,6 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		private readonly usageService: AssistantUsageService,
 		private readonly eventService: EventService,
 		private readonly postHogClient: PostHogClient,
-		private readonly gatewayBrowserUse: AiGatewayBrowserUseService,
-		private readonly liveness: AgentExecutionLiveness,
 	) {
 		this.logger = logger.scoped('instance-ai');
 		this.aiConfig = globalConfig.ai;
@@ -266,7 +262,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		agentId: string;
 		threadId: string;
 		parentThreadId?: string;
-	}): CloudBrowserRequestAttribution | undefined {
+	}): SystemAgentCloudBrowserAttribution | undefined {
 		if (agentId !== ASSISTANT_BROWSER_AGENT_ID) return undefined;
 		if (!parentThreadId) throw new UnexpectedError('A browser job of the Assistant has no thread');
 		return { instanceAiThreadId: parentThreadId, instanceAiTaskId: threadId };
@@ -279,7 +275,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		jobs,
 	}: {
 		user: User;
-		thread: AgentExecutionThread;
+		thread: SystemAgentThread;
 		jobs: SystemAgentEndedBackgroundJob[];
 	}): string {
 		for (const job of jobs.filter(isCloudBrowserJob)) {
@@ -311,7 +307,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 	/** A delegated run uses the Assistant credits of the thread's owner, as a turn does. */
 	async onDelegatedRunUsage(
 		report: SystemAgentDelegatedRunUsageReport,
-		{ thread }: { thread: AgentExecutionThread },
+		{ thread }: { thread: SystemAgentThread },
 	): Promise<void> {
 		const owner = await this.delegatedUsageOwner(thread);
 		if (!owner) return;
@@ -329,7 +325,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 	/** A side call of a delegated run, such as its title, uses the same credits. */
 	async onDelegatedSideCallUsage(
 		report: SystemAgentDelegatedSideCallUsageReport,
-		{ thread }: { thread: AgentExecutionThread },
+		{ thread }: { thread: SystemAgentThread },
 	): Promise<void> {
 		const owner = await this.delegatedUsageOwner(thread);
 		if (!owner) return;
@@ -340,7 +336,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		await this.claimSideCallUsage(owner, thread.id, report.executionId, report);
 	}
 
-	private async delegatedUsageOwner(thread: AgentExecutionThread): Promise<User | undefined> {
+	private async delegatedUsageOwner(thread: SystemAgentThread): Promise<User | undefined> {
 		const owner = thread.ownerId
 			? await this.userRepository.findOneBy({ id: thread.ownerId })
 			: null;
@@ -1094,8 +1090,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			},
 			cloudBrowser: {
 				isAvailable: async () =>
-					this.gatewayBrowserUse.isGatewayBrowserUseEnabled() &&
-					this.liveness.isSingleProcess() &&
+					turn.cloudBrowserSupportedOnInstance &&
 					(await this.isCloudBrowserEnabled(ASSISTANT_BROWSER_AGENT_ID)),
 				startTask: async (input) => await startCloudBrowserTask(turn, input),
 			},
@@ -1335,7 +1330,7 @@ function toUsageScope(turn: SystemAgentTurn<AssistantSandboxLease>): AssistantUs
 
 function toThreadUsageScope(
 	user: Pick<User, 'id'>,
-	thread: Pick<AgentExecutionThread, 'id' | 'projectId'>,
+	thread: Pick<SystemAgentThread, 'id' | 'projectId'>,
 ): AssistantUsageScope {
 	return { userId: user.id, threadId: thread.id, projectId: thread.projectId };
 }

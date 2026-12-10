@@ -16,6 +16,7 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 import type { AgentChatAttachmentService } from '../../agent-chat-attachment.service';
 import type { AgentChatExecutionService } from '../../agent-chat-execution.service';
 import type { AgentRunTracingService } from '../../agent-run-tracing.service';
+import type { CloudBrowserAvailabilityService } from '../../cloud-browser/cloud-browser-availability.service';
 import { AgentConversationStateService } from '../../agent-conversation-state.service';
 import { AgentFormattedTurnError } from '../../agent-formatted-turn.error';
 import type { AgentExecutionService } from '../../agent-execution.service';
@@ -188,6 +189,8 @@ function setup(
 	const logger = mock<Logger>();
 	const agentRunTracing = mock<AgentRunTracingService>();
 	agentRunTracing.build.mockResolvedValue(undefined);
+	const cloudBrowserAvailability = mock<CloudBrowserAvailabilityService>();
+	cloudBrowserAvailability.isSupportedOnInstance.mockReturnValue(true);
 	const service = new SystemAgentExecutionService(
 		logger,
 		registry,
@@ -211,12 +214,14 @@ function setup(
 		agentRepository,
 		credentialsService,
 		agentRunTracing,
+		cloudBrowserAvailability,
 	);
 
 	return {
 		service,
 		logger,
 		agentRunTracing,
+		cloudBrowserAvailability,
 		provider,
 		handle,
 		onChunk,
@@ -962,6 +967,20 @@ describe('SystemAgentExecutionService', () => {
 			expect(threadGrants.grant).toHaveBeenCalledWith('thread-1', 'tool:write');
 			expect(threadGrants.revoke).toHaveBeenCalledWith('thread-1', 'tool:run');
 		});
+
+		it.each([true, false])(
+			'tells the turn whether the instance supports the cloud browser (%s)',
+			async (supported) => {
+				const { service, provider, cloudBrowserAvailability } = setup([textChunk]);
+				cloudBrowserAvailability.isSupportedOnInstance.mockReturnValue(supported);
+
+				await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+
+				expect(provider.prepareTurn.mock.calls[0][0].cloudBrowserSupportedOnInstance).toBe(
+					supported,
+				);
+			},
+		);
 
 		it('gives the turn the sandbox files of project agents only when their flag is on', async () => {
 			const off = setup([textChunk]);

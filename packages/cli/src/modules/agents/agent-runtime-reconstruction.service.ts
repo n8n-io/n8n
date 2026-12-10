@@ -1571,7 +1571,7 @@ export class AgentRuntimeReconstructionService {
 		const { CloudBrowserAvailabilityService } = await import(
 			'./cloud-browser/cloud-browser-availability.service.js'
 		);
-		return await Container.get(CloudBrowserAvailabilityService).isAvailable({
+		return await Container.get(CloudBrowserAvailabilityService).isAvailableForAgent({
 			rootAgentId,
 			agentId,
 		});
@@ -1599,7 +1599,10 @@ export class AgentRuntimeReconstructionService {
 			await createCloudBrowserTools({
 				sessions: Container.get(CloudBrowserSessionManager),
 				isAvailable: async () =>
-					await availability.isAvailable({ rootAgentId: parentAgentIdForDelegation, agentId }),
+					await availability.isAvailableForAgent({
+						rootAgentId: parentAgentIdForDelegation,
+						agentId,
+					}),
 				sessionAttribution: (threadId) =>
 					systemAgent?.cloudBrowserSessionAttribution?.({ agentId, threadId, parentThreadId }),
 				agentId,
