@@ -10,7 +10,6 @@ import { testDb, testModules } from '@n8n/backend-test-utils';
 import { CacheService } from '@n8n/backend-services';
 import { SettingsRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { UserError } from '@n8n/errors';
 import { DataSource, type Repository } from '@n8n/typeorm';
 import { Cipher } from 'n8n-core';
 import type * as openidClient from 'openid-client';
@@ -63,11 +62,6 @@ beforeEach(async () => {
 	await testDb.truncate(['TrustedSourceEntity', 'Settings']);
 	await Container.get(CacheService).reset();
 	discoveryMock.mockResolvedValue(new realClient.Configuration({ issuer: ISSUER }, 'sso-client'));
-	process.env.N8N_ENV_FEAT_SSO_TRUSTED_SOURCE = 'true';
-});
-
-afterEach(() => {
-	delete process.env.N8N_ENV_FEAT_SSO_TRUSTED_SOURCE;
 });
 
 afterAll(async () => {
@@ -81,15 +75,6 @@ const ssoSource = async () => {
 };
 
 describe('OIDC settings as a trusted source', () => {
-	it('does not write a source when the flag is off', async () => {
-		delete process.env.N8N_ENV_FEAT_SSO_TRUSTED_SOURCE;
-
-		await oidcService.updateConfig(settings());
-
-		expect(await storedSettings()).not.toBeNull();
-		expect(await rows.count()).toBe(0);
-	});
-
 	it('creates an admin source under the discovered issuer', async () => {
 		await oidcService.updateConfig(settings());
 
@@ -157,7 +142,7 @@ describe('OIDC settings as a trusted source', () => {
 		expect(await ssoSource()).toMatchObject({ issuer: 'https://other-idp.example.com' });
 	});
 
-	it('rolls back the settings when the issuer belongs to a system source', async () => {
+	it('saves the settings without a source when the issuer belongs to a system source', async () => {
 		await rows.save(
 			rows.create({
 				name: 'Built-in',
@@ -178,18 +163,17 @@ describe('OIDC settings as a trusted source', () => {
 				discoveryClaimedAt: null,
 			}),
 		);
-		const before = oidcService.getRedactedConfig();
 
-		const save = oidcService.updateConfig(settings({ clientId: 'other-client' }));
-		await expect(save).rejects.toThrow(UserError);
-		await expect(save).rejects.toThrow('built-in n8n trusted source');
+		await oidcService.updateConfig(settings({ clientId: 'other-client' }));
 
-		expect(await storedSettings()).toBeNull();
+		expect(await storedSettings()).toMatchObject({
+			value: expect.stringContaining('"clientId":"other-client"'),
+		});
+		expect(oidcService.getRedactedConfig().clientId).toBe('other-client');
 		expect(await store.listBySurface('sso-login')).toEqual([]);
-		expect(oidcService.getRedactedConfig()).toEqual(before);
 	});
 
-	it('rolls back the settings, the method and the move when the new source cannot be read', async () => {
+	it('saves the settings and the method, and rolls back the move, when the new source cannot be read', async () => {
 		await oidcService.updateConfig(settings());
 		const holder = await ssoSource();
 		const otherIssuer = 'https://other-idp.example.com';
@@ -214,25 +198,24 @@ describe('OIDC settings as a trusted source', () => {
 			new realClient.Configuration({ issuer: otherIssuer }, 'sso-client'),
 		);
 
-		await expect(
-			oidcService.updateConfig(
-				settings({
-					loginEnabled: false,
-					discoveryEndpoint: `${otherIssuer}/.well-known/openid-configuration`,
-				}),
-			),
-		).rejects.toThrow('cannot be read');
+		await oidcService.updateConfig(
+			settings({
+				loginEnabled: false,
+				discoveryEndpoint: `${otherIssuer}/.well-known/openid-configuration`,
+			}),
+		);
 
+		// The source write runs in its own transaction, so the old holder keeps the login.
 		const kept = await rows.findOneByOrFail({ id: holder.id });
 		expect(await Container.get(Cipher).decryptV2(kept.config)).toContain('"sso-login"');
 		expect(await storedSettings()).toMatchObject({
-			value: expect.stringContaining('"loginEnabled":true'),
+			value: expect.stringContaining('"loginEnabled":false'),
 		});
 		const method = await Container.get(SettingsRepository).findByKey(
 			'userManagement.authenticationMethod',
 		);
-		expect(method?.value).toBe('oidc');
-		expect(getCurrentAuthenticationMethod()).toBe('oidc');
+		expect(method?.value).toBe('email');
+		expect(getCurrentAuthenticationMethod()).toBe('email');
 	});
 
 	it('encrypts the client secret in the source row', async () => {

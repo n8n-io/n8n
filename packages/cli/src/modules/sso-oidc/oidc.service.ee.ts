@@ -1,5 +1,5 @@
 import { OidcConfigDto } from '@n8n/api-types';
-import { isEnvFeatureEnabled, Logger, ModuleRegistry } from '@n8n/backend-common';
+import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
 import { GlobalConfig } from '@n8n/config';
 import {
@@ -782,8 +782,8 @@ export class OidcService {
 			currentAuthenticationMethod,
 		);
 
-		// One transaction: a failed write leaves the settings, the source and the method as they were.
-		const sourceWrite = await this.transactionRunner.run({}, async (ctx) => {
+		// One transaction: a failed write leaves the settings and the method as they were.
+		await this.transactionRunner.run({}, async (ctx) => {
 			await this.settingsRepository.upsertByKey(
 				OIDC_PREFERENCES_DB_KEY,
 				JSON.stringify({
@@ -794,15 +794,6 @@ export class OidcService {
 				ctx,
 			);
 			await saveAuthenticationMethod(authenticationMethod, ctx);
-			return await store?.saveSsoLogin(
-				{
-					name: OIDC_TRUSTED_SOURCE_NAME,
-					issuer,
-					protocol: 'oidc',
-					config: fromOidcSettings(newConfig),
-				},
-				ctx,
-			);
 		});
 
 		// TODO: Discuss this in product
@@ -810,8 +801,7 @@ export class OidcService {
 		// 	 await this.deleteAllOidcIdentities();
 		// }
 
-		// In-memory state and the shared cache change only after the commit.
-		if (store && sourceWrite) await store.invalidateAfterSsoWrite(sourceWrite);
+		// In-memory state changes only after the commit.
 		this.oidcConfig = {
 			...newConfig,
 			discoveryEndpoint,
@@ -828,6 +818,38 @@ export class OidcService {
 		}
 
 		await this.broadcastReloadOIDCConfigurationCommand();
+
+		if (store) await this.storeAsTrustedSource(store, issuer, newConfig);
+	}
+
+	/**
+	 * Copies the saved settings to the trusted source for the provider, in a transaction of its own.
+	 * The login still reads the settings row, so a failure is logged and does not fail the save.
+	 */
+	private async storeAsTrustedSource(
+		store: TrustedSourceDbStore,
+		issuer: string,
+		settings: OidcConfigDto,
+	): Promise<void> {
+		try {
+			const write = await this.transactionRunner.run(
+				{},
+				async (ctx) =>
+					await store.saveSsoLogin(
+						{
+							name: OIDC_TRUSTED_SOURCE_NAME,
+							issuer,
+							protocol: 'oidc',
+							config: fromOidcSettings(settings),
+						},
+						ctx,
+					),
+			);
+			// After the commit, or another reader can cache the old rows again.
+			await store.invalidateAfterSsoWrite(write);
+		} catch (error) {
+			this.logger.error('Could not store the OIDC settings as a trusted source', { issuer, error });
+		}
 	}
 
 	/**
@@ -835,7 +857,6 @@ export class OidcService {
 	 * reads the settings row, so without the inbound-auth module the save skips the source.
 	 */
 	private trustedSourceStoreForSave(): TrustedSourceDbStore | undefined {
-		if (!isEnvFeatureEnabled('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE')) return undefined;
 		if (!this.moduleRegistry.isActive('inbound-auth-core')) {
 			this.logger.warn(
 				'The OIDC settings are not stored as a trusted source: the inbound-auth-core module is not active',
