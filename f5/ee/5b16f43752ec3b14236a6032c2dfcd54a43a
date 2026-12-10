@@ -1,0 +1,40 @@
+packages/cli/src/modules/n8n-packages/n8n-packages.types.ts
+  s_d8f20fc9febbf2::t_ab3e1ce853744c 353,359,421
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  s_d8f20fc9febbf2::t_ab3e1ce853744c 237,3641
+packages/cli/src/modules/promotions.ee/apply-preview.service.ts
+  s_d8f20fc9febbf2::t_ed0c29f03bae2a 175-176,306-308,328-331
+  s_d8f20fc9febbf2::t_acd6d369106c75 166-169
+  s_d8f20fc9febbf2::t_ab3e1ce853744c 153,160,170,172,263,267,270,277,285,326,334,336
+packages/cli/src/modules/promotions.ee/promotion-change.service.ts
+  s_d8f20fc9febbf2::t_ab3e1ce853744c 129-130,134
+packages/cli/src/modules/promotions.ee/promotion-environment.resolver.ts
+  s_d8f20fc9febbf2::t_ed0c29f03bae2a 84
+  s_d8f20fc9febbf2::t_ab3e1ce853744c 94,96
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/applyPackage.generated.yml
+  ai_agent 8
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  s_d8f20fc9febbf2::t_ed0c29f03bae2a 4526-4555
+  s_d8f20fc9febbf2::t_ab3e1ce853744c 4556
+packages/cli/src/modules/promotions.ee/apply-dependency-check.service.ts
+  s_d8f20fc9febbf2::t_acd6d369106c75 55-61
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_d8f20fc9febbf2::t_ab3e1ce853744c 88,1474,1476,1490,2117-2118
+  s_d8f20fc9febbf2::t_ed0c29f03bae2a 1452-1453,1464-1468,1479-1484
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "f5ee5b16f43752ec3b14236a6032c2dfcd54a43a",
+  "prompts": {},
+  "sessions": {
+    "s_d8f20fc9febbf2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6b7b4e2e-8874-41a4-9843-3743bd02a84c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}
