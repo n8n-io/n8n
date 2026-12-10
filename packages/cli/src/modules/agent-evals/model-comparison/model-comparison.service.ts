@@ -3,6 +3,7 @@ import type {
 	ModelComparisonStatus,
 	ModelComparisonSummary,
 } from '@n8n/api-types';
+import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ConflictError, NotFoundError } from '@n8n/errors';
 
@@ -11,6 +12,7 @@ import { AgentRepository } from '@/modules/agents/repositories/agent.repository'
 import { buildReport } from './comparison-report';
 import { modelKeyOf } from './model-key';
 import { assertAgentInProject } from '../agent-access';
+import { ReadableSessions } from '../gold-case/readable-sessions';
 import { ModelComparisonRunner } from './model-comparison-runner.service';
 import {
 	ModelComparisonRepository,
@@ -28,12 +30,35 @@ export class ModelComparisonService {
 		private readonly runs: ModelComparisonRunRepository,
 		private readonly runner: ModelComparisonRunner,
 		private readonly agents: AgentRepository,
+		private readonly readableSessions: ReadableSessions,
 	) {}
 
-	async get(projectId: string, agentId: string, id: string): Promise<ModelComparisonReport> {
+	/**
+	 * A case title is the first message of a session. The report leaves it out for a session that the
+	 * user cannot open, as the gold case list does.
+	 */
+	async get(
+		user: User,
+		projectId: string,
+		agentId: string,
+		id: string,
+	): Promise<ModelComparisonReport> {
 		await assertAgentInProject(this.agents, projectId, agentId);
 		const comparison = await this.findOrThrow(agentId, id);
-		return buildReport(comparison, await this.runs.listByComparison(id));
+		const report = buildReport(comparison, await this.runs.listByComparison(id));
+		const readable = await this.readableSessions.of(user.id, projectId, agentId, [
+			...report.cases.map(({ originalThreadId }) => originalThreadId),
+			...report.skipped.map(({ threadId }) => threadId),
+		]);
+		return {
+			...report,
+			cases: report.cases.map((row) =>
+				readable.has(row.originalThreadId) ? row : { ...row, caseTitle: '' },
+			),
+			skipped: report.skipped.map((row) =>
+				readable.has(row.threadId) ? row : { ...row, caseTitle: '' },
+			),
+		};
 	}
 
 	/** One query counts the runs of all comparisons. The list page polls it. */

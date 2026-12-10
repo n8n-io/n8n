@@ -69,7 +69,9 @@ function resultOf(run: ModelComparisonCaseRun): Result {
 		</thead>
 		<tbody>
 			<tr v-for="row in props.cases" :key="row.originalThreadId" data-test-id="comparison-case-row">
-				<td :class="$style.title">{{ row.caseTitle }}</td>
+				<td :class="$style.title">
+					{{ row.caseTitle || i18n.baseText('agentComparison.cases.hiddenCase') }}
+				</td>
 				<td v-for="model in props.models" :key="model.modelKey">
 					<div :class="$style.runs">
 						<span

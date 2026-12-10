@@ -166,7 +166,7 @@ describe('AgentModelComparisonController', () => {
 			comparisons.get.mockResolvedValue({ id: 'cmp-1' } as never);
 
 			expect(await controller.getModelComparison(comparisonReq())).toEqual({ id: 'cmp-1' });
-			expect(comparisons.get).toHaveBeenCalledWith('p-1', 'a-1', 'cmp-1');
+			expect(comparisons.get).toHaveBeenCalledWith(user, 'p-1', 'a-1', 'cmp-1');
 		});
 
 		it('does not hide a comparison that is not found', async () => {

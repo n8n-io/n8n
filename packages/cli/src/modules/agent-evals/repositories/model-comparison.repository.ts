@@ -81,36 +81,40 @@ export class ModelComparisonRepository {
 	}
 
 	/**
-	 * Ends the unfinished comparisons with no heartbeat since `cutoff`: no instance runs their job. A
-	 * comparison that another instance runs has a recent heartbeat, so it stays. Its queued and running
-	 * runs are cancelled in the same transaction, so the report shows no run as running. Returns how
-	 * many comparisons it ended.
+	 * Ends the unfinished comparisons with no heartbeat since `cutoff`: no instance runs their job. Each
+	 * comparison is ended in its own transaction. The update checks the heartbeat again, so a
+	 * comparison whose job wrote a heartbeat after the read stays, with its runs. Only an ended
+	 * comparison gets its queued and running runs cancelled. Returns how many comparisons it ended.
 	 */
 	async markStaleAsFailed(
 		cutoff: Date,
 		error: string,
 		ctx: OperationContext = {},
 	): Promise<number> {
-		return await this.table.runInTransaction(ctx, async (manager) => {
-			const stale = await manager.find(AgentModelComparison, {
-				select: { id: true },
-				where: { status: In(UNFINISHED), updatedAt: LessThan(cutoff) },
-			});
-			if (stale.length === 0) return 0;
-			const ids = stale.map(({ id }) => id);
-			const finishedAt = new Date();
-			await manager.update(
-				AgentModelComparisonRun,
-				{ comparisonId: In(ids), status: In(UNFINISHED) },
-				{ status: 'cancelled', finishedAt },
-			);
-			const result = await manager.update(
-				AgentModelComparison,
-				{ id: In(ids), status: In(UNFINISHED) },
-				{ status: 'failed', error, finishedAt },
-			);
-			return result.affected ?? 0;
+		const stale = await this.table.managerFor(ctx).find(AgentModelComparison, {
+			select: { id: true },
+			where: { status: In(UNFINISHED), updatedAt: LessThan(cutoff) },
 		});
+		let ended = 0;
+		for (const { id } of stale) {
+			const claimed = await this.table.runInTransaction(ctx, async (manager) => {
+				const finishedAt = new Date();
+				const result = await manager.update(
+					AgentModelComparison,
+					{ id, status: In(UNFINISHED), updatedAt: LessThan(cutoff) },
+					{ status: 'failed', error, finishedAt },
+				);
+				if ((result.affected ?? 0) === 0) return false;
+				await manager.update(
+					AgentModelComparisonRun,
+					{ comparisonId: id, status: In(UNFINISHED) },
+					{ status: 'cancelled', finishedAt },
+				);
+				return true;
+			});
+			if (claimed) ended += 1;
+		}
+		return ended;
 	}
 
 	/** `true` when the agent has a comparison that is queued or running. */

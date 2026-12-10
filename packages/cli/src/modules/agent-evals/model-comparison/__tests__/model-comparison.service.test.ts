@@ -1,5 +1,6 @@
 import { ConflictError, NotFoundError } from '@n8n/errors';
 import type { AgentRepository } from '@/modules/agents/repositories/agent.repository';
+import type { User } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
 import type {
@@ -10,6 +11,7 @@ import type {
 	ModelComparisonRunRepository,
 	RunRow,
 } from '../../repositories/model-comparison-run.repository';
+import type { ReadableSessions } from '../../gold-case/readable-sessions';
 import { ModelComparisonService } from '../model-comparison.service';
 import type { ModelComparisonRunner } from '../model-comparison-runner.service';
 
@@ -33,6 +35,8 @@ const comparison = (id: string, overrides: Partial<ComparisonRow> = {}) =>
 		...overrides,
 	}) as ComparisonRow;
 
+const user = mock<User>({ id: 'user-1' });
+
 const run = (id: string, status: RunRow['status']) =>
 	({
 		id,
@@ -55,12 +59,15 @@ describe('ModelComparisonService', () => {
 	const runs = mock<ModelComparisonRunRepository>();
 	const runner = mock<ModelComparisonRunner>();
 	const agents = mock<AgentRepository>();
-	const service = () => new ModelComparisonService(comparisons, runs, runner, agents);
+	const readableSessions = mock<ReadableSessions>();
+	const service = () =>
+		new ModelComparisonService(comparisons, runs, runner, agents, readableSessions);
 
 	beforeEach(() => {
 		vi.clearAllMocks();
 		runs.listByComparison.mockResolvedValue([]);
 		agents.existsByIdAndProjectId.mockResolvedValue(true);
+		readableSessions.of.mockImplementation(async (_user, _project, _agent, ids) => new Set(ids));
 	});
 
 	describe('get', () => {
@@ -68,16 +75,39 @@ describe('ModelComparisonService', () => {
 			comparisons.find.mockResolvedValue(comparison('cmp-1'));
 			runs.listByComparison.mockResolvedValue([run('r1', 'completed'), run('r2', 'queued')]);
 
-			const report = await service().get('project-1', 'agent-1', 'cmp-1');
+			const report = await service().get(user, 'project-1', 'agent-1', 'cmp-1');
 
 			expect(comparisons.find).toHaveBeenCalledWith('agent-1', 'cmp-1');
 			expect(report).toMatchObject({ id: 'cmp-1', totalRuns: 2, finishedRuns: 1 });
 		});
 
+		it('leaves out the title of a case whose session the user cannot read', async () => {
+			comparisons.find.mockResolvedValue(
+				comparison('cmp-1', {
+					skipped: [
+						{ goldCaseId: 'case-2', threadId: 'thread-2', caseTitle: 'Secret', reason: 'No goal.' },
+					],
+				}),
+			);
+			runs.listByComparison.mockResolvedValue([run('r1', 'completed')]);
+			readableSessions.of.mockResolvedValue(new Set());
+
+			const report = await service().get(user, 'project-1', 'agent-1', 'cmp-1');
+
+			expect(readableSessions.of).toHaveBeenCalledWith('user-1', 'project-1', 'agent-1', [
+				'thread-1',
+				'thread-2',
+			]);
+			expect(report.cases.map(({ caseTitle }) => caseTitle)).toEqual(['']);
+			expect(report.skipped.map(({ caseTitle }) => caseTitle)).toEqual(['']);
+		});
+
 		it('refuses a comparison that the agent does not have', async () => {
 			comparisons.find.mockResolvedValue(null);
 
-			await expect(service().get('project-1', 'agent-2', 'cmp-1')).rejects.toThrow(NotFoundError);
+			await expect(service().get(user, 'project-1', 'agent-2', 'cmp-1')).rejects.toThrow(
+				NotFoundError,
+			);
 		});
 	});
 
@@ -169,7 +199,7 @@ describe('ModelComparisonService', () => {
 		});
 
 		it.each([
-			['get', async () => await service().get('project-1', 'agent-1', 'cmp-1')],
+			['get', async () => await service().get(user, 'project-1', 'agent-1', 'cmp-1')],
 			['list', async () => await service().list('project-1', 'agent-1')],
 			['remove', async () => await service().remove('project-1', 'agent-1', 'cmp-1')],
 			['cancel', async () => await service().cancel('project-1', 'agent-1', 'cmp-1')],

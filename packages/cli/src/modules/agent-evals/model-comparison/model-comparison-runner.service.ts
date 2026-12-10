@@ -474,7 +474,8 @@ export class ModelComparisonRunner {
 	private async budgetIsUsedUp(job: Job, quiet = false): Promise<boolean> {
 		if (job.budgetUsedUp) return true;
 		try {
-			job.budgetUsedUp = await this.budget.isUsedUp(job.agentId, job.projectId);
+			// Runs check in parallel. A check that reads `false` must not undo another one that read `true`.
+			if (await this.budget.isUsedUp(job.agentId, job.projectId)) job.budgetUsedUp = true;
 		} catch (error) {
 			if (!quiet) throw error;
 			this.logger.warn('[ModelComparison] The budget of the agent was not read', {

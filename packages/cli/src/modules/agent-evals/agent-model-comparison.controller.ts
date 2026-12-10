@@ -114,7 +114,7 @@ export class AgentModelComparisonController {
 	): Promise<ModelComparisonReport> {
 		await this.flagGate.assertEnabled(req.user);
 		const { projectId, agentId, comparisonId } = req.params;
-		return await this.comparisons.get(projectId, agentId, comparisonId);
+		return await this.comparisons.get(req.user, projectId, agentId, comparisonId);
 	}
 
 	// Acts on a comparison that someone else may have started, so it is not `agent:execute`.

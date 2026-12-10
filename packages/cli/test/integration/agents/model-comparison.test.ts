@@ -209,10 +209,12 @@ describe('model comparison on the real agent runtime', () => {
 			}),
 		).toEqual([]);
 
-		const report = await Container.get(ModelComparisonService).get(project.id, agent.id, id);
+		const report = await Container.get(ModelComparisonService).get(owner, project.id, agent.id, id);
 		expect(report.models.map((model) => model.runs)).toEqual([2, 2]);
 		expect(report.models.map((model) => model.achieved)).toEqual([2, 2]);
 		expect(report.cases).toHaveLength(1);
+		// The owner can open the original session, so the report shows its title.
+		expect(report.cases[0].caseTitle).not.toBe('');
 
 		await Container.get(ModelComparisonService).remove(project.id, agent.id, id);
 		expect(await Container.get(ModelComparisonRunRepository).listByComparison(id)).toEqual([]);
@@ -289,7 +291,7 @@ describe('model comparison on the real agent runtime', () => {
 			goldCases.setState(owner, stranger.id, agent.id, goldCase.threadId, 'empty'),
 		).rejects.toThrow(NotFoundError);
 		await expect(comparisons.list(stranger.id, agent.id)).rejects.toThrow(NotFoundError);
-		await expect(comparisons.get(stranger.id, agent.id, comparison.id)).rejects.toThrow(
+		await expect(comparisons.get(owner, stranger.id, agent.id, comparison.id)).rejects.toThrow(
 			NotFoundError,
 		);
 		await expect(comparisons.cancel(stranger.id, agent.id, comparison.id)).rejects.toThrow(

@@ -52,6 +52,14 @@ describe('AgentModelComparisonCases', () => {
 		expect(wrapper.text()).toContain('openai/gpt-4o');
 	});
 
+	it('shows a label for a case with no title', () => {
+		const wrapper = mount(AgentModelComparisonCases, {
+			props: { cases: [{ ...cases[0], caseTitle: '' }], models },
+		});
+
+		expect(wrapper.text()).toContain('agentComparison.cases.hiddenCase');
+	});
+
 	it('shows a result for every repeat, by its verdict or its status', () => {
 		const wrapper = render();
 

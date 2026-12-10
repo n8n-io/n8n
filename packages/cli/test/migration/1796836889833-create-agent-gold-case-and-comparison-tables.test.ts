@@ -9,7 +9,7 @@ import { DbConnection } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
-const migration = 'CreateAgentGoldCaseAndComparisonTables1796812286943';
+const migration = 'CreateAgentGoldCaseAndComparisonTables1796836889833';
 
 const tables = [
 	'agent_gold_case',

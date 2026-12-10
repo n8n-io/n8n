@@ -10997,6 +10997,7 @@
 	"agentComparison.table.counts": "{achieved} achieved, {notAchieved} not achieved, {inconclusive} inconclusive, {failed} failed",
 	"agentComparison.table.costRuns": "Cost known for {count} of {runs} runs",
 	"agentComparison.cases.case": "Case",
+	"agentComparison.cases.hiddenCase": "A session that you cannot open",
 	"agentComparison.cases.openReplay": "Open the replay of {model}, run {number}",
 	"agentComparison.result.achieved": "Goal achieved",
 	"agentComparison.result.not_achieved": "Goal not achieved",

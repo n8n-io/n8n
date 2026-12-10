@@ -101,7 +101,8 @@ All routes are under `/projects/:projectId/agents/v2/:agentId`. Every handler ch
 - Every run of a case is graded against the goal of the original session. The goal check does not look
   for the goal again in the replay, so the simulated user cannot change it.
 - A user only sees and replays the gold cases whose original session they can open. The other cases are
-  skipped with a reason and no title.
+  skipped with a reason and no title. The report also leaves out the title of a case whose session the
+  reader cannot open.
 
 ## Limits
 

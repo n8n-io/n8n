@@ -669,6 +669,32 @@ describe('ModelComparisonRunner', () => {
 		expect(comparisonStatuses().at(-1)).toBe('failed');
 	});
 
+	it('keeps the budget used up when a slower check of another run reads it as not used up', async () => {
+		let slowCheck: (value: boolean) => void = () => {};
+		budget.isUsedUp
+			.mockResolvedValueOnce(false)
+			.mockImplementationOnce(
+				async () =>
+					await new Promise<boolean>((resolve) => {
+						slowCheck = resolve;
+					}),
+			)
+			.mockImplementationOnce(async () => {
+				// The fast check sees the used up budget. The slow one ends after it.
+				setTimeout(() => slowCheck(false), 10);
+				return true;
+			})
+			.mockResolvedValue(false);
+
+		await start();
+		await finished();
+
+		expect(calls).toBe(1);
+		for (const id of ['run-1', 'run-2', 'run-3']) {
+			expect(lastPatch(id)).toMatchObject({ status: 'cancelled', error: BUDGET_USED_UP });
+		}
+	});
+
 	it('grades every run against the goal of the case', async () => {
 		await start();
 		await finished();

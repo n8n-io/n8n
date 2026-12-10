@@ -16,7 +16,7 @@ const UUID_COMMENT = 'UUIDv7, made by the application';
  * A run keeps the original session and a title, because the user can remove a gold case after a
  * comparison. No release contains these tables: the feature is behind a flag.
  */
-export class CreateAgentGoldCaseAndComparisonTables1796812286943 implements ReversibleMigration {
+export class CreateAgentGoldCaseAndComparisonTables1796836889833 implements ReversibleMigration {
 	async up(context: MigrationContext) {
 		await this.createGoldCaseTable(context);
 		await this.createComparisonTable(context);
