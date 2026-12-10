@@ -41,6 +41,7 @@ export function applyAccessChanges(
 		).action;
 
 	return placeFewestRules(
+		'instance',
 		instance.rules,
 		changes,
 		resolvers,
@@ -79,6 +80,7 @@ export function applyProjectAccessChanges(
 	);
 
 	return placeFewestRules(
+		'project',
 		project.rules,
 		changes,
 		resolvers,
@@ -92,6 +94,7 @@ export function applyProjectAccessChanges(
  * then give the requested access. Changes that are not verdict changes get their rule as asked.
  */
 function placeFewestRules(
+	scope: 'instance' | 'project',
 	rules: readonly PolicyRule[],
 	changes: readonly TypeAccessChange[],
 	resolvers: PlacementResolvers,
@@ -114,7 +117,9 @@ function placeFewestRules(
 
 	for (const change of changes.filter(isVerdictChange)) {
 		if (verdictOf(working, change.type) !== change.access) {
-			throw new UnexpectedError(`The rules do not give "${change.type}" "${change.access}"`);
+			throw new UnexpectedError(
+				`The ${scope} rules do not give "${change.type}" "${change.access}"`,
+			);
 		}
 	}
 
