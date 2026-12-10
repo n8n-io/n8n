@@ -919,6 +919,13 @@ describe('SystemAgentExecutionService', () => {
 			await off.service.consume(claimFor(), user, new AbortController().signal, vi.fn());
 			expect(off.provider.prepareTurn.mock.calls[0][0].sandboxFiles).toBeUndefined();
 
+			// The hook is optional: a provider without it gets none.
+			const withoutHook = setup([textChunk]);
+			withoutHook.sandboxFiles.isEnabled.mockResolvedValue(true);
+			Reflect.deleteProperty(withoutHook.provider, 'usesSandboxFiles');
+			await withoutHook.service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+			expect(withoutHook.provider.prepareTurn.mock.calls[0][0].sandboxFiles).toBeUndefined();
+
 			const on = setup([textChunk]);
 			on.provider.usesSandboxFiles.mockResolvedValue(true);
 			await on.service.consume(claimFor(), user, new AbortController().signal, vi.fn());
