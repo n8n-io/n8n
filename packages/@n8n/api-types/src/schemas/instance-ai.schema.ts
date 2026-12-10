@@ -2189,6 +2189,7 @@ export interface InstanceAiCloudBrowserLoginToSaveResponse {
  * - `workflow_error_nudge` — nudge on a workflow error toast that opens the Assistant to fix the run
  * - `credential_edit` — credential setup help from the credential edit modal
  * - `credentials_list` — credential setup help from the credentials list
+ * - `executions_list` — "Fix with Assistant" in the menu of a failed execution in the executions list
  * - `agent_builder_page` — Instance AI hand-off from the agent builder
  * - `app_builder_page` — Instance AI hand-off from the app builder
  * - `mcp_server_page` — the Assistant panel or hand-off of a custom MCP server page
@@ -2217,6 +2218,7 @@ export const INSTANCE_AI_THREAD_SOURCES = [
 	'workflow_error_nudge',
 	'credential_edit',
 	'credentials_list',
+	'executions_list',
 	'agent_builder_page',
 	'app_builder_page',
 	'mcp_server_page',
@@ -2905,6 +2907,8 @@ export const INSTANCE_AI_MODEL_CREDENTIAL_TYPES = [
 	'aws',
 	'awsAssumeRole',
 	'googleVertexAiApi',
+	'azureOpenAiApi',
+	'azureEntraCognitiveServicesOAuth2Api',
 ] as const;
 
 export const INSTANCE_AI_SEARCH_CREDENTIAL_TYPES = ['braveSearchApi', 'searXngApi'] as const;

@@ -3,6 +3,7 @@ import type { PolicyAction } from '@n8n/api-types';
 import type { PolicySaveResult } from './policyAccessState';
 import {
 	useRestrictReviewStore,
+	type ReviewedAccess,
 	type ReviewUsageSource,
 } from './restrict-review/restrict-review.store';
 import type { TypeAccessRow } from './typeAccessTable.types';
@@ -30,35 +31,48 @@ export function useTypeAccessChanges(kind: RestrictedTypeKind, options: TypeAcce
 
 	/**
 	 * Gives the types the same access in one save. Types that cannot change here, or that already
-	 * have the access, are left out. A restriction saves only when `review` approves it. Returns
-	 * how many types the save changed, or `null` when nothing saved.
+	 * have the access, are left out. A change that takes an allowed type away from workflows saves
+	 * only when `review` approves it. Returns how many types the save changed, or `null` when
+	 * nothing saved.
 	 */
 	async function applyChange(
 		selected: readonly SelectedType[],
 		access: PolicyAction,
-		review: (toChange: SelectedType[]) => Promise<boolean>,
+		review: (toReview: SelectedType[], access: ReviewedAccess, total: number) => Promise<boolean>,
 	): Promise<number | null> {
 		if (options.actions && !options.actions.includes(access)) return null;
 
-		const editable = selected.filter(({ name }) => options.rowOf(name)?.editable);
-		// A restriction that still waits for its review does not show yet, so the filter below
-		// would drop the choice that replaces it.
-		if (access !== 'deny') {
-			restrictReview.supersede(
-				kind,
-				editable.map(({ name }) => name),
-			);
-		}
+		const editable = selected.flatMap((type) => {
+			const row = options.rowOf(type.name);
+			return row?.editable ? [{ type, current: row.access }] : [];
+		});
+		// Projects decide restricts an allowed type in every project without an allow rule, but
+		// loosens a restricted one.
+		const needsReview = ({ current }: { current: PolicyAction }) =>
+			access === 'deny' || (access === 'delegate' && current === 'allow');
+		// A change that still waits for its review does not show yet, so the filter below would drop
+		// the choice that replaces it.
+		restrictReview.supersede(
+			kind,
+			editable.filter((entry) => !needsReview(entry)).map(({ type }) => type.name),
+		);
 
 		// A save of the current access is not a no-op: the server can add a rule that names the type.
 		const toChange = editable.filter(
-			({ name }) => options.rowOf(name)?.access !== access || isUnsaved(name),
+			({ type, current }) => current !== access || isUnsaved(type.name),
 		);
 		if (toChange.length === 0) return null;
+		const toReview = toChange.filter(needsReview).map(({ type }) => type);
 		// A refused review leaves no pending entry, so the rows keep their access.
-		if (access === 'deny' && !(await review(toChange))) return null;
+		if (
+			access !== 'allow' &&
+			toReview.length > 0 &&
+			!(await review(toReview, access, toChange.length))
+		) {
+			return null;
+		}
 
-		const names = toChange.map(({ name }) => name);
+		const names = toChange.map(({ type }) => type.name);
 		const changes = names.map((name): [string, PendingChange] => [name, start(name, access)]);
 		const result = await options.save(names, access);
 		settle(changes);
@@ -70,12 +84,12 @@ export function useTypeAccessChanges(kind: RestrictedTypeKind, options: TypeAcce
 		await applyChange(
 			[{ name: typeName, label }],
 			access,
-			async ([type]) =>
-				await restrictReview.reviewChange(options.usage, kind, type.name, type.label),
+			async ([type], reviewed) =>
+				await restrictReview.reviewChange(options.usage, kind, reviewed, type.name, type.label),
 		);
 	}
 
-	/** A bulk restriction asks once for all the selected types in use. */
+	/** A bulk change that needs a review asks once for all the selected types in use. */
 	async function changeAccessMany(
 		selected: readonly SelectedType[],
 		access: PolicyAction,
@@ -83,7 +97,8 @@ export function useTypeAccessChanges(kind: RestrictedTypeKind, options: TypeAcce
 		const count = await applyChange(
 			selected,
 			access,
-			async (toChange) => await restrictReview.reviewBulkRestrict(options.usage, kind, toChange),
+			async (toReview, reviewed, total) =>
+				await restrictReview.reviewBulkRestrict(options.usage, kind, reviewed, toReview, total),
 		);
 		if (count === null) return false;
 		options.onBulkSaved?.(access, count);
