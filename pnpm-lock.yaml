@@ -8074,6 +8074,9 @@ importers:
       '@n8n/backend-common':
         specifier: workspace:*
         version: link:../../../@n8n/backend-common
+      '@n8n/backend-network':
+        specifier: workspace:*
+        version: link:../../../@n8n/backend-network
       '@n8n/backend-services':
         specifier: workspace:*
         version: link:../../../@n8n/backend-services
@@ -8086,6 +8089,9 @@ importers:
       '@n8n/constants':
         specifier: workspace:*
         version: link:../../../@n8n/constants
+      '@n8n/decorators':
+        specifier: workspace:*
+        version: link:../../../@n8n/decorators
       '@n8n/di':
         specifier: workspace:*
         version: link:../../../@n8n/di
