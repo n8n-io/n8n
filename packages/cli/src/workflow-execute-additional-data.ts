@@ -899,8 +899,12 @@ async function startExecution(
 
 		// The engine runs the first node at once, so a cancel after the start can come too late
 		// to stop it. Nothing awaits between this check and the attach below.
-		if (activeExecutions.refusesNewInProcessExecutions()) {
+		if (activeExecutions.isRefusingNewInProcessExecutions()) {
 			isRefusedForShutdown = true;
+			Container.get(Logger).warn(
+				'Refused to start a sub-workflow because the worker is shutting down',
+				{ executionId, workflowId: workflowData.id },
+			);
 			throw new SystemShutdownExecutionCancelledError(executionId);
 		}
 
@@ -956,8 +960,6 @@ async function startExecution(
 			fullExecutionData.workflowId = workflowData.id;
 		}
 
-		activeExecutions.finalizeExecution(executionId, fullRunData);
-
 		// The engine's own save may have finished the run already. Only the write that did records `ended`.
 		const saveFailure = async () => {
 			const { ended } = await Container.get(ExecutionPersistence).saveExecutionOutcome(
@@ -1010,6 +1012,10 @@ async function startExecution(
 		} catch (recordError) {
 			logUnrecordedFailure(recordError);
 		}
+
+		// Unregister only after the save: a draining process can exit as soon as nothing is
+		// registered, and a detached caller does not wait for this run.
+		activeExecutions.finalizeExecution(executionId, fullRunData);
 
 		// The engine mutates `runData.executionData` in place, so a mid-run crash may leave
 		// credential flags on already-executed tasks.

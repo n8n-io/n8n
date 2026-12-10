@@ -25,11 +25,7 @@ describe('ProcessInternalsService', () => {
 			queueListeners: 7,
 			runningJobs: 0,
 		});
-		activeExecutions.getDiagnosticCounts.mockReturnValue({
-			executions: 2,
-			responseModes: 1,
-			cancellingExecutions: 0,
-		});
+		activeExecutions.getDiagnosticCounts.mockReturnValue({ executions: 2, responseModes: 1 });
 		activeWorkflowTriggers.getDiagnosticCounts.mockReturnValue({ workflows: 4 });
 		scheduledTaskManager.getDiagnosticCounts.mockReturnValue({ crons: 2 });
 		waitTracker.getDiagnosticCounts.mockReturnValue({ waitingExecutions: 6 });
@@ -64,7 +60,6 @@ describe('ProcessInternalsService', () => {
 			'scaling.runningJobs': 0,
 			'activeExecutions.executions': 2,
 			'activeExecutions.responseModes': 1,
-			'activeExecutions.cancellingExecutions': 0,
 			'triggers.workflows': 4,
 			'scheduledTasks.crons': 2,
 			'waitTracker.waitingExecutions': 6,
@@ -93,7 +88,6 @@ describe('ProcessInternalsService', () => {
 				'scaling.runningJobs',
 				'activeExecutions.executions',
 				'activeExecutions.responseModes',
-				'activeExecutions.cancellingExecutions',
 			]);
 			expect(waitTracker.getDiagnosticCounts).not.toHaveBeenCalled();
 		},

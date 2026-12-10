@@ -302,7 +302,6 @@ export class ScalingService {
 			this.jobProcessor.suspendRunningJobs();
 		}
 
-		let isRefusingNewInProcessExecutions = false;
 		let hasWarnedOfDrainTimeout = false;
 
 		// Cancel the stragglers rather than leave them to run. A queued job can wait on an
@@ -310,12 +309,9 @@ export class ScalingService {
 		const cancelInProcessExecutions = async () => {
 			if (drainTimeoutMs <= 0 || isWithinDrainBudget()) return;
 
-			if (!isRefusingNewInProcessExecutions) {
-				// A queued job that is still running can start a new sub-workflow, e.g. after an
-				// LLM call, or when an agent tool gets a cancellation back as text and tries again.
-				this.activeExecutions.refuseNewInProcessExecutions();
-				isRefusingNewInProcessExecutions = true;
-			}
+			// A queued job that is still running can start a new sub-workflow, e.g. after an
+			// LLM call, or when an agent tool gets a cancellation back as text and tries again.
+			this.activeExecutions.refuseNewInProcessExecutions();
 
 			if (!hasInProcessExecutionsToDrain()) return;
 

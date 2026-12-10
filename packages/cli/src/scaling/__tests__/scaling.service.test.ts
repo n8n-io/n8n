@@ -694,7 +694,7 @@ describe('ScalingService', () => {
 
 					await vi.advanceTimersByTimeAsync(1);
 
-					expect(activeExecutions.refuseNewInProcessExecutions).toHaveBeenCalledTimes(1);
+					expect(activeExecutions.refuseNewInProcessExecutions).toHaveBeenCalled();
 					expect(scopedLogger.warn).not.toHaveBeenCalled();
 
 					runningJobIds = [];
@@ -723,7 +723,7 @@ describe('ScalingService', () => {
 					// The write gets half of the 400ms left of the window.
 					expect(activeExecutions.cancelRunningExecutions).toHaveBeenCalledExactlyOnceWith(200);
 					// From the budget on, a new in-process run is refused before it starts.
-					expect(activeExecutions.refuseNewInProcessExecutions).toHaveBeenCalledTimes(1);
+					expect(activeExecutions.refuseNewInProcessExecutions).toHaveBeenCalled();
 
 					// The queued-job wait stays unbounded.
 					await vi.advanceTimersByTimeAsync(10_000);
@@ -789,7 +789,7 @@ describe('ScalingService', () => {
 
 					expect(hasStopped).toBe(true);
 					expect(activeExecutions.cancelRunningExecutions).toHaveBeenCalledTimes(2);
-					expect(activeExecutions.refuseNewInProcessExecutions).toHaveBeenCalledTimes(1);
+					expect(activeExecutions.refuseNewInProcessExecutions).toHaveBeenCalled();
 					expect(
 						scopedLogger.warn.mock.calls.filter(([message]) =>
 							String(message).startsWith('Drain timeout reached'),

@@ -137,7 +137,6 @@ describe('ActiveExecutions', () => {
 		expect(activeExecutions.getDiagnosticCounts()).toEqual({
 			executions: 0,
 			responseModes: 0,
-			cancellingExecutions: 0,
 		});
 
 		const executionId = await activeExecutions.addNewRun(executionData, admission);
@@ -145,7 +144,6 @@ describe('ActiveExecutions', () => {
 		expect(activeExecutions.getDiagnosticCounts()).toEqual({
 			executions: 1,
 			responseModes: 1,
-			cancellingExecutions: 0,
 		});
 
 		const completed = activeExecutions.getPostExecutePromise(executionId);
@@ -154,7 +152,6 @@ describe('ActiveExecutions', () => {
 		expect(activeExecutions.getDiagnosticCounts()).toEqual({
 			executions: 0,
 			responseModes: 0,
-			cancellingExecutions: 0,
 		});
 	});
 
@@ -1083,9 +1080,22 @@ describe('ActiveExecutions', () => {
 			vi.useRealTimers();
 		});
 
-		test('Should not cancel an execution again while its first cancellation is recorded', async () => {
+		test('Should stop the engine before it waits for the cancellation to be recorded', async () => {
 			const executionId = await addExecutionWithStatus('running');
 			activeExecutions.attachWorkflowExecution(executionId, workflowExecution);
+			executionCancelService.markAsCanceled.mockReturnValueOnce(new Promise(() => {}));
+
+			void activeExecutions.cancelRunningExecutions(1_000);
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			// While the write is pending, the engine must not run its next node.
+			expect(workflowExecution.cancel).toHaveBeenCalled();
+		});
+
+		test('Should still cancel an execution that starts to wait while its cancellation is recorded', async () => {
+			const executionId = await addExecutionWithStatus('running');
+			activeExecutions.attachWorkflowExecution(executionId, workflowExecution);
+			const postExecute = activeExecutions.getPostExecutePromise(executionId);
 
 			let finishRecording = () => {};
 			executionCancelService.markAsCanceled.mockReturnValueOnce(
@@ -1094,18 +1104,28 @@ describe('ActiveExecutions', () => {
 				}),
 			);
 
-			const postExecute = activeExecutions.getPostExecutePromise(executionId);
-			const firstCancel = activeExecutions.cancelRunningExecutions();
+			const cancelling = activeExecutions.cancelRunningExecutions();
+			// A Wait node puts the in-process execution to wait while the write is pending.
+			activeExecutions.setStatus(executionId, 'waiting');
+			finishRecording();
+			await cancelling;
 
+			expect(workflowExecution.cancel).toHaveBeenCalled();
+			await expect(postExecute).rejects.toThrow(SystemShutdownExecutionCancelledError);
+		});
+
+		// A draining worker sweeps repeatedly, so a later sweep must not cancel the same run again.
+		test('Should not cancel an execution again in a later sweep', async () => {
+			const executionId = await addExecutionWithStatus('running');
+			activeExecutions.attachWorkflowExecution(executionId, workflowExecution);
+			const postExecute = activeExecutions.getPostExecutePromise(executionId);
+
+			await expect(activeExecutions.cancelRunningExecutions()).resolves.toEqual([executionId]);
 			await expect(activeExecutions.cancelRunningExecutions()).resolves.toEqual([]);
 
-			finishRecording();
-			await expect(firstCancel).resolves.toEqual([executionId]);
 			expect(executionCancelService.markAsCanceled).toHaveBeenCalledTimes(1);
-
+			expect(workflowExecution.cancel).toHaveBeenCalledTimes(1);
 			await expect(postExecute).rejects.toThrow(SystemShutdownExecutionCancelledError);
-			// The cancellation is forgotten once the run settles, so a long drain does not leak.
-			expect(activeExecutions.getDiagnosticCounts().cancellingExecutions).toBe(0);
 		});
 	});
 
@@ -1113,13 +1133,13 @@ describe('ActiveExecutions', () => {
 	// then runs until the force exit (CET-593).
 	describe('refuseNewInProcessExecutions', () => {
 		test('Should not refuse new in-process executions before it is called', () => {
-			expect(activeExecutions.refusesNewInProcessExecutions()).toBe(false);
+			expect(activeExecutions.isRefusingNewInProcessExecutions()).toBe(false);
 		});
 
 		test('Should refuse new in-process executions once it is called', () => {
 			activeExecutions.refuseNewInProcessExecutions();
 
-			expect(activeExecutions.refusesNewInProcessExecutions()).toBe(true);
+			expect(activeExecutions.isRefusingNewInProcessExecutions()).toBe(true);
 		});
 	});
 
