@@ -17,6 +17,7 @@ import {
 } from '../execution-store';
 import {
 	stepKeyId,
+	type ActionsDeclaration,
 	type StepSlots,
 	type StepStatus,
 	type WaitDeclaration,
@@ -185,6 +186,8 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 		renewSettledStep: vi.fn(),
 		acknowledgeSettledStep: vi.fn(),
 		failWaitingStep: vi.fn().mockResolvedValue(true),
+		recordRound: vi.fn().mockResolvedValue(true),
+		hasRounds: vi.fn().mockResolvedValue(false),
 		...overrides,
 	} satisfies StepStore;
 }
@@ -1817,6 +1820,137 @@ describe('StepReadyHandler sub-executions', () => {
 			[[{ json: { shaped: true } }]],
 			null,
 		);
+	});
+});
+
+describe('StepReadyHandler actions', () => {
+	const actions: ActionsDeclaration = {
+		actions: [
+			{ nodeId: 'b', inputs: { kind: 'raw', value: [[{ json: { q: 1 } }]] }, metadata: { id: 1 } },
+			{ nodeId: 'b', inputs: { kind: 'raw', value: [null] }, metadata: null },
+		],
+		payload: { messages: ['hi'] },
+	};
+	const subExecution = {
+		executionId: 'exec-sub',
+		workflowId: 'wf-sub',
+		graph,
+		workflow: {},
+		triggerOutputs: [[{ json: {} }]],
+	};
+
+	function setup(result: unknown, stepStore = makeStepStore()) {
+		const executionStore = makeExecutionStore();
+		const queue = makeQueue();
+		const lifecycleEventPublisher = makeLifecycleEventPublisher();
+		const onStepSuspended = vi.fn();
+		const subExecutionStarter = makeSubExecutionStarter();
+		const handler = makeHandler(
+			executionStore,
+			stepStore,
+			queue,
+			{ v1StepExecutor: { execute: vi.fn().mockResolvedValue(result) } },
+			lifecycleEventPublisher,
+			noopExecutionResponseSender,
+			onStepSuspended,
+			subExecutionStarter,
+		);
+		return {
+			handler,
+			stepStore,
+			executionStore,
+			queue,
+			lifecycleEventPublisher,
+			onStepSuspended,
+			subExecutionStarter,
+		};
+	}
+
+	const failedWith = (message: string) =>
+		expect.objectContaining({ message: expect.stringContaining(message) as string });
+
+	it('records the round and announces nothing when the executor declares actions', async () => {
+		const { handler, stepStore, executionStore, queue, lifecycleEventPublisher, onStepSuspended } =
+			setup({ actions });
+
+		await handler.handle(event);
+
+		expect(stepStore.recordRound).toHaveBeenCalledExactlyOnceWith('step-a', 1, actions);
+		expect(stepStore.suspendStep).not.toHaveBeenCalled();
+		expect(stepStore.completeStep).not.toHaveBeenCalled();
+		expect(stepStore.failStep).not.toHaveBeenCalled();
+		expect(vi.mocked(lifecycleEventPublisher.publish).mock.calls.map(([e]) => e.type)).toEqual([
+			'step:started',
+		]);
+		expect(onStepSuspended).not.toHaveBeenCalled();
+		expect(executionStore.refreshLiveStatus).not.toHaveBeenCalled();
+		expect(queue.publish).not.toHaveBeenCalled();
+	});
+
+	it('announces nothing when the round is not recorded', async () => {
+		const stepStore = makeStepStore({}, { recordRound: vi.fn().mockResolvedValue(false) });
+		const { handler, queue, lifecycleEventPublisher } = setup({ actions }, stepStore);
+
+		await handler.handle(event);
+
+		expect(vi.mocked(lifecycleEventPublisher.publish).mock.calls.map(([e]) => e.type)).toEqual([
+			'step:started',
+		]);
+		expect(queue.publish).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		['a wait', { wait: { resumeBinding: 'execution' } }],
+		['an awaited sub-execution', { subExecution: { ...subExecution, awaited: true } }],
+		[
+			'a detached sub-execution',
+			{ subExecution: { ...subExecution, awaited: false, outputs: [] } },
+		],
+	])('fails a step that declared actions before, when it declares %s', async (_, result) => {
+		const stepStore = makeStepStore({}, { hasRounds: vi.fn().mockResolvedValue(true) });
+		const { handler, subExecutionStarter } = setup(result, stepStore);
+
+		await handler.handle(event);
+
+		expect(stepStore.hasRounds).toHaveBeenCalledWith('step-a');
+		expect(stepStore.suspendStep).not.toHaveBeenCalled();
+		expect(subExecutionStarter.start).not.toHaveBeenCalled();
+		expect(stepStore.failStep).toHaveBeenCalledWith(
+			'step-a',
+			1,
+			failedWith('after it declared actions'),
+		);
+	});
+
+	it.each([
+		[
+			'the round write',
+			{ recordRound: vi.fn().mockRejectedValue(new Error('db down')) },
+			{ actions },
+		],
+		[
+			'the read of its rounds',
+			{ hasRounds: vi.fn().mockRejectedValue(new Error('db down')) },
+			{ wait: { resumeBinding: 'execution' } },
+		],
+	])(
+		'propagates a store error from %s and does not fail the step',
+		async (_, overrides, result) => {
+			const { handler, stepStore, queue } = setup(result, makeStepStore({}, overrides));
+
+			await expect(handler.handle(event)).rejects.toThrow('db down');
+
+			expect(stepStore.failStep).not.toHaveBeenCalled();
+			expect(queue.publish).not.toHaveBeenCalled();
+		},
+	);
+
+	it('completes a step whose result has outputs and other keys set to undefined', async () => {
+		const { handler, stepStore } = setup({ outputs: [[]], wait: undefined, actions: undefined });
+
+		await handler.handle(event);
+
+		expect(stepStore.completeStep).toHaveBeenCalledWith('step-a', 1, [[]], null);
 	});
 });
 

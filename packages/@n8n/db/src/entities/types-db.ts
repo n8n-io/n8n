@@ -19,7 +19,7 @@ import type {
 	ExecutionTracingContext,
 	WorkflowEngineType,
 } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import type { OperationContext } from '../services/transaction';
 import type { CredentialUsageScope, CredentialsEntity } from './credentials-entity';

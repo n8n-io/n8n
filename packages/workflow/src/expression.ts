@@ -15,7 +15,7 @@ import {
 } from '@n8n/expression-runtime';
 import { DateTime, Duration, Interval } from 'luxon';
 
-import { IsolateError, UnexpectedError, UserError } from './errors';
+import { IsolateError, UserError } from './errors';
 import { ExpressionEngineError } from './errors/expression-engine.error';
 import { ExpressionExtensionError } from './errors/expression-extension.error';
 import { ExpressionError } from './errors/expression.error';
@@ -919,6 +919,7 @@ export class Expression {
 			throw new ExpressionEngineError({
 				level: 'error',
 				extra: { engine: this.expressionEngine },
+				reason: 'not_started',
 			});
 		}
 		return evaluateExpression(expression, data);
@@ -1133,8 +1134,13 @@ export class Expression {
 		// exception — it falls back to legacy below, so a policy that blocks WASM
 		// leaves expression previews working instead of breaking the editor.
 		if (!evaluator && Expression.isVmEngineSelected() && !IS_FRONTEND) {
-			throw new UnexpectedError(
+			throw new ExpressionEngineError(
 				`The ${Expression.expressionEngine} expression engine has not been initialized. Call Expression.initExpressionEngine() during application startup.`,
+				{
+					level: 'error',
+					extra: { engine: Expression.expressionEngine },
+					reason: 'not_started',
+				},
 			);
 		}
 

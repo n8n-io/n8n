@@ -135,6 +135,11 @@ export const TYPE_AVAILABILITY_POLICIES_TELEMETRY = defineTelemetryEvents({
 			not_loaded_warning_count: z
 				.number()
 				.describe('Saved rules that name a package or type this instance has not loaded'),
+			blocked_by_instance_warning_count: z
+				.number()
+				.describe(
+					'Saved project allow rules that change nothing, because the instance policy denies every type they match. Always 0 at instance scope',
+				),
 			version: z.number().describe('The scope version after the write'),
 			origin: z
 				.enum(['save', 'add-project-policy'])
@@ -142,6 +147,21 @@ export const TYPE_AVAILABILITY_POLICIES_TELEMETRY = defineTelemetryEvents({
 				.describe(
 					"'add-project-policy' is the one-call create from the Add project policy dialog. It reports one event for each kind that had no project policy, with no rules and the allow default action",
 				),
+		}),
+	},
+	USER_DELETED_TYPE_AVAILABILITY_POLICY: {
+		name: 'User deleted type availability policy',
+		description:
+			'A project policy of one kind (node types or credential types) was deleted. The project policy page and the bulk delete on the all projects list both report here. One event for each kind deleted, so a delete of both kinds reports two rows. The rule counts describe the deleted policy. Fires only after the delete commits.',
+		properties: z.object({
+			user_id: userId,
+			source,
+			kind,
+			project_id: z.string().describe('The project whose policy was deleted'),
+			default_action: z
+				.enum(['allow', 'deny', 'delegate'])
+				.describe('What the deleted policy decided for a type that no rule matched'),
+			...ruleCounts,
 		}),
 	},
 	USER_UPDATED_TYPE_AVAILABILITY_POLICY_DOCUMENT: {
@@ -179,16 +199,33 @@ export const TYPE_AVAILABILITY_POLICIES_TELEMETRY = defineTelemetryEvents({
 	USER_OPENED_TYPE_ACCESS_DIALOG: {
 		name: 'User opened type access dialog',
 		description:
-			'An admin opened the access dialog of one node or credential type on the instance policy page. Fires once the page knows the type, so a link to a type that the instance does not have does not fire it.',
+			'An admin opened the access dialog of one node or credential type on the instance or a project policy page. Fires once the page knows the type, so a link to a type that the instance does not have does not fire it.',
 		properties: z.object({
 			kind,
+			scope: scope.describe('Which policy page opened the dialog'),
+			project_id: projectId,
 			type_name: z.string().describe('The node or credential type name, not user data'),
 			source: z
 				.enum(['table', 'link'])
 				.describe("'table' for a click in the policy table, 'link' for a URL that names the type"),
 			current_access: z
 				.enum(['allow', 'deny', 'delegate'])
-				.describe('The instance access of the type when the dialog opened'),
+				.describe(
+					'The access of the type on the page that opened the dialog: the instance access on the instance page, the project access on a project page',
+				),
+		}),
+	},
+	USER_OPENED_PROJECT_TYPE_AVAILABILITY_POLICY: {
+		name: 'User opened project type availability policy',
+		description:
+			'An admin opened the policy page of one project: from a project card on the policies landing page, from the all projects list, or from the access by project dialog of a type on the instance policy page. Fires only for a project that has a policy. The add project policy dialog also opens the page, but the save event with `origin: add-project-policy` reports that way in.',
+		properties: z.object({
+			project_id: z.string(),
+			source: z
+				.enum(['card', 'all_projects', 'type_projects'])
+				.describe(
+					"'card' for a project card on the policies landing page, 'all_projects' for a row of the all projects list, 'type_projects' for a project in the access by project dialog of a type on the instance policy page",
+				),
 		}),
 	},
 	USER_REVIEWED_TYPE_RESTRICTION: {

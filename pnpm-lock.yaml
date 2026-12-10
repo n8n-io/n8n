@@ -909,6 +909,9 @@ catalogs:
     '@internationalized/date':
       specifier: ^3.9.0
       version: 3.9.0
+    '@pinia/testing':
+      specifier: ^0.1.6
+      version: 0.1.6
     '@sentry/vue':
       specifier: 10.70.0
       version: 10.70.0
@@ -924,6 +927,9 @@ catalogs:
     '@testing-library/vue':
       specifier: ^8.1.0
       version: 8.1.0
+    '@types/dateformat':
+      specifier: ^3.0.0
+      version: 3.0.1
     '@vitejs/plugin-vue':
       specifier: ^6.0.8
       version: 6.0.8
@@ -948,6 +954,9 @@ catalogs:
     chart.js:
       specifier: ^4.4.0
       version: 4.4.0
+    dateformat:
+      specifier: ^3.0.3
+      version: 3.0.3
     element-plus:
       specifier: 2.4.3
       version: 2.4.3
@@ -957,6 +966,9 @@ catalogs:
     pinia:
       specifier: ^2.2.4
       version: 2.2.4
+    reka-ui:
+      specifier: ^2.5.0
+      version: 2.5.0
     unplugin-icons:
       specifier: ^23.0.1
       version: 23.0.1
@@ -1056,7 +1068,6 @@ overrides:
   '@azure/msal-node@5.0.0-beta.0 - 7.0': 7.1.0
   '@lezer/common': ^1.2.0
   '@mistralai/mistralai': ^2.2.1
-  mssql@12.7.0>tedious: 20.0.5
   '@opentelemetry/api': 1.9.1
   '@opentelemetry/core': 2.10.0
   '@opentelemetry/propagator-jaeger': 2.10.0
@@ -5552,8 +5563,8 @@ importers:
         specifier: 8.1.0
         version: 8.1.0
       http-proxy-middleware:
-        specifier: ^3.0.7
-        version: 3.0.7(supports-color@8.1.1)
+        specifier: ^3.0.11
+        version: 3.0.11(supports-color@8.1.1)
       ioredis:
         specifier: 6.0.0
         version: 6.0.0(supports-color@8.1.1)
@@ -6273,7 +6284,7 @@ importers:
         specifier: workspace:*
         version: link:../../../@n8n/vitest-config
       '@pinia/testing':
-        specifier: ^0.1.6
+        specifier: catalog:frontend
         version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
       '@testing-library/jest-dom':
         specifier: catalog:frontend
@@ -6387,7 +6398,7 @@ importers:
         specifier: ^2.1.1
         version: 2.1.1
       dateformat:
-        specifier: ^3.0.3
+        specifier: catalog:frontend
         version: 3.0.3
       element-plus:
         specifier: catalog:frontend
@@ -6417,7 +6428,7 @@ importers:
         specifier: ^0.11.1
         version: 0.11.1
       reka-ui:
-        specifier: ^2.5.0
+        specifier: catalog:frontend
         version: 2.5.0(patch_hash=aae76c02ce4d2dd6366e80dbb2026f6c8be88e358e9315016de1d82a4469eba6)(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       sanitize-html:
         specifier: 'catalog:'
@@ -6469,7 +6480,7 @@ importers:
         specifier: catalog:frontend
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(typescript@6.0.2))
       '@types/dateformat':
-        specifier: ^3.0.0
+        specifier: catalog:frontend
         version: 3.0.1
       '@types/lodash':
         specifier: 'catalog:'
@@ -6717,7 +6728,7 @@ importers:
         specifier: workspace:*
         version: link:../../../@n8n/vitest-config
       '@pinia/testing':
-        specifier: ^0.1.6
+        specifier: catalog:frontend
         version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
       '@testing-library/vue':
         specifier: catalog:frontend
@@ -7345,7 +7356,7 @@ importers:
         specifier: 0.0.4
         version: 0.0.4
       '@pinia/testing':
-        specifier: ^0.1.6
+        specifier: catalog:frontend
         version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
       '@replit/codemirror-indentation-markers':
         specifier: ^6.5.3
@@ -7372,7 +7383,7 @@ importers:
         specifier: catalog:frontend
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(typescript@6.0.2))
       '@types/dateformat':
-        specifier: ^3.0.0
+        specifier: catalog:frontend
         version: 3.0.1
       '@types/estree':
         specifier: 'catalog:'
@@ -7486,7 +7497,7 @@ importers:
         specifier: ^4.12.0
         version: 4.12.0
       dateformat:
-        specifier: ^3.0.3
+        specifier: catalog:frontend
         version: 3.0.3
       element-plus:
         specifier: catalog:frontend
@@ -7570,7 +7581,7 @@ importers:
         specifier: 0.14.1
         version: 0.14.1
       reka-ui:
-        specifier: ^2.5.0
+        specifier: catalog:frontend
         version: 2.5.0(patch_hash=aae76c02ce4d2dd6366e80dbb2026f6c8be88e358e9315016de1d82a4469eba6)(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       sass-embedded:
         specifier: 'catalog:'
@@ -7723,7 +7734,7 @@ importers:
         specifier: catalog:frontend
         version: 2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       reka-ui:
-        specifier: ^2.5.0
+        specifier: catalog:frontend
         version: 2.5.0(patch_hash=aae76c02ce4d2dd6366e80dbb2026f6c8be88e358e9315016de1d82a4469eba6)(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       vue:
         specifier: catalog:frontend
@@ -7760,7 +7771,7 @@ importers:
         specifier: workspace:*
         version: link:../../../@n8n/vitest-config
       '@pinia/testing':
-        specifier: ^0.1.6
+        specifier: catalog:frontend
         version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
       '@testing-library/jest-dom':
         specifier: catalog:frontend
@@ -8654,7 +8665,7 @@ importers:
         specifier: catalog:frontend
         version: 2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       reka-ui:
-        specifier: ^2.5.0
+        specifier: catalog:frontend
         version: 2.5.0(patch_hash=aae76c02ce4d2dd6366e80dbb2026f6c8be88e358e9315016de1d82a4469eba6)(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       vue:
         specifier: catalog:frontend
@@ -8694,7 +8705,7 @@ importers:
         specifier: workspace:*
         version: link:../../../@n8n/vitest-config
       '@pinia/testing':
-        specifier: ^0.1.6
+        specifier: catalog:frontend
         version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
       '@testing-library/jest-dom':
         specifier: catalog:frontend
@@ -8872,7 +8883,7 @@ importers:
         specifier: catalog:frontend
         version: 4.4.0
       dateformat:
-        specifier: ^3.0.3
+        specifier: catalog:frontend
         version: 3.0.3
       lodash:
         specifier: 4.18.1
@@ -8915,7 +8926,7 @@ importers:
         specifier: workspace:*
         version: link:../../../@n8n/vitest-config
       '@pinia/testing':
-        specifier: ^0.1.6
+        specifier: catalog:frontend
         version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
       '@testing-library/jest-dom':
         specifier: catalog:frontend
@@ -8927,7 +8938,7 @@ importers:
         specifier: catalog:frontend
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(typescript@6.0.2))
       '@types/dateformat':
-        specifier: ^3.0.0
+        specifier: catalog:frontend
         version: 3.0.1
       '@types/lodash':
         specifier: 'catalog:'
@@ -9029,6 +9040,9 @@ importers:
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3)
+      vite-svg-loader:
+        specifier: catalog:frontend
+        version: 5.1.0(vue@3.5.47(typescript@6.0.2))
       vitest:
         specifier: 'catalog:'
         version: 5.0.1(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.1)(@vitest/coverage-istanbul@5.0.1)(@vitest/coverage-v8@5.0.1)(@vitest/ui@5.0.1)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.6.1)(sass-embedded@1.98.0)(sass@1.98.0)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3))
@@ -9115,7 +9129,7 @@ importers:
         specifier: workspace:*
         version: link:../../../@n8n/vitest-config
       '@pinia/testing':
-        specifier: ^0.1.6
+        specifier: catalog:frontend
         version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
       '@testing-library/jest-dom':
         specifier: catalog:frontend
@@ -9411,7 +9425,7 @@ importers:
         specifier: catalog:frontend
         version: 2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       reka-ui:
-        specifier: ^2.5.0
+        specifier: catalog:frontend
         version: 2.5.0(patch_hash=aae76c02ce4d2dd6366e80dbb2026f6c8be88e358e9315016de1d82a4469eba6)(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       vue:
         specifier: catalog:frontend
@@ -9448,7 +9462,7 @@ importers:
         specifier: workspace:*
         version: link:../../../@n8n/vitest-config
       '@pinia/testing':
-        specifier: ^0.1.6
+        specifier: catalog:frontend
         version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
       '@testing-library/jest-dom':
         specifier: catalog:frontend
@@ -9566,7 +9580,7 @@ importers:
         specifier: workspace:*
         version: link:../../../@n8n/vitest-config
       '@pinia/testing':
-        specifier: ^0.1.6
+        specifier: catalog:frontend
         version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
       '@testing-library/jest-dom':
         specifier: catalog:frontend
@@ -9647,7 +9661,7 @@ importers:
         specifier: catalog:frontend
         version: 14.3.0(vue@3.5.47(typescript@6.0.2))
       dateformat:
-        specifier: ^3.0.3
+        specifier: catalog:frontend
         version: 3.0.3
       lodash:
         specifier: 4.18.1
@@ -9659,7 +9673,7 @@ importers:
         specifier: catalog:frontend
         version: 2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       reka-ui:
-        specifier: ^2.5.0
+        specifier: catalog:frontend
         version: 2.5.0(patch_hash=aae76c02ce4d2dd6366e80dbb2026f6c8be88e358e9315016de1d82a4469eba6)(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       vue:
         specifier: catalog:frontend
@@ -9696,7 +9710,7 @@ importers:
         specifier: workspace:*
         version: link:../../../@n8n/vitest-config
       '@pinia/testing':
-        specifier: ^0.1.6
+        specifier: catalog:frontend
         version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
       '@testing-library/jest-dom':
         specifier: catalog:frontend
@@ -9708,7 +9722,7 @@ importers:
         specifier: catalog:frontend
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(typescript@6.0.2))
       '@types/dateformat':
-        specifier: ^3.0.0
+        specifier: catalog:frontend
         version: 3.0.1
       '@types/lodash':
         specifier: 'catalog:'
@@ -9850,7 +9864,7 @@ importers:
         specifier: catalog:frontend
         version: 14.3.0(vue@3.5.47(typescript@6.0.2))
       dateformat:
-        specifier: ^3.0.3
+        specifier: catalog:frontend
         version: 3.0.3
       lodash:
         specifier: 4.18.1
@@ -9893,7 +9907,7 @@ importers:
         specifier: workspace:*
         version: link:../../../@n8n/vitest-config
       '@pinia/testing':
-        specifier: ^0.1.6
+        specifier: catalog:frontend
         version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
       '@testing-library/jest-dom':
         specifier: catalog:frontend
@@ -9905,7 +9919,7 @@ importers:
         specifier: catalog:frontend
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(typescript@6.0.2))
       '@types/dateformat':
-        specifier: ^3.0.0
+        specifier: catalog:frontend
         version: 3.0.1
       '@types/lodash':
         specifier: 'catalog:'
@@ -10126,7 +10140,7 @@ importers:
         specifier: workspace:*
         version: link:../../../@n8n/vitest-config
       '@pinia/testing':
-        specifier: ^0.1.6
+        specifier: catalog:frontend
         version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
       '@testing-library/jest-dom':
         specifier: catalog:frontend
@@ -10412,8 +10426,8 @@ importers:
         specifier: 'catalog:'
         version: 9.0.0(supports-color@8.1.1)
       mssql:
-        specifier: 12.7.0
-        version: 12.7.0(supports-color@8.1.1)
+        specifier: 12.8.4
+        version: 12.8.4(supports-color@8.1.1)
       mysql2:
         specifier: 3.26.1
         version: 3.26.1(@types/node@20.19.41)
@@ -13711,9 +13725,6 @@ packages:
 
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
-
-  '@js-joda/core@6.1.0':
-    resolution: {integrity: sha512-H8NTMRDJqad/leyv/D/A3kSOsf5/58Ydj4DJGDyaCWk9OU/zuZOLhndVffJgQjsgrn5GC0znHMHie7TfvPPG4w==}
 
   '@js-sdsl/ordered-map@4.4.2':
     resolution: {integrity: sha512-iUKgm52T8HOE/makSxjqoWhe95ZJA1/G1sYsGev2JDKUSS14KAgg1LHb+Ba+IPow0xflbnSkOsZcO08C7w1gYw==}
@@ -17584,8 +17595,8 @@ packages:
   '@techteamer/ocsp@1.0.1':
     resolution: {integrity: sha512-q4pW5wAC6Pc3JI8UePwE37CkLQ5gDGZMgjSX4MEEm4D4Di59auDQ8UNIDzC4gRnPNmmcwjpPxozq8p5pjiOmOw==}
 
-  '@tediousjs/connection-string@1.1.0':
-    resolution: {integrity: sha512-z9ZBWEG+8pIB5V1zYzlRPXx0oRJ5H7coPnMQK8EZOw03UTPI9Umn6viL36f5w+CuqkKsnCM50RVStpjZmR0Bng==}
+  '@tediousjs/connection-string@1.1.3':
+    resolution: {integrity: sha512-9ZCb//U/Ua1XCDRPyeGPUXG5HGHpoq/6QxPv79q17ntBD5YeEGBQ0q2WlAfr9YvYOkcMRAXFUNY/qfJ6dheWDg==}
 
   '@testcontainers/k3s@11.13.0':
     resolution: {integrity: sha512-2JsvTBsOVvGzVPeTcJGt7SPqz95SzAzbmI/yy7noglI764NGnlUPxlQ0Ld4Pe9HaUVhm0YBOdc2OygQnhWKaQw==}
@@ -22620,8 +22631,8 @@ packages:
     resolution: {integrity: sha512-T1gkAiYYDWYx3V5Bmyu7HcfcvL7mUrTWiM6yOfa3PIphViJ/gFPbvidQ+veqSOHci/PxBcDabeUNCzpOODJZig==}
     engines: {node: '>= 14'}
 
-  http-proxy-middleware@3.0.7:
-    resolution: {integrity: sha512-iwbQltVlx8bCrqePUM8C+hllHvdawVhQJaLrj1X7qllkvFQdXFsr16pW/mo9+JDVjN+QO2XUx9jd8SmoFkE5qw==}
+  http-proxy-middleware@3.0.11:
+    resolution: {integrity: sha512-juBSCfRpbRp+Ql4DbukzTx+beBdB8nQvVej1AhvznEIMTjX/O+ReCpyb1AJtob8NCHxD5KDBkLKS2QXl2vo11A==}
     engines: {node: ^14.18.0 || ^16.10.0 || >=18.0.0}
 
   http-proxy@1.18.1:
@@ -24519,8 +24530,8 @@ packages:
   msgpackr@1.11.2:
     resolution: {integrity: sha512-F9UngXRlPyWCDEASDpTf6c9uNhGPTqnTeLVt7bN+bU1eajoR/8V9ys2BRaV5C/e5ihE6sJ9uPIKaYt6bFuO32g==}
 
-  mssql@12.7.0:
-    resolution: {integrity: sha512-J6SJKXi1jYbhHjjooLNtPnX7+s3cq5IJ701Wgy/UW1SXRpgFlJJsYi3IPve9RVgCUkq0Cqv2aaaSJ4IXtIF3mg==}
+  mssql@12.8.4:
+    resolution: {integrity: sha512-Y4U0X6RJ73pfuWqRRoYkuRfe6hSexVFvTtRWIQKrWgtC1JnHZEiAzYqEmg3/vB4zv4wsO+1IqOHJ22yCiISuCQ==}
     engines: {node: '>=18.19.0'}
     hasBin: true
 
@@ -27053,8 +27064,8 @@ packages:
   tdigest@0.1.2:
     resolution: {integrity: sha512-+G0LLgjjo9BZX2MfdvPfH+MKLCrxlXSYec5DaPYP1fe6Iyhf0/fSmJ0bFiZ1F8BT6cGXl2LpltQptzjXKWEkKA==}
 
-  tedious@20.0.5:
-    resolution: {integrity: sha512-OUkbPGwB/RFNS3dEsy3C5sBP8q4LSe7VJ3sYR1RTPU7asmitn+YpK4Y95dvTL+2Bb8lJacdAXlBnXxB+hw7ueQ==}
+  tedious@20.4.4:
+    resolution: {integrity: sha512-aD5Uno/tUEp5Dqj3Ikc7nZEiHR4qv421pCz7ZdcME9Orc2Yh8hLFnbIApBJO7BGPxTyNDBGVUCJpcsk2ot6srg==}
     engines: {node: '>=22'}
 
   teeny-request@10.1.4:
@@ -30634,11 +30645,11 @@ snapshots:
     dependencies:
       '@azure-rest/core-client': 2.8.0(supports-color@8.1.1)
       '@azure/abort-controller': 2.1.2
-      '@azure/core-auth': 1.10.1(supports-color@8.1.1)
-      '@azure/core-rest-pipeline': 1.24.0(supports-color@8.1.1)
+      '@azure/core-auth': 1.11.0(supports-color@8.1.1)
+      '@azure/core-rest-pipeline': 1.25.0(supports-color@8.1.1)
       '@azure/core-tracing': 1.3.1
       '@azure/core-util': 1.13.1(supports-color@8.1.1)
-      '@azure/logger': 1.3.0(supports-color@8.1.1)
+      '@azure/logger': 1.4.0(supports-color@8.1.1)
       tslib: 2.8.1
     transitivePeerDependencies:
       - supports-color
@@ -30647,14 +30658,14 @@ snapshots:
     dependencies:
       '@azure-rest/core-client': 2.8.0(supports-color@8.1.1)
       '@azure/abort-controller': 2.1.2
-      '@azure/core-auth': 1.10.1(supports-color@8.1.1)
+      '@azure/core-auth': 1.11.0(supports-color@8.1.1)
       '@azure/core-lro': 2.7.2(supports-color@8.1.1)
       '@azure/core-paging': 1.6.2
-      '@azure/core-rest-pipeline': 1.24.0(supports-color@8.1.1)
+      '@azure/core-rest-pipeline': 1.25.0(supports-color@8.1.1)
       '@azure/core-tracing': 1.3.1
       '@azure/core-util': 1.13.1(supports-color@8.1.1)
       '@azure/keyvault-common': 2.1.0(supports-color@8.1.1)
-      '@azure/logger': 1.3.0(supports-color@8.1.1)
+      '@azure/logger': 1.4.0(supports-color@8.1.1)
       tslib: 2.8.1
     transitivePeerDependencies:
       - supports-color
@@ -32514,8 +32525,6 @@ snapshots:
     dependencies:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.5.5
-
-  '@js-joda/core@6.1.0': {}
 
   '@js-sdsl/ordered-map@4.4.2': {}
 
@@ -36154,7 +36163,7 @@ snapshots:
       async: 3.2.4
       simple-lru-cache: 0.0.2
 
-  '@tediousjs/connection-string@1.1.0': {}
+  '@tediousjs/connection-string@1.1.3': {}
 
   '@testcontainers/k3s@11.13.0(supports-color@8.1.1)':
     dependencies:
@@ -42247,13 +42256,13 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  http-proxy-middleware@3.0.7(supports-color@8.1.1):
+  http-proxy-middleware@3.0.11(supports-color@8.1.1):
     dependencies:
       '@types/http-proxy': 1.17.16
       debug: 4.4.3(supports-color@8.1.1)
       http-proxy: 1.18.1(debug@4.4.3(supports-color@8.1.1))
       is-glob: 4.0.3
-      is-plain-object: 5.0.0
+      is-plain-object: 5.1.0
       micromatch: 4.0.8
     transitivePeerDependencies:
       - supports-color
@@ -44644,13 +44653,13 @@ snapshots:
     optionalDependencies:
       msgpackr-extract: 3.0.2
 
-  mssql@12.7.0(supports-color@8.1.1):
+  mssql@12.8.4(supports-color@8.1.1):
     dependencies:
-      '@tediousjs/connection-string': 1.1.0
+      '@tediousjs/connection-string': 1.1.3
       commander: 11.1.0
       debug: 4.4.3(supports-color@8.1.1)
       tarn: 3.0.2
-      tedious: 20.0.5(supports-color@8.1.1)
+      tedious: 20.4.4(supports-color@8.1.1)
     transitivePeerDependencies:
       - supports-color
 
@@ -47966,18 +47975,16 @@ snapshots:
     dependencies:
       bintrees: 1.0.2
 
-  tedious@20.0.5(supports-color@8.1.1):
+  tedious@20.4.4(supports-color@8.1.1):
     dependencies:
-      '@azure/core-auth': 1.10.1(supports-color@8.1.1)
+      '@azure/core-auth': 1.11.0(supports-color@8.1.1)
       '@azure/identity': 4.13.0(supports-color@8.1.1)
       '@azure/keyvault-keys': 4.10.2(supports-color@8.1.1)
-      '@js-joda/core': 6.1.0
       '@types/node': 20.19.41
       bl: 6.1.6
       iconv-lite: 0.7.3
       js-md4: 0.3.2
       native-duplexpair: 1.0.0
-      sprintf-js: 1.1.3
     transitivePeerDependencies:
       - supports-color
 

@@ -56,7 +56,7 @@ import {
 	type PolicedType,
 } from './policy-evaluator';
 import type { PolicyAction, PolicyAttachment, PolicyRule } from './policy-rule.types';
-import { lintPolicyRules, type PolicyRuleWarning } from './policy-rule-lint';
+import { countWarningsByKind, lintPolicyRules, type PolicyRuleWarning } from './policy-rule-lint';
 import { TypeAvailabilityPolicySnapshot } from './type-availability-policy-snapshot';
 
 export type { EffectivePolicy } from './effective-policy';
@@ -1039,8 +1039,7 @@ export class TypeAvailabilityPolicyService {
 			after: result.scopeAfter,
 			rulesBefore: result.documentBefore?.rules ?? null,
 			rulesAfter: result.documentAfter.rules,
-			shadowWarningCount: warnings.filter((warning) => warning.kind === 'shadowed').length,
-			notLoadedWarningCount: warnings.filter((warning) => warning.kind === 'notLoaded').length,
+			...countWarningsByKind(warnings),
 		});
 
 		return {
@@ -1160,6 +1159,7 @@ export class TypeAvailabilityPolicyService {
 				rulesAfter: [],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 				origin: 'add-project-policy',
 			});
 		}

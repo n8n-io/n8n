@@ -152,6 +152,8 @@ function makeStepStore(
 		acknowledgeSettledStep: vi.fn().mockResolvedValue(undefined),
 		failStep: vi.fn(),
 		failWaitingStep: vi.fn(),
+		recordRound: vi.fn(),
+		hasRounds: vi.fn(),
 		cancelStep: vi.fn(),
 		cancelPendingSteps: vi.fn(),
 		// like the store: only requested keys that have rows appear

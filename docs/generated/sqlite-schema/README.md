@@ -90,7 +90,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [execution_entity](execution_entity.md) | 20 |  | table |
 | [execution_ledger](execution_ledger.md) | 16 |  | table |
 | [execution_ledger_parked](execution_ledger_parked.md) | 20 |  | table |
-| [execution_limit_audit](execution_limit_audit.md) | 8 |  | table |
+| [execution_limit_audit](execution_limit_audit.md) | 10 |  | table |
 | [execution_limit_instance_usage](execution_limit_instance_usage.md) | 5 |  | table |
 | [execution_limit_policy](execution_limit_policy.md) | 6 |  | table |
 | [execution_limit_policy_assignment](execution_limit_policy_assignment.md) | 3 |  | table |
@@ -126,7 +126,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [knowledge_collection](knowledge_collection.md) | 11 |  | table |
 | [knowledge_file](knowledge_file.md) | 11 |  | table |
 | [knowledge_vector_store](knowledge_vector_store.md) | 12 |  | table |
-| [lease](lease.md) | 15 |  | table |
+| [lease](lease.md) | 16 |  | table |
 | [lease_kind](lease_kind.md) | 7 |  | table |
 | [lease_session](lease_session.md) | 7 |  | table |
 | [mcp_registry_server](mcp_registry_server.md) | 7 |  | table |
@@ -1485,13 +1485,15 @@ erDiagram
   INTEGER timeSavedMin
 }
 "execution_limit_audit" {
+  varchar_16_ action
+  TEXT after
+  TEXT before
   datetime_3_ createdAt
-  varchar_32_ field
   INTEGER id
   varchar_255_ loginId
-  TEXT newValue
-  TEXT oldValue
+  varchar policyId
   varchar_36_ projectId
+  varchar_32_ scope
   varchar updatedBy
 }
 "execution_limit_instance_usage" {
@@ -1835,6 +1837,7 @@ erDiagram
   varchar leaseSessionId
   datetime_3_ nextStartAttemptAt
   datetime_3_ readyAt
+  datetime_3_ removedAt
   datetime_3_ revokedAt
   datetime_3_ updatedAt
 }
