@@ -50,7 +50,10 @@ import {
 	acceptedMimeTypesFromCapabilities,
 	AGENT_CHAT_DATA_ATTACHMENT_ACCEPT,
 	AGENT_SANDBOX_FILES_FLAG,
+	AI_GATEWAY_MANAGED_TAG,
 } from '@n8n/api-types';
+import LowBalanceChatCard from '@/experiments/gatewayCreditsTopUpNudges/components/LowBalanceChatCard.vue';
+import { useLowBalanceChatNudge } from '@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceChatNudge';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useToast } from '@n8n/composables/useToast';
@@ -1414,6 +1417,24 @@ watch(
 );
 
 watch(isStreaming, (v) => emit('update:streaming', v));
+
+// Only the builder test chat shows the card. The credits stop notice already
+// covers an empty balance, so the card only warns early.
+const lowBalanceChatKey = () => props.continueSessionId ?? `new:${props.agentId}`;
+const lowBalanceNudge = useLowBalanceChatNudge('agent_chat', {
+	includeEmpty: false,
+	currentChatKey: lowBalanceChatKey,
+});
+const lowBalanceCard = computed(() =>
+	props.channel === 'chat' ? lowBalanceNudge.nudge.value : undefined,
+);
+watch(isStreaming, (streaming, wasStreaming) => {
+	if (streaming || !wasStreaming || props.channel !== 'chat') return;
+	void lowBalanceNudge.checkAfterReply({
+		chatKey: lowBalanceChatKey(),
+		usesGatewayCredits: props.agentConfig?.credential === AI_GATEWAY_MANAGED_TAG,
+	});
+});
 watch(
 	() => messages.value.find((message) => message.role === CHAT_MESSAGE_ROLE.USER)?.content,
 	(text) => emit('first-user-message', text),
@@ -2468,6 +2489,7 @@ onBeforeUnmount(() => {
 				:project-id="projectId"
 				:agent-id="agentId"
 				:session-id="continueSessionId"
+				:reply-end-key="lowBalanceCard ? 'low-balance' : undefined"
 				:can-send-to-assistant="canSendToAssistant"
 				:dismissed-fix-tool-call-ids="dismissedFixToolCallIds"
 				:can-increase-budget="canIncreaseBudget"
@@ -2515,6 +2537,14 @@ onBeforeUnmount(() => {
 						@retry="stopTasks"
 					/>
 					<slot name="inline-offers" />
+				</template>
+				<template v-if="lowBalanceCard" #reply-end>
+					<LowBalanceChatCard
+						:nudge="lowBalanceCard"
+						subject="agent"
+						source="agent_chat"
+						@dismiss="lowBalanceNudge.dismiss"
+					/>
 				</template>
 			</AgentChatMessageList>
 			<template #input>

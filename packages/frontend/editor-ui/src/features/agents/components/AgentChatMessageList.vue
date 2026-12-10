@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, ref } from 'vue';
+import { computed, inject, ref, watch } from 'vue';
 import {
 	N8nButton,
 	N8nCallout,
@@ -98,6 +98,12 @@ const props = defineProps<{
 	loadingOlderMessages?: boolean;
 	/** The last older page failed to load. */
 	loadOlderMessagesFailed?: boolean;
+	/**
+	 * Set when the `reply-end` slot gets content. The slot then stays under the
+	 * reply that was the latest at that moment, so later messages do not move it.
+	 * A different key moves it to the latest reply.
+	 */
+	replyEndKey?: string;
 	/** Replaces the generic "Thinking" of the thinking blocks. The Assistant sets it. */
 	thinkingLabel?: string;
 	/** Replaces the generic "Session stopped" of a stopped turn. The Assistant sets it. */
@@ -125,6 +131,12 @@ const emit = defineEmits<{
 const slots = defineSlots<{
 	/** Temporary status at the end of the transcript. */
 	status?: () => unknown;
+	/**
+	 * Content at the end of the last assistant reply, above its actions. The
+	 * hidden actions keep their space, so this sits closer to the reply than `status`.
+	 * Set `replyEndKey` to keep it under that reply when the chat continues.
+	 */
+	'reply-end'?: () => unknown;
 	/** Host actions for a finished agent reply, next to the default copy action. */
 	'message-actions'?: (props: { message: ChatMessage; executionId?: string }) => unknown;
 	/**
@@ -309,6 +321,38 @@ const visibleMessages = computed(() => {
 });
 
 const displayGroups = computed(() => buildAgentPlanDisplayGroups(visibleMessages.value));
+
+const lastAssistantGroupId = computed(
+	() =>
+		displayGroups.value.findLast(
+			(group) =>
+				group.kind === DISPLAY_GROUP_KIND.TOOL_RUN ||
+				group.kind === DISPLAY_GROUP_KIND.BACKGROUND_JOB_SIGNAL ||
+				(group.kind === DISPLAY_GROUP_KIND.MESSAGE &&
+					group.message.role === CHAT_MESSAGE_ROLE.ASSISTANT),
+		)?.id,
+);
+const anchoredReplyEndGroupId = ref<string>();
+watch(
+	[() => props.replyEndKey, lastAssistantGroupId],
+	([key, lastId], [previousKey]) => {
+		const anchoredId = anchoredReplyEndGroupId.value;
+		// A history reload gives the anchored reply a new id. Anchor to it again.
+		const anchorLeft = !displayGroups.value.some((group) => group.id === anchoredId);
+		if (key === undefined) {
+			anchoredReplyEndGroupId.value = undefined;
+		} else if (key !== previousKey || anchorLeft) {
+			anchoredReplyEndGroupId.value = lastId;
+		}
+	},
+	{ immediate: true },
+);
+const replyEndGroupId = computed(() => {
+	const anchoredId = anchoredReplyEndGroupId.value;
+	// The anchored reply can leave the list, for example when the history reloads.
+	if (anchoredId && displayGroups.value.some((group) => group.id === anchoredId)) return anchoredId;
+	return lastAssistantGroupId.value;
+});
 const taskSummaryGroupIds = computed(() =>
 	getTaskSummaryGroupIds(visibleMessages.value, displayGroups.value),
 );
@@ -749,6 +793,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:project-id="projectId"
 						:agent-id="agentId"
 					/>
+					<slot v-if="group.id === replyEndGroupId" name="reply-end" />
 				</N8nChatMessage>
 			</div>
 			<div
@@ -854,6 +899,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:reason="notice.reason"
 					/>
 					<AgentChatHostEvents :items="getGroupHostEventItems(group.id).end" />
+					<slot v-if="group.id === replyEndGroupId" name="reply-end" />
 					<template #actions v-if="shouldShowAssistantFooter(group.id)">
 						<div :class="$style.messageFooter" :data-open="openMemoryFooterGroupId === group.id">
 							<AgentChatMemoryUsed
@@ -1076,6 +1122,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:reason="notice.reason"
 					/>
 					<AgentChatHostEvents :items="getGroupHostEventItems(group.id).end" />
+					<slot v-if="group.id === replyEndGroupId" name="reply-end" />
 					<template #after-actions>
 						<N8nCallout
 							v-if="group.id === changeRequestGroupId"

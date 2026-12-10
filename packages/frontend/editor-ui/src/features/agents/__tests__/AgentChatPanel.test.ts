@@ -9,6 +9,7 @@ import { AGENT_SUMMARY_WAIT_TIMEOUT } from '@/app/constants/durations';
 import {
 	AGENT_CHAT_DATA_ATTACHMENT_ACCEPT,
 	AGENT_SANDBOX_FILES_FLAG,
+	AI_GATEWAY_MANAGED_TAG,
 	APPROVAL_TOOL_NAME,
 	N8N_CHAT_ACTION_TOOL_NAME,
 	WAIT_TOOL_NAME,
@@ -79,6 +80,31 @@ const clearBudgetNoticesMock = vi.fn((codes: ReadonlySet<string>) => {
 	});
 });
 const isStreamingMock = ref(false);
+const lowBalanceNudgeMock = ref<{ level: 'low'; balance: number; runsLeft: number }>();
+const checkLowBalanceAfterReplyMock = vi.fn();
+let lowBalanceChatKeyMock: (() => string | undefined) | undefined;
+vi.mock('@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceChatNudge', () => ({
+	useLowBalanceChatNudge: (
+		_placement: string,
+		options: { currentChatKey?: () => string | undefined },
+	) => {
+		lowBalanceChatKeyMock = options.currentChatKey;
+		return {
+			nudge: computed(() => lowBalanceNudgeMock.value),
+			checkAfterReply: checkLowBalanceAfterReplyMock,
+			dismiss: () => {
+				lowBalanceNudgeMock.value = undefined;
+			},
+		};
+	},
+}));
+vi.mock('@/experiments/gatewayCreditsTopUpNudges/components/LowBalanceChatCard.vue', () => ({
+	default: {
+		name: 'LowBalanceChatCard',
+		props: ['nudge', 'subject', 'source'],
+		template: '<div data-testid="low-balance-chat-card" />',
+	},
+}));
 const isSubmittingMock = ref(false);
 const isLoadingHistoryMock = ref(false);
 const trackSubmittedMessageMock = vi.fn();
@@ -338,7 +364,7 @@ vi.mock('../components/AgentChatMessageList.vue', async () => {
 			name: 'AgentChatMessageList',
 			// Renders the message-actions slot once, as the real list does for a finished reply.
 			template:
-				'<div data-testid="message-list-stub" :data-extension-keys="extensionKeys"><slot name="message-actions" :message="{ id: \'reply-1\' }" execution-id="exec-1" /><slot name="status" /></div>',
+				'<div data-testid="message-list-stub" :data-extension-keys="extensionKeys"><slot name="message-actions" :message="{ id: \'reply-1\' }" execution-id="exec-1" /><slot name="reply-end" /><slot name="status" /></div>',
 			props: [
 				'messages',
 				'messagingState',
@@ -445,6 +471,7 @@ describe('AgentChatPanel', () => {
 		isReorderingQueueMock.value = false;
 		messagesMock.value = [];
 		isStreamingMock.value = false;
+		lowBalanceNudgeMock.value = undefined;
 		isSubmittingMock.value = false;
 		isLoadingHistoryMock.value = false;
 		queuedMessagesMock.value = [];
@@ -5629,6 +5656,73 @@ describe('AgentChatPanel', () => {
 
 			composerVm(wrapper).removeComposerAttachment('wf-1');
 			expect(composerVm(wrapper).isDirty()).toBe(false);
+		});
+	});
+
+	describe('low Gateway credits card', () => {
+		const managedAgentConfig: AgentJsonConfig = {
+			...defaultAgentConfig,
+			credential: AI_GATEWAY_MANAGED_TAG,
+		};
+
+		async function finishReply() {
+			isStreamingMock.value = true;
+			await nextTick();
+			isStreamingMock.value = false;
+			await nextTick();
+		}
+
+		it('checks the balance after a reply in the builder chat and shows the card of that chat', async () => {
+			mountPanel({ agentConfig: managedAgentConfig, continueSessionId: 'session-1' });
+
+			await finishReply();
+
+			expect(checkLowBalanceAfterReplyMock).toHaveBeenCalledExactlyOnceWith({
+				chatKey: 'session-1',
+				usesGatewayCredits: true,
+			});
+			expect(lowBalanceChatKeyMock?.()).toBe('session-1');
+		});
+
+		it('tells the check that a model with its own credential does not use Gateway credits', async () => {
+			mountPanel({ agentConfig: { ...defaultAgentConfig, credential: 'cred-1' } });
+
+			await finishReply();
+
+			expect(checkLowBalanceAfterReplyMock).toHaveBeenCalledWith(
+				expect.objectContaining({ usesGatewayCredits: false }),
+			);
+		});
+
+		it.each(['system', 'n8n-chat'] as const)(
+			'does not check the balance or show the card in the %s channel',
+			async (channel) => {
+				lowBalanceNudgeMock.value = { level: 'low', balance: 0.2, runsLeft: 0 };
+				messagesMock.value = [
+					{ id: 'assistant-1', role: 'assistant', content: 'Done', status: 'success' },
+				];
+				const wrapper = mountPanel({ agentConfig: managedAgentConfig, channel });
+
+				await finishReply();
+
+				expect(checkLowBalanceAfterReplyMock).not.toHaveBeenCalled();
+				expect(wrapper.find('[data-testid="low-balance-chat-card"]').exists()).toBe(false);
+			},
+		);
+
+		it('shows the card at the end of the last reply and keeps it while the next reply streams', async () => {
+			messagesMock.value = [
+				{ id: 'assistant-1', role: 'assistant', content: 'Done', status: 'success' },
+			];
+			lowBalanceNudgeMock.value = { level: 'low', balance: 0.2, runsLeft: 0 };
+			const wrapper = mountPanel({ agentConfig: managedAgentConfig });
+			await nextTick();
+			expect(wrapper.find('[data-testid="low-balance-chat-card"]').exists()).toBe(true);
+
+			isStreamingMock.value = true;
+			await nextTick();
+
+			expect(wrapper.find('[data-testid="low-balance-chat-card"]').exists()).toBe(true);
 		});
 	});
 });
