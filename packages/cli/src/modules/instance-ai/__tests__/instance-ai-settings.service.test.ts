@@ -1604,11 +1604,42 @@ describe('InstanceAiSettingsService', () => {
 				'N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX can have at most 7 characters',
 			);
 			expect(globalConfig.instanceAi.sandboxEgressEnabled).toBe(true);
+			// The prefix limit applies only to sandboxes without egress.
+			await expect(
+				service.updateAdminSettings({ sandboxEgressEnabled: true }),
+			).resolves.toMatchObject({ sandboxEgressEnabled: true });
 
 			globalConfig.instanceAi.sandboxNamePrefix = 'evalsci';
 			await expect(
 				service.updateAdminSettings({ sandboxEgressEnabled: false }),
 			).resolves.toMatchObject({ sandboxEgressEnabled: false });
+		});
+
+		it('logs an error at startup when egress is off and the name prefix is too long', async () => {
+			globalConfig.instanceAi.sandboxNamePrefix = 'evals-ci';
+			persistedSettingsValue = JSON.stringify({ sandboxEgressEnabled: false });
+
+			await service.loadFromDb();
+
+			expect(logger.error).toHaveBeenCalledWith(
+				expect.stringContaining(
+					'N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX can have at most 7 characters',
+				),
+			);
+		});
+
+		it.each([
+			{ sandboxEgressEnabled: true, sandboxNamePrefix: 'evals-ci' },
+			{ sandboxEgressEnabled: false, sandboxNamePrefix: 'evalsci' },
+		])('logs no prefix error at startup for %o', async (settings) => {
+			globalConfig.instanceAi.sandboxNamePrefix = settings.sandboxNamePrefix;
+			persistedSettingsValue = JSON.stringify({
+				sandboxEgressEnabled: settings.sandboxEgressEnabled,
+			});
+
+			await service.loadFromDb();
+
+			expect(logger.error).not.toHaveBeenCalled();
 		});
 
 		it('ignores saved values for switches that an env var sets', async () => {

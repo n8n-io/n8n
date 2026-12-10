@@ -110,9 +110,11 @@ function getThreadScopedSandboxName(
 		return `assistant-${threadId}${noEgress ? NO_EGRESS_NAME_SUFFIX : ''}`;
 	}
 	// The v1 name has no room for the suffix, so v1 sandboxes always have egress.
+	// Stryker disable ConditionalExpression,StringLiteral: v1 configs never set egress, so only a bug reaches this.
 	if (noEgress) {
 		throw new UnexpectedError('Assistant v1 sandboxes do not support turning off egress');
 	}
+	// Stryker restore ConditionalExpression,StringLiteral
 	return `instance-ai-thread-${threadId}`;
 }
 
@@ -140,7 +142,7 @@ function buildThreadScopedSandboxName(
 		if (prefixSlug) parts.push(prefixSlug);
 	}
 	const threadSlug = slugifySandboxName(
-		getThreadScopedSandboxName(threadId, 'instance-ai', noEgress),
+		getThreadScopedSandboxName(threadId, 'instance-ai'),
 		SANDBOX_NAME_MAX_LEN,
 	);
 	if (threadSlug) parts.push(threadSlug);
@@ -761,6 +763,7 @@ export class InstanceAiSandboxService {
 			});
 		}
 		// The thread can also have a sandbox from before the egress setting changed.
+		// Stryker disable next-line ConditionalExpression: for v1 the lookup skips the cached id, so only a trace differs.
 		if (this.identityScheme === 'assistant') {
 			await this.destroyUncachedSandbox(threadId, reason, userId, entry.sandbox.id);
 		}
@@ -805,7 +808,7 @@ export class InstanceAiSandboxService {
 					const configs: SandboxConfig[] =
 						this.identityScheme === 'assistant'
 							? [
-									{ ...resolved, egress: 'public' },
+									{ ...resolved, egress: undefined },
 									{ ...resolved, egress: 'none' },
 								]
 							: [resolved];

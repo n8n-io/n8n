@@ -37,6 +37,7 @@ import {
 	createWorkspace,
 	isSandboxWorkspaceInitialized,
 	setupSandboxWorkspace,
+	traceSandboxOperation,
 	withSandboxLifecycleTrace,
 	type InstanceAiContext,
 	type ManagedBackgroundTask,
@@ -943,6 +944,43 @@ describe('InstanceAiSandboxService', () => {
 				expect(destroy).toHaveBeenCalledTimes(2);
 			});
 
+			it('deletes each uncached identity with the admin connection and traces each delete', async () => {
+				const { service, logger } = createSandboxService({
+					config: n8nSandboxConfig,
+					identityScheme: 'assistant',
+					settingsService: {
+						resolveN8nSandboxConfig: vi.fn(async () => ({
+							serviceUrl: 'https://admin.sandbox',
+							apiKey: 'admin-key',
+						})),
+					},
+				});
+				// The provider adapter can be missing; the delete is then skipped without an error.
+				(createSandbox as Mock).mockResolvedValue(undefined);
+
+				await service.destroySandbox(threadId);
+
+				const calls = (createSandbox as Mock).mock.calls;
+				expect(calls).toHaveLength(2);
+				for (const [config, options] of calls) {
+					expect(config).toMatchObject({
+						serviceUrl: 'https://admin.sandbox',
+						apiKey: 'admin-key',
+					});
+					expect(options).toEqual({
+						logger: expect.anything(),
+						errorReporter: expect.anything(),
+					});
+				}
+				expect(traceSandboxOperation).toHaveBeenCalledTimes(2);
+				expect(traceSandboxOperation).toHaveBeenCalledWith(
+					'destroy-remote',
+					{ inputs: { sandboxId: undefined, provider: 'n8n-sandbox' } },
+					expect.any(Function),
+				);
+				expect(logger.warn).not.toHaveBeenCalled();
+			});
+
 			it('also deletes the n8n sandbox of the other egress setting when the thread has a cache entry', async () => {
 				const destroy = vi.fn(async () => {});
 				(createSandbox as Mock).mockImplementation(async (config: { id: string }) => ({
@@ -989,6 +1027,7 @@ describe('InstanceAiSandboxService', () => {
 				const [egressConfig, noEgressConfig] = createdConfigs();
 				expect(egressConfig).not.toHaveProperty('egress');
 				expect(egressConfig.name).toBe(`assistant-${threadId}`);
+				expect(egressConfig.labels).not.toHaveProperty('egress');
 				expect(noEgressConfig).toMatchObject({
 					egress: 'none',
 					id: `assistant-${threadId}-noegress`,
@@ -1575,7 +1614,7 @@ describe('InstanceAiSandboxService', () => {
 		it('deletes the uncached remote sandbox for the n8n-sandbox provider', async () => {
 			// No prior getOrCreateWorkspace call: simulates a thread deleted after
 			// a restart or idle eviction, when the in-process cache has no entry.
-			const { service } = createSandboxService({
+			const { service, logger } = createSandboxService({
 				config: {
 					sandboxEnabled: true,
 					sandboxProvider: 'n8n-sandbox',
@@ -1587,6 +1626,9 @@ describe('InstanceAiSandboxService', () => {
 
 			await service.destroySandbox('thread-1');
 
+			// v1 sandboxes have one identity only.
+			expect(createSandbox).toHaveBeenCalledTimes(1);
+			expect(logger.warn).not.toHaveBeenCalled();
 			expect(createSandbox).toHaveBeenCalledWith(
 				expect.objectContaining({
 					provider: 'n8n-sandbox',

@@ -451,7 +451,7 @@ describe('AssistantTurnEnvironmentFactory', () => {
 					async () => ({ enabled: sandboxEnabled, provider: 'local' }) as unknown as SandboxConfig,
 				);
 
-				const { context } = await factory.create(params, runtime);
+				const { context, orchestrationContext } = await factory.create(params, runtime);
 
 				expect(fields.skillsService.loadSkills).toHaveBeenCalledWith(
 					expect.objectContaining({ appBuildingEnabled: expected }),
@@ -459,6 +459,7 @@ describe('AssistantTurnEnvironmentFactory', () => {
 				);
 				expect(context.appService !== undefined).toBe(expected);
 				expect(context.workspace !== undefined).toBe(expected);
+				expect(orchestrationContext.sandboxNetworkAccessDisabled).toBe(false);
 			},
 		);
 
