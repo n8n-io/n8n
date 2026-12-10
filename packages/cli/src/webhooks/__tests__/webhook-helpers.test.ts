@@ -105,7 +105,13 @@ import type { ExternalHooks } from '@/external-hooks';
 import type { EngineV2ResumeRequest } from '@/interfaces';
 import { rawBodyReader } from '@/middlewares';
 import type { NodeTypes } from '@/node-types';
-import { type ResponseError, OperationalError, UnexpectedError, UserError } from '@n8n/errors';
+import {
+	type ResponseError,
+	BadRequestError,
+	OperationalError,
+	UnexpectedError,
+	UserError,
+} from '@n8n/errors';
 import { PolicyCheckFailedError } from '@/policy/policy-check-failed.error';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { PoolConfigService } from '@/scaling/pool-config.service.ee';
@@ -2590,9 +2596,16 @@ describe('executeWebhook additional data', () => {
 				reported: true,
 			},
 			{
-				error: new PreExecuteBlockedError(new Error('The quota of this instance is used up')),
+				error: new PreExecuteBlockedError(
+					new BadRequestError('The quota of this instance is used up'),
+				),
 				message: 'The quota of this instance is used up',
 				reported: false,
+			},
+			{
+				error: new PreExecuteBlockedError(new Error('The quota service at 10.0.0.5 is down')),
+				message: 'There was a problem executing the workflow',
+				reported: true,
 			},
 		])('refuses with "$message"', async ({ error, message, reported }) => {
 			workflowRunner.prepareNewExecution.mockRejectedValue(error);

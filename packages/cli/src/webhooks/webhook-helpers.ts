@@ -1176,12 +1176,17 @@ export async function executeWebhook(
 		} catch (e) {
 			const error = ensureError(e);
 			const cause = ensureError(PreExecuteBlockedError.unwrap(error));
-			if (cause instanceof PolicyCheckFailedError) Container.get(ErrorReporter).error(cause);
-			const message =
-				toPublicPolicyResponseError(cause)?.message ??
-				(error instanceof PreExecuteBlockedError ? cause.message : undefined);
-			if (message === undefined) throw error;
-			return { allowed: false, message };
+			const policyMessage = toPublicPolicyResponseError(cause)?.message;
+			if (policyMessage !== undefined) {
+				if (cause instanceof PolicyCheckFailedError) Container.get(ErrorReporter).error(cause);
+				return { allowed: false, message: policyMessage };
+			}
+			if (!(error instanceof PreExecuteBlockedError)) throw error;
+			if (cause instanceof ResponseError && cause.httpStatusCode < 500) {
+				return { allowed: false, message: cause.message };
+			}
+			Container.get(ErrorReporter).error(cause);
+			return { allowed: false, message: 'There was a problem executing the workflow' };
 		}
 	};
 
