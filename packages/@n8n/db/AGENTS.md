@@ -1,8 +1,9 @@
 # AGENTS.md
 
-Non-lintable `@n8n/db` and persistence patterns. TypeORM imports, repository
-composition, and deprecated `withTransaction` calls are checked by
-`@n8n/code-health` (`typeorm-persistence-boundary`, `repository-composition`).
+Non-lintable `@n8n/db` and persistence patterns. `@n8n/code-health` checks
+repository composition (`repository-composition`) everywhere and checks TypeORM
+imports (`typeorm-persistence-boundary`) and deprecated `withTransaction` calls
+for consumers outside `@n8n/db`.
 
 ## Repositories & Transactions
 
@@ -17,11 +18,12 @@ composition, and deprecated `withTransaction` calls are checked by
   case and take/return domain types. Do not add generic `find(options)`
   passthroughs or expose `.manager`, `createQueryBuilder`, or `managerFor(ctx)`
   to services.
-- **Transactions:** Inject `TransactionRunner` from `@n8n/db` and wrap the unit
-  of work in `txRunner.run(ctx, async (ctx) => ...)`. Pass `{}` at the entry
-  point and thread `ctx` into every repository call below it so nested calls
-  join the active transaction instead of nesting. Do not use
-  `.manager.transaction(...)` or the deprecated `withTransaction(...)` helper.
+- **Transactions:** Inject `TransactionRunner` (`../services/transaction` inside
+  `@n8n/db`, `@n8n/db` in consumer packages) and wrap the unit of work in
+  `txRunner.run(ctx, async (ctx) => ...)`. Pass `{}` at the entry point and
+  thread `ctx` into every repository call below it so nested calls join the
+  active transaction instead of nesting. Do not use `.manager.transaction(...)`
+  or the deprecated `withTransaction(...)` helper.
 
 ## Account Kinds (`User`, `Person`, `ServiceAccount`)
 
