@@ -298,6 +298,7 @@ const publishedOptions = computed<Array<{ value: PublishedFilter; label: string 
 						:class="$style.select"
 						:items="ownerItems"
 						:model-value="filters.owner"
+						:aria-label="i18n.baseText('settings.migrationReport.detail.filters.owner')"
 						data-test-id="migration-rule-filter-owner"
 						@update:model-value="onOwnerChange"
 					/>
@@ -311,6 +312,7 @@ const publishedOptions = computed<Array<{ value: PublishedFilter; label: string 
 						:class="$style.select"
 						:items="projectItems"
 						:model-value="filters.project"
+						:aria-label="i18n.baseText('settings.migrationReport.detail.filters.project')"
 						data-test-id="migration-rule-filter-project"
 						@update:model-value="onProjectChange"
 					/>
