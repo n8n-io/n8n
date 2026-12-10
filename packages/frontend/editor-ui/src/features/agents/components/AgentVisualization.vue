@@ -1392,12 +1392,11 @@ watch(
 .nodeToolbar {
 	position: absolute;
 	bottom: 100%;
-	left: 50%;
-	transform: translateX(-50%);
+	right: 0;
 	z-index: 3;
 	padding-bottom: var(--spacing--xs);
 	display: flex;
-	justify-content: center;
+	justify-content: flex-end;
 	pointer-events: none;
 }
 .nodeToolbarItems {
