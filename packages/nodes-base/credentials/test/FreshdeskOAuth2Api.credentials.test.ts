@@ -1,5 +1,7 @@
 import { ClientOAuth2 } from '@n8n/client-oauth2';
+import { Expression, type IDataObject, type IWorkflowDataProxyData } from 'n8n-workflow';
 import nock from 'nock';
+import { mock } from 'vitest-mock-extended';
 
 import { FreshdeskOAuth2Api } from '../FreshdeskOAuth2Api.credentials';
 
@@ -8,6 +10,21 @@ describe('FreshdeskOAuth2Api Credential', () => {
 	const getDefault = (name: string) =>
 		freshdeskOAuth2Api.properties.find((p) => p.name === name)?.default;
 	const defaultScopes = String(getDefault('enabledScopes')).split(' ');
+
+	// Resolves the credential's scope expression against the given field values,
+	// then splits it on spaces like the OAuth service does
+	const expression = new Expression('UTC');
+	const resolveScopes = async (self: IDataObject) =>
+		await expression.withIsolate(async () =>
+			String(
+				expression.resolveSimpleParameterValue(
+					String(getDefault('scope')),
+					mock<IWorkflowDataProxyData>({ $self: self }),
+				),
+			).split(' '),
+		);
+	const getScopesFromUri = (authUri: string) =>
+		new URL(authUri).searchParams.get('scope')?.split(' ');
 
 	// The credential builds these URLs from the organization domain the user enters
 	const baseUrl = 'https://acme.myfreshworks.com';
@@ -67,15 +84,18 @@ describe('FreshdeskOAuth2Api Credential', () => {
 		);
 	});
 
-	it('should include the default scopes in the authorization URI', () => {
-		const authUri = createOAuthClient(defaultScopes).code.getUri();
+	it('should include the default scopes in the authorization URI', async () => {
+		// Custom scopes are off, so the scopes typed in the hidden field must be ignored
+		const scopes = await resolveScopes({
+			customScopes: false,
+			enabledScopes: 'freshdesk.tickets.view',
+		});
+		const authUri = createOAuthClient(scopes).code.getUri();
 
 		expect(authUri.startsWith(authorizationUri)).toBe(true);
 		expect(authUri).toContain(`client_id=${clientId}`);
 		expect(authUri).toContain('response_type=code');
-		for (const scope of defaultScopes) {
-			expect(authUri).toContain(scope);
-		}
+		expect(getScopesFromUri(authUri)).toEqual(defaultScopes);
 	});
 
 	it('should send the client credentials in a Basic auth header on token exchange', async () => {
@@ -124,12 +144,14 @@ describe('FreshdeskOAuth2Api Credential', () => {
 		expect(refreshed.accessToken).toBe('new-access-token');
 	});
 
-	it('should request only the custom scopes the user set', () => {
+	it('should request only the custom scopes the user set', async () => {
 		const customScopes = ['freshdesk.tickets.view', 'freshdesk.tickets.view_all'];
-		const authUri = createOAuthClient(customScopes).code.getUri();
+		const scopes = await resolveScopes({
+			customScopes: true,
+			enabledScopes: customScopes.join(' '),
+		});
+		const authUri = createOAuthClient(scopes).code.getUri();
 
-		expect(authUri).toContain('freshdesk.tickets.view_all');
-		expect(authUri).not.toContain('freshdesk.contacts');
-		expect(authUri).not.toContain('freshdesk.tickets.delete');
+		expect(getScopesFromUri(authUri)).toEqual(customScopes);
 	});
 });
