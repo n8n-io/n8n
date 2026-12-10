@@ -1419,7 +1419,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	USER_CREATED_KNOWLEDGE_COLLECTION: {
 		name: 'User created knowledge collection',
 		description:
-			'The server saved a new knowledge collection that the user created in the editor. Sent after the create request returns. A failed create sends no event. On the agent path, the editor adds the collection to the agent in a second request, which sends "User added knowledge collection to agent".',
+			'The server saved a new knowledge collection that the user created in the editor. Sent after the create request returns. A failed create sends no event. On the agent path, the editor then adds the collection to the agent in a second request, which the backend records as a separate event.',
 		properties: z.object({
 			collection_id: z.string(),
 			project_id: z.string(),
