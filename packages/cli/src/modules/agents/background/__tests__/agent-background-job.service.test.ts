@@ -839,6 +839,41 @@ describe('registerSubAgentJob', () => {
 		);
 	});
 
+	it.each([
+		['the user stops all jobs', true],
+		['the session ends', false],
+	])(
+		'tells the parent about a job that registers after a cancel only when %s',
+		async (_, byUser) => {
+			const { service, jobRepository } = setup();
+			const wakeService = mock<AgentWakeService>();
+			Container.set(AgentWakeService, wakeService);
+			const inserted = createDeferredPromise<boolean>();
+			jobRepository.insertSubAgentJobIfCapacity.mockReturnValue(inserted.promise);
+			const registration = service.registerSubAgentJob(registerParams);
+
+			if (byUser) await service.cancelForSessionByUser('agent-1', 'thread-1');
+			else await service.cancelForSession('agent-1', 'thread-1');
+			jobRepository.findByParentThread.mockResolvedValue([makeJob()]);
+			jobRepository.settleIfActive.mockResolvedValue(true);
+			inserted.resolve(true);
+			await registration;
+
+			expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
+				'job-1',
+				{ status: 'cancelled' },
+				undefined,
+			);
+			if (byUser) {
+				expect(wakeService.requestWake).toHaveBeenCalledWith('thread-1');
+				expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
+			} else {
+				expect(wakeService.requestWake).not.toHaveBeenCalled();
+				expect(jobRepository.markMailConsumed).toHaveBeenCalled();
+			}
+		},
+	);
+
 	it.each([false, true])(
 		'handles a delayed registration after foreground Stop (cancel all: %s)',
 		async (cancelAll) => {
