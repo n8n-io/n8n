@@ -847,7 +847,7 @@ const handleSetNodeParameter: OpHandler<'setNodeParameter'> = (op, ctx) => {
 		return `path '${op.path}' points to the whole parameters object. Use updateNodeParameters to set more than one parameter`;
 	}
 	if (segments === 'malformed') {
-		return `path '${op.path}' is not a valid JSON Pointer. Use a JSON Pointer that starts with "/", such as "/jsCode" or "/options/timeout"`;
+		return `path '${op.path}' is not a valid JSON Pointer. Use a JSON Pointer such as "/jsCode" or "/options/timeout"`;
 	}
 	if (segments === 'unsafe') {
 		return `path '${op.path}' contains an unsafe segment`;

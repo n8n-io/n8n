@@ -385,7 +385,7 @@ describe('applyOperations', () => {
 			expect(result.success).toBe(false);
 			if (result.success) return;
 			expect(result.error).toContain(
-				`path '${path}' is not a valid JSON Pointer. Use a JSON Pointer that starts with "/", such as "/jsCode" or "/options/timeout"`,
+				`path '${path}' is not a valid JSON Pointer. Use a JSON Pointer such as "/jsCode" or "/options/timeout"`,
 			);
 		});
 
