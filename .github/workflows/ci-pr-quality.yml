@@ -13,6 +13,13 @@ on:
     types:
       - created
 
+concurrency:
+  # Keep comment overrides from cancelling an active PR check run.
+  group: >-
+    pr-quality-${{ github.event_name == 'issue_comment' && github.run_id ||
+      github.event.pull_request.number || github.event.merge_group.head_sha || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   pr-policy:
     if: github.event_name != 'issue_comment'
@@ -114,8 +121,6 @@ jobs:
     if: |
       github.repository == 'n8n-io/n8n' &&
       github.event_name == 'pull_request' &&
-      github.event.action != 'labeled' &&
-      github.event.action != 'unlabeled' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       !contains(github.event.pull_request.labels.*.name, 'automation:backport') &&
       !contains(github.event.pull_request.title, '(backport to') &&
@@ -143,10 +148,7 @@ jobs:
     needs: pr-policy
     if: |
       needs.pr-policy.outputs.skip-ci != 'true' &&
-      ((github.event_name == 'pull_request' &&
-        github.event.action != 'labeled' &&
-        github.event.action != 'unlabeled') ||
-       github.event_name == 'merge_group')
+      (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
