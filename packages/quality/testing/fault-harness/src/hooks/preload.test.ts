@@ -237,6 +237,27 @@ describe('preload', () => {
 		expect(events(r.lines, 'hit')).toEqual([]);
 	});
 
+	it('returns the original value of an armed after-fault hook when an argument condition fails', async () => {
+		const r = await run(
+			[
+				{
+					...service,
+					point: 'late',
+					method: 'settings',
+					kind: 'fault',
+					arm: 'always',
+					where: [{ path: 'args.0.target', equals: 'x' }],
+				},
+			],
+			`const value = s.settings({ target: 'y' });
+			report('promise', typeof value?.then === 'function');
+			report('value', value);`,
+		);
+		expect(result(r, 'promise')).toBe(false);
+		expect(result(r, 'value')).toEqual({ high: 2, low: 1, interval: 10 });
+		expect(events(r.lines, 'hit')).toEqual([]);
+	});
+
 	it('drops every call while armed and keeps the arm by default', async () => {
 		arm('skip');
 		const r = await run(
@@ -272,6 +293,24 @@ describe('preload', () => {
 		expect(result(r, 'first')).toEqual({ doubled: 2 });
 		expect(result(r, 'second')).toEqual({ doubled: 4 });
 		expect(existsSync(join(controlDir, 'work.arm'))).toBe(false);
+	});
+
+	it('ignores a release written before the call paused', async () => {
+		arm('work');
+		writeFileSync(join(controlDir, 'work.release'), '1');
+		const r = await finish(
+			start(
+				[{ ...service, point: 'work', method: 'work' }],
+				"await settle('first', () => s.work({ value: 1 }));",
+			),
+			(line) => {
+				if (parseHookLine(line)?.event === 'hit')
+					setTimeout(() => writeFileSync(join(controlDir, 'work.release'), '1'), 200);
+			},
+		);
+		const [release] = events(r.lines, 'release');
+		expect(Number(release?.detail.pausedMs)).toBeGreaterThanOrEqual(150);
+		expect(result(r, 'first')).toEqual({ doubled: 2 });
 	});
 
 	it('keeps the arm when once is false', async () => {
