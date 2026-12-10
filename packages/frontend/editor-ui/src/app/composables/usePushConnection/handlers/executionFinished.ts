@@ -28,6 +28,7 @@ import { useLowBalanceRunToast } from '@/experiments/gatewayCreditsTopUpNudges/c
 import { useLowBalanceChatNudge } from '@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceChatNudge';
 import { useLogsStore } from '@/app/stores/logs.store';
 import { useChatHubPanelStore } from '@/features/ai/chatHub/chatHubPanel.store';
+import { useRunsOnGatewayCredits } from '@/experiments/gatewayCreditsTopUpNudges/composables/useRunsOnGatewayCredits';
 import {
 	WORKFLOW_ERROR_NUDGE_TOAST_CUSTOM_CLASS,
 	dismissWorkflowErrorNudge,
@@ -263,17 +264,12 @@ export function refreshWalletAfterBilledRun(
 		return undefined;
 	}
 
-	const aiGatewayStore = useAiGatewayStore();
 	const { nodes } = useWorkflowDocumentStore(documentId).getSnapshot();
-	// A disabled node does not run, so its credential does not spend credits.
-	const usedManagedCredential = nodes.some(
-		(node) => node.disabled !== true && aiGatewayStore.hasGatewayManagedCredential(node),
-	);
-	if (!usedManagedCredential) {
+	if (!useRunsOnGatewayCredits().runsOnGatewayCredits(nodes)) {
 		return undefined;
 	}
 
-	return aiGatewayStore.fetchWallet({ force: true });
+	return useAiGatewayStore().fetchWallet({ force: true });
 }
 
 /**
