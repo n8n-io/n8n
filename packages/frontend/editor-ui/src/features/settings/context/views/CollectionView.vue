@@ -11,6 +11,7 @@ import type {
 import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nBreadcrumbs,
+	N8nBreadcrumbsCurrentItem,
 	N8nContextMenu,
 	N8nDropdownMenu,
 	N8nIconButton,
@@ -411,18 +412,18 @@ watch(files, (current) => {
 					<ProjectIcon :icon="projectIcon" size="mini" />
 				</template>
 				<template v-if="collection && canEdit" #append>
-					<span :class="$style.crumbSeparator" aria-hidden="true">/</span>
-					<N8nInlineTextEdit
-						ref="crumbNameEdit"
-						:model-value="collection.name"
-						:disabled="renaming"
-						:max-length="KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH"
-						:placeholder="i18n.baseText('settings.context.collections.modal.name.label')"
-						:class="$style.crumbName"
-						data-test-id="collection-name-crumb-edit"
-						@update:model-value="onRename"
-						@focusin="renameError = ''"
-					/>
+					<N8nBreadcrumbsCurrentItem>
+						<N8nInlineTextEdit
+							ref="crumbNameEdit"
+							:model-value="collection.name"
+							:disabled="renaming"
+							:max-length="KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH"
+							:placeholder="i18n.baseText('settings.context.collections.modal.name.label')"
+							data-test-id="collection-name-crumb-edit"
+							@update:model-value="onRename"
+							@focusin="renameError = ''"
+						/>
+					</N8nBreadcrumbsCurrentItem>
 				</template>
 			</N8nBreadcrumbs>
 			<!-- A user who cannot change the collection has no menu. -->
@@ -607,17 +608,6 @@ watch(files, (current) => {
 	:global(.n8n-breadcrumbs > ul > li:first-child) {
 		display: none;
 	}
-}
-
-.crumbSeparator {
-	color: var(--color--foreground);
-	padding: var(--spacing--3xs) var(--spacing--4xs) var(--spacing--4xs);
-	font-size: var(--font-size--xl);
-	user-select: none;
-}
-
-.crumbName {
-	font-size: var(--font-size--sm);
 }
 
 .body {

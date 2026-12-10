@@ -7,8 +7,6 @@ import { InstanceAiConfig } from '@n8n/config';
 import { Person } from '@n8n/db';
 import type { CredentialsEntity, DbLockService, SettingsRepository, User } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { Aws } from 'n8n-nodes-base/credentials/Aws.credentials';
-import { AwsAssumeRole } from 'n8n-nodes-base/credentials/AwsAssumeRole.credentials';
 import { jsonParse } from 'n8n-workflow';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -38,6 +36,7 @@ import {
 	InstanceAiSettingsService,
 } from '../instance-ai-settings.service';
 import type { InstanceAiThreadRepository } from '../repositories/instance-ai-thread.repository';
+import { modelCredentialTypes } from './model-credential-types.fixtures';
 
 type CredentialOperationContext = NonNullable<
 	Parameters<InstanceCredentialBroker['clearForUse']>[1]
@@ -116,13 +115,7 @@ describe('InstanceAiSettingsService', () => {
 		persistedSettingsValue = undefined;
 		logger.scoped.mockReturnValue(logger);
 		Container.set(Logger, logger);
-		Container.set(
-			CredentialTypes,
-			mock<CredentialTypes>({
-				getProperties: (type) =>
-					type === 'aws' ? new Aws().properties : new AwsAssumeRole().properties,
-			}),
-		);
+		Container.set(CredentialTypes, modelCredentialTypes());
 		Object.assign(globalConfig.instanceAi, {
 			...new InstanceAiConfig(),
 			model: 'openai/gpt-4',
@@ -2129,6 +2122,48 @@ describe('InstanceAiSettingsService', () => {
 			expect((await service.getAdminSettings()).modelEnvConfigured).toBe(true);
 		});
 
+		it('builds a Vertex model from a saved credential until the Vertex variables are set', async () => {
+			persistedSettingsValue = JSON.stringify({ modelName: 'claude-opus-5-5' });
+			// The editor does not store default values, so the region and the project choice are missing
+			instanceCredentialBroker.resolveForUse.mockResolvedValue({
+				id: 'vertex',
+				name: 'Vertex',
+				type: 'googleVertexAiApi',
+				data: {
+					email: 'svc@acme.iam.gserviceaccount.com',
+					privateKey: 'private-key',
+					projectId: 'acme',
+				},
+			});
+
+			await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+				kind: 'google-vertex',
+				id: 'google-vertex/claude-opus-5-5',
+				project: 'acme',
+				location: 'global',
+				clientEmail: 'svc@acme.iam.gserviceaccount.com',
+				privateKey: 'private-key',
+			});
+
+			vi.stubEnv('N8N_INSTANCE_AI_MODEL', 'google-vertex/gemini-4-neon');
+			Object.assign(globalConfig.instanceAi, {
+				model: 'google-vertex/gemini-4-neon',
+				vertexProjectId: 'env-project',
+				vertexServiceAccountJson: '{"client_email":"env@example.com","private_key":"env-key"}',
+			});
+			instanceCredentialBroker.resolveForUse.mockClear();
+
+			await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+				kind: 'google-vertex',
+				id: 'google-vertex/gemini-4-neon',
+				project: 'env-project',
+				location: 'global',
+				clientEmail: 'env@example.com',
+				privateKey: 'env-key',
+			});
+			expect(instanceCredentialBroker.resolveForUse).not.toHaveBeenCalled();
+		});
+
 		it('reads the admin model name and same-id credential update in one locked snapshot', async () => {
 			instanceCredentialBroker.resolveForUse.mockResolvedValue({
 				id: 'credential-a',
@@ -3125,6 +3160,11 @@ describe('InstanceAiSettingsService', () => {
 					useSystemCredentialsForRole: true,
 				},
 				'External ID is required',
+			],
+			[
+				'googleVertexAiApi',
+				{ email: 'svc@acme.iam.gserviceaccount.com', privateKey: 'private-key' },
+				'Google Cloud project ID is required',
 			],
 		])('refuses to save a %s connection that cannot sign in (%j)', (type, data, message) => {
 			expect(() => INSTANCE_AI_MODEL_CREDENTIAL_POLICY.validate?.({ type, data })).toThrow(message);

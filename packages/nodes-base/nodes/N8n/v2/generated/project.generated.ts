@@ -106,5 +106,39 @@ export const properties: INodeProperties[] = [
 				]
 			}
 		}
+	},
+	{
+		displayName: "Options",
+		name: "options",
+		type: "collection",
+		placeholder: "Add Option",
+		default: {},
+		displayOptions: {
+			show: {
+				resource: [
+					"project"
+				],
+				operation: [
+					"addUsersToProject"
+				]
+			}
+		},
+		options: [
+			{
+				displayName: "Idempotency Key",
+				name: "idempotencyKey",
+				type: "string",
+				default: "",
+				description: "Safe retry key for this POST. Use 1 to 128 visible ASCII characters. The same key and the same request return the first successful response. A different request with this key returns 422. A retry while the first request is in progress returns 409.",
+				hint: "Use the same key only to retry the same request, for example {{ $execution.id }}-{{ $runIndex }}-{{ $itemIndex }}",
+				routing: {
+					request: {
+						headers: {
+							"Idempotency-Key": "={{ $value || undefined }}"
+						}
+					}
+				}
+			}
+		]
 	}
 ];

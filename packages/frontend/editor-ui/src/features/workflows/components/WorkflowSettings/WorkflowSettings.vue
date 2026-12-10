@@ -1140,6 +1140,7 @@ const saveSettings = async (): Promise<boolean> => {
 		workflow_id: workflowDocumentStore.value.workflowId,
 		// null and undefined values are removed from the object, but we need the keys to be there
 		time_saved: workflowSettings.value.timeSavedPerExecution ?? '',
+		time_saved_mode: workflowSettings.value.timeSavedMode ?? 'fixed',
 		error_workflow: data.settings.errorWorkflow ?? '',
 	});
 
