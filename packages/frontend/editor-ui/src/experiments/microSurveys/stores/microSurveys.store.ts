@@ -12,6 +12,7 @@ import { useUIStore } from '@/app/stores/ui.store';
 import { onTelemetryTrack } from '@/app/plugins/telemetry/trackListeners';
 import {
 	MICRO_SURVEY_FEEDBACK_MAX_LENGTH,
+	MICRO_SURVEY_OTHER_CHOICE,
 	N8N_OPENED_TRIGGER,
 	isStepVisible,
 	isVersionAtLeast,
@@ -20,10 +21,12 @@ import {
 	matchesTriggerProperties,
 	parseMicroSurveysConfig,
 	type MicroSurvey,
+	type MicroSurveyAnswers,
 	type MicroSurveyStep,
 	type MicroSurveyTrigger,
 } from '@/experiments/microSurveys/microSurveys.config';
 import {
+	trackMicroSurveyChoiceAnswered,
 	trackMicroSurveyDismissed,
 	trackMicroSurveyFeedbackSent,
 	trackMicroSurveyLinkClicked,
@@ -107,8 +110,8 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 	const stage = ref<MicroSurveyStage>('step');
 	/** Index of the current step in `activeSurvey.steps`. */
 	const stepIndex = ref(0);
-	/** Scores given so far, by step number (from 1). Decides which steps show. */
-	const scores = ref<Record<number, number>>({});
+	/** Answers so far, by step number (from 1). Decide which steps show. */
+	const answers = ref<MicroSurveyAnswers>({});
 
 	let pendingTimer: ReturnType<typeof setTimeout> | undefined;
 	let closeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -121,11 +124,16 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 		stage.value === 'step' ? (activeSurvey.value?.steps[stepIndex.value] ?? null) : null,
 	);
 
-	/** True when the current step is the last one this user will see. */
+	/**
+	 * True when the current step is the last one this user will see. A later step
+	 * that depends on the current answer could still show, so it counts as next.
+	 */
 	const isLastStep = computed(() => {
 		const survey = activeSurvey.value;
 		if (!survey || stage.value !== 'step') return false;
-		return nextVisibleIndex(survey, stepIndex.value) === null;
+		const current = stepIndex.value + 1;
+		const dependsOnCurrent = survey.steps.some((step) => step.showIf?.step === current);
+		return !dependsOnCurrent && nextVisibleIndex(survey, stepIndex.value) === null;
 	});
 
 	function context() {
@@ -142,15 +150,18 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 
 	/** Most recent score before the current step, for the answer events. */
 	function lastScore(): number | undefined {
-		const answered = Object.keys(scores.value)
-			.map(Number)
-			.filter((step) => step <= stepIndex.value);
-		return answered.length > 0 ? scores.value[Math.max(...answered)] : undefined;
+		const scored = Object.entries(answers.value)
+			.filter(
+				(entry): entry is [string, number] =>
+					typeof entry[1] === 'number' && Number(entry[0]) <= stepIndex.value,
+			)
+			.sort(([a], [b]) => Number(b) - Number(a));
+		return scored[0]?.[1];
 	}
 
 	function nextVisibleIndex(survey: MicroSurvey, from: number): number | null {
 		for (let index = from + 1; index < survey.steps.length; index++) {
-			if (isStepVisible(survey.steps[index], scores.value)) return index;
+			if (isStepVisible(survey.steps[index], answers.value)) return index;
 		}
 		return null;
 	}
@@ -349,7 +360,7 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 		activeTrigger.value = trigger;
 		stage.value = 'step';
 		stepIndex.value = 0;
-		scores.value = {};
+		answers.value = {};
 		trackMicroSurveyShown({ surveyId: survey.id, trigger, sender: survey.sender });
 
 		closeTimer = setTimeout(() => {
@@ -409,7 +420,7 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 		activeTrigger.value = null;
 		stage.value = 'step';
 		stepIndex.value = 0;
-		scores.value = {};
+		answers.value = {};
 	}
 
 	function finish(nextStage: 'thanks' | 'opted_out') {
@@ -442,10 +453,42 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 		const ctx = context();
 		const step = currentStep.value;
 		if (!ctx || step?.type !== 'scale') return;
+		if (!Number.isInteger(score) || score < step.start || score > step.scale) return;
 
 		const stepNumber = stepIndex.value + 1;
-		scores.value = { ...scores.value, [stepNumber]: score };
-		trackMicroSurveyResponded(ctx, stepNumber, score, step.scale);
+		answers.value = { ...answers.value, [stepNumber]: score };
+		trackMicroSurveyResponded(ctx, stepNumber, score, { start: step.start, scale: step.scale });
+		advance();
+	}
+
+	/**
+	 * Answers the current choice question with the picked options, or with
+	 * MICRO_SURVEY_OTHER_CHOICE for "Other". Picks that are not options do nothing.
+	 */
+	function respondChoice(picked: string[]) {
+		const ctx = context();
+		const step = currentStep.value;
+		if (!ctx || step?.type !== 'choice') return;
+
+		const allowed = [...step.options, ...(step.other ? [MICRO_SURVEY_OTHER_CHOICE] : [])];
+		const choices = [...new Set(picked)];
+		if (choices.length === 0 || choices.some((choice) => !allowed.includes(choice))) return;
+		if (!step.multiple && choices.length > 1) return;
+
+		const stepNumber = stepIndex.value + 1;
+		// Lose the order the user clicked in, so every answer lists options alike.
+		const ordered = allowed.filter((choice) => choices.includes(choice));
+		answers.value = { ...answers.value, [stepNumber]: ordered };
+		trackMicroSurveyChoiceAnswered(
+			ctx,
+			stepNumber,
+			{
+				choices: ordered.filter((choice) => choice !== MICRO_SURVEY_OTHER_CHOICE),
+				other: ordered.includes(MICRO_SURVEY_OTHER_CHOICE),
+				multiple: step.multiple,
+			},
+			lastScore(),
+		);
 		advance();
 	}
 
@@ -461,10 +504,10 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 		advance();
 	}
 
-	/** Skips an open question that is not required. */
+	/** Skips an open question or a choice question that is not required. */
 	function skipStep() {
 		const step = currentStep.value;
-		if (step?.type !== 'text' || step.required) return;
+		if ((step?.type !== 'text' && step?.type !== 'choice') || step.required) return;
 		advance();
 	}
 
@@ -545,6 +588,7 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 		trigger,
 		interact,
 		respond,
+		respondChoice,
 		submitText,
 		skipStep,
 		openBooking,

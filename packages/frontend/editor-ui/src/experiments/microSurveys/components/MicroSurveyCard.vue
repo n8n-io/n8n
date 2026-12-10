@@ -1,14 +1,24 @@
 <!-- Micro survey card: a short in-app survey shown after a user action. -->
 <!-- The PostHog flag `micro_surveys` defines the steps. See microSurveys.config.ts -->
-<!-- One step per screen. A step is a scale, an open question, a call offer or a link. -->
+<!-- One step per screen: a scale, an open question, a choice, a call offer or a link. -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId, useTemplateRef, watch } from 'vue';
-import { N8nButton, N8nCard, N8nIcon, N8nIconButton, N8nInput, N8nText } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nCard,
+	N8nCheckbox,
+	N8nIcon,
+	N8nIconButton,
+	N8nInput,
+	N8nText,
+} from '@n8n/design-system';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import { MICRO_SURVEY_TOAST_SETTLE_DURATION } from '@/app/constants/durations';
 import {
 	MICRO_SURVEY_FEEDBACK_MAX_LENGTH,
+	MICRO_SURVEY_OTHER_CHOICE,
 	PRIVACY_POLICY_URL,
+	type MicroSurveyStep,
 } from '@/experiments/microSurveys/microSurveys.config';
 import { useMicroSurveysStore } from '@/experiments/microSurveys/stores/microSurveys.store';
 
@@ -18,11 +28,39 @@ const store = useMicroSurveysStore();
 const survey = computed(() => store.activeSurvey);
 const step = computed(() => store.currentStep);
 
-const scores = computed(() =>
-	step.value?.type === 'scale'
-		? Array.from({ length: step.value.scale }, (_, index) => index + 1)
-		: [],
-);
+const scores = computed(() => {
+	const current = step.value;
+	if (current?.type !== 'scale') return [];
+	return Array.from(
+		{ length: current.scale - current.start + 1 },
+		(_, index) => current.start + index,
+	);
+});
+
+type ChoiceOption = { value: string; label: string };
+
+/** Fisher-Yates shuffle of a copy, so the first option is not picked more often. */
+function shuffled<T>(items: T[]): T[] {
+	const copy = [...items];
+	for (let index = copy.length - 1; index > 0; index--) {
+		const other = Math.floor(Math.random() * (index + 1));
+		[copy[index], copy[other]] = [copy[other], copy[index]];
+	}
+	return copy;
+}
+
+/** The options of a choice step, in the order to show. "Other" always comes last. */
+function choiceOptionsFor(current: MicroSurveyStep | null): ChoiceOption[] {
+	if (current?.type !== 'choice') return [];
+	const options = current.options.map((option) => ({ value: option, label: option }));
+	const ordered = current.shuffle ? shuffled(options) : options;
+	return current.other
+		? [
+				...ordered,
+				{ value: MICRO_SURVEY_OTHER_CHOICE, label: i18n.baseText('microSurvey.choice.other') },
+			]
+		: ordered;
+}
 
 // The opt-out stops one sender, so its text says what stops. Other senders, CS
 // included, use the general text.
@@ -68,15 +106,27 @@ const linkLabel = computed(() => {
 
 const answer = ref('');
 const answerHintId = useId();
-watch([survey, () => store.stepIndex], () => {
+/** Options picked so far on a choice step that takes several. */
+const picked = ref<string[]>([]);
+/** Set once per step, so a shuffled order stays the same while the step shows. */
+const choiceOptions = ref<ChoiceOption[]>(choiceOptionsFor(step.value));
+watch([survey, () => store.stepIndex, () => store.stage], () => {
 	answer.value = '';
+	picked.value = [];
+	choiceOptions.value = choiceOptionsFor(step.value);
 });
+
+function togglePick(value: string, checked: boolean) {
+	const others = picked.value.filter((choice) => choice !== value);
+	picked.value = checked ? [...others, value] : others;
+}
 
 // When the user moves to the next step, focus its first control, so keyboard users
 // keep their place. The first step never takes focus: it appears while the user works.
 const FOCUS_TARGET = {
-	scale: '[data-test-id="micro-survey-score-1"]',
+	scale: '[data-test-id^="micro-survey-score-"]',
 	text: 'textarea',
+	choice: '[data-test-id^="micro-survey-choice-"]',
 	call: '[data-test-id="micro-survey-link"]',
 	link: '[data-test-id="micro-survey-link"]',
 } as const;
@@ -286,6 +336,67 @@ const surfaceStyle = computed(() =>
 					</div>
 				</template>
 
+				<template v-else-if="step?.type === 'choice'">
+					<!-- One pick answers and moves on. Several picks need a button to move on. -->
+					<div
+						v-if="!step.multiple"
+						:class="$style.choices"
+						role="group"
+						:aria-label="step.question"
+					>
+						<N8nButton
+							v-for="(option, index) in choiceOptions"
+							:key="option.value"
+							variant="outline"
+							size="small"
+							:class="$style.choice"
+							:label="option.label"
+							:data-test-id="`micro-survey-choice-${index}`"
+							@click="store.respondChoice([option.value])"
+						/>
+					</div>
+					<template v-else>
+						<N8nText size="small" color="text-light" :class="$style.choiceHint">
+							{{ i18n.baseText('microSurvey.choice.pickAll') }}
+						</N8nText>
+						<div :class="$style.choices" role="group" :aria-label="step.question">
+							<N8nCheckbox
+								v-for="(option, index) in choiceOptions"
+								:key="option.value"
+								:model-value="picked.includes(option.value)"
+								:label="option.label"
+								:data-test-id="`micro-survey-choice-${index}`"
+								@update:model-value="togglePick(option.value, $event)"
+							/>
+						</div>
+					</template>
+					<div v-if="step.multiple || !step.required" :class="$style.actions">
+						<N8nButton
+							v-if="step.multiple"
+							variant="solid"
+							size="small"
+							:label="
+								store.isLastStep
+									? i18n.baseText('microSurvey.text.send')
+									: i18n.baseText('generic.next')
+							"
+							:disabled="picked.length === 0"
+							data-test-id="micro-survey-send"
+							data-attr="micro-survey-send"
+							@click="store.respondChoice(picked)"
+						/>
+						<N8nButton
+							v-if="!step.required"
+							variant="ghost"
+							size="small"
+							:label="i18n.baseText('microSurvey.text.skip')"
+							data-test-id="micro-survey-skip"
+							data-attr="micro-survey-skip"
+							@click="store.skipStep"
+						/>
+					</div>
+				</template>
+
 				<template v-else-if="step?.type === 'call' || step?.type === 'link'">
 					<N8nText
 						v-if="linkBody"
@@ -436,6 +547,22 @@ const surfaceStyle = computed(() =>
 .answer textarea {
 	resize: none;
 	overflow-y: auto;
+}
+
+// One option per row, full width, so long options stay readable.
+.choices {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--4xs);
+}
+
+.choices .choice {
+	justify-content: flex-start;
+	width: 100%;
+}
+
+.choiceHint {
+	margin: calc(-1 * var(--spacing--3xs)) 0 0;
 }
 
 // The answer buttons start under the answer box, where the eye already is.

@@ -167,6 +167,77 @@ describe('parseMicroSurveysConfig', () => {
 		).toEqual([]);
 	});
 
+	it('reads choice steps and scales from 0', () => {
+		const [survey] = parseMicroSurveysConfig({
+			surveys: [
+				{
+					...validSurvey,
+					steps: [
+						{ type: 'scale', question: 'How likely?', start: 0, scale: 10 },
+						{ type: 'choice', question: 'What did you build?', options: ['Agent', 'Report'] },
+						{
+							type: 'text',
+							question: 'What else?',
+							showIf: { step: 2, choices: ['Agent'] },
+						},
+					],
+				},
+			],
+		}).surveys;
+
+		expect(survey.steps[0]).toMatchObject({ start: 0, scale: 10 });
+		expect(survey.steps[1]).toMatchObject({
+			multiple: false,
+			other: false,
+			shuffle: false,
+			required: false,
+		});
+	});
+
+	it('rejects choice steps and conditions that cannot work', () => {
+		const ids = (surveys: Array<Record<string, unknown>>) =>
+			parseMicroSurveysConfig({ surveys }).surveys.map((survey) => survey.id);
+		const choice = { type: 'choice', question: 'Which?', options: ['A', 'B'] };
+
+		expect(
+			ids([
+				{ ...validSurvey, id: 'one-option', steps: [{ ...choice, options: ['A'] }] },
+				{ ...validSurvey, id: 'same-twice', steps: [{ ...choice, options: ['A', 'a'] }] },
+				{
+					...validSurvey,
+					id: 'one-score',
+					steps: [{ type: 'scale', question: 'Q', start: 1, scale: 1 }],
+				},
+				{
+					...validSurvey,
+					id: 'unknown-option',
+					steps: [choice, { type: 'text', question: 'Why?', showIf: { step: 1, choices: ['C'] } }],
+				},
+				{
+					...validSurvey,
+					id: 'other-not-on',
+					steps: [
+						choice,
+						{ type: 'text', question: 'Why?', showIf: { step: 1, choices: ['$other'] } },
+					],
+				},
+				{
+					...validSurvey,
+					id: 'scores-on-choice',
+					steps: [choice, { type: 'text', question: 'Why?', showIf: { step: 1, scores: [1] } }],
+				},
+				{
+					...validSurvey,
+					id: 'score-below-start',
+					steps: [
+						{ type: 'scale', question: 'Q', start: 1, scale: 5 },
+						{ type: 'text', question: 'Why?', showIf: { step: 1, scores: [0] } },
+					],
+				},
+			]),
+		).toEqual([]);
+	});
+
 	it('rejects an id the user settings cannot save', () => {
 		const config = parseMicroSurveysConfig({
 			surveys: [validSurvey, { ...validSurvey, id: 'x'.repeat(101) }],
@@ -238,7 +309,7 @@ describe('parseMicroSurveysConfig', () => {
 
 		const showIf = { step: 1, scores: [1, 2] };
 		expect(config.surveys[0].steps).toEqual([
-			{ type: 'scale', question: 'How easy was it?', scale: 6, lowLabel: 'Hard' },
+			{ type: 'scale', question: 'How easy was it?', start: 1, scale: 6, lowLabel: 'Hard' },
 			{
 				type: 'text',
 				question: 'Want to tell us more?',

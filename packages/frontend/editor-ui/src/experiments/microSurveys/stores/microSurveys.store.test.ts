@@ -266,6 +266,7 @@ describe('useMicroSurveysStore', () => {
 			sender: 'research',
 			step: 1,
 			score: 2,
+			start: 1,
 			scale: 5,
 		});
 		expect(store.currentStep?.type).toBe('text');
@@ -634,6 +635,117 @@ describe('useMicroSurveysStore', () => {
 			usersState.currentUser.role = 'global:member';
 			expect(shows({ roles: ['owner'], testInstances: ['instance-1'] })).toBe(true);
 		});
+	});
+
+	describe('choice questions', () => {
+		const choiceSurvey = {
+			...survey,
+			id: 'choice-1',
+			steps: [
+				{
+					type: 'choice',
+					question: 'What were you building?',
+					options: ['An AI agent', 'A report'],
+					multiple: true,
+					other: true,
+				},
+				{
+					type: 'text',
+					question: 'What else?',
+					showIf: { step: 1, choices: ['$other'] },
+				},
+				{
+					type: 'call',
+					url: 'https://example.com/book',
+					showIf: { step: 1, choices: ['An AI agent'] },
+				},
+			],
+		};
+
+		beforeEach(() => {
+			// No gap between surveys, so a test can show a second one.
+			posthogState.payload = { cooldownDays: 0, surveys: [choiceSurvey] };
+		});
+
+		it('sends the picked options in the order of the survey, and "Other" apart', () => {
+			openSurvey();
+			store.respondChoice(['$other', 'A report']);
+
+			expect(lastTracked()).toEqual({
+				name: 'User answered micro survey choice',
+				properties: {
+					survey_id: 'choice-1',
+					trigger: 'workflow_published',
+					sender: 'research',
+					step: 1,
+					choices: ['A report'],
+					other: true,
+					multiple: true,
+				},
+			});
+		});
+
+		it('shows follow-ups only after the options they name', () => {
+			openSurvey();
+			store.respondChoice(['$other']);
+			expect(store.currentStep?.type).toBe('text');
+			expect(store.isLastStep).toBe(true);
+
+			store.reset();
+			posthogState.payload = { cooldownDays: 0, surveys: [{ ...choiceSurvey, id: 'choice-2' }] };
+			openSurvey();
+			store.respondChoice(['An AI agent']);
+			expect(store.currentStep?.type).toBe('call');
+		});
+
+		it('ignores picks that are not options, and several picks on a single choice', () => {
+			openSurvey();
+			store.respondChoice(['Something else']);
+			store.respondChoice([]);
+			expect(store.currentStep?.type).toBe('choice');
+
+			store.reset();
+			posthogState.payload = {
+				cooldownDays: 0,
+				surveys: [
+					{
+						...choiceSurvey,
+						id: 'choice-3',
+						steps: [{ ...choiceSurvey.steps[0], multiple: false }],
+					},
+				],
+			};
+			openSurvey();
+			store.respondChoice(['An AI agent', 'A report']);
+			expect(store.currentStep?.type).toBe('choice');
+		});
+
+		it('says Next, not Send, while a later step can depend on the answer', () => {
+			openSurvey();
+			expect(store.isLastStep).toBe(false);
+		});
+
+		it('lets the user skip a choice question that is not required', () => {
+			openSurvey();
+			store.skipStep();
+			expect(store.stage).toBe('thanks');
+		});
+	});
+
+	it('takes scores from 0 on a scale that starts at 0', () => {
+		posthogState.payload = {
+			surveys: [
+				{
+					...survey,
+					id: 'nps-1',
+					steps: [{ type: 'scale', question: 'How likely?', start: 0, scale: 10 }],
+				},
+			],
+		};
+		openSurvey();
+		store.respond(0);
+
+		expect(lastTracked().properties).toMatchObject({ score: 0, start: 0, scale: 10 });
 	});
 
 	it('respects an opt-out saved in another browser', () => {

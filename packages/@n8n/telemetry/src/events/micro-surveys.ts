@@ -3,9 +3,9 @@ import { z } from 'zod/v4';
 import { defineTelemetryEvents } from '../define';
 
 const surveyStage = z
-	.enum(['scale', 'text', 'call', 'link'])
+	.enum(['scale', 'text', 'choice', 'call', 'link'])
 	.describe(
-		"'scale' = a score question; 'text' = an open question; 'call' = the call offer; 'link' = a message with a link, such as an invite",
+		"'scale' = a score question; 'text' = an open question; 'choice' = a question with options to pick; 'call' = the call offer; 'link' = a message with a link, such as an invite",
 	);
 
 const surveyStep = z
@@ -41,8 +41,26 @@ export const MICRO_SURVEYS_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			...surveyIdentity,
 			step: surveyStep,
-			score: z.number().describe('Selected score, from 1 to scale'),
+			score: z.number().describe('Selected score, from start to scale'),
+			start: z.number().describe('Lowest possible score of the step: 0 or 1'),
 			scale: z.number().describe('Highest possible score of the step'),
+		}),
+	},
+	USER_ANSWERED_MICRO_SURVEY_CHOICE: {
+		name: 'User answered micro survey choice',
+		description:
+			'The user picked one or more options on a choice step of a micro survey. The option labels come from the survey, not from the user.',
+		properties: z.object({
+			...surveyIdentity,
+			step: surveyStep,
+			choices: z
+				.array(z.string())
+				.describe(
+					'Labels of the picked options, in the order the survey lists them. Without "Other"',
+				),
+			other: z.boolean().describe('True when the user picked the "Other" option'),
+			multiple: z.boolean().describe('True when the step lets the user pick several options'),
+			score: lastScore.optional(),
 		}),
 	},
 	USER_SENT_MICRO_SURVEY_FEEDBACK: {

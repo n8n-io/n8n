@@ -42,12 +42,20 @@ export const MICRO_SURVEY_FEEDBACK_MAX_LENGTH = 500;
 /** Linked from every survey card. */
 export const PRIVACY_POLICY_URL = 'https://n8n.io/legal/privacy';
 
-/** Shows a step only when an earlier scale step got one of these scores. */
+/** Value of the "Other" option in answers and in `showIf.choices`. */
+export const MICRO_SURVEY_OTHER_CHOICE = '$other';
+
+/**
+ * Shows a step only after a given answer to an earlier step: one of these
+ * scores on a scale step, or one of these options on a choice step.
+ */
 const showIfSchema = z
 	.object({
-		/** Number of an earlier scale step, counting from 1. */
+		/** Number of an earlier scale or choice step, counting from 1. */
 		step: z.number().int().min(1),
-		scores: z.array(z.number().int()).min(1),
+		scores: z.array(z.number().int()).min(1).optional(),
+		/** Option labels, or MICRO_SURVEY_OTHER_CHOICE for "Other". */
+		choices: z.array(z.string().min(1)).min(1).optional(),
 	})
 	.strict();
 
@@ -55,12 +63,19 @@ const scaleStepSchema = z
 	.object({
 		type: z.literal('scale'),
 		question: z.string().min(1),
-		scale: z.number().int().min(2).max(10).default(DEFAULT_SCALE),
+		/** Lowest score: 0 (for example for 0 to 10) or 1 (the default). */
+		start: z.union([z.literal(0), z.literal(1)]).default(1),
+		/** Highest score, from 1 to 10. */
+		scale: z.number().int().min(1).max(10).default(DEFAULT_SCALE),
 		lowLabel: z.string().optional(),
 		highLabel: z.string().optional(),
 		showIf: showIfSchema.optional(),
 	})
-	.strict();
+	.strict()
+	.refine((step) => step.scale > step.start, {
+		message: 'A scale needs at least two scores',
+		path: ['scale'],
+	});
 
 const textStepSchema = z
 	.object({
@@ -72,6 +87,33 @@ const textStepSchema = z
 		showIf: showIfSchema.optional(),
 	})
 	.strict();
+
+/** Options to pick from: one, or several when `multiple` is on. */
+const choiceStepSchema = z
+	.object({
+		type: z.literal('choice'),
+		question: z.string().min(1),
+		options: z.array(z.string().trim().min(1).max(80)).min(2).max(6),
+		/** When true, the user can pick several options and then moves on. */
+		multiple: z.boolean().default(false),
+		/** Adds an "Other" option, always last. A later text step can ask what. */
+		other: z.boolean().default(false),
+		/** Shows the options in a random order, so the first one is not picked more. */
+		shuffle: z.boolean().default(false),
+		/** When false (the default), the user can skip the question. */
+		required: z.boolean().default(false),
+		showIf: showIfSchema.optional(),
+	})
+	.strict()
+	.refine(
+		(step) =>
+			new Set(step.options.map((option) => option.toLowerCase())).size === step.options.length,
+		{ message: 'Each option must be different', path: ['options'] },
+	)
+	.refine((step) => !step.options.includes(MICRO_SURVEY_OTHER_CHOICE), {
+		message: `"${MICRO_SURVEY_OTHER_CHOICE}" is reserved for the Other option`,
+		path: ['options'],
+	});
 
 const callStepSchema = z
 	.object({
@@ -103,9 +145,11 @@ const linkStepSchema = z
 	})
 	.strict();
 
-const stepSchema = z.discriminatedUnion('type', [
+// A union, not a discriminated union: the refined step schemas are no plain objects.
+const stepSchema = z.union([
 	scaleStepSchema,
 	textStepSchema,
+	choiceStepSchema,
 	callStepSchema,
 	linkStepSchema,
 ]);
@@ -200,21 +244,12 @@ const surveySchema = z
 	.strict()
 	.superRefine((survey, ctx) => {
 		survey.steps.forEach((step, index) => {
-			if (!step.showIf) return;
-			const target = survey.steps[step.showIf.step - 1];
-			if (step.showIf.step > index || target?.type !== 'scale') {
+			const issue = step.showIf && showIfIssue(step.showIf, survey.steps, index);
+			if (issue) {
 				ctx.addIssue({
 					code: z.ZodIssueCode.custom,
-					path: ['steps', index, 'showIf', 'step'],
-					message: 'showIf must point to an earlier scale step',
-				});
-				return;
-			}
-			if (step.showIf.scores.some((score) => score < 1 || score > target.scale)) {
-				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
-					path: ['steps', index, 'showIf', 'scores'],
-					message: `showIf scores must be between 1 and ${target.scale}`,
+					path: ['steps', index, 'showIf'],
+					message: issue,
 				});
 			}
 		});
@@ -253,6 +288,40 @@ const surveySchema = z
 	});
 
 export type MicroSurvey = z.infer<typeof surveySchema>;
+
+type ShowIf = z.infer<typeof showIfSchema>;
+
+/**
+ * Why a condition cannot work, or null when it can. A condition points to an
+ * earlier step and lists scores of a scale step, or options of a choice step.
+ */
+function showIfIssue(
+	showIf: ShowIf,
+	steps: Array<z.infer<typeof stepSchema>>,
+	index: number,
+): string | null {
+	const target = showIf.step <= index ? steps[showIf.step - 1] : undefined;
+	if (showIf.scores && showIf.choices) return 'showIf takes scores or choices, not both';
+
+	if (showIf.scores) {
+		if (target?.type !== 'scale') return 'showIf scores must point to an earlier scale step';
+		if (showIf.scores.some((score) => score < target.start || score > target.scale)) {
+			return `showIf scores must be between ${target.start} and ${target.scale}`;
+		}
+		return null;
+	}
+
+	if (showIf.choices) {
+		if (target?.type !== 'choice') return 'showIf choices must point to an earlier choice step';
+		const allowed = [...target.options, ...(target.other ? [MICRO_SURVEY_OTHER_CHOICE] : [])];
+		if (showIf.choices.some((choice) => !allowed.includes(choice))) {
+			return 'showIf choices must be options of that step';
+		}
+		return null;
+	}
+
+	return 'showIf needs scores or choices';
+}
 
 function isBuiltInTrigger(trigger: string): boolean {
 	return BUILT_IN_MICRO_SURVEY_TRIGGERS.some((builtIn) => builtIn === trigger);
@@ -331,13 +400,22 @@ export function parseMicroSurveysConfig(payload: unknown): MicroSurveysConfig {
 }
 
 /**
- * True when the step has no condition, or when its scale step got a listed score.
- * `scores` maps step numbers (from 1) to the score given on that step.
+ * Answers so far, by step number (from 1): a score for a scale step, or the
+ * picked options for a choice step.
  */
-export function isStepVisible(step: MicroSurveyStep, scores: Record<number, number>): boolean {
-	if (!step.showIf) return true;
-	const score = scores[step.showIf.step];
-	return score !== undefined && step.showIf.scores.includes(score);
+export type MicroSurveyAnswers = Record<number, number | string[]>;
+
+/**
+ * True when the step has no condition, or when the step it points to got one of
+ * the listed scores or options.
+ */
+export function isStepVisible(step: MicroSurveyStep, answers: MicroSurveyAnswers): boolean {
+	const showIf = step.showIf;
+	if (!showIf) return true;
+	const answer = answers[showIf.step];
+	if (typeof answer === 'number') return showIf.scores?.includes(answer) ?? false;
+	if (Array.isArray(answer)) return answer.some((choice) => showIf.choices?.includes(choice));
+	return false;
 }
 
 /** True when `now` is inside the survey's optional start and end dates. */

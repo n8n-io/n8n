@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { reactive } from 'vue';
 import MicroSurveyCard from './MicroSurveyCard.vue';
 
-type Step = Record<string, unknown> & { type: 'scale' | 'text' | 'call' | 'link' };
+type Step = Record<string, unknown> & { type: 'scale' | 'text' | 'choice' | 'call' | 'link' };
 
 const store = vi.hoisted(() => ({
 	state: null as null | {
@@ -14,6 +14,7 @@ const store = vi.hoisted(() => ({
 		isLastStep: boolean;
 		interact: ReturnType<typeof vi.fn>;
 		respond: ReturnType<typeof vi.fn>;
+		respondChoice: ReturnType<typeof vi.fn>;
 		submitText: ReturnType<typeof vi.fn>;
 		skipStep: ReturnType<typeof vi.fn>;
 		openBooking: ReturnType<typeof vi.fn>;
@@ -29,6 +30,7 @@ vi.mock('@/experiments/microSurveys/stores/microSurveys.store', () => ({
 const scaleStep: Step = {
 	type: 'scale',
 	question: 'How easy was it to publish this workflow?',
+	start: 1,
 	scale: 5,
 	lowLabel: 'Hard',
 	highLabel: 'Easy',
@@ -67,6 +69,7 @@ describe('MicroSurveyCard', () => {
 			isLastStep: false,
 			interact: vi.fn(),
 			respond: vi.fn(),
+			respondChoice: vi.fn(),
 			submitText: vi.fn(),
 			skipStep: vi.fn(),
 			openBooking: vi.fn(),
@@ -256,6 +259,71 @@ describe('MicroSurveyCard', () => {
 
 		await vi.waitFor(() => expect(document.activeElement).toBe(outside));
 		outside.remove();
+	});
+
+	it('shows a scale that starts at 0', async () => {
+		showStep({ ...scaleStep, start: 0, scale: 10 });
+		const { getByTestId } = renderComponent();
+
+		const buttons = getByTestId('micro-survey-scores').querySelectorAll('button');
+		expect([...buttons].map((button) => button.textContent?.trim())).toEqual(
+			Array.from({ length: 11 }, (_, index) => String(index)),
+		);
+		await userEvent.click(getByTestId('micro-survey-score-0'));
+		expect(store.state!.respond).toHaveBeenCalledWith(0);
+	});
+
+	describe('choice questions', () => {
+		const choiceStep: Step = {
+			type: 'choice',
+			question: 'What were you building?',
+			options: ['An AI agent', 'A sync between apps', 'A report'],
+			multiple: false,
+			other: true,
+			shuffle: false,
+			required: false,
+		};
+
+		it('answers with one click, and lists "Other" last', async () => {
+			showStep(choiceStep);
+			const { getByTestId, getAllByTestId } = renderComponent();
+
+			const options = getAllByTestId(/^micro-survey-choice-/).map((el) => el.textContent?.trim());
+			expect(options).toEqual(['An AI agent', 'A sync between apps', 'A report', 'Other']);
+
+			await userEvent.click(getByTestId('micro-survey-choice-1'));
+			expect(store.state!.respondChoice).toHaveBeenCalledWith(['A sync between apps']);
+
+			await userEvent.click(getByTestId('micro-survey-choice-3'));
+			expect(store.state!.respondChoice).toHaveBeenLastCalledWith(['$other']);
+			expect(getByTestId('micro-survey-skip')).toBeInTheDocument();
+		});
+
+		it('keeps "Other" last when the options are shuffled', () => {
+			vi.spyOn(Math, 'random').mockReturnValue(0);
+			showStep({ ...choiceStep, shuffle: true });
+			const { getAllByTestId } = renderComponent();
+
+			const options = getAllByTestId(/^micro-survey-choice-/).map((el) => el.textContent?.trim());
+			expect(options.at(-1)).toBe('Other');
+			expect(options.slice(0, 3)).not.toEqual(['An AI agent', 'A sync between apps', 'A report']);
+			vi.restoreAllMocks();
+		});
+
+		it('lets the user pick several options, then send', async () => {
+			showStep({ ...choiceStep, multiple: true, required: true }, true);
+			const { getByTestId, getByText, queryByTestId } = renderComponent();
+
+			expect(getByText('Pick all that apply.')).toBeInTheDocument();
+			expect(getByTestId('micro-survey-send')).toBeDisabled();
+			expect(queryByTestId('micro-survey-skip')).not.toBeInTheDocument();
+
+			await userEvent.click(getByTestId('micro-survey-choice-2'));
+			await userEvent.click(getByTestId('micro-survey-choice-0'));
+			await userEvent.click(getByTestId('micro-survey-send'));
+
+			expect(store.state!.respondChoice).toHaveBeenCalledWith(['A report', 'An AI agent']);
+		});
 	});
 
 	it('shows only the thanks and the close button once the survey is answered', () => {

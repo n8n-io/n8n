@@ -3318,6 +3318,8 @@
 	"menuActions.versionHistory": "Version history",
 	"microSurvey.call.button": "Pick a time",
 	"microSurvey.call.title": "Want to talk it through with us?",
+	"microSurvey.choice.other": "Other",
+	"microSurvey.choice.pickAll": "Pick all that apply.",
 	"microSurvey.close": "Close survey",
 	"microSurvey.link.button": "Learn more",
 	"microSurvey.optOut": "Stop messages like this",

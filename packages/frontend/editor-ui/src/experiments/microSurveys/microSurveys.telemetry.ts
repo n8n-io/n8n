@@ -23,13 +23,30 @@ export function trackMicroSurveyResponded(
 	context: SurveyContext,
 	step: number,
 	score: number,
-	scale: number,
+	range: { start: number; scale: number },
 ) {
 	useTelemetry().track(TELEMETRY_EVENT.MICRO_SURVEYS.USER_RESPONDED_MICRO_SURVEY, {
 		...identity(context),
 		step,
 		score,
-		scale,
+		start: range.start,
+		scale: range.scale,
+	});
+}
+
+export function trackMicroSurveyChoiceAnswered(
+	context: SurveyContext,
+	step: number,
+	answer: { choices: string[]; other: boolean; multiple: boolean },
+	score: number | undefined,
+) {
+	useTelemetry().track(TELEMETRY_EVENT.MICRO_SURVEYS.USER_ANSWERED_MICRO_SURVEY_CHOICE, {
+		...identity(context),
+		step,
+		choices: answer.choices,
+		other: answer.other,
+		multiple: answer.multiple,
+		...(score !== undefined && { score }),
 	});
 }
 
