@@ -1,8 +1,9 @@
 import { createTeamProject, createWorkflow, testDb, testModules } from '@n8n/backend-test-utils';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import { DateTime } from 'luxon';
 
-import { InsightsRawRepository } from '../insights-raw.repository';
+import { InsightsRaw } from '../insights-raw.entity';
 
 import { createRawInsightsEvent, createRawInsightsEvents } from '../testing/db-utils';
 import { InsightsByPeriodRepository } from '../insights-by-period.repository';
@@ -34,7 +35,7 @@ describe('BigInt migration validation', () => {
 	describe('Store value exceeding 32-bit integer maximum', () => {
 		test('should store and retrieve values larger than 2^31', async () => {
 			// ARRANGE
-			const insightsRawRepository = Container.get(InsightsRawRepository);
+			const insightsRawRepository = Container.get(DataSource).getRepository(InsightsRaw);
 			const project = await createTeamProject();
 			const workflow = await createWorkflow({}, project);
 
@@ -76,7 +77,7 @@ describe('BigInt migration validation', () => {
 		test('should correctly sum large values during compaction without overflow', async () => {
 			// ARRANGE
 			const insightsCompactionService = Container.get(InsightsCompactionService);
-			const insightsRawRepository = Container.get(InsightsRawRepository);
+			const insightsRawRepository = Container.get(DataSource).getRepository(InsightsRaw);
 			const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
 
 			const project = await createTeamProject();
@@ -117,7 +118,7 @@ describe('BigInt migration validation', () => {
 		test('should handle Number.MAX_SAFE_INTEGER and arithmetic operations', async () => {
 			// ARRANGE
 			const insightsCompactionService = Container.get(InsightsCompactionService);
-			const insightsRawRepository = Container.get(InsightsRawRepository);
+			const insightsRawRepository = Container.get(DataSource).getRepository(InsightsRaw);
 			const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
 
 			const project = await createTeamProject();
@@ -167,7 +168,7 @@ describe('BigInt migration validation', () => {
 
 		test('should demonstrate precision loss for values exceeding MAX_SAFE_INTEGER', async () => {
 			// ARRANGE
-			const insightsRawRepository = Container.get(InsightsRawRepository);
+			const insightsRawRepository = Container.get(DataSource).getRepository(InsightsRaw);
 			const project = await createTeamProject();
 			const workflow = await createWorkflow({}, project);
 
@@ -239,7 +240,7 @@ describe('BigInt migration validation', () => {
 		test('should correctly store and compact small integer values', async () => {
 			// ARRANGE
 			const insightsCompactionService = Container.get(InsightsCompactionService);
-			const insightsRawRepository = Container.get(InsightsRawRepository);
+			const insightsRawRepository = Container.get(DataSource).getRepository(InsightsRaw);
 			const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
 
 			const project = await createTeamProject();
@@ -277,7 +278,7 @@ describe('BigInt migration validation', () => {
 	describe('Negative large values', () => {
 		test('should handle negative values exceeding 32-bit signed integer minimum', async () => {
 			// ARRANGE
-			const insightsRawRepository = Container.get(InsightsRawRepository);
+			const insightsRawRepository = Container.get(DataSource).getRepository(InsightsRaw);
 			const project = await createTeamProject();
 			const workflow = await createWorkflow({}, project);
 
@@ -311,7 +312,7 @@ describe('BigInt migration validation', () => {
 		test('should correctly compact mixed positive and negative large values', async () => {
 			// ARRANGE
 			const insightsCompactionService = Container.get(InsightsCompactionService);
-			const insightsRawRepository = Container.get(InsightsRawRepository);
+			const insightsRawRepository = Container.get(DataSource).getRepository(InsightsRaw);
 			const insightsByPeriodRepository = Container.get(InsightsByPeriodRepository);
 
 			const project = await createTeamProject();

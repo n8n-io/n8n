@@ -1,6 +1,6 @@
 import { ResponseError } from '@n8n/rest-api-client/utils';
 import { createTestingPinia } from '@pinia/testing';
-import { configure, fireEvent, screen, waitFor } from '@testing-library/vue';
+import { configure, fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick, ref } from 'vue';
 
@@ -8,7 +8,7 @@ import { createComponentRenderer } from '@/__tests__/render';
 import type { ToolCall } from '@/features/ai/shared/agentsChat/types';
 
 import AgentHeldActionsTray from '../components/chatMode/AgentHeldActionsTray.vue';
-import AgentTestChatSubHeader from '../components/chatMode/AgentTestChatSubHeader.vue';
+import AgentTestChatSentStatus from '@/features/agents/components/chatMode/AgentTestChatSentStatus.vue';
 import AgentRunHeldActionsModal from '../components/chatMode/AgentRunHeldActionsModal.vue';
 import AgentTestRunEmptyState from '../components/chatMode/AgentTestRunEmptyState.vue';
 import {
@@ -170,7 +170,7 @@ describe('AgentTestRunEmptyState', () => {
 			'Test Support Agent safely',
 		);
 		expect(getByTestId('agent-test-run-empty-bullets')).toHaveTextContent(
-			'Looks things up in your apps for real',
+			'Makes up app replies instead of reading your real data',
 		);
 		expect(getByTestId('agent-test-run-empty-bullets')).toHaveTextContent(
 			'Holds every send and change for you to review',
@@ -623,28 +623,39 @@ describe('useAgentHeldActions', () => {
 	});
 });
 
-describe('AgentTestChatSubHeader', () => {
-	const renderSubHeader = createComponentRenderer(AgentTestChatSubHeader, {
+describe('AgentTestChatSentStatus', () => {
+	const renderSentStatus = createComponentRenderer(AgentTestChatSentStatus, {
 		pinia: createTestingPinia(),
 	});
 
-	it('shows the Test chat title without a status before a run', () => {
-		const { getByTestId, queryByTestId } = renderSubHeader({ props: { sentCount: 0 } });
-		expect(getByTestId('agent-test-chat-sub-header')).toHaveTextContent('Test chat');
+	it('shows nothing before a run, but keeps the live region mounted', () => {
+		const { getByRole, queryByTestId } = renderSentStatus({ props: { sentCount: 0 } });
 		expect(queryByTestId('agent-test-chat-sent-status')).not.toBeInTheDocument();
+		expect(getByRole('status')).toBeEmptyDOMElement();
 	});
 
 	it('says how many actions were sent after a run', () => {
-		const { getByTestId } = renderSubHeader({ props: { sentCount: 4 } });
-		expect(getByTestId('agent-test-chat-sent-status')).toHaveTextContent(
-			'4 actions sent to your apps',
-		);
+		const { getByTestId, getByRole } = renderSentStatus({ props: { sentCount: 4 } });
+		const status = getByTestId('agent-test-chat-sent-status');
+		expect(within(status).getByText('4 sent')).toHaveAttribute('aria-hidden', 'true');
+		expect(getByRole('status')).toHaveTextContent('4 actions sent to your apps');
+		// Screen readers must reach the full text: nothing above it is aria-hidden.
+		const fullText = within(status).getByText('4 actions sent to your apps');
+		expect(fullText.closest('[aria-hidden="true"]')).toBeNull();
 	});
 
 	it('uses the singular for one action', () => {
-		const { getByTestId } = renderSubHeader({ props: { sentCount: 1 } });
-		expect(getByTestId('agent-test-chat-sent-status')).toHaveTextContent(
-			'1 action sent to your apps',
-		);
+		const { getByRole } = renderSentStatus({ props: { sentCount: 1 } });
+		expect(getByRole('status')).toHaveTextContent('1 action sent to your apps');
+	});
+
+	it('fills the live region when the first action is sent', async () => {
+		const { getByRole, rerender } = renderSentStatus({ props: { sentCount: 0 } });
+		const region = getByRole('status');
+
+		await rerender({ sentCount: 2 });
+
+		expect(getByRole('status')).toBe(region);
+		expect(region).toHaveTextContent('2 actions sent to your apps');
 	});
 });

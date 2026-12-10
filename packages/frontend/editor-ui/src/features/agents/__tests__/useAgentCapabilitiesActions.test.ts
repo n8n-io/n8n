@@ -19,6 +19,7 @@ import {
 	type AgentToolGuardrailConfig,
 	type SkillDetail,
 	type SkillListItem,
+	type SkillTelemetryContext,
 	type SkillVersionDetail,
 } from '@n8n/api-types';
 import { ResponseError } from '@n8n/rest-api-client';
@@ -29,6 +30,7 @@ import type {
 	AgentJsonToolRef,
 	AgentResource,
 	AgentSkill,
+	WorkflowToolRef,
 } from '../types';
 
 vi.mock('@n8n/i18n', () => ({
@@ -87,6 +89,11 @@ function setup(
 	setActivePinia(createTestingPinia({ stubActions: false }));
 	const uiStore = useUIStore();
 
+	// Tool guardrails ride the approvals module: on by default so the wiring
+	// tests exercise it. Individual tests stub the module check for the
+	// off-case, before the gate computed's first read.
+	vi.spyOn(useSettingsStore(), 'isAgentModuleActive').mockReturnValue(true);
+
 	const localConfig = ref<AgentJsonConfig | null>(makeConfig());
 	const scheduleConfigUpdate = vi.fn();
 	const scheduleSkillSave = vi.fn();
@@ -119,6 +126,8 @@ type ToolsModalData = {
 	tools: NonNullable<AgentJsonConfig['tools']>;
 	supportsToolApproval?: boolean;
 	approvalContext?: AgentHitlContext;
+	takeWorkflowToolDraft: () => { original?: WorkflowToolRef; draft: WorkflowToolRef } | undefined;
+	onWorkflowPublishHelpAccepted: (draft: WorkflowToolRef, original?: WorkflowToolRef) => void;
 	onConfirm: (payload: {
 		tools?: AgentJsonConfig['tools'];
 		mcpServers?: AgentJsonMcpServerConfig[];
@@ -129,6 +138,79 @@ type ToolsModalData = {
 describe('useAgentCapabilitiesActions — tools modal host seam', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+	});
+
+	const workflowTool: WorkflowToolRef = {
+		type: 'workflow',
+		workflow: 'Send report',
+		workflowId: 'wf-1',
+	};
+	const workflowToolDraft: WorkflowToolRef = {
+		...workflowTool,
+		name: 'Send weekly report',
+		description: 'Use for weekly reports.',
+		allOutputs: true,
+		requireApproval: true,
+	};
+
+	it('restores a workflow draft once in Add workflow after opening Add tool', () => {
+		const { uiStore, actions, scheduleConfigUpdate } = setup();
+		const modalData = () =>
+			uiStore.modalsById[AGENT_TOOLS_MODAL_KEY].data as unknown as ToolsModalData;
+
+		actions.onOpenAddToolModal('workflows');
+		modalData().onWorkflowPublishHelpAccepted(workflowToolDraft);
+		uiStore.closeModal(AGENT_TOOLS_MODAL_KEY);
+
+		actions.onOpenAddToolModal();
+		expect(modalData().takeWorkflowToolDraft()).toBeUndefined();
+		uiStore.closeModal(AGENT_TOOLS_MODAL_KEY);
+
+		actions.onOpenAddToolModal('workflows');
+		expect(modalData().takeWorkflowToolDraft()).toEqual({ draft: workflowToolDraft });
+		expect(modalData().takeWorkflowToolDraft()).toBeUndefined();
+		expect(scheduleConfigUpdate).not.toHaveBeenCalled();
+	});
+
+	it('restores the edits when the same configured workflow tool is reopened', () => {
+		const { uiStore, actions, localConfig, scheduleConfigUpdate } = setup();
+		const otherTool = { ...workflowTool, workflowId: 'wf-2', name: 'Other tool' };
+		localConfig.value = makeConfig({ tools: [workflowTool, otherTool] });
+		const modalData = () =>
+			uiStore.modalsById[AGENT_TOOL_CONFIG_MODAL_KEY].data as unknown as {
+				draftToolRef?: WorkflowToolRef;
+				onWorkflowPublishHelpAccepted: (draft: WorkflowToolRef) => void;
+				onConfirm: (tool: WorkflowToolRef) => void;
+			};
+
+		actions.onOpenToolFromList(0);
+		modalData().onWorkflowPublishHelpAccepted(workflowToolDraft);
+		uiStore.closeModal(AGENT_TOOL_CONFIG_MODAL_KEY);
+
+		actions.onOpenToolFromList(1);
+		expect(modalData().draftToolRef).toBeUndefined();
+		uiStore.closeModal(AGENT_TOOL_CONFIG_MODAL_KEY);
+
+		actions.onOpenToolFromList(0);
+		expect(modalData().draftToolRef).toEqual(workflowToolDraft);
+		expect(scheduleConfigUpdate).not.toHaveBeenCalled();
+		modalData().onConfirm(workflowToolDraft);
+		expect(scheduleConfigUpdate).toHaveBeenCalledWith({ tools: [workflowToolDraft, otherTool] });
+	});
+
+	it('discards workflow tool drafts when switching Agents', () => {
+		const agentId = ref('first-agent');
+		const { uiStore, actions } = setup({ agentId });
+		const modalData = () =>
+			uiStore.modalsById[AGENT_TOOLS_MODAL_KEY].data as unknown as ToolsModalData;
+
+		actions.onOpenAddToolModal('workflows');
+		modalData().onWorkflowPublishHelpAccepted(workflowToolDraft);
+		uiStore.closeModal(AGENT_TOOLS_MODAL_KEY);
+		agentId.value = 'second-agent';
+
+		actions.onOpenAddToolModal('workflows');
+		expect(modalData().takeWorkflowToolDraft()).toBeUndefined();
 	});
 
 	it('routes an MCP-server confirm from the tools modal into the config update', () => {
@@ -289,6 +371,35 @@ describe('useAgentCapabilitiesActions — tools modal host seam', () => {
 		});
 	});
 
+	it('withholds the guardrails wiring while the approvals module is off', () => {
+		const { uiStore, actions, localConfig } = setup();
+		// The gate computed has no reactive deps while the action is mocked,
+		// so the stub must be in place before the first read.
+		vi.spyOn(useSettingsStore(), 'isAgentModuleActive').mockReturnValue(false);
+		const nodeTool = {
+			type: 'node',
+			name: 'HTTP Request',
+			node: {
+				nodeType: 'n8n-nodes-base.httpRequest',
+				nodeTypeVersion: 4.2,
+				nodeParameters: { url: 'https://api.example.com' },
+			},
+		} as AgentJsonToolConfig;
+		localConfig.value = makeConfig({ tools: [nodeTool] });
+
+		actions.onOpenAddToolModal();
+		expect(
+			(uiStore.modalsById[AGENT_TOOLS_MODAL_KEY].data as unknown as { guardrails?: unknown })
+				.guardrails,
+		).toBeUndefined();
+
+		actions.onOpenToolFromList({ kind: 'tool', toolType: 'node', id: 'HTTP Request' });
+		expect(
+			(uiStore.modalsById[AGENT_TOOL_CONFIG_MODAL_KEY].data as unknown as { guardrails?: unknown })
+				.guardrails,
+		).toBeUndefined();
+	});
+
 	it('withholds the guardrail review context while the human-review module is off', () => {
 		const { uiStore, actions } = setup();
 		// The gate computed has no reactive deps while the action is mocked,
@@ -325,6 +436,7 @@ describe('useAgentCapabilitiesActions — tools modal host seam', () => {
 		const hostId = ref('inline:node-1');
 		setActivePinia(createTestingPinia({ stubActions: false }));
 		const uiStore = useUIStore();
+		vi.spyOn(useSettingsStore(), 'isAgentModuleActive').mockReturnValue(true);
 		const scheduleConfigUpdate = vi.fn();
 
 		const actions = useAgentCapabilitiesActions({
@@ -427,6 +539,7 @@ describe('useAgentCapabilitiesActions — tools modal host seam', () => {
 	it('gives inline agents no guardrails wiring: their config carries no guardrails', () => {
 		setActivePinia(createTestingPinia({ stubActions: false }));
 		const uiStore = useUIStore();
+		vi.spyOn(useSettingsStore(), 'isAgentModuleActive').mockReturnValue(true);
 
 		const actions = useAgentCapabilitiesActions({
 			localConfig: ref<AgentJsonConfig | null>(makeConfig()),
@@ -666,6 +779,7 @@ type SkillModalData = {
 		skill: AgentSkill;
 		availableTo?: 'project' | 'instance';
 		method?: 'manual' | 'upload';
+		telemetry?: SkillTelemetryContext;
 	}) => unknown;
 	onAttach?: (skill: SkillListItem) => Promise<void>;
 	onRemove?: (skillId: string) => void;
@@ -1331,7 +1445,12 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 			});
 			const { modalData } = setupHub();
 
-			modalData.onConfirm({ skill: sqlHelper, availableTo, method: 'upload' });
+			const telemetry = {
+				navigation_source: 'agent_picker' as const,
+				flow_id: 'b23b6134-b7a7-4912-a635-6d38cbbe0ae8',
+				add_entry_point: 'agent_picker' as const,
+			};
+			modalData.onConfirm({ skill: sqlHelper, availableTo, method: 'upload', telemetry });
 			await flushPromises();
 
 			expect(createAgentSkill).toHaveBeenCalledWith(
@@ -1341,6 +1460,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 				sqlHelper,
 				availableTo,
 				'upload',
+				telemetry,
 			);
 		},
 	);

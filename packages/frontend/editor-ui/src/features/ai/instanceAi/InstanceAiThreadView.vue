@@ -282,6 +282,7 @@ const ANSWER_INPUT_TYPES = new Set<InstanceAiConfirmationInputType>([
 	'continue',
 ]);
 const draftPreview = useDraftWorkflowPreview({
+	thread,
 	threadId: () => props.threadId,
 	turns: () => thread.artifactTurns,
 	workflowDrafts: () => thread.workflowDrafts,
@@ -394,13 +395,20 @@ function consumeAgentReturnNodeId() {
 	agentReturnNodeId.value = undefined;
 }
 
-function openAgentChatPreview(agentId: string, projectId: string): boolean {
+const requestedAgentPreviewSession = ref<{ agentId: string; threadId: string }>();
+
+function openAgentChatPreview(agentId: string, projectId: string, sessionId?: string): boolean {
+	requestedAgentPreviewSession.value = sessionId ? { agentId, threadId: sessionId } : undefined;
 	preview.openAgentPreview(agentId, projectId);
 	isAgentTestDockOpen.value = true;
 	return true;
 }
 
 const activeAgentPreviewSessionId = computed(() => {
+	if (requestedAgentPreviewSession.value?.agentId === preview.activeAgentId.value) {
+		return requestedAgentPreviewSession.value.threadId;
+	}
+
 	const context = handoffContext.value;
 	if (context?.source === 'agent-preview' && context.agentId === preview.activeAgentId.value) {
 		return context.threadId;
@@ -539,13 +547,27 @@ watch(
 	{ flush: 'sync' },
 );
 
+// A clicked card wins only while its dock is open. A hand-off closes the dock, so a later hand-off
+// for the same agent shows its own session.
+watch(
+	isAgentTestDockOpen,
+	(open) => {
+		if (!open) requestedAgentPreviewSession.value = undefined;
+	},
+	{ flush: 'sync' },
+);
+
 const {
 	previewMinWidth,
 	previewMaxWidth,
 	previewPanelWidth,
 	isPreviewResizeEnabled,
 	handlePreviewResize,
-} = usePreviewPanelWidth({ threadAreaWidth, isExpanded: () => isPreviewExpanded.value });
+} = usePreviewPanelWidth({
+	threadAreaWidth,
+	isExpanded: () => isPreviewExpanded.value,
+	isAppPreview: () => !!preview.activeApp.value,
+});
 const shouldAnimatePreviewLayout = computed(
 	() =>
 		isPreviewPanelTransitionEnabled.value &&

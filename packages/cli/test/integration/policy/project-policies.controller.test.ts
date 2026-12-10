@@ -79,10 +79,14 @@ async function putProjectPolicy(
 	return response.body.data as { scopeId: string; version: number };
 }
 
-async function listProjectPolicies(user = owner) {
+async function listProjectPoliciesResponse(user = owner) {
 	const response = await testServer.authAgentFor(user).get('/project-policies');
 	expect(response.statusCode).toBe(200);
-	return (response.body.data as ProjectPoliciesResponse).projects;
+	return response.body.data as ProjectPoliciesResponse;
+}
+
+async function listProjectPolicies(user = owner) {
+	return (await listProjectPoliciesResponse(user)).projects;
 }
 
 function createProjectPolicy(projectId: string, user = owner) {
@@ -225,15 +229,20 @@ describe('GET /project-policies', () => {
 			name: 'Node policy',
 			memberCount: 2,
 			hasPolicy: true,
-			node: { restricted: 2, optedIn: 0, effective: { allowed: 1, restricted: 3 } },
-			credential: { restricted: 0, optedIn: 0, effective: instanceCredentialTotals },
+			node: { restricted: 2, optedIn: 0, effective: { allowed: 1, restricted: 3 }, version: 1 },
+			credential: {
+				restricted: 0,
+				optedIn: 0,
+				effective: instanceCredentialTotals,
+				version: 0,
+			},
 		});
 
 		expect(entryFor(projects, withCredentialPolicy.id)).toMatchObject({
 			memberCount: 0,
 			hasPolicy: true,
-			node: { restricted: 0, effective: instanceNodeTotals },
-			credential: { restricted: 1, effective: { allowed: 1, restricted: 1 } },
+			node: { restricted: 0, effective: instanceNodeTotals, version: 0 },
+			credential: { restricted: 1, effective: { allowed: 1, restricted: 1 }, version: 1 },
 		});
 
 		expect(entryFor(projects, withoutPolicy.id)).toEqual({
@@ -243,9 +252,12 @@ describe('GET /project-policies', () => {
 			memberCount: 0,
 			hasPolicy: false,
 			updatedAt: null,
-			node: { restricted: 0, optedIn: 0, effective: instanceNodeTotals },
-			credential: { restricted: 0, optedIn: 0, effective: instanceCredentialTotals },
+			node: { restricted: 0, optedIn: 0, effective: instanceNodeTotals, version: 0 },
+			credential: { restricted: 0, optedIn: 0, effective: instanceCredentialTotals, version: 0 },
 		});
+
+		const { instance } = await listProjectPoliciesResponse();
+		expect(instance).toEqual({ node: instanceNodeTotals, credential: instanceCredentialTotals });
 	});
 
 	test('reports the later updatedAt of the two kinds', async () => {
@@ -377,8 +389,13 @@ describe('POST /project-policies', () => {
 			memberCount: 1,
 			hasPolicy: true,
 			updatedAt: expect.any(String),
-			node: { restricted: 0, optedIn: 0, effective: { allowed: 4, restricted: 0 } },
-			credential: { restricted: 0, optedIn: 0, effective: { allowed: 2, restricted: 0 } },
+			node: { restricted: 0, optedIn: 0, effective: { allowed: 4, restricted: 0 }, version: 1 },
+			credential: {
+				restricted: 0,
+				optedIn: 0,
+				effective: { allowed: 2, restricted: 0 },
+				version: 1,
+			},
 		});
 		expect(entryFor(await listProjectPolicies(), project.id)).toEqual(summary);
 
@@ -695,6 +712,26 @@ describe('DELETE /project-policies/:projectId', () => {
 			.get(`/node-type-policies/policies/${libraryPolicyId}`)
 			.expect(200);
 		expect(kept.body.data.rules).toEqual([deny('l1', NOTION)]);
+	});
+
+	test('deletes with the versions that the list returned, and 409 once they are stale', async () => {
+		const project = await createTeamProject('From the list');
+		const { version } = await putProjectPolicy('node', project.id, [deny('p1', NOTION)]);
+		const listed = entryFor(await listProjectPolicies(), project.id)!;
+		await putProjectPolicy('node', project.id, [deny('p1', GMAIL)], version);
+
+		const stale = await deleteProjectPolicy(project.id, {
+			node: listed.node.version,
+			credential: listed.credential.version,
+		});
+		expect(stale.statusCode).toBe(409);
+
+		const current = entryFor(await listProjectPolicies(), project.id)!;
+		await deleteProjectPolicy(project.id, {
+			node: current.node.version,
+			credential: current.credential.version,
+		}).expect(200);
+		expect(entryFor(await listProjectPolicies(), project.id)?.hasPolicy).toBe(false);
 	});
 
 	test('accepts version 0 for a kind the project has no policy for', async () => {

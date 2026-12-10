@@ -1,7 +1,13 @@
 import { openAiTokensUsageParser } from '@n8n/ai-utilities';
 import { ChatOpenAI, ChatOpenAICompletions } from '@langchain/openai';
 import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
-import type { INode, ISupplyDataFunctions } from 'n8n-workflow';
+import {
+	NodeHelpers,
+	type INode,
+	type INodeParameters,
+	type INodeProperties,
+	type ISupplyDataFunctions,
+} from 'n8n-workflow';
 import type { Mocked } from 'vitest';
 
 import { LmChatCustomEndpoint } from '../LmChatCustomEndpoint.node';
@@ -268,6 +274,66 @@ describe('LmChatCustomEndpoint', () => {
 
 			expect(marked).toBe(false);
 		});
+
+		const chatCompletions = [
+			'frequencyPenalty',
+			'maxTokens',
+			'maxRetries',
+			'presencePenalty',
+			'temperature',
+			'seed',
+			'stop',
+			'timeout',
+			'topP',
+		];
+		const responses = [
+			'maxOutputTokens',
+			'maxRetries',
+			'reasoningSummary',
+			'temperature',
+			'storeResponse',
+			'timeout',
+			'topP',
+			'truncation',
+		];
+
+		// The editor and the run fill in defaults first, so a node saved before API Format existed reads as Chat Completions
+		it.each([
+			['a node saved with no API Format', {}, chatCompletions],
+			['Chat Completions', { apiFormat: 'chatCompletions' }, chatCompletions],
+			['Responses', { apiFormat: 'responses' }, responses],
+		])('lists and keeps every option of %s', (_name, saved, expected) => {
+			const { description } = node;
+			const offered = description.properties.find(({ name }) => name === 'options')
+				?.options as INodeProperties[];
+			const every = Object.fromEntries(offered.map(({ name, default: value }) => [name, value]));
+
+			const parameters =
+				NodeHelpers.getNodeParameters(
+					description.properties,
+					{ ...saved, options: every },
+					true,
+					false,
+					nodeDef,
+					description,
+				) ?? {};
+			const listed = offered
+				.filter((option) =>
+					NodeHelpers.displayParameterPath(
+						{ parameters },
+						option,
+						'parameters.options',
+						nodeDef,
+						description,
+					),
+				)
+				.map(({ name }) => name);
+
+			expect(listed).toEqual(expected);
+			expect(Object.keys(parameters.options as INodeParameters).sort()).toEqual(
+				[...expected].sort(),
+			);
+		});
 	});
 
 	describe('the Responses options it sends', () => {
@@ -334,14 +400,43 @@ describe('the retry rule', () => {
 		expect(() => handler({ status } as never)).toThrow();
 	});
 
-	it('names the reason the OpenAI SDK hides behind "Connection error."', async () => {
-		const handler = await onFailedAttempt();
-		const error = Object.assign(new Error('Connection error.'), {
-			cause: { code: 'ECONNREFUSED' },
-		});
+	describe('the reason the OpenAI SDK hides behind "Connection error."', () => {
+		const coded = (message: string, code: string) => Object.assign(new Error(message), { code });
+		// The SDK wraps what undici throws, and undici wraps what Node throws
+		const unreachable = (cause: Error) =>
+			new Error('Connection error.', { cause: new TypeError('fetch failed', { cause }) });
+		const refused = coded('connect ECONNREFUSED 127.0.0.1:1234', 'ECONNREFUSED');
 
-		expect(() => handler(error as never)).not.toThrow();
-		expect(error.message).toBe('Connection error (ECONNREFUSED)');
+		it.each([
+			['a refused port', unreachable(refused), 'connect ECONNREFUSED 127.0.0.1:1234'],
+			[
+				'localhost, where Node leaves the message empty',
+				unreachable(Object.assign(new AggregateError([refused], ''), { code: 'ECONNREFUSED' })),
+				'ECONNREFUSED',
+			],
+			[
+				'a host that does not resolve',
+				unreachable(coded('getaddrinfo ENOTFOUND no-such-host.invalid', 'ENOTFOUND')),
+				'getaddrinfo ENOTFOUND no-such-host.invalid',
+			],
+			[
+				'a certificate the client does not trust',
+				unreachable(coded('self-signed certificate', 'DEPTH_ZERO_SELF_SIGNED_CERT')),
+				'self-signed certificate',
+			],
+			[
+				'a refused sign-in',
+				new Error('Connection error.', {
+					cause: new Error('Could not sign in to the gateway: Client authentication failed'),
+				}),
+				'Could not sign in to the gateway: Client authentication failed',
+			],
+		])('names %s', async (_name, error, expected) => {
+			const handler = await onFailedAttempt();
+
+			expect(() => handler(error as never)).not.toThrow();
+			expect(error.message).toBe(expected);
+		});
 	});
 
 	it('does not reach the Responses API for a model name that asks for it', async () => {

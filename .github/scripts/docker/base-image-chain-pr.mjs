@@ -13,8 +13,10 @@
  *
  * Usage: node base-image-chain-pr.mjs --workflow <file> --sha <commit>
  *   --subject <commit subject> --run-url <url> --body <file> [--any-commit]
- * Writes changed=true|false, title=<PR title> and branch=<PR branch> to
- * $GITHUB_OUTPUT, and the PR body to $GITHUB_STEP_SUMMARY.
+ * Writes changed=true|false, title=<PR title>, branch=<PR branch>,
+ * auto-merge=true|false and auto-merge-reason (empty) to $GITHUB_OUTPUT, and the PR body to
+ * $GITHUB_STEP_SUMMARY. A chain PR is ready for auto-merge: it pins images that
+ * master built from merged PRs.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -24,7 +26,7 @@ import { pathToFileURL } from 'node:url';
 
 import { readNodeVersion } from '../resolve-node-version.mjs';
 import { readPin } from './base-image-candidates.mjs';
-import { GROUPS, updatePins } from './base-image-pin-pr.mjs';
+import { GROUPS, autoMergeOutput, renderAutoMerge, updatePins } from './base-image-pin-pr.mjs';
 
 const BAKE_FILE = 'docker/docker-bake.hcl';
 
@@ -50,6 +52,10 @@ export const CHAIN = {
 		title: 'build: Pin the Node builder images that master published',
 		pins: (hcl, sha) => [
 			{ name: 'N8N_BUILDER_IMAGE', tag: `n8nio/node-patched:${readNodeVersion(hcl)}-${sha}-dev` },
+			{
+				name: 'N8N_DEBIAN_BUILDER_IMAGE',
+				tag: `n8nio/node-patched:${readNodeVersion(hcl)}-debian-${sha}-dev`,
+			},
 			{ name: 'PC_BUILDER_IMAGE', tag: `n8nio/node-pc:${readNodeVersion(hcl)}-${sha}-dev` },
 		],
 	},
@@ -127,6 +133,8 @@ export function renderBody(changes, { runUrl, node = false }) {
 		: `Master published new images of the base image chain ([publish run](${runUrl})). This PR pins them, as \`docker/AGENTS.md\` describes.`;
 	return [
 		intro,
+		'',
+		renderAutoMerge({ ready: true, reasons: [] }),
 		'',
 		'| Pin | From | To |',
 		'| --- | --- | --- |',
@@ -254,7 +262,7 @@ async function main() {
 	if (process.env.GITHUB_OUTPUT) {
 		appendFileSync(
 			process.env.GITHUB_OUTPUT,
-			`changed=${changes.length > 0}\ntitle=${title}\nbranch=${branch}\n`,
+			`changed=${changes.length > 0}\ntitle=${title}\nbranch=${branch}\n${autoMergeOutput({ ready: changes.length > 0, reasons: [] })}`,
 		);
 	}
 }

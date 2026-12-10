@@ -91,7 +91,7 @@ export class ProjectSettingsPage extends BasePage {
 	async expectRowAlwaysHasAccess(row: Locator) {
 		await expect(this.getAccessLabelForRow(row)).toHaveText('Full access');
 		await expect(this.getMemberRoleDropdownForRow(row)).toHaveCount(0);
-		await expect(row.getByTestId('action-toggle')).toHaveCount(0);
+		await expect(row.locator('.action-dropdown-container')).toHaveCount(0);
 	}
 
 	getMembersTableHeader(name: string): Locator {

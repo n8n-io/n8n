@@ -1,13 +1,11 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { compareOperations, findBreakingChanges, loadProperties } from './contract';
+import { findOutOfDate, listGeneratedFiles, listOf } from './check';
+import { findBreakingChanges, loadProperties } from './contract';
 import { generate } from './generate';
 import { N8N_NODE_CONFIG } from './n8n-node.config';
-
-const listOf = (title: string, items: string[]) =>
-	items.length > 0 ? [title, ...items.map((item) => `- ${item}`)] : [];
 
 function fail(lines: string[]) {
 	console.error(`\n${lines.join('\n')}`);
@@ -22,7 +20,7 @@ async function main() {
 		fail(['--base works only with --check.']);
 		return;
 	}
-	const { report, errors, properties, content } = await generate(N8N_NODE_CONFIG);
+	const { report, errors, properties, files } = await generate(N8N_NODE_CONFIG);
 	console.log(report);
 	if (errors.length > 0) {
 		fail(listOf('The node cannot be generated:', errors));
@@ -42,27 +40,26 @@ async function main() {
 	}
 
 	const file = N8N_NODE_CONFIG.outputFile;
-	const name = path.relative(process.cwd(), file);
-	const committed = await readFile(file, 'utf8').catch(() => undefined);
-	if (committed === content) {
-		console.log(`\n${name} is up to date.`);
-	} else if (check) {
-		const { added, removed } = compareOperations(
-			committed === undefined ? [] : await loadProperties(file),
-			properties,
-		);
-		fail([
-			`${name} is out of date. Run: pnpm --filter @n8n/n8n-node-codegen generate`,
-			...listOf(
-				'These operations are not in the file yet. Test them, or add them to exclude in overrides.ts with a reason:',
-				added,
-			),
-			...listOf('These operations are still in the file, but not in the node:', removed),
-		]);
-	} else {
-		await writeFile(file, content);
-		console.log(`\nWrote ${name}.`);
+	const dir = path.dirname(file);
+	const name = path.relative(process.cwd(), dir);
+	if (check) {
+		const outOfDate = await findOutOfDate(file, files, properties);
+		if (outOfDate.length > 0) {
+			fail(outOfDate);
+		} else {
+			console.log(`\n${name} is up to date.`);
+		}
+		return;
 	}
+
+	const stale = (await listGeneratedFiles(dir)).filter((old) => old !== path.basename(file));
+	await Promise.all(stale.map(async (old) => await rm(path.join(dir, old))));
+	await Promise.all(
+		[...files].map(
+			async ([generated, content]) => await writeFile(path.join(dir, generated), content),
+		),
+	);
+	console.log(`\nWrote ${files.size} files in ${name}.`);
 }
 
 main().catch((error: unknown) => {

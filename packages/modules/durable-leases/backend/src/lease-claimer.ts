@@ -3,6 +3,7 @@ import type { LeasesConfig } from '@n8n/config';
 import type {
 	ClaimableFilter,
 	ClaimableLease,
+	HeldLeaseToken,
 	LeaseKindRepository,
 	LeaseRepository,
 	LeaseSessionRepository,
@@ -24,8 +25,13 @@ export interface LeaseClaimerDeps {
 		| 'claimPollMs'
 		| 'claimPollJitterRatio'
 		| 'claimBatch'
+		| 'heldLeaseCheckTimeoutMs'
 		| 'backoffBaseSeconds'
 		| 'backoffMaxSeconds'
+		| 'renewSeconds'
+		| 'renewJitterRatio'
+		| 'handoverSeconds'
+		| 'marginSeconds'
 	>;
 	leases: LeaseRepository;
 	kinds: LeaseKindRepository;
@@ -42,7 +48,15 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 	private readonly holdersInFlight = new Set<Promise<void>>();
 
+	private readonly keysWithUnfinishedHolders = new Set<string>();
+
 	private polling = false;
+
+	private checkingHeldLeases = false;
+
+	private queuedCheckSessionId: string | undefined;
+
+	private abandonedReadPending = false;
 
 	private stopped = false;
 
@@ -50,16 +64,36 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 	private pollInFlight: Promise<void> | undefined;
 
+	private lastSuccessfulCheckStartMs = 0;
+
 	constructor(private readonly deps: LeaseClaimerDeps) {}
 
 	onSessionStarted(_sessionId: string): void {
+		this.lastSuccessfulCheckStartMs = this.deps.clock.monotonicMs();
 		if (this.stopped || this.polling) return;
 		this.polling = true;
 		this.schedulePoll();
 	}
 
+	onSessionRenewed(sessionId: string): void {
+		if (this.stopped) return;
+		if (this.checkingHeldLeases) {
+			// Queue one follow-up check so a renewal during a running check is not dropped.
+			this.queuedCheckSessionId = sessionId;
+			return;
+		}
+		this.checkingHeldLeases = true;
+		void this.checkHeldLeases(sessionId).finally(() => {
+			this.checkingHeldLeases = false;
+			const queued = this.queuedCheckSessionId;
+			this.queuedCheckSessionId = undefined;
+			if (queued !== undefined && !this.stopped && queued === this.deps.session.currentSessionId)
+				this.onSessionRenewed(queued);
+		});
+	}
+
 	onSessionLost(_sessionId: string): void {
-		for (const lease of this.heldLeasesByKey.values()) lease.abort('lost');
+		this.abortAllLost();
 	}
 
 	async stop(): Promise<void> {
@@ -69,6 +103,82 @@ export class LeaseClaimer implements LeaseSessionListener {
 		for (const lease of this.heldLeasesByKey.values()) lease.abort('shutdown');
 		// The session manager stops after this, so no claim transaction may still be open.
 		await Promise.all([this.pollInFlight, ...this.holdersInFlight]);
+	}
+
+	private async checkHeldLeases(sessionId: string): Promise<void> {
+		const { kind, config, clock, leases, logger, session } = this.deps;
+		// An abandoned read can still hold a pooled connection, so at most one may be pending.
+		if (this.abandonedReadPending) {
+			logger.debug('Skipped held lease check while an abandoned read is pending', {
+				kind,
+				sessionId,
+			});
+			if (
+				session.currentSessionId === sessionId &&
+				clock.monotonicMs() - this.lastSuccessfulCheckStartMs > this.failSafeMs()
+			)
+				this.abortAllLost();
+			return;
+		}
+		const readStartedMs = clock.monotonicMs();
+		const read = leases.fetchHeldKeysAndTokens(kind, sessionId, config.heldLeaseCheckTimeoutMs, {});
+		let timer: NodeJS.Timeout | undefined;
+		// The database timeout cannot end a read on a dead connection, so the check also gives up on its own.
+		const timedOut = new Promise<'timedOut'>((resolve) => {
+			timer = setTimeout(() => resolve('timedOut'), config.heldLeaseCheckTimeoutMs);
+		});
+		let rows: HeldLeaseToken[] | 'timedOut';
+		try {
+			rows = await Promise.race([read, timedOut]);
+		} catch (error) {
+			logger.warn('Failed to check held leases', { kind, sessionId, error });
+			// Failed reads cannot show a revoke, so past the threshold the holder gives up every lease before another instance may claim one.
+			if (
+				session.currentSessionId === sessionId &&
+				clock.monotonicMs() - this.lastSuccessfulCheckStartMs > this.failSafeMs()
+			)
+				this.abortAllLost();
+			return;
+		} finally {
+			clearTimeout(timer);
+		}
+		if (rows === 'timedOut') {
+			this.abandonedReadPending = true;
+			const settle = () => {
+				this.abandonedReadPending = false;
+			};
+			void read.then(settle, settle);
+			logger.warn('Held lease check timed out', {
+				kind,
+				sessionId,
+				timeoutMs: config.heldLeaseCheckTimeoutMs,
+			});
+			if (
+				session.currentSessionId === sessionId &&
+				clock.monotonicMs() - this.lastSuccessfulCheckStartMs > this.failSafeMs()
+			)
+				this.abortAllLost();
+			return;
+		}
+		// A read proves the state only as of its start.
+		if (session.currentSessionId === sessionId) this.lastSuccessfulCheckStartMs = readStartedMs;
+		const rowsByKey = new Map(rows.map((row) => [row.key, row]));
+		for (const lease of this.heldLeasesByKey.values()) {
+			// The read can miss a lease claimed after it started, so a missing row does not prove that the lease is lost.
+			if (lease.leaseSessionId !== sessionId || lease.createdAtMs >= readStartedMs) continue;
+			const row = rowsByKey.get(lease.key);
+			if (row?.fencingToken !== lease.fencingToken || row.revoked) lease.abort('lost');
+		}
+	}
+
+	/** Time since the start of the last successful read after which a held lease can no longer be trusted. */
+	private failSafeMs(): number {
+		const { handoverSeconds, renewSeconds, renewJitterRatio, marginSeconds } = this.deps.config;
+		return (handoverSeconds - (renewSeconds * (1 + renewJitterRatio) + marginSeconds)) * 1000;
+	}
+
+	private abortAllLost(): void {
+		for (const lease of this.heldLeasesByKey.values()) lease.abort('lost');
 	}
 
 	private schedulePoll(): void {
@@ -138,7 +248,8 @@ export class LeaseClaimer implements LeaseSessionListener {
 			leaseKind: this.deps.kind,
 			claimingSessionId: sessionId,
 			maxFailedStartAttempts: this.deps.maxFailedStarts,
-			excludedKeys: [],
+			excludedKeys: [...this.keysWithUnfinishedHolders],
+			handoverSeconds: this.deps.config.handoverSeconds,
 		};
 	}
 
@@ -153,6 +264,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 			leases: this.deps.leases,
 		});
 		this.heldLeasesByKey.set(lease.key, lease);
+		this.keysWithUnfinishedHolders.add(lease.key);
 		track(this.holdersInFlight, this.runHolder(lease));
 	}
 
@@ -168,7 +280,9 @@ export class LeaseClaimer implements LeaseSessionListener {
 		} catch (error) {
 			logger.warn('Failed to release lease', { kind, key: lease.key, error });
 		}
-		// A newer lease of the same key can replace this one before this holder finishes.
+		// Guards against a claim that returns a key whose holder has not finished.
 		if (this.heldLeasesByKey.get(lease.key) === lease) this.heldLeasesByKey.delete(lease.key);
+		// Remove the key only after the holder and its release settle, so this process never runs two holders for one key.
+		this.keysWithUnfinishedHolders.delete(lease.key);
 	}
 }
