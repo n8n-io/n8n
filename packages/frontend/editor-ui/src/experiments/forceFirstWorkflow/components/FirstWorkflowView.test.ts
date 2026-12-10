@@ -1,7 +1,9 @@
 import { createTestingPinia } from '@pinia/testing';
 import { fireEvent, waitFor } from '@testing-library/vue';
+import { defineComponent, h } from 'vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
+import { nodeViewEventBus } from '@/app/event-bus';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 
 import FirstWorkflowView from './FirstWorkflowView.vue';
@@ -11,10 +13,28 @@ vi.mock('vue-router', async (importOriginal) => ({
 	useRouter: () => ({ replace: vi.fn() }),
 }));
 
+/** Stands in for the canvas: its buttons report the result of a test run. */
+const CanvasStub = defineComponent({
+	emits: ['tested', 'loaded', 'published'],
+	setup(_, { emit }) {
+		return () =>
+			h('div', [
+				h('button', {
+					'data-test-id': 'canvas-test-passed',
+					onClick: () => emit('tested', true),
+				}),
+				h('button', {
+					'data-test-id': 'canvas-test-failed',
+					onClick: () => emit('tested', false, 'The node failed'),
+				}),
+			]);
+	},
+});
+
 const renderComponent = createComponentRenderer(FirstWorkflowView, {
 	global: {
 		stubs: {
-			FirstWorkflowCanvas: true,
+			FirstWorkflowCanvas: CanvasStub,
 			FirstWorkflowTopBar: true,
 			FirstWorkflowFormatPreview: true,
 		},
@@ -39,12 +59,27 @@ function renderView() {
 
 type View = ReturnType<typeof renderView>;
 
-/** Answers the first three questions with the recommended choices, and skips the mailbox. */
+/** Answers the first three questions with the recommended choices, and reaches the mailbox step. */
 async function answerUpToTheMailbox({ getByTestId }: View) {
 	await fireEvent.click(getByTestId('first-workflow-next'));
 	await fireEvent.click(getByTestId('first-workflow-next'));
 	await fireEvent.click(getByTestId('first-workflow-next'));
 	await waitFor(() => expect(getByTestId('first-workflow-connect')).toBeInTheDocument());
+}
+
+/** Skips the mailbox, answers the destination with email, and arrives at the test step. */
+async function reachTheTest(view: View) {
+	await answerUpToTheMailbox(view);
+	await fireEvent.click(view.getByTestId('first-workflow-connect-skip'));
+	await waitFor(() => expect(view.getByTestId('first-workflow-option-email')).toBeInTheDocument());
+
+	await fireEvent.click(view.getByTestId('first-workflow-next'));
+	await waitFor(() => expect(view.getByTestId('first-workflow-test-button')).toBeInTheDocument());
+}
+
+async function runTestWith(view: View, result: 'canvas-test-passed' | 'canvas-test-failed') {
+	await fireEvent.click(view.getByTestId('first-workflow-test-button'));
+	await fireEvent.click(view.getByTestId(result));
 }
 
 describe('FirstWorkflowView', () => {
@@ -58,25 +93,6 @@ describe('FirstWorkflowView', () => {
 
 		await waitFor(() => expect(view.getByTestId('first-workflow-question')).toBeInTheDocument());
 		expect(view.getByTestId('first-workflow-option-slack')).toBeInTheDocument();
-	});
-
-	it('goes back from the test to the destination question', async () => {
-		const view = renderView();
-		await answerUpToTheMailbox(view);
-		await fireEvent.click(view.getByTestId('first-workflow-connect-skip'));
-		await waitFor(() =>
-			expect(view.getByTestId('first-workflow-option-email')).toBeInTheDocument(),
-		);
-
-		await fireEvent.click(view.getByTestId('first-workflow-next'));
-		await waitFor(() => expect(view.getByTestId('first-workflow-test-button')).toBeInTheDocument());
-
-		await fireEvent.click(view.getByTestId('first-workflow-back'));
-
-		await waitFor(() =>
-			expect(view.getByTestId('first-workflow-option-slack')).toBeInTheDocument(),
-		);
-		expect(view.queryByTestId('first-workflow-test-button')).not.toBeInTheDocument();
 	});
 
 	it('goes back from the mailbox step to the provider question', async () => {
@@ -100,5 +116,69 @@ describe('FirstWorkflowView', () => {
 		);
 
 		expect(view.getByTestId('first-workflow-following')).toBeDisabled();
+	});
+
+	describe('the test step', () => {
+		it('offers to test and to edit, and not yet to publish', async () => {
+			const view = renderView();
+			await reachTheTest(view);
+
+			expect(view.getByTestId('first-workflow-test-button')).toHaveTextContent('Test workflow');
+			expect(view.getByTestId('first-workflow-edit')).toBeInTheDocument();
+			expect(view.queryByTestId('first-workflow-publish')).not.toBeInTheDocument();
+		});
+
+		it('offers Publish and Edit after a passed test, and no second test', async () => {
+			const view = renderView();
+			await reachTheTest(view);
+
+			await runTestWith(view, 'canvas-test-passed');
+
+			await waitFor(() => expect(view.getByTestId('first-workflow-publish')).toBeInTheDocument());
+			expect(view.getByTestId('first-workflow-edit')).toBeInTheDocument();
+			expect(view.queryByTestId('first-workflow-test-button')).not.toBeInTheDocument();
+		});
+
+		it('offers only Edit after a failed test', async () => {
+			const view = renderView();
+			await reachTheTest(view);
+
+			await runTestWith(view, 'canvas-test-failed');
+
+			await waitFor(() => expect(view.getByTestId('first-workflow-edit')).toBeInTheDocument());
+			expect(view.queryByTestId('first-workflow-test-button')).not.toBeInTheDocument();
+			expect(view.queryByTestId('first-workflow-publish')).not.toBeInTheDocument();
+		});
+
+		it('runs the publish of the canvas', async () => {
+			const emit = vi.spyOn(nodeViewEventBus, 'emit');
+			const view = renderView();
+			await reachTheTest(view);
+			await runTestWith(view, 'canvas-test-passed');
+
+			await fireEvent.click(await view.findByTestId('first-workflow-publish'));
+
+			expect(emit).toHaveBeenCalledWith('publishWorkflow');
+		});
+
+		it('goes back to the destination question with Edit, and tests fresh afterwards', async () => {
+			const view = renderView();
+			await reachTheTest(view);
+			await runTestWith(view, 'canvas-test-passed');
+
+			await fireEvent.click(await view.findByTestId('first-workflow-edit'));
+
+			await waitFor(() =>
+				expect(view.getByTestId('first-workflow-option-slack')).toBeInTheDocument(),
+			);
+			expect(view.queryByTestId('first-workflow-publish')).not.toBeInTheDocument();
+
+			await fireEvent.click(view.getByTestId('first-workflow-next'));
+
+			await waitFor(() =>
+				expect(view.getByTestId('first-workflow-test-button')).toBeInTheDocument(),
+			);
+			expect(view.queryByTestId('first-workflow-publish')).not.toBeInTheDocument();
+		});
 	});
 });

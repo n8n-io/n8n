@@ -12,6 +12,7 @@ import {
 	createWorkflowDocumentId,
 	useWorkflowDocumentStore,
 } from '@/app/stores/workflowDocument.store';
+import { nodeViewEventBus } from '@/app/event-bus';
 import { usePushConnectionStore } from '@/app/stores/pushConnection.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
@@ -656,6 +657,11 @@ function goBackToQuestions() {
 
 onBeforeUnmount(() => stopWatchingCredentials?.());
 
+/** Runs the Publish button of the canvas, with its checks and its dialogs. */
+function publish() {
+	nodeViewEventBus.emit('publishWorkflow');
+}
+
 function runTest() {
 	isTesting.value = true;
 	testRequest.value++;
@@ -785,24 +791,33 @@ async function addSlackToDigest() {
 							@select="onTargetSelected"
 							@skip="skipSlackTarget"
 						/>
+						<div v-else-if="stage === 'test'" :class="$style.actions">
+							<N8nButton
+								v-if="!hasTested"
+								:label="i18n.baseText('experiments.forceFirstWorkflow.test.button')"
+								:loading="isTesting"
+								data-test-id="first-workflow-test-button"
+								data-attr="first-workflow-test-button"
+								@click="runTest"
+							/>
+							<N8nButton
+								v-else-if="isTestSuccessful"
+								:label="i18n.baseText('experiments.forceFirstWorkflow.publish.button')"
+								data-test-id="first-workflow-publish"
+								data-attr="first-workflow-publish"
+								@click="publish"
+							/>
+							<N8nButton
+								variant="outline"
+								:disabled="isTesting"
+								:label="i18n.baseText('experiments.forceFirstWorkflow.edit')"
+								data-test-id="first-workflow-edit"
+								data-attr="first-workflow-edit"
+								@click="goBackToQuestions"
+							/>
+						</div>
 						<N8nButton
-							v-else-if="stage === 'test'"
-							:variant="isTestSuccessful ? 'outline' : 'solid'"
-							:label="
-								i18n.baseText(
-									hasTested
-										? 'experiments.forceFirstWorkflow.test.retry'
-										: 'experiments.forceFirstWorkflow.test.button',
-								)
-							"
-							:loading="isTesting"
-							:class="$style.action"
-							data-test-id="first-workflow-test-button"
-							data-attr="first-workflow-test-button"
-							@click="runTest"
-						/>
-						<N8nButton
-							v-if="isBackAvailable"
+							v-if="isConnectStage"
 							variant="ghost"
 							:disabled="isTesting"
 							:label="i18n.baseText('experiments.forceFirstWorkflow.back')"
@@ -874,6 +889,12 @@ async function addSlackToDigest() {
 	flex-direction: column;
 	gap: var(--spacing--2xs);
 	margin-bottom: var(--spacing--sm);
+}
+
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--spacing--xs);
 }
 
 .action {
