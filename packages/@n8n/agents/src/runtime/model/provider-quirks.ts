@@ -1,10 +1,6 @@
-<<<<<<< HEAD
-=======
-import { getGoogleVertexUnderlyingProvider, splitModelId } from '@n8n/ai-utilities/agent-config';
-import { isAwsBedrockAnthropicModel } from '@n8n/api-types';
-import { isRecord } from '@n8n/utils/is-record';
+import { splitModelId } from '@n8n/ai-utilities/agent-config';
 
->>>>>>> 391ae680 (fix(ai-builder): Cap background thinking effort and enable drop-first reflection (no-changelog) (#46938))
+import { getGoogleVertexQuirksProvider } from './google-vertex';
 import type { ProviderId } from './provider-credentials';
 import type {
 	AnthropicThinkingConfig,
@@ -278,7 +274,7 @@ export function getModelProviderQuirks(model: ModelConfig): ProviderQuirks {
 	// `googleVertex` is the AI SDK provider prefix of a pre-built Vertex model.
 	const quirksProvider =
 		provider === 'google-vertex' || provider === 'googleVertex'
-			? getGoogleVertexUnderlyingProvider(modelName, sdk)
+			? getGoogleVertexQuirksProvider(modelName, sdk)
 			: provider;
 	return getProviderQuirks(quirksProvider);
 }
@@ -304,57 +300,6 @@ export function resolveDefaultMaxOutputTokens(modelId: string): number | undefin
 	return undefined;
 }
 
-<<<<<<< HEAD
-=======
-/** Anthropic rejects a fixed thinking budget below this value. */
-const ANTHROPIC_MIN_THINKING_BUDGET = 1024;
-
-/** Where a fixed thinking budget sits: Anthropic `thinking`, or `reasoningConfig` for Claude on Bedrock. */
-const THINKING_BUDGET_FIELDS = [
-	{ namespace: 'anthropic', key: 'thinking' },
-	{ namespace: 'amazonBedrock', key: 'reasoningConfig' },
-] as const;
-
-/**
- * The Anthropic and Bedrock SDKs add a fixed thinking budget on top of `maxOutputTokens`.
- * Split the limit between the two, so that the request carries the limit itself.
- * The budget gets at most half of the limit, so the answer keeps the other half.
- * A limit too small for the minimum budget turns thinking off.
- */
-export function fitThinkingBudgetIntoOutputLimit(
-	limit: number,
-	providerOptions: Record<string, Record<string, unknown>> | undefined,
-): {
-	maxOutputTokens: number;
-	providerOptions: Record<string, Record<string, unknown>> | undefined;
-} {
-	for (const { namespace, key } of THINKING_BUDGET_FIELDS) {
-		const { [key]: thinking, ...options } = providerOptions?.[namespace] ?? {};
-		if (
-			!isRecord(thinking) ||
-			thinking.type !== 'enabled' ||
-			typeof thinking.budgetTokens !== 'number'
-		) {
-			continue;
-		}
-		const budgetTokens = Math.min(thinking.budgetTokens, Math.floor(limit / 2));
-		if (budgetTokens < ANTHROPIC_MIN_THINKING_BUDGET) {
-			return {
-				maxOutputTokens: limit,
-				providerOptions: { ...providerOptions, [namespace]: options },
-			};
-		}
-		return {
-			maxOutputTokens: limit - budgetTokens,
-			providerOptions: {
-				...providerOptions,
-				[namespace]: { ...options, [key]: { ...thinking, budgetTokens } },
-			},
-		};
-	}
-	return { maxOutputTokens: limit, providerOptions };
-}
-
 /** Resolve providerOptions for background LLM calls via the model's registered provider quirks. */
 export function resolveBackgroundCallProviderOptions(
 	model: ModelConfig,
@@ -362,7 +307,6 @@ export function resolveBackgroundCallProviderOptions(
 	return getModelProviderQuirks(model).backgroundCallProviderOptions?.(getModelIdString(model));
 }
 
->>>>>>> 391ae680 (fix(ai-builder): Cap background thinking effort and enable drop-first reflection (no-changelog) (#46938))
 /** Merge every registered tool providerOptions default under its provider namespace; explicit tool values win. */
 export function applyToolProviderOptionDefaults(
 	toolProviderOptions: Record<string, JSONObject> | undefined,

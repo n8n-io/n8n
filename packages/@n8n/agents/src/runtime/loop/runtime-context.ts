@@ -48,12 +48,7 @@ import {
 	mergeProviderOptions,
 } from '../model/prompt-cache';
 import {
-<<<<<<< HEAD
-	getProviderQuirks,
-=======
-	fitThinkingBudgetIntoOutputLimit,
 	getModelProviderQuirks,
->>>>>>> 391ae680 (fix(ai-builder): Cap background thinking effort and enable drop-first reflection (no-changelog) (#46938))
 	PROVIDER_QUIRKS,
 	resolveDefaultMaxOutputTokens,
 } from '../model/provider-quirks';

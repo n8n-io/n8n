@@ -1,13 +1,6 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 /* eslint-disable @typescript-eslint/no-require-imports */
 import type { GoogleVertexProviderSettings } from '@ai-sdk/google-vertex';
-<<<<<<< HEAD
-=======
-import {
-	parseGoogleVertexServiceAccount,
-	resolveGoogleVertexSdk,
-} from '@n8n/ai-utilities/agent-config';
->>>>>>> 391ae680 (fix(ai-builder): Cap background thinking effort and enable drop-first reflection (no-changelog) (#46938))
 import { formatPemBlock } from '@n8n/utils/format-pem-block';
 import { isRecord } from '@n8n/utils/is-record';
 import type { LanguageModel } from 'ai';
@@ -17,7 +10,6 @@ import type { ProviderCredentials } from './provider-credentials';
 
 type VertexSettings = GoogleVertexProviderSettings & { project: string; location: string };
 
-<<<<<<< HEAD
 const VERTEX_MAAS_MODEL_PREFIXES = [
 	'deepseek-ai/deepseek-',
 	'google/gemma-',
@@ -57,8 +49,6 @@ export function getGoogleVertexQuirksProvider(model: string, sdk?: string): stri
 	}
 }
 
-=======
->>>>>>> 391ae680 (fix(ai-builder): Cap background thinking effort and enable drop-first reflection (no-changelog) (#46938))
 /** Select the Vertex API for the model. */
 export function createGoogleVertexModel(
 	creds: ProviderCredentials<'google-vertex'>,
