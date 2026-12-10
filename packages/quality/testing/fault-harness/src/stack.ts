@@ -149,6 +149,11 @@ export class HarnessStack {
 				const containers = (hook.roles ?? ['worker']).flatMap((role) =>
 					role === 'main' ? this.mains() : this.workers(),
 				);
+				if (containers.length === 0 && !hook.optional) {
+					throw new Error(
+						`hook ${hook.point} has no container for roles ${(hook.roles ?? ['worker']).join(', ')}`,
+					);
+				}
 				for (const container of containers) {
 					const events = (await logs(container))
 						.split('\n')
