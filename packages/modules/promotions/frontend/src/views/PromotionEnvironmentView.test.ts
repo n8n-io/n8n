@@ -680,41 +680,53 @@ describe('PromotionEnvironmentView', () => {
 			}
 		});
 
+		let spies: Array<{ mockRestore: () => void }> = [];
+
 		beforeEach(() => {
 			// jsdom leaves offsetParent as null on every element, which causes Element Plus
 			// resetInputHeight() to bail out early. Report connected controls as laid out.
-			vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockImplementation(function (
-				this: HTMLElement,
-			) {
-				return this.isConnected ? document.body : null;
-			});
+			const offsetParentSpy = vi
+				.spyOn(HTMLElement.prototype, 'offsetParent', 'get')
+				.mockImplementation(function (this: HTMLElement) {
+					return this.isConnected ? document.body : null;
+				});
 
 			// jsdom does not inherit CSS custom properties across ancestors in getComputedStyle.
 			// Walk ancestors for `--*` lookups so Element Plus resetInputHeight() and token
 			// heights match browser inheritance.
 			const originalGetComputedStyle = window.getComputedStyle.bind(window);
-			vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudoElt) => {
-				const style = originalGetComputedStyle(element, pseudoElt);
-				return new Proxy(style, {
-					get(target, prop) {
-						if (prop === 'getPropertyValue') {
-							return (name: string) => {
-								const direct = target.getPropertyValue(name);
-								if (direct || !name.startsWith('--')) return direct;
-								let ancestor = element.parentElement;
-								while (ancestor) {
-									const inherited = originalGetComputedStyle(ancestor).getPropertyValue(name);
-									if (inherited) return inherited;
-									ancestor = ancestor.parentElement;
-								}
-								return '';
-							};
-						}
-						const value: unknown = Reflect.get(target, prop, target);
-						return typeof value === 'function' ? value.bind(target) : value;
-					},
+			const getComputedStyleSpy = vi
+				.spyOn(window, 'getComputedStyle')
+				.mockImplementation((element, pseudoElt) => {
+					const style = originalGetComputedStyle(element, pseudoElt);
+					return new Proxy(style, {
+						get(target, prop) {
+							if (prop === 'getPropertyValue') {
+								return (name: string) => {
+									const direct = target.getPropertyValue(name);
+									if (direct || !name.startsWith('--')) return direct;
+									let ancestor = element.parentElement;
+									while (ancestor) {
+										const inherited = originalGetComputedStyle(ancestor).getPropertyValue(name);
+										if (inherited) return inherited;
+										ancestor = ancestor.parentElement;
+									}
+									return '';
+								};
+							}
+							const value: unknown = Reflect.get(target, prop, target);
+							return typeof value === 'function' ? value.bind(target) : value;
+						},
+					});
 				});
-			});
+
+			spies = [offsetParentSpy, getComputedStyleSpy];
+		});
+
+		afterEach(() => {
+			for (const spy of spies.splice(0)) {
+				spy.mockRestore();
+			}
 		});
 
 		it('keeps Generic Git form field heights stable when "Add environment" enters its loading state', async () => {
@@ -765,37 +777,113 @@ describe('PromotionEnvironmentView', () => {
 			await waitFor(() => expect(router.currentRoute.value.name).toBe(PROMOTIONS_SETTINGS_VIEW));
 		});
 
-		it('keeps GitLab form field heights stable when "Add environment" enters its loading state', async () => {
+		it.each([
+			{
+				label: 'Add environment',
+				path: '/add/promote',
+				expectedRoute: PROMOTIONS_SETTINGS_VIEW,
+			},
+			{
+				label: 'Add project environment',
+				path: '/project-environments/add/promote',
+				expectedRoute: PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW,
+			},
+		])(
+			'keeps GitLab form field heights stable when "$label" enters its loading state',
+			async ({ path, expectedRoute }) => {
+				const gitlabProvider = { ...gitProvider, id: 'provider-gitlab', type: 'gitlab' as const };
+				let resolveSave!: (env: PromotionEnvironment) => void;
+				api.fetchPromotionEnvironments.mockResolvedValue([
+					applyEnvironment({ provider: gitlabProvider }),
+				]);
+				api.fetchPromotionRepositories.mockResolvedValue({ data: [repository], nextCursor: null });
+				api.fetchPromotionBranches.mockResolvedValue({
+					data: [{ name: 'develop', isDefault: true }],
+					nextCursor: null,
+				});
+				api.createPromotionEnvironment.mockReturnValue(
+					new Promise<PromotionEnvironment>((resolve) => {
+						resolveSave = resolve;
+					}),
+				);
+				const router = await renderAt(path);
+
+				await userEvent.click(await screen.findByTestId('promotion-provider-type-gitlab'));
+				await fillInput('promotion-environment-name-input', 'Production');
+
+				const branchSelect = screen.getByTestId('promotion-environment-branch-select');
+				const branchCombobox = within(branchSelect).getByRole('combobox');
+				const branchHeightBeforeRepoSelection = getEffectiveCssHeight(branchCombobox);
+
+				const repositorySelect = screen.getByTestId('promotion-environment-repository-select');
+				const repositoryCombobox = within(repositorySelect).getByRole('combobox');
+				await userEvent.click(repositoryCombobox);
+				await userEvent.click(await screen.findByText('team/workflows'));
+
+				await waitFor(() => expect(branchCombobox).toBeEnabled());
+				await nextTick();
+				await nextTick();
+				expect(getEffectiveCssHeight(branchCombobox)).toBe(branchHeightBeforeRepoSelection);
+
+				const nameInput = within(screen.getByTestId('promotion-environment-name-input')).getByRole(
+					'textbox',
+				);
+				const saveButton = screen.getByTestId('promotion-environment-save');
+
+				const before = {
+					name: getEffectiveCssHeight(nameInput),
+					repository: getEffectiveCssHeight(repositoryCombobox),
+					branch: getEffectiveCssHeight(branchCombobox),
+				};
+
+				try {
+					await userEvent.click(saveButton);
+					await waitFor(() => expect(saveButton).toHaveAttribute('aria-busy', 'true'));
+					await nextTick();
+					await nextTick();
+
+					expect({
+						name: getEffectiveCssHeight(nameInput),
+						repository: getEffectiveCssHeight(repositoryCombobox),
+						branch: getEffectiveCssHeight(branchCombobox),
+					}).toEqual(before);
+				} finally {
+					resolveSave(applyEnvironment({ provider: gitlabProvider }));
+				}
+
+				await waitFor(() => expect(router.currentRoute.value.name).toBe(expectedRoute));
+			},
+		);
+
+		it('keeps GitLab form field heights stable when Edit environment enters its loading state', async () => {
 			const gitlabProvider = { ...gitProvider, id: 'provider-gitlab', type: 'gitlab' as const };
+			const existing = applyEnvironment({
+				provider: gitlabProvider,
+				remote: {
+					schemaVersion: 1,
+					remoteUrl: repository.remoteUrl,
+					repositoryPath: repository.fullPath,
+				},
+				settings: { schemaVersion: 1, branchName: 'develop' },
+			});
 			let resolveSave!: (env: PromotionEnvironment) => void;
-			api.fetchPromotionEnvironments.mockResolvedValue([
-				applyEnvironment({ provider: gitlabProvider }),
-			]);
+			api.fetchPromotionEnvironment.mockResolvedValue(existing);
 			api.fetchPromotionRepositories.mockResolvedValue({ data: [repository], nextCursor: null });
 			api.fetchPromotionBranches.mockResolvedValue({
 				data: [{ name: 'develop', isDefault: true }],
 				nextCursor: null,
 			});
-			api.createPromotionEnvironment.mockReturnValue(
+			api.updatePromotionEnvironment.mockReturnValue(
 				new Promise<PromotionEnvironment>((resolve) => {
 					resolveSave = resolve;
 				}),
 			);
-			const router = await renderAt('/add/promote');
+			const router = await renderAt('/edit/environment-apply');
 
-			await userEvent.click(await screen.findByTestId('promotion-provider-type-gitlab'));
-			await fillInput('promotion-environment-name-input', 'Production');
-			const repositorySelect = screen.getByTestId('promotion-environment-repository-select');
+			const repositorySelect = await screen.findByTestId('promotion-environment-repository-select');
 			const repositoryCombobox = within(repositorySelect).getByRole('combobox');
-			await userEvent.click(repositoryCombobox);
-			await userEvent.click(await screen.findByText('team/workflows'));
-
 			const branchSelect = screen.getByTestId('promotion-environment-branch-select');
 			const branchCombobox = within(branchSelect).getByRole('combobox');
-			await waitFor(() => expect(branchCombobox).toBeEnabled());
-			await nextTick();
-			await nextTick();
-
 			const nameInput = within(screen.getByTestId('promotion-environment-name-input')).getByRole(
 				'textbox',
 			);
@@ -819,7 +907,7 @@ describe('PromotionEnvironmentView', () => {
 					branch: getEffectiveCssHeight(branchCombobox),
 				}).toEqual(before);
 			} finally {
-				resolveSave(applyEnvironment({ provider: gitlabProvider }));
+				resolveSave(existing);
 			}
 
 			await waitFor(() => expect(router.currentRoute.value.name).toBe(PROMOTIONS_SETTINGS_VIEW));
