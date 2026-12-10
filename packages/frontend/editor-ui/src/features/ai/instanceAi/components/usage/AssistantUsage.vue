@@ -232,8 +232,13 @@ onMounted(loadUsage);
 	gap: var(--spacing--xs);
 }
 
+// The same width as the project picker on the Workflows tab of Insights: 200px, and 26px after the text.
 .projectFilter {
-	min-width: var(--spacing--5xl);
+	min-width: calc(var(--spacing--4xl) + var(--spacing--3xl) + var(--spacing--2xs));
+
+	:global(.el-input--suffix .el-input__inner) {
+		padding-right: calc(var(--spacing--lg) + var(--spacing--5xs));
+	}
 }
 
 .period {
