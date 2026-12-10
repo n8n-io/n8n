@@ -227,8 +227,8 @@ export interface DropdownMenuSlots<T = string, D = never> {
 	/** Custom empty state when no items */
 	empty?: () => void;
 	/**
-	 * Static content rendered after the item list, such as info notices.
-	 * Keyboard navigation does not reach this slot. Put actions in `items` as the last item.
+	 * Content below the item list. Use N8nDropdownMenuItem for actions so keyboard
+	 * users can highlight and select them in a searchable menu.
 	 */
 	footer?: () => void;
 	/** Icon or content before the search input (default: search icon) */

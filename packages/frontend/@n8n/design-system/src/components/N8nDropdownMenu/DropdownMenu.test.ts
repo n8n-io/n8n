@@ -10,6 +10,7 @@ import type {
 	DropdownMenuPlacement,
 } from './DropdownMenu.types';
 import DropdownMenu from './DropdownMenu.vue';
+import DropdownMenuItem from './DropdownMenuItem.vue';
 import Tooltip from '../N8nTooltip/Tooltip.vue';
 
 const createItems = (count: number): DropdownMenuItemProps[] => {
@@ -31,6 +32,7 @@ async function getDropdownContent() {
 
 function renderExternalDropdown(
 	items: DropdownMenuItemProps[] | Ref<DropdownMenuItemProps[]> = createItems(3),
+	footerAction?: Ref<DropdownMenuItemProps>,
 ) {
 	const dropdownRef = ref<DropdownMenuExposed | null>(null);
 	const textareaRef = ref<HTMLTextAreaElement | null>(null);
@@ -39,7 +41,7 @@ function renderExternalDropdown(
 	const submenuToggles: Array<[string, boolean]> = [];
 
 	const Host = defineComponent({
-		components: { DropdownMenu },
+		components: { DropdownMenu, DropdownMenuItem },
 		setup() {
 			const handleKeydown = (event: KeyboardEvent) => {
 				dropdownRef.value?.handleExternalKeydown(event);
@@ -53,6 +55,7 @@ function renderExternalDropdown(
 				textareaRef,
 				isOpen,
 				items,
+				footerAction,
 				selected,
 				handleKeydown,
 				handleSubmenuToggle,
@@ -70,7 +73,11 @@ function renderExternalDropdown(
 					search-mode="external"
 					@select="selected.push($event)"
 					@submenu:toggle="handleSubmenuToggle"
-				/>
+				>
+					<template v-if="footerAction" #footer>
+						<DropdownMenuItem v-bind="footerAction" @select="selected.push($event)" />
+					</template>
+				</DropdownMenu>
 				<button>After menu</button>
 			</div>
 		`,
@@ -837,6 +844,44 @@ describe('N8nDropdownMenu', () => {
 			expect(await findByTestId('dropdown-footer')).toBeInTheDocument();
 		});
 
+		it('moves between results and enabled footer actions and selects the highlighted footer action', async () => {
+			const select = vi.fn();
+			const user = userEvent.setup();
+			const { findByRole } = render(DropdownMenu, {
+				props: { items: createItems(1), modelValue: true, searchable: true },
+				global: { components: { DropdownMenuItem } },
+				slots: {
+					footer: {
+						setup: () => ({ select }),
+						template: `
+							<div>
+								<p>Some results are hidden</p>
+								<DropdownMenuItem id="disabled" label="Unavailable" disabled />
+								<DropdownMenuItem id="create" label="Create" @select="select" />
+							</div>
+						`,
+					},
+				},
+			});
+
+			const search = await findByRole('textbox');
+			const result = await findByRole('menuitem', { name: 'Item 0' });
+			const action = await findByRole('menuitem', { name: 'Create' });
+			search.focus();
+
+			await user.keyboard('{ArrowDown}{ArrowDown}');
+			expect(action.id).not.toBe('');
+			expect(search).toHaveAttribute('aria-activedescendant', action.id);
+			await user.keyboard('{ArrowUp}');
+			expect(search).toHaveAttribute('aria-activedescendant', result.id);
+			await user.keyboard('{ArrowDown}{Enter}');
+
+			expect(select).toHaveBeenCalledExactlyOnceWith('create');
+			await waitFor(() => {
+				expect(action).not.toBeInTheDocument();
+			});
+		});
+
 		it('should render search placeholder', async () => {
 			render(DropdownMenu, {
 				props: {
@@ -960,6 +1005,34 @@ describe('N8nDropdownMenu', () => {
 	});
 
 	describe('external search mode', () => {
+		it('selects a footer action from the external input and clears the highlight when disabled', async () => {
+			const footerAction = shallowRef<DropdownMenuItemProps>({
+				id: 'retry',
+				label: 'Retry',
+				keepOpen: true,
+			});
+			const { findByRole, selected, isOpen } = renderExternalDropdown([], footerAction);
+			const search = await findByRole('combobox');
+			const action = await findByRole('menuitem', { name: 'Retry' });
+			const user = userEvent.setup();
+			search.focus();
+
+			await user.keyboard('{ArrowDown}{ArrowUp}{Enter}');
+
+			expect(action.id).not.toBe('');
+			expect(search).toHaveAttribute('aria-activedescendant', action.id);
+			expect(search).toHaveFocus();
+			expect(selected).toEqual(['retry']);
+			expect(isOpen.value).toBe(true);
+
+			footerAction.value = { ...footerAction.value, disabled: true };
+			await waitFor(() => {
+				expect(search).not.toHaveAttribute('aria-activedescendant');
+			});
+			await user.keyboard('{Enter}');
+			expect(selected).toEqual(['retry']);
+		});
+
 		it('should manage and restore the external target ARIA attributes', async () => {
 			const wrapper = renderExternalDropdown();
 			const textarea = wrapper.container.querySelector('textarea')!;

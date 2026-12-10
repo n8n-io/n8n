@@ -11,6 +11,7 @@ import N8nTooltip from '../N8nTooltip/Tooltip.vue';
 import { useDropdownSearch } from './composables/useDropdownSearch';
 import type { DropdownMenuExposed, DropdownMenuItemProps } from './DropdownMenu.types';
 import DropdownMenu from './DropdownMenu.vue';
+import DropdownMenuItem from './DropdownMenuItem.vue';
 
 type GenericMeta<C> = Omit<Meta<C>, 'component'> & {
 	component: Partial<Record<keyof C, unknown>>;
@@ -714,14 +715,13 @@ export const SearchableWithAction: Story = {
 		docs: {
 			description: {
 				story:
-					'Put an action in `items` as the last menu item, not in the `#footer` slot. ArrowDown reaches it and Enter runs it. Add the action after the filter, so that a search does not remove it.',
+					'Use an N8nDropdownMenuItem in the footer for an action that stays visible below search results. ArrowDown reaches it and Enter selects it.',
 			},
 		},
 	},
 	render: () => ({
-		components: { DropdownMenu },
+		components: { DropdownMenu, DropdownMenuItem, N8nButton },
 		setup() {
-			const CREATE_ID = 'create';
 			const agents: Array<DropdownMenuItemProps<string>> = [
 				{ id: 'support', label: 'Customer support' },
 				{ id: 'sales', label: 'Sales assistant' },
@@ -731,32 +731,34 @@ export const SearchableWithAction: Story = {
 
 			const { filteredItems, handleSearch } = useDropdownSearch(agents);
 
-			const items = computed<Array<DropdownMenuItemProps<string>>>(() => [
-				...filteredItems.value,
-				{
-					id: CREATE_ID,
-					label: 'New agent',
-					icon: { type: 'icon', value: 'plus' },
-					divided: true,
-				},
-			]);
+			const handleSelect = (id: string) => console.log('Open agent:', id);
+			const handleCreate = () => console.log('Create agent');
 
-			const handleSelect = (id: string) => {
-				console.log(id === CREATE_ID ? 'Create agent' : `Open agent: ${id}`);
-			};
-
-			return { items, handleSearch, handleSelect };
+			return { filteredItems, handleSearch, handleSelect, handleCreate };
 		},
 		template: `
 		<div>
 			<DropdownMenu
-				:items="items"
+				:items="filteredItems"
 				placement="bottom-start"
 				searchable
 				search-placeholder="Search agents"
 				@search="handleSearch"
 				@select="handleSelect"
-			/>
+			>
+				<template #trigger>
+					<N8nButton label="Choose an agent" />
+				</template>
+				<template #footer>
+					<DropdownMenuItem
+						id="create"
+						label="New agent"
+						:icon="{ type: 'icon', value: 'plus' }"
+						divided
+						@select="handleCreate"
+					/>
+				</template>
+			</DropdownMenu>
 		</div>
 		`,
 	}),

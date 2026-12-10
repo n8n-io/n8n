@@ -59,7 +59,7 @@ It's built on Reka UI's `DropdownMenu` for accessibility and interaction pattern
 - `item-trailing` Pass-through to N8nDropdownMenuItem `{ item: DropdownMenuItemProps<T>, ui: { class: string } }`
 - `loading` Custom loading state
 - `empty` Custom empty state when no items
-- `footer` Static content after the item list, such as an info notice. Do not put actions in this slot. See [Actions after the list](#actions-after-the-list).
+- `footer` Content below the item list, such as an info notice or an action. See [Actions after the list](#actions-after-the-list).
 
 **Types**
 
@@ -339,45 +339,33 @@ const handleSelect = (itemId: string) => {
 
 **Actions after the list**
 
-Put an action, such as "Create", "Load more" or "Retry", in `items` as the last item. Do not put it in the `#footer` slot. Use `#footer` for static content only.
+Use an `N8nDropdownMenuItem` in the `#footer` slot to keep an action below a searchable list. Press ArrowDown from the last result to highlight the first enabled footer action. Press ArrowUp to move back to the list. Press Enter to select the highlighted action. The same keys work when the search returns no results.
 
-Keyboard navigation does not reach the `#footer` slot. In a searchable menu, focus stays in the search input, and ArrowUp, ArrowDown and Enter move only through `items`. Tab closes the menu. An action in `items` gets keyboard access, a highlight and screen reader support.
-
-- Add `divided: true` to show a separator above the action.
-- Handle the action in the `select` event, by its `id`.
-- Add `keepOpen: true` when the menu must stay open after the action, for example for "Load more".
-- In a filtered menu, add the action after the filter. If you add it before, the filter can remove it.
-
-The action scrolls with the list. It is not shown in the loading state, and the `empty` slot does not show while the action is in `items`.
+Listen for `select` on the footer item. Set `keep-open` if the menu must stay open after selection.
 
 ```vue
 <script setup lang="ts">
-import { useDropdownSearch, type DropdownMenuItemProps } from '@n8n/design-system'
-import { computed } from 'vue'
+import {
+  N8nDropdownMenu,
+  N8nDropdownMenuItem,
+  useDropdownSearch,
+  type DropdownMenuItemProps
+} from '@n8n/design-system'
 
-const CREATE_ID = 'create'
-
-const agents = computed<Array<DropdownMenuItemProps<string>>>(() => [
+const agents: Array<DropdownMenuItemProps<string>> = [
   { id: 'support', label: 'Customer support' },
   { id: 'sales', label: 'Sales assistant' }
-])
+]
 
 const { filteredItems, handleSearch } = useDropdownSearch(agents)
-
-// Add the action after the filter, so that a search does not remove it.
-const items = computed(() => [
-  ...filteredItems.value,
-  { id: CREATE_ID, label: 'New agent', icon: { type: 'icon', value: 'plus' }, divided: true }
-])
-
-const handleSelect = (id: string) => {
-  if (id === CREATE_ID) createAgent()
-  else openAgent(id)
-}
 </script>
 
 <template>
-  <N8nDropdownMenu :items="items" searchable @search="handleSearch" @select="handleSelect" />
+  <N8nDropdownMenu :items="filteredItems" searchable @search="handleSearch" @select="openAgent">
+    <template #footer>
+      <N8nDropdownMenuItem id="create" label="New agent" divided @select="createAgent" />
+    </template>
+  </N8nDropdownMenu>
 </template>
 ```
 

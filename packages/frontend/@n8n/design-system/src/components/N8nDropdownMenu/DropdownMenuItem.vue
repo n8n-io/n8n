@@ -641,7 +641,8 @@ onBeforeUnmount(() => {
 
 	// Searchable menus keep Reka focus on the row under the pointer.
 	// Hide that highlight when keyboard focus is on a different row.
-	:global([data-menu-items]:has([data-virtual-highlighted])) &:not([data-virtual-highlighted]) {
+	:global([data-menu-items]:has([data-virtual-highlighted])) &:not([data-virtual-highlighted]),
+	:global([data-footer-highlighted]) &:not([data-virtual-highlighted]) {
 		&[data-highlighted] {
 			background-color: transparent;
 
