@@ -40,6 +40,7 @@ describeGroup('the lease engine keeps its guarantees under faults', () => {
 			report(scenario, run, found);
 
 			expect(found).toEqual([]);
+			expect(run.events.map((event) => event.stalledWrite)).toEqual([null]);
 			expect(missingEffect(scenario.effect, run)).toBeUndefined();
 			expect(run.recovered).toBe(true);
 			expect(run.crashes).toEqual([]);

@@ -14,6 +14,7 @@ import { Container } from '@n8n/di';
 import type { Lease, LeaseSpec, LeaseSpecPage } from '@n8n/leases';
 import { DataSource } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { KIND } from './types';
@@ -21,9 +22,6 @@ import { DatabaseLeaseProvider } from '../../src/database-lease-provider';
 import { systemClock } from '../../src/lease-session-manager';
 
 const WRITE_INTERVAL_MS = 100;
-
-/** Longer than the time the runner needs to freeze the process after the `stalled` message. */
-const STALL_MS = 1_000;
 
 class ChaosTable extends BaseRepository<LeaseEntity> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -40,6 +38,7 @@ async function main(): Promise<void> {
 	const bootId = randomUUID();
 	const unfenced = process.env.CHAOS_UNFENCED === '1';
 	let stallNextWrite = false;
+	let stalled: { id: number | null } | undefined;
 
 	const dbConnection = Container.get(DbConnection);
 	await dbConnection.init();
@@ -86,16 +85,18 @@ async function main(): Promise<void> {
 		if (!unfenced) held = await lease.isHeld(ctx);
 		if (held && stallNextWrite) {
 			stallNextWrite = false;
+			stalled = { id: null };
 			process.send?.('stalled');
-			await sleep(STALL_MS);
+			await once(process, 'message');
 		}
 		if (held) {
-			await table
+			const [row]: Array<{ id: number }> = await table
 				.managerFor(ctx)
 				.query(
-					`INSERT INTO chaos_write (key, token, "storedToken", "hostId", "bootId") VALUES ($1, $2, (SELECT "fencingToken" FROM lease WHERE "leaseKind" = '${KIND}' AND key = $3), $4, $5)`,
+					`INSERT INTO chaos_write (key, token, "storedToken", "hostId", "bootId") VALUES ($1, $2, (SELECT "fencingToken" FROM lease WHERE "leaseKind" = '${KIND}' AND key = $3), $4, $5) RETURNING id`,
 					[lease.key, lease.fencingToken, lease.key, hostId, bootId],
 				);
+			if (stalled) stalled.id = row.id;
 		}
 		return held;
 	}
@@ -107,7 +108,15 @@ async function main(): Promise<void> {
 			await lease.ready();
 			let held = true;
 			while (held && (unfenced || !lease.signal.aborted)) {
-				held = await txRunner.run({}, async (ctx) => await writeFenced(lease, ctx));
+				try {
+					held = await txRunner.run({}, async (ctx) => await writeFenced(lease, ctx));
+				} catch (error) {
+					if (stalled) stalled.id = null;
+					throw error;
+				} finally {
+					if (stalled) process.send?.({ stalledWrite: stalled.id });
+					stalled = undefined;
+				}
 				await sleep(WRITE_INTERVAL_MS);
 			}
 		},

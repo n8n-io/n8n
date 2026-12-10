@@ -25,6 +25,8 @@ export interface FaultEvent {
 	endedAt: number;
 	/** The keys that the hit main held when the step started. */
 	heldBefore: HeldKey[];
+	/** The id of the write that the main stalled, or `null` when that write did not commit. */
+	stalledWrite: number | null;
 }
 
 export interface Run {
@@ -256,6 +258,18 @@ class ScenarioRun {
 		if (outcome !== 'stalled') throw new Error(`${main.hostId} did not stall a write`);
 	}
 
+	/** Returns the id of the stalled write once the main reports it, or `null` when it did not commit. */
+	private async stalledWrite(main: Main): Promise<number | null> {
+		const { child } = main;
+		if (!child) throw new Error(`${main.hostId} is not running`);
+		const outcome = await Promise.race([
+			once(child, 'message').then(([message]) => message as { stalledWrite: number | null }),
+			sleep(STALL_TIMEOUT_MS, undefined, { ref: false }),
+		]);
+		if (!outcome) throw new Error(`${main.hostId} did not report its stalled write`);
+		return outcome.stalledWrite;
+	}
+
 	private async play(step: Step): Promise<void> {
 		if (step.do === 'freeze') await this.freeze(step);
 	}
@@ -267,8 +281,10 @@ class ScenarioRun {
 		main.child?.kill('SIGSTOP');
 		await sleep(step.seconds * 1000);
 		const endedAt = await this.now();
+		const stalledWrite = this.stalledWrite(main);
 		main.child?.kill('SIGCONT');
-		this.events.push({ step, endedAt, heldBefore });
+		main.child?.send('continue');
+		this.events.push({ step, endedAt, heldBefore, stalledWrite: await stalledWrite });
 	}
 
 	private async history(): Promise<History> {
