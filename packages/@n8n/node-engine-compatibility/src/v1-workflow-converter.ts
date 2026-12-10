@@ -177,15 +177,12 @@ export class V1WorkflowConverter {
 			return { id: node.id, name: node.name, type: 'trigger', config };
 		}
 
-		// The sub-node trees check the settings of a tool.
-		if (!subNodeTrees.isSpawnable(node)) {
-			if (node.onError === 'continueErrorOutput') {
-				throw new UnsupportedWorkflowError(
-					`Node "${node.name}" uses onError=continueErrorOutput, which is not supported yet.`,
-				);
-			}
-			assertSupportedExecutionSettings(node);
+		if (node.onError === 'continueErrorOutput') {
+			throw new UnsupportedWorkflowError(
+				`Node "${node.name}" uses onError=continueErrorOutput, which is not supported yet.`,
+			);
 		}
+		assertSupportedExecutionSettings(node);
 
 		if (node.type === MERGE_TYPE) this.assertSupportedMergeMode(node);
 
@@ -487,22 +484,6 @@ function assertSupportedExecutionSettings(node: INode): void {
 }
 
 /**
- * On v1 the agent gets the error of a failed tool whatever this setting says.
- * On engine v2 a tool step that continues would give its agent the tool's input instead.
- */
-function assertToolStopsOnError(node: INode): void {
-	if (
-		node.continueOnFail === true ||
-		node.onError === 'continueRegularOutput' ||
-		node.onError === 'continueErrorOutput'
-	) {
-		throw new UnsupportedWorkflowError(
-			`Node "${node.name}" is a tool that continues on error, which is not supported yet.`,
-		);
-	}
-}
-
-/**
  * Holds the sub-node trees of the given root nodes.
  * Sub-nodes can have their own sub-nodes recursively.
  */
@@ -582,7 +563,7 @@ class SubNodeTrees {
 			this.assertSupportedSubNode(source, parent);
 			assertSupportedExecutionSettings(source);
 			if (type === NodeConnectionTypes.AiTool) {
-				assertToolStopsOnError(source);
+				this.assertSupportedToolNodeSettings(source);
 				this.spawnableByName.set(source.name, source);
 			}
 
@@ -614,6 +595,20 @@ class SubNodeTrees {
 		if (source.type === TOOL_WORKFLOW_TYPE) {
 			throw new UnsupportedWorkflowError(
 				`Node "${source.name}" is a Call n8n Workflow tool, which is not supported yet.`,
+			);
+		}
+	}
+
+	/**
+	 * These settings cannot be set through the UI on tool sub-nodes.
+	 * Their v1 behavior seems more accidental than intentional.
+	 * => For now we rather reject them explicitly.
+	 * TODO(CET-1298): fatal error handling is deferred until CET-1298.
+	 */
+	private assertSupportedToolNodeSettings(node: INode): void {
+		if (node.continueOnFail === true || node.onError !== undefined) {
+			throw new UnsupportedWorkflowError(
+				`Sub-node "${node.name}" has an explicit continueOnFail or onError setting, which is not supported.`,
 			);
 		}
 	}

@@ -1361,9 +1361,11 @@ describe('V1WorkflowConverter', () => {
 			['continueOnFail', { continueOnFail: true }, true],
 			['no error setting', {}, false],
 		];
-		const toolErrorSettings = errorSettings.filter(([, settings]) => {
-			return settings.continueOnFail !== true && !settings.onError?.startsWith('continue');
-		});
+		const hasErrorSetting = ([, settings]: (typeof errorSettings)[number]) =>
+			Object.keys(settings).length > 0;
+		const toolErrorSettings = errorSettings.filter((setting) => !hasErrorSetting(setting));
+		const toolSettingError = (name: string) =>
+			`Sub-node "${name}" has an explicit continueOnFail or onError setting, which is not supported.`;
 		const settingsCases = [
 			{ target: chatModel, places: 'tree entry', settings: errorSettings },
 			{ target: calculator, places: 'tree entry and graph node', settings: toolErrorSettings },
@@ -1567,28 +1569,23 @@ describe('V1WorkflowConverter', () => {
 				},
 			);
 
-			it.each([
-				['onError continueErrorOutput', { onError: 'continueErrorOutput' }],
-				['onError continueRegularOutput', { onError: 'continueRegularOutput' }],
-				['continueOnFail', { continueOnFail: true }],
-			] satisfies Array<[string, Partial<INode>]>)('refuses a tool with %s', (_label, settings) => {
-				const convert = () => converter.convert(withSettings(calculator, settings));
+			it.each(errorSettings.filter(hasErrorSetting))(
+				'refuses a tool with %s',
+				(_label, settings) => {
+					const convert = () => converter.convert(withSettings(calculator, settings));
 
-				expect(convert).toThrow(UnsupportedWorkflowError);
-				expect(convert).toThrow(
-					`Node "${calculator.name}" is a tool that continues on error, which is not supported yet.`,
-				);
-			});
+					expect(convert).toThrow(UnsupportedWorkflowError);
+					expect(convert).toThrow(toolSettingError(calculator.name));
+				},
+			);
 
-			it('refuses the tool of a nested agent that continues on error', () => {
+			it('refuses the tool of a nested agent that has an error setting', () => {
 				const convert = () =>
 					converter.convert(
 						change(nestedAgent(), { [researchTool.name]: { continueOnFail: true } }),
 					);
 
-				expect(convert).toThrow(
-					`Node "${researchTool.name}" is a tool that continues on error, which is not supported yet.`,
-				);
+				expect(convert).toThrow(toolSettingError(researchTool.name));
 			});
 
 			it('sets continueOnFail for a main-flow node with onError continueRegularOutput', () => {
