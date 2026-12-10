@@ -36,5 +36,10 @@ describe('handleListing', () => {
 			{ id: 'cus_3' },
 		]);
 		expect(context.helpers.requestWithAuthentication).toHaveBeenCalledTimes(2);
+		expect(context.helpers.requestWithAuthentication).toHaveBeenNthCalledWith(
+			2,
+			'stripeApi',
+			expect.objectContaining({ qs: { starting_after: 'cus_2' } }),
+		);
 	});
 });
