@@ -83,8 +83,8 @@ const overview = {
 	name: isProjectEnvironment ? PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW : PROMOTIONS_SETTINGS_VIEW,
 };
 const upcomingProviders = [
-	{ id: 'bitbucket', icon: 'bitbucket' },
-	{ id: 'github', icon: 'github' },
+	{ id: 'bitbucket', icon: 'git-branch' },
+	{ id: 'github', icon: 'git-branch' },
 	{ id: 'n8n', icon: 'n8n' },
 ] as const satisfies ReadonlyArray<{ id: 'bitbucket' | 'github' | 'n8n'; icon: IconName }>;
 

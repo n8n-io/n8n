@@ -459,12 +459,12 @@ describe('PromotionEnvironmentView', () => {
 		it.each([
 			{
 				provider: 'Bitbucket',
-				icon: 'bitbucket',
+				icon: 'git-branch',
 				description: 'Connect a Bitbucket repository.',
 			},
 			{
 				provider: 'GitHub',
-				icon: 'github',
+				icon: 'git-branch',
 				description: 'Connect a GitHub repository.',
 			},
 			{

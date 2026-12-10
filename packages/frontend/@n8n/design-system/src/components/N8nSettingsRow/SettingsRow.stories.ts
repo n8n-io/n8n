@@ -500,7 +500,7 @@ export const Disabled: Story = {
 		setup: () => ({ args }),
 		template: card(`
 			<N8nSettingsRow v-bind="args" clickable disabled>
-				<template #visual><N8nIcon icon="github" size="xlarge" /></template>
+				<template #visual><N8nIcon icon="git-branch" size="xlarge" /></template>
 				<template #action><N8nBadge variant="filled">Coming soon</N8nBadge></template>
 			</N8nSettingsRow>
 		`),

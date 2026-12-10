@@ -1,7 +1,6 @@
 import Anthropic from './custom/anthropic.svg';
 import Azure from './custom/azure.svg';
 import Binary from './custom/binary.svg';
-import Bitbucket from './custom/bitbucket.svg';
 import BoltFilled from './custom/brand/lightning--solid-16.svg';
 import BotFail from './custom/bot-fail.svg';
 import BotIdle from './custom/bot-idle.svg';
@@ -373,7 +372,6 @@ import IconLucideFileOutput from '~icons/lucide/file-output';
 import IconLucideFingerprint from '~icons/lucide/fingerprint';
 import IconLucideFlame from '~icons/lucide/flame';
 import IconLucideGem from '~icons/lucide/gem';
-import IconLucideGithub from '~icons/lucide/github';
 import IconLucideGitlab from '~icons/lucide/gitlab';
 import IconLucideHandCoins from '~icons/lucide/hand-coins';
 import IconLucideHandshake from '~icons/lucide/handshake';
@@ -694,7 +692,6 @@ export const updatedIconSet = {
 	whatsapp: WhatsApp,
 	teams: Teams,
 	azure: Azure,
-	bitbucket: Bitbucket,
 	entra: Entra,
 	meta: Meta,
 	microsoft: Microsoft,
@@ -916,7 +913,6 @@ export const updatedIconSet = {
 	gem: IconLucideGem,
 	gift: BrandGift,
 	'git-branch': BrandGitBranch,
-	github: IconLucideGithub,
 	gitlab: IconLucideGitlab,
 	globe: BrandGlobe,
 	'graduation-cap': BrandGraduationCap,
