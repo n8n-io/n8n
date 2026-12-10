@@ -415,7 +415,6 @@ describe('GlobalConfig', () => {
 			n8nSandboxServiceUrl: '',
 			n8nSandboxServiceApiKey: '',
 			sandboxTimeout: 300000,
-			sandboxNamePrefix: '',
 			sandboxEphemeral: false,
 			sandboxSharedVolumeEnabled: false,
 			sandboxSharedVolumeAutoProvisioning: false,
