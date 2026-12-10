@@ -77,11 +77,13 @@ import {
 	UnexpectedError,
 	UserError,
 } from '@n8n/errors';
+import { PreExecuteBlockedError } from '@/errors/pre-execute-blocked.error';
 import {
 	createExecutionIdV2,
 	isExecutionIdV2,
 	type ExecutionIdV2,
 } from '@/executions/execution-id';
+import type { PreExecuteResult } from '@/executions/pre-execution-checks';
 import type { EngineV2ResumeRequest } from '@/interfaces';
 import { parseBody } from '@/middlewares';
 import { PolicyCheckFailedError } from '@/policy/policy-check-failed.error';
@@ -193,21 +195,18 @@ function isMcpToolCall(value: unknown): value is McpToolCallPayload {
 	);
 }
 
-interface McpListToolsRelayPayload {
+interface McpRelayPayload {
 	sessionId: string;
 	messageId: string;
-	marker: { _listToolsRequest: boolean };
+	marker: Record<string, unknown>;
 }
 
-function isMcpListToolsRelay(value: unknown): value is McpListToolsRelayPayload {
+function isMcpRelay(value: unknown): value is McpRelayPayload {
 	return (
-		typeof value === 'object' &&
-		value !== null &&
-		'sessionId' in value &&
-		typeof (value as Record<string, unknown>).sessionId === 'string' &&
-		'messageId' in value &&
-		typeof (value as Record<string, unknown>).messageId === 'string' &&
-		'marker' in value
+		isRecord(value) &&
+		typeof value.sessionId === 'string' &&
+		typeof value.messageId === 'string' &&
+		isRecord(value.marker)
 	);
 }
 
@@ -253,16 +252,18 @@ async function prepareMcpQueueExecution(
 	// The worker has no access to the request, so carry the node input the trigger built
 	runData.mcpToolInput = webhookResultData.toolInput;
 
-	const mcpListToolsRelayValue =
-		firstItem && 'json' in firstItem ? firstItem.json?.mcpListToolsRelay : null;
-	if (!isMcpListToolsRelay(mcpListToolsRelayValue)) return false;
+	const mcpRelayValue =
+		firstItem && 'json' in firstItem
+			? (firstItem.json?.mcpListToolsRelay ?? firstItem.json?.mcpErrorRelay)
+			: null;
+	if (!isMcpRelay(mcpRelayValue)) return false;
 
 	const { Publisher } = await import('@n8n/backend-services');
 	const publisher = Container.get(Publisher);
 	await publisher.publishMcpRelay({
-		sessionId: mcpListToolsRelayValue.sessionId,
-		messageId: mcpListToolsRelayValue.messageId,
-		response: mcpListToolsRelayValue.marker,
+		sessionId: mcpRelayValue.sessionId,
+		messageId: mcpRelayValue.messageId,
+		response: mcpRelayValue.marker,
 	});
 
 	return true;
@@ -1152,6 +1153,50 @@ export async function executeWebhook(
 		getRunExecutionData: () => runExecutionData,
 	});
 
+	let preparedExecution: Promise<PreExecuteResult> | undefined;
+	const prepareExecution = async (
+		data: IWorkflowExecutionDataProcess,
+		loadStaticData?: boolean,
+	): Promise<PreExecuteResult> => {
+		preparedExecution ??= Container.get(WorkflowRunner).prepareNewExecution(data, loadStaticData);
+		return await preparedExecution;
+	};
+
+	const isResume = executionId !== undefined;
+	additionalData.checkExecutionAdmission = async () => {
+		if (isResume) return { allowed: true };
+
+		try {
+			await prepareExecution(
+				{
+					executionMode,
+					workflowData,
+					pinData: ['manual', 'evaluation'].includes(executionMode)
+						? workflowData.pinData
+						: undefined,
+					projectId: project?.id,
+					projectType: project?.type,
+				},
+				true,
+			);
+			return { allowed: true };
+		} catch (e) {
+			const error = ensureError(e);
+			const cause = ensureError(PreExecuteBlockedError.unwrap(error));
+			const policyResponseError = toPublicPolicyResponseError(cause);
+			if (policyResponseError) {
+				if (cause instanceof PolicyCheckFailedError) {
+					Container.get(ErrorReporter).error(cause);
+				}
+				return { allowed: false, message: policyResponseError.message };
+			}
+			if (error instanceof PreExecuteBlockedError) {
+				return { allowed: false, message: cause.message };
+			}
+			throw error;
+		}
+	};
+
 	const {
 		responseMode: configuredResponseMode,
 		responseCode,
@@ -1470,6 +1515,7 @@ export async function executeWebhook(
 					}
 				: undefined,
 			responsePromise,
+			prepareExecution,
 		);
 
 		/**

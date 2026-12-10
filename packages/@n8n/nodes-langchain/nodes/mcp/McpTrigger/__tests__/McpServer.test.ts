@@ -371,6 +371,172 @@ describe('McpServer', () => {
 		});
 	});
 
+	describe('execution admission', () => {
+		const sessionId = 'admission-session';
+		const requestId = 'call-1';
+		const refusal = { allowed: false as const, message: 'The execution limit is reached' };
+		const refusalResult = {
+			isError: true,
+			content: [{ type: 'text', text: 'The execution limit is reached' }],
+		};
+
+		type CallToolHandler = (
+			request: { params: { name: string; arguments: Record<string, unknown> } },
+			extra: { sessionId?: string; requestId?: string },
+		) => Promise<unknown>;
+
+		/** Registers a session whose transport runs the CallTool handler to the end, like Streamable HTTP. */
+		async function setupSession(tool: ReturnType<typeof createMockTool>) {
+			const transport = createMockTransport(sessionId, 'streamableHttp');
+			const server = createMockServer();
+			const internals = mcpServer as unknown as {
+				sessionManager: SessionManager;
+				setupHandlers(server: unknown): void;
+			};
+
+			await internals.sessionManager.registerSession(sessionId, server, transport, [tool]);
+			internals.setupHandlers(server);
+
+			const handler = server.setRequestHandler.mock.calls[1][1] as unknown as CallToolHandler;
+			let handlerResult: unknown;
+			transport.handleRequest.mockImplementation(async () => {
+				handlerResult = await handler(
+					{ params: { name: tool.name, arguments: {} } },
+					{ sessionId, requestId },
+				);
+			});
+
+			return { getHandlerResult: () => handlerResult };
+		}
+
+		const postToolCall = async (
+			tool: ReturnType<typeof createMockTool>,
+			checkAdmission: () => Promise<{ allowed: true } | typeof refusal>,
+		) =>
+			await mcpServer.handlePostMessage(
+				createMockRequestWithHeaderSessionId(
+					sessionId,
+					createValidToolCallMessage(tool.name, {}, requestId),
+				),
+				createMockResponse(),
+				[tool],
+				undefined,
+				undefined,
+				undefined,
+				checkAdmission,
+			);
+
+		it('refuses a direct-mode tool call without running the tool', async () => {
+			const tool = createMockTool('get_weather');
+			const { getHandlerResult } = await setupSession(tool);
+
+			const result = await postToolCall(tool, async () => refusal);
+
+			expect(tool.invoke).not.toHaveBeenCalled();
+			expect(getHandlerResult()).toEqual(refusalResult);
+			expect(result.wasToolCall).toBe(false);
+		});
+
+		it('runs a direct-mode tool call that admission allows', async () => {
+			const tool = createMockTool('get_weather', { invokeReturn: 'sunny' });
+			const { getHandlerResult } = await setupSession(tool);
+
+			const result = await postToolCall(tool, async () => ({ allowed: true }));
+
+			expect(tool.invoke).toHaveBeenCalled();
+			expect(getHandlerResult()).toEqual({ content: [{ type: 'text', text: 'sunny' }] });
+			expect(result.wasToolCall).toBe(true);
+		});
+
+		it('refuses a queue-mode tool call at once, without a pending worker call', async () => {
+			const tool = createMockTool('get_weather');
+			const { getHandlerResult } = await setupSession(tool);
+			mcpServer.setExecutionStrategy(
+				new QueuedExecutionStrategy(mcpServer.getPendingCallsManager()),
+			);
+
+			const result = await postToolCall(tool, async () => refusal);
+
+			expect(getHandlerResult()).toEqual(refusalResult);
+			expect(result.wasToolCall).toBe(false);
+			expect(mcpServer.hasPendingResponse(sessionId, requestId)).toBe(false);
+			expect(mcpServer.getPendingCallsManager().hasForSession(sessionId)).toBe(false);
+		});
+
+		describe('on a cross-main SSE session', () => {
+			const postCrossMain = async (
+				resp: ReturnType<typeof createMockResponse>,
+				checkAdmission: () => Promise<typeof refusal>,
+			) =>
+				await mcpServer.handlePostMessage(
+					createMockRequestWithSessionId(
+						sessionId,
+						createValidToolCallMessage('get_weather', {}, requestId),
+					),
+					resp,
+					[createMockTool('get_weather')],
+					undefined,
+					undefined,
+					undefined,
+					checkAdmission,
+				);
+
+			beforeEach(() => {
+				mcpServer.setExecutionStrategy(
+					new QueuedExecutionStrategy(mcpServer.getPendingCallsManager()),
+				);
+			});
+
+			it('accepts the POST and returns the refusal for the relay', async () => {
+				const resp = createMockResponse();
+
+				const result = await postCrossMain(resp, async () => refusal);
+
+				expect(resp.status).toHaveBeenCalledWith(202);
+				expect(result).toEqual({
+					wasToolCall: false,
+					messageId: requestId,
+					relaySessionId: sessionId,
+					refusalMessage: 'The execution limit is reached',
+				});
+			});
+
+			it('does not accept the POST when the admission check fails', async () => {
+				const resp = createMockResponse();
+
+				await expect(
+					postCrossMain(resp, async () => {
+						throw new Error('database is down');
+					}),
+				).rejects.toThrow('database is down');
+				expect(resp.status).not.toHaveBeenCalled();
+			});
+		});
+
+		it('sends a relayed refusal over the SSE transport', async () => {
+			const transport = createMockTransport(sessionId, 'sse');
+			await (
+				mcpServer as unknown as { sessionManager: SessionManager }
+			).sessionManager.registerSession(sessionId, createMockServer(), transport, [
+				createMockTool('get_weather'),
+			]);
+			mcpServer.setExecutionStrategy(
+				new QueuedExecutionStrategy(mcpServer.getPendingCallsManager()),
+			);
+
+			mcpServer.handleWorkerResponse(sessionId, requestId, {
+				_mcpToolRefusal: true,
+				message: 'The execution limit is reached',
+			});
+
+			expect(transport.send).toHaveBeenCalledWith({
+				jsonrpc: '2.0',
+				id: requestId,
+				result: refusalResult,
+			});
+		});
+	});
+
 	describe('handleDeleteRequest', () => {
 		it('should return 400 when no sessionId provided', async () => {
 			const response = createMockResponse();

@@ -4,6 +4,8 @@
  * A refused run must leave no execution row and no ledger row, and must not reach the
  * `workflow.preExecute` hook. A run that already has a row must not be evaluated again.
  */
+import { DynamicStructuredTool } from '@langchain/core/tools';
+import { Logger } from '@n8n/backend-common';
 import { CacheService } from '@n8n/backend-services';
 import {
 	createActiveWorkflow,
@@ -14,6 +16,7 @@ import {
 	setActiveVersion,
 	testDb,
 } from '@n8n/backend-test-utils';
+import { ExecutionsConfig } from '@n8n/config';
 import {
 	ExecutionRepository,
 	PollerStateRepository,
@@ -31,22 +34,33 @@ import type {
 } from '@n8n/decorators';
 import { PolicyCheck, PolicyCheckMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { McpServer, QueuedExecutionStrategy } from '@n8n/n8n-nodes-langchain/mcp/core';
 import { createDispatchReporter } from '@n8n/scheduler';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
+import type { DirectoryLoader } from 'n8n-core';
+import { UnrecognizedNodeTypeError } from 'n8n-core';
 import {
 	createRunExecutionData,
+	NodeConnectionTypes,
 	type IExecuteResponsePromiseData,
 	type INode,
+	type INodeType,
+	type INodeTypeDescription,
+	type ISupplyDataFunctions,
 	type IWorkflowBase,
+	type SupplyData,
 	type WorkflowExecuteMode,
 } from 'n8n-workflow';
+import path from 'node:path';
 import { agent as testAgent } from 'supertest';
 import { v4 as uuid } from 'uuid';
 import type { MockInstance } from 'vitest';
+import { z } from 'zod';
 
 import { claimAllLedgerRows } from '@n8n/backend-module-execution-ledger/testing';
 import { ActiveExecutions } from '@/active-executions';
 import { ExternalHooks } from '@/external-hooks';
+import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { PolicyCheckFailedError } from '@/policy/policy-check-failed.error';
 import { POLICY_REFUSAL_CODE } from '@/policy/policy-refusal-response.error';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
@@ -74,6 +88,8 @@ import {
 
 const CHECK_ID = 'test-execution-admission-deny';
 const VIOLATION_KIND = 'test-execution-admission-denied';
+
+type ExecutionStrategy = Parameters<McpServer['setExecutionStrategy']>[0];
 
 const deniedMessage = (workflowId: string) => `Admitting workflow ${workflowId} is blocked`;
 
@@ -641,6 +657,271 @@ describe('live webhook', () => {
 		expect(JSON.stringify(response.body)).not.toContain('executionAdmission');
 		expect(response.body.meta).toEqual({ code: POLICY_REFUSAL_CODE });
 		expect(await executionRepository.countBy({ workflowId: workflow.id })).toBe(0);
+	});
+});
+
+describe('MCP Server Trigger tool call', () => {
+	const MCP_TRIGGER_NAME = 'MCP Server Trigger';
+	const MCP_ACCEPT = 'application/json, text/event-stream';
+	const LANGCHAIN_PACKAGE = '@n8n/n8n-nodes-langchain';
+	const langchainDist = path.resolve(__dirname, '../../../../@n8n/nodes-langchain/dist/nodes/mcp');
+
+	const spyToolRun = vi.fn<(message: string) => void>();
+	let mcpAgent: SuperAgentTest;
+	let mcpServer: McpServer;
+	let directStrategy: ExecutionStrategy;
+	let executionsMode: ExecutionsConfig['mode'];
+
+	/** A tool sub-node that records each run, so a test can prove the tool did not run. */
+	class SpyTool implements INodeType {
+		description: INodeTypeDescription = {
+			displayName: 'Spy Tool',
+			name: 'toolSpy',
+			group: ['transform'],
+			version: 1,
+			description: '',
+			defaults: { name: 'Spy Tool' },
+			inputs: [],
+			outputs: [NodeConnectionTypes.AiTool],
+			properties: [],
+		};
+
+		async supplyData(this: ISupplyDataFunctions): Promise<SupplyData> {
+			return {
+				response: new DynamicStructuredTool({
+					name: 'echo',
+					description: 'Echoes the message',
+					schema: z.object({ message: z.string() }),
+					func: async ({ message }) => {
+						spyToolRun(message);
+						return `Echo: ${message}`;
+					},
+				}),
+			};
+		}
+	}
+
+	/** The real MCP Server Trigger, out of the langchain package's dist, with the spy tool. */
+	function registerMcpNodes() {
+		// eslint-disable-next-line @typescript-eslint/no-require-imports
+		const { McpTrigger } = require(`${langchainDist}/McpTrigger/McpTrigger.node.js`) as {
+			McpTrigger: new () => INodeType;
+		};
+		const nodes: Record<string, INodeType> = {
+			mcpTrigger: new McpTrigger(),
+			toolSpy: new SpyTool(),
+		};
+
+		Container.get(LoadNodesAndCredentials).loaders[LANGCHAIN_PACKAGE] = {
+			getNode: (nodeType: string) => {
+				const type = nodes[nodeType];
+				if (!type) throw new UnrecognizedNodeTypeError(LANGCHAIN_PACKAGE, nodeType);
+				return { type, sourcePath: '' };
+			},
+			known: { nodes: {}, credentials: {} },
+		} as unknown as DirectoryLoader;
+	}
+
+	beforeAll(async () => {
+		registerMcpNodes();
+		await Container.get(CacheService).init();
+		const server = new WebhookServer();
+		await server.start();
+		mcpAgent = testAgent(server.app) as unknown as SuperAgentTest;
+
+		mcpServer = McpServer.instance(Container.get(Logger));
+		// eslint-disable-next-line @typescript-eslint/no-require-imports
+		const { DirectExecutionStrategy } = require(
+			`${langchainDist}/McpTrigger/execution/DirectExecutionStrategy.js`,
+		) as { DirectExecutionStrategy: new () => ExecutionStrategy };
+		directStrategy = new DirectExecutionStrategy();
+		executionsMode = Container.get(ExecutionsConfig).mode;
+	});
+
+	beforeEach(() => {
+		spyToolRun.mockClear();
+	});
+
+	afterEach(() => {
+		Container.get(ExecutionsConfig).mode = executionsMode;
+		mcpServer.setExecutionStrategy(directStrategy);
+	});
+
+	const createMcpWorkflow = async () => {
+		const mcpPath = uuid();
+		const trigger: INode = {
+			id: uuid(),
+			name: MCP_TRIGGER_NAME,
+			type: `${LANGCHAIN_PACKAGE}.mcpTrigger`,
+			typeVersion: 2,
+			position: [0, 0],
+			webhookId: uuid(),
+			parameters: { authentication: 'none', path: mcpPath },
+		};
+		const tool: INode = {
+			id: uuid(),
+			name: 'Spy Tool',
+			type: `${LANGCHAIN_PACKAGE}.toolSpy`,
+			typeVersion: 1,
+			position: [200, 0],
+			parameters: {},
+		};
+		const workflow = await createWorkflowWithHistory(
+			{
+				name: 'MCP Server Trigger',
+				active: true,
+				nodes: [trigger, tool],
+				connections: {
+					[tool.name]: {
+						ai_tool: [[{ node: trigger.name, type: NodeConnectionTypes.AiTool, index: 0 }]],
+					},
+				},
+			},
+			owner,
+		);
+		await setActiveVersion(workflow.id, workflow.versionId);
+		await Container.get(WorkflowPublishedVersionRepository).setPublishedVersion(
+			workflow.id,
+			workflow.versionId,
+		);
+		await Container.get(WebhookRepository).insert({
+			workflowId: workflow.id,
+			webhookPath: mcpPath,
+			method: 'POST',
+			node: trigger.name,
+		});
+
+		let requestId = 0;
+		const post = async (message: object, sessionId?: string) => {
+			const request = mcpAgent
+				.post(`/mcp/${mcpPath}`)
+				.set('Accept', MCP_ACCEPT)
+				.set('Content-Type', 'application/json');
+			if (sessionId) request.set('mcp-session-id', sessionId);
+			return await request
+				.buffer(true)
+				.parse((res, callback) => {
+					let text = '';
+					res.setEncoding('utf8');
+					res.on('data', (chunk: string) => (text += chunk));
+					res.on('end', () => callback(null, text));
+				})
+				.send({ jsonrpc: '2.0', id: ++requestId, ...message });
+		};
+
+		/** Reads the JSON-RPC message from a JSON body or from an SSE `data:` line. */
+		const rpcMessage = (body: unknown): { result?: unknown; error?: unknown } => {
+			const text = String(body);
+			const dataLine = text.split('\n').find((line) => line.startsWith('data:'));
+			return JSON.parse(dataLine ? dataLine.slice('data:'.length) : text);
+		};
+
+		const initialize = async () => {
+			const response = await post({
+				method: 'initialize',
+				params: {
+					protocolVersion: '2025-03-26',
+					capabilities: {},
+					clientInfo: { name: 'admission-test', version: '1.0.0' },
+				},
+			});
+			expect(response.status, String(response.body)).toBe(200);
+			const sessionId = response.headers['mcp-session-id'];
+			expect(sessionId).toEqual(expect.any(String));
+			return sessionId as string;
+		};
+
+		const listTools = async (sessionId: string) => {
+			const response = await post({ method: 'tools/list', params: {} }, sessionId);
+			expect(response.status).toBe(200);
+			return rpcMessage(response.body).result;
+		};
+
+		const callTool = async (sessionId: string, message: string) => {
+			const response = await post(
+				{ method: 'tools/call', params: { name: 'echo', arguments: { message } } },
+				sessionId,
+			);
+			expect(response.status).toBe(200);
+			return rpcMessage(response.body).result;
+		};
+
+		return { workflow, initialize, listTools, callTool };
+	};
+
+	const toolsListing = { tools: [expect.objectContaining({ name: 'echo' })] };
+
+	describe('in regular mode', () => {
+		test('refuses a tool call before the tool runs, and keeps the session usable', async () => {
+			const { workflow, initialize, listTools, callTool } = await createMcpWorkflow();
+			deniedWorkflowIds.add(workflow.id);
+
+			const sessionId = await initialize();
+			expect(await listTools(sessionId)).toEqual(toolsListing);
+			const result = await callTool(sessionId, 'blocked');
+
+			expect(result).toEqual({
+				isError: true,
+				content: [{ type: 'text', text: deniedMessage(workflow.id) }],
+			});
+			expect(JSON.stringify(result)).not.toContain('projectId');
+			expect(spyToolRun).not.toHaveBeenCalled();
+			await expectNoRun(workflow.id);
+		});
+
+		test('refuses a tool call with the public message when the check fails', async () => {
+			const { workflow, initialize, callTool } = await createMcpWorkflow();
+
+			const sessionId = await initialize();
+			checkThrows = true;
+			const result = await callTool(sessionId, 'blocked');
+
+			expect(result).toEqual({
+				isError: true,
+				content: [{ type: 'text', text: 'Could not verify policy, so the action was blocked' }],
+			});
+			expect(JSON.stringify(result)).not.toContain('executionAdmission');
+			expect(spyToolRun).not.toHaveBeenCalled();
+			await expectNoRun(workflow.id);
+		});
+
+		test('runs an admitted tool call and evaluates admission one time', async () => {
+			const { workflow, initialize, callTool } = await createMcpWorkflow();
+
+			const sessionId = await initialize();
+			const result = await callTool(sessionId, 'allowed');
+
+			expect(result).toEqual({ content: [{ type: 'text', text: 'Echo: allowed' }] });
+			expect(spyToolRun).toHaveBeenCalledWith('allowed');
+			const execution = await waitForStatus({ workflowId: workflow.id }, ['success', 'error']);
+			expect(execution.status).toBe('success');
+			expect(seenContexts.filter((context) => context.artifact.id === workflow.id)).toHaveLength(1);
+			expect(preExecuteHook).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	describe('in queue mode', () => {
+		test('refuses a tool call at once, without a pending worker call', async () => {
+			Container.get(ExecutionsConfig).mode = 'queue';
+			mcpServer.setExecutionStrategy(
+				new QueuedExecutionStrategy(mcpServer.getPendingCallsManager(), 250),
+			);
+			const { workflow, initialize, listTools, callTool } = await createMcpWorkflow();
+			deniedWorkflowIds.add(workflow.id);
+
+			const sessionId = await initialize();
+			expect(await listTools(sessionId)).toEqual(toolsListing);
+			const result = await callTool(sessionId, 'blocked');
+
+			expect(result).toEqual({
+				isError: true,
+				content: [{ type: 'text', text: deniedMessage(workflow.id) }],
+			});
+			expect(mcpServer.pendingResponseCount).toBe(0);
+			expect(mcpServer.getPendingCallsManager().hasForSession(sessionId)).toBe(false);
+			expect(spyToolRun).not.toHaveBeenCalled();
+			await expectNoRun(workflow.id);
+		});
 	});
 });
 
