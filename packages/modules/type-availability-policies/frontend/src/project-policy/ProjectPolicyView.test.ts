@@ -362,9 +362,7 @@ describe('ProjectPolicyView', () => {
 			const item = await openDeleteItem(view);
 
 			expect(item).toHaveAttribute('data-disabled');
-			const reason = item.querySelector('svg');
-			expect(reason).not.toBeNull();
-			await userEvent.hover(reason!);
+			await userEvent.hover(item);
 			expect(
 				await view.findByText(
 					'This project follows the instance policy. It has no policy to delete.',

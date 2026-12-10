@@ -1,0 +1,16 @@
+// Base tsconfig for the `vite.config.ts` of a frontend module (`packages/modules/*/frontend`).
+//
+// The file has a program of its own. In the module's main program, its types load `@vitest/browser`,
+// whose `toHaveTextContent` conflicts with the one from `@testing-library/jest-dom` that the tests
+// use. The checker keeps the declaration that it reads first, and `vize check` and `vue-tsc` read
+// them in a different order. This program has no test file, so the conflict cannot occur here.
+//
+// `${configDir}` is the directory of the module's `tsconfig.vite.json`, so one base serves every
+// module. The build info file is separate from the one of the main program.
+{
+	"extends": "./tsconfig.frontend-module.json",
+	"compilerOptions": {
+		"tsBuildInfoFile": "${configDir}/.turbo/typecheck-vite.tsbuildinfo"
+	},
+	"include": ["${configDir}/vite.config.ts"]
+}

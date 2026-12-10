@@ -149,6 +149,33 @@ describe('AgentChannelSlackEditView', () => {
 		},
 	);
 
+	it('loads the next page when the first page contains only selected Slack recipients', async () => {
+		vi.mocked(getAgentSlackAccessOptions)
+			.mockResolvedValueOnce({
+				options: [{ id: 'C1', kind: 'channel', name: '#finance' }],
+				nextCursor: 'page-2',
+			})
+			.mockResolvedValueOnce({ options: [{ id: 'C2', kind: 'channel', name: '#ops' }] });
+		const { wrapper } = mountForm({
+			savedCredentialId: 'slack-credential',
+			savedSettings: {
+				messagingExperience: 'agent',
+				chatAllowlist: [{ id: 'C1', kind: 'conversation', name: '#finance' }],
+			},
+		});
+		const view = within(wrapper.element);
+		const trigger = view.getByRole('button', { name: 'Who can chat with this agent' });
+		await userEvent.click(trigger);
+		await userEvent.click(await view.findByRole('button', { name: 'ops' }));
+
+		expect(view.queryByRole('button', { name: 'finance' })).not.toBeInTheDocument();
+		expect(trigger).toHaveAttribute('aria-expanded', 'true');
+		expect(wrapper.vm.currentSettings?.chatAllowlist).toEqual([
+			{ id: 'C1', kind: 'conversation', name: '#finance' },
+			{ id: 'C2', kind: 'conversation', name: '#ops' },
+		]);
+	});
+
 	it('clears the saved restriction when the last saved pill is removed', async () => {
 		const { wrapper } = mountForm({
 			savedCredentialId: 'slack-credential',

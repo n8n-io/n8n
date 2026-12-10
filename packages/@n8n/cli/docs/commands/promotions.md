@@ -30,9 +30,17 @@ Requires the Promotions feature to be licensed. The API key scopes are:
 - `promotions:promote`: preview and promote. Every member can add it to a key.
   The key promotes only the projects where the role of its owner can promote:
   instance owners and admins in every project, project admins and editors as
-  the `promotion-settings` option `--who-can-promote` allows. Only instance
-  owners and admins can promote all team projects
-- `promotions:apply`: preview, apply and continue
+  the `promotion-settings` option `--who-can-promote` allows, and custom
+  project roles with this scope. Only instance owners and admins can promote
+  all team projects
+- `promotions:apply`: preview, apply and continue. Every member can add it to a
+  key. The key applies only into the projects where the role of its owner can
+  apply: instance owners and admins in every project, project admins and
+  editors as the `promotion-settings` option `--who-can-apply` allows, and
+  custom project roles with this scope. Apply also needs the folder and
+  workflow scopes in the project for each folder and workflow that it creates
+  or changes. Only instance owners and admins can apply the whole instance or
+  create missing projects
 - `promotions:readReviews`: list and get promotion reviews. Every member can
   add it to a key. The key reads the reviews that the Inbox of its owner shows:
   instance owners and admins see every review, other users see the reviews of
@@ -42,8 +50,10 @@ Requires the Promotions feature to be licensed. The API key scopes are:
   are visible only to instance owners and admins
 
 A scope lets the key start the operation. The role of the key owner still
-decides what the operation can read and write. For example, the change details
-show variable values only when that role can list variables.
+decides what the operation can read and write. For example, the Promote change
+details show variable values only when that role can list variables. The Apply
+change details show the values on the branch, and the current values only of
+the variables that the role can list.
 
 ## Setup example: Git over SSH
 
@@ -510,6 +520,9 @@ The table has the same columns as
 Apply deletes each team project that the package does not hold. The table lists
 such a project as `deleted`, together with everything in it.
 
+While project environments are on, projects that apply from their own
+environment are left out.
+
 After the table, the command lists the
 [missing dependencies](#missing-dependencies) of the workflows by group, as
 `list-changes` does for `apply`. The command prints them on stderr, so stdout
@@ -524,7 +537,8 @@ Use `--json` to get the full preview:
 - `check`: what blocks the Apply. A team project that Apply deletes is a
   `project-deletion` conflict. `movedWorkflows` and `movedFolders` list the
   workflows and folders that the branch and this instance hold in different
-  projects. Apply can't move them between projects, so it refuses them.
+  projects, unless both projects apply from their own environment. Apply can't
+  move them between projects, so it refuses them.
   `missingDependencies` holds the missing dependencies of the Apply.
 - `revision`: the value to pass to `--expected-preview-revision`.
 
@@ -1005,12 +1019,17 @@ each team project that the package does not hold, with all its workflows,
 credentials, and data tables. The Apply check reports each such project as a
 `project-deletion` conflict.
 
+While project environments are on, projects that apply from their own
+environment are left out. For a `project-deletion` conflict, a project can use
+its own environment on the source instance, or the source instance did not
+promote it back yet. Check this before you confirm the deletion.
+
 Workflows and folders move within their project to match the branch, and folders
 take the name on the branch. `counts.workflows.moved` is part of
 `counts.workflows.updated`. `counts.folders.moved` and `counts.folders.renamed` are
-parts of `counts.folders.updated`. A workflow or folder that the branch and this
-instance hold in different projects is refused before any write, and nothing is
-imported.
+parts of `counts.folders.updated`. Unless both projects apply from their own
+environment, a workflow or folder that the branch and this instance hold in
+different projects is refused before any write, and nothing is imported.
 
 This command works on an `instance` Apply environment only. The API key needs
 `promotions:apply`.
@@ -1018,6 +1037,9 @@ This command works on an `instance` Apply environment only. The API key needs
 ## `promotion-environment apply-continue`
 
 Continue an Apply that was `blocked`, after you resolve the missing bindings, access requirements, or conflicts.
+
+While project environments are on, projects that apply from their own
+environment are left out.
 
 ```bash
 n8n-cli promotion-environment apply-continue env-2 \
@@ -1133,8 +1155,9 @@ the Apply only needs a confirmation, that command has
 `--confirm-missing-dependencies`. With `--json`, the output is the full result
 for each status.
 
-The API key needs `promotions:apply`. The environment is the project's own
-Apply environment when it has one, otherwise the instance Apply environment.
+The API key needs `promotions:apply`, and the role of its owner must be able
+to apply in the project. The environment is the project's own Apply
+environment when it has one, otherwise the instance Apply environment.
 
 ## `promotion-environment apply-selection-continue`
 
@@ -1206,6 +1229,14 @@ n8n-cli promotion-environment remove-project env-3 proj-abc
 
 A project can have one environment for each direction. A direction without a
 project environment uses the instance environment.
+
+`add-project` with a Promote environment first removes the project from the
+repository of the instance Promote environment, when that repository holds the
+project. n8n commits the removal to the base branch and pushes it, without a
+promotion branch or an approval. The provider credentials need push access to
+this base branch. When the Git host rejects the push, for example on a protected
+branch, the link fails and nothing is saved. Other Git errors are those of a
+`promote`. A repeated link and an Apply link make no commit.
 
 ## `promotion-review list` / `get`
 

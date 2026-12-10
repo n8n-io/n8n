@@ -1,6 +1,7 @@
 import type {
 	KnowledgeCollectionFileDto,
 	KnowledgeCollectionFileListResponse,
+	KnowledgeFileContentDto,
 } from '@n8n/api-types';
 import type { AuthenticatedRequest } from '@n8n/db';
 import { Delete, Get, Param, Post, ProjectScope, RestController } from '@n8n/decorators';
@@ -78,6 +79,23 @@ export class KnowledgeCollectionFilesController {
 		}
 
 		return await this.fileService.uploadFiles({ user: req.user, projectId, collectionId, files });
+	}
+
+	@Get('/:collectionId/files/:fileId/content')
+	@ProjectScope('agent:read')
+	async getFileContent(
+		req: AuthenticatedRequest<{ projectId: string }>,
+		_res: Response,
+		@Param('projectId') projectId: string,
+		@Param('collectionId') collectionId: string,
+		@Param('fileId') fileId: string,
+	): Promise<KnowledgeFileContentDto> {
+		return await this.fileService.readFileContent({
+			user: req.user,
+			projectId,
+			collectionId,
+			fileId,
+		});
 	}
 
 	@Delete('/:collectionId/files/:fileId')

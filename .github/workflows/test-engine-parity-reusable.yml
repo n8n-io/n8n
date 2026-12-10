@@ -63,14 +63,14 @@ jobs:
     env:
       NODE_OPTIONS: '--max-old-space-size=6144'
     steps:
-      - uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           ref: ${{ inputs.ref }}
 
       - name: Setup and Build
         uses: ./.github/actions/setup-nodejs
         with:
-          build-command: pnpm turbo run build --filter=@n8n/engine-parity...
+          build-command: pnpm turbo run build build:test-tooling --filter=@n8n/engine-parity...
 
       - name: Run engine parity
         working-directory: packages/quality/testing/engine-parity

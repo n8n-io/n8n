@@ -7,7 +7,7 @@ import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import { type MockedStore, mockedStore } from '@/__tests__/utils';
-import { useCollectionsStore } from '@/features/settings/context/collections.store';
+import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
 
 import DeleteCollectionDialog from './DeleteCollectionDialog.vue';
 
@@ -80,9 +80,8 @@ describe('DeleteCollectionDialog', () => {
 		const dialog = getByTestId('collection-delete-dialog');
 
 		expect(dialog).toHaveTextContent('Delete Customer support?');
-		expect(dialog).toHaveTextContent(
-			'This deletes the collection and everything in it, for every project it is shared with.',
-		);
+		expect(dialog).toHaveTextContent('This deletes the collection and everything in it.');
+		expect(dialog).not.toHaveTextContent('for every project it is shared with.');
 		expect(getByTestId('collection-delete-cancel')).toHaveTextContent('Cancel');
 		expect(getByTestId('collection-delete-confirm')).toHaveTextContent('Delete collection');
 	});

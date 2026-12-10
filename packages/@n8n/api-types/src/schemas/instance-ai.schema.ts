@@ -13,7 +13,7 @@ import type { AiPreferenceDto, AiPreferenceScope } from './ai-preference.schema'
 import { aiPreferenceScopeSchema } from './ai-preference.schema';
 import { assistantArtifactTypeSchema } from './assistant-thread-tabs.schema';
 import { appNameSchema, appNamespaceSchema, appPreviewElementSchema } from './app.schema';
-import { MAX_APP_BINDINGS } from './app-binding.schema';
+import { MAX_APP_BINDINGS, type AppBinding } from './app-binding.schema';
 import { folderNameSchema } from './folder.schema';
 import type { McpRegistryServerIconResponse } from './mcp-registry.schema';
 import { StrictTimeZoneSchema, TimeZoneSchema } from './timezone.schema';
@@ -188,6 +188,24 @@ export function buildDataTablesSessionGrantKey(action: string): string {
 /** Thread grant for a table the Assistant created in this thread. */
 export function buildOwnedDataTableGrantKey(dataTableId: string): string {
 	return `data-tables:owned:${encodeURIComponent(dataTableId)}`;
+}
+
+/**
+ * Builds the thread-level "always allow" grant key for binding one resource to
+ * one app. The permissions are part of the key, so approving read access never
+ * approves write access to the same resource.
+ */
+export function buildAppBindSessionGrantKey(appId: string, binding: AppBinding): string {
+	const resourceId =
+		binding.kind === 'workflow'
+			? binding.workflowId
+			: binding.kind === 'dataTable'
+				? binding.dataTableId
+				: binding.agentId;
+	const permissions = binding.kind === 'workflow' ? [] : [...binding.permissions].sort();
+	return `apps:bind:${[appId, binding.kind, resourceId, permissions.join(',')]
+		.map(encodeURIComponent)
+		.join(':')}`;
 }
 
 // --- Workflow-setup skips ---
@@ -2167,6 +2185,7 @@ export interface InstanceAiCloudBrowserLoginToSaveResponse {
  * - `canvas_action_button` — Instance AI button on the workflow canvas
  * - `canvas_choice_prompt` — empty-canvas choice prompt that opens Instance AI
  * - `node_error_view` — "Ask AI" from a node error / failed-execution view
+ * - `node_version_banner` - "Fix with Assistant" on the banner that shows after a node version change
  * - `workflow_error_nudge` — nudge on a workflow error toast that opens the Assistant to fix the run
  * - `credential_edit` — credential setup help from the credential edit modal
  * - `credentials_list` — credential setup help from the credentials list
@@ -2194,6 +2213,7 @@ export const INSTANCE_AI_THREAD_SOURCES = [
 	'canvas_action_button',
 	'canvas_choice_prompt',
 	'node_error_view',
+	'node_version_banner',
 	'workflow_error_nudge',
 	'credential_edit',
 	'credentials_list',
@@ -2245,6 +2265,8 @@ export type InstanceAiThreadSourcePersisted =
  *   change request, dropped into the composer
  * - `handoff_migration_report`: fix one migration report finding, from the
  *   finding row or after an automated migration left work behind
+ * - `handoff_node_version_change` - the values and defaults that a node version
+ *   change left behind, from the banner in the node settings
  * - `handoff_unpublished_workflows_reminder` — get one workflow from the unpublished workflows reminder running
  * - `cloud_onboarding_build` — a Cloud onboarding prompt the owner chooses to send or edit
  * - `template_adjustment` — "start from this template and help me adapt it",
@@ -2270,6 +2292,7 @@ export const INSTANCE_AI_PREFILL_TYPES = [
 	'handoff_setup_panel_execute',
 	'handoff_agent_change_request',
 	'handoff_migration_report',
+	'handoff_node_version_change',
 	'handoff_unpublished_workflows_reminder', // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 	// Experiment cleanup (162_onboarding_builds_prompt)
 	'cloud_onboarding_build',
@@ -2879,6 +2902,8 @@ export const INSTANCE_AI_MODEL_CREDENTIAL_TYPES = [
 	'openRouterApi',
 	'cohereApi',
 	'customModelEndpointApi',
+	'aws',
+	'awsAssumeRole',
 ] as const;
 
 export const INSTANCE_AI_SEARCH_CREDENTIAL_TYPES = ['braveSearchApi', 'searXngApi'] as const;

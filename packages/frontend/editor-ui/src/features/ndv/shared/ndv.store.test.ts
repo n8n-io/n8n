@@ -65,6 +65,7 @@ describe('ndv.store', () => {
 			removedConnections: [],
 			droppedCredentials: [],
 			fromVersion: 1,
+			toVersion: 2,
 		};
 
 		const createStores = () => {
@@ -84,7 +85,7 @@ describe('ndv.store', () => {
 			});
 		});
 
-		it('clears every entry when the panel closes', () => {
+		it('keeps the entries when the panel closes', () => {
 			const { ndvStore } = createStores();
 			ndvStore.setActiveNodeName('Node A', 'other');
 			ndvStore.setNodeVersionChange('node-a', change);
@@ -92,7 +93,7 @@ describe('ndv.store', () => {
 
 			ndvStore.unsetActiveNodeName();
 
-			expect(ndvStore.nodeVersionChanges).toEqual({});
+			expect(ndvStore.nodeVersionChanges).toEqual({ 'node-a': change, 'node-b': change });
 		});
 
 		it('clears every entry when the active version changes', async () => {

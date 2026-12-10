@@ -13,7 +13,7 @@ export const versionDescription: INodeTypeDescription = {
 	name: 'discord',
 	icon: 'file:discord.svg',
 	group: ['output'],
-	version: 2,
+	version: [2, 2.1],
 	subtitle: '={{ $parameter["operation"] + ": " + $parameter["resource"] }}',
 	description: 'Sends data to Discord',
 	defaults: {

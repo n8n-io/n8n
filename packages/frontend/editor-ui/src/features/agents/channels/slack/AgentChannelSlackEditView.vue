@@ -15,9 +15,8 @@ import {
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 
-import AgentApprovalDestinationMenu from '@/features/agents/components/AgentApprovalDestinationMenu.vue';
 import AgentPillField from '@/features/agents/components/AgentPillField.vue';
-import type { ApprovalDestination } from '@/features/agents/utils/approvalDestination';
+import AgentSlackAccessMenu from './AgentSlackAccessMenu.vue';
 import AgentIntegrationCredentialConnection from '../../components/AgentIntegrationCredentialConnection.vue';
 import AgentChannelSlackManagedSettings from '../../components/AgentChannelSlackManagedSettings.vue';
 import AgentFormSettingRow from '../../components/AgentFormSettingRow.vue';
@@ -72,9 +71,12 @@ const accessPills = computed(() =>
 		: [],
 );
 
-function selectRecipient(destination: ApprovalDestination) {
-	if (destination.method !== 'channel' || !matchesSavedCredential.value) return;
-	const { id, kind: recipientKind, name } = destination.recipient;
+function selectRecipient({
+	id,
+	kind: recipientKind,
+	name,
+}: (typeof selectedRecipients.value)[number]) {
+	if (!matchesSavedCredential.value) return;
 	const kind = accessKindByRecipientKind[recipientKind];
 	const allowlist = chatAllowlist.value ?? [];
 	if (allowlist.some((entry) => entry.id === id && entry.kind === kind)) return;
@@ -182,11 +184,12 @@ defineExpose({ currentSettings, validationError, loading, beforeSave });
 						:title="i18n.baseText('agents.channels.slack.settings.chatAccess')"
 						:description="i18n.baseText('agents.channels.slack.settings.chatAccessHint')"
 					>
-						<AgentApprovalDestinationMenu
+						<AgentSlackAccessMenu
 							:project-id="projectId"
-							:slack-access="{ agentId, credentialId, unrestricted: chatAllowlist === undefined }"
+							:agent-id="agentId"
+							:credential-id="credentialId"
+							:unrestricted="chatAllowlist === undefined"
 							:excluded-recipients="selectedRecipients"
-							:label="i18n.baseText('agents.channels.slack.settings.chatAccess')"
 							:disabled="disabled || loading || !agentId || !matchesSavedCredential"
 							@select="selectRecipient"
 							@allow-anyone="chatAllowlist = undefined"
@@ -203,7 +206,7 @@ defineExpose({ currentSettings, validationError, loading, beforeSave });
 									<N8nIcon icon="chevron-down" size="small" aria-hidden="true" />
 								</N8nButton>
 							</template>
-						</AgentApprovalDestinationMenu>
+						</AgentSlackAccessMenu>
 					</AgentFormSettingRow>
 					<AgentPillField
 						v-if="accessPills.length"
