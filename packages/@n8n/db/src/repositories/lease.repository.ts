@@ -104,6 +104,12 @@ const assertNonNegativeSafeInteger = (value: number, name: string) => {
 	}
 };
 
+const assertPositiveSafeInteger = (value: number, name: string) => {
+	if (!Number.isSafeInteger(value) || value <= 0) {
+		throw new UnexpectedError(`${name} must be a positive safe integer`);
+	}
+};
+
 @Service()
 export class LeaseRepository {
 	private readonly table: LeaseTable;
@@ -139,9 +145,7 @@ export class LeaseRepository {
 		limit: number,
 		ctx: OperationContext,
 	): Promise<ClaimableLease[]> {
-		if (!Number.isSafeInteger(limit) || limit <= 0) {
-			throw new UnexpectedError('limit must be a positive safe integer');
-		}
+		assertPositiveSafeInteger(limit, 'limit');
 		const query = this.table.managerFor(ctx).createQueryBuilder(Lease, 'l');
 		this.whereClaimable(query, filter);
 		query
@@ -292,6 +296,26 @@ export class LeaseRepository {
 			.andWhere('l.leaseSessionId = :leaseSessionId', { leaseSessionId })
 			.getMany();
 		return rows.map((row) => ({ key: row.key, fencingToken: row.fencingToken }));
+	}
+
+	/** Returns up to `limit` keys of the kind in ascending order, starting after `afterKey`. */
+	async fetchKeysAfter(
+		leaseKind: string,
+		afterKey: string | undefined,
+		limit: number,
+		ctx: OperationContext,
+	): Promise<string[]> {
+		assertPositiveSafeInteger(limit, 'limit');
+		const query = this.table
+			.managerFor(ctx)
+			.createQueryBuilder(Lease, 'l')
+			.select('l.key')
+			.where('l.leaseKind = :leaseKind', { leaseKind });
+		if (afterKey !== undefined) {
+			query.andWhere('l.key > :afterKey', { afterKey });
+		}
+		const rows = await query.orderBy('l.key', 'ASC').limit(limit).getMany();
+		return rows.map((row) => row.key);
 	}
 
 	/** Returns the stored data hash and removal mark of each key that has a lease row. */
