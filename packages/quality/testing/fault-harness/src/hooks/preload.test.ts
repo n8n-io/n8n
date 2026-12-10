@@ -185,6 +185,16 @@ describe('preload', () => {
 		expect(result(r, 'third')).toEqual({ doubled: 4 });
 	});
 
+	it('observes a file-armed call once each time it is armed', async () => {
+		arm('seen');
+		const r = await run(
+			[{ ...service, point: 'seen', method: 'work', kind: 'observe', arm: 'file' }],
+			twoCalls,
+		);
+		expect(events(r.lines, 'hit')).toHaveLength(1);
+		expect(existsSync(join(controlDir, 'seen.arm'))).toBe(false);
+	});
+
 	it('observes a call after it resolves and exposes its result', async () => {
 		const r = await run(
 			[
