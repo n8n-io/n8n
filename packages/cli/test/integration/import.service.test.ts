@@ -19,7 +19,7 @@ import {
 	UserRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
-import type { NodesConfig } from '@n8n/config';
+import { NodesConfig } from '@n8n/config';
 import type { ContentImportContext, PolicyViolation } from '@n8n/decorators';
 import type { INode, INodeType } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
@@ -36,6 +36,7 @@ import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-v
 import type { WorkflowService } from '@/workflows/workflow.service';
 
 import { createMember, createOwner } from './shared/db/users';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 
 describe('ImportService', () => {
 	let importService: ImportService;
@@ -742,6 +743,7 @@ describe('ImportService', () => {
 					mock(),
 					mock<NodesConfig>({ blockDeprecated: true }),
 					nodeTypes,
+					new NodeSoftExcludeService(mock(), new NodesConfig()),
 				),
 			);
 		});

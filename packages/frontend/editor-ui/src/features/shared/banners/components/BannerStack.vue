@@ -49,7 +49,11 @@ async function updateCurrentBannerHeight() {
 }
 
 const getBannerForName = (bannerName: BannerName) => {
-	return N8N_BANNERS[bannerName] || bannersStore.dynamicBannersMap[bannerName];
+	return (
+		N8N_BANNERS[bannerName] ||
+		bannersStore.dynamicBannersMap[bannerName] ||
+		bannersStore.securityRuleBannersMap[bannerName]
+	);
 };
 
 const removeUndefinedValues = (obj: Record<string, unknown>) => {

@@ -41,7 +41,7 @@ import {
 	UserRepository,
 	WorkflowPublishedVersionRepository,
 } from '@n8n/db';
-import type { NodesConfig } from '@n8n/config';
+import { NodesConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import * as fastGlob from 'fast-glob';
 import { Cipher } from 'n8n-core';
@@ -85,6 +85,7 @@ import {
 	shareCredentialWithProjects,
 } from '../shared/db/credentials';
 import { createAdmin, createMember, createOwner, getGlobalOwner } from '../shared/db/users';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 
 vi.mock('fast-glob');
 
@@ -205,6 +206,7 @@ describe('SourceControlImportService', () => {
 				mock(),
 				mock<NodesConfig>({ blockDeprecated: true }),
 				nodeTypes,
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
 			),
 			Container.get(WorkflowIndexService),
 			Container.get(ModuleRegistry),

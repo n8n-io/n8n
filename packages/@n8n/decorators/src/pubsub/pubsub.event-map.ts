@@ -494,6 +494,13 @@ export type PubSubCommandMap = {
 	'reload-type-availability-policies': never;
 
 	/**
+	 * Reload the soft-excluded nodes and rebuild the node registry. Published after a source of
+	 * soft-excluded nodes changed its data. The writing process reloads itself, so this is not a
+	 * self-send command.
+	 */
+	'reload-soft-excluded-nodes': never;
+
+	/**
 	 * Reload the execution limits held in memory. Published after a limit write commits.
 	 * The writing process reloads its own copy, so this is not a self-send command.
 	 */

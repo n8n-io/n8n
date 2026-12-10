@@ -5,16 +5,28 @@ import { STORES } from '@n8n/stores';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import type { DynamicBanner } from '@n8n/rest-api-client/api/dynamic-banners';
 import { getDynamicBanners } from '@n8n/rest-api-client/api/dynamic-banners';
-import type { BannerName } from '@n8n/api-types';
+import type { BannerName, SecurityRuleBanner } from '@n8n/api-types';
+import { SECURITY_RULE_SEVERITIES, securityRuleBannerName } from '@n8n/api-types';
 import DynamicBannerComponent from '@/features/shared/banners/components/banners/DynamicBanner.vue';
+import SecurityRuleBannerComponent from '@/features/shared/banners/components/banners/SecurityRuleBanner.vue';
+import type { N8nBanners } from '@/features/shared/banners/banners.types';
 import { dismissBannerPermanently } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useUsersStore } from '@n8n/stores/users.store';
+import { useRBACStore } from '@n8n/stores/rbac.store';
+
+const SECURITY_RULE_BANNER_PREFIX = securityRuleBannerName('');
+// Below the V1 and auto-deactivation banners, above the trial and storage warnings.
+const SECURITY_RULE_BANNER_PRIORITY = 320;
+
+export const isSecurityRuleBannerName = (name: string) =>
+	name.startsWith(SECURITY_RULE_BANNER_PREFIX);
 
 export const useBannersStore = defineStore(STORES.BANNERS, () => {
 	const settingsStore = useSettingsStore();
 	const usersStore = useUsersStore();
 	const rootStore = useRootStore();
+	const rbacStore = useRBACStore();
 
 	// Dynamic banners fetched from API
 	const dynamicBanners = ref<DynamicBanner[]>([]);
@@ -97,11 +109,36 @@ export const useBannersStore = defineStore(STORES.BANNERS, () => {
 		);
 	});
 
+	// The one Security Center rule banner on show, from the module settings
+	const securityRuleBanner = ref<SecurityRuleBanner>();
+
+	const securityRuleBannersMap = computed<Record<BannerName, N8nBanners[BannerName]>>(() => {
+		const banner = securityRuleBanner.value;
+		if (!banner) return {};
+		return {
+			[securityRuleBannerName(banner.ruleId)]: {
+				priority: SECURITY_RULE_BANNER_PRIORITY,
+				component: markRaw(SecurityRuleBannerComponent as Component),
+				content: banner.text,
+				theme: 'warning',
+				isDismissible: true,
+				dismissPermanently: true,
+			},
+		};
+	});
+
+	const allSecurityRuleBanners = () =>
+		settingsStore.moduleSettings['security-center']?.banners ?? [];
+
 	const removeBannerFromStack = (name: BannerName) => {
 		bannerStack.value = bannerStack.value.filter((bannerName) => bannerName !== name);
 	};
 
 	const dismissBanner = async (name: BannerName, type: 'temporary' | 'permanent' = 'temporary') => {
+		if (type === 'permanent' && isSecurityRuleBannerName(name)) {
+			await dismissSecurityRuleBanners();
+			return;
+		}
 		if (type === 'permanent' && name in dynamicBannersMap.value) {
 			setDismissedDynamicBanners([...getDismissedDynamicBanners(), name]);
 			removeBannerFromStack(name);
@@ -156,6 +193,61 @@ export const useBannersStore = defineStore(STORES.BANNERS, () => {
 			.forEach((banner) => pushBannerToStack(banner.id));
 	};
 
+	/**
+	 * Syncs the rule banner with the module settings. Call it again after the module settings
+	 * reload, so the banner of a fixed rule goes away. Only one rule banner shows at a time:
+	 * the most severe one, in the backend order for equal severity.
+	 */
+	const loadSecurityRuleBanners = () => {
+		// Only users who can open the Security Center can act on a rule banner.
+		const canSee =
+			settingsStore.isModuleActive('security-center') && rbacStore.hasScope('securityCenter:list');
+		const dismissed = settingsStore.permanentlyDismissedBanners;
+		const visible = (canSee ? allSecurityRuleBanners() : []).filter(
+			(banner) => !dismissed.includes(securityRuleBannerName(banner.ruleId)),
+		);
+		// `sort` is stable, so the backend order stays for equal severity.
+		securityRuleBanner.value = [...visible].sort(
+			(a, b) =>
+				SECURITY_RULE_SEVERITIES.indexOf(a.severity) - SECURITY_RULE_SEVERITIES.indexOf(b.severity),
+		)[0];
+
+		bannerStack.value = bannerStack.value.filter((name) => !isSecurityRuleBannerName(name));
+		if (securityRuleBanner.value) {
+			pushBannerToStack(securityRuleBannerName(securityRuleBanner.value.ruleId));
+		}
+	};
+
+	/**
+	 * Closing the rule banner, or opening its rule, dismisses all rule banners for the instance,
+	 * so the next one does not show up at once.
+	 */
+	const dismissSecurityRuleBanners = async () => {
+		const dismissed = settingsStore.permanentlyDismissedBanners;
+		const names = allSecurityRuleBanners()
+			.map((banner) => securityRuleBannerName(banner.ruleId))
+			.filter((name) => !dismissed.includes(name));
+
+		// Hide them at once and for the rest of the session, also when a request fails.
+		settingsStore.settings.banners = {
+			...settingsStore.settings.banners,
+			dismissed: [...dismissed, ...names],
+		};
+		loadSecurityRuleBanners();
+
+		// The endpoint takes one name per call. One call at a time, because each one updates the same setting.
+		for (const name of names) {
+			try {
+				await dismissBannerPermanently(rootStore.restApiContext, {
+					bannerName: name,
+					dismissedBanners: dismissed,
+				});
+			} catch (error) {
+				console.error('Failed to dismiss the security rule banner:', error);
+			}
+		}
+	};
+
 	return {
 		// State
 		dynamicBanners,
@@ -164,6 +256,7 @@ export const useBannersStore = defineStore(STORES.BANNERS, () => {
 
 		// Computed
 		dynamicBannersMap,
+		securityRuleBannersMap,
 
 		// Actions
 		dismissBanner,
@@ -173,5 +266,7 @@ export const useBannersStore = defineStore(STORES.BANNERS, () => {
 		clearBannerStack,
 		loadStaticBanners,
 		loadDynamicBanners,
+		loadSecurityRuleBanners,
+		dismissSecurityRuleBanners,
 	};
 });

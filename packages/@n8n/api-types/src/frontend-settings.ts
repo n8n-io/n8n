@@ -9,6 +9,7 @@ import type {
 import type { QuickConnectOption } from './quick-connect';
 import type { InboxSettings } from './inbox';
 import type { InsightsDateRange } from './schemas/insights.schema';
+import type { SecurityRuleBanner } from './schemas/security-center.schema';
 import type { WorkflowReviewsPolicy } from './workflow-reviews-policy';
 
 export interface IVersionNotificationSettings {
@@ -336,6 +337,15 @@ export interface FrontendSettings {
 }
 
 export type FrontendModuleSettings = {
+	/**
+	 * Client settings for the Security Center module.
+	 *
+	 * - `banners`: Rule texts to show as instance banners. The editor hides dismissed ones.
+	 */
+	'security-center'?: {
+		banners: SecurityRuleBanner[];
+	};
+
 	/**
 	 * Client settings for [insights](https://docs.n8n.io/insights/) module.
 	 *

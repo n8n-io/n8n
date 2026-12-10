@@ -4,7 +4,7 @@ import { GlobalConfig } from '@n8n/config';
 import { assertClearedFor, workflowContentSubject, workflowSubject } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import type { Scope } from '@n8n/permissions';
-import { DataSource, In, Like, MoreThan, Not, IsNull } from '@n8n/typeorm';
+import { Brackets, DataSource, In, Like, MoreThan, Not, IsNull } from '@n8n/typeorm';
 import type {
 	SelectQueryBuilder,
 	UpdateResult,
@@ -863,6 +863,54 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		});
 
 		return workflows.map(({ id }) => id);
+	}
+
+	/**
+	 * One page of workflows for the Security Center scan, keyset-paged by id, archived ones
+	 * included. With `nodeTypes`, the page holds the workflows whose draft mentions one of them as
+	 * text, and the workflows whose published version differs from the draft. It is a text match,
+	 * so the caller checks the parsed nodes.
+	 */
+	async findSecurityScanPage(
+		afterId: string | undefined,
+		take: number,
+		nodeTypes?: string[],
+	): Promise<WorkflowEntity[]> {
+		const qb = this.createQueryBuilder('workflow')
+			.select([
+				'workflow.id',
+				'workflow.name',
+				'workflow.activeVersionId',
+				'workflow.versionId',
+				'workflow.nodes',
+				'workflow.updatedAt',
+				'workflow.isArchived',
+			])
+			.orderBy('workflow.id', 'ASC')
+			.limit(take);
+
+		if (afterId !== undefined) qb.andWhere('workflow.id > :afterId', { afterId });
+
+		if (nodeTypes && nodeTypes.length > 0) {
+			const nodesText =
+				this.globalConfig.database.type === 'postgresdb'
+					? 'CAST(workflow.nodes AS TEXT)'
+					: 'workflow.nodes';
+			qb.andWhere(
+				new Brackets((sub) => {
+					nodeTypes.forEach((nodeType, index) => {
+						sub.orWhere(`${nodesText} LIKE :nodeType${index}`, {
+							[`nodeType${index}`]: `%${nodeType}%`,
+						});
+					});
+					sub.orWhere(
+						'workflow.activeVersionId IS NOT NULL AND workflow.activeVersionId <> workflow.versionId',
+					);
+				}),
+			);
+		}
+
+		return await qb.getMany();
 	}
 
 	/**

@@ -1,3 +1,4 @@
+import { NodesConfig } from '@n8n/config';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { Module } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -28,6 +29,7 @@ import { CUSTOM_API_CALL_KEY, CUSTOM_API_CALL_NAME } from '@/constants';
 import { CredentialTypeConflictError } from '@/errors/response-errors/credential-type-conflict.error';
 
 import { LoadNodesAndCredentials } from '../load-nodes-and-credentials';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 
 vi.mock('lodash/debounce', () => ({ default: (fn: () => void) => fn }));
 
@@ -126,7 +128,15 @@ describe('LoadNodesAndCredentials', () => {
 
 		beforeEach(() => {
 			const mockInstance = (pkg: string, directory: string) => {
-				const mi = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+				const mi = new LoadNodesAndCredentials(
+					mock(),
+					mock(),
+					mock(),
+					mock(),
+					mock(),
+					mock(),
+					new NodeSoftExcludeService(mock(), new NodesConfig()),
+				);
 				const mockLoader = mock<DirectoryLoader>({ directory } as never);
 				Object.setPrototypeOf(mockLoader, DirectoryLoader.prototype);
 				mi.loaders[pkg] = mockLoader;
@@ -204,7 +214,15 @@ describe('LoadNodesAndCredentials', () => {
 		let instance: LoadNodesAndCredentials;
 
 		beforeEach(() => {
-			instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 			const loader = mock<DirectoryLoader>({ directory: '/nodes/package1' } as never);
 			Object.setPrototypeOf(loader, DirectoryLoader.prototype);
 			instance.loaders.package1 = loader;
@@ -232,7 +250,15 @@ describe('LoadNodesAndCredentials', () => {
 		const loadedNode = { sourcePath: 'Test.node.js', type: mock<INodeType>() };
 
 		beforeEach(() => {
-			instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 			instance.loaders.package1 = mock<DirectoryLoader>({
 				known: {
 					nodes: { testNode: { className: 'TestNode', sourcePath: 'Test.node.js' } },
@@ -271,7 +297,15 @@ describe('LoadNodesAndCredentials', () => {
 		let instance: LoadNodesAndCredentials;
 
 		beforeEach(() => {
-			instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 			instance.knownNodes['n8n-nodes-base.test'] = {
 				className: 'Test',
 				sourcePath: '/nodes-base/dist/nodes/Test/Test.node.js',
@@ -351,7 +385,15 @@ describe('LoadNodesAndCredentials', () => {
 			mkdirSync(schemaDir, { recursive: true });
 			writeFileSync(join(schemaDir, 'get.json'), JSON.stringify({ type: 'object' }));
 
-			instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 			instance.knownNodes['n8n-nodes-base.test'] = {
 				className: 'Test',
 				sourcePath: join(nodesDir, 'Test', 'Test.node.js'),
@@ -585,6 +627,7 @@ describe('LoadNodesAndCredentials', () => {
 				mock(),
 				mock(),
 				mockExecutionContextHookRegistry as never,
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
 			);
 		});
 
@@ -843,7 +886,15 @@ describe('LoadNodesAndCredentials', () => {
 		const injectedOption = { name: CUSTOM_API_CALL_NAME, value: CUSTOM_API_CALL_KEY };
 
 		beforeEach(() => {
-			instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 		});
 
 		it('should inject the option when a credential extends a base OAuth type directly', () => {
@@ -913,7 +964,15 @@ describe('LoadNodesAndCredentials', () => {
 		Object.setPrototypeOf(mockLoader, DirectoryLoader.prototype);
 
 		beforeEach(() => {
-			instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 			instance.loaders = { CUSTOM: mockLoader };
 
 			// Allow access to directory
@@ -1018,7 +1077,15 @@ describe('LoadNodesAndCredentials', () => {
 
 	describe('reloadCustomNodes', () => {
 		it('should reload only custom-directory loaders', async () => {
-			const instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			const instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 			const postProcessSpy = vi.spyOn(instance, 'postProcessLoaders').mockResolvedValue(undefined);
 
 			const customLoader = mock<CustomDirectoryLoader>({
@@ -1050,7 +1117,15 @@ describe('LoadNodesAndCredentials', () => {
 		});
 
 		it('should throw a UserError when a loader fails, so the endpoint reports failure', async () => {
-			const instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			const instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 			vi.spyOn(instance, 'postProcessLoaders').mockResolvedValue(undefined);
 
 			const customLoader = mock<CustomDirectoryLoader>({
@@ -1069,7 +1144,15 @@ describe('LoadNodesAndCredentials', () => {
 		});
 
 		it('should keep serializing after a failed reload', async () => {
-			const instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			const instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 			vi.spyOn(instance, 'postProcessLoaders').mockResolvedValue(undefined);
 
 			const customLoader = mock<CustomDirectoryLoader>({
@@ -1086,7 +1169,15 @@ describe('LoadNodesAndCredentials', () => {
 		});
 
 		it('should serialize concurrent reloads instead of interleaving them', async () => {
-			const instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			const instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 			vi.spyOn(instance, 'postProcessLoaders').mockResolvedValue(undefined);
 
 			let active = 0;
@@ -1131,7 +1222,15 @@ describe('LoadNodesAndCredentials', () => {
 			createAiTools.mockClear();
 			createHitlTools.mockClear();
 
-			instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 			instance.excludeNodes = [];
 		});
 
@@ -1329,7 +1428,15 @@ describe('LoadNodesAndCredentials', () => {
 		let instance: LoadNodesAndCredentials;
 
 		beforeEach(() => {
-			instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 			instance.excludeNodes = [];
 		});
 
@@ -1384,7 +1491,15 @@ describe('LoadNodesAndCredentials', () => {
 		let instance: LoadNodesAndCredentials;
 
 		beforeEach(() => {
-			instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 			instance.excludeNodes = [];
 		});
 
@@ -1459,7 +1574,15 @@ describe('LoadNodesAndCredentials', () => {
 
 		beforeEach(() => {
 			Container.set(Logger, mock<Logger>());
-			instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 			instance.excludeNodes = [];
 			loader = new TwoStepLoader('/test/two-step');
 			instance.loaders = { testPackage: loader };
@@ -1521,7 +1644,15 @@ describe('LoadNodesAndCredentials', () => {
 
 		beforeEach(() => {
 			logger = mock<Logger>();
-			instance = new LoadNodesAndCredentials(logger, mock(), mock(), mock(), mock(), mock());
+			instance = new LoadNodesAndCredentials(
+				logger,
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 			instance.loaders = {
 				'n8n-nodes-base': createLoader('n8n-nodes-base', ['awsAssumeRole', 'slackApi']),
 			};
@@ -1647,6 +1778,7 @@ describe('LoadNodesAndCredentials', () => {
 					mock(),
 					mock(),
 					mock(),
+					new NodeSoftExcludeService(mock(), new NodesConfig()),
 				);
 				runDirectoryLoader = vi.fn().mockResolvedValue(mock());
 				instance['runDirectoryLoader'] = runDirectoryLoader;

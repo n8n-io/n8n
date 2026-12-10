@@ -20,8 +20,8 @@ import type { INode } from 'n8n-workflow';
 
 import { MigrationRegistry } from './breaking-changes.migration-registry.service';
 import { RuleRegistry } from './breaking-changes.rule-registry.service';
-import { groupNodesByType } from './group-nodes-by-type';
-import { summarizeExecutionStatistics } from './summarize-execution-statistics';
+import { groupNodesByType } from '@/workflows/group-nodes-by-type';
+import { summarizeExecutionStatistics } from '@/services/summarize-execution-statistics';
 import type {
 	IBreakingChangeBatchWorkflowRule,
 	IBreakingChangeInstanceRule,

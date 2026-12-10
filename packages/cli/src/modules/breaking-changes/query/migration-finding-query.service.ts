@@ -29,9 +29,9 @@ import { BreakingChangeService } from '../breaking-changes.service';
 import { MigrationFindingSyncRepository } from '../database/repositories/migration-finding-sync.repository';
 import { MigrationFindingRepository } from '../database/repositories/migration-finding.repository';
 import { MigrationWorkflowOwnerRepository } from '../database/repositories/migration-workflow-owner.repository';
-import { groupNodesByType } from '../group-nodes-by-type';
+import { groupNodesByType } from '@/workflows/group-nodes-by-type';
 import { toWorkflowOwner } from '../owners/workflow-owner';
-import { summarizeExecutionStatistics } from '../summarize-execution-statistics';
+import { summarizeExecutionStatistics } from '@/services/summarize-execution-statistics';
 import {
 	createWorkflowScanContext,
 	isInstanceRule,

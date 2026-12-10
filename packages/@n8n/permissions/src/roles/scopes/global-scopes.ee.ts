@@ -193,6 +193,8 @@ export const GLOBAL_OWNER_SCOPES: Scope[] = [
 	'chatHubAgent:list',
 	'breakingChanges:list',
 	'breakingChanges:migrate',
+	'securityCenter:list',
+	'securityCenter:manage',
 	'execution:read',
 	'execution:list',
 	'execution:reveal',

@@ -1,10 +1,11 @@
+import { NodesConfig } from '@n8n/config';
 import type { Logger } from '@n8n/backend-common';
-import type { NodesConfig } from '@n8n/config';
 import type { INode, INodeType, INodeTypeDescription } from 'n8n-workflow';
 import { fail } from 'node:assert';
 import { mock } from 'vitest-mock-extended';
 
 import { DeprecatedNodesError } from '@/errors/response-errors/deprecated-nodes.error';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 import type { NodeTypes } from '@/node-types';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 
@@ -37,7 +38,12 @@ describe('DeprecatedNodesValidationService', () => {
 			return nodeTypeFor(type, false);
 		});
 
-		validator = new DeprecatedNodesValidationService(logger, nodesConfig, nodeTypes);
+		validator = new DeprecatedNodesValidationService(
+			logger,
+			nodesConfig,
+			nodeTypes,
+			new NodeSoftExcludeService(mock(), new NodesConfig()),
+		);
 	});
 
 	type ExpectedViolation = { kind: 'added' | 'edited'; nodeName: string; nodeType: string };
@@ -377,6 +383,40 @@ describe('DeprecatedNodesValidationService', () => {
 			const before = [makeNode({ id: 'a', type: 'n8n-nodes-base.set' })];
 			const after = [...before, makeNode({ id: 'b', type: 'n8n-nodes-base.function' })];
 			expect(() => validator.validateOnUpdate(after, before)).not.toThrow();
+		});
+	});
+
+	describe('with soft exclude', () => {
+		const reason = { message: 'Risky node.', link: '/settings/security-center/rule' };
+		let softExclude: ReturnType<typeof mock<NodeSoftExcludeService>>;
+
+		beforeEach(() => {
+			softExclude = mock<NodeSoftExcludeService>();
+			softExclude.getBlockReason.mockImplementation((type) =>
+				type === 'n8n-nodes-base.function' ? reason : undefined,
+			);
+			validator = new DeprecatedNodesValidationService(logger, nodesConfig, nodeTypes, softExclude);
+		});
+
+		it('blocks a soft-blocked node also when the config flag is off', () => {
+			nodesConfig.blockDeprecated = false;
+			const nodes = [
+				makeNode({ id: 'a', type: 'n8n-nodes-base.function' }),
+				makeNode({ id: 'b', type: 'n8n-nodes-base.functionItem' }),
+			];
+
+			expectViolations(
+				() => validator.validateOnCreate(nodes),
+				[{ kind: 'added', nodeName: 'a', nodeType: 'n8n-nodes-base.function' }],
+			);
+		});
+
+		it('names the reason and the link of the block in the error message', () => {
+			const nodes = [makeNode({ id: 'a', type: 'n8n-nodes-base.function' })];
+
+			expect(() => validator.validateOnCreate(nodes)).toThrow(
+				'Risky node. See /settings/security-center/rule.',
+			);
 		});
 	});
 });

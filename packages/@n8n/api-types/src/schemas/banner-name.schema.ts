@@ -11,6 +11,12 @@ export const staticBannerNameSchema = z.enum([
 	'WORKFLOW_AUTO_DEACTIVATED',
 ]);
 export const dynamicBannerNameSchema = z.string().regex(/^dynamic-banner-\d+$/);
-export const bannerNameSchema = z.union([staticBannerNameSchema, dynamicBannerNameSchema]);
+/** A Security Center rule banner. See `securityRuleBannerName`. */
+export const securityRuleBannerNameSchema = z.string().regex(/^security-rule-[a-z0-9-]+$/);
+export const bannerNameSchema = z.union([
+	staticBannerNameSchema,
+	dynamicBannerNameSchema,
+	securityRuleBannerNameSchema,
+]);
 
 export type BannerName = z.infer<typeof bannerNameSchema>;

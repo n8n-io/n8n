@@ -42,8 +42,9 @@ import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { I18nT } from 'vue-i18n';
 import ProjectIcon from '@/features/collaboration/projects/components/ProjectIcon.vue';
+import HowToFixPanel from '@/features/shared/reports/components/HowToFixPanel.vue';
+import { BREAKING_CHANGES_DOCUMENTATION_URL } from './constants';
 import FindingStateSelect from './components/FindingStateSelect.vue';
-import HowToFixPanel from './components/HowToFixPanel.vue';
 import ImpactTag from './components/ImpactTag.vue';
 import WorkflowFiltersPopover from './components/WorkflowFiltersPopover.vue';
 import { useMigrationFindingAssistant } from './useMigrationFindingAssistant';
@@ -574,7 +575,7 @@ watch(
 			v-if="!isLoading"
 			:class="$style.howToFix"
 			:recommendations="state.recommendations"
-			:documentation-url="state.ruleDocumentationUrl"
+			:documentation-url="state.ruleDocumentationUrl ?? BREAKING_CHANGES_DOCUMENTATION_URL"
 			:migratable="state.migratable"
 		/>
 

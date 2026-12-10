@@ -139,6 +139,11 @@ async function readErrorResponseData(
 	}
 }
 
+/** The file name from a `Content-Disposition: attachment; filename="..."` header. */
+export function attachmentFilename(header: unknown): string | undefined {
+	return typeof header === 'string' ? header.match(/filename="([^"]+)"/)?.[1] : undefined;
+}
+
 export async function request(config: RequestConfig) {
 	// Untyped body, as before: every caller narrows the data itself.
 	const response: AxiosResponse = await requestResponse(config);

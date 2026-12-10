@@ -167,6 +167,18 @@ export function useSettingsItems() {
 				route: { to: { name: VIEWS.SECURITY_SETTINGS } },
 			},
 			{
+				id: 'settings-security-center',
+				order: 15,
+				section: 'security',
+				icon: 'shield-check',
+				label: i18n.baseText('settings.securityCenter'),
+				position: 'top',
+				available:
+					!!settingsStore.isModuleActive('security-center') &&
+					canUserAccessRouteByName(VIEWS.SECURITY_CENTER),
+				route: { to: { name: VIEWS.SECURITY_CENTER } },
+			},
+			{
 				id: 'settings-external-secrets',
 				order: 20,
 				section: 'security',
