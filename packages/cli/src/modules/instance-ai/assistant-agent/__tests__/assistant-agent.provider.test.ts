@@ -203,7 +203,7 @@ function startTurn(
 		thread,
 		resourceId: 'system-chat:user-1',
 		abortSignal: new AbortController().signal,
-		cloudBrowserSupportedOnInstance: true,
+		cloudBrowserSupported: true,
 		emitHostEvent: vi.fn(),
 		emitTransientHostEvent: vi.fn(),
 		memory: mock<SystemAgentStartTurn['memory']>(),
@@ -734,7 +734,7 @@ describe('AssistantAgentProvider', () => {
 		])(
 			'is available: $available (supported on the instance $supported, enabled $enabled)',
 			async ({ available, ...availability }) => {
-				const turn = startTurn({ cloudBrowserSupportedOnInstance: availability.supported });
+				const turn = startTurn({ cloudBrowserSupported: availability.supported });
 				const cloudBrowser = await cloudBrowserOf(turn, availability);
 
 				await expect(cloudBrowser.isAvailable()).resolves.toBe(available);
@@ -1358,7 +1358,7 @@ describe('AssistantAgentProvider', () => {
 				thread,
 				resourceId: start.resourceId,
 				abortSignal: start.abortSignal,
-				cloudBrowserSupportedOnInstance: true,
+				cloudBrowserSupported: true,
 				emitHostEvent: start.emitHostEvent,
 				emitTransientHostEvent: start.emitTransientHostEvent,
 				memory: start.memory,
@@ -1844,7 +1844,7 @@ describe('AssistantAgentProvider', () => {
 					thread,
 					resourceId: start.resourceId,
 					abortSignal: start.abortSignal,
-					cloudBrowserSupportedOnInstance: true,
+					cloudBrowserSupported: true,
 					emitHostEvent: start.emitHostEvent,
 					emitTransientHostEvent: start.emitTransientHostEvent,
 					memory: start.memory,
@@ -2084,7 +2084,7 @@ describe('AssistantAgentProvider', () => {
 					thread,
 					resourceId: start.resourceId,
 					abortSignal: start.abortSignal,
-					cloudBrowserSupportedOnInstance: true,
+					cloudBrowserSupported: true,
 					emitHostEvent: start.emitHostEvent,
 					emitTransientHostEvent: start.emitTransientHostEvent,
 					memory: start.memory,
@@ -2459,7 +2459,7 @@ describe('AssistantAgentProvider', () => {
 				thread,
 				resourceId: start.resourceId,
 				abortSignal: start.abortSignal,
-				cloudBrowserSupportedOnInstance: true,
+				cloudBrowserSupported: true,
 				emitHostEvent: start.emitHostEvent,
 				emitTransientHostEvent: start.emitTransientHostEvent,
 				memory: start.memory,
@@ -2612,7 +2612,7 @@ describe('AssistantAgentProvider', () => {
 					thread,
 					resourceId: start.resourceId,
 					abortSignal: start.abortSignal,
-					cloudBrowserSupportedOnInstance: true,
+					cloudBrowserSupported: true,
 					emitHostEvent: start.emitHostEvent,
 					emitTransientHostEvent: start.emitTransientHostEvent,
 					memory: start.memory,
@@ -2730,7 +2730,7 @@ describe('AssistantAgentProvider', () => {
 						thread,
 						resourceId: start.resourceId,
 						abortSignal: start.abortSignal,
-						cloudBrowserSupportedOnInstance: true,
+						cloudBrowserSupported: true,
 						emitHostEvent: start.emitHostEvent,
 						emitTransientHostEvent: start.emitTransientHostEvent,
 						memory: start.memory,

@@ -19,13 +19,21 @@ export class CloudBrowserAvailabilityService {
 
 	/**
 	 * Whether this instance can run a cloud browser: the gateway browser is on,
-	 * and one process runs agent executions.
+	 * and one process runs agent executions. It never throws: every system-agent
+	 * turn calls it, and a failed check must not stop the turn.
 	 */
 	isSupportedOnInstance(): boolean {
-		if (!this.gatewayBrowserUse.isGatewayBrowserUseEnabled()) return false;
+		try {
+			if (!this.gatewayBrowserUse.isGatewayBrowserUseEnabled()) return false;
 
-		// No multi-main support for now: the browser session lives in the memory of the process that opened it.
-		return this.liveness.isSingleProcess();
+			// No multi-main support for now: the browser session lives in the memory of the process that opened it.
+			return this.liveness.isSingleProcess();
+		} catch (error) {
+			this.logger.warn('Could not check if this instance can run a cloud browser', {
+				error: ensureError(error).message,
+			});
+			return false;
+		}
 	}
 
 	/**

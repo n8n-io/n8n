@@ -164,6 +164,7 @@ function setup(
 			async (_user: User, _error: unknown): Promise<FormattedTurnError | undefined> => undefined,
 		),
 		normalizeResumeData: vi.fn((data: unknown) => ({ normalized: data })),
+		isCloudBrowserEnabled: vi.fn(async (_agentId: string) => true),
 		subAgents: [
 			{
 				id: 'sub-agent-1',
@@ -969,18 +970,26 @@ describe('SystemAgentExecutionService', () => {
 		});
 
 		it.each([true, false])(
-			'tells the turn whether the instance supports the cloud browser (%s)',
+			'tells the turn whether it can run the cloud browser (%s)',
 			async (supported) => {
 				const { service, provider, cloudBrowserAvailability } = setup([textChunk]);
 				cloudBrowserAvailability.isSupportedOnInstance.mockReturnValue(supported);
 
 				await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
 
-				expect(provider.prepareTurn.mock.calls[0][0].cloudBrowserSupportedOnInstance).toBe(
-					supported,
-				);
+				expect(provider.prepareTurn.mock.calls[0][0].cloudBrowserSupported).toBe(supported);
 			},
 		);
+
+		it('does not check the instance for a provider that cannot turn the cloud browser on', async () => {
+			const { service, provider, cloudBrowserAvailability } = setup([textChunk]);
+			Object.assign(provider, { isCloudBrowserEnabled: undefined });
+
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+
+			expect(provider.prepareTurn.mock.calls[0][0].cloudBrowserSupported).toBe(false);
+			expect(cloudBrowserAvailability.isSupportedOnInstance).not.toHaveBeenCalled();
+		});
 
 		it('gives the turn the sandbox files of project agents only when their flag is on', async () => {
 			const off = setup([textChunk]);

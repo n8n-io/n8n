@@ -820,7 +820,7 @@ export class SystemAgentExecutionService {
 						emitTransientHostEvent: hostEvents.emitTransient,
 						...this.threadFilesOf(thread, resourceId),
 						...(await this.sandboxFilesOf(thread, resourceId)),
-						cloudBrowserSupportedOnInstance: this.cloudBrowserAvailability.isSupportedOnInstance(),
+						cloudBrowserSupported: this.cloudBrowserSupportedFor(provider),
 						...this.backgroundJobsOf(provider, thread, user, resourceId, turnExecution),
 						executionId: admission.executionId,
 						message: payload.message,
@@ -924,7 +924,7 @@ export class SystemAgentExecutionService {
 					emitTransientHostEvent: hostEvents.emitTransient,
 					...this.threadFilesOf(thread, resourceId),
 					...(await this.sandboxFilesOf(thread, resourceId)),
-					cloudBrowserSupportedOnInstance: this.cloudBrowserAvailability.isSupportedOnInstance(),
+					cloudBrowserSupported: this.cloudBrowserSupportedFor(provider),
 					...this.backgroundJobsOf(provider, thread, params.user, resourceId, turnExecution),
 					runId,
 					toolCallId: pending.toolCallId,
@@ -1311,6 +1311,14 @@ export class SystemAgentExecutionService {
 						: 'upload',
 			createdAt: file.createdAt,
 		}));
+	}
+
+	/** Whether the instance can run a cloud browser. Checked only for a provider that can turn it on. */
+	private cloudBrowserSupportedFor(provider: Pick<SystemAgentProvider, 'isCloudBrowserEnabled'>) {
+		return (
+			provider.isCloudBrowserEnabled !== undefined &&
+			this.cloudBrowserAvailability.isSupportedOnInstance()
+		);
 	}
 
 	/** The file reads and writes of a turn, in the system chat of the thread's owner. */

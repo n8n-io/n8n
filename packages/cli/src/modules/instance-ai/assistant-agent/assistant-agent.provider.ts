@@ -1090,7 +1090,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			},
 			cloudBrowser: {
 				isAvailable: async () =>
-					turn.cloudBrowserSupportedOnInstance &&
+					turn.cloudBrowserSupported &&
 					(await this.isCloudBrowserEnabled(ASSISTANT_BROWSER_AGENT_ID)),
 				startTask: async (input) => await startCloudBrowserTask(turn, input),
 			},

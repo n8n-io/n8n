@@ -131,10 +131,11 @@ interface SystemAgentTurnBase<TLease> {
 	 */
 	sandboxFiles?: SystemAgentSandboxFiles;
 	/**
-	 * Whether this instance can run a cloud browser. The provider hook
-	 * {@link SystemAgentProvider.isCloudBrowserEnabled} decides if it is on.
+	 * Whether this turn can run a cloud browser: the provider has the hook
+	 * {@link SystemAgentProvider.isCloudBrowserEnabled} and this instance
+	 * supports the cloud browser. The hook then decides if it is on.
 	 */
-	cloudBrowserSupportedOnInstance: boolean;
+	cloudBrowserSupported: boolean;
 	/**
 	 * Starts a background job that runs a sub-agent of this agent. The
 	 * sub-agent must be one of the `subAgents` of the provider. The job

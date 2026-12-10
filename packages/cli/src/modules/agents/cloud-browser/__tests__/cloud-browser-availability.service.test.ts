@@ -56,6 +56,19 @@ describe('CloudBrowserAvailabilityService', async () => {
 		},
 	);
 
+	it('is not supported on the instance, and logs the error, when the gateway check fails', () => {
+		const service = setup();
+		gateway.isGatewayBrowserUseEnabled.mockImplementation(() => {
+			throw new Error('license provider has not been set');
+		});
+
+		expect(service.isSupportedOnInstance()).toBe(false);
+		expect(logger.warn).toHaveBeenCalledWith(
+			'Could not check if this instance can run a cloud browser',
+			{ error: 'license provider has not been set' },
+		);
+	});
+
 	it('is not available, and logs the error, when the hook of the system agent fails', async () => {
 		await expect(
 			setup().isAvailableForAgent({
