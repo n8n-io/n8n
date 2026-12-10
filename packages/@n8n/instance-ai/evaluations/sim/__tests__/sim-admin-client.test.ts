@@ -108,4 +108,15 @@ describe('SimAdminClient', () => {
 		expect(routeHosts(services[0].example)).toEqual(['api.acme-shop.test', 'www.acme-shop.test']);
 		expect(routeHosts({ native: {} })).toEqual([]);
 	});
+
+	it('fails the discovery when the probe for the generic HTTP service gets a server error', async () => {
+		const send: SimAdminTransport = async (_method, path) =>
+			await Promise.resolve(
+				path === '/_gym/v1/resources'
+					? { status: 200, body: { resources: [] } }
+					: { status: 503, body: {} },
+			);
+
+		await expect(new SimAdminClient(send).discover()).rejects.toThrow('HTTP 503');
+	});
 });

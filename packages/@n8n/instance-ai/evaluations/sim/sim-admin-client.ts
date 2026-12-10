@@ -220,6 +220,11 @@ export class SimAdminClient {
 			id: tenant,
 			services: [GENERIC_HTTP],
 		});
+		// The gym refuses a service it does not have with a 400. Any other failure would drop the
+		// service for the whole run, so it fails the discovery.
+		if (made.status === 429 || made.status >= 500) {
+			throw new Error(`POST /_sim/v1/tenants: HTTP ${made.status}`);
+		}
 		if (made.status >= 300) return false;
 		await this.deleteTenant(tenant).catch(() => {});
 		return true;
