@@ -40,7 +40,7 @@ const props = defineProps<{
 const i18n = useI18n();
 const router = useRouter();
 const rootStore = useRootStore();
-const { showError } = useToast();
+const { showError, showMessage } = useToast();
 const projectsStore = useProjectsStore();
 const { canCreateIn } = useCollectionPermissions();
 const sandboxConfigured = useIsKnowledgeSandboxConfigured();
@@ -231,7 +231,13 @@ function onCollectionCreated(collection: KnowledgeCollectionDto) {
 	openCollection(collection.id);
 	if (sandboxConfigured.value) {
 		void setMembership(collection.id, true);
+		return;
 	}
+	showMessage({
+		type: 'info',
+		title: i18n.baseText('agents.builder.collections.createdNotAdded.title'),
+		message: i18n.baseText('agents.builder.collections.createdNotAdded.message'),
+	});
 }
 
 function openManageCollections() {

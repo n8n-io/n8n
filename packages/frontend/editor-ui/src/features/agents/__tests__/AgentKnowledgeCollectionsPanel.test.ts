@@ -33,7 +33,8 @@ vi.mock('@/features/agents/composables/useAgentProjectBreadcrumb', () => ({
 }));
 
 const showError = vi.fn();
-vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showError }) }));
+const showMessage = vi.fn();
+vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showError, showMessage }) }));
 vi.mock('@n8n/stores/useRootStore', () => ({ useRootStore: () => ({ restApiContext: {} }) }));
 vi.mock('vue-router', async (importOriginal) => ({
 	...(await importOriginal<typeof import('vue-router')>()),
@@ -249,7 +250,7 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 		}
 	});
 
-	it('opens a new collection without adding it while no sandbox is configured', async () => {
+	it('opens a new collection without adding it, and says why, while no sandbox is configured', async () => {
 		sandbox.configured = false;
 		const open = vi.spyOn(window, 'open').mockReturnValue(null);
 		const result = await render({}, ['agent:update']);
@@ -266,6 +267,11 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 			),
 		);
 		expect(addAgentKnowledgeCollection).not.toHaveBeenCalled();
+		expect(showMessage).toHaveBeenCalledWith({
+			type: 'info',
+			title: 'agents.builder.collections.createdNotAdded.title',
+			message: 'agents.builder.collections.createdNotAdded.message',
+		});
 		open.mockRestore();
 	});
 
@@ -487,6 +493,7 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 		expect(result.queryByTestId('collection-modal')).not.toBeInTheDocument();
 		expect(result.getByTestId('agent-collections-picker')).toBeInTheDocument();
 		expect(showError).not.toHaveBeenCalled();
+		expect(showMessage).not.toHaveBeenCalled();
 		open.mockRestore();
 	});
 

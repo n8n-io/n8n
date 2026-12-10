@@ -11589,6 +11589,8 @@
 	"agents.builder.collections.addAriaLabel": "Add {name} to this agent",
 	"agents.builder.collections.remove": "Remove from agent",
 	"agents.builder.collections.addError": "Could not add the collection",
+	"agents.builder.collections.createdNotAdded.title": "Collection not added to the agent",
+	"agents.builder.collections.createdNotAdded.message": "Agents need a code sandbox to use collections. Add the collection after a sandbox is set up.",
 	"agents.builder.collections.removeError": "Could not remove the collection",
 	"agents.builder.collections.picker.title": "Collections",
 	"agents.builder.collections.create.projectHint": "The same project as {name}. Every agent in it can use the collection.",
