@@ -218,6 +218,7 @@ const handleSubMenuOpenChange = (index: number, open: boolean) => {
 	} else if (openSubMenuIndex.value === index) {
 		openSubMenuIndex.value = -1;
 		void nextTick(() => {
+			activeFooterAction.value = undefined;
 			highlightedIndex.value = index;
 			refocusNavigationTarget();
 		});
@@ -276,13 +277,27 @@ const handleFooterPointerMove = (event: PointerEvent) => {
 	highlightedIndex.value = -1;
 	activeFooterAction.value = action;
 	externalNavigation?.activate(externalNavigationController);
+
+	// Leaving a result can move focus to the menu content in Reka.
+	requestAnimationFrame(() => {
+		if (props.open && activeFooterAction.value === action) refocusNavigationTarget();
+	});
 };
 
 const getItemDomId = (index: number) => getSearchableItemDomId(instanceId, index);
 
-const activeDescendantId = computed(() =>
-	highlightedIndex.value >= 0 ? getItemDomId(highlightedIndex.value) : activeFooterId.value,
-);
+const activeDescendantId = computed(() => {
+	if (highlightedIndex.value < 0) return activeFooterId.value;
+
+	const item = props.items[highlightedIndex.value];
+	if (!item) return;
+	const id = getItemDomId(highlightedIndex.value);
+	if (!hasSubMenu(item)) return id;
+
+	// Reka assigns the submenu trigger ID and uses it to label the submenu.
+	return itemsContainerRef.value?.querySelector(`[data-searchable-item-id="${CSS.escape(id)}"]`)
+		?.id;
+});
 
 const handleSearchKeydown = (event: KeyboardEvent) => {
 	if (event.isComposing || event.keyCode === 229) return;
