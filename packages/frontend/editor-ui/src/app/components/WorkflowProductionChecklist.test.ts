@@ -256,6 +256,7 @@ describe('WorkflowProductionChecklist', () => {
 			);
 			expect(gatewayCreditsWorkflowMock?.nodes()).toEqual(workflowDocumentStoreRef.value?.allNodes);
 
+			expect(openTopUpMock).not.toHaveBeenCalled();
 			mockN8nSuggestedActionsEmits['action-click']('gatewayCredits');
 			await nextTick();
 			expect(openTopUpMock).toHaveBeenCalledWith({ source: 'production_checklist' });
@@ -1041,6 +1042,17 @@ describe('WorkflowProductionChecklist', () => {
 
 				expect(mockN8nSuggestedActionsProps.open).toBe(false);
 				expect(workflowsCache.updateFirstActivatedAt).not.toHaveBeenCalled();
+			});
+
+			it('counts the workflow as published for the credits item once the publication is confirmed', async () => {
+				renderWithPublicationService();
+				await flushPromises();
+
+				publishOptimistically();
+				expect(gatewayCreditsWorkflowMock?.isPublished()).toBe(false);
+
+				workflowDocumentStoreRef.value?.setPublicationStatus({ status: 'published' });
+				expect(gatewayCreditsWorkflowMock?.isPublished()).toBe(true);
 			});
 
 			it('should open popover once the publication is confirmed', async () => {

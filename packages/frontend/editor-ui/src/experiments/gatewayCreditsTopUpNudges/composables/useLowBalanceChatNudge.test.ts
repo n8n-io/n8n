@@ -177,6 +177,36 @@ describe('useLowBalanceChatNudge', () => {
 		expect(nudge.value).toBeDefined();
 	});
 
+	it.each(['wallet', 'usage'] as const)(
+		'keeps the card of the open chat when the user switches chats during the %s read',
+		async (read) => {
+			setBalance(0.2);
+			const openChat = ref('chat-2');
+			const { nudge, checkAfterReply } = useLowBalanceChatNudge('canvas_chat', {
+				currentChatKey: () => openChat.value,
+			});
+			await checkAfterReply({ chatKey: 'chat-2', usesGatewayCredits: true });
+			const chat2Nudge = nudge.value;
+			expect(chat2Nudge).toBeDefined();
+
+			openChat.value = 'chat-1';
+			if (read === 'wallet') {
+				const aiGatewayStore = mockedStore(useAiGatewayStore);
+				aiGatewayStore.fetchWallet.mockImplementation(async () => {
+					openChat.value = 'chat-2';
+				});
+			} else {
+				vi.mocked(getGatewayUsage).mockImplementation(async () => {
+					openChat.value = 'chat-2';
+					return { entries: [], total: 0 };
+				});
+			}
+			await checkAfterReply({ chatKey: 'chat-1', workflowId: 'wf-1' });
+
+			expect(nudge.value).toEqual(chat2Nudge);
+		},
+	);
+
 	it('makes no requests for a chat that already showed the card', async () => {
 		setBalance(0.2);
 		const { checkAfterReply } = useLowBalanceChatNudge('canvas_chat');
@@ -217,9 +247,10 @@ describe('useLowBalanceChatNudge', () => {
 		setBalance(0.2);
 		const { nudge, checkAfterReply } = useLowBalanceChatNudge('canvas_chat');
 
-		await checkAfterReply({ chatKey: 'chat-1', usesGatewayCredits: true });
+		await checkAfterReply({ chatKey: 'chat-1', workflowId: 'wf-1' });
 
 		expect(nudge.value).toBeUndefined();
+		expect(getGatewayUsage).not.toHaveBeenCalled();
 		expect(trackMock).toHaveBeenCalledWith(
 			TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_TOP_UP_NUDGE_EXPOSED,
 			expect.objectContaining({ placement: 'canvas_chat', variant: 'control' }),

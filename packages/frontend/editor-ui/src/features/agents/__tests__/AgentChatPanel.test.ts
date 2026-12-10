@@ -5672,7 +5672,7 @@ describe('AgentChatPanel', () => {
 			await nextTick();
 		}
 
-		it('checks the balance after a reply in the builder chat and shows the card of that chat', async () => {
+		it('checks the balance after a reply in the builder chat for the open session', async () => {
 			mountPanel({ agentConfig: managedAgentConfig, continueSessionId: 'session-1' });
 
 			await finishReply();
@@ -5734,6 +5734,7 @@ describe('AgentTestDock stream lifecycle', () => {
 		isStreamingMock.value = true;
 		isCancellingMock.value = false;
 		fatalErrorMock.value = null;
+		lowBalanceNudgeMock.value = undefined;
 	});
 
 	function mountPreviewDock() {

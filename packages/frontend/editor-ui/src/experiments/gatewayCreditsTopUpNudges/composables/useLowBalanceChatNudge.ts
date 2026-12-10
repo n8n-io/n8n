@@ -76,15 +76,17 @@ export function useLowBalanceChatNudge(
 			if (!reply.workflowId || !(await workflowUsesGatewayCredits(reply.workflowId))) return;
 		}
 
+		if (!experimentStore.claimChatNudge(placement, reply.chatKey)) return;
+		experimentStore.trackExposure(placement);
+		if (!experimentStore.shouldShowNudges) return;
+
 		// Not every Gateway backend returns usage. Without it the card shows the balance.
 		const averageRunCost =
 			reply.workflowId && level === 'low'
 				? (await fetchRunCosts({ workflowId: reply.workflowId })).averageRunCost
 				: undefined;
-
-		if (!experimentStore.claimChatNudge(placement, reply.chatKey)) return;
-		experimentStore.trackExposure(placement);
-		if (!experimentStore.shouldShowNudges) return;
+		// The user can open another chat during the reads. Keep that chat's nudge.
+		if (currentChatKey && currentChatKey() !== reply.chatKey) return;
 
 		experimentStore.setChatNudge(placement, {
 			chatKey: reply.chatKey,

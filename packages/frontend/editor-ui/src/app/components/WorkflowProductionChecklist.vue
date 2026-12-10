@@ -109,12 +109,6 @@ const isMcpAccessEnabled = computed(() => {
 
 const canToggleInstanceMCPAccess = computed(() => isOwner.value || isAdmin.value);
 
-const { item: gatewayCreditsItem } = useProductionChecklistCreditsItem({
-	workflowId: () => workflowDocumentStore?.value?.workflowId,
-	nodes: () => nodes.value,
-	isPublished: () => !!workflowDocumentStore?.value?.activeVersionId,
-});
-
 type ChecklistAction = {
 	id: ActionType;
 	title: string;
@@ -348,6 +342,12 @@ const isConfirmedActive = computed(() => {
 	}
 
 	return true;
+});
+
+const { item: gatewayCreditsItem } = useProductionChecklistCreditsItem({
+	workflowId: () => workflowDocumentStore?.value?.workflowId,
+	nodes: () => nodes.value,
+	isPublished: () => isConfirmedActive.value,
 });
 
 // Set when an activation arrives while auto-open is disabled. firstActivatedAt
