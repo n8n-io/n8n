@@ -1467,5 +1467,18 @@ describe('Telegram node', () => {
 			await expect(node.execute.call(executeFunctionsMock)).rejects.toThrow('Set exactly one');
 			expect(apiRequestSpy).not.toHaveBeenCalled();
 		});
+
+		it.each([{ html: null }, { markdown: 42 }, { blocks: 'not-an-array' }])(
+			'rejects a rich message with an invalid content type: %j',
+			async (richMessageJson) => {
+				const values: IDataObject = { ...inlineEdit, editContentFormat: 'json', richMessageJson };
+				executeFunctionsMock.getNodeParameter.mockImplementation((key) => values[key]);
+
+				await expect(node.execute.call(executeFunctionsMock)).rejects.toThrow(
+					'Use a string for html or markdown, or an array for blocks',
+				);
+				expect(apiRequestSpy).not.toHaveBeenCalled();
+			},
+		);
 	});
 });

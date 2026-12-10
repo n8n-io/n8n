@@ -311,6 +311,17 @@ export function getRichMessage(
 				{ itemIndex: index },
 			);
 		}
+		if (
+			(message.html !== undefined && typeof message.html !== 'string') ||
+			(message.markdown !== undefined && typeof message.markdown !== 'string') ||
+			(message.blocks !== undefined && !Array.isArray(message.blocks))
+		) {
+			throw new NodeOperationError(
+				this.getNode(),
+				'Use a string for html or markdown, or an array for blocks in Rich Message JSON',
+				{ itemIndex: index },
+			);
+		}
 		return message;
 	}
 
