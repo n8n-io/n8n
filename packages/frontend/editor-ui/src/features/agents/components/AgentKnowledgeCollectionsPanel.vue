@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import type { AgentKnowledgeCollectionDto } from '@n8n/api-types';
-import { N8nButton, N8nIcon } from '@n8n/design-system';
+import type { AgentKnowledgeCollectionDto, KnowledgeCollectionDto } from '@n8n/api-types';
+import { N8nButton, N8nEmptyState, N8nIcon } from '@n8n/design-system';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 
 import { VIEWS } from '@n8n/frontend-constants/views';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import CollectionModal from '@/features/shared/knowledge/CollectionModal.vue';
+import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
 import ToolsConnectionModal from '@/features/shared/toolsConnection/ToolsConnectionModal.vue';
 import type {
 	CollectionConnectionItem,
@@ -29,6 +32,7 @@ import AgentModal from './modals/AgentModal.vue';
 const props = defineProps<{
 	projectId: string;
 	agentId: string;
+	agentName?: string;
 	disabled?: boolean;
 }>();
 
@@ -36,12 +40,38 @@ const i18n = useI18n();
 const router = useRouter();
 const rootStore = useRootStore();
 const { showError } = useToast();
+const projectsStore = useProjectsStore();
+const { canCreateIn } = useCollectionPermissions();
 const { projectName } = useAgentProjectBreadcrumb(computed(() => props.projectId));
 
 const collections = ref<AgentKnowledgeCollectionDto[]>([]);
 const loading = ref(false);
 const pickerOpen = ref(false);
 const searchQuery = ref('');
+const createOpen = ref(false);
+
+const canCreateInAgentProject = computed(() => canCreateIn(props.projectId));
+// With no collections, the empty state offers the create button instead.
+const pickerCreateAction = computed(() =>
+	canCreateInAgentProject.value && collections.value.length > 0
+		? {
+				label: i18n.baseText('agents.builder.collections.picker.create'),
+				description: projectName.value
+					? i18n.baseText('agents.builder.collections.picker.create.description', {
+							interpolate: { project: projectName.value },
+						})
+					: undefined,
+				testId: 'agent-collections-picker-create',
+			}
+		: undefined,
+);
+const projectHint = computed(() =>
+	props.agentName
+		? i18n.baseText('agents.builder.collections.create.projectHint', {
+				interpolate: { name: props.agentName },
+			})
+		: undefined,
+);
 
 const collectionsUsedByAgent = computed(() =>
 	collections.value.filter(({ usedByAgent }) => usedByAgent),
@@ -170,7 +200,8 @@ function onPickerToggle(item: ToolConnectionItem, added: boolean) {
 function openPicker() {
 	searchQuery.value = '';
 	pickerOpen.value = true;
-	// Another tab can change the collections, so the picker reads them again.
+	// Another tab can change the collections or the user's projects, so the picker reads them again.
+	void projectsStore.getMyProjects();
 	void load();
 }
 
@@ -181,6 +212,16 @@ function openCollection(collectionId: string) {
 		params: { projectId: props.projectId, collectionId },
 	});
 	window.open(href, '_blank', 'noopener');
+}
+
+function onPickerCreate() {
+	createOpen.value = true;
+}
+
+function onCollectionCreated(collection: KnowledgeCollectionDto) {
+	createOpen.value = false;
+	openCollection(collection.id);
+	void setMembership(collection.id, true);
 }
 
 function openManageCollections() {
@@ -241,7 +282,7 @@ function openManageCollections() {
 					:category-labels="categoryLabels"
 					:loading="loading && collections.length === 0"
 					:search-placeholder="i18n.baseText('agents.builder.collections.picker.search')"
-					:empty-message="i18n.baseText('agents.builder.collections.picker.empty')"
+					:create-action="pickerCreateAction"
 					:no-results-message="
 						i18n.baseText('agents.builder.collections.picker.noResults', {
 							interpolate: { query: searchQuery.trim() },
@@ -255,9 +296,25 @@ function openManageCollections() {
 					iconless-rows
 					persistent-scrollbar
 					@update:search-query="searchQuery = $event"
+					@create="onPickerCreate"
 					@connect="onPickerToggle($event, true)"
 					@disconnect="onPickerToggle($event, false)"
-				/>
+				>
+					<template #empty>
+						<N8nEmptyState
+							:icon="{ type: 'icon', value: 'library-big' }"
+							:heading="i18n.baseText('agents.builder.collections.picker.empty.heading')"
+							:description="i18n.baseText('agents.builder.collections.picker.empty.description')"
+							:button-text="
+								canCreateInAgentProject
+									? i18n.baseText('agents.builder.collections.picker.create')
+									: undefined
+							"
+							data-testid="agent-collections-picker-empty"
+							@click:button="onPickerCreate"
+						/>
+					</template>
+				</ToolsConnectionModal>
 			</div>
 
 			<template #footerLeft>
@@ -271,6 +328,14 @@ function openManageCollections() {
 				</N8nButton>
 			</template>
 		</AgentModal>
+
+		<CollectionModal
+			v-model:open="createOpen"
+			:project-id="props.projectId"
+			:project-hint="projectHint"
+			stacked
+			@created="onCollectionCreated"
+		/>
 	</AgentPanel>
 </template>
 

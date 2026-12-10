@@ -1,5 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import userEvent from '@testing-library/user-event';
-import { render, screen, waitFor, within } from '@testing-library/vue';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/vue';
+import { preprocessCSS, resolveConfig } from 'vite';
+import { compileStyleAsync, parse } from 'vue/compiler-sfc';
 
 import { PAGINATION_ALL_ITEMS_PER_PAGE } from '../N8nPagination';
 import N8nDataTableServer, { type TableHeader } from './N8nDataTableServer.vue';
@@ -443,6 +448,95 @@ describe('N8nDataTableServer', () => {
 			// A plain click on the same title still sorts, so the drag is what did not.
 			await userEvent.click(getByRole('button', { name: 'Id' }));
 			expect(emitted('update:options')).toHaveLength(1);
+		});
+
+		it('should keep the sort indicator inline even when an unscoped .sort-indicator rule sets display: flex', async () => {
+			const currentDir = dirname(fileURLToPath(import.meta.url));
+			const sfcPath = resolve(currentDir, 'N8nDataTableServer.vue');
+			const source = readFileSync(sfcPath, 'utf8');
+			const { descriptor } = parse(source, { filename: sfcPath });
+			const viteConfig = await resolveConfig(
+				{
+					configFile: false,
+					root: resolve(currentDir, '../../..'),
+					logLevel: 'silent',
+				},
+				'serve',
+			);
+			const rawScopeId: unknown =
+				typeof N8nDataTableServer === 'object' && N8nDataTableServer !== null
+					? Object.getOwnPropertyDescriptor(N8nDataTableServer, '__scopeId')?.value
+					: undefined;
+			const scopeId = typeof rawScopeId === 'string' ? rawScopeId : 'data-v-test';
+
+			const chunks: string[] = [];
+			for (const style of descriptor.styles) {
+				const css =
+					style.lang === 'scss' || style.lang === 'sass'
+						? (await preprocessCSS(style.content, `${sfcPath}.${style.lang}`, viteConfig)).code
+						: style.content;
+				const compiled = await compileStyleAsync({
+					source: css,
+					filename: sfcPath,
+					id: scopeId,
+					scoped: Boolean(style.scoped),
+					modules: Boolean(style.module),
+				});
+				if (compiled.errors.length > 0) {
+					throw new Error(`Failed to compile styles for ${sfcPath}: ${compiled.errors.join('\n')}`);
+				}
+				chunks.push(compiled.code);
+			}
+
+			const leakingStyle = document.createElement('style');
+			leakingStyle.textContent = '.sort-indicator { display: flex; flex-direction: column; }';
+			const componentStyle = document.createElement('style');
+			componentStyle.textContent = chunks.join('\n');
+			document.head.append(leakingStyle, componentStyle);
+
+			try {
+				const { getByRole, container } = renderComponent({
+					props: { items, headers, itemsLength: items.length },
+				});
+
+				await userEvent.click(getByRole('button', { name: 'Id' }));
+
+				const sortIndicator = container.querySelector<HTMLElement>('.sort-indicator');
+				expect(sortIndicator).not.toBeNull();
+				expect(getComputedStyle(sortIndicator!).display).toBe('inline');
+			} finally {
+				leakingStyle.remove();
+				componentStyle.remove();
+			}
+		});
+	});
+
+	describe('column resize', () => {
+		// jsdom does not apply the :hover style, so the test checks the state class that the
+		// header uses to hide the hover bars of the other columns during a drag.
+		it('should mark the header as resizing only while a column resize is active', async () => {
+			const { container, getByRole } = renderComponent({
+				props: { items, headers, itemsLength: 3 },
+			});
+			const thead = container.querySelector('thead')!;
+			const resizer = getByRole('columnheader', { name: 'Id' }).querySelector('.resizer')!;
+			expect(thead).not.toHaveClass('is-resizing');
+
+			await fireEvent.mouseDown(resizer, { clientX: 100 });
+			// Release the drag on every path, so the document listeners of the resize do not
+			// stay active for the next tests.
+			try {
+				await fireEvent.mouseMove(document, { clientX: 160 });
+				await fireEvent.mouseEnter(getByRole('columnheader', { name: 'First name' }));
+
+				expect([...container.querySelectorAll('.resizer.is-resizing')]).toEqual([resizer]);
+				expect(thead).toHaveClass('is-resizing');
+			} finally {
+				await fireEvent.mouseUp(document, { clientX: 160 });
+			}
+
+			expect(container.querySelector('.resizer.is-resizing')).toBeNull();
+			expect(thead).not.toHaveClass('is-resizing');
 		});
 	});
 

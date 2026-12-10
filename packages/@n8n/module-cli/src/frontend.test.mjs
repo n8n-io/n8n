@@ -236,7 +236,7 @@ describe('createFrontend', () => {
 			expect(Object.keys(manifest.devDependencies)).toContain('@n8n/stylelint-config');
 			expect(Object.keys(manifest.devDependencies)).toContain('stylelint');
 			expect(readFileSync(join(packageDir, 'stylelint.config.mjs'), 'utf8')).toContain(
-				'@n8n/stylelint-config/base',
+				'@n8n/stylelint-config/frontend',
 			);
 		});
 

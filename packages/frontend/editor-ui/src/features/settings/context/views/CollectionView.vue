@@ -24,17 +24,21 @@ import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
+import { MODAL_CONFIRM } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import AgentChipButton from '@/features/agents/components/AgentChipButton.vue';
 import AgentChipRow from '@/features/agents/components/AgentChipRow.vue';
+import AgentKnowledgeFileModal from '@/features/agents/components/AgentKnowledgeFileModal.vue';
 import AgentPanel from '@/features/agents/components/AgentPanel.vue';
+import { useAgentConfirmationModal } from '@/features/agents/composables/useAgentConfirmationModal';
 import { useAgentProjectBreadcrumb } from '@/features/agents/composables/useAgentProjectBreadcrumb';
+import type { KnowledgeFileSummary } from '@/features/agents/utils/knowledgeFile';
 import ProjectIcon from '@/features/collaboration/projects/components/ProjectIcon.vue';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import { useCollectionsStore } from '@/features/settings/context/collections.store';
-import CollectionModal from '@/features/settings/context/components/CollectionModal.vue';
+import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
+import CollectionModal from '@/features/shared/knowledge/CollectionModal.vue';
 import DeleteCollectionDialog from '@/features/settings/context/components/DeleteCollectionDialog.vue';
-import { useCollectionPermissions } from '@/features/settings/context/composables/useCollectionPermissions';
+import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
 import { useKnowledgeUploadChecks } from '@/features/shared/knowledge/useKnowledgeUploadChecks';
 
 const COLLECTIONS_CRUMB = 'collections';
@@ -54,8 +58,12 @@ const projectsStore = useProjectsStore();
 const { checkUpload } = useKnowledgeUploadChecks();
 const documentTitle = useDocumentTitle();
 const { canChange } = useCollectionPermissions();
+const { openAgentConfirmationModal } = useAgentConfirmationModal();
 
 const files = ref<KnowledgeCollectionFileDto[]>([]);
+const viewedFile = ref<KnowledgeCollectionFileDto | null>(null);
+const viewerOpen = ref(false);
+const deletingFileId = ref<string | null>(null);
 const agents = ref<KnowledgeCollectionAgentDto[]>([]);
 const collection = ref<KnowledgeCollectionDto | null>(null);
 const uploading = ref(false);
@@ -161,6 +169,7 @@ watch(
 		modalOpen.value = false;
 		editingCollection.value = null;
 		deletingCollection.value = null;
+		viewerOpen.value = false;
 		try {
 			const [loadedCollection, fileList, agentList] = await Promise.all([
 				collectionsStore.getCollection(projectId, collectionId),
@@ -321,17 +330,66 @@ async function onFilesSelected(event: Event) {
 	uploading.value = false;
 }
 
-async function deleteFile(fileId: string) {
+function openFile(file: KnowledgeCollectionFileDto) {
+	viewedFile.value = file;
+	viewerOpen.value = true;
+}
+
+async function loadFileContent(file: KnowledgeFileSummary) {
+	return await collectionsStore.getCollectionFileContent(
+		props.projectId,
+		props.collectionId,
+		file.id,
+	);
+}
+
+async function deleteFile(file: KnowledgeCollectionFileDto) {
+	if (deletingFileId.value !== null) {
+		return;
+	}
+
+	// The confirmation stays open when the route changes, so delete from the collection that the user saw.
+	const { projectId, collectionId } = props;
+	const confirmed = await openAgentConfirmationModal({
+		title: i18n.baseText('agents.builder.files.deleteModal.title', {
+			interpolate: { name: file.fileName },
+		}),
+		description: i18n.baseText('settings.context.collections.files.deleteModal.description', {
+			interpolate: { name: file.fileName },
+		}),
+		confirmButtonText: i18n.baseText('agents.builder.files.deleteModal.button.delete'),
+		cancelButtonText: i18n.baseText('generic.cancel'),
+	});
+	if (confirmed !== MODAL_CONFIRM) {
+		return;
+	}
+
+	deletingFileId.value = file.id;
 	try {
-		const { projectId, collectionId } = props;
-		await collectionsStore.deleteCollectionFile(projectId, collectionId, fileId);
+		await collectionsStore.deleteCollectionFile(projectId, collectionId, file.id);
 		if (isCurrent(projectId, collectionId)) {
-			files.value = files.value.filter((file) => file.id !== fileId);
+			files.value = files.value.filter(({ id }) => id !== file.id);
 		}
 	} catch (error) {
 		toast.showError(error, i18n.baseText('agents.builder.files.deleteError'));
+	} finally {
+		deletingFileId.value = null;
 	}
 }
+
+function onViewerDelete() {
+	if (viewedFile.value) {
+		void deleteFile(viewedFile.value);
+	}
+}
+
+// The viewer closes when its file leaves the list, after a delete from the viewer or from the menu.
+watch(files, (current) => {
+	const viewed = viewedFile.value;
+	if (viewed && !current.some((file) => file.id === viewed.id)) {
+		viewerOpen.value = false;
+	}
+});
 </script>
 
 <template>
@@ -443,14 +501,14 @@ async function deleteFile(fileId: string) {
 							:key="file.id"
 							:items="fileMenuItems"
 							:disabled="!canEdit"
-							@select="deleteFile(file.id)"
+							@select="deleteFile(file)"
 						>
 							<template #trigger>
 								<AgentChipButton
 									icon="file"
-									:clickable="canEdit"
 									:class="$style.filePill"
 									data-test-id="collection-file-pill"
+									@click="openFile(file)"
 								>
 									{{ file.fileName }}
 								</AgentChipButton>
@@ -509,6 +567,15 @@ async function deleteFile(fileId: string) {
 			:agents="agents"
 			@close="closeDeleteDialog"
 			@deleted="onDeleted"
+		/>
+		<AgentKnowledgeFileModal
+			v-model:open="viewerOpen"
+			:file="viewedFile"
+			:load-content="loadFileContent"
+			source="collection"
+			:can-delete="canEdit"
+			:deleting="viewedFile !== null && deletingFileId === viewedFile.id"
+			@delete="onViewerDelete"
 		/>
 	</div>
 </template>
