@@ -1,7 +1,7 @@
-import type { namedTypes } from 'ast-types';
+import type { namedTypes } from '@n8n/tournament';
 import { DateTime } from 'luxon';
 
-import { ExpressionExtensions } from '../../extensions';
+import { EXTENSION_OBJECTS } from '../extensions/extend';
 
 // The closed subset grammar, its operator and method allowlists, and the
 // limits the parser and the evaluator share. See index.ts for the overview.
@@ -36,6 +36,7 @@ export type SimpleNode =
 	| { kind: 'nodeRef'; ref: 'input' }
 	| { kind: 'nodeRef'; ref: 'node'; name: string }
 	| { kind: 'nodeRef'; ref: 'legacy'; name: string }
+	| { kind: 'items'; nodeName?: string }
 	| { kind: 'timeRoot'; name: TimeRoot }
 	| { kind: 'undefined' }
 	| { kind: 'member'; object: SimpleNode; key: string | number; optional: boolean }
@@ -196,6 +197,7 @@ export const RESERVED_NAMES = new Set<string>([
 	...TIME_ROOTS,
 	'$input',
 	'$node',
+	'$items',
 	'$',
 	'undefined',
 ]);
@@ -281,7 +283,7 @@ const EXCLUDED_EXTENSIONS = new Set([
 	'extractUrlPath',
 ]);
 export const EXTENSION_METHODS: ReadonlySet<string> = new Set(
-	ExpressionExtensions.filter((extension) => extension.typeName !== 'Date')
+	EXTENSION_OBJECTS.filter((extension) => extension.typeName !== 'Date')
 		.flatMap((extension) => Object.keys(extension.functions))
 		.filter((name) => !EXCLUDED_EXTENSIONS.has(name)),
 );

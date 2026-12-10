@@ -211,7 +211,7 @@ catalog:
   cookie: ^2.0.1
   cookie-parser: 1.4.7
   cron: 4.4.0
-  cron-parser: 5.6.1
+  cron-parser: 5.10.7
   cronstrue: ^3.27.0
   cross-env: ^7.0.3
   csv-parse: 7.0.2
@@ -405,7 +405,6 @@ overrides:
   '@lezer/common': ^1.2.0
   '@mistralai/mistralai': ^2.2.1
   '@n8n/typeorm>@sentry/node': catalog:sentry
-  'mssql@12.7.0>tedious': 20.0.5
   '@opentelemetry/api': 'catalog:'
   '@opentelemetry/core': 2.10.0
   '@opentelemetry/propagator-jaeger': 2.10.0
