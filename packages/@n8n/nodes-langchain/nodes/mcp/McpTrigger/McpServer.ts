@@ -380,7 +380,7 @@ export class McpServer {
 
 		if (isMcpToolRefusalRelayMarker(result)) {
 			const transport = this.sessionManager.getTransport(sessionId);
-			if (transport && transport.transportType === 'sse' && messageId) {
+			if (transport && transport.transportType === 'sse') {
 				const response: JSONRPCMessage = {
 					jsonrpc: '2.0',
 					id: messageId,

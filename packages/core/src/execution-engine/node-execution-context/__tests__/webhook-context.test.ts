@@ -292,6 +292,12 @@ describe('WebhookContext', () => {
 
 			await expect(context.checkExecutionAdmission()).resolves.toEqual({ allowed: true });
 		});
+
+		it('should reject when the host check rejects', async () => {
+			const context = contextWith(vi.fn().mockRejectedValue(new Error('Database unavailable')));
+
+			await expect(context.checkExecutionAdmission()).rejects.toThrow('Database unavailable');
+		});
 	});
 
 	describe('webhook URLs', () => {

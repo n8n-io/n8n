@@ -535,6 +535,29 @@ describe('McpServer', () => {
 				result: refusalResult,
 			});
 		});
+
+		it('sends a relayed refusal over the SSE transport when the request id is empty', async () => {
+			const transport = createMockTransport(sessionId, 'sse');
+			await (
+				mcpServer as unknown as { sessionManager: SessionManager }
+			).sessionManager.registerSession(sessionId, createMockServer(), transport, [
+				createMockTool('get_weather'),
+			]);
+			mcpServer.setExecutionStrategy(
+				new QueuedExecutionStrategy(mcpServer.getPendingCallsManager()),
+			);
+
+			mcpServer.handleWorkerResponse(sessionId, '', {
+				_mcpToolRefusal: true,
+				message: 'The execution limit is reached',
+			});
+
+			expect(transport.send).toHaveBeenCalledWith({
+				jsonrpc: '2.0',
+				id: '',
+				result: refusalResult,
+			});
+		});
 	});
 
 	describe('handleDeleteRequest', () => {

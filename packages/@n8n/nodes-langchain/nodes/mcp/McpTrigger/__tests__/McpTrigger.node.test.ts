@@ -1005,5 +1005,46 @@ describe('McpTrigger', () => {
 				],
 			});
 		});
+
+		it('returns the refusal relay data when the request id is an empty string', async () => {
+			validateWebhookAuthenticationMock.mockResolvedValue(undefined);
+			const req = createMockRequest({
+				method: 'POST',
+				query: { sessionId: 'test-session' },
+				rawBody: createValidToolCallMessage('some_tool', {}, ''),
+			});
+			mockMcpServer.getSessionId.mockReturnValue('test-session');
+			mockMcpServer.handlePostMessage.mockResolvedValue({
+				wasToolCall: false,
+				messageId: '',
+				relaySessionId: 'test-session',
+				refusalMessage: 'The execution limit is reached',
+			});
+			mockContext.getWebhookName.mockReturnValue('default');
+			mockContext.getRequestObject.mockReturnValue(req as never);
+			mockContext.getResponseObject.mockReturnValue(createMockResponse() as never);
+			mockContext.getNode.mockReturnValue(
+				mock<INode>({ typeVersion: 2, name: 'MCP Server Trigger' }),
+			);
+
+			const result = await mcpTrigger.webhook(mockContext);
+
+			expect(result).toEqual({
+				noWebhookResponse: true,
+				workflowData: [
+					[
+						{
+							json: {
+								mcpErrorRelay: {
+									sessionId: 'test-session',
+									messageId: '',
+									marker: { _mcpToolRefusal: true, message: 'The execution limit is reached' },
+								},
+							},
+						},
+					],
+				],
+			});
+		});
 	});
 });

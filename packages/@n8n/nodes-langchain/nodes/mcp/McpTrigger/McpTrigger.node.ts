@@ -404,7 +404,7 @@ export class McpTrigger extends Node {
 						};
 					}
 
-					if (refusalMessage && relaySessionId && messageId) {
+					if (refusalMessage && relaySessionId && messageId !== undefined) {
 						const mcpErrorRelay = {
 							sessionId: relaySessionId,
 							messageId,
