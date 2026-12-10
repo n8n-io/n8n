@@ -1,4 +1,5 @@
 import type {
+	IDataObject,
 	IExecuteFunctions,
 	INodeExecutionData,
 	INodeType,
@@ -284,14 +285,26 @@ export class Xml implements INodeType {
 						);
 					}
 
-					const json = await parser.parseStringPromise(item.json[dataPropertyName] as string);
+					let json: IDataObject;
+					try {
+						json = await parser.parseStringPromise(item.json[dataPropertyName] as string);
+					} catch (parseError) {
+						throw new NodeOperationError(this.getNode(), parseError, { itemIndex });
+					}
 					returnData.push({ json: deepCopy(json) });
 				} else if (mode === 'jsonToxml') {
 					const builder = new Builder(options);
 
+					let xml: string;
+					try {
+						xml = builder.buildObject(items[itemIndex].json);
+					} catch (buildError) {
+						throw new NodeOperationError(this.getNode(), buildError, { itemIndex });
+					}
+
 					returnData.push({
 						json: {
-							[dataPropertyName]: builder.buildObject(items[itemIndex].json),
+							[dataPropertyName]: xml,
 						},
 						pairedItem: {
 							item: itemIndex,
@@ -314,8 +327,7 @@ export class Xml implements INodeType {
 					};
 					continue;
 				}
-				if (error instanceof NodeOperationError) throw error;
-				throw new NodeOperationError(this.getNode(), error, { itemIndex });
+				throw error;
 			}
 		}
 

@@ -345,6 +345,18 @@ describe('Xml Node - per-item dataPropertyName resolution', () => {
 		});
 	});
 
+	test('should rethrow errors that do not come from the XML conversion unchanged', async () => {
+		const unexpectedError = new Error('Unexpected failure');
+		setupGetNodeParameter('xmlToJson', () => {
+			throw unexpectedError;
+		});
+		mockExecuteFunctions.getInputData.mockReturnValue([{ json: { data: '<first>one</first>' } }]);
+
+		const error = await xmlNode.execute.call(mockExecuteFunctions).catch((err: unknown) => err);
+
+		expect(error).toBe(unexpectedError);
+	});
+
 	test('should resolve dataPropertyName per item in jsonToxml mode', async () => {
 		const propertyNames = ['firstXml', 'secondXml'];
 		setupGetNodeParameter('jsonToxml', (itemIndex) => propertyNames[itemIndex], {
