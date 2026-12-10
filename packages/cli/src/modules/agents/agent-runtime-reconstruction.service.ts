@@ -384,7 +384,7 @@ function workflowToolAttribution({
 	ToolRunIdentity,
 	'agentServiceAccountId' | 'delegatingAgentId'
 > {
-	if (!agentServiceAccountId || !Container.get(AgentsConfig).serviceAccountsEnabled) return {};
+	if (!agentServiceAccountId) return {};
 	return {
 		agentServiceAccountId,
 		// Only a sub-agent runtime has a delegating agent; delegation is one level deep.
