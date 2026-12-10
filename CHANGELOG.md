@@ -1,3 +1,11 @@
+## [1.123.106](https://github.com/n8n-io/n8n/compare/n8n@1.123.105...n8n@1.123.106) (2026-12-10)
+
+
+### Bug Fixes
+
+* **core:** Allow RSA key retrieval for MySQL instance database ([#46818](https://github.com/n8n-io/n8n/issues/46818)) ([ac76dd7](https://github.com/n8n-io/n8n/commit/ac76dd7485ff30fd4e923a8760306fb280f346ac))
+
+
 ## [1.123.105](https://github.com/n8n-io/n8n/compare/n8n@1.123.104...n8n@1.123.105) (2026-12-09)
 
 
