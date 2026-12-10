@@ -173,7 +173,7 @@ export class DockerConventionsRule extends BaseRule<CodeHealthContext> {
 			}
 
 			const value = defaultMatch[1];
-			if (value.includes('${') || !PINNED_TAG_AND_DIGEST.test(value)) {
+			if (/\$\{/.test(value) || !PINNED_TAG_AND_DIGEST.test(value)) {
 				violations.push(
 					this.createViolation(
 						bakePath,

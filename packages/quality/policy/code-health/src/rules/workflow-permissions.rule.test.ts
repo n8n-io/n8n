@@ -26,7 +26,7 @@ describe('WorkflowPermissionsRule', () => {
 	it('flags added workflow missing top-level permissions', async () => {
 		const added = write(
 			'.github/workflows/ci-new.yml',
-			`name: New\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n`,
+			'name: New\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n',
 		);
 
 		const violations = await rule.analyze({ rootDir, addedFiles: [added] });
