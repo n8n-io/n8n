@@ -95,6 +95,26 @@ describe('LeaseSyncLock', () => {
 		expect(kinds.takeSyncLock).toHaveBeenCalledTimes(attempts);
 	});
 
+	it('rejects without waiting for the retry sleep when aborted during an attempt', async () => {
+		const controller = new AbortController();
+		let finishAttempt: (taken: boolean) => void = () => {};
+		kinds.takeSyncLock.mockImplementationOnce(
+			async () => await new Promise<boolean>((resolve) => (finishAttempt = resolve)),
+		);
+
+		const outcome = lock.take(controller.signal).then(
+			() => undefined,
+			(error: unknown) => error,
+		);
+		await vi.advanceTimersByTimeAsync(0);
+		controller.abort();
+		finishAttempt(false);
+
+		expect(await outcome).toBeInstanceOf(OperationalError);
+		expect(kinds.takeSyncLock).toHaveBeenCalledTimes(1);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
 	it('takes a lock that another round took during a slow first attempt once it expires', async () => {
 		vi.spyOn(Math, 'random').mockReturnValue(0);
 		const expiresAt = Date.now() + 390 + LOCK_SECONDS * 1000;

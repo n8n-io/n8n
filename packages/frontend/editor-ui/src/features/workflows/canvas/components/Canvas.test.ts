@@ -329,6 +329,21 @@ describe('Canvas', () => {
 		expect(container.querySelector(`[data-id="${connections[0].id}"]`)).toBeInTheDocument();
 	});
 
+	it('emits its selection', async () => {
+		const node = createCanvasNodeElement({ id: 'node-1' });
+		const { container, emitted } = renderComponent({ props: { nodes: [node] } });
+		await waitFor(() => expect(container.querySelector('[data-id="node-1"]')).toBeInTheDocument());
+		const vueFlow = getTestVueFlow();
+
+		vueFlow.addSelectedNodes([vueFlow.getNode('node-1')!]);
+
+		await waitFor(() =>
+			expect(emitted<[CanvasNodeOrGroup[]]>()['update:selected-nodes']?.at(-1)?.[0]).toEqual([
+				expect.objectContaining({ id: 'node-1' }),
+			]),
+		);
+	});
+
 	it('emits a clipboard paste from the empty-canvas context menu', async () => {
 		workflowDocumentStore.setScopes(['workflow:update']);
 		vi.spyOn(useUIStore(), 'isReadOnlyView', 'get').mockReturnValue(false);
@@ -3588,23 +3603,6 @@ describe('Canvas', () => {
 			await waitFor(() => expect(vueFlow.getNode('node-1')?.selected).toBe(false));
 
 			expect(container.querySelector('[data-test-id="canvas-node"]')).toBe(nodeElement);
-		});
-
-		it('emits its selection', async () => {
-			const node = createCanvasNodeElement({ id: 'node-1' });
-			const { container, emitted } = renderComponent({ props: { nodes: [node] } });
-			await waitFor(() =>
-				expect(container.querySelector('[data-id="node-1"]')).toBeInTheDocument(),
-			);
-			const vueFlow = getTestVueFlow();
-
-			vueFlow.addSelectedNodes([vueFlow.getNode('node-1')!]);
-
-			await waitFor(() =>
-				expect(emitted<[CanvasNodeOrGroup[]]>()['update:selected-nodes']?.at(-1)?.[0]).toEqual([
-					expect.objectContaining({ id: 'node-1' }),
-				]),
-			);
 		});
 	});
 });

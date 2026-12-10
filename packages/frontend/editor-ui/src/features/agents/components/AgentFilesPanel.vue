@@ -48,7 +48,8 @@ const props = withDefaults(
 
 const emit = defineEmits<{
 	'upload-files': [files: File[]];
-	'delete-file': [file: AgentFileDto];
+	/** `confirmed` is true when the user already confirmed the delete in the file viewer. */
+	'delete-file': [file: AgentFileDto, options?: { confirmed: boolean }];
 }>();
 
 type FileAction = 'delete';
@@ -126,10 +127,10 @@ function openFile(file: AgentFileDto) {
 }
 
 function onViewerDelete() {
-	if (viewedFile.value) emit('delete-file', viewedFile.value);
+	if (viewedFile.value) emit('delete-file', viewedFile.value, { confirmed: true });
 }
 
-// The parent deletes after its confirmation, so the viewer closes when the file leaves the list.
+// The parent deletes the file, so the viewer closes when the file leaves the list.
 watch(
 	() => props.files,
 	(files) => {

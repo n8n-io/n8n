@@ -31,6 +31,7 @@ import { registerShellModalDefinitions } from '@/app/modalDefinitions.manifest';
 import { registerComponentSlots } from '@/app/componentSlots.manifest';
 import { registerShellCapabilities } from '@/app/capabilities.manifest';
 import { registerUpgradeRedirectGuard } from '@/app/upgradeRedirectGuard.manifest';
+import { registerExperimentTracking } from '@/app/experimentTracking.manifest';
 import { installRenderTracker } from '@/app/dev/render-tracker';
 
 import type { VueScanOptions } from 'z-vue-scan';
@@ -63,6 +64,9 @@ registerShellCapabilities();
 
 // The upgrade-CTA guard modules rely on — see upgradeRedirectGuard.manifest.ts
 registerUpgradeRedirectGuard();
+
+// The experiments the feature-flag store tracks — see experimentTracking.manifest.ts
+registerExperimentTracking();
 
 app.use(TelemetryPlugin);
 app.use(PiniaVuePlugin);

@@ -926,7 +926,7 @@ describe('PromotionPreviewView', () => {
 		expect(getByTestId('promote-commit-message')).toHaveValue('');
 	});
 
-	it('should name the branch of the previewed environment and not promote when the dialog is canceled', async () => {
+	it('should name the destination environment and branch and not promote when the dialog is canceled', async () => {
 		const preview = billingPreview();
 		vi.mocked(api.getPromotionPreview).mockResolvedValue({
 			...preview,
@@ -936,13 +936,62 @@ describe('PromotionPreviewView', () => {
 		const { getByTestId, queryByTestId } = await render();
 		await userEvent.click(getByTestId('promotion-preview-submit'));
 		expect(getByTestId('promote-selection-dialog')).toHaveTextContent(
-			'This promotes the selected changes to branch release.',
+			'This promotes the selected changes to Production on branch release.',
 		);
 		await userEvent.click(getByTestId('promote-cancel-button'));
 
 		await waitFor(() => expect(queryByTestId('promote-selection-dialog')).not.toBeInTheDocument());
 		expect(api.promoteProjectSelection).not.toHaveBeenCalled();
 	});
+
+	it.each([
+		{
+			setup: 'Generic Git pushing directly to the base branch',
+			providerType: 'git' as const,
+			createBranchOnPromotion: false,
+			expected: 'This promotes the selected changes to Staging on branch release.',
+		},
+		{
+			setup: 'GitLab pushing directly to the base branch',
+			providerType: 'gitlab' as const,
+			createBranchOnPromotion: false,
+			expected: 'This promotes the selected changes to Staging on branch release.',
+		},
+		{
+			setup: 'Generic Git creating a new branch',
+			providerType: 'git' as const,
+			createBranchOnPromotion: true,
+			expected: 'This promotes the selected changes to Staging on a new branch.',
+		},
+		{
+			setup: 'GitLab opening a merge request',
+			providerType: 'gitlab' as const,
+			createBranchOnPromotion: true,
+			expected:
+				'This promotes the selected changes to Staging on a new branch and opens a merge request into branch release.',
+		},
+	])(
+		'should name the destination environment in the promote dialog body for $setup',
+		async ({ providerType, createBranchOnPromotion, expected }) => {
+			const preview = billingPreview();
+			vi.mocked(api.getPromotionPreview).mockResolvedValue({
+				...preview,
+				source: { ...preview.source, branchName: 'release' },
+				environment: { name: 'Staging', providerType, createBranchOnPromotion },
+			});
+
+			const { getByRole, getByTestId } = await render();
+			expect(
+				getByRole('heading', { level: 1, name: 'Promote Billing changes to Staging' }),
+			).toBeVisible();
+
+			await userEvent.click(getByTestId('promotion-preview-submit'));
+			const dialog = getByTestId('promote-selection-dialog');
+			const body = dialog.querySelector('[data-slot="dialog-body"]');
+
+			expect(body).toHaveTextContent(expected);
+		},
+	);
 
 	it('should keep the promotion toast open and link the merge request', async () => {
 		vi.mocked(api.promoteProjectSelection).mockResolvedValue(
@@ -1647,13 +1696,14 @@ describe('PromotionPreviewView', () => {
 					missingDependencies: [otherProjectCredential, outsideAccessWorkflow, personalCredential],
 				}),
 			);
-			const { getAllByTestId, getByRole, queryByText } = await render();
+			const { getAllByTestId, getByRole, getByTestId } = await render();
 
 			// Only "Weekly KPI report" (w3) uses "Personal Gmail".
 			await userEvent.click(treeRow(getAllByTestId, 'workflow:w3').getByRole('checkbox'));
 			expect(getByRole('tab', { name: /Issues/ })).toHaveTextContent(/^Issues\s*2$/);
 			await userEvent.click(getByRole('tab', { name: /Issues/ }));
-			expect(queryByText('Personal Gmail')).not.toBeInTheDocument();
+			// The tree still lists the credential as a locked row. The Issues tab does not.
+			expect(getByTestId('promotion-preview-blockers')).not.toHaveTextContent('Personal Gmail');
 			expect(
 				cells(
 					section(getAllByTestId, 'Outside your access (1)').getByRole('row', {
@@ -1779,7 +1829,7 @@ describe('PromotionPreviewView', () => {
 			await openDialog();
 			expect(queryByTestId('promotion-unresolved-summary')).not.toBeInTheDocument();
 			expect(getByTestId('promote-selection-dialog')).toHaveTextContent(
-				'This promotes the selected changes to branch main.',
+				'This promotes the selected changes to Production on branch main.',
 			);
 			expect(getByTestId('promote-confirm-button')).toHaveTextContent(/^Promote$/);
 		});
@@ -3544,6 +3594,20 @@ describe('PromotionPreviewView', () => {
 			},
 		);
 
+		it('should say in the Apply confirmation that projects with their own Apply environment are left out', async () => {
+			vi.mocked(api.getPromotionEnvironmentChanges).mockResolvedValue(instancePreview({}));
+			confirm.mockResolvedValue('cancel');
+			const { getByTestId } = await renderInstance();
+
+			await userEvent.click(getByTestId('promotion-preview-submit'));
+
+			expect(confirm).toHaveBeenCalledWith(
+				expect.stringContaining('projects that apply from their own environment are left out'),
+				'Apply all changes?',
+				expect.anything(),
+			);
+		});
+
 		it('should list a deleted project with its workflows, confirm the deletion and apply the reviewed state', async () => {
 			vi.mocked(api.getPromotionEnvironmentChanges).mockResolvedValue(
 				instancePreview({
@@ -3563,6 +3627,7 @@ describe('PromotionPreviewView', () => {
 				'Apply and delete projects?',
 				expect.anything(),
 			);
+			expect(confirm.mock.calls[0][0]).toContain('Check this before you confirm the deletion');
 			expect(settingsApi.continueApplyPromotion).toHaveBeenCalledWith(
 				expect.anything(),
 				expectedSource.environmentId,

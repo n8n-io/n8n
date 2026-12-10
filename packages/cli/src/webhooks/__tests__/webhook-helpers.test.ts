@@ -2126,7 +2126,6 @@ describe('executeWebhook credential-status gate', () => {
 	it.each(['onReceived', 'hostedChat'] as const)(
 		'marks a %s run as owing no webhook response, since main answers at enqueue',
 		async (responseMode) => {
-			// Not awaited: non-onReceived modes then wait on a post-execute promise that never settles here.
 			void runGate({ authentication: 'none', gateResult: missingGateResult, responseMode });
 			await vi.waitFor(() => expect(workflowRunner.run).toHaveBeenCalled());
 
@@ -2807,7 +2806,14 @@ describe('executeWebhook in responseNode mode when the Respond node never runs',
 	 * `WorkflowRunner`, plus the post-execute deferred and the response callback.
 	 * The caller decides in which order the two settle.
 	 */
-	const startWebhook = async () => {
+	const startWebhook = async ({
+		responseMode = 'responseNode',
+		startError,
+	}: {
+		responseMode?: string;
+		/** Models a run that fails before it starts, as `WorkflowRunner.run` does it. */
+		startError?: Error;
+	} = {}) => {
 		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(
 			mock<IWorkflowExecuteAdditionalData>({ otel: undefined }),
 		);
@@ -2815,9 +2821,15 @@ describe('executeWebhook in responseNode mode when the Respond node never runs',
 			mock<Project>({ id: 'project-1', name: 'Project 1' }),
 		);
 		webhookService.runWebhook.mockResolvedValue({ workflowData: [[{ json: {} }]] });
-		workflowRunner.run.mockResolvedValue(EXECUTION_ID);
+		workflowRunner.run.mockImplementation(
+			async (_runData, _loadStaticData, _realtime, _restartData, responsePromise) => {
+				if (startError) responsePromise?.reject(startError);
+				return EXECUTION_ID;
+			},
+		);
 
 		const postExecute = createDeferredPromise<IRun | undefined>();
+		activeExecutions.has.mockReturnValue(startError === undefined);
 		activeExecutions.getPostExecutePromise.mockReturnValue(postExecute.promise);
 
 		const workflow = mock<Workflow>({
@@ -2842,13 +2854,13 @@ describe('executeWebhook in responseNode mode when the Respond node never runs',
 		});
 
 		const webhookData = {
-			webhookDescription: { name: 'default', responseMode: 'responseNode' },
+			webhookDescription: { name: 'default', responseMode },
 			workflowId: WORKFLOW_ID,
 		} as unknown as IWebhookData;
 
 		const responseCallback = vi.fn();
 
-		await executeWebhook(
+		const returned = await executeWebhook(
 			workflow,
 			webhookData,
 			mock<IWorkflowBase>({ id: WORKFLOW_ID, name: 'Test Workflow' }),
@@ -2866,7 +2878,7 @@ describe('executeWebhook in responseNode mode when the Respond node never runs',
 		const responsePromise = workflowRunner.run.mock
 			.calls[0][4] as IDeferredPromise<IExecuteResponsePromiseData>;
 
-		return { responsePromise, postExecute, responseCallback };
+		return { responsePromise, postExecute, responseCallback, returned };
 	};
 
 	beforeEach(() => {
@@ -2897,6 +2909,37 @@ describe('executeWebhook in responseNode mode when the Respond node never runs',
 				lastNodeExecuted: 'Agent',
 			},
 		);
+	});
+
+	it('responds 500 without a lookup when the run failed before it started', async () => {
+		const { responseCallback, returned } = await startWebhook({
+			responseMode: 'lastNode',
+			startError: new Error('Credential is not accessible'),
+		});
+
+		// Test webhooks read an undefined id as "the workflow did not run".
+		expect(returned).toBe(EXECUTION_ID);
+		expect(responseCallback).toHaveBeenCalledExactlyOnceWith(null, {
+			data: { message: 'Error in workflow' },
+			responseCode: 500,
+		});
+		expect(logger.warn).toHaveBeenCalledWith('Webhook execution failed before it started', {
+			executionId: EXECUTION_ID,
+			workflowId: WORKFLOW_ID,
+			responseMode: 'lastNode',
+		});
+		expect(activeExecutions.getPostExecutePromise).not.toHaveBeenCalled();
+		expect(Container.get(ErrorReporter).error).not.toHaveBeenCalled();
+	});
+
+	it('answers once with the start error when the run failed before it started', async () => {
+		const startError = new Error('Credential is not accessible');
+
+		const { responseCallback } = await startWebhook({ startError });
+		await new Promise(process.nextTick);
+
+		expect(responseCallback).toHaveBeenCalledExactlyOnceWith(startError, {});
+		expect(activeExecutions.getPostExecutePromise).not.toHaveBeenCalled();
 	});
 
 	it('responds 500 when the post-execute promise settles first', async () => {
@@ -3063,6 +3106,7 @@ describe('executeWebhook manual chat history', () => {
 		vi.clearAllMocks();
 
 		postExecute = createDeferredPromise<IRun | undefined>();
+		activeExecutions.has.mockReturnValue(true);
 		activeExecutions.getPostExecutePromise.mockReturnValue(postExecute.promise);
 		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(
 			mock<IWorkflowExecuteAdditionalData>({ otel: undefined }),
@@ -3461,6 +3505,103 @@ describe('executeWebhook response-mode callback contract', () => {
 	});
 });
 
+describe('executeWebhook onReceived response body', () => {
+	const startTriggerWebhook = async (
+		webhookResult: IWebhookResponseData,
+		responseData?: string,
+	) => {
+		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(
+			mock<IWorkflowExecuteAdditionalData>({ otel: undefined }),
+		);
+		ownershipService.getWorkflowProjectCached.mockResolvedValue(
+			mock<Project>({ id: 'project-1', name: 'Project 1' }),
+		);
+		webhookService.runWebhook.mockResolvedValue(webhookResult);
+		workflowRunner.run.mockResolvedValue(EXECUTION_ID);
+
+		const workflow = mock<Workflow>({
+			id: WORKFLOW_ID,
+			name: 'Test Workflow',
+			nodeTypes: {
+				getByNameAndVersion: vi
+					.fn()
+					.mockReturnValue(mock<INodeType>({ description: { name: 'typeformTrigger' } })),
+			},
+			// Apply the default only for an unset parameter, as the real implementation does.
+			expression: {
+				getSimpleParameterValue: vi.fn(
+					(...args: Parameters<Workflow['expression']['getSimpleParameterValue']>) =>
+						args[1] === undefined ? args[5] : args[1],
+				),
+				getComplexParameterValue: vi.fn(
+					(...args: Parameters<Workflow['expression']['getComplexParameterValue']>) =>
+						args[1] === undefined ? args[5] : args[1],
+				),
+			},
+		});
+
+		const responseCallback = vi.fn();
+
+		await executeWebhook(
+			workflow,
+			{
+				webhookDescription: {
+					name: 'default',
+					httpMethod: 'POST',
+					responseMode: 'onReceived',
+					path: 'webhook',
+					responseData,
+				},
+				workflowId: WORKFLOW_ID,
+			} as unknown as IWebhookData,
+			mock<IWorkflowBase>({ id: WORKFLOW_ID, name: 'Test Workflow' }),
+			mock<INode>({
+				name: 'Typeform Trigger',
+				type: 'n8n-nodes-base.typeformTrigger',
+				typeVersion: 1,
+				parameters: {},
+			}),
+			'webhook',
+			undefined,
+			undefined,
+			undefined,
+			mock<WebhookRequest>({ method: 'POST', contentType: undefined, headers: {} }),
+			mock<express.Response>({ headersSent: false }),
+			responseCallback,
+		);
+
+		await new Promise(process.nextTick);
+
+		return { responseCallback };
+	};
+
+	beforeEach(() => {
+		vi.restoreAllMocks();
+		vi.clearAllMocks();
+	});
+
+	it.each([
+		[
+			'the default message when no response is set',
+			undefined,
+			{ workflowData: [[{ json: {} }]] },
+			{ message: 'Workflow was started' },
+		],
+		[
+			'the webhook response that the trigger returns',
+			undefined,
+			{ workflowData: [[{ json: {} }]], webhookResponse: { accepted: true } },
+			{ accepted: true },
+		],
+		['the configured response data', 'thanks!', { workflowData: [[{ json: {} }]] }, 'thanks!'],
+	])('answers with %s', async (_label, responseData, webhookResult, body) => {
+		const { responseCallback } = await startTriggerWebhook(webhookResult, responseData);
+
+		expect(responseCallback).toHaveBeenCalledTimes(1);
+		expect(responseCallback).toHaveBeenCalledWith(null, expect.objectContaining({ body }));
+	});
+});
+
 describe('executeWebhook policy refusals', () => {
 	const NOW = new Date('2026-12-01T00:00:00.000Z');
 	const startNode = mock<INode>({
@@ -3723,6 +3864,8 @@ describe('executeWebhook on engine v2', () => {
 		engineV2Dispatcher.handlesWorkflow.mockReturnValue(true);
 		engineDataPlaneProxy.isAvailable.mockReturnValue(true);
 		workflowRunner.run.mockResolvedValue(ENGINE_EXECUTION_ID);
+		// A v2 run keeps no control-plane execution.
+		activeExecutions.has.mockReturnValue(false);
 		dataPlane = new Map();
 		unsubscribe = vi.fn();
 	});
