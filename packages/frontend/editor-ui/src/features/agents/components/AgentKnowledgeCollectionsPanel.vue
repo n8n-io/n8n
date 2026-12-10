@@ -12,6 +12,7 @@ import { VIEWS } from '@n8n/frontend-constants/views';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import CollectionModal from '@/features/shared/knowledge/CollectionModal.vue';
 import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
+import { useIsKnowledgeSandboxConfigured } from '@/features/shared/knowledge/useIsKnowledgeSandboxConfigured';
 import ToolsConnectionModal from '@/features/shared/toolsConnection/ToolsConnectionModal.vue';
 import type {
 	CollectionConnectionItem,
@@ -39,9 +40,10 @@ const props = defineProps<{
 const i18n = useI18n();
 const router = useRouter();
 const rootStore = useRootStore();
-const { showError } = useToast();
+const { showError, showMessage } = useToast();
 const projectsStore = useProjectsStore();
 const { canCreateIn } = useCollectionPermissions();
+const sandboxConfigured = useIsKnowledgeSandboxConfigured();
 const { projectName } = useAgentProjectBreadcrumb(computed(() => props.projectId));
 
 const collections = ref<AgentKnowledgeCollectionDto[]>([]);
@@ -73,6 +75,11 @@ const projectHint = computed(() =>
 		: undefined,
 );
 
+// Agents search collections in the sandbox, so without one an added collection would do nothing.
+const addDisabledReason = computed(() =>
+	sandboxConfigured.value ? undefined : i18n.baseText('settings.context.collections.needsSandbox'),
+);
+
 const collectionsUsedByAgent = computed(() =>
 	collections.value.filter(({ usedByAgent }) => usedByAgent),
 );
@@ -85,6 +92,7 @@ const pickerItems = computed<CollectionConnectionItem[]>(() =>
 		description: collection.description,
 		status: 'none',
 		attached: collection.usedByAgent,
+		addDisabledReason: addDisabledReason.value,
 		summary: i18n.baseText('settings.context.collections.fileCount', {
 			interpolate: { count: collection.fileCount },
 			adjustToNumber: collection.fileCount,
@@ -217,7 +225,17 @@ function onPickerCreate() {
 function onCollectionCreated(collection: KnowledgeCollectionDto) {
 	createOpen.value = false;
 	openCollection(collection.id);
-	void setMembership(collection.id, true);
+	if (sandboxConfigured.value) {
+		void setMembership(collection.id, true);
+		return;
+	}
+	// Without the add, nothing reads the list again, so the open picker would miss the new collection.
+	void load();
+	showMessage({
+		type: 'info',
+		title: i18n.baseText('agents.builder.collections.createdNotAdded.title'),
+		message: i18n.baseText('agents.builder.collections.createdNotAdded.message'),
+	});
 }
 
 function openManageCollections() {
