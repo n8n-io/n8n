@@ -9,7 +9,7 @@ describe('Expression.initExpressionEngine', () => {
 		await Expression.disposeExpressionEngine();
 	});
 
-	it('leaves the legacy evaluator in place when the runtime bundle does not load', async () => {
+	it('does not publish an active evaluator or fall back to legacy when the runtime bundle does not load', async () => {
 		await expect(
 			Expression.initExpressionEngine({
 				engine: 'quickjs',
@@ -24,11 +24,64 @@ describe('Expression.initExpressionEngine', () => {
 		).rejects.toThrow();
 
 		// A half-started engine reports the selected engine as active while no
-		// bridge is acquired, which blocks both a retry and the legacy fallback.
+		// bridge is acquired, which blocks a retry.
 		expect(Expression.getActiveImplementation()).toBe('legacy');
+
+		let thrown: unknown;
+		try {
+			new Expression('UTC').resolveSimpleParameterValue('={{ (() => 1)() }}', {
+				$json: {},
+				$thisRunIndex: 0,
+				$thisItemIndex: 0,
+			} as never);
+		} catch (error) {
+			thrown = error;
+		}
+
+		expect(thrown).toBeInstanceOf(ExpressionEngineError);
+		expect(thrown).toMatchObject({ reason: 'not_started' });
 	});
 
+<<<<<<< HEAD
 	it('fails loudly on Node when an engine is recorded but never started', async () => {
+=======
+	it('keeps native evaluation on when the engine fails to start', async () => {
+		const observability = mock<ObservabilityProvider>({
+			metrics: { counter: vi.fn(), gauge: vi.fn(), histogram: vi.fn() },
+		});
+
+		await expect(
+			Expression.initExpressionEngine({
+				engine: 'quickjs',
+				runtimeBundle: 'this is not javascript (((',
+				poolSize: 1,
+				maxCodeCacheSize: 1024,
+				bridgeTimeout: 5000,
+				bridgeMemoryLimit: 128,
+				nativeEvaluation: true,
+				observability,
+			}),
+		).rejects.toThrow();
+
+		vi.mocked(observability.metrics.counter).mockClear();
+
+		expect(Expression.getActiveImplementation()).toBe('legacy');
+		expect(
+			new Expression('UTC').resolveSimpleParameterValue('={{ $json.email }}', {
+				$json: { email: 'alice@example.com' },
+				$thisRunIndex: 0,
+				$thisItemIndex: 0,
+			} as never),
+		).toBe('alice@example.com');
+		expect(observability.metrics.counter).toHaveBeenCalledExactlyOnceWith(
+			EXPRESSION_METRICS.nativeEvaluations.name,
+			1,
+			{ result: 'handled', reason: 'none' },
+		);
+	});
+
+	it('fails loudly when an engine is recorded but never started', async () => {
+>>>>>>> 528a88a4 (fix(core, editor): Remove the legacy expression fallback in the editor (#47084))
 		await Expression.disposeExpressionEngine();
 		// What base-command does for a command that should never evaluate an
 		// expression: record the engine without starting one, so an unexpected
@@ -44,6 +97,107 @@ describe('Expression.initExpressionEngine', () => {
 		).toThrow('has not been initialized');
 
 		Expression.setExpressionEngine('legacy');
+	});
+
+	describe('on frontend (IS_FRONTEND)', () => {
+		async function loadFrontendExpression() {
+			vi.resetModules();
+			vi.doMock('../src/runtime-environment', () => ({ IS_FRONTEND: true }));
+			const [
+				{ Expression: FrontendExpression },
+				{ ExpressionEngineError: FrontendEngineError },
+				evaluatorProxy,
+			] = await Promise.all([
+				import('../src/expression'),
+				import('../src/errors'),
+				import('../src/expression-evaluator-proxy'),
+			]);
+			return { FrontendExpression, FrontendEngineError, evaluatorProxy };
+		}
+
+		afterEach(() => {
+			vi.restoreAllMocks();
+			vi.doUnmock('../src/runtime-environment');
+			vi.resetModules();
+		});
+
+		it('throws ExpressionEngineError instead of falling back to legacy when quickjs fails to start', async () => {
+			const { FrontendExpression, FrontendEngineError, evaluatorProxy } =
+				await loadFrontendExpression();
+			const legacySpy = vi.spyOn(evaluatorProxy, 'evaluateExpression');
+
+			await expect(
+				FrontendExpression.initExpressionEngine({
+					engine: 'quickjs',
+					runtimeBundle: 'this is not javascript (((',
+					poolSize: 1,
+					maxCodeCacheSize: 1024,
+					bridgeTimeout: 5000,
+					bridgeMemoryLimit: 128,
+					nativeEvaluation: true,
+				}),
+			).rejects.toThrow();
+
+			expect(
+				new FrontendExpression('UTC').resolveSimpleParameterValue('={{ $json.email }}', {
+					$json: { email: 'alice@example.com' },
+					$thisRunIndex: 0,
+					$thisItemIndex: 0,
+				} as never),
+			).toBe('alice@example.com');
+
+			let thrown: unknown;
+			try {
+				new FrontendExpression('UTC').resolveSimpleParameterValue('={{ (() => 1)() }}', {
+					$json: {},
+					$thisRunIndex: 0,
+					$thisItemIndex: 0,
+				} as never);
+			} catch (error) {
+				thrown = error;
+			}
+
+			expect(thrown).toBeInstanceOf(FrontendEngineError);
+			expect(thrown).toMatchObject({ reason: 'not_started' });
+			expect(legacySpy).not.toHaveBeenCalled();
+		});
+
+		it('rejects in withStandaloneResolver instead of falling back to legacy when quickjs did not start', async () => {
+			const { FrontendExpression, FrontendEngineError, evaluatorProxy } =
+				await loadFrontendExpression();
+			const legacySpy = vi.spyOn(evaluatorProxy, 'evaluateExpression');
+			FrontendExpression.setExpressionEngine('quickjs');
+
+			let thrown: unknown;
+			try {
+				await FrontendExpression.withStandaloneResolver(
+					async (resolve) => await resolve('{{ 1 + 1 }}'),
+				);
+			} catch (error) {
+				thrown = error;
+			}
+
+			expect(thrown).toBeInstanceOf(FrontendEngineError);
+			expect(thrown).toMatchObject({ reason: 'not_started' });
+			expect(legacySpy).not.toHaveBeenCalled();
+		});
+
+		it('evaluates through the legacy engine when legacy is selected on frontend', async () => {
+			const { FrontendExpression } = await loadFrontendExpression();
+			FrontendExpression.setExpressionEngine('legacy');
+
+			expect(
+				new FrontendExpression('UTC').resolveSimpleParameterValue('={{ (() => 1 + 2)() }}', {
+					$json: {},
+					$thisRunIndex: 0,
+					$thisItemIndex: 0,
+				} as never),
+			).toBe(3);
+
+			await expect(
+				FrontendExpression.withStandaloneResolver(async (resolve) => await resolve('{{ 1 + 2 }}')),
+			).resolves.toBe(3);
+		});
 	});
 });
 

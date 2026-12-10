@@ -11,10 +11,9 @@ import {
 /**
  * Built asset chunks allowed to trigger a CSP `eval` violation today.
  * Remove each entry once its dynamic code generation is gone:
- * - `assets/app.js`: legacy expression evaluator fallback (`@n8n/tournament` `FunctionEvaluator`)
  * - `assets/vendor.js`: `zod` JIT availability probe (`new Function('')`)
  */
-const KNOWN_CODE_GENERATION_SOURCES: readonly string[] = ['assets/app.js', 'assets/vendor.js'];
+const KNOWN_CODE_GENERATION_SOURCES: readonly string[] = ['assets/vendor.js'];
 
 /**
  * Runs the editor on QuickJS under a strict nonce-based CSP that omits both
@@ -115,9 +114,15 @@ test.describe(
 			// so the preview still shows the value.
 			await expect(n8n.ndv.getInlineExpressionEditorOutput()).toHaveText('monday_morning');
 
+			await n8n.ndv.clearExpressionEditor();
+			await n8n.ndv.typeInExpressionEditor('{{ $json.myStr.toSentenceCase()');
+			// Non-native expressions need an engine. Without a legacy fallback, the editor
+			// shows the unavailable-preview state instead of calling `new Function`.
+			await expect(n8n.ndv.getInlineExpressionEditorOutput()).toHaveText('[Preview not available]');
+
 			await n8n.ndv.execute();
 			await expect(n8n.ndv.getOutputDataContainer()).toBeVisible();
-			await expect(n8n.ndv.getOutputDataContainer()).toContainText('monday_morning');
+			await expect(n8n.ndv.getOutputDataContainer()).toContainText('Monday morning');
 			expect(
 				errors.getPageErrors(),
 				'no uncaught page errors occurred under the strict CSP',
