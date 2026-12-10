@@ -22,6 +22,7 @@ export const FILES = {
 	engineStaleness: '@n8n/engine/dist/execution/staleness.js',
 	engineWaitSweeper: '@n8n/engine/dist/execution/wait-sweeper.js',
 	engineReconciliationSweeper: '@n8n/engine/dist/reconciliation/reconciliation-sweeper.js',
+	testLeaseKind: 'backend-module-durable-leases/dist/test-lease-kind.js',
 } as const;
 
 const ROLES = ['main', 'worker', 'engine'] as const;

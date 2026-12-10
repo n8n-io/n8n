@@ -5,6 +5,7 @@ import { HOOKED_METHODS, observeHookedMethods, olderThan } from './catalogue';
 import { FILES } from './spec';
 import { CHAOS_HOOKS, engineChaosHooks } from '../chaos/run';
 import { PLAYWRIGHT_DIR, SPEC_DIR } from '../cli/manifest';
+import { LEASE_HOOKS } from '../leases';
 import { LEADER_HOOKS } from '../multi-main';
 
 const specDir = join(PLAYWRIGHT_DIR, SPEC_DIR);
@@ -29,6 +30,10 @@ describe('HOOKED_METHODS', () => {
 
 	it('lists every method the leader hooks use', () => {
 		expect(LEADER_HOOKS.map(refOf).filter((ref) => !listed.has(ref))).toEqual([]);
+	});
+
+	it('lists every method the lease hooks use', () => {
+		expect(LEASE_HOOKS.map(refOf).filter((ref) => !listed.has(ref))).toEqual([]);
 	});
 
 	it('lists every method the chaos hooks use', () => {

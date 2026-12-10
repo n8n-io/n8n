@@ -14,5 +14,25 @@ export {
 } from './process';
 export { anything, atMost, below, excludes, includes, is, isNot, Scenario } from './scenario';
 export { chain, nodes, webhookPath } from './workflows';
-export { leaderOverlaps, oneLeaderAtATime } from './invariants';
+export {
+	leaderOverlaps,
+	leaseOverlaps,
+	leaseTerms,
+	lostBeforeTakeover,
+	oneHolderPerKey,
+	oneLeaderAtATime,
+	storedTokensMatch,
+	takeoverMs,
+	tokensOnlyGrow,
+} from './invariants';
 export { currentLeader, fastLeaderElection, LEADER_HOOKS, leadershipEvents } from './multi-main';
+export {
+	currentHolders,
+	FAST_LEASES,
+	holderContainer,
+	LEASE_HOOKS,
+	leaseEvents,
+	storedTokens,
+	testLeases,
+	waitForHolders,
+} from './leases';

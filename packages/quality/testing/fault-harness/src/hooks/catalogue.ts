@@ -6,6 +6,8 @@ type HookedMethod = Pick<HookSpec, 'file' | 'target' | 'method'> & {
 	since?: string;
 	/** Loads only on a stack that runs engine v2. */
 	engine?: boolean;
+	/** Loads only on an image with the test lease kind, when `N8N_LEASES_TEST_KIND_KEYS` is set. */
+	testLease?: boolean;
 };
 
 /** Methods the scenarios hook, so a contract test can check they exist in each image. */
@@ -80,6 +82,24 @@ export const HOOKED_METHODS: HookedMethod[] = [
 		method: 'loadStep',
 		engine: true,
 	},
+	{
+		file: FILES.testLeaseKind,
+		target: 'TestLeaseHolder.prototype',
+		method: 'gained',
+		testLease: true,
+	},
+	{
+		file: FILES.testLeaseKind,
+		target: 'TestLeaseHolder.prototype',
+		method: 'beat',
+		testLease: true,
+	},
+	{
+		file: FILES.testLeaseKind,
+		target: 'TestLeaseHolder.prototype',
+		method: 'lost',
+		testLease: true,
+	},
 ];
 
 const release = (version: string) => version.split('.').map(Number);
@@ -92,10 +112,10 @@ export function olderThan(tag: string, version: string): boolean {
 	return index !== -1 && a[index] < b[index];
 }
 
-/** An observe hook for every method hooked on this image tag without engine v2, named after its position in the list. */
+/** An observe hook for every method hooked on this image tag without engine v2 or the test lease kind, named after its position in the list. */
 export const observeHookedMethods = (tag: string): HookSpec[] =>
-	HOOKED_METHODS.flatMap(({ since, engine, ...ref }, index) =>
-		engine || (since && olderThan(tag, since))
+	HOOKED_METHODS.flatMap(({ since, engine, testLease, ...ref }, index) =>
+		engine || testLease || (since && olderThan(tag, since))
 			? []
 			: [{ ...ref, point: `method-${index}`, kind: 'observe' as const, lazy: true }],
 	);
