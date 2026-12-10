@@ -113,11 +113,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 				kind,
 				sessionId,
 			});
-			if (
-				session.currentSessionId === sessionId &&
-				clock.monotonicMs() - this.lastSuccessfulCheckStartMs > this.failSafeMs()
-			)
-				this.abortAllLost();
+			this.abortAllIfChecksStale(sessionId);
 			return;
 		}
 		const readStartedMs = clock.monotonicMs();
@@ -133,11 +129,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 		} catch (error) {
 			logger.warn('Failed to check held leases', { kind, sessionId, error });
 			// Failed reads cannot show a revoke, so past the threshold the holder gives up every lease before another instance may claim one.
-			if (
-				session.currentSessionId === sessionId &&
-				clock.monotonicMs() - this.lastSuccessfulCheckStartMs > this.failSafeMs()
-			)
-				this.abortAllLost();
+			this.abortAllIfChecksStale(sessionId);
 			return;
 		} finally {
 			clearTimeout(timer);
@@ -153,11 +145,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 				sessionId,
 				timeoutMs: config.heldLeaseCheckTimeoutMs,
 			});
-			if (
-				session.currentSessionId === sessionId &&
-				clock.monotonicMs() - this.lastSuccessfulCheckStartMs > this.failSafeMs()
-			)
-				this.abortAllLost();
+			this.abortAllIfChecksStale(sessionId);
 			return;
 		}
 		// A read proves the state only as of its start.
@@ -175,6 +163,21 @@ export class LeaseClaimer implements LeaseSessionListener {
 	private failSafeMs(): number {
 		const { handoverSeconds, renewSeconds, renewJitterRatio, marginSeconds } = this.deps.config;
 		return (handoverSeconds - (renewSeconds * (1 + renewJitterRatio) + marginSeconds)) * 1000;
+	}
+
+	private abortAllIfChecksStale(sessionId: string): void {
+		const { kind, clock, logger, session } = this.deps;
+		if (session.currentSessionId !== sessionId) return;
+		const elapsedMs = clock.monotonicMs() - this.lastSuccessfulCheckStartMs;
+		const failSafeMs = this.failSafeMs();
+		if (elapsedMs <= failSafeMs) return;
+		logger.warn('Gave up held leases after no held lease check succeeded', {
+			kind,
+			sessionId,
+			elapsedMs,
+			failSafeMs,
+		});
+		this.abortAllLost();
 	}
 
 	private abortAllLost(): void {

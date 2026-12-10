@@ -797,6 +797,10 @@ describe('LeaseClaimer', () => {
 				'Failed to check held leases',
 				expect.objectContaining({ kind: 'test-kind', sessionId: 'session-1' }),
 			);
+			expect(logger.warn).not.toHaveBeenCalledWith(
+				'Gave up held leases after no held lease check succeeded',
+				expect.anything(),
+			);
 			expect(leaseOf('a').signal.aborted).toBe(false);
 		});
 
@@ -861,6 +865,10 @@ describe('LeaseClaimer', () => {
 				expect(lease.signal.reason).toMatchObject({ name: 'LeaseEndedError', reason: 'lost' });
 			}
 			expect(leases.releaseIfStillHeld).toHaveBeenCalledTimes(2);
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Gave up held leases after no held lease check succeeded',
+				{ kind: 'test-kind', sessionId: 'session-1', elapsedMs: 37_501, failSafeMs: 37_500 },
+			);
 		});
 
 		it('counts the fail-safe threshold from the start of the last successful read', async () => {
