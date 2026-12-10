@@ -1,3 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import type { PromotionRepository } from '@n8n/api-types';
 import { createComponentRenderer, mockedStore } from '@n8n/frontend-test-utils';
 import type { IUser } from '@n8n/rest-api-client';
@@ -5,7 +10,10 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import { createTestingPinia } from '@pinia/testing';
 import { screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
+import { preprocessCSS, resolveConfig, type ResolvedConfig } from 'vite';
 import { mock } from 'vitest-mock-extended';
+import { nextTick } from 'vue';
+import { compileStyleAsync, parse } from 'vue/compiler-sfc';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 
 import { usePromotionCheckout } from '../composables/usePromotionCheckout';
@@ -534,6 +542,287 @@ describe('PromotionEnvironmentView', () => {
 					duration: 0,
 				}),
 			);
+		});
+	});
+
+	// LIGO-1656: When "Add environment" enters its loading state, the form disables the
+	// GitLab selects. Element Plus `resetInputHeight()` then writes an inline `height: 38px`
+	// onto `.el-input__inner`, overriding `.el-select--large .el-input__inner { height: 42px }`
+	// (clamped to `min-height: 40px`) and shifting the form below up by 2px.
+	describe('loading state layout stability (LIGO-1656)', () => {
+		const currentDir = dirname(fileURLToPath(import.meta.url));
+		const designSystemDir = dirname(
+			createRequire(import.meta.url).resolve('@n8n/design-system/package.json'),
+		);
+
+		const mountedStyles: HTMLStyleElement[] = [];
+
+		async function compileSfcStyles(sfcPath: string, viteConfig: ResolvedConfig): Promise<string> {
+			const source = readFileSync(sfcPath, 'utf8');
+			const { descriptor } = parse(source, { filename: sfcPath });
+			const chunks: string[] = [];
+
+			for (const style of descriptor.styles) {
+				let css = style.content;
+				if (style.lang === 'scss' || style.lang === 'sass') {
+					const preprocessed = await preprocessCSS(css, `${sfcPath}.${style.lang}`, viteConfig);
+					css = preprocessed.code;
+				}
+
+				const compiled = await compileStyleAsync({
+					source: css,
+					filename: sfcPath,
+					id: 'data-v-test',
+					scoped: Boolean(style.scoped),
+					modules: Boolean(style.module),
+					modulesOptions: {
+						generateScopedName: '[local]',
+					},
+				});
+
+				if (compiled.errors.length > 0) {
+					throw new Error(`Failed to compile styles for ${sfcPath}: ${compiled.errors.join('\n')}`);
+				}
+
+				chunks.push(compiled.code);
+			}
+
+			return chunks.join('\n');
+		}
+
+		function resolveCssLengthPx(element: HTMLElement, rawValue: string, depth = 0): number | null {
+			const value = rawValue.trim();
+			if (!value || value === 'auto' || value === 'none' || depth > 5) return null;
+
+			const varMatch = /^var\(\s*(--[^,\s)]+)\s*(?:,\s*(.+))?\)$/.exec(value);
+			if (varMatch) {
+				const [, varName, fallback] = varMatch;
+				const resolved = getComputedStyle(element).getPropertyValue(varName).trim();
+				return resolveCssLengthPx(element, resolved || fallback || '', depth + 1);
+			}
+
+			if (value.endsWith('px')) {
+				const px = Number.parseFloat(value);
+				return Number.isNaN(px) ? null : px;
+			}
+
+			if (value.endsWith('rem')) {
+				const rem = Number.parseFloat(value);
+				return Number.isNaN(rem) ? null : rem * 16;
+			}
+
+			return null;
+		}
+
+		function getEffectiveCssHeight(element: HTMLElement): string {
+			const style = getComputedStyle(element);
+			const heightPx = resolveCssLengthPx(element, style.height);
+			const minHeightPx = resolveCssLengthPx(element, style.minHeight);
+			const maxHeightPx = resolveCssLengthPx(element, style.maxHeight);
+
+			if (heightPx !== null || minHeightPx !== null) {
+				let effective = Math.max(heightPx ?? 0, minHeightPx ?? 0);
+				if (maxHeightPx !== null) {
+					effective = Math.min(effective, maxHeightPx);
+				}
+				return `${effective}px`;
+			}
+
+			return style.height && style.minHeight
+				? `${style.height} (min: ${style.minHeight})`
+				: style.height || style.minHeight || 'auto';
+		}
+
+		beforeAll(async () => {
+			const viteConfig = await resolveConfig(
+				{
+					configFile: false,
+					root: designSystemDir,
+					logLevel: 'silent',
+					resolve: {
+						alias: [{ find: '@n8n/design-system', replacement: resolve(designSystemDir, 'src') }],
+					},
+				},
+				'serve',
+			);
+
+			const themeFile = resolve(designSystemDir, 'src/css/index.scss');
+			const themeCss = (await preprocessCSS(readFileSync(themeFile, 'utf8'), themeFile, viteConfig))
+				.code;
+			const sfcCss = await Promise.all([
+				compileSfcStyles(resolve(designSystemDir, 'src/components/N8nInput/Input.vue'), viteConfig),
+				compileSfcStyles(
+					resolve(designSystemDir, 'src/components/N8nSelect/Select.vue'),
+					viteConfig,
+				),
+				compileSfcStyles(
+					resolve(designSystemDir, 'src/v2/components/Combobox/Combobox.vue'),
+					viteConfig,
+				),
+				compileSfcStyles(
+					resolve(currentDir, '../components/PromotionGitHostSelect.vue'),
+					viteConfig,
+				),
+				compileSfcStyles(resolve(currentDir, './PromotionEnvironmentView.vue'), viteConfig),
+			]);
+
+			for (const css of [themeCss, ...sfcCss]) {
+				const style = document.createElement('style');
+				style.textContent = css;
+				document.head.append(style);
+				mountedStyles.push(style);
+			}
+		}, 60_000);
+
+		afterAll(() => {
+			for (const style of mountedStyles.splice(0)) {
+				style.remove();
+			}
+		});
+
+		beforeEach(() => {
+			// jsdom leaves offsetParent as null on every element, which causes Element Plus
+			// resetInputHeight() to bail out early. Report connected controls as laid out.
+			vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockImplementation(function (
+				this: HTMLElement,
+			) {
+				return this.isConnected ? document.body : null;
+			});
+
+			// jsdom does not inherit CSS custom properties across ancestors in getComputedStyle.
+			// Walk ancestors for `--*` lookups so Element Plus resetInputHeight() and token
+			// heights match browser inheritance.
+			const originalGetComputedStyle = window.getComputedStyle.bind(window);
+			vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudoElt) => {
+				const style = originalGetComputedStyle(element, pseudoElt);
+				return new Proxy(style, {
+					get(target, prop) {
+						if (prop === 'getPropertyValue') {
+							return (name: string) => {
+								const direct = target.getPropertyValue(name);
+								if (direct || !name.startsWith('--')) return direct;
+								let ancestor = element.parentElement;
+								while (ancestor) {
+									const inherited = originalGetComputedStyle(ancestor).getPropertyValue(name);
+									if (inherited) return inherited;
+									ancestor = ancestor.parentElement;
+								}
+								return '';
+							};
+						}
+						const value: unknown = Reflect.get(target, prop, target);
+						return typeof value === 'function' ? value.bind(target) : value;
+					},
+				});
+			});
+		});
+
+		it('keeps Generic Git form field heights stable when "Add environment" enters its loading state', async () => {
+			let resolveSave!: (env: PromotionEnvironment) => void;
+			api.fetchPromotionEnvironments.mockResolvedValue([applyEnvironment()]);
+			api.createPromotionEnvironment.mockReturnValue(
+				new Promise<PromotionEnvironment>((resolve) => {
+					resolveSave = resolve;
+				}),
+			);
+			const router = await renderAt('/add/promote');
+
+			await userEvent.click(await screen.findByTestId('promotion-provider-type-git'));
+			await fillInput('promotion-environment-name-input', 'Production');
+
+			const nameInput = within(screen.getByTestId('promotion-environment-name-input')).getByRole(
+				'textbox',
+			);
+			const remoteUrlInput = within(
+				screen.getByTestId('promotion-environment-remote-url-input'),
+			).getByRole('textbox');
+			const branchInput = within(
+				screen.getByTestId('promotion-environment-branch-input'),
+			).getByRole('textbox');
+			const saveButton = screen.getByTestId('promotion-environment-save');
+
+			const before = {
+				name: getEffectiveCssHeight(nameInput),
+				remoteUrl: getEffectiveCssHeight(remoteUrlInput),
+				branch: getEffectiveCssHeight(branchInput),
+			};
+
+			try {
+				await userEvent.click(saveButton);
+				await waitFor(() => expect(saveButton).toHaveAttribute('aria-busy', 'true'));
+				await nextTick();
+				await nextTick();
+
+				expect({
+					name: getEffectiveCssHeight(nameInput),
+					remoteUrl: getEffectiveCssHeight(remoteUrlInput),
+					branch: getEffectiveCssHeight(branchInput),
+				}).toEqual(before);
+			} finally {
+				resolveSave(applyEnvironment());
+			}
+
+			await waitFor(() => expect(router.currentRoute.value.name).toBe(PROMOTIONS_SETTINGS_VIEW));
+		});
+
+		it('keeps GitLab form field heights stable when "Add environment" enters its loading state', async () => {
+			const gitlabProvider = { ...gitProvider, id: 'provider-gitlab', type: 'gitlab' as const };
+			let resolveSave!: (env: PromotionEnvironment) => void;
+			api.fetchPromotionEnvironments.mockResolvedValue([
+				applyEnvironment({ provider: gitlabProvider }),
+			]);
+			api.fetchPromotionRepositories.mockResolvedValue({ data: [repository], nextCursor: null });
+			api.fetchPromotionBranches.mockResolvedValue({
+				data: [{ name: 'develop', isDefault: true }],
+				nextCursor: null,
+			});
+			api.createPromotionEnvironment.mockReturnValue(
+				new Promise<PromotionEnvironment>((resolve) => {
+					resolveSave = resolve;
+				}),
+			);
+			const router = await renderAt('/add/promote');
+
+			await userEvent.click(await screen.findByTestId('promotion-provider-type-gitlab'));
+			await fillInput('promotion-environment-name-input', 'Production');
+			const repositorySelect = screen.getByTestId('promotion-environment-repository-select');
+			const repositoryCombobox = within(repositorySelect).getByRole('combobox');
+			await userEvent.click(repositoryCombobox);
+			await userEvent.click(await screen.findByText('team/workflows'));
+
+			const branchSelect = screen.getByTestId('promotion-environment-branch-select');
+			const branchCombobox = within(branchSelect).getByRole('combobox');
+			await waitFor(() => expect(branchCombobox).toBeEnabled());
+			await nextTick();
+			await nextTick();
+
+			const nameInput = within(screen.getByTestId('promotion-environment-name-input')).getByRole(
+				'textbox',
+			);
+			const saveButton = screen.getByTestId('promotion-environment-save');
+
+			const before = {
+				name: getEffectiveCssHeight(nameInput),
+				repository: getEffectiveCssHeight(repositoryCombobox),
+				branch: getEffectiveCssHeight(branchCombobox),
+			};
+
+			try {
+				await userEvent.click(saveButton);
+				await waitFor(() => expect(saveButton).toHaveAttribute('aria-busy', 'true'));
+				await nextTick();
+				await nextTick();
+
+				expect({
+					name: getEffectiveCssHeight(nameInput),
+					repository: getEffectiveCssHeight(repositoryCombobox),
+					branch: getEffectiveCssHeight(branchCombobox),
+				}).toEqual(before);
+			} finally {
+				resolveSave(applyEnvironment({ provider: gitlabProvider }));
+			}
+
+			await waitFor(() => expect(router.currentRoute.value.name).toBe(PROMOTIONS_SETTINGS_VIEW));
 		});
 	});
 });
