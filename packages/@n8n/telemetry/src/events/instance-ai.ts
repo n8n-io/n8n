@@ -2,6 +2,7 @@ import {
 	INSTANCE_AI_AGENT_FEEDBACK_CATEGORIES,
 	INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES,
 	INSTANCE_AI_PREFILL_TYPES,
+	assistantUsageTierSchema,
 	instanceAiApprovalModeSchema,
 	instanceAiAutoApprovalDeciderSchema,
 	instanceAiConfirmationSeveritySchema,
@@ -80,6 +81,8 @@ const draftWorkflowPreviewProps = {
 	),
 	// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
 	'$feature/137_instance_ai_draft_workflow_preview': draftWorkflowPreviewVariant,
+	// Optional so the events of the current runtime stay as they are.
+	runtime: assistantRuntime.optional(),
 };
 const taxonomyInspirationVariant = z.enum(['control', 'variant']);
 const assistantMentionKind = z.enum(['workflow', 'node', 'group', 'agent']);
@@ -241,6 +244,16 @@ const instanceContextTurnSchema = z.object({
 		.boolean()
 		.describe('This segment asked for missing information. Combine segments with OR.'),
 	tool_calls: z.number().int().describe('Total tool calls in this segment'),
+	usage_tier: z
+		.enum(assistantUsageTierSchema.options)
+		.describe(
+			'How much this segment used the Assistant, from tools that returned a result and were not denied. strict: built, changed or ran something. broad: only read the instance, debugged, or searched the docs or the web. none: only questions, node lookups or internal steps. Take the highest tier per run_id. The broad metric counts broad and strict.',
+		),
+	tools_used: z
+		.array(z.string())
+		.describe(
+			'The tools that usage_tier counts, each once and sorted. skills and eval-config add the action, for example skills:list. MCP tools and other tools that are not built in show as other, the Browser Use tools as browser, and the agent sandbox tools as workspace.',
+		),
 	turn_prompt_tokens: z
 		.number()
 		.int()
@@ -1005,6 +1018,37 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			has_query: z.boolean().describe('Whether a name filter was also passed'),
 			result_count: z.number().int().describe('Rows returned on this page'),
 			total: z.number().int().describe('Rows matching every filter, ignoring limit'),
+		}),
+	},
+	BUILDER_EXECUTED_WORKFLOW: {
+		name: 'Builder executed workflow',
+		description:
+			'The n8n Assistant ran a workflow or a single node. Fires once per run when the run ends, fails to start, or is refused. Fires only in a conversation thread. run_kind tells the runs that a user or the agent asked for from the verification runs of the builder.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string(),
+			workflow_id: z.string(),
+			executed_by: z.literal('ai'),
+			pinned_node_count: z.number().int().describe('Nodes whose output came from pin data'),
+			exec_type: z
+				.string()
+				.describe(
+					"The execution mode of the run, for example 'manual', 'trigger' or 'webhook'. 'step' for a single-node run",
+				),
+			run_kind: z
+				.enum(['execution', 'verification', 'step'])
+				.describe(
+					"Why the run happened. 'execution': the user or the agent asked to run the workflow. 'verification': the builder tested its own work. 'step': a single-node run",
+				),
+			input_mode: z
+				.enum(['chain', 'reused-execution', 'mocked'])
+				.optional()
+				.describe('Where the input of a single-node run came from. Only on step runs'),
+			status: z.enum(['running', 'success', 'error', 'waiting', 'unknown']),
+			error: z
+				.string()
+				.optional()
+				.describe('The error message, with secrets and personal data removed'),
 		}),
 	},
 	USER_STARTED_AI_ASSISTANT_ONBOARDING: {

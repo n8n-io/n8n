@@ -4,18 +4,20 @@ import {
 	N8nActionToggle,
 	N8nAvatar,
 	N8nButton,
-	N8nDataTableServer,
 	N8nEmptyState,
 	N8nEnterpriseReadinessBadge,
 	N8nIconButton,
-	N8nLoading,
 	N8nPreviewBadge,
 	N8nSwitch,
 	N8nText,
 	N8nTimeAgo,
+} from '@n8n/design-system';
+import {
+	N8nDataTableServer,
+	N8nLoading,
 	useMessage,
 	type TableHeader,
-} from '@n8n/design-system';
+} from '@n8n/design-system/legacy';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
 import {

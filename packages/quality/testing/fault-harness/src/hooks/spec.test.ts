@@ -26,6 +26,19 @@ describe('hookSpecSchema', () => {
 	it.each(['has space', 'dot.point', 'slash/point', ''])('rejects the point %j', (point) => {
 		expect(hookSpecSchema.safeParse({ ...base, point }).success).toBe(false);
 	});
+
+	it.each([undefined, Number.NaN, new Date(0), { id: 1 }, [1]])(
+		'rejects the where value %j',
+		(equals) => {
+			const where = [{ path: 'args.0.id', equals }];
+			expect(hookSpecSchema.safeParse({ ...base, point: 'p', where }).success).toBe(false);
+		},
+	);
+
+	it('accepts a null where value', () => {
+		const where = [{ path: 'args.0.id', equals: null }];
+		expect(hookSpecSchema.safeParse({ ...base, point: 'p', where }).success).toBe(true);
+	});
 });
 
 describe('parseHookSpecs', () => {
@@ -91,6 +104,22 @@ describe('setHookSpecSchema', () => {
 	it('rejects a spec with no values', () => {
 		expect(setHookSpecSchema.safeParse({ ...set, values: {} }).success).toBe(false);
 		expect(setHookSpecSchema.safeParse(set).success).toBe(false);
+	});
+
+	it.each([
+		['a bigint', { a: 1n }],
+		['an undefined value', { a: undefined }],
+		['a nested undefined value', { a: { b: undefined } }],
+		['NaN', { a: Number.NaN }],
+		['a date', { a: new Date(0) }],
+	])('rejects %s in values', (_, values) => {
+		expect(setHookSpecSchema.safeParse({ ...set, values }).success).toBe(false);
+	});
+
+	it('rejects cyclic values', () => {
+		const values: Record<string, unknown> = { a: 1 };
+		values.self = values;
+		expect(setHookSpecSchema.safeParse({ ...set, values }).success).toBe(false);
 	});
 });
 

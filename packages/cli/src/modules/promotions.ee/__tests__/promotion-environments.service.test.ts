@@ -100,6 +100,7 @@ describe('PromotionEnvironmentsService', () => {
 		await environmentLock.run(ENVIRONMENT_ID, async () => true).catch(() => false);
 
 	beforeEach(async () => {
+		vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
 		vi.clearAllMocks();
 		logger.scoped.mockReturnValue(logger);
 		userHasScopesMock.mockResolvedValue(true);

@@ -143,7 +143,7 @@ const globalStubs = {
 	AgentSetupTasks: {
 		name: 'AgentSetupTasks',
 		template: '<button />',
-		props: ['tasks'],
+		props: ['agentId', 'tasks'],
 		emits: ['action'],
 	},
 	AgentPublishButton: {
@@ -219,6 +219,7 @@ describe('AgentBuilderHeader', () => {
 		};
 		await wrapper.setProps({ tasks: [task] });
 		const checklist = wrapper.getComponent(AgentSetupTasks);
+		expect(checklist.props('agentId')).toBe('a1');
 		expect(checklist.props('tasks')).toEqual([task]);
 		checklist.vm.$emit('action', task);
 		expect(wrapper.emitted('setup-task-action')).toEqual([[task]]);

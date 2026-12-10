@@ -1,7 +1,7 @@
 /** Bull and shutdown timeouts at n8n defaults, divided by `scale`. */
 export function scaledTimeouts(scale: number): Record<string, string> {
 	if (!(scale >= 1)) throw new Error(`scale must be 1 or more, got ${scale}`);
-	const ms = (value: number) => String(Math.round(value / scale));
+	const ms = (value: number) => String(Math.max(1, Math.round(value / scale)));
 	return {
 		QUEUE_WORKER_LOCK_DURATION: ms(60_000),
 		QUEUE_WORKER_LOCK_RENEW_TIME: ms(10_000),

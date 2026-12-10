@@ -19,6 +19,7 @@ import type {
 	IWorkflowExecuteAdditionalData,
 	IWorkflowSettings,
 	IRun,
+	JsonObject,
 } from 'n8n-workflow';
 import type { Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -87,10 +88,11 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 		error: unknown,
 		additionalDataOverrides: Partial<IWorkflowExecuteAdditionalData> = {},
 		workflowSettings: IWorkflowSettings = {},
+		nodeTypeName = 'n8n-nodes-base.manualTrigger',
 	): Promise<IRun> {
 		const nodeType = mock<INodeType>({
 			description: {
-				name: 'manualTrigger',
+				name: nodeTypeName.split('.').pop() ?? 'manualTrigger',
 				displayName: 'Manual Trigger',
 				defaultVersion: 1,
 				properties: [],
@@ -103,7 +105,7 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 
 		const triggerNode = createNodeData({
 			name: 'ThrowingNode',
-			type: 'n8n-nodes-base.manualTrigger',
+			type: nodeTypeName,
 		});
 		const workflow = new Workflow({
 			id: 'test-error',
@@ -397,5 +399,65 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 		const [, options] = mockErrorReporter.error.mock.calls[0] as [Error, { extra: object }];
 		expect(options.extra).toMatchObject({ executionId: 'exec-42' });
 		expect((options.extra as { executionUrl?: string }).executionUrl).toBeUndefined();
+	});
+
+	describe('Stop and Error node', () => {
+		const payload: JsonObject = { buyer: 'ACME', 'supplier-id': 'S-1', 'svix-id': 'msg_1' };
+		const expectedMessage = `Error: ${JSON.stringify(payload)}`;
+
+		it.each<[string, IWorkflowSettings, 'error' | undefined]>([
+			['without redaction policy (default level)', {}, undefined],
+			['with redactionPolicy all (default level)', { redactionPolicy: 'all' }, undefined],
+			['without redaction policy (error level)', {}, 'error'],
+			['with redactionPolicy all (error level)', { redactionPolicy: 'all' }, 'error'],
+		])(
+			'should not report StopAndError NodeOperationError %s and should preserve the user-facing message',
+			async (_label, workflowSettings, level) => {
+				const stopNode = createNodeData({
+					name: 'ThrowingNode',
+					type: 'n8n-nodes-base.stopAndError',
+				});
+				const stopError = new NodeOperationError(stopNode, expectedMessage, {
+					...(level ? { level } : {}),
+					metadata: payload,
+				});
+
+				const run = await runWorkflowThatThrows(
+					stopError,
+					{},
+					workflowSettings,
+					'n8n-nodes-base.stopAndError',
+				);
+
+				expect(mockErrorReporter.error).not.toHaveBeenCalled();
+				expect(run.status).toBe('error');
+				expect(run.data.resultData.error?.message).toBe(expectedMessage);
+				expect(run.data.resultData.runData.ThrowingNode[0].error?.message).toBe(expectedMessage);
+			},
+		);
+
+		it('should still report a NodeOperationError with level error from an HTTP Request node', async () => {
+			const httpNode = createNodeData({
+				name: 'ThrowingNode',
+				type: 'n8n-nodes-base.httpRequest',
+			});
+			const httpError = new NodeOperationError(httpNode, 'Request failed', { level: 'error' });
+
+			await runWorkflowThatThrows(httpError, {}, {}, 'n8n-nodes-base.httpRequest');
+
+			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
+			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
+			expect(reported).toBe(httpError);
+		});
+
+		it('should still report an UnexpectedError thrown during StopAndError execution', async () => {
+			const unexpectedError = new UnexpectedError('internal engine failure');
+
+			await runWorkflowThatThrows(unexpectedError, {}, {}, 'n8n-nodes-base.stopAndError');
+
+			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
+			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
+			expect(reported).toBe(unexpectedError);
+		});
 	});
 });

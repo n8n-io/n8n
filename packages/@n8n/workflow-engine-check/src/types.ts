@@ -4,7 +4,6 @@ export type EngineV2EligibilityWorkflow = Pick<IWorkflowBase, 'nodes' | 'connect
 
 /** Stable identifiers. Consumers key messages and metrics on them, so never rename one. */
 export type EngineV2ReasonCode =
-	| 'ERROR_WORKFLOW'
 	| 'REDACTION_POLICY'
 	| 'END_USER_CREDENTIALS'
 	| 'TRIGGER_EXTERNAL_IDENTITY'

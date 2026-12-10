@@ -4,7 +4,7 @@ import { screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { defineComponent, h } from 'vue';
-import { N8nDataTableServer } from '@n8n/design-system';
+import { N8nDataTableServer } from '@n8n/design-system/legacy';
 import type { EventBus } from '@n8n/utils/event-bus';
 import { createComponentRenderer } from '@/__tests__/render';
 import { getTooltip, hoverTooltipTrigger, mockedStore } from '@/__tests__/utils';

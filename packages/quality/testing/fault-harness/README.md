@@ -35,7 +35,7 @@ A `before` run passes only when it shows the bug as the spec describes. A `befor
 
 The command prints the results directory when it finishes. By default it is `fault-harness-results/<timestamp>/` under your system temporary directory, and `--out` changes it. Each variant writes a Playwright JSON report, `<scenario>.<variant>.json`, with one test result per run. Each result has a `scenario` attachment, base64-encoded JSON, that holds the record of the run: the values the scenario recorded, the checks that failed, any error, and a timeline of the steps with their times in milliseconds.
 
-The container logs of each run are in `<scenario>.<variant>/<test>/logs/`, one file for each n8n process: `main.log`, `worker-1.log` and so on.
+The container logs of a run are in `<scenario>.<variant>/<test>/logs/`, one file for each n8n process: `main.log`, `worker-1.log` and so on. The runner writes them when the scenario body throws. A spec that calls `s.collectLogs()` writes them on every run.
 
 To run one spec without the table, run Playwright from its package:
 
@@ -129,7 +129,7 @@ Single-main stacks start with an empty licence, so a licence in your shell canno
 
 ### Hook specs
 
-A hook wraps one method in a compiled n8n file. By default it pauses the call until the test releases it. It can also only log the call, make it fail, or skip it. A `set` hook wraps no method: it writes fixed values into the module when the file loads, before n8n reads them. The test arms a hook with `hook(containers, point).arm()`, waits for it with `waitHit`, and lets the call continue with `release`. `HarnessStack.start` fails at once if a hook did not install, so a wrong file or method name fails before the test starts.
+A hook wraps one method in a compiled n8n file. By default it pauses the call until the test releases it. It can also only log the call, make it fail, or skip it. The test arms a method hook with `hook(containers, point).arm()`, waits for it with `waitHit`, and lets the call continue with `release`. A `set` hook wraps no method: it writes fixed values into the module when the file loads, before n8n reads them. It logs no hit and needs no arm or release. `HarnessStack.start` fails at once if a hook did not install, so a wrong file or method name fails before the test starts.
 
 | Field | Meaning |
 |---|---|
@@ -153,7 +153,7 @@ Paths in `where` and `detail` start at `args`, `this`, `scope.args` or `result`.
 
 ### Network faults
 
-`network.delay(from, to, ms)` delays the traffic that one container sends to another, and `network.cut(from, to)` drops it. `network.restore(from)` removes the fault. A new fault replaces the previous one from the same container. Traffic to other containers does not change.
+`network.delay(from, to, ms)` delays the traffic that one container sends to another, and `network.cut(from, to)` drops it. `network.restore(from)` removes the fault. A new fault from a container replaces its previous fault, even one to a different container. Traffic from other containers does not change.
 
 ## Limits
 

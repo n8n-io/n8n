@@ -24,7 +24,7 @@ flowchart LR
     subgraph hosts["Host call sites (packages/cli)"]
         save["workflowSave<br/>WorkflowCreationService, WorkflowService,<br/>chat hub, instance AI, public API"]
         publish["workflowPublish<br/>WorkflowService.activateWorkflow,<br/>WorkflowPublicationApplier, ActiveWorkflowManager"]
-        admission["executionAdmission<br/>no host calls it yet"]
+        admission["executionAdmission<br/>WorkflowPreExecute, before<br/>a run starts"]
         start["workflowStart<br/>PolicyLifecycleHandler on<br/>workflowExecuteBefore"]
         other["workflowTransfer<br/>credentialSave<br/>credentialTransfer<br/>contentImport<br/>credentialDecrypt"]
     end
@@ -45,7 +45,7 @@ flowchart LR
         failed["PolicyCheckFailedError<br/>503 · meta.correlationIds"]
     end
 
-    repo["WorkflowRepository.updateContent<br/>assertClearedFor(token, point, subject)"]
+    repo["WorkflowRepository.updateContent<br/>ExecutionPersistence.createForAdmittedRun<br/>assertClearedFor(token, point, subject)"]
 
     save & publish & admission & start & other --> pes
     pes -. "setImplementation() at module init" .-> pds
@@ -95,7 +95,7 @@ request. A check can compare it with `workflow` to judge only what the save adds
 | ------------------- | -------- | --------------------------------- | --------------------------------------------------------------------- |
 | `workflowSave`      | 1000 ms  | row id, or node hash for a create | editor, public API, chat hub, instance AI, eval thread restore        |
 | `workflowPublish`   | 1000 ms  | row id                            | activate, publication applier, activation on startup                  |
-| `executionAdmission` | 250 ms  | artifact id (workflow or agent)   | no host calls it yet; it is for the check before a run gets its row   |
+| `executionAdmission` | 250 ms  | artifact id (workflow or agent)   | `WorkflowPreExecute.run`, before an engine v1 run starts              |
 | `workflowStart`     | 250 ms   | row id                            | `workflowExecuteBefore` on main, workers, sub-executions, manual runs |
 | `workflowTransfer`  | 1000 ms  | row id                            | move to another project                                               |
 | `credentialSave`    | 1000 ms  | row id, or type hash for a create | editor, public API, package import stubs, provider connections        |
@@ -105,9 +105,41 @@ request. A check can compare it with `workflow` to judge only what the save adds
 
 Deadlines are tight on the points on the execution path. A wedged policy store
 there pins worker slots instead of failing one request. A check on
-`executionAdmission` must read memory only. When a host calls the point, it
-runs before every execution. A refusal there leaves no execution row, no queue
-job, and no worker slot.
+`executionAdmission` must read memory only. It runs each time an engine v1 run
+is about to start. A refused run gets no execution row, no queue job, and no
+worker slot of its own. A refused sub-workflow of a queued run does not free the
+worker slot that its parent holds.
+
+The point guards the start of a run, not each write to the execution table.
+Some execution rows record a failure and have no run. The point does not
+evaluate those rows.
+
+`admitExecution` in `src/policy` enforces the point. `WorkflowPreExecute.run`
+calls it before the `workflow.preExecute` hook, so a refused run does not reach
+the hook. This covers `WorkflowRunner.run`, sub-workflows, and polls.
+
+The execution row of a new run is sealed. `WorkflowPreExecute.run` returns the
+admission token, and the caller passes it to the row write:
+`ActiveExecutions.addNewRun` or `PollCursorService.commitWithExecution`. Both
+reach `ExecutionPersistence.createForAdmittedRun`, which asserts the token for
+the workflow. With no check registered, the point still returns a token, but
+it does not look up the owner project.
+
+- **A retry is a new run.** It gets a new row, so the point evaluates it.
+- **A run that has a row is not evaluated again.** Wait resumes, poll claims,
+  enqueued recovery, and worker jobs do not call `WorkflowPreExecute.run`.
+  They use `ActiveExecutions.addExistingRun`, which needs no token and inserts
+  no row.
+- **A sub-workflow of a queued run is evaluated on the worker.**
+- **A row that has no run is not evaluated.** These rows use
+  `ExecutionPersistence.createRecordWithoutRun` (through
+  `ActiveExecutions.addFailedStart` for the first two), which needs no token:
+  - a credential permission failure and a context hook failure, which
+    `WorkflowRunner.run` records before the run can start
+  - an error that a trigger or a poll reports
+  - an error workflow that the caller policy refused
+  - a copy of a failed run that an Instance AI evaluation imports
+- **Engine v2 runs and agent runs do not call the point yet.**
 
 A one-off CLI command registers no check unless it calls
 `BaseCommand.initPolicyEnforcement()`. `import:workflow`, `import:credentials`,
@@ -142,9 +174,11 @@ Each point hands its check a different context. The types are in
 `type`. The name and the data never reach a check.
 Every field is `readonly` — a check reads, it never writes.
 
-The `ExecutionAdmissionContext` fields are the fields of an execution ledger row.
-A check can apply the shared counting rules in `@n8n/backend-services` to them.
-The context has no nodes.
+The `ExecutionAdmissionContext` fields map to an execution ledger row, but they
+are not a `LedgerFact`. To apply the shared counting rules in
+`@n8n/backend-services`, build the fact with `entityType: artifact.kind`,
+`mode: context.mode`, `source: context.source ?? 'none'`, `event: 'started'`,
+and `outcome: 'none'`. The context has no nodes.
 
 `transport` is `cli`, `source-control`, `package`, or `git-connection`. Read it
 to hold an unattended sync to a different standard than a hand-run import. The
@@ -155,7 +189,8 @@ package, a source-control pull skips and reports the workflow.
 
 An agent has no enforcement point of its own. It goes through the workflow
 points, so every check that reads `nodes` covers agents with no change.
-`executionAdmission` covers agent runs with `artifact.kind: 'agent'`.
+The `executionAdmission` context can name an agent with `artifact.kind: 'agent'`.
+No host calls the point for an agent run yet.
 
 - **An agent is a `PolicedWorkflow` with `artifactKind: 'agent'`.** Its `nodes`
   are its node tools, one node each, built by `toPolicedNodes` in
@@ -279,7 +314,8 @@ the log format or on `N8N_LOG_SCOPES`.
 A cleared write needs a `PolicyCleared` token minted by the enforcement point.
 `WorkflowRepository.updateContent` and its siblings call `assertClearedFor`, which
 checks that the token exists, was minted for this point, and binds to this
-subject. Only `PolicyEnforcementService` may import the minter; a lint rule
+subject. `ExecutionPersistence.createForAdmittedRun` does the same for the
+`executionAdmission` token of a new run. Only `PolicyEnforcementService` may import the minter; a lint rule
 enforces that.
 
 The workflow entity subscriber rejects inserts and node-bearing updates outside
