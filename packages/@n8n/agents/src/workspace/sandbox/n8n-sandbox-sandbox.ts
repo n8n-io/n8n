@@ -1,4 +1,4 @@
-import { SandboxClient, SandboxServiceError, type SandboxVolume } from '@n8n/sandbox-client';
+import { SandboxClient, SandboxServiceError } from '@n8n/sandbox-client';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
@@ -56,8 +56,6 @@ export class N8nSandboxServiceSandbox extends BaseSandbox {
 
 	private createdAt?: Date;
 
-	private attachedVolumes?: readonly SandboxVolume[];
-
 	private recoveryPromise?: Promise<void>;
 
 	constructor(private readonly options: N8nSandboxServiceSandboxOptions) {
@@ -74,15 +72,10 @@ export class N8nSandboxServiceSandbox extends BaseSandbox {
 		return this.sandboxId ?? this.instanceId;
 	}
 
-	get volumes(): readonly SandboxVolume[] | undefined {
-		return this.attachedVolumes;
-	}
-
 	override async start(): Promise<void> {
 		const sandbox = await this.createSandbox();
 		this.sandboxId = sandbox.id;
 		this.createdAt = new Date(sandbox.createdAt * 1000);
-		this.attachedVolumes = sandbox.volumes;
 	}
 
 	override async destroy(): Promise<void> {

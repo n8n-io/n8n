@@ -117,18 +117,6 @@ export class InstanceAiModule implements ModuleInterface {
 				.error('Startup run reconciliation failed', { error });
 		});
 
-		const instanceAiConfig = Container.get(InstanceAiConfig);
-		if (
-			instanceAiConfig.sandboxEnabled &&
-			instanceAiConfig.sandboxSharedVolumeEnabled &&
-			instanceAiConfig.sandboxSharedVolumeAutoProvisioning
-		) {
-			const { AssistantBundlePublisherService } = await import(
-				'./sandbox/assistant-bundle-publisher.service.js'
-			);
-			Container.get(AssistantBundlePublisherService).ensurePublishedAtBoot();
-		}
-
 		if (process.env.E2E_TESTS === 'true' && process.env.NODE_ENV !== 'production') {
 			await import('./instance-ai-test.controller.js');
 		}
@@ -227,6 +215,18 @@ export class InstanceAiModule implements ModuleInterface {
 				'./assistant-usage/assistant-usage-pruning.task.js'
 			);
 			tasks.push(AssistantUsagePruningTask);
+		}
+
+		// Loaded only with auto-provisioning on, so the Sigstore verifier loads only then.
+		if (
+			config.sandboxEnabled &&
+			config.sandboxSharedVolumeEnabled &&
+			config.sandboxSharedVolumeAutoProvisioning
+		) {
+			const { AssistantBundleProvisioningTask } = await import(
+				'./sandbox/assistant-bundle-provisioning.task.js'
+			);
+			tasks.push(AssistantBundleProvisioningTask);
 		}
 		return tasks;
 	}

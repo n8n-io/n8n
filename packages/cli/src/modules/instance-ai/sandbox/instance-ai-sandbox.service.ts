@@ -4,7 +4,6 @@ import { SandboxAcquisitionError, SandboxNotReadyError } from '@n8n/agents/sandb
 import { getN8nVersion } from '@n8n/backend-common';
 import type { InstanceAiConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
-import { Container } from '@n8n/di';
 import {
 	createSandbox,
 	createWorkspace,
@@ -27,7 +26,6 @@ import { v5 as uuidv5 } from 'uuid';
 
 import { callAiServiceWithRetry } from '@/utils/ai-service-retry';
 
-import type { AssistantBundlePublisher } from './assistant-bundle-publisher.service';
 import {
 	ASSISTANT_SHARED_VOLUME_MOUNT_PATH,
 	buildAssistantSharedVolumeName,
@@ -38,11 +36,6 @@ const SANDBOX_NAME_MAX_LEN = 63;
 const SANDBOX_LABEL_MAX_LEN = 63;
 const NAME_PREFIX_SLUG_MAX_LEN = 24;
 const DEFAULT_SANDBOX_TTL_MS = 15 * 60 * 1000;
-
-type AssistantBundlePublishHooks = Pick<
-	AssistantBundlePublisher,
-	'ensurePublishedInBackground' | 'notifyVolumeNotFound'
->;
 
 /** Cached runtime sandbox + workspace pair for a single thread. */
 export type RuntimeSandboxEntry = {
@@ -233,8 +226,6 @@ export type InstanceAiSandboxServiceOptions = {
 	aiService: InstanceAiSandboxProxy;
 	/** How thread ids become sandbox identities. Defaults to `instance-ai`. */
 	identityScheme?: SandboxIdentityScheme;
-	/** Replaces the shared volume publisher, which is otherwise imported on first use. */
-	bundlePublisher?: AssistantBundlePublishHooks;
 	resolveTracingConfig?: (
 		threadId: string,
 		userId?: string,
@@ -285,23 +276,6 @@ export class InstanceAiSandboxService {
 
 	private get identityScheme(): SandboxIdentityScheme {
 		return this.options.identityScheme ?? 'instance-ai';
-	}
-
-	/** Imports the publisher on first use, so it and `@sigstore/*` load only with auto-provisioning. */
-	private withBundlePublisher(use: (publisher: AssistantBundlePublishHooks) => void): void {
-		if (this.options.bundlePublisher) {
-			use(this.options.bundlePublisher);
-			return;
-		}
-		void import('./assistant-bundle-publisher.service.js')
-			.then(({ AssistantBundlePublisherService }) =>
-				use(Container.get(AssistantBundlePublisherService)),
-			)
-			.catch((error: unknown) => {
-				this.logger.warn('Failed to start the Assistant shared volume publisher', {
-					error: error instanceof Error ? error.message : String(error),
-				});
-			});
 	}
 
 	getSandboxConfigFromEnv(): SandboxConfig {
@@ -587,21 +561,6 @@ export class InstanceAiSandboxService {
 			runId !== undefined &&
 			this.failedStartRuns.get(threadId) === runId;
 
-		const publishTarget =
-			this.instanceAiConfig.sandboxSharedVolumeAutoProvisioning &&
-			config.provider === 'n8n-sandbox' &&
-			config.volumes?.length &&
-			config.serviceUrl
-				? {
-						serviceUrl: config.serviceUrl,
-						apiKey: config.apiKey,
-						n8nVersion: getN8nVersion().trim(),
-					}
-				: undefined;
-		if (publishTarget) {
-			this.withBundlePublisher((publisher) => publisher.ensurePublishedInBackground(publishTarget));
-		}
-
 		const sandbox = await createSandbox(quickStart ? { ...config, quickStart } : config, {
 			logger: this.logger,
 			errorReporter: this.options.errorReporter,
@@ -645,20 +604,6 @@ export class InstanceAiSandboxService {
 			throw error;
 		}
 		this.failedStartRuns.delete(threadId);
-		if (
-			publishTarget &&
-			sandbox.provider === 'n8n-sandbox' &&
-			'volumes' in sandbox &&
-			Array.isArray(sandbox.volumes) &&
-			sandbox.volumes.some(
-				(volume) =>
-					volume.mountPath === ASSISTANT_SHARED_VOLUME_MOUNT_PATH &&
-					!volume.attached &&
-					volume.reason === 'not_found',
-			)
-		) {
-			this.withBundlePublisher((publisher) => publisher.notifyVolumeNotFound(publishTarget));
-		}
 
 		const entry: RuntimeSandboxEntry = {
 			userId: user.id,

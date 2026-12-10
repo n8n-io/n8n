@@ -254,6 +254,7 @@ export class InstanceAiConfig {
 
 	/**
 	 * Whether n8n automatically downloads, verifies, and publishes the versioned shared volume to your `n8n-sandbox` service.
+	 * n8n checks every 15 minutes and publishes the volume when your service doesn't have it yet.
 	 * Takes effect only when `N8N_INSTANCE_AI_SANDBOX_SHARED_VOLUME_ENABLED` is `true` and your sandbox API key has permission to publish shared volumes.
 	 */
 	@Env('N8N_INSTANCE_AI_SANDBOX_SHARED_VOLUME_AUTO_PROVISIONING')
