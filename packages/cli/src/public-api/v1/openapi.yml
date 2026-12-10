@@ -28,6 +28,10 @@ tags:
     x-displayName: Agents
     x-parent: BuildAndRun
     description: Operations about agents
+  - name: AiPreference
+    x-displayName: AI Preferences
+    x-parent: BuildAndRun
+    description: Operations about AI preferences
   - name: Audit
     x-displayName: Audit
     x-parent: InstanceOperations
@@ -56,6 +60,10 @@ tags:
     x-displayName: Evaluations
     x-parent: BuildAndRun
     description: Operations about evaluation test runs
+  - name: ExecutionLimits
+    x-displayName: Execution Limits
+    x-parent: InstanceSettings
+    description: Preview — breaking changes may still occur without major version bump.
   - name: Executions
     x-displayName: Executions
     x-parent: BuildAndRun
@@ -120,6 +128,10 @@ tags:
     x-displayName: Settings SSO SAML
     x-parent: InstanceSettings
     description: Operations about SAML SSO settings
+  - name: Skill
+    x-displayName: Skills
+    x-parent: BuildAndRun
+    description: Operations about skills
   - name: SourceControl
     x-displayName: Source Control
     x-parent: InstanceOperations

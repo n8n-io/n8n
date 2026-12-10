@@ -1,4 +1,4 @@
-import type { PromotionDirection } from '@n8n/api-types';
+import type { PromotionDirection, PromotionProviderType } from '@n8n/api-types';
 import { promotionProviderTypeSchema } from '@n8n/api-types';
 import { ProjectRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -10,12 +10,14 @@ import { PromotionEnvironmentProjectRepository } from './database/repositories/p
 import { PromotionEnvironmentRepository } from './database/repositories/promotion-environment.repository';
 import { promotionHostBaseUrl, resolvePromotionGitRemote } from './git-hosts/git-host-remote';
 import { resolveStoredConfig } from './promotion-config-settings';
-import type { PromotionOperationInput } from './promotions.types';
+import { PromotionSettingsService } from './promotion-settings.service';
+import type { PromotionOperationInput, ResolvedPromotionConfig } from './promotions.types';
 
 /**
  * Turns a route into the immutable snapshot an operation runs on. Resolution
  * reads nothing but configuration: it never exports, imports, or claims ownership
- * of content.
+ * of content. The snapshot holds the effective settings, after instance policies.
+ * It also decides which projects an environment covers.
  */
 @Service()
 export class PromotionEnvironmentResolver {
@@ -23,6 +25,7 @@ export class PromotionEnvironmentResolver {
 		private readonly environmentRepository: PromotionEnvironmentRepository,
 		private readonly linkRepository: PromotionEnvironmentProjectRepository,
 		private readonly projectRepository: ProjectRepository,
+		private readonly promotionSettings: PromotionSettingsService,
 	) {}
 
 	/**
@@ -35,13 +38,13 @@ export class PromotionEnvironmentResolver {
 	): Promise<PromotionOperationInput> {
 		const environment = await this.environmentRepository.findByIdWithProvider(environmentId);
 		if (!environment) throw new NotFoundError('Promotion environment not found');
-		return this.toOperationInput(environment, direction);
+		return await this.toOperationInput(environment, direction);
 	}
 
 	/**
 	 * A project's effective environment for one direction. Its own environment for
-	 * that direction wins; otherwise the instance environment for that direction
-	 * applies.
+	 * that direction wins while project environments are on; otherwise the instance
+	 * environment for that direction applies.
 	 */
 	async resolveForProject(
 		projectId: string,
@@ -53,7 +56,9 @@ export class PromotionEnvironmentResolver {
 			throw new BadRequestError('Only team projects can use a promotion environment');
 		}
 
-		const link = await this.linkRepository.findForProject(projectId, direction);
+		const link = (await this.promotionSettings.isProjectEnvironmentsEnabled())
+			? await this.linkRepository.findForProject(projectId, direction)
+			: null;
 		const environment =
 			link?.environment ?? (await this.environmentRepository.findInstanceEnvironment(direction));
 		if (!environment) {
@@ -61,17 +66,44 @@ export class PromotionEnvironmentResolver {
 				`No ${direction} promotion environment is configured for this instance`,
 			);
 		}
-		return this.toOperationInput(environment, direction);
+		return await this.toOperationInput(environment, direction);
+	}
+
+	/** The instance environment for a direction, or null when the instance has none. */
+	async resolveInstanceEnvironment(
+		direction: PromotionDirection,
+	): Promise<PromotionOperationInput | null> {
+		const environment = await this.environmentRepository.findInstanceEnvironment(direction);
+		return environment ? await this.toOperationInput(environment, direction) : null;
+	}
+
+	/**
+	 * The team projects with their own environment for a direction, which the instance
+	 * environment does not cover. Empty while project environments are off.
+	 */
+	async findProjectIdsWithOwnEnvironment(direction: PromotionDirection): Promise<Set<string>> {
+		if (!(await this.promotionSettings.isProjectEnvironmentsEnabled())) return new Set();
+		return new Set(await this.linkRepository.findProjectIdsWithOwnEnvironment(direction));
+	}
+
+	/**
+	 * The team projects that the instance environment covers for a direction: all of
+	 * them while project environments are off, else those without their own environment.
+	 */
+	async findInstanceEnvironmentProjectIds(direction: PromotionDirection): Promise<string[]> {
+		const withOwnEnvironment = await this.findProjectIdsWithOwnEnvironment(direction);
+		const teamProjectIds = await this.projectRepository.findTeamProjectIds();
+		return teamProjectIds.filter((id) => !withOwnEnvironment.has(id));
 	}
 
 	/**
 	 * Reads the joined row into plain values, so the transport never sees a live
 	 * entity, and rejects a stored payload this version cannot read.
 	 */
-	private toOperationInput(
+	private async toOperationInput(
 		environment: PromotionEnvironment,
 		direction?: PromotionDirection,
-	): PromotionOperationInput {
+	): Promise<PromotionOperationInput> {
 		if (direction && environment.direction !== direction) {
 			throw new BadRequestError(
 				`The promotion environment is for ${environment.direction}, not ${direction}`,
@@ -86,13 +118,15 @@ export class PromotionEnvironmentResolver {
 
 		const remote = resolvePromotionGitRemote(provider, environment.remote);
 
-		const resolved = resolveStoredConfig(environment);
-		if (!resolved) {
+		const stored = resolveStoredConfig(environment);
+		if (!stored) {
 			throw new BadRequestError('The stored promotion environment cannot be read');
 		}
+		const config = await this.applyApprovalPolicy(stored, providerType.data);
 
 		return Object.freeze({
 			environmentId: environment.id,
+			environmentName: environment.name,
 			scope: environment.scope,
 			providerId: provider.id,
 			providerType: providerType.data,
@@ -100,7 +134,26 @@ export class PromotionEnvironmentResolver {
 			encryptedAuth: provider.auth,
 			hostBaseUrl: promotionHostBaseUrl(provider),
 			remote,
-			config: resolved,
+			config,
 		});
+	}
+
+	/**
+	 * The instance review settings override the stored setting of a Promote environment.
+	 * Reviews off push to the base branch. "Always required" pushes to a new branch, only for
+	 * GitLab: a Generic Git provider cannot enforce a review. The stored setting stays as it is,
+	 * so the environment uses it again with "When configured".
+	 */
+	private async applyApprovalPolicy(
+		config: ResolvedPromotionConfig,
+		providerType: PromotionProviderType,
+	): Promise<ResolvedPromotionConfig> {
+		if (config.direction !== 'promote') return config;
+		const policy = await this.promotionSettings.getReviewPolicy();
+		if (policy === 'perEnvironment') return config;
+		if (policy === 'alwaysRequired' && providerType !== 'gitlab') return config;
+		const createBranchOnPromotion = policy === 'alwaysRequired';
+		if (config.settings.createBranchOnPromotion === createBranchOnPromotion) return config;
+		return { ...config, settings: { ...config.settings, createBranchOnPromotion } };
 	}
 }

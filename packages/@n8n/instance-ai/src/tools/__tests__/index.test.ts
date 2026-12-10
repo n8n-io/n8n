@@ -5,12 +5,33 @@ import {
 	createOrchestratorDomainTools,
 	getActiveOrchestratorDomainToolNames,
 } from '..';
-import type { InstanceAiContext, OrchestrationContext } from '../../types';
-import { ALWAYS_LOADED_TOOL_NAMES, getMcpToolGroup, getToolGroup } from '../tool-ids';
+import type { InstanceAiContext, InstanceAiListedFile, OrchestrationContext } from '../../types';
+import {
+	ALWAYS_LOADED_TOOL_NAMES,
+	getMcpToolGroup,
+	getToolGroup,
+	getToolGroupDescription,
+} from '../tool-ids';
 
 vi.mock('../attachments/parse-file.tool', () => ({
 	createParseFileTool: vi.fn(() => ({ id: 'parse-file' })),
 	createParseStoredFileTool: vi.fn(() => ({ id: 'parse-file', storedFiles: true })),
+}));
+
+vi.mock('../attachments/import-files.tool', () => ({
+	createImportFilesTool: vi.fn(() => ({ id: 'import-files' })),
+}));
+
+vi.mock('../attachments/list-files.tool', () => ({
+	createListFilesTool: vi.fn((list: unknown) => ({ id: 'list-files', list })),
+}));
+
+vi.mock('../attachments/view-file.tool', () => ({
+	createViewFileTool: vi.fn((storedFiles: unknown) => ({ id: 'view-file', storedFiles })),
+}));
+
+vi.mock('../attachments/share-files.tool', () => ({
+	createShareFilesTool: vi.fn(() => ({ id: 'share-files' })),
 }));
 
 vi.mock('../credentials.tool', () => ({
@@ -262,6 +283,14 @@ describe('domain tool construction', () => {
 		expect(getToolGroup('ask_user')).toBeUndefined();
 	});
 
+	it('describes the custom MCP servers group, so the model does not build an MCP Server Trigger', () => {
+		expect(getToolGroup('custom-mcp-servers')).toBe('custom_mcp_servers');
+		expect(getToolGroupDescription('custom_mcp_servers')).toContain(
+			'Not an MCP Server Trigger workflow',
+		);
+		expect(getMcpToolGroup('custom_mcp_servers')).toBe('mcp_custom_mcp_servers');
+	});
+
 	it('keeps an MCP server named like an n8n tool group in a group of its own', () => {
 		expect(getMcpToolGroup('linear')).toBe('linear');
 		expect(getMcpToolGroup('credentials')).toBe('mcp_credentials');
@@ -309,6 +338,127 @@ describe('domain tool construction', () => {
 		});
 	});
 
+	describe('import-files registration', () => {
+		const storedFiles = { read: vi.fn() };
+		const workspace = {} as InstanceAiContext['workspace'];
+		const sandboxFiles = { maxImportBytes: 1024, importFiles: vi.fn(), storeOutput: vi.fn() };
+
+		it.each([
+			['nothing', {}],
+			['only a file reader', { storedFiles }],
+			['no workspace', { storedFiles, sandboxFiles }],
+			['the feature off', { storedFiles, workspace }],
+			['no file reader', { workspace, sandboxFiles }],
+		])('leaves the tool out with %s', (_label, overrides) => {
+			expect(createOrchestratorDomainTools(makeContext(overrides)).has('import-files')).toBe(false);
+		});
+
+		it('registers the tool with a file reader, a workspace and the feature on', () => {
+			const context = makeContext({ storedFiles, workspace, sandboxFiles });
+
+			expect(createOrchestratorDomainTools(context).get('import-files')).toEqual({
+				id: 'import-files',
+			});
+			expect(ALWAYS_LOADED_TOOL_NAMES.has('import-files')).toBe(true);
+		});
+	});
+
+	describe('list-files registration', () => {
+		it.each([
+			['nothing', {}],
+			['a file reader without a list', { storedFiles: { read: vi.fn() } }],
+		])('leaves the tool out with %s', (_label, overrides) => {
+			expect(createOrchestratorDomainTools(makeContext(overrides)).has('list-files')).toBe(false);
+		});
+
+		it('registers the tool when the file reader can list the files', async () => {
+			const files: InstanceAiListedFile[] = [
+				{
+					fileId: 'file-1',
+					fileName: 'report.csv',
+					mimeType: 'text/csv',
+					sizeBytes: 3,
+					origin: 'sandbox',
+					createdAt: '2026-11-18T10:00:00.000Z',
+				},
+			];
+			const storedFiles = { read: vi.fn(), list: vi.fn(async () => await Promise.resolve(files)) };
+			const context = makeContext({ storedFiles });
+
+			const tool = createOrchestratorDomainTools(context).get('list-files') as unknown as {
+				list: () => Promise<unknown>;
+			};
+
+			// The list keeps the reader as `this`.
+			await expect(tool.list()).resolves.toBe(files);
+			expect(ALWAYS_LOADED_TOOL_NAMES.has('list-files')).toBe(true);
+		});
+	});
+
+	describe('view-file registration', () => {
+		it.each([
+			['nothing', {}],
+			['a file reader without a list', { storedFiles: { read: vi.fn(), canView: vi.fn() } }],
+			[
+				'a file reader without the viewable types',
+				{ storedFiles: { read: vi.fn(), list: vi.fn() } },
+			],
+		])('leaves the tool out with %s', (_label, overrides) => {
+			expect(createOrchestratorDomainTools(makeContext(overrides)).has('view-file')).toBe(false);
+		});
+
+		it('registers the tool with the file reader when the sandbox files feature is on', async () => {
+			const file = {
+				fileName: 'hat.png',
+				mimeType: 'image/png',
+				sizeBytes: 3,
+				hasContent: vi.fn(),
+				readContent: vi.fn(),
+			};
+			const storedFiles = {
+				read: vi.fn(async () => await Promise.resolve(file)),
+				list: vi.fn(),
+				canView: vi.fn(() => true),
+			};
+
+			const tool = createOrchestratorDomainTools(makeContext({ storedFiles })).get(
+				'view-file',
+			) as unknown as {
+				storedFiles: {
+					read: (fileId: string) => Promise<unknown>;
+					canView: (type: string) => boolean;
+				};
+			};
+
+			await expect(tool.storedFiles.read('file-1')).resolves.toBe(file);
+			expect(tool.storedFiles.canView('image/png')).toBe(true);
+			expect(storedFiles.canView).toHaveBeenCalledWith('image/png');
+			expect(ALWAYS_LOADED_TOOL_NAMES.has('view-file')).toBe(true);
+		});
+	});
+
+	describe('share-files registration', () => {
+		const workspace = {} as InstanceAiContext['workspace'];
+		const sandboxFiles = { maxImportBytes: 1024, importFiles: vi.fn(), storeOutput: vi.fn() };
+
+		it.each([
+			['nothing', {}],
+			['the feature off', { workspace }],
+			['no workspace', { sandboxFiles }],
+		])('leaves the tool out with %s', (_label, overrides) => {
+			expect(createOrchestratorDomainTools(makeContext(overrides)).has('share-files')).toBe(false);
+		});
+
+		it('registers the tool with a workspace and the feature on', () => {
+			const context = makeContext({ workspace, sandboxFiles });
+
+			expect(createOrchestratorDomainTools(context).get('share-files')).toEqual({
+				id: 'share-files',
+			});
+			expect(ALWAYS_LOADED_TOOL_NAMES.has('share-files')).toBe(true);
+		});
+	});
+
 	it('gates the eval-config tool on the config-evals flag (evaluationConfigService presence)', () => {
 		// Flag off: adapter leaves evaluationConfigService unset → tool absent.
 		const disabled = makeContext();
@@ -335,6 +485,15 @@ describe('domain tool construction', () => {
 
 		const enabled = makeContext({ skillService: {} as InstanceAiContext['skillService'] });
 		expect(createOrchestratorDomainTools(enabled).get('skills')).toBeDefined();
+	});
+
+	it('gates the custom MCP servers tool on the host-wired customMcpServerService', () => {
+		expect(createOrchestratorDomainTools(makeContext()).get('custom-mcp-servers')).toBeUndefined();
+
+		const enabled = makeContext({
+			customMcpServerService: {} as InstanceAiContext['customMcpServerService'],
+		});
+		expect(createOrchestratorDomainTools(enabled).get('custom-mcp-servers')).toBeDefined();
 	});
 
 	it.each([
@@ -397,6 +556,26 @@ describe('domain tool construction', () => {
 		expect(withService.has('save_user_preference')).toBe(true);
 	});
 
+	it('registers send_feedback only when the feedback service is wired', () => {
+		expect(createOrchestratorDomainTools(makeContext()).get('send_feedback')).toBeUndefined();
+
+		const enabled = makeContext({ agentFeedbackService: { send: vi.fn() } });
+		expect(createOrchestratorDomainTools(enabled).get('send_feedback')).toBeDefined();
+		expect(getActiveOrchestratorDomainToolNames(enabled)).toContain('send_feedback');
+	});
+
+	it('does not register send_feedback when the instance does not share data', () => {
+		const context = makeContext({
+			agentFeedbackService: { send: vi.fn() },
+			allowSendingParameterValues: false,
+		});
+		expect(createOrchestratorDomainTools(context).get('send_feedback')).toBeUndefined();
+	});
+
+	it('never defers send_feedback behind search_tools', () => {
+		expect(ALWAYS_LOADED_TOOL_NAMES.has('send_feedback')).toBe(true);
+	});
+
 	it('never defers mcp-servers behind search_tools', () => {
 		expect(ALWAYS_LOADED_TOOL_NAMES.has('mcp-servers')).toBe(true);
 	});
@@ -414,6 +593,26 @@ describe('domain tool construction', () => {
 		});
 		expect(createOrchestratorDomainTools(enabled).get('agent-context')).toBeDefined();
 		expect(getActiveOrchestratorDomainToolNames(enabled)).toContain('agent-context');
+	});
+
+	it('exposes archive_agent only to the orchestrator on writable turns with an archive service', () => {
+		const agentContextService = { lookup: vi.fn() };
+		const agentArchiveService = { preview: vi.fn(), archive: vi.fn() };
+		const readerOnly = makeContext({ agentContextService });
+		const writable = makeContext({ agentContextService, agentArchiveService });
+		const readOnly = makeContext({
+			agentContextService,
+			agentArchiveService,
+			branchReadOnly: true,
+		});
+
+		expect(createOrchestratorDomainTools(readerOnly).has('archive_agent')).toBe(false);
+		expect(createOrchestratorDomainTools(writable).has('archive_agent')).toBe(true);
+		expect(getActiveOrchestratorDomainToolNames(writable)).toContain('archive_agent');
+		expect(getActiveOrchestratorDomainToolNames(readOnly)).not.toContain('archive_agent');
+		expect(getActiveOrchestratorDomainToolNames(readOnly)).toContain('agent-context');
+		expect(ALWAYS_LOADED_TOOL_NAMES.has('archive_agent')).toBe(false);
+		expect(getToolGroup('archive_agent')).toBe('agents');
 	});
 
 	it('never defers Agent context lookup behind search_tools', () => {
@@ -483,14 +682,8 @@ describe('domain tool construction', () => {
 	});
 });
 
-it.each([true, false, undefined])(
-	'gates description updates when the flag is %s',
-	(credentialDescriptionsEnabled) => {
-		const context = mock<InstanceAiContext>({
-			credentialDescriptionsEnabled,
-			currentUserAttachments: [],
-		});
-		const names = getActiveOrchestratorDomainToolNames(context);
-		expect(names.has('update_credential_description')).toBe(credentialDescriptionsEnabled === true);
-	},
-);
+it('registers the description update tool', () => {
+	const context = mock<InstanceAiContext>({ currentUserAttachments: [] });
+	const names = getActiveOrchestratorDomainToolNames(context);
+	expect(names.has('update_credential_description')).toBe(true);
+});

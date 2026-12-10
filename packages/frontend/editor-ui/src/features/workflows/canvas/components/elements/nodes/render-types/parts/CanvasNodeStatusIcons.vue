@@ -7,7 +7,8 @@ import { injectCanvasRenderData } from '@/features/workflows/canvas/canvas.utils
 import { useI18n } from '@n8n/i18n';
 import { CanvasNodeDirtiness, CanvasNodeRenderType } from '../../../../../canvas.types';
 import { useRoute } from 'vue-router';
-import { EditorEnabledFeaturesKey, VIEWS } from '@/app/constants';
+import { EditorEnabledFeaturesKey } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 
 import { N8nIcon, N8nTooltip } from '@n8n/design-system';
@@ -16,6 +17,7 @@ import {
 	useSubWorkflowRestriction,
 } from '@n8n/frontend-module-type-availability-policies';
 import { usePolicyViolationLabels } from '@/app/composables/usePolicyViolationLabels';
+import { useNodeCredentialTypeRestrictions } from '@/features/credentials/composables/useNodeCredentialTypeRestrictions';
 import CanvasNodeStatusMark from './CanvasNodeStatusMark.vue';
 const {
 	size = 'large',
@@ -73,6 +75,9 @@ const subWorkflowRestrictionLines = computed(() =>
 	subWorkflowRestriction.value
 		? describeSubWorkflowRestriction(subWorkflowRestriction.value, labelOf)
 		: [],
+);
+const { descriptions: credentialTypeRestrictionLines } = useNodeCredentialTypeRestrictions(() =>
+	workflowDocumentStore.value.getNodeById(id.value),
 );
 const executionErrors = computed(
 	() => renderData.value.executionIssuesByNodeId.get(id.value)?.value ?? [],
@@ -145,6 +150,18 @@ const groupedExecutionErrors = computed(() => {
 	</div>
 	<div v-else-if="isDisabled" :class="[...commonClasses, $style.disabled]">
 		<N8nIcon icon="power" :size="size" />
+	</div>
+	<div
+		v-else-if="credentialTypeRestrictionLines.length > 0"
+		:class="[...commonClasses, $style.warning]"
+		data-test-id="node-credential-type-restricted"
+	>
+		<N8nTooltip :show-after="500" placement="bottom">
+			<template #content>
+				<div v-for="line in credentialTypeRestrictionLines" :key="line">{{ line }}</div>
+			</template>
+			<N8nIcon icon="triangle-alert" :size="size" />
+		</N8nTooltip>
 	</div>
 	<div
 		v-else-if="hasExecutionErrors && !hideNodeIssues"

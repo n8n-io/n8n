@@ -234,12 +234,9 @@ export class WhatsAppIntegration extends AgentChatIntegration {
 
 	readonly displayIcon = 'whatsapp';
 
-	/**
-	 * Hidden from the public catalog and the add-trigger UI until the
-	 * follow-on work (rate limiting, media handling, setup UX) lands —
-	 * without it this channel would go live with only the bare MVP.
-	 */
-	readonly internal = true;
+	readonly needsPublicWebhookUrl = true;
+
+	readonly internal = false;
 
 	readonly builderGuidance = {
 		capabilities: [
@@ -258,6 +255,14 @@ export class WhatsAppIntegration extends AgentChatIntegration {
 			'WhatsApp is only a backend API step and the agent does not need to be connected as a WhatsApp chat surface.',
 			'The WhatsApp operation is performed by a non-Agent workflow, or the exact operation is not listed in the Agent integration capabilities.',
 			'The message must reach a customer outside the 24-hour window with a marketing or authentication template. The agent can send only utility templates.',
+		],
+		setupSteps: [
+			'Each Agent needs its own WhatsApp phone number, so setup always creates a new credential. A number that a workflow or another Agent uses does not work here.',
+			'The user needs a business portfolio in Meta Business Suite, a phone number that is not on WhatsApp yet, and an n8n instance that Meta can reach over HTTPS.',
+			'Meta sends WhatsApp messages to this n8n instance, so the instance must be reachable from the internet over HTTPS. An instance on localhost or a private network gets no messages from WhatsApp.',
+			'Click Open Meta App Dashboard and create an app with the WhatsApp product.',
+			'In the card, click New credential. Enter the Phone Number ID, the Messaging Account ID, the App Secret, and an access token. Generate the token in Business settings, then System users, from an Admin system user, with the whatsapp_business_management and whatsapp_business_messaging permissions. The temporary token from API Setup expires in 24 hours.',
+			'In the Meta app, open WhatsApp, then Configuration. Paste the callback URL and verify token from the card, and click Verify and save. Next to Webhook fields, click Manage and subscribe to messages. Then click Connect in the card.',
 		],
 	};
 

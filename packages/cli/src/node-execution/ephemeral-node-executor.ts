@@ -1,26 +1,31 @@
 import { Logger } from '@n8n/backend-common';
-import { CredentialAccessRepository, CredentialsRepository } from '@n8n/db';
+import { CredentialAccessRepository, CredentialsRepository, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { Tool as LangChainTool, type Tool as LangChainToolType } from '@langchain/core/tools';
 import { ExecuteContext, StructuredToolkit, SupplyDataContext } from 'n8n-core';
 import type {
 	CloseFunction,
+	ICredentialDataDecryptedObject,
 	IExecuteData,
 	INode,
 	INodeCredentialsDetails,
 	INodeExecutionData,
 	INodeParameters,
+	INodeTypeDescription,
 	ITaskDataConnections,
 	IWorkflowExecuteAdditionalData,
+	NodeEgressFilter,
 	NodeOutput,
 } from 'n8n-workflow';
 import {
 	Workflow,
 	Node,
 	AI_VENDOR_NODE_TYPES,
+	assertCredentialAllowsUrl,
 	createEmptyRunExecutionData,
 	DATA_TABLE_TOOL_NODE_TYPE,
+	NodeHelpers,
 	NodeConnectionTypes,
 } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
@@ -31,14 +36,86 @@ import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { findPolicyViolations, type NonEmptyViolations } from '@/policy/policy-violation.error';
 import { stripToolSuffix, withExpressionIsolate } from '@/utils';
 import { getBase } from '@/workflow-execute-additional-data';
+import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
+
+import { suppliesLanguageModel } from './supplies-language-model';
 
 import {
 	isUnsupportedEphemeralNodeOperation,
 	unsupportedEphemeralNodeOperationMessage,
 } from './node-tool-operation-support';
 
+export type ModelEndpointChecks = {
+	readonly egressFilter: NodeEgressFilter;
+	/**
+	 * Throws when the allowed domains of the node's credential exclude the URL.
+	 * A credential that pins its URL allows only that exact URL, as for the base
+	 * URL that the node supplies.
+	 */
+	readonly assertAllowedUrl: (url: string) => void;
+	/** Checks each request of the model. A request to a path below a pinned URL counts as that URL. */
+	readonly assertAllowedRequestUrl: (url: string) => void;
+};
+
+/**
+ * The Agent runtime calls this, through the checks of `supplyLanguageModel`,
+ * before it sends a credential to a URL. Built-in chat model nodes check the
+ * allowed domains of their credential themselves. A community node can omit this
+ * check, and outside a workflow the Agent sends the requests, not the node.
+ * This check makes the allowed domains apply to every chat model node.
+ *
+ * As for the OpenAI nodes, the URL of a credential is its pinned URL.
+ * The restriction "None" blocks only the HTTP Request and GraphQL nodes. A chat
+ * model node is the credential's own node, so a credential without a URL to pin
+ * stays usable in it, as it is in a workflow.
+ */
+function assertCredentialsAllowUrl(
+	node: INode,
+	credentialData: readonly ICredentialDataDecryptedObject[],
+	url: string,
+	toCheckedUrl: (url: string, pinnedUrl: unknown) => string = (requestUrl) => requestUrl,
+): void {
+	for (const data of credentialData) {
+		assertCredentialAllowsUrl({
+			node,
+			credentialData: data,
+			url: toCheckedUrl(url, data.url),
+			pinnedUrl: typeof data.url === 'string' ? data.url : undefined,
+		});
+	}
+}
+
+/**
+ * Lets the model call the endpoints of a pinned base URL. A credential pins a
+ * base URL such as `https://api.example.com/v1`, but the model calls paths below
+ * it, such as `/v1/chat/completions`. The check of the credential accepts only
+ * the exact pinned URL, so this function maps such a request to the pinned URL.
+ * The request must keep the query parameters of the pinned URL, because they can
+ * select a deployment. Any other URL stays as it is, so the check rejects it.
+ */
+function requestUrlWithinPinnedUrl(url: string, pinnedUrl: unknown): string {
+	if (typeof pinnedUrl !== 'string') return url;
+	if (!URL.canParse(url) || !URL.canParse(pinnedUrl)) return url;
+	const request = new URL(url);
+	const pinned = new URL(pinnedUrl);
+	const basePath = pinned.pathname.endsWith('/') ? pinned.pathname : `${pinned.pathname}/`;
+	const keepsPinnedQuery = [...new Set(pinned.searchParams.keys())].every((name) => {
+		const pinnedValues = pinned.searchParams.getAll(name);
+		const requestValues = request.searchParams.getAll(name);
+		return (
+			requestValues.length === pinnedValues.length &&
+			requestValues.every((value, index) => value === pinnedValues[index])
+		);
+	});
+	const isSameOrigin = request.origin === pinned.origin;
+	const isPinnedPathOrBelow =
+		request.pathname === pinned.pathname || request.pathname.startsWith(basePath);
+	return isSameOrigin && isPinnedPathOrBelow && keepsPinnedQuery ? pinnedUrl : url;
+}
+
 /** Minimal tool shape for constructing an in-memory single-node execution. */
 export type EphemeralWorkflowToolLike = {
+	binaryDataAccess?: string[];
 	projectId: string;
 	nodeType: string;
 	nodeTypeVersion: number;
@@ -48,9 +125,12 @@ export type EphemeralWorkflowToolLike = {
 	nodeName?: string;
 	/** Eval-only additionalData decoration (e.g. HTTP mock handler) — never set on production paths. */
 	configureAdditionalData?: (additionalData: IWorkflowExecuteAdditionalData) => void;
+	/** The `ctx` of the run that starts this execution. Credential checks use it in a later change. */
+	ctx?: OperationContext;
 };
 
 export interface InlineNodeExecutionRequest {
+	binaryDataAccess?: string[];
 	nodeType: string;
 	nodeTypeVersion: number;
 	nodeParameters: INodeParameters;
@@ -66,12 +146,16 @@ export interface InlineNodeExecutionRequest {
 	nodeName?: string;
 	/** Eval-only additionalData decoration (e.g. HTTP mock handler) — never set on production paths. */
 	configureAdditionalData?: (additionalData: IWorkflowExecuteAdditionalData) => void;
+	/** The `ctx` of the run that starts this execution. Credential checks use it in a later change. */
+	ctx?: OperationContext;
 }
 
 export interface NodeExecutionResult {
 	status: 'success' | 'error';
 	data: INodeExecutionData[];
 	error?: string;
+	/** Binary IDs that this execution may return to its caller. */
+	binaryDataAccess?: string[];
 	/** Set when a policy refused the run. */
 	violations?: NonEmptyViolations;
 }
@@ -167,6 +251,7 @@ export class EphemeralNodeExecutor {
 		private readonly logger: Logger,
 		private readonly policyEnforcementService: PolicyEnforcementService,
 		private readonly credentialAccessRepository: CredentialAccessRepository,
+		private readonly deprecatedNodesValidationService: DeprecatedNodesValidationService,
 	) {}
 
 	/**
@@ -304,8 +389,11 @@ export class EphemeralNodeExecutor {
 	/**
 	 * Every node run goes through `executeNodeDirectly` or `withSupplyDataTool`, so both call
 	 * this. Not a `WorkflowRunner` run, so `workflowExecuteBefore` never polices it.
+	 * It also refuses deprecated nodes, as saving a workflow does.
 	 */
 	private async enforceRunPolicy(node: INode, projectId: string) {
+		this.deprecatedNodesValidationService.validateAgentTool(node);
+
 		await this.policyEnforcementService.enforceWorkflowStart(
 			{ workflow: { id: null, name: node.name, nodes: [node], artifactKind: 'agent' }, projectId },
 			{ kind: 'system', reason: 'execution' },
@@ -344,6 +432,7 @@ export class EphemeralNodeExecutor {
 		}
 		tool.configureAdditionalData?.(additionalData);
 		const runExecutionData = createEmptyRunExecutionData();
+		runExecutionData.binaryDataAccess = tool.binaryDataAccess;
 		const inputData: ITaskDataConnections = { main: [inputItems] };
 		const executeData: IExecuteData = { node, data: inputData, source: null };
 		const mode = 'internal' as const;
@@ -356,6 +445,106 @@ export class EphemeralNodeExecutor {
 			executeData,
 			mode,
 		};
+	}
+
+	/**
+	 * Lets an Agent use a chat model node as its model, also a node from a
+	 * community package. The node builds its model config with its own code and
+	 * credential, as in a workflow, so the Agent needs no code for each provider.
+	 * The project check, the run policy and the allowed domains of the credential
+	 * still apply. The resources of the node close when the callback returns, so
+	 * the callback must not keep the response.
+	 */
+	async supplyLanguageModel<T>(
+		tool: EphemeralWorkflowToolLike,
+		onModel: (response: unknown, endpoint: ModelEndpointChecks) => Promise<T>,
+	): Promise<T> {
+		const nodeType = this.nodeTypes.getByNameAndVersion(tool.nodeType, tool.nodeTypeVersion);
+		if (!suppliesLanguageModel(nodeType)) {
+			throw new UserError(`Node "${tool.nodeType}" does not supply a language model`);
+		}
+		const { supplyData } = nodeType;
+
+		const credentials = await this.verifyCredentialDetailsForProject(
+			tool.projectId,
+			tool.credentials ?? {},
+		);
+		const parts = await this.buildEphemeralContextParts({ ...tool, credentials }, []);
+		await this.enforceRunPolicy(parts.node, tool.projectId);
+		const closeFunctions: CloseFunction[] = [];
+		const context = new SupplyDataContext(
+			parts.workflow,
+			parts.node,
+			parts.additionalData,
+			parts.mode,
+			parts.runExecutionData,
+			0,
+			[],
+			parts.inputData,
+			NodeConnectionTypes.AiLanguageModel,
+			parts.executeData,
+			closeFunctions,
+		);
+
+		try {
+			return await withExpressionIsolate(parts.workflow, async () => {
+				const { response, closeFunction } = await supplyData.call(context, 0);
+				if (closeFunction) closeFunctions.push(closeFunction);
+				const credentialData = await this.restrictableCredentialData(
+					context,
+					context.getNode(),
+					nodeType.description,
+				);
+				return await onModel(response, {
+					egressFilter: context.helpers.getSecureEgressFilter(),
+					assertAllowedUrl: (url) => assertCredentialsAllowUrl(parts.node, credentialData, url),
+					assertAllowedRequestUrl: (url) =>
+						assertCredentialsAllowUrl(parts.node, credentialData, url, requestUrlWithinPinnedUrl),
+				});
+			});
+		} finally {
+			await this.closeAll(closeFunctions, 'model');
+		}
+	}
+
+	/**
+	 * Reads the node's credentials once, so the model can check every request
+	 * against them. A Gateway credential is left out: it has no allowed domains,
+	 * and each read mints a new token. A credential that the node parameters hide
+	 * is left out too, because the node does not use it and cannot read it.
+	 */
+	private async restrictableCredentialData(
+		context: SupplyDataContext,
+		node: INode,
+		description: INodeTypeDescription,
+	): Promise<ICredentialDataDecryptedObject[]> {
+		// The same visibility check as the node's own credential read, on the same parameters.
+		const parameters = context.additionalData.currentNodeParameters ?? node.parameters;
+		const isShown = (type: string) => {
+			const slot = description.credentials?.find(({ name }) => name === type);
+			return (
+				slot !== undefined &&
+				NodeHelpers.displayParameter(parameters, slot, node, description, node.parameters)
+			);
+		};
+		const types = Object.entries(node.credentials ?? {})
+			.filter(([type, details]) => isShown(type) && !details.__aiGatewayManaged)
+			.map(([type]) => type);
+		return await Promise.all(types.map(async (type) => await context.getCredentials(type, 0)));
+	}
+
+	/** Runs every close function, so one that fails does not keep the others open. */
+	private async closeAll(
+		closeFunctions: readonly CloseFunction[],
+		resource: 'model' | 'tool',
+	): Promise<void> {
+		for (const closeFunction of closeFunctions) {
+			try {
+				await closeFunction();
+			} catch (error) {
+				this.logger.warn('Error closing a resource', { resource, error });
+			}
+		}
 	}
 
 	/**
@@ -406,7 +595,9 @@ export class EphemeralNodeExecutor {
 					return { status: 'success', data: output[0] };
 				},
 			);
-			return executionResult;
+			return parts.runExecutionData.binaryDataAccess?.length
+				? { ...executionResult, binaryDataAccess: parts.runExecutionData.binaryDataAccess }
+				: executionResult;
 		} catch (error) {
 			const result = errorResult(error);
 			this.logger.debug('Node execution failed', { nodeType: tool.nodeType, error: result.error });
@@ -493,6 +684,7 @@ export class EphemeralNodeExecutor {
 				: { ...fromNames, ...fromDetails };
 
 		const tool: EphemeralWorkflowToolLike = {
+			binaryDataAccess: request.binaryDataAccess,
 			projectId: request.projectId,
 			nodeType: request.nodeType,
 			nodeTypeVersion: request.nodeTypeVersion,
@@ -500,6 +692,7 @@ export class EphemeralNodeExecutor {
 			credentials: mergedCredentials,
 			nodeName: request.nodeName,
 			configureAdditionalData: request.configureAdditionalData,
+			ctx: request.ctx,
 		};
 
 		// Native tool nodes (toolWikipedia, toolCalculator, etc.) expose their real
@@ -579,13 +772,7 @@ export class EphemeralNodeExecutor {
 			const violations = findPolicyViolations(error);
 			return { ok: false, error: getErrorMessage(error), ...(violations && { violations }) };
 		} finally {
-			for (const closeFunction of closeFunctions) {
-				try {
-					await closeFunction();
-				} catch (error) {
-					this.logger.warn(`Error closing tool resource: ${String(error)}`);
-				}
-			}
+			await this.closeAll(closeFunctions, 'tool');
 		}
 	}
 

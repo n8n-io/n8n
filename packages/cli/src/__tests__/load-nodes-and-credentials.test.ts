@@ -25,6 +25,7 @@ import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { CUSTOM_API_CALL_KEY, CUSTOM_API_CALL_NAME } from '@/constants';
+import { CredentialTypeConflictError } from '@/errors/response-errors/credential-type-conflict.error';
 
 import { LoadNodesAndCredentials } from '../load-nodes-and-credentials';
 
@@ -154,6 +155,21 @@ describe('LoadNodesAndCredentials', () => {
 		it('should return undefined if the URL is outside the package directory', () => {
 			const result = instance.resolveIcon('package1', `${pathPrefix}/../../../etc/passwd`);
 			expect(result).toBeUndefined();
+		});
+
+		it('keeps percent-encoded dot segments literal', () => {
+			const result = instance.resolveIcon('package1', `${pathPrefix}/dist/%2e%2e/%2e%2e/icon.svg`);
+			expect(result).toBe(`${dir}/dist/%2e%2e/%2e%2e/icon.svg`);
+		});
+
+		it('resolves the path without the query string', () => {
+			const result = instance.resolveIcon('package1', `${pathPrefix}/dist/x.svg?v=1`);
+			expect(result).toBe(`${dir}/dist/x.svg`);
+		});
+
+		it('resolves the path without the fragment', () => {
+			const result = instance.resolveIcon('package1', `${pathPrefix}/dist/x.svg#v1`);
+			expect(result).toBe(`${dir}/dist/x.svg`);
 		});
 
 		describe('N8N_CUSTOM_EXTENSIONS', () => {
@@ -1217,6 +1233,33 @@ describe('LoadNodesAndCredentials', () => {
 			]);
 		});
 
+		it('lists the nodes of a custom extension as supported nodes of its credential', async () => {
+			const customLoader = mock<CustomDirectoryLoader>({
+				packageName: 'CUSTOM',
+				directory: '/custom',
+				known: {
+					nodes: { gatewayChatModel: { className: 'GatewayChatModel', sourcePath: 'a.node.js' } },
+					credentials: {
+						gatewayApi: {
+							className: 'GatewayApi',
+							sourcePath: 'a.credentials.js',
+							supportedNodes: ['gatewayChatModel'],
+						},
+					},
+				},
+				types: { nodes: [{ name: 'gatewayChatModel' }], credentials: [] },
+				ensureTypesLoaded: vi.fn().mockResolvedValue(undefined),
+			});
+			Object.setPrototypeOf(customLoader, CustomDirectoryLoader.prototype);
+			instance.loaders = { CUSTOM: customLoader };
+
+			await instance.postProcessLoaders();
+
+			expect(instance.knownCredentials.gatewayApi.supportedNodes).toEqual([
+				'CUSTOM.gatewayChatModel',
+			]);
+		});
+
 		describe('atomic registry swap (known, loaded, types)', () => {
 			const createLoader = () =>
 				mock<NodeLoader>({
@@ -1268,7 +1311,11 @@ describe('LoadNodesAndCredentials', () => {
 				known: {
 					nodes: {},
 					credentials: {
-						[credentialType.name]: { className: 'TestApi', sourcePath: 'TestApi.credentials.js' },
+						[credentialType.name]: {
+							className: 'TestApi',
+							sourcePath: 'TestApi.credentials.js',
+							supportedNodes: [],
+						},
 					},
 				},
 				types: { nodes: [], credentials: [] },
@@ -1451,6 +1498,177 @@ describe('LoadNodesAndCredentials', () => {
 
 			expect(types.nodes).toHaveLength(1);
 			expect(types.credentials).toHaveLength(1);
+		});
+	});
+
+	describe('credential type conflicts', () => {
+		const createLoader = (packageName: string, credentialTypes: string[]) =>
+			mock<NodeLoader>({
+				packageName,
+				known: {
+					nodes: {},
+					credentials: Object.fromEntries(
+						credentialTypes.map((name) => [
+							name,
+							{ className: name, sourcePath: `${name}.credentials.js` },
+						]),
+					),
+				},
+			});
+
+		let instance: LoadNodesAndCredentials;
+		let logger: ReturnType<typeof mock<Logger>>;
+
+		beforeEach(() => {
+			logger = mock<Logger>();
+			instance = new LoadNodesAndCredentials(logger, mock(), mock(), mock(), mock(), mock());
+			instance.loaders = {
+				'n8n-nodes-base': createLoader('n8n-nodes-base', ['awsAssumeRole', 'slackApi']),
+			};
+		});
+
+		describe('when conflicts are only logged', () => {
+			it('should not throw, so a package that is already installed keeps loading', () => {
+				const loader = createLoader('community-package', ['awsAssumeRole', 'uniqueApi']);
+
+				expect(() => instance['assertNoCredentialTypeConflicts'](loader, false)).not.toThrow();
+			});
+
+			it('should log a warning that names the conflicting types and their owners', () => {
+				const loader = createLoader('community-package', ['awsAssumeRole', 'uniqueApi']);
+
+				instance['assertNoCredentialTypeConflicts'](loader, false);
+
+				expect(logger.warn).toHaveBeenCalledTimes(1);
+				expect(logger.warn).toHaveBeenCalledWith(
+					expect.stringContaining('"awsAssumeRole" (provided by "n8n-nodes-base")'),
+				);
+				expect(logger.warn).toHaveBeenCalledWith(expect.not.stringContaining('uniqueApi'));
+			});
+
+			it('should not log a warning for a package with unique credential types', () => {
+				instance['assertNoCredentialTypeConflicts'](
+					createLoader('community-package', ['uniqueApi']),
+					false,
+				);
+
+				expect(logger.warn).not.toHaveBeenCalled();
+			});
+		});
+
+		it('should reject a package that reuses the credential type of a loaded package', () => {
+			const loader = createLoader('community-package', ['awsAssumeRole', 'uniqueApi']);
+
+			expect(() => instance['assertNoCredentialTypeConflicts'](loader)).toThrow(
+				CredentialTypeConflictError,
+			);
+			expect(() => instance['assertNoCredentialTypeConflicts'](loader)).toThrow(
+				'"awsAssumeRole" (provided by "n8n-nodes-base")',
+			);
+		});
+
+		it('should report every conflicting credential type', () => {
+			const loader = createLoader('community-package', ['awsAssumeRole', 'slackApi']);
+
+			expect(() => instance['assertNoCredentialTypeConflicts'](loader)).toThrow(
+				/"awsAssumeRole".*"slackApi"/,
+			);
+		});
+
+		it('should accept a package with unique credential types', () => {
+			const loader = createLoader('community-package', ['uniqueApi']);
+
+			expect(() => instance['assertNoCredentialTypeConflicts'](loader)).not.toThrow();
+		});
+
+		it('should not treat inherited object keys as credential types', () => {
+			const loader = createLoader('community-package', ['constructor', 'toString']);
+
+			expect(() => instance['assertNoCredentialTypeConflicts'](loader)).not.toThrow();
+		});
+
+		it('should ignore the loader itself, so a reload of the same package is accepted', () => {
+			const loader = createLoader('n8n-nodes-base', ['awsAssumeRole']);
+
+			expect(() => instance['assertNoCredentialTypeConflicts'](loader)).not.toThrow();
+		});
+
+		describe('runDirectoryLoader', () => {
+			const conflictingLoaderClass = () => {
+				const conflicting = createLoader('community-package', ['awsAssumeRole']);
+				conflicting.loadAll.mockResolvedValue(undefined);
+				return class {
+					constructor() {
+						return conflicting;
+					}
+				} as never;
+			};
+
+			it('should reject a conflicting loader without registering it', async () => {
+				await expect(
+					instance['runDirectoryLoader'](conflictingLoaderClass(), '/downloads/community-package', {
+						credentialTypeConflicts: 'reject',
+					}),
+				).rejects.toThrow(CredentialTypeConflictError);
+
+				expect(instance.loaders).not.toHaveProperty('community-package');
+			});
+
+			it('should register a conflicting loader and log a warning in warn mode', async () => {
+				await instance['runDirectoryLoader'](
+					conflictingLoaderClass(),
+					'/downloads/community-package',
+					{ credentialTypeConflicts: 'warn' },
+				);
+
+				expect(instance.loaders).toHaveProperty('community-package');
+				expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('awsAssumeRole'));
+			});
+
+			it('should register a conflicting loader without a check when no mode is set', async () => {
+				await instance['runDirectoryLoader'](
+					conflictingLoaderClass(),
+					'/downloads/community-package',
+				);
+
+				expect(instance.loaders).toHaveProperty('community-package');
+				expect(logger.warn).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('loadPackage', () => {
+			let runDirectoryLoader: Mock;
+
+			beforeEach(() => {
+				instance = new LoadNodesAndCredentials(
+					logger,
+					mock(),
+					mock({ nodesDownloadDir: '/downloads' }),
+					mock(),
+					mock(),
+					mock(),
+				);
+				runDirectoryLoader = vi.fn().mockResolvedValue(mock());
+				instance['runDirectoryLoader'] = runDirectoryLoader;
+			});
+
+			it('should only warn on conflicts by default, so installed packages keep loading', async () => {
+				await instance.loadPackage('community-package');
+
+				expect(runDirectoryLoader).toHaveBeenCalledWith(
+					expect.anything(),
+					join('/downloads', 'node_modules', 'community-package'),
+					{ credentialTypeConflicts: 'warn' },
+				);
+			});
+
+			it('should reject conflicts when the caller asks for it', async () => {
+				await instance.loadPackage('community-package', { rejectCredentialTypeConflicts: true });
+
+				expect(runDirectoryLoader).toHaveBeenCalledWith(expect.anything(), expect.any(String), {
+					credentialTypeConflicts: 'reject',
+				});
+			});
 		});
 	});
 });

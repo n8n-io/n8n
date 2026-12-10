@@ -21,7 +21,7 @@ or open result. Different workflows can have investigations at the same time, su
 existing Assistant concurrency limits. The database claim prevents duplicate investigations.
 The agent runs in the background after admission.
 
-Set `N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED=true` on each process before startup.
+`N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED` defaults to `true`. Set it to `false` on each process before startup to turn off investigations and review routes.
 The Assistant runtime loads only on main processes.
 If a notification is lost or an Assistant concurrency limit refuses the run, no retry is queued.
 A later eligible production failure can start a new investigation. Free capacity alone does not start one.
@@ -31,11 +31,12 @@ There is no catch-up queue or recovery of agent output that failed to save.
 ## Run an investigation
 
 Call `SelfHealingInvestigationService.start(input)` from backend code.
-Set `N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED=true` before startup.
+Keep `N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED` enabled (`true` by default) before startup.
 Supply `projectId`, `workflowId`, and the original failed `executionId`.
 The producer selects the project configuration and checks the enabling user’s current access.
 A selected-workflow configuration takes precedence over all-workflow coverage, even when paused.
 The call returns `null` when no enabled configuration authorizes the investigation.
+On Cloud, it returns `null` when the PostHog instance flag is off. See [Availability](#availability).
 It also returns `null` for a new failure during a Could not fix cooldown. See [Investigate again](#investigate-again).
 It captures the baseline with `WorkflowSuggestionService.captureBaseline()`.
 The run keeps the captured baseline in memory. The investigation stores only the published version
@@ -74,6 +75,9 @@ It checks current access before it reads and compiles the candidate against the 
 The workflow ID selects the baseline. The run tries to admit a workflow that is not a target yet.
 A workflow that the run cannot admit fails validation. The error gives the reason.
 The file must declare the same workflow ID. Otherwise, validation fails with `candidate_workflow_mismatch`.
+The candidate keeps the settings of the baseline, so it runs on the engine of the baseline.
+Validation checks the candidate for that engine. When the file sets another `engineType`,
+validation fails with `candidate_engine_changed`.
 With `validationOnly: true`, it returns structural checks without execution.
 For execution checks, the agent selects the failed trigger and supplies its test input.
 The tool passes these options to the existing verification runner. Each call tests one trigger.
@@ -414,7 +418,7 @@ Each service calls `Telemetry.track()` at the place where the change occurs.
 | `Self healing finished investigation`          | `SelfHealingInvestigationService`, also from reconciliation.       |
 | `Self healing changed result state`            | `SelfHealingResultService`: `complete()`, `act()` and `dismiss()`. |
 | `Instance changed self healing configuration`  | `SelfHealingConfigurationService`.                                 |
-| `Instance reported self healing configuration` | `SelfHealingConfigurationSnapshotTask`, one time each day.         |
+| `Instance reported self healing configuration` | `SelfHealingConfigurationSnapshotTask`, one time each day when the instance has at least one configuration. |
 | `User viewed self healing result`              | The Inbox result view.                                             |
 | `User clicked self healing action`             | The Inbox result view, before the request.                         |
 
@@ -437,11 +441,35 @@ Each service calls `Telemetry.track()` at the place where the change occurs.
 
 ## Availability
 
-Set `N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED=true` before startup to enable investigations
-and load review routes. The flag defaults to `false`. Restart n8n after changing it.
+`N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED` enables investigations and loads review routes.
+The flag defaults to `true`. Set it to `false` before startup to turn them off. Restart n8n after changing it.
 The `instance-ai` module must be loaded. Entities and migrations do not depend on this rollout flag.
 Saved review services do not require Assistant model availability. Recovery of existing
 investigations remains available when the flag is off.
+
+Self-healing requires the n8n Assistant to be enabled and set up. When the Assistant is disabled,
+no new investigation starts. The setup check reads the Assistant setup from the database, so it runs
+only for a failure in a watched workflow, and when a user creates or enables a configuration. On
+Cloud and proxy-managed instances, setup counts as complete.
+Self-healing is off on self-hosted Enterprise instances even when the environment variable is on.
+Every Cloud plan requires both `N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED=true` and the PostHog
+instance flag `150_self_healing`.
+`SelfHealingConfigurationService.isEnabled()` gives the combined decision.
+The editor gets the PostHog flag with its other feature flags. It applies the rollout flag,
+PostHog flag, and self-hosted Enterprise conditions, but not the n8n Assistant conditions.
+The editor reads the PostHog flag at page load only.
+Self-hosted instances have no PostHog flag.
+When the availability check returns false, no new investigation starts.
+The editor hides the self-healing setup when self-healing is off by rollout flag, PostHog flag, or
+self-hosted Enterprise license. When n8n Assistant is disabled or its setup is incomplete, the
+self-healing settings UI remains accessible with a notice, while creating or enabling a
+configuration returns a `BadRequestError`.
+When the availability check returns false, `GET /self-healing/status` returns `enabled: false`
+and no `setupProjectId`, so the Inbox does not offer the setup. The `self_healing_result` Inbox
+source is then disabled unless saved results exist, so Inbox stays hidden when self-healing is its
+only source and has no results. The availability check reads no database, so the settings and
+each failed execution can call it. Investigations in progress finish, and existing results stay available for review.
+PostHog decisions are cached for 10 minutes. A change needs no restart.
 
 The shared Inbox reads result rows through `SelfHealingResultService.listForInbox()`.
 It reads counts through `countForInbox()`. Both use current reviewer membership, editor access, and original-project ownership of every
@@ -451,6 +479,12 @@ The shared API uses `GET /inbox` and `GET /inbox/summary`.
 `GET /self-healing/status` tells the Inbox whether a configuration can send results to the current user.
 It applies the reviewer and workflow edit access rules of the result list.
 It also returns the ID of the user's personal project, where the Inbox offers the setup.
+`POST /self-healing/workflows/status` and `POST /self-healing/executions/status` accept up to 100 IDs each for workflow lists, workflow settings, and execution views.
+Both endpoints return an empty object when self-healing is unavailable and omit unreadable or empty items.
+`configurationId` is null unless the current user can configure that workflow's project.
+Open fix counts and execution links apply the Inbox reviewer rules.
+An open fix counts for the workflow that triggered it and for each workflow that its pending suggestions change.
+Execution links also require `execution:read`, like the execution reference in the result detail.
 Open and Closed derive from `reviewState`.
 Could not fix results are Closed. Inbox reads do not change either state.
 The review UI will provide review screens and chat and editor navigation.

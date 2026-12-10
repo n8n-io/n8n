@@ -24,9 +24,11 @@ import {
 	createInternalOperationTraceContext,
 	createTraceReplayOnlyContext,
 	continueInstanceAiTraceContext,
+	mergeTraceRunInputs,
 	redactLangSmithTelemetrySpan,
 	releaseTraceClient,
 	shutdownProductTelemetryProviders,
+	setTraceApprovalMode,
 	setTraceModelId,
 	setTracePromptVersion,
 	submitLangsmithUserFeedback,
@@ -61,6 +63,7 @@ vi.mock('@n8n/agents', async () => {
 
 	let spanCounter = 0;
 	let buildError: Error | undefined;
+	let lastTransformExportedSpan: ((span: unknown) => unknown) | undefined;
 	let startSpanError: Error | undefined;
 	const contextStorage = new AsyncLocalStorage<Context>();
 	const contextManager: ContextManager = {
@@ -154,6 +157,10 @@ vi.mock('@n8n/agents', async () => {
 	};
 
 	class MockLangSmithTelemetry {
+		constructor(config?: { transformExportedSpan?: (span: unknown) => unknown }) {
+			lastTransformExportedSpan = config?.transformExportedSpan;
+		}
+
 		private functionIdValue?: string;
 		private metadataValue?: Record<string, unknown>;
 		private recordInputsValue = true;
@@ -225,6 +232,7 @@ vi.mock('@n8n/agents', async () => {
 			},
 			getSpans: () => spans,
 			getProvider: () => provider,
+			getLastTransformExportedSpan: () => lastTransformExportedSpan,
 		},
 	};
 });
@@ -318,6 +326,7 @@ type AgentsMockModule = {
 			forceFlush: Mock<(...args: []) => Promise<void>>;
 			shutdown: Mock<(...args: []) => Promise<void>>;
 		};
+		getLastTransformExportedSpan: () => ((span: unknown) => unknown) | undefined;
 	};
 };
 
@@ -440,6 +449,165 @@ describe('createInstanceAiTraceContext', () => {
 		expect(typeof tracing?.rootRun.metadata?.workflow_sdk_version).toBe('string');
 		await startForegroundActor(tracing!);
 		expect(tracing?.orchestratorRun.parentRunId).toBe(tracing?.messageRun.id);
+	});
+
+	it('keeps a long user message whole in the turn inputs', async () => {
+		const message = 'Plan the pilot budget. '.repeat(400);
+
+		const tracing = await createInstanceAiTraceContext({
+			threadId: 'thread-1',
+			messageId: 'message-1',
+			runId: 'run-1',
+			userId: 'user-1',
+			input: { message },
+		});
+
+		expect(tracing?.rootRun.inputs?.message).toBe(message);
+	});
+
+	it('caps a very large user message in the turn inputs and marks the cut', async () => {
+		const message = 'word '.repeat(30_000);
+
+		const tracing = await createInstanceAiTraceContext({
+			threadId: 'thread-1',
+			messageId: 'message-1',
+			runId: 'run-1',
+			userId: 'user-1',
+			input: { message },
+		});
+
+		const traced = tracing?.rootRun.inputs?.message;
+		expect(typeof traced).toBe('string');
+		expect(traced).toMatch(/^(word ){20000}\[truncated 50000 chars\]$/);
+	});
+
+	it('scrubs a secret that crosses the user message cap', async () => {
+		const secret = 'sk-proj-1234567890abcdefghijklmnopqrst';
+		const message = `${'word '.repeat(19_998)}${secret} ${'word '.repeat(200)}`;
+
+		const tracing = await createInstanceAiTraceContext({
+			threadId: 'thread-1',
+			messageId: 'message-1',
+			runId: 'run-1',
+			userId: 'user-1',
+			input: { message },
+		});
+
+		expect(tracing?.rootRun.inputs?.message).not.toContain('sk-proj');
+	});
+
+	it('cuts a long unbroken run inside the user message and keeps the words around it', async () => {
+		const message = `Here is my data: ${'x'.repeat(50_000)} thanks`;
+
+		const tracing = await createInstanceAiTraceContext({
+			threadId: 'thread-1',
+			messageId: 'message-1',
+			runId: 'run-1',
+			userId: 'user-1',
+			input: { message },
+		});
+
+		expect(tracing?.rootRun.inputs?.message).toBe(
+			`Here is my data: ${'x'.repeat(2_000)} [truncated 48000 chars] thanks`,
+		);
+	});
+
+	it('counts every dropped character when a long unbroken run fills the scan window', async () => {
+		const tail = ' word'.repeat(10_000);
+		const message = `${'x'.repeat(150_000)}${tail}.`;
+
+		const tracing = await createInstanceAiTraceContext({
+			threadId: 'thread-1',
+			messageId: 'message-1',
+			runId: 'run-1',
+			userId: 'user-1',
+			input: { message },
+		});
+
+		expect(tracing?.rootRun.inputs?.message).toBe(
+			`${'x'.repeat(2_000)} [truncated 148000 chars]${tail}.`,
+		);
+	});
+
+	it('marks the unscanned tail of a message that stays long after the runs are cut', async () => {
+		const keptRun = `${'x'.repeat(2_000)} [truncated 148000 chars]`;
+		const words = ` ${'word '.repeat(30_000)}`;
+
+		const tracing = await createInstanceAiTraceContext({
+			threadId: 'thread-1',
+			messageId: 'message-1',
+			runId: 'run-1',
+			userId: 'user-1',
+			input: { message: `${'x'.repeat(150_000)}${words}` },
+		});
+
+		const afterCut = `${keptRun}${words}`;
+		expect(tracing?.rootRun.inputs?.message).toBe(
+			`${afterCut.slice(0, 100_000)}[truncated ${afterCut.length - 100_000} chars]`,
+		);
+	});
+
+	it('keeps the 2,000-character cap on a message in a child run', async () => {
+		const tracing = await createInstanceAiTraceContext({
+			threadId: 'thread-1',
+			messageId: 'message-1',
+			runId: 'run-1',
+			userId: 'user-1',
+			input: { message: 'hi' },
+		});
+
+		const child = await tracing!.startChildRun(tracing!.rootRun, {
+			name: 'agent: orchestrator',
+			inputs: { message: 'd'.repeat(5_000) },
+		});
+
+		expect(child.inputs?.message).toBe(`${'d'.repeat(2_000)}...`);
+	});
+
+	it('keeps a long assistant response whole in the turn outputs', async () => {
+		const response = 'Here are the revised settings. '.repeat(300);
+		const tracing = await createInstanceAiTraceContext({
+			threadId: 'thread-1',
+			messageId: 'message-1',
+			runId: 'run-1',
+			userId: 'user-1',
+			input: { message: 'hi' },
+		});
+
+		await tracing!.finishRun(tracing!.rootRun, {
+			outputs: { status: 'completed', response, note: 'c'.repeat(5_000) },
+		});
+
+		expect(tracing?.rootRun.outputs?.response).toBe(response);
+		expect(tracing?.rootRun.outputs?.note).toBe(`${'c'.repeat(2_000)}...`);
+	});
+
+	it('keeps the capped user message stable when more inputs merge into the turn', async () => {
+		const tracing = await createInstanceAiTraceContext({
+			threadId: 'thread-1',
+			messageId: 'message-1',
+			runId: 'run-1',
+			userId: 'user-1',
+			input: { message: 'word '.repeat(30_000) },
+		});
+		const capped = tracing?.rootRun.inputs?.message;
+
+		mergeTraceRunInputs(tracing?.rootRun, { attachmentCount: 1 });
+
+		expect(tracing?.rootRun.inputs?.message).toBe(capped);
+		expect(tracing?.rootRun.inputs?.attachmentCount).toBe(1);
+	});
+
+	it('still caps long values other than the user message in the turn inputs', async () => {
+		const tracing = await createInstanceAiTraceContext({
+			threadId: 'thread-1',
+			messageId: 'message-1',
+			runId: 'run-1',
+			userId: 'user-1',
+			input: { message: 'hi', note: 'b'.repeat(5_000) },
+		});
+
+		expect(tracing?.rootRun.inputs?.note).toBe(`${'b'.repeat(2_000)}...`);
 	});
 
 	it('creates native telemetry with thread and run metadata', async () => {
@@ -674,6 +842,32 @@ describe('createInstanceAiTraceContext', () => {
 		await telemetry.provider?.shutdown();
 	});
 
+	it.each([
+		{ approvalMode: 'auto', recorded: 'auto' },
+		// The run has no mode when the approval modes are not available.
+		{ approvalMode: undefined, recorded: 'unavailable' },
+	] as const)(
+		'stamps approval_mode "$recorded" on root and actor runs',
+		async ({ approvalMode, recorded }) => {
+			const tracing = await createInstanceAiTraceContext({
+				threadId: 'thread-1',
+				messageId: 'message-1',
+				runId: 'run-1',
+				userId: 'user-1',
+				input: { message: 'Publish my workflow' },
+			});
+			const actorRun = await startForegroundActor(tracing!);
+
+			setTraceApprovalMode(tracing, approvalMode);
+
+			for (const run of [tracing!.rootRun, actorRun]) {
+				expect(run.metadata).toHaveProperty('approval_mode', recorded);
+				const span = agentsMock.getSpans().find((entry) => entry.id === run.otelSpanId);
+				expect(span?.attributes).toHaveProperty('langsmith.metadata.approval_mode', recorded);
+			}
+		},
+	);
+
 	it('redacts secret-bearing native telemetry span attributes', () => {
 		const span = {
 			attributes: {
@@ -709,13 +903,13 @@ describe('createInstanceAiTraceContext', () => {
 				'ai.prompt.messages': JSON.stringify([
 					{
 						role: 'user',
-						content: [{ type: 'text', text: 'use [REDACTED]' }],
-						credentials: '[redacted]',
+						content: [{ type: 'text', text: 'use [REDACTED:secret]' }],
+						credentials: '[REDACTED:secret]',
 					},
 				]),
 				// The Bearer value is redacted; the header label survives (the generic
 				// assignment pattern skips already-redacted values for idempotency).
-				'ai.response.text': 'Authorization: [REDACTED]',
+				'ai.response.text': 'Authorization: [REDACTED:secret]',
 				'ai.telemetry.metadata.thread_id': 'thread-1',
 				'ai.usage.inputTokens': 123,
 				'ai.usage.outputTokens': 45,
@@ -736,8 +930,8 @@ describe('createInstanceAiTraceContext', () => {
 					total_tokens: 168,
 					input_token_details: { cache_read: 67 },
 				}),
-				'headers.authorization': '[redacted]',
-				'metadata.access_token': '[redacted]',
+				'headers.authorization': '[REDACTED:secret]',
+				'metadata.access_token': '[REDACTED:secret]',
 				'langsmith.span.parent_id': 'parent-run-1',
 				'langsmith.span.kind': 'llm',
 				'langsmith.is_root': true,
@@ -783,7 +977,7 @@ describe('createInstanceAiTraceContext', () => {
 		expect(serialized).not.toContain('ghp_1234567890abcdefghijklmnop');
 		expect(serialized).not.toContain('secret123');
 		expect(serialized).not.toContain('abcdefghijklmnopqrstuvwxyz');
-		expect(serialized).toContain('[REDACTED]');
+		expect(serialized).toContain('[REDACTED:secret]');
 	});
 
 	it('redacts PII (email, credit-card, SSN) from telemetry strings', () => {
@@ -803,7 +997,96 @@ describe('createInstanceAiTraceContext', () => {
 		expect(serialized).not.toContain('jane.doe@example.com');
 		expect(serialized).not.toContain('4111 1111 1111 1111');
 		expect(serialized).not.toContain('123-45-6789');
-		expect(serialized).toContain('[REDACTED]');
+		expect(serialized).toContain('[REDACTED:email]');
+		expect(serialized).toContain('[REDACTED:credit-card]');
+		expect(serialized).toContain('[REDACTED:ssn-us]');
+	});
+
+	it('redacts dates (birthdates included) from telemetry strings and structured values', () => {
+		const span = {
+			attributes: {
+				'ai.operationId': 'ai.streamText.doStream',
+				'ai.response.text': 'Saved Jane, born April 12, 1990, to the sheet.',
+				'ai.prompt.messages': JSON.stringify([
+					{ role: 'user', content: 'Mein Geburtsdatum ist 12.04.1990' },
+				]),
+				'ai.toolCall.result': JSON.stringify({ row: { name: 'Jane', dob: '1990-04-12' } }),
+				'gen_ai.completion': JSON.stringify({ outputs: { note: 'Born 1990-04-12' } }),
+			},
+		};
+
+		const redacted = redactLangSmithTelemetrySpan(span);
+		const serialized = JSON.stringify(redacted);
+
+		expect(serialized).not.toMatch(/1990|April 12/);
+		expect(serialized).toContain('born [REDACTED:date], to the sheet');
+		expect(serialized).toContain('Mein Geburtsdatum ist [REDACTED:date]');
+	});
+
+	it('keeps dates in span fields that are not conversation content', () => {
+		const span = {
+			attributes: {
+				'ai.operationId': 'ai.streamText.doStream',
+				'ai.response.timestamp': '2026-12-04T10:15:12.000Z',
+				'langsmith.metadata.started_at': '2026-12-04',
+				'ai.response.text': 'Done on 2026-12-04, contact jane@example.com',
+			},
+			events: [{ name: 'row', attributes: { time: '12/04/2026' } }],
+			status: { code: 2, message: 'Invalid date 2026-12-04T00:00:00Z for jane@example.com' },
+		};
+
+		const redacted = redactLangSmithTelemetrySpan(span) as {
+			attributes: Record<string, string>;
+			events: Array<{ attributes: Record<string, string> }>;
+			status: { message: string };
+		};
+
+		expect(redacted.attributes['ai.response.timestamp']).toBe('2026-12-04T10:15:12.000Z');
+		expect(redacted.attributes['langsmith.metadata.started_at']).toBe('2026-12-04');
+		expect(redacted.events[0].attributes.time).toBe('12/04/2026');
+		expect(redacted.status.message).toBe('Invalid date 2026-12-04T00:00:00Z for [REDACTED:email]');
+		expect(redacted.attributes['ai.response.text']).toBe(
+			'Done on [REDACTED:date], contact [REDACTED:email]',
+		);
+	});
+
+	it('redacts birth-date values whatever they look like, and walks other objects', () => {
+		const span = {
+			attributes: {
+				'ai.operationId': 'ai.streamText.doStream',
+				dateOfBirth: '12. huhtikuuta 1990',
+				'ai.toolCall.result': JSON.stringify({
+					row: {
+						name: 'Jane',
+						syntymäaika: '12. huhtikuuta 1990',
+						dateOfBirth: 19900412,
+						birth: { year: 1990, month: 4, day: 12 },
+						adobe_id: 'kept',
+					},
+					connections: {
+						'Check Birthdays': { main: [[{ node: 'Send Card', type: 'main', index: 0 }]] },
+					},
+				}),
+			},
+		};
+
+		const redacted = redactLangSmithTelemetrySpan(span) as {
+			attributes: Record<string, string>;
+		};
+
+		expect(redacted.attributes.dateOfBirth).toBe('[REDACTED:date]');
+		expect(JSON.parse(redacted.attributes['ai.toolCall.result'])).toEqual({
+			row: {
+				name: 'Jane',
+				syntymäaika: '[REDACTED:date]',
+				dateOfBirth: '[REDACTED:date]',
+				birth: '[REDACTED:date]',
+				adobe_id: 'kept',
+			},
+			connections: {
+				'Check Birthdays': { main: [[{ node: 'Send Card', type: 'main', index: 0 }]] },
+			},
+		});
 	});
 
 	it('uses cache-only Anthropic input tokens for LangSmith prompt totals', () => {
@@ -1132,7 +1415,7 @@ describe('createInstanceAiTraceContext', () => {
 			name: 'credentials',
 			content: JSON.stringify({
 				ok: true,
-				items: [{ name: 'Slack account', apiKey: '[redacted]' }],
+				items: [{ name: 'Slack account', apiKey: '[REDACTED:secret]' }],
 			}),
 		});
 
@@ -1891,6 +2174,58 @@ describe('createInstanceAiTraceContext', () => {
 		});
 	});
 
+	it.each([
+		['the live trace', 'live'],
+		['the replay recording', 'record'],
+	] as const)('passes the suspend options to the native suspend in %s', async (_label, mode) => {
+		const tracing =
+			mode === 'live'
+				? await createInstanceAiTraceContext({
+						threadId: 'thread-1',
+						messageGroupId: 'group-1',
+						messageId: 'message-1',
+						runId: 'run-1',
+						userId: 'user-1',
+						input: { message: 'Publish the agent' },
+					})
+				: createTraceReplayOnlyContext();
+		if (!tracing) throw new Error('Expected a trace context');
+		if (mode === 'live') await startForegroundActor(tracing);
+		else {
+			tracing.replayMode = 'record';
+			tracing.traceWriter = new TraceWriter('record-suspend-options');
+		}
+
+		const options = {
+			continuation: { revision: 3 },
+			resumeSchema: { type: 'object' as const },
+		};
+		const tool: BuiltTool = {
+			name: 'publish-tool',
+			description: 'Asks before it publishes.',
+			suspendSchema: {},
+			handler: async (_input, context) => {
+				if (!('suspend' in context) || typeof context.suspend !== 'function') {
+					throw new Error('Expected interruptible tool context');
+				}
+				return await context.suspend({ message: 'Publish?' }, options);
+			},
+		};
+		const wrapped = tracing.wrapTools(createToolRegistry([['publish-tool', tool]]), {
+			agentRole: 'orchestrator',
+		});
+		const wrappedTool = wrapped.get('publish-tool');
+		if (!isExecutableTool(wrappedTool)) throw new Error('Wrapped tool is not executable');
+
+		const nativeSuspend = vi.fn(async () => await Promise.resolve(undefined as never));
+		const run = async () =>
+			await executeTool(wrappedTool, {}, { resumeData: undefined, suspend: nativeSuspend });
+		if (mode === 'live') await tracing.withActiveSpan(tracing.orchestratorRun, run);
+		else await run();
+
+		expect(nativeSuspend).toHaveBeenCalledWith({ message: 'Publish?' }, options);
+	});
+
 	it('records suspend calls before the native suspend interrupts execution', async () => {
 		const writer = new TraceWriter('record-interrupted-suspend');
 		const tracing = createTraceReplayOnlyContext();
@@ -2333,6 +2668,38 @@ describe('createInstanceAiTraceContext', () => {
 		expect(tracing?.orchestratorRun).toBeDefined();
 	});
 
+	it.each([
+		[undefined, 'instance-ai'],
+		[['model-training-opt-out'], 'instance-ai, model-training-opt-out'],
+	])('adds proxy trace tags %j to every exported span', async (traceTags, expectedTags) => {
+		await createInstanceAiTraceContext({
+			threadId: 'thread-tags',
+			messageId: 'message-tags',
+			runId: 'run-tags',
+			userId: 'user-tags',
+			input: { message: 'tag test' },
+			proxyConfig: {
+				apiUrl: 'https://proxy.example.com/langsmith',
+				getAuthHeaders: async () => ({ Authorization: 'Bearer proxy-token' }),
+				traceTags,
+			},
+		});
+		const transform = agentsMock.getLastTransformExportedSpan();
+
+		const productSpan = transform?.({
+			name: 'turn',
+			attributes: { 'langsmith.span.tags': 'instance-ai' },
+		}) as { attributes: Record<string, unknown> };
+		expect(productSpan.attributes['langsmith.span.tags']).toBe(expectedTags);
+
+		const llmSpan = transform?.({ name: 'llm', attributes: {} }) as {
+			attributes: Record<string, unknown>;
+		};
+		expect(llmSpan.attributes['langsmith.span.tags']).toBe(
+			traceTags ? 'model-training-opt-out' : undefined,
+		);
+	});
+
 	it('respects diagnostics opt-out before proxy auto-enable', async () => {
 		process.env.N8N_DIAGNOSTICS_ENABLED = 'false';
 
@@ -2615,13 +2982,13 @@ describe('createInstanceAiTraceContext', () => {
 				};
 				const filtered = redactLangSmithTelemetrySpan(span);
 				expect(filtered).toMatchObject({
-					attributes: { [key]: '[redacted]' },
+					attributes: { [key]: '[REDACTED:secret]' },
 					events: [
 						{
 							name: 'operation',
 							attributes: {
-								[key]: '[redacted]',
-								details: { [key]: '[redacted]', format: 'example' },
+								[key]: '[REDACTED:secret]',
+								details: { [key]: '[REDACTED:secret]', format: 'example' },
 							},
 						},
 					],
@@ -3001,6 +3368,20 @@ describe('submitLangsmithUserFeedback', () => {
 				sourceInfo: { thread_id: 'thread-1' },
 				feedbackSourceType: 'api',
 			},
+		});
+	});
+
+	it('redacts PII from the feedback comment', async () => {
+		await submitLangsmithUserFeedback({
+			langsmithRunId: 'ls-run-1',
+			langsmithTraceId: 'ls-trace-1',
+			key: 'user_score',
+			score: 0,
+			comment: 'It saved my birthday 12.04.1990 wrong, mail me at jane@example.com',
+		});
+
+		expect(langsmithMock.getCreateFeedbackCalls()[0]?.options).toMatchObject({
+			comment: 'It saved my birthday [REDACTED:date] wrong, mail me at [REDACTED:email]',
 		});
 	});
 

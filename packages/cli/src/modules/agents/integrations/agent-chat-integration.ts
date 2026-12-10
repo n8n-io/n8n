@@ -1,5 +1,7 @@
+import type { ChannelHitlDefinition } from './channel-hitl';
 import {
 	AgentIntegrationConfig,
+	type AgentIntegrationAccountResponse,
 	type AgentIntegrationDisconnectWarning,
 	type AgentMessageAuthor,
 	type AgentMessageIntegrationOrigin,
@@ -130,6 +132,12 @@ export interface AgentChatIntegrationBuilderGuidance {
 	capabilities: string[];
 	useIntegrationWhen: string[];
 	useNodeToolWhen: string[];
+	/**
+	 * What the user needs and does to connect this channel, in plain words, for
+	 * the Agent Builder to relay. Only the Agent Builder gets these: they
+	 * describe n8n's channel setup, not the MCP connect flow.
+	 */
+	setupSteps?: string[];
 }
 
 /** One send posts at most this many messages of files, so a runaway call cannot flood the conversation. */
@@ -288,6 +296,8 @@ export type SettleActionMessage = (params: SettleActionMessageParams) => Promise
  * The concrete subclasses live under `./platforms/`.
  */
 export abstract class AgentChatIntegration {
+	readonly hitl: ChannelHitlDefinition = { supported: false };
+
 	/** Platform identifier (`'slack'`, `'telegram'`, …). */
 	abstract readonly type: string;
 
@@ -452,6 +462,12 @@ export abstract class AgentChatIntegration {
 	readonly singleConnectionPerAgent: boolean = false;
 
 	/**
+	 * True when the platform sends its events to this instance's webhook URL,
+	 * so the channel gets no messages unless that URL is public HTTPS.
+	 */
+	readonly needsPublicWebhookUrl: boolean = false;
+
+	/**
 	 * True when this integration needs a platform Chat SDK instance (adapter +
 	 * credential) to execute actions and context queries. Internal channels
 	 * (e.g. the in-app n8n chat) set this to false — the executors then skip
@@ -502,6 +518,15 @@ export abstract class AgentChatIntegration {
 		input: OriginInput,
 		origin: AgentMessageIntegrationOrigin,
 	): Promise<OriginNames | undefined>;
+
+	/**
+	 * Looks up the bot name and workspaces of a credential for display labels.
+	 * The caller caches the result and treats a rejection as "unknown".
+	 * Channels without a mention model leave this undefined.
+	 */
+	describeAccount?(
+		credential: Record<string, unknown>,
+	): Promise<AgentIntegrationAccountResponse | undefined>;
 
 	/**
 	 * Decides who owns the episodic memories of an incoming chat turn. Every

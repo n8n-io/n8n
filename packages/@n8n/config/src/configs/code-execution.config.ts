@@ -1,6 +1,8 @@
-import { z } from 'zod';
+import { Time } from '@n8n/constants';
+import { z } from 'zod/v4';
 
 import { Config, Env, Nested } from '../decorators';
+import { positiveIntSchema } from '../schemas';
 
 const codeExecutionBackendSchema = z.enum(['task-runners', 'sandbox']);
 
@@ -36,6 +38,15 @@ export class CodeSandboxConfig {
 	 */
 	@Env('N8N_CODE_SANDBOX_SCOPE', codeSandboxScopeSchema)
 	scope: CodeSandboxScope = 'execution';
+
+	/**
+	 * Experimental and not ready for production use. How long, in seconds, a
+	 * Code node task can run in the code sandbox before the sandbox stops it.
+	 * Must be greater than 0. The sandbox service lowers a value above its own
+	 * maximum.
+	 */
+	@Env('N8N_CODE_SANDBOX_TASK_TIMEOUT_SECONDS', positiveIntSchema)
+	taskTimeoutSeconds: number = 1 * Time.minutes.toSeconds;
 }
 
 @Config

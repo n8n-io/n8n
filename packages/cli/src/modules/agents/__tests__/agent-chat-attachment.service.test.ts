@@ -469,6 +469,67 @@ describe('AgentChatAttachmentService', () => {
 		});
 	});
 
+	describe('listForSystemAgentThread', () => {
+		it('lists the files of the resource with one file for each name and hash', async () => {
+			const row = (id: string, source: string, minute: number) =>
+				({
+					id,
+					contentHash: 'h1',
+					fileName: 'report.csv',
+					mimeType: 'text/csv',
+					fileSizeBytes: 3,
+					source,
+					createdAt: new Date(Date.UTC(2026, 9, 29, 10, minute)),
+				}) as AgentChatAttachment;
+			repository.findInSystemThreadNewestFirst.mockResolvedValue([
+				row('new', 'sandbox', 2),
+				row('old', 'sandbox', 1),
+			]);
+			const scope = { agentId: 'assistant', resourceId: 'user-1', sources: ['system_chat'] };
+
+			const files = await service.listForSystemAgentThread('thread-1', scope);
+
+			expect(files).toEqual([
+				{
+					fileId: 'new',
+					fileName: 'report.csv',
+					mimeType: 'text/csv',
+					sizeBytes: 3,
+					source: 'sandbox',
+					createdAt: '2026-10-29T10:02:00.000Z',
+				},
+			]);
+			expect(repository.findInSystemThreadNewestFirst).toHaveBeenCalledWith('thread-1', scope, {});
+		});
+	});
+
+	describe('findSystemAgentThreadFileByBinary', () => {
+		const scope = { agentId: 'assistant', resourceId: 'user-1', sources: ['system_chat'] };
+
+		it('gives the file of the thread that has the stored bytes', async () => {
+			const file = { id: 'upload-1', fileName: 'photo.png' } as AgentChatAttachment;
+			repository.findInSystemThreadByBinaryDataId.mockResolvedValue(file);
+
+			await expect(
+				service.findSystemAgentThreadFileByBinary('thread-1', 'filesystem-v2:a', scope),
+			).resolves.toBe(file);
+			expect(repository.findInSystemThreadByBinaryDataId).toHaveBeenCalledWith(
+				'thread-1',
+				'filesystem-v2:a',
+				scope,
+				{},
+			);
+		});
+
+		it('gives nothing when the thread has no file with the bytes', async () => {
+			repository.findInSystemThreadByBinaryDataId.mockResolvedValue(null);
+
+			await expect(
+				service.findSystemAgentThreadFileByBinary('thread-1', 'filesystem-v2:a', scope),
+			).resolves.toBeNull();
+		});
+	});
+
 	describe('findReadableByHashes', () => {
 		const file = (id: string, contentHash: string, createdByThreadId: string) =>
 			({ id, contentHash, createdByThreadId, threadId: 'root' }) as AgentChatAttachment;
@@ -777,6 +838,14 @@ describe('AgentChatAttachmentService', () => {
 
 			const unknown = service.getFileStore({ agentId: 'agent-1', projectId: 'project-1' }, 'nope');
 			expect(unknown.isMediaTypeSupported?.('image/png')).toBe(false);
+
+			const resolved = service.getFileStore(
+				{ agentId: 'agent-1', projectId: 'project-1' },
+				{ image: true, pdf: false, audio: true },
+			);
+			expect(resolved.isMediaTypeSupported?.('image/png')).toBe(true);
+			expect(resolved.isMediaTypeSupported?.('application/pdf')).toBe(false);
+			expect(resolved.isMediaTypeSupported?.('audio/ogg')).toBe(true);
 		});
 	});
 

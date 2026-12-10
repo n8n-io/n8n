@@ -5,10 +5,11 @@ import { useAiGatewayTopUp } from './useAiGatewayTopUp';
 import { computed } from 'vue';
 import type { IMenuSettingItem, SettingsSectionId } from '@n8n/frontend-module-sdk';
 import { useI18n } from '@n8n/i18n';
-import { VIEWS } from '../constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useUIStore } from '../stores/ui.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { hasPermission } from '../utils/rbac/permissions';
+import { formatAiGatewayBalanceRemaining } from '../utils/formatters/aiGatewayBalanceFormatter';
 import { MIGRATION_REPORT_TARGET_VERSION } from '@n8n/api-types';
 import { usePromotionsEnabled } from '@/features/shared/promotions/usePromotionsEnabled';
 
@@ -103,7 +104,7 @@ export function useSettingsItems() {
 				available: canUserAccessRouteByName(VIEWS.AUTHENTICATION_SETTINGS),
 				route: { to: { name: VIEWS.AUTHENTICATION_SETTINGS } },
 			},
-			// AI (modules add MCP at 10, Assistant at 20, Agents at 30 and Chat at 70).
+			// AI (modules add MCP at 10, Custom MCP servers at 15, Assistant at 20, Agents at 30 and Chat at 70).
 			// Features come first. Chat is last because it is on its way out.
 			{
 				// The AI usage controls live in the "Data sent to the model" section of the
@@ -251,9 +252,7 @@ export function useSettingsItems() {
 					: { to: { name: VIEWS.AI_GATEWAY_SETTINGS } },
 				creditsTag:
 					balance.value !== undefined
-						? i18n.baseText('aiGateway.wallet.balanceRemaining', {
-								interpolate: { balance: `$${Number(balance.value).toFixed(2)}` },
-							})
+						? formatAiGatewayBalanceRemaining(balance.value, i18n)
 						: undefined,
 			},
 			{

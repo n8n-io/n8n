@@ -22,6 +22,7 @@ import { AgentApiHelper } from './agent-api-helper';
 import { CommunityPackagesApiHelper } from './community-packages-api-helper';
 import { DataTableApiHelper } from './data-table-api-helper';
 import { DynamicCredentialApiHelper } from './dynamic-credential-api-helper';
+import { ExecutionLimitsApiHelper } from './execution-limits-api-helper';
 import { ExternalSecretsApiHelper } from './external-secrets-api-helper';
 import { InstanceAiApiHelper } from './instance-ai-api-helper';
 import { McpApiHelper } from './mcp-api-helper';
@@ -33,6 +34,7 @@ import { PromotionsApiHelper } from './promotions-api-helper';
 import { PublicApiHelper } from './public-api-helper';
 import { RoleApiHelper } from './role-api-helper';
 import { SecuritySettingsApiHelper } from './security-settings-api-helper';
+import { SkillsApiHelper } from './skills-api-helper';
 import { SourceControlApiHelper } from './source-control-api-helper';
 import { TagApiHelper } from './tag-api-helper';
 import { TokenExchangeApiHelper } from './token-exchange-api-helper';
@@ -81,6 +83,7 @@ export class ApiHelpers {
 	credentials: CredentialApiHelper;
 	dataTables: DataTableApiHelper;
 	agents: AgentApiHelper;
+	skills: SkillsApiHelper;
 	dynamicCredentials: DynamicCredentialApiHelper;
 	variables: VariablesApiHelper;
 	externalSecrets: ExternalSecretsApiHelper;
@@ -97,6 +100,7 @@ export class ApiHelpers {
 	nodeParameters: NodeParameterApiHelper;
 	communityPackages: CommunityPackagesApiHelper;
 	promotions: PromotionsApiHelper;
+	executionLimits: ExecutionLimitsApiHelper;
 
 	publicApi: PublicApiHelper;
 
@@ -114,6 +118,7 @@ export class ApiHelpers {
 		this.credentials = new CredentialApiHelper(this);
 		this.dataTables = new DataTableApiHelper(this);
 		this.agents = new AgentApiHelper(this);
+		this.skills = new SkillsApiHelper(this);
 		this.dynamicCredentials = new DynamicCredentialApiHelper(this);
 		this.variables = new VariablesApiHelper(this);
 		this.externalSecrets = new ExternalSecretsApiHelper(this);
@@ -130,6 +135,7 @@ export class ApiHelpers {
 		this.nodeParameters = new NodeParameterApiHelper(this);
 		this.communityPackages = new CommunityPackagesApiHelper(this);
 		this.promotions = new PromotionsApiHelper(this);
+		this.executionLimits = new ExecutionLimitsApiHelper(this);
 
 		this.publicApi = new PublicApiHelper(this);
 	}

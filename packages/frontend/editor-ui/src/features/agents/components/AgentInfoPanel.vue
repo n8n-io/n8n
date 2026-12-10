@@ -16,7 +16,7 @@ import { useToast } from '@n8n/composables/useToast';
 import { useAgentProjectId } from '../composables/useAgentProjectId';
 import { useUsersStore } from '@n8n/stores/users.store';
 import shared from '../styles/agent-panel.module.scss';
-import { AI_GATEWAY_MANAGED_TAG, getModelPromptCachingCapability } from '@n8n/api-types';
+import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
 import { useAgentModelCredentials } from '../composables/useAgentModelCredentials';
 import { useModelCatalog } from '../composables/useModelCatalog';
 import {
@@ -27,7 +27,7 @@ import {
 	isAgentModelProvider,
 	type AgentModelsByProvider,
 } from '../model-providers';
-import { PROVIDER_CAPABILITIES } from '../provider-capabilities';
+import { resolveModelCapabilities } from '../provider-capabilities';
 import type { AgentJsonConfig } from '../types';
 import { parseModelString, modelToString, sanitizeModelId } from '../utils/model-string';
 import { normalizeWebSearchForModelChange } from '../utils/nativeWebSearch';
@@ -67,7 +67,7 @@ const i18n = useI18n();
 const instructionsEditorId = useId();
 const usersStore = useUsersStore();
 const { showError } = useToast();
-const { catalog, ensureLoaded, getModelsForPicker, getDefaultModelForPicker, isLoading } =
+const { getModelInfo, ensureLoaded, getModelsForPicker, getDefaultModelForPicker, isLoading } =
 	useModelCatalog();
 
 const projectId = useAgentProjectId(() => props.projectId);
@@ -103,6 +103,13 @@ const effectiveCredentials = computed(() => {
 	return { ...base, [provider]: credential };
 });
 
+const pendingOllamaCredential = ref<string | null>(null);
+const pickerCredentials = computed(() =>
+	pendingOllamaCredential.value
+		? { ...effectiveCredentials.value, ollama: pendingOllamaCredential.value }
+		: effectiveCredentials.value,
+);
+
 const pendingDefaultProvider = ref<AgentModelProvider | null>(null);
 // True while the current model was auto-applied by the resolver (not yet
 // touched by the user). Drives the “you can change it” hint under the picker.
@@ -110,6 +117,12 @@ const defaultModelHint = ref(false);
 
 const filteredAgents = computed<AgentModelsByProvider>(() =>
 	getModelsForPicker(effectiveCredentials.value),
+);
+
+const pickerModels = computed(() =>
+	pendingOllamaCredential.value
+		? getModelsForPicker(pickerCredentials.value)
+		: filteredAgents.value,
 );
 
 const selectedAgent = computed<AgentModelOption | null>(() => {
@@ -137,33 +150,37 @@ const selectedAgent = computed<AgentModelOption | null>(() => {
 });
 
 function onModelChange(selection: AgentModelSelection, source: 'user' | 'auto' = 'user') {
-	const credentialId = effectiveCredentials.value?.[selection.provider];
+	const credentialId =
+		source === 'user'
+			? pickerCredentials.value?.[selection.provider]
+			: effectiveCredentials.value?.[selection.provider];
 	if (!credentialId) {
 		showError(new Error(i18n.baseText('credentials.noResults')), i18n.baseText('error'));
 		return;
 	}
 	const modelName = sanitizeModelId(selection.provider, selection.model);
 	const model = `${selection.provider}/${modelName}`;
-	const capabilities = PROVIDER_CAPABILITIES[selection.provider];
-	const webSearchChanges = normalizeWebSearchForModelChange(
-		props.config,
-		capabilities?.webSearch ?? false,
-	);
+	const capabilities = resolveModelCapabilities(model);
+	const webSearchChanges = normalizeWebSearchForModelChange(props.config, capabilities.webSearch);
 	const webSearchConfig =
 		'config' in webSearchChanges ? webSearchChanges.config : props.config?.config;
 	const promptCachingChanges = normalizePromptCachingForModelChange(
 		webSearchConfig,
-		getModelPromptCachingCapability(model),
+		capabilities.promptCaching,
 	);
 	const normalizedConfig =
 		'config' in promptCachingChanges ? promptCachingChanges.config : webSearchConfig;
 	const reasoningChanges = normalizeReasoningForModelChange(
 		normalizedConfig,
-		catalog.value[selection.provider]?.models[modelName]?.reasoning,
+		getModelInfo(selection.provider, modelName, credentialId)?.reasoning,
 	);
 	// A default applied by the resolver surfaces a hint so the user knows they
 	// can change it; any explicit user pick clears the hint.
 	defaultModelHint.value = source === 'auto';
+	if (selection.provider === 'ollama' && pendingOllamaCredential.value) {
+		selectCredential('ollama', credentialId);
+		pendingOllamaCredential.value = null;
+	}
 	emit(
 		'update:config',
 		{
@@ -227,6 +244,10 @@ watch(
 );
 
 function onSelectCredential(provider: AgentModelProvider, credentialId: string | null) {
+	if (provider === 'ollama') {
+		pendingOllamaCredential.value = credentialId;
+		return;
+	}
 	selectCredential(provider, credentialId);
 	const parsed = parseModelString(modelToString(props.config?.model));
 	if (parsed?.provider === provider && credentialId) {
@@ -292,15 +313,17 @@ defineExpose({ focusInstructions, focusModel });
 						ref="modelSelector"
 						:disabled="props.disabled"
 						:selected-model="selectedAgent"
-						:credentials="effectiveCredentials"
-						:models-by-provider="filteredAgents"
+						:credentials="pickerCredentials"
+						:models-by-provider="pickerModels"
 						:is-loading="isLoading"
 						:project-id="projectId"
 						:warn-missing-credentials="true"
 						:bound-credential-id="props.config?.credential ?? null"
+						require-bound-managed-credential
 						data-testid="agent-model-selector"
 						@change="onModelChange"
 						@select-credential="onSelectCredential"
+						@close="pendingOllamaCredential = null"
 					/>
 					<N8nCallout
 						v-if="defaultModelHint && !props.disabled"
@@ -355,7 +378,8 @@ defineExpose({ focusInstructions, focusModel });
 					:disabled="props.disabled"
 					:placeholder="i18n.baseText('agents.builder.agent.instructions.placeholder')"
 					show-toolbar="floating"
-					expandedViewToolbarMode="always"
+					expanded-view-toolbar-mode="always"
+					expanded-view-min-height="min(60dvh, calc(var(--height--5xl) * 5))"
 					variant="contained"
 					allowExpandedView
 					data-testid="agent-instructions-document"

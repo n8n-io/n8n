@@ -4,17 +4,34 @@ import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
 
 import SettingsContextView from './SettingsContextView.vue';
+import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
 import { useContextStore } from '../context.store';
 import { useSkillsStore } from '../skills.store';
 
 const push = vi.fn();
-const flags = vi.hoisted(() => ({ skills: false, preferences: true, managePreferences: false }));
+const flags = vi.hoisted(() => ({
+	skills: false,
+	preferences: true,
+	managePreferences: false,
+	collections: false,
+	sandbox: true,
+}));
 
 vi.mock('../context.utils', () => ({
 	isContextSkillsEnabled: () => flags.skills,
 	isContextPreferencesEnabled: () => flags.preferences,
 	canManageContextPreferences: () => flags.managePreferences,
 }));
+
+vi.mock('@/features/shared/knowledge/useIsCollectionsEnabled', async () => {
+	const { computed } = await import('vue');
+	return { useIsCollectionsEnabled: () => computed(() => flags.collections) };
+});
+
+vi.mock('@/features/shared/knowledge/useIsKnowledgeSandboxConfigured', async () => {
+	const { computed } = await import('vue');
+	return { useIsKnowledgeSandboxConfigured: () => computed(() => flags.sandbox) };
+});
 const showErrorMock = vi.fn();
 
 vi.mock('@n8n/composables/useToast', () => ({
@@ -35,6 +52,8 @@ describe('SettingsContextView', () => {
 		flags.skills = false;
 		flags.preferences = true;
 		flags.managePreferences = false;
+		flags.collections = false;
+		flags.sandbox = true;
 		push.mockClear();
 		showErrorMock.mockClear();
 	});
@@ -129,6 +148,81 @@ describe('SettingsContextView', () => {
 		});
 	});
 
+	describe('collections', () => {
+		it('hides the collections row and reads no count while collections are off', async () => {
+			const collectionsStore = mockedStore(useCollectionsStore);
+			const { queryByTestId } = renderView();
+			await new Promise(process.nextTick);
+
+			expect(queryByTestId('settings-context-collections-row')).toBeNull();
+			expect(collectionsStore.fetchCollections).not.toHaveBeenCalled();
+		});
+
+		it('reads the collection count and shows "None yet" for zero', async () => {
+			flags.collections = true;
+			const collectionsStore = mockedStore(useCollectionsStore);
+			collectionsStore.count = 0;
+
+			const { getByTestId } = renderView();
+			await new Promise(process.nextTick);
+
+			expect(collectionsStore.fetchCollections).toHaveBeenCalled();
+			expect(getByTestId('settings-context-collections-row')).toHaveTextContent('None yet');
+		});
+
+		it.each([
+			[1, '1 collection'],
+			[3, '3 collections'],
+		])('shows the count for %i as "%s"', (count, expected) => {
+			flags.collections = true;
+			mockedStore(useCollectionsStore).count = count;
+
+			const { getByTestId } = renderView();
+
+			expect(getByTestId('settings-context-collections-row')).toHaveTextContent(expected);
+		});
+
+		it('reports a failed collection count', async () => {
+			flags.collections = true;
+			const error = new Error('offline');
+			mockedStore(useCollectionsStore).fetchCollections.mockRejectedValueOnce(error);
+
+			renderView();
+			await new Promise(process.nextTick);
+
+			expect(showErrorMock).toHaveBeenCalledWith(error, 'Could not load collections');
+		});
+
+		it('shows that collections need a sandbox and reads no count while the sandbox is off', async () => {
+			flags.collections = true;
+			flags.sandbox = false;
+			const collectionsStore = mockedStore(useCollectionsStore);
+			const { getByTestId } = renderView();
+			await new Promise(process.nextTick);
+
+			const row = getByTestId('settings-context-collections-row');
+			expect(row).toHaveTextContent('Needs a code sandbox');
+			expect(collectionsStore.fetchCollections).not.toHaveBeenCalled();
+
+			await userEvent.click(row);
+
+			expect(push).toHaveBeenCalledWith({ name: 'SettingsContextCollections' });
+		});
+
+		it('shows the collections row and opens the collections page', async () => {
+			flags.collections = true;
+			const { getByTestId } = renderView();
+			const row = getByTestId('settings-context-collections-row');
+
+			expect(row).toHaveTextContent('Collections');
+			expect(row).toHaveTextContent('Reusable sets of knowledge any agent can use');
+
+			await userEvent.click(row);
+
+			expect(push).toHaveBeenCalledWith({ name: 'SettingsContextCollections' });
+		});
+	});
+
 	describe('with the skills module on', () => {
 		beforeEach(() => {
 			flags.skills = true;
@@ -145,7 +239,10 @@ describe('SettingsContextView', () => {
 			expect(getByTestId('settings-context-skills-row')).toHaveTextContent('7 skills');
 
 			await userEvent.click(getByTestId('settings-context-skills-row'));
-			expect(push).toHaveBeenCalledWith({ name: 'SettingsContextSkills' });
+			expect(push).toHaveBeenCalledWith({
+				name: 'SettingsContextSkills',
+				query: { skillsFrom: 'context_settings' },
+			});
 		});
 
 		it('reports a failed skill count', async () => {

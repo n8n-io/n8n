@@ -11,9 +11,11 @@ import type {
 	ContentToolCall,
 	ToolCallSuspensionInfo,
 } from '../../types/sdk/message';
+import type { ReasoningReplayScope } from '../../types/sdk/provider';
 import type { JSONValue } from '../../types/utils/json';
 import { stringifyError } from '../loop/runtime-helpers';
 import { compareKeyset } from '../memory/memory-store';
+import { withoutAnthropicSignatures } from './encrypted-reasoning';
 import { stripOrphanedToolMessages } from '../memory/strip-orphaned-tool-messages';
 
 export type { SerializedMessageList };
@@ -128,6 +130,8 @@ export class AgentMessageList {
 
 	private lastCreatedAt: number = 0;
 
+	private toolContinuation?: SerializedMessageList['toolContinuation'];
+
 	/**
 	 * Observation-cursor keyset boundary. When set, messages at or before it are
 	 * hidden from the LLM window (`forLlm`) but remain in `all` for turnDelta /
@@ -199,11 +203,14 @@ export class AgentMessageList {
 				m.createdAt instanceof Date ? m.createdAt.getTime() : new Date(m.createdAt).getTime();
 			if (Number.isFinite(t) && t > max) max = t;
 		}
-		this.lastCreatedAt = max;
+		this.lastCreatedAt = Math.max(this.lastCreatedAt, max);
 	}
 
 	/** Rendered observation-log memory for this run. Set by buildMessageList / resume. */
 	observationLogMemory: string | undefined;
+
+	/** References to calls excluded at turn start, before this list loaded. */
+	earlierCompactedToolCalls: string[] = [];
 
 	/**
 	 * Where the observation log goes. `system` folds it into the volatile system
@@ -239,6 +246,32 @@ export class AgentMessageList {
 			this.historySet.add(dbMsg);
 		}
 		this.sortAllByCreatedAt();
+	}
+
+	/** Replace stored history while keeping this turn's input and results. */
+	refreshHistory(messages: AgentDbMessage[]): void {
+		const activeIds = new Set(this.turnDelta().map(({ id }) => id));
+		this.all = this.all.filter(
+			(message) => !this.historySet.has(message) || activeIds.has(message.id),
+		);
+		this.historySet.clear();
+		this.addHistory(messages.filter(({ id }) => !activeIds.has(id)));
+	}
+
+	setToolContinuation(toolCallId: string, instruction: string): void {
+		this.toolContinuation = { toolCallId, instruction };
+	}
+
+	hasToolContinuation(toolCallId: string): boolean {
+		return this.toolContinuation?.toolCallId === toolCallId;
+	}
+
+	completeToolContinuation(toolCallId: string): void {
+		if (this.toolContinuation?.toolCallId === toolCallId) this.toolContinuation.ready = true;
+	}
+
+	clearToolContinuationInstruction(): void {
+		if (this.toolContinuation) delete this.toolContinuation.instruction;
 	}
 
 	addInput(messages: AgentMessage[] | AgentDbMessage[]): void {
@@ -363,10 +396,25 @@ export class AgentMessageList {
 		volatileInstructions?: string,
 		splitSystemMessages = true,
 		providerId?: string,
+		replayReasoning?: ReasoningReplayScope,
 	): LlmContext {
+		let visible = this.llmVisibleMessages();
+		if (this.observationMaskBoundary) {
+			// Anthropic binds signed thinking to the content before it. Masking
+			// removed that content, so messages from earlier runs cannot replay
+			// their signatures. This run's own messages (its input and responses,
+			// whatever synthetic user messages sit between its tool steps) keep
+			// theirs: interleaved thinking needs them.
+			visible = visible.map((message) =>
+				this.inputSet.has(message) || this.responseSet.has(message)
+					? message
+					: withoutAnthropicSignatures(message),
+			);
+		}
 		const messages = toAiMessages(
-			filterLlmMessages(stripOrphanedToolMessages(this.llmVisibleMessages())),
+			filterLlmMessages(stripOrphanedToolMessages(visible)),
 			providerId,
+			replayReasoning,
 		);
 		// A masked window may be empty or start mid-exchange; anchor it with a
 		// synthetic user message so the model call stays valid.
@@ -376,6 +424,12 @@ export class AgentMessageList {
 		const logInMessage =
 			this.observationLogPlacement === 'message' && this.observationLogMemory?.trim();
 		if (logInMessage) prependNotes(messages, logInMessage);
+		if (this.toolContinuation?.ready && this.toolContinuation.instruction) {
+			messages.push({
+				role: 'user',
+				content: `<system-reminder>${this.toolContinuation.instruction}</system-reminder>`,
+			});
+		}
 		return {
 			system: buildSystemMessages(
 				baseInstructions,
@@ -393,7 +447,11 @@ export class AgentMessageList {
 	 * Hide messages at or before the observation cursor from the LLM window.
 	 * Later calls overwrite the boundary (cursors only move forward).
 	 */
-	maskObservedMessages(cursor: { lastObservedAt: Date; lastObservedMessageId: string }): void {
+	maskObservedMessages(cursor?: { lastObservedAt: Date; lastObservedMessageId: string }): void {
+		if (!cursor) {
+			this.observationMaskBoundary = undefined;
+			return;
+		}
 		// Store adapters are an open interface: a JSON-backed one can hand back
 		// lastObservedAt as an ISO string. An unusable date would compare as NaN
 		// and mask every message, so fail open and leave the window unmasked.
@@ -417,7 +475,11 @@ export class AgentMessageList {
 	llmVisibleMessages(): AgentDbMessage[] {
 		const boundary = this.observationMaskBoundary;
 		if (!boundary) return this.all;
+		const resumedToolCallHost = this.toolContinuation?.ready
+			? this.findToolCallHost(this.toolContinuation.toolCallId)
+			: undefined;
 		return this.all.filter((m) => {
+			if (m === resumedToolCallHost) return true;
 			if (this.inputSet.has(m) && 'role' in m && m.role === 'user') return true;
 			// createdAt can be an ISO string after a checkpoint JSON round-trip. An
 			// unparseable date cannot be compared — keep the message visible rather
@@ -483,8 +545,12 @@ export class AgentMessageList {
 			historyIds: toIds(this.historySet),
 			inputIds: toIds(this.inputSet),
 			responseIds: toIds(this.responseSet),
+			...(this.toolContinuation && { toolContinuation: { ...this.toolContinuation } }),
 			...(this.earlierLoadedSkillIds.size > 0 && {
 				earlierLoadedSkillIds: [...this.earlierLoadedSkillIds],
+			}),
+			...(this.earlierCompactedToolCalls.length > 0 && {
+				earlierCompactedToolCalls: [...this.earlierCompactedToolCalls],
 			}),
 		};
 	}
@@ -504,7 +570,9 @@ export class AgentMessageList {
 			if (inputIdSet.has(msg.id)) list.inputSet.add(msg);
 			if (responseIdSet.has(msg.id)) list.responseSet.add(msg);
 		}
+		list.toolContinuation = data.toolContinuation && { ...data.toolContinuation };
 		list.addEarlierLoadedSkills(data.earlierLoadedSkillIds ?? []);
+		list.earlierCompactedToolCalls = data.earlierCompactedToolCalls ?? [];
 		list.sortAllByCreatedAt();
 		return list;
 	}

@@ -124,6 +124,9 @@ export const HANDLED_CORPUS: string[] = [
 	'={{ $json.item.name.toUpperCase($json.item.count) }}',
 	// Optional-call form (`?.()` marks the call, not the member).
 	'={{ $json.item.name.toUpperCase?.() }}',
+	"={{ $json.item.missing.toUpperCase?.() ?? 'fallback' }}",
+	"={{ $json.item.nothing.toUpperCase?.() ?? 'fallback' }}",
+	"={{ $json.item.missing?.toUpperCase?.() ?? 'fallback' }}",
 	// Optional computed members (`?.[...]`).
 	"={{ $json.item?.['name'] }}",
 	'={{ $json.item.names?.[0] }}',
@@ -187,6 +190,11 @@ export const HANDLED_CORPUS: string[] = [
 	'={{ $input.last().json.item.count }}',
 	'={{ $input.all().length }}',
 	'={{ $input.all()[0].json.item.name }}',
+	'={{ $items().length }}',
+	'={{ $items()[0].json.item.name }}',
+	"={{ $items('Source').length }}",
+	"={{ $items('Source')[0].json.item.name }}",
+	'={{ $items().map(i => i.json.item.name) }}',
 	// Array literals of literals, standing alone or as a receiver.
 	'={{ [1, 2, 3] }}',
 	"={{ ['a', 2, true, null] }}",
@@ -217,6 +225,9 @@ export const HANDLED_CORPUS: string[] = [
 	"={{ $json.item.names.map(n => n.missing?.deep ?? 'd') }}",
 	'={{ $json.item.missing?.map(n => n) }}',
 	'={{ $json.item.names?.map(n => n) }}',
+	"={{ $json.item.missing.map?.(n => n) ?? 'fallback' }}",
+	"={{ $json.item.nothing.map?.(n => n) ?? 'fallback' }}",
+	"={{ $json.item.missing?.map?.(n => n) ?? 'fallback' }}",
 	"={{ [1, 'a'].map(x => x + 1) }}",
 	// Empty receivers. (Sparse ones are pinned per engine in the parity test.)
 	'={{ $json.item.empty.some(n => true) }}',
@@ -252,11 +263,23 @@ export const HANDLED_CORPUS: string[] = [
 	"={{ $json.item.my_object.hasField('addresses') }}",
 	'={{ $json.item.count.round(1) }}',
 	'={{ $json.item.count.isEven() }}',
+	'={{ $json.item.count.format() }}',
+	"={{ $json.item.count.format('') }}",
+	'={{ $json.item.when.format() }}',
+	'={{ $json.item.name.urlEncode() }}',
+	'={{ $json.item.name.base64Decode() }}',
+	"={{ $json.item.count.format('not a locale') }}",
+	'={{ $json.item.my_object.urlEncode() }}',
+	"={{ '\\uD800'.urlEncode() }}",
+	"={{ 'a\\uD83Db'.urlEncode() }}",
+	"={{ '7aCA'.base64Decode() }}",
+	"={{ 'a@b.com'.base64Decode() }}",
 	'={{ $json.item.active.toInt() }}',
 	'={{ $json.item.when.isEmpty() }}',
 	'={{ $json.item.names.map(n => n.toTitleCase()) }}',
 	'={{ $input.first().json.item.names.first() }}',
 	"={{ $('Source').item.json.item.my_object.toJsonString() }}",
+	"={{ $json.item.active\n  ? 'a\\\n\\\nb'\n  : 'c' }}",
 ];
 
 // Fits the subset, but a runtime value falls outside what the parse proved:
@@ -319,6 +342,8 @@ export const RUNTIME_BAILOUT_CORPUS: string[] = [
 	'={{ $json.item.manyZeros.map(n => n) }}',
 	// map is bounded by the content it produces, not the element count.
 	'={{ $json.item.manyEmpty.map(s => $json.item.filler) }}',
+	// The whole item array as the result: the fixture item holds a RegExp.
+	'={{ $items() }}',
 ];
 
 export const DECLINED_CORPUS: string[] = [
@@ -392,7 +417,10 @@ export const DECLINED_CORPUS: string[] = [
 	'={{ $prevNode.name }}',
 	'={{ $workflow.id }}',
 	'={{ $position }}',
-	'={{ $items() }}',
+	// $items() takes a literal node name at most: indexes and dynamic names stay on the engine.
+	"={{ $items('Source', 0) }}",
+	'={{ $items($json.item.name) }}',
+	'={{ $items }}',
 	'={{ $item(0).$json.item.name }}',
 	'={{ Object.keys($json.item) }}',
 	'={{ $json.item[$json.item.name] }}',
@@ -479,11 +507,7 @@ export const DECLINED_CORPUS: string[] = [
 	// A comment hides the call from the extendSyntax regex.
 	'={{ $json.item.names.first /* c */ () }}',
 	'={{ $json.item.names.first // c\n () }}',
-	'={{ $json.item.count.format() }}',
-	'={{ $json.item.when.format() }}',
 	'={{ $json.item.name.extractUrlPath() }}',
-	'={{ $json.item.name.urlEncode() }}',
-	'={{ $json.item.name.base64Decode() }}',
 	'={{ $json.item.name.padStart(8) }}',
 	// sort()/fill() mutate the receiver in place; only immutable variants are
 	// allowlisted. A callback makes any call non-simple.

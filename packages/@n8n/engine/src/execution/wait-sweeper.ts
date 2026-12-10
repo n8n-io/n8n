@@ -1,6 +1,6 @@
 import type { EngineLogger } from '../logging';
 import { createConsoleLogger } from '../logging';
-import type { StepMessage, WorkQueue } from '../queue';
+import type { StepMessage, WorkQueuePublisher } from '../queue';
 import type { DueStep, StepStore } from './step-store';
 
 /** v1 resolves waits on a 60-second poll, so timer resolution matches it. */
@@ -22,7 +22,7 @@ export const DEFAULT_WAIT_SWEEP_BATCH_SIZE = 500;
  */
 export class WaitSweeper {
 	private timer: NodeJS.Timeout | undefined;
-	private stopped = false;
+	private stopped = true;
 	/** The sweep in flight, so `stop` can wait for it to settle. */
 	private sweeping: Promise<void> | undefined;
 
@@ -31,13 +31,14 @@ export class WaitSweeper {
 
 	constructor(
 		private readonly stepStore: StepStore,
-		private readonly stepQueue: WorkQueue<StepMessage>,
+		private readonly stepQueue: WorkQueuePublisher<StepMessage>,
 		private readonly logger: EngineLogger = createConsoleLogger(),
 		private readonly intervalMs: number = DEFAULT_WAIT_SWEEP_INTERVAL_MS,
 		private readonly batchSize: number = DEFAULT_WAIT_SWEEP_BATCH_SIZE,
 	) {}
 
 	start(): void {
+		this.stopped = false;
 		this.rearm();
 	}
 

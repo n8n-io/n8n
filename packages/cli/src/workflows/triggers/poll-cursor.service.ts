@@ -2,6 +2,7 @@ import { EventService } from '@n8n/backend-services';
 import { SchedulerConfig, WorkflowsConfig } from '@n8n/config';
 import type { CreateExecutionPayload, PollerCursor, PollLeaseFence } from '@n8n/db';
 import { PollerStateRepository, TransactionRunner } from '@n8n/db';
+import type { PolicyCleared } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import type { PollCursor } from 'n8n-workflow';
 
@@ -131,7 +132,9 @@ export class PollCursorService {
 	 * @param args.nodeId - Poll trigger node whose cursor is advancing.
 	 * @param args.cursor - New cursor value to store.
 	 * @param args.payload - Execution row to insert for the poll's result.
+	 * @param args.projectId - Owner project of the workflow, when the caller has it.
 	 * @param args.fence - Lease to check before writing; see `advanceCursor`.
+	 * @param args.admission - The admission token of the run that the row starts.
 	 * @returns The new execution's id, or `null` if the cursor didn't advance.
 	 * @remarks A `null` result doesn't mean someone else already did this work, only that someone else now owns it.
 	 */
@@ -140,9 +143,11 @@ export class PollCursorService {
 		nodeId: string;
 		cursor: PollCursor;
 		payload: CreateExecutionPayload;
+		projectId?: string;
 		fence?: PollLeaseFence;
+		admission: PolicyCleared<'executionAdmission'>;
 	}): Promise<{ executionId: string } | null> {
-		const { workflowId, nodeId, cursor, payload, fence } = args;
+		const { workflowId, nodeId, cursor, payload, projectId, fence, admission } = args;
 
 		return await this.measureCommit('with_execution', async () => {
 			if (this.enabled) {
@@ -155,7 +160,11 @@ export class PollCursorService {
 						fence,
 					);
 					if (advanced) {
-						const executionId = await this.executionPersistence.create(payload, ctx);
+						const executionId = await this.executionPersistence.createForAdmittedRun(
+							payload,
+							{ ...ctx, policyCleared: admission },
+							{ projectId },
+						);
 						return { value: { executionId }, advanced };
 					}
 					return { value: null, advanced };
@@ -170,17 +179,18 @@ export class PollCursorService {
 				fence,
 			);
 			if (advanced) {
-				const executionId = await this.executionPersistence.create(payload, {});
+				const executionId = await this.executionPersistence.createForAdmittedRun(
+					payload,
+					{ policyCleared: admission },
+					{ projectId },
+				);
 				return { value: { executionId }, advanced };
 			}
 			return { value: null, advanced };
 		});
 	}
 
-	/**
-	 * Commits an advance made by a poll that emitted no items, so a source that only
-	 * ever moves the cursor is not re-fetched forever.
-	 */
+	/** Commits a cursor advance that has no execution row. */
 	async commitCursorOnly(args: {
 		workflowId: string;
 		nodeId: string;

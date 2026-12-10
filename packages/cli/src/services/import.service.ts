@@ -1,3 +1,4 @@
+import { isValidSourceWorkflowId } from '@n8n/api-types';
 import { Logger, safeJoinPath } from '@n8n/backend-common';
 import type { TagEntity, ICredentialsDb, User } from '@n8n/db';
 import {
@@ -14,10 +15,13 @@ import {
 } from '@n8n/db';
 import type { PolicyCleared, PolicyViolation } from '@n8n/decorators';
 import { Service } from '@n8n/di';
+import { UserError } from '@n8n/errors';
 import { DataSource, EntityManager, In, type EntityMetadata } from '@n8n/typeorm';
+import { createReadStream } from 'fs';
 import { readdir, readFile } from 'fs/promises';
 import { Cipher } from 'n8n-core';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { createInterface } from 'readline';
 import {
 	pickVersionedSettings,
 	type INode,
@@ -48,22 +52,11 @@ import {
 } from '@/workflow-helpers';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 import { sortSubWorkflowsFirst } from '@/workflows/sub-workflow-order';
+import { summarizeTimeSaved, type TimeSavedSummary } from '@/workflows/time-saved-summary';
 import { WorkflowService } from '@/workflows/workflow.service';
 
 import { DATA_TABLE_ROWS_FILE_PREFIX } from './data-table-export.constants';
-
-/**
- * Archive file names of entity classes that were renamed while their table kept
- * its name. The exporter names each file after the entity class, so an archive
- * written before a rename still carries the old name, and an importer that only
- * knows the new class would skip it silently. Keyed by the old lowercase name,
- * the value is the current one. An entry applies only while no entity carries
- * the old name itself.
- */
-const LEGACY_ENTITY_FILE_NAMES: Readonly<Record<string, string>> = {
-	// `AgentFile` became `KnowledgeFile` when it moved into the knowledge module.
-	agentfile: 'knowledgefile',
-};
+import { restoreBinaryColumns } from './entity-archive-binary';
 
 /** The entity name an archive file was written for: `user.2.jsonl` is `user`. */
 function toArchiveBaseName(file: string): string {
@@ -86,20 +79,22 @@ export class ImportService {
 
 	private dbTags: TagEntity[] = [];
 
+	// Postgres uses SET LOCAL so the setting ends with the import transaction, also when the
+	// import returns early. A session-level SET would stay on a connection that a pooler shares.
 	private foreignKeyCommands: Record<'enable' | 'disable', Record<string, string>> = {
 		disable: {
 			sqlite: 'PRAGMA defer_foreign_keys = ON;',
 			'sqlite-pooled': 'PRAGMA defer_foreign_keys = ON;',
 			'sqlite-memory': 'PRAGMA defer_foreign_keys = ON;',
-			postgres: 'SET session_replication_role = replica;',
-			postgresql: 'SET session_replication_role = replica;',
+			postgres: 'SET LOCAL session_replication_role = replica;',
+			postgresql: 'SET LOCAL session_replication_role = replica;',
 		},
 		enable: {
 			sqlite: 'PRAGMA defer_foreign_keys = OFF;',
 			'sqlite-pooled': 'PRAGMA defer_foreign_keys = OFF;',
 			'sqlite-memory': 'PRAGMA defer_foreign_keys = OFF;',
-			postgres: 'SET session_replication_role = ORIGIN;',
-			postgresql: 'SET session_replication_role = ORIGIN;',
+			postgres: 'SET LOCAL session_replication_role = ORIGIN;',
+			postgresql: 'SET LOCAL session_replication_role = ORIGIN;',
 		},
 	};
 
@@ -131,7 +126,10 @@ export class ImportService {
 		projectId: string,
 		userId: string,
 		{ activeState = 'false' }: { activeState?: 'false' | 'fromJson' },
-	): Promise<{ violations: WorkflowImportViolations[] }> {
+	): Promise<{
+		violations: WorkflowImportViolations[];
+		imported: Array<{ workflowId: string; timeSaved: TimeSavedSummary }>;
+	}> {
 		await this.initRecords();
 
 		const user = await this.userRepository.findOneOrFail({
@@ -171,6 +169,13 @@ export class ImportService {
 				existingOwnerProjects =
 					await this.sharedWorkflowRepository.findOwnerProjectsByWorkflowIds(workflowIds);
 			}
+		}
+
+		const invalidIds = workflowIds.filter(
+			(id) => !existingWorkflowIds.has(id) && !isValidSourceWorkflowId(id),
+		);
+		if (invalidIds.length > 0) {
+			throw new UserError(`Invalid workflow ids: ${invalidIds.join(', ')}`);
 		}
 
 		const violations: WorkflowImportViolations[] = [];
@@ -343,7 +348,12 @@ export class ImportService {
 			await this.workflowIndexService.updateIndexForDraft(workflow);
 		}
 
-		return { violations };
+		const imported = insertedWorkflows.map((workflow) => ({
+			workflowId: workflow.id,
+			timeSaved: summarizeTimeSaved(workflow),
+		}));
+
+		return { violations, imported };
 	}
 
 	private sortWorkflowsForActivation(
@@ -374,7 +384,8 @@ export class ImportService {
 				source: 'import',
 			});
 		} catch (e) {
-			this.logger.error(`Failed to activate workflow ${workflowId}`, { error: ensureError(e) });
+			const error = ensureError(e);
+			this.logger.error(`Failed to activate workflow ${workflowId}: ${error.message}`, { error });
 		}
 	}
 
@@ -470,9 +481,6 @@ export class ImportService {
 		const entityTableNamesMap: Record<string, string> = {};
 		const entityFiles: Record<string, string[]> = {};
 		const dataTableFiles: Record<string, string[]> = {};
-		const presentBaseNames = new Set(
-			files.filter((file) => file.endsWith('.jsonl')).map(toArchiveBaseName),
-		);
 
 		for (const file of files) {
 			if (!file.endsWith('.jsonl')) continue;
@@ -492,8 +500,7 @@ export class ImportService {
 				continue;
 			}
 
-			const entityName = this.resolveArchiveEntityName(file, baseName, presentBaseNames);
-			if (entityName === null) continue;
+			const entityName = baseName;
 
 			// Build table names map (only need to do this once per entity)
 			if (!entityTableNamesMap[entityName]) {
@@ -523,53 +530,22 @@ export class ImportService {
 		};
 	}
 
-	/**
-	 * The entity an archive file belongs to. A file written under the old name of a
-	 * renamed entity maps to the current name, unless an entity carries the old name
-	 * again. It is skipped (null) when the directory also holds files under the
-	 * current name: one export never writes both, so the old files are leftovers of
-	 * an earlier run in the same directory.
-	 */
-	private resolveArchiveEntityName(
-		file: string,
-		baseName: string,
-		presentBaseNames: Set<string>,
-	): string | null {
-		const currentName = LEGACY_ENTITY_FILE_NAMES[baseName];
-		if (!currentName) return baseName;
-
-		const hasEntityWithOldName = this.dataSource.entityMetadatas.some(
-			(meta) => meta.name.toLowerCase() === baseName,
-		);
-		if (hasEntityWithOldName) return baseName;
-
-		if (presentBaseNames.has(currentName)) {
-			this.logger.warn(
-				`⚠️  Skipping ${file}: the directory also holds ${currentName} files, so it is a leftover of an earlier export`,
-			);
-			return null;
-		}
-
-		this.logger.info(`   ℹ️  Reading ${file} as ${currentName} (entity renamed since the export)`);
-		return currentName;
-	}
-
-	/**
-	 * Read and parse JSONL file content
-	 * @param filePath - Path to the JSONL file
-	 * @param customEncryptionKey - Optional custom encryption key
-	 * @returns Array of parsed entity objects
-	 */
-	async readEntityFile(
+	/** Rows of each encrypted line of an archive file, read one line at a time. */
+	async *readEntityBlocks(
 		filePath: string,
 		customEncryptionKey?: string,
-	): Promise<Array<Record<string, unknown>>> {
-		const content = await readFile(filePath, 'utf8');
-		const entities: Array<Record<string, unknown>> = [];
+	): AsyncGenerator<Array<Record<string, unknown>>> {
 		const entitySchema = z.record(z.string(), z.unknown());
+		const blocks = createInterface({
+			input: createReadStream(filePath, 'utf8'),
+			crlfDelay: Infinity,
+		});
 
-		for (const block of content.split('\n')) {
+		for await (const block of blocks) {
+			if (!block) continue;
+
 			const lines = (await this.cipher.decryptV2(block, customEncryptionKey)).split(/\r?\n/);
+			const entities: Array<Record<string, unknown>> = [];
 
 			for (let i = 0; i < lines.length; i++) {
 				const line = lines[i].trim();
@@ -588,8 +564,19 @@ export class ImportService {
 					);
 				}
 			}
-		}
 
+			yield entities;
+		}
+	}
+
+	async readEntityFile(
+		filePath: string,
+		customEncryptionKey?: string,
+	): Promise<Array<Record<string, unknown>>> {
+		const entities: Array<Record<string, unknown>> = [];
+		for await (const block of this.readEntityBlocks(filePath, customEncryptionKey)) {
+			entities.push(...block);
+		}
 		return entities;
 	}
 
@@ -756,19 +743,18 @@ export class ImportService {
 				this.logger.info(`   📋 Target table: ${tableName}`);
 
 				let entityCount = 0;
-				await Promise.all(
-					files.map(async (filePath) => {
-						this.logger.info(`   📁 Reading file: ${filePath}`);
+				for (const filePath of files) {
+					this.logger.info(`   📁 Reading file: ${filePath}`);
 
-						const entities: Array<Record<string, unknown>> = await this.readEntityFile(
-							filePath,
-							customEncryptionKey,
-						);
+					for await (const entities of this.readEntityBlocks(filePath, customEncryptionKey)) {
 						this.logger.info(`      Found ${entities.length} entities`);
 
 						await Promise.all(
 							entities.map(async (entity) => {
-								const normalizedEntity = this.normalizeEntityJsonColumns(entity, entityMetadata);
+								const normalizedEntity = this.normalizeEntityJsonColumns(
+									restoreBinaryColumns(entity, entityMetadata),
+									entityMetadata,
+								);
 								const columns = Object.keys(normalizedEntity);
 								const columnNames = columns.map(this.dataSource.driver.escape).join(', ');
 								const columnValues = columns.map((key) => `:${key}`).join(', ');
@@ -784,8 +770,8 @@ export class ImportService {
 						);
 
 						entityCount += entities.length;
-					}),
-				);
+					}
+				}
 
 				this.logger.info(`   ✅ Completed ${entityName}: ${entityCount} entities imported`);
 				totalEntitiesImported += entityCount;

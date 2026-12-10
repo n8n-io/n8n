@@ -17,12 +17,14 @@ import type {
 	SkillSourceDiscovery,
 	ListSkillSourceCredentialsQueryDto,
 	ListSkillSourceRepositoriesQueryDto,
+	ListSkillSourcesQueryDto,
 } from '@n8n/api-types';
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 
 import * as api from './skills.api';
 import type { SkillListQuery } from './skills.api';
@@ -30,6 +32,7 @@ import type { SkillListQuery } from './skills.api';
 /** The skills list in Settings > Context > Skills. */
 export const useSkillsStore = defineStore('contextSkills', () => {
 	const rootStore = useRootStore();
+	const settingsStore = useSettingsStore();
 
 	const skills = ref<SkillListItem[]>([]);
 	const count = ref(0);
@@ -156,9 +159,9 @@ export const useSkillsStore = defineStore('contextSkills', () => {
 	const { next: nextSourcesRead } = useLatestFetch();
 
 	/** The sources that the user can see. A newer read wins, as for skills. */
-	async function fetchSources() {
+	async function fetchSources(query?: ListSkillSourcesQueryDto) {
 		const isLatest = nextSourcesRead();
-		const response = await api.listSkillSources(rootStore.restApiContext);
+		const response = await api.listSkillSources(rootStore.restApiContext, query);
 		if (!isLatest()) return undefined;
 		sources.value = response;
 		return response;
@@ -207,7 +210,15 @@ export const useSkillsStore = defineStore('contextSkills', () => {
 		return await api.acceptSkillSourceUpdates(rootStore.restApiContext, sourceId, payload);
 	}
 
+	async function setSkillSyncEnabled(enabled: boolean) {
+		const saved = await api.updateSkillSyncSettings(rootStore.restApiContext, { enabled });
+		if (settingsStore.moduleSettings.skills) {
+			settingsStore.moduleSettings.skills.skillSyncEnabled = saved.enabled;
+		}
+	}
+
 	return {
+		setSkillSyncEnabled,
 		previewSourceMove,
 		moveSource,
 		skills,

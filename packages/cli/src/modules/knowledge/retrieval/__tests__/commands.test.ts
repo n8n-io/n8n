@@ -26,6 +26,11 @@ const filesByPath = new Map([[mobyDickFile.file, mobyDickFile]]);
 const bearerSecret = 'Authorization: Bearer abc.def-ghi_jkl/mno=012345678901234567890123456789';
 const knowledgePaths = getKnowledgeMirrorPaths('daytona');
 
+/** A single-quoted argument as it appears inside the single-quoted `bash -c` script. */
+function innerQuoted(value: string): string {
+	return `'\\''${value}'\\''`;
+}
+
 function rgEvent(
 	type: 'match' | 'context',
 	lineNumber: number,
@@ -50,8 +55,8 @@ describe('agent knowledge commands', () => {
 				path: ['moby-dick.txt', 'extracts.txt'],
 				output_mode: 'content',
 				head_limit: 5,
-				'-C': 3,
-				'-i': true,
+				context_lines: 3,
+				case_insensitive: true,
 			});
 
 			expect(parsed.success).toBe(true);
@@ -121,6 +126,12 @@ describe('agent knowledge commands', () => {
 					'-A': 1,
 				}).success,
 			).toBe(false);
+
+			for (const flag of ['-C', 'C', '-i']) {
+				expect(
+					searchKnowledgeTextInputSchema.safeParse({ pattern: 'Moby Dick', [flag]: 1 }).success,
+				).toBe(false);
+			}
 		});
 	});
 
@@ -131,7 +142,7 @@ describe('agent knowledge commands', () => {
 					pattern: 'Moby Dick|white whale',
 					path: ['moby-dick.txt', 'extracts.txt'],
 					head_limit: 5,
-					'-C': 3,
+					context_lines: 3,
 				},
 				['moby-dick.txt', 'extracts.txt'],
 			);
@@ -168,7 +179,7 @@ describe('agent knowledge commands', () => {
 
 		it('limits content output by top-level ripgrep match events only', () => {
 			const command = buildSearchKnowledgeTextCommand(
-				{ pattern: 'Moby Dick', path: [mobyDickFile.file], '-C': 1 },
+				{ pattern: 'Moby Dick', path: [mobyDickFile.file], context_lines: 1 },
 				[mobyDickFile.file],
 			);
 
@@ -225,25 +236,70 @@ describe('agent knowledge commands', () => {
 			expect(command).toContain(`${knowledgePaths.filesDir}/stale.txt`);
 		});
 
-		it('rejects names that look like path traversal', () => {
-			expect(() =>
-				buildMirrorFinalizeCommand(
-					['../secret'],
-					[],
-					[{ file: '../secret', fileId: 'file-1' }],
-					knowledgePaths,
-					'sync-1',
-				),
-			).toThrow();
-			expect(() =>
-				buildMirrorFinalizeCommand(
-					[],
-					[],
-					[{ file: 'nested/name.txt', fileId: 'file-1' }],
-					knowledgePaths,
-					'sync-1',
-				),
-			).toThrow();
+		it('makes the directory of a collection before moving its files into it', () => {
+			const command = buildMirrorFinalizeCommand(
+				['handbook/leave.txt', 'handbook/expenses.txt', 'docs/api.txt', 'own.txt'],
+				[],
+				[
+					{ file: 'handbook/leave.txt', fileId: 'file-1' },
+					{ file: 'handbook/expenses.txt', fileId: 'file-2' },
+					{ file: 'docs/api.txt', fileId: 'file-3' },
+					{ file: 'own.txt', fileId: 'file-4' },
+				],
+				knowledgePaths,
+				'sync-1',
+			);
+
+			expect(command).toContain(
+				`mkdir -p ${knowledgePaths.filesDir} ${innerQuoted(`${knowledgePaths.filesDir}/handbook`)} ${innerQuoted(`${knowledgePaths.filesDir}/docs`)} &&`,
+			);
+			expect(command).toContain(
+				`mv ${innerQuoted(`${knowledgePaths.stagingDir}/sync-1/handbook/leave.txt`)} ${innerQuoted(`${knowledgePaths.filesDir}/handbook/leave.txt`)}`,
+			);
+			expect(command).toContain('file-1\thandbook/leave.txt');
+			expect(command).not.toContain('rmdir');
+		});
+
+		it('removes the directory of a collection once its last file is deleted', () => {
+			const command = buildMirrorFinalizeCommand(
+				[],
+				['handbook/leave.txt', 'handbook/expenses.txt', 'own.txt'],
+				[],
+				knowledgePaths,
+				'sync-1',
+			);
+
+			expect(command).toContain(`mkdir -p ${knowledgePaths.filesDir} &&`);
+			expect(command).toContain(
+				`rm -f ${innerQuoted(`${knowledgePaths.filesDir}/handbook/leave.txt`)} ${innerQuoted(`${knowledgePaths.filesDir}/handbook/expenses.txt`)} ${innerQuoted(`${knowledgePaths.filesDir}/own.txt`)}`,
+			);
+			expect(command).toContain(
+				`&& { rmdir ${innerQuoted(`${knowledgePaths.filesDir}/handbook`)} 2>/dev/null || true; } &&`,
+			);
+		});
+
+		it('rejects names that look like path traversal, and paths deeper than one collection directory', () => {
+			const rejected = [
+				'../secret',
+				'handbook/../secret',
+				'a/b/c.txt',
+				'/handbook/a.txt',
+				'handbook/',
+			];
+			for (const file of rejected) {
+				expect(() =>
+					buildMirrorFinalizeCommand(
+						[file],
+						[],
+						[{ file, fileId: 'file-1' }],
+						knowledgePaths,
+						'sync-1',
+					),
+				).toThrow();
+				expect(() =>
+					buildMirrorFinalizeCommand([], [file], [], knowledgePaths, 'sync-1'),
+				).toThrow();
+			}
 		});
 	});
 
@@ -258,7 +314,7 @@ describe('agent knowledge commands', () => {
 			const parsed = parseRipgrepContentOutput(
 				output,
 				filesByPath,
-				getSearchContextWindow({ '-C': 1 }),
+				getSearchContextWindow({ context_lines: 1 }),
 			);
 
 			expect(parsed.incomplete).toBe(false);
@@ -279,11 +335,11 @@ describe('agent knowledge commands', () => {
 			]);
 		});
 
-		it('omits context when -C is zero', () => {
+		it('omits context when context_lines is zero', () => {
 			const parsed = parseRipgrepContentOutput(
 				rgEvent('match', 10, 'match'),
 				filesByPath,
-				getSearchContextWindow({ '-C': 0 }),
+				getSearchContextWindow({ context_lines: 0 }),
 			);
 
 			expect(parsed.matches[0].context).toBeUndefined();
@@ -298,7 +354,7 @@ describe('agent knowledge commands', () => {
 			const parsed = parseRipgrepContentOutput(
 				output,
 				filesByPath,
-				getSearchContextWindow({ '-C': 1 }),
+				getSearchContextWindow({ context_lines: 1 }),
 			);
 			const match = parsed.matches[0];
 

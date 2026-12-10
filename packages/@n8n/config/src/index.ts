@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { ActivityLogConfig } from './configs/activity-log.config';
 import { AgentsConfig } from './configs/agents.config';
@@ -52,7 +52,6 @@ import { SecurityConfig } from './configs/security.config';
 import { SentryConfig } from './configs/sentry.config';
 import { SsoConfig } from './configs/sso.config';
 import { SsrfProtectionConfig } from './configs/ssrf-protection.config';
-import { TagsConfig } from './configs/tags.config';
 import { TemplatesConfig } from './configs/templates.config';
 import { UserManagementConfig } from './configs/user-management.config';
 import { VersionNotificationsConfig } from './configs/version-notifications.config';
@@ -61,7 +60,7 @@ import { WorkflowHistoryConfig } from './configs/workflow-history.config';
 import { WorkflowsConfig } from './configs/workflows.config';
 import { Config, Env, Nested } from './decorators';
 
-export { Config, Env, Nested } from './decorators';
+export { Config, Env, Nested, readEnvValue } from './decorators';
 export { AiConfig } from './configs/ai.config';
 export { DatabaseConfig, SqliteConfig, statementTimeoutSeconds } from './configs/database.config';
 export { InstanceSettingsConfig } from './configs/instance-settings-config';
@@ -119,6 +118,7 @@ export { ExpressionEngineConfig } from './configs/expression-engine.config';
 export { TracingSourcesConfig } from './configs/tracing-sources.config';
 export { PasswordConfig } from './configs/password.config';
 export { AgentsConfig } from './configs/agents.config';
+export { isHumanReviewEnabled, setHumanReviewFlagResolver } from './configs/agents-human-review';
 export { CompressionNodeConfig } from './configs/compression.config';
 export { RedisConfig } from './configs/redis.config';
 export { SchedulerConfig } from './configs/scheduler.config';
@@ -243,9 +243,6 @@ export class GlobalConfig {
 
 	@Nested
 	aiBuilder: AiBuilderConfig;
-
-	@Nested
-	tags: TagsConfig;
 
 	@Nested
 	workflowHistory: WorkflowHistoryConfig;

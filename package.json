@@ -1,17 +1,17 @@
 {
   "name": "n8n-monorepo",
-  "version": "2.49.0",
+  "version": "3.6.0",
   "private": true,
   "engines": {
-    "node": ">=24.0.0",
+    "node": ">=26.0.0",
     "pnpm": ">=12.4.2"
   },
   "packageManager": "pnpm@12.4.2",
   "scripts": {
     "prepare": "node scripts/prepare.mjs",
     "preinstall": "node scripts/block-npm-install.js",
-    "build": "turbo run build",
-    "build:unchecked": "turbo run build:unchecked",
+    "build": "turbo run build build:lint-config build:test-tooling",
+    "build:unchecked": "turbo run build:unchecked build:lint-config build:test-tooling",
     "build:n8n": "node scripts/build-n8n.mjs",
     "build:deploy": "node scripts/build-n8n.mjs",
     "build:docker": "node scripts/build-n8n.mjs && node scripts/dockerize-n8n.mjs",
@@ -51,6 +51,7 @@
     "seed:account:check": "node scripts/instance-seeding/checkPreferenceProfile.mjs",
     "seed:test": "node --test scripts/instance-seeding/*.test.mjs",
     "nathan": "node scripts/nathan.mjs",
+    "rig": "node scripts/experimental/rig/bin/rig.mjs",
     "agent:setup": "node scripts/agent-setup.mjs",
     "agent:lint": "node scripts/agent-check.mjs lint",
     "agent:typecheck": "node scripts/agent-check.mjs typecheck",
@@ -85,7 +86,7 @@
     "mutate:diff": "node scripts/mutation-health/mutate.mjs --diff",
     "test": "turbo run test",
     "test:ci": "turbo run test --continue --concurrency=1",
-    "test:ci:frontend": "turbo run test --continue --filter='./packages/frontend/**' --filter='./packages/modules/*/frontend'",
+    "test:ci:frontend": "turbo run test --continue --concurrency=2 --filter='./packages/frontend/**' --filter='./packages/modules/*/frontend'",
     "test:ci:frontend:changed": "turbo run test:changed --continue --filter='./packages/frontend/**' --filter='./packages/modules/*/frontend'",
     "test:ci:backend": "turbo run test --continue --concurrency=1 --filter='!./packages/frontend/**' --filter='!./packages/modules/*/frontend'",
     "test:ci:backend:unit": "turbo run test:unit --continue --concurrency=2 --filter='!./packages/frontend/**' --filter='!./packages/modules/*/frontend'",
@@ -107,8 +108,6 @@
   "devDependencies": {
     "@biomejs/biome": "^1.9.0",
     "@dotenvx/dotenvx": "^1.40.0",
-    "@n8n/eslint-config": "workspace:*",
-    "@n8n/module-cli": "workspace:*",
     "@stryker-mutator/core": "catalog:",
     "@stryker-mutator/vitest-runner": "catalog:",
     "@types/node": "*",

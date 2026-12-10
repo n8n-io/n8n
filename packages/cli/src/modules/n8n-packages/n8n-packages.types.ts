@@ -1,5 +1,11 @@
 import type { AgentImportIssue } from './entities/agent/agent-import.types';
-import type { ImportedAgentChannel, PolicyViolation } from '@n8n/api-types';
+import type {
+	ImportedAgentChannel,
+	PolicyViolation,
+	ImportedSkillSummary,
+	SkillImportCounts,
+	SkillImportIssue,
+} from '@n8n/api-types';
 import type { OperationContext, User } from '@n8n/db';
 import type { Readable } from 'node:stream';
 
@@ -26,6 +32,7 @@ import type {
 	WorkflowArchiveForbidden,
 	WorkflowConflict,
 	WorkflowFolderConflict,
+	WorkflowWriteForbidden,
 } from './entities/workflow/workflow-import.types';
 import type {
 	WorkflowPublishingOutcome,
@@ -122,8 +129,10 @@ export const ExportVersionPolicy = {
 } as const;
 
 export const CredentialExportPolicy = {
-	/** Bundles expression-valued fields from credential data. A literal travels only when it decides whether a field with a bundled expression shows. */
+	/** Bundles expression-valued fields from credential data. A literal travels only when it decides whether a field with a bundled expression shows.*/
 	ExpressionValuesOnly: 'expression-values-only',
+	/** Bundles expressions and settings (toggles, dropdowns, numbers) and names the fields that stay behind. */
+	ExpressionsAndSettings: 'expressions-and-settings',
 	/** Keeps credential data out of the package; credential.json carries id, name and type only. */
 	NoValues: 'no-values',
 } as const;
@@ -261,8 +270,17 @@ export type TagMissingMode = (typeof TagMissingMode)[keyof typeof TagMissingMode
 
 export type TagConflictPolicy = (typeof TagConflictPolicy)[keyof typeof TagConflictPolicy];
 
+export const PreferenceConflictPolicy = { Fail: 'fail', Skip: 'skip', Replace: 'replace' } as const;
+export type PreferenceConflictPolicy =
+	(typeof PreferenceConflictPolicy)[keyof typeof PreferenceConflictPolicy];
+
 export interface ExportPackageRequest {
+	preferenceIds?: string[];
+	includePreferences?: boolean;
 	user: User;
+	skillIds?: string[];
+	/** Include every Skill owned by the selected projects. */
+	includeSkills?: boolean;
 	/** The caller's operation context. Audit events read the login of a service account from it. */
 	ctx?: OperationContext;
 	agentIds?: string[];
@@ -277,6 +295,18 @@ export interface ExportPackageRequest {
 	projectWorkflowIds?: string[];
 	/** With `projectWorkflowIds`, also export these folders and the folders above them. */
 	projectFolderIds?: string[];
+	/**
+	 * Promotions only. Also writes these credentials, without a requirement row, so a project can
+	 * promote a credential that none of its selected workflows uses. Each id must be owned by one
+	 * of `projectIds`: the caller checks it.
+	 */
+	projectCredentialIds?: string[];
+	/**
+	 * Promotions only. Writes a required credential only when one of `projectIds` owns it, in the
+	 * folder of that project. A credential of another project, or without an owner project, keeps
+	 * its requirement row and gets no file. Default: every readable credential gets a file.
+	 */
+	omitCredentialsOutsideExportedProjects?: boolean;
 	/** Internal opt-out for callers that cannot import Agents or Agent folders yet. */
 	includeAgents?: boolean;
 	includeVariableValues?: boolean;
@@ -292,7 +322,13 @@ export interface ExportPackageRequest {
 export type PackageImportSource = 'package-import' | 'git-pull';
 
 export type ImportRequest = {
+	preferenceConflictPolicy?: PreferenceConflictPolicy;
+	deletedPreferenceIds?: string[];
 	user: User;
+	/** Omit to use the explicit Skill selection in the package. */
+	skillIds?: string[];
+	/** Destination Skills to remove explicitly. */
+	deletedSkillIds?: string[];
 	/** The caller's operation context. Audit events read the login of a service account from it. */
 	ctx?: OperationContext;
 	projectId?: string;
@@ -310,9 +346,19 @@ export type ImportRequest = {
 	ImportVariableProperties &
 	ImportTagProperties;
 
-export type ImportPackageRequest = ImportRequest & {
-	packageBuffer: Buffer;
+/**
+ * Only promotions can leave a credential unresolved or leave projects out. A public import
+ * request with one of these options does not compile.
+ */
+type PromotionOnlyOptions = {
+	allowUnresolvedCredentialIds?: never;
+	excludedProjectIds?: never;
 };
+
+export type ImportPackageRequest = ImportRequest &
+	PromotionOnlyOptions & {
+		packageBuffer: Buffer;
+	};
 
 /**
  * Import only the selected workflows and folders. Do not add referenced sub-workflows to the
@@ -322,12 +368,18 @@ export type ImportPackageRequest = ImportRequest & {
  * References to deleted workflows remain unchanged.
  */
 export interface ImportSelection {
+	selectedPreferenceIds?: string[];
+	deletedPreferenceIds?: string[];
 	/** Source project ID from the package. */
 	selectedProjectId: string;
 	/** Source workflow IDs from the selected project. */
 	selectedWorkflowIds: string[];
+	selectedSkillIds?: string[];
+	deletedSkillIds?: string[];
 	/** Source folder IDs from the selected project. Their parents come along. */
 	selectedFolderIds?: string[];
+	/** Source credential IDs from the selected project. Promotion-only. */
+	selectedCredentialIds?: string[];
 	/** Destination workflow IDs to remove. */
 	deletedWorkflowIds?: string[];
 }
@@ -342,6 +394,7 @@ export interface ImportSelection {
  * promotions set it), and `projectConflictPolicy` (defaults to `merge`; only promotions set it).
  */
 export type ImportSelectionRequest = {
+	preferenceConflictPolicy?: PreferenceConflictPolicy;
 	user: User;
 	/** The caller's operation context. Audit events read the login of a service account from it. */
 	ctx?: OperationContext;
@@ -364,9 +417,10 @@ export type ImportSelectionRequest = {
 	projectConflictPolicy?: ProjectConflictPolicy;
 } & PromotionLayoutProperties;
 
-export type ImportPackageSelectionRequest = ImportSelectionRequest & {
-	packageBuffer: Buffer;
-};
+export type ImportPackageSelectionRequest = ImportSelectionRequest &
+	PromotionOnlyOptions & {
+		packageBuffer: Buffer;
+	};
 
 export type ImportCredentialProperties = {
 	credentialMatchingMode: CredentialMatchingMode;
@@ -405,11 +459,28 @@ export type PromotionLayoutProperties = {
 	layoutConflictPolicy?: LayoutConflictPolicy;
 	/** Omitted means `allow`. */
 	credentialPersonalRoute?: CredentialPersonalRoute;
+	/**
+	 * Source ids of the credentials that the import can leave unresolved. Omitted means none.
+	 * For such a credential that this instance does not hold, the import raises no issue and
+	 * creates nothing, and the workflows keep the reference of the package. Each other
+	 * unresolved credential blocks the import.
+	 *
+	 * The option never prevents a match. A credential that the matching mode of the caller
+	 * finds, by id or by name, is used. Promotions match by id only.
+	 */
+	allowUnresolvedCredentialIds?: string[];
+	/** The package projects that the import leaves out. Omitted means none. */
+	excludedProjectIds?: ReadonlySet<string>;
+	/**
+	 * The scope that an import into an existing project needs. Omitted means `project:update`.
+	 * A project Apply uses `promotions:apply`, so that the "Who can apply" setting decides.
+	 */
+	projectWriteScope?: 'project:update' | 'promotions:apply';
 };
 
 export type ResolvedImportRequest = ImportRequest & ResolvedImportFolderProperties;
 
-export type ResolvedImportPackageRequest = ImportPackageRequest & ResolvedImportFolderProperties;
+export type ResolvedImportPackageRequest = ResolvedImportRequest & { packageBuffer: Buffer };
 
 /**
  * Whether a matched folder or workflow that sits somewhere else in the package moves to that place.
@@ -470,7 +541,7 @@ export interface ImportContext {
 export type ImportPackageEventOptions = Required<ImportCredentialProperties> &
 	Omit<ImportWorkflowProperties, 'idPolicy' | 'publishingPolicy'> &
 	ImportProjectProperties &
-	ResolvedImportFolderProperties &
+	Omit<ResolvedImportFolderProperties, 'excludedProjectIds'> &
 	ImportDataTableProperties &
 	ImportVariableProperties &
 	ImportTagProperties & {
@@ -540,6 +611,7 @@ export type ImportPackageEventCounts = {
 /** Per-entity counts for an export, carried on `n8n-package-exported` for telemetry. */
 export type ExportPackageEventCounts = {
 	agents: number;
+	skills?: number;
 	workflows: number;
 	folders: number;
 	credentials: number;
@@ -555,7 +627,7 @@ export type ExportPackageEventCounts = {
  * the requested id counts.
  */
 export interface ExportPackageSummary {
-	counts: ExportPackageEventCounts;
+	counts: ExportPackageEventCounts & { preferences?: number };
 }
 
 /**
@@ -676,12 +748,20 @@ export type ImportPlanMode = 'enforce' | 'check';
  * The import aborts when any are present.
  */
 export type BlockingIssue =
+	| {
+			type: 'preference-conflict';
+			kind: 'conflict' | 'forbidden' | 'invalid' | 'unavailable';
+			preferenceId?: string;
+			message: string;
+	  }
+	| SkillImportIssue
 	| AgentImportIssue
 	| ({ type: 'workflow-conflict' } & WorkflowConflict)
 	| ({ type: 'workflow-lineage-conflict' } & WorkflowLineageConflict)
 	| ({ type: 'workflow-id-conflict' } & WorkflowIdConflict)
 	| ({ type: 'workflow-folder-conflict' } & WorkflowFolderConflict)
 	| ({ type: 'workflow-archive-forbidden' } & WorkflowArchiveForbidden)
+	| ({ type: 'workflow-write-forbidden' } & WorkflowWriteForbidden)
 	| {
 			type: 'credential-unresolved';
 			kind: 'not_found' | 'unknown_type' | 'source_not_found' | 'type_mismatch';
@@ -702,6 +782,10 @@ export type BlockingIssue =
 	| ({ type: 'workflow-removal-forbidden' } & WorkflowRemovalFailure)
 	| ({ type: 'workflow-removal-conflict' } & WorkflowRemovalConflict)
 	| ({ type: 'folder-removal-forbidden' } & FolderRemovalFailure)
+	| ({
+			type: 'folder-write-forbidden';
+			usedBy: PackageRequirementConsumer[];
+	  } & FolderWriteForbidden)
 	| ({
 			type: 'data-table-unresolved';
 			usedBy: PackageRequirementConsumer[];
@@ -776,6 +860,14 @@ export interface FolderRemovalFailure {
 	folderId: string;
 	name: string;
 	projectId: string;
+}
+
+/** A folder that the import must create or change, but the user's project role does not allow it. */
+export interface FolderWriteForbidden {
+	sourceFolderId: string;
+	name: string;
+	projectId: string;
+	action: 'create' | 'update';
 }
 
 /**
@@ -883,10 +975,23 @@ export interface ImportTagSummary {
 	skipped: string[];
 }
 
+export interface ImportedPreferenceSummary {
+	id: string;
+	scope: 'instance' | 'project' | 'user';
+	projectId?: string;
+	status: 'created' | 'updated' | 'deleted' | 'skipped';
+}
+
 export interface ImportResult {
+	preferences?: ImportedPreferenceSummary[];
 	package: ImportPackageSummary;
+	skills?: ImportedSkillSummary[];
 	agents: ImportedAgentSummary[];
-	counts: { agents: ImportStatusCounts };
+	counts: {
+		agents: ImportStatusCounts;
+		preferences?: { created: number; updated: number; removed: number; skipped: number };
+		skills?: SkillImportCounts;
+	};
 	workflows: ImportedWorkflowSummary[];
 	/** Workflows the package did not contain, removed under `folderConflictPolicy=overwrite`. */
 	removedWorkflows: RemovedWorkflowSummary[];

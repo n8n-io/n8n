@@ -46,9 +46,8 @@ import {
 	MESSAGE_AN_AGENT_NODE_TYPE,
 	NO_OP_NODE_TYPE,
 	STICKY_NODE_TYPE,
-	UPDATE_WEBHOOK_ID_NODE_TYPES,
-	VIEWS,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	AddConnectionCommand,
 	AddNodeCommand,
@@ -61,6 +60,7 @@ import {
 	ReplaceNodeParametersCommand,
 	UpdateNodeGroupCommand,
 } from '@/app/models/history';
+import type { NodeVersionConnection, RevertChangeNodeVersionPayload } from '@/app/models/history';
 import * as workflowsApi from '@/app/api/workflows';
 import { useCanvasStore } from '@/app/stores/canvas.store';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
@@ -83,6 +83,7 @@ import {
 import type {
 	CanvasConnection,
 	CanvasConnectionCreateData,
+	CanvasConnectionEndpoints,
 	CanvasConnectionPort,
 	CanvasNode,
 	CanvasNodeMoveEvent,
@@ -95,6 +96,7 @@ import {
 	mapLegacyConnectionsToCanvasConnections,
 	mapLegacyConnectionToCanvasConnection,
 	parseCanvasConnectionHandleString,
+	getMainHandleOffset,
 } from '@/features/workflows/canvas/canvas.utils';
 import * as NodeViewUtils from '@/app/utils/nodeViewUtils';
 import {
@@ -103,11 +105,11 @@ import {
 	CONFIGURATION_NODE_SIZE,
 	DEFAULT_NODE_SIZE,
 	DEFAULT_VIEWPORT_BOUNDARIES,
-	generateOffsets,
 	getNodesGroupSize,
 	PUSH_NODES_OFFSET,
 	HORIZONTAL_NODE_STEP,
 	NODE_X_SPACING,
+	type NextNodeSlotFan,
 	getNodeSizeFromPorts,
 	isPositionBlocked,
 	snapToGrid,
@@ -118,7 +120,7 @@ import {
 	getAgentNodeHandleOffset,
 	isAgentNodeV2,
 } from '@/features/agents/utils/agentNode';
-import type { Connection } from '@vue-flow/core';
+import type { Rect } from '@vue-flow/core';
 import type {
 	IConnection,
 	IConnections,
@@ -219,6 +221,19 @@ type AddNodeOptions = AddNodesBaseOptions & {
 	openNDV?: boolean;
 	isAutoAdd?: boolean;
 	actionName?: string;
+	/** Places a node without a position in the next-node slot of this node, moved by `offset` */
+	placeAfter?: { node: INodeUi; offset?: XYPosition };
+};
+
+type NextNodeSlotAfterOptions = {
+	/** The node that the new node comes after */
+	source: INodeUi;
+	/** Read from the node types store when not given */
+	sourceTypeDescription?: INodeTypeDescription;
+	/** The node to place */
+	node: INodeUi;
+	nodeTypeDescription: INodeTypeDescription;
+	fan?: NextNodeSlotFan;
 };
 
 export function useCanvasOperations() {
@@ -507,6 +522,113 @@ export function useCanvasOperations() {
 		newParameters: INodeParameters,
 	) {
 		replaceNodeParameters(nodeId, newParameters, currentParameters);
+	}
+
+	/** Every connection of the node, by node id. */
+	function getNodeConnectionsById(nodeName: string): NodeVersionConnection[] {
+		const idOf = (name: string) => workflowDocumentStore.value.getNodeByName(name)?.id;
+		const nodeId = idOf(nodeName);
+		if (!nodeId) return [];
+		const result: NodeVersionConnection[] = [];
+		const add = (source: IConnection, target: IConnection) => {
+			const sourceId = idOf(source.node);
+			const targetId = idOf(target.node);
+			if (!sourceId || !targetId) return;
+			result.push([
+				{ nodeId: sourceId, type: source.type, index: source.index },
+				{ nodeId: targetId, type: target.type, index: target.index },
+			]);
+		};
+		const outgoing = workflowDocumentStore.value.outgoingConnectionsByNodeName(nodeName);
+		for (const [type, outputs] of Object.entries(outgoing) as Array<
+			[NodeConnectionType, NodeInputConnections]
+		>) {
+			outputs.forEach((targets, index) =>
+				targets?.forEach((target) => add({ node: nodeName, type, index }, target)),
+			);
+		}
+		const incoming = workflowDocumentStore.value.incomingConnectionsByNodeName(nodeName);
+		for (const [type, inputs] of Object.entries(incoming) as Array<
+			[NodeConnectionType, NodeInputConnections]
+		>) {
+			inputs.forEach((sources, index) =>
+				sources?.forEach((source) => {
+					// A connection to itself is already in the outgoing list.
+					if (source.node !== nodeName) add(source, { node: nodeName, type, index });
+				}),
+			);
+		}
+		return result;
+	}
+
+	function toNamedConnection([source, target]: NodeVersionConnection):
+		| [IConnection, IConnection]
+		| undefined {
+		const sourceNode = workflowDocumentStore.value.getNodeById(source.nodeId);
+		const targetNode = workflowDocumentStore.value.getNodeById(target.nodeId);
+		if (!sourceNode || !targetNode) return undefined;
+		return [
+			{ node: sourceNode.name, type: source.type, index: source.index },
+			{ node: targetNode.name, type: target.type, index: target.index },
+		];
+	}
+
+	// Must stay synchronous: the command reads what `onBeforeRevert` captured right after `emit`. The caller enforces read-only.
+	function revertChangeNodeVersion({
+		nodeId,
+		restoreTo,
+		fromVersion,
+		connections,
+		onBeforeRevert,
+		onStale,
+	}: RevertChangeNodeVersionPayload) {
+		const liveNode = workflowDocumentStore.value.getNodeById(nodeId);
+		// Only revert a node that is on the version the command expects to leave.
+		if (!liveNode || liveNode.typeVersion !== fromVersion) {
+			onStale();
+			return;
+		}
+
+		const { name } = liveNode;
+		const liveConnections = getNodeConnectionsById(name);
+		onBeforeRevert(liveNode, liveConnections);
+
+		// Edits after the update can move connections without a history entry, so the two lists are compared.
+		// A connection in both lists stays in place: on the legacy execution order, list order decides which branch runs first.
+		const keyOf = (connection: NodeVersionConnection) => JSON.stringify(connection);
+		const liveKeys = new Set(liveConnections.map(keyOf));
+		const storedKeys = new Set(connections.map(keyOf));
+		liveConnections
+			.filter((connection) => !storedKeys.has(keyOf(connection)))
+			.map(toNamedConnection)
+			.forEach((connection) => {
+				if (connection) revertCreateConnection(connection);
+			});
+		const hasCredentials =
+			restoreTo.credentials !== undefined || liveNode.credentials !== undefined;
+		// The node write comes before the restore: a connection is checked against the ports of the node's version.
+		workflowDocumentStore.value.setNodeTypeVersion(
+			name,
+			restoreTo.typeVersion,
+			deepCopy(restoreTo.parameters),
+		);
+		if (hasCredentials) {
+			workflowDocumentStore.value.updateNodeProperties({
+				name,
+				properties: { credentials: deepCopy(restoreTo.credentials) },
+			});
+		}
+		// A connection to a node that is gone stays removed.
+		connections
+			.filter((connection) => !liveKeys.has(keyOf(connection)))
+			.map(toNamedConnection)
+			.forEach((connection) => {
+				if (connection) revertDeleteConnection(connection);
+			});
+
+		nodeHelpers.updateNodeParameterIssuesByName(name);
+		nodeHelpers.updateNodeCredentialIssuesByName(name);
+		nodeHelpers.updateNodeInputIssuesByName(name);
 	}
 
 	/**
@@ -1170,11 +1292,7 @@ export function useCanvasOperations() {
 		}
 	}
 
-	async function addNodes(
-		nodes: AddedNodesAndConnections['nodes'],
-		{ viewport, ...options }: AddNodesOptions = {},
-	) {
-		let insertPosition = options.position;
+	async function addNodes(nodes: AddedNodesAndConnections['nodes'], options: AddNodesOptions = {}) {
 		let lastAddedNode: INodeUi | undefined;
 		const addedNodes: INodeUi[] = [];
 
@@ -1203,7 +1321,13 @@ export function useCanvasOperations() {
 				...node
 			} = nodeAddData;
 
-			const rawPosition = node.position ?? insertPosition;
+			// When we're adding multiple nodes, place each next one without a position in
+			// the next-node slot of the node before it
+			const placeAfter =
+				!node.position && lastAddedNode
+					? { node: lastAddedNode, offset: positionOffset }
+					: undefined;
+			const rawPosition = placeAfter ? undefined : (node.position ?? options.position);
 			const position: XYPosition | undefined =
 				rawPosition && positionOffset
 					? [rawPosition[0] + positionOffset[0], rawPosition[1] + positionOffset[1]]
@@ -1219,10 +1343,10 @@ export function useCanvasOperations() {
 					nodeTypeDescription,
 					{
 						...options,
-						...(index === 0 ? { viewport } : {}),
 						openNDV,
 						isAutoAdd,
 						actionName,
+						placeAfter,
 					},
 				);
 				lastAddedNode = newNode;
@@ -1234,18 +1358,7 @@ export function useCanvasOperations() {
 			} catch (error) {
 				toast.showError(error, i18n.baseText('error'));
 				console.error(error);
-				continue;
 			}
-
-			// When we're adding multiple nodes, place the next one a constant
-			// NODE_X_SPACING gap past this node's right edge — using its rendered width
-			// so the gap stays 128 even next to a wide agent/configurable node.
-			insertPosition = [
-				lastAddedNode.position[0] +
-					getNodePlacementSize(lastAddedNode, nodeTypeDescription)[0] +
-					NODE_X_SPACING,
-				lastAddedNode.position[1],
-			];
 		}
 
 		if (lastAddedNode) {
@@ -1316,6 +1429,7 @@ export function useCanvasOperations() {
 
 		const { nodeData, isAnchored } = resolveNodeData(node, nodeTypeDescription, {
 			viewport: options.viewport,
+			placeAfter: options.placeAfter,
 		});
 		if (!nodeData) {
 			throw new Error(i18n.baseText('nodeViewV2.showError.failedToCreateNode'));
@@ -1457,14 +1571,14 @@ export function useCanvasOperations() {
 			);
 			const nodeId = node.id;
 			const nodeHandle = createInputConnectionHandle(connectionType);
-			const connectionFromHitlToTarget: Connection = {
+			const connectionFromHitlToTarget: CanvasConnectionEndpoints = {
 				target: lastInteractedWithNodeConnection.target,
 				targetHandle: lastInteractedWithNodeConnection.targetHandle,
 				source: nodeId,
 				sourceHandle: nodeHandle,
 			};
 
-			const connectionFromSourceToHitl: Connection = {
+			const connectionFromSourceToHitl: CanvasConnectionEndpoints = {
 				source: lastInteractedWithNodeConnection.source,
 				sourceHandle: lastInteractedWithNodeConnection.sourceHandle,
 				target: nodeId,
@@ -1587,7 +1701,7 @@ export function useCanvasOperations() {
 	function resolveNodeData(
 		node: AddNodeDataWithTypeVersion,
 		nodeTypeDescription: INodeTypeDescription,
-		options: { viewport?: ViewportBoundaries } = {},
+		options: Pick<AddNodeOptions, 'viewport' | 'placeAfter'> = {},
 	) {
 		const id = node.id ?? nodeHelpers.assignNodeId(node as INodeUi);
 		const name =
@@ -1620,8 +1734,18 @@ export function useCanvasOperations() {
 		}
 
 		// The size of the node can depend on its parameters, so resolve them first
+		let initialPosition = node.position;
+		if (!initialPosition && options.placeAfter) {
+			const { node: previousNode, offset = [0, 0] } = options.placeAfter;
+			const [x, y] = getNextNodeSlotAfter({
+				source: previousNode,
+				node: nodeData,
+				nodeTypeDescription,
+			});
+			initialPosition = [x + offset[0], y + offset[1]];
+		}
 		const { position, isAnchored } = resolveNodePlacement(
-			{ ...nodeData, position: node.position },
+			{ ...nodeData, position: initialPosition },
 			nodeTypeDescription,
 			{ viewport: options.viewport },
 		);
@@ -1683,7 +1807,8 @@ export function useCanvasOperations() {
 
 	/**
 	 * Resolves the position of a new node. The placement is anchored when a
-	 * position, a connection or a node sets it. Otherwise it falls back to the last click.
+	 * position, a connection or a node sets it. Otherwise it falls back to the last click,
+	 * or to the viewport center when the last click is outside the viewport.
 	 */
 	function resolveNodePlacement(
 		node: Omit<INodeUi, 'position'> & { position?: INodeUi['position'] },
@@ -1712,7 +1837,6 @@ export function useCanvasOperations() {
 			NodeViewUtils.getNewNodePosition(workflowDocumentStore.value.allNodes, initialPosition, {
 				offset: pushOffsets,
 				size: getNodePlacementSize({ ...node, position: initialPosition }, nodeTypeDescription),
-				viewport: options.viewport,
 				getNodeSize: getNodePlacementSize,
 			});
 
@@ -1722,7 +1846,6 @@ export function useCanvasOperations() {
 				position: NodeViewUtils.getNewNodePosition(workflowDocumentStore.value.allNodes, position, {
 					offset: pushOffsets,
 					size: nodeSize,
-					viewport: options.viewport,
 					normalize: false,
 				}),
 				isAnchored: true,
@@ -1832,52 +1955,6 @@ export function useCanvasOperations() {
 					(output) => output === NodeConnectionTypes.Main,
 				);
 
-				let yOffset = 0;
-				if (lastInteractedWithNodeConnection) {
-					// When clicking the plus button of a node edge / connection
-					// Compute the y offset for the new node based on the number of main outputs of the source node
-					// and shift the downstream nodes accordingly
-
-					// Calculate actual node size for the new node being inserted
-					// Configurable nodes (like AI Agent) have non-main inputs and are wider
-					// Use nodeTypeDescription.inputs directly since the node isn't in the workflow yet
-					// If inputs is a string (expression), it's a dynamic node like AI Agent which is configurable
-					let isNewNodeConfigurable = false;
-					if (typeof nodeTypeDescription.inputs === 'string') {
-						// Dynamic inputs (expression string) indicates AI/configurable nodes
-						isNewNodeConfigurable = true;
-					} else if (Array.isArray(nodeTypeDescription.inputs)) {
-						const nodeInputTypes = NodeHelpers.getConnectionTypes(nodeTypeDescription.inputs);
-						isNewNodeConfigurable =
-							nodeInputTypes.filter((input) => input !== NodeConnectionTypes.Main).length > 0;
-					}
-					const newNodeSize: [number, number] = isNewNodeConfigurable
-						? CONFIGURABLE_NODE_SIZE
-						: DEFAULT_NODE_SIZE;
-					// Calculate shift margin: base horizontal step plus extra width for configurable nodes
-					// For standard nodes: HORIZONTAL_NODE_STEP (224, matches auto-layout)
-					// For configurable nodes: HORIZONTAL_NODE_STEP + (configurable width - default width)
-					const extraWidth = isNewNodeConfigurable
-						? CONFIGURABLE_NODE_SIZE[0] - DEFAULT_NODE_SIZE[0]
-						: 0;
-					const shiftMargin = HORIZONTAL_NODE_STEP + extraWidth;
-
-					shiftDownstreamNodesPosition(lastInteractedWithNode.value.name, shiftMargin, {
-						trackHistory: true,
-						nodeSize: newNodeSize,
-					});
-				}
-
-				if (lastInteractedWithNodeMainOutputs.length > 1) {
-					const yOffsetValues = generateOffsets(
-						lastInteractedWithNodeMainOutputs.length,
-						DEFAULT_NODE_SIZE[1],
-						GRID_SIZE,
-					);
-
-					yOffset = yOffsetValues[connectionIndex];
-				}
-
 				let outputs: Array<NodeConnectionType | INodeOutputConfiguration> = [];
 				try {
 					// It fails when the outputs are an expression. As those nodes have
@@ -1931,38 +2008,36 @@ export function useCanvasOperations() {
 					// When the node has only main outputs, mixed outputs, or no outputs at all
 					// We want to place the new node directly to the right of the last interacted with node.
 
-					let pushOffset = HORIZONTAL_NODE_STEP;
-					if (isAgentNodeV2(lastInteractedWithNodeObject)) {
-						// The agent card is wider than a default node, so offset by its width
-						// to keep the standard gap to its right edge
-						pushOffset += DEFAULT_AGENT_WIDTH - DEFAULT_NODE_SIZE[0];
-					} else if (
-						lastInteractedWithNodeInputTypes.find((input) => input !== NodeConnectionTypes.Main)
-					) {
-						// If the node has scoped inputs, push it down a bit more
-						pushOffset += 140;
-					}
-					// Line up the main handles of the two nodes
-					const sourceHandleY = isAgentNodeV2(lastInteractedWithNodeObject)
-						? getAgentNodeHandleOffset(
-								agentNodeCanvasGeometryStore.getNodeHeight(
-									workflowDocumentStore.value.workflowId,
-									lastInteractedWithNodeObject.id,
-								) ?? DEFAULT_AGENT_HEIGHT,
-							)
-						: DEFAULT_NODE_SIZE[1] / 2;
-					const targetHandleY = isAgentNodeV2(node)
-						? getAgentNodeHandleOffset(DEFAULT_AGENT_HEIGHT)
-						: nodeSize[1] / 2;
-					const centeredY =
-						lastInteractedWithNode.value.position[1] + sourceHandleY - targetHandleY;
+					// If a node is active then add the new node directly after the current one.
+					// A node inserted on a main connection goes on the row of the source output,
+					// the same row as a node added from that output. The connection target does
+					// not set the row.
+					const insertConnection =
+						connectionType === NodeConnectionTypes.Main
+							? lastInteractedWithNodeConnection
+							: undefined;
+					position = getNextNodeSlotAfter({
+						source: lastInteractedWithNodeObject,
+						sourceTypeDescription: lastInteractedWithNodeTypeDescription,
+						node: { ...node, position: lastInteractedWithNodeObject.position },
+						nodeTypeDescription,
+						fan:
+							lastInteractedWithNodeConnection && !insertConnection
+								? undefined
+								: { index: connectionIndex, count: lastInteractedWithNodeMainOutputs.length },
+					});
 
-					// If a node is active then add the new node directly after the current one
-					position = [lastInteractedWithNode.value.position[0] + pushOffset, centeredY + yOffset];
-
-					// When inserting via edge plus button, keep Y aligned to preserve vertical line
-					if (lastInteractedWithNodeConnection) {
-						position = [position[0], centeredY];
+					if (insertConnection) {
+						// Make room for the final rectangle of the new node
+						const [width, height] = getNodePlacementSize(
+							{ ...node, position },
+							nodeTypeDescription,
+						);
+						shiftDownstreamNodesPosition(lastInteractedWithNode.value.name, {
+							insertRect: { x: position[0], y: position[1], width, height },
+							margin: width + NODE_X_SPACING,
+							trackHistory: true,
+						});
 					}
 				}
 			}
@@ -1976,13 +2051,48 @@ export function useCanvasOperations() {
 
 				position = [0, 0];
 			} else {
-				// When no position is set, we place the node at the last clicked position
-
-				position = lastClickPosition.value;
+				// When no position is set, we place the node at the last clicked position.
+				// A click outside the viewport is stale, so we center the node in the viewport.
+				const { xMin, yMin, xMax, yMax } = options.viewport ?? DEFAULT_VIEWPORT_BOUNDARIES;
+				const [x, y] = lastClickPosition.value;
+				if (x >= xMin && x <= xMax && y >= yMin && y <= yMax) {
+					position = lastClickPosition.value;
+				} else {
+					const [width, height] = getNodePlacementSize(
+						{ ...node, position: [0, 0] },
+						nodeTypeDescription,
+					);
+					position = [(xMin + xMax - width) / 2, (yMin + yMax - height) / 2];
+				}
 			}
 		}
 
 		return { position: getNewNodePosition(position), isAnchored };
+	}
+
+	/**
+	 * Gets the next-node slot after the source node, from the rendered size and
+	 * the main handle line of both nodes
+	 */
+	function getNextNodeSlotAfter({
+		source,
+		sourceTypeDescription,
+		node,
+		nodeTypeDescription,
+		fan,
+	}: NextNodeSlotAfterOptions): XYPosition {
+		const [sourceWidth, sourceHeight] = getNodePlacementSize(source, sourceTypeDescription);
+		const [, height] = getNodePlacementSize(node, nodeTypeDescription);
+
+		return NodeViewUtils.getNextNodeSlot({
+			source: {
+				position: source.position,
+				width: sourceWidth,
+				handleOffset: getMainHandleOffset(sourceHeight, isAgentNodeV2(source)),
+			},
+			target: { height, handleOffset: getMainHandleOffset(height, isAgentNodeV2(node)) },
+			fan,
+		});
 	}
 
 	function resolveNodeName(node: INodeUi) {
@@ -2077,7 +2187,8 @@ export function useCanvasOperations() {
 	 * Determines which nodes and sticky notes need to be moved or stretched when inserting a new node.
 	 *
 	 * Algorithm:
-	 * 1. Find regular nodes that overlap with or are to the right of insertion area
+	 * 1. Find regular nodes that overlap with or are to the right of insertion area,
+	 *    and nodes that block the new node at any height
 	 * 2. Add downstream connected nodes and the sub-nodes of each node that moves,
 	 *    except sub-nodes that also feed a node that stays
 	 * 3. Classify sticky notes based on:
@@ -2113,6 +2224,9 @@ export function useCanvasOperations() {
 			const nodeRightEdge = node.position[0] + getNodePlacementSize(node)[0];
 			return nodeRightEdge > insertX || node.position[0] >= insertX;
 		};
+
+		const insertRect = { x: insertX, y: insertY, width: nodeSize[0], height: nodeSize[1] };
+		const blocksInsert = (node: INodeUi) => isPositionBlocked(insertRect, getNodeRect(node));
 
 		/** Checks if a node is fully contained within a sticky note's bounds */
 		const isNodeInsideSticky = (
@@ -2169,11 +2283,13 @@ export function useCanvasOperations() {
 		};
 
 		// Step 1: Find initial candidates - nodes that overlap with or are to the right of insertion
-		// A node overlaps if its right edge extends into the insertion area
+		// A node overlaps if its right edge extends into the insertion area. A tall node can
+		// block the new node from outside the similar-Y band, so it moves too. A node that
+		// ends left of the insertion stays, because a shift would move it into the new node.
 		const initialCandidates = allNodes.filter((node) => {
 			if (node.type === STICKY_NODE_TYPE) return false;
 			if (node.name === sourceNodeName) return false;
-			return isSimilarY(node) && overlapsInsertX(node);
+			return (isSimilarY(node) || blocksInsert(node)) && overlapsInsertX(node);
 		});
 
 		// Step 2: Add all downstream connected nodes from initial candidates
@@ -2376,32 +2492,24 @@ export function useCanvasOperations() {
 
 	/**
 	 * Moves downstream nodes when inserting a node between existing nodes.
-	 * Only moves nodes if there isn't enough space for the new node.
+	 * Only moves nodes if there isn't enough space for the new node at `insertRect`,
+	 * its final rectangle. The nodes that move, move right by `margin`.
 	 * Sticky notes that overlap the insertion area are stretched instead of moved.
 	 * Stickies at the insertion point are repositioned behind the new node.
 	 */
 	function shiftDownstreamNodesPosition(
 		sourceNodeName: string,
-		margin: number,
 		{
+			insertRect,
+			margin,
 			trackHistory = false,
-			nodeSize = DEFAULT_NODE_SIZE,
-		}: { trackHistory?: boolean; nodeSize?: [number, number] },
+		}: { insertRect: Rect; margin: number; trackHistory?: boolean },
 	) {
 		const sourceNode = workflowDocumentStore.value.getNodeByName(sourceNodeName);
 		if (!sourceNode) return;
 
-		// Calculate insertion position (to the right of source node)
-		// Use HORIZONTAL_NODE_STEP to match the actual position where nodes are placed,
-		// including the wider agent card offset applied in resolveNodePosition
-		let insertOffset = HORIZONTAL_NODE_STEP;
-		if (isAgentNodeV2(sourceNode)) {
-			insertOffset += DEFAULT_AGENT_WIDTH - DEFAULT_NODE_SIZE[0];
-		}
-		const insertPosition: XYPosition = [
-			sourceNode.position[0] + insertOffset,
-			sourceNode.position[1],
-		];
+		const insertPosition: XYPosition = [insertRect.x, insertRect.y];
+		const nodeSize: [number, number] = [insertRect.width, insertRect.height];
 
 		// Get all nodes except source and stickies
 		const nodesToCheck = workflowDocumentStore.value.allNodes.filter(
@@ -2490,7 +2598,7 @@ export function useCanvasOperations() {
 	}
 
 	function createConnection(
-		connection: Connection,
+		connection: CanvasConnectionEndpoints,
 		{
 			trackHistory = false,
 			keepPristine = false,
@@ -2670,7 +2778,7 @@ export function useCanvasOperations() {
 	}
 
 	function deleteConnection(
-		connection: Connection,
+		connection: CanvasConnectionEndpoints,
 		{ trackHistory = false, trackBulk = true, validateNodeGroups = true } = {},
 	) {
 		const sourceNode = workflowDocumentStore.value.getNodeById(connection.source);
@@ -3347,19 +3455,28 @@ export function useCanvasOperations() {
 						nodeNames.add(newName);
 					}
 
-					// Generate new webhookId
-					if (node.webhookId && UPDATE_WEBHOOK_ID_NODE_TYPES.includes(node.type)) {
-						const previousWebhookId = node.webhookId;
-						const pathMatchedWebhookId = node.parameters.path === previousWebhookId;
-						const optionsPathMatchedWebhookId =
-							(node.parameters.options as IDataObject)?.path === previousWebhookId;
+					// A caller that keeps node ids is restoring the nodes as they were, so only then does the webhookId stay.
+					if (regenerateIds && node.webhookId) {
+						// Whether a type declares webhooks does not change between versions, so the newest description will do.
+						const nodeTypeDescription =
+							nodeTypesStore.getNodeType(node.type, node.typeVersion) ??
+							nodeTypesStore.getNodeType(node.type);
 
-						nodeHelpers.assignWebhookId(node);
+						if (nodeTypeDescription?.webhooks?.length) {
+							const previousWebhookId = node.webhookId;
+							node.parameters = node.parameters ?? {};
+							const parameters = node.parameters as IDataObject;
+							const pathMatchedWebhookId = parameters.path === previousWebhookId;
+							const optionsPathMatchedWebhookId =
+								(parameters.options as IDataObject)?.path === previousWebhookId;
 
-						if (pathMatchedWebhookId) {
-							node.parameters.path = node.webhookId;
-						} else if (optionsPathMatchedWebhookId) {
-							(node.parameters.options as IDataObject).path = node.webhookId;
+							nodeHelpers.assignWebhookId(node);
+
+							if (pathMatchedWebhookId) {
+								parameters.path = node.webhookId;
+							} else if (optionsPathMatchedWebhookId) {
+								(parameters.options as IDataObject).path = node.webhookId;
+							}
 						}
 					}
 
@@ -3448,7 +3565,6 @@ export function useCanvasOperations() {
 				workflowData,
 				NodeViewUtils.getNewNodePosition(workflowDocumentStore.value.allNodes, pastePosition, {
 					size: groupSize,
-					viewport,
 					getNodeSize: getNodePlacementSize,
 				}),
 			);
@@ -3478,7 +3594,7 @@ export function useCanvasOperations() {
 				warnIfImportHasRestrictedNodes(importResult.nodes ?? []);
 			}
 
-			if (importTags && settingsStore.areTagsEnabled && Array.isArray(workflowData.tags)) {
+			if (importTags && Array.isArray(workflowData.tags)) {
 				await importWorkflowTags(workflowData);
 			}
 
@@ -3538,29 +3654,6 @@ export function useCanvasOperations() {
 		}, []);
 
 		workflowDocumentStore.value.addTags(tagIds);
-	}
-
-	async function fetchWorkflowDataFromUrl(url: string): Promise<WorkflowDataUpdate | undefined> {
-		let workflowData: WorkflowDataUpdate;
-
-		const projectId = projectsStore.currentProjectId ?? projectsStore.personalProject?.id;
-		if (!projectId) {
-			// We should never reach this point because the project should be selected before
-			throw new Error('No project selected');
-			return;
-		}
-
-		canvasStore.startLoading();
-		try {
-			workflowData = await workflowsStore.getWorkflowFromUrl(url, projectId);
-		} catch (error) {
-			toast.showError(error, i18n.baseText('nodeView.showError.getWorkflowDataFromUrl.title'));
-			return;
-		} finally {
-			canvasStore.stopLoading();
-		}
-
-		return workflowData;
 	}
 
 	function getNodeGroupsFullyContainedInSelection(
@@ -4291,6 +4384,8 @@ export function useCanvasOperations() {
 		revertRenameNode,
 		replaceNodeParameters,
 		revertReplaceNodeParameters,
+		revertChangeNodeVersion,
+		getNodeConnectionsById,
 		deleteNode,
 		deleteNodes,
 		copyNodes,
@@ -4311,7 +4406,6 @@ export function useCanvasOperations() {
 		filterConnectionsByNodes,
 		connectAdjacentNodes,
 		importWorkflowData,
-		fetchWorkflowDataFromUrl,
 		resetWorkspace,
 		initializeWorkspace,
 		resolveNodeWebhook,

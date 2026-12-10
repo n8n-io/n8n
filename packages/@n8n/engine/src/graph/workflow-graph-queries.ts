@@ -1,4 +1,4 @@
-import type { GraphNode, WorkflowGraph } from './workflow-graph';
+import type { GraphEdge, GraphNode, WorkflowGraph } from './workflow-graph';
 
 /** The trigger node (the execution's entry point), or `undefined` if there is none. */
 export function findTriggerNode(graph: WorkflowGraph): GraphNode | undefined {
@@ -50,6 +50,16 @@ export function getDescendantNodeIds(graph: WorkflowGraph, nodeId: string): stri
 }
 
 /**
+ * Ids of the trigger and of every node that it reaches over edges. These are
+ * the nodes that the engine plans. Empty when the graph has no trigger.
+ */
+export function getTriggerReachableNodeIds(graph: WorkflowGraph): Set<string> {
+	const trigger = findTriggerNode(graph);
+	if (!trigger) return new Set();
+	return new Set([trigger.id, ...getDescendantNodeIds(graph, trigger.id)]);
+}
+
+/**
  * Ids of the nodes directly upstream of `nodeId`, de-duplicated, in edge order.
  */
 export function getPredecessorNodeIds(graph: WorkflowGraph, nodeId: string): string[] {
@@ -60,4 +70,17 @@ export function getPredecessorNodeIds(graph: WorkflowGraph, nodeId: string): str
 		}
 	}
 	return predecessors;
+}
+
+/**
+ * Orders edges the way their items concatenate when several edges feed one
+ * input slot: by the source node's position in `graph.nodes`, then by output
+ * index.
+ */
+export function compareByConcatenationOrder(
+	graph: WorkflowGraph,
+): (a: GraphEdge, b: GraphEdge) => number {
+	const nodeOrder = new Map(graph.nodes.map((node, index) => [node.id, index]));
+	return (a, b) =>
+		(nodeOrder.get(a.from) ?? 0) - (nodeOrder.get(b.from) ?? 0) || a.outputIndex - b.outputIndex;
 }

@@ -1,7 +1,8 @@
-import type {
-	InstanceAiAgentAttachment,
-	InstanceAiHandoffContext,
-	InstanceAiResourceAttachment,
+import {
+	EXTENDED_PROMPT_MAX_LENGTH,
+	type InstanceAiAgentAttachment,
+	type InstanceAiHandoffContext,
+	type InstanceAiResourceAttachment,
 } from '@n8n/api-types';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { createTestingPinia } from '@pinia/testing';
@@ -12,6 +13,7 @@ import { defineComponent, h, inject, ref, type Ref } from 'vue';
 import type { ChatMessage } from '@/features/ai/shared/agentsChat/types';
 
 import {
+	clearPendingComposerDraft,
 	clearPendingHandoffContext,
 	getPendingHandoffContext,
 	getPendingComposerDraft,
@@ -30,8 +32,6 @@ const {
 	sendMessageFromOutside,
 	setDraft,
 	clearDraftIfMatches,
-	stagedChips,
-	removeChip,
 	telemetryTrack,
 	chatMessages,
 	expectSetupResult,
@@ -40,8 +40,6 @@ const {
 	sendMessageFromOutside: vi.fn(),
 	setDraft: vi.fn(),
 	clearDraftIfMatches: vi.fn(),
-	stagedChips: { current: [] as Array<{ id: string; label: string }> },
-	removeChip: vi.fn(),
 	telemetryTrack: vi.fn(),
 	chatMessages: { current: undefined as Ref<ChatMessage[]> | undefined },
 	expectSetupResult: { current: undefined as ((save: PendingSetupSave) => void) | undefined },
@@ -71,17 +69,25 @@ vi.mock('@/features/agents/components/AgentChatPanel.vue', () => ({
 			});
 			return () => {
 				panelProps.current = { ...attrs };
-				return h(
-					'div',
-					{ 'data-test-id': 'agent-chat-panel-stub' },
-					slots['composer-attachments']?.({ chips: stagedChips.current, removeChip }),
-				);
+				return h('div', { 'data-test-id': 'agent-chat-panel-stub' }, [
+					slots['composer-attachments']?.(),
+					slots['footer-start']?.({ disabled: false }),
+				]);
 			};
 		},
 	}),
 }));
 
 vi.mock('../../composables/useAgentMutationRefresh', () => ({ useAgentMutationRefresh: vi.fn() }));
+
+// The real selector reads the settings store, which has its own tests.
+vi.mock('@/features/ai/instanceAi/components/ApprovalModeSelector.vue', () => ({
+	default: defineComponent({
+		props: { threadId: { type: String, default: undefined } },
+		setup: (props) => () =>
+			h('div', { 'data-test-id': 'approval-mode-selector-stub', 'data-thread-id': props.threadId }),
+	}),
+}));
 
 type AcceptMessage = (payload: { clientContext?: Record<string, unknown> }) => void;
 
@@ -132,10 +138,24 @@ describe('AssistantAgentPanelThread', () => {
 		sendMessageFromOutside.mockReset();
 		setDraft.mockReset();
 		clearDraftIfMatches.mockReset();
-		removeChip.mockReset();
 		telemetryTrack.mockReset();
-		stagedChips.current = [];
 		clearPendingHandoffContext('thread-1');
+		clearPendingComposerDraft('thread-1');
+	});
+
+	it('shows the approval mode selector and the actions that Auto mode approved', async () => {
+		const wrapper = await render();
+
+		const selector = wrapper.find('[data-test-id="approval-mode-selector-stub"]');
+		expect(selector.attributes('data-thread-id')).toBe('thread-1');
+		const extensions = panelProps.current['interaction-extensions'] as Array<{ key: string }>;
+		expect(extensions.map((extension) => extension.key)).toContain('assistant_auto_approval');
+	});
+
+	it('keeps the composer from steering a card that waits for an answer', async () => {
+		await render();
+
+		expect(panelProps.current['steer-open-cards']).toBe(false);
 	});
 
 	it('passes the preview ref to the composer without reading its frames', async () => {
@@ -168,6 +188,11 @@ describe('AssistantAgentPanelThread', () => {
 		expect(wrapper.emitted('content-change')).toEqual([[true]]);
 	});
 
+	it('lets the composer take a message up to the Assistant limit', async () => {
+		await render();
+		expect(panelProps.current['max-length']).toBe(EXTENDED_PROMPT_MAX_LENGTH);
+	});
+
 	it('opens a new thread of the Assistant agent on the system channel', async () => {
 		await render();
 
@@ -180,14 +205,15 @@ describe('AssistantAgentPanelThread', () => {
 		});
 	});
 
-	it('sends the agent with each message', async () => {
+	it('sends the agent with each message, as a reference and as the subject', async () => {
 		await render();
 
 		const first = clientContext();
 		expect(first.attachments).toEqual([subject]);
+		expect(first.subject).toEqual(subject);
 		acceptMessage(first);
 
-		expect(clientContext().attachments).toEqual([subject]);
+		expect(clientContext()).toMatchObject({ attachments: [subject], subject });
 	});
 
 	it('sends the hand-off context with the next message only', async () => {
@@ -217,16 +243,10 @@ describe('AssistantAgentPanelThread', () => {
 
 	it('shows an agent preview hand-off as a chip, and drops it when the user removes the chip', async () => {
 		stashPendingHandoffContext('thread-1', preview);
-		stagedChips.current = [{ id: 'nodes-1', label: 'Slack' }];
 		const wrapper = await render();
 
 		const chip = wrapper.find('[data-test-id="instance-ai-handoff-context-chip"]');
 		expect(chip.text()).toContain('Support agent session');
-		// The other chips of the composer stay.
-		const staged = wrapper.find('[data-test-id="agent-chat-composer-chip"]');
-		expect(staged.text()).toContain('Slack');
-		await staged.find('[data-test-id="agent-chat-composer-chip-remove"]').trigger('click');
-		expect(removeChip).toHaveBeenCalledWith('nodes-1');
 
 		await chip.find('[data-test-id="instance-ai-handoff-context-chip-dismiss"]').trigger('click');
 
@@ -255,7 +275,7 @@ describe('AssistantAgentPanelThread', () => {
 		expect(sendAndReadTelemetry('Something else')).toMatchObject({ prefill_type: null });
 	});
 
-	it('reports a sent hand-off draft as a pre-fill', async () => {
+	it('reports a sent hand-off draft as a pre-fill and clears it once accepted', async () => {
 		stashPendingComposerDraft('thread-1', {
 			text: 'Fix the reply tone',
 			prefillType: 'handoff_agent_change_request',
@@ -267,6 +287,42 @@ describe('AssistantAgentPanelThread', () => {
 			prompt_modified: false,
 			runtime: 'agents',
 		});
+
+		acceptMessage(clientContext());
+		expect(getPendingComposerDraft('thread-1')).toBeNull();
+	});
+
+	it('clears a stashed draft without hand-off context when the user clears the composer', async () => {
+		stashPendingComposerDraft('thread-1', {
+			text: 'Publish the "Notify Sales" workflow (ID: wf-42) so this agent can call it.',
+			prefillType: 'handoff_agent_change_request',
+		});
+		await render();
+		expect(setDraft).toHaveBeenCalledWith(
+			'Publish the "Notify Sales" workflow (ID: wf-42) so this agent can call it.',
+		);
+
+		(panelProps.current.onDraftCleared as () => void)();
+		expect(getPendingComposerDraft('thread-1')).toBeNull();
+	});
+
+	it('clears a stashed draft while a hand-off context is present when the user clears the composer', async () => {
+		stashPendingHandoffContext('thread-1', preview);
+		stashPendingComposerDraft('thread-1', {
+			text: 'Fix the reply tone',
+			prefillType: 'handoff_agent_change_request',
+		});
+		const wrapper = await render();
+		expect(setDraft).toHaveBeenCalledWith('Fix the reply tone');
+
+		(panelProps.current.onDraftCleared as () => void)();
+		expect(getPendingComposerDraft('thread-1')).toBeNull();
+		expect(getPendingHandoffContext('thread-1')).toEqual(preview);
+
+		wrapper.unmount();
+		setDraft.mockClear();
+		await render();
+		expect(setDraft).not.toHaveBeenCalled();
 	});
 
 	it('reports a suggestion that the host sends as a pre-fill', async () => {

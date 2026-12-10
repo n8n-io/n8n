@@ -1,4 +1,5 @@
 import type { LicenseState } from '@n8n/backend-common';
+import { mockInstance } from '@n8n/backend-test-utils';
 import type {
 	CredentialsRepository,
 	SharedWorkflowRepository,
@@ -11,6 +12,7 @@ import type { DataTableService } from '@n8n/backend-module-data-table';
 import { seedAgentBuilderTargetMetadata } from '@n8n/instance-ai';
 import { mock } from 'vitest-mock-extended';
 
+import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 import type { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import type { FolderService } from '@/services/folder.service';
 import type { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
@@ -72,6 +74,7 @@ describe('EvalThreadRestoreService.restoreSeedArtifacts', () => {
 		restoreWorkflows: vi.spyOn(service, 'restoreWorkflows').mockResolvedValue(['wf-1']),
 		publishSeedWorkflows: vi.spyOn(service, 'publishSeedWorkflows').mockResolvedValue(['wf-1']),
 		restoreAgents: vi.spyOn(service, 'restoreAgents').mockResolvedValue(['agent-1']),
+		attachKnowledgeFiles: vi.spyOn(service, 'attachKnowledgeFiles').mockResolvedValue(0),
 	});
 	const spyUndo = () => ({
 		deleteAgents: vi.spyOn(service, 'deleteAgents').mockResolvedValue(undefined),
@@ -185,6 +188,77 @@ describe('EvalThreadRestoreService.restoreSeedArtifacts', () => {
 
 			expectNothingCreated();
 			expectNothingUndone();
+		});
+
+		it('refuses an invalid seed workflow id, before creating anything', async () => {
+			const invalid = {
+				...seed,
+				workflows: [workflow, { ...workflow, id: '../wf' }],
+			} as SeedArtifactsRequest;
+
+			await expect(service.restoreSeedArtifacts(invalid, PROJECT_ID, user)).rejects.toThrow(
+				'Invalid seed workflow ids: ../wf',
+			);
+
+			expectNothingCreated();
+			expectNothingUndone();
+		});
+
+		describe('knowledge files', () => {
+			const knowledgeAvailability = mockInstance(KnowledgeAvailabilityService);
+			const withFiles = {
+				...seed,
+				agents: [
+					{
+						...agent,
+						knowledgeFiles: [
+							{ name: 'checkin.md', content: 'Check-in starts at 3 pm.' },
+							{ name: 'rates.csv', content: 'room,price' },
+						],
+					},
+				],
+			} as SeedArtifactsRequest;
+
+			it('refuses them as a harness limitation when file knowledge is off, before creating anything', async () => {
+				// The tools would never attach, so the run would grade an agent without its documents.
+				knowledgeAvailability.isFileKnowledgeEnabled.mockReturnValue(false);
+
+				await expect(service.restoreSeedArtifacts(withFiles, PROJECT_ID, user)).rejects.toThrow(
+					/harness limitation/,
+				);
+
+				expectNothingCreated();
+				expectNothingUndone();
+			});
+
+			it('attaches the files to the created agents and returns how many were stored', async () => {
+				knowledgeAvailability.isFileKnowledgeEnabled.mockReturnValue(true);
+				steps.attachKnowledgeFiles.mockResolvedValueOnce(2);
+
+				const result = await service.restoreSeedArtifacts(withFiles, PROJECT_ID, user);
+
+				expect(steps.attachKnowledgeFiles).toHaveBeenCalledWith(withFiles.agents, PROJECT_ID, user);
+				expect(result.knowledgeFileCount).toBe(2);
+			});
+
+			it('rolls back the agents, and with them any stored file, when a file is refused', async () => {
+				knowledgeAvailability.isFileKnowledgeEnabled.mockReturnValue(true);
+				steps.attachKnowledgeFiles.mockRejectedValueOnce(new Error('duplicate name'));
+
+				await expect(service.restoreSeedArtifacts(withFiles, PROJECT_ID, user)).rejects.toThrow(
+					'duplicate name',
+				);
+
+				expect(undo.deleteAgents).toHaveBeenCalledWith(['agent-1'], PROJECT_ID, user);
+			});
+
+			it('restores a seed without files while file knowledge is off', async () => {
+				knowledgeAvailability.isFileKnowledgeEnabled.mockReturnValue(false);
+
+				const result = await service.restoreSeedArtifacts(seed, PROJECT_ID, user);
+
+				expect(result.knowledgeFileCount).toBe(0);
+			});
 		});
 
 		it('refuses a workflow placed in an undeclared folder, before creating anything', async () => {

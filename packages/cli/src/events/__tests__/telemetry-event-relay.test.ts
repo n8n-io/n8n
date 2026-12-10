@@ -1,4 +1,4 @@
-import type { LicenseState } from '@n8n/backend-common';
+import type { LicenseState, ModuleRegistry } from '@n8n/backend-common';
 import { EventService, type PostHogClient } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { EMPTY_CANVAS_GROUPS_FLAG } from '@n8n/api-types';
@@ -15,6 +15,7 @@ import {
 	type User,
 	type WorkflowEntity,
 	type WorkflowHistory,
+	type WorkflowHistoryRepository,
 	type WorkflowRepository,
 	GLOBAL_OWNER_ROLE,
 	In,
@@ -25,10 +26,12 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { type BinaryDataConfig, InstanceSettings } from 'n8n-core';
 import {
 	createErrorExecutionData,
+	createRunExecutionData,
 	ERROR_MESSAGE_REDACTED_MESSAGE,
 	type INode,
 	type INodesGraphResult,
 	type IRun,
+	type ITaskData,
 	type IWorkflowBase,
 	NodeApiError,
 	TelemetryHelpers,
@@ -177,8 +180,8 @@ describe('TelemetryEventRelay', () => {
 		instanceSettingsLoader: getDefaultInstanceSettingsLoaderConfig(),
 	});
 	const binaryDataConfig = mock<BinaryDataConfig>({
-		mode: 'default',
-		availableModes: ['default', 'filesystem', 's3'],
+		mode: 'filesystem',
+		availableModes: ['filesystem', 's3'],
 	});
 	const instanceSettings = mockInstance(InstanceSettings, { isDocker: false, n8nFolder: '/test' });
 	const workflowRepository = mock<WorkflowRepository>();
@@ -192,6 +195,8 @@ describe('TelemetryEventRelay', () => {
 	// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
 	const postHogClient = mock<PostHogClient>();
 	const ownershipService = mock<OwnershipService>();
+	const moduleRegistry = mock<ModuleRegistry>();
+	const workflowHistoryRepository = mock<WorkflowHistoryRepository>();
 	const eventService = new EventService();
 
 	let telemetryEventRelay: TelemetryEventRelay;
@@ -215,6 +220,8 @@ describe('TelemetryEventRelay', () => {
 			loadNodesAndCredentials,
 			postHogClient,
 			ownershipService,
+			moduleRegistry,
+			workflowHistoryRepository,
 		);
 
 		await telemetryEventRelay.init();
@@ -236,8 +243,9 @@ describe('TelemetryEventRelay', () => {
 	describe('init', () => {
 		it('with diagnostics enabled, should init telemetry and register listeners', async () => {
 			globalConfig.diagnostics.enabled = true;
+			// Its own emitter, so later tests do not see every event tracked twice.
 			const telemetryEventRelay = new TelemetryEventRelay(
-				eventService,
+				new EventService(),
 				telemetry,
 				license,
 				licenseState,
@@ -254,6 +262,8 @@ describe('TelemetryEventRelay', () => {
 				loadNodesAndCredentials,
 				postHogClient,
 				ownershipService,
+				moduleRegistry,
+				workflowHistoryRepository,
 			);
 			const setupListenersSpy = vi.spyOn(telemetryEventRelay, 'setupListeners');
 
@@ -285,6 +295,8 @@ describe('TelemetryEventRelay', () => {
 				loadNodesAndCredentials,
 				postHogClient,
 				ownershipService,
+				moduleRegistry,
+				workflowHistoryRepository,
 			);
 			await telemetryEventRelay.init();
 			const user = {
@@ -343,6 +355,8 @@ describe('TelemetryEventRelay', () => {
 				loadNodesAndCredentials,
 				postHogClient,
 				ownershipService,
+				moduleRegistry,
+				workflowHistoryRepository,
 			);
 			const setupListenersSpy = vi.spyOn(telemetryEventRelay, 'setupListeners');
 
@@ -957,6 +971,7 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [denyRule],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 			});
 
 			expect(telemetry.track).toHaveBeenCalledWith(
@@ -980,6 +995,7 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [denyRule, allowPackageRule, delegateRule],
 				shadowWarningCount: 2,
 				notLoadedWarningCount: 1,
+				blockedByInstanceWarningCount: 3,
 			};
 
 			eventService.emit('node-type-policy-saved', event);
@@ -1010,8 +1026,41 @@ describe('TelemetryEventRelay', () => {
 					previous_rule_count: null,
 					shadow_warning_count: 2,
 					not_loaded_warning_count: 1,
+					blocked_by_instance_warning_count: 3,
 					version: 1,
+					origin: 'save',
 				},
+			);
+		});
+
+		it('should track the create of an empty project policy with its origin', () => {
+			eventService.emit('node-type-policy-saved', {
+				updatedBy: 'user123',
+				kind: 'credential-types',
+				projectId: 'project-1',
+				scopeId: 'scope-1',
+				before: null,
+				after: { defaultAction: 'allow', version: 1 },
+				rulesBefore: null,
+				rulesAfter: [],
+				shadowWarningCount: 0,
+				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
+				origin: 'add-project-policy',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_SAVED_TYPE_AVAILABILITY_POLICY,
+				expect.objectContaining({
+					kind: 'credential-types',
+					scope: 'project',
+					project_id: 'project-1',
+					default_action: 'allow',
+					is_first_write: true,
+					rule_count: 0,
+					blocked_type_count: 0,
+					origin: 'add-project-policy',
+				}),
 			);
 		});
 
@@ -1033,6 +1082,7 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [credentialDenyRule],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 			};
 
 			eventService.emit('node-type-policy-saved', event);
@@ -1074,6 +1124,7 @@ describe('TelemetryEventRelay', () => {
 				],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 			});
 
 			expect(telemetry.track).toHaveBeenCalledWith(
@@ -1104,6 +1155,7 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [credentialPackageDenyRule],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 			};
 
 			eventService.emit('node-type-policy-saved', event);
@@ -1132,6 +1184,7 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 			};
 
 			eventService.emit('node-type-policy-saved', event);
@@ -1151,6 +1204,7 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [allowPackageRule],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 			};
 
 			eventService.emit('node-type-policy-saved', event);
@@ -1182,6 +1236,7 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 			};
 
 			eventService.emit('node-type-policy-saved', event);
@@ -1305,6 +1360,7 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [denyRule],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 			});
 
 			expect(telemetry.track).toHaveBeenCalledWith(
@@ -1330,6 +1386,7 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [{ ...allowPackageRule, action: 'deny' }],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 			});
 
 			expect(telemetry.track).toHaveBeenCalledWith(
@@ -1361,6 +1418,7 @@ describe('TelemetryEventRelay', () => {
 				})),
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 			});
 
 			const properties = vi.mocked(telemetry.track).mock.calls.at(-1)?.[1];
@@ -1385,6 +1443,7 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 			});
 
 			expect(telemetry.track).toHaveBeenCalledWith(
@@ -1491,6 +1550,72 @@ describe('TelemetryEventRelay', () => {
 			eventService.emit('node-type-policy-attachments-updated', event);
 
 			expect(telemetry.track).not.toHaveBeenCalled();
+		});
+
+		describe('scope deleted', () => {
+			const deletedScope = (
+				overrides: Partial<RelayEventMap['node-type-policy-scope-deleted']> = {},
+			): RelayEventMap['node-type-policy-scope-deleted'] => ({
+				updatedBy: 'user123',
+				kind: 'node-types',
+				projectId: 'project-1',
+				scopeId: 'scope-2',
+				before: {
+					defaultAction: 'deny',
+					version: 4,
+					attachments: [
+						{ policyId: 'policy-1', rules: [denyRule], priority: 0, isFloor: false },
+						{
+							policyId: 'policy-2',
+							rules: [allowPackageRule, denyRule],
+							priority: 1,
+							isFloor: true,
+						},
+					],
+				},
+				...overrides,
+			});
+
+			// What the deleted policy above reports, apart from who deleted it.
+			const deletedPolicy = {
+				kind: 'node-types',
+				project_id: 'project-1',
+				default_action: 'deny',
+				rule_count: 3,
+				allow_rule_count: 1,
+				deny_rule_count: 2,
+				delegate_rule_count: 0,
+			};
+
+			it('should report the rules of every attachment of the deleted project policy', () => {
+				eventService.emit('node-type-policy-scope-deleted', deletedScope());
+
+				expect(telemetry.track).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_DELETED_TYPE_AVAILABILITY_POLICY,
+					{ user_id: 'user123', source: 'user', ...deletedPolicy },
+				);
+			});
+
+			it('should report a delete with no acting user as an environment write', () => {
+				eventService.emit(
+					'node-type-policy-scope-deleted',
+					deletedScope({ updatedBy: 'environment' }),
+				);
+
+				expect(telemetry.track).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_DELETED_TYPE_AVAILABILITY_POLICY,
+					{ source: 'environment', ...deletedPolicy },
+				);
+			});
+
+			it('should drop a delete with an unrecognized kind instead of reporting it', () => {
+				eventService.emit(
+					'node-type-policy-scope-deleted',
+					deletedScope({ kind: 'not-a-registered-kind' }),
+				);
+
+				expect(telemetry.track).not.toHaveBeenCalled();
+			});
 		});
 	});
 
@@ -1599,6 +1724,7 @@ describe('TelemetryEventRelay', () => {
 				checkIds: ['node-type-availability'],
 				violations: [],
 				projectId: null,
+				projectType: 'personal',
 			};
 
 			eventService.emit('policy-decision-blocked', event);
@@ -1606,7 +1732,11 @@ describe('TelemetryEventRelay', () => {
 			const [, properties] = vi.mocked(telemetry.track).mock.calls.at(-1)!;
 			expect(properties).not.toHaveProperty('user_id');
 			expect(properties).not.toHaveProperty('execution_id');
-			expect(properties).toMatchObject({ actor_type: 'system', system_reason: 'execution' });
+			expect(properties).toMatchObject({
+				actor_type: 'system',
+				system_reason: 'execution',
+				project_type: 'personal',
+			});
 		});
 
 		it('should null out the subject for a non-type-name subject type', () => {
@@ -1774,6 +1904,59 @@ describe('TelemetryEventRelay', () => {
 		});
 	});
 
+	describe('execution limit events', () => {
+		it('should track `execution-limit-policy-saved` with the registry entry and snake_case properties', () => {
+			eventService.emit('execution-limit-policy-saved', {
+				userId: 'user-1',
+				publicApi: 'n8n_cli',
+				action: 'duplicated',
+				policyScope: 'shared',
+				policyId: 'policy-1',
+				periodUnit: 'week',
+				maxExecutions: 500,
+				projectCount: 3,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.EXECUTION_LIMITS.USER_SAVED_EXECUTION_LIMIT_POLICY,
+				{
+					user_id: 'user-1',
+					action: 'duplicated',
+					policy_scope: 'shared',
+					policy_id: 'policy-1',
+					period_unit: 'week',
+					max_executions: 500,
+					project_count: 3,
+					public_api: true,
+					public_api_client: 'n8n_cli',
+				},
+			);
+		});
+
+		it('should track `execution-limit-policy-assignments-updated` with the registry entry and snake_case properties', () => {
+			eventService.emit('execution-limit-policy-assignments-updated', {
+				userId: 'user-1',
+				publicApi: false,
+				action: 'assigned',
+				target: 'projects',
+				policyId: 'policy-1',
+				projectCount: 2,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.EXECUTION_LIMITS.USER_UPDATED_EXECUTION_LIMIT_POLICY_ASSIGNMENTS,
+				{
+					user_id: 'user-1',
+					action: 'assigned',
+					target: 'projects',
+					policy_id: 'policy-1',
+					project_count: 2,
+					public_api: false,
+				},
+			);
+		});
+	});
+
 	describe('external secrets events', () => {
 		it('should track on `external-secrets-provider-settings-saved` event', () => {
 			const event: RelayEventMap['external-secrets-provider-settings-saved'] = {
@@ -1932,20 +2115,6 @@ describe('TelemetryEventRelay', () => {
 				project_ids: ['project1', 'project2', 'project3'],
 			});
 		});
-
-		it('should track on `external-secrets-system-roles-toggled` event', () => {
-			const event: RelayEventMap['external-secrets-system-roles-toggled'] = {
-				userId: 'user123',
-				enabled: true,
-			};
-
-			eventService.emit('external-secrets-system-roles-toggled', event);
-
-			expect(telemetry.track).toHaveBeenCalledWith('User toggled external secrets system roles', {
-				user_id: 'user123',
-				enabled: true,
-			});
-		});
 	});
 
 	describe('custom role events', () => {
@@ -2011,13 +2180,27 @@ describe('TelemetryEventRelay', () => {
 
 			eventService.emit('public-api-invoked', event);
 
-			expect(telemetry.trackApiInvocation).toHaveBeenCalledWith({
+			expect(telemetry.trackPublicApiInvocation).toHaveBeenCalledWith({
 				user_id: 'user123',
 				route: 'GET /workflows',
 				result: '2xx',
 				api_version: 'v1',
 				client: 'editor_ui',
 				user_agent: 'n8n-cli',
+			});
+		});
+
+		it('should buffer on `internal-api-invoked` event', () => {
+			const event: RelayEventMap['internal-api-invoked'] = {
+				route: 'GET /rest/workflows/{workflowId}',
+				client: 'other',
+			};
+
+			eventService.emit('internal-api-invoked', event);
+
+			expect(telemetry.trackInternalApiInvocation).toHaveBeenCalledWith({
+				route: 'GET /rest/workflows/{workflowId}',
+				client: 'other',
 			});
 		});
 
@@ -2236,6 +2419,11 @@ describe('TelemetryEventRelay', () => {
 				descriptionLength: 0,
 				publicApi: 'n8n_node',
 				expected: { public_api: true, public_api_client: 'n8n_node' },
+			},
+			{
+				descriptionLength: 0,
+				publicApi: 'n8n_cli',
+				expected: { public_api: true, public_api_client: 'n8n_cli' },
 			},
 			{
 				descriptionLength: 18,
@@ -2716,6 +2904,35 @@ describe('TelemetryEventRelay', () => {
 				public_api: false,
 			});
 		});
+
+		it('should track on `provisioning-settings-updated` event', () => {
+			eventService.emit('provisioning-settings-updated', {
+				user: { id: 'user123', email: 'user@example.com', role: { slug: GLOBAL_OWNER_ROLE.slug } },
+				authenticationMethod: 'saml',
+				assignmentMethod: 'instance_and_project_roles',
+				roleMappingMethod: 'n8n_rule_mapping',
+				instanceRuleCount: 2,
+				projectRuleCount: 1,
+			});
+
+			const [, properties] = telemetry.track.mock.calls.find(
+				([event]) =>
+					(event as unknown) === TELEMETRY_EVENT.PROVISIONING.USER_UPDATED_PROVISIONING_SETTINGS,
+			)!;
+			expect(properties).toEqual({
+				user_id: 'user123',
+				authentication_method: 'saml',
+				assignment_method: 'instance_and_project_roles',
+				role_mapping_method: 'n8n_rule_mapping',
+				instance_rule_count: 2,
+				project_rule_count: 1,
+			});
+			expect(
+				TELEMETRY_EVENT.PROVISIONING.USER_UPDATED_PROVISIONING_SETTINGS.getValidationError(
+					properties,
+				),
+			).toBeNull();
+		});
 	});
 
 	describe('workflow events', () => {
@@ -2754,8 +2971,47 @@ describe('TelemetryEventRelay', () => {
 				otel_workflow_custom_tags_count: 0,
 				otel_nodes_with_custom_tags_count: 0,
 				otel_node_custom_tags_count: 0,
+				time_saved_mode: 'fixed',
+				time_saved_per_execution: undefined,
+				time_saved_node_count: 0,
+				time_saved_node_modes: { once: 0, per_item: 0 },
 				source: 'ui',
 			});
+		});
+
+		it('should track `workflow-created` for a `ui` create and not for an `n8n-ai` create', async () => {
+			const event: RelayEventMap['workflow-created'] = {
+				user: {
+					id: 'user123',
+					email: 'user@example.com',
+					firstName: 'John',
+					lastName: 'Doe',
+					role: { slug: GLOBAL_OWNER_ROLE.slug },
+				},
+				workflow: mock<IWorkflowBase>({
+					id: 'workflow123',
+					name: 'Test Workflow',
+					nodes: [],
+					connections: {},
+					staticData: {},
+				}),
+				publicApi: false,
+				projectId: 'project123',
+				projectType: 'personal',
+			};
+
+			eventService.emit('workflow-created', { ...event, source: 'n8n-ai' });
+			await flushPromises();
+
+			expect(telemetry.track).not.toHaveBeenCalledWith('User created workflow', expect.anything());
+
+			eventService.emit('workflow-created', { ...event, source: 'ui' });
+			await flushPromises();
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				'User created workflow',
+				expect.objectContaining({ workflow_id: 'workflow123', source: 'ui' }),
+			);
 		});
 
 		it('should track OTEL custom telemetry tag counts on `workflow-created` event', async () => {
@@ -2884,6 +3140,10 @@ describe('TelemetryEventRelay', () => {
 				otel_workflow_custom_tags_count: 0,
 				otel_nodes_with_custom_tags_count: 0,
 				otel_node_custom_tags_count: 0,
+				time_saved_mode: 'fixed',
+				time_saved_per_execution: undefined,
+				time_saved_node_count: 0,
+				time_saved_node_modes: { once: 0, per_item: 0 },
 				source: 'ui',
 			});
 		});
@@ -2968,6 +3228,109 @@ describe('TelemetryEventRelay', () => {
 					empty_group_count: 0,
 				},
 			);
+		});
+
+		describe('engine of the published version', () => {
+			const httpRequestNode: INode = {
+				id: 'node-1',
+				name: 'HTTP Request',
+				type: 'n8n-nodes-base.httpRequest',
+				typeVersion: 4,
+				position: [0, 0],
+				parameters: {},
+			};
+
+			const publishEvent = (
+				engineType: 'v1' | 'v2',
+				previousActiveVersionId?: string,
+				nodes: INode[] = [],
+			): RelayEventMap['workflow-activated'] => ({
+				user: { id: 'user123', role: { slug: GLOBAL_OWNER_ROLE.slug } } as User,
+				workflowId: 'workflow123',
+				workflow: mock<IWorkflowDb>({
+					id: 'workflow123',
+					nodes,
+					connections: {},
+					settings: {},
+					activeVersion: mock<WorkflowHistory>({
+						versionId: 'version-new',
+						nodes,
+						nodeGroups: [],
+						connections: {},
+						settings: { engineType },
+					}),
+				}),
+				previousActiveVersionId,
+				publicApi: false,
+			});
+
+			beforeEach(() => {
+				moduleRegistry.isActive.mockImplementation((name) => name === 'engine-v2');
+			});
+
+			afterEach(() => {
+				moduleRegistry.isActive.mockReset();
+			});
+
+			it('reports only the engine on a first publish', async () => {
+				eventService.emit('workflow-activated', publishEvent('v2'));
+				await flushPromises();
+
+				const properties = telemetry.track.mock.calls[0][1];
+				expect(properties).toMatchObject({ engine_type: 'v2' });
+				expect(properties).not.toHaveProperty('previous_engine_type');
+				expect(properties).not.toHaveProperty('engine_v2_incompatibilities');
+				expect(workflowHistoryRepository.findVersionSettings).not.toHaveBeenCalled();
+			});
+
+			it('reports the previous engine on a change from v1 to v2', async () => {
+				workflowHistoryRepository.findVersionSettings.mockResolvedValue({ engineType: 'v1' });
+
+				eventService.emit('workflow-activated', publishEvent('v2', 'version-old'));
+				await flushPromises();
+
+				expect(workflowHistoryRepository.findVersionSettings).toHaveBeenCalledWith('version-old');
+				const properties = telemetry.track.mock.calls[0][1];
+				expect(properties).toMatchObject({ engine_type: 'v2', previous_engine_type: 'v1' });
+				expect(properties).not.toHaveProperty('engine_v2_incompatibilities');
+			});
+
+			it('reports the engine v2 findings without node details on a change from v2 to v1', async () => {
+				workflowHistoryRepository.findVersionSettings.mockResolvedValue({ engineType: 'v2' });
+				const unsupportedNode: INode = {
+					...httpRequestNode,
+					id: 'node-2',
+					name: 'Chat Trigger',
+					type: '@n8n/n8n-nodes-langchain.chatTrigger',
+					typeVersion: 1,
+				};
+
+				eventService.emit(
+					'workflow-activated',
+					publishEvent('v1', 'version-old', [unsupportedNode]),
+				);
+				await flushPromises();
+
+				const properties = telemetry.track.mock.calls[0][1];
+				expect(properties).toMatchObject({ engine_type: 'v1', previous_engine_type: 'v2' });
+				const findings = properties?.engine_v2_incompatibilities as Array<Record<string, unknown>>;
+				expect(findings.length).toBeGreaterThan(0);
+				for (const finding of findings) {
+					expect(Object.keys(finding).sort()).toEqual(['code', 'kind', 'severity']);
+				}
+			});
+
+			it('reports no engine when the engine v2 module is not active', async () => {
+				moduleRegistry.isActive.mockReturnValue(false);
+
+				eventService.emit('workflow-activated', publishEvent('v1', 'version-old'));
+				await flushPromises();
+
+				const properties = telemetry.track.mock.calls[0][1];
+				expect(properties).not.toHaveProperty('engine_type');
+				expect(properties).not.toHaveProperty('previous_engine_type');
+				expect(workflowHistoryRepository.findVersionSettings).not.toHaveBeenCalled();
+			});
 		});
 
 		// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
@@ -3340,8 +3703,133 @@ describe('TelemetryEventRelay', () => {
 				otel_workflow_custom_tags_count: 0,
 				otel_nodes_with_custom_tags_count: 0,
 				otel_node_custom_tags_count: 0,
+				time_saved_mode: 'fixed',
+				time_saved_per_execution: undefined,
+				time_saved_node_count: 0,
+				time_saved_node_modes: { once: 0, per_item: 0 },
 				source: 'ui',
 			});
+		});
+
+		it('should track the time saved setup on `workflow-saved` event', async () => {
+			const timeSavedNode = (name: string, parameters: INode['parameters']): INode => ({
+				id: name,
+				name,
+				type: 'n8n-nodes-base.timeSaved',
+				typeVersion: 1,
+				position: [0, 0],
+				parameters,
+				disabled: false,
+			});
+			const event: RelayEventMap['workflow-saved'] = {
+				user: {
+					id: 'user123',
+					email: 'user@example.com',
+					firstName: 'John',
+					lastName: 'Doe',
+					role: { slug: GLOBAL_OWNER_ROLE.slug },
+				},
+				workflow: mock<IWorkflowDb>({
+					id: 'workflow123',
+					nodes: [timeSavedNode('A', {}), timeSavedNode('B', { mode: 'perItem' })],
+					connections: {},
+					settings: { timeSavedMode: 'dynamic', timeSavedPerExecution: 3 },
+				}),
+				publicApi: false,
+				source: 'api',
+			};
+
+			eventService.emit('workflow-saved', event);
+
+			await flushPromises();
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				'User saved workflow',
+				expect.objectContaining({
+					time_saved_mode: 'dynamic',
+					time_saved_per_execution: 3,
+					time_saved_node_count: 2,
+					time_saved_node_modes: { once: 1, per_item: 1 },
+					source: 'api',
+				}),
+			);
+		});
+
+		it('should track each workflow a source control pull imported', async () => {
+			eventService.emit('workflow-imported', {
+				workflowId: 'workflow123',
+				userId: 'user123',
+				timeSaved: { mode: 'fixed', perExecution: 10, nodeModes: { once: 1, perItem: 0 } },
+			});
+
+			await flushPromises();
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.WORKFLOW.INSTANCE_IMPORTED_WORKFLOW,
+				{
+					user_id: 'user123',
+					workflow_id: 'workflow123',
+					source: 'source-control',
+					time_saved_mode: 'fixed',
+					time_saved_per_execution: 10,
+					time_saved_node_count: 1,
+					time_saved_node_modes: { once: 1, per_item: 0 },
+				},
+			);
+		});
+
+		it('should track each workflow a CLI import wrote', async () => {
+			eventService.emit('server-cli-import', {
+				activeState: 'false',
+				workflowCount: 2,
+				separate: false,
+				userId: 'user123',
+				workflows: [
+					{
+						workflowId: 'workflow1',
+						timeSaved: { mode: 'dynamic', nodeModes: { once: 0, perItem: 2 } },
+					},
+					{
+						workflowId: 'workflow2',
+						timeSaved: { mode: 'fixed', perExecution: 5, nodeModes: { once: 0, perItem: 0 } },
+					},
+				],
+			});
+
+			await flushPromises();
+
+			expect(telemetry.track).toHaveBeenCalledWith('User imported workflows via server cli', {
+				active_state: 'false',
+				workflow_count: 2,
+				separate: false,
+			});
+			expect(telemetry.track).toHaveBeenCalledTimes(3);
+			expect(telemetry.track).toHaveBeenNthCalledWith(
+				2,
+				TELEMETRY_EVENT.WORKFLOW.INSTANCE_IMPORTED_WORKFLOW,
+				{
+					user_id: 'user123',
+					workflow_id: 'workflow1',
+					source: 'cli',
+					time_saved_mode: 'dynamic',
+					time_saved_per_execution: undefined,
+					time_saved_node_count: 2,
+					time_saved_node_modes: { once: 0, per_item: 2 },
+				},
+			);
+			expect(telemetry.track).toHaveBeenNthCalledWith(
+				3,
+				TELEMETRY_EVENT.WORKFLOW.INSTANCE_IMPORTED_WORKFLOW,
+				{
+					user_id: 'user123',
+					workflow_id: 'workflow2',
+					source: 'cli',
+					time_saved_mode: 'fixed',
+					time_saved_per_execution: 5,
+					time_saved_node_count: 0,
+					time_saved_node_modes: { once: 0, per_item: 0 },
+				},
+			);
 		});
 
 		it('should track OTEL custom telemetry tag counts on `workflow-saved` event', async () => {
@@ -3430,7 +3918,11 @@ describe('TelemetryEventRelay', () => {
 					name: 'Test Workflow',
 					nodes: [],
 					connections: {},
-					settings: { credentialResolverId: 'resolver-123', redactionPolicy: undefined },
+					settings: {
+						credentialResolverId: 'resolver-123',
+						redactionPolicy: undefined,
+						timeSavedPerExecution: undefined,
+					},
 				}),
 				publicApi: false,
 				settingsChanged: {
@@ -3467,6 +3959,10 @@ describe('TelemetryEventRelay', () => {
 				otel_workflow_custom_tags_count: 0,
 				otel_nodes_with_custom_tags_count: 0,
 				otel_node_custom_tags_count: 0,
+				time_saved_mode: 'fixed',
+				time_saved_per_execution: undefined,
+				time_saved_node_count: 0,
+				time_saved_node_modes: { once: 0, per_item: 0 },
 				source: 'ui',
 			});
 		});
@@ -3902,7 +4398,7 @@ describe('TelemetryEventRelay', () => {
 			});
 		});
 
-		it('should track on `n8n-package-exported` event with entity counts only, not ids', () => {
+		it.each([undefined, 5])('tracks n8n-package-exported with %s Skills', (skills) => {
 			const event: RelayEventMap['n8n-package-exported'] = {
 				user: { id: 'user123' },
 				agentIds: ['agent1', 'agent2'],
@@ -3910,6 +4406,7 @@ describe('TelemetryEventRelay', () => {
 				projectIds: ['proj1'],
 				counts: {
 					agents: 2,
+					skills,
 					workflows: 3,
 					folders: 1,
 					credentials: 2,
@@ -3917,7 +4414,7 @@ describe('TelemetryEventRelay', () => {
 					variables: 4,
 					tags: 2,
 				},
-				credentialExportPolicy: 'expression-values-only',
+				credentialExportPolicy: 'expressions-and-settings',
 				includeArchived: true,
 			};
 
@@ -3926,13 +4423,14 @@ describe('TelemetryEventRelay', () => {
 			expect(telemetry.track).toHaveBeenCalledWith('User exported n8n package', {
 				user_id: 'user123',
 				agent_count: 2,
+				skill_count: skills ?? 0,
 				workflow_count: 3,
 				folder_count: 1,
 				credential_count: 2,
 				data_table_count: 1,
 				variable_count: 4,
 				tag_count: 2,
-				credential_export_policy: 'expression-values-only',
+				credential_export_policy: 'expressions-and-settings',
 				include_archived_workflows: true,
 			});
 		});
@@ -4064,6 +4562,8 @@ describe('TelemetryEventRelay', () => {
 					loadNodesAndCredentials,
 					postHogClient,
 					ownershipService,
+					moduleRegistry,
+					workflowHistoryRepository,
 				).init();
 			});
 
@@ -4369,6 +4869,69 @@ describe('TelemetryEventRelay', () => {
 			});
 		});
 
+		it('should track on `user-logged-in` event', () => {
+			const event: RelayEventMap['user-logged-in'] = {
+				user: {
+					id: 'user123',
+					email: 'user@example.com',
+					firstName: 'John',
+					lastName: 'Doe',
+					role: { slug: GLOBAL_OWNER_ROLE.slug },
+				},
+				authenticationMethod: 'email',
+				usedMfa: true,
+			};
+
+			eventService.emit('user-logged-in', event);
+
+			expect(telemetry.track).toHaveBeenCalledWith(TELEMETRY_EVENT.AUTH.USER_LOGGED_IN, {
+				user_id: 'user123',
+				authentication_method: 'email',
+				used_mfa: true,
+			});
+		});
+
+		it('should report a single sign-on as a sign-in without MFA', () => {
+			eventService.emit('user-logged-in', {
+				user: { id: 'user123' },
+				authenticationMethod: 'saml',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(TELEMETRY_EVENT.AUTH.USER_LOGGED_IN, {
+				user_id: 'user123',
+				authentication_method: 'saml',
+				used_mfa: false,
+			});
+		});
+
+		it('should not report a token exchange session as a sign-in', () => {
+			eventService.emit('user-logged-in', {
+				user: { id: 'user123' },
+				authenticationMethod: 'token-exchange',
+			});
+			eventService.emit('user-login-failed', {
+				userEmail: 'nobody@example.com',
+				authenticationMethod: 'token-exchange',
+				reasonCode: 'other',
+			});
+
+			expect(telemetry.track).not.toHaveBeenCalled();
+		});
+
+		it('should track on `user-login-failed` event without the email that was tried', () => {
+			eventService.emit('user-login-failed', {
+				userEmail: 'nobody@example.com',
+				authenticationMethod: 'ldap',
+				reason: 'wrong credentials',
+				reasonCode: 'wrong_credentials',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(TELEMETRY_EVENT.AUTH.USER_LOGIN_FAILED, {
+				authentication_method: 'ldap',
+				reason: 'wrong_credentials',
+			});
+		});
+
 		it('should track on `user-submitted-personalization-survey` event', () => {
 			const event: RelayEventMap['user-submitted-personalization-survey'] = {
 				userId: 'user123',
@@ -4585,7 +5148,7 @@ describe('TelemetryEventRelay', () => {
 						metrics_category_workflow_info: false,
 						metrics_enabled: true,
 					},
-					n8n_binary_data_mode: 'default',
+					n8n_binary_data_mode: 'filesystem',
 					n8n_deployment_type: 'default',
 					n8n_deployment_artifact: 'helm-chart/1.14.0',
 					public_api_disabled: false,
@@ -5197,6 +5760,79 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
+		describe('trigger node and caller', () => {
+			const createRunData = (
+				triggerNodeType?: string | null,
+				extraData: Parameters<typeof createRunExecutionData>[0] = {},
+			) =>
+				mock<IRun>({
+					finished: true,
+					status: 'success',
+					mode: 'webhook',
+					data: createRunExecutionData({ startData: { triggerNodeType }, ...extraData }),
+				});
+
+			const getTrackedProperties = () =>
+				vi.mocked(telemetry.trackWorkflowExecution).mock.calls[0][0];
+
+			it('reads the recorded trigger without node results', async () => {
+				eventService.emit('workflow-post-execute', {
+					workflow: mockWorkflowBase,
+					executionId: 'execution123',
+					runData: createRunData('n8n-nodes-base.webhook'),
+				});
+
+				await flushPromises();
+
+				expect(getTrackedProperties()).toMatchObject({
+					execution_mode: 'webhook',
+					trigger_node_type: 'n8n-nodes-base.webhook',
+				});
+			});
+
+			it.each([null, undefined])(
+				'does not infer a trigger from previous node results when the recorded trigger is %s',
+				async (triggerNodeType) => {
+					const webhook = mock<INode>({ name: 'Webhook', type: 'n8n-nodes-base.webhook' });
+					eventService.emit('workflow-post-execute', {
+						workflow: { ...mockWorkflowBase, nodes: [webhook] },
+						executionId: 'execution123',
+						runData: createRunData(triggerNodeType, {
+							resultData: { runData: { Webhook: [mock<ITaskData>({ startTime: 1000 })] } },
+						}),
+					});
+
+					await flushPromises();
+
+					expect(getTrackedProperties()).not.toHaveProperty('trigger_node_type');
+				},
+			);
+
+			it('should add the caller recorded when the execution was created', async () => {
+				eventService.emit('workflow-post-execute', {
+					workflow: mockWorkflowBase,
+					executionId: 'execution123',
+					runData: createRunData('n8n-nodes-base.webhook'),
+					telemetryMetadata: { origin: { caller: 'public_api' } },
+				});
+
+				await flushPromises();
+
+				expect(getTrackedProperties().execution_caller).toBe('public_api');
+			});
+
+			it('should not set a caller when no origin was recorded', async () => {
+				eventService.emit('workflow-post-execute', {
+					workflow: mockWorkflowBase,
+					executionId: 'execution123',
+					runData: createRunData('n8n-nodes-base.webhook'),
+				});
+
+				await flushPromises();
+				expect(getTrackedProperties()).not.toHaveProperty('execution_caller');
+			});
+		});
+
 		it('should call telemetry.track when manual node execution finished', async () => {
 			sharedWorkflowRepository.findSharingRole.mockResolvedValue('workflow:editor');
 			credentialsRepository.findOneBy.mockResolvedValue(
@@ -5687,7 +6323,7 @@ describe('TelemetryEventRelay', () => {
 								id: '1',
 								typeVersion: 1,
 								name: 'OpenAI',
-								type: 'n8n-nodes-base.openAi',
+								type: '@n8n/n8n-nodes-langchain.openAi',
 								parameters: {},
 								position: [100, 200],
 							},
@@ -6137,6 +6773,7 @@ describe('TelemetryEventRelay', () => {
 				},
 				selectedWorkflowCount: 3,
 				openedReview: false,
+				confirmedMissingDependencyCount: 1,
 			});
 
 			const payload = {
@@ -6155,10 +6792,36 @@ describe('TelemetryEventRelay', () => {
 				tag_count: 5,
 				selected_workflow_count: 3,
 				opened_review: false,
+				confirmed_missing_dependency_count: 1,
 			};
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.PROMOTIONS.USER_PROMOTED_CHANGES,
 				payload,
+			);
+			expect(
+				TELEMETRY_EVENT.PROMOTIONS.USER_PROMOTED_CHANGES.getValidationError(payload),
+			).toBeNull();
+		});
+
+		it('should track a promotion that stopped on missing dependencies without counts', () => {
+			eventService.emit('promotion-promoted', {
+				user,
+				environmentId: 'env-1',
+				scope: 'instance',
+				outcome: 'missing_dependencies',
+				durationMs: 40,
+			});
+
+			const payload = {
+				user_id: 'user123',
+				environment_id: 'env-1',
+				scope: 'instance',
+				outcome: 'missing_dependencies',
+				duration_ms: 40,
+			};
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.PROMOTIONS.USER_PROMOTED_CHANGES,
+				expect.objectContaining({ ...payload, confirmed_missing_dependency_count: undefined }),
 			);
 			expect(
 				TELEMETRY_EVENT.PROMOTIONS.USER_PROMOTED_CHANGES.getValidationError(payload),
@@ -6195,6 +6858,7 @@ describe('TelemetryEventRelay', () => {
 				durationMs: 2000,
 				workflowsChanged: 6,
 				workflowsFailedToPublish: 1,
+				confirmedMissingDependencyCount: 2,
 			});
 
 			const payload = {
@@ -6207,6 +6871,7 @@ describe('TelemetryEventRelay', () => {
 				duration_ms: 2000,
 				workflows_changed: 6,
 				workflows_failed_to_publish: 1,
+				confirmed_missing_dependency_count: 2,
 			};
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.PROMOTIONS.USER_APPLIED_PROMOTION_CHANGES,
@@ -6498,6 +7163,29 @@ describe('TelemetryEventRelay', () => {
 			).toBeNull();
 		});
 
+		it('should track a review a user closed with the closer and the reviewed version', () => {
+			eventService.emit('workflow-review-closed-by-user', {
+				user: { id: 'user123' },
+				workflowReviewRequestId: 'review-1',
+				workflowId: 'wf-1',
+				workflowVersionId: 'ver-1',
+			});
+
+			const payload = {
+				user_id: 'user123',
+				workflow_review_request_id: 'review-1',
+				workflow_id: 'wf-1',
+				workflow_version_id: 'ver-1',
+			};
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.WORKFLOW_REVIEWS.USER_CLOSED_WORKFLOW_REVIEW,
+				payload,
+			);
+			expect(
+				TELEMETRY_EVENT.WORKFLOW_REVIEWS.USER_CLOSED_WORKFLOW_REVIEW.getValidationError(payload),
+			).toBeNull();
+		});
+
 		it('should track a comment on a review, never its body', () => {
 			eventService.emit('workflow-review-comment-created', {
 				user: { id: 'user123' },
@@ -6521,10 +7209,12 @@ describe('TelemetryEventRelay', () => {
 	});
 
 	describe('instance AI MCP events', () => {
-		it('tracks on `instance-ai-mcp-registry-connection-created`', () => {
-			eventService.emit('instance-ai-mcp-registry-connection-created', {
-				userId: 'user-1',
+		it('tracks on `assistant-mcp-connection-created`', () => {
+			eventService.emit('assistant-mcp-connection-created', {
+				user: { id: 'user-1' },
+				connectionId: 'conn-1',
 				serverSlug: 'linear',
+				credentialId: 'cred-1',
 			});
 
 			expect(telemetry.track).toHaveBeenCalledWith('Instance AI mcp connected', {
@@ -6533,10 +7223,12 @@ describe('TelemetryEventRelay', () => {
 			});
 		});
 
-		it('tracks on `instance-ai-mcp-registry-connection-deleted`', () => {
-			eventService.emit('instance-ai-mcp-registry-connection-deleted', {
-				userId: 'user-1',
+		it('tracks on `assistant-mcp-connection-deleted`', () => {
+			eventService.emit('assistant-mcp-connection-deleted', {
+				user: { id: 'user-1' },
+				connectionId: 'conn-1',
 				serverSlug: 'linear',
+				credentialId: 'cred-1',
 			});
 
 			expect(telemetry.track).toHaveBeenCalledWith('Instance AI mcp disconnected', {
@@ -6775,27 +7467,22 @@ describe('TelemetryEventRelay', () => {
 				loadNodesAndCredentials,
 				postHogClient,
 				ownershipService,
+				moduleRegistry,
+				workflowHistoryRepository,
 			).init();
 		});
 
 		it.each([
 			[
 				'app-created',
-				{ userId: 'user-1', threadId: 'thread-1', appId, projectId: 'p-1', visibility: 'project' },
+				{ userId: 'user-1', threadId: 'thread-1', appId, projectId: 'p-1' },
 				TELEMETRY_EVENT.APPS.USER_CREATED_APP,
 				{
 					app_id: appId,
 					project_id: 'p-1',
 					user_id: 'user-1',
 					thread_id: 'thread-1',
-					visibility: 'project',
 				},
-			],
-			[
-				'app-visibility-changed',
-				{ userId: 'user-1', appId, from: 'project', to: 'instance' },
-				TELEMETRY_EVENT.APPS.USER_CHANGED_APP_VISIBILITY,
-				{ app_id: appId, user_id: 'user-1', from: 'project', to: 'instance' },
 			],
 			[
 				'app-deleted',
@@ -6805,13 +7492,12 @@ describe('TelemetryEventRelay', () => {
 			],
 			[
 				'app-published',
-				{ userId: 'user-1', appId, versionId: 'v-1', visibility: 'instance', isFirstPublish: true },
+				{ userId: 'user-1', appId, versionId: 'v-1', isFirstPublish: true },
 				TELEMETRY_EVENT.APPS.USER_PUBLISHED_APP,
 				{
 					app_id: appId,
 					version_id: 'v-1',
 					user_id: 'user-1',
-					access_level: 'instance',
 					is_first_publish: true,
 				},
 			],
@@ -6864,6 +7550,8 @@ describe('TelemetryEventRelay', () => {
 					projectId: 'project-1',
 					versionId: 'v-2',
 					userId: 'user-1',
+					threadId: 'thread-1',
+					source: 'assistant',
 					workflowCount: 1,
 					dataTableCount: 2,
 					agentCount: 0,
@@ -6876,6 +7564,8 @@ describe('TelemetryEventRelay', () => {
 					project_id: 'project-1',
 					version_id: 'v-2',
 					user_id: 'user-1',
+					thread_id: 'thread-1',
+					source: 'assistant',
 					workflow_count: 1,
 					data_table_count: 2,
 					agent_count: 0,
@@ -6905,6 +7595,617 @@ describe('TelemetryEventRelay', () => {
 			appEventService.emit(eventName, payload);
 
 			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(entry, properties);
+		});
+	});
+
+	describe('custom MCP server events', () => {
+		// The init tests register a second relay on the shared emitter, so this block uses its own.
+		const mcpEventService = new EventService();
+
+		beforeAll(async () => {
+			await new TelemetryEventRelay(
+				mcpEventService,
+				telemetry,
+				license,
+				licenseState,
+				globalConfig,
+				instanceSettings,
+				binaryDataConfig,
+				workflowRepository,
+				nodeTypes,
+				sharedWorkflowRepository,
+				projectRelationRepository,
+				credentialsRepository,
+				dynamicCredentialsProxy,
+				dbConnection,
+				loadNodesAndCredentials,
+				postHogClient,
+				ownershipService,
+				moduleRegistry,
+				workflowHistoryRepository,
+			).init();
+		});
+
+		it('should track on `mcp-server-created` event with the user and the source', () => {
+			mcpEventService.emit('mcp-server-created', {
+				serverId: 'server-1',
+				projectId: 'p-1',
+				userId: 'user-1',
+				source: 'ui',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CREATED_CUSTOM_MCP_SERVER,
+				{
+					server_id: 'server-1',
+					project_id: 'p-1',
+					user_id: 'user-1',
+					source: 'ui',
+					thread_id: undefined,
+				},
+			);
+		});
+
+		it('tracks server updates with changed fields', () => {
+			mcpEventService.emit('mcp-server-updated', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				fields: ['name', 'description'],
+				source: 'ui',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_UPDATED_CUSTOM_MCP_SERVER,
+				{
+					server_id: 'server-1',
+					user_id: 'user-1',
+					fields: ['name', 'description'],
+					source: 'ui',
+					thread_id: undefined,
+				},
+			);
+		});
+
+		it('tracks server deletion with server age and tool count', () => {
+			mcpEventService.emit('mcp-server-deleted', {
+				serverId: 'server-1',
+				projectId: 'p-1',
+				userId: 'user-1',
+				serverAgeSeconds: 3600,
+				toolCount: 4,
+				source: 'ui',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_DELETED_CUSTOM_MCP_SERVER,
+				{
+					server_id: 'server-1',
+					project_id: 'p-1',
+					user_id: 'user-1',
+					server_age_seconds: 3600,
+					tool_count: 4,
+					source: 'ui',
+					thread_id: undefined,
+				},
+			);
+		});
+
+		it('tracks a tool that a builder added, with tool_id, draft_source, user id, and source', () => {
+			mcpEventService.emit('mcp-server-tool-added', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				toolId: 'tool-1',
+				source: 'ui',
+				toolKind: 'workflow',
+				draftSource: 'ai',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_ADDED_TOOL_TO_CUSTOM_MCP_SERVER,
+				{
+					server_id: 'server-1',
+					user_id: 'user-1',
+					tool_id: 'tool-1',
+					source: 'ui',
+					thread_id: undefined,
+					tool_kind: 'workflow',
+					draft_source: 'ai',
+					workflow_trigger: undefined,
+				},
+			);
+		});
+
+		it('tracks the trigger of an added workflow tool', () => {
+			mcpEventService.emit('mcp-server-tool-added', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				toolId: 'tool-1',
+				source: 'ui',
+				toolKind: 'workflow',
+				draftSource: 'defaults',
+				workflowTrigger: 'formTrigger',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_ADDED_TOOL_TO_CUSTOM_MCP_SERVER,
+				expect.objectContaining({
+					tool_id: 'tool-1',
+					tool_kind: 'workflow',
+					draft_source: 'defaults',
+					workflow_trigger: 'formTrigger',
+				}),
+			);
+		});
+
+		it('tracks tool updates and tool removals', () => {
+			mcpEventService.emit('mcp-server-tool-updated', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				toolId: 'tool-1',
+				toolKind: 'workflow',
+				fields: ['tool_name', 'inputs'],
+				draftSource: 'edited',
+				source: 'ui',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_UPDATED_CUSTOM_MCP_SERVER_TOOL,
+				{
+					server_id: 'server-1',
+					user_id: 'user-1',
+					tool_id: 'tool-1',
+					tool_kind: 'workflow',
+					fields: ['tool_name', 'inputs'],
+					draft_source: 'edited',
+					source: 'ui',
+					thread_id: undefined,
+				},
+			);
+
+			mcpEventService.emit('mcp-server-tool-removed', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				toolId: 'tool-1',
+				toolKind: 'workflow',
+				toolAgeSeconds: 180,
+				source: 'assistant',
+				threadId: 'thread-1',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_REMOVED_TOOL_FROM_CUSTOM_MCP_SERVER,
+				{
+					server_id: 'server-1',
+					user_id: 'user-1',
+					tool_id: 'tool-1',
+					tool_kind: 'workflow',
+					tool_age_seconds: 180,
+					source: 'assistant',
+					thread_id: 'thread-1',
+				},
+			);
+		});
+
+		it('tracks a tool draft, with the field, status, and duration_ms', () => {
+			mcpEventService.emit('mcp-server-tool-drafted', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				source: 'ui',
+				field: 'both',
+				stage: 'add_step',
+				status: 'invalid_answer',
+				durationMs: 850,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_DRAFTED_TOOL_OF_CUSTOM_MCP_SERVER,
+				{
+					server_id: 'server-1',
+					user_id: 'user-1',
+					source: 'ui',
+					thread_id: undefined,
+					field: 'both',
+					stage: 'add_step',
+					status: 'invalid_answer',
+					duration_ms: 850,
+				},
+			);
+		});
+
+		it.each([
+			[
+				'a signed-in person',
+				{ serverId: 'server-1', userId: 'user-1', canConnect: true, result: 'found' },
+				{
+					server_id: 'server-1',
+					user_id: 'user-1',
+					signed_in: true,
+					can_connect: true,
+					result: 'found',
+				},
+			],
+			[
+				'a person who is not signed in, on a link that finds no server',
+				{ canConnect: false, result: 'not_found' },
+				{
+					server_id: undefined,
+					user_id: undefined,
+					signed_in: false,
+					can_connect: false,
+					result: 'not_found',
+				},
+			],
+		] as const)('tracks a share page view of %s', (_case, payload, properties) => {
+			mcpEventService.emit('mcp-server-share-viewed', payload);
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_VIEWED_MCP_SERVER_SHARE_PAGE,
+				properties,
+			);
+		});
+
+		it('tracks a signed-out share page client click with signed_in: false and no user_id', () => {
+			mcpEventService.emit('mcp-server-share-clicked', {
+				serverId: 'server-1',
+				client: 'cursor',
+				method: 'deep_link',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE,
+				{
+					server_id: 'server-1',
+					client: 'cursor',
+					method: 'deep_link',
+					signed_in: false,
+				},
+			);
+		});
+
+		it('tracks a tool call with tool_id, error_reason, refusal_reason, is_creator, client brand/type, and result_bytes', () => {
+			mcpEventService.emit('mcp-server-tool-called', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				toolId: 'tool-1',
+				clientName: 'Claude Code',
+				isCreator: true,
+				toolKind: 'workflow',
+				workflowTrigger: 'webhook',
+				status: 'error',
+				errorReason: 'refused',
+				refusalReason: 'not_published',
+				durationMs: 1200,
+				resultBytes: 94,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CALLED_CUSTOM_MCP_SERVER_TOOL,
+				{
+					server_id: 'server-1',
+					user_id: 'user-1',
+					tool_id: 'tool-1',
+					client_name: 'Claude Code',
+					client_brand: 'claude',
+					client_type: 'cli',
+					is_creator: true,
+					tool_kind: 'workflow',
+					workflow_trigger: 'webhook',
+					status: 'error',
+					error_reason: 'refused',
+					refusal_reason: 'not_published',
+					duration_ms: 1200,
+					result_bytes: 94,
+				},
+			);
+		});
+
+		it('tracks a skill read with client brand and type', () => {
+			mcpEventService.emit('mcp-server-skill-read', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				clientName: 'Claude Code',
+				skillId: 'skill-1',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_READ_CUSTOM_MCP_SERVER_SKILL,
+				{
+					server_id: 'server-1',
+					user_id: 'user-1',
+					client_name: 'Claude Code',
+					client_brand: 'claude',
+					client_type: 'cli',
+					skill_id: 'skill-1',
+				},
+			);
+		});
+
+		it('tracks a new connection with is_creator, client brand, and client type', () => {
+			mcpEventService.emit('mcp-server-connected', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				clientName: 'Claude Code',
+				isCreator: false,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CONNECTED_TO_CUSTOM_MCP_SERVER,
+				{
+					server_id: 'server-1',
+					user_id: 'user-1',
+					client_name: 'Claude Code',
+					client_brand: 'claude',
+					client_type: 'cli',
+					is_creator: false,
+				},
+			);
+		});
+
+		it('tracks agent run hard stop and client initialize events', () => {
+			mcpEventService.emit('mcp-server-agent-run-stopped', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				toolId: 'tool-1',
+				durationMs: 300_000,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_SERVER_AGENT_RUN_STOPPED,
+				{
+					server_id: 'server-1',
+					user_id: 'user-1',
+					tool_id: 'tool-1',
+					duration_ms: 300_000,
+				},
+			);
+
+			mcpEventService.emit('mcp-server-client-initialized', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				clientName: 'Cursor',
+				clientVersion: '0.50.0',
+				protocolVersion: '2025-06-18',
+				capabilities: ['extensions', 'roots'],
+				extensions: ['io.modelcontextprotocol/skills'],
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_CLIENT_INITIALIZED,
+				{
+					server_id: 'server-1',
+					user_id: 'user-1',
+					client_name: 'Cursor',
+					client_brand: 'cursor',
+					client_type: 'ide',
+					client_version: '0.50.0',
+					protocol_version: '2025-06-18',
+					capabilities: ['extensions', 'roots'],
+					extensions: ['io.modelcontextprotocol/skills'],
+				},
+			);
+		});
+
+		it('tracks daily snapshot and hourly requests summary events', () => {
+			mcpEventService.emit('mcp-server-snapshot', {
+				enabled: true,
+				serverCount: 3,
+				projectCount: 2,
+				serversWithoutTools: 1,
+				toolCountByKind: { workflow: 4, agent: 1, node: 0, skill: 2 },
+				brokenToolCountByReason: { deleted: 1 },
+				activeConnectionCount: 5,
+				blockedPersonCount: 1,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_SERVERS_SNAPSHOT,
+				{
+					enabled: true,
+					server_count: 3,
+					project_count: 2,
+					servers_without_tools: 1,
+					tool_count_by_kind: { workflow: 4, agent: 1, node: 0, skill: 2 },
+					broken_tool_count_by_reason: { deleted: 1 },
+					active_connection_count: 5,
+					blocked_person_count: 1,
+				},
+			);
+
+			const requests = [{ method: 'tools/call', outcome: 'ok' as const, count: 10 }];
+			const durations = [{ method: 'tools/call', count: 10, p50: 100, p95: 300, max: 500 }];
+			const oauthSteps = [{ step: 'authorize' as const, outcome: 'ok' as const, count: 2 }];
+			mcpEventService.emit('mcp-server-requests-summary', {
+				requests,
+				durations,
+				oauthSteps,
+				serverCountWithRequests: 2,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_SERVER_REQUESTS_SUMMARY,
+				{
+					requests: JSON.stringify(requests),
+					durations: JSON.stringify(durations),
+					oauth: JSON.stringify(oauthSteps),
+					server_count_with_requests: 2,
+				},
+			);
+		});
+
+		it('tracks a block with the blocked person and the source', () => {
+			mcpEventService.emit('mcp-server-person-blocked', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				blockedUserId: 'user-2',
+				source: 'ui',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_BLOCKED_PERSON_FROM_CUSTOM_MCP_SERVER,
+				{
+					server_id: 'server-1',
+					user_id: 'user-1',
+					blocked_user_id: 'user-2',
+					source: 'ui',
+					thread_id: undefined,
+				},
+			);
+		});
+
+		it('tracks a restored access with the person and the source', () => {
+			mcpEventService.emit('mcp-server-access-restored', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				restoredUserId: 'user-2',
+				source: 'assistant',
+				threadId: 'thread-1',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_RESTORED_ACCESS_TO_CUSTOM_MCP_SERVER,
+				{
+					server_id: 'server-1',
+					user_id: 'user-1',
+					restored_user_id: 'user-2',
+					source: 'assistant',
+					thread_id: 'thread-1',
+				},
+			);
+		});
+
+		it('tracks a URL change with the server and the count of connections', () => {
+			mcpEventService.emit('mcp-server-url-changed', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				connectionCount: 4,
+				source: 'ui',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CHANGED_CUSTOM_MCP_SERVER_URL,
+				{
+					server_id: 'server-1',
+					user_id: 'user-1',
+					connection_count: 4,
+					source: 'ui',
+					thread_id: undefined,
+				},
+			);
+		});
+
+		it('tracks a failed builder action with server_id, tool_kind, and thread_id when present', () => {
+			mcpEventService.emit('mcp-server-builder-action-failed', {
+				action: 'add_tool',
+				errorReason: 'conflict',
+				errorName: 'McpServerToolNameTakenError',
+				serverId: 'server-1',
+				toolKind: 'workflow',
+				userId: 'user-1',
+				source: 'assistant',
+				threadId: 'thread-1',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_SERVER_BUILDER_ACTION_FAILED,
+				{
+					action: 'add_tool',
+					error_reason: 'conflict',
+					error_name: 'McpServerToolNameTakenError',
+					server_id: 'server-1',
+					tool_kind: 'workflow',
+					user_id: 'user-1',
+					source: 'assistant',
+					thread_id: 'thread-1',
+				},
+			);
+		});
+
+		it('tracks a failed create_server action without server_id, tool_kind, or thread_id', () => {
+			mcpEventService.emit('mcp-server-builder-action-failed', {
+				action: 'create_server',
+				errorReason: 'conflict',
+				errorName: 'McpServerUrlTakenError',
+				userId: 'user-1',
+				source: 'mcp',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_SERVER_BUILDER_ACTION_FAILED,
+				{
+					action: 'create_server',
+					error_reason: 'conflict',
+					error_name: 'McpServerUrlTakenError',
+					server_id: undefined,
+					tool_kind: undefined,
+					user_id: 'user-1',
+					source: 'mcp',
+					thread_id: undefined,
+				},
+			);
+		});
+	});
+
+	describe('token exchange events', () => {
+		const grantType = 'urn:ietf:params:oauth:grant-type:token-exchange';
+
+		it('should track on `token-exchange-succeeded` event with how the user was resolved', () => {
+			eventService.emit('token-exchange-succeeded', {
+				subject: 'ext-sub-1',
+				grantType,
+				issuer: 'https://idp.example.com',
+				clientIp: '127.0.0.1',
+				userId: 'user-1',
+				jitProvisioned: true,
+				identityLinked: false,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TOKEN_EXCHANGE.TOKEN_EXCHANGE_SUCCEEDED,
+				{ user_id: 'user-1', jit_provisioned: true, identity_linked: false },
+			);
+		});
+
+		it('should track on `token-exchange-failed` event with the reason only', () => {
+			eventService.emit('token-exchange-failed', {
+				subject: 'ext-sub-1',
+				failureReason: 'token_replay',
+				grantType,
+				clientIp: '127.0.0.1',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TOKEN_EXCHANGE.TOKEN_EXCHANGE_FAILED,
+				{ reason: 'token_replay' },
+			);
+		});
+
+		it('should track on `embed-login` event with how the user was resolved', () => {
+			eventService.emit('embed-login', {
+				subject: 'ext-sub-1',
+				issuer: 'https://idp.example.com',
+				kid: 'key-1',
+				clientIp: '127.0.0.1',
+				userId: 'user-1',
+				jitProvisioned: false,
+				identityLinked: true,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TOKEN_EXCHANGE.EMBED_LOGIN_SUCCEEDED,
+				{ user_id: 'user-1', jit_provisioned: false, identity_linked: true },
+			);
+		});
+
+		it('should track on `embed-login-failed` event with the reason only', () => {
+			eventService.emit('embed-login-failed', {
+				failureReason: 'unknown_key',
+				clientIp: '127.0.0.1',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TOKEN_EXCHANGE.EMBED_LOGIN_FAILED,
+				{ reason: 'unknown_key' },
+			);
 		});
 	});
 });

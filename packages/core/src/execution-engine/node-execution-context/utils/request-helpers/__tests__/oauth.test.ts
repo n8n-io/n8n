@@ -586,6 +586,47 @@ describe('refreshOAuth2Token', () => {
 		).not.toHaveBeenCalled();
 	});
 
+	test('should discard the rejected token when refresh returns invalid_grant', async () => {
+		mockThis.getCredentials.mockResolvedValue(mockCredentialData);
+		nock(baseUrl).post('/token').reply(400, { error: 'invalid_grant' });
+
+		await expect(
+			refreshOAuth2Token.call(mockThis, 'test-credentials-type', mockNode, mockAdditionalData),
+		).rejects.toThrow('needs to be reconnected');
+
+		expect(mockAdditionalData.credentialsHelper.discardRejectedOauthTokenData).toHaveBeenCalledWith(
+			{ id: 'test-credentials-id', name: 'test-credentials-name' },
+			'test-credentials-type',
+			'old-refresh-token',
+			mockAdditionalData,
+		);
+	});
+
+	test('should still throw the reconnect error when discarding the rejected token fails', async () => {
+		mockThis.getCredentials.mockResolvedValue(mockCredentialData);
+		mockAdditionalData.credentialsHelper.discardRejectedOauthTokenData = vi
+			.fn()
+			.mockRejectedValue(new Error('storage unavailable'));
+		nock(baseUrl).post('/token').reply(400, { error: 'invalid_grant' });
+
+		await expect(
+			refreshOAuth2Token.call(mockThis, 'test-credentials-type', mockNode, mockAdditionalData),
+		).rejects.toThrow('The credential "test-credentials-name" needs to be reconnected.');
+	});
+
+	test('should not discard the token when refresh fails with another error', async () => {
+		mockThis.getCredentials.mockResolvedValue(mockCredentialData);
+		nock(baseUrl).post('/token').reply(400, { error: 'invalid_client' });
+
+		await expect(
+			refreshOAuth2Token.call(mockThis, 'test-credentials-type', mockNode, mockAdditionalData),
+		).rejects.toThrow();
+
+		expect(
+			mockAdditionalData.credentialsHelper.discardRejectedOauthTokenData,
+		).not.toHaveBeenCalled();
+	});
+
 	test('should surface an actionable reconnect message when client credentials token fetch returns invalid_grant', async () => {
 		mockThis.getCredentials.mockResolvedValue({
 			...mockCredentialData,
@@ -598,6 +639,9 @@ describe('refreshOAuth2Token', () => {
 		await expect(
 			refreshOAuth2Token.call(mockThis, 'test-credentials-type', mockNode, mockAdditionalData),
 		).rejects.toThrow('The credential "test-credentials-name" needs to be reconnected.');
+		expect(
+			mockAdditionalData.credentialsHelper.discardRejectedOauthTokenData,
+		).not.toHaveBeenCalled();
 	});
 
 	test('should rethrow non-invalid_grant token errors unchanged', async () => {
@@ -894,6 +938,59 @@ describe('requestOAuth2 - tokenExpiredStatusCode', () => {
 		).rejects.toThrow('401');
 
 		expect(mockThis.helpers.httpRequest).toHaveBeenCalledTimes(1);
+	});
+
+	test('should surface a 401 without refreshing an n8n Connect credential', async () => {
+		// The shape AiGatewayService builds for a gateway-managed OAuth2 credential: only the
+		// gateway token, no client or token URL, and no credential ID to refresh against.
+		mockNode.credentials = {
+			testOAuth2: { id: null, name: 'n8n Connect', __aiGatewayManaged: true },
+		} as unknown as INode['credentials'];
+		mockThis.getCredentials.mockResolvedValue({
+			oauthTokenData: { access_token: 'gateway-jwt', token_type: 'Bearer' },
+			baseUrl: 'http://gateway.test/v1/gateway/zoominfo',
+		});
+
+		const error401 = Object.assign(new Error('401'), { response: { status: 401 } });
+		mockThis.helpers.httpRequest.mockRejectedValueOnce(error401);
+
+		await expect(
+			requestOAuth2.call(
+				mockThis,
+				'testOAuth2',
+				{ method: 'GET', url: `${baseUrl}/data` },
+				mockNode,
+				mockAdditionalData,
+				undefined,
+				true,
+			),
+		).rejects.toBe(error401);
+
+		expect(mockThis.helpers.httpRequest).toHaveBeenCalledTimes(1);
+		expect(mockThis.helpers.httpRequest).toHaveBeenCalledWith(
+			expect.objectContaining({
+				headers: expect.objectContaining({ Authorization: 'Bearer gateway-jwt' }),
+			}),
+		);
+		expect(mockAdditionalData.credentialsHelper.getDecrypted).not.toHaveBeenCalled();
+	});
+
+	test('refreshOAuth2Token should return the token of an n8n Connect credential without refreshing it', async () => {
+		mockNode.credentials = {
+			testOAuth2: { id: null, name: 'n8n Connect', __aiGatewayManaged: true },
+		} as unknown as INode['credentials'];
+		mockThis.getCredentials.mockResolvedValue({
+			oauthTokenData: { access_token: 'gateway-jwt', token_type: 'Bearer' },
+		});
+
+		await expect(
+			refreshOAuth2Token.call(mockThis, 'testOAuth2', mockNode, mockAdditionalData),
+		).resolves.toEqual({ access_token: 'gateway-jwt', token_type: 'Bearer' });
+
+		expect(mockThis.helpers.httpRequest).not.toHaveBeenCalled();
+		expect(
+			mockAdditionalData.credentialsHelper.updateCredentialsOauthTokenData,
+		).not.toHaveBeenCalled();
 	});
 
 	test('credential-level tokenExpiredStatusCode should take priority over oAuth2Options', async () => {

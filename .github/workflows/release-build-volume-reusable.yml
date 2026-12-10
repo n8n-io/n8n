@@ -1,0 +1,67 @@
+name: 'Release: Build volume'
+
+on:
+  workflow_call:
+    inputs:
+      recipe:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      architecture:
+        type: string
+        default: amd64
+      input-artifact:
+        required: false
+        type: string
+      source-image:
+        description: 'Optional runtime image pinned by digest.'
+        required: false
+        type: string
+    outputs:
+      artifact:
+        value: ${{ jobs.build.outputs.artifact }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ inputs.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.input-artifact != ''
+        with:
+          artifact-ids: ${{ inputs.input-artifact }}
+          path: ${{ runner.temp }}/volume-input
+
+      - name: Build and smoke test volume
+        id: pack
+        env:
+          RECIPE: ${{ inputs.recipe }}
+          VERSION: ${{ inputs.version }}
+          ARCHITECTURE: ${{ inputs.architecture }}
+          INPUT_ARTIFACT: ${{ inputs.input-artifact }}
+          SOURCE_IMAGE: ${{ inputs.source-image }}
+        run: |
+          args=()
+          if [[ -n "$INPUT_ARTIFACT" ]]; then args+=(--input "$RUNNER_TEMP/volume-input"); fi
+          if [[ -n "$SOURCE_IMAGE" ]]; then args+=(--source-image "$SOURCE_IMAGE"); fi
+          node packages/packaging/cli.mjs --recipe "$RECIPE" --version "$VERSION" --architecture "$ARCHITECTURE" "${args[@]}" --output "$RUNNER_TEMP/volumes"
+
+      - name: Retain tested archive for upload retries
+        id: artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: volume-${{ inputs.recipe }}-${{ inputs.version }}-${{ inputs.architecture }}-${{ github.run_attempt }}
+          path: ${{ steps.pack.outputs.path }}
+          compression-level: 0
+          if-no-files-found: error

@@ -61,7 +61,8 @@ export async function createRawInsightsEvent(
 	if (parameters.timestamp) {
 		event.timestamp = parameters.timestamp.toUTC().toJSDate();
 	}
-	return await insightsRawRepository.save(event);
+	const [saved] = await insightsRawRepository.saveFixtureEvents([event], {});
+	return saved;
 }
 
 export async function createRawInsightsEvents(
@@ -85,7 +86,7 @@ export async function createRawInsightsEvents(
 		}
 		return event;
 	});
-	await insightsRawRepository.save(events);
+	await insightsRawRepository.saveFixtureEvents(events, {});
 }
 
 export async function createCompactedInsightsEvent(

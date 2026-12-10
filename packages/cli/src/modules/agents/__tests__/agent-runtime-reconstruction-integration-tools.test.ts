@@ -1,4 +1,5 @@
-import type { Tool } from '@n8n/agents';
+import type { BuiltTool, InterruptibleToolContext, Tool } from '@n8n/agents';
+import type { WorkflowsInSkillsFlagGate } from '@/modules/skills';
 import type { FolderService } from '@/services/folder.service';
 import type { AgentPublishHistoryRepository } from '../repositories/agent-publish-history.repository';
 import { SlackIntegration } from '../integrations/platforms/slack/slack-integration';
@@ -10,6 +11,7 @@ import type {
 	ProjectScopeService,
 	Publisher,
 	TelemetryProxy,
+	UrlService,
 } from '@n8n/backend-services';
 import type { AgentMessageSteeringService } from '../agent-message-steering.service';
 import type { Mocked } from 'vitest';
@@ -17,8 +19,10 @@ import { N8N_CHAT_INTEGRATION_TYPE, type AgentJsonConfig } from '@n8n/api-types'
 import type { Logger } from '@n8n/backend-common';
 import type { CustomFetch, HttpTransport, OutboundHttp } from '@n8n/backend-network';
 import { mockLogger } from '@n8n/backend-test-utils';
-import type { AiConfig, GlobalConfig } from '@n8n/config';
+import type { AgentsConfig, AiConfig, GlobalConfig } from '@n8n/config';
 import type {
+	AgentExecutionStatisticsRepository,
+	ServiceAccountRepository,
 	TransactionRunner,
 	Person,
 	UserRepository,
@@ -61,6 +65,7 @@ import type { AgentKnowledgeService } from '../agent-knowledge.service';
 import { AgentPublishService } from '../agent-publish.service';
 import type { AgentSetupCompletionService } from '../agent-setup-completion.service';
 import type { AgentRunTracingService } from '../agent-run-tracing.service';
+import type { AgentGoalBasedFlagGate } from '../agent-goal-based-flag-gate';
 import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { AgentTurnExecutionService } from '../agent-turn-execution.service';
 import type { AgentToolApprovalService } from '../agent-tool-approval.service';
@@ -68,6 +73,7 @@ import { AgentRuntimeReconstructionService } from '../agent-runtime-reconstructi
 import type { AgentKnowledgeUsageTracker } from '../agent-knowledge-usage-tracker';
 import type { AgentSandboxRuntimeService } from '../agent-sandbox-runtime.service';
 import { AgentSaveCompletionService } from '../agent-save-completion.service';
+import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
 import { AgentDefinitionService } from '../agent-definition.service';
 import type { AgentServiceAccountService } from '../agent-service-account.service';
 import type { AgentUpdateBroadcaster } from '../agent-update-broadcaster';
@@ -168,6 +174,7 @@ function makeRuntimeReconstructionService(
 		mock<AgentKnowledgeUsageTracker>(),
 		makeKnowledgeAvailabilityService(),
 		mock<AgentSandboxFilesService>(),
+		mock<WorkflowsInSkillsFlagGate>(),
 	);
 }
 
@@ -267,6 +274,11 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 		});
 
 		const skillRefs = createAgentSkillRefsService();
+		const goalBasedFlags = mock<AgentGoalBasedFlagGate>();
+		goalBasedFlags.resolveFlags.mockResolvedValue({
+			planToolsEnabled: false,
+			backgroundTasksEnabled: false,
+		});
 		runtimeCacheService = new AgentRuntimeCacheService(
 			logger,
 			agentRepository,
@@ -275,14 +287,18 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			credentialsService,
 			agentSandboxRuntimeService,
 			skillRefs,
+			goalBasedFlags,
+			mock<ServiceAccountRepository>(),
 		);
 		Container.set(AgentRuntimeCacheService, runtimeCacheService);
 		const modificationTelemetry = mock<AgentModificationTelemetryService>();
+		const skillVersionTelemetry = mock<AgentSkillVersionTelemetryService>();
 		const agentUpdateBroadcaster = mock<AgentUpdateBroadcaster>();
 		const saveCompletion = new AgentSaveCompletionService(
 			mock<EventService>(),
 			agentUpdateBroadcaster,
 			modificationTelemetry,
+			skillVersionTelemetry,
 		);
 		const transactionRunner = mock<TransactionRunner>();
 		transactionRunner.run.mockImplementation(async (ctx, fn) => await fn(ctx));
@@ -317,6 +333,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			skillRefs,
 			mock<ChatIntegrationRegistry>(),
 			mock<AgentDefinitionService>(),
+			skillVersionTelemetry,
 		);
 		agentExecutionOrchestratorService = new AgentExecutionOrchestratorService(
 			logger,
@@ -331,6 +348,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 				mock<AgentToolApprovalService>(),
 				mock<AgentKnowledgeUsageTracker>(),
 				mock<AgentSandboxFilesService>(),
+				mock<EventService>(),
 			),
 			mock<AgentUsageTelemetryService>(),
 			runtimeCacheService,
@@ -346,6 +364,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			mock<AgentsSettingsService>(),
 			skillRefs,
 			mock<UserRepository>(),
+			mock<AgentExecutionStatisticsRepository>(),
 		);
 		agentIntegrationPersistenceService = new AgentIntegrationPersistenceService(
 			agentRepository,
@@ -359,6 +378,8 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			mock<N8nChatFlagService>(),
 			mock<AgentDefinitionService>(),
 			transactionRunner,
+			mock<UrlService>(),
+			skillVersionTelemetry,
 		);
 		agentValidationService = new AgentValidationService(
 			agentRepository,
@@ -370,6 +391,8 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			skillRefs,
 			// No enforcement implementation is registered, so every evaluation comes back clear.
 			new AgentPolicyService(new PolicyEnforcementService()),
+			mock<WorkflowsInSkillsFlagGate>(),
+			mock<WorkflowFinderService>(),
 		);
 		agentPublishService = new AgentPublishService(
 			logger,
@@ -392,6 +415,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			}),
 			mock<AgentPublishHistoryRepository>(),
 			makeKnowledgeAvailabilityService(),
+			skillVersionTelemetry,
 		);
 		agentTestChatService = new AgentTestChatService(n8nMemory, mock<AgentChatAttachmentService>());
 		agentsService = new AgentsService(
@@ -418,11 +442,13 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			mock<AgentSetupCompletionService>(),
 			mock<N8nChatFlagService>(),
 			mock<AgentDefinitionService>(),
-			mock<GlobalConfig>({ tags: { disabled: false } }),
+			mock(),
 			mock<TagService>(),
 			mock<FolderService>(),
 			mock(),
 			mock<AgentServiceAccountService>(),
+			mock<AgentsConfig>({ allowReportingTraces: false }),
+			skillVersionTelemetry,
 		);
 		service = agentExecutionOrchestratorService;
 		markSharedTestSetupAsUsed(
@@ -454,7 +480,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			'attaches eager conversation tools with n8n Chat=%s',
 			async (n8nChat) => {
 				const registry = new ChatIntegrationRegistry();
-				registry.register(new SlackIntegration(mock<AgentRepository>()));
+				registry.register(new SlackIntegration(mock<AgentRepository>(), mock()));
 				registry.register(new N8nChatIntegration(mock()));
 				Container.set(ChatIntegrationRegistry, registry);
 				Container.set(IntegrationMessageContextService, mock<IntegrationMessageContextService>());
@@ -463,10 +489,17 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 					ChatIntegrationContextQueryExecutor,
 					mock<ChatIntegrationContextQueryExecutor>(),
 				);
-				const attached: Array<ReturnType<Tool['build']>> = [];
+				const attached: BuiltTool[] = [];
+				// Like Agent.tool: takes builders or built tools.
 				const agent = {
-					tool: (tools: Tool | Tool[]) => {
-						for (const tool of Array.isArray(tools) ? tools : [tools]) attached.push(tool.build());
+					tool: (tools: Tool | BuiltTool | Array<Tool | BuiltTool>) => {
+						for (const tool of Array.isArray(tools) ? tools : [tools]) {
+							attached.push(
+								'build' in tool && typeof tool.build === 'function'
+									? tool.build()
+									: (tool as BuiltTool),
+							);
+						}
 					},
 				};
 				await (
@@ -496,6 +529,8 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 								'do_not_respond',
 							],
 				);
+				// A test run tells integration tools apart by this tag.
+				for (const tool of attached) expect(tool.metadata).toEqual({ kind: 'integration' });
 				const actions = attached.filter(({ name }) => name.endsWith('_action'));
 				for (const action of actions) {
 					expect(action.systemInstruction).toContain('Search your tools');
@@ -509,6 +544,83 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 						openai: { deferLoading: false },
 					});
 				}
+			},
+		);
+
+		it.each([true, false])(
+			'adds approval guidance only for supported actions (match: %s)',
+			async (matches) => {
+				const registry = new ChatIntegrationRegistry();
+				registry.register(new SlackIntegration(mock<AgentRepository>(), mock()));
+				Container.set(ChatIntegrationRegistry, registry);
+				Container.set(IntegrationMessageContextService, mock<IntegrationMessageContextService>());
+				const executor = mock<ChatIntegrationActionExecutor>();
+				executor.execute.mockResolvedValue({ ok: true });
+				Container.set(ChatIntegrationActionExecutor, executor);
+				Container.set(
+					ChatIntegrationContextQueryExecutor,
+					mock<ChatIntegrationContextQueryExecutor>(),
+				);
+				const attached: BuiltTool[] = [];
+				await (
+					makeRuntimeReconstructionService() as unknown as {
+						attachIntegrationTools(params: Record<string, unknown>): Promise<void>;
+					}
+				).attachIntegrationTools({
+					agent: { tool: (tool: BuiltTool) => attached.push(tool) },
+					agentId,
+					projectId,
+					credentialIntegrations: [
+						{
+							type: 'slack',
+							credentialId: 'cred-a',
+							approval: {
+								mode: 'selected',
+								tools: [matches ? 'send_channel_message' : 'send_template'],
+							},
+						},
+					],
+				});
+				const action = attached.find(({ name }) => name === 'slack_action')!;
+				const suspend = vi.fn();
+				const ctx: InterruptibleToolContext = { suspend, resumeData: undefined };
+				if (matches) {
+					expect(action.description).toContain(
+						'Actions that require approval: send_channel_message. Call each of these actions on its own.',
+					);
+					expect(action.inputSchema).toHaveProperty('properties.__approvalDescription');
+					expect(action.inputSchema).not.toMatchObject({
+						required: expect.arrayContaining(['__approvalDescription']),
+					});
+					const sendToChannel = {
+						action: 'send_channel_message',
+						input: { channelId: 'slack:C999', message: { text: 'Hi' } },
+					};
+					await expect(action.handler!(sendToChannel, ctx)).rejects.toThrow(
+						'Include __approvalDescription',
+					);
+					await action.handler!(
+						{ ...sendToChannel, __approvalDescription: 'Send a channel message.' },
+						ctx,
+					);
+					expect(suspend).toHaveBeenCalledWith(
+						expect.objectContaining({ type: 'approval', description: 'Send a channel message.' }),
+						expect.anything(),
+					);
+					expect(executor.execute).not.toHaveBeenCalled();
+					suspend.mockClear();
+				} else {
+					expect(action.description).not.toContain('Actions that require approval:');
+					expect(action.inputSchema).not.toHaveProperty('properties.__approvalDescription');
+				}
+				await action.handler!(
+					{ action: 'send_dm', input: { userId: 'slack:U1', message: { text: 'Hi' } } },
+					ctx,
+				);
+				expect(suspend).not.toHaveBeenCalled();
+				expect(executor.execute).toHaveBeenCalledWith(
+					expect.objectContaining({ action: 'send_dm' }),
+				);
 			},
 		);
 
@@ -562,7 +674,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 				runtimeProfile: 'top-level',
 				config: {
 					name: 'Test Agent',
-					model: 'anthropic/claude-sonnet-4-5',
+					model: 'anthropic/claude-sonnet-5-5',
 					instructions: 'Be helpful',
 				},
 				parentAgentIdForDelegation: agentId,
@@ -628,7 +740,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 				projectId,
 				credentialProvider: mock(),
 				runtimeProfile: 'top-level',
-				config: { name: 'Test Agent', model: 'anthropic/claude-sonnet-4-5', instructions: 'Hi' },
+				config: { name: 'Test Agent', model: 'anthropic/claude-sonnet-5-5', instructions: 'Hi' },
 				parentAgentIdForDelegation: agentId,
 				subAgentDelegation: { sourcesById: {}, availableSubAgents: [] },
 				credentialIntegrations: [

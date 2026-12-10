@@ -135,6 +135,25 @@ export function configurePool(credentials: IDataObject) {
 	return new mssql.ConnectionPool(config);
 }
 
+/**
+ * Return the driver code and the network causes of a failed connect, or `undefined`.
+ * A refused connection hides the causes in `originalError.cause`.
+ */
+export function describeConnectionError(error: unknown) {
+	if (!(error instanceof Error)) return undefined;
+	const code = 'code' in error && typeof error.code === 'string' ? `Error code: ${error.code}` : '';
+	const original =
+		'originalError' in error && error.originalError instanceof Error ? error.originalError : error;
+	const causes =
+		original.cause instanceof AggregateError ? original.cause.errors : [original.cause];
+	const messages = causes
+		.filter((cause): cause is Error => cause instanceof Error)
+		.map((cause) => cause.message);
+	const cause = messages.length > 0 ? `Cause: ${messages.join('; ')}` : '';
+
+	return [code, cause].filter(Boolean).join('. ') || undefined;
+}
+
 export function escapeIdentifier(identifier: string) {
 	if (identifier.startsWith('[') && identifier.endsWith(']')) {
 		identifier = identifier.slice(1, -1);
@@ -356,10 +375,13 @@ export function bindQueryParameters(
 	// $1..$N were all replaced above (none were, if queryValues is empty), so
 	// anything still shaped like a placeholder here references a number past
 	// the last bound value. SQL Server reads it as a money literal instead of
-	// failing. A $N inside a quoted string is text, not a placeholder.
+	// failing. A $N inside a quoted string or [bracketed] identifier is text,
+	// not a placeholder.
 	const unboundNumbers = safeRegex
 		.matchAll('\\$(\\d+)(?!\\d)', processedQuery, 'g')
-		.filter((match) => !isInsideQuotes(processedQuery, match.index ?? 0))
+		.filter(
+			(match) => !isInsideQuotes(processedQuery, match.index ?? 0, { bracketIdentifiers: true }),
+		)
 		.map((match) => Number(match[1]));
 
 	if (unboundNumbers.length > 0) {

@@ -1,4 +1,6 @@
 import type {
+	CatalogSkillFileQueryDto,
+	ListSkillSourcesQueryDto,
 	MoveSkillSourceDto,
 	DeleteSkillSourceQueryDto,
 	SkillSourceMovePreview,
@@ -27,12 +29,22 @@ import type {
 	SkillUserDto,
 	ListSkillSourceCredentialsQueryDto,
 	ListSkillSourceRepositoriesQueryDto,
+	SkillSyncSettingsDto,
 } from '@n8n/api-types';
 import { makeRestApiRequest } from '@n8n/rest-api-client';
 import type { IRestApiContext } from '@n8n/rest-api-client';
 
 const ENDPOINT = '/skills';
 const SOURCES_ENDPOINT = '/skill-sources';
+
+export async function getCatalogSkillFile(
+	context: IRestApiContext,
+	query: CatalogSkillFileQueryDto,
+	projectId: string | null,
+) {
+	const endpoint = `${projectId ? `/projects/${encodeURIComponent(projectId)}` : ''}${SOURCES_ENDPOINT}/catalog/file`;
+	return await makeRestApiRequest<string>(context, 'GET', endpoint, { ...query });
+}
 
 /** The request side of `ListSkillsQueryDto`, with numbers as the client holds them. */
 export type SkillListQuery = {
@@ -179,8 +191,10 @@ export async function connectSkillSource(
 }
 
 /** The sources that the user can see, for their rows in the skills table. */
-export async function listSkillSources(context: IRestApiContext): Promise<SkillSourceListItem[]> {
-	return await makeRestApiRequest<SkillSourceListItem[]>(context, 'GET', SOURCES_ENDPOINT);
+export async function listSkillSources(context: IRestApiContext, query?: ListSkillSourcesQueryDto) {
+	return await makeRestApiRequest<SkillSourceListItem[]>(context, 'GET', SOURCES_ENDPOINT, {
+		...query,
+	});
 }
 
 /** Removes a source and optionally keeps its skills. */
@@ -309,6 +323,18 @@ export async function acceptSkillSourceUpdates(
 		context,
 		'POST',
 		`${SOURCES_ENDPOINT}/${sourceId}/updates/accept`,
+		payload,
+	);
+}
+
+export async function updateSkillSyncSettings(
+	context: IRestApiContext,
+	payload: SkillSyncSettingsDto,
+): Promise<SkillSyncSettingsDto> {
+	return await makeRestApiRequest<SkillSyncSettingsDto>(
+		context,
+		'PUT',
+		'/skill-sync/settings',
 		payload,
 	);
 }

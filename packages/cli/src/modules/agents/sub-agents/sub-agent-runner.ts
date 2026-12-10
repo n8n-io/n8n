@@ -25,6 +25,7 @@ import {
 } from '@n8n/agents';
 import type {
 	AgentBudgetNotice,
+	AgentJsonConfig,
 	AgentPlanTaskRef,
 	AgentToolOutputFile,
 	ResolvedSubAgentSource,
@@ -34,11 +35,11 @@ import type {
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { AiConfig } from '@n8n/config';
-import type { User } from '@n8n/db';
+import type { OperationContext, User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import { jsonParse } from 'n8n-workflow';
-import { UserError } from '@n8n/errors';
+import { UnexpectedError, UserError } from '@n8n/errors';
 import { v4 as uuid } from 'uuid';
 
 import { AgentChatAttachmentService } from '../agent-chat-attachment.service';
@@ -73,7 +74,8 @@ import { buildAgentConfigurationTelemetryFromConfig } from '../agent-telemetry';
 import type { ExecutionRecorder, MessageRecord } from '../execution-recorder';
 import { N8NCheckpointStorage } from '../integrations/n8n-checkpoint-storage';
 import { buildProviderToolsForModel } from '../json-config/from-json-config';
-import { withBudgetGuardrail } from '../budget-guardrail';
+import { budgetChargeOptions, withBudgetGuardrail } from '../budget-guardrail';
+import { withToolGuardrails } from '../tool-guardrails';
 import { modelStreamStallOptions } from '@/utils/model-stream-stall-options';
 import type { WorkflowToolExecutionMode } from '../tools/workflow-tool-factory';
 import { streamAgentChunks } from '../utils/agent-stream';
@@ -82,8 +84,11 @@ import {
 	SubAgentSourceResolver,
 	type ResolvedSubAgentRuntimeSource,
 } from './sub-agent-source-resolver';
+import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
+import type { SystemAgentProvider } from '../system-agents/system-agent.types';
 import { SystemAgentUsageRelay } from '../system-agents/system-agent-usage-relay';
 import type { AgentTurnStatus } from '../types/agent-turn-outcome';
+import { createRunOperationContext } from '../utils/run-operation-context';
 
 export interface SubAgentRunContext {
 	/** The parent turn's episodic scope decision. A disabled decision stays disabled for the child. */
@@ -92,6 +97,8 @@ export interface SubAgentRunContext {
 	/** Saved n8n agent id of the delegating parent agent, used to link the child session back. */
 	parentAgentId: string;
 	credentialProvider: CredentialProvider;
+	/** The `ctx` of the delegating parent run. The child run and its tools use the same `ctx`. */
+	ctx?: OperationContext;
 	/**
 	 * Telemetry classification inherited from the delegating parent run.
 	 */
@@ -203,6 +210,7 @@ export class SubAgentRunner {
 		private readonly usageRelay: SystemAgentUsageRelay,
 		private readonly attachmentService: AgentChatAttachmentService,
 		private readonly sandboxFiles: AgentSandboxFilesService,
+		private readonly systemAgents: SystemAgentRegistry,
 	) {}
 
 	async run(
@@ -271,15 +279,20 @@ export class SubAgentRunner {
 		await this.checkpointStorage.delete(request.childRunId, pinnedSource.agentId);
 	}
 
-	private async executeForeground(
+	/**
+	 * Loads a sub-agent from the project of its parent. The service account id
+	 * stays out of `runtimeSource`, so a background snapshot never saves it.
+	 */
+	private async resolveProjectSubAgent(
 		operation: ForegroundOperation,
 		context: SubAgentRunContext,
-	): Promise<SubAgentRunResult> {
+	) {
+		const source = operation.type === 'run' ? operation.request.source : operation.source;
 		// Same versioning model as sub-workflows and "Message an Agent": test runs
 		// resolve the child's current draft, production runs its published version.
 		// A resume carries the pinned versionId it started with, which wins either way.
-		const runtimeSource = await this.sourceResolver.resolveForRuntime(
-			operation.type === 'run' ? operation.request.source : operation.source,
+		const { agentServiceAccountId, ...runtimeSource } = await this.sourceResolver.resolveForRuntime(
+			source,
 			{
 				projectId: context.projectId,
 				usePublishedVersion: context.runType === 'production',
@@ -288,6 +301,58 @@ export class SubAgentRunner {
 					: {}),
 			},
 		);
+		const resolvedConfig = applyDifficultyModelOverride(
+			runtimeSource.source.config,
+			context.selfDelegationDifficulty,
+		);
+		return { runtimeSource, agentServiceAccountId, resolvedConfig, model: undefined };
+	}
+
+	/**
+	 * Loads an instance sub-agent of a system agent, and gets its model from
+	 * the provider. The model stays out of `runtimeSource`, so a background
+	 * snapshot never saves it.
+	 */
+	private async resolveInstanceSubAgent(
+		systemAgent: SystemAgentProvider,
+		operation: ForegroundOperation,
+		context: SubAgentRunContext,
+	) {
+		const source = operation.type === 'run' ? operation.request.source : operation.source;
+		const { parentThreadId } = operation.request;
+		if (!systemAgent.resolveSubAgentModel) {
+			throw new UnexpectedError(
+				`System agent "${systemAgent.agentId}" gives no model for its sub-agents`,
+			);
+		}
+		if (!context.user || !parentThreadId) {
+			throw new UnexpectedError(
+				'A delegated run of a system agent needs a user and a parent thread',
+			);
+		}
+		const { agentServiceAccountId, ...runtimeSource } =
+			await this.sourceResolver.resolveInstanceAgentForRuntime(
+				source.agentId,
+				context.runtimeSnapshot,
+			);
+		const { model, modelId } = await systemAgent.resolveSubAgentModel({
+			user: context.user,
+			threadId: parentThreadId,
+		});
+		const resolvedConfig = { ...runtimeSource.source.config, model: modelId };
+		return { runtimeSource, agentServiceAccountId, resolvedConfig, model };
+	}
+
+	private async executeForeground(
+		operation: ForegroundOperation,
+		context: SubAgentRunContext,
+	): Promise<SubAgentRunResult> {
+		const systemAgent = this.systemAgents.get(context.parentAgentId);
+		const { runtimeSource, agentServiceAccountId, resolvedConfig, model } = systemAgent
+			? await this.resolveInstanceSubAgent(systemAgent, operation, context)
+			: await this.resolveProjectSubAgent(operation, context);
+		// A system agent's sub-agent always runs for its user, which its tools need.
+		const ctx = systemAgent ? createRunOperationContext(context.user, context.ctx) : context.ctx;
 
 		// A delegated run uses the same fresh id for SDK memory and its session
 		// record. A background dispatcher supplies the id itself so the job row
@@ -302,10 +367,6 @@ export class SubAgentRunner {
 			context.projectId,
 		);
 		const reconstructionService = await getReconstructionService();
-		const resolvedConfig = applyDifficultyModelOverride(
-			runtimeSource.source.config,
-			context.selfDelegationDifficulty,
-		);
 		const childConfig =
 			context.instrumentation?.transformDelegatedAgentConfig?.(resolvedConfig, {
 				subAgentId: runtimeSource.source.sourceId,
@@ -331,11 +392,19 @@ export class SubAgentRunner {
 				parentThreadId: operation.request.parentThreadId,
 				parentAgentId: context.parentAgentId,
 			},
-			telemetry: {
-				userId: context.user?.id,
-				runType: context.runType,
-				configuration: buildAgentConfigurationTelemetryFromConfig(runtimeSource.source.config),
-			},
+			// The usage telemetry counts the runs of project agents. A sub-agent of a
+			// system agent is not a project agent.
+			...(systemAgent
+				? {}
+				: {
+						telemetry: {
+							userId: context.user?.id,
+							runType: context.runType,
+							configuration: buildAgentConfigurationTelemetryFromConfig(
+								runtimeSource.source.config,
+							),
+						},
+					}),
 		};
 		const recorder = this.turnExecutionService.createRecorder(
 			undefined,
@@ -360,6 +429,8 @@ export class SubAgentRunner {
 				memoryOwnerAgentId: runtimeSource.source.sourceId,
 				projectId: context.projectId,
 				credentialProvider: context.credentialProvider,
+				...(model !== undefined ? { model } : {}),
+				...(ctx !== undefined ? { ctx } : {}),
 				toolDescriptors: runtimeSource.toolDescriptors,
 				toolCodeByName: runtimeSource.toolCodeByName,
 				skills: runtimeSource.skills,
@@ -367,6 +438,7 @@ export class SubAgentRunner {
 				runType: context.runType,
 				workflowToolExecutionMode: context.workflowToolExecutionMode,
 				parentAgentIdForDelegation: context.parentAgentId,
+				...(agentServiceAccountId ? { agentServiceAccountId } : {}),
 				rootSessionId: context.rootSessionId,
 				rootSessionCapUsd: context.rootSessionCapUsd,
 				budgetForwarded: context.budgetForwarded,
@@ -401,39 +473,52 @@ export class SubAgentRunner {
 									{ ...notice, agentId: notice.agentId ?? runtimeSource.source.sourceId },
 						)
 				: undefined;
-			const executionOptions = withBudgetGuardrail(
+			const budgetInput = {
+				useRootSessionCap: true,
+				budget: childConfig.config?.guardrails?.budget,
+				sessionId: context.rootSessionId,
+				agentId: runtimeSource.source.sourceId,
+				rootSessionCapUsd: context.rootSessionCapUsd,
+				...(reconstructed.modelCredentialGatewayManaged
+					? { modelCredentialGatewayManaged: true }
+					: {}),
+				...(forwardBudgetNotice !== undefined ? { onNotice: forwardBudgetNotice } : {}),
+			};
+			const executionOptions = withToolGuardrails(
+				withBudgetGuardrail(
+					{
+						approvalContext: await this.toolApprovalService.createContext(
+							recording,
+							reconstructed.toolRegistry,
+						),
+						...(context.abortSignal !== undefined ? { abortSignal: context.abortSignal } : {}),
+						...(ctx !== undefined ? { hostContext: ctx } : {}),
+						...(telemetry !== undefined ? { telemetry } : {}),
+						...modelStreamStallOptions(this.aiConfig),
+						executionCounter: context.executionCounter,
+						shouldPause: context.shouldPause,
+						...(executionLinks !== undefined
+							? {
+									onSideCallUsage: (report: SideCallUsageReport) =>
+										this.usageRelay.reportDelegatedSideCall({
+											...report,
+											executionId,
+											threadId,
+											parentExecutionId: executionLinks.parentExecutionId,
+										}),
+								}
+							: {}),
+					},
+					budgetInput,
+				),
 				{
-					approvalContext: await this.toolApprovalService.createContext(
-						recording,
-						reconstructed.toolRegistry,
-					),
-					...(context.abortSignal !== undefined ? { abortSignal: context.abortSignal } : {}),
-					...(telemetry !== undefined ? { telemetry } : {}),
-					...modelStreamStallOptions(this.aiConfig),
-					executionCounter: context.executionCounter,
-					shouldPause: context.shouldPause,
-					...(executionLinks !== undefined
-						? {
-								onSideCallUsage: (report: SideCallUsageReport) =>
-									this.usageRelay.reportDelegatedSideCall({
-										...report,
-										executionId,
-										threadId,
-										parentExecutionId: executionLinks.parentExecutionId,
-									}),
-							}
-						: {}),
-				},
-				{
-					useRootSessionCap: true,
-					budget: childConfig.config?.guardrails?.budget,
-					sessionId: context.rootSessionId,
-					agentId: runtimeSource.source.sourceId,
-					rootSessionCapUsd: context.rootSessionCapUsd,
-					...(reconstructed.modelCredentialGatewayManaged
-						? { modelCredentialGatewayManaged: true }
-						: {}),
-					...(forwardBudgetNotice !== undefined ? { onNotice: forwardBudgetNotice } : {}),
+					toolGuardrails: reconstructed.toolGuardrails,
+					toolRegistry: reconstructed.toolRegistry,
+					guardrailModel: reconstructed.guardrailModel,
+					guardrailWorkflowContext: reconstructed.guardrailWorkflowContext,
+					guardrailModelId: reconstructed.guardrailModelId,
+					guardrailApproval: reconstructed.guardrailApproval,
+					budget: budgetChargeOptions(budgetInput),
 				},
 			);
 			context.abortSignal?.throwIfAborted();
@@ -818,7 +903,7 @@ async function consumeAgentStream(
 function createHostMetadata(
 	context: SubAgentRunContext,
 	taskPath: SubAgentTaskPath,
-	runtimeSource: ResolvedSubAgentRuntimeSource,
+	runtimeSource: ResolvedSubAgentRuntimeSource<AgentJsonConfig>,
 	principalHash?: AgentSandboxPrincipalHash,
 ): JSONObject | undefined {
 	let metadata = principalHash
@@ -839,6 +924,9 @@ function createHostMetadata(
 					runtimeSnapshot: JSON.stringify(runtimeSource),
 					difficulty: context.selfDelegationDifficulty,
 					sharedWorkspace: context.parentWorkspaceHandle !== undefined,
+					...(context.parentWorkspaceHandle !== undefined
+						? { sharedWorkspaceEgress: context.parentWorkspaceHandle.egressEnabled }
+						: {}),
 					messageContext: context.parentMessageContext ?? null,
 				}),
 			),
@@ -847,7 +935,7 @@ function createHostMetadata(
 	return metadata;
 }
 
-function createResumeContext(runtimeSource: ResolvedSubAgentSource): JSONValue {
+function createResumeContext(runtimeSource: ResolvedSubAgentSource<AgentJsonConfig>): JSONValue {
 	return {
 		agentId: runtimeSource.sourceId,
 		...(runtimeSource.versionId !== undefined ? { versionId: runtimeSource.versionId } : {}),

@@ -1,3 +1,5 @@
+import { generateNanoId } from '@n8n/utils/generate-nano-id';
+
 import {
 	MANUAL_TRIGGER_NODE_NAME,
 	NOTION_NODE_NAME,
@@ -108,14 +110,16 @@ test.describe(
 					{ makeUnique: false },
 				);
 				cleanupWorkflowIds.push(workflowId);
-				await api.workflows.activate(workflowId, createdWorkflow.versionId!);
+				// The conflict check reads the registered webhooks, which exist only after the
+				// first publication applies.
+				await api.workflows.activateAndWaitForPublication(workflowId, createdWorkflow.versionId!);
 
 				const { workflowId: workflowId2, createdWorkflow: createdWorkflow2 } =
 					await api.workflows.importWorkflowFromFile('webhook-publish-no-conflicts.json', {
 						makeUnique: false,
 						transform: ({ id, ...workflow }) => ({
 							...workflow,
-							id: Date.now().toString(),
+							id: generateNanoId(),
 						}),
 					});
 				cleanupWorkflowIds.push(workflowId2);

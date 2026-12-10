@@ -1,4 +1,10 @@
-import type { JsonValue, StepExecutionResult, StepSlots, WorkflowGraph } from '@n8n/engine';
+import type {
+	JsonValue,
+	StepExecutionResult,
+	StepInputSources,
+	StepSlots,
+	WorkflowGraph,
+} from '@n8n/engine';
 import { mintApprovalCallback, stepErrorDetails } from '@n8n/engine';
 import {
 	parseHitlCallbackReference,
@@ -43,6 +49,7 @@ function linked(slots: StepSlots): StepSlots {
 	);
 }
 import { V1WorkflowConverter } from '../v1-workflow-converter';
+import { realNodeTypes, splitOutNode } from './acceptance-fixtures';
 import {
 	items,
 	noSubWorkflows,
@@ -73,8 +80,8 @@ const graphWith = (type: string, parameters = {}): WorkflowGraph =>
 
 /** The outputs of a result, for a test that feeds one step's output into the next. */
 function outputsOf(result: StepExecutionResult): StepSlots {
-	if (result.wait || result.subExecution) {
-		throw new Error('the step declared a wait, but the test expects outputs');
+	if (result.wait || result.subExecution || result.actions) {
+		throw new Error('the step declared no outputs, but the test expects outputs');
 	}
 	return result.outputs;
 }
@@ -188,6 +195,53 @@ describe('V1StepExecutor', () => {
 		const graph = graphWith('test.echoParam', { message: 'solo' });
 		const result = await testStepExecutor(graph).execute(stepRequest(graph, 'n', []));
 		expect(result.outputs).toEqual([[{ json: { message: 'solo' } }]]);
+	});
+
+	it('keeps an empty first input empty when another input has items', async () => {
+		// ┌────────┐  ┌───────────┐  ┌───────────┐ i0 ┌───────┐
+		// │ Manual ├─►│ SplitOut1 ├┬►│ SplitOut2 ├───►│       │
+		// └────────┘  └───────────┘│ └───────────┘    │ Merge │
+		//                          └─────────────────►│       │
+		//                                          i1 └───────┘
+		const graph = converter.convert(
+			v1Workflow(
+				[
+					{ id: 't', name: 'Manual', type: 'n8n-nodes-base.manualTrigger' },
+					splitOutNode('s1', 'SplitOut1', 'list'),
+					splitOutNode('s2', 'SplitOut2', 'n'),
+					{
+						id: 'm',
+						name: 'Merge',
+						type: 'n8n-nodes-base.merge',
+						typeVersion: 3,
+						parameters: {},
+					},
+				],
+				{
+					Manual: { main: [[{ node: 'SplitOut1', type: 'main', index: 0 }]] },
+					SplitOut1: {
+						main: [
+							[
+								{ node: 'SplitOut2', type: 'main', index: 0 },
+								{ node: 'Merge', type: 'main', index: 1 },
+							],
+						],
+					},
+					SplitOut2: { main: [[{ node: 'Merge', type: 'main', index: 0 }]] },
+				},
+			),
+		);
+		const executor = new V1StepExecutor({
+			resolveSubWorkflow: noSubWorkflows,
+			nodeTypes: realNodeTypes,
+			additionalDataFactory: testAdditionalDataFactory,
+			loadStepData: async () => await Promise.resolve({ graph, outputsByNode: {} }),
+		});
+
+		// SplitOut2 made no items, so the engine marks its edge into Merge dead.
+		const result = await executor.execute(stepRequest(graph, 'm', [null, ...items({ list: 0 })]));
+
+		expect(result.outputs).toEqual([[expect.objectContaining({ json: { list: 0 } })]]);
 	});
 
 	it('rejects non-v1-node steps', async () => {
@@ -328,6 +382,100 @@ describe('V1StepExecutor', () => {
 		expect(JSON.stringify(chunks)).not.toContain('boom from node');
 	});
 
+	describe('Always Output Data', () => {
+		const graphReturningNothing = (alwaysOutputData?: boolean) =>
+			converter.convert(
+				v1Workflow(
+					[
+						{ id: 't', name: 'Manual', type: 'n8n-nodes-base.manualTrigger' },
+						{ id: 'n', name: 'Subject', type: 'test.returnsNothing', alwaysOutputData },
+					],
+					manualTriggerTo('Subject'),
+				),
+			);
+
+		it('emits one empty item linked to every input item when the node returns nothing', async () => {
+			const graph = graphReturningNothing(true);
+			const result = await testStepExecutor(graph).execute(
+				stepRequest(graph, 'n', items({ a: 1 }, { a: 2 })),
+			);
+			expect(result.outputs).toEqual([
+				[
+					{
+						json: {},
+						pairedItem: [
+							{ item: 0, input: 0 },
+							{ item: 1, input: 0 },
+						],
+					},
+				],
+			]);
+		});
+
+		it('emits one empty item with no links when the node had no input', async () => {
+			const graph = graphReturningNothing(true);
+			const result = await testStepExecutor(graph).execute(stepRequest(graph, 'n', items()));
+			expect(result.outputs).toEqual([[{ json: {}, pairedItem: [] }]]);
+		});
+
+		it('leaves the output of a node that returned items alone', async () => {
+			const graph = converter.convert(
+				v1Workflow(
+					[
+						{ id: 't', name: 'Manual', type: 'n8n-nodes-base.manualTrigger' },
+						{ id: 'n', name: 'Subject', type: 'test.echoParam', alwaysOutputData: true },
+					],
+					manualTriggerTo('Subject'),
+				),
+			);
+			const result = await testStepExecutor(graph).execute(stepRequest(graph, 'n', items({})));
+			expect(result.outputs).toEqual([[{ json: { message: '' } }]]);
+		});
+
+		const graphWithTwoOutputs = (type: string) =>
+			converter.convert(
+				v1Workflow(
+					[
+						{ id: 't', name: 'Manual', type: 'n8n-nodes-base.manualTrigger' },
+						{ id: 'n', name: 'Subject', type, alwaysOutputData: true },
+					],
+					manualTriggerTo('Subject'),
+				),
+			);
+
+		it('leaves an empty first output alone when another output has items', async () => {
+			const graph = graphWithTwoOutputs('test.secondOutputOnly');
+			const result = await testStepExecutor(graph).execute(
+				stepRequest(graph, 'n', items({ a: 1 })),
+			);
+			expect(result.outputs).toEqual([null, [{ json: { a: 1 }, pairedItem: { item: 0 } }]]);
+		});
+
+		it('emits one empty item on the first output when every output is empty', async () => {
+			const graph = graphWithTwoOutputs('test.twoEmptyOutputs');
+			const result = await testStepExecutor(graph).execute(
+				stepRequest(graph, 'n', items({ a: 1 })),
+			);
+			expect(result.outputs).toEqual([[{ json: {}, pairedItem: [{ item: 0, input: 0 }] }], null]);
+		});
+
+		it('emits one empty item when only an undeclared slot has items', async () => {
+			const graph = graphWithTwoOutputs('test.returnsUndeclaredSlot');
+			const result = await testStepExecutor(graph).execute(
+				stepRequest(graph, 'n', items({ a: 1 })),
+			);
+			expect(result.outputs?.[0]).toEqual([{ json: {}, pairedItem: [{ item: 0, input: 0 }] }]);
+		});
+
+		it('leaves the empty output alone when the setting is off', async () => {
+			const graph = graphReturningNothing();
+			const result = await testStepExecutor(graph).execute(
+				stepRequest(graph, 'n', items({ a: 1 })),
+			);
+			expect(result.outputs).toEqual([null]);
+		});
+	});
+
 	it('propagates cleanup errors when the node succeeded', async () => {
 		const graph = graphWith('test.succeedsWithFailingCleanup');
 		const execution = testStepExecutor(graph).execute(stepRequest(graph, 'n', items({ a: 1 })));
@@ -449,6 +597,156 @@ describe('V1StepExecutor', () => {
 			const graph = expressionWorkflow({ message: '={{ $prevNode.name }}' });
 			const result = await testStepExecutor(graph).execute(stepRequest(graph, 'b', items({})));
 			expect(result.outputs).toEqual([[{ json: { message: 'A' } }]]);
+		});
+
+		describe('a slot fed by two edges', () => {
+			// Manual fans out to A and B, which both feed N's only input.
+			const convergingWorkflow = (nType: string, nParameters: IDataObject = {}) =>
+				converter.convert(
+					v1Workflow(
+						[
+							{ id: 't', name: 'Manual', type: 'n8n-nodes-base.manualTrigger' },
+							{ id: 'a', name: 'A', type: 'test.echoParam' },
+							{ id: 'b', name: 'B', type: 'test.echoParam' },
+							{ id: 'n', name: 'N', type: nType, parameters: nParameters },
+						],
+						{
+							Manual: {
+								main: [
+									[
+										{ node: 'A', type: 'main', index: 0 },
+										{ node: 'B', type: 'main', index: 0 },
+									],
+								],
+							},
+							A: { main: [[{ node: 'N', type: 'main', index: 0 }]] },
+							B: { main: [[{ node: 'N', type: 'main', index: 0 }]] },
+						},
+					),
+				);
+			// A's item links to the trigger's first item, B's to its second.
+			const outputsByNodeId: Record<string, StepSlots> = {
+				t: items({ seed: 1 }, { seed: 2 }),
+				a: [[{ json: { message: 'from-A' }, pairedItem: { item: 0 } }]],
+				b: [[{ json: { message: 'from-B' }, pairedItem: { item: 1 } }]],
+			};
+			const inputs: StepSlots = [
+				[{ json: { message: 'from-A' } }, { json: { message: 'from-B' } }],
+			];
+			const inputSources: StepInputSources = [
+				[
+					{ nodeId: 'a', outputIndex: 0, iteration: 0, offset: 0, itemCount: 1 },
+					{ nodeId: 'b', outputIndex: 0, iteration: 0, offset: 0, itemCount: 1 },
+				],
+			];
+
+			it('resolves $(...).item through the edge that fed each item', async () => {
+				const graph = convergingWorkflow('test.echoParam', {
+					message: "={{ $('Manual').item.json.seed }}",
+				});
+
+				const result = await testStepExecutor(graph, outputsByNodeId).execute(
+					stepRequest(graph, 'n', inputs, inputSources),
+				);
+
+				expect(result.outputs).toEqual([[{ json: { message: 1 } }, { json: { message: 2 } }]]);
+			});
+
+			it('resolves $(...).item through a later edge when the first edge is dead', async () => {
+				const graph = convergingWorkflow('test.echoParam', {
+					message: "={{ $('Manual').item.json.seed }}",
+				});
+				const { a: _deadEdge, ...onlyB } = outputsByNodeId;
+
+				const result = await testStepExecutor(graph, onlyB).execute(
+					stepRequest(graph, 'n', [[{ json: { message: 'from-B' } }]], [[inputSources[0][1]]]),
+				);
+
+				expect(result.outputs).toEqual([[{ json: { message: 2 } }]]);
+			});
+
+			describe('$prevNode', () => {
+				// B's connections come first, but A comes first in node order.
+				const edgesListedBFirst = converter.convert(
+					v1Workflow(
+						[
+							{ id: 't', name: 'Manual', type: 'n8n-nodes-base.manualTrigger' },
+							{ id: 'a', name: 'A', type: 'test.echoParam' },
+							{ id: 'b', name: 'B', type: 'test.echoParam' },
+							{
+								id: 'n',
+								name: 'N',
+								type: 'test.echoParam',
+								parameters: { message: '={{ $prevNode.name }}' },
+							},
+						],
+						{
+							Manual: {
+								main: [
+									[
+										{ node: 'B', type: 'main', index: 0 },
+										{ node: 'A', type: 'main', index: 0 },
+									],
+								],
+							},
+							B: { main: [[{ node: 'N', type: 'main', index: 0 }]] },
+							A: { main: [[{ node: 'N', type: 'main', index: 0 }]] },
+						},
+					),
+				);
+
+				it('names the first source in node order, not in edge order', async () => {
+					const result = await testStepExecutor(edgesListedBFirst, outputsByNodeId).execute(
+						stepRequest(edgesListedBFirst, 'n', inputs, inputSources),
+					);
+
+					expect(result.outputs).toEqual([
+						[{ json: { message: 'A' } }, { json: { message: 'A' } }],
+					]);
+				});
+
+				it('names the first live source when the first edge is dead', async () => {
+					const { a: _deadEdge, ...onlyB } = outputsByNodeId;
+
+					const result = await testStepExecutor(edgesListedBFirst, onlyB).execute(
+						stepRequest(
+							edgesListedBFirst,
+							'n',
+							[[{ json: { message: 'from-B' } }]],
+							[[inputSources[0][1]]],
+						),
+					);
+
+					expect(result.outputs).toEqual([[{ json: { message: 'B' } }]]);
+				});
+			});
+
+			it('links output items from every edge to their own source', async () => {
+				const graph = convergingWorkflow('test.linksToInput');
+
+				const result = await testStepExecutor(graph, outputsByNodeId).execute(
+					stepRequest(graph, 'n', inputs, inputSources),
+				);
+
+				expect(result.outputs).toEqual([
+					[
+						{
+							json: { message: 'from-A' },
+							pairedItem: {
+								item: 0,
+								sourceOverwrite: { previousNode: 'A', previousNodeOutput: 0, previousNodeRun: 0 },
+							},
+						},
+						{
+							json: { message: 'from-B' },
+							pairedItem: {
+								item: 0,
+								sourceOverwrite: { previousNode: 'B', previousNodeOutput: 0, previousNodeRun: 0 },
+							},
+						},
+					],
+				]);
+			});
 		});
 
 		it('rejects a reference to an unexecuted node', async () => {
@@ -779,6 +1077,7 @@ describe('sub-workflows', () => {
 		graph: subWorkflowGraph,
 		workflow: { id: 'sub-workflow', name: 'Sub-workflow' },
 		triggerOutputs: [[{ json: { a: 1 } }]],
+		resolveErrorWorkflowOnFailure: true,
 	};
 	const input = items({ a: 1 }, { a: 2 });
 	const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -836,6 +1135,24 @@ describe('sub-workflows', () => {
 			],
 		});
 	});
+
+	it.each([true, false])(
+		'passes resolveErrorWorkflowOnFailure %s from the host into the declaration',
+		async (resolveErrorWorkflowOnFailure) => {
+			const { graph, executor } = executorWith('test.runsSubWorkflow', {
+				resolveSubWorkflow: vi
+					.fn()
+					.mockResolvedValue({ ...resolved, resolveErrorWorkflowOnFailure }),
+			});
+
+			const result = await executor.execute(stepRequest(graph, 'n', input));
+
+			// Read through the engine's declaration type, so a renamed field fails to compile.
+			expect(result.subExecution?.resolveErrorWorkflowOnFailure).toBe(
+				resolveErrorWorkflowOnFailure,
+			);
+		},
+	);
 
 	it('starts a fire-and-forget call as a detached sub-execution and keeps the node outputs', async () => {
 		const { graph, executor } = executorWith('test.firesSubWorkflow');

@@ -1,6 +1,6 @@
+import type { ContextCueEntry } from '@n8n/agents';
 import { N8N_CHAT_INTEGRATION_TYPE } from '@n8n/api-types';
 import { LockNamespace, LockService, Logger } from '@n8n/backend-common';
-import { AgentsConfig } from '@n8n/config';
 import { UserRepository } from '@n8n/db';
 import { OnPubSubEvent } from '@n8n/decorators';
 import { Service } from '@n8n/di';
@@ -33,10 +33,15 @@ import type { AgentBackgroundJob } from '../entities/agent-background-job.entity
 import { ChatIntegrationRegistry } from '../integrations/agent-chat-integration';
 import { AgentBackgroundJobRepository } from '../repositories/agent-background-job.repository';
 import { AgentRepository } from '../repositories/agent.repository';
+import { canUseSystemAgent } from '../system-agents/system-agent-access';
+import { SystemAgentExecutionService } from '../system-agents/system-agent-execution.service';
+import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
+import type { SystemAgentProvider } from '../system-agents/system-agent.types';
 import {
 	integrationTypeFromMemoryResourceId,
 	userIdFromDraftChatMemoryResourceId,
 	userIdFromProductionChatMemoryResourceId,
+	userIdFromSystemChatMemoryResourceId,
 } from '../utils/agent-memory-scope';
 
 export const WAKE_DEBOUNCE_MS = 5_000;
@@ -68,17 +73,16 @@ export class AgentWakeService {
 		private readonly lockService: LockService,
 		private readonly publisher: Publisher,
 		private readonly instanceSettings: InstanceSettings,
-		private readonly agentsConfig: AgentsConfig,
 		private readonly logger: Logger,
 		private readonly backgroundJobService: AgentBackgroundJobService,
 		private readonly planService: AgentPlanService,
+		private readonly systemAgents: SystemAgentRegistry,
+		private readonly systemAgentExecution: SystemAgentExecutionService,
 	) {
 		this.logger = this.logger.scoped('agents');
 	}
 
 	async requestWake(threadId: string): Promise<void> {
-		if (!this.agentsConfig.backgroundTasksEnabled) return;
-
 		if (this.instanceSettings.isWorker) {
 			await this.publisher.publishCommand({
 				command: 'wake-agent-background-job',
@@ -91,14 +95,10 @@ export class AgentWakeService {
 
 	@OnPubSubEvent('wake-agent-background-job', { instanceType: 'main' })
 	handleWakeRelay({ threadId }: { threadId: string }): void {
-		if (!this.agentsConfig.backgroundTasksEnabled) return;
-
 		this.scheduleLocal(threadId);
 	}
 
 	async drainUnconsumed(): Promise<void> {
-		if (!this.agentsConfig.backgroundTasksEnabled) return;
-
 		const threadIds = await this.jobRepository.findThreadsWithUnconsumedMail();
 
 		for (const threadId of threadIds) this.scheduleLocal(threadId);
@@ -110,49 +110,68 @@ export class AgentWakeService {
 
 	async onParentTurnFinished(threadId: string): Promise<void> {
 		this.failures.delete(threadId);
+		const pending = await this.jobRepository.findWakeableUnconsumed(threadId);
+		if (
+			pending.length === 0 &&
+			(await this.jobRepository.findUnconsumedSettledApprovals({ threadId })).length === 0
+		)
+			return;
 		await this.requestWake(threadId);
 	}
 
 	/**
-	 * Return a hint about pending job results for the current memory resource.
-	 * Authors who share a thread see only their own jobs.
-	 * Wake runs already receive these results as input and need no hint.
+	 * Return append-only context cues about pending job results or active stop
+	 * requests for the current memory resource. Authors who share a thread see
+	 * only their own jobs. Wake runs already receive these results as input and
+	 * need no cue.
 	 */
-	async getBackgroundUpdates(threadId: string, resourceId: string): Promise<string | undefined> {
-		if (!this.agentsConfig.backgroundTasksEnabled) return undefined;
-		if (this.activeWakes.has(threadId)) return undefined;
+	async getBackgroundUpdateCues(
+		threadId: string,
+		resourceId: string,
+		sentCueIds: ReadonlySet<string> = new Set(),
+	): Promise<ContextCueEntry[]> {
+		if (this.activeWakes.has(threadId)) return [];
 
-		const [pending, stoppedHere] = await Promise.all([
+		const [pending, stopIds] = await Promise.all([
 			this.jobRepository.findWakeableUnconsumed(threadId),
-			this.jobRepository.hasRequestedStop(threadId, resourceId),
+			this.jobRepository.findRequestedStopIds(threadId, resourceId),
 		]);
-		const jobs = pending.filter(
+		const unseenJobs = pending.filter(
 			(job) =>
 				job.parentResourceId === resourceId &&
 				job.status !== 'suspended' &&
 				!job.pauseRequestId &&
-				!job.wakeAttemptId,
+				!job.wakeAttemptId &&
+				!sentCueIds.has(settledJobCueId(job)),
 		);
-		if (jobs.length === 0 && !stoppedHere) return undefined;
+		const stopCueId = stopIds.length > 0 ? `background-updates:stop:${stopIds.join(',')}` : null;
+		const includeStopCue = stopCueId !== null && !sentCueIds.has(stopCueId);
+		if (unseenJobs.length === 0 && !includeStopCue) return [];
 
-		// Remove tag characters so titles cannot close the surrounding tag.
-		// Quote titles to distinguish them from instructions.
-		const summaries = jobs
-			.map((job) => {
-				const title = job.title.replace(/[<>]/g, '').slice(0, HINT_TITLE_MAX_CHARS);
-				return `${JSON.stringify(title)} (${job.status})`;
-			})
-			.join(', ');
-		const updates: string[] = [];
-		if (jobs.length > 0)
-			updates.push(
-				`${jobs.length} background job(s) settled: ${summaries}. Call background_jobs with action "check" once before you finish this turn, only if you have not already checked in this turn. Collect all relevant jobs in that call.`,
-			);
-		if (stoppedHere)
-			updates.push(
-				'The user requested a stop for background tasks. Sub-agents pause at their checkpoints. Workflows stop through execution cancellation. One combined report follows when the selected tasks are inactive. Do not replace or resume these tasks automatically. First call background_jobs with action "resume" when the latest user message explicitly asks to continue. If that message arrived before the report, ask the user to wait and retry. Cancelled workflows need new calls through their normal tools. Check conversation history and current jobs before repeating a workflow call.',
-			);
-		return `${AGENT_BACKGROUND_UPDATES_OPEN_TAG}${updates.join('\n')}${AGENT_BACKGROUND_UPDATES_CLOSE_TAG}`;
+		const cues: ContextCueEntry[] = [];
+
+		for (const [index, job] of unseenJobs.entries()) {
+			// Remove tag characters so titles cannot close the surrounding tag.
+			// Quote titles to distinguish them from instructions.
+			const title = job.title.replace(/[<>]/g, '').slice(0, HINT_TITLE_MAX_CHARS);
+			const checkInstruction =
+				index === unseenJobs.length - 1
+					? ' Call background_jobs with action "check" once before you finish this turn, only if you have not already checked in this turn. Collect all relevant jobs in that call.'
+					: '';
+			cues.push({
+				id: settledJobCueId(job),
+				content: `${AGENT_BACKGROUND_UPDATES_OPEN_TAG}Background job settled: ${JSON.stringify(title)} (${job.status}).${checkInstruction}${AGENT_BACKGROUND_UPDATES_CLOSE_TAG}`,
+			});
+		}
+
+		if (includeStopCue) {
+			cues.push({
+				id: stopCueId,
+				content: `${AGENT_BACKGROUND_UPDATES_OPEN_TAG}The user requested a stop for background tasks. Sub-agents pause at their checkpoints. Workflows stop through execution cancellation. One combined report follows when the selected tasks are inactive. Do not replace or resume these tasks automatically. First call background_jobs with action "resume" when the latest user message explicitly asks to continue. If that message arrived before the report, ask the user to wait and retry. Cancelled workflows need new calls through their normal tools. Check conversation history and current jobs before repeating a workflow call.${AGENT_BACKGROUND_UPDATES_CLOSE_TAG}`,
+			});
+		}
+
+		return cues;
 	}
 
 	private scheduleLocal(threadId: string): void {
@@ -166,8 +185,6 @@ export class AgentWakeService {
 	}
 
 	async attemptWake(threadId: string): Promise<void> {
-		if (!this.agentsConfig.backgroundTasksEnabled) return;
-
 		try {
 			await this.lockService.withLease(
 				LockNamespace.KNOWN_LOCKS,
@@ -185,6 +202,9 @@ export class AgentWakeService {
 
 		// The Stop report describes the state that Stop left. Wakes on its thread run after it.
 		if (pendingStops.some((stop) => stop.threadId === threadId)) return;
+
+		// A decision can settle before its originating turn releases the thread.
+		await this.backgroundJobService.reconcileSettledApprovals({ threadId, signal });
 
 		// The report delivers the results of captured jobs. Late results wake as usual.
 		const owned = new Set(pendingStops.map((stop) => stop.pause.id));
@@ -235,6 +255,17 @@ export class AgentWakeService {
 			return;
 		}
 
+		const systemAgent = this.systemAgents.get(first.parentAgentId);
+		if (systemAgent) {
+			try {
+				await this.deliverToSystemAgent(systemAgent, jobs, threadId);
+				this.failures.delete(threadId);
+			} catch {
+				this.recordFailure(threadId, generation);
+			}
+			return;
+		}
+
 		const ids = jobs.map((job) => job.id);
 		// The claim persists before the agent starts, so recovery on any main can tell
 		// that the agent received these results, also after a restart.
@@ -246,6 +277,8 @@ export class AgentWakeService {
 			const { running, suspendedCheckpoint } = await this.conversationState.inspect(
 				first.parentAgentId,
 				threadId,
+				{},
+				{ includeBackground: false },
 			);
 			if (running || suspendedCheckpoint !== null) return;
 			await this.runWake(agent, identity, jobs, threadId, first.parentResourceId, signal, {
@@ -283,6 +316,44 @@ export class AgentWakeService {
 			// Log only that the wake failed.
 			this.recordFailure(threadId, generation);
 		}
+	}
+
+	/**
+	 * Queues the results as a hidden message on the thread of a system agent.
+	 * The message queue starts the turn, also when a turn runs now.
+	 */
+	private async deliverToSystemAgent(
+		provider: SystemAgentProvider,
+		jobs: AgentBackgroundJob[],
+		threadId: string,
+	): Promise<void> {
+		const first = jobs[0];
+		const ids = jobs.map((job) => job.id);
+		const userId = userIdFromSystemChatMemoryResourceId(first.parentResourceId);
+		const user = userId ? await this.userRepository.findByIdWithRole(userId) : null;
+		const thread =
+			user && !user.disabled
+				? await this.threadRepository.findOwnedById(provider.agentId, user.id, threadId)
+				: null;
+
+		if (user && thread && (await canUseSystemAgent(provider, user, thread.projectId))) {
+			const message = provider.formatBackgroundJobsMessage
+				? await provider.formatBackgroundJobsMessage({ user, thread, jobs })
+				: formatWakeMessage(jobs);
+			if (message !== undefined) {
+				await this.systemAgentExecution.sendMessage({
+					agentId: provider.agentId,
+					user,
+					threadId,
+					message,
+					hidden: true,
+					// The queue refuses a second message for the same results.
+					messageId: `background-jobs:${ids.toSorted().join(',')}`,
+				});
+			}
+		}
+		// The results of a user who can no longer use the thread are dropped: nobody can read them.
+		await this.backgroundJobService.markMailConsumed(threadId, ids, Boolean(first.pauseRequestId));
 	}
 
 	private async releaseClaim(threadId: string, wakeAttemptId: string): Promise<void> {
@@ -483,6 +554,10 @@ export class AgentWakeService {
 			this.activeWakes.delete(threadId);
 		}
 	}
+}
+
+function settledJobCueId(job: Pick<AgentBackgroundJob, 'id' | 'status'>): string {
+	return `background-updates:job:${job.id}:${job.status}`;
 }
 
 function isStartedRecordingFailure(error: unknown): boolean {

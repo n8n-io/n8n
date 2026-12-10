@@ -23,12 +23,7 @@ export class CredentialModal extends BaseModal {
 		return new CredentialModal(page.getByRole('dialog').filter({ has: content }));
 	}
 
-	/**
-	 * Scope every inherited `BaseModal` method (`close`, `getCloseButton`, `getText`, …)
-	 * to this modal's root. The credential modal is frequently stacked on top of another
-	 * dialog (e.g. the chat-hub provider settings modal), so the default page-wide
-	 * `page.getByRole('dialog')` container would resolve the wrong dialog.
-	 */
+	/** Keep inherited modal actions scoped to the credential dialog when dialogs overlap. */
 	get container(): Locator {
 		return this.root;
 	}

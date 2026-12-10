@@ -19,6 +19,7 @@ import { ExternalHooks } from '@/external-hooks';
 import { bodyParser, corsMiddleware, rawBodyReader } from '@/middlewares';
 import { sendErrorResponse } from '@/response-helper';
 import { DatabaseIndependentRoutes } from '@/services/database-independent-routes.service';
+import { findEndpointPathConflicts } from '@/utils/endpoint-path-conflicts';
 import { createHandlebarsEngine } from '@/utils/handlebars.util';
 import { LiveWebhooks } from '@/webhooks/live-webhooks';
 import { SlackInteractionWebhooks } from '@/webhooks/slack-interaction-webhooks';
@@ -99,6 +100,7 @@ export abstract class AbstractServer {
 		this.sslCert = this.globalConfig.ssl_cert;
 
 		const { endpoints } = this.globalConfig;
+		this.app.locals.maxFormDataSize = endpoints.formDataFileSizeMax;
 		this.restEndpoint = endpoints.rest;
 
 		this.endpointForm = endpoints.form;
@@ -115,10 +117,39 @@ export abstract class AbstractServer {
 		this.endpointHealth = resolveBackendHealthEndpointPath(this.globalConfig);
 
 		this.logger = Container.get(Logger);
+
+		this.warnAboutEndpointPathConflicts();
+	}
+
+	/** Warn instead of failing, so an upgrade does not stop an instance that runs today. */
+	private warnAboutEndpointPathConflicts() {
+		const conflicts = findEndpointPathConflicts(this.globalConfig);
+		if (conflicts.length === 0) return;
+
+		this.logger.warn(
+			'Some endpoint paths overlap. Requests to one of these paths can reach the wrong handler and fail with a 404.\n' +
+				conflicts.map((conflict) => `  - ${conflict}`).join('\n') +
+				'\nChange one of these environment variables so that no path is equal to, or starts with, another path.',
+		);
 	}
 
 	async configure(): Promise<void> {
 		// Additional configuration in derived classes
+	}
+
+	private get usesHooksApi() {
+		return (this.externalHooks?.registerFunctions.length ?? 0) > 0;
+	}
+
+	/**
+	 * Mounts extension routes after the built-in API routes and before the
+	 * editor fallback. Routes added during `register()` stay reachable.
+	 */
+	protected async mountExtensionRoutes(): Promise<void> {
+		if (!this.usesHooksApi) return;
+
+		const { PublicHttpService } = await import('@/hooks-api/v1/public-http.service.js');
+		this.app.use(Container.get(PublicHttpService).router);
 	}
 
 	private async setupErrorHandlers() {
@@ -383,6 +414,12 @@ export abstract class AbstractServer {
 			const { defaultLocale } = this.globalConfig;
 			if (defaultLocale !== 'en') {
 				this.logger.info(`Locale: ${defaultLocale}`);
+			}
+
+			// Set by `init()`. Without `init()`, for example in unit tests, there is no hooks API to register.
+			if (this.usesHooksApi) {
+				const { HooksApiService } = await import('@/hooks-api/hooks-api.service.js');
+				await Container.get(HooksApiService).register();
 			}
 
 			await this.externalHooks.run('n8n.ready', [this, config]);

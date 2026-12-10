@@ -8,6 +8,7 @@ import { AgentExecutor } from '@langchain/classic/agents';
 import { OpenAI as OpenAIClient } from 'openai';
 import type { Mocked } from 'vitest';
 
+import { expectFetchReachesBoundedFetch } from '@utils/tests/bounded-fetch';
 import * as messageOperation from '../../../../v1/actions/assistant/message.operation';
 
 vi.mock('openai');
@@ -85,10 +86,11 @@ describe('OpenAI assistant message operation', () => {
 		await messageOperation.execute.call(ctx, 0);
 
 		expect(ctx.getCredentials).toHaveBeenCalledWith('openAiApi');
+		await expectFetchReachesBoundedFetch(MockedOpenAIClient, mockedAiClientFetch);
 		expect(MockedOpenAIClient).toHaveBeenCalledWith(
 			expect.objectContaining({
 				apiKey: 'test-openai-key',
-				fetch: mockedAiClientFetch,
+				fetch: expect.any(Function),
 			}),
 		);
 	});
@@ -106,5 +108,19 @@ describe('OpenAI assistant message operation', () => {
 		} as never);
 
 		await expect(messageOperation.execute.call(ctx, 0)).rejects.toBeInstanceOf(NodeOperationError);
+	});
+
+	it('should abort the signal of a failed run', async () => {
+		const ctx = setupMockContext();
+		const invoke = vi.fn().mockRejectedValue(new Error('A tool failed'));
+		vi.mocked(AgentExecutor.fromAgentAndTools).mockReturnValueOnce({
+			withConfig: vi.fn().mockReturnValue({ invoke }),
+		} as never);
+
+		await expect(messageOperation.execute.call(ctx, 0)).rejects.toThrow('A tool failed');
+
+		const [chainValues, config] = invoke.mock.calls[0] as Array<{ signal: AbortSignal }>;
+		expect(chainValues.signal.aborted).toBe(true);
+		expect(config.signal).toBe(chainValues.signal);
 	});
 });

@@ -5,7 +5,7 @@ import {
 	type SkillSourceDiscovery,
 	type SkillSourceListItem,
 } from '@n8n/api-types';
-import { PostHogClient } from '@n8n/backend-services';
+import { InstanceWriteAccessService, PostHogClient } from '@n8n/backend-services';
 import {
 	createTeamProject,
 	linkUserToProject,
@@ -18,14 +18,16 @@ import { DataSource } from '@n8n/typeorm';
 import nock from 'nock';
 import { randomUUID } from 'node:crypto';
 
-import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { AgentSkillRepository } from '@/modules/agents/repositories/agent-skill.repository';
 import { createSkill, deleteAllSkills } from '../../testing';
+import { Skill } from '../../database/entities/skill.entity';
 import { SkillSourceConnection } from '../../database/entities/skill-source-connection.entity';
 import { SkillSourceLink } from '../../database/entities/skill-source-link.entity';
+import { SkillSourceBackoff } from '../../services/skill-source-backoff';
 import { SkillSyncService } from '../../services/skill-sync.service';
 import { FakeGitHub } from '../test-utils/fake-github';
 
+import { createAgent } from '@test-integration/db/agents';
 import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createMember, createOwner } from '@test-integration/db/users';
 import type { SuperAgentTest } from '@test-integration/types';
@@ -89,20 +91,21 @@ describe('Sources in the skills table', () => {
 		await deleteAllSkills();
 		await db().delete(SkillSourceConnection, {});
 		postHog.getFeatureFlags.mockResolvedValue({ [SKILL_SYNC_FLAG]: true });
-		(Reflect.get(Container.get(SkillSyncService), 'backoff') as Map<string, unknown>).clear();
+		(Reflect.get(Container.get(SkillSourceBackoff), 'waits') as Map<string, unknown>).clear();
 		github.start();
 		github.push('acme/zeta', repo(['z1', 'z2', 'z3']));
 		github.push('acme/alpha', repo(['a1', 'a2']));
 	});
 
 	afterEach(() => {
+		Container.get(InstanceWriteAccessService).setReadOnly(false);
 		github.stop();
 	});
 
 	/** Imports every skill of the repository into the team, and answers the source id. */
-	const connect = async (repository: string) => {
+	const connect = async (repository: string, path = '') => {
 		const scope = { scope: 'project', projectId: team.id };
-		const url = `https://github.com/${repository}`;
+		const url = `https://github.com/${repository}${path ? `/tree/main/${path}` : ''}`;
 		const discovery = (
 			await editor
 				.post('/skill-sources/discover')
@@ -124,6 +127,44 @@ describe('Sources in the skills table', () => {
 	const namesOf = (page: SkillListResponse) => page.data.map(({ name }) => name);
 
 	describe('GET /skill-sources', () => {
+		it('keeps source updates reviewable on a protected instance', async () => {
+			const sourceId = await connect('acme/zeta');
+			github.push('acme/zeta', {
+				...repo(['z1', 'z2', 'z3']),
+				'skills/z1/SKILL.md': skillMd('z1', 'v2'),
+			});
+			await db().update(SkillSourceConnection, { id: sourceId }, { lastCheckedAt: new Date(0) });
+			Container.get(InstanceWriteAccessService).setReadOnly(true);
+			await editor.post(`/skill-sources/${sourceId}/check`).expect(200);
+
+			const response = await editor.get('/skill-sources').expect(200);
+
+			expect(response.body.data).toEqual([
+				expect.objectContaining({
+					id: sourceId,
+					skillCount: 3,
+					updatesAvailable: 1,
+					canReview: true,
+					canImport: false,
+					canMove: false,
+					canDelete: false,
+					canReplaceCredential: false,
+				}),
+			]);
+		});
+
+		it('names sibling sources by their folders for source actions and filters', async () => {
+			const first = await connect('acme/zeta', 'skills/z1');
+			const second = await connect('acme/zeta', 'skills/z2');
+			const sources = (await editor.get('/skill-sources').expect(200)).body
+				.data as SkillSourceListItem[];
+
+			expect(sources).toEqual([
+				expect.objectContaining({ id: first, label: 'acme/zeta / skills/z1', path: 'skills/z1' }),
+				expect.objectContaining({ id: second, label: 'acme/zeta / skills/z2', path: 'skills/z2' }),
+			]);
+		});
+
 		it('lists the sources the user can see, with their skills and updates', async () => {
 			const zeta = await connect('acme/zeta');
 			github.push('acme/zeta', {
@@ -288,6 +329,68 @@ describe('Sources in the skills table', () => {
 			expect(page.collapsedSources).toEqual([]);
 		});
 
+		it('orders the sources by their newest or oldest skill when it sorts by update', async () => {
+			const zeta = await connect('acme/zeta');
+			const alpha = await connect('acme/alpha');
+			const idOf = async (name: string) =>
+				(await list(editor, { groupBy: 'source', search: name })).data[0].id;
+			const touch = async (name: string, updatedAt: string) =>
+				await db().update(Skill, { id: await idOf(name) }, { updatedAt: new Date(updatedAt) });
+			await touch('a1', '2026-01-02T00:00:00.000Z');
+			await touch('a2', '2026-01-03T00:00:00.000Z');
+			await touch('z1', '2026-01-01T00:00:00.000Z');
+			await touch('z2', '2026-01-04T00:00:00.000Z');
+			await touch('z3', '2026-01-01T12:00:00.000Z');
+
+			const newest = await list(editor, { groupBy: 'source', sortBy: 'updatedAt:desc', take: 2 });
+			expect(namesOf(newest)).toEqual(['z2', 'z3']);
+			expect(newest.data.map(({ sourceId }) => sourceId)).toEqual([zeta, zeta]);
+			expect(newest.sourceRanges?.map(({ sourceId }) => sourceId)).toEqual([zeta]);
+
+			const oldest = await list(editor, { groupBy: 'source', sortBy: 'updatedAt:asc' });
+			expect(namesOf(oldest)).toEqual(['z1', 'z3', 'z2', 'a1', 'a2']);
+
+			await touch('a1', '2025-12-31T00:00:00.000Z');
+			const reordered = await list(editor, { groupBy: 'source', sortBy: 'updatedAt:asc' });
+			expect(namesOf(reordered)).toEqual(['a1', 'a2', 'z1', 'z3', 'z2']);
+			expect(reordered.data[0].sourceId).toBe(alpha);
+		});
+
+		it.each([false, true])(
+			'orders root, legacy, and folder sources before pagination (project filter: %s)',
+			async (filtered) => {
+				const legacy = await connect('acme/zeta', 'skills/z1');
+				await db().update(
+					SkillSourceConnection,
+					{ id: legacy },
+					{ identityKey: 'github:github.com/acme/zeta' },
+				);
+				const sibling = await connect('acme/zeta', 'skills/z2');
+				const alpha = await connect('acme/alpha');
+				github.push('acme/beta', repo(['b1']));
+				const beta = await connect('acme/beta', 'skills/b1');
+				const query = {
+					groupBy: 'source',
+					sortBy: 'name:asc',
+					take: 3,
+					projectId: filtered ? team.id : undefined,
+				};
+
+				const first = await list(editor, query);
+				expect(namesOf(first)).toEqual(['a1', 'a2', 'b1']);
+				expect(first.data.map(({ sourceId }) => sourceId)).toEqual([alpha, alpha, beta]);
+				const second = await list(editor, { ...query, page: 1 });
+				expect(namesOf(second)).toEqual(['z1', 'z2']);
+				expect(second.data.map(({ sourceId }) => sourceId)).toEqual([legacy, sibling]);
+				const folded = await list(editor, { ...query, collapsedSourceIds: beta });
+				expect(namesOf(folded)).toEqual(['a1', 'a2']);
+				expect(folded.collapsedSources).toEqual([{ sourceId: beta, index: 2, skillCount: 1 }]);
+				const focused = await list(editor, { ...query, focusSourceId: sibling });
+				expect(focused.page).toBe(1);
+				expect(namesOf(focused)).toEqual(['z1', 'z2']);
+			},
+		);
+
 		it('splits a large source across pages and repeats its source id', async () => {
 			const zeta = await connect('acme/zeta');
 			await connect('acme/alpha');
@@ -334,9 +437,10 @@ describe('Sources in the skills table', () => {
 			const zeta = await connect('acme/zeta');
 			const alpha = await connect('acme/alpha');
 			await db().delete(SkillSourceLink, { sourceId: alpha });
-			const first = await list(editor, { groupBy: 'source', take: 1 });
+			const query = { groupBy: 'source', sortBy: 'name:asc', take: 1 };
+			const first = await list(editor, query);
 			expect(first.collapsedSources).toEqual([{ sourceId: alpha, index: 0, skillCount: 0 }]);
-			const focused = await list(editor, { groupBy: 'source', take: 1, focusSourceId: zeta });
+			const focused = await list(editor, { ...query, focusSourceId: zeta });
 			expect(focused.page).toBe(0);
 			expect(focused.data.every(({ sourceId }) => sourceId === zeta)).toBe(true);
 			expect(focused.data).toHaveLength(1);
@@ -465,17 +569,14 @@ describe('Sources in the skills table', () => {
 			const alpha = await connect('acme/alpha');
 			const zeta = await connect('acme/zeta');
 			const { data } = await list(editor, { search: 'a1' });
-			const agents = Container.get(AgentRepository);
-			const agent = await agents.save(
-				agents.create({
-					id: randomUUID(),
-					name: 'Support bot',
-					projectId: team.id,
-					integrations: [],
-					tools: {},
-					versionId: randomUUID(),
-				}),
-			);
+			const agent = await createAgent({
+				id: randomUUID(),
+				name: 'Support bot',
+				projectId: team.id,
+				integrations: [],
+				tools: {},
+				versionId: randomUUID(),
+			});
 			await Container.get(AgentSkillRepository).replaceDependencies(agent.id, [
 				{ skillId: data[0].id },
 			]);

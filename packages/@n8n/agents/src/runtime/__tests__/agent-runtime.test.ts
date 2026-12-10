@@ -16,15 +16,16 @@ import { Tool, Tool as ToolBuilder, wrapToolForApproval } from '../../sdk/tool';
 import { createRuntimeSkillSource } from '../../skills/registry';
 import { createRuntimeSkillTools } from '../../skills/tools';
 import type { RuntimeSkillSource } from '../../skills/types';
-import type { CheckpointStore, ModelConfig, SerializableAgentState } from '../../types';
+import type {
+	CheckpointStore,
+	ModelConfig,
+	SerializableAgentState,
+	ToolCallInterceptor,
+} from '../../types';
 import { AgentEvent } from '../../types/runtime/event';
 import type { AgentEventData } from '../../types/runtime/event';
 import type { ExecutionOptions, GenerateResult, StreamChunk } from '../../types/sdk/agent';
-import type {
-	GuardrailDecision,
-	GuardrailsOptions,
-	ModelGuardrail,
-} from '../../types/sdk/guardrail';
+import type { GuardrailsOptions, ModelGuardrail } from '../../types/sdk/guardrail';
 import type { AgentDbMessage, ContentToolCall, Message } from '../../types/sdk/message';
 import { stripHydratedFileData } from '../../types/sdk/message';
 import type {
@@ -516,6 +517,59 @@ describe('AgentRuntime — reasoning from another OpenAI org', () => {
 			expect(sent(3)).toContain('enc_own');
 		},
 	);
+
+	it('strips rejected reasoning without changing a stored pending tool call', async () => {
+		const memory = new InMemoryMemory();
+		await memory.saveThread({ id: persistence.threadId, resourceId: persistence.resourceId });
+		await memory.saveMessages({
+			...persistence,
+			messages: [
+				{
+					id: 'waiting',
+					role: 'assistant',
+					createdAt: new Date('2026-01-01'),
+					content: [
+						{
+							type: 'reasoning',
+							text: '',
+							providerOptions: {
+								openai: { itemId: 'rs_pending', reasoningEncryptedContent: 'enc_pending' },
+							},
+						},
+						{
+							type: 'tool-call',
+							toolCallId: 'pending',
+							toolName: 'check_ledger',
+							input: {},
+							state: 'pending',
+						},
+					],
+				},
+			],
+		});
+
+		const save = vi.spyOn(memory, 'saveMessages');
+		reject();
+		answer('enc_retry');
+		expect(await run(memory, 'generate', 'Continue')).toBeUndefined();
+
+		const stored = (
+			await memory.getMessages(persistence.threadId, { resourceId: persistence.resourceId })
+		).find(({ id }) => id === 'waiting');
+		expect(stored).toEqual(
+			expect.objectContaining({
+				content: expect.arrayContaining([
+					expect.objectContaining({ toolCallId: 'pending', state: 'pending' }),
+				]),
+			}),
+		);
+		expect(JSON.stringify(stored)).not.toContain('enc_pending');
+		expect(save).toHaveBeenCalledWith(
+			expect.objectContaining({
+				messages: expect.arrayContaining([expect.objectContaining({ id: 'waiting' })]),
+			}),
+		);
+	});
 
 	it.each(['generate', 'stream'] as const)(
 		'%s reports the error when the retry fails too',
@@ -1910,7 +1964,10 @@ describe('AgentRuntime — guardrails', () => {
 		streamText.mockReset();
 	});
 
-	const stopDecision = (code: string): GuardrailDecision => ({ action: 'stop', code });
+	const stopDecision = (code: string): { action: 'stop'; code: string } => ({
+		action: 'stop',
+		code,
+	});
 
 	type GuardrailSpies = {
 		[K in keyof Required<ModelGuardrail>]: MockedFunction<NonNullable<ModelGuardrail[K]>>;
@@ -2215,6 +2272,253 @@ describe('AgentRuntime — guardrails', () => {
 		});
 		expect(afterCtx).toBe(beforeCtx);
 		expect(toolResult).toEqual({ echoed: 'x' });
+	});
+
+	it('runs the tool with the rewritten input when beforeTool() redacts', async () => {
+		generateText
+			.mockResolvedValueOnce(makeGenerateWithToolCall('tc-1', 'echo', { v: 'x' }))
+			.mockResolvedValueOnce(makeGenerateSuccess('Done'));
+		const handler = vi.fn(async ({ v }: { v: string }) => await Promise.resolve({ echoed: v }));
+		const hook = makeGuardrail({
+			beforeTool: vi.fn<NonNullable<ModelGuardrail['beforeTool']>>().mockResolvedValue({
+				action: 'redact',
+				code: 'guardrail.redact',
+				value: { v: '<KEYWORD>' },
+			}),
+		});
+		const runtime = createRuntimeWithEchoTool(handler);
+
+		const result = await runtime.generate('go', { guardrails: guardrailsOption(hook) });
+
+		expect(handler.mock.calls[0]?.[0]).toEqual({ v: '<KEYWORD>' });
+		const [, toolResult] = hook.afterTool.mock.calls[0];
+		expect(toolResult).toEqual({ echoed: '<KEYWORD>' });
+		expect(result.finishReason).toBe('stop');
+	});
+
+	it('feeds the rewritten result to the model when afterTool() redacts', async () => {
+		generateText
+			.mockResolvedValueOnce(makeGenerateWithToolCall('tc-1', 'echo', { v: 'x' }))
+			.mockResolvedValueOnce(makeGenerateSuccess('Done'));
+		const hook = makeGuardrail({
+			afterTool: vi.fn<NonNullable<ModelGuardrail['afterTool']>>().mockResolvedValue({
+				action: 'redact',
+				code: 'guardrail.redact',
+				value: '<REDACTED_RESULT>',
+			}),
+		});
+		const runtime = createRuntimeWithEchoTool(
+			async ({ v }) => await Promise.resolve({ echoed: v }),
+		);
+
+		await runtime.generate('go', { guardrails: guardrailsOption(hook) });
+
+		const secondModelCall = generateText.mock.calls[1]?.[0];
+		// The model sees the rewritten result, not the raw handler output.
+		expect(JSON.stringify(secondModelCall?.messages)).toContain('<REDACTED_RESULT>');
+		expect(JSON.stringify(secondModelCall?.messages)).not.toContain('echoed');
+	});
+
+	it('runs a resumed suspension with the before-stage redacted input', async () => {
+		const handlerInputs: unknown[] = [];
+		const suspendTool: BuiltTool = {
+			...makeInterruptibleTool(),
+			handler: async (input: unknown, ctx: unknown) => {
+				const { suspend, resumeData } = ctx as InterruptibleToolContext;
+				handlerInputs.push(input);
+				if (!resumeData) {
+					return await suspend({ question: 'approve?' });
+				}
+				return { approved: true };
+			},
+		};
+		const hook = makeGuardrail({
+			beforeTool: vi.fn<NonNullable<ModelGuardrail['beforeTool']>>().mockResolvedValue({
+				action: 'redact',
+				code: 'guardrail.redact',
+				value: { question: '<KEYWORD>' },
+			}),
+		});
+		const { runtime } = createRuntimeWithTools([suspendTool], 1);
+
+		generateText.mockResolvedValueOnce(
+			makeGenerateWithToolCalls([
+				{ toolCallId: 'tc-1', toolName: 'approve', args: { question: 'continue?' } },
+			]),
+		);
+		const first = await runtime.generate('needs approval', { guardrails: guardrailsOption(hook) });
+
+		// The tool received the rewritten input, and the suspension persists
+		// that input, not the original the model sent.
+		expect(handlerInputs[0]).toEqual({ question: '<KEYWORD>' });
+		expect(first.pendingSuspend![0]).toMatchObject({
+			toolName: 'approve',
+			input: { question: '<KEYWORD>' },
+		});
+
+		generateText.mockResolvedValueOnce(makeGenerateSuccess('approved'));
+		await runtime.resume(
+			'generate',
+			{ approved: true },
+			{
+				runId: first.pendingSuspend![0].runId,
+				toolCallId: 'tc-1',
+			},
+		);
+
+		// The resumed call skips the before hooks, so the persisted redacted
+		// input is what reaches the tool.
+		expect(handlerInputs[1]).toEqual({ question: '<KEYWORD>' });
+		expect(hook.beforeTool).toHaveBeenCalledTimes(1);
+	});
+
+	it('parses the original input again on resume, so schema transforms run once', async () => {
+		const handlerInputs: unknown[] = [];
+		const transformTool: BuiltTool = {
+			name: 'stamp',
+			description: 'Appends a stamp and suspends once',
+			inputSchema: z.object({ text: z.string().transform((value) => `${value}!`) }),
+			suspendSchema: z.object({ question: z.string() }),
+			resumeSchema: z.object({ approved: z.boolean() }),
+			handler: async (input: unknown, ctx: unknown) => {
+				const { suspend, resumeData } = ctx as InterruptibleToolContext;
+				handlerInputs.push(input);
+				if (!resumeData) {
+					return await suspend({ question: 'approve?' });
+				}
+				return { done: true };
+			},
+		};
+		const { runtime } = createRuntimeWithTools([transformTool], 1);
+
+		generateText.mockResolvedValueOnce(makeGenerateWithToolCall('tc-1', 'stamp', { text: 'a' }));
+		const first = await runtime.generate('go');
+		expect(handlerInputs[0]).toEqual({ text: 'a!' });
+
+		generateText.mockResolvedValueOnce(makeGenerateSuccess('done'));
+		await runtime.resume(
+			'generate',
+			{ approved: true },
+			{
+				runId: first.pendingSuspend![0].runId,
+				toolCallId: 'tc-1',
+			},
+		);
+		// The checkpoint kept the model's raw input, so the resume parses it
+		// again: the transform runs once more on the raw value, not on its
+		// own output.
+		expect(handlerInputs[1]).toEqual({ text: 'a!' });
+	});
+
+	it('keeps a redaction to null through the suspension and resume', async () => {
+		const handlerInputs: unknown[] = [];
+		const suspendTool: BuiltTool = {
+			...makeInterruptibleTool(),
+			handler: async (input: unknown, ctx: unknown) => {
+				const { suspend, resumeData } = ctx as InterruptibleToolContext;
+				handlerInputs.push(input);
+				if (!resumeData) {
+					return await suspend({ question: 'approve?' });
+				}
+				return { approved: true };
+			},
+		};
+		const hook = makeGuardrail({
+			beforeTool: vi.fn<NonNullable<ModelGuardrail['beforeTool']>>().mockResolvedValue({
+				action: 'redact',
+				code: 'guardrail.redact',
+				value: null,
+			}),
+		});
+		const { runtime } = createRuntimeWithTools([suspendTool], 1);
+
+		generateText.mockResolvedValueOnce(
+			makeGenerateWithToolCall('tc-1', 'approve', { question: 'continue?' }),
+		);
+		const first = await runtime.generate('needs approval', {
+			guardrails: guardrailsOption(hook),
+		});
+		expect(handlerInputs[0]).toBeNull();
+
+		generateText.mockResolvedValueOnce(makeGenerateSuccess('approved'));
+		await runtime.resume(
+			'generate',
+			{ approved: true },
+			{
+				runId: first.pendingSuspend![0].runId,
+				toolCallId: 'tc-1',
+			},
+		);
+		// A redaction to null is a result, not an absence: the resume must not
+		// fall back to the original input the guardrail removed.
+		expect(handlerInputs[1]).toBeNull();
+	});
+
+	it('resumes a deferred call_tool suspension that suspends a second time', async () => {
+		const twoPhase: BuiltTool = {
+			...makeInterruptibleTool(),
+			suspendSchema: z.object({ question: z.string() }),
+			resumeSchema: z.object({ step: z.number() }),
+			handler: async (_input: unknown, ctx: unknown) => {
+				const { suspend, resumeData } = ctx as InterruptibleToolContext;
+				const step = (resumeData as { step?: number } | undefined)?.step;
+				if (step === undefined) {
+					return await suspend({ question: 'first' });
+				}
+				if (step < 2) {
+					return await suspend({ question: 'second' });
+				}
+				return { done: true };
+			},
+		};
+		const runtime = new AgentRuntime({
+			name: 'test',
+			model: 'openai/gpt-4o-mini',
+			instructions: 'You are a test assistant.',
+			deferredTools: [twoPhase],
+			toolDeferral: { mode: 'tool-catalog' },
+			checkpointStorage: 'memory',
+		});
+
+		generateText.mockResolvedValueOnce(
+			makeGenerateWithToolCalls([
+				{
+					toolCallId: 'tc-1',
+					toolName: 'call_tool',
+					args: { tool: 'approve', arguments: { question: 'continue?' } },
+				},
+			]),
+		);
+		const first = await runtime.generate('needs approval');
+		expect(first.pendingSuspend![0]).toMatchObject({ toolName: 'approve' });
+
+		// The first resume re-suspends: the checkpoint must keep the
+		// dispatcher's own call_tool input for the second resume to resolve.
+		const second = await runtime.resume(
+			'generate',
+			{ step: 1 },
+			{
+				runId: first.pendingSuspend![0].runId,
+				toolCallId: first.pendingSuspend![0].toolCallId,
+			},
+		);
+		expect(second.error).toBeUndefined();
+		expect(second.pendingSuspend![0]).toMatchObject({ toolName: 'approve' });
+
+		generateText.mockResolvedValueOnce(makeGenerateSuccess('done'));
+		const third = await runtime.resume(
+			'generate',
+			{ step: 2 },
+			{
+				runId: second.pendingSuspend![0].runId,
+				toolCallId: second.pendingSuspend![0].toolCallId,
+			},
+		);
+		expect(third.error).toBeUndefined();
+		expect(third.pendingSuspend).toBeUndefined();
+		expect(third.toolCalls).toEqual(
+			expect.arrayContaining([expect.objectContaining({ output: { done: true } })]),
+		);
 	});
 
 	it.each([false, true])('checks approval once with native deferral %s', async (native) => {
@@ -3983,6 +4287,110 @@ describe('AgentRuntime — session approvals', () => {
 	);
 });
 
+describe('AgentRuntime — host context', () => {
+	beforeEach(() => generateText.mockReset());
+
+	it('passes the host context of each run to the tool handler, also after a resume', async () => {
+		const received: unknown[] = [];
+		const tool = wrapToolForApproval(
+			{
+				name: 'lookup',
+				description: 'Lookup',
+				inputSchema: z.object({ id: z.string() }),
+				handler: async (input: unknown, ctx) => {
+					received.push(ctx.hostContext);
+					return input;
+				},
+			},
+			{ requireApproval: true },
+		);
+		const checkpointStore = makeClaimingCheckpointStore();
+		const runtime = createRuntimeWithCheckpointStore([tool], checkpointStore);
+		const firstContext = { run: 'first-host-context-marker' };
+		const resumeContext = { run: 'resume' };
+
+		generateText.mockResolvedValueOnce(makeGenerateWithToolCall('tc-1', tool.name, { id: 'a' }));
+		const first = await runtime.generate('Lookup', { hostContext: firstContext });
+		const suspension = first.pendingSuspend![0];
+		expect(received).toEqual([]);
+		// The host context belongs to the run. The checkpoint must not store it.
+		const checkpoint = await checkpointStore.load(first.runId);
+		expect(checkpoint).toBeDefined();
+		expect(JSON.stringify(checkpoint)).not.toContain('first-host-context-marker');
+
+		generateText.mockResolvedValueOnce(makeGenerateSuccess());
+		await runtime.resume(
+			'generate',
+			{ approved: true },
+			{ runId: suspension.runId, toolCallId: suspension.toolCallId, hostContext: resumeContext },
+		);
+
+		expect(received).toEqual([resumeContext]);
+		expect(received[0]).toBe(resumeContext);
+	});
+
+	it('gives each of two overlapping runs on one runtime its own host context', async () => {
+		const received: Array<{ toolCallId?: string; hostContext: unknown }> = [];
+		const bothStarted = createDeferredPromise();
+		let started = 0;
+		const tool = new ToolBuilder('lookup')
+			.description('Lookup')
+			.input(z.object({ id: z.string() }))
+			.handler(async (input, ctx) => {
+				// Hold both handlers until both runs are inside the tool, so the runs overlap.
+				started += 1;
+				if (started === 2) bothStarted.resolve();
+				await bothStarted.promise;
+				received.push({ toolCallId: ctx.toolCallId, hostContext: ctx.hostContext });
+				return input;
+			})
+			.build();
+		const { runtime } = createRuntimeWithTools([tool], 1);
+		let calls = 0;
+		generateText.mockImplementation(async (options?: { messages: Array<{ role: string }> }) => {
+			// A side call without options, such as title generation, gets a plain answer.
+			if (!options) return makeGenerateSuccess();
+			const hasToolResult = options.messages.some((message) => message.role === 'tool');
+			if (hasToolResult) return makeGenerateSuccess();
+			calls += 1;
+			return makeGenerateWithToolCall(`tc-${calls}`, tool.name, { id: String(calls) });
+		});
+		const alice = { requester: 'alice' };
+		const bob = { requester: 'bob' };
+
+		await Promise.all([
+			runtime.generate('Lookup', { hostContext: alice }),
+			runtime.generate('Lookup', { hostContext: bob }),
+		]);
+
+		expect(received).toHaveLength(2);
+		expect(received.map((entry) => entry.hostContext)).toEqual(
+			expect.arrayContaining([alice, bob]),
+		);
+		expect(new Set(received.map((entry) => entry.toolCallId)).size).toBe(2);
+	});
+
+	it('leaves the host context undefined when the caller passes none', async () => {
+		const received: unknown[] = [];
+		const tool = new ToolBuilder('lookup')
+			.description('Lookup')
+			.input(z.object({ id: z.string() }))
+			.handler(async (input, ctx) => {
+				received.push(ctx.hostContext);
+				return input;
+			})
+			.build();
+		const { runtime } = createRuntimeWithTools([tool], 1);
+		generateText
+			.mockResolvedValueOnce(makeGenerateWithToolCall('tc-1', tool.name, { id: 'a' }))
+			.mockResolvedValueOnce(makeGenerateSuccess());
+
+		await runtime.generate('Lookup');
+
+		expect(received).toEqual([undefined]);
+	});
+});
+
 type ClaimingCheckpointStore = CheckpointStore & {
 	claimForResume: MockedFunction<ClaimForResume>;
 };
@@ -5540,9 +5948,17 @@ describe('AgentRuntime — concurrent tool execution', () => {
 		const result = await runtime.generate('run tools');
 
 		expect(result.finishReason).toBe('stop');
-		// Successful tool call is recorded in toolCalls summary
+		// Successful and failed tool calls are both recorded in toolCalls summary
 		expect(result.toolCalls).toBeDefined();
 		expect(result.toolCalls!.some((tc) => tc.tool === 'success_tool')).toBe(true);
+		expect(result.toolCalls).toContainEqual(
+			expect.objectContaining({
+				tool: 'error_tool',
+				input: {},
+				output: undefined,
+				error: 'Error: tool failed',
+			}),
+		);
 	});
 
 	it('toolName is stored in pendingToolCalls and accessible without findToolName', async () => {
@@ -6590,7 +7006,7 @@ describe('AgentRuntime — runtime JSON Schema input validation', () => {
 		expect(assistantMsg).toBeDefined();
 		const call = assistantMsg.content.find((c) => c.type === 'tool-call') as ContentToolCall;
 		expect(call.state).toBe('rejected');
-		expect(call.state === 'rejected' && call.error).toContain('Invalid tool input');
+		expect(call.state === 'rejected' && call.error).toContain('Invalid input for tool json_tool:');
 	});
 
 	it('surfaces a validation error when a required property is missing', async () => {
@@ -6629,7 +7045,7 @@ describe('AgentRuntime — runtime JSON Schema input validation', () => {
 		) as Message;
 		const call = assistantMsg.content.find((c) => c.type === 'tool-call') as ContentToolCall;
 		expect(call.state).toBe('rejected');
-		expect(call.state === 'rejected' && call.error).toContain('Invalid tool input');
+		expect(call.state === 'rejected' && call.error).toContain('Invalid input for tool json_tool:');
 	});
 
 	it('does not invoke the handler when JSON Schema validation fails', async () => {
@@ -6815,7 +7231,9 @@ describe('AgentRuntime — Tool builder with JSON Schema input', () => {
 		) as Message;
 		const call = assistantMsg.content.find((c) => c.type === 'tool-call') as ContentToolCall;
 		expect(call.state).toBe('rejected');
-		expect(call.state === 'rejected' && call.error).toContain('Invalid tool input');
+		expect(call.state === 'rejected' && call.error).toMatch(
+			/^Error: Invalid input for tool lookup: .+\. Allowed keys: `id`, `count`\. Use only the keys in the lookup schema, with their exact names, and call the tool again\.$/,
+		);
 	});
 
 	it('validates enum and pattern constraints defined in JSON Schema', async () => {
@@ -7795,6 +8213,67 @@ describe('AgentRuntime.resume() — checkpoint lifecycle', () => {
 		expect(third.finishReason).toBe('stop');
 	});
 
+	it('continues a resumed tool with its result and the conversation that happened while it waited', async () => {
+		const memory = new InMemoryMemory();
+		const persistence = { threadId: 'thread-1', resourceId: 'user-1' };
+		const handler = vi.fn(async (_input: unknown, ctx: InterruptibleToolContext) =>
+			typeof ctx.resumeData === 'object' &&
+			ctx.resumeData !== null &&
+			'approved' in ctx.resumeData &&
+			ctx.resumeData.approved === true
+				? { count: 82 }
+				: await ctx.suspend({ reason: 'needs approval' }),
+		);
+		const followUp = vi.fn(async () => ({ saved: true }));
+		const config = {
+			name: 'test',
+			model: 'openai/gpt-4o-mini',
+			instructions: 'You are a test assistant.',
+			memory,
+			tools: [makeSuspendingTool('suspend_tool', handler), makeMockTool('save_count', followUp)],
+		};
+		const runtime = new AgentRuntime({ ...config, checkpointStorage: 'memory' });
+		generateText.mockResolvedValueOnce(
+			makeGenerateWithToolCalls([{ toolCallId: 'tc-1', toolName: 'suspend_tool', args: {} }]),
+		);
+		const first = await runtime.generate('Check the ledger', { persistence });
+		const { runId, toolCallId } = first.pendingSuspend![0];
+		const reSuspended = await runtime.resume(
+			'generate',
+			{ approved: false },
+			{
+				runId,
+				toolCallId,
+				continuationInstruction: 'Continue the original request.',
+			},
+		);
+		expect(reSuspended.pendingSuspend).toHaveLength(1);
+
+		generateText.mockResolvedValueOnce(makeGenerateSuccess('I will save the total.'));
+		await new AgentRuntime(config).generate('Save the count once it is ready.', { persistence });
+
+		streamText
+			.mockReturnValueOnce(
+				makeStreamWithToolCalls([{ toolCallId: 'tc-2', toolName: 'save_count', args: {} }]),
+			)
+			.mockReturnValueOnce(makeStreamSuccess('I saved the count of 82 rows.'));
+		const resumed = await runtime.resume('stream', { approved: true }, { runId, toolCallId });
+		const chunks = await collectChunks(resumed.stream);
+
+		expect(handler).toHaveBeenCalledTimes(3);
+		expect(followUp).toHaveBeenCalledOnce();
+		expect(streamText).toHaveBeenCalledTimes(2);
+		const modelInput = JSON.stringify(streamText.mock.calls[0][0].messages);
+		expect(modelInput).toContain('Check the ledger');
+		expect(modelInput).toContain('"count":82');
+		expect(modelInput).toContain('Save the count once it is ready.');
+		expect(modelInput).toContain('I will save the total.');
+		expect(modelInput).toContain('Continue the original request.');
+		expect(chunks).toContainEqual(
+			expect.objectContaining({ type: 'text-delta', delta: 'I saved the count of 82 rows.' }),
+		);
+	});
+
 	it('deletes the checkpoint after a resumed stream run completes', async () => {
 		const { runtime } = createRuntimeWithTools([makeApprovalTool()], 1);
 
@@ -8072,7 +8551,7 @@ describe('reasoning', () => {
 
 		const runtime = new AgentRuntime({
 			name: 'test',
-			model: 'anthropic/claude-sonnet-4-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			instructions: 'You are a test assistant.',
 			reasoning: 'high',
 		});
@@ -8086,8 +8565,9 @@ describe('reasoning', () => {
 
 		const callArgs = generateText.mock.calls[0][0] as Record<string, unknown>;
 		expect(callArgs.reasoning).toBe('high');
+		// The call-level cache marker moves to the last message, so no Anthropic option is left.
 		expect((callArgs.providerOptions as Record<string, Record<string, unknown>>).anthropic).toEqual(
-			{ cacheControl: { type: 'ephemeral' } },
+			{},
 		);
 	});
 
@@ -8375,7 +8855,7 @@ describe('promptCaching', () => {
 
 		const runtime = new AgentRuntime({
 			name: 'test',
-			model: 'anthropic/claude-sonnet-4-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			instructions: 'You are a test assistant.',
 			promptCaching: { enabled: true },
 		});
@@ -8443,7 +8923,7 @@ describe('promptCaching', () => {
 
 		const runtime = new AgentRuntime({
 			name: 'test',
-			model: 'anthropic/claude-sonnet-4-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			instructions: 'You are a test assistant.',
 			tools: [toolA, toolB],
 			promptCaching: { enabled: true },
@@ -8472,7 +8952,7 @@ describe('promptCaching', () => {
 
 		const runtime = new AgentRuntime({
 			name: 'test',
-			model: 'anthropic/claude-sonnet-4-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			instructions: 'You are a test assistant.',
 			tools: [coreTool],
 			deferredTools: [deferredTool],
@@ -8497,7 +8977,7 @@ describe('promptCaching', () => {
 
 		const runtime = new AgentRuntime({
 			name: 'test',
-			model: 'anthropic/claude-sonnet-4-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			instructions: 'You are a test assistant.',
 			memory,
 			episodicMemory: { embedder: fakeEmbedder },
@@ -10890,7 +11370,9 @@ describe('AgentRuntime — untrusted tool outputs', () => {
 
 		const output = getModelToolResultOutput();
 		expect(output?.type).toBe('error-text');
-		expect(String(output?.value)).toContain('Invalid tool input');
+		expect(String(output?.value)).toContain(
+			'Invalid input for tool external_strict: `id`: Expected string, received number.',
+		);
 		expect(String(output?.value)).not.toContain('<untrusted_data');
 	});
 
@@ -12600,5 +13082,152 @@ describe('AgentRuntime — tool output files', () => {
 		expect(load).toHaveBeenCalledTimes(2);
 		expect(saved.join()).toContain('"fileRef":{"id":"file-0"}');
 		expect(saved.join()).not.toContain('"data"');
+	});
+});
+
+describe('AgentRuntime — tool call interceptor', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	function createInterceptedRuntime(tools: BuiltTool[], interceptor: ToolCallInterceptor) {
+		return new AgentRuntime({
+			name: 'test',
+			model: 'openai/gpt-4o-mini',
+			instructions: 'You are a test assistant.',
+			tools,
+			eventBus: new AgentEventBus(),
+			toolCallInterceptor: interceptor,
+		});
+	}
+
+	it('runs the tool through the interceptor with its call id and input', async () => {
+		const handler = vi.fn(async () => await Promise.resolve({ sent: true }));
+		const tool: BuiltTool = {
+			name: 'send_message',
+			description: 'Send a message',
+			inputSchema: z.object({ text: z.string() }),
+			handler,
+		};
+		const seen: Array<{ name: string; toolCallId: string; input: unknown }> = [];
+		const runtime = createInterceptedRuntime([tool], async (call, run) => {
+			seen.push({ name: call.tool.name, toolCallId: call.toolCallId, input: call.input });
+			return await run();
+		});
+		generateText
+			.mockResolvedValueOnce(makeGenerateWithToolCall('tc-1', 'send_message', { text: 'hi' }))
+			.mockResolvedValueOnce(makeGenerateSuccess('done'));
+
+		const result = await runtime.generate('send it');
+
+		expect(seen).toEqual([{ name: 'send_message', toolCallId: 'tc-1', input: { text: 'hi' } }]);
+		expect(handler).toHaveBeenCalledTimes(1);
+		expect(result.toolCalls?.[0]?.output).toEqual({ sent: true });
+	});
+
+	it('fails the call without running the tool when the interceptor throws', async () => {
+		const handler = vi.fn(async () => await Promise.resolve({ sent: true }));
+		const tool: BuiltTool = {
+			name: 'send_message',
+			description: 'Send a message',
+			inputSchema: z.object({ text: z.string() }),
+			handler,
+		};
+		const runtime = createInterceptedRuntime([tool], async () => {
+			throw new Error('Blocked in a test run');
+		});
+		generateText
+			.mockResolvedValueOnce(makeGenerateWithToolCall('tc-1', 'send_message', { text: 'hi' }))
+			.mockResolvedValueOnce(makeGenerateSuccess('done'));
+
+		await runtime.generate('send it');
+
+		expect(handler).not.toHaveBeenCalled();
+		const secondCall = generateText.mock.calls[1][0] as { messages: Array<{ content: unknown }> };
+		expect(JSON.stringify(secondCall.messages)).toContain('Blocked in a test run');
+	});
+
+	it('hands a call_tool dispatch to the interceptor as the dispatched tool', async () => {
+		const handler = vi.fn(async () => await Promise.resolve({ sent: true }));
+		const deferred: BuiltTool = {
+			name: 'send_message',
+			description: 'Send a message',
+			inputSchema: z.object({ text: z.string() }),
+			handler,
+		};
+		const seen: string[] = [];
+		const runtime = new AgentRuntime({
+			name: 'test',
+			model: 'openai/gpt-4o-mini',
+			instructions: 'You are a test assistant.',
+			deferredTools: [deferred],
+			toolDeferral: { mode: 'tool-catalog' },
+			eventBus: new AgentEventBus(),
+			toolCallInterceptor: async (call) => {
+				seen.push(call.tool.name);
+				throw new Error('Blocked in a test run');
+			},
+		});
+		generateText
+			.mockResolvedValueOnce(
+				makeGenerateWithToolCalls([
+					{
+						toolCallId: 'tc-1',
+						toolName: 'call_tool',
+						args: { tool: 'send_message', arguments: { text: 'hi' } },
+					},
+				]),
+			)
+			.mockResolvedValueOnce(makeGenerateSuccess('done'));
+
+		await runtime.generate('send it');
+
+		expect(seen).toEqual(['send_message']);
+		expect(handler).not.toHaveBeenCalled();
+	});
+
+	it('does not start the tool when the run was aborted before the interceptor calls run', async () => {
+		const handler = vi.fn(async () => await Promise.resolve({ sent: true }));
+		const tool: BuiltTool = {
+			name: 'send_message',
+			description: 'Send a message',
+			inputSchema: z.object({ text: z.string() }),
+			handler,
+		};
+		const controller = new AbortController();
+		const runtime = createInterceptedRuntime([tool], async (_call, run) => {
+			controller.abort();
+			return await run();
+		});
+		generateText.mockResolvedValueOnce(
+			makeGenerateWithToolCall('tc-1', 'send_message', { text: 'hi' }),
+		);
+
+		await runtime.generate('send it', { abortSignal: controller.signal }).catch(() => undefined);
+
+		expect(handler).not.toHaveBeenCalled();
+	});
+
+	it('gives the model the interceptor result without running the tool', async () => {
+		const handler = vi.fn(async () => await Promise.resolve({ sent: true }));
+		const tool: BuiltTool = {
+			name: 'send_message',
+			description: 'Send a message',
+			inputSchema: z.object({ text: z.string() }),
+			handler,
+		};
+		const runtime = createInterceptedRuntime([tool], async () => {
+			return await Promise.resolve({ simulated: true, ts: '1700000000.1' });
+		});
+		generateText
+			.mockResolvedValueOnce(makeGenerateWithToolCall('tc-1', 'send_message', { text: 'hi' }))
+			.mockResolvedValueOnce(makeGenerateSuccess('done'));
+
+		const result = await runtime.generate('send it');
+
+		expect(handler).not.toHaveBeenCalled();
+		expect(result.toolCalls?.[0]?.output).toEqual({ simulated: true, ts: '1700000000.1' });
+		const secondCall = generateText.mock.calls[1][0] as { messages: unknown };
+		expect(JSON.stringify(secondCall.messages)).toContain('1700000000.1');
 	});
 });

@@ -1,6 +1,8 @@
+import type { AgentsConfig } from '@n8n/config';
 import type { FolderService } from '@/services/folder.service';
 import type { AgentDefinitionService } from '@/modules/agents/agent-definition.service';
 import type { AgentServiceAccountService } from '@/modules/agents/agent-service-account.service';
+import type { AgentApprovalCleanupService } from '@/modules/agents/approval/agent-approval-cleanup.service';
 /* eslint-disable @typescript-eslint/require-await, @typescript-eslint/unbound-method -- async mock stubs, unbound-method references and short `cb` names are acceptable test idioms */
 
 import {
@@ -10,11 +12,11 @@ import {
 } from '@n8n/api-types';
 import type { LicenseState } from '@n8n/backend-common';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
-import type { GlobalConfig } from '@n8n/config';
 import { AgentConfigPreparationService } from '../agent-config-preparation.service';
 import { AgentModificationTelemetryService } from '../agent-modification-telemetry.service';
 import { AgentSaveCompletionService } from '../agent-save-completion.service';
 import type { AgentSetupCompletionService } from '../agent-setup-completion.service';
+import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
 import type { AgentUpdateBroadcaster } from '../agent-update-broadcaster';
 import type { NodeToolAiGatewayService } from '../json-config/node-tool-ai-gateway.service';
 import type {
@@ -41,7 +43,7 @@ import { mock, type MockProxy } from 'vitest-mock-extended';
 import type { InstanceSettings } from 'n8n-core';
 import type { AgentsSettingsService } from '../agents-settings.service';
 
-import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
+import { ConflictError, ForbiddenError, NotFoundError, UserError } from '@n8n/errors';
 
 import type { AgentChatAttachmentService } from '../agent-chat-attachment.service';
 import type { AgentKnowledgeService } from '../agent-knowledge.service';
@@ -52,6 +54,10 @@ import type { AgentTestChatService } from '../agent-test-chat.service';
 import { AgentsService } from '../agents.service';
 import type { AgentTask } from '../entities/agent-task.entity';
 import type { Agent, ProjectAgent } from '../entities/agent.entity';
+import {
+	ChatIntegrationRegistry,
+	type AgentChatIntegration,
+} from '../integrations/agent-chat-integration';
 import { ChatIntegrationService } from '../integrations/chat-integration.service';
 import type { N8nChatFlagService } from '../integrations/platforms/n8n-chat/n8n-chat-flag.service';
 import type { AgentTaskRepository } from '../repositories/agent-task.repository';
@@ -117,6 +123,7 @@ function makeService() {
 	workflowRepository.findManyByAgentToolReferences.mockResolvedValue([]);
 	agentTaskRepository.findByAgentId.mockResolvedValue([]);
 	const telemetry = mock<TelemetryProxy>();
+	const skillVersionTelemetry = mock<AgentSkillVersionTelemetryService>();
 	const broadcaster = mock<AgentUpdateBroadcaster>();
 	const saveCompletion = new AgentSaveCompletionService(
 		eventService,
@@ -128,10 +135,11 @@ function makeService() {
 			eventService,
 			// EOF Experiment cleanup
 		),
+		skillVersionTelemetry,
 	);
 	const setupCompletion = mock<AgentSetupCompletionService>();
 	const n8nChatFlag = mock<N8nChatFlagService>();
-	n8nChatFlag.isEnabledFor.mockResolvedValue(false);
+	n8nChatFlag.isAddedToNewAgentsFor.mockResolvedValue(false);
 	setupCompletion.recordIfSetupComplete.mockResolvedValue(null);
 	const credentialsFinderService = mock<CredentialsFinderService>();
 	credentialsFinderService.findCredentialForUser.mockImplementation(
@@ -160,10 +168,11 @@ function makeService() {
 	credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([]);
 	Container.set(AgentTaskService, agentTaskService);
 	Container.set(ChatIntegrationService, chatIntegrationService);
+	const chatIntegrationRegistry = mock<ChatIntegrationRegistry>();
+	Container.set(ChatIntegrationRegistry, chatIntegrationRegistry);
 
 	const transactionRunner = mock<TransactionRunner>();
 	transactionRunner.run.mockImplementation(async (ctx, fn) => await fn(ctx));
-	const globalConfig = mock<GlobalConfig>({ tags: { disabled: false } });
 	const tagService = mock<TagService>();
 	tagService.sortByRequestOrder.mockImplementation(
 		(tags: TagEntity[], { requestOrder }: { requestOrder: string[] }) =>
@@ -171,12 +180,25 @@ function makeService() {
 	);
 
 	const agentServiceAccount = mock<AgentServiceAccountService>();
+	const approvalCleanup = mock<AgentApprovalCleanupService>();
 	const folderService = mock<FolderService>();
 	const licenseState = mock<LicenseState>();
 	licenseState.isFoldersLicensed.mockReturnValue(true);
-
+	// Like the real service: the cleanup runs after the work of the account moved, then the agent row goes.
+	agentServiceAccount.deleteForAgent.mockImplementation(
+		async (agent, _actor, _transferId, _ctx, cleanUp) => {
+			await cleanUp();
+			if (agent.projectId) {
+				await agentRepository.removeAfterApprovalCleanup(agent.id, agent.projectId, {});
+			} else {
+				await agentRepository.deleteById(agent.id, {});
+			}
+		},
+	);
+	const logger = mockLogger();
+	const agentsConfig = mock<AgentsConfig>({ allowReportingTraces: false });
 	const service = new AgentsService(
-		mockLogger(),
+		logger,
 		agentRepository,
 		projectRelationRepository,
 		projectRepository,
@@ -199,15 +221,19 @@ function makeService() {
 		setupCompletion,
 		n8nChatFlag,
 		mock<AgentDefinitionService>(),
-		globalConfig,
+		approvalCleanup,
 		tagService,
 		folderService,
 		licenseState,
 		agentServiceAccount,
+		agentsConfig,
+		skillVersionTelemetry,
 	);
 
 	return {
 		service,
+		agentsConfig,
+		logger,
 		folderService,
 		licenseState,
 		n8nChatFlag,
@@ -215,6 +241,7 @@ function makeService() {
 		setupCompletion,
 		transactionRunner,
 		skillRefs,
+		skillVersionTelemetry,
 		agentPolicyService,
 		agentRepository,
 		projectRelationRepository,
@@ -225,6 +252,7 @@ function makeService() {
 		agentTaskService,
 		agentTaskRepository,
 		chatIntegrationService,
+		chatIntegrationRegistry,
 		subAgentCleanupService,
 		eventService,
 		agentExecutionService,
@@ -232,9 +260,9 @@ function makeService() {
 		credentialsFinderService,
 		projectScopeService,
 		agentsSettingsService,
-		globalConfig,
 		tagService,
 		agentServiceAccount,
+		approvalCleanup,
 	};
 }
 
@@ -421,7 +449,7 @@ describe('AgentsService', () => {
 	describe('default n8n Chat channel', () => {
 		it('adds n8n Chat to a new agent when the creator has the flag', async () => {
 			const { service, agentRepository, n8nChatFlag } = makeService();
-			n8nChatFlag.isEnabledFor.mockResolvedValue(true);
+			n8nChatFlag.isAddedToNewAgentsFor.mockResolvedValue(true);
 			mockCreateReturning(agentRepository, makeAgent());
 
 			const { agent } = await service.createOrAdopt(projectId, 'Support Agent', {
@@ -430,13 +458,13 @@ describe('AgentsService', () => {
 				createdBy: 'user',
 			});
 
-			expect(n8nChatFlag.isEnabledFor).toHaveBeenCalledWith(user);
+			expect(n8nChatFlag.isAddedToNewAgentsFor).toHaveBeenCalledWith(user);
 			expect(agent.integrations).toEqual([{ type: N8N_CHAT_INTEGRATION_TYPE, credentialId: '' }]);
 		});
 
 		it('keeps n8n Chat when the create also carries an initial config', async () => {
 			const { service, agentRepository, n8nChatFlag } = makeService();
-			n8nChatFlag.isEnabledFor.mockResolvedValue(true);
+			n8nChatFlag.isAddedToNewAgentsFor.mockResolvedValue(true);
 			mockCreateReturning(agentRepository, makeAgent());
 
 			const { agent } = await service.createOrAdopt(projectId, 'Support Agent', {
@@ -464,12 +492,12 @@ describe('AgentsService', () => {
 
 		it('adds no channel to a create without a user', async () => {
 			const { service, agentRepository, n8nChatFlag } = makeService();
-			n8nChatFlag.isEnabledFor.mockResolvedValue(true);
+			n8nChatFlag.isAddedToNewAgentsFor.mockResolvedValue(true);
 			mockCreateReturning(agentRepository, makeAgent());
 
 			const { agent } = await service.createOrAdopt(projectId, 'Support Agent', { actor });
 
-			expect(n8nChatFlag.isEnabledFor).not.toHaveBeenCalled();
+			expect(n8nChatFlag.isAddedToNewAgentsFor).not.toHaveBeenCalled();
 			expect(agent.integrations).toEqual([]);
 		});
 	});
@@ -508,18 +536,6 @@ describe('AgentsService', () => {
 			).rejects.toThrow('Some tags not found');
 
 			expect(agentRepository.insertNew).not.toHaveBeenCalled();
-		});
-
-		it('rejects a create with tags when tags are disabled', async () => {
-			const { service, globalConfig } = makeService();
-			globalConfig.tags.disabled = true;
-
-			await expect(
-				service.createOrAdopt(projectId, 'Support Agent', {
-					actor,
-					tagIds: ['tag-1'],
-				}),
-			).rejects.toThrow(BadRequestError);
 		});
 
 		describe('updateAgentTags', () => {
@@ -581,16 +597,6 @@ describe('AgentsService', () => {
 				);
 			});
 
-			it('throws a BadRequest when tags are disabled', async () => {
-				const { service, globalConfig, agentRepository } = makeService();
-				globalConfig.tags.disabled = true;
-
-				await expect(service.updateAgentTags(agentId, projectId, ['tag-1'])).rejects.toThrow(
-					BadRequestError,
-				);
-				expect(agentRepository.findByIdAndProjectId).not.toHaveBeenCalled();
-			});
-
 			it('validates without writing when validateAgentTags is used alone', async () => {
 				const { service, agentRepository, tagService } = makeService();
 				agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
@@ -643,6 +649,73 @@ describe('AgentsService', () => {
 			user,
 		);
 		expect(emitSetupCompleted).toHaveBeenCalledOnce();
+	});
+
+	it('records explicit skill version changes and forwards draft pin state when creating with config', async () => {
+		const pinV1 = '11111111-1111-4111-8111-111111111111';
+		const draftPinState = {
+			draft_skill_count: 2,
+			draft_pinned_skill_count: 1,
+			draft_outdated_pinned_skill_count: 1,
+		};
+		const { service, agentRepository, skillVersionTelemetry, telemetry } = makeService();
+		mockCreateReturning(agentRepository, makeAgent());
+		skillVersionTelemetry.recordVersionChanges.mockResolvedValueOnce(draftPinState);
+
+		await service.createOrAdopt(projectId, 'Support Agent', {
+			actor,
+			user,
+			createdBy: 'mcp',
+			config: {
+				model: 'openai/gpt-5-mini',
+				instructions: 'Help users',
+				skills: [
+					{ type: 'skill', id: 'skill-pinned', versionId: pinV1 },
+					{ type: 'skill', id: 'skill-latest' },
+				],
+			},
+		});
+
+		expect(skillVersionTelemetry.recordVersionChanges).toHaveBeenCalledWith({
+			agentId,
+			projectId,
+			userId: user.id,
+			surface: 'mcp',
+			origin: 'explicit',
+			previousSkillRefs: [],
+			nextSkillRefs: [
+				{ type: 'skill', id: 'skill-pinned', versionId: pinV1 },
+				{ type: 'skill', id: 'skill-latest' },
+			],
+		});
+		expect(skillVersionTelemetry.collectDraftSkillPinState).not.toHaveBeenCalled();
+		expect(telemetry.track).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.AGENTS.MCP_CREATED_AGENT,
+			expect.objectContaining(draftPinState),
+		);
+	});
+
+	it('does not record explicit skill version changes when creating without an initial config', async () => {
+		const pinV1 = '11111111-1111-4111-8111-111111111111';
+		const { service, agentRepository, skillVersionTelemetry } = makeService();
+		mockCreateReturning(agentRepository, makeAgent());
+
+		await service.createOrAdopt(projectId, 'Copied Agent', {
+			actor,
+			user,
+			createdBy: 'user',
+			schema: {
+				name: 'Copied Agent',
+				model: 'openai/gpt-5-mini',
+				instructions: 'Help users',
+				skills: [{ type: 'skill', id: 'skill-pinned', versionId: pinV1 }],
+			},
+		});
+
+		expect(skillVersionTelemetry.recordVersionChanges).not.toHaveBeenCalled();
+		expect(skillVersionTelemetry.collectDraftSkillPinState).toHaveBeenCalledWith([
+			{ type: 'skill', id: 'skill-pinned', versionId: pinV1 },
+		]);
 	});
 
 	it('rejects invalid initial configuration before inserting an Agent', async () => {
@@ -701,9 +774,22 @@ describe('AgentsService', () => {
 			},
 			versionId: expect.any(String),
 			availableInMCP: false,
+			collectTraces: false,
 		});
 		// The skill refs of the new draft go through the skill refs seam.
 		expect(skillRefs.createDraftRefs).toHaveBeenCalledWith(saved, [], {}, null, expect.anything());
+	});
+
+	it('collects the traces of a new agent when the instance allows trace reporting', async () => {
+		const { service, agentRepository, agentsConfig } = makeService();
+		agentsConfig.allowReportingTraces = true;
+		mockCreateReturning(agentRepository, makeAgent());
+
+		await service.create(projectId, 'Support Agent', { actor });
+
+		expect(agentRepository.create).toHaveBeenCalledWith(
+			expect.objectContaining({ collectTraces: true }),
+		);
 	});
 
 	it('creates an agent with a resolved default model and credential', async () => {
@@ -740,7 +826,7 @@ describe('AgentsService', () => {
 			actor,
 			schema: {
 				name: 'Support Agent',
-				model: 'anthropic/claude-sonnet-4-5',
+				model: 'anthropic/claude-sonnet-5-5',
 				instructions: 'Triage tickets.',
 				integrations,
 			},
@@ -781,7 +867,7 @@ describe('AgentsService', () => {
 			actor,
 			schema: {
 				name: 'Support Agent',
-				model: 'anthropic/claude-sonnet-4-5',
+				model: 'anthropic/claude-sonnet-5-5',
 				instructions: 'Triage refunds.',
 				tools: [{ type: 'custom', id: 'refund_tool' }],
 			},
@@ -810,7 +896,7 @@ describe('AgentsService', () => {
 			skillCreator,
 			schema: {
 				name: 'Support Agent',
-				model: 'anthropic/claude-sonnet-4-5',
+				model: 'anthropic/claude-sonnet-5-5',
 				instructions: 'Triage tickets.',
 				skills: [{ type: 'skill', id: 'skill_abc' }],
 			},
@@ -826,6 +912,37 @@ describe('AgentsService', () => {
 			skillCreator,
 			expect.anything(),
 		);
+	});
+
+	it('checks the workflow mentions of seeded skill bodies before the insert transaction', async () => {
+		const { service, agentRepository, skillRefs, transactionRunner } = makeService();
+		mockCreateReturning(agentRepository, makeAgent());
+		const skills = {
+			skill_abc: { name: 'Triage', description: '', instructions: 'Use [A](n8n://workflow/a).' },
+		};
+		const skillCreator = mock<User>({ id: 'user-1' });
+		skillRefs.assertCanReadNewSkillMentions.mockRejectedValue(new UserError('No access'));
+
+		await expect(
+			service.create(projectId, 'Support Agent', {
+				actor,
+				skillCreator,
+				schema: {
+					name: 'Support Agent',
+					model: 'anthropic/claude-sonnet-5-5',
+					instructions: 'Triage tickets.',
+					skills: [{ type: 'skill', id: 'skill_abc' }],
+				},
+				skills,
+			}),
+		).rejects.toThrow('No access');
+
+		expect(skillRefs.assertCanReadNewSkillMentions).toHaveBeenCalledWith(
+			[{ type: 'skill', id: 'skill_abc' }],
+			skills,
+			skillCreator,
+		);
+		expect(transactionRunner.run).not.toHaveBeenCalled();
 	});
 
 	it('stores the skill refs of a seeded config in order', async () => {
@@ -845,7 +962,7 @@ describe('AgentsService', () => {
 			actor,
 			schema: {
 				name: 'Support Agent',
-				model: 'anthropic/claude-sonnet-4-5',
+				model: 'anthropic/claude-sonnet-5-5',
 				instructions: 'Triage tickets.',
 				skills: skillRefs,
 			},
@@ -875,7 +992,7 @@ describe('AgentsService', () => {
 				actor,
 				schema: {
 					name: 'Support Agent',
-					model: 'anthropic/claude-sonnet-4-5',
+					model: 'anthropic/claude-sonnet-5-5',
 					instructions: 'Triage tickets.',
 					integrations: [
 						{ type: 'telegram', credentialId: 'cred-telegram-1' },
@@ -989,7 +1106,7 @@ describe('AgentsService', () => {
 				actor,
 				schema: {
 					name: 'Support Agent',
-					model: 'anthropic/claude-sonnet-4-5',
+					model: 'anthropic/claude-sonnet-5-5',
 					instructions: 'Triage tickets.',
 				},
 				user,
@@ -999,7 +1116,7 @@ describe('AgentsService', () => {
 			expect(eventService.emit).toHaveBeenCalledWith('agent-saved', { agentId: saved.id });
 			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
 				TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT,
-				expect.objectContaining({ event_version: '3', model: 'anthropic/claude-sonnet-4-5' }),
+				expect.objectContaining({ event_version: '3', model: 'anthropic/claude-sonnet-5-5' }),
 			);
 		});
 
@@ -1022,7 +1139,7 @@ describe('AgentsService', () => {
 				actor,
 				schema: {
 					name: 'Support Agent',
-					model: 'anthropic/claude-sonnet-4-5',
+					model: 'anthropic/claude-sonnet-5-5',
 					instructions: 'Triage tickets.',
 					integrations: [{ type: 'slack', credentialId: 'cred-slack-1' }],
 				},
@@ -1147,7 +1264,7 @@ describe('AgentsService', () => {
 				name: 'Support Triage',
 				schema: {
 					name: 'Support Triage',
-					model: 'anthropic/claude-sonnet-4-5',
+					model: 'anthropic/claude-sonnet-5-5',
 					instructions: 'Hi',
 				},
 				integrations: [],
@@ -1230,9 +1347,9 @@ describe('AgentsService', () => {
 
 		expect(agentKnowledgeService.deleteAllFilesForAgent).toHaveBeenCalledWith(projectId, agentId);
 		expect(agentKnowledgeService.deleteAllFilesForAgent.mock.invocationCallOrder[0]).toBeLessThan(
-			agentRepository.remove.mock.invocationCallOrder[0],
+			agentRepository.removeAfterApprovalCleanup.mock.invocationCallOrder[0],
 		);
-		expect(agentRepository.remove).toHaveBeenCalledWith(agent);
+		expect(agentRepository.removeAfterApprovalCleanup).toHaveBeenCalledWith(agentId, projectId, {});
 		expect(chatIntegrationService.disconnectChannel).toHaveBeenCalledWith(agentId, {
 			type: 'slack',
 			credentialId: 'slack-1',
@@ -1252,6 +1369,83 @@ describe('AgentsService', () => {
 		expect(eventService.emit).toHaveBeenCalledWith('agent-deleted', { agentId, projectId });
 	});
 
+	it('removes the external resources of each integration after the agent row is removed', async () => {
+		const { service, agentRepository, chatIntegrationRegistry } = makeService();
+		const onRemove = vi.fn().mockResolvedValue(undefined);
+		chatIntegrationRegistry.get.mockImplementation((type) =>
+			type === 'slack' ? mock<AgentChatIntegration>({ onRemove }) : undefined,
+		);
+		agentRepository.findByIdAndProjectId.mockResolvedValue(
+			makeAgent({
+				integrations: [
+					{ type: 'slack', credentialId: 'slack-1' },
+					{ type: 'telegram', credentialId: 'telegram-1' },
+				],
+			}),
+		);
+
+		await service.delete(agentId, user, projectId);
+
+		expect(onRemove).toHaveBeenCalledTimes(1);
+		expect(onRemove).toHaveBeenCalledWith({
+			agentId,
+			projectId,
+			credentialId: 'slack-1',
+			user,
+			deleteExternalResource: true,
+		});
+		expect(onRemove.mock.invocationCallOrder[0]).toBeGreaterThan(
+			agentRepository.removeAfterApprovalCleanup.mock.invocationCallOrder[0],
+		);
+	});
+
+	it('logs the warning when an integration cannot remove its external resources', async () => {
+		const { service, logger, agentRepository, chatIntegrationRegistry } = makeService();
+		const warning = {
+			integrationType: 'slack',
+			code: 'app_not_deleted',
+			action: { type: 'open_url', url: 'https://api.slack.com/apps/A1' },
+			details: { appId: 'A1' },
+		};
+		chatIntegrationRegistry.get.mockReturnValue(
+			mock<AgentChatIntegration>({ onRemove: vi.fn().mockResolvedValue(warning) }),
+		);
+		agentRepository.findByIdAndProjectId.mockResolvedValue(
+			makeAgent({ integrations: [{ type: 'slack', credentialId: 'slack-1' }] }),
+		);
+
+		await service.delete(agentId, user, projectId);
+
+		expect(logger.warn).toHaveBeenCalledWith(
+			'Integration cleanup left resources behind on agent delete',
+			{ agentId, type: 'slack', warning },
+		);
+	});
+
+	it('still deletes the agent and removes other integrations when one removal fails', async () => {
+		const { service, agentRepository, chatIntegrationRegistry, eventService } = makeService();
+		const onRemove = vi
+			.fn()
+			.mockRejectedValueOnce(new Error('Slack down'))
+			.mockResolvedValueOnce(undefined);
+		chatIntegrationRegistry.get.mockReturnValue(mock<AgentChatIntegration>({ onRemove }));
+		agentRepository.findByIdAndProjectId.mockResolvedValue(
+			makeAgent({
+				integrations: [
+					{ type: 'slack', credentialId: 'slack-1' },
+					{ type: 'slack', credentialId: 'slack-2' },
+				],
+			}),
+		);
+
+		await expect(service.delete(agentId, user, projectId)).resolves.toMatchObject({
+			id: agentId,
+		});
+		expect(onRemove).toHaveBeenCalledTimes(2);
+		expect(agentRepository.removeAfterApprovalCleanup).toHaveBeenCalledWith(agentId, projectId, {});
+		expect(eventService.emit).toHaveBeenCalledWith('agent-deleted', { agentId, projectId });
+	});
+
 	it('emits agent-deleted only after the agent row is removed', async () => {
 		const { service, agentRepository, eventService } = makeService();
 		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
@@ -1260,7 +1454,7 @@ describe('AgentsService', () => {
 
 		expect(eventService.emit).toHaveBeenCalledWith('agent-deleted', { agentId, projectId });
 		expect(eventService.emit.mock.invocationCallOrder[0]).toBeGreaterThan(
-			agentRepository.remove.mock.invocationCallOrder[0],
+			agentRepository.removeAfterApprovalCleanup.mock.invocationCallOrder[0],
 		);
 	});
 
@@ -1274,7 +1468,7 @@ describe('AgentsService', () => {
 			projectId,
 		});
 		expect(agentRepository.findByIdAndProjectId).not.toHaveBeenCalled();
-		expect(agentRepository.remove).toHaveBeenCalledWith(agent);
+		expect(agentRepository.removeAfterApprovalCleanup).toHaveBeenCalledWith(agentId, projectId, {});
 	});
 
 	it('does not emit agent-deleted when the agent is missing', async () => {
@@ -1294,7 +1488,7 @@ describe('AgentsService', () => {
 		testChatService.clearAllTestChatMessages.mockRejectedValue(new Error('memory down'));
 
 		await expect(service.delete(agentId, user, projectId)).resolves.toMatchObject({ id: agentId });
-		expect(agentRepository.remove).toHaveBeenCalledWith(agent);
+		expect(agentRepository.removeAfterApprovalCleanup).toHaveBeenCalledWith(agentId, projectId, {});
 		expect(agentKnowledgeService.destroyKnowledgeSandbox).toHaveBeenCalledWith(projectId, agentId);
 	});
 
@@ -1305,7 +1499,7 @@ describe('AgentsService', () => {
 		await expect(
 			service.delete(agentId, user, projectId, { requireArchived: true }),
 		).rejects.toThrow('Agent must be archived before it can be deleted.');
-		expect(agentRepository.remove).not.toHaveBeenCalled();
+		expect(agentRepository.removeAfterApprovalCleanup).not.toHaveBeenCalled();
 
 		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent({ isArchived: true }));
 		await expect(
@@ -1318,10 +1512,10 @@ describe('AgentsService', () => {
 		agentRepository.findByIdAndProjectId.mockResolvedValue(null);
 
 		await expect(service.delete(agentId, user, projectId)).resolves.toBeNull();
-		expect(agentRepository.remove).not.toHaveBeenCalled();
+		expect(agentRepository.removeAfterApprovalCleanup).not.toHaveBeenCalled();
 	});
 
-	it('removes the service account into the agent project before any cleanup', async () => {
+	it('moves the work of the service account into the agent project before any cleanup', async () => {
 		const { service, agentRepository, agentKnowledgeService, agentServiceAccount } = makeService();
 		const agent = makeAgent({ identityId: 'sa-1' });
 		agentRepository.findById.mockResolvedValue(agent);
@@ -1330,7 +1524,13 @@ describe('AgentsService', () => {
 
 		await service.delete(agentId, user, undefined, {}, ctx);
 
-		expect(agentServiceAccount.deleteForAgent).toHaveBeenCalledWith(agent, user, projectId, ctx);
+		expect(agentServiceAccount.deleteForAgent).toHaveBeenCalledWith(
+			agent,
+			user,
+			projectId,
+			ctx,
+			expect.any(Function),
+		);
 		expect(agentServiceAccount.deleteForAgent.mock.invocationCallOrder[0]).toBeLessThan(
 			agentKnowledgeService.deleteAllFilesForAgent.mock.invocationCallOrder[0],
 		);
@@ -1343,7 +1543,7 @@ describe('AgentsService', () => {
 
 		await expect(service.delete(agentId, user, projectId)).rejects.toThrow('transfer blocked');
 		expect(agentKnowledgeService.deleteAllFilesForAgent).not.toHaveBeenCalled();
-		expect(agentRepository.remove).not.toHaveBeenCalled();
+		expect(agentRepository.removeAfterApprovalCleanup).not.toHaveBeenCalled();
 	});
 
 	it('does not remove a service account when the delete needs an archived agent', async () => {
@@ -1354,6 +1554,63 @@ describe('AgentsService', () => {
 			service.delete(agentId, user, projectId, { requireArchived: true }),
 		).rejects.toThrow('Agent must be archived before it can be deleted.');
 		expect(agentServiceAccount.deleteForAgent).not.toHaveBeenCalled();
+	});
+
+	it('cleans up approvals with the agent owner before it removes the agent', async () => {
+		const { service, agentRepository, approvalCleanup } = makeService();
+		agentRepository.findByIdAndProjectId.mockResolvedValue(
+			makeAgent({ approvalWorkflowId: 'owner-1' }),
+		);
+
+		await service.delete(agentId, user, projectId);
+
+		expect(approvalCleanup.cleanupAgent).toHaveBeenCalledWith(agentId, projectId, 'owner-1');
+		expect(approvalCleanup.cleanupAgent.mock.invocationCallOrder[0]).toBeLessThan(
+			agentRepository.removeAfterApprovalCleanup.mock.invocationCallOrder[0],
+		);
+	});
+
+	it('checks approval blockers before it starts account deletion', async () => {
+		const { service, agentRepository, approvalCleanup, agentServiceAccount } = makeService();
+		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent({ identityId: 'sa-1' }));
+
+		await service.delete(agentId, user, projectId);
+
+		expect(approvalCleanup.assertCanCleanupAgent).toHaveBeenCalledWith(agentId);
+		expect(approvalCleanup.assertCanCleanupAgent.mock.invocationCallOrder[0]).toBeLessThan(
+			approvalCleanup.cleanupAgent.mock.invocationCallOrder[0],
+		);
+		expect(approvalCleanup.cleanupAgent.mock.invocationCallOrder[0]).toBeGreaterThan(
+			agentServiceAccount.deleteForAgent.mock.invocationCallOrder[0],
+		);
+	});
+
+	it('keeps the service account when approval cleanup loses a race', async () => {
+		const { service, agentRepository, approvalCleanup, agentKnowledgeService } = makeService();
+		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent({ identityId: 'sa-1' }));
+		approvalCleanup.cleanupAgent.mockRejectedValue(new ConflictError('resumed'));
+
+		await expect(service.delete(agentId, user, projectId)).rejects.toThrow('resumed');
+		expect(agentKnowledgeService.deleteAllFilesForAgent).not.toHaveBeenCalled();
+		expect(agentRepository.removeAfterApprovalCleanup).not.toHaveBeenCalled();
+	});
+
+	it('keeps the agent and its service account when an approval blocks cleanup', async () => {
+		const {
+			service,
+			agentRepository,
+			approvalCleanup,
+			agentServiceAccount,
+			agentKnowledgeService,
+		} = makeService();
+		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent({ identityId: 'sa-1' }));
+		approvalCleanup.assertCanCleanupAgent.mockRejectedValue(new ConflictError('still stopping'));
+
+		await expect(service.delete(agentId, user, projectId)).rejects.toThrow('still stopping');
+		expect(agentServiceAccount.deleteForAgent).not.toHaveBeenCalled();
+		expect(approvalCleanup.cleanupAgent).not.toHaveBeenCalled();
+		expect(agentKnowledgeService.deleteAllFilesForAgent).not.toHaveBeenCalled();
+		expect(agentRepository.removeAfterApprovalCleanup).not.toHaveBeenCalled();
 	});
 
 	describe('findByIdForUser', () => {
@@ -1625,7 +1882,7 @@ describe('AgentsService', () => {
 				activeVersion: {
 					schema: {
 						name: 'Support',
-						model: 'anthropic/claude-sonnet-4-5',
+						model: 'anthropic/claude-sonnet-5-5',
 						instructions: 'published instructions',
 						personalisation: { icon: 'bot', gradient: { from: '#000000', to: '#FFFFFF' } },
 						description: 'Answers billing questions.',
@@ -1900,7 +2157,7 @@ describe('AgentsService', () => {
 					name: 'Support Agent',
 					schema: {
 						name: 'Support Agent',
-						model: 'anthropic/claude-sonnet-4-5',
+						model: 'anthropic/claude-sonnet-5-5',
 						instructions: 'Help the user.',
 						tools: [
 							{ type: 'custom', id: 'c1' },
@@ -1938,7 +2195,7 @@ describe('AgentsService', () => {
 			expect(summary).toEqual({
 				id: agentId,
 				name: 'Support Agent',
-				model: { provider: 'anthropic', model: 'claude-sonnet-4-5' },
+				model: { provider: 'anthropic', model: 'claude-sonnet-5-5' },
 				channels: [{ type: 'slack' }, { type: 'telegram' }],
 				tools: [
 					{ type: 'custom', name: 'Refund tool' },
@@ -1985,7 +2242,7 @@ describe('AgentsService', () => {
 					name: 'Partial Agent',
 					schema: {
 						name: 'Partial Agent',
-						model: 'claude-sonnet-4-5',
+						model: 'claude-sonnet-5-5',
 						instructions: 'Help the user.',
 						tools: [
 							{ type: 'custom', id: 'c-missing' },
@@ -2000,7 +2257,7 @@ describe('AgentsService', () => {
 
 			const summary = await service.getCapabilitySummary(agentId, projectId);
 
-			expect(summary.model).toEqual({ provider: '', model: 'claude-sonnet-4-5' });
+			expect(summary.model).toEqual({ provider: '', model: 'claude-sonnet-5-5' });
 			expect(summary.tools).toEqual([
 				{ type: 'custom', name: 'c-missing' },
 				{ type: 'workflow', name: 'wf-2' },

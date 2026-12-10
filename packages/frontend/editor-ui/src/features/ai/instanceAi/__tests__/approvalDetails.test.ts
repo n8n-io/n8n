@@ -25,6 +25,134 @@ const rows: InstanceAiApprovalDetails = {
 };
 
 describe('approval details', () => {
+	describe('publish agent', () => {
+		const details = (
+			overrides: Partial<Extract<InstanceAiApprovalDetails, { action: 'publish-agent' }>> = {},
+		): InstanceAiApprovalDetails => ({
+			action: 'publish-agent',
+			liveAvailability: 'unpublished',
+			selectedVersion: false,
+			sendTargets: [
+				{ kind: 'channel', name: 'Slack' },
+				{ kind: 'task', name: 'Daily digest' },
+				{ kind: 'mcp-server', name: 'Linear' },
+				{ kind: 'tools', count: 3 },
+			],
+			...overrides,
+		});
+
+		it('lists what might get sent for real, as the panel does', () => {
+			expect(formatApprovalDetails(details())).toBe(
+				[
+					'Publishes your latest draft. Live uses the published agent.',
+					[
+						'These might get sent for real:',
+						'• Replies in Slack',
+						'• Runs the scheduled task "Daily digest"',
+						'• Calls tools from Linear',
+						'• Uses its 3 tools',
+					].join('\n'),
+				].join('\n\n'),
+			);
+		});
+
+		it('says that anything the agent sends is real when the targets are not known', () => {
+			expect(
+				formatApprovalDetails(
+					details({ liveAvailability: 'changed', selectedVersion: true, sendTargets: [] }),
+				),
+			).toBe(
+				[
+					'Publishes the selected version. Live uses the published agent.',
+					'It replaces the version that is live now.',
+					'Anything the agent sends will be real.',
+				].join('\n\n'),
+			);
+		});
+
+		it('says why a card replaces an earlier one', () => {
+			expect(formatApprovalDetails(details({ changedSinceAsked: true }))).toMatch(
+				/^The agent changed since you were asked\. Check what goes live again\.\n\n/,
+			);
+		});
+
+		it('counts the targets left out by the limit', () => {
+			const output = formatApprovalDetails(
+				details({
+					sendTargets: [{ kind: 'tools', count: 1 }],
+					moreSendTargets: 2,
+				}),
+			);
+			expect(output).toContain('• And 2 more\n• Uses its 1 tool');
+		});
+
+		it.each([
+			['unpublished', 'Publish Support agent and go live?'],
+			['changed', 'Republish Support agent and go live?'],
+		] as const)('titles a %s agent as the panel does', (liveAvailability, title) => {
+			expect(
+				formatApprovalTitle({
+					toolName: 'agent_builder_publish_agent',
+					resourceName: 'Support agent',
+					approvalDetails: details({ liveAvailability }),
+				}),
+			).toBe(title);
+		});
+
+		it('names the agent generically without a resource name', () => {
+			expect(
+				formatApprovalTitle({
+					toolName: 'agent_builder_publish_agent',
+					approvalDetails: details(),
+				}),
+			).toBe('Publish this agent and go live?');
+		});
+	});
+
+	describe('custom MCP servers', () => {
+		it('names the server when the Assistant asks to delete it', () => {
+			expect(
+				formatApprovalTitle({
+					toolName: 'custom-mcp-servers',
+					args: { action: 'delete', serverId: 'server-1' },
+					resourceName: 'Marketing Tools',
+				}),
+			).toBe('Assistant wants to delete the MCP server Marketing Tools');
+		});
+
+		it('asks to add tools when no server name is known', () => {
+			expect(
+				formatApprovalTitle({
+					toolName: 'custom-mcp-servers',
+					args: { action: 'add-tools', serverId: 'server-1' },
+				}),
+			).toBe('Allow n8n Assistant to add tools?');
+		});
+
+		it.each([
+			['add-agent-tool', 'Assistant wants to add an agent tool to Marketing Tools'],
+			['add-node-tool', 'Assistant wants to add a node tool to Marketing Tools'],
+		])('names the server when the Assistant asks to %s', (action, title) => {
+			expect(
+				formatApprovalTitle({
+					toolName: 'custom-mcp-servers',
+					args: { action, serverId: 'server-1' },
+					resourceName: 'Marketing Tools',
+				}),
+			).toBe(title);
+		});
+
+		it('names the tool when the Assistant asks to update a node tool', () => {
+			expect(
+				formatApprovalTitle({
+					toolName: 'custom-mcp-servers',
+					args: { action: 'update-node-tool', serverId: 'server-1' },
+					resourceName: 'send_slack_message',
+				}),
+			).toBe('Assistant wants to update the node tool send_slack_message');
+		});
+	});
+
 	describe('data table changes', () => {
 		const addEmail = { action: 'add-column', column: 'email', columnType: 'string' } as const;
 		const renameNote = { action: 'rename-column', column: 'note', newName: 'comment' } as const;
@@ -372,6 +500,10 @@ describe('approval details', () => {
 			'Rename column "notes" to "comment"',
 		],
 		[{ action: 'archive-workflow', name: 'Orders', id: 'wf1' }, 'Archive Orders (ID: wf1)'],
+		[
+			{ action: 'archive-agent', name: 'Support', id: 'a1' },
+			'Archive Agent Support (ID: a1)? This unpublishes the Agent and keeps its data.',
+		],
 		[{ action: 'restore-workflow', name: 'Orders', id: 'wf1' }, 'Restore Orders (ID: wf1)'],
 		[{ action: 'unpublish-workflow', name: 'Orders', id: 'wf1' }, 'Unpublish Orders (ID: wf1)'],
 		[
@@ -385,6 +517,14 @@ describe('approval details', () => {
 		[{ action: 'update-version', version: 'v1' }, 'Update version v1 — set metadata'],
 		[{ action: 'run-workflow' }, 'Run this workflow live'],
 		[{ action: 'run-workflow', summary: 'Send   alert' }, 'Send alert'],
+		[
+			{ action: 'run-workflow', files: ['a.png'] },
+			'Run this workflow live\n\nThe run gets these files: a.png',
+		],
+		[
+			{ action: 'run-workflow', files: ['a.png', 'b.pdf'], moreFiles: 3 },
+			'Run this workflow live\n\nThe run gets these files: a.png, b.pdf, 3 more files',
+		],
 		[{ action: 'edit-workflow', summary: 'Add   alert' }, 'Add alert'],
 		[
 			{ action: 'publish-workflow', selectedVersion: false, supportingCount: 0 },

@@ -568,6 +568,32 @@ describe('WorkflowHistoryService', () => {
 			);
 		});
 
+		it('should pass the source to the workflow-version-updated event', async () => {
+			const workflowId = '123';
+			const versionId = 'version1';
+			const workflow = getWorkflow({ addNodeWithoutCreds: true });
+			workflow.id = workflowId;
+
+			workflowFinderService.findWorkflowForUser.mockResolvedValueOnce(workflow);
+			workflowHistoryRepository.findOne.mockResolvedValueOnce(
+				getWorkflowHistory(workflow, { versionId, workflowId }),
+			);
+			workflowHistoryRepository.update.mockResolvedValue(mockUpdateResult);
+
+			await workflowHistoryService.updateVersionForUser(
+				testPerson,
+				workflowId,
+				versionId,
+				{ name: 'Release' },
+				'n8n-ai',
+			);
+
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'workflow-version-updated',
+				expect.objectContaining({ workflowId, versionId, source: 'n8n-ai' }),
+			);
+		});
+
 		it('should throw SharedWorkflowNotFoundError when workflow not found for user', async () => {
 			// Arrange
 			const workflowId = '123';

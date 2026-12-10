@@ -1,7 +1,9 @@
 import { Agent, Memory, Tool, type FetchFn } from '@n8n/agents';
 
+import { applyAgentOutputLimit } from './apply-agent-output-limit';
 import { applyAgentThinking } from './apply-agent-thinking';
 import { getSandboxWorkspaceSection, UNTRUSTED_CONTENT_DOCTRINE } from './shared-prompts';
+import { getSelfHealingWorkflowEngineSection } from './workflow-engine-prompt';
 import {
 	SELF_HEALING_PROFILE_VERSION,
 	selfHealingCandidateInputSchema,
@@ -33,6 +35,8 @@ export interface CreateSelfHealingAgentOptions {
 	verifyCandidate: SelfHealingCandidateVerifier;
 	abortSignal?: AbortSignal;
 	thinkingEnabled?: boolean;
+	/** Output token limit of each model call (`N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS`). Zero is automatic. */
+	maxOutputTokens?: number;
 	modelFetch?: FetchFn;
 	/** Send the `x-n8n-function-id` header on model calls (`N8N_INSTANCE_AI_MODEL_REQUEST_LABELS`). */
 	requestLabels?: boolean;
@@ -114,7 +118,11 @@ export async function createSelfHealingAgent(
 		'Work without user interaction. Report blockers in the structured output.',
 		UNTRUSTED_CONTENT_DOCTRINE,
 		SELF_HEALING_PROMPT,
-	].join('\n\n');
+		// Empty without the `engine-v2` module, so the prompt stays the same there.
+		getSelfHealingWorkflowEngineSection(context.engineSetup),
+	]
+		.filter((section) => section !== '')
+		.join('\n\n');
 
 	setTracePromptVersion(tracing, SELF_HEALING_PROFILE_VERSION);
 	setTraceModelId(tracing, modelId);
@@ -132,6 +140,7 @@ export async function createSelfHealingAgent(
 	if (workspace) agent.workspace(workspace);
 	if (options.modelFetch) agent.modelFetch(options.modelFetch);
 	if (options.thinkingEnabled !== false) applyAgentThinking(agent, modelId);
+	applyAgentOutputLimit(agent, modelId, options.maxOutputTokens);
 
 	const functionId = 'instance-ai.self-healing';
 	if (options.requestLabels) agent.functionId(functionId);

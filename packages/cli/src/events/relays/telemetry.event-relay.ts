@@ -1,5 +1,5 @@
-import { EMPTY_CANVAS_GROUPS_FLAG } from '@n8n/api-types';
-import { LicenseState } from '@n8n/backend-common';
+import { EMPTY_CANVAS_GROUPS_FLAG, getMcpClientBrand, getMcpClientType } from '@n8n/api-types';
+import { LicenseState, ModuleRegistry } from '@n8n/backend-common';
 import { EventService, PostHogClient, EventRelay } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import {
@@ -8,12 +8,14 @@ import {
 	In,
 	ProjectRelationRepository,
 	SharedWorkflowRepository,
+	WorkflowHistoryRepository,
 	WorkflowRepository,
 	type IWorkflowDb,
 } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import { PROJECT_OWNER_ROLE_SLUG } from '@n8n/permissions';
 import { POLICY_KINDS, TELEMETRY_EVENT, type PolicyKind } from '@n8n/telemetry';
+import { checkEngineV2Eligibility } from '@n8n/workflow-engine-check';
 import { snakeCase } from 'change-case';
 import { BinaryDataConfig, InstanceSettings } from 'n8n-core';
 import type {
@@ -29,6 +31,7 @@ import {
 	ERROR_MESSAGE_REDACTED_MESSAGE,
 	getEmptyGroupAnchor,
 	hasCredentialChanges,
+	pickVersionedSettings,
 	hasNonPositionalChanges,
 	isExecutionOutputRedacted,
 	TelemetryHelpers,
@@ -46,6 +49,7 @@ import type { IExecutionTrackProperties } from '@/interfaces';
 import { License } from '@/license';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { CREDENTIAL_TYPES_KIND } from '@/modules/type-availability-policies/constants';
+import { flattenRules } from '@/modules/type-availability-policies/effective-policy';
 import {
 	packageResolverFor,
 	policedTypeFor,
@@ -63,6 +67,7 @@ import { NodeTypes } from '@/node-types';
 import type { PublicApiCaller } from '@/public-api/public-api-client';
 import { OwnershipService } from '@/services/ownership.service';
 import { getCpuLimit, getMemoryLimit } from '@/utils/container-limits';
+import { summarizeTimeSaved, type TimeSavedSummary } from '@/workflows/time-saved-summary';
 import { detectDbVendor, detectRedisVendor } from '@/utils/detect-managed-services';
 import { detectKubernetesProvider, detectRuntime } from '@/utils/detect-runtime';
 
@@ -77,6 +82,15 @@ const SCIM_REJECTION_REPORT_INTERVAL_MS = 60 * 60 * 1000;
 
 function countWorkflowCustomTelemetryTags(workflow: IWorkflowDb | IWorkflowBase): number {
 	return workflow.settings?.customTelemetryTags?.length ?? 0;
+}
+
+function toTimeSavedProperties(summary: TimeSavedSummary) {
+	return {
+		time_saved_mode: summary.mode,
+		time_saved_per_execution: summary.perExecution,
+		time_saved_node_count: summary.nodeModes.once + summary.nodeModes.perItem,
+		time_saved_node_modes: { once: summary.nodeModes.once, per_item: summary.nodeModes.perItem },
+	};
 }
 
 function countNodesWithCustomTelemetryTags(nodes: INode[]): number {
@@ -248,6 +262,8 @@ export class TelemetryEventRelay extends EventRelay {
 		// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
 		private readonly postHogClient: PostHogClient,
 		private readonly ownershipService: OwnershipService,
+		private readonly moduleRegistry: ModuleRegistry,
+		private readonly workflowHistoryRepository: WorkflowHistoryRepository,
 	) {
 		super(eventService);
 	}
@@ -288,6 +304,8 @@ export class TelemetryEventRelay extends EventRelay {
 			'node-type-policy-document-deleted': (event) => this.nodeTypePolicyDocumentDeleted(event),
 			'node-type-policy-attachments-updated': (event) =>
 				this.nodeTypePolicyAttachmentsUpdated(event),
+			// Stryker disable next-line ArrowFunction: the scope deleted tests kill it; per-test coverage misses this map, which the relay builds once at setup
+			'node-type-policy-scope-deleted': (event) => this.nodeTypePolicyScopeDeleted(event),
 			'policy-decision-blocked': (event) => this.policyDecisionBlocked(event),
 			'external-secrets-provider-settings-saved': (event) =>
 				this.externalSecretsProviderSettingsSaved(event),
@@ -298,12 +316,11 @@ export class TelemetryEventRelay extends EventRelay {
 				this.externalSecretsConnectionUpdated(event),
 			'external-secrets-connection-deleted': (event) =>
 				this.externalSecretsConnectionDeleted(event),
-			'external-secrets-system-roles-toggled': (event) =>
-				this.externalSecretsSystemRolesToggled(event),
 			'public-api-invoked': (event) => this.publicApiInvoked(event),
 			'public-api-key-created': (event) => this.publicApiKeyCreated(event),
 			'public-api-key-deleted': (event) => this.publicApiKeyDeleted(event),
 			'public-api-key-rotated': (event) => this.publicApiKeyRotated(event),
+			'internal-api-invoked': (event) => this.internalApiInvoked(event),
 			'community-package-installed': (event) => this.communityPackageInstalled(event),
 			'community-package-updated': (event) => this.communityPackageUpdated(event),
 			'community-package-deleted': (event) => this.communityPackageDeleted(event),
@@ -330,6 +347,7 @@ export class TelemetryEventRelay extends EventRelay {
 			'sso-user-project-access-updated': (event) => this.ssoUserProjectAccessUpdated(event),
 			'sso-user-instance-role-updated': (event) => this.ssoUserInstanceRoleUpdated(event),
 			'sso-settings-updated': (event) => this.ssoSettingsUpdated(event),
+			'provisioning-settings-updated': (event) => this.provisioningSettingsUpdated(event),
 			'scim-settings-updated': (event) => this.scimSettingsUpdated(event),
 			'scim-request-rejected': (event) => this.scimRequestRejected(event),
 			'workflow-created': (event) => this.workflowCreated(event),
@@ -342,6 +360,7 @@ export class TelemetryEventRelay extends EventRelay {
 			'n8n-package-export-failed': (event) => this.packageExportFailed(event),
 			'n8n-package-import-failed': (event) => this.packageImportFailed(event),
 			'workflow-saved': async (event) => await this.workflowSaved(event),
+			'workflow-imported': (event) => this.workflowImported(event),
 			'workflow-activated': async (event) => await this.workflowActivated(event),
 			'workflow-deactivated': (event) => this.workflowDeactivated(event),
 			'server-started': async () => await this.serverStarted(),
@@ -371,6 +390,12 @@ export class TelemetryEventRelay extends EventRelay {
 			'user-mfa-enabled': (event) => this.userMfaEnabled(event),
 			'user-mfa-disabled': (event) => this.userMfaDisabled(event),
 			'user-logged-out': (event) => this.userLoggedOut(event),
+			'user-logged-in': (event) => this.userLoggedIn(event),
+			'user-login-failed': (event) => this.userLoginFailed(event),
+			'token-exchange-succeeded': (event) => this.tokenExchangeSucceeded(event),
+			'token-exchange-failed': (event) => this.tokenExchangeFailed(event),
+			'embed-login': (event) => this.embedLogin(event),
+			'embed-login-failed': (event) => this.embedLoginFailed(event),
 			'user-submitted-personalization-survey': (event) =>
 				this.userSubmittedPersonalizationSurvey(event),
 			'email-failed': (event) => this.emailFailed(event),
@@ -386,6 +411,7 @@ export class TelemetryEventRelay extends EventRelay {
 			'workflow-review-version-updated': (event) => this.workflowReviewVersionUpdated(event),
 			'workflow-review-decided': (event) => this.workflowReviewDecided(event),
 			'workflow-review-closed': (event) => this.workflowReviewClosed(event),
+			'workflow-review-closed-by-user': (event) => this.workflowReviewClosedByUser(event),
 			'workflow-review-comment-created': (event) => this.workflowReviewCommentCreated(event),
 			'promotion-provider-created': (event) => this.promotionProviderCreated(event),
 			'promotion-environment-created': (event) => this.promotionEnvironmentCreated(event),
@@ -402,9 +428,9 @@ export class TelemetryEventRelay extends EventRelay {
 			'custom-role-created': (event) => this.customRoleCreated(event),
 			'custom-role-updated': (event) => this.customRoleUpdated(event),
 			'custom-role-deleted': (event) => this.customRoleDeleted(event),
-			'instance-ai-mcp-registry-connection-created': (event) =>
+			'assistant-mcp-connection-created': (event) =>
 				this.instanceAiMcpRegistryConnectionCreated(event),
-			'instance-ai-mcp-registry-connection-deleted': (event) =>
+			'assistant-mcp-connection-deleted': (event) =>
 				this.instanceAiMcpRegistryConnectionDeleted(event),
 			'hitl-response-actioned': (event) => this.hitlResponseActioned(event),
 			'runner-disconnected': (event) => this.runnerDisconnected(event),
@@ -416,7 +442,6 @@ export class TelemetryEventRelay extends EventRelay {
 			'trusted-source-healthy': (event) => this.trustedSourceHealthy(event),
 			'trusted-source-first-authenticated': (event) => this.trustedSourceFirstAuthenticated(event),
 			'app-created': (event) => this.appCreated(event),
-			'app-visibility-changed': (event) => this.appVisibilityChanged(event),
 			'app-deleted': (event) => this.appDeleted(event),
 			'app-published': (event) => this.appPublished(event),
 			'app-unpublished': (event) => this.appUnpublished(event),
@@ -424,6 +449,29 @@ export class TelemetryEventRelay extends EventRelay {
 			'app-opened': (event) => this.appOpened(event),
 			'app-interacted': (event) => this.appInteracted(event),
 			'app-bindings-changed': (event) => this.appBindingsChanged(event),
+			'execution-limit-policy-saved': (event) => this.executionLimitPolicySaved(event),
+			'execution-limit-policy-assignments-updated': (event) =>
+				this.executionLimitPolicyAssignmentsUpdated(event),
+			'mcp-server-created': (event) => this.mcpServerCreated(event),
+			'mcp-server-updated': (event) => this.mcpServerUpdated(event),
+			'mcp-server-url-changed': (event) => this.mcpServerUrlChanged(event),
+			'mcp-server-deleted': (event) => this.mcpServerDeleted(event),
+			'mcp-server-tool-added': (event) => this.mcpServerToolAdded(event),
+			'mcp-server-tool-updated': (event) => this.mcpServerToolUpdated(event),
+			'mcp-server-tool-removed': (event) => this.mcpServerToolRemoved(event),
+			'mcp-server-builder-action-failed': (event) => this.mcpServerBuilderActionFailed(event),
+			'mcp-server-tool-called': (event) => this.mcpServerToolCalled(event),
+			'mcp-server-skill-read': (event) => this.mcpServerSkillRead(event),
+			'mcp-server-agent-run-stopped': (event) => this.mcpServerAgentRunStopped(event),
+			'mcp-server-client-initialized': (event) => this.mcpServerClientInitialized(event),
+			'mcp-server-connected': (event) => this.mcpServerConnected(event),
+			'mcp-server-person-blocked': (event) => this.mcpServerPersonBlocked(event),
+			'mcp-server-access-restored': (event) => this.mcpServerAccessRestored(event),
+			'mcp-server-share-viewed': (event) => this.mcpServerShareViewed(event),
+			'mcp-server-share-clicked': (event) => this.mcpServerShareClicked(event),
+			'mcp-server-tool-drafted': (event) => this.mcpServerToolDrafted(event),
+			'mcp-server-snapshot': (event) => this.mcpServerSnapshot(event),
+			'mcp-server-requests-summary': (event) => this.mcpServerRequestsSummary(event),
 		});
 	}
 
@@ -446,21 +494,21 @@ export class TelemetryEventRelay extends EventRelay {
 	// #region Instance AI MCP
 
 	private instanceAiMcpRegistryConnectionCreated({
-		userId,
+		user,
 		serverSlug,
-	}: RelayEventMap['instance-ai-mcp-registry-connection-created']) {
+	}: RelayEventMap['assistant-mcp-connection-created']) {
 		this.telemetry.track('Instance AI mcp connected', {
-			user_id: userId,
+			user_id: user.id,
 			server_slug: serverSlug,
 		});
 	}
 
 	private instanceAiMcpRegistryConnectionDeleted({
-		userId,
+		user,
 		serverSlug,
-	}: RelayEventMap['instance-ai-mcp-registry-connection-deleted']) {
+	}: RelayEventMap['assistant-mcp-connection-deleted']) {
 		this.telemetry.track('Instance AI mcp disconnected', {
-			user_id: userId,
+			user_id: user.id,
 			server_slug: serverSlug,
 		});
 	}
@@ -619,35 +667,442 @@ export class TelemetryEventRelay extends EventRelay {
 
 	// #endregion
 
+	// #region Execution limits
+
+	private executionLimitPolicySaved(event: RelayEventMap['execution-limit-policy-saved']) {
+		this.telemetry.track(TELEMETRY_EVENT.EXECUTION_LIMITS.USER_SAVED_EXECUTION_LIMIT_POLICY, {
+			user_id: event.userId,
+			action: event.action,
+			policy_scope: event.policyScope,
+			policy_id: event.policyId,
+			period_unit: event.periodUnit,
+			max_executions: event.maxExecutions,
+			project_count: event.projectCount,
+			...toPublicApiProperties(event.publicApi),
+		});
+	}
+
+	private executionLimitPolicyAssignmentsUpdated(
+		event: RelayEventMap['execution-limit-policy-assignments-updated'],
+	) {
+		this.telemetry.track(
+			TELEMETRY_EVENT.EXECUTION_LIMITS.USER_UPDATED_EXECUTION_LIMIT_POLICY_ASSIGNMENTS,
+			{
+				user_id: event.userId,
+				action: event.action,
+				target: event.target,
+				policy_id: event.policyId,
+				project_count: event.projectCount,
+				...toPublicApiProperties(event.publicApi),
+			},
+		);
+	}
+
+	// #endregion
+
+	// #region Custom MCP servers
+
+	private mcpServerCreated({
+		serverId,
+		projectId,
+		userId,
+		source,
+		threadId,
+	}: RelayEventMap['mcp-server-created']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CREATED_CUSTOM_MCP_SERVER, {
+			server_id: serverId,
+			project_id: projectId,
+			user_id: userId,
+			source,
+			thread_id: threadId,
+		});
+	}
+
+	private mcpServerUpdated({
+		serverId,
+		userId,
+		fields,
+		source,
+		threadId,
+	}: RelayEventMap['mcp-server-updated']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_UPDATED_CUSTOM_MCP_SERVER, {
+			server_id: serverId,
+			user_id: userId,
+			fields,
+			source,
+			thread_id: threadId,
+		});
+	}
+
+	private mcpServerUrlChanged({
+		serverId,
+		userId,
+		connectionCount,
+		source,
+		threadId,
+	}: RelayEventMap['mcp-server-url-changed']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CHANGED_CUSTOM_MCP_SERVER_URL, {
+			server_id: serverId,
+			user_id: userId,
+			connection_count: connectionCount,
+			source,
+			thread_id: threadId,
+		});
+	}
+
+	private mcpServerDeleted({
+		serverId,
+		projectId,
+		userId,
+		serverAgeSeconds,
+		toolCount,
+		source,
+		threadId,
+	}: RelayEventMap['mcp-server-deleted']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_DELETED_CUSTOM_MCP_SERVER, {
+			server_id: serverId,
+			project_id: projectId,
+			user_id: userId,
+			server_age_seconds: serverAgeSeconds,
+			tool_count: toolCount,
+			source,
+			thread_id: threadId,
+		});
+	}
+
+	private mcpServerToolAdded({
+		serverId,
+		userId,
+		toolId,
+		source,
+		threadId,
+		toolKind,
+		draftSource,
+		workflowTrigger,
+	}: RelayEventMap['mcp-server-tool-added']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_ADDED_TOOL_TO_CUSTOM_MCP_SERVER, {
+			server_id: serverId,
+			user_id: userId,
+			tool_id: toolId,
+			source,
+			thread_id: threadId,
+			tool_kind: toolKind,
+			draft_source: draftSource,
+			workflow_trigger: workflowTrigger,
+		});
+	}
+
+	private mcpServerToolUpdated({
+		serverId,
+		userId,
+		toolId,
+		toolKind,
+		fields,
+		draftSource,
+		source,
+		threadId,
+	}: RelayEventMap['mcp-server-tool-updated']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_UPDATED_CUSTOM_MCP_SERVER_TOOL, {
+			server_id: serverId,
+			user_id: userId,
+			tool_id: toolId,
+			tool_kind: toolKind,
+			fields,
+			draft_source: draftSource,
+			source,
+			thread_id: threadId,
+		});
+	}
+
+	private mcpServerToolRemoved({
+		serverId,
+		userId,
+		toolId,
+		toolKind,
+		toolAgeSeconds,
+		source,
+		threadId,
+	}: RelayEventMap['mcp-server-tool-removed']) {
+		this.telemetry.track(
+			TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_REMOVED_TOOL_FROM_CUSTOM_MCP_SERVER,
+			{
+				server_id: serverId,
+				user_id: userId,
+				tool_id: toolId,
+				tool_kind: toolKind,
+				tool_age_seconds: toolAgeSeconds,
+				source,
+				thread_id: threadId,
+			},
+		);
+	}
+
+	private mcpServerBuilderActionFailed({
+		action,
+		errorReason,
+		errorName,
+		serverId,
+		toolKind,
+		userId,
+		source,
+		threadId,
+	}: RelayEventMap['mcp-server-builder-action-failed']) {
+		this.telemetry.track(
+			TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_SERVER_BUILDER_ACTION_FAILED,
+			{
+				action,
+				error_reason: errorReason,
+				error_name: errorName,
+				server_id: serverId,
+				tool_kind: toolKind,
+				user_id: userId,
+				source,
+				thread_id: threadId,
+			},
+		);
+	}
+
+	private mcpServerToolCalled({
+		serverId,
+		userId,
+		toolId,
+		clientName,
+		isCreator,
+		toolKind,
+		workflowTrigger,
+		status,
+		errorReason,
+		refusalReason,
+		durationMs,
+		resultBytes,
+	}: RelayEventMap['mcp-server-tool-called']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CALLED_CUSTOM_MCP_SERVER_TOOL, {
+			server_id: serverId,
+			user_id: userId,
+			tool_id: toolId,
+			client_name: clientName,
+			client_brand: getMcpClientBrand(clientName),
+			client_type: getMcpClientType(clientName),
+			is_creator: isCreator,
+			tool_kind: toolKind,
+			workflow_trigger: workflowTrigger,
+			status,
+			error_reason: errorReason,
+			refusal_reason: refusalReason,
+			duration_ms: durationMs,
+			result_bytes: resultBytes,
+		});
+	}
+
+	private mcpServerSkillRead({
+		serverId,
+		userId,
+		clientName,
+		skillId,
+	}: RelayEventMap['mcp-server-skill-read']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_READ_CUSTOM_MCP_SERVER_SKILL, {
+			server_id: serverId,
+			user_id: userId,
+			client_name: clientName,
+			client_brand: getMcpClientBrand(clientName),
+			client_type: getMcpClientType(clientName),
+			skill_id: skillId,
+		});
+	}
+
+	private mcpServerAgentRunStopped({
+		serverId,
+		userId,
+		toolId,
+		durationMs,
+	}: RelayEventMap['mcp-server-agent-run-stopped']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_SERVER_AGENT_RUN_STOPPED, {
+			server_id: serverId,
+			user_id: userId,
+			tool_id: toolId,
+			duration_ms: durationMs,
+		});
+	}
+
+	private mcpServerClientInitialized({
+		serverId,
+		userId,
+		clientName,
+		clientVersion,
+		protocolVersion,
+		capabilities,
+		extensions,
+	}: RelayEventMap['mcp-server-client-initialized']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_CLIENT_INITIALIZED, {
+			server_id: serverId,
+			user_id: userId,
+			client_name: clientName,
+			client_brand: getMcpClientBrand(clientName),
+			client_type: getMcpClientType(clientName),
+			client_version: clientVersion,
+			protocol_version: protocolVersion,
+			capabilities,
+			extensions,
+		});
+	}
+
+	private mcpServerConnected({
+		serverId,
+		userId,
+		clientName,
+		isCreator,
+	}: RelayEventMap['mcp-server-connected']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CONNECTED_TO_CUSTOM_MCP_SERVER, {
+			server_id: serverId,
+			user_id: userId,
+			client_name: clientName,
+			client_brand: getMcpClientBrand(clientName),
+			client_type: getMcpClientType(clientName),
+			is_creator: isCreator,
+		});
+	}
+
+	private mcpServerPersonBlocked({
+		serverId,
+		userId,
+		blockedUserId,
+		source,
+		threadId,
+	}: RelayEventMap['mcp-server-person-blocked']) {
+		this.telemetry.track(
+			TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_BLOCKED_PERSON_FROM_CUSTOM_MCP_SERVER,
+			{
+				server_id: serverId,
+				user_id: userId,
+				blocked_user_id: blockedUserId,
+				source,
+				thread_id: threadId,
+			},
+		);
+	}
+
+	private mcpServerAccessRestored({
+		serverId,
+		userId,
+		restoredUserId,
+		source,
+		threadId,
+	}: RelayEventMap['mcp-server-access-restored']) {
+		this.telemetry.track(
+			TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_RESTORED_ACCESS_TO_CUSTOM_MCP_SERVER,
+			{
+				server_id: serverId,
+				user_id: userId,
+				restored_user_id: restoredUserId,
+				source,
+				thread_id: threadId,
+			},
+		);
+	}
+
+	private mcpServerShareViewed({
+		serverId,
+		userId,
+		canConnect,
+		result,
+	}: RelayEventMap['mcp-server-share-viewed']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_VIEWED_MCP_SERVER_SHARE_PAGE, {
+			server_id: serverId,
+			user_id: userId,
+			signed_in: userId !== undefined,
+			can_connect: canConnect,
+			result,
+		});
+	}
+
+	private mcpServerShareClicked({
+		serverId,
+		client,
+		method,
+	}: RelayEventMap['mcp-server-share-clicked']) {
+		this.telemetry.track(
+			TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE,
+			{
+				server_id: serverId,
+				client,
+				method,
+				signed_in: false,
+			},
+		);
+	}
+
+	private mcpServerToolDrafted({
+		serverId,
+		userId,
+		source,
+		threadId,
+		field,
+		stage,
+		status,
+		durationMs,
+	}: RelayEventMap['mcp-server-tool-drafted']) {
+		this.telemetry.track(
+			TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_DRAFTED_TOOL_OF_CUSTOM_MCP_SERVER,
+			{
+				server_id: serverId,
+				user_id: userId,
+				source,
+				thread_id: threadId,
+				field,
+				stage,
+				status,
+				duration_ms: durationMs,
+			},
+		);
+	}
+
+	private mcpServerSnapshot({
+		enabled,
+		serverCount,
+		projectCount,
+		serversWithoutTools,
+		toolCountByKind,
+		brokenToolCountByReason,
+		activeConnectionCount,
+		blockedPersonCount,
+	}: RelayEventMap['mcp-server-snapshot']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_SERVERS_SNAPSHOT, {
+			enabled,
+			server_count: serverCount,
+			project_count: projectCount,
+			servers_without_tools: serversWithoutTools,
+			tool_count_by_kind: toolCountByKind,
+			broken_tool_count_by_reason: brokenToolCountByReason,
+			active_connection_count: activeConnectionCount,
+			blocked_person_count: blockedPersonCount,
+		});
+	}
+
+	private mcpServerRequestsSummary({
+		requests,
+		durations,
+		oauthSteps,
+		serverCountWithRequests,
+	}: RelayEventMap['mcp-server-requests-summary']) {
+		// JSON text keeps one warehouse column per property, whatever methods and outcomes occur.
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_SERVER_REQUESTS_SUMMARY, {
+			requests: JSON.stringify(requests),
+			durations: JSON.stringify(durations),
+			oauth: JSON.stringify(oauthSteps),
+			server_count_with_requests: serverCountWithRequests,
+		});
+	}
+
+	// #endregion
+
 	// #region Apps
 
-	private appCreated({
-		userId,
-		threadId,
-		appId,
-		projectId,
-		visibility,
-	}: RelayEventMap['app-created']) {
+	private appCreated({ userId, threadId, appId, projectId }: RelayEventMap['app-created']) {
 		this.telemetry.track(TELEMETRY_EVENT.APPS.USER_CREATED_APP, {
 			app_id: appId,
 			project_id: projectId,
 			user_id: userId,
 			thread_id: threadId,
-			visibility,
-		});
-	}
-
-	private appVisibilityChanged({
-		userId,
-		appId,
-		from,
-		to,
-	}: RelayEventMap['app-visibility-changed']) {
-		this.telemetry.track(TELEMETRY_EVENT.APPS.USER_CHANGED_APP_VISIBILITY, {
-			app_id: appId,
-			user_id: userId,
-			from,
-			to,
 		});
 	}
 
@@ -663,14 +1118,12 @@ export class TelemetryEventRelay extends EventRelay {
 		userId,
 		appId,
 		versionId,
-		visibility,
 		isFirstPublish,
 	}: RelayEventMap['app-published']) {
 		this.telemetry.track(TELEMETRY_EVENT.APPS.USER_PUBLISHED_APP, {
 			app_id: appId,
 			version_id: versionId,
 			user_id: userId,
-			access_level: visibility,
 			is_first_publish: isFirstPublish,
 		});
 	}
@@ -719,6 +1172,8 @@ export class TelemetryEventRelay extends EventRelay {
 		projectId,
 		versionId,
 		userId,
+		threadId,
+		source,
 		workflowCount,
 		dataTableCount,
 		agentCount,
@@ -730,6 +1185,8 @@ export class TelemetryEventRelay extends EventRelay {
 			project_id: projectId,
 			version_id: versionId,
 			user_id: userId,
+			thread_id: threadId,
+			source,
 			workflow_count: workflowCount,
 			data_table_count: dataTableCount,
 			agent_count: agentCount,
@@ -869,6 +1326,8 @@ export class TelemetryEventRelay extends EventRelay {
 		rulesAfter,
 		shadowWarningCount,
 		notLoadedWarningCount,
+		blockedByInstanceWarningCount,
+		origin,
 	}: RelayEventMap['node-type-policy-saved']) {
 		if (!isPolicyKind(kind)) return;
 
@@ -894,7 +1353,9 @@ export class TelemetryEventRelay extends EventRelay {
 				previous_rule_count: rulesBefore?.length ?? null,
 				shadow_warning_count: shadowWarningCount,
 				not_loaded_warning_count: notLoadedWarningCount,
+				blocked_by_instance_warning_count: blockedByInstanceWarningCount,
 				version: after.version,
+				origin: origin ?? 'save',
 			},
 		);
 	}
@@ -984,6 +1445,27 @@ export class TelemetryEventRelay extends EventRelay {
 		);
 	}
 
+	/** Only a project scope can be deleted, so the event always names its project. */
+	private nodeTypePolicyScopeDeleted({
+		updatedBy,
+		kind,
+		projectId,
+		before,
+	}: RelayEventMap['node-type-policy-scope-deleted']) {
+		if (!isPolicyKind(kind)) return;
+
+		this.telemetry.track(
+			TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_DELETED_TYPE_AVAILABILITY_POLICY,
+			{
+				...policyActor(updatedBy),
+				kind,
+				project_id: projectId,
+				default_action: before.defaultAction,
+				...countRuleActions(flattenRules(before.attachments)),
+			},
+		);
+	}
+
 	// #endregion
 
 	// #region Policy enforcement
@@ -1017,6 +1499,7 @@ export class TelemetryEventRelay extends EventRelay {
 			credential_type: event.credentialType,
 			consumer_node_type: event.consumerNodeType,
 			project_id: event.projectId,
+			project_type: event.projectType,
 		});
 	}
 
@@ -1093,16 +1576,6 @@ export class TelemetryEventRelay extends EventRelay {
 		});
 	}
 
-	private externalSecretsSystemRolesToggled({
-		userId,
-		enabled,
-	}: RelayEventMap['external-secrets-system-roles-toggled']) {
-		this.telemetry.track('User toggled external secrets system roles', {
-			user_id: userId,
-			enabled,
-		});
-	}
-
 	// #endregion
 
 	// #region Public API
@@ -1115,7 +1588,7 @@ export class TelemetryEventRelay extends EventRelay {
 		userAgent,
 		client,
 	}: RelayEventMap['public-api-invoked']) {
-		this.telemetry.trackApiInvocation({
+		this.telemetry.trackPublicApiInvocation({
 			user_id: userId,
 			route,
 			result,
@@ -1151,6 +1624,14 @@ export class TelemetryEventRelay extends EventRelay {
 			user_id: user.id,
 			...toPublicApiProperties(publicApi),
 		});
+	}
+
+	// #endregion
+
+	// #region Internal API
+
+	private internalApiInvoked({ route, client }: RelayEventMap['internal-api-invoked']) {
+		this.telemetry.trackInternalApiInvocation({ route, client });
 	}
 
 	// #endregion
@@ -1553,6 +2034,24 @@ export class TelemetryEventRelay extends EventRelay {
 		});
 	}
 
+	private provisioningSettingsUpdated({
+		user,
+		authenticationMethod,
+		assignmentMethod,
+		roleMappingMethod,
+		instanceRuleCount,
+		projectRuleCount,
+	}: RelayEventMap['provisioning-settings-updated']) {
+		this.telemetry.track(TELEMETRY_EVENT.PROVISIONING.USER_UPDATED_PROVISIONING_SETTINGS, {
+			user_id: user.id,
+			authentication_method: authenticationMethod,
+			assignment_method: assignmentMethod,
+			role_mapping_method: roleMappingMethod,
+			instance_rule_count: instanceRuleCount,
+			project_rule_count: projectRuleCount,
+		});
+	}
+
 	private scimSettingsUpdated({ user, isActive, change }: RelayEventMap['scim-settings-updated']) {
 		this.telemetry.track(TELEMETRY_EVENT.SCIM.USER_UPDATED_SCIM_SETTINGS, {
 			// n8n turns SCIM off by itself when single sign-on is off, so then no
@@ -1605,6 +2104,9 @@ export class TelemetryEventRelay extends EventRelay {
 		uiContext,
 		source = 'ui',
 	}: RelayEventMap['workflow-created']) {
+		// The Assistant reports its builds through its own events.
+		if (source === 'n8n-ai') return;
+
 		const { nodeGraph } = TelemetryHelpers.generateNodesGraph(workflow, this.nodeTypes);
 
 		this.telemetry.track('User created workflow', {
@@ -1618,8 +2120,18 @@ export class TelemetryEventRelay extends EventRelay {
 			otel_workflow_custom_tags_count: countWorkflowCustomTelemetryTags(workflow),
 			otel_nodes_with_custom_tags_count: countNodesWithCustomTelemetryTags(workflow.nodes),
 			otel_node_custom_tags_count: countNodeCustomTelemetryTags(workflow.nodes),
+			...toTimeSavedProperties(summarizeTimeSaved(workflow)),
 			uiContext,
 			source,
+		});
+	}
+
+	private workflowImported({ workflowId, userId, timeSaved }: RelayEventMap['workflow-imported']) {
+		this.telemetry.track(TELEMETRY_EVENT.WORKFLOW.INSTANCE_IMPORTED_WORKFLOW, {
+			user_id: userId,
+			workflow_id: workflowId,
+			source: 'source-control',
+			...toTimeSavedProperties(timeSaved),
 		});
 	}
 
@@ -1697,6 +2209,7 @@ export class TelemetryEventRelay extends EventRelay {
 		user,
 		workflowId,
 		workflow,
+		previousActiveVersionId,
 		publicApi,
 		source = 'ui',
 	}: RelayEventMap['workflow-activated']) {
@@ -1724,7 +2237,58 @@ export class TelemetryEventRelay extends EventRelay {
 			private_credential_types: privateCredentialTypes,
 			// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
 			...(emptyGroupCount !== undefined ? { empty_group_count: emptyGroupCount } : {}),
+			...(await this.getPublishedEngineProperties(workflow, previousActiveVersionId)),
 		});
+	}
+
+	/**
+	 * The engine of the published version and of the version that was live before. A change
+	 * from v2 to v1 also reports what the engine v2 check finds, to show if an incompatibility
+	 * caused the change.
+	 */
+	private async getPublishedEngineProperties(
+		workflow: IWorkflowDb,
+		previousActiveVersionId: string | undefined,
+	) {
+		if (!this.moduleRegistry.isActive('engine-v2') || !workflow.activeVersion) return {};
+
+		const publishedVersion = workflow.activeVersion;
+		const engineType = pickVersionedSettings(publishedVersion.settings).engineType;
+
+		let previousEngineType: typeof engineType | undefined;
+		if (previousActiveVersionId === publishedVersion.versionId) {
+			previousEngineType = engineType;
+		} else if (previousActiveVersionId) {
+			// A failed lookup must not drop the publish event.
+			const previousSettings = await this.workflowHistoryRepository
+				.findVersionSettings(previousActiveVersionId)
+				.catch(() => null);
+			previousEngineType = previousSettings
+				? pickVersionedSettings(previousSettings).engineType
+				: undefined;
+		}
+
+		const engineProperties = {
+			engine_type: engineType,
+			...(previousEngineType ? { previous_engine_type: previousEngineType } : {}),
+		};
+
+		if (previousEngineType !== 'v2' || engineType !== 'v1') return engineProperties;
+
+		const { reasons } = checkEngineV2Eligibility({
+			nodes: publishedVersion.nodes,
+			connections: publishedVersion.connections,
+			settings: { ...workflow.settings, engineType: 'v2' },
+		});
+
+		return {
+			...engineProperties,
+			engine_v2_incompatibilities: reasons.map(({ code, kind, severity }) => ({
+				code,
+				kind,
+				severity,
+			})),
+		};
 	}
 
 	private workflowDeactivated({
@@ -1820,6 +2384,7 @@ export class TelemetryEventRelay extends EventRelay {
 		this.telemetry.track('User exported n8n package', {
 			user_id: user.id,
 			agent_count: counts.agents,
+			skill_count: counts.skills ?? 0,
 			workflow_count: counts.workflows,
 			folder_count: counts.folders,
 			credential_count: counts.credentials,
@@ -1957,6 +2522,7 @@ export class TelemetryEventRelay extends EventRelay {
 			otel_workflow_custom_tags_count: countWorkflowCustomTelemetryTags(workflow),
 			otel_nodes_with_custom_tags_count: countNodesWithCustomTelemetryTags(workflow.nodes),
 			otel_node_custom_tags_count: countNodeCustomTelemetryTags(workflow.nodes),
+			...toTimeSavedProperties(summarizeTimeSaved(workflow)),
 			source,
 		});
 	}
@@ -2009,6 +2575,17 @@ export class TelemetryEventRelay extends EventRelay {
 
 		if (userId) {
 			telemetryProperties.user_id = userId;
+		}
+
+		// Recorded when the execution was created, see `getExecutionOrigin`.
+		const caller = telemetryMetadata?.origin?.caller;
+		if (caller) {
+			telemetryProperties.execution_caller = caller;
+		}
+
+		const triggerNodeType = runData?.data.startData?.triggerNodeType;
+		if (triggerNodeType) {
+			telemetryProperties.trigger_node_type = triggerNodeType;
 		}
 
 		if (runData?.data.resultData.error?.message?.includes('canceled')) {
@@ -2456,7 +3033,6 @@ export class TelemetryEventRelay extends EventRelay {
 			mfaEnforcement: this.licenseState.isMFAEnforcementLicensed(),
 			apiKeyScopes: this.licenseState.isApiKeyScopesLicensed(),
 			aiAssistant: this.licenseState.isAiAssistantLicensed(),
-			askAi: this.licenseState.isAskAiLicensed(),
 			aiCredits: this.licenseState.isAiCreditsLicensed(),
 			advancedExecutionFilters: this.licenseState.isAdvancedExecutionFiltersLicensed(),
 			advancedPermissions: this.licenseState.isAdvancedPermissionsLicensed(),
@@ -2763,6 +3339,60 @@ export class TelemetryEventRelay extends EventRelay {
 		this.telemetry.track(TELEMETRY_EVENT.AUTH.USER_LOGGED_OUT, { user_id: user.id });
 	}
 
+	private userLoggedIn({ user, authenticationMethod, usedMfa }: RelayEventMap['user-logged-in']) {
+		// The embedded editor signs in through token exchange and reports its own events.
+		if (authenticationMethod === 'token-exchange') return;
+		this.telemetry.track(TELEMETRY_EVENT.AUTH.USER_LOGGED_IN, {
+			user_id: user.id,
+			authentication_method: authenticationMethod,
+			used_mfa: usedMfa ?? false,
+		});
+	}
+
+	// The email that was tried is not reported: a failed attempt may name an account that does not exist.
+	private userLoginFailed({
+		authenticationMethod,
+		reasonCode,
+	}: RelayEventMap['user-login-failed']) {
+		if (authenticationMethod === 'token-exchange') return;
+		this.telemetry.track(TELEMETRY_EVENT.AUTH.USER_LOGIN_FAILED, {
+			authentication_method: authenticationMethod,
+			reason: reasonCode,
+		});
+	}
+
+	private tokenExchangeSucceeded({
+		userId,
+		jitProvisioned,
+		identityLinked,
+	}: RelayEventMap['token-exchange-succeeded']) {
+		this.telemetry.track(TELEMETRY_EVENT.TOKEN_EXCHANGE.TOKEN_EXCHANGE_SUCCEEDED, {
+			user_id: userId,
+			jit_provisioned: jitProvisioned,
+			identity_linked: identityLinked,
+		});
+	}
+
+	private tokenExchangeFailed({ failureReason }: RelayEventMap['token-exchange-failed']) {
+		this.telemetry.track(TELEMETRY_EVENT.TOKEN_EXCHANGE.TOKEN_EXCHANGE_FAILED, {
+			reason: failureReason,
+		});
+	}
+
+	private embedLogin({ userId, jitProvisioned, identityLinked }: RelayEventMap['embed-login']) {
+		this.telemetry.track(TELEMETRY_EVENT.TOKEN_EXCHANGE.EMBED_LOGIN_SUCCEEDED, {
+			user_id: userId,
+			jit_provisioned: jitProvisioned,
+			identity_linked: identityLinked,
+		});
+	}
+
+	private embedLoginFailed({ failureReason }: RelayEventMap['embed-login-failed']) {
+		this.telemetry.track(TELEMETRY_EVENT.TOKEN_EXCHANGE.EMBED_LOGIN_FAILED, {
+			reason: failureReason,
+		});
+	}
+
 	private userSubmittedPersonalizationSurvey({
 		userId,
 		answers,
@@ -3066,6 +3696,20 @@ export class TelemetryEventRelay extends EventRelay {
 		});
 	}
 
+	private workflowReviewClosedByUser({
+		user,
+		workflowReviewRequestId,
+		workflowId,
+		workflowVersionId,
+	}: RelayEventMap['workflow-review-closed-by-user']) {
+		this.telemetry.track(TELEMETRY_EVENT.WORKFLOW_REVIEWS.USER_CLOSED_WORKFLOW_REVIEW, {
+			user_id: user.id,
+			workflow_review_request_id: workflowReviewRequestId,
+			workflow_id: workflowId,
+			workflow_version_id: workflowVersionId,
+		});
+	}
+
 	private workflowReviewCommentCreated({
 		user,
 		workflowReviewRequestId,
@@ -3208,6 +3852,7 @@ export class TelemetryEventRelay extends EventRelay {
 		selectedWorkflowCount,
 		selectedFolderCount,
 		openedReview,
+		confirmedMissingDependencyCount,
 	}: RelayEventMap['promotion-promoted']) {
 		this.telemetry.track(TELEMETRY_EVENT.PROMOTIONS.USER_PROMOTED_CHANGES, {
 			user_id: user.id,
@@ -3226,6 +3871,7 @@ export class TelemetryEventRelay extends EventRelay {
 			selected_workflow_count: selectedWorkflowCount,
 			selected_folder_count: selectedFolderCount,
 			opened_review: openedReview,
+			confirmed_missing_dependency_count: confirmedMissingDependencyCount,
 		});
 	}
 
@@ -3241,6 +3887,7 @@ export class TelemetryEventRelay extends EventRelay {
 		workflowsFailedToPublish,
 		foldersChanged,
 		projectsChanged,
+		confirmedMissingDependencyCount,
 	}: RelayEventMap['promotion-applied']) {
 		this.telemetry.track(TELEMETRY_EVENT.PROMOTIONS.USER_APPLIED_PROMOTION_CHANGES, {
 			user_id: user.id,
@@ -3254,6 +3901,7 @@ export class TelemetryEventRelay extends EventRelay {
 			workflows_failed_to_publish: workflowsFailedToPublish,
 			folders_changed: foldersChanged,
 			projects_changed: projectsChanged,
+			confirmed_missing_dependency_count: confirmedMissingDependencyCount,
 		});
 	}
 
@@ -3358,12 +4006,23 @@ export class TelemetryEventRelay extends EventRelay {
 		activeState,
 		workflowCount,
 		separate,
+		userId,
+		workflows,
 	}: RelayEventMap['server-cli-import']) {
 		this.telemetry.track('User imported workflows via server cli', {
 			active_state: activeState,
 			workflow_count: workflowCount,
 			separate,
 		});
+
+		for (const { workflowId, timeSaved } of workflows) {
+			this.telemetry.track(TELEMETRY_EVENT.WORKFLOW.INSTANCE_IMPORTED_WORKFLOW, {
+				user_id: userId,
+				workflow_id: workflowId,
+				source: 'cli',
+				...toTimeSavedProperties(timeSaved),
+			});
+		}
 	}
 
 	private serverCliExportCommand({

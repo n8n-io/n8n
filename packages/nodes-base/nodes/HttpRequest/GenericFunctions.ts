@@ -6,6 +6,7 @@ import set from 'lodash/set';
 import {
 	deepCopy,
 	getCredentialAllowedDomains,
+	getMcpAuthHeaders,
 	type ICredentialDataDecryptedObject,
 	type IDataObject,
 	type INode,
@@ -105,7 +106,9 @@ function replaceUploads(value: IDataObject[string]): IDataObject[string] {
 }
 
 function redactString(str: string, secrets: string[]): string {
-	return secrets.reduce((safe, secret) => safe.split(secret).join(REDACTED), str);
+	return [...secrets]
+		.sort((a, b) => b.length - a.length)
+		.reduce((safe, secret) => safe.split(secret).join(REDACTED), str);
 }
 
 function redact<T = unknown>(obj: T, secrets: string[]): T {
@@ -116,12 +119,12 @@ function redact<T = unknown>(obj: T, secrets: string[]): T {
 	if (Array.isArray(obj)) {
 		return obj.map((item) => redact(item, secrets)) as T;
 	} else if (isObject(obj)) {
-		const result: IDataObject = {};
-		for (const [key, value] of Object.entries(obj)) {
-			const redactedKey = redactString(key, secrets);
-			result[redactedKey] = redact(value, secrets);
-		}
-		return result as T;
+		return Object.fromEntries(
+			Object.entries(obj).map(([key, value]) => [
+				redactString(key, secrets),
+				redact(value, secrets),
+			]),
+		) as T;
 	}
 
 	return obj;
@@ -179,9 +182,10 @@ export function sanitizeUiMessage(
 }
 
 export function getSecrets(credentials: ICredentialDataDecryptedObject): string[] {
-	const secrets = Object.values(credentials).filter(
-		(value): value is string => typeof value === 'string' && value.length > 0,
-	);
+	const secrets = [
+		...Object.values(credentials),
+		...Object.values(getMcpAuthHeaders('multipleHeadersAuth', credentials)),
+	].filter((value): value is string => typeof value === 'string' && value.length > 0);
 
 	const oauthAccessToken = get(credentials, 'oauthTokenData.access_token');
 	if (typeof oauthAccessToken === 'string' && !secrets.includes(oauthAccessToken)) {

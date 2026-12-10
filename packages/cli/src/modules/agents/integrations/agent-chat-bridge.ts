@@ -14,10 +14,10 @@ import {
 	type AgentMessageIntegrationOrigin,
 } from '@n8n/api-types';
 import { LockNamespace, LockService } from '@n8n/backend-common';
-import { type HttpRequestClient, OutboundHttp } from '@n8n/backend-network';
 import { Container } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import type { Attachment, Author, CardElement, Chat, Message, Thread } from 'chat';
+import { HITL_CALLBACK_PREFIX } from 'n8n-core';
 import type { Logger } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
 
@@ -73,6 +73,7 @@ import { buildSuspendCardPayload } from './agent-chat-suspension-cards';
 import { CallbackStore, type CallbackMetadata } from './callback-store';
 import type { ComponentMapper, ShortenCallback } from './component-mapper';
 import { loadChatSdk } from './esm-loader';
+import { getInboundMessageText } from './inbound-message-text';
 import { IntegrationMessageContextService } from './integration-message-context.service';
 import { resolveEpisodicScopeDecision } from './episodic-scope-resolver';
 import { buildIntegrationOrigin, recordIntegrationOriginNames } from './integration-origin';
@@ -82,7 +83,6 @@ import type {
 	IntegrationPlatformMessageContext,
 	SessionBinding,
 } from './integration-tools';
-import { downloadDiscordAttachment } from './platforms/discord/discord-operations';
 import { SLACK_STREAMING_OPTIONS } from './platforms/slack/slack-bridge-behavior';
 
 import { type InternalThread, toInternalThreadId } from './types';
@@ -193,7 +193,11 @@ interface AgentExecutor extends Pick<AgentExecutionOrchestratorService, 'resumeF
 	getSuspendedRun?(config: {
 		agentId: string;
 		runId: string;
-	}): Promise<{ threadId: string; toolResults: EarlierToolResult[] } | null>;
+	}): Promise<{
+		threadId: string;
+		toolResults: EarlierToolResult[];
+		backgroundApproval?: true;
+	} | null>;
 }
 
 /** An open checkpoint prevents automatic session rotation. */
@@ -270,7 +274,6 @@ export class AgentChatBridge {
 		private readonly integration: AgentIntegrationConfig,
 		messageContextStore?: IntegrationMessageContextService,
 		private readonly attachmentService?: AgentChatAttachmentService,
-		private readonly discordHttpClient?: HttpRequestClient,
 		private readonly messageQueue: AgentMessageQueueService = Container.get(
 			AgentMessageQueueService,
 		),
@@ -434,11 +437,6 @@ export class AgentChatBridge {
 			integration,
 			Container.get(IntegrationMessageContextService),
 			Container.get(AgentChatAttachmentService),
-			integration.type === 'discord'
-				? Container.get(OutboundHttp).requests({
-						useDefaultSsrfPolicy: 'unsafe', // Discord attachment URLs are restricted to its fixed CDN host
-					})
-				: undefined,
 		);
 	}
 
@@ -476,6 +474,28 @@ export class AgentChatBridge {
 
 		this.chat.onAction(async (event) => {
 			try {
+				// Reviewers need not be on the chat allowlist. `respond` verifies the signed
+				// callback and the configured recipient.
+				if (event.actionId.startsWith(HITL_CALLBACK_PREFIX)) {
+					const { AgentChannelHitlService } = await import(
+						'../approval/agent-channel-hitl.service.js'
+					);
+					const decision = await Container.get(AgentChannelHitlService).respond(
+						this.agentId,
+						this.n8nProjectId,
+						this.integration,
+						event,
+					);
+					if (decision === 'unavailable') {
+						if (event.thread)
+							await postToUserOrThread(
+								event.thread,
+								event.user,
+								'This approval request is no longer available or has already been handled',
+							);
+					} else await this.hitlResumeHandler.settleApprovalAction(event, decision);
+					return;
+				}
 				if (!this.canUserAccess(event.user, event.raw)) return;
 				await this.hitlResumeHandler.handleAction(event);
 			} catch (error) {
@@ -866,7 +886,7 @@ export class AgentChatBridge {
 	): Promise<InboundMessage | null> {
 		const platformAgentContext = this.getPlatformAgentContext();
 		const text = this.prepareInboundText(
-			await this.getInboundText(message),
+			await getInboundMessageText(message, { preserveCode: this.integration.type === 'slack' }),
 			platformAgentContext,
 		).trim();
 		// `?? []` guards rehydrated/serialized messages that predate the field.
@@ -1289,9 +1309,8 @@ export class AgentChatBridge {
 	}
 
 	/**
-	 * Download and persist inbound platform attachments. Slack/Telegram adapters
-	 * provide `fetchData`; Discord provides a signed CDN URL. Oversize or failed
-	 * downloads degrade to a text note on the user turn — an attachment problem
+	 * Download and persist inbound platform attachments. Oversize or failed
+	 * downloads degrade to a text note on the user turn so an attachment problem
 	 * never aborts the run. Returns stored refs plus the notes to append.
 	 */
 	private async storeInboundAttachments(
@@ -1389,12 +1408,12 @@ export class AgentChatBridge {
 	}
 
 	private async fetchAttachmentData(attachment: Attachment): Promise<Buffer | null> {
-		if (attachment.fetchData) return await attachment.fetchData();
+		if (attachment.fetchData) {
+			const fetched = await attachment.fetchData();
+			return Buffer.isBuffer(fetched) ? fetched : Buffer.from(fetched);
+		}
 		if (Buffer.isBuffer(attachment.data)) return attachment.data;
 		if (attachment.data) return Buffer.from(await attachment.data.arrayBuffer());
-		if (this.integration.type === 'discord' && attachment.url && this.discordHttpClient) {
-			return await downloadDiscordAttachment(attachment.url, this.discordHttpClient);
-		}
 		return null;
 	}
 
@@ -1437,7 +1456,24 @@ export class AgentChatBridge {
 			return 'failed';
 		}
 
-		const cardPayload = buildSuspendCardPayload(suspendPayload);
+		let cardPayload = buildSuspendCardPayload(suspendPayload);
+		if (
+			cardPayload &&
+			isRecord(suspendPayload) &&
+			suspendPayload.backgroundApproval === true &&
+			(await this.isBackgroundApproval(runId))
+		) {
+			cardPayload = {
+				...cardPayload,
+				components: [
+					...(cardPayload.components ?? []).slice(0, -1),
+					{
+						type: 'section',
+						text: 'You can keep chatting while you wait. To cancel this action, ask the agent to cancel the pending approval.',
+					},
+				],
+			};
+		}
 		if (!cardPayload) return 'skipped';
 		const callbackMetadata: CallbackMetadata = {
 			groupId: JSON.stringify([runId, toolCallId]),
@@ -1462,6 +1498,25 @@ export class AgentChatBridge {
 				error: error instanceof Error ? error.message : String(error),
 			});
 			return 'failed';
+		}
+	}
+
+	private async isBackgroundApproval(runId: string): Promise<boolean> {
+		try {
+			const suspension = await this.agentService.getSuspendedRun?.({
+				agentId: this.agentId,
+				runId,
+			});
+			return suspension?.backgroundApproval === true;
+		} catch {
+			this.logger.warn(
+				'[AgentChatBridge] Could not check whether approval runs in the background',
+				{
+					agentId: this.agentId,
+					runId,
+				},
+			);
+			return false;
 		}
 	}
 
@@ -1525,22 +1580,6 @@ export class AgentChatBridge {
 
 	private getPlatformAgentContext(): PlatformAgentContext {
 		return this.integrationImpl?.getPlatformAgentContext?.(this.chat) ?? {};
-	}
-
-	/** Keep labelled-link URLs because the Chat SDK plain-text projection removes them. */
-	private async getInboundText(message: Message): Promise<string> {
-		if (!message.formatted) return message.text;
-		const { isLinkNode, text, toPlainText, walkAst } = await loadChatSdk();
-		// Keep raw platform markdown when the adapter does not use the SDK projection.
-		if (toPlainText(message.formatted) !== message.text) return message.text;
-		const formatted = walkAst(structuredClone(message.formatted), (node) => {
-			if (!isLinkNode(node)) return node;
-			const label = toPlainText({ type: 'root', children: [node] });
-			// Keep GFM autolinks because their labels already contain the URL.
-			if ([label, `http://${label}`, `mailto:${label}`].includes(node.url)) return node;
-			return text(`[${label}](${node.url})`);
-		});
-		return toPlainText(formatted);
 	}
 
 	private prepareInboundText(text: string | undefined, context: PlatformAgentContext): string {

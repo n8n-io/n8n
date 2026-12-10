@@ -1,7 +1,7 @@
 {
   "name": "@n8n/stores",
   "type": "module",
-  "version": "2.49.0",
+  "version": "3.6.0",
   "files": [
     "dist"
   ],
@@ -43,6 +43,7 @@
     "@n8n/i18n": "workspace:*",
     "@n8n/permissions": "workspace:*",
     "@n8n/rest-api-client": "workspace:*",
+    "@n8n/telemetry": "workspace:*",
     "n8n-workflow": "workspace:*",
     "@vueuse/core": "catalog:frontend",
     "bowser": "2.11.0",

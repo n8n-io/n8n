@@ -4,6 +4,7 @@ import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
 import { ExecutionsConfig } from '@n8n/config';
 import type { GlobalConfig } from '@n8n/config';
 import type { ExecutionRepository } from '@n8n/db';
+import type { PolicyCleared } from '@n8n/decorators';
 import type { IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { Response } from 'express';
 import type { InstanceSettings } from 'n8n-core';
@@ -29,6 +30,7 @@ import { ActiveExecutions } from '@/active-executions';
 import { EXECUTION_ENDED_WITHOUT_RESPONSE } from '@/webhooks/constants';
 import { ConcurrencyControlService } from '@/concurrency/concurrency-control.service';
 import type { UnsavedManualExecutionService } from '@/execution-lifecycle/unsaved-manual-execution.service';
+import type { ExecutionCancelService } from '@/executions/execution-cancel.service';
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
 import type { License } from '@/license';
 import { ProductionHold } from '@/memory-guard/production-hold';
@@ -43,6 +45,7 @@ const FAKE_SECOND_EXECUTION_ID = '20';
 
 const logger = mock<Logger>();
 const executionRepository = mock<ExecutionRepository>();
+const executionCancelService = mock<ExecutionCancelService>();
 const executionPersistence = mock<ExecutionPersistence>();
 const instanceSettings = mock<InstanceSettings>({ isWorker: false });
 const unsavedManualExecutionService = mock<UnsavedManualExecutionService>();
@@ -57,6 +60,7 @@ const executionsConfig = mockInstance(ExecutionsConfig, {
 });
 
 describe('ActiveExecutions', () => {
+	const admission = mock<PolicyCleared<'executionAdmission'>>();
 	let activeExecutions: ActiveExecutions;
 	let responsePromise: IDeferredPromise<IExecuteResponsePromiseData>;
 	let workflowExecution: PCancelable<IRun>;
@@ -96,10 +100,14 @@ describe('ActiveExecutions', () => {
 			executionsConfig,
 			instanceSettings,
 			unsavedManualExecutionService,
+			executionCancelService,
 		);
 
-		executionRepository.markAsCanceled.mockResolvedValue([]);
-		executionPersistence.create.mockResolvedValue(FAKE_EXECUTION_ID);
+		executionCancelService.markAsCanceled.mockResolvedValue({
+			canceled: [],
+			recorded: Promise.resolve(),
+		});
+		executionPersistence.createForAdmittedRun.mockResolvedValue(FAKE_EXECUTION_ID);
 		executionPersistence.updateExistingExecution.mockResolvedValue(true);
 		executionRepository.setRunning.mockResolvedValue(new Date());
 
@@ -117,18 +125,18 @@ describe('ActiveExecutions', () => {
 	});
 
 	test('Should add execution to active execution list', async () => {
-		const executionId = await activeExecutions.add(executionData);
+		const executionId = await activeExecutions.addNewRun(executionData, admission);
 
 		expect(executionId).toBe(FAKE_EXECUTION_ID);
 		expect(activeExecutions.getActiveExecutions()).toHaveLength(1);
-		expect(executionPersistence.create).toHaveBeenCalledTimes(1);
+		expect(executionPersistence.createForAdmittedRun).toHaveBeenCalledTimes(1);
 		expect(executionPersistence.updateExistingExecution).toHaveBeenCalledTimes(0);
 	});
 
 	test('should report execution and response mode counts until execution cleanup', async () => {
 		expect(activeExecutions.getDiagnosticCounts()).toEqual({ executions: 0, responseModes: 0 });
 
-		const executionId = await activeExecutions.add(executionData);
+		const executionId = await activeExecutions.addNewRun(executionData, admission);
 		activeExecutions.setResponseMode(executionId, 'lastNode');
 		expect(activeExecutions.getDiagnosticCounts()).toEqual({ executions: 1, responseModes: 1 });
 
@@ -138,15 +146,29 @@ describe('ActiveExecutions', () => {
 		expect(activeExecutions.getDiagnosticCounts()).toEqual({ executions: 0, responseModes: 0 });
 	});
 
+	test('Should create the row of a failed start without a token', async () => {
+		executionPersistence.createRecordWithoutRun.mockResolvedValue(FAKE_EXECUTION_ID);
+
+		const executionId = await activeExecutions.addFailedStart(executionData);
+
+		expect(executionId).toBe(FAKE_EXECUTION_ID);
+		expect(executionPersistence.createRecordWithoutRun).toHaveBeenCalledWith(
+			expect.objectContaining({ status: 'new' }),
+			{},
+			expect.anything(),
+		);
+		expect(executionPersistence.createForAdmittedRun).not.toHaveBeenCalled();
+	});
+
 	test('Should update execution if add is called with execution ID', async () => {
-		const executionId = await activeExecutions.add(executionData, {
+		const executionId = await activeExecutions.addExistingRun(executionData, {
 			executionId: FAKE_SECOND_EXECUTION_ID,
 			expectedStatus: 'waiting',
 		});
 
 		expect(executionId).toBe(FAKE_SECOND_EXECUTION_ID);
 		expect(activeExecutions.getActiveExecutions()).toHaveLength(1);
-		expect(executionPersistence.create).toHaveBeenCalledTimes(0);
+		expect(executionPersistence.createForAdmittedRun).toHaveBeenCalledTimes(0);
 		expect(executionPersistence.updateExistingExecution).toHaveBeenCalledTimes(1);
 	});
 
@@ -155,7 +177,7 @@ describe('ActiveExecutions', () => {
 	test.each(['waiting', 'new'] as const)(
 		'Should only claim an existing execution while it is still in status %s',
 		async (expectedStatus) => {
-			await activeExecutions.add(executionData, {
+			await activeExecutions.addExistingRun(executionData, {
 				executionId: FAKE_SECOND_EXECUTION_ID,
 				expectedStatus,
 			});
@@ -173,7 +195,7 @@ describe('ActiveExecutions', () => {
 	);
 
 	test('Should set startedAt without overwriting an existing value when claiming an enqueued execution', async () => {
-		await activeExecutions.add(executionData, {
+		await activeExecutions.addExistingRun(executionData, {
 			executionId: FAKE_SECOND_EXECUTION_ID,
 			expectedStatus: 'new',
 		});
@@ -184,7 +206,7 @@ describe('ActiveExecutions', () => {
 	});
 
 	test('Should preserve startedAt when resuming a waiting execution', async () => {
-		await activeExecutions.add(executionData, {
+		await activeExecutions.addExistingRun(executionData, {
 			executionId: FAKE_SECOND_EXECUTION_ID,
 			expectedStatus: 'waiting',
 		});
@@ -194,37 +216,64 @@ describe('ActiveExecutions', () => {
 		expect(update).not.toHaveProperty('startedAt');
 	});
 
-	test('Should forward deduplicationKey to executionPersistence.create', async () => {
+	test('Should forward deduplicationKey to executionPersistence.createForAdmittedRun', async () => {
 		const executionDataWithKey: IWorkflowExecutionDataProcess = {
 			...executionData,
 			deduplicationKey: 'wf-1:node-1:1700000000000',
 		};
 
-		await activeExecutions.add(executionDataWithKey);
+		await activeExecutions.addNewRun(executionDataWithKey, admission);
 
-		expect(executionPersistence.create).toHaveBeenCalledWith(
+		expect(executionPersistence.createForAdmittedRun).toHaveBeenCalledWith(
 			expect.objectContaining({
 				deduplicationKey: 'wf-1:node-1:1700000000000',
 			}),
-			{},
+			{ policyCleared: admission },
 			{ source: undefined },
 		);
 	});
 
-	test('Should pass the run source to executionPersistence.create for the ledger', async () => {
-		await activeExecutions.add({ ...executionData, source: 'instance_ai' });
+	test('Should pass onInserted to executionPersistence.createForAdmittedRun', async () => {
+		const onInserted = vi.fn();
 
-		expect(executionPersistence.create).toHaveBeenCalledWith(
+		await activeExecutions.addNewRun(executionData, admission, onInserted);
+
+		expect(executionPersistence.createForAdmittedRun).toHaveBeenCalledWith(
 			expect.anything(),
-			{},
+			{ policyCleared: admission },
+			{ source: undefined, onInserted },
+		);
+	});
+
+	test('Should pass the run source to executionPersistence.createForAdmittedRun for the ledger', async () => {
+		await activeExecutions.addNewRun({ ...executionData, source: 'instance_ai' }, admission);
+
+		expect(executionPersistence.createForAdmittedRun).toHaveBeenCalledWith(
+			expect.anything(),
+			{ policyCleared: admission },
 			{
 				source: 'instance_ai',
 			},
 		);
 	});
 
+	test.each([
+		['passes the owner project', 'trigger', 'project-1'],
+		['passes no project for an error workflow run', 'error', undefined],
+	] as const)(
+		'%s to executionPersistence.createForAdmittedRun',
+		async (_case, executionMode, expected) => {
+			await activeExecutions.addNewRun(
+				{ ...executionData, executionMode, projectId: 'project-1' },
+				admission,
+			);
+
+			expect(executionPersistence.createForAdmittedRun.mock.calls[0][2]?.projectId).toBe(expected);
+		},
+	);
+
 	test('Should record the starter of a new execution', async () => {
-		await activeExecutions.add(executionData);
+		await activeExecutions.addNewRun(executionData, admission);
 
 		expect(unsavedManualExecutionService.recordStarter).toHaveBeenCalledWith(
 			FAKE_EXECUTION_ID,
@@ -233,7 +282,7 @@ describe('ActiveExecutions', () => {
 	});
 
 	test('Should not record a starter when an execution resumes', async () => {
-		await activeExecutions.add(executionData, {
+		await activeExecutions.addExistingRun(executionData, {
 			executionId: FAKE_SECOND_EXECUTION_ID,
 			expectedStatus: 'waiting',
 		});
@@ -246,7 +295,7 @@ describe('ActiveExecutions', () => {
 		executionPersistence.updateExistingExecution.mockResolvedValue(false);
 
 		await expect(
-			activeExecutions.add(executionData, {
+			activeExecutions.addExistingRun(executionData, {
 				executionId: FAKE_SECOND_EXECUTION_ID,
 				expectedStatus: 'waiting',
 			}),
@@ -262,7 +311,7 @@ describe('ActiveExecutions', () => {
 			executionPersistence.updateExistingExecution.mockResolvedValue(false);
 
 			await expect(
-				activeExecutions.add(executionData, {
+				activeExecutions.addExistingRun(executionData, {
 					executionId: FAKE_SECOND_EXECUTION_ID,
 					expectedStatus: 'waiting',
 				}),
@@ -280,7 +329,7 @@ describe('ActiveExecutions', () => {
 			const dbError = new Error('Failed to set running status');
 			executionRepository.setRunning.mockRejectedValue(dbError);
 
-			await expect(activeExecutions.add(executionData)).rejects.toThrow(
+			await expect(activeExecutions.addNewRun(executionData, admission)).rejects.toThrow(
 				'Failed to set running status',
 			);
 
@@ -309,7 +358,7 @@ describe('ActiveExecutions', () => {
 		const buildFullEvalConcurrencyControl = () => {
 			const service = new ConcurrencyControlService(
 				mockLogger(),
-				executionRepository,
+				mock(),
 				mock<Telemetry>(),
 				mock<EventService>(),
 				mock<GlobalConfig>({
@@ -348,10 +397,11 @@ describe('ActiveExecutions', () => {
 				executionsConfig,
 				instanceSettings,
 				unsavedManualExecutionService,
+				executionCancelService,
 			);
 
 			let resolvedId: string | undefined;
-			const addPromise = evalActiveExecutions.add(evalExecutionData).then((id) => {
+			const addPromise = evalActiveExecutions.addNewRun(evalExecutionData, admission).then((id) => {
 				resolvedId = id;
 				return id;
 			});
@@ -378,9 +428,10 @@ describe('ActiveExecutions', () => {
 				executionsConfig,
 				instanceSettings,
 				unsavedManualExecutionService,
+				executionCancelService,
 			);
 
-			await evalActiveExecutions.add(evalExecutionData);
+			await evalActiveExecutions.addNewRun(evalExecutionData, admission);
 
 			expect(throttleSpy).not.toHaveBeenCalled();
 		});
@@ -394,7 +445,7 @@ describe('ActiveExecutions', () => {
 		});
 
 		test('Should successfully attach execution to valid executionId', async () => {
-			await activeExecutions.add(executionData, {
+			await activeExecutions.addExistingRun(executionData, {
 				executionId: FAKE_EXECUTION_ID,
 				expectedStatus: 'waiting',
 			});
@@ -406,7 +457,7 @@ describe('ActiveExecutions', () => {
 	});
 
 	test('Should attach and resolve response promise to existing execution', async () => {
-		await activeExecutions.add(executionData, {
+		await activeExecutions.addExistingRun(executionData, {
 			executionId: FAKE_EXECUTION_ID,
 			expectedStatus: 'waiting',
 		});
@@ -418,7 +469,7 @@ describe('ActiveExecutions', () => {
 	});
 
 	test('Should copy over startedAt and responsePromise when resuming a waiting execution', async () => {
-		const executionId = await activeExecutions.add(executionData);
+		const executionId = await activeExecutions.addNewRun(executionData, admission);
 		activeExecutions.setStatus(executionId, 'waiting');
 		activeExecutions.attachResponsePromise(executionId, responsePromise);
 
@@ -426,7 +477,10 @@ describe('ActiveExecutions', () => {
 		expect(waitingExecution.responsePromise).toBeDefined();
 
 		// Resume the execution
-		await activeExecutions.add(executionData, { executionId, expectedStatus: 'waiting' });
+		await activeExecutions.addExistingRun(executionData, {
+			executionId,
+			expectedStatus: 'waiting',
+		});
 
 		const resumedExecution = activeExecutions.getExecutionOrFail(executionId);
 		expect(resumedExecution.startedAt).toBe(waitingExecution.startedAt);
@@ -435,7 +489,7 @@ describe('ActiveExecutions', () => {
 
 	describe('resolveExecutionResponsePromise', () => {
 		test('Should settle the response promise with the no-response sentinel', async () => {
-			const executionId = await activeExecutions.add(executionData);
+			const executionId = await activeExecutions.addNewRun(executionData, admission);
 			activeExecutions.attachResponsePromise(executionId, responsePromise);
 
 			activeExecutions.resolveExecutionResponsePromise(executionId);
@@ -448,7 +502,7 @@ describe('ActiveExecutions', () => {
 		});
 
 		test('Should leave a waiting execution alone, so it can still respond on resume', async () => {
-			const executionId = await activeExecutions.add(executionData);
+			const executionId = await activeExecutions.addNewRun(executionData, admission);
 			activeExecutions.attachResponsePromise(executionId, responsePromise);
 			activeExecutions.setStatus(executionId, 'waiting');
 
@@ -492,13 +546,17 @@ describe('ActiveExecutions', () => {
 					queueConfig,
 					workerSettings,
 					unsavedManualExecutionService,
+					executionCancelService,
 				);
 			});
 
 			test.each(['integrated', 'webhook'] as const)(
 				'removes a waiting %s execution on a worker and still delivers its result',
 				async (mode) => {
-					const executionId = await activeExecutions.add({ ...executionData, executionMode: mode });
+					const executionId = await activeExecutions.addNewRun(
+						{ ...executionData, executionMode: mode },
+						admission,
+					);
 					const result = activeExecutions.getPostExecutePromise(executionId);
 					activeExecutions.attachWorkflowExecution(executionId, workflowExecution);
 					activeExecutions.setResponseMode(executionId, 'lastNode');
@@ -535,8 +593,9 @@ describe('ActiveExecutions', () => {
 						config,
 						instanceSettings,
 						unsavedManualExecutionService,
+						executionCancelService,
 					);
-					const executionId = await activeExecutions.add(integratedExecutionData);
+					const executionId = await activeExecutions.addNewRun(integratedExecutionData, admission);
 					const waitingExecution = activeExecutions.getExecutionOrFail(executionId);
 					activeExecutions.attachWorkflowExecution(executionId, workflowExecution);
 					activeExecutions.setResponseMode(executionId, 'lastNode');
@@ -551,7 +610,7 @@ describe('ActiveExecutions', () => {
 					expect(waitingExecution.workflowExecution).toBeUndefined();
 					expect(activeExecutions.getResponseMode(executionId)).toBe('lastNode');
 
-					await activeExecutions.add(integratedExecutionData, {
+					await activeExecutions.addExistingRun(integratedExecutionData, {
 						executionId,
 						expectedStatus: 'waiting',
 					});
@@ -564,11 +623,11 @@ describe('ActiveExecutions', () => {
 			test.each(['waiting', 'success'] as const)(
 				'preserves a replacement when the old %s execution settles',
 				async (status) => {
-					const executionId = await activeExecutions.add(integratedExecutionData);
+					const executionId = await activeExecutions.addNewRun(integratedExecutionData, admission);
 					const originalExecution = activeExecutions.getExecutionOrFail(executionId);
 					activeExecutions.setStatus(executionId, status);
 
-					await activeExecutions.add(integratedExecutionData, {
+					await activeExecutions.addExistingRun(integratedExecutionData, {
 						executionId,
 						expectedStatus: 'waiting',
 					});
@@ -609,9 +668,12 @@ describe('ActiveExecutions', () => {
 		});
 
 		test('old promise cleanup leaves a replacement entry intact', async () => {
-			const executionId = await activeExecutions.add(executionData);
+			const executionId = await activeExecutions.addNewRun(executionData, admission);
 			const oldEntry = activeExecutions.getExecutionOrFail(executionId);
-			await activeExecutions.add(executionData, { executionId, expectedStatus: 'waiting' });
+			await activeExecutions.addExistingRun(executionData, {
+				executionId,
+				expectedStatus: 'waiting',
+			});
 			const resumedEntry = activeExecutions.getExecutionOrFail(executionId);
 
 			oldEntry.postExecutePromise.resolve(undefined);
@@ -621,7 +683,7 @@ describe('ActiveExecutions', () => {
 		});
 
 		test('Should not remove a waiting execution', async () => {
-			const executionId = await activeExecutions.add(executionData);
+			const executionId = await activeExecutions.addNewRun(executionData, admission);
 			activeExecutions.setStatus(executionId, 'waiting');
 			activeExecutions.finalizeExecution(executionId);
 
@@ -634,7 +696,7 @@ describe('ActiveExecutions', () => {
 		});
 
 		test('Should remove an existing execution', async () => {
-			const executionId = await activeExecutions.add(executionData);
+			const executionId = await activeExecutions.addNewRun(executionData, admission);
 
 			activeExecutions.finalizeExecution(executionId);
 
@@ -651,7 +713,7 @@ describe('ActiveExecutions', () => {
 		});
 
 		test('Should resolve post execute promise on removal', async () => {
-			const executionId = await activeExecutions.add(executionData);
+			const executionId = await activeExecutions.addNewRun(executionData, admission);
 			const postExecutePromise = activeExecutions.getPostExecutePromise(executionId);
 
 			await new Promise(setImmediate);
@@ -662,7 +724,7 @@ describe('ActiveExecutions', () => {
 
 		test('Should close response if it exists', async () => {
 			executionData.httpResponse = mock<Response>();
-			const executionId = await activeExecutions.add(executionData);
+			const executionId = await activeExecutions.addNewRun(executionData, admission);
 			activeExecutions.finalizeExecution(executionId, fullRunData);
 			expect(executionData.httpResponse.end).toHaveBeenCalled();
 		});
@@ -678,6 +740,7 @@ describe('ActiveExecutions', () => {
 				executionsConfig,
 				instanceSettings,
 				unsavedManualExecutionService,
+				executionCancelService,
 			);
 
 			executionData.httpResponse = mock<Response>();
@@ -685,7 +748,7 @@ describe('ActiveExecutions', () => {
 				throw new Error('Connection closed');
 			});
 
-			const executionId = await activeExecutions.add(executionData);
+			const executionId = await activeExecutions.addNewRun(executionData, admission);
 			activeExecutions.finalizeExecution(executionId, fullRunData);
 
 			expect(logger.error).toHaveBeenCalledWith('Error closing streaming response', {
@@ -704,7 +767,7 @@ describe('ActiveExecutions', () => {
 	describe('sendChunk', () => {
 		test('should send chunk to response', async () => {
 			executionData.httpResponse = mock<Response>();
-			const executionId = await activeExecutions.add(executionData);
+			const executionId = await activeExecutions.addNewRun(executionData, admission);
 			const testChunk: StructuredChunk = {
 				content: 'test chunk',
 				type: 'item',
@@ -723,7 +786,7 @@ describe('ActiveExecutions', () => {
 		});
 
 		test('should skip sending chunk to response if response is not set', async () => {
-			const executionId = await activeExecutions.add(executionData);
+			const executionId = await activeExecutions.addNewRun(executionData, admission);
 			const testChunk: StructuredChunk = {
 				content: 'test chunk',
 				type: 'item',
@@ -743,7 +806,7 @@ describe('ActiveExecutions', () => {
 		let executionId: string;
 
 		beforeEach(async () => {
-			executionId = await activeExecutions.add(executionData);
+			executionId = await activeExecutions.addNewRun(executionData, admission);
 			postExecutePromise = activeExecutions.getPostExecutePromise(executionId);
 
 			activeExecutions.attachWorkflowExecution(executionId, workflowExecution);
@@ -773,14 +836,14 @@ describe('ActiveExecutions', () => {
 
 	describe('getRunningExecutionIds and cancelRunningExecutions', () => {
 		const addExecutionWithStatus = async (status: ExecutionStatus) => {
-			const executionId = await activeExecutions.add(executionData);
+			const executionId = await activeExecutions.addNewRun(executionData, admission);
 			activeExecutions.setStatus(executionId, status);
 			return executionId;
 		};
 
 		beforeEach(() => {
 			let i = 2000;
-			executionPersistence.create.mockImplementation(async () => `${i++}`);
+			executionPersistence.createForAdmittedRun.mockImplementation(async () => `${i++}`);
 		});
 
 		test('Should list only the executions with a running status', async () => {
@@ -827,7 +890,7 @@ describe('ActiveExecutions', () => {
 			);
 			expect(workflowExecution.cancel).toHaveBeenCalled();
 			expect(enqueuedWorkflowExecution.cancel).not.toHaveBeenCalled();
-			expect(executionRepository.markAsCanceled).toHaveBeenCalledWith(
+			expect(executionCancelService.markAsCanceled).toHaveBeenCalledWith(
 				[inProcessExecutionId],
 				['running'],
 			);
@@ -883,7 +946,7 @@ describe('ActiveExecutions', () => {
 			expect(activeExecutions.getRunningExecutionIds()).toEqual([]);
 			await expect(activeExecutions.cancelRunningExecutions()).resolves.toEqual([]);
 			expect(activeExecutions.has(waitingExecutionId)).toBe(true);
-			expect(executionRepository.markAsCanceled).not.toHaveBeenCalled();
+			expect(executionCancelService.markAsCanceled).not.toHaveBeenCalled();
 		});
 
 		test('Should record the executions as cancelled before returning', async () => {
@@ -892,15 +955,18 @@ describe('ActiveExecutions', () => {
 			const postExecute = activeExecutions.getPostExecutePromise(executionId);
 
 			let hasRecorded = false;
-			executionRepository.markAsCanceled.mockImplementation(async () => {
+			executionCancelService.markAsCanceled.mockImplementation(async () => {
 				hasRecorded = true;
-				return [];
+				return { canceled: [], recorded: Promise.resolve() };
 			});
 
 			await activeExecutions.cancelRunningExecutions();
 
 			expect(hasRecorded).toBe(true);
-			expect(executionRepository.markAsCanceled).toHaveBeenCalledWith([executionId], ['running']);
+			expect(executionCancelService.markAsCanceled).toHaveBeenCalledWith(
+				[executionId],
+				['running'],
+			);
 			await expect(postExecute).rejects.toThrow(SystemShutdownExecutionCancelledError);
 		});
 
@@ -909,7 +975,7 @@ describe('ActiveExecutions', () => {
 			activeExecutions.attachWorkflowExecution(executionId, workflowExecution);
 			const postExecute = activeExecutions.getPostExecutePromise(executionId);
 
-			executionRepository.markAsCanceled.mockRejectedValue(new Error('Connection terminated'));
+			executionCancelService.markAsCanceled.mockRejectedValue(new Error('Connection terminated'));
 
 			await expect(activeExecutions.cancelRunningExecutions()).resolves.toEqual([executionId]);
 
@@ -926,7 +992,7 @@ describe('ActiveExecutions', () => {
 			const executionId = await addExecutionWithStatus('running');
 			activeExecutions.attachWorkflowExecution(executionId, workflowExecution);
 
-			executionRepository.markAsCanceled.mockReturnValue(new Promise(() => {}));
+			executionCancelService.markAsCanceled.mockReturnValue(new Promise(() => {}));
 
 			let hasCancelled = false;
 			const cancelling = activeExecutions.cancelRunningExecutions().then((ids) => {
@@ -950,13 +1016,38 @@ describe('ActiveExecutions', () => {
 			vi.useRealTimers();
 		});
 
+		test('Should wait for the ledger rows within the same deadline', async () => {
+			vi.useFakeTimers();
+
+			const executionId = await addExecutionWithStatus('running');
+			activeExecutions.attachWorkflowExecution(executionId, workflowExecution);
+			executionCancelService.markAsCanceled.mockResolvedValue({
+				canceled: [],
+				recorded: new Promise(() => {}),
+			});
+
+			let hasCancelled = false;
+			const cancelling = activeExecutions.cancelRunningExecutions().then(() => {
+				hasCancelled = true;
+			});
+
+			await vi.advanceTimersByTimeAsync(2_999);
+			expect(hasCancelled).toBe(false);
+
+			await vi.advanceTimersByTimeAsync(1);
+			await cancelling;
+			expect(hasCancelled).toBe(true);
+
+			vi.useRealTimers();
+		});
+
 		test('Should give up on a recording that outlives the deadline the caller passed', async () => {
 			vi.useFakeTimers();
 
 			const executionId = await addExecutionWithStatus('running');
 			activeExecutions.attachWorkflowExecution(executionId, workflowExecution);
 
-			executionRepository.markAsCanceled.mockReturnValue(new Promise(() => {}));
+			executionCancelService.markAsCanceled.mockReturnValue(new Promise(() => {}));
 
 			let hasCancelled = false;
 			const cancelling = activeExecutions.cancelRunningExecutions(1_000).then((ids) => {
@@ -1001,22 +1092,22 @@ describe('ActiveExecutions', () => {
 
 		beforeEach(async () => {
 			let i = 1000;
-			executionPersistence.create.mockImplementation(async () => `${i++}`);
+			executionPersistence.createForAdmittedRun.mockImplementation(async () => `${i++}`);
 
 			(sleep as Mock).mockImplementation(async () => await new Promise(setImmediate));
 
-			newExecutionId1 = await activeExecutions.add(executionData);
+			newExecutionId1 = await activeExecutions.addNewRun(executionData, admission);
 			activeExecutions.setStatus(newExecutionId1, 'new');
 			activeExecutions.attachResponsePromise(newExecutionId1, responsePromise);
 
-			newExecutionId2 = await activeExecutions.add(executionData);
+			newExecutionId2 = await activeExecutions.addNewRun(executionData, admission);
 			activeExecutions.setStatus(newExecutionId2, 'new');
 
-			waitingExecutionId1 = await activeExecutions.add(executionData);
+			waitingExecutionId1 = await activeExecutions.addNewRun(executionData, admission);
 			activeExecutions.attachResponsePromise(waitingExecutionId1, responsePromise);
 			await parkExecution(activeExecutions, waitingExecutionId1);
 
-			waitingExecutionId2 = await activeExecutions.add(executionData);
+			waitingExecutionId2 = await activeExecutions.addNewRun(executionData, admission);
 			await parkExecution(activeExecutions, waitingExecutionId2);
 		});
 
@@ -1076,7 +1167,7 @@ describe('ActiveExecutions', () => {
 		});
 
 		test('keeps waiting while a running execution has not finished', async () => {
-			const runningExecutionId = await activeExecutions.add(executionData);
+			const runningExecutionId = await activeExecutions.addNewRun(executionData, admission);
 			activeExecutions.attachWorkflowExecution(runningExecutionId, workflowExecution);
 
 			const shutdown = activeExecutions.shutdown();
@@ -1090,7 +1181,7 @@ describe('ActiveExecutions', () => {
 		});
 
 		test('resolves once a running execution finishes', async () => {
-			const runningExecutionId = await activeExecutions.add(executionData);
+			const runningExecutionId = await activeExecutions.addNewRun(executionData, admission);
 			activeExecutions.attachWorkflowExecution(runningExecutionId, workflowExecution);
 
 			const shutdown = activeExecutions.shutdown();
@@ -1101,7 +1192,7 @@ describe('ActiveExecutions', () => {
 		});
 
 		test('resolves when a running execution parks while shutdown waits', async () => {
-			const runningExecutionId = await activeExecutions.add(executionData);
+			const runningExecutionId = await activeExecutions.addNewRun(executionData, admission);
 			activeExecutions.attachWorkflowExecution(runningExecutionId, workflowExecution);
 			activeExecutions.attachResponsePromise(runningExecutionId, responsePromise);
 
@@ -1113,7 +1204,7 @@ describe('ActiveExecutions', () => {
 		});
 
 		test('keeps waiting for an execution whose status is waiting but whose run has not settled', async () => {
-			const parkingExecutionId = await activeExecutions.add(executionData);
+			const parkingExecutionId = await activeExecutions.addNewRun(executionData, admission);
 			activeExecutions.attachWorkflowExecution(parkingExecutionId, workflowExecution);
 			activeExecutions.setStatus(parkingExecutionId, 'waiting');
 
@@ -1142,6 +1233,7 @@ describe('ActiveExecutions', () => {
 				queueExecutionsConfig,
 				instanceSettings,
 				unsavedManualExecutionService,
+				executionCancelService,
 			);
 		};
 
@@ -1155,7 +1247,7 @@ describe('ActiveExecutions', () => {
 
 		test('resolves promptly on a worker instance', async () => {
 			const workerActiveExecutions = buildActiveExecutions('worker');
-			const executionId = await workerActiveExecutions.add(executionData);
+			const executionId = await workerActiveExecutions.addNewRun(executionData, admission);
 			workerActiveExecutions.attachWorkflowExecution(executionId, workflowExecution, {
 				isQueueJob: true,
 			});
@@ -1170,7 +1262,7 @@ describe('ActiveExecutions', () => {
 
 		test('keeps waiting on a main instance', async () => {
 			const mainActiveExecutions = buildActiveExecutions('main');
-			const executionId = await mainActiveExecutions.add(executionData);
+			const executionId = await mainActiveExecutions.addNewRun(executionData, admission);
 			mainActiveExecutions.attachWorkflowExecution(executionId, workflowExecution, {
 				isQueueJob: true,
 			});
@@ -1185,13 +1277,13 @@ describe('ActiveExecutions', () => {
 				async () => await new Promise((resolve) => setTimeout(resolve, 0)),
 			);
 			const workerActiveExecutions = buildActiveExecutions('worker');
-			const inProcessExecutionId = await workerActiveExecutions.add(executionData);
+			const inProcessExecutionId = await workerActiveExecutions.addNewRun(executionData, admission);
 			workerActiveExecutions.attachWorkflowExecution(inProcessExecutionId, workflowExecution);
 
 			const shutdown = workerActiveExecutions.shutdown();
 
-			executionPersistence.create.mockResolvedValueOnce(FAKE_SECOND_EXECUTION_ID);
-			const enqueuedExecutionId = await workerActiveExecutions.add(executionData);
+			executionPersistence.createForAdmittedRun.mockResolvedValueOnce(FAKE_SECOND_EXECUTION_ID);
+			const enqueuedExecutionId = await workerActiveExecutions.addNewRun(executionData, admission);
 			workerActiveExecutions.attachWorkflowExecution(enqueuedExecutionId, workflowExecution, {
 				isQueueJob: true,
 			});

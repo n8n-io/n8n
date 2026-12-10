@@ -2,10 +2,12 @@
 import { computed, nextTick, ref, watch } from 'vue';
 import type {
 	InstanceAiConnectionUpdate,
+	InstanceAiModelApiFormat,
 	InstanceAiProviderConnection,
 	InstanceAiVerificationFailure,
 	InstanceAiVerificationResponse,
 } from '@n8n/api-types';
+import { hasCustomModelDefaults } from '@n8n/api-types';
 import {
 	N8nBadge,
 	N8nButton,
@@ -19,19 +21,30 @@ import {
 	N8nInput,
 	N8nInputLabel,
 	N8nLink,
-	N8nOption,
 	N8nRadioGroup,
 	N8nRadioGroupItem,
-	N8nSelect,
+	N8nSelect2,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
+import {
+	CREDENTIAL_EMPTY_VALUE,
+	DOMAIN_RESTRICTION_FIELDS,
+	type ICredentialDataDecryptedObject,
+} from 'n8n-workflow';
 import { TIME } from '@/app/constants/durations';
+import { provideWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
+import CredentialInputs from '@/features/credentials/components/CredentialEdit/CredentialInputs.vue';
+import { useCredentialForm } from '@/features/credentials/composables/useCredentialForm';
+import { useCredentialTypesLoad } from '@/features/credentials/composables/useCredentialTypesLoad';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { SANDBOX_PROVIDER_LABELS } from '../constants';
 import { useInstanceCredentialTest } from '../composables/useInstanceCredentialTest';
 import {
 	INSTANCE_AI_MODEL_PROVIDERS,
+	MODEL_CREDENTIAL_FORMS,
+	modelProviderForCredentialType,
 	INSTANCE_AI_CURATED_MODELS,
 	INSTANCE_AI_SANDBOX_PROVIDERS,
 	INSTANCE_AI_SEARCH_PROVIDERS,
@@ -94,6 +107,9 @@ const emit = defineEmits<{
 const i18n = useI18n();
 const store = useInstanceAiSettingsStore();
 const credentialsStore = useCredentialsStore();
+const credentialTypesLoad = useCredentialTypesLoad();
+// The fields of a credential are node parameter inputs, which read a workflow document
+provideWorkflowDocumentStore();
 const { credentialTestError, testSavedCredential } = useInstanceCredentialTest();
 
 const busy = ref(false);
@@ -101,9 +117,11 @@ const failure = ref<InstanceAiVerificationFailure | null>(null);
 const failureDetail = ref<string | null>(null);
 const success = ref<VerificationSuccess | null>(null);
 const modelProvider = ref<InstanceAiModelProvider>('anthropic');
+// The sign-in method of an option with more than one credential type. Empty means the first type.
+const chosenCredentialType = ref('');
 const modelApiKey = ref('');
-const modelBaseUrl = ref('');
 const modelName = ref<string>(DEFAULT_MODEL_NAME);
+const modelApiFormat = ref<InstanceAiModelApiFormat>('auto');
 const sandboxProvider = ref<'n8n-sandbox' | 'daytona' | null>(null);
 const sandboxServiceUrl = ref('');
 const sandboxApiKey = ref('');
@@ -120,8 +138,80 @@ const modelConfig = computed(
 		INSTANCE_AI_MODEL_PROVIDERS.find(({ id }) => id === modelProvider.value) ??
 		DEFAULT_MODEL_PROVIDER,
 );
+// An option without an API key shows the fields of its credential type
+const inlineCredentialType = computed(() => {
+	const { placeholder, credentialTypes } = modelConfig.value;
+	if (placeholder !== undefined) return undefined;
+	return credentialTypes.find((type) => type === chosenCredentialType.value) ?? credentialTypes[0];
+});
+// The form holds the fields of that type, and the wizard saves them
+const inlineCredential = useCredentialForm({ mode: 'new', activeId: inlineCredentialType });
+const inlineCredentialForm = computed(() =>
+	inlineCredentialType.value ? MODEL_CREDENTIAL_FORMS[inlineCredentialType.value] : undefined,
+);
+
 const modelConnectionLocked = computed(() => store.settings?.envManaged?.model?.provider === true);
+const inlineCredentialFields = computed(() => {
+	const { fields, requiredFields = [] } = inlineCredentialForm.value ?? {};
+	return inlineCredential.credentialProperties.value.flatMap((field) => {
+		const shown = fields
+			? fields.includes(field.name)
+			: // The domain restriction of a credential limits the HTTP Request node, which the Assistant does not use
+				!DOMAIN_RESTRICTION_FIELDS.some(({ name }) => name === field.name);
+		if (!shown) return [];
+		return requiredFields.includes(field.name) ? [{ ...field, required: true }] : [field];
+	});
+});
+const inlineCredentialFilled = computed(() => {
+	const data = inlineCredential.credentialData.value;
+	const requiredFields = inlineCredentialForm.value?.requiredFields ?? [];
+	return (
+		inlineCredentialFields.value.length > 0 &&
+		inlineCredential.requiredPropertiesFilled.value &&
+		requiredFields.every((name) => Boolean(data[name]))
+	);
+});
+const inlineCredentialEditable = computed(
+	() =>
+		inlineCredentialType.value !== undefined &&
+		!modelConnectionLocked.value &&
+		!selectedExistingCredentialId.value,
+);
+const signInItems = computed(() =>
+	modelConfig.value.credentialTypes.map((type) => {
+		const label = MODEL_CREDENTIAL_FORMS[type]?.label;
+		return { value: type, label: label ? i18n.baseText(label) : type };
+	}),
+);
 const modelNameLocked = computed(() => store.settings?.envManaged?.model?.model === true);
+const modelApiFormatLocked = computed(() => store.settings?.envManaged?.model?.apiFormat === true);
+// Only an option whose endpoint can serve both APIs has a choice of API format.
+// A model with built-in defaults always uses Chat Completions, so it has none.
+const showModelApiFormat = computed(
+	() =>
+		modelConfig.value.apiFormatHint !== undefined &&
+		!modelConnectionLocked.value &&
+		!selectedExistingCredentialId.value &&
+		!hasCustomModelDefaults(modelName.value),
+);
+// A hidden or environment-managed control leaves the choice out of the requests.
+const chosenModelApiFormat = computed<InstanceAiModelApiFormat>(() =>
+	showModelApiFormat.value && !modelApiFormatLocked.value ? modelApiFormat.value : 'auto',
+);
+const modelApiFormatItems = computed<Array<{ value: InstanceAiModelApiFormat; label: string }>>(
+	() => [
+		{ value: 'auto', label: i18n.baseText('instanceAi.onboarding.model.apiFormat.auto') },
+		{
+			value: 'responses',
+			label: i18n.baseText('instanceAi.onboarding.model.apiFormat.responses'),
+		},
+		{ value: 'chat', label: i18n.baseText('instanceAi.onboarding.model.apiFormat.chat') },
+	],
+);
+const modelHint = computed(() => {
+	const key = modelConfig.value.modelHint;
+	return key ? i18n.baseText(key) : undefined;
+});
 const modelOptions = computed(() =>
 	modelConnectionLocked.value
 		? getAllInstanceAiModelOptions(store.modelCatalog, modelName.value)
@@ -161,7 +251,7 @@ const allCompatibleCredentials = computed(() => {
 		props.step === 'model' ? store.instanceModelCredentials : store.serviceCredentials;
 	const allowedTypes = new Set<string>(
 		props.step === 'model'
-			? INSTANCE_AI_MODEL_PROVIDERS.map(({ credentialType }) => credentialType)
+			? INSTANCE_AI_MODEL_PROVIDERS.flatMap(({ credentialTypes }) => credentialTypes)
 			: props.step === 'sandbox'
 				? ['daytonaApi', 'httpHeaderAuth']
 				: INSTANCE_AI_SEARCH_PROVIDERS.map(({ credentialType }) => credentialType),
@@ -201,9 +291,11 @@ const showExistingCredentialSelect = computed(
 function formSnapshot(): string {
 	return JSON.stringify({
 		modelProvider: modelProvider.value,
+		inlineCredentialType: inlineCredentialType.value,
 		modelApiKey: modelApiKey.value,
-		modelBaseUrl: modelBaseUrl.value,
+		inlineCredential: inlineCredential.credentialData.value,
 		modelName: modelName.value,
+		modelApiFormat: modelApiFormat.value,
 		sandboxProvider: sandboxProvider.value,
 		sandboxServiceUrl: sandboxServiceUrl.value,
 		sandboxApiKey: sandboxApiKey.value,
@@ -223,7 +315,7 @@ const stepReady = computed(() => {
 		if (selectedExistingCredentialId.value) return modelName.value.trim().length > 0;
 		return Boolean(
 			modelName.value.trim() &&
-				(modelProvider.value === 'custom' ? modelBaseUrl.value.trim() : modelApiKey.value.trim()),
+				(inlineCredentialType.value ? inlineCredentialFilled.value : modelApiKey.value.trim()),
 		);
 	}
 	if (props.step === 'sandbox') {
@@ -295,27 +387,23 @@ function readString(data: unknown, field: string): string {
 	return typeof value === 'string' ? value : '';
 }
 
-async function credentialData(id: string | null | undefined): Promise<unknown> {
+async function credentialData(
+	id: string | null | undefined,
+): Promise<ICredentialDataDecryptedObject | undefined> {
 	if (!id) return undefined;
 	try {
 		const credential = await credentialsStore.getCredentialData({ id });
-		if (!credential || !('data' in credential)) return undefined;
+		if (!credential || typeof credential.data !== 'object') return undefined;
 		return credential.data;
 	} catch {
 		return undefined;
 	}
 }
 
-function modelProviderForCredentialType(type: string): InstanceAiModelProvider {
-	if (type === 'anthropicApi') return 'anthropic';
-	if (type === 'openRouterApi') return 'openrouter';
-	return 'openai';
-}
-
 function applyExistingCredential(credential: InstanceAiProviderConnection): void {
 	selectedExistingCredentialId.value = credential.id;
 	if (props.step === 'model') {
-		modelProvider.value = modelProviderForCredentialType(credential.type);
+		modelProvider.value = modelProviderForCredentialType(credential.type) ?? 'openai';
 		modelName.value =
 			(credential.id === assignedCredentialId() ? store.settings?.modelName : null) ||
 			INSTANCE_AI_CURATED_MODELS[modelProvider.value][0] ||
@@ -340,13 +428,36 @@ async function selectExistingCredential(value: unknown): Promise<void> {
 	if (props.step === 'search') await hydrateSearch(generation);
 }
 
+/** Fills the credential fields with the saved values, and each other field with its default. */
+function setInlineCredential(saved: ICredentialDataDecryptedObject = {}): void {
+	// A saved credential also carries values that are not fields, such as its owner
+	const fields = new Set(inlineCredential.mergedProperties.value.map(({ name }) => name));
+	const values = inlineCredentialForm.value?.toFormData?.(saved) ?? saved;
+	inlineCredential.credentialData.value = {
+		...Object.fromEntries(
+			// A saved empty secret comes back as a placeholder, which is not a value
+			Object.entries(values).filter(
+				([name, value]) => fields.has(name) && value !== CREDENTIAL_EMPTY_VALUE,
+			),
+		),
+		// The fixed values also decide which fields the form shows
+		...inlineCredentialForm.value?.fixedValues,
+	};
+	inlineCredential.setCredentialPropertyDefaults();
+}
+
+// The credential types can load after the wizard opens. The fields take their defaults then.
+watch(inlineCredential.credentialType, () => inlineCredential.setCredentialPropertyDefaults());
+
 async function hydrateModel(generation: number, rememberProvider = true): Promise<void> {
 	if (rememberProvider) hydratedModelProvider.value = null;
 	selectedExistingCredentialId.value = '';
 	modelProvider.value = 'anthropic';
+	chosenCredentialType.value = '';
 	modelApiKey.value = '';
-	modelBaseUrl.value = '';
+	setInlineCredential();
 	modelName.value = store.settings?.modelName || DEFAULT_MODEL_NAME;
+	modelApiFormat.value = store.settings?.modelApiFormat ?? 'auto';
 	if (modelConnectionLocked.value) {
 		if (modelNameLocked.value) modelName.value = '';
 		return;
@@ -360,14 +471,27 @@ async function hydrateModel(generation: number, rememberProvider = true): Promis
 		if (rememberProvider) hydratedModelProvider.value = modelProvider.value;
 		return;
 	}
-	const data = await credentialData(assigned.id);
+	// The options without an API key take the names of their fields from the credential type
+	const [data] = await Promise.all([
+		credentialData(assigned.id),
+		credentialTypesLoad.whenSettled(),
+	]);
 	if (generation !== hydrationGeneration) return;
-	modelApiKey.value = readString(data, 'apiKey');
-	modelBaseUrl.value = readString(data, 'url');
-	modelProvider.value =
-		assigned.type === 'openAiApi' && modelBaseUrl.value
-			? 'custom'
-			: modelProviderForCredentialType(assigned.type);
+	const url = readString(data, 'url');
+	modelProvider.value = modelProviderForCredentialType(assigned.type) ?? 'openai';
+	if (inlineCredentialType.value) {
+		chosenCredentialType.value = assigned.type;
+		setInlineCredential(data);
+	} else if (assigned.type === 'openAiApi' && url) {
+		// Before the custom option had its own credential type, it saved an OpenAI credential with a URL.
+		// The server keeps a redacted key only within one credential type, so the key field starts empty.
+		const apiKey = readString(data, 'apiKey');
+		const hasKey = apiKey !== '' && apiKey !== CREDENTIAL_EMPTY_VALUE;
+		modelProvider.value = 'custom';
+		setInlineCredential({ url, authentication: hasKey ? 'bearer' : 'none' });
+	} else {
+		modelApiKey.value = readString(data, 'apiKey');
+	}
 	if (rememberProvider) hydratedModelProvider.value = modelProvider.value;
 }
 
@@ -432,7 +556,7 @@ watch(
 	async ([open]) => {
 		if (!open) return;
 		await hydrate();
-		if (props.step === 'model' && modelProvider.value !== 'custom') {
+		if (props.step === 'model' && !inlineCredentialType.value) {
 			void store.loadModelCatalog();
 		}
 	},
@@ -442,9 +566,11 @@ watch(
 watch(
 	[
 		modelProvider,
+		inlineCredentialType,
 		modelApiKey,
-		modelBaseUrl,
+		() => JSON.stringify(inlineCredential.credentialData.value),
 		modelName,
+		modelApiFormat,
 		sandboxProvider,
 		sandboxServiceUrl,
 		sandboxApiKey,
@@ -473,10 +599,39 @@ async function selectModelProvider(provider: unknown): Promise<void> {
 	}
 	selectedExistingCredentialId.value = '';
 	modelProvider.value = next.id;
+	chosenCredentialType.value = '';
 	modelApiKey.value = '';
-	modelBaseUrl.value = '';
+	setInlineCredential();
 	modelName.value = INSTANCE_AI_CURATED_MODELS[next.id][0] ?? '';
-	if (next.id !== 'custom') void store.loadModelCatalog();
+	modelApiFormat.value = 'auto';
+	if (!inlineCredentialType.value) void store.loadModelCatalog();
+}
+
+function selectSignIn(value: unknown): void {
+	const next = modelConfig.value.credentialTypes.find((type) => type === value);
+	if (!next || next === inlineCredentialType.value) return;
+	const current = inlineCredential.credentialData.value;
+	chosenCredentialType.value = next;
+	// The types of one option share fields, such as the region, so their values stay
+	setInlineCredential(current);
+}
+
+function selectModelApiFormat(format: unknown): void {
+	const next = modelApiFormatItems.value.find(({ value }) => value === format);
+	if (next) modelApiFormat.value = next.value;
+}
+
+/**
+ * Stages the API format when it changed. Another credential or provider starts
+ * on automatic. The assigned credential keeps its format, and the control shows
+ * again when the dialog opens for it.
+ */
+function stageModelApiFormat(): void {
+	if (modelApiFormatLocked.value) return;
+	if (selectedExistingCredentialId.value === store.settings?.modelCredentialId) return;
+	if (chosenModelApiFormat.value !== (store.settings?.modelApiFormat ?? 'auto')) {
+		store.setField('modelApiFormat', chosenModelApiFormat.value);
+	}
 }
 
 function selectSandboxProvider(provider: unknown): void {
@@ -498,10 +653,21 @@ function selectSearchProvider(provider: unknown): void {
 }
 
 function modelConnection(): InstanceAiConnectionUpdate {
+	const type = inlineCredentialType.value;
+	if (type) {
+		const values = inlineCredential.credentialData.value;
+		if (!inlineCredentialForm.value?.fields) return { type, data: values };
+		// Only the shown fields go out, so a value typed for another sign-in method is not saved
+		const data = Object.fromEntries(
+			inlineCredentialFields.value.flatMap(({ name }) =>
+				name in values ? [[name, values[name]]] : [],
+			),
+		);
+		return { type, data: { ...inlineCredentialForm.value.fixedValues, ...data } };
+	}
 	const data: Record<string, unknown> = {};
 	if (modelApiKey.value.trim()) data.apiKey = modelApiKey.value.trim();
-	if (modelProvider.value === 'custom') data.url = modelBaseUrl.value.trim();
-	return { type: modelConfig.value.credentialType, data };
+	return { type: modelConfig.value.credentialTypes[0], data };
 }
 
 function sandboxConnection(): InstanceAiConnectionUpdate | undefined {
@@ -537,6 +703,7 @@ async function saveVerifiedModel(): Promise<boolean> {
 	} else {
 		store.setField('modelConnection', modelConnection());
 		store.setField('modelName', modelName.value.trim());
+		stageModelApiFormat();
 	}
 	if (sandboxEnvManaged.value && store.settings?.sandboxEnabled !== true) {
 		store.setField('sandboxEnabled', true);
@@ -576,6 +743,7 @@ async function saveExistingCredential(): Promise<boolean> {
 	if (props.step === 'model') {
 		store.setField('modelCredentialId', credential.id);
 		store.setField('modelName', modelName.value.trim());
+		stageModelApiFormat();
 	} else if (props.step === 'sandbox') {
 		const provider = credential.type === 'daytonaApi' ? 'daytona' : 'n8n-sandbox';
 		store.setField('daytonaCredentialId', provider === 'daytona' ? credential.id : null);
@@ -611,11 +779,21 @@ async function verifyExistingCredential(): Promise<InstanceAiVerificationRespons
 }
 
 async function runVerification(): Promise<InstanceAiVerificationResponse | null> {
+	// The model check sends a real request, which the test of a credential does not always do
+	if (props.step === 'model' && selectedExistingCredentialId.value) {
+		return await store.verifyModel({
+			credentialId: selectedExistingCredentialId.value,
+			modelName: modelName.value.trim(),
+		});
+	}
 	if (selectedExistingCredentialId.value) return await verifyExistingCredential();
 	if (props.step === 'model') {
 		return await store.verifyModel({
 			...(modelConnectionLocked.value ? {} : { connection: modelConnection() }),
 			modelName: modelName.value.trim(),
+			...(chosenModelApiFormat.value !== 'auto'
+				? { modelApiFormat: chosenModelApiFormat.value }
+				: {}),
 		});
 	}
 	if (props.step === 'sandbox') {
@@ -837,28 +1015,36 @@ const stepLede = computed(() => {
 						</N8nInputLabel>
 
 						<N8nInputLabel
-							v-if="
-								modelProvider === 'custom' &&
-								!modelConnectionLocked &&
-								!selectedExistingCredentialId
-							"
+							v-if="inlineCredentialEditable && signInItems.length > 1"
 							:class="$style.compactLabel"
-							:label="i18n.baseText('instanceAi.onboarding.model.baseUrl')"
-							input-name="assistant-model-base-url"
+							:label="i18n.baseText('instanceAi.onboarding.model.signIn.label')"
+							input-name="assistant-model-sign-in"
 						>
-							<N8nInput
-								id="assistant-model-base-url"
-								v-model="modelBaseUrl"
-								class="ph-no-capture"
-								type="text"
-								autocomplete="off"
-								:spellcheck="false"
-								placeholder="http://ollama.internal:11434/v1"
-								data-test-id="assistant-model-base-url"
+							<N8nSelect2
+								id="assistant-model-sign-in"
+								:model-value="inlineCredentialType"
+								:items="signInItems"
+								size="large"
+								:aria-label="i18n.baseText('instanceAi.onboarding.model.signIn.label')"
+								data-test-id="assistant-model-sign-in"
+								@update:model-value="selectSignIn"
 							/>
 						</N8nInputLabel>
 
+						<CredentialInputs
+							v-if="inlineCredentialEditable && inlineCredentialType"
+							:class="[$style.inlineCredentialFields, 'ph-no-capture']"
+							documentation-url=""
+							data-test-id="assistant-model-credential-fields"
+							:credential-type="inlineCredentialType"
+							:credential-properties="inlineCredentialFields"
+							:credential-data="inlineCredential.credentialData.value"
+							@update="inlineCredential.onDataChange"
+						/>
+
+						<!-- An option without an API key shows no key field. A saved custom endpoint can hold a key, so it shows the masked key. -->
 						<N8nInputLabel
+							v-else-if="modelConfig.placeholder !== undefined || modelProvider === 'custom'"
 							:class="$style.compactLabel"
 							:label="i18n.baseText('instanceAi.onboarding.model.apiKey')"
 							input-name="assistant-model-api-key"
@@ -920,7 +1106,7 @@ const stepLede = computed(() => {
 								v-model="modelName"
 								class="ph-no-capture"
 								:disabled="modelNameLocked || readOnly"
-								:placeholder="modelNameLocked ? STATIC_SECRET_MASK : 'qwen3-coder'"
+								:placeholder="modelNameLocked ? STATIC_SECRET_MASK : modelConfig.modelPlaceholder"
 								:spellcheck="false"
 								:data-test-id="
 									surface === 'settings' ? 'n8n-agent-model-name-input' : 'assistant-model-name'
@@ -928,19 +1114,50 @@ const stepLede = computed(() => {
 							/>
 						</N8nInputLabel>
 						<N8nText
-							v-if="modelProvider === 'anthropic' && !modelNameLocked"
+							v-if="modelHint && !modelNameLocked"
 							step="xs"
 							color="text-light"
 							:class="$style.fieldHint"
 						>
-							{{ i18n.baseText('instanceAi.onboarding.model.anthropicHint') }}
+							{{ modelHint }}
+						</N8nText>
+
+						<N8nInputLabel
+							v-if="showModelApiFormat"
+							:class="$style.compactLabel"
+							:label="i18n.baseText('instanceAi.onboarding.model.apiFormat.label')"
+							input-name="assistant-model-api-format"
+						>
+							<N8nInput
+								v-if="modelApiFormatLocked"
+								id="assistant-model-api-format"
+								:model-value="STATIC_SECRET_MASK"
+								disabled
+								data-test-id="assistant-model-api-format"
+							/>
+							<N8nSelect2
+								v-else
+								id="assistant-model-api-format"
+								:model-value="modelApiFormat"
+								:items="modelApiFormatItems"
+								size="large"
+								:aria-label="i18n.baseText('instanceAi.onboarding.model.apiFormat.label')"
+								data-test-id="assistant-model-api-format"
+								@update:model-value="selectModelApiFormat"
+							/>
+						</N8nInputLabel>
+						<N8nText
+							v-if="showModelApiFormat && !modelApiFormatLocked"
+							step="xs"
+							color="text-light"
+							:class="$style.fieldHint"
+						>
+							{{ modelConfig.apiFormatHint ? i18n.baseText(modelConfig.apiFormatHint) : '' }}
 						</N8nText>
 					</div>
 
 					<N8nCallout
-						v-if="
-							modelProvider === 'custom' && !modelConnectionLocked && !selectedExistingCredentialId
-						"
+						v-if="inlineCredentialEditable && modelProvider === 'custom'"
 						theme="warning"
 						icon="triangle-alert"
 					>
@@ -1046,6 +1263,7 @@ const stepLede = computed(() => {
 								type="text"
 								autocomplete="off"
 								:spellcheck="false"
+								:disabled="readOnly"
 								placeholder="http://sandbox.internal:3200"
 								data-test-id="assistant-sandbox-url"
 							/>
@@ -1409,6 +1627,17 @@ const stepLede = computed(() => {
 	flex-direction: column;
 	gap: var(--spacing--xs);
 	min-width: 0;
+}
+
+// The credential fields keep the spacing of the fields around them
+.inlineCredentialFields {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--xs);
+
+	> form {
+		margin-bottom: 0;
+	}
 }
 
 .compactLabel :global(.n8n-input-label) {

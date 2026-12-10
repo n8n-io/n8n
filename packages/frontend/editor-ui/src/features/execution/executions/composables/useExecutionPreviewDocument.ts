@@ -1,10 +1,10 @@
-import { computed, ref, shallowRef, toValue, type MaybeRefOrGetter } from 'vue';
+import { computed, ref, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue';
 import { isTerminalExecutionStatus } from 'n8n-workflow';
 import type { IWorkflowDb } from '@/Interface';
 import type { IExecutionResponse } from '@/features/execution/executions/executions.types';
 import { MAX_PREVIEW_EXECUTIONS_IN_MEMORY } from '@/app/constants';
 import { useI18n } from '@n8n/i18n';
-import { useToast } from '@n8n/composables/useToast';
+import { useToast, type NotificationHandle } from '@n8n/composables/useToast';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useExternalHooks } from '@/app/composables/useExternalHooks';
 import { useWorkflowNormalization } from '@/app/composables/useWorkflowNormalization';
@@ -36,6 +36,7 @@ import {
 	releaseWorkflowErrorNudge,
 	useWorkflowErrorNudge,
 } from '@/features/ai/instanceAi/workflowErrorNudge/composables/useWorkflowErrorNudge';
+import { useSelfHealingStatus } from '@/features/shared/selfHealing/useSelfHealingStatus';
 import { useLogsStore } from '@/app/stores/logs.store';
 
 export interface UseExecutionPreviewDocumentOptions {
@@ -58,6 +59,7 @@ export function useExecutionPreviewDocument(options: UseExecutionPreviewDocument
 	const i18n = useI18n();
 	const toast = useToast();
 	const { triggerOnWorkflowError } = useWorkflowErrorNudge();
+	const { getExecutionStatus } = useSelfHealingStatus();
 	const telemetry = useTelemetry();
 	const externalHooks = useExternalHooks();
 	const workflowsStore = useWorkflowsStore();
@@ -93,6 +95,9 @@ export function useExecutionPreviewDocument(options: UseExecutionPreviewDocument
 	 * ids to protect even after a failed load nulled `documentStore`.
 	 */
 	let previewWorkflowId: string | undefined;
+
+	/** The error toast this preview showed last. */
+	let executionErrorToast: NotificationHandle | undefined;
 
 	/**
 	 * Marks an execution as most-recently-used. `Set` preserves insertion order
@@ -173,7 +178,7 @@ export function useExecutionPreviewDocument(options: UseExecutionPreviewDocument
 		title: string,
 		message: Parameters<typeof toast.showMessage>[0]['message'],
 	) {
-		toast.showMessage({
+		executionErrorToast = toast.showMessage({
 			title,
 			message,
 			type: 'error',
@@ -181,8 +186,19 @@ export function useExecutionPreviewDocument(options: UseExecutionPreviewDocument
 			customClass: WORKFLOW_ERROR_NUDGE_TOAST_CUSTOM_CLASS,
 			onClose: () => releaseWorkflowErrorNudge(executionId),
 		});
-		triggerOnWorkflowError(executionId, workflowId, { reopen: true });
+		if (!getExecutionStatus(executionId)) {
+			triggerOnWorkflowError(executionId, workflowId, { reopen: true });
+		}
 	}
+
+	// A self-healing result replaces "Fix with n8n Assistant", so the preview header shows "View fix".
+	// The status can load after the toast, so withdraw the nudge then too, but only this execution's.
+	watch(
+		() => getExecutionStatus(toValue(options.executionId)),
+		(status) => {
+			if (status) releaseWorkflowErrorNudge(toValue(options.executionId));
+		},
+	);
 
 	async function load(): Promise<void> {
 		const executionId = toValue(options.executionId);
@@ -191,6 +207,7 @@ export function useExecutionPreviewDocument(options: UseExecutionPreviewDocument
 		isLoading.value = true;
 		loadError.value = null;
 		dismissWorkflowErrorNudge();
+		executionErrorToast?.close();
 
 		try {
 			const data =

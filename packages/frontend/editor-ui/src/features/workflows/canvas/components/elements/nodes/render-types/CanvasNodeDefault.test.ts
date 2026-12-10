@@ -1,6 +1,6 @@
 import { createComponentRenderer } from '@/__tests__/render';
 import { type MockedStore, mockedStore } from '@/__tests__/utils';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	createCanvasNodeProvide,
 	createCanvasProvide,
@@ -556,6 +556,28 @@ describe('CanvasNodeDefault', () => {
 			});
 
 			expect(getByTestId('canvas-configuration-node')).toMatchSnapshot();
+		});
+
+		it('should show the full name as the label title', () => {
+			const label = 'Send a message in Slack to the support channel';
+			const { getByText } = renderComponent({
+				global: {
+					stubs,
+					provide: {
+						...createCanvasNodeProvide({
+							label,
+							data: {
+								render: {
+									type: CanvasNodeRenderType.Default,
+									options: { configuration: true },
+								},
+							},
+						}),
+					},
+				},
+			});
+
+			expect(getByText(label)).toHaveAttribute('title', label);
 		});
 
 		it('should render configurable configuration node correctly', () => {

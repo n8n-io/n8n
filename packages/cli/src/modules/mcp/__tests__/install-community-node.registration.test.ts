@@ -72,7 +72,6 @@ vi.mock('@n8n/permissions', async (importOriginal) => ({
 const hasGlobalScope = vi.mocked(permissions.hasGlobalScope);
 
 const mcpFeatureFlags = (overrides: Partial<McpFeatureFlags> = {}): McpFeatureFlags => ({
-	mcpApps: { enabled: false, variant: 'unassigned' },
 	instanceContextEnabled: false,
 	...overrides,
 });
@@ -122,7 +121,6 @@ describe('install_community_node registration', () => {
 					rest: 'rest',
 					mcpBuilderEnabled: builderEnabled,
 				},
-				tags: { disabled: false },
 				diagnostics: { enabled: false, frontendConfig: '' },
 				instanceSettingsLoader: { communityPackagesManagedByEnv: managedByEnv },
 			}),
@@ -156,6 +154,9 @@ describe('install_community_node registration', () => {
 			mockInstance(McpPostSaveMetricsService),
 			mockInstance(ModuleRegistry, {
 				isActive: vi.fn().mockImplementation((name: string) => name === 'community-packages'),
+				settings: {
+					get: (name: string) => (name === 'mcp' ? { preferencesEnabled: true } : undefined),
+				} as unknown as ModuleRegistry['settings'],
 			}),
 			mockInstance(EventService),
 			mockInstance(FolderService),

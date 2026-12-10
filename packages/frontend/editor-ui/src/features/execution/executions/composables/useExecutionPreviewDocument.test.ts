@@ -1,7 +1,8 @@
-import { ref } from 'vue';
+import { nextTick, ref } from 'vue';
 import { setActivePinia, getActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 import { mock } from 'vitest-mock-extended';
+import { createRunExecutionData, NodeOperationError } from 'n8n-workflow';
 import { STORES } from '@n8n/stores';
 import { createTestNode, createTestWorkflow } from '@/__tests__/mocks';
 import { mockedStore } from '@/__tests__/utils';
@@ -25,10 +26,38 @@ import {
 	useExecutionDataStore,
 } from '@/app/stores/executionData.store';
 import { useLogsStore } from '@/app/stores/logs.store';
+import { useToast } from '@n8n/composables/useToast';
+import { getExecutionSelfHealingStatuses } from '@/features/shared/selfHealing/selfHealing.api';
+import { setSelfHealingAvailability } from '@/features/shared/selfHealing/selfHealing.test.utils';
+import {
+	clearSelfHealingStatusCache,
+	useSelfHealingStatus,
+} from '@/features/shared/selfHealing/useSelfHealingStatus';
+import {
+	isWorkflowErrorNudgeVisible,
+	resetWorkflowErrorNudge,
+	useWorkflowErrorNudge,
+	WORKFLOW_ERROR_NUDGE_SHOW_DELAY_MS,
+} from '@/features/ai/instanceAi/workflowErrorNudge/composables/useWorkflowErrorNudge';
 import { useExecutionPreviewDocument } from './useExecutionPreviewDocument';
 
+// The nudge needs a ready Assistant to show.
+vi.mock(
+	'@/features/ai/instanceAi/composables/useInstanceAiAvailability',
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import('@/features/ai/instanceAi/composables/useInstanceAiAvailability')
+		>()),
+		useInstanceAiReady: () => ({ value: true }),
+	}),
+);
+
+vi.mock('@/features/shared/selfHealing/selfHealing.api', () => ({
+	getExecutionSelfHealingStatuses: vi.fn(),
+}));
+
 vi.mock('@n8n/composables/useToast', () => {
-	const showMessage = vi.fn();
+	const showMessage = vi.fn(() => ({ close: vi.fn() }));
 	const showError = vi.fn();
 	return {
 		useToast: () => ({ showMessage, showError }),
@@ -45,6 +74,7 @@ vi.mock('@/app/composables/useExternalHooks', () => ({
 
 const WORKFLOW_ID = 'test-workflow';
 const EXECUTION_ID = 'execution-1';
+const showMessage = vi.mocked(useToast().showMessage);
 
 function createExecution(overrides: Partial<IExecutionResponse> = {}): IExecutionResponse {
 	return {
@@ -117,6 +147,7 @@ describe('useExecutionPreviewDocument', () => {
 		);
 		workflowsStore = mockedStore(useWorkflowsStore);
 		workflowsStore.getExecution = vi.fn().mockResolvedValue(createExecution());
+		showMessage.mockClear();
 	});
 
 	it('opens the logs panel when the execution data is too large to display', async () => {
@@ -231,6 +262,118 @@ describe('useExecutionPreviewDocument', () => {
 		await preview.load();
 
 		expect(workflowsStore.getExecution).toHaveBeenCalledTimes(2);
+	});
+
+	describe('execution error toast', () => {
+		function createFailedExecution(id: string): IExecutionResponse {
+			return createExecution({
+				id,
+				finished: false,
+				status: 'error',
+				data: createRunExecutionData({
+					resultData: {
+						runData: { 'Node A': [] },
+						lastNodeExecuted: 'Node A',
+						error: new NodeOperationError(createTestNode({ name: 'Node A' }), 'Node failed'),
+					},
+				}),
+			});
+		}
+
+		it('shows one sticky error toast when the loaded execution failed', async () => {
+			workflowsStore.getExecution = vi.fn().mockResolvedValue(createFailedExecution(EXECUTION_ID));
+
+			const preview = useExecutionPreviewDocument({ executionId: () => EXECUTION_ID });
+			await preview.load();
+
+			expect(showMessage).toHaveBeenCalledTimes(1);
+			expect(showMessage).toHaveBeenCalledWith(
+				expect.objectContaining({ type: 'error', duration: 0 }),
+			);
+		});
+
+		describe('Fix with n8n Assistant', () => {
+			async function loadFixReadyStatus(executionId: string) {
+				vi.mocked(getExecutionSelfHealingStatuses).mockResolvedValue({
+					[executionId]: {
+						resultId: 'res-1',
+						projectId: 'proj-1',
+						workflowId: WORKFLOW_ID,
+						outcome: 'fix_ready',
+					},
+				});
+				await useSelfHealingStatus().fetchExecutionStatuses([executionId]);
+				await nextTick();
+			}
+
+			function isNudgeShownAfterDelay() {
+				vi.advanceTimersByTime(WORKFLOW_ERROR_NUDGE_SHOW_DELAY_MS);
+				return isWorkflowErrorNudgeVisible.value;
+			}
+
+			beforeEach(() => {
+				vi.useFakeTimers();
+				resetWorkflowErrorNudge();
+				clearSelfHealingStatusCache();
+				setSelfHealingAvailability();
+				workflowsStore.getExecution = vi
+					.fn()
+					.mockResolvedValue(createFailedExecution(EXECUTION_ID));
+			});
+
+			afterEach(() => {
+				vi.useRealTimers();
+			});
+
+			it('is not offered when self-healing already has a result for the execution', async () => {
+				await loadFixReadyStatus(EXECUTION_ID);
+
+				const preview = useExecutionPreviewDocument({ executionId: () => EXECUTION_ID });
+				await preview.load();
+
+				expect(showMessage).toHaveBeenCalledTimes(1);
+				expect(isNudgeShownAfterDelay()).toBe(false);
+			});
+
+			it('is withdrawn when the self-healing result loads after the toast', async () => {
+				const preview = useExecutionPreviewDocument({ executionId: () => EXECUTION_ID });
+				await preview.load();
+				expect(isNudgeShownAfterDelay()).toBe(true);
+
+				await loadFixReadyStatus(EXECUTION_ID);
+
+				expect(isWorkflowErrorNudgeVisible.value).toBe(false);
+			});
+
+			it('stays on the toast of another failed execution when the statuses load again', async () => {
+				await loadFixReadyStatus(EXECUTION_ID);
+				const preview = useExecutionPreviewDocument({ executionId: () => EXECUTION_ID });
+				await preview.load();
+
+				useWorkflowErrorNudge().triggerOnWorkflowError('execution-2', WORKFLOW_ID);
+				expect(isNudgeShownAfterDelay()).toBe(true);
+
+				await loadFixReadyStatus(EXECUTION_ID);
+
+				expect(isWorkflowErrorNudgeVisible.value).toBe(true);
+			});
+		});
+
+		it("closes the previous execution's error toast when the next execution loads", async () => {
+			const previousToast = { close: vi.fn() };
+			const nextToast = { close: vi.fn() };
+			showMessage.mockReturnValueOnce(previousToast).mockReturnValueOnce(nextToast);
+			const executionId = ref('execution-previous');
+			workflowsStore.getExecution = vi.fn(async (id: string) => createFailedExecution(id));
+
+			const preview = useExecutionPreviewDocument({ executionId });
+			await preview.load();
+			executionId.value = 'execution-next';
+			await preview.load();
+
+			expect(previousToast.close).toHaveBeenCalled();
+			expect(nextToast.close).not.toHaveBeenCalled();
+		});
 	});
 
 	it('sets loadError and keeps the document store empty when the fetch fails', async () => {

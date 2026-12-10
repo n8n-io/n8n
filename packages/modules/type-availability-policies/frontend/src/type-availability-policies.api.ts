@@ -3,11 +3,22 @@ import type {
 	AvailableTypesResponse,
 	CredentialTransferPreview,
 	CredentialTypePolicyEffectivePublicDto,
+	CredentialTypeUsageResponse,
+	DeleteProjectPolicyQueryDto,
 	FolderTransferPreview,
 	InstanceTypeAccessResponse,
+	InstanceTypeAccessWriteResult,
+	NodeTypeUsageResponse,
 	PolicyEffectivePublicDto,
-	PolicyEffectiveWriteResultPublicDto,
+	ProjectPoliciesResponse,
+	ProjectPolicySummary,
+	ProjectTypeAccessResponse,
+	ProjectTypeAccessWriteResult,
+	SetInstanceTypeAccessDto,
+	SetProjectTypeAccessDto,
 	SubWorkflowPolicyCheckResponse,
+	TypeProjectAccessResponse,
+	TypeProjectPoliciesResponse,
 	WorkflowTransferPreview,
 } from '@n8n/api-types';
 import { get, makeRestApiRequest } from '@n8n/rest-api-client';
@@ -27,16 +38,7 @@ type InstancePolicyByKind = {
 export type InstancePolicy<K extends RestrictedTypeKind> = InstancePolicyByKind[K];
 
 /** Rules that saved but deserve a second look. Both kinds return the same shape. */
-export type PolicyRuleWarnings = PolicyEffectiveWriteResultPublicDto['warnings'];
-
-export type InstancePolicyWriteResult<K extends RestrictedTypeKind> = InstancePolicy<K> & {
-	warnings: PolicyRuleWarnings;
-};
-
-export type InstancePolicyContent<K extends RestrictedTypeKind> = Pick<
-	InstancePolicy<K>,
-	'rules' | 'defaultAction'
->;
+export type PolicyRuleWarnings = PolicyEffectivePublicDto['warnings'];
 
 const INSTANCE_POLICY_ENDPOINT = {
 	node: '/node-type-policies/instance',
@@ -50,24 +52,174 @@ export async function fetchInstancePolicy<K extends RestrictedTypeKind>(
 	return await makeRestApiRequest(context, 'GET', INSTANCE_POLICY_ENDPOINT[kind]);
 }
 
-/** Fails with 409 when `version` is not the current version of the policy. */
-export async function saveInstancePolicy<K extends RestrictedTypeKind>(
+/**
+ * Gives each type in `changes` its access in one write, so either all of them change or none
+ * does. The server places the rules. Returns the access of the types under the saved version, in
+ * the shape of `fetchInstanceAccess` with the same `query`. Fails with 409 when `version` is not
+ * the current version of the policy.
+ */
+export async function setInstanceTypeAccess<K extends RestrictedTypeKind>(
 	context: IRestApiContext,
 	kind: K,
-	policy: InstancePolicyContent<K> & { version: number },
-): Promise<InstancePolicyWriteResult<K>> {
-	return await makeRestApiRequest(context, 'PUT', INSTANCE_POLICY_ENDPOINT[kind], {
-		rules: policy.rules,
-		defaultAction: policy.defaultAction,
-		version: policy.version,
-	});
+	body: SetInstanceTypeAccessDto,
+	query?: { includeUninstalledCommunityTypes?: boolean },
+): Promise<InstancePolicy<K> & InstanceTypeAccessWriteResult> {
+	const search = query?.includeUninstalledCommunityTypes
+		? '?includeUninstalledCommunityTypes=true'
+		: '';
+	return await makeRestApiRequest(
+		context,
+		'PATCH',
+		`${INSTANCE_POLICY_ENDPOINT[kind]}/access${search}`,
+		body,
+	);
 }
 
 export async function fetchInstanceAccess(
 	context: IRestApiContext,
 	kind: RestrictedTypeKind,
+	query?: { includeUninstalledCommunityTypes?: boolean },
 ): Promise<InstanceTypeAccessResponse> {
-	return await makeRestApiRequest(context, 'GET', `${INSTANCE_POLICY_ENDPOINT[kind]}/access`);
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`${INSTANCE_POLICY_ENDPOINT[kind]}/access`,
+		query,
+	);
+}
+
+const PROJECT_POLICY_ENDPOINT = {
+	node: 'node-type-policies',
+	credential: 'credential-type-policies',
+} as const satisfies Record<RestrictedTypeKind, string>;
+
+const projectPolicyEndpoint = (kind: RestrictedTypeKind, projectId: string) =>
+	`/projects/${projectId}/${PROJECT_POLICY_ENDPOINT[kind]}/project`;
+
+/** The usage of the types of one kind in one team project. It has the shape of the instance usage. */
+export async function fetchProjectTypeUsage(
+	context: IRestApiContext,
+	kind: RestrictedTypeKind,
+	projectId: string,
+): Promise<CredentialTypeUsageResponse | NodeTypeUsageResponse> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`/projects/${projectId}/${PROJECT_POLICY_ENDPOINT[kind]}/usage`,
+	);
+}
+
+export async function fetchProjectAccess(
+	context: IRestApiContext,
+	kind: RestrictedTypeKind,
+	projectId: string,
+): Promise<ProjectTypeAccessResponse> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`${projectPolicyEndpoint(kind, projectId)}/access`,
+	);
+}
+
+/**
+ * Gives each type in `body.changes` its access in the project, in one write. `inherit` removes the
+ * rule of the project. Returns the access of the types under the saved version, in the shape of
+ * `fetchProjectAccess`. Fails with 409 when `body.version` is not the current version of the
+ * project policy.
+ */
+export async function setProjectTypeAccess<K extends RestrictedTypeKind>(
+	context: IRestApiContext,
+	kind: K,
+	projectId: string,
+	body: SetProjectTypeAccessDto,
+): Promise<InstancePolicy<K> & ProjectTypeAccessWriteResult> {
+	return await makeRestApiRequest(
+		context,
+		'PATCH',
+		`${projectPolicyEndpoint(kind, projectId)}/access`,
+		body,
+	);
+}
+
+/** The access of one type in every team project. Fails with 404 for a type the instance does not know. */
+export async function fetchTypeProjectAccess(
+	context: IRestApiContext,
+	kind: RestrictedTypeKind,
+	name: string,
+): Promise<TypeProjectAccessResponse> {
+	return await makeRestApiRequest(context, 'GET', `/${kind}-type-policies/project-access`, {
+		name,
+	});
+}
+
+export async function fetchProjectPolicies(
+	context: IRestApiContext,
+): Promise<ProjectPoliciesResponse> {
+	return await makeRestApiRequest(context, 'GET', '/project-policies');
+}
+
+/** Fails with 409 when the project already has a policy for both kinds. */
+export async function createProjectPolicy(
+	context: IRestApiContext,
+	projectId: string,
+): Promise<ProjectPolicySummary> {
+	return await makeRestApiRequest(context, 'POST', '/project-policies', { projectId });
+}
+
+/** The composed policy of one kind in a project. A read returns the warnings that a save returns. */
+export type ProjectPolicy<K extends RestrictedTypeKind> = InstancePolicy<K>;
+
+export type ProjectPolicyByKind = { [K in RestrictedTypeKind]: ProjectPolicy<K> };
+
+/** The policy of one team project. */
+export async function fetchProjectPolicy<K extends RestrictedTypeKind>(
+	context: IRestApiContext,
+	projectId: string,
+	kind: K,
+): Promise<ProjectPolicy<K>> {
+	return await makeRestApiRequest(context, 'GET', projectPolicyEndpoint(kind, projectId));
+}
+
+/** A project policy always covers both kinds, so a page reads them together. */
+export async function fetchProjectPolicyByKind(
+	context: IRestApiContext,
+	projectId: string,
+): Promise<ProjectPolicyByKind> {
+	const [node, credential] = await Promise.all([
+		fetchProjectPolicy(context, projectId, 'node'),
+		fetchProjectPolicy(context, projectId, 'credential'),
+	]);
+	return { node, credential };
+}
+
+/**
+ * Fails with 409 when either kind changed since `versions` was read, and with 404 when the
+ * project has no policy.
+ */
+export async function deleteProjectPolicy(
+	context: IRestApiContext,
+	projectId: string,
+	versions: DeleteProjectPolicyQueryDto,
+): Promise<void> {
+	await makeRestApiRequest(context, 'DELETE', `/project-policies/${projectId}`, versions);
+}
+
+export async function fetchCredentialTypeUsage(
+	context: IRestApiContext,
+): Promise<CredentialTypeUsageResponse> {
+	return await makeRestApiRequest(context, 'GET', '/credential-type-policies/usage');
+}
+
+export async function fetchNodeTypeUsage(context: IRestApiContext): Promise<NodeTypeUsageResponse> {
+	return await makeRestApiRequest(context, 'GET', '/node-type-policies/usage');
+}
+
+/** For each type of one kind, the team projects whose own policy restricts it or opts in to it. */
+export async function fetchTypeProjectPolicies(
+	context: IRestApiContext,
+	kind: RestrictedTypeKind,
+): Promise<TypeProjectPoliciesResponse> {
+	return await makeRestApiRequest(context, 'GET', `/${PROJECT_POLICY_ENDPOINT[kind]}/projects`);
 }
 
 export type CredentialTypeSummary = {
@@ -86,45 +238,52 @@ function toThemed(value: unknown): Themed<string> | undefined {
 	return undefined;
 }
 
-// A type that a later package install adds shows its name until the page reloads.
-const summariesByBaseUrl = new Map<string, Promise<Map<string, CredentialTypeSummary>>>();
-
 /**
- * Credential types by name. Reads the static file that the editor also loads, because the server
- * releases the type descriptions from memory after startup. Each page reads the file once.
+ * Reads the summaries of one kind once for each base URL. A type that a later package install adds
+ * shows its name until the page reloads. A failed or empty read tries again on the next call.
  */
-export async function fetchCredentialTypeSummaries(
-	baseUrl: string,
-): Promise<Map<string, CredentialTypeSummary>> {
-	let summaries = summariesByBaseUrl.get(baseUrl);
-	if (!summaries) {
-		summaries = readCredentialTypeSummaries(baseUrl);
-		summariesByBaseUrl.set(baseUrl, summaries);
-		// A failed or empty read tries again on the next call.
-		void summaries.then(
-			(read) => {
-				if (read.size === 0) summariesByBaseUrl.delete(baseUrl);
-			},
-			() => summariesByBaseUrl.delete(baseUrl),
-		);
-	}
-	return await summaries;
+function readOncePerBaseUrl<T>(
+	read: (baseUrl: string) => Promise<Map<string, T>>,
+): (baseUrl: string) => Promise<Map<string, T>> {
+	const byBaseUrl = new Map<string, Promise<Map<string, T>>>();
+	return async (baseUrl) => {
+		let summaries = byBaseUrl.get(baseUrl);
+		if (!summaries) {
+			summaries = read(baseUrl);
+			byBaseUrl.set(baseUrl, summaries);
+			void summaries.then(
+				(result) => {
+					if (result.size === 0) byBaseUrl.delete(baseUrl);
+				},
+				() => byBaseUrl.delete(baseUrl),
+			);
+		}
+		return await summaries;
+	};
 }
 
-async function readCredentialTypeSummaries(
-	baseUrl: string,
-): Promise<Map<string, CredentialTypeSummary>> {
+/**
+ * Reads a static type file that the editor also loads. The server frees the type descriptions from
+ * memory after startup, so this file is the only place that still has them.
+ */
+async function readTypesFile(baseUrl: string, file: string): Promise<unknown[]> {
 	let types: unknown;
 	// Right after startup the server can still be writing the file, as the editor's own read allows.
 	await retry(
 		async () => {
-			types = await get(baseUrl, 'types/credentials.json');
+			types = await get(baseUrl, file);
 			return Array.isArray(types);
 		},
 		500,
 		5,
 	);
-	if (!Array.isArray(types)) return new Map();
+	return Array.isArray(types) ? types : [];
+}
+
+async function readCredentialTypeSummaries(
+	baseUrl: string,
+): Promise<Map<string, CredentialTypeSummary>> {
+	const types = await readTypesFile(baseUrl, 'types/credentials.json');
 
 	return new Map(
 		types.flatMap((type: unknown) => {
@@ -148,6 +307,52 @@ async function readCredentialTypeSummaries(
 		}),
 	);
 }
+
+export const fetchCredentialTypeSummaries = readOncePerBaseUrl(readCredentialTypeSummaries);
+
+export type NodeTypeSummary = {
+	displayName: string;
+	hidden: boolean;
+	icon?: Themed<string>;
+	iconUrl?: Themed<string>;
+	iconColor?: string;
+};
+
+/** The highest version of a node type description, which can list several. */
+export function latestVersion(version: unknown): number {
+	if (typeof version === 'number') return version;
+	if (!Array.isArray(version)) return 0;
+	return Math.max(0, ...version.filter((value): value is number => typeof value === 'number'));
+}
+
+async function readNodeTypeSummaries(baseUrl: string): Promise<Map<string, NodeTypeSummary>> {
+	const types = await readTypesFile(baseUrl, 'types/nodes.json');
+
+	const latest = new Map<string, { version: number; summary: NodeTypeSummary }>();
+	for (const type of types) {
+		if (!isRecord(type) || typeof type.name !== 'string' || typeof type.displayName !== 'string') {
+			continue;
+		}
+		const version = latestVersion(type.version);
+		const current = latest.get(type.name);
+		if (current && current.version >= version) continue;
+
+		latest.set(type.name, {
+			version,
+			summary: {
+				displayName: type.displayName,
+				hidden: type.hidden === true,
+				icon: toThemed(type.icon),
+				iconUrl: toThemed(type.iconUrl),
+				iconColor: typeof type.iconColor === 'string' ? type.iconColor : undefined,
+			},
+		});
+	}
+
+	return new Map([...latest].map(([name, { summary }]) => [name, summary]));
+}
+
+export const fetchNodeTypeSummaries = readOncePerBaseUrl(readNodeTypeSummaries);
 
 export async function fetchAvailableTypes(
 	context: IRestApiContext,

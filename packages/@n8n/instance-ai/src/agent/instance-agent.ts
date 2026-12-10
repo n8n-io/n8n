@@ -7,6 +7,7 @@ import {
 } from '@n8n/agents';
 import { SPLIT_BUILDER_TOOLS } from '@n8n/api-types';
 
+import { applyAgentOutputLimit } from './apply-agent-output-limit';
 import { applyAgentThinking } from './apply-agent-thinking';
 import {
 	addSafeMcpTools,
@@ -27,6 +28,7 @@ import {
 import { createToolsFromLocalMcpServer } from '../tools/create-tools-from-mcp-server';
 import {
 	ALWAYS_LOADED_TOOL_NAMES,
+	DOMAIN_TOOL_IDS,
 	getMcpToolGroup,
 	getToolGroup,
 	getToolGroupDescription,
@@ -36,6 +38,7 @@ import {
 	buildAgentTraceInputs,
 	mergeTraceRunInputs,
 	modelIdTraceMetadata,
+	setTraceApprovalMode,
 	setTraceModelId,
 	setTracePromptVersion,
 } from '../tracing/langsmith-tracing';
@@ -220,9 +223,20 @@ export async function createInstanceAgent(
 			conversationHistoryEnabled: Boolean(context.conversationHistoryService),
 			preferenceSavingEnabled: Boolean(context.aiPreferenceService),
 			skillManagementEnabled: Boolean(context.skillService),
+			customMcpServersEnabled: Boolean(context.customMcpServerService),
+			agentArchiveEnabled:
+				orchestratorDomainTools.has(DOMAIN_TOOL_IDS.ARCHIVE_AGENT) &&
+				allOrchestratorTools.has(DOMAIN_TOOL_IDS.ARCHIVE_AGENT),
 			// The host only sets `startCloudBrowserTask` when the cloud browser is enabled for the instance.
 			cloudBrowserEnabled: Boolean(orchestrationContext?.startCloudBrowserTask),
 			setupPanelEnabled: isSetupPanelEnabled(context),
+			// After the skill filter, so a disabled tool is not named in the prompt.
+			fileImportEnabled: allOrchestratorTools.has(DOMAIN_TOOL_IDS.IMPORT_FILES),
+			fileListingEnabled: allOrchestratorTools.has(DOMAIN_TOOL_IDS.LIST_FILES),
+			fileSharingEnabled: allOrchestratorTools.has(DOMAIN_TOOL_IDS.SHARE_FILES),
+			fileViewingEnabled: allOrchestratorTools.has(DOMAIN_TOOL_IDS.VIEW_FILE),
+			feedbackToolEnabled: allOrchestratorTools.has(DOMAIN_TOOL_IDS.SEND_FEEDBACK),
+			engineSetup: context.engineSetup,
 			workspaceRoot:
 				orchestrationContext?.workspace && orchestrationContext.workspaceRoot
 					? orchestrationContext.workspaceRoot
@@ -235,6 +249,7 @@ export async function createInstanceAgent(
 		orchestrationContext?.promptConfiguration?.version,
 	);
 	setTraceModelId(orchestrationContext?.tracing, modelId);
+	setTraceApprovalMode(orchestrationContext?.tracing, context.approvalMode);
 	const functionId = 'instance-ai.orchestrator';
 	const telemetry = orchestrationContext?.tracing?.getTelemetry?.({
 		agentRole: 'orchestrator',
@@ -259,6 +274,7 @@ export async function createInstanceAgent(
 	if (options.thinkingEnabled !== false) {
 		applyAgentThinking(agent, modelId);
 	}
+	applyAgentOutputLimit(agent, modelId, options.maxOutputTokens);
 	if (hasDeferrableTools) {
 		// Tool catalog mode keeps the toolset fixed for the whole run, so the prompt cache
 		// survives, and a deferred tool costs one call_tool call instead of a load step.
@@ -303,7 +319,7 @@ export async function createInstanceAgent(
 	if (orchestrationContext?.workspace) agent.workspace(orchestrationContext.workspace);
 	if (skills) {
 		agent.skills(skills);
-		agent.contextCueProvider(createInstanceAiContextCueProvider());
+		agent.contextCueProvider(createInstanceAiContextCueProvider(context.engineSetup));
 	}
 
 	if (options.memory) {

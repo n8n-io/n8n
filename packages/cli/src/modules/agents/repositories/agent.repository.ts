@@ -10,24 +10,27 @@ import type {
 	AgentsListSortBy,
 	AgentVectorStoreProvider,
 	ListAgentsOptions,
+	StoredAgentConfig,
 } from '@n8n/api-types';
-import { GlobalConfig } from '@n8n/config';
 import {
 	AgentTagMapping,
 	BaseRepository,
 	FolderRepository,
 	chunkIds,
 	escapeLike,
+	isUniqueConstraintError,
 	LIKE_ESCAPE_CLAUSE,
 	ServiceAccountRepository,
 	TransactionRunner,
 	type OperationContext,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { UnexpectedError } from '@n8n/errors';
+import { ConflictError, UnexpectedError } from '@n8n/errors';
 import { DataSource, In, IsNull, Not, type SelectQueryBuilder } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
+
+import { AgentKnowledgeDependency } from '@/modules/knowledge/entities';
 
 import {
 	Agent,
@@ -35,6 +38,7 @@ import {
 	type ProjectAgent,
 	type ProjectScoped,
 } from '../entities/agent.entity';
+import { AgentBackgroundJob } from '../entities/agent-background-job.entity';
 import type { AgentDefinitionMetadata } from '../utils/agent-definition';
 
 export interface AgentListResult {
@@ -90,17 +94,48 @@ export type AgentSummaryFilters = {
 export class AgentRepository extends BaseRepository<Agent> {
 	constructor(
 		dataSource: DataSource,
-		transactionRunner: TransactionRunner,
-		private readonly globalConfig: GlobalConfig,
+		private readonly transactions: TransactionRunner,
 		private readonly folderRepository: FolderRepository,
 		private readonly serviceAccountRepository: ServiceAccountRepository,
 	) {
-		super(Agent, dataSource.manager, transactionRunner);
+		super(Agent, dataSource.manager, transactions);
 	}
 
-	/** Whether tags are readable on agents: reads join `agent.tags` only then. */
-	private get tagsEnabled(): boolean {
-		return !this.globalConfig.tags.disabled;
+	async removeAfterApprovalCleanup(
+		id: string,
+		projectId: string,
+		ctx: OperationContext = {},
+	): Promise<void> {
+		await this.transactions.run(ctx, async (ctx) => {
+			const manager = this.managerFor(ctx);
+			// SQLite needs a write before the read. Preserve the authored revision timestamp.
+			await manager.update(
+				Agent,
+				{ id, projectId, scope: projectScope },
+				{ updatedAt: () => '"updatedAt"' },
+			);
+			const agent = await manager.findOne(Agent, {
+				where: { id, projectId, scope: projectScope },
+				lock:
+					manager.connection.options.type === 'postgres'
+						? { mode: 'pessimistic_write' }
+						: undefined,
+			});
+			if (!agent) return;
+			if (
+				agent.approvalWorkflowId ||
+				(await manager.existsBy(AgentBackgroundJob, {
+					parentAgentId: id,
+					kind: 'approval',
+					notifiedAt: IsNull(),
+				}))
+			)
+				throw new ConflictError(
+					'An Agent approval started during cleanup. Stop its session and retry deletion.',
+				);
+			// The row lock also serializes new job references with the final delete.
+			await manager.remove(agent);
+		});
 	}
 
 	/**
@@ -310,9 +345,7 @@ export class AgentRepository extends BaseRepository<Agent> {
 			'activeVersion',
 		);
 
-		if (this.tagsEnabled) {
-			query.leftJoinAndSelect('agent.tags', 'tags');
-		}
+		query.leftJoinAndSelect('agent.tags', 'tags');
 
 		// Only cross-project consumers (MCP settings) label each agent by its home
 		// project; the overview lists don't read it, so they skip the extra join.
@@ -619,7 +652,7 @@ export class AgentRepository extends BaseRepository<Agent> {
 		return projectAgentOrNull(
 			await this.findOne({
 				where: { id, projectId, scope: projectScope },
-				relations: { activeVersion: true, ...(this.tagsEnabled ? { tags: true } : {}) },
+				relations: { activeVersion: true, tags: true },
 			}),
 		);
 	}
@@ -739,42 +772,84 @@ export class AgentRepository extends BaseRepository<Agent> {
 		return projectAgentOrNull(
 			await this.managerFor(ctx).findOne(Agent, {
 				where: { id, scope: projectScope },
-				relations: { activeVersion: true, ...(this.tagsEnabled ? { tags: true } : {}) },
+				relations: { activeVersion: true, tags: true },
 			}),
 		);
 	}
 
+	/** An instance agent by id. Project agents are not returned. */
+	async findInstanceAgentById(id: string): Promise<Agent | null> {
+		return await this.findOne({ where: { id, scope: 'instance' } });
+	}
+
 	/**
-	 * Creates or renames the row of a code-defined instance agent. The row
-	 * anchors threads, executions and queue items through foreign keys. It
-	 * stores no config, because the runtime comes from code.
+	 * Inserts the row of a code-defined instance agent. The row anchors threads,
+	 * executions and queue items through foreign keys. It stores a config only
+	 * for an agent that the runtime builds from its row; the runtime of other
+	 * instance agents comes from code. Returns false when a row with this id
+	 * already exists. On PostgreSQL the transaction is then aborted, so the
+	 * caller must roll it back.
 	 */
-	async ensureInstanceAgent(id: string, name: string): Promise<void> {
-		// Two mains can start at the same time: the second insert of the id must not fail.
-		await this.createQueryBuilder()
-			.insert()
-			.into(Agent)
-			.values({ id, name, scope: 'instance', projectId: null, schema: null })
-			.orIgnore()
-			.execute();
-		const existing = await this.findOneOrFail({
-			select: ['id', 'name', 'scope', 'identityId'],
-			where: { id },
-		});
-		if (existing.scope !== 'instance') {
-			throw new UnexpectedError(`Agent "${id}" exists as a project agent`);
-		}
-		if (existing.name !== name) {
-			await this.runInTransaction({}, async (tx, ctx) => {
-				await tx.update(Agent, { id, scope: 'instance' }, { name });
-				await this.renameIdentity(existing, name, ctx);
-			});
+	async insertInstanceAgent(
+		id: string,
+		name: string,
+		identityId: string,
+		ctx: OperationContext,
+		schema: StoredAgentConfig | null = null,
+	): Promise<boolean> {
+		try {
+			// `schema` is a free-form JSON column, which QueryDeepPartialEntity
+			// cannot express, so cast at this boundary.
+			await this.managerFor(ctx).insert(Agent, {
+				id,
+				name,
+				scope: 'instance',
+				projectId: null,
+				schema,
+				identityId,
+			} as QueryDeepPartialEntity<Agent>);
+			return true;
+		} catch (error) {
+			if (isUniqueConstraintError(error)) return false;
+			throw error;
 		}
 	}
 
-	async findIdentityId(id: string): Promise<string | null> {
-		const agent = await this.findOne({ select: ['identityId'], where: { id } });
-		return agent?.identityId ?? null;
+	/**
+	 * Renames an instance agent and its identity when the name changed. With a
+	 * `schema`, it also replaces the stored config when that differs. Returns
+	 * false when no agent has this id. Throws when the id belongs to a project
+	 * agent.
+	 */
+	async updateInstanceAgentIfExists(
+		id: string,
+		name: string,
+		schema?: StoredAgentConfig,
+	): Promise<boolean> {
+		const existing = await this.findOne({
+			select: ['id', 'name', 'scope', 'identityId', 'schema'],
+			where: { id },
+		});
+		if (!existing) return false;
+		if (existing.scope !== 'instance') {
+			throw new UnexpectedError(`Agent "${id}" exists as a project agent`);
+		}
+		const renamed = existing.name !== name;
+		const reconfigured = schema !== undefined && !isEqual(existing.schema, schema);
+		if (renamed || reconfigured) {
+			await this.runInTransaction({}, async (tx, ctx) => {
+				// The partial-entity type of `update` rejects free-form JSON, same cast as in `insertInstanceAgent`.
+				const changes = { name, ...(reconfigured && { schema }) } as QueryDeepPartialEntity<Agent>;
+				await tx.update(Agent, { id, scope: 'instance' }, changes);
+				if (renamed) await this.renameIdentity(existing, name, ctx);
+			});
+		}
+		return true;
+	}
+
+	/** Deletes the agent row. Rows that reference the agent follow their FK rules. */
+	async deleteById(id: string, ctx: OperationContext): Promise<void> {
+		await this.managerFor(ctx).delete(Agent, { id });
 	}
 
 	/** The agent that acts as this identity, if there is one. */
@@ -808,24 +883,11 @@ export class AgentRepository extends BaseRepository<Agent> {
 		for (const batch of chunkIds(projectIds)) {
 			const agents = await this.find({
 				select: ['identityId'],
-				where: { projectId: In(batch), identityId: Not(IsNull()) },
+				where: { projectId: In(batch) },
 			});
-			for (const { identityId } of agents) {
-				if (identityId) identityIds.push(identityId);
-			}
+			for (const { identityId } of agents) identityIds.push(identityId);
 		}
 		return identityIds;
-	}
-
-	/** Sets the identity only when the agent has none. Returns false when another write set it first. */
-	async linkIdentity(id: string, identityId: string, ctx: OperationContext): Promise<boolean> {
-		const result = await this.managerFor(ctx)
-			.createQueryBuilder()
-			.update(Agent)
-			.set({ identityId })
-			.where('id = :id AND "identityId" IS NULL', { id })
-			.execute();
-		return (result.affected ?? 0) > 0;
 	}
 
 	async findDependencyIndexAgentIdsBatch(
@@ -847,14 +909,44 @@ export class AgentRepository extends BaseRepository<Agent> {
 
 	async findSummariesByIds(
 		ids: string[],
+		{ includeArchived = true }: { includeArchived?: boolean } = {},
 	): Promise<Array<ProjectScoped<Pick<Agent, 'id' | 'name' | 'projectId'>>>> {
 		if (ids.length === 0) return [];
 
 		const agents = await this.find({
 			select: ['id', 'name', 'projectId'],
-			where: { id: In(ids), scope: projectScope },
+			where: {
+				id: In(ids),
+				scope: projectScope,
+				...(includeArchived ? {} : { isArchived: false }),
+			},
 		});
 		return agents.filter(isProjectAgent);
+	}
+
+	/**
+	 * Unarchived agents per knowledge collection. Collections nobody uses are left out.
+	 */
+	async countUnarchivedByKnowledgeCollection(
+		collectionIds: string[],
+	): Promise<Map<string, number>> {
+		const rows = await this.manager
+			.createQueryBuilder(AgentKnowledgeDependency, 'dependency')
+			.innerJoin(Agent, 'agent', 'agent.id = dependency.agentId')
+			.select('dependency.knowledgeCollectionId', 'collectionId')
+			.addSelect('COUNT(*)', 'agentCount')
+			.where('dependency.knowledgeCollectionId IN (:...collectionIds)', { collectionIds })
+			.andWhere('agent.isArchived = :isArchived', { isArchived: false })
+			.andWhere(projectScopeSql)
+			.groupBy('dependency.knowledgeCollectionId')
+			.getRawMany<{ collectionId: string; agentCount: number | string }>();
+
+		return new Map(
+			rows.map((row) => [
+				row.collectionId,
+				Number(row.agentCount), // PostgreSQL returns COUNT as a string.
+			]),
+		);
 	}
 
 	async findByIdInProjects(id: string, projectIds: string[]): Promise<ProjectAgent | null> {
@@ -932,6 +1024,31 @@ export class AgentRepository extends BaseRepository<Agent> {
 			{ availableInMCP, revision: () => 'revision + 1' },
 		);
 		return result.affected ?? 0;
+	}
+
+	/** False when the project agent does not exist. */
+	async findCollectTraces(agentId: string): Promise<boolean> {
+		const agent = await this.findOne({
+			select: ['id', 'collectTraces'],
+			where: { id: agentId, scope: projectScope },
+		});
+		return agent?.collectTraces ?? false;
+	}
+
+	/**
+	 * Skips archived agents. Returns false when no agent matched. The revision stays
+	 * the same, because the choice is not part of the agent config that editors save.
+	 */
+	async setCollectTraces(
+		projectId: string,
+		agentId: string,
+		collectTraces: boolean,
+	): Promise<boolean> {
+		const result = await this.update(
+			{ id: agentId, projectId, scope: projectScope, isArchived: false },
+			{ collectTraces },
+		);
+		return (result.affected ?? 0) > 0;
 	}
 
 	/**
@@ -1226,7 +1343,7 @@ export class AgentRepository extends BaseRepository<Agent> {
 		name: string,
 		ctx: OperationContext,
 	) {
-		if (!previous?.identityId || previous.name === name || name.trim() === '') return;
+		if (!previous || previous.name === name || name.trim() === '') return;
 		await this.serviceAccountRepository.rename(previous.identityId, name, ctx);
 	}
 

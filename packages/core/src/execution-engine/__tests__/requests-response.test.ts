@@ -546,7 +546,7 @@ describe('handleRequests', () => {
 		]);
 	});
 
-	test('keeps request order for the legacy execution order, which enqueues with push', () => {
+	test('enqueues actions in request order before the requesting node for the legacy execution order, which enqueues with push', () => {
 		// ARRANGE
 		const toolA = createNodeData({ name: 'Tool A', type: types.passThrough });
 		const toolB = createNodeData({ name: 'Tool B', type: types.passThrough });
@@ -586,9 +586,9 @@ describe('handleRequests', () => {
 
 		// ASSERT
 		expect(result.nodesToBeExecuted.map((n) => n.inputConnectionData.node)).toEqual([
-			'AI Agent',
 			'Tool A',
 			'Tool B',
+			'AI Agent',
 		]);
 	});
 

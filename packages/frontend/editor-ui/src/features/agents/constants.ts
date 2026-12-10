@@ -23,33 +23,33 @@ export const AGENT_N8N_CHAT_VIEW = 'AgentN8nChatView';
 export const AGENT_N8N_CHAT_LIBRARY_VIEW = 'AgentN8nChatLibraryView';
 
 /**
- * n8n Chat agent search cap, shared by the library view and the "Chat with"
- * picker. Matches the backend filter (`agentListFilterSchema.query` `.max(128)`,
- * `@n8n/api-types`), so a longer search term never reaches the API.
+ * n8n Chat agent search cap for the library view. Matches the backend filter
+ * (`agentListFilterSchema.query` `.max(128)`, `@n8n/api-types`), so a longer
+ * search term never reaches the API.
  */
 export const AGENT_N8N_CHAT_SEARCH_MAX_LENGTH = 128;
 
 export const AGENT_TOOLS_MODAL_KEY = 'agentToolsModal';
 export const AGENT_TOOL_CONFIG_MODAL_KEY = 'agentToolConfigModal';
+export const AGENT_GUARDRAIL_MODAL_KEY = 'agentGuardrailModal';
 export const AGENT_SKILL_MODAL_KEY = 'agentSkillModal';
 export const AGENT_TASK_MODAL_KEY = 'agentTaskModal';
 export const AGENT_SUB_AGENTS_MODAL_KEY = 'agentSubAgentsModal';
 export const AGENT_VECTOR_STORES_MODAL_KEY = 'agentVectorStoresModal';
+export const AGENT_MODEL_COMPARISON_MODAL_KEY = 'agentModelComparisonModal';
+
+// The route names of the model comparison pages. Only this feature links to them.
+export const AGENT_MODEL_COMPARISON_LIST_VIEW = 'AgentModelComparisonListView';
+export const AGENT_MODEL_COMPARISON_REPORT_VIEW = 'AgentModelComparisonReportView';
+
+/** The repeats of a comparison. The backend checks the same limits. */
+export const COMPARISON_REPEATS = { min: 1, max: 5, default: 3 } as const;
 export const AGENT_JSON_IMPORT_MODAL_KEY = 'agentJsonImportModal';
 export const AGENT_CONFIRMATION_MODAL_KEY = 'agentConfirmation';
 export const AGENT_VERSION_METADATA_MODAL_KEY = 'agentVersionMetadata';
-export const AGENT_PUBLISHED_MODAL_KEY = 'agentPublished';
 export const AGENT_UNPUBLISHED_WORKFLOWS_MODAL_KEY = 'agentUnpublishedWorkflows';
 export const AGENT_DUPLICATE_MODAL_KEY = 'agentDuplicateModal';
 export const AGENT_DESCRIPTION_MODAL_KEY = 'agentDescriptionModal';
-
-/**
- * localStorage flag for the "Agent published" confirmation modal's
- * "Don't show again" checkbox — same mechanism as the workflow-side
- * `N8N_HIDE_ACTIVATION_ALERT`.
- */
-export const LOCAL_STORAGE_HIDE_AGENT_PUBLISHED_CONFIRMATION =
-	'N8N_HIDE_AGENT_PUBLISHED_CONFIRMATION';
 
 /** One-time n8n Chat hint popovers: set to `'true'` once the user dismisses the hint. */
 export const N8N_CHAT_HINT_DISMISSED_STORAGE_KEYS = {
@@ -118,3 +118,8 @@ export const PENDING_AGENT_ID_STATE = 'instanceAiPendingAgentId';
  * pending agent id, and out of the URL, for the same reason.
  */
 export const PENDING_AGENT_STARTER_STATE = 'instanceAiPendingAgentStarter';
+
+export const PENDING_ASSISTANT_HANDOFF_STATE = 'agentBuilderPendingAssistantHandoff';
+
+/** The channel modal row and view type of scheduled tasks. It is not a channel platform. */
+export const AGENT_SCHEDULE_VIEW_TYPE = 'schedule';

@@ -200,6 +200,21 @@ describe('InstanceAiModelService', () => {
 			const headers = await headersSentByAnthropicClient();
 			expect(headers.get('x-n8n-feature')).toBeNull();
 		});
+
+		it('gives the client the headers of an endpoint config', async () => {
+			settingsService.resolveModelConfig.mockResolvedValue({
+				kind: 'endpoint',
+				id: 'anthropic/claude-x',
+				url: '',
+				headers: { 'x-team': 'platform' },
+			});
+
+			await service.resolveAgentModelConfig(fakeUser);
+
+			expect(createAnthropic).toHaveBeenCalledWith(
+				expect.objectContaining({ headers: { 'x-team': 'platform' } }),
+			);
+		});
 	});
 
 	describe('isProxyEnabled', () => {
@@ -433,6 +448,23 @@ describe('InstanceAiModelService', () => {
 					id: 'google-vertex-anthropic/claude-opus-4-8' as const,
 				},
 			],
+			[
+				{
+					kind: 'google-vertex' as const,
+					id: 'google-vertex/gemini-4-neon' as const,
+					project: 'acme',
+					location: 'global',
+					clientEmail: 'svc@acme.iam.gserviceaccount.com',
+					privateKey: 'private-key',
+				},
+			],
+			[
+				{
+					kind: 'aws-bedrock' as const,
+					id: 'aws-bedrock/us.anthropic.claude-opus-4-8' as const,
+					region: 'us-east-1',
+				},
+			],
 			[{ provider: 'anthropic.messages', modelId: 'claude-opus-5-5' }],
 		])('uses the main model when no utility model is set for %j', async (mainModel) => {
 			settingsService.getConfiguredUtilityModelName.mockReturnValue('');
@@ -440,6 +472,56 @@ describe('InstanceAiModelService', () => {
 			await expect(
 				service.resolveUtilityModelConfig(fakeUser, mainModel as never, {}),
 			).resolves.toBeUndefined();
+		});
+
+		it('runs configured utility and approval-judge overrides on google-vertex credentials', async () => {
+			settingsService.getConfiguredUtilityModelName.mockReturnValue(
+				'google-vertex/gemini-3.8-flash',
+			);
+			settingsService.getConfiguredApprovalJudgeModelName.mockReturnValue('gemini-3.8-flash');
+			const mainModel = {
+				kind: 'google-vertex' as const,
+				id: 'google-vertex/gemini-4-neon' as const,
+				project: 'acme',
+				location: 'global',
+				clientEmail: 'svc@acme.iam.gserviceaccount.com',
+				privateKey: 'private-key',
+			};
+
+			await expect(service.resolveUtilityModelConfig(fakeUser, mainModel, {})).resolves.toEqual({
+				...mainModel,
+				id: 'google-vertex/gemini-3.8-flash',
+			});
+			await expect(
+				service.resolveApprovalJudgeModelConfig(fakeUser, mainModel, {}),
+			).resolves.toEqual({
+				...mainModel,
+				id: 'google-vertex/gemini-3.8-flash',
+			});
+		});
+
+		it('runs a utility model on a Foundry deployment without the API format of the main model', async () => {
+			settingsService.getConfiguredUtilityModelName.mockReturnValue('phi-4-mini');
+			const connection = {
+				kind: 'azure-openai' as const,
+				endpointType: 'foundry' as const,
+				baseURL: 'https://acme.services.ai.azure.com/openai/v1',
+				apiKey: 'az-key',
+			};
+			// The saved connection pins the Responses API for the main model
+			settingsService.resolveCredentialModelConfig.mockResolvedValueOnce({
+				...connection,
+				id: 'azure-openai/phi-4-mini',
+				apiStyle: 'responses',
+			});
+
+			await expect(
+				service.resolveUtilityModelConfig(
+					fakeUser,
+					{ ...connection, id: 'azure-openai/prod-gpt', apiStyle: 'responses' },
+					{},
+				),
+			).resolves.toEqual({ ...connection, id: 'azure-openai/phi-4-mini' });
 		});
 
 		it('runs a configured utility model on a provider without a default', async () => {
