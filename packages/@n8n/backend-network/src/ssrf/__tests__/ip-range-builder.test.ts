@@ -12,6 +12,13 @@ describe('buildIpRangeList', () => {
 		expect(list.check('8.8.8.8', 'ipv4')).toBe(false);
 	});
 
+	it('should build a list from a scoped IPv6 CIDR range', () => {
+		const { list, issues } = buildIpRangeList(['fe80::1%eth0/64']);
+
+		expect(issues).toEqual([]);
+		expect(list.check('fe80::5', 'ipv6')).toBe(true);
+	});
+
 	it('should build a list from single-host CIDR ranges', () => {
 		const { list, issues } = buildIpRangeList(['127.0.0.1/32', '::1/128']);
 
@@ -53,11 +60,12 @@ describe('buildIpRangeList', () => {
 	});
 
 	it('should reject malformed CIDR forms', () => {
-		const { issues } = buildIpRangeList(['10.0.0.0/8abc', '10.0.0.0/8/extra']);
+		const { issues } = buildIpRangeList(['10.0.0.0/8abc', '10.0.0.0/8/extra', '10.0.0.0/08']);
 
-		expect(issues).toHaveLength(2);
+		expect(issues).toHaveLength(3);
 		expect(issues[0]).toEqual({ entry: '10.0.0.0/8abc', error: 'Invalid CIDR notation' });
 		expect(issues[1]).toEqual({ entry: '10.0.0.0/8/extra', error: 'Invalid CIDR notation' });
+		expect(issues[2]).toEqual({ entry: '10.0.0.0/08', error: 'Invalid CIDR notation' });
 	});
 
 	it('should handle mixed valid and invalid entries', () => {

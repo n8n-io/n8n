@@ -1,6 +1,5 @@
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { BlockList, isIP } from 'node:net';
-import { z } from 'zod/v4';
 
 export interface IpRangeIssue {
 	entry: string;
@@ -50,25 +49,21 @@ export function buildIpRangeList(cidrRanges: readonly string[]): IpRangeBuildRes
 function parseCidr(
 	entry: string,
 ): { network: string; prefix: number; family: 'ipv4' | 'ipv6' } | null {
-	// zod 4's `cidrv6` ignores text after a second `/`, so `fc00::/7/junk` would pass.
-	if (entry.split('/').length !== 2) return null;
+	// Checked with `isIP` and not zod 4's `cidrv6`, which rejects a scoped IPv6
+	// network such as `fe80::1%eth0/64` that the zod 3 `.cidr()` check accepted.
+	const parts = entry.split('/');
+	if (parts.length !== 2 || !/^(0|[1-9]\d{0,2})$/.test(parts[1])) return null;
 
-	const result = cidrSchema.safeParse(entry);
-	if (!result.success) {
-		return null;
-	}
-
-	const [network, prefixStr] = result.data.split('/');
+	const [network, prefixStr] = parts;
 	const family = validateIp(network);
 	if (family === null) {
 		return null;
 	}
 
-	const prefix = Number.parseInt(prefixStr, 10);
+	const prefix = Number(prefixStr);
+	if (prefix > (family === 'ipv4' ? 32 : 128)) return null;
 	return { network, prefix, family };
 }
-
-const cidrSchema = z.union([z.cidrv4(), z.cidrv6()]);
 
 function validateIp(ip: string): 'ipv4' | 'ipv6' | null {
 	const version = isIP(ip);
