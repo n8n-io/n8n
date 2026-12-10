@@ -136,6 +136,12 @@ const surveySchema = z
 		startsAt: dateSchema.optional(),
 		/** The survey stops showing after this date. */
 		endsAt: dateSchema.optional(),
+		/**
+		 * A test send: the survey shows only on these n8n instances (the Instance ID
+		 * in Help > About n8n). A test does not use or start the sender's cooldown, and
+		 * it skips the Enterprise and experienced-user rules, so the tester always sees it.
+		 */
+		testInstances: z.array(z.string().min(1).max(100)).min(1).max(20).optional(),
 		/** Enterprise customers are skipped unless the survey includes them. */
 		includeEnterprise: z.boolean().default(false),
 		/**

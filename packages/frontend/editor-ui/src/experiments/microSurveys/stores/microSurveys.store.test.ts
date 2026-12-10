@@ -1,6 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { nextTick, reactive } from 'vue';
 import { TIME } from '@/app/constants';
+import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import {
 	MICRO_SURVEY_IGNORED_MS,
@@ -128,6 +129,7 @@ describe('useMicroSurveysStore', () => {
 		reactiveUi.npsOpen = false;
 		setActivePinia(createPinia());
 		useSettingsStore().settings.telemetry = { enabled: true };
+		useRootStore().setInstanceId('instance-1');
 		store = useMicroSurveysStore();
 	});
 
@@ -522,6 +524,41 @@ describe('useMicroSurveysStore', () => {
 		expect(updateUserSettings).toHaveBeenCalledTimes(1);
 	});
 
+	it('shows a test send only on the listed instances', () => {
+		posthogState.payload = { surveys: [{ ...survey, testInstances: ['instance-2'] }] };
+		openSurvey();
+		expect(store.activeSurvey).toBeNull();
+
+		posthogState.payload = { surveys: [{ ...survey, testInstances: ['instance-1'] }] };
+		openSurvey();
+		expect(store.activeSurvey?.id).toBe('publish-ease-1');
+	});
+
+	it('shows a test send to new accounts and Enterprise, and never starts the cooldown', async () => {
+		useSettingsStore().settings.license = {
+			...useSettingsStore().settings.license,
+			planName: 'Enterprise',
+		};
+		posthogState.payload = {
+			surveys: [
+				{ ...survey, id: 'test-1', testInstances: ['instance-1'], experiencedUsersOnly: true },
+				{ ...survey, id: 'real-1', includeEnterprise: true, experiencedUsersOnly: false },
+			],
+		};
+
+		openSurvey();
+		expect(store.activeSurvey?.id).toBe('test-1');
+		store.dismiss();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(usersState.currentUser.settings).toEqual({
+			microSurveys: { shown: { 'test-1': 1_800_000_001_000 } },
+		});
+
+		// The real survey from the same sender still shows right after the test.
+		openSurvey();
+		expect(store.activeSurvey?.id).toBe('real-1');
+	});
+
 	it('respects an opt-out saved in another browser', () => {
 		usersState.currentUser.settings = { microSurveys: { optedOutAt: 1 } };
 		store.trigger('workflow_published');
@@ -661,6 +698,7 @@ describe('useMicroSurveysStore', () => {
 		reactivePosthog.payload = { surveys: [{ ...survey, trigger: 'n8n_opened' }] };
 		setActivePinia(createPinia());
 		useSettingsStore().settings.telemetry = { enabled: true };
+		useRootStore().setInstanceId('instance-1');
 		store = useMicroSurveysStore();
 		vi.advanceTimersByTime(1000);
 		expect(store.activeSurvey).toBeNull();
@@ -676,6 +714,7 @@ describe('useMicroSurveysStore', () => {
 		posthogState.payload = { surveys: [{ ...survey, trigger: 'n8n_opened' }] };
 		setActivePinia(createPinia());
 		useSettingsStore().settings.telemetry = { enabled: true };
+		useRootStore().setInstanceId('instance-1');
 		store = useMicroSurveysStore();
 
 		await vi.waitFor(() => {

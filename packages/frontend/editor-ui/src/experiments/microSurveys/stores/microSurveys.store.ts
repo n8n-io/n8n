@@ -2,6 +2,7 @@ import { computed, ref, watch } from 'vue';
 import { defineStore } from 'pinia';
 import { STORES } from '@n8n/stores';
 import type { MicroSurveysState } from 'n8n-workflow';
+import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { NPS_SURVEY_MODAL_KEY, TIME } from '@/app/constants';
@@ -94,6 +95,7 @@ function fitServerLimits(history: MicroSurveyHistory): MicroSurveyHistory {
 
 export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS, () => {
 	const posthog = usePostHog();
+	const rootStore = useRootStore();
 	const settingsStore = useSettingsStore();
 	const usersStore = useUsersStore();
 	const uiStore = useUIStore();
@@ -229,8 +231,17 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 			return lastShownAt !== undefined && Date.now() - lastShownAt < cooldownMs;
 		};
 
-		const eligible = forTrigger.filter(
-			(survey) =>
+		const eligible = forTrigger.filter((survey) => {
+			// A test send shows only on the listed instances, and it skips the audience
+			// rules, so the tester sees exactly what users will see.
+			if (survey.testInstances) {
+				return (
+					survey.testInstances.includes(rootStore.instanceId) &&
+					history.optedOutBy?.[survey.sender] === undefined &&
+					isWithinDates(survey)
+				);
+			}
+			return (
 				// Enterprise customers expect to control what their staff see, so a
 				// survey reaches them only when it says so.
 				(!settingsStore.isEnterprisePlan || survey.includeEnterprise) &&
@@ -239,10 +250,11 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 				history.optedOutBy?.[survey.sender] === undefined &&
 				!isCoolingDown(survey.sender) &&
 				isWithinDates(survey) &&
-				(!survey.audienceFlag || posthog.isFeatureEnabled(survey.audienceFlag)),
-		);
+				(!survey.audienceFlag || posthog.isFeatureEnabled(survey.audienceFlag))
+			);
+		});
 		if (eligible.length === 0) {
-			return `no survey for "${trigger}" fits this user (Enterprise, experienced users, sender opt-out, sender cooldown of ${config.cooldownDays} days, dates or audience flag)`;
+			return `no survey for "${trigger}" fits this user (test instances, Enterprise, experienced users, sender opt-out, sender cooldown of ${config.cooldownDays} days, dates or audience flag)`;
 		}
 
 		return (
@@ -281,7 +293,10 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 			writeHistory({
 				...history,
 				shown: { ...history.shown, [survey.id]: now },
-				lastShownBy: { ...history.lastShownBy, [survey.sender]: now },
+				// A test send never delays the real survey from the same sender.
+				...(!survey.testInstances && {
+					lastShownBy: { ...history.lastShownBy, [survey.sender]: now },
+				}),
 			});
 		}
 
