@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type { AgentJsonConfig } from '@n8n/api-types';
+import type { AgentJsonConfig, DependenciesBatchResponse } from '@n8n/api-types';
 import {
 	createWorkflow,
 	randomCredentialPayload,
@@ -22,6 +22,7 @@ import { AgentHistoryRepository } from '@/modules/agents/repositories/agent-hist
 import { AgentWorkflowDependencyRepository } from '@/modules/agents/repositories/agent-workflow-dependency.repository';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { registerAgentUsageProvider } from '@/modules/agents/register-agent-usage-provider';
+import { WorkflowIndexService } from '@/modules/workflow-index/workflow-index.service';
 
 import { saveCredential } from '../shared/db/credentials';
 import { createDataTable } from '../shared/db/data-tables';
@@ -852,4 +853,106 @@ describe('GET /workflow-dependencies/projects/:projectId/folders/:folderId', () 
 
 		expect(resp.statusCode).toBe(403);
 	});
+});
+
+// CONTEXT-711: a Data Table node can select its table "From list", "By ID" or "By Name".
+// The dependency index must link the workflow to the table in every mode.
+describe('Data table dependencies indexed from Data Table nodes', () => {
+	async function createIndexedWorkflowUsingDataTable(
+		owner: User,
+		name: string,
+		dataTableId: { mode: string; value: string },
+	) {
+		const workflow = await createWorkflow(
+			{
+				name,
+				nodes: [
+					{
+						id: randomUUID(),
+						name: 'Data table',
+						type: 'n8n-nodes-base.dataTable',
+						typeVersion: 1,
+						position: [0, 0],
+						parameters: { operation: 'get', dataTableId: { __rl: true, ...dataTableId } },
+					},
+				],
+			},
+			owner,
+		);
+		// `createWorkflow` seeds only node type rows, so index the workflow again from scratch.
+		const workflowIndexService = Container.get(WorkflowIndexService);
+		await workflowIndexService.removeDependenciesForWorkflow(workflow.id);
+		await workflowIndexService.updateIndexForDraft(workflow);
+		return workflow;
+	}
+
+	async function getDetails(
+		owner: User,
+		resourceIds: string[],
+		resourceType: string,
+	): Promise<DependenciesBatchResponse> {
+		const resp = await testServer
+			.authAgentFor(owner)
+			.post('/workflow-dependencies/details')
+			.send({ resourceIds, resourceType });
+		expect(resp.statusCode).toBe(200);
+		return resp.body.data as DependenciesBatchResponse;
+	}
+
+	it.each([
+		['list', 'id'],
+		['id', 'id'],
+		['name', 'name'],
+	] as const)(
+		'should list the data table as a dependency of a workflow that selects it in "%s" mode',
+		async (mode, valueSource) => {
+			const owner = await createOwner();
+			const project = await projectRepo.getPersonalProjectForUserOrFail(owner.id);
+			const dataTable = await createDataTable(project, { name: `Customers ${mode}` });
+
+			const workflow = await createIndexedWorkflowUsingDataTable(owner, `Uses table by ${mode}`, {
+				mode,
+				value: dataTable[valueSource],
+			});
+
+			const data = await getDetails(owner, [workflow.id], 'workflow');
+
+			expect(data[workflow.id].dependencies).toContainEqual(
+				expect.objectContaining({
+					id: dataTable.id,
+					name: dataTable.name,
+					type: 'dataTableId',
+					projectId: project.id,
+				}),
+			);
+		},
+	);
+
+	it.each([
+		['list', 'id'],
+		['id', 'id'],
+		['name', 'name'],
+	] as const)(
+		'should list a workflow that selects the data table in "%s" mode as a dependent of the data table',
+		async (mode, valueSource) => {
+			const owner = await createOwner();
+			const project = await projectRepo.getPersonalProjectForUserOrFail(owner.id);
+			const dataTable = await createDataTable(project, { name: `Orders ${mode}` });
+
+			const workflow = await createIndexedWorkflowUsingDataTable(owner, `Uses table by ${mode}`, {
+				mode,
+				value: dataTable[valueSource],
+			});
+
+			const data = await getDetails(owner, [dataTable.id], 'dataTable');
+
+			expect(data).toMatchObject({
+				[dataTable.id]: {
+					dependencies: expect.arrayContaining([
+						expect.objectContaining({ id: workflow.id, type: 'workflowParent' }),
+					]),
+				},
+			});
+		},
+	);
 });
