@@ -22,9 +22,9 @@ The component has no slots.
 
 ## Design
 
-- The count is 18px high. The height comes from `--spacing--5xs` block padding, `--line-height--xs`, and a 1px border. No height token is 18px.
+- The count is 18px high. Set its height to `calc(var(--spacing--sm) + var(--spacing--5xs))` and center the text inside it.
 - The inline padding is `--spacing--4xs`, the radius is `--radius--2xs`, and the colors match the `filled` badge.
-- The digits use `tabular-nums`, so a single-digit count stays close to square.
+- The digits use a monospace font and `tabular-nums`, so a single-digit count stays close to square.
 - Set `--n8n-tabs--height` and `--n8n-tabs--tab--gap` on a consumer when its tab bar needs more room for counts.
 
 ## Usage

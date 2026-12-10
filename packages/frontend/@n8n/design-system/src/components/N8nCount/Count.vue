@@ -12,15 +12,13 @@ defineProps<{
 </template>
 
 <style lang="scss" module>
-/**
- * A compact, filled count. The height follows the text and the padding,
- * so the count stays 18px high without a matching height token.
- */
+/** A compact, filled count with a fixed height and centered text. */
 .count {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	padding: var(--spacing--5xs) var(--spacing--4xs);
+	height: calc(var(--spacing--sm) + var(--spacing--5xs));
+	padding-inline: var(--spacing--4xs);
 	border: 1px solid transparent;
 	border-radius: var(--radius--2xs);
 	background: light-dark(var(--color--neutral-200), var(--color--neutral-700));
