@@ -496,6 +496,7 @@ describe('PromotionsService', () => {
 				credentials: [],
 				variables: [],
 				dataTables: [],
+				tags: [],
 			});
 			sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(new Map());
 			gitService.commitAndPush.mockResolvedValue({ commitSha: 'newsha' });
@@ -2841,6 +2842,7 @@ describe('PromotionsService', () => {
 				credentials: [],
 				variables: [],
 				dataTables: [],
+				tags: [],
 			});
 
 			await expect(service.listMissingProjects(ENVIRONMENT_ID)).resolves.toEqual({
@@ -3038,6 +3040,7 @@ describe('PromotionsService', () => {
 			credentials: [],
 			variables: [],
 			dataTables: [],
+			tags: [],
 		};
 		const checked = (applyCheck: PromotionApplyCheck) => ({
 			...applyCheck,
@@ -3102,6 +3105,7 @@ describe('PromotionsService', () => {
 				credentials: [],
 				variables: [],
 				dataTables: [],
+				tags: [],
 			});
 			const movedConflict = async () => {
 				const result = await service.apply(ENVIRONMENT_ID, actor);
@@ -3715,6 +3719,7 @@ describe('PromotionsService', () => {
 				credentials: [],
 				variables: [],
 				dataTables: [],
+				tags: [],
 			};
 			const payments = (projectId: string) => ({
 				path: 'projects/any/folders/payments/folder.json',

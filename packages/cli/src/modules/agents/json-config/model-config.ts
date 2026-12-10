@@ -16,6 +16,7 @@ import { UserError } from '@n8n/errors';
 import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
 import { createAuthFetch, resolveAllowedDomains } from '@/utils/auth-fetch';
 import { AzureFoundryDeploymentsService } from '../azure-foundry-deployments.service';
+import { CHAT_MODEL_NODE_PROVIDER } from './chat-model-node';
 
 export async function resolveCredentialAwareModelConfig(
 	model: string,
@@ -26,6 +27,12 @@ export async function resolveCredentialAwareModelConfig(
 	const apply = (modelConfig: ModelConfig) =>
 		applyAzureResponsesApiStyle(modelConfig, options?.responsesApiEnabled);
 	const { provider, model: modelName } = splitModelId(model);
+	if (provider === CHAT_MODEL_NODE_PROVIDER) {
+		if (!credentialProvider.resolveChatModelNode) {
+			throw new UserError('This agent cannot run a model from a chat model node here.');
+		}
+		return await credentialProvider.resolveChatModelNode(model, credential);
+	}
 	if (provider === 'google-vertex') {
 		const selected = (await credentialProvider.list()).find((entry) => entry.id === credential);
 		if (selected?.type !== 'googleVertexAiApi') {
