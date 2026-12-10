@@ -237,6 +237,27 @@ describe('preload', () => {
 		expect(events(r.lines, 'hit')).toEqual([]);
 	});
 
+	it('returns the original value of an armed after-fault hook when an argument condition fails', async () => {
+		const r = await run(
+			[
+				{
+					...service,
+					point: 'late',
+					method: 'settings',
+					kind: 'fault',
+					arm: 'always',
+					where: [{ path: 'args.0.target', equals: 'x' }],
+				},
+			],
+			`const value = s.settings({ target: 'y' });
+			report('promise', typeof value?.then === 'function');
+			report('value', value);`,
+		);
+		expect(result(r, 'promise')).toBe(false);
+		expect(result(r, 'value')).toEqual({ high: 2, low: 1, interval: 10 });
+		expect(events(r.lines, 'hit')).toEqual([]);
+	});
+
 	it('drops every call while armed and keeps the arm by default', async () => {
 		arm('skip');
 		const r = await run(

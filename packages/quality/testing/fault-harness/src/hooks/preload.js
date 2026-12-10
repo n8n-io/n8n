@@ -135,6 +135,16 @@
 		}
 	}
 
+	/** Checks what can be known before the call: argument conditions, scope and arm. @param {Hook} hook @param {Context} ctx */
+	function mayFire(hook, ctx) {
+		const early = (hook.where || []).filter(
+			(rule) => rule.path !== 'result' && !rule.path.startsWith('result.'),
+		);
+		if (!matches({ ...hook, where: early }, ctx)) return false;
+		if (hook.scope && (!ctx.scope || ctx.scope.fired.has(hook.point))) return false;
+		return isArmed(hook);
+	}
+
 	/** @param {Hook} hook @param {Context} ctx */
 	function shouldFire(hook, ctx) {
 		if (!matches(hook, ctx)) return false;
@@ -168,7 +178,7 @@
 				return result;
 			}
 			if (hook.kind === 'fault' && hook.phase !== 'before') {
-				if (!isArmed(hook)) return original.apply(this, args);
+				if (!mayFire(hook, ctx)) return original.apply(this, args);
 				const result = original.apply(this, args);
 				/** @type {any} */
 				const failed = Promise.resolve(result).then((value) => {
