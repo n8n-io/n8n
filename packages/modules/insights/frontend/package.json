@@ -61,6 +61,7 @@
     "typescript": "catalog:",
     "unplugin-icons": "catalog:frontend",
     "vite": "catalog:",
+    "vite-svg-loader": "catalog:frontend",
     "vitest": "catalog:",
     "vize": "catalog:",
     "vue-tsc": "catalog:frontend"
