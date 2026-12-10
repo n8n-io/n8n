@@ -142,7 +142,7 @@ Paths in `where` and `detail` start at `args`, `this`, `scope.args` or `result`.
 
 ### Network faults
 
-`network.delay(from, to, ms)` delays the traffic that one container sends to another, and `network.cut(from, to)` drops it. `network.restore(from)` removes the fault. A new fault replaces the previous one from the same container. Traffic to other containers does not change.
+`network.delay(from, to, ms)` delays the traffic that one container sends to another, and `network.cut(from, to)` drops it. `network.restore(from)` removes the fault. A new fault from a container replaces its previous fault, even one to a different container. Traffic from other containers does not change.
 
 ## Limits
 
