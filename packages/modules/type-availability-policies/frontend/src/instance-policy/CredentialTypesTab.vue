@@ -45,6 +45,7 @@ defineExpose({ returnFocus: (name: string | undefined) => table.value?.returnFoc
 		ref="table"
 		v-model:selection="selection"
 		:rows="rows"
+		kind="credential"
 		:bulk-busy="bulkBusy"
 		:loading="loading"
 		:search-placeholder="

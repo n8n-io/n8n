@@ -12,7 +12,7 @@ import {
 } from './accessOptions';
 import { findPopupItem, MENU_ITEM, OPTION, popupLabels } from '../__tests__/popups';
 import { FINANCE } from '../__tests__/projects';
-import { accessFilter, rowCheckbox } from '../__tests__/table';
+import { accessFilter, pageCheckbox, rowCheckbox } from '../__tests__/table';
 
 const row = (
 	name: string,
@@ -61,6 +61,7 @@ const setup = (rows = ROWS, props: Partial<InstanceType<typeof TypeAccessTable>[
 		props: {
 			rows,
 			loading: false,
+			kind: 'credential',
 			searchPlaceholder: 'Search credentials',
 			noMatchText: 'No credentials match your search or filter',
 			...props,
@@ -270,9 +271,8 @@ describe('TypeAccessTable', () => {
 			(element) => element.tabIndex >= 0 && follows(filter, element) && follows(element, firstRow),
 		);
 		const headers = ['Name', 'Access', 'Uses', 'Workflows', 'Active workflows'];
-		// The select controls come before the sort headers, and the checkbox of the first row after them.
+		// The page checkbox comes before the sort headers, and the checkbox of the first row after them.
 		expect(reachedBetween).toEqual([
-			getByRole('button', { name: 'Select all 3 rows' }),
 			getByRole('checkbox', { name: 'Select all rows on this page' }),
 			...headers.map((name) => getByRole('button', { name })),
 			rowCheckbox(getByRole, 'Airtable API'),
@@ -956,7 +956,7 @@ describe('TypeAccessTable', () => {
 
 		it('selects the rows of the page from the page checkbox, and keeps the rows of other pages', async () => {
 			const { getByRole, getByTestId } = setup(TWO_PAGES);
-			const selectAll = () => getByRole('checkbox', { name: 'Select all rows on this page' });
+			const selectAll = () => pageCheckbox(getByRole);
 			const bar = () => within(getByTestId('selected-items-info'));
 
 			await userEvent.click(selectAll());
@@ -989,47 +989,83 @@ describe('TypeAccessTable', () => {
 		});
 
 		describe('select all rows on every page', () => {
-			it('selects the rows that the admin can change on every page', async () => {
-				const { getByRole, getByTestId } = setup(TWO_PAGES);
-				const selectAll = getByRole('button', { name: 'Select all 31 rows' });
+			it('offers to select the rows that the admin can change on every page, then to clear them', async () => {
+				const { getByRole, getByTestId, queryByTestId } = setup(TWO_PAGES);
+				expect(queryByTestId('data-table-select-all')).not.toBeInTheDocument();
 
-				await userEvent.click(selectAll);
+				await userEvent.click(pageCheckbox(getByRole));
+				// The 25 rows of the first page, without the read-only row.
+				expect(getByTestId('data-table-select-all')).toHaveTextContent(
+					'All 24 credentials on this page are selected.',
+				);
+
+				const action = getByRole('button', { name: 'Select all 31 credentials' });
+				expect(action).toHaveAttribute('data-attr', 'instance-policy-select-all');
+				await userEvent.click(action);
 
 				expect(
 					within(getByTestId('selected-items-info')).getByText('31 rows selected'),
 				).toBeVisible();
-				expect(selectAll).toHaveAttribute('aria-disabled', 'true');
-				expect(selectAll).toHaveFocus();
+				expect(getByTestId('data-table-select-all')).toHaveTextContent(
+					'All 31 credentials are selected.',
+				);
+				// The same button now clears the selection, so the focus stays on it.
+				expect(action).toHaveTextContent('Clear selection');
+				expect(action).toHaveFocus();
 			});
 
 			it('selects only the rows that the search and the filter show, and keeps the others', async () => {
-				const { getByRole, getByTestId, getByPlaceholderText, emitted } = setup(TWO_PAGES);
+				const { getByRole, getByTestId, emitted } = setup(TWO_PAGES);
 
-				await userEvent.click(rowCheckbox(getByRole, 'Type 00'));
-				await fireEvent.update(getByPlaceholderText('Search credentials'), 'type');
+				await userEvent.click(rowCheckbox(getByRole, 'Restricted type'));
 				await openFilter(getByRole);
-				await userEvent.click(await findPopupItem(MENU_ITEM, 'Restricted (1)'));
-				await userEvent.click(getByRole('button', { name: 'Select all 1 row' }));
+				await userEvent.click(await findPopupItem(MENU_ITEM, 'Allowed (30)'));
+				await userEvent.click(pageCheckbox(getByRole));
+				await userEvent.click(getByRole('button', { name: 'Select all 30 credentials' }));
 
 				expect(
-					within(getByTestId('selected-items-info')).getByText('2 rows selected'),
+					within(getByTestId('selected-items-info')).getByText('31 rows selected'),
 				).toBeVisible();
 				await userEvent.click(getByTestId('policy-bulk-allow'));
-				expect(emitted('bulkChange')).toEqual([
-					[
-						[
-							{ name: 'type0', label: 'Type 00' },
-							{ name: 'restricted', label: 'Restricted type' },
-						],
-						'allow',
-					],
-				]);
+				const [[types]] = emitted<[Array<{ name: string }>]>('bulkChange');
+				expect(types).toHaveLength(31);
+				expect(types[0]).toEqual({ name: 'restricted', label: 'Restricted type' });
 			});
 
-			it('is not shown when no row can change', () => {
-				const { queryByTestId } = setup([row('readOnly', 'Read only', 'delegate', false)]);
+			it('does not say that all rows are selected when a selected row is hidden', async () => {
+				const { getByRole, getByTestId } = setup(TWO_PAGES);
 
-				expect(queryByTestId('instance-policy-select-all')).not.toBeInTheDocument();
+				// One hidden row and 29 of the 30 shown rows: as many as the filter shows, but not all.
+				await userEvent.click(rowCheckbox(getByRole, 'Restricted type'));
+				await openFilter(getByRole);
+				await userEvent.click(await findPopupItem(MENU_ITEM, 'Allowed (30)'));
+				await userEvent.click(pageCheckbox(getByRole));
+				await fireEvent.click(getByTestId('pagination-next'));
+				for (const name of ['Type 25', 'Type 26', 'Type 27', 'Type 28']) {
+					await userEvent.click(rowCheckbox(getByRole, name));
+				}
+				await fireEvent.click(getByTestId('pagination-prev'));
+
+				expect(getByTestId('data-table-select-all')).toHaveTextContent(
+					'All 25 credentials on this page are selected.',
+				);
+				expect(getByRole('button', { name: 'Select all 30 credentials' })).toBeInTheDocument();
+			});
+
+			it('names the node types on the Nodes tab', async () => {
+				const { getByRole, getByTestId } = setup(TWO_PAGES, { kind: 'node' });
+
+				await userEvent.click(pageCheckbox(getByRole));
+
+				expect(getByTestId('data-table-select-all')).toHaveTextContent(
+					'All 24 nodes on this page are selected.',
+				);
+			});
+
+			it('disables the page checkbox when no row can change', () => {
+				const { getByRole } = setup([row('readOnly', 'Read only', 'delegate', false)]);
+
+				expect(getByRole('checkbox', { name: 'Select all rows on this page' })).toBeDisabled();
 			});
 		});
 
@@ -1248,7 +1284,7 @@ describe('TypeAccessTable', () => {
 			});
 
 			expect(queryByRole('checkbox')).not.toBeInTheDocument();
-			expect(queryByTestId('instance-policy-select-all')).not.toBeInTheDocument();
+			expect(queryByTestId('data-table-select-all')).not.toBeInTheDocument();
 			expect(queryByTestId('selected-items-info')).not.toBeInTheDocument();
 		});
 
