@@ -456,6 +456,11 @@ function handleBrowserUseToggle(value: boolean) {
 	void store.save();
 }
 
+function handleSandboxEgressToggle(value: boolean) {
+	store.setField('sandboxEgressEnabled', value);
+	void store.save();
+}
+
 function handleCloudBrowserToggle(value: boolean) {
 	store.setField('cloudBrowserEnabled', value);
 	void store.save();
@@ -671,6 +676,18 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 							<N8nSettingsRowConfigure v-else :value="searchValue" />
 						</template>
 					</N8nSettingsRow>
+
+					<LockableSwitchSettingsRow
+						v-if="store.settings?.sandboxEnabled"
+						:title="i18n.baseText('settings.n8nAgent.sandboxEgress.label')"
+						:description="i18n.baseText('settings.n8nAgent.sandboxEgress.description')"
+						:enabled="!isOff && (store.settings?.sandboxEgressEnabled ?? true)"
+						:disabled="store.isSaving || isOff"
+						:lock-reason="isOff ? undefined : envManagedReason('sandboxEgressEnabled')"
+						switch-test-id="n8n-agent-sandbox-egress-toggle"
+						reason-test-id="n8n-agent-sandbox-egress-env-reason"
+						@update:enabled="handleSandboxEgressToggle"
+					/>
 
 					<LockableSwitchSettingsRow
 						:title="i18n.baseText('settings.n8nAgent.browserUse.label')"

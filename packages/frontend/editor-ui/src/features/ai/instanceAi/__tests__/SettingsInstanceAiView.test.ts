@@ -1092,6 +1092,64 @@ describe('SettingsInstanceAiView', () => {
 		});
 	});
 
+	describe('Sandbox internet access', () => {
+		it('hides the toggle while the sandbox is off', () => {
+			store.$patch({ settings: { ...store.settings!, sandboxEnabled: false } });
+			const { queryByTestId } = renderComponent();
+			expect(queryByTestId('n8n-agent-sandbox-egress-toggle')).toBeNull();
+		});
+
+		it('shows internet access as on by default when the sandbox is on', () => {
+			store.$patch({ settings: { ...store.settings!, sandboxEnabled: true } });
+			const { getByTestId } = renderComponent();
+			expect(getByTestId('n8n-agent-sandbox-egress-toggle')).toHaveAttribute(
+				'aria-checked',
+				'true',
+			);
+		});
+
+		it('persists turning off internet access, which is on by default', async () => {
+			store.$patch({ settings: { ...store.settings!, sandboxEnabled: true } });
+			const setField = vi.spyOn(store, 'setField');
+			const save = vi.spyOn(store, 'save').mockResolvedValue(true);
+			const { getByTestId } = renderComponent();
+
+			await fireEvent.click(getByTestId('n8n-agent-sandbox-egress-toggle'));
+
+			expect(setField).toHaveBeenCalledWith('sandboxEgressEnabled', false);
+			expect(save).toHaveBeenCalled();
+		});
+
+		it('locks the toggle and shows the value when an env var sets it', () => {
+			store.$patch({
+				settings: {
+					...store.settings!,
+					sandboxEnabled: true,
+					sandboxEgressEnabled: false,
+					envManaged: {
+						model: { provider: false, apiKey: false, baseUrl: false, model: false },
+						sandbox: { provider: false, serviceUrl: false, apiKey: false },
+						search: { provider: false, apiKey: false, url: false },
+						enabled: false,
+						sandboxEnabled: false,
+						sandboxEgressEnabled: true,
+						browserUseEnabled: false,
+						cloudBrowserEnabled: false,
+					},
+				},
+			});
+
+			const { getByTestId } = renderComponent();
+
+			const toggle = getByTestId('n8n-agent-sandbox-egress-toggle');
+			expect(toggle).toBeDisabled();
+			expect(toggle).toHaveAttribute('aria-checked', 'false');
+			expect(getByTestId('n8n-agent-sandbox-egress-env-reason')).toHaveTextContent(
+				'settings.n8nAgent.envManaged.description',
+			);
+		});
+	});
+
 	describe('switches set by env vars', () => {
 		beforeEach(() => {
 			// The cloud browser switch shows only with Gateway credits on Cloud usage-based billing.

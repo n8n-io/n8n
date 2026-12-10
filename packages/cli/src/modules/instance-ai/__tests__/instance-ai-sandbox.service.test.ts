@@ -915,12 +915,17 @@ describe('InstanceAiSandboxService', () => {
 				expect(restartedId).toBe(assistantId);
 			});
 
-			it('deletes the n8n sandbox of the assistant scheme when the thread has no cache entry', async () => {
+			it('deletes the n8n sandboxes of both egress settings when the thread has no cache entry', async () => {
 				const { service } = createSandboxService({
 					config: n8nSandboxConfig,
 					identityScheme: 'assistant',
 				});
+				const { service: noEgressService } = createSandboxService({
+					config: { ...n8nSandboxConfig, sandboxEgressEnabled: false },
+					identityScheme: 'assistant',
+				});
 				await service.getOrCreateWorkspace(threadId, fakeUser, {} as InstanceAiContext);
+				await noEgressService.getOrCreateWorkspace(threadId, fakeUser, {} as InstanceAiContext);
 				const destroy = vi.fn(async () => {});
 				(createSandbox as Mock).mockResolvedValue({ id: 'sandbox-1', destroy });
 
@@ -930,9 +935,147 @@ describe('InstanceAiSandboxService', () => {
 				});
 				await restartedService.destroySandbox(threadId);
 
-				const [createdId, destroyedId] = createdConfigs().map((config) => config.id);
-				expect(destroyedId).toBe(createdId);
+				const [createdId, createdNoEgressId, ...destroyedIds] = createdConfigs().map(
+					(config) => config.id,
+				);
+				expect(createdNoEgressId).not.toBe(createdId);
+				expect(destroyedIds).toEqual([createdId, createdNoEgressId]);
+				expect(destroy).toHaveBeenCalledTimes(2);
+			});
+
+			it('also deletes the n8n sandbox of the other egress setting when the thread has a cache entry', async () => {
+				const destroy = vi.fn(async () => {});
+				(createSandbox as Mock).mockImplementation(async (config: { id: string }) => ({
+					id: config.id,
+					destroy,
+				}));
+				const workspace = { init: vi.fn(async () => {}), destroy: vi.fn(async () => {}) };
+				(createWorkspace as Mock).mockReturnValue(workspace);
+				const { service: egressService } = createSandboxService({
+					config: n8nSandboxConfig,
+					identityScheme: 'assistant',
+				});
+				const { service } = createSandboxService({
+					config: { ...n8nSandboxConfig, sandboxEgressEnabled: false },
+					identityScheme: 'assistant',
+				});
+				await egressService.getOrCreateWorkspace(threadId, fakeUser, {} as InstanceAiContext);
+				await service.getOrCreateWorkspace(threadId, fakeUser, {} as InstanceAiContext);
+
+				await service.destroySandbox(threadId);
+
+				const [egressId, noEgressId, ...destroyedIds] = createdConfigs().map((config) => config.id);
+				expect(workspace.destroy).toHaveBeenCalledTimes(1);
+				// The cached sandbox is destroyed through its workspace, so only the other one is looked up.
+				expect(destroyedIds).toEqual([egressId]);
+				expect(destroyedIds).not.toContain(noEgressId);
 				expect(destroy).toHaveBeenCalledTimes(1);
+				egressService.stopSandboxExpiryTimers();
+			});
+
+			it('gives a Daytona sandbox without egress its own name, label and network policy', async () => {
+				const { service: egressService } = createSandboxService({
+					config: daytonaConfig,
+					identityScheme: 'assistant',
+				});
+				const { service } = createSandboxService({
+					config: { ...daytonaConfig, sandboxEgressEnabled: false },
+					identityScheme: 'assistant',
+				});
+
+				await egressService.getOrCreateWorkspace(threadId, fakeUser, {} as InstanceAiContext);
+				await service.getOrCreateWorkspace(threadId, fakeUser, {} as InstanceAiContext);
+
+				const [egressConfig, noEgressConfig] = createdConfigs();
+				expect(egressConfig).not.toHaveProperty('egress');
+				expect(egressConfig.name).toBe(`assistant-${threadId}`);
+				expect(noEgressConfig).toMatchObject({
+					egress: 'none',
+					id: `assistant-${threadId}-noegress`,
+					name: `assistant-${threadId}-noegress`,
+					labels: {
+						'n8n-builder': `assistant-${threadId}-noegress`,
+						thread_id: threadId,
+						egress: 'none',
+					},
+				});
+				expect(setupSandboxWorkspace).toHaveBeenLastCalledWith(
+					expect.anything(),
+					expect.anything(),
+					expect.objectContaining({ noEgress: true }),
+				);
+			});
+
+			it('gives an n8n sandbox without egress a stable UUID of its own', async () => {
+				const noEgressConfig = { ...n8nSandboxConfig, sandboxEgressEnabled: false };
+				const { service: egressService } = createSandboxService({
+					config: n8nSandboxConfig,
+					identityScheme: 'assistant',
+				});
+				const { service } = createSandboxService({
+					config: noEgressConfig,
+					identityScheme: 'assistant',
+				});
+				const { service: restartedService } = createSandboxService({
+					config: noEgressConfig,
+					identityScheme: 'assistant',
+				});
+
+				await egressService.getOrCreateWorkspace(threadId, fakeUser, {} as InstanceAiContext);
+				await service.getOrCreateWorkspace(threadId, fakeUser, {} as InstanceAiContext);
+				await restartedService.getOrCreateWorkspace(threadId, fakeUser, {} as InstanceAiContext);
+
+				const [egressConfig, created, restarted] = createdConfigs();
+				expect(created).toMatchObject({ egress: 'none' });
+				expect(created.id).toMatch(
+					/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+				);
+				expect(created.id).not.toBe(egressConfig.id);
+				expect(restarted.id).toBe(created.id);
+			});
+
+			it('keeps a seven-character name prefix whole without egress', async () => {
+				const { service } = createSandboxService({
+					config: { ...daytonaConfig, sandboxEgressEnabled: false, sandboxNamePrefix: 'evalsci' },
+					identityScheme: 'assistant',
+				});
+
+				await service.getOrCreateWorkspace(threadId, fakeUser, {} as InstanceAiContext);
+
+				const [config] = createdConfigs();
+				expect(config.name).toBe(`evalsci-assistant-${threadId}-noegress`);
+				expect(config.name).toHaveLength(63);
+			});
+
+			it('rejects a longer name prefix without egress instead of cutting it', async () => {
+				const { service } = createSandboxService({
+					config: { ...daytonaConfig, sandboxEgressEnabled: false, sandboxNamePrefix: 'evals-ci' },
+					identityScheme: 'assistant',
+				});
+
+				await expect(
+					service.getOrCreateWorkspace(threadId, fakeUser, {} as InstanceAiContext),
+				).rejects.toThrow(
+					'N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX can have at most 7 characters when outbound network access from Assistant sandboxes is off.',
+				);
+				expect(createSandbox).not.toHaveBeenCalled();
+			});
+
+			it('keeps egress for v1 sandboxes when the setting is off', async () => {
+				const { service } = createSandboxService({
+					config: { ...daytonaConfig, sandboxEgressEnabled: false },
+				});
+
+				await service.getOrCreateWorkspace(threadId, fakeUser, {} as InstanceAiContext);
+
+				const [config] = createdConfigs();
+				expect(config).not.toHaveProperty('egress');
+				expect(config.name).toBe(`instance-ai-thread-${threadId}`);
+				expect(setupSandboxWorkspace).toHaveBeenLastCalledWith(
+					expect.anything(),
+					expect.anything(),
+					expect.objectContaining({ noEgress: false }),
+				);
 			});
 
 			it('shortens a long Daytona name prefix and keeps the full thread id', async () => {

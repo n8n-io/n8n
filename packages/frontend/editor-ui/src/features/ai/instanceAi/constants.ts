@@ -22,6 +22,7 @@ export const SANDBOX_PROVIDER_LABELS = {
 export const INSTANCE_AI_SWITCH_ENV_VARS = {
 	enabled: 'N8N_INSTANCE_AI_ENABLED',
 	sandboxEnabled: 'N8N_INSTANCE_AI_SANDBOX_ENABLED',
+	sandboxEgressEnabled: 'N8N_INSTANCE_AI_SANDBOX_EGRESS_ENABLED',
 	browserUseEnabled: 'N8N_INSTANCE_AI_BROWSER_USE_ENABLED',
 	cloudBrowserEnabled: 'N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED',
 } as const;

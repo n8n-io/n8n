@@ -482,6 +482,28 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			},
 		);
 
+		it.each([
+			{ egress: undefined, expected: false },
+			{ egress: 'public', expected: false },
+			{ egress: 'none', expected: true },
+		])(
+			'tells the prompt whether the sandbox has network access (egress: $egress)',
+			async ({ egress, expected }) => {
+				const { factory, fields } = createSetupFactory();
+				fields.settingsService.getSandboxStatus.mockReturnValue({
+					workflowBuilderAvailable: true,
+				});
+				const runtime = createRuntime();
+				runtime.sandbox.resolveConfig = vi.fn(
+					async () => ({ enabled: true, provider: 'daytona', egress }) as unknown as SandboxConfig,
+				);
+
+				const { orchestrationContext } = await factory.create(params, runtime);
+
+				expect(orchestrationContext.sandboxNetworkAccessDisabled).toBe(expected);
+			},
+		);
+
 		it('uses the workflow task coordinator directly when the runtime does not sync tasks', async () => {
 			const { factory } = createSetupFactory();
 

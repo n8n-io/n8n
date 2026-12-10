@@ -7916,6 +7916,8 @@
 	"settings.n8nAgent.empty.footnote": "You control permissions, MCP access, and what data is sent to the model after enabling.",
 	"settings.n8nAgent.capabilities.title": "Capabilities",
 	"settings.n8nAgent.capabilities.description": "The n8n Assistant works without these, with fewer abilities.",
+	"settings.n8nAgent.sandboxEgress.label": "Sandbox internet access",
+	"settings.n8nAgent.sandboxEgress.description": "Let n8n Assistant reach the internet from its sandbox, for example to download files or call APIs",
 	"settings.n8nAgent.browserUse.label": "Browser use",
 	"settings.n8nAgent.browserUse.description": "Let users connect n8n Assistant to their browser to view pages and automate tasks",
 	"settings.n8nAgent.cloudBrowser.label": "Virtual browser",

@@ -70,6 +70,20 @@ describe('getSystemPrompt — sandbox workspace', () => {
 		expect(withViewing).toContain('call `view-file` with the fileId that `share-files` returns');
 	});
 
+	it('tells the model that the sandbox has no network access only when it has none', () => {
+		const withAccess = getSystemPrompt({ workspaceRoot: '/home/user/workspace' });
+		const withoutAccess = getSystemPrompt({
+			workspaceRoot: '/home/user/workspace',
+			sandboxNetworkAccessDisabled: true,
+		});
+		const withoutSandbox = getSystemPrompt({ sandboxNetworkAccessDisabled: true });
+
+		expect(withAccess).not.toContain('Outbound network access');
+		expect(withoutAccess).toContain('Outbound network access from the sandbox is off.');
+		expect(withoutAccess).toContain('Do not plan steps that need them.');
+		expect(withoutSandbox).not.toContain('Outbound network access');
+	});
+
 	it('leaves out the import guidance without a workspace', () => {
 		expect(getSystemPrompt({ fileImportEnabled: true })).not.toContain('import-files');
 	});

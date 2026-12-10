@@ -197,6 +197,13 @@ export class InstanceAiConfig {
 	@Env('N8N_INSTANCE_AI_SANDBOX_ENABLED')
 	sandboxEnabled: boolean = false;
 
+	/**
+	 * Whether n8n Assistant sandboxes can reach the internet. Set to false to block outbound network access from them. When set, it overrides the choice in Settings > Assistant, and admins can't change it there.
+	 * Applies only to the n8n Assistant on the agents runtime. With the shared volume or the prebuilt Daytona snapshot for your n8n version, sandbox setup works without network access.
+	 */
+	@Env('N8N_INSTANCE_AI_SANDBOX_EGRESS_ENABLED')
+	sandboxEgressEnabled: boolean = true;
+
 	/** Sandbox provider: 'n8n-sandbox' for n8n sandbox service, 'daytona' for Daytona-backed containers. */
 	@Env('N8N_INSTANCE_AI_SANDBOX_PROVIDER')
 	sandboxProvider: string = 'n8n-sandbox';
@@ -234,7 +241,10 @@ export class InstanceAiConfig {
 	@Env('N8N_INSTANCE_AI_SANDBOX_TIMEOUT')
 	sandboxTimeout: number = 5 * Time.minutes.toMilliseconds;
 
-	/** Prefix prepended to every Daytona sandbox name (e.g. `eval-baseline-daily`); also surfaced as a `name_prefix` label. */
+	/**
+	 * Prefix that n8n adds to every Daytona sandbox name and to the `name_prefix` label, for example `eval-ci`.
+	 * When sandbox outbound network access is off, the prefix can have at most seven characters, and n8n rejects a longer one.
+	 */
 	@Env('N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX')
 	sandboxNamePrefix: string = '';
 

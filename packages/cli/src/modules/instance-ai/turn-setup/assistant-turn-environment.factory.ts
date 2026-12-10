@@ -528,6 +528,7 @@ export class AssistantTurnEnvironmentFactory {
 		let runtimeWorkspace: Workspace | undefined;
 		let workspaceRoot: string | undefined;
 		let fallbackWorkspaceRoot: string | undefined;
+		let sandboxNetworkAccessDisabled = false;
 
 		if (sandboxStatus.workflowBuilderAvailable) {
 			const sandboxConfig = await this.instanceAiErrorReporter.withBoundary(
@@ -542,6 +543,7 @@ export class AssistantTurnEnvironmentFactory {
 				// accept paths under the Daytona root.
 				workspaceRoot = PORTABLE_WORKSPACE_ROOT;
 				fallbackWorkspaceRoot = DAYTONA_WORKSPACE_ROOT;
+				sandboxNetworkAccessDisabled = sandboxConfig.egress === 'none';
 
 				const scopeWorkspaceForAgent = async (
 					workspace: Workspace | undefined,
@@ -656,6 +658,7 @@ export class AssistantTurnEnvironmentFactory {
 			workflowTaskService: workflowTasks,
 			workspace: runtimeWorkspace,
 			workspaceRoot,
+			sandboxNetworkAccessDisabled,
 			nodeDefinitionDirs: nodeDefDirs.length > 0 ? nodeDefDirs : undefined,
 			domainContext: context,
 		};

@@ -389,6 +389,7 @@ describe('GlobalConfig', () => {
 			approvalJudgeModel: '',
 			midRunObservation: true,
 			sandboxEnabled: false,
+			sandboxEgressEnabled: true,
 			sandboxProvider: 'n8n-sandbox',
 			sandboxImage: 'daytonaio/sandbox:0.5.0',
 			sandboxSnapshot: '',

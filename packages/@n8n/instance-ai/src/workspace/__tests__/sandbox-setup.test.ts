@@ -1167,6 +1167,32 @@ describe('setupSandboxWorkspace', () => {
 		expect(context.logger.warn).not.toHaveBeenCalled();
 	});
 
+	it('fails before writing files when the assistant volume does not match and the sandbox has no egress', async () => {
+		const fixture = createVolumeSandboxFixture({
+			schemaVersion: 1,
+			workspaceFilesHash: 'stale-workspace-hash',
+		});
+
+		await expect(
+			fixture.setup(fixture.workspace, createSetupContext(), { noEgress: true }),
+		).rejects.toMatchObject({
+			step: 'install-dependencies',
+			message: expect.stringContaining('outbound network access from the sandbox is off'),
+		});
+
+		expect(installCommandsFrom(fixture.runInSandbox)).toEqual([]);
+		expect(fixture.writeFiles).not.toHaveBeenCalled();
+	});
+
+	it('sets up the workspace from a matching assistant volume when the sandbox has no egress', async () => {
+		const context = createSetupContext();
+		const { fixture } = await createVolumeCopyFixture(PORTABLE_WORKSPACE_ROOT, context);
+
+		await expect(fixture.setup(fixture.workspace, context, { noEgress: true })).resolves.toBe(true);
+
+		expect(installCommandsFrom(fixture.runInSandbox)).toEqual([]);
+	});
+
 	it('falls back to npm install without warning when reading the assistant volume manifest fails', async () => {
 		const context = createSetupContext();
 		const fixture = createVolumeSandboxFixture(null);
