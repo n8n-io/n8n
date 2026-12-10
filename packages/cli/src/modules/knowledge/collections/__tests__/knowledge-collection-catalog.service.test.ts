@@ -717,6 +717,18 @@ describe('KnowledgeCollectionCatalogService', () => {
 			expect(collectionRepository.findAgentCollectionIds).toHaveBeenCalledWith('agent-1', {});
 		});
 
+		it('marks no collection as used, and reads no agent links, without an agent', async () => {
+			const { service, collectionRepository } = makeService();
+			collectionRepository.findSharedByProjectId.mockResolvedValue([
+				mock<KnowledgeCollection>({ id: 'c-1', name: 'Pricing', description: 'Prices' }),
+			]);
+
+			await expect(service.listForAgent(user, projectId)).resolves.toEqual([
+				{ id: 'c-1', name: 'Pricing', description: 'Prices', fileCount: 0, usedByAgent: false },
+			]);
+			expect(collectionRepository.findAgentCollectionIds).not.toHaveBeenCalled();
+		});
+
 		it('answers not found and reads nothing when collections are off', async () => {
 			const { service, collectionRepository } = makeService({ collectionsFlag: false });
 

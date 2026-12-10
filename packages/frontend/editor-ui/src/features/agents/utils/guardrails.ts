@@ -5,7 +5,7 @@ import type {
 	ToolGuardrailPiiEntity,
 	ToolGuardrailResponse,
 } from '@n8n/api-types';
-import { TOOL_GUARDRAIL_RESPONSES } from '@n8n/api-types';
+import { TOOL_GUARDRAIL_RESPONSES, TOOL_GUARDRAIL_STAGE_SCOPE } from '@n8n/api-types';
 import type { BaseTextKey } from '@n8n/i18n';
 
 import type { AgentJsonConfig, AgentJsonToolRef } from '../types';
@@ -41,6 +41,41 @@ export function guardrailResponseLabelKey(response: ToolGuardrailResponse): Base
 	return `agents.builder.guardrails.response.${response}` as BaseTextKey;
 }
 
+export type GuardrailStage = 'before' | 'after';
+
+/** The workflow kind runs before the call only; the schema rejects `after` for it. */
+export function guardrailAllowedStages(kind: AgentToolGuardrailKind): GuardrailStage[] {
+	return kind === 'workflow' ? ['before'] : ['before', 'after'];
+}
+
+/** The stages a kind runs at when `stage` is absent. */
+export function guardrailDefaultStages(kind: AgentToolGuardrailKind): readonly GuardrailStage[] {
+	return TOOL_GUARDRAIL_STAGE_SCOPE[kind];
+}
+
+function guardrailStageLabelKey(stages: readonly GuardrailStage[]): BaseTextKey {
+	const suffix = stages.length > 1 ? 'both' : stages[0];
+	return `agents.builder.guardrails.stage.${suffix}` as BaseTextKey;
+}
+
+/**
+ * The stage choices for a kind. `default` stands for an absent `stage`, so it
+ * comes first. Every other allowed single stage follows, unless it equals the
+ * default.
+ */
+export function guardrailStageOptions(
+	kind: AgentToolGuardrailKind,
+): Array<{ value: 'default' | GuardrailStage; labelKey: BaseTextKey }> {
+	const defaults = guardrailDefaultStages(kind);
+	const options: Array<{ value: 'default' | GuardrailStage; labelKey: BaseTextKey }> = [
+		{ value: 'default', labelKey: guardrailStageLabelKey(defaults) },
+	];
+	for (const stage of guardrailAllowedStages(kind)) {
+		if (defaults.length === 1 && defaults[0] === stage) continue;
+		options.push({ value: stage, labelKey: guardrailStageLabelKey([stage]) });
+	}
+	return options;
+}
 export function guardrailDisplayName(
 	{ id, name, kind }: AgentToolGuardrailConfig,
 	i18n: { baseText: (key: BaseTextKey) => string },

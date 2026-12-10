@@ -740,6 +740,7 @@ const treeResizer = useResizablePanel({
 			v-model:open="promoteDialogOpen"
 			v-model:commit-message="promoteCommitMessage"
 			:change-count="includedChanges"
+			:environment-name="environment.name"
 			:base-branch-name="source.branchName"
 			:create-branch-on-promotion="environment.createBranchOnPromotion ?? false"
 			:provider-type="environment.providerType"
