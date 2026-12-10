@@ -2,6 +2,7 @@ import { defineComponent, type PropType } from 'vue';
 import { waitFor } from '@testing-library/vue';
 import { createTestingPinia } from '@pinia/testing';
 import type { CollectionPickerOptions } from '@n8n/frontend-module-sdk';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
@@ -10,11 +11,14 @@ import type { AgentCollectionPickerRow } from '@/features/agents/components/Agen
 import AgentCollectionPickerModal from '@/features/agents/components/AgentCollectionPickerModal.vue';
 import { AGENT_COLLECTION_PICKER_MODAL_KEY } from '@/features/agents/constants';
 
-const { showError } = vi.hoisted(() => ({ showError: vi.fn() }));
+const { showError, resolve } = vi.hoisted(() => ({
+	showError: vi.fn(),
+	resolve: vi.fn(() => ({ href: '/collection' })),
+}));
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showError }) }));
 vi.mock('vue-router', async (importOriginal) => ({
 	...(await importOriginal<typeof import('vue-router')>()),
-	useRouter: () => ({ resolve: () => ({ href: '/collection' }) }),
+	useRouter: () => ({ resolve }),
 }));
 
 /** The shared picker, reduced to the rows it gets and the events it sends. */
@@ -122,6 +126,10 @@ describe('AgentCollectionPickerModal', () => {
 		emitCreated({ id: 'c3' });
 
 		await waitFor(() => expect(data.onAttach).toHaveBeenCalledWith('c3'));
+		expect(resolve).toHaveBeenCalledWith({
+			name: VIEWS.KNOWLEDGE_COLLECTION,
+			params: { projectId: 'p1', collectionId: 'c3' },
+		});
 		expect(window.open).toHaveBeenCalledWith('/collection', '_blank', 'noopener');
 	});
 });
