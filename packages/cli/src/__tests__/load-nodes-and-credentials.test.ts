@@ -1593,6 +1593,67 @@ describe('LoadNodesAndCredentials', () => {
 			expect(() => instance['assertNoCredentialTypeConflicts'](loader)).not.toThrow();
 		});
 
+		describe('allowed credential type overrides', () => {
+			const BRAVE_PACKAGE = '@brave/n8n-nodes-brave-search';
+
+			beforeEach(() => {
+				instance.loaders['@n8n/n8n-nodes-langchain'] = createLoader('@n8n/n8n-nodes-langchain', [
+					'braveSearchApi',
+				]);
+			});
+
+			it('should accept the Brave Search package although it reuses the built-in braveSearchApi', () => {
+				const loader = createLoader(BRAVE_PACKAGE, ['braveSearchApi']);
+
+				expect(() => instance['assertNoCredentialTypeConflicts'](loader)).not.toThrow();
+			});
+
+			it('should not log a warning for an allowed override', () => {
+				instance['assertNoCredentialTypeConflicts'](
+					createLoader(BRAVE_PACKAGE, ['braveSearchApi']),
+					false,
+				);
+
+				expect(logger.warn).not.toHaveBeenCalled();
+			});
+
+			it('should reject another package that reuses braveSearchApi', () => {
+				const loader = createLoader('community-package', ['braveSearchApi']);
+
+				expect(() => instance['assertNoCredentialTypeConflicts'](loader)).toThrow(
+					'"braveSearchApi" (provided by "@n8n/n8n-nodes-langchain")',
+				);
+			});
+
+			it('should reject the Brave Search package when another package owns braveSearchApi', () => {
+				instance.loaders = {
+					'community-package': createLoader('community-package', ['braveSearchApi']),
+				};
+				const loader = createLoader(BRAVE_PACKAGE, ['braveSearchApi']);
+
+				expect(() => instance['assertNoCredentialTypeConflicts'](loader)).toThrow(
+					'"braveSearchApi" (provided by "community-package")',
+				);
+			});
+
+			it('should still reject the other conflicting credential types of the Brave Search package', () => {
+				const loader = createLoader(BRAVE_PACKAGE, ['braveSearchApi', 'slackApi']);
+
+				const error = (() => {
+					try {
+						instance['assertNoCredentialTypeConflicts'](loader);
+					} catch (e) {
+						return e as Error;
+					}
+					return undefined;
+				})();
+
+				expect(error).toBeInstanceOf(CredentialTypeConflictError);
+				expect(error?.message).toContain('"slackApi"');
+				expect(error?.message).not.toContain('braveSearchApi');
+			});
+		});
+
 		describe('runDirectoryLoader', () => {
 			const conflictingLoaderClass = () => {
 				const conflicting = createLoader('community-package', ['awsAssumeRole']);

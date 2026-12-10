@@ -53,6 +53,36 @@ import {
 import { defaultDiscriminators, getParameterDefaults } from '@/output-schema-parameter-defaults';
 import { createAiTools, createHitlTools } from '@/tool-generation';
 
+/**
+ * Credential type conflicts that do not block a package, keyed by credential type.
+ * The package's definition replaces the definition of the built-in package.
+ *
+ * `braveSearchApi`: core added it for Instance AI after the verified Brave Search
+ * package already used the name. Both definitions have the same `apiKey` field,
+ * and Instance AI and Agents only read that field. This is a temporary fix: the
+ * correct fix is to rename the core credential and migrate its saved credentials.
+ * Remove this entry when that is done.
+ */
+const ALLOWED_CREDENTIAL_TYPE_OVERRIDES: Readonly<
+	Record<string, { packageName: string; replaces: string }>
+> = {
+	braveSearchApi: {
+		packageName: '@brave/n8n-nodes-brave-search',
+		replaces: '@n8n/n8n-nodes-langchain',
+	},
+};
+
+function isAllowedCredentialTypeOverride(
+	credentialType: string,
+	packageName: string,
+	ownerPackageName: string,
+) {
+	const override = Object.hasOwn(ALLOWED_CREDENTIAL_TYPE_OVERRIDES, credentialType)
+		? ALLOWED_CREDENTIAL_TYPE_OVERRIDES[credentialType]
+		: undefined;
+	return override?.packageName === packageName && override.replaces === ownerPackageName;
+}
+
 @Service()
 export class LoadNodesAndCredentials {
 	private known: KnownNodesAndCredentials = { nodes: {}, credentials: {} };
@@ -646,7 +676,16 @@ export class LoadNodesAndCredentials {
 					other.packageName !== loader.packageName &&
 					Object.hasOwn(other.known.credentials, credentialType),
 			);
-			if (owner) conflicts[credentialType] = owner.packageName;
+			if (!owner) continue;
+
+			if (isAllowedCredentialTypeOverride(credentialType, loader.packageName, owner.packageName)) {
+				this.logger.debug(
+					`Package "${loader.packageName}" replaces the credential type "${credentialType}" of "${owner.packageName}" (allowed override)`,
+				);
+				continue;
+			}
+
+			conflicts[credentialType] = owner.packageName;
 		}
 
 		if (Object.keys(conflicts).length === 0) return;
