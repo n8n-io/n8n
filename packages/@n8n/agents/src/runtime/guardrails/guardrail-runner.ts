@@ -34,7 +34,7 @@ export class GuardrailRunner {
 
 	/** True when any hook can stop or redact the model output, so the caller buffers the stream. */
 	get hasAfterModelHooks(): boolean {
-		return this.hooks.some((hook) => hook.after !== undefined);
+		return this.hooks.some((hook) => hook.checksOutput === true);
 	}
 
 	modelCallContext(
@@ -69,18 +69,17 @@ export class GuardrailRunner {
 		ctx: GuardrailModelCallContext,
 		usage: TokenUsage | undefined,
 	): Promise<GuardrailModelCallOutcome | undefined> {
-		let result = ctx.input;
 		let redacted = false;
 		for (const hook of this.hooks) {
 			const decision = await hook.after?.(ctx, usage);
 			if (decision?.action === 'stop') return { stop: { code: decision.code } };
-			// A redact rewrites the output the user receives.
+			// Avoid a new redaction discarding the previous one
 			if (decision?.action === 'redact') {
-				result = decision.value;
+				ctx.input = decision.value;
 				redacted = true;
 			}
 		}
-		return redacted ? { redacted: result } : undefined;
+		return redacted ? { redacted: ctx.input } : undefined;
 	}
 
 	async beforeTool(ctx: GuardrailToolCallContext): Promise<GuardrailStop | undefined> {

@@ -2162,6 +2162,63 @@ describe('AgentRuntime — guardrails', () => {
 		});
 	});
 
+	it('streams each text delta when the only hook is a budget guardrail', async () => {
+		streamText.mockReturnValue({
+			stream: makeChunkStream([
+				{ type: 'text-delta', id: 'text-1', text: 'Hel' },
+				{ type: 'text-delta', id: 'text-1', text: 'lo' },
+			]),
+			finishReason: Promise.resolve('stop'),
+			usage: Promise.resolve({ inputTokens: 10, outputTokens: 5, totalTokens: 15 }),
+			response: Promise.resolve({
+				messages: [{ role: 'assistant', content: [{ type: 'text', text: 'Hello' }] }],
+			}),
+			toolCalls: Promise.resolve([]),
+		});
+		const { runtime } = createRuntime();
+		const hook = createBudgetGuardrail({
+			ledger: spendLedger(),
+			sessionId: 'session-1',
+			sessionCostCapUsd: 1,
+		});
+
+		const { stream } = await runtime.stream('hi', { guardrails: { hooks: [hook] } });
+		const chunks = await collectChunks(stream);
+
+		expect(chunks.filter((chunk) => chunk.type === 'text-delta')).toEqual([
+			expect.objectContaining({ type: 'text-delta', id: 'text-1', delta: 'Hel' }),
+			expect.objectContaining({ type: 'text-delta', id: 'text-1', delta: 'lo' }),
+		]);
+	});
+
+	it('holds streamed text until a hook that checks output allows it', async () => {
+		streamText.mockReturnValue({
+			stream: makeChunkStream([
+				{ type: 'text-delta', id: 'text-1', text: 'Hel' },
+				{ type: 'text-delta', id: 'text-1', text: 'lo' },
+			]),
+			finishReason: Promise.resolve('stop'),
+			usage: Promise.resolve({ inputTokens: 10, outputTokens: 5, totalTokens: 15 }),
+			response: Promise.resolve({
+				messages: [{ role: 'assistant', content: [{ type: 'text', text: 'Hello' }] }],
+			}),
+			toolCalls: Promise.resolve([]),
+		});
+		const { runtime } = createRuntime();
+		const hook = makeGuardrail({ checksOutput: true });
+
+		const { stream } = await runtime.stream('hi', { guardrails: guardrailsOption(hook) });
+		const chunks = await collectChunks(stream);
+
+		expect(chunks.filter((chunk) => chunk.type === 'text-delta')).toEqual([
+			expect.objectContaining({
+				type: 'text-delta',
+				id: 'guardrail-model-output',
+				delta: 'Hello',
+			}),
+		]);
+	});
+
 	it('calls before() and after() once with the same context when the call is allowed', async () => {
 		generateText.mockResolvedValue(makeGenerateSuccess('Done'));
 		const hook = makeGuardrail();

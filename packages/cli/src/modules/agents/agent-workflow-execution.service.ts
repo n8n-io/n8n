@@ -609,9 +609,9 @@ export class AgentWorkflowExecutionService {
 			budgetInput,
 		);
 		// A workflow-invoked agent runs the same guardrail config a chat run
-		// does: the reconstruction result carries it alongside the registry it
-		// resolves refs against.
-		if (!toolGuardrails || !toolRegistry) return options;
+		// does. Model guardrails attach even when the agent has no tool
+		// guardrails. The registry resolves tool-guardrail refs.
+		if ((!toolGuardrails?.length && !modelGuardrails?.length) || !toolRegistry) return options;
 		return withToolGuardrails(options, {
 			toolGuardrails,
 			modelGuardrails,

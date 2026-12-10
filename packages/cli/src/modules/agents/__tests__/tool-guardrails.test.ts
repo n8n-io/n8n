@@ -1147,6 +1147,7 @@ describe('withToolGuardrails model guardrails', () => {
 		expect(hooks).toHaveLength(1);
 		expect(hooks[0].before).toBeTypeOf('function');
 		expect(hooks[0].after).toBeUndefined();
+		expect(hooks[0].checksOutput).toBeUndefined();
 	});
 
 	it.each(MODEL_KINDS)('%s: stage after registers after only', (kind) => {
@@ -1158,6 +1159,7 @@ describe('withToolGuardrails model guardrails', () => {
 		expect(hooks).toHaveLength(1);
 		expect(hooks[0].after).toBeTypeOf('function');
 		expect(hooks[0].before).toBeUndefined();
+		expect(hooks[0].checksOutput).toBe(true);
 	});
 
 	it.each(MODEL_KINDS)('%s: absent stage registers both before and after', (kind) => {
@@ -1169,6 +1171,7 @@ describe('withToolGuardrails model guardrails', () => {
 		expect(hooks).toHaveLength(1);
 		expect(hooks[0].before).toBeTypeOf('function');
 		expect(hooks[0].after).toBeTypeOf('function');
+		expect(hooks[0].checksOutput).toBe(true);
 	});
 
 	describe('keywords before-model', () => {
