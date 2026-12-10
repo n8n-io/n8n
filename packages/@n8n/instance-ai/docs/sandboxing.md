@@ -125,10 +125,11 @@ runtimes.
 
 Explicit thread cleanup destroys a cached workspace. Then the service
 recomputes the identities of the thread for both egress settings and deletes
-the sandboxes that are not cached. On Daytona it deletes by name, and it needs
-the user ID of the thread, because the assistant proxy authenticates as that
-user. Without a user ID, an uncached Daytona sandbox is left to Daytona
-lifecycle management.
+the sandboxes that are not cached. On Daytona it deletes by name. Through the
+assistant proxy, it needs the user ID of the thread, because the proxy
+authenticates as that user. Expired-thread cleanup passes the thread owner.
+Through the proxy without a user ID, an uncached Daytona sandbox is left to
+Daytona lifecycle management.
 
 Service shutdown stops local expiry timers but deliberately leaves remote
 sandboxes available for a restarted process to reuse.
@@ -319,7 +320,7 @@ Timeouts, killed commands, and thrown execution errors still mark spans as error
 
 Cache eviction keeps the remote sandbox. Its trace records the time of eviction.
 Uncached cleanup checks the provider before creating a trace. Disabled sandboxing,
-and Daytona cleanup without a user ID, require no cleanup trace.
+and Daytona cleanup through the proxy without a user ID, require no cleanup trace.
 Cleanup between turns creates an internal operation trace with the same
 `thread_id`. These sandbox lifecycle traces use the normal LangSmith settings.
 They do not require `N8N_INSTANCE_AI_TRACE_INTERNAL`. Proxy deployments resolve

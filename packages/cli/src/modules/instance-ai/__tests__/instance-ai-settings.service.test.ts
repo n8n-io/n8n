@@ -1616,6 +1616,30 @@ describe('InstanceAiSettingsService', () => {
 			).resolves.toMatchObject({ sandboxEgressEnabled: false });
 		});
 
+		it('rejects a switch to Daytona while saved egress is off and the name prefix is too long', async () => {
+			globalConfig.instanceAi.sandboxEgressEnabled = false;
+			globalConfig.instanceAi.sandboxNamePrefix = 'evals-ci';
+
+			// The request has only the changed field, not the saved egress value.
+			await expect(service.updateAdminSettings({ sandboxProvider: 'daytona' })).rejects.toThrow(
+				'N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX can have at most 7 characters',
+			);
+			expect(globalConfig.instanceAi.sandboxProvider).toBe('n8n-sandbox');
+		});
+
+		it('lets an admin turn the sandbox off while egress is off and the name prefix is too long', async () => {
+			Object.assign(globalConfig.instanceAi, {
+				sandboxEnabled: true,
+				sandboxEgressEnabled: false,
+				sandboxProvider: 'daytona',
+				sandboxNamePrefix: 'evals-ci',
+			});
+
+			await expect(service.updateAdminSettings({ sandboxEnabled: false })).resolves.toMatchObject({
+				sandboxEnabled: false,
+			});
+		});
+
 		it('accepts a long name prefix without egress on n8n-sandbox, which does not use it', async () => {
 			globalConfig.instanceAi.sandboxNamePrefix = 'evals-ci';
 

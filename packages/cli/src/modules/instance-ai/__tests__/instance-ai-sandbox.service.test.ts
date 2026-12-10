@@ -1048,6 +1048,28 @@ describe('InstanceAiSandboxService', () => {
 				expect(logger.warn).not.toHaveBeenCalled();
 			});
 
+			it('deletes both Daytona names with direct credentials when the thread user is unknown', async () => {
+				const deleteRemote = vi.fn(async () => {});
+				(createSandbox as Mock).mockImplementation(async (config: { id: string }) => ({
+					id: config.id,
+					deleteRemote,
+				}));
+				const { service, logger } = createSandboxService({
+					config: daytonaConfig,
+					identityScheme: 'assistant',
+				});
+
+				await service.destroySandbox(threadId);
+
+				expect(createdConfigs().map((config) => config.name)).toEqual([
+					`assistant-${threadId}`,
+					`assistant-${threadId}-noegress`,
+				]);
+				expect(createdConfigs()[0]).toMatchObject({ daytonaApiKey: 'test-daytona-key' });
+				expect(deleteRemote).toHaveBeenCalledTimes(2);
+				expect(logger.warn).not.toHaveBeenCalled();
+			});
+
 			it('authenticates the Daytona cleanup through the proxy as the thread user', async () => {
 				const getInstanceAiApiProxyToken = vi.fn(async () => ({ accessToken: 'token-1' }));
 				const client = {
@@ -1804,15 +1826,22 @@ describe('InstanceAiSandboxService', () => {
 			{ sandboxEnabled: false, sandboxProvider: 'n8n-sandbox' },
 			{ sandboxEnabled: false, sandboxProvider: 'daytona' },
 			// Without the thread user, the proxy cannot authenticate the Daytona delete.
-			{ sandboxEnabled: true, sandboxProvider: 'daytona' },
-		])('skips uncached cleanup and tracing without a user id for %j', async (config) => {
-			const resolveTracingConfig = vi.fn(async () => await Promise.resolve({ userId: 'owner' }));
-			const { service } = createSandboxService({ config, resolveTracingConfig });
-			await service.destroySandbox('thread-1');
-			expect(createSandbox).not.toHaveBeenCalled();
-			expect(withSandboxLifecycleTrace).not.toHaveBeenCalled();
-			expect(resolveTracingConfig).not.toHaveBeenCalled();
-		});
+			{ sandboxEnabled: true, sandboxProvider: 'daytona', proxy: true },
+		])(
+			'skips uncached cleanup and tracing without a user id for %j',
+			async ({ proxy = false, ...config }) => {
+				const resolveTracingConfig = vi.fn(async () => await Promise.resolve({ userId: 'owner' }));
+				const { service } = createSandboxService({
+					config,
+					resolveTracingConfig,
+					aiService: { isProxyEnabled: vi.fn(() => proxy) },
+				});
+				await service.destroySandbox('thread-1');
+				expect(createSandbox).not.toHaveBeenCalled();
+				expect(withSandboxLifecycleTrace).not.toHaveBeenCalled();
+				expect(resolveTracingConfig).not.toHaveBeenCalled();
+			},
+		);
 
 		it('traces uncached cleanup when required configuration is missing', async () => {
 			const { service, logger } = createSandboxService({

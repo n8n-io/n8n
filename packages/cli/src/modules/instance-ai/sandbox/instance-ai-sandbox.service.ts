@@ -68,6 +68,7 @@ export type RuntimeSandboxEntry = {
 };
 
 type SandboxCacheState = { fingerprint: string; config?: SandboxConfig };
+type DaytonaSandboxConfig = Extract<SandboxConfig, { enabled: true; provider: 'daytona' }>;
 
 function sandboxConfigFingerprint(config: object): string {
 	return createHash('sha256').update(JSON.stringify(config)).digest('hex');
@@ -467,25 +468,29 @@ export class InstanceAiSandboxService {
 				};
 			}
 
-			// Direct mode: Daytona credentials from env vars or admin credential
-			const daytona = await this.options.settingsService.resolveDaytonaConfig();
-			const daytonaApiKey = daytona.apiKey ?? base.daytonaApiKey;
-			if (!daytonaApiKey) {
-				throw new OperationalError(
-					'The Daytona sandbox is enabled in direct mode but no API key is configured. Set the Daytona API key environment variable or connect the Daytona credential.',
-				);
-			}
-			return {
-				...base,
-				daytonaApiUrl: daytona.apiUrl ?? base.daytonaApiUrl,
-				daytonaApiKey,
-			};
+			return await this.resolveDirectDaytonaConfig(base);
 		}
 		const sandbox = await this.options.settingsService.resolveN8nSandboxConfig();
 		return {
 			...base,
 			serviceUrl: sandbox.serviceUrl ?? base.serviceUrl,
 			apiKey: sandbox.apiKey ?? base.apiKey,
+		};
+	}
+
+	/** Direct mode: Daytona credentials from env vars or admin credential. */
+	private async resolveDirectDaytonaConfig(base: DaytonaSandboxConfig): Promise<SandboxConfig> {
+		const daytona = await this.options.settingsService.resolveDaytonaConfig();
+		const daytonaApiKey = daytona.apiKey ?? base.daytonaApiKey;
+		if (!daytonaApiKey) {
+			throw new OperationalError(
+				'The Daytona sandbox is enabled in direct mode but no API key is configured. Set the Daytona API key environment variable or connect the Daytona credential.',
+			);
+		}
+		return {
+			...base,
+			daytonaApiUrl: daytona.apiUrl ?? base.daytonaApiUrl,
+			daytonaApiKey,
 		};
 	}
 
@@ -801,7 +806,7 @@ export class InstanceAiSandboxService {
 		try {
 			if (!this.instanceAiConfig.sandboxEnabled) return;
 			const provider = normalizeSandboxProvider(this.instanceAiConfig.sandboxProvider);
-			if (provider === 'daytona' && !userId) return;
+			if (provider === 'daytona' && !userId && this.options.aiService.isProxyEnabled()) return;
 
 			await withSandboxLifecycleTrace(
 				threadId,
@@ -858,11 +863,16 @@ export class InstanceAiSandboxService {
 		provider: ReturnType<typeof normalizeSandboxProvider>,
 		userId: string | undefined,
 	): Promise<SandboxConfig | undefined> {
-		if (provider === 'daytona') {
+		const base = this.getSandboxConfigFromEnv();
+		if (!base.enabled) return undefined;
+		if (provider === 'daytona' && base.provider === 'daytona') {
+			// Only the proxy needs the user: it authenticates as the thread owner.
+			if (!this.options.aiService.isProxyEnabled()) {
+				return await this.resolveDirectDaytonaConfig(base);
+			}
 			return userId ? await this.resolveSandboxConfig({ id: userId }) : undefined;
 		}
-		const base = this.getSandboxConfigFromEnv();
-		if (!base.enabled || base.provider !== 'n8n-sandbox') return undefined;
+		if (base.provider !== 'n8n-sandbox') return undefined;
 		const settings = await this.options.settingsService.resolveN8nSandboxConfig();
 		return {
 			...base,

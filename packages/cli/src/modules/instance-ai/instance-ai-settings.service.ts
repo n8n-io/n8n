@@ -1834,17 +1834,6 @@ export class InstanceAiSettingsService {
 		current: PersistedAdminSettings,
 		sandboxProviderOverride?: InstanceAiSandboxProvider,
 	): void {
-		if (
-			update.sandboxEgressEnabled === false &&
-			normalizeSandboxProvider(
-				sandboxProviderOverride ?? update.sandboxProvider ?? this.config.sandboxProvider,
-			) === 'daytona'
-		) {
-			// Only Daytona puts the prefix in the sandbox name.
-			const namePrefixError = getNoEgressNamePrefixError(this.config.sandboxNamePrefix);
-			if (namePrefixError) throw new UnprocessableRequestError(namePrefixError);
-		}
-
 		const touchesSandboxSettings =
 			update.sandboxEnabled !== undefined ||
 			update.sandboxProvider !== undefined ||
@@ -1854,6 +1843,21 @@ export class InstanceAiSettingsService {
 			update.daytonaCredentialId !== undefined ||
 			update.n8nSandboxCredentialId !== undefined ||
 			update.sandboxConnection !== undefined;
+
+		// Check the egress setting and provider that apply after the save: the request has
+		// only the changed fields. Only Daytona puts the prefix in the sandbox name.
+		if (
+			(touchesSandboxSettings || update.sandboxEgressEnabled !== undefined) &&
+			update.sandboxEnabled !== false &&
+			(update.sandboxEgressEnabled ?? this.config.sandboxEgressEnabled) === false &&
+			normalizeSandboxProvider(
+				sandboxProviderOverride ?? update.sandboxProvider ?? this.config.sandboxProvider,
+			) === 'daytona'
+		) {
+			const namePrefixError = getNoEgressNamePrefixError(this.config.sandboxNamePrefix);
+			if (namePrefixError) throw new UnprocessableRequestError(namePrefixError);
+		}
+
 		if (!touchesSandboxSettings) return;
 
 		const sandboxProvider = normalizeSandboxProvider(

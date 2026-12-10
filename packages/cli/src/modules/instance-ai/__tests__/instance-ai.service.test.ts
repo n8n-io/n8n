@@ -2364,11 +2364,11 @@ describe('InstanceAiService — expired data pruning', () => {
 
 type ExpiredThreadPruneServiceInternals = {
 	pruneExpiredThreads: (signal?: AbortSignal) => Promise<void>;
-	clearThreadState: MockedFunction<(threadId: string) => Promise<void>>;
+	clearThreadState: MockedFunction<(threadId: string, userId?: string) => Promise<void>>;
 	memoryService: {
 		cleanupExpiredThreads: MockedFunction<
 			(
-				onThreadDeleted?: (threadId: string) => Promise<void>,
+				onThreadDeleted?: (threadId: string, actorId: string | undefined) => Promise<void>,
 				signal?: AbortSignal,
 			) => Promise<number>
 		>;
@@ -2392,14 +2392,15 @@ describe('InstanceAiService — expired thread pruning', () => {
 	it('delegates to the memory service and clears state for deleted threads', async () => {
 		const service = createExpiredThreadPruneService();
 		service.memoryService.cleanupExpiredThreads.mockImplementation(async (onThreadDeleted) => {
-			await onThreadDeleted?.('thread-1');
+			await onThreadDeleted?.('thread-1', 'user-1');
 			return 1;
 		});
 
 		await service.pruneExpiredThreads();
 
 		expect(service.memoryService.cleanupExpiredThreads).toHaveBeenCalledTimes(1);
-		expect(service.clearThreadState).toHaveBeenCalledWith('thread-1');
+		// The owner lets sandbox cleanup authenticate through the Daytona proxy.
+		expect(service.clearThreadState).toHaveBeenCalledWith('thread-1', 'user-1');
 	});
 
 	it('passes the signal to the memory service', async () => {
