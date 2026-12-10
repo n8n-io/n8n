@@ -1181,12 +1181,16 @@ describe('SettingsSso View', () => {
 			const labels = Array.from(oidcForm.querySelectorAll('label')).map(
 				(el) => el.textContent?.trim() ?? '',
 			);
+			const labelBadges = Array.from(oidcForm.querySelectorAll('label span')).map(
+				(el) => el.textContent?.trim() ?? '',
+			);
 
 			expect(labels.length).toBeGreaterThan(0);
 			expect(labels.filter((text) => !text.startsWith(LOCALIZED_PREFIX))).toEqual([]);
+			expect(labelBadges).toContain(`${LOCALIZED_PREFIX}(Optional)`);
 		});
 
-		it('localizes field help text and setting descriptions in the OIDC settings form', async () => {
+		it('localizes field help text, placeholders, and setting descriptions in the OIDC settings form', async () => {
 			const { getByTestId } = await renderOidcForm();
 
 			const oidcForm = getByTestId('sso-content-licensed');
@@ -1196,6 +1200,18 @@ describe('SettingsSso View', () => {
 
 			expect(helpTexts.length).toBeGreaterThan(0);
 			expect(helpTexts.filter((text) => !text.startsWith(LOCALIZED_PREFIX))).toEqual([]);
+
+			const scopesInput = getByTestId('oidc-additional-scopes');
+			expect(scopesInput).toHaveAttribute('placeholder', `${LOCALIZED_PREFIX}e.g. groups roles`);
+
+			let scopesGroup: HTMLElement | null = scopesInput.parentElement;
+			while (scopesGroup && !scopesGroup.querySelector('small')) {
+				scopesGroup = scopesGroup.parentElement;
+			}
+			const scopeCodeTags = Array.from(scopesGroup!.querySelectorAll('small code')).map(
+				(el) => el.textContent?.trim() ?? '',
+			);
+			expect(scopeCodeTags).toEqual(['openid', 'profile', 'email']);
 		});
 
 		it('localizes the invalid additional scopes error message', async () => {
