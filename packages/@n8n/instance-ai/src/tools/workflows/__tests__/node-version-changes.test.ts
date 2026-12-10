@@ -257,6 +257,62 @@ describe('collectNodeVersionChanges', () => {
 			});
 		});
 
+		describe('a parameter that changes between text and a resource locator', () => {
+			const asText = [text('table')];
+			const asLocator = [locator('table', '')];
+			const rl = (value: string) => ({ __rl: true, mode: 'name', value });
+
+			it.each<
+				[
+					string,
+					INodeProperties[],
+					INodeProperties[],
+					NodeJSON['parameters'],
+					NodeJSON['parameters'],
+				]
+			>([
+				[
+					'text becomes a resource locator',
+					asText,
+					asLocator,
+					{ table: 'users' },
+					{ table: rl('users') },
+				],
+				[
+					'a resource locator becomes text',
+					asLocator,
+					asText,
+					{ table: rl('users') },
+					{ table: 'users' },
+				],
+			])('omits a value that the model kept when %s', (_, v1, v2, stored, built) => {
+				expect(upgrade(versions(v1, v2), stored, built)).toStrictEqual([]);
+			});
+
+			it('reports a value that the model changed', () => {
+				expect(
+					upgrade(versions(asText, asLocator), { table: 'users' }, { table: rl('orders') }),
+				).toStrictEqual([
+					{
+						kind: 'mapped',
+						parameter: 'table',
+						label: 'TABLE',
+						oldValue: 'users',
+						newValue: 'orders',
+					},
+				]);
+			});
+
+			it('reports a kept value as set aside when the new version hides its parameter', () => {
+				const hidden = { ...locator('table', ''), displayOptions: { show: { mode: ['b'] } } };
+				const context = versions(asText, [text('mode', { default: 'a' }), hidden]);
+
+				expect(upgrade(context, { table: 'users' }, { table: rl('users') })).toStrictEqual([
+					{ kind: 'setAside', parameter: 'table', label: 'TABLE', oldValue: 'users' },
+				]);
+			});
+		});
+
 		it.each([
 			['undefined', undefined],
 			['an empty text', ''],
@@ -869,14 +925,56 @@ describe('collectNodeVersionChanges', () => {
 			expect(upgrade(context, { key: 'api-key', value: 'plain' })?.[0].oldValue).toBe('plain');
 		});
 
-		it('shows another field of a sensitive row', () => {
-			const context = versions(
-				[headers(text('name'), text('note'))],
-				[headers(text('name'), numeric('note'))],
-			);
-			const stored = { headers: { parameter: [{ name: 'X-API-Key', note: 'plain' }] } };
+		it('masks each field of a sensitive row that can hold the secret, in an object', () => {
+			// The shape of a row of the Set node, versions 3.0 to 3.2.
+			const context = versions([headers(text('name'), text('type'), text('stringValue'))], []);
+			const stored = {
+				headers: {
+					parameter: [{ name: 'api_key', type: 'stringValue', stringValue: 'opaque123' }],
+				},
+			};
 
-			expect(upgrade(context, stored)?.[0].oldValue).toBe('plain');
+			expect(upgrade(context, stored)?.[0].oldValue).toBe(
+				'{"parameter":[{"name":"api_key","type":"stringValue","stringValue":"[REDACTED]"}]}',
+			);
+		});
+
+		it('masks a field of a sensitive row that can hold the secret, as a leaf', () => {
+			const context = versions(
+				[headers(text('name'), text('stringValue'))],
+				[headers(text('name'), numeric('stringValue'))],
+			);
+			const stored = { headers: { parameter: [{ name: 'api_key', stringValue: 'opaque123' }] } };
+
+			expect(upgrade(context, stored)).toStrictEqual([
+				{
+					kind: 'setAside',
+					parameter: 'headers.parameter[0].stringValue',
+					label: 'headers.parameter[0].stringValue',
+					oldValue: '[REDACTED]',
+				},
+			]);
+		});
+
+		it.each([
+			['name', { name: 'X-API-Key' }, 'X-API-Key'],
+			['key', { key: 'api-key' }, 'api-key'],
+			['type', { name: 'X-API-Key', type: 'plain' }, 'plain'],
+		])('shows the %s of a sensitive row, as a leaf', (field, row, oldValue) => {
+			const fields = ['name', 'key', 'type'];
+			const context = versions(
+				[headers(...fields.map((name) => text(name)))],
+				[headers(...fields.map((name) => (name === field ? numeric(name) : text(name))))],
+			);
+
+			expect(upgrade(context, { headers: { parameter: [row] } })).toStrictEqual([
+				{
+					kind: 'setAside',
+					parameter: `headers.parameter[0].${field}`,
+					label: `headers.parameter[0].${field}`,
+					oldValue,
+				},
+			]);
 		});
 
 		it.each([

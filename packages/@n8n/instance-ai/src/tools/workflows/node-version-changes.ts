@@ -75,6 +75,16 @@ const isSensitiveRow = (row: unknown) =>
 	// Stryker disable next-line ConditionalExpression: the check is for typing, the pattern does not match a name that is absent
 	[row.name, row.key].some((name) => typeof name === 'string' && isSensitiveKey(name));
 
+/** The fields that name a row. They stay visible in a sensitive row. */
+const ROW_LABEL_FIELDS = new Set(['name', 'key', 'type']);
+
+/**
+ * A field of a sensitive row that can hold the secret. The field is not always `value`: a row of
+ * the Set node can hold it in `stringValue`.
+ */
+const isSecretField = (field: string, row: unknown) =>
+	!ROW_LABEL_FIELDS.has(field) && isSensitiveRow(row);
+
 /**
  * Returns a boolean, or the masked text of a value.
  * `root` holds the row of a nested value. The function reads it only for a path of 2 or more
@@ -94,11 +104,7 @@ function formatValue(
 	const isNested = path.length > 1;
 
 	if (passwordNames.has(leaf)) return DEFAULT_PLACEHOLDER;
-	if (
-		isNested &&
-		leaf === 'value' &&
-		isSensitiveRow(valueAtPath(root, path.slice(0, path.lastIndexOf(leaf))))
-	) {
+	if (isNested && isSecretField(leaf, valueAtPath(root, path.slice(0, path.lastIndexOf(leaf))))) {
 		return DEFAULT_PLACEHOLDER;
 	}
 	if (typeof value === 'boolean') return value;
@@ -118,7 +124,7 @@ function formatValue(
 						const isSecret =
 							passwordNames.has(key) ||
 							(typeof nested !== 'boolean' && isSensitiveKey(key)) ||
-							(key === 'value' && isSensitiveRow(this));
+							isSecretField(key, this);
 						if (isSecret) return DEFAULT_PLACEHOLDER;
 						// JSON writes a line break as `\n`, and the scan then does not find a secret at the
 						// start of a line.
@@ -246,20 +252,23 @@ export function collectNodeVersionChanges(
 				// A written value that the new version does not read is not a mapped value. The check
 				// reads one path, so a value that the model moves to another parameter is set aside.
 				const isMapped = !isBlank(written) && valueAtPath(readParameters, path) !== undefined;
+				// The default strip removes each field that is equal to its default, so read the
+				// value and its row from the stored parameters.
+				const old = valueAtPath(storedParameters, path) ?? value;
+				// A parameter that changes between text and a resource locator can keep its value.
+				if (
+					isMapped &&
+					(isResourceLocatorValue(written) || isResourceLocatorValue(old)) &&
+					isDeepStrictEqual(unwrapLocator(written), unwrapLocator(old))
+				) {
+					continue;
+				}
 				addOutcome(() => ({
 					kind: isMapped ? 'mapped' : 'setAside',
 					parameter: shorten(name),
 					// Two nested values can share a label, so a nested row shows its full name.
 					label: shorten(path.length === 1 ? displayName : name),
-					// The default strip removes each field that is equal to its default, so read the
-					// value and its row from the stored parameters.
-					oldValue: formatValue(
-						valueAtPath(storedParameters, path) ?? value,
-						path,
-						storedParameters,
-						passwordNames,
-						scanBudget,
-					),
+					oldValue: formatValue(old, path, storedParameters, passwordNames, scanBudget),
 					...(isMapped
 						? {
 								newValue: formatValue(written, path, builtParameters, passwordNames, scanBudget),
