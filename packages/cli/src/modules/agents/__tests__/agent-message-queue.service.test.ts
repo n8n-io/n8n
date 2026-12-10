@@ -1,3 +1,4 @@
+import type { AgentBackgroundJobSignal } from '@n8n/api-types';
 import type { TransactionRunner } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
@@ -563,7 +564,7 @@ describe('AgentMessageQueueService', () => {
 			repository.enqueue.mockResolvedValue(mock<AgentMessageQueue>({ threadId: 'thread-1' }));
 			const backgroundJobSignal = {
 				tasks: [{ id: 'job-1', title: 'Read page title', kind: 'subagent', status: 'completed' }],
-			} as const;
+			} satisfies AgentBackgroundJobSignal;
 
 			await service.enqueue({
 				agentId: 'system-agent',
