@@ -108,12 +108,10 @@ describe('EvaluationRunCreditsNote', () => {
 	});
 
 	it('opens the top-up flow', async () => {
-		const { getByText } = setUp();
+		const { getByRole } = setUp();
 		await flushPromises();
 
-		// An href makes the link reachable with the keyboard.
-		expect(getByText('Top up').closest('a')).toHaveAttribute('href', '#');
-		await userEvent.click(getByText('Top up'));
+		await userEvent.click(getByRole('button', { name: 'Top up' }));
 
 		expect(openTopUpMock).toHaveBeenCalledWith({ source: 'evaluation_run' });
 	});

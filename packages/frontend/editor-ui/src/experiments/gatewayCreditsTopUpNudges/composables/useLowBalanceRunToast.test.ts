@@ -188,10 +188,7 @@ describe('useLowBalanceRunToast', () => {
 		mockedStore(useAiGatewayStore).balance = 0.1;
 		await useLowBalanceRunToast().showIfLowBalance(run);
 
-		const link = renderToastMessage().getByText('Top up').closest('a');
-		// An href makes the link reachable with the keyboard.
-		expect(link).toHaveAttribute('href', '#');
-		await userEvent.click(link as HTMLAnchorElement);
+		await userEvent.click(renderToastMessage().getByRole('button', { name: 'Top up' }));
 
 		expect(openTopUpMock).toHaveBeenCalledWith({ source: 'canvas_run_toast' });
 		expect(handles[0].close).toHaveBeenCalledTimes(1);

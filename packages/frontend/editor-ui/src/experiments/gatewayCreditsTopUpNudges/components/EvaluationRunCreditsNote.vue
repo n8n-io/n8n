@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { N8nIcon, N8nLink, N8nText } from '@n8n/design-system';
+import { N8nIcon, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useAiGatewayTopUp } from '@/app/composables/useAiGatewayTopUp';
@@ -9,6 +9,7 @@ import {
 	createWorkflowDocumentId,
 	useWorkflowDocumentStore,
 } from '@/app/stores/workflowDocument.store';
+import TopUpButton from '@/experiments/gatewayCreditsTopUpNudges/components/TopUpButton.vue';
 import { useRunsOnGatewayCredits } from '@/experiments/gatewayCreditsTopUpNudges/composables/useRunsOnGatewayCredits';
 import { useWorkflowRunCosts } from '@/experiments/gatewayCreditsTopUpNudges/composables/useWorkflowRunCosts';
 import { useGatewayCreditsTopUpNudgesStore } from '@/experiments/gatewayCreditsTopUpNudges/stores/gatewayCreditsTopUpNudges.store';
@@ -117,17 +118,11 @@ watch(
 		<span :class="$style.warning">
 			<N8nIcon icon="triangle-alert" size="small" color="warning" />
 			<N8nText size="small" color="warning">{{ balanceText }}</N8nText>
-			<N8nLink
-				theme="text"
-				size="small"
-				underline
-				href="#"
+			<TopUpButton
 				data-test-id="ai-gateway-evaluation-run-top-up"
 				data-attr="ai-gateway-evaluation-run-top-up"
-				@click.prevent="openTopUp({ source: 'evaluation_run' })"
-			>
-				{{ i18n.baseText('aiGateway.topUpNudge.topUp') }}
-			</N8nLink>
+				@click="openTopUp({ source: 'evaluation_run' })"
+			/>
 		</span>
 	</div>
 </template>

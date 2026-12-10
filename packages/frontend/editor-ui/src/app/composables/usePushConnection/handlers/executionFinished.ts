@@ -220,9 +220,9 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 }
 
 /**
- * Force-refreshes the AI gateway wallet when a node that ran used an n8n-managed
- * credential. Returns the refresh, or `undefined` when the gateway is disabled or
- * no such node ran.
+ * Force-refreshes the AI gateway wallet when an enabled node of the workflow uses an
+ * n8n-managed credential. Returns the refresh, or `undefined` when the gateway is
+ * disabled or no such node exists.
  */
 export function refreshWalletAfterBilledRun(
 	documentId: WorkflowDocumentId,
@@ -233,14 +233,11 @@ export function refreshWalletAfterBilledRun(
 	}
 
 	const aiGatewayStore = useAiGatewayStore();
-	// Only a node that ran spends credits. Disabled nodes and nodes outside a partial run do not.
-	const runData =
-		useWorkflowExecutionStateStore(documentId).activeExecution?.data?.resultData?.runData ?? {};
-	const workflowDocumentStore = useWorkflowDocumentStore(documentId);
-	const usedManagedCredential = Object.keys(runData).some((nodeName) => {
-		const node = workflowDocumentStore.getNodeByName(nodeName);
-		return node !== null && aiGatewayStore.hasGatewayManagedCredential(node);
-	});
+	const { nodes } = useWorkflowDocumentStore(documentId).getSnapshot();
+	// A disabled node does not run, so its credential does not spend credits.
+	const usedManagedCredential = nodes.some(
+		(node) => node.disabled !== true && aiGatewayStore.hasGatewayManagedCredential(node),
+	);
 	if (!usedManagedCredential) {
 		return undefined;
 	}
