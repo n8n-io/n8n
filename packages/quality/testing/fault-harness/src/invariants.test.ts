@@ -1,4 +1,4 @@
-import type { EngineRunRecord, LeadershipEvent, RunRecord } from './invariants';
+import type { EngineRunRecord, LeadershipEvent, LeaseEvent, RunRecord } from './invariants';
 import {
 	checkEngineWorkload,
 	checkWorkload,
@@ -7,10 +7,17 @@ import {
 	everyExecutionFinished,
 	everySuccessHasItsEffect,
 	leaderOverlaps,
+	leaseOverlaps,
+	leaseTerms,
+	lostBeforeTakeover,
 	noAcceptedRequestLost,
 	noRepeatedEffects,
 	noRunningExecutionWithoutLiveStep,
+	oneHolderPerKey,
 	oneLeaderAtATime,
+	storedTokensMatch,
+	takeoverMs,
+	tokensOnlyGrow,
 	queueDrained,
 } from './invariants';
 
@@ -248,5 +255,120 @@ describe('leadership invariants', () => {
 	it('allow an overlap within the tolerance', () => {
 		expect(oneLeaderAtATime(handover, 30)).toEqual([]);
 		expect(oneLeaderAtATime(handover, 29)[0]?.invariant).toBe('one leader at a time');
+	});
+});
+
+describe('lease invariants', () => {
+	const at = (
+		instance: string,
+		time: number,
+		event: LeaseEvent['event'],
+		token: number,
+		key = 'a',
+	): LeaseEvent => ({
+		instance,
+		at: time,
+		key,
+		token,
+		event,
+		...(event === 'lost' ? { reason: 'lost' } : {}),
+	});
+
+	const cleanTakeover: LeaseEvent[] = [
+		at('main', 0, 'gained', 1),
+		at('main', 250, 'beat', 1),
+		at('main', 500, 'beat', 1),
+		at('main-2', 9000, 'gained', 2),
+		at('main-2', 9250, 'beat', 2),
+		at('main', 6000, 'lost', 1),
+	];
+
+	it('build one term per holder from the gain to the last action, in any event order', () => {
+		expect(leaseTerms(cleanTakeover)).toEqual([
+			{
+				instance: 'main',
+				key: 'a',
+				token: 1,
+				from: 0,
+				lastActive: 500,
+				lostAt: 6000,
+				reason: 'lost',
+			},
+			{ instance: 'main-2', key: 'a', token: 2, from: 9000, lastActive: 9250 },
+		]);
+	});
+
+	it('find no overlap when the old holder stopped acting before the takeover', () => {
+		expect(leaseOverlaps(cleanTakeover)).toEqual([]);
+		expect(oneHolderPerKey(cleanTakeover)).toEqual([]);
+	});
+
+	it('find the period in which a thawed holder acted after another main took the key', () => {
+		const thawed = [...cleanTakeover, at('main', 9600, 'beat', 1), at('main', 9700, 'lost', 1)];
+		expect(leaseOverlaps(thawed)).toEqual([
+			{ key: 'a', holders: ['main#1', 'main-2#2'], from: 9000, to: 9250 },
+		]);
+		expect(oneHolderPerKey(thawed, 250)).toEqual([]);
+		expect(oneHolderPerKey(thawed, 249)[0]?.invariant).toBe('one holder per key');
+	});
+
+	it('compare terms of the same key only', () => {
+		const twoKeys = [
+			at('main', 0, 'gained', 1, 'a'),
+			at('main', 500, 'beat', 1, 'a'),
+			at('main-2', 100, 'gained', 2, 'b'),
+			at('main-2', 400, 'beat', 2, 'b'),
+		];
+		expect(leaseOverlaps(twoKeys)).toEqual([]);
+	});
+
+	it('require a higher token for each new holder of a key', () => {
+		expect(tokensOnlyGrow(cleanTakeover)).toEqual([]);
+		const reused = [at('main', 0, 'gained', 3), at('main-2', 9000, 'gained', 3)];
+		expect(tokensOnlyGrow(reused)).toEqual([
+			{
+				invariant: 'tokens only grow',
+				detail: [{ key: 'a', before: 'main#3', after: 'main-2#3' }],
+			},
+		]);
+	});
+
+	it('require the stored token to be the highest token a holder used', () => {
+		expect(storedTokensMatch(cleanTakeover, { a: 2 })).toEqual([]);
+		expect(storedTokensMatch(cleanTakeover, { a: 1 })).toEqual([
+			{ invariant: 'stored tokens match', detail: [{ key: 'a', seen: 2, stored: 1 }] },
+		]);
+	});
+
+	it('require the old holder to let go before another main gains the key', () => {
+		expect(lostBeforeTakeover(cleanTakeover, 'main')).toEqual([]);
+		const late = [
+			at('main', 0, 'gained', 1),
+			at('main-2', 9000, 'gained', 2),
+			at('main', 9500, 'lost', 1),
+		];
+		expect(lostBeforeTakeover(late, 'main')).toEqual([
+			{
+				invariant: 'lost before takeover',
+				detail: [{ key: 'a', lostAt: 9500, takenAt: 9000, by: 'main-2#2' }],
+			},
+		]);
+		const killed = [at('main', 0, 'gained', 1), at('main-2', 9000, 'gained', 2)];
+		expect(lostBeforeTakeover(killed, 'main')[0]?.detail).toEqual([
+			{ key: 'a', lostAt: null, takenAt: 9000, by: 'main-2#2' },
+		]);
+	});
+
+	it('measure the takeover until the slowest key of the old holder has a new holder', () => {
+		const events = [
+			at('main', 0, 'gained', 1, 'a'),
+			at('main', 0, 'gained', 2, 'b'),
+			at('main-2', 0, 'gained', 3, 'c'),
+			at('main-2', 8000, 'gained', 4, 'a'),
+			at('main-3', 9500, 'gained', 5, 'b'),
+		];
+		expect(takeoverMs(events, 'main', 1000)).toBe(8500);
+		expect(takeoverMs(events.slice(0, 4), 'main', 1000)).toBeUndefined();
+		expect(takeoverMs(events, 'main-3', 1000)).toBeUndefined();
 	});
 });

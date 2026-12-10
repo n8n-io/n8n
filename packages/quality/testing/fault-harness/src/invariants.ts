@@ -204,3 +204,149 @@ export function oneLeaderAtATime(events: LeadershipEvent[], toleranceMs = 0): Vi
 	const long = leaderOverlaps(events).filter((o) => o.to - o.from > toleranceMs);
 	return long.length ? [{ invariant: 'one leader at a time', detail: long }] : [];
 }
+
+export interface LeaseEvent {
+	instance: string;
+	at: number;
+	key: string;
+	token: number;
+	event: 'gained' | 'beat' | 'lost';
+	reason?: string;
+}
+
+export interface LeaseTerm {
+	instance: string;
+	key: string;
+	token: number;
+	from: number;
+	/** Time of the last gain or beat, the last moment the holder acted on the lease. */
+	lastActive: number;
+	/** Time the holder let go, when it logged it. */
+	lostAt?: number;
+	reason?: string;
+}
+
+export interface LeaseOverlap {
+	key: string;
+	holders: [string, string];
+	from: number;
+	to: number;
+}
+
+const holderOf = (term: LeaseTerm) => `${term.instance}#${term.token}`;
+
+/** One term for each instance, key and fencing token, ordered by when it started. */
+export function leaseTerms(events: LeaseEvent[]): LeaseTerm[] {
+	const terms = new Map<string, LeaseTerm>();
+	for (const event of [...events].sort((a, b) => a.at - b.at)) {
+		const id = `${event.instance}|${event.key}|${event.token}`;
+		let term = terms.get(id);
+		if (!term) {
+			term = {
+				instance: event.instance,
+				key: event.key,
+				token: event.token,
+				from: event.at,
+				lastActive: event.at,
+			};
+			terms.set(id, term);
+		}
+		if (event.event === 'lost') {
+			term.lostAt = event.at;
+			term.reason = event.reason;
+		} else {
+			term.lastActive = Math.max(term.lastActive, event.at);
+		}
+	}
+	return [...terms.values()].sort((a, b) => a.from - b.from);
+}
+
+/** Periods in which two holders of one key both acted on it. */
+export function leaseOverlaps(events: LeaseEvent[]): LeaseOverlap[] {
+	const terms = leaseTerms(events);
+	const overlaps: LeaseOverlap[] = [];
+	for (let i = 0; i < terms.length; i++) {
+		for (let j = i + 1; j < terms.length; j++) {
+			const [a, b] = [terms[i], terms[j]];
+			if (a.key !== b.key) continue;
+			const from = Math.max(a.from, b.from);
+			const to = Math.min(a.lastActive, b.lastActive);
+			if (from < to) overlaps.push({ key: a.key, holders: [holderOf(a), holderOf(b)], from, to });
+		}
+	}
+	return overlaps;
+}
+
+/** At most one holder acts on each key at a time, allowing overlaps up to `toleranceMs`. */
+export function oneHolderPerKey(events: LeaseEvent[], toleranceMs = 0): Violation[] {
+	const long = leaseOverlaps(events).filter((o) => o.to - o.from > toleranceMs);
+	return long.length ? [{ invariant: 'one holder per key', detail: long }] : [];
+}
+
+/** Each new holder of a key has a higher fencing token than the holder before it. */
+export function tokensOnlyGrow(events: LeaseEvent[]): Violation[] {
+	const last = new Map<string, LeaseTerm>();
+	const wrong: Array<{ key: string; before: string; after: string }> = [];
+	for (const term of leaseTerms(events)) {
+		const previous = last.get(term.key);
+		if (previous && term.token <= previous.token)
+			wrong.push({ key: term.key, before: holderOf(previous), after: holderOf(term) });
+		last.set(term.key, term);
+	}
+	return wrong.length ? [{ invariant: 'tokens only grow', detail: wrong }] : [];
+}
+
+/** Each lease row stores the highest fencing token that a holder of its key used. */
+export function storedTokensMatch(
+	events: LeaseEvent[],
+	stored: Record<string, number>,
+): Violation[] {
+	const highest = new Map<string, number>();
+	for (const { key, token } of events) highest.set(key, Math.max(highest.get(key) ?? 0, token));
+	const wrong = [...highest]
+		.filter(([key, token]) => stored[key] !== token)
+		.map(([key, token]) => ({ key, seen: token, stored: stored[key] }));
+	return wrong.length ? [{ invariant: 'stored tokens match', detail: wrong }] : [];
+}
+
+/** Each key that `instance` held was let go by it before another instance gained the key. */
+export function lostBeforeTakeover(events: LeaseEvent[], instance: string): Violation[] {
+	const terms = leaseTerms(events);
+	const late = terms
+		.filter((term) => term.instance === instance)
+		.flatMap((term) => {
+			const next = terms.find(
+				(t) => t.key === term.key && t.instance !== instance && t.from >= term.from,
+			);
+			if (!next || (term.lostAt !== undefined && term.lostAt <= next.from)) return [];
+			return [
+				{ key: term.key, lostAt: term.lostAt ?? null, takenAt: next.from, by: holderOf(next) },
+			];
+		});
+	return late.length ? [{ invariant: 'lost before takeover', detail: late }] : [];
+}
+
+/** Milliseconds from `from` until every key that `instance` held at `from` had a new holder, or undefined. */
+export function takeoverMs(
+	events: LeaseEvent[],
+	instance: string,
+	from: number,
+): number | undefined {
+	const terms = leaseTerms(events);
+	const keys = new Set(
+		terms
+			.filter(
+				(t) =>
+					t.instance === instance && t.from <= from && (t.lostAt === undefined || t.lostAt > from),
+			)
+			.map((t) => t.key),
+	);
+	if (keys.size === 0) return undefined;
+	let slowest = 0;
+	for (const key of keys) {
+		const next = terms.find((t) => t.key === key && t.instance !== instance && t.from >= from);
+		if (!next) return undefined;
+		slowest = Math.max(slowest, next.from - from);
+	}
+	return slowest;
+}
