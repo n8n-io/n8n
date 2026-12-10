@@ -57,8 +57,7 @@ jobs:
   parity:
     name: Engine parity
     runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-ubuntu-2204' }}
-    # Setup and build, plus the 60-minute vitest test timeout, plus the uploads.
-    # A slow run must still upload its repro files.
+    # Setup and build, plus the parity step timeout, plus the uploads.
     timeout-minutes: 100
     env:
       NODE_OPTIONS: '--max-old-space-size=6144'
@@ -74,6 +73,10 @@ jobs:
 
       - name: Run engine parity
         working-directory: packages/quality/testing/engine-parity
+        # Each rule set has its own 60-minute vitest timeout, so the sum can be
+        # longer than the job. A step timeout fails only this step. The job
+        # is not cancelled, so the next steps still upload the repro files.
+        timeout-minutes: 75
         env:
           PARITY_SEED: ${{ inputs.seed }}
           PARITY_RUNS: ${{ inputs.runs }}
