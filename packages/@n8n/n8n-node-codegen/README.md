@@ -258,23 +258,3 @@ The label applies to all later commits of the pull request.
   sentence must not end with a period, and `id` must be `ID`. If the text
   contains code, for example the field `id`, change the words around the code,
   or give the node its own text in `fields`.
-
-### Test version 2 locally
-
-The editor does not show version 2 yet. To test it on your computer:
-
-1. In `packages/nodes-base/nodes/N8n/N8n.node.ts`, uncomment the import of
-   `N8nV2` and the line `2: new N8nV2(baseDescription)`. Set `defaultVersion`
-   to `2`.
-2. Remove `exclude` from the entries of the operations that you want to test,
-   and run `generate`.
-3. Build `n8n-nodes-base` and start n8n:
-
-   ```bash
-   pnpm --filter n8n-nodes-base build
-   pnpm start
-   ```
-
-4. Add the n8n node to a workflow. The editor adds it with version 2.
-
-Do not commit these changes.
