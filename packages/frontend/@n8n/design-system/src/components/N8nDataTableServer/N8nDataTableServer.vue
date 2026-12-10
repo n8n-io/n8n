@@ -591,7 +591,11 @@ const emitUpdateOptions = useThrottleFn(
 
 const columnHelper = createColumnHelper<T>();
 const table = useVueTable({
-	data,
+	// A getter, not the ref: the table copies a ref into a plain value, so the header checkbox and
+	// the select-all row would keep the state of the previous page.
+	get data() {
+		return data.value;
+	},
 	// A getter keeps the column set reactive, so tables can add/remove columns
 	// after mount (e.g. contextual columns that depend on the active tab).
 	get columns() {

@@ -912,6 +912,18 @@ describe('N8nDataTableServer', () => {
 			expect(emitted('update:selection').at(-1)).toEqual([['other-1']]);
 		});
 
+		it('shows the state of the new page when the screen shows other rows', async () => {
+			const { rerender } = renderTable({ selection: pageIds, selectAllCount: 10 });
+			const header = () => screen.getByRole('checkbox', { name: 'Select all rows on this page' });
+			expect(header()).toHaveAttribute('aria-checked', 'true');
+			expect(screen.getByTestId('data-table-select-all')).toBeInTheDocument();
+
+			await rerender({ items: Array.from({ length: 3 }, itemFactory) });
+
+			expect(header()).toHaveAttribute('aria-checked', 'false');
+			expect(screen.queryByTestId('data-table-select-all')).not.toBeInTheDocument();
+		});
+
 		it('keeps the selected items of other pages in return-object mode', async () => {
 			const otherPageItem = itemFactory();
 			const { container, emitted } = renderTable({
