@@ -185,6 +185,34 @@ describe('PromotionsSettingsView', () => {
 		expect(screen.queryByTestId('promotions-enterprise-readiness-badge')).not.toBeInTheDocument();
 	});
 
+	// LIGO-1650
+	it('titles the environments section "Environment setup" while keeping the page title "Environments"', () => {
+		api.fetchPromotionEnvironments.mockResolvedValue([]);
+		renderView();
+
+		expect(screen.getByRole('heading', { level: 1, name: 'Environments' })).toBeInTheDocument();
+		expect(
+			screen.getByRole('heading', { level: 2, name: 'Environment setup' }),
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole('heading', { level: 2, name: 'Environments' }),
+		).not.toBeInTheDocument();
+	});
+
+	// LIGO-1650
+	it('omits helper text from the Environment setup section', () => {
+		api.fetchPromotionEnvironments.mockResolvedValue([]);
+		renderView();
+
+		expect(screen.getByText('Configure how changes move between instances.')).toBeInTheDocument();
+		expect(
+			screen.queryByText(/Move your changes across Git repositories/i),
+		).not.toBeInTheDocument();
+		expect(screen.queryByRole('link', { name: 'environments' })).not.toBeInTheDocument();
+		const [firstSectionHeading] = screen.getAllByRole('heading', { level: 2 });
+		expect(firstSectionHeading.nextElementSibling).toBeNull();
+	});
+
 	it('checks for missing projects again on click after the check failed', async () => {
 		useRBACStore().setGlobalScopes([...PROMOTIONS_SETTINGS_SCOPES, 'project:create']);
 		api.fetchPromotionEnvironments.mockResolvedValue([applyEnvironment]);
