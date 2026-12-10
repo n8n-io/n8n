@@ -480,22 +480,22 @@ describe('LeaseKindSync', () => {
 	describe('full sync', () => {
 		const PAGE = 1000;
 
-		const runSyncAll = async () => {
+		const advanceUntilSettled = async (...calls: Array<Promise<void>>) => {
 			let done = false;
-			const outcome = sync.syncAll().then(
-				() => {
-					done = true;
-					return undefined;
-				},
-				(error: unknown) => {
-					done = true;
-					return { error };
-				},
-			);
+			const all = Promise.allSettled(calls).finally(() => {
+				done = true;
+			});
 			for (let step = 0; step < 1000 && !done; step++) await vi.advanceTimersByTimeAsync(100);
-			const failure = await outcome;
-			if (failure) throw failure.error;
+			return await all;
 		};
+
+		const runSyncAll = async () => {
+			const [result] = await advanceUntilSettled(sync.syncAll());
+			if (result.status === 'rejected') throw result.reason;
+		};
+
+		const settleAll = async (...calls: Array<Promise<void>>) =>
+			(await advanceUntilSettled(...calls)).map((result) => result.status);
 
 		beforeEach(() => {
 			source.pageDesired.mockResolvedValue({ specs: [], nextCursor: undefined });
@@ -584,20 +584,6 @@ describe('LeaseKindSync', () => {
 			expect(leases.fetchKeysAfter).not.toHaveBeenCalled();
 		});
 
-		const settleAll = async (...calls: Array<Promise<void>>) => {
-			const outcomes = calls.map(
-				async (call) =>
-					await call.then(
-						() => 'resolved' as const,
-						() => 'rejected' as const,
-					),
-			);
-			let pending = outcomes.length;
-			for (const outcome of outcomes) void outcome.finally(() => pending--);
-			for (let step = 0; step < 1000 && pending > 0; step++) await vi.advanceTimersByTimeAsync(100);
-			return await Promise.all(outcomes);
-		};
-
 		it('writes a key the source added during a full sync before a call made then resolves', async () => {
 			let specs = [spec('a')];
 			source.pageDesired.mockImplementation(async () => ({ specs, nextCursor: undefined }));
@@ -608,7 +594,7 @@ describe('LeaseKindSync', () => {
 			specs = [spec('a'), spec('k')];
 			const second = sync.syncAll();
 
-			expect(await settleAll(first, second)).toEqual(['resolved', 'resolved']);
+			expect(await settleAll(first, second)).toEqual(['fulfilled', 'fulfilled']);
 			expect(writtenKeys(leases.insertMissing.mock.calls)).toContain('k');
 		});
 
@@ -624,10 +610,10 @@ describe('LeaseKindSync', () => {
 			const fourth = sync.syncAll();
 
 			expect(await settleAll(first, second, third, fourth)).toEqual([
-				'resolved',
-				'resolved',
-				'resolved',
-				'resolved',
+				'fulfilled',
+				'fulfilled',
+				'fulfilled',
+				'fulfilled',
 			]);
 			expect(source.pageDesired).toHaveBeenCalledTimes(3);
 			expect(leases.fetchKeysAfter).toHaveBeenCalledTimes(3);
@@ -639,7 +625,7 @@ describe('LeaseKindSync', () => {
 			const first = sync.syncAll();
 			const second = sync.syncAll();
 
-			expect(await settleAll(first, second)).toEqual(['rejected', 'resolved']);
+			expect(await settleAll(first, second)).toEqual(['rejected', 'fulfilled']);
 			expect(source.pageDesired).toHaveBeenCalledTimes(2);
 		});
 
