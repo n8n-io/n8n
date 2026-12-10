@@ -2101,8 +2101,6 @@ export class TelemetryEventRelay extends EventRelay {
 	}
 
 	private workflowImported({ workflowId, userId, timeSaved }: RelayEventMap['workflow-imported']) {
-		if (!timeSaved) return;
-
 		this.telemetry.track(TELEMETRY_EVENT.WORKFLOW.INSTANCE_IMPORTED_WORKFLOW, {
 			user_id: userId,
 			workflow_id: workflowId,

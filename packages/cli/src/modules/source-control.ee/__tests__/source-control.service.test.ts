@@ -911,6 +911,7 @@ describe('SourceControlService', () => {
 				{
 					id: 'workflow-1',
 					name: 'workflow-1.json',
+					timeSaved: { mode: 'fixed', nodeModes: { once: 0, perItem: 0 } },
 					publishingError: 'Workflow review is open',
 					publishingErrorDetails: {
 						reason: 'review_pending',

@@ -391,7 +391,7 @@ export type RelayEventMap = ModuleEventMap & {
 	'workflow-imported': {
 		workflowId: string;
 		userId: string;
-		timeSaved?: TimeSavedSummary;
+		timeSaved: TimeSavedSummary;
 	};
 
 	// #endregion
