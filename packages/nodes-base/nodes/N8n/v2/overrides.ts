@@ -23,7 +23,14 @@ interface Overrides {
 export const defaultResource = 'workflow';
 
 export const overrides = {
-	'*': { fields: { workflowId: workflowIdLocator } },
+	'*': {
+		fields: {
+			workflowId: workflowIdLocator,
+			idempotencyKey: {
+				hint: 'Use the same key only to retry the same request, for example {{ $execution.id }}-{{ $runIndex }}-{{ $itemIndex }}',
+			},
+		},
+	},
 
 	archiveAgent: { exclude: 'Not reviewed yet' },
 	createAgent: { exclude: 'Not reviewed yet' },
