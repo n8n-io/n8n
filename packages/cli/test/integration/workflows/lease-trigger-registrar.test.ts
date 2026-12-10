@@ -57,6 +57,28 @@ describe('LeaseTriggerRegistrar', () => {
 		expect(row.registrationId).toMatch(/^[0-9a-f-]{36}$/);
 	});
 
+	it('stores one row per node when the same node id repeats', async () => {
+		const workflow = await publishedWorkflow();
+
+		await registrar.register(workflow.id, [node('a', 't'), node('a', 't'), node('b', 't')]);
+
+		const rows = await repository.findByWorkflowIds([workflow.id]);
+		expect(rows.map((row) => row.nodeId).sort()).toEqual(['a', 'b']);
+	});
+
+	it('adds new nodes and refreshes registered ones in one call', async () => {
+		const workflow = await publishedWorkflow();
+		await registrar.register(workflow.id, [node('a', 't')]);
+		const [before] = await source.listDesired([`${workflow.id}:a`]);
+
+		await registrar.register(workflow.id, [node('a', 't'), node('b', 't')]);
+
+		const specs = await source.listDesired([`${workflow.id}:a`, `${workflow.id}:b`]);
+		expect(specs.map((spec) => spec.key).sort()).toEqual([`${workflow.id}:a`, `${workflow.id}:b`]);
+		const refreshed = specs.find((spec) => spec.key === `${workflow.id}:a`);
+		expect(refreshed?.data.registrationId).not.toBe(before.data.registrationId);
+	});
+
 	it('issues a new registration id when registering again', async () => {
 		const workflow = await publishedWorkflow();
 		const key = `${workflow.id}:a`;
@@ -138,5 +160,68 @@ describe('LeaseTriggerRegistrar', () => {
 		const expected = workflows.flatMap((w) => [`${w.id}:a`, `${w.id}:b`]);
 		expect(keys.sort()).toEqual(expected.sort());
 		expect(new Set(keys).size).toBe(keys.length);
+	});
+
+	describe('listDesired', () => {
+		it('returns the requested keys of several workflows and skips unknown ones', async () => {
+			const first = await publishedWorkflow();
+			const second = await publishedWorkflow();
+			await registrar.register(first.id, [node('a', 't'), node('b', 't')]);
+			await registrar.register(second.id, [node('a', 't')]);
+
+			const specs = await source.listDesired([
+				`${first.id}:a`,
+				`${second.id}:a`,
+				`${second.id}:missing`,
+				'unknown-workflow:a',
+			]);
+
+			expect(specs.map((spec) => spec.key).sort()).toEqual(
+				[`${first.id}:a`, `${second.id}:a`].sort(),
+			);
+		});
+
+		it('returns nothing for an empty key list', async () => {
+			const workflow = await publishedWorkflow();
+			await registrar.register(workflow.id, [node('a', 't')]);
+
+			expect(await source.listDesired([])).toEqual([]);
+		});
+	});
+
+	describe('pageDesired', () => {
+		it('returns no specs and no cursor for an empty table', async () => {
+			expect(await source.pageDesired(undefined, 5)).toEqual({
+				specs: [],
+				nextCursor: undefined,
+			});
+		});
+
+		it('ends on the first page when the limit equals the row count', async () => {
+			const workflow = await publishedWorkflow();
+			await registrar.register(workflow.id, [node('a', 't'), node('b', 't'), node('c', 't')]);
+
+			const page = await source.pageDesired(undefined, 3);
+
+			expect(page.specs).toHaveLength(3);
+			expect(page.nextCursor).toBeUndefined();
+		});
+
+		it('ends without an empty page when the row count is a multiple of the limit', async () => {
+			const workflow = await publishedWorkflow();
+			await registrar.register(workflow.id, [
+				node('a', 't'),
+				node('b', 't'),
+				node('c', 't'),
+				node('d', 't'),
+			]);
+
+			const first = await source.pageDesired(undefined, 2);
+			const second = await source.pageDesired(first.nextCursor, 2);
+
+			expect(first.nextCursor).toBeDefined();
+			expect(second.specs).toHaveLength(2);
+			expect(second.nextCursor).toBeUndefined();
+		});
 	});
 });
