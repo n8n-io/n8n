@@ -414,6 +414,7 @@ describe('LeaseClaimer', () => {
 				expect(leases.assignToSession).toHaveBeenCalled();
 				expect(hold).not.toHaveBeenCalled();
 				expect(leases.lockAndFetchClaimable).toHaveBeenCalledTimes(1);
+				expect(metrics.recordClaims).toHaveBeenCalledExactlyOnceWith('test-kind', 2);
 			},
 		);
 
