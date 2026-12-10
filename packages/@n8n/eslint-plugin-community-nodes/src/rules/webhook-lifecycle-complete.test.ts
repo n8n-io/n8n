@@ -221,6 +221,14 @@ export class RegularClass {
 			errors: [{ messageId: 'missingWebhookMethods' }],
 		},
 		{
+			name: 'restart webhook next to a spread of other webhooks, missing webhookMethods',
+			code: createTriggerNode({
+				webhooks: `[${restartWebhook}, ...sharedWebhooks]`,
+				webhookMethods: null,
+			}),
+			errors: [{ messageId: 'missingWebhookMethods' }],
+		},
+		{
 			name: 'trigger node missing webhookMethods entirely',
 			code: createTriggerNode({ webhookMethods: null }),
 			errors: [{ messageId: 'missingWebhookMethods' }],
