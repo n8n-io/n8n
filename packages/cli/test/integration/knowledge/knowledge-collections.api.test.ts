@@ -238,6 +238,22 @@ describe('knowledge collection routes', () => {
 			expect(response.body.data).toEqual({ count: 1, data: [docs] });
 		});
 
+		it('lists the newest collection first', async () => {
+			const older = (await create(editor, input({ name: 'Older' }))).body.data;
+			await create(editor, input({ name: 'Newer' }));
+			// Two creates can share a timestamp, so move one back in time.
+			await Container.get(DataSource)
+				.getRepository(KnowledgeCollection)
+				.update({ id: older.id }, { createdAt: new Date('2026-01-01T00:00:00.000Z') });
+
+			const response = await listProject(editor);
+
+			expect(response.body.data.data.map(({ name }: { name: string }) => name)).toEqual([
+				'Newer',
+				'Older',
+			]);
+		});
+
 		it('answers 403 to a user who is not in the project', async () => {
 			await create(editor, input());
 

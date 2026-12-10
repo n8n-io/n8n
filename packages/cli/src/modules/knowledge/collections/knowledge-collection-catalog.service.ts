@@ -350,12 +350,9 @@ export class KnowledgeCollectionCatalogService {
 	async listForProject(user: User, projectId: string): Promise<KnowledgeCollectionListResponse> {
 		await this.assertCanAccessProject(user, projectId, 'agent:read');
 
-		// The share rows can also bring in a collection that another project owns.
-		const summaries = await this.collectionRepository.findSharedSummaries([projectId], {});
+		const summaries = await this.collectionRepository.findOwnedSummaries(projectId, {});
 
-		return await this.toListResponse(
-			summaries.filter(({ homeProject }) => homeProject.id === projectId),
-		);
+		return await this.toListResponse(summaries);
 	}
 
 	private async toListResponse(

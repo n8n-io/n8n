@@ -439,18 +439,13 @@ describe('KnowledgeCollectionCatalogService', () => {
 	});
 
 	describe('listForProject', () => {
-		it('lists only the collections that the project owns, with their agent counts', async () => {
+		it('lists the collections that the project owns, with their agent counts', async () => {
 			const { service, collectionRepository } = makeService();
-			const sharedIn = {
-				...summary,
-				collection: mock<KnowledgeCollection>({ ...summary.collection, id: 'collection-2' }),
-				homeProject: { id: 'project-2', name: 'Sales', type: 'team' as const },
-			};
-			collectionRepository.findSharedSummaries.mockResolvedValue([summary, sharedIn]);
+			collectionRepository.findOwnedSummaries.mockResolvedValue([summary]);
 
 			const result = await service.listForProject(user, projectId);
 
-			expect(collectionRepository.findSharedSummaries).toHaveBeenCalledWith(['project-1'], {});
+			expect(collectionRepository.findOwnedSummaries).toHaveBeenCalledWith('project-1', {});
 			expect(result).toEqual({
 				count: 1,
 				data: [
@@ -475,14 +470,14 @@ describe('KnowledgeCollectionCatalogService', () => {
 			const { service, collectionRepository } = makeService();
 
 			await expect(service.listForProject(user, projectId)).rejects.toThrow(ForbiddenError);
-			expect(collectionRepository.findSharedSummaries).not.toHaveBeenCalled();
+			expect(collectionRepository.findOwnedSummaries).not.toHaveBeenCalled();
 		});
 
 		it('answers not found and reads nothing when collections are off', async () => {
 			const { service, collectionRepository } = makeService({ collectionsFlag: false });
 
 			await expect(service.listForProject(user, projectId)).rejects.toThrow(NotFoundError);
-			expect(collectionRepository.findSharedSummaries).not.toHaveBeenCalled();
+			expect(collectionRepository.findOwnedSummaries).not.toHaveBeenCalled();
 		});
 	});
 

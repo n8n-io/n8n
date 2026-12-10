@@ -231,6 +231,21 @@ export class KnowledgeCollectionRepository {
 		return await this.summarize(collections, ctx);
 	}
 
+	// Stryker disable all: a database query, covered by the integration test of the project route.
+	/** The kind=shared collections that the project owns, newest first, without the ones shared with it. */
+	async findOwnedSummaries(
+		projectId: string,
+		ctx: OperationContext,
+	): Promise<KnowledgeCollectionSummary[]> {
+		const collections = await this.table.managerFor(ctx).find(KnowledgeCollection, {
+			where: { projectId, kind: 'shared' },
+			order: { createdAt: 'DESC', id: 'DESC' },
+		});
+
+		return await this.summarize(collections, ctx);
+	}
+	// Stryker restore all
+
 	/** Whether another collection of the project, not `exceptCollectionId`, uses the name. */
 	async isNameTakenInProject(
 		projectId: string,
