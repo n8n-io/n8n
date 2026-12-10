@@ -27,7 +27,7 @@ export const overrides = {
 		fields: {
 			workflowId: workflowIdLocator,
 			idempotencyKey: {
-				hint: 'Use a new key for each item and each run, for example {{ $execution.id }}-{{ $itemIndex }}',
+				hint: 'Use the same key only to retry the same request, for example {{ $execution.id }}-{{ $runIndex }}-{{ $itemIndex }}',
 			},
 		},
 	},

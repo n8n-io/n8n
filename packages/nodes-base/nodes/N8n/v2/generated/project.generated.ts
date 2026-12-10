@@ -130,7 +130,7 @@ export const properties: INodeProperties[] = [
 				type: "string",
 				default: "",
 				description: "Safe retry key for this POST. Use 1 to 128 visible ASCII characters. The same key and the same request return the first successful response. A different request with this key returns 422. A retry while the first request is in progress returns 409.",
-				hint: "Use a new key for each item and each run, for example {{ $execution.id }}-{{ $itemIndex }}",
+				hint: "Use the same key only to retry the same request, for example {{ $execution.id }}-{{ $runIndex }}-{{ $itemIndex }}",
 				routing: {
 					request: {
 						headers: {
