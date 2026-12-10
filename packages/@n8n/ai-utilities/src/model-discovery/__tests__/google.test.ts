@@ -81,17 +81,37 @@ describe('shouldIncludeGoogleModel', () => {
 			include: false,
 		},
 
-		// Excluded: missing or malformed methods field
+		// Included: proxies such as Bifrost send no methods, or null
 		{
 			label: 'no methods',
 			name: 'models/gemini-x',
 			supportedGenerationMethods: undefined,
-			include: false,
+			include: true,
+		},
+		{
+			label: 'null methods',
+			name: 'models/gemini-3-flash-preview',
+			supportedGenerationMethods: null,
+			include: true,
 		},
 		{
 			label: 'non-array methods',
 			name: 'models/gemini-y',
 			supportedGenerationMethods: 'generateContent',
+			include: true,
+		},
+
+		// Excluded: no methods, but the name shows non-text output
+		{
+			label: 'embedding without methods',
+			name: 'models/google/gemini-embedding-001',
+			supportedGenerationMethods: null,
+			include: false,
+		},
+		{
+			label: 'image model without methods',
+			name: 'models/google/gemini-3-pro-image-preview',
+			supportedGenerationMethods: null,
 			include: false,
 		},
 	];

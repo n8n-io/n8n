@@ -80,8 +80,18 @@ const projectId = toRef(props, 'projectId');
 const direction = toRef(props, 'direction');
 const isInstance = computed(() => props.projectId === undefined);
 
-const { state, preview, check, graph, source, environment, refreshing, refreshFailed, refresh } =
-	usePromotionPreview(projectId, direction);
+const {
+	state,
+	preview,
+	check,
+	graph,
+	source,
+	environment,
+	refreshing,
+	refreshFailed,
+	errorMessage,
+	refresh,
+} = usePromotionPreview(projectId, direction);
 // The page shows and enforces only the blockers of the workflows it lists. A whole-instance
 // Apply stops for any blocker, also on a workflow that it does not change.
 const scopedCheck = computed(() => {
@@ -212,10 +222,16 @@ watch(title, (value) => documentTitle.set(value), { immediate: true });
 
 const tree = computed(() =>
 	preview.value
-		? buildPreviewTree(preview.value, {
-				workflows: i18n.baseText('promotions.preview.tree.section.workflows'),
-				group: (group) => i18n.baseText(`promotions.preview.tree.group.${group}`),
-			})
+		? buildPreviewTree(
+				preview.value,
+				{
+					workflows: i18n.baseText('promotions.preview.tree.section.workflows'),
+					otherProjects: i18n.baseText('promotions.preview.tree.otherProjects'),
+					group: (group) => i18n.baseText(`promotions.preview.tree.group.${group}`),
+				},
+				// Promote lists every dependency that it cannot carry, not only those of the selection.
+				props.direction === 'promote' ? (preview.value.missingDependencies ?? []) : [],
+			)
 		: [],
 );
 const order = computed(() => (graph.value ? cardOrder(tree.value, graph.value.resources) : []));
@@ -572,10 +588,14 @@ const treeResizer = useResizablePanel({
 			:class="$style.state"
 			:icon="{ type: 'icon', value: 'circle-alert' }"
 			:heading="i18n.baseText('promotions.preview.state.error')"
+			:description="errorMessage ?? undefined"
 			:button-text="i18n.baseText('promotions.preview.state.retry')"
 			data-test-id="promotion-preview-error"
 			@click:button="refresh"
-		/>
+		>
+			<!-- The prop renders HTML, which would hide parts of an invalid id. -->
+			<template #description>{{ errorMessage }}</template>
+		</N8nEmptyState>
 		<PromotionReviewBlocker
 			v-else-if="state === 'blocked'"
 			:class="$style.state"
@@ -654,8 +674,14 @@ const treeResizer = useResizablePanel({
 							</N8nButton>
 						</template>
 					</N8nCallout>
-					<N8nCallout v-if="refreshFailed" theme="warning" slim>
+					<N8nCallout
+						v-if="refreshFailed"
+						theme="warning"
+						slim
+						data-test-id="promotion-preview-refresh-failed"
+					>
 						{{ i18n.baseText('promotions.preview.refreshFailed') }}
+						{{ errorMessage }}
 					</N8nCallout>
 					<N8nCallout v-if="selection.dropped.value.length > 0" theme="info" slim>
 						{{

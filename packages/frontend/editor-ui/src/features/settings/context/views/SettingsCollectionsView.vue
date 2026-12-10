@@ -9,16 +9,18 @@ import { N8nButton, N8nSettingsLayout, N8nSettingsPageHeader, N8nText } from '@n
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { VIEWS } from '@n8n/frontend-constants/views';
-import CollectionModal from '@/features/settings/context/components/CollectionModal.vue';
+import CollectionModal from '@/features/shared/knowledge/CollectionModal.vue';
 import CollectionsTable from '@/features/settings/context/components/CollectionsTable.vue';
 import DeleteCollectionDialog from '@/features/settings/context/components/DeleteCollectionDialog.vue';
-import { useCollectionsStore } from '@/features/settings/context/collections.store';
+import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
+import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
 
 const i18n = useI18n();
 const router = useRouter();
 const documentTitle = useDocumentTitle();
 const collectionsStore = useCollectionsStore();
 const { showError } = useToast();
+const { canCreate } = useCollectionPermissions();
 
 const modalOpen = ref(false);
 /** The collection the dialog edits. None means the dialog creates one. */
@@ -111,7 +113,7 @@ onMounted(async () => {
 			:show-docs-link="false"
 		/>
 
-		<div :class="$style.toolbar">
+		<div v-if="canCreate" :class="$style.toolbar">
 			<N8nButton
 				:label="i18n.baseText('settings.context.collections.actions.create')"
 				data-test-id="collections-create-button"
@@ -136,6 +138,7 @@ onMounted(async () => {
 						{{ i18n.baseText('settings.context.collections.empty.description') }}
 					</N8nText>
 					<N8nButton
+						v-if="canCreate"
 						:label="i18n.baseText('settings.context.collections.actions.create')"
 						data-test-id="collections-empty-create-button"
 						@click="openCreateModal"

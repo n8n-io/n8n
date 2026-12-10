@@ -161,6 +161,25 @@ describe('ExecutionLimitPolicyCheck', () => {
 		expect(usageService.getCachedUsage).toHaveBeenCalledExactlyOnceWith({ type: 'instance' });
 	});
 
+	describe('project type', () => {
+		it.each(['personal', 'team'] as const)(
+			'passes the type of a %s project to the limit and the usage reads',
+			async (projectType) => {
+				await run(contextOf({ projectType }));
+
+				expect(limitsService.getApplicableLimits).toHaveBeenCalledExactlyOnceWith(
+					PROJECT_ID,
+					projectType,
+				);
+				expect(usageService.getCachedUsage).toHaveBeenCalledWith({
+					type: 'project',
+					projectId: PROJECT_ID,
+					projectType,
+				});
+			},
+		);
+	});
+
 	describe('fails open', () => {
 		it('allows the run and warns when the limits are not loaded', async () => {
 			limitsService.getApplicableLimits.mockReturnValue(null);

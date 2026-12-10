@@ -3,8 +3,11 @@ import { computed, ref, watch } from 'vue';
 
 import { useI18n } from '../../composables/useI18n';
 import type { IconOrEmoji } from '../../utils/iconOrEmoji';
-import N8nActionToggle from '../N8nActionToggle';
-import type { DropdownMenuItemProps } from '../N8nDropdownMenu/DropdownMenu.types';
+import type {
+	DropdownMenuExposed,
+	DropdownMenuItemProps,
+} from '../N8nDropdownMenu/DropdownMenu.types';
+import N8nDropdownMenu from '../N8nDropdownMenu/DropdownMenu.vue';
 import N8nIcon from '../N8nIcon';
 import N8nLink from '../N8nLink';
 import N8nLoading from '../N8nLoading';
@@ -60,6 +63,7 @@ const { t } = useI18n();
 const loadedHiddenItems = ref<PathItem[]>([]);
 const isLoadingHiddenItems = ref(false);
 const currentPromise = ref<Promise<PathItem[]> | null>(null);
+const hiddenMenuRef = ref<DropdownMenuExposed | null>(null);
 
 const hasHiddenItems = computed(() => {
 	return Array.isArray(props.hiddenItems)
@@ -78,6 +82,7 @@ const dropdownDisabled = computed(() => {
 const hiddenItemActions = computed((): Array<DropdownMenuItemProps<string>> => {
 	return loadedHiddenItems.value.map((item) => ({
 		id: item.id,
+		testId: `action-${item.id}`,
 		label: item.label,
 		icon: item.icon,
 		disabled: false,
@@ -155,10 +160,10 @@ const emitItemHover = (id: string) => {
 
 const onHiddenItemMouseUp = (item: DropdownMenuItemProps<string, unknown>) => {
 	const pathItem = [...props.items, ...loadedHiddenItems.value].find((i) => i.id === item.id);
-	if (!pathItem || !props.dragActive) {
-		return;
+	if (pathItem && props.dragActive) {
+		emit('itemDrop', pathItem);
 	}
-	emit('itemDrop', pathItem);
+	hiddenMenuRef.value?.close();
 };
 
 const onItemMouseUp = (item: PathItem) => {
@@ -197,33 +202,38 @@ const handleTooltipClose = () => {
 				data-test-id="ellipsis"
 			>
 				<!-- Show interactive dropdown for larger versions -->
-				<div v-if="props.theme !== 'small'" :class="$style['hidden-items-menu']">
-					<N8nActionToggle
-						:actions="hiddenItemActions"
+				<div
+					v-if="props.theme !== 'small'"
+					:class="$style['hidden-items-menu']"
+					@click.stop.prevent
+				>
+					<N8nDropdownMenu
+						ref="hiddenMenuRef"
+						:items="hiddenItemActions"
 						:loading="isLoadingHiddenItems"
-						:loading-row-count="loadingSkeletonRows"
+						:loading-item-count="loadingSkeletonRows"
 						:disabled="dropdownDisabled"
-						:class="$style['action-toggle']"
-						:popper-class="`${$style['hidden-items-menu-popper']} ${dragActive ? $style.dragging : ''}`"
+						:modal="false"
+						:extra-popper-class="`${$style['hidden-items-menu-popper']} ${dragActive ? $style.dragging : ''}`"
 						:trigger="hiddenItemsTrigger"
-						theme="dark"
 						placement="bottom"
-						size="small"
 						data-test-id="hidden-items-menu"
-						@visible-change="onHiddenMenuVisibleChange"
-						@action="emitItemSelected"
+						@update:model-value="onHiddenMenuVisibleChange"
+						@select="emitItemSelected"
 						@item-mouseup="onHiddenItemMouseUp"
 					>
-						<N8nText
-							tag="button"
-							type="button"
-							:aria-label="t('breadcrumbs.showMoreItems')"
-							:bold="true"
-							:class="$style.dots"
-						>
-							...
-						</N8nText>
-					</N8nActionToggle>
+						<template #trigger>
+							<N8nText
+								tag="button"
+								type="button"
+								:aria-label="t('breadcrumbs.showMoreItems')"
+								:bold="true"
+								:class="$style.dots"
+							>
+								...
+							</N8nText>
+						</template>
+					</N8nDropdownMenu>
 				</div>
 				<!-- Just a tooltip for smaller versions -->
 				<N8nTooltip

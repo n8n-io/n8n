@@ -59,6 +59,7 @@ export const AgentModalTestStub = defineComponent({
 					@click="$emit('update:open', false)"
 				/>
 			</header>
+			<div v-if="$slots.headerNotice" data-testid="agent-modal-header-notice"><slot name="headerNotice" /></div>
 			<div v-if="!trapFocus" data-testid="nested-credential-focus-scope" />
 			<main><slot /></main>
 			<aside v-if="$slots.sidePanel" data-testid="agent-modal-side-panel"><slot name="sidePanel" /></aside>

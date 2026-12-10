@@ -33,10 +33,15 @@ import type { AgentBackgroundJob } from '../entities/agent-background-job.entity
 import { ChatIntegrationRegistry } from '../integrations/agent-chat-integration';
 import { AgentBackgroundJobRepository } from '../repositories/agent-background-job.repository';
 import { AgentRepository } from '../repositories/agent.repository';
+import { canUseSystemAgent } from '../system-agents/system-agent-access';
+import { SystemAgentExecutionService } from '../system-agents/system-agent-execution.service';
+import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
+import type { SystemAgentProvider } from '../system-agents/system-agent.types';
 import {
 	integrationTypeFromMemoryResourceId,
 	userIdFromDraftChatMemoryResourceId,
 	userIdFromProductionChatMemoryResourceId,
+	userIdFromSystemChatMemoryResourceId,
 } from '../utils/agent-memory-scope';
 
 export const WAKE_DEBOUNCE_MS = 5_000;
@@ -71,6 +76,8 @@ export class AgentWakeService {
 		private readonly logger: Logger,
 		private readonly backgroundJobService: AgentBackgroundJobService,
 		private readonly planService: AgentPlanService,
+		private readonly systemAgents: SystemAgentRegistry,
+		private readonly systemAgentExecution: SystemAgentExecutionService,
 	) {
 		this.logger = this.logger.scoped('agents');
 	}
@@ -248,6 +255,17 @@ export class AgentWakeService {
 			return;
 		}
 
+		const systemAgent = this.systemAgents.get(first.parentAgentId);
+		if (systemAgent) {
+			try {
+				await this.deliverToSystemAgent(systemAgent, jobs, threadId);
+				this.failures.delete(threadId);
+			} catch {
+				this.recordFailure(threadId, generation);
+			}
+			return;
+		}
+
 		const ids = jobs.map((job) => job.id);
 		// The claim persists before the agent starts, so recovery on any main can tell
 		// that the agent received these results, also after a restart.
@@ -298,6 +316,44 @@ export class AgentWakeService {
 			// Log only that the wake failed.
 			this.recordFailure(threadId, generation);
 		}
+	}
+
+	/**
+	 * Queues the results as a hidden message on the thread of a system agent.
+	 * The message queue starts the turn, also when a turn runs now.
+	 */
+	private async deliverToSystemAgent(
+		provider: SystemAgentProvider,
+		jobs: AgentBackgroundJob[],
+		threadId: string,
+	): Promise<void> {
+		const first = jobs[0];
+		const ids = jobs.map((job) => job.id);
+		const userId = userIdFromSystemChatMemoryResourceId(first.parentResourceId);
+		const user = userId ? await this.userRepository.findByIdWithRole(userId) : null;
+		const thread =
+			user && !user.disabled
+				? await this.threadRepository.findOwnedById(provider.agentId, user.id, threadId)
+				: null;
+
+		if (user && thread && (await canUseSystemAgent(provider, user, thread.projectId))) {
+			const message = provider.formatBackgroundJobsMessage
+				? await provider.formatBackgroundJobsMessage({ user, thread, jobs })
+				: formatWakeMessage(jobs);
+			if (message !== undefined) {
+				await this.systemAgentExecution.sendMessage({
+					agentId: provider.agentId,
+					user,
+					threadId,
+					message,
+					hidden: true,
+					// The queue refuses a second message for the same results.
+					messageId: `background-jobs:${ids.toSorted().join(',')}`,
+				});
+			}
+		}
+		// The results of a user who can no longer use the thread are dropped: nobody can read them.
+		await this.backgroundJobService.markMailConsumed(threadId, ids, Boolean(first.pauseRequestId));
 	}
 
 	private async releaseClaim(threadId: string, wakeAttemptId: string): Promise<void> {
