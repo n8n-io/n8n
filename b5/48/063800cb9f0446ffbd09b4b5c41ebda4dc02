@@ -1,0 +1,82 @@
+packages/frontend/@n8n/design-system/src/components/N8nDialog/Dialog.stories.ts
+  h_f8b427917eda26 13,40,153
+packages/frontend/@n8n/design-system/src/components/N8nDialog/Dialog.types.ts
+  h_f8b427917eda26 1-16
+packages/frontend/@n8n/design-system/src/components/N8nDialog/Dialog.vue
+  h_f8b427917eda26 8
+packages/frontend/@n8n/design-system/src/components/N8nDialog/DialogContent.vue
+  h_f8b427917eda26 6,15,81,88,331-338
+packages/frontend/@n8n/design-system/src/components/N8nDialog/index.ts
+  h_f8b427917eda26 11-13,16
+packages/frontend/@n8n/frontend-constants/src/z-indexes.ts
+  h_f8b427917eda26 22
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_f8b427917eda26 2378
+packages/frontend/editor-ui/src/app/components/FocusPanel.test.ts
+  h_f8b427917eda26 153,167
+packages/frontend/editor-ui/src/app/components/FocusPanel.vue
+  h_f8b427917eda26 83-84
+packages/frontend/editor-ui/src/app/components/FocusSidebar.test.ts
+  h_f8b427917eda26 201
+packages/frontend/editor-ui/src/app/components/FocusSidebar.vue
+  h_f8b427917eda26 43-44
+packages/frontend/editor-ui/src/app/components/MainHeader/WorkflowDetails.vue
+  h_f8b427917eda26 80-82,404
+packages/frontend/editor-ui/src/app/constants/injectionKeys.ts
+  h_f8b427917eda26 132-145
+packages/frontend/editor-ui/src/app/constants/localStorage.ts
+  h_f8b427917eda26 48-49
+packages/frontend/editor-ui/src/app/views/NodeView.vue
+  h_f8b427917eda26 149,203,2146
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/ExecutionPreviewDialog.test.ts
+  h_f8b427917eda26 1-189
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/ExecutionPreviewDialog.vue
+  h_f8b427917eda26 1-255
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/ExecutionPreviewHeader.test.ts
+  h_f8b427917eda26 1-155
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/ExecutionPreviewHeader.vue
+  h_f8b427917eda26 1-492
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/ExecutionPreviewHost.test.ts
+  h_f8b427917eda26 21-25,52,88,244-289,305,326
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/ExecutionPreviewHost.vue
+  h_f8b427917eda26 14-17,19-21,27,42-45,48-54,131-137
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/WorkflowExecutionsMenu.test.ts
+  h_f8b427917eda26 8,16,20-49,134-145,147,150-151,435-562
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/WorkflowExecutionsMenu.vue
+  h_f8b427917eda26 20-22,30-32,61,69-70,103-104,128,174-175,200-226,228-263,268-291,293-315,317-332,334-381,385-389
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/WorkflowExecutionsPreview.vue
+  h_f8b427917eda26 4,6-8,11,17,19,23,36,43-44,96-99,101-102,104,114,120,124,154-162,164-167,184-185
+packages/frontend/editor-ui/src/features/execution/executions/composables/useExecutionPreviewDocument.test.ts
+  h_f8b427917eda26 40,42,284-323
+packages/frontend/editor-ui/src/features/execution/executions/composables/useExecutionPreviewDocument.ts
+  h_f8b427917eda26 41-43,46-47,299,340-343
+packages/frontend/editor-ui/src/features/execution/executions/composables/useWorkflowExecutionsList.ts
+  h_f8b427917eda26 3-5,12,16,48-50,207-273,289-291
+packages/frontend/editor-ui/src/features/execution/executions/executions.types.ts
+  h_f8b427917eda26 91-93
+packages/frontend/editor-ui/src/features/execution/logs/composables/useLogsSelection.ts
+  h_f8b427917eda26 15,42
+packages/frontend/editor-ui/src/features/execution/logs/logs.types.ts
+  h_f8b427917eda26 10
+packages/frontend/editor-ui/src/features/ndv/shared/views/NodeDetailsView.vue
+  h_f8b427917eda26 7-16,36,106-109,781,785,795
+packages/frontend/editor-ui/src/features/shared/editors/components/InlineExpressionEditor/InlineExpressionEditorOutput.vue
+  h_f8b427917eda26 8-9,39,69
+packages/frontend/editor-ui/src/features/workflows/canvas/canvas.eventBus.ts
+  h_f8b427917eda26 2-3,5,7-20
+packages/quality/testing/playwright/pages/InstanceAiPage.ts
+  h_f8b427917eda26 638-660
+packages/quality/testing/playwright/tests/e2e/instance-ai/instance-ai-execution-preview-dialog.spec.ts
+  h_f8b427917eda26 1-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b548063800cb9f0446ffbd09b4b5c41ebda4dc02",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+packages/cli/test/integration/scheduling/executor-repository.test.ts
+  s_a0102dc1f5fc9c::t_21000f291e348e 1808-1823
+packages/@n8n/db/src/repositories/scheduled-task.repository.ts
+  s_a0102dc1f5fc9c::t_d8f13956902102 22,313-317
+packages/@n8n/db/src/utils/dialect-time.ts
+  s_a0102dc1f5fc9c::t_79637200a6351d 87-89,93,100,105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "18c484463d97a40b1a8e79e2fdaeb4bfb53ffa55",
+  "prompts": {},
+  "sessions": {
+    "s_a0102dc1f5fc9c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5dc52ef5-f234-488d-89cf-dc747cd4abc2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

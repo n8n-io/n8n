@@ -1,0 +1,44 @@
+packages/cli/src/public-api/v1/controllers/workflows.public.controller.ts
+  s_fcc1e84c24c1b9::t_c7b09f4bbee1bb 977-981
+  s_fcc1e84c24c1b9::t_e4b8399702ce32 24,87-90,232-246,260-261,953-976,982-988
+  s_fcc1e84c24c1b9::t_4132dff873b896 35,679-683
+  s_fcc1e84c24c1b9::t_83c7905de1c044 989-990
+packages/cli/test/integration/public-api/workflow-publication-status.test.ts
+  s_fcc1e84c24c1b9::t_dcabd3c85df8d1 235
+  s_fcc1e84c24c1b9::t_b79ef9551ed1e5 57,63,65-67,172,175,177
+  s_fcc1e84c24c1b9::t_c7b09f4bbee1bb 112,137-141
+  s_fcc1e84c24c1b9::t_46c36979032225 1-56,58-62,64,68-111,113-136,142-171,173-174,176,178-234,236-243
+packages/@n8n/api-types/src/dto/index.ts
+  s_fcc1e84c24c1b9::t_a98aeb9c8e9ece 384-387
+packages/@n8n/api-types/src/dto/workflows/workflow-publication-status-public.dto.ts
+  s_fcc1e84c24c1b9::t_c7b09f4bbee1bb 21-22,38-39
+  s_fcc1e84c24c1b9::t_32a0e920d1f94a 1-20,23-37,40-51
+packages/cli/src/public-api/v1/controllers/__tests__/workflows.public.controller.test.ts
+  s_fcc1e84c24c1b9::t_e360da1bf7ef9b 38-39
+packages/@n8n/api-types/src/dto/workflows/__tests__/workflow-publication-status-public.dto.test.ts
+  s_fcc1e84c24c1b9::t_64d3fac72e10fd 1-61
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  s_fcc1e84c24c1b9::t_b09a9a436d9cbc 157
+packages/cli/src/public-api/v1/handlers/workflows/spec/paths/getWorkflowPublicationStatus.generated.yml
+  s_fcc1e84c24c1b9::t_bff26189a8d9fd 1-87
+packages/cli/src/public-api/v1/handlers/workflows/spec/paths/publishWorkflow.generated.yml
+  s_fcc1e84c24c1b9::t_e0202ade975164 6
+packages/cli/src/public-api/v1/openapi.decorator-routes.generated.yml
+  s_fcc1e84c24c1b9::t_4476f035765837 588-590
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a5c737addb4b1e74ef35e749e8e4dfe1271314f4",
+  "prompts": {},
+  "sessions": {
+    "s_fcc1e84c24c1b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "75fae084-7c01-4817-93d2-d21b10f6d495",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}

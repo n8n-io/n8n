@@ -1,0 +1,36 @@
+packages/cli/src/services/frontend.service.ts
+  s_5d94416a3473f7::t_1641b5d201b7c3 18-22,496-499,501-508
+  s_5d94416a3473f7::t_aef17be8ba665c 500
+packages/cli/src/services/node-translation.poc.ts
+  s_5d94416a3473f7::t_aef17be8ba665c 167-168,170
+  s_5d94416a3473f7::t_878473d082cea1 1-166,169,171-190
+packages/frontend/editor-ui/src/app/stores/nodeTypes.store.ts
+  s_5d94416a3473f7::t_32bfaaf710dfda 427
+packages/cli/src/auth/auth.service.ts
+  s_5d94416a3473f7::t_1641b5d201b7c3 153-154
+packages/frontend/@n8n/rest-api-client/src/api/nodeTypes.ts
+  s_5d94416a3473f7::t_32bfaaf710dfda 38-41
+packages/cli/src/server.ts
+  s_5d94416a3473f7::t_1641b5d201b7c3 19,581-587
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ea60fc38535ed0926364fc346329eb7066e820cb",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_5d94416a3473f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "419c0cf5-1397-49eb-93d4-8de67d1f2b7a",
+        "model": "unknown"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}
