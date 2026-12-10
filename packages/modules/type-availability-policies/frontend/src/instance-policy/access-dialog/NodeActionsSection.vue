@@ -11,6 +11,8 @@ defineProps<{
 	nodeName: string;
 	/** The access of the node. Every action shows it, and none can change it. */
 	access: PolicyAction | undefined;
+	/** Replaces the description or the empty text, for example when another scope decides the access. */
+	notice?: string;
 }>();
 
 const i18n = useI18n();
@@ -19,6 +21,7 @@ const i18n = useI18n();
 <template>
 	<N8nText v-if="groups.length === 0" tag="p" size="small" color="text-dark">
 		{{
+			notice ??
 			i18n.baseText('typeAvailabilityPolicies.nodeDialog.actions.empty', {
 				interpolate: { name: nodeName },
 			})
@@ -26,7 +29,7 @@ const i18n = useI18n();
 	</N8nText>
 	<div v-else :class="$style.groups">
 		<N8nText tag="p" size="small" color="text-dark">
-			{{ i18n.baseText('typeAvailabilityPolicies.nodeDialog.actions.description') }}
+			{{ notice ?? i18n.baseText('typeAvailabilityPolicies.nodeDialog.actions.description') }}
 		</N8nText>
 		<section
 			v-for="(group, index) in groups"
@@ -42,7 +45,6 @@ const i18n = useI18n();
 						{{ action.label }}
 					</N8nText>
 					<TypeAccessSelect
-						:class="$style.access"
 						:model-value="access"
 						:label="action.label"
 						disabled
@@ -78,13 +80,6 @@ const i18n = useI18n();
 	& + & {
 		border-top: var(--border);
 	}
-}
-
-// The default disabled select looks like an enabled one. These rows show that they cannot change.
-.access :global(.el-input__inner) {
-	background-color: var(--background--disabled);
-	color: var(--text-color--disabled);
-	-webkit-text-fill-color: var(--text-color--disabled);
 }
 
 .name {

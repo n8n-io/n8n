@@ -269,6 +269,24 @@ describe('buildFromJson()', () => {
 		expect(snap.model.name).toBe('amazon/nova-micro-v1');
 	});
 
+	it('uses a model from the options in place of the model and credential of the config', async () => {
+		const credentialProvider = makeMockCredentialProvider();
+
+		const agent = await buildFromJson(
+			makeConfig({ model: '', credential: undefined }),
+			{},
+			{
+				toolExecutor: makeMockToolExecutor(),
+				credentialProvider,
+				memoryFactory: makeMockMemoryFactory(),
+				model: { id: 'openai/gpt-4o', apiKey: 'host-key' },
+			},
+		);
+
+		expect(agent.snapshot.model).toMatchObject({ provider: 'openai', name: 'gpt-4o' });
+		expect(credentialProvider.resolve).not.toHaveBeenCalled();
+	});
+
 	it('handles single-part model string (no slash)', async () => {
 		const agent = await buildFromJson(
 			makeConfig({ model: 'claude-sonnet-5-5' }),

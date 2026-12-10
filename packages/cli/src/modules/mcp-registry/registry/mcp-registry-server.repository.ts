@@ -1,6 +1,6 @@
 import {
 	BaseRepository,
-	dbNowLiteral,
+	dbTxNowLiteral,
 	type OperationContext,
 	parseDbTime,
 	TransactionRunner,
@@ -52,7 +52,7 @@ export class McpRegistryServerRepository {
 		const manager = this.table.managerFor(ctx);
 		const isPostgres = manager.connection.options.type === 'postgres';
 		const [row]: Array<{ dbNow: Date | string }> = await manager.query(
-			`SELECT ${dbNowLiteral(isPostgres)} AS "dbNow"`,
+			`SELECT ${dbTxNowLiteral(isPostgres)} AS "dbNow"`,
 		);
 		return parseDbTime(row.dbNow);
 	}

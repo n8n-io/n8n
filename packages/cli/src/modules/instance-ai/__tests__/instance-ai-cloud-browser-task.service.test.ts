@@ -506,7 +506,7 @@ describe('InstanceAiCloudBrowserTaskService', () => {
 
 			expect(runState.registerPendingConfirmation).toHaveBeenCalledWith(
 				'request-1',
-				expect.objectContaining({ threadId: THREAD_ID, userId: 'user-1' }),
+				expect.objectContaining({ threadId: THREAD_ID, userId: 'user-1', runId: 'run-1' }),
 			);
 			expect(suspendedThreads.persistPendingConfirmation).toHaveBeenCalledWith(
 				expect.objectContaining({ requestId: 'request-1', runId: 'run-1', kind: 'inline' }),

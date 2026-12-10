@@ -4,8 +4,8 @@ import { action } from 'storybook/actions';
 import AsyncLoadingCacheDemo from './AsyncLoadingCacheDemo.vue';
 import Breadcrumbs from './Breadcrumbs.vue';
 import type { PathItem } from './Breadcrumbs.vue';
-import type { IUser, UserAction } from '../../types';
-import ActionToggle from '../N8nActionToggle/ActionToggle.vue';
+import type { ActionDropdownItem } from '../../types';
+import ActionDropdown from '../N8nActionDropdown/ActionDropdown.vue';
 import Tags from '../N8nTags/Tags.vue';
 
 export default {
@@ -248,10 +248,10 @@ SyncLoadingCacheTest.args = {
 	title: '[Demo] This will update the hidden items every time dropdown is opened',
 };
 
-const testActions: Array<UserAction<IUser>> = [
-	{ label: 'Create Folder', value: 'action1', disabled: false },
-	{ label: 'Create Workflow', value: 'action2', disabled: false },
-	{ label: 'Rename', value: 'action3', disabled: false },
+const testActions: Array<ActionDropdownItem<string>> = [
+	{ label: 'Create Folder', id: 'action1', disabled: false },
+	{ label: 'Create Workflow', id: 'action2', disabled: false },
+	{ label: 'Rename', id: 'action3', disabled: false },
 ];
 const testTags: Array<{ id: string; name: string }> = [
 	{ id: '1', name: 'tag1' },
@@ -259,7 +259,7 @@ const testTags: Array<{ id: string; name: string }> = [
 ];
 const withSlotsTemplate: StoryFn = (args, { argTypes }) => ({
 	setup: () => ({ args, testActions, testTags }),
-	components: { Breadcrumbs, ActionToggle, Tags },
+	components: { Breadcrumbs, ActionDropdown, Tags },
 	props: Object.keys(argTypes),
 	template: `<Breadcrumbs v-bind="args">
     <template #prepend>
@@ -271,7 +271,7 @@ const withSlotsTemplate: StoryFn = (args, { argTypes }) => ({
     <template #append>
       <div style="display: flex; align-items: center;">
 				<n8n-tags :tags="testTags" />
-        <n8n-action-toggle size="small" :actions="testActions" theme="dark"/>
+        <action-dropdown activator-size="small" :items="testActions"/>
       </div>
     </template>
   </Breadcrumbs>`,

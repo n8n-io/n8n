@@ -68,15 +68,27 @@ export function plannedChanges(plan: PackageImportPlan): Map<string, PlannedChan
 		}
 	}
 	for (const { project, plan: scope } of plan.scopes) {
-		for (const sourceId of scope.credentialPlan.successes.keys()) {
+		const { selected } = scope.credentialPlan;
+		for (const sourceId of [...scope.credentialPlan.successes.keys(), ...selected.unchanged]) {
 			changes.set(resourceKey('credential', sourceId), { change: 'unchanged' });
 		}
 		// Apply writes the branch name and expression values to a credential that the project owns.
-		for (const { sourceId, targetName, name } of scope.credentialPlan.updates) {
+		for (const { sourceId, targetName, name } of [
+			...scope.credentialPlan.updates,
+			...selected.updates,
+		]) {
 			changes.set(resourceKey('credential', sourceId), {
 				change: 'modified',
 				...(targetName !== name ? { previousName: targetName } : {}),
 			});
+		}
+		// Listed as `added`, but Apply blocks until the user creates it on the bindings screen.
+		for (const sourceId of selected.missing) {
+			changes.set(resourceKey('credential', sourceId), { change: 'added' });
+		}
+		// Apply cannot update a credential that the user may not change, so it stays as it is.
+		for (const { sourceId } of scope.credentialPlan.forbidden) {
+			changes.set(resourceKey('credential', sourceId), { change: 'unchanged' });
 		}
 		for (const { reason, sourceId } of scope.credentialPlan.failures) {
 			if (reason === 'access-required' || reason === 'incompatible-usage-scope') {
@@ -373,7 +385,17 @@ function describeIssue(
 			);
 		case 'workflow-conflict':
 		case 'workflow-archive-forbidden':
+		case 'workflow-write-forbidden':
 			return workflowConflict('workflow-forbidden', issue.type, ofWorkflow(issue.sourceWorkflowId));
+		case 'folder-write-forbidden':
+			return {
+				kind: 'folder',
+				code: 'folder-forbidden',
+				id: issue.sourceFolderId,
+				name: issue.name,
+				reason: issue.action,
+				consumers: consumersOfIds(issue.usedBy),
+			};
 		case 'credential-update-forbidden':
 			return workflowConflict('workflow-forbidden', issue.type, consumersOfIds(issue.usedBy));
 		case 'credential-policy-violation':
@@ -585,6 +607,30 @@ function addCredentialRules(
 				});
 			}
 		}
+	}
+
+	// A selected credential that no workflow uses has no consumer. Its file's project owns it.
+	for (const [sourceId, issues] of issuesById) {
+		const file = files.get(sourceId);
+		if (missing.has(sourceId) || !file?.projectId) continue;
+		const own = issues.filter(
+			({ kind, reason, usedBy }) =>
+				kind === 'not_found' && reason === 'not-on-instance' && usedBy.length === 0,
+		);
+		if (own.length === 0) continue;
+		for (const issue of own) handled.add(issue);
+		missing.set(sourceId, {
+			reference: {
+				sourceId,
+				name: file.credential.name,
+				expectedTypes: [file.credential.type],
+				file,
+				workflows: [],
+			},
+			file,
+			projectId: file.projectId,
+			consumers: [],
+		});
 	}
 
 	for (const [sourceId, { reference, consumers }] of access) {

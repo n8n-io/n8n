@@ -36,6 +36,7 @@ const failedStep = {
 	executionId: 'failed-exec',
 	nodeId: 'http',
 	iteration: 0,
+	kind: 'graph',
 	attempt: 1,
 	status: 'failed',
 	outputs: null,
@@ -86,7 +87,7 @@ function setup({
 		clearErrorWorkflowDue: vi.fn(),
 	} as unknown as ExecutionStore;
 	const stepStore = {
-		loadFailedSteps: vi.fn().mockResolvedValue(failedSteps),
+		loadFailedGraphSteps: vi.fn().mockResolvedValue(failedSteps),
 	} as unknown as StepStore;
 	const startExecution = {
 		start: vi.fn().mockResolvedValue({ executionId: 'error-exec' }),

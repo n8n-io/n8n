@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { I18nT } from 'vue-i18n';
 import isEmpty from 'lodash/isEmpty';
 import {
 	NodeHelpers,
@@ -7,13 +8,19 @@ import {
 	type INodeTypeDescription,
 	type NodeParameterValueType,
 } from 'n8n-workflow';
-import { N8nCallout, N8nIcon } from '@n8n/design-system';
+import { N8nButton, N8nCallout, N8nIcon, N8nInlineAskAssistantButton } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
 import type { INodeUi } from '@/Interface';
+import { useEditorContext } from '@/app/composables/useEditorContext';
+import { useInstanceAiEditorCapability } from '@/app/composables/useInstanceAiEditorCapability';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { MASK } from '@/app/utils/maskSecret';
+import { getInactiveCredentials } from '@/app/utils/nodeTypesUtils';
 import type { NodeVersionChange } from '@/features/ndv/shared/ndv.types';
 import {
+	buildVersionChangeAssistantMessage,
 	collectPasswordNames,
 	formatVersionChangeValue,
 } from '@/features/ndv/settings/nodeVersionPicker.utils';
@@ -22,10 +29,17 @@ const props = defineProps<{
 	node: INodeUi;
 	nodeType: INodeTypeDescription;
 	change: NodeVersionChange;
+	canUndo?: boolean;
 }>();
+
+const emit = defineEmits<{ undo: [] }>();
 
 const i18n = useI18n();
 const nodeTypesStore = useNodeTypesStore();
+const settingsStore = useSettingsStore();
+const { instanceAi } = useEditorContext();
+const instanceAiCapability = useInstanceAiEditorCapability();
+const instanceAiReady = useInstanceAiReady();
 
 // The stored issues are empty for a disabled node, but its fields are still highlighted.
 const issues = computed(() =>
@@ -53,6 +67,17 @@ const needsAttentionLabels = computed(() => [
 			.map(({ displayName }) => displayName),
 	),
 ]);
+
+// The entry stays on the node, so the line clears when the node uses the type again.
+const unusedCredentials = computed(() => {
+	const inactive = getInactiveCredentials(props.node, props.nodeType);
+
+	return props.change.droppedCredentials
+		.filter((type) => inactive.includes(type))
+		.map((type) => ({ type, name: props.node.credentials?.[type]?.name ?? type }));
+});
+
+const isDanger = computed(() => hasIssues.value || unusedCredentials.value.length > 0);
 
 const oldType = computed(() =>
 	nodeTypesStore.getNodeType(props.node.type, props.change.fromVersion),
@@ -82,7 +107,11 @@ const isBlank = (value: NodeParameterValueType) =>
 	(typeof value === 'object' && isEmpty(value));
 
 const setAsideRows = computed(() => {
-	const passwordNames = collectPasswordNames(oldProperties.value);
+	// A parameter that is a password in either version is masked.
+	const passwordNames = collectPasswordNames([
+		...oldProperties.value,
+		...props.nodeType.properties,
+	]);
 
 	return props.change.setAside
 		.filter(({ value }) => !isBlank(value))
@@ -94,6 +123,18 @@ const setAsideRows = computed(() => {
 			value: oldType.value ? format(value, path, oldProperties.value, passwordNames) : MASK,
 		}));
 });
+
+// The button helps with a field that needs a value and with values that did not carry over.
+// The message carries parameter values, so it obeys the data sharing setting.
+// Before the Assistant setup is complete, the hand-off opens the setup and drops the message.
+const canFixWithAssistant = computed(
+	() =>
+		(hasIssues.value || setAsideRows.value.length > 0) &&
+		instanceAi.value &&
+		instanceAiReady.value &&
+		settingsStore.isAiDataSharingEnabled &&
+		!!instanceAiCapability.openWorkflow,
+);
 
 const changedDefaultRows = computed(() => {
 	// A parameter that is a password in either version is masked on both sides.
@@ -110,30 +151,74 @@ const changedDefaultRows = computed(() => {
 	}));
 });
 
-// Say so when values did not carry over, so "All parameters are set" does not stand alone.
+let isHandingOff = false;
+
+async function onFixWithAssistantClick() {
+	// The hand-off saves the workflow first, so a second click must not start a second thread.
+	if (isHandingOff) return;
+	isHandingOff = true;
+	try {
+		await instanceAiCapability.openWorkflow?.('node_version_banner', {
+			message: buildVersionChangeAssistantMessage({
+				nodeName: props.node.name,
+				fromVersion: props.change.fromVersion,
+				toVersion: props.node.typeVersion,
+				needsAttention: needsAttentionLabels.value,
+				setAside: setAsideRows.value,
+				changedDefaults: changedDefaultRows.value,
+			}),
+			prefillType: 'handoff_node_version_change',
+		});
+	} finally {
+		isHandingOff = false;
+	}
+}
+// "All parameters are set" would contradict the values that did not carry over.
 const headlineKey = computed(() => {
 	if (hasIssues.value) return 'nodeSettings.versionChange.setHighlighted';
+	if (unusedCredentials.value.length > 0) return 'nodeSettings.versionChange.setAuthentication';
 	return setAsideRows.value.length > 0
-		? 'nodeSettings.versionChange.allSetSomeDropped'
+		? 'nodeSettings.versionChange.updated'
 		: 'nodeSettings.versionChange.allSet';
 });
 </script>
 
 <template>
 	<N8nCallout
-		:theme="hasIssues ? 'danger' : 'success'"
+		:theme="isDanger ? 'danger' : 'success'"
 		iconless
 		aria-atomic="false"
 		data-test-id="node-version-change-banner"
 	>
 		<div :class="$style.content">
 			<N8nIcon
-				:icon="hasIssues ? 'triangle-alert' : 'circle-check'"
-				:class="[$style.icon, hasIssues ? $style.dangerIcon : $style.successIcon]"
+				:icon="isDanger ? 'triangle-alert' : 'circle-check'"
+				:class="[$style.icon, isDanger ? $style.dangerIcon : $style.successIcon]"
 			/>
 			<div :class="$style.body">
-				<div>
-					{{ i18n.baseText(headlineKey, { interpolate: { version: String(node.typeVersion) } }) }}
+				<div :class="$style.headline">
+					<div>
+						{{ i18n.baseText(headlineKey, { interpolate: { version: String(node.typeVersion) } }) }}
+					</div>
+					<div v-if="canUndo || canFixWithAssistant" :class="$style.actions">
+						<N8nButton
+							v-if="canUndo"
+							variant="outline"
+							size="xsmall"
+							:aria-label="i18n.baseText('nodeSettings.versionChange.undoAriaLabel')"
+							data-test-id="node-version-change-undo"
+							@click="emit('undo')"
+						>
+							<N8nIcon icon="undo-2" size="xsmall" />
+							{{ i18n.baseText('nodeSettings.versionChange.undo') }}
+						</N8nButton>
+						<div v-if="canFixWithAssistant" data-test-id="node-version-change-fix-with-assistant">
+							<N8nInlineAskAssistantButton
+								:label="i18n.baseText('nodeSettings.versionChange.fixWithAssistant')"
+								@click="onFixWithAssistantClick"
+							/>
+						</div>
+					</div>
 				</div>
 
 				<details
@@ -203,6 +288,41 @@ const headlineKey = computed(() => {
 					</ul>
 				</details>
 
+				<details
+					v-if="change.removedConnections.length > 0"
+					:class="$style.bucket"
+					data-test-id="node-version-change-connections"
+				>
+					<summary :class="$style.summary">
+						{{
+							i18n.baseText('nodeSettings.versionChange.removedConnections.summary', {
+								adjustToNumber: change.removedConnections.length,
+								interpolate: { count: change.removedConnections.length },
+							})
+						}}
+						<N8nIcon icon="chevron-down" size="small" :class="$style.chevron" />
+					</summary>
+					<ul :class="$style.rows" role="list">
+						<li v-for="(pair, index) in change.removedConnections" :key="index" :class="$style.row">
+							<span>{{ pair[0].node }}</span>
+							<span>→</span>
+							<span>{{ pair[1].node }}</span>
+						</li>
+					</ul>
+				</details>
+
+				<div
+					v-for="credential in unusedCredentials"
+					:key="credential.type"
+					data-test-id="node-version-change-unused-credential"
+				>
+					<I18nT keypath="nodeSettings.versionChange.unusedCredential" tag="span" scope="global">
+						<template #name>
+							<span :class="$style.chip">{{ credential.name }}</span>
+						</template>
+					</I18nT>
+				</div>
+
 				<div :class="$style.hint">{{ i18n.baseText('nodeSettings.versionChange.behavior') }}</div>
 			</div>
 		</div>
@@ -215,6 +335,19 @@ const headlineKey = computed(() => {
 .content {
 	display: flex;
 	align-items: flex-start;
+	gap: var(--spacing--2xs);
+}
+
+.headline {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: var(--spacing--2xs);
+}
+
+.actions {
+	display: flex;
+	flex: none;
 	gap: var(--spacing--2xs);
 }
 
@@ -234,6 +367,7 @@ const headlineKey = computed(() => {
 .body {
 	display: flex;
 	flex-direction: column;
+	flex: 1;
 	gap: var(--spacing--3xs);
 	min-width: 0;
 	line-height: var(--line-height--md);
@@ -278,6 +412,7 @@ const headlineKey = computed(() => {
 	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--spacing--2xs);
+	overflow-wrap: anywhere;
 }
 
 .chip {

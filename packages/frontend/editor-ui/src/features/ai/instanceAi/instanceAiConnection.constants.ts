@@ -23,6 +23,10 @@ export const INSTANCE_AI_CURATED_MODELS = {
 	custom: [],
 } as const satisfies Record<InstanceAiModelProvider, readonly string[]>;
 
+/** The custom option shows the fields of this credential type, so it has no fields of its own. */
+export const CUSTOM_MODEL_ENDPOINT_CREDENTIAL_TYPE =
+	'customModelEndpointApi' satisfies (typeof INSTANCE_AI_MODEL_CREDENTIAL_TYPES)[number];
+
 export const INSTANCE_AI_MODEL_PROVIDERS = [
 	{
 		id: 'anthropic',
@@ -44,15 +48,16 @@ export const INSTANCE_AI_MODEL_PROVIDERS = [
 	},
 	{
 		id: 'custom',
-		credentialType: 'openAiApi',
+		credentialType: CUSTOM_MODEL_ENDPOINT_CREDENTIAL_TYPE,
 		label: null,
-		placeholder: 'Leave empty for Ollama',
+		placeholder: undefined,
 	},
 ] as const satisfies ReadonlyArray<{
 	id: InstanceAiModelProvider;
 	credentialType: (typeof INSTANCE_AI_MODEL_CREDENTIAL_TYPES)[number];
 	label: string | null;
-	placeholder: string;
+	/** The placeholder of the API key field. The custom option has no such field. */
+	placeholder?: string;
 }>;
 
 export const INSTANCE_AI_SANDBOX_PROVIDERS = [

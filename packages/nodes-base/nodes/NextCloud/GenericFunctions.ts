@@ -1,11 +1,14 @@
 import { isRecord } from '@n8n/utils/is-record';
+import { escapeXmlText } from '@n8n/utils/string/escape-xml';
 import {
 	NodeOperationError,
 	decodePathValue,
+	getCredentialAllowedDomains,
 	jsonParse,
 	requestPath,
 	requestUrl,
 	sanitizeXmlName,
+	toPathSegment,
 	type IExecuteFunctions,
 	type IHookFunctions,
 	type IHttpRequestMethods,
@@ -45,6 +48,11 @@ export function outputPath(path: string): string {
 	return `/${path.split('/').filter(Boolean).join('/')}`;
 }
 
+export const RESOURCETYPE_PROPFIND_BODY = `<?xml version="1.0"?>
+<d:propfind xmlns:d="DAV:">
+  <d:prop><d:resourcetype/></d:prop>
+</d:propfind>`;
+
 export async function readMultistatus(xml: string): Promise<Array<Record<string, unknown>>> {
 	const data: unknown = await parseStringPromise(xml, {
 		explicitArray: false,
@@ -61,29 +69,59 @@ export function readProps(response: Record<string, unknown> | undefined): Record
 	return isRecord(prop) ? prop : {};
 }
 
-export async function parseFolderList(xml: string): Promise<IDataObject[]> {
-	const propNames: Record<string, string> = {
-		'd:getlastmodified': 'lastModified',
-		'd:getcontentlength': 'contentLength',
-		'd:getcontenttype': 'contentType',
+// A prop that the request did not ask for is missing from the response, so its key is left out
+const ITEM_PROPS: Record<string, string> = {
+	'oc:fileid': 'fileId',
+	'd:getlastmodified': 'lastModified',
+	'd:getcontentlength': 'contentLength',
+	'd:getcontenttype': 'contentType',
+};
+
+const ITEM_PROP_TAGS = [...Object.keys(ITEM_PROPS), 'nc:upload_time', 'd:getetag', 'd:resourcetype']
+	.map((prop) => `<${prop}/>`)
+	.join('');
+
+/** Asks for every prop that `toWebDavItem` reads. */
+export const ITEM_PROPFIND_BODY = `<?xml version="1.0"?>
+<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns">
+  <d:prop>${ITEM_PROP_TAGS}</d:prop>
+</d:propfind>`;
+
+function hrefPath(response: Record<string, unknown>) {
+	// Nextcloud never encodes "/" in an href, so decoding the full path adds no separator.
+	return decodePathValue(String(response['d:href']).replace(WEBDAV_HREF_PREFIX, ''));
+}
+
+/** A file or folder from a multistatus response, with its path relative to the user's root. */
+export function toWebDavItem(response: Record<string, unknown>): IDataObject {
+	const props = readProps(response);
+	const eTag = props['d:getetag'];
+	const uploadTime = props['nc:upload_time'];
+
+	return {
+		path: outputPath(hrefPath(response)),
+		...Object.fromEntries(
+			Object.entries(ITEM_PROPS)
+				.filter(([propName]) => typeof props[propName] === 'string')
+				.map(([propName, key]): [string, string] => [key, String(props[propName])]),
+		),
+		// Nextcloud sends unix seconds, or 0 when it does not know the time. The format of
+		// lastModified lets a date filter read it back.
+		...(Number(uploadTime) > 0
+			? { uploadTime: new Date(Number(uploadTime) * 1000).toUTCString() }
+			: {}),
+		type: props['d:resourcetype'] === '' ? 'file' : 'folder',
+		eTag: typeof eTag === 'string' ? eTag.slice(1, -1) : undefined,
 	};
+}
 
+export async function parseFolderList(xml: string, nodeVersion: number): Promise<IDataObject[]> {
 	// The first response is the listed folder itself.
-	return (await readMultistatus(xml)).slice(1).map((response): IDataObject => {
-		const props = readProps(response);
-		const eTag = props['d:getetag'];
-
-		return {
-			// Nextcloud never encodes "/" in an href, so decoding the full path adds no separator.
-			path: decodePathValue(String(response['d:href']).replace(WEBDAV_HREF_PREFIX, '')),
-			...Object.fromEntries(
-				Object.entries(propNames)
-					.filter(([propName]) => typeof props[propName] === 'string')
-					.map(([propName, key]): [string, string] => [key, String(props[propName])]),
-			),
-			type: props['d:resourcetype'] === '' ? 'file' : 'folder',
-			eTag: typeof eTag === 'string' ? eTag.slice(1, -1) : undefined,
-		};
+	return (await readMultistatus(xml)).slice(1).map((response) => {
+		const item = toWebDavItem(response);
+		if (nodeVersion >= 1.2) return item;
+		const { fileId, uploadTime, ...shipped } = item;
+		return { ...shipped, path: hrefPath(response) };
 	});
 }
 
@@ -133,6 +171,17 @@ export async function nextCloudApiRequest(
 
 	if (encoding === null) {
 		options.encoding = null;
+	}
+
+	const allowedDomains = getCredentialAllowedDomains({
+		node: this.getNode(),
+		credentialData: credentials,
+		credentialOwnedSurface: true,
+		nodeEndpointUrl: webDavUrl,
+	});
+
+	if (allowedDomains) {
+		options.allowedDomains = allowedDomains;
 	}
 
 	const root = nextCloudRootUrl(webDavUrl);
@@ -211,4 +260,62 @@ export async function nextCloudUserId(this: NextCloudContext): Promise<string> {
 		pending.catch(() => cache.delete(key));
 	}
 	return await pending;
+}
+
+export function searchCondition(
+	operator: 'eq' | 'like' | 'gt' | 'lt',
+	prop: string,
+	literal: string | number,
+) {
+	return `<d:${operator}><d:prop><${prop}/></d:prop><d:literal>${escapeXmlText(String(literal))}</d:literal></d:${operator}>`;
+}
+
+/**
+ * Runs a WebDAV SEARCH in the user's folder at `folderSegments`, newest first. Nextcloud ignores
+ * the depth, so the search always includes the subfolders.
+ */
+export async function searchFiles(
+	this: NextCloudContext,
+	folderSegments: string[],
+	where: string,
+	limit?: number,
+): Promise<IDataObject[]> {
+	// Nextcloud reads a relative scope href as it is and never decodes it (SearchDAV
+	// PathHelper::getPathFromUri), so the names stay raw. toPathSegment only rejects "." and "..".
+	const scope = [await nextCloudUserId.call(this), ...folderSegments].map((segment) =>
+		decodePathValue(toPathSegment(segment)),
+	);
+	const nresults =
+		limit === undefined ? '' : `<d:limit><d:nresults>${limit}</d:nresults></d:limit>`;
+	const body = `<?xml version="1.0" encoding="UTF-8"?>
+<d:searchrequest xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns">
+  <d:basicsearch>
+    <d:select>
+      <d:prop>${ITEM_PROP_TAGS}</d:prop>
+    </d:select>
+    <d:from>
+      <d:scope>
+        <d:href>${escapeXmlText(['', 'files', ...scope].join('/'))}</d:href>
+        <d:depth>infinity</d:depth>
+      </d:scope>
+    </d:from>
+    <d:where>${where}</d:where>
+    <d:orderby>
+      <d:order><d:prop><d:getlastmodified/></d:prop><d:descending/></d:order>
+    </d:orderby>
+    ${nresults}
+  </d:basicsearch>
+</d:searchrequest>`;
+
+	const response = await nextCloudApiRequest.call(
+		this,
+		'SEARCH',
+		requestPath``,
+		body,
+		{ 'Content-Type': 'application/xml' },
+		undefined,
+		undefined,
+		'dav',
+	);
+	return (await readMultistatus(response)).map(toWebDavItem);
 }
