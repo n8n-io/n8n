@@ -1033,49 +1033,54 @@ export class AgentValidationService {
 		issues: AgentConfigValidationIssue[],
 		scope: AgentValidationScope,
 	): Promise<void> {
-		const guardrails = ctx.config.config?.guardrails?.tools ?? [];
 		const configurations = new Map(
 			(ctx.config.hitlConfigurations ?? []).map((configuration) => [
 				configuration.id,
 				configuration,
 			]),
 		);
-		for (let index = 0; index < guardrails.length; index++) {
-			const guardrail = guardrails[index];
-			const response = guardrail.response ?? TOOL_GUARDRAIL_RESPONSES[guardrail.kind].default;
-			if (response !== 'approval') continue;
+		const lists = [
+			['tools', ctx.config.config?.guardrails?.tools ?? []],
+			['main', ctx.config.config?.guardrails?.main ?? []],
+		] as const;
+		for (const [list, guardrails] of lists) {
+			for (let index = 0; index < guardrails.length; index++) {
+				const guardrail = guardrails[index];
+				const response = guardrail.response ?? TOOL_GUARDRAIL_RESPONSES[guardrail.kind].default;
+				if (response !== 'approval') continue;
 
-			const path = `config.guardrails.tools.${index}.approvalConfigurationId`;
-			const capability: AgentConfigValidationIssue['capability'] = {
-				kind: 'guardrail',
-				id: guardrail.id,
-			};
-			const configuration =
-				guardrail.approvalConfigurationId === undefined
-					? undefined
-					: configurations.get(guardrail.approvalConfigurationId);
-			if (!configuration) {
-				issues.push(issue('missing_reference', path, capability));
-				continue;
-			}
-			if (configuration.method === 'channel') {
-				issues.push(
-					issue('incompatible_reference', path, capability, 'review_channel_unsupported'),
-				);
-				continue;
-			}
-			const problem = await this.findReviewWorkflowProblem(ctx.projectId, configuration, scope);
-			if (problem) {
-				// Qualified reasons: the frontend resolves the reason before the code, and
-				// the plain ones carry copy that names a workflow, not a guardrail.
-				issues.push(
-					issue(
-						problem.code,
-						path,
-						capability,
-						problem.reason === undefined ? undefined : `review_${problem.reason}`,
-					),
-				);
+				const path = `config.guardrails.${list}.${index}.approvalConfigurationId`;
+				const capability: AgentConfigValidationIssue['capability'] = {
+					kind: 'guardrail',
+					id: guardrail.id,
+				};
+				const configuration =
+					guardrail.approvalConfigurationId === undefined
+						? undefined
+						: configurations.get(guardrail.approvalConfigurationId);
+				if (!configuration) {
+					issues.push(issue('missing_reference', path, capability));
+					continue;
+				}
+				if (configuration.method === 'channel') {
+					issues.push(
+						issue('incompatible_reference', path, capability, 'review_channel_unsupported'),
+					);
+					continue;
+				}
+				const problem = await this.findReviewWorkflowProblem(ctx.projectId, configuration, scope);
+				if (problem) {
+					// Qualified reasons: the frontend resolves the reason before the code, and
+					// the plain ones carry copy that names a workflow, not a guardrail.
+					issues.push(
+						issue(
+							problem.code,
+							path,
+							capability,
+							problem.reason === undefined ? undefined : `review_${problem.reason}`,
+						),
+					);
+				}
 			}
 		}
 	}

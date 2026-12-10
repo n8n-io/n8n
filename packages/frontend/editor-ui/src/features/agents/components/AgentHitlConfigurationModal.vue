@@ -50,11 +50,13 @@ const toolKeys = ref(hitlConfigurationToolKeys(props.context.getConfig(), props.
 const toolsChanged = ref(false);
 const hasTools = computed(() => hitlToolKeys(props.context.getConfig()).length > 0);
 
-const usedByGuardrails = computed(() =>
-	(props.context.getConfig()?.config?.guardrails?.tools ?? []).filter(
-		(guardrail) => guardrail.approvalConfigurationId === props.configuration.id,
-	),
-);
+const usedByGuardrails = computed(() => {
+	const guardrails = props.context.getConfig()?.config?.guardrails;
+	const id = props.configuration.id;
+	return [...(guardrails?.tools ?? []), ...(guardrails?.main ?? [])].filter(
+		(guardrail) => guardrail.approvalConfigurationId === id,
+	);
+});
 
 onMounted(async () => {
 	const selected = destination.value;
