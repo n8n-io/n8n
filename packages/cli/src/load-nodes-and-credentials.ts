@@ -276,7 +276,8 @@ export class LoadNodesAndCredentials {
 		};
 
 		const pathPrefix = `/icons/${packageName}/`;
-		const urlFilePath = url.substring(pathPrefix.length);
+		const urlPath = url.split(/[?#]/, 1)[0];
+		const urlFilePath = urlPath.substring(pathPrefix.length);
 		if (isCustom && !isWindowsFilePath(urlFilePath)) {
 			const relativeFilePath = resolvePath(urlFilePath);
 			if (isContainedWithin(loader.directory, relativeFilePath)) {
@@ -710,10 +711,7 @@ export class LoadNodesAndCredentials {
 				known.credentials[type] = {
 					className,
 					sourcePath: loader.resolveSourcePath(sourcePath),
-					supportedNodes:
-						loader instanceof PackageDirectoryLoader
-							? supportedNodes?.map((nodeName) => `${loader.packageName}.${nodeName}`)
-							: undefined,
+					supportedNodes: supportedNodes?.map((nodeName) => `${loader.packageName}.${nodeName}`),
 					extends: extendsArr,
 				};
 			}

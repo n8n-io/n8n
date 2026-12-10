@@ -1,3 +1,4 @@
+import type { EventService } from '@n8n/backend-services';
 import type { AgentKnowledgeUsageTracker } from '../../agent-knowledge-usage-tracker';
 import type { AgentMessageSteeringService } from '../../agent-message-steering.service';
 import {
@@ -14,6 +15,7 @@ import {
 	type Workspace,
 } from '@n8n/agents';
 import type {
+	AgentJsonConfig,
 	ResolvedSubAgentSource,
 	RunnableAgentJsonConfig,
 	SubAgentSpawnRequest,
@@ -42,6 +44,8 @@ import type { AgentSandboxRuntime } from '../../agent-sandbox-runtime.service';
 import { AgentSpendLedger } from '../../budget-guardrail';
 import type { N8NCheckpointStorage } from '../../integrations/n8n-checkpoint-storage';
 import type { AgentExecutionRepository } from '../../repositories/agent-execution.repository';
+import { SystemAgentRegistry } from '../../system-agents/system-agent-registry';
+import type { SystemAgentProvider } from '../../system-agents/system-agent.types';
 import type { SystemAgentUsageRelay } from '../../system-agents/system-agent-usage-relay';
 import { SubAgentRunner } from '../sub-agent-runner';
 import type {
@@ -145,6 +149,7 @@ describe('SubAgentRunner', () => {
 	let usageRelay: Mocked<SystemAgentUsageRelay>;
 	let attachmentService: Mocked<AgentChatAttachmentService>;
 	let sandboxFiles: Mocked<AgentSandboxFilesService>;
+	let systemAgents: SystemAgentRegistry;
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -171,6 +176,7 @@ describe('SubAgentRunner', () => {
 		attachmentService = mock<AgentChatAttachmentService>();
 		attachmentService.returnToParent.mockResolvedValue([]);
 		sandboxFiles = mock<AgentSandboxFilesService>();
+		systemAgents = new SystemAgentRegistry();
 		executionRepository.findLinksForChildOf.mockResolvedValue(null);
 		executionRepository.findFirstLinksInThread.mockResolvedValue(null);
 		runner = new SubAgentRunner(
@@ -184,6 +190,7 @@ describe('SubAgentRunner', () => {
 				toolApprovalService,
 				knowledgeUsageTracker,
 				mock<AgentSandboxFilesService>(),
+				mock<EventService>(),
 			),
 			checkpointStorage,
 			logger,
@@ -193,6 +200,7 @@ describe('SubAgentRunner', () => {
 			usageRelay,
 			attachmentService,
 			sandboxFiles,
+			systemAgents,
 		);
 
 		childAgent = mock<BuiltAgent>();
@@ -870,6 +878,153 @@ describe('SubAgentRunner', () => {
 				},
 			}),
 		);
+	});
+
+	describe('instance sub-agent of a system agent', () => {
+		const systemAgentId = 'system-agent-1';
+		const user = mock<User>({ id: 'user-1' });
+		const model = { id: 'openai/gpt-4o', apiKey: 'host-key' };
+		const instanceSource: ResolvedSubAgentRuntimeSource<AgentJsonConfig> = {
+			source: {
+				sourceId: 'agent-1',
+				config: { name: 'Instance Helper', model: '', instructions: 'Do the task.' },
+			},
+			toolDescriptors: {},
+			toolCodeByName: {},
+			skills: {},
+		};
+		const resolveSubAgentModel = vi.fn();
+		const context = () => ({
+			parentAgentId: systemAgentId,
+			projectId,
+			credentialProvider,
+			runType: 'production' as const,
+			user,
+		});
+
+		function registerSystemAgent(hooks: Partial<SystemAgentProvider> = { resolveSubAgentModel }) {
+			systemAgents.register({
+				agentId: systemAgentId,
+				name: 'System Agent',
+				authorizeUser: async () => true,
+				authorize: async () => true,
+				prepareTurn: vi.fn(),
+				...hooks,
+			});
+		}
+
+		beforeEach(() => {
+			resolveSubAgentModel.mockResolvedValue({ model, modelId: 'openai/gpt-4o' });
+			sourceResolver.resolveInstanceAgentForRuntime.mockResolvedValue(instanceSource);
+		});
+
+		it('builds the sub-agent with the model of the system agent', async () => {
+			registerSystemAgent();
+
+			await runner.run(spawnRequest, context());
+
+			expect(sourceResolver.resolveInstanceAgentForRuntime).toHaveBeenCalledWith(
+				'agent-1',
+				undefined,
+			);
+			expect(sourceResolver.resolveForRuntime).not.toHaveBeenCalled();
+			expect(resolveSubAgentModel).toHaveBeenCalledWith({ user, threadId: parentThreadId });
+			expect(reconstructionService.reconstructFromResolvedSource).toHaveBeenCalledWith(
+				expect.objectContaining({
+					model,
+					config: { ...instanceSource.source.config, model: 'openai/gpt-4o' },
+				}),
+			);
+		});
+
+		it('sends no usage telemetry of project agents for the run', async () => {
+			registerSystemAgent();
+
+			await runner.run(spawnRequest, context());
+
+			expect(agentExecutionService.startExecutionRecording.mock.calls[0][0]).not.toHaveProperty(
+				'telemetry',
+			);
+		});
+
+		it('keeps the model out of the saved background configuration', async () => {
+			registerSystemAgent();
+
+			await runner.run(spawnRequest, { ...context(), backgroundJobId: 'job-1' });
+
+			const hostMetadata = childAgent.stream.mock.calls[0][1]?.persistence?.hostMetadata;
+			const saved = JSON.stringify(hostMetadata);
+			expect(saved).toContain('Instance Helper');
+			expect(saved).not.toContain('host-key');
+			expect(saved).not.toContain('openai/gpt-4o');
+		});
+
+		it('asks for the model again when the run continues', async () => {
+			registerSystemAgent();
+			const result = await runner.run(spawnRequest, context());
+			checkpointStorage.load.mockResolvedValue({
+				status: 'suspended',
+				persistence: {
+					threadId: result.threadId,
+					resourceId: result.threadId,
+					delegated: true,
+					hostMetadata: { n8nExecutionId: 'agent-execution-1' },
+				},
+				messageList: { messages: [], historyIds: [], inputIds: [], responseIds: [] },
+				pendingToolCalls: {},
+			});
+
+			await runner.resumeForeground(
+				{
+					...delegatedRequest,
+					childRunId: 'child-run-1',
+					childToolCallId: 'tool-call-1',
+					childThreadId: result.threadId,
+					resumeData: { approved: true },
+					resumeContext: { agentId: 'agent-1' },
+					parentThreadId,
+				},
+				{ ...context(), runtimeSnapshot: 'saved' },
+			);
+
+			expect(sourceResolver.resolveInstanceAgentForRuntime).toHaveBeenLastCalledWith(
+				'agent-1',
+				'saved',
+			);
+			expect(resolveSubAgentModel).toHaveBeenCalledTimes(2);
+			expect(reconstructionService.reconstructFromResolvedSource).toHaveBeenLastCalledWith(
+				expect.objectContaining({ model }),
+			);
+		});
+
+		it('rejects a system agent that gives no model', async () => {
+			registerSystemAgent({});
+
+			await expect(runner.run(spawnRequest, context())).rejects.toThrow(
+				'System agent "system-agent-1" gives no model for its sub-agents',
+			);
+			expect(reconstructionService.reconstructFromResolvedSource).not.toHaveBeenCalled();
+		});
+
+		it('rejects a run without a user', async () => {
+			registerSystemAgent();
+
+			await expect(runner.run(spawnRequest, { ...context(), user: undefined })).rejects.toThrow(
+				'A delegated run of a system agent needs a user and a parent thread',
+			);
+		});
+
+		it('keeps the config model of a sub-agent of a project agent', async () => {
+			registerSystemAgent();
+
+			await runner.run(spawnRequest, { ...context(), parentAgentId });
+
+			expect(sourceResolver.resolveInstanceAgentForRuntime).not.toHaveBeenCalled();
+			expect(resolveSubAgentModel).not.toHaveBeenCalled();
+			expect(
+				reconstructionService.reconstructFromResolvedSource.mock.calls[0][0],
+			).not.toHaveProperty('model');
+		});
 	});
 
 	describe('execution links', () => {

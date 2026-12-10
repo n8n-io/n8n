@@ -15,13 +15,16 @@ import {
 	type IconName,
 	type TextColor,
 } from '@n8n/design-system';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { matchesAllTerms } from '@n8n/utils/search/matches-all-terms';
 import { computed, ref } from 'vue';
 import { RouterLink } from 'vue-router';
 
 import { useInstancePolicy } from './useInstancePolicy';
 import ProjectPolicyIcon from '../components/ProjectPolicyIcon.vue';
+import { useProjectPolicies } from '../composables/useProjectPolicies';
 import { ACCESS_ICON, ACCESS_LABEL_KEY } from '../policy-access/accessDisplay';
 import { useTypeProjectAccess } from '../policy-access/useTypeProjectAccess';
 import {
@@ -69,8 +72,12 @@ const TITLE_KEY: Record<RestrictedTypeKind, BaseTextKey> = {
 };
 
 const i18n = useI18n();
+const telemetry = useTelemetry();
 const instancePolicy = useInstancePolicy();
 const typeAccess = useTypeProjectAccess();
+// Only to know which projects have a policy, for the telemetry of a click on a project.
+const projectPolicies = useProjectPolicies();
+void projectPolicies.load();
 
 const segment = ref<Segment>('all');
 const search = ref('');
@@ -82,6 +89,22 @@ const state = computed(() => typeAccess.column.value?.state ?? 'loading');
 
 function retry() {
 	void typeAccess.refresh();
+}
+
+// The event counts the policies that exist, as on the landing page. A project without a policy,
+// or a click before the list loads, reports nothing.
+function onOpenProject(projectId: string) {
+	const project = projectPolicies.projects.value?.find(
+		(candidate) => candidate.projectId === projectId,
+	);
+	if (!project?.hasPolicy) return;
+	telemetry.track(
+		TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_PROJECT_TYPE_AVAILABILITY_POLICY,
+		{
+			project_id: projectId,
+			source: 'type_projects',
+		},
+	);
 }
 
 const collator = new Intl.Collator();
@@ -306,6 +329,7 @@ const personalNote = computed(() =>
 										:to="{ name: PROJECT_POLICY_VIEW, params: { teamProjectId: row.projectId } }"
 										:class="$style.projectName"
 										:title="row.name"
+										@click="onOpenProject(row.projectId)"
 									>
 										{{ row.name }}
 									</RouterLink>

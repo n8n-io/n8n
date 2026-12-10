@@ -149,7 +149,7 @@ export const AgentsModule = defineFrontendModule({
 			{
 				label: 'Agents',
 				value: AGENTS_LIST_VIEW,
-				preview: true,
+				hasPreviewBadge: true,
 				insertAfter: VIEWS.WORKFLOWS,
 				to: {
 					name: AGENTS_LIST_VIEW,
@@ -160,7 +160,7 @@ export const AgentsModule = defineFrontendModule({
 			{
 				label: 'Agents',
 				value: PROJECT_AGENTS,
-				preview: true,
+				hasPreviewBadge: true,
 				insertAfter: VIEWS.PROJECTS_WORKFLOWS,
 				dynamicRoute: {
 					name: PROJECT_AGENTS,
