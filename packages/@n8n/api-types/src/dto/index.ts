@@ -930,6 +930,7 @@ export {
 	PromotionEnvironmentPublicDto,
 	PromotionMissingProjectListPublicDto,
 	UpdatePromotionEnvironmentDto,
+	PROMOTIONS_OPEN_REVIEWS_HOLD_PROJECT_CODE,
 	promotionEnvironmentRemoteSchema,
 	promotionDirectionSchema,
 	promotionEnvironmentCheckoutSchema,
@@ -946,6 +947,7 @@ export {
 	type PromotionEnvironmentScope,
 	type PromotionEnvironmentSettings,
 	type PromotionEnvironmentSummary,
+	type PromotionsOpenReviewsHoldProjectMeta,
 } from './promotions/promotion-environment.dto';
 export {
 	ApplyPackageDto,

@@ -214,6 +214,7 @@ export const eventNamesAudit = [
 	'n8n.audit.promotions.environment.updated',
 	'n8n.audit.promotions.environment.deleted',
 	'n8n.audit.promotions.environment.project-linked',
+	'n8n.audit.promotions.environment.project-unlinked',
 	'n8n.audit.assistant.settings.updated',
 	'n8n.audit.assistant.preferences.updated',
 	'n8n.audit.assistant.approval.granted',

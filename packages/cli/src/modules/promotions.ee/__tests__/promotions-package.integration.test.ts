@@ -289,6 +289,8 @@ beforeEach(async () => {
 		logger,
 	);
 	Container.set(PromotionsService, service);
+	// The environments service holds the PromotionsService of the test that resolved it first.
+	Container.set(PromotionEnvironmentsService, undefined as never);
 });
 
 afterEach(async () => {

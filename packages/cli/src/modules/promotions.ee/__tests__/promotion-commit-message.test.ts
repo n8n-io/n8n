@@ -1,6 +1,8 @@
 import {
 	appendMissingDependencies,
 	buildInstancePromotionCommitMessage,
+	buildProjectMoveBackCommitMessage,
+	buildProjectRemovalCommitMessage,
 	buildSelectionPromotionCommitMessage,
 } from '../promotion-commit-message';
 
@@ -128,5 +130,20 @@ describe('appendMissingDependencies', () => {
 
 		expect(message).toContain('- credential: Key 49 (c49)\n- …and 2 more');
 		expect(message).not.toContain('Key 50');
+	});
+});
+
+describe.each([
+	{
+		build: buildProjectRemovalCommitMessage,
+		title: 'Move project "Orders EU" to its own Promote environment',
+	},
+	{
+		build: buildProjectMoveBackCommitMessage,
+		title: 'Move project "Orders EU" back to the instance Promote environment',
+	},
+])('$build.name', ({ build, title }) => {
+	it('keeps the project name on the title line', () => {
+		expect(build({ id: 'p1', name: 'Orders\n\n\tEU' })).toBe(`${title}\n\nProject ID: p1`);
 	});
 });

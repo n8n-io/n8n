@@ -30,6 +30,7 @@ import { PromotionCheckoutCleanupService } from '../promotion-checkout-cleanup.s
 import { PromotionEnvironmentLockService } from '../promotion-environment-lock.service';
 import { PromotionEnvironmentsService } from '../promotion-environments.service';
 import type { PromotionProvidersService } from '../promotion-providers.service';
+import type { PromotionReviewGateService } from '../promotion-review-gate.service';
 import type { PromotionSettingsService } from '../promotion-settings.service';
 import { PromotionWorkingDirectoryService } from '../promotion-working-directory.service';
 import type { PromotionsGitService } from '../promotions-git.service';
@@ -59,6 +60,7 @@ describe('PromotionEnvironmentsService', () => {
 	const eventService = mock<EventService>();
 	const settingsService = mock<PromotionSettingsService>();
 	const promotionsService = mock<PromotionsService>();
+	const reviewGate = mock<PromotionReviewGateService>();
 	const actor = mock<User>({ id: 'user-1' });
 	const logger = mock<Logger>();
 	logger.scoped.mockReturnValue(logger);
@@ -120,6 +122,7 @@ describe('PromotionEnvironmentsService', () => {
 		reviewRepository.closeOpenByEnvironmentId.mockResolvedValue(0);
 		settingsService.isProjectEnvironmentsEnabled.mockResolvedValue(true);
 		linkRepository.findLinksByEnvironmentIds.mockResolvedValue([]);
+		linkRepository.findProjectIdsForEnvironmentDelete.mockResolvedValue([]);
 
 		n8nFolder = await mkdtemp(path.join(tmpdir(), 'n8n-promotions-environments-'));
 		workingDirectory = new PromotionWorkingDirectoryService(mock<InstanceSettings>({ n8nFolder }));
@@ -145,6 +148,7 @@ describe('PromotionEnvironmentsService', () => {
 			eventService,
 			settingsService,
 			promotionsService,
+			reviewGate,
 		);
 	});
 
@@ -664,6 +668,12 @@ describe('PromotionEnvironmentsService', () => {
 
 	describe('project links', () => {
 		const user = mock<User>({ id: 'u1' });
+		const applyEnvironment = () =>
+			({
+				...environment(),
+				direction: 'apply',
+				settings: { schemaVersion: 1, branchName: 'main' },
+			}) as PromotionEnvironment;
 
 		it('rejects linking a project the caller cannot edit', async () => {
 			userHasScopesMock.mockResolvedValue(false);
@@ -677,11 +687,7 @@ describe('PromotionEnvironmentsService', () => {
 		});
 
 		it('reports not found when the environment or project is deleted before the link is saved', async () => {
-			environmentRepository.findByIdWithProvider.mockResolvedValue({
-				...environment(),
-				direction: 'apply',
-				settings: { schemaVersion: 1, branchName: 'main' },
-			} as PromotionEnvironment);
+			environmentRepository.findByIdWithProvider.mockResolvedValue(applyEnvironment());
 			projectRepository.findOneBy.mockResolvedValue(mock<Project>({ id: 'p1', type: 'team' }));
 			linkRepository.findForProject.mockResolvedValue(null);
 			linkRepository.linkProject.mockResolvedValue(null);
@@ -700,15 +706,8 @@ describe('PromotionEnvironmentsService', () => {
 			expect(linkRepository.unlinkProject).not.toHaveBeenCalled();
 		});
 
-		it('does nothing when the project has no link', async () => {
-			linkRepository.findForProject.mockResolvedValue(null);
-
-			await service.removeProject({ user, environmentId: ENVIRONMENT_ID, projectId: 'p1' });
-
-			expect(linkRepository.unlinkProject).not.toHaveBeenCalled();
-		});
-
 		it('reports a conflict when the link moves to another environment mid-delete', async () => {
+			environmentRepository.findByIdWithProvider.mockResolvedValue(applyEnvironment());
 			linkRepository.findForProject
 				.mockResolvedValueOnce({ projectId: 'p1', environmentId: ENVIRONMENT_ID } as never)
 				.mockResolvedValueOnce({ projectId: 'p1', environmentId: 'other' } as never);
@@ -720,6 +719,7 @@ describe('PromotionEnvironmentsService', () => {
 		});
 
 		it('succeeds when another request removed the link first', async () => {
+			environmentRepository.findByIdWithProvider.mockResolvedValue(applyEnvironment());
 			linkRepository.findForProject
 				.mockResolvedValueOnce({ projectId: 'p1', environmentId: ENVIRONMENT_ID } as never)
 				.mockResolvedValueOnce(null);

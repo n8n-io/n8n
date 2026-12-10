@@ -250,6 +250,14 @@ export class PromotionEnvironmentProjectPublicDto extends Z.class(
 	promotionEnvironmentProjectPublicSchema.shape,
 ) {}
 
+/** Meta.code on 409 responses when open promotion reviews hold the project of a link change. */
+export const PROMOTIONS_OPEN_REVIEWS_HOLD_PROJECT_CODE =
+	'promotions-open-reviews-hold-project' as const;
+
+export type PromotionsOpenReviewsHoldProjectMeta = {
+	code: typeof PROMOTIONS_OPEN_REVIEWS_HOLD_PROJECT_CODE;
+};
+
 export class PromotionEnvironmentProjectListPublicDto extends Z.class({
 	projectIds: z.array(n8nIdSchema),
 }) {}

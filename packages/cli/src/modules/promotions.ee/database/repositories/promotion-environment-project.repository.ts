@@ -3,6 +3,7 @@ import {
 	BaseRepository,
 	isForeignKeyConstraintError,
 	isUniqueConstraintError,
+	type OperationContext,
 	Project,
 	TransactionRunner,
 } from '@n8n/db';
@@ -74,6 +75,26 @@ export class PromotionEnvironmentProjectRepository extends BaseRepository<Promot
 			where: { environmentId },
 			select: { projectId: true },
 			order: { projectId: 'ASC' },
+		});
+		return rows.map((row) => row.projectId);
+	}
+
+	/**
+	 * Locks the link rows on Postgres until the transaction ends, so a concurrent unlink waits and
+	 * then deletes nothing. Ordered by project ID.
+	 */
+	async findProjectIdsForEnvironmentDelete(
+		environmentId: string,
+		ctx: OperationContext,
+	): Promise<string[]> {
+		const manager = this.managerFor(ctx);
+		const rows = await manager.find(PromotionEnvironmentProject, {
+			select: { projectId: true },
+			where: { environmentId },
+			order: { projectId: 'ASC' },
+			// Stryker disable next-line ConditionalExpression,EqualityOperator,StringLiteral,ObjectLiteral: SQLite cannot lock rows, and the default test run uses SQLite
+			lock:
+				manager.connection.options.type === 'postgres' ? { mode: 'pessimistic_write' } : undefined,
 		});
 		return rows.map((row) => row.projectId);
 	}

@@ -71,20 +71,32 @@ export class PromotionReviewGateService {
 		};
 	}
 
+	/**
+	 * The reviews that n8n records as open on the environment and whose runs cover the project.
+	 * No host read, and a failed read throws.
+	 */
+	async findOpenReviewsHoldingProject(
+		projectId: string,
+		environmentId: string,
+	): Promise<Array<{ review: PromotionReview; runs: PromotionRun[] }>> {
+		const open = await this.reviewRepository.findOpenByEnvironmentId(environmentId);
+		if (open.length === 0) return [];
+		const runs = await this.runRepository.findByReviewIds(open.map(({ id }) => id));
+		return open
+			.map((review) => ({ review, runs: runs.filter((run) => run.reviewId === review.id) }))
+			.filter((held) => reviewCoversProject(held.runs, projectId));
+	}
+
 	private async findBlockingReviews(
 		projectId: string,
 		environmentId: string,
 	): Promise<PromotionReview[]> {
 		try {
-			const open = await this.reviewRepository.findOpenByEnvironmentId(environmentId);
-			if (open.length === 0) return [];
-			const runs = await this.runRepository.findByReviewIds(open.map(({ id }) => id));
-			const runsOf = (review: PromotionReview) => runs.filter((run) => run.reviewId === review.id);
-			const covering = open.filter((review) => reviewCoversProject(runsOf(review), projectId));
+			const covering = await this.findOpenReviewsHoldingProject(projectId, environmentId);
 			const states = await Promise.all(
-				covering.map(async (review) => await this.readState(review, runsOf(review))),
+				covering.map(async ({ review, runs }) => await this.readState(review, runs)),
 			);
-			return covering.filter((_, index) => states[index]);
+			return covering.filter((_, index) => states[index]).map(({ review }) => review);
 		} catch (error) {
 			this.logger.warn('Could not check for an open promotion review', { environmentId, error });
 			return [];
