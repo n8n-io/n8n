@@ -406,7 +406,7 @@ export const EXPERIMENTS_TO_TRACK = [
 
 /**
  * Carries the micro surveys (short in-app surveys and messages) in its payload.
- * It assigns no treatment, so it is not in EXPERIMENTS_TO_TRACK. The key has no
- * number because the PostHog flag already uses this name.
+ * It is a long-lived setting, not an A/B test: it assigns no treatment, so it is
+ * not in EXPERIMENTS_TO_TRACK. The survey builder creates the flag in PostHog.
  */
 export const MICRO_SURVEYS_EXPERIMENT = createExperiment('micro_surveys');
