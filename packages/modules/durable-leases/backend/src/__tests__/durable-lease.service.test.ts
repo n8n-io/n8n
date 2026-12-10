@@ -172,6 +172,18 @@ describe('DurableLeaseService', () => {
 		);
 	});
 
+	it('states the smallest allowed hand-over in whole seconds, counting the renewal jitter', () => {
+		expect(() =>
+			build({
+				handoverSeconds: 25,
+				renewSeconds: 5,
+				renewJitterRatio: 0.1,
+				heldLeaseCheckTimeoutMs: 4000,
+				marginSeconds: 5,
+			}),
+		).toThrow('N8N_LEASES_HANDOVER_SECONDS must be at least 26 seconds');
+	});
+
 	it.each([
 		[
 			'a longest claim poll wait above the shortest renewal wait',
@@ -194,8 +206,8 @@ describe('DurableLeaseService', () => {
 			'N8N_LEASES_BACKOFF_BASE_SECONDS',
 		],
 		[
-			'a hand-over one second below twice the renewal interval plus the margin',
-			{ handoverSeconds: 14, renewSeconds: 5, marginSeconds: 5 },
+			'a hand-over one second below three renewal intervals plus the check timeout and the margin',
+			{ handoverSeconds: 23, renewSeconds: 5, renewJitterRatio: 0, marginSeconds: 5 },
 			'N8N_LEASES_HANDOVER_SECONDS',
 		],
 	])('refuses to build with %s and names the setting', (_name, timings, envName) => {
@@ -218,8 +230,8 @@ describe('DurableLeaseService', () => {
 			{ backoffBaseSeconds: 300, backoffMaxSeconds: 300 },
 		],
 		[
-			'a hand-over equal to twice the renewal interval plus the margin',
-			{ handoverSeconds: 15, renewSeconds: 5, marginSeconds: 5 },
+			'a hand-over equal to three renewal intervals plus the check timeout and the margin',
+			{ handoverSeconds: 24, renewSeconds: 5, renewJitterRatio: 0, marginSeconds: 5 },
 		],
 		[
 			'the default hand-over, renewal and margin',

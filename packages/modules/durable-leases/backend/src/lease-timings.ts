@@ -80,11 +80,13 @@ export function assertClaimSettings(settings: ClaimSettings): void {
 			`N8N_LEASES_BACKOFF_BASE_SECONDS must be at most N8N_LEASES_BACKOFF_MAX_SECONDS (${backoffMaxSeconds}), got ${backoffBaseSeconds}`,
 		);
 	}
-	// Leaves room for beat jitter, a skipped beat during a slow renewal, the check's round trip and the old holder's shutdown.
-	const minHandoverSeconds = 2 * renewSeconds + marginSeconds;
+	// The fail-safe threshold, the hand-over minus one beat and the margin, must outlast two beats and one held-lease read, so one failed check aborts no lease.
+	const longestBeatMs = Math.round(renewSeconds * 1000 * (1 + renewJitterRatio));
+	const minHandoverSeconds =
+		Math.ceil((3 * longestBeatMs + heldLeaseCheckTimeoutMs) / 1000) + marginSeconds;
 	if (handoverSeconds < minHandoverSeconds) {
 		throw new UserError(
-			`N8N_LEASES_HANDOVER_SECONDS must be at least ${minHandoverSeconds} seconds, which is twice N8N_LEASES_RENEW_SECONDS (${renewSeconds}) plus N8N_LEASES_MARGIN_SECONDS (${marginSeconds}), got ${handoverSeconds}`,
+			`N8N_LEASES_HANDOVER_SECONDS must be at least ${minHandoverSeconds} seconds, which is three times N8N_LEASES_RENEW_SECONDS (${renewSeconds}) times one plus N8N_LEASES_RENEW_JITTER_RATIO (${renewJitterRatio}), plus N8N_LEASES_HELD_CHECK_TIMEOUT_MS (${heldLeaseCheckTimeoutMs}) in seconds, rounded up, plus N8N_LEASES_MARGIN_SECONDS (${marginSeconds}), got ${handoverSeconds}`,
 		);
 	}
 }
