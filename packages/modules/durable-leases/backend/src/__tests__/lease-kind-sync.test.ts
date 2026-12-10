@@ -584,15 +584,74 @@ describe('LeaseKindSync', () => {
 			expect(leases.fetchKeysAfter).not.toHaveBeenCalled();
 		});
 
-		it('joins a full sync already in flight instead of paging the source again', async () => {
+		const settleAll = async (...calls: Array<Promise<void>>) => {
+			const outcomes = calls.map(
+				async (call) =>
+					await call.then(
+						() => 'resolved' as const,
+						() => 'rejected' as const,
+					),
+			);
+			let pending = outcomes.length;
+			for (const outcome of outcomes) void outcome.finally(() => pending--);
+			for (let step = 0; step < 1000 && pending > 0; step++) await vi.advanceTimersByTimeAsync(100);
+			return await Promise.all(outcomes);
+		};
+
+		it('writes a key the source added during a full sync before a call made then resolves', async () => {
+			let specs = [spec('a')];
+			source.pageDesired.mockImplementation(async () => ({ specs, nextCursor: undefined }));
+
+			const first = sync.syncAll();
+			await vi.advanceTimersByTimeAsync(0);
+			expect(source.pageDesired).toHaveBeenCalledTimes(1);
+			specs = [spec('a'), spec('k')];
+			const second = sync.syncAll();
+
+			expect(await settleAll(first, second)).toEqual(['resolved', 'resolved']);
+			expect(writtenKeys(leases.insertMissing.mock.calls)).toContain('k');
+		});
+
+		it('runs one more full sync for the calls made during a run and another for a call made after it starts', async () => {
+			const first = sync.syncAll();
+			await vi.advanceTimersByTimeAsync(0);
+			const second = sync.syncAll();
+			const third = sync.syncAll();
+			for (let step = 0; step < 100 && source.pageDesired.mock.calls.length < 2; step++) {
+				await vi.advanceTimersByTimeAsync(100);
+			}
+			expect(source.pageDesired).toHaveBeenCalledTimes(2);
+			const fourth = sync.syncAll();
+
+			expect(await settleAll(first, second, third, fourth)).toEqual([
+				'resolved',
+				'resolved',
+				'resolved',
+				'resolved',
+			]);
+			expect(source.pageDesired).toHaveBeenCalledTimes(3);
+			expect(leases.fetchKeysAfter).toHaveBeenCalledTimes(3);
+		});
+
+		it('runs the queued full sync after the run in flight fails', async () => {
+			source.pageDesired.mockRejectedValueOnce(new Error('source down'));
+
 			const first = sync.syncAll();
 			const second = sync.syncAll();
 
-			await vi.advanceTimersByTimeAsync(1000);
-			await Promise.all([first, second]);
+			expect(await settleAll(first, second)).toEqual(['rejected', 'resolved']);
+			expect(source.pageDesired).toHaveBeenCalledTimes(2);
+		});
 
+		it('rejects a queued full sync when stopped before it starts', async () => {
+			const first = sync.syncAll();
+			await vi.advanceTimersByTimeAsync(0);
+			const second = sync.syncAll();
+
+			await sync.stop();
+
+			expect(await settleAll(first, second)).toEqual(['rejected', 'rejected']);
 			expect(source.pageDesired).toHaveBeenCalledTimes(1);
-			expect(leases.fetchKeysAfter).toHaveBeenCalledTimes(1);
 		});
 
 		it('takes and releases the lock once for each page', async () => {

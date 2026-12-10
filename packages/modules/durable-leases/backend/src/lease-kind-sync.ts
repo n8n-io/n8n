@@ -58,6 +58,8 @@ export class LeaseKindSync {
 
 	private fullRun: Promise<void> | undefined;
 
+	private queuedFullRun: Promise<void> | undefined;
+
 	private newKeysDuringRetry = false;
 
 	constructor(private readonly deps: LeaseKindSyncDeps) {
@@ -78,15 +80,23 @@ export class LeaseKindSync {
 	/** Writes every desired lease of the source, then removes the stored leases the source no longer has. */
 	async syncAll(): Promise<void> {
 		this.assertNotStopped();
-		// A second full sync joins the one in flight.
-		if (this.fullRun === undefined) {
-			const run = this.runFull().finally(() => {
-				this.fullRun = undefined;
-			});
-			this.fullRun = run;
-			track(this.rounds, settled(run));
+		if (this.queuedFullRun !== undefined) {
+			await this.queuedFullRun;
+			return;
 		}
-		await this.fullRun;
+		if (this.fullRun === undefined) {
+			await this.startFullRun();
+			return;
+		}
+		// The run in flight may have read the source before the caller's change, so the caller waits for the next run.
+		const queued = settled(this.fullRun).then(async () => {
+			this.queuedFullRun = undefined;
+			this.assertNotStopped();
+			await this.startFullRun();
+		});
+		this.queuedFullRun = queued;
+		track(this.rounds, settled(queued));
+		await queued;
 	}
 
 	async stop(): Promise<void> {
@@ -95,6 +105,15 @@ export class LeaseKindSync {
 		this.retryTimer = undefined;
 		this.abort.abort();
 		await Promise.allSettled([...this.rounds, this.retryRun]);
+	}
+
+	private async startFullRun(): Promise<void> {
+		const run = this.runFull().finally(() => {
+			this.fullRun = undefined;
+		});
+		this.fullRun = run;
+		track(this.rounds, settled(run));
+		await run;
 	}
 
 	private assertNotStopped(): void {
