@@ -9,7 +9,7 @@ import {
 } from '@n8n/design-system';
 import { N8nDataTableServer, type TableHeader } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
-import { computed } from 'vue';
+import { computed, type ComponentPublicInstance } from 'vue';
 
 import type {
 	PromotionEnvironmentProject,
@@ -90,6 +90,22 @@ const actions = computed<Array<ActionDropdownItem<'edit' | 'remove'>>>(() => [
 		divided: true,
 	},
 ]);
+
+const menus = new Map<string, Element>();
+
+function trackMenu(environmentId: string, element: Element | ComponentPublicInstance | null) {
+	if (element instanceof Element) menus.set(environmentId, element);
+	else menus.delete(environmentId);
+}
+
+/** Returns false when the row is gone. */
+function focusMenu(environmentId: string): boolean {
+	const button = menus.get(environmentId)?.querySelector('button');
+	button?.focus();
+	return button !== undefined && button !== null;
+}
+
+defineExpose({ focusMenu });
 
 function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSummary) {
 	if (action === 'edit') emit('edit', environment);
@@ -173,7 +189,10 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 			</N8nText>
 		</template>
 		<template #[`item.actions`]="{ item }">
-			<span data-test-id="promotion-project-environment-menu">
+			<span
+				:ref="(element) => trackMenu(item.id, element)"
+				data-test-id="promotion-project-environment-menu"
+			>
 				<N8nActionDropdown
 					:items="actions"
 					:disabled="busy"
@@ -218,19 +237,22 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 	@include utils.utils-ellipsis;
 }
 
-/* The cells truncate by default. All linked project names must show. */
+/* The cells truncate by default. All linked project names must show. A word breaks only when it
+   is wider than the column. */
 .wrap {
 	display: block;
 	min-width: 0;
 	padding-block: var(--spacing--2xs);
 	white-space: normal;
-	overflow-wrap: anywhere;
+	overflow-wrap: break-word;
 }
 
+/* A long name takes the whole line and the Unlink button moves below it. */
 .project {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: var(--spacing--2xs);
+	column-gap: var(--spacing--2xs);
 }
 
 .project > .wrap {
@@ -239,6 +261,7 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 
 .unlink {
 	flex-shrink: 0;
+	margin-inline-start: auto;
 }
 
 /* The cover cell has no padding or height. Match the height and inset of a row. */

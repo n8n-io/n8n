@@ -83,6 +83,8 @@ const isInitialLoading = ref(true);
 const loadError = ref(false);
 const busy = reactive(new Map<string, 'connect' | 'remove'>());
 const removal = ref<PromotionEnvironment>();
+/** The menu button that opened the remove dialog. */
+let removalMenu: HTMLElement | null = null;
 const addButtons: Partial<Record<PromotionDirection, Element | ComponentPublicInstance | null>> =
 	{};
 
@@ -124,9 +126,28 @@ async function testConnection(environment: PromotionEnvironment) {
 	busy.delete(environment.id);
 }
 
+function openRemoveDialog(environment: PromotionEnvironment, menuButton: HTMLElement | null) {
+	removalMenu = menuButton;
+	removal.value = environment;
+}
+
+// The menu item that opened the dialog closed with its menu, so focus the menu button instead.
+async function onRemoveDialogCloseAutoFocus(event: Event) {
+	event.preventDefault();
+	await nextTick();
+	removalMenu?.focus();
+}
+
+async function onRemoveDialogOutdated() {
+	await load();
+	await nextTick();
+	removalMenu?.focus();
+}
+
 async function onRemoved() {
 	const environment = removal.value;
 	removal.value = undefined;
+	removalMenu = null;
 	if (!environment) return;
 	busy.set(environment.id, 'remove');
 	connectErrors.delete(environment.id);
@@ -202,7 +223,7 @@ async function onRemoved() {
 									params: { environmentId: environments[direction].id },
 								})
 							"
-							@remove="removal = environments[direction]"
+							@remove="openRemoveDialog(environments[direction], $event)"
 						/>
 						<div v-else :class="[$style.column, $style.emptyColumn]">
 							<N8nSettingsRow :show-divider="false">
@@ -319,7 +340,8 @@ async function onRemoved() {
 			:environment="removal"
 			@update:open="removal = undefined"
 			@removed="onRemoved"
-			@outdated="load"
+			@outdated="onRemoveDialogOutdated"
+			@close-auto-focus="onRemoveDialogCloseAutoFocus"
 		/>
 	</N8nSettingsLayout>
 </template>

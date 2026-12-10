@@ -328,6 +328,25 @@ describe('PromotionProjectEnvironmentsView', () => {
 		},
 	);
 
+	it.each(['Cancel', 'Escape'])(
+		'returns focus to the actions button of the row when the removal is closed with %s',
+		async (close) => {
+			renderView();
+
+			const dialog = await openRemoveDialog('Spare');
+			if (close === 'Cancel') {
+				await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+			} else {
+				await userEvent.keyboard('{Escape}');
+			}
+
+			await waitFor(() =>
+				expect(screen.getByRole('button', { name: 'Actions for Spare' })).toHaveFocus(),
+			);
+			expect(api.deletePromotionEnvironment).not.toHaveBeenCalled();
+		},
+	);
+
 	it('disables every row action while the table reloads after a removal', async () => {
 		renderView();
 
@@ -388,6 +407,23 @@ describe('PromotionProjectEnvironmentsView', () => {
 			}
 		},
 	);
+
+	it('says that open reviews holding the linked project block the removal of a Promote environment on a Git host', async () => {
+		api.fetchPromotionEnvironments.mockResolvedValue([
+			billing,
+			{ ...shared, provider: { ...shared.provider, type: 'gitlab', authType: 'token' } },
+			spare,
+			orders,
+		]);
+		renderView();
+
+		const dialog = await openRemoveDialog('Shared staging');
+
+		expect(dialog).toHaveTextContent(
+			'Open promotion reviews that hold Finance, Marketing block the removal. Close them first. Its other open promotion reviews close in n8n and stay open on the Git host.',
+		);
+		expect(dialog).not.toHaveTextContent('Its open promotion reviews close in n8n');
+	});
 
 	it('shows no linked-project text when the environment has no project', async () => {
 		renderView();

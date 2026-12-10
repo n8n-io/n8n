@@ -37,16 +37,28 @@ const requestError = ref<string>();
 const reviewsBlock = ref(false);
 const removalFailed = ref(false);
 
-// Only a Promote environment on a Git host has promotion reviews to close.
-const message = computed(() =>
-	i18n.baseText(
-		props.environment.direction === 'promote' &&
-			isPromotionGitHostType(props.environment.provider.type)
-			? 'settings.promotions.environment.remove.confirm.message.gitHost'
-			: 'settings.promotions.environment.remove.confirm.message',
-		{ interpolate: { name: props.environment.name } },
-	),
+const projectNames = computed(() =>
+	props.environment.projects.map((project) => project.name).join(', '),
 );
+
+// Only a Promote environment on a Git host has promotion reviews to close. Reviews that hold a
+// linked project stop the removal instead.
+const message = computed(() => {
+	const { direction, provider, projects, name } = props.environment;
+	if (direction !== 'promote' || !isPromotionGitHostType(provider.type)) {
+		return i18n.baseText('settings.promotions.environment.remove.confirm.message', {
+			interpolate: { name },
+		});
+	}
+	if (projects.length === 0) {
+		return i18n.baseText('settings.promotions.environment.remove.confirm.message.gitHost', {
+			interpolate: { name },
+		});
+	}
+	return i18n.baseText('settings.promotions.environment.remove.confirm.message.gitHost.linked', {
+		interpolate: { name, project: projectNames.value },
+	});
+});
 
 const linkedProjectText = computed(() => {
 	const { projects, direction } = props.environment;
@@ -57,7 +69,7 @@ const linkedProjectText = computed(() => {
 			: 'settings.promotions.environment.remove.confirm.linked.apply',
 		{
 			adjustToNumber: projects.length,
-			interpolate: { project: projects.map((project) => project.name).join(', ') },
+			interpolate: { project: projectNames.value },
 		},
 	);
 });

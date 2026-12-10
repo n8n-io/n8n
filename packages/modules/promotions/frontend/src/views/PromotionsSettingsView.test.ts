@@ -266,6 +266,24 @@ describe('PromotionsSettingsView', () => {
 		},
 	);
 
+	it('returns focus to the menu button of the card when the removal is cancelled', async () => {
+		api.fetchPromotionEnvironments.mockResolvedValue([applyEnvironment]);
+		api.fetchPromotionEnvironment.mockResolvedValue(applyEnvironment);
+		renderView();
+
+		const card = await screen.findByTestId('promotion-environment-card-apply');
+		const menuButton = within(within(card).getByTestId('promotion-environment-menu')).getByRole(
+			'button',
+		);
+		await userEvent.click(menuButton);
+		await userEvent.click(await screen.findByTestId('action-remove'));
+		const dialog = await screen.findByTestId('promotion-environment-remove-dialog');
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+		await waitFor(() => expect(menuButton).toHaveFocus());
+		expect(api.deletePromotionEnvironment).not.toHaveBeenCalled();
+	});
+
 	// The shell asks for confirmation and saves the version.
 	it('switches the instance back to Environments v1', async () => {
 		api.fetchPromotionEnvironments.mockResolvedValue([]);

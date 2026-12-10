@@ -47,6 +47,7 @@ const documentTitle = useDocumentTitle({
 	releaseChannel: useSettingsStore().settings.releaseChannel,
 });
 const addButton = useTemplateRef<{ $el?: HTMLElement }>('addButton');
+const table = useTemplateRef<{ focusMenu: (environmentId: string) => boolean }>('table');
 
 const environments = ref<PromotionEnvironmentSummary[]>([]);
 const isLoading = ref(true);
@@ -60,6 +61,8 @@ const unlinking = ref<{
 }>();
 const removal = ref<PromotionEnvironmentSummary>();
 let linkTrigger: Element | null = null;
+/** The environment whose row menu opened the remove dialog. */
+let removalMenu: string | undefined;
 const search = ref('');
 const direction = ref<PromotionDirection>();
 
@@ -186,15 +189,31 @@ async function onUnlinked() {
 	await focusAddButton();
 }
 
-// The row menu closed with the dialog, so focus a stable button instead.
+function openRemoveDialog(environment: PromotionEnvironmentSummary) {
+	removalMenu = environment.id;
+	removal.value = environment;
+}
+
+async function focusRemovalMenu() {
+	await nextTick();
+	if (!removalMenu || !table.value?.focusMenu(removalMenu)) await focusAddButton();
+}
+
+// The menu item that opened the dialog closed with its menu, so focus the menu button instead.
+async function onRemoveDialogCloseAutoFocus(event: Event) {
+	event.preventDefault();
+	if (removalMenu) await focusRemovalMenu();
+}
+
 async function onRemoveDialogOutdated() {
 	await reloadEnvironments();
-	await focusAddButton();
+	await focusRemovalMenu();
 }
 
 async function onRemoved() {
 	const environment = removal.value;
 	removal.value = undefined;
+	removalMenu = undefined;
 	if (!environment) return;
 	removing.value = true;
 	await load();
@@ -315,11 +334,12 @@ async function onRemoved() {
 		</N8nText>
 		<PromotionProjectEnvironmentsTable
 			v-else
+			ref="table"
 			:environments="rows"
 			:loading="isLoading"
 			:busy="removing || reloading"
 			@edit="edit"
-			@remove="removal = $event"
+			@remove="openRemoveDialog"
 			@link="openLinkDialog"
 			@unlink="openUnlinkDialog"
 		>
@@ -380,6 +400,7 @@ async function onRemoved() {
 			@update:open="removal = undefined"
 			@removed="onRemoved"
 			@outdated="onRemoveDialogOutdated"
+			@close-auto-focus="onRemoveDialogCloseAutoFocus"
 		/>
 	</N8nSettingsLayout>
 </template>
