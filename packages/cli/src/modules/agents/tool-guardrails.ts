@@ -188,16 +188,7 @@ function buildHook(
 		...(approval
 			? {
 					routeApproval: async (value, result) => {
-						await routeApproval(
-							approval,
-							notice,
-							code,
-							guardrail,
-							ctx,
-							stage,
-							value,
-							result,
-						);
+						await routeApproval(approval, notice, code, guardrail, ctx, stage, value, result);
 					},
 				}
 			: {}),
