@@ -1723,6 +1723,7 @@ describe('TelemetryEventRelay', () => {
 				checkIds: ['node-type-availability'],
 				violations: [],
 				projectId: null,
+				projectType: 'personal',
 			};
 
 			eventService.emit('policy-decision-blocked', event);
@@ -1730,7 +1731,11 @@ describe('TelemetryEventRelay', () => {
 			const [, properties] = vi.mocked(telemetry.track).mock.calls.at(-1)!;
 			expect(properties).not.toHaveProperty('user_id');
 			expect(properties).not.toHaveProperty('execution_id');
-			expect(properties).toMatchObject({ actor_type: 'system', system_reason: 'execution' });
+			expect(properties).toMatchObject({
+				actor_type: 'system',
+				system_reason: 'execution',
+				project_type: 'personal',
+			});
 		});
 
 		it('should null out the subject for a non-type-name subject type', () => {
@@ -1895,6 +1900,59 @@ describe('TelemetryEventRelay', () => {
 			expect(properties).toMatchObject({ outcome: 'checkFailure' });
 			expect(properties).not.toHaveProperty('correlation_ids');
 			expect(properties).not.toHaveProperty('correlationIds');
+		});
+	});
+
+	describe('execution limit events', () => {
+		it('should track `execution-limit-policy-saved` with the registry entry and snake_case properties', () => {
+			eventService.emit('execution-limit-policy-saved', {
+				userId: 'user-1',
+				publicApi: 'n8n_cli',
+				action: 'duplicated',
+				policyScope: 'shared',
+				policyId: 'policy-1',
+				periodUnit: 'week',
+				maxExecutions: 500,
+				projectCount: 3,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.EXECUTION_LIMITS.USER_SAVED_EXECUTION_LIMIT_POLICY,
+				{
+					user_id: 'user-1',
+					action: 'duplicated',
+					policy_scope: 'shared',
+					policy_id: 'policy-1',
+					period_unit: 'week',
+					max_executions: 500,
+					project_count: 3,
+					public_api: true,
+					public_api_client: 'n8n_cli',
+				},
+			);
+		});
+
+		it('should track `execution-limit-policy-assignments-updated` with the registry entry and snake_case properties', () => {
+			eventService.emit('execution-limit-policy-assignments-updated', {
+				userId: 'user-1',
+				publicApi: false,
+				action: 'assigned',
+				target: 'projects',
+				policyId: 'policy-1',
+				projectCount: 2,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.EXECUTION_LIMITS.USER_UPDATED_EXECUTION_LIMIT_POLICY_ASSIGNMENTS,
+				{
+					user_id: 'user-1',
+					action: 'assigned',
+					target: 'projects',
+					policy_id: 'policy-1',
+					project_count: 2,
+					public_api: false,
+				},
+			);
 		});
 	});
 

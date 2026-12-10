@@ -275,7 +275,7 @@ const scopeItems = computed<SelectItem[]>(() =>
 	props.scopeOptions.map((option) => ({
 		value: option.value,
 		label: option.label,
-		icon: option.icon,
+		icon: { type: 'icon', value: option.icon },
 	})),
 );
 
@@ -445,7 +445,11 @@ const repositoryItems = computed<ComboboxItem[]>(() => {
 	if (typed) links.add(typed);
 	if (!selectedRepository.value && asLink(repository.value)) links.add(repository.value);
 	return [
-		...[...links].map((link) => ({ value: link, label: link, icon: 'link' as const })),
+		...[...links].map((link) => ({
+			value: link,
+			label: link,
+			icon: { type: 'icon', value: 'link' },
+		})),
 		...repositories.value.map((option) => ({
 			value: repositoryKey(option),
 			label: repositoryKey(option),

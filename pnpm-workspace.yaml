@@ -322,6 +322,9 @@ catalog:
   pg-copy-streams: 7.0.0
   '@types/pg-copy-streams': 1.2.5
   '@n8n/sandbox-client': 1.5.0
+  '@sigstore/bundle': 5.0.1
+  '@sigstore/protobuf-specs': 0.5.2
+  '@sigstore/verify': 4.1.4
 
 catalogMode: strict
 
@@ -516,7 +519,6 @@ overrides:
   linkify-it@<=5.0.1: 5.0.2
   highlight.js@11: catalog:frontend
   jose@<6.2.9: 6.2.9
-  node-rsa: 2.0.0
   '@turbo/darwin-64@<=2.9.18': 2.9.18
   '@turbo/linux-64@<=2.9.18': 2.9.18
   '@turbo/windows-64@<=2.9.18': 2.9.18

@@ -1164,7 +1164,9 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 		</template>
 
 		<div v-if="(preparingSummary || summaryMissing) && !tailSummaryId" :class="$style.message">
-			<AgentChatTaskSummary :preparing="!!preparingSummary" :trace-route="taskTraceRoute" />
+			<N8nChatMessage role="assistant">
+				<AgentChatTaskSummary :preparing="!!preparingSummary" :trace-route="taskTraceRoute" />
+			</N8nChatMessage>
 		</div>
 		<div
 			v-else-if="messagingState === 'waitingFirstChunk' && !tailSummaryId"

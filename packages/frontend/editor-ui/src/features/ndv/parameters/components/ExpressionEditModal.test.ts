@@ -86,8 +86,10 @@ describe('ExpressionEditModal', () => {
 	});
 
 	it('previews external secrets with the data passed by the credential modal', async () => {
-		// The evaluator returns undefined for a transformed secret, which its type does not admit.
-		vi.spyOn(Expression, 'resolveWithoutWorkflow').mockReturnValue(undefined as unknown as string);
+		// The evaluator returns undefined for a transformed secret.
+		vi.spyOn(Expression, 'withStandaloneResolver').mockImplementation(
+			async (fn) => await fn(async () => undefined),
+		);
 		useUIStore().modalsById[CREDENTIAL_EDIT_MODAL_KEY].open = true;
 
 		const { getByTestId } = renderModal({

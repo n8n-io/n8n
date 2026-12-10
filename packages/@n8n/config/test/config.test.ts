@@ -274,6 +274,7 @@ describe('GlobalConfig', () => {
 			groupsWithTriggersEnabled: false,
 			groupsWithManyBoundariesEnabled: false,
 			leasedTriggerNodeTypes: [],
+			allowCustomIds: false,
 		},
 		endpoints: {
 			metrics: {
@@ -407,6 +408,8 @@ describe('GlobalConfig', () => {
 			builderSandboxTtlMs: 900_000,
 			braveSearchApiKey: '',
 			searxngUrl: '',
+			defaultTrustedDomainsEnabled: true,
+			trustedDomains: [],
 			threadTtlDays: 30,
 			usageMaxAgeDays: 365,
 			pruneInterval: 3_600_000,
@@ -574,6 +577,9 @@ describe('GlobalConfig', () => {
 			heldLeaseCheckTimeoutMs: 4500,
 			backoffBaseSeconds: 5,
 			backoffMaxSeconds: 300,
+			handoverSeconds: 30,
+			syncLockSeconds: 30,
+			fullPassSeconds: 300,
 		},
 		evaluation: {
 			collectionsEnabled: false,
@@ -1320,6 +1326,9 @@ describe('GlobalConfig', () => {
 			['N8N_LEASES_CLAIM_BATCH', 'claimBatch', 25, 1000],
 			['N8N_LEASES_BACKOFF_BASE_SECONDS', 'backoffBaseSeconds', 5, 2_147_483],
 			['N8N_LEASES_BACKOFF_MAX_SECONDS', 'backoffMaxSeconds', 300, 2_147_483],
+			['N8N_LEASES_HANDOVER_SECONDS', 'handoverSeconds', 30, 2_147_483],
+			['N8N_LEASES_SYNC_LOCK_SECONDS', 'syncLockSeconds', 30, 2_147_483],
+			['N8N_LEASES_FULL_PASS_SECONDS', 'fullPassSeconds', 300, 2_147_483],
 		] as const;
 
 		describe.each(settings)('%s', (envName, key, defaultValue, bound) => {
@@ -1412,7 +1421,7 @@ describe('GlobalConfig', () => {
 			expect(globalConfig.taskRunners.mode).toEqual('internal');
 			expect(consoleWarnMock).toHaveBeenCalledWith(
 				expect.stringContaining(
-					"Invalid value for N8N_RUNNERS_MODE - Invalid enum value. Expected 'internal' | 'external', received 'non-existing-mode'. Falling back to default value.",
+					'Invalid value for N8N_RUNNERS_MODE - Invalid option: expected one of "internal"|"external". Falling back to default value.',
 				),
 			);
 

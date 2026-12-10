@@ -10,6 +10,7 @@ import {
 import type { Person, Project, User } from '@n8n/db';
 import { SettingsRepository, WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import type { InstanceSettings } from 'n8n-core';
 import { jsonParse, type INode } from 'n8n-workflow';
 import { mkdtempSync } from 'node:fs';
@@ -31,9 +32,9 @@ import { createOwnerWithApiKey, createUser } from '@test-integration/db/users';
 import { createVariable } from '@test-integration/db/variables';
 import { initNodeTypes, setupTestServer } from '@test-integration/utils';
 
+import { PromotionProvider } from '../database/entities/promotion-provider.entity';
 import { PromotionEnvironmentProjectRepository } from '../database/repositories/promotion-environment-project.repository';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
-import { PromotionProviderRepository } from '../database/repositories/promotion-provider.repository';
 import { PromotionRunRepository } from '../database/repositories/promotion-run.repository';
 import { PromotionChangeService } from '../promotion-change.service';
 import { PromotionSettingsService } from '../promotion-settings.service';
@@ -101,7 +102,7 @@ async function disconnectEnvironments() {
 	await Container.get(PromotionRunRepository).delete({});
 	await Container.get(PromotionEnvironmentProjectRepository).delete({});
 	await Container.get(PromotionEnvironmentRepository).delete({});
-	await Container.get(PromotionProviderRepository).delete({});
+	await Container.get(DataSource).getRepository(PromotionProvider).delete({});
 }
 
 /** Points the instance Promote environment at `main` of a new empty remote. */
