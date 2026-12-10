@@ -61,6 +61,7 @@ describe('PrometheusWorkflowExecutionDurationMetricsService', () => {
 				labelNames: ['status', 'mode'],
 				buckets: EXECUTION_DURATION_BUCKETS_SECONDS,
 			});
+			expect(EXECUTION_DURATION_BUCKETS_SECONDS.at(-1)).toBe(2400);
 		});
 
 		it('should include workflow_id in labelNames when includeWorkflowIdLabel is true', () => {
