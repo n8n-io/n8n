@@ -318,6 +318,10 @@ const knowledgeUploadServerFailureReason = z.enum([
 	'unknown',
 ]);
 
+const knowledgeCollectionSource = z
+	.enum(['settings', 'agent'])
+	.describe('settings: the collections page. agent: the knowledge tab of an agent.');
+
 export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	AGENT_TEAMS_SETUP_STEP: {
 		name: 'Agent Teams setup step',
@@ -1391,6 +1395,37 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			agent_id: z.string(),
 			project_id: z.string(),
 			user_id: z.string(),
+		}),
+	},
+	USER_VIEWED_KNOWLEDGE_COLLECTIONS: {
+		name: 'User viewed knowledge collections',
+		description:
+			'The collections page in Settings → Context opened and its list loaded. First step of the Settings path of the collections funnel.',
+		properties: z.object({
+			collection_count: z.number().describe('Collections in the loaded list'),
+			push_ref: pushRef,
+		}),
+	},
+	USER_STARTED_CREATING_KNOWLEDGE_COLLECTION: {
+		name: 'User started creating knowledge collection',
+		description:
+			'The modal to create a knowledge collection opened. Not sent when the modal opens to edit a collection.',
+		properties: z.object({
+			source: knowledgeCollectionSource,
+			agent_id: z.string().optional().describe('Only for source agent'),
+			push_ref: pushRef,
+		}),
+	},
+	USER_CREATED_KNOWLEDGE_COLLECTION: {
+		name: 'User created knowledge collection',
+		description:
+			'The server saved a new knowledge collection that the user created in the editor. Sent after the create request returns. A failed create sends no event. On the agent path, the editor adds the collection to the agent in a second request, which sends "User added knowledge collection to agent".',
+		properties: z.object({
+			collection_id: z.string(),
+			project_id: z.string(),
+			source: knowledgeCollectionSource,
+			agent_id: z.string().optional().describe('Only for source agent'),
+			push_ref: pushRef,
 		}),
 	},
 	USER_OPENED_KNOWLEDGE_FILE: {

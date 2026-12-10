@@ -102,7 +102,7 @@ vi.mock('@/features/shared/toolsConnection/ToolsConnectionModal.vue', () => ({
 
 vi.mock('@/features/shared/knowledge/CollectionModal.vue', () => ({
 	default: {
-		props: ['open', 'projectId', 'projectHint'],
+		props: ['open', 'projectId', 'projectHint', 'telemetrySource'],
 		emits: ['update:open', 'created'],
 		template: `
 			<div
@@ -110,6 +110,7 @@ vi.mock('@/features/shared/knowledge/CollectionModal.vue', () => ({
 				data-testid="collection-modal"
 				:data-project-id="projectId"
 				:data-project-hint="projectHint"
+				:data-telemetry-source="JSON.stringify(telemetrySource)"
 			>
 				<button
 					data-testid="collection-modal-emit-created"
@@ -568,6 +569,10 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 		expect(result.getByTestId('collection-modal')).toHaveAttribute(
 			'data-project-hint',
 			'agents.builder.collections.create.projectHint Support bot',
+		);
+		expect(result.getByTestId('collection-modal')).toHaveAttribute(
+			'data-telemetry-source',
+			JSON.stringify({ source: 'agent', agentId: 'agent-1' }),
 		);
 
 		await userEvent.click(result.getByTestId('collection-modal-emit-created'));

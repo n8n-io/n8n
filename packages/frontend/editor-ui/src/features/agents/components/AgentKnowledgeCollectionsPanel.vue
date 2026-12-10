@@ -364,6 +364,7 @@ function openManageCollections() {
 			v-model:open="createOpen"
 			:project-id="props.projectId"
 			:project-hint="projectHint"
+			:telemetry-source="{ source: 'agent', agentId: props.agentId }"
 			stacked
 			@created="onCollectionCreated"
 		/>
