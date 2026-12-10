@@ -287,7 +287,6 @@ export function resolvePublicApiRoutes(): ResolvedPublicApiRoute[] {
 	return resolved;
 }
 
-/** The routes that the generated spec and `/discover` show. */
 export function resolveDocumentedPublicApiRoutes(): ResolvedPublicApiRoute[] {
 	return resolvePublicApiRoutes().filter((route) => !route.hiddenFromSpec);
 }
