@@ -535,6 +535,42 @@ describe('ObjectStoreService', () => {
 			});
 		});
 
+		it('should send Content-MD5 instead of a CRC32 checksum on the wire', async () => {
+			mockS3Send.mockResolvedValueOnce({});
+			await objectStoreService.deleteByKeys(['file-1.txt', 'file-2.txt']);
+			const command = mockS3Send.mock.calls[0][0] as DeleteObjectsCommand;
+
+			// The S3 client is mocked above, so send the built command through a real one.
+			const { S3Client: RealS3Client } =
+				await vi.importActual<typeof import('@aws-sdk/client-s3')>('@aws-sdk/client-s3');
+			let sentHeaders: Record<string, string> = {};
+			const client = new RealS3Client({
+				region: 'us-east-1',
+				endpoint: 'http://127.0.0.1:9000',
+				forcePathStyle: true,
+				credentials: { accessKeyId: 'key', secretAccessKey: 'secret' },
+				requestHandler: {
+					handle: async (request: { headers: Record<string, string> }) => {
+						sentHeaders = request.headers;
+						return {
+							response: {
+								statusCode: 200,
+								headers: {},
+								body: Buffer.from(
+									'<DeleteResult><Deleted><Key>file-1.txt</Key></Deleted></DeleteResult>',
+								),
+							},
+						};
+					},
+				},
+			});
+			await client.send(command);
+
+			expect(sentHeaders['content-md5']).toBe('FBQ8y6iwdrmBRPoQIblm7w==');
+			expect(sentHeaders['content-type']).toBe('application/xml');
+			expect(Object.keys(sentHeaders).filter((name) => name.includes('checksum'))).toEqual([]);
+		});
+
 		it('should batch requests of more than 1000 keys', async () => {
 			mockS3Send.mockResolvedValue({});
 			const keys = Array.from({ length: 1500 }, (_, i) => `file-${i}.txt`);
