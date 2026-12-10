@@ -960,6 +960,17 @@ describe('SubAgentRunner', () => {
 			expect(childAgent.stream.mock.calls[0][1]?.hostContext).toEqual({ requester });
 		});
 
+		it('keeps the session approvals of the sub-agent in the thread of the system agent', async () => {
+			registerSystemAgent();
+
+			await runner.run(spawnRequest, { ...context(), rootSessionId: parentThreadId });
+
+			expect(toolApprovalService.createContext).toHaveBeenCalledWith(
+				expect.objectContaining({ threadId: parentThreadId, agentId: 'agent-1' }),
+				expect.anything(),
+			);
+		});
+
 		it('sends no usage telemetry of project agents for the run', async () => {
 			registerSystemAgent();
 
@@ -1040,8 +1051,14 @@ describe('SubAgentRunner', () => {
 		it('keeps the config model of a sub-agent of a project agent', async () => {
 			registerSystemAgent();
 
-			await runner.run(spawnRequest, { ...context(), parentAgentId });
+			await runner.run(spawnRequest, {
+				...context(),
+				parentAgentId,
+				rootSessionId: parentThreadId,
+			});
 
+			// Tool grant keys name no agent, so a project sub-agent keeps its grants in its own thread.
+			expect(toolApprovalService.createContext.mock.calls[0][0].threadId).not.toBe(parentThreadId);
 			expect(sourceResolver.resolveInstanceAgentForRuntime).not.toHaveBeenCalled();
 			expect(resolveSubAgentModel).not.toHaveBeenCalled();
 			expect(childAgent.stream.mock.calls[0][1]).not.toHaveProperty('hostContext');

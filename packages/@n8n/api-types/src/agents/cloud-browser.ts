@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 /** Why the cloud browser session of a thread closed without the agent asking for it. */
 export type CloudBrowserSessionClosedReason = 'idleTimeout' | 'connectionLost';
 
@@ -11,3 +13,16 @@ export type CloudBrowserLiveView =
 	| { status: 'starting' }
 	| { status: 'no-session' }
 	| { status: 'closed'; reason: CloudBrowserSessionClosedReason };
+
+/** The fields of an approval card that asks before a cloud browser tool uses a hostname. */
+export const cloudBrowserHostnameApprovalSchema = z.object({
+	kind: z.literal('cloud-browser-hostname'),
+	hostname: z.string(),
+});
+
+/** The extra fields of a cloud browser approval card, one member for each `kind`. */
+export const cloudBrowserApprovalSchema = z.discriminatedUnion('kind', [
+	cloudBrowserHostnameApprovalSchema,
+]);
+
+export type CloudBrowserApproval = z.infer<typeof cloudBrowserApprovalSchema>;

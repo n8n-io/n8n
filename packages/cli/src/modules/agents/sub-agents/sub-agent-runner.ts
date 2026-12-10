@@ -489,7 +489,11 @@ export class SubAgentRunner {
 				withBudgetGuardrail(
 					{
 						approvalContext: await this.toolApprovalService.createContext(
-							recording,
+							{
+								...recording,
+								// Keep a "for session" answer in the thread that the user sees, for the next sub-agent run.
+								...(systemAgent && context.rootSessionId && { threadId: context.rootSessionId }),
+							},
 							reconstructed.toolRegistry,
 						),
 						...(context.abortSignal !== undefined ? { abortSignal: context.abortSignal } : {}),

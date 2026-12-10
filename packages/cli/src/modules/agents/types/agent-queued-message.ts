@@ -1,5 +1,6 @@
 import type { EpisodicScopeDecision, JSONObject, SerializableAgentState } from '@n8n/agents';
 import type {
+	AgentBackgroundJobSignal,
 	AgentChatMode,
 	AgentMessageAuthor,
 	AgentMessageIntegrationOrigin,
@@ -37,6 +38,8 @@ export interface QueuedUserChatMessage extends QueuedMessageInput {
 	 * `origin.hidden`, stays out of the transcript and the pending list.
 	 */
 	hidden?: boolean;
+	/** The ended jobs that a hidden turn reports. The chat shows them as a step. */
+	backgroundJobSignal?: AgentBackgroundJobSignal;
 	/** Set only by the Stop service. This turn cannot accept steering. */
 	stopReportId?: string;
 	/** Preview chat only: `test` asks for a test run. Absent means live. */
@@ -95,6 +98,7 @@ export type AgentQueueDispatch =
 			stopReportId?: string;
 			/** Kept with the dispatch: losing it would run a requested test run live. */
 			mode?: QueuedUserChatMessage['mode'];
+			backgroundJobSignal?: QueuedUserChatMessage['backgroundJobSignal'];
 	  }
 	| (Omit<
 			QueuedIntegrationMessage,

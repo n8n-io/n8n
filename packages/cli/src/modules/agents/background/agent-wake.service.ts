@@ -26,6 +26,7 @@ import { AgentBackgroundJobService } from './agent-background-job.service';
 import {
 	AGENT_BACKGROUND_UPDATES_CLOSE_TAG,
 	AGENT_BACKGROUND_UPDATES_OPEN_TAG,
+	backgroundJobSignalOf,
 	formatWakeMessage,
 } from './background-job-messages';
 import type { ProjectAgent } from '../entities/agent.entity';
@@ -345,6 +346,7 @@ export class AgentWakeService {
 					hidden: true,
 					// The queue refuses a second message for the same results.
 					messageId: `background-jobs:${ids.toSorted().join(',')}`,
+					backgroundJobSignal: backgroundJobSignalOf(jobs),
 				});
 			}
 		}
@@ -554,17 +556,7 @@ export class AgentWakeService {
 				projectId: agent.projectId,
 				message: formatWakeMessage(jobs),
 				pauseReport: Boolean(jobs[0]?.pauseRequestId),
-				backgroundJobSignal: {
-					...(isFinal ? { isFinal: true } : {}),
-					tasks: jobs.flatMap(({ id, title, kind, status, files }) =>
-						status === 'running' ||
-						status === 'suspended' ||
-						status === 'paused' ||
-						jobs[0]?.pauseRequestId
-							? []
-							: [{ id, title, kind, status, ...(files?.length ? { files } : {}) }],
-					),
-				},
+				backgroundJobSignal: backgroundJobSignalOf(jobs, isFinal),
 				memory: { threadId, resourceId },
 				identity,
 				abortSignal: signal,

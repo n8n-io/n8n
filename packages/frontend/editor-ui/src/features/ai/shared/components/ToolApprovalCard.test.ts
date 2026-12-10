@@ -122,6 +122,43 @@ describe('ToolApprovalCard', () => {
 		expect(wrapper.text().replace(/\s+/g, ' ')).toContain('Agent wants to use Calculator');
 	});
 
+	it.each([
+		[
+			'a cloud browser hostname card',
+			{ kind: 'cloud-browser-hostname', hostname: 'app.todoist.com' },
+			'Approval for Get top Todoist to-dos',
+			'Helper wants to open app.todoist.com in the browser',
+		],
+		[
+			'another card',
+			{},
+			'Approval for Get top Todoist to-dos',
+			'Helper wants to use Browser: app.todoist.com',
+		],
+		[
+			'a card of an unknown kind',
+			{ kind: 'cloud-browser-download', hostname: 'app.todoist.com' },
+			'Approval for Get top Todoist to-dos',
+			'Helper wants to use Browser: app.todoist.com',
+		],
+	])('words %s of a background task', (_, fields, title, sentence) => {
+		const input = parseApprovalInput({
+			type: 'approval',
+			toolName: 'browser_navigate',
+			displayName: 'Browser: app.todoist.com',
+			...fields,
+		});
+		const wrapper = mount(ToolApprovalCard, {
+			props: { input: input!, taskTitle: 'Get top Todoist to-dos', agentName: 'Helper' },
+			global: { plugins: [i18nInstance] },
+		});
+
+		const text = wrapper.text().replace(/\s+/g, ' ');
+		expect(text).toContain(title);
+		expect(text).toContain(sentence);
+		expect(wrapper.find('[data-test-id="approval-card-args"]').exists()).toBe(false);
+	});
+
 	it('falls back to the tool name when display metadata is missing', () => {
 		const wrapper = mountCard({ type: 'approval', toolName: 'calculator', args: {} });
 		expect(wrapper.text().replace(/\s+/g, ' ')).toContain('Agent wants to use calculator');

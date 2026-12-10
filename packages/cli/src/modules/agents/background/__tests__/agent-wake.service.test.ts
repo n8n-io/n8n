@@ -1228,6 +1228,9 @@ describe('AgentWakeService', () => {
 				message: 'The browser task is done',
 				hidden: true,
 				messageId: 'background-jobs:job-1',
+				backgroundJobSignal: {
+					tasks: [{ id: 'job-1', title: 'Research', kind: 'subagent', status: 'completed' }],
+				},
 			});
 			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false);
 			expect(orchestrator.executeForWake).not.toHaveBeenCalled();

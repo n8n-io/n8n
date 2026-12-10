@@ -97,7 +97,12 @@ describe('createCloudBrowserTools', () => {
 	function resumeContext(toolName: string, hostname: string, resumeData: unknown) {
 		return {
 			...runContext,
-			suspendPayload: { type: 'approval', toolName, args: { hostname } },
+			suspendPayload: {
+				type: 'approval',
+				toolName,
+				kind: 'cloud-browser-hostname',
+				hostname,
+			},
 			resumeData,
 		};
 	}
@@ -641,7 +646,8 @@ describe('createCloudBrowserTools', () => {
 				toolName,
 				displayName: `Browser: ${hostname}`,
 				supportsSessionApproval: true,
-				args: { hostname },
+				kind: 'cloud-browser-hostname',
+				hostname,
 			},
 			{ resumeSchema: APPROVAL_RESUME_SCHEMA },
 		];
@@ -652,6 +658,17 @@ describe('createCloudBrowserTools', () => {
 			expect(output).toBe(suspended);
 			expect(suspend).toHaveBeenCalledWith(...approvalCard('browser_start_session', 'github.com'));
 			expect(sessions.start).not.toHaveBeenCalled();
+		});
+
+		it('keeps the hostname of the card when the runtime parses it with the tool schema', async () => {
+			await callTool('browser_start_session', { url: 'https://github.com/n8n' });
+			const tool = tools.find((candidate) => candidate.name === 'browser_start_session');
+			const schema = tool?.suspendSchema as z.ZodType;
+
+			// The runtime stores the parsed card, and a resume reads the hostname from it.
+			expect(schema.parse(suspend.mock.calls[0][0])).toEqual(
+				approvalCard('browser_start_session', 'github.com')[0],
+			);
 		});
 
 		it.each([
@@ -867,7 +884,8 @@ describe('createCloudBrowserTools', () => {
 					type: 'approval',
 					toolName: 'browser_start_session',
 					displayName: 'Browser: github.com',
-					args: { hostname: 'github.com' },
+					kind: 'cloud-browser-hostname',
+					hostname: 'github.com',
 				},
 				{ resumeSchema: APPROVAL_RESUME_SCHEMA },
 			);

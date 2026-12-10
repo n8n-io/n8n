@@ -252,6 +252,10 @@ export class SubAgentBackgroundRunner {
 						selfDelegationDifficulty: metadata.difficulty,
 						runtimeSnapshot: metadata.runtimeSnapshot,
 						parentWorkspaceHandle: workspace?.handle,
+						// Same root session as the first run and a paused resume: the run debits the parent
+						// thread, and a system agent keeps "for session" approvals there.
+						rootSessionId: job.parentThreadId,
+						budgetForwarded: true,
 						beforeResume: async () => {
 							// The child thread is reserved here. Recheck the gate after admission.
 							const currentJob = await this.jobRepository.findById(job.id);

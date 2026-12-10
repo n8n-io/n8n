@@ -33,6 +33,9 @@ const i18n = useI18n();
 const approvalLabels = useApprovalCardLabels();
 
 const toolLabel = computed(() => props.input.displayName ?? props.input.toolName);
+const agentLabel = computed(
+	() => props.agentName?.trim() || i18n.baseText('agentSessions.timeline.agent'),
+);
 const nodeType = computed(() => {
 	const tool = props.tools?.find(
 		(tool) => tool.type === 'node' && nodeNameToToolName(tool.name) === props.input.toolName,
@@ -88,10 +91,18 @@ function submit(key: string) {
 				}}
 			</N8nText>
 			<N8nText step="sm">
-				<I18nT keypath="agents.chat.approval.agentDescription" scope="global">
-					<template #agentName>
-						{{ agentName?.trim() || i18n.baseText('agentSessions.timeline.agent') }}
+				<I18nT
+					v-if="input.cloudBrowser?.kind === 'cloud-browser-hostname'"
+					keypath="agents.chat.approval.openHostname"
+					scope="global"
+				>
+					<template #agentName>{{ agentLabel }}</template>
+					<template #hostname>
+						<strong :class="$style.hostname">{{ input.cloudBrowser.hostname }}</strong>
 					</template>
+				</I18nT>
+				<I18nT v-else keypath="agents.chat.approval.agentDescription" scope="global">
+					<template #agentName>{{ agentLabel }}</template>
 					<template #toolName>
 						<span :class="$style.nameBadge">
 							<NodeIcon
@@ -114,6 +125,10 @@ function submit(key: string) {
 </template>
 
 <style module lang="scss">
+.hostname {
+	overflow-wrap: anywhere;
+}
+
 .taskTitle {
 	display: block;
 	margin-block-end: var(--spacing--3xs);
