@@ -288,10 +288,6 @@ describe('LeaseRepository', () => {
 				});
 
 				const keys = await Container.get(TransactionRunner).run({}, async (ctx) => {
-					const manager = (
-						ctx.trx as unknown as { getEntityManager(): { query(sql: string): Promise<unknown> } }
-					).getEntityManager();
-					await manager.query('SELECT CURRENT_TIMESTAMP');
 					await sleep(600);
 					return (await repository.lockAndFetchClaimable(filter(), 100, ctx)).map((row) => row.key);
 				});
