@@ -1030,6 +1030,7 @@ export {
 
 export {
 	AGENT_EVALS_FLAG,
+	AGENTS_MODEL_COMPARISON_FLAG,
 	agentEvalColumnMappingSchema,
 	agentEvalRunStatusSchema,
 	agentEvalResultStatusSchema,
@@ -1098,6 +1099,35 @@ export type {
 	ApplyPreviewSuggestionOptions,
 	ApplyPreviewSuggestionResult,
 } from './schemas/agent-evals.schema';
+export {
+	goldCaseStateSchema,
+	GoldCaseStateDto,
+	modelRefSchema,
+	MODEL_COMPARISON_MAX_MODELS,
+	MODEL_COMPARISON_MAX_REPEATS,
+	MODEL_COMPARISON_MAX_RUNS,
+	MODEL_COMPARISON_MIN_REPEATS,
+	StartModelComparisonDto,
+	modelComparisonStatusSchema,
+	modelComparisonRunStatusSchema,
+	modelComparisonRunVerdictSchema,
+} from './schemas/agent-model-comparison.schema';
+export type {
+	GoldCaseState,
+	GoldCaseRecord,
+	ModelRef,
+	ModelComparisonStatus,
+	ModelComparisonRunStatus,
+	ModelComparisonRunVerdict,
+	SkippedCase,
+	ModelComparisonEstimate,
+	ModelAggregate,
+	ModelAggregateDelta,
+	ModelComparisonCaseRun,
+	ModelComparisonCaseRow,
+	ModelComparisonReport,
+	ModelComparisonSummary,
+} from './schemas/agent-model-comparison.schema';
 
 export {
 	aiInsightsStatusSchema,
