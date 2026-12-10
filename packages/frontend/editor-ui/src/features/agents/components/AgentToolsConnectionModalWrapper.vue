@@ -186,6 +186,8 @@ const usersStore = useUsersStore();
 const searchQuery = ref('');
 const installingToolName = ref<string | null>(null);
 const isWorkflow = computed(() => props.data.mode === 'workflows');
+const isMcp = computed(() => props.data.mode === 'mcp');
+const isNodes = computed(() => props.data.mode === 'nodes');
 const { isCreating: isCreatingWorkflow, createAndOpenWorkflow } = useCreateAgentSampleWorkflow();
 const canCreateWorkflow = useCanCreateAgentWorkflow(() => props.data.projectId);
 
@@ -276,7 +278,11 @@ provide(WORKFLOW_PUBLISH_HELP_ACCEPTED_KEY, () => {
 
 const currentStep = computed(() => (configData.value ? 'configure' : 'select'));
 const pickerTitle = computed(() =>
-	isWorkflow.value ? i18n.baseText('workflows.add') : i18n.baseText('agents.builder.tools.add'),
+	isWorkflow.value
+		? i18n.baseText('workflows.add')
+		: isMcp.value
+			? i18n.baseText('agents.builder.visualization.addMcp')
+			: i18n.baseText('agents.builder.tools.add'),
 );
 const modalTitle = computed(() => (configData.value ? configTitle.value : pickerTitle.value));
 const configIsCustom = computed(
@@ -1153,6 +1159,8 @@ const n8nConnectItems = computed<NodeConnectionItem[]>(() =>
  */
 const categories = computed<ToolCategoryKey[]>(() => {
 	if (isWorkflow.value) return ['workflows'];
+	if (isMcp.value) return ['mcp'];
+	if (isNodes.value) return ['app-action'];
 
 	const baseCategories = BASE_CATEGORIES.filter((category) => category !== 'workflows');
 	if (n8nConnectItems.value.length === 0) return baseCategories;
@@ -1344,7 +1352,7 @@ function handleRowActivate(item: ToolConnectionItem) {
 				isWorkflow ? i18n.baseText('agents.tools.workflow.empty.noResults') : undefined
 			"
 			:connect-label="addActionLabel"
-			:group-search-results="!isWorkflow"
+			:group-search-results="props.data.mode === 'tools'"
 			embedded
 			show-connect-actions
 			persistent-scrollbar

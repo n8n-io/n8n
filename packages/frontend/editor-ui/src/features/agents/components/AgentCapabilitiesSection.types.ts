@@ -16,7 +16,7 @@ export type ChipRestriction = {
 	message?: string;
 };
 
-export type ToolPickerMode = 'tools' | 'workflows';
+export type ToolPickerMode = 'tools' | 'workflows' | 'mcp' | 'nodes';
 
 export type ToolOpenTarget =
 	| {
