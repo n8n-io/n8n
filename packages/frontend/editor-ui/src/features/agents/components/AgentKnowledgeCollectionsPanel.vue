@@ -103,24 +103,14 @@ const pickerItems = computed<CollectionConnectionItem[]>(() =>
 let busyIds = new Set<string>();
 const { next: nextRead } = useLatestFetch();
 
-/** A new agent uses no collection yet. It lists the project's collections in the agent route's order. */
+/** The agent route answers 404 for a new agent, so the project route lists its collections. */
 async function readCollections(
 	projectId: string,
 	agentId: string,
 ): Promise<AgentKnowledgeCollectionDto[]> {
-	if (!props.agentUnsaved) {
-		return await listAgentKnowledgeCollections(rootStore.restApiContext, projectId, agentId);
-	}
-	const { data } = await fetchProjectCollections(rootStore.restApiContext, projectId);
-	return data
-		.map(({ id, name, description, fileCount }) => ({
-			id,
-			name,
-			description,
-			fileCount,
-			usedByAgent: false,
-		}))
-		.sort((a, b) => a.name.localeCompare(b.name));
+	return props.agentUnsaved
+		? await fetchProjectCollections(rootStore.restApiContext, projectId)
+		: await listAgentKnowledgeCollections(rootStore.restApiContext, projectId, agentId);
 }
 
 /**

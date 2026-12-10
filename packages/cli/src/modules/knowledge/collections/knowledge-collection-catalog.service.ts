@@ -260,18 +260,19 @@ export class KnowledgeCollectionCatalogService {
 
 	/**
 	 * The collections that the project owns, by name, each with its file count and
-	 * whether the agent uses it.
+	 * whether the agent uses it. Without an agent, as for an agent that is not saved
+	 * yet, no collection is used.
 	 */
 	async listForAgent(
 		user: User,
 		projectId: string,
-		agentId: string,
+		agentId?: string,
 	): Promise<AgentKnowledgeCollectionDto[]> {
 		await this.assertCanAccessProject(user, projectId, 'agent:read');
 
 		const [collections, agentCollectionIds] = await Promise.all([
 			this.collectionRepository.findSharedByProjectId(projectId, {}),
-			this.collectionRepository.findAgentCollectionIds(agentId, {}),
+			agentId ? this.collectionRepository.findAgentCollectionIds(agentId, {}) : [],
 		]);
 		const usedIds = new Set(agentCollectionIds);
 		const fileTotals = await this.collectionRepository.findFileTotals(
@@ -339,25 +340,6 @@ export class KnowledgeCollectionCatalogService {
 			listableProjectIds ?? 'all',
 			{},
 		);
-
-		return await this.toListResponse(summaries);
-	}
-
-	/**
-	 * The collections that the project owns, newest first. These are the collections that
-	 * its agents can use, as `listForAgent` lists them.
-	 */
-	async listForProject(user: User, projectId: string): Promise<KnowledgeCollectionListResponse> {
-		await this.assertCanAccessProject(user, projectId, 'agent:read');
-
-		const summaries = await this.collectionRepository.findOwnedSummaries(projectId, {});
-
-		return await this.toListResponse(summaries);
-	}
-
-	private async toListResponse(
-		summaries: KnowledgeCollectionSummary[],
-	): Promise<KnowledgeCollectionListResponse> {
 		const agentCounts = await this.collectionUsage.countAgentsByCollection(
 			summaries.map(({ collection }) => collection.id),
 		);

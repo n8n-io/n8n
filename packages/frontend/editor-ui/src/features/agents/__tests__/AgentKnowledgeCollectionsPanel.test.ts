@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { createTestingPinia } from '@pinia/testing';
 import { STORES } from '@n8n/stores';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentKnowledgeCollectionDto, KnowledgeCollectionDto } from '@n8n/api-types';
+import type { AgentKnowledgeCollectionDto } from '@n8n/api-types';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import { VIEWS } from '@n8n/frontend-constants/views';
@@ -309,21 +309,6 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 	});
 
 	describe('agent that is not saved yet', () => {
-		function sharedCollection(id: string, name: string): KnowledgeCollectionDto {
-			return {
-				id,
-				name,
-				description: `About ${id}`,
-				slug: id,
-				homeProject: { id: 'project-1', name: 'Darwin', type: 'team' },
-				fileCount: 2,
-				totalFileSizeBytes: 10,
-				agentCount: 1,
-				createdAt: '2026-12-01T00:00:00.000Z',
-				updatedAt: '2026-12-01T00:00:00.000Z',
-			};
-		}
-
 		async function renderUnsaved(ensureAgentPersisted: () => Promise<void> = async () => {}) {
 			const result = renderPanel({
 				props: { agentUnsaved: true, ensureAgentPersisted },
@@ -336,19 +321,18 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 		}
 
 		beforeEach(() => {
-			// The route lists the newest first, and the picker lists by name.
-			fetchProjectCollections.mockResolvedValue({
-				count: 2,
-				data: [sharedCollection('z', 'Zebra'), sharedCollection('b', 'Billing')],
-			});
+			fetchProjectCollections.mockResolvedValue([
+				{ ...collection('b'), name: 'Billing' },
+				{ ...collection('z'), name: 'Zebra' },
+			]);
 		});
 
-		it('lists the collections of the agent project by name, none of them added, without the agent route', async () => {
+		it('lists the collections of the agent project, none of them added, without the agent route', async () => {
 			const result = await renderUnsaved();
 
 			expect(result.getAllByTestId('picker-row').map((row) => row.textContent?.trim())).toEqual([
-				'BillingAbout bsettings.context.collections.fileCount 2',
-				'ZebraAbout zsettings.context.collections.fileCount 2',
+				'BillingAbout bsettings.context.collections.fileCount 3',
+				'ZebraAbout zsettings.context.collections.fileCount 3',
 			]);
 			expect(chipNames(result)).toEqual([]);
 			expect(listAgentKnowledgeCollections).not.toHaveBeenCalled();

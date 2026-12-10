@@ -36,7 +36,7 @@ describe('collections.api', () => {
 	});
 
 	it('lists the collections of one project from the project route', async () => {
-		const list = { count: 1, data: [{ id: 'c1', name: 'Support' }] };
+		const list = [{ id: 'c1', name: 'Support', usedByAgent: false }];
 		vi.mocked(makeRestApiRequest).mockResolvedValue(list);
 
 		await expect(fetchProjectCollections(context, 'proj-1')).resolves.toBe(list);

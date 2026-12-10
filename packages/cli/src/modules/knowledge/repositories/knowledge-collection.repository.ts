@@ -231,19 +231,6 @@ export class KnowledgeCollectionRepository {
 		return await this.summarize(collections, ctx);
 	}
 
-	/** The kind=shared collections that the project owns, newest first, without the ones shared with it. */
-	async findOwnedSummaries(
-		projectId: string,
-		ctx: OperationContext,
-	): Promise<KnowledgeCollectionSummary[]> {
-		const collections = await this.table.managerFor(ctx).find(KnowledgeCollection, {
-			where: { projectId, kind: 'shared' },
-			order: { createdAt: 'DESC', id: 'DESC' },
-		});
-
-		return await this.summarize(collections, ctx);
-	}
-
 	/** Whether another collection of the project, not `exceptCollectionId`, uses the name. */
 	async isNameTakenInProject(
 		projectId: string,

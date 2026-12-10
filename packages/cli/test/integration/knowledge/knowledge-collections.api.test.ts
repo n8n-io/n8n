@@ -220,37 +220,43 @@ describe('knowledge collection routes', () => {
 			return await server.authAgentFor(user).get(`/projects/${projectId}/knowledge/collections`);
 		}
 
-		it('lists the collections that the project owns to a user who can read its agents', async () => {
-			const docs = (await create(editor, input({ name: 'Docs collection' }))).body.data;
+		it('lists the collections that the project owns by name, none of them used', async () => {
+			const zebra = (await create(editor, input({ name: 'Zebra' }))).body.data;
+			const billing = (await create(editor, input({ name: 'Billing' }))).body.data;
 			const otherTeam = await createTeamProject('Sales', owner);
 			const sales = (await create(owner, input({ name: 'Sales collection' }), otherTeam.id)).body
 				.data;
+			const dataSource = Container.get(DataSource);
 			// A share row alone does not give the project's agents the collection.
-			await Container.get(DataSource).getRepository(SharedKnowledgeCollection).insert({
+			await dataSource.getRepository(SharedKnowledgeCollection).insert({
 				knowledgeCollectionId: sales.id,
 				projectId: project.id,
 				role: 'knowledgeCollection:user',
 			});
+			// Another agent of the project uses one, which a new agent does not.
+			const agent = await createAgent({ projectId: project.id });
+			await dataSource
+				.getRepository(AgentKnowledgeDependency)
+				.insert({ agentId: agent.id, knowledgeCollectionId: zebra.id });
 
 			const response = await listProject(viewer);
 
 			expect(response.status).toBe(200);
-			expect(response.body.data).toEqual({ count: 1, data: [docs] });
-		});
-
-		it('lists the newest collection first', async () => {
-			const older = (await create(editor, input({ name: 'Older' }))).body.data;
-			await create(editor, input({ name: 'Newer' }));
-			// Two creates can share a timestamp, so move one back in time.
-			await Container.get(DataSource)
-				.getRepository(KnowledgeCollection)
-				.update({ id: older.id }, { createdAt: new Date('2026-01-01T00:00:00.000Z') });
-
-			const response = await listProject(editor);
-
-			expect(response.body.data.data.map(({ name }: { name: string }) => name)).toEqual([
-				'Newer',
-				'Older',
+			expect(response.body.data).toEqual([
+				{
+					id: billing.id,
+					name: 'Billing',
+					description: 'How we handle returns and refunds',
+					fileCount: 0,
+					usedByAgent: false,
+				},
+				{
+					id: zebra.id,
+					name: 'Zebra',
+					description: 'How we handle returns and refunds',
+					fileCount: 0,
+					usedByAgent: false,
+				},
 			]);
 		});
 

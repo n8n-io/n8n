@@ -438,49 +438,6 @@ describe('KnowledgeCollectionCatalogService', () => {
 		});
 	});
 
-	describe('listForProject', () => {
-		it('lists the collections that the project owns, with their agent counts', async () => {
-			const { service, collectionRepository } = makeService();
-			collectionRepository.findOwnedSummaries.mockResolvedValue([summary]);
-
-			const result = await service.listForProject(user, projectId);
-
-			expect(collectionRepository.findOwnedSummaries).toHaveBeenCalledWith('project-1', {});
-			expect(result).toEqual({
-				count: 1,
-				data: [
-					{
-						id: 'collection-1',
-						name: input.name,
-						description: input.description,
-						slug: 'returns_playbook',
-						homeProject: { id: 'project-1', name: 'Docs', type: 'team' },
-						fileCount: 2,
-						totalFileSizeBytes: 300,
-						agentCount: 1,
-						createdAt: '2026-11-20T10:00:00.000Z',
-						updatedAt: '2026-11-20T11:00:00.000Z',
-					},
-				],
-			});
-		});
-
-		it('refuses a user who cannot read agents in the project', async () => {
-			grantScopes();
-			const { service, collectionRepository } = makeService();
-
-			await expect(service.listForProject(user, projectId)).rejects.toThrow(ForbiddenError);
-			expect(collectionRepository.findOwnedSummaries).not.toHaveBeenCalled();
-		});
-
-		it('answers not found and reads nothing when collections are off', async () => {
-			const { service, collectionRepository } = makeService({ collectionsFlag: false });
-
-			await expect(service.listForProject(user, projectId)).rejects.toThrow(NotFoundError);
-			expect(collectionRepository.findOwnedSummaries).not.toHaveBeenCalled();
-		});
-	});
-
 	describe('update', () => {
 		const changes = { name: 'Refunds playbook', description: 'How we refund' };
 
@@ -758,6 +715,18 @@ describe('KnowledgeCollectionCatalogService', () => {
 			expect(collectionRepository.findFileTotals).toHaveBeenCalledWith(['c-2', 'c-1'], {});
 			expect(collectionRepository.findSharedByProjectId).toHaveBeenCalledWith(projectId, {});
 			expect(collectionRepository.findAgentCollectionIds).toHaveBeenCalledWith('agent-1', {});
+		});
+
+		it('marks no collection as used, and reads no agent links, without an agent', async () => {
+			const { service, collectionRepository } = makeService();
+			collectionRepository.findSharedByProjectId.mockResolvedValue([
+				mock<KnowledgeCollection>({ id: 'c-1', name: 'Pricing', description: 'Prices' }),
+			]);
+
+			await expect(service.listForAgent(user, projectId)).resolves.toEqual([
+				{ id: 'c-1', name: 'Pricing', description: 'Prices', fileCount: 0, usedByAgent: false },
+			]);
+			expect(collectionRepository.findAgentCollectionIds).not.toHaveBeenCalled();
 		});
 
 		it('answers not found and reads nothing when collections are off', async () => {
