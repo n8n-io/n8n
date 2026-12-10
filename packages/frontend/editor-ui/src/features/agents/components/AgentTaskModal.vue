@@ -56,10 +56,20 @@ const previewDisabledReason = computed(() => {
 	return props.data.getPreviewDisabledReason?.();
 });
 
-/** Tests the saved schedule. Unsaved edits in the form are not part of the test. */
-function onPreview() {
-	const task = props.data.task;
+/**
+ * Tests the saved schedule. Saving only changes the agent's draft, so edits in the form are
+ * saved first and the test runs the saved result. A failed save keeps the modal open.
+ */
+async function onPreview() {
+	let task = props.data.task;
 	if (!task || !props.data.onPreview || previewDisabledReason.value) return;
+
+	if (formRef.value?.isDirty) {
+		const saved = await formRef.value.save();
+		if (!saved) return;
+		props.data.onSaved();
+		task = saved;
+	}
 
 	closeModal();
 	props.data.onPreview({

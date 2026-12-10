@@ -358,10 +358,22 @@ async function remove(): Promise<boolean> {
 	}
 }
 
-/** Creates or updates the task. Returns true when the task was saved. */
-async function save(): Promise<boolean> {
+/** Whether the form differs from the saved task. A new task has nothing to compare with. */
+const isDirty = computed(() => {
+	const current = task.value;
+	if (!current) return false;
+	return (
+		name.value.trim() !== current.name.trim() ||
+		objective.value.trim() !== current.objective.trim() ||
+		cronExpression.value !== current.cronExpression ||
+		(followsInstanceTimezone.value ? null : timezone.value) !== (current.timezone ?? null)
+	);
+});
+
+/** Creates or updates the task. Returns the saved task, or undefined when it was not saved. */
+async function save(): Promise<AgentTaskDto | undefined> {
 	saveAttempted.value = true;
-	if (!canSave.value) return false;
+	if (!canSave.value) return undefined;
 
 	saving.value = true;
 	errorMessage.value = '';
@@ -375,29 +387,27 @@ async function save(): Promise<boolean> {
 
 	try {
 		if (task.value) {
-			await updateAgentTask(
+			return await updateAgentTask(
 				rootStore.restApiContext,
 				props.projectId,
 				props.agentId,
 				task.value.id,
 				base,
 			);
-		} else {
-			/** Save the agent only on submit, so closing does not create an empty agent. */
-			await props.ensureAgentPersisted?.();
-			/** New tasks start running once the agent is published. */
-			await createAgentTask(rootStore.restApiContext, props.projectId, props.agentId, {
-				...base,
-				enabled: true,
-			});
 		}
-		return true;
+		/** Save the agent only on submit, so closing does not create an empty agent. */
+		await props.ensureAgentPersisted?.();
+		/** New tasks start running once the agent is published. */
+		return await createAgentTask(rootStore.restApiContext, props.projectId, props.agentId, {
+			...base,
+			enabled: true,
+		});
 	} catch (error) {
 		errorMessage.value =
 			error instanceof Error && error.message
 				? error.message
 				: i18n.baseText('agents.builder.tasks.saveError');
-		return false;
+		return undefined;
 	} finally {
 		saving.value = false;
 	}
@@ -406,6 +416,7 @@ async function save(): Promise<boolean> {
 defineExpose({
 	save,
 	remove,
+	isDirty,
 	saving,
 	deleting,
 	visibleNameError,
