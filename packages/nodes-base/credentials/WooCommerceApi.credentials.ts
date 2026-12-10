@@ -50,8 +50,7 @@ export class WooCommerceApi implements ICredentialType {
 		requestOptions: IHttpRequestOptions,
 	): Promise<IHttpRequestOptions> {
 		requestOptions.auth = {
-			// @ts-ignore
-			user: credentials.consumerKey as string,
+			username: credentials.consumerKey as string,
 			password: credentials.consumerSecret as string,
 		};
 		if (credentials.includeCredentialsInQuery === true && requestOptions.qs) {
