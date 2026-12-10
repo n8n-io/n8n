@@ -85,7 +85,7 @@ const overview = {
 const upcomingProviders = [
 	{ id: 'bitbucket', icon: 'bitbucket' },
 	{ id: 'github', icon: 'github' },
-	{ id: 'n8n', icon: 'arrow-left-right' },
+	{ id: 'n8n', icon: 'n8n' },
 ] as const satisfies ReadonlyArray<{ id: 'bitbucket' | 'github' | 'n8n'; icon: IconName }>;
 
 const isLoading = ref(true);
