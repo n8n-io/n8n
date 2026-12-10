@@ -1316,8 +1316,15 @@ export class AgentChatBridge {
 				{ threadId: payload.platformThreadId, origin: payload.integrationOrigin },
 			) === false
 		) {
-			if (!replyOptional) await this.postAccessDenied(thread, payload.sender);
-			throw new UserError('You can no longer use this integration');
+			const error = new UserError('You can no longer use this integration');
+			if (!replyOptional) {
+				if (this.integrationImpl?.chatAccess?.notifyOnDenial) {
+					await this.postAccessDenied(thread, payload.sender);
+				} else {
+					await this.postErrorToThread(thread, error);
+				}
+			}
+			throw error;
 		}
 		let statusHandle: ReturnType<typeof onceStatusHandle>;
 		try {

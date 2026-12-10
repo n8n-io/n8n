@@ -32,6 +32,7 @@ import * as esmLoader from '../esm-loader';
 import { IntegrationMessageContextService } from '../integration-message-context.service';
 import type { SessionReplyScope } from '../integration-tool-types';
 import { SlackIntegration } from '../platforms/slack/slack-integration';
+import { TelegramIntegration } from '../platforms/telegram/telegram-integration';
 import type { AgentIntegrationConfig } from '@n8n/api-types';
 import type { RichCardComponentType } from '@n8n/api-types';
 
@@ -4116,6 +4117,49 @@ describe('AgentChatBridge — consumeStream', () => {
 				'⚠️ Something went wrong while processing your request. Please try again.',
 			);
 		});
+	});
+});
+
+describe('AgentChatBridge — queued chat access', () => {
+	afterEach(() => Container.reset());
+
+	it('notifies the Telegram sender when access is revoked before the queued turn runs', async () => {
+		const registry = new ChatIntegrationRegistry();
+		registry.register(new TelegramIntegration(mock(), mock(), mock(), mock(), mock()));
+		Container.set(ChatIntegrationRegistry, registry);
+		const { bot } = makeBot();
+		const thread = makeThread('telegram:123');
+		bot.thread.mockReturnValue(thread);
+		const executor = mock<ConstructorParameters<typeof AgentChatBridge>[2]>();
+		const integration: AgentIntegrationConfig = { type: 'telegram', credentialId: 'cred-1' };
+		const bridge = makeQueuedBridge(
+			bot as unknown as ChatBotLike,
+			'agent-1',
+			executor,
+			mock<ComponentMapper>(),
+			mock<Logger>(),
+			'project-1',
+			integration,
+		);
+
+		await expect(
+			bridge.consumeQueuedMessage(
+				mock<QueuedIntegrationMessage>({
+					platformThreadId: thread.id,
+					sender: mock<Author>({ userId: '123' }),
+					messageContext: mock<QueuedIntegrationMessage['messageContext']>(),
+				}),
+				'thread-1',
+				{ executionId: 'execution-1', startedAt: new Date(), inputMessageIds: ['message-1'] },
+				new AbortController().signal,
+				{ ...integration, settings: { accessMode: 'private', allowedUsers: ['456'] } },
+			),
+		).rejects.toThrow('You can no longer use this integration');
+
+		expect(thread.post).toHaveBeenCalledExactlyOnceWith(
+			'⚠️ This agent is misconfigured: You can no longer use this integration An agent owner has to fix this in n8n.',
+		);
+		expect(executor.executeForChatPublished).not.toHaveBeenCalled();
 	});
 });
 
