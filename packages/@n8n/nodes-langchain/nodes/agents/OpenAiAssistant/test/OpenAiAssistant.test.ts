@@ -7,6 +7,7 @@ import type { IExecuteFunctions, INode } from 'n8n-workflow';
 import { OpenAI as OpenAIClient } from 'openai';
 import type { Mocked } from 'vitest';
 
+import { expectFetchReachesBoundedFetch } from '@utils/tests/bounded-fetch';
 import { OpenAiAssistant } from '../OpenAiAssistant.node';
 
 vi.mock('openai');
@@ -92,10 +93,11 @@ describe('OpenAiAssistant', () => {
 			await node.execute.call(ctx);
 
 			expect(ctx.getCredentials).toHaveBeenCalledWith('openAiApi');
+			await expectFetchReachesBoundedFetch(MockedOpenAIClient, mockedAiClientFetch);
 			expect(MockedOpenAIClient).toHaveBeenCalledWith(
 				expect.objectContaining({
 					apiKey: 'test-openai-key',
-					fetch: mockedAiClientFetch,
+					fetch: expect.any(Function),
 				}),
 			);
 		});

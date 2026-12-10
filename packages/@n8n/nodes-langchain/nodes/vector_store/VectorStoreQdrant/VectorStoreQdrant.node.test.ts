@@ -102,6 +102,7 @@ describe('VectorStoreQdrant.node', () => {
 
 			const context = {
 				getCredentials: vi.fn().mockResolvedValue(baseCredentials),
+				helpers: { getSecureEgressFilter: () => ({}) },
 				getNodeParameter: vi.fn((name: string) => {
 					const map: Record<string, unknown> = {
 						qdrantCollection: 'test-collection',
@@ -122,7 +123,7 @@ describe('VectorStoreQdrant.node', () => {
 				0,
 			);
 
-			expect(MockCreateQdrantClient).toHaveBeenCalledWith(baseCredentials);
+			expect(MockCreateQdrantClient).toHaveBeenCalledWith(baseCredentials, expect.anything());
 			expect(MockQdrantVectorStore.fromExistingCollection).toHaveBeenCalledWith(mockEmbeddings, {
 				client: mockClient,
 				collectionName: 'test-collection',
@@ -138,6 +139,7 @@ describe('VectorStoreQdrant.node', () => {
 
 			const context = {
 				getCredentials: vi.fn().mockResolvedValue(baseCredentials),
+				helpers: { getSecureEgressFilter: () => ({}) },
 				getNodeParameter: vi.fn((name: string) => {
 					const map: Record<string, unknown> = {
 						qdrantCollection: 'test-collection',
@@ -169,6 +171,7 @@ describe('VectorStoreQdrant.node', () => {
 
 			const context = {
 				getCredentials: vi.fn().mockResolvedValue(baseCredentials),
+				helpers: { getSecureEgressFilter: () => ({}) },
 				getNodeParameter: vi.fn((name: string) => {
 					const map: Record<string, unknown> = {
 						qdrantCollection: 'test-collection',
@@ -205,6 +208,7 @@ describe('VectorStoreQdrant.node', () => {
 
 			const context = {
 				getCredentials: vi.fn().mockResolvedValue(baseCredentials),
+				helpers: { getSecureEgressFilter: () => ({}) },
 				getNodeParameter: vi.fn((name: string) => {
 					const map: Record<string, unknown> = {
 						qdrantCollection: 'test-collection',
@@ -221,7 +225,7 @@ describe('VectorStoreQdrant.node', () => {
 			const node = new QdrantNode.VectorStoreQdrant();
 			await (node as any).populateVectorStore(context, mockEmbeddings, mockDocuments, 0);
 
-			expect(MockCreateQdrantClient).toHaveBeenCalledWith(baseCredentials);
+			expect(MockCreateQdrantClient).toHaveBeenCalledWith(baseCredentials, expect.anything());
 			expect(MockQdrantVectorStore.fromDocuments).toHaveBeenCalledWith(
 				mockDocuments,
 				mockEmbeddings,
@@ -243,6 +247,7 @@ describe('VectorStoreQdrant.node', () => {
 
 			const context = {
 				getCredentials: vi.fn().mockResolvedValue(baseCredentials),
+				helpers: { getSecureEgressFilter: () => ({}) },
 				getNodeParameter: vi.fn((name: string) => {
 					const map: Record<string, unknown> = {
 						qdrantCollection: 'test-collection',
@@ -286,6 +291,7 @@ describe('VectorStoreQdrant.node', () => {
 
 			const context = {
 				getCredentials: vi.fn().mockResolvedValue(baseCredentials),
+				helpers: { getSecureEgressFilter: () => ({}) },
 				getNodeParameter: vi.fn((name: string) => {
 					const map: Record<string, unknown> = {
 						qdrantCollection: 'test-collection',
@@ -323,6 +329,7 @@ describe('VectorStoreQdrant.node', () => {
 
 			const context = {
 				getCredentials: vi.fn().mockResolvedValue(baseCredentials),
+				helpers: { getSecureEgressFilter: () => ({}) },
 				getNodeParameter: vi.fn((name: string) => {
 					const map: Record<string, unknown> = {
 						qdrantCollection: 'test-collection',
@@ -357,6 +364,7 @@ describe('VectorStoreQdrant.node', () => {
 		const filterContext = () =>
 			({
 				getCredentials: vi.fn().mockResolvedValue(baseCredentials),
+				helpers: { getSecureEgressFilter: () => ({}) },
 				getNodeParameter: vi.fn((name: string) =>
 					name === 'qdrantCollection' ? 'test-collection' : '',
 				),
@@ -426,6 +434,7 @@ describe('VectorStoreQdrant.node', () => {
 
 			const context = {
 				getCredentials: vi.fn().mockResolvedValue(baseCredentials),
+				helpers: { getSecureEgressFilter: () => ({}) },
 				getNodeParameter: vi.fn((name: string) => {
 					const map: Record<string, unknown> = {
 						qdrantCollection: 'my-test-collection',

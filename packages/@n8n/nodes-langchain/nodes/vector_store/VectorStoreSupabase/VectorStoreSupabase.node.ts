@@ -72,7 +72,7 @@ export class VectorStoreSupabase extends createVectorStoreNode<SupabaseVectorSto
 			queryName: string;
 		};
 		const credentials = await context.getCredentials('supabaseApi');
-		const client = createSupabaseClient(credentials);
+		const client = createSupabaseClient(credentials, context.helpers.getSecureEgressFilter());
 
 		return await SupabaseVectorStore.fromExistingIndex(embeddings, {
 			client,
@@ -89,7 +89,7 @@ export class VectorStoreSupabase extends createVectorStoreNode<SupabaseVectorSto
 			queryName: string;
 		};
 		const credentials = await context.getCredentials('supabaseApi');
-		const client = createSupabaseClient(credentials);
+		const client = createSupabaseClient(credentials, context.helpers.getSecureEgressFilter());
 
 		try {
 			await SupabaseVectorStore.fromDocuments(documents, embeddings, {

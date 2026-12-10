@@ -2,11 +2,11 @@
 /* eslint-disable @typescript-eslint/unbound-method */
 import { ChatOpenAI } from '@langchain/openai';
 import {
+	aiClientFetch,
 	makeN8nLlmFailedAttemptHandler,
 	N8nLlmTracing,
 	openAiTokensUsageParser,
 	getProxyAgent,
-	aiClientFetch,
 } from '@n8n/ai-utilities';
 import { AiConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
@@ -23,6 +23,7 @@ import {
 import type { Mocked } from 'vitest';
 
 import { wrapChatModelMessageInput } from '@utils/chatModelMessageWrapper';
+import { expectFetchReachesBoundedFetch } from '@utils/tests/bounded-fetch';
 
 import * as common from '../LMChatOpenAi/common';
 import { LmChatOpenAi } from '../LMChatOpenAi/LmChatOpenAi.node';
@@ -39,7 +40,6 @@ const MockedN8nLlmTracing = vi.mocked(N8nLlmTracing);
 const mockedMakeN8nLlmFailedAttemptHandler = vi.mocked(makeN8nLlmFailedAttemptHandler);
 const mockedCommon = vi.mocked(common);
 const mockedGetProxyAgent = vi.mocked(getProxyAgent);
-const mockedAiClientFetch = vi.mocked(aiClientFetch);
 const mockedWrapChatModelMessageInput = vi.mocked(wrapChatModelMessageInput);
 const { openAiDefaultHeaders: defaultHeaders } = Container.get(AiConfig);
 
@@ -196,7 +196,11 @@ describe('LmChatOpenAi', () => {
 					model: 'gpt-4o-mini',
 					maxRetries: 2,
 					configuration: {
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
+						organization: '',
+						project: null,
+						adminAPIKey: null,
+						baseURL: 'https://api.openai.com/v1',
 						defaultHeaders,
 						fetchOptions: {
 							dispatcher: {},
@@ -207,6 +211,7 @@ describe('LmChatOpenAi', () => {
 					onFailedAttempt: expect.any(Function),
 				}),
 			);
+			await expectFetchReachesBoundedFetch(MockedChatOpenAI, vi.mocked(aiClientFetch));
 
 			expect(result).toEqual({
 				response: expect.any(Object),
@@ -233,7 +238,11 @@ describe('LmChatOpenAi', () => {
 					model: 'gpt-4o-mini',
 					maxRetries: 2,
 					configuration: {
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
+						organization: '',
+						project: null,
+						adminAPIKey: null,
+						baseURL: 'https://api.openai.com/v1',
 						defaultHeaders,
 						fetchOptions: {
 							dispatcher: {},
@@ -271,7 +280,10 @@ describe('LmChatOpenAi', () => {
 					timeout: 30000,
 					maxRetries: 5,
 					configuration: {
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
+						organization: '',
+						project: null,
+						adminAPIKey: null,
 						baseURL: customBaseURL,
 						fetchOptions: {
 							dispatcher: {},
@@ -308,7 +320,10 @@ describe('LmChatOpenAi', () => {
 					model: 'gpt-4o-mini',
 					maxRetries: 2,
 					configuration: {
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
+						organization: '',
+						project: null,
+						adminAPIKey: null,
 						baseURL: customURL,
 						fetchOptions: {
 							dispatcher: {},
@@ -346,7 +361,11 @@ describe('LmChatOpenAi', () => {
 					model: 'gpt-4o-mini',
 					maxRetries: 2,
 					configuration: {
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
+						organization: '',
+						project: null,
+						adminAPIKey: null,
+						baseURL: 'https://api.openai.com/v1',
 						defaultHeaders: {
 							...defaultHeaders,
 							'X-Custom-Header': 'custom-value',
@@ -396,7 +415,11 @@ describe('LmChatOpenAi', () => {
 					timeout: 45000,
 					maxRetries: 3,
 					configuration: {
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
+						organization: '',
+						project: null,
+						adminAPIKey: null,
+						baseURL: 'https://api.openai.com/v1',
 						defaultHeaders,
 						fetchOptions: {
 							dispatcher: {},
@@ -558,7 +581,10 @@ describe('LmChatOpenAi', () => {
 			expect(MockedChatOpenAI).toHaveBeenCalledWith(
 				expect.objectContaining({
 					configuration: {
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
+						organization: '',
+						project: null,
+						adminAPIKey: null,
 						baseURL: optionsBaseURL,
 						fetchOptions: {
 							dispatcher: {},

@@ -63,7 +63,7 @@ async function chatHubVectorStoreQdrantApiConnectionTest(
 	const credentials = credential.data as ChatHubVectorStoreQdrantApiCredentials;
 
 	try {
-		const client = createQdrantClient(credentials);
+		const client = createQdrantClient(credentials, this.helpers.getSecureEgressFilter());
 		await client.getCollections();
 	} catch (error) {
 		return {
@@ -90,7 +90,7 @@ async function deleteDocuments(
 		'chatHubVectorStoreQdrantApi',
 	);
 	const userId = ensureUserId(this);
-	const client = createQdrantClient(credentials);
+	const client = createQdrantClient(credentials, this.helpers.getSecureEgressFilter());
 
 	await ensurePayloadIndexes(client, credentials.collectionName);
 
@@ -141,7 +141,7 @@ export class ChatHubVectorStoreQdrant extends createVectorStoreNode<QdrantVector
 			'chatHubVectorStoreQdrantApi',
 		);
 		const userId = ensureUserId(context);
-		const client = createQdrantClient(credentials);
+		const client = createQdrantClient(credentials, context.helpers.getSecureEgressFilter());
 		const config: QdrantLibArgs = { client, collectionName: credentials.collectionName };
 
 		const store = await QdrantVectorStore.fromExistingCollection(embeddings, config);
@@ -212,7 +212,7 @@ export class ChatHubVectorStoreQdrant extends createVectorStoreNode<QdrantVector
 			'chatHubVectorStoreQdrantApi',
 		);
 		const userId = ensureUserId(context);
-		const client = createQdrantClient(credentials);
+		const client = createQdrantClient(credentials, context.helpers.getSecureEgressFilter());
 		const config: QdrantLibArgs = { client, collectionName: credentials.collectionName };
 
 		await QdrantVectorStore.fromDocuments(

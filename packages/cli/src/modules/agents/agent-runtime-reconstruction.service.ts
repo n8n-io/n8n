@@ -59,7 +59,12 @@ import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry
 import { userHasScopes } from '@/permissions.ee/check-access';
 import { AiService } from '@/services/ai.service';
 import { ProxyTokenManager } from '@/services/proxy-token-manager';
-import { createAiMcpFetch, createAiProxyFetch, createWebSearchFetch } from '@/utils/ai-proxy-fetch';
+import {
+	AI_REQUEST_TIMEOUT_MS,
+	createAiMcpFetch,
+	createAiProxyFetch,
+	createWebSearchFetch,
+} from '@/utils/ai-proxy-fetch';
 import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 import type { KnowledgeConsumerScope } from '@/modules/knowledge/knowledge-consumer-scope';
 import { KnowledgeRetrievalService } from '@/modules/knowledge/retrieval/knowledge-retrieval.service';
@@ -913,6 +918,15 @@ export class AgentRuntimeReconstructionService {
 			// Only the mock MCP transport makes attaching auth-pending servers safe.
 			attachAuthPendingMcpServers: instrumentation?.mcpFetch !== undefined,
 			webSearchFetch,
+			// Vector-store SDK clients come from credential URLs, so they share
+			// the instance's guarded transport
+			vectorStoreTransport: this.outboundHttp.transport({
+				proxy: 'env',
+				timeouts: {
+					headersTimeout: AI_REQUEST_TIMEOUT_MS,
+					bodyTimeout: AI_REQUEST_TIMEOUT_MS,
+				},
+			}),
 			previewChat,
 		});
 		return {
