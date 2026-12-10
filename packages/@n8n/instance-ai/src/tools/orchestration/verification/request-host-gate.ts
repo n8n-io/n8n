@@ -5,8 +5,8 @@
  * pin. Nodes that send HTTP requests call the host in their URL for real, so
  * verification calls a host only when the user allowed it. The decision uses
  * the same web access permission and host grants as `fetch-url`. A node whose
- * host the user did not allow, or whose host is known only at runtime, gets
- * simulated output instead.
+ * destination is known only at runtime needs an approval for each call. When
+ * the user does not approve, verification does not run.
  */
 
 import type { InstanceAiPermissionMode } from '@n8n/api-types';
@@ -19,10 +19,7 @@ import { z } from 'zod';
 import type { DomainAccessTracker } from '../../../domain-access';
 import { applyDomainAccessResume, domainGatingSuspendSchema } from '../../../domain-access';
 import { itemsForNode } from '../../../utils/node-keyed-items';
-import type {
-	NodeSimulationVerdict,
-	WorkflowBuildOutcome,
-} from '../../../workflow-loop/workflow-loop-state';
+import type { NodeSimulationVerdict } from '../../../workflow-loop/workflow-loop-state';
 import {
 	baseNodeType,
 	isCodeNodeWithIo,
@@ -47,14 +44,17 @@ const HTTP_REQUEST_NODE_TYPE = 'n8n-nodes-base.httpRequest';
 
 export const verificationHostGateSuspendSchema = domainGatingSuspendSchema.extend({
 	/**
-	 * Host decisions already made in this verification call. One card asks
-	 * about every pending host, but a later card can still come when the
-	 * workflow changes between calls, so the decisions travel with each card.
+	 * Approvals already given in this verification call. One card asks about
+	 * every pending request, but a later card can still come when the workflow
+	 * changes between calls, so the approvals travel with each card.
 	 */
 	verificationHosts: z
 		.object({
 			approved: z.array(z.string()),
-			denied: z.array(z.string()),
+			/** Keys of runtime destinations that the user approved for this call. */
+			approvedRuntime: z.array(z.string()).optional(),
+			/** Keys of the runtime destinations that the current card lists. */
+			pendingRuntime: z.array(z.string()).optional(),
 		})
 		.optional(),
 });
@@ -158,14 +158,15 @@ export function collectRequestNodes(args: {
 	return nodes;
 }
 
+/** Identifies a runtime destination, so that an approval does not cover a changed node. */
+function runtimeKey({ nodeName, url }: RequestNode): string {
+	return `${nodeName}\n${url ?? ''}`;
+}
+
 export type RequestHostGateResult =
-	| {
-			kind: 'suspend';
-			payload: VerificationHostGateSuspendPayload;
-			/** Nodes that are simulated whatever the user answers. */
-			simulatedNodes: Array<{ nodeName: string; reason: string }>;
-	  }
-	| { kind: 'ready'; simulatedNodes: Array<{ nodeName: string; reason: string }> };
+	| { kind: 'suspend'; payload: VerificationHostGateSuspendPayload }
+	| { kind: 'blocked'; reason: string; guidance: string }
+	| { kind: 'ready' };
 
 export async function gateRequestHosts(args: {
 	requestNodes: RequestNode[];
@@ -179,140 +180,118 @@ export async function gateRequestHosts(args: {
 }): Promise<RequestHostGateResult> {
 	const { requestNodes, permissionMode, tracker, runId, resumeData, suspendPayload } = args;
 	const approved = new Set(suspendPayload?.verificationHosts?.approved ?? []);
-	const denied = new Set(suspendPayload?.verificationHosts?.denied ?? []);
+	const approvedRuntime = new Set(suspendPayload?.verificationHosts?.approvedRuntime ?? []);
 
-	const card = suspendPayload?.domainAccess;
-	if (resumeData && card) {
-		// One decision covers every host that the card listed.
-		const decidedHosts = new Set(card.requests?.map(({ host }) => host) ?? [card.host]);
-		for (const host of decidedHosts) {
-			const { proceed } = await applyDomainAccessResume({ resumeData, host, tracker, runId });
-			if (proceed) approved.add(host);
-			else denied.add(host);
-		}
-	}
-
-	const simulatedNodes: Array<{ nodeName: string; reason: string }> = [];
-	const pending: Array<RequestNode & { host: string }> = [];
-	for (const node of requestNodes) {
-		const { nodeName, host } = node;
-		if (host === undefined) {
-			simulatedNodes.push({
-				nodeName,
-				reason:
-					'Request destination is known only at runtime, so verification did not send it. Simulated output was used',
-			});
-		} else if (permissionMode === 'blocked') {
-			simulatedNodes.push({
-				nodeName,
-				reason: `An admin blocked web access, so verification did not call ${host}. Simulated output was used`,
-			});
-		} else if (
-			permissionMode === 'always_allow' ||
-			approved.has(host) ||
-			tracker?.isHostAllowed(host, runId) === true
-		) {
-			continue;
-		} else if (denied.has(host)) {
-			simulatedNodes.push({
-				nodeName,
-				reason: `The user did not allow requests to ${host}, so verification did not call it. Simulated output was used`,
-			});
-		} else {
-			pending.push({ ...node, host });
-		}
-	}
-
-	if (pending.length > 0 && args.canAsk) {
+	if (requestNodes.length === 0) return { kind: 'ready' };
+	if (permissionMode === 'blocked') {
 		return {
-			kind: 'suspend',
-			payload: buildHostCard(pending, { approved: [...approved], denied: [...denied] }),
-			simulatedNodes,
+			kind: 'blocked',
+			reason: 'request_host_blocked',
+			guidance:
+				'Verification was not run because an admin blocked web access and the workflow sends requests. ' +
+				'Do not retry verification. Tell the user that the workflow was not tested.',
 		};
 	}
 
-	for (const { nodeName, host } of pending) {
-		simulatedNodes.push({
-			nodeName,
-			reason: `Requests to ${host} need the user's approval, which this run cannot ask for. Simulated output was used`,
-		});
+	const card = suspendPayload?.domainAccess;
+	if (resumeData && card) {
+		if (!resumeData.approved) {
+			return {
+				kind: 'blocked',
+				reason: 'request_host_denied',
+				guidance:
+					'Verification was not run because the user did not allow the requests that the workflow sends. ' +
+					'Do not retry verification. Tell the user that the workflow was not tested.',
+			};
+		}
+		// One decision covers every request that the card listed.
+		const decidedHosts = new Set(
+			card.requests?.flatMap(({ host }) => (host === undefined ? [] : [host])) ??
+				(card.host ? [card.host] : []),
+		);
+		for (const host of decidedHosts) {
+			await applyDomainAccessResume({ resumeData, host, tracker, runId });
+			approved.add(host);
+		}
+		for (const key of suspendPayload?.verificationHosts?.pendingRuntime ?? []) {
+			approvedRuntime.add(key);
+		}
 	}
-	return { kind: 'ready', simulatedNodes };
+
+	const allowsEveryHost = permissionMode === 'always_allow' || tracker?.isAllDomainsApproved();
+	const pending = requestNodes.filter((node) => {
+		if (allowsEveryHost) return false;
+		if (node.host === undefined) return !approvedRuntime.has(runtimeKey(node));
+		return !approved.has(node.host) && tracker?.isHostAllowed(node.host, runId) !== true;
+	});
+	if (pending.length === 0) return { kind: 'ready' };
+
+	if (!args.canAsk) {
+		return {
+			kind: 'blocked',
+			reason: 'request_host_needs_approval',
+			guidance:
+				'Verification was not run because the workflow sends requests that need the user to approve them, ' +
+				'and this run cannot ask. Do not retry verification. Tell the user that the workflow was not tested.',
+		};
+	}
+	return {
+		kind: 'suspend',
+		payload: buildHostCard(pending, {
+			approved: [...approved],
+			approvedRuntime: [...approvedRuntime],
+		}),
+	};
 }
 
 function cardUrl(url: string): string {
 	return url.length > MAX_CARD_URL_LENGTH ? `${url.slice(0, MAX_CARD_URL_LENGTH)}…` : url;
 }
 
-/**
- * One card for every pending host. Auto mode reviews a card only on the
- * first call of a tool, so a card per host would send all hosts after the
- * first one to the user without a review. The message names every node and
- * URL, because the approval review reads the message and not the card.
- */
-function buildHostCard(
-	pending: Array<RequestNode & { host: string }>,
-	verificationHosts: { approved: string[]; denied: string[] },
-): VerificationHostGateSuspendPayload {
-	const requests: Array<{ url: string; host: string }> = [];
-	const seen = new Set<string>();
-	for (const { host, url } of pending) {
-		const shown = cardUrl(url ?? host);
-		const key = `${host}\n${shown}`;
-		if (seen.has(key)) continue;
-		seen.add(key);
-		requests.push({ url: shown, host });
-	}
-	const hosts = [...new Set(pending.map(({ host }) => host))];
-	const lines = pending.map(
-		({ nodeName, host, url }) => `- "${nodeName}" node: ${cardUrl(url ?? host)}`,
-	);
-	return {
-		requestId: nanoid(),
-		message: `Workflow verification wants to call ${hosts.join(', ')}:\n${lines.join('\n')}`,
-		severity: 'info',
-		domainAccess: {
-			url: requests[0].url,
-			host: requests[0].host,
-			...(requests.length > 1 ? { requests } : {}),
-		},
-		verificationHosts,
-	};
+/** What the card shows for a request: its URL, or a note for a Code node. */
+function describeRequest({ nodeName, url, host }: RequestNode): string {
+	if (url !== undefined) return cardUrl(url);
+	return host ?? `Code node "${nodeName}" (any destination)`;
 }
 
 /**
- * The build outcome with the given nodes simulated, for one verification
- * call. It is never persisted, so a later approval runs the node for real.
+ * One card for every pending request. Auto mode reviews a card only on the
+ * first call of a tool, so a card per host would send all hosts after the
+ * first one to the user without a review. The message names every node and
+ * URL, because the approval review reads the message and not the card. A
+ * runtime destination has no host in the card, so the card offers no
+ * persistent approval for it.
  */
-export function withSimulatedRequestNodes(
-	buildOutcome: WorkflowBuildOutcome,
-	nodeSimulationPlan: NodeSimulationVerdict[],
-	simulatedNodes: Array<{ nodeName: string; reason: string }>,
-): WorkflowBuildOutcome & { nodeSimulationPlan: NodeSimulationVerdict[] } {
-	if (simulatedNodes.length === 0) return { ...buildOutcome, nodeSimulationPlan };
-	const reasons = new Map(simulatedNodes.map(({ nodeName, reason }) => [nodeName, reason]));
-	const plan = nodeSimulationPlan.map(
-		(verdict): NodeSimulationVerdict =>
-			reasons.has(verdict.nodeName)
-				? {
-						nodeName: verdict.nodeName,
-						verdict: 'simulate',
-						reason: reasons.get(verdict.nodeName)!,
-						confidence: 'high',
-						source: 'deterministic',
-					}
-				: verdict,
-	);
-	const planned = new Set(plan.map((verdict) => verdict.nodeName));
-	for (const [nodeName, reason] of reasons) {
-		if (planned.has(nodeName)) continue;
-		plan.push({
-			nodeName,
-			verdict: 'simulate',
-			reason,
-			confidence: 'high',
-			source: 'deterministic',
-		});
+function buildHostCard(
+	pending: RequestNode[],
+	verificationHosts: { approved: string[]; approvedRuntime: string[] },
+): VerificationHostGateSuspendPayload {
+	const requests: Array<{ url: string; host?: string }> = [];
+	const seen = new Set<string>();
+	for (const node of pending) {
+		const shown = describeRequest(node);
+		const key = `${node.host ?? ''}\n${shown}`;
+		if (seen.has(key)) continue;
+		seen.add(key);
+		requests.push(node.host === undefined ? { url: shown } : { url: shown, host: node.host });
 	}
-	return { ...buildOutcome, nodeSimulationPlan: plan };
+	const hosts = [...new Set(pending.flatMap(({ host }) => (host === undefined ? [] : [host])))];
+	const pendingRuntime = pending.filter(({ host }) => host === undefined).map(runtimeKey);
+	const target =
+		pendingRuntime.length > 0
+			? 'send requests whose destination is known only at runtime'
+			: `call ${hosts.join(', ')}`;
+	const lines = pending.map((node) => `- "${node.nodeName}" node: ${describeRequest(node)}`);
+	const single = requests.length === 1 && requests[0].host !== undefined;
+	return {
+		requestId: nanoid(),
+		message: `Workflow verification wants to ${target}:\n${lines.join('\n')}`,
+		severity: 'info',
+		domainAccess: {
+			url: requests[0].url,
+			host: hosts[0] ?? '',
+			...(single ? {} : { requests }),
+		},
+		verificationHosts: { ...verificationHosts, pendingRuntime },
+	};
 }

@@ -409,8 +409,10 @@ export const domainAccessMetaSchema = z.object({
 	/**
 	 * Every request that the decision covers, when there is more than one. The
 	 * card lists them all, and one decision applies to each host in the list.
+	 * A request without a host has a destination that is known only at
+	 * runtime. Then the card offers no persistent approval.
 	 */
-	requests: z.array(z.object({ url: z.string(), host: z.string() })).optional(),
+	requests: z.array(z.object({ url: z.string(), host: z.string().optional() })).optional(),
 });
 export type DomainAccessMeta = z.infer<typeof domainAccessMetaSchema>;
 

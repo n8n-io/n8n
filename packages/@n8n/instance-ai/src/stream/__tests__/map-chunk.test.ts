@@ -560,7 +560,7 @@ describe('mapAgentChunkToEvent', () => {
 				domainAccess: {
 					url: 'https://api.example.com/a',
 					host: 'api.example.com',
-					requests: [{ url: 'https://other.example.org/b' }],
+					requests: [{ host: 'other.example.org' }],
 				},
 			},
 		});

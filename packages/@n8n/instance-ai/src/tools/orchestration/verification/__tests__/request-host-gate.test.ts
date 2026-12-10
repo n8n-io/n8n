@@ -6,7 +6,6 @@ import {
 	collectRequestNodes,
 	gateRequestHosts,
 	resolveStaticRequestHost,
-	withSimulatedRequestNodes,
 	type RequestNode,
 } from '../request-host-gate';
 
@@ -250,7 +249,7 @@ describe('gateRequestHosts', () => {
 			payload: {
 				severity: 'info',
 				domainAccess: { url: 'https://api.example.com/a', host: 'api.example.com' },
-				verificationHosts: { approved: [], denied: [] },
+				verificationHosts: { approved: [], approvedRuntime: [], pendingRuntime: [] },
 			},
 		});
 		if (result.kind !== 'suspend') throw new Error('expected a card');
@@ -323,13 +322,13 @@ describe('gateRequestHosts', () => {
 			canAsk: true,
 		});
 
-		expect(second).toEqual({ kind: 'ready', simulatedNodes: [] });
+		expect(second).toEqual({ kind: 'ready' });
 		// "Allow once" applies to this verification only.
 		expect(tracker.isHostAllowed('api.example.com')).toBe(false);
 		expect(tracker.isHostAllowed('other.example.org')).toBe(false);
 	});
 
-	it('applies one denial to every host on the card', async () => {
+	it('stops verification when the user denies the card', async () => {
 		const tracker = createDomainAccessTracker();
 		const first = await gateRequestHosts({
 			requestNodes: [fetchNode, otherNode],
@@ -347,11 +346,9 @@ describe('gateRequestHosts', () => {
 		});
 
 		expect(second).toEqual({
-			kind: 'ready',
-			simulatedNodes: [
-				{ nodeName: 'Fetch', reason: expect.stringContaining('did not allow') },
-				{ nodeName: 'Other', reason: expect.stringContaining('did not allow') },
-			],
+			kind: 'blocked',
+			reason: 'request_host_denied',
+			guidance: expect.stringContaining('did not allow'),
 		});
 	});
 
@@ -388,7 +385,7 @@ describe('gateRequestHosts', () => {
 			canAsk: true,
 		});
 
-		expect(result).toEqual({ kind: 'ready', simulatedNodes: [] });
+		expect(result).toEqual({ kind: 'ready' });
 	});
 
 	it('runs every node when web access is always allowed', async () => {
@@ -398,10 +395,10 @@ describe('gateRequestHosts', () => {
 			canAsk: true,
 		});
 
-		expect(result).toEqual({ kind: 'ready', simulatedNodes: [] });
+		expect(result).toEqual({ kind: 'ready' });
 	});
 
-	it('simulates nodes when web access is blocked, without asking', async () => {
+	it('stops verification when web access is blocked, without asking', async () => {
 		const result = await gateRequestHosts({
 			requestNodes: [fetchNode],
 			permissionMode: 'blocked',
@@ -409,25 +406,23 @@ describe('gateRequestHosts', () => {
 		});
 
 		expect(result).toEqual({
-			kind: 'ready',
-			simulatedNodes: [{ nodeName: 'Fetch', reason: expect.stringContaining('admin blocked') }],
+			kind: 'blocked',
+			reason: 'request_host_blocked',
+			guidance: expect.stringContaining('admin blocked'),
 		});
 	});
 
-	it('simulates nodes whose host is known only at runtime, even when web access is always allowed', async () => {
+	it('runs nodes whose destination is known only at runtime when web access is always allowed', async () => {
 		const result = await gateRequestHosts({
 			requestNodes: [{ nodeName: 'Dynamic', url: '={{ $json.url }}' }],
 			permissionMode: 'always_allow',
 			canAsk: true,
 		});
 
-		expect(result).toEqual({
-			kind: 'ready',
-			simulatedNodes: [{ nodeName: 'Dynamic', reason: expect.stringContaining('runtime') }],
-		});
+		expect(result).toEqual({ kind: 'ready' });
 	});
 
-	it('simulates nodes with an unapproved host when the call cannot ask', async () => {
+	it('stops verification when a host needs approval and the call cannot ask', async () => {
 		const result = await gateRequestHosts({
 			requestNodes: [fetchNode],
 			tracker: createDomainAccessTracker(),
@@ -435,8 +430,9 @@ describe('gateRequestHosts', () => {
 		});
 
 		expect(result).toEqual({
-			kind: 'ready',
-			simulatedNodes: [{ nodeName: 'Fetch', reason: expect.stringContaining('api.example.com') }],
+			kind: 'blocked',
+			reason: 'request_host_needs_approval',
+			guidance: expect.stringContaining('cannot ask'),
 		});
 	});
 
@@ -475,25 +471,101 @@ describe('gateRequestHosts', () => {
 						{ host: 'third.example.net', url: 'https://third.example.net/c' },
 					],
 				},
-				verificationHosts: { approved: ['api.example.com'], denied: [] },
+				verificationHosts: { approved: ['api.example.com'], approvedRuntime: [] },
 			},
 		});
 	});
 
-	it('returns the nodes that stay simulated with the card', async () => {
+	it('asks about a runtime destination on the same card', async () => {
+		const dynamicNode: RequestNode = { nodeName: 'Dynamic', url: '={{ $json.url }}' };
 		const result = await gateRequestHosts({
-			requestNodes: [fetchNode, { nodeName: 'Dynamic', url: '={{ $json.url }}' }],
+			requestNodes: [fetchNode, dynamicNode],
 			tracker: createDomainAccessTracker(),
 			canAsk: true,
 		});
 
-		expect(result).toMatchObject({
-			kind: 'suspend',
-			simulatedNodes: [{ nodeName: 'Dynamic', reason: expect.stringContaining('runtime') }],
+		if (result.kind !== 'suspend') throw new Error('expected a card');
+		expect(result.payload.domainAccess).toEqual({
+			url: 'https://api.example.com/a',
+			host: 'api.example.com',
+			requests: [
+				{ url: 'https://api.example.com/a', host: 'api.example.com' },
+				{ url: '={{ $json.url }}' },
+			],
+		});
+		expect(result.payload.verificationHosts?.pendingRuntime).toEqual(['Dynamic\n={{ $json.url }}']);
+		expect(result.payload.message).toContain('known only at runtime');
+		expect(result.payload.message).toContain('- "Dynamic" node: ={{ $json.url }}');
+	});
+
+	it('describes a Code node that can reach the network on the card', async () => {
+		const result = await gateRequestHosts({
+			requestNodes: [{ nodeName: 'Run' }],
+			tracker: createDomainAccessTracker(),
+			canAsk: true,
+		});
+
+		if (result.kind !== 'suspend') throw new Error('expected a card');
+		expect(result.payload.domainAccess).toEqual({
+			url: 'Code node "Run" (any destination)',
+			host: '',
+			requests: [{ url: 'Code node "Run" (any destination)' }],
 		});
 	});
 
-	it('simulates the nodes of a denied host and runs the approved ones', async () => {
+	it('approves a runtime destination for this call only', async () => {
+		const dynamicNode: RequestNode = { nodeName: 'Dynamic', url: '={{ $json.url }}' };
+		const tracker = createDomainAccessTracker();
+		const first = await gateRequestHosts({
+			requestNodes: [dynamicNode],
+			tracker,
+			runId: 'run-1',
+			canAsk: true,
+		});
+		if (first.kind !== 'suspend') throw new Error('expected a card');
+
+		const resumed = await gateRequestHosts({
+			requestNodes: [dynamicNode],
+			tracker,
+			runId: 'run-1',
+			resumeData: { approved: true, domainAccessAction: 'allow_domain' },
+			suspendPayload: first.payload,
+			canAsk: true,
+		});
+		expect(resumed).toEqual({ kind: 'ready' });
+
+		const nextCall = await gateRequestHosts({
+			requestNodes: [dynamicNode],
+			tracker,
+			runId: 'run-1',
+			canAsk: true,
+		});
+		expect(nextCall.kind).toBe('suspend');
+	});
+
+	it('asks again when a runtime destination changed after the approval', async () => {
+		const first = await gateRequestHosts({
+			requestNodes: [{ nodeName: 'Dynamic', url: '={{ $json.url }}' }],
+			tracker: createDomainAccessTracker(),
+			canAsk: true,
+		});
+		if (first.kind !== 'suspend') throw new Error('expected a card');
+
+		const resumed = await gateRequestHosts({
+			requestNodes: [{ nodeName: 'Dynamic', url: '={{ $json.other }}' }],
+			tracker: createDomainAccessTracker(),
+			resumeData: { approved: true, domainAccessAction: 'allow_once' },
+			suspendPayload: first.payload,
+			canAsk: true,
+		});
+
+		expect(resumed).toMatchObject({
+			kind: 'suspend',
+			payload: { domainAccess: { requests: [{ url: '={{ $json.other }}' }] } },
+		});
+	});
+
+	it('stops verification on a denial, even when earlier hosts were approved', async () => {
 		const result = await gateRequestHosts({
 			requestNodes: [fetchNode, otherNode],
 			tracker: createDomainAccessTracker(),
@@ -503,15 +575,12 @@ describe('gateRequestHosts', () => {
 				message: 'card',
 				severity: 'info',
 				domainAccess: { url: otherNode.url!, host: 'other.example.org' },
-				verificationHosts: { approved: ['api.example.com'], denied: [] },
+				verificationHosts: { approved: ['api.example.com'] },
 			},
 			canAsk: true,
 		});
 
-		expect(result).toEqual({
-			kind: 'ready',
-			simulatedNodes: [{ nodeName: 'Other', reason: expect.stringContaining('did not allow') }],
-		});
+		expect(result).toMatchObject({ kind: 'blocked', reason: 'request_host_denied' });
 	});
 
 	it('keeps an "Always allow" decision for the rest of the thread', async () => {
@@ -531,47 +600,8 @@ describe('gateRequestHosts', () => {
 			canAsk: true,
 		});
 
-		expect(result).toEqual({ kind: 'ready', simulatedNodes: [] });
+		expect(result).toEqual({ kind: 'ready' });
 		expect(persistGrant).toHaveBeenCalledWith('fetch-url:api.example.com');
 		expect(tracker.isHostAllowed('api.example.com')).toBe(true);
-	});
-});
-
-describe('withSimulatedRequestNodes', () => {
-	it('turns the listed nodes into simulated verdicts and adds unplanned ones', () => {
-		const outcome = {
-			workItemId: 'wi-1',
-			taskId: 'task-1',
-			workflowId: 'wf-1',
-			submitted: true,
-			triggerType: 'manual_or_testable' as const,
-			needsUserInput: false,
-			summary: 'built',
-		};
-		const plan = [verdict('Fetch'), verdict('Edit')];
-
-		const result = withSimulatedRequestNodes(outcome, plan, [
-			{ nodeName: 'Fetch', reason: 'not allowed' },
-			{ nodeName: 'Unplanned', reason: 'runtime host' },
-		]);
-
-		expect(result.nodeSimulationPlan).toEqual([
-			{
-				nodeName: 'Fetch',
-				verdict: 'simulate',
-				reason: 'not allowed',
-				confidence: 'high',
-				source: 'deterministic',
-			},
-			verdict('Edit'),
-			{
-				nodeName: 'Unplanned',
-				verdict: 'simulate',
-				reason: 'runtime host',
-				confidence: 'high',
-				source: 'deterministic',
-			},
-		]);
-		expect(plan[0].verdict).toBe('execute');
 	});
 });

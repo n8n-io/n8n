@@ -14,8 +14,8 @@ interface DomainProps {
 	askReason?: InstanceAiApprovalAskReason;
 	url: string;
 	host: string;
-	/** Every request that one decision covers, when there is more than one. */
-	requests?: Array<{ url: string; host: string }>;
+	/** Every request that one decision covers. A request without a host is known only at runtime. */
+	requests?: Array<{ url: string; host?: string }>;
 	query?: never;
 }
 
@@ -42,12 +42,19 @@ const isWebSearch = computed(() => props.query !== undefined);
 const isDestructive = computed(() => props.severity === 'destructive');
 
 const hosts = computed(() => [
-	...new Set(props.requests?.map(({ host }) => host) ?? (props.host ? [props.host] : [])),
+	...new Set(
+		props.requests?.flatMap(({ host }) => (host ? [host] : [])) ?? (props.host ? [props.host] : []),
+	),
 ]);
 const isMultiHost = computed(() => hosts.value.length > 1);
+// A destination known only at runtime cannot be allowed for later requests.
+const hasRuntimeRequest = computed(
+	() => props.requests?.some(({ host }) => host === undefined) ?? false,
+);
 
 const promptText = computed(() => {
 	if (isWebSearch.value) return i18n.baseText('instanceAi.webSearch.prompt');
+	if (hasRuntimeRequest.value) return i18n.baseText('instanceAi.domainAccess.promptRequests');
 	if (isMultiHost.value) {
 		return i18n.baseText('instanceAi.domainAccess.promptHosts', {
 			interpolate: { count: String(hosts.value.length) },
@@ -77,7 +84,7 @@ const persistentLabel = computed(() => {
 // allow next, deny last. Destructive hides the persistent row by design.
 const options = computed<ApprovalOption[]>(() => {
 	const list: ApprovalOption[] = [];
-	if (!isDestructive.value) {
+	if (!isDestructive.value && !hasRuntimeRequest.value) {
 		list.push({
 			key: 'allow_domain',
 			icon: 'check',

@@ -30,7 +30,6 @@ import {
 	collectRequestNodes,
 	gateRequestHosts,
 	verificationHostGateSuspendSchema,
-	withSimulatedRequestNodes,
 } from './verification/request-host-gate';
 import { resolveVerificationTarget } from './verification/resolve-target';
 import {
@@ -234,7 +233,7 @@ export function createVerifyBuiltWorkflowTool(context: OrchestrationContext) {
 
 			// Credentials assigned after the build never rebuild the plan, so
 			// refresh stale mocked-credential verdicts before pinning.
-			const reconciledOutcome = await reconcileStaleCredentialPlan({
+			const buildOutcome = await reconcileStaleCredentialPlan({
 				buildOutcome: target.buildOutcome,
 				workflowId,
 				domainContext: target.domainContext,
@@ -244,7 +243,7 @@ export function createVerifyBuiltWorkflowTool(context: OrchestrationContext) {
 				modelFetch: context.modelFetch,
 			});
 
-			if (reconciledOutcome.nodeSimulationPlan === undefined) {
+			if (buildOutcome.nodeSimulationPlan === undefined) {
 				return await handleMissingSimulationPlan({
 					input: resolvedInput,
 					context,
@@ -291,14 +290,14 @@ export function createVerifyBuiltWorkflowTool(context: OrchestrationContext) {
 
 			// Check the input and the plan before the host check, so that a call that
 			// cannot run never shows a host card.
-			const inputCheck = prepareVerificationRun(reconciledOutcome, resolvedInput);
+			const inputCheck = prepareVerificationRun(buildOutcome, resolvedInput);
 			if (inputCheck.kind === 'blocked') {
 				return { ...inputCheck.result, resolvedWorkItemId: resolvedInput.workItemId };
 			}
 			const planBlocker = checkToolSimulationSupport({
 				workflow,
 				workflowPinnedNodeNames,
-				plan: reconciledOutcome.nodeSimulationPlan,
+				plan: buildOutcome.nodeSimulationPlan,
 				prepared: inputCheck.prepared,
 				triggerNodeName: resolvedInput.triggerNodeName,
 			});
@@ -312,8 +311,8 @@ export function createVerifyBuiltWorkflowTool(context: OrchestrationContext) {
 				});
 			}
 
-			// Nodes that send requests run for real only when the user allowed their
-			// host. The others get simulated output for this call only.
+			// Nodes that send requests run for real, so the run waits until the user
+			// allows their destinations. Without that approval, verification does not run.
 			let requestScope: ReadonlySet<string> | undefined;
 			if (workflow && resolvedInput.triggerNodeName !== undefined) {
 				try {
@@ -329,7 +328,7 @@ export function createVerifyBuiltWorkflowTool(context: OrchestrationContext) {
 					workflow && Array.isArray(workflow.nodes)
 						? collectRequestNodes({
 								workflow,
-								plan: reconciledOutcome.nodeSimulationPlan,
+								plan: buildOutcome.nodeSimulationPlan,
 								pinnedNodeNames: new Set(workflowPinnedNodeNames),
 								scope: requestScope,
 								hasTriggerInput: resolvedInput.inputData !== undefined,
@@ -343,56 +342,18 @@ export function createVerifyBuiltWorkflowTool(context: OrchestrationContext) {
 				canAsk: typeof ctx.suspend === 'function',
 			});
 
-			// The plan passed both checks above, so a block from here on comes from
-			// the nodes that the host check simulates.
-			const basePlan = reconciledOutcome.nodeSimulationPlan;
-			const gateRun = (simulatedNodes: Array<{ nodeName: string; reason: string }>) => {
-				const outcome = withSimulatedRequestNodes(reconciledOutcome, basePlan, simulatedNodes);
-				const preparedResult = prepareVerificationRun(outcome, resolvedInput);
-				if (preparedResult.kind === 'blocked') {
-					return { outcome, preparedResult, blocker: undefined };
-				}
-				const blocker = checkToolSimulationSupport({
-					workflow,
-					workflowPinnedNodeNames,
-					plan: outcome.nodeSimulationPlan,
-					prepared: preparedResult.prepared,
-					triggerNodeName: resolvedInput.triggerNodeName,
-				});
-				return {
-					outcome,
-					preparedResult,
-					blocker: blocker && {
-						...blocker,
-						reason: 'request_host_tool_simulation',
-						guidance:
-							`${blocker.guidance} The request host check simulated these nodes: ` +
-							`${simulatedNodes.map(({ nodeName, reason }) => `${nodeName} (${reason})`).join('; ')}.`,
-					},
-				};
-			};
-
-			// Nodes that are simulated whatever the user answers can already block the
-			// run. Then the card cannot help, so it does not show.
-			const gated = gateRun(hostGate.simulatedNodes);
-			if (gated.blocker) {
+			if (hostGate.kind === 'suspend') return await ctx.suspend(hostGate.payload);
+			if (hostGate.kind === 'blocked') {
 				return await handleBlockedVerification({
 					input: resolvedInput,
 					context,
 					workflowTaskService,
 					workflowId,
-					...gated.blocker,
+					reason: hostGate.reason,
+					guidance: hostGate.guidance,
 				});
 			}
-			if (hostGate.kind === 'suspend') return await ctx.suspend(hostGate.payload);
-			const { outcome: buildOutcome, preparedResult } = gated;
-			if (preparedResult.kind === 'blocked') {
-				return {
-					...preparedResult.result,
-					resolvedWorkItemId: resolvedInput.workItemId,
-				};
-			}
-			const { prepared } = preparedResult;
+			const { prepared } = inputCheck;
 			const chatModelRecovery = workflow
 				? await collectChatModelRecoveryContext(
 						target.domainContext,

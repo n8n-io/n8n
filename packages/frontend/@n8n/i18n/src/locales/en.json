@@ -10023,6 +10023,7 @@
 	"instanceAi.preferenceCard.modal.saveFailed": "The preference could not be updated",
 	"instanceAi.domainAccess.prompt": "Allow n8n Assistant to access {domain}?",
 	"instanceAi.domainAccess.promptHosts": "Allow n8n Assistant to access {count} domains?",
+	"instanceAi.domainAccess.promptRequests": "Allow n8n Assistant to send these requests?",
 	"instanceAi.domainAccess.allowOnce": "Allow once",
 	"instanceAi.domainAccess.allowDomain": "Always allow {domain}",
 	"instanceAi.domainAccess.allowHosts": "Always allow these domains",

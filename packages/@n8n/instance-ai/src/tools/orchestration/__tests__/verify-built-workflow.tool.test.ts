@@ -2626,20 +2626,59 @@ describe('workflow_builder_verify_built_workflow tool — request hosts', () => 
 		expect(result.simulatedNodes).toBeUndefined();
 	});
 
-	it('simulates the request node after the user denies the host', async () => {
+	it('does not run verification after the user denies the host', async () => {
 		const { ctx, tool } = setup();
 		const suspend = vi.fn(async (payload: unknown) => await Promise.resolve(payload));
 		const card = await executeTool(tool, { workItemId: 'wi-1', workflowId: 'wf-1' }, { suspend });
 
-		await executeTool<VerifyBuiltWorkflowOutput>(
+		const result = await executeTool<VerifyBuiltWorkflowOutput>(
 			tool,
 			{ workItemId: 'wi-1', workflowId: 'wf-1' },
 			{ suspend, resumeData: { approved: false }, suspendPayload: card },
 		);
 
-		const run = vi.mocked(ctx.domainContext.executionService.run);
+		expect(result).toMatchObject({
+			success: false,
+			remediation: { reason: 'request_host_denied' },
+		});
+		expect(ctx.domainContext.executionService.run).not.toHaveBeenCalled();
+		expect(ctx.workflowTaskService.reportVerificationVerdict).toHaveBeenCalledWith(
+			expect.objectContaining({ verdict: 'failed_terminal' }),
+		);
+	});
+
+	it('asks about a request whose destination is known only at runtime', async () => {
+		const context = makeContext(
+			makeBuildOutcome({ nodeSimulationPlan: [executeVerdict('Fetch')] }),
+			{ executionId: 'exec-1', status: 'success', data: {} },
+			{
+				workflowNodes: [
+					workflowNodes[0],
+					{ ...workflowNodes[1], parameters: { method: 'GET', url: '={{ $json.url }}' } },
+				],
+			},
+		);
+		context.ctx.domainContext.domainAccessTracker = createDomainAccessTracker();
+		const tool = createVerifyBuiltWorkflowTool(context.ctx as unknown as OrchestrationContext);
+		const suspend = vi.fn(async (payload: unknown) => await Promise.resolve(payload));
+
+		const card = await executeTool(tool, { workItemId: 'wi-1', workflowId: 'wf-1' }, { suspend });
+		expect(card).toMatchObject({ domainAccess: { requests: [{ url: '={{ $json.url }}' }] } });
+		expect(context.ctx.domainContext.executionService.run).not.toHaveBeenCalled();
+
+		await executeTool<VerifyBuiltWorkflowOutput>(
+			tool,
+			{ workItemId: 'wi-1', workflowId: 'wf-1' },
+			{
+				suspend,
+				resumeData: { approved: true, domainAccessAction: 'allow_once' },
+				suspendPayload: card,
+			},
+		);
+
+		const run = vi.mocked(context.ctx.domainContext.executionService.run);
 		expect(run).toHaveBeenCalledTimes(1);
-		expect(run.mock.calls[0][2]).toMatchObject({ verificationPinData: { Fetch: [{}] } });
+		expect(run.mock.calls[0][2].verificationPinData).toBeUndefined();
 	});
 
 	it('runs the request node without a card when the thread already allows the host', async () => {
@@ -2655,13 +2694,19 @@ describe('workflow_builder_verify_built_workflow tool — request hosts', () => 
 		expect(run.mock.calls[0][2].verificationPinData).toBeUndefined();
 	});
 
-	it('simulates the request node when the call cannot show a card', async () => {
+	it('does not run verification when the call cannot show a card', async () => {
 		const { ctx, tool } = setup();
 
-		await executeTool(tool, { workItemId: 'wi-1', workflowId: 'wf-1' });
+		const result = await executeTool<VerifyBuiltWorkflowOutput>(tool, {
+			workItemId: 'wi-1',
+			workflowId: 'wf-1',
+		});
 
-		const run = vi.mocked(ctx.domainContext.executionService.run);
-		expect(run.mock.calls[0][2]).toMatchObject({ verificationPinData: { Fetch: [{}] } });
+		expect(result).toMatchObject({
+			success: false,
+			remediation: { reason: 'request_host_needs_approval' },
+		});
+		expect(ctx.domainContext.executionService.run).not.toHaveBeenCalled();
 	});
 
 	it('checks fixture overrides before it asks for a host', async () => {
@@ -2702,26 +2747,19 @@ describe('workflow_builder_verify_built_workflow tool — request hosts', () => 
 			return { ...context, tool };
 		}
 
-		it('blocks without a card when the tool host is known only at runtime', async () => {
+		it('asks about a tool whose destination is known only at runtime', async () => {
 			const { ctx, tool } = setupAgentTool('={{ $fromAI("url") }}');
 			const suspend = vi.fn(async (payload: unknown) => await Promise.resolve(payload));
 
-			const result = await executeTool<VerifyBuiltWorkflowOutput>(
-				tool,
-				{ workItemId: 'wi-1', workflowId: 'wf-1' },
-				{ suspend },
-			);
+			const card = await executeTool(tool, { workItemId: 'wi-1', workflowId: 'wf-1' }, { suspend });
 
-			expect(suspend).not.toHaveBeenCalled();
-			expect(result).toMatchObject({
-				success: false,
-				remediation: { reason: 'request_host_tool_simulation' },
+			expect(card).toMatchObject({
+				domainAccess: { requests: [{ url: '={{ $fromAI("url") }}' }] },
 			});
-			expect(result.error).toContain('request host check simulated these nodes: Write');
 			expect(ctx.domainContext.executionService.run).not.toHaveBeenCalled();
 		});
 
-		it('asks for the tool host and names the host decision when the user denies it', async () => {
+		it('does not run verification when the user denies the tool host', async () => {
 			const { ctx, tool } = setupAgentTool('https://api.example.com/items');
 			const suspend = vi.fn(async (payload: unknown) => await Promise.resolve(payload));
 			const card = await executeTool(tool, { workItemId: 'wi-1', workflowId: 'wf-1' }, { suspend });
@@ -2735,9 +2773,8 @@ describe('workflow_builder_verify_built_workflow tool — request hosts', () => 
 
 			expect(result).toMatchObject({
 				success: false,
-				remediation: { reason: 'request_host_tool_simulation' },
+				remediation: { reason: 'request_host_denied' },
 			});
-			expect(result.error).toContain('did not allow requests to api.example.com');
 			expect(ctx.domainContext.executionService.run).not.toHaveBeenCalled();
 		});
 

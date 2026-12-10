@@ -80,6 +80,26 @@ describe('DomainAccessApproval', () => {
 		).toBeVisible();
 	});
 
+	it('offers only a one-time approval when a request has a runtime destination', async () => {
+		const requests = [
+			{ url: 'https://api.example.com/a', host: 'api.example.com' },
+			{ url: '={{ $json.url }}' },
+		];
+		const { getByText, getByTestId, queryByTestId, emitted } = render({
+			props: { ...requests[0], requests },
+		});
+
+		expect(getByText('Allow n8n Assistant to send these requests?')).toBeVisible();
+		expect(getByText(/https:\/\/api\.example\.com\/a\s+=\{\{ \$json\.url \}\}/)).toBeVisible();
+		expect(queryByTestId('domain-access-allow-domain')).not.toBeInTheDocument();
+
+		await fireEvent.click(getByTestId('domain-access-allow-once'));
+
+		expect(emitted().decide).toEqual([
+			[{ kind: 'domainAccessApprove', domainAccessAction: 'allow_once' }],
+		]);
+	});
+
 	it('shows no reason without one', () => {
 		const { getByText, queryByTestId } = render({ props: { query: 'n8n release notes' } });
 
