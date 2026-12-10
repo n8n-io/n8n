@@ -51,7 +51,6 @@ const renderComponent = createComponentRenderer(PromoteInstanceDialog, {
 	props: {
 		open: true,
 		environmentId: 'environment-1',
-		baseBranchName: 'main',
 		environmentName: 'Production',
 		createBranchOnPromotion: false,
 		providerType: 'git',
@@ -113,7 +112,6 @@ describe('PromoteInstanceDialog', () => {
 			const { findByRole, findByTestId } = renderComponent({
 				props: {
 					environmentName: 'Staging',
-					baseBranchName: 'release',
 					providerType,
 					createBranchOnPromotion,
 				},
@@ -129,7 +127,6 @@ describe('PromoteInstanceDialog', () => {
 			expect(body).toHaveTextContent(
 				'While project environments are on, projects that promote to their own environment are left out.',
 			);
-			expect(body).not.toHaveTextContent('release');
 			expect(dialog).toHaveAccessibleDescription(expected);
 		},
 	);
@@ -155,7 +152,6 @@ describe('PromoteInstanceDialog', () => {
 			const { findByTestId } = renderComponent({
 				props: {
 					environmentName: 'Staging',
-					baseBranchName: 'release',
 					providerType,
 					createBranchOnPromotion: false,
 				},
@@ -166,7 +162,6 @@ describe('PromoteInstanceDialog', () => {
 
 			const body = dialog.querySelector('[data-slot="dialog-body"]');
 			expect(body).toHaveTextContent(expected);
-			expect(body).not.toHaveTextContent('release');
 			expect(dialog).toHaveAccessibleDescription(expected);
 		},
 	);
@@ -176,7 +171,6 @@ describe('PromoteInstanceDialog', () => {
 		const { findByTestId } = renderComponent({
 			props: {
 				environmentName: 'Staging',
-				baseBranchName: 'release',
 				providerType: 'git',
 				createBranchOnPromotion: false,
 			},

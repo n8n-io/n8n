@@ -31,7 +31,6 @@ const props = defineProps<{
 	open: boolean;
 	environmentId: string;
 	environmentName: string;
-	baseBranchName: string;
 	createBranchOnPromotion: boolean;
 	providerType: PromotionProviderType;
 }>();
@@ -119,7 +118,7 @@ const bodyText = computed(() => {
 	}
 	if (props.providerType === 'gitlab' && createsBranch.value) {
 		return i18n.baseText('settings.promotions.promote.dialog.body.mergeRequest', {
-			interpolate: { environment: props.environmentName, branch: props.baseBranchName },
+			interpolate: { environment: props.environmentName },
 		});
 	}
 	return createsBranch.value
@@ -127,7 +126,7 @@ const bodyText = computed(() => {
 				interpolate: { environment: props.environmentName },
 			})
 		: i18n.baseText('settings.promotions.promote.dialog.body.toBranch', {
-				interpolate: { environment: props.environmentName, branch: props.baseBranchName },
+				interpolate: { environment: props.environmentName },
 			});
 });
 

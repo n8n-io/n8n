@@ -15,7 +15,6 @@ const renderComponent = createComponentRenderer(PromoteSelectionDialog, {
 		open: true,
 		changeCount: 3,
 		environmentName: 'Production',
-		baseBranchName: 'main',
 		createBranchOnPromotion: false,
 		providerType: 'git',
 	},
@@ -35,7 +34,6 @@ describe('PromoteSelectionDialog', () => {
 		// The dialog also holds the hidden description, so read the text of the visible body.
 		const body = dialog.querySelector('[data-slot="dialog-body"]');
 		expect(body).toHaveTextContent('This promotes the selected changes to Production.');
-		expect(body).not.toHaveTextContent('main');
 		expect(dialog).toHaveAccessibleDescription('This promotes the selected changes to Production.');
 		expect(queryByTestId('promotion-unresolved-summary')).not.toBeInTheDocument();
 		expect(getByTestId('promote-confirm-button')).toHaveTextContent(/^Promote$/);
@@ -199,7 +197,6 @@ describe('PromoteSelectionDialog', () => {
 			const { findByTestId } = renderComponent({
 				props: {
 					environmentName: 'Staging',
-					baseBranchName: 'release',
 					createBranchOnPromotion,
 					providerType,
 				},
@@ -208,7 +205,6 @@ describe('PromoteSelectionDialog', () => {
 			const dialog = await findByTestId('promote-selection-dialog');
 			const body = dialog.querySelector('[data-slot="dialog-body"]');
 			expect(body).toHaveTextContent(expected);
-			expect(body).not.toHaveTextContent('release');
 			expect(dialog).toHaveAccessibleDescription(expected);
 		},
 	);

@@ -1796,8 +1796,10 @@ describe('PromotionPreviewView', () => {
 			const submit = getByTestId('promotion-preview-submit');
 			const openDialog = async () => {
 				await userEvent.click(submit);
-				// The title and the confirm button repeat the count of the page button.
-				expect(getByRole('heading', { name: /^Promote \d+ changes\?$/ })).toBeVisible();
+				// The title names the destination environment and repeats the count of the page button.
+				expect(
+					getByRole('heading', { name: /^Promote \d+ changes to Production\?$/ }),
+				).toBeVisible();
 			};
 			const closeDialog = async () => await userEvent.click(getByTestId('promote-cancel-button'));
 
@@ -1923,7 +1925,7 @@ describe('PromotionPreviewView', () => {
 			expect(getByTestId('promotion-preview-submit')).toHaveTextContent(/^Promote \d+ changes$/);
 			await userEvent.click(getByTestId('promotion-preview-submit'));
 
-			expect(getByRole('heading', { name: /^Promote \d+ changes\?$/ })).toBeVisible();
+			expect(getByRole('heading', { name: /^Promote \d+ changes to Production\?$/ })).toBeVisible();
 			expect(queryByTestId('promotion-unresolved-summary')).not.toBeInTheDocument();
 			expect(getByTestId('promote-confirm-button')).toHaveTextContent(/^Promote$/);
 			await userEvent.click(getByTestId('promote-confirm-button'));
