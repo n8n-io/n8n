@@ -1,7 +1,7 @@
 import { DatabaseConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
-import { DataSource } from '@n8n/typeorm';
+import { DataSource, QueryFailedError } from '@n8n/typeorm';
 import type {
 	EntityManager,
 	QueryBuilder,
@@ -86,6 +86,17 @@ const REPLACE_CHUNK_SIZE = 100;
 const REMOVE_CHUNK_SIZE = 500;
 
 const MARK_LOCK_TIMEOUT_MS = 2000;
+
+const isLockTimeoutError = (error: unknown): boolean => {
+	if (!(error instanceof QueryFailedError)) return false;
+	const driverError: unknown = error.driverError;
+	return (
+		typeof driverError === 'object' &&
+		driverError !== null &&
+		'code' in driverError &&
+		driverError.code === '55P03'
+	);
+};
 
 const assertNonNegativeSafeInteger = (value: number, name: string) => {
 	if (!Number.isSafeInteger(value) || value < 0) {
@@ -394,7 +405,7 @@ export class LeaseRepository {
 		return updated;
 	}
 
-	/** Deletes the keys nobody locks and marks the held ones removed and revoked. Returns the deleted keys, the marked keys and the keys locked in both passes. */
+	/** Deletes the keys nobody locks and marks the held ones removed and revoked. Returns the deleted keys, the marked keys and the keys still locked when the marking pass stops waiting. */
 	async removeOrMarkRemoved(
 		leaseKind: string,
 		keys: readonly string[],
@@ -440,14 +451,7 @@ export class LeaseRepository {
 				const remaining = chunk.filter((key) => !deleted.has(key));
 				if (remaining.length === 0) continue;
 				// A holder's FOR KEY SHARE fence does not conflict with FOR NO KEY UPDATE, so held rows can be marked.
-				// It waits for a release in progress, so a row the release frees is still marked and never claimed.
-				const markable = await this.selectKeys(
-					manager,
-					leaseKind,
-					remaining,
-					'for_no_key_update',
-					'wait',
-				);
+				const markable = await this.lockKeysToMark(manager, leaseKind, remaining);
 				if (markable.length > 0) {
 					await manager
 						.createQueryBuilder()
@@ -474,6 +478,26 @@ export class LeaseRepository {
 			}
 			return removal;
 		});
+	}
+
+	/** Locks the rows to mark and waits for a release in progress, so a row it frees is still marked and never claimed; after the lock timeout, locks only the rows nobody holds. */
+	private async lockKeysToMark(
+		manager: EntityManager,
+		leaseKind: string,
+		keys: readonly string[],
+	): Promise<string[]> {
+		await manager.query('SAVEPOINT lease_mark');
+		try {
+			const locked = await this.selectKeys(manager, leaseKind, keys, 'for_no_key_update', 'wait');
+			await manager.query('RELEASE SAVEPOINT lease_mark');
+			return locked;
+		} catch (error) {
+			if (!isLockTimeoutError(error)) throw error;
+			// Rolling back to the savepoint keeps the transaction usable, so the rest of the sync round still commits.
+			await manager.query('ROLLBACK TO SAVEPOINT lease_mark');
+			await manager.query('RELEASE SAVEPOINT lease_mark');
+			return await this.selectKeys(manager, leaseKind, keys, 'for_no_key_update');
+		}
 	}
 
 	/** Returns the keys that have a row; with a lock, skips or waits for rows another transaction holds a conflicting lock on. */

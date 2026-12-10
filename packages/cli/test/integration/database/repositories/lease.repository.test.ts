@@ -1026,23 +1026,21 @@ describe('LeaseRepository', () => {
 		);
 
 		it.runIf(process.env.DB_TYPE === 'postgresdb')(
-			'fails and changes nothing when a no key update lock outlasts the lock timeout',
+			'reports a row still under a no key update lock after the lock timeout as skipped and keeps the other removals',
 			async () => {
 				await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
 				await insertLease('b');
 				const before = await findRow('a');
 
-				const error = await lockInOtherTransaction(
+				const result = await lockInOtherTransaction(
 					['a'],
 					'for_no_key_update',
-					async () =>
-						await repository.removeOrMarkRemoved(kind, ['a', 'b'], {}).catch((e: unknown) => e),
+					async () => await repository.removeOrMarkRemoved(kind, ['a', 'b'], {}),
 				);
 
-				expect(error).toBeInstanceOf(Error);
-				expect((error as Error).message).toContain('lock timeout');
+				expect(result).toEqual({ deleted: ['b'], marked: [], skipped: ['a'] });
 				expect(await findRow('a')).toEqual(before);
-				expect(await leases().findOneBy({ leaseKind: kind, key: 'b' })).not.toBeNull();
+				expect(await leases().findOneBy({ leaseKind: kind, key: 'b' })).toBeNull();
 			},
 		);
 	});
