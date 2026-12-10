@@ -970,6 +970,7 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [denyRule],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 			});
 
 			expect(telemetry.track).toHaveBeenCalledWith(
@@ -993,6 +994,7 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [denyRule, allowPackageRule, delegateRule],
 				shadowWarningCount: 2,
 				notLoadedWarningCount: 1,
+				blockedByInstanceWarningCount: 3,
 			};
 
 			eventService.emit('node-type-policy-saved', event);
@@ -1023,6 +1025,7 @@ describe('TelemetryEventRelay', () => {
 					previous_rule_count: null,
 					shadow_warning_count: 2,
 					not_loaded_warning_count: 1,
+					blocked_by_instance_warning_count: 3,
 					version: 1,
 					origin: 'save',
 				},
@@ -1041,6 +1044,7 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 				origin: 'add-project-policy',
 			});
 
@@ -1077,6 +1081,7 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [credentialDenyRule],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 			};
 
 			eventService.emit('node-type-policy-saved', event);
@@ -1118,6 +1123,7 @@ describe('TelemetryEventRelay', () => {
 				],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 			});
 
 			expect(telemetry.track).toHaveBeenCalledWith(
@@ -1148,6 +1154,7 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [credentialPackageDenyRule],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 			};
 
 			eventService.emit('node-type-policy-saved', event);
@@ -1176,6 +1183,7 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 			};
 
 			eventService.emit('node-type-policy-saved', event);
@@ -1195,6 +1203,7 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [allowPackageRule],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 			};
 
 			eventService.emit('node-type-policy-saved', event);
@@ -1226,6 +1235,7 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 			};
 
 			eventService.emit('node-type-policy-saved', event);
@@ -1349,6 +1359,7 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [denyRule],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 			});
 
 			expect(telemetry.track).toHaveBeenCalledWith(
@@ -1374,6 +1385,7 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [{ ...allowPackageRule, action: 'deny' }],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 			});
 
 			expect(telemetry.track).toHaveBeenCalledWith(
@@ -1405,6 +1417,7 @@ describe('TelemetryEventRelay', () => {
 				})),
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 			});
 
 			const properties = vi.mocked(telemetry.track).mock.calls.at(-1)?.[1];
@@ -1429,6 +1442,7 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 			});
 
 			expect(telemetry.track).toHaveBeenCalledWith(
@@ -1535,6 +1549,72 @@ describe('TelemetryEventRelay', () => {
 			eventService.emit('node-type-policy-attachments-updated', event);
 
 			expect(telemetry.track).not.toHaveBeenCalled();
+		});
+
+		describe('scope deleted', () => {
+			const deletedScope = (
+				overrides: Partial<RelayEventMap['node-type-policy-scope-deleted']> = {},
+			): RelayEventMap['node-type-policy-scope-deleted'] => ({
+				updatedBy: 'user123',
+				kind: 'node-types',
+				projectId: 'project-1',
+				scopeId: 'scope-2',
+				before: {
+					defaultAction: 'deny',
+					version: 4,
+					attachments: [
+						{ policyId: 'policy-1', rules: [denyRule], priority: 0, isFloor: false },
+						{
+							policyId: 'policy-2',
+							rules: [allowPackageRule, denyRule],
+							priority: 1,
+							isFloor: true,
+						},
+					],
+				},
+				...overrides,
+			});
+
+			// What the deleted policy above reports, apart from who deleted it.
+			const deletedPolicy = {
+				kind: 'node-types',
+				project_id: 'project-1',
+				default_action: 'deny',
+				rule_count: 3,
+				allow_rule_count: 1,
+				deny_rule_count: 2,
+				delegate_rule_count: 0,
+			};
+
+			it('should report the rules of every attachment of the deleted project policy', () => {
+				eventService.emit('node-type-policy-scope-deleted', deletedScope());
+
+				expect(telemetry.track).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_DELETED_TYPE_AVAILABILITY_POLICY,
+					{ user_id: 'user123', source: 'user', ...deletedPolicy },
+				);
+			});
+
+			it('should report a delete with no acting user as an environment write', () => {
+				eventService.emit(
+					'node-type-policy-scope-deleted',
+					deletedScope({ updatedBy: 'environment' }),
+				);
+
+				expect(telemetry.track).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_DELETED_TYPE_AVAILABILITY_POLICY,
+					{ source: 'environment', ...deletedPolicy },
+				);
+			});
+
+			it('should drop a delete with an unrecognized kind instead of reporting it', () => {
+				eventService.emit(
+					'node-type-policy-scope-deleted',
+					deletedScope({ kind: 'not-a-registered-kind' }),
+				);
+
+				expect(telemetry.track).not.toHaveBeenCalled();
+			});
 		});
 	});
 

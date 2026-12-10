@@ -10,6 +10,8 @@ export type {
 } from './start-execution.service';
 export { isLiveExecutionStatus, STEP_KINDS, stepKeyId } from './execution.types';
 export type {
+	ActionDeclaration,
+	ActionsDeclaration,
 	CallerContext,
 	SubExecutionOutcome,
 	SubExecutionResult,

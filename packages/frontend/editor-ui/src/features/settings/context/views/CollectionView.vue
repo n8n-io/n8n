@@ -11,6 +11,7 @@ import type {
 import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nBreadcrumbs,
+	N8nBreadcrumbsCurrentItem,
 	N8nContextMenu,
 	N8nDropdownMenu,
 	N8nIconButton,
@@ -343,24 +344,30 @@ async function loadFileContent(file: KnowledgeFileSummary) {
 	);
 }
 
-async function deleteFile(file: KnowledgeCollectionFileDto) {
+/** The file viewer asks for its own confirmation, so it passes `confirmed`. */
+async function deleteFile(
+	file: KnowledgeCollectionFileDto,
+	{ confirmed = false }: { confirmed?: boolean } = {},
+) {
 	if (deletingFileId.value !== null) {
 		return;
 	}
 
 	// The confirmation stays open when the route changes, so delete from the collection that the user saw.
 	const { projectId, collectionId } = props;
-	const confirmed = await openAgentConfirmationModal({
-		title: i18n.baseText('agents.builder.files.deleteModal.title', {
-			interpolate: { name: file.fileName },
-		}),
-		description: i18n.baseText('settings.context.collections.files.deleteModal.description', {
-			interpolate: { name: file.fileName },
-		}),
-		confirmButtonText: i18n.baseText('agents.builder.files.deleteModal.button.delete'),
-		cancelButtonText: i18n.baseText('generic.cancel'),
-	});
-	if (confirmed !== MODAL_CONFIRM) {
+	const confirmation = confirmed
+		? MODAL_CONFIRM
+		: await openAgentConfirmationModal({
+				title: i18n.baseText('agents.builder.files.deleteModal.title', {
+					interpolate: { name: file.fileName },
+				}),
+				description: i18n.baseText('settings.context.collections.files.deleteModal.description', {
+					interpolate: { name: file.fileName },
+				}),
+				confirmButtonText: i18n.baseText('agents.builder.files.deleteModal.button.delete'),
+				cancelButtonText: i18n.baseText('generic.cancel'),
+			});
+	if (confirmation !== MODAL_CONFIRM) {
 		return;
 	}
 
@@ -379,7 +386,7 @@ async function deleteFile(file: KnowledgeCollectionFileDto) {
 
 function onViewerDelete() {
 	if (viewedFile.value) {
-		void deleteFile(viewedFile.value);
+		void deleteFile(viewedFile.value, { confirmed: true });
 	}
 }
 
@@ -405,18 +412,18 @@ watch(files, (current) => {
 					<ProjectIcon :icon="projectIcon" size="mini" />
 				</template>
 				<template v-if="collection && canEdit" #append>
-					<span :class="$style.crumbSeparator" aria-hidden="true">/</span>
-					<N8nInlineTextEdit
-						ref="crumbNameEdit"
-						:model-value="collection.name"
-						:disabled="renaming"
-						:max-length="KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH"
-						:placeholder="i18n.baseText('settings.context.collections.modal.name.label')"
-						:class="$style.crumbName"
-						data-test-id="collection-name-crumb-edit"
-						@update:model-value="onRename"
-						@focusin="renameError = ''"
-					/>
+					<N8nBreadcrumbsCurrentItem>
+						<N8nInlineTextEdit
+							ref="crumbNameEdit"
+							:model-value="collection.name"
+							:disabled="renaming"
+							:max-length="KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH"
+							:placeholder="i18n.baseText('settings.context.collections.modal.name.label')"
+							data-test-id="collection-name-crumb-edit"
+							@update:model-value="onRename"
+							@focusin="renameError = ''"
+						/>
+					</N8nBreadcrumbsCurrentItem>
 				</template>
 			</N8nBreadcrumbs>
 			<!-- A user who cannot change the collection has no menu. -->
@@ -602,17 +609,6 @@ watch(files, (current) => {
 	:global(.n8n-breadcrumbs > ul > li:first-child) {
 		display: none;
 	}
-}
-
-.crumbSeparator {
-	color: var(--color--foreground);
-	padding: var(--spacing--3xs) var(--spacing--4xs) var(--spacing--4xs);
-	font-size: var(--font-size--xl);
-	user-select: none;
-}
-
-.crumbName {
-	font-size: var(--font-size--sm);
 }
 
 .body {

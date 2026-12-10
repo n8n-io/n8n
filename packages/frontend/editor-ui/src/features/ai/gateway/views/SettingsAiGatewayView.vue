@@ -11,6 +11,7 @@ import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useAiGatewayTopUp } from '@/app/composables/useAiGatewayTopUp';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useBalanceBadgeVariant } from '@/experiments/gatewayCreditsTopUpNudges/composables/useBalanceBadgeVariant';
+import { formatAiGatewayBalanceRemaining } from '@/app/utils/formatters/aiGatewayBalanceFormatter';
 
 const i18n = useI18n();
 const router = useRouter();
@@ -28,9 +29,7 @@ const PAGE_SIZE = 50;
 const walletBalance = computed(() => aiGatewayStore.balance);
 const walletBadgeText = computed(() =>
 	walletBalance.value !== undefined
-		? i18n.baseText('aiGateway.wallet.balanceRemaining', {
-				interpolate: { balance: `$${Number(walletBalance.value).toFixed(2)}` },
-			})
+		? formatAiGatewayBalanceRemaining(walletBalance.value, i18n)
 		: undefined,
 );
 const entries = computed(() => aiGatewayStore.usageEntries);
