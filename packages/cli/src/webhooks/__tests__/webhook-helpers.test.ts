@@ -2923,6 +2923,11 @@ describe('executeWebhook in responseNode mode when the Respond node never runs',
 			data: { message: 'Error in workflow' },
 			responseCode: 500,
 		});
+		expect(logger.warn).toHaveBeenCalledWith('Webhook execution failed before it started', {
+			executionId: EXECUTION_ID,
+			workflowId: WORKFLOW_ID,
+			responseMode: 'lastNode',
+		});
 		expect(activeExecutions.getPostExecutePromise).not.toHaveBeenCalled();
 		expect(Container.get(ErrorReporter).error).not.toHaveBeenCalled();
 	});
