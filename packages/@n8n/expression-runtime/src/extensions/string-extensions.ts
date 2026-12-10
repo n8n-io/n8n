@@ -45,6 +45,10 @@ const URL_REGEXP_EXACT =
 const CHAR_TEST_REGEXP = /\p{L}/u;
 const PUNC_TEST_REGEXP = /[!?.]/;
 
+// A timezone that Date.parse() understands: a name such as UTC, GMT or EST, or an offset after the time
+const TIMEZONE_IN_DATE_REGEX =
+	/(?:\d|\b)(?:Z|UTC?|GMT|[ECMP][SD]T)\b|\d:\d{2}(?::\d{2}(?:\.\d+)?)?\s*(?:[AP]M\s*)?[+-]\d/i;
+
 /**
  * Inline version of tryToParseDateTime from n8n-workflow/type-validation.ts
  * Avoids circular dependency.
@@ -80,7 +84,15 @@ function tryToParseDateTime(value: unknown, defaultZone?: string): DateTime {
 		return sqlDate;
 	}
 
-	const parsedDateTime = DateTime.fromMillis(Date.parse(dateString), { zone: defaultZone });
+	const timestamp = Date.parse(dateString);
+	// Date.parse() reads a date without a timezone in the server timezone.
+	// Keep the written date and time, and put them in the target timezone instead.
+	const parsedDateTime = TIMEZONE_IN_DATE_REGEX.test(dateString)
+		? // Stryker disable next-line ObjectLiteral: toDateTime() passes no defaultZone, so { zone: undefined } is the same as {}
+			DateTime.fromMillis(timestamp, { zone: defaultZone })
+		: DateTime.fromMillis(timestamp, { zone: 'system' }).setZone(defaultZone, {
+				keepLocalTime: true,
+			});
 	if (parsedDateTime.isValid) {
 		return parsedDateTime;
 	}

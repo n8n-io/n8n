@@ -364,6 +364,38 @@ describe('Type Validation', () => {
 			expect(result.zoneName).toEqual('Asia/Tokyo');
 			expect(result.toISO()).toEqual('2025-01-01T00:00:00.000+09:00');
 		});
+
+		describe('dates that only Date.parse() can read', () => {
+			afterEach(() => {
+				Settings.defaultZone = 'system';
+			});
+
+			it.each([
+				['03/07/2024', '2024-03-07T00:00:00.000+14:00'],
+				['March 7, 2024', '2024-03-07T00:00:00.000+14:00'],
+				['3/7/2024 10:30 PM', '2024-03-07T22:30:00.000+14:00'],
+			])('should read %s in defaultZone, not in the server timezone', (value, expected) => {
+				expect(tryToParseDateTime(value, 'Pacific/Kiritimati').toISO()).toBe(expected);
+			});
+
+			it('should read a date with no timezone in the default zone when defaultZone is not given', () => {
+				Settings.defaultZone = 'Pacific/Kiritimati';
+
+				expect(tryToParseDateTime('03/07/2024').toISO()).toBe('2024-03-07T00:00:00.000+14:00');
+			});
+
+			it.each([
+				[
+					'Thu Mar 07 2024 10:00:00 GMT+0100 (Central European Standard Time)',
+					'2024-03-07T23:00:00.000+14:00',
+				],
+				['Mar 7 2024 10:00 EST', '2024-03-08T05:00:00.000+14:00'],
+				['2024/03/07 10:00 -05:00', '2024-03-08T05:00:00.000+14:00'],
+				['2024/03/07 10:00Z', '2024-03-08T00:00:00.000+14:00'],
+			])('should keep the timezone that is written in %s', (value, expected) => {
+				expect(tryToParseDateTime(value, 'Pacific/Kiritimati').toISO()).toBe(expected);
+			});
+		});
 	});
 
 	describe('tryToParseJsonToFormFields', () => {
