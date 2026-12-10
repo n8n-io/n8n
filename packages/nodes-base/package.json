@@ -928,7 +928,7 @@
     "moment-timezone": "0.5.48",
     "mongodb": "6.11.0",
     "mqtt": "5.16.0",
-    "mssql": "10.0.2",
+    "mssql": "10.0.6",
     "mysql2": "catalog:",
     "n8n-workflow": "workspace:*",
     "node-html-markdown": "1.2.0",
