@@ -26,6 +26,11 @@ describe('getClientBrand', () => {
 		expect(getClientBrand('Mistral Vibe').icon).not.toBeNull();
 		expect(getClientBrand('Some Unknown Client').icon).toBeNull();
 	});
+
+	// CONTEXT-714
+	it('resolves a logo for a Nod client', () => {
+		expect(getClientBrand('Nod').icon).not.toBeNull();
+	});
 });
 
 describe('isFullAccessGrant', () => {
