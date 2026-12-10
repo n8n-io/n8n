@@ -19,7 +19,6 @@ import {
 	type ManifestEntityCollection,
 } from '@/modules/n8n-packages/io/manifest-entry';
 import {
-	packageManifestSchema,
 	type ManifestEntry,
 	type PackageManifest,
 	type WorkflowManifestEntry,
@@ -623,12 +622,6 @@ export function parseBranchJson<T = unknown>(raw: string): T | undefined {
 	} catch {
 		return undefined;
 	}
-}
-
-/** Parses a package manifest read from Git. `null` when the file is missing or invalid. */
-export function parsePackageManifest(raw: string | undefined): PackageManifest | null {
-	const manifest = packageManifestSchema.safeParse(parseBranchJson(raw ?? ''));
-	return manifest.success ? manifest.data : null;
 }
 
 export function blobsByPath(files: readonly PackageFile[]): Map<string, string> {
