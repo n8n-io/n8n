@@ -82,6 +82,7 @@ export interface ResolvedPublicApiRoute {
 	tags?: string[];
 	errorResponses?: ErrorResponse[];
 	deprecated?: DeprecationInfo;
+	hiddenFromSpec?: boolean;
 }
 
 /**
@@ -278,9 +279,15 @@ export function resolvePublicApiRoutes(): ResolvedPublicApiRoute[] {
 				tags: route.tags,
 				errorResponses: route.errorResponses,
 				deprecated: route.deprecated,
+				hiddenFromSpec: route.hiddenFromSpec,
 			});
 		}
 	}
 
 	return resolved;
+}
+
+/** The routes that the generated spec and `/discover` show. */
+export function resolveDocumentedPublicApiRoutes(): ResolvedPublicApiRoute[] {
+	return resolvePublicApiRoutes().filter((route) => !route.hiddenFromSpec);
 }

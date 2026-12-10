@@ -14,7 +14,7 @@ import { honorsIdempotencyKey } from '@/idempotency/idempotency-request';
 import type { ResolvedPublicApiRoute } from '@/public-api/public-api-route-resolver';
 import {
 	isRequestBodyRequired,
-	resolvePublicApiRoutes,
+	resolveDocumentedPublicApiRoutes,
 	scopeRequirementToString,
 	scopesInRequirement,
 	toOpenApiPathTemplate,
@@ -100,7 +100,7 @@ export function getSharedResponseSchemas(): Map<NamedResponseDto, z.ZodTypeAny> 
 	const seen = new Set<NamedResponseDto>();
 	const shared = new Map<NamedResponseDto, z.ZodTypeAny>();
 
-	for (const route of resolvePublicApiRoutes()) {
+	for (const route of resolveDocumentedPublicApiRoutes()) {
 		if (!route.responseDto || !hasNamedSchema(route.responseDto)) {
 			continue;
 		}
@@ -355,7 +355,7 @@ export interface GeneratedDecoratorOperation {
 export function getDecoratorGeneratedOperations(
 	resolveSchema: SchemaResolver = inlineResolver,
 ): GeneratedDecoratorOperation[] {
-	const publicApiRoutes = resolvePublicApiRoutes();
+	const publicApiRoutes = resolveDocumentedPublicApiRoutes();
 
 	return publicApiRoutes.map((route) => {
 		const pathKey = toOpenApiPathTemplate(route.path);

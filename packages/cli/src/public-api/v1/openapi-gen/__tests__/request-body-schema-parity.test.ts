@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parse } from 'yaml';
 
-import { resolvePublicApiRoutes } from '@/public-api/public-api-route-resolver';
+import { resolveDocumentedPublicApiRoutes } from '@/public-api/public-api-route-resolver';
 
 import { getDecoratorGeneratedOperations } from '../decorator-routes';
 import { buildRequestBodyJsonSchema } from '../request-body-json-schema';
@@ -35,7 +35,7 @@ function schemaInSpecFile(handlerName: string, mediaType: string): unknown {
 }
 
 describe('buildRequestBodyJsonSchema', () => {
-	const discoverableRoutesWithBody = resolvePublicApiRoutes().filter(
+	const discoverableRoutesWithBody = resolveDocumentedPublicApiRoutes().filter(
 		(route) => route.requestBodyDto && route.requestBodyHandler?.discoverable,
 	);
 
