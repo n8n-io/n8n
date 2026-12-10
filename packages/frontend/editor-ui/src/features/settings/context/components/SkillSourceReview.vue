@@ -10,7 +10,7 @@ import {
 	N8nInput,
 	N8nListbox,
 	N8nListboxItem,
-	N8nLoading,
+	N8nLoading2,
 	N8nSidebar,
 	N8nTabs,
 	N8nText,
@@ -311,7 +311,7 @@ function warningLabel(key: string): string {
 					</div>
 				</template>
 				<div v-if="loading" :class="$style.listLoading" data-test-id="skill-source-list-loading">
-					<N8nLoading :rows="6" :shrink-last="false" />
+					<N8nLoading2 :rows="6" :shrink-last="false" />
 				</div>
 				<N8nListbox
 					v-else
@@ -484,7 +484,7 @@ function warningLabel(key: string): string {
 					:class="$style.previewLoading"
 					data-test-id="skill-source-preview-loading"
 				>
-					<N8nLoading :rows="8" />
+					<N8nLoading2 :rows="8" />
 				</div>
 				<slot v-else-if="previewSkill" name="preview" :skill="previewSkill">
 					<SkillSourceFilesView :key="previewSkill.key" :skill="previewSkill" />

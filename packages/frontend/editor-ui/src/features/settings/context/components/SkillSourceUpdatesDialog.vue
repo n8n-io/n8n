@@ -17,7 +17,7 @@ import {
 	N8nDialogBody,
 	N8nDialogFooter,
 	N8nLink,
-	N8nLoading,
+	N8nLoading2,
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
@@ -419,12 +419,7 @@ void load();
 				/>
 			</template>
 			<template v-if="commit || (loading && !isImport)" #details>
-				<N8nLoading
-					v-if="!commit"
-					:class="$style.commitLoading"
-					variant="text"
-					data-test-id="skill-update-commit-loading"
-				/>
+				<N8nLoading2 v-if="!commit" variant="text" data-test-id="skill-update-commit-loading" />
 				<div v-else :class="$style.commit" data-test-id="skill-update-commit">
 					<N8nLink
 						v-if="commit.webUrl"
@@ -609,10 +604,6 @@ void load();
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--2xs);
-}
-
-.commitLoading {
-	width: 40%;
 }
 
 .commit {
