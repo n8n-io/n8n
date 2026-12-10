@@ -38,7 +38,6 @@ async function main(): Promise<void> {
 	const bootId = randomUUID();
 	const unfenced = process.env.CHAOS_UNFENCED === '1';
 	let stallNextWrite = false;
-	let stalled: { id: number | null } | undefined;
 
 	const dbConnection = Container.get(DbConnection);
 	await dbConnection.init();
@@ -80,12 +79,13 @@ async function main(): Promise<void> {
 	async function writeFenced(
 		lease: Lease<OperationContext>,
 		ctx: OperationContext,
+		write: { stalled: boolean; id: number | null },
 	): Promise<boolean> {
 		let held = true;
 		if (!unfenced) held = await lease.isHeld(ctx);
 		if (held && stallNextWrite) {
 			stallNextWrite = false;
-			stalled = { id: null };
+			write.stalled = true;
 			process.send?.('stalled');
 			await once(process, 'message');
 		}
@@ -96,7 +96,7 @@ async function main(): Promise<void> {
 					`INSERT INTO chaos_write (key, token, "storedToken", "hostId", "bootId") VALUES ($1, $2, (SELECT "fencingToken" FROM lease WHERE "leaseKind" = '${KIND}' AND key = $3), $4, $5) RETURNING id`,
 					[lease.key, lease.fencingToken, lease.key, hostId, bootId],
 				);
-			if (stalled) stalled.id = row.id;
+			write.id = row.id;
 		}
 		return held;
 	}
@@ -108,14 +108,14 @@ async function main(): Promise<void> {
 			await lease.ready();
 			let held = true;
 			while (held && (unfenced || !lease.signal.aborted)) {
+				const write: { stalled: boolean; id: number | null } = { stalled: false, id: null };
 				try {
-					held = await txRunner.run({}, async (ctx) => await writeFenced(lease, ctx));
+					held = await txRunner.run({}, async (ctx) => await writeFenced(lease, ctx, write));
 				} catch (error) {
-					if (stalled) stalled.id = null;
+					write.id = null;
 					throw error;
 				} finally {
-					if (stalled) process.send?.({ stalledWrite: stalled.id });
-					stalled = undefined;
+					if (write.stalled) process.send?.({ stalledWrite: write.id });
 				}
 				await sleep(WRITE_INTERVAL_MS);
 			}
