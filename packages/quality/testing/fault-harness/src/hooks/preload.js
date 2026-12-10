@@ -168,6 +168,7 @@
 				return result;
 			}
 			if (hook.kind === 'fault' && hook.phase !== 'before') {
+				if (!isArmed(hook)) return original.apply(this, args);
 				const result = original.apply(this, args);
 				/** @type {any} */
 				const failed = Promise.resolve(result).then((value) => {
