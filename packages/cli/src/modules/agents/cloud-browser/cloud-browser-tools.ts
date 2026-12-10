@@ -1,4 +1,4 @@
-import type { BuiltTool, InterruptibleToolContext } from '@n8n/agents';
+import { zodToJsonSchema, type BuiltTool, type InterruptibleToolContext } from '@n8n/agents';
 import type { CloudBrowserSessionClosedReason } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import {
@@ -9,7 +9,8 @@ import {
 	Tool,
 } from '@n8n/agents/tool';
 import { OperationalError, UserError } from '@n8n/errors';
-import type { AffectedResource, CallToolResult, ToolDefinition } from '@n8n/mcp-browser';
+import type { AffectedResource, CallToolResult } from '@n8n/mcp-browser';
+import type { JSONSchema7, JSONSchema7Definition } from 'json-schema';
 import { tmpdir } from 'node:os';
 import { z } from 'zod';
 
@@ -337,19 +338,29 @@ export async function createCloudBrowserTools({
 		.toModelOutput(toModelOutput)
 		.build();
 
-	const toolkitTools = definitions.map((definition: ToolDefinition) =>
-		new Tool(definition.name)
-			.description(definition.description)
-			.input(definition.inputSchema)
-			.suspend(APPROVAL_SUSPEND_SCHEMA)
-			.resume(APPROVAL_RESUME_SCHEMA)
-			.untrustedOutput()
-			.handler(async (args: unknown, ctx: BrowserToolRunContext) =>
-				throwIfFailed(await runToolkitTool(ctx, definition.name, args)),
-			)
-			.toModelOutput(toModelOutput)
-			.build(),
-	);
+	const toolkitTools = definitions
+		.map((definition) => {
+			const inputSchema = toModelInputSchema(definition.inputSchema);
+			if (!inputSchema) {
+				// The provider rejects every call of a model that gets such a schema, so leave the tool out.
+				logger.warn('A cloud browser tool has an input schema that the model cannot take', {
+					toolName: definition.name,
+				});
+				return undefined;
+			}
+			return new Tool(definition.name)
+				.description(definition.description)
+				.input(inputSchema)
+				.suspend(APPROVAL_SUSPEND_SCHEMA)
+				.resume(APPROVAL_RESUME_SCHEMA)
+				.untrustedOutput()
+				.handler(async (args: unknown, ctx: BrowserToolRunContext) =>
+					throwIfFailed(await runToolkitTool(ctx, definition.name, args)),
+				)
+				.toModelOutput(toModelOutput)
+				.build();
+		})
+		.filter((tool) => tool !== undefined);
 
 	return [startSessionTool, ...toolkitTools];
 }
@@ -450,4 +461,36 @@ function modelTextOf(result: CallToolResult): string {
 
 function toModelOutput(result: CallToolResult) {
 	return { type: 'content', value: [{ type: 'text', text: modelTextOf(result) }] };
+}
+
+/**
+ * The input schema that the model gets for a toolkit tool. Anthropic needs `type: "object"` at
+ * the top of a tool's input schema, so a union of objects becomes one object. The toolkit's own
+ * schema still checks each call. Gives `undefined` for a schema that cannot become one object.
+ */
+export function toModelInputSchema(schema: unknown): JSONSchema7 | undefined {
+	const json = zodToJsonSchema(schema);
+	if (json?.type === 'object') return json;
+	const branches = json?.anyOf;
+	if (!branches?.every(isObjectSchema)) return undefined;
+
+	const properties: Record<string, JSONSchema7> = {};
+	for (const branch of branches) {
+		for (const [name, property] of Object.entries(branch.properties ?? {})) {
+			if (typeof property !== 'object') continue;
+			// A field with a fixed value in each branch, such as `mode`, takes any of the values.
+			const { const: value, description: _, ...rest } = property;
+			const merged = properties[name] ?? (value === undefined ? property : { ...rest, enum: [] });
+			if (value !== undefined && merged.enum) merged.enum = [...merged.enum, value];
+			properties[name] = merged;
+		}
+	}
+	const required = Object.keys(properties).filter((name) =>
+		branches.every((branch) => branch.required?.includes(name)),
+	);
+	return { type: 'object', properties, required, additionalProperties: false };
+}
+
+function isObjectSchema(schema: JSONSchema7Definition): schema is JSONSchema7 {
+	return typeof schema === 'object' && schema.type === 'object';
 }
