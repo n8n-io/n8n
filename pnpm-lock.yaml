@@ -362,8 +362,8 @@ catalogs:
       specifier: ^0.6.0
       version: 0.6.0
     '@n8n/sandbox-client':
-      specifier: 1.6.0
-      version: 1.6.0
+      specifier: 1.7.0
+      version: 1.7.0
     '@n8n_io/ai-assistant-sdk':
       specifier: 1.27.0
       version: 1.27.0
@@ -1370,7 +1370,7 @@ importers:
         version: link:../client-oauth2
       '@n8n/sandbox-client':
         specifier: 'catalog:'
-        version: 1.6.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
+        version: 1.7.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       '@n8n/utils':
         specifier: workspace:*
         version: link:../utils
@@ -5400,7 +5400,7 @@ importers:
         version: link:../@n8n/permissions
       '@n8n/sandbox-client':
         specifier: 'catalog:'
-        version: 1.6.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
+        version: 1.7.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       '@n8n/scheduler':
         specifier: workspace:*
         version: link:../@n8n/scheduler
@@ -8100,7 +8100,7 @@ importers:
         version: link:../../../@n8n/errors
       '@n8n/sandbox-client':
         specifier: 'catalog:'
-        version: 1.6.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
+        version: 1.7.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       '@n8n/utils':
         specifier: workspace:*
         version: link:../../../@n8n/utils
@@ -14518,8 +14518,8 @@ packages:
     resolution: {integrity: sha512-qmDvJIjcNsZ6tXWy2G9yuCgMPTTn35GMA3dPpSLm7QJVpbQzYdw0ALy1bKoivXnEM3U93/OrK+/M719b+fg84Q==}
     engines: {node: '>=18'}
 
-  '@n8n/sandbox-client@1.6.0':
-    resolution: {integrity: sha512-3u6K/8FC6diazBEpCQTj8dAfrBN0S0Wry13k0ClHM7YukLaDvWB7uUhv5J9ZKYbOCaFGrG1lj7r4ENO/siTm7w==}
+  '@n8n/sandbox-client@1.7.0':
+    resolution: {integrity: sha512-MAr+3qNGgre3qvJLFxDMeT0J0TIJ8wEGoDp0LK8tb+lMkAbkz7myyJ4PCToP3296sHj67FFGeTtARXTeu2u47g==}
     engines: {node: '>=22.16', pnpm: '>=12.3.4'}
 
   '@n8n_io/ai-assistant-sdk@1.27.0':
@@ -33366,7 +33366,7 @@ snapshots:
       outvariant: 1.4.3
       strict-event-emitter: 0.5.1
 
-  '@n8n/sandbox-client@1.6.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)':
+  '@n8n/sandbox-client@1.7.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)':
     dependencies:
       axios: 1.20.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
     transitivePeerDependencies:
