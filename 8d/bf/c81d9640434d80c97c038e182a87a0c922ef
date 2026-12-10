@@ -1,0 +1,21 @@
+packages/frontend/@n8n/frontend-test-utils/package.json
+  s_107475131f62a4::t_476ec728831fdb 38
+pnpm-lock.yaml
+  s_107475131f62a4::t_95bd41e5501add 6762-6764
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8dbfc81d9640434d80c97c038e182a87a0c922ef",
+  "prompts": {},
+  "sessions": {
+    "s_107475131f62a4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e3b644b6-d0d6-4d61-99a2-53a69b8fa8f9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}
