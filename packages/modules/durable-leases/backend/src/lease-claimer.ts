@@ -30,6 +30,10 @@ export interface LeaseClaimerDeps {
 		| 'backoffBaseSeconds'
 		| 'backoffMaxSeconds'
 		| 'runtimeBackoffSeconds'
+		| 'renewSeconds'
+		| 'renewJitterRatio'
+		| 'handoverSeconds'
+		| 'marginSeconds'
 	>;
 	leases: LeaseRepository;
 	kinds: LeaseKindRepository;
@@ -74,9 +78,12 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 	private pollInFlight: Promise<void> | undefined;
 
+	private lastSuccessfulCheckStartMs = 0;
+
 	constructor(private readonly deps: LeaseClaimerDeps) {}
 
 	onSessionStarted(_sessionId: string): void {
+		this.lastSuccessfulCheckStartMs = this.deps.clock.monotonicMs();
 		if (this.stopped || this.polling) return;
 		this.polling = true;
 		this.schedulePoll();
@@ -94,12 +101,13 @@ export class LeaseClaimer implements LeaseSessionListener {
 			this.checkingHeldLeases = false;
 			const queued = this.queuedCheckSessionId;
 			this.queuedCheckSessionId = undefined;
-			if (queued !== undefined && !this.stopped) this.onSessionRenewed(queued);
+			if (queued !== undefined && !this.stopped && queued === this.deps.session.currentSessionId)
+				this.onSessionRenewed(queued);
 		});
 	}
 
 	onSessionLost(_sessionId: string): void {
-		for (const lease of this.heldLeasesByKey.values()) lease.abort('lost');
+		this.abortAllLost();
 	}
 
 	async stop(): Promise<void> {
@@ -112,13 +120,14 @@ export class LeaseClaimer implements LeaseSessionListener {
 	}
 
 	private async checkHeldLeases(sessionId: string): Promise<void> {
-		const { kind, config, clock, leases, logger } = this.deps;
+		const { kind, config, clock, leases, logger, session } = this.deps;
 		// An abandoned read can still hold a pooled connection, so at most one may be pending.
 		if (this.abandonedReadPending) {
 			logger.debug('Skipped held lease check while an abandoned read is pending', {
 				kind,
 				sessionId,
 			});
+			this.abortAllIfChecksStale(sessionId);
 			return;
 		}
 		const readStartedMs = clock.monotonicMs();
@@ -132,8 +141,9 @@ export class LeaseClaimer implements LeaseSessionListener {
 		try {
 			rows = await Promise.race([read, timedOut]);
 		} catch (error) {
-			// A failed read aborts nothing; the next renewal checks again.
 			logger.warn('Failed to check held leases', { kind, sessionId, error });
+			// Failed reads cannot show a revoke, so past the threshold the holder gives up every lease before another instance may claim one.
+			this.abortAllIfChecksStale(sessionId);
 			return;
 		} finally {
 			clearTimeout(timer);
@@ -149,14 +159,57 @@ export class LeaseClaimer implements LeaseSessionListener {
 				sessionId,
 				timeoutMs: config.heldLeaseCheckTimeoutMs,
 			});
+			this.abortAllIfChecksStale(sessionId);
 			return;
 		}
-		const tokensByKey = new Map(rows.map((row) => [row.key, row.fencingToken]));
+		// A read proves the state only as of its start.
+		if (session.currentSessionId === sessionId) this.lastSuccessfulCheckStartMs = readStartedMs;
+		const rowsByKey = new Map(rows.map((row) => [row.key, row]));
 		for (const lease of this.heldLeasesByKey.values()) {
 			// The read can miss a lease claimed after it started, so a missing row does not prove that the lease is lost.
 			if (lease.leaseSessionId !== sessionId || lease.createdAtMs >= readStartedMs) continue;
-			if (tokensByKey.get(lease.key) !== lease.fencingToken) lease.abort('lost');
+			const row = rowsByKey.get(lease.key);
+			if (row?.fencingToken !== lease.fencingToken || row.revoked) lease.abort('lost');
 		}
+	}
+
+	/** Time since the start of the last successful read after which a held lease can no longer be trusted. */
+	private failSafeMs(): number {
+		const {
+			handoverSeconds,
+			renewSeconds,
+			renewJitterRatio,
+			marginSeconds,
+			heldLeaseCheckTimeoutMs,
+		} = this.deps.config;
+		return (
+			(handoverSeconds - (renewSeconds * (1 + renewJitterRatio) + marginSeconds)) * 1000 -
+			heldLeaseCheckTimeoutMs
+		);
+	}
+
+	private abortAllIfChecksStale(sessionId: string): void {
+		const { kind, clock, logger, session } = this.deps;
+		if (session.currentSessionId !== sessionId) return;
+		const elapsedMs = clock.monotonicMs() - this.lastSuccessfulCheckStartMs;
+		const failSafeMs = this.failSafeMs();
+		if (elapsedMs <= failSafeMs) return;
+		let gaveUpAny = false;
+		for (const lease of this.heldLeasesByKey.values()) {
+			if (lease.abort('lost')) gaveUpAny = true;
+		}
+		if (gaveUpAny) {
+			logger.warn('Gave up held leases after no held lease check succeeded', {
+				kind,
+				sessionId,
+				elapsedMs,
+				failSafeMs,
+			});
+		}
+	}
+
+	private abortAllLost(): void {
+		for (const lease of this.heldLeasesByKey.values()) lease.abort('lost');
 	}
 
 	private schedulePoll(): void {
@@ -227,6 +280,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 			claimingSessionId: sessionId,
 			maxFailedStartAttempts: this.deps.maxFailedStarts,
 			excludedKeys: [...this.keysWithUnfinishedHolders],
+			handoverSeconds: this.deps.config.handoverSeconds,
 		};
 	}
 

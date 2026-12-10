@@ -34,6 +34,7 @@ const { TypeOrmTransactionRunner, entityManagerOf } = createRequire(__filename)(
 
 describe('LeaseRepository', () => {
 	const kind = 'test-kind';
+	const HANDOVER_SECONDS = 30;
 	let repository: LeaseRepository;
 	let isPostgres: boolean;
 	let ownSessionId: string;
@@ -77,6 +78,7 @@ describe('LeaseRepository', () => {
 		claimingSessionId: ownSessionId,
 		maxFailedStartAttempts: null,
 		excludedKeys: [],
+		handoverSeconds: HANDOVER_SECONDS,
 		...overrides,
 	});
 
@@ -268,6 +270,67 @@ describe('LeaseRepository', () => {
 			});
 
 			expect(rows).toEqual([{ key: 'a', data: { name: 'x', n: 1 }, failedStartAttempts: 3 }]);
+		});
+	});
+
+	describe('hand-over', () => {
+		const pastDeadline = () => new Date(Date.now() - (HANDOVER_SECONDS + 30) * 1000);
+
+		it('takes a revoked row of another live session once the revoke is older than the hand-over deadline', async () => {
+			const other = await insertSession();
+			await insertLease('a', { leaseSessionId: other, revokedAt: pastDeadline() });
+
+			await expect(repository.hasClaimableWithoutLocking(filter(), {})).resolves.toBe(true);
+			expect(await claimableKeys()).toEqual(['a']);
+		});
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'measures the hand-over deadline from the statement time, not the transaction start',
+			async () => {
+				const other = await insertSession();
+				await insertLease('a', {
+					leaseSessionId: other,
+					revokedAt: new Date((await readDbNow()) - HANDOVER_SECONDS * 1000 + 300),
+				});
+
+				const keys = await Container.get(TransactionRunner).run({}, async (ctx) => {
+					await sleep(600);
+					return (await repository.lockAndFetchClaimable(filter(), 100, ctx)).map((row) => row.key);
+				});
+
+				expect(keys).toEqual(['a']);
+			},
+		);
+
+		it.each([
+			[
+				'a revoke younger than the hand-over deadline',
+				async () => ({
+					leaseSessionId: await insertSession(),
+					revokedAt: new Date(Date.now() - 1000),
+				}),
+			],
+			[
+				'a removed row',
+				async () => ({
+					leaseSessionId: await insertSession(),
+					revokedAt: pastDeadline(),
+					removedAt: pastDeadline(),
+				}),
+			],
+			[
+				'a row held by the own session',
+				async () => ({ leaseSessionId: ownSessionId, revokedAt: pastDeadline() }),
+			],
+			[
+				'an unrevoked row of another live session',
+				async () => ({ leaseSessionId: await insertSession(), revokedAt: null }),
+			],
+		])('skips %s', async (_name, overrides) => {
+			await insertLease('a', await overrides());
+
+			await expect(repository.hasClaimableWithoutLocking(filter(), {})).resolves.toBe(false);
+			expect(await claimableKeys()).toEqual([]);
 		});
 	});
 
@@ -807,8 +870,24 @@ describe('LeaseRepository', () => {
 			const rows = await repository.fetchHeldKeysAndTokens(kind, ownSessionId, 5000, {});
 
 			expect([...rows].sort((x, y) => x.key.localeCompare(y.key))).toEqual([
-				{ key: 'a', fencingToken: 3 },
-				{ key: 'b', fencingToken: 4 },
+				{ key: 'a', fencingToken: 3, revoked: false },
+				{ key: 'b', fencingToken: 4, revoked: false },
+			]);
+		});
+
+		it('reports which held rows are revoked', async () => {
+			await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 3 });
+			await insertLease('b', {
+				leaseSessionId: ownSessionId,
+				fencingToken: 4,
+				revokedAt: new Date(Date.now() - 1000),
+			});
+
+			const rows = await repository.fetchHeldKeysAndTokens(kind, ownSessionId, 5000, {});
+
+			expect([...rows].sort((x, y) => x.key.localeCompare(y.key))).toEqual([
+				{ key: 'a', fencingToken: 3, revoked: false },
+				{ key: 'b', fencingToken: 4, revoked: true },
 			]);
 		});
 
@@ -958,6 +1037,29 @@ describe('LeaseRepository', () => {
 			expect(row.dataHash).toBe('again-hash');
 			expect(row.revokedAt!.getTime()).toBe(firstRevokedAt);
 		});
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'stamps the revocation with the statement time, not the transaction start',
+			async () => {
+				await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
+
+				const transactionStart = await Container.get(TransactionRunner).run({}, async (ctx) => {
+					const manager = (
+						ctx.trx as unknown as {
+							getEntityManager(): { query(sql: string): Promise<Array<{ start: Date | string }>> };
+						}
+					).getEntityManager();
+					const [{ start }] = await manager.query('SELECT CURRENT_TIMESTAMP AS "start"');
+					await sleep(200);
+					await repository.replaceDataAndRevokeHeld(kind, [changed('a')], ctx);
+					return parseDbTime(start).getTime();
+				});
+
+				expect((await findRow('a')).revokedAt!.getTime()).toBeGreaterThanOrEqual(
+					transactionStart + 190,
+				);
+			},
+		);
 
 		it('replaces the data of an unheld row without revoking it and clears attempts and error', async () => {
 			await insertLease('a', failedRow());
@@ -1333,6 +1435,15 @@ describe('LeaseRepository', () => {
 				).rejects.toThrow(UnexpectedError);
 			},
 		);
+
+		it.each([-1, 1.5, Number.NaN])('rejects handoverSeconds %s', async (handoverSeconds) => {
+			await expect(
+				async () => await repository.hasClaimableWithoutLocking(filter({ handoverSeconds }), {}),
+			).rejects.toThrow(UnexpectedError);
+			await expect(
+				async () => await repository.lockAndFetchClaimable(filter({ handoverSeconds }), 1, {}),
+			).rejects.toThrow(UnexpectedError);
+		});
 
 		it('rejects a fencing token in a fence', async () => {
 			await expect(

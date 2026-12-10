@@ -2904,6 +2904,9 @@ export const INSTANCE_AI_MODEL_CREDENTIAL_TYPES = [
 	'customModelEndpointApi',
 	'aws',
 	'awsAssumeRole',
+	'googleVertexAiApi',
+	'azureOpenAiApi',
+	'azureEntraCognitiveServicesOAuth2Api',
 ] as const;
 
 export const INSTANCE_AI_SEARCH_CREDENTIAL_TYPES = ['braveSearchApi', 'searXngApi'] as const;

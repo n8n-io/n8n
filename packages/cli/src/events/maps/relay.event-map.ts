@@ -50,6 +50,7 @@ import type {
 } from '@/modules/n8n-packages/n8n-packages.types';
 import type { ScimOperation, ScimRejectReason } from '@/modules/scim/scim-request.types';
 import type { TokenExchangeFailureReason } from '@/modules/token-exchange/token-exchange.types';
+import type { TimeSavedSummary } from '@/workflows/time-saved-summary';
 import type {
 	AssistantApprovalDecider,
 	AssistantApprovalScope,
@@ -402,6 +403,8 @@ export type RelayEventMap = ModuleEventMap & {
 	/** A source-control pull wrote a workflow, which happens outside the save path. */
 	'workflow-imported': {
 		workflowId: string;
+		userId: string;
+		timeSaved: TimeSavedSummary;
 	};
 
 	// #endregion
@@ -2160,6 +2163,9 @@ export type RelayEventMap = ModuleEventMap & {
 		activeState: 'false' | 'fromJson';
 		workflowCount: number;
 		separate: boolean;
+		/** The user the import acts as. */
+		userId: string;
+		workflows: Array<{ workflowId: string; timeSaved: TimeSavedSummary }>;
 	};
 
 	'server-cli-export': {
@@ -2292,6 +2298,7 @@ export type RelayEventMap = ModuleEventMap & {
 		rulesAfter: readonly PolicyRule[];
 		shadowWarningCount: number;
 		notLoadedWarningCount: number;
+		blockedByInstanceWarningCount: number;
 		/** `add-project-policy` is the one-call create of an empty project policy. Absent means a composed save. */
 		origin?: 'add-project-policy';
 	};
