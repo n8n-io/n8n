@@ -3,8 +3,11 @@ import { BadRequestError, NotFoundError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import type { AgentExecutionService } from '@/modules/agents/agent-execution.service';
+import type { AgentExecutionThread } from '@/modules/agents/entities/agent-execution-thread.entity';
+import type { AgentExecutionThreadRepository } from '@/modules/agents/repositories/agent-execution-thread.repository';
 
 import { GoldCaseService } from '../gold-case.service';
+import { ReadableSessions } from '../readable-sessions';
 import type { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 
 import type { GoldCaseRepository, GoldCaseRow } from '../../repositories/gold-case.repository';
@@ -54,7 +57,20 @@ describe('GoldCaseService', () => {
 	const agents = mock<AgentRepository>();
 	const getThreadDetail = vi.fn();
 	const executionService = { getThreadDetail } as unknown as AgentExecutionService;
-	const service = () => new GoldCaseService(repository, executionService, agents);
+	const threads = mock<AgentExecutionThreadRepository>();
+	const service = () =>
+		new GoldCaseService(repository, executionService, agents, new ReadableSessions(threads));
+
+	/** A session of agent-1 in project-1. */
+	const thread = (id: string, overrides: Partial<AgentExecutionThread> = {}) =>
+		({
+			id,
+			projectId: 'project-1',
+			agentId: 'agent-1',
+			accessScope: 'project',
+			ownerId: null,
+			...overrides,
+		}) as AgentExecutionThread;
 
 	beforeEach(() => {
 		agents.existsByIdAndProjectId.mockResolvedValue(true);
@@ -158,7 +174,7 @@ describe('GoldCaseService', () => {
 	it('refuses to list the gold cases of an agent of another project', async () => {
 		agents.existsByIdAndProjectId.mockResolvedValue(false);
 
-		await expect(service().list('project-1', 'agent-1')).rejects.toThrow(NotFoundError);
+		await expect(service().list(user, 'project-1', 'agent-1')).rejects.toThrow(NotFoundError);
 
 		expect(repository.listByAgent).not.toHaveBeenCalled();
 	});
@@ -168,12 +184,31 @@ describe('GoldCaseService', () => {
 			goldRow({ id: 'a', threadId: 't-a', state: 'gold', userMessages: ['x'.repeat(300)] }),
 			goldRow({ id: 'b', threadId: 't-b', state: 'rejected', userMessages: [] }),
 		]);
+		threads.findManyByIds.mockResolvedValue([thread('t-a'), thread('t-b')]);
 
-		const list = await service().list('project-1', 'agent-1');
+		const list = await service().list(user, 'project-1', 'agent-1');
 
 		expect(list).toEqual([
 			{ id: 'a', threadId: 't-a', state: 'gold', firstUserMessage: `${'x'.repeat(140)}...` },
 			{ id: 'b', threadId: 't-b', state: 'rejected', firstUserMessage: '' },
 		]);
+	});
+
+	it('lists only the gold cases whose session the user can read', async () => {
+		repository.listByAgent.mockResolvedValue([
+			goldRow({ id: 'shared', threadId: 't-shared' }),
+			goldRow({ id: 'mine', threadId: 't-mine' }),
+			goldRow({ id: 'private', threadId: 't-private' }),
+			goldRow({ id: 'deleted', threadId: 't-deleted' }),
+		]);
+		threads.findManyByIds.mockResolvedValue([
+			thread('t-shared'),
+			thread('t-mine', { accessScope: 'user', ownerId: 'user-1' }),
+			thread('t-private', { accessScope: 'user', ownerId: 'user-2' }),
+		]);
+
+		const list = await service().list(user, 'project-1', 'agent-1');
+
+		expect(list.map(({ id }) => id)).toEqual(['shared', 'mine']);
 	});
 });

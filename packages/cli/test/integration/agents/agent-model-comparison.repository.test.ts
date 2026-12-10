@@ -112,7 +112,7 @@ describe('ModelComparisonRepository', () => {
 	});
 
 	it('creates a queued comparison that only its agent can find', async () => {
-		const { owner, project, agent, other } = await setup();
+		const { owner, agent, other } = await setup();
 
 		const created = await create(agent.id, owner.id);
 
@@ -122,7 +122,7 @@ describe('ModelComparisonRepository', () => {
 	});
 
 	it('stores the skipped cases with the comparison', async () => {
-		const { owner, project, agent } = await setup();
+		const { owner, agent } = await setup();
 		const skipped = [
 			{ goldCaseId: 'c1', threadId: 't1', caseTitle: 'Where is my order?', reason: 'No goal.' },
 		];
@@ -140,7 +140,7 @@ describe('ModelComparisonRepository', () => {
 	});
 
 	it('lists the comparisons of an agent, newest first', async () => {
-		const { owner, project, agent } = await setup();
+		const { owner, agent } = await setup();
 		const older = await create(agent.id, owner.id);
 		await new Promise((resolve) => setTimeout(resolve, 20));
 		const newer = await create(agent.id, owner.id);
@@ -151,7 +151,7 @@ describe('ModelComparisonRepository', () => {
 	});
 
 	it('changes the status and the dates', async () => {
-		const { owner, project, agent } = await setup();
+		const { owner, agent } = await setup();
 		const created = await create(agent.id, owner.id);
 		const startedAt = new Date('2026-12-04T10:00:00.000Z');
 
@@ -169,7 +169,7 @@ describe('ModelComparisonRepository', () => {
 			.update({ id }, { updatedAt: at });
 
 	it('fails only the unfinished comparisons with no heartbeat since the cutoff', async () => {
-		const { owner, project, agent } = await setup();
+		const { owner, agent } = await setup();
 		const old = new Date(Date.now() - 10 * 60_000);
 		const cutoff = new Date(Date.now() - 2 * 60_000);
 		const staleQueued = await create(agent.id, owner.id);
@@ -194,8 +194,37 @@ describe('ModelComparisonRepository', () => {
 		expect((await repo().find(agent.id, staleRunning.id))?.error).toBe('The instance stopped.');
 	});
 
+	it('cancels the unfinished runs of a stale comparison and keeps its finished runs', async () => {
+		const { owner, agent } = await setup();
+		const stale = await create(agent.id, owner.id);
+		await repo().update(stale.id, { status: 'running' });
+		await setHeartbeat(stale.id, new Date(Date.now() - 10 * 60_000));
+		const runs = Container.get(ModelComparisonRunRepository);
+		const rows = await runs.insertMany(
+			[0, 1, 2].map((repeatIndex) => ({
+				comparisonId: stale.id,
+				goldCaseId: null,
+				originalThreadId: 'thread-1',
+				caseTitle: 'Where is my order?',
+				modelKey: 'openai/gpt-4o@cred-1',
+				model: 'openai/gpt-4o',
+				isBaseline: false,
+				repeatIndex,
+			})),
+		);
+		await runs.update(rows[1].id, { status: 'running' });
+		await runs.update(rows[2].id, { status: 'completed' });
+
+		await repo().markStaleAsFailed(new Date(Date.now() - 2 * 60_000), 'The instance stopped.');
+
+		const statuses = (await runs.listByComparison(stale.id))
+			.sort((a, b) => a.repeatIndex - b.repeatIndex)
+			.map(({ status }) => status);
+		expect(statuses).toEqual(['cancelled', 'cancelled', 'completed']);
+	});
+
 	it('keeps a comparison whose job writes a heartbeat', async () => {
-		const { owner, project, agent } = await setup();
+		const { owner, agent } = await setup();
 		const running = await create(agent.id, owner.id);
 		await repo().update(running.id, { status: 'running' });
 		await setHeartbeat(running.id, new Date(Date.now() - 10 * 60_000));
@@ -207,7 +236,7 @@ describe('ModelComparisonRepository', () => {
 	});
 
 	it('does not touch a finished comparison', async () => {
-		const { owner, project, agent } = await setup();
+		const { owner, agent } = await setup();
 		const completed = await create(agent.id, owner.id);
 		await repo().update(completed.id, { status: 'completed' });
 		const old = new Date('2026-01-01T00:00:00.000Z');
@@ -221,7 +250,7 @@ describe('ModelComparisonRepository', () => {
 	});
 
 	it('tells whether an agent has a queued or running comparison', async () => {
-		const { owner, project, agent, other } = await setup();
+		const { owner, agent, other } = await setup();
 		const created = await create(agent.id, owner.id);
 
 		expect(await repo().hasUnfinished(agent.id)).toBe(true);
@@ -235,7 +264,7 @@ describe('ModelComparisonRepository', () => {
 	});
 
 	it('removes a comparison with its runs and recordings, only for its agent', async () => {
-		const { owner, project, agent, other } = await setup();
+		const { owner, agent, other } = await setup();
 		const created = await create(agent.id, owner.id);
 		const [run] = await Container.get(ModelComparisonRunRepository).insertMany([
 			{
@@ -273,7 +302,7 @@ describe('ModelComparisonRepository', () => {
 
 describe('ModelComparisonRunRepository', () => {
 	it('inserts queued runs with ids and defaults, patches them and lists them', async () => {
-		const { owner, project, agent } = await setup();
+		const { owner, agent } = await setup();
 		const comparison = await Container.get(ModelComparisonRepository).create({
 			agentId: agent.id,
 			createdBy: owner.id,
@@ -322,7 +351,7 @@ describe('ModelComparisonRunRepository', () => {
 	});
 
 	it('counts the runs and the finished runs of several comparisons in one call', async () => {
-		const { owner, project, agent } = await setup();
+		const { owner, agent } = await setup();
 		const comparisons = Container.get(ModelComparisonRepository);
 		const create = async () =>
 			await comparisons.create({
@@ -367,7 +396,7 @@ describe('ModelComparisonRunRepository', () => {
 
 describe('ModelComparisonRecordingRepository', () => {
 	it('saves, replaces, loads and removes the entries of a recording', async () => {
-		const { owner, project, agent } = await setup();
+		const { owner, agent } = await setup();
 		const comparison = await Container.get(ModelComparisonRepository).create({
 			agentId: agent.id,
 			createdBy: owner.id,

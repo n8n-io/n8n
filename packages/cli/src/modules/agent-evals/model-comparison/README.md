@@ -93,9 +93,15 @@ All routes are under `/projects/:projectId/agents/v2/:agentId`. Every handler ch
   another main runs it.
 - The baseline is the saved model of the agent. A candidate that is the same model with the same credential
   is refused.
-- The achieved rate is achieved runs divided by finished runs. Inconclusive and failed runs count as not
-  achieved, and the report shows them apart. Means use completed runs only. A cost that has no price is
-  shown as n/a with the number of runs it covers.
+- The achieved rate is achieved runs divided by achieved, not achieved and agent error runs. Inconclusive
+  runs and the other failed runs (the simulated user or the replay failed) are not in it, and the report
+  shows them apart. Means use completed runs only. The mean latency leaves out the first baseline run of
+  each case: it reads from the real services, and the other runs read from the gym. A cost that has no
+  price is shown as n/a with the number of runs it covers.
+- Every run of a case is graded against the goal of the original session. The goal check does not look
+  for the goal again in the replay, so the simulated user cannot change it.
+- A user only sees and replays the gold cases whose original session they can open. The other cases are
+  skipped with a reason and no title.
 
 ## Limits
 

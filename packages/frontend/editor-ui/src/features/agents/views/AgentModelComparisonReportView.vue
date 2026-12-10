@@ -143,9 +143,11 @@ function openSession(threadId: string) {
 						>
 							<N8nText size="small" color="text-base">
 								{{
-									i18n.baseText('agentComparison.report.skippedCase', {
-										interpolate: { title: skipped.caseTitle, reason: skipped.reason },
-									})
+									skipped.caseTitle
+										? i18n.baseText('agentComparison.report.skippedCase', {
+												interpolate: { title: skipped.caseTitle, reason: skipped.reason },
+											})
+										: skipped.reason
 								}}
 							</N8nText>
 						</li>

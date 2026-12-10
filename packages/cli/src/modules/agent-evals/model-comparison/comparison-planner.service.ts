@@ -21,14 +21,19 @@ import {
 	MIN_REPEATS,
 	DEFAULT_REPEATS,
 } from './constants';
+import { BUDGET_USED_UP, ComparisonBudget } from './comparison-budget';
 import { modelKeyOf } from './model-key';
 import { DbGoldCaseSource } from '../gold-case/gold-case-source';
+import { ReadableSessions } from '../gold-case/readable-sessions';
 import { GoldCaseRepository, type GoldCaseRow } from '../repositories/gold-case.repository';
 import { SessionGoalChecker } from '../session-goal/session-goal-checker.service';
 
 const TITLE_LENGTH = 140;
 const GOAL_LOOKUP_PARALLELISM = 5;
 const MAX_SKIP_REASONS = 3;
+
+export const UNREADABLE_SESSION_REASON =
+	'You cannot open the original session of this gold case, or it was deleted.';
 
 export interface PlannedCase {
 	goldCaseId: string;
@@ -50,11 +55,11 @@ export interface ComparisonPlan {
 
 type GoalOutcome = { goal: string } | { reason: string };
 
-/** The error when no gold case has a goal. It names up to three of the reasons. */
+/** The error when every gold case is skipped. It names up to three of the reasons. */
 export function noCaseToReplay(skipped: SkippedCase[]): BadRequestError {
 	const reasons = [...new Set(skipped.map(({ reason }) => reason))].slice(0, MAX_SKIP_REASONS);
 	return new BadRequestError(
-		`No gold case to replay: no goal was found for any of them. ${reasons.join(' ')}`.trim(),
+		`No gold case to replay: every gold case was skipped. ${reasons.join(' ')}`.trim(),
 	);
 }
 
@@ -74,6 +79,8 @@ export class ModelComparisonPlanner {
 		private readonly goalChecker: SessionGoalChecker,
 		private readonly credentialsService: CredentialsService,
 		private readonly globalConfig: GlobalConfig,
+		private readonly readableSessions: ReadableSessions,
+		private readonly budget: ComparisonBudget,
 	) {}
 
 	async plan(
@@ -124,10 +131,28 @@ export class ModelComparisonPlanner {
 			);
 		}
 
-		const rows = await this.selectCases(agentId, input.goldCaseIds);
-		if (rows.length === 0) {
+		const selected = await this.selectCases(agentId, input.goldCaseIds);
+		if (selected.length === 0) {
 			throw new BadRequestError('No gold case to replay. Mark a session as a gold case first.');
 		}
+		// A replay sends the stored messages again, so a case is only for a user who can open its session.
+		const readable = await this.readableSessions.of(
+			user.id,
+			projectId,
+			agentId,
+			selected.map(({ threadId }) => threadId),
+		);
+		const rows = selected.filter(({ threadId }) => readable.has(threadId));
+		const unreadable: SkippedCase[] = selected
+			.filter(({ threadId }) => !readable.has(threadId))
+			// No title: it is text of a session that the user cannot open.
+			.map(({ id, threadId }) => ({
+				goldCaseId: id,
+				threadId,
+				caseTitle: '',
+				reason: UNREADABLE_SESSION_REASON,
+			}));
+		if (rows.length === 0) throw noCaseToReplay(unreadable);
 		const runsPerCase = (1 + candidates.length) * repeats;
 		if (rows.length * runsPerCase > MAX_RUNS_PER_COMPARISON) {
 			throw new BadRequestError(
@@ -137,10 +162,14 @@ export class ModelComparisonPlanner {
 		await this.assertCredentials(user, projectId, agentId, candidates);
 
 		const planned = rows.map((row) => this.toPlannedCase(row));
-		const { cases, skipped } = options.resolveGoals
+		const resolved = options.resolveGoals
 			? await this.resolveGoals(user, projectId, agentId, planned)
 			: { cases: planned, skipped: [] };
+		const { cases } = resolved;
+		const skipped = [...unreadable, ...resolved.skipped];
 		if (cases.length === 0) throw noCaseToReplay(skipped);
+		const estimatedCostUsd = await this.estimateCost(cases, runsPerCase);
+		await this.assertWithinBudget(agentId, projectId, estimatedCostUsd);
 
 		return {
 			baseline,
@@ -149,8 +178,27 @@ export class ModelComparisonPlanner {
 			cases,
 			skipped,
 			totalRuns: cases.length * runsPerCase,
-			estimatedCostUsd: await this.estimateCost(cases, runsPerCase),
+			estimatedCostUsd,
 		};
+	}
+
+	/**
+	 * Replays count against the monthly budget of the agent. A comparison that the budget stops halfway
+	 * gives no result, so it does not start when the estimate is more than what is left.
+	 */
+	private async assertWithinBudget(
+		agentId: string,
+		projectId: string,
+		estimatedCostUsd: number | null,
+	): Promise<void> {
+		const remaining = await this.budget.remainingUsd(agentId, projectId);
+		if (remaining === null) return;
+		if (remaining <= 0) throw new BadRequestError(BUDGET_USED_UP);
+		if (estimatedCostUsd !== null && estimatedCostUsd > remaining) {
+			throw new BadRequestError(
+				`This comparison costs about $${estimatedCostUsd.toFixed(2)}. The agent has $${remaining.toFixed(2)} left of its monthly budget. Pick fewer cases, models or repeats, or raise the budget.`,
+			);
+		}
 	}
 
 	private async baselineOf(agentId: string, projectId: string): Promise<ModelRef> {

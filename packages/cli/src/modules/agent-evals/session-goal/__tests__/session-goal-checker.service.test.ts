@@ -29,6 +29,6 @@ describe('SessionGoalChecker', () => {
 		const checked = await new SessionGoalChecker(logger, resolver).check(session, ctx);
 
 		expect(checked).toBe(result);
-		expect(checkSessionGoal).toHaveBeenCalledWith({ resolver, logger }, session, ctx);
+		expect(checkSessionGoal).toHaveBeenCalledWith({ resolver, logger }, session, ctx, undefined);
 	});
 });

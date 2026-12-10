@@ -8,6 +8,7 @@ import type { AgentExecutionService } from '@/modules/agents/agent-execution.ser
 import type { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
 
 import type { GoldCaseSource } from '../../gold-case/gold-case-source';
+import type { ReadableSessions } from '../../gold-case/readable-sessions';
 import type { SessionGoalChecker } from '../../session-goal/session-goal-checker.service';
 import type { GoldCaseRepository, GoldCaseRow } from '../../repositories/gold-case.repository';
 import {
@@ -17,7 +18,8 @@ import {
 	MIN_REPEATS,
 	DEFAULT_REPEATS,
 } from '../constants';
-import { ModelComparisonPlanner } from '../comparison-planner.service';
+import type { ComparisonBudget } from '../comparison-budget';
+import { ModelComparisonPlanner, UNREADABLE_SESSION_REASON } from '../comparison-planner.service';
 
 const { createProviderMock } = vi.hoisted(() => ({ createProviderMock: vi.fn() }));
 vi.mock('@/modules/agents/utils/agent-credential-provider', () => ({
@@ -54,6 +56,8 @@ describe('ModelComparisonPlanner', () => {
 	const checker = mock<SessionGoalChecker>();
 	const globalConfig = { executions: { mode: 'regular' } } as unknown as GlobalConfig;
 	const provider = { list: vi.fn() };
+	const readableSessions = mock<ReadableSessions>();
+	const budget = mock<ComparisonBudget>();
 
 	const planner = () =>
 		new ModelComparisonPlanner(
@@ -65,6 +69,8 @@ describe('ModelComparisonPlanner', () => {
 			checker,
 			{} as never,
 			globalConfig,
+			readableSessions,
+			budget,
 		);
 
 	const plan = async (
@@ -87,6 +93,8 @@ describe('ModelComparisonPlanner', () => {
 			rows(5).filter((r) => ids.includes(r.id)),
 		);
 		createProviderMock.mockReturnValue(provider);
+		readableSessions.of.mockImplementation(async (_user, _project, _agent, ids) => new Set(ids));
+		budget.remainingUsd.mockResolvedValue(null);
 		provider.list.mockResolvedValue([{ id: 'cred-1' }, { id: 'cred-2' }]);
 		usage.findUsageByThreadId.mockResolvedValue([{ cost: 0.1 }] as never);
 		getThreadDetail.mockResolvedValue({
@@ -400,6 +408,58 @@ describe('ModelComparisonPlanner', () => {
 			usage.findUsageByThreadId.mockResolvedValue([]);
 
 			expect((await plan({})).estimatedCostUsd).toBeNull();
+		});
+	});
+
+	describe('session access', () => {
+		it('skips a case whose session the user cannot read, with no title', async () => {
+			readableSessions.of.mockResolvedValue(new Set(['thread-c001']));
+
+			const result = await plan({});
+
+			expect(readableSessions.of).toHaveBeenCalledWith('user-1', 'project-1', 'agent-1', [
+				'thread-c000',
+				'thread-c001',
+			]);
+			expect(result.cases.map(({ goldCaseId }) => goldCaseId)).toEqual(['c001']);
+			expect(result.skipped).toEqual([
+				{
+					goldCaseId: 'c000',
+					threadId: 'thread-c000',
+					caseTitle: '',
+					reason: UNREADABLE_SESSION_REASON,
+				},
+			]);
+		});
+
+		it('replays no stored message of a session that the user cannot read', async () => {
+			readableSessions.of.mockResolvedValue(new Set());
+
+			await expect(plan({}, { resolveGoals: false })).rejects.toThrow(UNREADABLE_SESSION_REASON);
+			expect(checker.check).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('the budget', () => {
+		it('starts a comparison that the monthly budget covers', async () => {
+			budget.remainingUsd.mockResolvedValue(10);
+
+			const result = await plan({});
+
+			expect(result.estimatedCostUsd).toBeCloseTo(0.1 * 2 * DEFAULT_REPEATS * 2);
+		});
+
+		it('refuses a comparison that costs more than what is left of the budget', async () => {
+			budget.remainingUsd.mockResolvedValue(0.05);
+
+			await expect(plan({})).rejects.toThrow(/left of its monthly budget/);
+		});
+
+		it('refuses a comparison when the budget is used up, also with no estimate', async () => {
+			usage.findUsageByThreadId.mockResolvedValue([]);
+			budget.remainingUsd.mockResolvedValue(0);
+
+			await expect(plan({})).rejects.toThrow(/monthly budget of the agent is used up/);
 		});
 	});
 });

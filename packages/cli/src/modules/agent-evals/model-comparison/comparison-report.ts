@@ -26,12 +26,23 @@ const difference = (value: number | null, base: number | null): number | null =>
 const percentOf = (change: number | null, base: number | null): number | null =>
 	change === null || base === null || base === 0 ? null : (change / base) * 100;
 
+/** The run that records the reads of its case. Every other run of the case replays them. */
+const isRecordingRun = (run: RunRow): boolean => run.isBaseline && run.repeatIndex === 0;
+
 function aggregateModel(ref: ModelRef, isBaseline: boolean, runs: RunRow[]): ModelAggregate {
 	const finished = runs.filter((run) => run.status === 'completed' || run.status === 'failed');
 	const completed = finished.filter((run) => run.status === 'completed');
 	const achieved = completed.filter((run) => run.verdict === 'achieved').length;
 	const notAchieved = completed.filter((run) => run.verdict === 'not_achieved').length;
 	const costs = known(completed.map((run) => run.costUsd));
+	// A failure of the model under test counts against it. A failure of the simulated user, or of the
+	// replay itself, says nothing about the model.
+	const agentErrors = finished.filter(
+		(run) => run.status === 'failed' && run.stopReason === 'agent_error',
+	).length;
+	const graded = achieved + notAchieved + agentErrors;
+	// The first baseline run of a case records the reads from the real services, so it is slower.
+	const timed = completed.filter((run) => !isRecordingRun(run));
 
 	return {
 		modelKey: modelKeyOf(ref),
@@ -43,10 +54,10 @@ function aggregateModel(ref: ModelRef, isBaseline: boolean, runs: RunRow[]): Mod
 		// A completed run with no verdict is a run that the goal check did not grade.
 		inconclusive: completed.length - achieved - notAchieved,
 		failed: finished.length - completed.length,
-		achievedRate: finished.length === 0 ? null : achieved / finished.length,
+		achievedRate: graded === 0 ? null : achieved / graded,
 		costRuns: costs.length,
 		meanCostUsd: mean(costs),
-		meanLatencyMs: mean(known(completed.map((run) => run.latencyMs))),
+		meanLatencyMs: mean(known(timed.map((run) => run.latencyMs))),
 		meanTotalTokens: mean(known(completed.map((run) => run.totalTokens))),
 		meanDeviations: mean(completed.map((run) => run.deviations)),
 		totalDeviations: completed.reduce((sum, run) => sum + run.deviations, 0),
@@ -105,8 +116,10 @@ function buildCases(runs: RunRow[]): ModelComparisonCaseRow[] {
 
 /**
  * The report of a comparison, computed from its rows. Finished runs are completed or failed runs. The
- * achieved rate counts inconclusive and failed runs as not achieved, and the report shows them apart.
- * Means use completed runs only, and a mean of an unknown value says how many runs it uses.
+ * achieved rate is achieved runs divided by achieved, not achieved and agent error runs. Inconclusive
+ * runs and other failures are not in it, and the report shows them apart. Means use completed runs
+ * only, and a mean of an unknown value says how many runs it uses. The mean latency leaves out the
+ * recording runs.
  */
 export function buildReport(comparison: ComparisonRow, runs: RunRow[]): ModelComparisonReport {
 	const refs: Array<{ ref: ModelRef; isBaseline: boolean }> = [

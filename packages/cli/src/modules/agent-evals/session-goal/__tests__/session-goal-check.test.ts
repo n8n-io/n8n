@@ -152,6 +152,19 @@ describe('checkSessionGoal', () => {
 		expect(prompt).toContain('Assistant: Booked room 4.');
 	});
 
+	it('grades against a given goal and keeps it, also when the reply names another goal', async () => {
+		llmMock.mockResolvedValue({
+			text: JSON.stringify({ goal: 'Cancel a room', verdict: 'achieved', reason: 'Booked.' }),
+		});
+
+		const result = await checkSessionGoal(deps, session(), ctx, 'Book a room for Friday');
+
+		expect(result).toMatchObject({ goal: 'Book a room for Friday', verdict: 'achieved' });
+		const prompt = String(llmMock.mock.calls[0][0]);
+		expect(prompt).toContain('Book a room for Friday');
+		expect(prompt).not.toMatch(/last goal that the user stated/i);
+	});
+
 	it('returns status error for a session that cannot be read, without throwing', async () => {
 		const malformed = turn({ userMessage: null, inputMessages: [{ content: undefined }] as never });
 

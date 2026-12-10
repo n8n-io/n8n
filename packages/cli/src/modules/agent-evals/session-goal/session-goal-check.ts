@@ -44,7 +44,8 @@ interface Captured {
 }
 
 /**
- * Reads a session, finds the goal of the user, and says whether the goal was reached. Never throws:
+ * Reads a session, finds the goal of the user (or takes `goal`), and says whether the goal was
+ * reached. Never throws:
  * a failure is returned as `status: 'error'`, because the check runs on top of a session that already
  * ended. A reply that cannot be read is `inconclusive`, never `not_achieved`.
  */
@@ -52,6 +53,7 @@ export async function checkSessionGoal(
 	{ resolver, logger }: CheckDependencies,
 	session: AgentSessionDetail,
 	ctx: CheckerContext,
+	goal?: string,
 ): Promise<SessionGoalResult> {
 	const started = Date.now();
 	try {
@@ -74,7 +76,7 @@ export async function checkSessionGoal(
 		const captured: Captured = { reply: null, usage: null, latencyMs: 0 };
 		const judge = new Eval('session-goal').model(model).judge(async ({ llm }) => {
 			const calledAt = Date.now();
-			const result = await llm(buildSessionGoalPrompt(transcript));
+			const result = await llm(buildSessionGoalPrompt(transcript, goal));
 			captured.latencyMs = Date.now() - calledAt;
 			captured.usage = result.usage
 				? {
@@ -84,7 +86,7 @@ export async function checkSessionGoal(
 						cost: result.usage.cost ?? null,
 					}
 				: null;
-			captured.reply = parseSessionGoalReply(result.text);
+			captured.reply = parseSessionGoalReply(result.text, goal);
 			// The handler must return a score. The check reads the verdict from the reply instead.
 			return {
 				pass: captured.reply?.verdict === 'achieved',

@@ -8,6 +8,7 @@ import { AgentExecutionService } from '@/modules/agents/agent-execution.service'
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { toAgentSessionDetail } from '@/modules/agents/agent-session-read';
 
+import { ReadableSessions } from './readable-sessions';
 import { userMessagesOf } from './user-messages';
 import { assertAgentInProject } from '../agent-access';
 import { GoldCaseRepository } from '../repositories/gold-case.repository';
@@ -21,6 +22,7 @@ export class GoldCaseService {
 		private readonly repository: GoldCaseRepository,
 		private readonly executionService: AgentExecutionService,
 		private readonly agents: AgentRepository,
+		private readonly readableSessions: ReadableSessions,
 	) {}
 
 	/**
@@ -64,14 +66,23 @@ export class GoldCaseService {
 		return { state };
 	}
 
-	async list(projectId: string, agentId: string): Promise<GoldCaseRecord[]> {
+	/** Only the cases whose session the user can read: a case shows the text of its session. */
+	async list(user: User, projectId: string, agentId: string): Promise<GoldCaseRecord[]> {
 		await assertAgentInProject(this.agents, projectId, agentId);
 		const rows = await this.repository.listByAgent(agentId);
-		return rows.map(({ id, threadId, state, userMessages }) => ({
-			id,
-			threadId,
-			state,
-			firstUserMessage: truncate(userMessages[0] ?? '', FIRST_MESSAGE_LENGTH),
-		}));
+		const readable = await this.readableSessions.of(
+			user.id,
+			projectId,
+			agentId,
+			rows.map(({ threadId }) => threadId),
+		);
+		return rows
+			.filter(({ threadId }) => readable.has(threadId))
+			.map(({ id, threadId, state, userMessages }) => ({
+				id,
+				threadId,
+				state,
+				firstUserMessage: truncate(userMessages[0] ?? '', FIRST_MESSAGE_LENGTH),
+			}));
 	}
 }

@@ -17,7 +17,17 @@ export class SessionGoalChecker {
 		private readonly resolver: AgentOwnModelResolver,
 	) {}
 
-	async check(session: AgentSessionDetail, ctx: CheckerContext): Promise<SessionGoalResult> {
-		return await checkSessionGoal({ resolver: this.resolver, logger: this.logger }, session, ctx);
+	/** With a `goal`, the check grades the session against it and does not look for the goal. */
+	async check(
+		session: AgentSessionDetail,
+		ctx: CheckerContext,
+		goal?: string,
+	): Promise<SessionGoalResult> {
+		return await checkSessionGoal(
+			{ resolver: this.resolver, logger: this.logger },
+			session,
+			ctx,
+			goal,
+		);
 	}
 }

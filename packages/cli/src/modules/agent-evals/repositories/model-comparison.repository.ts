@@ -5,6 +5,7 @@ import { DataSource, In, LessThan } from '@n8n/typeorm';
 import { validate as isUuid, v7 as uuidv7 } from 'uuid';
 
 import { AgentModelComparison } from '../entities/agent-model-comparison.entity';
+import { AgentModelComparisonRun } from '../entities/agent-model-comparison-run.entity';
 
 class ModelComparisonTable extends BaseRepository<AgentModelComparison> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -81,21 +82,35 @@ export class ModelComparisonRepository {
 
 	/**
 	 * Ends the unfinished comparisons with no heartbeat since `cutoff`: no instance runs their job. A
-	 * comparison that another instance runs has a recent heartbeat, so it stays. Returns how many it ended.
+	 * comparison that another instance runs has a recent heartbeat, so it stays. Its queued and running
+	 * runs are cancelled in the same transaction, so the report shows no run as running. Returns how
+	 * many comparisons it ended.
 	 */
 	async markStaleAsFailed(
 		cutoff: Date,
 		error: string,
 		ctx: OperationContext = {},
 	): Promise<number> {
-		const result = await this.table
-			.managerFor(ctx)
-			.update(
-				AgentModelComparison,
-				{ status: In(UNFINISHED), updatedAt: LessThan(cutoff) },
-				{ status: 'failed', error, finishedAt: new Date() },
+		return await this.table.runInTransaction(ctx, async (manager) => {
+			const stale = await manager.find(AgentModelComparison, {
+				select: { id: true },
+				where: { status: In(UNFINISHED), updatedAt: LessThan(cutoff) },
+			});
+			if (stale.length === 0) return 0;
+			const ids = stale.map(({ id }) => id);
+			const finishedAt = new Date();
+			await manager.update(
+				AgentModelComparisonRun,
+				{ comparisonId: In(ids), status: In(UNFINISHED) },
+				{ status: 'cancelled', finishedAt },
 			);
-		return result.affected ?? 0;
+			const result = await manager.update(
+				AgentModelComparison,
+				{ id: In(ids), status: In(UNFINISHED) },
+				{ status: 'failed', error, finishedAt },
+			);
+			return result.affected ?? 0;
+		});
 	}
 
 	/** `true` when the agent has a comparison that is queued or running. */

@@ -118,11 +118,15 @@ export interface ModelAggregate {
 	/** Completed runs that the goal check could not grade, and runs where it did not run. */
 	inconclusive: number;
 	failed: number;
-	/** Achieved runs divided by finished runs. Inconclusive and failed runs count as not achieved. */
+	/**
+	 * Achieved runs divided by achieved, not achieved and agent error runs. Inconclusive runs and the
+	 * other failed runs (the simulated user or the replay failed) are not in it.
+	 */
 	achievedRate: number | null;
 	/** Completed runs with a known cost. The mean of the cost uses only these. */
 	costRuns: number;
 	meanCostUsd: number | null;
+	/** Completed runs, without the first baseline run of each case: it reads from the real services. */
 	meanLatencyMs: number | null;
 	meanTotalTokens: number | null;
 	/** Reads that the run asked for and the recording did not hold. Completed runs only. */

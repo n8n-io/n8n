@@ -78,7 +78,7 @@ describe('buildReport', () => {
 			run({ verdict: 'achieved' }),
 			run({ verdict: 'not_achieved' }),
 			run({ verdict: 'inconclusive' }),
-			run({ status: 'failed', verdict: null, costUsd: null }),
+			run({ status: 'failed', stopReason: 'agent_error', verdict: null, costUsd: null }),
 		]);
 
 		expect(aggregate(report, CANDIDATE_KEY)).toMatchObject({
@@ -87,14 +87,39 @@ describe('buildReport', () => {
 			notAchieved: 1,
 			inconclusive: 1,
 			failed: 1,
-			achievedRate: 0.4,
+			achievedRate: 0.5,
 		});
 	});
 
-	it('counts a completed run with no verdict as inconclusive', () => {
+	it('leaves a failure of the simulated user or of the replay out of the achieved rate', () => {
+		const report = buildReport(comparison(), [
+			run({ verdict: 'achieved' }),
+			run({ verdict: 'not_achieved' }),
+			run({ status: 'failed', stopReason: 'user_error', verdict: null }),
+			run({ status: 'failed', stopReason: null, verdict: null }),
+		]);
+
+		expect(aggregate(report, CANDIDATE_KEY)).toMatchObject({ failed: 2, achievedRate: 0.5 });
+	});
+
+	it('counts a completed run with no verdict as inconclusive, not in the rate', () => {
 		const report = buildReport(comparison(), [run({ verdict: null })]);
 
-		expect(aggregate(report, CANDIDATE_KEY)).toMatchObject({ inconclusive: 1, achievedRate: 0 });
+		expect(aggregate(report, CANDIDATE_KEY)).toMatchObject({
+			inconclusive: 1,
+			achievedRate: null,
+		});
+	});
+
+	it('leaves the recording run of each case out of the baseline latency', () => {
+		const report = buildReport(comparison(), [
+			baselineRun({ repeatIndex: 0, latencyMs: 9000 }),
+			baselineRun({ repeatIndex: 1, latencyMs: 1000 }),
+			baselineRun({ repeatIndex: 0, latencyMs: 9000, originalThreadId: 'thread-2' }),
+			baselineRun({ repeatIndex: 1, latencyMs: 3000, originalThreadId: 'thread-2' }),
+		]);
+
+		expect(aggregate(report, BASELINE_KEY).meanLatencyMs).toBe(2000);
 	});
 
 	it('gives null for the rate and the means of a model with no finished run', () => {
@@ -168,8 +193,8 @@ describe('buildReport', () => {
 
 	it('gives no delta for the baseline and the difference from the baseline for a candidate', () => {
 		const report = buildReport(comparison(), [
-			baselineRun({ costUsd: 0.4, latencyMs: 2000, verdict: 'achieved' }),
-			baselineRun({ costUsd: 0.4, latencyMs: 2000, verdict: 'not_achieved' }),
+			baselineRun({ repeatIndex: 1, costUsd: 0.4, latencyMs: 2000, verdict: 'achieved' }),
+			baselineRun({ repeatIndex: 2, costUsd: 0.4, latencyMs: 2000, verdict: 'not_achieved' }),
 			run({ costUsd: 0.1, latencyMs: 3000, verdict: 'achieved' }),
 			run({ costUsd: 0.1, latencyMs: 3000, verdict: 'achieved' }),
 		]);

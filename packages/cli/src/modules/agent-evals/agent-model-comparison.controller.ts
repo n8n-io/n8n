@@ -56,7 +56,7 @@ export class AgentModelComparisonController {
 	async listGoldCases(req: AuthenticatedRequest<AgentParam>): Promise<GoldCaseRecord[]> {
 		await this.flagGate.assertEnabled(req.user);
 		const { projectId, agentId } = req.params;
-		return await this.goldCases.list(projectId, agentId);
+		return await this.goldCases.list(req.user, projectId, agentId);
 	}
 
 	// ---- model comparisons ----

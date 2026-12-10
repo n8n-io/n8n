@@ -11,6 +11,7 @@ import { AgentExecutionThreadRepository } from '@/modules/agents/repositories/ag
 import { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
 import { ReplayRecording, ReplayStore } from '@/modules/mcp-guard/replay-store';
 
+import { BUDGET_USED_UP, ComparisonBudget } from './comparison-budget';
 import {
 	ModelComparisonPlanner,
 	noCaseToReplay,
@@ -44,6 +45,8 @@ interface Job {
 	plan: ComparisonPlan;
 	candidatesByKey: Map<string, ModelRef>;
 	signal: AbortSignal;
+	/** Set when the monthly budget of the agent is used up. No run starts after that. */
+	budgetUsedUp: boolean;
 }
 
 interface RunningJob {
@@ -53,6 +56,9 @@ interface RunningJob {
 }
 
 type ReadsMode = 'record' | 'replay';
+
+export const NO_RECORDING_REASON =
+	'Not run: the recording run of this case failed, so there are no recorded reads to replay.';
 
 const sumKnown = (values: Array<number | null>): number | null => {
 	const known = values.filter((value): value is number => value !== null);
@@ -85,6 +91,7 @@ export class ModelComparisonRunner {
 		private readonly executionRepository: AgentExecutionRepository,
 		private readonly goalChecker: SessionGoalChecker,
 		private readonly threads: AgentExecutionThreadRepository,
+		private readonly budget: ComparisonBudget,
 	) {}
 
 	/**
@@ -146,6 +153,7 @@ export class ModelComparisonRunner {
 			plan,
 			candidatesByKey: new Map(plan.candidates.map((ref) => [modelKeyOf(ref), ref])),
 			signal: controller.signal,
+			budgetUsedUp: false,
 		}).finally(() => this.jobs.delete(comparison.id));
 		this.jobs.set(comparison.id, { controller, done });
 		return { id: comparison.id };
@@ -254,12 +262,9 @@ export class ModelComparisonRunner {
 		try {
 			await this.comparisons.update(comparisonId, { status: 'running', startedAt: new Date() });
 			// The runs are made when the goals are known, so a skipped case has no runs.
-			const { cases, skipped } = await this.planner.resolveGoals(
-				user,
-				projectId,
-				agentId,
-				job.plan.cases,
-			);
+			const resolved = await this.planner.resolveGoals(user, projectId, agentId, job.plan.cases);
+			const { cases } = resolved;
+			const skipped = [...job.plan.skipped, ...resolved.skipped];
 			if (skipped.length > 0) await this.comparisons.update(comparisonId, { skipped });
 			if (cases.length === 0) throw noCaseToReplay(skipped);
 			const plan = { ...job.plan, cases };
@@ -267,27 +272,41 @@ export class ModelComparisonRunner {
 				? []
 				: await this.runs.insertMany(this.runRows(comparisonId, plan));
 			for (const planned of plan.cases) {
-				if (signal.aborted) break;
+				if (signal.aborted || job.budgetUsedUp) break;
 				const caseRows = rows.filter((row) => row.goldCaseId === planned.goldCaseId);
 				const first = caseRows.find((row) => row.isBaseline && row.repeatIndex === 0);
-				if (first) await this.executeRun(job, planned, first, 'record');
-				// The other runs need the recording that the first baseline run saved.
+				const others = caseRows.filter((row) => row !== first);
+				// The other runs need the recording that the first baseline run saved. Without it, every
+				// read goes to the real service at another time, so the runs do not compare.
+				if (first && !(await this.executeRun(job, planned, first, 'record'))) {
+					if (!signal.aborted && !job.budgetUsedUp) {
+						await this.cancelRuns(others, NO_RECORDING_REASON);
+					}
+					continue;
+				}
 				const limit = pLimit(MAX_PARALLEL_RUNS);
 				await Promise.all(
-					caseRows
-						.filter((row) => row !== first)
-						.map(
-							async (row) =>
-								await limit(async () => {
-									if (!signal.aborted) await this.executeRun(job, planned, row, 'replay');
-								}),
-						),
+					others.map(
+						async (row) =>
+							await limit(async () => {
+								if (!signal.aborted && !job.budgetUsedUp) {
+									await this.executeRun(job, planned, row, 'replay');
+								}
+							}),
+					),
 				);
 			}
 			if (signal.aborted) {
 				await this.cancelUnfinished(comparisonId);
 				await this.comparisons.update(comparisonId, {
 					status: 'cancelled',
+					finishedAt: new Date(),
+				});
+			} else if (job.budgetUsedUp) {
+				await this.cancelUnfinished(comparisonId, BUDGET_USED_UP);
+				await this.comparisons.update(comparisonId, {
+					status: 'failed',
+					error: BUDGET_USED_UP,
 					finishedAt: new Date(),
 				});
 			} else {
@@ -319,28 +338,45 @@ export class ModelComparisonRunner {
 		}
 	}
 
-	private async cancelUnfinished(comparisonId: string): Promise<void> {
+	private async cancelUnfinished(comparisonId: string, error?: string): Promise<void> {
 		const rows = await this.runs.listByComparison(comparisonId);
-		await Promise.all(
-			rows
-				.filter((row) => row.status === 'queued' || row.status === 'running')
-				.map(
-					async (row) =>
-						await this.runs.update(row.id, { status: 'cancelled', finishedAt: new Date() }),
-				),
+		await this.cancelRuns(
+			rows.filter((row) => row.status === 'queued' || row.status === 'running'),
+			error,
 		);
 	}
 
+	private async cancelRuns(rows: RunRow[], error?: string): Promise<void> {
+		await Promise.all(
+			rows.map(
+				async (row) =>
+					await this.runs.update(row.id, {
+						status: 'cancelled',
+						...(error ? { error } : {}),
+						finishedAt: new Date(),
+					}),
+			),
+		);
+	}
+
+	/**
+	 * Runs one replay and stores its row. Returns `true` when the run completed and its reads are stored,
+	 * so the other runs of the case can replay them.
+	 */
 	private async executeRun(
 		job: Job,
 		planned: PlannedCase,
 		row: RunRow,
 		mode: ReadsMode,
-	): Promise<void> {
+	): Promise<boolean> {
 		const { agentId, projectId, user, comparisonId, signal } = job;
 		const recordingId = `${comparisonId}:${planned.goldCaseId}`;
 		let guardRunId: string | undefined;
 		try {
+			if (await this.budgetIsUsedUp(job)) {
+				await this.cancelRuns([row], BUDGET_USED_UP);
+				return false;
+			}
 			await this.runs.update(row.id, { status: 'running', startedAt: new Date() });
 			const modelOverride = row.isBaseline ? undefined : job.candidatesByKey.get(row.modelKey);
 			if (!row.isBaseline && !modelOverride) {
@@ -366,13 +402,18 @@ export class ModelComparisonRunner {
 					sessionId: conversation.sessionId,
 					finishedAt: new Date(),
 				});
-				return;
+				return false;
 			}
 
 			const reads = await this.finishReads(guardRunId, mode, recordingId);
 			const usage = await this.usageOf(conversation.sessionId);
+			// Every run of a case is graded against the goal of the original session, so rates compare.
 			const judged = conversation.session
-				? await this.goalChecker.check(conversation.session, { agentId, projectId, user })
+				? await this.goalChecker.check(
+						conversation.session,
+						{ agentId, projectId, user },
+						planned.goal,
+					)
 				: null;
 			// A cancel can come while the goal check runs. A cancelled run is never written as completed.
 			if (signal.aborted) {
@@ -381,10 +422,21 @@ export class ModelComparisonRunner {
 					sessionId: conversation.sessionId,
 					finishedAt: new Date(),
 				});
-				return;
+				return false;
 			}
 			const failed =
 				conversation.stopReason === 'agent_error' || conversation.stopReason === 'user_error';
+			// The budget stops a turn with an error. Such a run is not a failure of the model.
+			if (failed && (await this.budgetIsUsedUp(job, true))) {
+				await this.runs.update(row.id, {
+					status: 'cancelled',
+					stopReason: conversation.stopReason,
+					sessionId: conversation.sessionId,
+					error: BUDGET_USED_UP,
+					finishedAt: new Date(),
+				});
+				return false;
+			}
 			await this.runs.update(row.id, {
 				status: failed ? 'failed' : 'completed',
 				stopReason: conversation.stopReason,
@@ -398,17 +450,39 @@ export class ModelComparisonRunner {
 				error: failed ? (conversation.error ?? null) : reads.warning,
 				finishedAt: new Date(),
 			});
+			return !failed && reads.warning === null;
 		} catch (error) {
 			const patch: RunPatch = signal.aborted
 				? { status: 'cancelled', finishedAt: new Date() }
-				: { status: 'failed', error: getErrorMessage(error), finishedAt: new Date() };
+				: (await this.budgetIsUsedUp(job, true))
+					? { status: 'cancelled', error: BUDGET_USED_UP, finishedAt: new Date() }
+					: { status: 'failed', error: getErrorMessage(error), finishedAt: new Date() };
 			await this.runs.update(row.id, patch);
+			return false;
 		} finally {
 			if (guardRunId) {
 				this.replayStore.stop(guardRunId);
 				await this.endGuardRun(guardRunId);
 			}
 		}
+	}
+
+	/**
+	 * `true` when the monthly budget of the agent is used up. Once it is, the job starts no other run.
+	 * `quiet` is for a run that already failed: a failed read of the budget then keeps the failure.
+	 */
+	private async budgetIsUsedUp(job: Job, quiet = false): Promise<boolean> {
+		if (job.budgetUsedUp) return true;
+		try {
+			job.budgetUsedUp = await this.budget.isUsedUp(job.agentId, job.projectId);
+		} catch (error) {
+			if (!quiet) throw error;
+			this.logger.warn('[ModelComparison] The budget of the agent was not read', {
+				comparisonId: job.comparisonId,
+				error: getErrorMessage(error),
+			});
+		}
+		return job.budgetUsedUp;
 	}
 
 	/**
@@ -497,7 +571,7 @@ export class ModelComparisonRunner {
 			await this.replayStore.saveRecording(guardRunId, recordingId);
 			return { counts, warning: null };
 		} catch (error) {
-			// The other runs of the case then replay an empty recording, and the report shows it.
+			// The job then cancels the other runs of the case, see `NO_RECORDING_REASON`.
 			this.logger.warn('[ModelComparison] The recording was not saved', {
 				recordingId,
 				error: getErrorMessage(error),

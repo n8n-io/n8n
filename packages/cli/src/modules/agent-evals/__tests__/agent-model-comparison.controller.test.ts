@@ -107,7 +107,7 @@ describe('AgentModelComparisonController', () => {
 			goldCases.list.mockResolvedValue([]);
 
 			expect(await controller.listGoldCases(agentReq())).toEqual([]);
-			expect(goldCases.list).toHaveBeenCalledWith('p-1', 'a-1');
+			expect(goldCases.list).toHaveBeenCalledWith(user, 'p-1', 'a-1');
 		});
 	});
 
@@ -141,7 +141,7 @@ describe('AgentModelComparisonController', () => {
 		});
 
 		it('starts a comparison and answers 202 with its id', async () => {
-			runner.start.mockResolvedValue({ id: 'cmp-1', skipped: [] });
+			runner.start.mockResolvedValue({ id: 'cmp-1' });
 			const res = mock<Response>();
 
 			const result = await controller.startModelComparison(
@@ -151,7 +151,7 @@ describe('AgentModelComparisonController', () => {
 			);
 
 			expect(res.status).toHaveBeenCalledWith(202);
-			expect(result).toEqual({ id: 'cmp-1', skipped: [] });
+			expect(result).toEqual({ id: 'cmp-1' });
 			expect(runner.start).toHaveBeenCalledWith(user, 'p-1', 'a-1', payload);
 		});
 

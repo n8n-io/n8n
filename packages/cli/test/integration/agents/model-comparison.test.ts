@@ -142,7 +142,7 @@ describe('model comparison on the real agent runtime', () => {
 			original.sessionId,
 			'gold',
 		);
-		const [goldCase] = await Container.get(GoldCaseService).list(project.id, agent.id);
+		const [goldCase] = await Container.get(GoldCaseService).list(owner, project.id, agent.id);
 		modelRequests.length = 0;
 		streamedCalls = 0;
 		return { owner, project, agent, credential, goldCase };
@@ -284,7 +284,7 @@ describe('model comparison on the real agent runtime', () => {
 		const goldCases = Container.get(GoldCaseService);
 		const comparisons = Container.get(ModelComparisonService);
 
-		await expect(goldCases.list(stranger.id, agent.id)).rejects.toThrow(NotFoundError);
+		await expect(goldCases.list(owner, stranger.id, agent.id)).rejects.toThrow(NotFoundError);
 		await expect(
 			goldCases.setState(owner, stranger.id, agent.id, goldCase.threadId, 'empty'),
 		).rejects.toThrow(NotFoundError);
@@ -300,7 +300,7 @@ describe('model comparison on the real agent runtime', () => {
 		);
 
 		// Nothing was removed.
-		expect(await goldCases.list(project.id, agent.id)).toHaveLength(1);
+		expect(await goldCases.list(owner, project.id, agent.id)).toHaveLength(1);
 		expect(
 			await Container.get(ModelComparisonRepository).find(agent.id, comparison.id),
 		).not.toBeNull();

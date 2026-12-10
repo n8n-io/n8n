@@ -24,6 +24,7 @@ import type {
 	RunRow,
 } from '../../repositories/model-comparison-run.repository';
 import type { SessionGoalChecker } from '../../session-goal/session-goal-checker.service';
+import { BUDGET_USED_UP, type ComparisonBudget } from '../comparison-budget';
 import type { ComparisonPlan, ModelComparisonPlanner } from '../comparison-planner.service';
 import {
 	HEARTBEAT_INTERVAL_MS,
@@ -32,7 +33,7 @@ import {
 	STALE_AFTER_MS,
 	STOP_TIMEOUT_MS,
 } from '../constants';
-import { ModelComparisonRunner } from '../model-comparison-runner.service';
+import { ModelComparisonRunner, NO_RECORDING_REASON } from '../model-comparison-runner.service';
 
 const { mcpEndRun, httpEndRun } = vi.hoisted(() => ({ mcpEndRun: vi.fn(), httpEndRun: vi.fn() }));
 
@@ -82,6 +83,7 @@ describe('ModelComparisonRunner', () => {
 	const executionRepository = mock<AgentExecutionRepository>();
 	const goalChecker = mock<SessionGoalChecker>();
 	const threads = mock<AgentExecutionThreadRepository>();
+	const budget = mock<ComparisonBudget>();
 	const logger = mock<Logger>();
 	const conversationRun = vi.fn<GoldCaseConversationRunner['run']>();
 	const conversation = { run: conversationRun } as unknown as GoldCaseConversationRunner;
@@ -107,6 +109,7 @@ describe('ModelComparisonRunner', () => {
 			executionRepository,
 			goalChecker,
 			threads,
+			budget,
 		));
 
 	const start = async (models = [CANDIDATE]) =>
@@ -146,6 +149,7 @@ describe('ModelComparisonRunner', () => {
 			skipped: [],
 		}));
 		comparisons.create.mockResolvedValue({ id: 'cmp-1' } as ComparisonRow);
+		budget.isUsedUp.mockResolvedValue(false);
 		comparisons.update.mockResolvedValue();
 		comparisons.touch.mockResolvedValue();
 		comparisons.hasUnfinished.mockResolvedValue(false);
@@ -338,7 +342,7 @@ describe('ModelComparisonRunner', () => {
 			'cmp-1',
 			expect.objectContaining({
 				status: 'failed',
-				error: 'No gold case to replay: no goal was found for any of them. No goal.',
+				error: 'No gold case to replay: every gold case was skipped. No goal.',
 			}),
 		);
 		const order = comparisons.update.mock.calls.map(([, patch]) => patch);
@@ -601,6 +605,78 @@ describe('ModelComparisonRunner', () => {
 		expect(lastPatch('run-2')).toMatchObject({ status: 'completed' });
 	});
 
+	it('cancels the other runs of a case when its recording run fails, and runs no replay', async () => {
+		outcome = (index) =>
+			index === 0 ? { stopReason: 'agent_error', error: 'The agent failed.', session: null } : {};
+
+		await start();
+		await finished();
+
+		expect(calls).toBe(1);
+		expect(lastPatch('run-0')).toMatchObject({ status: 'failed' });
+		for (const id of ['run-1', 'run-2', 'run-3']) {
+			expect(lastPatch(id)).toMatchObject({ status: 'cancelled', error: NO_RECORDING_REASON });
+		}
+		expect(comparisonStatuses().at(-1)).toBe('completed');
+	});
+
+	it('cancels the other runs of a case when its recording is not saved', async () => {
+		behavior = async (index, sessionId) => {
+			if (index === 0)
+				replayStore.recordingFor(`agent-1-${sessionId}`)?.record('k1', { a: 1 }, false);
+		};
+		vi.spyOn(replayStore, 'saveRecording').mockRejectedValue(new Error('db down'));
+
+		await start();
+		await finished();
+
+		expect(calls).toBe(1);
+		expect(lastPatch('run-1')).toMatchObject({ status: 'cancelled', error: NO_RECORDING_REASON });
+	});
+
+	it('runs nothing and fails the comparison when the budget is used up before a run', async () => {
+		budget.isUsedUp.mockResolvedValue(true);
+
+		await start();
+		await finished();
+
+		expect(calls).toBe(0);
+		for (const id of ['run-0', 'run-1', 'run-2', 'run-3']) {
+			expect(lastPatch(id)).toMatchObject({ status: 'cancelled', error: BUDGET_USED_UP });
+		}
+		expect(comparisons.update).toHaveBeenCalledWith('cmp-1', {
+			status: 'failed',
+			error: BUDGET_USED_UP,
+			finishedAt: expect.any(Date),
+		});
+	});
+
+	it('writes a run that the budget stopped as cancelled, not as a failure of the model', async () => {
+		outcome = (index) =>
+			index === 1 ? { stopReason: 'agent_error', error: 'Budget reached.', session: null } : {};
+		// The budget is left until the second run fails on it.
+		let usedUp = false;
+		behavior = async (index) => {
+			if (index === 1) usedUp = true;
+		};
+		budget.isUsedUp.mockImplementation(async () => usedUp);
+
+		await start();
+		await finished();
+
+		expect(lastPatch('run-0')).toMatchObject({ status: 'completed' });
+		expect(lastPatch('run-1')).toMatchObject({ status: 'cancelled', error: BUDGET_USED_UP });
+		expect(comparisonStatuses().at(-1)).toBe('failed');
+	});
+
+	it('grades every run against the goal of the case', async () => {
+		await start();
+		await finished();
+
+		expect(goalChecker.check).toHaveBeenCalledTimes(4);
+		for (const [, , goal] of goalChecker.check.mock.calls) expect(goal).toBe('Find the order');
+	});
+
 	it.each(['turn_limit', 'stuck', 'needs_approval', 'goal_reached'] as const)(
 		'marks a run completed when the conversation stops on %s',
 		async (stopReason) => {
@@ -617,11 +693,11 @@ describe('ModelComparisonRunner', () => {
 		await start();
 		await finished();
 
-		expect(goalChecker.check).toHaveBeenCalledWith(SESSION, {
-			agentId: 'agent-1',
-			projectId: 'project-1',
-			user,
-		});
+		expect(goalChecker.check).toHaveBeenCalledWith(
+			SESSION,
+			{ agentId: 'agent-1', projectId: 'project-1', user },
+			'Find the order',
+		);
 		expect(lastPatch('run-0')).toMatchObject({
 			status: 'completed',
 			sessionId: 'session-0',

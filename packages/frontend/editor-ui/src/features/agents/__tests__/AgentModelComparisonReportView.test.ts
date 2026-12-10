@@ -184,6 +184,19 @@ describe('AgentModelComparisonReportView', () => {
 		expect(skipped.text()).toContain('The session has no clear goal.');
 	});
 
+	it('shows only the reason for a skipped case with no title', async () => {
+		const wrapper = await mountReport(
+			report({
+				skipped: [
+					{ goldCaseId: 'g9', threadId: 't9', caseTitle: '', reason: 'You cannot open it.' },
+				],
+			}),
+		);
+
+		const item = wrapper.get('[data-test-id="comparison-skipped-case"]');
+		expect(item.text()).toBe('You cannot open it.');
+	});
+
 	it('shows no skipped section when no case was skipped', async () => {
 		const wrapper = await mountReport();
 
