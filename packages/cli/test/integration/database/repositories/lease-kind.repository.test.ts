@@ -3,7 +3,7 @@ import { testDb } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
 import {
 	DbConnectionOptions,
-	dbNowLiteral,
+	dbTxNowLiteral,
 	LeaseKind,
 	LeaseKindRepository,
 	parseDbTime,
@@ -161,7 +161,7 @@ describe('LeaseKindRepository', () => {
 		const readDbNow = async () => {
 			const isPostgres = Container.get(GlobalConfig).database.type === 'postgresdb';
 			const [row]: { dbNow: Date | string }[] = await Container.get(DataSource).query(
-				`SELECT ${dbNowLiteral(isPostgres)} AS "dbNow"`,
+				`SELECT ${dbTxNowLiteral(isPostgres)} AS "dbNow"`,
 			);
 			return parseDbTime(row.dbNow).getTime();
 		};

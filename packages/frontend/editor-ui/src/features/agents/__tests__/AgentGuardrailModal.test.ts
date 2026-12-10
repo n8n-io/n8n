@@ -3,12 +3,18 @@ import { mount } from '@vue/test-utils';
 import { N8nDropdownMenu } from '@n8n/design-system';
 import type { Component } from 'vue';
 import type { AgentHitlConfiguration, AgentToolGuardrailConfig } from '@n8n/api-types';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 import type { AgentHitlContext } from '../components/agent-hitl.types';
 import type { ApprovalDestination } from '../utils/approvalDestination';
 
 import AgentGuardrailModal from '../components/AgentGuardrailModal.vue';
 import type { AgentJsonToolRef } from '../types';
+
+const trackMock = vi.hoisted(() => vi.fn());
+vi.mock('@n8n/composables/useTelemetry', () => ({
+	useTelemetry: () => ({ track: trackMock }),
+}));
 
 vi.mock('@n8n/i18n', () => ({
 	useI18n: () => ({
@@ -57,7 +63,7 @@ vi.mock('../components/AgentWorkflowPicker.vue', () => ({
 	default: {
 		name: 'AgentWorkflowPicker',
 		props: { modelValue: { type: String, default: '' }, projectId: String, disabled: Boolean },
-		emits: ['update:modelValue'],
+		emits: ['update:modelValue', 'created'],
 		// The modal's data-testid falls through onto the stub's root input.
 		template:
 			'<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
@@ -206,6 +212,7 @@ function mountModal(
 		approvalConfigurations: AgentHitlConfiguration[];
 		approvalContext: AgentHitlContext;
 		existingIds: string[];
+		agentId: string;
 		disabled: boolean;
 	}> = {},
 ) {
@@ -803,5 +810,17 @@ describe('AgentGuardrailModal', () => {
 			expect(wrapper.emitted('save')).toBeUndefined();
 			expect(wrapper.text()).toContain('agents.builder.guardrails.validation.response');
 		});
+	});
+
+	it('tracks a check workflow that the user creates from the picker', async () => {
+		trackMock.mockClear();
+		const wrapper = mountModal({ kind: 'workflow', agentId: 'agent-1' });
+
+		wrapper.findComponent({ name: 'AgentWorkflowPicker' }).vm.$emit('created', 'wf-new');
+
+		expect(trackMock).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.AGENTS.USER_CREATED_GUARDRAIL_CHECK_WORKFLOW,
+			{ workflow_id: 'wf-new', agent_id: 'agent-1' },
+		);
 	});
 });
