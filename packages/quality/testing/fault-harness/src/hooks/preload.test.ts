@@ -204,6 +204,7 @@ describe('preload', () => {
 			releaseOnHit('sync'),
 		);
 		expect(events(r.lines, 'hit').map((e) => e?.detail)).toEqual([{ high: 2 }]);
+		expect(events(r.lines, 'release')).toHaveLength(1);
 		expect(result(r, 'paused')).toEqual({ high: 2, low: 1, interval: 10 });
 		expect(result(r, 'direct')).toEqual({ high: 2, low: 1, interval: 10 });
 	});
