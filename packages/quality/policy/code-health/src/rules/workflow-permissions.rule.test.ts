@@ -34,13 +34,32 @@ describe('WorkflowPermissionsRule', () => {
 		expect(violations[0].message).toContain('top-level `permissions:`');
 	});
 
-	it('flags continue-on-error on required gate or upstream needed job', async () => {
+	it('flags boolean and expression continue-on-error on gate job, validate step, and upstream needed job', async () => {
 		write(
 			'.github/workflows/ci-pull-requests.yml',
-			`name: PR\npermissions:\n  contents: read\non: pull_request\njobs:\n  unit:\n    runs-on: ubuntu-latest\n    continue-on-error: true\n    steps:\n      - run: pnpm test\n  required-checks:\n    runs-on: ubuntu-latest\n    needs: [unit]\n    steps:\n      - uses: ./.github/actions/ci-filter\n        continue-on-error: true\n        with:\n          mode: validate\n`,
+			`name: PR
+permissions:
+  contents: read
+on: pull_request
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    continue-on-error: \${{ vars.SKIP_UNIT == 'true' }}
+    steps:
+      - run: pnpm test
+  required-checks:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    needs: [unit]
+    steps:
+      - uses: ./.github/actions/ci-filter
+        continue-on-error: true
+        with:
+          mode: validate
+`,
 		);
 
 		const violations = await rule.analyze({ rootDir });
-		expect(violations).toHaveLength(2);
+		expect(violations).toHaveLength(3);
 	});
 });

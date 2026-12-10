@@ -7,14 +7,14 @@ export interface WorkflowJobStep {
 	name?: string;
 	uses?: string;
 	run?: string;
-	continueOnError?: boolean;
+	continueOnError?: boolean | string;
 	with?: Record<string, unknown>;
 }
 
 export interface WorkflowJob {
 	id: string;
 	needs: string[];
-	continueOnError?: boolean;
+	continueOnError?: boolean | string;
 	steps: WorkflowJobStep[];
 }
 
@@ -77,6 +77,12 @@ function extractTriggers(onValue: unknown): string[] {
 	return [];
 }
 
+function extractContinueOnError(value: unknown): boolean | string | undefined {
+	if (typeof value === 'boolean') return value;
+	if (typeof value === 'string') return value;
+	return undefined;
+}
+
 function extractJobs(jobsValue: unknown): WorkflowJob[] {
 	if (!jobsValue || typeof jobsValue !== 'object') return [];
 
@@ -85,7 +91,7 @@ function extractJobs(jobsValue: unknown): WorkflowJob[] {
 		if (!raw || typeof raw !== 'object') continue;
 		const job = raw as Record<string, unknown>;
 		const needs = extractNeeds(job.needs);
-		const continueOnError = job['continue-on-error'] === true;
+		const continueOnError = extractContinueOnError(job['continue-on-error']);
 		const stepsValue = job.steps;
 		if (!Array.isArray(stepsValue)) {
 			jobs.push({ id, needs, continueOnError, steps: [] });
@@ -100,7 +106,7 @@ function extractJobs(jobsValue: unknown): WorkflowJob[] {
 				name: typeof step.name === 'string' ? step.name : undefined,
 				uses: typeof step.uses === 'string' ? step.uses : undefined,
 				run: typeof step.run === 'string' ? step.run : undefined,
-				continueOnError: step['continue-on-error'] === true,
+				continueOnError: extractContinueOnError(step['continue-on-error']),
 				with:
 					step.with && typeof step.with === 'object'
 						? (step.with as Record<string, unknown>)

@@ -1,8 +1,10 @@
 # AGENTS.md
 
-`packages/nodes-base` judgment rules. Standard node structure, error classes,
-and path-segment/request-target checks are enforced by TypeScript and
-`@n8n/eslint-config/nodes`.
+`packages/nodes-base` judgment rules. Standard node structure and error classes
+are enforced by TypeScript and `@n8n/eslint-config/nodes`; path-segment and
+request-target rules live in package-local `eslint.config.mjs` (currently scoped
+to selected non-pending folders — check `eslint.config.mjs` when touching new or
+pending nodes).
 
 ## Security: Prototype Pollution
 

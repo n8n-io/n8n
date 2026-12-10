@@ -1886,14 +1886,6 @@
 				"message": "@clack/prompts appears in 2 packages with 2 different versions — add to pnpm-workspace.yaml catalog",
 				"hash": "eea984f2dfb7"
 			}
-		],
-		"docker/images/runners/Dockerfile.distroless": [
-			{
-				"rule": "docker-conventions",
-				"line": 68,
-				"message": "Avoid `npm rebuild` in native-module Docker stages. Invoke bundled `node-gyp.js rebuild --release` directly.",
-				"hash": "dcb5fce80a97"
-			}
 		]
 	}
 }

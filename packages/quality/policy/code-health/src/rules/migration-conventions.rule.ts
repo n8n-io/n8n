@@ -11,6 +11,7 @@ import {
 	calleeName,
 	chainTop,
 	isColumnConstructor,
+	isPostgresOnlyBranch,
 	lineOf,
 	loadAddedMigrations,
 	maskSqlText,
@@ -63,15 +64,22 @@ const DEFAULT_MAX_TABLE_PREFIX_LENGTH = 16;
 const MIGRATION_FILE_TIMESTAMP = /^(\d{10,16})-/;
 const FORBIDDEN_CONSOLE_METHODS = new Set(['log', 'warn', 'error', 'info', 'debug']);
 const DEPRECATED_DSL_MEMBERS = new Set(['timestamp', 'autoGenerate']);
-const COMMON_FORBIDDEN_SQL: Array<{ pattern: RegExp; reason: string }> = [
+const COMMON_FORBIDDEN_SQL: Array<{
+	pattern: RegExp;
+	postgresOnly?: boolean;
+	reason: string;
+}> = [
 	{
 		pattern: /\bALTER\s+COLUMN\b[^;]*\bTYPE\b/i,
-		reason: '`ALTER COLUMN ... TYPE` is Postgres-only. Split into dialect-specific migrations.',
+		postgresOnly: true,
+		reason:
+			'`ALTER COLUMN ... TYPE` is Postgres-only. Guard with `if (isPostgres)` or split into dialect-specific migrations.',
 	},
 	{
 		pattern: /\bgen_random_uuid\s*\(/i,
+		postgresOnly: true,
 		reason:
-			'`gen_random_uuid()` is Postgres-only. Generate UUIDs in TypeScript or split by dialect.',
+			'`gen_random_uuid()` is Postgres-only. Generate UUIDs in TypeScript, guard with `if (isPostgres)`, or split by dialect.',
 	},
 	{
 		pattern: /\bINSERT\s+OR\s+REPLACE\b/i,
@@ -477,6 +485,7 @@ export class MigrationConventionsRule extends BaseRule<CodeHealthContext> {
 				const seen = new Map<string, number>();
 				for (const call of method.getDescendantsOfKind(SyntaxKind.CallExpression)) {
 					if (!RECREATING_METHODS.has(calleeName(call) ?? '')) continue;
+					if (isPostgresOnlyBranch(call)) continue;
 					const table = resolveTableName(call.getArguments()[0]);
 					if (!table) continue;
 
@@ -506,6 +515,7 @@ export class MigrationConventionsRule extends BaseRule<CodeHealthContext> {
 			if (calleeName(call) !== 'createTable') continue;
 			const table = resolveTableName(call.getArguments()[0]);
 			if (!table || !table.endsWith('_entity')) continue;
+			if (/^(?:temp|temporary)_/i.test(table)) continue;
 
 			violations.push(
 				this.createViolation(
@@ -526,7 +536,9 @@ export class MigrationConventionsRule extends BaseRule<CodeHealthContext> {
 
 		for (const literal of sqlLiterals(file)) {
 			const masked = maskSqlText(literal.text);
-			for (const { pattern, reason } of COMMON_FORBIDDEN_SQL) {
+			const inPostgresBranch = isPostgresOnlyBranch(literal.node);
+			for (const { pattern, postgresOnly, reason } of COMMON_FORBIDDEN_SQL) {
+				if (postgresOnly && inPostgresBranch) continue;
 				const match = pattern.exec(masked);
 				if (!match) continue;
 				violations.push(
@@ -540,28 +552,50 @@ export class MigrationConventionsRule extends BaseRule<CodeHealthContext> {
 
 	private checkNotNullSetNull({ file }: AddedMigration): Violation[] {
 		const violations: Violation[] = [];
-		const roots = [
-			...file
-				.getDescendantsOfKind(SyntaxKind.CallExpression)
-				.filter((call) => calleeName(call) === 'column'),
-			...file.getDescendantsOfKind(SyntaxKind.NewExpression).filter(isColumnConstructor),
-		];
 
-		for (const root of roots) {
-			const top = chainTop(root);
-			const chain = parseColumnChain(top);
-			if (!chain?.members.includes('notNull')) continue;
-			if (!/\bSET\s+NULL\b/i.test(top.getText())) continue;
+		for (const call of file.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+			if (calleeName(call) !== 'createTable') continue;
+			const top = chainTop(call);
 
-			const label = chain.columnName ? `Column \`${chain.columnName}\`` : 'A column';
-			violations.push(
-				this.createViolation(
-					file.getFilePath(),
-					top.getStartLineNumber(),
-					1,
-					`${label} combines \`.notNull\` with \`ON DELETE SET NULL\`. Make the column nullable or use \`CASCADE\` / \`RESTRICT\`.`,
-				),
-			);
+			const notNullCols = new Set<string>();
+			const colRoots = [
+				...top
+					.getDescendantsOfKind(SyntaxKind.CallExpression)
+					.filter((c) => calleeName(c) === 'column'),
+				...top.getDescendantsOfKind(SyntaxKind.NewExpression).filter(isColumnConstructor),
+			];
+			for (const root of colRoots) {
+				const chain = parseColumnChain(chainTop(root));
+				if (chain?.columnName && chain.members.includes('notNull')) {
+					notNullCols.add(chain.columnName);
+				}
+			}
+
+			if (notNullCols.size === 0) continue;
+
+			const fkCandidates = [
+				...(Node.isCallExpression(top) ? [top] : []),
+				...top.getDescendantsOfKind(SyntaxKind.CallExpression),
+			];
+
+			for (const fkCall of fkCandidates) {
+				if (calleeName(fkCall) !== 'withForeignKey') continue;
+				const args = fkCall.getArguments();
+				const fkCol = resolveTableName(args[0]);
+				if (!fkCol || !notNullCols.has(fkCol)) continue;
+
+				const hasSetNull = args.some((arg) => /\bSET\s+NULL\b/i.test(arg.getText()));
+				if (!hasSetNull) continue;
+
+				violations.push(
+					this.createViolation(
+						file.getFilePath(),
+						fkCall.getStartLineNumber(),
+						1,
+						`Column \`${fkCol}\` combines \`.notNull\` with \`ON DELETE SET NULL\`. Make the column nullable or use \`CASCADE\` / \`RESTRICT\`.`,
+					),
+				);
+			}
 		}
 
 		return violations;

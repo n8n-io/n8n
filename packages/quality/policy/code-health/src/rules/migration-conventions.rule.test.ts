@@ -129,7 +129,7 @@ describe('MigrationConventionsRule', () => {
 			expect(violations).toHaveLength(2);
 			expect(violations[0].message).toContain("Value import of `ApiKey` from '../../entities'");
 			expect(violations[0].message).toContain(
-				'docs/backend/how-to/write-a-database-migration.md#never-import-entities-as-values',
+				'.agents/skills/db-migrations/SKILL.md#never-import-entities-as-values',
 			);
 			expect(violations[1].message).toContain('`GLOBAL_ROLES`');
 		});
@@ -198,7 +198,7 @@ describe('MigrationConventionsRule', () => {
 			);
 			expect(violations[0].message).toContain(`escape.tableName('${table}')`);
 			expect(violations[0].message).toContain(
-				'docs/backend/how-to/write-a-database-migration.md#always-escape-identifiers',
+				'.agents/skills/db-migrations/SKILL.md#always-escape-identifiers',
 			);
 		});
 
@@ -322,7 +322,7 @@ describe('MigrationConventionsRule', () => {
 				'Column `status` has `.withEnumCheck(...)` but no `.comment(...)`',
 			);
 			expect(violations[0].message).toContain(
-				'docs/backend/how-to/write-a-database-migration.md#constrain-enum-like-strings',
+				'.agents/skills/db-migrations/SKILL.md#constrain-enum-like-strings',
 			);
 		});
 
@@ -363,7 +363,7 @@ describe('MigrationConventionsRule', () => {
 			expect(violations).toHaveLength(1);
 			expect(violations[0].message).toContain('The `runInBatches` query has no `ORDER BY`');
 			expect(violations[0].message).toContain(
-				'docs/backend/how-to/write-a-database-migration.md#use-batch-operations',
+				'.agents/skills/db-migrations/SKILL.md#use-batch-operations',
 			);
 		});
 
@@ -421,7 +421,7 @@ describe('MigrationConventionsRule', () => {
 				'The derived index name `IDX_self_healing_investigation_configurationId_createdAt` has 56 characters',
 			);
 			expect(violations[0].message).toContain(
-				'docs/backend/how-to/write-a-database-migration.md#index-management',
+				'.agents/skills/db-migrations/SKILL.md#index-management',
 			);
 		});
 
@@ -475,9 +475,7 @@ describe('MigrationConventionsRule', () => {
 				'Column `id` chains `.notNull` with `.primary`',
 				'Column `runId` chains `.notNull` with `.primary`',
 			]);
-			expect(violations[0].message).toContain(
-				'docs/backend/how-to/write-a-database-migration.md#primary-keys',
-			);
+			expect(violations[0].message).toContain('.agents/skills/db-migrations/SKILL.md#primary-keys');
 		});
 
 		it('flags a new Column chain', async () => {
@@ -538,11 +536,13 @@ export class WrongSuffix1790000000001 implements ReversibleMigration {
 
 		it('flags duplicate SQLite table rebuilds, _entity suffix, common dialect SQL, and notNull+SET NULL', async () => {
 			const up = [
-				"await createTable('job_entity').withColumns(",
-				"\tcolumn('parentId').varchar(36).notNull.withForeignKey('parent', 'id', 'SET NULL'),",
-				');',
+				"await createTable('job_entity')",
+				"\t.withColumns(column('parentId').varchar(36).notNull)",
+				"\t.withForeignKey('parentId', { tableName: 'parent', columnName: 'id', onDelete: 'SET NULL' });",
+				"await createTable('temp_workflow_entity').withColumns(column('id').int.primary);",
 				"await addColumns('job', [column('a').text], { recreatesOnSqlite: true });",
 				"await addColumns('job', [column('b').text], { recreatesOnSqlite: true });",
+				"if (context.isPostgres) { await runQuery(`ALTER TABLE #{escape.tableName('job')} ALTER COLUMN a TYPE text`); }",
 				"await runQuery(`ALTER TABLE #{escape.tableName('job')} ALTER COLUMN a TYPE text`);",
 			].join('\n\t\t');
 

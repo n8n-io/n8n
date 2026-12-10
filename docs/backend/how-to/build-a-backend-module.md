@@ -144,7 +144,7 @@ Keep in mind:
 - **Routes:** Protect each authenticated route with `@ProjectScope` or `@GlobalScope`. Type each request body as a DTO class from `@n8n/api-types`, because the server validates only DTO classes.
 - **Services:** Import each injected class as a value, not with `import type`. With `import type`, the container injects `undefined`.
 - **Periodic tasks:** Do not start timers in services. Use a `@SystemTask()` class, which n8n already schedules, moves on leader handover, and stops at shutdown.
-- **Tables:** Follow "Persistence layer & the TypeORM boundary" in the root `AGENTS.md` for the repository.
+- **Tables:** Follow [Persistence](../persistence.md#repositories) for the repository and transaction boundaries.
 - **Configuration:** Write a `@Config` class in `*.config.ts`, with a default for each `@Env()` property.
 - **Migrations:** See [Write a database migration](write-a-database-migration.md). n8n runs all migrations, even for a disabled module.
 

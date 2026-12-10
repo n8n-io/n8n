@@ -1,7 +1,8 @@
 # AGENTS.md
 
-Non-lintable gotchas for `editor-ui/src/features/agents/`. Direct `.subtle`,
-`.clipboard`, and `RunData.vue` usage is blocked by `editor-ui/oxlint.config.mts`.
+Non-lintable gotchas for `editor-ui/src/features/agents/`. New direct `.subtle`,
+`.clipboard`, and `RunData.vue` usage is blocked by `editor-ui/oxlint.config.mts`
+(three legacy clipboard call sites and tests are explicit exemptions).
 
 - Follow `agents-design-language.md` and reuse `AgentModal.vue` /
   `AgentModalMultiStep.vue` for Agent dialogs; keep Agent-only components out of

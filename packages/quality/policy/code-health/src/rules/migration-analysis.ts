@@ -6,7 +6,7 @@ import * as path from 'node:path';
 import type { CodeHealthContext } from '../context.js';
 
 export const MIGRATIONS_ROOT = 'packages/@n8n/db/src/migrations';
-export const SKILL_PATH = 'docs/backend/how-to/write-a-database-migration.md';
+export const SKILL_PATH = '.agents/skills/db-migrations/SKILL.md';
 
 const MIGRATION_GLOBS = ['common', 'postgresdb', 'sqlite'].map(
 	(dialect) => `${MIGRATIONS_ROOT}/${dialect}/*.ts`,
