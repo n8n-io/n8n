@@ -988,19 +988,61 @@ describe('LeaseRepository', () => {
 		);
 
 		it.runIf(process.env.DB_TYPE === 'postgresdb')(
-			'reports rows under a no key update lock as skipped and leaves them as they were',
+			'waits for a no key update lock and marks the row that the other transaction freed',
 			async () => {
 				await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
+				const queryRunner = secondaryDataSource!.createQueryRunner();
+				await queryRunner.connect();
+				await queryRunner.startTransaction();
+				try {
+					await queryRunner.manager
+						.createQueryBuilder(Lease, 'lease')
+						.where('lease.leaseKind = :kind AND lease.key = :key', { kind, key: 'a' })
+						.setLock('for_no_key_update')
+						.getMany();
+
+					const removal = repository.removeOrMarkRemoved(kind, ['a'], {});
+					const pause = new Promise<'pending'>((resolve) =>
+						setTimeout(() => resolve('pending'), 500),
+					);
+					expect(await Promise.race([removal.then(() => 'done' as const), pause])).toBe('pending');
+
+					await queryRunner.manager.update(
+						Lease,
+						{ leaseKind: kind, key: 'a' },
+						{ leaseSessionId: null },
+					);
+					await queryRunner.commitTransaction();
+
+					expect(await removal).toEqual({ deleted: [], marked: ['a'], skipped: [] });
+				} finally {
+					if (queryRunner.isTransactionActive) await queryRunner.rollbackTransaction();
+					await queryRunner.release();
+				}
+				const a = await findRow('a');
+				expect(a.leaseSessionId).toBeNull();
+				expect(a.removedAt).toBeInstanceOf(Date);
+			},
+		);
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'fails and changes nothing when a no key update lock outlasts the lock timeout',
+			async () => {
+				await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
+				await insertLease('b');
 				const before = await findRow('a');
 
-				const result = await lockInOtherTransaction(
+				const error = await lockInOtherTransaction(
 					['a'],
 					'for_no_key_update',
-					async () => await removeWithin2s(['a']),
+					async () =>
+						await repository.removeOrMarkRemoved(kind, ['a', 'b'], {}).catch((e: unknown) => e),
 				);
 
-				expect(result).toEqual({ deleted: [], marked: [], skipped: ['a'] });
+				expect(error).toBeInstanceOf(Error);
+				expect((error as Error).message).toContain('lock timeout');
 				expect(await findRow('a')).toEqual(before);
+				expect(await leases().findOneBy({ leaseKind: kind, key: 'b' })).not.toBeNull();
 			},
 		);
 	});

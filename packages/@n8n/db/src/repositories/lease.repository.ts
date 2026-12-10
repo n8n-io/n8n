@@ -85,6 +85,8 @@ const REPLACE_CHUNK_SIZE = 100;
 
 const REMOVE_CHUNK_SIZE = 500;
 
+const MARK_LOCK_TIMEOUT_MS = 2000;
+
 const assertNonNegativeSafeInteger = (value: number, name: string) => {
 	if (!Number.isSafeInteger(value) || value < 0) {
 		throw new UnexpectedError(`${name} must be a non-negative safe integer`);
@@ -400,6 +402,15 @@ export class LeaseRepository {
 	): Promise<LeaseRemovalResult> {
 		return await this.table.runInTransaction(ctx, async (manager) => {
 			const removal: LeaseRemovalResult = { deleted: [], marked: [], skipped: [] };
+			let previousLockTimeout: string | undefined;
+			if (this.isPostgres) {
+				const [{ previous }]: Array<{ previous: string }> = await manager.query(
+					"SELECT current_setting('lock_timeout') AS previous",
+				);
+				previousLockTimeout = previous;
+				// The marking pass waits while holding the kind row, so a stalled release must not block claims for long.
+				await manager.query(`SET LOCAL lock_timeout = ${MARK_LOCK_TIMEOUT_MS}`);
+			}
 			for (let start = 0; start < keys.length; start += REMOVE_CHUNK_SIZE) {
 				const chunk = keys.slice(start, start + REMOVE_CHUNK_SIZE);
 				if (!this.isPostgres) {
@@ -429,7 +440,14 @@ export class LeaseRepository {
 				const remaining = chunk.filter((key) => !deleted.has(key));
 				if (remaining.length === 0) continue;
 				// A holder's FOR KEY SHARE fence does not conflict with FOR NO KEY UPDATE, so held rows can be marked.
-				const markable = await this.selectKeys(manager, leaseKind, remaining, 'for_no_key_update');
+				// It waits for a release in progress, so a row the release frees is still marked and never claimed.
+				const markable = await this.selectKeys(
+					manager,
+					leaseKind,
+					remaining,
+					'for_no_key_update',
+					'wait',
+				);
 				if (markable.length > 0) {
 					await manager
 						.createQueryBuilder()
@@ -451,16 +469,20 @@ export class LeaseRepository {
 				const existing = await this.selectKeys(manager, leaseKind, unresolved);
 				removal.skipped.push(...existing);
 			}
+			if (previousLockTimeout !== undefined) {
+				await manager.query("SELECT set_config('lock_timeout', $1, true)", [previousLockTimeout]);
+			}
 			return removal;
 		});
 	}
 
-	/** Returns the keys that have a row; with a lock, skips rows another transaction holds a conflicting lock on. */
+	/** Returns the keys that have a row; with a lock, skips or waits for rows another transaction holds a conflicting lock on. */
 	private async selectKeys(
 		manager: EntityManager,
 		leaseKind: string,
 		keys: readonly string[],
 		lock?: 'pessimistic_write' | 'for_no_key_update',
+		onLocked: 'skip' | 'wait' = 'skip',
 	): Promise<string[]> {
 		const query = manager
 			.createQueryBuilder(Lease, 'l')
@@ -468,7 +490,8 @@ export class LeaseRepository {
 			.where('l.leaseKind = :leaseKind', { leaseKind })
 			.andWhere('l.key IN (:...keys)', { keys: [...keys] });
 		if (lock) {
-			query.setLock(lock).setOnLocked('skip_locked');
+			query.setLock(lock);
+			if (onLocked === 'skip') query.setOnLocked('skip_locked');
 		}
 		const rows = await query.getMany();
 		return rows.map((row) => row.key);
