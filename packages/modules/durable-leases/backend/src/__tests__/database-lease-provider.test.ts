@@ -445,6 +445,15 @@ describe('DatabaseLeaseProvider', () => {
 		);
 	});
 
+	it('reports the held leases of the kind through the lease metrics', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+
+		await provider.registerHolder('test-kind', options, hold);
+		await vi.advanceTimersByTimeAsync(2000 * 1.2);
+
+		expect(metrics.setLeasesHeld).toHaveBeenCalledWith('test-kind', 0);
+	});
+
 	it('reports a lost session of the kind through the lease metrics', async () => {
 		vi.spyOn(Math, 'random').mockReturnValue(0.5);
 		sessions.renewLive.mockResolvedValue(false);
