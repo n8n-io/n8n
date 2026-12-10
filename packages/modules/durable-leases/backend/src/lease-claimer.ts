@@ -161,8 +161,17 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 	/** Time since the start of the last successful read after which a held lease can no longer be trusted. */
 	private failSafeMs(): number {
-		const { handoverSeconds, renewSeconds, renewJitterRatio, marginSeconds } = this.deps.config;
-		return (handoverSeconds - (renewSeconds * (1 + renewJitterRatio) + marginSeconds)) * 1000;
+		const {
+			handoverSeconds,
+			renewSeconds,
+			renewJitterRatio,
+			marginSeconds,
+			heldLeaseCheckTimeoutMs,
+		} = this.deps.config;
+		return (
+			(handoverSeconds - (renewSeconds * (1 + renewJitterRatio) + marginSeconds)) * 1000 -
+			heldLeaseCheckTimeoutMs
+		);
 	}
 
 	private abortAllIfChecksStale(sessionId: string): void {

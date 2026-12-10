@@ -87,7 +87,7 @@ export function assertClaimSettings(settings: ClaimSettings): void {
 			`N8N_LEASES_BACKOFF_BASE_SECONDS must be at most N8N_LEASES_BACKOFF_MAX_SECONDS (${backoffMaxSeconds}), got ${backoffBaseSeconds}`,
 		);
 	}
-	// The fail-safe threshold, the hand-over minus one beat and the margin, must outlast two beats and one held-lease read, so one failed check aborts no lease.
+	// The fail-safe threshold, the hand-over minus one beat, one held-lease read and the margin, must outlast two beats, so one failed check aborts no lease.
 	const longestBeatMs = Math.round(renewSeconds * 1000 * (1 + renewJitterRatio));
 	const minHandoverSeconds =
 		Math.ceil((3 * longestBeatMs + heldLeaseCheckTimeoutMs) / 1000) + marginSeconds;

@@ -20,7 +20,7 @@ describe('LeaseClaimer', () => {
 	const CHECK_TIMEOUT_MS = 1000;
 	const HANDOVER_SECONDS = 45;
 	const MARGIN_SECONDS = 2;
-	const FAIL_SAFE_MS = 37_500;
+	const FAIL_SAFE_MS = 36_500;
 	const txCtx = { trx: 'transaction' } as unknown as OperationContext;
 
 	let leases: ReturnType<typeof mock<LeaseRepository>>;
@@ -867,7 +867,7 @@ describe('LeaseClaimer', () => {
 			expect(leases.releaseIfStillHeld).toHaveBeenCalledTimes(2);
 			expect(logger.warn).toHaveBeenCalledWith(
 				'Gave up held leases after no held lease check succeeded',
-				{ kind: 'test-kind', sessionId: 'session-1', elapsedMs: 37_501, failSafeMs: 37_500 },
+				{ kind: 'test-kind', sessionId: 'session-1', elapsedMs: 36_501, failSafeMs: 36_500 },
 			);
 		});
 
