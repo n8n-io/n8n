@@ -59,13 +59,10 @@ it('fills a Slack destination page across sparse provider pages and resumes with
 	const httpClient = mock<HttpRequestClient>();
 	httpClient.request.mockImplementation(async (request) => {
 		const url = String(request.url);
-		if (url.includes('conversations.list'))
+		if (url.includes('users.conversations'))
 			return {
 				ok: true,
-				channels: [
-					{ id: 'C1', name: 'approvals', is_member: true },
-					{ id: 'C2', name: 'unjoined', is_member: false },
-				],
+				channels: [{ id: 'C1', name: 'approvals' }],
 			};
 		return url.includes('cursor=next')
 			? {
@@ -114,23 +111,94 @@ it('fills a Slack destination page across sparse provider pages and resumes with
 	);
 });
 
-it('offers an unjoined Slack channel for chat access but not for approval', async () => {
+it.each(['approval', 'chat-access'] as const)(
+	'only lists channels the Slack bot joined for %s',
+	async (purpose) => {
+		const httpClient = mock<HttpRequestClient>();
+		httpClient.request.mockImplementation(async ({ url }) => {
+			const request = new URL(String(url));
+			if (request.pathname === '/api/users.list') return { ok: true, members: [] };
+			if (request.pathname !== '/api/users.conversations') {
+				return { ok: true, channels: [{ id: 'C3', name: 'unjoined', is_member: false }] };
+			}
+			expect(request.searchParams.get('types')).toBe('public_channel,private_channel');
+			expect(request.searchParams.get('exclude_archived')).toBe('true');
+			expect(request.searchParams.has('user')).toBe(false);
+			return {
+				ok: true,
+				channels: [
+					{ id: 'C1', name: 'testing' },
+					{ id: 'C2', name: 'michael-d-testing', is_private: true },
+				],
+			};
+		});
+		const result = await slackHitl.listOptions({
+			httpClient,
+			credential: { accessToken: 'test' },
+			query: { channel: 'slack', credentialId: 'credential', field: 'recipient', query: 'testing' },
+			purpose,
+		});
+
+		expect(result.options).toEqual([
+			{ id: 'C1', name: '#testing', kind: 'channel' },
+			{ id: 'C2', name: '#michael-d-testing', kind: 'channel' },
+		]);
+		expect(httpClient.request).toHaveBeenCalledTimes(2);
+	},
+);
+
+it('returns one Slack page per recipient kind for chat access and resumes at the next private channel page', async () => {
 	const httpClient = mock<HttpRequestClient>();
-	httpClient.request.mockImplementation(async ({ url }) =>
-		String(url).includes('conversations.list')
-			? { ok: true, channels: [{ id: 'C1', name: 'general', is_member: false }] }
-			: { ok: true, members: [] },
-	);
+	httpClient.request.mockImplementation(async ({ url }) => {
+		const params = new URL(String(url));
+		if (params.pathname.endsWith('/users.list')) return { ok: true, members: [] };
+		expect(params.searchParams.get('types')).toBe('public_channel,private_channel');
+		return params.searchParams.get('cursor') === 'next'
+			? { ok: true, channels: [{ id: 'C2', name: 'private-testing', is_private: true }] }
+			: {
+					ok: true,
+					channels: [],
+					response_metadata: { next_cursor: 'next' },
+				};
+	});
 	const context = {
 		httpClient,
 		credential: { accessToken: 'test' },
 		query: { channel: 'slack', credentialId: 'credential', field: 'recipient', query: '' },
+		purpose: 'chat-access',
 	} as const;
+	const first = await slackHitl.listOptions(context);
+	expect(first).toEqual({ options: [], nextCursor: JSON.stringify({ channel: 'next' }) });
+	expect(httpClient.request).toHaveBeenCalledTimes(2);
+	expect(
+		await slackHitl.listOptions({
+			...context,
+			query: { ...context.query, cursor: first.nextCursor },
+		}),
+	).toEqual({
+		options: [{ id: 'C2', name: '#private-testing', kind: 'channel' }],
+		nextCursor: undefined,
+	});
+	expect(httpClient.request).toHaveBeenCalledTimes(3);
+});
 
-	expect((await slackHitl.listOptions(context)).options).toEqual([]);
-	expect((await slackHitl.listOptions({ ...context, purpose: 'chat-access' })).options).toEqual([
-		{ id: 'C1', name: '#general', kind: 'channel' },
-	]);
+it('reports an expired chat-access cursor so the picker can restart paging', async () => {
+	const httpClient = mock<HttpRequestClient>();
+	httpClient.request.mockResolvedValue({ ok: false, error: 'invalid_cursor' });
+	await expect(
+		slackHitl.listOptions({
+			httpClient,
+			credential: { accessToken: 'test' },
+			query: {
+				channel: 'slack',
+				credentialId: 'credential',
+				field: 'recipient',
+				query: '',
+				cursor: JSON.stringify({ channel: 'expired' }),
+			},
+			purpose: 'chat-access',
+		}),
+	).rejects.toMatchObject({ httpStatusCode: 409, meta: { slackCursorExpired: true } });
 });
 
 it.each([429, 403])('handles Slack HTTP %s while searching for recipients', async (status) => {

@@ -9,16 +9,14 @@ import {
 	APPROVAL_DESTINATION_PAGE_SIZE,
 } from '../../channel-hitl';
 import { requireCredentialField } from '../../credential-fields';
-import { OperationalError, TooManyRequestsError, UserError } from '@n8n/errors';
+import { ConflictError, OperationalError, TooManyRequestsError, UserError } from '@n8n/errors';
 import { z } from 'zod';
 import { jsonParse } from 'n8n-workflow';
 
 const resultSchema = z.object({
 	ok: z.boolean(),
 	error: z.string().optional(),
-	channels: z
-		.array(z.object({ id: z.string(), name: z.string(), is_member: z.boolean().optional() }))
-		.optional(),
+	channels: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
 	members: z
 		.array(
 			z.object({
@@ -48,6 +46,14 @@ export const slackHitl = {
 	fields: [{ name: 'recipient', type: 'search' }],
 	async listOptions(context) {
 		if (context.query.field === 'guild') throw new UserError('Slack does not use servers');
+		if (context.purpose === 'chat-access') {
+			// The browser filters these pages and asks for more only as needed.
+			return await listReviewRecipients(
+				context.query.cursor,
+				(kind, cursor) => listSlackPage(context, kind, cursor),
+				SLACK_PAGE_SIZE * 2,
+			);
+		}
 		const providerPages = new Map<string, Promise<AgentHitlOptionsPage>>();
 		const load = async (kind: 'channel' | 'user', cursor: string | undefined, limit: number) =>
 			await listSlackOptions(cursor, limit, async (providerCursor) => {
@@ -137,6 +143,8 @@ async function listSlackPage(
 		...(cursor ? { cursor } : {}),
 	});
 	const users = kind === 'user';
+	// Without a user ID, Slack lists the channels joined by the connected bot.
+	const method = users ? 'users.list' : 'users.conversations';
 	if (!users) {
 		params.set('types', 'public_channel,private_channel');
 		params.set('exclude_archived', 'true');
@@ -144,7 +152,7 @@ async function listSlackPage(
 	const response = await httpClient
 		.request<unknown>({
 			method: 'GET',
-			url: `https://slack.com/api/${users ? 'users.list' : 'conversations.list'}?${params}`,
+			url: `https://slack.com/api/${method}?${params}`,
 			headers: {
 				Authorization: `Bearer ${requireCredentialField(credential, 'accessToken', 'The Slack access token is missing')}`,
 			},
@@ -158,10 +166,16 @@ async function listSlackPage(
 			throw error;
 		});
 	const data = resultSchema.parse(response);
-	if (!data.ok)
+	if (!data.ok) {
+		if (purpose === 'chat-access' && cursor && data.error === 'invalid_cursor') {
+			throw new ConflictError('The Slack recipient page expired', undefined, {
+				slackCursorExpired: true,
+			});
+		}
 		throw new OperationalError(
 			`Slack could not list approval destinations: ${data.error ?? 'unknown_error'}`,
 		);
+	}
 	const options = users
 		? (data.members ?? [])
 				.filter((user) => !user.deleted && !user.is_bot)
@@ -169,13 +183,11 @@ async function listSlackPage(
 					id: user.id,
 					name: user.profile?.display_name || user.profile?.real_name || user.name,
 				}))
-		: (data.channels ?? [])
-				.filter((channel) => purpose === 'chat-access' || channel.is_member !== false)
-				.map((channel) => ({ id: channel.id, name: `#${channel.name}` }));
+		: (data.channels ?? []).map((channel) => ({ id: channel.id, name: `#${channel.name}` }));
+	const nextCursor = data.response_metadata?.next_cursor || undefined;
+	const search = query.query.toLowerCase().replace(/^[@#]/, '');
 	return {
-		options: options.filter((option) =>
-			option.name.toLowerCase().includes(query.query.toLowerCase().replace(/^[@#]/, '')),
-		),
-		nextCursor: data.response_metadata?.next_cursor || undefined,
+		options: search ? options.filter(({ name }) => name.toLowerCase().includes(search)) : options,
+		nextCursor: nextCursor === cursor ? undefined : nextCursor,
 	};
 }
