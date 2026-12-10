@@ -1390,6 +1390,32 @@ describe('LogStreamingEventRelay', () => {
 			});
 		});
 
+		it('should log on `agent-run-started` event, with the agent account as the user', () => {
+			eventService.emit('agent-run-started', {
+				serviceAccountId: 'sa-1',
+				agentId: 'agent-1',
+				projectId: 'proj-1',
+				runId: 'run-1',
+				executionId: 'exec-1',
+				source: 'chat',
+				requesterId: 'user-1',
+			});
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.agent.run.started',
+				payload: {
+					userId: 'sa-1',
+					serviceAccountId: 'sa-1',
+					agentId: 'agent-1',
+					projectId: 'proj-1',
+					runId: 'run-1',
+					executionId: 'exec-1',
+					source: 'chat',
+					requesterId: 'user-1',
+				},
+			});
+		});
+
 		it('includes the login on an `agent-service-account-created` event of a service account', () => {
 			eventService.emit('agent-service-account-created', {
 				user: { id: 'user-1' },

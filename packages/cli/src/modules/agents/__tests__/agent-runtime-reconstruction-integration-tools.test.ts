@@ -339,6 +339,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 				mock<AgentToolApprovalService>(),
 				mock<AgentKnowledgeUsageTracker>(),
 				mock<AgentSandboxFilesService>(),
+				mock<EventService>(),
 			),
 			mock<AgentUsageTelemetryService>(),
 			runtimeCacheService,

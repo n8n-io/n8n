@@ -1,3 +1,8 @@
+<<<<<<< HEAD
+=======
+import type { EventService } from '@n8n/backend-services';
+import type { AgentTraceCollectionService } from '@/modules/agents/agent-trace-collection.service';
+>>>>>>> 9fbdf4ca (feat(core): Send an audit event for each agent run (#46911))
 import { AgentProjectDeletionRepository } from '@/modules/agents/repositories/agent-project-deletion.repository';
 import type {
 	AgentSessionOrigin,
@@ -320,6 +325,7 @@ describe('AgentExecutionRepository', () => {
 				mock<AgentToolApprovalService>(),
 				mock<AgentKnowledgeUsageTracker>(),
 				mock<AgentSandboxFilesService>(),
+				mock<EventService>(),
 			),
 		};
 	}

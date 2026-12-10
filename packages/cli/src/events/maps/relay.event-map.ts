@@ -1537,6 +1537,42 @@ export type RelayEventMap = ModuleEventMap & {
 		loginId?: string;
 	};
 
+<<<<<<< HEAD
+=======
+	/** A published agent started a run as its service account. Resumes of the run send no new event. */
+	'agent-run-started': {
+		/** The agent's service account. The run acts as this account. */
+		serviceAccountId: string;
+		agentId: string;
+		projectId: string;
+		/** The ID that the agent runtime gives the run. Workflow events of the run carry it as `agentRunId`. */
+		runId: string;
+		/** The agent execution of the run. Absent when n8n did not record one yet. */
+		executionId?: string;
+		/** Where the run came from, for example `chat`, `slack` or `task`. */
+		source?: string;
+		/** The scheduled task that started the run. */
+		taskId?: string;
+		/** The n8n user who asked. Absent for chat app users without a linked account, and for tasks. */
+		requesterId?: string;
+	};
+
+	/** An admin created a service account through the management API. Sent after the transaction commits. */
+	'service-account-created': {
+		/** The owner or admin who created the account. */
+		user: UserLike;
+		serviceAccountId: string;
+		/** The name at creation, so that audit names the account after a rename or a deletion. */
+		serviceAccountName: string;
+		/** Slug of the global role of the account. */
+		role: string;
+		/** ID of the client of the account at the OAuth server of n8n. */
+		clientId: string;
+		/** Login of the service account that acted. Absent for people and outside a request. */
+		loginId?: string;
+	};
+
+>>>>>>> 9fbdf4ca (feat(core): Send an audit event for each agent run (#46911))
 	// #region Instance Policies
 
 	'instance-policies-updated': {

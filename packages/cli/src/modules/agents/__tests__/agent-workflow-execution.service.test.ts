@@ -1,3 +1,8 @@
+<<<<<<< HEAD
+=======
+import type { EventService } from '@n8n/backend-services';
+import type { AgentsConfig } from '@n8n/config';
+>>>>>>> 9fbdf4ca (feat(core): Send an audit event for each agent run (#46911))
 import type { AgentKnowledgeUsageTracker } from '../agent-knowledge-usage-tracker';
 import type { AgentMessageSteeringService } from '../agent-message-steering.service';
 import {
@@ -182,6 +187,7 @@ function makeService() {
 			mock<AgentToolApprovalService>(),
 			knowledgeUsageTracker,
 			mock<AgentSandboxFilesService>(),
+			mock<EventService>(),
 		),
 		telemetry,
 		credentialsService,
