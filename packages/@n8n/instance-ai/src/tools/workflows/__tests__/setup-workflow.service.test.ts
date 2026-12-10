@@ -12,6 +12,7 @@ import {
 	applyCredentialHints,
 	applyNodeChanges,
 	buildCompletedReport,
+	findParametersWithSecrets,
 	createCredentialCache,
 	stripStaleCredentialsFromWorkflow,
 	type CredentialHintInput,
@@ -164,7 +165,7 @@ describe('buildSetupRequests', () => {
 			expect(result).toHaveLength(1);
 			expect(result[0].parameterIssues?.model).toEqual([
 				'"gpt-6-mini" isn\'t available with the connected credential "n8n free OpenAI API credits". ' +
-					'Pick a value the credential offers instead — use get_node_parameter_options to list allowed models.',
+					'Pick a value the credential offers instead — run get_node_parameter_options through call_tool to list allowed models.',
 			]);
 			expect(result[0].needsAction).toBe(true);
 		});
@@ -603,6 +604,23 @@ describe('buildSetupRequests', () => {
 		const node = makeNode();
 		const result = await buildSetupRequests(context, node);
 
+		expect(result[0].isAutoApplied).toBeFalsy();
+		expect(result[0].node.credentials?.slackApi).toBeUndefined();
+	});
+
+	it('does not auto-apply Gateway credits when the gateway rejects the node itself', async () => {
+		(context.credentialService.list as Mock).mockResolvedValue([]);
+		const getAiGatewayNodeRejection = vi.fn().mockResolvedValue('message.delete not supported');
+		Object.assign(context.credentialService, {
+			isAiGatewayCredentialType: vi.fn().mockResolvedValue(true),
+			getAiGatewayNodeRejection,
+		});
+
+		const node = makeNode();
+		const result = await buildSetupRequests(context, node);
+
+		expect(getAiGatewayNodeRejection).toHaveBeenCalledWith(node, 'slackApi');
+		// The card asks for the user's own credential instead.
 		expect(result[0].isAutoApplied).toBeFalsy();
 		expect(result[0].node.credentials?.slackApi).toBeUndefined();
 	});
@@ -1791,6 +1809,58 @@ describe('applyNodeChanges', () => {
 // ---------------------------------------------------------------------------
 // buildCompletedReport
 // ---------------------------------------------------------------------------
+
+describe('findParametersWithSecrets', () => {
+	it('flags a URL that carries a token in its query', () => {
+		const result = findParametersWithSecrets(
+			{
+				'HTTP Request': {
+					method: 'GET',
+					url: 'https://api.apify.com/v2/acts/run?token=apify_api_AbCdEf123456GhIjKl',
+				},
+			},
+			['HTTP Request'],
+		);
+
+		expect(result).toEqual([{ nodeName: 'HTTP Request', parameterNames: ['url'] }]);
+	});
+
+	it('flags a secret nested inside a collection parameter', () => {
+		const result = findParametersWithSecrets(
+			{
+				'HTTP Request': {
+					headerParameters: {
+						parameters: [{ name: 'Authorization', value: 'Bearer abcdefghijklmnop' }],
+					},
+				},
+			},
+			['HTTP Request'],
+		);
+
+		expect(result).toEqual([{ nodeName: 'HTTP Request', parameterNames: ['headerParameters'] }]);
+	});
+
+	it('does not flag ordinary values', () => {
+		const result = findParametersWithSecrets(
+			{
+				'HTTP Request': { url: 'https://api.example.com/items?page=2', sendHeaders: true },
+				Slack: { channel: '#ops' },
+			},
+			['HTTP Request', 'Slack'],
+		);
+
+		expect(result).toEqual([]);
+	});
+
+	it('ignores nodes that were not applied', () => {
+		const result = findParametersWithSecrets(
+			{ 'HTTP Request': { url: 'https://api.example.com/run?token=abc123def456ghi789' } },
+			[],
+		);
+
+		expect(result).toEqual([]);
+	});
+});
 
 describe('buildCompletedReport', () => {
 	it('builds report from credentials and parameters', () => {

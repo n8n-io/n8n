@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { AgentChatMode } from '@n8n/api-types';
 import { N8nIconButton, N8nTooltip, TOOLTIP_DELAY_MS } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
@@ -58,23 +59,29 @@ const props = withDefaults(
 		effectiveSessionId?: string;
 		newSession?: boolean;
 		initialPrompt?: string;
+		showTestScenarios?: boolean;
 		canSendToAssistant?: boolean;
 		dismissedFixToolCallIds?: string[];
 		canDeleteSession?: boolean;
 		beforeSend?: () => Promise<void> | void;
+		beforeGenerate?: () => Promise<void> | void;
 		isDeletingSession?: boolean;
 		budgetCards?: boolean;
 		/** Persists a raised budget cap. Omitted when the agent is read-only. */
 		increaseBudget?: (payload: { field: BudgetAmountField; amount: number }) => Promise<boolean>;
+		/** Safe-testing execution mode (`'test'` or `'live'`). Omitted when safe testing is off. */
+		chatMode?: AgentChatMode;
 	}>(),
 	{
 		newSession: false,
+		showTestScenarios: false,
 		overlay: false,
 		canDeleteSession: false,
 		isDeletingSession: false,
 		dismissedFixToolCallIds: () => [],
 		budgetCards: false,
 		increaseBudget: undefined,
+		chatMode: undefined,
 	},
 );
 
@@ -91,6 +98,7 @@ const emit = defineEmits<{
 	'send-to-assistant': [event?: AgentSendToAssistantEvent];
 	'initial-consumed': [];
 	'message-sent': [];
+	'first-user-message': [text: string | undefined];
 }>();
 
 const i18n = useI18n();
@@ -157,8 +165,8 @@ function close() {
 	emit('close');
 }
 
-function getConversationMarkdown() {
-	return previewChatPage.value?.getConversationMarkdown() ?? '';
+async function getConversationMarkdown(): Promise<string> {
+	return (await previewChatPage.value?.getConversationMarkdown()) ?? '';
 }
 
 function clearBudgetStops(fields: BudgetAmountField[]) {
@@ -340,11 +348,14 @@ defineExpose({ clearBudgetStops });
 				:effective-session-id="props.effectiveSessionId"
 				:new-session="props.newSession"
 				:initial-prompt="props.initialPrompt"
+				:show-test-scenarios="props.showTestScenarios"
 				:can-send-to-assistant="props.canSendToAssistant"
 				:dismissed-fix-tool-call-ids="props.dismissedFixToolCallIds"
 				:before-send="props.beforeSend"
+				:before-generate="props.beforeGenerate"
 				:budget-cards="props.budgetCards"
 				:increase-budget="props.increaseBudget"
+				:chat-mode="props.chatMode"
 				@continue-loaded="emit('continue-loaded', $event)"
 				@usage-updated="onUsageUpdated"
 				@session-created="emit('session-created', $event)"
@@ -352,9 +363,20 @@ defineExpose({ clearBudgetStops });
 				@send-to-assistant="emit('send-to-assistant', $event)"
 				@initial-consumed="emit('initial-consumed')"
 				@message-sent="emit('message-sent')"
+				@new-session="emit('new-session')"
+				@first-user-message="emit('first-user-message', $event)"
 			>
-				<template v-if="$slots['composer-start']" #composer-start>
-					<slot name="composer-start" />
+				<template v-if="$slots['empty-state']" #empty-state="emptyStateProps">
+					<slot name="empty-state" v-bind="emptyStateProps" />
+				</template>
+				<template v-if="$slots['after-reply']" #after-reply="replyProps">
+					<slot name="after-reply" v-bind="replyProps" />
+				</template>
+				<template v-if="$slots['above-input']" #above-input>
+					<slot name="above-input" />
+				</template>
+				<template v-if="$slots['composer-header']" #composer-header>
+					<slot name="composer-header" />
 				</template>
 				<template v-if="$slots['composer-footer']" #composer-footer>
 					<slot name="composer-footer" />

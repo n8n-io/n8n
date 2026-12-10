@@ -6,7 +6,8 @@ import type { INodeTypeDescription } from 'n8n-workflow';
 import { mockedStore, type MockedStore } from '@/__tests__/utils';
 import { createTestNode, createTestWorkflow } from '@/__tests__/mocks';
 import NodeIcon from '@/app/components/NodeIcon.vue';
-import { HTTP_REQUEST_NODE_TYPE, SLACK_NODE_TYPE, VIEWS } from '@/app/constants';
+import { HTTP_REQUEST_NODE_TYPE, SLACK_NODE_TYPE } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -18,7 +19,7 @@ import { useRecentWorkflowsStore } from '@/app/stores/recentWorkflows.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { AGENT_BUILDER_VIEW, AGENT_SESSIONS_LIST_VIEW } from '@/features/agents/constants';
 import { listAgentsPageGlobal } from '@/features/agents/composables/useAgentApi';
-import type { AgentResource } from '@/features/agents/types';
+import type { AgentListItem } from '@/features/agents/agent.types';
 import { useRecentResources } from './useRecentResources';
 
 const recentNodesRef = ref<Record<string, Array<{ nodeId: string; openedAt: number }>>>({});
@@ -83,9 +84,13 @@ const workflowRoute = (
 	name: string = VIEWS.WORKFLOW,
 ) => ({ name, params, query }) as unknown as RouteLocationNormalized;
 
+const GMAIL_HITL_TOOL_NODE_TYPE = 'n8n-nodes-base.gmailHitlTool';
+
 const nodesById = {
 	'node-1': createTestNode({ id: 'node-1', name: 'Fetch data', type: HTTP_REQUEST_NODE_TYPE }),
 	'node-2': createTestNode({ id: 'node-2', name: 'Notify team', type: SLACK_NODE_TYPE }),
+	'node-hitl': createTestNode({ id: 'node-hitl', name: 'Gmail', type: GMAIL_HITL_TOOL_NODE_TYPE }),
+	'node-unknown': createTestNode({ id: 'node-unknown', name: 'Custom', type: 'unknown.node' }),
 };
 
 const isKnownNodeId = (nodeId: string): nodeId is keyof typeof nodesById => nodeId in nodesById;
@@ -93,6 +98,7 @@ const isKnownNodeId = (nodeId: string): nodeId is keyof typeof nodesById => node
 const nodeTypeDisplayNames: Record<string, string> = {
 	[HTTP_REQUEST_NODE_TYPE]: 'HTTP Request',
 	[SLACK_NODE_TYPE]: 'Slack',
+	[GMAIL_HITL_TOOL_NODE_TYPE]: 'Gmail',
 };
 
 describe('useRecentResources', () => {
@@ -125,7 +131,9 @@ describe('useRecentResources', () => {
 
 		const nodeTypesStore = mockedStore(useNodeTypesStore);
 		nodeTypesStore.getNodeType = (name: string) =>
-			({ name, displayName: nodeTypeDisplayNames[name] }) as INodeTypeDescription;
+			name in nodeTypeDisplayNames
+				? ({ name, displayName: nodeTypeDisplayNames[name] } as INodeTypeDescription)
+				: null;
 
 		workflowsListStore = mockedStore(useWorkflowsListStore);
 		vi.spyOn(workflowsListStore, 'searchWorkflows').mockResolvedValue([]);
@@ -254,6 +262,35 @@ describe('useRecentResources', () => {
 					},
 				}),
 			);
+		});
+
+		it('qualifies the type description of a recent HITL tool node', () => {
+			const { trackResourceOpened, commands } = useRecentResources();
+
+			trackResourceOpened(workflowRoute({ workflowId: 'workflow-1', nodeId: 'node-hitl' }));
+
+			expect(commands.value).toEqual([
+				expect.objectContaining({
+					id: 'recent-node-workflow-1-node-hitl',
+					title: 'Gmail',
+					description: 'Gmail Human Review Tool',
+					section: 'commandBar.sections.recent',
+				}),
+			]);
+		});
+
+		it('omits the description when the recent node type is unknown', () => {
+			const { trackResourceOpened, commands } = useRecentResources();
+
+			trackResourceOpened(workflowRoute({ workflowId: 'workflow-1', nodeId: 'node-unknown' }));
+
+			expect(commands.value).toEqual([
+				expect.objectContaining({
+					id: 'recent-node-workflow-1-node-unknown',
+					title: 'Custom',
+					description: undefined,
+				}),
+			]);
 		});
 
 		it('skips nodes that no longer exist in the workflow', () => {
@@ -422,8 +459,20 @@ describe('useRecentResources', () => {
 				query: {},
 			}) as unknown as RouteLocationNormalized;
 
-		const createAgent = (id: string, name = `Agent ${id}`) =>
-			({ id, name, projectId: 'project-1' }) as AgentResource;
+		const createAgent = (id: string, name = `Agent ${id}`): AgentListItem => ({
+			id,
+			name,
+			projectId: 'project-1',
+			project: null,
+			availableInMCP: false,
+			isArchived: false,
+			versionId: null,
+			activeVersionId: null,
+			createdAt: '2026-01-01T00:00:00.000Z',
+			updatedAt: '2026-01-02T00:00:00.000Z',
+			personalisation: null,
+			hasConfig: false,
+		});
 
 		beforeEach(() => {
 			mockCurrentRoute.value = { name: VIEWS.WORKFLOWS, params: {} };
@@ -438,8 +487,8 @@ describe('useRecentResources', () => {
 
 			expect(listAgentsPageGlobal).toHaveBeenCalledTimes(1);
 			expect(listAgentsPageGlobal).toHaveBeenCalledWith(expect.anything(), {
-				skip: 0,
-				take: 2,
+				offset: 0,
+				limit: 2,
 				filter: { ids: ['agent-2', 'agent-1'] },
 			});
 		});

@@ -5,9 +5,13 @@ import {
 	PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
 	PERSONAL_SELF_HEALING_VIEW,
 } from '@n8n/frontend-constants/self-healing';
+import { INSTANCE_AI_SETTINGS_VIEW } from '@n8n/frontend-constants/instance-ai';
 import { VIEWS } from '@n8n/frontend-constants/views';
+import { useRBACStore } from '@n8n/stores/rbac.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router';
 
+import * as api from '../self-healing.api';
 import { useSelfHealingStore } from '../self-healing.store';
 import SelfHealingConfigView from './SelfHealingConfigView.vue';
 
@@ -19,9 +23,13 @@ const { confirm, showError, showMessage } = vi.hoisted(() => ({
 vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showError, showMessage }),
 }));
-vi.mock('@n8n/design-system', async (importOriginal) => ({
-	...(await importOriginal<typeof import('@n8n/design-system')>()),
+vi.mock('@n8n/design-system/legacy', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@n8n/design-system/legacy')>()),
 	useMessage: () => ({ confirm }),
+}));
+vi.mock('../self-healing.api', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../self-healing.api')>()),
+	fetchWorkflowDependencies: vi.fn(),
 }));
 vi.mock('@n8n/stores/users.store', () => ({
 	useUsersStore: () => ({ currentUser: { id: 'creator' } }),
@@ -34,6 +42,7 @@ const configuration: SelfHealingConfigurationDto = {
 	workflowIds: [],
 	reviewerIds: ['creator'],
 	includeAllProjectMembers: false,
+	includeSubWorkflows: false,
 	enabled: false,
 	enabledById: null,
 	lastActivity: null,
@@ -72,6 +81,11 @@ beforeEach(() => {
 				component: SelfHealingConfigView,
 				props: true,
 			},
+			{
+				path: '/settings/assistant',
+				name: INSTANCE_AI_SETTINGS_VIEW,
+				component: { render: () => null },
+			},
 		],
 	});
 	const store = useSelfHealingStore();
@@ -84,7 +98,91 @@ beforeEach(() => {
 		],
 	};
 	vi.spyOn(store, 'load').mockResolvedValue();
+	vi.mocked(api.fetchWorkflowDependencies).mockResolvedValue({});
 });
+
+it.each([
+	[true, 'Self-healing uses your Assistant credits each time it investigates a failed workflow.'],
+	[
+		false,
+		'Self-healing uses tokens from your AI provider each time it investigates a failed workflow.',
+	],
+])(
+	'explains the cost of investigations when the credit proxy is %s',
+	async (proxyEnabled, text) => {
+		const settingsStore = useSettingsStore();
+		settingsStore.moduleSettings = {
+			'instance-ai': { proxyEnabled },
+		} as typeof settingsStore.moduleSettings;
+		const view = await renderView('new');
+		expect(await view.findByTestId('self-healing-cost-note')).toHaveTextContent(text);
+	},
+);
+
+const DISABLED = "The n8n Assistant is disabled, so self-healing can't run.";
+const SETUP_INCOMPLETE = "The n8n Assistant isn't set up, so self-healing can't run.";
+
+it('shows no Assistant notice when the Assistant is enabled and set up', async () => {
+	const settingsStore = useSettingsStore();
+	settingsStore.moduleSettings = {
+		'instance-ai': { enabled: true, setupCompleted: true },
+	} as typeof settingsStore.moduleSettings;
+
+	const view = await renderView('new');
+	await view.findByRole('button', { name: 'Create configuration' });
+	expect(view.queryByTestId('self-healing-assistant-notice')).not.toBeInTheDocument();
+});
+
+it.each([
+	{
+		assistant: { enabled: false, setupCompleted: true },
+		expected: `${DISABLED} Ask an instance owner or admin to turn it on.`,
+	},
+	{
+		assistant: { enabled: true, setupCompleted: false },
+		expected: `${SETUP_INCOMPLETE} Ask an instance owner or admin to finish the setup.`,
+	},
+])('tells a member to ask an admin for $assistant', async ({ assistant, expected }) => {
+	const settingsStore = useSettingsStore();
+	settingsStore.moduleSettings = {
+		'instance-ai': assistant,
+	} as typeof settingsStore.moduleSettings;
+
+	const view = await renderView('new');
+	expect(await view.findByTestId('self-healing-assistant-notice')).toHaveTextContent(expected);
+	expect(view.queryByTestId('self-healing-assistant-notice-link')).not.toBeInTheDocument();
+});
+
+it.each([
+	{
+		assistant: { enabled: false, setupCompleted: true },
+		reason: DISABLED,
+		link: 'Turn it on',
+	},
+	{
+		assistant: { enabled: true, setupCompleted: false },
+		reason: SETUP_INCOMPLETE,
+		link: 'Finish the setup',
+	},
+])(
+	'links an Assistant manager to the Assistant settings for $assistant',
+	async ({ assistant, reason, link }) => {
+		const settingsStore = useSettingsStore();
+		settingsStore.moduleSettings = {
+			'instance-ai': assistant,
+		} as typeof settingsStore.moduleSettings;
+		useRBACStore().setGlobalScopes(['instanceAi:manage']);
+
+		const view = await renderView('new');
+		const notice = await view.findByTestId('self-healing-assistant-notice');
+		expect(notice).toHaveTextContent(reason);
+		expect(notice).not.toHaveTextContent('Ask an instance owner or admin');
+		expect(within(notice).getByRole('link', { name: link })).toHaveAttribute(
+			'href',
+			'/settings/assistant',
+		);
+	},
+);
 
 it('creates an enabled configuration with the creator as reviewer', async () => {
 	const store = useSelfHealingStore();
@@ -96,7 +194,7 @@ it('creates an enabled configuration with the creator as reviewer', async () => 
 	const view = await renderView('new');
 	const button = await view.findByRole('button', { name: 'Create configuration' });
 	expect(button).toBeEnabled();
-	expect(view.queryByRole('switch')).not.toBeInTheDocument();
+	expect(view.queryByRole('switch', { name: /enable/i })).not.toBeInTheDocument();
 	const reviewer = within(view.getByTestId('self-healing-selected-reviewer'));
 	expect(reviewer.getByText('Test Reviewer (you)')).toBeVisible();
 	expect(reviewer.getAllByText(/\(you\)/)).toHaveLength(1);
@@ -110,6 +208,7 @@ it('creates an enabled configuration with the creator as reviewer', async () => 
 				workflowIds: [],
 				reviewerIds: ['creator'],
 				includeAllProjectMembers: false,
+				includeSubWorkflows: true,
 				enabled: true,
 			},
 			undefined,
@@ -225,11 +324,131 @@ it.each([false, true])(
 		expect(router.currentRoute.value.path).toBe('/projects/project/settings/self-healing/1');
 		expect(save).toHaveBeenCalledWith(
 			'project',
-			{ scope: 'all', workflowIds: [], reviewerIds: ['creator'], includeAllProjectMembers: false },
+			{
+				scope: 'all',
+				workflowIds: [],
+				reviewerIds: ['creator'],
+				includeAllProjectMembers: false,
+				includeSubWorkflows: false,
+			},
 			1,
 		);
 	},
 );
+
+it('keeps the sub-workflow setting when saving edits', async () => {
+	const store = useSelfHealingStore();
+	store.configurations.project = [
+		{ ...configuration, scope: 'selected', workflowIds: ['workflow'], includeSubWorkflows: true },
+	];
+	const save = vi.spyOn(store, 'save').mockResolvedValue(configuration);
+	const view = await renderView('1');
+	await fireEvent.click(await view.findByRole('radio', { name: 'All' }));
+	await fireEvent.click(view.getByRole('button', { name: 'Save changes' }));
+
+	expect(save).toHaveBeenCalledWith(
+		'project',
+		expect.objectContaining({ scope: 'all', includeSubWorkflows: true }),
+		1,
+	);
+});
+
+it('saves the sub-workflow setting from its switch', async () => {
+	const store = useSelfHealingStore();
+	store.configurations.project = [configuration];
+	const save = vi.spyOn(store, 'save').mockResolvedValue(configuration);
+	const view = await renderView('1');
+	const toggle = await view.findByRole('switch', { name: 'Include sub-workflows' });
+	expect(toggle).not.toBeChecked();
+	await fireEvent.click(toggle);
+	await fireEvent.click(view.getByRole('button', { name: 'Save changes' }));
+
+	expect(save).toHaveBeenCalledWith(
+		'project',
+		expect.objectContaining({ scope: 'all', includeSubWorkflows: true }),
+		1,
+	);
+});
+
+describe('sub-workflow coverage', () => {
+	const dependency = (id: string, name: string) => ({ type: 'workflowCall' as const, id, name });
+
+	beforeEach(() => {
+		const store = useSelfHealingStore();
+		store.options.project.workflows = [
+			{ id: 'workflow', name: 'Production workflow' },
+			{ id: 'child', name: 'Child workflow' },
+			{ id: 'grandchild', name: 'Grandchild workflow' },
+		];
+		store.configurations.project = [
+			{ ...configuration, scope: 'selected', workflowIds: ['workflow'] },
+		];
+		vi.mocked(api.fetchWorkflowDependencies).mockImplementation(async (_context, ids) =>
+			Object.fromEntries(
+				ids.map((id) => [
+					id,
+					{
+						inaccessibleCount: 0,
+						dependencies:
+							id === 'workflow'
+								? [
+										dependency('child', 'Child workflow'),
+										dependency('external', 'Other project workflow'),
+										{ type: 'credentialId' as const, id: 'credential', name: 'Credential' },
+									]
+								: id === 'child'
+									? [dependency('grandchild', 'Grandchild workflow')]
+									: [],
+					},
+				]),
+			),
+		);
+	});
+
+	it('follows sub-workflows in this project and explains the ones a fix cannot change', async () => {
+		const view = await renderView('1');
+		const row = within(await view.findByTestId('self-healing-selected-workflow'));
+
+		expect(
+			await row.findByText(
+				"2 sub-workflows aren't covered. 1 sub-workflow in another project isn't covered.",
+			),
+		).toBeVisible();
+		expect(row.getByTestId('self-healing-sub-workflow-pill')).toHaveTextContent('3');
+		expect(api.fetchWorkflowDependencies).toHaveBeenCalledWith(expect.anything(), ['workflow']);
+		expect(api.fetchWorkflowDependencies).toHaveBeenCalledWith(expect.anything(), ['child']);
+		expect(api.fetchWorkflowDependencies).not.toHaveBeenCalledWith(
+			expect.anything(),
+			expect.arrayContaining(['external']),
+		);
+
+		await fireEvent.click(view.getByRole('switch', { name: 'Include sub-workflows' }));
+
+		expect(row.getByText("1 sub-workflow in another project isn't covered.")).toBeVisible();
+	});
+
+	it('keeps sub-workflows of another selection available in the picker', async () => {
+		const view = await renderView('1');
+		await fireEvent.click(await view.findByRole('switch', { name: 'Include sub-workflows' }));
+		await fireEvent.click(view.getAllByRole('button', { name: 'Show popup' })[0]);
+
+		expect(await view.findByRole('option', { name: 'Child workflow' })).not.toHaveAttribute(
+			'aria-disabled',
+			'true',
+		);
+	});
+
+	it('shows no coverage summary when the dependency lookup fails', async () => {
+		vi.mocked(api.fetchWorkflowDependencies).mockRejectedValue(new Error('Offline'));
+		const view = await renderView('1');
+		const row = await view.findByTestId('self-healing-selected-workflow');
+		await waitAllPromises();
+
+		expect(row).toHaveTextContent('Production workflow');
+		expect(row).not.toHaveTextContent(/covered|Checking/);
+		expect(within(row).queryByTestId('self-healing-sub-workflow-pill')).not.toBeInTheDocument();
+	});
+});
 
 it.each([
 	'/projects/project/settings',
@@ -292,6 +511,7 @@ it('selects workflow rows and reviewers before saving', async () => {
 			workflowIds: ['workflow'],
 			reviewerIds: ['creator'],
 			includeAllProjectMembers: false,
+			includeSubWorkflows: true,
 			enabled: true,
 		},
 		undefined,
@@ -409,9 +629,66 @@ it('keeps workflows reserved by other configurations unavailable in the picker',
 	await fireEvent.click(view.getByRole('radio', { name: 'Select manually' }));
 	await fireEvent.click(view.getAllByRole('button', { name: 'Show popup' })[0]);
 
-	expect(await view.findByRole('option', { name: /Production workflow/ })).toHaveAttribute(
-		'data-disabled',
-	);
+	const option = await view.findByRole('option', { name: /Production workflow/ });
+	expect(option).toHaveAttribute('data-disabled');
+
+	await fireEvent.click(option);
+	expect(view.queryByTestId('self-healing-selected-workflow')).not.toBeInTheDocument();
+});
+
+it('keeps the workflow picker open so several workflows can be added in a row', async () => {
+	const store = useSelfHealingStore();
+	store.options.project.workflows.push({ id: 'other', name: 'Other workflow' });
+	const view = await renderView('new');
+	await view.findByRole('button', { name: 'Create configuration' });
+	await fireEvent.click(view.getByRole('radio', { name: 'Select manually' }));
+	await fireEvent.click(view.getAllByRole('button', { name: 'Show popup' })[0]);
+	await fireEvent.click(await view.findByRole('option', { name: 'Production workflow' }));
+
+	expect(view.queryByRole('option', { name: 'Production workflow' })).not.toBeInTheDocument();
+	await fireEvent.click(view.getByRole('option', { name: 'Other workflow' }));
+
+	expect(
+		view.getAllByTestId('self-healing-selected-workflow').map((row) => row.textContent?.trim()),
+	).toEqual(['Production workflow', 'Other workflow']);
+	// Nothing is left to add, so the picker closes.
+	await waitFor(() => expect(view.queryByRole('listbox')).not.toBeInTheDocument());
+});
+
+it('reopens the workflow picker when its field is clicked again after it closes', async () => {
+	const store = useSelfHealingStore();
+	store.options.project.workflows.push({ id: 'other', name: 'Other workflow' });
+	const view = await renderView('new');
+	await view.findByRole('button', { name: 'Create configuration' });
+	await fireEvent.click(view.getByRole('radio', { name: 'Select manually' }));
+	await fireEvent.click(view.getAllByRole('button', { name: 'Show popup' })[0]);
+	await fireEvent.click(await view.findByRole('option', { name: 'Production workflow' }));
+	const input = view.getByRole('combobox', { name: 'Workflows' });
+	await fireEvent.keyDown(input, { key: 'Escape' });
+	await waitFor(() => expect(view.queryByRole('option')).not.toBeInTheDocument());
+
+	await fireEvent.click(input);
+
+	expect(await view.findByRole('option', { name: 'Other workflow' })).toBeVisible();
+});
+
+it('reopens the reviewer picker when its field is clicked again after a selection', async () => {
+	const store = useSelfHealingStore();
+	store.options.project.reviewers.push({
+		id: 'maya',
+		email: 'maya@example.com',
+		firstName: 'Maya',
+		lastName: 'Editor',
+	});
+	const view = await renderView('new');
+	await view.findByRole('button', { name: 'Create configuration' });
+	await fireEvent.click(view.getByRole('button', { name: 'Show popup' }));
+	await fireEvent.click(await view.findByRole('option', { name: /Maya Editor/ }));
+	await waitFor(() => expect(view.queryByRole('option')).not.toBeInTheDocument());
+
+	await fireEvent.click(view.getByRole('combobox', { name: 'Reviewers' }));
+
+	expect(await view.findByRole('option', { name: 'People from Acme project' })).toBeVisible();
 });
 
 it('returns to project settings at the self-healing section', async () => {
@@ -456,7 +733,7 @@ describe('personal project', () => {
 
 		expect(view.queryByText('Reviewers')).not.toBeInTheDocument();
 		expect(view.queryByTestId('self-healing-reviewers')).not.toBeInTheDocument();
-		expect(view.queryByText(/who hears about it/)).not.toBeInTheDocument();
+		expect(view.queryByText(/who reviews its fixes/)).not.toBeInTheDocument();
 		await fireEvent.click(button);
 		await waitFor(() =>
 			expect(save).toHaveBeenCalledWith(
@@ -517,6 +794,26 @@ describe('personal project', () => {
 			),
 		);
 	});
+});
+
+it('lists reviewer options alphabetically after the project member group', async () => {
+	const store = useSelfHealingStore();
+	store.options.project!.reviewers.push(
+		{ id: 'zoe', email: 'zoe@example.com', firstName: 'Zoe', lastName: 'Young' },
+		{ id: 'email-only', email: 'bob@example.com', firstName: null, lastName: null },
+		{ id: 'anna', email: 'anna@example.com', firstName: 'anna', lastName: 'Smith' },
+	);
+	const view = await renderView('new');
+	await view.findByRole('button', { name: 'Create configuration' });
+
+	await fireEvent.click(view.getByRole('button', { name: 'Show popup' }));
+	await view.findByRole('option', { name: 'People from Acme project' });
+	expect(view.getAllByRole('option').map((option) => option.textContent?.trim())).toEqual([
+		'People from Acme project',
+		expect.stringContaining('anna Smith'),
+		expect.stringContaining('bob@example.com'),
+		expect.stringContaining('Zoe Young'),
+	]);
 });
 
 it('shows an email-only reviewer once and allows removal', async () => {
@@ -584,6 +881,7 @@ describe('project members', () => {
 				workflowIds: [],
 				reviewerIds: [],
 				includeAllProjectMembers: true,
+				includeSubWorkflows: true,
 				enabled: true,
 			},
 			undefined,
@@ -625,6 +923,7 @@ describe('project members', () => {
 				workflowIds: [],
 				reviewerIds: ['creator', 'maya'],
 				includeAllProjectMembers: false,
+				includeSubWorkflows: true,
 				enabled: true,
 			},
 			undefined,
@@ -670,7 +969,13 @@ describe('project members', () => {
 		await fireEvent.click(view.getByRole('button', { name: 'Save changes' }));
 		expect(save).toHaveBeenCalledWith(
 			'project',
-			{ scope: 'all', workflowIds: [], reviewerIds: ['creator'], includeAllProjectMembers: false },
+			{
+				scope: 'all',
+				workflowIds: [],
+				reviewerIds: ['creator'],
+				includeAllProjectMembers: false,
+				includeSubWorkflows: false,
+			},
 			1,
 		);
 	});
@@ -686,8 +991,211 @@ describe('project members', () => {
 
 		expect(save).toHaveBeenCalledWith(
 			'project',
-			{ scope: 'all', workflowIds: [], reviewerIds: [], includeAllProjectMembers: true },
+			{
+				scope: 'all',
+				workflowIds: [],
+				reviewerIds: [],
+				includeAllProjectMembers: true,
+				includeSubWorkflows: false,
+			},
 			1,
 		);
+	});
+});
+
+describe('URL query prefill', () => {
+	beforeEach(() => {
+		const store = useSelfHealingStore();
+		store.options.project.workflows = [
+			{ id: 'wf-1', name: 'Workflow One' },
+			{ id: 'wf-2', name: 'Workflow Two' },
+			{ id: 'wf-reserved', name: 'Reserved Workflow' },
+		];
+	});
+
+	it('preselects valid workflows and settings from query parameters on a new configuration', async () => {
+		const store = useSelfHealingStore();
+		const save = vi.spyOn(store, 'save').mockResolvedValue(configuration);
+		await router.push({
+			path: '/projects/project/settings/self-healing/new',
+			query: { scope: 'selected', workflowIds: ['wf-1', 'wf-2'], includeSubWorkflows: 'false' },
+		});
+		const view = render(RouterView, { global: { plugins: [router] } });
+
+		const rows = await view.findAllByTestId('self-healing-selected-workflow');
+		expect(rows.map((row) => row.textContent)).toEqual([
+			expect.stringContaining('Workflow One'),
+			expect.stringContaining('Workflow Two'),
+		]);
+		expect(view.getByRole('radio', { name: 'Select manually' })).toBeChecked();
+		expect(view.getByRole('switch', { name: 'Include sub-workflows' })).not.toBeChecked();
+
+		await fireEvent.click(view.getByRole('button', { name: 'Create configuration' }));
+		await waitFor(() =>
+			expect(save).toHaveBeenCalledWith(
+				'project',
+				{
+					scope: 'selected',
+					workflowIds: ['wf-1', 'wf-2'],
+					reviewerIds: ['creator'],
+					includeAllProjectMembers: false,
+					includeSubWorkflows: false,
+					enabled: true,
+				},
+				undefined,
+			),
+		);
+	});
+
+	it('accepts repeated workflowIds query params and switches to selected scope implicitly', async () => {
+		await router.push({
+			path: '/projects/project/settings/self-healing/new',
+			query: { workflowIds: ['wf-1', 'wf-2', 'wf-1'] },
+		});
+		const view = render(RouterView, { global: { plugins: [router] } });
+
+		const rows = await view.findAllByTestId('self-healing-selected-workflow');
+		expect(rows).toHaveLength(2);
+		expect(view.getByRole('radio', { name: 'Select manually' })).toBeChecked();
+		expect(view.getByRole('switch', { name: 'Include sub-workflows' })).toBeChecked();
+	});
+
+	it('ignores unknown and reserved workflow IDs from query parameters', async () => {
+		const store = useSelfHealingStore();
+		store.configurations.project = [
+			{ ...configuration, id: 9, scope: 'selected', workflowIds: ['wf-reserved'] },
+		];
+		await router.push({
+			path: '/projects/project/settings/self-healing/new',
+			query: { workflowIds: ['missing-id', 'wf-reserved', 'wf-1'] },
+		});
+		const view = render(RouterView, { global: { plugins: [router] } });
+
+		const rows = await view.findAllByTestId('self-healing-selected-workflow');
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toHaveTextContent('Workflow One');
+		expect(view.getByRole('button', { name: 'Create configuration' })).toBeEnabled();
+	});
+
+	it('uses selected scope when a link has workflow IDs but none of them is valid', async () => {
+		await router.push({
+			path: '/projects/project/settings/self-healing/new',
+			query: { workflowIds: 'missing-id', includeSubWorkflows: 'invalid' },
+		});
+		const view = render(RouterView, { global: { plugins: [router] } });
+
+		expect(await view.findByRole('button', { name: 'Create configuration' })).toBeDisabled();
+		expect(view.getByRole('radio', { name: 'Select manually' })).toBeChecked();
+		expect(view.getByRole('switch', { name: 'Include sub-workflows' })).toBeChecked();
+	});
+
+	it('matches each workflowIds value as one whole workflow ID', async () => {
+		const store = useSelfHealingStore();
+		store.options.project.workflows.push({ id: 'wf-1,wf-2', name: 'Comma Workflow' });
+		await router.push({
+			path: '/projects/project/settings/self-healing/new',
+			query: { workflowIds: 'wf-1,wf-2' },
+		});
+		const view = render(RouterView, { global: { plugins: [router] } });
+
+		const rows = await view.findAllByTestId('self-healing-selected-workflow');
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toHaveTextContent('Comma Workflow');
+	});
+
+	it('applies a new prefill when only the query changes', async () => {
+		await router.push({
+			path: '/projects/project/settings/self-healing/new',
+			query: { workflowIds: 'wf-1' },
+		});
+		const view = render(RouterView, { global: { plugins: [router] } });
+		expect(await view.findByTestId('self-healing-selected-workflow')).toHaveTextContent(
+			'Workflow One',
+		);
+
+		await router.push({
+			path: '/projects/project/settings/self-healing/new',
+			query: { workflowIds: 'wf-2' },
+		});
+
+		await waitFor(() =>
+			expect(view.getByTestId('self-healing-selected-workflow')).toHaveTextContent('Workflow Two'),
+		);
+	});
+
+	it('ignores scope=all when an all-workflows configuration already exists', async () => {
+		const store = useSelfHealingStore();
+		store.configurations.project = [configuration];
+		await router.push({
+			path: '/projects/project/settings/self-healing/new',
+			query: { scope: 'all' },
+		});
+		const view = render(RouterView, { global: { plugins: [router] } });
+
+		expect(await view.findByRole('button', { name: 'Create configuration' })).toBeDisabled();
+		expect(view.getByRole('radio', { name: 'Select manually' })).toBeChecked();
+	});
+
+	it('keeps scope=selected when workflowIds are all filtered out', async () => {
+		await router.push({
+			path: '/projects/project/settings/self-healing/new',
+			query: { scope: 'selected', workflowIds: 'missing-id' },
+		});
+		const view = render(RouterView, { global: { plugins: [router] } });
+
+		expect(await view.findByRole('button', { name: 'Create configuration' })).toBeDisabled();
+		expect(view.getByRole('radio', { name: 'Select manually' })).toBeChecked();
+		expect(view.queryByTestId('self-healing-selected-workflow')).not.toBeInTheDocument();
+	});
+
+	it('ignores prefill query parameters when editing an existing configuration', async () => {
+		const store = useSelfHealingStore();
+		store.configurations.project = [configuration];
+		await router.push({
+			path: '/projects/project/settings/self-healing/1',
+			query: { scope: 'selected', workflowIds: 'wf-1', includeSubWorkflows: 'true' },
+		});
+		const view = render(RouterView, { global: { plugins: [router] } });
+
+		expect(await view.findByRole('button', { name: 'Save changes' })).toBeDisabled();
+		expect(view.getByRole('radio', { name: 'All' })).toBeChecked();
+		expect(view.getByRole('switch', { name: 'Include sub-workflows' })).not.toBeChecked();
+	});
+
+	it('gives workflowIds precedence over scope=all on a new configuration', async () => {
+		await router.push({
+			path: '/projects/project/settings/self-healing/new',
+			query: { scope: 'all', workflowIds: 'wf-1' },
+		});
+		const view = render(RouterView, { global: { plugins: [router] } });
+
+		const rows = await view.findAllByTestId('self-healing-selected-workflow');
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toHaveTextContent('Workflow One');
+		expect(view.getByRole('radio', { name: 'Select manually' })).toBeChecked();
+	});
+
+	it('keeps unsaved edits when an unrelated query parameter or hash changes', async () => {
+		const store = useSelfHealingStore();
+		store.configurations.project = [configuration];
+		const loadSpy = vi.spyOn(store, 'load').mockResolvedValue();
+		const view = await renderView('1');
+
+		const subWorkflowSwitch = await view.findByRole('switch', { name: 'Include sub-workflows' });
+		expect(subWorkflowSwitch).not.toBeChecked();
+		await fireEvent.click(subWorkflowSwitch);
+		expect(subWorkflowSwitch).toBeChecked();
+		expect(loadSpy).toHaveBeenCalledTimes(1);
+
+		await router.push({
+			path: '/projects/project/settings/self-healing/1',
+			query: { sourceControl: 'push' },
+			hash: '#section',
+		});
+		await waitAllPromises();
+
+		expect(loadSpy).toHaveBeenCalledTimes(1);
+		expect(subWorkflowSwitch).toBeChecked();
+		expect(view.getByRole('button', { name: 'Save changes' })).toBeEnabled();
 	});
 });

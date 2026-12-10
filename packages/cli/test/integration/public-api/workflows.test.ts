@@ -1,4 +1,5 @@
-import { EventService } from '@n8n/backend-services';
+import { N8N_CLIENT_EDITOR_UI, N8N_CLIENT_HEADER } from '@n8n/constants';
+import { EventService, InstanceWriteAccessService } from '@n8n/backend-services';
 import {
 	createTeamProject,
 	createWorkflow,
@@ -11,8 +12,9 @@ import {
 	shareWorkflowWithUsers,
 } from '@n8n/backend-test-utils';
 import { EngineConfig, GlobalConfig, NodesConfig } from '@n8n/config';
-import type { Project, TagEntity, User, WorkflowHistory } from '@n8n/db';
+import type { Person, Project, TagEntity, User, WorkflowHistory } from '@n8n/db';
 import {
+	ExecutionRepository,
 	WorkflowRepository,
 	ProjectRepository,
 	WorkflowHistoryRepository,
@@ -20,21 +22,28 @@ import {
 	ProjectRelationRepository,
 	UserRepository,
 	WorkflowPublishedVersionRepository,
+	WorkflowPublicationOutboxRepository,
+	WorkflowPublicationReason,
+	WorkflowPublicationTriggerStatusRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { Not } from '@n8n/typeorm';
 import { InstanceSettings } from 'n8n-core';
-import type { INode } from 'n8n-workflow';
+import type { IConnections, IDataObject, INode, ITaskData } from 'n8n-workflow';
+import { WEBHOOK_NODE_TYPE } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
 
+import { ActiveExecutions } from '@/active-executions';
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import { STARTING_NODES } from '@/constants';
 import { ExecutionService } from '@/executions/execution.service';
 import { InstanceRedactionEnforcementService } from '@/modules/redaction/instance-redaction-enforcement.service';
 import { ProjectService } from '@/services/project.service.ee';
 import { Telemetry } from '@/telemetry';
+import { TestWebhooks } from '@/webhooks/test-webhooks';
 
 import { saveCredential } from '../shared/db/credentials';
+import { getAllExecutions } from '../shared/db/executions';
 import { createFolder } from '../shared/db/folders';
 import { createCustomRoleWithScopeSlugs, cleanupRolesAndScopes } from '../shared/db/roles';
 import { createTag } from '../shared/db/tags';
@@ -54,8 +63,8 @@ import * as utils from '../shared/utils/';
 mockInstance(Telemetry);
 
 let ownerPersonalProject: Project;
-let owner: User;
-let member: User;
+let owner: Person;
+let member: Person;
 let memberPersonalProject: Project;
 let authOwnerAgent: SuperAgentTest;
 let authMemberAgent: SuperAgentTest;
@@ -120,7 +129,7 @@ beforeEach(async () => {
 
 	const projectRepository = Container.get(ProjectRepository);
 	const projectRelationRepository = Container.get(ProjectRelationRepository);
-	const createPersonalProject = async (user: User) => {
+	const createPersonalProject = async (user: Person) => {
 		const project = await projectRepository.save(
 			projectRepository.create({
 				type: 'personal',
@@ -146,8 +155,6 @@ beforeEach(async () => {
 
 	authOwnerAgent = testServer.publicApiAgentFor(owner);
 	authMemberAgent = testServer.publicApiAgentFor(member);
-
-	globalConfig.tags.disabled = false;
 });
 
 afterAll(() => {
@@ -374,6 +381,68 @@ describe('GET /workflows', () => {
 		expect(response.body.nextCursor).toBeNull();
 	});
 
+	test('should filter workflows by isArchived', async () => {
+		const [archived, active] = await Promise.all([
+			createWorkflowWithHistory({ isArchived: true, name: 'Archived workflow' }, member),
+			createWorkflowWithHistory({ name: 'Active workflow' }, member),
+		]);
+
+		const included = await authMemberAgent.get('/workflows');
+
+		expect(included.statusCode).toBe(200);
+		expect(included.body.data.map((workflow: { id: string }) => workflow.id).sort()).toEqual(
+			[archived.id, active.id].sort(),
+		);
+
+		const onlyArchived = await authMemberAgent.get('/workflows?isArchived=true');
+
+		expect(onlyArchived.statusCode).toBe(200);
+		expect(onlyArchived.body.data).toHaveLength(1);
+		expect(onlyArchived.body.data[0].id).toBe(archived.id);
+		expect(onlyArchived.body.data[0].isArchived).toBe(true);
+
+		const onlyActive = await authMemberAgent.get('/workflows?isArchived=false');
+
+		expect(onlyActive.statusCode).toBe(200);
+		expect(onlyActive.body.data).toHaveLength(1);
+		expect(onlyActive.body.data[0].id).toBe(active.id);
+		expect(onlyActive.body.data[0].isArchived).toBe(false);
+		expect(onlyActive.body.nextCursor).toBeNull();
+	});
+
+	test('should keep full pages when isArchived filters workflows before pagination', async () => {
+		const archived = await createWorkflowWithHistory({ isArchived: true }, member);
+		await Promise.all([
+			createWorkflowWithHistory({}, member),
+			createWorkflowWithHistory({}, member),
+		]);
+
+		const firstPage = await authMemberAgent.get('/workflows?isArchived=false&limit=1');
+
+		expect(firstPage.statusCode).toBe(200);
+		expect(firstPage.body.data).toHaveLength(1);
+		expect(firstPage.body.data[0].id).not.toBe(archived.id);
+		expect(firstPage.body.data[0].isArchived).toBe(false);
+		expect(firstPage.body.nextCursor).not.toBeNull();
+
+		const secondPage = await authMemberAgent.get(
+			`/workflows?isArchived=false&limit=1&cursor=${firstPage.body.nextCursor}`,
+		);
+
+		expect(secondPage.statusCode).toBe(200);
+		expect(secondPage.body.data).toHaveLength(1);
+		expect(secondPage.body.data[0].id).not.toBe(firstPage.body.data[0].id);
+		expect(secondPage.body.data[0].id).not.toBe(archived.id);
+		expect(secondPage.body.data[0].isArchived).toBe(false);
+		expect(secondPage.body.nextCursor).toBeNull();
+	});
+
+	test('should reject an invalid isArchived value', async () => {
+		const response = await authMemberAgent.get('/workflows?isArchived=yes');
+
+		expect(response.statusCode).toBe(400);
+	});
+
 	test('should return all owned workflows filtered by tag', async () => {
 		const tag = await createTag({});
 
@@ -414,23 +483,6 @@ describe('GET /workflows', () => {
 
 		expect(wfTags.length).toBe(1);
 		expect(wfTags[0].id).toBe(tag.id);
-	});
-
-	test('should omit tags entirely when tags are disabled', async () => {
-		globalConfig.tags.disabled = true;
-
-		try {
-			const tag = await createTag({ name: 'production' });
-			await createWorkflowWithHistory({ tags: [tag] }, member);
-
-			const response = await authMemberAgent.get('/workflows');
-
-			expect(response.statusCode).toBe(200);
-			expect(response.body.data).toHaveLength(1);
-			expect(response.body.data[0]).not.toHaveProperty('tags');
-		} finally {
-			globalConfig.tags.disabled = false;
-		}
 	});
 
 	test('should return all owned workflows filtered by tags', async () => {
@@ -775,6 +827,282 @@ describe('GET /workflows', () => {
 		}
 	});
 
+	test('should sort the full workflow list before paging', async () => {
+		const alpha = await createWorkflowWithHistory(
+			{ id: 'sort-name-b', name: 'Alpha', triggerCount: 5 },
+			member,
+		);
+		const bravo = await createWorkflowWithHistory(
+			{ id: 'sort-name-c', name: 'bravo', triggerCount: 1 },
+			member,
+		);
+		const charlie = await createWorkflowWithHistory(
+			{ id: 'sort-name-a', name: 'Charlie', triggerCount: 3 },
+			member,
+		);
+
+		const byName = await authMemberAgent
+			.get('/workflows')
+			.query({ sortBy: 'name', sortOrder: 'asc' });
+
+		expect(byName.statusCode).toBe(200);
+		expect(byName.body.data.map((workflow: { name: string }) => workflow.name)).toEqual([
+			'Alpha',
+			'bravo',
+			'Charlie',
+		]);
+
+		const byNameDesc = await authMemberAgent
+			.get('/workflows')
+			.query({ sortBy: 'name', sortOrder: 'desc' });
+
+		expect(byNameDesc.statusCode).toBe(200);
+		expect(byNameDesc.body.data.map((workflow: { name: string }) => workflow.name)).toEqual([
+			'Charlie',
+			'bravo',
+			'Alpha',
+		]);
+
+		const firstPage = await authMemberAgent
+			.get('/workflows')
+			.query({ sortBy: 'triggerCount', sortOrder: 'asc', limit: 2 });
+
+		expect(firstPage.statusCode).toBe(200);
+		expect(firstPage.body.data.map((workflow: { id: string }) => workflow.id)).toEqual([
+			bravo.id,
+			charlie.id,
+		]);
+		expect(firstPage.body.nextCursor).toEqual(expect.any(String));
+
+		const secondPage = await authMemberAgent
+			.get('/workflows')
+			.query({ cursor: firstPage.body.nextCursor });
+
+		expect(secondPage.statusCode).toBe(200);
+		expect(secondPage.body.data.map((workflow: { id: string }) => workflow.id)).toEqual([alpha.id]);
+		expect(secondPage.body.nextCursor).toBeNull();
+
+		const mismatchedSort = await authMemberAgent
+			.get('/workflows')
+			.query({ cursor: firstPage.body.nextCursor, sortBy: 'name' });
+
+		expect(mismatchedSort.statusCode).toBe(400);
+		expect(mismatchedSort.body.message).toBe('sortBy and sortOrder must match the cursor');
+	});
+
+	test('should treat a cursor without a sort as id ascending', async () => {
+		await createWorkflowWithHistory({ id: 'legacy-cursor-a', name: 'Bravo' }, member);
+		const secondById = await createWorkflowWithHistory(
+			{ id: 'legacy-cursor-b', name: 'Charlie' },
+			member,
+		);
+		await createWorkflowWithHistory({ id: 'legacy-cursor-c', name: 'Alpha' }, member);
+
+		const legacyCursor = Buffer.from(JSON.stringify({ offset: 1, limit: 1 })).toString('base64');
+
+		const resumed = await authMemberAgent.get('/workflows').query({ cursor: legacyCursor });
+
+		expect(resumed.statusCode).toBe(200);
+		expect(resumed.body.data.map((workflow: { id: string }) => workflow.id)).toEqual([
+			secondById.id,
+		]);
+
+		const matchingSort = await authMemberAgent
+			.get('/workflows')
+			.query({ cursor: legacyCursor, sortBy: 'id', sortOrder: 'asc' });
+
+		expect(matchingSort.statusCode).toBe(200);
+		expect(matchingSort.body.data.map((workflow: { id: string }) => workflow.id)).toEqual([
+			secondById.id,
+		]);
+
+		const mismatchedSort = await authMemberAgent
+			.get('/workflows')
+			.query({ cursor: legacyCursor, sortBy: 'name' });
+
+		expect(mismatchedSort.statusCode).toBe(400);
+		expect(mismatchedSort.body.message).toBe('sortBy and sortOrder must match the cursor');
+
+		const limitOnlyCursor = Buffer.from(JSON.stringify({ lastId: 'abc', limit: 1 })).toString(
+			'base64',
+		);
+		const mismatchedLimitOnly = await authMemberAgent
+			.get('/workflows')
+			.query({ cursor: limitOnlyCursor, sortBy: 'name' });
+
+		expect(mismatchedLimitOnly.statusCode).toBe(400);
+		expect(mismatchedLimitOnly.body.message).toBe('sortBy and sortOrder must match the cursor');
+	});
+
+	test.each([
+		['a value that is not an object', 5],
+		['an unknown sort field', { offset: 1, limit: 1, sortBy: 'nodes', sortOrder: 'asc' }],
+		['an unknown sort order', { offset: 1, limit: 1, sortBy: 'name', sortOrder: 'up' }],
+		['a sort field without a sort order', { offset: 1, limit: 1, sortBy: 'name' }],
+	])('should reject a cursor with %s', async (_, payload) => {
+		const cursor = Buffer.from(JSON.stringify(payload)).toString('base64');
+
+		const response = await authMemberAgent.get('/workflows').query({ cursor });
+
+		expect(response.statusCode).toBe(400);
+		expect(response.body.message).toBe('An invalid cursor was provided');
+	});
+
+	test('should reject a sort order that does not match the cursor', async () => {
+		const cursor = Buffer.from(
+			JSON.stringify({ offset: 1, limit: 1, sortBy: 'name', sortOrder: 'asc' }),
+		).toString('base64');
+
+		const sameField = await authMemberAgent
+			.get('/workflows')
+			.query({ cursor, sortBy: 'name', sortOrder: 'asc' });
+		expect(sameField.statusCode).toBe(200);
+
+		const otherOrder = await authMemberAgent
+			.get('/workflows')
+			.query({ cursor, sortBy: 'name', sortOrder: 'desc' });
+		expect(otherOrder.statusCode).toBe(400);
+		expect(otherOrder.body.message).toBe('sortBy and sortOrder must match the cursor');
+	});
+
+	test('should sort by any scalar workflow field and keep equal rows in id order', async () => {
+		const firstByField = await createWorkflowWithHistory(
+			{
+				id: 'sort-field-b',
+				name: 'Alpha',
+				active: false,
+				isArchived: false,
+				triggerCount: 1,
+			},
+			member,
+		);
+		const secondByField = await createWorkflowWithHistory(
+			{
+				id: 'sort-field-a',
+				name: 'Bravo',
+				active: true,
+				isArchived: true,
+				triggerCount: 2,
+			},
+			member,
+		);
+
+		await Container.get(WorkflowRepository).update(
+			{ id: firstByField.id },
+			{
+				description: 'Alpha notes',
+				sourceWorkflowId: 'source-a',
+				versionCounter: 1,
+				versionId: '00000000-0000-0000-0000-000000000001',
+				createdAt: new Date('2020-01-01T00:00:00.000Z'),
+				updatedAt: new Date('2020-01-02T00:00:00.000Z'),
+			},
+		);
+		await Container.get(WorkflowRepository).update(
+			{ id: secondByField.id },
+			{
+				description: 'Bravo notes',
+				sourceWorkflowId: 'source-b',
+				versionCounter: 2,
+				versionId: '00000000-0000-0000-0000-000000000002',
+				createdAt: new Date('2021-01-01T00:00:00.000Z'),
+				updatedAt: new Date('2021-01-02T00:00:00.000Z'),
+			},
+		);
+
+		const sortFields = [
+			'name',
+			'createdAt',
+			'updatedAt',
+			'active',
+			'isArchived',
+			'triggerCount',
+			'versionId',
+			'versionCounter',
+			'description',
+			'sourceWorkflowId',
+		] as const;
+
+		for (const sortBy of sortFields) {
+			const response = await authMemberAgent.get('/workflows').query({ sortBy, sortOrder: 'asc' });
+
+			expect(response.statusCode).toBe(200);
+			expect({
+				sortBy,
+				ids: response.body.data.map((workflow: { id: string }) => workflow.id),
+			}).toEqual({
+				sortBy,
+				ids: [firstByField.id, secondByField.id],
+			});
+		}
+
+		const tiedOnActiveVersion = await authMemberAgent.get('/workflows').query({
+			sortBy: 'activeVersionId',
+			sortOrder: 'desc',
+		});
+
+		expect(tiedOnActiveVersion.statusCode).toBe(200);
+		expect(tiedOnActiveVersion.body.data.map((workflow: { id: string }) => workflow.id)).toEqual([
+			secondByField.id,
+			firstByField.id,
+		]);
+	});
+
+	test('should put workflows without a value last in both sort orders', async () => {
+		const withoutDescription = await createWorkflowWithHistory({ name: 'No notes' }, member);
+		const alphaNotes = await createWorkflowWithHistory({ name: 'Alpha' }, member);
+		const bravoNotes = await createWorkflowWithHistory({ name: 'Bravo' }, member);
+
+		await Container.get(WorkflowRepository).update(
+			{ id: withoutDescription.id },
+			{ description: null },
+		);
+		await Container.get(WorkflowRepository).update(
+			{ id: alphaNotes.id },
+			{ description: 'Alpha notes' },
+		);
+		await Container.get(WorkflowRepository).update(
+			{ id: bravoNotes.id },
+			{ description: 'Bravo notes' },
+		);
+
+		const expectedOrders = {
+			asc: [alphaNotes.id, bravoNotes.id, withoutDescription.id],
+			desc: [bravoNotes.id, alphaNotes.id, withoutDescription.id],
+		} as const;
+
+		for (const [sortOrder, expectedIds] of Object.entries(expectedOrders)) {
+			// Page one row at a time, so the query pages over the tags join.
+			const ids: string[] = [];
+			let cursor: string | undefined;
+			do {
+				const response = await authMemberAgent
+					.get('/workflows')
+					.query(cursor ? { cursor } : { sortBy: 'description', sortOrder, limit: 1 });
+
+				expect(response.statusCode).toBe(200);
+				ids.push(...response.body.data.map((workflow: { id: string }) => workflow.id));
+				cursor = response.body.nextCursor ?? undefined;
+			} while (cursor);
+
+			expect({ sortOrder, ids }).toEqual({ sortOrder, ids: expectedIds });
+		}
+	});
+
+	test('should reject an unknown workflow sort field', async () => {
+		const response = await authMemberAgent.get('/workflows').query({ sortBy: 'nodes' });
+
+		expect(response.statusCode).toBe(400);
+		expect(response.body.message).toContain('sortBy');
+	});
+
+	test('should reject an unknown sort direction', async () => {
+		const response = await authMemberAgent.get('/workflows').query({ sortOrder: 'ascending' });
+
+		expect(response.statusCode).toBe(400);
+		expect(response.body.message).toContain('sortOrder');
+	});
+
 	test('should return workflows ordered by id', async () => {
 		const first = await createWorkflowWithHistory({ id: 'sortid01', name: 'First' }, member);
 		const second = await createWorkflowWithHistory({ id: 'sortid02', name: 'Second' }, member);
@@ -970,21 +1298,6 @@ describe('GET /workflows/:id', () => {
 
 		expect(response.statusCode).toBe(200);
 		expect(response.body.tags).toEqual([expect.objectContaining({ id: tag.id, name: tag.name })]);
-	});
-
-	test('should omit tags entirely when tags are disabled', async () => {
-		globalConfig.tags.disabled = true;
-
-		try {
-			const workflow = await createWorkflowWithHistory({}, member);
-
-			const response = await authMemberAgent.get(`/workflows/${workflow.id}`);
-
-			expect(response.statusCode).toBe(200);
-			expect(response.body).not.toHaveProperty('tags');
-		} finally {
-			globalConfig.tags.disabled = false;
-		}
 	});
 
 	test('should retrieve non-owned workflow for custom global role with workflow:read', async () => {
@@ -1464,6 +1777,205 @@ describe('GET /workflows/:id/history', () => {
 	});
 });
 
+describe('GET /workflows/:id/publication-status', () => {
+	const FAILURE_MESSAGE = 'Could not register the schedule';
+
+	let outboxRepository: WorkflowPublicationOutboxRepository;
+	let triggerStatusRepository: WorkflowPublicationTriggerStatusRepository;
+
+	// The endpoint is gated behind the publication service flag; enable it for this block only.
+	beforeAll(() => {
+		globalConfig.workflows.useWorkflowPublicationService = true;
+		outboxRepository = Container.get(WorkflowPublicationOutboxRepository);
+		triggerStatusRepository = Container.get(WorkflowPublicationTriggerStatusRepository);
+	});
+
+	afterAll(() => {
+		globalConfig.workflows.useWorkflowPublicationService = false;
+	});
+
+	beforeEach(async () => {
+		await testDb.truncate([
+			'WorkflowPublicationTriggerStatus',
+			'WorkflowPublicationOutbox',
+			'WorkflowPublicationRetryState',
+			'WorkflowPublishedVersion',
+		]);
+	});
+
+	/** Store trigger rows for one version, as the publication consumer does after activation. */
+	async function seedTriggerStatuses(
+		workflowId: string,
+		versionId: string,
+		rows: Array<{ nodeId: string; status: 'activated' | 'failed'; errorMessage: string | null }>,
+	) {
+		await triggerStatusRepository.replaceForWorkflow(
+			workflowId,
+			rows.map((row) => ({ ...row, versionId, triggerKind: 'persisted' as const })),
+		);
+	}
+
+	/** Record a publish request that ended in failure, without any trigger rows. */
+	async function seedFailedPublicationRequest(
+		workflowId: string,
+		versionId: string,
+		errorMessage: string,
+	) {
+		await outboxRepository.enqueue(workflowId, versionId, WorkflowPublicationReason.Publish);
+		const record = await outboxRepository.claimNextPendingRecord();
+		if (!record) throw new Error('No pending publication request to fail');
+
+		await outboxRepository.markFailed(record.id, errorMessage);
+	}
+
+	test('reports a failed publication that the API key can see, and keeps the workflow active', async () => {
+		const workflow = await createActiveWorkflow({}, owner);
+		await seedTriggerStatuses(workflow.id, workflow.versionId, [
+			{ nodeId: 'schedule-trigger', status: 'failed', errorMessage: FAILURE_MESSAGE },
+		]);
+
+		const response = await authOwnerAgent.get(`/workflows/${workflow.id}/publication-status`);
+		const workflowResponse = await authOwnerAgent.get(`/workflows/${workflow.id}`);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body).toStrictEqual({
+			status: 'failed',
+			versionId: workflow.versionId,
+			liveVersionId: null,
+			pendingVersionId: null,
+			errorMessage: FAILURE_MESSAGE,
+			triggers: [{ nodeId: 'schedule-trigger', status: 'failed', errorMessage: FAILURE_MESSAGE }],
+		});
+		// A failed publication stays recoverable, so the workflow still reports itself as active.
+		expect(workflowResponse.body.active).toBe(true);
+	});
+
+	test('reports a failed publication that has no trigger rows', async () => {
+		const workflow = await createActiveWorkflow({}, owner);
+		await seedFailedPublicationRequest(workflow.id, workflow.versionId, FAILURE_MESSAGE);
+
+		const response = await authOwnerAgent.get(`/workflows/${workflow.id}/publication-status`);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body).toStrictEqual({
+			status: 'failed',
+			versionId: workflow.versionId,
+			liveVersionId: null,
+			pendingVersionId: null,
+			errorMessage: FAILURE_MESSAGE,
+			triggers: [],
+		});
+	});
+
+	test('reports in_progress with the pending version while a publication runs', async () => {
+		const workflow = await createWorkflowWithHistory({}, owner);
+		await outboxRepository.enqueue(
+			workflow.id,
+			workflow.versionId,
+			WorkflowPublicationReason.Publish,
+		);
+
+		const response = await authOwnerAgent.get(`/workflows/${workflow.id}/publication-status`);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body).toStrictEqual({
+			status: 'in_progress',
+			versionId: workflow.versionId,
+			liveVersionId: null,
+			pendingVersionId: workflow.versionId,
+			errorMessage: null,
+			triggers: [],
+		});
+	});
+
+	test('reports partial when some triggers are active and others failed', async () => {
+		const workflow = await createActiveWorkflow({}, owner);
+		await seedTriggerStatuses(workflow.id, workflow.versionId, [
+			{ nodeId: 'webhook-trigger', status: 'activated', errorMessage: null },
+			{ nodeId: 'schedule-trigger', status: 'failed', errorMessage: FAILURE_MESSAGE },
+		]);
+
+		const response = await authOwnerAgent.get(`/workflows/${workflow.id}/publication-status`);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body).toStrictEqual({
+			status: 'partial',
+			versionId: workflow.versionId,
+			liveVersionId: workflow.versionId,
+			pendingVersionId: null,
+			errorMessage: FAILURE_MESSAGE,
+			triggers: expect.arrayContaining([
+				{ nodeId: 'webhook-trigger', status: 'activated', errorMessage: null },
+				{ nodeId: 'schedule-trigger', status: 'failed', errorMessage: FAILURE_MESSAGE },
+			]),
+		});
+		expect(response.body.triggers).toHaveLength(2);
+	});
+
+	test('reports not_published for a workflow that was never published', async () => {
+		const workflow = await createWorkflowWithHistory({}, owner);
+
+		const response = await authOwnerAgent.get(`/workflows/${workflow.id}/publication-status`);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body).toStrictEqual({
+			status: 'not_published',
+			versionId: null,
+			liveVersionId: null,
+			errorMessage: null,
+			pendingVersionId: null,
+			triggers: [],
+		});
+	});
+
+	test('returns 403 when the member cannot access the workflow', async () => {
+		const workflow = await createWorkflowWithHistory({}, owner);
+
+		const response = await authMemberAgent.get(`/workflows/${workflow.id}/publication-status`);
+
+		expect(response.statusCode).toBe(403);
+	});
+
+	test('returns 403 when the API key lacks the workflow:read scope', async () => {
+		const scopedMember = await createMemberWithApiKey({ scopes: ['workflow:list'] });
+		const workflow = await createWorkflowWithHistory({}, scopedMember);
+		const scopedAgent = testServer.publicApiAgentFor(scopedMember);
+
+		const response = await scopedAgent.get(`/workflows/${workflow.id}/publication-status`);
+
+		expect(response.statusCode).toBe(403);
+	});
+
+	test('returns 404 for a workflow that does not exist', async () => {
+		const response = await authOwnerAgent.get(`/workflows/${uuid()}/publication-status`);
+
+		expect(response.statusCode).toBe(404);
+	});
+
+	test('returns 404 when the publication service is disabled', async () => {
+		const workflow = await createWorkflowWithHistory({}, owner);
+		globalConfig.workflows.useWorkflowPublicationService = false;
+
+		try {
+			const response = await authOwnerAgent.get(`/workflows/${workflow.id}/publication-status`);
+
+			expect(response.statusCode).toBe(404);
+		} finally {
+			globalConfig.workflows.useWorkflowPublicationService = true;
+		}
+	});
+
+	test('returns 401 without an API key', async () => {
+		const workflow = await createWorkflowWithHistory({}, owner);
+
+		const response = await testServer
+			.publicApiAgentWithoutApiKey()
+			.get(`/workflows/${workflow.id}/publication-status`);
+
+		expect(response.statusCode).toBe(401);
+	});
+});
+
 describe('DELETE /workflows/:id', () => {
 	test('should fail due to missing API Key', async () => {
 		const response = await testServer.publicApiAgentWithoutApiKey().delete('/workflows/2');
@@ -1605,16 +2117,18 @@ describe('DELETE /workflows/:id', () => {
 		expect(response.body.activeVersionId).toBe(workflow.versionId);
 	});
 
-	test('should mark the workflow-deleted event as public API', async () => {
+	test('should report the calling client on the workflow-deleted event', async () => {
 		const workflow = await createWorkflowWithHistory({}, member);
 		const emit = vi.spyOn(Container.get(EventService), 'emit');
 
 		try {
-			await authMemberAgent.delete(`/workflows/${workflow.id}`);
+			await authMemberAgent
+				.delete(`/workflows/${workflow.id}`)
+				.set(N8N_CLIENT_HEADER, N8N_CLIENT_EDITOR_UI);
 
 			expect(emit).toHaveBeenCalledWith(
 				'workflow-deleted',
-				expect.objectContaining({ workflowId: workflow.id, publicApi: true }),
+				expect.objectContaining({ workflowId: workflow.id, publicApi: 'editor_ui' }),
 			);
 		} finally {
 			emit.mockRestore();
@@ -1671,10 +2185,16 @@ describe.each(['activate', 'publish'])('POST /workflows/:id/%s', (action) => {
 
 	test('should set workflow as active', async () => {
 		const workflow = await createWorkflowWithTriggerAndHistory({}, member);
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
 
 		const response = await authMemberAgent.post(`/workflows/${workflow.id}/${action}`);
 
 		expect(response.statusCode).toBe(200);
+		expect(emit).toHaveBeenCalledWith(
+			'workflow-activated',
+			expect.objectContaining({ workflowId: workflow.id, publicApi: 'other' }),
+		);
+		emit.mockRestore();
 
 		const {
 			id,
@@ -1905,10 +2425,16 @@ describe.each(['deactivate', 'unpublish'])('POST /workflows/:id/%s', (action) =>
 		});
 
 		expect(sharedWorkflow?.workflow.activeVersionId).toBe(workflow.versionId);
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
 
 		const deactivateResponse = await authMemberAgent.post(`/workflows/${workflow.id}/${action}`);
 
 		expect(deactivateResponse.statusCode).toBe(200);
+		expect(emit).toHaveBeenCalledWith(
+			'workflow-deactivated',
+			expect.objectContaining({ workflowId: workflow.id, publicApi: 'other' }),
+		);
+		emit.mockRestore();
 		expect(deactivateResponse.body.active).toBe(false);
 		expect(deactivateResponse.body.activeVersionId).toBe(null);
 
@@ -3180,9 +3706,9 @@ describe('PUT /workflows/:id', () => {
 				},
 				{
 					id: 'uuid-5678',
-					parameters: {},
-					name: 'Cron',
-					type: 'n8n-nodes-base.cron',
+					parameters: utils.SCHEDULE_TRIGGER_PARAMETERS,
+					name: 'Schedule Trigger',
+					type: 'n8n-nodes-base.scheduleTrigger',
 					typeVersion: 1,
 					position: [400, 300],
 					customTelemetryTags: {
@@ -3264,9 +3790,9 @@ describe('PUT /workflows/:id', () => {
 			nodes: [
 				{
 					id: 'uuid-updated',
-					parameters: { triggerTimes: { item: [{ mode: 'everyMinute' }] } },
-					name: 'Updated Cron',
-					type: 'n8n-nodes-base.cron',
+					parameters: utils.SCHEDULE_TRIGGER_PARAMETERS,
+					name: 'Updated Schedule Trigger',
+					type: 'n8n-nodes-base.scheduleTrigger',
 					typeVersion: 1,
 					position: [300, 400],
 				},
@@ -3296,6 +3822,35 @@ describe('PUT /workflows/:id', () => {
 		expect(versionInTheDb).not.toBeNull();
 		expect(updateResponse.body.activeVersionId).toBe(versionInTheDb!.versionId);
 		expect(versionInTheDb!.nodes).toEqual(updatedPayload.nodes);
+	});
+
+	test('should publish a pending engine change with the draft', async () => {
+		const workflow = await createActiveWorkflow({ settings: { engineType: 'v1' } }, member);
+		// An engine change saved in the editor is a draft version with the new engine.
+		const engineDraft = await createWorkflowHistoryItem(workflow.id, {
+			nodes: workflow.nodes,
+			connections: workflow.connections,
+			settings: { engineType: 'v2' },
+		});
+		await Container.get(WorkflowRepository).update(workflow.id, {
+			versionId: engineDraft.versionId,
+			settings: { engineType: 'v2' },
+		});
+
+		const updateResponse = await authMemberAgent.put(`/workflows/${workflow.id}`).send({
+			name: workflow.name,
+			nodes: workflow.nodes,
+			connections: workflow.connections,
+			staticData: workflow.staticData,
+			settings: {},
+		});
+
+		expect(updateResponse.statusCode).toBe(200);
+		expect(updateResponse.body.activeVersionId).not.toBe(workflow.versionId);
+		const activeVersion = await Container.get(WorkflowHistoryRepository).findOneByOrFail({
+			versionId: updateResponse.body.activeVersionId,
+		});
+		expect(activeVersion.settings).toEqual({ engineType: 'v2' });
 	});
 
 	test('should save as draft without republishing when publishIfActive=false', async () => {
@@ -3464,9 +4019,9 @@ describe('PUT /workflows/:id', () => {
 				},
 				{
 					id: 'uuid-2',
-					parameters: {},
-					name: 'Cron',
-					type: 'n8n-nodes-base.cron',
+					parameters: utils.SCHEDULE_TRIGGER_PARAMETERS,
+					name: 'Schedule Trigger',
+					type: 'n8n-nodes-base.scheduleTrigger',
 					typeVersion: 1,
 					position: [400, 300],
 				},
@@ -3656,6 +4211,24 @@ describe('PUT /workflows/:id', () => {
 	});
 
 	describe('credential access on shared workflows', () => {
+		// The shared httpRequest stub declares no parameters, so the guard cannot see a
+		// parameter edit. Declare the URL for this block only.
+		beforeAll(async () => {
+			const defaultNodes = utils.buildDefaultNodes();
+			const customHttpRequestNode = utils.minimalNodeType('n8n-nodes-base.httpRequest', [
+				{ displayName: 'URL', name: 'url', type: 'string', default: '' },
+			]);
+
+			await utils.initNodeTypes({
+				...defaultNodes,
+				'n8n-nodes-base.httpRequest': customHttpRequestNode,
+			});
+		});
+
+		afterAll(async () => {
+			await utils.initNodeTypes();
+		});
+
 		const ownerCredentialPayload = {
 			name: 'Owner Header Auth',
 			type: 'httpHeaderAuth',
@@ -3788,7 +4361,7 @@ describe('PUT /workflows/:id', () => {
 			expect(httpNode?.credentials?.httpHeaderAuth?.name).toBe(ownerCredential.name);
 		});
 
-		test('should revert edits to a read-only credential node when a sharee updates the workflow', async () => {
+		test('should reject an edit to a node whose credential the sharee cannot use', async () => {
 			license.enable('feat:sharing');
 
 			const ownerCredential = await saveCredential(ownerCredentialPayload, {
@@ -3813,9 +4386,8 @@ describe('PUT /workflows/:id', () => {
 			const historyCountBeforeUpdate = await workflowHistoryRepository.count({
 				where: { workflowId: workflow.id },
 			});
+			const storedBeforeUpdate = await workflowRepository.findOneByOrFail({ id: workflow.id });
 
-			// Sharee renames the workflow (allowed) and changes the
-			// owner-credential node URL (must be reverted).
 			const response = await authMemberAgent.put(`/workflows/${workflow.id}`).send({
 				name: 'renamed by sharee',
 				nodes: [
@@ -3830,21 +4402,17 @@ describe('PUT /workflows/:id', () => {
 				settings: {},
 			});
 
-			expect(response.statusCode).toBe(200);
-			const { name, nodes, versionId } = response.body as {
-				name: string;
-				nodes: INode[];
-				versionId: string;
-			};
-			// The sharee can still edit the workflow...
-			expect(name).toBe('renamed by sharee');
-			const httpNode = nodes.find((node) => node.id === 'http-node');
-			// ...but parameter edits to the read-only credential node are reverted
-			expect(httpNode?.parameters?.url).toBe(originalUrl);
-			expect(httpNode?.credentials?.httpHeaderAuth?.id).toBe(ownerCredential.id);
+			expect(response.statusCode).toBe(400);
+			expect(response.body.message).toBe(
+				"You don't have access to the credentials in the 'HTTP Request' node. Ask the owner to share them with you.",
+			);
 
-			// Reverted node edits should not create a new workflow version
-			expect(versionId).toBe(workflow.versionId);
+			const storedAfterUpdate = await workflowRepository.findOneByOrFail({ id: workflow.id });
+			const httpNode = storedAfterUpdate.nodes.find((node) => node.id === 'http-node');
+			expect(storedAfterUpdate.name).toBe(storedBeforeUpdate.name);
+			expect(httpNode?.parameters?.url).toBe(originalUrl);
+			expect(storedAfterUpdate.versionId).toBe(storedBeforeUpdate.versionId);
+			expect(storedAfterUpdate.updatedAt).toEqual(storedBeforeUpdate.updatedAt);
 			await expect(
 				workflowHistoryRepository.count({ where: { workflowId: workflow.id } }),
 			).resolves.toBe(historyCountBeforeUpdate);
@@ -3981,15 +4549,6 @@ describe('GET /workflows/:id/tags', () => {
 		expect(response.statusCode).toBe(401);
 	});
 
-	test('should fail if N8N_WORKFLOW_TAGS_DISABLED', async () => {
-		globalConfig.tags.disabled = true;
-
-		const response = await authOwnerAgent.get('/workflows/2/tags');
-
-		expect(response.statusCode).toBe(400);
-		expect(response.body.message).toBe('Workflow Tags Disabled');
-	});
-
 	test('should fail due to non-existing workflow', async () => {
 		const response = await authOwnerAgent.get('/workflows/2/tags');
 
@@ -4043,15 +4602,6 @@ describe('PUT /workflows/:id/tags', () => {
 		const response = await testServer.publicApiAgentWithApiKey('abcXYZ').put('/workflows/2/tags');
 
 		expect(response.statusCode).toBe(401);
-	});
-
-	test('should fail if N8N_WORKFLOW_TAGS_DISABLED', async () => {
-		globalConfig.tags.disabled = true;
-
-		const response = await authOwnerAgent.put('/workflows/2/tags').send([]);
-
-		expect(response.statusCode).toBe(400);
-		expect(response.body.message).toBe('Workflow Tags Disabled');
 	});
 
 	test('should fail due to non-existing workflow', async () => {
@@ -4389,6 +4939,307 @@ describe('PUT /workflows/:id/transfer', () => {
 		 * Assert
 		 */
 		expect(response.statusCode).toBe(400);
+	});
+});
+
+describe('POST /workflows/:workflowId/run', () => {
+	const TRIGGER_NODE_NAME = 'When clicking Execute';
+	const SET_NAME_NODE_NAME = 'Edit Fields';
+	const SET_LAST_NAME_NODE_NAME = 'Edit Fields 2';
+	const WEBHOOK_NODE_NAME = 'Webhook';
+
+	const toLastNode = { nodeName: SET_LAST_NAME_NODE_NAME, mode: 'inclusive' };
+
+	const taskData = (json: IDataObject): ITaskData[] => [
+		{ startTime: 0, executionTime: 0, executionIndex: 0, source: [], data: { main: [[{ json }]] } },
+	];
+
+	const createManualTriggerNode = (): INode => ({
+		id: uuid(),
+		name: TRIGGER_NODE_NAME,
+		type: 'n8n-nodes-base.manualTrigger',
+		parameters: {},
+		typeVersion: 1,
+		position: [0, 0],
+	});
+
+	const createSetFieldNode = (name: string, position: [number, number]): INode => ({
+		id: uuid(),
+		name,
+		type: 'n8n-nodes-base.set',
+		parameters: {},
+		typeVersion: 3.4,
+		position,
+	});
+
+	const workflowConnections: IConnections = {
+		[TRIGGER_NODE_NAME]: { main: [[{ node: SET_NAME_NODE_NAME, type: 'main', index: 0 }]] },
+		[SET_NAME_NODE_NAME]: { main: [[{ node: SET_LAST_NAME_NODE_NAME, type: 'main', index: 0 }]] },
+	};
+
+	const createMockWorkflow = async (userOrProject: User | Project = ownerPersonalProject) =>
+		await createWorkflow(
+			{
+				nodes: [
+					createManualTriggerNode(),
+					createSetFieldNode(SET_NAME_NODE_NAME, [200, 0]),
+					createSetFieldNode(SET_LAST_NAME_NODE_NAME, [400, 0]),
+				],
+				connections: workflowConnections,
+			},
+			userOrProject,
+		);
+
+	const waitForExecution = async (executionId: string) => {
+		const activeExecutions = Container.get(ActiveExecutions);
+		if (activeExecutions.has(executionId)) {
+			await activeExecutions.getPostExecutePromise(executionId);
+		}
+	};
+
+	const fetchExecutionsForWorkflow = async (workflowId: string) => {
+		const executions = await getAllExecutions();
+		return executions.filter((execution) => execution.workflowId === workflowId);
+	};
+
+	afterEach(async () => {
+		await testDb.truncate(['ExecutionEntity']);
+	});
+
+	describe('starting an execution', () => {
+		test('should start a manual execution from run data', async () => {
+			const workflow = await createMockWorkflow();
+			const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
+
+			const response = await authOwnerAgent.post(`/workflows/${workflow.id}/run`).send({
+				runData: { [TRIGGER_NODE_NAME]: taskData({}) },
+				destinationNode: toLastNode,
+			});
+
+			expect(response.statusCode).toBe(200);
+
+			const { executionId } = response.body;
+			expect(executionId).toMatch(/^\d+$/);
+			expect(emitSpy).toHaveBeenCalledWith(
+				'workflow-executed',
+				expect.objectContaining({ workflowId: workflow.id, executionId, source: 'user-manual' }),
+			);
+
+			await waitForExecution(executionId);
+
+			const executions = await fetchExecutionsForWorkflow(workflow.id);
+			expect(executions).toEqual([expect.objectContaining({ id: executionId, mode: 'manual' })]);
+		});
+
+		test('should mark the run as started by the public API in its telemetry', async () => {
+			const workflow = await createMockWorkflow();
+			const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
+
+			const response = await authOwnerAgent.post(`/workflows/${workflow.id}/run`).send({
+				runData: { [TRIGGER_NODE_NAME]: taskData({}) },
+				destinationNode: toLastNode,
+			});
+
+			expect(response.statusCode).toBe(200);
+			await waitForExecution(response.body.executionId);
+
+			expect(emitSpy).toHaveBeenCalledWith(
+				'workflow-post-execute',
+				expect.objectContaining({
+					executionId: response.body.executionId,
+					runData: expect.objectContaining({
+						data: expect.objectContaining({
+							// A partial run reuses the output of the trigger node, which is recorded as its trigger.
+							startData: expect.objectContaining({
+								triggerNodeType: 'n8n-nodes-base.manualTrigger',
+							}),
+						}),
+					}),
+					telemetryMetadata: expect.objectContaining({ origin: { caller: 'public_api' } }),
+				}),
+			);
+		});
+
+		test('should accept dirty node names', async () => {
+			const workflow = await createMockWorkflow();
+
+			const response = await authOwnerAgent.post(`/workflows/${workflow.id}/run`).send({
+				runData: {
+					[TRIGGER_NODE_NAME]: taskData({}),
+					[SET_NAME_NODE_NAME]: taskData({ stale: true }),
+				},
+				destinationNode: toLastNode,
+				dirtyNodeNames: [SET_NAME_NODE_NAME],
+			});
+
+			expect(response.statusCode).toBe(200);
+			const { executionId } = response.body;
+
+			await waitForExecution(executionId);
+		});
+
+		// The suite mocks ExecutionService, so read the stored data instead of GET /executions/:id.
+		test('should reuse run data from an earlier execution', async () => {
+			const workflow = await createMockWorkflow();
+
+			const firstRun = await authOwnerAgent.post(`/workflows/${workflow.id}/run`).send({
+				runData: { [TRIGGER_NODE_NAME]: taskData({ from: 'earlier' }) },
+				destinationNode: toLastNode,
+			});
+
+			expect(firstRun.statusCode).toBe(200);
+
+			await waitForExecution(firstRun.body.executionId);
+
+			const earlierExecution = await Container.get(ExecutionRepository).findSingleExecution(
+				firstRun.body.executionId,
+				{ includeData: true, unflattenData: true },
+			);
+			const reusedRunData = earlierExecution?.data.resultData.runData;
+			const secondRun = await authOwnerAgent
+				.post(`/workflows/${workflow.id}/run`)
+				.send({ runData: reusedRunData, destinationNode: toLastNode });
+
+			expect(secondRun.statusCode).toBe(200);
+
+			await waitForExecution(secondRun.body.executionId);
+
+			const executions = await fetchExecutionsForWorkflow(workflow.id);
+			expect(executions).toHaveLength(2);
+		});
+	});
+
+	test('should return 400 when the destination node is not in the workflow', async () => {
+		const workflow = await createMockWorkflow();
+
+		const response = await authOwnerAgent.post(`/workflows/${workflow.id}/run`).send({
+			runData: {},
+			destinationNode: { nodeName: 'Missing node', mode: 'inclusive' },
+		});
+
+		expect(response.statusCode).toBe(400);
+
+		const executions = await fetchExecutionsForWorkflow(workflow.id);
+		expect(executions).toHaveLength(0);
+	});
+
+	test('should return 404 for a workflow that does not exist', async () => {
+		const response = await authOwnerAgent.post(`/workflows/${uuid()}/run`).send({
+			runData: {},
+			destinationNode: toLastNode,
+		});
+
+		expect(response.statusCode).toBe(404);
+	});
+
+	test("should return 403 for a workflow in another user's personal project", async () => {
+		const workflow = await createMockWorkflow(ownerPersonalProject);
+
+		const response = await authMemberAgent.post(`/workflows/${workflow.id}/run`).send({
+			runData: {},
+			destinationNode: toLastNode,
+		});
+
+		expect(response.statusCode).toBe(403);
+
+		const executions = await fetchExecutionsForWorkflow(workflow.id);
+		expect(executions).toHaveLength(0);
+	});
+
+	test('should return 403 when the API key lacks workflow:execute', async () => {
+		const readOnlyKeyOwner = await createOwnerWithApiKey({ scopes: ['workflow:read'] });
+		const workflow = await createMockWorkflow(readOnlyKeyOwner);
+
+		const response = await testServer
+			.publicApiAgentFor(readOnlyKeyOwner)
+			.post(`/workflows/${workflow.id}/run`)
+			.send({ runData: {}, destinationNode: toLastNode });
+
+		expect(response.statusCode).toBe(403);
+
+		const executions = await fetchExecutionsForWorkflow(workflow.id);
+		expect(executions).toHaveLength(0);
+	});
+
+	test('should return 403 for a user who is only a viewer of the project', async () => {
+		const teamProject = await createTeamProject('Test Project', owner);
+		await linkUserToProject(member, teamProject, 'project:viewer');
+
+		const workflow = await createMockWorkflow(teamProject);
+
+		const response = await authMemberAgent.post(`/workflows/${workflow.id}/run`).send({
+			runData: {},
+			destinationNode: toLastNode,
+		});
+
+		expect(response.statusCode).toBe(403);
+
+		const executions = await fetchExecutionsForWorkflow(workflow.id);
+		expect(executions).toHaveLength(0);
+	});
+
+	test('should return 403 on a read-only instance', async () => {
+		const workflow = await createMockWorkflow();
+
+		const instanceWriteAccess = Container.get(InstanceWriteAccessService);
+		instanceWriteAccess.setReadOnly(true);
+
+		try {
+			const response = await authOwnerAgent.post(`/workflows/${workflow.id}/run`).send({
+				runData: {},
+				destinationNode: toLastNode,
+			});
+
+			expect(response.statusCode).toBe(403);
+
+			const executions = await fetchExecutionsForWorkflow(workflow.id);
+			expect(executions).toHaveLength(0);
+		} finally {
+			instanceWriteAccess.setReadOnly(false);
+		}
+	});
+
+	describe('when the run must wait for a trigger event', () => {
+		test('should return 409, register no test webhook, and start no execution', async () => {
+			const webhookId = uuid();
+			const webhookWorkflow = await createWorkflow(
+				{
+					nodes: [
+						{
+							id: uuid(),
+							name: WEBHOOK_NODE_NAME,
+							type: WEBHOOK_NODE_TYPE,
+							typeVersion: 2,
+							position: [0, 0],
+							webhookId,
+							parameters: { httpMethod: 'POST', path: webhookId, options: {} },
+						},
+						createSetFieldNode(SET_NAME_NODE_NAME, [200, 0]),
+					],
+					connections: {
+						[WEBHOOK_NODE_NAME]: { main: [[{ node: SET_NAME_NODE_NAME, type: 'main', index: 0 }]] },
+					},
+				},
+				ownerPersonalProject,
+			);
+			const registerWebhooks = vi.spyOn(Container.get(TestWebhooks), 'registerWebhooks');
+			const cancelWebhook = vi.spyOn(Container.get(TestWebhooks), 'cancelWebhook');
+
+			const response = await authOwnerAgent.post(`/workflows/${webhookWorkflow.id}/run`).send({
+				runData: {},
+				destinationNode: { nodeName: SET_NAME_NODE_NAME, mode: 'inclusive' },
+			});
+
+			expect(response.statusCode).toBe(409);
+			expect(registerWebhooks).not.toHaveBeenCalled();
+			expect(cancelWebhook).not.toHaveBeenCalled();
+
+			const executions = await fetchExecutionsForWorkflow(webhookWorkflow.id);
+			expect(executions).toHaveLength(0);
+
+			registerWebhooks.mockRestore();
+			cancelWebhook.mockRestore();
+		});
 	});
 });
 

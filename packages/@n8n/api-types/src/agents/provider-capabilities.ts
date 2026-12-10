@@ -1,7 +1,7 @@
 import type { z } from 'zod';
 
 import type { PromptCachingConfigSchema } from './agent-json-config.schema';
-import { getProviderPrefix, splitModelId } from './model-id';
+import { splitModelId } from './model-id';
 
 /**
  * Static capability map for LLM providers the agent runtime can target.
@@ -97,7 +97,7 @@ export const PROVIDER_CAPABILITIES: Record<string, ProviderCapabilities> = {
 		attachments: { image: true, pdf: true, audio: false },
 	},
 	google: {
-		thinking: false,
+		thinking: 'reasoningEffort',
 		promptCaching: false,
 		webSearch: false,
 		providerTools: [],
@@ -124,12 +124,17 @@ export const PROVIDER_CAPABILITIES: Record<string, ProviderCapabilities> = {
 		providerTools: [],
 		attachments: NO_ATTACHMENTS,
 	},
+	// Mistral's general-purpose chat models (Large 4, Medium 3.5, Small 4) accept images;
+	// @ai-sdk/mistral maps image parts to image_url. Enabled provider-wide on purpose, like
+	// the other entries in this map: a text-only Mistral model (e.g. Codestral) will reject
+	// image parts, which breaks later calls in the session. Per-model gating would avoid that.
+	// PDF stays off until base64 document_url is verified on the chat endpoint.
 	mistral: {
 		thinking: false,
 		promptCaching: false,
 		webSearch: false,
 		providerTools: [],
-		attachments: NO_ATTACHMENTS,
+		attachments: { image: true, pdf: false, audio: false },
 	},
 	openrouter: {
 		thinking: false,
@@ -183,9 +188,61 @@ export const PROVIDER_CAPABILITIES: Record<string, ProviderCapabilities> = {
 	},
 };
 
+const DEFAULT_PROVIDER_CAPABILITIES: ProviderCapabilities = {
+	thinking: false,
+	promptCaching: false,
+	webSearch: false,
+	providerTools: [],
+	attachments: NO_ATTACHMENTS,
+};
+
+const VERTEX_MAAS_MODEL_PREFIXES = [
+	'deepseek-ai/deepseek-',
+	'google/gemma-',
+	'meta/llama-',
+	'minimax/minimax-',
+	'moonshotai/kimi-',
+	'openai/gpt-oss-',
+	'qwen/qwen',
+	'zai-org/glm-',
+];
+
+/** Keep saved Google Vertex models usable when catalog metadata is unavailable. */
+export function resolveGoogleVertexSdk(model: string, sdk?: string): string | undefined {
+	if (sdk !== undefined) return sdk;
+	if (model.startsWith('gemini-')) return '@ai-sdk/google-vertex';
+	if (model.startsWith('claude-')) return '@ai-sdk/google-vertex/anthropic';
+	if (model.startsWith('mistral-') || model.startsWith('codestral-')) return '@ai-sdk/mistral';
+	if (
+		model.startsWith('xai/grok-') ||
+		(model.endsWith('-maas') &&
+			VERTEX_MAAS_MODEL_PREFIXES.some((prefix) => model.startsWith(prefix)))
+	) {
+		return '@ai-sdk/openai-compatible';
+	}
+	return undefined;
+}
+
+/** Map a Google Vertex model name (or catalog SDK) to its underlying provider key. */
+export function getGoogleVertexUnderlyingProvider(model: string, sdk?: string): string {
+	switch (resolveGoogleVertexSdk(model, sdk)) {
+		case '@ai-sdk/google-vertex':
+			return 'google';
+		case '@ai-sdk/google-vertex/anthropic':
+			return 'google-vertex-anthropic';
+		case '@ai-sdk/mistral':
+			return 'mistral';
+		default:
+			return 'google-vertex';
+	}
+}
+
 export function isGoogleVertexAnthropicModel(modelId: string): boolean {
 	const { provider, model } = splitModelId(modelId);
-	return provider === 'google-vertex' && model.startsWith('claude-');
+	return (
+		provider === 'google-vertex' &&
+		getGoogleVertexUnderlyingProvider(model) === 'google-vertex-anthropic'
+	);
 }
 
 export function isOpenRouterAnthropicModel(modelId: string): boolean {
@@ -205,6 +262,37 @@ export function isAzureFoundryAnthropicModel(modelId: string): boolean {
 	return provider === 'azure-openai' && model.startsWith(AZURE_FOUNDRY_ANTHROPIC_PREFIX);
 }
 
+/** Claude 3.5 and earlier take no extended thinking, and Bedrock caches no prompt for most of them. */
+const LEGACY_CLAUDE_MODEL = /claude-(?:instant|v?2|3-(?:5-)?(?:haiku|sonnet|opus))(?=[-.:]|$)/;
+
+/**
+ * Claude 3.7 or later on Amazon Bedrock. The model can be a model ID, a
+ * cross-region inference profile such as `us.anthropic.claude-…`, or an ARN
+ * that contains one of these. An application inference profile ARN does not
+ * name its model, so it does not match.
+ */
+export function isAwsBedrockAnthropicModel(modelId: string): boolean {
+	const { provider, model } = splitModelId(modelId);
+	return (
+		provider === 'aws-bedrock' &&
+		/(?:^|[./])anthropic\.claude-/.test(model) &&
+		!LEGACY_CLAUDE_MODEL.test(model)
+	);
+}
+
+/**
+ * Claude on Bedrock's Converse API. PDFs stay off: Converse takes at most five
+ * documents of 4.5 MB each in one request, so a PDF in the history could make
+ * later turns fail.
+ */
+const AWS_BEDROCK_ANTHROPIC_CAPABILITIES: ProviderCapabilities = {
+	thinking: 'budgetTokens',
+	promptCaching: true,
+	webSearch: false,
+	providerTools: [],
+	attachments: { image: true, pdf: false, audio: false },
+};
+
 export function isRoutedAnthropicModel(modelId: string): boolean {
 	return (
 		isGoogleVertexAnthropicModel(modelId) ||
@@ -213,40 +301,108 @@ export function isRoutedAnthropicModel(modelId: string): boolean {
 	);
 }
 
+function getOwnProviderCapabilities(provider: string): ProviderCapabilities | undefined {
+	return Object.hasOwn(PROVIDER_CAPABILITIES, provider)
+		? PROVIDER_CAPABILITIES[provider]
+		: undefined;
+}
+
+function lookupCapabilityProfile(
+	providerOrModelId: string | undefined,
+): ProviderCapabilities | undefined {
+	if (!providerOrModelId) return undefined;
+	const slashIndex = providerOrModelId.indexOf('/');
+	if (slashIndex === -1) {
+		const provider = providerOrModelId.split('.')[0];
+		return provider ? getOwnProviderCapabilities(provider) : undefined;
+	}
+	const { provider: rawProvider, model } = splitModelId(providerOrModelId);
+	if (!rawProvider) return undefined;
+	// A pre-built AI SDK model reports `<provider>.<api>`, for example `anthropic.messages`.
+	const provider = rawProvider.split('.')[0] || rawProvider;
+
+	if (provider === 'google-vertex') {
+		// Codestral models are text-only, so do not inherit Mistral image attachments.
+		if (model.startsWith('codestral-')) return undefined;
+		const underlying = getGoogleVertexUnderlyingProvider(model);
+		return underlying !== 'google-vertex' ? getOwnProviderCapabilities(underlying) : undefined;
+	}
+
+	// Other Bedrock model families keep the conservative defaults.
+	if (provider === 'aws-bedrock') {
+		return isAwsBedrockAnthropicModel(providerOrModelId)
+			? AWS_BEDROCK_ANTHROPIC_CAPABILITIES
+			: undefined;
+	}
+
+	return getOwnProviderCapabilities(provider);
+}
+
+/**
+ * Resolve the static capabilities for a `provider/model` ID or bare provider name.
+ * Multi-vendor gateways resolve by model family when recognized and fall back to
+ * conservative defaults otherwise.
+ */
+export function resolveModelCapabilities(
+	providerOrModelId: string | undefined,
+): ProviderCapabilities {
+	const base = lookupCapabilityProfile(providerOrModelId) ?? DEFAULT_PROVIDER_CAPABILITIES;
+	if (providerOrModelId && isRoutedAnthropicModel(providerOrModelId)) {
+		return { ...base, promptCaching: 'ttl' };
+	}
+	return base;
+}
+
 /** Cache support depends on the model when the provider routes to several vendors. */
 export function getModelPromptCachingCapability(
 	modelId: string,
 ): ProviderCapabilities['promptCaching'] {
-	if (isRoutedAnthropicModel(modelId)) return 'ttl';
-	return PROVIDER_CAPABILITIES[getProviderPrefix(modelId)]?.promptCaching ?? false;
+	return resolveModelCapabilities(modelId).promptCaching;
 }
 
-/** Attachment support of a provider. Unknown providers support none. */
+/**
+ * Attachment support of a provider, or of a `provider/model` ID when the
+ * provider routes to several model families (such as `google-vertex/*`).
+ * Unknown providers and unrecognized Vertex model families support none.
+ */
 export function getProviderAttachmentCapabilities(
-	provider: string | undefined,
+	providerOrModelId: string | undefined,
 ): ProviderAttachmentCapabilities {
-	return (provider && PROVIDER_CAPABILITIES[provider]?.attachments) || NO_ATTACHMENTS;
+	return resolveModelCapabilities(providerOrModelId).attachments;
 }
 
 // Raster types that every provider with image support accepts. Others, such as SVG, TIFF or HEIC, make the model call fail.
 const MODEL_IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 
 /**
- * Whether a media type is accepted as an inline file part by the given
- * provider's models, per the static capability map. Unknown providers and
- * unmapped media types (e.g. video) return false.
+ * Whether a media type is accepted as an inline file part given resolved
+ * attachment capabilities.
  */
-export function isAttachmentMediaTypeSupported(
-	provider: string | undefined,
+export function isMediaTypeSupportedByCapabilities(
+	attachments: ProviderAttachmentCapabilities | undefined,
 	mediaType: string | undefined,
 ): boolean {
-	if (!mediaType) return false;
-	const attachments = getProviderAttachmentCapabilities(provider);
+	if (!attachments || !mediaType) return false;
 	if (mediaType.startsWith('image/'))
 		return attachments.image && MODEL_IMAGE_MEDIA_TYPES.has(mediaType);
 	if (mediaType === 'application/pdf') return attachments.pdf;
 	if (mediaType.startsWith('audio/')) return attachments.audio;
 	return false;
+}
+
+/**
+ * Whether a media type is accepted as an inline file part by the given
+ * provider (or `provider/model` ID), per the static capability map. Unknown
+ * providers and unmapped media types (e.g. video) return false.
+ */
+export function isAttachmentMediaTypeSupported(
+	providerOrModelId: string | undefined,
+	mediaType: string | undefined,
+): boolean {
+	return isMediaTypeSupportedByCapabilities(
+		getProviderAttachmentCapabilities(providerOrModelId),
+		mediaType,
+	);
 }
 
 /** Build a file-input `accept` string from a provider's attachment capabilities. */
@@ -279,9 +435,10 @@ export function getValidProviderToolNames(): string[] {
 export type ResolvedPromptCachingConfig = z.infer<typeof PromptCachingConfigSchema>;
 
 /**
- * Shared, mandatory decision for prompt caching. Always enables caching for
- * supporting providers (the user cannot disable it) and strips the field
- * (`undefined`) for providers that don't support it. For Anthropic
+ * Shared decision for prompt caching. Enables caching for supporting
+ * providers by default and keeps an explicit `enabled: false`, so a user can
+ * turn it off (e.g. for a proxy that rejects the cache fields). Strips the
+ * field (`undefined`) for providers that don't support it. For Anthropic
  * (`capability === 'ttl'`), preserves an explicit TTL from the current
  * config. Callers own the surrounding config plumbing — the editor model
  * picker and the backend write-path normalizer share this rule.
@@ -291,8 +448,9 @@ export function resolvePromptCaching(
 	capability: ProviderCapabilities['promptCaching'],
 ): ResolvedPromptCachingConfig | undefined {
 	if (!capability) return undefined;
+	const enabled = current?.enabled !== false;
 	if (capability === 'ttl' && current?.anthropic?.ttl) {
-		return { enabled: true, anthropic: { ttl: current.anthropic.ttl } };
+		return { enabled, anthropic: { ttl: current.anthropic.ttl } };
 	}
-	return { enabled: true };
+	return { enabled };
 }

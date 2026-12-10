@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import NodeIcon from '@/app/components/NodeIcon.vue';
-import { VIEWS } from '@/app/constants/navigation';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { formatTimelineTime } from '../../utils/timeline-time';
 import {
@@ -10,7 +10,6 @@ import {
 	N8nAnimatedCollapsibleContent,
 	N8nButton,
 	N8nCallout,
-	N8nCodeBlock,
 	N8nIcon,
 	N8nSpinner,
 	N8nText,
@@ -22,16 +21,21 @@ import { jsonParse } from 'n8n-workflow';
 import { CollapsibleRoot, CollapsibleTrigger } from 'reka-ui';
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
+import ToolDataBlock from '@/features/ai/shared/components/ToolDataBlock/ToolDataBlock.vue';
+import { formatToolData } from '@/features/ai/shared/components/ToolDataBlock/toolData.utils';
 import { useTimelineItemExpansion } from '../../composables/useTimelineItemExpansion';
 import type { TimelineItem } from '../../session-timeline.types';
 import {
 	isErroredToolCallTimelineItem,
 	timelineItemErrorMessage,
+	timelineItemGuardrailStop,
 } from '../../session-timeline.utils';
 import { getToolOutputAttachments } from '../../utils/tool-output-files';
 import { formatToolNameForDisplay, resolveToolNameForDisplay } from '../../utils/toolDisplayName';
+import AgentChatGuardrailStopCallout from '../AgentChatGuardrailStopCallout.vue';
 import AgentChatMessageAttachments from '../AgentChatMessageAttachments.vue';
 import SessionTimelinePill from '../SessionTimelinePill.vue';
+import SessionFixWithAssistantButton from './SessionFixWithAssistantButton.vue';
 
 const props = defineProps<{
 	item: TimelineItem;
@@ -86,8 +90,15 @@ const isInterrupted = computed(() => props.item.activityStatus === 'interrupted'
 
 const canExpand = computed(() => !isRunning.value && !isInterrupted.value);
 
+const guardrailStop = computed(() => timelineItemGuardrailStop(props.item));
+
 const error = computed((): string | undefined => {
-	if (props.item.activityStatus === 'waiting' || isRunning.value || isInterrupted.value) {
+	if (
+		props.item.activityStatus === 'waiting' ||
+		isRunning.value ||
+		isInterrupted.value ||
+		guardrailStop.value
+	) {
 		return undefined;
 	}
 	if (props.item.activityStatus !== 'failed' && !isErroredToolCallTimelineItem(props.item)) {
@@ -100,17 +111,6 @@ const errorTooltip = computed(() => (error.value ? truncate(error.value, 160) : 
 
 const time = computed(() => formatTimelineTime(props.item.timestamp));
 
-function stringifyJson(value: unknown): string {
-	if (typeof value === 'string') {
-		try {
-			return JSON.stringify(JSON.parse(value), null, 2);
-		} catch {
-			return value;
-		}
-	}
-	return JSON.stringify(value, null, 2) ?? String(value);
-}
-
 const outputFiles = computed(() => {
 	const output = props.item.toolOutput;
 	return getToolOutputAttachments(
@@ -121,8 +121,8 @@ const outputFiles = computed(() => {
 const searchableText = computed((): string => {
 	return [
 		label.value,
-		props.item.toolInput !== undefined ? stringifyJson(props.item.toolInput) : '',
-		props.item.toolOutput !== undefined ? stringifyJson(props.item.toolOutput) : '',
+		props.item.toolInput !== undefined ? formatToolData(props.item.toolInput).text : '',
+		props.item.toolOutput !== undefined ? formatToolData(props.item.toolOutput).text : '',
 	].join('\n');
 });
 
@@ -164,12 +164,24 @@ const { isOpen } = useTimelineItemExpansion({
 									size="medium"
 									:class="$style.interruptedIcon"
 								/>
+								<N8nIcon
+									v-else-if="guardrailStop"
+									icon="crosshair"
+									size="medium"
+									:class="$style.guardrailIcon"
+									data-test-id="timeline-guardrail-icon"
+								/>
 								<N8nTooltip v-else-if="error" placement="top">
 									<template #content>{{ errorTooltip }}</template>
 									<N8nIcon icon="circle-alert" color="danger" size="medium" />
 								</N8nTooltip>
 								<NodeIcon v-else-if="nodeType" :node-type="nodeType" :size="20" />
-								<SessionTimelinePill v-else :kind="item.kind" :label="label" />
+								<SessionTimelinePill
+									v-else
+									:kind="item.kind"
+									:tool-name="item.toolName"
+									:label="label"
+								/>
 							</span>
 						</template>
 						{{ label }}
@@ -189,17 +201,20 @@ const { isOpen } = useTimelineItemExpansion({
 						<N8nText step="xs" color="text-light" bold :class="$style.toolTitle">
 							{{ i18n.baseText('agentSessions.timeline.input') }}
 						</N8nText>
-						<N8nCodeBlock
-							data-test-id="timeline-tool-input"
-							:code="stringifyJson(item.toolInput)"
-							language="json"
-							:class="$style.toolCode"
-						/>
+						<ToolDataBlock data-test-id="timeline-tool-input" :value="item.toolInput" />
+					</N8nAiActivityStepResultSection>
+					<N8nAiActivityStepResultSection v-if="guardrailStop" :class="$style.toolSection">
+						<AgentChatGuardrailStopCallout :stop="guardrailStop" :class="$style.errorCallout" />
 					</N8nAiActivityStepResultSection>
 					<N8nAiActivityStepResultSection v-if="error" :class="$style.toolSection">
 						<N8nCallout theme="danger" :class="$style.errorCallout">
 							{{ error }}
 						</N8nCallout>
+						<SessionFixWithAssistantButton
+							:class="$style.fixButton"
+							data-test-id="timeline-capability-error-fix"
+							data-attr="timeline-capability-error-fix"
+						/>
 					</N8nAiActivityStepResultSection>
 					<N8nAiActivityStepResultSection
 						v-if="item.toolOutput !== undefined && !error"
@@ -208,12 +223,7 @@ const { isOpen } = useTimelineItemExpansion({
 						<N8nText step="xs" color="text-light" bold :class="$style.toolTitle">
 							{{ i18n.baseText('agentSessions.timeline.output') }}
 						</N8nText>
-						<N8nCodeBlock
-							data-test-id="timeline-tool-output"
-							:code="stringifyJson(item.toolOutput)"
-							language="json"
-							:class="$style.toolCode"
-						/>
+						<ToolDataBlock data-test-id="timeline-tool-output" :value="item.toolOutput" />
 					</N8nAiActivityStepResultSection>
 					<N8nAiActivityStepResultSection v-if="fullExecutionHref" :class="$style.toolSection">
 						<div :class="$style.executionButton">
@@ -245,7 +255,7 @@ const { isOpen } = useTimelineItemExpansion({
 
 <style module lang="scss">
 .step .activityButton {
-	--ai-activity-step--padding: var(--spacing--2xs);
+	--n8n-ai-activity-step--padding: var(--spacing--2xs);
 	--button--color--background-hover: var(--background--hover);
 	--button--color--background-active: var(--background--active);
 }
@@ -253,19 +263,23 @@ const { isOpen } = useTimelineItemExpansion({
 .step {
 	margin-inline: var(--spacing--2xs);
 
-	--ai-activity-step--color: var(--text-color--subtle);
+	--n8n-ai-activity-step--color: var(--text-color--subtle);
 }
 
 .failed {
-	--ai-activity-step--color: var(--color--text--danger);
+	--n8n-ai-activity-step--color: var(--color--text--danger);
 }
 
 .interrupted {
-	--ai-activity-step--color: var(--text-color--disabled);
+	--n8n-ai-activity-step--color: var(--text-color--disabled);
 
 	button:hover {
 		color: var(--text-color--disabled);
 	}
+}
+
+.guardrailIcon {
+	color: var(--icon-color--info);
 }
 
 .interruptedIcon {
@@ -328,13 +342,13 @@ const { isOpen } = useTimelineItemExpansion({
 	padding-top: var(--spacing--xs);
 }
 
-.toolCode {
-	background-color: var(--background--surface);
-}
-
 .errorCallout {
 	margin-top: var(--spacing--xs);
 	overflow-wrap: anywhere;
 	word-break: break-word;
+}
+
+.fixButton {
+	align-self: flex-start;
 }
 </style>

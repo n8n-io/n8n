@@ -178,6 +178,49 @@ describe('Vertex model routing', () => {
 	);
 
 	it.each([
+		{
+			model: 'gemini-4-neon',
+			reasoning: 'none' as const,
+			expectedThinkingConfig: { thinkingLevel: 'low' },
+		},
+		{
+			model: 'gemini-4-neon',
+			reasoning: 'minimal' as const,
+			expectedThinkingConfig: { thinkingLevel: 'low' },
+		},
+		{
+			model: 'gemini-4-neon',
+			reasoning: 'xhigh' as const,
+			expectedThinkingConfig: { thinkingLevel: 'xhigh' },
+		},
+		{
+			model: 'gemini-2.5-pro',
+			reasoning: 'none' as const,
+			expectedThinkingConfig: { thinkingBudget: 128 },
+		},
+	])(
+		'clamps $model reasoning=$reasoning to $expectedThinkingConfig in the Vertex request',
+		async ({ model: modelName, reasoning, expectedThinkingConfig }) => {
+			const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+				Response.json({
+					candidates: [
+						{ content: { role: 'model', parts: [{ text: 'Hello' }] }, finishReason: 'STOP' },
+					],
+					usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 2, totalTokenCount: 12 },
+				}),
+			);
+			const model = createModel({ ...credentials, id: `google-vertex/${modelName}` }, fetch);
+
+			await generateText({ model, prompt: 'Hello', reasoning, maxRetries: 0 });
+
+			const [, init] = fetch.mock.calls[0];
+			expect(JSON.parse(init?.body as string)).toMatchObject({
+				generationConfig: { thinkingConfig: expectedThinkingConfig },
+			});
+		},
+	);
+
+	it.each([
 		{ id: 'google-vertex/unknown-model' },
 		{ id: 'google-vertex/unknown/llama-4-maas' },
 		{ id: 'google-vertex/meta/unknown-model-maas' },

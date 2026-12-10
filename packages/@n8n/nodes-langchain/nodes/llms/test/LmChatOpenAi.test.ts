@@ -2,23 +2,28 @@
 /* eslint-disable @typescript-eslint/unbound-method */
 import { ChatOpenAI } from '@langchain/openai';
 import {
+	aiClientFetch,
 	makeN8nLlmFailedAttemptHandler,
 	N8nLlmTracing,
+	openAiTokensUsageParser,
 	getProxyAgent,
-	aiClientFetch,
 } from '@n8n/ai-utilities';
 import { AiConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
 import {
+	NodeHelpers,
 	NodeOperationError,
 	type IDataObject,
 	type INode,
+	type INodeParameters,
+	type INodeProperties,
 	type ISupplyDataFunctions,
 } from 'n8n-workflow';
 import type { Mocked } from 'vitest';
 
 import { wrapChatModelMessageInput } from '@utils/chatModelMessageWrapper';
+import { expectFetchReachesBoundedFetch } from '@utils/tests/bounded-fetch';
 
 import * as common from '../LMChatOpenAi/common';
 import { LmChatOpenAi } from '../LMChatOpenAi/LmChatOpenAi.node';
@@ -35,7 +40,6 @@ const MockedN8nLlmTracing = vi.mocked(N8nLlmTracing);
 const mockedMakeN8nLlmFailedAttemptHandler = vi.mocked(makeN8nLlmFailedAttemptHandler);
 const mockedCommon = vi.mocked(common);
 const mockedGetProxyAgent = vi.mocked(getProxyAgent);
-const mockedAiClientFetch = vi.mocked(aiClientFetch);
 const mockedWrapChatModelMessageInput = vi.mocked(wrapChatModelMessageInput);
 const { openAiDefaultHeaders: defaultHeaders } = Container.get(AiConfig);
 
@@ -125,6 +129,77 @@ describe('LmChatOpenAi', () => {
 				]),
 			});
 		});
+
+		describe('default model', () => {
+			const modelProperties = () =>
+				lmChatOpenAi.description.properties.filter((property) => property?.name === 'model');
+
+			it('defaults every node version to gpt-6.1-terra', () => {
+				const defaults = modelProperties().map((property) => property.default);
+				expect(defaults).toEqual(['gpt-6.1-terra', { mode: 'list', value: 'gpt-6.1-terra' }]);
+			});
+
+			it('sends the default model to the client for a new node', async () => {
+				const mockContext = setupMockContext({ typeVersion: 1.3 });
+				const defaultModel = modelProperties().find(
+					(property) => typeof property.default === 'object',
+				)?.default as { value: string };
+				mockContext.getNodeParameter = vi.fn().mockImplementation((paramName: string) => {
+					if (paramName === 'model.value') return defaultModel.value;
+					if (paramName === 'options') return {};
+					return undefined;
+				});
+
+				await lmChatOpenAi.supplyData.call(mockContext, 0);
+
+				expect(MockedChatOpenAI).toHaveBeenCalledWith(
+					expect.objectContaining({ model: 'gpt-6.1-terra' }),
+				);
+			});
+		});
+
+		describe('reasoning effort visibility', () => {
+			const visibleOptions = (model: string, optionValues: INodeParameters = {}) => {
+				const { description } = new LmChatOpenAi();
+				const options = description.properties.find((p) => p?.name === 'options')
+					?.options as INodeProperties[];
+				const nodeValues = {
+					model: { __rl: true, mode: 'id', value: model },
+					options: optionValues,
+				};
+				return options
+					.filter((option) =>
+						NodeHelpers.displayParameterPath(
+							nodeValues,
+							option,
+							'options',
+							{ typeVersion: 1.3 },
+							description,
+						),
+					)
+					.map((option) => option.name);
+			};
+
+			it.each(['o1', 'o3-mini', 'gpt-5-mini', 'gpt-6.1-terra'])(
+				'shows it for the OpenAI reasoning model %s',
+				(model) => {
+					const visible = visibleOptions(model);
+					expect(visible.filter((name) => name === 'reasoningEffort')).toHaveLength(1);
+					expect(visible).not.toContain('modelSupportsReasoning');
+				},
+			);
+
+			it.each(['gpt-4o', 'claude-sonnet-4-5'])('hides it for %s by default', (model) => {
+				const visible = visibleOptions(model);
+				expect(visible).not.toContain('reasoningEffort');
+				expect(visible).toContain('modelSupportsReasoning');
+			});
+
+			it('shows it for a model on a custom endpoint when the user turns on reasoning support', () => {
+				const visible = visibleOptions('claude-sonnet-4-5', { modelSupportsReasoning: true });
+				expect(visible.filter((name) => name === 'reasoningEffort')).toHaveLength(1);
+			});
+		});
 	});
 
 	describe('supplyData', () => {
@@ -149,7 +224,11 @@ describe('LmChatOpenAi', () => {
 					model: 'gpt-4o-mini',
 					maxRetries: 2,
 					configuration: {
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
+						organization: '',
+						project: null,
+						adminAPIKey: null,
+						baseURL: 'https://api.openai.com/v1',
 						defaultHeaders,
 						fetchOptions: {
 							dispatcher: {},
@@ -160,6 +239,7 @@ describe('LmChatOpenAi', () => {
 					onFailedAttempt: expect.any(Function),
 				}),
 			);
+			await expectFetchReachesBoundedFetch(MockedChatOpenAI, vi.mocked(aiClientFetch));
 
 			expect(result).toEqual({
 				response: expect.any(Object),
@@ -186,7 +266,11 @@ describe('LmChatOpenAi', () => {
 					model: 'gpt-4o-mini',
 					maxRetries: 2,
 					configuration: {
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
+						organization: '',
+						project: null,
+						adminAPIKey: null,
+						baseURL: 'https://api.openai.com/v1',
 						defaultHeaders,
 						fetchOptions: {
 							dispatcher: {},
@@ -224,7 +308,10 @@ describe('LmChatOpenAi', () => {
 					timeout: 30000,
 					maxRetries: 5,
 					configuration: {
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
+						organization: '',
+						project: null,
+						adminAPIKey: null,
 						baseURL: customBaseURL,
 						fetchOptions: {
 							dispatcher: {},
@@ -261,7 +348,10 @@ describe('LmChatOpenAi', () => {
 					model: 'gpt-4o-mini',
 					maxRetries: 2,
 					configuration: {
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
+						organization: '',
+						project: null,
+						adminAPIKey: null,
 						baseURL: customURL,
 						fetchOptions: {
 							dispatcher: {},
@@ -299,7 +389,11 @@ describe('LmChatOpenAi', () => {
 					model: 'gpt-4o-mini',
 					maxRetries: 2,
 					configuration: {
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
+						organization: '',
+						project: null,
+						adminAPIKey: null,
+						baseURL: 'https://api.openai.com/v1',
 						defaultHeaders: {
 							...defaultHeaders,
 							'X-Custom-Header': 'custom-value',
@@ -349,7 +443,11 @@ describe('LmChatOpenAi', () => {
 					timeout: 45000,
 					maxRetries: 3,
 					configuration: {
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
+						organization: '',
+						project: null,
+						adminAPIKey: null,
+						baseURL: 'https://api.openai.com/v1',
 						defaultHeaders,
 						fetchOptions: {
 							dispatcher: {},
@@ -398,7 +496,13 @@ describe('LmChatOpenAi', () => {
 
 			await lmChatOpenAi.supplyData.call(mockContext, 0);
 
-			expect(MockedN8nLlmTracing).toHaveBeenCalledWith(mockContext, { redactedHeaders: [] });
+			expect(MockedN8nLlmTracing).toHaveBeenCalledWith(
+				mockContext,
+				expect.objectContaining({
+					tokensUsageParser: openAiTokensUsageParser,
+					redactedHeaders: [],
+				}),
+			);
 		});
 
 		it('should pass the declared header name to N8nLlmTracing', async () => {
@@ -418,9 +522,13 @@ describe('LmChatOpenAi', () => {
 
 			await lmChatOpenAi.supplyData.call(mockContext, 0);
 
-			expect(MockedN8nLlmTracing).toHaveBeenCalledWith(mockContext, {
-				redactedHeaders: ['x-custom-header'],
-			});
+			expect(MockedN8nLlmTracing).toHaveBeenCalledWith(
+				mockContext,
+				expect.objectContaining({
+					tokensUsageParser: openAiTokensUsageParser,
+					redactedHeaders: ['x-custom-header'],
+				}),
+			);
 		});
 
 		it('should create failed attempt handler', async () => {
@@ -501,7 +609,10 @@ describe('LmChatOpenAi', () => {
 			expect(MockedChatOpenAI).toHaveBeenCalledWith(
 				expect.objectContaining({
 					configuration: {
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
+						organization: '',
+						project: null,
+						adminAPIKey: null,
 						baseURL: optionsBaseURL,
 						fetchOptions: {
 							dispatcher: {},

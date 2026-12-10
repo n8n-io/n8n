@@ -5,6 +5,7 @@
  */
 export type Provider =
 	| 'anthropic'
+	| 'aws-bedrock'
 	| 'cerebras'
 	| 'custom'
 	| 'deepinfra'
@@ -14,6 +15,7 @@ export type Provider =
 	| 'groq'
 	| 'mistral'
 	| 'openai'
+	| 'ollama'
 	| 'openrouter'
 	| 'perplexity'
 	| 'vercel'
@@ -75,7 +77,17 @@ export interface OpenAIThinkingConfig {
 	 * OpenAI quirks may default when unset; `custom` only forwards an explicit value.
 	 */
 	reasoningEffort?: OpenAIReasoningEffort;
+	/**
+	 * How much earlier reasoning text goes back to a `custom` (OpenAI-compatible)
+	 * model. `tool-chain` (default) sends the reasoning of the current tool chain
+	 * only. `conversation` also sends the reasoning of earlier turns, for models
+	 * served with a chat template that keeps it. Other providers ignore this.
+	 */
+	replayReasoning?: ReasoningReplayScope;
 }
+
+/** Which assistant messages have their reasoning text sent back to the model. */
+export type ReasoningReplayScope = 'tool-chain' | 'conversation';
 
 export interface GoogleThinkingConfig {
 	/** Token budget for thinking. */
@@ -93,8 +105,9 @@ export interface XaiThinkingConfig {
  * Resolve thinking config type from provider.
  * Known providers get their specific config; unknown providers default
  * to OpenAI-style (reasoningEffort) since most providers follow that API.
+ * Bedrock takes the Anthropic config, which applies to its Claude models only.
  */
-export type ThinkingConfigFor<P> = P extends 'anthropic' | 'google-vertex-anthropic'
+export type ThinkingConfigFor<P> = P extends 'anthropic' | 'aws-bedrock' | 'google-vertex-anthropic'
 	? AnthropicThinkingConfig
 	: P extends 'google'
 		? GoogleThinkingConfig

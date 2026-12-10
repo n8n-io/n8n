@@ -1,5 +1,6 @@
 import type { INode, ResolvedFilePath } from 'n8n-workflow';
-import { NodeOperationError, OperationalError } from 'n8n-workflow';
+import { NodeOperationError } from 'n8n-workflow';
+import { OperationalError } from '@n8n/errors';
 import { isAbsolute, parse, sep } from 'node:path';
 import type { ConfigListSummary, SimpleGit } from 'simple-git';
 
@@ -29,6 +30,16 @@ const URL_REWRITE_CONFIG_KEY_PATTERN = /^url\.(.*)\.(?:insteadof|pushinsteadof)$
 
 const CREDENTIAL_URL_HELPER_CONFIG_KEY_PATTERN = /^credential\.(.*)\.helper$/i;
 
+// An included file can live in the work tree or depend on the branch, so a checkout or pull can
+// change the config after the node validated it.
+const INCLUDE_CONFIG_KEY_PATTERN = /^include(?:if\..*)?\.path$/i;
+
+// A promisor remote is where git fetches objects that are missing from the repository.
+export const PROMISOR_CONFIG_KEY_PATTERNS = [
+	/^extensions\.partialclone$/i,
+	/^remote\.(.*)\.promisor$/i,
+];
+
 const KEY_BLACKLIST = [
 	FILTER_COMMAND_CONFIG_KEY_PATTERN,
 	MERGE_DRIVER_CONFIG_KEY_PATTERN,
@@ -43,11 +54,14 @@ const KEY_BLACKLIST = [
 	GPG_SSH_DEFAULT_KEY_COMMAND_CONFIG_KEY_PATTERN,
 	URL_REWRITE_CONFIG_KEY_PATTERN,
 	CREDENTIAL_URL_HELPER_CONFIG_KEY_PATTERN,
+	INCLUDE_CONFIG_KEY_PATTERN,
+	...PROMISOR_CONFIG_KEY_PATTERNS,
 ];
 
 export function findBlacklistedKeys(
 	config: ConfigListSummary,
 	localConfigFiles: string[],
+	patterns: RegExp[] = KEY_BLACKLIST,
 ): string[] {
 	const localConfigFileSet = new Set(localConfigFiles);
 	const localConfigIndex = config.files.findIndex((file) => localConfigFileSet.has(file));
@@ -61,7 +75,7 @@ export function findBlacklistedKeys(
 
 	for (const file of repositoryConfigFiles) {
 		for (const key of Object.keys(config.values[file] ?? {})) {
-			if (KEY_BLACKLIST.some((pattern) => pattern.test(key))) {
+			if (patterns.some((pattern) => pattern.test(key))) {
 				forbiddenKeys.add(key);
 			}
 		}

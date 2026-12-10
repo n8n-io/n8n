@@ -274,6 +274,16 @@ describe('ImportService', () => {
 		);
 	});
 
+	test('should reject a new workflow with an invalid id before writing anything', async () => {
+		const workflowToImport = newWorkflow({ id: '-abc' });
+
+		await expect(
+			importService.importWorkflows([workflowToImport], ownerPersonalProject.id, owner.id, {}),
+		).rejects.toThrow('Invalid workflow ids: -abc');
+
+		expect(await workflowRepository.existsBy({ id: '-abc' })).toBe(false);
+	});
+
 	test('should always create a record in workflow history', async () => {
 		const workflowToImport = newWorkflow();
 
@@ -310,6 +320,17 @@ describe('ImportService', () => {
 		expect(workflowHistoryRecords).toHaveLength(1);
 		expect(workflowHistoryRecords[0].name).toBe('Historical Workflow Name');
 		expect(workflowHistoryRecords[0].description).toBe('Historical workflow description');
+	});
+
+	test('should store the engine of the imported workflow in its history', async () => {
+		const workflowToImport = newWorkflow({ settings: { engineType: 'v2', availableInMCP: true } });
+
+		await importService.importWorkflows([workflowToImport], ownerPersonalProject.id, owner.id, {});
+
+		const [historyRecord] = await workflowHistoryRepository.find({
+			where: { workflowId: workflowToImport.id },
+		});
+		expect(historyRecord.settings).toEqual({ engineType: 'v2' });
 	});
 
 	test('should call WorkflowService.deactivateWorkflow when re-importing an existing active workflow', async () => {

@@ -67,6 +67,12 @@ export const wrappedComponentBans = [
 	},
 	{
 		library: 'reka-ui',
+		prefixes: ['FocusScope'],
+		allowedFolders: ['components/FocusScope'],
+		replacement: 'FocusScope',
+	},
+	{
+		library: 'reka-ui',
 		prefixes: ['HoverCard'],
 		allowedFolders: ['components/N8nHoverCard'],
 		replacement: 'N8nHoverCard',
@@ -122,6 +128,12 @@ export const wrappedComponentBans = [
 	},
 	{
 		library: 'reka-ui',
+		prefixes: ['Tabs'],
+		allowedFolders: ['components/N8nTabs'],
+		replacement: ['N8nTabs', 'N8nTabsRoot', 'N8nTabsList', 'N8nTabsTrigger', 'N8nTabsContent'],
+	},
+	{
+		library: 'reka-ui',
 		prefixes: ['TagsInput'],
 		allowedFolders: ['v2/components/TagsInput'],
 		replacement: 'N8nTagsInput2',
@@ -135,7 +147,7 @@ export const wrappedComponentBans = [
 	},
 	{
 		library: 'reka-ui',
-		prefixes: ['Tooltip'],
+		prefixes: ['Tooltip', 'injectTooltipProviderContext'],
 		allowedFolders: ['components/N8nTooltip'],
 		replacement: 'N8nTooltip',
 	},
@@ -153,11 +165,35 @@ export const wrappedComponentBans = [
 	},
 	{
 		library: 'element-plus',
+		names: ['ElDialog'],
+		componentPaths: ['dialog'],
+		templateNames: ['el-dialog', 'ElDialog'],
+		allowedFolders: ['components/N8nDialog'],
+		replacement: 'N8nDialog',
+	},
+	{
+		library: 'element-plus',
 		names: ['ElMenu', 'ElSubMenu', 'ElMenuItem'],
 		componentPaths: ['menu', 'menu-item', 'sub-menu'],
 		templateNames: ['el-menu', 'ElMenu', 'el-sub-menu', 'ElSubMenu', 'el-menu-item', 'ElMenuItem'],
-		allowedFolders: ['components/N8nNavigationDropdown'],
-		replacement: 'N8nNavigationDropdown',
+		allowedFolders: [],
+		replacement: 'N8nDropdownMenu',
+	},
+	{
+		library: 'element-plus',
+		names: ['ElSwitch'],
+		componentPaths: ['switch'],
+		templateNames: ['el-switch', 'ElSwitch'],
+		allowedFolders: ['components/N8nSwitch'],
+		replacement: 'N8nSwitch',
+	},
+	{
+		library: 'element-plus',
+		names: ['ElTabs', 'ElTabPane'],
+		componentPaths: ['tabs', 'tab-pane'],
+		templateNames: ['el-tabs', 'ElTabs', 'el-tab-pane', 'ElTabPane'],
+		allowedFolders: ['components/N8nTabs'],
+		replacement: 'N8nTabs',
 	},
 ] as const satisfies readonly WrappedComponentBan[];
 

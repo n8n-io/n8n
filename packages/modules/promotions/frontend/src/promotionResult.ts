@@ -1,10 +1,9 @@
-import type { PromotePackageResultDto } from '@n8n/api-types';
 import type { I18nClass } from '@n8n/i18n';
 import { h, type VNode } from 'vue';
 
-import type { AppliedResult } from './promotions.types';
+import type { AppliedResult, PromotedResult } from './promotions.types';
 
-type PromoteOutcome = Pick<PromotePackageResultDto, 'git' | 'review' | 'warnings'>;
+type PromoteOutcome = Pick<PromotedResult, 'git' | 'review' | 'warnings'>;
 type PromoteWarning = NonNullable<PromoteOutcome['warnings']>[number];
 
 export type WarningSegment = { kind: 'text'; text: string } | { kind: 'link'; url: string };
@@ -35,41 +34,75 @@ export function warningSegments(
 	];
 }
 
+// Toasts give links the text color, so the underline is the only cue that the text is a link.
 const externalLink = (href: string, label: string) =>
-	h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, label);
+	h(
+		'a',
+		{ href, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'underline' } },
+		label,
+	);
+
+/** How many confirmed dependencies a Promote left out. Empty when it left out none. */
+export function notIncludedNote(
+	i18n: I18nClass,
+	{ missingDependencies }: Pick<PromotedResult, 'missingDependencies'>,
+): string {
+	const count = missingDependencies.length;
+	return count > 0
+		? i18n.baseText('promotions.result.notIncluded', {
+				adjustToNumber: count,
+				interpolate: { count: String(count) },
+			})
+		: '';
+}
 
 /** Toast body for a selection promote. A link or a warning keeps the toast open. */
 export function promoteSuccessToast(
 	result: PromoteOutcome,
-	text: { pushed: string; viewMergeRequest: string; reviewNotRecorded: string },
+	text: {
+		pushed: string;
+		/** The link words, for example "merge request". */
+		mergeRequest: string;
+		/** The sentence around the link. `%%url%%` marks the link. */
+		mergeRequestOpened: string;
+		reviewNotRecorded: string;
+		/** Empty when the Promote left out no dependency. */
+		notIncluded: string;
+	},
 ): { message: string | VNode; duration?: 0 } {
 	const warnings = result.warnings ?? [];
 	const mergeRequestUrl = httpUrl(result.review?.webUrl);
-	if (!mergeRequestUrl && warnings.length === 0) return { message: text.pushed };
+	if (!mergeRequestUrl && warnings.length === 0) {
+		return { message: [text.pushed, text.notIncluded].filter(Boolean).join(' ') };
+	}
 
+	const [before, after = ''] = text.mergeRequestOpened.split('%%url%%');
 	const summary = mergeRequestUrl
-		? externalLink(mergeRequestUrl, text.viewMergeRequest)
-		: text.pushed;
+		? [before, externalLink(mergeRequestUrl, text.mergeRequest), after]
+		: [text.pushed];
 	return {
 		message: h('div', [
-			h('div', [summary]),
-			...warnings.map((warning) => h('div', warningNodes(warning, text.reviewNotRecorded))),
+			h('div', summary),
+			...(text.notIncluded ? [h('div', text.notIncluded)] : []),
+			...warnings.map((warning) =>
+				h('div', warningNodes(warning, text.reviewNotRecorded, text.mergeRequest)),
+			),
 		]),
 		duration: 0,
 	};
 }
 
-const warningNodes = (warning: PromoteWarning, reviewNotRecorded: string) =>
+const warningNodes = (warning: PromoteWarning, reviewNotRecorded: string, linkLabel: string) =>
 	warningSegments(warning, reviewNotRecorded).map((segment) =>
-		segment.kind === 'link' ? externalLink(segment.url, segment.url) : segment.text,
+		segment.kind === 'link' ? externalLink(segment.url, linkLabel) : segment.text,
 	);
 
 /**
- * Appends how many workflows and folders an Apply moved within their projects, and how many
- * folders it renamed, so prod does not change without notice. Moved workflows are part of the
- * updated count.
+ * Appends how many folders an Apply created, how many workflows and folders it moved within their
+ * projects, and how many folders it renamed, so prod does not change without notice. Moved
+ * workflows are part of the updated count.
  */
-export function withMoveAndRenameNote(
+export function withFolderNotes(
 	i18n: I18nClass,
 	message: string,
 	{ workflows, folders }: AppliedResult['counts'],
@@ -79,7 +112,14 @@ export function withMoveAndRenameNote(
 			adjustToNumber: count,
 			interpolate: { count: String(count) },
 		});
-	const notes = [message];
+	const notes = message ? [message] : [];
+	if (folders.created > 0) {
+		notes.push(
+			i18n.baseText('promotions.applied.created', {
+				interpolate: { folders: folderCount(folders.created) },
+			}),
+		);
+	}
 	if (workflows.moved + folders.moved > 0) {
 		notes.push(
 			i18n.baseText('promotions.applied.moved', {
@@ -101,4 +141,18 @@ export function withMoveAndRenameNote(
 		);
 	}
 	return notes.join(' ');
+}
+
+/** How many confirmed dependencies are still missing after an Apply. Empty when none is. */
+export function stillMissingNote(
+	i18n: I18nClass,
+	{ missingDependencies }: Pick<AppliedResult, 'missingDependencies'>,
+): string {
+	const count = missingDependencies.length;
+	return count > 0
+		? i18n.baseText('promotions.applied.stillMissing', {
+				adjustToNumber: count,
+				interpolate: { count: String(count) },
+			})
+		: '';
 }

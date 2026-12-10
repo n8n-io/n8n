@@ -7,12 +7,24 @@ type Translate = (key: BaseTextKey, options?: { interpolate: Record<string, stri
 
 export function handoffContextKey(context: InstanceAiHandoffContext): string {
 	if (context.source === 'agent-preview') {
-		return `${context.source}:${context.agentId}:${context.threadId}:${context.executionId ?? ''}`;
+		const key = `${context.source}:${context.agentId}:${context.threadId}:${context.executionId ?? ''}`;
+		// Keep saved dismissal keys valid for handoffs without a session list.
+		return context.threadIds?.length ? `${key}:${context.threadIds.join(',')}` : key;
 	}
 
 	if (context.source === 'setup-panel-execute') {
 		return `${context.source}:${context.workflowId}`;
 	}
+
+	if (context.source === 'migration-report') {
+		return `${context.source}:${context.ruleId}:${context.workflowId}`;
+	}
+
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	if (context.source === 'unpublished-workflows-reminder') {
+		return `${context.source}:${context.workflowId}`;
+	}
+	// EOF Experiment cleanup
 
 	return `${context.source}:${context.credential.credentialType}:${context.credential.id ?? context.credential.displayName}`;
 }
@@ -38,6 +50,16 @@ export function formatAgentPreviewContextLabel(
 	t: Translate,
 	artifactName?: string,
 ): string {
+	/**
+	 * `threadId` only names the first session of a multi-session handoff, so its
+	 * title would suggest that the chip carries that one session.
+	 */
+	if (context.threadIds && context.threadIds.length > 1) {
+		return t('instanceAi.artifactsPanel.context.agentPreviewSessions', {
+			interpolate: { count: String(context.threadIds.length) },
+		});
+	}
+
 	const carriedName = context.agentName?.trim();
 	const carriedTitle = context.sessionTitle?.trim();
 

@@ -1,8 +1,12 @@
 operationId: removeProjectFromPromotionEnvironment
 tags:
   - Promotions
-summary: Unlink a project from a promotion environment
-x-required-scope: promotions:manageProjects
+summary: 'Beta: Unlink a project from a promotion environment'
+description: |-
+  **Beta** — breaking changes may still occur without major version bump.
+
+  Requires the `promotions:manageEnvironments` API key scope.
+x-required-scope: promotions:manageEnvironments
 parameters:
   - schema:
       type: string
@@ -14,7 +18,7 @@ parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the project.
+    description: The ID of the project
     name: projectId
     in: path
 responses:

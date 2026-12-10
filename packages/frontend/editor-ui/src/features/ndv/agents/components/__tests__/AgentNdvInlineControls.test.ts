@@ -30,6 +30,7 @@ const CapabilitiesStub = {
 		'taskRefs',
 		'reloadKey',
 		'sections',
+		'rowVariant',
 	],
 	emits: [
 		'add-tool',
@@ -60,7 +61,7 @@ const MarkdownEditorStub = {
 function makeConfig(overrides: Partial<AgentJsonConfig> = {}): AgentJsonConfig {
 	return {
 		name: 'Embedded Agent',
-		model: 'anthropic/claude-sonnet-4-5',
+		model: 'anthropic/claude-sonnet-5-5',
 		instructions: 'Help the user.',
 		tools: [],
 		...overrides,
@@ -147,6 +148,7 @@ describe('AgentNdvInlineControls', () => {
 		const capabilities = wrapper.findComponent(CapabilitiesStub);
 		expect(capabilities.props('sections')).toEqual(['tools', 'skills']);
 		expect(capabilities.props('skills')).toEqual(appliedSkills);
+		expect(capabilities.props('rowVariant')).toBe('chipRow');
 	});
 
 	it('routes panel edits and tool actions to the inline adapter', async () => {

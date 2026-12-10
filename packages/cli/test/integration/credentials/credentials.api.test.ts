@@ -1,4 +1,3 @@
-import { PostHogClient } from '@/posthog';
 import {
 	createTeamProject,
 	linkUserToProject,
@@ -8,7 +7,8 @@ import {
 	randomName,
 	testDb,
 } from '@n8n/backend-test-utils';
-import { CREDENTIAL_DESCRIPTION_MAX_LENGTH, CREDENTIAL_DESCRIPTIONS_FLAG } from '@n8n/api-types';
+import { CREDENTIAL_DESCRIPTION_MAX_LENGTH } from '@n8n/api-types';
+import { EventService } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import type { Project, User, ListQueryDb } from '@n8n/db';
 import { CredentialsRepository, ProjectRepository, SharedCredentialsRepository } from '@n8n/db';
@@ -108,6 +108,43 @@ type GetAllResponse = { body: { data: ListQueryDb.Credentials.WithOwnedByAndShar
 // GET /credentials - fetch all credentials
 // ----------------------------------------
 describe('GET /credentials', () => {
+	test('should emit one `credentials-list-data-read` only when the data was requested', async () => {
+		const first = await saveCredential(randomCredentialPayload(), {
+			user: owner,
+			role: 'credential:owner',
+		});
+		const second = await saveCredential(randomCredentialPayload(), {
+			user: owner,
+			role: 'credential:owner',
+		});
+		const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
+		const listEvents = () =>
+			emitSpy.mock.calls.filter(([eventName]) => eventName === 'credentials-list-data-read');
+
+		try {
+			await authOwnerAgent.get('/credentials').expect(200);
+			expect(listEvents()).toHaveLength(0);
+
+			await authOwnerAgent.get('/credentials').query({ includeData: true }).expect(200);
+			expect(listEvents()).toHaveLength(1);
+			const [, payload] = listEvents()[0] as [
+				string,
+				{
+					user: { id: string };
+					credentialIds: string[];
+					credentialCount: number;
+					publicApi: boolean;
+				},
+			];
+			expect(payload.user.id).toBe(owner.id);
+			expect(payload.credentialIds).toEqual(expect.arrayContaining([first.id, second.id]));
+			expect(payload.credentialCount).toBe(payload.credentialIds.length);
+			expect(payload).toMatchObject({ chunk: 1, chunkCount: 1, publicApi: false });
+		} finally {
+			emitSpy.mockRestore();
+		}
+	});
+
 	test('should return all creds for owner', async () => {
 		const [{ id: savedOwnerCredentialId }, { id: savedMemberCredentialId }] = await Promise.all([
 			saveCredential(randomCredentialPayload(), { user: owner, role: 'credential:owner' }),
@@ -1734,14 +1771,6 @@ describe('PATCH /credentials/:id', () => {
 });
 
 describe('credential description', () => {
-	beforeEach(() => {
-		vi.mocked(Container.get(PostHogClient).getFeatureFlagForInstance).mockImplementation(
-			async (flag) => (flag === CREDENTIAL_DESCRIPTIONS_FLAG ? true : undefined),
-		);
-	});
-	afterEach(() => {
-		vi.mocked(Container.get(PostHogClient).getFeatureFlagForInstance).mockResolvedValue(undefined);
-	});
 	const saveOwned = async () =>
 		await saveCredential(randomCredentialPayload(), { user: owner, role: 'credential:owner' });
 
@@ -1749,62 +1778,6 @@ describe('credential description', () => {
 		await authOwnerAgent
 			.patch(`/credentials/${credentialId}`)
 			.send({ ...randomCredentialPayload(), description });
-
-	test.each([false, undefined])(
-		'ignores description writes and hides saved values when the flag is %s',
-		async (enabled) => {
-			const saved = await saveOwned();
-			const description = 'Read-only reporting account';
-			await patchDescription(saved.id, description);
-			vi.mocked(Container.get(PostHogClient).getFeatureFlagForInstance).mockImplementation(
-				async (flag) => (flag === CREDENTIAL_DESCRIPTIONS_FLAG ? enabled : undefined),
-			);
-
-			for (const ignored of [null, 42, 'x'.repeat(CREDENTIAL_DESCRIPTION_MAX_LENGTH + 1)]) {
-				const patched = await patchDescription(saved.id, ignored);
-				expect(patched.statusCode).toBe(200);
-				expect(patched.body.data).not.toHaveProperty('description');
-				const stored = await Container.get(CredentialsRepository).findOneByOrFail({ id: saved.id });
-				expect(stored.description).toBe(description);
-			}
-
-			const fetched = await authOwnerAgent.get(`/credentials/${saved.id}`);
-			expect(fetched.statusCode).toBe(200);
-			expect(fetched.body.data).not.toHaveProperty('description');
-			for (const query of [{}, { select: JSON.stringify(['description']) }]) {
-				const listed = await authOwnerAgent.get('/credentials').query(query);
-				expect(listed.statusCode).toBe(200);
-				expect(listed.body.data).toHaveLength(1);
-				expect(listed.body.data[0]).toHaveProperty('name');
-				expect(listed.body.data[0]).not.toHaveProperty('description');
-			}
-
-			vi.mocked(Container.get(PostHogClient).getFeatureFlagForInstance).mockImplementation(
-				async (flag) => (flag === CREDENTIAL_DESCRIPTIONS_FLAG ? true : undefined),
-			);
-			const restored = await authOwnerAgent.get(`/credentials/${saved.id}`);
-			expect(restored.body.data.description).toBe(description);
-		},
-	);
-
-	test.each([false, undefined])(
-		'ignores invalid description input on create when the flag is %s',
-		async (enabled) => {
-			vi.mocked(Container.get(PostHogClient).getFeatureFlagForInstance).mockImplementation(
-				async (flag) => (flag === CREDENTIAL_DESCRIPTIONS_FLAG ? enabled : undefined),
-			);
-			const response = await authOwnerAgent
-				.post('/credentials')
-				.send({ ...randomCredentialPayload(), description: 42 });
-
-			expect(response.statusCode).toBe(200);
-			expect(response.body.data).not.toHaveProperty('description');
-			const stored = await Container.get(CredentialsRepository).findOneByOrFail({
-				id: response.body.data.id,
-			});
-			expect(stored.description).toBeNull();
-		},
-	);
 
 	test('a PATCH writes a description and a later GET returns the same text', async () => {
 		const saved = await saveOwned();
@@ -1987,6 +1960,39 @@ describe('GET /credentials/new', () => {
 });
 
 describe('GET /credentials/:id', () => {
+	test('should emit `credentials-data-read` only when the decrypted data is returned', async () => {
+		const savedCredential = await saveCredential(randomCredentialPayload(), {
+			user: owner,
+			role: 'credential:owner',
+		});
+		const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
+		const readEvents = () =>
+			emitSpy.mock.calls.filter(([eventName]) => eventName === 'credentials-data-read');
+
+		try {
+			await authOwnerAgent.get(`/credentials/${savedCredential.id}`).expect(200);
+			expect(readEvents()).toHaveLength(0);
+
+			await authOwnerAgent
+				.get(`/credentials/${savedCredential.id}`)
+				.query({ includeData: true })
+				.expect(200);
+			expect(readEvents()).toEqual([
+				[
+					'credentials-data-read',
+					{
+						user: expect.objectContaining({ id: owner.id }),
+						credentialType: savedCredential.type,
+						credentialId: savedCredential.id,
+						publicApi: false,
+					},
+				],
+			]);
+		} finally {
+			emitSpy.mockRestore();
+		}
+	});
+
 	test('should retrieve owned cred for owner', async () => {
 		const savedCredential = await saveCredential(randomCredentialPayload(), {
 			user: owner,
@@ -2006,6 +2012,74 @@ describe('GET /credentials/:id', () => {
 
 		validateMainCredentialData(secondResponse.body.data);
 		expect(secondResponse.body.data.data).toBeDefined();
+	});
+
+	describe('without the sharing license', () => {
+		// Team projects and shares stay in the database after the license ends. The
+		// access middleware, the list and the pre-execution check keep honoring them,
+		// so the detail endpoint must honor them too.
+		beforeEach(() => {
+			testServer.license.disable('feat:sharing');
+		});
+
+		test('should return a team project credential with data to a project editor', async () => {
+			const project = await createTeamProject('Team', owner);
+			await linkUserToProject(member, project, 'project:editor');
+			const savedCredential = await saveCredential(randomCredentialPayload(), {
+				project,
+				role: 'credential:owner',
+			});
+
+			const response = await authMemberAgent
+				.get(`/credentials/${savedCredential.id}`)
+				.query({ includeData: true })
+				.expect(200);
+
+			validateMainCredentialData(response.body.data);
+			expect(response.body.data.data).toBeDefined();
+		});
+
+		test('should return a team project credential without data to a project viewer', async () => {
+			const project = await createTeamProject('Team', owner);
+			await linkUserToProject(member, project, 'project:viewer');
+			const savedCredential = await saveCredential(randomCredentialPayload(), {
+				project,
+				role: 'credential:owner',
+			});
+
+			const response = await authMemberAgent
+				.get(`/credentials/${savedCredential.id}`)
+				.query({ includeData: true })
+				.expect(200);
+
+			validateMainCredentialData(response.body.data);
+			expect(response.body.data.data).toBeUndefined();
+		});
+
+		test('should return a credential shared with the user without data', async () => {
+			const savedCredential = await saveCredential(randomCredentialPayload(), {
+				user: owner,
+				role: 'credential:owner',
+			});
+			await shareCredentialWithUsers(savedCredential, [member]);
+
+			const response = await authMemberAgent
+				.get(`/credentials/${savedCredential.id}`)
+				.query({ includeData: true })
+				.expect(200);
+
+			validateMainCredentialData(response.body.data);
+			expect(response.body.data.data).toBeUndefined();
+		});
+
+		test('should not return a credential the user has no access to', async () => {
+			const savedCredential = await saveCredential(randomCredentialPayload(), {
+				user: owner,
+				role: 'credential:owner',
+			});
+
+			await authMemberAgent.get(`/credentials/${savedCredential.id}`).expect(403);
+		});
 	});
 
 	test('should redact the data when `includeData:true` is passed', async () => {

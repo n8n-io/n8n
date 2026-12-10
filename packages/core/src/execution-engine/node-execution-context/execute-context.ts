@@ -1,4 +1,5 @@
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
+import { randomUUID } from 'crypto';
 import type {
 	AINodeConnectionType,
 	CallbackManager,
@@ -17,7 +18,8 @@ import type {
 	WorkflowExecuteMode,
 	EngineResponse,
 } from 'n8n-workflow';
-import { UnexpectedError, UserError, jsonParse, NodeConnectionTypes } from 'n8n-workflow';
+import { jsonParse, NodeConnectionTypes } from 'n8n-workflow';
+import { UnexpectedError, UserError } from '@n8n/errors';
 
 import { buildHitlCallbackReference } from '@/utils/hitl-callback-reference';
 
@@ -91,7 +93,7 @@ export class ExecuteContext extends BaseExecuteContext implements IExecuteFuncti
 				runExecutionData,
 				connectionInputData,
 			),
-			...getBinaryHelperFunctions(additionalData, workflow.id),
+			...getBinaryHelperFunctions(additionalData, workflow.id, runExecutionData),
 			...getDataTableHelperFunctions(additionalData, workflow, node),
 			...getCredentialCheckHelperFunctions(additionalData),
 			...getSSHTunnelFunctions(),
@@ -107,11 +109,18 @@ export class ExecuteContext extends BaseExecuteContext implements IExecuteFuncti
 					propertyName,
 					0,
 					workflow.settings.binaryMode,
+					additionalData,
+					workflow.id,
+					runExecutionData,
 				),
 			detectBinaryEncoding: (buffer: Buffer) => detectBinaryEncoding(buffer),
 		};
 
-		this.nodeHelpers = getNodeBinaryHelperFunctions(this.workflow, this.additionalData);
+		this.nodeHelpers = getNodeBinaryHelperFunctions(
+			this.workflow,
+			this.additionalData,
+			runExecutionData,
+		);
 
 		this.getNodeParameter = ((
 			parameterName: string,
@@ -151,7 +160,7 @@ export class ExecuteContext extends BaseExecuteContext implements IExecuteFuncti
 	}
 
 	getInputData(inputIndex = 0, connectionType = NodeConnectionTypes.Main) {
-		if (!this.inputData.hasOwnProperty(connectionType)) {
+		if (!Object.hasOwn(this.inputData, connectionType)) {
 			// Return empty array because else it would throw error when nothing is connected to input
 			return [];
 		}
@@ -208,8 +217,14 @@ export class ExecuteContext extends BaseExecuteContext implements IExecuteFuncti
 			throw new UnexpectedError('Execution id is missing');
 		}
 
+		// Stored on the stack entry, which is saved with the waiting execution. The approve and
+		// decline buttons of one wait share the id, and the next wait gets a new one.
+		const approvalWaitId = this.executeData.metadata?.approvalWaitId ?? randomUUID();
+		this.setMetadata({ approvalWaitId });
+
 		return buildHitlCallbackReference(
 			executionId,
+			approvalWaitId,
 			decision === 'approve' ? 'a' : 'd',
 			this.instanceSettings.hmacSignatureSecret,
 		);

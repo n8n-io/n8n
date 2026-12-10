@@ -90,6 +90,22 @@ describe('ExecutionLevelTracer', () => {
 		};
 	};
 
+	const testNode = (name: string) => ({ id: `id-${name}`, name, type: 'test', typeVersion: 1 });
+
+	const endTestNode = (executionId: string, name: string) =>
+		tracer.endNode({ executionId, node: testNode(name), inputItemCount: 0, outputItemCount: 0 });
+
+	const endTestWorkflow = (executionId: string) =>
+		tracer.endWorkflow({ executionId, status: 'success', mode: 'manual', isRetry: false });
+
+	const finishedNodeSpan = (name: string) =>
+		otel
+			.getFinishedSpans()
+			.find((s) => s.name === 'node.execute' && s.attributes['n8n.node.name'] === name)!;
+
+	const finishedWorkflowSpan = () =>
+		otel.getFinishedSpans().find((s) => s.name === 'workflow.execute')!;
+
 	describe('startWorkflow / endWorkflow', () => {
 		it('should create a workflow span with correct attributes', () => {
 			tracer.startWorkflow({
@@ -651,6 +667,64 @@ describe('ExecutionLevelTracer', () => {
 			expect(otel.getFinishedSpans()).toHaveLength(0);
 		});
 
+		it('should nest a node span under the open span of its caller', () => {
+			tracer.startWorkflow({ executionId: 'exec-nest', workflow: defaultWorkflow });
+			tracer.startNode({ executionId: 'exec-nest', node: testNode('AI Agent') });
+			tracer.startNode({
+				executionId: 'exec-nest',
+				node: testNode('Chat Model'),
+				callerNodeName: 'AI Agent',
+			});
+			endTestNode('exec-nest', 'Chat Model');
+			endTestNode('exec-nest', 'AI Agent');
+			endTestWorkflow('exec-nest');
+
+			const agentSpan = finishedNodeSpan('AI Agent');
+			expect(finishedNodeSpan('Chat Model').parentSpanContext?.spanId).toBe(
+				agentSpan.spanContext().spanId,
+			);
+			expect(agentSpan.parentSpanContext?.spanId).toBe(finishedWorkflowSpan().spanContext().spanId);
+		});
+
+		it('should parent on the workflow span when the caller span has ended', () => {
+			tracer.startWorkflow({ executionId: 'exec-ended', workflow: defaultWorkflow });
+			tracer.startNode({ executionId: 'exec-ended', node: testNode('A') });
+			endTestNode('exec-ended', 'A');
+			tracer.startNode({ executionId: 'exec-ended', node: testNode('B'), callerNodeName: 'A' });
+			endTestNode('exec-ended', 'B');
+			endTestWorkflow('exec-ended');
+
+			expect(finishedNodeSpan('B').parentSpanContext?.spanId).toBe(
+				finishedWorkflowSpan().spanContext().spanId,
+			);
+		});
+
+		it('should end a replaced span of the same node name so its children keep an exported parent', () => {
+			tracer.startWorkflow({ executionId: 'exec-replace', workflow: defaultWorkflow });
+			tracer.startNode({ executionId: 'exec-replace', node: testNode('AI Agent') });
+			tracer.startNode({
+				executionId: 'exec-replace',
+				node: testNode('Chat Model'),
+				callerNodeName: 'AI Agent',
+			});
+			endTestNode('exec-replace', 'Chat Model');
+			tracer.startNode({ executionId: 'exec-replace', node: testNode('AI Agent') });
+			endTestNode('exec-replace', 'AI Agent');
+			endTestWorkflow('exec-replace');
+
+			const [replacedSpan, secondRunSpan] = otel
+				.getFinishedSpans()
+				.filter((s) => s.name === 'node.execute' && s.attributes['n8n.node.name'] === 'AI Agent');
+			expect(replacedSpan.attributes['n8n.node.termination_reason']).toBe(
+				'replaced_by_concurrent_run',
+			);
+			expect(replacedSpan.status.code).toBe(SpanStatusCode.UNSET);
+			expect(secondRunSpan.attributes['n8n.node.termination_reason']).toBeUndefined();
+			expect(finishedNodeSpan('Chat Model').parentSpanContext?.spanId).toBe(
+				replacedSpan.spanContext().spanId,
+			);
+		});
+
 		it('should no-op when endNode is called for a node that was never started', () => {
 			tracer.startWorkflow({
 				executionId: 'exec-no-start',
@@ -713,7 +787,7 @@ describe('ExecutionLevelTracer', () => {
 			expect(nodeSpan.attributes['gen_ai.usage.input_tokens']).toBe(5);
 		});
 
-		it('should not apply workflow custom attributes to node spans', () => {
+		it('should apply workflow custom attributes to node spans', () => {
 			tracer.startWorkflow({
 				executionId: 'exec-workflow-tags-on-node',
 				tracingContext: inboundTracingContext,
@@ -741,9 +815,9 @@ describe('ExecutionLevelTracer', () => {
 			});
 
 			const nodeSpan = otel.getFinishedSpans().find((s) => s.name === 'node.execute')!;
-			expect(nodeSpan.attributes['n8n.workflow.custom.env']).toBeUndefined();
-			expect(nodeSpan.attributes['n8n.workflow.custom.retryCount']).toBeUndefined();
-			expect(nodeSpan.attributes['n8n.workflow.custom.isCritical']).toBeUndefined();
+			expect(nodeSpan.attributes['n8n.workflow.custom.env']).toBe('prod');
+			expect(nodeSpan.attributes['n8n.workflow.custom.retryCount']).toBe('3');
+			expect(nodeSpan.attributes['n8n.workflow.custom.isCritical']).toBe('true');
 		});
 
 		it('should keep workflow and node custom attributes under separate prefixes', () => {
@@ -775,7 +849,7 @@ describe('ExecutionLevelTracer', () => {
 			});
 
 			const nodeSpan = otel.getFinishedSpans().find((s) => s.name === 'node.execute')!;
-			expect(nodeSpan.attributes['n8n.workflow.custom.env']).toBeUndefined();
+			expect(nodeSpan.attributes['n8n.workflow.custom.env']).toBe('workflow');
 			expect(nodeSpan.attributes['n8n.node.custom.env']).toBe('node');
 		});
 
@@ -1679,6 +1753,7 @@ describe('ExecutionLevelTracer', () => {
 				'n8n.node.name': 'MyNode',
 				'n8n.node.type': 'test',
 				'n8n.node.type_version': 1,
+				'n8n.workflow.custom.team': 'ops',
 				'n8n.project.custom.env': 'prod',
 				...identity,
 			});
@@ -1747,12 +1822,13 @@ describe('ExecutionLevelTracer', () => {
 			tracer = makeTracer({ prefixes: noPrefixes });
 
 			const { workflowSpan, nodeSpan } = runSingleNodeExecution('exec-prefixes', project, {
-				workflow: { env: 'workflow' },
-				node: { env: 'node' },
+				workflow: { env: 'workflow', model: 'workflow' },
+				node: { model: 'node' },
 			});
 
 			expect(workflowSpan.attributes.env).toBe('workflow');
-			expect(nodeSpan.attributes.env).toBe('node');
+			expect(nodeSpan.attributes.env).toBe('workflow');
+			expect(nodeSpan.attributes.model).toBe('node');
 		});
 
 		it('should let workflow attributes win over project attributes on a reconstructed crash span', () => {
@@ -1774,17 +1850,20 @@ describe('ExecutionLevelTracer', () => {
 
 		it('should keep built-in attributes when custom attributes use the same keys', () => {
 			tracer = makeTracer({ prefixes: noPrefixes });
+			logger.warn.mockClear();
+			const projectWithBuiltInKeys = {
+				id: 'proj-1',
+				customAttributes: { 'n8n.project.id': 'forged', 'n8n.node.name': 'forged' },
+			};
+			const tagsWithBuiltInKeys = {
+				workflow: { 'n8n.workflow.version_id': 'forged' },
+				node: { 'n8n.execution.id': 'forged', 'n8n.node.items.output': 'forged' },
+			};
 
 			const { workflowSpan, nodeSpan } = runSingleNodeExecution(
 				'exec-prefixes',
-				{
-					id: 'proj-1',
-					customAttributes: { 'n8n.project.id': 'forged', 'n8n.node.name': 'forged' },
-				},
-				{
-					workflow: { 'n8n.workflow.version_id': 'forged' },
-					node: { 'n8n.execution.id': 'forged', 'n8n.node.items.output': 'forged' },
-				},
+				projectWithBuiltInKeys,
+				tagsWithBuiltInKeys,
 			);
 
 			expect(workflowSpan.attributes['n8n.project.id']).toBe('proj-1');
@@ -1792,6 +1871,15 @@ describe('ExecutionLevelTracer', () => {
 			expect(nodeSpan.attributes['n8n.node.name']).toBe('MyNode');
 			expect(nodeSpan.attributes['n8n.execution.id']).toBe('exec-prefixes');
 			expect(nodeSpan.attributes['n8n.node.items.output']).toBe(1);
+			expect(logger.warn).toHaveBeenCalledTimes(5);
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Dropped the node custom telemetry tag "n8n.execution.id" because the key matches a built-in attribute key. n8n keeps the built-in value.',
+				{ level: 'node', key: 'n8n.execution.id' },
+			);
+
+			runSingleNodeExecution('exec-prefixes-repeat', projectWithBuiltInKeys, tagsWithBuiltInKeys);
+
+			expect(logger.warn).toHaveBeenCalledTimes(5);
 		});
 	});
 });

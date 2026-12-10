@@ -1,8 +1,11 @@
 import type { Mock } from 'vitest';
 import type { Agent as RuntimeAgent } from '@n8n/agents';
+import type { AgentToolGuardrailConfig } from '@n8n/api-types';
+import type { LanguageModel } from 'ai';
 import { mockLogger } from '@n8n/backend-test-utils';
+import type { AgentsCredentialProvider } from '../adapters/agents-credential-provider';
 import type { GlobalConfig } from '@n8n/config';
-import type { User } from '@n8n/db';
+import type { ServiceAccount, ServiceAccountRepository, User } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 import { OperationalError } from '@n8n/errors';
 
@@ -10,6 +13,7 @@ import type { CredentialsService } from '@/credentials/credentials.service';
 import type { Publisher } from '@n8n/backend-services';
 
 import { AgentChangePublisher } from '../agent-change-publisher.service';
+import type { AgentGoalBasedFlagGate } from '../agent-goal-based-flag-gate';
 import type { AgentRuntimeReconstructionService } from '../agent-runtime-reconstruction.service';
 import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { hashAgentSandboxPrincipal } from '../agent-sandbox-principal';
@@ -17,15 +21,26 @@ import type { AgentSandboxRuntimeService } from '../agent-sandbox-runtime.servic
 import type { Agent, ProjectAgent } from '../entities/agent.entity';
 import type { AgentRepository } from '../repositories/agent.repository';
 import type { ToolRegistry } from '../tool-registry';
+import type { WorkflowToolContext } from '../tools/workflow-tool-factory';
+import type { ToolGuardrailApprovalContext } from '../guardrail-approval';
 import { createAgentSkillRefsService, storedRunSource } from './test-utils/stored-agent-config';
+import { SimulationSession } from '../simulation/simulation-session';
 
 const agentId = 'agent-1';
 const projectId = 'project-1';
+const defaultGoalBasedFlags = { planToolsEnabled: false, backgroundTasksEnabled: false };
+const agentAccountRole = { slug: 'global:agent' };
+const agentAccount = {
+	id: 'agent-account-1',
+	kind: 'service',
+	role: agentAccountRole,
+} as unknown as ServiceAccount;
 
 function makeAgent(overrides: Partial<ProjectAgent> = {}): ProjectAgent {
 	return {
 		id: agentId,
 		projectId,
+		identityId: 'agent-account-1',
 		versionId: 'draft-version',
 		activeVersionId: null,
 		activeVersion: null,
@@ -57,7 +72,14 @@ function makeService({
 	const sandboxRuntimeService = mock<AgentSandboxRuntimeService>({
 		isEnabled: () => sandboxEnabled,
 	});
+	const goalBasedFlags = mock<AgentGoalBasedFlagGate>();
+	goalBasedFlags.resolveFlags.mockResolvedValue({
+		planToolsEnabled: false,
+		backgroundTasksEnabled: false,
+	});
 	const globalConfig = { multiMainSetup: { enabled: multiMain } } as GlobalConfig;
+	const serviceAccountRepository = mock<ServiceAccountRepository>();
+	serviceAccountRepository.findWithRoleById.mockResolvedValue(agentAccount);
 
 	publisher.publishCommand.mockResolvedValue();
 
@@ -69,9 +91,18 @@ function makeService({
 		credentialsService,
 		sandboxRuntimeService,
 		createAgentSkillRefsService(),
+		goalBasedFlags,
+		serviceAccountRepository,
 	);
 
-	return { service, agentRepository, publisher, reconstructionService };
+	return {
+		service,
+		agentRepository,
+		publisher,
+		reconstructionService,
+		goalBasedFlags,
+		serviceAccountRepository,
+	};
 }
 
 describe('AgentRuntimeCacheService', () => {
@@ -107,13 +138,103 @@ describe('AgentRuntimeCacheService', () => {
 			undefined,
 			'manual',
 			undefined,
-			{},
+			{ goalBasedFlags: defaultGoalBasedFlags },
 		);
 	});
 
-	it('keeps task runtimes separate and disables their background tools', async () => {
+	it('builds the credential provider of a new runtime with the ctx of the run that asks', async () => {
+		const { service, agentRepository, reconstructionService } = makeService();
+		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+		const ctx = { requester: { id: 'user-1', type: 'person' as const, role: {} as never } };
+
+		await service.getRuntime({ agentId, projectId, ctx });
+
+		const [, provider, , , , , , , extras] =
+			reconstructionService.reconstructFromAgentEntity.mock.calls[0];
+		expect((provider as AgentsCredentialProvider).ctx).toBe(ctx);
+		expect(extras?.ctx).toBe(ctx);
+	});
+
+	it('carries the tool guardrails from the reconstruction onto the cached runtime', async () => {
 		const { service, agentRepository, reconstructionService } = makeService();
 		const agent = makeAgent();
+		const toolGuardrails: AgentToolGuardrailConfig[] = [
+			{ kind: 'keywords', id: 'g1', stage: 'before', keywords: ['secret'] },
+		];
+		agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue({
+			...makeRuntime(),
+			toolGuardrails,
+		});
+
+		const runtime = await service.getRuntime({ agentId, projectId });
+
+		// The cache service rebuilds the runtime object explicitly, so every
+		// reconstruction field must be carried over by hand.
+		expect(runtime.toolGuardrails).toBe(toolGuardrails);
+	});
+
+	it('carries the guardrail model from the reconstruction onto the cached runtime', async () => {
+		const { service, agentRepository, reconstructionService } = makeService();
+		const agent = makeAgent();
+		const guardrailModel = {} as LanguageModel;
+		agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue({
+			...makeRuntime(),
+			guardrailModel,
+			guardrailModelId: 'openai/gpt-4o-mini',
+		});
+
+		const runtime = await service.getRuntime({ agentId, projectId });
+
+		expect(runtime.guardrailModel).toBe(guardrailModel);
+		expect(runtime.guardrailModelId).toBe('openai/gpt-4o-mini');
+	});
+
+	it('carries the guardrail workflow context from the reconstruction onto the cached runtime', async () => {
+		const { service, agentRepository, reconstructionService } = makeService();
+		const agent = makeAgent();
+		const guardrailWorkflowContext = { projectId: 'project-1' } as unknown as WorkflowToolContext;
+		agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue({
+			...makeRuntime(),
+			guardrailWorkflowContext,
+		});
+
+		const runtime = await service.getRuntime({ agentId, projectId });
+
+		expect(runtime.guardrailWorkflowContext).toBe(guardrailWorkflowContext);
+	});
+
+	it('carries the guardrail review context from the reconstruction onto the cached runtime', async () => {
+		const { service, agentRepository, reconstructionService } = makeService();
+		const agent = makeAgent();
+		const guardrailApproval = {
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			published: false,
+			integrations: [],
+			configurations: [],
+		} as unknown as ToolGuardrailApprovalContext;
+		agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue({
+			...makeRuntime(),
+			guardrailApproval,
+		});
+
+		const runtime = await service.getRuntime({ agentId, projectId });
+
+		// Without this carry, every cache-backed run (chat, resume, task,
+		// wake) drops the review routing identity.
+		expect(runtime.guardrailApproval).toBe(guardrailApproval);
+	});
+
+	it('keeps task runtimes separate when background tasks are enabled and shares them when disabled', async () => {
+		const { service, agentRepository, reconstructionService, goalBasedFlags } = makeService();
+		const agent = makeAgent();
+		const enabledFlags = { planToolsEnabled: false, backgroundTasksEnabled: true };
+		goalBasedFlags.resolveFlags.mockResolvedValue(enabledFlags);
 		agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
 		reconstructionService.reconstructFromAgentEntity
 			.mockResolvedValueOnce(makeRuntime())
@@ -137,8 +258,44 @@ describe('AgentRuntimeCacheService', () => {
 			undefined,
 			'manual',
 			undefined,
-			{ allowBackgroundTasks: false },
+			{ allowBackgroundTasks: false, goalBasedFlags: enabledFlags },
 		);
+
+		// When the flag is off, both interactive and task runtimes disable background tasks and share the entry.
+		goalBasedFlags.resolveFlags.mockResolvedValue(defaultGoalBasedFlags);
+		await service.getRuntime({ agentId, projectId });
+		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
+	});
+
+	it('builds a test chat its own runtime with the simulation instrumentation', async () => {
+		const { service, agentRepository, reconstructionService } = makeService();
+		const agent = makeAgent();
+		agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+		reconstructionService.reconstructFromAgentEntity
+			.mockResolvedValueOnce(makeRuntime())
+			.mockResolvedValueOnce(makeRuntime())
+			.mockResolvedValueOnce(makeRuntime());
+		const world = {
+			worldId: 'world-1',
+			backend: 'llm-mock' as const,
+			handleRequest: vi.fn(),
+			save: () => ({}),
+		};
+		const session = new SimulationSession({ testChatId: 'chat-1', world, capabilities: [] });
+		const otherSession = new SimulationSession({ testChatId: 'chat-2', world, capabilities: [] });
+
+		const live = await service.getRuntime({ agentId, projectId });
+		const simulated = await service.getRuntime({ agentId, projectId, simulation: session });
+		const sameChat = await service.getRuntime({ agentId, projectId, simulation: session });
+		const otherChat = await service.getRuntime({ agentId, projectId, simulation: otherSession });
+
+		expect(simulated).not.toBe(live);
+		expect(sameChat).toBe(simulated);
+		expect(otherChat).not.toBe(simulated);
+		const instrumentation = reconstructionService.reconstructFromAgentEntity.mock.calls[1][5];
+		expect(instrumentation?.toolCallInterceptor).toBe(session.interceptor);
+		expect(instrumentation?.configureToolAdditionalData).toBeInstanceOf(Function);
+		expect(reconstructionService.reconstructFromAgentEntity.mock.calls[0][5]).toBeUndefined();
 	});
 
 	it('defers closing an expired runtime until its active lease is released', async () => {
@@ -326,7 +483,9 @@ describe('AgentRuntimeCacheService', () => {
 			const first = service.getRuntime({ agentId, projectId, user });
 			const second = service.getRuntime({ agentId, projectId, user });
 
-			expect(reconstructionService.userStillHasToolAccess).toHaveBeenCalledOnce();
+			await vi.waitFor(() => {
+				expect(reconstructionService.userStillHasToolAccess).toHaveBeenCalledOnce();
+			});
 			resolveAccessCheck(true);
 			const [firstRuntime, secondRuntime] = await Promise.all([first, second]);
 
@@ -366,7 +525,7 @@ describe('AgentRuntimeCacheService', () => {
 			undefined,
 			'manual',
 			undefined,
-			{ previewChat: true },
+			{ previewChat: true, goalBasedFlags: defaultGoalBasedFlags },
 		);
 	});
 
@@ -401,7 +560,7 @@ describe('AgentRuntimeCacheService', () => {
 			undefined,
 			'manual',
 			undefined,
-			{},
+			{ goalBasedFlags: defaultGoalBasedFlags },
 		);
 	});
 
@@ -436,7 +595,7 @@ describe('AgentRuntimeCacheService', () => {
 			undefined,
 			'manual',
 			undefined,
-			{},
+			{ goalBasedFlags: defaultGoalBasedFlags },
 		);
 		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenNthCalledWith(
 			2,
@@ -448,7 +607,7 @@ describe('AgentRuntimeCacheService', () => {
 			undefined,
 			'manual',
 			undefined,
-			{},
+			{ goalBasedFlags: defaultGoalBasedFlags },
 		);
 	});
 
@@ -581,6 +740,72 @@ describe('AgentRuntimeCacheService', () => {
 		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
 	});
 
+	describe('agent account', () => {
+		it('gives a published runtime the principal of the agent account', async () => {
+			const { service, agentRepository, reconstructionService, serviceAccountRepository } =
+				makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(
+				makeAgent({
+					activeVersion: {
+						schema: { name: 'Published', model: 'openai:gpt-4o', instructions: 'Ship' },
+						tools: {},
+					} as Agent['activeVersion'],
+				}),
+			);
+			reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+
+			const runtime = await service.getRuntime({
+				agentId,
+				projectId,
+				usePublishedVersion: true,
+				integrationType: 'slack',
+			});
+
+			expect(serviceAccountRepository.findWithRoleById).toHaveBeenCalledWith('agent-account-1');
+			expect(runtime.agentAccount).toEqual({
+				id: 'agent-account-1',
+				type: 'service',
+				role: agentAccountRole,
+			});
+		});
+
+		it('fails a published runtime whose agent account is missing', async () => {
+			const { service, agentRepository, reconstructionService, serviceAccountRepository } =
+				makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(
+				makeAgent({
+					activeVersion: {
+						schema: { name: 'Published', model: 'openai:gpt-4o', instructions: 'Ship' },
+						tools: {},
+					} as Agent['activeVersion'],
+				}),
+			);
+			reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+			serviceAccountRepository.findWithRoleById.mockResolvedValue(null);
+
+			await expect(
+				service.getRuntime({
+					agentId,
+					projectId,
+					usePublishedVersion: true,
+					integrationType: 'slack',
+				}),
+			).rejects.toThrow('Agent service account not found');
+		});
+
+		it('gives a draft runtime no agent account', async () => {
+			const { service, agentRepository, reconstructionService, serviceAccountRepository } =
+				makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+			reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+
+			const runtime = await service.getRuntime({ agentId, projectId });
+
+			expect(serviceAccountRepository.findWithRoleById).not.toHaveBeenCalled();
+			expect(runtime.agentAccount).toBeUndefined();
+		});
+	});
+
 	it('loads published snapshot data when running a published runtime', async () => {
 		const { service, agentRepository, reconstructionService } = makeService();
 		const activeVersion = {
@@ -624,7 +849,7 @@ describe('AgentRuntimeCacheService', () => {
 			undefined,
 			'integrated',
 			undefined,
-			{},
+			{ goalBasedFlags: defaultGoalBasedFlags },
 		);
 	});
 
@@ -670,7 +895,12 @@ describe('AgentRuntimeCacheService', () => {
 			undefined,
 			'integrated',
 			undefined,
-			{ previewChat: undefined, allowBackgroundTasks: false, attributionUserId: 'user-1' },
+			{
+				previewChat: undefined,
+				allowBackgroundTasks: false,
+				attributionUserId: 'user-1',
+				goalBasedFlags: defaultGoalBasedFlags,
+			},
 		);
 	});
 
@@ -714,5 +944,63 @@ describe('AgentRuntimeCacheService', () => {
 		service.handleAgentConfigChanged({ agentId });
 
 		expect(publisher.publishCommand).not.toHaveBeenCalled();
+	});
+
+	it('separates cached runtimes independently per goal-based flag and forwards resolved flags', async () => {
+		const { service, agentRepository, reconstructionService, goalBasedFlags } = makeService();
+		const controlRuntime = makeRuntime();
+		const plansOnlyRuntime = makeRuntime();
+		const bothRuntime = makeRuntime();
+
+		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+		reconstructionService.reconstructFromAgentEntity
+			.mockResolvedValueOnce(controlRuntime)
+			.mockResolvedValueOnce(plansOnlyRuntime)
+			.mockResolvedValueOnce(bothRuntime);
+
+		const offFlags = { planToolsEnabled: false, backgroundTasksEnabled: false };
+		const plansOnlyFlags = { planToolsEnabled: true, backgroundTasksEnabled: false };
+		const bothFlags = { planToolsEnabled: true, backgroundTasksEnabled: true };
+
+		goalBasedFlags.resolveFlags.mockResolvedValueOnce(offFlags);
+		const first = await service.getRuntime({ agentId, projectId });
+		service.releaseRuntimeLease(first.agent);
+
+		goalBasedFlags.resolveFlags.mockResolvedValueOnce(plansOnlyFlags);
+		const second = await service.getRuntime({ agentId, projectId });
+		service.releaseRuntimeLease(second.agent);
+
+		goalBasedFlags.resolveFlags.mockResolvedValueOnce(bothFlags);
+		const third = await service.getRuntime({ agentId, projectId });
+		service.releaseRuntimeLease(third.agent);
+
+		expect(first.agent).toBe(controlRuntime.agent);
+		expect(second.agent).toBe(plansOnlyRuntime.agent);
+		expect(third.agent).toBe(bothRuntime.agent);
+		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(3);
+		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenNthCalledWith(
+			2,
+			expect.anything(),
+			expect.anything(),
+			expect.anything(),
+			undefined,
+			undefined,
+			undefined,
+			expect.anything(),
+			undefined,
+			expect.objectContaining({ goalBasedFlags: plansOnlyFlags }),
+		);
+		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenNthCalledWith(
+			3,
+			expect.anything(),
+			expect.anything(),
+			expect.anything(),
+			undefined,
+			undefined,
+			undefined,
+			expect.anything(),
+			undefined,
+			expect.objectContaining({ goalBasedFlags: bothFlags }),
+		);
 	});
 });
