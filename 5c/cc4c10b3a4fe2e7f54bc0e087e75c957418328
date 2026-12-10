@@ -1,0 +1,22 @@
+packages/cli/scripts/ai-gym-demo/README.md
+  h_8a472ace01776f 45-52
+packages/cli/scripts/ai-gym-demo/run-cross-main.mjs
+  h_8a472ace01776f 508
+packages/cli/scripts/ai-gym-demo/run-demo.mjs
+  h_8a472ace01776f 397
+packages/cli/scripts/ai-gym-ts-scale.mjs
+  h_8a472ace01776f 3-10,14,55-68,70-73,80-133,142-143,159-161,381-382,385-399,432-433,439,604-605,611-626,676,681-690,701-706,708-713,734-735,766-768,779-785,838-852,855-857,860-861,864-866,868,881-894,902,923-928,1001,1014-1016,1056-1070,1075-1076,1078-1110,1115-1128,1130-1136,1154,1156-1159
+packages/cli/scripts/ai-gym-ts-scale.results.md
+  h_8a472ace01776f 15,23-31,37-45,51-59,65-75,79-105,109-131,135-155,159-166,170-206,218,226-231,237-242,248-253,259-266,270,274-296,300-320,324-328,332-358
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5ccc4c10b3a4fe2e7f54bc0e087e75c957418328",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
