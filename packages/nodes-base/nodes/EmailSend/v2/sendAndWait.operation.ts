@@ -16,6 +16,7 @@ import {
 import {
 	createButton,
 	getSendAndWaitConfig,
+	FORM_VERSION_OVERWRITE,
 	getSendAndWaitProperties,
 } from '../../../utils/sendAndWait/utils';
 import { toMailAddressString } from '../utils';
@@ -23,6 +24,8 @@ import { toMailAddressString } from '../utils';
 export const description: INodeProperties[] = getSendAndWaitProperties(
 	[fromEmailProperty, toEmailProperty],
 	'email',
+	undefined,
+	{ formVersion: FORM_VERSION_OVERWRITE['n8n-nodes-base.emailSend'] },
 );
 
 export async function execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
@@ -52,7 +55,7 @@ export async function execute(this: IExecuteFunctions): Promise<INodeExecutionDa
 	};
 
 	const credentials = await this.getCredentials('smtp');
-	const transporter = configureTransport(credentials, {});
+	const transporter = configureTransport(credentials, {}, this.helpers.getSecureEgressFilter());
 
 	try {
 		await transporter.sendMail(mailOptions);

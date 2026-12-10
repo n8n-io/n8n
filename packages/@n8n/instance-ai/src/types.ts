@@ -1458,6 +1458,8 @@ export interface InstanceAiAppService {
 	): Promise<AppBuildResponse>;
 	/** The bindings of the draft version, with the TypeScript declarations that describe them. */
 	getBindings(appId: string): Promise<AppBindingsResponse & { types: string }>;
+	/** Checks that the user can bind the resource, and returns its name. Null when it is missing. */
+	describeBinding(binding: AppBinding): Promise<{ name: string } | null>;
 	/** Saves the full binding list as a new version on top of `baseVersionId`. */
 	setBindings(
 		appId: string,
@@ -2475,6 +2477,8 @@ export type EndpointModelConfig = {
 	url: string;
 	apiKey?: string;
 	headers?: Record<string, string>;
+	/** Signs each request in the transport, for a login that `apiKey` and `headers` cannot express. */
+	wrapFetch?: (fetch: FetchFn) => FetchFn;
 	supportsStructuredOutputs?: boolean;
 	/** Pins the API of an `openai/` model on a custom URL. Unset lets the endpoint decide. */
 	apiStyle?: 'responses' | 'chat';

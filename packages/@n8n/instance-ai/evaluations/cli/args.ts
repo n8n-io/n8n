@@ -15,7 +15,7 @@ import { BASELINE_EXPERIMENT_PREFIX } from '../comparison/fetch-baseline';
 export const DEFAULT_DATASET = 'instance-ai-workflow-evals';
 
 /** Default Anthropic model for `claude -p` MCP builds when ANTHROPIC_MODEL is unset. */
-export const DEFAULT_MCP_BUILD_MODEL = 'claude-opus-4-8';
+export const DEFAULT_MCP_BUILD_MODEL = 'claude-opus-5-5';
 
 /** Resolve the MCP build model from the environment. `claude` natively reads
  *  ANTHROPIC_MODEL, so operators/CI set that env var (matching how the AI
@@ -173,7 +173,7 @@ const cliArgsSchema = z.object({
 	suite: z.string().min(1).optional(),
 	buildViaMcp: z.boolean().default(false),
 	mcpServerName: z.string().min(1).default('n8n-local'),
-	buildModel: z.string().min(1).default('claude-opus-4-8'),
+	buildModel: z.string().min(1).default('claude-opus-5-5'),
 	buildCwd: z.string().min(1).optional(),
 	buildMaxAttempts: z.number().int().positive().default(3),
 	buildMcpTimeoutMs: z.number().int().positive().default(120_000),

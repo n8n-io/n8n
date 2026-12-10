@@ -96,6 +96,12 @@ export interface ModuleInterface {
 	systemTasks?(): Promise<SystemTaskClass[]>;
 
 	/**
+	 * Register the fold steps this module contributes to the execution ledger.
+	 * Runs after the database connects, without initializing the full module.
+	 */
+	registerFoldSteps?(): Promise<void>;
+
+	/**
 	 * Return zero or more node loaders contributed by this module.
 	 *
 	 * A loader can wrap a directory of node packages (using`scanDirectoryForPackages`)

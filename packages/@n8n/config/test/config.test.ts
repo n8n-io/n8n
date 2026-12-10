@@ -273,6 +273,8 @@ describe('GlobalConfig', () => {
 			autosaveDisabled: false,
 			groupsWithTriggersEnabled: false,
 			groupsWithManyBoundariesEnabled: false,
+			leasedTriggerNodeTypes: [],
+			allowCustomIds: false,
 		},
 		endpoints: {
 			metrics: {
@@ -374,6 +376,7 @@ describe('GlobalConfig', () => {
 			modelUrl: '',
 			modelRequestLabels: false,
 			modelApiKey: '',
+			modelHeaders: '',
 			modelApiFormat: 'auto',
 			vertexProjectId: '',
 			vertexLocation: '',
@@ -397,6 +400,8 @@ describe('GlobalConfig', () => {
 			sandboxNamePrefix: '',
 			sandboxEphemeral: false,
 			sandboxSharedVolumeEnabled: false,
+			sandboxSharedVolumeAutoProvisioning: false,
+			sandboxSharedVolumeAutoProvisioningLocation: '',
 			evalInstance: false,
 			sandboxAutoStopMinutes: 15,
 			sandboxAutoArchiveMinutes: 60,
@@ -405,6 +410,8 @@ describe('GlobalConfig', () => {
 			builderSandboxTtlMs: 900_000,
 			braveSearchApiKey: '',
 			searxngUrl: '',
+			defaultTrustedDomainsEnabled: true,
+			trustedDomains: [],
 			threadTtlDays: 30,
 			usageMaxAgeDays: 365,
 			pruneInterval: 3_600_000,
@@ -572,6 +579,9 @@ describe('GlobalConfig', () => {
 			heldLeaseCheckTimeoutMs: 4500,
 			backoffBaseSeconds: 5,
 			backoffMaxSeconds: 300,
+			handoverSeconds: 30,
+			syncLockSeconds: 30,
+			fullPassSeconds: 300,
 		},
 		evaluation: {
 			collectionsEnabled: false,
@@ -798,6 +808,7 @@ describe('GlobalConfig', () => {
 			tracingEnabled: true,
 			tracingRecordInputs: true,
 			tracingRecordOutputs: true,
+			tracingRecordAssistant: false,
 			allowReportingTraces: false,
 			modules: [],
 			humanReviewEnabled: false,
@@ -865,6 +876,15 @@ describe('GlobalConfig', () => {
 		const config = Container.get(GlobalConfig);
 
 		expect(config.agents.tracingRecordOutputs).toBe(false);
+	});
+
+	it('should parse N8N_AGENTS_TRACING_RECORD_ASSISTANT from env variables', () => {
+		process.env = {
+			N8N_AGENTS_TRACING_RECORD_ASSISTANT: 'true',
+		};
+		const config = Container.get(GlobalConfig);
+
+		expect(config.agents.tracingRecordAssistant).toBe(true);
 	});
 
 	it('should parse N8N_AGENTS_ALLOW_REPORTING_TRACES from env variables', () => {
@@ -1308,6 +1328,9 @@ describe('GlobalConfig', () => {
 			['N8N_LEASES_CLAIM_BATCH', 'claimBatch', 25, 1000],
 			['N8N_LEASES_BACKOFF_BASE_SECONDS', 'backoffBaseSeconds', 5, 2_147_483],
 			['N8N_LEASES_BACKOFF_MAX_SECONDS', 'backoffMaxSeconds', 300, 2_147_483],
+			['N8N_LEASES_HANDOVER_SECONDS', 'handoverSeconds', 30, 2_147_483],
+			['N8N_LEASES_SYNC_LOCK_SECONDS', 'syncLockSeconds', 30, 2_147_483],
+			['N8N_LEASES_FULL_PASS_SECONDS', 'fullPassSeconds', 300, 2_147_483],
 		] as const;
 
 		describe.each(settings)('%s', (envName, key, defaultValue, bound) => {
@@ -1400,7 +1423,7 @@ describe('GlobalConfig', () => {
 			expect(globalConfig.taskRunners.mode).toEqual('internal');
 			expect(consoleWarnMock).toHaveBeenCalledWith(
 				expect.stringContaining(
-					"Invalid value for N8N_RUNNERS_MODE - Invalid enum value. Expected 'internal' | 'external', received 'non-existing-mode'. Falling back to default value.",
+					'Invalid value for N8N_RUNNERS_MODE - Invalid option: expected one of "internal"|"external". Falling back to default value.',
 				),
 			);
 
@@ -1423,6 +1446,42 @@ describe('GlobalConfig', () => {
 
 			const globalConfig = Container.get(GlobalConfig);
 			expect(globalConfig.security.crossOriginOpenerPolicy).toEqual('same-origin-allow-popups');
+		});
+	});
+
+	describe('leased trigger node types', () => {
+		const parse = (value: string) => {
+			process.env = { N8N_WORKFLOW_LEASED_TRIGGER_NODE_TYPES: value };
+			return Container.get(GlobalConfig).workflows.leasedTriggerNodeTypes;
+		};
+
+		it('should parse comma-separated entries and ignore whitespace and empty entries', () => {
+			expect(parse(' a@1 , ,b @ 1.1,')).toEqual([
+				{ nodeType: 'a', minVersion: 1 },
+				{ nodeType: 'b', minVersion: 1.1 },
+			]);
+		});
+
+		it('should split a scoped type at the last @', () => {
+			expect(parse('@scope/pkg.node@2')).toEqual([{ nodeType: '@scope/pkg.node', minVersion: 2 }]);
+		});
+
+		it('should return an empty list for a blank value', () => {
+			expect(parse('  , ')).toEqual([]);
+		});
+
+		it.each([
+			['an empty version', 'a@'],
+			['an infinite version', 'a@Infinity'],
+			['a non-numeric version', 'a@x'],
+			['a zero version', 'a@0'],
+			['a duplicate type with different spacing', 'a@1, a @2'],
+			['an empty type', '@1'],
+		])('should warn and fall back to an empty list for %s', (_, value) => {
+			expect(parse(value)).toEqual([]);
+			expect(consoleWarnMock).toHaveBeenCalledWith(
+				expect.stringContaining('N8N_WORKFLOW_LEASED_TRIGGER_NODE_TYPES'),
+			);
 		});
 	});
 

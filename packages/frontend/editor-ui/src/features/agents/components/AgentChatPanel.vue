@@ -15,6 +15,7 @@ import {
 	type Ref,
 } from 'vue';
 import {
+	N8nSpinner,
 	N8nAiActivityStepGroup,
 	N8nAttachment,
 	N8nAttachmentGroup,
@@ -74,7 +75,6 @@ import {
 } from '@/features/ai/shared/agentsChat/interactionRegistry';
 import AgentChatEmptyState from './AgentChatEmptyState.vue';
 import AgentNewTestRunButton from './AgentNewTestRunButton.vue';
-import AgentTestRunChangesNote from './AgentTestRunChangesNote.vue';
 import AgentTestRunToolsNotice from './AgentTestRunToolsNotice.vue';
 import type {
 	ChatMessage,
@@ -2060,13 +2060,14 @@ onBeforeUnmount(() => {
 						content-position="above"
 					>
 						<template #prefix>
-							<N8nIcon
-								:icon="backgroundInProgress ? 'loader-circle' : 'circle'"
-								:spin="backgroundInProgress"
+							<N8nSpinner
+								v-if="backgroundInProgress"
+								type="dots"
 								size="small"
-								:class="{ [$style.jobSpinner]: backgroundInProgress }"
+								:class="$style.jobSpinner"
 								aria-hidden="true"
 							/>
+							<N8nIcon v-else icon="circle" size="small" aria-hidden="true" />
 						</template>
 						<template #header-trailing>
 							<span
@@ -2089,12 +2090,13 @@ onBeforeUnmount(() => {
 										]"
 										:data-status="job.status"
 									>
-										<N8nIcon
-											:icon="job.indicator.icon"
-											:spin="job.indicator.icon === 'loader-circle'"
+										<N8nSpinner
+											v-if="job.indicator.icon === 'loader-circle'"
+											type="dots"
 											size="small"
-											:class="{ [$style.jobSpinner]: job.indicator.icon === 'loader-circle' }"
+											:class="$style.jobSpinner"
 										/>
+										<N8nIcon v-else :icon="job.indicator.icon" size="small" />
 									</span>
 									<span :class="$style.jobLabel">{{ job.label }}</span>
 									<N8nText
@@ -2397,9 +2399,8 @@ onBeforeUnmount(() => {
 			<slot name="empty-state">
 				<AgentChatEmptyState :agent-config="agentConfig" :icon="emptyStateIcon" />
 			</slot>
-			<div v-if="isSafeTestingEnabled" :class="$style.testRunNotices">
-				<AgentTestRunToolsNotice v-if="testRunTools.length > 0" :tools="testRunTools" />
-				<AgentTestRunChangesNote v-if="!$slots['empty-state']" />
+			<div v-if="isSafeTestingEnabled && testRunTools.length > 0" :class="$style.testRunNotices">
+				<AgentTestRunToolsNotice :tools="testRunTools" />
 			</div>
 			<ReuseInput />
 		</template>
@@ -2425,10 +2426,11 @@ onBeforeUnmount(() => {
 					<slot name="empty-state">
 						<AgentChatEmptyState :agent-config="agentConfig" :icon="emptyStateIcon" />
 					</slot>
-					<div v-if="isSafeTestingEnabled" :class="$style.testRunNotices">
-						<AgentTestRunToolsNotice v-if="testRunTools.length > 0" :tools="testRunTools" />
-						<!-- A custom empty state, such as the safe testing one, already explains held changes. -->
-						<AgentTestRunChangesNote v-if="!$slots['empty-state']" />
+					<div
+						v-if="isSafeTestingEnabled && testRunTools.length > 0"
+						:class="$style.testRunNotices"
+					>
+						<AgentTestRunToolsNotice :tools="testRunTools" />
 					</div>
 				</div>
 			</template>

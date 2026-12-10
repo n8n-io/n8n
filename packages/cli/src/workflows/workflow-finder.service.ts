@@ -1,3 +1,9 @@
+import {
+	DEFAULT_WORKFLOW_LIST_SORT_FIELD,
+	DEFAULT_WORKFLOW_LIST_SORT_ORDER,
+	type WorkflowListSortField,
+	type WorkflowListSortOrder,
+} from '@n8n/api-types';
 import { RoleService } from '@n8n/backend-services';
 import type {
 	SharedWorkflow,
@@ -32,6 +38,7 @@ export type FindWorkflowsForUserOptions = {
 	};
 	offset?: number;
 	limit?: number;
+	sortBy?: `${WorkflowListSortField}:${WorkflowListSortOrder}`;
 	includePinnedData?: boolean;
 	includeTags?: boolean;
 	includeProjects?: boolean;
@@ -444,6 +451,7 @@ export class WorkflowFinderService {
 			filters = {},
 			offset = 0,
 			limit,
+			sortBy = `${DEFAULT_WORKFLOW_LIST_SORT_FIELD}:${DEFAULT_WORKFLOW_LIST_SORT_ORDER}`,
 			includePinnedData = false,
 			includeTags = false,
 			includeProjects = false,
@@ -484,6 +492,9 @@ export class WorkflowFinderService {
 			...(includeParentFolder && { parentFolder: true }),
 		};
 
+		// A page query rejects ORDER BY on a column it does not select.
+		select[sortBy.slice(0, sortBy.indexOf(':'))] = true;
+
 		const { workflows, count } = await this.workflowRepository.getManyAndCountWithSharingSubquery(
 			user,
 			{ scopes, projectRoles, workflowRoles },
@@ -497,7 +508,7 @@ export class WorkflowFinderService {
 					...(parentFolderIds && { parentFolderIds }),
 				},
 				select,
-				sortBy: 'id:asc',
+				sortBy,
 				...(limit !== undefined && { skip: offset, take: limit }),
 			},
 			{

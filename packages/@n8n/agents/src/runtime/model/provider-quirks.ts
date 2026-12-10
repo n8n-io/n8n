@@ -1,3 +1,4 @@
+import { isAwsBedrockAnthropicModel } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 
 import type { ProviderId } from './provider-credentials';
@@ -61,7 +62,7 @@ function anthropicThinkingToProviderOptions(
 	thinking: ThinkingConfig,
 	modelId: string,
 	blockBinding?: { prefixMismatchBehavior: 'drop_block' },
-): Record<string, Record<string, unknown>> {
+): { anthropic: { thinking: Record<string, unknown>; effort?: string } } {
 	const cfg = thinking as AnthropicThinkingConfig;
 	const adaptive = cfg.mode === 'adaptive' ? cfg : undefined;
 	if (anthropicUsesAdaptiveThinking(modelId)) {
@@ -101,6 +102,22 @@ function anthropicUsesAdaptiveThinking(modelId: string): boolean {
 	if (ANTHROPIC_ADAPTIVE_THINKING.test(modelId)) return true;
 	if (ANTHROPIC_BUDGET_THINKING.test(modelId)) return false;
 	return modelId.includes('claude-');
+}
+
+/**
+ * Claude on Bedrock takes the same thinking shapes as the Anthropic API, in
+ * `reasoningConfig`. Other Bedrock model families get no thinking options.
+ */
+function bedrockThinkingToProviderOptions(
+	thinking: ThinkingConfig,
+	modelId: string,
+): Record<string, Record<string, unknown>> {
+	if (!isAwsBedrockAnthropicModel(modelId)) return {};
+	const { thinking: reasoningConfig, effort } = anthropicThinkingToProviderOptions(
+		thinking,
+		modelId,
+	).anthropic;
+	return { amazonBedrock: { reasoningConfig: { ...reasoningConfig, maxReasoningEffort: effort } } };
 }
 
 /** Map effort to top-level `reasoningEffort` (OpenAI-compatible chat). */
@@ -164,6 +181,14 @@ export const PROVIDER_QUIRKS: Partial<Record<ProviderId, ProviderQuirks>> = {
 		toolProviderOptionDefaults: { eagerInputStreaming: false },
 		thinkingToProviderOptions: (thinking, modelId) =>
 			anthropicThinkingToProviderOptions(thinking, modelId),
+	},
+	'aws-bedrock': {
+		providerOptionsNamespace: 'amazonBedrock',
+		// QUIRK(aws-bedrock): Converse also merges adjacent assistant messages, so
+		// signed Claude reasoning has the same limit as on Anthropic (see above).
+		mergesAdjacentAssistantMessages: true,
+		thinkingToProviderOptions: (thinking, modelId) =>
+			bedrockThinkingToProviderOptions(thinking, modelId),
 	},
 	openai: {
 		// QUIRK(openai): OpenAI-compatible gateways can store data in the
@@ -233,6 +258,7 @@ export const PROVIDER_QUIRKS: Partial<Record<ProviderId, ProviderQuirks>> = {
 		keepsToolCallIds: true,
 	},
 	moonshotai: reasoningEffortQuirk('moonshotai'),
+	ollama: reasoningEffortQuirk('ollama'),
 };
 
 export function getProviderQuirks(providerId: string): ProviderQuirks {
@@ -263,8 +289,14 @@ export function resolveDefaultMaxOutputTokens(modelId: string): number | undefin
 /** Anthropic rejects a fixed thinking budget below this value. */
 const ANTHROPIC_MIN_THINKING_BUDGET = 1024;
 
+/** Where a fixed thinking budget sits: Anthropic `thinking`, or `reasoningConfig` for Claude on Bedrock. */
+const THINKING_BUDGET_FIELDS = [
+	{ namespace: 'anthropic', key: 'thinking' },
+	{ namespace: 'amazonBedrock', key: 'reasoningConfig' },
+] as const;
+
 /**
- * The Anthropic SDK adds a fixed thinking budget on top of `maxOutputTokens`.
+ * The Anthropic and Bedrock SDKs add a fixed thinking budget on top of `maxOutputTokens`.
  * Split the limit between the two, so that the request carries the limit itself.
  * The budget gets at most half of the limit, so the answer keeps the other half.
  * A limit too small for the minimum budget turns thinking off.
@@ -276,25 +308,31 @@ export function fitThinkingBudgetIntoOutputLimit(
 	maxOutputTokens: number;
 	providerOptions: Record<string, Record<string, unknown>> | undefined;
 } {
-	const { thinking, ...anthropic } = providerOptions?.anthropic ?? {};
-	if (
-		!isRecord(thinking) ||
-		thinking.type !== 'enabled' ||
-		typeof thinking.budgetTokens !== 'number'
-	) {
-		return { maxOutputTokens: limit, providerOptions };
+	for (const { namespace, key } of THINKING_BUDGET_FIELDS) {
+		const { [key]: thinking, ...options } = providerOptions?.[namespace] ?? {};
+		if (
+			!isRecord(thinking) ||
+			thinking.type !== 'enabled' ||
+			typeof thinking.budgetTokens !== 'number'
+		) {
+			continue;
+		}
+		const budgetTokens = Math.min(thinking.budgetTokens, Math.floor(limit / 2));
+		if (budgetTokens < ANTHROPIC_MIN_THINKING_BUDGET) {
+			return {
+				maxOutputTokens: limit,
+				providerOptions: { ...providerOptions, [namespace]: options },
+			};
+		}
+		return {
+			maxOutputTokens: limit - budgetTokens,
+			providerOptions: {
+				...providerOptions,
+				[namespace]: { ...options, [key]: { ...thinking, budgetTokens } },
+			},
+		};
 	}
-	const budgetTokens = Math.min(thinking.budgetTokens, Math.floor(limit / 2));
-	if (budgetTokens < ANTHROPIC_MIN_THINKING_BUDGET) {
-		return { maxOutputTokens: limit, providerOptions: { ...providerOptions, anthropic } };
-	}
-	return {
-		maxOutputTokens: limit - budgetTokens,
-		providerOptions: {
-			...providerOptions,
-			anthropic: { ...anthropic, thinking: { ...thinking, budgetTokens } },
-		},
-	};
+	return { maxOutputTokens: limit, providerOptions };
 }
 
 /** Merge every registered tool providerOptions default under its provider namespace; explicit tool values win. */

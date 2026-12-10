@@ -36,6 +36,10 @@ export async function initializeExpressionEngine(
 let quickJsEngineStart: Promise<void> | undefined;
 
 async function startQuickJsEngine(): Promise<void> {
+	// Native evaluation needs no engine. Turn it on before the bundle loads so
+	// simple previews still work when the import or WASM start fails.
+	Expression.setNativeEvaluation(true);
+
 	// The bridge needs the runtime bundle as a string: the browser has no
 	// node:fs to read it from disk. Imported here rather than at module scope so
 	// the ~470KB asset is only fetched when the engine is enabled. The
@@ -60,5 +64,6 @@ async function startQuickJsEngine(): Promise<void> {
 		// first expression. This only lets the synchronous evaluate() path build
 		// one itself if the pool is empty by then.
 		lazyAcquire: true,
+		nativeEvaluation: true,
 	});
 }

@@ -7,6 +7,7 @@ import {
 	getAzureFoundryOrigin,
 	isOpenAiCustomEndpoint,
 } from '@n8n/ai-utilities/model-discovery';
+import { isAwsBedrockAnthropicModel } from '@n8n/api-types';
 import type { ClientOAuth2Options } from '@n8n/client-oauth2';
 import { isRecord } from '@n8n/utils/is-record';
 import type * as AiSdk from 'ai';
@@ -50,6 +51,16 @@ export type EmbeddingProviderOptions = {
 type CreateEmbeddingProviderFn = (opts?: EmbeddingProviderOptions) => {
 	embeddingModel(model: string): EmbeddingModel;
 };
+
+/**
+ * A model config can carry one as `wrapFetch`. The host uses it to sign each request in the
+ * transport, for a login that a fixed key or header cannot express, such as a token that expires.
+ */
+type FetchWrapper = (fetch: FetchFn) => FetchFn;
+
+function isFetchWrapper(value: unknown): value is FetchWrapper {
+	return typeof value === 'function';
+}
 
 function isLanguageModel(config: unknown): config is LanguageModel {
 	return typeof config === 'object' && config !== null && 'doGenerate' in config;
@@ -191,7 +202,7 @@ function withBearerAuth(fetch: FetchFn | undefined, tokenProvider: () => Promise
  * Shared builder for OpenAI-compatible HTTP providers. Prefer this over
  * `@ai-sdk/<provider>` packages that pull optional NAPI binaries or v4-only types.
  */
-function buildOpenAiCompatible(
+export function buildOpenAiCompatible(
 	name: string,
 	defaultBaseURL: string | undefined,
 	creds: OpenAiCompatibleCreds,
@@ -283,7 +294,7 @@ function buildOpenAiCompatibleChat(
  * the SDK sends full items, asks for encrypted reasoning, and drops replayed
  * reasoning that has no encrypted content, so broken sessions recover.
  */
-function statelessResponses(
+export function statelessResponses(
 	model: Parameters<typeof AiSdk.wrapLanguageModel>[0]['model'],
 ): ReturnType<typeof AiSdk.wrapLanguageModel> {
 	const { wrapLanguageModel, defaultSettingsMiddleware } = loadAi();
@@ -360,21 +371,24 @@ export function usesOfficialAnthropicApi(model: ModelConfig): boolean {
  * model id, for example a gateway alias, and no default limit in the runtime.
  * The Anthropic SDK gives such a name an output limit of 4096 tokens. It reads
  * a name with `claude-` in it (case-sensitive) as a Claude model, and uses the
- * limit of that model family.
+ * limit of that model family. Claude on Bedrock counts too: the Bedrock SDK
+ * sends a fixed thinking budget plus 4096 tokens, or no limit.
  */
 export function usesAnthropicSdkOutputLimit(model: ModelConfig): boolean {
 	const modelId = getModelIdString(model);
 	return (
-		modelId.startsWith('anthropic/') &&
-		!modelId.includes('claude-') &&
-		resolveDefaultMaxOutputTokens(modelId) === undefined
+		isAwsBedrockAnthropicModel(modelId) ||
+		(modelId.startsWith('anthropic/') &&
+			!modelId.includes('claude-') &&
+			resolveDefaultMaxOutputTokens(modelId) === undefined)
 	);
 }
 
 /** Whether a model accepts the stable and volatile prompt sections as separate system messages. */
 export function supportsSplitSystemMessages(model: ModelConfig): boolean {
 	const modelId = getModelIdString(model);
-	if (isAnthropicMessagesProvider(modelId)) return true;
+	// Bedrock joins leading system messages into one system list, with the cache point between them.
+	if (isAnthropicMessagesProvider(modelId) || isAwsBedrockAnthropicModel(modelId)) return true;
 	switch (modelId.split('/')[0]) {
 		case 'openrouter':
 			return true;
@@ -543,6 +557,20 @@ const LANGUAGE_PROVIDERS: ProviderRegistry = {
 			buildOpenAiCompatible('custom', undefined, creds, model, fetch, {
 				supportsStructuredOutputs: creds.supportsStructuredOutputs,
 			}),
+	},
+	ollama: {
+		build: (creds, model, fetch) =>
+			buildOpenAiCompatible(
+				'ollama',
+				undefined,
+				{
+					...creds,
+					baseURL: ensureUrlPathSuffix(creds.baseURL ?? 'http://localhost:11434', '/v1'),
+				},
+				model,
+				fetch,
+				{ includeUsage: true, supportsStructuredOutputs: true },
+			),
 	},
 	anthropic: {
 		toolDeferral: anthropicToolDeferral,
@@ -722,12 +750,11 @@ const LANGUAGE_PROVIDERS: ProviderRegistry = {
 			const { createAmazonBedrock } =
 				require('@ai-sdk/amazon-bedrock') as typeof import('@ai-sdk/amazon-bedrock');
 			return createAmazonBedrock({
+				...creds,
 				// An empty key stops the SDK from reading AWS_BEARER_TOKEN_BEDROCK from the process env.
 				apiKey: '',
-				region: creds.region,
-				accessKeyId: creds.accessKeyId,
-				secretAccessKey: creds.secretAccessKey,
-				sessionToken: creds.sessionToken,
+				// An empty base URL means the regional endpoint that the SDK builds from the region.
+				baseURL: creds.baseURL || undefined,
 				fetch,
 			})(model);
 		},
@@ -804,7 +831,11 @@ export function createModel(
 	}
 
 	// Caller-injected transport wins; fall back to the ambient env-proxy resolver.
-	const transport = fetch ?? getProxyFetch();
+	const baseTransport = fetch ?? getProxyFetch();
+	// The tracing below wraps this, so a trace never holds what the wrapper adds.
+	const transport = isFetchWrapper(credFields.wrapFetch)
+		? credFields.wrapFetch(baseTransport ?? globalFetch)
+		: baseTransport;
 	const resolvedFetch = telemetry?.traceModelRequests
 		? traceModelRequests(transport ?? globalFetch, telemetry, provider, modelName)
 		: transport;
@@ -819,14 +850,33 @@ export function createModel(
  *
  * To add a new provider, install its @ai-sdk/* package and add an entry here.
  */
+const BEDROCK_SDK = '@ai-sdk/amazon-bedrock';
+
 const EMBEDDING_PROVIDERS = {
 	openai: { pkg: '@ai-sdk/openai', factory: 'createOpenAI' },
 	google: { pkg: '@ai-sdk/google', factory: 'createGoogle' },
 	mistral: { pkg: '@ai-sdk/mistral', factory: 'createMistral' },
 	cohere: { pkg: '@ai-sdk/cohere', factory: 'createCohere' },
-	amazon: { pkg: '@ai-sdk/amazon-bedrock', factory: 'createAmazonBedrock' },
-	bedrock: { pkg: '@ai-sdk/amazon-bedrock', factory: 'createAmazonBedrock' },
+	amazon: { pkg: BEDROCK_SDK, factory: 'createAmazonBedrock' },
+	bedrock: { pkg: BEDROCK_SDK, factory: 'createAmazonBedrock' },
 } as const;
+
+/**
+ * The Bedrock SDK reads any key material left undefined from the process environment.
+ * Giving each of those fields a value keeps the resolved credential the only one that can
+ * sign the request. An empty `apiKey` leaves the provider on SigV4, which is the scheme
+ * the chat models use; `sessionToken` needs no default, because the SDK only looks it up
+ * when one of the two keys is absent. `region` is not key material and a caller may leave
+ * it to the environment, so it stays as it arrived.
+ */
+function withPinnedBedrockAuth(options: EmbeddingProviderOptions): EmbeddingProviderOptions {
+	return {
+		...options,
+		apiKey: options.apiKey ?? '',
+		accessKeyId: options.accessKeyId ?? '',
+		secretAccessKey: options.secretAccessKey ?? '',
+	};
+}
 
 type EmbeddingProvider = keyof typeof EMBEDDING_PROVIDERS;
 type EmbeddingModelId = `${EmbeddingProvider}/${string}`;
@@ -852,5 +902,12 @@ export function createEmbeddingModel(
 	const mod = require(entry.pkg) as Record<string, CreateEmbeddingProviderFn>;
 	const factory = mod[entry.factory];
 	const providerOptions = typeof options === 'string' ? { apiKey: options } : options;
-	return factory(providerOptions).embeddingModel(modelName);
+	// Only when the caller named a credential. n8n always does, because the credential
+	// resolver returns an object; a caller of this package that passes nothing has no
+	// credential to protect and keeps the SDK's own lookup.
+	const resolved =
+		entry.pkg === BEDROCK_SDK && providerOptions !== undefined
+			? withPinnedBedrockAuth(providerOptions)
+			: providerOptions;
+	return factory(resolved).embeddingModel(modelName);
 }
