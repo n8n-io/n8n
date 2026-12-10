@@ -5,7 +5,7 @@ export type ItemGroupElement = 'div' | 'ul';
 export type ItemGroupDivider = 'between' | 'none';
 
 /** Placement of the actions relative to the content. */
-export type ItemOrientation = 'horizontal' | 'vertical';
+export type ItemOrientation = 'horizontal' | 'vertical' | 'auto';
 
 /** Min-height and padding of an item. */
 export type ItemSize = 'small' | 'medium';
@@ -46,6 +46,8 @@ export interface ItemProps {
 	descriptionLines?: 1 | 2 | 3;
 	/**
 	 * Places the actions beside the content (`horizontal`) or below it at full width (`vertical`).
+	 * `auto` is horizontal, and stacks the actions below the content when the item is narrower
+	 * than 34.5rem.
 	 * @default 'horizontal'
 	 */
 	orientation?: ItemOrientation;

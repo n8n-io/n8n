@@ -7,6 +7,7 @@ import {
 	N8nDialogHeader,
 	N8nDialogTitle,
 	N8nIconButton,
+	N8nItem,
 	N8nText,
 	N8nSwitch,
 } from '@n8n/design-system';
@@ -127,8 +128,8 @@ function onEpisodicMemoryToggle(enabled: boolean) {
 			</N8nText>
 		</template>
 
-		<div :class="shared.settingRow">
-			<div :class="shared.settingLabel">
+		<N8nItem orientation="auto">
+			<template #content>
 				<N8nText step="sm" bold :class="shared.dataEntryLabel">
 					{{ i18n.baseText('agents.builder.memory.episodicMemory.label') }}
 				</N8nText>
@@ -148,26 +149,28 @@ function onEpisodicMemoryToggle(enabled: boolean) {
 						i18n.baseText('agents.builder.memory.episodicMemory.changeCredential' as BaseTextKey)
 					}}
 				</N8nButton>
-			</div>
-			<div :class="[shared.settingControl, $style.episodicControls]">
-				<N8nSwitch
-					:model-value="episodicMemoryEnabled"
-					:disabled="props.disabled"
-					data-testid="agent-episodic-memory-toggle"
-					@update:model-value="(value) => onEpisodicMemoryToggle(Boolean(value))"
-				/>
-				<N8nIconButton
-					v-if="episodicMemoryEnabled"
-					icon="chevron-right"
-					variant="ghost"
-					size="small"
-					:disabled="props.disabled"
-					:aria-label="i18n.baseText('agents.builder.memory.episodicMemory.guidance.open')"
-					data-testid="agent-episodic-memory-guidance-open"
-					@click="guidanceDialogOpen = true"
-				/>
-			</div>
-		</div>
+			</template>
+			<template #actions>
+				<div :class="$style.episodicControls">
+					<N8nSwitch
+						:model-value="episodicMemoryEnabled"
+						:disabled="props.disabled"
+						data-testid="agent-episodic-memory-toggle"
+						@update:model-value="(value) => onEpisodicMemoryToggle(Boolean(value))"
+					/>
+					<N8nIconButton
+						v-if="episodicMemoryEnabled"
+						icon="chevron-right"
+						variant="ghost"
+						size="small"
+						:disabled="props.disabled"
+						:aria-label="i18n.baseText('agents.builder.memory.episodicMemory.guidance.open')"
+						data-testid="agent-episodic-memory-guidance-open"
+						@click="guidanceDialogOpen = true"
+					/>
+				</div>
+			</template>
+		</N8nItem>
 		<AgentMemoryGuidanceModal
 			v-model:open="guidanceDialogOpen"
 			:guidance="episodicMemoryGuidance"

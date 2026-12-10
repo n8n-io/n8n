@@ -51,9 +51,11 @@ interface ItemProps {
   descriptionLines?: 1 | 2 | 3;
   /**
    * Places the actions beside the content (`horizontal`) or below it at full width (`vertical`).
+   * `auto` is horizontal, and stacks the actions below the content when the item is narrower
+   * than 34.5rem.
    * @default 'horizontal'
    */
-  orientation?: 'horizontal' | 'vertical';
+  orientation?: 'horizontal' | 'vertical' | 'auto';
   /**
    * Sets the min-height and the vertical padding. `medium` matches the height of the current settings row.
    * @default 'medium'
@@ -99,10 +101,11 @@ interface ItemSlots {
 
 ### Public CSS variables
 
-The actions-width variables apply in the horizontal orientation only. In the vertical orientation, the actions are always full width.
+The actions-width variables apply in the horizontal orientation, and in the `auto` orientation while the item is 34.5rem or wider. In the vertical orientation, the actions are always full width.
 
 | Variable | Default | Use |
 |---|---|---|
+| `--n8n-item--spacing-block` | `var(--spacing--xs)`, or `var(--spacing--2xs)` when `size` is `small` | Block padding of the content. A container that has its own gap can set it to that gap, so the space around a divider matches the space between other blocks. |
 | `--n8n-item--spacing-inline` | `var(--spacing--sm)` | Inline padding of the item, and the gap between the media, the content and the actions in the horizontal orientation. |
 | `--n8n-item--actions-width` | `auto` | Width of the actions. `auto` sizes them to their content. Set a length, for example `50%`, to make the actions fill that width. When `actionFill` is `true`, `N8nSettingsRow` sets it to `40%`. The `actionMaxWidth` cap still applies. 40% leaves room for a one-line description next to an input. |
 | `--n8n-item--actions-max-width` | `50%` | Caps the width of the actions. `N8nSettingsRow` maps its `actionMaxWidth` prop to it. |
@@ -176,6 +179,8 @@ N8nItem/
 - It should render the `description` prop as 14px (`step="sm"`), regular, light text.
 - It shouldn't apply the default text style to content in the `title` or `description` slot.
 - When `orientation` is `vertical`, it should render the actions below the content at full width.
+- When `orientation` is `auto` and the item is 34.5rem or wider, it should render the horizontal layout.
+- When `orientation` is `auto` and the item is narrower than 34.5rem, it should render the actions below the content at full width, with the controls at the start.
 - It shouldn't render the media, title, description or actions wrapper when that slot or prop is empty.
 - When the `title` slot is filled, it should render the slot and ignore the `title` prop.
 - When the `description` slot is filled, it should render the slot and ignore the `description` prop.

@@ -29,6 +29,11 @@ const descriptionTextProps = { step: 'sm', color: 'text-light' } as const;
 const group = inject(itemGroupContextKey, null);
 const tag = computed(() => (group?.as.value === 'ul' ? 'li' : 'div'));
 
+/** `auto` uses the horizontal layout and adds the rules that stack it in a narrow item. */
+const orientationClasses = computed(() =>
+	props.orientation === 'auto' ? ['horizontal', 'auto'] : [props.orientation],
+);
+
 const hasTitle = computed(() => Boolean(slots.title ?? props.title));
 const hasDescription = computed(() => Boolean(slots.description ?? props.description));
 const hasContent = computed(() => Boolean(slots.content) || hasTitle.value || hasDescription.value);
@@ -57,7 +62,7 @@ watch(() => [descriptionRef.value, props.description, descriptionLines.value], m
 <template>
 	<component
 		:is="tag"
-		:class="[$style.item, $style[orientation], $style[size]]"
+		:class="[$style.item, ...orientationClasses.map((name) => $style[name]), $style[size]]"
 		:data-orientation="orientation"
 		data-item
 	>
@@ -121,6 +126,29 @@ watch(() => [descriptionRef.value, props.description, descriptionLines.value], m
 	column-gap: var(--n8n-item--spacing-inline, var(--spacing--sm));
 }
 
+/*
+ * The item is its own size container. The query styles the content and the actions, which are
+ * descendants, so the root keeps one flex direction and wraps.
+ * 34.5rem fits a 16rem label, a 17.5rem control and the gap.
+ */
+.auto {
+	flex-wrap: wrap;
+	container: n8n-item / inline-size;
+}
+
+@container n8n-item (max-width: 34.5rem) {
+	.auto > .content,
+	.auto > .actions {
+		flex-basis: 100%;
+		max-width: 100%;
+	}
+
+	.auto > .actions {
+		justify-content: flex-start;
+		padding-block-end: var(--spacing--xs);
+	}
+}
+
 .vertical {
 	flex-direction: column;
 	gap: var(--spacing--4xs);
@@ -149,12 +177,12 @@ watch(() => [descriptionRef.value, props.description, descriptionLines.value], m
 	gap: 0;
 	flex: 1 0 0;
 	min-width: 0;
-	padding-block: var(--spacing--xs);
+	padding-block: var(--n8n-item--spacing-block, var(--spacing--xs));
 	text-wrap: balance;
 }
 
 .small .content {
-	padding-block: var(--spacing--2xs);
+	padding-block: var(--n8n-item--spacing-block, var(--spacing--2xs));
 }
 
 .vertical .content {

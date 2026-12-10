@@ -63,6 +63,19 @@ describe('N8nItem', () => {
 		);
 	});
 
+	it('renders the auto orientation', () => {
+		const { container } = render(N8nItem, {
+			props: { title: 'Title', orientation: 'auto' },
+			slots: { actions: '<button>Do</button>' },
+		});
+
+		expect(container.querySelector('[data-orientation]')).toHaveAttribute(
+			'data-orientation',
+			'auto',
+		);
+		expect(screen.getByTestId('item-actions')).toBeInTheDocument();
+	});
+
 	it('does not render wrappers for empty slots and props', () => {
 		render(N8nItem, { props: { title: 'Title' } });
 

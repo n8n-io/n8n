@@ -16,7 +16,7 @@ const meta = {
 	title: 'Core/Item',
 	component: N8nItem,
 	argTypes: {
-		orientation: { control: 'select', options: ['horizontal', 'vertical'] },
+		orientation: { control: 'select', options: ['horizontal', 'vertical', 'auto'] },
 		size: { control: 'select', options: ['small', 'medium'] },
 		actionsVisibility: { control: 'select', options: ['always', 'hover'] },
 		descriptionLines: { control: 'select', options: [1, 2, 3] },
@@ -199,6 +199,40 @@ export const ActionsWidth: Story = {
 				</N8nItem>
 			</N8nItemGroup>
 		`),
+	}),
+};
+
+/** `auto` stacks the actions below the content when the item is narrower than 34.5rem. */
+export const AutoOrientation: Story = {
+	render: () => ({
+		components: { N8nItem, N8nItemGroup, N8nInput, N8nSwitch },
+		template: `
+			<div style="display: flex; flex-direction: column; gap: var(--spacing--lg);">
+				<div v-for="width in ['45rem', '28rem']" :key="width" :style="{ width }">
+					<N8nItemGroup>
+						<N8nItem
+							orientation="auto"
+							title="Model"
+							description="The model that answers in this conversation."
+							style="--n8n-item--actions-width: 17.5rem"
+						>
+							<template #actions>
+								<N8nInput model-value="gpt-5" style="width: 100%" />
+							</template>
+						</N8nItem>
+						<N8nItem
+							orientation="auto"
+							title="Prompt caching"
+							description="Reuse the system prompt between turns."
+						>
+							<template #actions>
+								<N8nSwitch :model-value="true" />
+							</template>
+						</N8nItem>
+					</N8nItemGroup>
+				</div>
+			</div>
+		`,
 	}),
 };
 

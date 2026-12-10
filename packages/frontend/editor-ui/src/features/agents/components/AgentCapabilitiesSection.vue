@@ -18,7 +18,7 @@ import {
 import type { IconName } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch, type FunctionalComponent } from 'vue';
 import type { AgentJsonConfig, AgentJsonMcpServerConfig, AgentJsonToolRef } from '../types';
 import type { AgentSkill, CustomToolEntry } from '../types';
 import type { AgentListItem } from '../agent.types';
@@ -101,6 +101,8 @@ const props = withDefaults(
 		rowVariant: 'subSection',
 	},
 );
+
+const CapabilityItems: FunctionalComponent = (_, { slots }) => slots.default?.();
 
 const rowComponent = computed(() =>
 	props.rowVariant === 'chipRow' ? AgentChipRow : AgentCapabilitiesSubSection,
@@ -684,329 +686,333 @@ function openExistingSubAgentModal(subAgent: {
 </script>
 
 <template>
-	<div>
-		<div :class="$style.section" data-testid="agent-capabilities-section">
-			<template v-for="section in orderedCapabilityRows" :key="section">
-				<component
-					:is="rowComponent"
-					v-if="section === 'tools'"
-					v-bind="
-						rowHeading(
-							i18n.baseText('agents.builder.tools.title'),
-							i18n.baseText('agents.builder.capabilities.tools.description'),
-						)
-					"
-					:item-count="toolRows.length"
-					:add-label="i18n.baseText('agents.builder.tools.add')"
-					add-button-test-id="agent-capabilities-add-tool"
-					:disabled="props.disabled"
-					@add="emit('add-tool', 'tools')"
-				>
-					<template v-if="toolRows.length === 0 && suggestedTools.length > 0" #suggestions>
-						<span :class="$style.suggestionsDivider" aria-hidden="true" />
-						<AgentSuggestedIcons
-							:items="suggestedTools"
-							test-id="agent-capabilities-suggested-tools"
-						/>
-					</template>
-					<div v-for="tool in toolRows" :key="`tool-${tool.index}`" :class="$style.chipGroup">
-						<N8nDropdownMenu
-							v-if="tool.isGrouped"
-							:model-value="openToolGroup === tool.index"
-							:items="toolMenuItems(tool)"
-							:disabled="props.disabled"
-							placement="bottom-start"
-							data-testid="agent-capabilities-tool-group"
-							@update:model-value="openToolGroup = $event ? tool.index : null"
-						>
-							<template #trigger>
-								<AgentItemContextMenu :disabled="props.disabled" @remove="removeToolGroup(tool)">
-									<AgentChipButton
-										:invalid="tool.invalid"
-										:deactivated="!tool.enabled"
-										:invalid-reasons="tool.invalidReasons"
-										:warning="tool.warning"
-										:warning-reasons="tool.warningReasons"
-										:restriction="tool.restriction"
-										:disabled="props.disabled"
-										:class="$style.capabilityChip"
-										data-testid="agent-capabilities-tool-row"
-									>
-										<template #icon>
-											<NodeIcon :node-type="tool.nodeType" :size="16" />
-										</template>
-										<span :class="$style.groupChipLabel">
-											{{ tool.label }}
-											<N8nIcon icon="chevron-down" :size="12" color="text-light" />
-										</span>
-									</AgentChipButton>
-								</AgentItemContextMenu>
-							</template>
-							<template #item="{ item }">
-								<AgentItemContextMenu
-									v-if="item.data"
-									:disabled="props.disabled"
-									:enabled="props.supportsActivation ? item.data.enabled : undefined"
-									@update:enabled="toggleTool(item.data.index, $event)"
-									@remove="removeTool(item.data.index)"
-								>
-									<div>
-										<N8nDropdownMenuItem
-											v-bind="item"
-											:class="{ [$style.deactivatedTool]: !item.data.enabled }"
-											@select="onToolMenuSelect"
-										>
-											<template #item-leading="{ ui }">
-												<NodeIcon
-													v-if="item.data?.nodeType"
-													:node-type="item.data.nodeType"
-													:size="16"
-													:class="ui.class"
-												/>
-											</template>
-											<template #item-trailing>
-												<N8nTag
-													v-if="!item.data.enabled"
-													:text="i18n.baseText('agents.builder.capabilities.deactivated')"
-													:clickable="false"
-												/>
-												<N8nTooltip v-else-if="item.data?.restriction" placement="left">
-													<N8nIcon icon="lock" size="xsmall" data-test-id="node-restricted-icon" />
-													<template #content>{{
-														chipRestrictionText(item.data.restriction)
-													}}</template>
-												</N8nTooltip>
-												<N8nTooltip
-													v-else-if="item.data?.invalid"
-													:disabled="(item.data.invalidReasons ?? []).length === 0"
-													placement="top"
-												>
-													<N8nIcon
-														icon="triangle-alert"
-														:size="14"
-														data-testid="agent-capabilities-tool-menu-invalid-icon"
-													/>
-													<template #content>
-														<div v-for="reason in item.data.invalidReasons" :key="reason">
-															{{ reason }}
-														</div>
-													</template>
-												</N8nTooltip>
-											</template>
-										</N8nDropdownMenuItem>
-									</div>
-								</AgentItemContextMenu>
-							</template>
-						</N8nDropdownMenu>
-						<AgentItemContextMenu
-							v-else
-							:disabled="props.disabled"
-							:enabled="
-								props.supportsActivation && tool.tool.openTarget.kind === 'tool'
-									? tool.enabled
-									: undefined
-							"
-							@update:enabled="toggleTool(tool.index, $event)"
-							@remove="removeTool(tool.index)"
-						>
-							<AgentChipButton
-								v-if="tool.nodeType"
-								:deactivated="!tool.enabled"
-								:invalid="tool.invalid"
-								:invalid-reasons="tool.invalidReasons"
-								:warning="tool.warning"
-								:warning-reasons="tool.warningReasons"
-								:restriction="tool.restriction"
-								:disabled="props.disabled"
-								:class="$style.capabilityChip"
-								data-testid="agent-capabilities-tool-row"
-								@click="emit('open-tool', tool.tool.openTarget)"
-							>
-								<template #icon>
-									<NodeIcon :node-type="tool.nodeType" :size="16" />
-								</template>
-								{{ tool.label }}
-							</AgentChipButton>
-							<AgentChipButton
-								v-else
-								:icon="tool.fallbackIcon"
-								:deactivated="!tool.enabled"
-								:invalid="tool.invalid"
-								:invalid-reasons="tool.invalidReasons"
-								:warning="tool.warning"
-								:warning-reasons="tool.warningReasons"
-								:restriction="tool.restriction"
-								:disabled="props.disabled"
-								:class="$style.capabilityChip"
-								data-testid="agent-capabilities-tool-row"
-								@click="emit('open-tool', tool.tool.openTarget)"
-							>
-								{{ tool.label }}
-							</AgentChipButton>
-						</AgentItemContextMenu>
-					</div>
-				</component>
-
-				<component
-					:is="rowComponent"
-					v-else-if="section === 'workflows'"
-					v-bind="
-						rowHeading(
-							i18n.baseText('generic.workflows'),
-							i18n.baseText('agents.builder.capabilities.workflows.description'),
-						)
-					"
-					:item-count="workflowRowCount"
-					:add-label="i18n.baseText('workflows.add')"
-					add-button-test-id="agent-capabilities-add-workflow"
-					:disabled="props.disabled"
-					@add="emit('add-tool', 'workflows')"
-				>
-					<div
-						v-for="workflow in workflowRows"
-						:key="`workflow-${workflow.index}`"
-						:class="$style.chipGroup"
+	<component
+		:is="props.rowVariant === 'chipRow' ? 'div' : CapabilityItems"
+		v-bind="
+			props.rowVariant === 'chipRow'
+				? { class: $style.section, 'data-testid': 'agent-capabilities-section' }
+				: {}
+		"
+	>
+		<template v-for="section in orderedCapabilityRows" :key="section">
+			<component
+				:is="rowComponent"
+				v-if="section === 'tools'"
+				v-bind="
+					rowHeading(
+						i18n.baseText('agents.builder.tools.title'),
+						i18n.baseText('agents.builder.capabilities.tools.description'),
+					)
+				"
+				:item-count="toolRows.length"
+				:add-label="i18n.baseText('agents.builder.tools.add')"
+				add-button-test-id="agent-capabilities-add-tool"
+				:disabled="props.disabled"
+				@add="emit('add-tool', 'tools')"
+			>
+				<template v-if="toolRows.length === 0 && suggestedTools.length > 0" #suggestions>
+					<span :class="$style.suggestionsDivider" aria-hidden="true" />
+					<AgentSuggestedIcons
+						:items="suggestedTools"
+						test-id="agent-capabilities-suggested-tools"
+					/>
+				</template>
+				<div v-for="tool in toolRows" :key="`tool-${tool.index}`" :class="$style.chipGroup">
+					<N8nDropdownMenu
+						v-if="tool.isGrouped"
+						:model-value="openToolGroup === tool.index"
+						:items="toolMenuItems(tool)"
+						:disabled="props.disabled"
+						placement="bottom-start"
+						data-testid="agent-capabilities-tool-group"
+						@update:model-value="openToolGroup = $event ? tool.index : null"
 					>
-						<AgentItemContextMenu
-							:disabled="props.disabled"
-							:enabled="props.supportsActivation ? workflow.enabled : undefined"
-							@update:enabled="toggleTool(workflow.index, $event)"
-							@remove="removeTool(workflow.index)"
-						>
-							<AgentChipButton
-								:icon="workflow.fallbackIcon"
-								:deactivated="!workflow.enabled"
-								:invalid="workflow.invalid"
-								:invalid-reasons="workflow.invalidReasons"
-								:warning="workflow.warning"
-								:warning-reasons="workflow.warningReasons"
+						<template #trigger>
+							<AgentItemContextMenu :disabled="props.disabled" @remove="removeToolGroup(tool)">
+								<AgentChipButton
+									:invalid="tool.invalid"
+									:deactivated="!tool.enabled"
+									:invalid-reasons="tool.invalidReasons"
+									:warning="tool.warning"
+									:warning-reasons="tool.warningReasons"
+									:restriction="tool.restriction"
+									:disabled="props.disabled"
+									:class="$style.capabilityChip"
+									data-testid="agent-capabilities-tool-row"
+								>
+									<template #icon>
+										<NodeIcon :node-type="tool.nodeType" :size="16" />
+									</template>
+									<span :class="$style.groupChipLabel">
+										{{ tool.label }}
+										<N8nIcon icon="chevron-down" :size="12" color="text-light" />
+									</span>
+								</AgentChipButton>
+							</AgentItemContextMenu>
+						</template>
+						<template #item="{ item }">
+							<AgentItemContextMenu
+								v-if="item.data"
 								:disabled="props.disabled"
-								:class="$style.capabilityChip"
-								data-testid="agent-capabilities-workflow-row"
-								@click="emit('open-tool', workflow.tool.openTarget)"
+								:enabled="props.supportsActivation ? item.data.enabled : undefined"
+								@update:enabled="toggleTool(item.data.index, $event)"
+								@remove="removeTool(item.data.index)"
 							>
-								{{ workflow.label }}
-							</AgentChipButton>
-						</AgentItemContextMenu>
-					</div>
-					<div
-						v-for="workflow in skillWorkflowRows"
-						:key="`skill-workflow-${workflow.workflowId}`"
-						:class="[$style.chipGroup, $style.skillWorkflowChipGroup]"
+								<div>
+									<N8nDropdownMenuItem
+										v-bind="item"
+										:class="{ [$style.deactivatedTool]: !item.data.enabled }"
+										@select="onToolMenuSelect"
+									>
+										<template #item-leading="{ ui }">
+											<NodeIcon
+												v-if="item.data?.nodeType"
+												:node-type="item.data.nodeType"
+												:size="16"
+												:class="ui.class"
+											/>
+										</template>
+										<template #item-trailing>
+											<N8nTag
+												v-if="!item.data.enabled"
+												:text="i18n.baseText('agents.builder.capabilities.deactivated')"
+												:clickable="false"
+											/>
+											<N8nTooltip v-else-if="item.data?.restriction" placement="left">
+												<N8nIcon icon="lock" size="xsmall" data-test-id="node-restricted-icon" />
+												<template #content>{{
+													chipRestrictionText(item.data.restriction)
+												}}</template>
+											</N8nTooltip>
+											<N8nTooltip
+												v-else-if="item.data?.invalid"
+												:disabled="(item.data.invalidReasons ?? []).length === 0"
+												placement="top"
+											>
+												<N8nIcon
+													icon="triangle-alert"
+													:size="14"
+													data-testid="agent-capabilities-tool-menu-invalid-icon"
+												/>
+												<template #content>
+													<div v-for="reason in item.data.invalidReasons" :key="reason">
+														{{ reason }}
+													</div>
+												</template>
+											</N8nTooltip>
+										</template>
+									</N8nDropdownMenuItem>
+								</div>
+							</AgentItemContextMenu>
+						</template>
+					</N8nDropdownMenu>
+					<AgentItemContextMenu
+						v-else
+						:disabled="props.disabled"
+						:enabled="
+							props.supportsActivation && tool.tool.openTarget.kind === 'tool'
+								? tool.enabled
+								: undefined
+						"
+						@update:enabled="toggleTool(tool.index, $event)"
+						@remove="removeTool(tool.index)"
 					>
 						<AgentChipButton
-							icon="workflow"
-							:invalid="workflow.invalidReasons.length > 0"
+							v-if="tool.nodeType"
+							:deactivated="!tool.enabled"
+							:invalid="tool.invalid"
+							:invalid-reasons="tool.invalidReasons"
+							:warning="tool.warning"
+							:warning-reasons="tool.warningReasons"
+							:restriction="tool.restriction"
+							:disabled="props.disabled"
+							:class="$style.capabilityChip"
+							data-testid="agent-capabilities-tool-row"
+							@click="emit('open-tool', tool.tool.openTarget)"
+						>
+							<template #icon>
+								<NodeIcon :node-type="tool.nodeType" :size="16" />
+							</template>
+							{{ tool.label }}
+						</AgentChipButton>
+						<AgentChipButton
+							v-else
+							:icon="tool.fallbackIcon"
+							:deactivated="!tool.enabled"
+							:invalid="tool.invalid"
+							:invalid-reasons="tool.invalidReasons"
+							:warning="tool.warning"
+							:warning-reasons="tool.warningReasons"
+							:restriction="tool.restriction"
+							:disabled="props.disabled"
+							:class="$style.capabilityChip"
+							data-testid="agent-capabilities-tool-row"
+							@click="emit('open-tool', tool.tool.openTarget)"
+						>
+							{{ tool.label }}
+						</AgentChipButton>
+					</AgentItemContextMenu>
+				</div>
+			</component>
+
+			<component
+				:is="rowComponent"
+				v-else-if="section === 'workflows'"
+				v-bind="
+					rowHeading(
+						i18n.baseText('generic.workflows'),
+						i18n.baseText('agents.builder.capabilities.workflows.description'),
+					)
+				"
+				:item-count="workflowRowCount"
+				:add-label="i18n.baseText('workflows.add')"
+				add-button-test-id="agent-capabilities-add-workflow"
+				:disabled="props.disabled"
+				@add="emit('add-tool', 'workflows')"
+			>
+				<div
+					v-for="workflow in workflowRows"
+					:key="`workflow-${workflow.index}`"
+					:class="$style.chipGroup"
+				>
+					<AgentItemContextMenu
+						:disabled="props.disabled"
+						:enabled="props.supportsActivation ? workflow.enabled : undefined"
+						@update:enabled="toggleTool(workflow.index, $event)"
+						@remove="removeTool(workflow.index)"
+					>
+						<AgentChipButton
+							:icon="workflow.fallbackIcon"
+							:deactivated="!workflow.enabled"
+							:invalid="workflow.invalid"
 							:invalid-reasons="workflow.invalidReasons"
-							:warning="workflow.warningReasons.length > 0"
+							:warning="workflow.warning"
 							:warning-reasons="workflow.warningReasons"
 							:disabled="props.disabled"
 							:class="$style.capabilityChip"
-							data-testid="agent-capabilities-skill-workflow-row"
-							data-attr="agent-capabilities-skill-workflow-row"
-							@click="emit('open-skill', workflow.skillId)"
+							data-testid="agent-capabilities-workflow-row"
+							@click="emit('open-tool', workflow.tool.openTarget)"
 						>
-							<span :class="$style.skillWorkflowLabel">
-								<span :class="$style.skillWorkflowName">{{ workflow.label }}</span>
-								{{ ' ' }}
-								<span
-									:class="$style.skillNote"
-									:title="
-										i18n.baseText('agents.builder.tools.workflow.fromSkill', {
-											interpolate: { skill: workflow.skillName },
-										})
-									"
-									data-testid="agent-capabilities-skill-workflow-source"
-								>
-									<N8nIcon icon="book-open" :size="12" :class="$style.skillNoteIcon" />
-									<span :class="$style.skillNoteName" aria-hidden="true">{{
-										workflow.skillName
-									}}</span>
-									{{ ' ' }}
-									<span :class="$style.srOnly">{{
-										i18n.baseText('agents.builder.tools.workflow.fromSkill', {
-											interpolate: { skill: workflow.skillName },
-										})
-									}}</span>
-								</span>
-							</span>
+							{{ workflow.label }}
 						</AgentChipButton>
-					</div>
-				</component>
-
-				<AgentSkillsSection
-					v-else-if="section === 'skills'"
-					:skills="skills"
-					:disabled="props.disabled"
-					:tools="props.tools"
-					:validation-issues="props.validationIssues"
-					:outdated-skill-ids="props.outdatedSkillIds"
-					:row-variant="props.rowVariant"
-					@open-skill="emit('open-skill', $event)"
-					@add-skill="emit('add-skill')"
-					@remove-skill="emit('remove-skill', $event)"
-				/>
-
-				<component
-					:is="rowComponent"
-					v-else
-					v-bind="
-						rowHeading(
-							i18n.baseText(
-								props.rowVariant === 'chipRow'
-									? 'agents.builder.subAgents.title'
-									: 'agents.builder.capabilities.subAgents.title',
-							),
-							i18n.baseText('agents.builder.capabilities.subAgents.description'),
-						)
-					"
-					:item-count="selectedSubAgents.length"
-					:add-label="i18n.baseText('agents.builder.subAgents.add')"
-					add-button-test-id="agent-capabilities-add-sub-agent"
-					:disabled="props.disabled"
-					@add="openSubAgentsModal"
+					</AgentItemContextMenu>
+				</div>
+				<div
+					v-for="workflow in skillWorkflowRows"
+					:key="`skill-workflow-${workflow.workflowId}`"
+					:class="[$style.chipGroup, $style.skillWorkflowChipGroup]"
 				>
-					<div v-for="subAgent in selectedSubAgents" :key="subAgent.id" :class="$style.chipGroup">
-						<AgentItemContextMenu
-							:disabled="props.disabled"
-							:enabled="props.supportsActivation ? subAgent.enabled : undefined"
-							@update:enabled="toggleSubAgent(subAgent.id, $event)"
-							@remove="removeSubAgent(subAgent.id)"
-						>
-							<AgentChipButton
-								:deactivated="!subAgent.enabled"
-								icon="bot"
-								:invalid="subAgent.invalid"
-								:invalid-reasons="subAgent.invalidReasons"
-								:disabled="props.disabled"
-								:class="$style.capabilityChip"
-								data-testid="agent-capabilities-sub-agent-row"
-								@click="openExistingSubAgentModal(subAgent)"
+					<AgentChipButton
+						icon="workflow"
+						:invalid="workflow.invalidReasons.length > 0"
+						:invalid-reasons="workflow.invalidReasons"
+						:warning="workflow.warningReasons.length > 0"
+						:warning-reasons="workflow.warningReasons"
+						:disabled="props.disabled"
+						:class="$style.capabilityChip"
+						data-testid="agent-capabilities-skill-workflow-row"
+						data-attr="agent-capabilities-skill-workflow-row"
+						@click="emit('open-skill', workflow.skillId)"
+					>
+						<span :class="$style.skillWorkflowLabel">
+							<span :class="$style.skillWorkflowName">{{ workflow.label }}</span>
+							{{ ' ' }}
+							<span
+								:class="$style.skillNote"
+								:title="
+									i18n.baseText('agents.builder.tools.workflow.fromSkill', {
+										interpolate: { skill: workflow.skillName },
+									})
+								"
+								data-testid="agent-capabilities-skill-workflow-source"
 							>
-								{{ subAgent.name }}
-								<N8nBadge
-									v-if="subAgent.isArchived"
-									class="ml-3xs"
-									variant="outline"
-									data-testid="agent-capabilities-sub-agent-archived"
-								>
-									{{ i18n.baseText('workflows.item.archived') }}
-								</N8nBadge>
-							</AgentChipButton>
-						</AgentItemContextMenu>
-					</div>
-				</component>
-				<div v-if="props.rowVariant === 'subSection'" :class="$style.divider" aria-hidden="true" />
-			</template>
-			<div v-if="props.rowVariant === 'chipRow'" :class="$style.divider" aria-hidden="true" />
-			<AgentWebSearchSection
-				:config="props.config"
+								<N8nIcon icon="book-open" :size="12" :class="$style.skillNoteIcon" />
+								<span :class="$style.skillNoteName" aria-hidden="true">{{
+									workflow.skillName
+								}}</span>
+								{{ ' ' }}
+								<span :class="$style.srOnly">{{
+									i18n.baseText('agents.builder.tools.workflow.fromSkill', {
+										interpolate: { skill: workflow.skillName },
+									})
+								}}</span>
+							</span>
+						</span>
+					</AgentChipButton>
+				</div>
+			</component>
+
+			<AgentSkillsSection
+				v-else-if="section === 'skills'"
+				:skills="skills"
 				:disabled="props.disabled"
-				:project-id="props.projectId"
-				@update:config="emit('update:config', $event)"
+				:tools="props.tools"
+				:validation-issues="props.validationIssues"
+				:outdated-skill-ids="props.outdatedSkillIds"
+				:row-variant="props.rowVariant"
+				@open-skill="emit('open-skill', $event)"
+				@add-skill="emit('add-skill')"
+				@remove-skill="emit('remove-skill', $event)"
 			/>
-		</div>
-	</div>
+
+			<component
+				:is="rowComponent"
+				v-else
+				v-bind="
+					rowHeading(
+						i18n.baseText(
+							props.rowVariant === 'chipRow'
+								? 'agents.builder.subAgents.title'
+								: 'agents.builder.capabilities.subAgents.title',
+						),
+						i18n.baseText('agents.builder.capabilities.subAgents.description'),
+					)
+				"
+				:item-count="selectedSubAgents.length"
+				:add-label="i18n.baseText('agents.builder.subAgents.add')"
+				add-button-test-id="agent-capabilities-add-sub-agent"
+				:disabled="props.disabled"
+				@add="openSubAgentsModal"
+			>
+				<div v-for="subAgent in selectedSubAgents" :key="subAgent.id" :class="$style.chipGroup">
+					<AgentItemContextMenu
+						:disabled="props.disabled"
+						:enabled="props.supportsActivation ? subAgent.enabled : undefined"
+						@update:enabled="toggleSubAgent(subAgent.id, $event)"
+						@remove="removeSubAgent(subAgent.id)"
+					>
+						<AgentChipButton
+							:deactivated="!subAgent.enabled"
+							icon="bot"
+							:invalid="subAgent.invalid"
+							:invalid-reasons="subAgent.invalidReasons"
+							:disabled="props.disabled"
+							:class="$style.capabilityChip"
+							data-testid="agent-capabilities-sub-agent-row"
+							@click="openExistingSubAgentModal(subAgent)"
+						>
+							{{ subAgent.name }}
+							<N8nBadge
+								v-if="subAgent.isArchived"
+								class="ml-3xs"
+								variant="outline"
+								data-testid="agent-capabilities-sub-agent-archived"
+							>
+								{{ i18n.baseText('workflows.item.archived') }}
+							</N8nBadge>
+						</AgentChipButton>
+					</AgentItemContextMenu>
+				</div>
+			</component>
+		</template>
+		<hr v-if="props.rowVariant === 'chipRow'" :class="$style.divider" aria-hidden="true" />
+		<AgentWebSearchSection
+			:config="props.config"
+			:disabled="props.disabled"
+			:project-id="props.projectId"
+			@update:config="emit('update:config', $event)"
+		/>
+	</component>
 </template>
 
 <style module lang="scss">
@@ -1021,6 +1027,12 @@ function openExistingSubAgentModal(subAgent: {
 	flex-direction: column;
 	gap: var(--spacing--sm);
 	width: 100%;
+
+	> [data-item] {
+		width: auto;
+		margin-inline: calc(-1 * var(--spacing--sm));
+		margin-block: calc(-1 * var(--n8n-item--spacing-block, var(--spacing--xs)));
+	}
 }
 
 .chipGroup {
@@ -1086,8 +1098,10 @@ function openExistingSubAgentModal(subAgent: {
 .divider {
 	flex: initial;
 	height: 1px;
-	background-color: var(--border-color--subtle);
+	margin-block: 0;
 	margin-inline: calc(var(--spacing--sm) * -1);
+	border: none;
+	background-color: var(--border-color--subtle);
 }
 
 .suggestionsDivider {

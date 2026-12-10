@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { N8nButton, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nItem } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 
 import AgentChipRow from './AgentChipRow.vue';
@@ -33,14 +33,26 @@ const i18n = useI18n();
 </script>
 
 <template>
-	<div :class="$style.group">
-		<div :class="$style.header">
-			<div :class="$style.heading">
-				<N8nText bold>{{ props.title }}</N8nText>
-				<N8nText color="text-light">{{ props.description }}</N8nText>
-			</div>
-
-			<div v-if="props.itemCount === 0" :class="$style.emptyActions">
+	<N8nItem
+		:title="props.title"
+		:description="props.description"
+		:orientation="props.itemCount > 0 ? 'vertical' : 'horizontal'"
+	>
+		<template #actions>
+			<AgentChipRow
+				v-if="props.itemCount > 0"
+				:class="$style.chips"
+				:label="props.title"
+				:show-label="false"
+				:item-count="props.itemCount"
+				:add-label="props.addLabel"
+				:add-button-test-id="props.addButtonTestId"
+				:disabled="props.disabled"
+				@add="emit('add')"
+			>
+				<slot />
+			</AgentChipRow>
+			<div v-else :class="$style.emptyActions">
 				<N8nButton
 					variant="ghost"
 					size="medium"
@@ -55,46 +67,14 @@ const i18n = useI18n();
 				</N8nButton>
 				<slot name="suggestions" />
 			</div>
-		</div>
-
-		<AgentChipRow
-			v-if="props.itemCount > 0"
-			:label="props.title"
-			:show-label="false"
-			:item-count="props.itemCount"
-			:add-label="props.addLabel"
-			:add-button-test-id="props.addButtonTestId"
-			:disabled="props.disabled"
-			@add="emit('add')"
-		>
-			<slot />
-		</AgentChipRow>
-	</div>
+		</template>
+	</N8nItem>
 </template>
 
 <style module lang="scss">
-.group {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--sm);
-	width: 100%;
-}
-
-.header {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: space-between;
-	gap: var(--spacing--sm);
-	min-height: var(--spacing--xl);
-}
-
-.heading {
-	display: flex;
-	flex: 1 1 0;
-	flex-direction: column;
-	gap: var(--spacing--5xs);
-	min-width: min(100%, 16rem);
+.chips {
+	flex: 1 1 auto;
+	min-width: 0;
 }
 
 .emptyActions {
