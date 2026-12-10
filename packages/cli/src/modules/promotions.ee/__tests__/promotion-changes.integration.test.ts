@@ -30,7 +30,7 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import type { InstanceSettings } from 'n8n-core';
 import { mkdtempSync } from 'node:fs';
-import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { vi } from 'vitest';
@@ -1644,6 +1644,28 @@ describe('resources in the preview', () => {
 				after: expect.objectContaining({ name: 'Invoice' }),
 			}),
 		]);
+	}, 30_000);
+
+	it('fails with 400 and names the file when a file at the commit of the change list cannot be read', async () => {
+		const owner = await createOwner();
+		const project = await createTeamProject('Finance', owner);
+		const workflow = await createWorkflow({ name: 'Invoice', nodes: [], connections: {} }, project);
+		const environments = await createInstanceEnvironments(['apply']);
+		await exportPreviewBaseline(environments.apply, owner);
+		const { dir, git } = await (sourceFixture ??= createSourceFixture());
+		await mkdir(path.join(dir, 'n8n', 'tags', 'broken-t1'), { recursive: true });
+		await writeFile(path.join(dir, 'n8n', 'tags', 'broken-t1', 'tag.json'), 'not json');
+		await git.add('--all').commit('Add a broken tag file');
+		await git.push('origin', 'HEAD:refs/heads/main');
+		const commitSha = await remoteHead();
+
+		const { body } = await server
+			.publicApiAgentWithCookie(owner)
+			.post(`/promotions/projects/${project.id}/changes/apply/details`)
+			.send({ commitSha, keys: [`workflow:${workflow.id}`] })
+			.expect(400);
+
+		expect(body.message).toBe('Package tag file at tags/broken-t1/tag.json is not valid JSON.');
 	}, 30_000);
 
 	it('fails with 400 when the branch does not hold the commit of the change list', async () => {

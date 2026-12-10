@@ -48,6 +48,7 @@ import type { Cipher, InstanceSettings } from 'n8n-core';
 import { jsonParse, type INode } from 'n8n-workflow';
 import assert from 'node:assert';
 import {
+	cp,
 	mkdir,
 	mkdtemp,
 	readdir,
@@ -92,7 +93,6 @@ import {
 	buildWorkflowReferencingVariables,
 	executeWorkflowNode,
 } from '@/modules/n8n-packages/__tests__/utils/test-builders';
-import { PackageDirectoryInventoryReader } from '@/modules/n8n-packages/io/directory/package-directory-inventory-reader';
 import { PackageImportConfig } from '@/modules/n8n-packages/n8n-packages.config';
 import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
 import {
@@ -136,6 +136,7 @@ import { PromotionCheckoutCleanupService } from '../promotion-checkout-cleanup.s
 import { PromotionWorkingDirectoryService } from '../promotion-working-directory.service';
 import { PromotionsGitService } from '../promotions-git.service';
 import { PromotionEnvironmentLockService } from '../promotion-environment-lock.service';
+import { DerivedPackageReader } from '../derived-package';
 import { PromotionsService } from '../promotions.service';
 import { STALE_GIT_LOCK_AGE_MS } from '../constants';
 import { WorkingCopyUpdater } from '../working-copy-updater';
@@ -281,7 +282,7 @@ beforeEach(async () => {
 		packagesService,
 		Container.get(ApplyPreviewService),
 		Container.get(PromotePreviewService),
-		Container.get(PackageDirectoryInventoryReader),
+		Container.get(DerivedPackageReader),
 		Container.get(PackageImportConfig),
 		Container.get(PromotionRunRepository),
 		Container.get(PromotionReviewsService),
@@ -1283,7 +1284,7 @@ describe('Promote and Apply', () => {
 		expect(await projectRepository.findOneBy({ id: unlisted.id })).not.toBeNull();
 	});
 
-	it('ignores a tag file that is not valid JSON', async () => {
+	it('stops Apply on a tag file that is not valid JSON, and names the file', async () => {
 		const remote = await createRemote();
 		const environments = await createInstanceEnvironments(remote.bareDir);
 		await service.clone(environments.apply.id, owner);
@@ -1300,14 +1301,130 @@ describe('Promote and Apply', () => {
 			},
 			{ targetDir: exportDir },
 		);
-		// Apply reads tags from the manifest. Only the derived package reads tag files.
+		// Apply reads the package that the derive gives, and the derive reads every tag file.
 		await mkdir(path.join(exportDir, 'tags', 'broken-t1'), { recursive: true });
 		await writeFile(path.join(exportDir, 'tags', 'broken-t1', 'tag.json'), 'not json');
 		await commitAndPushRemote(remote, 'Add a broken tag file');
 
+		await expect(service.apply(environments.apply.id, owner)).rejects.toThrow(
+			'Package tag file at tags/broken-t1/tag.json is not valid JSON.',
+		);
+	});
+
+	it('previews and applies a workflow file that the head adds without a change to manifest.json, and derives the commit once', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		await service.clone(environments.apply.id, owner);
+		const sourceProject = await createTeamProject('Orders', owner);
+		await createWorkflow({ name: 'Process order', nodes: [], connections: {} }, sourceProject);
+		const exportTo = async (targetDir: string) =>
+			await packagesService.exportPackageToDirectory(
+				{
+					user: owner,
+					projectIds: [sourceProject.id],
+					includeVariableValues: true,
+					includeTags: true,
+					dependencyPolicy: ExportDependencyPolicy.Fail,
+					versionPolicy: ExportVersionPolicy.Latest,
+				},
+				{ targetDir },
+			);
+		const exportDir = path.join(remote.workingDir, 'n8n');
+		await exportTo(exportDir);
+		await commitAndPushRemote(remote, 'Export orders');
+		// A second export holds the new workflow. Only its directory reaches the branch, so
+		// manifest.json stays as the first export wrote it.
+		const added = await createWorkflow(
+			{ name: 'Refund order', nodes: [], connections: {} },
+			sourceProject,
+		);
+		const staging = await mkdtemp(path.join(tmpdir(), 'promotions-head-'));
+		onTestFinished(async () => await rm(staging, { recursive: true, force: true }));
+		await exportTo(staging);
+		const [projectDir] = await readdir(path.join(staging, 'projects'));
+		const workflowsDir = path.join('projects', projectDir, 'workflows');
+		const addedDir = (await readdir(path.join(staging, workflowsDir))).find((name) =>
+			name.endsWith(`-${added.id}`),
+		);
+		assert(addedDir);
+		await cp(
+			path.join(staging, workflowsDir, addedDir),
+			path.join(exportDir, workflowsDir, addedDir),
+			{
+				recursive: true,
+			},
+		);
+		await commitAndPushRemote(remote, 'Add a workflow file');
+		await Container.get(WorkflowRepository).delete(added.id);
+		const derive = vi.spyOn(
+			Container.get(DerivedPackageReader) as unknown as { readUncached: () => Promise<unknown> },
+			'readUncached',
+		);
+		onTestFinished(() => derive.mockRestore());
+
+		const preview = await changeService().getInstanceApplyPreview(owner, environments.apply.id);
 		const result = await service.apply(environments.apply.id, owner);
 
+		expect(preview.resources).toContainEqual(
+			expect.objectContaining({ key: `workflow:${added.id}`, change: 'added' }),
+		);
 		assert(result.status === 'applied', JSON.stringify(result));
+		expect(await Container.get(WorkflowRepository).findOneBy({ id: added.id })).toMatchObject({
+			name: 'Refund order',
+		});
+		// The preview and the Apply read one commit, so the cache derives it one time.
+		expect(derive).toHaveBeenCalledTimes(1);
+	});
+
+	it('previews and applies an older branch whose manifest.json still holds requirement reasons', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		await service.clone(environments.apply.id, owner);
+		const sourceProject = await createTeamProject('Orders', owner);
+		const workflow = await createWorkflow(
+			{ name: 'Process order', nodes: [], connections: {} },
+			sourceProject,
+		);
+		const exportDir = path.join(remote.workingDir, 'n8n');
+		await packagesService.exportPackageToDirectory(
+			{
+				user: owner,
+				projectIds: [sourceProject.id],
+				includeVariableValues: true,
+				includeTags: true,
+				dependencyPolicy: ExportDependencyPolicy.Fail,
+				versionPolicy: ExportVersionPolicy.Latest,
+			},
+			{ targetDir: exportDir },
+		);
+		// An export before LIGO-1442 wrote a reason on a missing credential.
+		const manifestPath = path.join(exportDir, 'manifest.json');
+		const manifest = jsonParse<Record<string, unknown>>(await readFile(manifestPath, 'utf-8'));
+		manifest.requirements = {
+			credentials: [
+				{
+					id: 'gone-credential',
+					name: 'Old key',
+					type: 'httpHeaderAuth',
+					reason: 'confirmed-missing',
+					usedBy: [],
+				},
+			],
+		};
+		await writeFile(manifestPath, JSON.stringify(manifest));
+		await commitAndPushRemote(remote, 'Export with reasons');
+		await Container.get(WorkflowRepository).update(workflow.id, { name: 'Process order here' });
+
+		const preview = await changeService().getInstanceApplyPreview(owner, environments.apply.id);
+		const result = await service.apply(environments.apply.id, owner);
+
+		expect(preview.resources).toContainEqual(
+			expect.objectContaining({ key: `workflow:${workflow.id}`, change: 'modified' }),
+		);
+		assert(result.status === 'applied', JSON.stringify(result));
+		expect(await Container.get(WorkflowRepository).findOneBy({ id: workflow.id })).toMatchObject({
+			name: 'Process order',
+		});
 	});
 
 	it('applies a package whose workflow sits two folders deep', async () => {
@@ -1561,14 +1678,16 @@ describe('Promote and Apply', () => {
 		expect(await snapshotApplyState()).toEqual(before);
 	});
 
-	it('keeps the missing-manifest import error after a clear check', async () => {
+	it('refuses an Apply when the package directory holds no package', async () => {
 		const remote = await createRemote();
 		const environments = await createInstanceEnvironments(remote.bareDir);
 		await service.clone(environments.apply.id, owner);
 		await writeRemoteFile(remote, 'n8n/.gitkeep', '');
 		await commitAndPushRemote(remote, 'Add package directory');
 		const before = await snapshotApplyState();
-		await expect(service.apply(environments.apply.id, owner)).rejects.toThrow(/manifest/i);
+		await expect(service.apply(environments.apply.id, owner)).rejects.toThrow(
+			'The remote branch has no exported package to import. Promote to it first.',
+		);
 		expect(await snapshotApplyState()).toEqual(before);
 	});
 
@@ -2962,7 +3081,8 @@ describe('Missing dependencies of an Apply', () => {
 		const caller = await createWorkflow(
 			{
 				name: 'Caller',
-				nodes: [headerAuthNode(credential), executeWorkflowNode(helper.id)],
+				// The node keeps the name of the helper. The list does not use it.
+				nodes: [headerAuthNode(credential), executeWorkflowNode(helper.id, helper.name)],
 				connections: {},
 			},
 			alpha,
@@ -3231,11 +3351,12 @@ describe('Missing dependencies of an Apply', () => {
 		const check = await expectBlocked(owner, workflow);
 
 		expect(check).toMatchObject({ missingBindings: [], accessRequirements: [], conflicts: [] });
+		// No file and no credential on this instance gives the name.
 		expect(check.missingDependencies).toEqual([
 			{
 				kind: 'credential',
 				id: credential.id,
-				name: 'My key',
+				name: credential.id,
 				credentialType: 'httpHeaderAuth',
 				group: 'outside-access',
 				reason: 'not-on-branch',
@@ -3497,10 +3618,39 @@ describe('Missing dependencies of an Apply', () => {
 		// The Apply does not check the call, so it deletes a workflow that the caller still calls.
 		await apply([helper.id]);
 		expect(await workflows.existsBy({ id: helper.id })).toBe(false);
-		// Now neither this instance nor the branch holds the workflow, for every selection.
+		// Now neither this instance nor the branch holds the workflow, for every selection, so the
+		// list names it by its id.
 		expect((await loadApplyPreview(alpha.id)).check.missingDependencies).toEqual([
-			{ ...entry, group: 'outside-access', reason: 'not-on-branch', accessible: false },
+			{
+				...entry,
+				name: helper.id,
+				group: 'outside-access',
+				reason: 'not-on-branch',
+				accessible: false,
+			},
 		]);
+	});
+
+	it('names a called workflow that neither side holds by its name on this instance, only for a user who can read it', async () => {
+		const helper = await createWorkflow(
+			{ name: 'Helper', nodes: [], connections: {}, settings: { callerPolicy: 'any' } },
+			beta,
+		);
+		await exportCallers(
+			async (name) =>
+				await createWorkflow(
+					{ name, nodes: [executeWorkflowNode(helper.id)], connections: {} },
+					alpha,
+				),
+		);
+		await removeFromBranch(helper.id);
+		const helperRow = async (user?: User) =>
+			(await loadApplyPreview(alpha.id, user)).resources.find(
+				({ key }) => key === `workflow:${helper.id}`,
+			);
+
+		expect(await helperRow()).toMatchObject({ name: 'Helper', change: 'unchanged' });
+		expect(await helperRow(await createAlphaApplier())).toMatchObject({ name: helper.id });
 	});
 
 	it('lists a sub-workflow that this instance archives, and changes the preview revision with the list', async () => {
@@ -3796,6 +3946,25 @@ describe('Missing dependencies of an Apply', () => {
 	const headerCredentialData = { name: 'X-Token', value: 'secret' };
 
 	/** A credential of the personal project of the owner. The branch holds it without an owner project. */
+	/**
+	 * The nodes after an Apply that keeps a credential that the branch and this instance lack. The
+	 * node keeps the id, and the id is also its name, because no file names the credential.
+	 */
+	const withCredentialNamedById = (nodes: INode[]) =>
+		nodes.map((node) =>
+			node.credentials
+				? {
+						...node,
+						credentials: Object.fromEntries(
+							Object.entries(node.credentials).map(([type, details]) => [
+								type,
+								{ ...details, name: details.id },
+							]),
+						),
+					}
+				: node,
+		);
+
 	async function savePersonalCredential(name: string) {
 		return await saveCredential(
 			{ name, type: 'httpHeaderAuth', data: headerCredentialData },
@@ -3860,7 +4029,8 @@ describe('Missing dependencies of an Apply', () => {
 				{
 					kind: 'credential',
 					id: credential.id,
-					name: credential.name,
+					// Only a credential file on the branch gives the name of a deleted credential.
+					name: reason === 'not-on-branch' ? credential.id : credential.name,
 					credentialType: 'httpHeaderAuth',
 					group: 'outside-access',
 					reason,
@@ -3873,7 +4043,9 @@ describe('Missing dependencies of an Apply', () => {
 			expect(applied.counts.credentials).toEqual({ matched: 0, stubbed: 0, updated: 0 });
 			// Each node keeps the reference of the branch, and no project gets a credential.
 			for (const authored of [updated, created]) {
-				expect((await landed(authored)).nodes).toEqual(authored.nodes);
+				expect((await landed(authored)).nodes).toEqual(
+					reason === 'not-on-branch' ? withCredentialNamedById(authored.nodes) : authored.nodes,
+				);
 			}
 			expect(await credentialRows()).toEqual(rows);
 			// No result names the project that owns the credential.
@@ -4138,7 +4310,7 @@ describe('Missing dependencies of an Apply', () => {
 
 		assert(applied.status === 'applied', JSON.stringify(applied));
 		expect(applied.warnings).toEqual([]);
-		expect((await landed(workflow)).nodes).toEqual(workflow.nodes);
+		expect((await landed(workflow)).nodes).toEqual(withCredentialNamedById(workflow.nodes));
 		expect(await credentialRows()).toEqual(rows);
 	});
 
@@ -4189,7 +4361,7 @@ describe('Missing dependencies of an Apply', () => {
 			failed: 0,
 		});
 		const current = await landed(workflow);
-		expect(current.nodes).toEqual(branchNodes);
+		expect(current.nodes).toEqual(withCredentialNamedById(branchNodes));
 		// The Apply saved a new version, and the published one stays live.
 		expect(current.versionId).not.toBe(workflow.versionId);
 		expect(current).toMatchObject({ active: true, activeVersionId: workflow.activeVersionId });
@@ -4258,7 +4430,7 @@ describe('Missing dependencies of an Apply', () => {
 		const missing = {
 			kind: 'credential',
 			id: credential.id,
-			name: 'My key',
+			name: credential.id,
 			credentialType: 'httpHeaderAuth',
 			group: 'outside-access',
 			reason: 'not-on-branch',
@@ -4305,7 +4477,7 @@ describe('Missing dependencies of an Apply', () => {
 		expect(applied.counts.projects.deleted).toBe(1);
 		expect(applied.counts.credentials).toEqual({ matched: 0, stubbed: 0, updated: 0 });
 		expect(await projectRepository.findOneBy({ id: targetOnly.id })).toBeNull();
-		expect((await landed(workflow)).nodes).toEqual(workflow.nodes);
+		expect((await landed(workflow)).nodes).toEqual(withCredentialNamedById(workflow.nodes));
 		expect(await credentialRows()).toEqual(rows);
 	});
 });

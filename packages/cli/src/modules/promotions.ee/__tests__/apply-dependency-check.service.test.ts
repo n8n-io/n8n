@@ -1,5 +1,7 @@
+import type { CredentialsFinderService } from '@n8n/backend-services';
 import type { GlobalConfig } from '@n8n/config';
 import type {
+	CredentialsRepository,
 	Project,
 	SharedWorkflowRepository,
 	User,
@@ -17,6 +19,7 @@ import type {
 } from '@/modules/n8n-packages/io/directory/package-directory-inventory-reader';
 import type { BlockingIssue } from '@/modules/n8n-packages/n8n-packages.types';
 import type { ProjectService } from '@/services/project.service.ee';
+import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { ApplyDependencyCheckService } from '../apply-dependency-check.service';
 import type { WorkflowReference } from '../package-references';
@@ -36,11 +39,17 @@ describe('ApplyDependencyCheckService', () => {
 	const sharedWorkflowRepository = mock<SharedWorkflowRepository>();
 	const projectService = mock<ProjectService>();
 	const credentialsService = mock<CredentialsService>();
+	const credentialsRepository = mock<CredentialsRepository>();
+	const credentialsFinder = mock<CredentialsFinderService>();
+	const workflowFinder = mock<WorkflowFinderService>();
 	const service = new ApplyDependencyCheckService(
 		workflowRepository,
 		sharedWorkflowRepository,
 		projectService,
 		credentialsService,
+		credentialsRepository,
+		credentialsFinder,
+		workflowFinder,
 		mock<GlobalConfig>({ workflows: { callerPolicyDefaultOption: 'none' } }),
 	);
 
@@ -107,6 +116,29 @@ describe('ApplyDependencyCheckService', () => {
 		sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(new Map());
 		projectService.getProjectIdsWithScope.mockResolvedValue([]);
 		credentialsService.findUsageScopes.mockResolvedValue(new Map());
+		credentialsRepository.findNamesByIds.mockResolvedValue([]);
+		credentialsFinder.findCredentialIdsWithScopeForUser.mockImplementation(
+			async (ids) => new Set(ids),
+		);
+		workflowFinder.findWorkflowIdsWithScopeForUser.mockImplementation(async (ids) => new Set(ids));
+	});
+
+	it('reads the names on this instance of the referenced workflows that the user can read', async () => {
+		workflowRepository.findByIds.mockResolvedValue([
+			{ id: 'readable', name: 'Helper', isArchived: false },
+			{ id: 'hidden', name: 'Secret helper', isArchived: false },
+		] as WorkflowEntity[]);
+		workflowFinder.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set(['readable']));
+		const references = ['readable', 'hidden'].map((id) => ({ id, workflows: [] }));
+
+		const result = await facts({ references });
+
+		expect(workflowFinder.findWorkflowIdsWithScopeForUser).toHaveBeenCalledWith(
+			['readable', 'hidden'],
+			expect.anything(),
+			['workflow:read'],
+		);
+		expect([...result.workflowNames]).toEqual([['readable', 'Helper']]);
 	});
 
 	it('gives the default caller policy and the applied workflows, and reads no workflow without a reference', async () => {
@@ -192,6 +224,41 @@ describe('ApplyDependencyCheckService', () => {
 		expect([...result.unusableCredentials]).toEqual([['unshared', 'project']]);
 	});
 
+	it('reads the names on this instance of the unresolved credentials that the user can read', async () => {
+		credentialsRepository.findNamesByIds.mockResolvedValue([{ id: 'unshared', name: 'My key' }]);
+
+		const result = await facts({
+			missingCredentialIds: [],
+			issues: [
+				{ type: 'credential-unresolved', kind: 'not_found', sourceId: 'unshared', usedBy: [] },
+				{ type: 'credential-unresolved', kind: 'type_mismatch', sourceId: 'other', usedBy: [] },
+				{ type: 'credential-unresolved', kind: 'not_found', sourceId: 'unshared', usedBy: [] },
+			],
+		});
+
+		expect(credentialsRepository.findNamesByIds).toHaveBeenCalledWith(['unshared', 'other']);
+		expect([...result.credentialNames]).toEqual([['unshared', 'My key']]);
+	});
+
+	it('reads no name of an unresolved credential that the user cannot read', async () => {
+		credentialsFinder.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set(['other']));
+
+		await facts({
+			missingCredentialIds: [],
+			issues: [
+				{ type: 'credential-unresolved', kind: 'not_found', sourceId: 'unshared', usedBy: [] },
+				{ type: 'credential-unresolved', kind: 'type_mismatch', sourceId: 'other', usedBy: [] },
+			],
+		});
+
+		expect(credentialsFinder.findCredentialIdsWithScopeForUser).toHaveBeenCalledWith(
+			['unshared', 'other'],
+			expect.anything(),
+			['credential:read'],
+		);
+		expect(credentialsRepository.findNamesByIds).toHaveBeenCalledWith(['other']);
+	});
+
 	it('reads the state and the owner project of a referenced workflow that the Apply does not import', async () => {
 		workflowRepository.findByIds.mockResolvedValue([
 			workflowRow('target', { isArchived: true, settings: { callerPolicy: 'any' } }),
@@ -206,7 +273,7 @@ describe('ApplyDependencyCheckService', () => {
 		});
 
 		expect(workflowRepository.findByIds).toHaveBeenCalledWith(['target', 'orphan'], {
-			fields: ['isArchived', 'settings'],
+			fields: ['name', 'isArchived', 'settings'],
 		});
 		expect([...result.instanceWorkflows]).toEqual([
 			['target', { isArchived: true, settings: { callerPolicy: 'any' }, projectId: 'gamma' }],
@@ -306,7 +373,7 @@ describe('ApplyDependencyCheckService', () => {
 		const open = await facts({ references, removedIds: ['removed'], selectionOpen: true });
 
 		expect(workflowRepository.findByIds).toHaveBeenCalledWith(['applied', 'removed', 'other'], {
-			fields: ['isArchived', 'settings'],
+			fields: ['name', 'isArchived', 'settings'],
 		});
 		expect([...open.instanceWorkflows.keys()]).toEqual(['applied', 'removed']);
 		expect([...open.selectableWorkflowIds]).toEqual(['applied', 'removed']);
@@ -314,7 +381,7 @@ describe('ApplyDependencyCheckService', () => {
 		const known = await facts({ references, removedIds: ['removed'] });
 
 		expect(workflowRepository.findByIds).toHaveBeenLastCalledWith(['removed', 'other'], {
-			fields: ['isArchived', 'settings'],
+			fields: ['name', 'isArchived', 'settings'],
 		});
 		expect(known.selectableWorkflowIds.size).toBe(0);
 	});

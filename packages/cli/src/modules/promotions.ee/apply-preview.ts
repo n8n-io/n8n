@@ -467,13 +467,10 @@ function addCredentialRules(
 	);
 	const files = new Map(inventory.credentials.map((file) => [file.credential.id, file]));
 	const workflowsById = new Map(inventory.workflows.map((workflow) => [workflow.id, workflow]));
-	// A workflow file holds no credential name, so a credential without a file takes the name of
-	// its requirement row.
-	const rowNames = new Map(
-		(plan.manifest.requirements?.credentials ?? []).map(({ id, name }) => [id, name ?? id]),
-	);
+	// A workflow file holds no credential name. A credential without a file takes its name on this
+	// instance when the user can read it, and its id otherwise.
 	const nameOf = (sourceId: string, { file }: CredentialReference) =>
-		file?.credential.name ?? rowNames.get(sourceId) ?? sourceId;
+		file?.credential.name ?? dependencies.credentialNames.get(sourceId) ?? sourceId;
 
 	for (const reference of credentials) {
 		const { sourceId, expectedTypes, file, workflows } = reference;

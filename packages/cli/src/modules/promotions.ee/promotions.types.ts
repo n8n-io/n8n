@@ -9,6 +9,7 @@ import type {
 import { z } from 'zod';
 
 import type { PackageFile } from './base-branch-files';
+import type { DerivedPackage } from './derived-package';
 
 export type PromotionGitApplySettings = z.infer<typeof promotionGitApplySettingsSchema>;
 export type PromotionGitPromoteSettings = z.infer<typeof promotionGitPromoteSettingsSchema>;
@@ -91,6 +92,8 @@ export type PackageCommit = Readonly<{
 	listFiles: () => Promise<Map<string, string>>;
 	/** Reads files by repository path. Paths that the commit does not hold are left out. */
 	readFiles: (paths: readonly string[]) => Promise<Map<string, string>>;
+	/** The whole package derived at the commit, with the import limits. `null` without a package. */
+	readPackage: () => Promise<DerivedPackage | null>;
 }>;
 
 /**

@@ -26,11 +26,9 @@ import { diffDataTableSchema } from '@/modules/n8n-packages/entities/data-table/
 import { gitBlobSha } from '@/modules/n8n-packages/io/hashing-package-writer';
 import { PACKAGE_ENTITY_LAYOUT, entityIdOfSegment } from '@/modules/n8n-packages/io/manifest-entry';
 import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
-import { MANIFEST_FILE } from '@/modules/n8n-packages/spec/constants';
-import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
-import { PACKAGE_SUBFOLDER } from './constants';
+import { NO_APPLY_PACKAGE_MESSAGE } from './constants';
 import {
 	blobsByPath,
 	indexSide,
@@ -38,7 +36,6 @@ import {
 	resourceKey,
 	type SideIndex,
 	parseBranchJson,
-	parsePackageManifest,
 	previewEnvironment,
 	previewSource,
 	scopeManifestToProject,
@@ -99,9 +96,7 @@ export class PromotionChangeService {
 	private async getApplyPreview(user: User, projectId: string): Promise<PromotionPreview> {
 		const branch = await this.promotionsService.readBranchPackage(projectId, 'apply');
 		if (branch.commitSha === null) {
-			throw new BadRequestError(
-				'The remote branch has no exported package to import. Promote to it first.',
-			);
+			throw new BadRequestError(NO_APPLY_PACKAGE_MESSAGE);
 		}
 		const [files, instance] = await Promise.all([
 			this.promotionsService.readApplyPackageAtCommit(projectId, branch.commitSha),
@@ -162,14 +157,15 @@ export class PromotionChangeService {
 						commitSha,
 						paths,
 					);
-		const manifestPath = `${PACKAGE_SUBFOLDER}/${MANIFEST_FILE}`;
 		// Promote lists the project's own credentials that the user can select. Details show no other.
 		const selectableCredentialIds =
 			direction === 'promote'
 				? await this.credentialSelection.findSelectableIds(user, projectId)
 				: [];
-		const [branchFiles, instance] = await Promise.all([
-			readBranch([manifestPath]),
+		const [branchPackage, instance] = await Promise.all([
+			commitSha === null
+				? null
+				: this.promotionsService.readBranchPackageAtCommit(projectId, direction, commitSha),
 			exportInstancePackage(this.packagesService, user, [projectId], {
 				// Keep the content of the requested resources only. Variables match by name, not by ID.
 				keepContent: (path) =>
@@ -180,7 +176,8 @@ export class PromotionChangeService {
 				credentialIds: selectableCredentialIds.filter((id) => requestedIds.has(id)),
 			}),
 		]);
-		const branchManifest = parseBranchManifest(branchFiles.get(manifestPath), projectId);
+		const branchManifest =
+			branchPackage && scopeManifestToProject(branchPackage.manifest, projectId);
 		const ownedCredentials = direction === 'promote';
 		const visibleCredentialIds = new Set(selectableCredentialIds);
 		const branchIndex = indexSide(
@@ -234,10 +231,9 @@ export class PromotionChangeService {
 		const requestedIds = new Set(keys.map((key) => key.slice(key.indexOf(':') + 1)));
 		const readBranch = async (paths: readonly string[]) =>
 			await this.promotionsService.readInstanceApplyFilesAtCommit(environmentId, commitSha, paths);
-		const manifestPath = `${PACKAGE_SUBFOLDER}/${MANIFEST_FILE}`;
 		const teamProjectIds = await this.projectRepository.findTeamProjectIds();
-		const [branchFiles, instance] = await Promise.all([
-			readBranch([manifestPath]),
+		const [branchPackage, instance] = await Promise.all([
+			this.promotionsService.readInstanceApplyPackageAtCommit(environmentId, commitSha),
 			exportInstancePackage(this.packagesService, user, teamProjectIds, {
 				// Keep the content of the requested resources only. Variables match by name, not by ID.
 				keepContent: (path) =>
@@ -245,7 +241,7 @@ export class PromotionChangeService {
 					path.includes(`/${PACKAGE_ENTITY_LAYOUT.variables.directory}/`),
 			}),
 		]);
-		const branchManifest = parsePackageManifest(branchFiles.get(manifestPath));
+		const branchManifest = branchPackage?.manifest ?? null;
 		const branchProjectIds = new Set(branchManifest?.projects?.map(({ id }) => id));
 		const projectIds = [...new Set([...teamProjectIds, ...branchProjectIds])];
 		const branchIndex = indexProjects(
@@ -410,12 +406,6 @@ export async function unreadableCredentialKeys(
 		if (!canRead) hidden.add(key);
 	}
 	return hidden;
-}
-
-/** Parses the branch manifest and keeps this project's part. `null` when the file is missing or invalid. */
-function parseBranchManifest(raw: string | undefined, projectId: string): PackageManifest | null {
-	const manifest = parsePackageManifest(raw);
-	return manifest && scopeManifestToProject(manifest, projectId);
 }
 
 /** Entity directories end with `-<id>`, and the entity file sits inside that directory. */

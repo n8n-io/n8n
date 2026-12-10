@@ -10,6 +10,7 @@ import {
 	mockInstance,
 	testDb,
 } from '@n8n/backend-test-utils';
+import type { Logger } from '@n8n/backend-common';
 import type { Person } from '@n8n/db';
 import {
 	CredentialsRepository,
@@ -35,6 +36,7 @@ import {
 	buildWorkflowReferencingCredential,
 	executeWorkflowNode,
 } from '@/modules/n8n-packages/__tests__/utils/test-builders';
+import { PackageImportConfig } from '@/modules/n8n-packages/n8n-packages.config';
 import { SourceControlPreferencesService } from '@/modules/source-control.ee/source-control-preferences.service.ee';
 import { saveCredential, shareCredentialWithProjects } from '@test-integration/db/credentials';
 import { createOwner, createUserShell } from '@test-integration/db/users';
@@ -50,6 +52,7 @@ import type { GitLabMergeRequest } from '../git-hosts/gitlab-merge-request.types
 import { PromotionReviewHostResolver } from '../promotion-review-host.resolver';
 import { PromotionSettingsService } from '../promotion-settings.service';
 import { PromotionWorkingDirectoryService } from '../promotion-working-directory.service';
+import { PromotionReviewChangesService } from '../promotion-review-changes.service';
 import { PromotionsService } from '../promotions.service';
 
 import { createFixtureGit, createGitRemoteSeed, type TestRemote } from './utils/git-remote-fixture';
@@ -218,19 +221,25 @@ async function dropReviewRefs(iid: number, branchName: string) {
 	await remote.raw(['gc', '--prune=now', '--quiet']);
 }
 
-/** Commits on `main` of the remote from a temporary clone, as a push on the host does. */
-async function commitOnMain(change: (folder: string) => Promise<void>) {
+/** Commits on a branch of the remote from a temporary clone, and returns the new head. */
+async function commitOnBranch(branchName: string, change: (folder: string) => Promise<void>) {
 	const folder = await mkdtemp(path.join(tmpdir(), 'promotion-review-changes-clone-'));
 	try {
-		await createFixtureGit().clone(remoteFolder, folder, ['--branch', 'main']);
+		await createFixtureGit().clone(remoteFolder, folder, ['--branch', branchName]);
 		const git = createFixtureGit(folder);
 		await change(folder);
 		await git.raw(['add', '--all']);
 		await git.raw([...author, 'commit', '--allow-empty', '-m', 'Edit on the host']);
-		await git.raw(['push', 'origin', 'HEAD:refs/heads/main']);
+		await git.raw(['push', 'origin', `HEAD:refs/heads/${branchName}`]);
+		return (await git.revparse(['HEAD'])).trim();
 	} finally {
 		await rm(folder, { recursive: true, force: true });
 	}
+}
+
+/** Commits on `main` of the remote, as a push on the host does. */
+async function commitOnMain(change: (folder: string) => Promise<void>) {
+	await commitOnBranch('main', change);
 }
 
 /** Rebases the review branch onto `main` of the remote, as the GitLab rebase button does. */
@@ -245,6 +254,14 @@ async function rebaseOnHost({ iid, branchName }: { iid: number; branchName: stri
 	} finally {
 		await rm(folder, { recursive: true, force: true });
 	}
+}
+
+/** Adds a commit to the review branch on the host, as a push from another clone does. */
+async function commitOnReview(
+	{ iid, branchName }: { iid: number; branchName: string },
+	change: (folder: string) => Promise<void>,
+) {
+	await moveReviewHead(iid, await commitOnBranch(branchName, change));
 }
 
 const changesOf = async (reviewId: string, user: Person = owner): Promise<PromotionReviewChanges> =>
@@ -962,19 +979,107 @@ const writeUnreadableManifest = async (folder: string) => {
 	await writeFile(path.join(folder, 'n8n', 'manifest.json'), '{ not json');
 };
 
-it('refuses a promote when the manifest of the target branch cannot be read', async () => {
+const writeBrokenTag = async (folder: string) => {
+	await mkdir(path.join(folder, 'n8n', 'tags', 'broken-t1'), { recursive: true });
+	await writeFile(path.join(folder, 'n8n', 'tags', 'broken-t1', 'tag.json'), 'not json');
+};
+
+it('refuses a promote when a file on the target branch cannot be read, and names the file', async () => {
 	const project = await createTeamProject('Sales', owner);
 	await createWorkflow({ name: 'Quote', nodes: [], connections: {} }, project);
-	await commitOnMain(writeUnreadableManifest);
+	await commitOnMain(writeBrokenTag);
 	const mainBefore = (await createFixtureGit(remoteFolder).revparse(['main'])).trim();
 
-	await expect(promote('Changes')).rejects.toMatchObject({
-		httpStatusCode: 400,
-		message: expect.stringContaining('"n8n/manifest.json" on the branch is not readable'),
-	});
+	await expect(promote('Changes')).rejects.toThrow(
+		'Package tag file at tags/broken-t1/tag.json is not valid JSON.',
+	);
 	expect(hostMergeRequests.size).toBe(0);
 	expect((await createFixtureGit(remoteFolder).raw(['branch', '--list'])).trim()).toBe('* main');
 	expect((await createFixtureGit(remoteFolder).revparse(['main'])).trim()).toBe(mainBefore);
+}, 60_000);
+
+it('warns when a file in the review cannot be read, and logs the file', async () => {
+	const project = await createTeamProject('Sales', owner);
+	await createWorkflow({ name: 'Quote', nodes: [], connections: {} }, project);
+	const review = await promote('Changes');
+	await commitOnReview(review, writeBrokenTag);
+	const { logger } = Container.get(PromotionReviewChangesService) as unknown as { logger: Logger };
+	const warn = vi.spyOn(logger, 'warn');
+	onTestFinished(() => warn.mockRestore());
+
+	expect(await changesOf(review.reviewId)).toMatchObject({
+		resources: [],
+		dependencies: [],
+		warnings: ['headManifestUnreadable'],
+	});
+	expect(warn).toHaveBeenCalledWith(
+		'Could not read the package of a promotion review',
+		expect.objectContaining({
+			reviewId: review.reviewId,
+			side: 'head',
+			error: expect.stringContaining('tags/broken-t1/tag.json'),
+		}),
+	);
+}, 60_000);
+
+it('warns when the review head holds package files but no manifest.json', async () => {
+	const project = await createTeamProject('Sales', owner);
+	await createWorkflow({ name: 'Quote', nodes: [], connections: {} }, project);
+	const review = await promote('Changes');
+	await commitOnReview(review, async (folder) => {
+		await rm(path.join(folder, 'n8n', 'manifest.json'));
+	});
+	const { logger } = Container.get(PromotionReviewChangesService) as unknown as { logger: Logger };
+	const warn = vi.spyOn(logger, 'warn');
+	onTestFinished(() => warn.mockRestore());
+
+	expect(await changesOf(review.reviewId)).toMatchObject({
+		resources: [],
+		dependencies: [],
+		warnings: ['headManifestUnreadable'],
+	});
+	expect(warn).toHaveBeenCalledWith(
+		'Could not read the package of a promotion review',
+		expect.objectContaining({ side: 'head', error: 'Package is missing manifest.json.' }),
+	);
+}, 60_000);
+
+it('fails the details of a review with 400 when a file in the review cannot be read', async () => {
+	const project = await createTeamProject('Sales', owner);
+	const quote = await createWorkflow({ name: 'Quote', nodes: [], connections: {} }, project);
+	const review = await promote('Changes');
+	const { baselineCommitSha } = await changesOf(review.reviewId);
+	await commitOnReview(review, writeBrokenTag);
+	const headCommitSha = hostMergeRequests.get(review.iid)?.sha;
+
+	const response = await server
+		.authAgentFor(owner)
+		.post(`/promotions/reviews/${review.reviewId}/changes/details`)
+		.send({ baselineCommitSha, headCommitSha, keys: [`workflow:${quote.id}`] })
+		.expect(400);
+
+	expect(response.body.message).toBe(
+		'Package tag file at tags/broken-t1/tag.json is not valid JSON.',
+	);
+}, 60_000);
+
+it('fails to list the changes of a review over the import limits', async () => {
+	const project = await createTeamProject('Sales', owner);
+	await createWorkflow({ name: 'Quote', nodes: [], connections: {} }, project);
+	const review = await promote('Changes');
+	const config = Container.get(PackageImportConfig);
+	const { maxEntries } = config;
+	config.maxEntries = 1;
+	onTestFinished(() => {
+		config.maxEntries = maxEntries;
+	});
+
+	const response = await server
+		.authAgentFor(owner)
+		.get(`/promotions/reviews/${review.reviewId}/changes`)
+		.expect(400);
+
+	expect(response.body.message).toBe('Package contains too many entries');
 }, 60_000);
 
 it('lists nothing when the recorded base of a closed review has an unreadable manifest', async () => {

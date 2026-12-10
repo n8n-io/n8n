@@ -92,6 +92,8 @@ const consumer = (project: typeof ALPHA, ...ids: string[]) => ({
 const NO_ACCESS: ApplyDependencyFacts = {
 	credentialProjectIds: new Set(),
 	unusableCredentials: new Map(),
+	credentialNames: new Map(),
+	workflowNames: new Map(),
 	appliedWorkflowIds: new Set(),
 	removedWorkflowIds: new Set(),
 	selectableWorkflowIds: new Set(),
@@ -472,23 +474,13 @@ describe('toPreviewCheck: missing dependencies', () => {
 
 	it.each([
 		['a file at the top level', [credentialFile('cred-1', null, 'GitHub key')], 'GitHub key'],
-		['no file', [], 'Row name'],
+		['no file', [], 'cred-1'],
 	])(
 		'lists a missing credential with %s only in the list as not on the branch, reports no conflict, and does not stop on it',
 		(_case, credentials, name) => {
 			const check = checkPackage({
 				workflows: [usesCredential('wf-1', ALPHA.id)],
 				credentials,
-				requirements: {
-					credentials: [
-						{
-							id: 'cred-1',
-							name: 'Row name',
-							type: 'githubApi',
-							usedBy: [{ kind: 'workflow', id: 'wf-1' }],
-						},
-					],
-				},
 				issues: [credentialIssue('cred-1', ['wf-1'])],
 				// Access to the projects does not help: the credential has no owner project.
 				dependencies: { credentialProjectIds: new Set([ALPHA.id, BETA.id]) },
@@ -517,7 +509,7 @@ describe('toPreviewCheck: missing dependencies', () => {
 		},
 	);
 
-	it('names a credential without a file and without a requirement row by its id', () => {
+	it('names a credential that neither the branch nor this instance holds by its id', () => {
 		const check = checkPackage({
 			workflows: [usesCredential('wf-1', ALPHA.id)],
 			issues: [credentialIssue('cred-1', ['wf-1'])],
@@ -575,100 +567,84 @@ describe('toPreviewCheck: missing dependencies', () => {
 	});
 
 	describe.each([
-		[
-			'the name of its requirement row',
-			{
-				credentials: [
-					{
-						id: 'cred-1',
-						name: 'Row name',
-						type: 'githubApi',
-						usedBy: [{ kind: 'workflow' as const, id: 'wf-1' }],
-					},
+		['its name on this instance', new Map([['cred-1', 'Local name']]), 'Local name'],
+		['its id, when this instance gives no name', new Map<string, string>(), 'cred-1'],
+	])('a credential without a file on the branch takes %s', (_case, credentialNames, name) => {
+		/** A workflow file of a branch holds the id of a credential, without its name. */
+		const usesCredentialOfBranch = (id: string) =>
+			workflow(id, ALPHA.id, [
+				node('Request', {
+					credentials: { githubApi: { id: 'cred-1' } as INodeCredentialsDetails },
+				}),
+			]);
+		const checkWithIssue = (
+			failure: Partial<Extract<BlockingIssue, { type: 'credential-unresolved' }>>,
+		) =>
+			checkPackage({
+				workflows: [usesCredentialOfBranch('wf-1')],
+				dependencies: { credentialNames },
+				issues: [credentialIssue('cred-1', ['wf-1'], failure)],
+			});
+
+		it('in the access requirement of a credential that the project cannot use', () => {
+			const check = checkWithIssue({ reason: 'access-required' });
+
+			expect(check.accessRequirements).toEqual([
+				{
+					kind: 'credential',
+					code: 'access-required',
+					sourceId: 'cred-1',
+					name,
+					credentialType: 'githubApi',
+					consumers: [consumer(ALPHA, 'wf-1')],
+				},
+			]);
+			expect(check.missingDependencies).toEqual([
+				{
+					...credentialEntry,
+					name,
+					...needsAction,
+					reason: 'not-shared',
+					consumers: [consumer(ALPHA, 'wf-1')],
+				},
+			]);
+		});
+
+		it.each([
+			['type-mismatch', { kind: 'type_mismatch', actualType: 'gitlabApi' }],
+			['unknown-type', { kind: 'unknown_type' }],
+			['incompatible-usage-scope', { reason: 'incompatible-usage-scope' }],
+		] as const)('in the conflict %s', (code, failure) => {
+			const check = checkWithIssue(failure);
+
+			expect(check.conflicts).toEqual([
+				expect.objectContaining({ kind: 'credential', code, sourceId: 'cred-1', name }),
+			]);
+			expect(check.missingDependencies).toEqual([
+				expect.objectContaining({ id: 'cred-1', name, reason: code }),
+			]);
+		});
+
+		it('in the conflict of an id that the workflows use with two types', () => {
+			const check = checkPackage({
+				workflows: [
+					workflow('wf-1', ALPHA.id, [
+						node('Request', {
+							credentials: {
+								githubApi: { id: 'cred-1' } as INodeCredentialsDetails,
+								gitlabApi: { id: 'cred-1' } as INodeCredentialsDetails,
+							},
+						}),
+					]),
 				],
-			},
-			'Row name',
-		],
-		['its id, when no requirement row names it', {}, 'cred-1'],
-	])(
-		'a credential that this instance holds, without a file on the branch, takes %s',
-		(_case, requirements, name) => {
-			/** A workflow file of a branch holds the id of a credential, without its name. */
-			const usesCredentialOfBranch = (id: string) =>
-				workflow(id, ALPHA.id, [
-					node('Request', {
-						credentials: { githubApi: { id: 'cred-1' } as INodeCredentialsDetails },
-					}),
-				]);
-			const checkWithIssue = (
-				failure: Partial<Extract<BlockingIssue, { type: 'credential-unresolved' }>>,
-			) =>
-				checkPackage({
-					workflows: [usesCredentialOfBranch('wf-1')],
-					requirements,
-					issues: [credentialIssue('cred-1', ['wf-1'], failure)],
-				});
-
-			it('in the access requirement of a credential that the project cannot use', () => {
-				const check = checkWithIssue({ reason: 'access-required' });
-
-				expect(check.accessRequirements).toEqual([
-					{
-						kind: 'credential',
-						code: 'access-required',
-						sourceId: 'cred-1',
-						name,
-						credentialType: 'githubApi',
-						consumers: [consumer(ALPHA, 'wf-1')],
-					},
-				]);
-				expect(check.missingDependencies).toEqual([
-					{
-						...credentialEntry,
-						name,
-						...needsAction,
-						reason: 'not-shared',
-						consumers: [consumer(ALPHA, 'wf-1')],
-					},
-				]);
+				dependencies: { credentialNames },
 			});
 
-			it.each([
-				['type-mismatch', { kind: 'type_mismatch', actualType: 'gitlabApi' }],
-				['unknown-type', { kind: 'unknown_type' }],
-				['incompatible-usage-scope', { reason: 'incompatible-usage-scope' }],
-			] as const)('in the conflict %s', (code, failure) => {
-				const check = checkWithIssue(failure);
-
-				expect(check.conflicts).toEqual([
-					expect.objectContaining({ kind: 'credential', code, sourceId: 'cred-1', name }),
-				]);
-				expect(check.missingDependencies).toEqual([
-					expect.objectContaining({ id: 'cred-1', name, reason: code }),
-				]);
-			});
-
-			it('in the conflict of an id that the workflows use with two types', () => {
-				const check = checkPackage({
-					workflows: [
-						workflow('wf-1', ALPHA.id, [
-							node('Request', {
-								credentials: {
-									githubApi: { id: 'cred-1' } as INodeCredentialsDetails,
-									gitlabApi: { id: 'cred-1' } as INodeCredentialsDetails,
-								},
-							}),
-						]),
-					],
-					requirements,
-				});
-
-				expect(check.conflicts).toEqual([
-					expect.objectContaining({ code: 'conflicting-types', sourceId: 'cred-1', name }),
-				]);
-			});
-		},
-	);
+			expect(check.conflicts).toEqual([
+				expect.objectContaining({ code: 'conflicting-types', sourceId: 'cred-1', name }),
+			]);
+		});
+	});
 
 	it('gives an empty name to a reference without an id when the workflow file holds no name', () => {
 		const check = checkPackage({
