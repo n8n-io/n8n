@@ -9,7 +9,7 @@ import { VIEWS } from '@n8n/frontend-constants/views';
 import WorkflowCard from '@/app/components/WorkflowCard.vue';
 import type { WorkflowResource } from '@/Interface';
 import type { IUser } from '@n8n/rest-api-client/api/users';
-import type { FrontendSettings } from '@n8n/api-types';
+import type { FrontendSettings, WorkflowSelfHealingStatus } from '@n8n/api-types';
 import * as vueRouter from 'vue-router';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import type { ProjectListItem } from '@/features/collaboration/projects/projects.types';
@@ -28,11 +28,38 @@ import { SURFACE_MCP_ONBOARDING_MODAL_KEY } from '@/experiments/surfaceMcpToNewC
 // Experiment cleanup: remove with openWorkflowInAssistant.
 import { useOpenWorkflowInAssistantStore } from '@/experiments/openWorkflowInAssistant/stores/openWorkflowInAssistant.store';
 import { INSTANCE_AI_NEW_VIEW } from '@/features/ai/instanceAi/constants';
+import { INBOX_VIEW } from '@n8n/frontend-constants/inbox';
+import {
+	PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
+	SELF_HEALING_CONFIGURATION_VIEW,
+} from '@n8n/frontend-constants/self-healing';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { getWorkflowSelfHealingStatuses } from '@/features/shared/selfHealing/selfHealing.api';
+import { setSelfHealingAvailability } from '@/features/shared/selfHealing/selfHealing.test.utils';
+import {
+	clearSelfHealingStatusCache,
+	useSelfHealingStatus,
+} from '@/features/shared/selfHealing/useSelfHealingStatus';
 
-vi.mock('vue-router', () => {
+const { track } = vi.hoisted(() => ({
+	track: vi.fn(),
+}));
+
+vi.mock('@n8n/composables/useTelemetry', () => ({
+	useTelemetry: () => ({ track }),
+}));
+
+vi.mock('@/features/shared/selfHealing/selfHealing.api', () => ({
+	getWorkflowSelfHealingStatuses: vi.fn(),
+	getExecutionSelfHealingStatuses: vi.fn(),
+}));
+
+vi.mock('vue-router', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('vue-router')>();
 	const push = vi.fn();
 	const resolve = vi.fn().mockReturnValue({ href: '' });
 	return {
+		...actual,
 		useRouter: () => ({
 			push,
 			resolve,
@@ -41,7 +68,7 @@ vi.mock('vue-router', () => {
 			params: {},
 			location: {},
 		}),
-		RouterLink: vi.fn(),
+		RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' },
 	};
 });
 
@@ -1668,6 +1695,376 @@ describe('WorkflowCard', () => {
 		it('shows no indicator when not published and no publicationStatus', () => {
 			const { queryByTestId } = renderCard({ activeVersionId: null });
 			expect(queryByTestId('workflow-card-publish-indicator')).toBeNull();
+		});
+	});
+
+	describe('Self-healing', () => {
+		const teamHomeProject = {
+			id: 'proj-team',
+			name: 'Engineering',
+			type: ProjectTypes.Team,
+			icon: null,
+		};
+
+		const personalHomeProject = {
+			id: 'proj-personal',
+			name: 'Personal',
+			type: ProjectTypes.Personal,
+			icon: null,
+		};
+
+		async function seedStatus(workflowId: string, status?: WorkflowSelfHealingStatus) {
+			vi.mocked(getWorkflowSelfHealingStatuses).mockResolvedValue(
+				status ? { [workflowId]: status } : {},
+			);
+			await useSelfHealingStatus().fetchWorkflowStatuses([workflowId]);
+		}
+
+		async function openCardMenu(getByTestId: (id: string) => HTMLElement) {
+			const toggle = within(getByTestId('workflow-card-actions')).getByRole('button');
+			await userEvent.click(toggle);
+			const menuId = toggle.getAttribute('aria-controls');
+			const menu = menuId ? document.querySelector<HTMLElement>(`#${menuId}`) : null;
+			if (!menu) throw new Error('Actions dropdown menu did not open');
+			return menu;
+		}
+
+		beforeEach(() => {
+			clearSelfHealingStatusCache();
+			setSelfHealingAvailability();
+			usersStore.currentUserId = 'user-1';
+			projectsStore.myProjects = [
+				{
+					id: 'proj-team',
+					name: 'Engineering',
+					type: ProjectTypes.Team,
+					scopes: ['project:read', 'project:update'],
+				} as ProjectListItem,
+				{
+					id: 'proj-personal',
+					name: 'Personal',
+					type: ProjectTypes.Personal,
+					role: 'project:personalOwner',
+					scopes: ['project:read'],
+				} as ProjectListItem,
+			];
+		});
+
+		afterEach(() => {
+			clearSelfHealingStatusCache();
+			setSelfHealingAvailability({ setting: false });
+		});
+
+		it('shows the grey shield when self-healing covers the workflow with no open fixes', async () => {
+			await seedStatus('1', {
+				covered: true,
+				configurationId: 7,
+				openFixCount: 0,
+				latestOpenFix: null,
+			});
+
+			const { getByTestId, queryByTestId } = renderComponent({
+				props: { data: createWorkflow({ homeProject: teamHomeProject }) },
+			});
+
+			const shield = getByTestId('workflow-card-self-healing-shield');
+			expect(shield).toBeVisible();
+			expect(shield).toHaveAttribute('aria-label', 'Self-healing enabled');
+			expect(shield).toHaveAttribute('tabindex', '0');
+			expect(queryByTestId('workflow-card-self-healing-fixes')).not.toBeInTheDocument();
+		});
+
+		it.each([
+			['1 fix to review', 1],
+			['2 fixes to review', 2],
+		])(
+			'shows "%s" badge link instead of the shield and tracks Inbox entry on click',
+			async (label, openFixCount) => {
+				const latestOpenFix = {
+					resultId: 'res-42',
+					projectId: 'proj-team',
+					workflowId: '1',
+				};
+				await seedStatus('1', {
+					covered: true,
+					configurationId: 7,
+					openFixCount,
+					latestOpenFix,
+				});
+
+				const { getByTestId, queryByTestId } = renderComponent({
+					props: { data: createWorkflow({ homeProject: teamHomeProject }) },
+				});
+
+				expect(queryByTestId('workflow-card-self-healing-shield')).not.toBeInTheDocument();
+				const badgeLink = getByTestId('workflow-card-self-healing-fixes');
+				expect(badgeLink.tagName).toBe('A');
+				expect(badgeLink).toHaveTextContent(label);
+				expect(JSON.parse(badgeLink.getAttribute('data-to') ?? '')).toEqual({
+					name: 'InboxAssistantResult',
+					params: { resultId: 'res-42' },
+					query: { projectId: 'proj-team', workflowId: '1' },
+				});
+
+				await userEvent.click(badgeLink);
+
+				expect(track).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.SELF_HEALING.USER_CLICKED_SELF_HEALING_ENTRY_POINT,
+					{
+						source: 'workflow_card_badge',
+						action: 'view_fix',
+						project_id: 'proj-team',
+						workflow_id: '1',
+						result_id: 'res-42',
+					},
+				);
+				expect(router.push).not.toHaveBeenCalled();
+			},
+		);
+
+		it('attributes sub-workflow fix badge clicks to the clicked card while linking to the parent result', async () => {
+			await seedStatus('sub-1', {
+				covered: false,
+				configurationId: null,
+				openFixCount: 1,
+				latestOpenFix: {
+					resultId: 'res-parent',
+					projectId: 'proj-team',
+					workflowId: 'parent-1',
+				},
+			});
+
+			const { getByTestId } = renderComponent({
+				props: { data: createWorkflow({ id: 'sub-1', homeProject: teamHomeProject }) },
+			});
+
+			const badgeLink = getByTestId('workflow-card-self-healing-fixes');
+			expect(JSON.parse(badgeLink.getAttribute('data-to') ?? '')).toEqual({
+				name: 'InboxAssistantResult',
+				params: { resultId: 'res-parent' },
+				query: { projectId: 'proj-team', workflowId: 'parent-1' },
+			});
+
+			await userEvent.click(badgeLink);
+
+			expect(track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.SELF_HEALING.USER_CLICKED_SELF_HEALING_ENTRY_POINT,
+				{
+					source: 'workflow_card_badge',
+					action: 'view_fix',
+					project_id: 'proj-team',
+					workflow_id: 'sub-1',
+					result_id: 'res-parent',
+				},
+			);
+		});
+
+		it('falls back to the Inbox root link when open fixes exist without a latest fix target', async () => {
+			await seedStatus('1', {
+				covered: true,
+				configurationId: 7,
+				openFixCount: 1,
+				latestOpenFix: null,
+			});
+
+			const { getByTestId } = renderComponent({
+				props: { data: createWorkflow({ homeProject: teamHomeProject }) },
+			});
+
+			const badgeLink = getByTestId('workflow-card-self-healing-fixes');
+			expect(JSON.parse(badgeLink.getAttribute('data-to') ?? '')).toEqual({ name: INBOX_VIEW });
+		});
+
+		it('hides the menu action until workflow self-healing status has loaded', async () => {
+			const { getByTestId } = renderComponent({
+				props: { data: createWorkflow({ homeProject: teamHomeProject }) },
+			});
+
+			const menuBeforeLoad = await openCardMenu(getByTestId);
+			expect(
+				within(menuBeforeLoad).queryByTestId('action-configureSelfHealing'),
+			).not.toBeInTheDocument();
+
+			await seedStatus('1', {
+				covered: false,
+				configurationId: 7,
+				openFixCount: 0,
+				latestOpenFix: null,
+			});
+
+			// Close and reopen menu so the updated action list is rendered cleanly.
+			await userEvent.keyboard('{Escape}');
+			const menuAfterLoad = await openCardMenu(getByTestId);
+			await userEvent.click(within(menuAfterLoad).getByTestId('action-configureSelfHealing'));
+
+			expect(router.push).toHaveBeenCalledWith({
+				name: SELF_HEALING_CONFIGURATION_VIEW,
+				params: { projectId: 'proj-team', configurationId: '7' },
+			});
+		});
+
+		it('opens a prefilled new configuration from the menu when no configuration selects the workflow', async () => {
+			await seedStatus('1');
+
+			const { getByTestId } = renderComponent({
+				props: { data: createWorkflow({ homeProject: teamHomeProject }) },
+			});
+
+			const menu = await openCardMenu(getByTestId);
+			const configureItem = within(menu).getByTestId('action-configureSelfHealing');
+			expect(configureItem).toHaveTextContent('Configure self-healing');
+
+			await userEvent.click(configureItem);
+
+			expect(track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.SELF_HEALING.USER_CLICKED_SELF_HEALING_ENTRY_POINT,
+				{
+					source: 'workflow_card_menu',
+					action: 'create_configuration',
+					project_id: 'proj-team',
+					workflow_id: '1',
+				},
+			);
+			expect(router.push).toHaveBeenCalledWith({
+				name: SELF_HEALING_CONFIGURATION_VIEW,
+				params: { projectId: 'proj-team', configurationId: 'new' },
+				query: { scope: 'selected', workflowIds: ['1'] },
+			});
+		});
+
+		it('opens the existing configuration from the menu when one already selects the workflow', async () => {
+			await seedStatus('1', {
+				covered: false,
+				configurationId: 7,
+				openFixCount: 0,
+				latestOpenFix: null,
+			});
+
+			const { getByTestId } = renderComponent({
+				props: { data: createWorkflow({ homeProject: teamHomeProject }) },
+			});
+
+			const menu = await openCardMenu(getByTestId);
+			await userEvent.click(within(menu).getByTestId('action-configureSelfHealing'));
+
+			expect(track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.SELF_HEALING.USER_CLICKED_SELF_HEALING_ENTRY_POINT,
+				{
+					source: 'workflow_card_menu',
+					action: 'edit_configuration',
+					project_id: 'proj-team',
+					workflow_id: '1',
+					configuration_id: 7,
+				},
+			);
+			expect(router.push).toHaveBeenCalledWith({
+				name: SELF_HEALING_CONFIGURATION_VIEW,
+				params: { projectId: 'proj-team', configurationId: '7' },
+			});
+		});
+
+		it('opens the personal self-healing configuration view for a personal workflow', async () => {
+			await seedStatus('1');
+
+			const { getByTestId } = renderComponent({
+				props: { data: createWorkflow({ homeProject: personalHomeProject }) },
+			});
+
+			const menu = await openCardMenu(getByTestId);
+			await userEvent.click(within(menu).getByTestId('action-configureSelfHealing'));
+
+			expect(router.push).toHaveBeenCalledWith({
+				name: PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
+				params: { projectId: 'proj-personal', configurationId: 'new' },
+				query: { scope: 'selected', workflowIds: ['1'] },
+			});
+		});
+
+		it.each([
+			['self-healing setting is off', () => setSelfHealingAvailability({ setting: false })],
+			[
+				'the instance is self-hosted Enterprise',
+				() => setSelfHealingAvailability({ cloudManaged: false, plan: 'Enterprise' }),
+			],
+			[
+				'the Cloud PostHog flag is off',
+				() => setSelfHealingAvailability({ cloudManaged: true, flag: false }),
+			],
+		])('hides indicators and menu action when %s', async (_, disableSelfHealing) => {
+			await seedStatus('1', {
+				covered: true,
+				configurationId: 7,
+				openFixCount: 1,
+				latestOpenFix: { resultId: 'res-1', projectId: 'proj-team', workflowId: '1' },
+			});
+			disableSelfHealing();
+
+			const { getByTestId, queryByTestId } = renderComponent({
+				props: { data: createWorkflow({ homeProject: teamHomeProject }) },
+			});
+
+			expect(queryByTestId('workflow-card-self-healing-fixes')).not.toBeInTheDocument();
+			expect(queryByTestId('workflow-card-self-healing-shield')).not.toBeInTheDocument();
+
+			const menu = await openCardMenu(getByTestId);
+			expect(within(menu).queryByTestId('action-configureSelfHealing')).not.toBeInTheDocument();
+		});
+
+		it('hides the menu action for a project viewer while keeping status indicators visible', async () => {
+			projectsStore.myProjects = [
+				{
+					id: 'proj-team',
+					name: 'Engineering',
+					type: ProjectTypes.Team,
+					scopes: ['project:read'],
+				} as ProjectListItem,
+			];
+			await seedStatus('1', {
+				covered: true,
+				configurationId: null,
+				openFixCount: 0,
+				latestOpenFix: null,
+			});
+
+			const { getByTestId } = renderComponent({
+				props: { data: createWorkflow({ homeProject: teamHomeProject }) },
+			});
+
+			expect(getByTestId('workflow-card-self-healing-shield')).toBeVisible();
+			const menu = await openCardMenu(getByTestId);
+			expect(within(menu).queryByTestId('action-configureSelfHealing')).not.toBeInTheDocument();
+		});
+
+		it('hides the menu action and covered shield for an archived workflow while keeping open fixes visible', async () => {
+			await seedStatus('1', {
+				covered: true,
+				configurationId: 7,
+				openFixCount: 0,
+				latestOpenFix: null,
+			});
+
+			const archivedCovered = renderComponent({
+				props: { data: createWorkflow({ homeProject: teamHomeProject, isArchived: true }) },
+			});
+			expect(
+				archivedCovered.queryByTestId('workflow-card-self-healing-shield'),
+			).not.toBeInTheDocument();
+			const menu = await openCardMenu(archivedCovered.getByTestId);
+			expect(within(menu).queryByTestId('action-configureSelfHealing')).not.toBeInTheDocument();
+			archivedCovered.unmount();
+
+			await seedStatus('1', {
+				covered: false,
+				configurationId: null,
+				openFixCount: 1,
+				latestOpenFix: { resultId: 'res-9', projectId: 'proj-team', workflowId: '1' },
+			});
+			const archivedWithFix = renderComponent({
+				props: { data: createWorkflow({ homeProject: teamHomeProject, isArchived: true }) },
+			});
+			expect(archivedWithFix.getByTestId('workflow-card-self-healing-fixes')).toHaveTextContent(
+				'1 fix to review',
+			);
 		});
 	});
 });
