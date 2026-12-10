@@ -49,6 +49,15 @@ export class CodeSandboxConfig {
 	taskTimeoutSeconds: number = 1 * Time.minutes.toSeconds;
 
 	/**
+	 * Experimental and not ready for production use. Volume publisher API key
+	 * of the code sandbox service. When set, n8n publishes the runtime that Code
+	 * nodes need to the code sandbox service, and publishes it again if the
+	 * service loses it. When unset, you must publish the runtime yourself.
+	 */
+	@Env('N8N_CODE_SANDBOX_VOLUME_PUBLISHER_API_KEY')
+	volumePublisherApiKey: string = '';
+
+	/**
 	 * Experimental and not ready for production use. Where n8n gets the
 	 * JavaScript runtime archive that it publishes to the code sandbox service.
 	 * An `https://` URL or a `file://` path, for example
