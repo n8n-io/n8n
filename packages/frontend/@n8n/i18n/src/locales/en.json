@@ -5241,6 +5241,7 @@
 	"settings.context.collections.sandboxOff.title": "Collections need a code sandbox",
 	"settings.context.collections.sandboxOff.description": "Agents search collection files in the sandbox. Until it is set up, you can't upload files and agents can't use collections.",
 	"settings.context.collections.sandboxOff.askAdmin": "Ask an admin to set up a code sandbox.",
+	"settings.context.collections.sandboxOff.moduleDisabled": "The Assistant module is disabled. Set up the sandbox with environment variables, or enable the module.",
 	"settings.context.collections.sandboxOff.setUp": "Add sandbox",
 	"settings.context.collections.sandboxOff.enable": "Enable sandbox",
 	"settings.context.collections.needsSandbox": "Needs a code sandbox",

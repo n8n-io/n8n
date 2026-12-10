@@ -19,13 +19,22 @@ const { envManagedReason, isSandboxLockedOff } = useEnvManagedSwitches();
 const dialogOpen = ref(false);
 const loaded = ref(false);
 
+const isAdmin = canManageInstanceAi();
+const isAssistantModuleActive = computed(
+	() => settingsStore.isModuleActive('instance-ai') === true,
+);
 // The sandbox settings belong to the Assistant module, and only its admins can change them.
 const canSetUp = computed(
-	() =>
-		settingsStore.isModuleActive('instance-ai') === true &&
-		!settingsStore.isCloudDeployment &&
-		canManageInstanceAi(),
+	() => isAdmin && isAssistantModuleActive.value && !settingsStore.isCloudDeployment,
 );
+/** The admin is the one to ask, but no page can set up the sandbox without the Assistant module. */
+const instruction = computed(() => {
+	if (!isAdmin) return i18n.baseText('settings.context.collections.sandboxOff.askAdmin');
+	if (!isAssistantModuleActive.value) {
+		return i18n.baseText('settings.context.collections.sandboxOff.moduleDisabled');
+	}
+	return undefined;
+});
 /** A connection from environment variables needs only the switch, not the dialog. */
 const hasEnvironmentConnection = computed(
 	() => sandboxStore.settings?.sandboxEnvConfigured === true,
@@ -62,9 +71,7 @@ onMounted(async () => {
 			<N8nText bold>{{ i18n.baseText('settings.context.collections.sandboxOff.title') }}</N8nText>
 			<N8nText>
 				{{ i18n.baseText('settings.context.collections.sandboxOff.description') }}
-				<template v-if="!canSetUp">
-					{{ i18n.baseText('settings.context.collections.sandboxOff.askAdmin') }}
-				</template>
+				<template v-if="instruction">{{ instruction }}</template>
 			</N8nText>
 			<N8nText v-if="canSetUp && lockedReason" size="small" color="text-light">
 				{{ lockedReason }}

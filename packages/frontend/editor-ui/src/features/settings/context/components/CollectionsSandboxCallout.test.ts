@@ -59,23 +59,30 @@ describe('CollectionsSandboxCallout', () => {
 		permissions.manageInstanceAi = false;
 	});
 
+	const ASK_ADMIN = 'Ask an admin to set up a code sandbox.';
+	const MODULE_DISABLED =
+		'The Assistant module is disabled. Set up the sandbox with environment variables, or enable the module.';
+
 	it.each([
 		{
 			user: 'a user who cannot manage the Assistant',
 			admin: false,
 			moduleActive: true,
 			cloud: false,
+			shown: ASK_ADMIN,
+			hidden: MODULE_DISABLED,
 		},
 		{
 			user: 'an admin while the Assistant module is off',
 			admin: true,
 			moduleActive: false,
 			cloud: false,
+			shown: MODULE_DISABLED,
+			hidden: ASK_ADMIN,
 		},
-		{ user: 'an admin on n8n Cloud', admin: true, moduleActive: true, cloud: true },
 	])(
-		'asks $user to contact an admin, with no button and no link',
-		async ({ admin, moduleActive, cloud }) => {
+		'tells $user what to do, with no button and no link',
+		async ({ admin, moduleActive, cloud, shown, hidden }) => {
 			permissions.manageInstanceAi = admin;
 			const settingsStore = mockedStore(useSettingsStore);
 			settingsStore.isModuleActive.mockImplementation(
@@ -87,17 +94,32 @@ describe('CollectionsSandboxCallout', () => {
 			const { getByTestId, queryByRole } = renderCallout();
 			await flushPromises();
 
-			expect(getByTestId('collections-sandbox-callout')).toHaveTextContent(
-				'Collections need a code sandbox',
-			);
-			expect(getByTestId('collections-sandbox-callout')).toHaveTextContent(
-				'Ask an admin to set up a code sandbox.',
-			);
+			const callout = getByTestId('collections-sandbox-callout');
+			expect(callout).toHaveTextContent('Collections need a code sandbox');
+			expect(callout).toHaveTextContent(shown);
+			expect(callout).not.toHaveTextContent(hidden);
 			expect(queryByRole('button')).toBeNull();
 			expect(queryByRole('link')).toBeNull();
 			expect(sandboxStore.fetch).not.toHaveBeenCalled();
 		},
 	);
+
+	it('shows an admin on n8n Cloud no button and no instruction', async () => {
+		permissions.manageInstanceAi = true;
+		const settingsStore = mockedStore(useSettingsStore);
+		settingsStore.isModuleActive.mockImplementation((name: string) => name === 'instance-ai');
+		settingsStore.isCloudDeployment = true;
+		const sandboxStore = mockedStore(useInstanceAiSettingsStore);
+
+		const { getByTestId, queryByRole } = renderCallout();
+		await flushPromises();
+
+		const callout = getByTestId('collections-sandbox-callout');
+		expect(callout).not.toHaveTextContent(ASK_ADMIN);
+		expect(callout).not.toHaveTextContent(MODULE_DISABLED);
+		expect(queryByRole('button')).toBeNull();
+		expect(sandboxStore.fetch).not.toHaveBeenCalled();
+	});
 
 	it('opens the sandbox dialog for an admin without a sandbox connection', async () => {
 		const { getByRole, getByTestId, queryByTestId } = await renderForAdmin(sandboxSettings());
