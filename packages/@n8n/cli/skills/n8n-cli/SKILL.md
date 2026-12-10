@@ -371,7 +371,7 @@ Key points:
   Open reviews of a Promote environment that hold the project stop the unlink
   and the delete of the environment. An Apply unlink changes nothing in Git. n8n
   refuses the unlink while project environments are off. Another operation on
-  the environment also stops the unlink (try again later). When n8n pushed the
+  a Promote environment also stops its unlink (try again later). When n8n pushed the
   commit but did not delete the link, run the command again.
 - `apply` and `apply-continue` import nothing on exit code `3` (`source-changed`
   or `preview-changed`) or `4` (`blocked`). Check `$?`, or the `status` field in JSON output, before you

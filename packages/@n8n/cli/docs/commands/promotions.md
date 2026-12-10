@@ -1248,8 +1248,8 @@ commits the removal to the base branch and pushes it, without a promotion
 branch or an approval. When the Git host rejects the push, the unlink fails and
 the link stays. Open promotion reviews of a Promote environment that hold the
 project stop the unlink. An Apply unlink changes nothing in Git. n8n refuses the
-unlink while project environments are off. Another operation on the
-environment also stops the unlink: try again when it finishes. When n8n pushed
+unlink while project environments are off. Another operation on a
+Promote environment also stops its unlink: try again when it finishes. When n8n pushed
 the commit but did not delete the link, run the command again.
 
 ## `promotion-review list` / `get`
