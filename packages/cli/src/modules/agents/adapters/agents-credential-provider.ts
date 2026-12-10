@@ -204,6 +204,11 @@ export class AgentsCredentialProvider
 		return toResolvedCredential(data);
 	}
 
+	/**
+	 * Lives on the provider because only the provider knows the user and project
+	 * that may use the credential. The node module loads lazily, because only a
+	 * `community/` model needs the node runtime.
+	 */
 	async resolveChatModelNode(model: string, credentialId: string): Promise<ModelConfig> {
 		const credential = await this.findCredentialEntity(credentialId);
 		if (!credential) {

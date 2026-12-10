@@ -35,6 +35,11 @@ function installedNode(name: string): INodeType | undefined {
 	}
 }
 
+/**
+ * The agent stores no node parameters, so the node runs in its latest version
+ * with the defaults that this version shows. The agent can give the node only
+ * its own credential, so a node that needs a second one cannot run.
+ */
 function toChatModelNode(name: string, credentialType: string): ChatModelNode | undefined {
 	const nodeType = installedNode(name);
 	if (!nodeType || !suppliesLanguageModel(nodeType)) return undefined;
