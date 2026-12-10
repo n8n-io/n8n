@@ -7,7 +7,7 @@ import type {
 	JsonObject,
 	RequestPath,
 } from 'n8n-workflow';
-import { BINARY_ENCODING, NodeApiError, requestUrl } from 'n8n-workflow';
+import { NodeApiError, requestUrl } from 'n8n-workflow';
 
 export async function freshdeskApiRequest(
 	this: IExecuteFunctions | ILoadOptionsFunctions,
@@ -21,12 +21,9 @@ export async function freshdeskApiRequest(
 ) {
 	const credentials = await this.getCredentials('freshdeskApi');
 
-	const apiKey = `${credentials.apiKey}:X`;
-
 	let options: Omit<IRequestOptions, 'uri' | 'url' | 'baseURL'> = {
 		headers: {
 			'Content-Type': 'application/json',
-			Authorization: `${Buffer.from(apiKey).toString(BINARY_ENCODING)}`,
 		},
 		method,
 		body,
@@ -41,7 +38,9 @@ export async function freshdeskApiRequest(
 	}
 	options = Object.assign({}, options, option);
 	try {
-		return await this.helpers.request(
+		return await this.helpers.requestWithAuthentication.call(
+			this,
+			'freshdeskApi',
 			uri
 				? { ...options, uri }
 				: {
