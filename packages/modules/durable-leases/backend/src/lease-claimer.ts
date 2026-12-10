@@ -43,6 +43,7 @@ export interface LeaseClaimerDeps {
 
 const UNSHOWABLE_ERROR_MESSAGE = 'Holder failed with a value that cannot be shown as text';
 
+/** Never throws: it runs in the holder's catch block, and a throw would skip the release. */
 function messageOf(error: unknown): string {
 	try {
 		if (error instanceof Error && typeof error.message === 'string') return error.message;
@@ -247,6 +248,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 	private endingOf(lease: HeldLease, threw: boolean, message: string): LeaseHoldEnding {
 		const { endReason } = lease;
 		if (!lease.isReady) {
+			// A lost session or a shutdown aborts the holder before it had a fair start.
 			if (endReason === 'lost' || endReason === 'shutdown') return { type: 'start-given-back' };
 			return { type: 'start-failed', error: threw ? message : 'Holder returned before ready' };
 		}

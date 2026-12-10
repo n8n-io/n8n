@@ -93,6 +93,7 @@ const REMOVE_CHUNK_SIZE = 500;
 
 const MARK_LOCK_TIMEOUT_MS = 2000;
 
+// Length of the lastError column.
 const LAST_ERROR_MAX_LENGTH = 2048;
 
 const isLockTimeoutError = (error: unknown): boolean => {
@@ -244,6 +245,7 @@ export class LeaseRepository {
 			ending.type === 'run-failed' &&
 			(!Number.isFinite(ending.backoffSeconds) || ending.backoffSeconds < 0)
 		) {
+			// The backoff goes into the SQL text as a literal, so it is validated first.
 			throw new UnexpectedError('backoffSeconds must be finite and non-negative');
 		}
 		return await this.table.runInTransaction(ctx, async (manager) => {
@@ -283,10 +285,12 @@ export class LeaseRepository {
 			case 'start-failed':
 				return {
 					...cleared,
+					// Postgres text columns reject NUL characters.
 					lastError: ending.error.replaceAll('\u0000', '').slice(0, LAST_ERROR_MAX_LENGTH),
 					lastErrorAt: () => dbStatementStartLiteral(this.isPostgres),
 				};
 			case 'start-given-back':
+				// The holder never had a fair start, so the attempt is not counted against the lease.
 				return {
 					...cleared,
 					failedStartAttempts: () =>
