@@ -1,6 +1,6 @@
 {
   "name": "@n8n/engine",
-  "version": "1.5.2",
+  "version": "1.5.3",
   "description": "n8n workflow execution engine (v2)",
   "scripts": {
     "clean": "rimraf dist .turbo compiled",
