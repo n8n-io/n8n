@@ -867,4 +867,129 @@ describe('N8nDataTableServer', () => {
 			expect.objectContaining({ itemsPerPage: PAGINATION_ALL_ITEMS_PER_PAGE }),
 		]);
 	});
+
+	describe('selection across pages', () => {
+		const pageIds = items.map((item) => item.id);
+		const otherPageIds = Array.from({ length: 7 }, (_, index) => `other-${index + 1}`);
+
+		// A page of 3 rows out of 10, with the select column. Each test gives the props it varies.
+		const renderTable = (props: Record<string, unknown> = {}) =>
+			render(N8nDataTableServer<Item>, {
+				props: { items, headers, itemsLength: 10, showSelect: true, selection: [], ...props },
+			});
+
+		it('names each row checkbox with the row label', () => {
+			renderTable({ rowLabel: (item: Item) => item.firstName });
+
+			expect(
+				screen.getByRole('checkbox', { name: 'Select all rows on this page' }),
+			).toBeInTheDocument();
+			expect(
+				screen.getByRole('checkbox', { name: `Select ${items[1].firstName}` }),
+			).toBeInTheDocument();
+		});
+
+		it('names each row checkbox with a generic label when the screen gives no row label', () => {
+			renderTable();
+
+			expect(screen.getAllByRole('checkbox', { name: 'Select row' })).toHaveLength(3);
+		});
+
+		it('shows and toggles only the rows of the current page with the header checkbox', async () => {
+			const { emitted, rerender } = renderTable({ selection: ['other-1'] });
+			const header = screen.getByRole('checkbox', { name: 'Select all rows on this page' });
+
+			// A row selected on another page does not make this page look partly selected.
+			expect(header).toHaveAttribute('aria-checked', 'false');
+
+			await userEvent.click(header);
+			expect(emitted('update:selection').at(-1)).toEqual([['other-1', ...pageIds]]);
+
+			await rerender({ selection: ['other-1', ...pageIds] });
+			expect(header).toHaveAttribute('aria-checked', 'true');
+
+			await userEvent.click(header);
+			expect(emitted('update:selection').at(-1)).toEqual([['other-1']]);
+		});
+
+		it('keeps the selected items of other pages in return-object mode', async () => {
+			const otherPageItem = itemFactory();
+			const { container, emitted } = renderTable({
+				returnObject: true,
+				selection: [otherPageItem],
+			});
+
+			await userEvent.click(container.querySelectorAll('tbody [role="checkbox"]')[0]);
+
+			expect(emitted('update:selection').at(-1)).toEqual([[otherPageItem, items[0]]]);
+		});
+
+		it.each([
+			{ case: 'no row is selected', selection: [], selectAllCount: 10 },
+			{ case: 'part of the page is selected', selection: [pageIds[0]], selectAllCount: 10 },
+			{ case: 'the page holds every row', selection: pageIds, selectAllCount: 3 },
+			{ case: 'the screen gives no count', selection: pageIds, selectAllCount: undefined },
+		])('hides the select-all row when $case', ({ selection, selectAllCount }) => {
+			renderTable({ selection, selectAllCount });
+
+			expect(screen.queryByTestId('data-table-select-all')).not.toBeInTheDocument();
+		});
+
+		it('offers to select every row when the whole page is selected', async () => {
+			const { emitted } = renderTable({ selection: pageIds, selectAllCount: 10 });
+
+			const row = screen.getByTestId('data-table-select-all');
+			expect(row).toHaveAttribute('role', 'status');
+			expect(row).toHaveTextContent('All 3 rows on this page are selected.');
+
+			await userEvent.click(screen.getByRole('button', { name: 'Select all 10 rows' }));
+			expect(emitted('selectAll')).toHaveLength(1);
+		});
+
+		it('counts only the rows that can be selected on the page', () => {
+			renderTable({
+				itemSelectable: (item: Item) => item.id !== items[2].id,
+				selection: pageIds.slice(0, 2),
+				selectAllCount: 8,
+			});
+
+			expect(screen.getByTestId('data-table-select-all')).toHaveTextContent(
+				'All 2 rows on this page are selected.',
+			);
+		});
+
+		it('uses the item noun of the screen, in the singular for one row', () => {
+			renderTable({
+				items: items.slice(0, 1),
+				selection: [pageIds[0]],
+				selectAllCount: 5,
+				itemNoun: { one: 'node', other: 'nodes' },
+			});
+
+			expect(screen.getByTestId('data-table-select-all')).toHaveTextContent(
+				'1 node on this page is selected.',
+			);
+			expect(screen.getByRole('button', { name: 'Select all 5 nodes' })).toBeInTheDocument();
+		});
+
+		it('offers to clear the selection when every row is selected', async () => {
+			const { emitted } = renderTable({
+				selection: [...pageIds, ...otherPageIds],
+				selectAllCount: 10,
+			});
+
+			expect(screen.getByTestId('data-table-select-all')).toHaveTextContent(
+				'All 10 rows are selected.',
+			);
+
+			await userEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
+			expect(emitted('update:selection').at(-1)).toEqual([[]]);
+			// The row and its button go away, so the focus moves to the header checkbox.
+			await waitFor(() =>
+				expect(
+					screen.getByRole('checkbox', { name: 'Select all rows on this page' }),
+				).toHaveFocus(),
+			);
+		});
+	});
 });

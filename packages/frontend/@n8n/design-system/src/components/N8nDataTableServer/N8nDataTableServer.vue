@@ -48,8 +48,9 @@ import { ElSkeletonItem } from 'element-plus';
 // `lodash` is CJS with no `exports` map, so Node cannot resolve the extensionless
 // subpath once a consumer loads our `dist` as native ESM. Bundlers accept both.
 import get from 'lodash/get.js';
-import { computed, h, shallowRef, useSlots, useTemplateRef, watch } from 'vue';
+import { computed, h, nextTick, shallowRef, useSlots, useTemplateRef, watch } from 'vue';
 
+import { useI18n } from '../../composables/useI18n';
 import { useScrollEdges } from '../../composables/useScrollEdges';
 import N8nCheckbox from '../../v2/components/Checkbox/Checkbox.vue';
 import N8nPagination, { PAGINATION_ALL_ITEMS_PER_PAGE } from '../N8nPagination';
@@ -75,6 +76,21 @@ const props = withDefaults(
 		returnObject?: boolean;
 
 		itemSelectable?: boolean | DeepKeys<T> | ((row: T) => boolean);
+		/**
+		 * The name of a row, for the accessible name of its checkbox: "Select {name}".
+		 * Without it, each row checkbox is named "Select row".
+		 */
+		rowLabel?: (row: T) => string;
+		/**
+		 * How many rows the user can select on all pages together. When it is set, a row under
+		 * the header offers to select all of them once every row of the page is selected. Then
+		 * it offers to clear the selection. The table emits `selectAll`, and the screen adds the
+		 * rows of the other pages to the selection. Count the same rows that the screen puts in
+		 * the selection: the table shows "all selected" when the selection reaches this count.
+		 */
+		selectAllCount?: number;
+		/** The noun for the rows in the select-all row, such as "node" and "nodes". */
+		itemNoun?: { one: string; other: string };
 		pageSizes?: number[];
 		/**
 		 * Render the pager. Set this to false when the screen loads more rows itself.
@@ -150,7 +166,11 @@ const emit = defineEmits<{
 	// eslint-disable-next-line @typescript-eslint/naming-convention
 	'click:row': [event: MouseEvent, payload: { item: T }];
 	'click:group': [event: MouseEvent, payload: { group: string }];
+	/** The user asks to select the rows of every page. The screen updates the selection. */
+	selectAll: [];
 }>();
+
+const { t } = useI18n();
 
 const data = shallowRef<T[]>(props.items.concat());
 watch(
@@ -480,12 +500,15 @@ const selectColumn: ColumnDef<T> = {
 	// 16px leading inset, 16px checkbox, 8px trailing padding.
 	size: 40,
 	enablePinning: true,
+	// The selection can hold rows of other pages, so the header checkbox shows and changes the
+	// rows of this page only.
 	header: ({ table }) => {
 		return h(N8nCheckbox, {
-			modelValue: table.getIsAllRowsSelected(),
-			indeterminate: table.getIsSomeRowsSelected(),
+			modelValue: table.getIsAllPageRowsSelected(),
+			indeterminate: table.getIsSomePageRowsSelected(),
+			'aria-label': t('dataTable.select.page'),
 			'onUpdate:modelValue': (value: boolean) => {
-				table.toggleAllRowsSelected(value);
+				table.toggleAllPageRowsSelected(value);
 			},
 		});
 	},
@@ -493,6 +516,9 @@ const selectColumn: ColumnDef<T> = {
 		return h(N8nCheckbox, {
 			modelValue: row.getIsSelected(),
 			disabled: !row.getCanSelect(),
+			'aria-label': props.rowLabel
+				? t('dataTable.select.row', { name: props.rowLabel(row.original) })
+				: t('dataTable.select.rowUnnamed'),
 			'onUpdate:modelValue': (value: boolean) => {
 				row.toggleSelected(value);
 			},
@@ -518,7 +544,12 @@ function handleRowSelectionChange(updaterOrValue: Updater<RowSelectionState>) {
 		typeof updaterOrValue === 'function' ? updaterOrValue(rowSelection.value) : updaterOrValue;
 
 	if (props.returnObject) {
-		selection.value = Object.keys(newValue).map((id) => table.getRow(id).original);
+		// A selected item of another page has no row here, so it keeps the object that the parent gave.
+		const { rowsById } = table.getRowModel();
+		selection.value = Object.keys(newValue).flatMap((id) => {
+			const item = rowsById[id]?.original ?? selectedById.value.get(id);
+			return item === undefined || typeof item === 'string' ? [] : [item];
+		});
 	} else {
 		selection.value = Object.keys(newValue);
 	}
@@ -526,15 +557,21 @@ function handleRowSelectionChange(updaterOrValue: Updater<RowSelectionState>) {
 
 const selection = defineModel<string[] | T[]>('selection');
 
+/** The selected ids or items, by row id. */
+const selectedById = computed(
+	() =>
+		new Map(
+			(selection.value ?? []).map((item, index) => [
+				typeof item === 'string' ? item : getRowId(item, index),
+				item,
+			]),
+		),
+);
+
 // Derived from the selection model so external writes (e.g. a parent
 // clearing it) reach the row checkboxes
 const rowSelection = computed(() =>
-	(selection.value ?? []).reduce<RowSelectionState>((acc, item, index) => {
-		const key = typeof item === 'string' ? item : getRowId(item, index);
-		acc[key] = true;
-
-		return acc;
-	}, {}),
+	Object.fromEntries([...selectedById.value.keys()].map((id): [string, boolean] => [id, true])),
 );
 
 const emitUpdateOptions = useThrottleFn(
@@ -605,6 +642,55 @@ const table = useVueTable({
 	},
 	onRowSelectionChange: handleRowSelectionChange,
 });
+
+function nounFor(count: number) {
+	return count === 1
+		? (props.itemNoun?.one ?? t('dataTable.selectAll.itemNoun.one'))
+		: (props.itemNoun?.other ?? t('dataTable.selectAll.itemNoun.other'));
+}
+
+/** The text and the action of the select-all row, or undefined when the row is hidden. */
+const selectAllRow = computed(() => {
+	const total = props.selectAllCount;
+	if (!props.showSelect || total === undefined || !table.getIsAllPageRowsSelected()) {
+		return undefined;
+	}
+
+	const pageCount = table.getRowModel().rows.filter((row) => row.getCanSelect()).length;
+	// With every row on this page, the header checkbox already selects them all.
+	if (total <= pageCount) return undefined;
+
+	if ((selection.value?.length ?? 0) >= total) {
+		return {
+			allSelected: true,
+			status: t('dataTable.selectAll.allSelected', { count: total, noun: nounFor(total) }),
+			action: t('selectedItemsInfo.clearSelection'),
+		};
+	}
+
+	return {
+		allSelected: false,
+		status: t(
+			pageCount === 1
+				? 'dataTable.selectAll.pageSelected.one'
+				: 'dataTable.selectAll.pageSelected.other',
+			{ count: pageCount, noun: nounFor(pageCount) },
+		),
+		action: t('dataTable.selectAll.selectAll', { count: total, noun: nounFor(total) }),
+	};
+});
+
+async function onSelectAllAction() {
+	if (!selectAllRow.value?.allSelected) {
+		emit('selectAll');
+		return;
+	}
+
+	selection.value = [];
+	// The row and its focused button go away, so the focus moves to the header checkbox.
+	await nextTick();
+	tableElement.value?.tHead?.querySelector<HTMLElement>('[role="checkbox"]')?.focus();
+}
 </script>
 
 <template>
@@ -703,6 +789,22 @@ const table = useVueTable({
 						</tr>
 					</thead>
 					<tbody>
+						<tr v-if="selectAllRow" class="select-all-row">
+							<td :colspan="table.getVisibleFlatColumns().length">
+								<div role="status" class="select-all" data-test-id="data-table-select-all">
+									{{ selectAllRow.status }}
+									<!-- One button for both actions keeps the focus when the action changes. -->
+									<button
+										type="button"
+										class="select-all-action"
+										data-test-id="data-table-select-all-action"
+										@click="onSelectAllAction"
+									>
+										{{ selectAllRow.action }}
+									</button>
+								</div>
+							</td>
+						</tr>
 						<template v-if="slots.cover">
 							<tr>
 								<td class="cover" :colspan="table.getVisibleFlatColumns().length">
@@ -924,10 +1026,41 @@ const table = useVueTable({
 		}
 	}
 
-	/* A group row heads the rows below it: a quiet colour and no hover. */
+	/* A group row heads the rows below it, and the select-all row tells about the selection.
+	   Neither is a data row: a quiet colour and no hover. */
 	tbody > tr.group-row,
-	tbody > tr.group-row:hover {
+	tbody > tr.group-row:hover,
+	tbody > tr.select-all-row,
+	tbody > tr.select-all-row:hover {
 		background-color: var(--color--background--light-2);
+	}
+
+	tr.select-all-row > td {
+		height: auto;
+		padding: var(--spacing--3xs) var(--spacing--sm);
+		text-align: center;
+		white-space: normal;
+	}
+
+	.select-all {
+		color: var(--color--text);
+		font-size: var(--font-size--2xs);
+	}
+
+	.select-all-action {
+		padding: 0;
+		border: none;
+		background: none;
+		color: var(--color--text--shade-1);
+		font: inherit;
+		font-weight: var(--font-weight--medium);
+		cursor: pointer;
+
+		&:hover {
+			text-decoration: underline;
+		}
+
+		@include focus.focus-visible-ring;
 	}
 
 	td {
