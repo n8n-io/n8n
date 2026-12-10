@@ -314,7 +314,8 @@ export class Xml implements INodeType {
 					};
 					continue;
 				}
-				throw error;
+				if (error instanceof NodeOperationError) throw error;
+				throw new NodeOperationError(this.getNode(), error, { itemIndex });
 			}
 		}
 

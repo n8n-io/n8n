@@ -329,6 +329,22 @@ describe('Xml Node - per-item dataPropertyName resolution', () => {
 		});
 	});
 
+	test('should throw a NodeOperationError with the item index when the XML is not valid', async () => {
+		setupGetNodeParameter('xmlToJson', 'data');
+		mockExecuteFunctions.getInputData.mockReturnValue([
+			{ json: { data: '<first>one</first>' } },
+			{ json: { data: '<second>two</third>' } },
+		]);
+
+		const error = await xmlNode.execute.call(mockExecuteFunctions).catch((err: unknown) => err);
+
+		expect(error).toBeInstanceOf(NodeOperationError);
+		expect(error).toMatchObject({
+			message: expect.stringContaining('Unexpected close tag'),
+			context: { itemIndex: 1 },
+		});
+	});
+
 	test('should resolve dataPropertyName per item in jsonToxml mode', async () => {
 		const propertyNames = ['firstXml', 'secondXml'];
 		setupGetNodeParameter('jsonToxml', (itemIndex) => propertyNames[itemIndex], {
