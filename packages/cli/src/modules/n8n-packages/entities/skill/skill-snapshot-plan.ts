@@ -1,0 +1,302 @@
+import { skillNameKey, type SkillImportIssue } from '@n8n/api-types';
+import type { OperationContext, User } from '@n8n/db';
+import { Service } from '@n8n/di';
+import { ConflictError, ForbiddenError, NotFoundError, UserError } from '@n8n/errors';
+import { isDeepStrictEqual } from 'node:util';
+
+import { AgentSkillRefsService } from '@/modules/agents/agent-skill-refs.service';
+import {
+	isSameSkillTarget,
+	skillContentHashOf,
+	SkillAccessService,
+	SkillAgentNameTakenError,
+	SkillRuntimeService,
+	SkillService,
+	SkillsGate,
+	type LatestSkill,
+	type SkillRef,
+	type SkillSnapshotImportInput,
+	type SkillTarget,
+} from '@/modules/skills';
+
+import type { ImportConflictPolicy } from '../../n8n-packages.types';
+import type { SerializedVersionedSkill } from '../../spec/serialized/skill-snapshot.schema';
+
+/** The package's scope/identity matching step supplies local IDs, including existing copies. */
+export type SnapshotSkillSelection = {
+	skill: SerializedVersionedSkill;
+	localId: string;
+	target: SkillTarget;
+	/** An explicit review choice overrides the API/CLI policy. */
+	current?: 'keep' | { originVersionId: string };
+};
+
+export type SnapshotPlanRequest = {
+	skills: SnapshotSkillSelection[];
+	agents: Array<{ id: string; projectId: string; refs: SkillRef[]; existingId?: string }>;
+	conflictPolicy: ImportConflictPolicy;
+};
+
+type SnapshotPlanItem = {
+	sourceSkillId: string;
+	input: SkillSnapshotImportInput;
+	preview: Awaited<ReturnType<SkillService['previewSnapshotImport']>>;
+};
+
+type PlannedBinding = {
+	id: string;
+	name: string;
+	/** Absent for followers. New pins receive their local UUID only after persistence. */
+	pin?: { originVersionId: string; versionId?: string };
+};
+
+export type SkillSnapshotPlan = {
+	request: SnapshotPlanRequest;
+	items: SnapshotPlanItem[];
+	agents: Array<{ id: string; bindings: PlannedBinding[]; previousRefs: SkillRef[] }>;
+	issues: SkillImportIssue[];
+	/** Source connections and their future updates never transfer with snapshots. */
+	copyPolicy: 'independent-unsynced';
+};
+
+/** Plans format 3 without enabling the production reader or writing any content. */
+@Service()
+export class SkillSnapshotPlanner {
+	constructor(
+		private readonly skills: SkillService,
+		private readonly access: SkillAccessService,
+		private readonly gate: SkillsGate,
+		private readonly agentRefs: AgentSkillRefsService,
+		private readonly runtime: SkillRuntimeService,
+	) {}
+
+	async plan(
+		user: User,
+		request: SnapshotPlanRequest,
+		ctx: OperationContext = {},
+	): Promise<SkillSnapshotPlan> {
+		const plan: SkillSnapshotPlan = {
+			request: structuredClone(request),
+			items: [],
+			agents: [],
+			issues: [],
+			copyPolicy: 'independent-unsynced',
+		};
+		if (!this.gate.isEnabled) throw new UserError('Skills are unavailable on this instance.');
+		const existing = await this.skills.findLatest(
+			request.skills.map(({ localId }) => localId),
+			ctx,
+		);
+		const canRead = await this.access.accessCheck(user, 'read', ctx);
+		const canCreate = await this.access.accessCheck(user, 'create', ctx);
+		const canUpdate = await this.access.accessCheck(user, 'update', ctx);
+		const seen = new Set<string>();
+		const sources = new Set<string>();
+		for (const selection of request.skills) {
+			const { skill, localId, target } = selection;
+			if (seen.has(localId))
+				throw new UserError('Two package Skills map to the same destination Skill.');
+			seen.add(localId);
+			const sourceKey = JSON.stringify([skill.id, target.projectId]);
+			if (sources.has(sourceKey))
+				throw new UserError('A source Skill has multiple mappings in one scope.');
+			sources.add(sourceKey);
+			try {
+				const latest = existing.get(localId);
+				if (latest && !canRead(latest.target))
+					throw new ForbiddenError('You cannot read this Skill.');
+				if (
+					(skill.scope === 'instance') !== (target.projectId === null) ||
+					(latest && !isSameSkillTarget(latest.target, target))
+				) {
+					throw new ConflictError('The Skill identity belongs to another scope.');
+				}
+				if (latest && (await this.skills.isSourceManaged(localId, ctx))) {
+					throw new ConflictError(
+						'The destination Skill is managed by a source. Choose an independent destination copy.',
+					);
+				}
+				const input = this.inputFor(selection, latest, request.conflictPolicy);
+				const preview = await this.skills.previewSnapshotImport(input, ctx);
+				if (preview.addedSnapshots.length || preview.preservationCopy) {
+					this.skills.assertWritable();
+					if (!(latest ? canUpdate(target) : canCreate(target))) {
+						throw new ForbiddenError('You do not have permission to import this Skill.');
+					}
+				}
+				plan.items.push({ sourceSkillId: skill.id, input, preview });
+			} catch (error) {
+				this.addIssue(plan, skill.id, error);
+			}
+		}
+		await this.checkNames(plan, existing, ctx);
+		await this.bindAgents(plan, ctx);
+		return plan;
+	}
+
+	/** Call in the apply transaction before writes. Domain writers must still take their locks. */
+	async recheck(user: User, plan: SkillSnapshotPlan, ctx: OperationContext = {}): Promise<void> {
+		if (plan.issues.length)
+			throw new ConflictError('Resolve the Skill conflicts before applying the plan.');
+		const current = await this.plan(user, plan.request, ctx);
+		if (!isDeepStrictEqual(current, plan)) {
+			throw new ConflictError('The Skill import changed after planning. Review the import again.');
+		}
+	}
+
+	private inputFor(
+		selection: SnapshotSkillSelection,
+		latest: LatestSkill | undefined,
+		policy: ImportConflictPolicy,
+	): SkillSnapshotImportInput {
+		const { skill, localId, target } = selection;
+		const sourceCurrent = skill.snapshots.find(
+			({ versionId }) => versionId === skill.currentVersionId,
+		);
+		if (skill.currentVersionId && !sourceCurrent)
+			throw new UserError('The current snapshot is missing.');
+		let current = selection.current;
+		if (!current) {
+			if (
+				latest &&
+				sourceCurrent &&
+				latest.contentHash !== skillContentHashOf(sourceCurrent.skill, sourceCurrent.frontmatter) &&
+				policy === 'fail'
+			) {
+				throw new ConflictError('Choose which current Skill content to keep.');
+			}
+			current =
+				latest && (policy === 'skip' || !sourceCurrent)
+					? 'keep'
+					: sourceCurrent && { originVersionId: sourceCurrent.versionId };
+		}
+		const base = {
+			skillId: localId,
+			target,
+			snapshots: skill.snapshots.map(({ versionId, ...snapshot }) => ({
+				...snapshot,
+				originVersionId: versionId,
+			})),
+		};
+		if (!current) throw new UserError('Choose a current snapshot for this new Skill.');
+		if (latest) return { ...base, expectedVersionId: latest.versionId, current };
+		if (current === 'keep') throw new UserError('Choose a current snapshot for this new Skill.');
+		return { ...base, expectedVersionId: null, current };
+	}
+
+	private async checkNames(
+		plan: SkillSnapshotPlan,
+		existing: Map<string, LatestSkill>,
+		ctx: OperationContext,
+	) {
+		const names = new Map(plan.items.map(({ input, preview }) => [input.skillId, preview.name]));
+		const claimed = new Map<string, string>();
+		for (const { sourceSkillId, input, preview } of plan.items) {
+			try {
+				const key = JSON.stringify([input.target.projectId, skillNameKey(preview.name)]);
+				if (claimed.has(key))
+					throw new ConflictError(`Final Skill name conflicts with Skill "${claimed.get(key)}".`);
+				claimed.set(key, sourceSkillId);
+				const latest = existing.get(input.skillId);
+				if (latest) {
+					await this.skills.assertCanRename(
+						input.skillId,
+						input.target,
+						latest.skill.name,
+						preview.name,
+						ctx,
+						names,
+					);
+				} else if (
+					await this.skills.isNameTaken(preview.name, input.target, input.skillId, ctx, names)
+				) {
+					throw new ConflictError('Another Skill has the chosen current name in this scope.');
+				}
+			} catch (error) {
+				this.addIssue(plan, sourceSkillId, error);
+			}
+		}
+	}
+
+	private async bindAgents(plan: SkillSnapshotPlan, ctx: OperationContext) {
+		for (const agent of plan.request.agents) {
+			const previousRefs = agent.existingId
+				? await this.agentRefs.refsForDraft({ id: agent.existingId }, ctx)
+				: [];
+			const previousName = await this.runtime.runtimeNames(previousRefs, ctx);
+			const previous = new Map(
+				previousRefs.map((ref) => {
+					const name = previousName(ref);
+					return [ref.id, name === undefined ? undefined : skillNameKey(name)];
+				}),
+			);
+			const bindings: PlannedBinding[] = [];
+			for (const ref of agent.refs) {
+				try {
+					const selection = plan.request.skills.find(
+						({ skill, target }) =>
+							skill.id === ref.id &&
+							(target.projectId === null || target.projectId === agent.projectId),
+					);
+					if (!selection)
+						throw new UserError('An Agent references a missing or wrong-scope Skill.');
+					const item = plan.items.find(({ input }) => input.skillId === selection.localId);
+					if (!item) continue; // The Skill's own conflict already blocks this plan.
+					const versionId = ref.versionId ?? selection.skill.currentVersionId;
+					const snapshot = selection.skill.snapshots.find(
+						(candidate) => candidate.versionId === versionId,
+					);
+					if (!snapshot) throw new UserError('An Agent references a missing Skill snapshot.');
+					const binding: PlannedBinding = {
+						id: item.input.skillId,
+						name: ref.versionId ? snapshot.skill.name : item.preview.name,
+						...(ref.versionId
+							? {
+									pin: {
+										originVersionId: ref.versionId,
+										versionId: item.preview.mappings.get(ref.versionId)?.versionId,
+									},
+								}
+							: {}),
+					};
+					for (const other of bindings) {
+						if (
+							other.id !== binding.id &&
+							skillNameKey(other.name) === skillNameKey(binding.name) &&
+							(previous.get(other.id) !== skillNameKey(other.name) ||
+								previous.get(binding.id) !== skillNameKey(binding.name))
+						) {
+							throw new ConflictError(
+								`Skill names conflict in Agent "${agent.id}": "${other.id}" and "${binding.id}".`,
+							);
+						}
+					}
+					bindings.push(binding);
+				} catch (error) {
+					this.addIssue(plan, ref.id, error);
+				}
+			}
+			plan.agents.push({ id: agent.id, bindings, previousRefs });
+		}
+	}
+
+	private addIssue(plan: SkillSnapshotPlan, skillId: string, error: unknown) {
+		if (
+			!(
+				error instanceof UserError ||
+				error instanceof ConflictError ||
+				error instanceof ForbiddenError ||
+				error instanceof NotFoundError
+			)
+		)
+			throw error;
+		plan.issues.push({
+			type: 'skill-conflict',
+			skillId,
+			message:
+				error instanceof SkillAgentNameTakenError
+					? 'The chosen current name conflicts with another Skill used by a destination follower.'
+					: error.message,
+		});
+	}
+}

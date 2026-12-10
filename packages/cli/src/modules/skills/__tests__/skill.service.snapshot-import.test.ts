@@ -139,3 +139,149 @@ it('rejects invalid lookup UUIDs before querying', async () => {
 	).rejects.toThrow(UserError);
 	expect(skills.findByIds).not.toHaveBeenCalled();
 });
+
+describe('snapshot import preview', () => {
+	beforeEach(async () => {
+		await services.usage.seed({
+			agents: [{ key: 'follower', name: 'Follower', project: 'project' }],
+			skills: [{ key: latest.skill.id, versions: ['Brand voice'] }],
+			drafts: [{ agent: 'follower', skill: latest.skill.id }],
+		});
+	});
+	it('previews historical writes and a preservation copy without saving content', async () => {
+		skills.findLatestSaved.mockImplementation(
+			async (ids) => new Map(ids.includes(latest.skill.id) ? [[latest.skill.id, latest]] : []),
+		);
+		const preview = await service.previewSnapshotImport({
+			...input,
+			expectedVersionId: latest.version.id,
+			current: 'keep',
+		});
+
+		expect(preview).toEqual({
+			name: 'Brand voice',
+			followingAgentIds: ['follower'],
+			mappings: new Map(),
+			addedSnapshots: [{ originVersionId: source.originVersionId, version: 8 }],
+			preservationCopy: { system: { type: 'import-kept-current', previousVersion: 7 } },
+		});
+		expect(skills.insertSavedVersion).not.toHaveBeenCalled();
+		expect(skills.createSkill).not.toHaveBeenCalled();
+	});
+
+	it('reuses mapped versions and rejects changed immutable content', async () => {
+		skills.findLatestSaved.mockImplementation(
+			async (ids) => new Map(ids.includes(latest.skill.id) ? [[latest.skill.id, latest]] : []),
+		);
+		skills.findImportSnapshots.mockImplementation(async (_id, ids) =>
+			ids.includes(source.originVersionId)
+				? [
+						{
+							id: source.originVersionId,
+							originVersionId: null,
+							version: 7,
+							contentHash: latest.version.contentHash,
+						},
+					]
+				: [],
+		);
+		const matching = {
+			...input,
+			expectedVersionId: latest.version.id,
+			current: 'keep' as const,
+			snapshots: [
+				{
+					...source,
+					skill: {
+						name: 'Brand voice',
+						description: 'Write in our voice',
+						instructions: 'Use short sentences.',
+					},
+				},
+			],
+		};
+		expect(await service.previewSnapshotImport(matching)).toEqual({
+			name: 'Brand voice',
+			followingAgentIds: [],
+			mappings: new Map([
+				[
+					source.originVersionId,
+					{
+						versionId: source.originVersionId,
+						version: 7,
+						contentHash: latest.version.contentHash,
+					},
+				],
+			]),
+			addedSnapshots: [],
+			preservationCopy: null,
+		});
+		await expect(
+			service.previewSnapshotImport({ ...matching, snapshots: [source] }),
+		).rejects.toThrow('differs from the copy already imported');
+	});
+
+	it.each(['missing', 'scope', 'version', 'created'] as const)(
+		'rejects a preview with stale %s state',
+		async (state) => {
+			skills.findLatestSaved.mockResolvedValue(
+				new Map(state === 'missing' ? [] : [[latest.skill.id, latest]]),
+			);
+			await expect(
+				service.previewSnapshotImport({
+					...input,
+					target: state === 'scope' ? { projectId: 'other' } : input.target,
+					expectedVersionId:
+						state === 'created'
+							? null
+							: state === 'version'
+								? source.originVersionId
+								: latest.version.id,
+				}),
+			).rejects.toThrow(
+				state === 'missing'
+					? 'Skill not found'
+					: state === 'scope'
+						? 'scope changed'
+						: 'was changed somewhere else',
+			);
+		},
+	);
+
+	it('previews a new independent Skill with its selected current snapshot last', async () => {
+		workflowsInSkillsGate.isEnabled.mockResolvedValue(true);
+		await expect(
+			service.previewSnapshotImport({
+				...input,
+				target: { projectId: null },
+				expectedVersionId: null,
+				snapshots: [
+					{ ...source, skill: { ...source.skill, instructions: '[Flow](n8n://workflow/flow)' } },
+				],
+			}),
+		).rejects.toThrow(INSTANCE_SKILL_WORKFLOWS_MESSAGE);
+		const secondId = '44444444-4444-4444-8444-444444444444';
+		const preview = await service.previewSnapshotImport({
+			...input,
+			expectedVersionId: null,
+			snapshots: [
+				source,
+				{
+					...source,
+					originVersionId: secondId,
+					skill: { ...source.skill, name: 'Historical name' },
+				},
+			],
+		});
+		expect(preview).toEqual({
+			name: 'New name',
+			followingAgentIds: [],
+			mappings: new Map(),
+			preservationCopy: null,
+			addedSnapshots: [
+				{ originVersionId: secondId, version: 1 },
+				{ originVersionId: source.originVersionId, version: 2 },
+			],
+		});
+	});
+});

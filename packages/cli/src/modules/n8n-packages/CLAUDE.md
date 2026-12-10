@@ -115,3 +115,11 @@ flowchart LR
 The in-tree addition of `idPolicy` is the canonical example — it landed
 in the module types + importer, the DTO (+ form-fields list), the handler, and
 the CLI. Grep `idPolicy` to see every site a new import knob must touch.
+
+### Skill snapshot planning (format 3)
+
+`SkillSnapshotPlanner.plan` takes scoped local IDs from package matching. Reuse copy IDs.
+Explicit current choices override policy; `skip` still plans history writes. Copies are
+unsynced. Call `recheck` before apply; writers must still lock and recheck each Skill.
+The caller checks Agent/API-key access and resolves workflow references (CONTEXT-627).
+CONTEXT-670 connects apply and results. Production imports still reject format 3.

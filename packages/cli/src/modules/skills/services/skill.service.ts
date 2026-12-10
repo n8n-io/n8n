@@ -155,7 +155,7 @@ function toMcpSkillContent(row: ResolvedSkillRow): McpSkillContent {
 
 function assertUnchangedSince(
 	latest: ResolvedSkillRow,
-	baseVersionId: string | undefined,
+	baseVersionId: string | null | undefined,
 	checkedTarget: SkillTarget | undefined,
 ): void {
 	if (checkedTarget && !isSameSkillTarget(latest.skill, checkedTarget)) {
@@ -952,6 +952,36 @@ export class SkillService {
 			});
 		}
 		return mappings;
+	}
+
+	/** Preview the same writes as importSnapshots. The caller checks access and final names. */
+	async previewSnapshotImport(input: SkillSnapshotImportInput, ctx: OperationContext = {}) {
+		const prepared = prepareSkillSnapshotImport(input);
+		const latest = (await this.skillRepository.findLatestSaved([input.skillId], ctx)).get(
+			input.skillId,
+		);
+		if (latest) {
+			assertUnchangedSince(latest, prepared.expectedVersionId, input.target);
+		} else if (prepared.expectedVersionId !== null) throw new NotFoundError('Skill not found');
+		for (const snapshot of input.snapshots) {
+			await this.assertNoWorkflowsInInstanceSkill(input.target, snapshot.skill);
+		}
+		const mappings = latest
+			? await this.findSnapshotMappings(input.skillId, [...prepared.snapshots.keys()], ctx)
+			: new Map<string, SkillSnapshotMapping>();
+		const { chosen, writes } = planSkillSnapshotWrites(prepared, latest, mappings);
+		return {
+			name: chosen.name,
+			followingAgentIds:
+				latest && writes.length
+					? await this.skillUsage.findFollowingAgentIds(input.skillId, ctx)
+					: [],
+			mappings,
+			addedSnapshots: writes
+				.filter((write) => write.originVersionId !== null)
+				.map(({ originVersionId, version }) => ({ originVersionId, version })),
+			preservationCopy: writes.find((write) => write.originVersionId === null)?.versionNote ?? null,
+		};
 	}
 
 	/**
