@@ -15,6 +15,7 @@ import type { ReasoningReplayScope } from '../../types/sdk/provider';
 import type { JSONValue } from '../../types/utils/json';
 import { stringifyError } from '../loop/runtime-helpers';
 import { compareKeyset } from '../memory/memory-store';
+import { withoutAnthropicSignatures } from './encrypted-reasoning';
 import { stripOrphanedToolMessages } from '../memory/strip-orphaned-tool-messages';
 
 export type { SerializedMessageList };
@@ -397,8 +398,21 @@ export class AgentMessageList {
 		providerId?: string,
 		replayReasoning?: ReasoningReplayScope,
 	): LlmContext {
+		let visible = this.llmVisibleMessages();
+		if (this.observationMaskBoundary) {
+			// Anthropic binds signed thinking to the content before it. Masking
+			// removed that content, so messages from earlier runs cannot replay
+			// their signatures. This run's own messages (its input and responses,
+			// whatever synthetic user messages sit between its tool steps) keep
+			// theirs: interleaved thinking needs them.
+			visible = visible.map((message) =>
+				this.inputSet.has(message) || this.responseSet.has(message)
+					? message
+					: withoutAnthropicSignatures(message),
+			);
+		}
 		const messages = toAiMessages(
-			filterLlmMessages(stripOrphanedToolMessages(this.llmVisibleMessages())),
+			filterLlmMessages(stripOrphanedToolMessages(visible)),
 			providerId,
 			replayReasoning,
 		);
