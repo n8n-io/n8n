@@ -10,7 +10,8 @@ import type {
 } from '@/features/execution/executions/executions.types';
 import { useWorkflowExecutionsList } from './useWorkflowExecutionsList';
 
-vi.mock('@n8n/rest-api-client', () => ({
+vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
+	...(await importOriginal()),
 	makeRestApiRequest: vi.fn(),
 }));
 
@@ -148,6 +149,10 @@ describe('useWorkflowExecutionsList', () => {
 
 	it('keeps the current rows of later pages on refresh when a status filter is set', async () => {
 		vi.mocked(makeRestApiRequest)
+			.mockImplementation(async (_context, _method, url) => {
+				const id = url.split('/').at(-1)!;
+				return { ...execution(id, id === '6' ? 'success' : 'running'), data: '[{}]' };
+			})
 			.mockResolvedValueOnce(
 				page([execution('6', 'running'), execution('5', 'running')], cursor('second')),
 			)
@@ -164,6 +169,7 @@ describe('useWorkflowExecutionsList', () => {
 		await list.refresh();
 
 		expect(list.currentExecutions.value.map((e) => e.id)).toEqual(['7', '5', '4', '3']);
+		expect(list.completedExecutions.value).toEqual([]);
 		expect(list.nextCursor.value).toBe('third');
 	});
 
@@ -180,6 +186,43 @@ describe('useWorkflowExecutionsList', () => {
 
 		expect(list.currentExecutions.value).toEqual([]);
 	});
+
+	it.each(['running', 'waiting'] as const)(
+		'keeps an older %s execution in the list after it finishes outside the first page',
+		async (status) => {
+			const pending = execution('1', status);
+			const newest = execution('3', 'success');
+			vi.mocked(makeRestApiRequest)
+				.mockResolvedValueOnce(
+					page(status === 'running' ? [pending, newest] : [newest], cursor('second')),
+				)
+				.mockResolvedValueOnce(
+					page(status === 'waiting' ? [pending] : [execution('2', 'success')], cursor('third')),
+				)
+				.mockResolvedValueOnce(page([newest], cursor('new-second')))
+				.mockResolvedValueOnce({ ...execution('1', 'success'), data: '[{}]' });
+			const { list } = setup();
+
+			await list.load();
+			await list.loadMore();
+			await list.refresh();
+
+			expect(list.currentExecutions.value).toEqual([]);
+			expect(list.completedExecutions.value.map(({ id, status }) => [id, status])).toEqual(
+				status === 'running'
+					? [
+							['3', 'success'],
+							['2', 'success'],
+							['1', 'success'],
+						]
+					: [
+							['3', 'success'],
+							['1', 'success'],
+						],
+			);
+			expect(list.nextCursor.value).toBe('third');
+		},
+	);
 
 	it('ignores a refresh response when a newer refresh started after it', async () => {
 		const olderRefresh = deferred<IExecutionsListResponse>();
