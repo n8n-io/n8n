@@ -3,6 +3,7 @@ import { compareExecutionListItems } from '@n8n/api-types';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
+import { ResponseError } from '@n8n/rest-api-client';
 import { tryOnScopeDispose, useEventListener } from '@vueuse/core';
 import type { ExecutionStatus } from 'n8n-workflow';
 import { computed, readonly, ref, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue';
@@ -93,47 +94,26 @@ export function useWorkflowExecutionsList(workflowId: MaybeRefOrGetter<string>) 
 		hasSettledFirstPage = false;
 	}
 
-	/**
-	 * Without a status filter, the backend puts every current row on the first page,
-	 * so a refresh rebuilds them all. With a status filter, current rows are paged like
-	 * the others, so keep the rows that sort after the first page until a later page reloads them.
-	 */
-	function currentRowsBelowFirstPage(
-		results: ExecutionSummaryWithScopes[],
-		nextCursor: SerializedCursor | null,
-	): ExecutionsById {
-		const lastRow = [...results].sort(compareExecutionListItems).at(-1);
-		if (!searchFilter.value.status?.length || nextCursor === null || !lastRow) return {};
-
-		return Object.fromEntries(
-			Object.entries(currentExecutionsById.value).filter(
-				([, execution]) => compareExecutionListItems(execution, lastRow) > 0,
-			),
-		);
-	}
-
 	function mergePage(
-		{
-			results,
-			nextCursor,
-		}: { results: ExecutionSummaryWithScopes[]; nextCursor: SerializedCursor | null },
+		results: ExecutionSummaryWithScopes[],
 		page: PageToLoad,
+		removedIds: string[],
 	) {
-		let current =
-			page === 'more'
-				? currentExecutionsById.value
-				: page === 'refresh'
-					? currentRowsBelowFirstPage(results, nextCursor)
-					: {};
-		let completed = page === 'first' ? {} : completedExecutionsById.value;
+		const current: ExecutionsById = page === 'first' ? {} : { ...currentExecutionsById.value };
+		const completed: ExecutionsById = page === 'first' ? {} : { ...completedExecutionsById.value };
+
+		for (const id of removedIds) {
+			delete current[id];
+			delete completed[id];
+		}
 
 		for (const execution of results) {
 			if (isCurrentExecution(execution)) {
-				completed = withoutKey(completed, execution.id);
-				current = { ...current, [execution.id]: execution };
+				delete completed[execution.id];
+				current[execution.id] = execution;
 			} else {
-				current = withoutKey(current, execution.id);
-				completed = { ...completed, [execution.id]: execution };
+				delete current[execution.id];
+				completed[execution.id] = execution;
 			}
 		}
 
@@ -141,40 +121,105 @@ export function useWorkflowExecutionsList(workflowId: MaybeRefOrGetter<string>) 
 		completedExecutionsById.value = completed;
 	}
 
-	async function syncPreview(
+	function matchesFilter(execution: ExecutionSummaryWithScopes) {
+		const { status, startedAfter, startedBefore } = searchFilter.value;
+		if (status && !status.includes(execution.status)) return false;
+		if (!startedAfter && !startedBefore) return true;
+		if (!execution.startedAt) return false;
+
+		const startedAt = new Date(execution.startedAt).getTime();
+		return (
+			(!startedAfter || startedAt >= Date.parse(startedAfter)) &&
+			(!startedBefore || startedAt <= Date.parse(startedBefore))
+		);
+	}
+
+	async function fetchUpdatedRow(row: ExecutionSummaryWithScopes) {
+		try {
+			const execution = await executionsStore.fetchExecution(row.id);
+			if (!execution) return null;
+			return {
+				...row,
+				status: execution.status,
+				finished: execution.finished,
+				startedAt: execution.startedAt ? new Date(execution.startedAt) : null,
+				stoppedAt: execution.stoppedAt ? new Date(execution.stoppedAt) : undefined,
+				retrySuccessId: execution.retrySuccessId,
+			};
+		} catch (error) {
+			if (error instanceof ResponseError && [403, 404].includes(error.httpStatusCode ?? 0)) {
+				return null;
+			}
+			// Keep the last known state so the next poll can try again.
+			return undefined;
+		}
+	}
+
+	async function applyPage(
 		results: ExecutionSummaryWithScopes[],
 		page: PageToLoad,
 		isStale: () => boolean,
 	) {
+		const rowsById = new Map(results.map((row) => [row.id, row]));
 		const selected = previewExecution.value;
-		if (!selected) return;
+		const missing = new Map<string, ExecutionSummaryWithScopes>();
 
-		const row = results.find(({ id }) => id === selected.id);
-		if (row) {
-			previewExecution.value = row;
-			return;
+		// A run can finish below the first page. Check previously loaded rows that can
+		// still change, including waiting runs, which are paginated with completed runs.
+		if (page === 'refresh') {
+			for (const row of [
+				...Object.values(currentExecutionsById.value),
+				...Object.values(completedExecutionsById.value),
+			]) {
+				if ((isCurrentExecution(row) || row.status === 'waiting') && !rowsById.has(row.id)) {
+					missing.set(row.id, row);
+				}
+			}
 		}
 
-		if (page === 'more' || (!isCurrentExecution(selected) && selected.status !== 'waiting')) return;
-
-		// A run can leave the first page when it finishes or no longer matches the filter.
-		const execution = await executionsStore.fetchExecution(selected.id).catch(() => undefined);
-		if (!execution || isStale() || previewExecution.value !== selected) return;
-
-		const updated = {
-			...selected,
-			status: execution.status,
-			finished: execution.finished,
-			stoppedAt: execution.stoppedAt ? new Date(execution.stoppedAt) : undefined,
-			retrySuccessId: execution.retrySuccessId,
-		};
-		previewExecution.value = updated;
-		if (Object.keys(searchFilter.value).length === 0) {
-			mergePage({ results: [updated], nextCursor: null }, 'more');
-		} else if (searchFilter.value.status && !searchFilter.value.status.includes(updated.status)) {
-			currentExecutionsById.value = withoutKey(currentExecutionsById.value, updated.id);
-			completedExecutionsById.value = withoutKey(completedExecutionsById.value, updated.id);
+		if (
+			page !== 'more' &&
+			selected &&
+			(isCurrentExecution(selected) || selected.status === 'waiting') &&
+			!rowsById.has(selected.id) &&
+			!missing.has(selected.id)
+		) {
+			missing.set(selected.id, selected);
 		}
+
+		const updatedRows = await Promise.all(
+			[...missing.values()].map(async (row) => ({ row, updated: await fetchUpdatedRow(row) })),
+		);
+		if (isStale()) return;
+
+		const removedIds: string[] = [];
+		for (const { row, updated } of updatedRows) {
+			if (updated === undefined) continue;
+
+			const { id } = row;
+			const cached = currentExecutionsById.value[id] ?? completedExecutionsById.value[id];
+			// A page loaded while the lookup was in flight can already have updated this row.
+			if (page === 'refresh' && cached === row) {
+				if (updated && matchesFilter(updated)) {
+					rowsById.set(id, updated);
+				} else {
+					removedIds.push(id);
+				}
+			}
+
+			if (updated && selected?.id === id && previewExecution.value === selected) {
+				previewExecution.value = updated;
+				if ((page === 'first' || !cached) && Object.keys(searchFilter.value).length === 0) {
+					rowsById.set(id, updated);
+				}
+			}
+		}
+
+		mergePage([...rowsById.values()], page, removedIds);
+
+		const preview = previewExecution.value;
+		const row = preview && rowsById.get(preview.id);
+		if (row) previewExecution.value = row;
 	}
 
 	function updateAnnotation({ id, annotation }: ExecutionSummaryWithScopes) {
@@ -206,13 +251,13 @@ export function useWorkflowExecutionsList(workflowId: MaybeRefOrGetter<string>) 
 			const data = await executionsStore.fetchExecutionsPage(filter.value, cursor ?? undefined);
 			if (isStale()) return;
 
-			mergePage(data, page);
+			await applyPage(data.results, page, isStale);
+			if (isStale()) return;
 
 			if (page !== 'refresh' || loadedPages <= 1) nextCursor.value = data.nextCursor;
 			if (page === 'first') loadedPages = 1;
 			if (page === 'more') loadedPages += 1;
 			error.value = null;
-			await syncPreview(data.results, page, isStale);
 		} catch (e) {
 			if (isStale()) return;
 			if (page === 'first') clearRows();
@@ -354,7 +399,7 @@ export function useWorkflowExecutionsList(workflowId: MaybeRefOrGetter<string>) 
 			toast.showError(e, i18n.baseText('executionsList.showError.handleDeleteSelected.title'));
 			return false;
 		}
-		// A refresh merges pages and never drops rows, so remove the row here.
+		// A refresh keeps loaded completed rows, so remove the deleted row here.
 		currentExecutionsById.value = withoutKey(currentExecutionsById.value, executionId);
 		completedExecutionsById.value = withoutKey(completedExecutionsById.value, executionId);
 		toast.showMessage({
