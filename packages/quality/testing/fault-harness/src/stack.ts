@@ -173,7 +173,15 @@ export class HarnessStack {
 	}
 
 	async stop() {
-		this.stopping ??= this.stack.stop().finally(() => running.delete(this));
+		this.stopping ??= this.stack.stop().then(
+			() => {
+				running.delete(this);
+			},
+			(error: unknown) => {
+				this.stopping = undefined;
+				throw error;
+			},
+		);
 		await this.stopping;
 	}
 }
