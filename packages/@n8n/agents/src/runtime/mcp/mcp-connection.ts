@@ -278,8 +278,16 @@ export class McpConnection {
 		try {
 			// A session-loss reconnect that failed (say, the server was still starting) left no
 			// open connection; open one now instead of failing every later call with "Not connected".
-			if (this.config.url && !this.disposed && this.connectionPromise === undefined)
+			if (this.config.url && !this.disposed && this.connectionPromise === undefined) {
 				await this.openConnection();
+				// The owner closed us while the transport was opening: close it instead of leaking it.
+				if (this.disposed) {
+					await this.client?.close().catch(() => {});
+					this.connectionPromise = undefined;
+					this.closed = true;
+					throw new Error('MCP connection was closed');
+				}
+			}
 			const client = this.client;
 			let result: McpCallToolResult;
 			try {

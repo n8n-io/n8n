@@ -419,6 +419,34 @@ describe('McpConnection - tool call settled callback', () => {
 		expect(clientCallTool).toHaveBeenCalledTimes(2);
 	});
 
+	it('closes the connection a call opened if disconnect() ran while it was opening', async () => {
+		const conn = new McpConnection({
+			name: 's1',
+			url: 'https://example.test/mcp',
+			transport: 'streamableHttp',
+		});
+		await conn.connect();
+		clientCallTool.mockRejectedValueOnce(new StreamableHTTPError(404, 'Session not found'));
+		clientConnect.mockRejectedValueOnce(new Error('ECONNREFUSED'));
+		await expect(conn.callTool('echo', { message: 'a' })).rejects.toThrow('ECONNREFUSED');
+		clientCallTool.mockClear();
+		clientClose.mockClear();
+		let opened!: () => void;
+		clientConnect.mockImplementationOnce(
+			async () => await new Promise<void>((resolve) => (opened = resolve)),
+		);
+
+		const call = conn.callTool('echo', { message: 'b' });
+		await vi.waitFor(() => expect(opened).toBeDefined());
+		const closing = conn.disconnect();
+		opened();
+
+		await expect(call).rejects.toThrow('MCP connection was closed');
+		await closing;
+		expect(clientCallTool).not.toHaveBeenCalled();
+		expect(clientClose).toHaveBeenCalled();
+	});
+
 	it('does not retry other HTTP errors', async () => {
 		const conn = new McpConnection({
 			name: 's1',
