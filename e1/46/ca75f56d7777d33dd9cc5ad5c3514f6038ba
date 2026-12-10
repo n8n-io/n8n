@@ -1,0 +1,21 @@
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/WorkflowExecutionsSelfHealingPrompt.vue
+  s_4c6e263f185b3e::t_9b1dd478e2a8e5 30-33,37,43,45
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/WorkflowExecutionsSelfHealingPrompt.test.ts
+  s_4c6e263f185b3e::t_50dba2bed368e5 129,135,137,146,148,153-164,176-177
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e146ca75f56d7777d33dd9cc5ad5c3514f6038ba",
+  "prompts": {},
+  "sessions": {
+    "s_4c6e263f185b3e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "29341317-4224-4246-9737-e3998e3521d5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}
