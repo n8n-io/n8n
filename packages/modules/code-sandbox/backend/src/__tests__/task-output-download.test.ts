@@ -15,6 +15,14 @@ describe('readOutputContent', () => {
 		expect(content.toString()).toBe('hello');
 	});
 
+	it('reads the bytes of a Uint8Array chunk', async () => {
+		const stream = Readable.from([new Uint8Array([104, 105])]);
+
+		const content = await readOutputContent(stream, 2);
+
+		expect(content.toString()).toBe('hi');
+	});
+
 	it('returns an empty content for an empty file', async () => {
 		const content = await readOutputContent(Readable.from([]), 0);
 

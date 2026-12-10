@@ -42,21 +42,20 @@ export async function readOutputContent(stream: Readable, sizeBytes: number): Pr
 		throw new InvalidCodeTaskOutputSizeError(sizeBytes);
 	}
 
-	const chunks: Buffer[] = [];
+	const content = Buffer.allocUnsafe(sizeBytes);
 	let receivedBytes = 0;
 
 	for await (const chunk of stream.iterator()) {
-		const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
-		receivedBytes += bytes.length;
-		if (receivedBytes > sizeBytes) {
-			throw new CodeTaskOutputSizeMismatchError(sizeBytes, receivedBytes);
+		const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+		if (receivedBytes + bytes.length > sizeBytes) {
+			throw new CodeTaskOutputSizeMismatchError(sizeBytes, receivedBytes + bytes.length);
 		}
-		chunks.push(bytes);
+		receivedBytes += bytes.copy(content, receivedBytes);
 	}
 
 	if (receivedBytes !== sizeBytes) {
 		throw new CodeTaskOutputSizeMismatchError(sizeBytes, receivedBytes);
 	}
 
-	return Buffer.concat(chunks, receivedBytes);
+	return content;
 }
