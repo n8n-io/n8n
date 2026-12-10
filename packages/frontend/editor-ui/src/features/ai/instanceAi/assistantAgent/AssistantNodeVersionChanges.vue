@@ -82,12 +82,12 @@ function formatValue(value: string | boolean) {
 						<N8nText step="2xs">{{ row.label }}</N8nText>
 						<!-- N8nBadge does not wrap its text, and a value can have 120 characters. -->
 						<span :class="$style.chip">{{ formatValue(row.oldValue) }}</span>
-						<template v-if="row.newValue !== undefined">
+						<span v-if="row.newValue !== undefined" :class="$style.change">
 							<span role="img" :aria-label="i18n.baseText('nodeSettings.versionChange.changedTo')"
 								>→</span
 							>
 							<span :class="$style.chip">{{ formatValue(row.newValue) }}</span>
-						</template>
+						</span>
 					</li>
 				</ul>
 			</details>
@@ -161,6 +161,14 @@ function formatValue(value: string | boolean) {
 	align-items: center;
 	gap: var(--spacing--2xs);
 	font-size: var(--font-size--2xs);
+}
+
+// One item, so the arrow stays on the line of the new value when a long row wraps.
+.change {
+	display: flex;
+	align-items: baseline;
+	gap: var(--spacing--2xs);
+	min-width: 0;
 }
 
 .chip {
