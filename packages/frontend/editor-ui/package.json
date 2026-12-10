@@ -40,6 +40,8 @@
     "@faker-js/faker": "^8.0.2",
     "@iconify/json": "catalog:",
     "@internationalized/date": "catalog:frontend",
+    "@json-render/core": "catalog:frontend",
+    "@json-render/vue": "catalog:frontend",
     "@lezer/common": "catalog:",
     "@lezer/highlight": "catalog:",
     "@n8n/api-types": "workspace:*",

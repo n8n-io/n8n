@@ -6,12 +6,14 @@ import type {
 } from '@n8n/api-types';
 import { inject, provide, type InjectionKey } from 'vue';
 
+import { GEN_UI_SEND_MESSAGE_KEY } from '@/features/ai/shared/genUi/genUiCatalog';
+
 import type { createArtifactPreviewMemory } from './artifactPreviewMemory';
 import type { ArtifactTurn } from './artifactTurns';
 import type { SetupPanelMetadataStore } from './composables/useSetupPanelActions';
 import { useThread } from './instanceAi.store';
 import type { PendingHandoff } from './instanceAi.threadRuntime';
-import type { InstanceAiMessageAuthorship } from './prefills';
+import { INSTANCE_AI_PREFILL_TYPE_FALLBACK, type InstanceAiMessageAuthorship } from './prefills';
 import type { ResourceEntry } from './useResourceRegistry';
 
 type ArtifactPreviewMemory = ReturnType<typeof createArtifactPreviewMemory>;
@@ -59,6 +61,12 @@ const ArtifactThreadKey: InjectionKey<ArtifactThread> = Symbol('ArtifactThread')
 
 export function provideArtifactThread(thread: ArtifactThread): void {
 	provide(ArtifactThreadKey, thread);
+	provide(GEN_UI_SEND_MESSAGE_KEY, (text: string) => {
+		if (thread.isStreaming || thread.isSendingMessage) return;
+		void thread.sendMessage(text, {
+			authorship: { kind: 'prefill', prefillType: INSTANCE_AI_PREFILL_TYPE_FALLBACK },
+		});
+	});
 }
 
 /** The provided artifact thread, else the thread runtime. */

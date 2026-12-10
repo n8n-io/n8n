@@ -1,12 +1,18 @@
 <script setup lang="ts">
 import type { useArtifactLinks } from '@/features/ai/instanceAi/artifactLinks';
+import type { GenUiOpenResourceParams } from '@/features/ai/shared/genUi/genUiCatalog';
 import { N8nCodeBlock, N8nMarkdown } from '@n8n/design-system';
 import ChatResourceLink from './ChatResourceLink.vue';
-import { computed } from 'vue';
+import { computed, defineAsyncComponent, inject } from 'vue';
 import type { PluginSimple } from 'markdown-it';
+import { routerKey } from 'vue-router';
 import { decorateResourceNames, type ChatResource } from './ChatMarkdown.utils';
 import type { AgentTestTarget } from '@/features/agents/utils/agentTestUrl';
 import { useChatMarkdownOptions, type ChatMarkdownOptions } from './useChatMarkdownOptions';
+
+const JsonRenderBlock = defineAsyncComponent(
+	async () => await import('@/features/ai/shared/genUi/JsonRenderBlock.vue'),
+);
 
 const props = withDefaults(
 	defineProps<{
@@ -45,6 +51,31 @@ const processedContent = computed(() => {
 	return props.streaming ? content : decorateResourceNames(content, props.linkableResources ?? []);
 });
 const markdown = useChatMarkdownOptions(() => props.options);
+const router = inject(routerKey, undefined);
+
+function handleOpenResource(params: GenUiOpenResourceParams): void {
+	if (params.resourceType === 'workflow') {
+		if (props.openWorkflowPreview?.(params.resourceId)) return;
+		void router?.push(`/workflow/${params.resourceId}`);
+		return;
+	}
+
+	if (params.resourceType === 'agent' && params.projectId) {
+		if (props.openAgentPreview?.(params.resourceId, params.projectId)) return;
+		void router?.push(`/projects/${params.projectId}/agents/${params.resourceId}`);
+		return;
+	}
+
+	if (params.resourceType === 'data-table' && params.projectId) {
+		if (props.openDataTablePreview?.(params.resourceId, params.projectId)) return;
+		void router?.push(`/projects/${params.projectId}/datatables/${params.resourceId}`);
+		return;
+	}
+
+	if (params.resourceType === 'execution') {
+		void router?.push(`/workflow/${params.projectId ?? 'new'}/executions/${params.resourceId}`);
+	}
+}
 </script>
 
 <template>
@@ -71,7 +102,13 @@ const markdown = useChatMarkdownOptions(() => props.options);
 			/>
 		</template>
 		<template #code-block="{ code, language }">
-			<N8nCodeBlock :code="code" :language="language || 'auto'" />
+			<JsonRenderBlock
+				v-if="language === 'spec'"
+				:source="code"
+				:streaming="props.streaming"
+				:on-open-resource="handleOpenResource"
+			/>
+			<N8nCodeBlock v-else :code="code" :language="language || 'auto'" />
 		</template>
 	</N8nMarkdown>
 </template>

@@ -834,6 +834,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 					>
 						<AgentMarkdownChunk
 							:source="group.finalMessage.content"
+							:streaming="group.id === streamingGroupId"
 							:can-open-build="standaloneBuilder && canSendToAssistant"
 							@open-build="onBuildLink($event, group.finalMessage)"
 						/>
@@ -1040,6 +1041,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 							>
 								<AgentMarkdownChunk
 									:source="item.text"
+									:streaming="group.id === streamingGroupId"
 									:can-open-build="standaloneBuilder && canSendToAssistant"
 									@open-build="onBuildLink($event, group.message)"
 								/>

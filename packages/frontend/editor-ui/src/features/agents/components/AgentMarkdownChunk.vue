@@ -11,6 +11,7 @@ import { resolveAgentTestLink } from '../utils/agentTestUrl';
 const props = defineProps<{
 	source: string;
 	canOpenBuild?: boolean;
+	streaming?: boolean;
 }>();
 const emit = defineEmits<{ 'open-build': [edit: boolean] }>();
 
@@ -99,6 +100,7 @@ function handleLinkClick(event: MouseEvent) {
 <template>
 	<ChatMarkdown
 		:content="source"
+		:streaming="props.streaming"
 		:plugins="standaloneBuilder ? [buildLinks] : []"
 		:resources="markdownHost?.resources()"
 		:linkable-resources="markdownHost?.linkableResources()"

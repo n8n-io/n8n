@@ -2,6 +2,7 @@ import { DateTime } from 'luxon';
 
 import { getBrowserUsePrompt } from './browser-use-prompt';
 import { COMMUNICATION_STYLE_SECTION } from './communication-style.prompt';
+import { GEN_UI_PROMPT_SECTION } from './gen-ui.prompt';
 import { ASK_USER_TOOL_ID, DOMAIN_TOOL_IDS, ORCHESTRATION_TOOL_IDS } from '../tools/tool-ids';
 import {
 	SCOPE_GROUNDING_GUARDRAIL,
@@ -378,6 +379,8 @@ ${SECRET_ASK_GUARDRAIL}
 ${SECRET_PASTE_GUARDRAIL}
 ${getToolDiscoverySection(toolSearchEnabled, mcpToolSearchEnabled)}
 ${communicationStyleSection}
+
+${GEN_UI_PROMPT_SECTION}
 
 ## Capability Honesty
 

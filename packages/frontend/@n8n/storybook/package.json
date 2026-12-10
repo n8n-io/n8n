@@ -13,6 +13,8 @@
     "lint:fix": "oxlint . --fix"
   },
   "dependencies": {
+    "@json-render/core": "catalog:frontend",
+    "@json-render/vue": "catalog:frontend",
     "@n8n/chat": "workspace:*",
     "@n8n/composables": "workspace:*",
     "@n8n/design-system": "workspace:*",

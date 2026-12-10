@@ -1,9 +1,11 @@
 <script lang="ts" setup>
 import ChatMarkdown from '@/features/ai/shared/components/ChatMarkdown/ChatMarkdown.vue';
+import { GEN_UI_SEND_MESSAGE_KEY } from '@/features/ai/shared/genUi/genUiCatalog';
 import type { AgentTestTarget } from '@/features/agents/utils/agentTestUrl';
-import { inject } from 'vue';
+import { inject, provide } from 'vue';
 import { useThread } from '../instanceAi.store';
 import { useArtifactLinks } from '../artifactLinks';
+import { INSTANCE_AI_PREFILL_TYPE_FALLBACK } from '../prefills';
 
 const props = defineProps<{
 	content: string;
@@ -20,6 +22,13 @@ const props = defineProps<{
 }>();
 const thread = useThread();
 const artifactLinks = useArtifactLinks();
+
+provide(GEN_UI_SEND_MESSAGE_KEY, (text: string) => {
+	if (thread.isStreaming || thread.isSendingMessage) return;
+	void thread.sendMessage(text, {
+		authorship: { kind: 'prefill', prefillType: INSTANCE_AI_PREFILL_TYPE_FALLBACK },
+	});
+});
 const openWorkflowPreview = inject<((id: string) => boolean) | undefined>(
 	'openWorkflowPreview',
 	undefined,

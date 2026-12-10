@@ -334,6 +334,8 @@ catalogs:
     playwright: 1.62.1
   frontend:
     '@internationalized/date': ^3.9.0
+    '@json-render/core': 0.23.2
+    '@json-render/vue': 0.23.2
     '@sentry/vue': 10.70.0
     '@testing-library/dom': ^10.4.0
     '@testing-library/jest-dom': ^6.6.3
@@ -443,6 +445,9 @@ overrides:
   # Astro 7 needs Zod 4. The scoped overrides keep the backend docs site working under the pin above.
   'astro>zod': catalog:zod-v4
   '@astrojs/sitemap>zod': catalog:zod-v4
+  # json-render requires Zod 4 while the repo-wide default stays pinned to Zod 3.
+  '@json-render/core>zod': catalog:zod-v4
+  '@json-render/vue>zod': catalog:zod-v4
   js-yaml: 4.3.2
   katex: 0.18.2
   body-parser: 2.4.0
