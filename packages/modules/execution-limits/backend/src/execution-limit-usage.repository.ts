@@ -3,7 +3,7 @@ import { DatabaseConfig } from '@n8n/config';
 import {
 	BaseRepository,
 	chunkIds,
-	dbNowLiteral,
+	dbTxNowLiteral,
 	type OperationContext,
 	parseDbTime,
 	Project,
@@ -226,7 +226,7 @@ export class ExecutionLimitUsageRepository {
 	): Promise<void> {
 		const manager = table.managerFor(ctx);
 		const tableName = manager.connection.driver.escape(table.metadata.tableName);
-		const now = dbNowLiteral(this.isPostgres);
+		const now = dbTxNowLiteral(this.isPostgres);
 		const key = keyColumns.map((column) => `"${column}"`).join(', ');
 		const paramsPerRow = keyColumns.length + 2;
 
