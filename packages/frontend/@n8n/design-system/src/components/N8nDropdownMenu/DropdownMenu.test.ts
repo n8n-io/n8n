@@ -925,23 +925,36 @@ describe('N8nDropdownMenu', () => {
 			await wrapper.findByTestId('dropdown-menu-load-more');
 			setNearEnd(true);
 
+			await wrapper.rerender({ loadingMore: true });
 			await wrapper.rerender({ items: createItems(6) });
 
 			expect(wrapper.getAllByRole('menuitem')).toHaveLength(6);
+			expect(wrapper.emitted('load-more')).toEqual([[undefined]]);
+
+			await wrapper.rerender({ loadingMore: false });
 			expect(wrapper.emitted('load-more')).toEqual([[undefined], [undefined]]);
 		});
 
-		it('should not emit load-more while loadingMore is true, and check again when it ends', async () => {
+		it('should retry a page that adds no items only after the end comes back into view', async () => {
 			const wrapper = render(DropdownMenu, {
-				props: { items: createItems(3), modelValue: true, hasMore: true, loadingMore: true },
+				props: { items: createItems(3), modelValue: true, hasMore: true },
 			});
 			await wrapper.findByTestId('dropdown-menu-load-more');
 
 			setNearEnd(true);
-			expect(wrapper.emitted('load-more')).toBeUndefined();
+			expect(wrapper.emitted('load-more')).toEqual([[undefined]]);
+
+			await wrapper.rerender({ loadingMore: true });
+			setNearEnd(false);
+			setNearEnd(true);
+			expect(wrapper.emitted('load-more')).toEqual([[undefined]]);
 
 			await wrapper.rerender({ loadingMore: false });
 			expect(wrapper.emitted('load-more')).toEqual([[undefined]]);
+
+			setNearEnd(false);
+			setNearEnd(true);
+			expect(wrapper.emitted('load-more')).toEqual([[undefined], [undefined]]);
 		});
 
 		it('should let the user reach every async search result in a searchable sub-menu', async () => {

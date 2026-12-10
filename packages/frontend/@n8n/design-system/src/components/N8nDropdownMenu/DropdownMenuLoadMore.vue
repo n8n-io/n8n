@@ -8,7 +8,7 @@ defineOptions({ name: 'N8nDropdownMenuLoadMore' });
 const props = defineProps<{
 	/** Number of loaded items. A change checks again if the end of the list is near. */
 	itemCount: number;
-	/** A page request is in progress. The row does not emit until it ends, then checks again. */
+	/** A page request is in progress. Suppresses load-more events. */
 	loading: boolean;
 }>();
 
@@ -19,6 +19,7 @@ const emit = defineEmits<{
 
 const triggerRef = useTemplateRef<HTMLElement>('trigger');
 let observer: IntersectionObserver | undefined;
+let observedItemCount: number | undefined;
 
 function handleIntersection(entries: IntersectionObserverEntry[]) {
 	if (props.loading) return;
@@ -31,14 +32,17 @@ function disconnect() {
 }
 
 /**
- * A new observer reports the current state at once. This lets the next page load when
- * the end of the list stays visible after a page or a failed request.
+ * A new observer checks if the end of the list is still visible after the item count changes.
  */
 function observe() {
+	const trigger = triggerRef.value;
+	if (!trigger || typeof IntersectionObserver === 'undefined') return;
+	if (props.loading || props.itemCount === observedItemCount) return;
+
 	disconnect();
-	if (!triggerRef.value || typeof IntersectionObserver === 'undefined') return;
-	observer = new IntersectionObserver(handleIntersection);
-	observer.observe(triggerRef.value);
+	observedItemCount = props.itemCount;
+	observer = new IntersectionObserver(handleIntersection, { root: trigger.ownerDocument });
+	observer.observe(trigger);
 }
 
 watch([() => props.itemCount, () => props.loading], observe, { flush: 'post' });
@@ -73,8 +77,7 @@ onBeforeUnmount(disconnect);
 .trigger {
 	position: absolute;
 	bottom: 0;
-	left: 0;
-	width: 100%;
+	inset-inline: 0;
 	height: calc(100% + 2 * var(--load-more--item-height));
 	pointer-events: none;
 }

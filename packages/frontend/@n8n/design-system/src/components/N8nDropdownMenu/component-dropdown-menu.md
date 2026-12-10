@@ -306,7 +306,7 @@ const handleSearch = async (term: string, itemId?: string) => {
 
 **Paged async search**
 
-Set `hasMore` when the server has more results than the menu shows. Set it on the menu for the root list, or on an item for its sub-menu. The menu shows a loading row with a spinner after the current items. It emits `load-more` before the user scrolls to the end. Set `loadingMore` while the request runs, then append the next page to the items. The menu does not emit `load-more` while `loadingMore` is true. When `loadingMore` becomes false, the menu checks the end of the list again, so a failed request can retry. The current items stay visible while the next page loads. Use `loading` only for the first page of a search term, because it replaces the items with skeletons.
+Set `hasMore` when the server has more results than the menu shows. Set it on the menu for the root list, or on an item for its sub-menu. The menu shows a loading row with a spinner after the current items. It emits `load-more` before the user scrolls to the end. Set `loadingMore` while the request runs, then append the next page to the items. The menu checks the end of the list again when the item count changes and `loadingMore` is false. If a request fails or adds no items, the user can retry by scrolling away from the end and back, or by reopening the menu. The current items stay visible while the next page loads. Use `loading` only for the first page of a search term, because it replaces the items with skeletons.
 
 ```vue
 <script setup lang="ts">
