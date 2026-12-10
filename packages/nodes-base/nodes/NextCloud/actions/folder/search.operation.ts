@@ -5,15 +5,7 @@ import { returnAllOrLimit } from '@utils/descriptions';
 import { escapeDavLikeValue } from '@utils/query-escaping';
 import { updateDisplayOptions } from '@utils/utilities';
 
-import {
-	RESOURCETYPE_PROPFIND_BODY,
-	nextCloudApiRequest,
-	readMultistatus,
-	readProps,
-	searchCondition,
-	searchFiles,
-	webDavPath,
-} from '../../GenericFunctions';
+import { readFolder, searchCondition, searchFiles } from '../../GenericFunctions';
 
 const properties: INodeProperties[] = [
 	{
@@ -224,26 +216,11 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<IData
 	const where = whereClause.call(this, query, options.exactName === true, filter, i);
 
 	// Nextcloud answers a file scope with a bare HTTP 500, so check the scope first
-	if (segments.length > 0) {
-		const [scope] = await readMultistatus(
-			await nextCloudApiRequest.call(
-				this,
-				'PROPFIND',
-				webDavPath(folder),
-				RESOURCETYPE_PROPFIND_BODY,
-				{
-					'Content-Type': 'application/xml',
-					Depth: '0',
-				},
-			),
-		);
-		if (readProps(scope)['d:resourcetype'] === '') {
-			throw new NodeOperationError(this.getNode(), `"${folder}" is a file, not a folder`, {
-				itemIndex: i,
-				description:
-					'Search works only in a folder. Set "Folder" to the folder that holds the file.',
-			});
-		}
+	if (segments.length > 0 && !(await readFolder.call(this, folder)).isFolder) {
+		throw new NodeOperationError(this.getNode(), `"${folder}" is a file, not a folder`, {
+			itemIndex: i,
+			description: 'Search works only in a folder. Set "Folder" to the folder that holds the file.',
+		});
 	}
 
 	// The SQL limit also counts the searched folder, which Nextcloud then drops, so ask for one more

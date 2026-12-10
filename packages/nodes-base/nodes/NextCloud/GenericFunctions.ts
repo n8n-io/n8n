@@ -148,6 +148,7 @@ export async function nextCloudApiRequest(
 	encoding?: null,
 	query?: IDataObject,
 	endpointMode: NextCloudEndpointMode = 'webdav',
+	fullResponse = false,
 ) {
 	const credentialType = nextCloudCredentialType.call(this);
 	const credentials = await this.getCredentials<{ webDavUrl: string }>(credentialType);
@@ -171,6 +172,10 @@ export async function nextCloudApiRequest(
 
 	if (encoding === null) {
 		options.encoding = null;
+	}
+
+	if (fullResponse) {
+		options.resolveWithFullResponse = true;
 	}
 
 	const allowedDomains = getCredentialAllowedDomains({
@@ -201,17 +206,42 @@ export async function nextCloudApiRequest(
 		requestOptions,
 	);
 
-	if (typeof response === 'string' && response.includes('<b>Fatal error</b>')) {
+	const responseBody: unknown = fullResponse && isRecord(response) ? response.body : response;
+	if (typeof responseBody === 'string' && responseBody.includes('<b>Fatal error</b>')) {
 		throw new NodeOperationError(
 			this.getNode(),
 			"NextCloud responded with a 'Fatal error', check description for more details",
 			{
-				description: `Server response:\n${response}`,
+				description: `Server response:\n${responseBody}`,
 			},
 		);
 	}
 
 	return response;
+}
+
+export async function readFolder(
+	this: NextCloudContext,
+	folder: string,
+): Promise<{ isFolder: boolean; serverTime: number }> {
+	const response: unknown = await nextCloudApiRequest.call(
+		this,
+		'PROPFIND',
+		webDavPath(folder),
+		RESOURCETYPE_PROPFIND_BODY,
+		{ 'Content-Type': 'application/xml', Depth: '0' },
+		undefined,
+		undefined,
+		'webdav',
+		true,
+	);
+	const body = isRecord(response) ? String(response.body) : '';
+	const headers = isRecord(response) && isRecord(response.headers) ? response.headers : {};
+	const [self] = await readMultistatus(body);
+	return {
+		isFolder: readProps(self)['d:resourcetype'] !== '',
+		serverTime: Math.floor(Date.parse(String(headers.date)) / 1000),
+	};
 }
 
 async function fetchUserId(this: NextCloudContext): Promise<string> {
@@ -263,7 +293,7 @@ export async function nextCloudUserId(this: NextCloudContext): Promise<string> {
 }
 
 export function searchCondition(
-	operator: 'eq' | 'like' | 'gt' | 'lt',
+	operator: 'eq' | 'like' | 'gt' | 'lt' | 'gte' | 'lte',
 	prop: string,
 	literal: string | number,
 ) {
