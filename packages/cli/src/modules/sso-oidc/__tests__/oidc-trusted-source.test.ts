@@ -1,0 +1,86 @@
+import type { OidcConfigDto } from '@n8n/api-types';
+import { migrateToLatest, trustedSourceConfigSchemaFor } from '@n8n/inbound-auth';
+
+import { fromOidcSettings, toOidcSettings } from '../oidc-trusted-source';
+
+const settings: OidcConfigDto = {
+	clientId: 'sso-client',
+	clientSecret: 'sso-secret',
+	discoveryEndpoint: 'https://idp.example.com/.well-known/openid-configuration',
+	loginEnabled: true,
+	prompt: 'login',
+	authenticationContextClassReference: ['mfa'],
+	additionalScopes: 'groups',
+	emailVerifiedRequired: true,
+	rpInitiatedLogoutEnabled: true,
+};
+
+const parse = (input: OidcConfigDto) =>
+	migrateToLatest(trustedSourceConfigSchemaFor('admin').parse(fromOidcSettings(input)), {
+		managedBy: 'admin',
+	});
+
+describe('fromOidcSettings', () => {
+	it('puts every setting in the sso-login block and keeps the shared blocks at their defaults', () => {
+		const config = parse(settings);
+
+		expect(config['sso-login']).toEqual({
+			oidc: {
+				enabled: true,
+				emailVerifiedRequired: true,
+				discoveryEndpoint: settings.discoveryEndpoint,
+				clientId: 'sso-client',
+				clientSecret: 'sso-secret',
+				prompt: 'login',
+				acrValues: ['mfa'],
+				additionalScopes: 'groups',
+				rpInitiatedLogoutEnabled: true,
+			},
+		});
+		expect(config.authentication.client).toBeUndefined();
+		expect(config.authentication.allowedTokenTypes).toEqual(['at+jwt', 'application/at+jwt']);
+		expect(config.authentication.discovery).toEqual({
+			mode: 'manual',
+			metadataUrl: settings.discoveryEndpoint,
+		});
+		expect(config.surfaces).toEqual({ 'sso-login': { audiences: ['sso-client'] } });
+		expect(config.identity).toEqual(
+			trustedSourceConfigSchemaFor('system').parse({
+				version: 3,
+				authentication: { type: 'oauth2' },
+				surfaces: {},
+			}).identity,
+		);
+	});
+
+	it('discovers an http provider from its issuer, because a metadata URL must be https', () => {
+		const config = parse({
+			...settings,
+			discoveryEndpoint: 'http://idp.internal/.well-known/openid-configuration',
+		});
+
+		expect(config.authentication.discovery).toEqual({ mode: 'auto' });
+		expect(config['sso-login']?.oidc?.discoveryEndpoint).toBe(
+			'http://idp.internal/.well-known/openid-configuration',
+		);
+	});
+});
+
+describe('toOidcSettings', () => {
+	it('reads back the settings it was given', () => {
+		expect(toOidcSettings(parse(settings))).toEqual(settings);
+	});
+
+	it('returns undefined for a source without an OIDC login block', () => {
+		const config = migrateToLatest(
+			trustedSourceConfigSchemaFor('admin').parse({
+				version: 3,
+				authentication: { type: 'oauth2' },
+				surfaces: { trigger: {} },
+			}),
+			{ managedBy: 'admin' },
+		);
+
+		expect(toOidcSettings(config)).toBeUndefined();
+	});
+});

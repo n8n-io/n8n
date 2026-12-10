@@ -1,6 +1,6 @@
 import type { Mock, Mocked } from 'vitest';
 import type { OidcConfigDto } from '@n8n/api-types';
-import type { Logger } from '@n8n/backend-common';
+import type { Logger, ModuleRegistry } from '@n8n/backend-common';
 import type { HttpTransport, SsrfProtectionService } from '@n8n/backend-network';
 import { OutboundHttp } from '@n8n/backend-network';
 import { type LocalServer, startServer } from '@n8n/backend-network/testing';
@@ -13,6 +13,8 @@ import type {
 	SettingsRepository,
 	UserRepository,
 	PersonRepository,
+	OperationContext,
+	TransactionRunner,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
@@ -29,7 +31,11 @@ vi.mock('openid-client', async (importOriginal) => {
 	};
 });
 
-import { BadRequestError, ForbiddenError } from '@n8n/errors';
+import { BadRequestError, ForbiddenError, UserError } from '@n8n/errors';
+import {
+	SsoTrustedSourceConflictError,
+	TrustedSourceDbStore,
+} from '@/modules/inbound-auth-core/trusted-source.store';
 import { type ProvisioningService } from '@/modules/provisioning.ee/provisioning.service.ee';
 import { Publisher } from '@n8n/backend-services';
 import type { JwtService, UrlService } from '@n8n/backend-services';
@@ -52,6 +58,8 @@ describe('OidcService', () => {
 	let authIdentityRepository: AuthIdentityRepository;
 	let outboundHttp: Mocked<OutboundHttp>;
 	let customFetch: Mock;
+	let transactionRunner: TransactionRunner;
+	let moduleRegistry: ModuleRegistry;
 
 	const mockOidcConfig = {
 		clientId: 'test-client-id',
@@ -113,6 +121,13 @@ describe('OidcService', () => {
 		vi.spyOn(ssoHelpers, 'setCurrentAuthenticationMethod').mockImplementation(
 			async () => await Promise.resolve(),
 		);
+		vi.spyOn(ssoHelpers, 'saveAuthenticationMethod').mockResolvedValue();
+		vi.spyOn(ssoHelpers, 'applyAuthenticationMethod').mockReturnValue();
+		transactionRunner = mock<TransactionRunner>({
+			run: async (_ctx: OperationContext, fn: (ctx: OperationContext) => Promise<unknown>) =>
+				await fn({}),
+		} as Partial<TransactionRunner>) as TransactionRunner;
+		moduleRegistry = mock<ModuleRegistry>({ isActive: vi.fn().mockReturnValue(true) });
 
 		oidcService = new OidcService(
 			settingsRepository,
@@ -127,6 +142,8 @@ describe('OidcService', () => {
 			provisioningService,
 			outboundHttp,
 			personRepository,
+			transactionRunner,
+			moduleRegistry,
 		);
 
 		await oidcService.init();
@@ -367,7 +384,7 @@ describe('OidcService', () => {
 			// Trigger broadcast by updating config
 			settingsRepository.save = vi.fn().mockResolvedValue(mockConfigFromDB);
 			settingsRepository.findByKey = vi.fn().mockResolvedValue(mockConfigFromDB);
-			vi.mocked(client.discovery).mockResolvedValue({} as client.Configuration);
+			vi.mocked(client.discovery).mockResolvedValue(configurationWithUserInfo);
 
 			await oidcService.updateConfig(mockOidcConfig as any as OidcConfigDto);
 
@@ -380,18 +397,18 @@ describe('OidcService', () => {
 		it('should persist emailVerifiedRequired through updateConfig', async () => {
 			settingsRepository.save = vi.fn().mockResolvedValue(mockConfigFromDB);
 			settingsRepository.findByKey = vi.fn().mockResolvedValue(mockConfigFromDB);
-			vi.mocked(client.discovery).mockResolvedValue({} as client.Configuration);
+			vi.mocked(client.discovery).mockResolvedValue(configurationWithUserInfo);
 
 			await oidcService.updateConfig({
 				...mockOidcConfig,
 				emailVerifiedRequired: true,
 			} as any as OidcConfigDto);
 
-			expect(settingsRepository.save).toHaveBeenCalledWith(
-				expect.objectContaining({
-					key: OIDC_PREFERENCES_DB_KEY,
-					value: expect.stringContaining('"emailVerifiedRequired":true'),
-				}),
+			expect(settingsRepository.upsertByKey).toHaveBeenCalledWith(
+				OIDC_PREFERENCES_DB_KEY,
+				expect.stringContaining('"emailVerifiedRequired":true'),
+				true,
+				expect.anything(),
 			);
 		});
 
@@ -400,7 +417,7 @@ describe('OidcService', () => {
 
 			settingsRepository.update = vi.fn().mockResolvedValue(mockConfigFromDB);
 			settingsRepository.findByKey = vi.fn().mockResolvedValue(mockConfigFromDB);
-			vi.mocked(client.discovery).mockResolvedValue({} as client.Configuration);
+			vi.mocked(client.discovery).mockResolvedValue(configurationWithUserInfo);
 
 			await oidcService.updateConfig(mockOidcConfig as any as OidcConfigDto);
 
@@ -413,7 +430,7 @@ describe('OidcService', () => {
 		beforeEach(() => {
 			mockInstance(Publisher, { publishCommand: vi.fn() });
 			settingsRepository.save = vi.fn().mockResolvedValue(mockConfigFromDB);
-			vi.mocked(client.discovery).mockResolvedValue({} as client.Configuration);
+			vi.mocked(client.discovery).mockResolvedValue(configurationWithUserInfo);
 			vi.spyOn(ssoHelpers, 'emitSsoLoginDisabled').mockResolvedValue();
 		});
 
@@ -425,7 +442,8 @@ describe('OidcService', () => {
 
 			await updateLoginEnabled(false);
 
-			expect(ssoHelpers.setCurrentAuthenticationMethod).toHaveBeenCalledWith('email');
+			expect(ssoHelpers.saveAuthenticationMethod).toHaveBeenCalledWith('email', expect.anything());
+			expect(ssoHelpers.applyAuthenticationMethod).toHaveBeenCalledWith('email');
 			expect(ssoHelpers.emitSsoLoginDisabled).toHaveBeenCalledExactlyOnceWith('oidc');
 		});
 
@@ -445,8 +463,92 @@ describe('OidcService', () => {
 
 			await updateLoginEnabled(true);
 
-			expect(ssoHelpers.setCurrentAuthenticationMethod).toHaveBeenCalledWith('oidc');
+			expect(ssoHelpers.saveAuthenticationMethod).toHaveBeenCalledWith('oidc', expect.anything());
+			expect(ssoHelpers.applyAuthenticationMethod).toHaveBeenCalledWith('oidc');
 			expect(ssoHelpers.emitSsoLoginDisabled).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('trusted source write', () => {
+		let store: Mocked<TrustedSourceDbStore>;
+		const write = { rows: [{ id: 'source-1', issuer: 'https://example.com' }] };
+
+		beforeEach(() => {
+			mockInstance(Publisher, { publishCommand: vi.fn() });
+			vi.mocked(client.discovery).mockResolvedValue(configurationWithUserInfo);
+			store = mockInstance(TrustedSourceDbStore);
+			store.saveSsoLogin.mockResolvedValue(write);
+		});
+
+		afterEach(() => {
+			delete process.env.N8N_ENV_FEAT_SSO_TRUSTED_SOURCE;
+		});
+
+		it('does not write a source when the flag is off', async () => {
+			await oidcService.updateConfig({ ...mockOidcConfig } as any as OidcConfigDto);
+
+			expect(store.saveSsoLogin).not.toHaveBeenCalled();
+			expect(settingsRepository.upsertByKey).toHaveBeenCalledWith(
+				OIDC_PREFERENCES_DB_KEY,
+				expect.any(String),
+				true,
+				expect.anything(),
+			);
+		});
+
+		it('writes the source with the discovered issuer in the same transaction', async () => {
+			process.env.N8N_ENV_FEAT_SSO_TRUSTED_SOURCE = 'true';
+			const run = vi.spyOn(transactionRunner, 'run');
+
+			await oidcService.updateConfig({ ...mockOidcConfig } as any as OidcConfigDto);
+
+			expect(run).toHaveBeenCalledTimes(1);
+			expect(store.saveSsoLogin).toHaveBeenCalledWith(
+				expect.objectContaining({
+					name: 'SSO (OIDC)',
+					issuer: 'https://example.com',
+					config: expect.objectContaining({
+						surfaces: { 'sso-login': { audiences: [mockOidcConfig.clientId] } },
+						'sso-login': expect.objectContaining({
+							oidc: expect.objectContaining({
+								enabled: true,
+								clientId: mockOidcConfig.clientId,
+								clientSecret: mockOidcConfig.clientSecret,
+							}),
+						}),
+					}),
+				}),
+				expect.anything(),
+			);
+			expect(store.invalidateAfterSsoWrite).toHaveBeenCalledWith(write);
+		});
+
+		it('does not write a source when the inbound-auth-core module is not active', async () => {
+			process.env.N8N_ENV_FEAT_SSO_TRUSTED_SOURCE = 'true';
+			vi.mocked(moduleRegistry.isActive).mockReturnValue(false);
+
+			await oidcService.updateConfig({ ...mockOidcConfig } as any as OidcConfigDto);
+
+			expect(store.saveSsoLogin).not.toHaveBeenCalled();
+		});
+
+		it('keeps the in-memory state when the source write fails', async () => {
+			process.env.N8N_ENV_FEAT_SSO_TRUSTED_SOURCE = 'true';
+			store.saveSsoLogin.mockRejectedValue(
+				new SsoTrustedSourceConflictError('the issuer belongs to a built-in n8n trusted source'),
+			);
+			const before = oidcService.getRedactedConfig();
+
+			await expect(
+				oidcService.updateConfig({
+					...mockOidcConfig,
+					clientId: 'another-client',
+				} as any as OidcConfigDto),
+			).rejects.toThrow(UserError);
+
+			expect(oidcService.getRedactedConfig()).toEqual(before);
+			expect(ssoHelpers.applyAuthenticationMethod).not.toHaveBeenCalled();
+			expect(store.invalidateAfterSsoWrite).not.toHaveBeenCalled();
 		});
 	});
 
@@ -1215,6 +1317,8 @@ describe('OidcService', () => {
 				provisioningService,
 				realOutboundHttp,
 				personRepository,
+				transactionRunner,
+				moduleRegistry,
 			);
 		});
 

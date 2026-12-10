@@ -25,7 +25,7 @@ import {
 	TrustedSourceRepository,
 	type TrustedSourceRowChanges,
 } from './database/repositories/trusted-source.repository';
-import { TransactionRunner } from '@n8n/db';
+import { isUniqueConstraintError, type OperationContext, TransactionRunner } from '@n8n/db';
 import { Time } from '@n8n/constants';
 import { CacheService } from '@n8n/backend-services';
 
@@ -40,10 +40,50 @@ export type SeedSystemSourceInput = CreateTrustedSourceInput & { id: string };
 /** `conflict`: an admin row already holds the id, name or issuer, so the system row is not written. */
 export type SeedSystemSourceOutcome = 'inserted' | 'issuer-updated' | 'unchanged' | 'conflict';
 
+/**
+ * `config` is the whole document of a source the save creates. A source that already exists for
+ * the issuer takes only the `sso-login` block and surface.
+ */
+export type SaveSsoLoginInput = CreateTrustedSourceInput;
+/** The rows an SSO save wrote: their cache keys are invalidated once the transaction commits. */
+export type SsoSourceWrite = { rows: Array<Pick<TrustedSourceEntity, 'id' | 'issuer'>> };
+
 export class SystemTrustedSourceModificationError extends UserError {
 	constructor(action: 'update' | 'delete') {
 		super(`Cannot ${action} a system-managed trusted source.`);
 	}
+}
+
+/**
+ * The SSO settings own the login of a source, so the API cannot move its issuer, or delete it
+ * while the SSO login is on.
+ */
+export class SsoTrustedSourceModificationError extends UserError {
+	constructor(action: 'change the issuer of' | 'delete') {
+		super(
+			action === 'delete'
+				? 'Cannot delete a trusted source that holds an enabled SSO login. Turn off the SSO login first.'
+				: 'Cannot change the issuer of a trusted source that holds the SSO login settings. Change the SSO settings first.',
+		);
+	}
+}
+
+/** The SSO save cannot use the source that holds the issuer, or cannot create one. */
+export class SsoTrustedSourceConflictError extends UserError {}
+
+/** Whether a source config holds the SSO login, which only the SSO settings save writes. */
+export const holdsSsoLogin = (config: TrustedSourceConfigLatest): boolean =>
+	config['sso-login'] !== undefined || config.surfaces['sso-login'] !== undefined;
+
+/** Whether a user can sign in through the SSO login that a source config holds. */
+const ssoLoginEnabled = (config: TrustedSourceConfigLatest): boolean =>
+	config['sso-login']?.oidc?.enabled === true;
+
+/** The config without the SSO login, as the source holds it when SSO moves to another provider. */
+function withoutSsoLogin(config: TrustedSourceConfigLatest): TrustedSourceConfigLatest {
+	const { 'sso-login': _, ...rest } = config;
+	const { 'sso-login': __, ...surfaces } = config.surfaces;
+	return { ...rest, surfaces };
 }
 
 // One hash tag keeps every key of this cache in one cluster slot, so the multi-key DEL in
@@ -235,14 +275,28 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 		options?: { clearBindings: boolean },
 	): Promise<void> {
 		const row = await this.loadAdminRow(id, 'update');
+		const current = await this.readConfig(row);
+		const ssoLogin = current && holdsSsoLogin(current) ? current : undefined;
+		// The SSO save finds its source by the provider's issuer, so the API cannot move it.
+		if (ssoLogin && input.issuer !== undefined && input.issuer !== row.issuer) {
+			throw new SsoTrustedSourceModificationError('change the issuer of');
+		}
 		const changes: TrustedSourceRowChanges = {};
 		if (input.name !== undefined) changes.name = input.name;
 		if (input.issuer !== undefined) changes.issuer = input.issuer;
 		if (input.config !== undefined) {
-			const config = migrateToLatest(
+			let config = migrateToLatest(
 				trustedSourceConfigSchemaFor(row.managedBy).parse(input.config),
 				{ managedBy: row.managedBy },
 			);
+			// The SSO settings own these two fields: an API update replaces the rest and keeps them.
+			if (ssoLogin) {
+				config = {
+					...config,
+					surfaces: { ...config.surfaces, 'sso-login': ssoLogin.surfaces['sso-login'] ?? {} },
+					'sso-login': ssoLogin['sso-login'],
+				};
+			}
 			changes.configVersion = config.version;
 			changes.config = await this.cipher.encryptV2(config);
 		}
@@ -269,18 +323,20 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 	}
 
 	/**
-	 * Reads only the raw row, never the config, so a source whose config cannot be read can still
-	 * be deleted. Returns the id and issuer of the deleted row.
+	 * A source whose config cannot be read can still be deleted. A source that holds an enabled SSO
+	 * login cannot: users would lose their sign-in. Returns the id and issuer of the deleted row.
 	 */
 	async delete(id: string): Promise<Pick<TrustedSource, 'id' | 'issuer'>> {
 		const row = await this.loadAdminRow(id, 'delete');
+		const config = await this.readConfig(row);
+		if (config && ssoLoginEnabled(config)) throw new SsoTrustedSourceModificationError('delete');
 		await this.trustedSourceRepository.deleteById(id, {}); // identities go with it via FK cascade
 		await this.invalidateCache(row);
 		return { id: row.id, issuer: row.issuer };
 	}
 
 	/**
-	 * The only write path to a system row, and only the seeder calls it. It inserts the row once and
+	 * The seeder's write path to a system row. It inserts the row once and
 	 * afterwards follows the issuer, because the instance base URL can change between boots. It
 	 * never rewrites the config: a later change to the seeded config needs a config migration.
 	 */
@@ -344,6 +400,129 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 		}
 		await this.invalidateCacheAfterSeed(existing, issuer);
 		return 'issuer-updated';
+	}
+
+	/**
+	 * Stores the SSO login on the source for the provider's issuer. An admin source with the issuer
+	 * keeps its name, authentication, identity and other surfaces, and takes only the `sso-login`
+	 * block and surface. Without one, the save creates a source from `input.config`.
+	 * A source that held the login for another issuer loses it, and is deleted when it has no
+	 * surface left. Discovery data is kept: the login settings do not change which keys verify.
+	 *
+	 * Runs in the caller's transaction and does not touch the cache: call `invalidateAfterSsoWrite`
+	 * after the commit, or another reader can cache the old rows again.
+	 */
+	async saveSsoLogin(input: SaveSsoLoginInput, ctx: OperationContext): Promise<SsoSourceWrite> {
+		const config = migrateToLatest(trustedSourceConfigSchemaFor('admin').parse(input.config), {
+			managedBy: 'admin',
+		});
+		const written: SsoSourceWrite['rows'] = [];
+
+		const target = await this.trustedSourceRepository.findByIssuer(input.issuer, ctx);
+		if (target?.managedBy === 'system') {
+			throw new SsoTrustedSourceConflictError(
+				'Cannot store the SSO settings: the issuer belongs to a built-in n8n trusted source.',
+			);
+		}
+
+		// Before the insert, so a deleted holder frees the name a new source may take.
+		for (const holder of await this.findSsoLoginHolders(ctx)) {
+			if (holder.row.id === target?.id) continue;
+			const remaining = withoutSsoLogin(holder.config);
+			if (Object.keys(remaining.surfaces).length === 0) {
+				await this.trustedSourceRepository.deleteById(holder.row.id, ctx); // bindings cascade
+			} else {
+				await this.trustedSourceRepository.updateById(
+					holder.row.id,
+					{ configVersion: remaining.version, config: await this.cipher.encryptV2(remaining) },
+					ctx,
+				);
+			}
+			written.push(holder.row);
+		}
+
+		try {
+			if (target) {
+				const current = await this.readConfig(target);
+				if (!current) {
+					throw new SsoTrustedSourceConflictError(
+						'Cannot store the SSO settings: the trusted source for this issuer cannot be read.',
+					);
+				}
+				const merged: TrustedSourceConfigLatest = {
+					...current,
+					surfaces: { ...current.surfaces, 'sso-login': config.surfaces['sso-login'] ?? {} },
+					'sso-login': config['sso-login'],
+				};
+				await this.trustedSourceRepository.updateById(
+					target.id,
+					{ configVersion: merged.version, config: await this.cipher.encryptV2(merged) },
+					ctx,
+				);
+				written.push(target);
+			} else {
+				const row = await this.trustedSourceRepository.insertRow(
+					{
+						name: input.name,
+						issuer: input.issuer,
+						type: config.authentication.type,
+						managedBy: 'admin',
+						status: 'unchecked',
+						lastError: null,
+						lastCheckedAt: null,
+						configVersion: config.version,
+						config: await this.cipher.encryptV2(config),
+						metadata: null,
+					},
+					ctx,
+				);
+				written.push(row);
+			}
+		} catch (error) {
+			if (isUniqueConstraintError(error)) {
+				throw new SsoTrustedSourceConflictError(
+					`Cannot store the SSO settings: another trusted source is already named "${input.name}".`,
+				);
+			}
+			throw error;
+		}
+		return { rows: written };
+	}
+
+	/** The sources that hold the SSO login, read in the caller's transaction. Unreadable rows hold none. */
+	private async findSsoLoginHolders(ctx: OperationContext) {
+		const holders: Array<{ row: TrustedSourceEntity; config: TrustedSourceConfigLatest }> = [];
+		for (const row of await this.trustedSourceRepository.findAll(ctx)) {
+			if (row.managedBy !== 'admin') continue;
+			const config = await this.readConfig(row);
+			if (config && holdsSsoLogin(config)) holders.push({ row, config });
+		}
+		return holders;
+	}
+
+	/** The migrated config of a row, or `undefined` when it cannot be read. */
+	private async readConfig(
+		row: TrustedSourceEntity,
+	): Promise<TrustedSourceConfigLatest | undefined> {
+		try {
+			return migrateToLatest(await this.parseConfig(row), { managedBy: row.managedBy });
+		} catch {
+			return undefined;
+		}
+	}
+
+	/** The write is committed: a cache failure leaves stale reads for at most `CACHE_TTL`. */
+	async invalidateAfterSsoWrite(write: SsoSourceWrite): Promise<void> {
+		for (const row of write.rows) {
+			try {
+				await this.invalidateCache(row);
+			} catch (error) {
+				this.logger.warn('SSO trusted source written but the cache could not be invalidated', {
+					id: row.id,
+					error,
+				});
+			}
+		}
 	}
 
 	/** The seed row is committed, and the seeder runs at boot: a cache failure must not stop it. */

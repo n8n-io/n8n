@@ -1,6 +1,6 @@
 import { CacheService, EventService, OAuthDiscoveryClient } from '@n8n/backend-services';
 import { testDb } from '@n8n/backend-test-utils';
-import type { User } from '@n8n/db';
+import { TransactionRunner, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { TrustedSourceConfigInput } from '@n8n/inbound-auth';
 import { DataSource, type Repository } from '@n8n/typeorm';
@@ -428,6 +428,57 @@ describe('GET /trusted-sources/:id', () => {
 
 		expect(response.statusCode).toBe(200);
 		expect(response.body.data).toMatchObject({ id: SYSTEM_ID, managedBy: 'system' });
+	});
+
+	it('blanks the client secret of the SSO login block, and keeps the source editable', async () => {
+		const write = await Container.get(TransactionRunner).run(
+			{},
+			async (ctx) =>
+				await store.saveSsoLogin(
+					{
+						name: 'SSO (OIDC)',
+						issuer: 'https://sso.example.com',
+						config: {
+							version: 3,
+							authentication: { type: 'oauth2' },
+							surfaces: { 'sso-login': { audiences: ['sso-client'] } },
+							'sso-login': {
+								oidc: {
+									enabled: true,
+									discoveryEndpoint: 'https://sso.example.com/.well-known/openid-configuration',
+									clientId: 'sso-client',
+									clientSecret: 'sso-s3cret',
+								},
+							},
+						},
+					},
+					ctx,
+				),
+		);
+		await store.invalidateAfterSsoWrite(write);
+		const [{ id }] = write.rows;
+
+		const response = await ownerAgent.get(`/trusted-sources/${id}`);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.managedBy).toBe('admin');
+		expect(response.body.data.config['sso-login'].oidc).toMatchObject({
+			clientId: 'sso-client',
+			clientSecret: CREDENTIAL_BLANKING_VALUE,
+		});
+		expect(JSON.stringify(response.body)).not.toContain('sso-s3cret');
+
+		const patch = await ownerAgent.patch(`/trusted-sources/${id}`).send({
+			name: 'Okta',
+			config: { version: 3, authentication: { type: 'oauth2' }, surfaces: { trigger: {} } },
+		});
+		expect(patch.statusCode).toBe(200);
+		expect(patch.body.data.name).toBe('Okta');
+		expect(Object.keys(patch.body.data.config.surfaces).sort()).toEqual(['sso-login', 'trigger']);
+		expect(patch.body.data.config['sso-login'].oidc.clientId).toBe('sso-client');
+
+		const deletion = await ownerAgent.delete(`/trusted-sources/${id}`);
+		expect(deletion.statusCode).toBe(400);
 	});
 
 	it('answers 403 for a member', async () => {

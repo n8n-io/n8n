@@ -1,0 +1,53 @@
+import type { OidcConfigDto } from '@n8n/api-types';
+import type { TrustedSourceConfigInput, TrustedSourceConfigLatest } from '@n8n/inbound-auth';
+
+/**
+ * The trusted-source config that mirrors the OIDC settings. Everything only the SSO login uses,
+ * the client included, goes in the `sso-login` block. `authentication` and `identity` keep their defaults, so
+ * the provider can later be shared with other surfaces without carrying SSO-specific rules.
+ */
+export function fromOidcSettings(settings: OidcConfigDto): TrustedSourceConfigInput {
+	return {
+		version: 3,
+		authentication: {
+			type: 'oauth2',
+			// The trusted-source schema requires https for a metadata URL. The SSO page also accepts an
+			// internal http provider, so such a source falls back to discovery from its issuer.
+			discovery: settings.discoveryEndpoint.startsWith('https://')
+				? { mode: 'manual', metadataUrl: settings.discoveryEndpoint }
+				: { mode: 'auto' },
+			keys: { kind: 'jwks-uri' },
+		},
+		surfaces: { 'sso-login': { audiences: [settings.clientId] } },
+		'sso-login': {
+			oidc: {
+				enabled: settings.loginEnabled,
+				emailVerifiedRequired: settings.emailVerifiedRequired,
+				discoveryEndpoint: settings.discoveryEndpoint,
+				clientId: settings.clientId,
+				clientSecret: settings.clientSecret,
+				prompt: settings.prompt,
+				acrValues: settings.authenticationContextClassReference,
+				additionalScopes: settings.additionalScopes,
+				rpInitiatedLogoutEnabled: settings.rpInitiatedLogoutEnabled,
+			},
+		},
+	};
+}
+
+/** The OIDC settings a source holds, or `undefined` when it has no OIDC login. */
+export function toOidcSettings(config: TrustedSourceConfigLatest): OidcConfigDto | undefined {
+	const oidc = config['sso-login']?.oidc;
+	if (!oidc) return undefined;
+	return {
+		clientId: oidc.clientId,
+		clientSecret: oidc.clientSecret,
+		discoveryEndpoint: oidc.discoveryEndpoint,
+		loginEnabled: oidc.enabled,
+		prompt: oidc.prompt,
+		authenticationContextClassReference: oidc.acrValues,
+		additionalScopes: oidc.additionalScopes,
+		emailVerifiedRequired: oidc.emailVerifiedRequired,
+		rpInitiatedLogoutEnabled: oidc.rpInitiatedLogoutEnabled,
+	};
+}

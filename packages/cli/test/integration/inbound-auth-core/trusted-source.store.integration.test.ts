@@ -1,5 +1,6 @@
 import { Logger } from '@n8n/backend-common';
 import { testDb, testModules } from '@n8n/backend-test-utils';
+import { TransactionRunner } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { NotFoundError } from '@n8n/errors';
 import {
@@ -21,6 +22,8 @@ import {
 	SYSTEM_TRUSTED_SOURCE_NAME,
 } from '@/modules/inbound-auth-core/constants';
 import {
+	SsoTrustedSourceConflictError,
+	SsoTrustedSourceModificationError,
 	SystemTrustedSourceModificationError,
 	TrustedSourceDbStore,
 } from '@/modules/inbound-auth-core/trusted-source.store';
@@ -31,6 +34,7 @@ import { createOwner } from '../shared/db/users';
 let store: TrustedSourceDbStore;
 let cacheService: CacheService;
 let cipher: Cipher;
+let transactionRunner: TransactionRunner;
 /** Direct table access, so the tests do not depend on the repository under construction. */
 let rows: Repository<TrustedSourceEntity>;
 let bindings: Repository<TrustedSourceIdentityEntity>;
@@ -100,6 +104,7 @@ beforeAll(async () => {
 	store = Container.get(TrustedSourceDbStore);
 	cacheService = Container.get(CacheService);
 	cipher = Container.get(Cipher);
+	transactionRunner = Container.get(TransactionRunner);
 	rows = Container.get(DataSource).getRepository(TrustedSourceEntity);
 	bindings = Container.get(DataSource).getRepository(TrustedSourceIdentityEntity);
 	// `reset()` assumes an initialised backend.
@@ -693,6 +698,194 @@ describe('TrustedSourceStore (integration)', () => {
 				expect.any(String),
 				expect.objectContaining({ id: SYSTEM_TRUSTED_SOURCE_ID }),
 			);
+		});
+	});
+
+	describe('saveSsoLogin', () => {
+		const SSO_ISSUER = 'https://sso.example.com';
+		const ssoLogin = (enabled = true) => ({
+			oidc: {
+				enabled,
+				discoveryEndpoint: `${SSO_ISSUER}/.well-known/openid-configuration`,
+				clientId: 'sso-client',
+				clientSecret: 'sso-secret',
+			},
+		});
+		const ssoConfig = (enabled = true): TrustedSourceConfigInput => ({
+			version: 3,
+			authentication: { type: 'oauth2' },
+			surfaces: { 'sso-login': { audiences: ['sso-client'] } },
+			'sso-login': ssoLogin(enabled),
+		});
+		const save = async (overrides: { issuer?: string; enabled?: boolean } = {}) => {
+			const write = await transactionRunner.run(
+				{},
+				async (ctx) =>
+					await store.saveSsoLogin(
+						{
+							name: 'SSO (OIDC)',
+							issuer: overrides.issuer ?? SSO_ISSUER,
+							config: ssoConfig(overrides.enabled),
+						},
+						ctx,
+					),
+			);
+			await store.invalidateAfterSsoWrite(write);
+			return write;
+		};
+		const byIssuer = async (issuer = SSO_ISSUER) => await rows.findOneByOrFail({ issuer });
+
+		it('creates an encrypted admin source when no source has the issuer', async () => {
+			expect(await store.listBySurface('sso-login')).toEqual([]);
+
+			await save();
+
+			const row = await byIssuer();
+			expect(row).toMatchObject({ name: 'SSO (OIDC)', managedBy: 'admin', status: 'unchecked' });
+			expect(row.config).not.toContain('sso-secret');
+			const source = await loadSource(row.id);
+			expect(source.config['sso-login']?.oidc?.clientSecret).toBe('sso-secret');
+			expect(ids(await store.listBySurface('sso-login'))).toEqual([row.id]);
+		});
+
+		it('merges into the admin source that has the issuer and keeps everything else', async () => {
+			const admin = await store.create({
+				name: 'Okta triggers',
+				issuer: SSO_ISSUER,
+				config: {
+					version: 3,
+					authentication: {
+						type: 'oauth2',
+						client: { kind: 'registered', clientId: 'trigger-client', clientSecret: 'trig' },
+					},
+					surfaces: { trigger: { audiences: ['n8n-triggers'] } },
+				},
+			});
+			await rows.update({ id: admin.id }, { status: 'healthy', metadata: '{"documents":[]}' });
+
+			await save();
+
+			expect(await rows.count()).toBe(1);
+			const row = await rows.findOneByOrFail({ id: admin.id });
+			expect(row).toMatchObject({
+				name: 'Okta triggers',
+				status: 'healthy',
+				metadata: '{"documents":[]}',
+			});
+			const source = await loadSource(admin.id);
+			expect(source.config.authentication.client).toMatchObject({ clientId: 'trigger-client' });
+			expect(source.config.surfaces).toEqual({
+				trigger: { audiences: ['n8n-triggers'] },
+				'sso-login': { audiences: ['sso-client'] },
+			});
+			expect(source.config['sso-login']?.oidc?.clientId).toBe('sso-client');
+		});
+
+		it('updates the login of the same source on the next save', async () => {
+			await save();
+
+			await save({ enabled: false });
+
+			expect(await rows.count()).toBe(1);
+			expect((await loadSource((await byIssuer()).id)).config['sso-login']?.oidc?.enabled).toBe(
+				false,
+			);
+		});
+
+		it('moves the login to the new provider and deletes a source left without surfaces', async () => {
+			await save();
+			const old = await byIssuer();
+
+			await save({ issuer: 'https://other-sso.example.com' });
+
+			expect(await rows.findOneBy({ id: old.id })).toBeNull();
+			const moved = await byIssuer('https://other-sso.example.com');
+			expect((await loadSource(moved.id)).config['sso-login']?.oidc?.clientId).toBe('sso-client');
+			expect(await store.getByIssuer(SSO_ISSUER)).toBeUndefined();
+		});
+
+		it('moves the login away from a source that keeps other surfaces', async () => {
+			const admin = await store.create({
+				name: 'Okta triggers',
+				issuer: SSO_ISSUER,
+				config: { version: 3, authentication: { type: 'oauth2' }, surfaces: { trigger: {} } },
+			});
+			await save();
+
+			await save({ issuer: 'https://other-sso.example.com' });
+
+			const kept = await loadSource(admin.id);
+			expect(kept.config.surfaces).toEqual({ trigger: {} });
+			expect(kept.config['sso-login']).toBeUndefined();
+			expect(ids(await store.listBySurface('sso-login'))).toEqual([
+				(await byIssuer('https://other-sso.example.com')).id,
+			]);
+		});
+
+		it('refuses an issuer that a system source holds', async () => {
+			await seedRow({ managedBy: 'system', issuer: SSO_ISSUER });
+
+			await expect(save()).rejects.toThrow(SsoTrustedSourceConflictError);
+		});
+
+		it('writes nothing when the surrounding transaction rolls back', async () => {
+			await expect(
+				transactionRunner.run({}, async (ctx) => {
+					await store.saveSsoLogin(
+						{ name: 'SSO (OIDC)', issuer: SSO_ISSUER, config: ssoConfig() },
+						ctx,
+					);
+					throw new Error('later step failed');
+				}),
+			).rejects.toThrow('later step failed');
+
+			expect(await rows.count()).toBe(0);
+		});
+
+		describe('admin writes to the source that holds the login', () => {
+			it('lets an update change the rest of the config and keeps the login', async () => {
+				await save();
+				const { id } = await byIssuer();
+
+				await store.update(id, {
+					name: 'Renamed',
+					config: { version: 3, authentication: { type: 'oauth2' }, surfaces: { trigger: {} } },
+				});
+
+				const source = await loadSource(id);
+				expect(source.name).toBe('Renamed');
+				expect(source.config.surfaces).toEqual({
+					trigger: {},
+					'sso-login': { audiences: ['sso-client'] },
+				});
+				expect(source.config['sso-login']?.oidc?.clientSecret).toBe('sso-secret');
+			});
+
+			it('refuses an update that moves the issuer', async () => {
+				await save();
+				const { id } = await byIssuer();
+
+				await expect(store.update(id, { issuer: 'https://elsewhere.example.com' })).rejects.toThrow(
+					SsoTrustedSourceModificationError,
+				);
+			});
+
+			it('refuses a delete while the SSO login is on', async () => {
+				await save();
+				const { id } = await byIssuer();
+
+				await expect(store.delete(id)).rejects.toThrow(SsoTrustedSourceModificationError);
+				expect(await rows.findOneBy({ id })).not.toBeNull();
+			});
+
+			it('allows a delete while the SSO login is off', async () => {
+				await save({ enabled: false });
+				const { id } = await byIssuer();
+
+				await store.delete(id);
+
+				expect(await rows.findOneBy({ id })).toBeNull();
+			});
 		});
 	});
 
