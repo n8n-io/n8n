@@ -232,6 +232,8 @@ export {
 	toProjectExecutionUsage,
 	toProjectExecutionUsageListItem,
 	type ProjectExecutionUsagePage,
+	type ProjectUsageSource,
+	type ProjectUsageWithPolicySource,
 } from './execution-limits/project-execution-usage.dto';
 
 export { CommunityRegisteredRequestDto } from './license/community-registered-request.dto';
