@@ -1012,11 +1012,7 @@ overrides:
   '@azure/msal-node@5.0.0-beta.0 - 7.0': 7.1.0
   '@lezer/common': ^1.2.0
   '@mistralai/mistralai': ^2.2.1
-<<<<<<< HEAD
   '@n8n/typeorm>@sentry/node': 11.8.0
-  mssql@12.7.0>tedious: 20.0.5
-=======
->>>>>>> bcdd232f (fix(Microsoft SQL Node): Update mssql to 12.8.4 and tedious to 20.4.4 (#46817))
   '@opentelemetry/api': 1.9.1
   '@opentelemetry/core': 2.10.0
   '@opentelemetry/propagator-jaeger': 2.10.0
