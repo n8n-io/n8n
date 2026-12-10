@@ -332,9 +332,10 @@ After npm and Docker publication, `release-build-volume-reusable.yml` stages
 the Assistant inputs from the published image digest for each architecture. It
 builds and smoke tests AMD64 and ARM64 archives on native runners.
 `release-upload-volume-reusable.yml` waits for the versioned release, attests
-each tested archive, and attaches it. Retry failed volume jobs without
-republishing npm packages or images. A retried upload reuses the same archive
-and never replaces an asset.
+each tested archive, and attaches both the archive and its `.sigstore.json`
+attestation bundle. Retry failed volume jobs without republishing npm packages
+or images. A retried upload reuses the same archive and never replaces an
+existing asset.
 
 Volume failures turn the release workflow red and notify the release Slack
 channel, but they do not block release creation or promotion. The automatic

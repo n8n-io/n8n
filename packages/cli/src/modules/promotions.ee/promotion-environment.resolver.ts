@@ -78,14 +78,22 @@ export class PromotionEnvironmentResolver {
 	}
 
 	/**
+	 * The team projects with their own environment for a direction, which the instance
+	 * environment does not cover. Empty while project environments are off.
+	 */
+	async findProjectIdsWithOwnEnvironment(direction: PromotionDirection): Promise<Set<string>> {
+		if (!(await this.promotionSettings.isProjectEnvironmentsEnabled())) return new Set();
+		return new Set(await this.linkRepository.findProjectIdsWithOwnEnvironment(direction));
+	}
+
+	/**
 	 * The team projects that the instance environment covers for a direction: all of
 	 * them while project environments are off, else those without their own environment.
 	 */
 	async findInstanceEnvironmentProjectIds(direction: PromotionDirection): Promise<string[]> {
-		if (!(await this.promotionSettings.isProjectEnvironmentsEnabled())) {
-			return await this.projectRepository.findTeamProjectIds();
-		}
-		return await this.linkRepository.findTeamProjectIdsWithoutOwnEnvironment(direction);
+		const withOwnEnvironment = await this.findProjectIdsWithOwnEnvironment(direction);
+		const teamProjectIds = await this.projectRepository.findTeamProjectIds();
+		return teamProjectIds.filter((id) => !withOwnEnvironment.has(id));
 	}
 
 	/**

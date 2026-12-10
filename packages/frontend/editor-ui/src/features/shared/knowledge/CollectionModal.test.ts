@@ -3,7 +3,7 @@ import { getDropdownItems, type MockedStore, mockedStore } from '@/__tests__/uti
 import { createTestingPinia } from '@pinia/testing';
 import { STORES } from '@n8n/stores';
 import userEvent from '@testing-library/user-event';
-import { waitFor } from '@testing-library/vue';
+import { waitFor, within } from '@testing-library/vue';
 import {
 	KNOWLEDGE_COLLECTION_DESCRIPTION_MAX_LENGTH,
 	KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH,
@@ -13,7 +13,7 @@ import { ResponseError } from '@n8n/rest-api-client';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import { useCollectionsStore } from '@/features/settings/context/collections.store';
+import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
 
 import CollectionModal from './CollectionModal.vue';
 
@@ -219,6 +219,34 @@ describe('CollectionModal', () => {
 		const items = await getDropdownItems(getByTestId('collection-project-select'));
 		const team = Array.from(items).find((item) => item.textContent?.includes('Support team'));
 		await userEvent.click(team!);
+		await userEvent.click(getByTestId('collection-modal-submit'));
+
+		expect(collectionsStore.createCollection).toHaveBeenCalledWith('p-write', {
+			name: 'Customer support',
+			description: 'Refunds and pricing',
+		});
+	});
+
+	it('shows the given hint under the project select', () => {
+		const { getByText, queryByText } = renderModal({
+			props: { open: true, projectId: 'p-write', projectHint: 'The same project as Support bot.' },
+			pinia,
+		});
+
+		expect(getByText('The same project as Support bot.')).toBeInTheDocument();
+		expect(queryByText(/You can share it with other projects later/)).not.toBeInTheDocument();
+	});
+
+	it('shows the fixed project in a locked select and creates the collection there', async () => {
+		const { getByTestId } = renderModal({
+			props: { open: true, projectId: 'p-write' },
+			pinia,
+		});
+		const select = within(getByTestId('collection-project-select'));
+		expect(select.getByRole('combobox')).toBeDisabled();
+		expect(getByTestId('collection-project-select')).toHaveTextContent('Support team');
+
+		await fillForm(getByTestId, 'Customer support', 'Refunds and pricing');
 		await userEvent.click(getByTestId('collection-modal-submit'));
 
 		expect(collectionsStore.createCollection).toHaveBeenCalledWith('p-write', {

@@ -253,13 +253,15 @@ export class ExecutionLimitAssignmentRepository {
 
 	/**
 	 * Writes the period and the maximum of the instance policy, a policy with no name. Creates the
-	 * policy when the instance has none.
+	 * policy when the instance has none. Returns the id of the policy.
 	 */
-	async setInstanceLimits(limits: ExecutionLimits, ctx: OperationContext): Promise<void> {
+	async setInstanceLimits(limits: ExecutionLimits, ctx: OperationContext): Promise<string> {
 		const currentId = await this.findScopePolicyId('instance', ctx);
 		const policyId = await this.writePolicyWithNoName(currentId, limits, ctx);
 		// Stryker disable next-line ConditionalExpression: a second replace writes the same scope row.
 		if (!currentId) await this.replaceScopeAssignment(policyId, 'instance', ctx);
+
+		return policyId;
 	}
 
 	/** Reads a shared policy, or scoped limits (project or instance): a `null` name. */
