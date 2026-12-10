@@ -431,6 +431,46 @@ describe('PromotionEnvironmentView', () => {
 		expect(screen.queryByText(/Require approval is set to Always required/)).toBeNull();
 	});
 
+	describe('provider picker (LIGO-1663)', () => {
+		it('lists supported providers as selectable options that open the provider dialog', async () => {
+			await renderAt('/add/apply');
+
+			const genericGit = await screen.findByRole('button', { name: 'Generic Git' });
+			const gitlab = screen.getByRole('button', { name: 'GitLab' });
+			expect(genericGit).toBeVisible();
+			expect(gitlab).toBeVisible();
+
+			await userEvent.click(gitlab);
+			expect(await screen.findByRole('dialog')).toBeVisible();
+		});
+
+		// LIGO-1663: Upcoming providers (from the LIGO-1281 provider picker prototype and roadmap)
+		// appear in the picker as disabled options. Confirm the exact list against the Notion row.
+		it.each(['GitHub', 'Bitbucket'])(
+			'shows upcoming provider %s as a disabled option that cannot be selected',
+			async (provider) => {
+				await renderAt('/add/apply');
+
+				await screen.findByRole('button', { name: 'Generic Git' });
+
+				const option = screen.getByText(provider);
+				expect(option).toBeVisible();
+
+				const interactive = option.closest('button, [role="button"]');
+				const isEnabledInteractive =
+					interactive !== null &&
+					!interactive.hasAttribute('disabled') &&
+					interactive.getAttribute('aria-disabled') !== 'true';
+				expect(isEnabledInteractive).toBe(false);
+
+				await userEvent.click(option);
+				expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+				expect(screen.queryByTestId('promotion-environment-name-input')).not.toBeInTheDocument();
+				expect(screen.getByRole('button', { name: 'Generic Git' })).toBeVisible();
+			},
+		);
+	});
+
 	describe('project environment', () => {
 		const projectEnvironment = (overrides: Partial<PromotionEnvironment> = {}) =>
 			applyEnvironment({ id: 'environment-project', scope: 'projects', ...overrides });
