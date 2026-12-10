@@ -36,3 +36,4 @@ export {
 	testLeases,
 	waitForHolders,
 } from './leases';
+export type { Container } from './process';
