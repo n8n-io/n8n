@@ -6,7 +6,11 @@ import type {
 } from '@n8n/agents';
 import { createKeywordsCheckFn, type GuardrailResult } from '@n8n/ai-utilities/guardrails';
 import { chargeModelSpend, createModel } from '@n8n/agents';
-import { GUARDRAIL_ROUTE_FAILURE_REASONS, TOOL_GUARDRAIL_STAGE_SCOPE, type AgentToolGuardrailConfig } from '@n8n/api-types';
+import {
+	GUARDRAIL_ROUTE_FAILURE_REASONS,
+	TOOL_GUARDRAIL_STAGE_SCOPE,
+	type AgentToolGuardrailConfig,
+} from '@n8n/api-types';
 import type { LanguageModel } from 'ai';
 import { MockLanguageModelV3 } from 'ai/test';
 import { Container } from '@n8n/di';
