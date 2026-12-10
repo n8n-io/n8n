@@ -871,6 +871,31 @@ describe('LeaseClaimer', () => {
 			);
 		});
 
+		it('warns only for the beat that gives up the leases while reads keep failing', async () => {
+			let finishHolders!: () => void;
+			const holdersDone = new Promise<void>((resolve) => (finishHolders = resolve));
+			hold.mockImplementation(async (lease) => {
+				await untilAborted(lease);
+				await holdersDone;
+			});
+			await claimHeld(['a']);
+			leases.fetchHeldKeysAndTokens.mockRejectedValue(new Error('database unavailable'));
+
+			nowMs = FAIL_SAFE_MS + 1;
+			await beat();
+			nowMs = FAIL_SAFE_MS + 5000;
+			await beat();
+			finishHolders();
+			await vi.advanceTimersByTimeAsync(0);
+			nowMs = FAIL_SAFE_MS + 10_000;
+			await beat();
+
+			const giveUpWarnings = logger.warn.mock.calls.filter(
+				([message]) => message === 'Gave up held leases after no held lease check succeeded',
+			);
+			expect(giveUpWarnings).toHaveLength(1);
+		});
+
 		it('counts the fail-safe threshold from the start of the last successful read', async () => {
 			await claimHeld(['a']);
 			nowMs = 10_000;

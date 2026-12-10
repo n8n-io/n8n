@@ -171,13 +171,18 @@ export class LeaseClaimer implements LeaseSessionListener {
 		const elapsedMs = clock.monotonicMs() - this.lastSuccessfulCheckStartMs;
 		const failSafeMs = this.failSafeMs();
 		if (elapsedMs <= failSafeMs) return;
-		logger.warn('Gave up held leases after no held lease check succeeded', {
-			kind,
-			sessionId,
-			elapsedMs,
-			failSafeMs,
-		});
-		this.abortAllLost();
+		let gaveUpAny = false;
+		for (const lease of this.heldLeasesByKey.values()) {
+			if (lease.abort('lost')) gaveUpAny = true;
+		}
+		if (gaveUpAny) {
+			logger.warn('Gave up held leases after no held lease check succeeded', {
+				kind,
+				sessionId,
+				elapsedMs,
+				failSafeMs,
+			});
+		}
 	}
 
 	private abortAllLost(): void {
