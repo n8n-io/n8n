@@ -36,9 +36,10 @@ describe('AgentHitlChannelsController', () => {
 		const metadata = Container.get(ControllerRegistryMetadata).getControllerMetadata(
 			AgentHitlChannelsController as never,
 		);
-		expect(metadata.routes.get('slackAccessOptions')?.accessScope).toMatchObject({
-			scope: 'agent:update',
-			globalOnly: false,
+		expect(metadata.routes.get('slackAccessOptions')).toMatchObject({
+			method: 'get',
+			path: '/:agentId/integrations/slack/access-options',
+			accessScope: { scope: 'agent:update', globalOnly: false },
 		});
 		const { channels, controller } = setup(false);
 		const recipients = { options: [{ id: 'C123', name: '#general', kind: 'channel' as const }] };

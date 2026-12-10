@@ -4301,6 +4301,7 @@ describe('AgentChatBridge — Slack thread history', () => {
 			raw: { type: 'block_actions', channel: { id: 'C_OTHER' } },
 		});
 		expect(executor.captured).toHaveLength(0);
+		expect(executor.resumeForChat).not.toHaveBeenCalled();
 		expect(thread.postEphemeral).toHaveBeenCalledWith(user, expect.any(String), {
 			fallbackToDM: false,
 		});
