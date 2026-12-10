@@ -102,6 +102,12 @@ vi.mock('@n8n/design-system', () => ({
 		props: ['theme', 'slim', 'icon'],
 		template: '<div v-bind="$attrs" data-testid="n8n-callout"><slot /></div>',
 	},
+	N8nButton: {
+		name: 'N8nButton',
+		props: ['icon', 'size', 'variant', 'disabled', 'label'],
+		template:
+			'<button v-bind="$attrs" :data-icon="icon" :disabled="disabled"><slot name="icon" /><span><slot>{{ label }}</slot></span></button>',
+	},
 	N8nIconButton: {
 		name: 'N8nIconButton',
 		props: ['icon', 'size', 'variant', 'title', 'text'],
@@ -742,5 +748,70 @@ describe('AgentInfoPanel', () => {
 		const last = wrapper.emitted('update:config')?.at(-1)?.[0] as Record<string, unknown>;
 		expect(last.model).toBe('azure-openai/my-chat-deployment');
 		expect(last).not.toHaveProperty('modelDeploymentName');
+	});
+
+	it('renders the friendly model name and provider icon in pill mode', () => {
+		const wrapper = mount(AgentInfoPanel, {
+			props: {
+				pill: true,
+				config: {
+					name: 'Support agent',
+					model: 'anthropic/claude-sonnet-5-5',
+					credential: 'credential-1',
+					instructions: 'Help users.',
+				},
+			},
+			global: {
+				stubs: {
+					AgentModelSelector: {
+						name: 'AgentModelSelector',
+						props: ['selectedModel', 'disabled'],
+						template: '<div><slot name="trigger" :disabled="disabled" /></div>',
+					},
+					CredentialIcon: {
+						name: 'CredentialIcon',
+						props: ['credentialTypeName', 'size'],
+						template: '<span data-testid="provider-icon" :data-cred="credentialTypeName" />',
+					},
+				},
+			},
+		});
+
+		const trigger = wrapper.get('[data-testid="agent-visualization-model"]');
+		expect(trigger.text()).toBe('Claude Sonnet 5.5');
+		expect(trigger.attributes('data-icon')).toBeUndefined();
+		expect(wrapper.get('[data-testid="provider-icon"]').attributes('data-cred')).toBe(
+			'anthropicApi',
+		);
+
+		const emptyWrapper = mount(AgentInfoPanel, {
+			props: {
+				pill: true,
+				config: {
+					name: 'Support agent',
+					model: '',
+					instructions: 'Help users.',
+				},
+			},
+			global: {
+				stubs: {
+					AgentModelSelector: {
+						name: 'AgentModelSelector',
+						props: ['selectedModel', 'disabled'],
+						template: '<div><slot name="trigger" :disabled="disabled" /></div>',
+					},
+					CredentialIcon: {
+						name: 'CredentialIcon',
+						props: ['credentialTypeName', 'size'],
+						template: '<span data-testid="provider-icon" :data-cred="credentialTypeName" />',
+					},
+				},
+			},
+		});
+
+		const emptyTrigger = emptyWrapper.get('[data-testid="agent-visualization-model"]');
+		expect(emptyTrigger.text()).toBe('agents.builder.visualization.chooseModel');
+		expect(emptyTrigger.attributes('data-icon')).toBe('brain');
+		expect(emptyWrapper.find('[data-testid="provider-icon"]').exists()).toBe(false);
 	});
 });

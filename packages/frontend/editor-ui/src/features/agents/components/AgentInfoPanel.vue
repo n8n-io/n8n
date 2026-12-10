@@ -25,11 +25,13 @@ import shared from '../styles/agent-panel.module.scss';
 import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
 import { useAgentModelCredentials } from '../composables/useAgentModelCredentials';
 import { useModelCatalog } from '../composables/useModelCatalog';
+import CredentialIcon from '@/features/credentials/components/CredentialIcon.vue';
 import {
 	AGENT_MODEL_PROVIDERS,
 	type AgentModelOption,
 	type AgentModelProvider,
 	type AgentModelSelection,
+	getProviderCredentialTypes,
 	isAgentModelProvider,
 	type AgentModelsByProvider,
 } from '../model-providers';
@@ -145,10 +147,16 @@ const selectedAgent = computed<AgentModelOption | null>(() => {
 	);
 	if (registryEntry) return registryEntry;
 
+	const catalogEntry = getModelInfo(
+		parsed.provider,
+		parsed.name,
+		props.config?.credential ?? undefined,
+	);
+
 	return {
 		provider: parsed.provider,
 		model: parsed.name,
-		name: parsed.name,
+		name: catalogEntry?.name ?? parsed.name,
 		description: null,
 		createdAt: null,
 		metadata: {
@@ -157,6 +165,17 @@ const selectedAgent = computed<AgentModelOption | null>(() => {
 		},
 	};
 });
+
+const pillModelLabel = computed(
+	() =>
+		selectedAgent.value?.name ||
+		modelToString(props.config?.model) ||
+		i18n.baseText('agents.builder.visualization.chooseModel'),
+);
+
+const pillCredentialTypeName = computed(() =>
+	selectedAgent.value ? getProviderCredentialTypes(selectedAgent.value.provider)[0] : null,
+);
 
 function onModelChange(selection: AgentModelSelection, source: 'user' | 'auto' = 'user') {
 	const credentialId =
@@ -312,7 +331,7 @@ defineExpose({ focusInstructions, focusModel });
 		:project-id="projectId"
 		:warn-missing-credentials="true"
 		:bound-credential-id="props.config?.credential ?? null"
-		placement="bottom-end"
+		placement="bottom-start"
 		menu-width="300px"
 		data-testid="agent-model-selector"
 		@change="onModelChange"
@@ -323,15 +342,16 @@ defineExpose({ focusInstructions, focusModel });
 			<N8nButton
 				variant="outline"
 				size="small"
-				icon="brain"
+				:icon="pillCredentialTypeName ? undefined : 'brain'"
 				:disabled="triggerDisabled"
 				:class="$style.modelPillButton"
-				:label="
-					modelToString(props.config?.model) ||
-					i18n.baseText('agents.builder.visualization.chooseModel')
-				"
 				data-testid="agent-visualization-model"
-			/>
+			>
+				<template v-if="pillCredentialTypeName" #icon>
+					<CredentialIcon :credential-type-name="pillCredentialTypeName" :size="14" />
+				</template>
+				{{ pillModelLabel }}
+			</N8nButton>
 		</template>
 	</AgentModelSelector>
 	<AgentPanel
