@@ -2549,6 +2549,58 @@ describe('AgentSkillModal from Settings', () => {
 		expect(queryByTestId('agent-skill-create-save')).not.toBeInTheDocument();
 	});
 
+	// CONTEXT-613: while Skill Sync is off, no update review exists, so the synced banner must not
+	// tell the user to "Edit it in GitHub, then review and accept updates here."
+	describe('synced skill banner while Skill Sync is off', () => {
+		const syncedFrom = {
+			sourceId: 'src-1',
+			type: 'github' as const,
+			label: 'acme/skills',
+			ref: 'main',
+			webUrl: 'https://github.com/acme/skills/tree/main/brand-voice',
+			canStopSyncing: false,
+		};
+
+		function setSkillSyncState({ flagOn, switchOn }: { flagOn: boolean; switchOn: boolean }) {
+			mockedStore(usePostHog).isFeatureEnabled.mockImplementation(
+				(flag) => flagOn && flag === SKILL_SYNC_FLAG,
+			);
+			mockedStore(useSettingsStore).moduleSettings.skills = {
+				skillSyncEnabled: switchOn,
+				skillSyncManagedByEnv: false,
+			};
+		}
+
+		it('shows the update-review banner while Skill Sync is enabled', () => {
+			setSkillSyncState({ flagOn: true, switchOn: true });
+			const { getByTestId } = renderModal({
+				skillId: 's1',
+				skill: SAVED_SKILL,
+				settings: { readOnly: true, syncedFrom },
+			});
+
+			expect(getByTestId('agent-skill-synced-banner')).toHaveTextContent(
+				'settings.context.skills.synced.banner acme/skills · main',
+			);
+		});
+
+		it.each([
+			{ reason: 'the 136_skill_sync flag is off', flagOn: false, switchOn: true },
+			{ reason: 'the Skill Sync switch is off', flagOn: true, switchOn: false },
+		])('does not prompt to review and accept updates here when $reason', ({ flagOn, switchOn }) => {
+			setSkillSyncState({ flagOn, switchOn });
+			const { queryByTestId } = renderModal({
+				skillId: 's1',
+				skill: SAVED_SKILL,
+				settings: { readOnly: true, syncedFrom },
+			});
+
+			expect(queryByTestId('agent-skill-synced-banner')?.textContent ?? '').not.toMatch(
+				/(?:^|\s)settings\.context\.skills\.synced\.banner(?:\s|$)/,
+			);
+		});
+	});
+
 	it('returns the chosen scope with a new skill', async () => {
 		const onConfirm = vi.fn();
 		const { getByTestId } = renderModal({
