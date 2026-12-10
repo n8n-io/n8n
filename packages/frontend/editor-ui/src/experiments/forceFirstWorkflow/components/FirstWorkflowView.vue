@@ -13,6 +13,7 @@ import {
 	useWorkflowDocumentStore,
 } from '@/app/stores/workflowDocument.store';
 import { nodeViewEventBus } from '@/app/event-bus';
+import { canvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
 import { usePushConnectionStore } from '@/app/stores/pushConnection.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
@@ -45,6 +46,7 @@ import {
 	SLACK_NODE_TYPE,
 	type SlackTarget,
 	type DigestNodeNames,
+	type DigestStep,
 } from '../workflows/dailyInboxDigest';
 import FirstWorkflowCanvas from './FirstWorkflowCanvas.vue';
 import FirstWorkflowChannelCard from './FirstWorkflowChannelCard.vue';
@@ -121,7 +123,21 @@ const nodeNames = computed<DigestNodeNames>(() => {
 	};
 });
 
-const buildWorkflow = () => buildDailyInboxDigestWorkflow(digestOptions.value, nodeNames.value);
+// The canvas grows with the conversation. Each answer adds the step it sets.
+const shownSteps = computed(() => {
+	const steps: DigestStep[] = [];
+	if (answers.value.schedule) steps.push('trigger');
+	if (answers.value.provider) steps.push('read');
+	if (answers.value.format) steps.push('build');
+	if (answers.value.destination) steps.push('send');
+	return steps;
+});
+
+const buildWorkflow = () =>
+	buildDailyInboxDigestWorkflow(
+		{ ...digestOptions.value, shownSteps: shownSteps.value },
+		nodeNames.value,
+	);
 
 const workflowName = buildWorkflow().name ?? '';
 const workflowId = ref<string>();
@@ -223,6 +239,8 @@ function showLatestWorkflow() {
 	const workflowDocument = useWorkflowDocumentStore(createWorkflowDocumentId(workflowId.value));
 	workflowDocument.setNodes(latestWorkflow.value.nodes);
 	workflowDocument.setConnections(latestWorkflow.value.connections);
+	// A new node can land outside the view, so the canvas fits all of them again.
+	canvasEventBus.emit('fitView:onNodesInit');
 }
 
 // The canvas loads the version saved when it opened. Answers saved while it loaded come in here.
