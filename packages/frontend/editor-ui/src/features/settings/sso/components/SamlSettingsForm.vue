@@ -9,7 +9,6 @@ import {
 	N8nInput,
 	N8nSegmentControl,
 	N8nSelect2,
-	N8nStatusDot,
 	type SelectOptionBase,
 } from '@n8n/design-system';
 import { useClipboard } from '@n8n/composables/useClipboard';
@@ -23,6 +22,7 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import ConfirmProvisioningDialog from '../provisioning/components/ConfirmProvisioningDialog.vue';
 import RoleMappingRuleEditor from '../provisioning/components/RoleMappingRuleEditor.vue';
+import EnabledStateDot from './EnabledStateDot.vue';
 import { MODAL_CONFIRM } from '@/app/constants/modals';
 import { openSafeUrl } from '@/app/utils/htmlUtils';
 
@@ -498,8 +498,8 @@ onMounted(async () => {
 						:disabled="isSsoManagedByEnv"
 						data-test-id="sso-toggle"
 					>
-						<template #item-leading="{ item, ui }">
-							<N8nStatusDot v-if="item.value === 'enabled'" :class="ui.class" variant="success" />
+						<template #item-leading="{ item }">
+							<EnabledStateDot :enabled="item.value === 'enabled'" />
 						</template>
 					</N8nSelect2>
 				</div>

@@ -4,13 +4,7 @@ import { MODAL_CONFIRM } from '@/app/constants';
 import { SupportedProtocols, useSSOStore } from '../sso.store';
 import { useI18n } from '@n8n/i18n';
 
-import {
-	N8nInput,
-	N8nSelect2,
-	N8nStatusDot,
-	type SelectOptionBase,
-	type SelectValue,
-} from '@n8n/design-system';
+import { N8nInput, N8nSelect2, type SelectOptionBase, type SelectValue } from '@n8n/design-system';
 import { computed, onMounted, ref } from 'vue';
 import { useToast } from '@n8n/composables/useToast';
 import { useMessage } from '@/app/composables/useMessage';
@@ -20,6 +14,7 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { type OidcConfigDto } from '@n8n/api-types';
 import ConfirmProvisioningDialog from '../provisioning/components/ConfirmProvisioningDialog.vue';
+import EnabledStateDot from './EnabledStateDot.vue';
 import RoleMappingRuleEditor from '../provisioning/components/RoleMappingRuleEditor.vue';
 import UserRoleProvisioningDropdown from '../provisioning/components/UserRoleProvisioningDropdown.vue';
 import { openSafeUrl } from '@/app/utils/htmlUtils';
@@ -440,8 +435,8 @@ onMounted(async () => {
 							onEnabledToggle($event, (enabled) => (ssoStore.isOidcLoginEnabled = enabled))
 						"
 					>
-						<template #item-leading="{ item, ui }">
-							<N8nStatusDot v-if="item.value === 'enabled'" :class="ui.class" variant="success" />
+						<template #item-leading="{ item }">
+							<EnabledStateDot :enabled="item.value === 'enabled'" />
 						</template>
 					</N8nSelect2>
 				</div>
@@ -462,8 +457,8 @@ onMounted(async () => {
 							onEnabledToggle($event, (enabled) => (rpInitiatedLogoutEnabled = enabled))
 						"
 					>
-						<template #item-leading="{ item, ui }">
-							<N8nStatusDot v-if="item.value === 'enabled'" :class="ui.class" variant="success" />
+						<template #item-leading="{ item }">
+							<EnabledStateDot :enabled="item.value === 'enabled'" />
 						</template>
 					</N8nSelect2>
 				</div>

@@ -18,6 +18,8 @@ import { computed, onMounted, ref, watch } from 'vue';
 
 import { maskSecret, maskSecretParts } from '@/app/utils/maskSecret';
 
+import EnabledStateDot from './EnabledStateDot.vue';
+
 /** Every SCIM token starts with this prefix, so the UI can show it unmasked. */
 const SCIM_TOKEN_PREFIX = 'n8n_scim_';
 
@@ -173,7 +175,11 @@ watch(
 								:aria-label="i18n.baseText('settings.sso.scim.enable.title')"
 								data-test-id="sso-scim-enabled-select"
 								@update:model-value="onScimSelect"
-							/>
+							>
+								<template #item-leading="{ item }">
+									<EnabledStateDot :enabled="item.value === 'enabled'" />
+								</template>
+							</N8nSelect2>
 						</div>
 					</N8nTooltip>
 				</div>
