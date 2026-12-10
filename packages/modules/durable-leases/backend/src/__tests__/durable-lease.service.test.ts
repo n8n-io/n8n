@@ -30,6 +30,7 @@ describe('DurableLeaseService', () => {
 		heldLeaseCheckTimeoutMs: 4000,
 		backoffBaseSeconds: 5,
 		backoffMaxSeconds: 300,
+		syncLockSeconds: 30,
 	};
 	const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -41,6 +42,8 @@ describe('DurableLeaseService', () => {
 
 	let sessions: ReturnType<typeof mockInstance<LeaseSessionRepository>>;
 	let leases: ReturnType<typeof mockInstance<LeaseRepository>>;
+	let kinds: ReturnType<typeof mockInstance<LeaseKindRepository>>;
+	let txRunner: ReturnType<typeof mock<TransactionRunner>>;
 
 	const build = (timings: Partial<typeof validTimings> = {}) => {
 		mockInstance(LeasesConfig, { ...validTimings, ...timings });
@@ -53,14 +56,16 @@ describe('DurableLeaseService', () => {
 	beforeEach(() => {
 		vi.useFakeTimers();
 		Container.reset();
-		mockInstance(Logger);
+		const logger = mockInstance(Logger);
+		logger.scoped.mockReturnValue(logger);
 		mockInstance(InstanceSettings, { hostId: 'host-1' });
-		const kinds = mockInstance(LeaseKindRepository);
+		kinds = mockInstance(LeaseKindRepository);
 		kinds.insertIfMissing.mockResolvedValue();
 		leases = mockInstance(LeaseRepository);
 		leases.hasClaimableWithoutLocking.mockResolvedValue(false);
 		leases.fetchHeldKeysAndTokens.mockResolvedValue([]);
-		Container.set(TransactionRunner, mock<TransactionRunner>());
+		txRunner = mock<TransactionRunner>();
+		Container.set(TransactionRunner, txRunner);
 		sessions = mockInstance(LeaseSessionRepository);
 		sessions.insertSession.mockResolvedValue();
 		sessions.renewLive.mockResolvedValue(true);
@@ -107,11 +112,46 @@ describe('DurableLeaseService', () => {
 		await expect(service.changed('test-kind', ['a'])).rejects.toThrow(UnknownLeaseKindError);
 	});
 
-	it('fails to sync a registered kind until the provider can sync', async () => {
+	it('applies a change to keys of a registered kind', async () => {
 		const service = build();
-		await service.registerKind(kindNamed('kind-a'));
+		const kind = kindNamed('kind-a');
+		vi.mocked(kind.source.listDesired).mockResolvedValue([{ key: 'a', data: { name: 'a' } }]);
+		kinds.takeSyncLock.mockResolvedValue(true);
+		kinds.confirmAndExtendSyncLock.mockResolvedValue(true);
+		kinds.releaseSyncLock.mockResolvedValue();
+		leases.fetchStoredDigests.mockResolvedValue([]);
+		leases.insertMissing.mockResolvedValue();
+		txRunner.run.mockImplementation(async (ctx, work) => await work(ctx));
+		await service.registerKind(kind);
 
-		await expect(service.syncAll()).rejects.toThrow('Failed to sync lease kinds: kind-a');
+		await expect(service.changed('kind-a', ['a'])).resolves.toBeUndefined();
+
+		expect(leases.insertMissing).toHaveBeenCalledWith(
+			'kind-a',
+			[expect.objectContaining({ key: 'a' })],
+			expect.anything(),
+		);
+		await service.stop();
+	});
+
+	it('syncs every registered kind that has a source', async () => {
+		const service = build();
+		const kind = kindNamed('kind-a');
+		vi.mocked(kind.source.pageDesired).mockResolvedValue({ specs: [], nextCursor: undefined });
+		vi.mocked(kind.source.listDesired).mockResolvedValue([]);
+		kinds.takeSyncLock.mockResolvedValue(true);
+		kinds.confirmAndExtendSyncLock.mockResolvedValue(true);
+		kinds.releaseSyncLock.mockResolvedValue();
+		leases.fetchStoredDigests.mockResolvedValue([]);
+		leases.fetchKeysAfter.mockResolvedValue([]);
+		txRunner.run.mockImplementation(async (ctx, work) => await work(ctx));
+		await service.registerKind(kind);
+
+		const syncing = expect(service.syncAll()).resolves.toBeUndefined();
+		await vi.advanceTimersByTimeAsync(1000);
+		await syncing;
+
+		expect(kind.source.pageDesired).toHaveBeenCalledWith(undefined, 1000);
 		await service.stop();
 	});
 

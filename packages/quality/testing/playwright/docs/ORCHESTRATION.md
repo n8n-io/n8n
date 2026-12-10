@@ -6,7 +6,7 @@ Fixture-pool-aware test distribution across CI shards.
 
 | Step | What Happens |
 |------|--------------|
-| 1. Discovery | `pnpm janitor discover` (AST-based, detects `test.fixme()`/`test.skip()` automatically) |
+| 1. Discovery | `playwright test --list` with `distribution-counter-reporter.ts` collects runnable specs (excluding `test.fixme()`/`test.skip()`), fixture pools, capabilities, and services |
 | 2. Metrics | Get `avgDuration` per spec from Currents (last 7 days) |
 | 3. Default | Missing specs get **60s** default (accounts for container startup) |
 | 4. Group | Group specs by their resolved Playwright worker fixture pools |
@@ -113,7 +113,7 @@ Service-backed capability tests and `@mode:X` tests skip local mode by default.
 
 ## Temporarily Disabling Tests
 
-Use `test.fixme()` to mark tests that need fixing. The janitor's `discover` command detects `test.fixme()` and `test.skip()` calls via AST analysis and automatically excludes them from CI distribution.
+Use `test.fixme()` to mark tests that need fixing. Playwright marks `test.fixme()` and `test.skip()` tests as skipped during `playwright test --list`. The distribution reporter excludes specs with no runnable tests from CI distribution.
 
 ```typescript
 // Individual test
@@ -170,34 +170,34 @@ absolute predictions. `targetShardDuration` uses these same units.
 ## Architecture
 
 ```
-janitor orchestrate (generic)          distribute-tests.mjs (n8n CI adapter)
-┌──────────────────────────┐          ┌──────────────────────────┐
-│ AST discovery            │          │ Calls janitor orchestrate│
-│ Metrics loading          │   JSON   │ Maps capabilities →      │
-│ Fixture-pool grouping    │ ──────→  │   Docker images          │
-│ Group splitting          │          │ Adds container overhead  │
-│ Greedy bin-packing       │          │ Outputs GH Actions matrix│
-└──────────────────────────┘          └──────────────────────────┘
+playwright test --list                @n8n/test-impact              distribute-tests.mjs
+┌───────────────────────────┐        ┌──────────────────────────┐   ┌──────────────────────────┐
+│ Runnable specs            │        │ Fixture-pool grouping    │   │ Loads janitor.config.mjs │
+│ Fixture pools             │ ─────→ │ Group splitting          │ → │ Loads metrics JSON       │
+│ Capabilities and services │        │ Greedy bin-packing       │   │ Maps capabilities →      │
+│ (reporter JSON)           │        │ (distributeShards)       │   │   Docker images          │
+└───────────────────────────┘        └──────────────────────────┘   │ Outputs GH Actions matrix│
+                                                                    └──────────────────────────┘
 ```
 
-The janitor handles generic orchestration. `distribute-tests.mjs` asks Playwright to resolve
-each spec's worker fixture pool. It passes those generated groups to the janitor. It uses
-capabilities only to select the Docker images for each shard.
+`distribute-tests.mjs` runs one `playwright test --list` pass with
+`distribution-counter-reporter.ts`. The reporter writes each runnable spec's fixture pools,
+capabilities, and services. `distribute-tests.mjs` reads `orchestration` settings from
+`janitor.config.mjs` and spec durations from the metrics file, filters the specs, and calls
+`distributeShards` from `@n8n/test-impact` directly. It uses capabilities and services only
+to select the Docker images for each shard.
 
 ## Scripts
 
 | Script | Purpose |
 |--------|---------|
-| `scripts/distribute-tests.mjs` | CI adapter — calls janitor, maps images, outputs matrix |
+| `scripts/distribute-tests.mjs` | CI adapter — discovers specs via Playwright, calls `@n8n/test-impact`, maps images, outputs matrix |
 | `scripts/fetch-currents-metrics.mjs` | Fetches metrics from Currents API |
 
 ### Testing Locally
 
 ```bash
-# Janitor orchestration (generic output)
-pnpm janitor orchestrate --shards=14
-
-# CI adapter (n8n-specific output with Docker images)
+# Shard matrix with Docker images
 node scripts/distribute-tests.mjs --matrix 14 --orchestrate
 
 # Get specs for shard 0
@@ -208,6 +208,6 @@ node scripts/distribute-tests.mjs 14 0
 
 | Problem | Solution |
 |---------|----------|
-| Specs not running | Check path matches janitor test patterns in `janitor.config.mjs` |
+| Specs not running | Check that the spec matches the Playwright project and `orchestration.specFilter` in `janitor.config.mjs` |
 | Unbalanced shards | Refresh metrics - durations may have drifted |
 | Worker not reused | Reuse the same capability constant for equivalent worker configurations |

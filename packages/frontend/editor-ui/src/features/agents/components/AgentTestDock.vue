@@ -339,7 +339,6 @@ defineExpose({ clearBudgetStops });
 					</KeyboardShortcutTooltip>
 				</div>
 			</header>
-			<slot name="sub-header" />
 
 			<AgentTestChatPage
 				@stream-event="emit('stream-event', $event)"

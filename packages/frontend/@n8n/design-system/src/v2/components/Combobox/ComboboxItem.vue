@@ -2,7 +2,10 @@
 import { computed, useCssModule } from 'vue';
 
 import Icon from '@n8n/design-system/components/N8nIcon/Icon.vue';
+import IconOrEmojiGlyph from '@n8n/design-system/components/N8nIcon/IconOrEmojiGlyph.vue';
+import type { IconOrEmojiGlyphProps } from '../../../utils/iconOrEmoji';
 
+import { defaultLeadingIconSize, defaultLeadingIconStrokeWidth } from '../../utils/fieldIconSize';
 import type { ComboboxItemSlots, ComboboxOptionBase } from './Combobox.types';
 import { ComboboxItem, ComboboxItemIndicator } from './reka-ui';
 
@@ -10,13 +13,33 @@ defineOptions({ inheritAttrs: false });
 
 defineSlots<ComboboxItemSlots>();
 
-const props = defineProps<ComboboxOptionBase>();
+const props = withDefaults(
+	defineProps<
+		ComboboxOptionBase & {
+			/** Leading glyph size. The combobox sets this from the field size. */
+			iconSize?: IconOrEmojiGlyphProps['size'];
+			/** Leading glyph stroke width. The combobox sets this from the field size. */
+			strokeWidth?: IconOrEmojiGlyphProps['strokeWidth'];
+		}
+	>(),
+	{
+		disabled: false,
+		iconSize: defaultLeadingIconSize,
+		strokeWidth: defaultLeadingIconStrokeWidth,
+	},
+);
 const $style = useCssModule();
 
 /** Reka filters against a single string — join base text with optional keywords. */
 const filterText = computed(() =>
 	[props.textValue ?? props.label, ...(props.keywords ?? [])].join(' '),
 );
+
+const leadingUi = computed(() => ({
+	class: $style.itemLeading,
+	size: props.iconSize,
+	strokeWidth: props.strokeWidth,
+}));
 </script>
 
 <template>
@@ -30,8 +53,15 @@ const filterText = computed(() =>
 		@mousedown.prevent
 		@select="props.onSelect?.($event)"
 	>
-		<slot name="item-leading" :item="props" :ui="{ class: $style.itemLeading }">
-			<Icon v-if="props.icon" :icon="props.icon" :class="$style.itemLeading" size="large" />
+		<slot name="item-leading" :item="props" :ui="leadingUi">
+			<IconOrEmojiGlyph
+				v-if="props.icon"
+				:icon="props.icon"
+				:class="$style.itemLeading"
+				:disabled="props.disabled"
+				:size="props.iconSize"
+				:stroke-width="props.strokeWidth"
+			/>
 		</slot>
 
 		<span :class="$style.itemText">

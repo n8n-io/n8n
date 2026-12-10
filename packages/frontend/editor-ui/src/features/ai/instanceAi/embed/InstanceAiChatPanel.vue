@@ -97,8 +97,10 @@ const props = withDefaults(
 		beforeNewThread?: () => Promise<void>;
 		/** Runs before every message send (e.g. flush a pending autosave). */
 		beforeSend?: () => Promise<void>;
+		/** Centers the empty state and the composer until a new agent thread gets its first message. */
+		centerEmptyState?: boolean;
 	}>(),
-	{ visible: true, closable: true, showOpenFullAssistant: true },
+	{ visible: true, closable: true, showOpenFullAssistant: true, centerEmptyState: false },
 );
 
 const emit = defineEmits<{
@@ -897,6 +899,7 @@ function handleCloseShortcut(event: KeyboardEvent) {
 				:visible="props.visible"
 				:composer-height="props.composerHeight"
 				:before-send="props.beforeSend"
+				:center-empty-state="props.centerEmptyState"
 				:class="$style.conversation"
 				@update:building="onBuildingChange"
 				@update:working="emit('update:working', $event)"

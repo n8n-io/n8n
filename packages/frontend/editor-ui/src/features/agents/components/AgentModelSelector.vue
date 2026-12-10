@@ -16,6 +16,7 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import { useUIStore } from '@/app/stores/ui.store';
 import { useFreeAiCredits } from '@/app/composables/useFreeAiCredits';
 import { useAiGateway } from '@/app/composables/useAiGateway';
+import { getAiGatewayBalancePill } from '@/app/utils/formatters/aiGatewayBalanceFormatter';
 import {
 	AI_GATEWAY_MANAGED_TAG,
 	type AgentModelsUnavailableReason,
@@ -93,6 +94,7 @@ const {
 	projectId,
 	warnMissingCredentials = false,
 	boundCredentialId = null,
+	requireBoundManagedCredential = false,
 	disabled = false,
 	credentialModalAppendToBody = false,
 } = defineProps<{
@@ -108,6 +110,12 @@ const {
 	 * whether the saved config can run.
 	 */
 	boundCredentialId?: string | null;
+	/**
+	 * Set for the agent's main model, where validation requires a saved credential:
+	 * a managed (Gateway credits) default only counts once the config persists it.
+	 * Memory and sub-agent pickers fall back to the main credential, so they leave it off.
+	 */
+	requireBoundManagedCredential?: boolean;
 	disabled?: boolean;
 	/** Render credential modals outside the current container. */
 	credentialModalAppendToBody?: boolean;
@@ -147,19 +155,7 @@ const isResolvingDefaultModel = computed(
 	() => pendingDefaultCredential.value !== null || forceModelOptionsDisabled.value,
 );
 
-const aiGatewayBalancePill = computed(() => {
-	const balance = aiGateway.balance.value;
-	if (balance === undefined) return undefined;
-	const depleted = balance <= 0;
-	return {
-		text: depleted
-			? i18n.baseText('aiGateway.wallet.noCredits')
-			: i18n.baseText('aiGateway.wallet.balanceRemaining', {
-					interpolate: { balance: `$${Number(balance).toFixed(2)}` },
-				}),
-		type: depleted ? ('danger' as const) : ('default' as const),
-	};
-});
+const aiGatewayBalancePill = computed(() => getAiGatewayBalancePill(aiGateway.balance.value, i18n));
 
 onMounted(() => {
 	// Load the gateway config so `isCredentialTypeSupported` can gate the managed
@@ -198,10 +194,18 @@ const selectedCredentialName = computed(() =>
 		: selectedCredential.value?.name,
 );
 
+// For the main model, an unbound managed default (e.g. an Assistant-built agent) still
+// fails validation, so it only counts once the host has persisted the managed tag.
+const isManagedCredentialBound = computed(
+	() =>
+		isManagedCredential.value &&
+		(!requireBoundManagedCredential || boundCredentialId === AI_GATEWAY_MANAGED_TAG),
+);
+
 const isCredentialsMissing = computed(
 	() =>
 		credentials !== null &&
-		!isManagedCredential.value &&
+		!isManagedCredentialBound.value &&
 		warnMissingCredentials &&
 		Boolean(selectedModel?.provider) &&
 		!(boundCredentialId && credentialsStore.getCredentialById(boundCredentialId)),
@@ -375,7 +379,10 @@ function providerToMenuItem(provider: AgentModelProvider): MenuItem {
 					),
 					label: i18n.baseText('aiGateway.credentialMode.n8nConnect.title'),
 					disabled: false,
-					checked: isAiGatewayManagedSelected,
+					// Mirror the "Credentials missing" badge: an unbound default isn't saved.
+					checked:
+						isAiGatewayManagedSelected &&
+						(!requireBoundManagedCredential || boundCredentialId === AI_GATEWAY_MANAGED_TAG),
 					keepOpen: true,
 					data: {
 						provider,

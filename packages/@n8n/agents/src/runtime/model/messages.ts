@@ -128,8 +128,11 @@ function hasReplayableReasoningProviderOptions(
 
 function isReasoningMergedByProvider(part: AiContentPart): boolean {
 	if (part.type !== 'reasoning') return false;
-	return Object.keys(part.providerOptions ?? {}).some(
-		(namespace) => getProviderQuirks(namespace).mergesAdjacentAssistantMessages === true,
+	const namespaces = Object.keys(part.providerOptions ?? {});
+	return Object.entries(PROVIDER_QUIRKS).some(
+		([provider, quirks]) =>
+			quirks.mergesAdjacentAssistantMessages === true &&
+			namespaces.includes(quirks.providerOptionsNamespace ?? provider),
 	);
 }
 

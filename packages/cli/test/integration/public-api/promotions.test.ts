@@ -19,6 +19,7 @@ import {
 	UserRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import { onTestFinished } from 'vitest';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import {
@@ -34,9 +35,9 @@ import { randomUUID } from 'node:crypto';
 import { mock } from 'vitest-mock-extended';
 
 import { BadRequestError } from '@n8n/errors';
+import { PromotionProvider } from '@/modules/promotions.ee/database/entities/promotion-provider.entity';
 import { PromotionEnvironmentProjectRepository } from '@/modules/promotions.ee/database/repositories/promotion-environment-project.repository';
 import { PromotionEnvironmentRepository } from '@/modules/promotions.ee/database/repositories/promotion-environment.repository';
-import { PromotionProviderRepository } from '@/modules/promotions.ee/database/repositories/promotion-provider.repository';
 import { GitHostClients } from '@/modules/promotions.ee/git-hosts/git-host-clients';
 import { GitLabHostClient } from '@/modules/promotions.ee/git-hosts/gitlab-host.client';
 import { PromotionChangeService } from '@/modules/promotions.ee/promotion-change.service';
@@ -66,6 +67,7 @@ describe('Promotions in Public API', () => {
 		modules: ['promotions'],
 	});
 	let owner: User;
+	const providerRows = () => Container.get(DataSource).getRepository(PromotionProvider);
 
 	type Agent = ReturnType<typeof testServer.publicApiAgentFor>;
 
@@ -158,7 +160,7 @@ describe('Promotions in Public API', () => {
 		// Delete children before parents to satisfy the foreign keys.
 		await Container.get(PromotionEnvironmentProjectRepository).delete({});
 		await Container.get(PromotionEnvironmentRepository).delete({});
-		await Container.get(PromotionProviderRepository).delete({});
+		await providerRows().delete({});
 		await Container.get(SettingsRepository).upsertByKey(
 			'promotions.projectEnvironments',
 			'true',
@@ -238,9 +240,7 @@ describe('Promotions in Public API', () => {
 		expect(deleteResponse.status).toBe(204);
 		expect(await Container.get(PromotionEnvironmentRepository).findOneBy({ id })).toBeNull();
 		// The provider outlives its environment.
-		expect(
-			await Container.get(PromotionProviderRepository).findOneBy({ id: providerId }),
-		).not.toBeNull();
+		expect(await providerRows().findOneBy({ id: providerId })).not.toBeNull();
 	});
 
 	it('allows one apply and one promote instance environment with different repositories', async () => {
@@ -541,12 +541,12 @@ describe('Promotions in Public API', () => {
 
 					expect(response.status, JSON.stringify(response.body)).toBe(expectedStatus);
 					if (expectedStatus === 201) {
-						expect(await Container.get(PromotionProviderRepository).count()).toBe(1);
+						expect(await providerRows().count()).toBe(1);
 						api.done();
 					} else {
 						expect(response.body.message).toContain('instance network policy');
 						expect(response.body.message).toContain('Ask an administrator');
-						expect(await Container.get(PromotionProviderRepository).count()).toBe(0);
+						expect(await providerRows().count()).toBe(0);
 						expect(api.pendingMocks()).toHaveLength(2);
 					}
 				} finally {
@@ -578,7 +578,7 @@ describe('Promotions in Public API', () => {
 							expect(
 								JSON.stringify(vi.mocked(Container.get(Logger).warn).mock.calls),
 							).not.toContain(payload.auth.password);
-							expect(await Container.get(PromotionProviderRepository).count()).toBe(0);
+							expect(await providerRows().count()).toBe(0);
 							expect(api.pendingMocks()).toHaveLength(2);
 						}
 					} finally {
@@ -591,7 +591,7 @@ describe('Promotions in Public API', () => {
 				validAccess();
 				const agent = testServer.publicApiAgentFor(owner);
 				const id = await createProvider(agent, payload);
-				const before = await Container.get(PromotionProviderRepository).findOneByOrFail({ id });
+				const before = await providerRows().findOneByOrFail({ id });
 				const config = new SsrfProtectionConfig();
 				config.enabled = true;
 				const clientFor = useNetworkPolicy(config);
@@ -605,9 +605,7 @@ describe('Promotions in Public API', () => {
 
 					expect(response.status).toBe(400);
 					expect(response.body.message).toContain('instance network policy');
-					expect(await Container.get(PromotionProviderRepository).findOneByOrFail({ id })).toEqual(
-						before,
-					);
+					expect(await providerRows().findOneByOrFail({ id })).toEqual(before);
 					expect(api.pendingMocks()).toHaveLength(2);
 				} finally {
 					clientFor.mockRestore();
@@ -628,7 +626,7 @@ describe('Promotions in Public API', () => {
 				expect(created.body.publicKey).toBeNull();
 				expect(decrypt).not.toHaveBeenCalled();
 				const id = created.body.provider.id as string;
-				const stored = await Container.get(PromotionProviderRepository).findOneByOrFail({ id });
+				const stored = await providerRows().findOneByOrFail({ id });
 				const detail = await agent.get(`/promotions/providers/${id}`);
 				const list = await agent.get('/promotions/providers');
 
@@ -651,9 +649,7 @@ describe('Promotions in Public API', () => {
 				const renamed = await agent.put(`/promotions/providers/${id}`).send({ name: 'Renamed' });
 				expect(renamed.status).toBe(200);
 				expect(renamed.body.name).toBe('Renamed');
-				expect(
-					(await Container.get(PromotionProviderRepository).findOneByOrFail({ id })).auth,
-				).toBe(stored.auth);
+				expect((await providerRows().findOneByOrFail({ id })).auth).toBe(stored.auth);
 				expect(offline.isDone()).toBe(false);
 			} finally {
 				decrypt.mockRestore();
@@ -672,7 +668,7 @@ describe('Promotions in Public API', () => {
 					baseUrl: payload.config.baseUrl,
 					accessToken: payload.auth.password,
 				});
-				const stored = await Container.get(PromotionProviderRepository).findOneByOrFail({ id });
+				const stored = await providerRows().findOneByOrFail({ id });
 				await expect(
 					Container.get(PromotionProvidersService).decryptCredentials(stored),
 				).resolves.toEqual({
@@ -698,23 +694,21 @@ describe('Promotions in Public API', () => {
 				.send(input);
 
 			expect(response.status).toBe(400);
-			expect(await Container.get(PromotionProviderRepository).count()).toBe(0);
+			expect(await providerRows().count()).toBe(0);
 		});
 
 		it('rejects host settings on plain Git providers without changing stored settings', async () => {
 			const agent = testServer.publicApiAgentFor(owner);
 			const created = await agent.post('/promotions/providers').send({ ...payload, type: 'git' });
 			expect(created.status).toBe(400);
-			expect(await Container.get(PromotionProviderRepository).count()).toBe(0);
+			expect(await providerRows().count()).toBe(0);
 			const id = await createProvider(agent);
-			const before = await Container.get(PromotionProviderRepository).findOneByOrFail({ id });
+			const before = await providerRows().findOneByOrFail({ id });
 			const updated = await agent
 				.put(`/promotions/providers/${id}`)
 				.send({ config: payload.config });
 			expect(updated.status).toBe(400);
-			expect(await Container.get(PromotionProviderRepository).findOneByOrFail({ id })).toEqual(
-				before,
-			);
+			expect(await providerRows().findOneByOrFail({ id })).toEqual(before);
 		});
 
 		it.each([
@@ -743,7 +737,7 @@ describe('Promotions in Public API', () => {
 				expect(JSON.stringify(vi.mocked(Container.get(Logger).warn).mock.calls)).not.toContain(
 					payload.auth.password,
 				);
-				expect(await Container.get(PromotionProviderRepository).count()).toBe(0);
+				expect(await providerRows().count()).toBe(0);
 				api.done();
 			},
 		);
@@ -766,7 +760,7 @@ describe('Promotions in Public API', () => {
 
 			await createProvider(testServer.publicApiAgentFor(owner), payload);
 
-			expect(await Container.get(PromotionProviderRepository).count()).toBe(1);
+			expect(await providerRows().count()).toBe(1);
 			api.done();
 		});
 
@@ -795,7 +789,7 @@ describe('Promotions in Public API', () => {
 
 			expect(response.status).toBe(503);
 			expect(response.body.message).toContain('GitLab is not available');
-			expect(await Container.get(PromotionProviderRepository).count()).toBe(0);
+			expect(await providerRows().count()).toBe(0);
 			expect(retry.isDone()).toBe(false);
 			limited.done();
 		});
@@ -814,7 +808,7 @@ describe('Promotions in Public API', () => {
 
 			expect(response.status).toBe(503);
 			expect(response.body.message).toContain('Could not reach GitLab');
-			expect(await Container.get(PromotionProviderRepository).count()).toBe(0);
+			expect(await providerRows().count()).toBe(0);
 			api.done();
 		});
 
@@ -833,7 +827,7 @@ describe('Promotions in Public API', () => {
 
 			expect(response.status).toBe(400);
 			expect(response.body.message).toContain('api scope');
-			expect(await Container.get(PromotionProviderRepository).count()).toBe(0);
+			expect(await providerRows().count()).toBe(0);
 			api.done();
 		});
 
@@ -851,7 +845,7 @@ describe('Promotions in Public API', () => {
 
 				expect(response.status).toBe(400);
 				expect(response.body.message).toContain('GitLab returned an unexpected response');
-				expect(await Container.get(PromotionProviderRepository).count()).toBe(0);
+				expect(await providerRows().count()).toBe(0);
 				api.done();
 			},
 		);
@@ -872,7 +866,7 @@ describe('Promotions in Public API', () => {
 			expect(response.status).toBe(400);
 			expect(response.body.message).toContain('Use the final GitLab URL');
 			expect(destination.isDone()).toBe(false);
-			expect(await Container.get(PromotionProviderRepository).count()).toBe(0);
+			expect(await providerRows().count()).toBe(0);
 			api.done();
 		});
 
@@ -892,7 +886,7 @@ describe('Promotions in Public API', () => {
 			expect(JSON.stringify(vi.mocked(Container.get(Logger).warn).mock.calls)).not.toContain(
 				payload.auth.password,
 			);
-			expect(await Container.get(PromotionProviderRepository).count()).toBe(0);
+			expect(await providerRows().count()).toBe(0);
 			api.done();
 		});
 
@@ -921,7 +915,7 @@ describe('Promotions in Public API', () => {
 				expect(JSON.stringify(vi.mocked(Container.get(Logger).warn).mock.calls)).not.toContain(
 					payload.auth.password,
 				);
-				expect(await Container.get(PromotionProviderRepository).count()).toBe(0);
+				expect(await providerRows().count()).toBe(0);
 				api.done();
 			},
 		);
@@ -934,7 +928,7 @@ describe('Promotions in Public API', () => {
 
 			await createProvider(testServer.publicApiAgentFor(owner), payload);
 
-			expect(await Container.get(PromotionProviderRepository).count()).toBe(1);
+			expect(await providerRows().count()).toBe(1);
 			reset.done();
 			api.done();
 		});
@@ -948,7 +942,7 @@ describe('Promotions in Public API', () => {
 			validAccess();
 			const agent = testServer.publicApiAgentFor(owner);
 			const id = await createProvider(agent, payload);
-			const before = await Container.get(PromotionProviderRepository).findOneByOrFail({ id });
+			const before = await providerRows().findOneByOrFail({ id });
 			const api = validAccess(baseUrl);
 			const decrypt = vi.spyOn(Container.get(Cipher), 'decryptV2');
 			try {
@@ -961,9 +955,7 @@ describe('Promotions in Public API', () => {
 				expect(response.body.message).toContain('token authentication');
 				expect(decrypt).not.toHaveBeenCalled();
 				expect(api.pendingMocks()).toHaveLength(2);
-				expect(await Container.get(PromotionProviderRepository).findOneByOrFail({ id })).toEqual(
-					before,
-				);
+				expect(await providerRows().findOneByOrFail({ id })).toEqual(before);
 			} finally {
 				decrypt.mockRestore();
 			}
@@ -975,7 +967,7 @@ describe('Promotions in Public API', () => {
 				validAccess();
 				const agent = testServer.publicApiAgentFor(owner);
 				const id = await createProvider(agent, payload);
-				const before = await Container.get(PromotionProviderRepository).findOneByOrFail({ id });
+				const before = await providerRows().findOneByOrFail({ id });
 				const api = validAccess(baseUrl);
 				const decrypt = vi.spyOn(Container.get(Cipher), 'decryptV2');
 				try {
@@ -986,9 +978,7 @@ describe('Promotions in Public API', () => {
 					expect(response.status, JSON.stringify(response.body)).toBe(200);
 					expect(response.body.config.baseUrl).toBe(baseUrl.trim());
 					expect(decrypt).toHaveBeenCalledTimes(1);
-					expect(
-						(await Container.get(PromotionProviderRepository).findOneByOrFail({ id })).auth,
-					).toBe(before.auth);
+					expect((await providerRows().findOneByOrFail({ id })).auth).toBe(before.auth);
 					api.done();
 				} finally {
 					decrypt.mockRestore();
@@ -1017,7 +1007,7 @@ describe('Promotions in Public API', () => {
 			validAccess();
 			const agent = testServer.publicApiAgentFor(owner);
 			const id = await createProvider(agent, payload);
-			const before = await Container.get(PromotionProviderRepository).findOneByOrFail({ id });
+			const before = await providerRows().findOneByOrFail({ id });
 			const baseUrl = input.config?.baseUrl ?? payload.config.baseUrl;
 			const token = input.auth?.password ?? payload.auth.password;
 			const api = validAccess(baseUrl, token);
@@ -1027,7 +1017,7 @@ describe('Promotions in Public API', () => {
 			expect(response.status, JSON.stringify(response.body)).toBe(200);
 			expect(response.body.config.baseUrl).toBe(baseUrl);
 			expect(JSON.stringify(response.body)).not.toContain(token);
-			const stored = await Container.get(PromotionProviderRepository).findOneByOrFail({ id });
+			const stored = await providerRows().findOneByOrFail({ id });
 			if (!input.auth) expect(stored.auth).toBe(before.auth);
 			await expect(
 				Container.get(PromotionProvidersService).decryptCredentials(stored),
@@ -1096,7 +1086,7 @@ describe('Promotions in Public API', () => {
 						auth: winning.auth,
 					});
 					expect(result.status, JSON.stringify(result.body)).toBe(200);
-					const repository = Container.get(PromotionProviderRepository);
+					const repository = providerRows();
 					const stored = await repository.findOneByOrFail({ id });
 					resume.resolve();
 					const conflict = await pending;
@@ -1118,7 +1108,7 @@ describe('Promotions in Public API', () => {
 			validAccess();
 			const agent = testServer.publicApiAgentFor(owner);
 			const id = await createProvider(agent, payload);
-			const before = await Container.get(PromotionProviderRepository).findOneByOrFail({ id });
+			const before = await providerRows().findOneByOrFail({ id });
 			const api = nock('https://gitlab.internal')
 				.get('/api/v4/user')
 				.reply(401, { message: 'Unauthorized' });
@@ -1130,9 +1120,7 @@ describe('Promotions in Public API', () => {
 			});
 
 			expect(response.status).toBe(400);
-			expect(await Container.get(PromotionProviderRepository).findOneByOrFail({ id })).toEqual(
-				before,
-			);
+			expect(await providerRows().findOneByOrFail({ id })).toEqual(before);
 			api.done();
 		});
 
@@ -1284,7 +1272,7 @@ describe('Promotions in Public API', () => {
 
 		it('requests Developer-level repositories without an environment and preserves credentials', async () => {
 			const id = await savedProvider();
-			const stored = await Container.get(PromotionProviderRepository).findById(id);
+			const stored = await providerRows().findOneBy({ id });
 			const decrypt = vi.spyOn(Container.get(Cipher), 'decryptV2');
 			const api = discoveryApi().reply(
 				200,
@@ -1331,7 +1319,7 @@ describe('Promotions in Public API', () => {
 				});
 				expect(JSON.stringify(response.body)).not.toContain(payload.auth.password);
 				expect(decrypt).toHaveBeenCalledTimes(1);
-				expect(await Container.get(PromotionProviderRepository).findById(id)).toEqual(stored);
+				expect(await providerRows().findOneBy({ id })).toEqual(stored);
 				expect(await Container.get(PromotionEnvironmentRepository).count()).toBe(0);
 				api.done();
 			} finally {
@@ -1370,7 +1358,7 @@ describe('Promotions in Public API', () => {
 			'recovers an oversized branch page with a smaller limit afterRetry=%s',
 			async (afterRetry) => {
 				const id = await savedProvider();
-				const stored = await Container.get(PromotionProviderRepository).findById(id);
+				const stored = await providerRows().findOneBy({ id });
 				const path = '/api/v4/projects/42/repository/branches';
 				const query = { per_page: '100', page: '1' };
 				const branches = Array.from({ length: 50 }, (_, index) => ({
@@ -1389,7 +1377,7 @@ describe('Promotions in Public API', () => {
 				);
 				expect(response.body.message).not.toContain('Check the GitLab URL');
 				expect(JSON.stringify(response.body)).not.toContain(payload.auth.password);
-				expect(await Container.get(PromotionProviderRepository).findById(id)).toEqual(stored);
+				expect(await providerRows().findOneBy({ id })).toEqual(stored);
 				transient?.done();
 				large.done();
 
@@ -1552,7 +1540,7 @@ describe('Promotions in Public API', () => {
 			'reports a GitLab $status error for $route without returning an empty list or token',
 			async ({ route, status, message }) => {
 				const id = await savedProvider();
-				const stored = await Container.get(PromotionProviderRepository).findById(id);
+				const stored = await providerRows().findOneBy({ id });
 				const repositories = route === 'repositories';
 				const api = discoveryApi(
 					repositories ? '/api/v4/projects' : '/api/v4/projects/42/repository/branches',
@@ -1567,7 +1555,7 @@ describe('Promotions in Public API', () => {
 				expect(response.body).not.toHaveProperty('data');
 				expect(response.body.message).toContain(message);
 				expect(JSON.stringify(response.body)).not.toContain(payload.auth.password);
-				expect(await Container.get(PromotionProviderRepository).findById(id)).toEqual(stored);
+				expect(await providerRows().findOneBy({ id })).toEqual(stored);
 				api.done();
 			},
 		);
@@ -2111,7 +2099,7 @@ describe('Promotions in Public API', () => {
 		expect(response.body.provider).not.toHaveProperty('auth');
 		expect(JSON.stringify(response.body)).not.toContain('PRIVATE KEY');
 
-		const stored = await Container.get(PromotionProviderRepository).findOneByOrFail({
+		const stored = await providerRows().findOneByOrFail({
 			id: response.body.provider.id,
 		});
 		expect(stored.auth).toBeTruthy();
@@ -2121,7 +2109,7 @@ describe('Promotions in Public API', () => {
 	it('requires a username on plain Git token creation and credential replacement', async () => {
 		const agent = testServer.publicApiAgentFor(owner);
 		const id = await createProvider(agent);
-		const before = await Container.get(PromotionProviderRepository).findOneByOrFail({ id });
+		const before = await providerRows().findOneByOrFail({ id });
 		const auth = { authType: 'token', password: 'replacement-password' };
 		const created = await agent.post('/promotions/providers').send({
 			name: 'Must not save',
@@ -2136,16 +2124,14 @@ describe('Promotions in Public API', () => {
 			expect(response.body.message).toContain('requires a username');
 			expect(JSON.stringify(response.body)).not.toContain(auth.password);
 		}
-		expect(await Container.get(PromotionProviderRepository).count()).toBe(1);
-		expect(await Container.get(PromotionProviderRepository).findOneByOrFail({ id })).toEqual(
-			before,
-		);
+		expect(await providerRows().count()).toBe(1);
+		expect(await providerRows().findOneByOrFail({ id })).toEqual(before);
 	});
 
 	it('keeps the stored credentials when only half of them is sent', async () => {
 		const agent = testServer.publicApiAgentFor(owner);
 		const providerId = await createProvider(agent);
-		const before = await Container.get(PromotionProviderRepository).findOneByOrFail({
+		const before = await providerRows().findOneByOrFail({
 			id: providerId,
 		});
 
@@ -2154,7 +2140,7 @@ describe('Promotions in Public API', () => {
 			.send({ auth: { authType: 'token', username: 'replacement' } });
 
 		expect(response.status).toBe(400);
-		const after = await Container.get(PromotionProviderRepository).findOneByOrFail({
+		const after = await providerRows().findOneByOrFail({
 			id: providerId,
 		});
 		expect(after.auth).toBe(before.auth);
@@ -2163,7 +2149,7 @@ describe('Promotions in Public API', () => {
 	it('replaces both token credentials without returning them', async () => {
 		const agent = testServer.publicApiAgentFor(owner);
 		const providerId = await createProvider(agent);
-		const before = await Container.get(PromotionProviderRepository).findById(providerId);
+		const before = await providerRows().findOneBy({ id: providerId });
 
 		const response = await agent.put(`/promotions/providers/${providerId}`).send({
 			auth: { authType: 'token', username: 'replacement-user', password: 'replacement-password' },
@@ -2273,9 +2259,7 @@ describe('Promotions in Public API', () => {
 
 		expect(inUse.status).toBe(409);
 		expect(unused.status).toBe(204);
-		expect(
-			await Container.get(PromotionProviderRepository).findOneBy({ id: providerId }),
-		).toBeNull();
+		expect(await providerRows().findOneBy({ id: providerId })).toBeNull();
 		// The database reports the deleted rows, so each delete emits once and the refused one not at all.
 		const deletes = emit.mock.calls.filter(([name]) =>
 			['promotion-provider-deleted', 'promotion-environment-deleted'].includes(name),

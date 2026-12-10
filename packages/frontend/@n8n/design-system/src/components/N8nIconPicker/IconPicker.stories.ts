@@ -1,8 +1,8 @@
 import type { StoryFn } from '@storybook/vue3-vite';
 import { action } from 'storybook/actions';
 
+import type { IconOrEmoji } from '../../utils/iconOrEmoji';
 import N8nIconPicker from './IconPicker.vue';
-import type { IconOrEmoji } from './types';
 
 export default {
 	title: 'Core/IconPicker',

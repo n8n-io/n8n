@@ -218,8 +218,9 @@ function report(pr, head, codespace, json, orgVisible = false) {
 
 // `gh codespace create` returns when the record exists, not when the box can accept
 // a connection, and sshd lags the Available state by a few seconds more. Probe with a
-// no-op so a connection problem never looks like a failed build.
-async function waitForSsh(name, timeoutMs = 600_000) {
+// no-op so a connection problem never looks like a failed build. Cold boxes (for
+// example after a Dockerfile change) can take more than 10 min, so allow 15 min.
+async function waitForSsh(name, timeoutMs = 900_000) {
 	progress('ssh');
 	const deadline = Date.now() + timeoutMs;
 	let attempt = 0;

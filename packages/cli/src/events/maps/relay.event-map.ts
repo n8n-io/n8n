@@ -114,6 +114,19 @@ export type AuthRequestRejectionReason =
 	| 'mfa';
 
 /**
+ * Why the token endpoint refused the login of a service account. The audit event holds the
+ * reason. The response does not.
+ */
+export type ServiceAccountLoginFailureReason =
+	| 'grant-not-allowed'
+	| 'wrong-secret'
+	| 'credential-revoked'
+	| 'credential-expired'
+	| 'account-disabled'
+	| 'invalid-target'
+	| 'invalid-scope';
+
+/**
  * Which write path produced a policy document event. A composed save emits a document event
  * of its own, so a consumer that already reports the composed save uses this to skip it
  * instead of counting one save twice.
@@ -1415,6 +1428,32 @@ export type RelayEventMap = ModuleEventMap & {
 
 	// #endregion
 
+	// #region Service account login
+
+	/** A service account logged in with the client-credentials grant. Sent after the transaction commits. */
+	'service-account-login-succeeded': {
+		serviceAccountId: string;
+		clientId: string;
+		/** The credential that the client presented. */
+		credentialId: string;
+		/** The `jti` claim of the access token. */
+		loginId: string;
+		/** The canonical URL of the resource that the token is for. */
+		resource: string;
+		scopes: string[];
+		clientIp: string;
+	};
+
+	/** The token endpoint refused the login of a known client of a service account. */
+	'service-account-login-failed': {
+		serviceAccountId: string;
+		clientId: string;
+		reason: ServiceAccountLoginFailureReason;
+		clientIp: string;
+	};
+
+	// #endregion
+
 	// #region runner
 
 	'runner-task-requested': {
@@ -1605,6 +1644,24 @@ export type RelayEventMap = ModuleEventMap & {
 		projectId: string | null;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+	};
+
+	/** A published agent started a run as its service account. Resumes of the run send no new event. */
+	'agent-run-started': {
+		/** The agent's service account. The run acts as this account. */
+		serviceAccountId: string;
+		agentId: string;
+		projectId: string;
+		/** The ID that the agent runtime gives the run. Workflow events of the run carry it as `agentRunId`. */
+		runId: string;
+		/** The agent execution of the run. Absent when n8n did not record one yet. */
+		executionId?: string;
+		/** Where the run came from, for example `chat`, `slack` or `task`. */
+		source?: string;
+		/** The scheduled task that started the run. */
+		taskId?: string;
+		/** The n8n user who asked. Absent for chat app users without a linked account, and for tasks. */
+		requesterId?: string;
 	};
 
 	/** An admin created a service account through the management API. Sent after the transaction commits. */

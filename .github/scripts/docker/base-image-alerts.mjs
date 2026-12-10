@@ -7,8 +7,10 @@
  * publisher check failed, a publish time stays missing, a version update is
  * necessary, a finding stays fixable for 7 days without a new digest, a
  * manual run skipped the 24-hour gate, a refresh PR has failed checks, the
- * daily or the review PR stays open for 48 hours, or a chain stops for 48
- * hours after master published its images. The state file of the last run keeps the
+ * daily, the review, the Node or the rebuild PR stays open for 48 hours, a
+ * chain stops for 48 hours after master published its images, or a newer Node
+ * version waits for 3 days (48 hours for a security release) because a Node
+ * pin does not publish its tag. The state file of the last run keeps the
  * first time that a run saw each finding, and the last time of each alert. An
  * alert repeats every 7 days while its cause stays. A failed publisher check
  * alerts on each run.
@@ -26,6 +28,7 @@ import { pathToFileURL } from 'node:url';
 
 import { readNodeVersion } from '../resolve-node-version.mjs';
 import { readPin } from './base-image-candidates.mjs';
+import { READY_LINE } from './base-image-pin-pr.mjs';
 import {
 	CHAIN,
 	NODE_CHAIN,
@@ -42,11 +45,19 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const REPEAT_MS = 7 * DAY_MS;
 export const STALE_MS = 7 * DAY_MS;
 export const WAIT_MS = 2 * DAY_MS;
+export const NODE_WAIT_MS = 3 * DAY_MS;
 
 const REFRESH_BRANCH = 'base-image-refresh/';
 export const DAILY_BRANCH = `${REFRESH_BRANCH}daily`;
 export const REVIEW_BRANCH = `${REFRESH_BRANCH}review`;
 export const NODE_BRANCH = `${REFRESH_BRANCH}node`;
+export const REBUILD_BRANCH = `${REFRESH_BRANCH}rebuild`;
+
+/** The PRs that get the open-PR alert. The chain alert covers the chain PRs. */
+const OPEN_ALERT_BRANCHES = new Set([DAILY_BRANCH, REVIEW_BRANCH, NODE_BRANCH, REBUILD_BRANCH]);
+
+/** Whether the body of a refresh PR tells that it is ready for auto-merge. */
+export const isReady = (body) => (body ?? '').includes(READY_LINE);
 
 /** The branch of the PR that pins a ready result. */
 export const branchOf = (result) =>
@@ -155,9 +166,25 @@ export function planAlerts(
 		// One failed request is common. The Node patch waits, so alert after 2 runs.
 		if (result.status === 'node-check-failed') {
 			next.nodeCheckFailed = (state.nodeCheckFailed ?? 0) + 1;
+			// The run does not know whether a Node version still waits, so keep its start.
+			if (state.nodeWaiting) next.nodeWaiting = state.nodeWaiting;
 			if (next.nodeCheckFailed >= 2 && due('node-check-failed')) {
 				alerts.push(
 					`The refresh could not check for a Node patch for ${next.nodeCheckFailed} runs: ${result.error}. It opens no Node PR until it can.`,
+				);
+			}
+		}
+
+		// A Node pin can publish a new version days after the others, so alert late.
+		if (result.status === 'node-waiting') {
+			const { version, tags, security } = result.waiting;
+			const since = state.nodeWaiting?.version === version ? state.nodeWaiting.since : iso;
+			next.nodeWaiting = { version, since };
+			const waited = now - Date.parse(since);
+			if (waited >= (security ? WAIT_MS : NODE_WAIT_MS) && due(`node-waiting ${version}`)) {
+				const days = Math.floor(waited / DAY_MS);
+				alerts.push(
+					`Node \`${version}\`${security ? ' (security release)' : ''} waits for ${days} days, because these tags are missing: ${tags.map((tag) => `\`${tag}\``).join(', ')}. Check the tags, or update the Node pins by hand.`,
 				);
 			}
 		}
@@ -211,15 +238,15 @@ export function planAlerts(
 		if (pr.failedChecks.length > 0 && due(`failed-checks ${pr.number}`)) {
 			alerts.push(`${link} has failed checks: ${pr.failedChecks.join(', ')}.`);
 		}
-		// The chain alert below covers the chain PRs.
 		const open = now - Date.parse(pr.createdAt);
 		const days = Math.floor(open / DAY_MS);
-		if (open < WAIT_MS) continue;
-		if ((pr.branch === REVIEW_BRANCH || pr.branch === NODE_BRANCH) && due(`open ${pr.number}`)) {
-			alerts.push(`${link} waits for a review. It is open for ${days} days.`);
-		} else if (pr.branch === DAILY_BRANCH && due(`open ${pr.number}`)) {
-			alerts.push(`${link} is open for ${days} days without a merge.`);
-		}
+		if (open < WAIT_MS || !OPEN_ALERT_BRANCHES.has(pr.branch) || !due(`open ${pr.number}`))
+			continue;
+		alerts.push(
+			pr.ready
+				? `${link} is open for ${days} days without a merge.`
+				: `${link} waits for a review. It is open for ${days} days.`,
+		);
 	}
 
 	for (const chain of chains) {
@@ -256,7 +283,7 @@ const REFRESH_BRANCHES = [
 	DAILY_BRANCH,
 	REVIEW_BRANCH,
 	NODE_BRANCH,
-	`${REFRESH_BRANCH}rebuild`,
+	REBUILD_BRANCH,
 	...Object.keys(CHAIN).map(chainBranchOf),
 	NODE_CHAIN.branch,
 ];
@@ -284,6 +311,7 @@ export async function collectPullRequests() {
 				url: pr.html_url,
 				branch: pr.head.ref,
 				createdAt: pr.created_at,
+				ready: isReady(pr.body),
 				failedChecks: [...new Set(failedChecks)],
 			};
 		}),

@@ -470,6 +470,26 @@ describe('browser_create_credential', () => {
 				}),
 			);
 		});
+
+		it('keeps __proto__ fields as own properties when resolving and merging', async () => {
+			const args = JSON.parse(
+				JSON.stringify({
+					credentialsKey: 'k1',
+					type: 'googleApi',
+					name: 'My Cred',
+					data: { nested: { nested: { scope: 'email' } } },
+					resolveData: { nested: { nested: { clientId: 'clientId' } } },
+				}).replaceAll('"nested"', '"__proto__"'),
+			) as Record<string, unknown>;
+
+			await getTool().execute(args, ctx());
+
+			const data = createCredential.mock.calls[0][0].data;
+			expect(Object.getPrototypeOf(data)).toBe(Object.prototype);
+			expect(JSON.stringify(data)).toBe(
+				'{"__proto__":{"__proto__":{"scope":"email","clientId":"client-id-value"}}}',
+			);
+		});
 	});
 
 	describe('credential creation', () => {

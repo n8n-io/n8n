@@ -362,6 +362,7 @@ defineExpose({ focusInstructions, focusModel });
 						:project-id="projectId"
 						:warn-missing-credentials="true"
 						:bound-credential-id="props.config?.credential ?? null"
+						require-bound-managed-credential
 						data-testid="agent-model-selector"
 						@change="onModelChange"
 						@select-credential="onSelectCredential"
