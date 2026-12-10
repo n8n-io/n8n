@@ -477,6 +477,21 @@ export function useAgentTelemetry() {
 		});
 	}
 
+	/** Server rejections are sent by the backend, so the editor reports only its own checks. */
+	function trackFailedKnowledgeCollectionUpload(params: {
+		collectionId: string;
+		reason: KnowledgeUploadClientFailureReason;
+		fileCount: number;
+	}) {
+		safeTrack(TELEMETRY_EVENT.AGENTS.USER_FAILED_KNOWLEDGE_COLLECTION_UPLOAD, {
+			stage: 'client',
+			collection_id: params.collectionId,
+			file_count: params.fileCount,
+			reason: params.reason,
+			...common(),
+		});
+	}
+
 	return {
 		safeTrack,
 		trackClickedAgentsTab,
@@ -516,5 +531,6 @@ export function useAgentTelemetry() {
 		trackStartedAddingKnowledge,
 		trackOpenedKnowledgeFile,
 		trackFailedKnowledgeUpload,
+		trackFailedKnowledgeCollectionUpload,
 	};
 }

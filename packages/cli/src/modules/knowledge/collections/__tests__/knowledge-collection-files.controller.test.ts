@@ -1,5 +1,7 @@
 import type { KnowledgeCollectionFileDto } from '@n8n/api-types';
-import { BadRequestError } from '@n8n/errors';
+import type { TelemetryProxy } from '@n8n/backend-services';
+import { BadRequestError, NotFoundError } from '@n8n/errors';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -9,7 +11,10 @@ import { mock } from 'vitest-mock-extended';
 import { getRouteCases } from '@test/controller-route-metadata';
 
 import { KnowledgeUploadError } from '../../files/knowledge-upload.error';
-import type { KnowledgeCollectionFileService } from '../knowledge-collection-file.service';
+import type {
+	KnowledgeCollectionFileService,
+	KnowledgeCollectionFileUploadResult,
+} from '../knowledge-collection-file.service';
 import { KnowledgeCollectionFilesController } from '../knowledge-collection-files.controller';
 
 vi.unmock('node:fs');
@@ -32,7 +37,12 @@ function fakeUploadRequest(overrides: Partial<UploadRequest> = {}): UploadReques
 
 function makeController() {
 	const fileService = mock<KnowledgeCollectionFileService>();
-	return { controller: new KnowledgeCollectionFilesController(fileService), fileService };
+	const telemetry = mock<TelemetryProxy>();
+	return {
+		controller: new KnowledgeCollectionFilesController(fileService, telemetry),
+		fileService,
+		telemetry,
+	};
 }
 
 describe('KnowledgeCollectionFilesController route access scopes', () => {
@@ -66,19 +76,124 @@ describe('KnowledgeCollectionFilesController', () => {
 	describe('uploadFiles', () => {
 		it('uploads the files and returns the new files', async () => {
 			const { controller, fileService } = makeController();
-			const uploaded = [mock<KnowledgeCollectionFileDto>({ id: 'file-1' })];
-			fileService.uploadFiles.mockResolvedValue(uploaded);
+			const file = mock<KnowledgeCollectionFileDto>({ id: 'file-1' });
+			fileService.uploadFiles.mockResolvedValue([{ file }]);
 			const request = fakeUploadRequest();
 
 			await expect(
 				controller.uploadFiles(request, undefined as never, projectId, collectionId),
-			).resolves.toBe(uploaded);
+			).resolves.toEqual([file]);
 			expect(fileService.uploadFiles).toHaveBeenCalledWith({
 				user,
 				projectId,
 				collectionId,
 				files: request.files,
 			});
+		});
+
+		it('tracks the stored files', async () => {
+			const { controller, fileService, telemetry } = makeController();
+			const results: KnowledgeCollectionFileUploadResult[] = [
+				{
+					file: mock<KnowledgeCollectionFileDto>({ mimeType: 'text/plain', fileSizeBytes: 10 }),
+					contentHash: 'hash-1',
+				},
+				{ file: mock<KnowledgeCollectionFileDto>({ mimeType: 'text/csv', fileSizeBytes: 5 }) },
+			];
+			fileService.uploadFiles.mockResolvedValue(results);
+
+			await controller.uploadFiles(
+				fakeUploadRequest(),
+				undefined as never,
+				projectId,
+				collectionId,
+			);
+
+			expect(telemetry.track).toHaveBeenCalledTimes(1);
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.AGENTS.USER_UPLOADED_KNOWLEDGE_COLLECTION_FILES,
+				{
+					collection_id: collectionId,
+					project_id: projectId,
+					user_id: user.id,
+					file_count: 2,
+					total_bytes: 15,
+					files: [
+						{ content_hash: 'hash-1', mime_type: 'text/plain', size_bytes: 10 },
+						{ mime_type: 'text/csv', size_bytes: 5 },
+					],
+				},
+			);
+		});
+
+		it('tracks the reason of an upload error from the service', async () => {
+			const { controller, fileService, telemetry } = makeController();
+			fileService.uploadFiles.mockRejectedValue(
+				new KnowledgeUploadError('Duplicate', 'duplicate_name'),
+			);
+
+			await expect(
+				controller.uploadFiles(fakeUploadRequest(), undefined as never, projectId, collectionId),
+			).rejects.toThrow(KnowledgeUploadError);
+
+			expect(telemetry.track).toHaveBeenCalledTimes(1);
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.AGENTS.USER_FAILED_KNOWLEDGE_COLLECTION_UPLOAD,
+				{
+					stage: 'server',
+					collection_id: collectionId,
+					project_id: projectId,
+					user_id: user.id,
+					file_count: 1,
+					reason: 'duplicate_name',
+				},
+			);
+		});
+
+		it('tracks the reason of a multer error once', async () => {
+			const { controller, telemetry } = makeController();
+
+			await expect(
+				controller.uploadFiles(
+					fakeUploadRequest({ fileUploadError: new multer.MulterError('LIMIT_FILE_SIZE') }),
+					undefined as never,
+					projectId,
+					collectionId,
+				),
+			).rejects.toThrow(KnowledgeUploadError);
+
+			expect(telemetry.track).toHaveBeenCalledTimes(1);
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.AGENTS.USER_FAILED_KNOWLEDGE_COLLECTION_UPLOAD,
+				expect.objectContaining({ stage: 'server', reason: 'file_size' }),
+			);
+		});
+
+		it('tracks an unknown reason for another error', async () => {
+			const { controller, fileService, telemetry } = makeController();
+			fileService.uploadFiles.mockRejectedValue(new Error('disk full'));
+
+			await expect(
+				controller.uploadFiles(fakeUploadRequest(), undefined as never, projectId, collectionId),
+			).rejects.toThrow('disk full');
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.AGENTS.USER_FAILED_KNOWLEDGE_COLLECTION_UPLOAD,
+				expect.objectContaining({ stage: 'server', reason: 'unknown' }),
+			);
+		});
+
+		it('tracks nothing when the collection is not found', async () => {
+			const { controller, fileService, telemetry } = makeController();
+			fileService.uploadFiles.mockRejectedValue(
+				new NotFoundError('Knowledge collection not found'),
+			);
+
+			await expect(
+				controller.uploadFiles(fakeUploadRequest(), undefined as never, projectId, collectionId),
+			).rejects.toThrow(NotFoundError);
+
+			expect(telemetry.track).not.toHaveBeenCalled();
 		});
 
 		it('rejects an upload without files', async () => {

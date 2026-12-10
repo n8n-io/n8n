@@ -3,10 +3,12 @@ import type {
 	KnowledgeCollectionFileListResponse,
 	KnowledgeFileContentDto,
 } from '@n8n/api-types';
+import { TelemetryProxy } from '@n8n/backend-services';
 import type { AuthenticatedRequest } from '@n8n/db';
 import { Delete, Get, Param, Post, ProjectScope, RestController } from '@n8n/decorators';
 import { Container } from '@n8n/di';
-import { BadRequestError } from '@n8n/errors';
+import { BadRequestError, NotFoundError } from '@n8n/errors';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import type { Response } from 'express';
 import multer from 'multer';
 
@@ -16,7 +18,10 @@ import {
 	cleanupUploadedTempFiles,
 	multerFailureReason,
 } from '../files/knowledge-upload.middleware';
-import { KnowledgeCollectionFileService } from './knowledge-collection-file.service';
+import {
+	KnowledgeCollectionFileService,
+	type KnowledgeCollectionFileUploadResult,
+} from './knowledge-collection-file.service';
 
 const knowledgeUploadMiddleware = Container.get(KnowledgeUploadMiddleware);
 const KNOWLEDGE_FILES_FIELD = 'files';
@@ -30,7 +35,10 @@ const KNOWLEDGE_FILES_FIELD = 'files';
  */
 @RestController('/projects/:projectId/knowledge/collections')
 export class KnowledgeCollectionFilesController {
-	constructor(private readonly fileService: KnowledgeCollectionFileService) {}
+	constructor(
+		private readonly fileService: KnowledgeCollectionFileService,
+		private readonly telemetry: TelemetryProxy,
+	) {}
 
 	@Get('/:collectionId/files')
 	@ProjectScope('agent:read')
@@ -71,14 +79,22 @@ export class KnowledgeCollectionFilesController {
 			if (files.length === 0) {
 				throw new BadRequestError('No files uploaded');
 			}
+
+			const uploadedFiles = await this.fileService.uploadFiles({
+				user: req.user,
+				projectId,
+				collectionId,
+				files,
+			});
+			this.trackUploadedFiles(req.user.id, projectId, collectionId, uploadedFiles);
+			return uploadedFiles.map(({ file }) => file);
 		} catch (error) {
 			// Multer wrote temp files to disk before this handler ran. The service
-			// removes them when it runs, but these bail-outs return first.
+			// removes them when it runs, but the early bail-outs return first.
 			await cleanupUploadedTempFiles(files);
+			this.trackUploadFailed(req.user.id, projectId, collectionId, files.length, error);
 			throw error;
 		}
-
-		return await this.fileService.uploadFiles({ user: req.user, projectId, collectionId, files });
 	}
 
 	@Get('/:collectionId/files/:fileId/content')
@@ -109,5 +125,49 @@ export class KnowledgeCollectionFilesController {
 	): Promise<{ success: true }> {
 		await this.fileService.deleteFile({ user: req.user, projectId, collectionId, fileId });
 		return { success: true };
+	}
+
+	private trackUploadedFiles(
+		userId: string,
+		projectId: string,
+		collectionId: string,
+		uploadedFiles: KnowledgeCollectionFileUploadResult[],
+	) {
+		const files = uploadedFiles.map(({ file, contentHash }) => ({
+			...(contentHash === undefined ? {} : { content_hash: contentHash }),
+			mime_type: file.mimeType,
+			size_bytes: file.fileSizeBytes,
+		}));
+
+		this.telemetry.track(TELEMETRY_EVENT.AGENTS.USER_UPLOADED_KNOWLEDGE_COLLECTION_FILES, {
+			collection_id: collectionId,
+			project_id: projectId,
+			user_id: userId,
+			file_count: files.length,
+			total_bytes: files.reduce((sum, file) => sum + file.size_bytes, 0),
+			files,
+		});
+	}
+
+	private trackUploadFailed(
+		userId: string,
+		projectId: string,
+		collectionId: string,
+		fileCount: number,
+		error: unknown,
+	) {
+		// A missing collection is not a rejected upload.
+		if (error instanceof NotFoundError) {
+			return;
+		}
+
+		this.telemetry.track(TELEMETRY_EVENT.AGENTS.USER_FAILED_KNOWLEDGE_COLLECTION_UPLOAD, {
+			stage: 'server',
+			collection_id: collectionId,
+			project_id: projectId,
+			user_id: userId,
+			file_count: fileCount,
+			reason: error instanceof KnowledgeUploadError ? error.reason : 'unknown',
+		});
 	}
 }

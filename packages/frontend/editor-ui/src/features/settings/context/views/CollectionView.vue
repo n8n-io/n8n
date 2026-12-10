@@ -31,6 +31,7 @@ import AgentChipButton from '@/features/agents/components/AgentChipButton.vue';
 import AgentChipRow from '@/features/agents/components/AgentChipRow.vue';
 import AgentKnowledgeFileModal from '@/features/agents/components/AgentKnowledgeFileModal.vue';
 import AgentPanel from '@/features/agents/components/AgentPanel.vue';
+import { useAgentTelemetry } from '@/features/agents/composables/useAgentTelemetry';
 import { useAgentConfirmationModal } from '@/features/agents/composables/useAgentConfirmationModal';
 import { useAgentProjectBreadcrumb } from '@/features/agents/composables/useAgentProjectBreadcrumb';
 import type { KnowledgeFileSummary } from '@/features/agents/utils/knowledgeFile';
@@ -58,6 +59,7 @@ const toast = useToast();
 const collectionsStore = useCollectionsStore();
 const projectsStore = useProjectsStore();
 const { checkUpload } = useKnowledgeUploadChecks();
+const agentTelemetry = useAgentTelemetry();
 const documentTitle = useDocumentTitle();
 const { canChange } = useCollectionPermissions();
 const { openAgentConfirmationModal } = useAgentConfirmationModal();
@@ -306,11 +308,38 @@ async function onFilesSelected(event: Event) {
 
 	const existingSizeBytes = files.value.reduce((total, file) => total + file.fileSizeBytes, 0);
 	// The server sees one file for each request, so only this check limits the count of the selection.
-	const { accepted, rejection } = checkUpload(selectedFiles, existingSizeBytes, {
-		title: 'settings.context.collections.files.uploadTotalTooLarge.title',
-		message: 'settings.context.collections.files.uploadTotalTooLarge.message',
-	});
-	if (rejection || accepted.length === 0) {
+	const { accepted, wrongType, tooLarge, rejection } = checkUpload(
+		selectedFiles,
+		existingSizeBytes,
+		{
+			title: 'settings.context.collections.files.uploadTotalTooLarge.title',
+			message: 'settings.context.collections.files.uploadTotalTooLarge.message',
+		},
+	);
+	// Same reports as the agent tab: a rejected selection reports only its own reason.
+	if (rejection) {
+		agentTelemetry.trackFailedKnowledgeCollectionUpload({
+			collectionId: props.collectionId,
+			reason: rejection,
+			fileCount: accepted.length,
+		});
+		return;
+	}
+	if (wrongType.length > 0) {
+		agentTelemetry.trackFailedKnowledgeCollectionUpload({
+			collectionId: props.collectionId,
+			reason: 'file_type',
+			fileCount: wrongType.length,
+		});
+	}
+	if (tooLarge.length > 0) {
+		agentTelemetry.trackFailedKnowledgeCollectionUpload({
+			collectionId: props.collectionId,
+			reason: 'file_size',
+			fileCount: tooLarge.length,
+		});
+	}
+	if (accepted.length === 0) {
 		return;
 	}
 
