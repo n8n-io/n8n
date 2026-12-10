@@ -538,9 +538,9 @@ function finishConnecting() {
 	startTesting();
 }
 
-/** The mailbox is connected or skipped. The destination question comes next. */
+/** The mailbox is connected or skipped. The question after it comes next. */
 function continueAfterMailbox() {
-	questionIndex.value = QUESTION_IDS.indexOf('destination');
+	questionIndex.value = QUESTION_IDS.indexOf('provider') + 1;
 	stage.value = 'questions';
 }
 

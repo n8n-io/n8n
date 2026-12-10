@@ -59,18 +59,22 @@ function renderView() {
 
 type View = ReturnType<typeof renderView>;
 
-/** Answers the first three questions with the recommended choices, and reaches the mailbox step. */
+/** Answers the schedule and the mailbox with the recommended choices, and reaches the connect step. */
 async function answerUpToTheMailbox({ getByTestId }: View) {
-	await fireEvent.click(getByTestId('first-workflow-next'));
 	await fireEvent.click(getByTestId('first-workflow-next'));
 	await fireEvent.click(getByTestId('first-workflow-next'));
 	await waitFor(() => expect(getByTestId('first-workflow-connect')).toBeInTheDocument());
 }
 
-/** Skips the mailbox, answers the destination with email, and arrives at the test step. */
+/** Skips the mailbox, answers the format and the destination, and arrives at the test step. */
 async function reachTheTest(view: View) {
 	await answerUpToTheMailbox(view);
 	await fireEvent.click(view.getByTestId('first-workflow-connect-skip'));
+	await waitFor(() =>
+		expect(view.getByTestId('first-workflow-option-priority')).toBeInTheDocument(),
+	);
+
+	await fireEvent.click(view.getByTestId('first-workflow-next'));
 	await waitFor(() => expect(view.getByTestId('first-workflow-option-email')).toBeInTheDocument());
 
 	await fireEvent.click(view.getByTestId('first-workflow-next'));
@@ -83,16 +87,20 @@ async function runTestWith(view: View, result: 'canvas-test-passed' | 'canvas-te
 }
 
 describe('FirstWorkflowView', () => {
-	it('connects the mailbox right after the provider, before the destination', async () => {
+	it('asks the questions in the order of the workflow, and connects the mailbox right after the provider', async () => {
 		const view = renderView();
+
+		// The schedule comes first, like the trigger of the workflow.
+		expect(view.getByText('Question 1 of 4')).toBeInTheDocument();
 		await answerUpToTheMailbox(view);
 
 		expect(view.queryByTestId('first-workflow-question')).not.toBeInTheDocument();
 
 		await fireEvent.click(view.getByTestId('first-workflow-connect-skip'));
 
-		await waitFor(() => expect(view.getByTestId('first-workflow-question')).toBeInTheDocument());
-		expect(view.getByTestId('first-workflow-option-slack')).toBeInTheDocument();
+		// The format is next, then the destination.
+		await waitFor(() => expect(view.getByText('Question 3 of 4')).toBeInTheDocument());
+		expect(view.getByTestId('first-workflow-option-priority')).toBeInTheDocument();
 	});
 
 	it('adds a node to the workflow with each answer', async () => {
@@ -103,23 +111,37 @@ describe('FirstWorkflowView', () => {
 				.mock.calls.at(-1)?.[1]
 				.nodes?.map((node) => node.type);
 
-		// The format answers first, and it sets the digest step.
+		// The schedule answers first, and it adds the trigger.
 		await fireEvent.click(getByTestId('first-workflow-next'));
-		await waitFor(() => expect(savedNodeTypes()).toEqual(['n8n-nodes-base.set']));
-
-		// The schedule adds the trigger.
-		await fireEvent.click(getByTestId('first-workflow-next'));
-		await waitFor(() =>
-			expect(savedNodeTypes()).toEqual(['n8n-nodes-base.scheduleTrigger', 'n8n-nodes-base.set']),
-		);
+		await waitFor(() => expect(savedNodeTypes()).toEqual(['n8n-nodes-base.scheduleTrigger']));
 
 		// The mailbox adds the node that reads the inbox.
+		await fireEvent.click(getByTestId('first-workflow-next'));
+		await waitFor(() =>
+			expect(savedNodeTypes()).toEqual(['n8n-nodes-base.scheduleTrigger', 'n8n-nodes-base.gmail']),
+		);
+		await fireEvent.click(getByTestId('first-workflow-connect-skip'));
+
+		// The format adds the digest node.
+		await waitFor(() => expect(getByTestId('first-workflow-option-priority')).toBeInTheDocument());
 		await fireEvent.click(getByTestId('first-workflow-next'));
 		await waitFor(() =>
 			expect(savedNodeTypes()).toEqual([
 				'n8n-nodes-base.scheduleTrigger',
 				'n8n-nodes-base.gmail',
 				'n8n-nodes-base.set',
+			]),
+		);
+
+		// The destination adds the node that sends it.
+		await waitFor(() => expect(getByTestId('first-workflow-option-email')).toBeInTheDocument());
+		await fireEvent.click(getByTestId('first-workflow-next'));
+		await waitFor(() =>
+			expect(savedNodeTypes()).toEqual([
+				'n8n-nodes-base.scheduleTrigger',
+				'n8n-nodes-base.gmail',
+				'n8n-nodes-base.set',
+				'n8n-nodes-base.gmail',
 			]),
 		);
 	});
