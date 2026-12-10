@@ -2,6 +2,7 @@ import type { ObservabilityProvider } from '@n8n/expression-runtime';
 import { EXPRESSION_METRICS } from '@n8n/expression-runtime';
 import { mock } from 'vitest-mock-extended';
 
+import { ExpressionEngineError } from '../src/errors';
 import { Expression } from '../src/expression';
 
 describe('Expression.initExpressionEngine', () => {
@@ -77,13 +78,44 @@ describe('Expression.initExpressionEngine', () => {
 		// evaluation is reported instead of silently served by `new Function`.
 		Expression.setExpressionEngine('quickjs');
 
-		expect(() =>
+		let thrown: unknown;
+		try {
 			new Expression('UTC').resolveSimpleParameterValue('={{ 1 + 1 }}', {
 				$json: {},
 				$thisRunIndex: 0,
 				$thisItemIndex: 0,
-			} as never),
-		).toThrow('has not been initialized');
+			} as never);
+		} catch (error) {
+			thrown = error;
+		}
+
+		expect(thrown).toBeInstanceOf(ExpressionEngineError);
+		expect(thrown).toMatchObject({
+			message: expect.stringContaining('has not been initialized'),
+			reason: 'not_started',
+		});
+
+		Expression.setExpressionEngine('legacy');
+	});
+
+	it('throws ExpressionEngineError when native declines an expression and the engine did not start', async () => {
+		await Expression.disposeExpressionEngine();
+		Expression.setExpressionEngine('quickjs');
+		Expression.setNativeEvaluation(true);
+
+		let thrown: unknown;
+		try {
+			new Expression('UTC').resolveSimpleParameterValue('={{ (() => 1)() }}', {
+				$json: {},
+				$thisRunIndex: 0,
+				$thisItemIndex: 0,
+			} as never);
+		} catch (error) {
+			thrown = error;
+		}
+
+		expect(thrown).toBeInstanceOf(ExpressionEngineError);
+		expect(thrown).toMatchObject({ reason: 'not_started' });
 
 		Expression.setExpressionEngine('legacy');
 	});
