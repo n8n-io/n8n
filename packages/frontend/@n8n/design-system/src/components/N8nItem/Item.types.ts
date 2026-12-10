@@ -76,6 +76,12 @@ export interface ItemSlots {
 	 * the caller sets the type style. The item keeps the line clamp and the tooltip.
 	 */
 	description?: () => unknown;
+	/**
+	 * Fully custom content between the media and the actions. Replaces the title and the
+	 * description, with their slots and props. The item adds no ellipsis, no line clamp and no
+	 * stretched target, so links and buttons here stay ordinary controls.
+	 */
+	content?: () => unknown;
 	/** Trailing controls, for example a switch, a select, buttons or a chevron. */
 	actions?: () => unknown;
 	/**

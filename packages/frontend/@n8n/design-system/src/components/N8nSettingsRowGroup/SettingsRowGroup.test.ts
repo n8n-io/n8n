@@ -23,7 +23,7 @@ describe('N8nSettingsRowGroup', () => {
 		expect(screen.getByTestId('settings-row-group').tagName).toBe('SECTION');
 	});
 
-	it('keeps a divider element on every row (last one is hidden via CSS)', () => {
+	it('draws the dividers between rows itself, so rows in the group render none', () => {
 		const { container } = render({
 			components: { N8nSettingsRowGroup, N8nSettingsRow },
 			render() {
@@ -37,12 +37,15 @@ describe('N8nSettingsRowGroup', () => {
 			},
 		});
 
-		const dividers = container.querySelectorAll('[data-test-id="settings-row-divider"]');
-		expect(dividers).toHaveLength(3);
+		expect(screen.getByTestId('settings-row-group')).toHaveAttribute('data-divider', 'between');
+		expect(container.querySelectorAll('[data-test-id="settings-row-divider"]')).toHaveLength(0);
+		expect(
+			container.querySelectorAll('[data-test-id="settings-row-group"] > [data-item]'),
+		).toHaveLength(3);
 	});
 
-	it('drops the divider of rows that opt out', () => {
-		const { container } = render({
+	it('marks rows that opt out of the divider below them', () => {
+		render({
 			components: { N8nSettingsRowGroup, N8nSettingsRow },
 			render() {
 				return h(N8nSettingsRowGroup, null, {
@@ -54,7 +57,27 @@ describe('N8nSettingsRowGroup', () => {
 			},
 		});
 
-		const dividers = container.querySelectorAll('[data-test-id="settings-row-divider"]');
-		expect(dividers).toHaveLength(1);
+		const rows = screen.getByTestId('settings-row-group').querySelectorAll(':scope > [data-item]');
+		expect(rows[0]).toHaveAttribute('data-divider', 'none');
+		expect(rows[1]).not.toHaveAttribute('data-divider');
+	});
+
+	it('keeps the own dividers of rows in an expanded region', async () => {
+		const { container } = render({
+			components: { N8nSettingsRowGroup, N8nSettingsRow },
+			render() {
+				return h(N8nSettingsRowGroup, null, {
+					default: () => [
+						h(
+							N8nSettingsRow,
+							{ title: 'Parent', expandable: true, modelValue: true },
+							{ expanded: () => [h(N8nSettingsRow, { title: 'Nested' })] },
+						),
+					],
+				});
+			},
+		});
+
+		expect(container.querySelectorAll('[data-test-id="settings-row-divider"]')).toHaveLength(1);
 	});
 });

@@ -13,7 +13,10 @@ const props = withDefaults(defineProps<ItemGroupProps>(), {
 
 defineSlots<ItemGroupSlots>();
 
-provide(itemGroupContextKey, { as: computed(() => props.as) });
+provide(itemGroupContextKey, {
+	as: computed(() => props.as),
+	ownsDividers: computed(() => props.divider === 'between'),
+});
 </script>
 
 <template>
@@ -34,9 +37,11 @@ provide(itemGroupContextKey, { as: computed(() => props.as) });
 	margin: 0;
 	padding: 0;
 	list-style: none;
-	border: var(--border-width, 1px) solid var(--border-color--subtle);
+	border: var(--border-width, 1px) solid var(--border-color);
 	border-radius: var(--radius--xs);
-	background: var(--background--surface);
+	background-color: var(--background--surface);
+	background-clip: padding-box;
+	box-shadow: var(--n8n-item-group--shadow, var(--shadow--xs));
 	overflow: clip;
 }
 
@@ -54,11 +59,21 @@ provide(itemGroupContextKey, { as: computed(() => props.as) });
 	pointer-events: none;
 }
 
+/* An item with `data-divider="none"` opts out of the divider below it. */
+.dividers > [data-item][data-divider='none'] + [data-item]::before {
+	display: none;
+}
+
 /*
- * An interactive item paints its own background on hover and focus. Hide the dividers on both
- * of its edges so they do not cross that background.
+ * An item that paints its own background on hover and focus hides the dividers on both of its
+ * edges, so they do not cross that background. That is an item with a link or a button in its
+ * title, or an item marked `data-hoverable`.
  */
-.dividers > [data-item]:has([data-item-title] :is(a[href], button)):is(:hover, :focus-within) {
+.dividers
+	> [data-item]:is([data-hoverable], :has([data-item-title] :is(a[href], button))):is(
+		:hover,
+		:focus-within
+	) {
 	&::before,
 	& + [data-item]::before {
 		opacity: 0;

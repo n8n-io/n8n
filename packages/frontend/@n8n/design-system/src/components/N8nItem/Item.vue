@@ -21,17 +21,17 @@ const props = withDefaults(defineProps<ItemProps>(), {
 const slots = defineSlots<ItemSlots>();
 
 /** The title keeps one type style in every item, so rows in a group read as one list. */
-const titleTextProps = { bold: true, color: 'text-dark' } as const;
+const titleTextProps = { bold: true, step: 'sm', color: 'text-dark' } as const;
 
 /** The description keeps one type style in every item, so rows in a group read as one list. */
-const descriptionTextProps = { color: 'text-light' } as const;
+const descriptionTextProps = { step: 'sm', color: 'text-light' } as const;
 
 const group = inject(itemGroupContextKey, null);
 const tag = computed(() => (group?.as.value === 'ul' ? 'li' : 'div'));
 
 const hasTitle = computed(() => Boolean(slots.title ?? props.title));
 const hasDescription = computed(() => Boolean(slots.description ?? props.description));
-const hasContent = computed(() => hasTitle.value || hasDescription.value);
+const hasContent = computed(() => Boolean(slots.content) || hasTitle.value || hasDescription.value);
 
 const descriptionLines = computed(() => Math.min(Math.max(props.descriptionLines, 1), 3));
 
@@ -66,14 +66,15 @@ watch(() => [descriptionRef.value, props.description, descriptionLines.value], m
 			<div v-if="slots.media" :class="$style.media" data-test-id="item-media">
 				<slot name="media" />
 			</div>
-			<div v-if="hasContent" :class="$style.content">
-				<div v-if="hasTitle" :class="$style.title" data-item-title data-test-id="item-title">
+			<div v-if="hasContent" :class="$style.content" data-test-id="item-content">
+				<slot v-if="slots.content" name="content" />
+				<div v-else-if="hasTitle" :class="$style.title" data-item-title data-test-id="item-title">
 					<slot name="title">
 						<N8nText v-bind="titleTextProps">{{ title }}</N8nText>
 					</slot>
 				</div>
 				<N8nTooltip
-					v-if="hasDescription"
+					v-if="!slots.content && hasDescription"
 					:content="descriptionText"
 					:disabled="!isDescriptionTruncated"
 					placement="top"
@@ -149,6 +150,7 @@ watch(() => [descriptionRef.value, props.description, descriptionLines.value], m
 	flex: 1 0 0;
 	min-width: 0;
 	padding-block: var(--spacing--xs);
+	text-wrap: balance;
 }
 
 .small .content {

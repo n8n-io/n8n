@@ -1,17 +1,17 @@
 <script setup lang="ts">
-import { useResizeObserver } from '@vueuse/core';
-import { computed, ref, watch, useId } from 'vue';
+import { computed, inject, provide, ref, watch, useId } from 'vue';
 
+import { N8nItem, type ItemGroupElement } from '../N8nItem';
+import { itemGroupContextKey } from '../N8nItem/ItemGroup.context';
 import N8nSettingsRowButton from '../N8nSettingsRowButton';
 import N8nText from '../N8nText';
-import N8nTooltip from '../N8nTooltip';
 
 export type SettingsRowLayout = 'horizontal' | 'vertical' | 'custom';
 
 export interface SettingsRowProps {
 	/** Left title (text-dark, 14/medium). Optional when the `info` slot is used. */
 	title?: string;
-	/** Left description (text-light, 12/regular). Wraps and clamps to `maxDescriptionLines`. */
+	/** Left description (text-light, 14/regular). Wraps and clamps to `maxDescriptionLines`. */
 	description?: string;
 	/** Arrangement of info vs action. `custom` hands the whole row to the default slot. */
 	layout?: SettingsRowLayout;
@@ -98,6 +98,19 @@ const slots = defineSlots<{
 	expanded?: () => unknown;
 }>();
 
+/** A group that draws dividers owns them. The row draws its own divider only outside one. */
+const group = inject(itemGroupContextKey, null);
+const showOwnDivider = computed(() => props.showDivider && !group?.ownsDividers.value);
+
+/*
+ * Rows in the expanded region are not direct children of the group, so the group cannot draw
+ * their dividers. Reset the context so those rows draw their own.
+ */
+provide(itemGroupContextKey, {
+	as: computed((): ItemGroupElement => 'div'),
+	ownsDividers: computed(() => false),
+});
+
 // Stable, per-instance id so the disclosure trigger can `aria-controls` its region.
 const expandRegionId = `settings-row-expand-${useId()}`;
 
@@ -122,45 +135,28 @@ function toggleExpanded(event: MouseEvent) {
 	expanded.value = !expanded.value;
 }
 
-const descriptionLines = computed(() => Math.min(Math.max(props.maxDescriptionLines, 1), 3));
-
-// Reveal the full description in a tooltip only when it is actually clamped/truncated. The
-// description text always lives in the DOM (line-clamp clips it visually only), so this is a
-// purely visual convenience for sighted pointer/focus users and adds no accessibility regression.
-const descriptionRef = ref<InstanceType<typeof N8nText>>();
-const isDescriptionTruncated = ref(false);
-
-function getDescriptionEl(): HTMLElement | null {
-	const el: unknown = descriptionRef.value?.$el;
-	return el instanceof HTMLElement ? el : null;
-}
-
-function measureDescriptionTruncation() {
-	const el = getDescriptionEl();
-	// Line-clamp keeps clientHeight fixed at N lines; overflowing copy makes scrollHeight exceed
-	// it. The 1px tolerance guards against sub-pixel rounding when the text fits exactly.
-	isDescriptionTruncated.value = el ? el.scrollHeight - el.clientHeight > 1 : false;
-}
-
-// Width changes alter wrapping → re-measure on resize. `useResizeObserver` follows the ref's
-// element (covers mount and a description that becomes visible later) and cleans up on unmount.
-useResizeObserver(descriptionRef, measureDescriptionTruncation);
-
-// Resize alone doesn't cover everything: measure immediately when the element appears/changes
-// and when new content or a new clamp keeps the same element (no resize event fires for those).
-watch(
-	() => [getDescriptionEl(), props.description, descriptionLines.value],
-	measureDescriptionTruncation,
-	{ flush: 'post', immediate: true },
-);
+/** N8nItem accepts 1 to 3 lines. Values outside that range clamp to the nearest end. */
+const descriptionLines = computed<1 | 2 | 3>(() => {
+	if (props.maxDescriptionLines <= 1) return 1;
+	if (props.maxDescriptionLines >= 3) return 3;
+	return 2;
+});
 
 const showVisualSlot = computed(() => props.showVisual || Boolean(slots.visual));
+const showDisclosure = computed(() => props.expandable && props.disclosure);
+const hasActions = computed(() => Boolean(slots.action) || showDisclosure.value);
 
-const actionStyle = computed(() => {
-	if (props.layout !== 'horizontal' || props.actionMaxWidth === false) {
+/** Maps the settings action-width props to the N8nItem CSS variables. */
+const itemStyle = computed(() => {
+	if (props.layout !== 'horizontal') {
 		return undefined;
 	}
-	return { maxWidth: props.actionMaxWidth };
+	const maxWidth = props.actionMaxWidth === false ? 'none' : props.actionMaxWidth;
+	return {
+		'--n8n-item--actions-max-width': maxWidth,
+		/** A filled action takes 40%, so the text keeps enough room for a one-line description. */
+		'--n8n-item--actions-width': props.actionFill ? '40%' : 'auto',
+	};
 });
 
 const interactiveAttrs = computed(() =>
@@ -200,13 +196,19 @@ function onKeydown(event: KeyboardEvent) {
 		emit('click', event);
 	}
 }
+
+function onActionClick(event: MouseEvent) {
+	// Revealed actions never bubble to a clickable row.
+	if (props.revealActionsOnHover) {
+		event.stopPropagation();
+	}
+}
 </script>
 
 <template>
 	<div
 		:class="[
 			$style.row,
-			$style[layout],
 			{
 				[$style.hoverable]: hoverable,
 				[$style.clickable]: clickable,
@@ -214,80 +216,56 @@ function onKeydown(event: KeyboardEvent) {
 		]"
 		:data-layout="layout"
 		:data-hoverable="hoverable || clickable ? '' : undefined"
+		:data-divider="showDivider ? undefined : 'none'"
+		data-item
 		v-bind="interactiveAttrs"
 		@click="onActivate"
 		@keydown="onKeydown"
 	>
-		<template v-if="layout === 'custom'">
+		<N8nItem v-if="layout === 'custom'" orientation="vertical" :class="$style.custom">
 			<slot />
-		</template>
-		<template v-else>
-			<div :class="$style.info">
-				<div v-if="showVisualSlot" :class="$style.visual" data-test-id="settings-row-visual">
+		</N8nItem>
+		<N8nItem
+			v-else
+			:orientation="layout"
+			size="medium"
+			:title="title"
+			:description="description"
+			:description-lines="descriptionLines"
+			:actions-visibility="revealActionsOnHover ? 'hover' : 'always'"
+			:style="itemStyle"
+		>
+			<template v-if="showVisualSlot" #media>
+				<div :class="$style.visual" data-test-id="settings-row-visual">
 					<slot name="visual" />
 				</div>
-				<div :class="$style.text">
-					<slot name="info">
-						<N8nText
-							v-if="title"
-							:class="[$style.title, { [$style.truncate]: truncateTitle }]"
-							bold
-							size="medium"
-							color="text-dark"
-						>
-							{{ title }}
-						</N8nText>
-						<N8nTooltip
-							v-if="description"
-							:content="description"
-							:disabled="!isDescriptionTruncated"
-							placement="top"
-						>
-							<N8nText
-								ref="descriptionRef"
-								:class="$style.description"
-								:style="{ '--settings-row--description-lines': descriptionLines }"
-								size="small"
-								color="text-light"
-							>
-								{{ description }}
-							</N8nText>
-						</N8nTooltip>
-					</slot>
+			</template>
+			<template v-if="slots.info" #content>
+				<slot name="info" />
+			</template>
+			<template v-if="hasActions" #actions>
+				<div v-if="slots.action" :class="$style.action" @click="onActionClick">
+					<slot name="action" />
 				</div>
-			</div>
-			<div
-				v-if="slots.action"
-				:class="[
-					$style.action,
-					{
-						[$style.revealActions]: revealActionsOnHover,
-						[$style.actionFill]: actionFill && layout === 'horizontal',
-					},
-				]"
-				:style="actionStyle"
-				@click="revealActionsOnHover ? $event.stopPropagation() : undefined"
-			>
-				<slot name="action" />
-			</div>
-			<N8nSettingsRowButton
-				v-if="expandable && disclosure"
-				:class="$style.disclosure"
-				:expanded="isExpanded"
-				:aria-controls="expandRegionId"
-				:aria-label="title ? `Toggle ${title}` : 'Toggle details'"
-				@click="toggleExpanded"
-			>
-				<N8nText
-					v-if="disclosureLabel"
-					:class="$style.disclosureLabel"
-					size="small"
-					color="text-base"
+				<N8nSettingsRowButton
+					v-if="showDisclosure"
+					:class="$style.disclosure"
+					:expanded="isExpanded"
+					:aria-controls="expandRegionId"
+					:aria-label="title ? `Toggle ${title}` : 'Toggle details'"
+					@click="toggleExpanded"
 				>
-					{{ disclosureLabel }}
-				</N8nText>
-			</N8nSettingsRowButton>
-		</template>
+					<N8nText
+						v-if="disclosureLabel"
+						:class="$style.disclosureLabel"
+						step="2xs"
+						color="text-base"
+					>
+						{{ disclosureLabel }}
+					</N8nText>
+				</N8nSettingsRowButton>
+			</template>
+		</N8nItem>
 
 		<div
 			v-if="expandable"
@@ -304,7 +282,7 @@ function onKeydown(event: KeyboardEvent) {
 		</div>
 
 		<span
-			v-if="showDivider"
+			v-if="showOwnDivider"
 			:class="$style.divider"
 			data-test-id="settings-row-divider"
 			aria-hidden="true"
@@ -313,7 +291,6 @@ function onKeydown(event: KeyboardEvent) {
 </template>
 
 <style lang="scss" module>
-@use '../../css/mixins/utils';
 @use '../../css/mixins/motion';
 
 // The expand/collapse motion: the shared settings-surface blur motion, whose
@@ -323,8 +300,6 @@ $expand-easing: motion.$blur-motion-easing;
 
 .row {
 	position: relative;
-	display: flex;
-	flex-wrap: wrap;
 	width: 100%;
 	box-sizing: border-box;
 }
@@ -352,53 +327,12 @@ $expand-easing: motion.$blur-motion-easing;
 	outline-offset: calc(-1 * var(--focus--border-width, 2px));
 }
 
-.horizontal {
-	flex-direction: row;
-	align-items: center;
-	justify-content: space-between;
-	// Column-gap only: a row-gap would push the wrapped expand region away from the header.
-	column-gap: var(--spacing--2xs);
-	min-height: var(--height--4xl);
-	padding-inline: var(--spacing--sm);
-}
-
-.vertical {
-	flex-direction: column;
-	gap: var(--spacing--4xs);
-	padding: 0 var(--spacing--sm) var(--spacing--sm);
-}
-
+/* The custom layout keeps the full padding of the old settings row. */
 .custom {
-	flex-direction: column;
-	gap: var(--spacing--4xs);
-	padding: var(--spacing--sm);
-}
-
-.info {
-	display: flex;
-	flex-direction: row;
-	align-items: center;
-	gap: var(--spacing--2xs);
-	flex: 1 0 0;
-	min-width: 0;
-}
-
-/*
- * Pin the header line to the full row height so it never re-stretches when the (wrapping)
- * expand region grows. The horizontal row is a `flex-wrap` container with a `min-height`; with
- * the default `align-content: stretch` the lone header line is stretched to fill that min-height
- * while collapsed. As the expand region wraps in and the total content crosses the min-height
- * threshold, that stretch is released and the vertically-centered header content snaps up by ~1px
- * at the start of the expand (and back down at the end of the collapse). Guaranteeing the header
- * line is always the row height keeps the centered content perfectly still while preserving the
- * resting vertical centering.
- */
-.horizontal .info {
-	min-height: var(--height--4xl);
+	padding-block-start: var(--spacing--sm);
 }
 
 .visual {
-	flex: 0 0 auto;
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -410,62 +344,8 @@ $expand-easing: motion.$blur-motion-easing;
 	color: var(--text-color--subtle);
 }
 
-.text {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--5xs);
-	padding-block: var(--spacing--xs);
-	flex: 1 0 0;
-	min-width: 0;
-}
-
-.title {
-	&.truncate {
-		display: block;
-		@include utils.utils-ellipsis;
-	}
-}
-
-.description {
-	display: -webkit-box;
-	-webkit-box-orient: vertical;
-	-webkit-line-clamp: var(--settings-row--description-lines, 2);
-	overflow: hidden;
-	// An unbreakable value (an ID, a URL) would otherwise run past the box and get clipped
-	// mid-character: the clamp's ellipsis only appears when the text wraps onto a hidden line.
-	overflow-wrap: anywhere;
-}
-
 .action {
-	flex: 0 0 auto;
-	display: flex;
-	align-items: center;
-	justify-content: flex-end;
-	min-width: 0;
-}
-
-/*
- * "Fill": the action shares the row with the info (both grow), so it expands to its
- * available width and is bounded by `actionMaxWidth`. Without this the action hugs its
- * content (flex: 0 0 auto) and the cap only clamps intrinsically-wide content.
- */
-.actionFill {
-	flex: 1 1 0;
-}
-
-.vertical .action {
-	width: 100%;
-	justify-content: flex-start;
-}
-
-.revealActions {
-	opacity: 0;
-	transition: opacity 0.1s ease-in-out;
-}
-
-.row:hover .revealActions,
-.row:focus-within .revealActions {
-	opacity: 1;
+	display: contents;
 }
 
 .disclosure {
@@ -478,15 +358,10 @@ $expand-easing: motion.$blur-motion-easing;
 
 /*
  * Animated reveal: the grid 0fr→1fr technique animates real height without `height: auto`,
- * paired with an opacity fade and a subtle blur. The region always takes a full row (it wraps
- * below the header in the horizontal layout) and breaks out of the row's side padding so the
- * revealed content reads as continuation rows of the same group, flush to the parent's edges.
+ * paired with an opacity fade and a subtle blur. The revealed content reads as continuation
+ * rows of the same group, flush to the parent's edges.
  */
 .expandRegion {
-	flex: 0 0 auto;
-	width: calc(100% + 2 * var(--spacing--sm));
-	margin-inline: calc(-1 * var(--spacing--sm));
-	box-sizing: border-box;
 	display: grid;
 	grid-template-rows: 0fr;
 	opacity: 0;
@@ -511,8 +386,7 @@ $expand-easing: motion.$blur-motion-easing;
 	overflow: hidden;
 }
 
-// Flush continuation rows: no indent/box, just an inset top separator (matching the group's
-// row dividers) between the header and the first revealed row.
+// Flush continuation rows: a full-width top separator between the header and the first revealed row.
 .expandContent {
 	position: relative;
 }
@@ -521,7 +395,7 @@ $expand-easing: motion.$blur-motion-easing;
 	content: '';
 	position: absolute;
 	inset-block-start: 0;
-	inset-inline: var(--spacing--sm);
+	inset-inline: 0;
 	height: 1px;
 	background: var(--border-color--subtle);
 }
@@ -537,8 +411,7 @@ $expand-easing: motion.$blur-motion-easing;
 .divider {
 	position: absolute;
 	bottom: 0;
-	left: var(--spacing--sm);
-	right: var(--spacing--sm);
+	inset-inline: 0;
 	height: 1px;
 	background: var(--border-color--subtle);
 }

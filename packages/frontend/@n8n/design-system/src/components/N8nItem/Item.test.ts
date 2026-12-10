@@ -25,7 +25,7 @@ describe('N8nItem', () => {
 		render(N8nItem, { props: { title: 'Title' } });
 
 		expect(screen.getByText('Title').closest('.n8n-text')).toHaveClass(
-			'size-medium',
+			'step-sm',
 			'bold',
 			'text-dark',
 		);
@@ -35,8 +35,8 @@ describe('N8nItem', () => {
 		render(N8nItem, { props: { description: 'Description' } });
 
 		const text = screen.getByText('Description').closest('.n8n-text');
-		expect(text).toHaveClass('size-medium', 'regular', 'text-light');
-		expect(text).not.toHaveClass('size-small');
+		expect(text).toHaveClass('step-sm', 'regular', 'text-light');
+		expect(text).not.toHaveClass('size-medium');
 	});
 
 	it('does not apply the default text style to slot content', () => {
@@ -89,6 +89,33 @@ describe('N8nItem', () => {
 
 		expect(screen.getByTestId('item-description')).toHaveTextContent('Slot description');
 		expect(screen.queryByText('Prop description')).not.toBeInTheDocument();
+	});
+
+	it('renders the content slot in place of the title and the description', () => {
+		render(N8nItem, {
+			props: { title: 'Title', description: 'Description' },
+			slots: {
+				content: '<div data-test-id="custom-content">Custom</div>',
+				actions: '<button>Do</button>',
+			},
+		});
+
+		expect(screen.getByTestId('item-content')).toContainElement(
+			screen.getByTestId('custom-content'),
+		);
+		expect(screen.queryByTestId('item-title')).not.toBeInTheDocument();
+		expect(screen.queryByTestId('item-description')).not.toBeInTheDocument();
+		expect(screen.getByTestId('item-actions')).toBeInTheDocument();
+	});
+
+	it('does not treat a link in the content slot as the item target', () => {
+		render(N8nItem, {
+			slots: { content: '<a href="https://n8n.io">Learn more</a>' },
+		});
+
+		expect(
+			screen.getByRole('link', { name: 'Learn more' }).closest('[data-item-title]'),
+		).toBeNull();
 	});
 
 	it('renders only the default slot when it is filled', () => {

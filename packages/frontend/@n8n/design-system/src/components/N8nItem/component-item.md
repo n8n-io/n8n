@@ -81,6 +81,12 @@ interface ItemSlots {
    * the caller sets the type style. The item keeps the line clamp and the tooltip.
    */
   description?: () => unknown;
+  /**
+   * Fully custom content between the media and the actions. Replaces the title and the
+   * description, with their slots and props. The item adds no ellipsis, no line clamp and no
+   * stretched target, so links and buttons here stay ordinary controls.
+   */
+  content?: () => unknown;
   /** Trailing controls, for example a switch, a select, buttons or a chevron. */
   actions?: () => unknown;
   /**
@@ -98,7 +104,7 @@ The actions-width variables apply in the horizontal orientation only. In the ver
 | Variable | Default | Use |
 |---|---|---|
 | `--n8n-item--spacing-inline` | `var(--spacing--sm)` | Inline padding of the item, and the gap between the media, the content and the actions in the horizontal orientation. |
-| `--n8n-item--actions-width` | `auto` | Width of the actions. `auto` sizes them to their content. Set a length, for example `50%`, to make the actions fill that width. When `actionFill` is `true`, `N8nSettingsRow` sets it to its `actionMaxWidth` value, or to `50%` when `actionMaxWidth` is `false`. |
+| `--n8n-item--actions-width` | `auto` | Width of the actions. `auto` sizes them to their content. Set a length, for example `50%`, to make the actions fill that width. When `actionFill` is `true`, `N8nSettingsRow` sets it to `40%`. The `actionMaxWidth` cap still applies. 40% leaves room for a one-line description next to an input. |
 | `--n8n-item--actions-max-width` | `50%` | Caps the width of the actions. `N8nSettingsRow` maps its `actionMaxWidth` prop to it. |
 
 ```scss
@@ -116,7 +122,8 @@ The width is a CSS variable, not a prop, so a caller can change it in a media qu
 N8nItemGroup                <div | ul>  border, radius, surface, dividers
 └── N8nItem                 <div | li data-item>  orientation, size
     ├── #media              <div>  leading visual
-    ├── content             <div>
+    ├── content             <div>  text-wrap: balance
+    │   ├── #content            replaces the title and description wrappers when filled
     │   ├── title wrapper          <div>  one line, ellipsis
     │   │   └── #title, or <N8nText> with the title prop
     │   │       └── a link or button here is stretched over the whole item
@@ -128,23 +135,25 @@ N8nItemGroup                <div | ul>  border, radius, surface, dividers
 N8nSettingsRow (unchanged props/slots/emits)
 └── N8nItem size="medium"
     ├── #visual   → #media, wrapped in the settings tile
-    ├── #info     → #title and #description (or title/description props)
+    ├── #info     → #content (or title/description props)
     ├── #action   → #actions
     ├── layout="custom" → #default
     ├── N8nSettingsRowButton (disclosure trigger)
     └── #expanded → Reka Collapsible region
 ```
 
-`N8nItemGroup` shares its `as` value with its items through `provide`/`inject`. The context key lives in `ItemGroup.context.ts`. It is not exported from the package. `N8nItem` injects it with a `null` default, so an item works without a group.
+`N8nItemGroup` owns every divider between its direct children, including settings rows. An item with `data-divider="none"` has no divider below it; `N8nSettingsRow` sets this for `showDivider=false`. An item with `data-hoverable` hides the dividers on its edges on hover, like an interactive item. `N8nSettingsRow` draws its own divider only outside a group that draws dividers, for example a single row in a dialog or a row in an expanded region.
+
+`N8nItemGroup` shares its `as` value and whether it draws dividers with its items through `provide`/`inject`. The context key lives in `ItemGroup.context.ts`. It is not exported from the package. `N8nItem` injects it with a `null` default, so an item works without a group.
 
 `N8nItem` binds the `N8nText` style of the title and the description from fixed props objects. A comment tells why each value stays fixed.
 
 | Text | `N8nText` props | Result |
 |---|---|---|
-| Title | `bold`, `color="text-dark"` | medium size (14px), bold, dark |
-| Description | `color="text-light"` | medium size (14px), regular, light |
+| Title | `bold`, `step="sm"`, `color="text-dark"` | 14px, bold, dark |
+| Description | `step="sm"`, `color="text-light"` | 14px, regular, light |
 
-Both texts use the medium size. This differs from `N8nSettingsRow`, which uses a small (12px) description. The title and the description sit directly on top of each other, with no gap. The `title` and `description` slots replace the `N8nText`, not only its text. Custom markup can then use its own type style, and block content stays valid HTML. The wrappers keep the ellipsis, the line clamp and the stretched target.
+Both texts use `step="sm"`, so the title and the description have the same font size. Use `step`, not the legacy `size` prop. `N8nSettingsRow` and `N8nSettingsEnableRow` use the same sizes. The content area sets `text-wrap: balance`, so wrapped lines have similar lengths. The title and the description sit directly on top of each other, with no gap. The `title` and `description` slots replace the `N8nText`, not only its text. Custom markup can then use its own type style, and block content stays valid HTML. The wrappers keep the ellipsis, the line clamp and the stretched target.
 
 ### Files
 
@@ -163,13 +172,15 @@ N8nItem/
 ## Behaviour
 
 - It should render the media, the content and the actions in one row when `orientation` is `horizontal`.
-- It should render the `title` prop as medium, bold, dark text.
-- It should render the `description` prop as medium, regular, light text.
+- It should render the `title` prop as 14px (`step="sm"`), bold, dark text.
+- It should render the `description` prop as 14px (`step="sm"`), regular, light text.
 - It shouldn't apply the default text style to content in the `title` or `description` slot.
 - When `orientation` is `vertical`, it should render the actions below the content at full width.
 - It shouldn't render the media, title, description or actions wrapper when that slot or prop is empty.
 - When the `title` slot is filled, it should render the slot and ignore the `title` prop.
 - When the `description` slot is filled, it should render the slot and ignore the `description` prop.
+- When the `content` slot is filled, it should render it in place of the title and the description, and keep the media and the actions.
+- It shouldn't treat a link or a button in the `content` slot as the item target.
 - When the `default` slot is filled, it should render only that slot inside the item.
 - When an `N8nItem` is inside an `N8nItemGroup` with `as="ul"`, it should render as `li`.
 - When `divider` is `between`, it should draw a full-width divider between adjacent items and none after the last item. The divider is not inset, unlike the current `N8nSettingsRowGroup`.
@@ -229,7 +240,7 @@ The title is a real link. A click anywhere on the item follows it. Middle-click 
 <N8nItem :description="description">
   <template #title>
     <N8nRoute :to="workflowsRoute">
-      <N8nText bold size="medium" color="text-dark">{{ title }}</N8nText>
+      <N8nText bold step="sm" color="text-dark">{{ title }}</N8nText>
     </N8nRoute>
   </template>
   <template #actions><N8nSettingsRowConfigure :value="count" /></template>

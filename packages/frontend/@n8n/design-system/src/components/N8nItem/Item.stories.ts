@@ -132,7 +132,7 @@ export const Interactive: Story = {
 				<N8nItem description="Workflows that MCP clients can run.">
 					<template #title>
 						<button type="button" @click="clicks++">
-							<N8nText bold size="medium" color="text-dark">Workflows exposed</N8nText>
+							<N8nText bold step="sm" color="text-dark">Workflows exposed</N8nText>
 						</button>
 					</template>
 					<template #actions><N8nSettingsRowConfigure :value="\`\${clicks} clicks\`" /></template>
@@ -140,7 +140,7 @@ export const Interactive: Story = {
 				<N8nItem description="Opens in a new tab.">
 					<template #title>
 						<a href="https://docs.n8n.io" target="_blank" rel="noopener">
-							<N8nText bold size="medium" color="text-dark">n8n documentation</N8nText>
+							<N8nText bold step="sm" color="text-dark">n8n documentation</N8nText>
 						</a>
 					</template>
 					<template #actions>
@@ -265,17 +265,27 @@ export const CustomSlots: Story = {
 			<N8nItemGroup>
 				<N8nItem description="The title slot replaces the title prop and its text style.">
 					<template #title>
-						<N8nText bold size="medium" color="text-dark">Engine type</N8nText>
+						<N8nText bold step="sm" color="text-dark">Engine type</N8nText>
 						<N8nIcon icon="info" size="small" />
+					</template>
+				</N8nItem>
+				<N8nItem>
+					<template #content>
+						<N8nText bold step="sm" color="text-dark">Content slot</N8nText>
+						<N8nText step="sm" color="text-light">
+							Replaces the title and the description. Text wraps, and a
+							<a href="https://docs.n8n.io" target="_blank" rel="noopener">link</a>
+							stays an ordinary link.
+						</N8nText>
 					</template>
 				</N8nItem>
 				<N8nItem title="Custom description">
 					<template #description>
-						<N8nText size="small" color="warning">Changes apply after you publish.</N8nText>
+						<N8nText step="sm" color="warning">Changes apply after you publish.</N8nText>
 					</template>
 				</N8nItem>
 				<N8nItem>
-					<N8nText size="small" color="text-light">
+					<N8nText step="sm" color="text-light">
 						The default slot replaces the media, the content and the actions.
 					</N8nText>
 				</N8nItem>
