@@ -192,11 +192,11 @@ export function useExecutionPreviewDocument(options: UseExecutionPreviewDocument
 	}
 
 	// A self-healing result replaces "Fix with n8n Assistant", so the preview header shows "View fix".
-	// The status can load after the toast, so withdraw the nudge then too.
+	// The status can load after the toast, so withdraw the nudge then too, but only this execution's.
 	watch(
 		() => getExecutionStatus(toValue(options.executionId)),
 		(status) => {
-			if (status) dismissWorkflowErrorNudge();
+			if (status) releaseWorkflowErrorNudge(toValue(options.executionId));
 		},
 	);
 

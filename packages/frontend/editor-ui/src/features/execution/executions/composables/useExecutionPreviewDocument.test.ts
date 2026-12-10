@@ -33,21 +33,22 @@ import {
 	clearSelfHealingStatusCache,
 	useSelfHealingStatus,
 } from '@/features/shared/selfHealing/useSelfHealingStatus';
+import {
+	isWorkflowErrorNudgeVisible,
+	resetWorkflowErrorNudge,
+	useWorkflowErrorNudge,
+	WORKFLOW_ERROR_NUDGE_SHOW_DELAY_MS,
+} from '@/features/ai/instanceAi/workflowErrorNudge/composables/useWorkflowErrorNudge';
 import { useExecutionPreviewDocument } from './useExecutionPreviewDocument';
 
-const { triggerOnWorkflowError, dismissWorkflowErrorNudge } = vi.hoisted(() => ({
-	triggerOnWorkflowError: vi.fn(),
-	dismissWorkflowErrorNudge: vi.fn(),
-}));
-
+// The nudge needs a ready Assistant to show.
 vi.mock(
-	'@/features/ai/instanceAi/workflowErrorNudge/composables/useWorkflowErrorNudge',
+	'@/features/ai/instanceAi/composables/useInstanceAiAvailability',
 	async (importOriginal) => ({
 		...(await importOriginal<
-			typeof import('@/features/ai/instanceAi/workflowErrorNudge/composables/useWorkflowErrorNudge')
+			typeof import('@/features/ai/instanceAi/composables/useInstanceAiAvailability')
 		>()),
-		dismissWorkflowErrorNudge,
-		useWorkflowErrorNudge: () => ({ triggerOnWorkflowError }),
+		useInstanceAiReady: () => ({ value: true }),
 	}),
 );
 
@@ -292,48 +293,69 @@ describe('useExecutionPreviewDocument', () => {
 		});
 
 		describe('Fix with n8n Assistant', () => {
-			const fixReady = {
-				[EXECUTION_ID]: {
-					resultId: 'res-1',
-					projectId: 'proj-1',
-					workflowId: WORKFLOW_ID,
-					outcome: 'fix_ready' as const,
-				},
-			};
+			async function loadFixReadyStatus(executionId: string) {
+				vi.mocked(getExecutionSelfHealingStatuses).mockResolvedValue({
+					[executionId]: {
+						resultId: 'res-1',
+						projectId: 'proj-1',
+						workflowId: WORKFLOW_ID,
+						outcome: 'fix_ready',
+					},
+				});
+				await useSelfHealingStatus().fetchExecutionStatuses([executionId]);
+				await nextTick();
+			}
+
+			function isNudgeShownAfterDelay() {
+				vi.advanceTimersByTime(WORKFLOW_ERROR_NUDGE_SHOW_DELAY_MS);
+				return isWorkflowErrorNudgeVisible.value;
+			}
 
 			beforeEach(() => {
+				vi.useFakeTimers();
+				resetWorkflowErrorNudge();
 				clearSelfHealingStatusCache();
 				setSelfHealingAvailability();
-				triggerOnWorkflowError.mockClear();
 				workflowsStore.getExecution = vi
 					.fn()
 					.mockResolvedValue(createFailedExecution(EXECUTION_ID));
 			});
 
+			afterEach(() => {
+				vi.useRealTimers();
+			});
+
 			it('is not offered when self-healing already has a result for the execution', async () => {
-				vi.mocked(getExecutionSelfHealingStatuses).mockResolvedValue(fixReady);
-				await useSelfHealingStatus().fetchExecutionStatuses([EXECUTION_ID]);
+				await loadFixReadyStatus(EXECUTION_ID);
 
 				const preview = useExecutionPreviewDocument({ executionId: () => EXECUTION_ID });
 				await preview.load();
 
 				expect(showMessage).toHaveBeenCalledTimes(1);
-				expect(triggerOnWorkflowError).not.toHaveBeenCalled();
+				expect(isNudgeShownAfterDelay()).toBe(false);
 			});
 
 			it('is withdrawn when the self-healing result loads after the toast', async () => {
 				const preview = useExecutionPreviewDocument({ executionId: () => EXECUTION_ID });
 				await preview.load();
-				expect(triggerOnWorkflowError).toHaveBeenCalledWith(EXECUTION_ID, WORKFLOW_ID, {
-					reopen: true,
-				});
+				expect(isNudgeShownAfterDelay()).toBe(true);
 
-				dismissWorkflowErrorNudge.mockClear();
-				vi.mocked(getExecutionSelfHealingStatuses).mockResolvedValue(fixReady);
-				await useSelfHealingStatus().fetchExecutionStatuses([EXECUTION_ID]);
-				await nextTick();
+				await loadFixReadyStatus(EXECUTION_ID);
 
-				expect(dismissWorkflowErrorNudge).toHaveBeenCalled();
+				expect(isWorkflowErrorNudgeVisible.value).toBe(false);
+			});
+
+			it('stays on the toast of another failed execution when the statuses load again', async () => {
+				await loadFixReadyStatus(EXECUTION_ID);
+				const preview = useExecutionPreviewDocument({ executionId: () => EXECUTION_ID });
+				await preview.load();
+
+				useWorkflowErrorNudge().triggerOnWorkflowError('execution-2', WORKFLOW_ID);
+				expect(isNudgeShownAfterDelay()).toBe(true);
+
+				await loadFixReadyStatus(EXECUTION_ID);
+
+				expect(isWorkflowErrorNudgeVisible.value).toBe(true);
 			});
 		});
 
