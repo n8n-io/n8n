@@ -73,13 +73,8 @@ describe('Gold case and model comparison tables migration', () => {
 			'goldCaseId',
 		]);
 		expect(
-			table?.foreignKeys
-				.map((key) => [key.columnNames.join(','), key.onDelete])
-				.sort(([a], [b]) => a.localeCompare(b)),
-		).toEqual([
-			['comparisonId', 'CASCADE'],
-			['goldCaseId', 'CASCADE'],
-		]);
+			table?.foreignKeys.map((key) => `${key.columnNames.join(',')} ${key.onDelete}`).sort(),
+		).toEqual(['comparisonId CASCADE', 'goldCaseId CASCADE']);
 	});
 
 	it('has no project column on a comparison, and indexes the gold case of a run', async () => {
