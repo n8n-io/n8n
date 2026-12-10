@@ -19,16 +19,12 @@ export const convertValueBySchema = (value: unknown, schema: any): unknown => {
 	}
 
 	if (schema instanceof z.ZodObject && typeof value === 'object' && value !== null) {
-		const result: any = {};
-		for (const [key, val] of Object.entries(value)) {
-			const fieldSchema = schema.shape[key];
-			if (fieldSchema) {
-				result[key] = convertValueBySchema(val, fieldSchema);
-			} else {
-				result[key] = val;
-			}
-		}
-		return result;
+		return Object.fromEntries(
+			Object.entries(value).map(([key, val]) => {
+				const fieldSchema = Object.hasOwn(schema.shape, key) ? schema.shape[key] : undefined;
+				return [key, fieldSchema ? convertValueBySchema(val, fieldSchema) : val];
+			}),
+		);
 	}
 
 	return value;

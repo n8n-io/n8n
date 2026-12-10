@@ -100,11 +100,14 @@ export const executionLimitPolicyIdParamSchema = executionLimitPolicyIdSchema.op
 	format: 'uuid',
 	param: { description: 'The ID of the execution limit policy.' },
 });
-export const executionLimitPolicyScopeParamSchema = z.enum(['newProjects']).openapi({
-	param: {
-		description: 'The scope of the policy. `newProjects` holds the policy of new team projects.',
-	},
-});
+export const executionLimitPolicyScopeParamSchema = z
+	.enum(['newProjects', 'personalProjects'])
+	.openapi({
+		param: {
+			description:
+				'The scope of the policy. `newProjects` holds the policy of new team projects. `personalProjects` holds the policy of all personal projects.',
+		},
+	});
 export type ExecutionLimitPolicyAssignableScope = z.infer<
 	typeof executionLimitPolicyScopeParamSchema
 >;

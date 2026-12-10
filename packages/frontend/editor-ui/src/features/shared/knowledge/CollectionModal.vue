@@ -25,18 +25,23 @@ import type { Rule, RuleGroup } from '@/Interface';
 import ProjectIcon from '@/features/collaboration/projects/components/ProjectIcon.vue';
 import { DEFAULT_PROJECT_ICON } from '@/features/collaboration/projects/projects.constants';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import { useCollectionsStore } from '@/features/settings/context/collections.store';
-import { useCollectionPermissions } from '@/features/settings/context/composables/useCollectionPermissions';
+import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
+import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
 
 /**
- * Owned by the collections page: `open`, `saved` after every save, and `created` once the server
+ * The caller owns `open`. The dialog emits `saved` after every save, and `created` once the server
  * saved the collection of the current opening. With a `collection`, the dialog edits it.
  * With `descriptionOnly` too, it edits only the description of that collection.
+ * With a `projectId`, a create uses that project and shows it in a locked project select.
+ * A `projectHint` replaces the text under the project select. `stacked` shows it over another dialog.
  */
 const props = defineProps<{
 	open: boolean;
 	collection?: KnowledgeCollectionDto | null;
 	descriptionOnly?: boolean;
+	projectId?: string;
+	projectHint?: string;
+	stacked?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -74,6 +79,9 @@ const descriptionRules: Array<Rule | RuleGroup> = [
 
 type ProjectOption = { id: string; label: string; icon: IconOrEmoji };
 
+/** The project of a create that the caller fixed. An edit has no project field. */
+const fixedProjectId = computed(() => (props.collection ? undefined : props.projectId));
+
 const projectOptions = computed<ProjectOption[]>(() =>
 	creatableProjects.value.map((project) => {
 		if (project.type === 'personal') {
@@ -103,6 +111,10 @@ const selectedProjectIcon = computed(
 watch(
 	projectOptions,
 	(options) => {
+		if (fixedProjectId.value) {
+			return;
+		}
+
 		if (!options.some((option) => option.id === form.projectId)) {
 			form.projectId = options[0]?.id ?? '';
 		}
@@ -179,7 +191,7 @@ watch(
 function resetForm() {
 	form.name = props.collection?.name ?? '';
 	form.description = props.collection?.description ?? '';
-	form.projectId = projectOptions.value[0]?.id ?? '';
+	form.projectId = fixedProjectId.value ?? projectOptions.value[0]?.id ?? '';
 	submitted.value = false;
 	serverNameError.value = '';
 }
@@ -280,6 +292,7 @@ watch(
 		:open="open"
 		:header="header"
 		:disable-outside-pointer-events="true"
+		:stacked="stacked"
 		data-test-id="collection-modal"
 		@update:open="emit('update:open', $event)"
 	>
@@ -354,6 +367,7 @@ watch(
 						v-model="form.projectId"
 						size="large"
 						filterable
+						:disabled="Boolean(fixedProjectId)"
 						:no-match-text="i18n.baseText('settings.context.collections.modal.project.noMatch')"
 						:teleported="false"
 						data-test-id="collection-project-select"
@@ -375,7 +389,7 @@ watch(
 					</N8nSelect>
 				</N8nInputLabel>
 				<N8nText :class="$style.hint" tag="p" size="small" color="text-light">
-					{{ i18n.baseText('settings.context.collections.modal.project.hint') }}
+					{{ projectHint ?? i18n.baseText('settings.context.collections.modal.project.hint') }}
 				</N8nText>
 			</div>
 		</N8nDialogBody>

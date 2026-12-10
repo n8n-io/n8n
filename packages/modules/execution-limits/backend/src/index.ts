@@ -6,4 +6,4 @@ export { ExecutionLimitPolicyService } from './execution-limit-policy.service';
 export { ExecutionLimitsService } from './execution-limits.service';
 export type { LimitWriteActor } from './execution-limits.types';
 export type { UsagePeriod } from './execution-usage-period';
-export type { ExecutionUsage, UsageScope } from './execution-usage';
+export type { CachedUsageScope, ExecutionUsage, UsageScope } from './execution-usage';

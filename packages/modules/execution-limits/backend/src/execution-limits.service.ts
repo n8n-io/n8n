@@ -1,3 +1,4 @@
+import type { ProjectType } from '@n8n/api-types';
 import { Service } from '@n8n/di';
 
 import { ExecutionLimitAssignmentRepository } from './execution-limit-assignment.repository';
@@ -33,8 +34,11 @@ export class ExecutionLimitsService {
 	 * at every execution start. `null` means that this process has not loaded the limits yet.
 	 * A `null` project has the instance limit only.
 	 */
-	getApplicableLimits(projectId: string | null): ApplicableLimits | null {
-		return this.snapshot.read(projectId);
+	getApplicableLimits(
+		projectId: string | null,
+		projectType: ProjectType | null,
+	): ApplicableLimits | null {
+		return this.snapshot.read(projectId, projectType);
 	}
 
 	/**
@@ -60,10 +64,9 @@ export class ExecutionLimitsService {
 	}
 
 	/**
-	 * The usage of the current period of one team project, against the limit of its policy.
-	 * A project with no policy has no period to count over, so its usage and its limits are
-	 * `null`. An unknown project is not found, and a personal project is rejected, because it
-	 * cannot have a policy yet. Reads the database, so not for an execution start.
+	 * The usage of one project in the current period, against its policy. A team project uses its
+	 * own policy. A personal project uses the `personalProjects` policy. With no policy, the usage
+	 * and the limits are `null`. Reads the database, so not for an execution start.
 	 */
 	async getProjectUsage(projectId: string): Promise<ProjectUsage> {
 		const limits = await this.assignmentService.getProjectLimits(projectId);
@@ -78,9 +81,8 @@ export class ExecutionLimitsService {
 	}
 
 	/**
-	 * One page of the projects that have a policy, sorted by project ID, each with the usage of
-	 * the current period of its own policy. Only team projects can have a policy. Reads the
-	 * database, so not for an execution start.
+	 * One page of team projects with a per-project assignment, sorted by project ID, each with its
+	 * usage. Personal projects are not listed. Reads the database, so not for an execution start.
 	 */
 	async listProjectUsage(page: PageRequest): Promise<Page<ProjectUsageWithPolicy>> {
 		const { items: projectIds, count } =
