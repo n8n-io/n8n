@@ -130,9 +130,7 @@ const openWorkflowInAssistantVariant = z.enum(['control', 'variant']);
 const approvalModeProperty = z
 	.enum(instanceAiApprovalModeSchema.options)
 	.optional()
-	.describe(
-		'The approval mode of the run: auto or manual. A thread that builds an agent is manual. Absent when the mode is not known',
-	);
+	.describe('The approval mode of the run: auto or manual. Absent when the mode is not known');
 
 // Both taxonomies are owned by `@n8n/api-types`, beside the request schemas that
 // enforce them; the fallbacks are read-path only, so no caller can declare them.
