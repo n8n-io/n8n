@@ -384,8 +384,10 @@ const selfHealingWorkflowStatus = computed(() =>
 	selfHealingStatus.getWorkflowStatus(workflowId.value),
 );
 // Hidden until the status loads, so the link never offers a duplicate configuration.
+// A configuration cannot select an archived workflow.
 const isSelfHealingRowVisible = computed(
 	() =>
+		!workflowDocumentStore.value.isArchived &&
 		selfHealingWorkflowStatus.value !== undefined &&
 		selfHealingEntry.canConfigure(selfHealingProjectId.value),
 );

@@ -143,6 +143,7 @@ describe('WorkflowSettings self-healing row', () => {
 			'the status request fails',
 			() => getWorkflowStatusesMock.mockRejectedValue(new Error('Network down')),
 		],
+		['the workflow is archived', () => context.workflowDocumentStore.setIsArchived(true)],
 	])('is hidden when %s', async (_, setup) => {
 		getWorkflowStatusesMock.mockResolvedValue({});
 		setup();
