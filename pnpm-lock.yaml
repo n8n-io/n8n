@@ -26512,17 +26512,12 @@ packages:
     resolution: {integrity: sha512-i3Q7zyqV+qOwVSWUtILr0mXTQt0oUevFobbyCKiQ2MZKgYufbel4+RtdTcfvFt89g0kIaLkTzuYsNZNrUNnwHA==}
     engines: {node: '>=20.18.1'}
 
-<<<<<<< HEAD
-  undici@8.12.3:
-    resolution: {integrity: sha512-+fdndUTwBP86cVjihTp21hZHo7d6oj1c/47XPA3lL8mM0XHs+C4EkcjmgRsFnFk2f/UONGDy9ItBItmXsLOQHw==}
-    engines: {node: '>=22.19.0'}
-
   undici@8.12.4:
     resolution: {integrity: sha512-8Mx+uNKKER2bA4AdtedkqRbwUCIJFr2nJckXRe5yrDqzePqwLP7VNcctN8/XdmDSbF7mS+jJKIszlL+vbam1VA==}
-=======
+    engines: {node: '>=22.19.0'}
+
   undici@8.14.1:
     resolution: {integrity: sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ==}
->>>>>>> a004bda0 (chore: Update undici to 6.29.2, 7.30.5, and 8.14.1 (#47121))
     engines: {node: '>=22.19.0'}
 
   unicorn-magic@0.3.0:
@@ -27721,7 +27716,7 @@ snapshots:
       '@standard-schema/spec': 1.1.0
       '@workflow/serde': 4.1.0
       eventsource-parser: 3.0.8
-      undici: 7.30.1
+      undici: 7.30.5
       zod: 3.25.76
 
   '@ai-sdk/provider-utils@5.0.70(zod@3.25.76)':
@@ -27730,7 +27725,7 @@ snapshots:
       '@standard-schema/spec': 1.1.0
       '@workflow/serde': 4.1.0
       eventsource-parser: 3.0.8
-      undici: 7.30.1
+      undici: 7.30.5
       zod: 3.25.76
 
   '@ai-sdk/provider@4.0.15':
@@ -30444,28 +30439,6 @@ snapshots:
 
   '@ctrl/tinycolor@4.3.0': {}
 
-<<<<<<< HEAD
-=======
-  '@currents/cmd@3.4.0(supports-color@8.1.1)':
-    dependencies:
-      '@commander-js/extra-typings': 14.0.0(commander@14.0.3)
-      '@currents/commit-info': 3.0.0(supports-color@8.1.1)
-      '@currents/rules': 0.1.0
-      commander: 14.0.3
-      debug: 4.4.3(supports-color@8.1.1)
-      dotenv: 17.4.2
-      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
-      proxy-from-env: 2.1.0
-      semver: 7.7.3
-      tinyglobby: 0.2.17
-      undici: 7.30.5
-      xml2js: 0.6.2(patch_hash=3efbf117e53f23a62e3e3faa4d02fef8e73d5359bfd50a24e94d32d6f1257bf3)
-      yauzl: 3.4.0
-      yazl: 3.3.1
-    transitivePeerDependencies:
-      - supports-color
-
->>>>>>> a004bda0 (chore: Update undici to 6.29.2, 7.30.5, and 8.14.1 (#47121))
   '@currents/commit-info@1.0.1-beta.0(supports-color@8.1.1)':
     dependencies:
       bluebird: 3.5.5
@@ -47425,6 +47398,8 @@ snapshots:
   undici@7.30.5: {}
 
   undici@8.12.4: {}
+
+  undici@8.14.1: {}
 
   unicorn-magic@0.3.0: {}
 
