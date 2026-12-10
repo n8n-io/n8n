@@ -125,8 +125,9 @@ export class WorkflowValidationService {
 					// connected nodes with no path from a trigger never executes.
 					if (!executable.has(node.name)) continue;
 
+					const nodeWithDefaults = this.withDefaultParameters(node, nodeType);
 					const nodeIssues: string[] = [];
-					const credentialIssues = validateNodeCredentials(node, nodeType);
+					const credentialIssues = validateNodeCredentials(nodeWithDefaults, nodeType);
 
 					// Convert credential issues to error messages
 					for (const issue of credentialIssues) {
@@ -137,7 +138,7 @@ export class WorkflowValidationService {
 						}
 					}
 
-					const parameterIssues = this.validateNodeParameters(node, nodeType);
+					const parameterIssues = this.validateNodeParameters(nodeWithDefaults, nodeType);
 					nodeIssues.push(...parameterIssues);
 
 					if (nodeIssues.length > 0) {
@@ -177,6 +178,27 @@ export class WorkflowValidationService {
 				error: `Workflow validation failed: ${ensureError(error).message}`,
 			};
 		}
+	}
+
+	/**
+	 * A copy of the node with the missing parameter defaults filled in, as the engine runs it.
+	 * Saved nodes leave out parameters at their default value, but credentials and other
+	 * parameters can depend on them (e.g. Gmail's `authentication`). Saved values win, so
+	 * a check that fails today does not start to pass.
+	 */
+	private withDefaultParameters(node: INode, nodeType: INodeType): INode {
+		const { description } = nodeType;
+		// Only the parameters on display, as in the engine: a hidden default must not make
+		// its credential required.
+		const defaults = NodeHelpers.getNodeParameters(
+			description.properties,
+			node.parameters,
+			true,
+			false,
+			node,
+			description,
+		);
+		return defaults ? { ...node, parameters: { ...defaults, ...node.parameters } } : node;
 	}
 
 	/**
