@@ -91,4 +91,49 @@ describe('usePromotionOutcome', () => {
 		useToast().clearAllStickyNotifications();
 		expect(handle.close).not.toHaveBeenCalled();
 	});
+
+	it.each([
+		{
+			name: 'without a merge request',
+			review: undefined,
+			expectedText: 'Pushed to promotion/project-1.',
+		},
+		{
+			name: 'with a merge request',
+			// eslint-disable-next-line id-denylist -- the merge request number of the API
+			review: { reviewId: 'review-1', number: 3, webUrl: 'https://gitlab.example/mr/3' },
+			expectedText: 'A merge request was opened.',
+		},
+	])(
+		'keeps the warning toast open when promotion returns warnings $name',
+		({ review, expectedText }) => {
+			const { showPromoted } = usePromotionOutcome();
+
+			showPromoted(
+				'project-1',
+				promoted({
+					git: { branchName: 'promotion/project-1', commitSha: COMMIT_SHA },
+					...(review && { review }),
+					warnings: [{ message: 'No merge request was opened.' }],
+				}),
+			);
+
+			expect(notify).toHaveBeenCalledTimes(1);
+			const [options] = notify.mock.calls[0];
+			expect(options).toMatchObject({
+				title: 'Changes promoted',
+				type: 'warning',
+				duration: 0,
+			});
+
+			const { message } = options;
+			expect(isVNode(message)).toBe(true);
+			const toast = render(defineComponent({ render: () => (isVNode(message) ? message : null) }));
+			expect(toast.container).toHaveTextContent(expectedText);
+			expect(toast.getByText('No merge request was opened.')).toBeInTheDocument();
+
+			useToast().clearAllStickyNotifications();
+			expect(handle.close).toHaveBeenCalledTimes(1);
+		},
+	);
 });
