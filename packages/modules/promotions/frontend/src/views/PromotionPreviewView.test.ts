@@ -944,6 +944,39 @@ describe('PromotionPreviewView', () => {
 		expect(api.promoteProjectSelection).not.toHaveBeenCalled();
 	});
 
+	// Regression test for LIGO-1662: the promote toast must name the destination environment
+	// instead of the Git branch.
+	it('should show the destination environment instead of the branch in the promote toast', async () => {
+		const preview = billingPreview();
+		vi.mocked(api.getPromotionPreview).mockResolvedValue({
+			...preview,
+			source: { ...preview.source, branchName: 'release' },
+			environment: { ...preview.environment, name: 'Staging', createBranchOnPromotion: false },
+		});
+		vi.mocked(api.promoteProjectSelection).mockResolvedValue(
+			promoted({
+				git: { branchName: 'release', commitSha: COMMIT_SHA },
+			}),
+		);
+
+		const { getByTestId } = await render();
+		await promote(getByTestId);
+
+		expect(showMessage).toHaveBeenCalledTimes(1);
+		const toastCall = showMessage.mock.calls[0]?.[0];
+		expect(toastCall).toMatchObject({ type: 'success' });
+		const messageText =
+			typeof toastCall?.message === 'string'
+				? toastCall.message
+				: toastCall?.message
+					? (renderToast(defineComponent({ render: () => toastCall.message })).container
+							.textContent ?? '')
+					: '';
+		const toastText = `${toastCall?.title ?? ''} ${messageText}`.trim();
+		expect(toastText).toContain('Staging');
+		expect(toastText).not.toContain('release');
+	});
+
 	it('should keep the promotion toast open and link the merge request', async () => {
 		vi.mocked(api.promoteProjectSelection).mockResolvedValue(
 			promoted({
