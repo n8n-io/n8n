@@ -39,12 +39,11 @@ export function targetOf(sent: GuardedRequest): URL {
 export interface SimTenant {
 	/**
 	 * Runs `fn` with each request it sends to a simulated service answered by this tenant, in
-	 * this process. `services` limits that to the listed services, and `hosts` adds hosts that
-	 * the tenant answers from seeded routes. A request to any other host throws with `block`,
-	 * and goes to the network with `passthrough`.
+	 * this process. `services` limits that to the listed services. A request to any other host
+	 * throws with `block`, and goes to the network with `passthrough`.
 	 */
 	run<T>(
-		options: { services?: string[]; hosts?: string[]; unmatched: 'block' | 'passthrough' },
+		options: { services?: string[]; unmatched: 'block' | 'passthrough' },
 		fn: () => Promise<T>,
 	): T | Promise<T>;
 }
@@ -57,15 +56,12 @@ export interface SimTenant {
 async function sendInTenant(
 	sent: GuardedRequest,
 	tenant: SimTenant,
-	host: string,
 ): Promise<EvalMockHttpResponse> {
 	const client = Container.get(OutboundHttp).requests();
 	// The answer is read whole, as bytes when the node asked for a stream: core makes the
 	// stream the node expects from them.
 	// A redirect is answered to the node as it is: following it could leave the simulation.
-	// The run simulates `host`. The tenant object knows the hosts of the vendor services only, so
-	// the request names a host that the tenant answers from seeded routes.
-	const response: unknown = await tenant.run({ unmatched: 'block', hosts: [host] }, async () =>
+	const response: unknown = await tenant.run({ unmatched: 'block' }, async () =>
 		sent.library === 'legacy'
 			? await client.requestLegacy({
 					...sent.options,
@@ -180,6 +176,6 @@ export function createSimRequestGuard(options: SimRequestGuardOptions): NodeRequ
 				body: { error: { code: fault.status, message: 'The scenario makes this request fail' } },
 			};
 		}
-		return await sendInTenant(sent, options.tenant, url.hostname);
+		return await sendInTenant(sent, options.tenant);
 	};
 }
