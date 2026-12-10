@@ -1,4 +1,5 @@
 import { QdrantClient } from '@qdrant/js-client-rest';
+import { getProxyAgent, type EgressFilter } from '@n8n/ai-utilities';
 import { UserError } from '@n8n/errors';
 
 export type QdrantCredential = {
@@ -40,7 +41,7 @@ function parseQdrantUrl(url: string): {
 	}
 }
 
-export function createQdrantClient(credentials: QdrantCredential): QdrantClient {
+export function createQdrantClient(credentials: QdrantCredential, egressFilter: EgressFilter) {
 	const { protocol, host, port, prefix } = parseQdrantUrl(credentials.qdrantUrl);
 
 	const qdrantClient = new QdrantClient({
@@ -49,6 +50,8 @@ export function createQdrantClient(credentials: QdrantCredential): QdrantClient 
 		https: protocol === 'https:',
 		port,
 		...(prefix ? { prefix } : {}),
+		// The URL comes from a credential, so every dispatched request must pass the egress filter
+		dispatcher: getProxyAgent(credentials.qdrantUrl, undefined, egressFilter),
 	});
 
 	return qdrantClient;

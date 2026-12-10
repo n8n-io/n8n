@@ -1,5 +1,4 @@
-import type { namedTypes } from 'ast-types';
-import type { ExpressionKind, SpreadElementKind } from 'ast-types/lib/gen/kinds';
+import type { ExpressionKind, SpreadElementKind, namedTypes } from '@n8n/tournament';
 
 import {
 	BINARY_OPS,
@@ -21,7 +20,7 @@ import {
 	type Literal,
 	type SimpleNode,
 } from './grammar';
-import { isSafeObjectProperty } from '../../utils';
+import { isSafeObjectProperty } from '../runtime/safe-globals';
 
 // ── Parsing: esprima output → the subset grammar, or null. ────────────────
 //
@@ -142,6 +141,27 @@ function parseNodeRef(node: AstNode): NodeRef | null {
 	return null;
 }
 
+/** Whether the call is a plain `$items(...)`, with no comment on the callee and no `?.()`. */
+const isItemsCall = (node: namedTypes.CallExpression, callee: namedTypes.Identifier): boolean =>
+	callee.name === '$items' && !callee.comments?.length && node.optional !== true;
+
+/**
+ * `$items()` or `$items('Name')`. No node name means the previous node.
+ * Null for any other call to a name, and for a call with an output or run index.
+ */
+function parseItemsCall(
+	node: namedTypes.CallExpression,
+	callee: namedTypes.Identifier,
+): SimpleNode | null {
+	const nodeName = node.arguments.length === 0 ? undefined : parseNodeName(node.arguments[0]);
+
+	if (isItemsCall(node, callee) && node.arguments.length <= 1 && nodeName !== null) {
+		return { kind: 'items', nodeName };
+	}
+
+	return null;
+}
+
 type TimeRef = Extract<SimpleNode, { kind: 'timeRoot' }>;
 
 // `$now` or `$today` in object/receiver position. As with parseNodeRef, only
@@ -254,7 +274,7 @@ function parseTimeCall(
 	const time = parseTimeRoot(callee.object);
 	if (time === null || !TIME_METHODS.has(method) || node.arguments.length > 0) return null;
 
-	const optional = node.optional === true || callee.optional === true;
+	const optional = callee.optional === true;
 	return { kind: 'call', receiver: time, method, args: [], optional };
 }
 
@@ -264,6 +284,9 @@ function parseCall(
 	param: string | null,
 ): SimpleNode | null {
 	const callee = node.callee;
+	if (callee.type === 'Identifier') {
+		return parseItemsCall(node, callee);
+	}
 	if (callee.type !== 'MemberExpression' || callee.computed === true) return null;
 	// The callee is read here, not re-parsed, so its comments are checked here.
 	if (callee.comments?.length) return null;
@@ -279,7 +302,7 @@ function parseCall(
 			return null;
 		}
 
-		const optional = node.optional === true || callee.optional === true;
+		const optional = callee.optional === true;
 		return { kind: 'call', receiver: ref, method: property.name, args: [], optional };
 	}
 
@@ -300,9 +323,11 @@ function parseCall(
 	// every access, so there is no instance to compare against).
 	if (EXTENSION_METHODS.has(method) && mayBeRoot(receiver)) return null;
 
-	// `a?.m()` marks the member optional, `a.m?.()` marks the call optional;
-	// both short-circuit on a missing receiver, so one flag carries both.
-	const optional = node.optional === true || callee.optional === true;
+	// Only `a?.m()` (`callee.optional`) short-circuits on a missing receiver.
+	// `a.m?.()` (`node.optional`) still reads `a.m` first, so a nullish `a`
+	// throws a TypeError; when `a` is present without `m`, method dispatch
+	// falls back to the engine.
+	const optional = callee.optional === true;
 
 	if (isIterator) {
 		const body = parseCallback(node.arguments, parse, param);

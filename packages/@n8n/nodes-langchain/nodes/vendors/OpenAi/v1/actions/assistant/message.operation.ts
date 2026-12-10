@@ -21,6 +21,12 @@ import {
 	mergeCustomHeaders,
 	getRequiredApiKey,
 } from '@utils/helpers';
+import {
+	bearerAuthHeaders,
+	getOpenAiClientIdentity,
+	organizationHeaders,
+	withoutHostEnvHeaders,
+} from '@utils/host-env-guard';
 import { getTracingConfig } from '@utils/tracing';
 
 import { assertOpenAiCredentialAllowsUrl } from '../../../helpers/credentials';
@@ -186,7 +192,7 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<INode
 		assertOpenAiCredentialAllowsUrl(this.getNode(), credentials, options.baseURL);
 	}
 
-	const baseURL = (options.baseURL ?? credentials.url) as string;
+	const baseURL = (options.baseURL || credentials.url || 'https://api.openai.com/v1') as string;
 	const { openAiDefaultHeaders } = Container.get(AiConfig);
 	const defaultHeaders = mergeCustomHeaders(credentials, openAiDefaultHeaders ?? {});
 	const timeout = options.timeout;
@@ -196,7 +202,12 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<INode
 		maxRetries: options.maxRetries ?? 2,
 		timeout: timeout ?? 10000,
 		baseURL,
-		fetch: aiClientFetch,
+		...getOpenAiClientIdentity(credentials.organizationId),
+		fetch: withoutHostEnvHeaders(aiClientFetch, {
+			...bearerAuthHeaders(credentials.apiKey),
+			...organizationHeaders(credentials.organizationId),
+			...defaultHeaders,
+		}),
 		fetchOptions: {
 			dispatcher: getProxyAgent(
 				baseURL,

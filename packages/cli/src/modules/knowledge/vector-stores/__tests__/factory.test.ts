@@ -1,5 +1,6 @@
 import type { CredentialProvider } from '@n8n/agents';
 import type { AgentJsonVectorStoreConfig } from '@n8n/api-types';
+import type { HttpTransport } from '@n8n/backend-network';
 import { UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
@@ -180,6 +181,38 @@ describe('buildVectorStoreBackend', () => {
 				UserError,
 			);
 		});
+
+		it('threads the transport dispatcher into the store', async () => {
+			const credentialProvider = mock<CredentialProvider>();
+			credentialProvider.resolve.mockResolvedValue({
+				qdrantUrl: 'https://qdrant.example',
+				apiKey: 'qd-key',
+			});
+			const dispatcher = {} as ReturnType<HttpTransport['getDispatcher']>;
+			const transport = mock<HttpTransport>({ getDispatcher: () => dispatcher });
+
+			const backend = await buildVectorStoreBackend(
+				makeQdrantConfig(),
+				credentialProvider,
+				undefined,
+				transport,
+			);
+
+			// The dispatcher is a runtime handle, kept off the JSON options
+			expect(getConstructorOptions(backend)).not.toHaveProperty('dispatcher');
+			expect((backend as unknown as { dispatcher: unknown }).dispatcher).toBe(dispatcher);
+		});
+
+		it('omits the dispatcher when no transport is given', async () => {
+			const credentialProvider = mock<CredentialProvider>();
+			credentialProvider.resolve.mockResolvedValue({
+				qdrantUrl: 'https://qdrant.example',
+			});
+
+			const backend = await buildVectorStoreBackend(makeQdrantConfig(), credentialProvider);
+
+			expect(getConstructorOptions(backend)).not.toHaveProperty('dispatcher');
+		});
 	});
 
 	describe('supabase', () => {
@@ -210,6 +243,27 @@ describe('buildVectorStoreBackend', () => {
 			await expect(
 				buildVectorStoreBackend(makeSupabaseConfig(), credentialProvider),
 			).rejects.toThrow(UserError);
+		});
+
+		it('threads the transport fetch into the store', async () => {
+			const credentialProvider = mock<CredentialProvider>();
+			credentialProvider.resolve.mockResolvedValue({
+				host: 'https://project.supabase.co',
+				serviceRole: 'sb-secret',
+			});
+			const guardedFetch = vi.fn();
+			const transport = mock<HttpTransport>({ asCustomFetch: () => guardedFetch });
+
+			const backend = await buildVectorStoreBackend(
+				makeSupabaseConfig(),
+				credentialProvider,
+				undefined,
+				transport,
+			);
+
+			// The guarded fetch is a runtime handle, kept off the JSON options
+			expect(getConstructorOptions(backend)).not.toHaveProperty('fetch');
+			expect((backend as unknown as { guardedFetch: unknown }).guardedFetch).toBe(guardedFetch);
 		});
 	});
 
