@@ -8,23 +8,27 @@ export function buildAssistantSharedVolumeName(n8nVersion: string): string | und
 	return ASSISTANT_SHARED_VOLUME_NAME_PATTERN.test(volumeName) ? volumeName : undefined;
 }
 
-export interface AcquiredAssistantBundle {
-	filePath: string;
-	digest: string;
-	cleanup: () => Promise<void>;
+/** Every release attaches one Assistant bundle for each of these `process.arch` values. */
+const ARCHIVE_NAME_SUFFIX_BY_ARCH = new Map([
+	['x64', ''],
+	['arm64', '-linux-arm64'],
+]);
+
+const buildArchiveName = (n8nVersion: string, suffix: string) =>
+	`n8n-assistant-${n8nVersion}${suffix}.tar.gz`;
+
+/** The release asset of the Assistant bundle for a `process.arch` value, or `undefined` when releases have none. */
+export function buildAssistantBundleArchiveName(
+	n8nVersion: string,
+	arch: string,
+): string | undefined {
+	const suffix = ARCHIVE_NAME_SUFFIX_BY_ARCH.get(arch);
+	return suffix === undefined ? undefined : buildArchiveName(n8nVersion, suffix);
 }
 
-export class AssistantBundleSourceError extends Error {
-	constructor(
-		readonly kind: 'integrity' | 'transient',
-		message: string,
-		options?: { cause?: unknown },
-	) {
-		super(message, options);
-		this.name = 'AssistantBundleSourceError';
-	}
-}
-
-export interface AssistantBundleSource {
-	acquire(n8nVersion: string, signal: AbortSignal): Promise<AcquiredAssistantBundle>;
+/** The subject names that the attestation of an Assistant bundle of this version can sign. */
+export function listAssistantBundleArchiveNames(n8nVersion: string): string[] {
+	return [...ARCHIVE_NAME_SUFFIX_BY_ARCH.values()].map((suffix) =>
+		buildArchiveName(n8nVersion, suffix),
+	);
 }

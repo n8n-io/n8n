@@ -1,22 +1,13 @@
 import { createHash } from 'node:crypto';
-import { createWriteStream } from 'node:fs';
+import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 import type { CustomFetch } from '@n8n/backend-network';
 
-import {
-	AssistantBundleSourceError,
-	type AcquiredAssistantBundle,
-	type AssistantBundleSource,
-} from './assistant-bundle-source';
-import {
-	verifyAssistantBundleAttestation,
-	verifyAssistantBundleTarVersion,
-} from './assistant-bundle-verifier';
+import { findReleaseAttestationViolation, type AttestedArchive } from './assistant-bundle-verifier';
 
 const RELEASE_BASE_URL = 'https://github.com/n8n-io/n8n/releases/download';
 
@@ -24,42 +15,72 @@ const RELEASE_BASE_URL = 'https://github.com/n8n-io/n8n/releases/download';
 const ASSET_DOWNLOAD_TIMEOUT_MS = 5 * 60_000;
 /** The Sigstore bundle next to the archive is a JSON file of about 11 KiB. */
 const ATTESTATION_DOWNLOAD_TIMEOUT_MS = 30_000;
-/** Current bundle is 34 MiB; 256 MiB bounds disk/RAM with >7x growth headroom. */
-const MAX_BUNDLE_BYTES = 256 * 1024 * 1024;
+/** The Assistant bundle is 34 MiB; 256 MiB bounds disk/RAM with >7x growth headroom. */
+const MAX_ARCHIVE_BYTES = 256 * 1024 * 1024;
 /** 2 MiB bounds memory on an unexpected Sigstore bundle file. */
 const MAX_ATTESTATION_BYTES = 2 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
-/** Release asset downloads redirect from github.com to a signed URL on the release asset host. */
-const DOWNLOAD_HOSTS = new Set(['github.com', 'release-assets.githubusercontent.com']);
+/** GitHub redirects a release asset download from github.com to a signed URL on its asset host. */
+const GITHUB_RELEASE_HOSTS = new Set(['github.com', 'release-assets.githubusercontent.com']);
 
-export interface GitHubReleaseBundleSourceOptions {
+/** The archive or its attestation failed verification. */
+export class ReleaseArchiveVerificationError extends Error {
+	constructor(message: string, options?: { cause?: unknown }) {
+		super(message, options);
+		this.name = 'ReleaseArchiveVerificationError';
+	}
+}
+
+export interface AcquiredReleaseArchive {
+	filePath: string;
+	digest: string;
+	cleanup: () => Promise<void>;
+}
+
+export interface ReleaseArchiveSourceOptions {
 	fetch: CustomFetch;
 	tmpDir?: string;
-	maxBundleBytes?: number;
+	maxArchiveBytes?: number;
+}
+
+export function buildN8nReleaseAssetUrl(n8nVersion: string, assetName: string): URL {
+	return new URL(
+		`${RELEASE_BASE_URL}/n8n%40${encodeURIComponent(n8nVersion)}/${encodeURIComponent(assetName)}`,
+	);
+}
+
+/** Drops the query, which can hold an access token. */
+function describeLocation(location: URL): string {
+	return `${location.protocol}//${location.host}${location.pathname}`;
 }
 
 /**
- * Downloads an asset of the `n8n@<version>` release. Follows redirects by hand:
- * HTTPS only, `DOWNLOAD_HOSTS` only, at most `MAX_REDIRECTS` hops. Any other
- * status than 2xx (such as 404 for an asset not uploaded yet) is transient.
+ * Downloads `location`. Follows redirects by hand: HTTPS only, no URL credentials, at most
+ * `MAX_REDIRECTS` hops, and from a GitHub location only to GitHub release hosts. Any other
+ * status than 2xx (such as 404 for an asset not uploaded yet) is a temporary error.
  */
-async function fetchReleaseAsset(
+async function download(
 	fetchFn: CustomFetch,
-	n8nVersion: string,
-	assetName: string,
+	location: URL,
+	maxBytes: number,
 	signal: AbortSignal,
-): Promise<{ headers: Headers; body: ReadableStream<Uint8Array> }> {
-	let currentUrl = new URL(
-		`${RELEASE_BASE_URL}/n8n%40${encodeURIComponent(n8nVersion)}/${encodeURIComponent(assetName)}`,
-	);
+): Promise<{ body: ReadableStream<Uint8Array>; declaredBytes?: number }> {
+	const allowedHosts = GITHUB_RELEASE_HOSTS.has(location.host) ? GITHUB_RELEASE_HOSTS : undefined;
+	let currentUrl = location;
 
 	for (let hop = 0; ; hop++) {
 		if (currentUrl.protocol !== 'https:') {
-			throw new AssistantBundleSourceError(
-				'integrity',
-				`Refusing non-HTTPS URL: ${currentUrl.protocol}`,
+			throw new ReleaseArchiveVerificationError(`Refusing non-HTTPS URL: ${currentUrl.protocol}`);
+		}
+		if (currentUrl.username || currentUrl.password) {
+			throw new ReleaseArchiveVerificationError('Refusing URL with credentials');
+		}
+		// `host` includes a non-default port, so only port 443 of these hosts passes.
+		if (allowedHosts && !allowedHosts.has(currentUrl.host)) {
+			throw new ReleaseArchiveVerificationError(
+				`Refusing redirect to unexpected host: ${currentUrl.host}`,
 			);
 		}
 
@@ -71,76 +92,127 @@ async function fetchReleaseAsset(
 		});
 
 		if (!REDIRECT_STATUSES.has(response.status)) {
-			if (response.ok && response.body) {
-				return { headers: response.headers, body: response.body };
+			if (!response.ok || !response.body) {
+				await response.body?.cancel().catch(() => {});
+				throw new Error(
+					`Failed to download ${describeLocation(location)} (HTTP ${response.status})`,
+				);
 			}
-			await response.body?.cancel().catch(() => {});
-			throw new AssistantBundleSourceError(
-				'transient',
-				`Failed to download ${assetName} from the n8n@${n8nVersion} release (HTTP ${response.status})`,
-			);
+			const contentLength = response.headers.get('content-length');
+			const declaredBytes = contentLength === null ? undefined : Number(contentLength);
+			if (declaredBytes !== undefined) {
+				if (!Number.isFinite(declaredBytes) || declaredBytes <= 0) {
+					await response.body.cancel().catch(() => {});
+					throw new ReleaseArchiveVerificationError(
+						`${describeLocation(location)} has invalid Content-Length (${contentLength})`,
+					);
+				}
+				if (declaredBytes > maxBytes) {
+					await response.body.cancel().catch(() => {});
+					throw new ReleaseArchiveVerificationError(
+						`${describeLocation(location)} exceeds maximum size (${declaredBytes} bytes)`,
+					);
+				}
+			}
+			return { body: response.body, declaredBytes };
 		}
 
 		await response.body?.cancel().catch(() => {});
 
 		if (hop === MAX_REDIRECTS) {
-			throw new AssistantBundleSourceError(
-				'transient',
-				`Exceeded maximum redirects (${MAX_REDIRECTS}) while downloading ${assetName}`,
+			throw new Error(
+				`Exceeded maximum redirects (${MAX_REDIRECTS}) while downloading ${describeLocation(location)}`,
 			);
 		}
 
-		const location = response.headers.get('location');
-		if (!location) {
-			throw new AssistantBundleSourceError(
-				'transient',
-				`Redirect response (${response.status}) missing Location header`,
-			);
+		const redirectLocation = response.headers.get('location');
+		if (!redirectLocation) {
+			throw new Error(`Redirect response (${response.status}) missing Location header`);
 		}
-
-		currentUrl = new URL(location, currentUrl);
-		// `host` includes a non-default port, so only port 443 of these hosts passes.
-		if (!DOWNLOAD_HOSTS.has(currentUrl.host)) {
-			throw new AssistantBundleSourceError(
-				'integrity',
-				`Refusing redirect to unexpected host: ${currentUrl.host}`,
-			);
-		}
-		if (currentUrl.username || currentUrl.password) {
-			throw new AssistantBundleSourceError('integrity', 'Refusing redirect with URL credentials');
-		}
+		currentUrl = new URL(redirectLocation, currentUrl);
 	}
 }
 
-export class GitHubReleaseAssistantBundleSource implements AssistantBundleSource {
-	private readonly tmpDir: string;
-
-	private readonly maxBundleBytes: number;
-
-	constructor(private readonly options: GitHubReleaseBundleSourceOptions) {
-		this.tmpDir = options.tmpDir ?? tmpdir();
-		this.maxBundleBytes = options.maxBundleBytes ?? MAX_BUNDLE_BYTES;
+/** Yields the bytes at an `https:` or `file:` location, and fails once they exceed `maxBytes`. */
+async function* readLocation(
+	fetchFn: CustomFetch,
+	location: URL,
+	maxBytes: number,
+	signal: AbortSignal,
+): AsyncGenerator<Uint8Array> {
+	let body: AsyncIterable<Uint8Array>;
+	let declaredBytes: number | undefined;
+	if (location.protocol === 'file:') {
+		body = createReadStream(location, { signal });
+	} else {
+		({ body, declaredBytes } = await download(fetchFn, location, maxBytes, signal));
 	}
 
-	async acquire(n8nVersion: string, signal: AbortSignal): Promise<AcquiredAssistantBundle> {
-		const archiveName = `n8n-assistant-${n8nVersion}.tar.gz`;
-		// First, so a release without the attestation costs no archive download.
-		const attestation = await this.downloadAttestation(
-			n8nVersion,
-			`${archiveName}.sigstore.json`,
-			signal,
-		);
+	let totalBytes = 0;
+	for await (const chunk of body) {
+		totalBytes += chunk.byteLength;
+		if (totalBytes > maxBytes) {
+			throw new ReleaseArchiveVerificationError(
+				`${describeLocation(location)} exceeds maximum size (${maxBytes} bytes)`,
+			);
+		}
+		yield chunk;
+	}
 
-		const tempDir = await mkdtemp(join(this.tmpDir, 'n8n-assistant-bundle-'));
-		const filePath = join(tempDir, 'bundle.tar.gz');
+	if (totalBytes === 0) {
+		throw new ReleaseArchiveVerificationError(`${describeLocation(location)} is empty`);
+	}
+	if (declaredBytes !== undefined && totalBytes !== declaredBytes) {
+		throw new Error(
+			`Download of ${describeLocation(location)} is incomplete (received ${totalBytes} of ${declaredBytes} bytes)`,
+		);
+	}
+}
+
+/**
+ * Reads a release archive from an `https:` or `file:` location, such as an asset of the
+ * `n8n@<version>` GitHub release, and verifies its Sigstore bundle.
+ */
+export class ReleaseArchiveSource {
+	private readonly tmpDir: string;
+
+	private readonly maxArchiveBytes: number;
+
+	constructor(private readonly options: ReleaseArchiveSourceOptions) {
+		this.tmpDir = options.tmpDir ?? tmpdir();
+		this.maxArchiveBytes = options.maxArchiveBytes ?? MAX_ARCHIVE_BYTES;
+	}
+
+	/**
+	 * Copies the archive at `location` to a private temp file, and verifies the Sigstore bundle
+	 * at `location` plus `.sigstore.json` against that copy. The bundle must come from the
+	 * release of `expected.releaseVersion` and sign the archive under one of
+	 * `expected.acceptedSubjectNames`. The caller must use the returned copy only.
+	 * Throws `ReleaseArchiveVerificationError` when the archive fails verification; any other
+	 * error is temporary, so the caller can retry.
+	 */
+	async acquire(
+		location: URL,
+		expected: Omit<AttestedArchive, 'sha256Hex'>,
+		signal: AbortSignal,
+	): Promise<AcquiredReleaseArchive> {
+		const attestationLocation = new URL(location);
+		attestationLocation.pathname += '.sigstore.json';
+		// First, so a location without the attestation costs no archive download.
+		const attestation = await this.readAttestation(attestationLocation, signal);
+
+		const tempDir = await mkdtemp(join(this.tmpDir, 'n8n-release-archive-'));
+		const filePath = join(tempDir, 'archive.tar.gz');
 		const cleanup = async () => {
 			await rm(tempDir, { recursive: true, force: true });
 		};
 
 		try {
-			const sha256Hex = await this.downloadArchive(n8nVersion, archiveName, filePath, signal);
-			verifyAssistantBundleAttestation(attestation, { name: archiveName, sha256Hex });
-			await verifyAssistantBundleTarVersion(filePath, n8nVersion);
+			const sha256Hex = await this.copyArchive(location, filePath, signal);
+			const violation = findReleaseAttestationViolation(attestation, { ...expected, sha256Hex });
+			if (violation !== undefined) {
+				throw new ReleaseArchiveVerificationError(`Attestation verification failed: ${violation}`);
+			}
 
 			return { filePath, digest: `sha256:${sha256Hex}`, cleanup };
 		} catch (error: unknown) {
@@ -149,44 +221,33 @@ export class GitHubReleaseAssistantBundleSource implements AssistantBundleSource
 		}
 	}
 
-	/** Downloads the Sigstore bundle that the release attaches as `<archive>.sigstore.json`. */
-	private async downloadAttestation(
-		n8nVersion: string,
-		assetName: string,
-		shutdownSignal: AbortSignal,
-	): Promise<unknown> {
+	private async readAttestation(location: URL, shutdownSignal: AbortSignal): Promise<unknown> {
 		const signal = AbortSignal.any([
 			shutdownSignal,
 			AbortSignal.timeout(ATTESTATION_DOWNLOAD_TIMEOUT_MS),
 		]);
-		const response = await fetchReleaseAsset(this.options.fetch, n8nVersion, assetName, signal);
-
 		const chunks: Uint8Array[] = [];
-		let totalBytes = 0;
-		for await (const chunk of response.body) {
-			totalBytes += chunk.byteLength;
-			if (totalBytes > MAX_ATTESTATION_BYTES) {
-				throw new AssistantBundleSourceError(
-					'integrity',
-					`${assetName} exceeds maximum size (${MAX_ATTESTATION_BYTES} bytes)`,
-				);
-			}
+		for await (const chunk of readLocation(
+			this.options.fetch,
+			location,
+			MAX_ATTESTATION_BYTES,
+			signal,
+		)) {
 			chunks.push(chunk);
 		}
 
 		try {
 			return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 		} catch (error: unknown) {
-			throw new AssistantBundleSourceError('integrity', `${assetName} is not valid JSON`, {
+			throw new ReleaseArchiveVerificationError(`${describeLocation(location)} is not valid JSON`, {
 				cause: error,
 			});
 		}
 	}
 
-	/** Streams the release archive to `filePath` and returns the sha256 of the bytes received. */
-	private async downloadArchive(
-		n8nVersion: string,
-		assetName: string,
+	/** Streams the archive to `filePath` and returns the sha256 of the bytes written. */
+	private async copyArchive(
+		location: URL,
 		filePath: string,
 		shutdownSignal: AbortSignal,
 	): Promise<string> {
@@ -194,62 +255,19 @@ export class GitHubReleaseAssistantBundleSource implements AssistantBundleSource
 			shutdownSignal,
 			AbortSignal.timeout(ASSET_DOWNLOAD_TIMEOUT_MS),
 		]);
-		const response = await fetchReleaseAsset(this.options.fetch, n8nVersion, assetName, signal);
-
-		const contentLengthHeader = response.headers.get('content-length');
-		const declaredBytes = contentLengthHeader === null ? undefined : Number(contentLengthHeader);
-		if (declaredBytes !== undefined) {
-			if (!Number.isFinite(declaredBytes) || declaredBytes <= 0) {
-				await response.body.cancel().catch(() => {});
-				throw new AssistantBundleSourceError(
-					'integrity',
-					`Assistant bundle asset has invalid Content-Length (${contentLengthHeader})`,
-				);
-			}
-			if (declaredBytes > this.maxBundleBytes) {
-				await response.body.cancel().catch(() => {});
-				throw new AssistantBundleSourceError(
-					'integrity',
-					`Assistant bundle asset exceeds maximum size (${declaredBytes} bytes)`,
-				);
-			}
-		}
-
 		const hash = createHash('sha256');
-		let totalBytes = 0;
-		const maxBundleBytes = this.maxBundleBytes;
-
-		async function* boundedHashStream(
-			body: ReadableStream<Uint8Array>,
-		): AsyncGenerator<Uint8Array> {
-			for await (const chunk of body) {
-				totalBytes += chunk.byteLength;
-				if (totalBytes > maxBundleBytes) {
-					throw new AssistantBundleSourceError(
-						'integrity',
-						`Assistant bundle asset exceeded maximum size (${maxBundleBytes} bytes)`,
-					);
-				}
-				hash.update(chunk);
-				yield chunk;
-			}
-		}
 
 		await pipeline(
-			Readable.from(boundedHashStream(response.body)),
+			readLocation(this.options.fetch, location, this.maxArchiveBytes, signal),
+			async function* (chunks: AsyncIterable<Uint8Array>) {
+				for await (const chunk of chunks) {
+					hash.update(chunk);
+					yield chunk;
+				}
+			},
 			createWriteStream(filePath, { mode: 0o600 }),
 			{ signal },
 		);
-
-		if (totalBytes === 0) {
-			throw new AssistantBundleSourceError('integrity', 'Assistant bundle asset is empty');
-		}
-		if (declaredBytes !== undefined && totalBytes !== declaredBytes) {
-			throw new AssistantBundleSourceError(
-				'transient',
-				`Assistant bundle download is incomplete (received ${totalBytes} of ${declaredBytes} bytes)`,
-			);
-		}
 
 		return hash.digest('hex');
 	}
