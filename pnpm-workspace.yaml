@@ -345,7 +345,7 @@ catalogs:
     '@testing-library/user-event': ^14.6.1
     '@testing-library/vue': ^8.1.0
     '@types/dateformat': ^3.0.0
-    '@vitejs/plugin-vue': ^6.0.8
+    '@vitejs/plugin-vue': ^6.1.1
     '@vue/compiler-dom': ^3.5.13
     '@vue/language-core': ^3.3.11
     '@vue/test-utils': ^2.4.6
