@@ -20,6 +20,7 @@ const activeModules = ref<string[]>([]);
 const environmentsVersion = ref<'v1' | 'v2'>();
 const canUserAccessRouteByName = vi.hoisted(() => vi.fn<(name: string) => boolean>(() => true));
 const openTopUpMock = vi.hoisted(() => vi.fn());
+const balanceBadgeVariant = ref<'success' | 'warning' | 'danger'>('success');
 
 vi.mock('vue-router', () => ({ useRouter: vi.fn(() => ({})) }));
 vi.mock('./useUserHelpers', () => ({
@@ -30,7 +31,7 @@ vi.mock('./useAiGateway', () => ({
 }));
 vi.mock('@/experiments/gatewayCreditsTopUpNudges/composables/useBalanceBadgeVariant', () => ({
 	GATEWAY_CREDITS_SETTINGS_ITEM_ID: 'settings-n8n-connect',
-	useBalanceBadgeVariant: vi.fn(() => ({ variant: computed(() => 'success') })),
+	useBalanceBadgeVariant: vi.fn(() => ({ variant: computed(() => balanceBadgeVariant.value) })),
 }));
 vi.mock('./useAiGatewayTopUp', () => ({
 	useAiGatewayTopUp: vi.fn(() => ({ openTopUp: openTopUpMock })),
@@ -84,6 +85,7 @@ describe('useSettingsItems', () => {
 		isPublicApiEnabled.value = false;
 		isQueueModeEnabled.value = false;
 		balance.value = undefined;
+		balanceBadgeVariant.value = 'success';
 		moduleSettings.value = {};
 		settingsSidebarItems.value = [];
 		activeModules.value = [];
@@ -437,7 +439,8 @@ describe('useSettingsItems', () => {
 
 	it('shows n8n credits with the balance and no internal route for Cloud UBB', () => {
 		isAiGatewayCloudUbbEnabled.value = true;
-		balance.value = 1.23;
+		balance.value = 0.3;
+		balanceBadgeVariant.value = 'warning';
 
 		const item = useSettingsItems().settingsItems.value.find(
 			({ id }) => id === 'settings-n8n-connect',
@@ -446,6 +449,7 @@ describe('useSettingsItems', () => {
 		expect(item).toMatchObject({
 			label: 'settings.n8nCredits',
 			creditsTag: 'aiGateway.wallet.balanceRemaining',
+			creditsTagVariant: 'warning',
 		});
 		expect(item?.route).toBeUndefined();
 	});

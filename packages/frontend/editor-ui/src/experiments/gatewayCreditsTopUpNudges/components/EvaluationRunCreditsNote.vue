@@ -81,9 +81,10 @@ watch(applies, (value) => {
 	if (value) experimentStore.trackExposure('evaluation_run');
 });
 
+// The run view builds a new ID array on each poll, so compare the IDs as a string.
 watch(
-	() => [props.isFinished, props.executionIds.join()] as const,
-	async ([isFinished]) => {
+	[() => props.isFinished, () => props.executionIds.join()],
+	async ([isFinished, idsKey]) => {
 		runCost.value = undefined;
 		isCostChecked.value = false;
 		if (!settingsStore.isAiGatewayEnabled || !isFinished || props.executionIds.length === 0) {
@@ -96,7 +97,7 @@ watch(
 			aiGatewayStore.fetchWallet({ force: true }),
 		]);
 		// The user can open another run while the request runs.
-		if (executionIds !== props.executionIds) return;
+		if (idsKey !== props.executionIds.join()) return;
 		runCost.value = cost;
 		isCostChecked.value = true;
 	},
@@ -120,9 +121,10 @@ watch(
 				theme="text"
 				size="small"
 				underline
+				href="#"
 				data-test-id="ai-gateway-evaluation-run-top-up"
 				data-attr="ai-gateway-evaluation-run-top-up"
-				@click="openTopUp({ source: 'evaluation_run' })"
+				@click.prevent="openTopUp({ source: 'evaluation_run' })"
 			>
 				{{ i18n.baseText('aiGateway.topUpNudge.topUp') }}
 			</N8nLink>

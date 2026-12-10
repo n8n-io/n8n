@@ -39,24 +39,30 @@ export function useWorkflowRunCosts() {
 
 	/**
 	 * Total cost of the executions of one evaluation run. The usage is newest
-	 * first, so the next page can only hold more of the run when the current page
-	 * ends inside it. Undefined when the cost is not complete or not known.
+	 * first. Other workflows can use credits during the run, so the next page can
+	 * hold more of the run while the current page holds any of it. Undefined when
+	 * the cost is not complete or not known.
 	 */
 	async function fetchEvaluationRunCost(executionIds: string[]): Promise<number | undefined> {
 		const ids = new Set(executionIds);
 		const entries: AiGatewayUsageEntry[] = [];
+		let offset = 0;
 		try {
 			for (let page = 0; page < EVALUATION_USAGE_MAX_PAGES; page++) {
 				const { entries: pageEntries, total } = await getGatewayUsage(
 					rootStore.restApiContext,
-					entries.length,
+					offset,
 					EVALUATION_USAGE_PAGE_SIZE,
 				);
-				entries.push(...pageEntries);
+				offset += pageEntries.length;
+				// New usage moves older entries to the next page. Skip the ones already read.
+				const oldestRead = entries.at(-1)?.timestamp ?? Number.POSITIVE_INFINITY;
+				entries.push(...pageEntries.filter(({ timestamp }) => timestamp < oldestRead));
 
-				const lastExecutionId = pageEntries.at(-1)?.metadata?.executionId;
-				const runContinues = lastExecutionId !== undefined && ids.has(lastExecutionId);
-				if (!runContinues || pageEntries.length === 0 || entries.length >= total) {
+				const pageHasRun = pageEntries.some(
+					({ metadata }) => metadata?.executionId !== undefined && ids.has(metadata.executionId),
+				);
+				if (!pageHasRun || pageEntries.length === 0 || offset >= total) {
 					return sumExecutionCosts(entries, executionIds);
 				}
 			}

@@ -111,6 +111,8 @@ describe('EvaluationRunCreditsNote', () => {
 		const { getByText } = setUp();
 		await flushPromises();
 
+		// An href makes the link reachable with the keyboard.
+		expect(getByText('Top up').closest('a')).toHaveAttribute('href', '#');
 		await userEvent.click(getByText('Top up'));
 
 		expect(openTopUpMock).toHaveBeenCalledWith({ source: 'evaluation_run' });
@@ -201,6 +203,18 @@ describe('EvaluationRunCreditsNote', () => {
 
 		// Without the cost of the first run, a $1 balance is not low enough for a note.
 		expect(queryByTestId('ai-gateway-evaluation-run-note')).not.toBeInTheDocument();
+	});
+
+	it('reads the usage once when the run view passes the same IDs again', async () => {
+		const { rerender, getByText } = setUp();
+		await flushPromises();
+
+		// The run view builds a new array on each poll.
+		await rerender({ executionIds: ['exec-1', 'exec-2'] });
+		await flushPromises();
+
+		expect(getGatewayUsage).toHaveBeenCalledTimes(1);
+		expect(getByText('This run used $3.80 of Gateway credits')).toBeInTheDocument();
 	});
 
 	it('does not read the usage while the run is in progress', async () => {

@@ -97,9 +97,10 @@ onMounted(() => {
 			theme="text"
 			size="small"
 			underline
+			href="#"
 			data-test-id="ai-gateway-low-balance-header-top-up"
 			data-attr="ai-gateway-low-balance-header-top-up"
-			@click="openTopUp({ source: 'editor_header' })"
+			@click.prevent="openTopUp({ source: 'editor_header' })"
 		>
 			{{ i18n.baseText('aiGateway.topUpNudge.topUp') }}
 		</N8nLink>

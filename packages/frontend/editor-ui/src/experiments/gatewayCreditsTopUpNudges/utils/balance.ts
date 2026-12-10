@@ -19,5 +19,8 @@ export function formatUsd(amount: number | undefined): string {
 	// A cheap run costs a fraction of a cent, which two decimals would show as $0.00.
 	if (clamped > 0 && clamped < 0.001) return '<$0.001';
 	const decimals = clamped > 0 && clamped < 0.01 ? 3 : 2;
-	return `$${clamped.toFixed(decimals)}`;
+	// Round down, so a balance below $0.50 never shows as $0.50. The epsilon keeps
+	// float error from taking a cent off, for example 0.29 * 100 = 28.999….
+	const factor = 10 ** decimals;
+	return `$${(Math.floor(clamped * factor + 1e-6) / factor).toFixed(decimals)}`;
 }

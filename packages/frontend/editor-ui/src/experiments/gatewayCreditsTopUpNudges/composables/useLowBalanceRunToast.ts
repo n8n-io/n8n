@@ -85,9 +85,12 @@ export function useLowBalanceRunToast() {
 					{
 						theme: 'text',
 						underline: true,
+						// An href makes the link reachable with the keyboard.
+						href: '#',
 						'data-test-id': 'ai-gateway-low-balance-toast-top-up',
 						'data-attr': 'ai-gateway-low-balance-toast-top-up',
-						onClick: () => {
+						onClick: (event: MouseEvent) => {
+							event.preventDefault();
 							closeToast();
 							void openTopUp({ source: 'canvas_run_toast' });
 						},
