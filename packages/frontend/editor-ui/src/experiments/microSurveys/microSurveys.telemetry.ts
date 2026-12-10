@@ -93,6 +93,13 @@ export function trackMicroSurveyOptedOut(
 	});
 }
 
+export function trackMicroSurveyCompleted(context: SurveyContext, stepsSeen: number) {
+	useTelemetry().track(TELEMETRY_EVENT.MICRO_SURVEYS.USER_COMPLETED_MICRO_SURVEY, {
+		...identity(context),
+		steps_seen: stepsSeen,
+	});
+}
+
 export function trackMicroSurveyDismissed(
 	context: SurveyContext,
 	stage: MicroSurveyTelemetryStage,

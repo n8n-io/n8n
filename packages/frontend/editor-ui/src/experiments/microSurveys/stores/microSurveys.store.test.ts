@@ -111,6 +111,14 @@ function lastTracked() {
 	return { name: typeof event === 'string' ? event : event.name, properties };
 }
 
+/** Properties of the last call of one event, or undefined when it was not sent. */
+function lastTrackedOf(event: { name: string }) {
+	const calls = track.mock.calls.filter(
+		([sent]) => (typeof sent === 'string' ? sent : sent.name) === event.name,
+	);
+	return calls.at(-1)?.[1];
+}
+
 const EVENTS = TELEMETRY_EVENT.MICRO_SURVEYS;
 
 describe('useMicroSurveysStore', () => {
@@ -299,12 +307,21 @@ describe('useMicroSurveysStore', () => {
 			'_blank',
 			'noopener,noreferrer',
 		);
-		expect(lastTracked().properties).toEqual({
+		expect(lastTrackedOf(EVENTS.USER_CLICKED_MICRO_SURVEY_LINK)).toEqual({
 			survey_id: 'publish-ease-1',
 			trigger: 'workflow_published',
 			sender: 'research',
 			step: 3,
 			score: 2,
+		});
+		expect(lastTracked()).toEqual({
+			name: EVENTS.USER_COMPLETED_MICRO_SURVEY.name,
+			properties: {
+				survey_id: 'publish-ease-1',
+				trigger: 'workflow_published',
+				sender: 'research',
+				steps_seen: 3,
+			},
 		});
 		expect(store.stage).toBe('thanks');
 	});
@@ -747,7 +764,45 @@ describe('useMicroSurveysStore', () => {
 		openSurvey();
 		store.respond(0);
 
-		expect(lastTracked().properties).toMatchObject({ score: 0, start: 0, scale: 10 });
+		expect(lastTrackedOf(EVENTS.USER_RESPONDED_MICRO_SURVEY)).toMatchObject({
+			score: 0,
+			start: 0,
+			scale: 10,
+		});
+	});
+
+	describe('completed event', () => {
+		it('counts only the steps the user saw', () => {
+			openSurvey();
+			store.respond(5);
+
+			expect(store.stage).toBe('thanks');
+			expect(lastTrackedOf(EVENTS.USER_COMPLETED_MICRO_SURVEY)).toMatchObject({ steps_seen: 1 });
+		});
+
+		it('counts a skipped question as seen', () => {
+			openSurvey();
+			store.respond(1);
+			store.skipStep();
+			store.openBooking();
+
+			expect(lastTrackedOf(EVENTS.USER_COMPLETED_MICRO_SURVEY)).toMatchObject({ steps_seen: 3 });
+		});
+
+		it('is not sent when the user closes the survey or opts out', () => {
+			openSurvey();
+			store.dismiss();
+			openSurveyAgain();
+			store.optOut();
+
+			expect(lastTrackedOf(EVENTS.USER_COMPLETED_MICRO_SURVEY)).toBeUndefined();
+		});
+
+		/** Shows a second survey right away: no gap between surveys. */
+		function openSurveyAgain() {
+			posthogState.payload = { cooldownDays: 0, surveys: [{ ...survey, id: 'publish-ease-2' }] };
+			openSurvey();
+		}
 	});
 
 	it('respects an opt-out saved in another browser', () => {
@@ -880,7 +935,8 @@ describe('useMicroSurveysStore', () => {
 			'_blank',
 			'noopener,noreferrer',
 		);
-		expect(lastTracked().name).toBe(EVENTS.USER_CLICKED_MICRO_SURVEY_LINK.name);
+		expect(lastTrackedOf(EVENTS.USER_CLICKED_MICRO_SURVEY_LINK)).toBeDefined();
+		expect(lastTrackedOf(EVENTS.USER_COMPLETED_MICRO_SURVEY)).toMatchObject({ steps_seen: 1 });
 		expect(store.stage).toBe('thanks');
 	});
 

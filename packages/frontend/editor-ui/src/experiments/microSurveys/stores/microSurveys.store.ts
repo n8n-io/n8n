@@ -27,6 +27,7 @@ import {
 } from '@/experiments/microSurveys/microSurveys.config';
 import {
 	trackMicroSurveyChoiceAnswered,
+	trackMicroSurveyCompleted,
 	trackMicroSurveyDismissed,
 	trackMicroSurveyFeedbackSent,
 	trackMicroSurveyLinkClicked,
@@ -112,6 +113,8 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 	const stepIndex = ref(0);
 	/** Answers so far, by step number (from 1). Decide which steps show. */
 	const answers = ref<MicroSurveyAnswers>({});
+	/** Steps the user has seen in the open survey, for the completed event. */
+	let stepsSeen = 0;
 
 	let pendingTimer: ReturnType<typeof setTimeout> | undefined;
 	let closeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -360,6 +363,7 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 		activeTrigger.value = trigger;
 		stage.value = 'step';
 		stepIndex.value = 0;
+		stepsSeen = 1;
 		answers.value = {};
 		trackMicroSurveyShown({ surveyId: survey.id, trigger, sender: survey.sender });
 
@@ -443,10 +447,14 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 		interact();
 		const next = nextVisibleIndex(survey, stepIndex.value);
 		if (next === null) {
+			// The user went through every step that applied to them.
+			const ctx = context();
+			if (ctx) trackMicroSurveyCompleted(ctx, stepsSeen);
 			finish('thanks');
 			return;
 		}
 		stepIndex.value = next;
+		stepsSeen++;
 	}
 
 	function respond(score: number) {

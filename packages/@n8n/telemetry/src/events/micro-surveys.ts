@@ -93,6 +93,19 @@ export const MICRO_SURVEYS_TELEMETRY = defineTelemetryEvents({
 			step: surveyStep,
 		}),
 	},
+	USER_COMPLETED_MICRO_SURVEY: {
+		name: 'User completed micro survey',
+		description:
+			'The user reached the thank-you screen of a micro survey: they answered or skipped every step that applied to them. Not sent when they closed it, ignored it or opted out. Fires once per survey per user. Completion rate is this event divided by "User shown micro survey".',
+		properties: z.object({
+			...surveyIdentity,
+			steps_seen: z
+				.number()
+				.describe(
+					'Number of steps the user saw. Steps that depend on an earlier answer can be left out, so it can be less than the number of steps in the survey',
+				),
+		}),
+	},
 	USER_DISMISSED_MICRO_SURVEY: {
 		name: 'User dismissed micro survey',
 		description:
