@@ -6,6 +6,7 @@ import { AddFinishedAtIndexToWorkflowExecution1795046400000 } from './1795046400
 import { WidenStepStaleAfterIndex1795050000000 } from './1795050000000-WidenStepStaleAfterIndex';
 import { AddErrorWorkflowColumnsToWorkflowExecution1795132800000 } from './1795132800000-AddErrorWorkflowColumnsToWorkflowExecution';
 import { AddStepAttempt1795136400000 } from './1795136400000-AddStepAttempt';
+import { AddStepKindsAndWorkflowStepRound1796083200000 } from './1796083200000-AddStepKindsAndWorkflowStepRound';
 
 export const migrations = [
 	CreateWorkflowExecution1778529600000,
@@ -16,4 +17,5 @@ export const migrations = [
 	WidenStepStaleAfterIndex1795050000000,
 	AddErrorWorkflowColumnsToWorkflowExecution1795132800000,
 	AddStepAttempt1795136400000,
+	AddStepKindsAndWorkflowStepRound1796083200000,
 ];

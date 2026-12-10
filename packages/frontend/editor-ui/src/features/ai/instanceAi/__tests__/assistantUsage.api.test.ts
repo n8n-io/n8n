@@ -1,54 +1,64 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import * as apiUtils from '@n8n/rest-api-client';
 import type { IRestApiContext } from '@n8n/rest-api-client';
-import { makeRestApiRequest } from '@n8n/rest-api-client';
-import { fetchAssistantUsage, fetchAssistantUsageUsers } from '../assistantUsage.api';
 
-vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
-	...(await importOriginal()),
-	makeRestApiRequest: vi.fn(),
-}));
+import { fetchAssistantUsageProjects } from '../assistantUsage.api';
 
-const context = { baseUrl: 'http://localhost:5678/rest' } as IRestApiContext;
-const range = {
-	startDate: new Date('2026-11-01T00:00:00.000Z'),
-	endDate: new Date('2026-11-30T23:59:59.999Z'),
-};
+vi.mock('@n8n/rest-api-client');
 
-describe('assistantUsage.api', () => {
+// The page tests mock this file, so the endpoint path and the query are pinned here.
+describe('fetchAssistantUsageProjects', () => {
+	const context = { baseUrl: '/rest', pushRef: 'x' } as IRestApiContext;
+	const range = {
+		startDate: new Date('2026-11-01T00:00:00.000Z'),
+		endDate: new Date('2026-11-30T23:59:59.999Z'),
+	};
+
 	beforeEach(() => {
 		vi.clearAllMocks();
 	});
 
-	it('asks for the days in the time zone of the browser', async () => {
-		await fetchAssistantUsage(context, { ...range, projectId: 'project-1' });
+	it('gets one page of the projects, with the range as ISO dates', async () => {
+		const response = { count: 0, data: [] };
+		vi.mocked(apiUtils.makeRestApiRequest).mockResolvedValue(response);
 
-		expect(makeRestApiRequest).toHaveBeenCalledWith(context, 'GET', '/assistant/usage', {
-			startDate: '2026-11-01T00:00:00.000Z',
-			endDate: '2026-11-30T23:59:59.999Z',
-			projectId: 'project-1',
-			timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-		});
-	});
-
-	it('leaves out the project and the sort when there are none', async () => {
-		await fetchAssistantUsageUsers(context, { ...range, skip: 10, take: 10 });
-
-		expect(makeRestApiRequest).toHaveBeenCalledWith(context, 'GET', '/assistant/usage/users', {
-			startDate: '2026-11-01T00:00:00.000Z',
-			endDate: '2026-11-30T23:59:59.999Z',
+		const result = await fetchAssistantUsageProjects(context, {
+			...range,
 			skip: 10,
 			take: 10,
+			sortBy: 'messages:asc',
 		});
-	});
 
-	it('sends the sort of the users', async () => {
-		await fetchAssistantUsageUsers(context, { ...range, skip: 0, take: 10, sortBy: 'tokens:desc' });
-
-		expect(makeRestApiRequest).toHaveBeenCalledWith(
+		expect(apiUtils.makeRestApiRequest).toHaveBeenCalledWith(
 			context,
 			'GET',
-			'/assistant/usage/users',
-			expect.objectContaining({ sortBy: 'tokens:desc' }),
+			'/assistant/usage/projects',
+			{
+				startDate: '2026-11-01T00:00:00.000Z',
+				endDate: '2026-11-30T23:59:59.999Z',
+				skip: 10,
+				take: 10,
+				sortBy: 'messages:asc',
+			},
+		);
+		expect(result).toBe(response);
+	});
+
+	it('leaves out the sort when there is none, so the backend sorts by tokens', async () => {
+		vi.mocked(apiUtils.makeRestApiRequest).mockResolvedValue({ count: 0, data: [] });
+
+		await fetchAssistantUsageProjects(context, { ...range, skip: 0, take: 10 });
+
+		expect(apiUtils.makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'GET',
+			'/assistant/usage/projects',
+			{
+				startDate: '2026-11-01T00:00:00.000Z',
+				endDate: '2026-11-30T23:59:59.999Z',
+				skip: 0,
+				take: 10,
+			},
 		);
 	});
 });

@@ -184,11 +184,10 @@ filters:
     forks: true
     paths:
       - .github/scripts/**
-      - .github/actions/ci-filter/**
+      - .github/actions/**
       - .github/ci-filters/**
-      - .github/workflows/ci-pull-requests.yml
-      - .github/workflows/ci-pr-policy-reusable.yml
-      - .github/workflows/sbom-validation-callable.yml
+      - .github/workflows/**
+      - packages/packaging/**
       - .devcontainer/codespaces/*.mjs
       - OWNERS
       - .gitignore
@@ -258,6 +257,19 @@ filters:
       - packages/cli/src/workflows/triggers/**
       - packages/cli/src/workflow-runner.ts
       - packages/quality/environments/containers/**
+
+  engine-parity:
+    # The code that the engine parity harness runs on both engines.
+    # Fork-safe: the job uses no secrets.
+    forks: true
+    force_label: force-engine-parity
+    paths:
+      - packages/@n8n/engine/**
+      - packages/@n8n/node-engine-compatibility/**
+      - packages/@n8n/workflow-engine-check/**
+      - packages/core/src/execution-engine/**
+      - packages/quality/testing/engine-parity/**
+      - .github/workflows/test-engine-parity-reusable.yml
 
   e2e-performance:
     # Internal-only (license secrets required).

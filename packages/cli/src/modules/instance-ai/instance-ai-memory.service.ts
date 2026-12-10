@@ -385,7 +385,8 @@ export class InstanceAiMemoryService {
 			};
 		}
 
-		const created = await this.agentMemory.saveThreadWithProject(
+		// A concurrent request can create the thread after the check above, so the save says which one did.
+		const { thread, created } = await this.agentMemory.createThreadWithProject(
 			{
 				id: threadId,
 				resourceId: userId,
@@ -400,8 +401,8 @@ export class InstanceAiMemoryService {
 		);
 
 		return {
-			thread: this.toThreadInfo(created),
-			created: true,
+			thread: this.toThreadInfo(thread),
+			created,
 		};
 	}
 

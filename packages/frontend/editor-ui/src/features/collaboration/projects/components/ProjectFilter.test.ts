@@ -17,9 +17,16 @@ const renderComponent = createComponentRenderer(ProjectFilter);
 let projectsStore: ReturnType<typeof mockedStore<typeof useProjectsStore>>;
 
 const teamProjects = Array.from({ length: 2 }, () => createProjectListItem('team'));
-// A personal project's name is the owner's address in angle brackets.
-const personalProject = { ...createProjectListItem('personal'), name: '<owner@example.com>' };
-const projects = [personalProject, ...teamProjects];
+// A personal project's name is the owner's name and address, or only the address of a pending user.
+const personalProject = {
+	...createProjectListItem('personal'),
+	name: 'Owner Name <owner@example.com>',
+};
+const pendingPersonalProject = {
+	...createProjectListItem('personal'),
+	name: '<pending@example.com>',
+};
+const projects = [personalProject, pendingPersonalProject, ...teamProjects];
 
 describe('ProjectFilter', () => {
 	beforeEach(() => {
@@ -51,16 +58,22 @@ describe('ProjectFilter', () => {
 		});
 	});
 
-	it('omits personal projects from the options', async () => {
+	it('lists team projects before personal projects', async () => {
 		const { getByTestId } = renderComponent({ props: { modelValue: null } });
 
 		const select = getByTestId('project-sharing-select');
 		await userEvent.click(select);
 
 		const items = await getDropdownItems(select);
-		const names = [...items].map((item) => item.querySelector('p')?.textContent?.trim());
-		expect(names).toContain(teamProjects[0].name);
-		expect(names).not.toContain(personalProject.name);
+		const texts = [...items].map((item) => item.textContent?.trim() ?? '');
+		const teamNames = teamProjects.map((project) => project.name ?? '').sort();
+		expect(texts).toHaveLength(projects.length);
+		texts.slice(0, teamNames.length).forEach((text, index) => {
+			expect(text).toContain(teamNames[index]);
+		});
+		const personalTexts = texts.slice(teamNames.length);
+		expect(personalTexts.some((text) => text.includes('Owner Name'))).toBe(true);
+		expect(personalTexts.some((text) => text.includes('pending@example.com'))).toBe(true);
 	});
 
 	it('preloads projects only when the caller cannot list them remotely', async () => {
