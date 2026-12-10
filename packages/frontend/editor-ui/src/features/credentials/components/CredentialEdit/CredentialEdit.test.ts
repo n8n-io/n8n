@@ -2797,6 +2797,64 @@ describe('CredentialEdit', () => {
 			expect(uiStore.closeModal).not.toHaveBeenCalled();
 		});
 
+		test('shows the categorized error toast when an OAuth callback fails with invalid_client', async () => {
+			const { credentialsStore, getByTestId } = setupExistingOAuthCredential(
+				{},
+				{
+					scopes: ['credential:read', 'credential:connect'],
+					isResolvable: true,
+					connectedByMe: false,
+				},
+			);
+
+			await waitFor(() => expect(credentialsStore.getCredentialData).toHaveBeenCalled());
+			await waitFor(() => expect(getByTestId('quick-connect-button')).toBeVisible());
+			await userEvent.click(getByTestId('quick-connect-button'));
+
+			await waitFor(() => expect(credentialsStore.oAuth2Authorize).toHaveBeenCalled());
+			toastShowMessageMock.mockClear();
+
+			broadcastMessageListener?.({
+				data: { status: 'error', errorCode: 'invalid_client' },
+			} as MessageEvent);
+
+			await waitFor(() =>
+				expect(toastShowMessageMock).toHaveBeenCalledWith({
+					title: 'Account connection failed',
+					message:
+						"The OAuth app setup isn't valid. Check the credential settings or contact your administrator. (Error: invalid_client)",
+					type: 'error',
+				}),
+			);
+		});
+
+		test('shows a generic error toast when an OAuth callback fails without an error code', async () => {
+			const { credentialsStore, getByTestId } = setupExistingOAuthCredential(
+				{},
+				{
+					scopes: ['credential:read', 'credential:connect'],
+					isResolvable: true,
+					connectedByMe: false,
+				},
+			);
+
+			await waitFor(() => expect(credentialsStore.getCredentialData).toHaveBeenCalled());
+			await waitFor(() => expect(getByTestId('quick-connect-button')).toBeVisible());
+			await userEvent.click(getByTestId('quick-connect-button'));
+
+			await waitFor(() => expect(credentialsStore.oAuth2Authorize).toHaveBeenCalled());
+			toastShowMessageMock.mockClear();
+
+			broadcastMessageListener?.({ data: 'error' } as MessageEvent);
+
+			await waitFor(() =>
+				expect(toastShowMessageMock).toHaveBeenCalledWith({
+					title: 'Account connection failed',
+					type: 'error',
+				}),
+			);
+		});
+
 		test('authorizes a private credential without saving for a connect-only user', async () => {
 			const { credentialsStore, getByTestId } = setupExistingOAuthCredential(
 				{},
