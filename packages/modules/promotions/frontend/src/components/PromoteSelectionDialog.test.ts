@@ -1,7 +1,12 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
 import { waitFor } from '@testing-library/vue';
+import { preprocessCSS, resolveConfig, type ResolvedConfig } from 'vite';
+import { compileStyleAsync, parse } from 'vue/compiler-sfc';
 
 import {
 	otherProjectCredential,
@@ -9,6 +14,123 @@ import {
 	usedBy,
 } from '../__tests__/missingDependencies.fixtures';
 import PromoteSelectionDialog from './PromoteSelectionDialog.vue';
+import PromotionCharacterCount from './PromotionCharacterCount.vue';
+import PromotionCommitMessageField from './PromotionCommitMessageField.vue';
+
+const currentDir = dirname(fileURLToPath(import.meta.url));
+const packageRoot = resolve(currentDir, '../..');
+
+const DIALOG_STYLE_SFCS = [
+	{ path: resolve(currentDir, 'PromoteSelectionDialog.vue'), component: PromoteSelectionDialog },
+	{
+		path: resolve(currentDir, 'PromotionCommitMessageField.vue'),
+		component: PromotionCommitMessageField,
+	},
+	{
+		path: resolve(currentDir, 'PromotionCharacterCount.vue'),
+		component: PromotionCharacterCount,
+	},
+];
+
+const UNSET_SIZE_VALUES = new Set(['', '0', '0px', 'auto', 'none', 'initial', 'unset', 'normal']);
+
+async function compileSfcStyles(
+	sfcPath: string,
+	component: unknown,
+	viteConfig: ResolvedConfig,
+): Promise<string> {
+	const source = readFileSync(sfcPath, 'utf8');
+	const { descriptor } = parse(source, { filename: sfcPath });
+	const rawScopeId: unknown =
+		typeof component === 'object' && component !== null
+			? Object.getOwnPropertyDescriptor(component, '__scopeId')?.value
+			: undefined;
+	const scopeId = typeof rawScopeId === 'string' ? rawScopeId : 'data-v-test';
+
+	const chunks: string[] = [];
+	for (const style of descriptor.styles) {
+		const css =
+			style.lang === 'scss' || style.lang === 'sass'
+				? (await preprocessCSS(style.content, `${sfcPath}.${style.lang}`, viteConfig)).code
+				: style.content;
+		const compiled = await compileStyleAsync({
+			source: css,
+			filename: sfcPath,
+			id: scopeId,
+			scoped: Boolean(style.scoped),
+			// Keep CSS module class names unhashed to match Vitest's `classNameStrategy: 'non-scoped'`.
+			modules: false,
+		});
+		if (compiled.errors.length > 0) {
+			throw new Error(`Failed to compile styles for ${sfcPath}: ${compiled.errors.join('\n')}`);
+		}
+		chunks.push(compiled.code);
+	}
+	return chunks.join('\n');
+}
+
+function isHiddenFromFlow(element: HTMLElement, stopAt: Element): boolean {
+	let current: HTMLElement | null = element;
+	while (current && current !== stopAt) {
+		if (getComputedStyle(current).display === 'none') return true;
+		current = current.parentElement;
+	}
+	return false;
+}
+
+function isOutOfFlow(element: HTMLElement, stopAt: Element): boolean {
+	let current: HTMLElement | null = element;
+	while (current && current !== stopAt) {
+		if (['absolute', 'fixed'].includes(getComputedStyle(current).position)) return true;
+		current = current.parentElement;
+	}
+	return false;
+}
+
+type VerticalSizeProperty = 'height' | 'min-height' | 'block-size' | 'min-block-size';
+
+const VERTICAL_SIZE_PROPERTIES: readonly VerticalSizeProperty[] = [
+	'height',
+	'min-height',
+	'block-size',
+	'min-block-size',
+];
+
+function matchesSelector(element: Element, selector: string): boolean {
+	try {
+		return element.matches(selector);
+	} catch {
+		return false;
+	}
+}
+
+function getEffectiveSizeProperty(
+	element: HTMLElement,
+	property: VerticalSizeProperty,
+	styles: HTMLStyleElement[],
+): string {
+	const inlineValue = element.style.getPropertyValue(property).trim();
+	if (inlineValue) return inlineValue;
+
+	let matched = '';
+	for (const style of styles) {
+		for (const rule of Array.from(style.sheet?.cssRules ?? [])) {
+			if (rule instanceof CSSStyleRule && matchesSelector(element, rule.selectorText)) {
+				const value = rule.style.getPropertyValue(property).trim();
+				if (value) matched = value;
+			}
+		}
+	}
+	if (matched) return matched;
+
+	return getComputedStyle(element).getPropertyValue(property).trim();
+}
+
+function hasReservedVerticalSize(element: HTMLElement, styles: HTMLStyleElement[]): boolean {
+	return VERTICAL_SIZE_PROPERTIES.some(
+		(prop) => !UNSET_SIZE_VALUES.has(getEffectiveSizeProperty(element, prop, styles)),
+	);
+}
 
 const renderComponent = createComponentRenderer(PromoteSelectionDialog, {
 	props: {
@@ -179,6 +301,101 @@ describe('PromoteSelectionDialog', () => {
 		await userEvent.type(field, 'Route leads');
 
 		expect(getByTestId('promote-commit-message-character-count')).toHaveTextContent('11/1000');
+	});
+
+	// LIGO-1655: PromotionCommitMessageField renders PromotionCharacterCount without
+	// `show-when-empty` and without reserved vertical space. When the user types the first
+	// character, the counter mounts into normal vertical flow below the textarea and grows the
+	// dialog vertically.
+	describe('commit message character count layout (LIGO-1655)', () => {
+		let compiledCss: string[] = [];
+		const mountedStyles: HTMLStyleElement[] = [];
+
+		beforeAll(async () => {
+			const viteConfig = await resolveConfig(
+				{
+					configFile: false,
+					root: packageRoot,
+					logLevel: 'silent',
+				},
+				'serve',
+			);
+
+			compiledCss = (
+				await Promise.all(
+					DIALOG_STYLE_SFCS.map(
+						async ({ path, component }) => await compileSfcStyles(path, component, viteConfig),
+					),
+				)
+			).filter((css) => css.length > 0);
+		}, 60_000);
+
+		afterEach(() => {
+			for (const style of mountedStyles.splice(0)) {
+				style.remove();
+			}
+		});
+
+		it('does not grow the dialog when the character count appears as the user types', async () => {
+			for (const css of compiledCss) {
+				const style = document.createElement('style');
+				style.textContent = css;
+				document.head.append(style);
+				mountedStyles.push(style);
+			}
+
+			const { findByTestId, getByTestId, queryByTestId } = renderComponent();
+
+			const dialog = await findByTestId('promote-selection-dialog');
+			const body = dialog.querySelector<HTMLElement>('[data-slot="dialog-body"]');
+			const form = body?.querySelector<HTMLElement>('form');
+			const field = getByTestId('promote-commit-message');
+			expect(body).not.toBeNull();
+			expect(form).not.toBeNull();
+
+			const elementsBefore = new Set(Array.from(body!.querySelectorAll('*')));
+			const counterBefore = queryByTestId('promote-commit-message-character-count');
+			const counterOccupiedFlowBeforeTyping =
+				counterBefore !== null &&
+				!isHiddenFromFlow(counterBefore, body!) &&
+				((counterBefore.textContent?.length ?? 0) > 0 ||
+					hasReservedVerticalSize(counterBefore, mountedStyles));
+
+			await userEvent.type(field, 'Route leads');
+
+			const counterAfter = getByTestId('promote-commit-message-character-count');
+			expect(counterAfter).toHaveTextContent('11/1000');
+			expect(isHiddenFromFlow(counterAfter, body!)).toBe(false);
+			expect(getComputedStyle(counterAfter).visibility).not.toBe('hidden');
+			expect(getComputedStyle(counterAfter).opacity).not.toBe('0');
+
+			const counterOutOfFlow = isOutOfFlow(counterAfter, body!);
+			const labelRow = form!.querySelector('label')?.parentElement ?? null;
+			const counterInsideExistingRow =
+				(labelRow !== null && labelRow.contains(counterAfter)) ||
+				(field.closest('.n8n-input')?.contains(counterAfter) ?? false);
+
+			let hasPreExistingSizedWrapper = false;
+			let parent = counterAfter.parentElement;
+			while (parent && parent !== form && parent !== body) {
+				if (elementsBefore.has(parent) && hasReservedVerticalSize(parent, mountedStyles)) {
+					hasPreExistingSizedWrapper = true;
+					break;
+				}
+				parent = parent.parentElement;
+			}
+
+			const avoidsGrowingDialog =
+				counterOccupiedFlowBeforeTyping ||
+				counterOutOfFlow ||
+				counterInsideExistingRow ||
+				hasPreExistingSizedWrapper;
+
+			expect(
+				avoidsGrowingDialog,
+				'expected the character count to already occupy or reserve space (or sit out of vertical flow) before typing so the dialog does not grow when it appears',
+			).toBe(true);
+		});
 	});
 
 	it('closes without confirming on cancel', async () => {
