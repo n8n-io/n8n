@@ -442,7 +442,7 @@ describe('PromotionsSettingsView', () => {
 		const dialog = await screen.findByTestId('promote-instance-dialog');
 		await waitFor(() =>
 			expect(dialog.querySelector('[data-slot="dialog-body"]')).toHaveTextContent(
-				'This promotes all projects on this instance to Staging on branch release.',
+				'This promotes all projects on this instance to Staging.',
 			),
 		);
 	});
