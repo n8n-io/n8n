@@ -56,7 +56,8 @@ export const switchExpression: CatalogEntry = {
 			.map(({ numberOutputs, value }) => ({
 				mode: 'expression',
 				numberOutputs,
-				// An index that is out of range fails the node, on both engines.
+				// The index is always wrapped into range. An index out of range fails
+				// the node on both engines, so it would only test the error path.
 				output: { $outputIndex: { value, numberOutputs } },
 			})),
 };

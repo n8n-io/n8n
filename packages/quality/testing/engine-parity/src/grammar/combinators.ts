@@ -142,8 +142,11 @@ export function blockSize(block: Block): number {
 			return block.blocks.reduce((sum, next) => sum + blockSize(next), 0);
 		case 'branch':
 			return 1 + sizeOf(block.onTrue) + sizeOf(block.onFalse);
-		case 'switch':
-			return 1 + block.cases.reduce((sum, arm) => sum + sizeOf(arm), 0);
+		case 'switch': {
+			// `lowerBlock` places only the arms that have an output.
+			const outputs = outputCount(getEntry(block.node.catalogId), block.node.params);
+			return 1 + block.cases.slice(0, outputs).reduce((sum, arm) => sum + sizeOf(arm), 0);
+		}
 		case 'fanOut':
 			return block.targets.reduce((sum, target) => sum + blockSize(target), 0);
 		case 'merge':

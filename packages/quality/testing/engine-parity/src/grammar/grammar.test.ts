@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { toSdkCode } from '../compile/to-sdk';
 import { generatedCaseArb, parityCaseArb } from './arbitrary';
 import { getEntry, outputCount } from './catalog';
+import { blockSize, lowerBlock, newLowerState } from './combinators';
 import type { Block } from './combinators';
 import type { ParityCase } from './ir';
 import { ruleSets } from './rules';
@@ -76,6 +77,20 @@ describe('grammar', () => {
 		for (const parityCase of sample('smoke')) {
 			expect(parityCase.workflow.nodes.length).toBeLessThanOrEqual(limits.nodes);
 		}
+	});
+
+	it('counts only the Switch arms that get an output', () => {
+		const arm: Block = { kind: 'node', node: { catalogId: 'noOp', params: {} } };
+		const block: Block = {
+			kind: 'switch',
+			node: { catalogId: 'switch.expression', params: { numberOutputs: 2 } },
+			cases: [arm, arm, arm, arm],
+		};
+		const state = newLowerState();
+		lowerBlock(block, { ends: [], upstream: [] }, state);
+
+		expect(blockSize(block)).toBe(3);
+		expect(blockSize(block)).toBe(state.nodes.length);
 	});
 
 	it('uses only the nodes that the rules allow', () => {
