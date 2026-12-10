@@ -87,8 +87,12 @@ Each n8n release attaches the archive and its `<archive>.sigstore.json` for
 URL, so do not change the archive name:
 
 ```
-https://github.com/n8n-io/n8n/releases/download/n8n@<version>/code-runtime-n8n-js-<version>-<architecture>.tar.gz
+https://github.com/n8n-io/n8n/releases/download/n8n@<release-version>/code-runtime-n8n-js-<archive-version>-<architecture>.tar.gz
 ```
+
+`<release-version>` is the n8n version as it is, for example `2.42.0-RC.1+build5`.
+`<archive-version>` is the version in the archive name, for example
+`2.42.0-rc.1_build5`.
 
 This package does not name the volume. The publisher of the archive gives the
 volume the name `code-runtime-n8n-js-<version>`, without the architecture. n8n
