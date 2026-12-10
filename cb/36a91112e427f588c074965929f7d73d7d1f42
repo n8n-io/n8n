@@ -1,0 +1,16 @@
+packages/cli/scripts/ai-gym-zig-limits.mjs
+  h_8a472ace01776f 1-164
+packages/cli/scripts/ai-gym-zig-reserve.mjs
+  h_8a472ace01776f 1-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cb36a91112e427f588c074965929f7d73d7d1f42",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
