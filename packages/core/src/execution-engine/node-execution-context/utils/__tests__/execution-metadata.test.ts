@@ -225,6 +225,20 @@ describe('Execution Metadata functions', () => {
 			);
 			expect(logger.error).not.toHaveBeenCalled();
 		});
+
+		test('updates a key over the length limit when the metadata is at the entry limit', () => {
+			const storedKey = 'a'.repeat(KEY_MAX_LENGTH);
+			const initial: Record<string, string> = { [storedKey]: 'old' };
+			for (let i = 1; i < KV_LIMIT; i++) {
+				initial[`test${i}`] = `value${i}`;
+			}
+			const { metadata, executionData } = createExecutionDataWithMetadata(initial);
+
+			setWorkflowExecutionMetadata(executionData, storedKey + 'a'.repeat(10), 'new');
+
+			expect(metadata[storedKey]).toBe('new');
+			expect(Object.keys(metadata)).toHaveLength(KV_LIMIT);
+		});
 	});
 
 	// GHC-8254: AI Agent node with Chinese name fails with "Custom date key can only contain characters A-Za-z0-9_"
