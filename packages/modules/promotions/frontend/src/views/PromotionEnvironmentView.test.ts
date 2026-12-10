@@ -377,7 +377,56 @@ describe('PromotionEnvironmentView', () => {
 		);
 		expect(mockConfirm).not.toHaveBeenCalled();
 	});
-	it("shows the review setting on and locked while approval is always required, and saves the environment's own setting", async () => {
+	it("shows the GitLab review setting on and locked while approval is always required, and saves the environment's own setting", async () => {
+		getPromotionSettings.mockResolvedValue({
+			whoCanPromote: 'instanceAdmins',
+			whoCanApprove: 'instanceAdmins',
+			whoCanApply: 'instanceAdmins',
+			reviewsEnabled: true,
+			requireApproval: 'alwaysRequired',
+			projectEnvironments: false,
+		});
+		api.fetchPromotionEnvironment.mockResolvedValue(
+			applyEnvironment({
+				direction: 'promote',
+				provider: { ...gitProvider, id: 'provider-gitlab', type: 'gitlab' as const },
+				remote: {
+					schemaVersion: 1,
+					remoteUrl: repository.remoteUrl,
+					repositoryPath: repository.fullPath,
+				},
+				settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
+			}),
+		);
+		api.fetchPromotionRepositories.mockResolvedValue({ data: [repository], nextCursor: null });
+		api.fetchPromotionBranches.mockResolvedValue({ data: [], nextCursor: null });
+		api.updatePromotionEnvironment.mockResolvedValue(applyEnvironment());
+		await renderAt('/edit/environment-apply');
+
+		const review = await screen.findByRole('checkbox', { name: /Open a merge request in GitLab/ });
+		await waitFor(() => expect(review).toBeChecked());
+		expect(review).toBeDisabled();
+		expect(
+			screen.getByText(/Require approval is set to Always required in Promotion reviews/),
+		).toBeVisible();
+
+		await fillInput('promotion-environment-name-input', 'Staging');
+		await userEvent.click(screen.getByTestId('promotion-environment-save'));
+
+		// The stored value, so the environment uses it again when the policy goes back.
+		await waitFor(() =>
+			expect(api.updatePromotionEnvironment).toHaveBeenCalledWith(
+				expect.anything(),
+				'environment-apply',
+				expect.objectContaining({
+					name: 'Staging',
+					settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
+				}),
+			),
+		);
+	});
+
+	it('leaves the Generic Git review setting unlocked while approval is always required', async () => {
 		getPromotionSettings.mockResolvedValue({
 			whoCanPromote: 'instanceAdmins',
 			whoCanApprove: 'instanceAdmins',
@@ -392,26 +441,34 @@ describe('PromotionEnvironmentView', () => {
 				settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
 			}),
 		);
-		api.updatePromotionEnvironment.mockResolvedValue(applyEnvironment());
 		await renderAt('/edit/environment-apply');
 
 		const review = await screen.findByRole('checkbox', { name: /Push to a new branch/ });
-		await waitFor(() => expect(review).toBeChecked());
-		expect(review).toBeDisabled();
-		expect(screen.getByText(/Require approval is set to Always required/)).toBeVisible();
+		await waitFor(() => expect(getPromotionSettings).toHaveBeenCalled());
+		expect(review).not.toBeChecked();
+		expect(review).toBeEnabled();
+	});
 
-		await fillInput('promotion-environment-branch-input', 'release');
-		await userEvent.click(screen.getByTestId('promotion-environment-save'));
+	it('hides the review setting while promotion reviews are off', async () => {
+		getPromotionSettings.mockResolvedValue({
+			whoCanPromote: 'instanceAdmins',
+			whoCanApprove: 'instanceAdmins',
+			whoCanApply: 'instanceAdmins',
+			reviewsEnabled: false,
+			requireApproval: 'alwaysRequired',
+			projectEnvironments: false,
+		});
+		api.fetchPromotionEnvironment.mockResolvedValue(
+			applyEnvironment({
+				direction: 'promote',
+				settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: true },
+			}),
+		);
+		await renderAt('/edit/environment-apply');
 
-		// The stored value, so the environment uses it again when the policy goes back.
+		await screen.findByTestId('promotion-environment-branch-input');
 		await waitFor(() =>
-			expect(api.updatePromotionEnvironment).toHaveBeenCalledWith(
-				expect.anything(),
-				'environment-apply',
-				expect.objectContaining({
-					settings: { schemaVersion: 1, baseBranchName: 'release', createBranchOnPromotion: false },
-				}),
-			),
+			expect(screen.queryByTestId('promotion-environment-create-branch')).toBeNull(),
 		);
 	});
 

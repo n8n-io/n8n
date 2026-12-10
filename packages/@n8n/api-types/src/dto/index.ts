@@ -877,6 +877,7 @@ export {
 	UpdatePromotionProviderDto,
 	isPromotionGitHostType,
 	supportsPromotionAuthType,
+	supportsPromotionReviews,
 	promotionGitConfigSchemas,
 	promotionGitHostBaseUrlSchema,
 	promotionGitHostConfigSchema,
@@ -1006,7 +1007,9 @@ export {
 	PromotionSettingsPublicDto,
 	UpdatePromotionSettingsDto,
 	promotionRequireApprovalSchema,
+	toPromotionReviewPolicy,
 	type PromotionRequireApproval,
+	type PromotionReviewPolicy,
 	type PromotionSettings,
 } from './promotions/promotion-settings.dto';
 
