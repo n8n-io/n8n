@@ -168,6 +168,34 @@ describe('Execution Metadata functions', () => {
 		expect(metadata.test1).toBe('value1');
 	});
 
+	describe('keys named like Object.prototype members (CET-1425)', () => {
+		test('setWorkflowExecutionMetadata counts "constructor" against the entry limit', () => {
+			const { metadata, executionData } = createExecutionDataWithMetadata();
+			for (let i = 0; i < KV_LIMIT; i++) {
+				setWorkflowExecutionMetadata(executionData, `test${i + 1}`, `value${i + 1}`);
+			}
+
+			setWorkflowExecutionMetadata(executionData, 'constructor', 'v');
+
+			expect(Object.keys(metadata)).toHaveLength(KV_LIMIT);
+			expect(Object.hasOwn(metadata, 'constructor')).toBe(false);
+		});
+
+		test('getWorkflowExecutionMetadata returns undefined for an unset "constructor" key', () => {
+			const { executionData } = createExecutionDataWithMetadata();
+
+			expect(getWorkflowExecutionMetadata(executionData, 'constructor')).toBeUndefined();
+		});
+
+		test('setWorkflowExecutionMetadata rejects the reserved key "__proto__"', () => {
+			const { executionData } = createExecutionDataWithMetadata();
+
+			expect(() => setWorkflowExecutionMetadata(executionData, '__proto__', 'v')).toThrow(
+				InvalidExecutionMetadataError,
+			);
+		});
+	});
+
 	describe('truncation of long keys and values', () => {
 		const logger = mock<Logger>();
 
