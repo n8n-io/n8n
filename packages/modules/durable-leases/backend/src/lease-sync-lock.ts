@@ -1,5 +1,6 @@
 import type { LeaseKindRepository } from '@n8n/db';
 import { OperationalError } from '@n8n/errors';
+import { sleep } from '@n8n/utils/sleep';
 import { randomUUID } from 'node:crypto';
 
 import type { SessionClock } from './lease-session-manager';
@@ -16,11 +17,12 @@ export class LeaseSyncLock {
 	constructor(private readonly deps: LeaseSyncLockDeps) {}
 
 	/** Retries with jitter until an attempt that starts a lock length after the first failed attempt also fails, then throws; returns the round id. */
-	async take(): Promise<string> {
+	async take(signal?: AbortSignal): Promise<string> {
 		const { kind, lockSeconds, kinds, clock } = this.deps;
 		const roundId = randomUUID();
 		let deadline: number | undefined;
 		while (true) {
+			this.throwIfAborted(signal);
 			const startedAt = clock.monotonicMs();
 			if (await kinds.takeSyncLock(kind, roundId, lockSeconds, {})) return roundId;
 			// A lock that another round took before the first attempt returned expires by this deadline.
@@ -28,7 +30,15 @@ export class LeaseSyncLock {
 			if (startedAt >= deadline) {
 				throw new OperationalError(`Lease sync lock of kind "${kind}" is busy`);
 			}
-			await new Promise((resolve) => setTimeout(resolve, 100 + Math.random() * 200));
+			await sleep(100 + Math.random() * 200, signal).catch(() => {});
+		}
+	}
+
+	private throwIfAborted(signal: AbortSignal | undefined) {
+		if (signal?.aborted) {
+			throw new OperationalError(
+				`Lease sync lock of kind "${this.deps.kind}" was not taken: the sync stopped`,
+			);
 		}
 	}
 

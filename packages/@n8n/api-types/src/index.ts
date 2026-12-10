@@ -359,6 +359,8 @@ export {
 export {
 	WorkflowPublicationStatusSchema,
 	type WorkflowPublicationStatus,
+	WorkflowPublicationDetailsSchema,
+	type WorkflowPublicationDetails,
 	WorkflowListPublicationStatusSchema,
 	type WorkflowListPublicationStatus,
 } from './schemas/workflow-publication-status.schema';
@@ -1219,14 +1221,11 @@ export {
 	type ScimTransferTargetsResponse,
 } from './schemas/scim-config.schema';
 export {
-	DEFAULT_EXECUTION_LIMIT_SETTINGS,
 	EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING,
 	EXECUTION_LIMIT_PERIOD_UNITS,
 	executionLimitMaxExecutionsSchema,
 	executionLimitPeriodUnitSchema,
-	executionLimitSettingsSchema,
 	type ExecutionLimitPeriodUnit,
-	type ExecutionLimitSettings,
 } from './schemas/execution-limit-settings.schema';
 
 export {

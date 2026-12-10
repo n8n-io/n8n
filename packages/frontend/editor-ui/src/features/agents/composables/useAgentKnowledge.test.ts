@@ -51,17 +51,24 @@ vi.mock('./useAgentConfirmationModal', () => ({
 	}),
 }));
 
-const { listAgentFilesMock, uploadAgentFilesMock, deleteAgentFileMock, warmSandboxMock } =
-	vi.hoisted(() => ({
-		listAgentFilesMock: vi.fn(),
-		uploadAgentFilesMock: vi.fn(),
-		deleteAgentFileMock: vi.fn(),
-		warmSandboxMock: vi.fn(),
-	}));
+const {
+	listAgentFilesMock,
+	uploadAgentFilesMock,
+	deleteAgentFileMock,
+	getAgentFileContentMock,
+	warmSandboxMock,
+} = vi.hoisted(() => ({
+	listAgentFilesMock: vi.fn(),
+	uploadAgentFilesMock: vi.fn(),
+	deleteAgentFileMock: vi.fn(),
+	getAgentFileContentMock: vi.fn(),
+	warmSandboxMock: vi.fn(),
+}));
 vi.mock('./useKnowledgeApi', () => ({
 	listAgentFiles: listAgentFilesMock,
 	uploadAgentFiles: uploadAgentFilesMock,
 	deleteAgentFile: deleteAgentFileMock,
+	getAgentFileContent: getAgentFileContentMock,
 	warmAgentKnowledgeSandbox: warmSandboxMock,
 }));
 
@@ -520,6 +527,22 @@ describe('useAgentKnowledge', () => {
 			expect(knowledge.agentFiles.value).toEqual([file]);
 		});
 
+		it('deletes the confirmed file from the old agent when the page opens another agent', async () => {
+			const confirmation = Promise.withResolvers<typeof MODAL_CONFIRM>();
+			openAgentConfirmationModalSpy.mockReturnValue(confirmation.promise);
+			const { knowledge, agentId } = setup();
+			const file = makeAgentFile();
+			knowledge.agentFiles.value = [file];
+
+			const deleting = knowledge.deleteFile(file);
+			agentId.value = 'a2';
+			confirmation.resolve(MODAL_CONFIRM);
+			await deleting;
+
+			expect(deleteAgentFileMock).toHaveBeenCalledWith(expect.anything(), 'p1', 'a1', 'file-1');
+			expect(knowledge.agentFiles.value).toEqual([file]);
+		});
+
 		it('ignores a second delete while one is running', async () => {
 			const { knowledge } = setup();
 			knowledge.deletingAgentFileId.value = 'other';
@@ -543,6 +566,25 @@ describe('useAgentKnowledge', () => {
 			);
 			expect(knowledge.agentFiles.value).toEqual([file]);
 			expect(knowledge.deletingAgentFileId.value).toBeNull();
+		});
+	});
+
+	describe('loadFileContent', () => {
+		it('loads the text of a file of the current agent', async () => {
+			getAgentFileContentMock.mockResolvedValue({ content: 'Step 1: restart', truncated: false });
+			const { knowledge, agentId } = setup();
+			agentId.value = 'a2';
+
+			await expect(knowledge.loadFileContent(makeAgentFile())).resolves.toEqual({
+				content: 'Step 1: restart',
+				truncated: false,
+			});
+			expect(getAgentFileContentMock).toHaveBeenCalledWith(
+				{ baseUrl: 'http://localhost:5678' },
+				'p1',
+				'a2',
+				'file-1',
+			);
 		});
 	});
 

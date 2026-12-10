@@ -6,12 +6,13 @@ import type {
 	LeaseSessionRepository,
 	TransactionRunner,
 } from '@n8n/db';
-import { UnexpectedError } from '@n8n/errors';
+import { OperationalError, UnexpectedError } from '@n8n/errors';
 import { InvalidLeaseKindOptionsError } from '@n8n/leases';
 import type { Lease, LeaseKindOptions, LeaseProvider, LeaseSource, LeaseStatus } from '@n8n/leases';
 
 import type { LeaseTransaction } from './durable-lease.service';
 import { LeaseClaimer } from './lease-claimer';
+import { LeaseKindSync } from './lease-kind-sync';
 import { LeaseSessionManager, type SessionClock } from './lease-session-manager';
 import { assertLeaseTimings } from './lease-timings';
 import { track } from './promises';
@@ -36,6 +37,8 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 	private readonly managers = new Map<string, LeaseSessionManager>();
 
 	private readonly claimers = new Map<string, LeaseClaimer>();
+
+	private readonly syncs = new Map<string, LeaseKindSync>();
 
 	private readonly stoppingManagers = new Set<Promise<void>>();
 
@@ -89,8 +92,22 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 			hold,
 			logger: this.deps.logger,
 		});
+		const source = this.sources.get(kind);
+		const sync =
+			source &&
+			new LeaseKindSync({
+				kind,
+				source,
+				config,
+				kinds: this.deps.kinds,
+				leases: this.deps.leases,
+				txRunner: this.deps.txRunner,
+				clock: this.deps.clock,
+				logger: this.deps.logger,
+			});
 		this.managers.set(kind, manager);
 		this.claimers.set(kind, claimer);
+		if (sync) this.syncs.set(kind, sync);
 		manager.setListener(claimer);
 		try {
 			await manager.start();
@@ -99,6 +116,8 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 			// Stop can wait one lease length for an insert that hangs, so the registration does not wait for it.
 			this.managers.delete(kind);
 			this.claimers.delete(kind);
+			this.syncs.delete(kind);
+			if (sync) track(this.stoppingManagers, sync.stop());
 			track(this.stoppingManagers, claimer.stop());
 			track(this.stoppingManagers, manager.stop());
 			throw error;
@@ -109,8 +128,14 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		this.sources.set(kind, source);
 	}
 
-	async sync(kind: string, _scope?: readonly string[]): Promise<void> {
-		throw new UnexpectedError(`Lease sync is not available for kind "${kind}"`);
+	async sync(kind: string, scope?: readonly string[]): Promise<void> {
+		if (this.stopped) throw new OperationalError(`Lease sync of kind "${kind}" has stopped`);
+		const sync = this.syncs.get(kind);
+		if (!sync) throw new UnexpectedError(`Lease kind "${kind}" has no sync`);
+		if (scope === undefined) {
+			throw new UnexpectedError(`Full lease sync is not available for kind "${kind}"`);
+		}
+		await sync.syncKeys(scope);
 	}
 
 	async status(kind: string, _keys: readonly string[]): Promise<LeaseStatus[]> {
@@ -125,9 +150,10 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 	private async shutDown(): Promise<void> {
 		this.stopped = true;
 		// Claimers stop first, so holders release their leases while the session row still exists.
-		await Promise.allSettled(
-			[...this.claimers.values()].map(async (claimer) => await claimer.stop()),
-		);
+		await Promise.allSettled([
+			...[...this.syncs.values()].map(async (sync) => await sync.stop()),
+			...[...this.claimers.values()].map(async (claimer) => await claimer.stop()),
+		]);
 		const stops = [...this.managers.values()].map(async (manager) => await manager.stop());
 		await Promise.allSettled([...stops, ...this.stoppingManagers]);
 	}

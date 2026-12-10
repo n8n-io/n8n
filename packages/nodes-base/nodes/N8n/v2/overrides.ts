@@ -274,6 +274,7 @@ export const overrides = {
 	getDeprecatedWorkflowVersion: { exclude: 'Deprecated. getWorkflowVersion replaces it.' },
 	getWorkflowDependencies: { exclude: 'Not reviewed yet' },
 	getWorkflowHistory: { exclude: 'Not reviewed yet' },
+	getWorkflowPublicationStatus: { exclude: 'Not reviewed yet' },
 	getWorkflowTags: { exclude: 'Not reviewed yet' },
 	getWorkflows: { default: true },
 	runWorkflow: { exclude: 'Not reviewed yet' },
