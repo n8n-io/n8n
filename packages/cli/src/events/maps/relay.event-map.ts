@@ -114,6 +114,19 @@ export type AuthRequestRejectionReason =
 	| 'mfa';
 
 /**
+ * Why the token endpoint refused the login of a service account. The audit event holds the
+ * reason. The response does not.
+ */
+export type ServiceAccountLoginFailureReason =
+	| 'grant-not-allowed'
+	| 'wrong-secret'
+	| 'credential-revoked'
+	| 'credential-expired'
+	| 'account-disabled'
+	| 'invalid-target'
+	| 'invalid-scope';
+
+/**
  * Which write path produced a policy document event. A composed save emits a document event
  * of its own, so a consumer that already reports the composed save uses this to skip it
  * instead of counting one save twice.
@@ -1411,6 +1424,32 @@ export type RelayEventMap = ModuleEventMap & {
 		newRole: string;
 		kid: string;
 		issuer: string;
+	};
+
+	// #endregion
+
+	// #region Service account login
+
+	/** A service account logged in with the client-credentials grant. Sent after the transaction commits. */
+	'service-account-login-succeeded': {
+		serviceAccountId: string;
+		clientId: string;
+		/** The credential that the client presented. */
+		credentialId: string;
+		/** The `jti` claim of the access token. */
+		loginId: string;
+		/** The canonical URL of the resource that the token is for. */
+		resource: string;
+		scopes: string[];
+		clientIp: string;
+	};
+
+	/** The token endpoint refused the login of a known client of a service account. */
+	'service-account-login-failed': {
+		serviceAccountId: string;
+		clientId: string;
+		reason: ServiceAccountLoginFailureReason;
+		clientIp: string;
 	};
 
 	// #endregion

@@ -256,6 +256,8 @@ export class LogStreamingEventRelay extends EventRelay {
 			'token-exchange-role-updated': (event) => this.tokenExchangeRoleUpdated(event),
 			'embed-login': (event) => this.embedLogin(event),
 			'embed-login-failed': (event) => this.embedLoginFailed(event),
+			'service-account-login-succeeded': (event) => this.serviceAccountLoginSucceeded(event),
+			'service-account-login-failed': (event) => this.serviceAccountLoginFailed(event),
 			'expression-mapping-roles-resolved': (event) => this.expressionMappingRolesResolved(event),
 			'role-mapping-rule-created': (event) => this.roleMappingRuleCreated(event),
 			'role-mapping-rule-updated': (event) => this.roleMappingRuleUpdated(event),
@@ -2038,6 +2040,24 @@ export class LogStreamingEventRelay extends EventRelay {
 	private embedLoginFailed(event: RelayEventMap['embed-login-failed']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.token-exchange.embed-login-failed',
+			payload: event,
+		});
+	}
+
+	// #endregion
+
+	// #region Service account login
+
+	private serviceAccountLoginSucceeded(event: RelayEventMap['service-account-login-succeeded']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.service-account.login.succeeded',
+			payload: event,
+		});
+	}
+
+	private serviceAccountLoginFailed(event: RelayEventMap['service-account-login-failed']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.service-account.login.failed',
 			payload: event,
 		});
 	}

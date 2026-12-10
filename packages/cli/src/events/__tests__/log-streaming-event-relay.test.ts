@@ -1462,6 +1462,41 @@ describe('LogStreamingEventRelay', () => {
 			});
 		});
 
+		it('should log on `service-account-login-succeeded` event', () => {
+			const event: RelayEventMap['service-account-login-succeeded'] = {
+				serviceAccountId: 'sa-1',
+				clientId: 'client-1',
+				credentialId: 'credential-1',
+				loginId: 'login-1',
+				resource: 'https://n8n.test/api/v1',
+				scopes: ['workflow:read'],
+				clientIp: '203.0.113.7',
+			};
+
+			eventService.emit('service-account-login-succeeded', event);
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.service-account.login.succeeded',
+				payload: event,
+			});
+		});
+
+		it('should log on `service-account-login-failed` event', () => {
+			const event: RelayEventMap['service-account-login-failed'] = {
+				serviceAccountId: 'sa-1',
+				clientId: 'client-1',
+				reason: 'wrong-secret',
+				clientIp: '203.0.113.7',
+			};
+
+			eventService.emit('service-account-login-failed', event);
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.service-account.login.failed',
+				payload: event,
+			});
+		});
+
 		it('should log on `agent-service-account-created` event', () => {
 			const event: RelayEventMap['agent-service-account-created'] = {
 				user: {
