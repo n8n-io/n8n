@@ -82,11 +82,15 @@ All routes are under `/projects/:projectId/agents/v2/:agentId`. Every handler ch
   candidates are 1 to 10. The request schema caps the same limits, so a large request stops before the
   planner.
 - An agent has at most one queued or running comparison. An instance runs at most 5 comparisons. A start
-  above a limit gets a 409.
+  above a limit gets a 409. On one instance the check is atomic. Two mains that start a comparison of one
+  agent at the same moment can both pass it.
 - The job finds the missing goals before it makes the runs, so the start request makes no model call. A
-  case with no goal is skipped, and the report lists it. The goal comes from the session goal check on the
-  original session, and it is stored.
-- A delete cancels the job and waits for it to end (at most 30 seconds) before it deletes the rows.
+  case with no goal is skipped, and the report lists it. When no case has a goal, the comparison fails with
+  the reasons, and the report still lists the skipped cases. The goal comes from the session goal check on
+  the original session, and it is stored.
+- A delete cancels the job and waits for it to end (at most 30 seconds) before it deletes the rows. A
+  comparison that is still unfinished after the wait is not deleted (409): its job did not end in time, or
+  another main runs it.
 - The baseline is the saved model of the agent. A candidate that is the same model with the same credential
   is refused.
 - The achieved rate is achieved runs divided by finished runs. Inconclusive and failed runs count as not

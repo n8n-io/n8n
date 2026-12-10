@@ -13,6 +13,7 @@ import { ReplayRecording, ReplayStore } from '@/modules/mcp-guard/replay-store';
 
 import {
 	ModelComparisonPlanner,
+	noCaseToReplay,
 	type ComparisonPlan,
 	type PlannedCase,
 } from './comparison-planner.service';
@@ -69,6 +70,9 @@ const sumKnown = (values: Array<number | null>): number | null => {
 export class ModelComparisonRunner {
 	private readonly jobs = new Map<string, RunningJob>();
 
+	/** The agents whose start is between its checks and its job. They count against the limits. */
+	private readonly starting = new Set<string>();
+
 	private sweepTimer: ReturnType<typeof setInterval> | undefined;
 
 	constructor(
@@ -93,18 +97,37 @@ export class ModelComparisonRunner {
 		agentId: string,
 		input: StartModelComparisonDto,
 	): Promise<{ id: string }> {
-		if (this.jobs.size >= MAX_RUNNING_COMPARISONS) {
+		// These checks and the reservation have no `await` between them, so two requests on this instance
+		// cannot both pass. Two mains can: each checks the database before the other one writes its row.
+		if (this.starting.has(agentId)) throw this.agentBusy();
+		if (this.jobs.size + this.starting.size >= MAX_RUNNING_COMPARISONS) {
 			throw new ConflictError(
 				'Too many model comparisons are running. Wait for one to end, then try again.',
 			);
 		}
+		this.starting.add(agentId);
+		try {
+			return await this.admit(user, projectId, agentId, input);
+		} finally {
+			this.starting.delete(agentId);
+		}
+	}
+
+	private agentBusy(): ConflictError {
+		return new ConflictError(
+			'This agent already has a model comparison running. Wait for it to end or cancel it.',
+		);
+	}
+
+	private async admit(
+		user: User,
+		projectId: string,
+		agentId: string,
+		input: StartModelComparisonDto,
+	): Promise<{ id: string }> {
 		// A comparison that lost its job must not block the agent.
 		await this.sweepStale();
-		if (await this.comparisons.hasUnfinished(agentId)) {
-			throw new ConflictError(
-				'This agent already has a model comparison running. Wait for it to end or cancel it.',
-			);
-		}
+		if (await this.comparisons.hasUnfinished(agentId)) throw this.agentBusy();
 		const plan = await this.planner.plan(user, projectId, agentId, input, { resolveGoals: false });
 		const comparison = await this.comparisons.create({
 			agentId,
@@ -239,6 +262,7 @@ export class ModelComparisonRunner {
 				job.plan.cases,
 			);
 			if (skipped.length > 0) await this.comparisons.update(comparisonId, { skipped });
+			if (cases.length === 0) throw noCaseToReplay(skipped);
 			const plan = { ...job.plan, cases };
 			const rows = signal.aborted
 				? []

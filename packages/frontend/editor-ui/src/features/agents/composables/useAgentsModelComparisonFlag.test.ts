@@ -34,11 +34,27 @@ describe('useAgentsModelComparisonFlag', () => {
 		expect(isFeatureEnabled).toHaveBeenCalledWith(AGENTS_MODEL_COMPARISON_FLAG);
 	});
 
-	it('waits for a pending flag evaluation before it answers', async () => {
-		state.value = true;
+	it('waits for a pending flag evaluation before it reads the flag', async () => {
+		// The flags are not evaluated yet: the flag reads as off until the wait ends.
+		state.value = false;
+		let evaluated: () => void = () => {};
+		waitForFeatureFlagsWithTimeout.mockImplementationOnce(
+			async () =>
+				await new Promise<null>((resolve) => {
+					evaluated = () => resolve(null);
+				}),
+		);
 
-		expect(await isAgentsModelComparisonFlagEnabledOnceEvaluated()).toBe(true);
+		const answer = isAgentsModelComparisonFlagEnabledOnceEvaluated();
+		await Promise.resolve();
 		expect(waitForFeatureFlagsWithTimeout).toHaveBeenCalledTimes(1);
+		expect(isFeatureEnabled).not.toHaveBeenCalled();
+
+		state.value = true;
+		evaluated();
+
+		expect(await answer).toBe(true);
+		expect(isFeatureEnabled).toHaveBeenCalledWith(AGENTS_MODEL_COMPARISON_FLAG);
 	});
 
 	it('fails closed when the flag is off after the wait', async () => {

@@ -342,6 +342,33 @@ describe('ModelComparisonPlanner', () => {
 			await expect(plan({})).rejects.toThrow(/The checker failed\./);
 		});
 
+		it('returns every case as skipped from resolveGoals, so the job can store them', async () => {
+			checker.check.mockResolvedValue({
+				status: 'error',
+				goal: null,
+				verdict: null,
+				reason: 'The checker failed.',
+				usage: null,
+				latencyMs: 1,
+			});
+			const planned = [
+				{
+					goldCaseId: 'c1',
+					threadId: 'thread-c1',
+					caseTitle: 'Message of c1',
+					goal: '',
+					userMessages: ['Message of c1'],
+				},
+			];
+
+			const result = await planner().resolveGoals(user, 'project-1', 'agent-1', planned);
+
+			expect(result.cases).toEqual([]);
+			expect(result.skipped).toEqual([
+				expect.objectContaining({ goldCaseId: 'c1', reason: 'The checker failed.' }),
+			]);
+		});
+
 		it('does not find goals and does not skip a case when goals are not resolved', async () => {
 			source.listForAgent.mockResolvedValue([goldRow('c1', { goal: null })]);
 

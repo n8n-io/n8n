@@ -1,4 +1,4 @@
-import { NotFoundError } from '@n8n/errors';
+import { ConflictError, NotFoundError } from '@n8n/errors';
 import type { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { mock } from 'vitest-mock-extended';
 
@@ -123,8 +123,9 @@ describe('ModelComparisonService', () => {
 		});
 
 		it('waits for the job of a running comparison to end, then removes it', async () => {
-			comparisons.find.mockResolvedValue(comparison('cmp-1', { status: 'running' }));
-			comparisons.remove.mockResolvedValue(true);
+			comparisons.find
+				.mockResolvedValueOnce(comparison('cmp-1', { status: 'running' }))
+				.mockResolvedValueOnce(comparison('cmp-1', { status: 'cancelled' }));
 			let ended = false;
 			runner.stop.mockImplementation(async () => {
 				await new Promise((resolve) => setTimeout(resolve, 10));
@@ -138,6 +139,27 @@ describe('ModelComparisonService', () => {
 			await service().remove('project-1', 'agent-1', 'cmp-1');
 
 			expect(runner.stop).toHaveBeenCalledWith('agent-1', 'cmp-1');
+			expect(comparisons.remove).toHaveBeenCalledWith('agent-1', 'cmp-1');
+		});
+
+		it('refuses a comparison that is still running after the stop, and removes nothing', async () => {
+			// The job did not end in time, or another main runs it.
+			comparisons.find.mockResolvedValue(comparison('cmp-1', { status: 'running' }));
+			runner.stop.mockResolvedValue();
+
+			await expect(service().remove('project-1', 'agent-1', 'cmp-1')).rejects.toThrow(
+				ConflictError,
+			);
+			expect(comparisons.remove).not.toHaveBeenCalled();
+		});
+
+		it('removes a finished comparison without stopping anything', async () => {
+			comparisons.find.mockResolvedValue(comparison('cmp-1', { status: 'completed' }));
+			comparisons.remove.mockResolvedValue(true);
+
+			await service().remove('project-1', 'agent-1', 'cmp-1');
+
+			expect(runner.stop).not.toHaveBeenCalled();
 			expect(comparisons.remove).toHaveBeenCalledWith('agent-1', 'cmp-1');
 		});
 	});

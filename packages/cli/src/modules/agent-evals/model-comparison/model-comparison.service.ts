@@ -1,6 +1,10 @@
-import type { ModelComparisonReport, ModelComparisonSummary } from '@n8n/api-types';
+import type {
+	ModelComparisonReport,
+	ModelComparisonStatus,
+	ModelComparisonSummary,
+} from '@n8n/api-types';
 import { Service } from '@n8n/di';
-import { NotFoundError } from '@n8n/errors';
+import { ConflictError, NotFoundError } from '@n8n/errors';
 
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 
@@ -13,6 +17,8 @@ import {
 	type ComparisonRow,
 } from '../repositories/model-comparison.repository';
 import { ModelComparisonRunRepository } from '../repositories/model-comparison-run.repository';
+
+const isUnfinished = (status: ModelComparisonStatus) => status === 'queued' || status === 'running';
 
 /** The read side of model comparisons: the report, the list, and removing a comparison. */
 @Service()
@@ -52,12 +58,21 @@ export class ModelComparisonService {
 
 	/**
 	 * Stops the job of a running comparison and waits for it to end, so that it writes no row after the
-	 * delete. The runs and the recordings go with the row.
+	 * delete. A comparison that is still unfinished after that is refused: its job did not end in time,
+	 * or another main runs it. The runs and the recordings go with the row.
 	 */
 	async remove(projectId: string, agentId: string, id: string): Promise<void> {
 		await assertAgentInProject(this.agents, projectId, agentId);
-		await this.findOrThrow(agentId, id);
-		await this.runner.stop(agentId, id);
+		const comparison = await this.findOrThrow(agentId, id);
+		if (isUnfinished(comparison.status)) {
+			await this.runner.stop(agentId, id);
+			const after = await this.findOrThrow(agentId, id);
+			if (isUnfinished(after.status)) {
+				throw new ConflictError(
+					'The comparison is still running. Cancel it, wait for it to end, then delete it.',
+				);
+			}
+		}
 		await this.comparisons.remove(agentId, id);
 	}
 

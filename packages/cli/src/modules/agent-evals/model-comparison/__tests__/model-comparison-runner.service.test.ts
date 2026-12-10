@@ -325,20 +325,26 @@ describe('ModelComparisonRunner', () => {
 		expect(comparisonStatuses().at(-1)).toBe('completed');
 	});
 
-	it('fails the comparison with the reason when no case has a goal', async () => {
-		planner.resolveGoals.mockRejectedValue(
-			new BadRequestError('No gold case to replay: no goal was found for any of them.'),
-		);
+	it('stores the skipped cases, then fails the comparison, when no case has a goal', async () => {
+		const skipped = [
+			{ goldCaseId: 'case-1', threadId: 'thread-1', caseTitle: 'Case', reason: 'No goal.' },
+		];
+		planner.resolveGoals.mockResolvedValue({ cases: [], skipped });
 
 		await start();
 		await finished();
 
+		expect(comparisons.update).toHaveBeenCalledWith('cmp-1', { skipped });
 		expect(comparisons.update).toHaveBeenCalledWith(
 			'cmp-1',
 			expect.objectContaining({
 				status: 'failed',
-				error: 'No gold case to replay: no goal was found for any of them.',
+				error: 'No gold case to replay: no goal was found for any of them. No goal.',
 			}),
+		);
+		const order = comparisons.update.mock.calls.map(([, patch]) => patch);
+		expect(order.findIndex((patch) => 'skipped' in patch)).toBeLessThan(
+			order.findIndex((patch) => patch.status === 'failed'),
 		);
 		expect(runs.insertMany).not.toHaveBeenCalled();
 		expect(conversationRun).not.toHaveBeenCalled();
@@ -381,6 +387,34 @@ describe('ModelComparisonRunner', () => {
 			expect(comparisons.markStaleAsFailed.mock.invocationCallOrder[0]).toBeLessThan(
 				comparisons.hasUnfinished.mock.invocationCallOrder[0],
 			);
+		});
+
+		it('refuses a second start of an agent that comes while the first one is still checked', async () => {
+			// The first start has not written its row yet, so the database check passes for both.
+			const [first, second] = await Promise.allSettled([start(), start()]);
+
+			expect(first.status).toBe('fulfilled');
+			expect(second).toMatchObject({ status: 'rejected', reason: expect.any(ConflictError) });
+			expect(comparisons.create).toHaveBeenCalledTimes(1);
+			await finished();
+		});
+
+		it('counts the starts that are still checked against MAX_RUNNING_COMPARISONS', async () => {
+			const release = hold();
+			let next = 0;
+			comparisons.create.mockImplementation(async () => ({ id: `cmp-${next++}` }) as ComparisonRow);
+
+			const results = await Promise.allSettled(
+				Array.from(
+					{ length: MAX_RUNNING_COMPARISONS + 1 },
+					async (_, index) =>
+						await runner().start(user, 'project-1', `agent-${index}`, { models: [CANDIDATE] }),
+				),
+			);
+
+			expect(results.filter(({ status }) => status === 'rejected')).toHaveLength(1);
+			expect(comparisons.create).toHaveBeenCalledTimes(MAX_RUNNING_COMPARISONS);
+			release();
 		});
 
 		it('refuses a comparison when MAX_RUNNING_COMPARISONS jobs run on this instance', async () => {
@@ -778,8 +812,12 @@ describe('ModelComparisonRunner', () => {
 		});
 
 		it('stops waiting after STOP_TIMEOUT_MS when the job does not end', async () => {
-			// The run ignores the abort.
-			behavior = async () => await new Promise<void>(() => {});
+			// The run ignores the abort until the test releases it.
+			let release: () => void = () => {};
+			const gate = new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			behavior = async () => await gate;
 			await start();
 			await vi.waitFor(() => expect(calls).toBe(1));
 			vi.useFakeTimers({ toFake: ['setTimeout'] });
@@ -795,6 +833,11 @@ describe('ModelComparisonRunner', () => {
 				'[ModelComparison] A cancelled job did not end in time',
 				{ comparisonId: 'cmp-1' },
 			);
+			expect(comparisonStatuses()).not.toContain('cancelled');
+
+			// The job ends when its run ends, so the test leaves no work behind.
+			release();
+			await vi.waitFor(() => expect(comparisonStatuses().at(-1)).toBe('cancelled'));
 		});
 	});
 

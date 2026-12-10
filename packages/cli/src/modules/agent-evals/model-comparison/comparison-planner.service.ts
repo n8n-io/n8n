@@ -50,6 +50,14 @@ export interface ComparisonPlan {
 
 type GoalOutcome = { goal: string } | { reason: string };
 
+/** The error when no gold case has a goal. It names up to three of the reasons. */
+export function noCaseToReplay(skipped: SkippedCase[]): BadRequestError {
+	const reasons = [...new Set(skipped.map(({ reason }) => reason))].slice(0, MAX_SKIP_REASONS);
+	return new BadRequestError(
+		`No gold case to replay: no goal was found for any of them. ${reasons.join(' ')}`.trim(),
+	);
+}
+
 /**
  * Checks a request for a model comparison and turns it into a plan: the baseline, the candidates, the
  * cases to replay and the number of runs. It throws a `BadRequestError` with a reason for a request
@@ -132,6 +140,7 @@ export class ModelComparisonPlanner {
 		const { cases, skipped } = options.resolveGoals
 			? await this.resolveGoals(user, projectId, agentId, planned)
 			: { cases: planned, skipped: [] };
+		if (cases.length === 0) throw noCaseToReplay(skipped);
 
 		return {
 			baseline,
@@ -191,8 +200,8 @@ export class ModelComparisonPlanner {
 
 	/**
 	 * Finds the missing goals of the cases. A case whose goal stays unknown is skipped with a reason. It
-	 * can call a model for each case, so a comparison does it in its job, not in the request. It throws a
-	 * `BadRequestError` when no case is left.
+	 * can call a model for each case, so a comparison does it in its job, not in the request. No case
+	 * can be left: see `noCaseToReplay`.
 	 */
 	async resolveGoals(
 		user: User,
@@ -220,12 +229,6 @@ export class ModelComparisonPlanner {
 				});
 			}
 		});
-		if (cases.length === 0) {
-			const reasons = [...new Set(skipped.map(({ reason }) => reason))].slice(0, MAX_SKIP_REASONS);
-			throw new BadRequestError(
-				`No gold case to replay: no goal was found for any of them. ${reasons.join(' ')}`.trim(),
-			);
-		}
 		return { cases, skipped };
 	}
 
