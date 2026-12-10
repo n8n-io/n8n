@@ -178,6 +178,12 @@ export type SkillSaveResponse = {
 	skillHash: string;
 };
 
+/** User text and an automatic explanation. Neither is part of the saved content. */
+export type SkillVersionNote = {
+	user?: string;
+	system?: { type: 'imported' } | { type: 'import-kept-current'; previousVersion: number };
+};
+
 /** One saved version of a skill, without its content. */
 export type SkillVersionSummary = {
 	id: string;
@@ -185,6 +191,7 @@ export type SkillVersionSummary = {
 	/** Null when the user is unknown or no longer exists. */
 	createdBy: SkillUserDto | null;
 	createdAt: string;
+	versionNote: SkillVersionNote | null;
 };
 
 /** One row of the version list. */

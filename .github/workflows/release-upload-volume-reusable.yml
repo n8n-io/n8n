@@ -30,14 +30,16 @@ jobs:
           path: ${{ runner.temp }}/volume-release
 
       - name: Attest the volume archive
+        id: attest
         uses: actions/attest@59d89421af93a897026c735860bf21b6eb4f7b26 # v4.1.0
         with:
           subject-path: ${{ runner.temp }}/volume-release/*.tar.gz
 
-      - name: Attach archive without replacing an existing asset
+      - name: Attach archive and attestation bundle without replacing existing assets
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
+          BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
         run: |
           shopt -s nullglob
           archives=("$RUNNER_TEMP"/volume-release/*.tar.gz)
@@ -45,13 +47,38 @@ jobs:
             echo 'Expected exactly one volume archive' >&2
             exit 1
           fi
+          if [[ -z "$BUNDLE_PATH" || ! -s "$BUNDLE_PATH" ]]; then
+            echo 'Expected a non-empty attestation bundle' >&2
+            exit 1
+          fi
+          jq -e . "$BUNDLE_PATH" > /dev/null
           archive=${archives[0]}
           asset=${archive##*/}
+          bundle_asset="${asset}.sigstore.json"
+          bundle_file="$RUNNER_TEMP/volume-release/$bundle_asset"
           digest="sha256:$(sha256sum "$archive" | cut -d ' ' -f 1)"
           release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")
           existing=$(jq -r --arg name "$asset" '.assets[] | select(.name == $name) | .digest // "missing digest"' <<< "$release")
+          existing_bundle=$(jq -r --arg name "$bundle_asset" '.assets[] | select(.name == $name) | .name' <<< "$release")
           case "$existing" in
-            "$digest") echo "$asset is already attached with the expected digest" ;;
-            '') gh release upload "$RELEASE_TAG" "$archive" --repo "$GITHUB_REPOSITORY" ;;
-            *) echo "Refusing to replace $asset ($existing != $digest)" >&2; exit 1 ;;
+            "$digest")
+              echo "$asset is already attached with the expected digest"
+              ;;
+            '')
+              if [[ -n "$existing_bundle" ]]; then
+                echo "Refusing to replace $bundle_asset without matching $asset" >&2
+                exit 1
+              fi
+              gh release upload "$RELEASE_TAG" "$archive" --repo "$GITHUB_REPOSITORY"
+              ;;
+            *)
+              echo "Refusing to replace $asset ($existing != $digest)" >&2
+              exit 1
+              ;;
           esac
+          if [[ -n "$existing_bundle" ]]; then
+            echo "$bundle_asset is already attached"
+          else
+            cp "$BUNDLE_PATH" "$bundle_file"
+            gh release upload "$RELEASE_TAG" "$bundle_file" --repo "$GITHUB_REPOSITORY"
+          fi

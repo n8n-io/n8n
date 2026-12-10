@@ -1,3 +1,4 @@
+import type { EventService } from '@n8n/backend-services';
 import type { AgentTraceCollectionService } from '@/modules/agents/agent-trace-collection.service';
 import { AgentProjectDeletionRepository } from '@/modules/agents/repositories/agent-project-deletion.repository';
 import type {
@@ -33,7 +34,6 @@ import type { ErrorReporter, StorageConfig } from 'n8n-core';
 import { jsonParse } from 'n8n-workflow';
 import { createRequire } from 'node:module';
 import { v4 as uuid } from 'uuid';
-import type { EventService } from '@n8n/backend-services';
 import { mock } from 'vitest-mock-extended';
 import { z } from 'zod';
 
@@ -335,6 +335,7 @@ describe('AgentExecutionRepository', () => {
 				mock<AgentToolApprovalService>(),
 				mock<AgentKnowledgeUsageTracker>(),
 				mock<AgentSandboxFilesService>(),
+				mock<EventService>(),
 			),
 		};
 	}
