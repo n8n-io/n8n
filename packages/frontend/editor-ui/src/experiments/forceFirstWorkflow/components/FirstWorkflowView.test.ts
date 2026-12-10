@@ -95,6 +95,17 @@ describe('FirstWorkflowView', () => {
 		expect(view.getByTestId('first-workflow-option-slack')).toBeInTheDocument();
 	});
 
+	it('records what the user pressed in the chat as their answer', async () => {
+		const view = renderView();
+		await answerUpToTheMailbox(view);
+
+		// The connect card is gone after the skip, so the only text left is the user's message.
+		await fireEvent.click(view.getByTestId('first-workflow-connect-skip'));
+
+		await waitFor(() => expect(view.getByText('Skip for now')).toBeInTheDocument());
+		expect(view.getByText('Gmail')).toBeInTheDocument();
+	});
+
 	it('goes back from the mailbox step to the provider question', async () => {
 		const view = renderView();
 		await answerUpToTheMailbox(view);
@@ -137,6 +148,8 @@ describe('FirstWorkflowView', () => {
 			await waitFor(() => expect(view.getByTestId('first-workflow-publish')).toBeInTheDocument());
 			expect(view.getByTestId('first-workflow-edit')).toBeInTheDocument();
 			expect(view.queryByTestId('first-workflow-test-button')).not.toBeInTheDocument();
+			// The test button is gone, so this is the user's message in the chat.
+			expect(view.getByText('Test workflow')).toBeInTheDocument();
 		});
 
 		it('offers only Edit after a failed test', async () => {
