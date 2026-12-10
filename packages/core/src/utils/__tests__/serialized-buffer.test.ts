@@ -298,3 +298,26 @@ describe('shared subtrees', () => {
 		expect(revivedCursor.payload.toString()).toBe('leaf');
 	});
 });
+
+describe('user data that resembles a serialized buffer', () => {
+	it('keeps a record with an extra field', () => {
+		const record = { type: 'Buffer', data: [65], label: 'sample' };
+		const wire = JSON.parse(JSON.stringify(serializeBuffers([{ record }])));
+
+		expect(isSerializedBuffer(record)).toBe(false);
+		expect(reviveBuffers(wire)).toEqual([{ record }]);
+	});
+
+	it('respects toJSON without reading the properties it excludes', () => {
+		const payload = {
+			toJSON() {
+				return { id: 7 };
+			},
+			get optional() {
+				throw new Error('optional was read');
+			},
+		};
+
+		expect(JSON.stringify(serializeBuffers([payload]))).toBe('[{"id":7}]');
+	});
+});

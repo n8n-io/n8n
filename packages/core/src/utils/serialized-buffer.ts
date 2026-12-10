@@ -31,7 +31,12 @@ function isBase64Buffer(candidate: object): candidate is Base64Buffer {
 }
 
 function isByteArrayBuffer(candidate: object): candidate is ByteArrayBuffer {
+	// `base64` is tolerated because a payload can carry both encodings, but any other key
+	// means user data that happens to start with the same two fields, such as
+	// `{ type: 'Buffer', data: [65], label: 'sample' }`.
+	const keys = Object.keys(candidate);
 	return (
+		keys.every((key) => key === 'type' || key === 'data' || key === 'base64') &&
 		'type' in candidate &&
 		candidate.type === 'Buffer' &&
 		'data' in candidate &&
@@ -64,7 +69,7 @@ export const MAX_BUFFER_NESTING_DEPTH = 32;
  * Containers without a transformed descendant are returned as-is, so payloads without
  * buffers are not copied.
  */
-const IN_PROGRESS = Symbol("inProgress");
+const IN_PROGRESS = Symbol('inProgress');
 
 type WalkResult = { value: unknown; truncated: boolean };
 type BudgetCache = Map<number, WalkResult | typeof IN_PROGRESS>;
@@ -101,6 +106,13 @@ function walkNested(
 	const budget = MAX_BUFFER_NESTING_DEPTH - depth;
 	const cached = cachedForBudget(seen.get(value as object), budget);
 	if (cached) return cached;
+
+	// JSON.stringify replaces an object with the result of its `toJSON` before reading any
+	// property. Walking the original would evaluate getters `toJSON` deliberately excludes.
+	if (isObjectLiteral(value) && typeof value.toJSON === 'function') {
+		const jsonValue = value.toJSON();
+		if (jsonValue !== value) return walkNested(jsonValue, depth, transform, seen, path);
+	}
 
 	const isContainer = Array.isArray(value) || isObjectLiteral(value);
 	if (budget <= 0) {
