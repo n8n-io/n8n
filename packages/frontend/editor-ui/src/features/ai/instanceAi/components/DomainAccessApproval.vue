@@ -81,7 +81,10 @@ const persistentLabel = computed(() => {
 });
 
 // Mirrors the floating-approval layout: persistent option first, single-use
-// allow next, deny last. Destructive hides the persistent row by design.
+// allow next, deny last. Destructive hides the persistent row by design. A
+// card with a runtime destination hides it too, also for the known domains on
+// that card: one answer covers the whole card, and "Always allow" must not
+// look like it covers the runtime destination.
 const options = computed<ApprovalOption[]>(() => {
 	const list: ApprovalOption[] = [];
 	if (!isDestructive.value && !hasRuntimeRequest.value) {

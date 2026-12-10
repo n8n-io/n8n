@@ -2642,9 +2642,17 @@ describe('workflow_builder_verify_built_workflow tool — request hosts', () => 
 			remediation: { reason: 'request_host_denied' },
 		});
 		expect(ctx.domainContext.executionService.run).not.toHaveBeenCalled();
-		expect(ctx.workflowTaskService.reportVerificationVerdict).toHaveBeenCalledWith(
-			expect.objectContaining({ verdict: 'failed_terminal' }),
+		// The denial is not saved on the work item, so a later call asks again.
+		expect(ctx.workflowTaskService.reportVerificationVerdict).not.toHaveBeenCalled();
+		expect(ctx.workflowTaskService.updateBuildOutcome).not.toHaveBeenCalled();
+
+		const nextCard = await executeTool(
+			tool,
+			{ workItemId: 'wi-1', workflowId: 'wf-1' },
+			{ suspend },
 		);
+		expect(nextCard).toMatchObject({ domainAccess: { host: 'api.example.com' } });
+		expect(suspend).toHaveBeenCalledTimes(2);
 	});
 
 	it('asks about a request whose destination is known only at runtime', async () => {

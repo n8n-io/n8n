@@ -201,7 +201,7 @@ export async function gateRequestHosts(args: {
 				reason: 'request_host_denied',
 				guidance:
 					'Verification was not run because the user did not allow the requests that the workflow sends. ' +
-					'Do not retry verification. Tell the user that the workflow was not tested.',
+					'Tell the user that the workflow was not tested. Retry verification only when the user asks for it.',
 			};
 		}
 		// One decision covers every request that the card listed.

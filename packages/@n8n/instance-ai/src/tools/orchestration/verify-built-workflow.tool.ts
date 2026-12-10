@@ -344,6 +344,7 @@ export function createVerifyBuiltWorkflowTool(context: OrchestrationContext) {
 
 			if (hostGate.kind === 'suspend') return await ctx.suspend(hostGate.payload);
 			if (hostGate.kind === 'blocked') {
+				// The user can change the answer later, so a later call must ask again.
 				return await handleBlockedVerification({
 					input: resolvedInput,
 					context,
@@ -351,6 +352,7 @@ export function createVerifyBuiltWorkflowTool(context: OrchestrationContext) {
 					workflowId,
 					reason: hostGate.reason,
 					guidance: hostGate.guidance,
+					persist: false,
 				});
 			}
 			const { prepared } = inputCheck;

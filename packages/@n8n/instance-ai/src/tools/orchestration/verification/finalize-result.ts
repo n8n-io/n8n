@@ -43,9 +43,22 @@ export async function handleBlockedVerification(args: {
 	reason: string;
 	guidance: string;
 	nodesNotReached?: string[];
+	/**
+	 * False when a later call can succeed without a rebuild, for example after
+	 * the user changes an answer. Then the block is not saved on the work item.
+	 */
+	persist?: boolean;
 }): Promise<VerifyBuiltWorkflowOutput> {
-	const { input, context, workflowTaskService, workflowId, reason, guidance, nodesNotReached } =
-		args;
+	const {
+		input,
+		context,
+		workflowTaskService,
+		workflowId,
+		reason,
+		guidance,
+		nodesNotReached,
+		persist = true,
+	} = args;
 	const remediation = createRemediation({
 		category: 'blocked',
 		shouldEdit: false,
@@ -57,6 +70,16 @@ export async function handleBlockedVerification(args: {
 		workflowId,
 		reason,
 	});
+	if (!persist) {
+		return {
+			success: false,
+			resolvedWorkItemId: input.workItemId,
+			status: 'unknown',
+			error: guidance,
+			remediation,
+			guidance,
+		};
+	}
 	try {
 		await workflowTaskService.updateBuildOutcome(input.workItemId, {
 			remediation,
