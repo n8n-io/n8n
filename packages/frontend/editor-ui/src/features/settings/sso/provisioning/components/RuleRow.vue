@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { computed } from 'vue';
-import { N8nIcon, N8nTooltip } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nIcon, N8nSelect2, N8nTooltip } from '@n8n/design-system';
+import type { SelectOptionBase, SelectValue } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import type {
 	RoleMappingRuleResponse,
@@ -43,6 +43,18 @@ const selectedProjectNames = computed(() => {
 		.map((p) => p.name)
 		.join(', ');
 });
+
+const projectItems = computed<SelectOptionBase[]>(() =>
+	props.projects.map((project) => ({
+		value: project.id,
+		label: project.name,
+	})),
+);
+
+function onProjectIdsChange(value: SelectValue[] | undefined) {
+	const projectIds = (value ?? []).filter((entry): entry is string => typeof entry === 'string');
+	emit('update', props.rule.id, { projectIds });
+}
 </script>
 <template>
 	<div :class="[$style.row, { [$style.disabled]: props.disabled }]" data-test-id="rule-row">
@@ -88,29 +100,23 @@ const selectedProjectNames = computed(() => {
 		</div>
 		<div v-if="props.type === 'project'" :class="$style.cellProject">
 			<span :class="$style.label">in</span>
-			<N8nTooltip :content="selectedProjectNames" :disabled="!selectedProjectNames" placement="top">
-				<N8nSelect
-					:model-value="props.rule.projectIds"
-					size="small"
-					multiple
-					collapse-tags
-					:collapse-tags-tooltip="false"
-					:disabled="props.disabled"
-					placeholder="Select proj..."
-					data-test-id="rule-project-select"
-					@update:model-value="
-						emit('update', props.rule.id, {
-							projectIds: ($event as string[]) ?? [],
-						})
-					"
-				>
-					<N8nOption
-						v-for="project in props.projects"
-						:key="project.id"
-						:label="project.name"
-						:value="project.id"
+			<N8nTooltip
+				as-child
+				:content="selectedProjectNames"
+				:disabled="!selectedProjectNames"
+				placement="top"
+			>
+				<div :class="$style.projectSelect">
+					<N8nSelect2
+						:items="projectItems"
+						:model-value="props.rule.projectIds"
+						multiple
+						:disabled="props.disabled"
+						placeholder="Select proj..."
+						data-test-id="rule-project-select"
+						@update:model-value="onProjectIdsChange"
 					/>
-				</N8nSelect>
+				</div>
 			</N8nTooltip>
 		</div>
 		<div :class="$style.cellAction">
@@ -186,6 +192,12 @@ const selectedProjectNames = computed(() => {
 	gap: var(--spacing--2xs);
 	padding: 0 var(--spacing--2xs);
 	flex-shrink: 0;
+}
+
+.projectSelect {
+	// A definite width lets the full-width trigger ellipsize joined project names.
+	width: var(--spacing--5xl);
+	min-width: 0;
 }
 
 .cellRole {

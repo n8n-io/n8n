@@ -4,8 +4,7 @@ import { MODAL_CONFIRM } from '@/app/constants';
 import { SupportedProtocols, useSSOStore } from '../sso.store';
 import { useI18n } from '@n8n/i18n';
 
-import { N8nInput } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nInput, N8nSelect2, type SelectOptionBase, type SelectValue } from '@n8n/design-system';
 import { computed, onMounted, ref } from 'vue';
 import { useToast } from '@n8n/composables/useToast';
 import { useMessage } from '@/app/composables/useMessage';
@@ -15,6 +14,7 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { type OidcConfigDto } from '@n8n/api-types';
 import ConfirmProvisioningDialog from '../provisioning/components/ConfirmProvisioningDialog.vue';
+import EnabledStateDot from './EnabledStateDot.vue';
 import RoleMappingRuleEditor from '../provisioning/components/RoleMappingRuleEditor.vue';
 import UserRoleProvisioningDropdown from '../provisioning/components/UserRoleProvisioningDropdown.vue';
 import { openSafeUrl } from '@/app/utils/htmlUtils';
@@ -53,9 +53,16 @@ type PromptType = 'login' | 'none' | 'consent' | 'select_account' | 'create';
 
 const prompt = ref<PromptType>('select_account');
 
-const handlePromptChange = (value: PromptType) => {
-	prompt.value = value;
-};
+const enabledDisabledItems = [
+	{ value: 'enabled', label: 'Enabled' },
+	{ value: 'disabled', label: 'Disabled' },
+] satisfies Array<SelectOptionBase<'enabled' | 'disabled'>>;
+
+const [enabledItem, disabledItem] = enabledDisabledItems;
+
+function onEnabledToggle(value: SelectValue | undefined, assign: (enabled: boolean) => void) {
+	assign(value === enabledItem.value);
+}
 
 type PromptDescription = {
 	label: string;
@@ -338,20 +345,13 @@ onMounted(async () => {
 			</div>
 			<div :class="$style.group">
 				<label>Prompt</label>
-				<N8nSelect
-					:model-value="prompt"
+				<N8nSelect2
+					v-model="prompt"
+					:items="promptDescriptions"
+					size="large"
 					:disabled="isSsoManagedByEnv"
 					data-test-id="oidc-prompt"
-					@update:model-value="handlePromptChange"
-				>
-					<N8nOption
-						v-for="option in promptDescriptions"
-						:key="option.value"
-						:label="option.label"
-						data-test-id="oidc-prompt-filter-option"
-						:value="option.value"
-					/>
-				</N8nSelect>
+				/>
 				<small>The prompt parameter to use when authenticating with the OIDC provider</small>
 			</div>
 		</div>
@@ -425,19 +425,20 @@ onMounted(async () => {
 					<small>Allow users to sign in through your identity provider</small>
 				</div>
 				<div :class="$style.settingsItemControl">
-					<N8nSelect
-						:model-value="ssoStore.isOidcLoginEnabled ? 'enabled' : 'disabled'"
+					<N8nSelect2
+						:model-value="ssoStore.isOidcLoginEnabled ? enabledItem.value : disabledItem.value"
+						:items="enabledDisabledItems"
 						size="medium"
 						data-test-id="sso-oidc-toggle"
 						:disabled="isSsoManagedByEnv"
-						@update:model-value="ssoStore.isOidcLoginEnabled = $event === 'enabled'"
+						@update:model-value="
+							onEnabledToggle($event, (enabled) => (ssoStore.isOidcLoginEnabled = enabled))
+						"
 					>
-						<template #prefix>
-							<span v-if="ssoStore.isOidcLoginEnabled" :class="$style.greenDot" />
+						<template #item-leading="{ item }">
+							<EnabledStateDot :enabled="item.value === 'enabled'" />
 						</template>
-						<N8nOption value="enabled" label="Enabled" data-test-id="sso-oidc-toggle-option" />
-						<N8nOption value="disabled" label="Disabled" data-test-id="sso-oidc-toggle-option" />
-					</N8nSelect>
+					</N8nSelect2>
 				</div>
 			</div>
 			<div :class="$style.settingsItem">
@@ -446,19 +447,20 @@ onMounted(async () => {
 					<small>Also end your session at the identity provider when signing out of n8n</small>
 				</div>
 				<div :class="$style.settingsItemControl">
-					<N8nSelect
-						:model-value="rpInitiatedLogoutEnabled ? 'enabled' : 'disabled'"
+					<N8nSelect2
+						:model-value="rpInitiatedLogoutEnabled ? enabledItem.value : disabledItem.value"
+						:items="enabledDisabledItems"
 						size="medium"
 						data-test-id="sso-oidc-logout-toggle"
 						:disabled="isSsoManagedByEnv"
-						@update:model-value="rpInitiatedLogoutEnabled = $event === 'enabled'"
+						@update:model-value="
+							onEnabledToggle($event, (enabled) => (rpInitiatedLogoutEnabled = enabled))
+						"
 					>
-						<template #prefix>
-							<span v-if="rpInitiatedLogoutEnabled" :class="$style.greenDot" />
+						<template #item-leading="{ item }">
+							<EnabledStateDot :enabled="item.value === 'enabled'" />
 						</template>
-						<N8nOption value="enabled" label="Enabled" />
-						<N8nOption value="disabled" label="Disabled" />
-					</N8nSelect>
+					</N8nSelect2>
 				</div>
 			</div>
 		</div>
