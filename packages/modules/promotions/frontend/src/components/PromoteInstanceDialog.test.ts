@@ -1,5 +1,5 @@
 import type { PromotionPromoteCheck } from '@n8n/api-types';
-import { createComponentRenderer } from '@n8n/frontend-test-utils';
+import { createComponentRenderer, waitAllPromises } from '@n8n/frontend-test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import { waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
@@ -75,6 +75,50 @@ describe('PromoteInstanceDialog', () => {
 			expect(api.promotePackage).toHaveBeenCalledWith(expect.anything(), 'environment-1', {}),
 		);
 	});
+
+	// LIGO-1659: Each Git setup must name the destination environment in the dialog body.
+	it.each([
+		{
+			setup: 'Generic Git pushing directly to the base branch',
+			providerType: 'git' as const,
+			createBranchOnPromotion: false,
+		},
+		{
+			setup: 'GitLab pushing directly to the base branch',
+			providerType: 'gitlab' as const,
+			createBranchOnPromotion: false,
+		},
+		{
+			setup: 'Generic Git creating a new branch',
+			providerType: 'git' as const,
+			createBranchOnPromotion: true,
+		},
+		{
+			setup: 'GitLab opening a merge request',
+			providerType: 'gitlab' as const,
+			createBranchOnPromotion: true,
+		},
+	])(
+		'names the destination environment in the dialog body for $setup',
+		async ({ providerType, createBranchOnPromotion }) => {
+			const { findByRole, findByTestId } = renderComponent({
+				props: {
+					environmentName: 'Staging',
+					baseBranchName: 'release',
+					providerType,
+					createBranchOnPromotion,
+				},
+			});
+
+			const dialog = await findByTestId('promote-instance-dialog');
+			await waitAllPromises();
+			expect(await findByRole('heading', { name: 'Promote changes to Staging' })).toBeVisible();
+
+			// The heading already names the environment, so inspect the visible dialog body itself.
+			const body = dialog.querySelector('[data-slot="dialog-body"]');
+			expect(body).toHaveTextContent('Staging');
+		},
+	);
 
 	it('promotes with the trimmed message and shows the result in the dialog', async () => {
 		api.promotePackage.mockResolvedValue(promoteResult('main'));

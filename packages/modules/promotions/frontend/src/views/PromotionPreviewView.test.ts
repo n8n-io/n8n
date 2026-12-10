@@ -944,6 +944,51 @@ describe('PromotionPreviewView', () => {
 		expect(api.promoteProjectSelection).not.toHaveBeenCalled();
 	});
 
+	// LIGO-1659: Each Git setup must name the destination environment in the promote dialog body.
+	it.each([
+		{
+			setup: 'Generic Git pushing directly to the base branch',
+			providerType: 'git' as const,
+			createBranchOnPromotion: false,
+		},
+		{
+			setup: 'GitLab pushing directly to the base branch',
+			providerType: 'gitlab' as const,
+			createBranchOnPromotion: false,
+		},
+		{
+			setup: 'Generic Git creating a new branch',
+			providerType: 'git' as const,
+			createBranchOnPromotion: true,
+		},
+		{
+			setup: 'GitLab opening a merge request',
+			providerType: 'gitlab' as const,
+			createBranchOnPromotion: true,
+		},
+	])(
+		'should name the destination environment in the promote dialog body for $setup',
+		async ({ providerType, createBranchOnPromotion }) => {
+			const preview = billingPreview();
+			vi.mocked(api.getPromotionPreview).mockResolvedValue({
+				...preview,
+				source: { ...preview.source, branchName: 'release' },
+				environment: { name: 'Staging', providerType, createBranchOnPromotion },
+			});
+
+			const { getByRole, getByTestId } = await render();
+			expect(
+				getByRole('heading', { level: 1, name: 'Promote Billing changes to Staging' }),
+			).toBeVisible();
+
+			await userEvent.click(getByTestId('promotion-preview-submit'));
+			const dialog = getByTestId('promote-selection-dialog');
+			const body = dialog.querySelector('[data-slot="dialog-body"]');
+
+			expect(body).toHaveTextContent('Staging');
+		},
+	);
+
 	it('should keep the promotion toast open and link the merge request', async () => {
 		vi.mocked(api.promoteProjectSelection).mockResolvedValue(
 			promoted({
