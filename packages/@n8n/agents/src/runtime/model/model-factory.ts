@@ -7,6 +7,7 @@ import {
 	getAzureFoundryOrigin,
 	isOpenAiCustomEndpoint,
 } from '@n8n/ai-utilities/model-discovery';
+import { isAwsBedrockAnthropicModel } from '@n8n/api-types';
 import type { ClientOAuth2Options } from '@n8n/client-oauth2';
 import { isRecord } from '@n8n/utils/is-record';
 import type * as AiSdk from 'ai';
@@ -370,21 +371,24 @@ export function usesOfficialAnthropicApi(model: ModelConfig): boolean {
  * model id, for example a gateway alias, and no default limit in the runtime.
  * The Anthropic SDK gives such a name an output limit of 4096 tokens. It reads
  * a name with `claude-` in it (case-sensitive) as a Claude model, and uses the
- * limit of that model family.
+ * limit of that model family. Claude on Bedrock counts too: the Bedrock SDK
+ * sends a fixed thinking budget plus 4096 tokens, or no limit.
  */
 export function usesAnthropicSdkOutputLimit(model: ModelConfig): boolean {
 	const modelId = getModelIdString(model);
 	return (
-		modelId.startsWith('anthropic/') &&
-		!modelId.includes('claude-') &&
-		resolveDefaultMaxOutputTokens(modelId) === undefined
+		isAwsBedrockAnthropicModel(modelId) ||
+		(modelId.startsWith('anthropic/') &&
+			!modelId.includes('claude-') &&
+			resolveDefaultMaxOutputTokens(modelId) === undefined)
 	);
 }
 
 /** Whether a model accepts the stable and volatile prompt sections as separate system messages. */
 export function supportsSplitSystemMessages(model: ModelConfig): boolean {
 	const modelId = getModelIdString(model);
-	if (isAnthropicMessagesProvider(modelId)) return true;
+	// Bedrock joins leading system messages into one system list, with the cache point between them.
+	if (isAnthropicMessagesProvider(modelId) || isAwsBedrockAnthropicModel(modelId)) return true;
 	switch (modelId.split('/')[0]) {
 		case 'openrouter':
 			return true;
@@ -746,12 +750,11 @@ const LANGUAGE_PROVIDERS: ProviderRegistry = {
 			const { createAmazonBedrock } =
 				require('@ai-sdk/amazon-bedrock') as typeof import('@ai-sdk/amazon-bedrock');
 			return createAmazonBedrock({
+				...creds,
 				// An empty key stops the SDK from reading AWS_BEARER_TOKEN_BEDROCK from the process env.
 				apiKey: '',
-				region: creds.region,
-				accessKeyId: creds.accessKeyId,
-				secretAccessKey: creds.secretAccessKey,
-				sessionToken: creds.sessionToken,
+				// An empty base URL means the regional endpoint that the SDK builds from the region.
+				baseURL: creds.baseURL || undefined,
 				fetch,
 			})(model);
 		},

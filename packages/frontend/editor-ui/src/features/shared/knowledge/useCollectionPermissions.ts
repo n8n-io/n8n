@@ -28,6 +28,10 @@ export function useCollectionPermissions() {
 
 	const canCreate = computed(() => creatableProjects.value.length > 0);
 
+	function canCreateIn(projectId: string): boolean {
+		return creatableProjects.value.some((project) => project.id === projectId);
+	}
+
 	function projectScopes(projectId: string) {
 		const personal = projectsStore.personalProject;
 		if (personal?.id === projectId) {
@@ -47,5 +51,5 @@ export function useCollectionPermissions() {
 		return hasUpdateScope(projectScopes(collection.homeProject.id));
 	}
 
-	return { creatableProjects, canCreate, canChange };
+	return { creatableProjects, canCreate, canCreateIn, canChange };
 }

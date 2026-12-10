@@ -35,10 +35,10 @@ import { useAgentProjectBreadcrumb } from '@/features/agents/composables/useAgen
 import type { KnowledgeFileSummary } from '@/features/agents/utils/knowledgeFile';
 import ProjectIcon from '@/features/collaboration/projects/components/ProjectIcon.vue';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import { useCollectionsStore } from '@/features/settings/context/collections.store';
-import CollectionModal from '@/features/settings/context/components/CollectionModal.vue';
+import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
+import CollectionModal from '@/features/shared/knowledge/CollectionModal.vue';
 import DeleteCollectionDialog from '@/features/settings/context/components/DeleteCollectionDialog.vue';
-import { useCollectionPermissions } from '@/features/settings/context/composables/useCollectionPermissions';
+import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
 import { useKnowledgeUploadChecks } from '@/features/shared/knowledge/useKnowledgeUploadChecks';
 
 const COLLECTIONS_CRUMB = 'collections';

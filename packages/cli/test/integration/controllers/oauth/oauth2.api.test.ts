@@ -1,18 +1,26 @@
-import { createTeamProject, linkUserToProject, testDb } from '@n8n/backend-test-utils';
+// Global mocks in test/setup-mocks.ts replace `node:fs` with vi auto-mocks,
+// which breaks express view lookup when rendering the OAuth2 callback templates.
+vi.unmock('node:fs');
+
+import { Logger } from '@n8n/backend-common';
 import { SsrfProtectionService } from '@n8n/backend-network';
-import { SsrfProtectionConfig } from '@n8n/config';
+import { CacheService } from '@n8n/backend-services';
+import { createTeamProject, linkUserToProject, testDb } from '@n8n/backend-test-utils';
+import { GlobalConfig, InstanceSettingsConfig, SsrfProtectionConfig } from '@n8n/config';
 import type { CredentialsEntity, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { response as Response } from 'express';
+import { parseHTML } from 'linkedom';
 import { Cipher } from 'n8n-core';
 import nock from 'nock';
 import { parse as parseQs } from 'querystring';
 
+import { TEMPLATES_DIR } from '@/constants';
 import { CredentialsHelper } from '@/credentials-helper';
 import { ExternalHooks } from '@/external-hooks';
 import { OauthService, type OauthFlowState } from '@/oauth/oauth.service';
 import { MAX_CSRF_AGE } from '@/oauth/types';
-import { CacheService } from '@n8n/backend-services';
+import { createHandlebarsEngine } from '@/utils/handlebars.util';
 import {
 	decryptCredentialData,
 	getCredentialById,
@@ -631,6 +639,12 @@ describe('OAuth2 API', () => {
 	});
 
 	describe('callback error detail', () => {
+		beforeAll(() => {
+			testServer.app.engine('handlebars', createHandlebarsEngine());
+			testServer.app.set('view engine', 'handlebars');
+			testServer.app.set('views', TEMPLATES_DIR);
+		});
+
 		// Earlier tests leave unconsumed token-endpoint interceptors behind, which would
 		// otherwise answer these requests with a success response.
 		beforeEach(() => {
@@ -687,6 +701,152 @@ describe('OAuth2 API', () => {
 			expect(renderSpy).toHaveBeenCalledWith('oauth-error-callback', {
 				error: { message: 'HTTP status 400', reason: undefined },
 			});
+		});
+
+		// Regression test for IAM-1933: the serialized server log must preserve the provider's
+		// OAuth2 error code and error_description while keeping error_description out of the page.
+		it('should log the provider error code and error_description on token exchange failure without rendering error_description', async () => {
+			const { renderSpy, state } = await startFlowAndSpyOnRender();
+			const loggerErrorMock = vi.mocked(Container.get(Logger).error);
+			loggerErrorMock.mockClear();
+
+			nock('https://test.domain').post('/oauth2/token').reply(400, {
+				error: 'invalid_client',
+				error_description: 'The OAuth client was not found.',
+			});
+
+			await ownerAgent
+				.get('/oauth2-credential/callback')
+				.query({ code: 'auth_code', state })
+				.expect(200);
+
+			expect(renderSpy).toHaveBeenCalledWith(
+				'oauth-error-callback',
+				expect.objectContaining({
+					error: expect.objectContaining({ reason: 'invalid_client' }),
+				}),
+			);
+			expect(JSON.stringify(renderSpy.mock.calls)).not.toContain('The OAuth client was not found.');
+
+			expect(loggerErrorMock).toHaveBeenCalled();
+
+			// Run the captured error log through a real Logger so serializeError() executes
+			// identically to production (which drops non-standard properties like AuthError.body).
+			const realLogger = new Logger(
+				Container.get(GlobalConfig),
+				Container.get(InstanceSettingsConfig),
+				{ isRoot: false },
+			);
+			const internalLogSpy = vi.spyOn(realLogger.getInternalLogger(), 'log');
+			for (const [message, metadata] of loggerErrorMock.mock.calls) {
+				realLogger.error(message, metadata ? { ...metadata } : {});
+			}
+
+			const serializedErrorLogs = JSON.stringify(internalLogSpy.mock.calls);
+			expect(serializedErrorLogs).toContain('The OAuth client was not found.');
+			expect(serializedErrorLogs).toContain('invalid_client');
+		});
+
+		it('should redact configured client credentials from logged error_description on token exchange failure', async () => {
+			const { state } = await startFlowAndSpyOnRender();
+			const loggerErrorMock = vi.mocked(Container.get(Logger).error);
+			loggerErrorMock.mockClear();
+
+			const basicToken = Buffer.from(
+				`${credentialData.clientId}:${credentialData.clientSecret}`,
+			).toString('base64');
+
+			nock('https://test.domain')
+				.post('/oauth2/token')
+				.reply(400, {
+					error: 'invalid_client',
+					error_description: `Invalid secret ${credentialData.clientSecret} in Basic ${basicToken}`,
+				});
+
+			await ownerAgent
+				.get('/oauth2-credential/callback')
+				.query({ code: 'auth_code', state })
+				.expect(200);
+
+			expect(loggerErrorMock).toHaveBeenCalled();
+
+			const realLogger = new Logger(
+				Container.get(GlobalConfig),
+				Container.get(InstanceSettingsConfig),
+				{ isRoot: false },
+			);
+			const internalLogSpy = vi.spyOn(realLogger.getInternalLogger(), 'log');
+			for (const [message, metadata] of loggerErrorMock.mock.calls) {
+				realLogger.error(message, metadata ? { ...metadata } : {});
+			}
+
+			const serializedErrorLogs = JSON.stringify(internalLogSpy.mock.calls);
+			expect(serializedErrorLogs).toContain('Invalid secret [REDACTED] in [REDACTED]');
+			expect(serializedErrorLogs).not.toContain(credentialData.clientSecret);
+			expect(serializedErrorLogs).not.toContain(basicToken);
+		});
+
+		// Regression test for IAM-1933: the error callback page script must pass the safe OAuth2
+		// error code to the editor window instead of posting only a bare "error" string.
+		it('should post the OAuth2 error code from the callback error page without leaking error_description', async () => {
+			const oauthService = Container.get(OauthService);
+			const csrfSpy = vi.spyOn(oauthService, 'createCsrfState').mockClear();
+
+			await ownerAgent.get('/oauth2-credential/auth').query({ id: credential.id }).expect(200);
+			const [, state] = await csrfSpy.mock.results[0].value;
+
+			nock('https://test.domain').post('/oauth2/token').reply(400, {
+				error: 'invalid_client',
+				error_description: 'The OAuth client was not found.',
+			});
+
+			const response = await ownerAgent
+				.get('/oauth2-credential/callback')
+				.query({ code: 'auth_code', state })
+				.expect(200);
+
+			expect(response.text).not.toContain('The OAuth client was not found.');
+
+			const { window, document } = parseHTML(response.text);
+			const scriptElement = document.querySelector('script');
+			expect(scriptElement?.textContent).toBeTruthy();
+			Object.defineProperty(document, 'currentScript', {
+				value: scriptElement,
+				configurable: true,
+			});
+
+			const broadcastMessages: Array<{ channel: string; data: unknown }> = [];
+			const openerMessages: Array<{ data: unknown; targetOrigin: string }> = [];
+
+			class MockBroadcastChannel {
+				constructor(private readonly name: string) {}
+				postMessage(data: unknown) {
+					broadcastMessages.push({ channel: this.name, data });
+				}
+			}
+
+			Object.defineProperty(window, 'opener', {
+				value: {
+					postMessage(data: unknown, targetOrigin: string) {
+						openerMessages.push({ data, targetOrigin });
+					},
+				},
+				configurable: true,
+			});
+
+			// eslint-disable-next-line @typescript-eslint/no-implied-eval
+			new Function('window', 'document', 'BroadcastChannel', scriptElement!.textContent!)(
+				window,
+				document,
+				MockBroadcastChannel,
+			);
+
+			expect(broadcastMessages).toHaveLength(1);
+			expect(broadcastMessages[0].channel).toBe('oauth-callback');
+			expect(JSON.stringify(broadcastMessages[0].data)).toContain('invalid_client');
+
+			expect(openerMessages).toHaveLength(1);
+			expect(JSON.stringify(openerMessages[0].data)).toContain('invalid_client');
 		});
 	});
 });
