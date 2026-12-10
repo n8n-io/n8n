@@ -1,0 +1,27 @@
+packages/cli/src/services/__tests__/credentials-tester.service.test.ts
+  s_73bad1a7b2175a::t_2b2d97f2a1297a 51-64,176-192,642-650,652-660
+  s_73bad1a7b2175a::t_a213457ac84df3 651
+  s_73bad1a7b2175a::t_ef5aa8733b88bf 661
+packages/cli/src/credentials-helper.ts
+  s_73bad1a7b2175a::t_f6fb454d1f573d 675
+  s_73bad1a7b2175a::t_07b4928dcbe639 676-678
+  s_73bad1a7b2175a::t_267aeb8a283f69 658-661,679-694
+packages/cli/src/services/credentials-tester.service.ts
+  s_73bad1a7b2175a::t_0044569def37a5 202-205
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6d3abfaafae3352ce5369579b3861e8a4fa36c2f",
+  "prompts": {},
+  "sessions": {
+    "s_73bad1a7b2175a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8583db1b-eadc-484c-afe9-3e58e91383a5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}
