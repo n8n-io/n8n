@@ -770,7 +770,7 @@ describe('AssistantAgentProvider', () => {
 			});
 		});
 
-		it('removes secrets from the request and the context of the job', async () => {
+		it('removes secrets from every field it passes to the job', async () => {
 			const turn = startTurn({
 				startBackgroundJob: vi.fn(async () => ({ status: 'started' as const, jobId: 'job-1' })),
 			});
@@ -778,11 +778,20 @@ describe('AssistantAgentProvider', () => {
 			const secret = 'Zx8Qw2Lk9Rt4Yu7Pm3Nb6Vc1';
 
 			await cloudBrowser.startTask(
-				{ ...task, userRequest: `password=${secret}`, context: `api_key: ${secret}` },
+				{
+					...task,
+					title: `password=${secret}`,
+					goal: `password=${secret}`,
+					startUrl: `https://example.com/?token=${secret}`,
+					userRequest: `password=${secret}`,
+					context: `api_key: ${secret}`,
+				},
 				mock(),
 			);
 
-			const { context } = vi.mocked(turn.startBackgroundJob).mock.calls[0][0];
+			const { title, goal, context } = vi.mocked(turn.startBackgroundJob).mock.calls[0][0];
+			expect(title).not.toContain(secret);
+			expect(goal).not.toContain(secret);
 			expect(context).toContain("The user's request, in their own words: [REDACTED]");
 			expect(context).toContain('Context from the conversation: [REDACTED]');
 			expect(context).not.toContain(secret);

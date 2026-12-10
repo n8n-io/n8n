@@ -1,4 +1,5 @@
 import type { SystemAgentEndedBackgroundJob } from '@/modules/agents/system-agents/system-agent.types';
+import { cleanStoredUserMessage } from '@/modules/instance-ai/internal-messages';
 
 import {
 	cloudBrowserJobOutcome,
@@ -70,6 +71,7 @@ describe('formatBackgroundJobResults', () => {
 		]);
 
 		expect(message.split('\n').slice(9)).toEqual([
+			'',
 			'<background-tasks-ended>',
 			'Background tasks that ended. This is an automated report, not a message from the user. Tell the user what each task found or did, or why it did not finish.',
 			'<task taskId="job-2" status="completed">',
@@ -122,5 +124,15 @@ describe('formatBackgroundJobResults', () => {
 
 		expect(message.match(/<\/task>/g)).toHaveLength(1);
 		expect(message.match(/<\/cloud-browser-task-completed>/g)).toHaveLength(1);
+	});
+
+	it('gives a mix of browser and other jobs a message that the parser hides', () => {
+		const message = formatBackgroundJobResults([
+			job(),
+			job({ id: 'job-2', subAgentId: 'other-agent', title: 'Other task' }),
+		]);
+
+		expect(message).toContain('<background-tasks-ended>');
+		expect(cleanStoredUserMessage(message)).toBeNull();
 	});
 });

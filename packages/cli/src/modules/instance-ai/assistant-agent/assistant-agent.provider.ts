@@ -1400,14 +1400,14 @@ async function startCloudBrowserTask(
 		input.userRequest &&
 			`The user's request, in their own words: ${scrubSecretsInText(input.userRequest)}`,
 		input.context && `Context from the conversation: ${scrubSecretsInText(input.context)}`,
-		input.startUrl && `Start URL: ${input.startUrl}`,
+		input.startUrl && `Start URL: ${scrubSecretsInText(input.startUrl)}`,
 	]
 		.filter(Boolean)
 		.join('\n');
 	const receipt = await turn.startBackgroundJob({
 		subAgentId: ASSISTANT_BROWSER_AGENT_ID,
-		title: input.title,
-		goal: input.goal,
+		title: scrubSecretsInText(input.title),
+		goal: scrubSecretsInText(input.goal),
 		...(context ? { context } : {}),
 	});
 	if (receipt.status === 'limit-reached') {

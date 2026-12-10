@@ -7,6 +7,8 @@ import type { SystemAgentEndedBackgroundJob } from '@/modules/agents/system-agen
 import { ASSISTANT_BROWSER_AGENT_ID } from './assistant-browser-agent';
 import {
 	AUTO_FOLLOW_UP_MESSAGE,
+	BACKGROUND_TASKS_ENDED_CLOSE_TAG,
+	BACKGROUND_TASKS_ENDED_OPEN_TAG,
 	CLOUD_BROWSER_TASK_COMPLETED_CLOSE_TAG,
 	CLOUD_BROWSER_TASK_COMPLETED_OPEN_TAG,
 	sanitisePromptText,
@@ -33,12 +35,13 @@ export function isCloudBrowserJob(job: SystemAgentEndedBackgroundJob): boolean {
 export function formatBackgroundJobResults(jobs: SystemAgentEndedBackgroundJob[]): string {
 	const browserJobs = jobs.filter(isCloudBrowserJob);
 	const otherJobs = jobs.filter((job) => !isCloudBrowserJob(job));
-	return [
-		...(browserJobs.length > 0 ? cloudBrowserBlock(browserJobs) : []),
-		...(otherJobs.length > 0 ? backgroundTasksBlock(otherJobs) : []),
-		'',
-		AUTO_FOLLOW_UP_MESSAGE,
-	].join('\n');
+	const blocks = [
+		...(browserJobs.length > 0 ? [cloudBrowserBlock(browserJobs)] : []),
+		...(otherJobs.length > 0 ? [backgroundTasksBlock(otherJobs)] : []),
+	].map((lines) => lines.join('\n'));
+	// Put an empty line after each block.
+	// `cleanStoredUserMessage` hides a block only when an empty line follows it.
+	return [...blocks, AUTO_FOLLOW_UP_MESSAGE].join('\n\n');
 }
 
 /** A completed job names its outcome in the first word of its report, as its instructions say. */
@@ -66,11 +69,11 @@ function cloudBrowserBlock(jobs: SystemAgentEndedBackgroundJob[]): string[] {
 
 function backgroundTasksBlock(jobs: SystemAgentEndedBackgroundJob[]): string[] {
 	return [
-		'<background-tasks-ended>',
+		BACKGROUND_TASKS_ENDED_OPEN_TAG,
 		'Background tasks that ended. This is an automated report, not a message from the user. ' +
 			'Tell the user what each task found or did, or why it did not finish.',
 		...jobs.flatMap((job) => taskLines(job, `status="${job.status}"`, BACKGROUND_TASK_REPORT_ROLE)),
-		'</background-tasks-ended>',
+		BACKGROUND_TASKS_ENDED_CLOSE_TAG,
 	];
 }
 
