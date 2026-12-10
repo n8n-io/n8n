@@ -251,6 +251,26 @@ describe('buildFromJson()', () => {
 		expect(await build()).not.toContain('Preview chat policy');
 	});
 
+	// AGENT-1205: The preview chat policy must name n8n Assistant and include the n8n editor and MCP as other edit paths.
+	it('names n8n Assistant and mentions the n8n editor and MCP in the preview chat policy', async () => {
+		const agent = await buildFromJson(
+			makeConfig(),
+			{},
+			{
+				toolExecutor: makeMockToolExecutor(),
+				credentialProvider: makeMockCredentialProvider(),
+				memoryFactory: makeMockMemoryFactory(),
+				previewChat: true,
+			},
+		);
+
+		const instructions = agent.snapshot.instructions ?? '';
+		expect(instructions).toContain('n8n Assistant');
+		expect(instructions).not.toMatch(/\bAI Assistant\b/i);
+		expect(instructions).toMatch(/\beditor\b/i);
+		expect(instructions).toMatch(/\bMCP\b/);
+	});
+
 	it('handles multi-slash model string for aggregator providers', async () => {
 		const agent = await buildFromJson(
 			makeConfig({ model: 'openrouter/amazon/nova-micro-v1' }),
