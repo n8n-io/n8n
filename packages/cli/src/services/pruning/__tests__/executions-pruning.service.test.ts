@@ -1,3 +1,4 @@
+import type { DatabaseConfig } from '@n8n/config';
 import { ExecutionRetentionService } from '@n8n/backend-services';
 import type { Logger } from '@n8n/backend-common';
 import type { ExecutionRepository } from '@n8n/db';
@@ -12,18 +13,23 @@ type SoftDeletedRef = Awaited<ReturnType<ExecutionRepository['findSoftDeletedExe
 const BATCH_SIZE = 100;
 
 describe('ExecutionsPruningService', () => {
-	const makeService = () => {
+	const makeService = (dbType: 'sqlite' | 'postgresdb' = 'sqlite') => {
 		const logger = mock<Logger>();
 		logger.scoped.mockReturnValue(logger);
 		const executionRepository = mock<ExecutionRepository>({ hardDeletionBatchSize: BATCH_SIZE });
 		const executionPersistence = mock<ExecutionPersistence>();
+		const databaseConfig = mock<DatabaseConfig>({
+			type: dbType,
+			sqlite: { vacuumAfterPruning: true },
+		});
 		const service = new ExecutionsPruningService(
 			logger,
 			executionRepository,
 			executionPersistence,
 			new ExecutionRetentionService(),
+			databaseConfig,
 		);
-		return { service, logger, executionRepository, executionPersistence };
+		return { service, logger, executionRepository, executionPersistence, databaseConfig };
 	};
 
 	const batchOf = (size: number, offset = 0): SoftDeletedRef[] =>
@@ -232,6 +238,60 @@ describe('ExecutionsPruningService', () => {
 			expect(executionRepository.findSoftDeletedExecutions).toHaveBeenCalledTimes(1);
 			expect(executionPersistence.hardDelete).toHaveBeenCalledTimes(1 + BATCH_SIZE);
 			expect(logger.error).toHaveBeenCalledTimes(1);
+		});
+
+		it('should run incremental vacuum on sqlite after deleting rows', async () => {
+			const { service, executionRepository } = makeService('sqlite');
+			executionRepository.findSoftDeletedExecutions.mockResolvedValueOnce(batchOf(30));
+			executionRepository.query.mockResolvedValueOnce([{ auto_vacuum: 2 }]);
+
+			await service.hardDelete(new AbortController().signal);
+
+			expect(executionRepository.query).toHaveBeenCalledWith('PRAGMA auto_vacuum;');
+			expect(executionRepository.query).toHaveBeenCalledWith(
+				'PRAGMA incremental_vacuum(1024);',
+			);
+		});
+
+		it('should migrate auto_vacuum from NONE to INCREMENTAL on first run', async () => {
+			const { service, executionRepository } = makeService('sqlite');
+			executionRepository.findSoftDeletedExecutions.mockResolvedValueOnce(batchOf(30));
+			executionRepository.query.mockResolvedValueOnce([{ auto_vacuum: 0 }]);
+
+			await service.hardDelete(new AbortController().signal);
+
+			expect(executionRepository.query).toHaveBeenCalledWith(
+				'PRAGMA auto_vacuum = INCREMENTAL;',
+			);
+			expect(executionRepository.query).toHaveBeenCalledWith('VACUUM;');
+		});
+
+		it('should not run vacuum on postgres', async () => {
+			const { service, executionRepository } = makeService('postgresdb');
+			executionRepository.findSoftDeletedExecutions.mockResolvedValueOnce(batchOf(30));
+
+			await service.hardDelete(new AbortController().signal);
+
+			expect(executionRepository.query).not.toHaveBeenCalled();
+		});
+
+		it('should not run vacuum when no rows were deleted', async () => {
+			const { service, executionRepository } = makeService('sqlite');
+			executionRepository.findSoftDeletedExecutions.mockResolvedValueOnce([]);
+
+			await service.hardDelete(new AbortController().signal);
+
+			expect(executionRepository.query).not.toHaveBeenCalled();
+		});
+
+		it('should not run vacuum when vacuumAfterPruning is disabled', async () => {
+			const { service, executionRepository, databaseConfig } = makeService('sqlite');
+			databaseConfig.sqlite.vacuumAfterPruning = false;
+			executionRepository.findSoftDeletedExecutions.mockResolvedValueOnce(batchOf(30));
+
+			await service.hardDelete(new AbortController().signal);
+
+			expect(executionRepository.query).not.toHaveBeenCalled();
 		});
 	});
 });
