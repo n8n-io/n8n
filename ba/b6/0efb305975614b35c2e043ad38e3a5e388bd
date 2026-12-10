@@ -1,0 +1,30 @@
+packages/@n8n/cli/src/commands/promotion-environment/add-project.ts
+  s_ec13910ebe4a55::t_9f9f3078e6b27b 7
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_ec13910ebe4a55::t_9f9f3078e6b27b 581
+packages/cli/src/modules/promotions.ee/__tests__/project-apply-environment-link.integration.test.ts
+  s_ec13910ebe4a55::t_e8b642efdc7af6 172-173
+  s_ec13910ebe4a55::t_9f9f3078e6b27b 174-175
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/addProjectToPromotionEnvironment.generated.yml
+  ai_agent 8
+packages/@n8n/cli/skills/n8n-cli/SKILL.md
+  s_ec13910ebe4a55::t_9f9f3078e6b27b 362-364
+packages/@n8n/cli/docs/commands/promotions.md
+  s_ec13910ebe4a55::t_9f9f3078e6b27b 1231-1233
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "bab60efb305975614b35c2e043ad38e3a5e388bd",
+  "prompts": {},
+  "sessions": {
+    "s_ec13910ebe4a55": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dac1219c-6b6e-4f4d-bd2e-b2f12d0c20c2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}
