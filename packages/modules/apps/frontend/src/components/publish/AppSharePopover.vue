@@ -25,7 +25,7 @@ const i18n = useI18n();
 			<div :class="$style.content" data-test-id="app-share-content">
 				<N8nText tag="h3" step="md" color="text-dark">{{ app.name }}</N8nText>
 				<AppLinkField :url="url" />
-				<AppProjectAccessNote />
+				<AppProjectAccessNote :project-id="app.projectId" />
 			</div>
 		</template>
 	</N8nPopover>
