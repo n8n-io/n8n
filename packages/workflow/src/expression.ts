@@ -919,6 +919,7 @@ export class Expression {
 			throw new ExpressionEngineError({
 				level: 'error',
 				extra: { engine: this.expressionEngine },
+				reason: 'not_started',
 			});
 		}
 		return evaluateExpression(expression, data);
@@ -1135,7 +1136,11 @@ export class Expression {
 		if (!evaluator && Expression.isVmEngineSelected() && !IS_FRONTEND) {
 			throw new ExpressionEngineError(
 				`The ${Expression.expressionEngine} expression engine has not been initialized. Call Expression.initExpressionEngine() during application startup.`,
-				{ level: 'error', extra: { engine: Expression.expressionEngine } },
+				{
+					level: 'error',
+					extra: { engine: Expression.expressionEngine },
+					reason: 'not_started',
+				},
 			);
 		}
 

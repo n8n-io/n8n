@@ -30,8 +30,16 @@ describe('Utils: Expressions', () => {
 	});
 
 	describe('getResolvableState()', () => {
-		it('should return pending when the expression engine is unavailable', () => {
-			expect(getResolvableState(new ExpressionEngineError())).toBe('pending');
+		it('should return pending when the expression engine did not start', () => {
+			expect(getResolvableState(new ExpressionEngineError({ reason: 'not_started' }))).toBe(
+				'pending',
+			);
+		});
+
+		it('should return invalid when the expression engine stops an evaluation at a limit', () => {
+			expect(getResolvableState(new ExpressionEngineError({ cause: new Error('timeout') }))).toBe(
+				'invalid',
+			);
 		});
 
 		it('should return invalid for regular expression errors', () => {
@@ -49,10 +57,16 @@ describe('Utils: Expressions', () => {
 			expect(getExpressionErrorMessage(error, {})).toBe('‘out3’ is on another branch');
 		});
 
-		it('should report that preview is not available for an expression engine error', () => {
-			expect(getExpressionErrorMessage(new ExpressionEngineError(), {})).toBe(
-				'Preview not available',
-			);
+		it('should report that preview is not available when the expression engine did not start', () => {
+			expect(
+				getExpressionErrorMessage(new ExpressionEngineError({ reason: 'not_started' }), {}),
+			).toBe('Preview not available');
+		});
+
+		it('should keep the error message for evaluation failures from the expression engine', () => {
+			expect(
+				getExpressionErrorMessage(new ExpressionEngineError({ cause: new Error('timeout') }), {}),
+			).toBe('The expression engine did not complete the evaluation');
 		});
 	});
 
@@ -156,16 +170,28 @@ describe('Utils: Expressions', () => {
 			).toEqual('[ERROR: ‘out2’ is on another branch]');
 		});
 
-		it('should return preview not available without an error prefix when the engine is unavailable', () => {
+		it('should return preview not available without an error prefix when the engine did not start', () => {
 			expect(
 				stringifyExpressionResult(
 					{
 						ok: false,
-						error: new ExpressionEngineError(),
+						error: new ExpressionEngineError({ reason: 'not_started' }),
 					},
 					{},
 				),
 			).toEqual('[Preview not available]');
+		});
+
+		it('should return an error prefix when the expression engine stops an evaluation', () => {
+			expect(
+				stringifyExpressionResult(
+					{
+						ok: false,
+						error: new ExpressionEngineError({ cause: new Error('timeout') }),
+					},
+					{},
+				),
+			).toEqual('[ERROR: The expression engine did not complete the evaluation]');
 		});
 
 		it('should return empty string when result is null', () => {

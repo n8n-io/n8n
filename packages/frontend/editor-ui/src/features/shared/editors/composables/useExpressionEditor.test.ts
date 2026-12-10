@@ -409,7 +409,7 @@ describe('useExpressionEditor', () => {
 
 	describe('expression engine unavailable', () => {
 		test('shows a non-error preview not available state when no engine can evaluate', async () => {
-			const engineError = new ExpressionEngineError();
+			const engineError = new ExpressionEngineError({ reason: 'not_started' });
 			mockResolveExpression().mockRejectedValueOnce(engineError);
 
 			const {
@@ -435,7 +435,7 @@ describe('useExpressionEditor', () => {
 		});
 
 		test('keeps valid segments alongside unavailable ones in a mixed expression', async () => {
-			const engineError = new ExpressionEngineError();
+			const engineError = new ExpressionEngineError({ reason: 'not_started' });
 			mockResolveExpression().mockResolvedValueOnce('Ada').mockRejectedValueOnce(engineError);
 
 			const {
@@ -470,7 +470,7 @@ describe('useExpressionEditor', () => {
 		});
 
 		test('shows preview not available in the credential modal when standalone evaluation has no engine', async () => {
-			const engineError = new ExpressionEngineError();
+			const engineError = new ExpressionEngineError({ reason: 'not_started' });
 			vi.spyOn(Expression, 'withStandaloneResolver').mockRejectedValueOnce(engineError);
 			vi.spyOn(completionUtils, 'isCredentialsModalOpen').mockReturnValueOnce(true);
 
@@ -491,6 +491,33 @@ describe('useExpressionEditor', () => {
 						resolved: '[Preview not available]',
 						state: 'pending',
 						to: 17,
+					},
+				]);
+			});
+		});
+
+		test('keeps standalone engine evaluation failures on the invalid error path in the credential modal', async () => {
+			const engineError = new ExpressionEngineError({ cause: new Error('timeout') });
+			vi.spyOn(Expression, 'withStandaloneResolver').mockRejectedValueOnce(engineError);
+			vi.spyOn(completionUtils, 'isCredentialsModalOpen').mockReturnValueOnce(true);
+
+			const {
+				expressionEditor: { segments },
+			} = await renderExpressionEditor({
+				editorValue: '{{ (() => { while (true) {} })() }}',
+				extensions: [n8nLang()],
+			});
+
+			await waitFor(() => {
+				expect(toValue(segments.resolvable)).toEqual([
+					{
+						error: engineError,
+						from: 0,
+						kind: 'resolvable',
+						resolvable: '{{ (() => { while (true) {} })() }}',
+						resolved: '[The expression engine did not complete the evaluation]',
+						state: 'invalid',
+						to: 35,
 					},
 				]);
 			});

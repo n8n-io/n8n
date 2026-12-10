@@ -92,6 +92,7 @@ describe('Expression.initExpressionEngine', () => {
 		expect(thrown).toBeInstanceOf(ExpressionEngineError);
 		expect(thrown).toMatchObject({
 			message: expect.stringContaining('has not been initialized'),
+			reason: 'not_started',
 		});
 
 		Expression.setExpressionEngine('legacy');
@@ -102,13 +103,19 @@ describe('Expression.initExpressionEngine', () => {
 		Expression.setExpressionEngine('quickjs');
 		Expression.setNativeEvaluation(true);
 
-		expect(() =>
+		let thrown: unknown;
+		try {
 			new Expression('UTC').resolveSimpleParameterValue('={{ (() => 1)() }}', {
 				$json: {},
 				$thisRunIndex: 0,
 				$thisItemIndex: 0,
-			} as never),
-		).toThrow(ExpressionEngineError);
+			} as never);
+		} catch (error) {
+			thrown = error;
+		}
+
+		expect(thrown).toBeInstanceOf(ExpressionEngineError);
+		expect(thrown).toMatchObject({ reason: 'not_started' });
 
 		Expression.setExpressionEngine('legacy');
 	});

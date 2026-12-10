@@ -109,7 +109,7 @@ describe('useResolvedExpression', () => {
 	});
 
 	it('should show preview not available when no expression engine can evaluate', async () => {
-		mockResolveExpression().mockRejectedValue(new ExpressionEngineError());
+		mockResolveExpression().mockRejectedValue(new ExpressionEngineError({ reason: 'not_started' }));
 		const { isExpression, resolvedExpression, resolvedExpressionString } =
 			await renderTestComponent({
 				expression: '={{ (() => 1)() }}',

@@ -186,8 +186,10 @@ export const isAnyPairedItemError = (error: unknown): error is ExpressionError =
 	return error instanceof ExpressionError && error.functionality === 'pairedItem';
 };
 
-export const isExpressionEngineError = (error: unknown): error is ExpressionEngineError => {
-	return error instanceof ExpressionEngineError;
+export const isExpressionEngineNotStartedError = (
+	error: unknown,
+): error is ExpressionEngineError => {
+	return error instanceof ExpressionEngineError && error.reason === 'not_started';
 };
 
 export const getResolvableState = (error: unknown, ignoreError = false): ResolvableState => {
@@ -197,7 +199,7 @@ export const getResolvableState = (error: unknown, ignoreError = false): Resolva
 		isNoExecDataExpressionError(error) ||
 		isNoNodeExecDataExpressionError(error) ||
 		isPairedItemIntermediateNodesError(error) ||
-		isExpressionEngineError(error) ||
+		isExpressionEngineNotStartedError(error) ||
 		ignoreError
 	) {
 		return 'pending';
@@ -211,7 +213,7 @@ export const getExpressionErrorMessage = (
 	pinData: IPinData,
 	nodeHasRunData = false,
 ): string => {
-	if (isExpressionEngineError(error)) {
+	if (isExpressionEngineNotStartedError(error)) {
 		return i18n.baseText('expressionModalInput.previewNotAvailable');
 	}
 
@@ -265,7 +267,7 @@ export const stringifyExpressionResult = (
 	nodeHasRunData = false,
 ): string => {
 	if (!result.ok) {
-		if (isExpressionEngineError(result.error)) {
+		if (isExpressionEngineNotStartedError(result.error)) {
 			return `[${getExpressionErrorMessage(result.error, pinData, nodeHasRunData)}]`;
 		}
 
