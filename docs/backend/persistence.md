@@ -16,9 +16,7 @@ n8n supports SQLite and PostgreSQL. SQLite is the default, and all small n8n Clo
 
 ## Repositories
 
-Business logic must not import TypeORM. A service must call a repository method with a name that says what the method does, e.g. `markFirstAuthenticated`.
-
-A new repository wraps a private `BaseRepository` instead of extending it, so TypeORM stays inside the persistence layer. For several writes in one transaction, the service uses `TransactionRunner`. See [packages/@n8n/db/AGENTS.md](../../packages/@n8n/db/AGENTS.md) for the patterns and an example.
+Business logic must not import TypeORM. A service must call a repository method with a name that says what the method does, e.g. `markFirstAuthenticated`. For several writes in one transaction, the service uses `TransactionRunner`. See [packages/@n8n/db/AGENTS.md](../../packages/@n8n/db/AGENTS.md#repositories--transactions) for the rules and an example.
 
 ## Execution data
 
