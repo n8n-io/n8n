@@ -98,5 +98,25 @@
 		"spec": "multi-main-leader-frozen.spec.ts",
 		"before": null,
 		"after": "n8nio/n8n:2.42.2"
+	},
+	"leases-holder-killed": {
+		"spec": "leases-holder-killed.spec.ts",
+		"before": null,
+		"after": "n8nio/n8n:leaderless-lease-failover"
+	},
+	"leases-holder-frozen": {
+		"spec": "leases-holder-frozen.spec.ts",
+		"before": null,
+		"after": "n8nio/n8n:leaderless-lease-failover"
+	},
+	"leases-holder-cut-from-postgres": {
+		"spec": "leases-holder-cut-from-postgres.spec.ts",
+		"before": null,
+		"after": "n8nio/n8n:leaderless-lease-failover"
+	},
+	"leases-holder-stopped": {
+		"spec": "leases-holder-stopped.spec.ts",
+		"before": null,
+		"after": "n8nio/n8n:leaderless-lease-failover"
 	}
 }
