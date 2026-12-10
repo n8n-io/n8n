@@ -889,6 +889,8 @@ export class AgentExecutionService {
 			throw new ConflictError('The session has active work and cannot be deleted');
 		}
 		const { refs, boundThreadIds } = result;
+		// A suspended run does not block the delete. Its run cannot continue now, so release what it holds.
+		this.eventService.emit('agent-run-ended', { threadId });
 
 		// The thread is already deleted, so a failed cleanup here only leaves stale data.
 		await Promise.all([

@@ -1,5 +1,6 @@
 import { evaluateRules } from '../policy-evaluator';
 import {
+	countWarningsByKind,
 	lintPolicyRules,
 	lintRulesForInstanceBlock,
 	lintRulesForMissingTypes,
@@ -381,5 +382,30 @@ describe('lintPolicyRules with an instance verdict', () => {
 			{ kind: 'shadowed', ruleId: 'b', shadowedByRuleId: 'a' },
 			{ kind: 'notLoaded', ruleId: 'c' },
 		]);
+	});
+});
+
+describe('countWarningsByKind', () => {
+	it('counts the warnings of each kind apart', () => {
+		expect(
+			countWarningsByKind([
+				{ kind: 'shadowed', ruleId: 'b', shadowedByRuleId: 'a' },
+				{ kind: 'notLoaded', ruleId: 'c' },
+				{ kind: 'notLoaded', ruleId: 'd' },
+				{ kind: 'blockedByInstance', ruleId: 'e' },
+			]),
+		).toEqual({
+			shadowWarningCount: 1,
+			notLoadedWarningCount: 2,
+			blockedByInstanceWarningCount: 1,
+		});
+	});
+
+	it('reports zero for each kind when there are no warnings', () => {
+		expect(countWarningsByKind([])).toEqual({
+			shadowWarningCount: 0,
+			notLoadedWarningCount: 0,
+			blockedByInstanceWarningCount: 0,
+		});
 	});
 });

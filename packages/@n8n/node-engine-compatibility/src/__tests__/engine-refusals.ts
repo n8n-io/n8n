@@ -117,14 +117,12 @@ export const engineRefusals: EngineRefusal[] = [
 		check: { code: 'SPLIT_IN_BATCHES_BATCH_SIZE' },
 	},
 	{
-		// The converter checks only connections that leave a node the trigger reaches.
-		// An AI sub-node is not reached, so its connection is dropped, not refused.
 		name: 'a node the trigger reaches has a connection other than main',
 		workflow: v1Workflow([TRIGGER, noOp('Tool'), node('Agent', '@n8n/n8n-nodes-langchain.agent')], {
 			[TRIGGER.name]: mainTo('Tool'),
 			Tool: { ai_tool: [[{ node: 'Agent', type: 'ai_tool', index: 0 }]] },
 		}),
-		engineError: 'connection, which is not supported yet',
+		engineError: 'A node reached over a "main" connection cannot also be a sub-node',
 		check: { code: 'NON_MAIN_CONNECTION' },
 	},
 	{

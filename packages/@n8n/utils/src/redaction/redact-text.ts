@@ -231,12 +231,13 @@ function redactDeepValue(
 
 	if (value !== null && typeof value === 'object') {
 		const matches: Array<{ category: RedactionCategory }> = [];
-		const next: Record<string, unknown> = {};
-		for (const [key, item] of Object.entries(value)) {
-			const result = redactDeepValue(item, opts, depth + 1, key);
-			matches.push(...result.matches);
-			next[key] = result.value;
-		}
+		const next = Object.fromEntries(
+			Object.entries(value).map(([key, item]) => {
+				const result = redactDeepValue(item, opts, depth + 1, key);
+				matches.push(...result.matches);
+				return [key, result.value];
+			}),
+		);
 		return { value: next, matches };
 	}
 

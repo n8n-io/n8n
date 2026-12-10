@@ -4,6 +4,7 @@ import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import {
 	N8nButton,
 	N8nCallout,
+	N8nCount,
 	N8nEmptyState,
 	N8nIcon,
 	N8nLink,
@@ -222,10 +223,16 @@ watch(title, (value) => documentTitle.set(value), { immediate: true });
 
 const tree = computed(() =>
 	preview.value
-		? buildPreviewTree(preview.value, {
-				workflows: i18n.baseText('promotions.preview.tree.section.workflows'),
-				group: (group) => i18n.baseText(`promotions.preview.tree.group.${group}`),
-			})
+		? buildPreviewTree(
+				preview.value,
+				{
+					workflows: i18n.baseText('promotions.preview.tree.section.workflows'),
+					otherProjects: i18n.baseText('promotions.preview.tree.otherProjects'),
+					group: (group) => i18n.baseText(`promotions.preview.tree.group.${group}`),
+				},
+				// Promote lists every dependency that it cannot carry, not only those of the selection.
+				props.direction === 'promote' ? (preview.value.missingDependencies ?? []) : [],
+			)
 		: [],
 );
 const order = computed(() => (graph.value ? cardOrder(tree.value, graph.value.resources) : []));
@@ -464,14 +471,12 @@ const tabs = computed(() => [
 	{
 		value: 'changes' as const,
 		label: i18n.baseText('promotions.preview.tab.changes'),
-		tag: graph.value ? String(totalChanges.value) : undefined,
 	},
 	...(showBlockersTab.value
 		? [
 				{
 					value: 'blockers' as const,
 					label: i18n.baseText('promotions.preview.tab.blockers'),
-					tag: String(blockerCount.value),
 				},
 			]
 		: []),
@@ -552,7 +557,12 @@ const treeResizer = useResizablePanel({
 					:options="tabs"
 					:class="$style.tabs"
 					data-test-id="promotion-preview-tabs"
-				/>
+				>
+					<template #trailing="{ option }">
+						<N8nCount v-if="option.value === 'changes' && graph" :count="totalChanges" />
+						<N8nCount v-else-if="option.value === 'blockers'" :count="blockerCount" />
+					</template>
+				</N8nTabs>
 			</div>
 		</header>
 
@@ -730,6 +740,7 @@ const treeResizer = useResizablePanel({
 			v-model:open="promoteDialogOpen"
 			v-model:commit-message="promoteCommitMessage"
 			:change-count="includedChanges"
+			:environment-name="environment.name"
 			:base-branch-name="source.branchName"
 			:create-branch-on-promotion="environment.createBranchOnPromotion ?? false"
 			:provider-type="environment.providerType"

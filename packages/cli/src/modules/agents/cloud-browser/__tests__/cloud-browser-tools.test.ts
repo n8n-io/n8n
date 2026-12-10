@@ -29,7 +29,7 @@ describe('createCloudBrowserTools', () => {
 	/** The URL of each window. */
 	const windowUrls = new Map<string, string>();
 	const suspended = { suspended: true };
-	const suspend = vi.fn(async () => suspended);
+	const suspend = vi.fn(async (_payload: unknown, _options?: unknown) => suspended);
 	// Like the host: an answer for the session becomes a grant of the thread.
 	const onDecision = vi.fn(async (key: string, decision: { approved: boolean; scope?: string }) => {
 		if (decision.approved && decision.scope === 'session') approvedKeys.add(key);

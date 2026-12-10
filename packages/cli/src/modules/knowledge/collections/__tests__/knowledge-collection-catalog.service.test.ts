@@ -23,6 +23,7 @@ import type {
 	KnowledgeCollectionRepository,
 	KnowledgeCollectionSummary,
 } from '../../repositories/knowledge-collection.repository';
+import { KnowledgeCollectionUsageProxy } from '../../knowledge-collection-usage-proxy';
 import { KnowledgeCollectionCatalogService } from '../knowledge-collection-catalog.service';
 
 vi.mock('@/permissions.ee/check-access', () => ({ userHasScopes: vi.fn() }));
@@ -48,7 +49,6 @@ const summary: KnowledgeCollectionSummary = {
 	homeProject: { id: 'project-1', name: 'Docs', type: 'team' },
 	fileCount: 2,
 	totalFileSizeBytes: 300,
-	agentCount: 1,
 };
 
 const ref = { projectId, collectionId: 'collection-1' };
@@ -85,6 +85,11 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 	const transactions = mock<TransactionRunner>();
 	transactions.run.mockImplementation(async (_ctx, run) => await run(transactionCtx));
 
+	// Stands in for the agents module: one agent uses collection-1.
+	const countAgentsByCollection = vi.fn().mockResolvedValue(new Map([['collection-1', 1]]));
+	const collectionUsage = new KnowledgeCollectionUsageProxy();
+	collectionUsage.register({ countAgentsByCollection });
+
 	return {
 		service: new KnowledgeCollectionCatalogService(
 			collectionRepository,
@@ -95,7 +100,9 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 			eventService,
 			fileRepository,
 			transactions,
+			collectionUsage,
 		),
+		countAgentsByCollection,
 		collectionRepository,
 		projectRepository,
 		projectScopeService,
@@ -385,6 +392,25 @@ describe('KnowledgeCollectionCatalogService', () => {
 					},
 				],
 			});
+		});
+
+		it('gives each collection its agent count from the agents module, with one lookup', async () => {
+			const { service, collectionRepository, countAgentsByCollection } = makeService();
+			const unused = {
+				...summary,
+				collection: mock<KnowledgeCollection>({ ...summary.collection, id: 'collection-2' }),
+			};
+			collectionRepository.findSharedSummaries.mockResolvedValue([summary, unused]);
+
+			const result = await service.listForUser(member);
+
+			// The agents module leaves out a collection that nobody uses.
+			expect(result.data.map(({ id, agentCount }) => ({ id, agentCount }))).toEqual([
+				{ id: 'collection-1', agentCount: 1 },
+				{ id: 'collection-2', agentCount: 0 },
+			]);
+			expect(countAgentsByCollection).toHaveBeenCalledTimes(1);
+			expect(countAgentsByCollection).toHaveBeenCalledWith(['collection-1', 'collection-2']);
 		});
 
 		it('lists the collections of every project for a global agent:list scope', async () => {
@@ -689,6 +715,18 @@ describe('KnowledgeCollectionCatalogService', () => {
 			expect(collectionRepository.findFileTotals).toHaveBeenCalledWith(['c-2', 'c-1'], {});
 			expect(collectionRepository.findSharedByProjectId).toHaveBeenCalledWith(projectId, {});
 			expect(collectionRepository.findAgentCollectionIds).toHaveBeenCalledWith('agent-1', {});
+		});
+
+		it('marks no collection as used, and reads no agent links, without an agent', async () => {
+			const { service, collectionRepository } = makeService();
+			collectionRepository.findSharedByProjectId.mockResolvedValue([
+				mock<KnowledgeCollection>({ id: 'c-1', name: 'Pricing', description: 'Prices' }),
+			]);
+
+			await expect(service.listForAgent(user, projectId)).resolves.toEqual([
+				{ id: 'c-1', name: 'Pricing', description: 'Prices', fileCount: 0, usedByAgent: false },
+			]);
+			expect(collectionRepository.findAgentCollectionIds).not.toHaveBeenCalled();
 		});
 
 		it('answers not found and reads nothing when collections are off', async () => {

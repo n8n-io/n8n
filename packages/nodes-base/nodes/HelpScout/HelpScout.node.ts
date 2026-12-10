@@ -245,9 +245,15 @@ export class HelpScout implements INodeType {
 					//https://developer.helpscout.com/mailbox-api/endpoints/conversations/list
 					if (operation === 'getAll') {
 						const returnAll = this.getNodeParameter('returnAll', i);
-						const options = this.getNodeParameter('options', i);
+						// Copy so deleting normalized fields does not change upstream item data
+						const options = { ...this.getNodeParameter('options', i) };
 						if (options.tags) {
 							qs.tag = options.tags.toString();
+						}
+						if (options.modifiedSince) {
+							const value = options.modifiedSince;
+							qs.modifiedSince = (Array.isArray(value) ? value[0] : value) as string;
+							delete options.modifiedSince;
 						}
 						Object.assign(qs, options);
 						delete qs.tags;
@@ -371,7 +377,13 @@ export class HelpScout implements INodeType {
 					//https://developer.helpscout.com/mailbox-api/endpoints/customers/list
 					if (operation === 'getAll') {
 						const returnAll = this.getNodeParameter('returnAll', i);
-						const options = this.getNodeParameter('options', i);
+						// Copy so deleting normalized fields does not change upstream item data
+						const options = { ...this.getNodeParameter('options', i) };
+						if (options.modifiedSince) {
+							const value = options.modifiedSince;
+							qs.modifiedSince = (Array.isArray(value) ? value[0] : value) as string;
+							delete options.modifiedSince;
+						}
 						Object.assign(qs, options);
 						if (returnAll) {
 							responseData = await helpscoutApiRequestAllItems.call(

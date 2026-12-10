@@ -126,26 +126,30 @@ describe('ToolApprovalCard', () => {
 		[
 			'a cloud browser hostname card',
 			{ kind: 'cloud-browser-hostname', hostname: 'app.todoist.com' },
-			'Approval for Get top Todoist to-dos',
-			'Helper wants to open app.todoist.com in the browser',
+			['Allow Helper to open app.todoist.com in the "Get top Todoist to-dos" browser?'],
+			['Approval for', 'wants to use'],
+			'Always allow app.todoist.com',
 		],
 		[
 			'another card',
 			{},
-			'Approval for Get top Todoist to-dos',
-			'Helper wants to use Browser: app.todoist.com',
+			['Approval for Get top Todoist to-dos', 'Helper wants to use Browser: app.todoist.com'],
+			['Allow Helper'],
+			'Always allow',
 		],
 		[
 			'a card of an unknown kind',
 			{ kind: 'cloud-browser-download', hostname: 'app.todoist.com' },
-			'Approval for Get top Todoist to-dos',
-			'Helper wants to use Browser: app.todoist.com',
+			['Approval for Get top Todoist to-dos', 'Helper wants to use Browser: app.todoist.com'],
+			['Allow Helper'],
+			'Always allow',
 		],
-	])('words %s of a background task', (_, fields, title, sentence) => {
+	])('words %s of a background task', (_, fields, shown, hidden, sessionLabel) => {
 		const input = parseApprovalInput({
 			type: 'approval',
 			toolName: 'browser_navigate',
 			displayName: 'Browser: app.todoist.com',
+			supportsSessionApproval: true,
 			...fields,
 		});
 		const wrapper = mount(ToolApprovalCard, {
@@ -154,9 +158,33 @@ describe('ToolApprovalCard', () => {
 		});
 
 		const text = wrapper.text().replace(/\s+/g, ' ');
-		expect(text).toContain(title);
-		expect(text).toContain(sentence);
+		for (const part of shown) expect(text).toContain(part);
+		for (const part of hidden) expect(text).not.toContain(part);
+		expect(
+			wrapper
+				.get('[data-test-id="approval-card-always-allow"]')
+				.text()
+				.replace(/\s+/g, ' ')
+				.replace(' during this session', ''),
+		).toBe(sessionLabel);
 		expect(wrapper.find('[data-test-id="approval-card-args"]').exists()).toBe(false);
+	});
+
+	it('asks about the hostname without a task when the card has no task title', () => {
+		const input = parseApprovalInput({
+			type: 'approval',
+			toolName: 'browser_start_session',
+			kind: 'cloud-browser-hostname',
+			hostname: 'app.todoist.com',
+		});
+		const wrapper = mount(ToolApprovalCard, {
+			props: { input: input!, agentName: 'Helper' },
+			global: { plugins: [i18nInstance] },
+		});
+
+		expect(wrapper.text().replace(/\s+/g, ' ')).toContain(
+			'Allow Helper to open app.todoist.com in the browser?',
+		);
 	});
 
 	it('falls back to the tool name when display metadata is missing', () => {

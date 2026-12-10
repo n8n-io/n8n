@@ -15,7 +15,7 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createTestingPinia } from '@pinia/testing';
 import { getActivePinia } from 'pinia';
 import userEvent from '@testing-library/user-event';
-import { waitFor, within } from '@testing-library/vue';
+import { waitFor } from '@testing-library/vue';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import CredentialTypesTab from './CredentialTypesTab.vue';
@@ -398,7 +398,7 @@ describe('CredentialTypesTab', () => {
 		await waitFor(() => expect(accessCell(getByTestId)).toHaveTextContent('Allowed'));
 	});
 
-	it('shows a type that a rule leaves open to project opt-in as read-only', async () => {
+	it('lets the admin change a type that a rule leaves to projects', async () => {
 		mocks.fetchInstanceAccess.mockResolvedValue(
 			access(1, [{ name: 'bitlyApi', access: 'delegate', matchedRuleId: 'rule-1' }]),
 		);
@@ -408,7 +408,7 @@ describe('CredentialTypesTab', () => {
 
 		const cell = getByTestId('instance-policy-access-bitlyApi');
 		expect(cell).toHaveTextContent('Projects decide');
-		expect(within(cell).queryByRole('button')).not.toBeInTheDocument();
+		expect(cell).toHaveAttribute('aria-haspopup', 'menu');
 	});
 
 	it('tells the admin when the access list does not load', async () => {
