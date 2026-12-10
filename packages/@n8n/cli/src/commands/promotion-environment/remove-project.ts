@@ -3,7 +3,8 @@ import { Args } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
 
 export default class PromotionEnvironmentRemoveProject extends BaseCommand {
-	static override description = 'Unlink a project from a promotion environment';
+	static override description =
+		'Unlink a team project from a project-scoped promotion environment. The project then uses the instance environment of that direction. An unlink from a Promote environment first removes the project from the repository of that environment, when its base branch holds the project: n8n commits the removal to the base branch and pushes it, without a promotion branch or an approval. An unlink from an Apply environment changes nothing in Git. Open promotion reviews of the environment that hold the project stop the unlink. Close them first. When the Git host rejects the push, for example on a protected branch, the unlink fails and the link stays. Other Git errors are those of a `promote`.';
 
 	static override examples = [
 		'<%= config.bin %> promotion-environment remove-project env-1 proj-abc',

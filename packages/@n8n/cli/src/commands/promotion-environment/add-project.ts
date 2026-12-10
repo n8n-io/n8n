@@ -4,7 +4,7 @@ import { BaseCommand } from '../../base-command';
 
 export default class PromotionEnvironmentAddProject extends BaseCommand {
 	static override description =
-		'Link a team project to a project-scoped promotion environment. A project can have one environment for each direction. A direction without a project environment uses the instance environment. A link to a Promote environment first removes the project from the repository of the instance Promote environment, when that repository holds the project: n8n commits the removal to the base branch and pushes it. The provider credentials need push access to the base branch of the instance Promote environment. When the Git host rejects the push, for example on a protected branch, the link fails and nothing is saved. Other Git errors are those of a `promote`.';
+		'Link a team project to a project-scoped promotion environment. A project can have one environment for each direction. A direction without a project environment uses the instance environment. A link to a Promote environment first removes the project from the repository of the instance Promote environment, when that repository holds the project: n8n commits the removal to the base branch and pushes it. The provider credentials need push access to the base branch of the instance Promote environment. When the Git host rejects the push, for example on a protected branch, the link fails and nothing is saved. Other Git errors are those of a `promote`. Open promotion reviews of the instance Promote environment that hold the project stop the link. Another operation on the project environment also stops it.';
 
 	static override examples = ['<%= config.bin %> promotion-environment add-project env-1 proj-abc'];
 

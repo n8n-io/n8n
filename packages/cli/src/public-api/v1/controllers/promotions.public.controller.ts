@@ -435,11 +435,12 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: Delete a promotion environment')
 	@ApiDescription(
 		BETA_NOTE +
-			'Deletes the environment with its project links and local checkout. Its provider is kept. Nothing in the Git repository changes. The open promotion reviews of the environment close in n8n. Their merge requests stay open on the Git host. Another operation on the same environment returns 423.',
+			'Deletes the environment with its project links and local checkout. Its provider is kept. Nothing in the Git repository changes. The open promotion reviews of the environment close in n8n. Their merge requests stay open on the Git host. Another operation on the same environment returns 423. While open promotion reviews of a Promote environment hold a linked project, the delete returns 409. Close them first.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(204)
 	@ApiErrorResponse(404)
+	@ApiErrorResponse(409)
 	@ApiErrorResponse(423)
 	@ApiErrorResponse(503)
 	async deletePromotionEnvironment(
@@ -553,7 +554,7 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: Link a project to a promotion environment')
 	@ApiDescription(
 		BETA_NOTE +
-			'Links a team project to a project-scoped environment. A project can have one environment for each direction. A direction without a project environment uses the instance environment. A link to a Promote environment first removes the project from the repository of the instance Promote environment, when that repository holds the project. n8n commits the removal to the base branch and pushes it. This commit does not use a promotion branch (`createBranchOnPromotion`) and does not wait for an approval. Another operation on the instance Promote environment returns 423. The provider credentials need push access to the base branch of the instance Promote environment. When the Git host rejects the push, for example on a protected branch, the link fails with 400 and nothing is saved. Other Git errors are those of a Promote (400 or 503).',
+			'Links a team project to a project-scoped environment. A project can have one environment for each direction. A direction without a project environment uses the instance environment. A link to a Promote environment first removes the project from the repository of the instance Promote environment, when that repository holds the project. n8n commits the removal to the base branch and pushes it. This commit does not use a promotion branch (`createBranchOnPromotion`) and does not wait for an approval. Another operation on the instance Promote environment returns 423. The provider credentials need push access to the base branch of the instance Promote environment. When the Git host rejects the push, for example on a protected branch, the link fails with 400 and nothing is saved. Other Git errors are those of a Promote (400 or 503). Open promotion reviews of the instance Promote environment that hold the project return 409. Close them first. Another operation on the project environment also returns 423. When n8n pushed the commit but did not save the link, the request returns 503 or 500 and the message says so. Send the request again.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionEnvironmentProjectPublicDto)
@@ -562,6 +563,7 @@ export class PromotionsPublicController {
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(409)
 	@ApiErrorResponse(423)
+	@ApiErrorResponse(500)
 	@ApiErrorResponse(503)
 	async addProjectToPromotionEnvironment(
 		req: AuthenticatedRequest,
@@ -581,12 +583,18 @@ export class PromotionsPublicController {
 	@ApiKeyScope('promotions:manageEnvironments')
 	@GlobalScope('promotions:manageEnvironments')
 	@ApiSummary('Beta: Unlink a project from a promotion environment')
-	@ApiDescription(BETA_NOTE.trim())
+	@ApiDescription(
+		BETA_NOTE +
+			'Unlinks a team project from a project-scoped environment. The project then uses the instance environment of that direction. An unlink from a Promote environment first removes the project from the repository of that environment, when its base branch holds the project. n8n commits the removal to the base branch and pushes it. This commit does not use a promotion branch (`createBranchOnPromotion`) and does not wait for an approval. An unlink from an Apply environment changes nothing in Git. A project that is not linked returns 204. While project environments are off, the request returns 403. Open promotion reviews of the environment that hold the project return 409. Close them first. Another operation on the environment returns 423. When the Git host rejects the push, for example on a protected branch, the unlink fails with 400 and the link stays. Other Git errors are those of a Promote (400 or 503). When n8n pushed the commit but did not delete the link, the request returns 503 or 500 and the message says so. Send the request again.',
+	)
 	@ApiTags(tags)
 	@ApiResponse(204)
+	@ApiErrorResponse(400)
 	@ApiErrorResponse(403)
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(409)
+	@ApiErrorResponse(423)
+	@ApiErrorResponse(500)
 	@ApiErrorResponse(503)
 	async removeProjectFromPromotionEnvironment(
 		req: AuthenticatedRequest,
@@ -595,11 +603,10 @@ export class PromotionsPublicController {
 		promotionEnvironmentId: string,
 		@Param('projectId', projectIdParamSchema) projectId: string,
 	): Promise<void> {
-		await (await this.environmentsService()).removeProject({
-			user: req.user,
-			environmentId: promotionEnvironmentId,
-			projectId,
-		});
+		await (await this.environmentsService()).removeProject(
+			{ user: req.user, environmentId: promotionEnvironmentId, projectId },
+			req.ctx,
+		);
 	}
 
 	// -- Package operations --------------------------------------------------

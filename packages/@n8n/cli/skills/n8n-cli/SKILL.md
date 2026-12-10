@@ -364,6 +364,12 @@ Key points:
   holds the project. The provider credentials need push access to that base
   branch. When the Git host rejects the push, for example on a protected branch,
   the link fails and nothing is saved. Other Git errors are those of a `promote`.
+  Open reviews of the instance Promote environment that hold the project stop
+  the link. Another operation on the project environment also stops it.
+- `remove-project` with a Promote environment commits the removal of the
+  project to the base branch of that environment, when it holds the project.
+  Open reviews of the environment that hold the project stop the unlink and
+  the delete of the environment. An Apply unlink changes nothing in Git.
 - `apply` and `apply-continue` import nothing on exit code `3` (`source-changed`
   or `preview-changed`) or `4` (`blocked`). Check `$?`, or the `status` field in JSON output, before you
   read `counts`. With `--json`, a `blocked` result lists what is missing under

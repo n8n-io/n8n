@@ -4,7 +4,7 @@ import { BaseCommand } from '../../base-command';
 
 export default class PromotionEnvironmentDelete extends BaseCommand {
 	static override description =
-		'Delete a promotion environment with its project links and local checkout. Its provider is kept.';
+		'Delete a promotion environment with its project links and local checkout. Its provider is kept. Open promotion reviews that hold a linked project stop the delete.';
 
 	static override examples = ['<%= config.bin %> promotion-environment delete env-1'];
 

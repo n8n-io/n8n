@@ -5,6 +5,8 @@ summary: 'Beta: Unlink a project from a promotion environment'
 description: |-
   **Beta** — breaking changes may still occur without major version bump.
 
+  Unlinks a team project from a project-scoped environment. The project then uses the instance environment of that direction. An unlink from a Promote environment first removes the project from the repository of that environment, when its base branch holds the project. n8n commits the removal to the base branch and pushes it. This commit does not use a promotion branch (`createBranchOnPromotion`) and does not wait for an approval. An unlink from an Apply environment changes nothing in Git. A project that is not linked returns 204. While project environments are off, the request returns 403. Open promotion reviews of the environment that hold the project return 409. Close them first. Another operation on the environment returns 423. When the Git host rejects the push, for example on a protected branch, the unlink fails with 400 and the link stays. Other Git errors are those of a Promote (400 or 503). When n8n pushed the commit but did not delete the link, the request returns 503 or 500 and the message says so. Send the request again.
+
   Requires the `promotions:manageEnvironments` API key scope.
 x-required-scope: promotions:manageEnvironments
 parameters:
@@ -24,6 +26,8 @@ parameters:
 responses:
   '204':
     description: Operation successful.
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
   '401':
     $ref: ../../../../shared/spec/responses/unauthorized.yml
   '403':
@@ -32,7 +36,11 @@ responses:
     $ref: ../../../../shared/spec/responses/notFound.yml
   '409':
     $ref: ../../../../shared/spec/responses/conflict.yml
+  '423':
+    $ref: ../../../../shared/spec/responses/locked.yml
   '429':
     $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '500':
+    $ref: ../../../../shared/spec/responses/internalServerError.yml
   '503':
     $ref: ../../../../shared/spec/responses/serviceUnavailable.yml
