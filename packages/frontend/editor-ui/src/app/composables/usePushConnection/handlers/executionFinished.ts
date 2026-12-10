@@ -234,8 +234,9 @@ export function refreshWalletAfterBilledRun(
 
 	const aiGatewayStore = useAiGatewayStore();
 	const { nodes } = useWorkflowDocumentStore(documentId).getSnapshot();
-	const usedManagedCredential = nodes.some((node) =>
-		aiGatewayStore.hasGatewayManagedCredential(node),
+	// A disabled node does not run, so its credential does not spend credits.
+	const usedManagedCredential = nodes.some(
+		(node) => node.disabled !== true && aiGatewayStore.hasGatewayManagedCredential(node),
 	);
 	if (!usedManagedCredential) {
 		return undefined;

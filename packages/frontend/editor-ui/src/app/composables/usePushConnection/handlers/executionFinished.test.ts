@@ -1271,6 +1271,20 @@ describe('low Gateway credits balance toast', () => {
 		expect(successToast.close).not.toHaveBeenCalled();
 	});
 
+	it('does not show the top-up toast when the Gateway credential is on a disabled node', async () => {
+		setUpBilledRun({ balanceAfterRun: 0.3 });
+		vi.spyOn(useWorkflowDocumentStore(documentId), 'getSnapshot').mockReturnValue({
+			nodes: [mock<INodeUi>({ disabled: true })],
+		} as IWorkflowDb);
+
+		await finish();
+		await flushPromises();
+
+		expect(mockShowMessage).not.toHaveBeenCalledWith(
+			expect.objectContaining({ title: 'Running low on Gateway credits' }),
+		);
+	});
+
 	it('does not show the top-up toast when success toasts are suppressed', async () => {
 		setUpBilledRun({ balanceAfterRun: 0.3 });
 
