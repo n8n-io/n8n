@@ -13,6 +13,7 @@ import { ResponseError } from '@n8n/rest-api-client';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import userEvent from '@testing-library/user-event';
 import { waitFor, within } from '@testing-library/vue';
+import { nextTick } from 'vue';
 
 import { useUIStore } from '@/app/stores/ui.store';
 import type { AgentSkillModalScopeOption } from '@/features/agents/components/AgentSkillModal.vue';
@@ -549,13 +550,32 @@ describe('SkillSourceConnectDialog', () => {
 			const view = render();
 			await typeRepository(view, 'https://github.com/acme/skills');
 			await next(view);
+			expect(view.getByTestId('skill-source-next')).toHaveAttribute('aria-busy', 'true');
 
 			await userEvent.clear(view.getByTestId('repository-search'));
 			await typeRepository(view, 'https://github.com/acme/other');
-			pending.resolve(discovery());
 
-			await waitFor(() => expect(view.getByTestId('skill-source-next')).toBeEnabled());
+			// The new link can be submitted before the old read finishes.
+			expect(view.getByTestId('skill-source-next')).toBeEnabled();
+			expect(view.getByTestId('skill-source-next')).not.toHaveAttribute('aria-busy');
+
+			const nextRead = createDeferredPromise<SkillSourceDiscovery>();
+			skillsStore.discoverSource.mockReturnValue(nextRead.promise);
+			await next(view);
+			expect(skillsStore.discoverSource).toHaveBeenLastCalledWith({
+				url: 'https://github.com/acme/other',
+				scope: 'instance',
+			});
+			expect(view.getByTestId('skill-source-next')).toHaveAttribute('aria-busy', 'true');
+
+			pending.resolve(discovery());
+			await pending.promise;
+			await nextTick();
 			expect(view.queryByTestId('skill-source-review')).not.toBeInTheDocument();
+			expect(view.getByTestId('skill-source-next')).toHaveAttribute('aria-busy', 'true');
+
+			nextRead.resolve(discovery());
+			expect(await view.findByTestId('skill-source-review')).toBeInTheDocument();
 		});
 	});
 

@@ -215,8 +215,10 @@ watch(
 onBeforeUnmount(() => credentialOAuth.cancelAuthorize());
 
 // A new scope, credential or repository needs a new read, so the old answer and its
-// messages go.
+// messages go. Drop a read that is still in flight, so Next can submit the new link at once.
 watch([scope, credentialId, repository], () => {
+	discoverRun += 1;
+	discovering.value = false;
 	linkError.value = '';
 	discovery.value = null;
 });
