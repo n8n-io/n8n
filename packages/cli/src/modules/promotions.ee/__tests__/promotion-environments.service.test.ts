@@ -149,6 +149,7 @@ describe('PromotionEnvironmentsService', () => {
 			settingsService,
 			promotionsService,
 			reviewGate,
+			environmentLock,
 		);
 	});
 

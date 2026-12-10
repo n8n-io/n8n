@@ -43,6 +43,10 @@ import {
 } from './project-environments-flag';
 import { PromotionCheckoutCleanupService } from './promotion-checkout-cleanup.service';
 import { mapPromotionConflicts } from './promotion-conflicts';
+import {
+	PromotionEnvironmentLockService,
+	throwIfLockLost,
+} from './promotion-environment-lock.service';
 import { PromotionOpenReviewsHoldProjectError } from './promotion-open-reviews-hold-project.error';
 import { PromotionProvidersService } from './promotion-providers.service';
 import { PromotionReviewGateService } from './promotion-review-gate.service';
@@ -110,6 +114,7 @@ export class PromotionEnvironmentsService {
 		private readonly settingsService: PromotionSettingsService,
 		private readonly promotionsService: PromotionsService,
 		private readonly reviewGate: PromotionReviewGateService,
+		private readonly environmentLock: PromotionEnvironmentLockService,
 	) {
 		this.logger = this.logger.scoped('promotions');
 	}
@@ -406,7 +411,7 @@ export class PromotionEnvironmentsService {
 				direction,
 				projectId,
 				...(removal && {
-					instanceEnvironmentId: removal.environmentId,
+					instanceEnvironmentId: removal.instanceEnvironmentId,
 					commitSha: removal.commitSha,
 				}),
 				loginId: loginIdOf(ctx),
@@ -416,8 +421,8 @@ export class PromotionEnvironmentsService {
 	}
 
 	/**
-	 * A Promote unlink first removes the project from the base branch of the project environment,
-	 * so the next instance Promote adds it again.
+	 * Deletes the link and writes nothing to Git, so the repository of the project environment
+	 * keeps its last content. Open reviews of a Promote environment that hold the project stop it.
 	 */
 	async removeProject(
 		{ user, environmentId, projectId }: ManageProjectLinkOptions,
@@ -436,26 +441,19 @@ export class PromotionEnvironmentsService {
 
 		const project = await this.getTeamProject(projectId);
 		const unlink = async () => await this.linkRepository.unlinkProject(projectId, environmentId);
-		const outcome =
+		const removed =
 			direction === 'promote'
-				? await this.promotionsService.removeProjectFromProjectPromoteEnvironment(
-						environmentId,
-						project,
-						user,
-						{
-							beforeRemoval: async (current) => {
-								const link = await this.linkRepository.findForProject(projectId, direction);
-								if (!link) return false;
-								if (link.environmentId !== environmentId) throw this.linkedElsewhere(direction);
-								await this.assertNoOpenReviewsHold(current, project);
-								return true;
-							},
-							afterRemoval: unlink,
-						},
-					)
-				: { result: await unlink(), removal: null };
-		if (!outcome) return;
-		const { result: removed, removal } = outcome;
+				? await this.environmentLock.run(environmentId, async (signal) => {
+						// A project Promote opens its review while it holds this lease, so none can
+						// appear between the check and the delete.
+						await this.assertNoOpenReviewsHold(
+							{ environmentId, environmentName: environment.name },
+							project,
+						);
+						throwIfLockLost(signal);
+						return await unlink();
+					})
+				: await unlink();
 
 		if (removed > 0) {
 			this.eventService.emit('promotion-environment-project-unlinked', {
@@ -464,17 +462,9 @@ export class PromotionEnvironmentsService {
 				environmentName: environment.name,
 				direction,
 				projectId,
-				...(removal && { commitSha: removal.commitSha }),
 				loginId: loginIdOf(ctx),
 			});
 			return;
-		}
-		if (removal) {
-			this.logger.warn('The project link was gone after the project removal was pushed', {
-				commitSha: removal.commitSha,
-				projectId,
-				userId: user.id,
-			});
 		}
 
 		// The link changed between our read and the delete. A different owner is a

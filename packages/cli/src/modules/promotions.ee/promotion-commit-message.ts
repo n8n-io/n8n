@@ -95,8 +95,3 @@ const titleName = (name: string) => name.replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ');
 export function buildProjectRemovalCommitMessage({ id, name }: NamedRef): string {
 	return `Move project "${titleName(name)}" to its own Promote environment\n\nProject ID: ${id}`;
 }
-
-/** The commit that removes a project from the repository of its own Promote environment on unlink. */
-export function buildProjectMoveBackCommitMessage({ id, name }: NamedRef): string {
-	return `Move project "${titleName(name)}" back to the instance Promote environment\n\nProject ID: ${id}`;
-}

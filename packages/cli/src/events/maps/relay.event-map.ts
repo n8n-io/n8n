@@ -1898,8 +1898,6 @@ export type RelayEventMap = ModuleEventMap & {
 		environmentName: string;
 		direction: PromotionDirection;
 		projectId: string;
-		/** The pushed commit that removed the project from the environment. Absent when n8n pushed nothing. */
-		commitSha?: string;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
 	};

@@ -2428,7 +2428,6 @@ export class LogStreamingEventRelay extends EventRelay {
 		environmentName,
 		direction,
 		projectId,
-		commitSha,
 		loginId,
 	}: RelayEventMap['promotion-environment-project-unlinked']) {
 		void this.eventBus.sendAuditEvent({
@@ -2439,7 +2438,6 @@ export class LogStreamingEventRelay extends EventRelay {
 				environmentName,
 				direction,
 				projectId,
-				...(commitSha !== undefined && { commitSha }),
 				...(loginId !== undefined && { loginId }),
 			},
 		});
