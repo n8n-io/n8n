@@ -1,4 +1,4 @@
-import { ref } from 'vue';
+import { nextTick, ref } from 'vue';
 import { setActivePinia, getActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 import { mock } from 'vitest-mock-extended';
@@ -27,7 +27,33 @@ import {
 } from '@/app/stores/executionData.store';
 import { useLogsStore } from '@/app/stores/logs.store';
 import { useToast } from '@n8n/composables/useToast';
+import { getExecutionSelfHealingStatuses } from '@/features/shared/selfHealing/selfHealing.api';
+import { setSelfHealingAvailability } from '@/features/shared/selfHealing/selfHealing.test.utils';
+import {
+	clearSelfHealingStatusCache,
+	useSelfHealingStatus,
+} from '@/features/shared/selfHealing/useSelfHealingStatus';
 import { useExecutionPreviewDocument } from './useExecutionPreviewDocument';
+
+const { triggerOnWorkflowError, dismissWorkflowErrorNudge } = vi.hoisted(() => ({
+	triggerOnWorkflowError: vi.fn(),
+	dismissWorkflowErrorNudge: vi.fn(),
+}));
+
+vi.mock(
+	'@/features/ai/instanceAi/workflowErrorNudge/composables/useWorkflowErrorNudge',
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import('@/features/ai/instanceAi/workflowErrorNudge/composables/useWorkflowErrorNudge')
+		>()),
+		dismissWorkflowErrorNudge,
+		useWorkflowErrorNudge: () => ({ triggerOnWorkflowError }),
+	}),
+);
+
+vi.mock('@/features/shared/selfHealing/selfHealing.api', () => ({
+	getExecutionSelfHealingStatuses: vi.fn(),
+}));
 
 vi.mock('@n8n/composables/useToast', () => {
 	const showMessage = vi.fn(() => ({ close: vi.fn() }));
@@ -263,6 +289,52 @@ describe('useExecutionPreviewDocument', () => {
 			expect(showMessage).toHaveBeenCalledWith(
 				expect.objectContaining({ type: 'error', duration: 0 }),
 			);
+		});
+
+		describe('Fix with n8n Assistant', () => {
+			const fixReady = {
+				[EXECUTION_ID]: {
+					resultId: 'res-1',
+					projectId: 'proj-1',
+					workflowId: WORKFLOW_ID,
+					outcome: 'fix_ready' as const,
+				},
+			};
+
+			beforeEach(() => {
+				clearSelfHealingStatusCache();
+				setSelfHealingAvailability();
+				triggerOnWorkflowError.mockClear();
+				workflowsStore.getExecution = vi
+					.fn()
+					.mockResolvedValue(createFailedExecution(EXECUTION_ID));
+			});
+
+			it('is not offered when self-healing already has a result for the execution', async () => {
+				vi.mocked(getExecutionSelfHealingStatuses).mockResolvedValue(fixReady);
+				await useSelfHealingStatus().fetchExecutionStatuses([EXECUTION_ID]);
+
+				const preview = useExecutionPreviewDocument({ executionId: () => EXECUTION_ID });
+				await preview.load();
+
+				expect(showMessage).toHaveBeenCalledTimes(1);
+				expect(triggerOnWorkflowError).not.toHaveBeenCalled();
+			});
+
+			it('is withdrawn when the self-healing result loads after the toast', async () => {
+				const preview = useExecutionPreviewDocument({ executionId: () => EXECUTION_ID });
+				await preview.load();
+				expect(triggerOnWorkflowError).toHaveBeenCalledWith(EXECUTION_ID, WORKFLOW_ID, {
+					reopen: true,
+				});
+
+				dismissWorkflowErrorNudge.mockClear();
+				vi.mocked(getExecutionSelfHealingStatuses).mockResolvedValue(fixReady);
+				await useSelfHealingStatus().fetchExecutionStatuses([EXECUTION_ID]);
+				await nextTick();
+
+				expect(dismissWorkflowErrorNudge).toHaveBeenCalled();
+			});
 		});
 
 		it("closes the previous execution's error toast when the next execution loads", async () => {
