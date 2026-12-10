@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { createTestingPinia } from '@pinia/testing';
 import { STORES } from '@n8n/stores';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentKnowledgeCollectionDto } from '@n8n/api-types';
+import type { AgentKnowledgeCollectionDto, KnowledgeCollectionDto } from '@n8n/api-types';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import { VIEWS } from '@n8n/frontend-constants/views';
@@ -22,6 +22,10 @@ vi.mock('@/features/agents/composables/useAgentApi', () => ({
 		await addAgentKnowledgeCollection(...args),
 	removeAgentKnowledgeCollection: async (...args: unknown[]) =>
 		await removeAgentKnowledgeCollection(...args),
+}));
+const fetchCollections = vi.fn();
+vi.mock('@/features/shared/knowledge/collections.api', () => ({
+	fetchCollections: async (...args: unknown[]) => await fetchCollections(...args),
 }));
 vi.mock('@/features/agents/composables/useAgentProjectBreadcrumb', () => ({
 	useAgentProjectBreadcrumb: () => ({ projectName: computed(() => 'Darwin') }),
@@ -302,6 +306,105 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 		expect(addAgentKnowledgeCollection).not.toHaveBeenCalled();
 		expect(showError).not.toHaveBeenCalled();
 		expect(chipNames(result)).toEqual([]);
+	});
+
+	describe('agent that is not saved yet', () => {
+		function sharedCollection(id: string, name: string, projectId: string): KnowledgeCollectionDto {
+			return {
+				id,
+				name,
+				description: `About ${id}`,
+				slug: id,
+				homeProject: { id: projectId, name: projectId, type: 'team' },
+				fileCount: 2,
+				totalFileSizeBytes: 10,
+				agentCount: 1,
+				createdAt: '2026-12-01T00:00:00.000Z',
+				updatedAt: '2026-12-01T00:00:00.000Z',
+			};
+		}
+
+		async function renderUnsaved(ensureAgentPersisted: () => Promise<void> = async () => {}) {
+			const result = renderPanel({
+				props: { agentUnsaved: true, ensureAgentPersisted },
+				pinia: createTestingPinia({ initialState: projectsState(['agent:update']) }),
+			});
+			await waitFor(() => expect(fetchCollections).toHaveBeenCalledWith({}));
+			await userEvent.click(result.getByTestId('agent-collections-add'));
+			await waitFor(() => expect(result.getAllByTestId('picker-row')).toHaveLength(2));
+			return result;
+		}
+
+		beforeEach(() => {
+			fetchCollections.mockResolvedValue({
+				count: 3,
+				data: [
+					sharedCollection('z', 'Zebra', 'project-1'),
+					sharedCollection('o', 'Other project', 'project-2'),
+					sharedCollection('b', 'Billing', 'project-1'),
+				],
+			});
+		});
+
+		it('lists the collections of the agent project, none of them added, without the agent route', async () => {
+			const result = await renderUnsaved();
+
+			expect(result.getAllByTestId('picker-row').map((row) => row.textContent?.trim())).toEqual([
+				'BillingAbout bsettings.context.collections.fileCount 2',
+				'ZebraAbout zsettings.context.collections.fileCount 2',
+			]);
+			expect(chipNames(result)).toEqual([]);
+			expect(listAgentKnowledgeCollections).not.toHaveBeenCalled();
+		});
+
+		it('saves the agent before it adds the first collection, then reads the agent list', async () => {
+			const save = deferred();
+			const result = await renderUnsaved(async () => {
+				await save.promise;
+			});
+			// The saved agent uses no collection until the add reaches the server.
+			let addedOnServer = false;
+			listAgentKnowledgeCollections.mockImplementation(async () => [
+				collection('b', addedOnServer),
+			]);
+			addAgentKnowledgeCollection.mockImplementation(async () => {
+				addedOnServer = true;
+				return { success: true };
+			});
+
+			await userEvent.click(result.getByTestId('picker-add-b'));
+
+			expect(chipNames(result)).toEqual(['Billing']);
+			expect(addAgentKnowledgeCollection).not.toHaveBeenCalled();
+
+			// The builder marks the agent saved before the save promise settles.
+			await result.rerender({ agentUnsaved: false });
+			save.resolve(undefined);
+
+			await waitFor(() =>
+				expect(addAgentKnowledgeCollection).toHaveBeenCalledWith({}, 'project-1', 'agent-1', 'b'),
+			);
+			await waitFor(() => expect(chipNames(result)).toEqual(['Collection b']));
+			expect(listAgentKnowledgeCollections).toHaveBeenCalledWith({}, 'project-1', 'agent-1');
+			expect(showError).not.toHaveBeenCalled();
+		});
+
+		it('removes the pill and reports the error when the agent cannot be saved', async () => {
+			const result = await renderUnsaved(async () => {
+				throw new Error('nope');
+			});
+
+			await userEvent.click(result.getByTestId('picker-add-b'));
+
+			await waitFor(() =>
+				expect(showError).toHaveBeenCalledWith(
+					expect.any(Error),
+					'agents.builder.collections.addError',
+				),
+			);
+			expect(chipNames(result)).toEqual([]);
+			expect(addAgentKnowledgeCollection).not.toHaveBeenCalled();
+		});
 	});
 
 	it('opens a pill in a new tab', async () => {
