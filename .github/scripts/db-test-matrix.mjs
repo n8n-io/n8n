@@ -36,6 +36,13 @@ export const SQLITE_MIGRATION_SHARDS = 2;
 const MAX_WORKERS = '--maxWorkers=100%';
 
 /**
+ * The same setting for a command that runs through turbo. Turbo hashes the
+ * arguments after `--` into every task of the run, so they would make the test step
+ * build again what Setup and Build built. Vitest reads this variable itself.
+ */
+const TURBO_MAX_WORKERS = 'VITEST_MAX_WORKERS="$(nproc)"';
+
+/**
  * `janitor test-run` replays a cached suite result when turbo's hash for the
  * package is unchanged, and skips a package that the change cannot reach. It
  * does not scope a DB suite to the changed files: a DB change can reach any test.
@@ -128,7 +135,7 @@ export function buildMatrix(versions, scope = 'full') {
 			runner: INTEGRATION_RUNNER,
 			migrationRunner: POSTGRES_MIGRATION_RUNNER,
 			migrationShards: 1,
-			'test-cmd': `${TEST_RUN} --full-task=test:postgres:integration:tc --filter=n8n --only -- ${MAX_WORKERS}`,
+			'test-cmd': `${TURBO_MAX_WORKERS} ${TEST_RUN} --full-task=test:postgres:integration:tc --filter=n8n --only`,
 			'migration-cmd': `pnpm test:postgres:migrations:tc ${MAX_WORKERS}`,
 			'schema-check-cmd': image === primary ? 'pnpm --filter=@n8n/db schema:check:postgres' : '',
 			TEST_IMAGE_POSTGRES: image,
@@ -137,7 +144,7 @@ export function buildMatrix(versions, scope = 'full') {
 	];
 }
 
-const PACKAGED_MODULES_CMD = `${TEST_RUN} --full-task=test:postgres --filter='./packages/modules/*/backend' --only -- ${MAX_WORKERS}`;
+const PACKAGED_MODULES_CMD = `${TURBO_MAX_WORKERS} ${TEST_RUN} --full-task=test:postgres --filter='./packages/modules/*/backend' --only`;
 
 /**
  * Expands the legs into the jobs of test-db-reusable.yml. The workflow runs each
@@ -174,7 +181,8 @@ export function buildJobMatrices(versions, scope = 'full', { cliIntegrationRuns 
 			return {
 				name: `${leg.name} Integration (${shard})`,
 				runner: leg.runner,
-				'test-cmd': `${leg['test-cmd']} --shard=${shard}`,
+				// The shared vitest config reads VITEST_SHARD, also on the legs that turbo runs.
+				'test-cmd': `VITEST_SHARD=${shard} ${leg['test-cmd']}`,
 				'packaged-modules-cmd': isFirstShard && leg.TEST_IMAGE_POSTGRES ? PACKAGED_MODULES_CMD : '',
 				'schema-check-cmd': isFirstShard ? schemaChecks.join(' && ') : '',
 				TEST_IMAGE_POSTGRES: leg.TEST_IMAGE_POSTGRES,

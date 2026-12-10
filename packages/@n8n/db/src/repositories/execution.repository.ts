@@ -69,7 +69,7 @@ import type {
 import { TransactionRunner } from '../services/transaction';
 import { applyWorkflowBooleanSettingFilter } from '../utils/apply-workflow-boolean-setting-filter';
 import { chunkIds } from '../utils/chunk-ids';
-import { dbNowLiteral, dbNowPlusMsLiteral, parseDbTime } from '../utils/dialect-time';
+import { dbTxNowLiteral, dbTxNowPlusMsLiteral, parseDbTime } from '../utils/dialect-time';
 import { separate } from '../utils/separate';
 
 class PostgresLiveRowsRetrievalError extends UnexpectedError {
@@ -835,7 +835,7 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 			qb.where({
 				stoppedAt: Raw(
 					(column) =>
-						`${column} <= ${dbNowPlusMsLiteral(isPostgres, -pruneDataMaxAge * Time.hours.toMilliseconds)}`,
+						`${column} <= ${dbTxNowPlusMsLiteral(isPostgres, -pruneDataMaxAge * Time.hours.toMilliseconds)}`,
 				),
 			});
 
@@ -854,7 +854,7 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 
 		return await this.createQueryBuilder()
 			.update(ExecutionEntity)
-			.set({ deletedAt: () => dbNowLiteral(isPostgres) })
+			.set({ deletedAt: () => dbTxNowLiteral(isPostgres) })
 			.where({
 				deletedAt: IsNull(),
 				// Only mark executions as deleted if they are in an end state
@@ -885,7 +885,7 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 		const results = await this.find({
 			select: ['workflowId', 'id', 'storedAt'],
 			where: {
-				deletedAt: Raw((column) => `${column} <= ${dbNowPlusMsLiteral(isPostgres, -bufferMs)}`),
+				deletedAt: Raw((column) => `${column} <= ${dbTxNowPlusMsLiteral(isPostgres, -bufferMs)}`),
 				...(before === undefined ? {} : { id: LessThan(before) }),
 			},
 			order: { id: 'DESC' },
@@ -921,7 +921,7 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 				mode: 'manual',
 				// A run whose final data was never written still has its start status.
 				status: In(['success', 'error', 'crashed', 'canceled']),
-				deletedAt: Raw((column) => `${column} > ${dbNowPlusMsLiteral(isPostgres, -bufferMs)}`),
+				deletedAt: Raw((column) => `${column} > ${dbTxNowPlusMsLiteral(isPostgres, -bufferMs)}`),
 			},
 			relations: { metadata: true },
 			// An unsaved manual execution is soft-deleted when it finishes.
@@ -1661,13 +1661,18 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 	}
 
 	/**
-	 * Retrieve a batch of execution IDs with `new` or `running` status, in most recent order.
+	 * Retrieve a batch of execution IDs with `new` or `running` status, newest first.
+	 * To get the next batch, pass the last ID of the previous batch as `beforeId`.
 	 */
-	async getInProgressExecutionIds(batchSize: number) {
+	async getInProgressExecutionIds(batchSize: number, beforeId?: string) {
 		const executions = await this.find({
 			select: ['id'],
-			where: { status: In(['new', 'running']) },
-			order: { startedAt: 'DESC' },
+			where: {
+				status: In(['new', 'running']),
+				...(beforeId === undefined ? {} : { id: LessThan(beforeId) }),
+			},
+			// Not `startedAt`: it is null on `new` rows, so it cannot order the pages.
+			order: { id: 'DESC' },
 			take: batchSize,
 		});
 

@@ -49,8 +49,6 @@ const config: KnipConfig = {
 		'.': {
 			entry: ['scripts/**/*.{mjs,js,ts}'],
 			ignoreDependencies: [
-				// Invoked by path in the n8n-module-sdk script.
-				'@n8n/module-cli',
 				// scripts/mutation-health runs stryker through a resolved binary path.
 				'@stryker-mutator/core',
 				'@stryker-mutator/vitest-runner',
@@ -98,6 +96,8 @@ const config: KnipConfig = {
 				'@n8n/ai-node-sdk',
 				// psl is loaded with a dynamic import, which knip does not link to @types.
 				'@types/psl',
+				// Not a dependency yet: the eval deployment installs the AI Gym package.
+				'@n8n/ai-gym',
 			],
 		}),
 		'packages/@n8n/backend-services': pkg({
@@ -119,7 +119,6 @@ const config: KnipConfig = {
 		'packages/@n8n/oxlint-config': pkg({
 			// The exported config names these plugins as strings.
 			ignoreDependencies: [
-				'@n8n/eslint-config',
 				'@n8n/eslint-plugin-design-system',
 				'@stylistic/eslint-plugin',
 				'eslint-plugin-lodash',

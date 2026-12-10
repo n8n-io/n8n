@@ -1,18 +1,19 @@
 <script setup lang="ts">
 import type { InstanceAiPrefillPayload, McpServerResponse } from '@n8n/api-types';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import {
-	N8nActionToggle,
+	N8nActionDropdown,
 	N8nAlertDialog,
 	N8nBreadcrumbs,
 	N8nButton,
 	N8nEmptyState,
-	N8nHeading,
 	N8nTabs,
 	N8nText,
 	N8nTooltip,
 	N8nVisuallyHidden,
+	type ActionDropdownItem,
 	type PathItem,
 } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
@@ -21,6 +22,7 @@ import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { computed, ref, useId, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -69,6 +71,7 @@ const i18n = useI18n();
 const route = useRoute();
 const router = useRouter();
 const rootStore = useRootStore();
+const telemetry = useTelemetry();
 const toast = useToast();
 const { serverUrl, copyServerUrl, copyShareLink } = useMcpServerUrl();
 const latestFetch = useLatestFetch();
@@ -163,30 +166,24 @@ const breadcrumbs = computed<PathItem[]>(() => [
 type MenuAction = 'rename' | 'copy-share-link' | 'copy-url' | 'delete';
 
 const menuActions = computed(() => {
-	const actions: Array<{
-		value: MenuAction;
-		label: string;
-		disabled?: boolean;
-		divided?: boolean;
-		destructive?: boolean;
-	}> = [];
+	const actions: Array<ActionDropdownItem<MenuAction>> = [];
 	if (permissions.value.canUpdate) {
-		actions.push({ value: 'rename', label: i18n.baseText('mcpServers.actions.rename') });
+		actions.push({ id: 'rename', label: i18n.baseText('mcpServers.actions.rename') });
 	}
 	actions.push(
 		{
-			value: 'copy-share-link',
+			id: 'copy-share-link',
 			label: i18n.baseText('mcpServers.actions.copyShareLink'),
 			disabled: !canShare.value,
 		},
-		{ value: 'copy-url', label: i18n.baseText('mcpServers.actions.copyUrl') },
+		{ id: 'copy-url', label: i18n.baseText('mcpServers.actions.copyUrl') },
 	);
 	if (permissions.value.canDelete) {
 		actions.push({
-			value: 'delete',
+			id: 'delete',
 			label: i18n.baseText('mcpServers.actions.delete'),
 			divided: true,
-			destructive: true,
+			variant: 'destructive',
 		});
 	}
 	return actions;
@@ -256,12 +253,21 @@ watch(
 
 async function openAssistant(prefill?: InstanceAiPrefillPayload) {
 	if (!server.value) return;
+	telemetry.track(
+		TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_OPENED_ASSISTANT_ON_CUSTOM_MCP_SERVER_PAGE,
+		{ server_id: server.value.id },
+	);
 	await assistant.openServer({
 		serverId: server.value.id,
 		projectId: server.value.projectId,
 		serverName: server.value.name,
 		...(prefill ? { prefill } : {}),
 	});
+}
+
+function onCopyServerUrl() {
+	if (!server.value) return;
+	void copyServerUrl(server.value, 'server_page');
 }
 
 async function onBuildWithAssistant() {
@@ -313,9 +319,9 @@ function openRename() {
 function onMenu(action: MenuAction) {
 	if (action === 'rename') openRename();
 	if (action === 'copy-share-link' && server.value && canShare.value) {
-		void copyShareLink(server.value);
+		void copyShareLink(server.value, 'server_menu');
 	}
-	if (action === 'copy-url' && server.value) void copyServerUrl(server.value);
+	if (action === 'copy-url' && server.value) void copyServerUrl(server.value, 'server_menu');
 	if (action === 'delete') deleteOpen.value = true;
 }
 
@@ -431,16 +437,16 @@ defineExpose({ refresh });
 						/>
 						<div :class="$style.titleRow">
 							<div :class="$style.title">
-								<N8nHeading
+								<N8nText
 									bold
 									tag="h1"
-									size="xlarge"
+									step="xl"
 									:class="$style.name"
 									data-test-id="mcp-server-name"
 									@dblclick="onTitleDoubleClick"
 								>
 									{{ server.name }}
-								</N8nHeading>
+								</N8nText>
 								<div :class="$style.url">
 									<N8nText
 										size="small"
@@ -458,7 +464,7 @@ defineExpose({ refresh });
 											:label="i18n.baseText('mcpServers.actions.copyUrlShort')"
 											data-test-id="mcp-server-copy-url"
 											data-attr="mcp-server-copy-url"
-											@click="copyServerUrl(server)"
+											@click="onCopyServerUrl"
 										/>
 									</N8nTooltip>
 								</div>
@@ -507,19 +513,20 @@ defineExpose({ refresh });
 										:aria-describedby="!canShare ? shareDisabledReasonId : undefined"
 										data-test-id="mcp-server-share-button"
 										data-attr="mcp-server-share-button"
-										@click="copyShareLink(server)"
+										@click="copyShareLink(server, 'server_page')"
 									/>
 								</N8nTooltip>
 								<N8nVisuallyHidden v-if="!canShare" :id="shareDisabledReasonId">
 									{{ i18n.baseText('mcpServers.actions.share.noTools') }}
 								</N8nVisuallyHidden>
-								<N8nActionToggle
-									:actions="menuActions"
-									:aria-label="i18n.baseText('mcpServers.server.menu')"
-									placement="bottom-end"
-									data-test-id="mcp-server-menu"
-									@action="onMenu"
-								/>
+								<span data-test-id="mcp-server-menu">
+									<N8nActionDropdown
+										:items="menuActions"
+										:aria-label="i18n.baseText('mcpServers.server.menu')"
+										placement="bottom-end"
+										@select="onMenu"
+									/>
+								</span>
 							</div>
 						</div>
 					</div>

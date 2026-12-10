@@ -37,13 +37,20 @@ export class WebSocketPush extends AbstractPush<WebSocket> {
 
 				this.onMessageReceived(pushRef, userId, msg);
 			} catch (error) {
+				const byteLength = Array.isArray(data)
+					? data.reduce((total, chunk) => total + chunk.byteLength, 0)
+					: data instanceof ArrayBuffer || Buffer.isBuffer(data)
+						? data.byteLength
+						: undefined;
+
+				const cause = error instanceof SyntaxError ? new SyntaxError('Invalid JSON') : error;
+
 				this.errorReporter.error(
 					new UnexpectedError('Error parsing push message', {
 						extra: {
-							userId,
-							data,
+							...(byteLength !== undefined && { byteLength }),
 						},
-						cause: error,
+						cause,
 					}),
 				);
 				this.logger.error("Couldn't parse message from editor-UI", {

@@ -1,5 +1,12 @@
 import { GlobalConfig } from '@n8n/config';
-import { In, IsNull, MoreThan, Not, type SelectQueryBuilder } from '@n8n/typeorm';
+import {
+	In,
+	IsNull,
+	MoreThan,
+	Not,
+	type EntityMetadata,
+	type SelectQueryBuilder,
+} from '@n8n/typeorm';
 import type { IWorkflowSettings } from 'n8n-workflow';
 import type { Mock, Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -302,6 +309,67 @@ describe('WorkflowRepository', () => {
 			// Check pagination
 			expect(queryBuilder.skip).toHaveBeenCalledWith(0);
 			expect(queryBuilder.take).toHaveBeenCalledWith(10);
+		});
+	});
+
+	describe('applySorting', () => {
+		const nullableColumns = new Set(['description', 'activeVersionId', 'sourceWorkflowId']);
+
+		beforeEach(() => {
+			vi.spyOn(workflowRepository, 'metadata', 'get').mockReturnValue(
+				mock<EntityMetadata>({
+					findColumnWithPropertyPath: (path: string) =>
+						path === 'unknown'
+							? undefined
+							: mock<NonNullable<ReturnType<EntityMetadata['findColumnWithPropertyPath']>>>({
+									isNullable: nullableColumns.has(path),
+								}),
+				}),
+			);
+		});
+
+		it('should put NULL last through a selected alias for a nullable column', async () => {
+			await workflowRepository.getMany(['workflow1'], { sortBy: 'description:desc' });
+
+			expect(queryBuilder.addSelect).toHaveBeenCalledWith(
+				'CASE WHEN workflow.description IS NULL THEN 1 ELSE 0 END',
+				'workflow_null_sort',
+			);
+			expect(queryBuilder.orderBy).toHaveBeenCalledWith('workflow_null_sort', 'ASC');
+			expect(queryBuilder.addOrderBy).toHaveBeenCalledWith('workflow.description', 'DESC');
+			expect(queryBuilder.addOrderBy).toHaveBeenLastCalledWith('workflow.id', 'ASC');
+		});
+
+		it.each(['createdAt', 'unknown'])(
+			'should order %s by the column alone when it cannot be NULL',
+			async (column) => {
+				await workflowRepository.getMany(['workflow1'], { sortBy: `${column}:desc` });
+
+				expect(queryBuilder.addSelect).not.toHaveBeenCalledWith(
+					expect.stringContaining('CASE WHEN'),
+					'workflow_null_sort',
+				);
+				expect(queryBuilder.orderBy).toHaveBeenCalledWith(`workflow.${column}`, 'DESC');
+				expect(queryBuilder.addOrderBy).toHaveBeenLastCalledWith('workflow.id', 'ASC');
+			},
+		);
+
+		it('should order by name without letter case and break ties by id', async () => {
+			await workflowRepository.getMany(['workflow1'], { sortBy: 'name:asc' });
+
+			expect(queryBuilder.addSelect).toHaveBeenCalledWith(
+				'LOWER(workflow.name)',
+				'workflow_name_lower',
+			);
+			expect(queryBuilder.orderBy).toHaveBeenCalledWith('workflow_name_lower', 'ASC');
+			expect(queryBuilder.addOrderBy).toHaveBeenLastCalledWith('workflow.id', 'ASC');
+		});
+
+		it('should not add an id tie-breaker when sorting by id', async () => {
+			await workflowRepository.getMany(['workflow1'], { sortBy: 'id:desc' });
+
+			expect(queryBuilder.orderBy).toHaveBeenCalledWith('workflow.id', 'DESC');
+			expect(queryBuilder.addOrderBy).not.toHaveBeenCalledWith('workflow.id', 'ASC');
 		});
 	});
 

@@ -50,6 +50,16 @@ export function getDescendantNodeIds(graph: WorkflowGraph, nodeId: string): stri
 }
 
 /**
+ * Ids of the trigger and of every node that it reaches over edges. These are
+ * the nodes that the engine plans. Empty when the graph has no trigger.
+ */
+export function getTriggerReachableNodeIds(graph: WorkflowGraph): Set<string> {
+	const trigger = findTriggerNode(graph);
+	if (!trigger) return new Set();
+	return new Set([trigger.id, ...getDescendantNodeIds(graph, trigger.id)]);
+}
+
+/**
  * Ids of the nodes directly upstream of `nodeId`, de-duplicated, in edge order.
  */
 export function getPredecessorNodeIds(graph: WorkflowGraph, nodeId: string): string[] {

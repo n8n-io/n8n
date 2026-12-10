@@ -2,9 +2,9 @@ import type {
 	CreatePolicyDocumentDto,
 	ReplaceAttachmentsDto,
 	UpdatePolicyDocumentDto,
-	PolicyEffectiveWriteResultPublicDto,
 	PutInstancePolicyDto,
 	PutProjectPolicyDto,
+	PolicyEffectivePublicDto,
 } from '@n8n/api-types';
 import type { ModuleRegistry } from '@n8n/backend-common';
 import { LICENSE_FEATURES } from '@n8n/constants';
@@ -160,17 +160,23 @@ describe('NodeTypePoliciesPublicController handler bodies', () => {
 		attachments: [],
 	};
 
+	const effectiveRead = {
+		...effectivePolicy,
+		warnings: [{ kind: 'blockedByInstance' as const, ruleId: 'r1' }],
+	};
+
 	const effectiveWrite = {
 		scopeId: 'scope-id',
 		defaultAction: 'deny' as const,
 		version: 4,
 		rules,
 		warnings: [{ kind: 'shadowed' as const, ruleId: 'r2', shadowedByRuleId: 'r1' }],
+		policy: effectivePolicy,
 	};
 
 	it('fails loudly instead of returning an extends rule, which no node type write accepts', async () => {
-		service.getEffectivePolicy.mockResolvedValue({
-			...effectivePolicy,
+		service.getEffectivePolicyWithWarnings.mockResolvedValue({
+			...effectiveRead,
 			rules: [{ id: 'r1', action: 'deny', selector: { kind: 'extends', value: 'oAuth2Api' } }],
 		});
 
@@ -209,30 +215,38 @@ describe('NodeTypePoliciesPublicController handler bodies', () => {
 	});
 
 	it('getNodeTypeInstancePolicy reads the null-project scope and maps the response', async () => {
-		service.getEffectivePolicy.mockResolvedValue(effectivePolicy);
+		service.getEffectivePolicyWithWarnings.mockResolvedValue(effectiveRead);
 
 		const result = await controller.getNodeTypeInstancePolicy();
 
-		expect(service.getEffectivePolicy).toHaveBeenCalledWith(NODE_TYPES_KIND, null);
+		expect(service.getEffectivePolicyWithWarnings).toHaveBeenCalledWith(NODE_TYPES_KIND, null);
 		expect(result).toEqual({
 			scopeId: effectivePolicy.scopeId,
 			rules: effectivePolicy.rules,
 			defaultAction: effectivePolicy.defaultAction,
 			version: effectivePolicy.version,
+			warnings: effectiveRead.warnings,
 		});
 	});
 
 	it('getNodeTypeProjectPolicy reads the given project scope and maps the response', async () => {
-		service.getEffectivePolicy.mockResolvedValue({ ...effectivePolicy, projectId: 'project-id' });
+		service.getEffectivePolicyWithWarnings.mockResolvedValue({
+			...effectiveRead,
+			projectId: 'project-id',
+		});
 
 		const result = await controller.getNodeTypeProjectPolicy(req, res, 'project-id');
 
-		expect(service.getEffectivePolicy).toHaveBeenCalledWith(NODE_TYPES_KIND, 'project-id');
+		expect(service.getEffectivePolicyWithWarnings).toHaveBeenCalledWith(
+			NODE_TYPES_KIND,
+			'project-id',
+		);
 		expect(result).toEqual({
 			scopeId: effectivePolicy.scopeId,
 			rules: effectivePolicy.rules,
 			defaultAction: effectivePolicy.defaultAction,
 			version: effectivePolicy.version,
+			warnings: effectiveRead.warnings,
 		});
 	});
 
@@ -240,7 +254,7 @@ describe('NodeTypePoliciesPublicController handler bodies', () => {
 		service.setEffectivePolicy.mockResolvedValue(effectiveWrite);
 		const dto = { rules, defaultAction: 'deny', version: 3 } as PutInstancePolicyDto;
 
-		const result: PolicyEffectiveWriteResultPublicDto = await controller.putNodeTypeInstancePolicy(
+		const result: PolicyEffectivePublicDto = await controller.putNodeTypeInstancePolicy(
 			req,
 			res,
 			dto,

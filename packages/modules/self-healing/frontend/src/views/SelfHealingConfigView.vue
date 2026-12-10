@@ -24,12 +24,19 @@ import { useI18n } from '@n8n/i18n';
 import {
 	PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
 	PERSONAL_SELF_HEALING_VIEW,
+	SELF_HEALING_CONFIG_QUERY,
 } from '@n8n/frontend-constants/self-healing';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { computed, onMounted, ref, toRaw, watch } from 'vue';
-import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
+import {
+	onBeforeRouteLeave,
+	onBeforeRouteUpdate,
+	useRoute,
+	useRouter,
+	type LocationQuery,
+} from 'vue-router';
 
 import ProjectMembersIcon from '../components/ProjectMembersIcon.vue';
 import SelfHealingAssistantNotice from '../components/SelfHealingAssistantNotice.vue';
@@ -94,14 +101,26 @@ const scopeOptions = computed<Array<SegmentOption<'all' | 'selected'>>>(() => [
 	},
 	{ value: 'selected', label: i18n.baseText('selfHealing.config.selected') },
 ]);
+const workflowPickerOpen = ref(false);
 const workflowPickerItems = computed<ComboboxItem[]>(() =>
 	(choices.value?.workflows ?? [])
 		.filter(({ id }) => !form.value.workflowIds.includes(id))
 		.map(({ id, name }) => ({
 			value: id,
 			label: name,
-			icon: 'workflow',
+			icon: { type: 'icon', value: 'workflow' },
 			disabled: reservedWorkflows.value.has(id),
+			// Keep the menu open so users can add several workflows in a row.
+			onSelect: (event: Event) => {
+				event.preventDefault();
+				// Reka still emits select for disabled items.
+				if (reservedWorkflows.value.has(id)) return;
+
+				addWorkflow(id);
+				if (workflowPickerItems.value.length === 0) {
+					workflowPickerOpen.value = false;
+				}
+			},
 		})),
 );
 const projectWorkflowNames = computed(
@@ -185,10 +204,10 @@ const reviewerPickerItems = computed<ComboboxItem[]>(() => [
 		.sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' })),
 ]);
 
-function addWorkflow(value: ComboboxValue | ComboboxValue[] | undefined) {
-	if (typeof value === 'string' && value && !form.value.workflowIds.includes(value)) {
-		form.value.workflowIds.push(value);
-		void subWorkflowScope.load([value]);
+function addWorkflow(id: string) {
+	if (!form.value.workflowIds.includes(id)) {
+		form.value.workflowIds.push(id);
+		void subWorkflowScope.load([id]);
 	}
 }
 
@@ -227,6 +246,51 @@ const title = computed(() =>
 	i18n.baseText(isNew.value ? 'selfHealing.config.new' : 'selfHealing.config.edit'),
 );
 
+const PREFILL_QUERY_KEYS = Object.values(SELF_HEALING_CONFIG_QUERY);
+
+/** Prefill query values of a new configuration, so a query-only route change can reload the form. */
+function prefillQueryKey(query: LocationQuery): string {
+	return isNew.value ? JSON.stringify(PREFILL_QUERY_KEYS.map((key) => query[key] ?? null)) : '';
+}
+
+function firstQueryValue(key: string) {
+	const value = route.query[key];
+	return Array.isArray(value) ? value[0] : value;
+}
+
+function parseBooleanQuery(value: unknown): boolean | undefined {
+	if (value === 'true') return true;
+	if (value === 'false') return false;
+	return undefined;
+}
+
+/**
+ * Reads the prefill of a new configuration. Each `workflowIds` value is one whole workflow ID.
+ * A link with workflow IDs asks for `selected`, even when none of its IDs can be selected.
+ */
+function parsePrefillQuery() {
+	const rawWorkflowIds = route.query[SELF_HEALING_CONFIG_QUERY.WORKFLOW_IDS];
+	const requestedIds = (Array.isArray(rawWorkflowIds) ? rawWorkflowIds : [rawWorkflowIds]).filter(
+		(id): id is string => typeof id === 'string' && id.length > 0,
+	);
+	const workflowIds = new Set(
+		requestedIds.filter(
+			(id) => projectWorkflowNames.value.has(id) && !reservedWorkflows.value.has(id),
+		),
+	);
+
+	const scopeValue = firstQueryValue(SELF_HEALING_CONFIG_QUERY.SCOPE);
+	const explicitScope = scopeValue === 'all' || scopeValue === 'selected' ? scopeValue : undefined;
+
+	return {
+		scope: requestedIds.length > 0 ? 'selected' : explicitScope,
+		workflowIds: [...workflowIds],
+		includeSubWorkflows: parseBooleanQuery(
+			firstQueryValue(SELF_HEALING_CONFIG_QUERY.INCLUDE_SUB_WORKFLOWS),
+		),
+	};
+}
+
 let pendingLoad: symbol | undefined;
 
 async function load() {
@@ -264,12 +328,15 @@ async function load() {
 			};
 		} else {
 			const currentUserId = users.currentUser?.id;
+			const prefill = parsePrefillQuery();
+			const scope =
+				prefill.scope === 'selected' || hasAllWorkflowsConfiguration.value ? 'selected' : 'all';
 			form.value = {
-				scope: hasAllWorkflowsConfiguration.value ? 'selected' : 'all',
-				workflowIds: [],
+				scope,
+				workflowIds: scope === 'selected' ? prefill.workflowIds : [],
 				reviewerIds: currentUserId && reviewersById.value.has(currentUserId) ? [currentUserId] : [],
 				includeAllProjectMembers: false,
-				includeSubWorkflows: true,
+				includeSubWorkflows: prefill.includeSubWorkflows ?? true,
 				enabled: true,
 			};
 		}
@@ -293,7 +360,11 @@ async function load() {
 	}
 }
 
-watch(() => [props.projectId, props.configurationId], load, { immediate: true });
+watch(
+	[() => props.projectId, () => props.configurationId, () => prefillQueryKey(route.query)],
+	load,
+	{ immediate: true },
+);
 
 function discard() {
 	if (savedForm.value) {
@@ -363,7 +434,8 @@ onBeforeRouteLeave(confirmDiscardChanges);
 onBeforeRouteUpdate(async (to, from) => {
 	if (
 		to.params.projectId !== from.params.projectId ||
-		to.params.configurationId !== from.params.configurationId
+		to.params.configurationId !== from.params.configurationId ||
+		prefillQueryKey(to.query) !== prefillQueryKey(from.query)
 	) {
 		return await confirmDiscardChanges();
 	}
@@ -470,15 +542,16 @@ onBeforeRouteUpdate(async (to, from) => {
 						<N8nSettingsRow layout="custom">
 							<N8nCombobox2
 								id="self-healing-workflows"
+								v-model:open="workflowPickerOpen"
 								model-value=""
-								icon="search"
+								:icon="{ type: 'icon', value: 'search' }"
+								open-on-click
 								:class="$style.searchPicker"
 								:items="workflowPickerItems"
 								:disabled="saving"
 								:aria-label="i18n.baseText('selfHealing.config.workflows')"
 								:placeholder="i18n.baseText('selfHealing.config.chooseWorkflows')"
 								data-test-id="self-healing-workflows"
-								@update:model-value="addWorkflow"
 								@keydown.enter.prevent
 							>
 								<template #item-trailing="{ item }">
@@ -524,6 +597,7 @@ onBeforeRouteUpdate(async (to, from) => {
 							<N8nCombobox2
 								id="self-healing-reviewers"
 								model-value=""
+								open-on-click
 								:items="reviewerPickerItems"
 								:disabled="saving || form.includeAllProjectMembers"
 								:aria-label="i18n.baseText('selfHealing.config.reviewers')"

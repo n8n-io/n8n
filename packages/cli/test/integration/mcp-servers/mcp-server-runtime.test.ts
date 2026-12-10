@@ -33,6 +33,7 @@ import {
 	findMcpServerConnections,
 	findMcpServerToolCalls,
 	findMcpServerTools,
+	mcpServerRequestMetrics,
 	mcpServerToolCallRepository,
 	softDeleteMcpServer,
 	updateMcpServerConnectionLastUsedAt,
@@ -55,6 +56,7 @@ import { McpProtectedResource } from '@/modules/mcp/mcp-protected-resource';
 import { AccessToken } from '@/modules/oauth-server/database/entities/oauth-access-token.entity';
 import { OAuthClient } from '@/modules/oauth-server/database/entities/oauth-client.entity';
 import { RefreshToken } from '@/modules/oauth-server/database/entities/oauth-refresh-token.entity';
+import { UserConsentRepository } from '@/modules/oauth-server/database/repositories/oauth-user-consent.repository';
 import { OAuthTokenService } from '@/modules/oauth-server/oauth-token.service';
 import { createMember } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
@@ -204,7 +206,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
 	await clearMcpServerTables();
-	await testDb.truncate(['WorkflowEntity', 'SharedWorkflow', 'RefreshToken']);
+	await testDb.truncate(['WorkflowEntity', 'SharedWorkflow', 'RefreshToken', 'UserConsent']);
 	project = await createTeamProject('Sales');
 	await linkUserToProject(member, project, 'project:editor');
 	await linkUserToProject(viewer, project, 'project:viewer');
@@ -1350,7 +1352,10 @@ describe('Custom MCP server connections', () => {
 		]);
 		const connected = emit.mock.calls.filter(([name]) => name === 'mcp-server-connected');
 		expect(connected).toEqual([
-			['mcp-server-connected', { serverId, userId: member.id, clientName: 'Claude Code' }],
+			[
+				'mcp-server-connected',
+				{ serverId, userId: member.id, clientName: 'Claude Code', isCreator: false },
+			],
 		]);
 	});
 
@@ -1391,6 +1396,25 @@ describe('Custom MCP server connections', () => {
 		await post(serverSlug, await tokenFor(outsider, resourceUrl(serverSlug))).expect(403);
 
 		expect(await findMcpServerConnections()).toEqual([]);
+	});
+
+	it('sets Last used of the client grant for a served request, and not for a refused one', async () => {
+		const consents = Container.get(UserConsentRepository);
+		await consents.saveGrant(member.id, CLIENT_ID, [], {});
+		await consents.saveGrant(outsider.id, CLIENT_ID, [], {});
+		const lastUsedAt = async (user: User) =>
+			(await consents.findOneBy({ userId: user.id, clientId: CLIENT_ID }))?.lastUsedAt ?? null;
+		const recordLastUsed = vi.spyOn(consents, 'recordLastUsed');
+
+		await post(serverSlug, await tokenFor(outsider, resourceUrl(serverSlug))).expect(403);
+		await post(serverSlug, await tokenFor(member, resourceUrl(serverSlug))).expect(200);
+
+		await vi.waitFor(async () => {
+			expect(await lastUsedAt(member)).toBeInstanceOf(Date);
+		});
+		// The write is fire-and-forget, so check the calls and not only the stored value.
+		expect(recordLastUsed.mock.calls.map(([use]) => use.userId)).toEqual([member.id]);
+		expect(await lastUsedAt(outsider)).toBeNull();
 	});
 });
 
@@ -1923,4 +1947,136 @@ describe('Custom MCP server URL change', () => {
 			);
 		},
 	);
+});
+
+describe('Custom MCP server request metrics', () => {
+	const recorded = () => vi.spyOn(mcpServerRequestMetrics(), 'recordRequest');
+
+	it('counts initialize and tools/list as ok, and tracks the client once', async () => {
+		const recordRequest = recorded();
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
+		const token = await tokenFor(member, resourceUrl(serverSlug));
+
+		const client = await connect(token);
+		await client.listTools();
+		await client.close();
+
+		expect(recordRequest).toHaveBeenCalledWith(
+			expect.objectContaining({ method: 'initialize', outcome: 'ok', serverId }),
+		);
+		expect(recordRequest).toHaveBeenCalledWith(
+			expect.objectContaining({ method: 'tools/list', outcome: 'ok', serverId }),
+		);
+		const initialized = emit.mock.calls.filter(
+			([name]) => name === 'mcp-server-client-initialized',
+		);
+		expect(initialized).toHaveLength(1);
+		expect(initialized[0][1]).toMatchObject({
+			serverId,
+			userId: member.id,
+			clientName: 'runtime-test',
+			capabilities: expect.any(Array),
+		});
+	});
+
+	it('keeps a request without a token apart from other refused tokens', async () => {
+		const recordRequest = recorded();
+
+		await post(serverSlug);
+
+		expect(recordRequest).toHaveBeenCalledWith(
+			expect.objectContaining({ method: 'tools/list', outcome: 'no_credential', serverId }),
+		);
+	});
+
+	it('counts a token for another server as audience_mismatch', async () => {
+		const recordRequest = recorded();
+		const other = `other-tools-${uuidv7().slice(-8)}`;
+		await createServer(other, '');
+		const token = await tokenFor(member, resourceUrl(other));
+
+		await post(serverSlug, token);
+
+		expect(recordRequest).toHaveBeenCalledWith(
+			expect.objectContaining({ outcome: 'audience_mismatch', serverId }),
+		);
+	});
+
+	it('counts a person outside the project as forbidden', async () => {
+		const recordRequest = recorded();
+		const token = await tokenFor(outsider, resourceUrl(serverSlug));
+
+		await post(serverSlug, token);
+
+		expect(recordRequest).toHaveBeenCalledWith(
+			expect.objectContaining({ outcome: 'forbidden', serverId }),
+		);
+	});
+
+	it('counts an unknown server as not_found and the flag off as disabled', async () => {
+		const recordRequest = recorded();
+		const token = await tokenFor(member, resourceUrl(serverSlug));
+
+		await post('no-such-server', token);
+		setFlag(false);
+		await post(serverSlug, token);
+		setFlag(true);
+
+		expect(recordRequest).toHaveBeenCalledWith(
+			expect.objectContaining({ outcome: 'not_found', serverId: undefined }),
+		);
+		expect(recordRequest).toHaveBeenCalledWith(
+			expect.objectContaining({ outcome: 'disabled', serverId: undefined }),
+		);
+	});
+
+	it('counts a call to a tool that the server does not have as unknown_tool', async () => {
+		const recordRequest = recorded();
+		const token = await tokenFor(member, resourceUrl(serverSlug));
+		const client = await connect(token);
+
+		await expect(client.callTool({ name: 'no_such_tool', arguments: {} })).rejects.toThrow();
+		await client.close();
+
+		expect(recordRequest).toHaveBeenCalledWith(
+			expect.objectContaining({
+				method: 'tools/call',
+				outcome: 'unknown_tool',
+				serverId,
+				rpcCode: -32602,
+			}),
+		);
+	});
+
+	it('counts a method that the server does not serve as rpc_error with its JSON-RPC code', async () => {
+		const recordRequest = recorded();
+		const token = await tokenFor(member, resourceUrl(serverSlug));
+
+		const response = await testServer.restlessAgent
+			.post(`/mcp-servers/${serverSlug}`)
+			.set('Accept', 'application/json, text/event-stream')
+			.set('Authorization', `Bearer ${token}`)
+			.send({ jsonrpc: '2.0', id: 1, method: 'prompts/list', params: {} });
+
+		expect(response.status).toBe(200);
+		expect(recordRequest).toHaveBeenCalledWith(
+			expect.objectContaining({
+				method: 'prompts/list',
+				outcome: 'rpc_error',
+				serverId,
+				rpcCode: -32601,
+			}),
+		);
+	});
+
+	it('records no JSON-RPC code for a request that succeeds', async () => {
+		const recordRequest = recorded();
+		const token = await tokenFor(member, resourceUrl(serverSlug));
+
+		await post(serverSlug, token);
+
+		expect(recordRequest).toHaveBeenCalledWith(
+			expect.objectContaining({ method: 'tools/list', outcome: 'ok', rpcCode: undefined }),
+		);
+	});
 });
