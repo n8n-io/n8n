@@ -87,7 +87,7 @@ const actionItems = computed((): Array<DropdownMenuItemProps<Command>> => {
 		items.push({
 			id: 'fixWithAssistant',
 			label: locale.baseText('executionsList.fixWithAssistant'),
-			icon: { type: 'icon', value: 'sparkles' },
+			icon: { type: 'icon', value: 'n8n-assistant' },
 			testId: 'execution-fix-with-assistant-dropdown-item',
 		});
 	}
