@@ -1,6 +1,7 @@
 import semver from 'semver';
 
 import { getMonorepoProjects } from './pnpm-utils.mjs';
+import { partitionPublishedPackages } from './publish-existing-npm-packages.mjs';
 
 const NPM_REGISTRY = 'https://registry.npmjs.org';
 
@@ -81,7 +82,17 @@ async function setLatestForMonorepoPackages() {
 		throw new Error('NPM_TOKEN environment variable is required');
 	}
 
-	const publishedPackages = getPackagesToPromote(await getMonorepoProjects());
+	const candidates = getPackagesToPromote(await getMonorepoProjects());
+	const { published: publishedPackages, unpublished } =
+		await partitionPublishedPackages(candidates);
+
+	if (publishedPackages.length === 0) {
+		throw new Error('No already-published npm packages found in the workspace');
+	}
+
+	for (const pkg of unpublished) {
+		console.log(`Skipped ${pkg.name}: not published on npm`);
+	}
 
 	const failures = [];
 

@@ -1,7 +1,7 @@
 import { isRecord } from '@n8n/utils/is-record';
 import type { INodeProperties, INodePropertyOptions } from 'n8n-workflow';
 import { isDeepStrictEqual } from 'node:util';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { loadModule } from './parse';
 

@@ -3,13 +3,14 @@ import { EventService } from '@n8n/backend-services';
 import { createTeamProject, linkUserToProject, testDb } from '@n8n/backend-test-utils';
 import { GLOBAL_ADMIN_ROLE, type Project, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import nock from 'nock';
 import { onTestFinished, type MockInstance } from 'vitest';
 import { v7 as uuidv7 } from 'uuid';
 
+import { PromotionProvider } from '@/modules/promotions.ee/database/entities/promotion-provider.entity';
 import { PromotionEnvironmentRepository } from '@/modules/promotions.ee/database/repositories/promotion-environment.repository';
-import { PromotionProviderRepository } from '@/modules/promotions.ee/database/repositories/promotion-provider.repository';
 import { PromotionReviewRepository } from '@/modules/promotions.ee/database/repositories/promotion-review.repository';
 import { PromotionRunRepository } from '@/modules/promotions.ee/database/repositories/promotion-run.repository';
 import { insertTokenProvider } from '@/modules/promotions.ee/__tests__/utils/promotion-fixtures';
@@ -265,7 +266,7 @@ describe('Promotion reviews in the Inbox', () => {
 		await Container.get(PromotionRunRepository).delete({});
 		await reviewRepository.delete({});
 		await Container.get(PromotionEnvironmentRepository).delete({});
-		await Container.get(PromotionProviderRepository).delete({});
+		await Container.get(DataSource).getRepository(PromotionProvider).delete({});
 		await testDb.truncate(['ProjectRelation', 'Project', 'User']);
 		owner = await createOwnerWithApiKey({ scopes: ['promotions:readReviews'] });
 		environmentId = await createEnvironment(

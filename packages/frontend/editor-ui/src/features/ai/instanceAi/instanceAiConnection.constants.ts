@@ -6,7 +6,12 @@ import type {
 
 import { SANDBOX_PROVIDER_LABELS } from './constants';
 
-export type InstanceAiModelProvider = 'anthropic' | 'openai' | 'openrouter' | 'custom';
+export type InstanceAiModelProvider =
+	| 'anthropic'
+	| 'openai'
+	| 'openrouter'
+	| 'aws-bedrock'
+	| 'custom';
 export type InstanceAiSearchProvider = 'searxng' | 'brave' | 'disabled';
 
 export const INSTANCE_AI_CURATED_MODELS = {
@@ -20,6 +25,7 @@ export const INSTANCE_AI_CURATED_MODELS = {
 		'openai/gpt-6-astra',
 		'moonshotai/kimi-k3',
 	],
+	'aws-bedrock': [],
 	custom: [],
 } as const satisfies Record<InstanceAiModelProvider, readonly string[]>;
 
@@ -27,38 +33,76 @@ export const INSTANCE_AI_CURATED_MODELS = {
 export const CUSTOM_MODEL_ENDPOINT_CREDENTIAL_TYPE =
 	'customModelEndpointApi' satisfies (typeof INSTANCE_AI_MODEL_CREDENTIAL_TYPES)[number];
 
+/** Bedrock signs in with access keys, or with an IAM role that n8n assumes. The first is the default. */
+export const AWS_BEDROCK_CREDENTIAL_TYPES = [
+	'aws',
+	'awsAssumeRole',
+] as const satisfies ReadonlyArray<(typeof INSTANCE_AI_MODEL_CREDENTIAL_TYPES)[number]>;
+
+/** The fields of the AWS credential types that the Assistant reads. The other fields are for other AWS services. */
+export const AWS_BEDROCK_CREDENTIAL_FIELDS: ReadonlySet<string> = new Set([
+	'region',
+	'accessKeyId',
+	'secretAccessKey',
+	'temporaryCredentials',
+	'sessionToken',
+	'useSystemCredentialsForRole',
+	'stsAccessKeyId',
+	'stsSecretAccessKey',
+	'stsSessionToken',
+	'roleArn',
+	'externalId',
+	'roleSessionName',
+	'customEndpoints',
+	'bedrockRuntimeEndpoint',
+]);
+
 export const INSTANCE_AI_MODEL_PROVIDERS = [
 	{
 		id: 'anthropic',
-		credentialType: 'anthropicApi',
+		credentialTypes: ['anthropicApi'],
 		label: 'Anthropic',
 		placeholder: 'sk-ant-…',
 	},
 	{
 		id: 'openai',
-		credentialType: 'openAiApi',
+		credentialTypes: ['openAiApi'],
 		label: 'OpenAI',
 		placeholder: 'sk-…',
 	},
 	{
 		id: 'openrouter',
-		credentialType: 'openRouterApi',
+		credentialTypes: ['openRouterApi'],
 		label: 'OpenRouter',
 		placeholder: 'sk-or-…',
 	},
 	{
+		id: 'aws-bedrock',
+		credentialTypes: AWS_BEDROCK_CREDENTIAL_TYPES,
+		label: 'Amazon Bedrock',
+		placeholder: undefined,
+	},
+	{
 		id: 'custom',
-		credentialType: CUSTOM_MODEL_ENDPOINT_CREDENTIAL_TYPE,
+		credentialTypes: [CUSTOM_MODEL_ENDPOINT_CREDENTIAL_TYPE],
 		label: null,
 		placeholder: undefined,
 	},
 ] as const satisfies ReadonlyArray<{
 	id: InstanceAiModelProvider;
-	credentialType: (typeof INSTANCE_AI_MODEL_CREDENTIAL_TYPES)[number];
+	/** The credential types that the option saves. The first is the default. */
+	credentialTypes: ReadonlyArray<(typeof INSTANCE_AI_MODEL_CREDENTIAL_TYPES)[number]>;
 	label: string | null;
-	/** The placeholder of the API key field. The custom option has no such field. */
+	/** The placeholder of the API key field. Options with credential fields of their own have no such field. */
 	placeholder?: string;
 }>;
+
+/** The model option that saves this credential type. */
+export function modelProviderForCredentialType(type: string | undefined) {
+	return INSTANCE_AI_MODEL_PROVIDERS.find(({ credentialTypes }) =>
+		credentialTypes.some((credentialType) => credentialType === type),
+	)?.id;
+}
 
 export const INSTANCE_AI_SANDBOX_PROVIDERS = [
 	{

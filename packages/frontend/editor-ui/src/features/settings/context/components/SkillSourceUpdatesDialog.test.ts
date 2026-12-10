@@ -1,5 +1,5 @@
 import { createTestingPinia } from '@pinia/testing';
-import { waitFor, within } from '@testing-library/vue';
+import { fireEvent, waitFor, within } from '@testing-library/vue';
 import { flushPromises } from '@vue/test-utils';
 import userEvent from '@testing-library/user-event';
 import { ResponseError } from '@n8n/rest-api-client';
@@ -113,6 +113,83 @@ beforeEach(() => {
 	});
 });
 const render = () => renderDialog({ props: { source }, pinia });
+
+it('shows the full review frame with placeholders while the updates load', async () => {
+	const pending = createDeferredPromise<Awaited<ReturnType<typeof store.fetchSourceUpdates>>>();
+	vi.mocked(store.fetchSourceUpdates).mockReturnValue(pending.promise);
+	const view = render();
+
+	const review = view.getByTestId('skill-source-review');
+	expect(review).toHaveAttribute('aria-busy', 'true');
+	expect(view.getByTestId('skill-source-tabs')).toBeVisible();
+	expect(view.getByRole('complementary', { name: 'Skills' })).toBeVisible();
+	expect(view.getByTestId('skill-source-list-loading')).toBeVisible();
+	expect(view.getByTestId('skill-source-preview-loading')).toBeVisible();
+	expect(view.getByTestId('skill-update-commit-loading')).toBeVisible();
+	expect(view.queryByText('Loading', { exact: true })).not.toBeInTheDocument();
+
+	pending.resolve({ updates: [update('docx')], commit: null });
+
+	expect(await view.findByRole('checkbox', { name: 'docx' })).toBeChecked();
+	expect(view.getByTestId('skill-source-review')).toBe(review);
+	expect(review).not.toHaveAttribute('aria-busy');
+	expect(view.queryByTestId('skill-source-list-loading')).toBeNull();
+	expect(view.queryByTestId('skill-source-preview-loading')).toBeNull();
+	expect(view.queryByTestId('skill-update-commit-loading')).toBeNull();
+});
+
+it('keeps the current preview while another skill loads and delays its spinner', async () => {
+	const pending = createDeferredPromise<Awaited<ReturnType<typeof store.fetchSourceUpdate>>>();
+	vi.mocked(store.fetchSourceUpdates).mockResolvedValue({
+		updates: [update('first'), update('second')],
+		commit: null,
+	});
+	vi.mocked(store.fetchSourceUpdate)
+		.mockResolvedValueOnce({
+			files: [{ path: 'FIRST.md', before: 'Old', after: 'New' }],
+			agents: [],
+			hiddenAgentCount: 0,
+		})
+		.mockReturnValueOnce(pending.promise);
+	const view = render();
+	const toggle = await view.findByTestId('skill-source-file-toggle');
+	await userEvent.click(toggle);
+	expect(toggle).toHaveAttribute('aria-expanded', 'true');
+	const sidebar = view.getByRole('complementary', { name: 'Skills' });
+	const content = view.getByTestId('skill-source-file-content');
+
+	vi.useFakeTimers();
+	try {
+		await fireEvent.click(view.getByText('second', { exact: true }));
+
+		expect(view.getByRole('complementary', { name: 'Skills' })).toBe(sidebar);
+		expect(view.getByTestId('skill-source-file-content')).toBe(content);
+		expect(view.getByTestId('skill-source-file-path')).toHaveTextContent('FIRST.md');
+		expect(toggle).toHaveAttribute('aria-expanded', 'true');
+		expect(view.getByTestId('skill-source-preview')).toHaveAttribute('aria-busy', 'true');
+		expect(view.queryByTestId('skill-source-detail-loading')).toBeNull();
+
+		await vi.advanceTimersByTimeAsync(199);
+		expect(view.queryByTestId('skill-source-detail-loading')).toBeNull();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(view.getByTestId('skill-source-detail-loading')).toBeVisible();
+		expect(view.getByRole('status')).toHaveAccessibleName('Loading…');
+
+		pending.resolve({
+			files: [{ path: 'SECOND.md', before: 'Before', after: 'After' }],
+			agents: [],
+			hiddenAgentCount: 0,
+		});
+		await flushPromises();
+
+		expect(view.queryByTestId('skill-source-detail-loading')).toBeNull();
+		expect(view.getByTestId('skill-source-preview')).not.toHaveAttribute('aria-busy');
+		expect(view.getByTestId('skill-source-file-path')).toHaveTextContent('SECOND.md');
+		expect(view.getByTestId('skill-source-file-toggle')).toHaveAttribute('aria-expanded', 'false');
+	} finally {
+		vi.useRealTimers();
+	}
+});
 
 it('shows the title, then the repository, with the commit on the line below', async () => {
 	const view = render();

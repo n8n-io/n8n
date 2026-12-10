@@ -13,4 +13,6 @@ export const CREDENTIAL_TO_MODEL_PROVIDER: Record<string, string> = {
 	cohereApi: 'cohere',
 	// An OpenAI-compatible gateway, so it takes the routes of an OpenAI credential with a custom URL
 	customModelEndpointApi: 'openai',
+	aws: 'aws-bedrock',
+	awsAssumeRole: 'aws-bedrock',
 } satisfies Record<(typeof INSTANCE_AI_MODEL_CREDENTIAL_TYPES)[number], string>;

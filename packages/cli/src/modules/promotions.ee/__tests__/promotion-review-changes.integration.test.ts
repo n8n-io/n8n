@@ -20,6 +20,7 @@ import {
 	WorkflowRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import type { InstanceSettings } from 'n8n-core';
 import assert from 'node:assert';
 import { mkdtempSync } from 'node:fs';
@@ -39,9 +40,9 @@ import { saveCredential, shareCredentialWithProjects } from '@test-integration/d
 import { createOwner, createUserShell } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
+import { PromotionProvider } from '../database/entities/promotion-provider.entity';
 import { PromotionEnvironmentProjectRepository } from '../database/repositories/promotion-environment-project.repository';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
-import { PromotionProviderRepository } from '../database/repositories/promotion-provider.repository';
 import { PromotionReviewRepository } from '../database/repositories/promotion-review.repository';
 import { PromotionRunRepository } from '../database/repositories/promotion-run.repository';
 import { GitLabMergeRequestClient } from '../git-hosts/gitlab-merge-request.client';
@@ -100,7 +101,7 @@ beforeEach(async () => {
 	await Container.get(PromotionRunRepository).delete({});
 	await Container.get(PromotionReviewRepository).delete({});
 	await Container.get(PromotionEnvironmentRepository).delete({});
-	await Container.get(PromotionProviderRepository).delete({});
+	await Container.get(DataSource).getRepository(PromotionProvider).delete({});
 	await Container.get(SettingsRepository).delete({ key: 'promotions.projectEnvironments' });
 	await testDb.truncate([
 		'SharedCredentials',

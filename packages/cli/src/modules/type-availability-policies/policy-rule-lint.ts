@@ -23,6 +23,18 @@ export type BlockedByInstanceWarning = {
 
 export type PolicyRuleWarning = ShadowWarning | NotLoadedWarning | BlockedByInstanceWarning;
 
+/** One count for each warning kind, so a new kind needs one change here, not at each emit. */
+export function countWarningsByKind(warnings: readonly PolicyRuleWarning[]) {
+	const count = (kind: PolicyRuleWarning['kind']) =>
+		warnings.filter((warning) => warning.kind === kind).length;
+
+	return {
+		shadowWarningCount: count('shadowed'),
+		notLoadedWarningCount: count('notLoaded'),
+		blockedByInstanceWarningCount: count('blockedByInstance'),
+	};
+}
+
 /**
  * Warns instead of rejecting: a package can be uninstalled after its rule is saved, and the
  * rule must not block later, unrelated writes to the same policy.

@@ -123,7 +123,6 @@ describe('system task runner across mains over one database', () => {
 			taskRepo,
 			instanceSettings,
 			globalConfig,
-			tracing,
 			Container.get(ScheduleTriggerTaskHandler),
 			Container.get(PollTriggerTaskHandler),
 			Container.get(PrometheusSchedulerMetricsService),
@@ -141,7 +140,6 @@ describe('system task runner across mains over one database', () => {
 			workflowOwner,
 			agentOwner,
 			owner,
-			tracing,
 		);
 		const registrar = new SystemTaskJobRegistrar(
 			logger,

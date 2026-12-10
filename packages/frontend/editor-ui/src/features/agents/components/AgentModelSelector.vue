@@ -15,6 +15,7 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import { useUIStore } from '@/app/stores/ui.store';
 import { useFreeAiCredits } from '@/app/composables/useFreeAiCredits';
 import { useAiGateway } from '@/app/composables/useAiGateway';
+import { getAiGatewayBalancePill } from '@/app/utils/formatters/aiGatewayBalanceFormatter';
 import {
 	AI_GATEWAY_MANAGED_TAG,
 	type AgentModelsUnavailableReason,
@@ -92,6 +93,7 @@ const {
 	projectId,
 	warnMissingCredentials = false,
 	boundCredentialId = null,
+	requireBoundManagedCredential = false,
 	disabled = false,
 	credentialModalAppendToBody = false,
 } = defineProps<{
@@ -107,6 +109,12 @@ const {
 	 * whether the saved config can run.
 	 */
 	boundCredentialId?: string | null;
+	/**
+	 * Set for the agent's main model, where validation requires a saved credential:
+	 * a managed (Gateway credits) default only counts once the config persists it.
+	 * Memory and sub-agent pickers fall back to the main credential, so they leave it off.
+	 */
+	requireBoundManagedCredential?: boolean;
 	disabled?: boolean;
 	/** Render credential modals outside the current container. */
 	credentialModalAppendToBody?: boolean;
@@ -122,6 +130,7 @@ const emit = defineEmits<{
 	change: [selection: AgentModelSelection, source?: 'user' | 'auto'];
 	selectCredential: [provider: AgentModelProvider, credentialId: string | null];
 	configureCredential: [provider: AgentModelProvider];
+	close: [];
 }>();
 
 const i18n = useI18n();
@@ -143,19 +152,7 @@ const isResolvingDefaultModel = computed(
 	() => pendingDefaultCredential.value !== null || forceModelOptionsDisabled.value,
 );
 
-const aiGatewayBalancePill = computed(() => {
-	const balance = aiGateway.balance.value;
-	if (balance === undefined) return undefined;
-	const depleted = balance <= 0;
-	return {
-		text: depleted
-			? i18n.baseText('aiGateway.wallet.noCredits')
-			: i18n.baseText('aiGateway.wallet.balanceRemaining', {
-					interpolate: { balance: `$${Number(balance).toFixed(2)}` },
-				}),
-		type: depleted ? ('danger' as const) : ('default' as const),
-	};
-});
+const aiGatewayBalancePill = computed(() => getAiGatewayBalancePill(aiGateway.balance.value, i18n));
 
 onMounted(() => {
 	// Load the gateway config so `isCredentialTypeSupported` can gate the managed
@@ -163,9 +160,11 @@ onMounted(() => {
 	void aiGateway.fetchConfig();
 	if (aiGateway.isEnabled.value) void aiGateway.fetchWallet();
 });
-const selectedCredentialId = computed(() =>
-	selectedModel ? credentials?.[selectedModel.provider] : undefined,
-);
+const selectedCredentialId = computed(() => {
+	if (!selectedModel) return undefined;
+	if (selectedModel.provider === 'ollama' && boundCredentialId) return boundCredentialId;
+	return credentials?.[selectedModel.provider];
+});
 
 const projectHasOpenAiCredential = computed(() =>
 	Boolean(credentials?.[FREE_OPENAI_CREDITS_PROVIDER]),
@@ -192,10 +191,18 @@ const selectedCredentialName = computed(() =>
 		: selectedCredential.value?.name,
 );
 
+// For the main model, an unbound managed default (e.g. an Assistant-built agent) still
+// fails validation, so it only counts once the host has persisted the managed tag.
+const isManagedCredentialBound = computed(
+	() =>
+		isManagedCredential.value &&
+		(!requireBoundManagedCredential || boundCredentialId === AI_GATEWAY_MANAGED_TAG),
+);
+
 const isCredentialsMissing = computed(
 	() =>
 		credentials !== null &&
-		!isManagedCredential.value &&
+		!isManagedCredentialBound.value &&
 		warnMissingCredentials &&
 		Boolean(selectedModel?.provider) &&
 		!(boundCredentialId && credentialsStore.getCredentialById(boundCredentialId)),
@@ -317,7 +324,9 @@ function providerToMenuItem(provider: AgentModelProvider): MenuItem {
 		id: buildMenuItemId(provider, 'select', credential.id),
 		label: credential.name,
 		disabled: false,
-		checked: selectedModel?.provider === provider && selectedProviderCredentialId === credential.id,
+		checked:
+			(provider === 'ollama' || selectedModel?.provider === provider) &&
+			selectedProviderCredentialId === credential.id,
 		keepOpen: true,
 		data: { provider },
 	}));
@@ -367,7 +376,10 @@ function providerToMenuItem(provider: AgentModelProvider): MenuItem {
 					),
 					label: i18n.baseText('aiGateway.credentialMode.n8nConnect.title'),
 					disabled: false,
-					checked: isAiGatewayManagedSelected,
+					// Mirror the "Credentials missing" badge: an unbound default isn't saved.
+					checked:
+						isAiGatewayManagedSelected &&
+						(!requireBoundManagedCredential || boundCredentialId === AI_GATEWAY_MANAGED_TAG),
 					keepOpen: true,
 					data: {
 						provider,
@@ -405,7 +417,10 @@ function providerToMenuItem(provider: AgentModelProvider): MenuItem {
 				id: buildMenuItemId(provider, 'model', model.model),
 				label: truncateBeforeLast(model.name, MAX_MODEL_NAME_CHARS),
 				disabled: isResolvingDefaultModel.value,
-				checked: selectedModel?.provider === provider && selectedModel.model === model.model,
+				checked:
+					selectedModel?.provider === provider &&
+					selectedModel.model === model.model &&
+					selectedCredentialId.value === selectedProviderCredentialId,
 				data: {
 					provider,
 					loading: isResolvingDefaultModel.value,
@@ -419,7 +434,10 @@ function providerToMenuItem(provider: AgentModelProvider): MenuItem {
 
 	const statusItems: MenuItem[] = !hasProviderCredential
 		? []
-		: isLoading
+		: isLoading ||
+			  (provider === 'ollama' &&
+					selectedProviderCredentialId &&
+					getVerificationStatus(projectId, provider, selectedProviderCredentialId) === 'loading')
 			? [
 					{
 						id: `${provider}::loading`,
@@ -624,7 +642,7 @@ function selectCredentialAndResolveDefaultModel(
 ) {
 	void ensureLoaded(projectId);
 	emit('selectCredential', provider, credentialId);
-	pendingDefaultCredential.value = { provider, credentialId };
+	pendingDefaultCredential.value = provider === 'ollama' ? null : { provider, credentialId };
 }
 
 function getPendingDefaultModelResolution() {
@@ -774,6 +792,7 @@ defineExpose({
 			credential-data-test-id="agent-model-selector-credential"
 			@search="handleSearch"
 			@select="onSelect"
+			@update:model-value="(open: boolean) => !open && emit('close')"
 		>
 			<template #trigger-leading="{ ui }">
 				<ModelSelectorTriggerIcon
