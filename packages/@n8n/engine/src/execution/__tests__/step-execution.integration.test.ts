@@ -11,9 +11,10 @@ import {
 	createStores,
 	WorkflowExecution,
 	WorkflowStepExecution,
+	WorkflowStepRound,
 } from '../../database';
 import { generateId } from '../../database/generate-id';
-import type { IStepExecutor, StepExecutionRequest } from '../../dependencies';
+import type { IStepExecutor, StepExecutionRequest, StepExecutionResult } from '../../dependencies';
 import type { WorkflowGraph } from '../../graph';
 import {
 	LifecycleEventPublisherFactory,
@@ -31,7 +32,7 @@ import {
 } from '../../queue';
 import { noopExecutionResponseSender } from '../../response-channel';
 import { createEngineRuntime } from '../../runtime';
-import type { SeededSteps, TriggerOutputs } from '../execution.types';
+import type { ActionsDeclaration, SeededSteps, TriggerOutputs } from '../execution.types';
 import type { StartExecutionResult, StartExecutionService } from '../start-execution.service';
 import { StepReadyHandler } from '../step-ready-handler';
 
@@ -117,7 +118,7 @@ describe('step execution (integration)', () => {
 			 * the suspension instead — but a wait the sweep goes on to fire has to
 			 * wait for the finish, or the runtime stops before the sweep runs.
 			 */
-			resolveOn?: 'finish' | 'suspend';
+			resolveOn?: 'finish' | 'suspend' | 'round';
 			/** How many executions must finish first: a sub-execution finishes before its parent. */
 			finishCount?: number;
 		} = {},
@@ -156,6 +157,12 @@ describe('step execution (integration)', () => {
 				vi.spyOn(stepStore, 'suspendStep').mockImplementation(async (id, attempt, wait) => {
 					const recorded = await suspendStep(id, attempt, wait);
 					if (resolveOn === 'suspend') done();
+					return recorded;
+				});
+				const recordRound = stepStore.recordRound.bind(stepStore);
+				vi.spyOn(stepStore, 'recordRound').mockImplementation(async (id, attempt, round) => {
+					const recorded = await recordRound(id, attempt, round);
+					if (resolveOn === 'round') done();
 					return recorded;
 				});
 				return {
@@ -1127,9 +1134,95 @@ describe('step execution (integration)', () => {
 		expect(requests.filter(({ node }) => node.id === 'fire')).toHaveLength(1);
 	}
 
-	it('is idempotent across duplicate step:ready deliveries', async () => {
+	it.each<[string, ActionsDeclaration]>([
+		[
+			'two actions',
+			{
+				actions: [
+					{ nodeId: 'tool-a', inputs: { kind: 'raw', value: [[{ json: { q: 1 } }]] }, metadata: 1 },
+					{ nodeId: 'tool-b', inputs: { kind: 'raw', value: [null] }, metadata: { id: 'b' } },
+				],
+				payload: { messages: ['hi'] },
+			},
+		],
+		['no actions', { actions: [], payload: 'empty' }],
+	])(
+		'writes round 0 with %s and sets the step waiting on it, announcing no wait',
+		async (_, round) => {
+			const executor: IStepExecutor = {
+				execute: async () => {
+					await Promise.resolve();
+					return { actions: round };
+				},
+			};
+
+			const { executionId, execution, steps, events } = await runWorkflow(executor, [{}], {
+				resolveOn: 'round',
+			});
+
+			expect(execution.status).toBe('running');
+			const step = steps.find(({ nodeId }) => nodeId === 'node-a');
+			expect(step?.status).toBe('waiting');
+			expect(step?.waitDeclaration).toEqual({ round: 0 });
+			expect(step?.waitTill).toBeNull();
+			const rounds = await dataSource
+				.getRepository(WorkflowStepRound)
+				.find({ where: { executionId } });
+			expect(rounds).toEqual([
+				expect.objectContaining({
+					stepId: step?.id,
+					round: 0,
+					actions: round.actions,
+					payload: round.payload,
+				}),
+			]);
+			expect(steps.filter(({ kind }) => kind === 'spawned')).toEqual([]);
+			expect(events.map(({ type }) => type)).toEqual(['execution:started', 'step:started']);
+		},
+	);
+
+	it.each([
+		['a wait', { wait: { resumeBinding: 'execution' as const } }, 'a wait'],
+		['an awaited sub-execution', { awaited: true as const }, 'a sub-execution'],
+		['a detached sub-execution', { awaited: false as const, outputs: [] }, 'a sub-execution'],
+	])('fails a step with a round that then declares %s', async (_, declaration, declared) => {
+		const subExecutionId = generateId();
+		const executor: IStepExecutor = {
+			execute: async ({ context }) => {
+				await dataSource.getRepository(WorkflowStepRound).insert({
+					stepId: context.stepId,
+					round: 0,
+					executionId: context.executionId,
+					actions: [],
+					payload: {},
+				});
+				if ('wait' in declaration) return declaration;
+				return {
+					subExecution: {
+						executionId: subExecutionId,
+						workflowId: 'wf-sub',
+						graph,
+						workflow: {},
+						...declaration,
+					},
+				};
+			},
+		};
+
+		const { execution, steps } = await runWorkflow(executor, [{}]);
+
+		expect(execution.status).toBe('failed');
+		const step = steps.find(({ nodeId }) => nodeId === 'node-a');
+		expect(step?.status).toBe('failed');
+		expect(step?.error?.message).toContain(`declares ${declared} after it declared actions`);
+		expect(
+			await dataSource.getRepository(WorkflowExecution).findOne({ where: { id: subExecutionId } }),
+		).toBeNull();
+	});
+
+	async function deliverStepReadyTwice(result: StepExecutionResult) {
 		const { executionStore, stepStore } = createStores(dataSource);
-		const execute = vi.fn().mockResolvedValue({ outputs: [[{ json: { n: 1 } }]] });
+		const execute = vi.fn().mockResolvedValue(result);
 		const orchestrationQueue = new InMemoryWorkQueue<OrchestrationMessage>();
 		const handler = new StepReadyHandler(
 			executionStore,
@@ -1169,9 +1262,22 @@ describe('step execution (integration)', () => {
 		await handler.handle(event);
 
 		expect(execute).toHaveBeenCalledTimes(1);
-		const step = await dataSource
+		return await dataSource
 			.getRepository(WorkflowStepExecution)
 			.findOneOrFail({ where: { id: stepId } });
+	}
+
+	it('is idempotent across duplicate step:ready deliveries', async () => {
+		const step = await deliverStepReadyTwice({ outputs: [[{ json: { n: 1 } }]] });
+
 		expect(step.status).toBe('completed');
+	});
+
+	it('runs a step that declares actions once and writes one round across duplicate step:ready deliveries', async () => {
+		const step = await deliverStepReadyTwice({ actions: { actions: [], payload: 'p' } });
+
+		expect(step.status).toBe('waiting');
+		const rounds = dataSource.getRepository(WorkflowStepRound);
+		expect(await rounds.count({ where: { stepId: step.id } })).toBe(1);
 	});
 });
