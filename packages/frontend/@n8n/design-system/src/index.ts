@@ -6,7 +6,7 @@ export * from './plugin';
 export * from './types';
 export * from './utils';
 export * from './directives';
-export { getIconColor, isIconOrEmoji, type IconOrEmoji } from './components/N8nIconPicker/types';
+export { getIconColor, isIconOrEmoji, type IconOrEmoji } from './utils/iconOrEmoji';
 export { IconBodyLoaderKey, useInjectIconBodyLoader } from './composables/useIconBodyLoader';
 export type { IconBodyLoader } from './composables/useIconBodyLoader';
 export { useResizablePanel } from './composables/useResizablePanel';

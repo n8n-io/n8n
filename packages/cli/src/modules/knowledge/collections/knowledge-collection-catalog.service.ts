@@ -19,6 +19,7 @@ import { KnowledgeFileCleanupService } from '../files/knowledge-file-cleanup.ser
 import type { KnowledgeWriteRunner } from '../files/knowledge-file.service';
 import { separateDatabaseContent } from '../files/knowledge-file-store';
 import { KnowledgeAvailabilityService } from '../knowledge-availability.service';
+import { KnowledgeCollectionUsageProxy } from '../knowledge-collection-usage-proxy';
 import { KnowledgeCollectionFileRepository } from '../repositories/knowledge-collection-file.repository';
 import {
 	KnowledgeCollectionRepository,
@@ -55,6 +56,7 @@ export class KnowledgeCollectionCatalogService {
 		private readonly eventService: EventService,
 		private readonly fileRepository: KnowledgeCollectionFileRepository,
 		private readonly transactions: TransactionRunner,
+		private readonly collectionUsage: KnowledgeCollectionUsageProxy,
 	) {}
 
 	async create(
@@ -337,7 +339,12 @@ export class KnowledgeCollectionCatalogService {
 			listableProjectIds ?? 'all',
 			{},
 		);
-		const data = summaries.map(toDto);
+		const agentCounts = await this.collectionUsage.countAgentsByCollection(
+			summaries.map(({ collection }) => collection.id),
+		);
+		const data = summaries.map((summary) =>
+			toDto(summary, agentCounts.get(summary.collection.id) ?? 0),
+		);
 
 		return { count: data.length, data };
 	}
@@ -384,7 +391,8 @@ export class KnowledgeCollectionCatalogService {
 			throw new NotFoundError('Knowledge collection not found');
 		}
 
-		return toDto(summary);
+		const agentCounts = await this.collectionUsage.countAgentsByCollection([collectionId]);
+		return toDto(summary, agentCounts.get(collectionId) ?? 0);
 	}
 
 	private nameTakenError() {
@@ -392,13 +400,10 @@ export class KnowledgeCollectionCatalogService {
 	}
 }
 
-function toDto({
-	collection,
-	homeProject,
-	fileCount,
-	totalFileSizeBytes,
-	agentCount,
-}: KnowledgeCollectionSummary): KnowledgeCollectionDto {
+function toDto(
+	{ collection, homeProject, fileCount, totalFileSizeBytes }: KnowledgeCollectionSummary,
+	agentCount: number,
+): KnowledgeCollectionDto {
 	return {
 		id: collection.id,
 		name: collection.name,

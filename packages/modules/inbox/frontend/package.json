@@ -30,7 +30,7 @@
     "@n8n/telemetry": "workspace:*",
     "n8n-workflow": "workspace:*",
     "pinia": "catalog:frontend",
-    "reka-ui": "^2.5.0",
+    "reka-ui": "catalog:frontend",
     "vue": "catalog:frontend",
     "vue-router": "catalog:frontend",
     "@n8n/frontend-constants": "workspace:*",
@@ -60,7 +60,7 @@
     "vitest": "catalog:",
     "vize": "catalog:",
     "vue-tsc": "catalog:frontend",
-    "@pinia/testing": "^0.1.6",
+    "@pinia/testing": "catalog:frontend",
     "@testing-library/user-event": "catalog:frontend",
     "@types/lodash": "catalog:",
     "@n8n/utils": "workspace:*"

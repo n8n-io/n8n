@@ -48,7 +48,7 @@
     "@n8n/stylelint-config": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
-    "@pinia/testing": "^0.1.6",
+    "@pinia/testing": "catalog:frontend",
     "@testing-library/jest-dom": "catalog:frontend",
     "@testing-library/vue": "catalog:frontend",
     "@types/lodash": "catalog:",

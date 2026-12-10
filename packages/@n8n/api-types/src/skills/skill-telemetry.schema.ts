@@ -6,6 +6,9 @@ export const skillNavigationSourceSchema = z.enum([
 	'agent_picker',
 	'agent_picker_discover',
 	'agent_picker_manage',
+	'mcp_server_picker',
+	'mcp_server_picker_discover',
+	'mcp_server_picker_manage',
 	'assistant_menu',
 	'assistant_artifact',
 	'command_bar',
@@ -19,6 +22,7 @@ export const skillAddEntryPointSchema = z.enum([
 	'recommended_empty_state',
 	'recommended_dialog',
 	'agent_picker',
+	'mcp_server_picker',
 	'assistant_menu',
 ]);
 

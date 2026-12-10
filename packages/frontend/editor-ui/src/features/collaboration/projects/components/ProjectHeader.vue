@@ -229,7 +229,9 @@ const pageTitle = computed(() =>
 		: undefined,
 );
 
-const personalSelfHealingTab = computed((): TabOptions<string> | null => {
+type ProjectHeaderTab = TabOptions<string> & { hasPreviewBadge?: boolean };
+
+const personalSelfHealingTab = computed((): ProjectHeaderTab | null => {
 	const project = projectsStore.currentProject;
 	if (
 		pageType.value !== 'project' ||
@@ -243,12 +245,12 @@ const personalSelfHealingTab = computed((): TabOptions<string> | null => {
 	return {
 		label: i18n.baseText('selfHealing.config.heading'),
 		value: PERSONAL_SELF_HEALING_VIEW,
-		preview: true,
+		hasPreviewBadge: true,
 		to: { name: PERSONAL_SELF_HEALING_VIEW, params: { projectId: project.id } },
 	};
 });
 
-const customProjectTabs = computed((): Array<TabOptions<string>> => {
+const customProjectTabs = computed((): ProjectHeaderTab[] => {
 	// Only pick up tabs from active modules
 	const moduleTabs = uiStore.moduleTabs[pageType.value];
 	const activeModules = Object.keys(moduleTabs).filter(

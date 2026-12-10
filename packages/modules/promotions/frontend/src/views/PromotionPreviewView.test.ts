@@ -1647,13 +1647,14 @@ describe('PromotionPreviewView', () => {
 					missingDependencies: [otherProjectCredential, outsideAccessWorkflow, personalCredential],
 				}),
 			);
-			const { getAllByTestId, getByRole, queryByText } = await render();
+			const { getAllByTestId, getByRole, getByTestId } = await render();
 
 			// Only "Weekly KPI report" (w3) uses "Personal Gmail".
 			await userEvent.click(treeRow(getAllByTestId, 'workflow:w3').getByRole('checkbox'));
 			expect(getByRole('tab', { name: /Issues/ })).toHaveTextContent(/^Issues\s*2$/);
 			await userEvent.click(getByRole('tab', { name: /Issues/ }));
-			expect(queryByText('Personal Gmail')).not.toBeInTheDocument();
+			// The tree still lists the credential as a locked row. The Issues tab does not.
+			expect(getByTestId('promotion-preview-blockers')).not.toHaveTextContent('Personal Gmail');
 			expect(
 				cells(
 					section(getAllByTestId, 'Outside your access (1)').getByRole('row', {
@@ -3544,6 +3545,20 @@ describe('PromotionPreviewView', () => {
 			},
 		);
 
+		it('should say in the Apply confirmation that projects with their own Apply environment are left out', async () => {
+			vi.mocked(api.getPromotionEnvironmentChanges).mockResolvedValue(instancePreview({}));
+			confirm.mockResolvedValue('cancel');
+			const { getByTestId } = await renderInstance();
+
+			await userEvent.click(getByTestId('promotion-preview-submit'));
+
+			expect(confirm).toHaveBeenCalledWith(
+				expect.stringContaining('projects that apply from their own environment are left out'),
+				'Apply all changes?',
+				expect.anything(),
+			);
+		});
+
 		it('should list a deleted project with its workflows, confirm the deletion and apply the reviewed state', async () => {
 			vi.mocked(api.getPromotionEnvironmentChanges).mockResolvedValue(
 				instancePreview({
@@ -3563,6 +3578,7 @@ describe('PromotionPreviewView', () => {
 				'Apply and delete projects?',
 				expect.anything(),
 			);
+			expect(confirm.mock.calls[0][0]).toContain('Check this before you confirm the deletion');
 			expect(settingsApi.continueApplyPromotion).toHaveBeenCalledWith(
 				expect.anything(),
 				expectedSource.environmentId,

@@ -9,11 +9,11 @@ import { N8nButton, N8nSettingsLayout, N8nSettingsPageHeader, N8nText } from '@n
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { VIEWS } from '@n8n/frontend-constants/views';
-import CollectionModal from '@/features/settings/context/components/CollectionModal.vue';
+import CollectionModal from '@/features/shared/knowledge/CollectionModal.vue';
 import CollectionsTable from '@/features/settings/context/components/CollectionsTable.vue';
 import DeleteCollectionDialog from '@/features/settings/context/components/DeleteCollectionDialog.vue';
-import { useCollectionsStore } from '@/features/settings/context/collections.store';
-import { useCollectionPermissions } from '@/features/settings/context/composables/useCollectionPermissions';
+import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
+import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
 
 const i18n = useI18n();
 const router = useRouter();

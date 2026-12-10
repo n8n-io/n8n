@@ -593,6 +593,9 @@ paths:
   /workflows/{workflowId}/dependencies:
     get:
       $ref: ./handlers/workflows/spec/paths/getWorkflowDependencies.generated.yml
+  /workflows/{workflowId}/publication-status:
+    get:
+      $ref: ./handlers/workflows/spec/paths/getWorkflowPublicationStatus.generated.yml
   /workflows/{workflowId}/run:
     post:
       $ref: ./handlers/workflows/spec/paths/runWorkflow.generated.yml

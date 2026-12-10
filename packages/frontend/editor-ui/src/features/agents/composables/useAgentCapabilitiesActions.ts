@@ -15,7 +15,6 @@ import {
 	type SkillTelemetryContext,
 	type SkillDetail,
 	type SkillVersionDetail,
-	type SkillListItem,
 	type SkillNewNameQueryDto,
 } from '@n8n/api-types';
 import { useUIStore } from '@/app/stores/ui.store';
@@ -35,7 +34,7 @@ import { hitlConfigurationUpdates, hitlToolKey } from '../utils/hitlConfiguratio
 import { withToolGuardrails } from '../utils/guardrails';
 import { useAgentApprovalDestinationsEnabled } from './useAgentApprovalDestinationsEnabled';
 import type { ToolOpenTarget, ToolPickerMode } from '../components/AgentCapabilitiesSection.types';
-import type { AgentSkillConfirmResult } from '../components/AgentSkillModal.vue';
+import type { AgentSkillConfirmResult, AttachableSkill } from '../components/AgentSkillModal.vue';
 import type { ToolGuardrailsWiring } from '../components/AgentToolGuardrailsSection.vue';
 import type {
 	AgentResource,
@@ -219,6 +218,7 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 			getApprovalContext: () =>
 				isCurrent() && approvalDestinationsEnabled.value ? hitlContext() : undefined,
 			getProjectId: () => (isCurrent() ? projectId.value : undefined),
+			getAgentId: () => (isCurrent() ? agentId.value : undefined),
 			onUpdateGuardrails: (tools: AgentToolGuardrailConfig[]) => {
 				if (!isCurrent()) return;
 				if (canEditAgent && !canEditAgent.value) return;
@@ -731,7 +731,7 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 					if (!isCurrentTarget()) return;
 					onRemoveSkill(skillId);
 				},
-				onAttach: async (librarySkill: SkillListItem) =>
+				onAttach: async (librarySkill: AttachableSkill) =>
 					await attachSkillRef(
 						isCurrentTarget,
 						async () => await getSkillDetail(rootStore.restApiContext, librarySkill.id),

@@ -497,6 +497,11 @@ under category headings. Hide the category tabs until the search is cleared.
 Keep the outer modal body fixed on picker steps. Show a list scrollbar only
 when the list content overflows. Do not show a scrollbar for an empty state.
 
+A workflow dropdown, such as the guardrail Check workflow field, offers
+`Create workflow` as a footer action when the user can create workflows. It
+creates the same sample workflow as the tool picker, selects it, and opens it in
+a new tab.
+
 In the Channels picker, show a short description under each channel name. It
 says what the channel does and what setup needs. Use small, muted text.
 
