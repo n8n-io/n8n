@@ -66,6 +66,8 @@ export interface ModelCallContext {
 	providerOptions?: ProviderOptions;
 	outputSpec?: ReturnType<typeof Output.object>;
 	maxOutputTokens?: number;
+	/** The limit set on the agent, for the error when the model reaches it. */
+	outputLimit?: number;
 	onInputRejected?: (error: unknown) => Promise<void>;
 	/** Called when the model begins to stream a tool call's input. Must not throw. */
 	onToolInputStart?: (toolName: string) => void;

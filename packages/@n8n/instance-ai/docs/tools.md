@@ -33,12 +33,16 @@ Every action passes two checks in order:
    permissions stricter. Manual keeps a user's MCP permissions as they are.
 2. **Mode.** An action set to Ask first suspends for approval. Manual shows the
    card. Auto reviews the suspension first, in `src/approval-review/`:
-   - fixed rules in `pending-approval.ts` decide first: actions that remove,
-     stop or replace something always show the card, small additions run, and
-     an MCP call too long for the judge to read in full shows the card;
+   - fixed rules in `pending-approval.ts` decide first through
+     `routeApproval`: some actions (for example, deleting a credential or a
+     data table) always show the card, small additions run, and an MCP call
+     too long for the judge to read in full shows the card;
    - every other plain approval, including web fetches, web searches and MCP
      tool calls, goes to the judge model, which approves or asks. An error or
-     a timeout shows the card.
+     a timeout shows the card. For a `custom/` model the prompt also states the
+     verdict format. When the endpoint rejects the request (status 400 or 422),
+     the judge asks once more without a response format and reads the verdict
+     from the text.
 
 Tools need no code for Auto mode. The wrapper in `approval-review.ts` calls a
 tool with a probe `suspend()` and, when the review approves, again with
@@ -69,7 +73,10 @@ when the flag is off. In Auto, each reviewed approval adds an `approval: review`
 run to the trace, with the tag `approval-review`. Its metadata has `tool_name`,
 `approval_route` (`always-ask`, `low-risk` or `judge`), `approval_decision`
 (`approve` or `ask`), `approval_decided_by` (`rule` or `judge`),
-`approval_judge_failed`, and `tool_call_id` when the call has one. Its output
+`approval_judge_failed`, and `tool_call_id` when the call has one. A failed
+judge adds `approval_judge_failure_reason` (`timeout`, `stopped`,
+`invalid_output`, `http_error`, `network_error` or `unknown`) and, for
+`http_error`, `approval_judge_http_status`. Its output
 adds `approval_reason`. A decision that the judge model made also has its
 `llm: approval-judge` run. A review that failed before the model call has none.
 
@@ -566,8 +573,9 @@ workflow is configured correctly before suggesting the user run or publish it.
 
 ### `restore_workflow_version` *(conditional — requires license)*
 
-Restore a workflow to a previous version (overwrites current draft). HITL
-approval required. This does not publish the restored draft. A production rollback
+Restore a workflow to a previous version (overwrites current draft). When the
+action is set to Ask first, it suspends for approval, and the approval mode
+decides if the card shows. This does not publish the restored draft. A production rollback
 must also use the publish action and its normal approval flow.
 
 | Field | Type | Required | Description |
@@ -676,7 +684,7 @@ evaluation mode, so any other mode would drop the workflow's pins.
 | `workflowId` | string | yes | — | Workflow that owns the node |
 | `nodeName` | string | yes | — | Node to run |
 | `reuseExecutionId` | string | no | — | Replay this past execution's data for the nodes above the target |
-| `mockInput` | object[] | no | — | Items to feed the target, skipping every node above it |
+| `mockInput` | object[] | no | — | Items `{ json, files? }` to feed the target, skipping every node above it. `files` maps a binary property name to a fileId, and the files become binary data of that item. The run gets read access to exactly these files. `files` is there only when the host sets `readBinary` and `storeWorkflowFile` on `storedFiles` |
 | `toolArguments` | object \| string | no | — | Arguments for a tool target — what an agent would fill from `$fromAI` |
 | `versionId` | string | no | current draft | Run a past version's graph |
 | `timeout` | number | no | 300000 | Max wait time in ms (max 600000) |

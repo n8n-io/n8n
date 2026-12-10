@@ -7,9 +7,9 @@ import { mockedStore, type MockedStore } from '@/__tests__/utils';
 import {
 	EditorEnabledFeaturesKey,
 	WorkflowDocumentStoreKey,
-	VIEWS,
 	type EditorEnabledFeatures,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { createTestNode } from '@/__tests__/mocks';
 import {
 	createWorkflowDocumentId,

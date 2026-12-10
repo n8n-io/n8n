@@ -8,7 +8,12 @@ import {
 	type ModelGuardrail,
 	type RunOptions,
 } from '@n8n/agents';
-import { TOOL_GUARDRAIL_STAGE_SCOPE, type AgentToolGuardrailConfig } from '@n8n/api-types';
+import {
+	TOOL_GUARDRAIL_STAGE_SCOPE,
+	isGuardrailRouteFailureReason,
+	type AgentGuardrailReviewNotice,
+	type AgentToolGuardrailConfig,
+} from '@n8n/api-types';
 import { Container } from '@n8n/di';
 import type { LanguageModel } from 'ai';
 import { nodeNameToToolName } from 'n8n-workflow';
@@ -62,23 +67,49 @@ function resolveToolNames(
 	return names;
 }
 
-/** Fires the flagged content at the approval destination; the call itself continues. */
-function routeApproval(
+/**
+ * Sends the flagged content to the approval destination, then reports whether
+ * it reached a reviewer. The call itself continues either way.
+ */
+async function routeApproval(
 	approval: {
 		service: ToolGuardrailApprovalService;
 		context: ToolGuardrailApprovalContext | undefined;
 	},
+	notice: ((notice: GuardrailNotice) => void) | undefined,
+	code: string,
 	guardrail: AgentToolGuardrailConfig,
 	ctx: GuardrailToolCallContext,
 	stage: 'before' | 'after',
 	value: unknown,
 	result: GuardrailResult,
-): void {
-	void approval.service.route(approval.context, guardrail, ctx, {
+): Promise<void> {
+	const routed = await approval.service.route(approval.context, guardrail, ctx, {
 		stage,
 		value,
 		matchDetails: result.info,
 	});
+	notice?.(
+		routed.routed
+			? { code, outcome: 'approval' }
+			: { code, outcome: 'approval-failed', reason: routed.reason },
+	);
+}
+
+/**
+ * Narrows a tool guardrail notice to a failed review request, for the chat
+ * stream. Other outcomes have no chat surface and are dropped.
+ */
+export function toReviewFailureSink(
+	onFailure: ((notice: AgentGuardrailReviewNotice) => void) | undefined,
+): ((notice: GuardrailNotice) => void) | undefined {
+	if (!onFailure) return undefined;
+	return (notice) => {
+		if (notice.outcome !== 'approval-failed' || !isGuardrailRouteFailureReason(notice.reason)) {
+			return;
+		}
+		onFailure({ code: notice.code, reason: notice.reason });
+	};
 }
 
 function guardrailCallId(
@@ -125,8 +156,16 @@ function buildHook(
 				if (!result.tripwireTriggered) return undefined;
 				if (response === 'approval') {
 					if (approval) {
-						notice?.({ code, outcome: 'approval' });
-						routeApproval(approval, guardrail, ctx, 'before', ctx.input, result);
+						await routeApproval(
+							approval,
+							notice,
+							code,
+							guardrail,
+							ctx,
+							'before',
+							ctx.input,
+							result,
+						);
 					}
 					return undefined;
 				}
@@ -146,11 +185,19 @@ function buildHook(
 		code,
 		response,
 		modelKind: isModelKind(guardrail),
-		notice,
 		...(approval
 			? {
-					routeApproval: (value, result) => {
-						routeApproval(approval, guardrail, ctx, stage, value, result);
+					routeApproval: async (value, result) => {
+						await routeApproval(
+							approval,
+							notice,
+							code,
+							guardrail,
+							ctx,
+							stage,
+							value,
+							result,
+						);
 					},
 				}
 			: {}),
@@ -198,6 +245,11 @@ export function withToolGuardrails<T extends RunOptions & ExecutionOptions>(
 		guardrailWorkflowContext?: WorkflowToolContext;
 		/** Approval identity for `approval`-response guardrails. */
 		guardrailApproval?: ToolGuardrailApprovalContext;
+		/**
+		 * Receives the notices of the tool guardrails. Falls back to the run's
+		 * guardrail notice sink, which forwards only budget notices.
+		 */
+		onNotice?: (notice: GuardrailNotice) => void;
 	},
 ): T {
 	const guardrails = input.toolGuardrails ?? [];
@@ -220,7 +272,7 @@ export function withToolGuardrails<T extends RunOptions & ExecutionOptions>(
 			spend,
 			input.guardrailWorkflowContext,
 			approval,
-			options.guardrails?.onNotice,
+			input.onNotice ?? options.guardrails?.onNotice,
 		);
 		if (hook) hooks.push(hook);
 	}

@@ -53,17 +53,19 @@ export class AgentChannelHitlService {
 		event: ActionEvent,
 	): Promise<boolean | 'unavailable'> {
 		const reference = parseHitlCallbackReference(event.actionId);
-		if (
-			!reference ||
-			reference.kind !== 'execution' ||
-			!verifyHitlCallbackReference(reference, this.instanceSettings.hmacSignatureSecret)
-		)
-			return 'unavailable';
+		if (!reference || reference.kind !== 'execution') return 'unavailable';
 		const execution = await this.executions.findSingleExecution(reference.executionId, {
 			includeData: true,
 			unflattenData: true,
 		});
-		const node = execution?.data.executionData?.nodeExecutionStack[0]?.node;
+		const waiting = execution?.data.executionData?.nodeExecutionStack[0];
+		const waitId = waiting?.metadata?.approvalWaitId;
+		if (
+			!waitId ||
+			!verifyHitlCallbackReference(reference, waitId, this.instanceSettings.hmacSignatureSecret)
+		)
+			return 'unavailable';
+		const node = waiting?.node;
 		const delegate = node && channelApprovalDelegate(node);
 		const parent = execution?.data.parentAgentRun;
 		const platform = this.registry.get(integration.type);

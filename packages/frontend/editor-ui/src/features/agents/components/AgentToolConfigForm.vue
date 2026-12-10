@@ -67,6 +67,7 @@ interface ToolModalData {
 	kind?: 'tool';
 	initialTab?: ToolConfigTab;
 	draftToolRef?: AgentJsonToolRef;
+	onWorkflowPublishHelpAccepted?: (draft: WorkflowToolRef) => void;
 	/**
 	 * Tool-guardrails wiring. Present only on hosts whose agent supports
 	 * guardrails, and only for existing node/workflow tools; commits are

@@ -15,12 +15,7 @@ import {
 	redactMatches,
 	TOPICAL_ALIGNMENT_SYSTEM_PROMPT,
 } from '@n8n/ai-utilities/guardrails';
-import {
-	chargeModelSpend,
-	type BudgetGuardrailOptions,
-	type GuardrailDecision,
-	type GuardrailNotice,
-} from '@n8n/agents';
+import { chargeModelSpend, type BudgetGuardrailOptions, type GuardrailDecision } from '@n8n/agents';
 import {
 	TOOL_GUARDRAIL_RESPONSES,
 	type AgentToolGuardrailConfig,
@@ -172,11 +167,11 @@ export interface ResponseContext {
 	/** A model kind has no local masker, so an approval routes the raw value. */
 	modelKind: boolean;
 	/**
-	 * Routes the flagged content. Absent when the run has no approval
-	 * service: the call still continues, and nothing is routed.
+	 * Routes the flagged content and reports whether it reached a reviewer.
+	 * Absent when the run has no approval service: the call still continues,
+	 * and nothing is routed.
 	 */
-	routeApproval?: (value: unknown, result: GuardrailResult) => void;
-	notice: ((notice: GuardrailNotice) => void) | undefined;
+	routeApproval?: (value: unknown, result: GuardrailResult) => void | Promise<void>;
 }
 
 /**
@@ -237,14 +232,15 @@ export async function decide(
 	if (!outcome.result.tripwireTriggered) return undefined;
 	if (rc.response === 'approval') {
 		if (rc.routeApproval) {
-			rc.notice?.({ code: rc.code, outcome: 'approval' });
 			// A pattern check masks its matches locally, so the routed copy
 			// shows the reviewer where the flags were without persisting the
 			// flagged content in the decision workflow's execution. The model
 			// kinds have no local masker; their copy honours the execution-data
-			// redaction setting instead (guardrail-approval.ts).
+			// redaction setting instead (guardrail-approval.ts). The callback
+			// reports the route result. A notice here would mark success
+			// before that result is known.
 			const routed = rc.modelKind ? value : await redactValue(check, value);
-			rc.routeApproval(routed, outcome.result);
+			await rc.routeApproval(routed, outcome.result);
 		}
 		// The call continues: an approval informs, it never gates.
 		return undefined;

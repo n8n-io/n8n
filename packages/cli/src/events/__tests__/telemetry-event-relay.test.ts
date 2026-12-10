@@ -1643,6 +1643,7 @@ describe('TelemetryEventRelay', () => {
 				checkIds: ['node-type-availability'],
 				violations: [],
 				projectId: null,
+				projectType: 'personal',
 			};
 
 			eventService.emit('policy-decision-blocked', event);
@@ -1650,7 +1651,11 @@ describe('TelemetryEventRelay', () => {
 			const [, properties] = vi.mocked(telemetry.track).mock.calls.at(-1)!;
 			expect(properties).not.toHaveProperty('user_id');
 			expect(properties).not.toHaveProperty('execution_id');
-			expect(properties).toMatchObject({ actor_type: 'system', system_reason: 'execution' });
+			expect(properties).toMatchObject({
+				actor_type: 'system',
+				system_reason: 'execution',
+				project_type: 'personal',
+			});
 		});
 
 		it('should null out the subject for a non-type-name subject type', () => {
@@ -1815,6 +1820,59 @@ describe('TelemetryEventRelay', () => {
 			expect(properties).toMatchObject({ outcome: 'checkFailure' });
 			expect(properties).not.toHaveProperty('correlation_ids');
 			expect(properties).not.toHaveProperty('correlationIds');
+		});
+	});
+
+	describe('execution limit events', () => {
+		it('should track `execution-limit-policy-saved` with the registry entry and snake_case properties', () => {
+			eventService.emit('execution-limit-policy-saved', {
+				userId: 'user-1',
+				publicApi: 'n8n_cli',
+				action: 'duplicated',
+				policyScope: 'shared',
+				policyId: 'policy-1',
+				periodUnit: 'week',
+				maxExecutions: 500,
+				projectCount: 3,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.EXECUTION_LIMITS.USER_SAVED_EXECUTION_LIMIT_POLICY,
+				{
+					user_id: 'user-1',
+					action: 'duplicated',
+					policy_scope: 'shared',
+					policy_id: 'policy-1',
+					period_unit: 'week',
+					max_executions: 500,
+					project_count: 3,
+					public_api: true,
+					public_api_client: 'n8n_cli',
+				},
+			);
+		});
+
+		it('should track `execution-limit-policy-assignments-updated` with the registry entry and snake_case properties', () => {
+			eventService.emit('execution-limit-policy-assignments-updated', {
+				userId: 'user-1',
+				publicApi: false,
+				action: 'assigned',
+				target: 'projects',
+				policyId: 'policy-1',
+				projectCount: 2,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.EXECUTION_LIMITS.USER_UPDATED_EXECUTION_LIMIT_POLICY_ASSIGNMENTS,
+				{
+					user_id: 'user-1',
+					action: 'assigned',
+					target: 'projects',
+					policy_id: 'policy-1',
+					project_count: 2,
+					public_api: false,
+				},
+			);
 		});
 	});
 
@@ -2834,6 +2892,41 @@ describe('TelemetryEventRelay', () => {
 				otel_node_custom_tags_count: 0,
 				source: 'ui',
 			});
+		});
+
+		it('should track `workflow-created` for a `ui` create and not for an `n8n-ai` create', async () => {
+			const event: RelayEventMap['workflow-created'] = {
+				user: {
+					id: 'user123',
+					email: 'user@example.com',
+					firstName: 'John',
+					lastName: 'Doe',
+					role: { slug: GLOBAL_OWNER_ROLE.slug },
+				},
+				workflow: mock<IWorkflowBase>({
+					id: 'workflow123',
+					name: 'Test Workflow',
+					nodes: [],
+					connections: {},
+					staticData: {},
+				}),
+				publicApi: false,
+				projectId: 'project123',
+				projectType: 'personal',
+			};
+
+			eventService.emit('workflow-created', { ...event, source: 'n8n-ai' });
+			await flushPromises();
+
+			expect(telemetry.track).not.toHaveBeenCalledWith('User created workflow', expect.anything());
+
+			eventService.emit('workflow-created', { ...event, source: 'ui' });
+			await flushPromises();
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				'User created workflow',
+				expect.objectContaining({ workflow_id: 'workflow123', source: 'ui' }),
+			);
 		});
 
 		it('should track OTEL custom telemetry tag counts on `workflow-created` event', async () => {
@@ -6894,10 +6987,12 @@ describe('TelemetryEventRelay', () => {
 	});
 
 	describe('instance AI MCP events', () => {
-		it('tracks on `instance-ai-mcp-registry-connection-created`', () => {
-			eventService.emit('instance-ai-mcp-registry-connection-created', {
-				userId: 'user-1',
+		it('tracks on `assistant-mcp-connection-created`', () => {
+			eventService.emit('assistant-mcp-connection-created', {
+				user: { id: 'user-1' },
+				connectionId: 'conn-1',
 				serverSlug: 'linear',
+				credentialId: 'cred-1',
 			});
 
 			expect(telemetry.track).toHaveBeenCalledWith('Instance AI mcp connected', {
@@ -6906,10 +7001,12 @@ describe('TelemetryEventRelay', () => {
 			});
 		});
 
-		it('tracks on `instance-ai-mcp-registry-connection-deleted`', () => {
-			eventService.emit('instance-ai-mcp-registry-connection-deleted', {
-				userId: 'user-1',
+		it('tracks on `assistant-mcp-connection-deleted`', () => {
+			eventService.emit('assistant-mcp-connection-deleted', {
+				user: { id: 'user-1' },
+				connectionId: 'conn-1',
 				serverSlug: 'linear',
+				credentialId: 'cred-1',
 			});
 
 			expect(telemetry.track).toHaveBeenCalledWith('Instance AI mcp disconnected', {

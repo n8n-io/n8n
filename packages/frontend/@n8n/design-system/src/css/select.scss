@@ -42,6 +42,10 @@
 		&:focus {
 			@include focus.focus-ring-with-border;
 		}
+
+		&[readonly] {
+			caret-color: transparent;
+		}
 	}
 
 	.el-input {

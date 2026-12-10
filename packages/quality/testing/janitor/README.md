@@ -245,9 +245,13 @@ out of the hash, and a change in a dependency would replay a stale result. Only
 a job with a scoped task skips packages. A job without one (backend
 integration, DB) replays or runs every package, as it did before.
 
+Give vitest its options through env vars (`VITEST_SHARD`, `VITEST_MAX_WORKERS`),
+not through arguments after `--`. Turbo hashes those arguments into every task
+of the run, so the dependency builds miss the cache and run again.
+
 ```bash
-janitor test-run --full-task=test:unit --scoped-task=test:unit:changed \
-  --filter=n8n --only --summarize -- --shard=1/2
+VITEST_SHARD=1/2 janitor test-run --full-task=test:unit \
+  --scoped-task=test:unit:changed --filter=n8n --only --summarize
 ```
 
 **Bailout triggers (force ALL packages):** root `package.json`, and
@@ -1042,7 +1046,7 @@ interface ImpactResult {
 
 ```bash
 pnpm install
-pnpm build
+pnpm build:test-tooling
 pnpm test
 ```
 
