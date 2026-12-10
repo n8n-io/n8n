@@ -90,6 +90,12 @@ describe('useLowBalanceRunToast', () => {
 			message: 'You have $0.35 left, enough for about 3 more runs.',
 		},
 		{
+			case: 'one run left in the singular',
+			balance: 0.15,
+			entries: [usage('exec-2', 0.1)],
+			message: 'You have $0.15 left, enough for about 1 more run.',
+		},
+		{
 			case: 'no runs left when one run costs more than the balance',
 			balance: 0.05,
 			entries: [usage('exec-3', 0.0042), usage('exec-2', 0.2)],
@@ -182,7 +188,10 @@ describe('useLowBalanceRunToast', () => {
 		mockedStore(useAiGatewayStore).balance = 0.1;
 		await useLowBalanceRunToast().showIfLowBalance(run);
 
-		await userEvent.click(renderToastMessage().getByText('Top up'));
+		const link = renderToastMessage().getByText('Top up').closest('a');
+		// An href makes the link reachable with the keyboard.
+		expect(link).toHaveAttribute('href', '#');
+		await userEvent.click(link as HTMLAnchorElement);
 
 		expect(openTopUpMock).toHaveBeenCalledWith({ source: 'canvas_run_toast' });
 		expect(handles[0].close).toHaveBeenCalledTimes(1);

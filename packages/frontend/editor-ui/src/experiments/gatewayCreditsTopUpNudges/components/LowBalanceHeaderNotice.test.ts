@@ -97,6 +97,8 @@ describe('LowBalanceHeaderNotice', () => {
 		const { findByText, getByText } = setUp();
 
 		expect(await findByText('About 3 runs left')).toBeInTheDocument();
+		// An href makes the link reachable with the keyboard.
+		expect(getByText('Top up').closest('a')).toHaveAttribute('href', '#');
 		await userEvent.click(getByText('Top up'));
 		expect(openTopUpMock).toHaveBeenCalledWith({ source: 'editor_header' });
 		expect(trackMock).toHaveBeenCalledWith(

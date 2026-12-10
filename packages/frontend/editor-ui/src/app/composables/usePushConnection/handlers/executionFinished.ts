@@ -240,20 +240,25 @@ function isCanvasChatOpen(): boolean {
 	return useLogsStore().isOpen && !useChatHubPanelStore().isOpen;
 }
 
+/** The nodes that ran in the active execution of the document. */
+function getNodesThatRan(documentId: WorkflowDocumentId) {
+	const runData =
+		useWorkflowExecutionStateStore(documentId).activeExecution?.data?.resultData?.runData ?? {};
+	const workflowDocumentStore = useWorkflowDocumentStore(documentId);
+	return Object.keys(runData)
+		.map((nodeName) => workflowDocumentStore.getNodeByName(nodeName))
+		.filter((node) => node !== null);
+}
+
 /** Whether the chat trigger started the run. */
 function isChatTriggerRun(documentId: WorkflowDocumentId): boolean {
-	const runData =
-		useWorkflowExecutionStateStore(documentId).activeExecution?.data?.resultData?.runData;
-	const workflowDocumentStore = useWorkflowDocumentStore(documentId);
-	return Object.keys(runData ?? {}).some(
-		(nodeName) => workflowDocumentStore.getNodeByName(nodeName)?.type === CHAT_TRIGGER_NODE_TYPE,
-	);
+	return getNodesThatRan(documentId).some((node) => node.type === CHAT_TRIGGER_NODE_TYPE);
 }
 
 /**
- * Force-refreshes the AI gateway wallet when the finished run used an n8n-managed
+ * Force-refreshes the AI gateway wallet when a node that ran used an n8n-managed
  * credential. Returns the refresh, or `undefined` when the gateway is disabled or
- * no managed credential is present.
+ * no such node ran.
  */
 export function refreshWalletAfterBilledRun(
 	documentId: WorkflowDocumentId,
@@ -264,10 +269,9 @@ export function refreshWalletAfterBilledRun(
 	}
 
 	const aiGatewayStore = useAiGatewayStore();
-	const { nodes } = useWorkflowDocumentStore(documentId).getSnapshot();
-	// A disabled node does not run, so its credential does not spend credits.
-	const usedManagedCredential = nodes.some(
-		(node) => node.disabled !== true && aiGatewayStore.hasGatewayManagedCredential(node),
+	// Only a node that ran spends credits. Disabled nodes and nodes outside a partial run do not.
+	const usedManagedCredential = getNodesThatRan(documentId).some((node) =>
+		aiGatewayStore.hasGatewayManagedCredential(node),
 	);
 	if (!usedManagedCredential) {
 		return undefined;

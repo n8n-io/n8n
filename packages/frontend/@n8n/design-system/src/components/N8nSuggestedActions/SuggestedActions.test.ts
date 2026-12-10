@@ -323,7 +323,9 @@ describe('N8nSuggestedActions', () => {
 		const props = { ...WithWarningAction.args, open: true } as SuggestedActionsProps;
 		const wrapper = render(N8nSuggestedActions, { props, global: { stubs } });
 
+		const [icon] = wrapper.getAllByTestId('suggested-action-warning-icon');
 		expect(wrapper.getAllByTestId('suggested-action-warning-icon')).toHaveLength(1);
+		expect(icon.closest('[data-action-id]')).toHaveAttribute('data-action-id', 'top-up-credits');
 	});
 
 	it('respects popoverAlignment prop', async () => {

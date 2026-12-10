@@ -111,16 +111,21 @@ vi.mock('@/features/ai/instanceAi/workflowErrorNudge/composables/useWorkflowErro
 	useWorkflowErrorNudge: () => ({ triggerOnWorkflowError: nudge.trigger }),
 }));
 
+/** Makes the nodes look as if they ran in the active execution. */
+function stubNodesThatRan(nodes: INodeUi[]) {
+	const runData = Object.fromEntries(nodes.map(({ name }) => [name, []]));
+	vi.spyOn(useWorkflowExecutionStateStore(documentId), 'activeExecution', 'get').mockReturnValue(
+		mock<IExecutionResponse>({ data: { resultData: { runData } } }),
+	);
+	vi.spyOn(useWorkflowDocumentStore(documentId), 'getNodeByName').mockImplementation(
+		(name) => nodes.find((node) => node.name === name) ?? null,
+	);
+}
+
 describe('refreshWalletAfterBilledRun()', () => {
 	beforeEach(() => {
 		setActivePinia(createTestingPinia());
 	});
-
-	function stubSnapshotNodes(nodes: INodeUi[]) {
-		vi.spyOn(useWorkflowDocumentStore(documentId), 'getSnapshot').mockReturnValue({
-			nodes,
-		} as IWorkflowDb);
-	}
 
 	it('does nothing when the AI gateway is disabled', () => {
 		const settingsStore = mockedStore(useSettingsStore);
@@ -137,7 +142,20 @@ describe('refreshWalletAfterBilledRun()', () => {
 		settingsStore.isAiGatewayEnabled = true;
 		const aiGatewayStore = mockedStore(useAiGatewayStore);
 		aiGatewayStore.hasGatewayManagedCredential.mockReturnValue(false);
-		stubSnapshotNodes([mock<INodeUi>()]);
+		stubNodesThatRan([mock<INodeUi>({ name: 'Model' })]);
+
+		refreshWalletAfterBilledRun(documentId);
+
+		expect(aiGatewayStore.fetchWallet).not.toHaveBeenCalled();
+	});
+
+	it('does not refresh the wallet when the editor has no data of the run', () => {
+		mockedStore(useSettingsStore).isAiGatewayEnabled = true;
+		const aiGatewayStore = mockedStore(useAiGatewayStore);
+		aiGatewayStore.hasGatewayManagedCredential.mockReturnValue(true);
+		vi.spyOn(useWorkflowExecutionStateStore(documentId), 'activeExecution', 'get').mockReturnValue(
+			null,
+		);
 
 		refreshWalletAfterBilledRun(documentId);
 
@@ -149,7 +167,7 @@ describe('refreshWalletAfterBilledRun()', () => {
 		settingsStore.isAiGatewayEnabled = true;
 		const aiGatewayStore = mockedStore(useAiGatewayStore);
 		aiGatewayStore.hasGatewayManagedCredential.mockReturnValue(true);
-		stubSnapshotNodes([mock<INodeUi>()]);
+		stubNodesThatRan([mock<INodeUi>({ name: 'Model' })]);
 
 		refreshWalletAfterBilledRun(documentId);
 
@@ -1224,9 +1242,7 @@ describe('low Gateway credits balance toast', () => {
 			'get',
 		).mockReturnValue('exec-1');
 		vi.spyOn(useWorkflowsStore(), 'fetchExecutionDataById').mockResolvedValue(null);
-		vi.spyOn(useWorkflowDocumentStore(documentId), 'getSnapshot').mockReturnValue({
-			nodes: [mock<INodeUi>()],
-		} as IWorkflowDb);
+		stubNodesThatRan([mock<INodeUi>({ name: 'Model' })]);
 		mockedStore(useSettingsStore).isAiGatewayEnabled = true;
 		const aiGatewayStore = mockedStore(useAiGatewayStore);
 		aiGatewayStore.hasGatewayManagedCredential.mockReturnValue(true);
@@ -1250,14 +1266,10 @@ describe('low Gateway credits balance toast', () => {
 	}
 
 	function startFromCanvasChat() {
-		vi.spyOn(useWorkflowExecutionStateStore(documentId), 'activeExecution', 'get').mockReturnValue(
-			mock<IExecutionResponse>({
-				data: { resultData: { runData: { 'When chat message received': [] } } },
-			}),
-		);
-		vi.spyOn(useWorkflowDocumentStore(documentId), 'getNodeByName').mockReturnValue(
-			mock<INodeUi>({ type: CHAT_TRIGGER_NODE_TYPE }),
-		);
+		stubNodesThatRan([
+			mock<INodeUi>({ name: 'When chat message received', type: CHAT_TRIGGER_NODE_TYPE }),
+			mock<INodeUi>({ name: 'Model' }),
+		]);
 		mockedStore(useLogsStore).isOpen = true;
 		const experimentStore = mockedStore(useGatewayCreditsTopUpNudgesStore);
 		experimentStore.claimChatNudge.mockReturnValue(true);
@@ -1345,11 +1357,13 @@ describe('low Gateway credits balance toast', () => {
 		},
 	);
 
-	it('does not show the top-up toast when the Gateway credential is on a disabled node', async () => {
+	it('does not show the top-up toast when the node with the Gateway credential did not run', async () => {
 		setUpBilledRun({ balanceAfterRun: 0.3 });
+		// The workflow has the node, but it is disabled or outside a partial run.
 		vi.spyOn(useWorkflowDocumentStore(documentId), 'getSnapshot').mockReturnValue({
-			nodes: [mock<INodeUi>({ disabled: true })],
+			nodes: [mock<INodeUi>({ name: 'Model' })],
 		} as IWorkflowDb);
+		stubNodesThatRan([]);
 
 		await finish();
 		await flushPromises();

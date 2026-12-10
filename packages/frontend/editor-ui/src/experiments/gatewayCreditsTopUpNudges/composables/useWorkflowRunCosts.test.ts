@@ -8,8 +8,8 @@ vi.mock('@/features/ai/assistant/assistant.api', () => ({
 	getGatewayUsage: vi.fn(),
 }));
 
-function usage(executionId: string, cost: number): AiGatewayUsageEntry {
-	return { provider: 'openai', model: 'gpt-5-mini', timestamp: 0, cost, metadata: { executionId } };
+function usage(executionId: string, cost: number, timestamp = 0): AiGatewayUsageEntry {
+	return { provider: 'openai', model: 'gpt-5-mini', timestamp, cost, metadata: { executionId } };
 }
 
 function page(entries: AiGatewayUsageEntry[], total: number) {
@@ -23,26 +23,50 @@ describe('useWorkflowRunCosts', () => {
 	});
 
 	describe('fetchEvaluationRunCost', () => {
-		it('reads one page when the page ends outside the run', async () => {
+		it('stops at the first page that holds none of the run', async () => {
+			vi.mocked(getGatewayUsage)
+				.mockResolvedValueOnce(page([usage('exec-1', 1, 40), usage('exec-2', 2, 30)], 500))
+				.mockResolvedValueOnce(page([usage('other', 9, 20)], 500));
+
+			const cost = await useWorkflowRunCosts().fetchEvaluationRunCost(['exec-1', 'exec-2']);
+
+			expect(cost).toBe(3);
+			expect(getGatewayUsage).toHaveBeenCalledTimes(2);
+		});
+
+		it('reads on when other usage ends a page in the middle of the run', async () => {
+			vi.mocked(getGatewayUsage)
+				.mockResolvedValueOnce(page([usage('exec-1', 1, 40), usage('other', 9, 35)], 500))
+				.mockResolvedValueOnce(page([usage('exec-2', 4, 30)], 500))
+				.mockResolvedValueOnce(page([usage('other', 9, 20)], 500));
+
+			const cost = await useWorkflowRunCosts().fetchEvaluationRunCost(['exec-1', 'exec-2']);
+
+			expect(cost).toBe(5);
+			expect(getGatewayUsage).toHaveBeenNthCalledWith(2, expect.anything(), 2, 250);
+		});
+
+		it('counts an entry once when new usage moves it to the next page', async () => {
+			vi.mocked(getGatewayUsage)
+				.mockResolvedValueOnce(page([usage('exec-1', 1, 40), usage('exec-2', 2, 30)], 500))
+				// New usage came in, so the last entry of the first page is read again.
+				.mockResolvedValueOnce(page([usage('exec-2', 2, 30), usage('exec-2', 4, 20)], 501))
+				.mockResolvedValueOnce(page([usage('other', 9, 10)], 501));
+
+			const cost = await useWorkflowRunCosts().fetchEvaluationRunCost(['exec-1', 'exec-2']);
+
+			expect(cost).toBe(7);
+		});
+
+		it('reads one page when it holds all the usage', async () => {
 			vi.mocked(getGatewayUsage).mockResolvedValueOnce(
-				page([usage('exec-1', 1), usage('exec-2', 2), usage('other', 9)], 500),
+				page([usage('exec-1', 1, 40), usage('exec-2', 2, 30)], 2),
 			);
 
 			const cost = await useWorkflowRunCosts().fetchEvaluationRunCost(['exec-1', 'exec-2']);
 
 			expect(cost).toBe(3);
 			expect(getGatewayUsage).toHaveBeenCalledTimes(1);
-		});
-
-		it('reads the next page when the page ends inside the run', async () => {
-			vi.mocked(getGatewayUsage)
-				.mockResolvedValueOnce(page([usage('exec-1', 1), usage('exec-2', 2)], 500))
-				.mockResolvedValueOnce(page([usage('exec-2', 4), usage('other', 9)], 500));
-
-			const cost = await useWorkflowRunCosts().fetchEvaluationRunCost(['exec-1', 'exec-2']);
-
-			expect(cost).toBe(7);
-			expect(getGatewayUsage).toHaveBeenNthCalledWith(2, expect.anything(), 2, 250);
 		});
 
 		it('returns no cost when the run is larger than the pages it reads', async () => {

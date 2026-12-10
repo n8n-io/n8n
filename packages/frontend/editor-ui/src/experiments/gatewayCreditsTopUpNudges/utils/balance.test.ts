@@ -17,6 +17,9 @@ describe('getBalanceLevel', () => {
 describe('formatUsd', () => {
 	it.each([
 		{ amount: 1.5, text: '$1.50' },
+		{ amount: 0.499, text: '$0.49' },
+		{ amount: 0.29, text: '$0.29' },
+		{ amount: 0.0096, text: '$0.009' },
 		{ amount: 0.0042, text: '$0.004' },
 		{ amount: 0.0004, text: '<$0.001' },
 		{ amount: 0, text: '$0.00' },
