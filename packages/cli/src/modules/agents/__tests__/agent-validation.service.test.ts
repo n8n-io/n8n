@@ -334,12 +334,14 @@ describe('AgentValidationService — structured issues', () => {
 		);
 		Container.set(CredentialTypes, credentialTypes);
 		const nodeTypes = mock<NodeTypes>();
-		nodeTypes.getByNameAndVersion.mockReturnValue(
-			mock<INodeType>({
-				description: { outputs: [NodeConnectionTypes.AiLanguageModel] },
-				supplyData: vi.fn(),
-			}),
-		);
+		nodeTypes.getByNameAndVersion.mockReturnValue({
+			description: {
+				version: 1,
+				outputs: [NodeConnectionTypes.AiLanguageModel],
+				properties: [],
+			} as unknown as INodeType['description'],
+			supplyData: vi.fn(),
+		});
 		Container.set(NodeTypes, nodeTypes);
 		const { service, agentRepository } = makeService();
 		agentRepository.findByIdAndProjectId.mockResolvedValue(

@@ -211,7 +211,7 @@ export class AgentsCredentialProvider
 	async resolveChatModelNode(model: string, credentialId: string): Promise<ModelConfig> {
 		const credential = await this.findCredentialEntity(credentialId);
 		if (!credential) {
-			throw new Error(`Credential "${credentialId}" not found or not accessible`);
+			throw new UserError(`Credential "${credentialId}" not found or not accessible`);
 		}
 		const { buildChatModelNodeModel } = await import('../json-config/chat-model-node.js');
 		return await buildChatModelNodeModel({
