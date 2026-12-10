@@ -201,6 +201,7 @@ watch(
 			"
 			:action-label="i18n.baseText('agents.builder.files.viewer.deleteConfirm.button')"
 			:cancel-label="i18n.baseText('generic.cancel')"
+			size="medium"
 			stacked
 			data-testid="agent-knowledge-file-delete-confirm"
 			@action="confirmDelete"
