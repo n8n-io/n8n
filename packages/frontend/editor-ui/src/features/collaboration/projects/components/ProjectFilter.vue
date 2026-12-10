@@ -12,7 +12,7 @@ import ProjectSharing from './ProjectSharing.vue';
 /**
  * The `project-filter` component slot (see `@n8n/frontend-module-sdk`): a project
  * picker for callers that must not import this feature. It owns the store access,
- * the search strategy and the personal-project filter, and hands the caller back
+ * the search strategy and the project order, and hands the caller back
  * only the chosen project id.
  */
 defineProps<{
@@ -37,9 +37,7 @@ const i18n = useI18n();
 const projectsStore = useProjectsStore();
 const searchFn = useAvailableProjectSearch();
 
-// A personal project holds the work of one person, and the filter is for team projects.
-// Its name is `First Last <email>`, so a check of the name misses it. Check the type.
-const filterFn = (project: ProjectListItem) => !!project.name && project.type !== 'personal';
+const filterFn = (project: ProjectListItem) => !!project.name;
 
 const selected = ref<ProjectSharingData | null>(null);
 
@@ -91,6 +89,7 @@ onBeforeMount(async () => {
 		:class="$attrs.class"
 		:search-fn="searchFn"
 		:filter-fn="filterFn"
+		team-projects-first
 		:placeholder="placeholder"
 		:empty-options-text="i18n.baseText('projects.sharing.noMatchingProjects')"
 		:size="size"
