@@ -1,4 +1,4 @@
-import type { INodeCredentials } from 'n8n-workflow';
+import type { INodeCredentials, ModelUsageNodeContext } from 'n8n-workflow';
 
 import {
 	createModelUsageRecord,
@@ -211,6 +211,11 @@ describe('model-usage', () => {
 				records.map((record) => [record.model, record.context]),
 			);
 			expect(contextByModel).toEqual({ a: inner, b: nodeContext, c: other });
+		});
+
+		it('accepts the node context of n8n-workflow as a call context', () => {
+			// n8n-workflow keeps its own copy of the type. The type check fails when the two differ.
+			expectTypeOf<ModelUsageNodeContext>().toExtend<ModelCallContext>();
 		});
 
 		it('adds fields to the current scope, so later reports carry them', async () => {
