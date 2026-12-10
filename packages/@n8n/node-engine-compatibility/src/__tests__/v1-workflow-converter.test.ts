@@ -1361,11 +1361,14 @@ describe('V1WorkflowConverter', () => {
 			['continueOnFail', { continueOnFail: true }, true],
 			['no error setting', {}, false],
 		];
+		const toolErrorSettings = errorSettings.filter(([, settings]) => {
+			return settings.continueOnFail !== true && !settings.onError?.startsWith('continue');
+		});
 		const settingsCases = [
-			{ target: chatModel, places: 'tree entry' },
-			{ target: calculator, places: 'tree entry and graph node' },
-		].flatMap(({ target, places }) =>
-			errorSettings.map(([label, settings, continueOnFail]) => ({
+			{ target: chatModel, places: 'tree entry', settings: errorSettings },
+			{ target: calculator, places: 'tree entry and graph node', settings: toolErrorSettings },
+		].flatMap(({ target, places, settings: targetSettings }) =>
+			targetSettings.map(([label, settings, continueOnFail]) => ({
 				target,
 				places,
 				label,
@@ -1563,6 +1566,30 @@ describe('V1WorkflowConverter', () => {
 					if (target === calculator) expect(configOf(graph, target.name)).toStrictEqual(expected);
 				},
 			);
+
+			it.each([
+				['onError continueErrorOutput', { onError: 'continueErrorOutput' }],
+				['onError continueRegularOutput', { onError: 'continueRegularOutput' }],
+				['continueOnFail', { continueOnFail: true }],
+			] satisfies Array<[string, Partial<INode>]>)('refuses a tool with %s', (_label, settings) => {
+				const convert = () => converter.convert(withSettings(calculator, settings));
+
+				expect(convert).toThrow(UnsupportedWorkflowError);
+				expect(convert).toThrow(
+					`Node "${calculator.name}" is a tool that continues on error, which is not supported yet.`,
+				);
+			});
+
+			it('refuses the tool of a nested agent that continues on error', () => {
+				const convert = () =>
+					converter.convert(
+						change(nestedAgent(), { [researchTool.name]: { continueOnFail: true } }),
+					);
+
+				expect(convert).toThrow(
+					`Node "${researchTool.name}" is a tool that continues on error, which is not supported yet.`,
+				);
+			});
 
 			it('sets continueOnFail for a main-flow node with onError continueRegularOutput', () => {
 				const graph = converter.convert(

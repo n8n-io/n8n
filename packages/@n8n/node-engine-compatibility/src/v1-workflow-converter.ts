@@ -177,17 +177,15 @@ export class V1WorkflowConverter {
 			return { id: node.id, name: node.name, type: 'trigger', config };
 		}
 
-		const isTool = subNodeTrees.isSpawnable(node);
-
-		// v1 returns the error of a tool to its agent, so a tool has no error output to route.
-		if (node.onError === 'continueErrorOutput' && !isTool) {
-			throw new UnsupportedWorkflowError(
-				`Node "${node.name}" uses onError=continueErrorOutput, which is not supported yet.`,
-			);
-		}
-
 		// The sub-node trees check the settings of a tool.
-		if (!isTool) assertSupportedExecutionSettings(node);
+		if (!subNodeTrees.isSpawnable(node)) {
+			if (node.onError === 'continueErrorOutput') {
+				throw new UnsupportedWorkflowError(
+					`Node "${node.name}" uses onError=continueErrorOutput, which is not supported yet.`,
+				);
+			}
+			assertSupportedExecutionSettings(node);
+		}
 
 		if (node.type === MERGE_TYPE) this.assertSupportedMergeMode(node);
 
@@ -489,6 +487,22 @@ function assertSupportedExecutionSettings(node: INode): void {
 }
 
 /**
+ * On v1 the agent gets the error of a failed tool whatever this setting says.
+ * On engine v2 a tool step that continues would give its agent the tool's input instead.
+ */
+function assertToolStopsOnError(node: INode): void {
+	if (
+		node.continueOnFail === true ||
+		node.onError === 'continueRegularOutput' ||
+		node.onError === 'continueErrorOutput'
+	) {
+		throw new UnsupportedWorkflowError(
+			`Node "${node.name}" is a tool that continues on error, which is not supported yet.`,
+		);
+	}
+}
+
+/**
  * Holds the sub-node trees of the given root nodes.
  * Sub-nodes can have their own sub-nodes recursively.
  */
@@ -567,7 +581,10 @@ class SubNodeTrees {
 
 			this.assertSupportedSubNode(source, parent);
 			assertSupportedExecutionSettings(source);
-			if (type === NodeConnectionTypes.AiTool) this.spawnableByName.set(source.name, source);
+			if (type === NodeConnectionTypes.AiTool) {
+				assertToolStopsOnError(source);
+				this.spawnableByName.set(source.name, source);
+			}
 
 			subNodesByKey.set(entryKey, {
 				id: source.id,
