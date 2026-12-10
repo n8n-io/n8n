@@ -329,8 +329,7 @@ jobs:
           CHANGED_FILES: ${{ needs.install-and-build.outputs.changed_files }}
           MERGE_BASE: ${{ needs.install-and-build.outputs.diff_base }}
           LOCKFILE_BASE: ${{ needs.install-and-build.outputs.lockfile_base }}
-          # Nightly runs still cover the opt-in Chat Hub module.
-          PLAYWRIGHT_GREP_INVERT: ${{ github.event.pull_request.head.repo.fork == true && '@licensed|chat-hub/' || 'chat-hub/' }}
+          PLAYWRIGHT_GREP_INVERT: ${{ github.event.pull_request.head.repo.fork == true && '@licensed' || '' }}
           PLAYWRIGHT_PROJECT: ${{ github.event.pull_request.head.repo.fork == true && 'sqlite:e2e' || 'multi-main:e2e' }}
         run: |
           FILES_CSV=$(echo "$CHANGED_FILES" | tr '\n' ',' | sed 's/,$//')
