@@ -45,7 +45,8 @@ async function load() {
 	try {
 		collections.value = await props.data.listCollections();
 	} catch (error) {
-		showError(error, i18n.baseText('settings.context.collections.error.load'));
+		// A closed picker shows no error for a request that it no longer needs.
+		if (open.value) showError(error, i18n.baseText('settings.context.collections.error.load'));
 	} finally {
 		loading.value = false;
 	}

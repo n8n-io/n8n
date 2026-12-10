@@ -118,6 +118,24 @@ describe('AgentCollectionPickerModal', () => {
 		);
 	});
 
+	it('shows no load error after the picker closes', async () => {
+		let fail: (error: Error) => void = () => {};
+		const listCollections = vi.fn(
+			async () => await new Promise<never>((_, reject) => (fail = reject)),
+		);
+		render(options({ listCollections }));
+		await waitFor(() => expect(listCollections).toHaveBeenCalled());
+
+		const uiStore = mockedStore(useUIStore);
+		uiStore.modalsById = {
+			[AGENT_COLLECTION_PICKER_MODAL_KEY]: { open: false },
+		} as unknown as typeof uiStore.modalsById;
+		fail(new Error('Network error'));
+
+		await new Promise((done) => setTimeout(done, 0));
+		expect(showError).not.toHaveBeenCalled();
+	});
+
 	it('adds a collection that the user creates in the picker, and opens it', async () => {
 		const data = options();
 		render(data);
