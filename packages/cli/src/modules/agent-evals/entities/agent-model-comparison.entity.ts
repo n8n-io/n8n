@@ -5,15 +5,12 @@ import { Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
 /** One request to replay gold cases on other models. Its runs hold the results. */
 @Entity({ name: 'agent_model_comparison' })
 export class AgentModelComparison extends WithTimestamps {
-	@PrimaryColumn({ type: 'varchar', length: 36 })
+	@PrimaryColumn({ type: 'uuid', comment: 'UUIDv7, made by the application' })
 	id: string;
 
 	@Index()
 	@Column({ type: 'varchar', length: 36 })
 	agentId: string;
-
-	@Column({ type: 'varchar', length: 36 })
-	projectId: string;
 
 	@Column({ type: 'uuid', nullable: true })
 	createdBy: string | null;

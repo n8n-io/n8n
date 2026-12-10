@@ -10,9 +10,8 @@
 | createdBy | uuid |  | true |  | [public.user](public.user.md) |  |
 | error | text |  | true |  |  |  |
 | finishedAt | timestamp(3) with time zone |  | true |  |  |  |
-| id | varchar(36) |  | false | [public.agent_model_comparison_recording](public.agent_model_comparison_recording.md) [public.agent_model_comparison_run](public.agent_model_comparison_run.md) |  |  |
+| id | uuid |  | false | [public.agent_model_comparison_recording](public.agent_model_comparison_recording.md) [public.agent_model_comparison_run](public.agent_model_comparison_run.md) |  | UUIDv7, made by the application |
 | models | json |  | false |  |  | The candidate models: a list of model and credential |
-| projectId | varchar(36) |  | false |  |  |  |
 | repeats | integer |  | false |  |  |  |
 | skipped | json |  | true |  |  | The gold cases left out, with the reason. NULL when none |
 | startedAt | timestamp(3) with time zone |  | true |  |  |  |
@@ -32,7 +31,6 @@
 | agent_model_comparison_createdAt_not_null | n | NOT NULL "createdAt" |
 | agent_model_comparison_id_not_null | n | NOT NULL id |
 | agent_model_comparison_models_not_null | n | NOT NULL models |
-| agent_model_comparison_projectId_not_null | n | NOT NULL "projectId" |
 | agent_model_comparison_repeats_not_null | n | NOT NULL repeats |
 | agent_model_comparison_status_not_null | n | NOT NULL status |
 | agent_model_comparison_updatedAt_not_null | n | NOT NULL "updatedAt" |
@@ -61,9 +59,8 @@ erDiagram
   uuid createdBy FK
   text error
   timestamp_3__with_time_zone finishedAt
-  varchar_36_ id
+  uuid id
   json models
-  varchar_36_ projectId
   integer repeats
   json skipped
   timestamp_3__with_time_zone startedAt
@@ -113,24 +110,23 @@ erDiagram
   timestamp_3__with_time_zone updatedAt
 }
 "public.agent_model_comparison_recording" {
-  varchar_36_ comparisonId FK
+  uuid comparisonId FK
   timestamp_3__with_time_zone createdAt
   json entries
-  varchar_36_ goldCaseId
-  varchar_128_ id
+  uuid goldCaseId FK
   integer readCount
 }
 "public.agent_model_comparison_run" {
   text caseTitle
-  varchar_36_ comparisonId FK
+  uuid comparisonId FK
   integer completionTokens
   double_precision costUsd
   timestamp_3__with_time_zone createdAt
   integer deviations
   text error
   timestamp_3__with_time_zone finishedAt
-  varchar_36_ goldCaseId FK
-  varchar_36_ id
+  uuid goldCaseId FK
+  uuid id
   boolean isBaseline
   double_precision judgeCostUsd
   integer latencyMs

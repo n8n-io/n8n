@@ -6,13 +6,13 @@ import { Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
 @Entity({ name: 'agent_gold_case' })
 @Index(['agentId', 'threadId'], { unique: true })
 export class AgentGoldCase extends WithTimestamps {
-	@PrimaryColumn({ type: 'varchar', length: 36 })
+	@PrimaryColumn({ type: 'uuid', comment: 'UUIDv7, made by the application' })
 	id: string;
 
 	@Column({ type: 'varchar', length: 36 })
 	agentId: string;
 
-	@Column({ type: 'varchar', length: 128, comment: 'The original session of the gold case' })
+	@Column({ type: 'varchar', length: 128, comment: 'The original session' })
 	threadId: string;
 
 	@Column({ type: 'varchar', length: 16, comment: 'gold, or rejected when the user removed it' })

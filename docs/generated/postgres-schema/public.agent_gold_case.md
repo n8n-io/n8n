@@ -8,9 +8,9 @@
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | createdBy | uuid |  | true |  | [public.user](public.user.md) |  |
 | goal | text |  | true |  |  | What the user wanted. Found at the first comparison |
-| id | varchar(36) |  | false | [public.agent_model_comparison_run](public.agent_model_comparison_run.md) |  |  |
+| id | uuid |  | false | [public.agent_model_comparison_recording](public.agent_model_comparison_recording.md) [public.agent_model_comparison_run](public.agent_model_comparison_run.md) |  | UUIDv7, made by the application |
 | state | varchar(16) |  | false |  |  | Empty is no row. Rejected means that the user removed the gold case |
-| threadId | varchar(128) |  | false |  |  | The original session of the gold case |
+| threadId | varchar(128) |  | false |  |  | The original session. No foreign key: the session can be deleted and the gold case stays |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | userMessages | json |  | false |  |  | The user messages of the session, in order |
 
@@ -22,7 +22,6 @@
 | FK_a5f6c8d2f9cf3fe1e884d2d3442 | FOREIGN KEY | FOREIGN KEY ("createdBy") REFERENCES "user"(id) ON DELETE SET NULL |
 | FK_e556f128f7738dbc82a26d8b3ac | FOREIGN KEY | FOREIGN KEY ("agentId") REFERENCES agents(id) ON DELETE CASCADE |
 | PK_2b5c1407ac0ba85924ea6ba9a47 | PRIMARY KEY | PRIMARY KEY (id) |
-| UQ_e039cb069c3deeef9d75c1f2e24 | UNIQUE | UNIQUE ("agentId", "threadId") |
 | agent_gold_case_agentId_not_null | n | NOT NULL "agentId" |
 | agent_gold_case_createdAt_not_null | n | NOT NULL "createdAt" |
 | agent_gold_case_id_not_null | n | NOT NULL id |
@@ -35,8 +34,8 @@
 
 | Name | Definition |
 | ---- | ---------- |
+| IDX_e039cb069c3deeef9d75c1f2e2 | CREATE UNIQUE INDEX "IDX_e039cb069c3deeef9d75c1f2e2" ON public.agent_gold_case USING btree ("agentId", "threadId") |
 | PK_2b5c1407ac0ba85924ea6ba9a47 | CREATE UNIQUE INDEX "PK_2b5c1407ac0ba85924ea6ba9a47" ON public.agent_gold_case USING btree (id) |
-| UQ_e039cb069c3deeef9d75c1f2e24 | CREATE UNIQUE INDEX "UQ_e039cb069c3deeef9d75c1f2e24" ON public.agent_gold_case USING btree ("agentId", "threadId") |
 
 ## Relations
 
@@ -45,6 +44,7 @@ erDiagram
 
 "public.agent_gold_case" }o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
 "public.agent_gold_case" }o--o| "public.user" : "FOREIGN KEY (#quot;createdBy#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
+"public.agent_model_comparison_recording" }o--|| "public.agent_gold_case" : "FOREIGN KEY (#quot;goldCaseId#quot;) REFERENCES agent_gold_case(id) ON DELETE CASCADE"
 "public.agent_model_comparison_run" }o--o| "public.agent_gold_case" : "FOREIGN KEY (#quot;goldCaseId#quot;) REFERENCES agent_gold_case(id) ON DELETE SET NULL"
 
 "public.agent_gold_case" {
@@ -52,7 +52,7 @@ erDiagram
   timestamp_3__with_time_zone createdAt
   uuid createdBy FK
   text goal
-  varchar_36_ id
+  uuid id
   varchar_16_ state
   varchar_128_ threadId
   timestamp_3__with_time_zone updatedAt
@@ -100,17 +100,24 @@ erDiagram
   json settings
   timestamp_3__with_time_zone updatedAt
 }
+"public.agent_model_comparison_recording" {
+  uuid comparisonId FK
+  timestamp_3__with_time_zone createdAt
+  json entries
+  uuid goldCaseId FK
+  integer readCount
+}
 "public.agent_model_comparison_run" {
   text caseTitle
-  varchar_36_ comparisonId FK
+  uuid comparisonId FK
   integer completionTokens
   double_precision costUsd
   timestamp_3__with_time_zone createdAt
   integer deviations
   text error
   timestamp_3__with_time_zone finishedAt
-  varchar_36_ goldCaseId FK
-  varchar_36_ id
+  uuid goldCaseId FK
+  uuid id
   boolean isBaseline
   double_precision judgeCostUsd
   integer latencyMs

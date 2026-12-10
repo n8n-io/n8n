@@ -2,7 +2,7 @@ import type { ModelComparisonStatus, ModelRef, SkippedCase } from '@n8n/api-type
 import { BaseRepository, TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource, In, LessThan } from '@n8n/typeorm';
-import { randomUUID } from 'node:crypto';
+import { validate as isUuid, v7 as uuidv7 } from 'uuid';
 
 import { AgentModelComparison } from '../entities/agent-model-comparison.entity';
 
@@ -16,7 +16,6 @@ export type ComparisonRow = AgentModelComparison;
 
 export interface NewComparison {
 	agentId: string;
-	projectId: string;
 	createdBy: string;
 	baseline: ModelRef;
 	models: ModelRef[];
@@ -41,7 +40,7 @@ export class ModelComparisonRepository {
 
 	async create(input: NewComparison, ctx: OperationContext = {}): Promise<ComparisonRow> {
 		const manager = this.table.managerFor(ctx);
-		const id = randomUUID();
+		const id = uuidv7();
 		await manager.insert(AgentModelComparison, {
 			id,
 			...input,
@@ -53,11 +52,13 @@ export class ModelComparisonRepository {
 		return await manager.findOneByOrFail(AgentModelComparison, { id });
 	}
 
+	/** `null` also for an id that is not a UUID: the id comes from the URL. */
 	async find(
 		agentId: string,
 		id: string,
 		ctx: OperationContext = {},
 	): Promise<ComparisonRow | null> {
+		if (!isUuid(id)) return null;
 		return await this.table.managerFor(ctx).findOneBy(AgentModelComparison, { id, agentId });
 	}
 
@@ -106,6 +107,7 @@ export class ModelComparisonRepository {
 
 	/** The runs and the recordings go with it (foreign key cascade). */
 	async remove(agentId: string, id: string, ctx: OperationContext = {}): Promise<boolean> {
+		if (!isUuid(id)) return false;
 		const result = await this.table.managerFor(ctx).delete(AgentModelComparison, { id, agentId });
 		return (result.affected ?? 0) > 0;
 	}

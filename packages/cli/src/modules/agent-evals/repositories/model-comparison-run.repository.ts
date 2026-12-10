@@ -2,7 +2,7 @@ import type { ModelComparisonRunStatus } from '@n8n/api-types';
 import { BaseRepository, TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource, In } from '@n8n/typeorm';
-import { randomUUID } from 'node:crypto';
+import { v7 as uuidv7 } from 'uuid';
 
 import { AgentModelComparisonRun } from '../entities/agent-model-comparison-run.entity';
 
@@ -56,7 +56,7 @@ export class ModelComparisonRunRepository {
 		const ids: string[] = [];
 		for (let start = 0; start < rows.length; start += INSERT_BATCH_SIZE) {
 			const batch = rows.slice(start, start + INSERT_BATCH_SIZE).map((row) => ({
-				id: randomUUID(),
+				id: uuidv7(),
 				...row,
 				status: 'queued' as const,
 			}));

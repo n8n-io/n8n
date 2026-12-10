@@ -292,7 +292,7 @@ erDiagram
   datetime_3_ createdAt
   varchar createdBy FK
   TEXT goal
-  varchar_36_ id PK
+  varchar id PK
   varchar_16_ state
   varchar_128_ threadId
   datetime_3_ updatedAt
@@ -310,9 +310,8 @@ erDiagram
   varchar createdBy FK
   TEXT error
   datetime_3_ finishedAt
-  varchar_36_ id PK
+  varchar id PK
   TEXT models
-  varchar_36_ projectId
   INTEGER repeats
   TEXT skipped
   datetime_3_ startedAt

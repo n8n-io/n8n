@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "agent_model_comparison" ("id" varchar(36) PRIMARY KEY NOT NULL, "agentId" varchar(36) NOT NULL, "projectId" varchar(36) NOT NULL, "createdBy" varchar, "status" varchar(16) NOT NULL, "baseline" text NOT NULL, "models" text NOT NULL, "skipped" text, "repeats" integer NOT NULL, "error" text, "startedAt" datetime(3), "finishedAt" datetime(3), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_agent_model_comparison_status" CHECK ("status" IN ('queued', 'running', 'completed', 'failed', 'cancelled')), CONSTRAINT "FK_485b182008cb577768e61345a02" FOREIGN KEY ("agentId") REFERENCES "agents" ("id") ON DELETE CASCADE, CONSTRAINT "FK_7db618bb3d964275a9e8925a9d5" FOREIGN KEY ("createdBy") REFERENCES "user" ("id") ON DELETE SET NULL)
+CREATE TABLE "agent_model_comparison" ("id" varchar PRIMARY KEY NOT NULL, "agentId" varchar(36) NOT NULL, "createdBy" varchar, "status" varchar(16) NOT NULL, "baseline" text NOT NULL, "models" text NOT NULL, "skipped" text, "repeats" integer NOT NULL, "error" text, "startedAt" datetime(3), "finishedAt" datetime(3), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_agent_model_comparison_status" CHECK ("status" IN ('queued', 'running', 'completed', 'failed', 'cancelled')), CONSTRAINT "FK_485b182008cb577768e61345a02" FOREIGN KEY ("agentId") REFERENCES "agents" ("id") ON DELETE CASCADE, CONSTRAINT "FK_7db618bb3d964275a9e8925a9d5" FOREIGN KEY ("createdBy") REFERENCES "user" ("id") ON DELETE SET NULL)
 ```
 
 </details>
@@ -21,9 +21,8 @@ CREATE TABLE "agent_model_comparison" ("id" varchar(36) PRIMARY KEY NOT NULL, "a
 | createdBy | varchar |  | true |  | [user](user.md) |  |
 | error | TEXT |  | true |  |  |  |
 | finishedAt | datetime(3) |  | true |  |  |  |
-| id | varchar(36) |  | false | [agent_model_comparison_recording](agent_model_comparison_recording.md) [agent_model_comparison_run](agent_model_comparison_run.md) |  |  |
+| id | varchar |  | false | [agent_model_comparison_recording](agent_model_comparison_recording.md) [agent_model_comparison_run](agent_model_comparison_run.md) |  |  |
 | models | TEXT |  | false |  |  |  |
-| projectId | varchar(36) |  | false |  |  |  |
 | repeats | INTEGER |  | false |  |  |  |
 | skipped | TEXT |  | true |  |  |  |
 | startedAt | datetime(3) |  | true |  |  |  |
@@ -54,7 +53,7 @@ erDiagram
 
 "agent_model_comparison" }o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_model_comparison" }o--o| "user" : "FOREIGN KEY (createdBy) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
-"agent_model_comparison_recording" }o--|| "agent_model_comparison" : "FOREIGN KEY (comparisonId) REFERENCES agent_model_comparison (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"agent_model_comparison_recording" |o--|| "agent_model_comparison" : "FOREIGN KEY (comparisonId) REFERENCES agent_model_comparison (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_model_comparison_run" }o--|| "agent_model_comparison" : "FOREIGN KEY (comparisonId) REFERENCES agent_model_comparison (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 
 "agent_model_comparison" {
@@ -64,9 +63,8 @@ erDiagram
   varchar createdBy FK
   TEXT error
   datetime_3_ finishedAt
-  varchar_36_ id PK
+  varchar id PK
   TEXT models
-  varchar_36_ projectId
   INTEGER repeats
   TEXT skipped
   datetime_3_ startedAt
@@ -116,24 +114,23 @@ erDiagram
   datetime_3_ updatedAt
 }
 "agent_model_comparison_recording" {
-  varchar_36_ comparisonId FK
+  varchar comparisonId PK
   datetime_3_ createdAt
   TEXT entries
-  varchar_36_ goldCaseId
-  varchar_128_ id PK
+  varchar goldCaseId PK
   INTEGER readCount
 }
 "agent_model_comparison_run" {
   TEXT caseTitle
-  varchar_36_ comparisonId FK
+  varchar comparisonId FK
   INTEGER completionTokens
   REAL costUsd
   datetime_3_ createdAt
   INTEGER deviations
   TEXT error
   datetime_3_ finishedAt
-  varchar_36_ goldCaseId FK
-  varchar_36_ id PK
+  varchar goldCaseId FK
+  varchar id PK
   boolean isBaseline
   REAL judgeCostUsd
   INTEGER latencyMs

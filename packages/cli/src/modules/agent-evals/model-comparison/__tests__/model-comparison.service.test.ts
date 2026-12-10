@@ -17,7 +17,6 @@ const comparison = (id: string, overrides: Partial<ComparisonRow> = {}) =>
 	({
 		id,
 		agentId: 'agent-1',
-		projectId: 'project-1',
 		createdBy: 'user-1',
 		status: 'completed',
 		baseline: { model: 'openai/gpt-4o-mini', credential: 'c1' },

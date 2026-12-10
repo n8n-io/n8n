@@ -94,10 +94,9 @@ describe('GoldCaseRepository', () => {
 describe('ModelComparisonRepository', () => {
 	const repo = () => Container.get(ModelComparisonRepository);
 
-	const create = async (agentId: string, projectId: string, createdBy: string) =>
+	const create = async (agentId: string, createdBy: string) =>
 		await repo().create({
 			agentId,
-			projectId,
 			createdBy,
 			baseline,
 			models: [candidate],
@@ -105,10 +104,17 @@ describe('ModelComparisonRepository', () => {
 			skipped: [],
 		});
 
+	it('finds nothing for an id that is not a UUID, and removes nothing', async () => {
+		const { agent } = await setup();
+
+		expect(await repo().find(agent.id, 'cmp-1')).toBeNull();
+		expect(await repo().remove(agent.id, 'cmp-1')).toBe(false);
+	});
+
 	it('creates a queued comparison that only its agent can find', async () => {
 		const { owner, project, agent, other } = await setup();
 
-		const created = await create(agent.id, project.id, owner.id);
+		const created = await create(agent.id, owner.id);
 
 		expect(created.status).toBe('queued');
 		expect((await repo().find(agent.id, created.id))?.models).toEqual([candidate]);
@@ -123,7 +129,6 @@ describe('ModelComparisonRepository', () => {
 
 		const created = await repo().create({
 			agentId: agent.id,
-			projectId: project.id,
 			createdBy: owner.id,
 			baseline,
 			models: [candidate],
@@ -136,9 +141,9 @@ describe('ModelComparisonRepository', () => {
 
 	it('lists the comparisons of an agent, newest first', async () => {
 		const { owner, project, agent } = await setup();
-		const older = await create(agent.id, project.id, owner.id);
+		const older = await create(agent.id, owner.id);
 		await new Promise((resolve) => setTimeout(resolve, 20));
-		const newer = await create(agent.id, project.id, owner.id);
+		const newer = await create(agent.id, owner.id);
 
 		const rows = await repo().listByAgent(agent.id);
 
@@ -147,7 +152,7 @@ describe('ModelComparisonRepository', () => {
 
 	it('changes the status and the dates', async () => {
 		const { owner, project, agent } = await setup();
-		const created = await create(agent.id, project.id, owner.id);
+		const created = await create(agent.id, owner.id);
 		const startedAt = new Date('2026-12-04T10:00:00.000Z');
 
 		await repo().update(created.id, { status: 'running', startedAt });
@@ -167,10 +172,10 @@ describe('ModelComparisonRepository', () => {
 		const { owner, project, agent } = await setup();
 		const old = new Date(Date.now() - 10 * 60_000);
 		const cutoff = new Date(Date.now() - 2 * 60_000);
-		const staleQueued = await create(agent.id, project.id, owner.id);
-		const staleRunning = await create(agent.id, project.id, owner.id);
-		const liveRunning = await create(agent.id, project.id, owner.id);
-		const oldCompleted = await create(agent.id, project.id, owner.id);
+		const staleQueued = await create(agent.id, owner.id);
+		const staleRunning = await create(agent.id, owner.id);
+		const liveRunning = await create(agent.id, owner.id);
+		const oldCompleted = await create(agent.id, owner.id);
 		await repo().update(staleRunning.id, { status: 'running' });
 		await repo().update(liveRunning.id, { status: 'running' });
 		await repo().update(oldCompleted.id, { status: 'completed' });
@@ -191,7 +196,7 @@ describe('ModelComparisonRepository', () => {
 
 	it('keeps a comparison whose job writes a heartbeat', async () => {
 		const { owner, project, agent } = await setup();
-		const running = await create(agent.id, project.id, owner.id);
+		const running = await create(agent.id, owner.id);
 		await repo().update(running.id, { status: 'running' });
 		await setHeartbeat(running.id, new Date(Date.now() - 10 * 60_000));
 
@@ -203,7 +208,7 @@ describe('ModelComparisonRepository', () => {
 
 	it('does not touch a finished comparison', async () => {
 		const { owner, project, agent } = await setup();
-		const completed = await create(agent.id, project.id, owner.id);
+		const completed = await create(agent.id, owner.id);
 		await repo().update(completed.id, { status: 'completed' });
 		const old = new Date('2026-01-01T00:00:00.000Z');
 		await setHeartbeat(completed.id, old);
@@ -217,7 +222,7 @@ describe('ModelComparisonRepository', () => {
 
 	it('tells whether an agent has a queued or running comparison', async () => {
 		const { owner, project, agent, other } = await setup();
-		const created = await create(agent.id, project.id, owner.id);
+		const created = await create(agent.id, owner.id);
 
 		expect(await repo().hasUnfinished(agent.id)).toBe(true);
 		expect(await repo().hasUnfinished(other.id)).toBe(false);
@@ -231,7 +236,7 @@ describe('ModelComparisonRepository', () => {
 
 	it('removes a comparison with its runs and recordings, only for its agent', async () => {
 		const { owner, project, agent, other } = await setup();
-		const created = await create(agent.id, project.id, owner.id);
+		const created = await create(agent.id, owner.id);
 		const [run] = await Container.get(ModelComparisonRunRepository).insertMany([
 			{
 				comparisonId: created.id,
@@ -244,13 +249,15 @@ describe('ModelComparisonRepository', () => {
 				repeatIndex: 0,
 			},
 		]);
-		await Container.get(ModelComparisonRecordingRepository).save(
-			`${created.id}:case-1`,
-			created.id,
-			null,
-			[],
-			0,
-		);
+		const goldCase = await Container.get(GoldCaseRepository).upsert({
+			agentId: agent.id,
+			threadId: 'thread-1',
+			state: 'gold',
+			userMessages: ['Where is my order?'],
+			createdBy: owner.id,
+		});
+		const key = { comparisonId: created.id, goldCaseId: goldCase.id };
+		await Container.get(ModelComparisonRecordingRepository).save(key, [], 0);
 
 		expect(await repo().remove(other.id, created.id)).toBe(false);
 		expect(await repo().remove(agent.id, created.id)).toBe(true);
@@ -259,9 +266,7 @@ describe('ModelComparisonRepository', () => {
 		expect(await Container.get(ModelComparisonRunRepository).listByComparison(created.id)).toEqual(
 			[],
 		);
-		expect(
-			await Container.get(ModelComparisonRecordingRepository).load(`${created.id}:case-1`),
-		).toBeUndefined();
+		expect(await Container.get(ModelComparisonRecordingRepository).load(key)).toBeUndefined();
 		expect(run.id).toBeDefined();
 	});
 });
@@ -271,7 +276,6 @@ describe('ModelComparisonRunRepository', () => {
 		const { owner, project, agent } = await setup();
 		const comparison = await Container.get(ModelComparisonRepository).create({
 			agentId: agent.id,
-			projectId: project.id,
 			createdBy: owner.id,
 			baseline,
 			models: [candidate],
@@ -323,7 +327,6 @@ describe('ModelComparisonRunRepository', () => {
 		const create = async () =>
 			await comparisons.create({
 				agentId: agent.id,
-				projectId: project.id,
 				createdBy: owner.id,
 				baseline,
 				models: [candidate],
@@ -367,25 +370,31 @@ describe('ModelComparisonRecordingRepository', () => {
 		const { owner, project, agent } = await setup();
 		const comparison = await Container.get(ModelComparisonRepository).create({
 			agentId: agent.id,
-			projectId: project.id,
 			createdBy: owner.id,
 			baseline,
 			models: [candidate],
 			repeats: 1,
 			skipped: [],
 		});
+		const goldCase = await Container.get(GoldCaseRepository).upsert({
+			agentId: agent.id,
+			threadId: 'thread-1',
+			state: 'gold',
+			userMessages: ['Where is my order?'],
+			createdBy: owner.id,
+		});
 		const repo = Container.get(ModelComparisonRecordingRepository);
-		const id = `${comparison.id}:case-1`;
+		const key = { comparisonId: comparison.id, goldCaseId: goldCase.id };
 		const entries = [{ key: 'linear_list_teams:{}', overlay: { teams: [] }, shallow: false }];
 
-		expect(await repo.load(id)).toBeUndefined();
-		await repo.save(id, comparison.id, 'case-1', entries, 1);
-		expect(await repo.load(id)).toEqual(entries);
+		expect(await repo.load(key)).toBeUndefined();
+		await repo.save(key, entries, 1);
+		expect(await repo.load(key)).toEqual(entries);
 
-		await repo.save(id, comparison.id, 'case-1', [], 0);
-		expect(await repo.load(id)).toEqual([]);
+		await repo.save(key, [], 0);
+		expect(await repo.load(key)).toEqual([]);
 
-		await repo.remove(id);
-		expect(await repo.load(id)).toBeUndefined();
+		await repo.remove(key);
+		expect(await repo.load(key)).toBeUndefined();
 	});
 });

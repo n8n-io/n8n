@@ -33,8 +33,8 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.agent_history](public.agent_history.md) | 11 |  | BASE TABLE |
 | [public.agent_knowledge_dependency](public.agent_knowledge_dependency.md) | 3 |  | BASE TABLE |
 | [public.agent_message_queue](public.agent_message_queue.md) | 10 |  | BASE TABLE |
-| [public.agent_model_comparison](public.agent_model_comparison.md) | 14 |  | BASE TABLE |
-| [public.agent_model_comparison_recording](public.agent_model_comparison_recording.md) | 6 |  | BASE TABLE |
+| [public.agent_model_comparison](public.agent_model_comparison.md) | 13 |  | BASE TABLE |
+| [public.agent_model_comparison_recording](public.agent_model_comparison_recording.md) | 5 |  | BASE TABLE |
 | [public.agent_model_comparison_run](public.agent_model_comparison_run.md) | 29 |  | BASE TABLE |
 | [public.agent_plan](public.agent_plan.md) | 8 |  | BASE TABLE |
 | [public.agent_plan_history](public.agent_plan_history.md) | 6 |  | BASE TABLE |
@@ -284,6 +284,7 @@ erDiagram
 "public.agent_message_queue" }o--|| "public.agent_execution_threads" : "FOREIGN KEY (#quot;threadId#quot;) REFERENCES agent_execution_threads(id) ON DELETE CASCADE"
 "public.agent_model_comparison" }o--o| "public.user" : "FOREIGN KEY (#quot;createdBy#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
 "public.agent_model_comparison" }o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
+"public.agent_model_comparison_recording" }o--|| "public.agent_gold_case" : "FOREIGN KEY (#quot;goldCaseId#quot;) REFERENCES agent_gold_case(id) ON DELETE CASCADE"
 "public.agent_model_comparison_recording" }o--|| "public.agent_model_comparison" : "FOREIGN KEY (#quot;comparisonId#quot;) REFERENCES agent_model_comparison(id) ON DELETE CASCADE"
 "public.agent_model_comparison_run" }o--o| "public.agent_gold_case" : "FOREIGN KEY (#quot;goldCaseId#quot;) REFERENCES agent_gold_case(id) ON DELETE SET NULL"
 "public.agent_model_comparison_run" }o--|| "public.agent_model_comparison" : "FOREIGN KEY (#quot;comparisonId#quot;) REFERENCES agent_model_comparison(id) ON DELETE CASCADE"
@@ -836,7 +837,7 @@ erDiagram
   timestamp_3__with_time_zone createdAt
   uuid createdBy FK
   text goal
-  varchar_36_ id
+  uuid id
   varchar_16_ state
   varchar_128_ threadId
   timestamp_3__with_time_zone updatedAt
@@ -879,9 +880,8 @@ erDiagram
   uuid createdBy FK
   text error
   timestamp_3__with_time_zone finishedAt
-  varchar_36_ id
+  uuid id
   json models
-  varchar_36_ projectId
   integer repeats
   json skipped
   timestamp_3__with_time_zone startedAt
@@ -889,24 +889,23 @@ erDiagram
   timestamp_3__with_time_zone updatedAt
 }
 "public.agent_model_comparison_recording" {
-  varchar_36_ comparisonId FK
+  uuid comparisonId FK
   timestamp_3__with_time_zone createdAt
   json entries
-  varchar_36_ goldCaseId
-  varchar_128_ id
+  uuid goldCaseId FK
   integer readCount
 }
 "public.agent_model_comparison_run" {
   text caseTitle
-  varchar_36_ comparisonId FK
+  uuid comparisonId FK
   integer completionTokens
   double_precision costUsd
   timestamp_3__with_time_zone createdAt
   integer deviations
   text error
   timestamp_3__with_time_zone finishedAt
-  varchar_36_ goldCaseId FK
-  varchar_36_ id
+  uuid goldCaseId FK
+  uuid id
   boolean isBaseline
   double_precision judgeCostUsd
   integer latencyMs

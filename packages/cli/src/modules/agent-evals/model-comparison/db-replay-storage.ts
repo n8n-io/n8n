@@ -7,7 +7,10 @@ import {
 	type ReplayStorage,
 } from '@/modules/mcp-guard/replay-store';
 
-import { ModelComparisonRecordingRepository } from '../repositories/model-comparison-recording.repository';
+import {
+	ModelComparisonRecordingRepository,
+	type RecordingKey,
+} from '../repositories/model-comparison-recording.repository';
 
 /** A recording holds real data of the user's services. A larger one is refused. */
 export const MAX_RECORDING_BYTES = 8 * 1024 * 1024;
@@ -21,30 +24,31 @@ export class DbReplayStorage implements ReplayStorage {
 	constructor(private readonly repository: ModelComparisonRecordingRepository) {}
 
 	async save(id: string, entries: readonly RecordedOverlay[]): Promise<void> {
-		const [comparisonId, goldCaseId] = splitRecordingId(id);
+		const key = recordingKeyOf(id);
 		if (Buffer.byteLength(JSON.stringify(entries)) > MAX_RECORDING_BYTES) {
 			throw new BadRequestError(
 				'The data that the baseline run read is too large to record for a replay.',
 			);
 		}
-		await this.repository.save(id, comparisonId, goldCaseId, entries, entries.length);
+		await this.repository.save(key, entries, entries.length);
 	}
 
 	async load(id: string): Promise<RecordedOverlay[] | undefined> {
-		return await this.repository.load(id);
+		return await this.repository.load(recordingKeyOf(id));
 	}
 
 	async delete(id: string): Promise<void> {
-		await this.repository.remove(id);
+		await this.repository.remove(recordingKeyOf(id));
 	}
 }
 
-function splitRecordingId(id: string): [comparisonId: string, goldCaseId: string] {
+/** The guard names a recording with one string. The table keys it by its two parts. */
+function recordingKeyOf(id: string): RecordingKey {
 	const separator = id.indexOf(':');
 	if (separator <= 0 || separator === id.length - 1) {
 		throw new UnexpectedError(`A recording id needs a comparison and a case: ${id}`);
 	}
-	return [id.slice(0, separator), id.slice(separator + 1)];
+	return { comparisonId: id.slice(0, separator), goldCaseId: id.slice(separator + 1) };
 }
 
 /**

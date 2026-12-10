@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "agent_model_comparison_recording" ("id" varchar(128) PRIMARY KEY NOT NULL, "comparisonId" varchar(36) NOT NULL, "goldCaseId" varchar(36), "entries" text NOT NULL, "readCount" integer NOT NULL DEFAULT (0), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "FK_41dc3858800e686ec0c8facf640" FOREIGN KEY ("comparisonId") REFERENCES "agent_model_comparison" ("id") ON DELETE CASCADE)
+CREATE TABLE "agent_model_comparison_recording" ("comparisonId" varchar NOT NULL, "goldCaseId" varchar NOT NULL, "entries" text NOT NULL, "readCount" integer NOT NULL DEFAULT (0), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "FK_41dc3858800e686ec0c8facf640" FOREIGN KEY ("comparisonId") REFERENCES "agent_model_comparison" ("id") ON DELETE CASCADE, CONSTRAINT "FK_4fcbfbe4e14a6f670426a02b249" FOREIGN KEY ("goldCaseId") REFERENCES "agent_gold_case" ("id") ON DELETE CASCADE, PRIMARY KEY ("comparisonId", "goldCaseId"))
 ```
 
 </details>
@@ -15,41 +15,42 @@ CREATE TABLE "agent_model_comparison_recording" ("id" varchar(128) PRIMARY KEY N
 
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
-| comparisonId | varchar(36) |  | false |  | [agent_model_comparison](agent_model_comparison.md) |  |
+| comparisonId | varchar |  | false |  | [agent_model_comparison](agent_model_comparison.md) |  |
 | createdAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
 | entries | TEXT |  | false |  |  |  |
-| goldCaseId | varchar(36) |  | true |  |  |  |
-| id | varchar(128) |  | false |  |  |  |
+| goldCaseId | varchar |  | false |  | [agent_gold_case](agent_gold_case.md) |  |
 | readCount | INTEGER | 0 | false |  |  |  |
 
 ## Constraints
 
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
-| - (Foreign key ID: 0) | FOREIGN KEY | FOREIGN KEY (comparisonId) REFERENCES agent_model_comparison (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
-| id | PRIMARY KEY | PRIMARY KEY (id) |
-| sqlite_autoindex_agent_model_comparison_recording_1 | PRIMARY KEY | PRIMARY KEY (id) |
+| - (Foreign key ID: 0) | FOREIGN KEY | FOREIGN KEY (goldCaseId) REFERENCES agent_gold_case (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
+| - (Foreign key ID: 1) | FOREIGN KEY | FOREIGN KEY (comparisonId) REFERENCES agent_model_comparison (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
+| comparisonId | PRIMARY KEY | PRIMARY KEY (comparisonId) |
+| goldCaseId | PRIMARY KEY | PRIMARY KEY (goldCaseId) |
+| sqlite_autoindex_agent_model_comparison_recording_1 | PRIMARY KEY | PRIMARY KEY (comparisonId, goldCaseId) |
 
 ## Indexes
 
 | Name | Definition |
 | ---- | ---------- |
-| IDX_41dc3858800e686ec0c8facf64 | CREATE INDEX "IDX_41dc3858800e686ec0c8facf64" ON "agent_model_comparison_recording" ("comparisonId")  |
-| sqlite_autoindex_agent_model_comparison_recording_1 | PRIMARY KEY (id) |
+| IDX_4fcbfbe4e14a6f670426a02b24 | CREATE INDEX "IDX_4fcbfbe4e14a6f670426a02b24" ON "agent_model_comparison_recording" ("goldCaseId")  |
+| sqlite_autoindex_agent_model_comparison_recording_1 | PRIMARY KEY (comparisonId, goldCaseId) |
 
 ## Relations
 
 ```mermaid
 erDiagram
 
-"agent_model_comparison_recording" }o--|| "agent_model_comparison" : "FOREIGN KEY (comparisonId) REFERENCES agent_model_comparison (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"agent_model_comparison_recording" |o--|| "agent_model_comparison" : "FOREIGN KEY (comparisonId) REFERENCES agent_model_comparison (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"agent_model_comparison_recording" |o--|| "agent_gold_case" : "FOREIGN KEY (goldCaseId) REFERENCES agent_gold_case (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 
 "agent_model_comparison_recording" {
-  varchar_36_ comparisonId FK
+  varchar comparisonId PK
   datetime_3_ createdAt
   TEXT entries
-  varchar_36_ goldCaseId
-  varchar_128_ id PK
+  varchar goldCaseId PK
   INTEGER readCount
 }
 "agent_model_comparison" {
@@ -59,14 +60,24 @@ erDiagram
   varchar createdBy FK
   TEXT error
   datetime_3_ finishedAt
-  varchar_36_ id PK
+  varchar id PK
   TEXT models
-  varchar_36_ projectId
   INTEGER repeats
   TEXT skipped
   datetime_3_ startedAt
   varchar_16_ status
   datetime_3_ updatedAt
+}
+"agent_gold_case" {
+  varchar_36_ agentId FK
+  datetime_3_ createdAt
+  varchar createdBy FK
+  TEXT goal
+  varchar id PK
+  varchar_16_ state
+  varchar_128_ threadId
+  datetime_3_ updatedAt
+  TEXT userMessages
 }
 ```
 

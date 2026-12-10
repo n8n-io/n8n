@@ -1,7 +1,7 @@
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
-import { randomUUID } from 'node:crypto';
+import { v7 as uuidv7 } from 'uuid';
 
 import { AgentGoldCase } from '@/modules/agent-evals/entities/agent-gold-case.entity';
 import { AgentModelComparison } from '@/modules/agent-evals/entities/agent-model-comparison.entity';
@@ -32,7 +32,7 @@ describe('gold case and model comparison tables', () => {
 	}
 
 	const goldCase = (agentId: string, createdBy: string, threadId: string) => ({
-		id: randomUUID(),
+		id: uuidv7(),
 		agentId,
 		threadId,
 		state: 'gold' as const,
@@ -41,10 +41,9 @@ describe('gold case and model comparison tables', () => {
 		createdBy,
 	});
 
-	const comparison = (agentId: string, projectId: string, createdBy: string) => ({
-		id: randomUUID(),
+	const comparison = (agentId: string, createdBy: string) => ({
+		id: uuidv7(),
 		agentId,
-		projectId,
 		createdBy,
 		status: 'queued' as const,
 		baseline: { model: 'openai/gpt-4o-mini', credential: 'cred-1' },
@@ -56,7 +55,7 @@ describe('gold case and model comparison tables', () => {
 	});
 
 	const run = (comparisonId: string, goldCaseId: string | null) => ({
-		id: randomUUID(),
+		id: uuidv7(),
 		comparisonId,
 		goldCaseId,
 		originalThreadId: 'thread-1',
@@ -73,7 +72,6 @@ describe('gold case and model comparison tables', () => {
 	});
 
 	const recording = (comparisonId: string, goldCaseId: string) => ({
-		id: `${comparisonId}:${goldCaseId}`,
 		comparisonId,
 		goldCaseId,
 		entries: [{ key: 'linear_list_teams:{}', overlay: { teams: [] }, shallow: false }],
@@ -92,14 +90,14 @@ describe('gold case and model comparison tables', () => {
 	});
 
 	it('deletes the runs and the recordings of a comparison with it', async () => {
-		const { owner, project, agent } = await setup();
+		const { owner, agent } = await setup();
 		const cases = dataSource().getRepository(AgentGoldCase);
 		const comparisons = dataSource().getRepository(AgentModelComparison);
 		const runs = dataSource().getRepository(AgentModelComparisonRun);
 		const recordings = dataSource().getRepository(AgentModelComparisonRecording);
 		const gold = goldCase(agent.id, owner.id, 'thread-1');
 		await cases.insert(gold);
-		const cmp = comparison(agent.id, project.id, owner.id);
+		const cmp = comparison(agent.id, owner.id);
 		await comparisons.insert(cmp);
 		await runs.insert(run(cmp.id, gold.id));
 		await recordings.insert(recording(cmp.id, gold.id));
@@ -112,13 +110,13 @@ describe('gold case and model comparison tables', () => {
 	});
 
 	it('keeps a run without a gold case id when its gold case is deleted', async () => {
-		const { owner, project, agent } = await setup();
+		const { owner, agent } = await setup();
 		const cases = dataSource().getRepository(AgentGoldCase);
 		const comparisons = dataSource().getRepository(AgentModelComparison);
 		const runs = dataSource().getRepository(AgentModelComparisonRun);
 		const gold = goldCase(agent.id, owner.id, 'thread-1');
 		await cases.insert(gold);
-		const cmp = comparison(agent.id, project.id, owner.id);
+		const cmp = comparison(agent.id, owner.id);
 		await comparisons.insert(cmp);
 		const row = run(cmp.id, gold.id);
 		await runs.insert(row);
@@ -132,11 +130,11 @@ describe('gold case and model comparison tables', () => {
 	});
 
 	it('deletes the gold cases and the comparisons of an agent with it', async () => {
-		const { owner, project, agent } = await setup();
+		const { owner, agent } = await setup();
 		const cases = dataSource().getRepository(AgentGoldCase);
 		const comparisons = dataSource().getRepository(AgentModelComparison);
 		await cases.insert(goldCase(agent.id, owner.id, 'thread-1'));
-		await comparisons.insert(comparison(agent.id, project.id, owner.id));
+		await comparisons.insert(comparison(agent.id, owner.id));
 
 		await dataSource().getRepository(Agent).delete({ id: agent.id });
 
@@ -144,10 +142,47 @@ describe('gold case and model comparison tables', () => {
 		expect(await comparisons.countBy({ agentId: agent.id })).toBe(0);
 	});
 
-	it('round-trips the JSON columns', async () => {
-		const { owner, project, agent } = await setup();
+	it('keeps one recording for each gold case of a comparison, and deletes it with the gold case', async () => {
+		const { owner, agent } = await setup();
+		const cases = dataSource().getRepository(AgentGoldCase);
 		const comparisons = dataSource().getRepository(AgentModelComparison);
-		const cmp = comparison(agent.id, project.id, owner.id);
+		const recordings = dataSource().getRepository(AgentModelComparisonRecording);
+		const gold = goldCase(agent.id, owner.id, 'thread-1');
+		const other = goldCase(agent.id, owner.id, 'thread-2');
+		await cases.insert([gold, other]);
+		const cmp = comparison(agent.id, owner.id);
+		await comparisons.insert(cmp);
+		await recordings.insert(recording(cmp.id, gold.id));
+		await recordings.insert(recording(cmp.id, other.id));
+
+		await expect(recordings.insert(recording(cmp.id, gold.id))).rejects.toThrow();
+
+		await cases.delete({ id: gold.id });
+
+		expect(await recordings.countBy({ comparisonId: cmp.id })).toBe(1);
+		expect(await recordings.countBy({ comparisonId: cmp.id, goldCaseId: other.id })).toBe(1);
+	});
+
+	it('refuses a verdict that is not achieved, not_achieved or inconclusive', async () => {
+		const { owner, agent } = await setup();
+		const comparisons = dataSource().getRepository(AgentModelComparison);
+		const runs = dataSource().getRepository(AgentModelComparisonRun);
+		const cmp = comparison(agent.id, owner.id);
+		await comparisons.insert(cmp);
+
+		await runs.insert({ ...run(cmp.id, null), verdict: 'achieved' });
+		await expect(
+			runs.insert({ ...run(cmp.id, null), verdict: 'maybe' as never }),
+		).rejects.toThrow();
+		await runs.insert({ ...run(cmp.id, null), verdict: null });
+
+		expect(await runs.countBy({ comparisonId: cmp.id })).toBe(2);
+	});
+
+	it('round-trips the JSON columns', async () => {
+		const { owner, agent } = await setup();
+		const comparisons = dataSource().getRepository(AgentModelComparison);
+		const cmp = comparison(agent.id, owner.id);
 		await comparisons.insert(cmp);
 
 		const saved = await comparisons.findOneByOrFail({ id: cmp.id });

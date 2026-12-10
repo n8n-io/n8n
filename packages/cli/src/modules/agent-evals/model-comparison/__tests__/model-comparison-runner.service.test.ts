@@ -277,7 +277,6 @@ describe('ModelComparisonRunner', () => {
 
 		expect(comparisons.create).toHaveBeenCalledWith({
 			agentId: 'agent-1',
-			projectId: 'project-1',
 			createdBy: 'user-1',
 			baseline: BASELINE,
 			models: [CANDIDATE],

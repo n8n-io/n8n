@@ -203,7 +203,10 @@ describe('model comparison on the real agent runtime', () => {
 		]);
 		// The first baseline run saved a recording row (it has no reads, as no guarded tool ran).
 		expect(
-			await Container.get(ModelComparisonRecordingRepository).load(`${id}:${goldCase.id}`),
+			await Container.get(ModelComparisonRecordingRepository).load({
+				comparisonId: id,
+				goldCaseId: goldCase.id,
+			}),
 		).toEqual([]);
 
 		const report = await Container.get(ModelComparisonService).get(project.id, agent.id, id);
@@ -214,7 +217,10 @@ describe('model comparison on the real agent runtime', () => {
 		await Container.get(ModelComparisonService).remove(project.id, agent.id, id);
 		expect(await Container.get(ModelComparisonRunRepository).listByComparison(id)).toEqual([]);
 		expect(
-			await Container.get(ModelComparisonRecordingRepository).load(`${id}:${goldCase.id}`),
+			await Container.get(ModelComparisonRecordingRepository).load({
+				comparisonId: id,
+				goldCaseId: goldCase.id,
+			}),
 		).toBeUndefined();
 	}, 180_000);
 
@@ -269,7 +275,6 @@ describe('model comparison on the real agent runtime', () => {
 		const stranger = await createTeamProject();
 		const comparison = await Container.get(ModelComparisonRepository).create({
 			agentId: agent.id,
-			projectId: project.id,
 			createdBy: owner.id,
 			baseline: { model: 'openai/gpt-4o-mini', credential: 'cred-1' },
 			models: [{ model: 'openai/gpt-4o', credential: 'cred-1' }],

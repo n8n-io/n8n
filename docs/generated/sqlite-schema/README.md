@@ -32,8 +32,8 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [agent_history](agent_history.md) | 11 |  | table |
 | [agent_knowledge_dependency](agent_knowledge_dependency.md) | 3 |  | table |
 | [agent_message_queue](agent_message_queue.md) | 10 |  | table |
-| [agent_model_comparison](agent_model_comparison.md) | 14 |  | table |
-| [agent_model_comparison_recording](agent_model_comparison_recording.md) | 6 |  | table |
+| [agent_model_comparison](agent_model_comparison.md) | 13 |  | table |
+| [agent_model_comparison_recording](agent_model_comparison_recording.md) | 5 |  | table |
 | [agent_model_comparison_run](agent_model_comparison_run.md) | 29 |  | table |
 | [agent_plan](agent_plan.md) | 8 |  | table |
 | [agent_plan_history](agent_plan_history.md) | 6 |  | table |
@@ -265,7 +265,8 @@ erDiagram
 "agent_message_queue" }o--o| "agent_execution" : "FOREIGN KEY (steeringExecutionId) REFERENCES agent_execution (id) ON UPDATE NO ACTION ON DELETE NO ACTION MATCH NONE"
 "agent_model_comparison" }o--o| "user" : "FOREIGN KEY (createdBy) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "agent_model_comparison" }o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
-"agent_model_comparison_recording" }o--|| "agent_model_comparison" : "FOREIGN KEY (comparisonId) REFERENCES agent_model_comparison (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"agent_model_comparison_recording" |o--|| "agent_gold_case" : "FOREIGN KEY (goldCaseId) REFERENCES agent_gold_case (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"agent_model_comparison_recording" |o--|| "agent_model_comparison" : "FOREIGN KEY (comparisonId) REFERENCES agent_model_comparison (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_model_comparison_run" }o--o| "agent_gold_case" : "FOREIGN KEY (goldCaseId) REFERENCES agent_gold_case (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "agent_model_comparison_run" }o--|| "agent_model_comparison" : "FOREIGN KEY (comparisonId) REFERENCES agent_model_comparison (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_plan" }o--|| "agent_execution_threads" : "FOREIGN KEY (threadId) REFERENCES agent_execution_threads (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
@@ -817,7 +818,7 @@ erDiagram
   datetime_3_ createdAt
   varchar createdBy FK
   TEXT goal
-  varchar_36_ id PK
+  varchar id PK
   varchar_16_ state
   varchar_128_ threadId
   datetime_3_ updatedAt
@@ -860,9 +861,8 @@ erDiagram
   varchar createdBy FK
   TEXT error
   datetime_3_ finishedAt
-  varchar_36_ id PK
+  varchar id PK
   TEXT models
-  varchar_36_ projectId
   INTEGER repeats
   TEXT skipped
   datetime_3_ startedAt
@@ -870,24 +870,23 @@ erDiagram
   datetime_3_ updatedAt
 }
 "agent_model_comparison_recording" {
-  varchar_36_ comparisonId FK
+  varchar comparisonId PK
   datetime_3_ createdAt
   TEXT entries
-  varchar_36_ goldCaseId
-  varchar_128_ id PK
+  varchar goldCaseId PK
   INTEGER readCount
 }
 "agent_model_comparison_run" {
   TEXT caseTitle
-  varchar_36_ comparisonId FK
+  varchar comparisonId FK
   INTEGER completionTokens
   REAL costUsd
   datetime_3_ createdAt
   INTEGER deviations
   TEXT error
   datetime_3_ finishedAt
-  varchar_36_ goldCaseId FK
-  varchar_36_ id PK
+  varchar goldCaseId FK
+  varchar id PK
   boolean isBaseline
   REAL judgeCostUsd
   INTEGER latencyMs

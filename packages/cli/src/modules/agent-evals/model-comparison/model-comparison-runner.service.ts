@@ -131,7 +131,6 @@ export class ModelComparisonRunner {
 		const plan = await this.planner.plan(user, projectId, agentId, input, { resolveGoals: false });
 		const comparison = await this.comparisons.create({
 			agentId,
-			projectId,
 			createdBy: user.id,
 			baseline: plan.baseline,
 			models: plan.candidates,

@@ -5,22 +5,18 @@ import { Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
 /** One replay of one gold case on one model. */
 @Entity({ name: 'agent_model_comparison_run' })
 export class AgentModelComparisonRun extends WithTimestamps {
-	@PrimaryColumn({ type: 'varchar', length: 36 })
+	@PrimaryColumn({ type: 'uuid', comment: 'UUIDv7, made by the application' })
 	id: string;
 
 	@Index()
-	@Column({ type: 'varchar', length: 36 })
+	@Column({ type: 'uuid' })
 	comparisonId: string;
 
-	@Column({
-		type: 'varchar',
-		length: 36,
-		nullable: true,
-		comment: 'NULL after the user removes the gold case',
-	})
+	@Index()
+	@Column({ type: 'uuid', nullable: true, comment: 'NULL after the user removes the gold case' })
 	goldCaseId: string | null;
 
-	@Column({ type: 'varchar', length: 128 })
+	@Column({ type: 'varchar', length: 128, comment: 'The session of the gold case' })
 	originalThreadId: string;
 
 	@Column({ type: 'text', comment: 'The first user message, kept for the report' })

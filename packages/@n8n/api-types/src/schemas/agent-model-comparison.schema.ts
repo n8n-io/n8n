@@ -53,7 +53,7 @@ export class StartModelComparisonDto extends Z.class({
 		.max(MODEL_COMPARISON_MAX_REPEATS)
 		.optional(),
 	/** Empty or missing: all gold cases of the agent. Each case has at least two runs. */
-	goldCaseIds: z.array(z.string().max(36)).max(MODEL_COMPARISON_MAX_RUNS).optional(),
+	goldCaseIds: z.array(z.string().uuid()).max(MODEL_COMPARISON_MAX_RUNS).optional(),
 }) {}
 
 export const modelComparisonStatusSchema = z.enum([

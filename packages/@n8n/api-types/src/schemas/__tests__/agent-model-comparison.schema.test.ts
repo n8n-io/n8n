@@ -8,6 +8,12 @@ import {
 
 const MODEL = { model: 'openai/gpt-4o', credential: 'cred-1' };
 
+const caseIds = (count: number) =>
+	Array.from(
+		{ length: count },
+		(_, index) => `0190a0b0-0000-7000-8000-${String(index).padStart(12, '0')}`,
+	);
+
 const models = (count: number) =>
 	Array.from({ length: count }, (_, index) => ({ ...MODEL, model: `openai/model-${index}` }));
 
@@ -16,7 +22,7 @@ describe('StartModelComparisonDto', () => {
 		const result = StartModelComparisonDto.safeParse({
 			models: models(MODEL_COMPARISON_MAX_MODELS),
 			repeats: MODEL_COMPARISON_MAX_REPEATS,
-			goldCaseIds: Array.from({ length: MODEL_COMPARISON_MAX_RUNS }, (_, index) => `case-${index}`),
+			goldCaseIds: caseIds(MODEL_COMPARISON_MAX_RUNS),
 		});
 		expect(result.success).toBe(true);
 	});
@@ -32,7 +38,7 @@ describe('StartModelComparisonDto', () => {
 		expect(
 			StartModelComparisonDto.safeParse({
 				models: [MODEL],
-				goldCaseIds: Array.from({ length: MODEL_COMPARISON_MAX_RUNS + 1 }, (_, i) => `case-${i}`),
+				goldCaseIds: caseIds(MODEL_COMPARISON_MAX_RUNS + 1),
 			}).success,
 		).toBe(false);
 	});
@@ -44,9 +50,9 @@ describe('StartModelComparisonDto', () => {
 		},
 	);
 
-	it('rejects a gold case id longer than an id', () => {
+	it('rejects a gold case id that is not a UUID', () => {
 		expect(
-			StartModelComparisonDto.safeParse({ models: [MODEL], goldCaseIds: ['x'.repeat(37)] }).success,
+			StartModelComparisonDto.safeParse({ models: [MODEL], goldCaseIds: ['case-1'] }).success,
 		).toBe(false);
 	});
 

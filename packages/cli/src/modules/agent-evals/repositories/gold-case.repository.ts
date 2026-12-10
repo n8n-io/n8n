@@ -2,7 +2,7 @@ import type { GoldCaseState } from '@n8n/api-types';
 import { BaseRepository, TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource, In } from '@n8n/typeorm';
-import { randomUUID } from 'node:crypto';
+import { v7 as uuidv7 } from 'uuid';
 
 import { AgentGoldCase } from '../entities/agent-gold-case.entity';
 
@@ -38,7 +38,7 @@ export class GoldCaseRepository {
 			.createQueryBuilder()
 			.insert()
 			.into(AgentGoldCase)
-			.values({ id: randomUUID(), ...input, createdAt: now, updatedAt: now })
+			.values({ id: uuidv7(), ...input, createdAt: now, updatedAt: now })
 			.orUpdate(['state', 'userMessages', 'updatedAt'], ['agentId', 'threadId'])
 			.execute();
 		return await manager.findOneByOrFail(AgentGoldCase, {

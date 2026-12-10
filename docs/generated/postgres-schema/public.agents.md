@@ -294,7 +294,7 @@ erDiagram
   timestamp_3__with_time_zone createdAt
   uuid createdBy FK
   text goal
-  varchar_36_ id
+  uuid id
   varchar_16_ state
   varchar_128_ threadId
   timestamp_3__with_time_zone updatedAt
@@ -312,9 +312,8 @@ erDiagram
   uuid createdBy FK
   text error
   timestamp_3__with_time_zone finishedAt
-  varchar_36_ id
+  uuid id
   json models
-  varchar_36_ projectId
   integer repeats
   json skipped
   timestamp_3__with_time_zone startedAt
