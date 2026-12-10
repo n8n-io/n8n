@@ -68,6 +68,7 @@ The generator makes these parts of the node:
 | Enum value | Dropdown option. The value stays as it is in the spec. The name is the value in title case. A lowercase letter or digit before an uppercase letter, `:`, `/`, `_`, and `-` are word breaks, for example `createdAt:desc` gives `Created At Desc` |
 | Required parameter | Required field |
 | Optional parameter | Field in the `Options` collection. The node sends it only when the user adds it |
+| Header parameter in `headerParameters` of `src/n8n-node.config.ts`, for example `Idempotency-Key` | Field with the name from `headerParameters`, for example `idempotencyKey`. The node sends the value in the header |
 | Path parameter | Part of the URL, through `toPathSegment`. A number path parameter, for example `executionId`, becomes a string field with an empty default |
 | `cursor` query parameter | `Return All` field. When it is off, `limit` sets the number of items, from 1. The node does not show `offset` |
 | List with enum items | Multi-select field. The options are the enum values, sorted by name |
@@ -165,7 +166,10 @@ blocker:
 - `no summary`: the operation has no `summary`.
 - `parameter name "…"`: a required parameter has the name of a node field
   (`resource`, `operation`, `returnAll`, or `options`).
-- `header parameter "…"`: the operation has a header parameter.
+- `header parameter "…"`: the operation has a header parameter that is not in
+  `headerParameters`.
+- `two parameters with the name "…"`: two parameters of the operation get the
+  same field name.
 - `… request body`: the request body is not JSON.
 - `… response`: the successful response is not JSON.
 
@@ -191,6 +195,7 @@ you add it to the node.
 | Rename an `operationId` | The node cannot find the operation. |
 | Rename a tag, or move an operation to another tag | The node cannot find the resource. |
 | Rename a parameter | The field loses its value. |
+| Change the field name of a header in `headerParameters` | The field loses its value. |
 | Make a required parameter optional, or the opposite | The field moves into or out of `Options` and loses its value. |
 | Add a required parameter | The new field is empty. |
 | Change the type of a parameter, or remove an enum value | The saved value does not fit the field. |

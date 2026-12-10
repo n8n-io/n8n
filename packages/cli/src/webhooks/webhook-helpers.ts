@@ -1493,11 +1493,8 @@ export async function executeWebhook(
 				resumeUrl: `${additionalData.webhookWaitingBaseUrl}/${executionId}`,
 				resumeFormUrl: `${additionalData.formWaitingBaseUrl}/${executionId}`,
 			};
-			const evaluatedResponseData = context.evaluateComplexWebhookDescriptionExpression<string>(
-				'responseData',
-				undefined,
-				'firstEntryJson',
-			);
+			const evaluatedResponseData =
+				context.evaluateComplexWebhookDescriptionExpression<string>('responseData');
 
 			const responseBody = extractWebhookOnReceivedResponse(
 				evaluatedResponseData,
@@ -1593,6 +1590,20 @@ export async function executeWebhook(
 
 			return undefined;
 		};
+
+		// A run that fails before it starts, e.g. on a credential check, is finalized and
+		// removed before `run()` returns, so there is no execution left to wait on.
+		if (!pendingEngineV2Response && !Container.get(ActiveExecutions).has(executionId)) {
+			if (!responder.hasResponded) {
+				Container.get(Logger).warn('Webhook execution failed before it started', {
+					executionId,
+					workflowId: workflowData.id,
+					responseMode,
+				});
+				responder.respondWith({ data: { message: 'Error in workflow' }, responseCode: 500 });
+			}
+			return executionId;
+		}
 
 		// Get a promise which resolves when the workflow did execute and send then response.
 		// Engine v2 keeps no control-plane execution to wait on, so its answer comes

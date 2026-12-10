@@ -12,6 +12,7 @@ import { createOwner, createServiceAccountWithProject } from '@test-integration/
 
 import { OAuthClientCredential } from '../database/entities/oauth-client-credential.entity';
 import { OAuthClient } from '../database/entities/oauth-client.entity';
+import { OAuthClientCredentialRepository } from '../database/repositories/oauth-client-credential.repository';
 import { OAuthClientRepository } from '../database/repositories/oauth-client.repository';
 
 let clients: Repository<OAuthClient>;
@@ -168,6 +169,43 @@ describe('server side: the client that the OAuth server of n8n verifies', () => 
 		const stored = await credentials.findOneByOrFail({ id: credential.id });
 		expect(stored.verifier).not.toContain(secret);
 		expect(stored.verifier).toBe(sha256(secret));
+	});
+});
+
+describe('the record of a login with a credential', () => {
+	const markUsed = async (overrides: Partial<OAuthClientCredential>) => {
+		const account = await createServiceAccountWithProject();
+		await clients.save(clientOf('client', account.id));
+		const credential = await credentials.save(credentialOf('client', overrides));
+		const used = await Container.get(OAuthClientCredentialRepository).markUsed(
+			credential.id,
+			new Date(),
+			{},
+		);
+		return {
+			used,
+			lastUsedAt: (await credentials.findOneByOrFail({ id: credential.id })).lastUsedAt,
+		};
+	};
+
+	test.each([
+		['has no expiry', { expiresAt: null }],
+		['expires in the future', { expiresAt: new Date(Date.now() + 60_000) }],
+	])('is written for a credential that %s', async (_, overrides) => {
+		const { used, lastUsedAt } = await markUsed(overrides);
+
+		expect(used).toBe(true);
+		expect(lastUsedAt).toBeInstanceOf(Date);
+	});
+
+	test.each([
+		['is revoked', { revokedAt: new Date() }],
+		['is expired', { expiresAt: new Date(Date.now() - 1000) }],
+	])('is refused for a credential that %s', async (_, overrides) => {
+		const { used, lastUsedAt } = await markUsed(overrides);
+
+		expect(used).toBe(false);
+		expect(lastUsedAt).toBeNull();
 	});
 });
 

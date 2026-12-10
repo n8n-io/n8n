@@ -46,7 +46,7 @@ import {
 	packageResolverFor,
 	policedTypeFor,
 } from './package-resolver';
-import { applyAccessChanges } from './policy-access-changes';
+import { applyAccessChanges, applyProjectAccessChanges } from './policy-access-changes';
 import {
 	evaluateComposedType,
 	evaluateRules,
@@ -56,7 +56,7 @@ import {
 	type PolicedType,
 } from './policy-evaluator';
 import type { PolicyAction, PolicyAttachment, PolicyRule } from './policy-rule.types';
-import { lintPolicyRules, type PolicyRuleWarning } from './policy-rule-lint';
+import { countWarningsByKind, lintPolicyRules, type PolicyRuleWarning } from './policy-rule-lint';
 import { TypeAvailabilityPolicySnapshot } from './type-availability-policy-snapshot';
 
 export type { EffectivePolicy } from './effective-policy';
@@ -834,6 +834,7 @@ export class TypeAvailabilityPolicyService {
 		expectedVersion: number,
 		updatedBy: string,
 		ctx: OperationContext = {},
+		instanceForLint?: EffectivePolicy,
 	): Promise<{
 		scopeId: string;
 		defaultAction: PolicyAction;
@@ -845,7 +846,8 @@ export class TypeAvailabilityPolicyService {
 		assertNoDelegateAtProjectScope(projectId, input.defaultAction, input.rules);
 		this.assertRulesValid(kind, input.rules);
 		await this.assertTeamProject(projectId);
-		const instance = await this.readInstanceForLint(kind, projectId, input.rules);
+		const instance =
+			instanceForLint ?? (await this.readInstanceForLint(kind, projectId, input.rules));
 		const warnings = this.lintRules(kind, input.rules, instance);
 
 		const result = await this.transactionRunner.run({}, async (ctx) => {
@@ -1039,8 +1041,7 @@ export class TypeAvailabilityPolicyService {
 			after: result.scopeAfter,
 			rulesBefore: result.documentBefore?.rules ?? null,
 			rulesAfter: result.documentAfter.rules,
-			shadowWarningCount: warnings.filter((warning) => warning.kind === 'shadowed').length,
-			notLoadedWarningCount: warnings.filter((warning) => warning.kind === 'notLoaded').length,
+			...countWarningsByKind(warnings),
 		});
 
 		return {
@@ -1066,7 +1067,10 @@ export class TypeAvailabilityPolicyService {
 	) {
 		// Checked here too, because a change that leaves the rules as they are returns without a write.
 		await this.assertTeamProject(projectId);
-		const effective = await this.getEffectivePolicy(kind, projectId);
+		const [effective, instance] = await Promise.all([
+			this.getEffectivePolicy(kind, projectId),
+			projectId === null ? null : this.getEffectivePolicy(kind, null),
+		]);
 		if (effective.version !== expectedVersion) {
 			throw scopeVersionConflict(expectedVersion, effective.version);
 		}
@@ -1074,16 +1078,19 @@ export class TypeAvailabilityPolicyService {
 		const policedType = policedTypeFor(kind, this.nodeTypes, this.loadNodesAndCredentials);
 		assertNoNestedToolVariants(changes, policedType);
 
-		const rules = applyAccessChanges(effective.rules, changes, {
+		const resolvers = {
 			resolvePackage: packageResolverFor(kind, this.loadNodesAndCredentials),
 			policedType,
 			newRuleId: generateNanoId,
-		});
+		};
+		const rules =
+			instance === null
+				? applyAccessChanges(effective.rules, changes, resolvers)
+				: applyProjectAccessChanges(effective, instance, changes, resolvers);
 
 		// A write moves the version, which fails the next write of every admin who read the old one.
 		if (isDeepStrictEqual(rules, effective.rules)) {
 			this.assertRulesValid(kind, rules);
-			const instance = await this.readInstanceForLint(kind, projectId, rules);
 
 			return {
 				scopeId: effective.scopeId,
@@ -1101,6 +1108,8 @@ export class TypeAvailabilityPolicyService {
 			{ rules, defaultAction: effective.defaultAction },
 			expectedVersion,
 			updatedBy,
+			{},
+			instance ?? undefined,
 		);
 	}
 
@@ -1160,6 +1169,7 @@ export class TypeAvailabilityPolicyService {
 				rulesAfter: [],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 				origin: 'add-project-policy',
 			});
 		}
@@ -1341,6 +1351,7 @@ export class TypeAvailabilityPolicyService {
 		)(instance, project);
 		const policedType = policedTypeFor(kind, this.nodeTypes, this.loadNodesAndCredentials);
 		const resolvePackage = packageResolverFor(kind, this.loadNodesAndCredentials);
+		const readInstanceAccess = this.instanceAccessReader(kind);
 
 		return {
 			instanceVersion: instance.version,
@@ -1352,6 +1363,7 @@ export class TypeAvailabilityPolicyService {
 				matchedRuleId,
 				optInAvailable,
 				blockedAllow: isProjectAllowBlocked(instance, project, policedType(name), resolvePackage),
+				instanceAccess: readInstanceAccess(instance, name).access,
 			})),
 		};
 	}

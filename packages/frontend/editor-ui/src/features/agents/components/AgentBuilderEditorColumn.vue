@@ -4,7 +4,11 @@ import { useAgentsN8nChatVariantC } from '../composables/useAgentsN8nChatVariant
 import { missingRequiredFieldIssues } from '../utils/validationIssues';
 import { N8nCard, N8nIcon, N8nTabs, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import type { AgentConfigValidationIssue, AgentFileDto } from '@n8n/api-types';
+import type {
+	AgentConfigValidationIssue,
+	AgentFileDto,
+	KnowledgeFileContentDto,
+} from '@n8n/api-types';
 
 import { useTestButtonPrimaryColorExperiment } from '@/experiments/testButtonPrimaryColor/useTestButtonPrimaryColorExperiment';
 import type { AgentBuilderMainTab } from '../composables/useAgentBuilderMainTabs';
@@ -48,6 +52,7 @@ import AgentEvalsSection from './AgentEvalsSection.vue';
 import AgentTestButton from './AgentTestButton.vue';
 import AgentSetupTasks from './AgentSetupTasks/AgentSetupTasks.vue';
 import AgentSkillsSection from './AgentSkillsSection.vue';
+import type { KnowledgeFileSummary } from '@/features/agents/utils/knowledgeFile';
 
 const props = defineProps<{
 	activeMainTab: AgentBuilderMainTab['value'];
@@ -61,6 +66,7 @@ const props = defineProps<{
 	agentFilesUploading: boolean;
 	knowledgeBaseEnabled: boolean;
 	deletingAgentFileId?: string | null;
+	loadAgentFileContent: (file: KnowledgeFileSummary) => Promise<KnowledgeFileContentDto>;
 	appliedSkills: Array<{ id: string; skill: AgentSkill; enabled?: boolean }>;
 	connectedTriggers: string[];
 	canEditAgent: boolean;
@@ -106,10 +112,8 @@ provideAgentPersonalisation(
 const isKnowledgeAdvancedExpanded = ref(false);
 const isMemoryViewAll = ref(false);
 const isCollectionsEnabled = useIsCollectionsEnabled();
-// Collections link to a saved agent, and the full memory list replaces the Knowledge cards.
-const showCollectionsPanel = computed(
-	() => isCollectionsEnabled.value && !props.agentUnsaved && !isMemoryViewAll.value,
-);
+// The full memory list replaces the Knowledge cards.
+const showCollectionsPanel = computed(() => isCollectionsEnabled.value && !isMemoryViewAll.value);
 
 watch(
 	() => !!props.localConfig?.vectorStores?.length,
@@ -152,7 +156,7 @@ const emit = defineEmits<{
 	'remove-tool': [index: number];
 	'remove-skill': [id: string];
 	'upload-files': [files: File[]];
-	'delete-file': [file: AgentFileDto];
+	'delete-file': [file: AgentFileDto, options?: { confirmed: boolean }];
 	'add-vector-store': [];
 	'edit-vector-store': [vectorStore: AgentJsonVectorStoreConfig];
 	'remove-vector-store': [vectorStore: AgentJsonVectorStoreConfig];
@@ -507,19 +511,23 @@ defineExpose({ onSetupTaskAction });
 						<AgentFilesPanel
 							:agent-id="agentId"
 							:files="agentFiles"
+							:load-file-content="loadAgentFileContent"
 							:disabled="childrenDisabled"
 							:loading="agentFilesLoading"
 							:uploading="agentFilesUploading"
 							:deleting-file-id="deletingAgentFileId"
 							data-testid="agent-files-card"
 							@upload-files="emit('upload-files', $event)"
-							@delete-file="emit('delete-file', $event)"
+							@delete-file="(file, options) => emit('delete-file', file, options)"
 						/>
 					</AgentPanel>
 					<AgentKnowledgeCollectionsPanel
 						v-if="showCollectionsPanel"
 						:project-id="projectId"
 						:agent-id="agentId"
+						:agent-name="localConfig?.name"
+						:agent-unsaved="agentUnsaved"
+						:ensure-agent-persisted="ensureAgentPersisted"
 						:disabled="childrenDisabled"
 					/>
 					<AgentMemoryEntriesPanel
