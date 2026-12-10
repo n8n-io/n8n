@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { isEngineRequest, isV1Action, isV1NodeStepConfig } from '../guards';
+import type { V1Action } from '../types';
 
 const config = (credentials: unknown) => ({
 	nodeType: 'n8n-nodes-base.httpRequest',
@@ -99,7 +100,8 @@ const action = {
 	nodeName: 'Tool',
 	type: 'ai_tool',
 	input: {},
-};
+	metadata: {},
+} satisfies V1Action;
 
 describe('isV1Action', () => {
 	it.each([

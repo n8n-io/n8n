@@ -206,7 +206,16 @@ export class V1StepExecutor implements IStepExecutor {
 
 		return await workflow.expression.withIsolate(async () => {
 			const nodeResult = await this.runNode({ nodeType, context, stepConfig, response });
-			if (!Array.isArray(nodeResult)) {
+			if (Array.isArray(nodeResult)) {
+				const outputs = stepConfig.alwaysOutputData
+					? ensureAlwaysOutputData(
+							nodeResult,
+							request.inputs,
+							countMainOutputs(workflow, node, nodeType),
+						)
+					: nodeResult;
+				return toStepResult(context, relinkOutputItems(outputs, links));
+			} else {
 				return {
 					actions: toActionsDeclaration(
 						nodeResult,
@@ -216,14 +225,6 @@ export class V1StepExecutor implements IStepExecutor {
 					),
 				};
 			}
-			const outputs = stepConfig.alwaysOutputData
-				? ensureAlwaysOutputData(
-						nodeResult,
-						request.inputs,
-						countMainOutputs(workflow, node, nodeType),
-					)
-				: nodeResult;
-			return toStepResult(context, relinkOutputItems(outputs, links));
 		});
 	}
 

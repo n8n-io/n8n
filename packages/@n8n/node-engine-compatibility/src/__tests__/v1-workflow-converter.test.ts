@@ -1362,15 +1362,15 @@ describe('V1WorkflowConverter', () => {
 			['no error setting', {}, false],
 		];
 		const settingsCases = [
-			{ target: chatModel, places: 'tree entry', isTool: false },
-			{ target: calculator, places: 'tree entry and graph node', isTool: true },
-		].flatMap(({ target, places, isTool }) =>
+			{ target: chatModel, places: 'tree entry' },
+			{ target: calculator, places: 'tree entry and graph node' },
+		].flatMap(({ target, places }) =>
 			errorSettings.map(([label, settings, continueOnFail]) => ({
 				target,
 				places,
 				label,
 				settings,
-				continueOnFail: !isTool && continueOnFail,
+				continueOnFail,
 			})),
 		);
 

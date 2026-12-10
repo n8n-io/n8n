@@ -53,9 +53,6 @@ export class UnsupportedLoopEntryError extends UserError {
 	}
 }
 
-/** The shim cannot run what the v1 node asks for. A tool call fails with it instead of returning it to the agent. */
-export class UnsupportedOnEngineV2Error extends UserError {}
-
 export class UnsupportedStepTypeError extends UserError {
 	constructor(stepType: string) {
 		super(`V1StepExecutor only handles 'v1-node' steps, got '${stepType}'`);
@@ -68,7 +65,7 @@ export class MalformedStepConfigError extends UserError {
 	}
 }
 
-export class UnsupportedNodeTypeError extends UnsupportedOnEngineV2Error {
+export class UnsupportedNodeTypeError extends UserError {
 	constructor(nodeType: string) {
 		super(`Node type "${nodeType}" has no execute method and cannot run as a step`);
 	}
@@ -82,7 +79,7 @@ export class VmExpressionEngineRequiredError extends UnexpectedError {
 	}
 }
 
-export class EngineRequestNotSupportedError extends UnsupportedOnEngineV2Error {
+export class EngineRequestNotSupportedError extends UserError {
 	constructor(nodeType: string) {
 		super(
 			`Node type "${nodeType}" returned a result that engine v2 cannot use. Only a node with tools can ask the engine to run other nodes, and each request must be a valid tool call.`,
@@ -90,7 +87,7 @@ export class EngineRequestNotSupportedError extends UnsupportedOnEngineV2Error {
 	}
 }
 
-export class UnknownActionTargetError extends UnsupportedOnEngineV2Error {
+export class UnknownActionTargetError extends UserError {
 	constructor(nodeName: string, targetName: string) {
 		super(
 			`Node "${nodeName}" asked to run "${targetName}", but "${targetName}" is not a tool of "${nodeName}".`,
@@ -99,7 +96,7 @@ export class UnknownActionTargetError extends UnsupportedOnEngineV2Error {
 }
 
 /** A wait that engine v2 cannot end yet. */
-export class UnsupportedWaitError extends UnsupportedOnEngineV2Error {
+export class UnsupportedWaitError extends UserError {
 	constructor(nodeName: string, waitsFor: 'a sub-execution' | 'an approval') {
 		super(
 			waitsFor === 'a sub-execution'
@@ -125,7 +122,7 @@ export class UnendingWaitError extends UserError {
 	}
 }
 
-export class InlineSubWorkflowError extends UnsupportedOnEngineV2Error {
+export class InlineSubWorkflowError extends UserError {
 	constructor(nodeName: string) {
 		super(
 			`Node "${nodeName}" calls a sub-workflow that is not stored in the database. Engine v2 runs sub-workflows from the database only.`,
@@ -133,7 +130,7 @@ export class InlineSubWorkflowError extends UnsupportedOnEngineV2Error {
 	}
 }
 
-export class RepeatedSubWorkflowCallError extends UnsupportedOnEngineV2Error {
+export class RepeatedSubWorkflowCallError extends UserError {
 	constructor(nodeName: string) {
 		super(
 			`Node "${nodeName}" calls a sub-workflow more than once. Engine v2 runs one sub-workflow for each run of a node: use "Run once for all items", or Loop Over Items.`,
@@ -146,7 +143,7 @@ export class RepeatedSubWorkflowCallError extends UnsupportedOnEngineV2Error {
  * node runs again from the top when the sub-execution ends, which is safe only
  * for a node whose work before the call has no side effect.
  */
-export class UnsupportedSubWorkflowCallerError extends UnsupportedOnEngineV2Error {
+export class UnsupportedSubWorkflowCallerError extends UserError {
 	constructor(nodeName: string, nodeType: string) {
 		super(
 			`Node "${nodeName}" (${nodeType}) calls a sub-workflow. Engine v2 runs sub-workflows from the Execute Sub-workflow node only.`,

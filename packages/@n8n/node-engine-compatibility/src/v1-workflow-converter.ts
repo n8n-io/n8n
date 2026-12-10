@@ -201,7 +201,7 @@ export class V1WorkflowConverter {
 			return { id: node.id, name: node.name, type: 'batch', config: toBatchConfig(node) };
 		}
 
-		const config = toV1NodeStepConfig(node, subNodeTrees.subNodesOf(node), isTool);
+		const config = toV1NodeStepConfig(node, subNodeTrees.subNodesOf(node));
 		const graphNode: GraphNode = { id: node.id, name: node.name, type: 'v1-node', config };
 		// Set only when true, so every other node serializes without the key.
 		if (isIdempotent?.(node) === true) graphNode.idempotent = true;
@@ -461,18 +461,12 @@ export class V1WorkflowConverter {
 	}
 }
 
-function toV1NodeStepConfig(
-	node: INode,
-	subNodes: SubNode[],
-	isSpawnable: boolean,
-): V1NodeStepConfig {
+function toV1NodeStepConfig(node: INode, subNodes: SubNode[]): V1NodeStepConfig {
 	const config: V1NodeStepConfig = {
 		nodeType: node.type,
 		typeVersion: node.typeVersion,
 		parameters: node.parameters,
-		// A tool that fails gives its agent a failed action, not the passed-through input.
-		continueOnFail:
-			!isSpawnable && (node.continueOnFail === true || node.onError === 'continueRegularOutput'),
+		continueOnFail: node.continueOnFail === true || node.onError === 'continueRegularOutput',
 	};
 	// Set only when present, so a node without them serializes without the keys.
 	if (node.alwaysOutputData === true) config.alwaysOutputData = true;
@@ -581,7 +575,7 @@ class SubNodeTrees {
 				name: source.name,
 				connectionType: type,
 				connectionIndex: index,
-				config: toV1NodeStepConfig(source, this.readSubNodes(source, path), isSpawnable),
+				config: toV1NodeStepConfig(source, this.readSubNodes(source, path)),
 			});
 		}
 
