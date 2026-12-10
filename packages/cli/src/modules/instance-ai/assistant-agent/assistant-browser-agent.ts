@@ -28,12 +28,12 @@ ${UNTRUSTED_CONTENT_DOCTRINE}
 - When a page needs a sign-in, a two-factor code, a CAPTCHA, or a choice only the user can make, report blocked. Say which page it is and what the user must do there.
 
 ## Reporting
-Your last message is your report. Start it with one of these outcomes:
+Your last message is your report. Start it with one of these outcomes, in plain text without formatting (for example "succeeded: ..."):
 - succeeded: the goal is done.
 - blocked: a site blocks automated browsers, or a page needs a step that only the user can do.
 - denied: the user did not allow a site or a step that the goal needs.
 - failed: anything else that stopped you, for example a page that does not work.
-Then say what you did, the data the goal asks for, and what is not done. Never put secrets in it. Keep it under ${CLOUD_BROWSER_SUMMARY_MAX_LENGTH} characters.`;
+Then say what you did, the data the goal asks for, and what is not done. Never put secrets in it. Keep it under ${CLOUD_BROWSER_SUMMARY_MAX_LENGTH} characters: the user does not see text after that. Summarize long lists, for example give the first 10 items and the total count.`;
 
 /** The sub-agent that does the Assistant's browser tasks. Its model comes from the Assistant. */
 export const ASSISTANT_BROWSER_AGENT = {

@@ -48,9 +48,10 @@ export function formatBackgroundJobResults(jobs: SystemAgentEndedBackgroundJob[]
 export function cloudBrowserJobOutcome(job: SystemAgentEndedBackgroundJob): CloudBrowserJobOutcome {
 	if (job.status === 'failed') return 'failed';
 	if (job.status !== 'completed') return 'cancelled';
+	// Skip leading non-letters, so a report that starts with markdown (`**succeeded:**`) still parses.
 	const firstWord = job.result
 		?.trim()
-		.split(/[^a-z]/i, 1)[0]
+		.match(/^[^a-z]*([a-z]+)/i)?.[1]
 		?.toLowerCase();
 	return REPORT_OUTCOMES.find((outcome) => outcome === firstWord) ?? 'unreported';
 }
