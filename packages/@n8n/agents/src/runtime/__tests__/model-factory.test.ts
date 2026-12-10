@@ -1475,6 +1475,89 @@ describe('createModel', () => {
 					}),
 				).resolves.toBe('second-token');
 			});
+
+			describe('when the endpoint rejects a token', () => {
+				type EntraModel = { tokenProvider: () => Promise<string>; fetch: typeof globalThis.fetch };
+				const url = 'https://my-resource.services.ai.azure.com/openai/v1/chat/completions';
+				const endpoints = {
+					classic: {
+						endpointType: 'classic' as const,
+						resourceName: 'my-resource',
+						apiVersion: '2024-02-01',
+					},
+					foundry: {
+						endpointType: 'foundry' as const,
+						baseURL: 'https://my-resource.services.ai.azure.com/openai/v1',
+					},
+				};
+				/** A model whose endpoint answers with the given statuses, and the tokens that it received. */
+				const createEntraModel = (endpointType: 'classic' | 'foundry', statuses: number[]) => {
+					const received: Array<string | null> = [];
+					const baseFetch = vi.fn(async (_input: unknown, init?: RequestInit) => {
+						received.push(new Headers(init?.headers).get('authorization'));
+						return new Response('{}', { status: statuses.shift() ?? 200 });
+					}) as unknown as typeof globalThis.fetch;
+					const model = createModel(
+						{ id: 'azure-openai/gpt-4o', ...endpoints[endpointType], ...creds },
+						baseFetch,
+					) as unknown as EntraModel;
+					// `@ai-sdk/azure` adds the token of the provider to a classic request itself
+					const send = async (accessToken?: string) =>
+						await model.fetch(
+							url,
+							endpointType === 'classic'
+								? {
+										headers: {
+											authorization: `Bearer ${accessToken ?? (await model.tokenProvider())}`,
+										},
+									}
+								: undefined,
+						);
+					return { send, received };
+				};
+
+				it.each(['classic', 'foundry'] as const)(
+					'requests a new token for the next request to a %s endpoint after a 401',
+					async (endpointType) => {
+						getToken
+							.mockResolvedValueOnce(token('first-token'))
+							.mockResolvedValueOnce(token('second-token'));
+						const { send, received } = createEntraModel(endpointType, [401, 200]);
+
+						await send();
+						await send();
+
+						expect(received).toEqual(['Bearer first-token', 'Bearer second-token']);
+					},
+				);
+
+				it.each([200, 403, 500])('keeps the token after a %d', async (status) => {
+					getToken.mockResolvedValue(token('first-token'));
+					const { send, received } = createEntraModel('foundry', [status]);
+
+					await send();
+					await send();
+
+					expect(received).toEqual(['Bearer first-token', 'Bearer first-token']);
+					expect(getToken).toHaveBeenCalledTimes(1);
+				});
+
+				it('keeps the token when a request with an older token gets a 401', async () => {
+					getToken.mockResolvedValue(token('first-token'));
+					const { send, received } = createEntraModel('classic', [200, 401]);
+
+					await send();
+					await send('older-token');
+					await send();
+
+					expect(received).toEqual([
+						'Bearer first-token',
+						'Bearer older-token',
+						'Bearer first-token',
+					]);
+					expect(getToken).toHaveBeenCalledTimes(1);
+				});
+			});
 		});
 
 		it('rejects credentials that supply both apiKey and Entra', () => {

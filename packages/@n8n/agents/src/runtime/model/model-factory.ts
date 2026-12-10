@@ -139,6 +139,9 @@ const entraTokens = new Map<string, { accessToken: string; renewAt: number }>();
 /** The open token requests. Model requests that start together share one. */
 const entraTokenRequests = new Map<string, Promise<string>>();
 
+/** Gives a token, and drops a kept token that an endpoint rejected. */
+type EntraTokenProvider = (() => Promise<string>) & { drop: (accessToken: string) => void };
+
 /**
  * Builds a `() => Promise<string>` bearer-token provider for an Azure Entra
  * OAuth2 credential. Ports `N8nOAuth2TokenCredential.getToken` from the
@@ -161,7 +164,7 @@ function createEntraTokenProvider(
 		oauthTokenData?: { access_token: string } & Record<string, unknown>;
 	},
 	options: { resource?: string; ssrfBridge?: ClientOAuth2Options['ssrfBridge'] } = {},
-): () => Promise<string> {
+): EntraTokenProvider {
 	const { oauthClientId, oauthClientSecret, oauthAccessTokenUrl, oauthScope, oauthAuthentication } =
 		creds;
 	const resource = options.resource ?? AZURE_OPENAI_ENTRA_RESOURCE;
@@ -209,7 +212,7 @@ function createEntraTokenProvider(
 		return accessToken;
 	};
 
-	return async () => {
+	const getToken = async () => {
 		const token = entraTokens.get(key);
 		if (token && Date.now() < token.renewAt) return token.accessToken;
 
@@ -220,6 +223,11 @@ function createEntraTokenProvider(
 		}
 		return await request;
 	};
+	// A newer token stays: a request that started before the renewal can still be rejected
+	const drop = (accessToken: string) => {
+		if (entraTokens.get(key)?.accessToken === accessToken) entraTokens.delete(key);
+	};
+	return Object.assign(getToken, { drop });
 }
 
 /**
@@ -250,6 +258,25 @@ function withBearerAuth(fetch: FetchFn | undefined, tokenProvider: () => Promise
 		const headers = new Headers(init?.headers);
 		headers.set('Authorization', `Bearer ${token}`);
 		return await base(input, { ...init, headers });
+	};
+}
+
+/**
+ * Wraps a `fetch` so a 401 drops the Entra ID token of the request. The next request then
+ * gets a new token and does not wait for the kept one to expire.
+ */
+function withEntraTokenDrop(
+	fetch: FetchFn | undefined,
+	tokenProvider: EntraTokenProvider,
+): FetchFn {
+	const base = fetch ?? globalFetch;
+	return async (input, init) => {
+		const response = await base(input, init);
+		if (response.status === 401) {
+			const authorization = new Headers(init?.headers).get('authorization');
+			if (authorization) tokenProvider.drop(authorization.replace(/^Bearer /, ''));
+		}
+		return response;
 	};
 }
 
@@ -470,8 +497,11 @@ function buildAzureFoundryModel(
 	// Neither SDK takes a token provider, so Entra ID wraps the transport to
 	// send a fresh `Authorization: Bearer <token>` on every request.
 	const isEntra = isAzureEntraCredential(creds);
-	const transport = isEntra
-		? withBearerAuth(fetch, createEntraTokenProvider(creds, { ssrfBridge: creds.ssrfBridge }))
+	const tokenProvider = isEntra
+		? createEntraTokenProvider(creds, { ssrfBridge: creds.ssrfBridge })
+		: undefined;
+	const transport = tokenProvider
+		? withBearerAuth(withEntraTokenDrop(fetch, tokenProvider), tokenProvider)
 		: fetch;
 
 	if (model.startsWith(AZURE_FOUNDRY_ANTHROPIC_PREFIX)) {
@@ -784,15 +814,17 @@ const LANGUAGE_PROVIDERS: ProviderRegistry = {
 			// `@ai-sdk/azure` rejects `apiKey + tokenProvider` together, so pass
 			// exactly one. Entra mints a Bearer via the token provider; apiKey
 			// drives the `api-key` header path.
-			const auth = isEntra
-				? { tokenProvider: createEntraTokenProvider(creds, { ssrfBridge: creds.ssrfBridge }) }
-				: { apiKey };
+			const tokenProvider = isEntra
+				? createEntraTokenProvider(creds, { ssrfBridge: creds.ssrfBridge })
+				: undefined;
+			const auth = tokenProvider
+				? { tokenProvider, fetch: withEntraTokenDrop(fetch, tokenProvider) }
+				: { apiKey, fetch };
 			return createAzure({
 				resourceName,
 				baseURL: normalizedBaseURL,
 				apiVersion,
 				useDeploymentBasedUrls: true,
-				fetch,
 				...auth,
 			}).chat(model);
 		},
