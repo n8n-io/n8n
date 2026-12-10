@@ -883,8 +883,22 @@ watch(
 							@focusin="focusedKey = key"
 							@focusout="onFocusOut"
 						>
+							<template
+								v-if="
+									add &&
+									node.addActions?.length === 1 &&
+									node.addActions[0].id === 'approvals' &&
+									$slots['add-approvals']
+								"
+							>
+								<slot
+									name="add-approvals"
+									:label="node.addActions[0].label"
+									:button-class="$style.nodeButton"
+								/>
+							</template>
 							<N8nTooltip
-								v-if="add && node.addActions?.length === 1"
+								v-else-if="add && node.addActions?.length === 1"
 								:content="node.addActions[0].label"
 							>
 								<button
@@ -922,7 +936,7 @@ watch(
 									<div :class="$style.nodeToolbarItems">
 										<N8nTooltip :content="i18n.baseText('node.delete')" placement="top">
 											<N8nIconButton
-												variant="ghost"
+												variant="outline"
 												size="small"
 												icon="node-trash"
 												:aria-label="i18n.baseText('node.delete')"
@@ -1399,14 +1413,18 @@ watch(
 	justify-content: flex-end;
 	pointer-events: none;
 }
+.node:hover .nodeToolbar,
+.node:focus-within .nodeToolbar,
+.nodeToolbar:hover {
+	pointer-events: auto;
+}
 .nodeToolbarItems {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	background-color: var(--canvas--color--background);
 	border-radius: var(--radius);
 	opacity: 0;
-	transition: opacity 0.1s ease-in;
+	transition: opacity 0.15s ease-out 0.15s;
 	pointer-events: none;
 
 	:global(.button) {
@@ -1417,6 +1435,7 @@ watch(
 .node:focus-within .nodeToolbarItems,
 .nodeToolbar:hover .nodeToolbarItems {
 	opacity: 1;
+	transition: opacity 0.1s ease-in 0s;
 	pointer-events: auto;
 }
 .inactive {

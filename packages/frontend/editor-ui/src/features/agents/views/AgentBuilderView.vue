@@ -6,8 +6,11 @@ import AgentVisualization from '../components/AgentVisualization.vue';
 import type { AgentVisualizationNode } from '../components/AgentVisualization.types';
 import AgentInfoPanel from '../components/AgentInfoPanel.vue';
 import AgentChannelModal, { type ChannelView } from '../components/AgentChannelModal.vue';
+import { generateNanoId } from '@n8n/utils/generate-nano-id';
+import AgentApprovalDestinationMenu from '../components/AgentApprovalDestinationMenu.vue';
 import AgentHitlConfigurationModal from '../components/AgentHitlConfigurationModal.vue';
 import type { AgentHitlContext } from '../components/agent-hitl.types';
+import type { ApprovalDestination } from '../utils/approvalDestination';
 import { hitlConfigurationUpdates, updateReviewRoute } from '../utils/hitlConfiguration';
 import { buildAgentVisualization } from '../components/agentVisualization';
 import { hasAgentUnpublishedChanges } from '../utils/agentPublication';
@@ -3823,6 +3826,9 @@ function saveVisualizationApproval(configuration: AgentHitlConfiguration, toolKe
 	onConfigFieldUpdate(hitlConfigurationUpdates(localConfig.value, configuration, toolKeys));
 	visualizationApprovalId.value = undefined;
 }
+function addVisualizationApproval(destination: ApprovalDestination) {
+	saveVisualizationApproval({ ...destination, id: generateNanoId() });
+}
 function removeVisualizationApproval() {
 	const id = visualizationApproval.value?.id;
 	if (!effectiveCanEditAgent.value || isEditingLocked.value || !localConfig.value || !id) return;
@@ -3989,7 +3995,9 @@ function onVisualizationEdit(section: string) {
 			visualizationApprovalId.value = id;
 		}
 	} else if (section === 'tools' || section === 'workflows' || section === 'mcp') {
-		caps.onOpenAddToolModal(section === 'workflows' ? 'workflows' : 'tools');
+		caps.onOpenAddToolModal(
+			section === 'workflows' ? 'workflows' : section === 'mcp' ? 'mcp' : 'nodes',
+		);
 	} else if (section === 'skills') {
 		caps.onOpenAddSkillModal();
 	}
@@ -4505,6 +4513,30 @@ useKeybindings({
 					"
 					@update:config="(changes, meta) => onConfigFieldUpdate(changes, meta)"
 				/>
+			</template>
+			<template #add-approvals="{ label, buttonClass }">
+				<AgentApprovalDestinationMenu
+					teleported
+					:context="visualizationApprovalContext"
+					:project-id="projectId"
+					:disabled="
+						!effectiveCanEditAgent || isEditingLocked || embeddedAiWorking || embeddedAiBuilding
+					"
+					:label="label"
+					@select="addVisualizationApproval"
+				>
+					<template #trigger>
+						<button
+							type="button"
+							:class="buttonClass"
+							:aria-label="label"
+							data-testid="agent-visualization-add"
+							data-attr="agent-visualization-add"
+						>
+							<N8nIcon icon="plus" :size="24" />
+						</button>
+					</template>
+				</AgentApprovalDestinationMenu>
 			</template>
 		</AgentVisualization>
 		<div
