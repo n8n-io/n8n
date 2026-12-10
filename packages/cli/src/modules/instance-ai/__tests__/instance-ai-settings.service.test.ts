@@ -2055,6 +2055,13 @@ describe('InstanceAiSettingsService', () => {
 				{ bedrockAccessKeyId: 'AKIAENV', bedrockSecretAccessKey: 'env-secret' },
 				'N8N_INSTANCE_AI_BEDROCK_REGION is not set',
 			],
+			[{ bedrockSecretAccessKey: 'env-secret' }, 'N8N_INSTANCE_AI_BEDROCK_REGION is not set'],
+			[{ bedrockSessionToken: 'env-token' }, 'N8N_INSTANCE_AI_BEDROCK_REGION is not set'],
+			[{ bedrockExternalId: 'env-external-id' }, 'N8N_INSTANCE_AI_BEDROCK_REGION is not set'],
+			[
+				{ bedrockEndpoint: 'https://vpce-1.bedrock-runtime.us-east-1.vpce.amazonaws.com' },
+				'N8N_INSTANCE_AI_BEDROCK_REGION is not set',
+			],
 			[{ bedrockRegion: 'us-east-1' }, 'N8N_AWS_SYSTEM_CREDENTIALS_ACCESS_ENABLED=true'],
 			[
 				{ bedrockRegion: 'us-east-1', bedrockAccessKeyId: 'AKIAENV' },

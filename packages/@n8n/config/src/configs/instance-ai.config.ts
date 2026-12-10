@@ -96,7 +96,7 @@ export class InstanceAiConfig {
 	/**
 	 * AWS region of Amazon Bedrock for an `aws-bedrock/*` model, for example `us-east-1`.
 	 * When you set it and the other `N8N_INSTANCE_AI_BEDROCK_*` variables are complete, n8n connects to Bedrock with them instead of the model connection in Settings > Assistant.
-	 * When they're incomplete, n8n logs a warning and uses Settings > Assistant.
+	 * When they're incomplete, n8n logs a warning and uses a model connection that was saved before. Without a saved connection, the model doesn't start.
 	 */
 	@Env('N8N_INSTANCE_AI_BEDROCK_REGION')
 	bedrockRegion: string = '';

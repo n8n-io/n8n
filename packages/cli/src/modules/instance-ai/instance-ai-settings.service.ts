@@ -2061,7 +2061,16 @@ export class InstanceAiSettingsService {
 	private environmentBedrockSignIn(): AwsBedrockSignIn | null {
 		const c = this.config;
 		if (!c.bedrockRegion.trim()) {
-			if (c.bedrockAccessKeyId.trim() || c.bedrockRoleArn.trim()) {
+			// The role session name has a default, so it does not show that the operator set a variable
+			const otherVariables = [
+				c.bedrockAccessKeyId,
+				c.bedrockSecretAccessKey,
+				c.bedrockSessionToken,
+				c.bedrockRoleArn,
+				c.bedrockExternalId,
+				c.bedrockEndpoint,
+			];
+			if (otherVariables.some((value) => value.trim())) {
 				this.warnInvalidBedrockEnvironment(
 					'N8N_INSTANCE_AI_BEDROCK_REGION is not set, so the other N8N_INSTANCE_AI_BEDROCK_* variables are ignored; falling back to saved settings',
 				);
