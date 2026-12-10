@@ -41,6 +41,7 @@ import {
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { Scope } from '@n8n/permissions';
+import { DataSource } from '@n8n/typeorm';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { Cipher, InstanceSettings } from 'n8n-core';
 import { jsonParse, type INode } from 'n8n-workflow';
@@ -114,6 +115,7 @@ import {
 import { createProjectVariable, createVariable } from '@test-integration/db/variables';
 import { initNodeTypes, initCredentialsTypes, setupTestServer } from '@test-integration/utils';
 
+import { PromotionProvider } from '../database/entities/promotion-provider.entity';
 import { PromotionEnvironmentProjectRepository } from '../database/repositories/promotion-environment-project.repository';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
 import { PromotionRunRepository } from '../database/repositories/promotion-run.repository';
@@ -207,7 +209,7 @@ beforeEach(async () => {
 	await Container.get(PromotionRunRepository).delete({});
 	await linkRepository.delete({});
 	await environmentRepository.delete({});
-	await providerRepository.delete({});
+	await Container.get(DataSource).getRepository(PromotionProvider).delete({});
 	await Container.get(SettingsRepository).delete({ key: 'promotions.projectEnvironments' });
 	await testDb.truncate([
 		'WorkflowTagMapping',
@@ -317,20 +319,23 @@ async function createInstanceEnvironments(
 	createBranchOnPromotion = false,
 	providerType: PromotionProviderType = 'git',
 ) {
-	const provider = await providerRepository.insertProvider({
-		name: 'Bot user',
-		type: providerType,
-		authType: 'token',
-		config: {
-			schemaVersion: 1,
-			...(providerType === 'gitlab' && { baseUrl: 'https://gitlab.example.com' }),
+	const provider = await providerRepository.insertProvider(
+		{
+			name: 'Bot user',
+			type: providerType,
+			authType: 'token',
+			config: {
+				schemaVersion: 1,
+				...(providerType === 'gitlab' && { baseUrl: 'https://gitlab.example.com' }),
+			},
+			auth: JSON.stringify({
+				schemaVersion: 1,
+				username: providerType === 'gitlab' ? 'n8n' : 'git-user',
+				password: 'git-password',
+			}),
 		},
-		auth: JSON.stringify({
-			schemaVersion: 1,
-			username: providerType === 'gitlab' ? 'n8n' : 'git-user',
-			password: 'git-password',
-		}),
-	});
+		{},
+	);
 	const fields = {
 		name: 'Production',
 		scope: 'instance' as const,

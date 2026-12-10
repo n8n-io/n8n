@@ -1,3 +1,4 @@
+import { isValidSourceWorkflowId } from '@n8n/api-types';
 import { Logger, safeJoinPath } from '@n8n/backend-common';
 import type { TagEntity, ICredentialsDb, User } from '@n8n/db';
 import {
@@ -14,6 +15,7 @@ import {
 } from '@n8n/db';
 import type { PolicyCleared, PolicyViolation } from '@n8n/decorators';
 import { Service } from '@n8n/di';
+import { UserError } from '@n8n/errors';
 import { DataSource, EntityManager, In, type EntityMetadata } from '@n8n/typeorm';
 import { createReadStream } from 'fs';
 import { readdir, readFile } from 'fs/promises';
@@ -163,6 +165,13 @@ export class ImportService {
 				existingOwnerProjects =
 					await this.sharedWorkflowRepository.findOwnerProjectsByWorkflowIds(workflowIds);
 			}
+		}
+
+		const invalidIds = workflowIds.filter(
+			(id) => !existingWorkflowIds.has(id) && !isValidSourceWorkflowId(id),
+		);
+		if (invalidIds.length > 0) {
+			throw new UserError(`Invalid workflow ids: ${invalidIds.join(', ')}`);
 		}
 
 		const violations: WorkflowImportViolations[] = [];

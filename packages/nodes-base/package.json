@@ -955,6 +955,7 @@
     "@n8n/di": "workspace:*",
     "@n8n/errors": "workspace:*",
     "@n8n/imap": "workspace:*",
+    "@n8n/permissions": "workspace:*",
     "@n8n/utils": "workspace:*",
     "@napi-rs/canvas": "catalog:",
     "@napi-rs/image": "catalog:",

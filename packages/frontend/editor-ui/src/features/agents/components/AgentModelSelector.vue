@@ -92,6 +92,7 @@ const {
 	projectId,
 	warnMissingCredentials = false,
 	boundCredentialId = null,
+	requireBoundManagedCredential = false,
 	disabled = false,
 	credentialModalAppendToBody = false,
 } = defineProps<{
@@ -107,6 +108,12 @@ const {
 	 * whether the saved config can run.
 	 */
 	boundCredentialId?: string | null;
+	/**
+	 * Set for the agent's main model, where validation requires a saved credential:
+	 * a managed (Gateway credits) default only counts once the config persists it.
+	 * Memory and sub-agent pickers fall back to the main credential, so they leave it off.
+	 */
+	requireBoundManagedCredential?: boolean;
 	disabled?: boolean;
 	/** Render credential modals outside the current container. */
 	credentialModalAppendToBody?: boolean;
@@ -195,10 +202,18 @@ const selectedCredentialName = computed(() =>
 		: selectedCredential.value?.name,
 );
 
+// For the main model, an unbound managed default (e.g. an Assistant-built agent) still
+// fails validation, so it only counts once the host has persisted the managed tag.
+const isManagedCredentialBound = computed(
+	() =>
+		isManagedCredential.value &&
+		(!requireBoundManagedCredential || boundCredentialId === AI_GATEWAY_MANAGED_TAG),
+);
+
 const isCredentialsMissing = computed(
 	() =>
 		credentials !== null &&
-		!isManagedCredential.value &&
+		!isManagedCredentialBound.value &&
 		warnMissingCredentials &&
 		Boolean(selectedModel?.provider) &&
 		!(boundCredentialId && credentialsStore.getCredentialById(boundCredentialId)),
@@ -372,7 +387,10 @@ function providerToMenuItem(provider: AgentModelProvider): MenuItem {
 					),
 					label: i18n.baseText('aiGateway.credentialMode.n8nConnect.title'),
 					disabled: false,
-					checked: isAiGatewayManagedSelected,
+					// Mirror the "Credentials missing" badge: an unbound default isn't saved.
+					checked:
+						isAiGatewayManagedSelected &&
+						(!requireBoundManagedCredential || boundCredentialId === AI_GATEWAY_MANAGED_TAG),
 					keepOpen: true,
 					data: {
 						provider,
