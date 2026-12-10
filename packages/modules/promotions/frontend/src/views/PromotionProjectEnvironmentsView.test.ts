@@ -468,17 +468,16 @@ describe('PromotionProjectEnvironmentsView', () => {
 				direction: 'promote',
 				project: 'Finance',
 				environmentName: 'Shared staging',
-				destructive: true,
+				note: false,
 				texts: [
-					'Finance moves back to the instance Promote environment.',
-					'commit straight to its base branch',
+					'Finance moves back to the instance Promote environment. The next instance Promote adds the project again. n8n changes nothing in Git, and Shared staging keeps its last content. On the target instance, unlink Finance from its Apply environment too.',
 				],
 			},
 			{
 				direction: 'apply',
 				project: 'Billing',
 				environmentName: 'Billing production',
-				destructive: false,
+				note: true,
 				texts: [
 					'Billing moves back to the instance Apply environment.',
 					'changes nothing in Git',
@@ -487,14 +486,16 @@ describe('PromotionProjectEnvironmentsView', () => {
 			},
 		])(
 			'asks first on a $direction row, and Cancel sends nothing',
-			async ({ project, environmentName, destructive, texts }) => {
+			async ({ project, environmentName, note, texts }) => {
 				renderView();
 
 				const dialog = await openUnlinkDialog(project, environmentName);
 
 				const action = within(dialog).getByRole('button', { name: 'Unlink project' });
-				expect(action.className.includes('destructive')).toBe(destructive);
+				expect(action.className).not.toContain('destructive');
 				for (const text of texts) expect(dialog).toHaveTextContent(text);
+				expect(dialog).not.toHaveTextContent('commit');
+				expect(within(dialog).queryByRole('note') !== null).toBe(note);
 				await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 				await waitFor(() =>
 					expect(screen.queryByTestId('promotion-project-unlink-dialog')).not.toBeInTheDocument(),

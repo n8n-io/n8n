@@ -22,7 +22,7 @@ const props = defineProps<{
 const emit = defineEmits<{
 	'update:open': [value: boolean];
 	unlinked: [];
-	/** Emitted on close after a failed unlink, because the server can have done part of it. */
+	/** Emitted on close after a failed unlink, because the link can have changed on the server. */
 	outdated: [];
 }>();
 
@@ -39,6 +39,7 @@ const names = computed(() => ({
 	project: props.project.name,
 	environment: props.environment.name,
 }));
+const hasBody = computed(() => !isPromote.value || requestError.value !== undefined);
 
 function onOpenChange(value: boolean) {
 	if (value || isSubmitting.value) return;
@@ -86,33 +87,29 @@ async function unlink() {
 		"
 		:action-label="i18n.baseText('settings.promotions.projectEnvironments.unlink.dialog.confirm')"
 		:cancel-label="i18n.baseText('generic.cancel')"
-		:action-variant="isPromote ? 'destructive' : 'solid'"
 		:loading="isSubmitting"
 		size="medium"
 		data-test-id="promotion-project-unlink-dialog"
 		@action="unlink"
 		@update:open="onOpenChange"
 	>
-		<div :class="$style.body">
-			<N8nCallout theme="warning" role="note">
-				{{
-					isPromote
-						? i18n.baseText(
-								'settings.promotions.projectEnvironments.unlink.dialog.impact.promote',
-								{
-									interpolate: names,
-								},
-							)
-						: i18n.baseText('settings.promotions.projectEnvironments.repositoriesWarning')
-				}}
-			</N8nCallout>
-			<N8nCallout v-if="requestError" theme="danger" data-test-id="promotion-project-unlink-error">
-				{{ requestError }}
-				<template v-if="reviewsBlock" #trailingContent>
-					<PromotionOpenInboxButton />
-				</template>
-			</N8nCallout>
-		</div>
+		<template v-if="hasBody" #default>
+			<div :class="$style.body">
+				<N8nCallout v-if="!isPromote" theme="warning" role="note">
+					{{ i18n.baseText('settings.promotions.projectEnvironments.repositoriesWarning') }}
+				</N8nCallout>
+				<N8nCallout
+					v-if="requestError"
+					theme="danger"
+					data-test-id="promotion-project-unlink-error"
+				>
+					{{ requestError }}
+					<template v-if="reviewsBlock" #trailingContent>
+						<PromotionOpenInboxButton />
+					</template>
+				</N8nCallout>
+			</div>
+		</template>
 	</N8nAlertDialog>
 </template>
 

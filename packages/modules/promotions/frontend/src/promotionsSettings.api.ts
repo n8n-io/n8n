@@ -175,7 +175,6 @@ export const linkProjectToPromotionEnvironment = async (
 		`${promotionsApiRoot}/environments/${encodeURIComponent(environmentId)}/projects/${encodeURIComponent(projectId)}`,
 	);
 
-/** For a Promote environment, the server first removes the project from that environment. */
 export const unlinkProjectFromPromotionEnvironment = async (
 	context: PublicApiContext,
 	environmentId: string,
