@@ -333,9 +333,13 @@ export class WorkflowIndexService {
 			return;
 		}
 
+		// A table selected by name resolves at run time to the table of that name in the
+		// workflow's project, so the query side resolves the name the same way.
+		// The node matches names without regard to case, so the key is in lower case.
+		const isName = dataTableId.mode === 'name';
 		dependencyUpdates.add({
-			dependencyType: 'dataTableId',
-			dependencyKey: dataTableId.value,
+			dependencyType: isName ? 'dataTableName' : 'dataTableId',
+			dependencyKey: isName ? dataTableId.value.toLowerCase() : dataTableId.value,
 			dependencyInfo: { nodeId: node.id, nodeVersion: node.typeVersion, mode: dataTableId.mode },
 		});
 	}

@@ -2,6 +2,7 @@ import type {
 	CredentialsRepository,
 	ProjectRelationRepository,
 	SharedWorkflow,
+	SharedWorkflowRepository,
 	User,
 	WorkflowDependencyRepository,
 	WorkflowRepository,
@@ -25,6 +26,7 @@ describe('WorkflowDependencyQueryService', () => {
 	const projectRelationRepository = mock<ProjectRelationRepository>();
 	const roleService = mock<RoleService>();
 	const agentUsageProvider = mock<AgentUsageProviderProxy>();
+	const sharedWorkflowRepository = mock<SharedWorkflowRepository>();
 
 	const service = new WorkflowDependencyQueryService(
 		dependencyRepository,
@@ -36,6 +38,7 @@ describe('WorkflowDependencyQueryService', () => {
 		projectRelationRepository,
 		roleService,
 		agentUsageProvider,
+		sharedWorkflowRepository,
 	);
 
 	const user = mock<User>({ id: 'user-1' });
@@ -43,6 +46,8 @@ describe('WorkflowDependencyQueryService', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		agentUsageProvider.findAgentUsages.mockResolvedValue([]);
+		dataTableRepository.findSummariesByIds.mockResolvedValue([]);
+		dependencyRepository.findDataTableNameDependencies.mockResolvedValue([]);
 	});
 
 	describe('getResourceDependencies', () => {

@@ -636,16 +636,18 @@ describe('WorkflowIndexService', () => {
 			await service.updateIndexForDraft(workflow);
 
 			const call = mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mock.calls[0];
-			const dataTableDeps = call[1].dependencies.filter(
-				(d: { dependencyType: string }) => d.dependencyType === 'dataTableId',
+			const dataTableDeps = call[1].dependencies.filter((d: { dependencyType: string }) =>
+				['dataTableId', 'dataTableName'].includes(d.dependencyType),
 			);
 
 			expect(dataTableDeps).toHaveLength(4);
 			expect(dataTableDeps).toEqual(
 				expect.arrayContaining([
+					// A name is not an ID, so it gets its own type. The key is in lower case
+					// because the node matches names without regard to case.
 					expect.objectContaining({
-						dependencyType: 'dataTableId',
-						dependencyKey: 'My Table 1',
+						dependencyType: 'dataTableName',
+						dependencyKey: 'my table 1',
 						dependencyInfo: expect.objectContaining({ nodeId: 'node-1', mode: 'name' }),
 					}),
 					expect.objectContaining({

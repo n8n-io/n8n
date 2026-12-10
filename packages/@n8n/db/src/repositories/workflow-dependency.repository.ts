@@ -119,6 +119,7 @@ export class WorkflowDependencyRepository {
 								dependencyType: In([
 									'credentialId',
 									'dataTableId',
+									'dataTableName',
 									'errorWorkflow',
 									'workflowCall',
 								]),
@@ -131,6 +132,23 @@ export class WorkflowDependencyRepository {
 				},
 			],
 			select: ['workflowId', 'dependencyType', 'dependencyKey', 'publishedVersionId'],
+		});
+	}
+
+	/**
+	 * Rows of workflows that select a data table by name. The index stores the
+	 * name in lower case, so pass the names in lower case.
+	 */
+	async findDataTableNameDependencies(
+		lowerCaseNames: string[],
+		ctx: OperationContext,
+	): Promise<
+		Array<Pick<WorkflowDependency, 'workflowId' | 'dependencyKey' | 'publishedVersionId'>>
+	> {
+		if (lowerCaseNames.length === 0) return [];
+		return await this.table.managerFor(ctx).find(WorkflowDependency, {
+			where: { dependencyType: 'dataTableName', dependencyKey: In(lowerCaseNames) },
+			select: ['workflowId', 'dependencyKey', 'publishedVersionId'],
 		});
 	}
 

@@ -13,6 +13,7 @@ import {
 	WorkflowDependency,
 	WorkflowDependencyRepository,
 	WorkflowRepository,
+	WORKFLOW_DEPENDENCY_INDEX_VERSION,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { IsNull, Not, type Repository } from '@n8n/typeorm';
@@ -216,7 +217,7 @@ describe('WorkflowIndexService Integration', () => {
 						nodeId: 'node-1',
 						nodeVersion: 1,
 					},
-					indexVersionId: 2,
+					indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION,
 				});
 			});
 		});

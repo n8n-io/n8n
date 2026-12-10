@@ -9,6 +9,7 @@ import {
 	chunkIds,
 	CredentialsRepository,
 	ProjectRelationRepository,
+	SharedWorkflowRepository,
 	WorkflowDependencyRepository,
 	WorkflowRepository,
 } from '@n8n/db';
@@ -58,6 +59,11 @@ export interface NodeTypeUsage {
 	truncated?: boolean;
 }
 
+type RawDep = Pick<
+	WorkflowDependency,
+	'workflowId' | 'dependencyType' | 'dependencyKey' | 'publishedVersionId'
+>;
+
 interface RawDepMaps {
 	agentUsageMap: Map<string, Set<string>>;
 	credMap: Map<string, Set<string>>;
@@ -86,6 +92,7 @@ export class WorkflowDependencyQueryService {
 		private readonly projectRelationRepository: ProjectRelationRepository,
 		private readonly roleService: RoleService,
 		private readonly agentUsageProvider: AgentUsageProviderProxy,
+		private readonly sharedWorkflowRepository: SharedWorkflowRepository,
 	) {}
 
 	/**
@@ -366,15 +373,21 @@ export class WorkflowDependencyQueryService {
 		const accessibleInputIds = await this.filterByAccess(resourceIds, resourceType, user);
 		if (accessibleInputIds.length === 0) return null;
 
-		const [rawDeps, agentDeps] = await Promise.all([
+		const [indexedDeps, nameDeps, agentDeps] = await Promise.all([
 			this.dependencyRepository.findDependenciesForResources(
 				accessibleInputIds,
 				RESOURCE_DEPENDENCY_TYPES[resourceType],
 				resourceType === 'workflow',
 				{},
 			),
+			resourceType === 'dataTable' ? this.findDataTableNameUsages(accessibleInputIds) : [],
 			this.loadAgentDeps(resourceType, accessibleInputIds),
 		]);
+
+		const rawDeps =
+			resourceType === 'workflow'
+				? await this.resolveDataTableNames(indexedDeps)
+				: [...indexedDeps, ...nameDeps];
 
 		if (rawDeps.length === 0 && agentDeps.length === 0) return null;
 
@@ -382,6 +395,60 @@ export class WorkflowDependencyQueryService {
 			accessibleInputIds,
 			maps: this.buildDepMaps(rawDeps, agentDeps, resourceType, includeVersions),
 		};
+	}
+
+	/**
+	 * Replace each `dataTableName` row with a `dataTableId` row for the table of that name in the
+	 * workflow's project, which is the table the node uses at run time. Drop names with no table.
+	 */
+	private async resolveDataTableNames(deps: RawDep[]): Promise<RawDep[]> {
+		const nameDeps = deps.filter((dep) => dep.dependencyType === 'dataTableName');
+		if (nameDeps.length === 0) return deps;
+
+		const ownerProjects = await this.sharedWorkflowRepository.findOwnerProjectsByWorkflowIds([
+			...new Set(nameDeps.map((dep) => dep.workflowId)),
+		]);
+		const projectIds = new Set([...ownerProjects.values()].map((project) => project.id));
+		const tableIds = indexTablesByName(
+			await this.dataTableRepository.findSummariesByProjectIds([...projectIds]),
+		);
+
+		return deps.flatMap((dep) => {
+			if (dep.dependencyType !== 'dataTableName') return [dep];
+			const projectId = ownerProjects.get(dep.workflowId)?.id;
+			if (!projectId) return [];
+			return (tableIds.get(tableNameKey(projectId, dep.dependencyKey)) ?? []).map((id) => ({
+				...dep,
+				dependencyType: 'dataTableId' as const,
+				dependencyKey: id,
+			}));
+		});
+	}
+
+	/** Workflows that select one of the data tables by name, as `dataTableId` rows. */
+	private async findDataTableNameUsages(dataTableIds: string[]): Promise<RawDep[]> {
+		const tables = await this.dataTableRepository.findSummariesByIds(dataTableIds);
+		const nameDeps = await this.dependencyRepository.findDataTableNameDependencies(
+			[...new Set(tables.map((table) => table.name.toLowerCase()))],
+			{},
+		);
+		if (nameDeps.length === 0) return [];
+
+		const ownerProjects = await this.sharedWorkflowRepository.findOwnerProjectsByWorkflowIds([
+			...new Set(nameDeps.map((dep) => dep.workflowId)),
+		]);
+		const tableIds = indexTablesByName(tables);
+
+		return nameDeps.flatMap((dep) => {
+			const projectId = ownerProjects.get(dep.workflowId)?.id;
+			if (!projectId) return [];
+			return (tableIds.get(tableNameKey(projectId, dep.dependencyKey)) ?? []).map((id) => ({
+				workflowId: dep.workflowId,
+				dependencyType: 'dataTableId' as const,
+				dependencyKey: id,
+				publishedVersionId: dep.publishedVersionId,
+			}));
+		});
 	}
 
 	/** Agents using the resources, as `{ agentId, resourceId }` regardless of resource type. */
@@ -393,12 +460,7 @@ export class WorkflowDependencyQueryService {
 	}
 
 	private buildDepMaps(
-		rawDeps: Array<
-			Pick<
-				WorkflowDependency,
-				'workflowId' | 'dependencyType' | 'dependencyKey' | 'publishedVersionId'
-			>
-		>,
+		rawDeps: RawDep[],
 		agentDeps: Array<{ agentId: string; resourceId: string }>,
 		resourceType: DependencyResourceType,
 		includeVersions: boolean,
@@ -689,6 +751,20 @@ export class WorkflowDependencyQueryService {
 			await this.projectRelationRepository.getAccessibleProjectsByRoles(user.id, roles),
 		);
 	}
+}
+
+/** Data table names are unique in a project. The node matches them without regard to case. */
+function tableNameKey(projectId: string, lowerCaseName: string) {
+	return JSON.stringify([projectId, lowerCaseName]);
+}
+
+function indexTablesByName(tables: Array<{ id: string; name: string; projectId: string }>) {
+	const ids = new Map<string, string[]>();
+	for (const table of tables) {
+		const key = tableNameKey(table.projectId, table.name.toLowerCase());
+		ids.set(key, [...(ids.get(key) ?? []), table.id]);
+	}
+	return ids;
 }
 
 function linkKey(type: ResolvedDependency['type'], resourceId: string, id: string) {

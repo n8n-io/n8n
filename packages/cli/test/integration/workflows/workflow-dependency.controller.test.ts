@@ -955,4 +955,80 @@ describe('Data table dependencies indexed from Data Table nodes', () => {
 			});
 		},
 	);
+
+	it('should count a data table selected by name in both directions', async () => {
+		const owner = await createOwner();
+		const project = await projectRepo.getPersonalProjectForUserOrFail(owner.id);
+		const dataTable = await createDataTable(project, { name: 'Counted table' });
+		const workflow = await createIndexedWorkflowUsingDataTable(owner, 'Counts by name', {
+			mode: 'name',
+			value: dataTable.name,
+		});
+
+		const workflowCounts = await testServer
+			.authAgentFor(owner)
+			.post('/workflow-dependencies/counts')
+			.send({ resourceIds: [workflow.id], resourceType: 'workflow' });
+		const dataTableCounts = await testServer
+			.authAgentFor(owner)
+			.post('/workflow-dependencies/counts')
+			.send({ resourceIds: [dataTable.id], resourceType: 'dataTable' });
+
+		expect(workflowCounts.body.data[workflow.id].dataTableId).toBe(1);
+		expect(dataTableCounts.body.data[dataTable.id].workflowParent).toBe(1);
+	});
+
+	it('should match a data table name without regard to case', async () => {
+		const owner = await createOwner();
+		const project = await projectRepo.getPersonalProjectForUserOrFail(owner.id);
+		const dataTable = await createDataTable(project, { name: 'Mixed Case Table' });
+		const workflow = await createIndexedWorkflowUsingDataTable(owner, 'Uses lower case name', {
+			mode: 'name',
+			value: 'mixed case table',
+		});
+
+		const workflowData = await getDetails(owner, [workflow.id], 'workflow');
+		const dataTableData = await getDetails(owner, [dataTable.id], 'dataTable');
+
+		expect(workflowData[workflow.id].dependencies).toContainEqual(
+			expect.objectContaining({ id: dataTable.id, type: 'dataTableId' }),
+		);
+		expect(dataTableData[dataTable.id].dependencies).toContainEqual(
+			expect.objectContaining({ id: workflow.id, type: 'workflowParent' }),
+		);
+	});
+
+	it('should not link a workflow to a data table of the same name in another project', async () => {
+		const owner = await createOwner();
+		const otherUser = await createMember();
+		const project = await projectRepo.getPersonalProjectForUserOrFail(owner.id);
+		const otherProject = await projectRepo.getPersonalProjectForUserOrFail(otherUser.id);
+		const ownTable = await createDataTable(project, { name: 'Shared name' });
+		const otherTable = await createDataTable(otherProject, { name: 'Shared name' });
+		const workflow = await createIndexedWorkflowUsingDataTable(owner, 'Uses own table', {
+			mode: 'name',
+			value: 'Shared name',
+		});
+
+		const workflowData = await getDetails(owner, [workflow.id], 'workflow');
+		const otherTableData = await getDetails(owner, [otherTable.id], 'dataTable');
+
+		const dataTableIds = workflowData[workflow.id].dependencies
+			.filter((dependency) => dependency.type === 'dataTableId')
+			.map((dependency) => dependency.id);
+		expect(dataTableIds).toEqual([ownTable.id]);
+		expect(otherTableData[otherTable.id]).toBeUndefined();
+	});
+
+	it('should not list a data table selected by a name that no data table has', async () => {
+		const owner = await createOwner();
+		const workflow = await createIndexedWorkflowUsingDataTable(owner, 'Uses missing table', {
+			mode: 'name',
+			value: 'No such table',
+		});
+
+		const data = await getDetails(owner, [workflow.id], 'workflow');
+
+		expect(data[workflow.id]?.dependencies ?? []).toEqual([]);
+	});
 });

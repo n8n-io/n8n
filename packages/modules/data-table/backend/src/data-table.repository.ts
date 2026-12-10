@@ -233,6 +233,17 @@ export class DataTableRepository extends Repository<DataTable> {
 		});
 	}
 
+	async findSummariesByProjectIds(
+		projectIds: string[],
+	): Promise<Array<Pick<DataTable, 'id' | 'name' | 'projectId'>>> {
+		if (projectIds.length === 0) return [];
+
+		return await this.find({
+			select: ['id', 'name', 'projectId'],
+			where: { projectId: In(projectIds) },
+		});
+	}
+
 	async getManyAndCount(options: Partial<ListDataTableQueryDto>) {
 		const query = this.getManyQuery(options);
 		const [data, count] = await query.getManyAndCount();
