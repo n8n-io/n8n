@@ -123,7 +123,6 @@ import {
 } from '../composables/useAgentApi';
 import { useAgentTestRunTools } from '@/features/agents/composables/useAgentTestRunTools';
 import { useAgentSafeTestingFlag } from '@/features/agents/composables/useAgentSafeTestingFlag';
-import { useAgentPermissions } from '@/features/agents/composables/useAgentPermissions';
 import { AGENT_ATTACHMENT_URL_KEY } from './agentChatInjectionKeys';
 import ToolApprovalCard from '@/features/ai/shared/components/ToolApprovalCard.vue';
 
@@ -1394,28 +1393,20 @@ watch(
 
 watch(isStreaming, (v) => emit('update:streaming', v));
 
-const lowBalancePlacement = props.channel === 'n8n-chat' ? 'n8n_chat' : 'agent_chat';
-// The credits stop notice already covers an empty balance, so the card only warns early.
-const lowBalanceNudge = useLowBalanceChatNudge(lowBalancePlacement, { includeEmpty: false });
-// Only editors of the agent can act on the card. The builder chat is only for editors.
-const { canUpdate: canUpdateAgent } = useAgentPermissions(() => props.projectId);
-const canActOnLowBalance = computed(
-	() => props.channel === 'chat' || (props.channel === 'n8n-chat' && canUpdateAgent.value),
-);
-// Opening another chat hides the card of the previous one. A new chat gets its id
-// with the first message, so that change keeps the card.
-watch(
-	() => props.continueSessionId,
-	(sessionId, previousSessionId) => {
-		if (previousSessionId !== undefined && sessionId !== previousSessionId) {
-			lowBalanceNudge.dismiss();
-		}
-	},
+// Only the builder test chat shows the card. The credits stop notice already
+// covers an empty balance, so the card only warns early.
+const lowBalanceChatKey = () => props.continueSessionId ?? `new:${props.agentId}`;
+const lowBalanceNudge = useLowBalanceChatNudge('agent_chat', {
+	includeEmpty: false,
+	currentChatKey: lowBalanceChatKey,
+});
+const lowBalanceCard = computed(() =>
+	props.channel === 'chat' ? lowBalanceNudge.nudge.value : undefined,
 );
 watch(isStreaming, (streaming, wasStreaming) => {
-	if (streaming || !wasStreaming || !canActOnLowBalance.value) return;
+	if (streaming || !wasStreaming || props.channel !== 'chat') return;
 	void lowBalanceNudge.checkAfterReply({
-		chatKey: props.continueSessionId ?? `new:${props.agentId}`,
+		chatKey: lowBalanceChatKey(),
 		usesGatewayCredits: props.agentConfig?.credential === AI_GATEWAY_MANAGED_TAG,
 	});
 });
@@ -2473,7 +2464,7 @@ onBeforeUnmount(() => {
 				:project-id="projectId"
 				:agent-id="agentId"
 				:session-id="continueSessionId"
-				:reply-end-key="lowBalanceNudge.nudge.value ? 'low-balance' : undefined"
+				:reply-end-key="lowBalanceCard ? 'low-balance' : undefined"
 				:can-send-to-assistant="canSendToAssistant"
 				:dismissed-fix-tool-call-ids="dismissedFixToolCallIds"
 				:can-increase-budget="canIncreaseBudget"
@@ -2522,11 +2513,11 @@ onBeforeUnmount(() => {
 					/>
 					<slot name="inline-offers" />
 				</template>
-				<template v-if="lowBalanceNudge.nudge.value" #reply-end>
+				<template v-if="lowBalanceCard" #reply-end>
 					<LowBalanceChatCard
-						:nudge="lowBalanceNudge.nudge.value"
+						:nudge="lowBalanceCard"
 						subject="agent"
-						:source="lowBalancePlacement"
+						source="agent_chat"
 						@dismiss="lowBalanceNudge.dismiss"
 					/>
 				</template>

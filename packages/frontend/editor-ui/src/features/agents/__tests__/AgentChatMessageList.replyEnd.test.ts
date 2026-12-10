@@ -99,6 +99,22 @@ describe('AgentChatMessageList reply-end slot', () => {
 			expect(slotFollows(wrapper, 'First reply')).toBe(true);
 		});
 
+		it('stays under its reply when the history reload gives the reply a new id', async () => {
+			const streamed: ChatMessage[] = [
+				{ id: 'u1', role: 'user', content: 'Hi', status: 'success' },
+				{ id: 'temp-a1', role: 'assistant', content: 'First reply', status: 'success' },
+			];
+			const wrapper = mountList(streamed, 'card');
+			await flushPromises();
+			await wrapper.setProps({ messages: firstTurn });
+			await flushPromises();
+
+			await wrapper.setProps({ messages: secondTurn });
+			await flushPromises();
+
+			expect(slotFollows(wrapper, 'First reply')).toBe(true);
+		});
+
 		it('moves to the latest reply when the key changes', async () => {
 			const wrapper = mountList(firstTurn, 'card');
 			await flushPromises();

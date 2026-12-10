@@ -298,7 +298,7 @@ describe('N8nSuggestedActions', () => {
 		expect(link.getAttribute('href')).toBe('https://docs.n8n.io/evaluations');
 	});
 
-	it('renders the action label as a link that emits action-click', async () => {
+	it('renders the action label as a focusable link that emits action-click once', async () => {
 		const wrapper = render(N8nSuggestedActions, {
 			props: {
 				actions: [
@@ -310,7 +310,10 @@ describe('N8nSuggestedActions', () => {
 			global: { stubs },
 		});
 
-		await fireEvent.click(wrapper.getByText('Top up now'));
+		const link = wrapper.getByText('Top up now').closest('a');
+		// An anchor needs an href to take keyboard focus.
+		expect(link).toHaveAttribute('href', '#');
+		await fireEvent.click(link as HTMLAnchorElement);
 
 		expect(wrapper.emitted('action-click')).toEqual([['credits']]);
 	});

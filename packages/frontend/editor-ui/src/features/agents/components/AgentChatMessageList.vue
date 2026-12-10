@@ -336,9 +336,12 @@ const anchoredReplyEndGroupId = ref<string>();
 watch(
 	[() => props.replyEndKey, lastAssistantGroupId],
 	([key, lastId], [previousKey]) => {
+		const anchoredId = anchoredReplyEndGroupId.value;
+		// A history reload gives the anchored reply a new id. Anchor to it again.
+		const anchorLeft = !displayGroups.value.some((group) => group.id === anchoredId);
 		if (key === undefined) {
 			anchoredReplyEndGroupId.value = undefined;
-		} else if (key !== previousKey || anchoredReplyEndGroupId.value === undefined) {
+		} else if (key !== previousKey || anchorLeft) {
 			anchoredReplyEndGroupId.value = lastId;
 		}
 	},

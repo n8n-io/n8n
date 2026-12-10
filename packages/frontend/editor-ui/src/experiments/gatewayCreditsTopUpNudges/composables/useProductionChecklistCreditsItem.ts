@@ -23,6 +23,7 @@ export type ChecklistCreditsItem = {
  * published workflow that runs on Gateway credits when the balance is low or
  * empty. It is done when auto top-up is on, and it goes away when the balance
  * is fine again, unless the user saw it before turning auto top-up on.
+ * Auto top-up is set for the account, so the done item can show on any such workflow.
  */
 export function useProductionChecklistCreditsItem(workflow: {
 	workflowId: () => string | undefined;
@@ -40,13 +41,14 @@ export function useProductionChecklistCreditsItem(workflow: {
 	const averageRunCost = ref<number>();
 	const level = computed(() => getBalanceLevel(aiGatewayStore.balance));
 
-	const applies = computed(
+	const runsOnCredits = computed(
 		() =>
 			settingsStore.isAiGatewayEnabled &&
 			workflow.isPublished() &&
-			(level.value === 'low' || level.value === 'empty') &&
 			runsOnGatewayCredits(workflow.nodes()),
 	);
+	const isLow = computed(() => level.value === 'low' || level.value === 'empty');
+	const applies = computed(() => runsOnCredits.value && isLow.value);
 
 	const isAutoTopUpOn = computed(() => aiGatewayStore.autoTopUpEnabled === true);
 	// Auto top-up refills the balance, so keep the item to show it as done.
@@ -54,7 +56,8 @@ export function useProductionChecklistCreditsItem(workflow: {
 	const isVisible = computed(
 		() =>
 			experimentStore.shouldShowNudges &&
-			(applies.value || (wasShown.value && isAutoTopUpOn.value)),
+			runsOnCredits.value &&
+			(isLow.value || (wasShown.value && isAutoTopUpOn.value)),
 	);
 
 	const item = computed<ChecklistCreditsItem | null>(() => {
@@ -69,7 +72,7 @@ export function useProductionChecklistCreditsItem(workflow: {
 			};
 		}
 
-		const balance = aiGatewayStore.balance ?? 0;
+		const { balance } = aiGatewayStore;
 		const runsLeft = estimateRunsLeft(balance, averageRunCost.value);
 		let description: string;
 		if (level.value === 'empty') {
@@ -109,9 +112,6 @@ export function useProductionChecklistCreditsItem(workflow: {
 		},
 		{ immediate: true },
 	);
-	watch(workflow.workflowId, () => {
-		wasShown.value = false;
-	});
 
 	// An empty balance shows no estimate, so it needs no run costs.
 	watch(

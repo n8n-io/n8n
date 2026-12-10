@@ -11,7 +11,7 @@ import {
 import { WorkflowDocumentStoreKey } from '@/app/constants/injectionKeys';
 import { useEvaluationStore } from '@/features/ai/evaluation.ee/evaluation.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
-import { useWorkflowSettingsCache } from '@/app/composables/useWorkflowsCache';
+import { actionTypes, useWorkflowSettingsCache } from '@/app/composables/useWorkflowsCache';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useMessage } from '@/app/composables/useMessage';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
@@ -37,10 +37,16 @@ import { MCP_DOCS_PAGE_URL, MCP_SETTINGS_VIEW } from '@n8n/frontend-module-mcp';
 import type { ChecklistCreditsItem } from '@/experiments/gatewayCreditsTopUpNudges/composables/useProductionChecklistCreditsItem';
 
 const gatewayCreditsItemMock = ref<ChecklistCreditsItem | null>(null);
+let gatewayCreditsWorkflowMock:
+	| { workflowId: () => string | undefined; nodes: () => unknown[]; isPublished: () => boolean }
+	| undefined;
 vi.mock(
 	'@/experiments/gatewayCreditsTopUpNudges/composables/useProductionChecklistCreditsItem',
 	() => ({
-		useProductionChecklistCreditsItem: () => ({ item: gatewayCreditsItemMock }),
+		useProductionChecklistCreditsItem: (workflow: typeof gatewayCreditsWorkflowMock) => {
+			gatewayCreditsWorkflowMock = workflow;
+			return { item: gatewayCreditsItemMock };
+		},
 	}),
 );
 const openTopUpMock = vi.fn();
@@ -243,6 +249,13 @@ describe('WorkflowProductionChecklist', () => {
 				...creditsItem,
 			});
 
+			// The item reads the open workflow.
+			expect(gatewayCreditsWorkflowMock?.isPublished()).toBe(true);
+			expect(gatewayCreditsWorkflowMock?.workflowId()).toBe(
+				workflowDocumentStoreRef.value?.workflowId,
+			);
+			expect(gatewayCreditsWorkflowMock?.nodes()).toEqual(workflowDocumentStoreRef.value?.allNodes);
+
 			mockN8nSuggestedActionsEmits['action-click']('gatewayCredits');
 			await nextTick();
 			expect(openTopUpMock).toHaveBeenCalledWith({ source: 'production_checklist' });
@@ -260,6 +273,22 @@ describe('WorkflowProductionChecklist', () => {
 
 			const ids = (mockN8nSuggestedActionsProps.actions ?? []).map(({ id }: { id: string }) => id);
 			expect(ids).not.toContain('gatewayCredits');
+		});
+
+		it('hides the checklist when the user ignored all items before the credits action existed', async () => {
+			gatewayCreditsItemMock.value = creditsItem;
+			const olderTypes = actionTypes.filter((type) => type !== 'gatewayCredits');
+			vi.mocked(workflowsCache.getMergedWorkflowSettings).mockResolvedValue({
+				suggestedActions: Object.fromEntries(olderTypes.map((type) => [type, { ignored: true }])),
+			});
+
+			const { container } = renderComponent({ pinia: createTestingPinia() });
+
+			await vi.waitFor(() =>
+				expect(
+					container.querySelector('[data-test-id="n8n-suggested-actions-stub"]'),
+				).not.toBeInTheDocument(),
+			);
 		});
 	});
 

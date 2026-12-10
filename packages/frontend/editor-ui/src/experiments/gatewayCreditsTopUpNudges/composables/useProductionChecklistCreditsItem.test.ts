@@ -2,7 +2,7 @@ import type { AiGatewayUsageEntry } from '@n8n/api-types';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { flushPromises } from '@vue/test-utils';
-import { defineComponent, h, ref, type Ref } from 'vue';
+import { defineComponent, h, ref, unref, type Ref } from 'vue';
 import { render } from '@testing-library/vue';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -53,7 +53,7 @@ async function setUp({
 }: {
 	balance?: number;
 	autoTopUpEnabled?: boolean;
-	isPublished?: boolean;
+	isPublished?: boolean | Ref<boolean>;
 	nodes?: Array<ReturnType<typeof createTestNode>>;
 	variant?: string;
 	workflowId?: Ref<string>;
@@ -71,7 +71,7 @@ async function setUp({
 				result = useProductionChecklistCreditsItem({
 					workflowId: () => workflowId.value,
 					nodes: () => nodes,
-					isPublished: () => isPublished,
+					isPublished: () => unref(isPublished),
 				});
 				return () => h('div');
 			},
@@ -162,6 +162,21 @@ describe('useProductionChecklistCreditsItem', () => {
 		await flushPromises();
 
 		expect(item.value).toMatchObject({ title: 'Auto top-up is on', completed: true });
+	});
+
+	it('removes the done item when the user unpublishes the workflow', async () => {
+		const isPublished = ref(true);
+		const { item } = await setUp({ isPublished });
+		const aiGatewayStore = mockedStore(useAiGatewayStore);
+		aiGatewayStore.autoTopUpEnabled = true;
+		aiGatewayStore.balance = 20;
+		await flushPromises();
+		expect(item.value).toMatchObject({ completed: true });
+
+		isPublished.value = false;
+		await flushPromises();
+
+		expect(item.value).toBeNull();
 	});
 
 	it('removes the item when the balance refills without auto top-up', async () => {

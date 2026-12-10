@@ -36,6 +36,8 @@ import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/execu
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { mockedStore } from '@/__tests__/utils';
+import { useLogsStore } from '@/app/stores/logs.store';
+import { useChatHubPanelStore } from '@/features/ai/chatHub/chatHubPanel.store';
 import { CHAT_TRIGGER_NODE_TYPE } from '@/app/constants';
 import { useGatewayCreditsTopUpNudgesStore } from '@/experiments/gatewayCreditsTopUpNudges/stores/gatewayCreditsTopUpNudges.store';
 import { useReadyToRunStore } from '@/features/workflows/readyToRun/stores/readyToRun.store';
@@ -1256,6 +1258,7 @@ describe('low Gateway credits balance toast', () => {
 		vi.spyOn(useWorkflowDocumentStore(documentId), 'getNodeByName').mockReturnValue(
 			mock<INodeUi>({ type: CHAT_TRIGGER_NODE_TYPE }),
 		);
+		mockedStore(useLogsStore).isOpen = true;
 		const experimentStore = mockedStore(useGatewayCreditsTopUpNudgesStore);
 		experimentStore.claimChatNudge.mockReturnValue(true);
 		return experimentStore;
@@ -1304,6 +1307,39 @@ describe('low Gateway credits balance toast', () => {
 				expect.objectContaining({ level: status === 'error' ? 'empty' : 'low' }),
 			);
 			expect(mockShowMessage).not.toHaveBeenCalledWith(
+				expect.objectContaining({ title: 'Running low on Gateway credits' }),
+			);
+		},
+	);
+
+	it('shows the toast for a run without a chat trigger while the canvas chat is open', async () => {
+		setUpBilledRun({ balanceAfterRun: 0.3 });
+		mockedStore(useLogsStore).isOpen = true;
+
+		await finish();
+		await flushPromises();
+
+		expect(mockShowMessage).toHaveBeenCalledWith(
+			expect.objectContaining({ title: 'Running low on Gateway credits' }),
+		);
+	});
+
+	it.each([
+		{ case: 'the logs panel is closed', logsOpen: false, floatingChatOpen: false },
+		{ case: 'the floating chat window sent it', logsOpen: true, floatingChatOpen: true },
+	])(
+		'shows the toast for a chat trigger run when $case',
+		async ({ logsOpen, floatingChatOpen }) => {
+			setUpBilledRun({ balanceAfterRun: 0.3 });
+			const experimentStore = startFromCanvasChat();
+			mockedStore(useLogsStore).isOpen = logsOpen;
+			mockedStore(useChatHubPanelStore).isOpen = floatingChatOpen;
+
+			await finish();
+			await flushPromises();
+
+			expect(experimentStore.setChatNudge).not.toHaveBeenCalled();
+			expect(mockShowMessage).toHaveBeenCalledWith(
 				expect.objectContaining({ title: 'Running low on Gateway credits' }),
 			);
 		},

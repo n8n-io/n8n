@@ -134,8 +134,14 @@ const availableActions = computed(() => {
 	const actions: ChecklistAction[] = [];
 	const suggestedActionSettings = cachedSettings.value?.suggestedActions ?? {};
 
+	// "Ignore all" from before this item did not store it. Then all the other types are ignored.
+	const isCreditsItemIgnored =
+		!!suggestedActionSettings.gatewayCredits?.ignored ||
+		actionTypes.every(
+			(type) => type === 'gatewayCredits' || suggestedActionSettings[type]?.ignored,
+		);
 	// Listed first: running out of credits stops the production runs.
-	if (gatewayCreditsItem.value && !suggestedActionSettings.gatewayCredits?.ignored) {
+	if (gatewayCreditsItem.value && !isCreditsItemIgnored) {
 		actions.push({ id: 'gatewayCredits', ...gatewayCreditsItem.value });
 	}
 

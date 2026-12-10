@@ -149,7 +149,9 @@ const handleIgnoreClick = (actionId: string) => {
 									size="small"
 									theme="text"
 									underline
+									href="#"
 									data-test-id="suggested-action-label"
+									@click.prevent.stop="handleActionClick(action)"
 								>
 									{{ action.actionLabel }}
 								</N8nLink>

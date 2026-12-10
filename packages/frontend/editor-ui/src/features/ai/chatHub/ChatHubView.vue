@@ -802,22 +802,24 @@ function onFilesDropped(files: File[]) {
 						</div>
 
 						<div v-if="!showWelcomeScreen" :class="$style.promptContainer">
-							<div v-if="lowBalanceNudge.nudge.value" :class="$style.lowBalanceCardSlot">
+							<div :class="$style.aboveInput">
+								<N8nIconButton
+									v-if="!arrivedState.bottom && !isNewSession"
+									variant="outline"
+									icon="arrow-down"
+									:class="$style.scrollToBottomButton"
+									:title="i18n.baseText('chatHub.chat.scrollToBottom')"
+									@click="scrollToBottom(true)"
+								/>
 								<LowBalanceChatCard
+									v-if="lowBalanceNudge.nudge.value"
+									:class="$style.lowBalanceCard"
 									:nudge="lowBalanceNudge.nudge.value"
 									subject="agent"
 									source="n8n_chat"
 									@dismiss="lowBalanceNudge.dismiss"
 								/>
 							</div>
-							<N8nIconButton
-								v-else-if="!arrivedState.bottom && !isNewSession"
-								variant="outline"
-								icon="arrow-down"
-								:class="$style.scrollToBottomButton"
-								:title="i18n.baseText('chatHub.chat.scrollToBottom')"
-								@click="scrollToBottom(true)"
-							/>
 
 							<ChatHubPrompt
 								ref="inputRef"
@@ -1001,17 +1003,28 @@ function onFilesDropped(files: File[]) {
 	}
 }
 
-.lowBalanceCardSlot {
+/* Stacks the scroll button above the low-balance card, so the card does not hide it */
+.aboveInput {
 	position: absolute;
 	bottom: 100%;
 	inset-inline: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
 	padding-inline: inherit;
+	pointer-events: none;
+
+	> * {
+		pointer-events: auto;
+	}
+}
+
+.lowBalanceCard {
+	align-self: stretch;
 }
 
 .scrollToBottomButton {
-	position: absolute;
-	bottom: calc(100% + var(--spacing--md));
-	left: auto;
+	margin-bottom: var(--spacing--md);
 	box-shadow: 0 4px 12px 0 rgba(0, 0, 0, 0.15);
 	border-radius: 50%;
 }

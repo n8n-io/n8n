@@ -27,6 +27,7 @@ import { useBuilderStore } from '@/features/ai/assistant/builder.store';
 import { useLowBalanceRunToast } from '@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceRunToast';
 import { useLowBalanceChatNudge } from '@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceChatNudge';
 import { useLogsStore } from '@/app/stores/logs.store';
+import { useChatHubPanelStore } from '@/features/ai/chatHub/chatHubPanel.store';
 import {
 	WORKFLOW_ERROR_NUDGE_TOAST_CUSTOM_CLASS,
 	dismissWorkflowErrorNudge,
@@ -165,7 +166,7 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 
 	// A run from the canvas chat shows the low-balance card in the chat, not the toast.
 	// It also covers failed runs, because an empty balance stops the run.
-	const isCanvasChatRun = !!walletRefresh && isChatTriggerRun(documentId);
+	const isCanvasChatRun = !!walletRefresh && isCanvasChatOpen() && isChatTriggerRun(documentId);
 	if (walletRefresh && isCanvasChatRun && !suppressExecutionSuccessToasts) {
 		const reply = {
 			chatKey: useLogsStore().chatSessionId,
@@ -234,7 +235,12 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 	continueEvaluationLoop(execution, options);
 }
 
-/** Whether the chat trigger started the run, which means the canvas chat sent it. */
+/** Whether the chat of the logs panel is open. The floating chat window replaces it when open. */
+function isCanvasChatOpen(): boolean {
+	return useLogsStore().isOpen && !useChatHubPanelStore().isOpen;
+}
+
+/** Whether the chat trigger started the run. */
 function isChatTriggerRun(documentId: WorkflowDocumentId): boolean {
 	const runData =
 		useWorkflowExecutionStateStore(documentId).activeExecution?.data?.resultData?.runData;
