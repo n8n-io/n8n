@@ -1,8 +1,8 @@
 # @n8n/backend-module-model-usage
 
 Records each model call that the instance makes: the model, the tokens, an estimated cost and
-who made the call. Capture points in other packages report calls through
-`@n8n/ai-utilities/model-usage`. This module receives the records, stores them and serves them.
+who made the call. Capture points in other packages will report the calls, and this module will
+receive the records, store them and serve them.
 
 The module is a shell for now. Later changes add the storage, the pricing and the endpoints.
 
