@@ -12,6 +12,7 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import type { Scope } from '@n8n/permissions';
+import { i18n, i18nInstance } from '@n8n/i18n';
 import { generateScimToken, getScimConfig, setScimEnabled } from '@n8n/rest-api-client/api/scim';
 
 const renderView = createComponentRenderer(SettingsSso);
@@ -51,6 +52,12 @@ vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({
 		showError,
 		showMessage,
+	}),
+}));
+
+vi.mock('@n8n/composables/useClipboard', () => ({
+	useClipboard: () => ({
+		copy: vi.fn().mockResolvedValue(undefined),
 	}),
 }));
 
@@ -1038,6 +1045,204 @@ describe('SettingsSso View', () => {
 			);
 			expect(setScimEnabled).not.toHaveBeenCalled();
 			vi.mocked(getScimConfig).mockResolvedValue(savedScimConfig);
+		});
+	});
+
+	// IAM-1971: Labels, help text, error text, copy toast, and toggle options in
+	// OidcSettingsForm.vue are hardcoded in English instead of using i18n.
+	describe('Localization', () => {
+		const TEST_LOCALE = 'test-locale';
+		const LOCALIZED_PREFIX = '[L10N] ';
+		const originalLocale = i18nInstance.global.locale.value;
+
+		const createLocalizedMessages = (messages: Record<string, unknown>): Record<string, unknown> =>
+			Object.fromEntries(
+				Object.entries(messages).map(([key, value]) => {
+					if (typeof value === 'string') {
+						if (value.startsWith('@:')) {
+							return [key, value];
+						}
+						return [
+							key,
+							value
+								.split(' | ')
+								.map((part) => `${LOCALIZED_PREFIX}${part}`)
+								.join(' | '),
+						];
+					}
+					if (value && typeof value === 'object') {
+						return [key, createLocalizedMessages(value as Record<string, unknown>)];
+					}
+					return [key, value];
+				}),
+			);
+
+		const getSelectOptionLabels = async (selectContainer: HTMLElement): Promise<string[]> => {
+			const combobox = within(selectContainer).getByRole('combobox');
+			await userEvent.click(combobox);
+			const listboxId = combobox.getAttribute('aria-controls');
+			const listbox = await waitFor(() => {
+				const element = listboxId ? document.getElementById(listboxId) : null;
+				if (!element) {
+					throw new Error('Select listbox not found');
+				}
+				return element;
+			});
+			return within(listbox)
+				.getAllByRole('option')
+				.map((option) => option.textContent?.trim() ?? '');
+		};
+
+		const renderOidcForm = async () => {
+			ssoStore.isEnterpriseSamlEnabled = true;
+			ssoStore.isEnterpriseOidcEnabled = true;
+			ssoStore.selectedAuthProtocol = SupportedProtocols.SAML;
+			ssoStore.oidc = {
+				loginEnabled: false,
+				loginUrl: 'https://n8n.example.com/rest/sso/oidc/login',
+				callbackUrl: 'https://n8n.example.com/rest/sso/oidc/callback',
+			};
+			ssoStore.getSamlConfig.mockResolvedValue(samlConfig);
+			ssoStore.getOidcConfig.mockResolvedValue({
+				...oidcConfig,
+				clientId: '',
+				clientSecret: '',
+				additionalScopes: '',
+				rpInitiatedLogoutEnabled: false,
+			});
+
+			const utils = renderView();
+
+			// Switch from SAML to OIDC as described in the reproduction steps.
+			const protocolSelect = within(utils.getByTestId('sso-auth-protocol-select')).getByRole(
+				'combobox',
+			);
+			await userEvent.click(protocolSelect);
+			const protocolListboxId = protocolSelect.getAttribute('aria-controls');
+			const protocolListbox = await waitFor(() => {
+				const element = protocolListboxId ? document.getElementById(protocolListboxId) : null;
+				if (!element) {
+					throw new Error('Protocol listbox not found');
+				}
+				return element;
+			});
+			const oidcOption = within(protocolListbox)
+				.getAllByRole('option')
+				.find((option) => option.textContent?.includes('OIDC'));
+			await userEvent.click(oidcOption!);
+			await waitFor(() => expect(utils.getByTestId('oidc-discovery-endpoint')).toBeVisible());
+
+			return utils;
+		};
+
+		beforeEach(() => {
+			const englishMessages = i18nInstance.global.getLocaleMessage('en') as Record<string, unknown>;
+			i18nInstance.global.setLocaleMessage(TEST_LOCALE, createLocalizedMessages(englishMessages));
+			i18nInstance.global.locale.value = TEST_LOCALE;
+			i18n.clearCache();
+		});
+
+		afterEach(() => {
+			i18nInstance.global.locale.value = originalLocale;
+			i18n.clearCache();
+		});
+
+		it('localizes labels, help text, and toggle options in the SAML settings form', async () => {
+			ssoStore.isEnterpriseSamlEnabled = true;
+			ssoStore.isEnterpriseOidcEnabled = true;
+			ssoStore.selectedAuthProtocol = SupportedProtocols.SAML;
+			ssoStore.getSamlConfig.mockResolvedValue(samlConfig);
+
+			const { getByTestId } = renderView();
+			await waitFor(() => expect(getByTestId('sso-provider-url')).toBeVisible());
+
+			const samlForm = getByTestId('sso-content-licensed');
+			const labels = Array.from(samlForm.querySelectorAll('label')).map(
+				(el) => el.textContent?.trim() ?? '',
+			);
+			const helpTexts = Array.from(samlForm.querySelectorAll('small')).map(
+				(el) => el.textContent?.trim() ?? '',
+			);
+
+			expect(labels.length).toBeGreaterThan(0);
+			expect(helpTexts.length).toBeGreaterThan(0);
+			expect(labels.filter((text) => !text.startsWith(LOCALIZED_PREFIX))).toEqual([]);
+			expect(helpTexts.filter((text) => !text.startsWith(LOCALIZED_PREFIX))).toEqual([]);
+
+			const ssoToggleOptions = await getSelectOptionLabels(getByTestId('sso-toggle'));
+			expect(ssoToggleOptions).toHaveLength(2);
+			expect(ssoToggleOptions.filter((text) => !text.startsWith(LOCALIZED_PREFIX))).toEqual([]);
+		});
+
+		it('localizes field and setting labels in the OIDC settings form', async () => {
+			const { getByTestId } = await renderOidcForm();
+
+			const oidcForm = getByTestId('sso-content-licensed');
+			const labels = Array.from(oidcForm.querySelectorAll('label')).map(
+				(el) => el.textContent?.trim() ?? '',
+			);
+
+			expect(labels.length).toBeGreaterThan(0);
+			expect(labels.filter((text) => !text.startsWith(LOCALIZED_PREFIX))).toEqual([]);
+		});
+
+		it('localizes field help text and setting descriptions in the OIDC settings form', async () => {
+			const { getByTestId } = await renderOidcForm();
+
+			const oidcForm = getByTestId('sso-content-licensed');
+			const helpTexts = Array.from(oidcForm.querySelectorAll('small')).map(
+				(el) => el.textContent?.trim() ?? '',
+			);
+
+			expect(helpTexts.length).toBeGreaterThan(0);
+			expect(helpTexts.filter((text) => !text.startsWith(LOCALIZED_PREFIX))).toEqual([]);
+		});
+
+		it('localizes the invalid additional scopes error message', async () => {
+			const { getByTestId } = await renderOidcForm();
+
+			const scopesInput = getByTestId('oidc-additional-scopes');
+			let scopesGroup: HTMLElement | null = scopesInput.parentElement;
+			while (scopesGroup && !scopesGroup.querySelector('small')) {
+				scopesGroup = scopesGroup.parentElement;
+			}
+			expect(scopesGroup).not.toBeNull();
+
+			const defaultHelpText = scopesGroup!.querySelector('small')?.textContent?.trim() ?? '';
+			await userEvent.type(scopesInput, 'groups,roles');
+
+			await waitFor(() => {
+				const errorText = scopesGroup!.querySelector('small')?.textContent?.trim() ?? '';
+				expect(errorText).not.toBe(defaultHelpText);
+			});
+
+			const errorText = scopesGroup!.querySelector('small')?.textContent?.trim() ?? '';
+			expect(errorText).toMatch(/^\[L10N\] /);
+		});
+
+		it('localizes the Redirect URL copied toast notification', async () => {
+			const { getByTestId } = await renderOidcForm();
+
+			const copyInput = within(getByTestId('sso-content-licensed')).getByTestId('copy-input');
+			await userEvent.click(copyInput);
+
+			expect(showMessage).toHaveBeenCalledWith(
+				expect.objectContaining({
+					title: expect.stringMatching(/^\[L10N\] /),
+					type: 'success',
+				}),
+			);
+		});
+
+		it.each([
+			['SSO toggle', 'sso-oidc-toggle'],
+			['identity provider logout toggle', 'sso-oidc-logout-toggle'],
+		])('localizes Enabled and Disabled options for the OIDC %s', async (_name, toggleTestId) => {
+			const { getByTestId } = await renderOidcForm();
+
+			const toggleOptions = await getSelectOptionLabels(getByTestId(toggleTestId));
+			expect(toggleOptions).toHaveLength(2);
+			expect(toggleOptions.filter((text) => !text.startsWith(LOCALIZED_PREFIX))).toEqual([]);
 		});
 	});
 });
