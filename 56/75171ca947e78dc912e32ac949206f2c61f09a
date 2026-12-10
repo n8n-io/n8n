@@ -1,0 +1,14 @@
+packages/@n8n/config/src/configs/agents.config.ts
+  h_8a472ace01776f 127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5675171ca947e78dc912e32ac949206f2c61f09a",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
