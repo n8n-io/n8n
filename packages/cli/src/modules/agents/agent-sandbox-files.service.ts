@@ -1,6 +1,7 @@
 import { CORE_WORKSPACE_TOOL_NAMES, type Workspace } from '@n8n/agents';
 import {
 	AGENT_SANDBOX_FILES_FLAG,
+	INSTANCE_AI_SANDBOX_FILES_FLAG,
 	MAX_AGENT_CHAT_ATTACHMENT_FILENAME_LENGTH,
 	type AgentToolOutputFile,
 } from '@n8n/api-types';
@@ -146,6 +147,13 @@ export class AgentSandboxFilesService {
 	/** The sandbox files feature waits for its UX. Off by default. */
 	async isEnabled(): Promise<boolean> {
 		return (await this.postHogClient.getFeatureFlagForInstance(AGENT_SANDBOX_FILES_FLAG)) === true;
+	}
+
+	/** The sandbox files of the Assistant have their own flag. Off by default. */
+	async isEnabledForAssistant(): Promise<boolean> {
+		return (
+			(await this.postHogClient.getFeatureFlagForInstance(INSTANCE_AI_SANDBOX_FILES_FLAG)) === true
+		);
 	}
 
 	/** The largest import into a workspace, in bytes. */

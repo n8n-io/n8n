@@ -40,6 +40,22 @@ describe('AgentSandboxFilesService', () => {
 		);
 	});
 
+	describe('feature flags', () => {
+		const flags = (on: string) => (flag: string) => Promise.resolve(flag === on);
+
+		it('gates project agents and the Assistant on separate flags', async () => {
+			postHogClient.getFeatureFlagForInstance.mockImplementation(flags('137_agent_sandbox_files'));
+			await expect(service.isEnabled()).resolves.toBe(true);
+			await expect(service.isEnabledForAssistant()).resolves.toBe(false);
+
+			postHogClient.getFeatureFlagForInstance.mockImplementation(
+				flags('170_assistant_sandbox_files'),
+			);
+			await expect(service.isEnabled()).resolves.toBe(false);
+			await expect(service.isEnabledForAssistant()).resolves.toBe(true);
+		});
+	});
+
 	describe('list', () => {
 		it('lists the files of outputs/ with the hashes from the sandbox', async () => {
 			executeCommand.mockResolvedValue({

@@ -1153,12 +1153,12 @@ export class SystemAgentExecutionService {
 		};
 	}
 
-	/** The sandbox files of project agents, with the same flag and caps. Set only when the flag is on. */
+	/** The sandbox files of project agents, with the same caps. Set only when the Assistant flag is on. */
 	private async sandboxFilesOf(
 		thread: AgentExecutionThread,
 		resourceId: string,
 	): Promise<Pick<SystemAgentStartTurn, 'sandboxFiles'>> {
-		if (!(await this.sandboxFiles.isEnabled())) return {};
+		if (!(await this.sandboxFiles.isEnabledForAssistant())) return {};
 		return {
 			sandboxFiles: {
 				maxImportBytes: this.sandboxFiles.maxImportBytes,

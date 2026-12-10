@@ -120,7 +120,7 @@ interface SystemAgentTurnBase<TLease> {
 	): Promise<SystemAgentStoredWorkflowFile | SystemAgentSkippedFile | undefined>;
 	/**
 	 * The sandbox files of project agents, for this turn. It is set only when
-	 * the sandbox files flag is on.
+	 * the Assistant sandbox files flag is on.
 	 */
 	sandboxFiles?: SystemAgentSandboxFiles;
 	/**
