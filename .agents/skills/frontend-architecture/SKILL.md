@@ -98,9 +98,9 @@ items/                # a feature folder in editor-ui, or src/ of a module
   composables/
     useItems.ts       # items, filters, sort, visibleItems, save, isLoading, error
   components/
-    ItemsFilters.vue  # reads and sets the filters
-    ItemsTable.vue    # shows visibleItems, sets the sort
-  views/ItemsView.vue # calls useItems() one time, gives it to the components
+    ItemsFilters/ItemsFilters.vue  # reads and sets the filters
+    ItemsTable/ItemsTable.vue      # shows visibleItems, sets the sort
+  views/ItemsView/ItemsView.vue    # calls useItems() one time, gives it to the components
 ```
 
 - Do not split an entity by verb. `useItemsFilter`, `useItemsSort` and
@@ -132,7 +132,8 @@ items/                # a feature folder in editor-ui, or src/ of a module
   [references/state.md](references/state.md).
 - `n8n:unit-testing` decides which new composables and utils get tests, and
   where the test files go.
-- Put new files next to their user. For the exact place, read
+- Put new files next to their user. In editor-ui, each new component gets
+  its own folder. For the exact place, read
   [references/placement.md](references/placement.md).
 
 ## 3. What a `.vue` file can do

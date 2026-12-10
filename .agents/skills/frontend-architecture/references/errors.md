@@ -26,5 +26,8 @@ component calls a store action directly, the component decides.
   `app/plugins/sentry.ts` captures the `error` level, and its `beforeSend`
   drops some network errors. Do not add a second `captureException` for the
   same error.
+- Do not use `handleError` from `app/composables/useErrorHandler.ts` in new
+  code. It calls `console.error` and `captureException`, so Sentry gets the
+  error two times. Use `useToast().showError` and one `console.error`.
 - Reset the loading flag in `finally`.
 - Do not show an error from a late response when the input changed.

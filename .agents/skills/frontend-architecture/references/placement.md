@@ -31,10 +31,11 @@ Read this when you create a file and its place is not clear.
    - Several sub-features of one group: `features/<group>/shared/`.
    - Several editor-ui features: `features/shared/<topic>/`.
    - editor-ui and a module, or two modules: a package.
-4. **Does it have n8n domain logic?**
-   - No, and step 3 found users in more than one feature: a package.
-     `@n8n/composables`, `@n8n/frontend-utils`, or `@n8n/design-system` for
-     pure UI.
+4. **Which package?** Only when step 3 found users in editor-ui and a
+   module, or in two modules. Code that only editor-ui features share stays
+   in `features/shared/`, also when it has no n8n domain logic.
+   - No n8n domain logic: `@n8n/composables`, `@n8n/frontend-utils`, or
+     `@n8n/design-system` for pure UI.
 
 Choose the place of a new file by its users now. Move existing code only as
 SKILL.md section 5 says. Do not share code in advance. Two copies of a small function are better than a shared file with one
@@ -44,9 +45,10 @@ Do not add new shared helpers to `editor-ui/src/app`. It is the shell.
 
 ## A component folder
 
-Give a new component its own folder only when it has private files: a
-composable, utils, or children that only it uses. Otherwise put it in the
-`components/` folder next to its siblings.
+In editor-ui, give each new component its own folder. The folder holds the
+component, its test, and the files that only it uses: a composable, utils,
+or child components. Do not move an old component into a folder (see "Next
+to an old file").
 
 ```txt
 components/SkillFilters/
@@ -62,7 +64,7 @@ components/SkillFilters/
   the `.vue` file directly. The `src/index.ts` of a module is different: it is
   the public entry of the module.
 - Create only the files that the component needs.
-- In a module, obey the layout of the module guide.
+- In a module, obey the flat layout of the module guide.
 
 ## Next to an old file
 
@@ -80,8 +82,9 @@ views/
       useExternalUpdateNotice.test.ts
 ```
 
-If the old component already has its own folder, add the new files in that
-folder or in its `components/` folder.
+If the old component already has its own folder, put the folder of the new
+component in its `components/` folder:
+`WorkflowSettings/components/ErrorEmailSetting/ErrorEmailSetting.vue`.
 
 ## A feature folder in editor-ui
 

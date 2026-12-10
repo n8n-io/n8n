@@ -69,8 +69,7 @@ components/WorkflowSettings/
     TimeoutSection/
       TimeoutSection.vue          # defineModel() on its part of the draft
     CredentialResolverSection/
-      CredentialResolverSection.vue
-      useCredentialResolvers.ts   # loads its own options
+      CredentialResolverSection.vue # calls useCredentialResolvers from features/resolvers
 ```
 
 ## Props hub
