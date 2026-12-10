@@ -1,0 +1,98 @@
+packages/@n8n/api-types/src/dto/assistant/__tests__/assistant-usage-query.dto.test.ts
+  h_52a137d26d774c 1-69
+packages/@n8n/api-types/src/dto/assistant/assistant-usage-query.dto.ts
+  h_52a137d26d774c 1-56
+packages/@n8n/api-types/src/dto/index.ts
+  h_52a137d26d774c 89-94
+packages/@n8n/api-types/src/index.ts
+  h_52a137d26d774c 886-893
+packages/@n8n/api-types/src/schemas/assistant-usage.schema.ts
+  h_52a137d26d774c 1-67
+packages/@n8n/permissions/src/__tests__/__snapshots__/scope-information.test.ts.snap
+  h_52a137d26d774c 228
+packages/@n8n/permissions/src/constants.ee.ts
+  h_52a137d26d774c 128
+packages/@n8n/permissions/src/roles/scopes/global-scopes.ee.ts
+  h_52a137d26d774c 216
+packages/cli/src/modules/instance-ai/assistant-usage/__tests__/assistant-usage.controller.test.ts
+  h_52a137d26d774c 1-123
+packages/cli/src/modules/instance-ai/assistant-usage/__tests__/assistant-usage.repository.integration.test.ts
+  h_52a137d26d774c 13,18-29,37,218-489
+packages/cli/src/modules/instance-ai/assistant-usage/__tests__/assistant-usage.service.test.ts
+  h_52a137d26d774c 185-244
+packages/cli/src/modules/instance-ai/assistant-usage/assistant-usage.controller.ts
+  h_52a137d26d774c 1-77
+packages/cli/src/modules/instance-ai/assistant-usage/assistant-usage.service.ts
+  h_52a137d26d774c 1-7,14,62-65,133-164,193-226
+packages/cli/src/modules/instance-ai/assistant-usage/database/assistant-usage.repository.ts
+  h_52a137d26d774c 1-9,11-12,22-34,59-147,152-158,160,205-312,320-334
+packages/cli/src/modules/instance-ai/instance-ai.module.ts
+  h_52a137d26d774c 67
+packages/frontend/@n8n/frontend-constants/src/views.ts
+  h_52a137d26d774c 89
+packages/frontend/@n8n/frontend-module-sdk/src/capabilities/assistantUsageAvailable.ts
+  h_52a137d26d774c 1-13
+packages/frontend/@n8n/frontend-module-sdk/src/capabilities/index.ts
+  h_52a137d26d774c 2
+packages/frontend/@n8n/frontend-module-sdk/src/types/component.ts
+  h_52a137d26d774c 56-57,75-76
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_52a137d26d774c 7961-7996,9338-9341
+packages/frontend/editor-ui/src/app/capabilities.manifest.test.ts
+  h_52a137d26d774c 29,417-425
+packages/frontend/editor-ui/src/app/capabilities.manifest.ts
+  h_52a137d26d774c 35,227-228,251
+packages/frontend/editor-ui/src/app/componentSlots.manifest.test.ts
+  h_52a137d26d774c 34
+packages/frontend/editor-ui/src/app/componentSlots.manifest.ts
+  h_52a137d26d774c 114-120
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/AssistantUsage.test.ts
+  h_52a137d26d774c 1-297
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/AssistantUsageUsersTable.test.ts
+  h_52a137d26d774c 1-99
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/SettingsInstanceAiView.test.ts
+  h_52a137d26d774c 9,1904-1978
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/assistantUsage.api.test.ts
+  h_52a137d26d774c 1-54
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/instanceAiSettings.store.test.ts
+  h_52a137d26d774c 146-183
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantUsage.api.ts
+  h_52a137d26d774c 1-51
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/usage/AssistantUsage.vue
+  h_52a137d26d774c 1-260
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/usage/AssistantUsageCharts.vue
+  h_52a137d26d774c 1-323
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/usage/AssistantUsageUsersTable.vue
+  h_52a137d26d774c 1-212
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/usage/usageFormat.ts
+  h_52a137d26d774c 1-35
+packages/frontend/editor-ui/src/features/ai/instanceAi/instanceAiSettings.store.ts
+  h_52a137d26d774c 157-163,525
+packages/frontend/editor-ui/src/features/ai/instanceAi/views/SettingsInstanceAiView.vue
+  h_52a137d26d774c 10,32,80-83,878-901
+packages/modules/insights/frontend/src/components/InsightsAssistantView.test.ts
+  h_52a137d26d774c 1-34
+packages/modules/insights/frontend/src/components/InsightsAssistantView.vue
+  h_52a137d26d774c 1-43
+packages/modules/insights/frontend/src/components/InsightsDashboard.vue
+  h_52a137d26d774c 20,214
+packages/modules/insights/frontend/src/components/InsightsHeader.test.ts
+  h_52a137d26d774c 1-70
+packages/modules/insights/frontend/src/components/InsightsHeader.vue
+  h_52a137d26d774c 1-81
+packages/modules/insights/frontend/src/insights.module.test.ts
+  h_52a137d26d774c 2,61-87
+packages/modules/insights/frontend/src/insights.module.ts
+  h_52a137d26d774c 2,6,43-52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "91220ab6fe2ceeb8028bc83aa84c222c519164a2",
+  "prompts": {},
+  "humans": {
+    "h_52a137d26d774c": {
+      "author": "Matsuuu <matias.huhta@n8n.io>"
+    }
+  }
+}
