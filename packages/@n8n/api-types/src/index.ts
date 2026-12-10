@@ -10,6 +10,7 @@ export type * from './service-accounts';
 export * from './consent';
 export type * from './api-keys';
 export type * from './community-node-types';
+export * from './oauth';
 export type * from './quick-connect';
 export * from './agents/index';
 export * from './skills/index';

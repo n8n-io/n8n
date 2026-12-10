@@ -1,3 +1,4 @@
+import { isOAuth2ErrorCode } from '@n8n/api-types';
 import { LockNamespace, LockService, Logger, SingleFlightLease } from '@n8n/backend-common';
 import {
 	OutboundHttp,
@@ -746,8 +747,37 @@ export class OauthService {
 		return tokenData;
 	}
 
-	renderCallbackError(res: Response, message: string, reason?: string) {
-		res.render('oauth-error-callback', { error: { message, reason } });
+	renderCallbackError(res: Response, message: string, reason?: string, code?: string) {
+		const safeCode = isOAuth2ErrorCode(code) ? code : undefined;
+		res.render('oauth-error-callback', {
+			error: { message, reason, ...(safeCode ? { code: safeCode } : {}) },
+		});
+	}
+
+	/**
+	 * Extract the provider's OAuth2 error code and description from an `AuthError`.
+	 * `Logger.serializeError` drops `AuthError.body`, so callers log both fields as
+	 * top-level metadata while only `errorCode` is passed to the callback error page.
+	 */
+	extractOAuthErrorDetails(error: Error): {
+		errorCode?: string;
+		errorDescription?: string;
+	} {
+		if (!(error instanceof OAuth2AuthError) || !isRecord(error.body)) {
+			return {};
+		}
+
+		const details: { errorCode?: string; errorDescription?: string } = {};
+		if (typeof error.body.error === 'string' && error.body.error.length > 0) {
+			details.errorCode = error.body.error;
+		}
+		if (
+			typeof error.body.error_description === 'string' &&
+			error.body.error_description.length > 0
+		) {
+			details.errorDescription = error.body.error_description;
+		}
+		return details;
 	}
 
 	/**
@@ -778,8 +808,7 @@ export class OauthService {
 	 */
 	extractCallbackErrorReason(error: Error): string | undefined {
 		if (error instanceof OAuth2AuthError) {
-			const errorCode = (error.body as { error?: unknown } | undefined)?.error;
-			return typeof errorCode === 'string' && errorCode.length > 0 ? errorCode : undefined;
+			return this.extractOAuthErrorDetails(error).errorCode;
 		}
 
 		const causes: string[] = [];
