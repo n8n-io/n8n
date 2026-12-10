@@ -1,0 +1,22 @@
+packages/cli/src/modules/oauth-server/__tests__/oauth-server.service.test.ts
+  s_bc8c702bc683f3::t_303625fbabd525 163-178
+  s_bc8c702bc683f3::t_20013684d1aecb 179-180
+packages/cli/src/modules/oauth-server/oauth-server.service.ts
+  s_bc8c702bc683f3::t_303625fbabd525 184-187
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "966ab811c61b75116212ab852d68b14aa491c3be",
+  "prompts": {},
+  "sessions": {
+    "s_bc8c702bc683f3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a087ce62-0d73-438b-beff-a537416206c9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}

@@ -1,17 +1,9 @@
-packages/cli/src/modules/n8n-packages/io/directory/package-directory-inventory-reader.ts
-  s_1103d5499e4586::t_e4a5271afe1b38 304-306
-packages/@n8n/api-types/src/dto/promotions/promotion-preview.dto.ts
-  s_1103d5499e4586::t_89a5be7126761a 7,255
-packages/cli/src/public-api/v1/shared/spec/schemas/promotionApplyCheck.generated.yml
-  ai_agent 110
-packages/cli/src/public-api/v1/shared/spec/schemas/promotionResourceDetail.generated.yml
-  ai_agent 526,559
 packages/cli/src/modules/n8n-packages/engine/n8n-package-parser.ts
-  s_1103d5499e4586::t_e4a5271afe1b38 242,532-534
-packages/@n8n/api-types/src/dto/promotions/promotion-apply-check.dto.ts
-  s_1103d5499e4586::t_89a5be7126761a 47,51-52,54-56,60,65,67,69,71,74,81
+  s_664fd464efa02a::t_2a348f925cbde7 569,571
+packages/cli/src/modules/n8n-packages/io/__tests__/package-directory-inventory-reader.test.ts
+  s_664fd464efa02a::t_d8246023d11666 55
 packages/cli/src/modules/n8n-packages/n8n-packages.types.ts
-  s_1103d5499e4586::t_89a5be7126761a 131
+  s_664fd464efa02a::t_d8246023d11666 2-8,280-282,303-308,327-330,348-353,356-360,375-376,421-424,463-472,477,608,751,969,974
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -19,11 +11,11 @@ packages/cli/src/modules/n8n-packages/n8n-packages.types.ts
   "base_commit_sha": "f9d7c96b00afb6aaf8805ae19fb9af07ffba0e7c",
   "prompts": {},
   "sessions": {
-    "s_1103d5499e4586": {
+    "s_664fd464efa02a": {
       "agent_id": {
         "tool": "claude",
-        "id": "f01f0faf-c5f1-4305-8112-b06320b89001",
-        "model": "claude-sonnet-5-5"
+        "id": "ee5f7d67-648a-442a-b5b1-3de057d84bd1",
+        "model": "claude-opus-5-5"
       },
       "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
     }

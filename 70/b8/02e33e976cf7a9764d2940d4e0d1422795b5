@@ -1,0 +1,18 @@
+packages/cli/src/modules/agents/tools/__tests__/instrumented-run-guard.test.ts
+  h_8a472ace01776f 11-12,15-17,27,33,37-39
+packages/cli/src/modules/agents/tools/__tests__/workflow-tool-factory.test.ts
+  h_8a472ace01776f 467-471,473,475-479
+packages/cli/src/modules/agents/tools/instrumented-run-guard.ts
+  h_8a472ace01776f 19-20,42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "70b802e33e976cf7a9764d2940d4e0d1422795b5",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

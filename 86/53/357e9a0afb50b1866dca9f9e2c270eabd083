@@ -1,0 +1,63 @@
+packages/cli/src/modules/mcp/tools/schemas.ts
+  s_fcc1e84c24c1b9::t_640913db0776fa 1
+  s_fcc1e84c24c1b9::t_391a2afb322f78 186
+packages/cli/src/services/__tests__/active-workflows.service.test.ts
+  s_fcc1e84c24c1b9::t_8a0848848ddc33 1
+  s_fcc1e84c24c1b9::t_6988d35c02cd84 123
+  s_fcc1e84c24c1b9::t_a74a8007f6f5fe 119-120,158
+  s_fcc1e84c24c1b9::t_7b20b637e504df 12
+packages/cli/src/workflows/workflows.controller.ts
+  s_fcc1e84c24c1b9::t_b14316da216e6c 646
+  s_fcc1e84c24c1b9::t_0118eeb3301f11 13
+packages/cli/test/integration/public-api/workflow-publication-status.test.ts
+  s_fcc1e84c24c1b9::t_2cf9bcb25e6ca1 168,171
+  s_fcc1e84c24c1b9::t_4d3ced503aeaf0 108,111
+  s_fcc1e84c24c1b9::t_8af5b03581a46b 188,190
+  s_fcc1e84c24c1b9::t_f770f01ae7b9ea 148,151
+  s_fcc1e84c24c1b9::t_fcd81de4e20432 127,130
+packages/@n8n/api-types/src/index.ts
+  s_fcc1e84c24c1b9::t_5480126b0ed4e8 359-360
+packages/frontend/editor-ui/src/app/stores/workflows.store.ts
+  s_fcc1e84c24c1b9::t_0628f4082bcabf 365-366
+  s_fcc1e84c24c1b9::t_3b5c229e632d6d 28
+packages/cli/src/workflows/publication/workflow-publication-status.service.ts
+  s_fcc1e84c24c1b9::t_6988d35c02cd84 67,75,95,98,135,185
+  s_fcc1e84c24c1b9::t_a74a8007f6f5fe 123
+  s_fcc1e84c24c1b9::t_44ab7d56b9531e 1-5
+  s_fcc1e84c24c1b9::t_1cf9c97ddcb3e2 51
+  s_fcc1e84c24c1b9::t_b84ffac66b0f57 63
+packages/@n8n/api-types/src/dto/workflows/workflow-publication-status-public.dto.ts
+  s_fcc1e84c24c1b9::t_d171eb8e777c3b 40-42
+  s_fcc1e84c24c1b9::t_289de2f076dd62 30-32
+packages/@n8n/api-types/src/schemas/workflow-publication-status.schema.ts
+  s_fcc1e84c24c1b9::t_7a7fb093b69a7e 36-42
+packages/cli/src/workflows/publication/__tests__/workflow-publication-status.service.test.ts
+  s_fcc1e84c24c1b9::t_92ebe29dba31b0 683,686,689
+packages/cli/test/integration/workflows/workflows.controller.publication-status.test.ts
+  s_fcc1e84c24c1b9::t_e149e3b5c8baab 78,81
+packages/cli/src/modules/mcp/tools/publish-workflow.tool.ts
+  s_fcc1e84c24c1b9::t_2d3fe11ea0c3b8 17
+  s_fcc1e84c24c1b9::t_15c0e05dfbec9b 2
+  s_fcc1e84c24c1b9::t_6988d35c02cd84 51
+packages/cli/src/public-api/v1/controllers/workflows.public.controller.ts
+  s_fcc1e84c24c1b9::t_11bd7c8986a3d5 30
+  s_fcc1e84c24c1b9::t_cfaf1e0904080e 263,266,269
+packages/cli/src/public-api/v1/handlers/workflows/spec/paths/getWorkflowPublicationStatus.generated.yml
+  s_fcc1e84c24c1b9::t_0d02b0962287ac 34-37,46-49,75,78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8653357e9a0afb50b1866dca9f9e2c270eabd083",
+  "prompts": {},
+  "sessions": {
+    "s_fcc1e84c24c1b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "75fae084-7c01-4817-93d2-d21b10f6d495",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}

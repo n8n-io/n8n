@@ -1,0 +1,36 @@
+packages/cli/src/modules/agents/agent-runtime-reconstruction.service.ts
+  h_23d60aac2fe72e 1549-1551,1553-1561
+packages/cli/src/modules/agents/approval/__tests__/approval-description.test.ts
+  h_23d60aac2fe72e 17-36,89-108,127
+packages/cli/src/modules/agents/approval/approval-description.ts
+  h_23d60aac2fe72e 4,6,9-10,24-26,29,39,68-72
+packages/cli/src/modules/agents/builder/__tests__/agents-builder-guidance.test.ts
+  h_23d60aac2fe72e 44-51
+packages/cli/src/modules/agents/builder/prompts/config-rules.prompt.ts
+  h_23d60aac2fe72e 80-83
+packages/cli/test/integration/agents/cassettes/n8n-chat-production/allows-only-the-session-owner-to-cancel-a-suspended-run.json
+  h_23d60aac2fe72e 6
+packages/cli/test/integration/agents/cassettes/n8n-chat-production/suspends-a-tool-call-and-resumes-it-only-for-the-session-owner.json
+  h_23d60aac2fe72e 6,16
+packages/cli/test/integration/agents/n8n-chat-production.model.test.ts
+  h_23d60aac2fe72e 337,339-345,374-376
+packages/frontend/editor-ui/src/features/ai/shared/agentsChat/messageMappers.ts
+  h_23d60aac2fe72e 154-155
+packages/frontend/editor-ui/src/features/ai/shared/agentsChat/types.ts
+  h_23d60aac2fe72e 83
+packages/frontend/editor-ui/src/features/ai/shared/components/ToolApprovalCard.test.ts
+  h_23d60aac2fe72e 68,71,79
+packages/frontend/editor-ui/src/features/ai/shared/components/ToolApprovalCard.vue
+  h_23d60aac2fe72e 104-106
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e4f35f452a87f5ed6965cc7e01e2f58ade2c651e",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

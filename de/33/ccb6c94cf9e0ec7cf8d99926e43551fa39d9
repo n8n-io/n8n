@@ -1,0 +1,25 @@
+packages/@n8n/nodes-langchain/nodes/vendors/CustomModelEndpoint/__schema__/v1.0.0/output.apiFormat-responses.json
+  s_b2c8dff9da12f0::t_6445b69bc8e55d 29
+packages/@n8n/nodes-langchain/nodes/vendors/CustomModelEndpoint/test/CustomModelEndpoint.node.test.ts
+  s_b2c8dff9da12f0::t_949592f31cb9bf 1050-1054,1074-1076
+  s_b2c8dff9da12f0::t_12dc0da0852f3a 10,16
+  s_b2c8dff9da12f0::t_56c7270e4144a2 1046-1049,1055-1073,1077-1134
+  s_b2c8dff9da12f0::t_a4133276ed3270 1
+  s_b2c8dff9da12f0::t_4a1af41532065c 1135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "de33ccb6c94cf9e0ec7cf8d99926e43551fa39d9",
+  "prompts": {},
+  "sessions": {
+    "s_b2c8dff9da12f0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3daee663-6a84-4afa-ac29-c0d42efb43a9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ilfat Mindubaev <ilfat.mindubaev@n8n.io>"
+    }
+  }
+}
