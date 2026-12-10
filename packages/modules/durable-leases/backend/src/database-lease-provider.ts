@@ -77,7 +77,12 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		const leaseSeconds = options.leaseSeconds ?? config.leaseSeconds;
 		try {
 			assertLeaseTimings(
-				{ leaseSeconds, renewSeconds: config.renewSeconds, marginSeconds: config.marginSeconds },
+				{
+					leaseSeconds,
+					renewSeconds: config.renewSeconds,
+					marginSeconds: config.marginSeconds,
+					handoverSeconds: config.handoverSeconds,
+				},
 				`the leaseSeconds option of lease kind "${kind}"`,
 			);
 		} catch (error) {
