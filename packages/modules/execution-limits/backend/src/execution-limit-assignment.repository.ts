@@ -23,12 +23,14 @@ import type {
 	ProjectOfPolicy,
 } from './execution-limits.types';
 
-/** One assignment of a policy to a project, with the values of the policy. */
-export type PolicyAssignmentRow = ExecutionLimits & {
-	projectId: string;
+/** A policy with its values. */
+export type PolicyLimitsRow = ExecutionLimits & {
 	policyId: string;
 	name: string | null;
 };
+
+/** One assignment of a policy to a project, with the values of the policy. */
+export type PolicyAssignmentRow = PolicyLimitsRow & { projectId: string };
 
 class AssignmentTable extends BaseRepository<ExecutionLimitPolicyAssignment> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -38,8 +40,8 @@ class AssignmentTable extends BaseRepository<ExecutionLimitPolicyAssignment> {
 
 /**
  * Reads and writes where the limits of a project or a scope come from: a shared policy, or the
- * project-specific limits. Those limits are a policy with no name and one assignment, and this
- * repository writes and deletes the two together.
+ * scoped limits (project or instance). Each of these is a policy with no name and one assignment,
+ * and this repository writes and deletes the two together.
  */
 @Service()
 export class ExecutionLimitAssignmentRepository {
@@ -125,13 +127,20 @@ export class ExecutionLimitAssignmentRepository {
 		return { items, count };
 	}
 
-	/** Gives each project this policy only, and deletes the project-specific limits it had. */
+	/**
+	 * Gives each project this policy only, and deletes the project-specific limits it had.
+	 * Returns the assignments that it replaced.
+	 */
 	async assignSharedPolicyToProjects(
 		policyId: string,
 		projectIds: string[],
 		ctx: OperationContext,
-	): Promise<void> {
-		await this.deletePolicies(await this.findProjectSpecificPolicyIds(projectIds, ctx), ctx);
+	): Promise<PolicyAssignmentRow[]> {
+		const before = await this.findAssignmentsOfProjects(projectIds, ctx);
+		await this.deletePolicies(
+			before.filter(({ name }) => name === null).map((row) => row.policyId),
+			ctx,
+		);
 
 		const manager = this.table.managerFor(ctx);
 		for (const batch of chunkIds(projectIds)) {
@@ -141,6 +150,8 @@ export class ExecutionLimitAssignmentRepository {
 				batch.map((projectId) => ({ policyId, projectId })),
 			);
 		}
+
+		return before.filter((row) => row.policyId !== policyId);
 	}
 
 	/** Projects with a different policy keep it. */
@@ -164,14 +175,7 @@ export class ExecutionLimitAssignmentRepository {
 	): Promise<string> {
 		const manager = this.table.managerFor(ctx);
 		const [currentId, ...extraIds] = await this.findProjectSpecificPolicyIds([projectId], ctx);
-		const policyId = currentId ?? uuidv7();
-		const values = { name: null, ...limits };
-
-		if (currentId) {
-			await manager.update(ExecutionLimitPolicy, { id: policyId }, values);
-		} else {
-			await manager.insert(ExecutionLimitPolicy, { id: policyId, ...values });
-		}
+		const policyId = await this.writePolicyWithNoName(currentId ?? null, limits, ctx);
 		await this.deletePolicies(extraIds, ctx);
 		await manager.delete(ExecutionLimitPolicyAssignment, { projectId, policyId: Not(policyId) });
 		if (!currentId) await manager.insert(ExecutionLimitPolicyAssignment, { policyId, projectId });
@@ -209,13 +213,58 @@ export class ExecutionLimitAssignmentRepository {
 		const row = await this.table.managerFor(ctx).findOne(ExecutionLimitPolicyScopeAssignment, {
 			where: { scope },
 			select: { policyId: true },
-			order: { policyId: 'ASC' },
 		});
 
 		return row?.policyId ?? null;
 	}
 
-	/** Reads a shared policy or the project-specific limits of a project: a `null` name. */
+	/** The named policy of the scope, with its limits. A scope has one policy. */
+	async findScopePolicy(
+		scope: ExecutionLimitPolicyScope,
+		ctx: OperationContext,
+	): Promise<PolicyLimitsRow | null> {
+		const row = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(ExecutionLimitPolicyScopeAssignment, 'assignment')
+			.innerJoin(ExecutionLimitPolicy, 'policy', 'policy.id = assignment.policyId')
+			.select('policy.id', 'policyId')
+			.addSelect('policy.name', 'name')
+			.addSelect('policy.periodUnit', 'periodUnit')
+			.addSelect('policy.maxExecutions', 'maxExecutions')
+			.where('assignment.scope = :scope', { scope })
+			.andWhere('policy.name IS NOT NULL')
+			.getRawOne<PolicyLimitsRow>();
+
+		return row ?? null;
+	}
+
+	async findInstanceLimits(ctx: OperationContext): Promise<ExecutionLimits | null> {
+		const row = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(ExecutionLimitPolicyScopeAssignment, 'scope')
+			.innerJoin(ExecutionLimitPolicy, 'policy', 'policy.id = scope.policyId')
+			.select('policy.periodUnit', 'periodUnit')
+			.addSelect('policy.maxExecutions', 'maxExecutions')
+			.where('scope.scope = :scope', { scope: 'instance' })
+			.getRawOne<ExecutionLimits>();
+
+		return row ?? null;
+	}
+
+	/**
+	 * Writes the period and the maximum of the instance policy, a policy with no name. Creates the
+	 * policy when the instance has none. Returns the id of the policy.
+	 */
+	async setInstanceLimits(limits: ExecutionLimits, ctx: OperationContext): Promise<string> {
+		const currentId = await this.findScopePolicyId('instance', ctx);
+		const policyId = await this.writePolicyWithNoName(currentId, limits, ctx);
+		// Stryker disable next-line ConditionalExpression: a second replace writes the same scope row.
+		if (!currentId) await this.replaceScopeAssignment(policyId, 'instance', ctx);
+
+		return policyId;
+	}
+
+	/** Reads a shared policy, or scoped limits (project or instance): a `null` name. */
 	async findPolicyRef(policyId: string, ctx: OperationContext): Promise<LimitPolicyRef | null> {
 		const row = await this.table.managerFor(ctx).findOne(ExecutionLimitPolicy, {
 			where: { id: policyId },
@@ -247,6 +296,23 @@ export class ExecutionLimitAssignmentRepository {
 		for (const batch of chunkIds(ids)) {
 			await manager.delete(ExecutionLimitPolicy, { id: In(batch) });
 		}
+	}
+
+	private async writePolicyWithNoName(
+		currentId: string | null,
+		limits: ExecutionLimits,
+		ctx: OperationContext,
+	): Promise<string> {
+		const manager = this.table.managerFor(ctx);
+		const values = { name: null, ...limits };
+		if (currentId) {
+			await manager.update(ExecutionLimitPolicy, { id: currentId }, values);
+			return currentId;
+		}
+
+		const policyId = uuidv7();
+		await manager.insert(ExecutionLimitPolicy, { id: policyId, ...values });
+		return policyId;
 	}
 
 	private async queryAssignments(

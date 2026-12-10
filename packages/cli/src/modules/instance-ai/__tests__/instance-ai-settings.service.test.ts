@@ -1,12 +1,14 @@
-import { DEFAULT_INSTANCE_AI_PERMISSIONS } from '@n8n/api-types';
+import { ALLOWED_DOMAINS, DEFAULT_INSTANCE_AI_PERMISSIONS } from '@n8n/api-types';
 import type { InstanceAiPermissions } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import type { OutboundHttp } from '@n8n/backend-network';
 import { type EventService, type CredentialsFinderService } from '@n8n/backend-services';
-import type { InstanceAiConfig } from '@n8n/config';
+import { InstanceAiConfig } from '@n8n/config';
 import { Person } from '@n8n/db';
 import type { CredentialsEntity, DbLockService, SettingsRepository, User } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { Aws } from 'n8n-nodes-base/credentials/Aws.credentials';
+import { AwsAssumeRole } from 'n8n-nodes-base/credentials/AwsAssumeRole.credentials';
 import { jsonParse } from 'n8n-workflow';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -20,11 +22,13 @@ import {
 	INSTANCE_AI_N8N_SANDBOX_CREDENTIAL_POLICY,
 	type SandboxSettingsService,
 } from '@/services/sandbox-settings.service';
+import { CredentialTypes } from '@/credential-types';
 import type { CredentialsService } from '@/credentials/credentials.service';
 import type { CredentialsOverwrites } from '@/credentials-overwrites';
 import type { InstanceCredentialBroker } from '@/credentials/instance-credential-broker';
 import type { License } from '@/license';
 
+import { AwsBedrockConnection } from '../aws-bedrock-connection';
 import type { InstanceAiCloudBrowserService } from '../browser/instance-ai-cloud-browser.service';
 import { CustomModelEndpointConnection } from '../custom-model-endpoint-connection';
 import { InstanceAiModelService } from '../instance-ai-model.service';
@@ -43,6 +47,7 @@ describe('InstanceAiSettingsService', () => {
 	const globalConfig = mock<{
 		instanceAi: InstanceAiConfig;
 		deployment: { type: string };
+		security: { awsSystemCredentialsAccess: boolean };
 	}>({
 		instanceAi: {
 			model: 'openai/gpt-4',
@@ -60,6 +65,7 @@ describe('InstanceAiSettingsService', () => {
 			n8nSandboxServiceApiKey: '',
 		} as unknown as InstanceAiConfig,
 		deployment: { type: 'default' },
+		security: { awsSystemCredentialsAccess: false },
 	});
 	const operationContext: CredentialOperationContext = {};
 	const dbLockService = mock<DbLockService>();
@@ -97,6 +103,7 @@ describe('InstanceAiSettingsService', () => {
 			cloudBrowserService,
 			credentialsOverwrites,
 			new CustomModelEndpointConnection(mock<OutboundHttp>()),
+			new AwsBedrockConnection(),
 		);
 
 	beforeEach(() => {
@@ -109,7 +116,15 @@ describe('InstanceAiSettingsService', () => {
 		persistedSettingsValue = undefined;
 		logger.scoped.mockReturnValue(logger);
 		Container.set(Logger, logger);
+		Container.set(
+			CredentialTypes,
+			mock<CredentialTypes>({
+				getProperties: (type) =>
+					type === 'aws' ? new Aws().properties : new AwsAssumeRole().properties,
+			}),
+		);
 		Object.assign(globalConfig.instanceAi, {
+			...new InstanceAiConfig(),
 			model: 'openai/gpt-4',
 			modelApiKey: '',
 			modelUrl: '',
@@ -130,8 +145,11 @@ describe('InstanceAiSettingsService', () => {
 			cloudBrowserEnabled: true,
 			utilityModel: '',
 			approvalJudgeModel: '',
+			defaultTrustedDomainsEnabled: true,
+			trustedDomains: [],
 		});
 		globalConfig.deployment.type = 'default';
+		globalConfig.security.awsSystemCredentialsAccess = false;
 		license.isEnterprisePlan.mockReturnValue(false);
 		threadRepository.exists.mockResolvedValue(false);
 		instanceCredentialBroker.listForUse.mockResolvedValue([]);
@@ -2006,6 +2024,111 @@ describe('InstanceAiSettingsService', () => {
 			expect(instanceCredentialBroker.resolveForUse).not.toHaveBeenCalled();
 		});
 
+		it('uses the Bedrock environment variables without resolving stored credentials', async () => {
+			Object.assign(globalConfig.instanceAi, {
+				model: 'aws-bedrock/us.anthropic.claude-opus-4-8',
+				bedrockRegion: 'us-east-1',
+				bedrockAccessKeyId: 'AKIAENV',
+				bedrockSecretAccessKey: 'env-secret',
+			});
+			instanceCredentialBroker.resolveForUse.mockResolvedValue({
+				id: 'stored-model',
+				name: 'Stored model',
+				type: 'openAiApi',
+				data: { apiKey: 'database-key' },
+			});
+
+			await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+				kind: 'aws-bedrock',
+				id: 'aws-bedrock/us.anthropic.claude-opus-4-8',
+				region: 'us-east-1',
+				baseURL: 'https://bedrock-runtime.us-east-1.amazonaws.com',
+				accessKeyId: 'AKIAENV',
+				secretAccessKey: 'env-secret',
+			});
+			expect(instanceCredentialBroker.resolveForUse).not.toHaveBeenCalled();
+			expect((await service.getAdminSettings()).modelEnvConfigured).toBe(true);
+		});
+
+		it.each([
+			[
+				{ bedrockAccessKeyId: 'AKIAENV', bedrockSecretAccessKey: 'env-secret' },
+				'N8N_INSTANCE_AI_BEDROCK_REGION is not set',
+			],
+			[{ bedrockSecretAccessKey: 'env-secret' }, 'N8N_INSTANCE_AI_BEDROCK_REGION is not set'],
+			[{ bedrockSessionToken: 'env-token' }, 'N8N_INSTANCE_AI_BEDROCK_REGION is not set'],
+			[{ bedrockExternalId: 'env-external-id' }, 'N8N_INSTANCE_AI_BEDROCK_REGION is not set'],
+			[
+				{ bedrockEndpoint: 'https://vpce-1.bedrock-runtime.us-east-1.vpce.amazonaws.com' },
+				'N8N_INSTANCE_AI_BEDROCK_REGION is not set',
+			],
+			[{ bedrockRegion: 'us-east-1' }, 'N8N_AWS_SYSTEM_CREDENTIALS_ACCESS_ENABLED=true'],
+			[
+				{ bedrockRegion: 'us-east-1', bedrockAccessKeyId: 'AKIAENV' },
+				'Set both N8N_INSTANCE_AI_BEDROCK_ACCESS_KEY_ID and N8N_INSTANCE_AI_BEDROCK_SECRET_ACCESS_KEY',
+			],
+			[
+				{
+					bedrockRegion: 'us-east-1',
+					bedrockAccessKeyId: 'AKIAENV',
+					bedrockSecretAccessKey: 'env-secret',
+					bedrockRoleArn: 'arn:aws:iam::123456789012:role/bedrock',
+				},
+				'External ID is required',
+			],
+		])(
+			'falls back to saved settings and warns once for incomplete Bedrock variables %j',
+			async (variables, warning) => {
+				Object.assign(globalConfig.instanceAi, {
+					model: 'aws-bedrock/us.anthropic.claude-opus-4-8',
+					...variables,
+				});
+				persistedSettingsValue = JSON.stringify({ modelName: 'eu.anthropic.claude-sonnet-4-5' });
+				instanceCredentialBroker.resolveForUse.mockResolvedValue({
+					id: 'saved-model',
+					name: 'Saved model',
+					type: 'aws',
+					data: { region: 'eu-central-1', accessKeyId: 'AKIASAVED', secretAccessKey: 'saved' },
+				});
+
+				expect((await service.getAdminSettings()).modelEnvConfigured).toBe(false);
+				await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+					kind: 'aws-bedrock',
+					id: 'aws-bedrock/eu.anthropic.claude-sonnet-4-5',
+					region: 'eu-central-1',
+					baseURL: 'https://bedrock-runtime.eu-central-1.amazonaws.com',
+					accessKeyId: 'AKIASAVED',
+					secretAccessKey: 'saved',
+				});
+				expect(logger.warn).toHaveBeenCalledTimes(1);
+				expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining(warning));
+			},
+		);
+
+		it('signs in to Bedrock with the identity of the host once an admin allows it', async () => {
+			Object.assign(globalConfig.instanceAi, {
+				model: 'aws-bedrock/us.anthropic.claude-opus-4-8',
+				bedrockRegion: 'us-east-1',
+			});
+			// Without the permission, the model has no credentials and fails to start
+			await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+				kind: 'aws-bedrock',
+				id: 'aws-bedrock/us.anthropic.claude-opus-4-8',
+				region: 'us-east-1',
+			});
+
+			globalConfig.security.awsSystemCredentialsAccess = true;
+
+			await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+				kind: 'aws-bedrock',
+				id: 'aws-bedrock/us.anthropic.claude-opus-4-8',
+				region: 'us-east-1',
+				baseURL: 'https://bedrock-runtime.us-east-1.amazonaws.com',
+				credentialProvider: expect.any(Function),
+			});
+			expect((await service.getAdminSettings()).modelEnvConfigured).toBe(true);
+		});
+
 		it('reads the admin model name and same-id credential update in one locked snapshot', async () => {
 			instanceCredentialBroker.resolveForUse.mockResolvedValue({
 				id: 'credential-a',
@@ -2666,6 +2789,32 @@ describe('InstanceAiSettingsService', () => {
 			expect((await service.getAdminSettings()).searchEnvConfigured).toBe(true);
 		});
 
+		it('reports the Bedrock sign-in and endpoint variables as environment-managed fields', async () => {
+			Object.assign(globalConfig.instanceAi, {
+				model: 'aws-bedrock/us.anthropic.claude-opus-4-8',
+				bedrockRegion: 'us-east-1',
+				bedrockAccessKeyId: 'AKIAENV',
+				bedrockSecretAccessKey: 'env-secret',
+				bedrockEndpoint: 'https://vpce-1.bedrock-runtime.{region}.vpce.amazonaws.com',
+				// Leftovers of another provider, which a Bedrock model does not read
+				modelApiKey: '',
+				modelUrl: 'https://stale.example.com/v1',
+			});
+
+			expect((await service.getAdminSettings()).envManaged.model).toMatchObject({
+				provider: true,
+				apiKey: true,
+				baseUrl: true,
+			});
+
+			Object.assign(globalConfig.instanceAi, { bedrockSecretAccessKey: '', bedrockEndpoint: '' });
+			expect((await service.getAdminSettings()).envManaged.model).toMatchObject({
+				provider: false,
+				apiKey: false,
+				baseUrl: false,
+			});
+		});
+
 		it('only exposes env-management booleans for server-managed values', async () => {
 			globalConfig.instanceAi.modelApiKey = 'model-secret';
 			globalConfig.instanceAi.braveSearchApiKey = 'search-secret';
@@ -2892,6 +3041,93 @@ describe('InstanceAiSettingsService', () => {
 					data: { url: 'https://gateway.example.com/v1', authentication: 'oauth2', tokenUrl: '' },
 				}),
 			).toThrow('no usable Token URL');
+		});
+
+		it('builds a Bedrock model config from a draft connection of each AWS credential type', () => {
+			expect(
+				service.buildModelConfigForConnection(
+					{
+						type: 'aws',
+						data: {
+							region: 'eu-central-1',
+							accessKeyId: 'AKIAEXAMPLE',
+							secretAccessKey: 'secret',
+							temporaryCredentials: true,
+							sessionToken: 'session',
+							customEndpoints: true,
+							bedrockRuntimeEndpoint: 'https://vpce-1.bedrock-runtime.{region}.vpce.amazonaws.com/',
+						},
+					},
+					'eu.anthropic.claude-sonnet-4-5',
+				),
+			).toEqual({
+				kind: 'aws-bedrock',
+				id: 'aws-bedrock/eu.anthropic.claude-sonnet-4-5',
+				region: 'eu-central-1',
+				accessKeyId: 'AKIAEXAMPLE',
+				secretAccessKey: 'secret',
+				sessionToken: 'session',
+				baseURL: 'https://vpce-1.bedrock-runtime.eu-central-1.vpce.amazonaws.com',
+			});
+
+			expect(
+				service.buildModelConfigForConnection(
+					{
+						type: 'awsAssumeRole',
+						data: {
+							region: 'us-east-1',
+							roleArn: 'arn:aws:iam::123456789012:role/bedrock',
+							externalId: 'external-id',
+							roleSessionName: 'n8n-session',
+							stsAccessKeyId: 'AKIASTS',
+							stsSecretAccessKey: 'sts-secret',
+						},
+					},
+					'us.anthropic.claude-sonnet-4-5',
+				),
+			).toEqual({
+				kind: 'aws-bedrock',
+				id: 'aws-bedrock/us.anthropic.claude-sonnet-4-5',
+				region: 'us-east-1',
+				baseURL: 'https://bedrock-runtime.us-east-1.amazonaws.com',
+				credentialProvider: expect.any(Function),
+			});
+		});
+
+		it.each([
+			[
+				'aws',
+				{ region: 'us-east-1', accessKeyId: 'AKIA' },
+				'The field "secretAccessKey" is required',
+			],
+			[
+				'aws',
+				{ region: 'mars-north-1', accessKeyId: 'AKIA', secretAccessKey: 'secret' },
+				'Unsupported AWS region',
+			],
+			[
+				'aws',
+				{
+					region: 'us-east-1',
+					accessKeyId: 'AKIA',
+					secretAccessKey: 'secret',
+					customEndpoints: true,
+					bedrockRuntimeEndpoint: 'https://user:pass@bedrock.example.com',
+				},
+				'The Bedrock endpoint carries a user name or a password',
+			],
+			[
+				'awsAssumeRole',
+				{
+					region: 'us-east-1',
+					roleArn: 'arn:aws:iam::123456789012:role/bedrock',
+					roleSessionName: 'n8n-session',
+					useSystemCredentialsForRole: true,
+				},
+				'External ID is required',
+			],
+		])('refuses to save a %s connection that cannot sign in (%j)', (type, data, message) => {
+			expect(() => INSTANCE_AI_MODEL_CREDENTIAL_POLICY.validate?.({ type, data })).toThrow(message);
 		});
 
 		it('applies the chosen API format to a Custom Model Endpoint connection', () => {
@@ -3474,6 +3710,62 @@ describe('InstanceAiSettingsService', () => {
 			expect(instanceCredentialBroker.listForUse).toHaveBeenCalledOnce();
 			expect(instanceCredentialBroker.listForUse).toHaveBeenCalledWith(
 				INSTANCE_AI_N8N_SANDBOX_CREDENTIAL_POLICY,
+			);
+		});
+	});
+
+	describe('getTrustedDomains', () => {
+		const setTrustedDomainsConfig = (
+			defaultTrustedDomainsEnabled: boolean,
+			trustedDomains: string[],
+		) => {
+			Object.assign(globalConfig.instanceAi, { defaultTrustedDomainsEnabled, trustedDomains });
+			service = createService();
+		};
+
+		it('returns the built-in list by default', () => {
+			expect(service.getTrustedDomains()).toEqual(ALLOWED_DOMAINS);
+		});
+
+		it('adds the configured domains to the built-in list', () => {
+			setTrustedDomainsConfig(true, ['wiki.example.com']);
+
+			const domains = service.getTrustedDomains();
+
+			expect(domains.has('wiki.example.com')).toBe(true);
+			expect(domains.size).toBe(ALLOWED_DOMAINS.size + 1);
+		});
+
+		it('uses only the configured domains when the built-in list is off', () => {
+			setTrustedDomainsConfig(false, [' *.Example.com ', 'https://docs.acme.io/guide']);
+
+			expect(service.getTrustedDomains()).toEqual(new Set(['example.com', 'docs.acme.io']));
+		});
+
+		it('trusts no domain when the built-in list is off and no domains are configured', () => {
+			setTrustedDomainsConfig(false, []);
+
+			expect(service.getTrustedDomains().size).toBe(0);
+		});
+
+		it('warns about entries that are not domains and drops them', () => {
+			setTrustedDomainsConfig(false, ['docs.example.com', 'a*b.example.com']);
+
+			expect(service.getTrustedDomains()).toEqual(new Set(['docs.example.com']));
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Ignoring invalid entries in N8N_INSTANCE_AI_TRUSTED_DOMAINS',
+				{ entries: ['a*b.example.com'] },
+			);
+		});
+
+		it('checks the trusted domains at startup', async () => {
+			setTrustedDomainsConfig(false, ['a*b.example.com']);
+
+			await service.loadFromDb();
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Ignoring invalid entries in N8N_INSTANCE_AI_TRUSTED_DOMAINS',
+				{ entries: ['a*b.example.com'] },
 			);
 		});
 	});

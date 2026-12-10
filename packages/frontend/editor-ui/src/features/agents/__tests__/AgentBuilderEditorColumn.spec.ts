@@ -302,6 +302,7 @@ async function mountColumn(
 			agentFiles: [],
 			agentFilesLoading: false,
 			agentFilesUploading: false,
+			loadAgentFileContent: vi.fn(),
 			knowledgeBaseEnabled: overrides.knowledgeBaseEnabled ?? true,
 			appliedSkills: [],
 			connectedTriggers: [],

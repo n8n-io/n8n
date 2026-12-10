@@ -26,6 +26,8 @@ export function withModelName(
 			return { ...config, id: `google-vertex-anthropic/${nameFor('google-vertex-anthropic')}` };
 		case 'google-vertex':
 			return { ...config, id: `google-vertex/${nameFor('google-vertex')}` };
+		case 'aws-bedrock':
+			return { ...config, id: `aws-bedrock/${nameFor('aws-bedrock')}` };
 		case 'endpoint': {
 			const provider = splitModelId(config.id).provider || 'custom';
 			return { ...config, id: `${provider}/${nameFor(provider)}` };

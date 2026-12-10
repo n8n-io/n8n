@@ -604,6 +604,7 @@ describe('InstancePolicyView', () => {
 					type_name: 'airtableApi',
 					source: 'link',
 					current_access: 'allow',
+					scope: 'instance',
 				}),
 			);
 			expect(track).toHaveBeenCalledTimes(1);
@@ -636,6 +637,7 @@ describe('InstancePolicyView', () => {
 					type_name: 'n8n-nodes-base.notion',
 					source: 'table',
 					current_access: 'deny',
+					scope: 'instance',
 				}),
 			);
 			expect(track).toHaveBeenCalledTimes(1);
@@ -690,6 +692,7 @@ describe('InstancePolicyView', () => {
 					type_name: 'bitlyApi',
 					source: 'link',
 					current_access: 'allow',
+					scope: 'instance',
 				}),
 			);
 			expect(track).toHaveBeenCalledTimes(1);

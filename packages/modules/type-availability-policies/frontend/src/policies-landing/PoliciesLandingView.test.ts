@@ -5,6 +5,7 @@ import {
 	waitAllPromises as flushPromises,
 } from '@n8n/frontend-test-utils';
 import { ResponseError } from '@n8n/rest-api-client';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createTestingPinia } from '@pinia/testing';
@@ -21,9 +22,10 @@ import {
 } from '../type-availability-policies.constants';
 import { setProjectPoliciesFlag } from '../__tests__/projectPoliciesFlag';
 
-const { push, replace, api } = vi.hoisted(() => ({
+const { push, replace, track, api } = vi.hoisted(() => ({
 	push: vi.fn(),
 	replace: vi.fn(),
+	track: vi.fn(),
 	api: {
 		fetchInstanceAccess: vi.fn(),
 		fetchProjectPolicies: vi.fn(),
@@ -37,6 +39,10 @@ vi.mock('vue-router', () => ({
 }));
 
 vi.mock('../type-availability-policies.api', () => api);
+
+vi.mock('@n8n/composables/useTelemetry', () => ({
+	useTelemetry: () => ({ track }),
+}));
 
 // Element Plus selects do not open in jsdom, so a native select stands in for it.
 vi.mock('@n8n/design-system/legacy', async (importOriginal) => ({
@@ -273,6 +279,7 @@ describe('PoliciesLandingView', () => {
 			await fireEvent.click(getByTestId('policies-landing-all-projects-row'));
 
 			expect(push).toHaveBeenCalledWith({ name: PROJECT_POLICIES_VIEW });
+			expect(track).not.toHaveBeenCalled();
 		});
 
 		afterEach(() => {
@@ -332,6 +339,10 @@ describe('PoliciesLandingView', () => {
 				name: PROJECT_POLICY_VIEW,
 				params: { teamProjectId: 'with-2' },
 			});
+			expect(track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_PROJECT_TYPE_AVAILABILITY_POLICY,
+				{ project_id: 'with-2', source: 'card' },
+			);
 		});
 
 		it('shows the empty state when no project has a policy', async () => {

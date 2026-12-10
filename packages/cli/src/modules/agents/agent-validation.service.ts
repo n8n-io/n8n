@@ -63,6 +63,7 @@ import {
 import type { AgentHistory } from './entities/agent-history.entity';
 import type { Agent } from './entities/agent.entity';
 import type { AgentSkillRefs } from './json-config/agent-document';
+import { CHAT_MODEL_NODE_PROVIDER, findChatModelNodeType } from './json-config/chat-model-node';
 import { ChatIntegrationRegistry } from './integrations/agent-chat-integration';
 import { isValidCronExpression } from './integrations/cron-validation';
 import { AgentRepository } from './repositories/agent.repository';
@@ -1265,6 +1266,9 @@ export class AgentValidationService {
 	private credentialSupportsModel(credentialType: string, model: string) {
 		const provider = getProviderPrefix(model);
 		if (!provider) return false;
+		if (provider === CHAT_MODEL_NODE_PROVIDER) {
+			return findChatModelNodeType(credentialType) !== undefined;
+		}
 		return getAgentModelProviderCredentialTypes(provider).includes(credentialType);
 	}
 
