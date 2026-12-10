@@ -38,6 +38,40 @@ const customModelEndpointType = {
 	],
 } satisfies ICredentialType;
 
+const string = (name: string, extra: Partial<ICredentialType['properties'][number]> = {}) => ({
+	displayName: name,
+	name,
+	type: 'string' as const,
+	default: '',
+	...extra,
+});
+// Each AWS type also has a field of another AWS service, which the Assistant does not read
+const awsTypes = {
+	aws: {
+		name: 'aws',
+		displayName: 'AWS (IAM)',
+		properties: [
+			string('region', { default: 'us-east-1' }),
+			string('accessKeyId'),
+			string('secretAccessKey', { typeOptions: { password: true } }),
+			string('lambdaEndpoint'),
+		],
+	},
+	awsAssumeRole: {
+		name: 'awsAssumeRole',
+		displayName: 'AWS (Assume Role)',
+		properties: [
+			string('region', { default: 'us-east-1' }),
+			string('stsAccessKeyId', { required: true }),
+			string('stsSecretAccessKey', { required: true, typeOptions: { password: true } }),
+			string('roleArn', { required: true }),
+			string('externalId', { required: true }),
+			string('roleSessionName', { required: true, default: 'n8n-session' }),
+			string('lambdaEndpoint'),
+		],
+	},
+} satisfies Record<string, ICredentialType>;
+
 vi.mock('@/app/stores/pushConnection.store', () => ({
 	usePushConnectionStore: () => ({ addEventListener: vi.fn() }),
 }));
@@ -100,7 +134,10 @@ function setupStore(overrides: Record<string, unknown> = {}) {
 	vi.mocked(store.refreshInstanceModelCredentials).mockResolvedValue(undefined);
 	vi.mocked(store.loadModelCatalog).mockResolvedValue(undefined);
 	const credentialsStore = useCredentialsStore();
-	credentialsStore.state.credentialTypes = { customModelEndpointApi: customModelEndpointType };
+	credentialsStore.state.credentialTypes = {
+		customModelEndpointApi: customModelEndpointType,
+		...awsTypes,
+	};
 	return { pinia, store, credentialsStore };
 }
 
@@ -433,6 +470,125 @@ describe('InstanceAiOnboardingWizard', () => {
 			}),
 		);
 		expect(store.setField).toHaveBeenCalledWith('modelCredentialId', 'gateway');
+	});
+
+	describe('Amazon Bedrock', () => {
+		const bedrockModel = 'us.anthropic.claude-sonnet-4-5-v1:0';
+
+		async function chooseBedrock() {
+			await fireEvent.click(inputFor(await screen.findByTestId('assistant-model-provider')));
+			await fireEvent.click(await screen.findByText('Amazon Bedrock'));
+		}
+
+		async function type(testId: string, value: string) {
+			await fireEvent.update(inputFor(await screen.findByTestId(testId)), value);
+		}
+
+		it('saves the fields of the chosen sign-in method and nothing else', async () => {
+			const { pinia, store } = setupStore();
+			vi.mocked(store.verifyModel).mockResolvedValue({ ok: true });
+			renderWizard({ pinia });
+
+			await chooseBedrock();
+			expect(await screen.findByTestId('parameter-input-accessKeyId')).toBeVisible();
+			expect(screen.queryByTestId('parameter-input-lambdaEndpoint')).toBeNull();
+			await type('parameter-input-region', 'eu-central-1');
+			await type('parameter-input-accessKeyId', 'AKIAKEY');
+			await userEvent.type(inputFor(screen.getByTestId('assistant-model-name')), bedrockModel);
+			// The AWS (IAM) type leaves the keys optional, but Bedrock needs them
+			expect(screen.getByTestId('wizard-primary')).toBeDisabled();
+
+			await userEvent.click(screen.getByTestId('assistant-model-bedrock-sign-in'));
+			await userEvent.click(
+				within(await screen.findByRole('listbox')).getByText(
+					'instanceAi.onboarding.model.bedrockSignIn.role',
+				),
+			);
+			expect(await screen.findByTestId('parameter-input-roleArn')).toBeVisible();
+			expect(screen.queryByTestId('parameter-input-accessKeyId')).toBeNull();
+			await type('parameter-input-stsAccessKeyId', 'AKIASTS');
+			await type('parameter-input-stsSecretAccessKey', 'sts-secret');
+			await type('parameter-input-roleArn', 'arn:aws:iam::123456789012:role/bedrock');
+			await type('parameter-input-externalId', 'external-id');
+			await fireEvent.click(screen.getByTestId('wizard-primary'));
+
+			const connection = {
+				type: 'awsAssumeRole',
+				data: {
+					region: 'eu-central-1',
+					stsAccessKeyId: 'AKIASTS',
+					stsSecretAccessKey: 'sts-secret',
+					roleArn: 'arn:aws:iam::123456789012:role/bedrock',
+					externalId: 'external-id',
+					roleSessionName: 'n8n-session',
+				},
+			};
+			await waitFor(() =>
+				expect(store.verifyModel).toHaveBeenCalledWith({ connection, modelName: bedrockModel }),
+			);
+			await waitFor(() =>
+				expect(store.setField).toHaveBeenCalledWith('modelConnection', connection),
+			);
+			expect(store.setField).toHaveBeenCalledWith('modelName', bedrockModel);
+		});
+
+		it('checks and saves an existing AWS credential with a typed model ID', async () => {
+			const { pinia, store } = setupStore();
+			store.$patch({
+				instanceModelCredentials: [
+					{ id: 'bedrock', name: 'Bedrock', type: 'aws' },
+					{ id: 'other', name: 'Other', type: 'openAiApi' },
+				],
+			});
+			vi.mocked(store.verifyModel).mockResolvedValue({ ok: true });
+			renderWizard({ pinia, props: { editMode: true, surface: 'settings' } });
+
+			await fireEvent.click(
+				inputFor(await screen.findByTestId('n8n-agent-model-existing-credential-select')),
+			);
+			await fireEvent.click(await screen.findByText('Bedrock · AWS (IAM)'));
+			expect(screen.queryByTestId('n8n-agent-model-api-key-input')).toBeNull();
+			await userEvent.type(
+				inputFor(screen.getByTestId('n8n-agent-model-name-input')),
+				bedrockModel,
+			);
+			await fireEvent.click(screen.getByTestId('n8n-agent-model-dialog-save'));
+
+			await waitFor(() =>
+				expect(store.verifyModel).toHaveBeenCalledWith({
+					credentialId: 'bedrock',
+					modelName: bedrockModel,
+				}),
+			);
+			expect(store.setField).toHaveBeenCalledWith('modelCredentialId', 'bedrock');
+		});
+
+		it('opens a saved Bedrock connection with its sign-in method and values', async () => {
+			const { pinia, store, credentialsStore } = setupStore({
+				modelCredentialId: 'saved-bedrock',
+				modelName: bedrockModel,
+			});
+			store.$patch({
+				instanceModelCredentials: [{ id: 'saved-bedrock', name: 'Bedrock', type: 'awsAssumeRole' }],
+			});
+			vi.mocked(credentialsStore.getCredentialData).mockResolvedValue({
+				data: {
+					region: 'eu-west-1',
+					roleArn: 'arn:aws:iam::123456789012:role/bedrock',
+					externalId: CREDENTIAL_BLANKING_VALUE,
+				},
+			} as never);
+			renderWizard({ pinia, props: { editMode: true, surface: 'settings', allowUnchanged: true } });
+
+			expect(inputFor(await screen.findByTestId('parameter-input-roleArn'))).toHaveValue(
+				'arn:aws:iam::123456789012:role/bedrock',
+			);
+			expect(inputFor(screen.getByTestId('parameter-input-region'))).toHaveValue('eu-west-1');
+			expect(screen.getByTestId('assistant-model-bedrock-sign-in')).toHaveTextContent(
+				'instanceAi.onboarding.model.bedrockSignIn.role',
+			);
+			expect(inputFor(screen.getByTestId('n8n-agent-model-name-input'))).toHaveValue(bedrockModel);
+		});
 	});
 
 	describe('API format', () => {

@@ -458,6 +458,13 @@ describe('InstanceAiModelService', () => {
 					privateKey: 'private-key',
 				},
 			],
+			[
+				{
+					kind: 'aws-bedrock' as const,
+					id: 'aws-bedrock/us.anthropic.claude-opus-4-8' as const,
+					region: 'us-east-1',
+				},
+			],
 			[{ provider: 'anthropic.messages', modelId: 'claude-opus-5-5' }],
 		])('uses the main model when no utility model is set for %j', async (mainModel) => {
 			settingsService.getConfiguredUtilityModelName.mockReturnValue('');
