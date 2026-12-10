@@ -210,6 +210,20 @@ function isMcpRelay(value: unknown): value is McpRelayPayload {
 	);
 }
 
+function publicRefusalMessage(error: Error): string {
+	const cause = ensureError(PreExecuteBlockedError.unwrap(error));
+	const policyMessage = toPublicPolicyResponseError(cause)?.message;
+	if (policyMessage !== undefined) {
+		if (cause instanceof PolicyCheckFailedError) Container.get(ErrorReporter).error(cause);
+		return policyMessage;
+	}
+	if (!(error instanceof PreExecuteBlockedError)) throw error;
+	if (cause instanceof ResponseError && cause.httpStatusCode < 500) return cause.message;
+
+	Container.get(ErrorReporter).error(cause);
+	return 'There was a problem executing the workflow';
+}
+
 /** Adds MCP queue metadata and returns whether the request was handled as a tools relay. */
 async function prepareMcpQueueExecution(
 	workflowStartNode: INode,
@@ -1173,20 +1187,8 @@ export async function executeWebhook(
 				true,
 			);
 			return { allowed: true };
-		} catch (e) {
-			const error = ensureError(e);
-			const cause = ensureError(PreExecuteBlockedError.unwrap(error));
-			const policyMessage = toPublicPolicyResponseError(cause)?.message;
-			if (policyMessage !== undefined) {
-				if (cause instanceof PolicyCheckFailedError) Container.get(ErrorReporter).error(cause);
-				return { allowed: false, message: policyMessage };
-			}
-			if (!(error instanceof PreExecuteBlockedError)) throw error;
-			if (cause instanceof ResponseError && cause.httpStatusCode < 500) {
-				return { allowed: false, message: cause.message };
-			}
-			Container.get(ErrorReporter).error(cause);
-			return { allowed: false, message: 'There was a problem executing the workflow' };
+		} catch (error) {
+			return { allowed: false, message: publicRefusalMessage(ensureError(error)) };
 		}
 	};
 
