@@ -40,6 +40,20 @@ describe('Data Transformation Functions', () => {
 			expect(evaluate('={{ (NaN).round(3) }}')).toBeNaN();
 		});
 
+		test('.round() rounds the decimal value as written, not its binary approximation', () => {
+			expect(evaluate('={{ (1.005).round(2) }}')).toEqual(1.01);
+			expect(evaluate('={{ (2.675).round(2) }}')).toEqual(2.68);
+			expect(evaluate('={{ (10.235).round(2) }}')).toEqual(10.24);
+			expect(evaluate('={{ (1.45).round(1) }}')).toEqual(1.5);
+			expect(evaluate('={{ (-1.005).round(2) }}')).toEqual(-1.01);
+			expect(evaluate('={{ (-2.5).round() }}')).toEqual(-3);
+			expect(evaluate('={{ (2.5).round() }}')).toEqual(3);
+			expect(evaluate('={{ (0.1 + 0.2).round(2) }}')).toEqual(0.3);
+			expect(evaluate('={{ (1e21).round(2) }}')).toEqual(1e21);
+			expect(evaluate('={{ (1.23e-7).round(8) }}')).toEqual(1.2e-7);
+			expect(evaluate('={{ (Infinity).round(2) }}')).toEqual(Infinity);
+		});
+
 		test('.isOdd() should work on a number', () => {
 			expect(evaluate('={{ (9).isOdd() }}')).toEqual(true);
 			expect(evaluate('={{ (8).isOdd() }}')).toEqual(false);
