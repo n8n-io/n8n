@@ -8,6 +8,8 @@ import type {
 	Workspace,
 } from '@n8n/agents';
 import type { Logger } from '@n8n/backend-common';
+import type { OperationContext } from '@n8n/db';
+import type { Principal } from '@n8n/permissions';
 import { mock } from 'vitest-mock-extended';
 
 import type { AgentKnowledgeUsageTracker } from '../agent-knowledge-usage-tracker';
@@ -410,89 +412,6 @@ describe('onBeforeFinalize', () => {
 	});
 });
 
-<<<<<<< HEAD
-=======
-describe('onThreadTitle', () => {
-	const update: ThreadTitleUpdate = {
-		threadId: 'thread-1',
-		title: 'Berlin rain alert',
-		emoji: '🌧️',
-	};
-
-	/** Run one admitted turn whose fake runtime reports a stored title while it runs. */
-	async function runTurn(callerOnThreadTitle?: (update: ThreadTitleUpdate) => void) {
-		const executions = mock<AgentExecutionService>();
-		executions.finalizeExecution.mockResolvedValue('exec-1');
-		executions.getAbortSignal.mockReturnValue(new AbortController().signal);
-		executions.applyGeneratedTitle.mockResolvedValue();
-		const service = new AgentTurnExecutionService(
-			mock<Logger>(),
-			executions,
-			mock<AgentChatExecutionService>(),
-			mock<AgentMessageQueueService>(),
-			mock<AgentMessageSteeringService>(),
-			mock<AgentToolApprovalService>(),
-			mock<AgentKnowledgeUsageTracker>(),
-			mock<AgentSandboxFilesService>(),
-			mock<EventService>(),
-		);
-		const agentInstance = mock<RuntimeAgent>();
-		agentInstance.stream.mockImplementation(async (_input, options) => {
-			await options?.onThreadTitle?.(update);
-			return {
-				stream: new ReadableStream<StreamChunk>({
-					start(controller) {
-						controller.enqueue({ type: 'finish', finishReason: 'stop' });
-						controller.close();
-					},
-				}),
-			} as never;
-		});
-		const recording = { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' };
-		const options = {
-			abortSignal: new AbortController().signal,
-			...(callerOnThreadTitle ? { onThreadTitle: callerOnThreadTitle } : {}),
-		};
-		const turn = {
-			type: 'start',
-			input: 'hello',
-			options,
-			recording,
-		} as unknown as AgentTurnRequest;
-		for await (const _chunk of service.execute({
-			admittedExecution: { executionId: 'exec-1', startedAt: new Date(), inputMessageIds: [] },
-			agentInstance,
-			toolRegistry: new Map(),
-			mcpServerAttributions: new Map(),
-			context: recording,
-			prepare: async () => turn,
-		})) {
-			// Read the stream to the end.
-		}
-		return executions;
-	}
-
-	it('stores the title on the thread list and forwards it to the caller', async () => {
-		const callerOnThreadTitle = vi.fn();
-
-		const executions = await runTurn(callerOnThreadTitle);
-
-		expect(executions.applyGeneratedTitle).toHaveBeenCalledWith(
-			{ projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' },
-			'Berlin rain alert',
-			'🌧️',
-		);
-		expect(callerOnThreadTitle).toHaveBeenCalledWith(update);
-	});
-
-	it('stores the title when the caller passes no callback', async () => {
-		const executions = await runTurn();
-
-		expect(executions.applyGeneratedTitle).toHaveBeenCalledTimes(1);
-	});
-});
-
->>>>>>> 9fbdf4ca (feat(core): Send an audit event for each agent run (#46911))
 describe('onSideCallUsage', () => {
 	const report: SideCallUsageReport = {
 		task: 'observer',
@@ -849,8 +768,6 @@ describe('host instructions at the completing boundary', () => {
 		);
 	});
 });
-<<<<<<< HEAD
-=======
 
 describe('run identity', () => {
 	const agentAccount = {
@@ -1016,4 +933,3 @@ describe('run identity', () => {
 		expect(options.hostContext).toBe(ctx);
 	});
 });
->>>>>>> 9fbdf4ca (feat(core): Send an audit event for each agent run (#46911))

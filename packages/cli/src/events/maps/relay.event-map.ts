@@ -1537,8 +1537,6 @@ export type RelayEventMap = ModuleEventMap & {
 		loginId?: string;
 	};
 
-<<<<<<< HEAD
-=======
 	/** A published agent started a run as its service account. Resumes of the run send no new event. */
 	'agent-run-started': {
 		/** The agent's service account. The run acts as this account. */
@@ -1557,22 +1555,6 @@ export type RelayEventMap = ModuleEventMap & {
 		requesterId?: string;
 	};
 
-	/** An admin created a service account through the management API. Sent after the transaction commits. */
-	'service-account-created': {
-		/** The owner or admin who created the account. */
-		user: UserLike;
-		serviceAccountId: string;
-		/** The name at creation, so that audit names the account after a rename or a deletion. */
-		serviceAccountName: string;
-		/** Slug of the global role of the account. */
-		role: string;
-		/** ID of the client of the account at the OAuth server of n8n. */
-		clientId: string;
-		/** Login of the service account that acted. Absent for people and outside a request. */
-		loginId?: string;
-	};
-
->>>>>>> 9fbdf4ca (feat(core): Send an audit event for each agent run (#46911))
 	// #region Instance Policies
 
 	'instance-policies-updated': {

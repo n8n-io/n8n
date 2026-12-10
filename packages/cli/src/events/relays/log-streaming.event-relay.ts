@@ -1,5 +1,4 @@
 import { EventService, EventRelay } from '@n8n/backend-services';
-import { AgentsConfig } from '@n8n/config';
 import { UserRepository } from '@n8n/db';
 import { Redactable } from '@n8n/decorators';
 import { Service } from '@n8n/di';
@@ -85,7 +84,6 @@ export class LogStreamingEventRelay extends EventRelay {
 		private readonly eventBus: MessageEventBus,
 		private readonly instanceSettings: InstanceSettings,
 		private readonly userRepository: UserRepository,
-		private readonly agentsConfig: AgentsConfig,
 	) {
 		super(eventService);
 	}
@@ -95,15 +93,13 @@ export class LogStreamingEventRelay extends EventRelay {
 		parentAgentRun: RelatedAgentRun | undefined,
 		mode: WorkflowExecuteMode | undefined,
 	) {
-		// The tool stamps the marker only with the flag on, but a stored marker can come back
-		// after the flag goes off, for example when a waiting execution resumes.
-		if (!this.agentsConfig.serviceAccountsEnabled) return {};
 		// A retry copies the run data of the original execution, but its caller starts it.
 		if (mode === 'retry' || !parentAgentRun?.agentServiceAccountId) return {};
-		const { agentId, agentServiceAccountId, userId, delegatingAgentId } = parentAgentRun;
+		const { agentId, agentServiceAccountId, runId, userId, delegatingAgentId } = parentAgentRun;
 		return {
 			agentId,
 			agentServiceAccountId,
+			agentRunId: runId,
 			...(userId !== undefined ? { agentRunUserId: userId } : {}),
 			...(delegatingAgentId !== undefined ? { delegatingAgentId } : {}),
 		};
@@ -123,11 +119,7 @@ export class LogStreamingEventRelay extends EventRelay {
 			'agent-unarchived': (event) => this.agentUnarchived(event),
 			'agent-service-account-created': (event) => this.agentServiceAccountCreated(event),
 			'agent-service-account-deleted': (event) => this.agentServiceAccountDeleted(event),
-<<<<<<< HEAD
-=======
 			'agent-run-started': (event) => this.agentRunStarted(event),
-			'service-account-created': (event) => this.serviceAccountCreated(event),
->>>>>>> 9fbdf4ca (feat(core): Send an audit event for each agent run (#46911))
 			'workflow-activated': (event) => this.workflowActivated(event),
 			'workflow-deactivated': (event) => this.workflowDeactivated(event),
 			'workflow-deactivated-by-system': (event) => this.workflowDeactivatedBySystem(event),
