@@ -81,7 +81,7 @@ const isRunFinished = computed(
 );
 
 const testCaseExecutionIds = computed(() =>
-	testCases.value.flatMap(({ executionId }) => (executionId ? [executionId] : [])),
+	testCases.value.map(({ executionId }) => executionId).filter((id): id is string => !!id),
 );
 
 const metricSources = computed(() => evaluationState.metricSourceByKey.value);

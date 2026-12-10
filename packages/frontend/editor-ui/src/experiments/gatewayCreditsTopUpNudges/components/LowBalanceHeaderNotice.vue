@@ -45,7 +45,7 @@ const isVisible = computed(() => applies.value && experimentStore.shouldShowNudg
 const averageRunCost = ref<number>();
 
 const label = computed(() => {
-	const balance = aiGatewayStore.balance ?? 0;
+	const { balance } = aiGatewayStore;
 	if (level.value === 'empty') {
 		return i18n.baseText('aiGateway.lowBalanceHeader.empty');
 	}

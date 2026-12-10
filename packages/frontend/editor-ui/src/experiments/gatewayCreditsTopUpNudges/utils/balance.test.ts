@@ -21,6 +21,7 @@ describe('formatUsd', () => {
 		{ amount: 0.0004, text: '<$0.001' },
 		{ amount: 0, text: '$0.00' },
 		{ amount: -0.2, text: '$0.00' },
+		{ amount: undefined, text: '$0.00' },
 	])('formats $amount as $text', ({ amount, text }) => {
 		expect(formatUsd(amount)).toBe(text);
 	});
