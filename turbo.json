@@ -128,12 +128,6 @@
 			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "TEST_IMAGE_POSTGRES"],
 			"passThroughEnv": ["CHANGED_FILES", "DOCKER_HOST", "TESTCONTAINERS_*"]
 		},
-		"test:chaos": {
-			"dependsOn": ["^build", "build"],
-			"env": ["CHAOS_PROFILE"],
-			"passThroughEnv": ["DOCKER_HOST", "TESTCONTAINERS_*"],
-			"cache": false
-		},
 		"test:integration:changed": {
 			"dependsOn": ["^build", "build"],
 			"outputs": ["coverage/**", "*.xml"],
