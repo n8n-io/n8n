@@ -68,9 +68,9 @@ describe('AgentVisualization', () => {
 		expect(Number(scene.attributes('data-scale'))).toBe(1);
 		await wrapper.get('[data-testid="agent-visualization-zoom-in"]').trigger('click');
 		expect(Number(scene.attributes('data-scale'))).toBeCloseTo(1.2);
-		await wrapper.get('[data-testid="agent-visualization-zoom-out"]').trigger('click');
-		expect(Number(scene.attributes('data-scale'))).toBeCloseTo(1);
 		await wrapper.get('[data-testid="agent-visualization-fit"]').trigger('click');
+		expect(Number(scene.attributes('data-scale'))).toBeLessThanOrEqual(1);
+		await wrapper.get('[data-testid="agent-visualization-zoom-out"]').trigger('click');
 		expect(Number(scene.attributes('data-scale'))).toBeLessThan(1);
 
 		const expandAll = wrapper.get('[data-testid="agent-visualization-expand-all"]');

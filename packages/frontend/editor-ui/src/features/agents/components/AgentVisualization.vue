@@ -995,7 +995,7 @@ watch(
 													@pointerdown="instructionsExpanded && $event.stopPropagation()"
 													@wheel="onInstructionsWheel"
 												>
-													{{ node.content }}
+													{{ node.content?.trim() }}
 												</div>
 											</div>
 										</div>

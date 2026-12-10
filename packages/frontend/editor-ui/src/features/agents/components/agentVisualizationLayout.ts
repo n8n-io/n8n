@@ -101,11 +101,43 @@ export function layoutAgentVisualization(
 		return [position, ...packed.map((item) => ({ ...item, y: item.y - middle + position.y }))];
 	}
 	const result: VisualizationPosition[] = [];
+	const rootChildren = children(root);
+	const instructionsItem = rootChildren.find((item) => item.node.id === 'instructions');
+	if (instructionsItem) {
+		const key = `${VISUALIZATION_ROOT}/${instructionsItem.node.id}`;
+		const box = visualizationNodeBounds(
+			{
+				key,
+				parentKey: VISUALIZATION_ROOT,
+				node: instructionsItem.node,
+				x: 0,
+				y: 0,
+				incoming: false,
+				add: false,
+			},
+			sizes,
+		);
+		const halfHeight = (box.bottom - box.top) / 2;
+		const x = -140;
+		const y = -110 - halfHeight;
+		result.push({
+			key,
+			parentKey: VISUALIZATION_ROOT,
+			node: instructionsItem.node,
+			x,
+			y,
+			incoming: false,
+			add: false,
+			spoke: { x, y },
+		});
+	}
 	for (const incoming of [true, false]) {
-		const side = children(root).filter((item) => (item.node.id === 'invocation') === incoming);
+		const side = rootChildren.filter(
+			(item) => item.node.id !== 'instructions' && (item.node.id === 'invocation') === incoming,
+		);
 		const initial = side.map((item, index) => {
 			const angle =
-				side.length <= 1 ? 0 : -Math.PI * 0.42 + (index / (side.length - 1)) * Math.PI * 0.84;
+				side.length <= 1 ? 0 : -Math.PI * 0.36 + (index / (side.length - 1)) * Math.PI * 0.72;
 			return {
 				key: `${VISUALIZATION_ROOT}/${item.node.id}`,
 				parentKey: VISUALIZATION_ROOT,

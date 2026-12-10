@@ -202,8 +202,8 @@ describe('Agent visualization layout', () => {
 			],
 		};
 		const layout = layoutAgentVisualization(complex, new Set(), true, 'Add');
-		const outgoing = layout.filter((item) => !item.incoming);
-		expect(outgoing).toHaveLength(8);
+		const outgoing = layout.filter((item) => !item.incoming && item.node.id !== 'instructions');
+		expect(outgoing).toHaveLength(7);
 		// Strictly ordered from top to bottom (including the bottom + node) and centered on y = 0.
 		for (let i = 1; i < outgoing.length; i++) {
 			expect(outgoing[i].y).toBeGreaterThan(outgoing[i - 1].y);
@@ -280,5 +280,39 @@ describe('routeLinkAroundNodes', () => {
 	it('ignores a node that holds an end of the link', () => {
 		const owner = { left: 300, right: 400, top: -50, bottom: 50, side: 1 as const };
 		expect(routeLinkAroundNodes(straight, [owner])).toEqual(straight);
+	});
+
+	it('places instructions above the hub separately so the right fan stays compact', () => {
+		const graph: AgentVisualizationNode = {
+			...root,
+			children: [
+				root.children![0],
+				{ id: 'instructions', label: 'Instructions', icon: 'file-text', content: 'Be helpful.' },
+				root.children![1],
+				{ id: 'mcp', label: 'MCP servers', icon: 'plug' },
+				{ id: 'workflows', label: 'Workflows', icon: 'workflow' },
+				root.children![2],
+				{ id: 'memory', label: 'Memory', icon: 'brain' },
+				{ id: 'approvals', label: 'Approvals', icon: 'user-check' },
+			],
+		};
+		const layout = layoutAgentVisualization(graph, new Set(), true, 'Add');
+		const instructions = layout.find((item) => item.node.id === 'instructions')!;
+		const tools = layout.find((item) => item.node.id === 'tools')!;
+		expect(instructions.y).toBeLessThan(-100);
+		expect(instructions.x).toBeLessThan(0);
+		expect(tools.x).toBeGreaterThan(0);
+		for (const [index, item] of layout.entries()) {
+			const box = visualizationNodeBounds(item);
+			for (const other of layout.slice(index + 1)) {
+				const next = visualizationNodeBounds(other);
+				expect(
+					box.right <= next.left ||
+						next.right <= box.left ||
+						box.bottom <= next.top ||
+						next.bottom <= box.top,
+				).toBe(true);
+			}
+		}
 	});
 });
