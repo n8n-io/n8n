@@ -1016,6 +1016,27 @@ describe('WorkflowExecuteAdditionalData', () => {
 				await expectFinalizedAsStartFailed();
 			});
 
+			// The engine starts the first node at once, so a later cancel can let it run (CET-593).
+			it('refuses a sub-workflow before its engine starts while the worker drains', async () => {
+				activeExecutions.refusesNewInProcessExecutions.mockReturnValueOnce(true);
+
+				await expect(runSubWorkflow(false)).rejects.toThrow(
+					'The execution was cancelled because the system is shutting down',
+				);
+
+				expect(WorkflowExecute).not.toHaveBeenCalled();
+				expect(executeErrorWorkflow).not.toHaveBeenCalled();
+				expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalledWith(
+					EXECUTION_ID,
+					expect.objectContaining({
+						status: 'canceled',
+						data: expect.objectContaining({
+							resultData: expect.objectContaining({ failedBeforeStart: 'startFailed' }),
+						}),
+					}),
+				);
+			});
+
 			it('starts the sub-workflow error workflow when the caller does not wait', async () => {
 				failCredentialCheck();
 

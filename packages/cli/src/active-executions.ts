@@ -63,6 +63,12 @@ export class ActiveExecutions {
 	/** True once `shutdown()` has started. A parked execution is then removed instead of retained for resume. */
 	private isDraining = false;
 
+	/** Executions whose cancellation has started, so that a later sweep does not cancel them again. */
+	private readonly cancellingExecutionIds = new Set<string>();
+
+	/** Set at a worker's drain deadline. A sub-workflow then must not start. */
+	private isRefusingNewInProcessExecutions = false;
+
 	constructor(
 		private readonly logger: Logger,
 		private readonly executionRepository: ExecutionRepository,
@@ -234,6 +240,7 @@ export class ActiveExecutions {
 			.finally(() => {
 				capacityReservation.release();
 				execution.postExecuteSettled = true;
+				this.cancellingExecutionIds.delete(executionId);
 				// A worker never resumes in-process: a main or webhook process resumes it as a new job.
 				const mayResumeHere = !this.isDraining && !this.instanceSettings.isWorker;
 				if (execution.status === 'waiting' && mayResumeHere) {
@@ -398,6 +405,7 @@ export class ActiveExecutions {
 		return {
 			executions: Object.keys(this.activeExecutions).length,
 			responseModes: this.responseModes.size,
+			cancellingExecutions: this.cancellingExecutionIds.size,
 		};
 	}
 
@@ -410,11 +418,16 @@ export class ActiveExecutions {
 	): Promise<string[]> {
 		// An execution is registered before its workflow execution is attached. To
 		// cancel inside that window records the execution as failed, not cancelled.
+		// A drain sweeps repeatedly, so skip the executions whose cancellation has started.
 		const executionIds = this.getRunningExecutionIds().filter(
-			(executionId) => this.activeExecutions[executionId].workflowExecution !== undefined,
+			(executionId) =>
+				this.activeExecutions[executionId].workflowExecution !== undefined &&
+				!this.cancellingExecutionIds.has(executionId),
 		);
 
 		if (executionIds.length === 0) return executionIds;
+
+		for (const executionId of executionIds) this.cancellingExecutionIds.add(executionId);
 
 		// The engine's own write for a cancel is fire-and-forget and conditional on the
 		// execution not being canceled, so recording first makes it a no-op, not a race.
@@ -425,6 +438,18 @@ export class ActiveExecutions {
 		}
 
 		return executionIds;
+	}
+
+	/**
+	 * Refuse every sub-workflow that starts from now on, before its first node runs.
+	 * A draining worker calls this at its deadline, because a parent run can still start sub-workflows.
+	 */
+	refuseNewInProcessExecutions() {
+		this.isRefusingNewInProcessExecutions = true;
+	}
+
+	refusesNewInProcessExecutions() {
+		return this.isRefusingNewInProcessExecutions;
 	}
 
 	/** Record executions as cancelled, bounded so a stalling database cannot hold up shutdown. */

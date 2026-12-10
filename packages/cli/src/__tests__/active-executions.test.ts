@@ -134,16 +134,28 @@ describe('ActiveExecutions', () => {
 	});
 
 	test('should report execution and response mode counts until execution cleanup', async () => {
-		expect(activeExecutions.getDiagnosticCounts()).toEqual({ executions: 0, responseModes: 0 });
+		expect(activeExecutions.getDiagnosticCounts()).toEqual({
+			executions: 0,
+			responseModes: 0,
+			cancellingExecutions: 0,
+		});
 
 		const executionId = await activeExecutions.addNewRun(executionData, admission);
 		activeExecutions.setResponseMode(executionId, 'lastNode');
-		expect(activeExecutions.getDiagnosticCounts()).toEqual({ executions: 1, responseModes: 1 });
+		expect(activeExecutions.getDiagnosticCounts()).toEqual({
+			executions: 1,
+			responseModes: 1,
+			cancellingExecutions: 0,
+		});
 
 		const completed = activeExecutions.getPostExecutePromise(executionId);
 		activeExecutions.finalizeExecution(executionId);
 		await completed;
-		expect(activeExecutions.getDiagnosticCounts()).toEqual({ executions: 0, responseModes: 0 });
+		expect(activeExecutions.getDiagnosticCounts()).toEqual({
+			executions: 0,
+			responseModes: 0,
+			cancellingExecutions: 0,
+		});
 	});
 
 	test('Should create the row of a failed start without a token', async () => {
@@ -1069,6 +1081,45 @@ describe('ActiveExecutions', () => {
 			);
 
 			vi.useRealTimers();
+		});
+
+		test('Should not cancel an execution again while its first cancellation is recorded', async () => {
+			const executionId = await addExecutionWithStatus('running');
+			activeExecutions.attachWorkflowExecution(executionId, workflowExecution);
+
+			let finishRecording = () => {};
+			executionCancelService.markAsCanceled.mockReturnValueOnce(
+				new Promise((resolve) => {
+					finishRecording = () => resolve({ canceled: [], recorded: Promise.resolve() });
+				}),
+			);
+
+			const postExecute = activeExecutions.getPostExecutePromise(executionId);
+			const firstCancel = activeExecutions.cancelRunningExecutions();
+
+			await expect(activeExecutions.cancelRunningExecutions()).resolves.toEqual([]);
+
+			finishRecording();
+			await expect(firstCancel).resolves.toEqual([executionId]);
+			expect(executionCancelService.markAsCanceled).toHaveBeenCalledTimes(1);
+
+			await expect(postExecute).rejects.toThrow(SystemShutdownExecutionCancelledError);
+			// The cancellation is forgotten once the run settles, so a long drain does not leak.
+			expect(activeExecutions.getDiagnosticCounts().cancellingExecutions).toBe(0);
+		});
+	});
+
+	// A worker at its drain deadline must not let a parent job start a new in-process run that
+	// then runs until the force exit (CET-593).
+	describe('refuseNewInProcessExecutions', () => {
+		test('Should not refuse new in-process executions before it is called', () => {
+			expect(activeExecutions.refusesNewInProcessExecutions()).toBe(false);
+		});
+
+		test('Should refuse new in-process executions once it is called', () => {
+			activeExecutions.refuseNewInProcessExecutions();
+
+			expect(activeExecutions.refusesNewInProcessExecutions()).toBe(true);
 		});
 	});
 

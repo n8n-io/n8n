@@ -47,6 +47,11 @@ import { WebhookResponseRelay } from './webhook-response-relay';
 
 const DRAIN_POLL_INTERVAL_MS = 500;
 
+/** After the drain deadline the force exit is close, so the drain must notice a settled job sooner. */
+const DRAIN_POLL_INTERVAL_AFTER_DEADLINE_MS = 100;
+
+const DRAIN_LOG_INTERVAL_MS = 2 * Time.seconds.toMilliseconds;
+
 /** Share of the time left at the drain deadline that the cancellation write may use. */
 const CANCEL_WRITE_BUDGET_SHARE = 0.5;
 
@@ -297,39 +302,38 @@ export class ScalingService {
 			this.jobProcessor.suspendRunningJobs();
 		}
 
-		let count = 0;
+		let isRefusingNewInProcessExecutions = false;
+		let hasWarnedOfDrainTimeout = false;
 
-		while (hasQueuedJobsToDrain() || (hasInProcessExecutionsToDrain() && isWithinDrainBudget())) {
-			if (count++ % 4 === 0) this.logExecutionsToDrain();
+		// Cancel the stragglers rather than leave them to run. A queued job can wait on an
+		// in-process sub-workflow, so this cannot wait for the queued jobs to finish.
+		const cancelInProcessExecutions = async () => {
+			if (drainTimeoutMs <= 0 || isWithinDrainBudget()) return;
 
-			// Cap the last sleep at what is left of the budget, so the tick cannot
-			// overshoot it and leave no time to cancel before the force-exit timer.
-			const remainingBudgetMs = drainTimeoutMs - (Date.now() - start);
-			const sleepMs = hasQueuedJobsToDrain()
-				? DRAIN_POLL_INTERVAL_MS
-				: Math.max(1, Math.min(DRAIN_POLL_INTERVAL_MS, remainingBudgetMs));
+			if (!isRefusingNewInProcessExecutions) {
+				// A queued job that is still running can start a new sub-workflow, e.g. after an
+				// LLM call, or when an agent tool gets a cancellation back as text and tries again.
+				this.activeExecutions.refuseNewInProcessExecutions();
+				isRefusingNewInProcessExecutions = true;
+			}
 
-			await sleep(sleepMs);
-		}
+			if (!hasInProcessExecutionsToDrain()) return;
 
-		await this.waitForCurrentQueueJobs(getRemainingWindowMs());
+			if (!hasWarnedOfDrainTimeout) {
+				const elapsed = Math.round((Date.now() - start) / Time.seconds.toMilliseconds);
 
-		// Cancel the stragglers rather than leave them to run. The task runner stops
-		// next, so they cannot make progress.
-		if (drainTimeoutMs > 0 && hasInProcessExecutionsToDrain() && !isWithinDrainBudget()) {
-			const elapsed = Math.round((Date.now() - start) / Time.seconds.toMilliseconds);
-
-			this.logger.warn(
-				`Drain timeout reached after ${elapsed}s, shutting down with executions still active...`,
-			);
-			this.logExecutionsToDrain();
+				this.logger.warn(
+					`Drain timeout reached after ${elapsed}s, shutting down with executions still active...`,
+				);
+				this.logExecutionsToDrain();
+				hasWarnedOfDrainTimeout = true;
+			}
 
 			// The force-exit timer is armed at the full window, so the write gets a share of
 			// what is left of it. The rest stays for the shutdown hooks that run after this one.
-			const remainingWindowMs = getRemainingWindowMs();
 			const writeDeadlineMs = Math.min(
 				MAX_CANCEL_WRITE_TIMEOUT_MS,
-				Math.round(remainingWindowMs * CANCEL_WRITE_BUDGET_SHARE),
+				Math.round(getRemainingWindowMs() * CANCEL_WRITE_BUDGET_SHARE),
 			);
 
 			const cancelledExecutionIds =
@@ -341,7 +345,36 @@ export class ScalingService {
 					{ executionIds: cancelledExecutionIds },
 				);
 			}
+		};
+
+		let lastLoggedAt: number | undefined;
+
+		while (hasQueuedJobsToDrain() || (hasInProcessExecutionsToDrain() && isWithinDrainBudget())) {
+			// Stryker disable next-line ConditionalExpression,EqualityOperator,ArithmeticOperator,LogicalOperator: log cadence only
+			if (lastLoggedAt === undefined || Date.now() - lastLoggedAt >= DRAIN_LOG_INTERVAL_MS) {
+				this.logExecutionsToDrain();
+				lastLoggedAt = Date.now();
+			}
+
+			await cancelInProcessExecutions();
+
+			// Before the deadline, cap the sleep at what is left of the budget, so the
+			// cancellation starts at the deadline and not up to one tick after it.
+			// Stryker disable next-line ArithmeticOperator: poll cadence only; the deadline check uses isWithinDrainBudget
+			const remainingBudgetMs = drainTimeoutMs - (Date.now() - start);
+			const sleepMs =
+				// Stryker disable next-line ConditionalExpression,EqualityOperator: poll cadence only; at 0 the sweep already ran
+				remainingBudgetMs > 0
+					? Math.max(1, Math.min(DRAIN_POLL_INTERVAL_MS, remainingBudgetMs))
+					: DRAIN_POLL_INTERVAL_AFTER_DEADLINE_MS;
+
+			await sleep(sleepMs);
 		}
+
+		await this.waitForCurrentQueueJobs(getRemainingWindowMs());
+
+		// The task runner stops next, so the stragglers cannot make progress.
+		await cancelInProcessExecutions();
 	}
 
 	// Waits for fetches in flight at the pause, so a job that reaches the handler is returned to the queue before exit.

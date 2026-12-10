@@ -55,6 +55,7 @@ import type {
 } from 'n8n-workflow';
 import {
 	ManualExecutionCancelledError,
+	SystemShutdownExecutionCancelledError,
 	Workflow,
 	createRunExecutionData,
 	isTriggerNodeType,
@@ -773,6 +774,8 @@ async function startExecution(
 	let hooks: ExecutionLifecycleHooks | undefined;
 	// Why the run stopped, while no node of the sub-workflow can have run.
 	let blockedReason: ExecutionBlockedReason | undefined = 'startFailed';
+	// A draining worker refused the run, so it ends as canceled, not failed.
+	let isRefusedForShutdown = false;
 
 	let data;
 	try {
@@ -894,6 +897,13 @@ async function startExecution(
 
 		const runExecutionData = runData.executionData as IRunExecutionData;
 
+		// The engine runs the first node at once, so a cancel after the start can come too late
+		// to stop it. Nothing awaits between this check and the attach below.
+		if (activeExecutions.refusesNewInProcessExecutions()) {
+			isRefusedForShutdown = true;
+			throw new SystemShutdownExecutionCancelledError(executionId);
+		}
+
 		// Execute the workflow
 		const workflowExecute = new WorkflowExecute(
 			additionalDataIntegrated,
@@ -922,6 +932,7 @@ async function startExecution(
 			startTime,
 		);
 		if (blockedReason) fullRunData.data.resultData.failedBeforeStart = blockedReason;
+		if (isRefusedForShutdown) fullRunData.status = 'canceled';
 		// The failed run is a new object without the recorded start data.
 		(fullRunData.data.startData ??= {}).triggerNodeType =
 			runData.executionData?.startData?.triggerNodeType;
