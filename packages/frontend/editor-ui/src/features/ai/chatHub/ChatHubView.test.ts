@@ -19,22 +19,6 @@ import * as chatApi from './chat.api';
 import ChatHubView from './ChatHubView.vue';
 
 // Mock external stores and modules
-const checkLowBalanceAfterReplyMock = vi.hoisted(() => vi.fn());
-// Read once at render, so set it before rendering.
-const lowBalanceNudgeMock = vi.hoisted(() => ({
-	value: undefined as { level: 'low' | 'empty'; balance: number; runsLeft: number } | undefined,
-}));
-vi.mock('@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceChatNudge', async () => {
-	const { computed } = await import('vue');
-	return {
-		useLowBalanceChatNudge: () => ({
-			nudge: computed(() => lowBalanceNudgeMock.value),
-			checkAfterReply: checkLowBalanceAfterReplyMock,
-			dismiss: vi.fn(),
-		}),
-	};
-});
-
 vi.mock('@n8n/stores/users.store', () => ({
 	useUsersStore: () => ({
 		currentUserId: 'user-123',
@@ -553,85 +537,6 @@ describe('ChatHubView', () => {
 
 			expect(await rendered.findByText(/reselect a model/i)).toBeInTheDocument();
 			expect(rendered.getByRole('textbox')).toBeDisabled();
-		});
-	});
-
-	describe('low Gateway credits card', () => {
-		async function sendAndFinishReply(rendered: ReturnType<typeof renderComponent>) {
-			const user = userEvent.setup();
-			const textarea = await rendered.findByRole('textbox');
-			await user.click(textarea);
-			await user.type(textarea, 'Has my order shipped?');
-			await user.click(rendered.getByRole('button', { name: /send/i }));
-
-			const [, request] = vi.mocked(chatApi.sendMessageApi).mock.calls[0];
-			simulateHumanMessageCreated({
-				sessionId: request.sessionId,
-				messageId: request.messageId,
-				previousMessageId: null,
-				content: 'Has my order shipped?',
-			});
-			const metadata = { messageId: 'ai-message-1', previousMessageId: request.messageId };
-			simulateStreamChunk('begin', '', metadata);
-			simulateStreamChunk('item', 'Yes.', metadata);
-			simulateStreamChunk('end', '', metadata);
-			simulateStreamDone();
-			await rendered.findByText('Yes.');
-			return request.sessionId;
-		}
-
-		function useWorkflowAgent(scopes: string[]) {
-			const agent = createMockAgent({
-				name: 'Support agent',
-				model: { provider: 'n8n', workflowId: 'workflow-789' },
-			});
-			agent.metadata.scopes = scopes as typeof agent.metadata.scopes;
-			vi.mocked(chatApi.fetchChatModelsApi).mockResolvedValue(
-				createMockModelsResponse({ n8n: { models: [agent] } }),
-			);
-			mockRoute.query = { workflowId: 'workflow-789' };
-		}
-
-		beforeEach(() => {
-			checkLowBalanceAfterReplyMock.mockClear();
-		});
-
-		afterEach(() => {
-			lowBalanceNudgeMock.value = undefined;
-		});
-
-		it('shows the card between the last reply and the prompt', async () => {
-			lowBalanceNudgeMock.value = { level: 'low', balance: 0.2, runsLeft: 0 };
-			useWorkflowAgent(['workflow:read', 'workflow:update']);
-			const rendered = renderComponent({ pinia });
-
-			await sendAndFinishReply(rendered);
-
-			const card = await rendered.findByText('Your Gateway credits are running low.');
-			const follows = (a: Node, b: Node) =>
-				(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-			expect(follows(rendered.getByText('Yes.'), card)).toBe(true);
-			expect(follows(card, rendered.getByRole('textbox'))).toBe(true);
-		});
-
-		it('checks the balance after a reply from a workflow agent that the user can edit', async () => {
-			useWorkflowAgent(['workflow:read', 'workflow:update']);
-
-			const sessionId = await sendAndFinishReply(renderComponent({ pinia }));
-
-			await vi.waitFor(() =>
-				expect(checkLowBalanceAfterReplyMock).toHaveBeenCalledWith(
-					expect.objectContaining({ chatKey: sessionId, workflowId: 'workflow-789' }),
-				),
-			);
-		});
-
-		it('does not check the balance for a user who cannot edit the workflow', async () => {
-			useWorkflowAgent(['workflow:read']);
-
-			await sendAndFinishReply(renderComponent({ pinia }));
-
-			expect(checkLowBalanceAfterReplyMock).not.toHaveBeenCalled();
 		});
 	});
 

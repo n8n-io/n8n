@@ -54,16 +54,6 @@ describe('useGatewayCreditsTopUpNudgesStore', () => {
 		);
 	});
 
-	it('remembers which chats showed their card', () => {
-		const store = useGatewayCreditsTopUpNudgesStore();
-
-		expect(store.isChatNudgeClaimed('agent_chat', 'chat-1')).toBe(false);
-		expect(store.claimChatNudge('agent_chat', 'chat-1')).toBe(true);
-		expect(store.isChatNudgeClaimed('agent_chat', 'chat-1')).toBe(true);
-		expect(store.claimChatNudge('agent_chat', 'chat-1')).toBe(false);
-		expect(store.isChatNudgeClaimed('canvas_chat', 'chat-1')).toBe(false);
-	});
-
 	it.each([undefined, false, 'unknown-variant'])(
 		'shows no nudges and tracks nothing when the flag value is %s',
 		(flagValue) => {

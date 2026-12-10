@@ -87,27 +87,6 @@ Default.args = {
 	open: false,
 } satisfies SuggestedActionsProps;
 
-export const WithWarningAction = Template.bind({});
-WithWarningAction.args = {
-	actions: [
-		{
-			id: 'top-up-credits',
-			title: 'Top up Gateway credits',
-			description:
-				'About 40 runs of this automation left. Production runs stop when credits run out.',
-			actionLabel: 'Top up',
-			variant: 'warning',
-		},
-		{
-			id: 'track-errors',
-			title: 'Keep track of execution errors',
-			description: 'Setup a workflow error to track what is going on here.',
-		},
-	],
-	title: 'Production Checklist',
-	open: false,
-} satisfies SuggestedActionsProps;
-
 export const InitiallyOpen = Template.bind({});
 InitiallyOpen.args = {
 	...Default.args,
