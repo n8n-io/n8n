@@ -343,24 +343,30 @@ async function loadFileContent(file: KnowledgeFileSummary) {
 	);
 }
 
-async function deleteFile(file: KnowledgeCollectionFileDto) {
+/** The file viewer asks for its own confirmation, so it passes `confirmed`. */
+async function deleteFile(
+	file: KnowledgeCollectionFileDto,
+	{ confirmed = false }: { confirmed?: boolean } = {},
+) {
 	if (deletingFileId.value !== null) {
 		return;
 	}
 
 	// The confirmation stays open when the route changes, so delete from the collection that the user saw.
 	const { projectId, collectionId } = props;
-	const confirmed = await openAgentConfirmationModal({
-		title: i18n.baseText('agents.builder.files.deleteModal.title', {
-			interpolate: { name: file.fileName },
-		}),
-		description: i18n.baseText('settings.context.collections.files.deleteModal.description', {
-			interpolate: { name: file.fileName },
-		}),
-		confirmButtonText: i18n.baseText('agents.builder.files.deleteModal.button.delete'),
-		cancelButtonText: i18n.baseText('generic.cancel'),
-	});
-	if (confirmed !== MODAL_CONFIRM) {
+	const confirmation = confirmed
+		? MODAL_CONFIRM
+		: await openAgentConfirmationModal({
+				title: i18n.baseText('agents.builder.files.deleteModal.title', {
+					interpolate: { name: file.fileName },
+				}),
+				description: i18n.baseText('settings.context.collections.files.deleteModal.description', {
+					interpolate: { name: file.fileName },
+				}),
+				confirmButtonText: i18n.baseText('agents.builder.files.deleteModal.button.delete'),
+				cancelButtonText: i18n.baseText('generic.cancel'),
+			});
+	if (confirmation !== MODAL_CONFIRM) {
 		return;
 	}
 
@@ -379,7 +385,7 @@ async function deleteFile(file: KnowledgeCollectionFileDto) {
 
 function onViewerDelete() {
 	if (viewedFile.value) {
-		void deleteFile(viewedFile.value);
+		void deleteFile(viewedFile.value, { confirmed: true });
 	}
 }
 

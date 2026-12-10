@@ -28,6 +28,17 @@ const SCIM_SETTINGS_AUDIT_EVENTS = {
 	token_revoked: 'n8n.audit.scim.token.revoked',
 } as const satisfies Record<RelayEventMap['scim-settings-updated']['change'], EventNamesAuditType>;
 
+const EXECUTION_LIMIT_AUDIT_EVENTS = {
+	created: 'n8n.audit.execution-limit.policy.created',
+	updated: 'n8n.audit.execution-limit.policy.updated',
+	deleted: 'n8n.audit.execution-limit.policy.deleted',
+	assigned: 'n8n.audit.execution-limit.policy.assigned',
+	unassigned: 'n8n.audit.execution-limit.policy.unassigned',
+} as const satisfies Record<
+	RelayEventMap['execution-limit-audit-recorded']['action'],
+	EventNamesAuditType
+>;
+
 type WorkflowExecutedEvent = RelayEventMap['workflow-executed'];
 type WorkflowExecutedEventWithUser = WorkflowExecutedEvent & { user: UserLike };
 
@@ -128,6 +139,7 @@ export class LogStreamingEventRelay extends EventRelay {
 			'agent-unarchived': (event) => this.agentUnarchived(event),
 			'agent-service-account-created': (event) => this.agentServiceAccountCreated(event),
 			'agent-service-account-deleted': (event) => this.agentServiceAccountDeleted(event),
+			'agent-run-started': (event) => this.agentRunStarted(event),
 			'service-account-created': (event) => this.serviceAccountCreated(event),
 			'workflow-activated': (event) => this.workflowActivated(event),
 			'workflow-deactivated': (event) => this.workflowDeactivated(event),
@@ -180,7 +192,7 @@ export class LogStreamingEventRelay extends EventRelay {
 			'node-type-policy-attachments-updated': (event) =>
 				this.nodeTypePolicyAttachmentsUpdated(event),
 			'policy-decision-blocked': (event) => this.policyDecisionBlocked(event),
-			'execution-limit-updated': (event) => this.executionLimitUpdated(event),
+			'execution-limit-audit-recorded': (event) => this.executionLimitAuditRecorded(event),
 			'external-secrets-provider-settings-saved': (event) =>
 				this.externalSecretsProviderSettingsSaved(event),
 			'external-secrets-provider-reloaded': (event) => this.externalSecretsProviderReloaded(event),
@@ -437,6 +449,14 @@ export class LogStreamingEventRelay extends EventRelay {
 			payload: user
 				? { ...user, ...target, ...(loginId !== undefined && { loginId }) }
 				: { userId: null, source, ...target },
+		});
+	}
+
+	private agentRunStarted({ serviceAccountId, ...run }: RelayEventMap['agent-run-started']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.agent.run.started',
+			// The agent's account acts, so it is the user of the event.
+			payload: { userId: serviceAccountId, serviceAccountId, ...run },
 		});
 	}
 
@@ -1225,15 +1245,17 @@ export class LogStreamingEventRelay extends EventRelay {
 		});
 	}
 
-	private executionLimitUpdated(event: RelayEventMap['execution-limit-updated']) {
+	private executionLimitAuditRecorded(event: RelayEventMap['execution-limit-audit-recorded']) {
 		void this.eventBus.sendAuditEvent({
-			eventName: 'n8n.audit.execution-limit.updated',
+			eventName: EXECUTION_LIMIT_AUDIT_EVENTS[event.action],
 			payload: {
-				updatedBy: event.updatedBy,
+				action: event.action,
+				policyId: event.policyId,
 				projectId: event.projectId,
-				field: event.field,
-				oldValue: event.oldValue,
-				newValue: event.newValue,
+				scope: event.scope,
+				before: event.before ? { ...event.before } : null,
+				after: event.after ? { ...event.after } : null,
+				updatedBy: event.updatedBy,
 				...(event.loginId !== undefined && { loginId: event.loginId }),
 			},
 		});

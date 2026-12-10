@@ -7,7 +7,7 @@ import {
 	type Repository,
 } from '@n8n/typeorm';
 
-import { WorkflowStepExecution } from './entities';
+import { WorkflowStepExecution, WorkflowStepRound } from './entities';
 import { generateId } from './generate-id';
 import { KEEP_UPDATED_AT } from './keep-updated-at';
 import { UnexpectedError } from '../common';
@@ -17,6 +17,7 @@ import {
 	isAnnouncedStatus,
 	isLiveExecutionStatus,
 	stepKeyId,
+	type ActionsDeclaration,
 	type ExecutionStatus,
 	type ResumeCause,
 	type WaitDeclaration,
@@ -364,6 +365,51 @@ export class TypeOrmStepStore implements StepStore {
 				{ attempt, manager },
 			);
 		});
+	}
+
+	async recordRound(
+		id: string,
+		attempt: number,
+		{ actions, payload }: ActionsDeclaration,
+	): Promise<boolean> {
+		// The execution-row lock orders the round with the end of the execution, as
+		// in `suspendStep`.
+		return await this.repo.manager.transaction(async (manager) => {
+			const [execution] = await manager.query<Array<{ id: string; status: ExecutionStatus }>>(
+				`SELECT id, status FROM workflow_execution
+				 WHERE id = (SELECT execution_id FROM workflow_step_execution WHERE id = $1)
+				 FOR SHARE`,
+				[id],
+			);
+			if (!execution) return false;
+
+			if (!isLiveExecutionStatus(execution.status)) {
+				await this.transition(id, 'running', 'cancelled', {}, { attempt, manager });
+				return false;
+			}
+
+			const round = await manager.count(WorkflowStepRound, { where: { stepId: id } });
+			const suspended = await this.transition(
+				id,
+				'running',
+				'waiting',
+				{ waitDeclaration: { round }, waitTill: null },
+				{ attempt, manager },
+			);
+			if (!suspended) return false;
+			await manager.insert(WorkflowStepRound, {
+				stepId: id,
+				round,
+				executionId: execution.id,
+				actions,
+				payload,
+			});
+			return true;
+		});
+	}
+
+	async hasRounds(id: string): Promise<boolean> {
+		return await this.repo.manager.exists(WorkflowStepRound, { where: { stepId: id } });
 	}
 
 	async resumeStep(id: string, resumeCause: ResumeCause): Promise<boolean> {

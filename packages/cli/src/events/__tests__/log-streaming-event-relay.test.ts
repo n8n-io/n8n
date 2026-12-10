@@ -1493,6 +1493,32 @@ describe('LogStreamingEventRelay', () => {
 			});
 		});
 
+		it('should log on `agent-run-started` event, with the agent account as the user', () => {
+			eventService.emit('agent-run-started', {
+				serviceAccountId: 'sa-1',
+				agentId: 'agent-1',
+				projectId: 'proj-1',
+				runId: 'run-1',
+				executionId: 'exec-1',
+				source: 'chat',
+				requesterId: 'user-1',
+			});
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.agent.run.started',
+				payload: {
+					userId: 'sa-1',
+					serviceAccountId: 'sa-1',
+					agentId: 'agent-1',
+					projectId: 'proj-1',
+					runId: 'run-1',
+					executionId: 'exec-1',
+					source: 'chat',
+					requesterId: 'user-1',
+				},
+			});
+		});
+
 		it('includes the login on an `agent-service-account-created` event of a service account', () => {
 			eventService.emit('agent-service-account-created', {
 				user: { id: 'user-1' },
@@ -5576,37 +5602,56 @@ describe('LogStreamingEventRelay', () => {
 		});
 
 		describe('execution limits', () => {
-			const payload = {
+			const values = { name: 'Free', periodUnit: 'month', maxExecutions: 10 } as const;
+			const updated = {
+				action: 'updated',
+				policyId: 'policy-1',
+				projectId: null,
+				scope: null,
+				before: values,
+				after: { ...values, maxExecutions: 20 },
 				updatedBy: 'sa-1',
-				projectId: 'project-1',
-				field: 'projectMaxExecutions',
-				oldValue: 100,
-				newValue: null,
 			} as const;
 
 			itCarriesLoginId([
 				{
-					event: 'execution-limit-updated',
-					auditName: 'n8n.audit.execution-limit.updated',
-					payload,
+					event: 'execution-limit-audit-recorded',
+					auditName: 'n8n.audit.execution-limit.policy.updated',
+					payload: updated,
 				},
 			]);
 
-			it('should send the changed limit with its old and new value', () => {
-				eventService.emit('execution-limit-updated', payload);
+			it.each([
+				['created', 'n8n.audit.execution-limit.policy.created', null, values],
+				['updated', 'n8n.audit.execution-limit.policy.updated', values, values],
+				['deleted', 'n8n.audit.execution-limit.policy.deleted', values, null],
+				['assigned', 'n8n.audit.execution-limit.policy.assigned', null, values],
+				['unassigned', 'n8n.audit.execution-limit.policy.unassigned', values, null],
+			] as const)(
+				'should send %s as %s with the row as payload',
+				(action, eventName, before, after) => {
+					const row = {
+						action,
+						policyId: 'policy-1',
+						projectId: 'project-1',
+						scope: null,
+						before,
+						after,
+						updatedBy: 'user-1',
+					} as RelayEventMap['execution-limit-audit-recorded'];
+
+					eventService.emit('execution-limit-audit-recorded', row);
+
+					expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({ eventName, payload: row });
+				},
+			);
+
+			it('should send no user for a row that n8n wrote', () => {
+				eventService.emit('execution-limit-audit-recorded', { ...updated, updatedBy: null });
 
 				expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
-					eventName: 'n8n.audit.execution-limit.updated',
-					payload,
-				});
-			});
-
-			it('should send no user for a limit that n8n changed', () => {
-				eventService.emit('execution-limit-updated', { ...payload, updatedBy: null });
-
-				expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
-					eventName: 'n8n.audit.execution-limit.updated',
-					payload: { ...payload, updatedBy: null },
+					eventName: 'n8n.audit.execution-limit.policy.updated',
+					payload: { ...updated, updatedBy: null },
 				});
 			});
 		});
