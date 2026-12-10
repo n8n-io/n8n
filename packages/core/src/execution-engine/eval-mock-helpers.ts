@@ -64,7 +64,7 @@ export function isSecretCredentialProperty(prop: INodeProperties): boolean {
 }
 
 // Config fields that hold a full address, where an empty value means "use the node's default".
-const URL_LIKE_NAME_PATTERNS = /url|host|endpoint|base|server/i;
+const URL_LIKE_NAME_PATTERNS = /url|host|endpoint|server/i;
 
 function toKebab(name: string): string {
 	return name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
@@ -97,7 +97,11 @@ export function buildEvalMockCredentials(properties: INodeProperties[]): Record<
 				typeof prop.default === 'string' && prop.default.trim() ? prop.default : '{}';
 		} else if (isSecretCredentialProperty(prop)) {
 			mockCredentials[prop.name] = toPlaceholder(prop.name);
-		} else if (prop.default === '' && !URL_LIKE_NAME_PATTERNS.test(prop.name)) {
+		} else if (
+			prop.type === 'string' &&
+			prop.default === '' &&
+			!URL_LIKE_NAME_PATTERNS.test(prop.name)
+		) {
 			// An empty identifier (an account SID, a subdomain) can go into a URL path or host, where n8n refuses
 			// an empty value before the request reaches the mock. Letters and hyphens only, so it is valid in both.
 			mockCredentials[prop.name] = `mock-${toKebab(prop.name)}`;
