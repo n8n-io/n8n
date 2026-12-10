@@ -12,6 +12,10 @@ import { hasPermission } from '../utils/rbac/permissions';
 import { formatAiGatewayBalanceRemaining } from '../utils/formatters/aiGatewayBalanceFormatter';
 import { MIGRATION_REPORT_TARGET_VERSION } from '@n8n/api-types';
 import { usePromotionsEnabled } from '@/features/shared/promotions/usePromotionsEnabled';
+import {
+	GATEWAY_CREDITS_SETTINGS_ITEM_ID,
+	useBalanceBadgeVariant,
+} from '@/experiments/gatewayCreditsTopUpNudges/composables/useBalanceBadgeVariant';
 
 type ShellSettingsItem = IMenuSettingItem & { order: number };
 
@@ -55,6 +59,7 @@ export function useSettingsItems() {
 	const { canUserAccessRouteByName } = useUserHelpers(router);
 	const { isEnabled: isPromotionsEnabled } = usePromotionsEnabled();
 	const { balance } = useAiGateway();
+	const { variant: balanceBadgeVariant } = useBalanceBadgeVariant();
 	const { openTopUp } = useAiGatewayTopUp();
 
 	const settingsItems = computed<IMenuSettingItem[]>(() => {
@@ -235,7 +240,7 @@ export function useSettingsItems() {
 			// Billing. Gateway credits is a wallet with a top-up flow, so it lives with
 			// the money pages, not with the AI feature controls.
 			{
-				id: 'settings-n8n-connect',
+				id: GATEWAY_CREDITS_SETTINGS_ITEM_ID,
 				order: 10,
 				section: 'billing',
 				icon: 'circles',
@@ -254,6 +259,7 @@ export function useSettingsItems() {
 					balance.value !== undefined
 						? formatAiGatewayBalanceRemaining(balance.value, i18n)
 						: undefined,
+				creditsTagVariant: balanceBadgeVariant.value,
 			},
 			{
 				id: 'settings-usage-and-plan',
@@ -303,7 +309,7 @@ export function useSettingsItems() {
 	});
 
 	const handleSettingsItemSelect = async (itemId: string) => {
-		if (itemId === 'settings-n8n-connect' && settingsStore.isAiGatewayCloudUbbEnabled) {
+		if (itemId === GATEWAY_CREDITS_SETTINGS_ITEM_ID && settingsStore.isAiGatewayCloudUbbEnabled) {
 			await openTopUp({ source: 'settings_page' });
 		}
 	};

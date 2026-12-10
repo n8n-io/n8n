@@ -315,6 +315,12 @@ export const BUILD_MANUALLY_BY_DEFAULT_EXPERIMENT = createExperiment(
 export const ONBOARDING_BUILDS_PROMPT_EXPERIMENT = createExperiment('162_onboarding_builds_prompt');
 // EOF Experiment cleanup
 
+// Experiment cleanup (168_gateway_credits_top_up_nudges)
+export const GATEWAY_CREDITS_TOP_UP_NUDGES_EXPERIMENT = createExperiment(
+	'168_gateway_credits_top_up_nudges',
+);
+// EOF Experiment cleanup
+
 // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 export const UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT = createExperiment(
 	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG,
@@ -326,6 +332,7 @@ export const UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT = createExperiment(
 // EOF Experiment cleanup
 
 export const EXPERIMENTS_TO_TRACK = [
+	GATEWAY_CREDITS_TOP_UP_NUDGES_EXPERIMENT.name,
 	AGENT_SETUP_HEADER_EXPERIMENT.name,
 	AGENT_BUILDER_FULL_WIDTH_AI_PANEL_EXPERIMENT.name,
 	AGENT_TRIGGER_REDESIGN_EXPERIMENT.name,

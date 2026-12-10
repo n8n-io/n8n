@@ -180,7 +180,11 @@ const tooltipPlacement = computed(() => {
 					</div>
 					<PreviewBadge v-if="!compact && item.preview" />
 					<NewBadge v-if="!compact && item.new" :class="$style.newBadge" />
-					<N8nBadge v-if="!compact && item.creditsTag" size="xxsmall" variant="success">
+					<N8nBadge
+						v-if="!compact && item.creditsTag"
+						size="xxsmall"
+						:variant="item.creditsTagVariant ?? 'success'"
+					>
 						{{ item.creditsTag }}
 					</N8nBadge>
 				</div>
