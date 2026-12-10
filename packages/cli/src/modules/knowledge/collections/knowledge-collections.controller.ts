@@ -27,7 +27,6 @@ import { KnowledgeCollectionCatalogService } from './knowledge-collection-catalo
 export class KnowledgeCollectionsController {
 	constructor(private readonly catalogService: KnowledgeCollectionCatalogService) {}
 
-	// Stryker disable BlockStatement: a pass-through route, covered by the integration test.
 	@Get('/')
 	@ProjectScope('agent:read')
 	async list(
@@ -37,7 +36,6 @@ export class KnowledgeCollectionsController {
 	): Promise<KnowledgeCollectionListResponse> {
 		return await this.catalogService.listForProject(req.user, projectId);
 	}
-	// Stryker restore BlockStatement
 
 	@Post('/')
 	@ProjectScope('agent:update')
