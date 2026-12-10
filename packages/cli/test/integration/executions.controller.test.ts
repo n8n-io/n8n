@@ -274,6 +274,62 @@ describe('GET /executions/:id', () => {
 		});
 	});
 
+	describe('run identity', () => {
+		const RUN_IDENTITY = 'encrypted-run-identity';
+
+		const createRunWithIdentity = async () => {
+			const teamProject = await createTeamProject();
+			await linkUserToProject(member, teamProject, 'project:viewer');
+			const workflow = await createWorkflow({}, teamProject);
+			return await createExecution(
+				{
+					data: stringify({
+						resultData: { runData: {} },
+						executionData: {
+							contextData: {},
+							nodeExecutionStack: [],
+							metadata: {},
+							waitingExecution: {},
+							waitingExecutionSource: null,
+							runtimeData: {
+								version: 1,
+								establishedAt: 1,
+								source: 'manual',
+								credentials: RUN_IDENTITY,
+							},
+						},
+					}),
+				},
+				workflow,
+			);
+		};
+
+		test('does not return the run identity of a run without redaction', async () => {
+			const execution = await createRunWithIdentity();
+
+			const response = await testServer
+				.authAgentFor(member)
+				.get(`/executions/${execution.id}`)
+				.expect(200);
+
+			const runtimeData = parse(response.body.data.data).executionData.runtimeData;
+			expect(runtimeData).not.toHaveProperty('credentials');
+			expect(runtimeData.source).toBe('manual');
+		});
+
+		test('keeps the stored run identity after a read', async () => {
+			const execution = await createRunWithIdentity();
+
+			await testServer.authAgentFor(member).get(`/executions/${execution.id}`).expect(200);
+
+			const stored = await Container.get(ExecutionPersistence).findSingleExecution(execution.id, {
+				includeData: true,
+				unflattenData: true,
+			});
+			expect(stored?.data.executionData?.runtimeData?.credentials).toBe(RUN_IDENTITY);
+		});
+	});
+
 	test('project admins can view executions for workflows in the project without the sharing license', async () => {
 		const teamProject = await createTeamProject();
 		await linkUserToProject(member, teamProject, 'project:admin');

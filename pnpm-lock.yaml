@@ -1148,10 +1148,12 @@ patchedDependencies:
   '@confluentinc/kafka-javascript@1.9.1': c597d3e3d9d6d0d33588b7dc1e88d55f270ba155721aad464bd7fb03e28f5003
   '@google/generative-ai@0.24.0': a52d090b4f2f056a41a583fa659204daa4c4a57ee1f6d53346e1b3e7d75cee17
   '@icetee/ftp@0.3.15': 19c547038e6400d80f724f77c3fad97093f9233d7596bf2dba38d3e0adb7dab9
+  '@langchain/community@1.1.27': 4c81a7696829acf1f56575d486dcfcb73146707ef36dc581511bfcd6216ce61b
   '@langchain/google-common@2.1.24': b50436a6c7b0a82d54472dff331ba1b42ab8b816995f83295eef2ee4b482a87d
   '@langchain/google-genai@2.1.24': 30296ce7b3b93ff0d018303d33ea17b86653042ddfeabfbdac48b9633320a60e
   '@langchain/openai@1.4.4': e16bcc93cf9037198faacf494fb81afba6e9abba749dc9a09c3abfb33e68d5c2
   '@lezer/highlight': 97f85e6fe46f23015ea0dd420e33d584bc2dc71633910cf131321da31b27ca8c
+  '@qdrant/js-client-rest@1.19.0': 147180ce4fda11fce9d35af4cd0d62b173ab6dc4a532dc71e1bc81aad16c9dfd
   '@types/express-serve-static-core@5.0.6': d602248fcd302cf5a794d1e85a411633ba9635ea5d566d6f2e0429c7ae0fa3eb
   '@types/ws@8.18.1': 682b44b740be55e5d7018e6fe335880851dadf2524b6c723c9ed0c29cb2fa7fb
   assert@2.1.0: a73271b303dca8c10a0c9caf77d2083b52032b6a887227563bee3ce3dbf5e9d2
@@ -1159,7 +1161,7 @@ patchedDependencies:
   element-plus@2.4.3: 95b9793afc4529bc887bf7dac437131975e133feb7152dce68aa4b3c9b648aff
   ics: 163587ad2fa9bc787ed09cd5e958eace08b4aa8aaca651869e9434ba674e158d
   imapflow@1.7.1: 9a2144a656c11ce1dbc8a0400e46e4fb575dc28be8b461e612cecf31be6f8025
-  lodash@4.18.1: 0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1
+  lodash@4.18.1: e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322
   minifaker: bc707e2c34a2464da2c9c93ead33e80fd9883a00434ef64907ddc45208a08b33
   multer@2.5.0: 1e0d32774abe65ea5bd9f2b3eb1950d22dd6e9ce84aa58778d9167124c91a22c
   pdf-parse@2.4.5: 3827ce0d19ea8a667a03b05afe753b3d8a7a5a837ccfc4b8f5516e738e6cea82
@@ -1380,7 +1382,7 @@ importers:
         version: 5.1.2
       '@qdrant/js-client-rest':
         specifier: 'catalog:'
-        version: 1.19.0(typescript@7.0.2)
+        version: 1.19.0(patch_hash=147180ce4fda11fce9d35af4cd0d62b173ab6dc4a532dc71e1bc81aad16c9dfd)(typescript@7.0.2)
       '@supabase/supabase-js':
         specifier: 'catalog:'
         version: 2.112.3(@opentelemetry/api@1.9.1)
@@ -1465,7 +1467,7 @@ importers:
         version: 1.0.27(@aws-sdk/credential-provider-node@3.972.80)(@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(@smithy/signature-v4@5.7.2)(cheerio@1.1.0)(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
       '@langchain/community':
         specifier: 'catalog:'
-        version: 1.1.27(b2b4ec5da2016bbafdaabf4698d1510a)
+        version: 1.1.27(patch_hash=4c81a7696829acf1f56575d486dcfcb73146707ef36dc581511bfcd6216ce61b)(4d3b7c0254c08c6f3185a18c70a7ea92)
       '@langchain/core':
         specifier: 'catalog:'
         version: 1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
@@ -1501,7 +1503,7 @@ importers:
         version: 1.2.30(@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(react-dom@18.2.0(react@18.2.0))(react@18.2.0)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
       lodash:
         specifier: 4.18.1
-        version: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+        version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       n8n-workflow:
         specifier: workspace:*
         version: link:../../workflow
@@ -1637,7 +1639,7 @@ importers:
         version: 0.6.0(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
       lodash:
         specifier: 4.18.1
-        version: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+        version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       n8n-workflow:
         specifier: workspace:*
         version: link:../../workflow
@@ -2046,7 +2048,7 @@ importers:
         version: 9.0.3
       lodash:
         specifier: 4.18.1
-        version: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+        version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       n8n-core:
         specifier: workspace:*
         version: link:../../core
@@ -2198,7 +2200,7 @@ importers:
         version: link:../utils
       lodash:
         specifier: 4.18.1
-        version: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+        version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       n8n-workflow:
         specifier: workspace:*
         version: link:../../workflow
@@ -2735,7 +2737,7 @@ importers:
         version: 3.6.1
       lodash:
         specifier: 4.18.1
-        version: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+        version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       n8n-core:
         specifier: workspace:*
         version: link:../../core
@@ -2832,7 +2834,7 @@ importers:
         version: link:../permissions
       lodash:
         specifier: 4.18.1
-        version: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+        version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       n8n-workflow:
         specifier: workspace:*
         version: link:../../workflow
@@ -3216,7 +3218,7 @@ importers:
         version: 3.3.1
       lodash:
         specifier: 4.18.1
-        version: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+        version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       luxon:
         specifier: 'catalog:'
         version: 3.7.2
@@ -4048,6 +4050,9 @@ importers:
       '@aws-sdk/credential-providers':
         specifier: 3.808.0
         version: 3.808.0
+      '@azure/core-rest-pipeline':
+        specifier: 1.25.0
+        version: 1.25.0(supports-color@8.1.1)
       '@azure/identity':
         specifier: 4.13.0
         version: 4.13.0(supports-color@8.1.1)
@@ -4086,7 +4091,7 @@ importers:
         version: 1.0.1(@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)))(encoding@0.1.13)
       '@langchain/community':
         specifier: 'catalog:'
-        version: 1.1.27(c7f05f4649f4dd58915d930ea13ee0a5)
+        version: 1.1.27(patch_hash=4c81a7696829acf1f56575d486dcfcb73146707ef36dc581511bfcd6216ce61b)(3fbc9e1cb75b53ac46da90bc7f36b9b8)
       '@langchain/core':
         specifier: 'catalog:'
         version: 1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
@@ -4194,7 +4199,7 @@ importers:
         version: 5.1.2
       '@qdrant/js-client-rest':
         specifier: 'catalog:'
-        version: 1.19.0(@typescript/typescript6@6.0.2)
+        version: 1.19.0(patch_hash=147180ce4fda11fce9d35af4cd0d62b173ab6dc4a532dc71e1bc81aad16c9dfd)(@typescript/typescript6@6.0.2)
       '@smithy/node-http-handler':
         specifier: 4.5.0
         version: 4.5.0
@@ -4254,7 +4259,7 @@ importers:
         version: 1.2.30(@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(react-dom@18.2.0(react@18.2.0))(react@18.2.0)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
       lodash:
         specifier: 4.18.1
-        version: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+        version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mammoth:
         specifier: 1.12.3
         version: 1.12.3
@@ -4654,7 +4659,7 @@ importers:
         version: 8.3.4
       lodash:
         specifier: 4.18.1
-        version: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+        version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       luxon:
         specifier: 'catalog:'
         version: 3.7.2
@@ -5044,7 +5049,7 @@ importers:
         version: 8.14.0
       lodash:
         specifier: 4.18.1
-        version: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+        version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       n8n-workflow:
         specifier: workspace:*
         version: link:../../workflow
@@ -5336,7 +5341,7 @@ importers:
         version: 5.1.2
       '@qdrant/js-client-rest':
         specifier: 'catalog:'
-        version: 1.19.0(@typescript/typescript6@6.0.2)
+        version: 1.19.0(patch_hash=147180ce4fda11fce9d35af4cd0d62b173ab6dc4a532dc71e1bc81aad16c9dfd)(@typescript/typescript6@6.0.2)
       '@resvg/resvg-wasm':
         specifier: 2.6.2
         version: 2.6.2
@@ -5462,7 +5467,7 @@ importers:
         version: 0.18.13
       lodash:
         specifier: 4.18.1
-        version: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+        version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       lru-cache:
         specifier: 'catalog:'
         version: 11.5.1
@@ -5877,7 +5882,7 @@ importers:
         version: 9.0.3
       lodash:
         specifier: 4.18.1
-        version: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+        version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       luxon:
         specifier: 'catalog:'
         version: 3.7.2
@@ -6116,7 +6121,7 @@ importers:
         version: 14.3.0(vue@3.5.26(typescript@6.0.2))
       lodash:
         specifier: 4.18.1
-        version: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+        version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       n8n-workflow:
         specifier: workspace:*
         version: link:../../../workflow
@@ -6267,7 +6272,7 @@ importers:
         version: 0.0.5
       lodash:
         specifier: 4.18.1
-        version: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+        version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       markdown-it:
         specifier: 'catalog:'
         version: 14.3.3
@@ -6588,7 +6593,7 @@ importers:
         version: 8.1.0(@vue/compiler-sfc@3.5.26)(vue@3.5.26(typescript@6.0.2))
       lodash:
         specifier: 4.18.1
-        version: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+        version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       pinia:
         specifier: catalog:frontend
         version: 2.2.4(typescript@6.0.2)(vue@3.5.26(typescript@6.0.2))
@@ -7375,7 +7380,7 @@ importers:
         version: 0.18.2
       lodash:
         specifier: 4.18.1
-        version: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+        version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       lodash-es:
         specifier: 'catalog:'
         version: 4.18.1
@@ -8192,7 +8197,7 @@ importers:
         version: 14.3.0(vue@3.5.26(typescript@6.0.2))
       lodash:
         specifier: 4.18.1
-        version: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+        version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       n8n-workflow:
         specifier: workspace:*
         version: link:../../../workflow
@@ -8425,7 +8430,7 @@ importers:
         version: 2.4.3(patch_hash=95b9793afc4529bc887bf7dac437131975e133feb7152dce68aa4b3c9b648aff)(vue@3.5.26(typescript@6.0.2))
       lodash:
         specifier: 4.18.1
-        version: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+        version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       pinia:
         specifier: catalog:frontend
         version: 2.2.4(typescript@6.0.2)(vue@3.5.26(typescript@6.0.2))
@@ -8625,7 +8630,7 @@ importers:
         version: link:../../../@n8n/utils
       lodash:
         specifier: 4.18.1
-        version: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+        version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       n8n-workflow:
         specifier: workspace:*
         version: link:../../../workflow
@@ -8873,7 +8878,7 @@ importers:
         version: 3.0.3
       lodash:
         specifier: 4.18.1
-        version: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+        version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       n8n-workflow:
         specifier: workspace:*
         version: link:../../../workflow
@@ -9521,7 +9526,7 @@ importers:
         version: 8.1.7
       lodash:
         specifier: 4.18.1
-        version: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+        version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       lossless-json:
         specifier: 1.0.5
         version: 1.0.5
@@ -9629,7 +9634,7 @@ importers:
         version: 3.0.3
       ts-ics:
         specifier: 1.2.2
-        version: 1.2.2(date-fns@2.30.0)(lodash@4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1))(zod@3.25.76)
+        version: 1.2.2(date-fns@2.30.0)(lodash@4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322))(zod@3.25.76)
       uuid:
         specifier: 'catalog:'
         version: 11.1.1
@@ -10157,7 +10162,7 @@ importers:
         version: 0.6.0(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
       lodash:
         specifier: 4.18.1
-        version: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+        version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mockserver-client:
         specifier: ^5.15.0
         version: 5.15.0(supports-color@8.1.1)
@@ -10287,7 +10292,7 @@ importers:
         version: 3.3.1
       lodash:
         specifier: 4.18.1
-        version: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+        version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       luxon:
         specifier: 'catalog:'
         version: 3.7.2
@@ -29308,7 +29313,7 @@ snapshots:
     dependencies:
       '@azure/abort-controller': 2.1.2
       '@azure/core-auth': 1.10.1(supports-color@8.1.1)
-      '@azure/core-rest-pipeline': 1.24.0(supports-color@8.1.1)
+      '@azure/core-rest-pipeline': 1.25.0(supports-color@8.1.1)
       '@azure/core-tracing': 1.3.1
       '@typespec/ts-http-runtime': 0.3.6(supports-color@8.1.1)
       tslib: 2.8.1
@@ -29357,6 +29362,12 @@ snapshots:
       '@azure/core-client': 1.10.2(supports-color@8.1.1)
       '@azure/core-rest-pipeline': 1.24.0(supports-color@8.1.1)
 
+  '@azure/core-http-compat@2.4.0(@azure/core-client@1.10.2(supports-color@8.1.1))(@azure/core-rest-pipeline@1.25.0(supports-color@8.1.1))':
+    dependencies:
+      '@azure/abort-controller': 2.1.2
+      '@azure/core-client': 1.10.2(supports-color@8.1.1)
+      '@azure/core-rest-pipeline': 1.25.0(supports-color@8.1.1)
+
   '@azure/core-lro@2.4.0(supports-color@8.1.1)':
     dependencies:
       '@azure/abort-controller': 1.1.0
@@ -29395,10 +29406,10 @@ snapshots:
   '@azure/core-rest-pipeline@1.25.0(supports-color@8.1.1)':
     dependencies:
       '@azure/abort-controller': 2.1.2
-      '@azure/core-auth': 1.10.1(supports-color@8.1.1)
+      '@azure/core-auth': 1.11.0(supports-color@8.1.1)
       '@azure/core-tracing': 1.3.1
       '@azure/core-util': 1.13.1(supports-color@8.1.1)
-      '@azure/logger': 1.3.0(supports-color@8.1.1)
+      '@azure/logger': 1.4.0(supports-color@8.1.1)
       '@typespec/ts-http-runtime': 0.3.6(supports-color@8.1.1)
       tslib: 2.8.1
     transitivePeerDependencies:
@@ -29502,7 +29513,7 @@ snapshots:
       '@azure/core-auth': 1.10.1(supports-color@8.1.1)
       '@azure/core-client': 1.10.2(supports-color@8.1.1)
       '@azure/core-process': 1.0.0
-      '@azure/core-rest-pipeline': 1.24.0(supports-color@8.1.1)
+      '@azure/core-rest-pipeline': 1.25.0(supports-color@8.1.1)
       '@azure/core-util': 1.13.1(supports-color@8.1.1)
       '@opentelemetry/api': 1.9.1
       '@opentelemetry/api-logs': 0.221.0
@@ -29551,9 +29562,9 @@ snapshots:
     dependencies:
       '@azure/core-auth': 1.10.1(supports-color@8.1.1)
       '@azure/core-client': 1.10.2(supports-color@8.1.1)
-      '@azure/core-http-compat': 2.4.0(@azure/core-client@1.10.2(supports-color@8.1.1))(@azure/core-rest-pipeline@1.24.0(supports-color@8.1.1))
+      '@azure/core-http-compat': 2.4.0(@azure/core-client@1.10.2(supports-color@8.1.1))(@azure/core-rest-pipeline@1.25.0(supports-color@8.1.1))
       '@azure/core-paging': 1.6.2
-      '@azure/core-rest-pipeline': 1.24.0(supports-color@8.1.1)
+      '@azure/core-rest-pipeline': 1.25.0(supports-color@8.1.1)
       '@azure/core-tracing': 1.3.1
       '@azure/core-util': 1.13.1(supports-color@8.1.1)
       '@azure/logger': 1.3.0(supports-color@8.1.1)
@@ -30452,7 +30463,7 @@ snapshots:
       jiti: 2.6.1
       json-stringify-safe: 5.0.1
       lil-http-terminator: 1.2.3
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       nanoid: 3.3.18
       object-sizeof: 2.6.5
       p-debounce: 2.1.0
@@ -31407,74 +31418,7 @@ snapshots:
       - aws-crt
       - encoding
 
-  '@langchain/community@1.1.27(b2b4ec5da2016bbafdaabf4698d1510a)':
-    dependencies:
-      '@browserbasehq/stagehand': empty-npm-package@1.0.0
-      '@ibm-cloud/watsonx-ai': 1.1.2(supports-color@8.1.1)
-      '@langchain/classic': 1.0.27(@aws-sdk/credential-provider-node@3.972.80)(@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(@smithy/signature-v4@5.7.2)(cheerio@1.1.0)(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
-      '@langchain/core': 1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
-      '@langchain/openai': 1.4.1(@aws-sdk/credential-provider-node@3.972.80)(@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)))(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
-      binary-extensions: 2.2.0
-      flat: 5.0.2
-      ibm-cloud-sdk-core: 5.5.0(supports-color@8.1.1)
-      js-yaml: 4.3.3
-      langsmith: 0.6.0(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
-      math-expression-evaluator: 2.0.7
-      openai: 6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76)
-      uuid: 13.0.1
-      zod: 3.25.76
-    optionalDependencies:
-      '@aws-crypto/sha256-js': 5.2.0
-      '@aws-sdk/client-s3': 3.1111.0
-      '@aws-sdk/credential-provider-node': 3.972.80
-      '@azure/storage-blob': 12.32.0(supports-color@8.1.1)
-      '@browserbasehq/sdk': 2.12.0(encoding@0.1.13)
-      '@getzep/zep-cloud': 1.0.6(3a1cb3b9f59bb76e66f0a802c4550bb5)
-      '@getzep/zep-js': 2.0.2(encoding@0.1.13)
-      '@google-cloud/storage': 7.12.1(encoding@0.1.13)(supports-color@8.1.1)
-      '@libsql/client': 0.17.2(bufferutil@4.0.9)(encoding@0.1.13)(utf-8-validate@5.0.10)
-      '@mozilla/readability': 0.6.0
-      '@pinecone-database/pinecone': 5.1.2
-      '@qdrant/js-client-rest': 1.19.0(typescript@7.0.2)
-      '@smithy/eventstream-codec': 4.4.14
-      '@smithy/protocol-http': 5.3.12
-      '@smithy/signature-v4': 5.7.2
-      '@smithy/util-utf8': 4.4.14
-      '@supabase/supabase-js': 2.112.3(@opentelemetry/api@1.9.1)
-      '@zilliz/milvus2-sdk-node': 2.5.7
-      chromadb: 3.2.0
-      cohere-ai: 7.14.0(encoding@0.1.13)
-      crypto-js: 4.2.0
-      d3-dsv: 3.0.2
-      discord.js: 14.27.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)
-      epub2: 3.0.2(ts-toolbelt@9.6.0)
-      fast-xml-parser: 5.7.2
-      google-auth-library: 10.9.1(supports-color@8.1.1)
-      html-to-text: 9.0.5
-      ignore: 7.0.5
-      ioredis: 6.0.0(supports-color@8.1.1)
-      jsdom: 23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10)
-      jsonwebtoken: 9.0.3
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
-      mammoth: 1.12.3
-      mongodb: 6.21.0(@aws-sdk/credential-providers@3.808.0)(gcp-metadata@5.3.0(supports-color@8.1.1))(socks@2.8.9)
-      mysql2: 3.26.1(@types/node@20.19.41)
-      pdf-parse: 2.4.5(patch_hash=3827ce0d19ea8a667a03b05afe753b3d8a7a5a837ccfc4b8f5516e738e6cea82)
-      pg: 8.21.0(pg-native@3.8.0)
-      pg-copy-streams: 7.0.0
-      playwright: 1.62.1
-      puppeteer: 24.41.0(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@7.0.2)(utf-8-validate@5.0.10)
-      redis: 4.6.14
-      weaviate-client: 3.9.0(patch_hash=fa0a287aabbb267a9390a72cb310a641afd7fb1d96311589acd38137739f4a99)(encoding@0.1.13)
-      ws: 8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)
-    transitivePeerDependencies:
-      - '@opentelemetry/api'
-      - '@opentelemetry/exporter-trace-otlp-proto'
-      - '@opentelemetry/sdk-trace-base'
-      - '@smithy/hash-node'
-      - peggy
-
-  '@langchain/community@1.1.27(c7f05f4649f4dd58915d930ea13ee0a5)':
+  '@langchain/community@1.1.27(patch_hash=4c81a7696829acf1f56575d486dcfcb73146707ef36dc581511bfcd6216ce61b)(3fbc9e1cb75b53ac46da90bc7f36b9b8)':
     dependencies:
       '@browserbasehq/stagehand': empty-npm-package@1.0.0
       '@ibm-cloud/watsonx-ai': 1.1.2(supports-color@8.1.1)
@@ -31504,7 +31448,7 @@ snapshots:
       '@libsql/client': 0.17.2(bufferutil@4.0.9)(encoding@0.1.13)(utf-8-validate@5.0.10)
       '@mozilla/readability': 0.6.0
       '@pinecone-database/pinecone': 5.1.2
-      '@qdrant/js-client-rest': 1.19.0(@typescript/typescript6@6.0.2)
+      '@qdrant/js-client-rest': 1.19.0(patch_hash=147180ce4fda11fce9d35af4cd0d62b173ab6dc4a532dc71e1bc81aad16c9dfd)(@typescript/typescript6@6.0.2)
       '@smithy/eventstream-codec': 4.4.14
       '@smithy/protocol-http': 5.3.12
       '@smithy/signature-v4': 5.7.2
@@ -31526,7 +31470,7 @@ snapshots:
       ioredis: 6.0.0(supports-color@8.1.1)
       jsdom: 23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10)
       jsonwebtoken: 9.0.3
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mammoth: 1.12.3
       mongodb: 6.21.0(@aws-sdk/credential-providers@3.808.0)(gcp-metadata@5.3.0(supports-color@8.1.1))(socks@2.8.3)
       mysql2: 3.26.1(@types/node@20.19.41)
@@ -31535,6 +31479,73 @@ snapshots:
       pg-copy-streams: 7.0.0
       playwright: 1.62.1
       puppeteer: 24.41.0(@typescript/typescript6@6.0.2)(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10)
+      redis: 4.6.14
+      weaviate-client: 3.9.0(patch_hash=fa0a287aabbb267a9390a72cb310a641afd7fb1d96311589acd38137739f4a99)(encoding@0.1.13)
+      ws: 8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)
+    transitivePeerDependencies:
+      - '@opentelemetry/api'
+      - '@opentelemetry/exporter-trace-otlp-proto'
+      - '@opentelemetry/sdk-trace-base'
+      - '@smithy/hash-node'
+      - peggy
+
+  '@langchain/community@1.1.27(patch_hash=4c81a7696829acf1f56575d486dcfcb73146707ef36dc581511bfcd6216ce61b)(4d3b7c0254c08c6f3185a18c70a7ea92)':
+    dependencies:
+      '@browserbasehq/stagehand': empty-npm-package@1.0.0
+      '@ibm-cloud/watsonx-ai': 1.1.2(supports-color@8.1.1)
+      '@langchain/classic': 1.0.27(@aws-sdk/credential-provider-node@3.972.80)(@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(@smithy/signature-v4@5.7.2)(cheerio@1.1.0)(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
+      '@langchain/core': 1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
+      '@langchain/openai': 1.4.1(@aws-sdk/credential-provider-node@3.972.80)(@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)))(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
+      binary-extensions: 2.2.0
+      flat: 5.0.2
+      ibm-cloud-sdk-core: 5.5.0(supports-color@8.1.1)
+      js-yaml: 4.3.3
+      langsmith: 0.6.0(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
+      math-expression-evaluator: 2.0.7
+      openai: 6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76)
+      uuid: 13.0.1
+      zod: 3.25.76
+    optionalDependencies:
+      '@aws-crypto/sha256-js': 5.2.0
+      '@aws-sdk/client-s3': 3.1111.0
+      '@aws-sdk/credential-provider-node': 3.972.80
+      '@azure/storage-blob': 12.32.0(supports-color@8.1.1)
+      '@browserbasehq/sdk': 2.12.0(encoding@0.1.13)
+      '@getzep/zep-cloud': 1.0.6(3a1cb3b9f59bb76e66f0a802c4550bb5)
+      '@getzep/zep-js': 2.0.2(encoding@0.1.13)
+      '@google-cloud/storage': 7.12.1(encoding@0.1.13)(supports-color@8.1.1)
+      '@libsql/client': 0.17.2(bufferutil@4.0.9)(encoding@0.1.13)(utf-8-validate@5.0.10)
+      '@mozilla/readability': 0.6.0
+      '@pinecone-database/pinecone': 5.1.2
+      '@qdrant/js-client-rest': 1.19.0(patch_hash=147180ce4fda11fce9d35af4cd0d62b173ab6dc4a532dc71e1bc81aad16c9dfd)(typescript@7.0.2)
+      '@smithy/eventstream-codec': 4.4.14
+      '@smithy/protocol-http': 5.3.12
+      '@smithy/signature-v4': 5.7.2
+      '@smithy/util-utf8': 4.4.14
+      '@supabase/supabase-js': 2.112.3(@opentelemetry/api@1.9.1)
+      '@zilliz/milvus2-sdk-node': 2.5.7
+      chromadb: 3.2.0
+      cohere-ai: 7.14.0(encoding@0.1.13)
+      crypto-js: 4.2.0
+      d3-dsv: 3.0.2
+      discord.js: 14.27.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)
+      epub2: 3.0.2(ts-toolbelt@9.6.0)
+      fast-xml-parser: 5.7.2
+      google-auth-library: 10.9.1(supports-color@8.1.1)
+      html-to-text: 9.0.5
+      ignore: 7.0.5
+      ioredis: 6.0.0(supports-color@8.1.1)
+      jsdom: 23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10)
+      jsonwebtoken: 9.0.3
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
+      mammoth: 1.12.3
+      mongodb: 6.21.0(@aws-sdk/credential-providers@3.808.0)(gcp-metadata@5.3.0(supports-color@8.1.1))(socks@2.8.9)
+      mysql2: 3.26.1(@types/node@20.19.41)
+      pdf-parse: 2.4.5(patch_hash=3827ce0d19ea8a667a03b05afe753b3d8a7a5a837ccfc4b8f5516e738e6cea82)
+      pg: 8.21.0(pg-native@3.8.0)
+      pg-copy-streams: 7.0.0
+      playwright: 1.62.1
+      puppeteer: 24.41.0(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@7.0.2)(utf-8-validate@5.0.10)
       redis: 4.6.14
       weaviate-client: 3.9.0(patch_hash=fa0a287aabbb267a9390a72cb310a641afd7fb1d96311589acd38137739f4a99)(encoding@0.1.13)
       ws: 8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)
@@ -31688,7 +31699,7 @@ snapshots:
   '@langchain/qdrant@1.0.1(@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)))(@typescript/typescript6@6.0.2)':
     dependencies:
       '@langchain/core': 1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
-      '@qdrant/js-client-rest': 1.19.0(@typescript/typescript6@6.0.2)
+      '@qdrant/js-client-rest': 1.19.0(patch_hash=147180ce4fda11fce9d35af4cd0d62b173ab6dc4a532dc71e1bc81aad16c9dfd)(@typescript/typescript6@6.0.2)
       uuid: 13.0.1
     transitivePeerDependencies:
       - typescript
@@ -32030,7 +32041,7 @@ snapshots:
       '@rushstack/rig-package': 0.5.3
       '@rushstack/terminal': 0.15.1(@types/node@20.19.41)
       '@rushstack/ts-command-line': 4.23.6(@types/node@20.19.41)
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       minimatch: 5.1.8
       resolve: 1.22.11
       semver: 7.7.3
@@ -33625,13 +33636,13 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@qdrant/js-client-rest@1.19.0(@typescript/typescript6@6.0.2)':
+  '@qdrant/js-client-rest@1.19.0(patch_hash=147180ce4fda11fce9d35af4cd0d62b173ab6dc4a532dc71e1bc81aad16c9dfd)(@typescript/typescript6@6.0.2)':
     dependencies:
       '@qdrant/openapi-typescript-fetch': 1.2.6
       typescript: '@typescript/typescript6@6.0.2'
       undici: 7.30.1
 
-  '@qdrant/js-client-rest@1.19.0(typescript@7.0.2)':
+  '@qdrant/js-client-rest@1.19.0(patch_hash=147180ce4fda11fce9d35af4cd0d62b173ab6dc4a532dc71e1bc81aad16c9dfd)(typescript@7.0.2)':
     dependencies:
       '@qdrant/openapi-typescript-fetch': 1.2.6
       typescript: 7.0.2
@@ -33910,7 +33921,7 @@ snapshots:
   '@sapphire/shapeshift@4.0.0':
     dependencies:
       fast-deep-equal: 3.1.3
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
 
   '@sapphire/snowflake@3.5.5': {}
 
@@ -37107,7 +37118,7 @@ snapshots:
       graceful-fs: 4.2.11
       is-stream: 2.0.1
       lazystream: 1.0.1
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       normalize-path: 3.0.0
       readable-stream: 4.5.2
 
@@ -37151,7 +37162,7 @@ snapshots:
   array-hyper-unique@2.1.4:
     dependencies:
       deep-eql: 4.0.0
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
 
   array-includes@3.1.9:
     dependencies:
@@ -37676,7 +37687,7 @@ snapshots:
       cron-parser: 4.9.0
       get-port: 5.1.1
       ioredis: 6.0.0(supports-color@8.1.1)
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       msgpackr: 1.11.2
       semver: 7.7.3
       uuid: 13.0.1
@@ -37688,7 +37699,7 @@ snapshots:
       cron-parser: 4.9.0
       get-port: 5.1.1
       ioredis: 6.0.0(supports-color@8.1.1)
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       msgpackr: 1.11.2
       semver: 7.7.3
       uuid: 13.0.1
@@ -38127,7 +38138,7 @@ snapshots:
     dependencies:
       chalk: 4.1.2
       date-fns: 2.30.0
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       rxjs: 7.8.1
       shell-quote: 1.11.0
       spawn-command: 0.0.2
@@ -39153,9 +39164,9 @@ snapshots:
       async-validator: 4.2.5
       dayjs: 1.11.10
       escape-html: 1.0.3
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       lodash-es: 4.18.1
-      lodash-unified: 1.0.3(@types/lodash-es@4.17.12)(lodash-es@4.18.1)(lodash@4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1))
+      lodash-unified: 1.0.3(@types/lodash-es@4.17.12)(lodash-es@4.18.1)(lodash@4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322))
       memoize-one: 6.0.0
       normalize-wheel-es: 1.2.0
       vue: 3.5.26(typescript@6.0.2)
@@ -39583,7 +39594,7 @@ snapshots:
   eslint-plugin-lodash@8.0.0(eslint@9.29.0(jiti@2.6.1)(supports-color@8.1.1)):
     dependencies:
       eslint: 9.29.0(jiti@2.6.1)(supports-color@8.1.1)
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
 
   eslint-plugin-n8n-nodes-base@2.0.0(@typescript/typescript6@6.0.2)(eslint@9.29.0(jiti@2.6.1)(supports-color@8.1.1))(supports-color@8.1.1):
     dependencies:
@@ -41223,7 +41234,7 @@ snapshots:
       cli-width: 3.0.0
       external-editor: 3.1.0
       figures: 3.2.0
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mute-stream: 0.0.8
       run-async: 2.4.1
       rxjs: 6.6.7
@@ -42127,10 +42138,10 @@ snapshots:
 
   lodash-es@4.18.1: {}
 
-  lodash-unified@1.0.3(@types/lodash-es@4.17.12)(lodash-es@4.18.1)(lodash@4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)):
+  lodash-unified@1.0.3(@types/lodash-es@4.17.12)(lodash-es@4.18.1)(lodash@4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)):
     dependencies:
       '@types/lodash-es': 4.17.12
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       lodash-es: 4.18.1
 
   lodash.camelcase@4.3.0: {}
@@ -42167,7 +42178,7 @@ snapshots:
 
   lodash.truncate@4.4.2: {}
 
-  lodash@4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1): {}
+  lodash@4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322): {}
 
   log-symbols@4.1.0:
     dependencies:
@@ -42973,7 +42984,7 @@ snapshots:
     dependencies:
       '@miragejs/pretender-node-polyfill': 0.1.2
       inflected: 2.1.0
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       pretender: 3.4.7
 
   mitt@2.1.0: {}
@@ -42983,7 +42994,7 @@ snapshots:
   mjml-accordion@4.15.3(encoding@0.1.13):
     dependencies:
       '@babel/runtime': 7.29.7
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mjml-core: 4.15.3(encoding@0.1.13)
     transitivePeerDependencies:
       - encoding
@@ -42991,7 +43002,7 @@ snapshots:
   mjml-body@4.15.3(encoding@0.1.13):
     dependencies:
       '@babel/runtime': 7.29.7
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mjml-core: 4.15.3(encoding@0.1.13)
     transitivePeerDependencies:
       - encoding
@@ -42999,7 +43010,7 @@ snapshots:
   mjml-button@4.15.3(encoding@0.1.13):
     dependencies:
       '@babel/runtime': 7.29.7
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mjml-core: 4.15.3(encoding@0.1.13)
     transitivePeerDependencies:
       - encoding
@@ -43007,7 +43018,7 @@ snapshots:
   mjml-carousel@4.15.3(encoding@0.1.13):
     dependencies:
       '@babel/runtime': 7.29.7
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mjml-core: 4.15.3(encoding@0.1.13)
     transitivePeerDependencies:
       - encoding
@@ -43019,7 +43030,7 @@ snapshots:
       glob: 10.5.0
       html-minifier: 4.0.0
       js-beautify: 1.15.4
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       minimatch: 9.0.9
       mjml-core: 4.15.3(encoding@0.1.13)
       mjml-migrate: 4.15.3
@@ -43032,7 +43043,7 @@ snapshots:
   mjml-column@4.15.3(encoding@0.1.13):
     dependencies:
       '@babel/runtime': 7.29.7
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mjml-core: 4.15.3(encoding@0.1.13)
     transitivePeerDependencies:
       - encoding
@@ -43045,7 +43056,7 @@ snapshots:
       html-minifier: 4.0.0
       js-beautify: 1.15.4
       juice: 10.0.1(encoding@0.1.13)
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mjml-migrate: 4.15.3
       mjml-parser-xml: 4.15.3
       mjml-validator: 4.15.3
@@ -43055,7 +43066,7 @@ snapshots:
   mjml-divider@4.15.3(encoding@0.1.13):
     dependencies:
       '@babel/runtime': 7.29.7
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mjml-core: 4.15.3(encoding@0.1.13)
     transitivePeerDependencies:
       - encoding
@@ -43063,7 +43074,7 @@ snapshots:
   mjml-group@4.15.3(encoding@0.1.13):
     dependencies:
       '@babel/runtime': 7.29.7
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mjml-core: 4.15.3(encoding@0.1.13)
     transitivePeerDependencies:
       - encoding
@@ -43071,7 +43082,7 @@ snapshots:
   mjml-head-attributes@4.15.3(encoding@0.1.13):
     dependencies:
       '@babel/runtime': 7.29.7
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mjml-core: 4.15.3(encoding@0.1.13)
     transitivePeerDependencies:
       - encoding
@@ -43079,7 +43090,7 @@ snapshots:
   mjml-head-breakpoint@4.15.3(encoding@0.1.13):
     dependencies:
       '@babel/runtime': 7.29.7
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mjml-core: 4.15.3(encoding@0.1.13)
     transitivePeerDependencies:
       - encoding
@@ -43087,7 +43098,7 @@ snapshots:
   mjml-head-font@4.15.3(encoding@0.1.13):
     dependencies:
       '@babel/runtime': 7.29.7
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mjml-core: 4.15.3(encoding@0.1.13)
     transitivePeerDependencies:
       - encoding
@@ -43095,7 +43106,7 @@ snapshots:
   mjml-head-html-attributes@4.15.3(encoding@0.1.13):
     dependencies:
       '@babel/runtime': 7.29.7
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mjml-core: 4.15.3(encoding@0.1.13)
     transitivePeerDependencies:
       - encoding
@@ -43103,7 +43114,7 @@ snapshots:
   mjml-head-preview@4.15.3(encoding@0.1.13):
     dependencies:
       '@babel/runtime': 7.29.7
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mjml-core: 4.15.3(encoding@0.1.13)
     transitivePeerDependencies:
       - encoding
@@ -43111,7 +43122,7 @@ snapshots:
   mjml-head-style@4.15.3(encoding@0.1.13):
     dependencies:
       '@babel/runtime': 7.29.7
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mjml-core: 4.15.3(encoding@0.1.13)
     transitivePeerDependencies:
       - encoding
@@ -43119,7 +43130,7 @@ snapshots:
   mjml-head-title@4.15.3(encoding@0.1.13):
     dependencies:
       '@babel/runtime': 7.29.7
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mjml-core: 4.15.3(encoding@0.1.13)
     transitivePeerDependencies:
       - encoding
@@ -43127,7 +43138,7 @@ snapshots:
   mjml-head@4.15.3(encoding@0.1.13):
     dependencies:
       '@babel/runtime': 7.29.7
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mjml-core: 4.15.3(encoding@0.1.13)
     transitivePeerDependencies:
       - encoding
@@ -43135,7 +43146,7 @@ snapshots:
   mjml-hero@4.15.3(encoding@0.1.13):
     dependencies:
       '@babel/runtime': 7.29.7
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mjml-core: 4.15.3(encoding@0.1.13)
     transitivePeerDependencies:
       - encoding
@@ -43143,7 +43154,7 @@ snapshots:
   mjml-image@4.15.3(encoding@0.1.13):
     dependencies:
       '@babel/runtime': 7.29.7
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mjml-core: 4.15.3(encoding@0.1.13)
     transitivePeerDependencies:
       - encoding
@@ -43152,7 +43163,7 @@ snapshots:
     dependencies:
       '@babel/runtime': 7.29.7
       js-beautify: 1.15.4
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mjml-core: 4.15.3(encoding@0.1.13)
       mjml-parser-xml: 4.15.3
       yargs: 17.7.2
@@ -43160,7 +43171,7 @@ snapshots:
   mjml-navbar@4.15.3(encoding@0.1.13):
     dependencies:
       '@babel/runtime': 7.29.7
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mjml-core: 4.15.3(encoding@0.1.13)
     transitivePeerDependencies:
       - encoding
@@ -43170,7 +43181,7 @@ snapshots:
       '@babel/runtime': 7.29.7
       detect-node: 2.1.0
       htmlparser2: 9.1.0
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
 
   mjml-preset-core@4.15.3(encoding@0.1.13):
     dependencies:
@@ -43206,7 +43217,7 @@ snapshots:
   mjml-raw@4.15.3(encoding@0.1.13):
     dependencies:
       '@babel/runtime': 7.29.7
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mjml-core: 4.15.3(encoding@0.1.13)
     transitivePeerDependencies:
       - encoding
@@ -43214,7 +43225,7 @@ snapshots:
   mjml-section@4.15.3(encoding@0.1.13):
     dependencies:
       '@babel/runtime': 7.29.7
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mjml-core: 4.15.3(encoding@0.1.13)
     transitivePeerDependencies:
       - encoding
@@ -43222,7 +43233,7 @@ snapshots:
   mjml-social@4.15.3(encoding@0.1.13):
     dependencies:
       '@babel/runtime': 7.29.7
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mjml-core: 4.15.3(encoding@0.1.13)
     transitivePeerDependencies:
       - encoding
@@ -43230,7 +43241,7 @@ snapshots:
   mjml-spacer@4.15.3(encoding@0.1.13):
     dependencies:
       '@babel/runtime': 7.29.7
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mjml-core: 4.15.3(encoding@0.1.13)
     transitivePeerDependencies:
       - encoding
@@ -43238,7 +43249,7 @@ snapshots:
   mjml-table@4.15.3(encoding@0.1.13):
     dependencies:
       '@babel/runtime': 7.29.7
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mjml-core: 4.15.3(encoding@0.1.13)
     transitivePeerDependencies:
       - encoding
@@ -43246,7 +43257,7 @@ snapshots:
   mjml-text@4.15.3(encoding@0.1.13):
     dependencies:
       '@babel/runtime': 7.29.7
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mjml-core: 4.15.3(encoding@0.1.13)
     transitivePeerDependencies:
       - encoding
@@ -43258,7 +43269,7 @@ snapshots:
   mjml-wrapper@4.15.3(encoding@0.1.13):
     dependencies:
       '@babel/runtime': 7.29.7
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       mjml-core: 4.15.3(encoding@0.1.13)
       mjml-section: 4.15.3(encoding@0.1.13)
     transitivePeerDependencies:
@@ -47028,11 +47039,11 @@ snapshots:
       '@ts-graphviz/common': 2.1.5
       '@ts-graphviz/core': 2.0.7
 
-  ts-ics@1.2.2(date-fns@2.30.0)(lodash@4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1))(zod@3.25.76):
+  ts-ics@1.2.2(date-fns@2.30.0)(lodash@4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322))(zod@3.25.76):
     dependencies:
       date-fns: 2.30.0
       date-fns-tz: 2.0.0(date-fns@2.30.0)
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       zod: 3.25.76
 
   ts-interface-checker@0.1.13: {}
@@ -47876,7 +47887,7 @@ snapshots:
       eslint-visitor-keys: 4.2.1
       espree: 10.4.0
       esquery: 1.7.0
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       semver: 7.7.3
     transitivePeerDependencies:
       - supports-color
@@ -48413,7 +48424,7 @@ snapshots:
     dependencies:
       '@babel/runtime': 7.29.7
       '@types/lodash': 4.17.17
-      lodash: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
+      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
       lodash-es: 4.18.1
       nanoclone: 0.2.1
       property-expr: 2.0.5

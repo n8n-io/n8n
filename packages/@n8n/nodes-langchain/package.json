@@ -244,6 +244,7 @@
     "@aws-sdk/client-bedrock-runtime": "3.938.0",
     "@aws-sdk/credential-providers": "3.808.0",
     "@azure/identity": "catalog:",
+    "@azure/core-rest-pipeline": "1.25.0",
     "@azure/search-documents": "12.1.0",
     "@getzep/zep-cloud": "1.0.6",
     "@getzep/zep-js": "2.0.2",

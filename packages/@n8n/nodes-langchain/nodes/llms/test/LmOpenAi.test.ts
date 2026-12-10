@@ -11,6 +11,7 @@ import { requestUrl } from 'n8n-workflow';
 import type { ILoadOptionsFunctions, INode, ISupplyDataFunctions } from 'n8n-workflow';
 import type { Mocked } from 'vitest';
 
+import { expectFetchReachesBoundedFetch } from '@utils/tests/bounded-fetch';
 import { LmOpenAi } from '../LMOpenAi/LmOpenAi.node';
 
 vi.mock('@langchain/openai');
@@ -81,10 +82,11 @@ describe('LmOpenAi', () => {
 
 			await lmOpenAi.supplyData.call(mockContext, 0);
 
+			await expectFetchReachesBoundedFetch(OpenAI, mockedAiClientFetch);
 			expect(OpenAI).toHaveBeenCalledWith(
 				expect.objectContaining({
 					configuration: expect.objectContaining({
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
 					}),
 				}),
 			);

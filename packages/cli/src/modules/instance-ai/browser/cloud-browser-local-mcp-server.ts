@@ -436,9 +436,9 @@ export class CloudBrowserLocalMcpServer implements LocalMcpServer, CloudBrowserU
 			return browserErrorResult(args.error.issues.map((issue) => issue.message).join(' '));
 		}
 
-		// Like the other tools, a session only opens pages with a web address.
+		// Checked before a session opens, so a URL that browser_navigate refuses costs no browser.
+		if (!isWebsiteUrl(args.data.url)) return browserErrorResult(NO_HOST_MESSAGE);
 		const host = new URL(args.data.url).hostname;
-		if (!host) return browserErrorResult(NO_HOST_MESSAGE);
 
 		return await this.withSessionLock(async () => {
 			// A start queued behind release() must not open a session.
@@ -748,6 +748,19 @@ export class CloudBrowserLocalMcpServer implements LocalMcpServer, CloudBrowserU
  */
 function isNoHostResource(resource: AffectedResource): boolean {
 	return resource.kind === 'host' && resource.resource === 'browser';
+}
+
+/**
+ * Whether the URL is an http or https address, the same rule as the toolkit's browser_navigate.
+ * Kept here because this file does not load the toolkit package at import time.
+ */
+function isWebsiteUrl(url: string): boolean {
+	try {
+		const { protocol } = new URL(url);
+		return protocol === 'http:' || protocol === 'https:';
+	} catch {
+		return false;
+	}
 }
 
 /**

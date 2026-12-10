@@ -1,5 +1,6 @@
 import type { BuiltVectorStoreBackend, CredentialProvider } from '@n8n/agents';
 import type { AgentJsonVectorStoreConfig } from '@n8n/api-types';
+import type { HttpTransport, OutboundHttp } from '@n8n/backend-network';
 import { mock } from 'vitest-mock-extended';
 
 import { VectorStoreConnectionTestService } from '../connection-test.service';
@@ -47,7 +48,11 @@ function makeBackend() {
 
 describe('VectorStoreConnectionTestService.testConnection', () => {
 	const credentialProvider = mock<CredentialProvider>();
-	const service = new VectorStoreConnectionTestService();
+	const outboundHttp = mock<OutboundHttp>();
+	// The deep mock returns undefined for `transport()`, so wire an explicit one
+	const sdkTransport = mock<HttpTransport>();
+	outboundHttp.transport.mockReturnValue(sdkTransport);
+	const service = new VectorStoreConnectionTestService(outboundHttp);
 	beforeEach(() => {
 		vi.clearAllMocks();
 		credentialProvider.resolve.mockReset().mockResolvedValue({ apiKey: 'store-key' });
@@ -65,9 +70,14 @@ describe('VectorStoreConnectionTestService.testConnection', () => {
 		expect(result).toEqual({ success: true });
 		expect(credentialProvider.resolve).toHaveBeenCalledTimes(1);
 		expect(credentialProvider.resolve).toHaveBeenCalledWith(postgresConfig.credential);
-		expect(buildVectorStoreBackend).toHaveBeenCalledWith(postgresConfig, expect.anything(), {
-			apiKey: 'store-key',
-		});
+		expect(buildVectorStoreBackend).toHaveBeenCalledWith(
+			postgresConfig,
+			expect.anything(),
+			{
+				apiKey: 'store-key',
+			},
+			expect.anything(),
+		);
 		expect(backend.query).toHaveBeenCalledWith([0, 0], { topK: 1 });
 		expect(backend.close).toHaveBeenCalledTimes(1);
 	});
