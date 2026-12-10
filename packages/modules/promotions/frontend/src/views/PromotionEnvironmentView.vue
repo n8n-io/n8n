@@ -2,6 +2,7 @@
 import {
 	isPromotionGitHostType,
 	promotionProviderTypeSchema,
+	supportsPromotionReviews,
 	type PromotionDirection,
 	type PromotionEnvironmentScope,
 	type PromotionProviderType,
@@ -33,7 +34,7 @@ import { onBeforeRouteLeave, useRouter } from 'vue-router';
 import PromotionGitHostSelect from '../components/PromotionGitHostSelect.vue';
 import PromotionProviderDialog from '../components/PromotionProviderDialog.vue';
 import { usePromotionCheckout } from '../composables/usePromotionCheckout';
-import { usePromotionRequireApproval } from '../composables/usePromotionRequireApproval';
+import { usePromotionReviewPolicy } from '../composables/usePromotionReviewPolicy';
 import {
 	ENVIRONMENTS_PLAN_DOCS_URL,
 	PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW,
@@ -74,7 +75,7 @@ const documentTitle = useDocumentTitle({
 });
 const { canConnect, connect, connectErrors } = usePromotionCheckout();
 // The form still saves the environment's own setting, so it applies again when the lock goes.
-const { isAlwaysRequired: isReviewLocked } = usePromotionRequireApproval();
+const { isAlwaysRequired, isReviewsOff } = usePromotionReviewPolicy();
 
 const isProjectEnvironment = props.scope === 'projects';
 const overview = {
@@ -117,6 +118,12 @@ const pageTitle = computed(() =>
 watch(pageTitle, (title) => documentTitle.set(title), { immediate: true });
 const providerId = computed(() => sharedProvider.value?.id ?? createdProviderId.value);
 const providerType = computed(() => sharedProvider.value?.type ?? pickedType.value);
+// "Always required" applies only to providers that can enforce a review.
+const isReviewLocked = computed(() =>
+	providerType.value && supportsPromotionReviews(providerType.value)
+		? isAlwaysRequired.value
+		: false,
+);
 const hasHostApi = computed(
 	() => !!providerType.value && isPromotionGitHostType(providerType.value),
 );
@@ -525,7 +532,7 @@ onBeforeRouteLeave(() => {
 							/>
 
 							<N8nCheckbox
-								v-if="direction === 'promote'"
+								v-if="direction === 'promote' && !isReviewsOff"
 								:model-value="isReviewLocked === true || form.createBranchOnPromotion"
 								:disabled="isSaving || isReviewLocked === true"
 								data-test-id="promotion-environment-create-branch"

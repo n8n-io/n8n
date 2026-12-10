@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import type { PromotionPromoteCheck, PromotionProviderType } from '@n8n/api-types';
+import {
+	supportsPromotionReviews,
+	type PromotionPromoteCheck,
+	type PromotionProviderType,
+} from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nButton,
@@ -9,8 +13,8 @@ import {
 	N8nDialogFooter,
 	N8nDialogHeader,
 	N8nDialogTitle,
-	N8nIcon,
 	N8nLink,
+	N8nSpinner,
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
@@ -18,12 +22,14 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import isEqual from 'lodash/isEqual';
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 
-import { usePromotionRequireApproval } from '../composables/usePromotionRequireApproval';
+import { usePromotionReviewPolicy } from '../composables/usePromotionReviewPolicy';
+import { usePromotionUnresolvedSummary } from '../composables/usePromotionUnresolvedSummary';
 import { httpUrl, notIncludedNote, warningSegments } from '../promotionResult';
 import { fetchPromoteCheck, promotePackage } from '../promotionsSettings.api';
 import type { PromotedResult } from '../promotions.types';
 import PromotionCommitMessageField from './PromotionCommitMessageField.vue';
 import PromotionMissingDependencyList from './PromotionMissingDependencyList.vue';
+import PromotionUnresolvedSummary from './PromotionUnresolvedSummary.vue';
 
 const props = defineProps<{
 	open: boolean;
@@ -41,7 +47,7 @@ const emit = defineEmits<{
 const i18n = useI18n();
 const toast = useToast();
 const rootStore = useRootStore();
-const { isAlwaysRequired } = usePromotionRequireApproval();
+const { isAlwaysRequired, isReviewsOff } = usePromotionReviewPolicy();
 
 const commitMessage = ref('');
 const isSubmitting = ref(false);
@@ -91,51 +97,53 @@ const reviewed = computed(() => (isChecking.value ? null : check.value));
 // The user confirms these with the Promote. The warnings need no confirmation.
 const unresolved = computed(() => reviewed.value?.missingDependencies ?? []);
 const warnings = computed(() => reviewed.value?.warnings ?? []);
-const unresolvedText = (
-	key:
-		| 'promotions.preview.unresolved.title.promote'
-		| 'promotions.preview.submit.promote.unresolved',
-) =>
-	i18n.baseText(key, {
-		adjustToNumber: unresolved.value.length,
-		interpolate: { count: String(unresolved.value.length) },
-	});
+// The summary names the workflows that cannot be published, and the dependencies that they miss.
+const { lead, rows } = usePromotionUnresolvedSummary(() => unresolved.value, 'promote');
 
-const dialogTitle = computed(() => {
-	if (result.value) return i18n.baseText('settings.promotions.promote.dialog.result.title');
-	return unresolved.value.length > 0
-		? unresolvedText('promotions.preview.unresolved.title.promote')
+// The title never mentions the dependencies. The summary in the dialog says what is missing.
+const dialogTitle = computed(() =>
+	result.value
+		? i18n.baseText('settings.promotions.promote.dialog.result.title')
 		: i18n.baseText('settings.promotions.promote.dialog.title', {
 				interpolate: { environment: props.environmentName },
-			});
+			}),
+);
+
+// The server overrides the environment setting: no branch while reviews are off, and a new
+// branch for a provider with reviews when "Require approval" is "Always required". Undefined
+// while the policy is unknown and could change the result.
+const createsBranch = computed(() => {
+	if (isReviewsOff.value === true) return false;
+	if (!props.createBranchOnPromotion && !supportsPromotionReviews(props.providerType)) {
+		return false;
+	}
+	if (isReviewsOff.value === undefined) return undefined;
+	return props.createBranchOnPromotion || isAlwaysRequired.value;
 });
-
-const ariaDescription = computed(() =>
-	result.value
-		? dialogTitle.value
-		: i18n.baseText('settings.promotions.promote.dialog.ariaDescription'),
-);
-
-// The server pushes a new branch when "Require approval" is "Always required", whatever the
-// environment setting is. Undefined while that setting is unknown.
-const createsBranch = computed(() =>
-	props.createBranchOnPromotion ? true : isAlwaysRequired.value,
-);
 
 const bodyText = computed(() => {
 	if (createsBranch.value === undefined) {
-		return i18n.baseText('settings.promotions.promote.dialog.body.remote');
+		return i18n.baseText('settings.promotions.promote.dialog.body.remote', {
+			interpolate: { environment: props.environmentName },
+		});
 	}
 	if (props.providerType === 'gitlab' && createsBranch.value) {
 		return i18n.baseText('settings.promotions.promote.dialog.body.mergeRequest', {
-			interpolate: { branch: props.baseBranchName },
+			interpolate: { environment: props.environmentName, branch: props.baseBranchName },
 		});
 	}
 	return createsBranch.value
-		? i18n.baseText('settings.promotions.promote.dialog.body.newBranch')
+		? i18n.baseText('settings.promotions.promote.dialog.body.newBranch', {
+				interpolate: { environment: props.environmentName },
+			})
 		: i18n.baseText('settings.promotions.promote.dialog.body.toBranch', {
-				interpolate: { branch: props.baseBranchName },
+				interpolate: { environment: props.environmentName, branch: props.baseBranchName },
 			});
+});
+
+const ariaDescription = computed(() => {
+	if (result.value) return dialogTitle.value;
+	return unresolved.value.length > 0 ? `${bodyText.value} ${lead.value}` : bodyText.value;
 });
 
 const mergeRequestUrl = computed(() => httpUrl(result.value?.review?.webUrl));
@@ -237,7 +245,7 @@ async function submit() {
 		<template v-if="!result">
 			<N8nDialogBody>
 				<form id="promote-instance-form" :class="$style.body" @submit.prevent="submit">
-					<N8nText color="text-base">{{ bodyText }}</N8nText>
+					<N8nText v-if="unresolved.length === 0" color="text-base">{{ bodyText }}</N8nText>
 					<N8nText color="text-base">{{
 						i18n.baseText('settings.promotions.promote.dialog.body.ownEnvironments')
 					}}</N8nText>
@@ -248,7 +256,7 @@ async function submit() {
 						role="status"
 					>
 						<div v-if="isChecking" :class="$style.checking" data-test-id="promote-check-loading">
-							<N8nIcon icon="loader-circle" size="small" color="text-light" spin />
+							<N8nSpinner type="dots" size="small" />
 							<N8nText size="small" color="text-light">
 								{{ i18n.baseText('settings.promotions.promote.dialog.missing.checking') }}
 							</N8nText>
@@ -262,12 +270,7 @@ async function submit() {
 							>
 								{{ i18n.baseText('settings.promotions.promote.dialog.missing.changed') }}
 							</N8nCallout>
-							<template v-if="unresolved.length > 0">
-								<N8nText color="text-base">
-									{{ i18n.baseText('promotions.preview.unresolved.body.promote') }}
-								</N8nText>
-								<PromotionMissingDependencyList :dependencies="unresolved" />
-							</template>
+							<PromotionUnresolvedSummary v-if="unresolved.length > 0" :lead="lead" :rows="rows" />
 							<template v-if="warnings.length > 0">
 								<N8nText color="text-base">
 									{{ i18n.baseText('settings.promotions.promote.dialog.missing.warnings') }}
@@ -301,11 +304,7 @@ async function submit() {
 					:loading="isSubmitting"
 					data-test-id="promote-confirm-button"
 				>
-					{{
-						unresolved.length > 0
-							? unresolvedText('promotions.preview.submit.promote.unresolved')
-							: i18n.baseText('settings.promotions.promote.dialog.confirm')
-					}}
+					{{ i18n.baseText('settings.promotions.promote.dialog.confirm') }}
 				</N8nButton>
 			</N8nDialogFooter>
 		</template>
@@ -369,6 +368,7 @@ async function submit() {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
+	color: var(--text-color--subtler);
 }
 
 .missing {

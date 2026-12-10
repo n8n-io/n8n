@@ -27,9 +27,10 @@ import {
 	type User,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { ForbiddenError, NotFoundError } from '@n8n/errors';
+import { ForbiddenError, NotFoundError, OperationalError } from '@n8n/errors';
 import { hasGlobalScope, type Scope } from '@n8n/permissions';
 import { DateTime } from 'luxon';
+import { Readable } from 'node:stream';
 import type {
 	DataTableColumnJsType,
 	DataTableFilter,
@@ -51,6 +52,7 @@ import { DataTableCsvImportService } from './data-table-csv-import.service';
 import {
 	DATA_TABLE_TIMESTAMP_COLUMNS,
 	DataTableRowsRepository,
+	type CsvExportSnapshot,
 } from './data-table-rows.repository';
 import { DataTableSizeValidator } from './data-table-size-validator.service';
 import type { DataTable } from './data-table.entity';
@@ -62,6 +64,9 @@ import { DataTableNameConflictError } from './errors/data-table-name-conflict.er
 import { DataTableNotFoundError } from './errors/data-table-not-found.error';
 import { DataTableValidationError } from './errors/data-table-validation.error';
 import { normalizeRows } from './utils/sql-utils';
+
+// A fixed page size keeps memory bounded when rows are wide.
+const CSV_EXPORT_PAGE_ROWS = 100;
 
 // Rough storage of one row besides its values: row header, `id`, `createdAt`, `updatedAt`
 // and the primary key index entry. The real size depends on the database.
@@ -1138,63 +1143,95 @@ export class DataTableService {
 		dataTableId: string,
 		projectId: string,
 		includeSystemColumns = true,
-	): Promise<{ csvContent: string; dataTableName: string }> {
+	): Promise<{ csvStream: Readable; dataTableName: string }> {
 		const dataTable = await this.validateDataTableExists(dataTableId, projectId);
-
-		const columns = await this.dataTableColumnRepository.getColumns(dataTableId);
-
-		const { data: rows } = await this.dataTableRowsRepository.getManyAndCount(
-			dataTableId,
-			{
-				skip: 0,
-			},
-			columns,
+		const { columns, snapshot } = await this.transactionRunner.run(
 			{},
+			async (ctx) => {
+				const startedAt = await this.dataTableRowsRepository.getDatabaseTime(ctx);
+				const columns = await this.dataTableColumnRepository.getColumnsInContext(dataTableId, ctx);
+				const maxId = await this.dataTableRowsRepository.getMaxId(dataTableId, ctx);
+				return { columns, snapshot: { maxId, startedAt } };
+			},
+			{ readOnly: true },
 		);
 
-		const csvContent = this.buildCsvContent(rows, columns, includeSystemColumns);
-
 		return {
-			csvContent,
+			csvStream: Readable.from(
+				this.streamCsvRows(dataTableId, columns, snapshot, includeSystemColumns),
+				{ objectMode: false, highWaterMark: 1 },
+			),
 			dataTableName: dataTable.name,
 		};
 	}
 
-	private buildCsvContent(
-		rows: DataTableRowReturn[],
+	private async *streamCsvRows(
+		dataTableId: string,
 		columns: DataTableColumn[],
-		includeSystemColumns = true,
-	): string {
+		snapshot: CsvExportSnapshot,
+		includeSystemColumns: boolean,
+	): AsyncGenerator<Buffer> {
 		const sortedColumns = [...columns].sort((a, b) => a.index - b.index);
-
 		const userHeaders = sortedColumns.map((col) => col.name);
 		const headers = includeSystemColumns
 			? ['id', ...userHeaders, 'createdAt', 'updatedAt']
 			: userHeaders;
+		yield Buffer.from(`\uFEFF${headers.map((header) => this.escapeCsvValue(header)).join(',')}`);
 
-		const csvRows: string[] = [headers.map((h) => this.escapeCsvValue(h)).join(',')];
+		let lastId = 0;
+		try {
+			while (lastId < snapshot.maxId) {
+				const page = await this.transactionRunner.run(
+					{},
+					async (ctx) =>
+						await this.dataTableRowsRepository.getRowsAfterId(
+							dataTableId,
+							lastId,
+							CSV_EXPORT_PAGE_ROWS,
+							snapshot,
+							columns,
+							ctx,
+						),
+					{ readOnly: true },
+				);
+				if (page.length === 0) break;
 
-		for (const row of rows) {
-			const values: string[] = [];
-
-			if (includeSystemColumns) {
-				values.push(this.escapeCsvValue(row.id));
+				const chunk = Buffer.from(
+					page
+						.map((row) => `\n${this.formatCsvRow(row, sortedColumns, includeSystemColumns)}`)
+						.join(''),
+				);
+				lastId = page[page.length - 1].id;
+				yield chunk;
 			}
+		} catch (error) {
+			// A failed export must reach the logs or Sentry, so it is reported as an error.
+			throw new OperationalError('Data table CSV export failed', {
+				cause: error,
+				level: 'error',
+				extra: { dataTableId, lastId },
+			});
+		}
+	}
 
-			for (const column of sortedColumns) {
-				const value = row[column.name];
-				values.push(this.escapeCsvValue(this.formatValueForCsv(value, column.type)));
-			}
+	private formatCsvRow(
+		row: DataTableRowReturn,
+		columns: DataTableColumn[],
+		includeSystemColumns: boolean,
+	): string {
+		const values: string[] = [];
+		if (includeSystemColumns) values.push(this.escapeCsvValue(row.id));
 
-			if (includeSystemColumns) {
-				values.push(this.escapeCsvValue(this.formatDateForCsv(row.createdAt)));
-				values.push(this.escapeCsvValue(this.formatDateForCsv(row.updatedAt)));
-			}
-
-			csvRows.push(values.join(','));
+		for (const column of columns) {
+			values.push(this.escapeCsvValue(this.formatValueForCsv(row[column.name], column.type)));
 		}
 
-		return csvRows.join('\n');
+		if (includeSystemColumns) {
+			values.push(this.escapeCsvValue(this.formatDateForCsv(row.createdAt)));
+			values.push(this.escapeCsvValue(this.formatDateForCsv(row.updatedAt)));
+		}
+
+		return values.join(',');
 	}
 
 	private formatValueForCsv(

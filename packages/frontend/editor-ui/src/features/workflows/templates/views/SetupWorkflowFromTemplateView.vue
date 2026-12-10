@@ -5,7 +5,7 @@ import { useSetupTemplateStore } from '../setupTemplate.store';
 import AppsRequiringCredsNotice from '../components/AppsRequiringCredsNotice.vue';
 import SetupTemplateFormStep from '../components/SetupTemplateFormStep.vue';
 import TemplatesView from '@/features/workflows/templates/views/TemplatesView.vue';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
 
 import { N8nButton, N8nText, N8nLink, N8nTooltip } from '@n8n/design-system';

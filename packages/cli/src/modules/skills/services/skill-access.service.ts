@@ -51,10 +51,13 @@ export class SkillAccessService {
 	async accessCheck(
 		user: User,
 		operation: SkillOperation | 'create',
+		ctx: OperationContext = {},
 	): Promise<(skill: Pick<Skill, 'projectId'>) => boolean> {
-		const projectIds = await this.projectScopeService.getProjectIds(user, [
-			`projectSkill:${operation}`,
-		]);
+		const projectIds = await this.projectScopeService.getProjectIds(
+			user,
+			[`projectSkill:${operation}`],
+			ctx,
+		);
 		const allowed = projectIds === null ? null : new Set(projectIds);
 		return ({ projectId }) =>
 			projectId

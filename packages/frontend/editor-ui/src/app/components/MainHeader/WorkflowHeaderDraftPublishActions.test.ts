@@ -18,7 +18,8 @@ import { useCollaborationStore } from '@/features/collaboration/collaboration/co
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useWorkflowHistoryStore } from '@/features/workflows/workflowHistory/workflowHistory.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { WORKFLOW_PUBLISH_MODAL_KEY, EnterpriseEditionFeature, VIEWS } from '@/app/constants';
+import { WORKFLOW_PUBLISH_MODAL_KEY, EnterpriseEditionFeature } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { MANUAL_TRIGGER_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { STORES } from '@n8n/stores';
 import type { INodeUi } from '@/Interface';

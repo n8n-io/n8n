@@ -1,3 +1,4 @@
+import { isValidSourceWorkflowId } from '@n8n/api-types';
 import { Logger, safeJoinPath } from '@n8n/backend-common';
 import type { TagEntity, ICredentialsDb, User } from '@n8n/db';
 import {
@@ -14,6 +15,7 @@ import {
 } from '@n8n/db';
 import type { PolicyCleared, PolicyViolation } from '@n8n/decorators';
 import { Service } from '@n8n/di';
+import { UserError } from '@n8n/errors';
 import { DataSource, EntityManager, In, type EntityMetadata } from '@n8n/typeorm';
 import { createReadStream } from 'fs';
 import { readdir, readFile } from 'fs/promises';
@@ -50,6 +52,7 @@ import {
 } from '@/workflow-helpers';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 import { sortSubWorkflowsFirst } from '@/workflows/sub-workflow-order';
+import { summarizeTimeSaved, type TimeSavedSummary } from '@/workflows/time-saved-summary';
 import { WorkflowService } from '@/workflows/workflow.service';
 
 import { DATA_TABLE_ROWS_FILE_PREFIX } from './data-table-export.constants';
@@ -123,7 +126,10 @@ export class ImportService {
 		projectId: string,
 		userId: string,
 		{ activeState = 'false' }: { activeState?: 'false' | 'fromJson' },
-	): Promise<{ violations: WorkflowImportViolations[] }> {
+	): Promise<{
+		violations: WorkflowImportViolations[];
+		imported: Array<{ workflowId: string; timeSaved: TimeSavedSummary }>;
+	}> {
 		await this.initRecords();
 
 		const user = await this.userRepository.findOneOrFail({
@@ -163,6 +169,13 @@ export class ImportService {
 				existingOwnerProjects =
 					await this.sharedWorkflowRepository.findOwnerProjectsByWorkflowIds(workflowIds);
 			}
+		}
+
+		const invalidIds = workflowIds.filter(
+			(id) => !existingWorkflowIds.has(id) && !isValidSourceWorkflowId(id),
+		);
+		if (invalidIds.length > 0) {
+			throw new UserError(`Invalid workflow ids: ${invalidIds.join(', ')}`);
 		}
 
 		const violations: WorkflowImportViolations[] = [];
@@ -335,7 +348,12 @@ export class ImportService {
 			await this.workflowIndexService.updateIndexForDraft(workflow);
 		}
 
-		return { violations };
+		const imported = insertedWorkflows.map((workflow) => ({
+			workflowId: workflow.id,
+			timeSaved: summarizeTimeSaved(workflow),
+		}));
+
+		return { violations, imported };
 	}
 
 	private sortWorkflowsForActivation(

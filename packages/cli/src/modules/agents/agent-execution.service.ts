@@ -6,12 +6,14 @@ import type {
 	AgentN8nChatThreadsResponse,
 	AgentSessionPreviewAccess,
 	AgentSessionQueryFilters,
+	AgentSessionLatestActivity,
 	AgentSessionStatus,
 	AgentTokenUsage,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import type { StorageLocation } from '@n8n/blob-storage';
 import { TransactionRunner, type OperationContext } from '@n8n/db';
+import { EventService } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import chunk from 'lodash/chunk';
@@ -94,6 +96,7 @@ import {
 } from './utils/execution-failure-summary';
 import { applyFatalSessionOutcome } from './utils/fatal-session-outcome';
 import type { ChatHistoryPageRequest } from './utils/chat-history-page';
+import { latestSessionActivity } from './utils/latest-session-activity';
 
 export interface RecordMessageParams {
 	threadId: string;
@@ -176,6 +179,7 @@ export interface ThreadListItem
 	source: string | null;
 	failureSummary: ThreadFailureSummary | null;
 	status: AgentSessionStatus | null;
+	latestActivity?: AgentSessionLatestActivity | null;
 }
 
 const TIMELINE_SNAPSHOT_RETRY_DELAY_MS = 1_000;
@@ -235,6 +239,7 @@ export class AgentExecutionService {
 		private readonly metrics: AgentExecutionMetrics,
 		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
 		private readonly traceCollection: AgentTraceCollectionService,
+		private readonly eventService: EventService,
 	) {}
 
 	async startExecutionRecording(
@@ -567,6 +572,10 @@ export class AgentExecutionService {
 			throw error;
 		} finally {
 			this.executionsNeedingTitleSync.delete(executionId);
+			// The run ended, unless it is suspended or paused: then it waits for the user and continues.
+			if (params.hitlStatus !== 'suspended' && params.record.finishReason !== 'paused') {
+				this.eventService.emit('agent-run-ended', { threadId: params.threadId });
+			}
 		}
 	}
 
@@ -626,7 +635,10 @@ export class AgentExecutionService {
 				ctx,
 			);
 		});
-		if (finalized) void this.notifyAbandonedExecution(execution);
+		if (finalized) {
+			this.eventService.emit('agent-run-ended', { threadId: execution.threadId });
+			void this.notifyAbandonedExecution(execution);
+		}
 		return finalized;
 	}
 
@@ -877,6 +889,8 @@ export class AgentExecutionService {
 			throw new ConflictError('The session has active work and cannot be deleted');
 		}
 		const { refs, boundThreadIds } = result;
+		// A suspended run does not block the delete. Its run cannot continue now, so release what it holds.
+		this.eventService.emit('agent-run-ended', { threadId });
 
 		// The thread is already deleted, so a failed cleanup here only leaves stale data.
 		await Promise.all([
@@ -1015,7 +1029,12 @@ export class AgentExecutionService {
 			filters,
 		);
 
-		return { ...page, threads: await this.toThreadListItems(page.threads, userId) };
+		return {
+			...page,
+			threads: await this.toThreadListItems(page.threads, userId, {
+				includeActivity: !filters.previewOnly,
+			}),
+		};
 	}
 
 	/**
@@ -1093,19 +1112,23 @@ export class AgentExecutionService {
 	private async toThreadListItems(
 		threads: AgentExecutionThread[],
 		userId: string,
+		{ includeActivity }: { includeActivity: boolean },
 	): Promise<ThreadListItem[]> {
 		if (threads.length === 0) return [];
 		const threadIds = threads.map((t) => t.id);
-		const [previews, sourceMap, failureSummaryMap, latestStatusMap] = await Promise.all([
+		const [previews, sourceMap, failureSummaryMap, latestExecutionMap] = await Promise.all([
 			this.findFirstMessagePreviews(threads),
 			this.agentExecutionRepository.findFirstSourceByThreadIds(threadIds),
 			this.agentExecutionRepository.findFailureSummariesByThreadIds(threadIds),
-			this.agentExecutionRepository.findLatestStatusesByThreadIds(threadIds),
+			this.agentExecutionRepository.findLatestStatusesByThreadIds(threadIds, {
+				includeTimeline: includeActivity,
+			}),
 		]);
 
 		return threads.map((thread) => {
 			const { ownerId: _ownerId, accessScope: _accessScope, owner: _owner, ...t } = thread;
 			const source = sourceMap.get(t.id) ?? null;
+			const latestExecution = latestExecutionMap.get(t.id);
 			return {
 				...t,
 				canContinueInPreview: canContinueThreadInPreview(
@@ -1117,7 +1140,11 @@ export class AgentExecutionService {
 				firstMessage: previews.get(t.id) ?? null,
 				source,
 				failureSummary: failureSummaryMap.get(t.id) ?? null,
-				status: toSessionStatus(latestStatusMap.get(t.id)),
+				status: toSessionStatus(latestExecution?.status),
+				latestActivity:
+					latestExecution?.status === 'running'
+						? latestSessionActivity(latestExecution.timeline)
+						: null,
 			};
 		});
 	}

@@ -18,6 +18,20 @@ export const SANDBOX_PROVIDER_LABELS = {
 	'n8n-sandbox': 'n8n Sandbox Service',
 } as const;
 
+/** The env var behind each admin switch. When set, it wins over the saved value. */
+export const INSTANCE_AI_SWITCH_ENV_VARS = {
+	enabled: 'N8N_INSTANCE_AI_ENABLED',
+	sandboxEnabled: 'N8N_INSTANCE_AI_SANDBOX_ENABLED',
+	browserUseEnabled: 'N8N_INSTANCE_AI_BROWSER_USE_ENABLED',
+	cloudBrowserEnabled: 'N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED',
+} as const;
+
+export type InstanceAiEnvManagedSwitch = keyof typeof INSTANCE_AI_SWITCH_ENV_VARS;
+
+export function isInstanceAiEnvManagedSwitch(key: string): key is InstanceAiEnvManagedSwitch {
+	return key in INSTANCE_AI_SWITCH_ENV_VARS;
+}
+
 export type InstanceAiConnectionKind = 'model' | 'sandbox' | 'search';
 export const INSTANCE_AI_NEW_VIEW = 'InstanceAiNew';
 /** Offers "Set up automatically" (Browser Use) on the credential setup card. Off until the option ships again. */
@@ -36,6 +50,9 @@ export const INSTANCE_AI_PENDING_AGENT_METADATA_KEY = 'instanceAiPendingAgentTar
 /** Every agent the model has addressed in this conversation. Mirrors `REGISTRY_METADATA_KEY` in `agent-target-binding.ts` (backend-only). */
 export const INSTANCE_AI_AGENT_BUILDER_TARGETS_METADATA_KEY = 'instanceAiAgentBuilderTargets';
 export const NEW_CONVERSATION_TITLE = 'New conversation';
+/** Opening message of a hand-off that asks the Assistant to fix a failed execution. */
+export const EXECUTION_FAILED_HANDOFF_MESSAGE =
+	'The execution failed. Look into what went wrong and help me fix it.';
 export {
 	AI_GATEWAY_MANAGED_TAG,
 	INSTANCE_AI_APP_TARGETS_METADATA_KEY,

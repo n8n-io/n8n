@@ -1,3 +1,4 @@
+import type { PromotionResource } from '@n8n/api-types';
 import { INBOX_VIEW } from '@n8n/frontend-constants/inbox';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import {
@@ -83,7 +84,11 @@ vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
 }));
 // The editors are modals of the app. The test answers for them.
 vi.mock('../composables/usePromotionBindingCreation', () => ({
-	usePromotionBindingCreation: () => ({ createBinding, updateCheck: vi.fn() }),
+	usePromotionBindingCreation: () => ({
+		canCreate: () => true,
+		createBinding,
+		updateCheck: vi.fn(),
+	}),
 }));
 vi.mock('@n8n/design-system/legacy', async () => ({
 	...(await vi.importActual<object>('@n8n/design-system/legacy')),
@@ -165,6 +170,17 @@ const check = (fields: Partial<ApplyCheckResult> = {}): ApplyCheckResult => ({
 const previewWithCheck = ({ environmentId, git, ...previewCheck } = check()) => ({
 	...billingPreview(),
 	check: previewCheck,
+});
+
+/** Marks resources as modified. The default selection holds only changed resources. */
+const withModified = <T extends { resources: PromotionResource[] }>(
+	preview: T,
+	...keys: string[]
+): T => ({
+	...preview,
+	resources: preview.resources.map((resource) =>
+		keys.includes(resource.key) ? { ...resource, change: 'modified' as const } : resource,
+	),
 });
 
 // Apply names the source of the preview it shows.
@@ -422,6 +438,7 @@ describe('PromotionPreviewView', () => {
 		await userEvent.click(treeRow(getAllByTestId, 'workflow:w1').getByRole('checkbox'));
 		await userEvent.click(treeRow(getAllByTestId, 'dataTable:t1').getByText('Invoices'));
 
+		// "Payment reminders" (w2) still holds the "Invoices" table.
 		expect(getByTestId('promotion-preview-submit')).toHaveTextContent(/\b4\b/);
 		// The tab shows the total, whatever the selection.
 		expect(getByTestId('promotion-preview-tabs')).toHaveTextContent(/Changes\s*5/);
@@ -453,6 +470,15 @@ describe('PromotionPreviewView', () => {
 		const { getAllByTestId, getByTestId } = await render();
 		const cardCheckbox = (key: string) =>
 			card(getAllByTestId, key).getByTestId('promotion-preview-card-checkbox');
+		expect(getByTestId('promotion-preview-submit')).toHaveTextContent(/\b3\b/);
+		// The default selection leaves out the unchanged "Payment reminders" (w2).
+		expect(cardCheckbox('workflow:w2')).not.toBeChecked();
+		expect(cardCheckbox('folder:f1')).toHaveAttribute('data-state', 'indeterminate');
+
+		// An unchanged workflow does not count as a change.
+		await userEvent.click(cardCheckbox('workflow:w2'));
+		expect(treeRow(getAllByTestId, 'workflow:w2').getByRole('checkbox')).toBeChecked();
+		expect(cardCheckbox('folder:f1')).toBeChecked();
 		expect(getByTestId('promotion-preview-submit')).toHaveTextContent(/\b3\b/);
 
 		// The folder card clears the workflows inside the folder, and the card stays open.
@@ -681,6 +707,21 @@ describe('PromotionPreviewView', () => {
 		expect(getByTestId('promotion-preview-tree')).toBeInTheDocument();
 	});
 
+	it('should keep the changes and show the reason when the server rejects a refresh', async () => {
+		const { getByTestId } = await render();
+		vi.mocked(api.getPromotionPreview).mockRejectedValueOnce(
+			new ResponseError('Invalid workflow ids in package: daily<draft>', { httpStatusCode: 400 }),
+		);
+
+		await userEvent.click(getByTestId('promotion-preview-refresh'));
+		await waitAllPromises();
+
+		expect(getByTestId('promotion-preview-refresh-failed')).toHaveTextContent(
+			'Invalid workflow ids in package: daily<draft>',
+		);
+		expect(getByTestId('promotion-preview-tree')).toBeInTheDocument();
+	});
+
 	describe('with an open review', () => {
 		const blocked = (viewerCanRead: boolean) =>
 			billingPreview({
@@ -749,6 +790,17 @@ describe('PromotionPreviewView', () => {
 		expect(getByTestId('promotion-preview-tabs')).toHaveTextContent(/^Changes$/);
 	});
 
+	it('should show the reason as plain text when the server rejects the preview', async () => {
+		vi.mocked(api.getPromotionPreview).mockRejectedValueOnce(
+			new ResponseError('Invalid workflow ids in package: daily<draft>', { httpStatusCode: 400 }),
+		);
+		const { getByTestId } = await render();
+
+		expect(getByTestId('promotion-preview-error')).toHaveTextContent(
+			'Invalid workflow ids in package: daily<draft>',
+		);
+	});
+
 	it('should promote the selection to a branch that has no commit yet, then go back to the project', async () => {
 		vi.mocked(api.getPromotionPreview).mockResolvedValue(billingPreview({ commitSha: null }));
 		vi.mocked(api.promoteProjectSelection).mockResolvedValue(
@@ -761,7 +813,7 @@ describe('PromotionPreviewView', () => {
 		await promote(getByTestId);
 
 		expect(api.promoteProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-			workflowIds: ['w1', 'w2', 'w3', 'w4'],
+			workflowIds: ['w1', 'w2', 'w3'],
 			folderIds: [],
 			credentialIds: [],
 			expectedPreviewRevision: REVISION,
@@ -801,7 +853,7 @@ describe('PromotionPreviewView', () => {
 		await promote(getByTestId);
 
 		expect(api.promoteProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-			workflowIds: ['w1', 'w3', 'w4'],
+			workflowIds: ['w1', 'w3'],
 			folderIds: [],
 			credentialIds: [],
 			expectedPreviewRevision: REVISION,
@@ -819,7 +871,7 @@ describe('PromotionPreviewView', () => {
 		await promote(getByTestId, '  Route leads by region  ');
 
 		expect(api.promoteProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-			workflowIds: ['w1', 'w2', 'w3', 'w4'],
+			workflowIds: ['w1', 'w2', 'w3'],
 			folderIds: [],
 			credentialIds: [],
 			commitMessage: 'Route leads by region',
@@ -874,7 +926,7 @@ describe('PromotionPreviewView', () => {
 		expect(getByTestId('promote-commit-message')).toHaveValue('');
 	});
 
-	it('should name the branch of the previewed environment and not promote when the dialog is canceled', async () => {
+	it('should name the destination environment and branch and not promote when the dialog is canceled', async () => {
 		const preview = billingPreview();
 		vi.mocked(api.getPromotionPreview).mockResolvedValue({
 			...preview,
@@ -884,13 +936,62 @@ describe('PromotionPreviewView', () => {
 		const { getByTestId, queryByTestId } = await render();
 		await userEvent.click(getByTestId('promotion-preview-submit'));
 		expect(getByTestId('promote-selection-dialog')).toHaveTextContent(
-			'This promotes the selected changes to branch release.',
+			'This promotes the selected changes to Production on branch release.',
 		);
 		await userEvent.click(getByTestId('promote-cancel-button'));
 
 		await waitFor(() => expect(queryByTestId('promote-selection-dialog')).not.toBeInTheDocument());
 		expect(api.promoteProjectSelection).not.toHaveBeenCalled();
 	});
+
+	it.each([
+		{
+			setup: 'Generic Git pushing directly to the base branch',
+			providerType: 'git' as const,
+			createBranchOnPromotion: false,
+			expected: 'This promotes the selected changes to Staging on branch release.',
+		},
+		{
+			setup: 'GitLab pushing directly to the base branch',
+			providerType: 'gitlab' as const,
+			createBranchOnPromotion: false,
+			expected: 'This promotes the selected changes to Staging on branch release.',
+		},
+		{
+			setup: 'Generic Git creating a new branch',
+			providerType: 'git' as const,
+			createBranchOnPromotion: true,
+			expected: 'This promotes the selected changes to Staging on a new branch.',
+		},
+		{
+			setup: 'GitLab opening a merge request',
+			providerType: 'gitlab' as const,
+			createBranchOnPromotion: true,
+			expected:
+				'This promotes the selected changes to Staging on a new branch and opens a merge request into branch release.',
+		},
+	])(
+		'should name the destination environment in the promote dialog body for $setup',
+		async ({ providerType, createBranchOnPromotion, expected }) => {
+			const preview = billingPreview();
+			vi.mocked(api.getPromotionPreview).mockResolvedValue({
+				...preview,
+				source: { ...preview.source, branchName: 'release' },
+				environment: { name: 'Staging', providerType, createBranchOnPromotion },
+			});
+
+			const { getByRole, getByTestId } = await render();
+			expect(
+				getByRole('heading', { level: 1, name: 'Promote Billing changes to Staging' }),
+			).toBeVisible();
+
+			await userEvent.click(getByTestId('promotion-preview-submit'));
+			const dialog = getByTestId('promote-selection-dialog');
+			const body = dialog.querySelector('[data-slot="dialog-body"]');
+
+			expect(body).toHaveTextContent(expected);
+		},
+	);
 
 	it('should keep the promotion toast open and link the merge request', async () => {
 		vi.mocked(api.promoteProjectSelection).mockResolvedValue(
@@ -909,9 +1010,11 @@ describe('PromotionPreviewView', () => {
 		);
 		const message = showMessage.mock.calls[0]?.[0].message;
 		const toast = renderToast(defineComponent({ render: () => message }));
-		const link = toast.getByRole('link', { name: 'View merge request' });
+		expect(toast.container).toHaveTextContent('A merge request was opened.');
+		const link = toast.getByRole('link', { name: 'merge request' });
 		expect(link).toHaveAttribute('href', 'https://gitlab.example/mr/3');
 		expect(link).toHaveAttribute('target', '_blank');
+		expect(link).toHaveStyle({ textDecoration: 'underline' });
 		expect(toast.queryByText(/Pushed to/)).not.toBeInTheDocument();
 	});
 
@@ -933,6 +1036,29 @@ describe('PromotionPreviewView', () => {
 		const toast = renderToast(defineComponent({ render: () => message }));
 		expect(toast.getByText('Pushed to promotion/p1.')).toBeInTheDocument();
 		expect(toast.getByText('No merge request was opened.')).toBeInTheDocument();
+	});
+
+	it('should link the merge request words when n8n could not record the review', async () => {
+		vi.mocked(api.promoteProjectSelection).mockResolvedValue(
+			promoted({
+				git: { branchName: 'promotion/p1', commitSha: COMMIT_SHA },
+				warnings: [{ message: 'ignored by the ui', linkUrl: 'https://gitlab.example/mr/9' }],
+			}),
+		);
+
+		const { getByTestId } = await render();
+		await promote(getByTestId);
+
+		const message = showMessage.mock.calls[0]?.[0].message;
+		const toast = renderToast(defineComponent({ render: () => message }));
+		expect(toast.getByText('Pushed to promotion/p1.')).toBeInTheDocument();
+		expect(toast.container).toHaveTextContent(
+			'The merge request was opened, but n8n could not record the review. Review it on GitLab.',
+		);
+		expect(toast.getByRole('link', { name: 'merge request' })).toHaveAttribute(
+			'href',
+			'https://gitlab.example/mr/9',
+		);
 	});
 
 	it('should apply only the workflows without blockers, once, at the commit of the check', async () => {
@@ -961,8 +1087,9 @@ describe('PromotionPreviewView', () => {
 		expect(confirm).toHaveBeenCalledTimes(1);
 		expect(api.applyProjectSelection).toHaveBeenCalledTimes(1);
 		expect(api.applyProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-			workflowIds: ['w1', 'w2', 'w4'],
+			workflowIds: ['w1', 'w2'],
 			folderIds: [],
+			credentialIds: [],
 			expectedSource,
 			expectedPreviewRevision: REVISION,
 		});
@@ -1023,8 +1150,9 @@ describe('PromotionPreviewView', () => {
 		await userEvent.click(submit);
 
 		expect(api.applyProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-			workflowIds: ['w3', 'w4'],
+			workflowIds: ['w3'],
 			folderIds: [],
+			credentialIds: [],
 			expectedSource,
 			expectedPreviewRevision: REVISION,
 		});
@@ -1038,8 +1166,9 @@ describe('PromotionPreviewView', () => {
 		await userEvent.click(submit);
 
 		expect(api.continueApplyProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-			workflowIds: ['w1', 'w3', 'w4'],
+			workflowIds: ['w1', 'w3'],
 			folderIds: [],
+			credentialIds: [],
 			expectedSource,
 			expectedPreviewRevision: REVISION,
 			confirmDestructiveChanges: true,
@@ -1092,7 +1221,7 @@ describe('PromotionPreviewView', () => {
 		await promote(getByTestId);
 
 		expect(api.promoteProjectSelection).toHaveBeenLastCalledWith(expect.anything(), 'p1', {
-			workflowIds: ['w1', 'w2', 'w3', 'w4'],
+			workflowIds: ['w1', 'w2', 'w3'],
 			folderIds: [],
 			credentialIds: [],
 			commitMessage: 'Route leads by region',
@@ -1283,6 +1412,59 @@ describe('PromotionPreviewView', () => {
 		expect(getByTestId('promotion-preview-submit')).toBeEnabled();
 	});
 
+	it('should say the Apply is done when the added binding was its last change', async () => {
+		const missing = { ...variable, name: 'API_URL', consumers: consumers('w3') };
+		vi.mocked(api.getPromotionPreview)
+			.mockResolvedValueOnce(previewWithCheck(check({ missingBindings: [missing] })))
+			.mockResolvedValue({ ...previewWithCheck(), resources: [], dependencies: [] });
+		createBinding.mockResolvedValue({
+			kind: 'variable',
+			id: 'v1',
+			name: 'API_URL',
+			scope: { kind: 'global' },
+		});
+
+		const { getByRole, getByTestId, queryByTestId } = await renderApply();
+		await userEvent.click(getByRole('tab', { name: /Issues/ }));
+		const row = within(getByTestId('promotion-preview-blockers-table')).getByRole('row', {
+			name: /API_URL/,
+		});
+		await userEvent.click(within(row).getByRole('button', { name: 'Add variable' }));
+		await waitAllPromises();
+
+		expect(getByTestId('promotion-preview-applied')).toHaveTextContent('You added 1 missing item.');
+		expect(queryByTestId('promotion-preview-empty')).not.toBeInTheDocument();
+	});
+
+	it('should not say the Apply is done when the branch commit changed after the added binding', async () => {
+		const missing = { ...variable, name: 'API_URL', consumers: consumers('w3') };
+		vi.mocked(api.getPromotionPreview)
+			.mockResolvedValueOnce(previewWithCheck(check({ missingBindings: [missing] })))
+			.mockResolvedValue({
+				...previewWithCheck(),
+				commitSha: 'newer',
+				resources: [],
+				dependencies: [],
+			});
+		createBinding.mockResolvedValue({
+			kind: 'variable',
+			id: 'v1',
+			name: 'API_URL',
+			scope: { kind: 'global' },
+		});
+
+		const { getByRole, getByTestId, queryByTestId } = await renderApply();
+		await userEvent.click(getByRole('tab', { name: /Issues/ }));
+		const row = within(getByTestId('promotion-preview-blockers-table')).getByRole('row', {
+			name: /API_URL/,
+		});
+		await userEvent.click(within(row).getByRole('button', { name: 'Add variable' }));
+		await waitAllPromises();
+
+		expect(getByTestId('promotion-preview-empty')).toBeInTheDocument();
+		expect(queryByTestId('promotion-preview-applied')).not.toBeInTheDocument();
+	});
+
 	describe('missing dependencies on Promote', () => {
 		it.each([
 			['the preview has empty lists', { missingDependencies: [], warnings: [] }],
@@ -1292,11 +1474,18 @@ describe('PromotionPreviewView', () => {
 
 			const { getAllByRole, getByTestId, queryByTestId, queryAllByTestId } = await render();
 
-			expect(getAllByRole('tab')).toHaveLength(1);
+			expect(getAllByRole('tab')).toHaveLength(2);
 			expect(getAllByRole('tab')[0]).toHaveTextContent('Changes');
-			expect(queryByTestId('promotion-preview-blockers')).not.toBeInTheDocument();
+			expect(getAllByRole('tab')[1]).toHaveTextContent(/^Issues\s*0$/);
+			// The Issues panel is there, but the Changes tab is open, so the panel is not visible.
+			expect(queryByTestId('promotion-preview-blockers')).not.toBeVisible();
 			expect(queryAllByTestId('promotion-preview-tree-dependencies')).toHaveLength(0);
 			expect(getByTestId('promotion-preview-submit')).toHaveTextContent(/^Promote \d+ changes$/);
+			// The open Issues tab says that nothing is wrong, as the Apply review does.
+			await userEvent.click(getAllByRole('tab')[1]);
+			expect(getByTestId('promotion-preview-blockers-status')).toHaveTextContent(
+				'No issues. You can promote the selected changes.',
+			);
 		});
 
 		it('should list the missing dependencies of the selection in one section for each group', async () => {
@@ -1501,19 +1690,20 @@ describe('PromotionPreviewView', () => {
 			);
 		});
 
-		it('should keep only the issues of the selected workflows, and remove the tab when none is left', async () => {
+		it('should keep only the issues of the selected workflows, and show Issues 0 when none is left', async () => {
 			vi.mocked(api.getPromotionPreview).mockResolvedValue(
 				billingPreview({
 					missingDependencies: [otherProjectCredential, outsideAccessWorkflow, personalCredential],
 				}),
 			);
-			const { getAllByTestId, getByRole, queryByRole, queryByText } = await render();
+			const { getAllByTestId, getByRole, getByTestId } = await render();
 
 			// Only "Weekly KPI report" (w3) uses "Personal Gmail".
 			await userEvent.click(treeRow(getAllByTestId, 'workflow:w3').getByRole('checkbox'));
 			expect(getByRole('tab', { name: /Issues/ })).toHaveTextContent(/^Issues\s*2$/);
 			await userEvent.click(getByRole('tab', { name: /Issues/ }));
-			expect(queryByText('Personal Gmail')).not.toBeInTheDocument();
+			// The tree still lists the credential as a locked row. The Issues tab does not.
+			expect(getByTestId('promotion-preview-blockers')).not.toHaveTextContent('Personal Gmail');
 			expect(
 				cells(
 					section(getAllByTestId, 'Outside your access (1)').getByRole('row', {
@@ -1524,7 +1714,7 @@ describe('PromotionPreviewView', () => {
 
 			await userEvent.click(getByRole('tab', { name: /Changes/ }));
 			await userEvent.click(treeRow(getAllByTestId, 'workflow:w1').getByRole('checkbox'));
-			expect(queryByRole('tab', { name: /Issues/ })).not.toBeInTheDocument();
+			expect(getByRole('tab', { name: /Issues/ })).toHaveTextContent(/^Issues\s*0$/);
 		});
 
 		it('should mark the selected workflows that use a missing dependency, and open the Issues tab from the marker', async () => {
@@ -1565,7 +1755,7 @@ describe('PromotionPreviewView', () => {
 			const { getByRole, getByTestId, queryAllByTestId } = await render();
 
 			const tab = getByRole('tab', { name: /Issues/ });
-			expect(tab).toHaveTextContent(/^Issues$/);
+			expect(tab).toHaveTextContent(/^Issues\s*0$/);
 			await userEvent.click(tab);
 
 			expect(getByRole('heading', { level: 2, name: '1 warning' })).toBeVisible();
@@ -1592,6 +1782,7 @@ describe('PromotionPreviewView', () => {
 		});
 
 		it('should warn in the Promote dialog only about the workflows that are selected now', async () => {
+			// "Payment reminders" (w2) misses no dependency. It stays selected at the end.
 			vi.mocked(api.getPromotionPreview).mockResolvedValue(
 				billingPreview({
 					missingDependencies: [otherProjectCredential, outsideAccessWorkflow, personalCredential],
@@ -1638,7 +1829,7 @@ describe('PromotionPreviewView', () => {
 			await openDialog();
 			expect(queryByTestId('promotion-unresolved-summary')).not.toBeInTheDocument();
 			expect(getByTestId('promote-selection-dialog')).toHaveTextContent(
-				'This promotes the selected changes to branch main.',
+				'This promotes the selected changes to Production on branch main.',
 			);
 			expect(getByTestId('promote-confirm-button')).toHaveTextContent(/^Promote$/);
 		});
@@ -1683,7 +1874,7 @@ describe('PromotionPreviewView', () => {
 			await userEvent.click(getByTestId('promote-confirm-button'));
 
 			expect(api.promoteProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-				workflowIds: ['w1', 'w2', 'w3', 'w4'],
+				workflowIds: ['w1', 'w2', 'w3'],
 				folderIds: [],
 				credentialIds: [],
 				expectedPreviewRevision: REVISION,
@@ -1714,7 +1905,7 @@ describe('PromotionPreviewView', () => {
 
 			const message = showMessage.mock.calls[0]?.[0].message;
 			const toast = renderToast(defineComponent({ render: () => message }));
-			expect(toast.getByRole('link', { name: 'View merge request' })).toBeVisible();
+			expect(toast.getByRole('link', { name: 'merge request' })).toBeVisible();
 			expect(toast.getByText('1 dependency is not included.')).toBeVisible();
 		});
 
@@ -1734,7 +1925,7 @@ describe('PromotionPreviewView', () => {
 			await userEvent.click(getByTestId('promote-confirm-button'));
 
 			expect(api.promoteProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-				workflowIds: ['w1', 'w2', 'w3', 'w4'],
+				workflowIds: ['w1', 'w2', 'w3'],
 				folderIds: [],
 				credentialIds: [],
 				expectedPreviewRevision: REVISION,
@@ -1766,7 +1957,7 @@ describe('PromotionPreviewView', () => {
 			await promote(getByTestId);
 
 			expect(api.promoteProjectSelection).toHaveBeenLastCalledWith(expect.anything(), 'p1', {
-				workflowIds: ['w1', 'w2', 'w3', 'w4'],
+				workflowIds: ['w1', 'w2', 'w3'],
 				folderIds: [],
 				credentialIds: [],
 				expectedPreviewRevision: REVISION,
@@ -1792,7 +1983,7 @@ describe('PromotionPreviewView', () => {
 			await userEvent.click(getByTestId('promote-confirm-button'));
 
 			expect(api.promoteProjectSelection).toHaveBeenLastCalledWith(expect.anything(), 'p1', {
-				workflowIds: ['w1', 'w2', 'w3', 'w4'],
+				workflowIds: ['w1', 'w2', 'w3'],
 				folderIds: [],
 				credentialIds: [],
 				expectedPreviewRevision: newRevision,
@@ -1846,8 +2037,10 @@ describe('PromotionPreviewView', () => {
 		const headings = (getAllByRole: (role: string, options: object) => HTMLElement[]) =>
 			getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent?.trim());
 
-		const renderIssues = async (fields: Partial<ApplyCheckResult>) => {
-			vi.mocked(api.getPromotionPreview).mockResolvedValue(previewWithCheck(check(fields)));
+		const renderIssues = async (fields: Partial<ApplyCheckResult>, ...modifiedKeys: string[]) => {
+			vi.mocked(api.getPromotionPreview).mockResolvedValue(
+				withModified(previewWithCheck(check(fields)), ...modifiedKeys),
+			);
 			const result = await renderApply();
 			await userEvent.click(result.getByRole('tab', { name: /Issues/ }));
 			return result;
@@ -1858,7 +2051,7 @@ describe('PromotionPreviewView', () => {
 
 			expect(getAllByRole('tab').map((tab) => tab.textContent?.trim())).toEqual([
 				expect.stringMatching(/^Changes\s*\d+$/),
-				'Issues',
+				expect.stringMatching(/^Issues\s*0$/),
 			]);
 			expect(queryAllByTestId('promotion-preview-tree-dependencies')).toHaveLength(0);
 			expect(queryAllByTestId('promotion-preview-tree-blocker')).toHaveLength(0);
@@ -2007,7 +2200,7 @@ describe('PromotionPreviewView', () => {
 			);
 		});
 
-		it('should say that a dependency is not on the branch, and that the user cannot add it here', async () => {
+		it('should show a dependency that the branch does not hold as "No access", and say that the user cannot add it', async () => {
 			const { findByTestId, getAllByRole, getAllByTestId, getByRole, getByTestId } =
 				await renderIssues({
 					missingDependencies: [notOnBranchCredential, notOnBranchWorkflow],
@@ -2020,30 +2213,31 @@ describe('PromotionPreviewView', () => {
 				'Legacy SMTP',
 				'Invoice reconciliation',
 				'Credential',
-				'Not on the branch',
+				'No access',
 				'Add credential',
 			]);
 			const workflowRow = outside.getByRole('row', { name: /Sync ledger/ });
+			// No note under the name: the copy of an outside dependency does not mention the branch.
 			expect(cells(workflowRow)).toEqual([
-				'Sync ledgerThis workflow is not on this instance and not on the branch. Workflows that use it fail until it exists here.',
+				'Sync ledger',
 				'Weekly KPI report',
 				'Workflow',
-				'Not on the branch',
+				'No access',
 				'Add workflow',
 			]);
-			// The status is neutral, with the icon of a dependency that the operation leaves out.
+			// The status is neutral, with a lock.
 			for (const row of [credentialRow, workflowRow]) {
-				const status = within(row).getByText('Not on the branch');
+				const status = within(row).getByText('No access');
 				expect(status.className).toContain('neutral');
-				expect(status.querySelector('n8n-icon-stub')).toHaveAttribute('icon', 'circle-minus');
-				expect(row).not.toHaveTextContent('No access');
+				expect(status.querySelector('n8n-icon-stub')).toHaveAttribute('icon', 'lock');
+				expect(row).not.toHaveTextContent('branch');
 			}
 
 			const addWorkflow = within(workflowRow).getByTestId(
 				'promotion-preview-blocker-disabled-action',
 			);
 			expect(addWorkflow).toHaveAccessibleName(
-				'Add workflow. The branch does not hold this workflow, so you cannot add it here.',
+				'Add workflow. This workflow is in a project that you do not have access to, so you cannot add it.',
 			);
 			const addCredential = within(credentialRow).getByTestId(
 				'promotion-preview-blocker-disabled-action',
@@ -2051,14 +2245,16 @@ describe('PromotionPreviewView', () => {
 			expect(within(addCredential).getByRole('button', { name: 'Add credential' })).toBeDisabled();
 			addCredential.focus();
 			expect(await findByTestId('tooltip-content')).toHaveTextContent(
-				'The branch does not hold this credential, so you cannot add it here.',
+				'This credential is in a project that you do not have access to, so you cannot add it.',
 			);
 
 			// "Weekly KPI report" (w3) uses the sub-workflow, which does not stop it.
 			await userEvent.click(getByRole('tab', { name: /Changes/ }));
 			expect(
 				treeRow(getAllByTestId, 'workflow:w3').getByTestId('promotion-preview-tree-dependencies'),
-			).toHaveAccessibleName('1 dependency is not on the branch.');
+			).toHaveAccessibleName(
+				'This workflow uses 1 dependency that is outside your access. You can apply it without it.',
+			);
 			// The credential does not stop "Invoice reconciliation" (w1). The user accepts both.
 			const usesCredential = treeRow(getAllByTestId, 'workflow:w1');
 			expect(usesCredential.getByRole('checkbox')).toBeChecked();
@@ -2153,7 +2349,7 @@ describe('PromotionPreviewView', () => {
 
 				// The selection includes the target, so the Apply adds it.
 				expect(target()).toBeChecked();
-				expect(issuesTab).toHaveTextContent(/^Issues$/);
+				expect(issuesTab).toHaveTextContent(/^Issues\s*0$/);
 				expect(marker()).not.toBeInTheDocument();
 				expect(queryAllByTestId('promotion-preview-blocker-row')).toHaveLength(0);
 				expect(getByTestId('promotion-preview-blockers-status')).toHaveTextContent(
@@ -2163,7 +2359,7 @@ describe('PromotionPreviewView', () => {
 				await userEvent.click(target());
 
 				// A warning does not count on the tab, and nothing is to resolve.
-				expect(issuesTab).toHaveTextContent(/^Issues$/);
+				expect(issuesTab).toHaveTextContent(/^Issues\s*0$/);
 				expect(marker()).toHaveAccessibleName('1 dependency is not usable on this instance.');
 				expect(caller().getByRole('checkbox')).toBeChecked();
 				expect(getByTestId('promotion-preview-blockers-status')).toHaveTextContent(
@@ -2181,7 +2377,7 @@ describe('PromotionPreviewView', () => {
 				await openTab(getByRole, /Changes/);
 				await userEvent.click(target());
 
-				expect(issuesTab).toHaveTextContent(/^Issues$/);
+				expect(issuesTab).toHaveTextContent(/^Issues\s*0$/);
 				expect(marker()).not.toBeInTheDocument();
 				expect(queryByTestId('promotion-preview-dependency-warning')).not.toBeInTheDocument();
 				expect(getByTestId('promotion-preview-blockers-status')).toHaveTextContent(
@@ -2248,8 +2444,9 @@ describe('PromotionPreviewView', () => {
 				await waitAllPromises();
 
 				expect(api.continueApplyProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-					workflowIds: ['w1', 'w2', 'w3', 'w4'],
+					workflowIds: ['w1', 'w2', 'w3'],
 					folderIds: [],
+					credentialIds: [],
 					expectedSource,
 					expectedPreviewRevision: REVISION,
 					confirmMissingDependencies: true,
@@ -2300,8 +2497,9 @@ describe('PromotionPreviewView', () => {
 				expect(queryByTestId('apply-unresolved-dialog')).not.toBeInTheDocument();
 				expect(confirm).toHaveBeenCalledTimes(1);
 				expect(api.applyProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-					workflowIds: ['w1', 'w2', 'w3', 'w4'],
+					workflowIds: ['w1', 'w2', 'w3'],
 					folderIds: [],
+					credentialIds: [],
 					expectedSource,
 					expectedPreviewRevision: REVISION,
 				});
@@ -2357,7 +2555,7 @@ describe('PromotionPreviewView', () => {
 				};
 
 				// The selection includes the target: the caller policy of the branch applies.
-				expect(issuesTab).toHaveTextContent(/^Issues$/);
+				expect(issuesTab).toHaveTextContent(/^Issues\s*0$/);
 				expect(marker()).toHaveAccessibleName('1 dependency is not usable on this instance.');
 				expect(await rows()).toEqual([
 					[
@@ -2370,7 +2568,7 @@ describe('PromotionPreviewView', () => {
 				await userEvent.click(target());
 
 				// The selection leaves out the target: this instance does not have the workflow.
-				expect(issuesTab).toHaveTextContent(/^Issues$/);
+				expect(issuesTab).toHaveTextContent(/^Issues\s*0$/);
 				expect(marker()).toHaveAccessibleName('1 dependency is not usable on this instance.');
 				expect(await rows()).toEqual([
 					[
@@ -2422,14 +2620,18 @@ describe('PromotionPreviewView', () => {
 
 		it('should list a dependency that does not stop the Apply only for the selected workflows that use it', async () => {
 			// "Weekly KPI report" (w3) uses the two sub-workflows, and "Format currency" (w4) uses one
-			// of them. "Invoice reconciliation" (w1) uses the credential, which stops it.
-			const { getAllByTestId, getByRole, queryByRole } = await renderIssues({
-				missingDependencies: [
-					unsharedCredential,
-					unreachableWorkflow,
-					{ ...archivedWorkflow, consumers: consumers('w3', 'w4') },
-				],
-			});
+			// of them. "Invoice reconciliation" (w1) uses the credential, which stops it. "Format
+			// currency" is changed here, so the default selection holds it.
+			const { getAllByTestId, getByRole, queryByRole } = await renderIssues(
+				{
+					missingDependencies: [
+						unsharedCredential,
+						unreachableWorkflow,
+						{ ...archivedWorkflow, consumers: consumers('w3', 'w4') },
+					],
+				},
+				'workflow:w4',
+			);
 			const issuesTab = getByRole('tab', { name: /Issues/ });
 			const usedBy = (name: RegExp) => cells(getByRole('row', { name }))[1];
 			const toggle = async (key: string) => {
@@ -2466,6 +2668,7 @@ describe('PromotionPreviewView', () => {
 		});
 
 		it('should keep the plain label on the Apply button, and warn in the dialog only about the workflows that are selected now', async () => {
+			// "Payment reminders" (w2) misses no dependency. It stays selected at the end.
 			vi.mocked(api.getPromotionPreview).mockResolvedValue(
 				previewWithCheck(
 					check({
@@ -2556,8 +2759,9 @@ describe('PromotionPreviewView', () => {
 			expect(api.applyProjectSelection).not.toHaveBeenCalled();
 			expect(api.continueApplyProjectSelection).toHaveBeenCalledTimes(1);
 			expect(api.continueApplyProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-				workflowIds: ['w1', 'w2', 'w3', 'w4'],
+				workflowIds: ['w1', 'w2', 'w3'],
 				folderIds: [],
+				credentialIds: [],
 				expectedSource,
 				expectedPreviewRevision: REVISION,
 				confirmMissingDependencies: true,
@@ -2622,8 +2826,9 @@ describe('PromotionPreviewView', () => {
 				expect.anything(),
 			);
 			expect(api.continueApplyProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-				workflowIds: ['w1', 'w2', 'w3', 'w4'],
+				workflowIds: ['w1', 'w2', 'w3'],
 				folderIds: [],
+				credentialIds: [],
 				expectedSource,
 				expectedPreviewRevision: REVISION,
 				confirmDestructiveChanges: true,
@@ -2680,7 +2885,7 @@ describe('PromotionPreviewView', () => {
 			expect(api.continueApplyProjectSelection).toHaveBeenCalledWith(
 				expect.anything(),
 				'p1',
-				expect.objectContaining({ workflowIds: ['w1', 'w2', 'w4'] }),
+				expect.objectContaining({ workflowIds: ['w1', 'w2'] }),
 			);
 		});
 
@@ -2735,8 +2940,9 @@ describe('PromotionPreviewView', () => {
 
 					expect(queryByTestId('apply-unresolved-dialog')).not.toBeInTheDocument();
 					expect(api.applyProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-						workflowIds: ['w2', 'w3', 'w4'],
+						workflowIds: ['w2', 'w3'],
 						folderIds: [],
+						credentialIds: [],
 						expectedSource,
 						expectedPreviewRevision: REVISION,
 					});
@@ -2779,7 +2985,8 @@ describe('PromotionPreviewView', () => {
 
 			it('should show the credential next to the same case for a user who can access the credential', async () => {
 				// The check details "Currency API" (c2), which the user can access. "Weekly KPI
-				// report" (w3) uses it. The user cannot access "Stripe" (c1).
+				// report" (w3) uses it. The user cannot access "Stripe" (c1). "Format currency" (w4) is
+				// changed here, so the default selection holds it.
 				const access = {
 					...credential,
 					code: 'access-required' as const,
@@ -2787,14 +2994,17 @@ describe('PromotionPreviewView', () => {
 					name: 'Currency API',
 					consumers: consumers('w3'),
 				};
-				const { getAllByRole, getAllByTestId, getByRole, getByTestId } = await renderIssues({
-					accessRequirements: [access],
-					missingDependencies: [
-						{ ...repeatedBinding(access), reason: 'not-shared' },
-						unsharedCredential,
-						{ ...unreachableWorkflow, consumers: consumers('w4') },
-					],
-				});
+				const { getAllByRole, getAllByTestId, getByRole, getByTestId } = await renderIssues(
+					{
+						accessRequirements: [access],
+						missingDependencies: [
+							{ ...repeatedBinding(access), reason: 'not-shared' },
+							unsharedCredential,
+							{ ...unreachableWorkflow, consumers: consumers('w4') },
+						],
+					},
+					'workflow:w4',
+				);
 
 				// Each row of "Needs your action" stops the Apply. No row of "Outside your access" does.
 				expect(getByRole('tab', { name: /Issues/ })).toHaveTextContent(/^Issues\s*3$/);
@@ -2900,8 +3110,9 @@ describe('PromotionPreviewView', () => {
 				await waitAllPromises();
 
 				expect(api.continueApplyProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-					workflowIds: ['w2', 'w3', 'w4'],
+					workflowIds: ['w2', 'w3'],
 					folderIds: [],
+					credentialIds: [],
 					expectedSource,
 					expectedPreviewRevision: REVISION,
 					confirmMissingDependencies: true,
@@ -2950,7 +3161,7 @@ describe('PromotionPreviewView', () => {
 			},
 		);
 
-		it('should list a reference that was broken on the source instance as a warning, and ask for no confirmation of it', async () => {
+		it('should list a shadowed variable as a warning, and ask for no confirmation of it', async () => {
 			vi.mocked(api.getPromotionPreview).mockResolvedValue(
 				previewWithCheck(
 					check({
@@ -2962,7 +3173,6 @@ describe('PromotionPreviewView', () => {
 								scope: { kind: 'global' },
 								consumers: consumers('w3'),
 							},
-							{ ...deletedWorkflowWarning, consumers: consumers('w1') },
 						],
 					}),
 				),
@@ -2971,20 +3181,12 @@ describe('PromotionPreviewView', () => {
 
 			const { getByRole, getByTestId, queryAllByTestId, queryByTestId } = await renderApply();
 			// A warning does not count, on the tab or on the button.
-			expect(getByRole('tab', { name: /Issues/ })).toHaveTextContent(/^Issues$/);
+			expect(getByRole('tab', { name: /Issues/ })).toHaveTextContent(/^Issues\s*0$/);
 			expect(getByTestId('promotion-preview-submit')).toHaveTextContent(/^Apply \d+ changes$/);
 
 			await userEvent.click(getByRole('tab', { name: /Issues/ }));
-			expect(getByRole('heading', { level: 2, name: '2 warnings' })).toBeVisible();
+			expect(getByRole('heading', { level: 2, name: '1 warning' })).toBeVisible();
 			expect(queryAllByTestId('promotion-preview-blocker-row')).toHaveLength(0);
-			expect(getByTestId('promotion-preview-blockers')).toHaveTextContent(
-				'Some dependencies did not exist on the source instance',
-			);
-			expect(cells(getByTestId('promotion-preview-dependency-warning'))).toEqual([
-				'Archive invoicesThis workflow did not exist on the source instance. Workflows that use it fail until it exists here.',
-				'w1',
-				'Workflow',
-			]);
 
 			await userEvent.click(getByTestId('promotion-preview-submit'));
 			await waitAllPromises();
@@ -2996,8 +3198,9 @@ describe('PromotionPreviewView', () => {
 				expect.anything(),
 			);
 			expect(api.applyProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-				workflowIds: ['w1', 'w2', 'w3', 'w4'],
+				workflowIds: ['w1', 'w2', 'w3'],
 				folderIds: [],
+				credentialIds: [],
 				expectedSource,
 				expectedPreviewRevision: REVISION,
 			});
@@ -3242,7 +3445,7 @@ describe('PromotionPreviewView', () => {
 
 			// The Apply has no selection, so the tab lists the dependency for every workflow. The
 			// dependency is a warning, so the tab does not count it.
-			expect(getByRole('tab', { name: /Issues/ })).toHaveTextContent(/^Issues$/);
+			expect(getByRole('tab', { name: /Issues/ })).toHaveTextContent(/^Issues\s*0$/);
 			await userEvent.click(getByRole('tab', { name: /Issues/ }));
 			expect(getAllByTestId('promotion-preview-dependency-warning')).toHaveLength(1);
 		});
@@ -3382,6 +3585,20 @@ describe('PromotionPreviewView', () => {
 			},
 		);
 
+		it('should say in the Apply confirmation that projects with their own Apply environment are left out', async () => {
+			vi.mocked(api.getPromotionEnvironmentChanges).mockResolvedValue(instancePreview({}));
+			confirm.mockResolvedValue('cancel');
+			const { getByTestId } = await renderInstance();
+
+			await userEvent.click(getByTestId('promotion-preview-submit'));
+
+			expect(confirm).toHaveBeenCalledWith(
+				expect.stringContaining('projects that apply from their own environment are left out'),
+				'Apply all changes?',
+				expect.anything(),
+			);
+		});
+
 		it('should list a deleted project with its workflows, confirm the deletion and apply the reviewed state', async () => {
 			vi.mocked(api.getPromotionEnvironmentChanges).mockResolvedValue(
 				instancePreview({
@@ -3401,6 +3618,7 @@ describe('PromotionPreviewView', () => {
 				'Apply and delete projects?',
 				expect.anything(),
 			);
+			expect(confirm.mock.calls[0][0]).toContain('Check this before you confirm the deletion');
 			expect(settingsApi.continueApplyPromotion).toHaveBeenCalledWith(
 				expect.anything(),
 				expectedSource.environmentId,

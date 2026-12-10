@@ -39,8 +39,8 @@ import {
 	DEFAULT_WORKFLOW_PAGE_SIZE,
 	EnterpriseEditionFeature,
 	MODAL_CONFIRM,
-	VIEWS,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { COMMUNITY_PLUS_ENROLLMENT_MODAL } from '@/features/settings/usage/usage.constants';
 import { useAITemplatesStarterCollectionStore } from '@/experiments/aiTemplatesStarterCollection/stores/aiTemplatesStarterCollection.store';
 import SuggestedWorkflowCard from '@/experiments/personalizedTemplates/components/SuggestedWorkflowCard.vue';
@@ -121,6 +121,7 @@ import {
 	N8nCheckbox,
 	N8nIcon,
 	N8nInfoTip,
+	N8nBreadcrumbsCurrentItem,
 	N8nInlineTextEdit,
 	N8nInputLabel,
 	N8nLink,
@@ -2421,18 +2422,19 @@ const onNameSubmit = async (name: string) => {
 					@project-drop="moveFolderToProjectRoot"
 				>
 					<template v-if="currentFolder" #append>
-						<span :class="$style['path-separator']">/</span>
-						<N8nInlineTextEdit
-							ref="renameInput"
-							:key="currentFolder?.id"
-							data-test-id="breadcrumbs-item-current"
-							:placeholder="i18n.baseText('folders.rename.placeholder')"
-							:model-value="currentFolder.name"
-							:max-length="30"
-							:read-only="readOnlyEnv || !hasPermissionToUpdateFolders"
-							:class="{ [$style.name]: true, [$style['pointer-disabled']]: isDragging }"
-							@update:model-value="onNameSubmit"
-						/>
+						<N8nBreadcrumbsCurrentItem>
+							<N8nInlineTextEdit
+								ref="renameInput"
+								:key="currentFolder?.id"
+								data-test-id="breadcrumbs-item-current"
+								:placeholder="i18n.baseText('folders.rename.placeholder')"
+								:model-value="currentFolder.name"
+								:max-length="30"
+								:read-only="readOnlyEnv || !hasPermissionToUpdateFolders"
+								:class="{ [$style['pointer-disabled']]: isDragging }"
+								@update:model-value="onNameSubmit"
+							/>
+						</N8nBreadcrumbsCurrentItem>
 					</template>
 				</FolderBreadcrumbs>
 			</div>
@@ -2667,8 +2669,6 @@ const onNameSubmit = async (name: string) => {
 </template>
 
 <style lang="scss" module>
-@use '@/app/css/variables' as *;
-
 .easy-ai-workflow-callout {
 	// Make the callout padding in line with workflow cards
 	margin-top: var(--spacing--xs);
@@ -2703,7 +2703,7 @@ const onNameSubmit = async (name: string) => {
 }
 
 .drag-active *,
-.drag-active :global(.action-toggle) {
+.drag-active :global(.action-dropdown-container) {
 	cursor: grabbing !important;
 }
 
@@ -2719,18 +2719,6 @@ const onNameSubmit = async (name: string) => {
 		border-color: var(--color--secondary);
 		background-color: var(--callout--color--background--secondary);
 	}
-}
-
-.path-separator {
-	font-size: var(--font-size--xl);
-	color: var(--color--foreground);
-	padding: var(--spacing--3xs) var(--spacing--4xs) var(--spacing--4xs);
-}
-
-.name {
-	color: $custom-font-dark;
-	font-size: var(--font-size--sm);
-	padding: var(--spacing--3xs) var(--spacing--4xs) var(--spacing--4xs);
 }
 
 .pointer-disabled {

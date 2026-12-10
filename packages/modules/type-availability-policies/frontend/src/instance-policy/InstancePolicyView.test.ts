@@ -15,6 +15,7 @@ import { FINANCE } from '../__tests__/projects';
 import { accessFilter } from '../__tests__/table';
 import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
 import { POLICIES_LANDING_VIEW } from '../type-availability-policies.constants';
+import { setProjectPoliciesFlag } from '../__tests__/projectPoliciesFlag';
 
 const {
 	route,
@@ -108,6 +109,7 @@ const setup = (scopes: Scope[] = BOTH_SCOPES, query: Record<string, string> = {}
 	route.query = query;
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
+	setProjectPoliciesFlag(true);
 	useRBACStore().setGlobalScopes(scopes);
 	return renderView({ pinia });
 };
@@ -124,6 +126,7 @@ const setupAfterEarlierVisit = async (query: Record<string, string>) => {
 	route.query = query;
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
+	setProjectPoliciesFlag(true);
 	useRBACStore().setGlobalScopes(BOTH_SCOPES);
 	fetchInstanceAccess.mockResolvedValueOnce(credentialAccess(['bitlyApi']));
 	await useInstancePolicyStore().load(['credential']);
@@ -173,7 +176,9 @@ describe('InstancePolicyView', () => {
 
 		expect(getByText('Global instance policy')).toBeInTheDocument();
 		expect(
-			getByText('Applies to every project. Projects can restrict it, not lift it.'),
+			getByText(
+				"Applies to every project. Projects can restrict more, but allow only what's set to Projects decide.",
+			),
 		).toBeInTheDocument();
 		expect(getByRole('radio', { checked: true })).toHaveTextContent('Nodes');
 	});
@@ -601,6 +606,7 @@ describe('InstancePolicyView', () => {
 					type_name: 'airtableApi',
 					source: 'link',
 					current_access: 'allow',
+					scope: 'instance',
 				}),
 			);
 			expect(track).toHaveBeenCalledTimes(1);
@@ -633,6 +639,7 @@ describe('InstancePolicyView', () => {
 					type_name: 'n8n-nodes-base.notion',
 					source: 'table',
 					current_access: 'deny',
+					scope: 'instance',
 				}),
 			);
 			expect(track).toHaveBeenCalledTimes(1);
@@ -687,6 +694,7 @@ describe('InstancePolicyView', () => {
 					type_name: 'bitlyApi',
 					source: 'link',
 					current_access: 'allow',
+					scope: 'instance',
 				}),
 			);
 			expect(track).toHaveBeenCalledTimes(1);

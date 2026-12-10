@@ -9,6 +9,7 @@ import {
 	waitAllPromises as flushPromises,
 } from '@n8n/frontend-test-utils';
 import { ResponseError } from '@n8n/rest-api-client';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
@@ -25,11 +26,13 @@ import {
 	POLICIES_LANDING_VIEW,
 	PROJECT_POLICY_VIEW,
 } from '../type-availability-policies.constants';
+import { setProjectPoliciesFlag } from '../__tests__/projectPoliciesFlag';
 
-const { push, replace, showMessage, api } = vi.hoisted(() => ({
+const { push, replace, showMessage, track, api } = vi.hoisted(() => ({
 	push: vi.fn(),
 	replace: vi.fn(),
 	showMessage: vi.fn(),
+	track: vi.fn(),
 	api: {
 		fetchProjectPolicies: vi.fn(),
 		createProjectPolicy: vi.fn(),
@@ -47,6 +50,7 @@ vi.mock('vue-router', () => ({
 }));
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showMessage }) }));
 vi.mock('../type-availability-policies.api', () => api);
+vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => ({ track }) }));
 
 // Element Plus selects do not open in jsdom, so a native select stands in for it.
 vi.mock('@n8n/design-system/legacy', async (importOriginal) => ({
@@ -130,9 +134,13 @@ const renderView = createComponentRenderer(ProjectPoliciesOverviewView, {
 	},
 });
 
-function render(scopes = ['nodeTypePolicy:manage', 'credentialTypePolicy:manage']) {
+function render(
+	scopes = ['nodeTypePolicy:manage', 'credentialTypePolicy:manage'],
+	{ projectPoliciesEnabled = true } = {},
+) {
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
+	setProjectPoliciesFlag(projectPoliciesEnabled);
 	useRBACStore().setGlobalScopes(scopes as never);
 	return renderView({ pinia });
 }
@@ -335,6 +343,16 @@ describe('ProjectPoliciesOverviewView', () => {
 			name: PROJECT_POLICY_VIEW,
 			params: { teamProjectId: 'marketing' },
 		});
+		expect(track.mock.calls).toEqual([
+			[
+				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_PROJECT_TYPE_AVAILABILITY_POLICY,
+				{ project_id: 'finance', source: 'all_projects' },
+			],
+			[
+				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_PROJECT_TYPE_AVAILABILITY_POLICY,
+				{ project_id: 'marketing', source: 'all_projects' },
+			],
+		]);
 	});
 
 	it('opens the instance policy page from the instance row', async () => {
@@ -343,6 +361,7 @@ describe('ProjectPoliciesOverviewView', () => {
 		await fireEvent.click(getByTestId('project-policies-open-instance'));
 
 		expect(push).toHaveBeenCalledWith({ name: INSTANCE_POLICY_VIEW });
+		expect(track).not.toHaveBeenCalled();
 	});
 
 	it('offers Delete policy as available only for a project that has its own policy', async () => {
@@ -634,6 +653,7 @@ describe('ProjectPoliciesOverviewView', () => {
 
 		expect(await findByTestId('add-project-policy-dialog')).toBeInTheDocument();
 		expect(push).not.toHaveBeenCalled();
+		expect(track).not.toHaveBeenCalled();
 		expect(await findByTestId('add-project-policy-select')).toHaveValue('people-ops');
 	});
 
@@ -667,13 +687,23 @@ describe('ProjectPoliciesOverviewView', () => {
 		expect(await findByTestId('project-policies-table')).toBeInTheDocument();
 	});
 
+	it('sends the admin to the landing page when project policies are off', async () => {
+		const { queryByTestId } = render(undefined, { projectPoliciesEnabled: false });
+		await flushPromises();
+
+		expect(replace).toHaveBeenCalledWith({ name: POLICIES_LANDING_VIEW });
+		expect(api.fetchProjectPolicies).not.toHaveBeenCalled();
+		expect(queryByTestId('project-policies-overview-view')).not.toBeInTheDocument();
+	});
+
 	it('sends a user with one policy scope to the instance page', async () => {
 		api.fetchProjectPolicies.mockResolvedValue({ projects: [], instance: INSTANCE });
-		render(['nodeTypePolicy:manage']);
+		const { queryByTestId } = render(['nodeTypePolicy:manage']);
 		await flushPromises();
 
 		expect(replace).toHaveBeenCalledWith({ name: INSTANCE_POLICY_VIEW });
 		expect(api.fetchProjectPolicies).not.toHaveBeenCalled();
+		expect(queryByTestId('project-policies-overview-view')).not.toBeInTheDocument();
 	});
 	describe('Check access to a node or credential', () => {
 		it('offers the types that the instance lists, grouped under Nodes and Credentials', async () => {
@@ -839,7 +869,7 @@ describe('ProjectPoliciesOverviewView', () => {
 			expect(typeAccessCell(view.container, 'Global instance policy')).toHaveTextContent('Allowed');
 		});
 
-		it('shows a delegated type as open to project opt-in on the instance row', async () => {
+		it('shows a delegated type as Projects decide on the instance row', async () => {
 			api.fetchTypeProjectAccess.mockResolvedValue(
 				projectAccess('delegate', () => ({ access: 'deny', source: 'instance' })),
 			);

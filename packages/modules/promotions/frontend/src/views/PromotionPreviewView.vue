@@ -4,6 +4,7 @@ import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import {
 	N8nButton,
 	N8nCallout,
+	N8nCount,
 	N8nEmptyState,
 	N8nIcon,
 	N8nLink,
@@ -29,6 +30,7 @@ import PromotionResourceTree from '../components/preview/PromotionResourceTree.v
 import PromotionReviewBlocker from '../components/preview/PromotionReviewBlocker.vue';
 import ApplyUnresolvedDialog from '../components/ApplyUnresolvedDialog.vue';
 import PromoteSelectionDialog from '../components/PromoteSelectionDialog.vue';
+import { usePromotionAppliedState } from '../composables/usePromotionAppliedState';
 import { usePromotionOperation, type OperationRequest } from '../composables/usePromotionOperation';
 import { usePromotionResourceDetails } from '../composables/usePromotionResourceDetails';
 import { usePromotionPreview } from '../composables/usePromotionPreview';
@@ -79,8 +81,18 @@ const projectId = toRef(props, 'projectId');
 const direction = toRef(props, 'direction');
 const isInstance = computed(() => props.projectId === undefined);
 
-const { state, preview, check, graph, source, environment, refreshing, refreshFailed, refresh } =
-	usePromotionPreview(projectId, direction);
+const {
+	state,
+	preview,
+	check,
+	graph,
+	source,
+	environment,
+	refreshing,
+	refreshFailed,
+	errorMessage,
+	refresh,
+} = usePromotionPreview(projectId, direction);
 // The page shows and enforces only the blockers of the workflows it lists. A whole-instance
 // Apply stops for any blocker, also on a workflow that it does not change.
 const scopedCheck = computed(() => {
@@ -211,10 +223,16 @@ watch(title, (value) => documentTitle.set(value), { immediate: true });
 
 const tree = computed(() =>
 	preview.value
-		? buildPreviewTree(preview.value, {
-				workflows: i18n.baseText('promotions.preview.tree.section.workflows'),
-				group: (group) => i18n.baseText(`promotions.preview.tree.group.${group}`),
-			})
+		? buildPreviewTree(
+				preview.value,
+				{
+					workflows: i18n.baseText('promotions.preview.tree.section.workflows'),
+					otherProjects: i18n.baseText('promotions.preview.tree.otherProjects'),
+					group: (group) => i18n.baseText(`promotions.preview.tree.group.${group}`),
+				},
+				// Promote lists every dependency that it cannot carry, not only those of the selection.
+				props.direction === 'promote' ? (preview.value.missingDependencies ?? []) : [],
+			)
 		: [],
 );
 const order = computed(() => (graph.value ? cardOrder(tree.value, graph.value.resources) : []));
@@ -396,12 +414,23 @@ const submitLabel = computed(() =>
 const promoteDialogOpen = ref(false);
 // Lives here, not in the dialog, so the typed message survives a failed promote.
 const promoteCommitMessage = ref('');
-// The router reuses this view across projects and directions, so neither a draft nor an open
-// dialog may carry over.
+const appliedState = usePromotionAppliedState({
+	direction,
+	commitSha: computed(() => preview.value?.commitSha ?? null),
+});
+
+async function onBindingCreated() {
+	appliedState.recordBinding();
+	await refresh();
+}
+
+// The router reuses this view across projects and directions, so neither a draft, an open
+// dialog nor a count of created bindings may carry over.
 watch([projectId, direction], () => {
 	promoteCommitMessage.value = '';
 	promoteDialogOpen.value = false;
 	unresolvedAnswer.value?.(false);
+	appliedState.reset();
 });
 
 async function onSubmit() {
@@ -429,12 +458,11 @@ const blockerCount = computed(() =>
 				.length
 		: missingDependencies.value.length,
 );
-// Apply always has the tab. Promote has it only when the selection has issues.
+// Both directions always have the tab, so it does not appear and disappear when the selection
+// changes. The count says how many issues there are, also when there is none.
 const showBlockersTab = computed(() => {
 	if (state.value !== 'ready') return false;
-	return props.direction === 'apply'
-		? !!scopedCheck.value
-		: missingDependencies.value.length + dependencyWarnings.value.length > 0;
+	return props.direction === 'apply' ? !!scopedCheck.value : true;
 });
 watch(showBlockersTab, (show) => {
 	if (!show) activeTab.value = 'changes';
@@ -443,14 +471,12 @@ const tabs = computed(() => [
 	{
 		value: 'changes' as const,
 		label: i18n.baseText('promotions.preview.tab.changes'),
-		tag: graph.value ? String(totalChanges.value) : undefined,
 	},
 	...(showBlockersTab.value
 		? [
 				{
 					value: 'blockers' as const,
 					label: i18n.baseText('promotions.preview.tab.blockers'),
-					tag: blockerCount.value > 0 ? String(blockerCount.value) : undefined,
 				},
 			]
 		: []),
@@ -531,7 +557,12 @@ const treeResizer = useResizablePanel({
 					:options="tabs"
 					:class="$style.tabs"
 					data-test-id="promotion-preview-tabs"
-				/>
+				>
+					<template #trailing="{ option }">
+						<N8nCount v-if="option.value === 'changes' && graph" :count="totalChanges" />
+						<N8nCount v-else-if="option.value === 'blockers'" :count="blockerCount" />
+					</template>
+				</N8nTabs>
 			</div>
 		</header>
 
@@ -561,10 +592,14 @@ const treeResizer = useResizablePanel({
 			:class="$style.state"
 			:icon="{ type: 'icon', value: 'circle-alert' }"
 			:heading="i18n.baseText('promotions.preview.state.error')"
+			:description="errorMessage ?? undefined"
 			:button-text="i18n.baseText('promotions.preview.state.retry')"
 			data-test-id="promotion-preview-error"
 			@click:button="refresh"
-		/>
+		>
+			<!-- The prop renders HTML, which would hide parts of an invalid id. -->
+			<template #description>{{ errorMessage }}</template>
+		</N8nEmptyState>
 		<PromotionReviewBlocker
 			v-else-if="state === 'blocked'"
 			:class="$style.state"
@@ -574,9 +609,9 @@ const treeResizer = useResizablePanel({
 			v-else-if="state === 'empty'"
 			:class="$style.state"
 			:icon="{ type: 'icon', value: 'check' }"
-			:heading="i18n.baseText(`promotions.preview.state.empty.${direction}.title`)"
-			:description="i18n.baseText('promotions.preview.state.empty.description')"
-			data-test-id="promotion-preview-empty"
+			:heading="appliedState.emptyState.value.heading"
+			:description="appliedState.emptyState.value.description"
+			:data-test-id="appliedState.emptyState.value.testId"
 		/>
 		<template v-else-if="graph">
 			<div v-if="operation.error.value || operation.notice.value" :class="$style.operationNotices">
@@ -643,8 +678,14 @@ const treeResizer = useResizablePanel({
 							</N8nButton>
 						</template>
 					</N8nCallout>
-					<N8nCallout v-if="refreshFailed" theme="warning" slim>
+					<N8nCallout
+						v-if="refreshFailed"
+						theme="warning"
+						slim
+						data-test-id="promotion-preview-refresh-failed"
+					>
 						{{ i18n.baseText('promotions.preview.refreshFailed') }}
+						{{ errorMessage }}
 					</N8nCallout>
 					<N8nCallout v-if="selection.dropped.value.length > 0" theme="info" slim>
 						{{
@@ -685,7 +726,7 @@ const treeResizer = useResizablePanel({
 				:missing-dependencies="missingDependencies"
 				:dependency-warnings="dependencyWarnings"
 				:busy="operation.isBusy.value"
-				@refresh="refresh"
+				@refresh="onBindingCreated"
 				@inspect="inspectFromBlockers"
 			>
 				<N8nCallout v-if="submitBlockedReason && !operation.error.value" theme="warning" slim>
@@ -699,6 +740,7 @@ const treeResizer = useResizablePanel({
 			v-model:open="promoteDialogOpen"
 			v-model:commit-message="promoteCommitMessage"
 			:change-count="includedChanges"
+			:environment-name="environment.name"
 			:base-branch-name="source.branchName"
 			:create-branch-on-promotion="environment.createBranchOnPromotion ?? false"
 			:provider-type="environment.providerType"
