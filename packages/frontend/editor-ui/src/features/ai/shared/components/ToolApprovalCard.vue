@@ -30,12 +30,48 @@ const emit = defineEmits<{
 }>();
 
 const i18n = useI18n();
-const approvalLabels = useApprovalCardLabels();
+const defaultApprovalLabels = useApprovalCardLabels();
 
 const toolLabel = computed(() => props.input.displayName ?? props.input.toolName);
 const agentLabel = computed(
 	() => props.agentName?.trim() || i18n.baseText('agentSessions.timeline.agent'),
 );
+
+/** Set when the card asks to open a site in the cloud browser. */
+const browserHostname = computed(() =>
+	props.input.cloudBrowser?.kind === 'cloud-browser-hostname'
+		? props.input.cloudBrowser.hostname
+		: undefined,
+);
+
+const approvalTitle = computed(() => {
+	const hostname = browserHostname.value;
+	if (!hostname) {
+		return i18n.baseText('agents.chat.approval.description', {
+			interpolate: { toolName: toolLabel.value },
+		});
+	}
+	const agentName = agentLabel.value;
+	return props.taskTitle
+		? i18n.baseText('agents.chat.approval.openHostnameForTask', {
+				interpolate: { agentName, hostname, task: props.taskTitle },
+			})
+		: i18n.baseText('agents.chat.approval.openHostname', {
+				interpolate: { agentName, hostname },
+			});
+});
+
+const approvalLabels = computed(() => {
+	const hostname = browserHostname.value;
+	if (!hostname) return defaultApprovalLabels.value;
+	return {
+		...defaultApprovalLabels.value,
+		alwaysAllow: i18n.baseText('agents.chat.approval.allowHostname', {
+			interpolate: { hostname },
+		}),
+	};
+});
+
 const nodeType = computed(() => {
 	const tool = props.tools?.find(
 		(tool) => tool.type === 'node' && nodeNameToToolName(tool.name) === props.input.toolName,
@@ -63,9 +99,7 @@ function submit(key: string) {
 
 <template>
 	<N8nApprovalCard
-		:title="
-			i18n.baseText('agents.chat.approval.description', { interpolate: { toolName: toolLabel } })
-		"
+		:title="approvalTitle"
 		:labels="approvalLabels"
 		:description="input.description"
 		:args="input.args"
@@ -76,7 +110,7 @@ function submit(key: string) {
 		data-testid="agent-approval-card"
 		@select="submit"
 	>
-		<template #title>
+		<template v-if="!browserHostname" #title>
 			<N8nText
 				v-if="taskTitle"
 				bold
@@ -91,17 +125,7 @@ function submit(key: string) {
 				}}
 			</N8nText>
 			<N8nText step="sm">
-				<I18nT
-					v-if="input.cloudBrowser?.kind === 'cloud-browser-hostname'"
-					keypath="agents.chat.approval.openHostname"
-					scope="global"
-				>
-					<template #agentName>{{ agentLabel }}</template>
-					<template #hostname>
-						<strong :class="$style.hostname">{{ input.cloudBrowser.hostname }}</strong>
-					</template>
-				</I18nT>
-				<I18nT v-else keypath="agents.chat.approval.agentDescription" scope="global">
+				<I18nT keypath="agents.chat.approval.agentDescription" scope="global">
 					<template #agentName>{{ agentLabel }}</template>
 					<template #toolName>
 						<span :class="$style.nameBadge">
@@ -125,10 +149,6 @@ function submit(key: string) {
 </template>
 
 <style module lang="scss">
-.hostname {
-	overflow-wrap: anywhere;
-}
-
 .taskTitle {
 	display: block;
 	margin-block-end: var(--spacing--3xs);
