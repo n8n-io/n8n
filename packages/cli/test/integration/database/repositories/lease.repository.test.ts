@@ -827,6 +827,35 @@ describe('LeaseRepository', () => {
 			},
 		);
 
+		it.each<LeaseHoldEnding>([
+			{ type: 'start-failed', error: 'old holder failure' },
+			{ type: 'run-failed', error: 'old holder failure', backoffSeconds: 30 },
+			{ type: 'start-given-back' },
+		])('releases a revoked row without writing the $type ending', async (ending) => {
+			await insertLease('a', {
+				leaseSessionId: ownSessionId,
+				fencingToken: 7,
+				revokedAt: new Date(Date.now() - 1000),
+				failedStartAttempts: 0,
+				nextStartAttemptAt: null,
+				lastError: null,
+				lastErrorAt: null,
+			});
+
+			const result = await repository.releaseIfStillHeld(fence('a', ownSessionId, 7), ending, {});
+
+			expect(result).toBe(true);
+			expect(await findRow('a')).toMatchObject({
+				leaseSessionId: null,
+				readyAt: null,
+				fencingToken: 7,
+				failedStartAttempts: 0,
+				nextStartAttemptAt: null,
+				lastError: null,
+				lastErrorAt: null,
+			});
+		});
+
 		it.runIf(process.env.DB_TYPE === 'postgresdb')(
 			'completes while another transaction holds the row for key share',
 			async () => {

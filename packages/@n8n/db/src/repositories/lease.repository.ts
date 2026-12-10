@@ -253,7 +253,7 @@ export class LeaseRepository {
 		return await this.table.runInTransaction(ctx, async (manager) => {
 			const lockQuery = manager
 				.createQueryBuilder(Lease, 'l')
-				.select(['l.key', 'l.removedAt'])
+				.select(['l.key', 'l.removedAt', 'l.revokedAt'])
 				.where(
 					'l.leaseKind = :leaseKind AND l.key = :key AND l.leaseSessionId = :leaseSessionId AND l.fencingToken = :fencingToken',
 					fence,
@@ -272,7 +272,9 @@ export class LeaseRepository {
 					.execute();
 				return true;
 			}
-			const query = manager.createQueryBuilder().update(Lease).set(this.releaseSet(ending));
+			// Sync reset this row for new data, so the old holder's failure does not apply to it.
+			const effective: LeaseHoldEnding = row?.revokedAt ? { type: 'released' } : ending;
+			const query = manager.createQueryBuilder().update(Lease).set(this.releaseSet(effective));
 			this.whereFenceMatches(query, fence);
 			const result = await query.execute();
 			return result.affected === 1;
