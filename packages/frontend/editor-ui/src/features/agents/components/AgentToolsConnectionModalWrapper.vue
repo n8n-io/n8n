@@ -25,8 +25,6 @@ import {
 import type { INode, INodeTypeDescription } from 'n8n-workflow';
 
 import { getWorkflow } from '@/app/api/workflows';
-import { VIEWS } from '@n8n/frontend-constants/views';
-import { SAMPLE_SUBWORKFLOW_TRIGGER_ID } from '@/app/constants/samples';
 import { AI_MCP_TOOL_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { useToast } from '@n8n/composables/useToast';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';

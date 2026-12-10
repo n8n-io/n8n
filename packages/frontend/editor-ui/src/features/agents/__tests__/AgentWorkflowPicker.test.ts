@@ -152,7 +152,7 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 	};
 });
 
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { SAMPLE_SUBWORKFLOW_TRIGGER_ID } from '@/app/constants/samples';
 import AgentWorkflowPicker from '../components/AgentWorkflowPicker.vue';
 
