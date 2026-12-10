@@ -87,7 +87,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.execution_entity](public.execution_entity.md) | 20 |  | BASE TABLE |
 | [public.execution_ledger](public.execution_ledger.md) | 16 |  | BASE TABLE |
 | [public.execution_ledger_parked](public.execution_ledger_parked.md) | 20 |  | BASE TABLE |
-| [public.execution_limit_audit](public.execution_limit_audit.md) | 8 |  | BASE TABLE |
+| [public.execution_limit_audit](public.execution_limit_audit.md) | 10 |  | BASE TABLE |
 | [public.execution_limit_instance_usage](public.execution_limit_instance_usage.md) | 5 |  | BASE TABLE |
 | [public.execution_limit_policy](public.execution_limit_policy.md) | 6 |  | BASE TABLE |
 | [public.execution_limit_policy_assignment](public.execution_limit_policy_assignment.md) | 3 |  | BASE TABLE |
@@ -123,7 +123,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.knowledge_collection](public.knowledge_collection.md) | 11 |  | BASE TABLE |
 | [public.knowledge_file](public.knowledge_file.md) | 11 |  | BASE TABLE |
 | [public.knowledge_vector_store](public.knowledge_vector_store.md) | 12 |  | BASE TABLE |
-| [public.lease](public.lease.md) | 15 |  | BASE TABLE |
+| [public.lease](public.lease.md) | 16 |  | BASE TABLE |
 | [public.lease_kind](public.lease_kind.md) | 7 |  | BASE TABLE |
 | [public.lease_session](public.lease_session.md) | 7 |  | BASE TABLE |
 | [public.mcp_registry_server](public.mcp_registry_server.md) | 7 |  | BASE TABLE |
@@ -1428,13 +1428,15 @@ erDiagram
   integer timeSavedMin
 }
 "public.execution_limit_audit" {
+  varchar_16_ action
+  json after
+  json before
   timestamp_3__with_time_zone createdAt
-  varchar_32_ field
   integer id
   varchar_255_ loginId
-  json newValue
-  json oldValue
+  uuid policyId
   varchar_36_ projectId
+  varchar_32_ scope
   uuid updatedBy
 }
 "public.execution_limit_instance_usage" {
@@ -1778,6 +1780,7 @@ erDiagram
   uuid leaseSessionId
   timestamp_3__with_time_zone nextStartAttemptAt
   timestamp_3__with_time_zone readyAt
+  timestamp_3__with_time_zone removedAt
   timestamp_3__with_time_zone revokedAt
   timestamp_3__with_time_zone updatedAt
 }

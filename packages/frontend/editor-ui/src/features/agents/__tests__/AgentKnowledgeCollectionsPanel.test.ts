@@ -60,7 +60,7 @@ vi.mock('@/features/agents/components/AgentItemContextMenu.vue', () => ({
 }));
 vi.mock('@/features/shared/toolsConnection/ToolsConnectionModal.vue', () => ({
 	default: {
-		props: ['items', 'categories', 'categoryLabels', 'noResultsMessage', 'createAction'],
+		props: ['items', 'categories', 'noResultsMessage', 'createAction'],
 		emits: ['connect', 'disconnect', 'update:searchQuery', 'create'],
 		template: `
 			<div>
@@ -70,7 +70,7 @@ vi.mock('@/features/shared/toolsConnection/ToolsConnectionModal.vue', () => ({
 					@click="$emit('create')"
 				>{{ createAction.label }}|{{ createAction.description }}</button>
 				<input data-testid="picker-search" @input="$emit('update:searchQuery', $event.target.value)" />
-				<span data-testid="picker-tab-label">{{ categoryLabels?.project }}</span>
+				<span data-testid="picker-categories">{{ categories.join(',') }}</span>
 				<slot v-if="items.length === 0" name="empty" />
 				<p data-testid="picker-no-results">{{ noResultsMessage }}</p>
 				<div v-for="item in items" :key="item.id" data-testid="picker-row">
@@ -320,12 +320,12 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 		expect(await result.findByTestId('chip-menu-remove')).toBeDisabled();
 	});
 
-	it('labels the project tab with the project name, and explains collections when the project has none', async () => {
+	it('gives the picker only the All category, and explains collections when the project has none', async () => {
 		listAgentKnowledgeCollections.mockResolvedValue([]);
 		const result = await render();
 		await userEvent.click(result.getByTestId('agent-collections-add'));
 
-		expect(await result.findByTestId('picker-tab-label')).toHaveTextContent('Darwin');
+		expect(await result.findByTestId('picker-categories')).toHaveTextContent(/^all$/);
 		const empty = await result.findByTestId('agent-collections-picker-empty');
 		expect(empty).toHaveTextContent('agents.builder.collections.picker.empty.heading');
 		expect(empty).toHaveTextContent('agents.builder.collections.picker.empty.description');

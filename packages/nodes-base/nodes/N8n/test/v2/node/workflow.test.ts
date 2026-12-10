@@ -1,3 +1,6 @@
+import type { INodeParameters } from 'n8n-workflow';
+import type { RequestHeaderMatcher } from 'nock';
+
 import { setupN8nV2Harness, testData } from './helpers';
 
 const workflow = { id: 'wf1', name: 'Example workflow' };
@@ -43,6 +46,42 @@ describe('N8nV2 workflow operations', () => {
 				},
 			],
 			[workflow],
+		),
+	);
+
+	const createWorkflow = (
+		description: string,
+		options: INodeParameters,
+		idempotencyKey: RequestHeaderMatcher,
+	) =>
+		testData(
+			description,
+			{ operation: 'createWorkflow', name: 'Example workflow', options },
+			[
+				{
+					method: 'post',
+					path: '/workflows',
+					requestHeaders: { 'Idempotency-Key': idempotencyKey },
+					statusCode: 200,
+					responseBody: workflow,
+				},
+			],
+			[workflow],
+		);
+
+	harness.setupTest(
+		createWorkflow(
+			'should send the idempotency key in the Idempotency-Key header',
+			{ idempotencyKey: 'key-1' },
+			'key-1',
+		),
+	);
+
+	harness.setupTest(
+		createWorkflow(
+			'should send no Idempotency-Key header when the idempotency key is empty',
+			{ idempotencyKey: '' },
+			(value) => value === undefined,
 		),
 	);
 
