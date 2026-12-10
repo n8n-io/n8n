@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
-import { computed, nextTick, onMounted, ref } from 'vue';
+import { computed, nextTick, onMounted, ref, shallowRef } from 'vue';
 
 import N8nCheckbox from '../../v2/components/Checkbox/Checkbox.vue';
 import N8nBadge from '../N8nBadge/Badge.vue';
@@ -1072,6 +1072,163 @@ export const SearchableSubmenu: Story = {
 				:activator-icon="{ type: 'icon', value: 'plus' }"
 				placement="bottom-start"
 				@search="handleSearch"
+				@select="handleSelect"
+			/>
+		</div>
+		`,
+	}),
+	args: {
+		items: [] as Array<DropdownMenuItemProps<string>>,
+	},
+};
+
+const PAGE_SIZE = 20;
+const PAGE_DELAY_MS = 600;
+const allUsers = Array.from({ length: 95 }, (_, index) => ({
+	id: `user-${index + 1}`,
+	label: `User ${index + 1}`,
+}));
+
+/** Simulates a server that returns one page of users for a search term. */
+async function fetchUsersPage(term: string, offset: number) {
+	await new Promise((resolve) => setTimeout(resolve, PAGE_DELAY_MS));
+	const matches = allUsers.filter((user) => user.label.toLowerCase().includes(term.toLowerCase()));
+	return {
+		items: matches.slice(offset, offset + PAGE_SIZE),
+		hasMore: offset + PAGE_SIZE < matches.length,
+	};
+}
+
+/** Pages through async search results for one list. */
+function usePagedUserSearch() {
+	const users = shallowRef<Array<DropdownMenuItemProps<string>>>([]);
+	const loading = ref(false);
+	const hasMore = ref(false);
+	const loadingMore = ref(false);
+	let term = '';
+	let requestId = 0;
+
+	async function search(searchTerm: string) {
+		term = searchTerm;
+		const id = ++requestId;
+		loading.value = true;
+		loadingMore.value = false;
+		try {
+			const page = await fetchUsersPage(searchTerm, 0);
+			if (id !== requestId) return;
+			users.value = page.items;
+			hasMore.value = page.hasMore;
+		} finally {
+			if (id === requestId) loading.value = false;
+		}
+	}
+
+	async function loadMore() {
+		if (loading.value) return;
+		const id = requestId;
+		loadingMore.value = true;
+		try {
+			const page = await fetchUsersPage(term, users.value.length);
+			if (id !== requestId) return;
+			users.value = [...users.value, ...page.items];
+			hasMore.value = page.hasMore;
+		} finally {
+			if (id === requestId) loadingMore.value = false;
+		}
+	}
+
+	return { users, loading, hasMore, loadingMore, search, loadMore };
+}
+
+export const PagedAsyncSearch: Story = {
+	render: () => ({
+		components: { DropdownMenu },
+		setup() {
+			const { users, loading, hasMore, loadingMore, search, loadMore } = usePagedUserSearch();
+
+			const items = computed<Array<DropdownMenuItemProps<string>>>(() => [
+				{
+					id: 'assign',
+					label: 'Assign to',
+					icon: { type: 'icon', value: 'user' },
+					searchable: true,
+					searchPlaceholder: 'Search users',
+					loading: loading.value,
+					hasMore: hasMore.value,
+					loadingMore: loadingMore.value,
+					children: users.value,
+				},
+			]);
+
+			const handleSubmenuToggle = (itemId: string, open: boolean) => {
+				if (itemId === 'assign' && open) void search('');
+			};
+
+			const handleSearch = (term: string, itemId?: string) => {
+				if (itemId === 'assign') void search(term);
+			};
+
+			const handleLoadMore = (itemId?: string) => {
+				if (itemId === 'assign') void loadMore();
+			};
+
+			const handleSelect = (action: string) => {
+				console.log('Selected:', action);
+			};
+
+			return { items, handleSubmenuToggle, handleSearch, handleLoadMore, handleSelect };
+		},
+		template: `
+		<div>
+			<DropdownMenu
+				:items="items"
+				:activator-icon="{ type: 'icon', value: 'plus' }"
+				placement="bottom-start"
+				sub-menu-max-height="320px"
+				@submenu:toggle="handleSubmenuToggle"
+				@search="handleSearch"
+				@load-more="handleLoadMore"
+				@select="handleSelect"
+			/>
+		</div>
+		`,
+	}),
+	args: {
+		items: [] as Array<DropdownMenuItemProps<string>>,
+	},
+};
+
+export const PagedAsyncSearchRoot: Story = {
+	render: () => ({
+		components: { DropdownMenu },
+		setup() {
+			const pagedSearch = usePagedUserSearch();
+
+			const handleOpenChange = (open: boolean) => {
+				if (open) void pagedSearch.search('');
+			};
+
+			const handleSelect = (action: string) => {
+				console.log('Selected:', action);
+			};
+
+			return { ...pagedSearch, handleOpenChange, handleSelect };
+		},
+		template: `
+		<div>
+			<DropdownMenu
+				:items="users"
+				:loading="loading"
+				:has-more="hasMore"
+				:loading-more="loadingMore"
+				placement="bottom-start"
+				max-height="320px"
+				searchable
+				search-placeholder="Search users"
+				:search-debounce="300"
+				@update:model-value="handleOpenChange"
+				@search="search"
+				@load-more="loadMore"
 				@select="handleSelect"
 			/>
 		</div>

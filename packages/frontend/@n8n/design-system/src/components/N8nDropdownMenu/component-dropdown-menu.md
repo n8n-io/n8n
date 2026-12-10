@@ -25,6 +25,8 @@ It's built on Reka UI's `DropdownMenu` for accessibility and interaction pattern
 - `maxHeight?: string | number` Maximum height of the dropdown menu
 - `loading?: boolean` Whether to show loading state
 - `loadingItemCount?: number` Number of skeleton items to show when loading | `default: 3`
+- `hasMore?: boolean` More items exist than the menu shows. The menu shows a loading row at the end of the list and emits `load-more` near the end | `default: false`
+- `loadingMore?: boolean` A request for the next page is in progress. The menu does not emit `load-more` until it ends | `default: false`
 - `extraPopperClass?: string` Additional CSS class for the dropdown popper
 
 
@@ -42,6 +44,7 @@ It's built on Reka UI's `DropdownMenu` for accessibility and interaction pattern
 - `select(value: T)` Emitted when a menu item is selected
 - `search(searchTerm: string, itemId?: T)` Emitted when search input changes (debounced). `itemId` is undefined for root-level search, or the item's ID for sub-menu search
 - `submenu:toggle(itemId: T, open: boolean)` Emitted when a sub-menu opens or closes. Useful for lazy loading sub-menu content
+- `load-more(itemId?: T)` Emitted when the end of a list that has more items comes near the visible area. `itemId` is undefined for the root list, or the item's ID for a sub-menu. It does not fire while `loadingMore` is true
 
 **Exposed Methods**
 
@@ -79,6 +82,8 @@ type DropdownMenuItemProps<T = string> = {
   children?: Array<DropdownMenuItemProps<T>>;
   loading?: boolean;
   loadingItemCount?: number;
+  hasMore?: boolean; // More children exist; the sub-menu emits load-more with this item's ID
+  loadingMore?: boolean; // A request for the next page of children is in progress
   searchable?: boolean;
   selectable?: boolean; // Lets a sub-menu parent label select the parent
   searchPlaceholder?: string;
@@ -101,6 +106,8 @@ A companion component for rendering individual dropdown items with full slot-bas
 - `children?: Array<DropdownMenuItemProps<T>>` Nested menu items (creates a sub-menu)
 - `loading?: boolean` Whether to show loading state in sub-menu
 - `loadingItemCount?: number` Number of skeleton items when loading | `default: 3`
+- `hasMore?: boolean` More children exist than the sub-menu shows
+- `loadingMore?: boolean` A request for the next page of children is in progress
 - `searchable?: boolean` Enable search functionality for this item's children
 - `selectable?: boolean` Allow the sub-menu parent label and Enter key to select the parent
 - `searchPlaceholder?: string` Search input placeholder
@@ -109,6 +116,7 @@ A companion component for rendering individual dropdown items with full slot-bas
 
 - `select(value: T)` Emitted when item or child is selected
 - `search(searchTerm: string, itemId: T)` Emitted when sub-menu search changes
+- `load-more(itemId: T)` Emitted when the end of a sub-menu that has more children comes near the visible area
 - `update:subMenuOpen(open: boolean)` Emitted when sub-menu open state changes
 
 **Slots**
@@ -296,6 +304,72 @@ const handleSearch = async (term: string, itemId?: string) => {
 </template>
 ```
 
+**Paged async search**
+
+Set `hasMore` when the server has more results than the menu shows. Set it on the menu for the root list, or on an item for its sub-menu. The menu shows a loading row with a spinner after the current items. It emits `load-more` before the user scrolls to the end. Set `loadingMore` while the request runs, then append the next page to the items. The menu does not emit `load-more` while `loadingMore` is true. When `loadingMore` becomes false, the menu checks the end of the list again, so a failed request can retry. The current items stay visible while the next page loads. Use `loading` only for the first page of a search term, because it replaces the items with skeletons.
+
+```vue
+<script setup lang="ts">
+const users = ref([])
+const loading = ref(false)
+const loadingMore = ref(false)
+const hasMore = ref(false)
+let term = ''
+let request = 0
+
+const items = computed(() => [
+  {
+    id: 'select-user',
+    label: 'Assign to...',
+    searchable: true,
+    searchPlaceholder: 'Search users...',
+    loading: loading.value,
+    hasMore: hasMore.value,
+    loadingMore: loadingMore.value,
+    children: users.value
+  },
+])
+
+const handleSearch = async (searchTerm: string) => {
+  term = searchTerm
+  const id = ++request
+  loading.value = true
+  loadingMore.value = false
+  try {
+    const page = await fetchUsers(term, { offset: 0 })
+    if (id !== request) return
+    users.value = page.items
+    hasMore.value = page.hasMore
+  } finally {
+    if (id === request) loading.value = false
+  }
+}
+
+const handleLoadMore = async (itemId?: string) => {
+  if (itemId !== 'select-user' || loading.value) return
+  const id = request
+  loadingMore.value = true
+  try {
+    const page = await fetchUsers(term, { offset: users.value.length })
+    if (id !== request) return
+    users.value = [...users.value, ...page.items]
+    hasMore.value = page.hasMore
+  } finally {
+    if (id === request) loadingMore.value = false
+  }
+}
+</script>
+
+<template>
+  <N8nDropdownMenu
+    :items="items"
+    @select="handleSelect"
+    @search="handleSearch"
+    @load-more="handleLoadMore"
+  />
+</template>
+```
+
 **Search with an external text control**
 
 Use external mode when a text control outside the menu owns the query. Pass each keydown event to `handleExternalKeydown()`. Invoke it before the text control's other keydown handlers, such as from an ancestor capture listener. The method handles ArrowUp, ArrowDown, Enter, Tab, Escape, ArrowRight, and ArrowLeft. It stops handled events from continuing through the propagation path. Tab keeps its browser default so focus can move. The method ignores modified editing keys and keys during input method editor (IME) composition.
@@ -471,6 +545,7 @@ const items = ref([
 - The new `update:modelValue` replaces both `visible-change` and `visibleChange` events
 - Search is opt-in via `searchable` prop. Both root-level and sub-menu search are supported
 - Search filtering is not built-in - use the `search` event to filter items externally (e.g., for async search)
+- Paging is not built-in - use `hasMore`, `loadingMore` and the `load-more` event to append pages. A new search term replaces the items and resets paging
 - External search mode does not render a search input or emit search text. The consumer updates `items` from its text control.
 - External search mode uses non-modal menu content so the external text control can keep focus.
 - Set `reference` when the menu must be positioned against a different element than its trigger.
