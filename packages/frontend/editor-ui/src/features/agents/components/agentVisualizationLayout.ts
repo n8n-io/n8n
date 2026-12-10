@@ -24,12 +24,16 @@ export function visualizationNodeBounds(
 	item: VisualizationPosition,
 	sizes: ReadonlyMap<string, VisualizationNodeSize> = new Map(),
 ) {
-	const size = sizes.get(item.key) ?? {
-		width: item.add ? 48 : 96,
-		height: item.add ? 48 : 96,
-		labelWidth: item.add ? 0 : 192,
-		labelHeight: item.add ? 0 : 42,
-	};
+	const size =
+		sizes.get(item.key) ??
+		(item.node.id === 'instructions'
+			? { width: 320, height: 148, labelWidth: 0, labelHeight: 0 }
+			: {
+					width: item.add ? 48 : 96,
+					height: item.add ? 48 : 96,
+					labelWidth: item.add ? 0 : 192,
+					labelHeight: item.add ? 0 : 42,
+				});
 	const halfWidth = Math.max(size.width, size.labelWidth) / 2;
 	return {
 		left: item.x - halfWidth,

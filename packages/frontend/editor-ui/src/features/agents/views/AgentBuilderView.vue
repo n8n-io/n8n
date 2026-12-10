@@ -4474,6 +4474,14 @@ useKeybindings({
 						? 'calc((100% + var(--n8n--agent-builder-header-height, var(--height--4xl))) / 2)'
 						: undefined,
 				right: undefined,
+				'--visualization-controls-offset':
+					!isArtifactMode &&
+					canvasBuilder &&
+					instanceAiAvailable &&
+					!showAiPanel &&
+					!isAgentArchived
+						? 'calc(var(--height--md) + var(--spacing--xs))'
+						: undefined,
 			}"
 			:is-running="visualizationRunning"
 			:is-building="embeddedAiWorking || embeddedAiBuilding"

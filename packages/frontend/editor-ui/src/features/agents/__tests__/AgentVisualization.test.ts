@@ -328,19 +328,30 @@ describe('AgentVisualization', () => {
 		wrapper.unmount();
 	});
 
-	it('opens Instructions in its modal on click without hover or inline content', async () => {
+	it('renders Instructions as an expandable card and opens the editor from its header button', async () => {
 		const wrapper = render();
 		const instructions = wrapper.get('[data-testid="agent-visualization-node-instructions"]');
-		await instructions.trigger('pointerenter');
-		await instructions.trigger('focus');
-		expect(wrapper.findComponent({ name: 'N8nHoverCard' }).exists()).toBe(false);
-		expect(wrapper.text()).not.toContain('Explain each answer.');
+		const content = wrapper.get('[data-testid="agent-visualization-instructions-content"]');
+		expect(content.text()).toContain('Explain each answer.');
+		expect(instructions.attributes('aria-expanded')).toBe('false');
 		expect(wrapper.emitted('edit')).toBeUndefined();
+
 		await instructions.trigger('click');
+		expect(instructions.attributes('aria-expanded')).toBe('true');
+		expect(wrapper.get('[data-node-id="instructions"]').classes()).toContain(
+			'instructionsExpanded',
+		);
+		expect(content.classes()).toContain('instructionsContentExpanded');
+		expect(wrapper.emitted('edit')).toBeUndefined();
+
+		await wrapper.get('[data-testid="agent-visualization-edit-instructions"]').trigger('click');
 		expect(wrapper.emitted('edit')).toEqual([['instructions']]);
-		expect(instructions.attributes('aria-haspopup')).toBe('dialog');
-		expect(instructions.attributes('aria-expanded')).toBeUndefined();
-		expect(wrapper.find('[data-testid="agent-visualization-details"]').exists()).toBe(false);
+		expect(instructions.attributes('aria-expanded')).toBe('true');
+
+		await wrapper.trigger('keydown', { key: 'Escape' });
+		expect(instructions.attributes('aria-expanded')).toBe('false');
+		expect(wrapper.emitted('close')).toBeUndefined();
+
 		await wrapper.trigger('keydown', { key: 'Escape' });
 		expect(wrapper.emitted('close')).toHaveLength(1);
 		wrapper.unmount();
@@ -361,7 +372,7 @@ describe('AgentVisualization', () => {
 	it('keeps the other nodes moving after a leaf opens its modal', async () => {
 		const wrapper = render();
 		const other = wrapper.get('[data-node-id="knowledge"]');
-		await wrapper.get('[data-testid="agent-visualization-node-instructions"]').trigger('click');
+		await wrapper.get('[data-testid="agent-visualization-edit-instructions"]').trigger('click');
 		const initial = other.attributes('style');
 		frame({ delta: 32 });
 		await wrapper.vm.$nextTick();
@@ -498,12 +509,12 @@ describe('AgentVisualization', () => {
 				children: [{ ...root.children![1], editSection: 'instructions' }],
 			},
 		});
-		await wrapper.get('[data-testid="agent-visualization-node-instructions"]').trigger('click');
+		await wrapper.get('[data-testid="agent-visualization-edit-instructions"]').trigger('click');
 		expect(wrapper.emitted('edit')).toEqual([['instructions']]);
 		expect(wrapper.find('[data-testid="agent-visualization-add"]').exists()).toBe(true);
 		await wrapper.setProps({ canEdit: false });
 		expect(wrapper.find('[data-testid="agent-visualization-add"]').exists()).toBe(false);
-		await wrapper.get('[data-testid="agent-visualization-node-instructions"]').trigger('click');
+		await wrapper.get('[data-testid="agent-visualization-edit-instructions"]').trigger('click');
 		expect(wrapper.emitted('edit')).toEqual([['instructions'], ['instructions']]);
 		wrapper.unmount();
 	});
@@ -1123,6 +1134,9 @@ describe('buildAgentVisualization', () => {
 		expect(
 			wrapper.get('[data-testid="agent-visualization-model"]').attributes('disabled'),
 		).toBeDefined();
+		expect(wrapper.find('[data-testid="agent-visualization-edit-instructions"]').exists()).toBe(
+			false,
+		);
 		await wrapper.get('[data-testid="agent-visualization-node-instructions"]').trigger('click');
 		expect(wrapper.emitted('edit')).toBeUndefined();
 		wrapper.unmount();

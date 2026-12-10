@@ -159,6 +159,7 @@ const hubIconPickerModel = computed<IconOrEmoji>({
 });
 
 const expanded = ref(new Set<string>());
+const instructionsExpanded = ref(false);
 const viewport = useTemplateRef<HTMLElement>('viewport');
 const host = useTemplateRef<HTMLElement>('host');
 const hub = useTemplateRef<HTMLElement>('hub');
@@ -421,7 +422,8 @@ useRafFn(({ delta }) => {
 			!exit &&
 			item.key !== focusedKey.value &&
 			item.key !== drag.value?.key &&
-			!expanded.value.has(item.key)
+			!expanded.value.has(item.key) &&
+			!(item.node.id === 'instructions' && instructionsExpanded.value)
 		) {
 			nodeTimes.value[item.key] = (nodeTimes.value[item.key] ?? 0) + elapsed;
 		}
@@ -510,13 +512,26 @@ watch(
 	{ immediate: true },
 );
 
-function anchor(point: Point, other: Point, size: number, circle: boolean): Point {
+function anchor(
+	point: Point,
+	other: Point,
+	halfWidth: number,
+	halfHeight: number,
+	circle: boolean,
+): Point {
 	const dx = other.x - point.x;
 	const dy = other.y - point.y;
 	const ratio = circle
-		? size / (Math.hypot(dx, dy) || 1)
-		: Math.min(size / (Math.abs(dx) || 1), size / (Math.abs(dy) || 1));
+		? halfWidth / (Math.hypot(dx, dy) || 1)
+		: Math.min(halfWidth / (Math.abs(dx) || 1), halfHeight / (Math.abs(dy) || 1));
 	return { x: point.x + dx * ratio, y: point.y + dy * ratio };
+}
+function nodeHalfSize(item: VisualizationPosition): { width: number; height: number } {
+	if (item.add) return { width: 24, height: 24 };
+	const measured = nodeSizes.value.get(item.key);
+	if (measured) return { width: measured.width / 2, height: measured.height / 2 };
+	if (item.node.id === 'instructions') return { width: 160, height: 74 };
+	return { width: 48, height: 48 };
 }
 // A wave packet that travels along an entry link into its target. The ends stay fixed so the arrow
 // keeps its anchor and direction.
@@ -546,16 +561,17 @@ const connections = computed(() => {
 	return positions.value.map((item, index) => {
 		const parent = byKey.get(item.parentKey) ?? { x: 0, y: 0 };
 		const rootParent = item.parentKey === VISUALIZATION_ROOT;
+		const half = nodeHalfSize(item);
 		const source = item.incoming
 			? { x: item.x + (item.add ? 24 : 56), y: item.y }
 			: rootParent
-				? anchor(parent, item.spoke ?? item, 42, true)
+				? anchor(parent, item.spoke ?? item, 42, 42, true)
 				: { x: parent.x + 48, y: parent.y };
 		let target = item.incoming
 			? { x: parent.x - (rootParent ? 42 : 48), y: parent.y }
 			: rootParent
-				? anchor(item, parent, item.add ? 24 : 48, item.add)
-				: { x: item.x - (item.add ? 24 : 48), y: item.y };
+				? anchor(item, parent, half.width, half.height, item.add)
+				: { x: item.x - half.width, y: item.y };
 		const dx = target.x - source.x;
 		const dy = target.y - source.y;
 		const distance = Math.hypot(dx, dy) || 1;
@@ -579,7 +595,7 @@ const connections = computed(() => {
 			// side-on, like its own child links. Handles scale with the link so they never cross.
 			const amount = Math.min(1, Math.max(0, (item.x - item.spoke.x - 16) / 80));
 			const side = Math.sign(item.x - parent.x) || 1;
-			const entry = { x: item.x - side * (item.add ? 24 : 48), y: item.y };
+			const entry = { x: item.x - side * half.width, y: item.y };
 			target = {
 				x: target.x + (entry.x - target.x) * amount,
 				y: target.y + (entry.y - target.y) * amount,
@@ -651,6 +667,24 @@ function expandAll() {
 }
 function collapseAll() {
 	expanded.value = new Set();
+	instructionsExpanded.value = false;
+}
+function toggleInstructions(key: string) {
+	if (closing.value[key]) return;
+	if (suppressClick) {
+		suppressClick = false;
+		return;
+	}
+	if (instructionsExpanded.value && window.getSelection()?.toString()) return;
+	instructionsExpanded.value = !instructionsExpanded.value;
+	void nextTick(measureNodes);
+}
+function onInstructionsWheel(event: WheelEvent) {
+	if (!instructionsExpanded.value || event.ctrlKey || event.metaKey) return;
+	const el = event.currentTarget;
+	if (el instanceof HTMLElement && el.scrollHeight > el.clientHeight) {
+		event.stopPropagation();
+	}
 }
 function open(key: string, node: AgentVisualizationNode) {
 	if (closing.value[key]) return;
@@ -719,6 +753,7 @@ watch(
 	() => props.root.id,
 	() => {
 		expanded.value = new Set();
+		instructionsExpanded.value = false;
 		offsets.value = {};
 		nodeTimes.value = {};
 		manualCamera.value = undefined;
@@ -740,7 +775,9 @@ watch(
 		]"
 		data-testid="agent-visualization"
 		:aria-label="i18n.baseText('agents.builder.visualization.title')"
-		@keydown.esc.stop="expanded.size ? back() : emit('close')"
+		@keydown.esc.stop="
+			instructionsExpanded ? (instructionsExpanded = false) : expanded.size ? back() : emit('close')
+		"
 		@keydown="onNavigationKey"
 	>
 		<div
@@ -835,6 +872,9 @@ watch(
 									[$style.nodeError]: issuesFor(node).length > 0,
 									[$style.entryNode]: incoming && !add,
 									[$style.addNode]: add,
+									[$style.instructionsNode]: node.id === 'instructions' && !add,
+									[$style.instructionsExpanded]:
+										node.id === 'instructions' && !add && instructionsExpanded,
 								},
 							]"
 							:style="nodeStyle(key, x, y)"
@@ -893,7 +933,76 @@ watch(
 										</N8nTooltip>
 									</div>
 								</div>
+								<div
+									v-if="node.id === 'instructions'"
+									role="button"
+									tabindex="0"
+									:class="$style.instructionsCard"
+									:data-testid="`agent-visualization-node-${node.id}`"
+									data-attr="agent-visualization-node"
+									:aria-label="node.label"
+									:aria-description="issuesFor(node).join('\n') || undefined"
+									:aria-expanded="instructionsExpanded"
+									@pointerdown="startDrag($event, key)"
+									@pointermove="moveDrag"
+									@pointerup="endDrag"
+									@pointercancel="endDrag"
+									@lostpointercapture="endDrag"
+									@click="toggleInstructions(key)"
+									@keydown.enter.self="toggleInstructions(key)"
+									@keydown.space.self.prevent="toggleInstructions(key)"
+								>
+									<div :class="$style.instructionsSurface">
+										<header :class="$style.instructionsHeader">
+											<div :class="$style.instructionsHeaderLabel">
+												<N8nIcon icon="file-text" :size="18" :class="$style.instructionsIcon" />
+												<span data-node-label-text :class="$style.instructionsTitle">{{
+													node.label
+												}}</span>
+											</div>
+											<div :class="$style.instructionsHeaderActions">
+												<N8nTooltip
+													v-if="node.editSection && !isBuilding"
+													:content="i18n.baseText('generic.edit')"
+													placement="top"
+												>
+													<button
+														type="button"
+														:class="$style.instructionsActionButton"
+														:aria-label="i18n.baseText('generic.edit')"
+														data-testid="agent-visualization-edit-instructions"
+														@pointerdown.stop
+														@click.stop="emit('edit', node.editSection)"
+													>
+														<N8nIcon icon="pencil" :size="14" />
+													</button>
+												</N8nTooltip>
+												<N8nIcon
+													:icon="instructionsExpanded ? 'chevron-up' : 'chevron-down'"
+													:size="14"
+													:class="$style.instructionsChevron"
+												/>
+											</div>
+										</header>
+										<div :class="$style.instructionsBodyWrap">
+											<div :class="$style.instructionsBody">
+												<div
+													:class="[
+														$style.instructionsContent,
+														{ [$style.instructionsContentExpanded]: instructionsExpanded },
+													]"
+													data-testid="agent-visualization-instructions-content"
+													@pointerdown="instructionsExpanded && $event.stopPropagation()"
+													@wheel="onInstructionsWheel"
+												>
+													{{ node.content }}
+												</div>
+											</div>
+										</div>
+									</div>
+								</div>
 								<button
+									v-else
 									type="button"
 									:class="$style.nodeButton"
 									:data-testid="`agent-visualization-node-${node.id}`"
@@ -1046,7 +1155,7 @@ watch(
 					size="large"
 					icon="minimize-2"
 					:aria-label="i18n.baseText('agents.builder.visualization.collapseAll')"
-					:disabled="expanded.size === 0"
+					:disabled="expanded.size === 0 && !instructionsExpanded"
 					data-testid="agent-visualization-collapse-all"
 					@click="collapseAll"
 			/></N8nTooltip>
@@ -1394,6 +1503,156 @@ watch(
 .addNode .nodeButton {
 	cursor: pointer;
 }
+.instructionsNode {
+	--instructions-card--border-color: var(--border-color);
+	--instructions-card--header-dot-color: var(--border-color);
+	--instructions-card--radius: 12px;
+
+	width: 320px;
+	height: auto;
+	border: none;
+	border-radius: var(--instructions-card--radius);
+	background: transparent;
+}
+.instructionsNode.nodeError {
+	--instructions-card--border-color: var(--canvas-node--border-color--error, var(--color--danger));
+}
+.instructionsNode.instructionsExpanded {
+	--instructions-card--border-color: var(--color--primary);
+	box-shadow: 0 0 0 4px var(--canvas--color--selected);
+	z-index: 3;
+}
+.instructionsNode:has(.instructionsCard:focus-visible) {
+	outline: var(--focus--border-width) solid var(--color--primary);
+}
+.instructionsCard {
+	display: block;
+	width: 100%;
+	border-radius: var(--instructions-card--radius);
+	cursor: pointer;
+	outline: none;
+	user-select: none;
+	touch-action: none;
+}
+.instructionsSurface {
+	display: flex;
+	flex-direction: column;
+}
+.instructionsHeader {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--spacing--2xs);
+	padding: var(--spacing--xs) var(--spacing--sm)
+		calc(var(--spacing--xs) + var(--instructions-card--radius));
+	border: 2px solid var(--instructions-card--border-color);
+	border-radius: var(--instructions-card--radius) var(--instructions-card--radius) 0 0;
+	background-color: var(--background--surface);
+	background-image:
+		linear-gradient(
+			89deg,
+			var(--background--surface) 6.35%,
+			color-mix(in srgb, var(--background--surface) 19%, transparent) 26.93%,
+			color-mix(in srgb, var(--background--surface) 6%, transparent) 69.71%,
+			var(--background--surface) 90.29%
+		),
+		conic-gradient(
+			from 0deg at 2px 2px,
+			transparent 75%,
+			var(--instructions-card--header-dot-color) 75% 100%
+		),
+		conic-gradient(
+			from 0deg at 2px 2px,
+			transparent 75%,
+			var(--instructions-card--header-dot-color) 75% 100%
+		);
+	background-position:
+		0 0,
+		0 0,
+		8px 4px;
+	background-repeat: no-repeat, repeat, repeat;
+	background-size:
+		100% 100%,
+		16px 8px,
+		16px 8px;
+}
+.instructionsHeaderLabel {
+	display: flex;
+	flex: 1;
+	min-width: 0;
+	align-items: center;
+	gap: var(--spacing--2xs);
+}
+.instructionsIcon {
+	flex-shrink: 0;
+	color: var(--text-color);
+}
+.instructionsTitle {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: var(--font-size--md);
+	font-weight: var(--font-weight--bold);
+	color: var(--text-color);
+}
+.instructionsHeaderActions {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--4xs);
+	flex-shrink: 0;
+}
+.instructionsActionButton {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: var(--spacing--4xs);
+	border: none;
+	border-radius: var(--radius);
+	background: transparent;
+	color: var(--canvas--label--color);
+	cursor: pointer;
+
+	&:hover {
+		background: var(--background--hover);
+		color: var(--text-color);
+	}
+}
+.instructionsChevron {
+	color: var(--text-color--subtle);
+}
+.instructionsBodyWrap {
+	position: relative;
+	z-index: 1;
+	margin-top: calc(-1 * var(--instructions-card--radius));
+}
+.instructionsBody {
+	padding: var(--spacing--sm);
+	border: 2px solid var(--instructions-card--border-color);
+	border-radius: var(--instructions-card--radius);
+	background: var(--background--surface);
+}
+.instructionsContent {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 4;
+	overflow: hidden;
+	font-size: var(--font-size--sm);
+	line-height: var(--line-height--lg);
+	color: var(--text-color--subtle);
+	text-align: left;
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+.instructionsContentExpanded {
+	display: block;
+	-webkit-line-clamp: unset;
+	max-height: 360px;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	user-select: text;
+	cursor: auto;
+}
 .modelButton {
 	min-width: 0;
 	max-width: calc(var(--height--5xl) * 3);
@@ -1424,7 +1683,7 @@ watch(
 	gap: var(--spacing--2xs);
 	position: absolute;
 	top: var(--spacing--lg);
-	right: var(--spacing--lg);
+	left: calc(var(--spacing--lg) + var(--visualization-controls-offset, 0px));
 	z-index: 4;
 }
 .runRing {
