@@ -1,0 +1,28 @@
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenu.stories.ts
+  h_f8b427917eda26 3,1085-1241
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenu.test.ts
+  h_f8b427917eda26 5,781-1001
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenu.types.ts
+  h_f8b427917eda26 122-125,183-186,214-215
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenu.vue
+  h_f8b427917eda26 43-44,59,288-291,538-539,551,580-581,588
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenuItem.vue
+  h_f8b427917eda26 28,59,90-97,428,445-450,481,494-499
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenuItems.vue
+  h_f8b427917eda26 11,20-21,33-34,47,92,109-114
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenuLoadMore.vue
+  h_f8b427917eda26 1-81
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/component-dropdown-menu.md
+  h_f8b427917eda26 28-29,47,85-86,109-110,119,307-372,548
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "90e04ed1a625dac398a7addf2e2b65861af3d170",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
