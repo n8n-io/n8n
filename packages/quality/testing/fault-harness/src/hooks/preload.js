@@ -97,19 +97,36 @@
 		}
 	}
 
+	/** Release files of a point: `<point>.release`, or `<point>.release.<id>` so that releases written close together stay separate. @param {string} point */
+	function releases(point) {
+		const name = `${point}.release`;
+		try {
+			return fs.readdirSync(CONTROL_DIR).filter((f) => f === name || f.startsWith(`${name}.`));
+		} catch {
+			return [];
+		}
+	}
+
+	/** Claims one release; unlink succeeds for one caller only, so each release frees one call. @param {string} point */
+	function takeRelease(point) {
+		for (const name of releases(point)) {
+			try {
+				fs.unlinkSync(path.join(CONTROL_DIR, name));
+				return true;
+			} catch {}
+		}
+		return false;
+	}
+
 	/** @param {Hook} hook @param {number} hitAt */
 	async function waitRelease(hook, hitAt) {
-		const release = file(hook.point, 'release');
-		while (!fs.existsSync(release)) {
+		while (!takeRelease(hook.point)) {
 			if (Date.now() - hitAt > MAX_PAUSE_MS) {
 				log('timeout', hook.point, { afterMs: MAX_PAUSE_MS });
 				return;
 			}
 			await delay(POLL_MS);
 		}
-		try {
-			fs.unlinkSync(release);
-		} catch {}
 		log('release', hook.point, { pausedMs: Date.now() - hitAt });
 	}
 
@@ -120,10 +137,21 @@
 		return hitAt;
 	}
 
-	/** Clears a release left from an earlier call before the hit is logged, so only a release written after the hit frees this call. @param {Hook} hook @param {Context} ctx */
+	/** @type {Map<string, number>} */
+	const pausedCalls = new Map();
+
+	/** Clears a release left while no call was paused, so only a release written after a hit can free a call. @param {Hook} hook @param {Context} ctx */
 	async function pause(hook, ctx) {
-		fs.rmSync(file(hook.point, 'release'), { force: true });
-		return await waitRelease(hook, hit(hook, ctx));
+		const paused = pausedCalls.get(hook.point) ?? 0;
+		if (paused === 0)
+			for (const name of releases(hook.point))
+				fs.rmSync(path.join(CONTROL_DIR, name), { force: true });
+		pausedCalls.set(hook.point, paused + 1);
+		try {
+			return await waitRelease(hook, hit(hook, ctx));
+		} finally {
+			pausedCalls.set(hook.point, (pausedCalls.get(hook.point) ?? 1) - 1);
+		}
 	}
 
 	/** @type {Map<string, MethodRef & { storage: InstanceType<typeof AsyncLocalStorage>, installed?: boolean }>} */

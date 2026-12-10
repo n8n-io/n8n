@@ -42,7 +42,7 @@ afterEach(() => {
 	rmSync(root, { recursive: true, force: true });
 });
 
-function start(hooks: unknown[], body: string) {
+function start(hooks: unknown[], body: string, env: Record<string, string> = {}) {
 	const script = join(root, 'script.js');
 	writeFileSync(
 		script,
@@ -62,6 +62,7 @@ const settle = async (name, fn) => {
 			FAULT_HARNESS_HOOK_DIR: controlDir,
 			FAULT_HARNESS_HOOK_POLL_MS: '5',
 			FAULT_HARNESS_HOOK_MAX_PAUSE_MS: '5000',
+			...env,
 		},
 	});
 	children.push(child);
@@ -150,6 +151,33 @@ describe('preload', () => {
 		const [release] = events(r.lines, 'release');
 		expect(Number(release?.detail.pausedMs)).toBeGreaterThanOrEqual(150);
 		expect(result(r, 'first')).toEqual({ doubled: 2 });
+	});
+
+	it('frees each of several concurrent pauses on one point with its own release', async () => {
+		arm('work');
+		let released = 0;
+		const release = JSON.stringify(join(controlDir, 'work.release.1'));
+		const r = await finish(
+			start(
+				[{ ...service, point: 'work', method: 'work', once: false }],
+				`const fs = require('fs');
+				const first = s.work({ value: 1 });
+				while (!fs.existsSync(${release})) await new Promise((r) => setTimeout(r, 1));
+				const second = s.work({ value: 2 });
+				await settle('first', () => first);
+				await settle('second', () => second);`,
+				{ FAULT_HARNESS_HOOK_POLL_MS: '300' },
+			),
+			(line) => {
+				if (parseHookLine(line)?.event === 'hit')
+					writeFileSync(join(controlDir, `work.release.${++released}`), '1');
+			},
+		);
+		expect(events(r.lines, 'hit')).toHaveLength(2);
+		expect(events(r.lines, 'release')).toHaveLength(2);
+		expect(events(r.lines, 'timeout')).toHaveLength(0);
+		expect(result(r, 'first')).toEqual({ doubled: 2 });
+		expect(result(r, 'second')).toEqual({ doubled: 4 });
 	});
 
 	it('keeps the arm when once is false', async () => {
