@@ -3670,7 +3670,7 @@
 	"typeAvailabilityPolicies.projectPolicy.delete.confirm.title": "Delete the {name} policy?",
 	"typeAvailabilityPolicies.projectPolicy.delete.confirm.message": "{name} follows the instance policy again. This can't be undone. | {name} follows the instance policy again: its {count} rule is removed. This can't be undone. | {name} follows the instance policy again: its {count} rules are removed. This can't be undone.",
 	"typeAvailabilityPolicies.projectPolicy.delete.success.title": "{name} policy deleted",
-	"typeAvailabilityPolicies.projectPolicy.delete.success.message": "The projects follow the instance policy again.",
+	"typeAvailabilityPolicies.projectPolicy.delete.success.message": "The project follows the instance policy again.",
 	"typeAvailabilityPolicies.projectPolicy.delete.changed.title": "The policy changed",
 	"typeAvailabilityPolicies.projectPolicy.delete.changed.message": "Another admin changed this policy, so nothing was deleted.",
 	"typeAvailabilityPolicies.projectPolicy.delete.notFound.title": "The project has no policy",

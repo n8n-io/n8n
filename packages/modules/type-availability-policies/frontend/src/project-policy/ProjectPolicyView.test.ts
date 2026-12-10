@@ -430,7 +430,7 @@ describe('ProjectPolicyView', () => {
 			expect(mocks.showMessage).toHaveBeenCalledWith({
 				type: 'success',
 				title: 'Security Engineering policy deleted',
-				message: 'The projects follow the instance policy again.',
+				message: 'The project follows the instance policy again.',
 			});
 		});
 
