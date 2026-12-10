@@ -1,5 +1,5 @@
 import { isBatchStepConfig } from '@n8n/engine';
-import type { BatchStepConfig, GraphEdge, GraphNode, WorkflowGraph } from '@n8n/engine';
+import type { BatchStepConfig, GraphEdge, GraphNode, RetryRule, WorkflowGraph } from '@n8n/engine';
 import type { INode, INodeConnections, IWorkflowBase } from 'n8n-workflow';
 import { getChildNodes, isTriggerNodeType } from 'n8n-workflow';
 
@@ -23,12 +23,52 @@ import { isRecord } from './guards';
 import type { TriggerStepConfig, V1NodeStepConfig } from './types';
 
 /** Node settings the step executor ignores, with the label the editor shows for each. */
-const UNSUPPORTED_EXECUTION_SETTINGS: Array<
-	[keyof Pick<INode, 'retryOnFail' | 'executeOnce'>, string]
-> = [
-	['retryOnFail', 'Retry On Fail'],
+const UNSUPPORTED_EXECUTION_SETTINGS: Array<[keyof Pick<INode, 'executeOnce'>, string]> = [
 	['executeOnce', 'Execute Once'],
 ];
+
+/** Node settings a `v1-node` step applies but a `batch` step does not, with the label the editor shows for each. */
+const BATCH_NODE_UNSUPPORTED_SETTINGS: Array<
+	[keyof Pick<INode, 'alwaysOutputData' | 'retryOnFail'>, string]
+> = [
+	['alwaysOutputData', 'Always Output Data'],
+	['retryOnFail', 'Retry On Fail'],
+];
+
+/** The bounds v1 applies to the retry settings of a node (`getRetryParams` in `workflow-execute.ts`). */
+const RETRY_DEFAULTS = { maxTries: 3, waitBetweenTriesMs: 1000 };
+const RETRY_BOUNDS = { maxTries: [2, 5], waitBetweenTriesMs: [0, 5000] } as const;
+
+const clamp = (value: number, [min, max]: readonly [number, number]) =>
+	Math.min(max, Math.max(min, value));
+
+/** Whether the node goes on past an error that it throws, as v1's On Error settings say. */
+function continuesOnFailure(node: INode): boolean {
+	return node.continueOnFail === true || node.onError === 'continueRegularOutput';
+}
+
+/**
+ * The retry rules of a node. The node's own settings are the only source for
+ * now: Retry On Fail, with v1's defaults and bounds, and On Error. They become
+ * one rule for every error. Later sources, such as an instance default, merge
+ * into the same list.
+ */
+function toRetryRules(node: INode): RetryRule[] | undefined {
+	const retries = node.retryOnFail === true;
+	const continues = continuesOnFailure(node);
+	if (!retries && !continues) return undefined;
+
+	const rule: RetryRule = { match: { kind: 'everything' } };
+	if (retries) {
+		rule.maxAttempts = clamp(node.maxTries || RETRY_DEFAULTS.maxTries, RETRY_BOUNDS.maxTries);
+		rule.initialDelayMs = clamp(
+			node.waitBetweenTries || RETRY_DEFAULTS.waitBetweenTriesMs,
+			RETRY_BOUNDS.waitBetweenTriesMs,
+		);
+	}
+	if (continues) rule.afterLastAttempt = 'continue';
+	return [rule];
+}
 
 /**
  * Converts a v1 workflow (node-based JSON) into the Engine v2 `WorkflowGraph`.
@@ -166,10 +206,11 @@ export class V1WorkflowConverter {
 		if (node.type === MERGE_TYPE) this.assertSupportedMergeMode(node);
 
 		if (node.type === SPLIT_IN_BATCHES_TYPE) {
-			// The engine runs a batch node itself, and does not apply this setting.
-			if (node.alwaysOutputData === true) {
+			// The engine runs a batch node itself, and applies neither setting.
+			const unsupported = BATCH_NODE_UNSUPPORTED_SETTINGS.find(([key]) => node[key] === true);
+			if (unsupported) {
 				throw new UnsupportedWorkflowError(
-					`Node "${node.name}" is a Split In Batches node with Always Output Data, which is not supported yet.`,
+					`Node "${node.name}" is a Split In Batches node with ${unsupported[1]}, which is not supported yet.`,
 				);
 			}
 			return { id: node.id, name: node.name, type: 'batch', config: toBatchConfig(node) };
@@ -179,7 +220,8 @@ export class V1WorkflowConverter {
 			nodeType: node.type,
 			typeVersion: node.typeVersion,
 			parameters: node.parameters,
-			continueOnFail: node.continueOnFail === true || node.onError === 'continueRegularOutput',
+			// Read by nodes that go on past an error for one item, inside their own run.
+			continueOnFail: continuesOnFailure(node),
 		};
 		// Set only when present, so a node without them serializes without the keys.
 		if (node.alwaysOutputData === true) config.alwaysOutputData = true;
@@ -188,6 +230,8 @@ export class V1WorkflowConverter {
 		const graphNode: GraphNode = { id: node.id, name: node.name, type: 'v1-node', config };
 		// Set only when true, so every other node serializes without the key.
 		if (isIdempotent?.(node) === true) graphNode.idempotent = true;
+		const retry = toRetryRules(node);
+		if (retry) graphNode.retry = retry;
 		return graphNode;
 	}
 

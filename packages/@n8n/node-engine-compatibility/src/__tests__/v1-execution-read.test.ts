@@ -184,6 +184,41 @@ describe('toV1RunExecutionData', () => {
 		expect(data.resultData.lastNodeExecuted).toBe('Set');
 	});
 
+	it('shows no data for a failed step that holds the outputs to continue with', () => {
+		const data = toV1RunExecutionData(graph, [
+			step(),
+			step({
+				id: 'step-2',
+				nodeId: 's',
+				status: 'failed',
+				outputs: [[{ json: { passed: 'through' } }]],
+				error: { name: 'NodeApiError', message: 'Boom' },
+			}),
+		]);
+
+		expect(data.resultData.runData.Set[0].data).toBeUndefined();
+	});
+
+	it('reports a step the execution went on past as an error, with the data it passed through', () => {
+		const data = toV1RunExecutionData(graph, [
+			step(),
+			step({
+				id: 'step-2',
+				nodeId: 's',
+				status: 'completed',
+				outputs: [[{ json: { passed: 'through' } }]],
+				error: { name: 'NodeApiError', message: 'Boom' },
+			}),
+		]);
+
+		const task = data.resultData.runData.Set[0];
+		expect(task.executionStatus).toBe('error');
+		expect(task.error).toMatchObject({ name: 'NodeApiError', message: 'Boom' });
+		expect(task.data).toEqual({ main: [[{ json: { passed: 'through' } }]] });
+		// The execution went on, so the step's error is not the execution's.
+		expect(data.resultData.error).toBeUndefined();
+	});
+
 	it('rebuilds the structured error the editor renders from the step details', () => {
 		const data = toV1RunExecutionData(graph, [
 			step({

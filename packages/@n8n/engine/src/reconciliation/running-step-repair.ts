@@ -9,7 +9,6 @@ import {
 	type StepStore,
 } from '../execution';
 import type { GraphNode } from '../graph';
-import type { LifecycleEventPublisherFactory } from '../lifecycle-events';
 import type { OrchestrationMessage, StepMessage, WorkQueuePublisher } from '../queue';
 import type { Finding, Repair } from './reconciliation.types';
 
@@ -39,6 +38,8 @@ function staleRunningStepError(
 	return {
 		name: STALE_RUNNING_STEP_ERROR_NAME,
 		message: `The node "${node.name}" did not finish in time. ${NO_RETRY_EXPLANATIONS[reason](step)}`,
+		// This repair already decided that the step cannot run again.
+		origin: 'engine',
 	};
 }
 
@@ -62,7 +63,6 @@ export class RunningStepRepair implements Repair<Kind> {
 		private readonly stepStore: StepStore,
 		private readonly stepQueue: WorkQueuePublisher<StepMessage>,
 		private readonly orchestrationQueue: WorkQueuePublisher<OrchestrationMessage>,
-		private readonly lifecycleEventPublisherFactory: LifecycleEventPublisherFactory,
 		private readonly maxAttempts: number = DEFAULT_MAX_STEP_ATTEMPTS,
 	) {}
 
@@ -86,14 +86,7 @@ export class RunningStepRepair implements Repair<Kind> {
 		const failed = await this.stepStore.failStaleRunningStep(stepId, staleAfter, error);
 		if (!failed) return false;
 
-		await announceStepFailed(
-			this.lifecycleEventPublisherFactory,
-			this.orchestrationQueue,
-			execution,
-			step,
-			node,
-			error,
-		);
+		await announceStepFailed(this.orchestrationQueue, execution, step);
 		return true;
 	}
 
@@ -104,8 +97,7 @@ export class RunningStepRepair implements Repair<Kind> {
 	): NoRetryReason | undefined {
 		if (node.idempotent !== true) return 'not-idempotent';
 		if (step.attempt >= this.maxAttempts) return 'no-attempt-left';
-		// No worker runs a step of an ended execution, and `claimStep` refuses
-		// every step of an execution that has a failed step.
+		// No worker runs a step of an ended execution: `claimStep` refuses it.
 		if (!isLiveExecutionStatus(execution.status)) return 'execution-ended';
 		return undefined;
 	}

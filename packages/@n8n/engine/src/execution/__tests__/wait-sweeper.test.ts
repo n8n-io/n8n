@@ -37,6 +37,8 @@ function makeStepStore(resumeDueSteps = vi.fn().mockResolvedValue([])): StepStor
 		acknowledgeSettledStep: vi.fn(),
 		failStep: vi.fn(),
 		failWaitingStep: vi.fn(),
+		scheduleRetry: vi.fn().mockResolvedValue(true),
+		continueStep: vi.fn().mockResolvedValue(true),
 		cancelPendingSteps: vi.fn(),
 		cancelStep: vi.fn(),
 		loadGraphStepsByKeys: vi.fn().mockResolvedValue({}),
@@ -45,8 +47,7 @@ function makeStepStore(resumeDueSteps = vi.fn().mockResolvedValue([])): StepStor
 		loadAllGraphSteps: vi.fn().mockResolvedValue([]),
 		loadGraphStepsByNodeIds: vi.fn().mockResolvedValue([]),
 		loadWaitingSteps: vi.fn().mockResolvedValue([]),
-		countSettledGraphSteps: vi.fn().mockResolvedValue(0),
-		hasFailedGraphSteps: vi.fn().mockResolvedValue(false),
+		countFinishedGraphSteps: vi.fn().mockResolvedValue(0),
 		loadFailedGraphSteps: vi.fn().mockResolvedValue([]),
 	};
 }

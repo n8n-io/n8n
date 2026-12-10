@@ -126,16 +126,6 @@ describe('TypeOrmStepStore row mapping', () => {
 		},
 	);
 
-	it('checks for failed steps among the graph steps only', async () => {
-		const repo = { exists: vi.fn().mockResolvedValue(true) };
-		const store = new TypeOrmStepStore(repo as unknown as Repository<WorkflowStepExecution>);
-
-		expect(await store.hasFailedGraphSteps('exec-1')).toBe(true);
-		expect(repo.exists).toHaveBeenCalledWith({
-			where: { executionId: 'exec-1', kind: 'graph', status: 'failed' },
-		});
-	});
-
 	it('reads the waiting steps of every kind and maps a spawned row with its kind columns', async () => {
 		const repo = {
 			find: vi
@@ -213,16 +203,16 @@ describe('TypeOrmStepStore row mapping', () => {
 		expect(query.andWhere).toHaveBeenCalledWith("step.kind = 'graph'");
 	});
 
-	it('counts the settled steps among the graph steps only', async () => {
+	it('counts the finished steps among the graph steps only', async () => {
 		const repo = { count: vi.fn().mockResolvedValue(4) };
 		const store = new TypeOrmStepStore(repo as unknown as Repository<WorkflowStepExecution>);
 
-		expect(await store.countSettledGraphSteps('exec-1')).toBe(4);
+		expect(await store.countFinishedGraphSteps('exec-1')).toBe(4);
 		expect(repo.count).toHaveBeenCalledWith({
 			where: {
 				executionId: 'exec-1',
 				kind: 'graph',
-				status: In(['completed', 'failed', 'skipped', 'cancelled']),
+				status: In(['completed', 'skipped']),
 			},
 		});
 	});
@@ -253,7 +243,7 @@ describe('TypeOrmStepStore row mapping', () => {
 			}),
 		};
 		const manager = {
-			query: vi.fn().mockResolvedValue([{ id: 'exec-1' }]),
+			query: vi.fn().mockResolvedValue([{ status: 'running' }]),
 			createQueryBuilder: vi.fn().mockReturnValue(query),
 		};
 		const repo = {

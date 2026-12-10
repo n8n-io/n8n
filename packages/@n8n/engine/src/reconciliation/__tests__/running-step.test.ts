@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ExecutionRecord, ExecutionStore, StepRecord, StepStore } from '../../execution';
-import { LifecycleEventPublisherFactory } from '../../lifecycle-events';
 import type { LifecycleEventPublisher } from '../../lifecycle-events';
 import type { OrchestrationMessage, StepMessage, WorkQueuePublisher } from '../../queue';
 import { RunningStepDetector } from '../running-step-detector';
@@ -65,7 +64,6 @@ function makeRepair(stepStore = makeStepStore(), execution = makeExecution()) {
 		stepStore as unknown as StepStore,
 		stepQueue,
 		orchestrationQueue,
-		new LifecycleEventPublisherFactory(publisher),
 	);
 	return { repair, stepStore, executionStore, stepQueue, orchestrationQueue, publisher };
 }
@@ -100,6 +98,7 @@ describe('RunningStepRepair', () => {
 		expect(executionStore.loadExecution).toHaveBeenCalledExactlyOnceWith('exec-1');
 		expect(stepStore.failStaleRunningStep).toHaveBeenCalledExactlyOnceWith('step-1', staleAfter, {
 			name: 'StaleRunningStepError',
+			origin: 'engine',
 			message:
 				'The node "Send mail" did not finish in time. The engine did not run it again, because a second run can repeat its side effects.',
 		});
@@ -167,6 +166,7 @@ describe('RunningStepRepair', () => {
 			expect(stepQueue.publish).not.toHaveBeenCalled();
 			expect(stepStore.failStaleRunningStep).toHaveBeenCalledExactlyOnceWith('step-1', staleAfter, {
 				name: 'StaleRunningStepError',
+				origin: 'engine',
 				message: 'The node "Send mail" did not finish in time. The engine stopped after attempt 3.',
 			});
 			expect(orchestrationQueue.publish).toHaveBeenCalledExactlyOnceWith({
@@ -193,6 +193,7 @@ describe('RunningStepRepair', () => {
 					staleAfter,
 					{
 						name: 'StaleRunningStepError',
+						origin: 'engine',
 						message:
 							'The node "Send mail" did not finish in time. The engine did not run it again, because its execution already ended.',
 					},
@@ -212,31 +213,20 @@ describe('RunningStepRepair', () => {
 		});
 	});
 
-	it('announces the failure after the write: the lifecycle event, then the settled event', async () => {
+	it('announces the failure after the write, and leaves the lifecycle event to the orchestrator', async () => {
 		const { repair, stepStore, orchestrationQueue, publisher } = makeRepair();
 
 		await repair.apply(finding);
 
-		expect(publisher.publish).toHaveBeenCalledExactlyOnceWith({
-			type: 'step:failed',
-			executionId: 'exec-1',
-			stepId: 'step-1',
-			nodeId: 'node-a',
-			nodeName: 'Send mail',
-			iteration: 0,
-			at: expect.any(String) as string,
-			error: stepStore.failStaleRunningStep.mock.calls[0][2],
-		});
+		expect(publisher.publish).not.toHaveBeenCalled();
 		expect(orchestrationQueue.publish).toHaveBeenCalledExactlyOnceWith({
 			type: 'step:settled',
 			executionId: 'exec-1',
 			stepId: 'step-1',
 		});
 		const written = stepStore.failStaleRunningStep.mock.invocationCallOrder[0];
-		const announced = vi.mocked(publisher.publish).mock.invocationCallOrder[0];
 		const settled = vi.mocked(orchestrationQueue.publish).mock.invocationCallOrder[0];
-		expect(written).toBeLessThan(announced);
-		expect(announced).toBeLessThan(settled);
+		expect(written).toBeLessThan(settled);
 	});
 
 	it('announces nothing when the write changed no row', async () => {

@@ -33,6 +33,7 @@ import { noopExecutionResponseSender } from '../../response-channel';
 import { createEngineRuntime } from '../../runtime';
 import type { SeededSteps, TriggerOutputs } from '../execution.types';
 import type { StartExecutionResult, StartExecutionService } from '../start-execution.service';
+import { attachContinueOutputs } from '../step-error-details';
 import { StepReadyHandler } from '../step-ready-handler';
 
 const graph: WorkflowGraph = {
@@ -275,6 +276,115 @@ describe('step execution (integration)', () => {
 
 		expect(execution.status).toBe('completed');
 		expect(events).toEqual([]);
+	});
+
+	describe('retry rules', () => {
+		const retryGraph = (maxAttempts: number): WorkflowGraph => ({
+			...graph,
+			nodes: graph.nodes.map((node) =>
+				node.id === 'node-a'
+					? { ...node, retry: [{ match: { kind: 'everything' }, maxAttempts, initialDelayMs: 50 }] }
+					: node,
+			),
+		});
+
+		it('runs a failed step again by its retry rule, and completes the execution', async () => {
+			let runs = 0;
+			const executor: IStepExecutor = {
+				execute: async () => {
+					await Promise.resolve();
+					if (++runs === 1) throw new Error('service unavailable');
+					return { outputs: [[{ json: { ok: true } }]] };
+				},
+			};
+
+			const { execution, steps, events } = await runWorkflow(executor, [{}], {
+				graph: retryGraph(3),
+			});
+			const step = steps.find(({ nodeId }) => nodeId === 'node-a');
+
+			// One step row, two runs, and no failure announced for the first run.
+			expect(events.map(({ type }) => type)).toEqual([
+				'execution:started',
+				'step:started',
+				'step:started',
+				'step:completed',
+				'execution:completed',
+			]);
+			expect(execution.status).toBe('completed');
+			expect(step).toMatchObject({ status: 'completed', attempt: 2, error: null });
+			expect(step?.outputs).toEqual([[{ json: { ok: true } }]]);
+		});
+
+		it('goes on past a step whose last run failed when its rule says so', async () => {
+			const continueGraph: WorkflowGraph = {
+				...graph,
+				nodes: graph.nodes.map((node) =>
+					node.id === 'node-a'
+						? {
+								...node,
+								retry: [
+									{
+										match: { kind: 'everything' },
+										maxAttempts: 2,
+										initialDelayMs: 50,
+										afterLastAttempt: 'continue',
+									},
+								],
+							}
+						: node,
+				),
+			};
+			const executor: IStepExecutor = {
+				execute: async () => {
+					await Promise.resolve();
+					throw attachContinueOutputs(new Error('still down'), [[{ json: { passed: 'through' } }]]);
+				},
+			};
+
+			const { execution, steps, events } = await runWorkflow(executor, [{}], {
+				graph: continueGraph,
+			});
+			const step = steps.find(({ nodeId }) => nodeId === 'node-a');
+
+			expect(events.map(({ type }) => type)).toEqual([
+				'execution:started',
+				'step:started',
+				'step:started',
+				'step:completed',
+				'execution:completed',
+			]);
+			expect(execution.status).toBe('completed');
+			expect(step).toMatchObject({ status: 'completed', attempt: 2 });
+			expect(step?.outputs).toEqual([[{ json: { passed: 'through' } }]]);
+			expect(step?.error).toMatchObject({ message: 'still down' });
+		});
+
+		it('fails the execution with the error of the last run', async () => {
+			let runs = 0;
+			const executor: IStepExecutor = {
+				execute: async () => {
+					await Promise.resolve();
+					throw new Error(`run ${++runs} failed`);
+				},
+			};
+
+			const { execution, steps, events } = await runWorkflow(executor, [{}], {
+				graph: retryGraph(2),
+			});
+			const step = steps.find(({ nodeId }) => nodeId === 'node-a');
+
+			expect(events.map(({ type }) => type)).toEqual([
+				'execution:started',
+				'step:started',
+				'step:started',
+				'step:failed',
+				'execution:failed',
+			]);
+			expect(execution.status).toBe('failed');
+			expect(step).toMatchObject({ status: 'failed', attempt: 2 });
+			expect(step?.error).toMatchObject({ message: 'run 2 failed' });
+		});
 	});
 
 	it('records the error when a step throws', async () => {

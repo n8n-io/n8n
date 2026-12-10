@@ -104,6 +104,8 @@ export type {
 	BatchStepConfig,
 	GraphEdge,
 	GraphNode,
+	RetryMatcher,
+	RetryRule,
 	StepConfig,
 	StepType,
 	StoredWorkflowGraph,
@@ -157,7 +159,9 @@ export {
 } from './queue';
 
 export {
+	attachContinueOutputs,
 	attachStepErrorDetails,
+	continueOutputsOf,
 	ExecutionNotFoundError,
 	InvalidParentLinkError,
 	STEP_KINDS,
@@ -199,6 +203,7 @@ export type {
 	SeededSteps,
 	TriggerOutputs,
 	ExecutorWaitDeclaration,
+	RetryWaitDeclaration,
 	WaitDeclaration,
 	WorkflowDocument,
 } from './execution';

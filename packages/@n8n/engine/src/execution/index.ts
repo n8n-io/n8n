@@ -8,7 +8,12 @@ export type {
 	StartExecutionRequest,
 	StartExecutionResult,
 } from './start-execution.service';
-export { isLiveExecutionStatus, STEP_KINDS, stepKeyId } from './execution.types';
+export {
+	isLiveExecutionStatus,
+	isRetryWaitDeclaration,
+	STEP_KINDS,
+	stepKeyId,
+} from './execution.types';
 export type {
 	CallerContext,
 	SubExecutionOutcome,
@@ -25,6 +30,7 @@ export type {
 	StepKind,
 	ResumeBinding,
 	ResumeCause,
+	RetryWaitDeclaration,
 	StepSlots,
 	ItemSource,
 	StepOutputSources,
@@ -77,7 +83,12 @@ export { ExecutionQueryService } from './execution-query.service';
 export { OrchestrationWorker } from './orchestration-worker';
 export { StepSettledHandler } from './step-settled-handler';
 export { StepReadyHandler } from './step-ready-handler';
-export { attachStepErrorDetails, stepErrorDetails } from './step-error-details';
+export {
+	attachContinueOutputs,
+	attachStepErrorDetails,
+	continueOutputsOf,
+	stepErrorDetails,
+} from './step-error-details';
 export { StepWorker } from './step-worker';
 export {
 	WaitSweeper,

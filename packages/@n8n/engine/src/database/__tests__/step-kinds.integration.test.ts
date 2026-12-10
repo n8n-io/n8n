@@ -456,7 +456,7 @@ describe('step kinds and workflow_step_round (integration)', () => {
 			return { executionId, declaringStepId: id };
 		}
 
-		it('does not count as a settled step of the execution', async () => {
+		it('does not count as a finished step of the execution', async () => {
 			const { executionId, declaringStepId } = await setup();
 			await seedGraphStep({ executionId, nodeId: 'trigger', status: 'completed', outputs: [] });
 			const statuses: StepStatus[] = ['completed', 'failed', 'skipped', 'cancelled'];
@@ -470,7 +470,7 @@ describe('step kinds and workflow_step_round (integration)', () => {
 				});
 			}
 
-			expect(await stepStore().countSettledGraphSteps(executionId)).toBe(1);
+			expect(await stepStore().countFinishedGraphSteps(executionId)).toBe(1);
 		});
 
 		it('does not fail the execution when it failed', async () => {
@@ -482,7 +482,6 @@ describe('step kinds and workflow_step_round (integration)', () => {
 				status: 'failed',
 			});
 
-			expect(await stepStore().hasFailedGraphSteps(executionId)).toBe(false);
 			expect(await stepStore().loadFailedGraphSteps(executionId)).toEqual([]);
 		});
 

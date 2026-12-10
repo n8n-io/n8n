@@ -356,6 +356,7 @@ describe('V1WorkflowConverter', () => {
 					parameters: { mode: 'manual', includeOtherFields: true },
 					continueOnFail: true,
 				},
+				retry: [{ match: { kind: 'everything' }, afterLastAttempt: 'continue' }],
 			});
 		});
 
@@ -379,6 +380,49 @@ describe('V1WorkflowConverter', () => {
 
 			const noOp = graph.nodes.find((n) => n.id === 'noop-uuid');
 			expect(noOp?.config).toMatchObject({ continueOnFail: false });
+		});
+
+		describe('Retry On Fail', () => {
+			const convert = (extra: Partial<INode>) =>
+				converter
+					.convert(
+						workflow({
+							nodes: [manualTrigger, node('noop-uuid', 'No Operation', extra)],
+							connections: { 'When clicking Execute': { main: [[main('No Operation')]] } },
+						}),
+					)
+					.nodes.find((n) => n.id === 'noop-uuid');
+
+			const everything = { kind: 'everything' };
+
+			it('puts one retry rule for every error on the graph node, with the v1 defaults', () => {
+				expect(convert({ retryOnFail: true })?.retry).toEqual([
+					{ match: everything, maxAttempts: 3, initialDelayMs: 1000 },
+				]);
+			});
+
+			it('clamps the tries to 2..5 and the wait to 0..5000 ms, as v1 does', () => {
+				expect(convert({ retryOnFail: true, maxTries: 1, waitBetweenTries: -1 })?.retry).toEqual([
+					{ match: everything, maxAttempts: 2, initialDelayMs: 0 },
+				]);
+				expect(convert({ retryOnFail: true, maxTries: 10, waitBetweenTries: 9000 })?.retry).toEqual(
+					[{ match: everything, maxAttempts: 5, initialDelayMs: 5000 }],
+				);
+			});
+
+			it('lets the rule go on past the last failure when the node continues on failure', () => {
+				expect(convert({ retryOnFail: true, continueOnFail: true })?.retry).toEqual([
+					{ match: everything, maxAttempts: 3, initialDelayMs: 1000, afterLastAttempt: 'continue' },
+				]);
+				expect(convert({ onError: 'continueRegularOutput' })?.retry).toEqual([
+					{ match: everything, afterLastAttempt: 'continue' },
+				]);
+			});
+
+			it('puts no retry rules on a node that does not retry', () => {
+				expect(convert({ retryOnFail: false, maxTries: 4 })).not.toHaveProperty('retry');
+				expect(convert({})).not.toHaveProperty('retry');
+			});
 		});
 
 		it('keeps Always Output Data in the config only when it is on', () => {
@@ -484,12 +528,9 @@ describe('V1WorkflowConverter', () => {
 				}),
 			);
 
-		it.each<{ setting: string; extra: Partial<INode>; error: string }>([
-			{ setting: 'Retry On Fail', extra: { retryOnFail: true }, error: 'Retry On Fail' },
-			{ setting: 'Execute Once', extra: { executeOnce: true }, error: 'Execute Once' },
-		])('rejects a node with $setting on', ({ extra, error }) => {
-			expect(convertNoOp(extra)).toThrow(UnsupportedWorkflowError);
-			expect(convertNoOp(extra)).toThrow(error);
+		it('rejects a node with Execute Once on', () => {
+			expect(convertNoOp({ executeOnce: true })).toThrow(UnsupportedWorkflowError);
+			expect(convertNoOp({ executeOnce: true })).toThrow('Execute Once');
 		});
 
 		it('rejects a Split In Batches node with Always Output Data on, which the engine runs itself', () => {
@@ -508,18 +549,15 @@ describe('V1WorkflowConverter', () => {
 			).toThrow('Split In Batches node with Always Output Data');
 		});
 
-		it('accepts a node with the execution settings explicitly off', () => {
-			expect(convertNoOp({ retryOnFail: false, executeOnce: false })).not.toThrow();
+		it('accepts a node with Execute Once explicitly off', () => {
+			expect(convertNoOp({ executeOnce: false })).not.toThrow();
 		});
 
 		it('ignores the execution settings of the fired trigger', () => {
 			expect(() =>
 				converter.convert(
 					workflow({
-						nodes: [
-							{ ...manualTrigger, retryOnFail: true, executeOnce: true },
-							node('noop-uuid', 'No Operation'),
-						],
+						nodes: [{ ...manualTrigger, executeOnce: true }, node('noop-uuid', 'No Operation')],
 						connections: toNoOp,
 					}),
 				),

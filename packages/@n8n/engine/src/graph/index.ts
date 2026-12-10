@@ -3,6 +3,8 @@ export type {
 	BatchStepConfig,
 	GraphEdge,
 	GraphNode,
+	RetryMatcher,
+	RetryRule,
 	StepConfig,
 	StepType,
 	StoredWorkflowGraph,

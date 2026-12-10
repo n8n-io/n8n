@@ -102,17 +102,22 @@ export type StepStatus = (typeof STEP_STATUSES)[number];
 /**
  * Why a step row exists. A `graph` step runs a node of the graph. A `spawned`
  * step runs an action that its declaring step declared in a round. Only graph
- * steps follow from the graph, so the completion count, fail-fast and planning
- * read graph steps only.
+ * steps follow from the graph, so the completion count and planning read graph
+ * steps only.
  */
 export const STEP_KINDS = ['graph', 'spawned'] as const;
 
 export type StepKind = (typeof STEP_KINDS)[number];
 
 /**
- * A settled step has reached a terminal state: its status and outputs are
- * immutable, and it will never produce more data. Planning decisions are made
- * over settled predecessors only, so they hold no matter when they're computed.
+ * A settled step has stopped running, and its worker is done with it. Planning
+ * decisions are made over settled predecessors only, so they hold no matter
+ * when they're computed.
+ *
+ * `failed` is the one exception to immutability. The orchestrator handles the
+ * step's settled event and decides the failure's consequence: it moves the step
+ * to `waiting` for a retry, completes it to continue past the failure, or ends
+ * the execution.
  */
 export const SETTLED_STEP_STATUSES = ['completed', 'failed', 'skipped', 'cancelled'] as const;
 
@@ -121,6 +126,13 @@ export type SettledStepStatus = (typeof SETTLED_STEP_STATUSES)[number];
 export function isSettledStatus(status: StepStatus): status is SettledStepStatus {
 	return (SETTLED_STEP_STATUSES as readonly StepStatus[]).includes(status);
 }
+
+/**
+ * The statuses that count towards the end of an execution: each step that the
+ * graph expects ends in one of them. A `failed` step does not count, so an
+ * execution with an unhandled failure cannot complete.
+ */
+export const FINISHED_STEP_STATUSES = ['completed', 'skipped'] as const;
 
 /**
  * The settled statuses that have a `step:settled` message on the orchestration
@@ -208,9 +220,11 @@ export type SeededSteps = Record<string, StepSlots[]>;
  *
  * The executor produces the first two variants (`ExecutorWaitDeclaration`). A
  * deadline can end the wait. A resume request can end it. A declaration can
- * name both, and then the first of the two ends it. A deadline comes paired
- * with the slots it emits, because the step is never re-run. The engine writes
- * the third variant itself, when it suspends a step on a sub-execution.
+ * name both, and then the first of the two ends it. Such a deadline comes
+ * paired with the slots it emits, because the step is not run again. The
+ * engine writes the last two variants itself: one when it suspends a step on a
+ * sub-execution, and one between two runs of a step that failed
+ * (`RetryWaitDeclaration`).
  */
 export type WaitDeclaration =
 	| {
@@ -220,12 +234,14 @@ export type WaitDeclaration =
 			outputsAtDeadline: StepSlots;
 			/** Which resume request may end the wait early. If absent, none can. */
 			resumeBinding?: ResumeBinding;
+			retry?: never;
 	  }
 	| {
 			/** No deadline, so only a resume request ends this wait. */
 			resumeAt?: never;
 			outputsAtDeadline?: never;
 			resumeBinding: ResumeBinding;
+			retry?: never;
 	  }
 	| {
 			/**
@@ -236,13 +252,39 @@ export type WaitDeclaration =
 			resumeAt?: never;
 			outputsAtDeadline?: never;
 			resumeBinding?: never;
-	  };
+			retry?: never;
+	  }
+	| RetryWaitDeclaration;
 
 /**
- * The waits an executor may declare. A wait on a sub-execution is the
- * engine's own: an executor asks for one with a sub-execution declaration.
+ * The wait of a failed step before its next run. The orchestrator writes it
+ * when a retry rule of the node gives the step another run. Its deadline runs
+ * the node again, so it captures no outputs, and no resume request can end it.
  */
-export type ExecutorWaitDeclaration = Exclude<WaitDeclaration, { subExecutionId: string }>;
+export interface RetryWaitDeclaration {
+	/** The next run, ISO-8601. */
+	resumeAt: string;
+	retry: true;
+	outputsAtDeadline?: never;
+	resumeBinding?: never;
+	subExecutionId?: never;
+}
+
+export function isRetryWaitDeclaration(
+	wait: WaitDeclaration | null | undefined,
+): wait is RetryWaitDeclaration {
+	return wait?.retry === true;
+}
+
+/**
+ * The waits an executor may declare. A wait on a sub-execution and the wait
+ * before a retry are the engine's own: an executor asks for the first with a
+ * sub-execution declaration, and for the second by failing.
+ */
+export type ExecutorWaitDeclaration = Exclude<
+	WaitDeclaration,
+	{ subExecutionId: string } | RetryWaitDeclaration
+>;
 
 /** What a resume request for a wait must name (ADR-20260904-a-derived-token-authorizes-a-resume-request). */
 export type ResumeBinding = 'execution' | 'step';
@@ -274,10 +316,11 @@ export type SubExecutionOutcome =
 
 /**
  * What ended a step's wait, recorded on the row when it resumed. A deadline
- * carries nothing: the declaration already holds the outputs to emit. A request
- * carries the outputs the node's resume path produced where the request
- * arrived, and the engine emits them unread. Neither runs node code; a sub-execution
- * resume does, see `SubExecutionResumeCause`.
+ * carries nothing: the declaration already holds the outputs to emit, or, for
+ * a retry wait, says to run the node again. A request carries the outputs the
+ * node's resume path produced where the request arrived, and the engine emits
+ * them unread. Only the deadline of a retry wait and a sub-execution resume run
+ * node code, see `RetryWaitDeclaration` and `SubExecutionResumeCause`.
  */
 export type ResumeCause =
 	| { kind: 'deadline' }
@@ -312,6 +355,12 @@ export interface StepError {
 	 * `attachStepErrorDetails`.
 	 */
 	details?: JsonValue;
+	/**
+	 * `engine` when the engine wrote the error itself and the node did not
+	 * throw it: the worker of the step stopped, or a sub-execution could not
+	 * start. The node's retry rules do not apply to such an error.
+	 */
+	origin?: 'engine';
 }
 
 export interface StepKey {

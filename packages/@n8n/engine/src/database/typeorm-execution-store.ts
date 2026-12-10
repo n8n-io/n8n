@@ -346,14 +346,21 @@ export class TypeOrmExecutionStore implements ExecutionStore {
 					-- A raw query bypasses the UpdateDateColumn hook, so set the time here.
 					updated_at = now()
 				FROM (
+					-- A step that waits for its next run after a failure is runnable:
+					-- as in v1, the execution keeps running between two runs of a node.
 					SELECT
 						EXISTS (
 							SELECT 1 FROM workflow_step_execution
-							WHERE execution_id = $1 AND status IN ('queued', 'running')
+							WHERE execution_id = $1
+								AND (
+									status IN ('queued', 'running')
+									OR (status = 'waiting' AND wait_declaration->>'retry' IS NOT NULL)
+								)
 						) AS runnable,
 						EXISTS (
 							SELECT 1 FROM workflow_step_execution
 							WHERE execution_id = $1 AND status = 'waiting'
+								AND wait_declaration->>'retry' IS NULL
 						) AS waiting
 					-- Prevent inlining so each probe runs only once.
 					OFFSET 0

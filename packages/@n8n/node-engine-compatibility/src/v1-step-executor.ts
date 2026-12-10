@@ -5,7 +5,7 @@ import type {
 	StepExecutionResult,
 	StepSlots,
 } from '@n8n/engine';
-import { attachStepErrorDetails } from '@n8n/engine';
+import { attachContinueOutputs, attachStepErrorDetails } from '@n8n/engine';
 import { UnrecognizedNodeTypeError } from 'n8n-core';
 import type { INode, INodeExecutionData, Workflow } from 'n8n-workflow';
 import {
@@ -194,15 +194,20 @@ export class V1StepExecutor implements IStepExecutor {
 		});
 
 		return await workflow.expression.withIsolate(async () => {
-			const nodeResult = await this.runNode({ nodeType, context });
+			const run = await this.runNode({ nodeType, context });
 			const outputs = stepConfig.alwaysOutputData
 				? ensureAlwaysOutputData(
-						nodeResult,
+						run.outputs,
 						request.inputs,
 						countMainOutputs(workflow, node, nodeType),
 					)
-				: nodeResult;
-			return toStepResult(context, relinkOutputItems(outputs, links));
+				: run.outputs;
+			const relinked = relinkOutputItems(outputs, links);
+			if (run.failure === undefined) return toStepResult(context, relinked);
+			// The node's retry rules decide if the execution goes on past the
+			// failure. If it does, the step emits these outputs, and not a wait
+			// that the node declared before it failed.
+			throw attachContinueOutputs(run.failure, toStepOutputs(relinked));
 		});
 	}
 
@@ -241,10 +246,14 @@ export class V1StepExecutor implements IStepExecutor {
 	 * Runs the node and settles its cleanup functions.
 	 *
 	 * Cleanup errors propagate only when the node itself succeeded. A node
-	 * failure with `continueOnFail` passes the input items through as output.
-	 * A null result yields no output.
+	 * failure with `continueOnFail` returns the failure, with the input items
+	 * as the outputs to pass through if the engine goes on past it. A null
+	 * result yields no output.
 	 */
-	private async runNode({ nodeType, context }: RunNodeParams): Promise<INodeExecutionData[][]> {
+	private async runNode({
+		nodeType,
+		context,
+	}: RunNodeParams): Promise<{ outputs: INodeExecutionData[][]; failure?: Error }> {
 		let result: NodeRunResult;
 		try {
 			const value = isNodeClassInstance(nodeType)
@@ -283,13 +292,17 @@ export class V1StepExecutor implements IStepExecutor {
 			// The node failed, so do not start a sub-execution it may have declared
 			// before failing. This holds for continueOnFail too.
 			context.subWorkflowCalls.declaration = undefined;
-			if (!context.continueOnFail()) throw withV1ErrorDetails(result.error);
-			return [context.getInputData()];
+			const failure = withV1ErrorDetails(result.error);
+			if (!context.continueOnFail()) throw failure;
+			return {
+				outputs: [context.getInputData()],
+				failure: failure instanceof Error ? failure : new Error(String(failure)),
+			};
 		}
 
-		if (result.value === null || result.value === undefined) return [];
+		if (result.value === null || result.value === undefined) return { outputs: [] };
 
-		if (Array.isArray(result.value)) return result.value as INodeExecutionData[][];
+		if (Array.isArray(result.value)) return { outputs: result.value as INodeExecutionData[][] };
 
 		throw new EngineRequestNotSupportedError(context.getNode().type);
 	}

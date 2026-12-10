@@ -42,9 +42,6 @@ function findNodeReasons(node: INode): EngineV2Reason[] {
 	if (node.onError === 'continueErrorOutput') {
 		reasons.push(temporaryReason(node, 'CONTINUE_ERROR_OUTPUT', 'it uses the error output'));
 	}
-	if (node.retryOnFail === true) {
-		reasons.push(temporaryReason(node, 'RETRY_ON_FAIL', 'it uses Retry On Fail'));
-	}
 	if (node.executeOnce === true) {
 		reasons.push(temporaryReason(node, 'EXECUTE_ONCE', 'it uses Execute Once'));
 	}
@@ -97,6 +94,17 @@ function findSplitInBatchesReasons(node: INode): EngineV2Reason[] {
 				node,
 				'SPLIT_IN_BATCHES_ALWAYS_OUTPUT_DATA',
 				'it is a Loop Over Items node with Always Output Data',
+			),
+		);
+	}
+
+	// Nor does it retry a batch node.
+	if (node.retryOnFail === true) {
+		reasons.push(
+			temporaryReason(
+				node,
+				'SPLIT_IN_BATCHES_RETRY_ON_FAIL',
+				'it is a Loop Over Items node with Retry On Fail',
 			),
 		);
 	}

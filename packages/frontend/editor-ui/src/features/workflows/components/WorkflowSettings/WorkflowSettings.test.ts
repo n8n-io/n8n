@@ -866,7 +866,11 @@ describe('WorkflowSettingsVue', () => {
 				message: 'Redaction.',
 			};
 			// Two reasons on one node and one on the workflow: two issues.
-			const reasons = [nodeReason('RETRY_ON_FAIL'), nodeReason('EXECUTE_ONCE'), workflowReason];
+			const reasons = [
+				nodeReason('CONTINUE_ERROR_OUTPUT'),
+				nodeReason('EXECUTE_ONCE'),
+				workflowReason,
+			];
 
 			async function selectEngine(getByTestId: (id: string) => HTMLElement, engine: 'v1' | 'v2') {
 				const dropdownItems = await getDropdownItems(

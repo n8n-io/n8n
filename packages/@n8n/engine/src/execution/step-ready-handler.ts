@@ -24,6 +24,7 @@ import {
 	isLiveExecutionStatus,
 	isSettledStatus,
 	hasResumeCondition,
+	isRetryWaitDeclaration,
 	type ResumeCause,
 	type SubExecutionResumeCause,
 	type StepError,
@@ -36,7 +37,7 @@ import {
 import { classifyEdge, sourceRow } from './iteration-mapping';
 import { exitSourcesInto, loadTerminalIterations } from './loop-ledger';
 import { InvalidParentLinkError, type StartExecutionService } from './start-execution.service';
-import { stepErrorDetails } from './step-error-details';
+import { continueOutputsOf, stepErrorDetails } from './step-error-details';
 import {
 	announceStepFailed,
 	refreshLiveStatusAndAnnounceWait,
@@ -141,7 +142,7 @@ export class StepReadyHandler {
 			| { kind: 'outputs'; outputs: StepSlots; outputSources: StepOutputSources | null }
 			| { kind: 'wait'; wait: ExecutorWaitDeclaration }
 			| { kind: 'subExecution'; subExecution: SubExecutionDeclaration }
-			| { kind: 'error'; error: StepError };
+			| { kind: 'error'; error: StepError; continueOutputs?: StepSlots };
 		try {
 			if (dispatch.kind === 'batch') {
 				run = { kind: 'outputs', ...(await this.runBatchNode(step, execution, node)) };
@@ -159,19 +160,21 @@ export class StepReadyHandler {
 				}
 			}
 		} catch (error) {
-			run = { kind: 'error', error: toStepError(error) };
+			const stepError = toStepError(error);
+			if (error instanceof InvalidWaitDeclarationError) stepError.origin = 'engine';
+			run = { kind: 'error', error: stepError, continueOutputs: continueOutputsOf(error) };
 		}
 
 		if (run.kind === 'subExecution') {
 			const { subExecution } = run;
 			if (subExecution.awaited) {
-				await this.handleAwaitedSubExecution(event, step, execution, node, subExecution);
+				await this.handleAwaitedSubExecution(event, step, execution, subExecution);
 				return;
 			}
 			const started = await this.handleDetachedSubExecution(step, execution, subExecution);
 			run =
 				started.kind === 'error'
-					? { kind: 'error', error: toStepError(started.error) }
+					? { kind: 'error', error: { ...toStepError(started.error), origin: 'engine' } }
 					: { kind: 'outputs', outputs: subExecution.outputs, outputSources: null };
 		}
 
@@ -186,7 +189,11 @@ export class StepReadyHandler {
 		} else if (run.kind === 'wait') {
 			recorded = await this.stepStore.suspendStep(event.stepId, step.attempt, run.wait);
 		} else {
-			recorded = await this.stepStore.failStep(event.stepId, step.attempt, run.error);
+			const { error, continueOutputs } = run;
+			recorded =
+				continueOutputs === undefined
+					? await this.stepStore.failStep(event.stepId, step.attempt, error)
+					: await this.stepStore.failStep(event.stepId, step.attempt, error, continueOutputs);
 		}
 
 		// Recording is a CAS on `running` and on the attempt, so losing it means
@@ -216,11 +223,15 @@ export class StepReadyHandler {
 		// Before the settled event, so an orchestrator in this process cannot
 		// announce the execution's end first.
 		// Outputs ride along so a consumer needs no read to render them.
-		lifecycleEventPublisher.publish(
-			run.kind === 'outputs'
-				? { type: 'step:completed', ...stepEventFields(step, node), outputs: run.outputs }
-				: { type: 'step:failed', ...stepEventFields(step, node), error: run.error },
-		);
+		// A failure is announced by the orchestrator, which decides if the step
+		// runs again.
+		if (run.kind === 'outputs') {
+			lifecycleEventPublisher.publish({
+				type: 'step:completed',
+				...stepEventFields(step, node),
+				outputs: run.outputs,
+			});
+		}
 
 		await this.orchestrationQueue.publish({
 			type: 'step:settled',
@@ -238,7 +249,6 @@ export class StepReadyHandler {
 		event: StepReadyEvent,
 		step: StepRecord,
 		execution: ExecutionRecord,
-		node: GraphNode,
 		subExecution: SubExecutionDeclaration,
 	): Promise<void> {
 		// A CAS on `running`: losing it means something else took the step over, or
@@ -257,17 +267,10 @@ export class StepReadyHandler {
 		const started = await this.startSubExecution(step, execution, subExecution);
 		if (started.kind === 'started') return;
 
-		const error = toStepError(started.error);
+		const error: StepError = { ...toStepError(started.error), origin: 'engine' };
 		const failed = await this.stepStore.failWaitingStep(step.id, error);
 		if (!failed) return;
-		await announceStepFailed(
-			this.lifecycleEventPublisherFactory,
-			this.orchestrationQueue,
-			execution,
-			step,
-			node,
-			error,
-		);
+		await announceStepFailed(this.orchestrationQueue, execution, step);
 	}
 
 	/** Starts a detached sub-execution. */
@@ -322,7 +325,12 @@ export class StepReadyHandler {
 		execution: ExecutionRecord,
 	): Promise<Dispatch> {
 		const { resumeCause } = step;
-		if (resumeCause !== null && resumeCause.kind !== 'subExecution') {
+		// The deadline of a retry wait is the next run, so the node runs again.
+		if (
+			resumeCause !== null &&
+			resumeCause.kind !== 'subExecution' &&
+			!isRetryWaitDeclaration(step.waitDeclaration)
+		) {
 			return { kind: 'replay', cause: resumeCause };
 		}
 		if (node.type === 'batch') return { kind: 'batch' };
@@ -330,7 +338,7 @@ export class StepReadyHandler {
 			kind: 'run',
 			executor: this.executorFor(step, node),
 			...(await this.gatherInputs(execution, step)),
-			...(resumeCause ? { subExecutionResult: resumeCause } : {}),
+			...(resumeCause?.kind === 'subExecution' ? { subExecutionResult: resumeCause } : {}),
 		};
 	}
 
@@ -594,17 +602,31 @@ function recordedOutputs(step: StepRecord, cause: ReplayCause): StepSlots {
  * Rejects a declaration that would strand the execution. Throwing records the
  * step as failed, which a wait nothing can end would never do on its own.
  */
+/**
+ * A wait declaration the engine cannot act on. The engine finds it, so the
+ * node's retry rules do not apply: another run declares the same wait.
+ */
+class InvalidWaitDeclarationError extends UnexpectedError {}
+
 function validateWaitDeclaration(stepId: string, wait: ExecutorWaitDeclaration): void {
 	if (!hasResumeCondition(wait)) {
-		throw new UnexpectedError(
+		throw new InvalidWaitDeclarationError(
 			`step ${stepId} declares a wait that can never resume: it names neither a deadline nor a resume binding`,
+		);
+	}
+
+	// The retry wait is the engine's own. An executor that declares one would
+	// have its node run again at the deadline instead of emitting its outputs.
+	if (wait.retry !== undefined) {
+		throw new InvalidWaitDeclarationError(
+			`step ${stepId} declares a retry wait, which only the engine may declare`,
 		);
 	}
 
 	// `suspendStep` derives `wait_till` from this value, so one no date can be
 	// made from fails that write and leaves the claimed step running.
 	if (wait.resumeAt !== undefined && Number.isNaN(Date.parse(wait.resumeAt))) {
-		throw new UnexpectedError(
+		throw new InvalidWaitDeclarationError(
 			`step ${stepId} declares a wait with a deadline that is not a date: ${wait.resumeAt}`,
 		);
 	}
@@ -613,7 +635,7 @@ function validateWaitDeclaration(stepId: string, wait: ExecutorWaitDeclaration):
 	// again to produce them. Without this check the wait suspends, and the sweep
 	// finds the gap at the deadline instead, with the step already `queued`.
 	if (wait.resumeAt !== undefined && wait.outputsAtDeadline === undefined) {
-		throw new UnexpectedError(
+		throw new InvalidWaitDeclarationError(
 			`step ${stepId} declares a wait with a deadline but no outputs to emit at it`,
 		);
 	}

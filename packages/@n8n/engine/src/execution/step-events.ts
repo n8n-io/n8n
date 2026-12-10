@@ -2,7 +2,6 @@ import type { GraphNode } from '../graph';
 import type { LifecycleEventPublisherFactory } from '../lifecycle-events';
 import type { OrchestrationMessage, WorkQueuePublisher } from '../queue';
 import type { ExecutionRecord, ExecutionStore } from './execution-store';
-import type { StepError } from './execution.types';
 import type { StepRecord } from './step-store';
 
 /** The identifiers every step event carries. */
@@ -18,22 +17,16 @@ export function stepEventFields(step: StepRecord, node: GraphNode) {
 }
 
 /**
- * Announces a failure that the caller wrote on the step row: the `step:failed`
- * lifecycle event, then `step:settled` on the orchestration queue. Only the
- * caller whose write changed the row calls this.
+ * Announces a failure that the caller wrote on the step row: `step:settled` on
+ * the orchestration queue. Only the caller whose write changed the row calls
+ * this. The orchestrator publishes the `step:failed` lifecycle event when it
+ * decides that the step does not run again.
  */
 export async function announceStepFailed(
-	lifecycleEventPublisherFactory: LifecycleEventPublisherFactory,
 	orchestrationQueue: WorkQueuePublisher<OrchestrationMessage>,
 	execution: ExecutionRecord,
 	step: StepRecord,
-	node: GraphNode,
-	error: StepError,
 ): Promise<void> {
-	// Before the settled event, or the execution could announce its end first.
-	lifecycleEventPublisherFactory
-		.create(execution)
-		.publish({ type: 'step:failed', ...stepEventFields(step, node), error });
 	await orchestrationQueue.publish({
 		type: 'step:settled',
 		executionId: execution.id,

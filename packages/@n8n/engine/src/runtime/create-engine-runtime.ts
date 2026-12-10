@@ -282,7 +282,6 @@ export function createEngineRuntime({
 				stepStore,
 				stepPublisher,
 				orchestrationPublisher,
-				lifecycleEventPublisherFactory,
 			),
 			'step-settled-no-message': new SettledStepRepair(stepStore, orchestrationPublisher),
 			'execution-error-workflow-pending': new PendingErrorWorkflowRepair(
@@ -348,6 +347,8 @@ export function createEngineRuntime({
 					cancelExecution,
 					logger,
 					errorWorkflowStarter,
+					// A retry deadline set after the sweeper armed would otherwise wait for its next pass.
+					() => waitSweeper.noteSuspended(),
 				),
 			),
 		);
@@ -379,9 +380,11 @@ export function createEngineRuntime({
 				),
 			),
 		);
-		// The step worker re-arms it when a step suspends, which keeps a short wait on time.
-		sweepers.push(waitSweeper);
 	}
+	// The step worker re-arms it when a step suspends, and the orchestrator when
+	// it schedules a retry, which keeps a short wait on time. Sweepers on several
+	// processes split the due rows (`SKIP LOCKED`).
+	if (runs.has('step-worker') || runs.has('orchestrator')) sweepers.push(waitSweeper);
 
 	return {
 		app,

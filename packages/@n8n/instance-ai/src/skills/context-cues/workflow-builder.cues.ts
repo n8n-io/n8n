@@ -342,16 +342,6 @@ function buildEngineAwareCues(): ContextCueSet {
 		return { ...cue, text: `${v1} ${v2}` };
 	});
 
-	const retryOnFail = v2Rule('RETRY_ON_FAIL');
-	if (retryOnFail) {
-		cues.push({
-			id: 'engine-v2-retry-on-fail',
-			text: retryOnFail,
-			appliesWhen:
-				'A node calls an unreliable API and the workflow should retry it or continue after a failure.',
-		});
-	}
-
 	return { ...WORKFLOW_BUILDER_CUES, cues };
 }
 
