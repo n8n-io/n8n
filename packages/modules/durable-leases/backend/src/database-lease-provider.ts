@@ -13,7 +13,11 @@ import type { Lease, LeaseKindOptions, LeaseProvider, LeaseSource, LeaseStatus }
 import type { LeaseTransaction } from './durable-lease.service';
 import { LeaseClaimer } from './lease-claimer';
 import { LeaseKindSync } from './lease-kind-sync';
-import { LeaseSessionManager, type SessionClock } from './lease-session-manager';
+import {
+	LeaseSessionManager,
+	type LeaseSessionListener,
+	type SessionClock,
+} from './lease-session-manager';
 import { assertLeaseTimings } from './lease-timings';
 import { track } from './promises';
 
@@ -31,6 +35,10 @@ export interface DatabaseLeaseProviderDeps {
 
 type Holder = (lease: Lease<LeaseTransaction>) => Promise<void>;
 
+const FULL_PASS_TICKS = 5;
+
+const FULL_PASS_JITTER = 0.1;
+
 export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 	private readonly sources = new Map<string, LeaseSource>();
 
@@ -41,6 +49,16 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 	private readonly syncs = new Map<string, LeaseKindSync>();
 
 	private readonly stoppingManagers = new Set<Promise<void>>();
+
+	private readonly startupSyncs = new Set<Promise<void>>();
+
+	private readonly registeredKinds = new Set<string>();
+
+	private readonly periodicKinds = new Set<string>();
+
+	private readonly periodicPasses = new Set<Promise<void>>();
+
+	private periodicTimer: NodeJS.Timeout | undefined;
 
 	private stopped = false;
 
@@ -108,7 +126,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		this.managers.set(kind, manager);
 		this.claimers.set(kind, claimer);
 		if (sync) this.syncs.set(kind, sync);
-		manager.setListener(claimer);
+		manager.setListener(sync ? this.withStartupSync(claimer, kind, sync) : claimer);
 		try {
 			await manager.start();
 		} catch (error) {
@@ -122,6 +140,8 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 			track(this.stoppingManagers, manager.stop());
 			throw error;
 		}
+		this.registeredKinds.add(kind);
+		if (this.periodicTimer === undefined && !this.stopped) this.armPeriodicTimer();
 	}
 
 	registerSource(kind: string, source: LeaseSource): void {
@@ -133,13 +153,93 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		const sync = this.syncs.get(kind);
 		if (!sync) throw new UnexpectedError(`Lease kind "${kind}" has no sync`);
 		if (scope === undefined) {
-			throw new UnexpectedError(`Full lease sync is not available for kind "${kind}"`);
+			await sync.syncAll();
+			return;
 		}
 		await sync.syncKeys(scope);
 	}
 
 	async status(kind: string, _keys: readonly string[]): Promise<LeaseStatus[]> {
 		throw new UnexpectedError(`Lease status is not available for kind "${kind}"`);
+	}
+
+	/** Passes the session events to the claimer and starts one full sync on the first session start of the registration. */
+	private withStartupSync(
+		claimer: LeaseClaimer,
+		kind: string,
+		sync: LeaseKindSync,
+	): LeaseSessionListener {
+		let started = false;
+		return {
+			onSessionStarted: (sessionId) => {
+				try {
+					claimer.onSessionStarted(sessionId);
+				} finally {
+					if (!started) {
+						started = true;
+						track(this.startupSyncs, this.runStartupSync(kind, sync));
+					}
+				}
+			},
+			onSessionRenewed: (sessionId) => claimer.onSessionRenewed(sessionId),
+			onSessionLost: (sessionId) => claimer.onSessionLost(sessionId),
+		};
+	}
+
+	private async runStartupSync(kind: string, sync: LeaseKindSync): Promise<void> {
+		try {
+			await sync.syncAll();
+		} catch (error) {
+			if (this.stopped) return;
+			// Registration must not fail here; a later full sync repairs the gap.
+			this.deps.logger.warn('Startup lease sync failed', { kind, error });
+		}
+	}
+
+	private armPeriodicTimer(): void {
+		// Several ticks per interval keep a pass at most about a fifth of an interval late; jitter keeps instances from ticking together.
+		const jitter = 1 + (Math.random() * 2 - 1) * FULL_PASS_JITTER;
+		const delayMs = ((this.deps.config.fullPassSeconds * 1000) / FULL_PASS_TICKS) * jitter;
+		this.periodicTimer = setTimeout(() => this.tickPeriodicPass(), delayMs);
+	}
+
+	private tickPeriodicPass(): void {
+		if (this.stopped) return;
+		this.armPeriodicTimer();
+		// A kind joins the pass only after its registration resolved.
+		for (const kind of this.registeredKinds) {
+			const sync = this.syncs.get(kind);
+			if (!sync || this.periodicKinds.has(kind)) continue;
+			this.periodicKinds.add(kind);
+			track(this.periodicPasses, this.runPeriodicPass(kind, sync));
+		}
+	}
+
+	/** Runs a full sync when this instance is the one that moves the kind's lastFullSyncAt. */
+	private async runPeriodicPass(kind: string, sync: LeaseKindSync): Promise<void> {
+		let writtenAt: Date | undefined;
+		try {
+			writtenAt = await this.deps.kinds.setAndFetchLastFullSyncAtIfDue(
+				kind,
+				this.deps.config.fullPassSeconds,
+				{},
+			);
+			if (writtenAt) await sync.syncAll();
+		} catch (error) {
+			if (writtenAt) await this.clearLastFullSyncAtIfUnchanged(kind, writtenAt);
+			if (this.stopped) return;
+			this.deps.logger.warn('Periodic lease sync failed', { kind, error });
+		} finally {
+			this.periodicKinds.delete(kind);
+		}
+	}
+
+	private async clearLastFullSyncAtIfUnchanged(kind: string, writtenAt: Date): Promise<void> {
+		try {
+			await this.deps.kinds.clearLastFullSyncAtIfUnchanged(kind, writtenAt, {});
+		} catch (error) {
+			this.deps.logger.warn('Failed to clear the last full lease sync time', { kind, error });
+		}
 	}
 
 	async stop(): Promise<void> {
@@ -149,10 +249,14 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 
 	private async shutDown(): Promise<void> {
 		this.stopped = true;
+		clearTimeout(this.periodicTimer);
+		this.periodicTimer = undefined;
 		// Claimers stop first, so holders release their leases while the session row still exists.
 		await Promise.allSettled([
 			...[...this.syncs.values()].map(async (sync) => await sync.stop()),
 			...[...this.claimers.values()].map(async (claimer) => await claimer.stop()),
+			...this.startupSyncs,
+			...this.periodicPasses,
 		]);
 		const stops = [...this.managers.values()].map(async (manager) => await manager.stop());
 		await Promise.allSettled([...stops, ...this.stoppingManagers]);

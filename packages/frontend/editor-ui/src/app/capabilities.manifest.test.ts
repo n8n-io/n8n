@@ -539,6 +539,28 @@ describe('registerShellCapabilities', () => {
 		});
 	});
 
+	describe('skillPicker', () => {
+		it('opens the skill modal of the agent builder for the target', async () => {
+			registerShellCapabilities();
+			const { AGENT_SKILL_MODAL_KEY } = await import('@/features/agents/constants');
+			const uiStore = mockedStore(useUIStore);
+			const onAttach = vi.fn();
+
+			await capabilityRegistry.use(capabilities.skillPicker).open({
+				target: 'mcp_server',
+				projectId: 'project-1',
+				listSkills: async () => [],
+				getAttachedSkills: () => [],
+				onAttach,
+			});
+
+			expect(uiStore.openModalWithData).toHaveBeenCalledWith({
+				name: AGENT_SKILL_MODAL_KEY,
+				data: expect.objectContaining({ projectId: 'project-1', pickerTarget: 'mcp_server' }),
+			});
+		});
+	});
+
 	describe('createSampleSubworkflow', () => {
 		it('creates a workflow from the sample sub-workflow with the name that the server picks', async () => {
 			registerShellCapabilities();

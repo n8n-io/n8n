@@ -1,5 +1,4 @@
 import { h } from 'vue';
-import { N8nLink } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import {
 	isDroppedNotification,
@@ -8,6 +7,7 @@ import {
 } from '@n8n/composables/useToast';
 import { useAiGatewayTopUp } from '@/app/composables/useAiGatewayTopUp';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
+import TopUpButton from '@/experiments/gatewayCreditsTopUpNudges/components/TopUpButton.vue';
 import { useWorkflowRunCosts } from '@/experiments/gatewayCreditsTopUpNudges/composables/useWorkflowRunCosts';
 import { useGatewayCreditsTopUpNudgesStore } from '@/experiments/gatewayCreditsTopUpNudges/stores/gatewayCreditsTopUpNudges.store';
 import { formatUsd, getBalanceLevel } from '@/experiments/gatewayCreditsTopUpNudges/utils/balance';
@@ -80,23 +80,15 @@ export function useLowBalanceRunToast() {
 			title: i18n.baseText('aiGateway.lowBalanceToast.title'),
 			message: h('div', [
 				h('p', getMessage(balance, runCost, averageRunCost)),
-				h(
-					N8nLink,
-					{
-						theme: 'text',
-						underline: true,
-						// An href makes the link reachable with the keyboard.
-						href: '#',
-						'data-test-id': 'ai-gateway-low-balance-toast-top-up',
-						'data-attr': 'ai-gateway-low-balance-toast-top-up',
-						onClick: (event: MouseEvent) => {
-							event.preventDefault();
-							closeToast();
-							void openTopUp({ source: 'canvas_run_toast' });
-						},
+				h(TopUpButton, {
+					size: 'medium',
+					'data-test-id': 'ai-gateway-low-balance-toast-top-up',
+					'data-attr': 'ai-gateway-low-balance-toast-top-up',
+					onClick: () => {
+						closeToast();
+						void openTopUp({ source: 'canvas_run_toast' });
 					},
-					() => i18n.baseText('aiGateway.topUpNudge.topUp'),
-				),
+				}),
 			]),
 			onClose: () => {
 				if (activeToast === handle) activeToast = null;

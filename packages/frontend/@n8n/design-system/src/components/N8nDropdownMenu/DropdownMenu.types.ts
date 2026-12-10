@@ -2,7 +2,7 @@ import type { DropdownMenuContentProps } from 'reka-ui';
 import type { InjectionKey, Ref } from 'vue';
 
 import type { IconSize } from '../../types';
-import type { IconOrEmoji } from '../N8nIconPicker/types';
+import type { IconOrEmoji } from '../../utils/iconOrEmoji';
 
 /** Injection key for passing portalTarget to nested DropdownMenuItem sub-menus */
 export const DropdownMenuPortalTargetKey: InjectionKey<Ref<string | HTMLElement | undefined>> =

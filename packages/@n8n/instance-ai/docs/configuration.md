@@ -19,14 +19,21 @@ still applies.
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
 | `N8N_INSTANCE_AI_ENABLED` | boolean | unset | Whether the n8n Assistant is on. When set, it overrides the choice in Settings > Assistant, and admins can't change it there. When unset, the choice in Settings > Assistant applies, and without one, it's off on the Enterprise plan and on for all other plans. |
-| `N8N_INSTANCE_AI_MODEL` | string | `anthropic/claude-opus-5-5` | LLM model in `provider/model` format for built-in providers, or a bare model name when `N8N_INSTANCE_AI_MODEL_URL` is set. The effective model must be non-empty for the agent to run successfully. To keep Opus 4.8: `anthropic/claude-opus-4-8`. Vertex models: `google-vertex/gemini-4-neon`, `google-vertex/claude-opus-5-5`, or `google-vertex-anthropic/claude-opus-5-5`. |
+| `N8N_INSTANCE_AI_MODEL` | string | `anthropic/claude-opus-5-5` | LLM model in `provider/model` format for built-in providers, or a bare model name when `N8N_INSTANCE_AI_MODEL_URL` is set. The effective model must be non-empty for the agent to run successfully. To keep Opus 4.8: `anthropic/claude-opus-4-8`. Vertex models: `google-vertex/gemini-4-neon`, `google-vertex/claude-opus-5-5`, or `google-vertex-anthropic/claude-opus-5-5`. Amazon Bedrock models: `aws-bedrock/<model ID, inference profile ID, or ARN>`. |
 | `N8N_INSTANCE_AI_MODEL_URL` | string | `''` | Base URL for an OpenAI-compatible endpoint (e.g. `http://localhost:1234/v1` for LM Studio). When set, model requests go to this URL instead of the built-in provider. An `openai/<model>` on a URL that is not OpenAI's own API gets no default reasoning effort, because the gateway behind the URL can serve any model. The model's own default applies. |
 | `N8N_INSTANCE_AI_MODEL_API_KEY` | string | `''` | Explicit API key for the environment-selected model. It works with built-in providers and custom endpoints. When it is empty, built-in providers can use their standard API-key environment variable. Some local endpoints do not require a key. |
-| `N8N_INSTANCE_AI_MODEL_HEADERS` | string | `''` | JSON object of extra HTTP headers for the environment-selected model, for example `{"x-team":"platform"}`. n8n sends them on every model request, the Settings check included. Google Vertex and OpenRouter models do not use them. An `openai/` model still sends a bearer key; to send a key in a named header with no bearer key, use a bare model name or a Custom Model Endpoint credential. A value that is not a JSON object is ignored, and so is an entry that is not a valid HTTP header. |
+| `N8N_INSTANCE_AI_MODEL_HEADERS` | string | `''` | JSON object of extra HTTP headers for the environment-selected model, for example `{"x-team":"platform"}`. n8n sends them on every model request, the Settings check included. Google Vertex, Amazon Bedrock, and OpenRouter models do not use them. An `openai/` model still sends a bearer key; to send a key in a named header with no bearer key, use a bare model name or a Custom Model Endpoint credential. A value that is not a JSON object is ignored, and so is an entry that is not a valid HTTP header. |
 | `N8N_INSTANCE_AI_UTILITY_MODEL` | string | `''` | Smaller model for background and helper calls: observational memory, thread titles, and the verification helpers (destructiveness classifier and simulation fixtures). Same format as `N8N_INSTANCE_AI_MODEL`. It runs on the main model's provider and credentials. When unset, an Anthropic main model uses `claude-haiku-5-5` and an OpenAI main model uses `gpt-6-luna`, but only when the main model calls the provider's own API. Other providers, custom base URLs, and pre-built clients use the main model. |
 | `N8N_INSTANCE_AI_VERTEX_PROJECT_ID` | string | `''` | Google Cloud project for `google-vertex/*` and `google-vertex-anthropic/*`. Falls back to `GOOGLE_VERTEX_PROJECT`, then `project_id` in the service-account JSON. |
 | `N8N_INSTANCE_AI_VERTEX_LOCATION` | string | `''` | Vertex location for `google-vertex/*` and `google-vertex-anthropic/*` (e.g. `global`, `us-east5`). Empty falls back to `GOOGLE_VERTEX_LOCATION`, then `global`. |
 | `N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON` | string | `''` | Service-account JSON for Vertex models. Required for `google-vertex/*`; omit for `google-vertex-anthropic/*` to use ADC (`gcloud auth application-default login`). |
+| `N8N_INSTANCE_AI_BEDROCK_REGION` | string | `''` | AWS region for `aws-bedrock/*` models, for example `us-east-1`. This variable turns on the Bedrock connection from the environment. When the `N8N_INSTANCE_AI_BEDROCK_*` variables are complete, they win over the model connection in Settings. When they are incomplete, n8n logs one warning and uses a model connection that was saved before: the one from Settings > Assistant, or else the user's own model credential. Without a saved connection, the model does not start. |
+| `N8N_INSTANCE_AI_BEDROCK_ACCESS_KEY_ID` / `N8N_INSTANCE_AI_BEDROCK_SECRET_ACCESS_KEY` | string | `''` | AWS access keys for Bedrock. Set both or neither. When both are empty, n8n uses the AWS identity of the host: AWS environment variables, an IAM role for a service account, EKS Pod Identity, an ECS task role, or an EC2 instance role. The host identity needs `N8N_AWS_SYSTEM_CREDENTIALS_ACCESS_ENABLED=true`. |
+| `N8N_INSTANCE_AI_BEDROCK_SESSION_TOKEN` | string | `''` | Session token for temporary access keys. |
+| `N8N_INSTANCE_AI_BEDROCK_ROLE_ARN` | string | `''` | IAM role that n8n assumes through STS before it calls Bedrock. The STS call uses the access keys, or the host identity when the keys are empty. A role needs `N8N_INSTANCE_AI_BEDROCK_EXTERNAL_ID`. n8n keeps the temporary credentials of the role until shortly before they expire. |
+| `N8N_INSTANCE_AI_BEDROCK_EXTERNAL_ID` | string | `''` | External ID for the STS call. Required with `N8N_INSTANCE_AI_BEDROCK_ROLE_ARN`. |
+| `N8N_INSTANCE_AI_BEDROCK_ROLE_SESSION_NAME` | string | `n8n-session` | Session name for the STS call. |
+| `N8N_INSTANCE_AI_BEDROCK_ENDPOINT` | string | `''` | Bedrock runtime endpoint that replaces the default endpoint, for example a VPC endpoint (PrivateLink). n8n replaces `{region}` with the region. The URL must use `http` or `https` and must not contain a user name or a password. |
 | `N8N_INSTANCE_AI_REASONING_EFFORT` | string | unset | Optional reasoning effort override (`none`/`minimal`/`low`/`medium`/`high`/`xhigh`/`max`). For `custom/*`, unset uses the known-model map in `src/utils/custom-model-defaults.ts`, and unresolved values omit reasoning. For OpenRouter, an explicit effort takes precedence; otherwise n8n sends `low`, `medium`, `high`, `xhigh`, or `max`, and omits `reasoning` when unset or unrecognized. For Gemini (`google/*` and `google-vertex/gemini-*`), an explicit effort takes precedence; otherwise n8n sends the configured value through AI SDK `reasoning`, and omits it when unset or unrecognized. |
 | `N8N_INSTANCE_AI_REPLAY_REASONING` | string | unset | Set to `conversation` to send a `custom/*` model the reasoning of earlier turns as well. Unset = reasoning is sent back within the current tool chain only. Use it when the model's chat template keeps earlier reasoning. |
 | `N8N_INSTANCE_AI_SUPPORTS_STRUCTURED_OUTPUTS` | string | unset | Optional `true`/`false` for `custom/*` structured-output support. Unset = known-model map; still unresolved = omit. |
@@ -169,6 +176,18 @@ of encrypted gateway headers. The Settings check and every model request of a ru
 (main, utility and judge model) send the same sign-in and headers. The endpoint must
 be OpenAI-compatible.
 
+For Amazon Bedrock, the model connection accepts an AWS credential (`aws`, access keys)
+or an AWS (Assume Role) credential (`awsAssumeRole`). The sign-in rules and the endpoint
+rules are the same as for the `N8N_INSTANCE_AI_BEDROCK_*` variables above. For Google
+Vertex AI, it accepts a Google Vertex AI credential (`googleVertexAiApi`): the email and
+the private key of a service account, a project ID, and a region. The
+`N8N_INSTANCE_AI_VERTEX_*` variables win over it: for a `google-vertex/*` model when they
+hold a service account and a project ID, and for a `google-vertex-anthropic/*` model
+when they hold a project ID. For both
+providers, the Settings check and every model request of a run (main, utility and judge
+model) use the same connection. Neither provider has a default utility model, so the main
+model does that work unless `N8N_INSTANCE_AI_UTILITY_MODEL` is set.
+
 The environment variables above remain the fallback when no provider connection is
 selected. The effective model name resolves as the instance setting, then the per-user
 preference, then `N8N_INSTANCE_AI_MODEL`. Cloud and proxy-managed deployments receive
@@ -293,6 +312,19 @@ N8N_INSTANCE_AI_MODEL=google-vertex/gemini-4-neon
 N8N_INSTANCE_AI_VERTEX_PROJECT_ID=my-gcp-project
 N8N_INSTANCE_AI_VERTEX_LOCATION=global
 N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON='{"type":"service_account",...}'
+
+# Direct Amazon Bedrock with access keys
+N8N_INSTANCE_AI_MODEL=aws-bedrock/<inference-profile-id>
+N8N_INSTANCE_AI_BEDROCK_REGION=us-east-1
+N8N_INSTANCE_AI_BEDROCK_ACCESS_KEY_ID=AKIA...
+N8N_INSTANCE_AI_BEDROCK_SECRET_ACCESS_KEY=...
+
+# Amazon Bedrock through an IAM role, assumed with the identity of the host
+N8N_AWS_SYSTEM_CREDENTIALS_ACCESS_ENABLED=true
+N8N_INSTANCE_AI_MODEL=aws-bedrock/<inference-profile-id>
+N8N_INSTANCE_AI_BEDROCK_REGION=us-east-1
+N8N_INSTANCE_AI_BEDROCK_ROLE_ARN=arn:aws:iam::123456789012:role/n8n-bedrock
+N8N_INSTANCE_AI_BEDROCK_EXTERNAL_ID=...
 
 # Observational memory tuning
 N8N_INSTANCE_AI_OBSERVER_MESSAGE_TOKENS=30000

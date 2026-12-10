@@ -164,6 +164,8 @@ const props = withDefaults(
 		 * new chat gets its first message, and shows that message right away when sent.
 		 */
 		centerEmptyState?: boolean;
+		/** Slides the composer from the centered empty state to the bottom on the first send. */
+		animateComposerMove?: boolean;
 		budgetCards?: boolean;
 		/**
 		 * Persists a raised budget cap. Omitted when the user cannot edit the
@@ -239,6 +241,7 @@ const props = withDefaults(
 		channel: 'chat',
 		chatMode: undefined,
 		centerEmptyState: false,
+		animateComposerMove: false,
 		budgetCards: false,
 		increaseBudget: undefined,
 		clientContext: undefined,
@@ -1374,19 +1377,41 @@ watch(
 	{ flush: 'post' },
 );
 
+function composerElement(): Element | undefined {
+	const composer: unknown = chatInput.value?.$el;
+	return composer instanceof Element ? composer : undefined;
+}
+
+function slideComposerFrom(fromTop: number) {
+	const composer = composerElement();
+	if (typeof composer?.animate !== 'function') return;
+	if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+	const offset = fromTop - composer.getBoundingClientRect().top;
+	if (offset === 0) return;
+	const styles = getComputedStyle(composer);
+	composer.animate([{ transform: `translateY(${offset}px)` }, { transform: 'translateY(0)' }], {
+		duration: Number.parseFloat(styles.getPropertyValue('--duration--snappy')) || 200,
+		easing: styles.getPropertyValue('--easing--ease-out').trim() || 'ease-out',
+	});
+}
+
 /**
  * The first send moves the composer from the centered empty state into the
- * scroll area, which mounts a new input. Keep focus on the new input.
+ * scroll area, which mounts a new input. The `pre` flush reads the old input
+ * before it unmounts, so the new input keeps focus and can slide from there.
  */
 watch(
 	isCenteredEmpty,
 	async (centered, wasCentered) => {
 		if (centered || !wasCentered) return;
-		const composer: unknown = chatInput.value?.$el;
-		if (!(composer instanceof Element) || !composer.contains(document.activeElement)) return;
+		const composer = composerElement();
+		if (!composer) return;
+		const hadFocus = composer.contains(document.activeElement);
+		const fromTop = composer.getBoundingClientRect().top;
 		await nextTick();
 		if (disposed) return;
-		focusInput({ preventScroll: true });
+		if (hadFocus) focusInput({ preventScroll: true });
+		if (props.animateComposerMove) slideComposerFrom(fromTop);
 	},
 	{ flush: 'pre' },
 );

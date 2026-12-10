@@ -144,17 +144,16 @@ const handleIgnoreClick = (actionId: string) => {
 								>
 									{{ t('generic.moreInfo') }}
 								</N8nLink>
-								<N8nLink
+								<!-- A button that looks like a link: it runs the action and opens no page. -->
+								<button
 									v-if="action.actionLabel"
-									size="small"
-									theme="text"
-									underline
-									href="#"
+									type="button"
+									:class="$style.actionLabel"
 									data-test-id="suggested-action-label"
-									@click.prevent.stop="handleActionClick(action)"
+									@click.stop="handleActionClick(action)"
 								>
 									{{ action.actionLabel }}
-								</N8nLink>
+								</button>
 							</N8nText>
 						</div>
 					</div>
@@ -184,6 +183,20 @@ const handleIgnoreClick = (actionId: string) => {
 </template>
 
 <style lang="scss" module>
+.actionLabel {
+	padding: 0;
+	border: none;
+	background: none;
+	font: inherit;
+	color: var(--color--text);
+	text-decoration: underline;
+	cursor: pointer;
+
+	&:hover {
+		color: var(--color--primary);
+	}
+}
+
 .triggerContainer {
 	display: inline-block;
 	position: relative;

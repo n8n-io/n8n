@@ -1,5 +1,5 @@
-import type { IconColor, IconSize } from '../../types/icon';
-import { type IconName } from '../N8nIcon/icons';
+import type { IconColor, IconSize } from '../types/icon';
+import { type IconName } from '../components/N8nIcon/icons';
 
 export type IconOrEmoji =
 	| {

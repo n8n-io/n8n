@@ -73,7 +73,7 @@ describe('DeleteInstanceRoleModal', () => {
 	it('should reflect the chosen role in the confirm label and emit on confirm', async () => {
 		const { findByTestId, getByTestId, getByText, emitted } = renderComponent();
 
-		// N8nSelect (ElSelect): open the dropdown, then pick the option.
+		// N8nSelect2: open the dropdown, then pick the option.
 		await userEvent.click(await findByTestId('reassign-role-select'));
 		await waitFor(() => expect(getByText('Admin')).toBeInTheDocument());
 		// The option is teleported to body. jsdom does not apply the dialog's

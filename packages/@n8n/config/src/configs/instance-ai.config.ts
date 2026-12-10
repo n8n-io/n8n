@@ -58,7 +58,7 @@ export class InstanceAiConfig {
 	modelApiKey: string = '';
 
 	/**
-	 * Extra HTTP headers that n8n sends with every request to the Assistant's model when you set the model with environment variables, as a JSON object of header names and values, for example `{"x-team":"platform","x-env":"prod"}`. Use it when a gateway in front of the model needs headers to accept or route a request. n8n doesn't send them for Google Vertex or OpenRouter models, or for a model connection saved in Settings, and it ignores a value that isn't a JSON object and an entry that isn't a valid HTTP header.
+	 * Extra HTTP headers that n8n sends with every request to the Assistant's model when you set the model with environment variables, as a JSON object of header names and values, for example `{"x-team":"platform","x-env":"prod"}`. Use it when a gateway in front of the model needs headers to accept or route a request. n8n doesn't send them for Google Vertex, Amazon Bedrock, or OpenRouter models, or for a model connection saved in Settings, and it ignores a value that isn't a JSON object and an entry that isn't a valid HTTP header.
 	 */
 	@Env('N8N_INSTANCE_AI_MODEL_HEADERS')
 	modelHeaders: string = '';
@@ -92,6 +92,51 @@ export class InstanceAiConfig {
 	 */
 	@Env('N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON')
 	vertexServiceAccountJson: string = '';
+
+	/**
+	 * AWS region of Amazon Bedrock for an `aws-bedrock/*` model, for example `us-east-1`.
+	 * When you set it and the other `N8N_INSTANCE_AI_BEDROCK_*` variables are complete, n8n connects to Bedrock with them instead of the model connection in Settings > Assistant.
+	 * When they're incomplete, n8n logs a warning and uses a model connection that was saved before. Without a saved connection, the model doesn't start.
+	 */
+	@Env('N8N_INSTANCE_AI_BEDROCK_REGION')
+	bedrockRegion: string = '';
+
+	/**
+	 * AWS access key ID for an `aws-bedrock/*` model. Set it together with `N8N_INSTANCE_AI_BEDROCK_SECRET_ACCESS_KEY`.
+	 * When both are unset, n8n uses the AWS identity of the host, which needs `N8N_AWS_SYSTEM_CREDENTIALS_ACCESS_ENABLED` set to `true`.
+	 */
+	@Env('N8N_INSTANCE_AI_BEDROCK_ACCESS_KEY_ID')
+	bedrockAccessKeyId: string = '';
+
+	/** AWS secret access key that goes with `N8N_INSTANCE_AI_BEDROCK_ACCESS_KEY_ID`. */
+	@Env('N8N_INSTANCE_AI_BEDROCK_SECRET_ACCESS_KEY')
+	bedrockSecretAccessKey: string = '';
+
+	/** AWS session token for temporary access keys in `N8N_INSTANCE_AI_BEDROCK_ACCESS_KEY_ID`. */
+	@Env('N8N_INSTANCE_AI_BEDROCK_SESSION_TOKEN')
+	bedrockSessionToken: string = '';
+
+	/**
+	 * ARN of an IAM role that n8n assumes to call Amazon Bedrock, for example `arn:aws:iam::123456789012:role/n8n-bedrock`.
+	 * n8n assumes it with the access keys, or with the AWS identity of the host when the keys are unset. A role also needs `N8N_INSTANCE_AI_BEDROCK_EXTERNAL_ID`.
+	 */
+	@Env('N8N_INSTANCE_AI_BEDROCK_ROLE_ARN')
+	bedrockRoleArn: string = '';
+
+	/** External ID that n8n sends when it assumes the role in `N8N_INSTANCE_AI_BEDROCK_ROLE_ARN`. */
+	@Env('N8N_INSTANCE_AI_BEDROCK_EXTERNAL_ID')
+	bedrockExternalId: string = '';
+
+	/** Session name that n8n uses when it assumes the role in `N8N_INSTANCE_AI_BEDROCK_ROLE_ARN`. */
+	@Env('N8N_INSTANCE_AI_BEDROCK_ROLE_SESSION_NAME')
+	bedrockRoleSessionName: string = 'n8n-session';
+
+	/**
+	 * Bedrock runtime endpoint that n8n uses instead of the default one, for example a VPC endpoint (PrivateLink).
+	 * n8n replaces `{region}` with the region. The URL must use `http` or `https` and can't contain a user name or password.
+	 */
+	@Env('N8N_INSTANCE_AI_BEDROCK_ENDPOINT')
+	bedrockEndpoint: string = '';
 
 	/** Comma-separated name=url pairs for MCP servers (e.g. "github=https://mcp.github.com/sse"). */
 	@Env('N8N_INSTANCE_AI_MCP_SERVERS')

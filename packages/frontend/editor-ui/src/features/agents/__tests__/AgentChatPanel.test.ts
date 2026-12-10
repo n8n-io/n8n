@@ -507,6 +507,7 @@ describe('AgentChatPanel', () => {
 			}) => Promise<boolean>;
 			channel: AgentChatChannel;
 			centerEmptyState: boolean;
+			animateComposerMove: boolean;
 			newSession: boolean;
 			clientContext: (message: { text: string }) => Record<string, unknown> | undefined;
 			placeholder: string;
@@ -973,6 +974,28 @@ describe('AgentChatPanel', () => {
 			expect(isCentered(wrapper)).toBe(true);
 			expect(wrapper.find('[data-testid="empty-state-stub"]').exists()).toBe(true);
 		});
+
+		it.each([true, false])(
+			'keeps focus on the composer when the first send moves it to the bottom (animated: %s)',
+			async (animateComposerMove) => {
+				sendMessageMock.mockReturnValue(new Promise(() => {}));
+				const wrapper = mountPanel(
+					{ centerEmptyState: true, animateComposerMove, newSession: true },
+					document.body,
+				);
+				try {
+					wrapper.get('textarea').element.focus();
+
+					(wrapper.vm as unknown as PanelVm).sendMessageFromOutside('hello agent');
+					await flushPromises();
+
+					expect(isCentered(wrapper)).toBe(false);
+					expect(document.activeElement).toBe(wrapper.get('textarea').element);
+				} finally {
+					wrapper.unmount();
+				}
+			},
+		);
 
 		it('hides the empty state while the history loads in other hosts', () => {
 			isLoadingHistoryMock.value = true;

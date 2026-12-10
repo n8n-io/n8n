@@ -94,12 +94,12 @@ describe('LowBalanceHeaderNotice', () => {
 			total: 2,
 		});
 
-		const { findByText, getByText } = setUp();
+		const { findByText, getByRole } = setUp();
 
 		expect(await findByText('About 3 runs left')).toBeInTheDocument();
-		// An href makes the link reachable with the keyboard.
-		expect(getByText('Top up').closest('a')).toHaveAttribute('href', '#');
-		await userEvent.click(getByText('Top up'));
+		// A real button, so the keyboard can start the top-up.
+		getByRole('button', { name: 'Top up' }).focus();
+		await userEvent.keyboard('{Enter}');
 		expect(openTopUpMock).toHaveBeenCalledWith({ source: 'editor_header' });
 		expect(trackMock).toHaveBeenCalledWith(
 			TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_TOP_UP_NUDGE_EXPOSED,
