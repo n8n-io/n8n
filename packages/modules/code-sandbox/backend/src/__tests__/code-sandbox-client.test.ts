@@ -1,5 +1,11 @@
+import { CODE_TASK_CONTRACT_VERSION, type CodeTaskResult } from '@n8n/code-task-contract';
 import type { CodeSandboxConfig } from '@n8n/config';
-import { SandboxClient, SandboxServiceError, type CodeTaskEvent } from '@n8n/sandbox-client';
+import {
+	SandboxClient,
+	SandboxServiceError,
+	type CodeTaskDoneEvent,
+	type CodeTaskEvent,
+} from '@n8n/sandbox-client';
 
 import { CodeSandboxClient } from '../code-sandbox-client';
 import { CodeTaskOutcomeUnknownError } from '../task-outcome';
@@ -51,14 +57,29 @@ describe('CodeSandboxClient.runTask', () => {
 
 	afterEach(() => vi.restoreAllMocks());
 
-	it('asks the sandbox for the configured timeout and an inline result up to the max size that n8n reads', async () => {
-		const done: CodeTaskEvent = { type: 'done', taskId: 't1', result: null, outputs: [] };
+	const success: CodeTaskResult = {
+		version: CODE_TASK_CONTRACT_VERSION,
+		status: 'success',
+		result: [{ json: { id: 1 } }],
+		console: { entries: [] },
+	};
+	const content = Buffer.from(JSON.stringify(success));
+	const inlineDone: CodeTaskDoneEvent = {
+		type: 'done',
+		taskId: 't1',
+		result: success,
+		outputs: [{ path: 'result.json', size: content.length }],
+	};
+
+	function mockTaskEvents(...taskEvents: CodeTaskEvent[]) {
 		async function* events(): AsyncGenerator<CodeTaskEvent, void, undefined> {
-			yield done;
+			yield* taskEvents;
 		}
-		const runCodeTask = vi
-			.spyOn(SandboxClient.prototype, 'runCodeTask')
-			.mockResolvedValue(events());
+		return vi.spyOn(SandboxClient.prototype, 'runCodeTask').mockResolvedValue(events());
+	}
+
+	it('asks the sandbox for the configured timeout and an inline result up to the max size that n8n reads', async () => {
+		const runCodeTask = mockTaskEvents(inlineDone);
 
 		await new CodeSandboxClient(config).runTask('sbx', 't1', taskInput);
 
@@ -67,6 +88,36 @@ describe('CodeSandboxClient.runTask', () => {
 			expect.objectContaining({
 				spec: { taskId: 't1', timeoutMs: 120_000, inlineResultMaxBytes: MAX_INLINE_RESULT_BYTES },
 			}),
+		);
+	});
+
+	it('returns the inline result of a finished task', async () => {
+		mockTaskEvents(inlineDone);
+
+		const outcome = await new CodeSandboxClient(config).runTask('sbx', 't1', taskInput);
+
+		expect(outcome).toEqual({ type: 'done', result: success });
+	});
+
+	it('returns the error event of a failed task', async () => {
+		const failure: CodeTaskEvent = {
+			type: 'error',
+			taskId: 't1',
+			code: 'crashed',
+			message: 'out of memory',
+		};
+		mockTaskEvents(failure);
+
+		await expect(new CodeSandboxClient(config).runTask('sbx', 't1', taskInput)).resolves.toBe(
+			failure,
+		);
+	});
+
+	it('fails when the result of a finished task is not valid', async () => {
+		mockTaskEvents({ ...inlineDone, result: { status: 'success' } });
+
+		await expect(new CodeSandboxClient(config).runTask('sbx', 't1', taskInput)).rejects.toThrow(
+			'Invalid code task result file',
 		);
 	});
 

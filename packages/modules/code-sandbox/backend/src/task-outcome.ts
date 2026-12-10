@@ -1,7 +1,16 @@
+import type { CodeTaskResult } from '@n8n/code-task-contract';
 import { OperationalError } from '@n8n/errors';
 import type { CodeTaskDoneEvent, CodeTaskErrorEvent, CodeTaskEvent } from '@n8n/sandbox-client';
 
-export type CodeTaskOutcome = CodeTaskDoneEvent | CodeTaskErrorEvent;
+export type CodeTaskTerminalEvent = CodeTaskDoneEvent | CodeTaskErrorEvent;
+
+/** A finished task with the valid content of its result file. */
+export interface CodeTaskDone {
+	type: 'done';
+	result: CodeTaskResult;
+}
+
+export type CodeTaskOutcome = CodeTaskDone | CodeTaskErrorEvent;
 
 /** The task stream ended before a `done` or `error` event, so the task may or may not have run! */
 export class CodeTaskOutcomeUnknownError extends OperationalError {
@@ -13,7 +22,7 @@ export class CodeTaskOutcomeUnknownError extends OperationalError {
 export async function readTaskOutcome(
 	events: AsyncIterable<CodeTaskEvent>,
 	signal?: AbortSignal,
-): Promise<CodeTaskOutcome> {
+): Promise<CodeTaskTerminalEvent> {
 	try {
 		for await (const event of events) {
 			if (event.type === 'done' || event.type === 'error') return event;
