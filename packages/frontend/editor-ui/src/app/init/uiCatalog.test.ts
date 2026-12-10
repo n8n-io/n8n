@@ -1,7 +1,8 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { i18n, setLanguage } from '@n8n/i18n';
+import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { loadUiCatalog } from '@/app/init/uiCatalog';
+import { applyLocale, loadUiCatalog } from '@/app/init/uiCatalog';
 
 describe('loadUiCatalog()', () => {
 	const fetchMock = vi.fn<typeof fetch>();
@@ -75,5 +76,55 @@ describe('loadUiCatalog()', () => {
 
 		await expect(loadUiCatalog('de')).resolves.toBeUndefined();
 		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	describe('applyLocale()', () => {
+		beforeEach(() => {
+			useSettingsStore().settings.availableLocales = [
+				{ code: 'en' },
+				{ code: 'de', uiCatalogUrl: 'locales/de.6fa8ce5ab2f85192.json' },
+				{ code: 'fr', uiCatalogUrl: 'locales/fr.0e5bd3f1d1a8c2b4.json' },
+			];
+			useRootStore().setDefaultLocale('de');
+			fetchMock.mockImplementation(
+				async (url) =>
+					new Response(
+						String(url).includes('/fr.')
+							? '{"generic.save":"Enregistrer"}'
+							: '{"generic.save":"Speichern"}',
+					),
+			);
+		});
+
+		it('shows the language of the user', async () => {
+			await applyLocale('fr');
+
+			expect(i18n.baseText('generic.save')).toBe('Enregistrer');
+		});
+
+		it.each([
+			['the user has no language', undefined],
+			['the language of the user is not available', 'es'],
+		])('shows the default language when %s', async (_, userLocale) => {
+			await applyLocale(userLocale);
+
+			expect(i18n.baseText('generic.save')).toBe('Speichern');
+		});
+
+		it('shows English for the language "en" after another language', async () => {
+			await applyLocale('fr');
+
+			await applyLocale('en');
+
+			expect(i18n.baseText('generic.save')).toBe('Save');
+		});
+
+		it('sends no request for the language that the editor already shows', async () => {
+			await applyLocale('fr');
+
+			await applyLocale('fr');
+
+			expect(fetchMock).toHaveBeenCalledTimes(1);
+		});
 	});
 });
