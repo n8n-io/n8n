@@ -7,13 +7,14 @@ export interface LeaseTimings {
 	leaseSeconds: number;
 	renewSeconds: number;
 	marginSeconds: number;
+	handoverSeconds: number;
 }
 
 export function assertLeaseTimings(
 	timings: LeaseTimings,
 	leaseName = 'N8N_LEASES_LEASE_SECONDS',
 ): void {
-	const { leaseSeconds, renewSeconds, marginSeconds } = timings;
+	const { leaseSeconds, renewSeconds, marginSeconds, handoverSeconds } = timings;
 
 	if (leaseSeconds < 8) {
 		throw new UserError(`${leaseName} must be at least 8 seconds, got ${leaseSeconds}`);
@@ -21,6 +22,12 @@ export function assertLeaseTimings(
 	if (leaseSeconds > MAX_LEASE_SECONDS) {
 		throw new UserError(
 			`${leaseName} must be at most ${MAX_LEASE_SECONDS} seconds, got ${leaseSeconds}`,
+		);
+	}
+	// A holder whose renewals stop aborts at its session deadline, which must come before another instance may claim its revoked leases.
+	if (leaseSeconds > handoverSeconds) {
+		throw new UserError(
+			`${leaseName} must be at most ${handoverSeconds} seconds, which is N8N_LEASES_HANDOVER_SECONDS, got ${leaseSeconds}`,
 		);
 	}
 	const maxRenewSeconds = Math.floor((leaseSeconds - marginSeconds) / 3);

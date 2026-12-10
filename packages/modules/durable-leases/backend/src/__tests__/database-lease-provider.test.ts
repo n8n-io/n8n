@@ -33,6 +33,7 @@ describe('DatabaseLeaseProvider', () => {
 		backoffMaxSeconds: 300,
 		syncLockSeconds: 30,
 		fullPassSeconds: 300,
+		handoverSeconds: 30,
 	});
 	const options: LeaseKindOptions = { startTimeoutSeconds: 60, maxFailedStarts: 5 };
 	const hold = async () => {};
@@ -95,7 +96,7 @@ describe('DatabaseLeaseProvider', () => {
 		vi.useRealTimers();
 	});
 
-	it.each([7, 19, 2_147_484])(
+	it.each([7, 19, 31, 2_147_484])(
 		'rejects a kind whose lease length of %s seconds breaks a timing rule, and starts no session',
 		async (leaseSeconds) => {
 			await expect(

@@ -185,6 +185,7 @@ describe('DurableLeaseService', () => {
 	});
 
 	it.each([
+		['a lease length above the hand-over', { leaseSeconds: 31 }, 'N8N_LEASES_LEASE_SECONDS'],
 		[
 			'a longest claim poll wait above the shortest renewal wait',
 			{ claimPollMs: 3751 },
@@ -216,6 +217,7 @@ describe('DurableLeaseService', () => {
 	});
 
 	it.each([
+		['a lease length equal to the hand-over', { leaseSeconds: 30 }],
 		['a longest claim poll wait equal to the shortest renewal wait', { claimPollMs: 3750 }],
 		[
 			'a claim poll equal to the renewal interval when neither wait varies',
