@@ -1331,8 +1331,10 @@ async function hasCommit(git: SimpleGit, commitSha: string): Promise<boolean> {
 	}
 }
 
-/** Parses `ls-tree -r -l -z`. Like a package folder on disk, the tree may hold only regular files. */
-/** With `select`, it checks and returns only the entries that `select` keeps. */
+/**
+ * Parses `ls-tree -r -l -z`. Like a package folder on disk, the tree may hold only regular files.
+ * With `select`, it checks and returns only the entries that `select` keeps.
+ */
 function parseTreeEntries(
 	output: string,
 	directory: string,

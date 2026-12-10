@@ -1636,7 +1636,10 @@ export class PromotionsService {
 		};
 	}
 
-	/** Where a commit of the branch holds the projects, workflows and credentials. */
+	/**
+	 * Where a commit of the branch holds the projects, workflows and credentials. The file list
+	 * refuses a symlink or a submodule anywhere in the package, which a promotion never writes.
+	 */
 	private async readBranchIndexAtCommit(
 		input: PromotionOperationInput,
 		branchName: string,
