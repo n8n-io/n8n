@@ -331,6 +331,13 @@ export const CLARIFY_PUBLISHING_EXPERIMENT = createExperiment('169_clarify_publi
 // EOF Experiment cleanup
 
 export const FORCE_FIRST_WORKFLOW_EXPERIMENT = createExperiment('151_force_first_workflow');
+/**
+ * Carries the micro surveys (short in-app surveys and messages) in its payload.
+ * It is a long-lived setting, not an A/B test: it assigns no treatment, so it is
+ * not in EXPERIMENTS_TO_TRACK, and it is only a name, with no variants. The survey
+ * builder creates the flag in PostHog.
+ */
+export const MICRO_SURVEYS_EXPERIMENT = { name: 'micro_surveys' } as const;
 
 export const EXPERIMENTS_TO_TRACK = [
 	GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT.name,
@@ -403,10 +410,3 @@ export const EXPERIMENTS_TO_TRACK = [
 	CLARIFY_PUBLISHING_EXPERIMENT.name,
 	// EOF Experiment cleanup
 ];
-
-/**
- * Carries the micro surveys (short in-app surveys and messages) in its payload.
- * It is a long-lived setting, not an A/B test: it assigns no treatment, so it is
- * not in EXPERIMENTS_TO_TRACK. The survey builder creates the flag in PostHog.
- */
-export const MICRO_SURVEYS_EXPERIMENT = createExperiment('micro_surveys');

@@ -106,6 +106,7 @@ const linkLabel = computed(() => {
 
 const answer = ref('');
 const answerHintId = useId();
+const pickAllHintId = useId();
 /** Options picked so far on a choice step that takes several. */
 const picked = ref<string[]>([]);
 /** Set once per step, so a shuffled order stays the same while the step shows. */
@@ -149,8 +150,9 @@ let returnFocusTo: HTMLElement | null = null;
 
 function onFocusIn(event: FocusEvent) {
 	store.interact();
+	// Each time focus enters from outside, remember the latest place it came from.
 	const from = event.relatedTarget;
-	if (!returnFocusTo && from instanceof HTMLElement && !surfaceRef.value?.contains(from)) {
+	if (from instanceof HTMLElement && !surfaceRef.value?.contains(from)) {
 		returnFocusTo = from;
 	}
 }
@@ -165,6 +167,10 @@ watch(survey, async (current, previous) => {
 	target.focus();
 });
 
+// Element Plus class names of n8n's toasts, in one place: a rename breaks only these.
+const TOAST = 'body > .el-notification';
+const TOAST_IN_RIGHT_CORNER = '.el-notification.right';
+
 // n8n's other messages (toasts) use the same corner. The survey sits above them,
 // so neither hides the other. A survey never starts while an error message shows.
 const toastsHeight = ref(0);
@@ -172,7 +178,7 @@ let toastObserver: MutationObserver | undefined;
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
 function measureToasts() {
-	const tops = [...document.querySelectorAll<HTMLElement>('.el-notification.right')]
+	const tops = [...document.querySelectorAll<HTMLElement>(TOAST_IN_RIGHT_CORNER)]
 		.map((toast) => toast.getBoundingClientRect())
 		.filter((rect) => rect.height > 0 && rect.top > window.innerHeight / 2)
 		.map((rect) => rect.top);
@@ -189,7 +195,7 @@ function onToastsChange() {
 // Toasts are direct children of the page body, and they move by their inline style.
 // So watch only those: the canvas changes styles all the time while the user works.
 function watchToasts() {
-	for (const toast of document.querySelectorAll('body > .el-notification')) {
+	for (const toast of document.querySelectorAll(TOAST)) {
 		toastObserver?.observe(toast, { attributes: true, attributeFilter: ['style'] });
 	}
 }
@@ -277,6 +283,7 @@ const surfaceStyle = computed(() =>
 							:class="$style.score"
 							:label="String(score)"
 							:data-test-id="`micro-survey-score-${score}`"
+							data-attr="micro-survey-score"
 							@click="store.respond(score)"
 						/>
 					</div>
@@ -315,9 +322,7 @@ const surfaceStyle = computed(() =>
 							variant="solid"
 							size="small"
 							:label="
-								store.isLastStep
-									? i18n.baseText('microSurvey.text.send')
-									: i18n.baseText('generic.next')
+								store.isLastStep ? i18n.baseText('microSurvey.send') : i18n.baseText('generic.next')
 							"
 							:disabled="!answer.trim()"
 							data-test-id="micro-survey-send"
@@ -328,7 +333,7 @@ const surfaceStyle = computed(() =>
 							v-if="!step.required"
 							variant="ghost"
 							size="small"
-							:label="i18n.baseText('microSurvey.text.skip')"
+							:label="i18n.baseText('microSurvey.skip')"
 							data-test-id="micro-survey-skip"
 							data-attr="micro-survey-skip"
 							@click="store.skipStep"
@@ -352,33 +357,39 @@ const surfaceStyle = computed(() =>
 							:class="$style.choice"
 							:label="option.label"
 							:data-test-id="`micro-survey-choice-${index}`"
+							data-attr="micro-survey-choice"
 							@click="store.respondChoice([option.value])"
 						/>
 					</div>
 					<template v-else>
-						<N8nText size="small" color="text-light" :class="$style.choiceHint">
+						<N8nText :id="pickAllHintId" size="small" color="text-light" :class="$style.choiceHint">
 							{{ i18n.baseText('microSurvey.choice.pickAll') }}
 						</N8nText>
-						<div :class="$style.choices" role="group" :aria-label="step.question">
+						<div
+							:class="$style.choices"
+							role="group"
+							:aria-label="step.question"
+							:aria-describedby="pickAllHintId"
+						>
 							<N8nCheckbox
 								v-for="(option, index) in choiceOptions"
 								:key="option.value"
 								:model-value="picked.includes(option.value)"
 								:label="option.label"
 								:data-test-id="`micro-survey-choice-${index}`"
+								data-attr="micro-survey-choice"
 								@update:model-value="togglePick(option.value, $event)"
 							/>
 						</div>
 					</template>
+					<!-- Send stays off until something is picked, like on the open question. -->
 					<div v-if="step.multiple || !step.required" :class="$style.actions">
 						<N8nButton
 							v-if="step.multiple"
 							variant="solid"
 							size="small"
 							:label="
-								store.isLastStep
-									? i18n.baseText('microSurvey.text.send')
-									: i18n.baseText('generic.next')
+								store.isLastStep ? i18n.baseText('microSurvey.send') : i18n.baseText('generic.next')
 							"
 							:disabled="picked.length === 0"
 							data-test-id="micro-survey-send"
@@ -389,7 +400,7 @@ const surfaceStyle = computed(() =>
 							v-if="!step.required"
 							variant="ghost"
 							size="small"
-							:label="i18n.baseText('microSurvey.text.skip')"
+							:label="i18n.baseText('microSurvey.skip')"
 							data-test-id="micro-survey-skip"
 							data-attr="micro-survey-skip"
 							@click="store.skipStep"

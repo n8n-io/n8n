@@ -20,7 +20,7 @@ export const EXPRESSION_EDITOR_PARSER_TIMEOUT = 15_000; // ms
 export const CLOUD_TRIAL_CHECK_INTERVAL = 5000;
 
 /** Time for n8n's toasts to finish moving, so the micro survey card can sit above them. */
-export const MICRO_SURVEY_TOAST_SETTLE_DURATION = 400;
+export const MICRO_SURVEY_TOAST_SETTLE_DURATION = 400; // ms
 
 /**
  * Units of time in milliseconds

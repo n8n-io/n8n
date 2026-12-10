@@ -42,6 +42,9 @@ export const MICRO_SURVEY_FEEDBACK_MAX_LENGTH = 500;
 /** Linked from every survey card. */
 export const PRIVACY_POLICY_URL = 'https://n8n.io/legal/privacy';
 
+/** Longest option of a choice step: about what fits on one line of the card. */
+export const MICRO_SURVEY_MAX_OPTION_LENGTH = 40;
+
 /** Value of the "Other" option in answers and in `showIf.choices`. */
 export const MICRO_SURVEY_OTHER_CHOICE = '$other';
 
@@ -93,7 +96,8 @@ const choiceStepSchema = z
 	.object({
 		type: z.literal('choice'),
 		question: z.string().min(1),
-		options: z.array(z.string().trim().min(1).max(80)).min(2).max(6),
+		// One line on the card: an option button does not wrap its label.
+		options: z.array(z.string().trim().min(1).max(MICRO_SURVEY_MAX_OPTION_LENGTH)).min(2).max(6),
 		/** When true, the user can pick several options and then moves on. */
 		multiple: z.boolean().default(false),
 		/** Adds an "Other" option, always last. A later text step can ask what. */
@@ -162,7 +166,14 @@ const VERSION_PATTERN = /^\d+\.\d+\.\d+$/;
 
 // A day ("2026-12-31") or a full time with a time zone ("2026-12-31T18:00:00Z").
 // A time without a zone would mean a different moment in each browser.
-const dateSchema = z.union([z.string().date(), z.string().datetime({ offset: true })]);
+// The offset must have a colon ("+01:00"): browsers do not all read "+0100" alike.
+const dateSchema = z.union([
+	z.string().date(),
+	z
+		.string()
+		.datetime({ offset: true })
+		.regex(/(Z|[+-]\d{2}:\d{2})$/),
+]);
 
 const DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -173,6 +184,15 @@ const DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 function toTime(value: string, edge: 'start' | 'end'): number {
 	if (!DAY_ONLY.test(value)) return Date.parse(value);
 	return Date.parse(edge === 'start' ? `${value}T00:00:00Z` : `${value}T23:59:59.999Z`);
+}
+
+/** Survey keys that older payloads can still have. They no longer do anything. */
+const RETIRED_SURVEY_KEYS = ['teaser'];
+
+function withoutRetiredKeys(entry: Record<string, unknown>): Record<string, unknown> {
+	return Object.fromEntries(
+		Object.entries(entry).filter(([key]) => !RETIRED_SURVEY_KEYS.includes(key)),
+	);
 }
 
 export type MicroSurveyStep = z.infer<typeof stepSchema>;
@@ -253,6 +273,25 @@ const surveySchema = z
 				});
 			}
 		});
+
+		// "Experienced users only" means accounts 30+ days old and activated, so these
+		// filters would leave nobody. The survey builder checks the same.
+		if (survey.experiencedUsersOnly) {
+			if (survey.maxAccountAgeDays !== undefined && survey.maxAccountAgeDays < 30) {
+				ctx.addIssue({
+					code: z.ZodIssueCode.custom,
+					path: ['maxAccountAgeDays'],
+					message: 'experiencedUsersOnly needs accounts 30 or more days old',
+				});
+			}
+			if (survey.activated === false) {
+				ctx.addIssue({
+					code: z.ZodIssueCode.custom,
+					path: ['activated'],
+					message: 'experiencedUsersOnly needs activated users',
+				});
+			}
+		}
 
 		if (
 			survey.minAccountAgeDays !== undefined &&
@@ -342,14 +381,21 @@ export type MicroSurveysConfig = {
  * Converts the first payload format (one question plus a `followUp`) to steps,
  * so surveys saved in that format keep working.
  */
-function toStepsFormat(entry: unknown): unknown {
-	if (!isRecord(entry) || 'steps' in entry || typeof entry.question !== 'string') return entry;
+function toStepsFormat(input: unknown): unknown {
+	if (!isRecord(input)) return input;
+	// The strict schema rejects unknown keys, so drop the retired ones first.
+	const entry = withoutRetiredKeys(input);
+	if ('steps' in entry || typeof entry.question !== 'string') return entry;
 
 	const { question, scale, lowLabel, highLabel, followUp, ...rest } = entry;
 	const steps: unknown[] = [{ type: 'scale', question, scale, lowLabel, highLabel }];
 
 	if (isRecord(followUp)) {
-		const scores = Array.isArray(followUp.scores) ? followUp.scores : [];
+		// The first format did not check the scores, so keep only those the scale has.
+		const highest = typeof scale === 'number' ? scale : DEFAULT_SCALE;
+		const scores = Array.isArray(followUp.scores)
+			? followUp.scores.filter((score) => Number.isInteger(score) && score >= 1 && score <= highest)
+			: [];
 		const showIf = scores.length > 0 ? { step: 1, scores } : undefined;
 		steps.push({
 			type: 'text',
@@ -420,8 +466,15 @@ export function isStepVisible(step: MicroSurveyStep, answers: MicroSurveyAnswers
 
 /** True when `now` is inside the survey's optional start and end dates. */
 export function isWithinDates(survey: MicroSurvey, now = Date.now()): boolean {
-	if (survey.startsAt && now < toTime(survey.startsAt, 'start')) return false;
-	if (survey.endsAt && now > toTime(survey.endsAt, 'end')) return false;
+	// A date that does not parse counts as outside the dates, so a survey never runs forever.
+	if (survey.startsAt) {
+		const startsAt = toTime(survey.startsAt, 'start');
+		if (Number.isNaN(startsAt) || now < startsAt) return false;
+	}
+	if (survey.endsAt) {
+		const endsAt = toTime(survey.endsAt, 'end');
+		if (Number.isNaN(endsAt) || now > endsAt) return false;
+	}
 	return true;
 }
 
@@ -435,7 +488,11 @@ export function matchesTriggerProperties(
 	return Object.entries(expected).every(([key, value]) => properties[key] === value);
 }
 
-/** True when `version` ("2.4.1") is the same as `minimum` ("2.4.0") or later. */
+/**
+ * True when `version` ("2.4.1") is the same as `minimum` ("2.4.0") or later. Only
+ * the three numbers count, so "2.4.0-rc.1" counts as 2.4.0. Hand-written, not
+ * `semver`: the survey builder runs this file without the editor's packages.
+ */
 export function isVersionAtLeast(version: string, minimum: string): boolean {
 	const parse = (value: string) => value.split(/[.-]/).slice(0, 3).map(Number);
 	const [current, required] = [parse(version), parse(minimum)];

@@ -1,4 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { nextTick, reactive } from 'vue';
 import { TIME } from '@/app/constants';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -110,6 +111,8 @@ function lastTracked() {
 	return { name: typeof event === 'string' ? event : event.name, properties };
 }
 
+const EVENTS = TELEMETRY_EVENT.MICRO_SURVEYS;
+
 describe('useMicroSurveysStore', () => {
 	let store: ReturnType<typeof useMicroSurveysStore>;
 
@@ -147,7 +150,7 @@ describe('useMicroSurveysStore', () => {
 		vi.advanceTimersByTime(1000);
 		expect(store.stage).toBe('step');
 		expect(store.currentStep?.type).toBe('scale');
-		expect(trackedEventNames()).toEqual(['User shown micro survey']);
+		expect(trackedEventNames()).toEqual([EVENTS.USER_SHOWN_MICRO_SURVEY.name]);
 	});
 
 	it('closes a card the user ignores for 60 seconds', () => {
@@ -157,7 +160,7 @@ describe('useMicroSurveysStore', () => {
 
 		expect(store.activeSurvey).toBeNull();
 		expect(lastTracked()).toEqual({
-			name: 'User dismissed micro survey',
+			name: EVENTS.USER_DISMISSED_MICRO_SURVEY.name,
 			properties: {
 				survey_id: 'publish-ease-1',
 				trigger: 'workflow_published',
@@ -277,7 +280,7 @@ describe('useMicroSurveysStore', () => {
 
 		store.submitText(`  ${'a'.repeat(700)}  `);
 		expect(lastTracked()).toEqual({
-			name: 'User sent micro survey feedback',
+			name: EVENTS.USER_SENT_MICRO_SURVEY_FEEDBACK.name,
 			properties: {
 				survey_id: 'publish-ease-1',
 				trigger: 'workflow_published',
@@ -313,7 +316,7 @@ describe('useMicroSurveysStore', () => {
 		store.skipStep();
 
 		expect(store.currentStep?.type).toBe('call');
-		expect(trackedEventNames()).not.toContain('User sent micro survey feedback');
+		expect(trackedEventNames()).not.toContain(EVENTS.USER_SENT_MICRO_SURVEY_FEEDBACK.name);
 	});
 
 	it('does not skip a required open question', () => {
@@ -371,7 +374,7 @@ describe('useMicroSurveysStore', () => {
 		expect(store.stage).toBe('thanks');
 		expect(
 			track.mock.calls
-				.filter(([event]) => event.name === 'User responded micro survey')
+				.filter(([event]) => event.name === EVENTS.USER_RESPONDED_MICRO_SURVEY.name)
 				.map(([, properties]) => [properties.step, properties.score, properties.scale]),
 		).toEqual([
 			[1, 3, 5],
@@ -568,7 +571,8 @@ describe('useMicroSurveysStore', () => {
 		function shows(filters: Record<string, unknown>) {
 			store.reset();
 			const id = `audience-${++next}`;
-			posthogState.payload = { surveys: [{ ...survey, id, ...filters }] };
+			// No gap between surveys, so each check stands on its own.
+			posthogState.payload = { cooldownDays: 0, surveys: [{ ...survey, id, ...filters }] };
 			openSurvey();
 			return store.activeSurvey?.id === id;
 		}
@@ -602,7 +606,7 @@ describe('useMicroSurveysStore', () => {
 			expect(shows({ minAccountAgeDays: 7, maxAccountAgeDays: 14 })).toBe(true);
 		});
 
-		it('skips account age filters when the account date is unknown', () => {
+		it('excludes the user from account age filters when the account date is unknown', () => {
 			usersState.currentUser.createdAt = undefined;
 			expect(shows({ maxAccountAgeDays: 14 })).toBe(false);
 		});
@@ -620,15 +624,13 @@ describe('useMicroSurveysStore', () => {
 			expect(shows({ minVersion: '2.4.0' })).toBe(true);
 		});
 
-		it('shows a sample to the same users every time', () => {
-			const id = `audience-${next + 1}`;
-			const bucket = sampleBucket('instance-1#user-1', id);
-			expect(shows({ samplePercent: bucket + 1 })).toBe(true);
-
-			const nextId = `audience-${next + 1}`;
-			const nextBucket = sampleBucket('instance-1#user-1', nextId);
-			// A share that leaves this user out never picks them.
-			if (nextBucket > 0) expect(shows({ samplePercent: nextBucket })).toBe(false);
+		it('shows a survey only to the share of users it picks', () => {
+			const bucketOfNext = () => sampleBucket('instance-1#user-1', `audience-${next + 1}`);
+			// A share that ends at this user's bucket leaves them out.
+			while (bucketOfNext() === 0) next++;
+			expect(shows({ samplePercent: bucketOfNext() })).toBe(false);
+			// A share one higher picks them.
+			expect(shows({ samplePercent: bucketOfNext() + 1 })).toBe(true);
 		});
 
 		it('does not apply audience filters to a test send', () => {
@@ -672,7 +674,7 @@ describe('useMicroSurveysStore', () => {
 			store.respondChoice(['$other', 'A report']);
 
 			expect(lastTracked()).toEqual({
-				name: 'User answered micro survey choice',
+				name: EVENTS.USER_ANSWERED_MICRO_SURVEY_CHOICE.name,
 				properties: {
 					survey_id: 'choice-1',
 					trigger: 'workflow_published',
@@ -791,7 +793,7 @@ describe('useMicroSurveysStore', () => {
 		store.optOut();
 		expect(store.stage).toBe('opted_out');
 		expect(lastTracked()).toEqual({
-			name: 'User opted out of micro surveys',
+			name: EVENTS.USER_OPTED_OUT_OF_MICRO_SURVEYS.name,
 			properties: {
 				survey_id: 'publish-ease-1',
 				trigger: 'workflow_published',
@@ -878,7 +880,7 @@ describe('useMicroSurveysStore', () => {
 			'_blank',
 			'noopener,noreferrer',
 		);
-		expect(lastTracked().name).toBe('User clicked micro survey link');
+		expect(lastTracked().name).toBe(EVENTS.USER_CLICKED_MICRO_SURVEY_LINK.name);
 		expect(store.stage).toBe('thanks');
 	});
 
@@ -987,9 +989,11 @@ describe('useMicroSurveysStore', () => {
 	});
 
 	it('ignores its own micro survey events', () => {
-		posthogState.payload = { surveys: [{ ...survey, trigger: 'User shown micro survey' }] };
+		posthogState.payload = {
+			surveys: [{ ...survey, trigger: EVENTS.USER_SHOWN_MICRO_SURVEY.name }],
+		};
 
-		emitTrackedEvent('User shown micro survey');
+		emitTrackedEvent(EVENTS.USER_SHOWN_MICRO_SURVEY.name);
 		vi.advanceTimersByTime(1000);
 
 		expect(store.activeSurvey).toBeNull();

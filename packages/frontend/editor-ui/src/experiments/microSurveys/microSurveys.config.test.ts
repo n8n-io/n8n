@@ -238,6 +238,48 @@ describe('parseMicroSurveysConfig', () => {
 		).toEqual([]);
 	});
 
+	it('still reads surveys that have the retired teaser key', () => {
+		const config = parseMicroSurveysConfig({
+			surveys: [
+				{ ...validSurvey, teaser: 'Quick question?' },
+				{ id: 'legacy', trigger: 'workflow_published', question: 'Easy?', teaser: 'Hi' },
+			],
+		});
+
+		expect(config.surveys.map((survey) => survey.id)).toEqual(['publish-ease-1', 'legacy']);
+	});
+
+	it('keeps only valid scores in a survey of the first format', () => {
+		const [survey] = parseMicroSurveysConfig({
+			surveys: [
+				{
+					id: 'legacy',
+					trigger: 'workflow_published',
+					question: 'Easy?',
+					followUp: { message: 'Why?', scores: [0, 1, 2, 9] },
+				},
+			],
+		}).surveys;
+
+		expect(survey.steps[1].showIf).toEqual({ step: 1, scores: [1, 2] });
+	});
+
+	it('rejects options that do not fit on one line, and new-user filters on experienced users', () => {
+		const ids = (surveys: Array<Record<string, unknown>>) =>
+			parseMicroSurveysConfig({ surveys }).surveys.map((survey) => survey.id);
+		const choice = { type: 'choice', question: 'Which?', options: ['A', 'x'.repeat(41)] };
+
+		expect(
+			ids([
+				{ ...validSurvey, id: 'long-option', steps: [choice] },
+				{ ...validSurvey, id: 'new-users', maxAccountAgeDays: 14 },
+				{ ...validSurvey, id: 'not-activated', activated: false },
+				{ ...validSurvey, id: 'offset-without-colon', endsAt: '2026-12-31T18:00:00+0100' },
+				{ ...validSurvey, id: 'new-users-ok', experiencedUsersOnly: false, maxAccountAgeDays: 14 },
+			]),
+		).toEqual(['new-users-ok']);
+	});
+
 	it('rejects an id the user settings cannot save', () => {
 		const config = parseMicroSurveysConfig({
 			surveys: [validSurvey, { ...validSurvey, id: 'x'.repeat(101) }],

@@ -126,7 +126,7 @@ describe('MicroSurveyCard', () => {
 		const { getByTestId } = renderComponent();
 
 		const hint = getByTestId('micro-survey-feedback-hint');
-		expect(hint).toHaveTextContent("Please don't include personal or sensitive information.");
+		expect(hint).toHaveTextContent("Please don't include personal or sensitive information");
 		expect(getByTestId('micro-survey-feedback')).toHaveAttribute('aria-describedby', hint.id);
 	});
 
@@ -314,7 +314,7 @@ describe('MicroSurveyCard', () => {
 			showStep({ ...choiceStep, multiple: true, required: true }, true);
 			const { getByTestId, getByText, queryByTestId } = renderComponent();
 
-			expect(getByText('Pick all that apply.')).toBeInTheDocument();
+			expect(getByText('Pick all that apply')).toBeInTheDocument();
 			expect(getByTestId('micro-survey-send')).toBeDisabled();
 			expect(queryByTestId('micro-survey-skip')).not.toBeInTheDocument();
 
