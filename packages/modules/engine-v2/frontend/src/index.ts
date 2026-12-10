@@ -1,6 +1,7 @@
-// The module's only public entry. The shell imports the descriptor from here via
-// `modules.manifest.ts`; anything else the shell (or a test) needs must be exported
-// here too — deep paths into `src/` are not part of the contract.
+// The module's public entry for consumers. The shell imports the descriptor from
+// `./engine-v2.module` instead, so the boot chunk does not pull in this entry. Export
+// here anything else the shell (or a test) needs: deep paths into `src/` are not
+// part of the contract.
 export { EngineV2Module } from './engine-v2.module';
 export type { EngineCompatibilityReason } from './engineV2Check';
 export {

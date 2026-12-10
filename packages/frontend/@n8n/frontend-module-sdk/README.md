@@ -45,11 +45,14 @@ Two reasons to prefer it over a `: FrontendModuleDescription` annotation:
 
 Do not use both. An annotation on top of the helper widens the types again.
 
-Keep the descriptor file import-light: types and the SDK at module scope only.
-Load a view with `async () => await import('./views/X.vue')`, and read a store
-inside a route guard, a push handler, or `setup`. The shell manifest imports
-every descriptor eagerly, so a top-level store import pulls the module into the
-boot chunk even when the module is off.
+Keep the descriptor file import-light. Do not load a component, a store or an
+API client of the module with a static import, and do not call a store or
+`i18n` at module scope. Load a view with
+`async () => await import('./views/X.vue')`, and read a store inside a getter,
+a route guard or a push handler. The SDK, types, the module's constants and
+permission checks, and packages that the shell loads at boot are correct
+imports. The shell manifest imports every descriptor eagerly, so a top-level
+store import pulls the module into the boot chunk even when the module is off.
 
 ## Push handlers
 

@@ -102,7 +102,7 @@ Read `docs/backend/how-to/build-a-backend-module.md` before you add backend beha
 
 ```sh
 packages/modules/my-feature/frontend/
-├── package.json               # source-only; deps are L0-L2 only
+├── package.json               # source-only; deps are L0-L2 only; exports `.` and the descriptor
 ├── tsconfig.json              # extends the shared module base
 ├── tsconfig.vite.json         # type-checks vite.config.ts in a program of its own
 ├── vite.config.ts             # vitest config + the shared source aliases
@@ -111,8 +111,8 @@ packages/modules/my-feature/frontend/
 ├── biome.jsonc
 ├── README.md
 └── src/
-    ├── index.ts               # the ONLY public entry
-    ├── my-feature.module.ts   # the descriptor (entrypoint)
+    ├── index.ts               # the public entry for consumers
+    ├── my-feature.module.ts   # the descriptor (entrypoint); the manifest imports it by subpath
     ├── my-feature.store.ts    # Pinia store(s)
     ├── my-feature.store.test.ts
     └── __tests__/
@@ -134,13 +134,28 @@ The entrypoint has two files. `src/index.ts` holds what the shell can import.
 `src/<name>.module.ts` holds the descriptor.
 
 ```ts
-// src/index.ts — the module's only public entry.
+// src/index.ts — the module's public entry for consumers.
 export { MyFeatureModule } from './my-feature.module';
 export { useMyFeatureStore } from './my-feature.store';
 ```
 
-A deep path into `src/` is not part of the contract. If the shell or another package needs a
-value, export that value here.
+`package.json` exports the two files:
+
+```json
+"exports": {
+  ".": "./src/index.ts",
+  "./my-feature.module": "./src/my-feature.module.ts"
+}
+```
+
+`modules.manifest.ts` imports the descriptor from the `./<name>.module` subpath, not from
+`src/index.ts`. The manifest is in the static import graph of `main.ts`, so all that it imports
+goes into the boot chunk. The subpath keeps the barrel and all that the barrel exports out of
+that chunk. `editor-ui/src/app/modules.manifest.test.ts` fails when a manifest import uses the
+barrel.
+
+Any other deep path into `src/` is not part of the contract. If the shell or another package needs
+a value, export that value from `src/index.ts`.
 
 ```ts
 // src/my-feature.module.ts
@@ -340,8 +355,10 @@ frontend can't tell it apart from a module that is only unlicensed.
 
 ## Import-light descriptors
 
-The descriptor file can import **types and the SDK only**. Load views lazily. Read a store inside
-a guard, a handler or `setup`. Never read a store at module scope.
+The descriptor file must not load a component, a store or an API client of its own module with a
+static import, directly or through another file. It must not call a store or `i18n` at module
+scope: put the call in a getter, a guard or a handler. It can import the SDK, types, its own
+constants and permission checks, and packages that the shell loads at boot.
 
 ```ts
 const MyFeatureView = async () => await import('./views/MyFeatureView.vue');
@@ -356,12 +373,10 @@ There are two reasons. The first reason applies today.
    module. A descriptor that imports its own views puts the full module in the entry bundle, even
    when the module is inactive.
 
-**The shell descriptors are not all correct yet.** All eight descriptors in the shell load their
-view components lazily. That part is the agreed convention, and this guide records it.
-
-But six of the eight still import more than types and the SDK at module scope. `settings/otel`
-imports `useRBACStore`. `core/dataTable` calls `useI18n()` at module scope. Correct the descriptor
-that you extract. Do not copy the descriptors that are in the shell today.
+**The shell descriptors are not all correct yet.** Five descriptors are still in the shell, and
+all of them load their view components lazily. But `core/dataTable` calls `useI18n()` at module
+scope. Correct the descriptor that you extract. Copy a descriptor from a module package, not from
+the shell.
 
 ## Imports and boundaries
 
@@ -554,7 +569,7 @@ hand, or when you debug a CI failure.
 | 1 | `@n8n/frontend-vite-config/index.ts`           | an entry in the `modulePackages` array     | ✅          |
 | 2 | `editor-ui/package.json`                       | `"@n8n/frontend-module-x": "workspace:*"`  | ✅          |
 | 3 | `editor-ui/tsconfig.json`                      | two `paths` entries (bare + `/*`)          | ✅          |
-| 4 | `editor-ui/src/app/modules.manifest.ts`        | import + array entry                       | ✅          |
+| 4 | `editor-ui/src/app/modules.manifest.ts`        | import (from the `/<name>.module` subpath) + array entry | ✅ |
 | 5 | `OWNERS`                                       | one line for the new package               | ❌ do this  |
 
 Add the ownership line when you create the module. A package with no owner is the start of an

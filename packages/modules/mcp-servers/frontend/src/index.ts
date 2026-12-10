@@ -1,6 +1,7 @@
-// The module's only public entry. The shell imports the descriptor from here via
-// `modules.manifest.ts`; anything else the shell (or a test) needs must be exported
-// here too — deep paths into `src/` are not part of the contract.
+// The module's public entry for consumers. The shell imports the descriptor from
+// `./mcp-servers.module` instead, so the boot chunk does not pull in this entry. Export
+// here anything else the shell (or a test) needs: deep paths into `src/` are not
+// part of the contract.
 export { McpServersModule } from './mcp-servers.module';
 export {
 	MCP_SERVER_CONNECTIONS_VIEW,

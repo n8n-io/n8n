@@ -1,10 +1,12 @@
 import { defineFrontendModule } from '@n8n/frontend-module-sdk';
 
 /**
- * Keep this file import-light: types and the SDK only. Views load lazily
- * (`const View = async () => await import('./views/X.vue')`), and stores are
- * referenced inside route guards or handlers, never at module scope — a
- * top-level store import pulls the whole module in even when it is disabled.
+ * Keep this file import-light. Do not import a component, a store or an API
+ * client of this module statically. Views load lazily
+ * (`const View = async () => await import('./views/X.vue')`), and stores and
+ * `i18n` are called inside getters, route guards or handlers, never at module
+ * scope. The SDK, types, this module's constants and permission checks, and
+ * packages that the shell loads at boot are correct imports.
  */
 export const {{PascalName}}Module = defineFrontendModule({
 	// Must match the backend module id: both gate off `/rest/module-settings`.
