@@ -39,9 +39,9 @@
 	min-width: min(100%, var(--spacing--5xl));
 }
 
-/* `.settingLabel` for an `N8nItem`: the content dims, and the actions do not. */
-.itemLabel {
-	--n8n-item--content-opacity: var(--agent-row-label-opacity, 1);
+/* An `N8nItem` row dims as a whole while the AI builds the agent. */
+.agentItem {
+	opacity: var(--agent-row-label-opacity, 1);
 }
 
 .settingControl {

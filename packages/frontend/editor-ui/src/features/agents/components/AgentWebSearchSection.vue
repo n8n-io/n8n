@@ -339,7 +339,7 @@ function onCreateFallbackCredential() {
 <template>
 	<N8nItem
 		orientation="auto"
-		:class="shared.itemLabel"
+		:class="shared.agentItem"
 		:title="i18n.baseText('agents.builder.advanced.webSearch.label')"
 		:description="i18n.baseText('agents.builder.advanced.webSearch.hint')"
 		data-testid="agent-web-search-content"
@@ -368,7 +368,7 @@ function onCreateFallbackCredential() {
 			<N8nItem
 				v-if="webSearchMethod === 'native' && capabilities.webSearch === 'anthropic.web_search'"
 				orientation="auto"
-				:class="shared.itemLabel"
+				:class="shared.agentItem"
 				:title="i18n.baseText('agents.builder.advanced.webSearch.maxUses.label')"
 				:description="i18n.baseText('agents.builder.advanced.webSearch.maxUses.hint')"
 			>
@@ -394,7 +394,7 @@ function onCreateFallbackCredential() {
 			<N8nItem
 				v-if="webSearchMethod === 'native' && capabilities.webSearch === 'openai.web_search'"
 				orientation="auto"
-				:class="shared.itemLabel"
+				:class="shared.agentItem"
 				:title="i18n.baseText('agents.builder.advanced.webSearch.externalAccess.label')"
 				:description="i18n.baseText('agents.builder.advanced.webSearch.externalAccess.hint')"
 			>
@@ -417,7 +417,7 @@ function onCreateFallbackCredential() {
 			<N8nItem
 				v-if="webSearchMethod === 'native' && capabilities.webSearch === 'openai.web_search'"
 				orientation="auto"
-				:class="shared.itemLabel"
+				:class="shared.agentItem"
 				:title="i18n.baseText('agents.builder.advanced.webSearch.contextSize.label')"
 				:description="i18n.baseText('agents.builder.advanced.webSearch.contextSize.hint')"
 			>
@@ -436,7 +436,7 @@ function onCreateFallbackCredential() {
 			<N8nItem
 				v-if="webSearchMethod !== 'native'"
 				orientation="auto"
-				:class="[$style.wideRow, shared.itemLabel]"
+				:class="[$style.wideRow, shared.agentItem]"
 				:title="i18n.baseText('agents.builder.advanced.webSearch.credential.label')"
 				:description="i18n.baseText('agents.builder.advanced.webSearch.credential.hint')"
 			>

@@ -128,7 +128,7 @@ function onEpisodicMemoryToggle(enabled: boolean) {
 			</N8nText>
 		</template>
 
-		<N8nItem orientation="auto" :class="shared.itemLabel">
+		<N8nItem orientation="auto" :class="shared.agentItem">
 			<template #content>
 				<N8nText step="sm" bold :class="shared.dataEntryLabel">
 					{{ i18n.baseText('agents.builder.memory.episodicMemory.label') }}

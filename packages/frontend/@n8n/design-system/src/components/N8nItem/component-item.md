@@ -111,7 +111,6 @@ The actions-width variables apply in the horizontal orientation, and in the `aut
 | Variable | Default | Use |
 |---|---|---|
 | `--n8n-item--spacing-block` | `var(--spacing--xs)`, or `var(--spacing--2xs)` when `size` is `small` | Block padding of the content. A container that has its own gap can set it to that gap, so the space around a divider matches the space between other blocks. |
-| `--n8n-item--content-opacity` | `1` | Opacity of the content (the title and the description, or the `content` slot). The media and the actions keep full opacity. Use it to dim the labels of a row while its controls stay readable. |
 | `--n8n-item--spacing-inline` | `var(--spacing--sm)` | Inline padding of the item, and the gap between the media, the content and the actions in the horizontal orientation. |
 | `--n8n-item--actions-width` | `auto` | Width of the actions. `auto` sizes them to their content. Set a length, for example `50%`, to make the actions fill that width. When `actionFill` is `true`, `N8nSettingsRow` sets it to `40%`. The `actionMaxWidth` cap still applies. 40% leaves room for a one-line description next to an input. |
 | `--n8n-item--actions-max-width` | `50%` | Caps the width of the actions. `N8nSettingsRow` maps its `actionMaxWidth` prop to it. |

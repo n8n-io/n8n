@@ -208,7 +208,7 @@ const sessionValue = computed(() => {
 
 			<N8nItemGroup variant="plain" :class="$style.rows">
 				<N8nItem
-					:class="shared.itemLabel"
+					:class="shared.agentItem"
 					:description="i18n.baseText('agents.builder.budget.monthly.hint')"
 				>
 					<template #title>
@@ -246,7 +246,7 @@ const sessionValue = computed(() => {
 				</N8nItem>
 
 				<N8nItem
-					:class="shared.itemLabel"
+					:class="shared.agentItem"
 					:description="i18n.baseText('agents.builder.budget.session.hint')"
 				>
 					<template #title>
