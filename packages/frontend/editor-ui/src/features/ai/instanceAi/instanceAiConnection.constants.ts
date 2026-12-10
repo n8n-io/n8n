@@ -14,6 +14,7 @@ export type InstanceAiModelProvider =
 	| 'openrouter'
 	| 'aws-bedrock'
 	| 'google-vertex'
+	| 'azure-openai'
 	| 'custom';
 export type InstanceAiSearchProvider = 'searxng' | 'brave' | 'disabled';
 type ModelCredentialType = (typeof INSTANCE_AI_MODEL_CREDENTIAL_TYPES)[number];
@@ -31,6 +32,7 @@ export const INSTANCE_AI_CURATED_MODELS = {
 	],
 	'aws-bedrock': [],
 	'google-vertex': [],
+	'azure-openai': [],
 	custom: [],
 } as const satisfies Record<InstanceAiModelProvider, readonly string[]>;
 
@@ -59,6 +61,9 @@ const AWS_BEDROCK_CREDENTIAL_FIELDS = [
 /** The value of the Vertex `project` field that means "read the project ID field" */
 const GOOGLE_VERTEX_CUSTOM_PROJECT = '__custom__';
 
+/** The Microsoft Foundry credential types also have classic Azure OpenAI endpoints, which the Assistant does not use. */
+const FOUNDRY_ENDPOINT_TYPE = { endpointType: 'foundry' };
+
 /** How the model step shows the fields of a credential type. A type without an entry shows all its fields. */
 export const MODEL_CREDENTIAL_FORMS: Partial<
 	Record<
@@ -72,6 +77,8 @@ export const MODEL_CREDENTIAL_FORMS: Partial<
 			requiredFields?: readonly string[];
 			/** Moves saved values that the form does not show into the fields that it shows */
 			toFormData?: (saved: ICredentialDataDecryptedObject) => ICredentialDataDecryptedObject;
+			/** Values that the form saves without a field, because the Assistant supports only these */
+			fixedValues?: Readonly<Record<string, string>>;
 		}
 	>
 > = {
@@ -93,6 +100,16 @@ export const MODEL_CREDENTIAL_FORMS: Partial<
 				? { ...saved, projectId: project }
 				: saved,
 	},
+	azureOpenAiApi: {
+		label: 'instanceAi.onboarding.model.apiKey',
+		fields: ['foundryEndpoint', 'apiKey'],
+		fixedValues: FOUNDRY_ENDPOINT_TYPE,
+	},
+	azureEntraCognitiveServicesOAuth2Api: {
+		label: 'instanceAi.onboarding.model.signIn.entraId',
+		fields: ['foundryEndpoint', 'tenantId', 'clientId', 'clientSecret'],
+		fixedValues: FOUNDRY_ENDPOINT_TYPE,
+	},
 };
 
 export const INSTANCE_AI_MODEL_PROVIDERS: ReadonlyArray<{
@@ -105,6 +122,8 @@ export const INSTANCE_AI_MODEL_PROVIDERS: ReadonlyArray<{
 	/** The placeholder of the model field, for an option without a model list */
 	modelPlaceholder?: string;
 	modelHint?: BaseTextKey;
+	/** Says what the automatic API format does. An option with it lets the admin select the API format. */
+	apiFormatHint?: BaseTextKey;
 }> = [
 	{
 		id: 'anthropic',
@@ -142,10 +161,21 @@ export const INSTANCE_AI_MODEL_PROVIDERS: ReadonlyArray<{
 		modelHint: 'instanceAi.onboarding.model.vertexModelHint',
 	},
 	{
+		id: 'azure-openai',
+		// An API key, or an app registration in Microsoft Entra ID
+		credentialTypes: ['azureOpenAiApi', 'azureEntraCognitiveServicesOAuth2Api'],
+		label: 'Microsoft Foundry',
+		// The name of a deployment
+		modelPlaceholder: 'claude-opus-5-5',
+		modelHint: 'instanceAi.onboarding.model.foundryModelHint',
+		apiFormatHint: 'instanceAi.onboarding.model.apiFormat.foundryHint',
+	},
+	{
 		id: 'custom',
 		credentialTypes: [CUSTOM_MODEL_ENDPOINT_CREDENTIAL_TYPE],
 		label: null,
 		modelPlaceholder: 'qwen3-coder',
+		apiFormatHint: 'instanceAi.onboarding.model.apiFormat.hint',
 	},
 ];
 
