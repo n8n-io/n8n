@@ -2126,7 +2126,6 @@ describe('executeWebhook credential-status gate', () => {
 	it.each(['onReceived', 'hostedChat'] as const)(
 		'marks a %s run as owing no webhook response, since main answers at enqueue',
 		async (responseMode) => {
-			// Not awaited: non-onReceived modes then wait on a post-execute promise that never settles here.
 			void runGate({ authentication: 'none', gateResult: missingGateResult, responseMode });
 			await vi.waitFor(() => expect(workflowRunner.run).toHaveBeenCalled());
 
@@ -2824,7 +2823,6 @@ describe('executeWebhook in responseNode mode when the Respond node never runs',
 		webhookService.runWebhook.mockResolvedValue({ workflowData: [[{ json: {} }]] });
 		workflowRunner.run.mockImplementation(
 			async (_runData, _loadStaticData, _realtime, _restartData, responsePromise) => {
-				// A failed start rejects the response promise, then is finalized and removed.
 				if (startError) responsePromise?.reject(startError);
 				return EXECUTION_ID;
 			},
@@ -2862,7 +2860,7 @@ describe('executeWebhook in responseNode mode when the Respond node never runs',
 
 		const responseCallback = vi.fn();
 
-		await executeWebhook(
+		const returned = await executeWebhook(
 			workflow,
 			webhookData,
 			mock<IWorkflowBase>({ id: WORKFLOW_ID, name: 'Test Workflow' }),
@@ -2880,7 +2878,7 @@ describe('executeWebhook in responseNode mode when the Respond node never runs',
 		const responsePromise = workflowRunner.run.mock
 			.calls[0][4] as IDeferredPromise<IExecuteResponsePromiseData>;
 
-		return { responsePromise, postExecute, responseCallback };
+		return { responsePromise, postExecute, responseCallback, returned };
 	};
 
 	beforeEach(() => {
@@ -2914,11 +2912,13 @@ describe('executeWebhook in responseNode mode when the Respond node never runs',
 	});
 
 	it('responds 500 without a lookup when the run failed before it started', async () => {
-		const { responseCallback } = await startWebhook({
+		const { responseCallback, returned } = await startWebhook({
 			responseMode: 'lastNode',
 			startError: new Error('Credential is not accessible'),
 		});
 
+		// Test webhooks read an undefined id as "the workflow did not run".
+		expect(returned).toBe(EXECUTION_ID);
 		expect(responseCallback).toHaveBeenCalledExactlyOnceWith(null, {
 			data: { message: 'Error in workflow' },
 			responseCode: 500,
@@ -3762,6 +3762,8 @@ describe('executeWebhook on engine v2', () => {
 		engineV2Dispatcher.handlesWorkflow.mockReturnValue(true);
 		engineDataPlaneProxy.isAvailable.mockReturnValue(true);
 		workflowRunner.run.mockResolvedValue(ENGINE_EXECUTION_ID);
+		// A v2 run keeps no control-plane execution.
+		activeExecutions.has.mockReturnValue(false);
 		dataPlane = new Map();
 		unsubscribe = vi.fn();
 	});
