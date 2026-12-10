@@ -1828,7 +1828,13 @@ describe('MigrationRuleDetail', () => {
 			];
 
 			const projectOptions = async (content: HTMLElement) => {
-				await userEvent.click(within(content).getByTestId('migration-rule-filter-project'));
+				// The test id sits on the ComboboxAnchor, which has no click handler.
+				// Click the input so the list opens.
+				await userEvent.click(
+					within(within(content).getByTestId('migration-rule-filter-project')).getByRole(
+						'combobox',
+					),
+				);
 				return await screen.findAllByRole('option');
 			};
 
