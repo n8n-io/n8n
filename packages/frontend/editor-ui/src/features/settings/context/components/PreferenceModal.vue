@@ -12,11 +12,8 @@ import {
 	N8nDialogFooter,
 	N8nCombobox2,
 	N8nFormInput,
-	N8nIcon,
 	N8nInputLabel,
 	N8nText,
-	updatedIconSet,
-	type IconName,
 	type IconOrEmoji,
 } from '@n8n/design-system';
 import { useUsersStore } from '@n8n/stores/users.store';
@@ -203,28 +200,13 @@ const scopeOptions = computed<ScopeOption[]>(() => {
 	);
 });
 
-function isIconName(value: string): value is IconName {
-	return value in updatedIconSet;
-}
-
-/** The closed field draws the leading slot only when the item has an icon. */
-function closedFieldIcon(icon: IconOrEmoji): IconName {
-	if (icon.type === 'icon' && isIconName(icon.value)) return icon.value;
-	// An emoji has no icon name. Any real name keeps the leading slot.
-	return 'layers';
-}
-
 const scopeItems = computed(() =>
 	scopeOptions.value.map((option) => ({
 		value: option.value,
 		label: option.label,
-		icon: closedFieldIcon(option.icon),
+		icon: option.icon,
 	})),
 );
-
-function scopeIcon(value: string | undefined) {
-	return scopeOptions.value.find((option) => option.value === value)?.icon;
-}
 
 function onScopeSelect(value: string | string[] | undefined) {
 	if (typeof value === 'string') form.scope = value;
@@ -385,21 +367,7 @@ watch(
 					:teleported="false"
 					data-test-id="preference-modal-scope-select"
 					@update:model-value="onScopeSelect"
-				>
-					<template #item-leading="{ item, ui }">
-						<N8nText
-							v-if="scopeIcon(item.value)?.type === 'emoji'"
-							:class="[$style.emoji, ui.class]"
-						>
-							{{ scopeIcon(item.value)?.value }}
-						</N8nText>
-						<N8nIcon
-							v-else-if="scopeIcon(item.value)?.type === 'icon'"
-							:class="ui.class"
-							:icon="scopeIcon(item.value)!.value"
-						/>
-					</template>
-				</N8nCombobox2>
+				/>
 			</N8nInputLabel>
 		</N8nDialogBody>
 		<N8nDialogFooter>
@@ -430,9 +398,5 @@ watch(
 .counter {
 	align-self: flex-end;
 	margin-top: calc(-1 * var(--spacing--xs));
-}
-
-.emoji {
-	line-height: 1;
 }
 </style>

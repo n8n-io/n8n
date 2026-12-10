@@ -1,5 +1,6 @@
 import { createComponentRenderer } from '@/__tests__/render';
 import { type MockedStore, mockedStore } from '@/__tests__/utils';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { createTestingPinia } from '@pinia/testing';
 import { STORES } from '@n8n/stores';
 import { useUsersStore } from '@n8n/stores/users.store';
@@ -112,13 +113,17 @@ describe('PreferenceModal', () => {
 		it('always offers the user scope, which follows the user into every project', async () => {
 			renderModal({ props: { open: true, preference: null }, pinia });
 
-			expect(await findOption('Just you · All projects')).toBeDefined();
+			expect(await findOption('Just you · All projects')).toHaveTextContent(
+				'Just you · All projects',
+			);
 		});
 
 		it('offers the personal project next to it, for preferences that apply only there', async () => {
 			renderModal({ props: { open: true, preference: null }, pinia });
 
-			expect(await findOption('Just you · Personal project')).toBeDefined();
+			expect(await findOption('Just you · Personal project')).toHaveTextContent(
+				'Just you · Personal project',
+			);
 		});
 
 		it('hides "Global" from a user who is not an instance owner or admin', async () => {
@@ -134,13 +139,13 @@ describe('PreferenceModal', () => {
 
 			renderModal({ props: { open: true, preference: null }, pinia });
 
-			expect(await findOption('Global')).toBeDefined();
+			expect(await findOption('Global')).toHaveTextContent('Global');
 		});
 
 		it('offers only the projects the user may write', async () => {
 			renderModal({ props: { open: true, preference: null }, pinia });
 
-			expect(await findOption('Writable Project')).toBeDefined();
+			expect(await findOption('Writable Project')).toHaveTextContent('Writable Project');
 			expect(await findOption('Read Only Project')).toBeUndefined();
 		});
 
@@ -162,7 +167,7 @@ describe('PreferenceModal', () => {
 
 			renderModal({ props: { open: true, preference }, pinia });
 
-			expect(await findOption('Read Only Project')).toBeDefined();
+			expect(await findOption('Read Only Project')).toHaveTextContent('Read Only Project');
 		});
 
 		it('locks the scope when the row may be edited but not deleted, because a move deletes it', async () => {
@@ -184,7 +189,7 @@ describe('PreferenceModal', () => {
 
 			// The row stays where it is; the content is still editable.
 			expect(await scopeOptions()).toHaveLength(1);
-			expect(await findOption('Writable Project')).toBeDefined();
+			expect(await findOption('Writable Project')).toHaveTextContent('Writable Project');
 		});
 
 		it("adds another user's row as its own option, so an admin can edit it in place", async () => {
@@ -205,7 +210,27 @@ describe('PreferenceModal', () => {
 
 			renderModal({ props: { open: true, preference }, pinia });
 
-			expect(await findOption('Jane Doe · All projects')).toBeDefined();
+			expect(await findOption('Jane Doe · All projects')).toHaveTextContent(
+				'Jane Doe · All projects',
+			);
+		});
+
+		it('shows a project emoji in the scope list and on the closed field', async () => {
+			const project = mockedStore(useProjectsStore).myProjects.find(
+				(item) => item.id === 'p-write',
+			);
+			if (!project) throw new Error('Writable project is missing from the fixture');
+			project.icon = { type: 'emoji' as const, value: '🚀' };
+
+			renderModal({ props: { open: true, preference: null }, pinia });
+
+			const option = await findOption('Writable Project');
+			if (!option) throw new Error('Writable Project option is missing');
+			expect(option).toHaveTextContent('🚀');
+
+			await userEvent.click(option);
+
+			expect(screen.getByTestId('preference-modal-scope-select')).toHaveTextContent('🚀');
 		});
 	});
 
