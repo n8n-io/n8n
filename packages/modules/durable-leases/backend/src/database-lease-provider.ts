@@ -215,18 +215,18 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		}
 	}
 
-	/** Runs a full sync when this instance wins the kind's turn; the instance that moves lastFullSyncAt first wins. */
+	/** Runs a full sync when this instance is the one that moves the kind's lastFullSyncAt. */
 	private async runPeriodicPass(kind: string, sync: LeaseKindSync): Promise<void> {
-		let takenAt: Date | undefined;
+		let writtenAt: Date | undefined;
 		try {
-			takenAt = await this.deps.kinds.setAndFetchLastFullSyncAtIfDue(
+			writtenAt = await this.deps.kinds.setAndFetchLastFullSyncAtIfDue(
 				kind,
 				this.deps.config.fullPassSeconds,
 				{},
 			);
-			if (takenAt) await sync.syncAll();
+			if (writtenAt) await sync.syncAll();
 		} catch (error) {
-			if (takenAt) await this.clearLastFullSyncAtIfUnchanged(kind, takenAt);
+			if (writtenAt) await this.clearLastFullSyncAtIfUnchanged(kind, writtenAt);
 			if (this.stopped) return;
 			this.deps.logger.warn('Periodic lease sync failed', { kind, error });
 		} finally {
@@ -234,9 +234,9 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		}
 	}
 
-	private async clearLastFullSyncAtIfUnchanged(kind: string, takenAt: Date): Promise<void> {
+	private async clearLastFullSyncAtIfUnchanged(kind: string, writtenAt: Date): Promise<void> {
 		try {
-			await this.deps.kinds.clearLastFullSyncAtIfUnchanged(kind, takenAt, {});
+			await this.deps.kinds.clearLastFullSyncAtIfUnchanged(kind, writtenAt, {});
 		} catch (error) {
 			this.deps.logger.warn('Failed to clear the last full lease sync time', { kind, error });
 		}

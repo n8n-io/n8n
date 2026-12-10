@@ -155,7 +155,7 @@ export class LeaseKindRepository {
 
 	async clearLastFullSyncAtIfUnchanged(
 		kind: string,
-		takenAt: Date,
+		writtenAt: Date,
 		ctx: OperationContext,
 	): Promise<void> {
 		await this.table
@@ -163,7 +163,7 @@ export class LeaseKindRepository {
 			.createQueryBuilder()
 			.update(LeaseKind)
 			.set({ lastFullSyncAt: null })
-			.where('kind = :kind AND "lastFullSyncAt" = :takenAt', { kind, takenAt })
+			.where('kind = :kind AND "lastFullSyncAt" = :writtenAt', { kind, writtenAt })
 			.execute();
 	}
 
