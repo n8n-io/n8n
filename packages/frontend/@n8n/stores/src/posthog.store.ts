@@ -2,32 +2,78 @@ import type { Ref } from 'vue';
 import { ref } from 'vue';
 import { defineStore } from 'pinia';
 import { useStorage } from '@n8n/composables/useStorage';
-import { useUsersStore } from '@n8n/stores/users.store';
-import { useRootStore } from '@n8n/stores/useRootStore';
-import { useSettingsStore } from '@n8n/stores/settings.store';
 import type { FeatureFlagPayloads, FeatureFlags, IDataObject } from 'n8n-workflow';
-import {
-	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
-	MCP_DISCOVERY_EXPERIMENT,
-	// EOF Experiment cleanup
-	// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
-	INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT,
-	// EOF Experiment cleanup
-	ENABLE_POSTHOG_AUTOCAPTURE_EXPERIMENT,
-	EXPERIMENTS_TO_TRACK,
-	LOCAL_STORAGE_EXPERIMENT_OVERRIDES,
-} from '@/app/constants';
-// Experiment cleanup (133_agent_builder_experiment_cohort)
-import {
-	getAgentBuilderExperimentEnrollment,
-	isAgentBuilderExperiment,
-} from '@/experiments/agentBuilder/enrollment';
-// EOF Experiment cleanup
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useDebounce } from '@n8n/composables/useDebounce';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { useUsersStore } from './users.store';
+import { useRootStore } from './useRootStore';
+import { useSettingsStore } from './settings.store';
+import { getExperimentTracking } from './registries/experimentTracking';
+
+declare global {
+	interface Window {
+		posthog?: {
+			init(
+				key: string,
+				options?: {
+					api_host?: string;
+					tracing_headers?: string[];
+					autocapture?: boolean | { element_attribute_ignorelist?: string[] };
+					mask_all_text?: boolean;
+					disable_session_recording?: boolean;
+					advanced_disable_feature_flags?: boolean;
+					debug?: boolean;
+					bootstrap?: {
+						distinctID?: string;
+						isIdentifiedID?: boolean;
+						featureFlags: FeatureFlags;
+						featureFlagPayloads?: FeatureFlagPayloads;
+					};
+					session_recording?: {
+						maskAllInputs?: boolean;
+						maskInputFn?: ((text: string, element?: HTMLElement) => string) | null;
+					};
+					loaded?: () => void;
+				},
+			): void;
+			isFeatureEnabled?(flagName: string): boolean;
+			getFeatureFlag?(flagName: string): boolean | string;
+			getFeatureFlagPayload?(flagName: string): FeatureFlagPayloads[string] | undefined;
+			identify?(
+				id: string,
+				userProperties?: Record<string, string | number>,
+				userPropertiesOnce?: Record<string, string>,
+			): void;
+			reset?(resetDeviceId?: boolean): void;
+			group?(groupType: string, groupKey: string, groupPropertiesToSet?: IDataObject): void;
+			onFeatureFlags?(listener: (keys: string[], map: FeatureFlags) => void): void;
+			reloadFeatureFlags?(): void;
+			capture?(event: string, properties: IDataObject): void;
+			register?(metadata: IDataObject): void;
+			people?: {
+				set?(metadata: IDataObject): void;
+			};
+			debug?(): void;
+			get_session_id?(): string | null;
+			/** Set by posthog-js once init() has run; further init() calls are no-ops. */
+			__loaded?: boolean;
+		};
+		featureFlags?: {
+			getAll: () => FeatureFlags;
+			getVariant: (name: string) => string | boolean | undefined;
+			override: (
+				name: string,
+				value: string | boolean,
+				payload?: FeatureFlagPayloads[string],
+			) => void;
+		};
+	}
+}
 
 const POSTHOG_GROUP_TYPE_INSTANCE = 'company';
+
+const LOCAL_STORAGE_EXPERIMENT_OVERRIDES = 'N8N_EXPERIMENT_OVERRIDES';
 
 // These attributes can hold sensitive information, such as node names, node parameters or workflow
 // data. Autocapture must not send them.
@@ -62,13 +108,8 @@ export const usePostHog = defineStore('posthog', () => {
 	const rootStore = useRootStore();
 	const { debounce } = useDebounce();
 
-	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
-	const mcpDiscoveryEligible = ref(false);
-	// EOF Experiment cleanup
-	// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
-	// Sales and Marketing respondents only. Stays false until the survey answer is known.
-	const taxonomyInspirationEligible = ref(false);
-	// EOF Experiment cleanup
+	// Eligibility of the experiments whose rule requires it. Stays false until the shell sets it.
+	const experimentEligibility: Ref<Record<string, boolean>> = ref({});
 	const featureFlags: Ref<FeatureFlags | null> = ref(null);
 	const featureFlagPayloads: Ref<FeatureFlagPayloads | null> = ref(null);
 	const trackedDemoExp: Ref<FeatureFlags> = ref({});
@@ -97,12 +138,7 @@ export const usePostHog = defineStore('posthog', () => {
 	const reset = () => {
 		window.posthog?.reset?.();
 		featureFlags.value = null;
-		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
-		mcpDiscoveryEligible.value = false;
-		// EOF Experiment cleanup
-		// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
-		taxonomyInspirationEligible.value = false;
-		// EOF Experiment cleanup
+		experimentEligibility.value = {};
 		featureFlagPayloads.value = null;
 		trackedDemoExp.value = {};
 		trackedExposures.value = {};
@@ -207,28 +243,12 @@ export const usePostHog = defineStore('posthog', () => {
 	};
 
 	const trackExperiment = (featFlags: FeatureFlags, name: string) => {
-		// Experiment cleanup (133_agent_builder_experiment_cohort)
-		if (
-			isAgentBuilderExperiment(name) &&
-			getAgentBuilderExperimentEnrollment((key) => overrides.value[key]?.value ?? featFlags[key])
-				?.name !== name
-		)
+		const rule = getExperimentTracking().rules?.[name];
+		if (rule?.shouldTrack?.((key) => overrides.value[key]?.value ?? featFlags[key]) === false)
 			return;
-		// EOF Experiment cleanup
+		if (rule?.requiresEligibility && !experimentEligibility.value[name]) return;
 
-		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
-		if (name === MCP_DISCOVERY_EXPERIMENT.name && !mcpDiscoveryEligible.value) return;
-		// EOF Experiment cleanup
-		// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
-		if (
-			name === INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT.name &&
-			!taxonomyInspirationEligible.value
-		) {
-			return;
-		}
-		// EOF Experiment cleanup
-		// Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore const variant = featFlags[name].
-		const variant = name === MCP_DISCOVERY_EXPERIMENT.name ? getVariant(name) : featFlags[name];
+		const variant = rule?.reportsLiveVariant ? getVariant(name) : featFlags[name];
 		if (!variant || trackedDemoExp.value[name] === variant) {
 			return;
 		}
@@ -241,26 +261,14 @@ export const usePostHog = defineStore('posthog', () => {
 		trackedDemoExp.value[name] = variant;
 	};
 
-	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
-	const setMcpDiscoveryEligible = (eligible: boolean) => {
-		mcpDiscoveryEligible.value = eligible;
-		if (eligible) trackExperiment(featureFlags.value ?? {}, MCP_DISCOVERY_EXPERIMENT.name);
+	/** Opens or closes the gate of an experiment whose rule requires eligibility. */
+	const setExperimentEligible = (name: string, eligible: boolean) => {
+		experimentEligibility.value[name] = eligible;
+		if (eligible) trackExperiment(featureFlags.value ?? {}, name);
 	};
-	// EOF Experiment cleanup
-	// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
-	const setTaxonomyInspirationEligible = (eligible: boolean) => {
-		taxonomyInspirationEligible.value = eligible;
-		if (eligible) {
-			trackExperiment(
-				featureFlags.value ?? {},
-				INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT.name,
-			);
-		}
-	};
-	// EOF Experiment cleanup
 
 	const trackExperiments = (featFlags: FeatureFlags) => {
-		EXPERIMENTS_TO_TRACK.forEach((name) => trackExperiment(featFlags, name));
+		getExperimentTracking().experimentsToTrack.forEach((name) => trackExperiment(featFlags, name));
 	};
 	const trackExperimentsDebounced = debounce(trackExperiments, {
 		debounceTime: 2000,
@@ -298,11 +306,14 @@ export const usePostHog = defineStore('posthog', () => {
 		const instanceId = rootStore.instanceId;
 		const distinctId = `${instanceId}#${userId}`;
 
+		const { autocaptureFlag } = getExperimentTracking();
 		const options: Parameters<typeof window.posthog.init>[1] = {
 			api_host: settingsStore.settings.posthog.proxy,
 			// Needs server-evaluated flags: autocapture is fixed at init, before client-side flags load.
 			autocapture:
-				hasServerFlags && evaluatedFeatureFlags[ENABLE_POSTHOG_AUTOCAPTURE_EXPERIMENT.name] === true
+				hasServerFlags &&
+				autocaptureFlag !== undefined &&
+				evaluatedFeatureFlags[autocaptureFlag] === true
 					? { element_attribute_ignorelist: AUTOCAPTURE_IGNORED_ATTRIBUTES }
 					: false,
 			// The text of a clicked element can hold sensitive information, such as node names or
@@ -400,9 +411,12 @@ export const usePostHog = defineStore('posthog', () => {
 	 * flag+variant; cleared on reset().
 	 */
 	const trackExposure = (experiment: string) => {
-		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
-		if (experiment === MCP_DISCOVERY_EXPERIMENT.name && !mcpDiscoveryEligible.value) return;
-		// EOF Experiment cleanup
+		const rule = getExperimentTracking().rules?.[experiment];
+		if (
+			rule?.requiresEligibility === 'participationAndExposure' &&
+			!experimentEligibility.value[experiment]
+		)
+			return;
 		const variant = getVariant(experiment);
 		if (variant === undefined || variant === false) return;
 		if (trackedExposures.value[experiment] === variant) return;
@@ -415,12 +429,7 @@ export const usePostHog = defineStore('posthog', () => {
 
 	return {
 		init,
-		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
-		setMcpDiscoveryEligible,
-		// EOF Experiment cleanup
-		// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
-		setTaxonomyInspirationEligible,
-		// EOF Experiment cleanup
+		setExperimentEligible,
 		isFeatureEnabled,
 		isVariantEnabled,
 		getVariant,

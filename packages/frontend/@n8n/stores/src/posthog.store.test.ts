@@ -1,33 +1,46 @@
 import { createPinia, setActivePinia } from 'pinia';
-import { usePostHog, waitForFeatureFlagsWithTimeout } from '@/app/stores/posthog.store';
-import { useUsersStore } from '@n8n/stores/users.store';
-import { useSettingsStore } from '@n8n/stores/settings.store';
-import { useRootStore } from '@n8n/stores/useRootStore';
+import { usePostHog, waitForFeatureFlagsWithTimeout } from './posthog.store';
+import { useUsersStore } from './users.store';
+import { useSettingsStore } from './settings.store';
+import { useRootStore } from './useRootStore';
 import type { FrontendSettings } from '@n8n/api-types';
-import {
-	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
-	MCP_DISCOVERY_EXPERIMENT,
-	// EOF Experiment cleanup
-	// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
-	INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT,
-	// EOF Experiment cleanup
-	ENABLE_POSTHOG_AUTOCAPTURE_EXPERIMENT,
-	LOCAL_STORAGE_EXPERIMENT_OVERRIDES,
-} from '@/app/constants';
-import {
-	AGENT_BUILDER_EXPERIMENT_COHORT as COHORT,
-	AGENT_BUILDER_CHAT_WIDTH_EXPERIMENT as WIDTH,
-	AGENT_BUILDER_TEST_TOGGLE_EXPERIMENT as TOGGLE,
-} from '@/app/constants/experiments';
+import type { ExperimentTracking } from './registries/experimentTracking';
+import { clearExperimentTracking, setExperimentTracking } from './registries/experimentTracking';
 import { nextTick } from 'vue';
-import { defaultSettings } from '@n8n/frontend-test-utils';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
-import { useCloudPlanStore } from '@n8n/stores/cloudPlan.store';
+import { useCloudPlanStore } from './cloudPlan.store';
 import type { FeatureFlags } from 'n8n-workflow';
-import postHogInitStub from '../../../public/static/posthog.init.js?raw';
 
-export const DEFAULT_POSTHOG_SETTINGS: FrontendSettings['posthog'] = {
+// Made-up experiments. The shell's real experiments are tested in experimentTracking.manifest.test.ts.
+const AUTOCAPTURE_FLAG = 'fixture_autocapture';
+const PLAIN_EXPERIMENT = 'fixture_plain';
+const EXPOSURE_GATED_EXPERIMENT = 'fixture_exposure_gated';
+const PARTICIPATION_GATED_EXPERIMENT = 'fixture_participation_gated';
+const COHORT = { name: 'fixture_cohort', first: 'first', second: 'second', outside: 'outside' };
+const FIRST = { name: 'fixture_cohort_first', cohort: COHORT.first };
+const SECOND = { name: 'fixture_cohort_second', cohort: COHORT.second };
+const FIXTURE_TRACKING: ExperimentTracking = {
+	experimentsToTrack: [
+		PLAIN_EXPERIMENT,
+		EXPOSURE_GATED_EXPERIMENT,
+		PARTICIPATION_GATED_EXPERIMENT,
+		FIRST.name,
+		SECOND.name,
+	],
+	autocaptureFlag: AUTOCAPTURE_FLAG,
+	rules: {
+		[EXPOSURE_GATED_EXPERIMENT]: {
+			requiresEligibility: 'participationAndExposure',
+			reportsLiveVariant: true,
+		},
+		[PARTICIPATION_GATED_EXPERIMENT]: { requiresEligibility: 'participation' },
+		[FIRST.name]: { shouldTrack: (getVariant) => getVariant(COHORT.name) === FIRST.cohort },
+		[SECOND.name]: { shouldTrack: (getVariant) => getVariant(COHORT.name) === SECOND.cohort },
+	},
+};
+
+const DEFAULT_POSTHOG_SETTINGS: FrontendSettings['posthog'] = {
 	enabled: true,
 	apiHost: 'host',
 	apiKey: 'key',
@@ -42,12 +55,12 @@ let onFeatureFlagsCallback: ((keys: string[], map: FeatureFlags) => void) | unde
 let postHogLoadedCallback: (() => void) | undefined;
 
 function setSettings(overrides?: Partial<FrontendSettings>) {
-	useSettingsStore().setSettings({
-		...defaultSettings,
+	// Assign the settings ref directly: the store reads only `posthog` from the settings.
+	useSettingsStore().settings = {
 		posthog: DEFAULT_POSTHOG_SETTINGS,
 		instanceId: CURRENT_INSTANCE_ID,
 		...overrides,
-	} as FrontendSettings);
+	} as FrontendSettings;
 
 	useRootStore().setInstanceId(CURRENT_INSTANCE_ID);
 	useRootStore().setVersionCli(CURRENT_VERSION_CLI);
@@ -78,6 +91,7 @@ function resetStores() {
 
 function setup() {
 	setActivePinia(createPinia());
+	setExperimentTracking(FIXTURE_TRACKING);
 	const localStorageItems = new Map<string, string>();
 	Object.defineProperty(window, 'localStorage', {
 		configurable: true,
@@ -101,8 +115,8 @@ function setup() {
 		identify: () => {},
 		group: () => {},
 		capture: () => {},
-		onFeatureFlags: (callback) => {
-			onFeatureFlagsCallback = callback;
+		onFeatureFlags: (listener) => {
+			onFeatureFlagsCallback = listener;
 		},
 	};
 
@@ -116,10 +130,12 @@ function setup() {
 }
 
 describe('Posthog store', () => {
-	it('queues group calls in the PostHog bootstrap stub', () => {
-		const [, queuedMethods = ''] = postHogInitStub.match(/o\s*=\s*'([^']+)'\.split/s) ?? [];
+	afterEach(() => {
+		clearExperimentTracking();
+	});
 
-		expect(queuedMethods.split(/\s+/)).toContain('group');
+	it('keeps the store id', () => {
+		expect(usePostHog.$id).toBe('posthog');
 	});
 
 	describe('should not init', () => {
@@ -222,7 +238,7 @@ describe('Posthog store', () => {
 
 		it('enables autocapture when the server-evaluated flag is on', () => {
 			const posthog = usePostHog();
-			posthog.init({ [ENABLE_POSTHOG_AUTOCAPTURE_EXPERIMENT.name]: true });
+			posthog.init({ [AUTOCAPTURE_FLAG]: true });
 
 			expect(window.posthog?.init).toHaveBeenCalledWith(
 				DEFAULT_POSTHOG_SETTINGS.apiKey,
@@ -241,7 +257,7 @@ describe('Posthog store', () => {
 
 		it('masks the text of captured elements', () => {
 			const posthog = usePostHog();
-			posthog.init({ [ENABLE_POSTHOG_AUTOCAPTURE_EXPERIMENT.name]: true });
+			posthog.init({ [AUTOCAPTURE_FLAG]: true });
 
 			expect(window.posthog?.init).toHaveBeenCalledWith(
 				DEFAULT_POSTHOG_SETTINGS.apiKey,
@@ -251,7 +267,18 @@ describe('Posthog store', () => {
 
 		it('keeps autocapture off when the flag is off', () => {
 			const posthog = usePostHog();
-			posthog.init({ [ENABLE_POSTHOG_AUTOCAPTURE_EXPERIMENT.name]: false });
+			posthog.init({ [AUTOCAPTURE_FLAG]: false });
+
+			expect(window.posthog?.init).toHaveBeenCalledWith(
+				DEFAULT_POSTHOG_SETTINGS.apiKey,
+				expect.objectContaining({ autocapture: false }),
+			);
+		});
+
+		it('keeps autocapture off when no autocapture flag is registered', () => {
+			setExperimentTracking({ experimentsToTrack: [] });
+			const posthog = usePostHog();
+			posthog.init({ [AUTOCAPTURE_FLAG]: true });
 
 			expect(window.posthog?.init).toHaveBeenCalledWith(
 				DEFAULT_POSTHOG_SETTINGS.apiKey,
@@ -422,7 +449,7 @@ describe('Posthog store', () => {
 			expect(posthog.getFeatureFlagPayload('test')).toEqual('override-payload');
 			expect(posthog.getFeatureFlagPayload('value-only')).toBeUndefined();
 			expect(window.posthog?.init).toHaveBeenCalled();
-			expect(window.localStorage.getItem(LOCAL_STORAGE_EXPERIMENT_OVERRIDES)).toEqual(
+			expect(window.localStorage.getItem('N8N_EXPERIMENT_OVERRIDES')).toEqual(
 				JSON.stringify({
 					test: { value: 'override', payload: 'override-payload' },
 					'value-only': { value: 'variant' },
@@ -431,10 +458,7 @@ describe('Posthog store', () => {
 		});
 
 		it('loads legacy value-only overrides', () => {
-			window.localStorage.setItem(
-				LOCAL_STORAGE_EXPERIMENT_OVERRIDES,
-				JSON.stringify({ test: 'override' }),
-			);
+			window.localStorage.setItem('N8N_EXPERIMENT_OVERRIDES', JSON.stringify({ test: 'override' }));
 
 			const posthog = usePostHog();
 			posthog.init({ test: 'variant' }, { test: 'server-payload' });
@@ -539,9 +563,54 @@ describe('Posthog store', () => {
 			});
 		});
 
-		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
-		describe('MCP discovery eligibility', () => {
-			const key = MCP_DISCOVERY_EXPERIMENT.name;
+		describe('participation tracking', () => {
+			const participationEvent = TELEMETRY_EVENT.PLATFORM.USER_IS_PART_OF_EXPERIMENT;
+
+			beforeEach(() => vi.useFakeTimers());
+			afterEach(() => vi.useRealTimers());
+
+			it('tracks a registered experiment once and skips a flag that is not registered', () => {
+				const posthog = usePostHog();
+				posthog.init({ [PLAIN_EXPERIMENT]: 'variant', not_registered: 'variant' });
+				vi.advanceTimersByTime(2000);
+				posthog.init({ [PLAIN_EXPERIMENT]: 'variant', not_registered: 'variant' });
+				vi.advanceTimersByTime(2000);
+
+				expect(useTelemetry().track).toHaveBeenCalledExactlyOnceWith(participationEvent, {
+					name: PLAIN_EXPERIMENT,
+					variant: 'variant',
+				});
+			});
+
+			it('tracks nothing when nothing is registered', () => {
+				clearExperimentTracking();
+				const posthog = usePostHog();
+				posthog.init({ [PLAIN_EXPERIMENT]: 'variant', [AUTOCAPTURE_FLAG]: true });
+				vi.advanceTimersByTime(2000);
+
+				expect(useTelemetry().track).not.toHaveBeenCalled();
+				expect(window.posthog?.init).toHaveBeenCalledWith(
+					DEFAULT_POSTHOG_SETTINGS.apiKey,
+					expect.objectContaining({ autocapture: false }),
+				);
+			});
+
+			it('applies a registration made after the store is created', () => {
+				clearExperimentTracking();
+				const posthog = usePostHog();
+				setExperimentTracking(FIXTURE_TRACKING);
+				posthog.init({ [PLAIN_EXPERIMENT]: 'variant' });
+				vi.advanceTimersByTime(2000);
+
+				expect(useTelemetry().track).toHaveBeenCalledExactlyOnceWith(participationEvent, {
+					name: PLAIN_EXPERIMENT,
+					variant: 'variant',
+				});
+			});
+		});
+
+		describe('eligibility for participation and exposure', () => {
+			const key = EXPOSURE_GATED_EXPERIMENT;
 			const participationEvent = TELEMETRY_EVENT.PLATFORM.USER_IS_PART_OF_EXPERIMENT;
 
 			beforeEach(() => vi.useFakeTimers());
@@ -566,8 +635,8 @@ describe('Posthog store', () => {
 					const posthog = usePostHog();
 					posthog.init({ [key]: variant });
 					vi.advanceTimersByTime(100);
-					posthog.setMcpDiscoveryEligible(true);
-					posthog.setMcpDiscoveryEligible(true);
+					posthog.setExperimentEligible(key, true);
+					posthog.setExperimentEligible(key, true);
 					vi.advanceTimersByTime(2000);
 					expect(useTelemetry().track).toHaveBeenCalledExactlyOnceWith(participationEvent, {
 						name: key,
@@ -580,7 +649,7 @@ describe('Posthog store', () => {
 				const posthog = usePostHog();
 				posthog.init({ [key]: 'variant' });
 				posthog.overrides[key] = { value: 'control' };
-				posthog.setMcpDiscoveryEligible(true);
+				posthog.setExperimentEligible(key, true);
 				posthog.trackExposure(key);
 				posthog.trackExposure(key);
 				expect(posthog.getVariant(key)).toBe('control');
@@ -597,9 +666,9 @@ describe('Posthog store', () => {
 			it('records a new live variant after eligibility without overwriting it', () => {
 				const posthog = usePostHog();
 				posthog.init({ [key]: 'control' });
-				posthog.setMcpDiscoveryEligible(true);
+				posthog.setExperimentEligible(key, true);
 				posthog.overrides[key] = { value: 'variant' };
-				posthog.setMcpDiscoveryEligible(true);
+				posthog.setExperimentEligible(key, true);
 				expect(useTelemetry().track).toHaveBeenCalledTimes(2);
 				expect(useTelemetry().track).toHaveBeenLastCalledWith(participationEvent, {
 					name: key,
@@ -610,8 +679,8 @@ describe('Posthog store', () => {
 			it('stops tracking when eligibility is cleared without changing the flag', () => {
 				const posthog = usePostHog();
 				posthog.init({ [key]: 'variant' });
-				posthog.setMcpDiscoveryEligible(true);
-				posthog.setMcpDiscoveryEligible(false);
+				posthog.setExperimentEligible(key, true);
+				posthog.setExperimentEligible(key, false);
 				posthog.trackExposure(key);
 				expect(posthog.getVariant(key)).toBe('variant');
 				expect(window.posthog?.capture).not.toHaveBeenCalled();
@@ -620,35 +689,31 @@ describe('Posthog store', () => {
 			it('clears eligibility and tracking deduplication on reset', () => {
 				const posthog = usePostHog();
 				posthog.init({ [key]: 'variant' });
-				posthog.setMcpDiscoveryEligible(true);
+				posthog.setExperimentEligible(key, true);
 				posthog.trackExposure(key);
 				posthog.reset();
 				posthog.init({ [key]: 'variant' });
 				posthog.trackExposure(key);
 				expect(window.posthog?.capture).toHaveBeenCalledTimes(1);
-				posthog.setMcpDiscoveryEligible(true);
+				posthog.setExperimentEligible(key, true);
 				posthog.trackExposure(key);
 				expect(useTelemetry().track).toHaveBeenCalledTimes(2);
 				expect(window.posthog?.capture).toHaveBeenCalledTimes(2);
 			});
 		});
-		// EOF Experiment cleanup
 
-		it.each([COHORT.chatWidth, COHORT.testToggle, COHORT.outside])(
-			'tracks only the agent experiment assigned by cohort %s',
+		it.each([COHORT.first, COHORT.second, COHORT.outside])(
+			'tracks only the experiment that cohort %s allows',
 			async (cohort) => {
 				vi.useFakeTimers();
 				try {
 					usePostHog().init({
 						[COHORT.name]: cohort,
-						[WIDTH.name]: WIDTH.wide,
-						[TOGGLE.name]: TOGGLE.current,
+						[FIRST.name]: 'variant',
+						[SECOND.name]: 'variant',
 					});
 					await vi.advanceTimersByTimeAsync(2000);
-					for (const [key, expectedCohort] of [
-						[WIDTH.name, COHORT.chatWidth],
-						[TOGGLE.name, COHORT.testToggle],
-					]) {
+					for (const { name: key, cohort: expectedCohort } of [FIRST, SECOND]) {
 						const assertion = expect(useTelemetry().track);
 						if (cohort === expectedCohort) {
 							assertion.toHaveBeenCalledWith(
@@ -668,15 +733,14 @@ describe('Posthog store', () => {
 			},
 		);
 
-		// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
-		describe('taxonomy inspiration eligibility', () => {
-			const key = INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT.name;
+		describe('eligibility for participation only', () => {
+			const key = PARTICIPATION_GATED_EXPERIMENT;
 			const participationEvent = TELEMETRY_EVENT.PLATFORM.USER_IS_PART_OF_EXPERIMENT;
 
 			beforeEach(() => vi.useFakeTimers());
 			afterEach(() => vi.useRealTimers());
 
-			it('does not record participation before the user is known to be sales and marketing', () => {
+			it('does not record participation before eligibility', () => {
 				const posthog = usePostHog();
 				posthog.init({ [key]: 'variant' });
 				vi.advanceTimersByTime(2000);
@@ -694,8 +758,8 @@ describe('Posthog store', () => {
 					const posthog = usePostHog();
 					posthog.init({ [key]: variant });
 					vi.advanceTimersByTime(100);
-					posthog.setTaxonomyInspirationEligible(true);
-					posthog.setTaxonomyInspirationEligible(true);
+					posthog.setExperimentEligible(key, true);
+					posthog.setExperimentEligible(key, true);
 					vi.advanceTimersByTime(2000);
 
 					expect(useTelemetry().track).toHaveBeenCalledExactlyOnceWith(participationEvent, {
@@ -704,8 +768,18 @@ describe('Posthog store', () => {
 					});
 				},
 			);
+
+			it('fires the exposure event before eligibility', () => {
+				const posthog = usePostHog();
+				posthog.init({ [key]: 'variant' });
+				posthog.trackExposure(key);
+
+				expect(window.posthog?.capture).toHaveBeenCalledExactlyOnceWith('$feature_flag_called', {
+					$feature_flag: key,
+					$feature_flag_response: 'variant',
+				});
+			});
 		});
-		// EOF Experiment cleanup
 
 		afterEach(() => {
 			resetStores();
