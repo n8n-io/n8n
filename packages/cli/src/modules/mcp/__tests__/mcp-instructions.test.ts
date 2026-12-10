@@ -7,14 +7,6 @@ describe('getMcpInstructions', () => {
 		expect(instructions).toContain('read their descriptions');
 	});
 
-	test('requires workflow best practices and scopes explore_node_resources to unknown IDs/options', () => {
-		const instructions = getMcpInstructions({ isBuilderEnabled: true });
-		expect(instructions).toContain('Always call get_workflow_best_practices');
-		expect(instructions).toContain(
-			'explore_node_resources only if a required ID/option is unknown (never to verify credentials or if ID/name given)',
-		);
-	});
-
 	test('returns intro-only string when builder is disabled', () => {
 		const instructions = getMcpInstructions({ isBuilderEnabled: false });
 		expect(instructions).toContain('official MCP server for n8n');
@@ -296,6 +288,17 @@ describe('minified instructions variant', () => {
 		expect(instructions).toContain('list_credentials');
 		expect(instructions).toContain('pick by description');
 		expect(instructions).toContain('fix non-[pre-existing] group warnings');
+	});
+
+	test('requires workflow best practices and scopes explore_node_resources to unknown IDs/options', () => {
+		const instructions = getMcpInstructions({
+			isBuilderEnabled: true,
+			useMinifiedInstructions: true,
+		});
+		expect(instructions).toContain('Always call get_workflow_best_practices');
+		expect(instructions).toContain(
+			'explore_node_resources only if a required ID/option is unknown (never to verify credentials or if ID/name given)',
+		);
 	});
 
 	test('returns intro-only string when builder is disabled', () => {
