@@ -150,26 +150,30 @@ const INSTANCE_IMPORT_POLICY: Omit<ImportRequest, 'user' | 'publicApi'> = {
 export function instanceApplyRequest(
 	user: User,
 	publicApi: PublicApiCaller,
-	leftOutProjectIds: ReadonlySet<string>,
+	projectIdsWithOwnEnvironment: ReadonlySet<string>,
 	confirmDestructiveChanges = false,
 ): Parameters<N8nPackagesService['planPackage']>[0] {
 	// Both Apply flows share the policies of a selection.
 	return {
 		...INSTANCE_IMPORT_POLICY,
 		...applySelectionRequest(user, publicApi, confirmDestructiveChanges),
-		excludedProjectIds: leftOutProjectIds,
+		excludedProjectIds: projectIdsWithOwnEnvironment,
 		// The whole instance stays with instance owners and admins.
 		projectWriteScope: 'project:update',
 	};
 }
 
-/** A move between two left-out projects changes only their old copies, so it does not stop Apply. */
-export function withoutLeftOutMoves(
+/**
+ * Drops a move between two projects with their own Apply environment: the instance Apply writes
+ * neither project, so the move is not its concern. A move that touches a kept project still blocks.
+ */
+export function withoutMovesBetweenProjectsWithOwnEnvironment(
 	moves: CrossProjectMoves,
-	leftOutProjectIds: ReadonlySet<string>,
+	projectIdsWithOwnEnvironment: ReadonlySet<string>,
 ): CrossProjectMoves {
 	const kept = ({ project, instanceProject }: CrossProjectMove) =>
-		!leftOutProjectIds.has(project.id) || !leftOutProjectIds.has(instanceProject.id);
+		!projectIdsWithOwnEnvironment.has(project.id) ||
+		!projectIdsWithOwnEnvironment.has(instanceProject.id);
 	return { workflows: moves.workflows.filter(kept), folders: moves.folders.filter(kept) };
 }
 
@@ -256,21 +260,21 @@ export class ApplyPreviewService {
 	async buildInstance({
 		user,
 		files,
-		leftOutProjectIds,
+		projectIdsWithOwnEnvironment,
 	}: {
 		user: User;
 		files: ReadonlyMap<string, Buffer>;
-		leftOutProjectIds: ReadonlySet<string>;
+		projectIdsWithOwnEnvironment: ReadonlySet<string>;
 	}): Promise<ApplyPreview> {
 		const { reader, inventory } = await this.readPackage(files);
-		const teamProjectIds = await this.coveredTeamProjectIds(leftOutProjectIds);
+		const teamProjectIds = await this.coveredTeamProjectIds(projectIdsWithOwnEnvironment);
 		const [allMoves, deletedProjects, instance] = await Promise.all([
 			this.findCrossProjectMoves(inventory),
 			this.deletionsOf(inventory, teamProjectIds),
 			exportInstancePackage(this.packagesService, user, teamProjectIds),
 		]);
 		const plan = await this.packagesService.planPackage(
-			instanceApplyRequest(user, false, leftOutProjectIds),
+			instanceApplyRequest(user, false, projectIdsWithOwnEnvironment),
 			reader,
 			'check',
 		);
@@ -278,7 +282,7 @@ export class ApplyPreviewService {
 			plan,
 			inventory,
 			undefined,
-			withoutLeftOutMoves(allMoves, leftOutProjectIds),
+			withoutMovesBetweenProjectsWithOwnEnvironment(allMoves, projectIdsWithOwnEnvironment),
 		);
 		const check = { ...planCheck, conflicts: [...planCheck.conflicts, ...deletedProjects] };
 
@@ -299,7 +303,9 @@ export class ApplyPreviewService {
 			projectIds: [
 				...new Set([
 					...teamProjectIds,
-					...inventory.projects.map(({ id }) => id).filter((id) => !leftOutProjectIds.has(id)),
+					...inventory.projects
+						.map(({ id }) => id)
+						.filter((id) => !projectIdsWithOwnEnvironment.has(id)),
 				]),
 			],
 			instance,
@@ -317,14 +323,17 @@ export class ApplyPreviewService {
 	/** A whole-instance Apply deletes the team projects that the package does not hold. */
 	async projectDeletions(
 		inventory: PackageDirectoryInventory,
-		leftOutProjectIds: ReadonlySet<string>,
+		projectIdsWithOwnEnvironment: ReadonlySet<string>,
 	): Promise<PromotionBindingConflict[]> {
-		return await this.deletionsOf(inventory, await this.coveredTeamProjectIds(leftOutProjectIds));
+		return await this.deletionsOf(
+			inventory,
+			await this.coveredTeamProjectIds(projectIdsWithOwnEnvironment),
+		);
 	}
 
-	private async coveredTeamProjectIds(leftOutProjectIds: ReadonlySet<string>) {
+	private async coveredTeamProjectIds(projectIdsWithOwnEnvironment: ReadonlySet<string>) {
 		const teamProjectIds = await this.projectRepository.findTeamProjectIds();
-		return teamProjectIds.filter((id) => !leftOutProjectIds.has(id));
+		return teamProjectIds.filter((id) => !projectIdsWithOwnEnvironment.has(id));
 	}
 
 	private async deletionsOf(

@@ -4523,7 +4523,37 @@ describe('Instance Apply with projects that have their own Apply environment', (
 		});
 	});
 
-	it('is not blocked when only the copy of a left-out project needs a credential that this instance lacks', async () => {
+	it('does not list a sub-workflow in a project with its own Apply environment that the default repository does not hold', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		await service.clone(environments.apply.id, owner);
+		const helperId = 'ownEnvHelper0001';
+		const billing = await createTeamProject('Billing', owner);
+		await createWorkflow(
+			{ name: 'Send invoice', nodes: [executeWorkflowNode(helperId)], connections: {} },
+			billing,
+		);
+		await exportPackageToRemote(remote);
+		const orders = await createTeamProject('Orders', owner);
+		await createWorkflow(
+			{
+				id: helperId,
+				name: 'Helper',
+				nodes: [],
+				connections: {},
+				settings: { callerPolicy: 'any' },
+			},
+			orders,
+		);
+		await giveOwnEnvironment({ environments, remote }, [orders.id]);
+
+		const reviewed = await preview(environments.apply.id);
+
+		expect(reviewed.check.missingDependencies).toEqual([]);
+		expect(reviewed.check.conflicts).toEqual([]);
+	});
+
+	it('is not blocked when only the copy of a project with its own Apply environment needs a credential that this instance lacks', async () => {
 		const fixture = await prepareCredentialApply();
 		const { environments, project, credential, reportCredential } = fixture;
 		const credentials = Container.get(CredentialsRepository);

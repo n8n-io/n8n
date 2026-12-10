@@ -350,13 +350,13 @@ export type ImportRequest = {
  * Only promotions can leave a credential unresolved or leave projects out. A public import
  * request with one of these options does not compile.
  */
-type WithoutUnresolvedCredentials = {
+type PromotionOnlyOptions = {
 	allowUnresolvedCredentialIds?: never;
 	excludedProjectIds?: never;
 };
 
 export type ImportPackageRequest = ImportRequest &
-	WithoutUnresolvedCredentials & {
+	PromotionOnlyOptions & {
 		packageBuffer: Buffer;
 	};
 
@@ -418,7 +418,7 @@ export type ImportSelectionRequest = {
 } & PromotionLayoutProperties;
 
 export type ImportPackageSelectionRequest = ImportSelectionRequest &
-	WithoutUnresolvedCredentials & {
+	PromotionOnlyOptions & {
 		packageBuffer: Buffer;
 	};
 

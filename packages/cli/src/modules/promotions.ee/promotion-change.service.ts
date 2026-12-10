@@ -126,12 +126,12 @@ export class PromotionChangeService {
 	): Promise<PromotionInstanceApplyPreview> {
 		const { commitSha, source, environment, files } =
 			await this.promotionsService.readInstanceApplyPackage(environmentId);
-		const leftOutProjectIds =
-			await this.environmentResolver.findProjectIdsOutsideInstanceEnvironment('apply');
+		const projectIdsWithOwnEnvironment =
+			await this.environmentResolver.findProjectIdsWithOwnEnvironment('apply');
 		const preview = await this.applyPreviewService.buildInstance({
 			user,
 			files,
-			leftOutProjectIds,
+			projectIdsWithOwnEnvironment,
 		});
 		return { commitSha, source, environment, ...preview };
 	}

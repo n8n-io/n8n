@@ -234,7 +234,7 @@ describe('PromotionsService', () => {
 		logger.scoped.mockReturnValue(logger);
 		publisher.publishCommand.mockResolvedValue();
 		folderService.getFoldersByIds.mockResolvedValue([]);
-		resolver.findProjectIdsOutsideInstanceEnvironment.mockResolvedValue(new Set());
+		resolver.findProjectIdsWithOwnEnvironment.mockResolvedValue(new Set());
 		// Projects p1 and p2 exist on this instance.
 		projectRepository.findTypesByIds.mockImplementation(async (ids) =>
 			ids.filter((id) => ['p1', 'p2'].includes(id)).map((id) => ({ id, type: 'team' as const })),
@@ -3638,7 +3638,7 @@ describe('PromotionsService', () => {
 			projectRepository.findTeamProjectInfoByIds.mockResolvedValue([
 				{ id: 'p3', name: 'Gamma' },
 			] as never);
-			resolver.findProjectIdsOutsideInstanceEnvironment
+			resolver.findProjectIdsWithOwnEnvironment
 				.mockResolvedValueOnce(new Set())
 				.mockRejectedValueOnce(new Error('Settings read failed'));
 
