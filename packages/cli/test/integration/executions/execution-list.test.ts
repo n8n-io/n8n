@@ -29,10 +29,11 @@ import { WaitTracker } from '@/wait-tracker';
 import { createExecution } from '../shared/db/executions';
 import { createMember, createOwner } from '../shared/db/users';
 import { setupTestServer } from '../shared/utils';
+import { executionsEndpoints } from '@test-integration/endpoint-groups/executions';
 
 mockInstance(WaitTracker);
 mockInstance(ConcurrencyControlService);
-const server = setupTestServer({ endpointGroups: ['executions'] });
+const server = setupTestServer({ endpointGroups: [executionsEndpoints] });
 const provider = mock<EngineDataPlaneProvider>();
 let owner: User;
 let member: User;

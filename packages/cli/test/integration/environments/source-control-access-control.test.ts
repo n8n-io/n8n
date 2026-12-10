@@ -13,6 +13,9 @@ import { Telemetry } from '@/telemetry';
 import { createUser } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils';
+import { authEndpoints } from '@test-integration/endpoint-groups/auth';
+import { licenseEndpoints } from '@test-integration/endpoint-groups/license';
+import { sourceControlEndpoints } from '@test-integration/endpoint-groups/source-control';
 
 const PRIVATE_CONNECTION_MARKER = 'ghp_private_connection_marker';
 const REPO_URL_WITH_PRIVATE_DETAIL = `https://x-access-token:${PRIVATE_CONNECTION_MARKER}@github.com/acme/private-repo.git`;
@@ -28,7 +31,7 @@ let authProjectAdminAgent: SuperAgentTest;
 mockInstance(Telemetry);
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['sourceControl', 'license', 'auth'],
+	endpointGroups: [sourceControlEndpoints, licenseEndpoints, authEndpoints],
 	enabledFeatures: ['feat:sourceControl', 'feat:sharing'],
 });
 

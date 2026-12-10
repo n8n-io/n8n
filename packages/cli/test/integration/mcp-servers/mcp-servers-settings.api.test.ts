@@ -22,11 +22,13 @@ import type { MockInstance } from 'vitest';
 import { createAdmin, createMember, createOwner } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
+import { mcpServersEndpoints } from '@test-integration/endpoint-groups/mcp-servers';
+import { moduleSettingsEndpoints } from '@test-integration/endpoint-groups/module-settings';
 
 describe('Custom MCP servers admin switch', () => {
 	const publisher = mockInstance(Publisher);
 	const server = utils.setupTestServer({
-		endpointGroups: ['mcp-servers', 'module-settings'],
+		endpointGroups: [mcpServersEndpoints, moduleSettingsEndpoints],
 		modules: ['mcp-servers'],
 	});
 

@@ -17,6 +17,7 @@ import { createOwner } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
 import { reloadPolicySnapshot } from './shared/policy-snapshot';
+import { typeAvailabilityPoliciesEndpoints } from '@test-integration/endpoint-groups/type-availability-policies';
 
 const CHECK_ID = 'node-type-availability';
 
@@ -24,7 +25,7 @@ const SLACK = 'n8n-nodes-base.slack';
 const HTTP_REQUEST = 'n8n-nodes-base.httpRequest';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['type-availability-policies'],
+	endpointGroups: [typeAvailabilityPoliciesEndpoints],
 	modules: ['policy-infrastructure', 'type-availability-policies'],
 	enabledFeatures: [LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES],
 });

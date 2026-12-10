@@ -17,6 +17,8 @@ import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.s
 import { createMember } from './shared/db/users';
 import type { SuperAgentTest } from './shared/types';
 import * as utils from './shared/utils/';
+import { aiPreferencesEndpoints } from '@test-integration/endpoint-groups/ai-preferences';
+import { instanceAiEndpoints } from '@test-integration/endpoint-groups/instance-ai';
 
 /**
  * The two card endpoints: the ownership boundary, the disabled guard, and the
@@ -39,7 +41,7 @@ Container.get(InstanceAiConfig).assistantAgentEnabled = false;
 
 const testServer = utils.setupTestServer({
 	// `ai-preferences` is the settings page. A card edit must not undo a move made there.
-	endpointGroups: ['instance-ai', 'ai-preferences'],
+	endpointGroups: [instanceAiEndpoints, aiPreferencesEndpoints],
 	modules: ['instance-ai'],
 });
 

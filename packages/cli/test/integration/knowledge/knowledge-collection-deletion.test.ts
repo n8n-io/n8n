@@ -23,13 +23,14 @@ import { UserService } from '@/services/user.service';
 
 import { createMember, createOwner } from '../shared/db/users';
 import { setupTestServer } from '../shared/utils';
+import { aiEndpoints } from '@test-integration/endpoint-groups/ai';
 
 beforeAll(async () => {
 	await testModules.loadModules(['knowledge', 'agents']);
 });
 
 // The test server registers module routes only when it loads an endpoint group.
-const server = setupTestServer({ endpointGroups: ['ai'] });
+const server = setupTestServer({ endpointGroups: [aiEndpoints] });
 
 describe('stored content of collection files when a project or a user is deleted', () => {
 	let owner: User;

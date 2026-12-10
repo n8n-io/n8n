@@ -29,6 +29,9 @@ import {
 	createUser,
 } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
+import { apiKeysEndpoints } from '@test-integration/endpoint-groups/api-keys';
+import { promotionsEndpoints } from '@test-integration/endpoint-groups/promotions';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 const baseUrl = 'https://gitlab.example.com';
 const token = 'review-token';
@@ -136,7 +139,7 @@ function gitlabWrites(
 describe('Promotion reviews in the Inbox', () => {
 	const testServer = setupTestServer({
 		reuseServer: true,
-		endpointGroups: ['promotions', 'publicApi', 'apiKeys'],
+		endpointGroups: [promotionsEndpoints, publicApiEndpoints, apiKeysEndpoints],
 		enabledFeatures: ['feat:promotions'],
 		modules: ['inbox', 'promotions'],
 	});

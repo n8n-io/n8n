@@ -12,12 +12,13 @@ import { UserManagementMailer } from '@/user-management/email';
 
 import { createLdapUser, createUser } from './shared/db/users';
 import { getAuthToken, setupTestServer } from './shared/utils';
+import { changeEmailEndpoints } from '@test-integration/endpoint-groups/change-email';
 
 config.set('userManagement.jwtSecret', randomString(5, 10));
 
 const externalHooks = mockInstance(ExternalHooks);
 const mailer = mockInstance(UserManagementMailer, { isEmailSetUp: true });
-const testServer = setupTestServer({ endpointGroups: ['changeEmail'] });
+const testServer = setupTestServer({ endpointGroups: [changeEmailEndpoints] });
 
 const NEW_EMAIL = 'new@example.com';
 

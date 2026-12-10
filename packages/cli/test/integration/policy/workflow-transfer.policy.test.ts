@@ -33,6 +33,12 @@ import { createFolder } from '../shared/db/folders';
 import { createMember, createMemberWithApiKey, createOwner } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
+import { credentialsEndpoints } from '@test-integration/endpoint-groups/credentials';
+import { folderEndpoints } from '@test-integration/endpoint-groups/folder';
+import { projectEndpoints } from '@test-integration/endpoint-groups/project';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
+import { usersEndpoints } from '@test-integration/endpoint-groups/users';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
 const CHECK_ID = 'test-target-project-deny';
 const VIOLATION_KIND = 'test-target-project-denied';
@@ -81,7 +87,14 @@ class TargetProjectDenyCheck implements RegisteredPolicyCheck {
 const activeWorkflowManager = mockInstance(ActiveWorkflowManager);
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['workflows', 'publicApi', 'folder', 'credentials', 'project', 'users'],
+	endpointGroups: [
+		workflowsEndpoints,
+		publicApiEndpoints,
+		folderEndpoints,
+		credentialsEndpoints,
+		projectEndpoints,
+		usersEndpoints,
+	],
 	enabledFeatures: ['feat:sharing', 'feat:advancedPermissions', 'feat:folders'],
 	modules: ['policy-infrastructure'],
 });

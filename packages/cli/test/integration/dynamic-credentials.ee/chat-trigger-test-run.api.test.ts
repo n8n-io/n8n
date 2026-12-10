@@ -48,13 +48,15 @@ import { createOwner } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import { initNodeTypes, setupTestServer } from '../shared/utils';
 import { loadNodesFromDist } from '../shared/utils/node-types-data';
+import { credentialsEndpoints } from '@test-integration/endpoint-groups/credentials';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
 mockInstance(Telemetry);
 
 process.env.N8N_ENV_FEAT_DYNAMIC_CREDENTIALS = 'true';
 
 const testServer = setupTestServer({
-	endpointGroups: ['workflows', 'credentials'],
+	endpointGroups: [workflowsEndpoints, credentialsEndpoints],
 	enabledFeatures: ['feat:sharing', 'feat:dynamicCredentials'],
 	modules: ['dynamic-credentials'],
 });

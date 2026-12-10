@@ -32,9 +32,10 @@ import {
 	createServiceAccountWithProject,
 } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 describe('Projects in Public API', () => {
-	const testServer = setupTestServer({ endpointGroups: ['publicApi'] });
+	const testServer = setupTestServer({ endpointGroups: [publicApiEndpoints] });
 	mockInstance(Telemetry);
 
 	let emitSpy: MockInstance<EventService['emit']>;

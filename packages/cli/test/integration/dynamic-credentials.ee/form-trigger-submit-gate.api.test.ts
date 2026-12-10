@@ -41,9 +41,10 @@ import { createCredentials, saveCredential } from '../shared/db/credentials';
 import { createOwner } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import { initNodeTypes, setupTestServer } from '../shared/utils';
+import { credentialsEndpoints } from '@test-integration/endpoint-groups/credentials';
 
 setupTestServer({
-	endpointGroups: ['credentials'],
+	endpointGroups: [credentialsEndpoints],
 	enabledFeatures: ['feat:dynamicCredentials'],
 	// inbound-auth-core first: it binds the admission contract the webhook path resolves, and seeds
 	// the system trusted source that oauth-server discovers on init.

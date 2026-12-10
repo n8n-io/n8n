@@ -11,6 +11,7 @@ import { SourceControlService } from '@/modules/source-control.ee/source-control
 import { Telemetry } from '@/telemetry';
 import { createMemberWithApiKey, createOwnerWithApiKey } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 const sourceControlledFileFixture = (
 	id: string,
@@ -28,7 +29,7 @@ const sourceControlledFileFixture = (
 });
 
 describe('Source Control (Public API)', () => {
-	const testServer = setupTestServer({ endpointGroups: ['publicApi'] });
+	const testServer = setupTestServer({ endpointGroups: [publicApiEndpoints] });
 	mockInstance(Telemetry);
 
 	let owner: User;

@@ -33,6 +33,9 @@ import { createSkill, deleteAllSkills, deleteSkill } from '@/modules/skills/test
 import { SkillsGate } from '@/modules/skills';
 import { createMember } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
+import { mcpEndpoints } from '@test-integration/endpoint-groups/mcp';
+import { jwksEndpoints } from '@test-integration/endpoint-groups/jwks';
+import { mcpServersEndpoints } from '@test-integration/endpoint-groups/mcp-servers';
 
 /**
  * A real MCP client (the official SDK, streamable HTTP) reads the skills of a custom server with
@@ -40,7 +43,7 @@ import { setupTestServer } from '@test-integration/utils';
  */
 const testServer = setupTestServer({
 	modules: ['inbound-auth-core', 'oauth-jwe', 'oauth-server', 'mcp', 'skills', 'mcp-servers'],
-	endpointGroups: ['mcp', 'jwks', 'mcp-servers'],
+	endpointGroups: [mcpEndpoints, jwksEndpoints, mcpServersEndpoints],
 });
 
 const CLIENT_ID = 'claude-code-client';

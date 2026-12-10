@@ -12,6 +12,7 @@ import { v7 as uuidv7 } from 'uuid';
 
 import { McpProtectedResource } from '@/modules/mcp/mcp-protected-resource';
 import { createServiceAccountWithProject } from '@test-integration/db/users';
+import { mcpEndpoints } from '@test-integration/endpoint-groups/mcp';
 import { setupTestServer } from '@test-integration/utils';
 
 import { OAuthClientCredential } from '../database/entities/oauth-client-credential.entity';
@@ -29,7 +30,7 @@ Container.get(OAuthServerConfig).rateLimitToken = LIMIT;
  */
 const testServer = setupTestServer({
 	modules: ['inbound-auth-core', 'oauth-server', 'mcp'],
-	endpointGroups: ['mcp'],
+	endpointGroups: [mcpEndpoints],
 });
 
 const FLAG = 'N8N_ENV_FEAT_SERVICE_ACCOUNTS';

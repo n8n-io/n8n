@@ -29,6 +29,7 @@ import {
 import { assignTagToWorkflow, createTag } from '@test-integration/db/tags';
 import { createOwnerWithApiKey, createUser } from '@test-integration/db/users';
 import { createVariable } from '@test-integration/db/variables';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 import { initNodeTypes, setupTestServer } from '@test-integration/utils';
 
 import type { PromotionEnvironment } from '../database/entities/promotion-environment.entity';
@@ -56,7 +57,7 @@ Container.set(
 mockInstance(ActiveWorkflowManager);
 const server = setupTestServer({
 	reuseServer: true,
-	endpointGroups: ['publicApi'],
+	endpointGroups: [publicApiEndpoints],
 	modules: ['promotions', 'n8n-packages', 'data-table'],
 	enabledFeatures: ['feat:promotions', 'feat:projectRole:admin', 'feat:folders'],
 });

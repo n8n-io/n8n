@@ -82,6 +82,7 @@ import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createMemberWithApiKey, createOwnerWithApiKey } from '@test-integration/db/users';
 import { createProjectVariable } from '@test-integration/db/variables';
 import { initNodeTypes, setupTestServer } from '@test-integration/utils';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 mockInstance(ActiveWorkflowManager);
 mockInstance(Telemetry);
@@ -94,7 +95,7 @@ beforeAll(
 		),
 );
 const server = setupTestServer({
-	endpointGroups: ['publicApi'],
+	endpointGroups: [publicApiEndpoints],
 	enabledFeatures: [
 		'feat:projectRole:admin',
 		'feat:projectRole:editor',

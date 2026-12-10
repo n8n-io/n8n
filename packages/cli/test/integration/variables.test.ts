@@ -14,12 +14,13 @@ import { createCustomRoleWithScopeSlugs } from './shared/db/roles';
 import { createOwner, createUser } from './shared/db/users';
 import type { SuperAgentTest } from './shared/types';
 import * as utils from './shared/utils/';
+import { variablesEndpoints } from '@test-integration/endpoint-groups/variables';
 
 let authOwnerAgent: SuperAgentTest;
 let authMemberAgent: SuperAgentTest;
 let project: Project;
 
-const testServer = utils.setupTestServer({ endpointGroups: ['variables'] });
+const testServer = utils.setupTestServer({ endpointGroups: [variablesEndpoints] });
 const license = testServer.license;
 
 beforeAll(async () => {

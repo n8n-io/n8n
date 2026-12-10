@@ -21,13 +21,14 @@ import { createFolder } from './shared/db/folders';
 import { createMember, createOwner } from './shared/db/users';
 import type { SuperAgentTest } from './shared/types';
 import * as utils from './shared/utils/';
+import { meEndpoints } from '@test-integration/endpoint-groups/me';
 
 beforeAll(async () => {
 	await testModules.loadModules(['favorites', 'agents', 'skills']);
 });
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['me'],
+	endpointGroups: [meEndpoints],
 	modules: ['data-table'],
 });
 

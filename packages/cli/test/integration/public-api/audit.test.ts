@@ -6,9 +6,10 @@ import { randomUUID } from 'node:crypto';
 import { createOwnerWithApiKey } from '../shared/db/users';
 import { simulateUpToDateInstance } from '../security-audit/utils';
 import * as utils from '../shared/utils';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['publicApi'],
+	endpointGroups: [publicApiEndpoints],
 	modules: ['community-packages'],
 });
 

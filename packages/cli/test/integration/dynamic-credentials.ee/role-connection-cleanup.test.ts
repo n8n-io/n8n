@@ -35,11 +35,13 @@ import { DynamicCredentialUserEntryRepository } from '@/modules/dynamic-credenti
 import { saveCredential, shareCredentialWithProjects } from '../shared/db/credentials';
 import { createMember, createOwner } from '../shared/db/users';
 import { setupTestServer } from '../shared/utils';
+import { roleEndpoints } from '@test-integration/endpoint-groups/role';
+import { credentialsEndpoints } from '@test-integration/endpoint-groups/credentials';
 
 // Verify that removing `credential:connect` through a custom role update or reassignment
 // deletes orphaned per-user dynamic credential connections.
 const testServer = setupTestServer({
-	endpointGroups: ['role', 'credentials'],
+	endpointGroups: [roleEndpoints, credentialsEndpoints],
 	enabledFeatures: ['feat:sharing', 'feat:customRoles', 'feat:dynamicCredentials'],
 	modules: ['dynamic-credentials'],
 });

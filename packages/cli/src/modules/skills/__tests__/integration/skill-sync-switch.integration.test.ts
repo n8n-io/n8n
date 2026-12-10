@@ -16,13 +16,14 @@ import { linkSkill } from '../test-utils/skill-source-fixtures';
 import { createMember, createOwner } from '@test-integration/db/users';
 import type { SuperAgentTest } from '@test-integration/types';
 import { setupTestServer } from '@test-integration/utils';
+import { aiEndpoints } from '@test-integration/endpoint-groups/ai';
 
 beforeAll(async () => {
 	await testModules.loadModules(['skills', 'agents']);
 });
 
 describe('Skill Sync switch', () => {
-	const server = setupTestServer({ endpointGroups: ['ai'] });
+	const server = setupTestServer({ endpointGroups: [aiEndpoints] });
 	const postHog = mockInstance(PostHogClient);
 	const publisher = mockInstance(Publisher);
 	const loaderConfig = Container.get(InstanceSettingsLoaderConfig);

@@ -9,9 +9,10 @@ import { ProvisioningService } from '@/modules/provisioning.ee/provisioning.serv
 import { createMember, createOwner } from './shared/db/users';
 import type { SuperAgentTest } from './shared/types';
 import * as utils from './shared/utils';
+import { provisioningEndpoints } from '@test-integration/endpoint-groups/provisioning';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['provisioning'],
+	endpointGroups: [provisioningEndpoints],
 	enabledFeatures: ['feat:saml'],
 });
 

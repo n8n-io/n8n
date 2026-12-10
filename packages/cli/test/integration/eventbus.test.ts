@@ -7,6 +7,7 @@ import { ExecutionRecoveryService } from '@/executions/execution-recovery.servic
 import { createUser } from './shared/db/users';
 import type { SuperAgentTest } from './shared/types';
 import * as utils from './shared/utils/';
+import { eventBusEndpoints } from '@test-integration/endpoint-groups/event-bus';
 
 /**
  * NOTE: due to issues with mocking the MessageEventBus in multiple tests running in parallel,
@@ -20,7 +21,7 @@ let authOwnerAgent: SuperAgentTest;
 mockInstance(MessageEventBus);
 mockInstance(ExecutionRecoveryService);
 const testServer = utils.setupTestServer({
-	endpointGroups: ['eventBus'],
+	endpointGroups: [eventBusEndpoints],
 	enabledFeatures: [], // do not enable logstreaming
 });
 

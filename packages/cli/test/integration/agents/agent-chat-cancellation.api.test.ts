@@ -15,12 +15,13 @@ import { AgentExecutionThreadRepository } from '@/modules/agents/repositories/ag
 
 import { createOwner } from '../shared/db/users';
 import { setupTestServer } from '../shared/utils';
+import { aiEndpoints } from '@test-integration/endpoint-groups/ai';
 
 beforeAll(async () => {
 	await testModules.loadModules(['agents']);
 });
 
-const server = setupTestServer({ endpointGroups: ['ai'] });
+const server = setupTestServer({ endpointGroups: [aiEndpoints] });
 
 afterEach(() => vi.restoreAllMocks());
 

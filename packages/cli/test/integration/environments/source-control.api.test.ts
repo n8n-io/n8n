@@ -11,6 +11,9 @@ import { Telemetry } from '@/telemetry';
 import { createUser } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils';
+import { authEndpoints } from '@test-integration/endpoint-groups/auth';
+import { licenseEndpoints } from '@test-integration/endpoint-groups/license';
+import { sourceControlEndpoints } from '@test-integration/endpoint-groups/source-control';
 
 let authOwnerAgent: SuperAgentTest;
 let authAdminAgent: SuperAgentTest;
@@ -24,7 +27,7 @@ let projectAdmin: User;
 mockInstance(Telemetry);
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['sourceControl', 'license', 'auth'],
+	endpointGroups: [sourceControlEndpoints, licenseEndpoints, authEndpoints],
 	enabledFeatures: ['feat:sourceControl', 'feat:sharing'],
 });
 

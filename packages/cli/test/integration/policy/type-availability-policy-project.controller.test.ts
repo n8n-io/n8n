@@ -13,12 +13,13 @@ import { Container } from '@n8n/di';
 import { HiddenNodeTypes } from '@/modules/type-availability-policies/hidden-node-types';
 import { createMember, createOwner } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
+import { typeAvailabilityPoliciesEndpoints } from '@test-integration/endpoint-groups/type-availability-policies';
 
 // An access write lists the node types, and the test instance has no static node file.
 mockInstance(HiddenNodeTypes).get.mockResolvedValue(new Set());
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['type-availability-policies'],
+	endpointGroups: [typeAvailabilityPoliciesEndpoints],
 	modules: ['type-availability-policies'],
 	enabledFeatures: [LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES],
 });

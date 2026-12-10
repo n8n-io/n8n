@@ -46,6 +46,7 @@ import {
 	expectPushed,
 	insertTokenProvider,
 } from './utils/promotion-fixtures';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 const instanceFolder = mkdtempSync(path.join(tmpdir(), 'promote-dependencies-'));
 const emptyRemoteSeed = path.join(instanceFolder, 'empty-remote.git');
@@ -56,7 +57,7 @@ Container.set(
 mockInstance(ActiveWorkflowManager);
 const server = setupTestServer({
 	reuseServer: true,
-	endpointGroups: ['publicApi'],
+	endpointGroups: [publicApiEndpoints],
 	modules: ['promotions', 'n8n-packages', 'data-table'],
 	enabledFeatures: ['feat:promotions', 'feat:projectRole:admin', 'feat:folders'],
 });

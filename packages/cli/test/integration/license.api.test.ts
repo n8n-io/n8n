@@ -9,13 +9,14 @@ import { License } from '@/license';
 import { createUserShell } from './shared/db/users';
 import type { SuperAgentTest } from './shared/types';
 import * as utils from './shared/utils/';
+import { licenseEndpoints } from '@test-integration/endpoint-groups/license';
 
 let owner: User;
 let member: User;
 let authOwnerAgent: SuperAgentTest;
 let authMemberAgent: SuperAgentTest;
 
-const testServer = utils.setupTestServer({ endpointGroups: ['license'] });
+const testServer = utils.setupTestServer({ endpointGroups: [licenseEndpoints] });
 
 beforeAll(async () => {
 	owner = await createUserShell(GLOBAL_OWNER_ROLE);

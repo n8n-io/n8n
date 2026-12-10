@@ -62,6 +62,7 @@ import {
 import type { SaveCredentialFunction, SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
 import { makeWorkflow } from '../shared/utils/';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
 let owner: Person;
 let admin: Person;
@@ -81,7 +82,7 @@ let workflowRepository: WorkflowRepository;
 const activeWorkflowManager = mockInstance(ActiveWorkflowManager);
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['workflows'],
+	endpointGroups: [workflowsEndpoints],
 	enabledFeatures: ['feat:sharing', 'feat:advancedPermissions'],
 });
 const license = testServer.license;

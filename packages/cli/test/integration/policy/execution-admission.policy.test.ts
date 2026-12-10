@@ -71,6 +71,9 @@ import {
 	createSimpleWorkflowFixture,
 	createSubWorkflowFixture,
 } from '../shared/workflow-fixtures';
+import { executionsEndpoints } from '@test-integration/endpoint-groups/executions';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
 const CHECK_ID = 'test-execution-admission-deny';
 const VIOLATION_KIND = 'test-execution-admission-denied';
@@ -116,7 +119,7 @@ class ExecutionAdmissionDenyCheck implements RegisteredPolicyCheck {
 
 // `endpointGroups` makes `setupTestServer` initialize the modules. Without it nothing is enforced.
 const testServer = utils.setupTestServer({
-	endpointGroups: ['workflows', 'executions', 'publicApi'],
+	endpointGroups: [workflowsEndpoints, executionsEndpoints, publicApiEndpoints],
 	modules: ['policy-infrastructure', 'execution-ledger'],
 });
 

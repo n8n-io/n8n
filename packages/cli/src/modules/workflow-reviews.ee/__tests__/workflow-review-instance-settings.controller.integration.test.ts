@@ -11,9 +11,10 @@ import type { SuperAgentTest } from '@test-integration/types';
 import * as utils from '@test-integration/utils';
 
 import { REVIEW_TABLES, seedReviewActors } from './support/workflow-review-test-data';
+import { workflowReviewsEndpoints } from '@test-integration/endpoint-groups/workflow-reviews';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['workflow-reviews'],
+	endpointGroups: [workflowReviewsEndpoints],
 	enabledFeatures: ['feat:workflowReviews'],
 	modules: ['workflow-reviews'],
 });

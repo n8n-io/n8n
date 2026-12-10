@@ -30,9 +30,10 @@ import {
 import { createMember, createOwner } from '@test-integration/db/users';
 import type { SuperAgentTest } from '@test-integration/types';
 import { setupTestServer } from '@test-integration/utils';
+import { oauth2Endpoints } from '@test-integration/endpoint-groups/oauth2';
 
 describe('OAuth2 API', () => {
-	const testServer = setupTestServer({ endpointGroups: ['oauth2'] });
+	const testServer = setupTestServer({ endpointGroups: [oauth2Endpoints] });
 
 	let owner: User;
 	let anotherUser: User;

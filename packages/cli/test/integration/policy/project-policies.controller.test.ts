@@ -27,12 +27,13 @@ import { NodeTypes } from '@/node-types';
 import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createMember, createOwner, createUser } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
+import { typeAvailabilityPoliciesEndpoints } from '@test-integration/endpoint-groups/type-availability-policies';
 
 const nodeTypes = mockInstance(NodeTypes);
 const hiddenNodeTypes = mockInstance(HiddenNodeTypes);
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['type-availability-policies'],
+	endpointGroups: [typeAvailabilityPoliciesEndpoints],
 	modules: ['type-availability-policies'],
 	enabledFeatures: [LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES],
 });

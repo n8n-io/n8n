@@ -14,12 +14,13 @@ import { LOGGED_OUT_RESPONSE_BODY } from './shared/constants';
 import { createUser, createUserShell } from './shared/db/users';
 import type { SuperAgentTest } from './shared/types';
 import * as utils from './shared/utils/';
+import { authEndpoints } from '@test-integration/endpoint-groups/auth';
 
 let owner: Person;
 let authOwnerAgent: SuperAgentTest;
 const ownerPassword = randomValidPassword();
 
-const testServer = utils.setupTestServer({ endpointGroups: ['auth'] });
+const testServer = utils.setupTestServer({ endpointGroups: [authEndpoints] });
 const license = testServer.license;
 
 let mfaService: MfaService;

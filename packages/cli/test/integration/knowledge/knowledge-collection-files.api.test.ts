@@ -14,13 +14,14 @@ import { KnowledgeConfig } from '@/modules/knowledge/knowledge.config';
 import { createAgent } from '../shared/db/agents';
 import { createMember, createOwner } from '../shared/db/users';
 import { setupTestServer } from '../shared/utils';
+import { aiEndpoints } from '@test-integration/endpoint-groups/ai';
 
 beforeAll(async () => {
 	await testModules.loadModules(['knowledge', 'agents']);
 });
 
 // The test server registers module routes only when it loads an endpoint group.
-const server = setupTestServer({ endpointGroups: ['ai'] });
+const server = setupTestServer({ endpointGroups: [aiEndpoints] });
 
 describe('knowledge collection file routes', () => {
 	let project: Project;

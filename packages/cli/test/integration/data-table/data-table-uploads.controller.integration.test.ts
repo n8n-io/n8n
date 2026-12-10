@@ -8,9 +8,10 @@ import { join } from 'path';
 import { createOwner, createMember } from '@test-integration/db/users';
 import type { SuperAgentTest } from '@test-integration/types';
 import * as utils from '@test-integration/utils';
+import { dataTableEndpoints } from '@test-integration/endpoint-groups/data-table';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['data-table'],
+	endpointGroups: [dataTableEndpoints],
 	modules: ['data-table'],
 });
 

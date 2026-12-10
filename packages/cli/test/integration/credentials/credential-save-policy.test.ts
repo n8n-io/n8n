@@ -14,6 +14,8 @@ import { saveCredential } from '../shared/db/credentials';
 import { createOwnerWithApiKey } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import { initCredentialsTypes, setupTestServer } from '../shared/utils';
+import { credentialsEndpoints } from '@test-integration/endpoint-groups/credentials';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 /**
  * Pins the `credentialSave` host wiring on the real request path: a registered check that denies
@@ -51,7 +53,7 @@ class TestCredentialSaveCheck implements RegisteredPolicyCheck {
 }
 
 const testServer = setupTestServer({
-	endpointGroups: ['credentials', 'publicApi'],
+	endpointGroups: [credentialsEndpoints, publicApiEndpoints],
 	modules: ['policy-infrastructure'],
 });
 

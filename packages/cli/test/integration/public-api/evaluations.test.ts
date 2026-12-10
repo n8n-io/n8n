@@ -21,6 +21,7 @@ import { createCustomRoleWithScopeSlugs } from '../shared/db/roles';
 import { createMemberWithApiKey, createOwnerWithApiKey } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 let owner: User;
 let authOwnerAgent: SuperAgentTest;
@@ -29,7 +30,7 @@ mockInstance(Telemetry);
 const testRunner = mockInstance(TestRunnerService);
 const errorReporter = mockInstance(ErrorReporter);
 
-const testServer = utils.setupTestServer({ endpointGroups: ['publicApi'] });
+const testServer = utils.setupTestServer({ endpointGroups: [publicApiEndpoints] });
 
 // A node array that satisfies the synchronous evaluation-trigger presence check.
 const evaluationTriggerNodes: INode[] = [

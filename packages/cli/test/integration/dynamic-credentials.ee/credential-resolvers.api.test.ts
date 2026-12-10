@@ -21,6 +21,7 @@ import { Telemetry } from '@/telemetry';
 import { createUser } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
+import { credentialsEndpoints } from '@test-integration/endpoint-groups/credentials';
 
 mockInstance(Telemetry);
 
@@ -31,7 +32,7 @@ Container.set(LicenseState, licenseMock);
 process.env.N8N_ENV_FEAT_DYNAMIC_CREDENTIALS = 'true';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['credentials'],
+	endpointGroups: [credentialsEndpoints],
 	enabledFeatures: ['feat:externalSecrets'],
 	modules: ['dynamic-credentials'],
 });

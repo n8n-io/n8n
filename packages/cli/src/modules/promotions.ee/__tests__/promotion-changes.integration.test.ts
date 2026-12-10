@@ -63,6 +63,7 @@ import {
 } from '@test-integration/db/users';
 import { createFolder } from '@test-integration/db/folders';
 import { createVariable } from '@test-integration/db/variables';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 import { initNodeTypes, setupTestServer } from '@test-integration/utils';
 
 import type { PromotionEnvironment } from '../database/entities/promotion-environment.entity';
@@ -91,7 +92,7 @@ beforeAll(async () => {
 });
 const server = setupTestServer({
 	reuseServer: true,
-	endpointGroups: ['publicApi'],
+	endpointGroups: [publicApiEndpoints],
 	modules: ['promotions', 'n8n-packages', 'data-table'],
 	enabledFeatures: [
 		'feat:promotions',

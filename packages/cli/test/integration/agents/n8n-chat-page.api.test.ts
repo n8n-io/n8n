@@ -13,12 +13,13 @@ import { AgentExecutionRepository } from '@/modules/agents/repositories/agent-ex
 
 import { createMember, createOwner } from '../shared/db/users';
 import { setupTestServer } from '../shared/utils';
+import { aiEndpoints } from '@test-integration/endpoint-groups/ai';
 
 beforeAll(async () => {
 	await testModules.loadModules(['agents']);
 });
 
-const server = setupTestServer({ endpointGroups: ['ai'] });
+const server = setupTestServer({ endpointGroups: [aiEndpoints] });
 const chatIntegration = { type: 'n8n_chat', credentialId: '' } as const;
 
 // These routes go through the controller registry, so they also check the handler signatures.

@@ -14,6 +14,7 @@ import { createSuccessfulExecution } from './shared/db/executions';
 import { createMember, createOwner } from './shared/db/users';
 import type { SuperAgentTest } from './shared/types';
 import { setupTestServer } from './shared/utils';
+import { binaryDataEndpoints } from '@test-integration/endpoint-groups/binary-data';
 
 vi.mock('fs/promises');
 
@@ -22,7 +23,7 @@ const throwFileNotFound = () => {
 };
 
 const binaryDataService = mockInstance(BinaryDataService);
-const testServer = setupTestServer({ endpointGroups: ['binaryData'] });
+const testServer = setupTestServer({ endpointGroups: [binaryDataEndpoints] });
 
 afterEach(() => {
 	vi.restoreAllMocks();

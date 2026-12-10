@@ -59,9 +59,10 @@ import {
 	createUser,
 } from './shared/db/users';
 import * as utils from './shared/utils/';
+import { projectEndpoints } from '@test-integration/endpoint-groups/project';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['project'],
+	endpointGroups: [projectEndpoints],
 	enabledFeatures: [
 		'feat:advancedPermissions',
 		'feat:projectRole:admin',

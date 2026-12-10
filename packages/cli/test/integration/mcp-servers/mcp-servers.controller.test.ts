@@ -21,9 +21,10 @@ import { createCustomRoleWithScopeSlugs } from '../shared/db/roles';
 import { createAdmin, createMember, createOwner } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
+import { mcpServersEndpoints } from '@test-integration/endpoint-groups/mcp-servers';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['mcp-servers'],
+	endpointGroups: [mcpServersEndpoints],
 	modules: ['inbound-auth-core', 'oauth-jwe', 'oauth-server', 'mcp-servers'],
 });
 

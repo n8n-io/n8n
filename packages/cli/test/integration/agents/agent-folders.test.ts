@@ -22,10 +22,11 @@ import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createOwner, createMember } from '@test-integration/db/users';
 import { linkUserToProject } from '@n8n/backend-test-utils';
 import { setupTestServer } from '@test-integration/utils';
+import { folderEndpoints } from '@test-integration/endpoint-groups/folder';
 
 beforeAll(async () => await testModules.loadModules(['agents']));
 
-const server = setupTestServer({ endpointGroups: ['folder'] });
+const server = setupTestServer({ endpointGroups: [folderEndpoints] });
 mockInstance(AgentUpdateBroadcaster);
 const channels = mockInstance(ChatIntegrationService);
 const tasks = mockInstance(AgentTaskService);

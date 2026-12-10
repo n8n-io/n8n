@@ -17,9 +17,10 @@ import {
 } from '@test-integration/db/credentials';
 import { createMember, createOwner } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
+import { oauth1Endpoints } from '@test-integration/endpoint-groups/oauth1';
 
 describe('OAuth1 API', () => {
-	const testServer = setupTestServer({ endpointGroups: ['oauth1'] });
+	const testServer = setupTestServer({ endpointGroups: [oauth1Endpoints] });
 
 	let owner: User;
 	let credential: CredentialsEntity;

@@ -14,6 +14,7 @@ import {
 import { createAdmin, createMember, createOwner } from './shared/db/users';
 import type { SuperAgentTest } from './shared/types';
 import * as utils from './shared/utils/';
+import { aiPreferencesEndpoints } from '@test-integration/endpoint-groups/ai-preferences';
 
 let owner: Person;
 let admin: Person;
@@ -23,7 +24,7 @@ let ownerAgent: SuperAgentTest;
 let adminAgent: SuperAgentTest;
 let memberAgent: SuperAgentTest;
 
-const testServer = utils.setupTestServer({ endpointGroups: ['ai-preferences'] });
+const testServer = utils.setupTestServer({ endpointGroups: [aiPreferencesEndpoints] });
 
 const settings = () => Container.get(ModuleRegistry).settings;
 const preferenceSettings = () => Container.get(AiPreferenceSettingsService);

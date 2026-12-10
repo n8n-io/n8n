@@ -26,9 +26,10 @@ import { SkillsGate } from '@/modules/skills';
 
 import { createMember } from '../shared/db/users';
 import * as utils from '../shared/utils/';
+import { mcpServersEndpoints } from '@test-integration/endpoint-groups/mcp-servers';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['mcp-servers'],
+	endpointGroups: [mcpServersEndpoints],
 	modules: ['skills', 'mcp-servers'],
 });
 

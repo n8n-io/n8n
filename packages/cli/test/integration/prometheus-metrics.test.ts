@@ -11,6 +11,7 @@ import request, { type Response } from 'supertest';
 import { N8N_VERSION } from '@/constants';
 
 import { setupTestServer } from './shared/utils';
+import { metricsEndpoints } from '@test-integration/endpoint-groups/metrics';
 
 vi.unmock('@/eventbus/message-event-bus/message-event-bus');
 
@@ -43,7 +44,7 @@ Object.assign(globalConfig.endpoints.metrics, {
 });
 globalConfig.executions.mode = 'queue';
 
-const server = setupTestServer({ endpointGroups: ['metrics'] });
+const server = setupTestServer({ endpointGroups: [metricsEndpoints] });
 const agent = request.agent(server.app);
 
 describe('PrometheusMetricsService', () => {

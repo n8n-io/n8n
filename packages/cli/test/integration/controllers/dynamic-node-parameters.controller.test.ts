@@ -27,12 +27,13 @@ import { createCustomRoleWithScopeSlugs } from '../shared/db/roles';
 import { createMember, createOwner } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import { setupTestServer } from '../shared/utils';
+import { dynamicNodeParametersEndpoints } from '@test-integration/endpoint-groups/dynamic-node-parameters';
 
 describe('DynamicNodeParametersController', () => {
 	const additionalData = mock<IWorkflowExecuteAdditionalData>();
 
 	const testServer = setupTestServer({
-		endpointGroups: ['dynamic-node-parameters'],
+		endpointGroups: [dynamicNodeParametersEndpoints],
 		enabledFeatures: ['feat:sharing'],
 		quotas: { 'quota:maxTeamProjects': -1 },
 	});

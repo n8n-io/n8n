@@ -24,6 +24,7 @@ import { v7 as uuidv7 } from 'uuid';
 import { saveCredential } from '../shared/db/credentials';
 import { createMember, createOwner } from '../shared/db/users';
 import * as utils from '../shared/utils/';
+import { mcpServersEndpoints } from '@test-integration/endpoint-groups/mcp-servers';
 
 class GreetTool implements INodeType {
 	description: INodeTypeDescription = {
@@ -46,7 +47,7 @@ class GreetTool implements INodeType {
 }
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['mcp-servers'],
+	endpointGroups: [mcpServersEndpoints],
 	modules: ['mcp-servers'],
 });
 

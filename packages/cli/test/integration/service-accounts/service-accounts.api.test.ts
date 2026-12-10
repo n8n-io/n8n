@@ -18,12 +18,15 @@ import { OAuthClient } from '@/modules/oauth-server/database/entities/oauth-clie
 import { OAuthClientRepository } from '@/modules/oauth-server/database/repositories/oauth-client.repository';
 import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createAdmin, createMember, createOwner } from '@test-integration/db/users';
+import { projectEndpoints } from '@test-integration/endpoint-groups/project';
+import { serviceAccountsEndpoints } from '@test-integration/endpoint-groups/service-accounts';
+import { usersEndpoints } from '@test-integration/endpoint-groups/users';
 import * as utils from '@test-integration/utils';
 
 const FLAG = 'N8N_ENV_FEAT_SERVICE_ACCOUNTS';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['service-accounts', 'users', 'project'],
+	endpointGroups: [serviceAccountsEndpoints, usersEndpoints, projectEndpoints],
 	modules: ['oauth-server'],
 	enabledFeatures: [LICENSE_FEATURES.CUSTOM_ROLES],
 });

@@ -29,6 +29,7 @@ import { createFolder } from '../shared/db/folders';
 import { createMember, createOwner } from '../shared/db/users';
 import * as utils from '../shared/utils';
 import { storedAgentConfig } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
+import { workflowDependenciesEndpoints } from '@test-integration/endpoint-groups/workflow-dependencies';
 
 let testServer: ReturnType<typeof utils.setupTestServer>;
 let depRepo: Repository<WorkflowDependency>;
@@ -49,7 +50,7 @@ beforeAll(() => {
 });
 
 testServer = utils.setupTestServer({
-	endpointGroups: ['workflowDependencies'],
+	endpointGroups: [workflowDependenciesEndpoints],
 	enabledFeatures: ['feat:sharing', 'feat:advancedPermissions', 'feat:folders'],
 	modules: ['data-table'],
 });

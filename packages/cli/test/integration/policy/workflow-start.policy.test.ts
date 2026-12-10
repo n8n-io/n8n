@@ -34,6 +34,8 @@ import {
 	createSimpleWorkflowFixture,
 	createSubWorkflowFixture,
 } from '../shared/workflow-fixtures';
+import { executionsEndpoints } from '@test-integration/endpoint-groups/executions';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
 const CHECK_ID = 'test-workflow-start-deny';
 const VIOLATION_KIND = 'test-workflow-start-denied';
@@ -81,7 +83,7 @@ class WorkflowStartDenyCheck implements RegisteredPolicyCheck {
 // enforcement implementation and imports the lifecycle handler. Without it every test here
 // would pass with nothing ever enforced.
 const testServer = utils.setupTestServer({
-	endpointGroups: ['workflows', 'executions'],
+	endpointGroups: [workflowsEndpoints, executionsEndpoints],
 	modules: ['policy-infrastructure'],
 });
 

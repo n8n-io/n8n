@@ -15,6 +15,7 @@ import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source
 import { createAdmin, createMember, createOwner } from '@test-integration/db/users';
 import type { SuperAgentTest } from '@test-integration/types';
 import * as utils from '@test-integration/utils';
+import { trustedSourcesEndpoints } from '@test-integration/endpoint-groups/trusted-sources';
 
 const LICENSE = 'feat:trustedSourceManage';
 const SYSTEM_ID = 'n8n-internal';
@@ -27,7 +28,7 @@ const discoveryClient = mock<OAuthDiscoveryClient>();
 Container.set(OAuthDiscoveryClient, discoveryClient);
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['trusted-sources'],
+	endpointGroups: [trustedSourcesEndpoints],
 	modules: ['inbound-auth-core'],
 	enabledFeatures: [LICENSE],
 });

@@ -19,11 +19,12 @@ import { OAuthTokenService } from '@/modules/oauth-server/oauth-token.service';
 import { CacheService, UrlService } from '@n8n/backend-services';
 import { ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 import { TestWebhookRegistrationsService } from '@/webhooks/test-webhook-registrations.service';
+import { oauthServerEndpoints } from '@test-integration/endpoint-groups/oauth-server';
 
 // The integration runner reuses a migrated SQLite template in CI.
 const testServer = setupTestServer({
 	modules: ['inbound-auth-core', 'oauth-server'],
-	endpointGroups: ['oauth-server'],
+	endpointGroups: [oauthServerEndpoints],
 });
 
 let owner: User;

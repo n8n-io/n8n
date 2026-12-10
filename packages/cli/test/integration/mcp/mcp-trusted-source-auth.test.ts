@@ -36,6 +36,8 @@ import { AuthStrategyRegistry } from '@n8n/backend-services/auth';
 import { JwtService } from '@n8n/backend-services';
 import { createMember } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
+import { jwksEndpoints } from '@test-integration/endpoint-groups/jwks';
+import { mcpEndpoints } from '@test-integration/endpoint-groups/mcp';
 
 /**
  * The instance MCP server on the trusted-source pipeline, nothing mocked but the network: the
@@ -44,7 +46,7 @@ import { setupTestServer } from '@test-integration/utils';
 const testServer = setupTestServer({
 	// Production order: the MCP middleware resolves the inbound-auth contracts when it is built.
 	modules: ['inbound-auth-core', 'oauth-jwe', 'oauth-server', 'mcp'],
-	endpointGroups: ['mcp', 'jwks'],
+	endpointGroups: [mcpEndpoints, jwksEndpoints],
 });
 
 const MCP_ISSUER = 'https://idp-a.example';

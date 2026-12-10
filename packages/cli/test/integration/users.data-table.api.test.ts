@@ -8,9 +8,10 @@ import { createDataTable } from './shared/db/data-tables';
 import { createMember, createOwner } from './shared/db/users';
 import type { SuperAgentTest } from './shared/types';
 import * as utils from './shared/utils/';
+import { usersEndpoints } from '@test-integration/endpoint-groups/users';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['users'],
+	endpointGroups: [usersEndpoints],
 	enabledFeatures: ['feat:advancedPermissions'],
 	modules: ['data-table'],
 });

@@ -13,6 +13,8 @@ import {
 	createOwnerWithApiKey,
 } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
+import { publicApiRateLimitSettingsEndpoints } from '@test-integration/endpoint-groups/public-api-rate-limit-settings';
 
 const initialSettings = {
 	...new PublicApiRateLimitConfig(),
@@ -37,7 +39,7 @@ const endpoint = '/settings/rate-limits';
 
 describe('Public API rate-limit settings', () => {
 	const testServer = setupTestServer({
-		endpointGroups: ['publicApi', 'public-api-rate-limit-settings'],
+		endpointGroups: [publicApiEndpoints, publicApiRateLimitSettingsEndpoints],
 	});
 	let owner: User;
 	let config: GlobalConfig['publicApi']['rateLimit'];

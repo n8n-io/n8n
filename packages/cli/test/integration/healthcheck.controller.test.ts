@@ -1,8 +1,9 @@
 import { testDb } from '@n8n/backend-test-utils';
 
 import { setupTestServer } from '@test-integration/utils';
+import { healthEndpoints } from '@test-integration/endpoint-groups/health';
 
-const testServer = setupTestServer({ endpointGroups: ['health'] });
+const testServer = setupTestServer({ endpointGroups: [healthEndpoints] });
 
 describe('HealthcheckController', () => {
 	it('should return ok when DB is connected and migrated', async () => {

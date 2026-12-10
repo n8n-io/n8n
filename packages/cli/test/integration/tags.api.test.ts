@@ -5,10 +5,11 @@ import { Container } from '@n8n/di';
 import { createUserShell } from './shared/db/users';
 import type { SuperAgentTest } from './shared/types';
 import * as utils from './shared/utils/';
+import { tagsEndpoints } from '@test-integration/endpoint-groups/tags';
 
 let authOwnerAgent: SuperAgentTest;
 
-const testServer = utils.setupTestServer({ endpointGroups: ['tags'] });
+const testServer = utils.setupTestServer({ endpointGroups: [tagsEndpoints] });
 
 beforeAll(async () => {
 	const ownerShell = await createUserShell(GLOBAL_OWNER_ROLE);

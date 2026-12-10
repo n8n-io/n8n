@@ -18,6 +18,7 @@ import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
 import { denyRule, putCredentialTypePolicy } from './shared/credential-type-policy';
 import { reloadPolicySnapshot } from './shared/policy-snapshot';
+import { typeAvailabilityPoliciesEndpoints } from '@test-integration/endpoint-groups/type-availability-policies';
 
 const CHECK_ID = 'credential-type-availability';
 
@@ -27,7 +28,7 @@ const HTTP_REQUEST = 'n8n-nodes-base.httpRequest';
 const SLACK_API = 'slackApi';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['type-availability-policies'],
+	endpointGroups: [typeAvailabilityPoliciesEndpoints],
 	modules: ['policy-infrastructure', 'type-availability-policies'],
 	enabledFeatures: [LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES],
 });

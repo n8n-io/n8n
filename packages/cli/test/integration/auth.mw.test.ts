@@ -5,12 +5,23 @@ import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import { createUser } from './shared/db/users';
 import type { SuperAgentTest } from './shared/types';
 import * as utils from './shared/utils/';
+import { authEndpoints } from '@test-integration/endpoint-groups/auth';
+import { invitationsEndpoints } from '@test-integration/endpoint-groups/invitations';
+import { meEndpoints } from '@test-integration/endpoint-groups/me';
+import { ownerEndpoints } from '@test-integration/endpoint-groups/owner';
+import { usersEndpoints } from '@test-integration/endpoint-groups/users';
 
 describe('Auth Middleware', () => {
 	mockInstance(ActiveWorkflowManager);
 
 	const testServer = utils.setupTestServer({
-		endpointGroups: ['me', 'auth', 'owner', 'users', 'invitations'],
+		endpointGroups: [
+			meEndpoints,
+			authEndpoints,
+			ownerEndpoints,
+			usersEndpoints,
+			invitationsEndpoints,
+		],
 	});
 
 	/** Routes requiring a valid `n8n-auth` cookie for a user, either owner or member. */

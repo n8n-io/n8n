@@ -13,6 +13,7 @@ import { createTag } from '../shared/db/tags';
 import { createOwnerWithApiKey, createMemberWithApiKey } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 let owner: Person;
 let member: Person;
@@ -22,7 +23,7 @@ let authOwnerAgent: SuperAgentTest;
 let authMemberAgent: SuperAgentTest;
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['publicApi'],
+	endpointGroups: [publicApiEndpoints],
 });
 
 beforeAll(async () => {

@@ -13,11 +13,13 @@ import { createOwnerWithApiKey } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
 import { defaultLdapConfig } from '../shared/ldap';
+import { ldapEndpoints } from '@test-integration/endpoint-groups/ldap';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 describe('LDAP configuration in Public API', () => {
 	let owner: User;
 	const testServer = setupTestServer({
-		endpointGroups: ['publicApi', 'ldap'],
+		endpointGroups: [publicApiEndpoints, ldapEndpoints],
 	});
 	const licenseErrorMessage = new FeatureNotLicensedError('feat:ldap').message;
 

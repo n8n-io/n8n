@@ -32,6 +32,7 @@ import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createMember, createOwner, createUser } from '@test-integration/db/users';
 import type { SuperAgentTest } from '@test-integration/types';
 import { setupTestServer } from '@test-integration/utils';
+import { aiEndpoints } from '@test-integration/endpoint-groups/ai';
 
 const body = { name: 'Brand voice', description: 'How we write', instructions: 'Be brief.' };
 
@@ -40,7 +41,7 @@ beforeAll(async () => {
 });
 
 describe('SkillsController', () => {
-	const server = setupTestServer({ endpointGroups: ['ai'] });
+	const server = setupTestServer({ endpointGroups: [aiEndpoints] });
 	const postHog = mockInstance(PostHogClient);
 	let ownerPerson: Person;
 	let memberUser: User;

@@ -30,6 +30,8 @@ import { createLdapUser, createUser, getAllUsers, getLdapIdentities } from '../s
 import { createLdapConfig, defaultLdapConfig } from '../shared/ldap';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
+import { authEndpoints } from '@test-integration/endpoint-groups/auth';
+import { ldapEndpoints } from '@test-integration/endpoint-groups/ldap';
 
 vi.mock('@/telemetry');
 
@@ -37,7 +39,7 @@ let owner: Person;
 let authOwnerAgent: SuperAgentTest;
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['auth', 'ldap'],
+	endpointGroups: [authEndpoints, ldapEndpoints],
 	enabledFeatures: ['feat:ldap'],
 	modules: ['ldap'],
 });

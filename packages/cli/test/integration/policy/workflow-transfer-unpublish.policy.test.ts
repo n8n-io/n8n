@@ -26,6 +26,8 @@ import { createFolder } from '../shared/db/folders';
 import { createMember } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
+import { folderEndpoints } from '@test-integration/endpoint-groups/folder';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
 const CHECK_ID = 'test-publish-deny';
 
@@ -59,7 +61,7 @@ class PublishDenyCheck implements RegisteredPolicyCheck {
 mockInstance(Telemetry);
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['workflows', 'folder'],
+	endpointGroups: [workflowsEndpoints, folderEndpoints],
 	enabledFeatures: ['feat:sharing', 'feat:advancedPermissions', 'feat:folders'],
 	modules: ['policy-infrastructure'],
 });

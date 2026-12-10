@@ -18,12 +18,13 @@ import type { INode, IRunExecutionData, IWorkflowBase, WorkflowExecuteMode } fro
 import { createExecution } from '@test-integration/db/executions';
 import { createMember, createOwner } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
+import { instanceAiEndpoints } from '@test-integration/endpoint-groups/instance-ai';
 
 // Only the instance-ai module loads here, so the agents tables the Assistant agent needs are missing.
 Container.get(InstanceAiConfig).assistantAgentEnabled = false;
 
 const testServer = setupTestServer({
-	endpointGroups: ['instance-ai'],
+	endpointGroups: [instanceAiEndpoints],
 	modules: ['instance-ai'],
 });
 

@@ -10,6 +10,7 @@ import { SystemAgentExecutionService } from '@/modules/agents/system-agents/syst
 
 import { createOwner } from '../shared/db/users';
 import { setupTestServer } from '../shared/utils';
+import { aiEndpoints } from '@test-integration/endpoint-groups/ai';
 
 const AGENT_ID = 'test-system-agent';
 const atLimit = 'a'.repeat(EXTENDED_PROMPT_MAX_LENGTH);
@@ -20,7 +21,7 @@ beforeAll(async () => {
 	await testModules.loadModules(['agents']);
 });
 
-const server = setupTestServer({ endpointGroups: ['ai'] });
+const server = setupTestServer({ endpointGroups: [aiEndpoints] });
 
 let owner: User;
 

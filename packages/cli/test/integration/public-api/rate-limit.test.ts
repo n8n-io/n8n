@@ -5,6 +5,8 @@ import { PUBLIC_API_RATE_LIMIT_SETTINGS_KEY } from '@/public-api/public-api-rate
 
 import { createOwnerWithApiKey } from '../shared/db/users';
 import * as utils from '../shared/utils/';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
+import { publicApiRateLimitSettingsEndpoints } from '@test-integration/endpoint-groups/public-api-rate-limit-settings';
 
 // The settings load in the test server's `beforeAll`, before any test can insert a row.
 const findByKey = SettingsRepository.prototype.findByKey;
@@ -24,7 +26,7 @@ const storedRowAtStartup = vi
 	});
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['publicApi', 'public-api-rate-limit-settings'],
+	endpointGroups: [publicApiEndpoints, publicApiRateLimitSettingsEndpoints],
 });
 
 beforeAll(() => {

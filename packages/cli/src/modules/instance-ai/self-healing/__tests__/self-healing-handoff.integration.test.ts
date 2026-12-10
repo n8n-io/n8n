@@ -26,6 +26,7 @@ import { InstanceAiThreadRepository } from '../../repositories/instance-ai-threa
 import { TypeORMAgentMemory } from '../../storage/typeorm-agent-memory';
 import { SelfHealingResultRepository } from '../database/self-healing-result.repository';
 import { createConfiguration, addReviewer } from './support/configuration';
+import { instanceAiEndpoints } from '@test-integration/endpoint-groups/instance-ai';
 
 mockInstance(ActiveWorkflowManager);
 mockInstance(WorkflowPublicationNotifier);
@@ -44,7 +45,7 @@ Container.get(InstanceAiConfig).assistantAgentEnabled = false;
 
 const testServer = setupTestServer({
 	modules: ['instance-ai'],
-	endpointGroups: ['instance-ai'],
+	endpointGroups: [instanceAiEndpoints],
 	setupTimeout: 30_000,
 });
 

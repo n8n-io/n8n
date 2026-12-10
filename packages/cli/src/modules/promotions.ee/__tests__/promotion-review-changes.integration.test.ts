@@ -59,6 +59,7 @@ import {
 	expectPushed,
 	insertTokenProvider,
 } from './utils/promotion-fixtures';
+import { promotionsEndpoints } from '@test-integration/endpoint-groups/promotions';
 
 const instanceFolder = mkdtempSync(path.join(tmpdir(), 'promotion-review-changes-'));
 const remoteSeedRoot = path.join(instanceFolder, 'remote-seed');
@@ -73,7 +74,7 @@ const hostResolver = mockInstance(PromotionReviewHostResolver);
 const mergeRequests = mockInstance(GitLabMergeRequestClient);
 const server = setupTestServer({
 	reuseServer: true,
-	endpointGroups: ['promotions'],
+	endpointGroups: [promotionsEndpoints],
 	modules: ['promotions', 'n8n-packages'],
 	enabledFeatures: ['feat:promotions'],
 });

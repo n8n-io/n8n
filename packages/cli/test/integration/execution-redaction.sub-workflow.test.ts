@@ -21,9 +21,11 @@ import {
 	createParentWorkflowFixture,
 	createSubWorkflowFixture,
 } from './shared/workflow-fixtures';
+import { executionsEndpoints } from '@test-integration/endpoint-groups/executions';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['workflows', 'executions'],
+	endpointGroups: [workflowsEndpoints, executionsEndpoints],
 	modules: ['redaction'],
 	enabledFeatures: ['feat:dataRedaction'],
 });

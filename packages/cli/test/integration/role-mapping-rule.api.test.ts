@@ -8,9 +8,11 @@ import { RESPONSE_ERROR_MESSAGES } from '@/constants';
 import { createMember, createOwner } from './shared/db/users';
 import type { SuperAgentTest } from './shared/types';
 import * as utils from './shared/utils';
+import { roleEndpoints } from '@test-integration/endpoint-groups/role';
+import { roleMappingRuleEndpoints } from '@test-integration/endpoint-groups/role-mapping-rule';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['role', 'roleMappingRule'],
+	endpointGroups: [roleEndpoints, roleMappingRuleEndpoints],
 	enabledFeatures: ['feat:saml'],
 });
 

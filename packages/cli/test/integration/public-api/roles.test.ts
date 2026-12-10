@@ -11,6 +11,7 @@ import {
 	getUserById,
 } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 describe('Roles in Public API', () => {
 	/** `findByList` does not order its rows, so compare scope sets, not sequences. */
@@ -19,7 +20,7 @@ describe('Roles in Public API', () => {
 
 	let owner: User;
 	const testServer = setupTestServer({
-		endpointGroups: ['publicApi'],
+		endpointGroups: [publicApiEndpoints],
 		enabledFeatures: ['feat:customRoles'],
 	});
 

@@ -29,13 +29,14 @@ import {
 	mockNode,
 	mockPackageName,
 } from '../../../../test/integration/shared/utils';
+import { communityPackagesEndpoints } from '@test-integration/endpoint-groups/community-packages';
 
 const communityPackagesService = mockInstance(CommunityPackagesService);
 const mockedExecuteNpmCommand = vi.mocked(executeNpmCommand);
 mockInstance(LoadNodesAndCredentials);
 
 const testServer = setupTestServer({
-	endpointGroups: ['community-packages'],
+	endpointGroups: [communityPackagesEndpoints],
 	modules: ['community-packages'],
 });
 

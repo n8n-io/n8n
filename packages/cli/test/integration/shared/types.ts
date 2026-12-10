@@ -7,69 +7,17 @@ import type TestAgent from 'supertest/lib/agent';
 
 import type { LicenseMocker } from './license';
 
-type EndpointGroup =
-	| 'activeWorkflows'
-	| 'health'
-	| 'me'
-	| 'users'
-	| 'auth'
-	| 'oauth1'
-	| 'oauth2'
-	| 'oauth-server'
-	| 'jwks'
-	| 'owner'
-	| 'passwordReset'
-	| 'changeEmail'
-	| 'credentials'
-	| 'workflows'
-	| 'publicApi'
-	| 'community-packages'
-	| 'ldap'
-	| 'saml'
-	| 'oidc'
-	| 'otel'
-	| 'sourceControl'
-	| 'eventBus'
-	| 'license'
-	| 'variables'
-	| 'ai-preferences'
-	| 'instance-ai'
-	| 'annotationTags'
-	| 'tags'
-	| 'externalSecrets'
-	| 'mfa'
-	| 'metrics'
-	| 'executions'
-	| 'workflowHistory'
-	| 'binaryData'
-	| 'invitations'
-	| 'debug'
-	| 'project'
-	| 'role'
-	| 'roleMappingRule'
-	| 'provisioning'
-	| 'dynamic-node-parameters'
-	| 'apiKeys'
-	| 'evaluation'
-	| 'ai'
-	| 'folder'
-	| 'insights'
-	| 'module-settings'
-	| 'promotions'
-	| 'security-settings'
-	| 'public-api-rate-limit-settings'
-	| 'data-table'
-	| 'third-party-licenses'
-	| 'mcp'
-	| 'workflowDependencies'
-	| 'trusted-sources'
-	| 'service-accounts'
-	| 'encryption-keys'
-	| 'workflow-reviews'
-	| 'test-webhooks'
-	| 'type-availability-policies'
-	| 'execution-limits'
-	| 'mcp-servers';
+export interface EndpointGroupContext {
+	app: Application;
+	testServer: TestServer;
+}
+
+/**
+ * Loads one endpoint group into a test server.
+ * Keep each loader in its own file under `endpoint-groups/` with no barrel index
+ * so `vitest related` only selects integration tests that mount the changed group.
+ */
+export type EndpointGroupLoader = (ctx: EndpointGroupContext) => Promise<void> | void;
 
 type ModuleName =
 	| 'inbox'
@@ -101,7 +49,7 @@ type ModuleName =
 	| 'execution-limits';
 
 export interface SetupProps {
-	endpointGroups?: EndpointGroup[];
+	endpointGroups?: EndpointGroupLoader[];
 	enabledFeatures?: BooleanLicenseFeature[];
 	quotas?: Partial<{ [K in NumericLicenseFeature]: number }>;
 	modules?: ModuleName[];

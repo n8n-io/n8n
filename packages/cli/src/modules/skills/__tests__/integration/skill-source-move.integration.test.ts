@@ -42,6 +42,7 @@ import { createMember, createOwner } from '@test-integration/db/users';
 import { saveCredential } from '@test-integration/db/credentials';
 import type { SuperAgentTest } from '@test-integration/types';
 import { setupTestServer } from '@test-integration/utils';
+import { aiEndpoints } from '@test-integration/endpoint-groups/ai';
 
 beforeAll(async () => {
 	// Concurrent transactions must use separate connections to exercise row locks.
@@ -50,7 +51,7 @@ beforeAll(async () => {
 });
 
 describe('Skill source scope moves', () => {
-	const server = setupTestServer({ endpointGroups: ['ai'] });
+	const server = setupTestServer({ endpointGroups: [aiEndpoints] });
 	const postHog = mockInstance(PostHogClient);
 	let ownerUser: User;
 	let owner: SuperAgentTest;

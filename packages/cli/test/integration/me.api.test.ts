@@ -16,8 +16,9 @@ import { SUCCESS_RESPONSE_BODY } from './shared/constants';
 import { createUser, createUserShell } from './shared/db/users';
 import type { SuperAgentTest } from './shared/types';
 import * as utils from './shared/utils/';
+import { meEndpoints } from '@test-integration/endpoint-groups/me';
 
-const testServer = utils.setupTestServer({ endpointGroups: ['me'] });
+const testServer = utils.setupTestServer({ endpointGroups: [meEndpoints] });
 
 beforeEach(async () => {
 	await testDb.truncate(['User']);

@@ -17,6 +17,7 @@ import {
 import { createAdmin, createMember, createOwner } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import { setupTestServer } from '../shared/utils';
+import { externalSecretsEndpoints } from '@test-integration/endpoint-groups/external-secrets';
 
 const mockProvidersInstance = new MockProviders();
 mockInstance(ExternalSecretsProviders, mockProvidersInstance);
@@ -31,7 +32,7 @@ mockInstance(ExternalSecretsConfig, {
 
 describe('Secret Providers Types API', () => {
 	const testServer = setupTestServer({
-		endpointGroups: ['externalSecrets'],
+		endpointGroups: [externalSecretsEndpoints],
 		enabledFeatures: ['feat:externalSecrets'],
 		modules: ['external-secrets'],
 	});

@@ -23,6 +23,7 @@ import { saveCredential } from '../shared/db/credentials';
 import { createOwner, createMember } from '../shared/db/users';
 import { initCredentialsTypes, setupTestServer } from '../shared/utils';
 import { storedAgentConfig } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
+import { aiEndpoints } from '@test-integration/endpoint-groups/ai';
 
 vi.mock('@/utils/ai-proxy-fetch', async (importOriginal) => {
 	const original = await importOriginal<typeof import('@/utils/ai-proxy-fetch')>();
@@ -148,7 +149,7 @@ beforeAll(async () => {
 	await testModules.loadModules(['agents']);
 });
 
-const server = setupTestServer({ endpointGroups: ['ai'] });
+const server = setupTestServer({ endpointGroups: [aiEndpoints] });
 
 describe.skipIf(!enabled)('production n8n Chat with a real model', () => {
 	let finishCassette: (() => void) | undefined;

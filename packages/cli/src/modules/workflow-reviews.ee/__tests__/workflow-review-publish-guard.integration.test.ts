@@ -34,12 +34,21 @@ import {
 	seedReviewActors,
 	stubWorkflowValidation,
 } from './support/workflow-review-test-data';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
+import { securitySettingsEndpoints } from '@test-integration/endpoint-groups/security-settings';
+import { workflowReviewsEndpoints } from '@test-integration/endpoint-groups/workflow-reviews';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
 const activeWorkflowManager = mockInstance(ActiveWorkflowManager);
 const workflowValidationService = mockInstance(WorkflowValidationService);
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['workflow-reviews', 'workflows', 'publicApi', 'security-settings'],
+	endpointGroups: [
+		workflowReviewsEndpoints,
+		workflowsEndpoints,
+		publicApiEndpoints,
+		securitySettingsEndpoints,
+	],
 	enabledFeatures: ['feat:workflowReviews', 'feat:personalSpacePolicy'],
 	modules: ['workflow-reviews'],
 });

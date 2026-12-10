@@ -29,6 +29,7 @@ import {
 import { createOwner, createUser } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import { setupTestServer } from '../shared/utils';
+import { externalSecretsEndpoints } from '@test-integration/endpoint-groups/external-secrets';
 
 let authOwnerAgent: SuperAgentTest;
 let authMemberAgent: SuperAgentTest;
@@ -40,7 +41,7 @@ licenseMock.isLicensed.mockReturnValue(true);
 Container.set(LicenseState, licenseMock);
 
 const testServer = setupTestServer({
-	endpointGroups: ['externalSecrets'],
+	endpointGroups: [externalSecretsEndpoints],
 	enabledFeatures: ['feat:externalSecrets'],
 	modules: ['external-secrets'],
 });

@@ -24,9 +24,10 @@ import {
 } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import { setupTestServer } from '../shared/utils';
+import { roleEndpoints } from '@test-integration/endpoint-groups/role';
 
 describe('RoleController - Integration Tests', () => {
-	const testServer = setupTestServer({ endpointGroups: ['role'] });
+	const testServer = setupTestServer({ endpointGroups: [roleEndpoints] });
 	let ownerAgent: SuperAgentTest;
 	let memberAgent: SuperAgentTest;
 	let owner: Person;

@@ -12,6 +12,7 @@ import { LogStreamingDestinationService } from '@/modules/log-streaming.ee/log-s
 import { TlsSyslogServer } from './tls-server';
 import { createUser } from '../shared/db/users';
 import * as utils from '../shared/utils';
+import { eventBusEndpoints } from '@test-integration/endpoint-groups/event-bus';
 
 vi.unmock('@/eventbus/message-event-bus/message-event-bus');
 
@@ -23,7 +24,7 @@ let authOwnerAgent: TestAgent;
 let logger: Logger;
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['eventBus'],
+	endpointGroups: [eventBusEndpoints],
 	enabledFeatures: ['feat:logStreaming'],
 	modules: ['log-streaming'],
 });

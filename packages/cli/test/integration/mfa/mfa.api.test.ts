@@ -20,6 +20,10 @@ import { CacheService } from '@n8n/backend-services';
 import { REST_PATH_SEGMENT } from '../shared/constants';
 import { createOwner, createUser, createUserWithMfaEnabled } from '../shared/db/users';
 import * as utils from '../shared/utils';
+import { authEndpoints } from '@test-integration/endpoint-groups/auth';
+import { meEndpoints } from '@test-integration/endpoint-groups/me';
+import { mfaEndpoints } from '@test-integration/endpoint-groups/mfa';
+import { passwordResetEndpoints } from '@test-integration/endpoint-groups/password-reset';
 
 vi.mock('@/telemetry');
 
@@ -28,7 +32,7 @@ let owner: Person;
 const externalHooks = mockInstance(ExternalHooks);
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['mfa', 'auth', 'me', 'passwordReset'],
+	endpointGroups: [mfaEndpoints, authEndpoints, meEndpoints, passwordResetEndpoints],
 	enabledFeatures: [LICENSE_FEATURES.MFA_ENFORCEMENT],
 });
 

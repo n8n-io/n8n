@@ -36,12 +36,13 @@ const rootAgentFor = (user: Person) => {
 
 import { OAuthClient } from '../database/entities/oauth-client.entity';
 import { UserConsentRepository } from '../database/repositories/oauth-user-consent.repository';
+import { oauthServerEndpoints } from '@test-integration/endpoint-groups/oauth-server';
 
 // This suite starts backend modules and a database. The integration runner reuses
 // the migrated SQLite template in CI.
 const testServer = setupTestServer({
 	modules: ['inbound-auth-core', 'oauth-server'],
-	endpointGroups: ['oauth-server'],
+	endpointGroups: [oauthServerEndpoints],
 });
 
 let owner: Person;

@@ -9,9 +9,10 @@ import { randomUUID } from 'node:crypto';
 import { cleanupRolesAndScopes, createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createAdmin, createMember, createOwner, createUser } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
+import { executionLimitsEndpoints } from '@test-integration/endpoint-groups/execution-limits';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['execution-limits'],
+	endpointGroups: [executionLimitsEndpoints],
 	modules: ['execution-limits'],
 	enabledFeatures: [LICENSE_FEATURES.EXECUTION_LIMITS],
 });

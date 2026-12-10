@@ -38,6 +38,9 @@ import { OAuthClient } from '@/modules/oauth-server/database/entities/oauth-clie
 import { OAuthTokenService } from '@/modules/oauth-server/oauth-token.service';
 import { createMember } from '@test-integration/db/users';
 import { initNodeTypes, setupTestServer } from '@test-integration/utils';
+import { mcpEndpoints } from '@test-integration/endpoint-groups/mcp';
+import { jwksEndpoints } from '@test-integration/endpoint-groups/jwks';
+import { mcpServersEndpoints } from '@test-integration/endpoint-groups/mcp-servers';
 
 class GreetTool implements INodeType {
 	description: INodeTypeDescription = {
@@ -80,7 +83,7 @@ class GreetingServiceTool implements INodeType {
 
 const testServer = setupTestServer({
 	modules: ['inbound-auth-core', 'oauth-jwe', 'oauth-server', 'mcp', 'mcp-servers'],
-	endpointGroups: ['mcp', 'jwks', 'mcp-servers'],
+	endpointGroups: [mcpEndpoints, jwksEndpoints, mcpServersEndpoints],
 });
 
 const CLIENT_ID = 'node-tool-client';

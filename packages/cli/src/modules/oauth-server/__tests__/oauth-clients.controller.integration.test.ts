@@ -11,11 +11,15 @@ import { setupTestServer } from '@test-integration/utils';
 import { OAuthClient } from '../database/entities/oauth-client.entity';
 import { AccessTokenRepository } from '../database/repositories/oauth-access-token.repository';
 import { UserConsentRepository } from '../database/repositories/oauth-user-consent.repository';
+import { mcpEndpoints } from '@test-integration/endpoint-groups/mcp';
 
 const MCP_RESOURCE = 'http://localhost:5678/mcp-server/http';
 
 // The integration runner uses a migrated SQLite template in CI.
-const testServer = setupTestServer({ endpointGroups: ['mcp'], modules: ['oauth-server', 'mcp'] });
+const testServer = setupTestServer({
+	endpointGroups: [mcpEndpoints],
+	modules: ['oauth-server', 'mcp'],
+});
 
 let owner: User;
 let member: User;

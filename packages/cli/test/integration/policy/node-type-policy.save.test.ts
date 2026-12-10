@@ -27,6 +27,8 @@ import { createMember, createOwner } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
 import { reloadPolicySnapshot } from './shared/policy-snapshot';
+import { typeAvailabilityPoliciesEndpoints } from '@test-integration/endpoint-groups/type-availability-policies';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
 const CHECK_ID = 'node-type-availability';
 
@@ -41,7 +43,7 @@ const DATE_TIME = 'n8n-nodes-base.dateTime';
 // `ModuleRegistry.initModules` when it is set, and that init is what registers both the
 // enforcement implementation and this feature's check.
 const testServer = utils.setupTestServer({
-	endpointGroups: ['workflows', 'type-availability-policies'],
+	endpointGroups: [workflowsEndpoints, typeAvailabilityPoliciesEndpoints],
 	modules: ['policy-infrastructure', 'type-availability-policies'],
 	enabledFeatures: [
 		LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES,

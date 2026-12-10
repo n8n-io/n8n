@@ -10,6 +10,7 @@ import { MultiMainSetup } from '@/scaling/multi-main-setup.ee';
 import { createOwner } from './shared/db/users';
 import type { SuperAgentTest } from './shared/types';
 import { setupTestServer } from './shared/utils';
+import { debugEndpoints } from '@test-integration/endpoint-groups/debug';
 
 describe('DebugController', () => {
 	const workflowRepository = mockInstance(WorkflowRepository);
@@ -17,7 +18,7 @@ describe('DebugController', () => {
 	const instanceSettings = Container.get(InstanceSettings);
 	instanceSettings.markAsLeader();
 
-	const testServer = setupTestServer({ endpointGroups: ['debug'] });
+	const testServer = setupTestServer({ endpointGroups: [debugEndpoints] });
 	let ownerAgent: SuperAgentTest;
 
 	beforeAll(async () => {

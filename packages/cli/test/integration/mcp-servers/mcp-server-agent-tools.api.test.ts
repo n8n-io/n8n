@@ -20,13 +20,14 @@ import { AgentRepository } from '@/modules/agents/repositories/agent.repository'
 import { createAgent } from '../shared/db/agents';
 import { createMember, createOwner } from '../shared/db/users';
 import * as utils from '../shared/utils/';
+import { mcpServersEndpoints } from '@test-integration/endpoint-groups/mcp-servers';
 
 beforeAll(async () => {
 	await testModules.loadModules(['agents']);
 });
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['mcp-servers'],
+	endpointGroups: [mcpServersEndpoints],
 	modules: ['mcp-servers'],
 });
 

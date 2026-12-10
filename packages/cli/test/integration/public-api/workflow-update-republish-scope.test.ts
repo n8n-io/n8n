@@ -25,11 +25,12 @@ import { cleanupRolesAndScopes, createCustomRoleWithScopeSlugs } from '../shared
 import { createMemberWithApiKey, createOwnerWithApiKey } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 mockInstance(Telemetry);
 mockInstance(WorkflowPublicationNotifier);
 
-const testServer = utils.setupTestServer({ endpointGroups: ['publicApi'] });
+const testServer = utils.setupTestServer({ endpointGroups: [publicApiEndpoints] });
 const license = testServer.license;
 
 let owner: Person;

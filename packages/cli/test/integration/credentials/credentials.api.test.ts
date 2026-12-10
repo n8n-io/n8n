@@ -48,6 +48,7 @@ import {
 } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import { initCredentialsTypes, setupTestServer } from '../shared/utils';
+import { credentialsEndpoints } from '@test-integration/endpoint-groups/credentials';
 
 // Vitest's asymmetric matchers are chai-based and rely on their `this` context, so they
 // can't be destructured off `expect` (a bare `const { any } = expect` throws "Cannot read
@@ -55,7 +56,7 @@ import { initCredentialsTypes, setupTestServer } from '../shared/utils';
 const any = (...args: Parameters<typeof expect.any>) => expect.any(...args);
 
 const testServer = setupTestServer({
-	endpointGroups: ['credentials'],
+	endpointGroups: [credentialsEndpoints],
 	enabledFeatures: ['feat:sharing'],
 });
 

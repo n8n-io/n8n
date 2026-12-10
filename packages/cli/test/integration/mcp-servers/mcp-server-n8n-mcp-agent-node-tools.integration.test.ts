@@ -30,6 +30,8 @@ import { createAgent } from '../shared/db/agents';
 import { saveCredential } from '../shared/db/credentials';
 import { createMember, createOwner } from '../shared/db/users';
 import * as utils from '../shared/utils/';
+import { mcpEndpoints } from '@test-integration/endpoint-groups/mcp';
+import { mcpServersEndpoints } from '@test-integration/endpoint-groups/mcp-servers';
 
 class GreetTool implements INodeType {
 	description: INodeTypeDescription = {
@@ -57,7 +59,7 @@ beforeAll(async () => {
 
 const testServer = utils.setupTestServer({
 	modules: ['inbound-auth-core', 'oauth-jwe', 'oauth-server', 'mcp', 'mcp-servers'],
-	endpointGroups: ['mcp', 'mcp-servers'],
+	endpointGroups: [mcpEndpoints, mcpServersEndpoints],
 });
 
 let owner: User;

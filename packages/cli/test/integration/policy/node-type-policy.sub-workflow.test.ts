@@ -14,11 +14,14 @@ import * as utils from '../shared/utils/';
 import { loadNodesFromDist } from '../shared/utils/node-types-data';
 import { createParentWorkflowFixture, createSubWorkflowFixture } from '../shared/workflow-fixtures';
 import { reloadPolicySnapshot } from './shared/policy-snapshot';
+import { executionsEndpoints } from '@test-integration/endpoint-groups/executions';
+import { typeAvailabilityPoliciesEndpoints } from '@test-integration/endpoint-groups/type-availability-policies';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
 const SET = 'n8n-nodes-base.set';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['workflows', 'executions', 'type-availability-policies'],
+	endpointGroups: [workflowsEndpoints, executionsEndpoints, typeAvailabilityPoliciesEndpoints],
 	modules: ['policy-infrastructure', 'type-availability-policies'],
 	enabledFeatures: [LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES],
 });

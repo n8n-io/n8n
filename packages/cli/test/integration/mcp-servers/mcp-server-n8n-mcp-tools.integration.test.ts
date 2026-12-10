@@ -23,10 +23,12 @@ import { CUSTOM_MCP_SERVER_TOOLS } from '@/modules/mcp/mcp-scopes';
 import { McpSettingsService } from '@/modules/mcp/mcp.settings.service';
 import { createMember, createOwner } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
+import { mcpEndpoints } from '@test-integration/endpoint-groups/mcp';
+import { mcpServersEndpoints } from '@test-integration/endpoint-groups/mcp-servers';
 
 const testServer = setupTestServer({
 	modules: ['inbound-auth-core', 'oauth-jwe', 'oauth-server', 'mcp', 'mcp-servers'],
-	endpointGroups: ['mcp', 'mcp-servers'],
+	endpointGroups: [mcpEndpoints, mcpServersEndpoints],
 });
 
 const SUB_WORKFLOW_TRIGGER: INode = {

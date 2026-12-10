@@ -16,6 +16,9 @@ import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source
 import { McpProtectedResource } from '@/modules/mcp/mcp-protected-resource';
 import { McpSettingsService } from '@/modules/mcp/mcp.settings.service';
 import { createServiceAccountWithProject } from '@test-integration/db/users';
+import { jwksEndpoints } from '@test-integration/endpoint-groups/jwks';
+import { mcpEndpoints } from '@test-integration/endpoint-groups/mcp';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 import { setupTestServer } from '@test-integration/utils';
 
 import { AccessToken } from '../database/entities/oauth-access-token.entity';
@@ -30,7 +33,7 @@ import { RefreshToken } from '../database/entities/oauth-refresh-token.entity';
 const testServer = setupTestServer({
 	// Production order: the MCP middleware resolves the inbound-auth contracts when it is built.
 	modules: ['inbound-auth-core', 'oauth-jwe', 'oauth-server', 'mcp'],
-	endpointGroups: ['mcp', 'jwks', 'publicApi'],
+	endpointGroups: [mcpEndpoints, jwksEndpoints, publicApiEndpoints],
 });
 
 const FLAG = 'N8N_ENV_FEAT_SERVICE_ACCOUNTS';

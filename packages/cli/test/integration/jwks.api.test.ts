@@ -1,8 +1,9 @@
 import { setupTestServer } from './shared/utils';
+import { jwksEndpoints } from '@test-integration/endpoint-groups/jwks';
 
 describe('GET /.well-known/jwks.json', () => {
 	const testServer = setupTestServer({
-		endpointGroups: ['jwks'],
+		endpointGroups: [jwksEndpoints],
 		modules: ['oauth-jwe', 'oauth-server'],
 	});
 

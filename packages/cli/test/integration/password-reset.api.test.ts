@@ -26,6 +26,7 @@ import { UserManagementMailer } from '@/user-management/email';
 
 import { createUser } from './shared/db/users';
 import { getAuthToken, setupTestServer } from './shared/utils';
+import { passwordResetEndpoints } from '@test-integration/endpoint-groups/password-reset';
 
 config.set('userManagement.jwtSecret', randomString(5, 10));
 
@@ -35,7 +36,7 @@ let member: Person;
 const externalHooks = mockInstance(ExternalHooks);
 const mailer = mockInstance(UserManagementMailer, { isEmailSetUp: true });
 const errorReporter = mockInstance(ErrorReporter);
-const testServer = setupTestServer({ endpointGroups: ['passwordReset'] });
+const testServer = setupTestServer({ endpointGroups: [passwordResetEndpoints] });
 const jwtService = Container.get(JwtService);
 let authService: AuthService;
 

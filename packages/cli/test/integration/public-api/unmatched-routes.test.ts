@@ -3,11 +3,12 @@ import type { User } from '@n8n/db';
 import { createMemberWithApiKey } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 let member: User;
 let authMemberAgent: SuperAgentTest;
 
-const testServer = utils.setupTestServer({ endpointGroups: ['publicApi'] });
+const testServer = utils.setupTestServer({ endpointGroups: [publicApiEndpoints] });
 
 beforeAll(async () => {
 	member = await createMemberWithApiKey();

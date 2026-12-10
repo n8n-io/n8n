@@ -25,6 +25,7 @@ import { createCustomRoleWithScopeSlugs } from '../shared/db/roles';
 import { createAdmin, createMember, createOwner } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import { setupTestServer } from '../shared/utils';
+import { externalSecretsEndpoints } from '@test-integration/endpoint-groups/external-secrets';
 
 const resetManager = async () => {
 	const manager = Container.get(ExternalSecretsManager);
@@ -63,7 +64,7 @@ describe('Secret Providers Completions API', () => {
 	let customProjectB: Project;
 
 	const testServer = setupTestServer({
-		endpointGroups: ['externalSecrets'],
+		endpointGroups: [externalSecretsEndpoints],
 		enabledFeatures: ['feat:externalSecrets', 'feat:customRoles'],
 		modules: ['external-secrets'],
 		quotas: {

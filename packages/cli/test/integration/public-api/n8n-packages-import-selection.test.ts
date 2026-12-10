@@ -43,6 +43,7 @@ import { createCustomRoleWithScopeSlugs } from '../shared/db/roles';
 import { createMemberWithApiKey, createOwnerWithApiKey } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 mockInstance(Telemetry);
 // Keep the publication outbox from draining in the background after a test publishes.
@@ -52,7 +53,7 @@ mockInstance(WorkflowPublicationNotifier);
 const credentialTypesMock = mockInstance(CredentialTypes);
 credentialTypesMock.recognizes.mockReturnValue(true);
 
-const testServer = utils.setupTestServer({ endpointGroups: ['publicApi'] });
+const testServer = utils.setupTestServer({ endpointGroups: [publicApiEndpoints] });
 
 let owner: User;
 let authOwnerAgent: SuperAgentTest;

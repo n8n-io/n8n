@@ -22,6 +22,7 @@ import { DynamicCredentialResolverRepository } from '../database/repositories/cr
 import { DynamicCredentialsConfig } from '../dynamic-credentials.config';
 import { DynamicCredentialResolverRegistry } from '../services';
 import type { CredentialResolverWorkflowService } from '../services/credential-resolver-workflow.service';
+import { credentialsEndpoints } from '@test-integration/endpoint-groups/credentials';
 
 // Enable dynamic credentials feature flag
 process.env.N8N_ENV_FEAT_DYNAMIC_CREDENTIALS = 'true';
@@ -42,7 +43,7 @@ mockInstance(DynamicCredentialsConfig, {
 });
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['credentials'],
+	endpointGroups: [credentialsEndpoints],
 	enabledFeatures: ['feat:externalSecrets'],
 	modules: ['dynamic-credentials'],
 });

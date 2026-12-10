@@ -8,9 +8,10 @@ import { RoleCacheService } from '@n8n/backend-services';
 
 import { createMemberWithApiKey } from './shared/db/users';
 import * as utils from './shared/utils/';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 describe('N8N_CANVAS_ONLY_PERSONAL_SPACE_SCOPE_DENY_LIST', () => {
-	const testServer = utils.setupTestServer({ endpointGroups: ['publicApi'] });
+	const testServer = utils.setupTestServer({ endpointGroups: [publicApiEndpoints] });
 	const { canvasOnly } = Container.get(GlobalConfig);
 
 	let member: User;

@@ -14,12 +14,13 @@ import { OAuthTokenService } from '@/modules/oauth-server/oauth-token.service';
 import { CacheService } from '@n8n/backend-services';
 import { UrlService } from '@n8n/backend-services';
 import { TestWebhookRegistrationsService } from '@/webhooks/test-webhook-registrations.service';
+import { oauthServerEndpoints } from '@test-integration/endpoint-groups/oauth-server';
 
 // The OAuth server owns trigger metadata. Loading instance MCP also loads its tool graph
 // in the setup hook and can exceed the hook timeout under CI load.
 const testServer = setupTestServer({
 	modules: ['inbound-auth-core', 'oauth-server'],
-	endpointGroups: ['oauth-server'],
+	endpointGroups: [oauthServerEndpoints],
 });
 
 let owner: User;

@@ -22,9 +22,10 @@ import { createMember, createOwner, createUser } from '../shared/db/users';
 import { GLOBAL_MEMBER_ROLE } from '@n8n/db';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
+import { mcpServersEndpoints } from '@test-integration/endpoint-groups/mcp-servers';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['mcp-servers'],
+	endpointGroups: [mcpServersEndpoints],
 	modules: ['inbound-auth-core', 'oauth-jwe', 'oauth-server', 'mcp-servers'],
 });
 

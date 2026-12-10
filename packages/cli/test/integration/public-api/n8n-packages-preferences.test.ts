@@ -10,8 +10,9 @@ import { streamToBuffer } from '@/modules/n8n-packages/__tests__/utils/tar-suppo
 import { TarPackageWriter } from '@/modules/n8n-packages/io/tar/tar-package-writer';
 import { createMemberWithApiKey, createOwnerWithApiKey } from '../shared/db/users';
 import { setupTestServer } from '../shared/utils';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
-const server = setupTestServer({ endpointGroups: ['publicApi'] });
+const server = setupTestServer({ endpointGroups: [publicApiEndpoints] });
 let owner: User;
 const repository = () => Container.get(AiPreferenceRepository);
 

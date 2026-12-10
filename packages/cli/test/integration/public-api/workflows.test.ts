@@ -59,6 +59,7 @@ import {
 } from '../shared/db/workflow-history';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 mockInstance(Telemetry);
 
@@ -71,7 +72,7 @@ let authMemberAgent: SuperAgentTest;
 let activeWorkflowManager: ActiveWorkflowManager;
 let workflowRepository: WorkflowRepository;
 
-const testServer = utils.setupTestServer({ endpointGroups: ['publicApi'] });
+const testServer = utils.setupTestServer({ endpointGroups: [publicApiEndpoints] });
 const license = testServer.license;
 
 const globalConfig = Container.get(GlobalConfig);

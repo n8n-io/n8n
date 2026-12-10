@@ -30,6 +30,9 @@ import { createFolder } from '../shared/db/folders';
 import { createMember } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
+import { credentialsEndpoints } from '@test-integration/endpoint-groups/credentials';
+import { folderEndpoints } from '@test-integration/endpoint-groups/folder';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
 const CHECK_ID = 'test-type-deny';
 const BLOCKED_TYPE = 'n8n-nodes-base.blockedNode';
@@ -97,7 +100,7 @@ class TypeDenyCheck implements RegisteredPolicyCheck {
 const activeWorkflowManager = mockInstance(ActiveWorkflowManager);
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['workflows', 'folder', 'credentials'],
+	endpointGroups: [workflowsEndpoints, folderEndpoints, credentialsEndpoints],
 	enabledFeatures: ['feat:sharing', 'feat:advancedPermissions', 'feat:folders'],
 	modules: ['policy-infrastructure'],
 });

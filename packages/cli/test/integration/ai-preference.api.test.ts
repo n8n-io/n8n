@@ -17,6 +17,7 @@ import { createCustomRoleWithScopeSlugs } from './shared/db/roles';
 import { createAdmin, createMember, createOwner } from './shared/db/users';
 import type { SuperAgentTest } from './shared/types';
 import * as utils from './shared/utils/';
+import { aiPreferencesEndpoints } from '@test-integration/endpoint-groups/ai-preferences';
 
 let owner: Person;
 let admin: Person;
@@ -33,7 +34,7 @@ let project: Project;
 /** `member` may only read this one. */
 let readOnlyProject: Project;
 
-const testServer = utils.setupTestServer({ endpointGroups: ['ai-preferences'] });
+const testServer = utils.setupTestServer({ endpointGroups: [aiPreferencesEndpoints] });
 
 beforeAll(async () => {
 	Container.get(ModuleRegistry).settings.set('mcp', { mcpAccessEnabled: true });

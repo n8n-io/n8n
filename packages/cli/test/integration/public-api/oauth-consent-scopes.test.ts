@@ -25,6 +25,9 @@ import {
 import type { OAuthSessionPayload } from '@/modules/oauth-server/oauth-session.service';
 import { createMember, createOwner } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
+import { jwksEndpoints } from '@test-integration/endpoint-groups/jwks';
+import { mcpEndpoints } from '@test-integration/endpoint-groups/mcp';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 /**
  * The whole chain, nothing mocked but the network: the user picks scopes on the consent screen,
@@ -33,7 +36,7 @@ import { setupTestServer } from '@test-integration/utils';
  */
 const testServer = setupTestServer({
 	modules: ['oauth-jwe', 'oauth-server', 'mcp', 'inbound-auth-core'],
-	endpointGroups: ['mcp', 'jwks', 'publicApi'],
+	endpointGroups: [mcpEndpoints, jwksEndpoints, publicApiEndpoints],
 });
 
 const REDIRECT_URI = 'https://example.com/callback';

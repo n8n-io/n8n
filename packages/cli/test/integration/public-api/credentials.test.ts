@@ -41,6 +41,7 @@ import {
 } from '../shared/db/users';
 import type { SaveCredentialFunction, SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 let owner: User;
 let member: User;
@@ -49,7 +50,7 @@ let authMemberAgent: SuperAgentTest;
 
 let saveCredential: SaveCredentialFunction;
 
-const testServer = utils.setupTestServer({ endpointGroups: ['publicApi'] });
+const testServer = utils.setupTestServer({ endpointGroups: [publicApiEndpoints] });
 
 beforeAll(async () => {
 	owner = await createOwnerWithApiKey();

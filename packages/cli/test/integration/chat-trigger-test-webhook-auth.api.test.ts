@@ -35,10 +35,11 @@ import { saveCredential } from './shared/db/credentials';
 import { createOwner } from './shared/db/users';
 import type { SuperAgentTest } from './shared/types';
 import { initCredentialsTypes, setupTestServer } from './shared/utils';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
 mockInstance(Telemetry);
 
-const testServer = setupTestServer({ endpointGroups: ['workflows'] });
+const testServer = setupTestServer({ endpointGroups: [workflowsEndpoints] });
 
 const TRIGGER_NAME = 'When chat message received';
 const BASIC_AUTH_USER = 'chat-user';

@@ -19,6 +19,8 @@ import { createCustomRoleWithScopeSlugs } from './shared/db/roles';
 import { addApiKey, createUser } from './shared/db/users';
 import type { SuperAgentTest } from './shared/types';
 import * as utils from './shared/utils';
+import { eventBusEndpoints } from '@test-integration/endpoint-groups/event-bus';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 vi.unmock('@/eventbus/message-event-bus/message-event-bus');
 
@@ -26,7 +28,7 @@ mockInstance(Publisher);
 mockInstance(ExecutionRecoveryService);
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['eventBus', 'publicApi'],
+	endpointGroups: [eventBusEndpoints, publicApiEndpoints],
 	enabledFeatures: ['feat:logStreaming'],
 	modules: ['log-streaming'],
 });

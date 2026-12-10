@@ -30,6 +30,9 @@ import {
 	createOwnerWithApiKey,
 } from './shared/db/users';
 import { setupTestServer } from './shared/utils';
+import { executionsEndpoints } from '@test-integration/endpoint-groups/executions';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
 mockInstance(WaitTracker);
 mockInstance(ConcurrencyControlService, {
@@ -38,7 +41,7 @@ mockInstance(ConcurrencyControlService, {
 });
 
 const testServer = setupTestServer({
-	endpointGroups: ['executions', 'workflows', 'publicApi'],
+	endpointGroups: [executionsEndpoints, workflowsEndpoints, publicApiEndpoints],
 	modules: ['redaction'],
 });
 

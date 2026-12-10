@@ -33,6 +33,7 @@ import { createCredentials } from '../shared/db/credentials';
 import { DynamicCredentialsConfig } from '@/modules/dynamic-credentials.ee/dynamic-credentials.config';
 
 import { createChatUser, createMember, createUser } from '../shared/db/users';
+import { credentialsEndpoints } from '@test-integration/endpoint-groups/credentials';
 
 mockInstance(Telemetry);
 
@@ -43,7 +44,7 @@ Container.set(LicenseState, licenseMock);
 process.env.N8N_ENV_FEAT_DYNAMIC_CREDENTIALS = 'true';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['credentials'],
+	endpointGroups: [credentialsEndpoints],
 	enabledFeatures: ['feat:externalSecrets'],
 	modules: ['dynamic-credentials'],
 });
