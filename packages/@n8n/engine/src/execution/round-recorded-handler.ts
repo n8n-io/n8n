@@ -68,13 +68,14 @@ export class RoundRecordedHandler {
 			);
 		}
 
+		const graphNodeIds = new Set(execution.graph.nodes.map((node) => node.id));
 		const created = await this.stepStore.createSpawnedSteps({
 			executionId: execution.id,
 			declaringStepId: step.id,
 			iteration: step.iteration,
 			round,
 			nodeIds: record.actions.map((action, position) =>
-				actionTarget(execution, step, round, position, action),
+				actionTarget(execution, graphNodeIds, step, round, position, action),
 			),
 		});
 
@@ -92,21 +93,21 @@ export class RoundRecordedHandler {
  */
 function actionTarget(
 	execution: ExecutionRecord,
+	graphNodeIds: ReadonlySet<string>,
 	step: StepRecord,
 	round: number,
 	position: number,
 	action: JsonValue,
 ): string {
+	const nodeId = isRecord(action) && typeof action.nodeId === 'string' ? action.nodeId : '';
+	if (nodeId !== '' && graphNodeIds.has(nodeId)) return nodeId;
+
 	const labelNode = createNodeLabeler(execution.graph);
 	const declared = `step ${step.id} of node ${labelNode(step.nodeId)} declared action ${position} of round ${round}`;
-	if (!isRecord(action) || typeof action.nodeId !== 'string' || action.nodeId === '') {
+	if (nodeId === '') {
 		throw new UnexpectedError(`${declared} without a target node`);
 	}
-	const { nodeId } = action;
-	if (!execution.graph.nodes.some((node) => node.id === nodeId)) {
-		throw new UnexpectedError(
-			`${declared} with target node ${labelNode(nodeId)}, which is not in the graph`,
-		);
-	}
-	return nodeId;
+	throw new UnexpectedError(
+		`${declared} with target node ${labelNode(nodeId)}, which is not in the graph`,
+	);
 }
