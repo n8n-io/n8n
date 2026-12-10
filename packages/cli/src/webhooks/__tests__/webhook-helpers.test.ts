@@ -2607,6 +2607,11 @@ describe('executeWebhook additional data', () => {
 				message: 'There was a problem executing the workflow',
 				reported: true,
 			},
+			{
+				error: new Error('The database is down'),
+				message: 'There was a problem executing the workflow',
+				reported: true,
+			},
 		])('refuses with "$message"', async ({ error, message, reported }) => {
 			workflowRunner.prepareNewExecution.mockRejectedValue(error);
 
@@ -2614,14 +2619,6 @@ describe('executeWebhook additional data', () => {
 
 			await expect(checkExecutionAdmission!()).resolves.toEqual({ allowed: false, message });
 			expect(Container.get(ErrorReporter).error).toHaveBeenCalledTimes(reported ? 1 : 0);
-		});
-
-		it('rethrows an error that is not a refusal', async () => {
-			workflowRunner.prepareNewExecution.mockRejectedValue(new Error('The database is down'));
-
-			const { checkExecutionAdmission } = await resolveAdditionalData();
-
-			await expect(checkExecutionAdmission!()).rejects.toThrow('The database is down');
 		});
 
 		it('admits a resumed execution without a new admission check', async () => {

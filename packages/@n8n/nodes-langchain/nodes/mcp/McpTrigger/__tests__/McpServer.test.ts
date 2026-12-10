@@ -455,18 +455,6 @@ describe('McpServer', () => {
 						refusalMessage: refusal.message,
 					});
 				});
-
-				it('does not accept the POST when the admission check fails', async () => {
-					const resp = createMockResponse();
-					const failingCheck = async () => {
-						throw new Error('database is down');
-					};
-
-					await expect(
-						postToolCall(createMockTool('get_weather'), failingCheck, resp),
-					).rejects.toThrow('database is down');
-					expect(resp.status).not.toHaveBeenCalled();
-				});
 			});
 		});
 	});

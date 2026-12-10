@@ -217,7 +217,6 @@ function publicRefusalMessage(error: Error): string {
 		if (cause instanceof PolicyCheckFailedError) Container.get(ErrorReporter).error(cause);
 		return policyMessage;
 	}
-	if (!(error instanceof PreExecuteBlockedError)) throw error;
 	if (cause instanceof ResponseError && cause.httpStatusCode < 500) return cause.message;
 
 	Container.get(ErrorReporter).error(cause);
