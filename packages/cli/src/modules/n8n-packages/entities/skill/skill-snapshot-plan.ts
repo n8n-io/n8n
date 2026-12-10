@@ -21,6 +21,9 @@ import {
 
 import type { ImportConflictPolicy } from '../../n8n-packages.types';
 import type { SerializedVersionedSkill } from '../../spec/serialized/skill-snapshot.schema';
+import { decideImportConflictAction } from '../import-conflict-policy';
+
+const SKILL_IMPORT_PERMISSION_MESSAGE = 'You do not have permission to import this skill.';
 
 /** The package's scope/identity matching step supplies local IDs, including existing copies. */
 export type SnapshotSkillSelection = {
@@ -35,6 +38,7 @@ export type SnapshotPlanRequest = {
 	skills: SnapshotSkillSelection[];
 	agents: Array<{ id: string; projectId: string; refs: SkillRef[]; existingId?: string }>;
 	conflictPolicy: ImportConflictPolicy;
+	pendingProjectIds?: Set<string>;
 };
 
 type SnapshotPlanItem = {
@@ -52,6 +56,7 @@ type PlannedBinding = {
 
 export type SkillSnapshotPlan = {
 	request: SnapshotPlanRequest;
+	/** Apply Skills in this order. Name checks follow the same order. */
 	items: SnapshotPlanItem[];
 	agents: Array<{ id: string; bindings: PlannedBinding[]; previousRefs: SkillRef[] }>;
 	issues: SkillImportIssue[];
@@ -59,7 +64,7 @@ export type SkillSnapshotPlan = {
 	copyPolicy: 'independent-unsynced';
 };
 
-/** Plans format 3 without enabling the production reader or writing any content. */
+/** Plans snapshot writes and Agent bindings without writing content. */
 @Service()
 export class SkillSnapshotPlanner {
 	constructor(
@@ -82,9 +87,20 @@ export class SkillSnapshotPlanner {
 			issues: [],
 			copyPolicy: 'independent-unsynced',
 		};
-		if (!this.gate.isEnabled) throw new UserError('Skills are unavailable on this instance.');
+		if (!plan.request.skills.length) {
+			await this.bindAgents(plan, ctx);
+			return plan;
+		}
+		if (!this.gate.isEnabled) {
+			plan.issues = plan.request.skills.map(({ skill }) => ({
+				type: 'skill-conflict',
+				skillId: skill.id,
+				message: 'Skills are unavailable on this instance.',
+			}));
+			return plan;
+		}
 		const existing = await this.skills.findLatest(
-			request.skills.map(({ localId }) => localId),
+			plan.request.skills.map(({ localId }) => localId),
 			ctx,
 		);
 		const canRead = await this.access.accessCheck(user, 'read', ctx);
@@ -92,7 +108,7 @@ export class SkillSnapshotPlanner {
 		const canUpdate = await this.access.accessCheck(user, 'update', ctx);
 		const seen = new Set<string>();
 		const sources = new Set<string>();
-		for (const selection of request.skills) {
+		for (const selection of plan.request.skills) {
 			const { skill, localId, target } = selection;
 			if (seen.has(localId))
 				throw new UserError('Two package Skills map to the same destination Skill.');
@@ -103,8 +119,11 @@ export class SkillSnapshotPlanner {
 			sources.add(sourceKey);
 			try {
 				const latest = existing.get(localId);
-				if (latest && !canRead(latest.target))
-					throw new ForbiddenError('You cannot read this Skill.');
+				const pendingProject =
+					// Stryker disable next-line ConditionalExpression: The null check narrows a Set<string> lookup.
+					target.projectId !== null && plan.request.pendingProjectIds?.has(target.projectId);
+				if (latest ? !canRead(latest.target) : !pendingProject && !canCreate(target))
+					throw new ForbiddenError(SKILL_IMPORT_PERMISSION_MESSAGE);
 				if (
 					(skill.scope === 'instance') !== (target.projectId === null) ||
 					(latest && !isSameSkillTarget(latest.target, target))
@@ -116,13 +135,13 @@ export class SkillSnapshotPlanner {
 						'The destination Skill is managed by a source. Choose an independent destination copy.',
 					);
 				}
-				const input = this.inputFor(selection, latest, request.conflictPolicy);
+				const input = this.inputFor(selection, latest, plan.request);
 				const preview = await this.skills.previewSnapshotImport(input, ctx);
 				if (preview.addedSnapshots.length || preview.preservationCopy) {
-					this.skills.assertWritable();
-					if (!(latest ? canUpdate(target) : canCreate(target))) {
-						throw new ForbiddenError('You do not have permission to import this Skill.');
+					if (latest && !canUpdate(target)) {
+						throw new ForbiddenError(SKILL_IMPORT_PERMISSION_MESSAGE);
 					}
+					this.skills.assertWritable();
 				}
 				plan.items.push({ sourceSkillId: skill.id, input, preview });
 			} catch (error) {
@@ -134,10 +153,14 @@ export class SkillSnapshotPlanner {
 		return plan;
 	}
 
-	/** Call in the apply transaction before writes. Domain writers must still take their locks. */
-	async recheck(user: User, plan: SkillSnapshotPlan, ctx: OperationContext = {}): Promise<void> {
+	/** Lock existing Skills before any write can take the name lock. Keep the apply transaction open. */
+	async recheck(user: User, plan: SkillSnapshotPlan, ctx: OperationContext): Promise<void> {
 		if (plan.issues.length)
 			throw new ConflictError('Resolve the Skill conflicts before applying the plan.');
+		await this.runtime.lockForEdit(
+			plan.items.map(({ input }) => input.skillId),
+			ctx,
+		);
 		const current = await this.plan(user, plan.request, ctx);
 		if (!isDeepStrictEqual(current, plan)) {
 			throw new ConflictError('The Skill import changed after planning. Review the import again.');
@@ -147,7 +170,7 @@ export class SkillSnapshotPlanner {
 	private inputFor(
 		selection: SnapshotSkillSelection,
 		latest: LatestSkill | undefined,
-		policy: ImportConflictPolicy,
+		request: SnapshotPlanRequest,
 	): SkillSnapshotImportInput {
 		const { skill, localId, target } = selection;
 		const sourceCurrent = skill.snapshots.find(
@@ -157,28 +180,37 @@ export class SkillSnapshotPlanner {
 			throw new UserError('The current snapshot is missing.');
 		let current = selection.current;
 		if (!current) {
+			const { action, blocked } = decideImportConflictAction(request.conflictPolicy, !!latest);
 			if (
 				latest &&
 				sourceCurrent &&
 				latest.contentHash !== skillContentHashOf(sourceCurrent.skill, sourceCurrent.frontmatter) &&
-				policy === 'fail'
+				blocked
 			) {
 				throw new ConflictError('Choose which current Skill content to keep.');
 			}
 			current =
-				latest && (policy === 'skip' || !sourceCurrent)
+				latest && (action === 'skip' || !sourceCurrent)
 					? 'keep'
 					: sourceCurrent && { originVersionId: sourceCurrent.versionId };
 		}
+		if (!current) throw new UserError('Choose a current snapshot for this new Skill.');
+		const required = new Set(
+			request.agents
+				.filter((agent) => target.projectId === null || target.projectId === agent.projectId)
+				.flatMap(({ refs }) => refs)
+				.filter((ref) => ref.id === skill.id)
+				.map(({ versionId }) => versionId),
+		);
+		// Stryker disable next-line ConditionalExpression,StringLiteral: An undefined ID cannot select a snapshot.
+		if (current !== 'keep') required.add(current.originVersionId);
 		const base = {
 			skillId: localId,
 			target,
-			snapshots: skill.snapshots.map(({ versionId, ...snapshot }) => ({
-				...snapshot,
-				originVersionId: versionId,
-			})),
+			snapshots: skill.snapshots
+				.filter(({ versionId }) => required.has(versionId))
+				.map(({ versionId, ...snapshot }) => ({ ...snapshot, originVersionId: versionId })),
 		};
-		if (!current) throw new UserError('Choose a current snapshot for this new Skill.');
 		if (latest) return { ...base, expectedVersionId: latest.versionId, current };
 		if (current === 'keep') throw new UserError('Choose a current snapshot for this new Skill.');
 		return { ...base, expectedVersionId: null, current };
@@ -189,7 +221,7 @@ export class SkillSnapshotPlanner {
 		existing: Map<string, LatestSkill>,
 		ctx: OperationContext,
 	) {
-		const names = new Map(plan.items.map(({ input, preview }) => [input.skillId, preview.name]));
+		const names = new Map<string, string>();
 		const claimed = new Map<string, string>();
 		for (const { sourceSkillId, input, preview } of plan.items) {
 			try {
@@ -212,6 +244,7 @@ export class SkillSnapshotPlanner {
 				) {
 					throw new ConflictError('Another Skill has the chosen current name in this scope.');
 				}
+				names.set(input.skillId, preview.name);
 			} catch (error) {
 				this.addIssue(plan, sourceSkillId, error);
 			}
@@ -241,7 +274,7 @@ export class SkillSnapshotPlanner {
 					if (!selection)
 						throw new UserError('An Agent references a missing or wrong-scope Skill.');
 					const item = plan.items.find(({ input }) => input.skillId === selection.localId);
-					if (!item) continue; // The Skill's own conflict already blocks this plan.
+					if (!item) continue;
 					const versionId = ref.versionId ?? selection.skill.currentVersionId;
 					const snapshot = selection.skill.snapshots.find(
 						(candidate) => candidate.versionId === versionId,

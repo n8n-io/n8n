@@ -143,9 +143,9 @@ it('rejects invalid lookup UUIDs before querying', async () => {
 describe('snapshot import preview', () => {
 	beforeEach(async () => {
 		await services.usage.seed({
-			agents: [{ key: 'follower', name: 'Follower', project: 'project' }],
+			agents: ['second', 'first'].map((key) => ({ key, name: key, project: 'project' })),
 			skills: [{ key: latest.skill.id, versions: ['Brand voice'] }],
-			drafts: [{ agent: 'follower', skill: latest.skill.id }],
+			drafts: ['second', 'first'].map((agent) => ({ agent, skill: latest.skill.id })),
 		});
 	});
 	it('previews historical writes and a preservation copy without saving content', async () => {
@@ -160,7 +160,7 @@ describe('snapshot import preview', () => {
 
 		expect(preview).toEqual({
 			name: 'Brand voice',
-			followingAgentIds: ['follower'],
+			followingAgentIds: ['first', 'second'],
 			mappings: new Map(),
 			addedSnapshots: [{ originVersionId: source.originVersionId, version: 8 }],
 			preservationCopy: { system: { type: 'import-kept-current', previousVersion: 7 } },

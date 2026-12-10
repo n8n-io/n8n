@@ -119,7 +119,8 @@ the CLI. Grep `idPolicy` to see every site a new import knob must touch.
 ### Skill snapshot planning (format 3)
 
 `SkillSnapshotPlanner.plan` takes scoped local IDs from package matching. Reuse copy IDs.
-Explicit current choices override policy; `skip` still plans history writes. Copies are
-unsynced. Call `recheck` before apply; writers must still lock and recheck each Skill.
-The caller checks Agent/API-key access and resolves workflow references (CONTEXT-627).
+Explicit current choices override policy. Keeping current content imports only required pins.
+Copies are unsynced. Apply items in plan order. Call `recheck` in the apply transaction before
+writes; it locks all existing Skills, including reused Skills. Writers still recheck each Skill.
+The caller locks Agents, checks Agent/API-key access, and resolves workflow references (CONTEXT-627).
 CONTEXT-670 connects apply and results. Production imports still reject format 3.

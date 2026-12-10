@@ -974,7 +974,7 @@ export class SkillService {
 			name: chosen.name,
 			followingAgentIds:
 				latest && writes.length
-					? await this.skillUsage.findFollowingAgentIds(input.skillId, ctx)
+					? (await this.skillUsage.findFollowingAgentIds(input.skillId, ctx)).toSorted()
 					: [],
 			mappings,
 			addedSnapshots: writes

@@ -1,10 +1,10 @@
 import { ModuleRegistry } from '@n8n/backend-common';
-import { PostHogClient } from '@n8n/backend-services';
+import { InstanceWriteAccessService, PostHogClient } from '@n8n/backend-services';
 import { createTeamProject, mockInstance, testDb, testModules } from '@n8n/backend-test-utils';
-import type { User } from '@n8n/db';
+import { TransactionRunner, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 
-import { SkillUsageProxy } from '@/modules/skills';
+import { SkillService, SkillUsageProxy } from '@/modules/skills';
 import {
 	createSkill,
 	createSkillVersion,
@@ -12,7 +12,7 @@ import {
 	FakeSkillUsage,
 	readSkillTables,
 } from '@/modules/skills/testing';
-import { createOwner } from '@test-integration/db/users';
+import { createOwner, createUser } from '@test-integration/db/users';
 
 import {
 	SkillSnapshotPlanner,
@@ -41,6 +41,8 @@ beforeEach(async () => {
 	await deleteAllSkills();
 	await usage.seed({ agents: [], skills: [] });
 });
+
+afterEach(() => Container.get(InstanceWriteAccessService).setReadOnly(false));
 
 afterAll(async () => {
 	await testDb.terminate();
@@ -76,19 +78,54 @@ it('previews real writes without changing tables, then rejects a stale review', 
 		name: 'Production',
 		followingAgentIds: [],
 		mappings: new Map(),
-		addedSnapshots: [
-			{ originVersionId: oldId, version: 2 },
-			{ originVersionId: newId, version: 3 },
-		],
+		addedSnapshots: [{ originVersionId: oldId, version: 2 }],
 		preservationCopy: { system: { type: 'import-kept-current', previousVersion: 1 } },
 	});
-	await planner.recheck(owner, plan);
+	await Container.get(TransactionRunner).run(
+		{},
+		async (ctx) => await planner.recheck(owner, plan, ctx),
+	);
 	expect(await readSkillTables()).toEqual(before);
 	await createSkillVersion(skill.id, { name: 'Production', instructions: 'Local edit.' });
-	await expect(planner.recheck(owner, plan)).rejects.toThrow('changed after planning');
+	await expect(
+		Container.get(TransactionRunner).run(
+			{},
+			async (ctx) => await planner.recheck(owner, plan, ctx),
+		),
+	).rejects.toThrow('changed after planning');
 });
 
-it('validates affected followers against all chosen final names', async () => {
+it.each([false, true])(
+	'keeps current content without writes in read-only mode (follower: %s)',
+	async (follower) => {
+		const skill = await createSkill({ content: { name: 'Production' } });
+		const input = request(skill.id);
+		input.skills[0].target = { projectId: null };
+		input.skills[0].skill.scope = 'instance';
+		input.agents = follower ? [{ id: 'imported', projectId, refs: [{ id: 'source' }] }] : [];
+		const member = await createUser();
+		const before = await readSkillTables();
+		Container.get(InstanceWriteAccessService).setReadOnly(true);
+		const plan = await planner.plan(member, input);
+		expect(plan.issues).toEqual([]);
+		expect(plan.items[0].preview).toMatchObject({ addedSnapshots: [], preservationCopy: null });
+		expect(await readSkillTables()).toEqual(before);
+	},
+);
+
+it('keeps the source current snapshot when an Agent pins it', async () => {
+	const skill = await createSkill({ projectId, content: { name: 'Production' } });
+	const input = request(skill.id);
+	input.agents.push({ id: 'current-pin', projectId, refs: [{ id: 'source', versionId: newId }] });
+	const plan = await planner.plan(owner, input);
+	expect(plan.issues).toEqual([]);
+	expect(plan.items[0].preview.addedSnapshots).toEqual([
+		{ originVersionId: oldId, version: 2 },
+		{ originVersionId: newId, version: 3 },
+	]);
+});
+
+it('validates affected followers in the planned write order', async () => {
 	const first = await createSkill({ projectId, id: 'first', content: { name: 'First' } });
 	const second = await createSkill({ id: 'second', content: { name: 'Current' } });
 	await usage.seed({
@@ -117,5 +154,38 @@ it('validates affected followers against all chosen final names', async () => {
 			snapshots: [snapshot(newId, 'Renamed')],
 		},
 	});
+	expect((await planner.plan(owner, input)).issues[0].message).toBe(
+		'The chosen current name conflicts with another Skill used by a destination follower.',
+	);
+	input.skills.reverse();
 	expect((await planner.plan(owner, input)).issues).toEqual([]);
+});
+
+it('applies a rename chain in the order accepted by the plan', async () => {
+	const first = await createSkill({ projectId, content: { name: 'First' } });
+	const second = await createSkill({ projectId, content: { name: 'Current' } });
+	const input = request(first.id);
+	input.conflictPolicy = 'new-version';
+	input.skills.push({
+		localId: second.id,
+		target: { projectId },
+		skill: {
+			id: 'second',
+			scope: 'project',
+			currentVersionId: newId,
+			snapshots: [snapshot(newId, 'Renamed')],
+		},
+	});
+	expect((await planner.plan(owner, input)).issues).toMatchObject([{ skillId: 'source' }]);
+	input.skills.reverse();
+	const plan = await planner.plan(owner, input);
+	expect(plan.issues).toEqual([]);
+	const skills = Container.get(SkillService);
+	await Container.get(TransactionRunner).run({}, async (ctx) => {
+		await planner.recheck(owner, plan, ctx);
+		for (const item of plan.items) await skills.importSnapshots(owner, item.input, ctx);
+	});
+	const latest = await skills.findLatest([first.id, second.id]);
+	expect(latest.get(first.id)?.skill.name).toBe('Current');
+	expect(latest.get(second.id)?.skill.name).toBe('Renamed');
 });
