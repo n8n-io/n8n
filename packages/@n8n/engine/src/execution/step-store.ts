@@ -51,6 +51,29 @@ export interface RoundRecord {
 	payload: Exclude<JsonValue, null>;
 }
 
+export interface RoundProgress {
+	actionCount: number;
+	/** Spawned steps of the round, in any status. */
+	spawnedCount: number;
+	/** Spawned steps of the round that completed or failed. */
+	settledCount: number;
+}
+
+/** A round row with the count of its actions instead of the actions. */
+export interface RoundSummary {
+	round: number;
+	payload: Exclude<JsonValue, null>;
+	actionCount: number;
+}
+
+export interface SpawnedStepOutcome {
+	round: number;
+	position: number;
+	status: StepStatus;
+	outputs: StepSlots | null;
+	error: StepError | null;
+}
+
 /** What running and settling a step needs of its row. */
 export type StepRecord = GraphStepRecord | SpawnedStepRecord;
 
@@ -267,6 +290,26 @@ export interface StepStore {
 	 * cancellation sweep cancels a step that lands first.
 	 */
 	createSpawnedSteps(steps: NewSpawnedSteps): Promise<Array<{ id: string; position: number }>>;
+
+	/**
+	 * Count the actions of a round of a step, its spawned steps, and those of them
+	 * that are `completed` or `failed`. Returns `null` when the step has no such round.
+	 */
+	loadRoundProgress(stepId: string, round: number): Promise<RoundProgress | null>;
+
+	/** Every round of a step in round order, with the count of its actions instead of the actions. */
+	loadRoundSummaries(stepId: string): Promise<RoundSummary[]>;
+
+	/** Every spawned step of a declaring step, ordered by round and position. */
+	loadSpawnedStepOutcomes(declaringStepId: string): Promise<SpawnedStepOutcome[]>;
+
+	/**
+	 * Wake a step after every action of `round` settled: persist the resume cause
+	 * of the round and return the step to `queued`, as `resumeStep`. A
+	 * compare-and-set on `waiting` and on a wait on `round`, so a step that runs
+	 * or waits on a later round is not woken again. The `attempt` stays.
+	 */
+	resumeAfterRound(id: string, round: number): Promise<boolean>;
 
 	/**
 	 * Resume a wait: persist `resume_cause` and return the step to `queued`, from

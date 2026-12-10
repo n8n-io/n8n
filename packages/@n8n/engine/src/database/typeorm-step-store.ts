@@ -40,7 +40,10 @@ import {
 	type GraphStepRecord,
 	type NewSpawnedSteps,
 	type NewStepRecord,
+	type RoundProgress,
 	type RoundRecord,
+	type RoundSummary,
+	type SpawnedStepOutcome,
 	type StaleQueuedStep,
 	type StaleRunningStep,
 	type StaleSettledStep,
@@ -493,6 +496,52 @@ export class TypeOrmStepStore implements StepStore {
 				.map(({ id, position }) => ({ id, position }))
 				.sort((a, b) => a.position - b.position);
 		});
+	}
+
+	async loadRoundProgress(stepId: string, round: number): Promise<RoundProgress | null> {
+		const [row] = await this.repo.manager.query<RoundProgress[]>(
+			`SELECT jsonb_array_length(r.actions) AS "actionCount",
+				count(s.id)::int AS "spawnedCount",
+				(count(s.id) FILTER (WHERE s.status IN ('completed', 'failed')))::int AS "settledCount"
+			 FROM workflow_step_round r
+			 LEFT JOIN workflow_step_execution s
+				ON s.declaring_step_id = r.step_id AND s.round = r.round
+			 WHERE r.step_id = $1 AND r.round = $2
+			 GROUP BY r.step_id, r.round`,
+			[stepId, round],
+		);
+		return row ?? null;
+	}
+
+	async loadRoundSummaries(stepId: string): Promise<RoundSummary[]> {
+		return await this.repo.manager.query<RoundSummary[]>(
+			`SELECT round, payload, jsonb_array_length(actions) AS "actionCount"
+			 FROM workflow_step_round WHERE step_id = $1 ORDER BY round`,
+			[stepId],
+		);
+	}
+
+	async loadSpawnedStepOutcomes(declaringStepId: string): Promise<SpawnedStepOutcome[]> {
+		return await this.repo.manager.query<SpawnedStepOutcome[]>(
+			`SELECT round, position, status, outputs, error FROM workflow_step_execution
+			 WHERE declaring_step_id = $1 ORDER BY round, position`,
+			[declaringStepId],
+		);
+	}
+
+	async resumeAfterRound(id: string, round: number): Promise<boolean> {
+		const result = await this.repo
+			.createQueryBuilder()
+			.update(WorkflowStepExecution)
+			.set({
+				status: 'queued',
+				resumeCause: { kind: 'round', round },
+				staleAfter: this.staleAfterFor('queued'),
+			})
+			.where({ id, status: 'waiting' })
+			.andWhere('wait_declaration @> :wait::jsonb', { wait: JSON.stringify({ round }) })
+			.execute();
+		return result.affected === 1;
 	}
 
 	async resumeStep(id: string, resumeCause: ResumeCause): Promise<boolean> {

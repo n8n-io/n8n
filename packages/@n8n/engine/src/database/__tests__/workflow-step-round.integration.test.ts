@@ -390,6 +390,127 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 		});
 	});
 
+	describe('continuing the declaring step', () => {
+		async function seedSpawnedRound(status: StepStatus) {
+			const { executionId, stepId } = await seedRunningStep();
+			await store.recordRound(stepId, 1, round);
+			const [first, second] = await store.createSpawnedSteps({
+				executionId,
+				declaringStepId: stepId,
+				iteration: 0,
+				round: 0,
+				nodeIds: ['tool-a', 'tool-b'],
+			});
+			const steps = dataSource.getRepository(WorkflowStepExecution);
+			await steps.update(
+				{ id: first.id },
+				{ status: 'completed', outputs: [[{ json: { a: 1 } }]] },
+			);
+			await steps.update(
+				{ id: second.id },
+				{ status, error: status === 'failed' ? { name: 'Error', message: 'boom' } : null },
+			);
+			return { stepId };
+		}
+
+		it.each<[StepStatus, number]>([
+			['running', 1],
+			['cancelled', 1],
+			['failed', 2],
+		])(
+			'counts the actions of round 0, its spawned steps, and those with an outcome when one action is %s',
+			async (status, settled) => {
+				const { stepId } = await seedSpawnedRound(status);
+
+				expect(await store.loadRoundProgress(stepId, 0)).toEqual({
+					actionCount: 2,
+					spawnedCount: 2,
+					settledCount: settled,
+				});
+				expect(await store.loadRoundProgress(stepId, 1)).toBeNull();
+			},
+		);
+
+		it('counts zero actions, zero spawned and zero settled steps for a round without actions', async () => {
+			const { stepId } = await seedRunningStep();
+			await store.recordRound(stepId, 1, { actions: [], payload: 'empty' });
+
+			expect(await store.loadRoundProgress(stepId, 0)).toEqual({
+				actionCount: 0,
+				spawnedCount: 0,
+				settledCount: 0,
+			});
+		});
+
+		it('wakes a step waiting on round 0 once across two concurrent calls, with a new queued threshold and the same attempt', async () => {
+			const { stepId } = await seedRunningStep();
+			await store.recordRound(stepId, 1, round);
+			await dataSource.getRepository(WorkflowStepExecution).update({ id: stepId }, { attempt: 2 });
+			const staleness = { queuedMs: 10_000, runningStepMs: 50_000 };
+			const stalenessStore = new TypeOrmStepStore(
+				dataSource.getRepository(WorkflowStepExecution),
+				staleness,
+			);
+
+			const before = Date.now();
+			const woken = await Promise.all([
+				stalenessStore.resumeAfterRound(stepId, 0),
+				stalenessStore.resumeAfterRound(stepId, 0),
+			]);
+			const after = Date.now();
+
+			expect(woken.sort()).toEqual([false, true]);
+			const step = await loadStep(stepId);
+			expect(step.status).toBe('queued');
+			expect(step.resumeCause).toEqual({ kind: 'round', round: 0 });
+			expect(step.staleAfter?.getTime()).toBeGreaterThanOrEqual(before + staleness.queuedMs);
+			expect(step.staleAfter?.getTime()).toBeLessThanOrEqual(after + staleness.queuedMs);
+			expect(step.attempt).toBe(2);
+		});
+
+		it.each<[string, StepStatus, number]>([
+			['waits on round 1', 'waiting', 1],
+			['is running', 'running', 0],
+			['was cancelled', 'cancelled', 0],
+		])('does not wake a step for round 0 that %s', async (_, status, waitRound) => {
+			const { stepId } = await seedRunningStep();
+			await dataSource
+				.getRepository(WorkflowStepExecution)
+				.update({ id: stepId }, { status, waitDeclaration: { round: waitRound } });
+
+			expect(await store.resumeAfterRound(stepId, 0)).toBe(false);
+
+			expect((await loadStep(stepId)).status).toBe(status);
+		});
+
+		it('loads the rounds of a step in round order without actions, and the outcomes of its spawned steps', async () => {
+			const { stepId } = await seedSpawnedRound('failed');
+			await setStatus(stepId, 'running');
+			await store.recordRound(stepId, 1, { actions: [], payload: 'second' });
+
+			expect(await store.loadRoundSummaries(stepId)).toEqual([
+				{ round: 0, payload: round.payload, actionCount: 2 },
+				{ round: 1, payload: 'second', actionCount: 0 },
+			]);
+			expect(await store.loadSpawnedStepOutcomes(stepId)).toEqual([
+				{
+					round: 0,
+					position: 0,
+					status: 'completed',
+					outputs: [[{ json: { a: 1 } }]],
+					error: null,
+				},
+				{
+					round: 0,
+					position: 1,
+					status: 'failed',
+					outputs: null,
+					error: { name: 'Error', message: 'boom' },
+				},
+			]);
+		});
+	});
+
 	it('leaves a round wait to the engine: the deadline sweep neither sees nor resumes it', async () => {
 		const { stepId } = await seedRunningStep();
 		await store.recordRound(stepId, 1, round);

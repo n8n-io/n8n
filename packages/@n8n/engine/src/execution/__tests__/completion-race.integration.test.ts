@@ -16,6 +16,7 @@ import { noopExecutionResponseSender } from '../../response-channel';
 import type { CancelExecutionService } from '../cancel-execution.service';
 import type { ErrorWorkflowStarter } from '../error-workflow-starter';
 import { stepKeyId, type StepSlots } from '../execution.types';
+import { RoundRecordedHandler } from '../round-recorded-handler';
 import { StepSettledHandler } from '../step-settled-handler';
 
 /** Records what is published and never dispatches it, so each test picks the delivery order. */
@@ -71,16 +72,18 @@ async function setup(dataSource: DataSource, graph: WorkflowGraph, queued: strin
 	const { executionStore, stepStore } = createStores(dataSource);
 	const stepQueue = new RecordingQueue<StepMessage>();
 	const publisher = new RecordingPublisher();
+	const lifecycleEventPublisherFactory = new LifecycleEventPublisherFactory(publisher);
 	const handler = new StepSettledHandler(
 		executionStore,
 		stepStore,
 		stepQueue,
 		new RecordingQueue<OrchestrationMessage>(),
-		new LifecycleEventPublisherFactory(publisher),
+		lifecycleEventPublisherFactory,
 		noopExecutionResponseSender,
 		{ cancelSubExecutions: vi.fn() } as unknown as CancelExecutionService,
 		{ error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 		{ startAfterFailure: vi.fn() } as unknown as ErrorWorkflowStarter,
+		new RoundRecordedHandler(executionStore, stepStore, stepQueue, lifecycleEventPublisherFactory),
 	);
 	const executionId = generateId();
 

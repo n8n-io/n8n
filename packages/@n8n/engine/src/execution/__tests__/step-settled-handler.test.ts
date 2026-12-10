@@ -17,6 +17,7 @@ import {
 	type ExecutionWaitSummary,
 } from '../execution-store';
 import { stepKeyId, type StepKey, type StepSlots, type StepStatus } from '../execution.types';
+import { RoundRecordedHandler } from '../round-recorded-handler';
 import { StepSettledHandler } from '../step-settled-handler';
 import {
 	StepNotFoundError,
@@ -157,6 +158,10 @@ function makeStepStore(
 		loadRound: vi.fn(),
 		loadAction: vi.fn(),
 		createSpawnedSteps: vi.fn(),
+		loadRoundProgress: vi.fn(),
+		loadRoundSummaries: vi.fn(),
+		loadSpawnedStepOutcomes: vi.fn(),
+		resumeAfterRound: vi.fn().mockResolvedValue(true),
 		cancelStep: vi.fn(),
 		cancelPendingSteps: vi.fn(),
 		// like the store: only requested keys that have rows appear
@@ -224,17 +229,26 @@ function makeHandler(
 		>,
 	} = {},
 ) {
+	const lifecycleEventPublisherFactory = new LifecycleEventPublisherFactory(
+		lifecycleEventPublisher,
+	);
 	return {
 		handler: new StepSettledHandler(
 			executionStore,
 			stepStore,
 			stepQueue,
 			orchestrationQueue,
-			new LifecycleEventPublisherFactory(lifecycleEventPublisher),
+			lifecycleEventPublisherFactory,
 			responseSender,
 			subExecutionCanceller as CancelExecutionService,
 			logger,
 			errorWorkflowStarter as ErrorWorkflowStarter,
+			new RoundRecordedHandler(
+				executionStore,
+				stepStore,
+				stepQueue,
+				lifecycleEventPublisherFactory,
+			),
 		),
 		executionStore,
 		stepQueue,
@@ -974,6 +988,69 @@ describe('StepSettledHandler spawned steps', () => {
 			expect(stepStore.acknowledgeSettledStep).toHaveBeenCalledExactlyOnceWith('step-s');
 		},
 	);
+
+	async function withDeclaringStep(round: number, overrides: Partial<StepStore> = {}) {
+		const stepStore = makeStepStore({ ...spawned, status: 'completed', outputs: [] }, overrides);
+		const settled = await stepStore.loadStep('step-s');
+		const declaring = await makeStepStore({
+			status: 'waiting',
+			waitDeclaration: { round },
+		}).loadStep('step-a');
+		vi.mocked(stepStore.loadStep).mockImplementation(async (id: string) =>
+			id === 'step-a' ? declaring : settled,
+		);
+		return stepStore;
+	}
+
+	it('wakes the waiting declaring step before the status refresh when the last action of its round settles', async () => {
+		const stepStore = await withDeclaringStep(0, {
+			loadRoundProgress: vi
+				.fn()
+				.mockResolvedValue({ actionCount: 1, spawnedCount: 1, settledCount: 1 }),
+		});
+		const { handler, executionStore, stepQueue } = makeHandler(stepStore);
+
+		await handler.handle(spawnedEvent);
+
+		expect(stepStore.resumeAfterRound).toHaveBeenCalledExactlyOnceWith('step-a', 0);
+		expect(stepQueue.publish).toHaveBeenCalledExactlyOnceWith({
+			type: 'step:ready',
+			executionId: 'exec-1',
+			stepId: 'step-a',
+		});
+		expect(vi.mocked(stepQueue.publish).mock.invocationCallOrder[0]).toBeLessThan(
+			vi.mocked(executionStore.refreshLiveStatus).mock.invocationCallOrder[0],
+		);
+	});
+
+	it('leaves the round alone and acknowledges the step when the declaring step waits on a later round', async () => {
+		const stepStore = await withDeclaringStep(1);
+		const { handler, stepQueue } = makeHandler(stepStore);
+
+		await handler.handle(spawnedEvent);
+
+		expect(stepStore.loadRoundProgress).not.toHaveBeenCalled();
+		expect(stepStore.createSpawnedSteps).not.toHaveBeenCalled();
+		expect(stepStore.resumeAfterRound).not.toHaveBeenCalled();
+		expect(stepQueue.publish).not.toHaveBeenCalled();
+		expect(stepStore.acknowledgeSettledStep).toHaveBeenCalledExactlyOnceWith('step-s');
+	});
+
+	it('rejects with the store error and acknowledges nothing when the round progress fails to load', async () => {
+		const failure = new Error('connection lost');
+		const stepStore = await withDeclaringStep(0, {
+			loadRoundProgress: vi.fn().mockRejectedValue(failure),
+		});
+		const { handler, stepQueue, orchestrationQueue, lifecycleEventPublisher } =
+			makeHandler(stepStore);
+
+		await expect(handler.handle(spawnedEvent)).rejects.toBe(failure);
+
+		expect(stepQueue.publish).not.toHaveBeenCalled();
+		expect(orchestrationQueue.publish).not.toHaveBeenCalled();
+		expect(lifecycleEventPublisher.publish).not.toHaveBeenCalled();
+		expect(stepStore.acknowledgeSettledStep).not.toHaveBeenCalled();
+	});
 
 	it('announces execution:waiting when the settlement leaves only waiting steps', async () => {
 		const wait: ExecutionWaitSummary = {
