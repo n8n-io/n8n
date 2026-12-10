@@ -4,6 +4,7 @@ import type {
 	CredentialTransferPreview,
 	CredentialTypePolicyEffectivePublicDto,
 	CredentialTypeUsageResponse,
+	DeleteProjectPolicyQueryDto,
 	FolderTransferPreview,
 	InstanceTypeAccessResponse,
 	NodeTypeUsageResponse,
@@ -11,6 +12,7 @@ import type {
 	PolicyEffectiveWriteResultPublicDto,
 	ProjectPoliciesResponse,
 	ProjectPolicySummary,
+	SetInstanceTypeAccessDto,
 	SubWorkflowPolicyCheckResponse,
 	WorkflowTransferPreview,
 } from '@n8n/api-types';
@@ -37,11 +39,6 @@ export type InstancePolicyWriteResult<K extends RestrictedTypeKind> = InstancePo
 	warnings: PolicyRuleWarnings;
 };
 
-export type InstancePolicyContent<K extends RestrictedTypeKind> = Pick<
-	InstancePolicy<K>,
-	'rules' | 'defaultAction'
->;
-
 const INSTANCE_POLICY_ENDPOINT = {
 	node: '/node-type-policies/instance',
 	credential: '/credential-type-policies/instance',
@@ -54,24 +51,35 @@ export async function fetchInstancePolicy<K extends RestrictedTypeKind>(
 	return await makeRestApiRequest(context, 'GET', INSTANCE_POLICY_ENDPOINT[kind]);
 }
 
-/** Fails with 409 when `version` is not the current version of the policy. */
-export async function saveInstancePolicy<K extends RestrictedTypeKind>(
+/**
+ * Gives each type in `changes` its access in one write, so either all of them change or none
+ * does. The server places the rules. Fails with 409 when `version` is not the current version of
+ * the policy.
+ */
+export async function setInstanceTypeAccess<K extends RestrictedTypeKind>(
 	context: IRestApiContext,
 	kind: K,
-	policy: InstancePolicyContent<K> & { version: number },
+	body: SetInstanceTypeAccessDto,
 ): Promise<InstancePolicyWriteResult<K>> {
-	return await makeRestApiRequest(context, 'PUT', INSTANCE_POLICY_ENDPOINT[kind], {
-		rules: policy.rules,
-		defaultAction: policy.defaultAction,
-		version: policy.version,
-	});
+	return await makeRestApiRequest(
+		context,
+		'PATCH',
+		`${INSTANCE_POLICY_ENDPOINT[kind]}/access`,
+		body,
+	);
 }
 
 export async function fetchInstanceAccess(
 	context: IRestApiContext,
 	kind: RestrictedTypeKind,
+	query?: { includeUninstalledCommunityTypes?: boolean },
 ): Promise<InstanceTypeAccessResponse> {
-	return await makeRestApiRequest(context, 'GET', `${INSTANCE_POLICY_ENDPOINT[kind]}/access`);
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`${INSTANCE_POLICY_ENDPOINT[kind]}/access`,
+		query,
+	);
 }
 
 export async function fetchProjectPolicies(
@@ -86,6 +94,52 @@ export async function createProjectPolicy(
 	projectId: string,
 ): Promise<ProjectPolicySummary> {
 	return await makeRestApiRequest(context, 'POST', '/project-policies', { projectId });
+}
+
+/** The composed policy of one kind in a project. It has the shape of the instance policy. */
+export type ProjectPolicy<K extends RestrictedTypeKind> = InstancePolicyByKind[K];
+
+export type ProjectPolicyByKind = { [K in RestrictedTypeKind]: ProjectPolicy<K> };
+
+const PROJECT_POLICY_RESOURCE = {
+	node: 'node-type-policies',
+	credential: 'credential-type-policies',
+} as const satisfies Record<RestrictedTypeKind, string>;
+
+export async function fetchProjectPolicy<K extends RestrictedTypeKind>(
+	context: IRestApiContext,
+	projectId: string,
+	kind: K,
+): Promise<ProjectPolicy<K>> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`/projects/${projectId}/${PROJECT_POLICY_RESOURCE[kind]}/project`,
+	);
+}
+
+/** A project policy always covers both kinds, so a page reads them together. */
+export async function fetchProjectPolicyByKind(
+	context: IRestApiContext,
+	projectId: string,
+): Promise<ProjectPolicyByKind> {
+	const [node, credential] = await Promise.all([
+		fetchProjectPolicy(context, projectId, 'node'),
+		fetchProjectPolicy(context, projectId, 'credential'),
+	]);
+	return { node, credential };
+}
+
+/**
+ * Fails with 409 when either kind changed since `versions` was read, and with 404 when the
+ * project has no policy.
+ */
+export async function deleteProjectPolicy(
+	context: IRestApiContext,
+	projectId: string,
+	versions: DeleteProjectPolicyQueryDto,
+): Promise<void> {
+	await makeRestApiRequest(context, 'DELETE', `/project-policies/${projectId}`, versions);
 }
 
 export async function fetchCredentialTypeUsage(

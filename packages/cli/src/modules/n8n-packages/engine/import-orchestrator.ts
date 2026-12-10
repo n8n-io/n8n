@@ -32,7 +32,12 @@ import {
 	columnIdConflictError,
 	DataTableImporter,
 } from '../entities/data-table/data-table-importer';
-import { reconcileSharedWrites } from '../entities/skill/skill-import.types';
+import {
+	reconcileSharedWrites,
+	requiredSkillSelectionScopes,
+	skillIssue,
+	type SkillSelectionPlan,
+} from '../entities/skill/skill-import.types';
 import type {
 	DataTableImportPlan,
 	DataTableImportRequest,
@@ -120,6 +125,7 @@ import {
 import { identifyRequirements } from './import-result';
 
 export interface ImportOrchestrationInput {
+	skipEmptyWorkflowPublishing?: boolean;
 	context: ImportContext;
 	folders: PreparedFolder[];
 	workflows: PreparedWorkflow[];
@@ -198,7 +204,7 @@ export class ImportOrchestrator {
 
 	async assertNotBlocked(
 		plans: ImportPlan[],
-		options: { apiKeyScopes: string[] | undefined },
+		options: { apiKeyScopes: string[] | undefined; skillPlan?: SkillSelectionPlan },
 	): Promise<void> {
 		const issues = await this.blockingIssues(plans, { ...options, mode: 'enforce' });
 		if (issues.length > 0) throw toImportBlockedError(issues);
@@ -214,7 +220,11 @@ export class ImportOrchestrator {
 	 */
 	async blockingIssues(
 		plans: ImportPlan[],
-		options: { apiKeyScopes: string[] | undefined; mode: ImportPlanMode },
+		options: {
+			apiKeyScopes: string[] | undefined;
+			mode: ImportPlanMode;
+			skillPlan?: SkillSelectionPlan;
+		},
 	): Promise<BlockingIssue[]> {
 		assertTagWritesAllowed(
 			options.apiKeyScopes,
@@ -278,12 +288,40 @@ export class ImportOrchestrator {
 			if (!plan.agentPlan) continue;
 			assertPackageImportApiKeyScopes(options.apiKeyScopes, requiredAgentScopes(plan.agentPlan));
 		}
-		assertSharedSkillWritesAllowed(
-			options.apiKeyScopes,
-			plans.flatMap(({ agentPlan }) => (agentPlan?.skills ? [agentPlan.skills] : [])),
-		);
+		assertSharedSkillWritesAllowed(options.apiKeyScopes, [
+			...plans.flatMap(({ agentPlan }) => (agentPlan?.skills ? [agentPlan.skills] : [])),
+			...(options.skillPlan ? [options.skillPlan.writes] : []),
+		]);
+		if (options.skillPlan) {
+			assertPackageImportApiKeyScopes(
+				options.apiKeyScopes,
+				requiredSkillSelectionScopes(options.skillPlan),
+			);
+		}
+		const skillWrites = [
+			...(options.skillPlan?.writes.shared ?? []),
+			...plans.flatMap(({ agentPlan }) => agentPlan?.skills?.shared ?? []),
+		];
+		const renameIssues: BlockingIssue[] = [];
+		if (skillWrites.length) {
+			const { SkillImporter } = await import('../entities/skill/skill-importer.js');
+			for (const issue of await Container.get(SkillImporter).renameIssues(skillWrites)) {
+				const write = skillWrites.find(({ skill }) => skill.id === issue.skillId);
+				renameIssues.push(
+					...(write?.usedBy.length
+						? write.usedBy.map((agentId) =>
+								skillIssue(agentId, write.packageSkillId ?? issue.skillId, issue.message),
+							)
+						: [issue]),
+				);
+			}
+		}
 
-		return await this.collectPackageBlockingIssues(plans, options.mode);
+		return [
+			...(await this.collectPackageBlockingIssues(plans, options.mode)),
+			...(options.skillPlan?.issues ?? []),
+			...renameIssues,
+		];
 	}
 
 	/**
@@ -435,7 +473,7 @@ export class ImportOrchestrator {
 			options,
 		} = input;
 
-		if (workflows.length > 0 || !agentPlan)
+		if (workflows.length > 0 || (!agentPlan && !input.skipEmptyWorkflowPublishing))
 			await this.workflowPublisher.assertCanPublish(
 				context.user,
 				context.projectId,
@@ -572,7 +610,11 @@ export class ImportOrchestrator {
 		const agentBlockers = publishingBlockers(plan, credentialBindResult, 'agent');
 
 		const { outcomes, bindings } = await this.workflowImporter.apply(
-			{ ...context, droppedTagIds: droppedTagIds(tagPlan) },
+			{
+				...context,
+				droppedTagIds: droppedTagIds(tagPlan),
+				unresolvedCredentials: unresolvedCredentials(credentialRequest),
+			},
 			workflowPlan,
 			createBindings({
 				credentials: credentialBindResult.bindings,
@@ -796,6 +838,16 @@ function withoutChannelOnlyConsumers<
 			),
 		}))
 		.filter((requirement) => requirement.usedBy.length > 0);
+}
+
+/** The credentials that the request lets stay unresolved, with the name on their requirement row. */
+function unresolvedCredentials({
+	allowUnresolvedIds,
+	requirements,
+}: CredentialBindingRequest): Map<string, string | undefined> | undefined {
+	if (!allowUnresolvedIds?.size) return undefined;
+	const names = new Map((requirements ?? []).map(({ id, name }) => [id, name]));
+	return new Map([...allowUnresolvedIds].map((id) => [id, names.get(id)]));
 }
 
 function publishingBlockers(

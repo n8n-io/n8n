@@ -90,8 +90,10 @@ describe('SDK_LANGUAGE_REFERENCE rendering', () => {
 		expect(section).toContain("expr('{{ ... }}')");
 		expect(section).toContain("{{ [$json.title, $json.category].filter(Boolean).join(' ') }}");
 		expect(section).toContain('Use a **Code node** only for');
-		expect(section).toContain('$getWorkflowStaticData');
 		expect(section).toContain('three or more native nodes');
+		expect(section).not.toContain('counters or state kept across runs');
+		expect(section).toContain('Keep state between runs in a Data Table');
+		expect(section).toContain('manual runs do not');
 	});
 
 	it('scopes the method restriction to builder code, not expressions', () => {

@@ -1,6 +1,6 @@
 import userEvent from '@testing-library/user-event';
-import { render, waitFor, within } from '@testing-library/vue';
-import { defineComponent, ref } from 'vue';
+import { fireEvent, render, waitFor, within } from '@testing-library/vue';
+import { defineComponent, nextTick, ref } from 'vue';
 
 import N8nSelect from './Select.vue';
 import { removeDynamicAttributes } from '../../utils';
@@ -145,5 +145,191 @@ describe('components', () => {
 				);
 			},
 		);
+
+		it('should highlight and select reordered options in visual order after filter-method runs', async () => {
+			const allOptions = [
+				{ value: 'lineNotifyOAuth2Api', label: 'Line Notify OAuth2 API' },
+				{ value: 'nocoDb', label: 'NocoDB' },
+				{ value: 'notionApi', label: 'Notion API' },
+				{ value: 'slackApi', label: 'Slack' },
+			];
+
+			const host = defineComponent({
+				components: { N8nSelect, N8nOption },
+				setup() {
+					const selected = ref('');
+					const filtered = ref(allOptions);
+					const onFilter = (q: string) => {
+						const lower = q.trim().toLowerCase();
+						filtered.value = lower
+							? allOptions
+									.filter((o) => o.label.toLowerCase().includes(lower))
+									.toSorted(
+										(a, b) =>
+											(a.label.toLowerCase().startsWith(lower) ? 0 : 1) -
+											(b.label.toLowerCase().startsWith(lower) ? 0 : 1),
+									)
+							: allOptions;
+					};
+					return { selected, filtered, onFilter };
+				},
+				template: `
+					<N8nSelect
+						v-model="selected"
+						filterable
+						default-first-option
+						:teleported="false"
+						:filter-method="onFilter"
+					>
+						<N8nOption
+							v-for="o in filtered"
+							:key="o.value"
+							:value="o.value"
+							:label="o.label"
+						/>
+					</N8nSelect>
+					<div data-test-id="selected">{{ selected }}</div>
+				`,
+			});
+
+			const { container, getByTestId } = render(host);
+			const input = container.querySelector('input')!;
+			await userEvent.click(input);
+			await waitFor(() => expect(input).not.toHaveAttribute('readonly'));
+			await userEvent.keyboard('NO');
+			await waitFor(() => {
+				const items = Array.from(container.querySelectorAll('.el-select-dropdown__item')).map(
+					(el) => el.textContent?.trim(),
+				);
+				expect(items).toEqual(['NocoDB', 'Notion API', 'Line Notify OAuth2 API']);
+			});
+
+			expect(container.querySelector('.el-select-dropdown__item.hover')?.textContent?.trim()).toBe(
+				'NocoDB',
+			);
+
+			// ArrowDown must advance in the reordered visual order (NocoDB -> Notion API).
+			await userEvent.keyboard('{ArrowDown}{Enter}');
+			expect(getByTestId('selected').textContent).toBe('notionApi');
+		});
+
+		it('should highlight the first reordered option when non-matching options unmount on a single input update', async () => {
+			const allOptions = [
+				{ value: 'lineNotifyOAuth2Api', label: 'Line Notify OAuth2 API' },
+				{ value: 'nocoDb', label: 'NocoDB' },
+				{ value: 'notionApi', label: 'Notion API' },
+				{ value: 'slackApi', label: 'Slack' },
+			];
+
+			const host = defineComponent({
+				components: { N8nSelect, N8nOption },
+				setup() {
+					const selected = ref('');
+					const filtered = ref(allOptions);
+					const onFilter = (q: string) => {
+						const lower = q.trim().toLowerCase();
+						filtered.value = lower
+							? allOptions
+									.filter((o) => o.label.toLowerCase().includes(lower))
+									.toSorted(
+										(a, b) =>
+											(a.label.toLowerCase().startsWith(lower) ? 0 : 1) -
+											(b.label.toLowerCase().startsWith(lower) ? 0 : 1),
+									)
+							: allOptions;
+					};
+					return { selected, filtered, onFilter };
+				},
+				template: `
+					<N8nSelect
+						v-model="selected"
+						filterable
+						default-first-option
+						:teleported="false"
+						:filter-method="onFilter"
+					>
+						<N8nOption
+							v-for="o in filtered"
+							:key="o.value"
+							:value="o.value"
+							:label="o.label"
+						/>
+					</N8nSelect>
+					<div data-test-id="selected">{{ selected }}</div>
+				`,
+			});
+
+			const { container, getByTestId } = render(host);
+			const input = container.querySelector<HTMLInputElement>('input')!;
+			await userEvent.click(input);
+			await waitFor(() => expect(input).not.toHaveAttribute('readonly'));
+			await fireEvent.update(input, 'NO');
+			await waitFor(() => {
+				const items = Array.from(container.querySelectorAll('.el-select-dropdown__item')).map(
+					(el) => el.textContent?.trim(),
+				);
+				expect(items).toEqual(['NocoDB', 'Notion API', 'Line Notify OAuth2 API']);
+			});
+
+			await waitFor(() => {
+				expect(
+					container.querySelector('.el-select-dropdown__item.hover')?.textContent?.trim(),
+				).toBe('NocoDB');
+			});
+
+			await userEvent.keyboard('{Enter}');
+			expect(getByTestId('selected').textContent).toBe('nocoDb');
+		});
+
+		it('should keep caller-hovered option selected on Enter when a new option mounts ahead of existing ones', async () => {
+			const host = defineComponent({
+				components: { N8nSelect, N8nOption },
+				setup() {
+					const selected = ref<string[]>([]);
+					const filter = ref('');
+					const createRef = ref<InstanceType<typeof N8nOption>>();
+					const onFilter = (q: string) => {
+						filter.value = q;
+						void nextTick(() => {
+							createRef.value?.$el?.dispatchEvent(new Event('mouseenter'));
+						});
+					};
+					return { selected, filter, createRef, onFilter };
+				},
+				template: `
+					<N8nSelect
+						v-model="selected"
+						filterable
+						multiple
+						:teleported="false"
+						:filter-method="onFilter"
+					>
+						<N8nOption v-if="filter" key="__create" ref="createRef" value="__create">
+							Create "{{ filter }}"
+						</N8nOption>
+						<N8nOption v-else value="message" disabled>
+							Type to create
+						</N8nOption>
+						<N8nOption key="__manage" value="__manage">
+							Manage
+						</N8nOption>
+					</N8nSelect>
+					<div data-test-id="selected">{{ selected.join(',') }}</div>
+				`,
+			});
+
+			const { container, getByTestId } = render(host);
+			const input = container.querySelector<HTMLInputElement>('input')!;
+			await userEvent.click(input);
+			await fireEvent.update(input, 'new-tag');
+			await waitFor(() => {
+				expect(
+					container.querySelector('.el-select-dropdown__item.hover')?.textContent?.trim(),
+				).toBe('Create "new-tag"');
+			});
+
+			await userEvent.keyboard('{Enter}');
+			expect(getByTestId('selected').textContent).toBe('__create');
+		});
 	});
 });

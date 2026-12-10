@@ -24,6 +24,14 @@ describe('scaledTimeouts', () => {
 		expect(scaledTimeouts(1000).N8N_GRACEFUL_SHUTDOWN_TIMEOUT).toBe('1');
 	});
 
+	it('keeps every Bull timeout at 1 ms or more', () => {
+		expect(scaledTimeouts(100_000)).toMatchObject({
+			QUEUE_WORKER_LOCK_DURATION: '1',
+			QUEUE_WORKER_LOCK_RENEW_TIME: '1',
+			QUEUE_WORKER_STALLED_INTERVAL: '1',
+		});
+	});
+
 	it.each([0, 0.5, -1, Number.NaN])('rejects the scale %d', (scale) => {
 		expect(() => scaledTimeouts(scale)).toThrow('scale must be 1 or more');
 	});

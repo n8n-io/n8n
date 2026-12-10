@@ -5,7 +5,7 @@ import {
 	type WorkspaceSandbox,
 } from '@n8n/agents';
 import type { WorkflowSuggestionBaseline } from '@n8n/api-types';
-import { computeChatModelValidationIssues, type InstanceAiContext } from '@n8n/instance-ai';
+import { computeChatModelValidationWarnings, type InstanceAiContext } from '@n8n/instance-ai';
 import {
 	buildImports,
 	generateWorkflowCode,
@@ -24,7 +24,7 @@ import { compileCandidateWorkflow } from '../candidate-workflow';
 
 vi.mock('@n8n/instance-ai', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@n8n/instance-ai')>()),
-	computeChatModelValidationIssues: vi.fn(async () => ({})),
+	computeChatModelValidationWarnings: vi.fn(async () => []),
 }));
 
 function makeBaseline(): WorkflowSuggestionBaseline {
@@ -81,7 +81,7 @@ describe('compileCandidateWorkflow', () => {
 	let context: InstanceAiContext;
 
 	beforeEach(async () => {
-		vi.mocked(computeChatModelValidationIssues).mockResolvedValue({});
+		vi.mocked(computeChatModelValidationWarnings).mockResolvedValue([]);
 		baseline = makeBaseline();
 		directory = await mkdtemp(join(tmpdir(), 'n8n-candidate-test-'));
 		const filesystem = mock<WorkspaceFilesystem>({
@@ -226,9 +226,18 @@ describe('compileCandidateWorkflow', () => {
 			model: 'existing-model',
 			options: { temperature: 0.7 },
 		};
-		vi.mocked(computeChatModelValidationIssues).mockImplementation(
-			async (_context, node): Promise<Record<string, string[]>> =>
-				node.name === 'Request' ? { model: ['The selected model is unavailable.'] } : {},
+		vi.mocked(computeChatModelValidationWarnings).mockImplementation(async (_context, node) =>
+			node.name === 'Request'
+				? [
+						{
+							code: 'chat_model_validation',
+							message: 'Request: The selected model is unavailable.',
+							nodeName: 'Request',
+							parameterPath: 'model',
+							severity: 'error',
+						},
+					]
+				: [],
 		);
 		const workflow = generatedWorkflow();
 		if (kind === 'restored') {

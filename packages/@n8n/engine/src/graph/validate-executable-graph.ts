@@ -1,9 +1,11 @@
+import { validateAttachments } from './attachments';
 import { GraphValidationError } from './graph-validation.error';
 import { validateLoops } from './loops';
+import { MAX_SLOT_INDEX } from './slot-index';
 import type { WorkflowGraph } from './workflow-graph';
 import { createNodeLabeler, getDescendantNodeIds } from './workflow-graph-queries';
 
-export const MAX_SLOT_INDEX = 100;
+export { MAX_SLOT_INDEX };
 
 /**
  * Asserts the graph is one the engine is willing to execute, before any state
@@ -40,6 +42,11 @@ export function validateExecutableGraph(graph: WorkflowGraph): void {
 
 	const [trigger] = triggers;
 	const reachable = new Set([trigger.id, ...getDescendantNodeIds(graph, trigger.id)]);
+
+	// Before the reachability rule below, so an edge out of an attached node gets the
+	// attachment error. Duplicate-edge and loop errors still come first.
+	validateAttachments(graph, reachable);
+
 	for (const edge of graph.edges) {
 		if (reachable.has(edge.to) && !reachable.has(edge.from)) {
 			throw new GraphValidationError(

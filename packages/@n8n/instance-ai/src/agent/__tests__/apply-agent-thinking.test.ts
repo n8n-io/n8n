@@ -92,6 +92,20 @@ describe('applyAgentThinking', () => {
 		});
 	});
 
+	it.each([
+		['a custom base URL', 'https://gateway.example.com/v1', undefined],
+		['the official API', 'https://api.openai.com/v1', { reasoningEffort: 'medium' }],
+		['no base URL', '', { reasoningEffort: 'medium' }],
+	])('sends a default OpenAI reasoning effort only to the official API: %s', (_, url, expected) => {
+		const agent = new Agent('test');
+		applyAgentThinking(agent, { kind: 'endpoint', id: 'openai/gpt-6.1-terra', url } as never);
+		if (expected) {
+			expect(mockAgentInstances[0]?.thinking).toHaveBeenCalledWith('openai', expected);
+		} else {
+			expect(mockAgentInstances[0]?.thinking).not.toHaveBeenCalled();
+		}
+	});
+
 	it('uses an explicit effort for OpenAI models', () => {
 		const agent = new Agent('test');
 		applyAgentThinking(agent, 'openai/gpt-6-luna', 'low');

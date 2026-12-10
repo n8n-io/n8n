@@ -12,14 +12,10 @@ import { useUIStore } from '@/app/stores/ui.store';
 import {
 	N8nBadge,
 	N8nButton,
-	N8nDataTableServer,
 	N8nIcon,
 	N8nInfoTip,
 	N8nInput,
 	N8nLink,
-	N8nLoading,
-	N8nOption,
-	N8nSelect,
 	N8nSelectedItemsInfo,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
@@ -28,7 +24,9 @@ import {
 	N8nTooltip,
 	N8nUserSelect,
 } from '@n8n/design-system';
-import type { TableHeader, TextColor } from '@n8n/design-system';
+import { N8nDataTableServer, N8nLoading, N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import type { TextColor } from '@n8n/design-system';
+import type { TableHeader } from '@n8n/design-system/legacy';
 import * as breakingChangesApi from '@n8n/rest-api-client/api/breaking-changes';
 import { useI18n } from '@n8n/i18n';
 import { useRBACStore } from '@n8n/stores/rbac.store';

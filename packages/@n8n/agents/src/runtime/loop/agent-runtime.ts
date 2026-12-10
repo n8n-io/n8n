@@ -1,6 +1,7 @@
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
 import type { TelemetryOptions, ToolCallRepairFunction, ToolSet } from 'ai';
 import { createAbortError } from '../../sdk/abort';
+import { isCancellation } from '../../sdk/cancellation';
 
 import {
 	buildCheckpointOptions,
@@ -74,6 +75,7 @@ import { AgentMessageList, type SerializedMessageList } from '../model/message-l
 import { createModelTokenCounter } from '../model/model-token-counter';
 import { getEffectiveAnthropicCacheTtl } from '../model/prompt-cache';
 import { activateSkillDependencyTools } from '../skills/skill-dependency-tools';
+import type { MemoryTaskInfo } from '../memory/scoped-memory-task-runner';
 import { BackgroundTaskTracker } from '../state/background-task-tracker';
 import { AgentEventBus, type AgentAbortScope } from '../state/event-bus';
 import { generateRunId, RunStateManager, StaleResumeError } from '../state/run-state';
@@ -315,6 +317,25 @@ export class AgentRuntime {
 		await this.backgroundTasks.flush();
 	}
 
+	/**
+	 * Wait until no background task (title, observer, reflector, episodic
+	 * memory, side-call usage reports) is in flight, including tasks scheduled
+	 * while waiting, for a bounded number of rounds. Unlike `dispose()`,
+	 * nothing is torn down. True when nothing is left in flight.
+	 */
+	async waitForBackgroundTasks(): Promise<boolean> {
+		return await this.backgroundTasks.drain();
+	}
+
+	get pendingBackgroundTaskCount(): number {
+		return this.backgroundTasks.pendingCount;
+	}
+
+	/** Memory tasks (observer, reflector, episodic) that are queued or running. */
+	getInFlightMemoryTasks(): MemoryTaskInfo[] {
+		return this.memory.getInFlightMemoryTasks();
+	}
+
 	/** Return the latest state snapshot. */
 	getState(): SerializableAgentState {
 		return { ...this.currentState };
@@ -438,6 +459,7 @@ export class AgentRuntime {
 				runId: _rid,
 				toolCallId: _tcid,
 				onResumeClaimed: _onResumeClaimed,
+				continuationInstruction,
 				hostMetadata,
 				...callerExecOptions
 			} = options;
@@ -466,6 +488,10 @@ export class AgentRuntime {
 			};
 
 			await this.prepareResumeMemory(list, state.persistence);
+			if (continuationInstruction) {
+				list.setToolContinuation(options.toolCallId, continuationInstruction);
+			}
+			if (isCancellation(resumeData)) list.clearToolContinuationInstruction();
 
 			const ctx: LoopContext = {
 				list,
@@ -586,6 +612,9 @@ export class AgentRuntime {
 			throw new StaleResumeError(`No suspended run found for runId: ${this.runId}`);
 		}
 
+		if (options.continuationInstruction && Object.keys(state.pendingToolCalls).length !== 1) {
+			throw new Error('Refreshing history on resume requires one pending tool call');
+		}
 		const toolCall = state.pendingToolCalls[options.toolCallId];
 		if (!toolCall) {
 			throw new StaleResumeError(`No tool call found for toolCallId: ${options.toolCallId}`);
@@ -1044,6 +1073,7 @@ export class AgentRuntime {
 			executionCounter: ctx.options?.executionCounter,
 			guardrails: ctx.options?.guardrails,
 			approvalContext: ctx.options?.approvalContext,
+			hostContext: ctx.options?.hostContext,
 			abortSignal: ctx.abortScope.signal,
 			isAborted: () => ctx.abortScope.isAborted,
 		};
@@ -1077,6 +1107,11 @@ export class AgentRuntime {
 		// Save the resumed results before the next model call, so a reader of memory during
 		// the rest of the turn sees them settled, such as the user's answers in a question card.
 		await this.memory.persistTurnDelta(ctx.list, ctx.options);
+		if (ctx.list.hasToolContinuation(pendingResume.resumeToolCallId)) {
+			await this.memory.refreshHistoryForContinuation(ctx.list, ctx.options, ctx.abortScope.signal);
+			this.assertNotAborted(ctx.abortScope);
+			ctx.list.completeToolContinuation(pendingResume.resumeToolCallId);
+		}
 		// Resumed tool results form a new observation boundary before the next model call.
 		await this.memory.maybeObserveMidRun(ctx.list, ctx.options);
 		if (resumedTurnEnds(ctx.list.messages(), pendingResume.resumeToolCallId, toolMap)) {
@@ -1110,6 +1145,7 @@ export class AgentRuntime {
 			return { suspended: false };
 		}
 		this.assertNotAborted(ctx.abortScope);
+		ctx.list.clearToolContinuationInstruction();
 		// Before the response joins the list, so the measurement matches the request.
 		await this.memory.recordModelCallUsage(ctx.list, turn.usage);
 		for (const message of ctx.list.inputDelta()) ctx.acceptedInputIds.add(message.id);

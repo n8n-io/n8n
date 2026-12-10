@@ -5,7 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { parse } from 'yaml';
-import { evaluateFilter, parseFilters } from '../actions/ci-filter/ci-filter.mjs';
+import {
+	evaluateFilter,
+	evaluatePolicy,
+	parsePolicyConfig,
+	parseSimplePolicyYaml,
+} from '../actions/ci-filter/ci-filter.mjs';
 
 /**
  * Validates the `.github/workflows` YAML that carries logic we cannot see in a
@@ -172,6 +177,26 @@ describe('evaluateStepCondition', () => {
 	});
 });
 
+describe('workflow event tests in PR CI', () => {
+	const workflow = workflowFile('ci-pull-requests.yml');
+	const filterStep = stepNamed(workflow, 'install-and-build', 'Check for relevant changes');
+	const policy = parsePolicyConfig(
+		readFileSync(new URL(`../../${filterStep.with.config}`, import.meta.url), 'utf8'),
+	);
+
+	for (const name of [
+		'ci-pr-quality.yml',
+		'ci-owners-assign-reviewers.yml',
+		'util-codespace-preview.yml',
+	]) {
+		it(`runs the contract tests when only ${name} changes`, () => {
+			const patterns = policy.filters.get('workflow-scripts')?.paths;
+			assert.ok(patterns, 'PR CI has no workflow scripts path filter');
+			assert.equal(evaluateFilter([`.github/workflows/${name}`], patterns), true);
+		});
+	}
+});
+
 describe('ownership workflow routing', () => {
 	const reviews = workflowFile('ci-owners-required-reviews.yml');
 	const dispatch = stepNamed(
@@ -300,7 +325,7 @@ describe('automated release PR CI bypass', () => {
 		assert.equal(ci.jobs['pr-policy'].uses, './.github/workflows/ci-pr-policy-reusable.yml');
 		assertUsesPrPolicy(ci.jobs['install-and-build']);
 		assertUsesPrPolicy(ci.jobs['format-check']);
-		assert.equal(ci.jobs['required-checks'].if, 'always()');
+		assert.equal(ci.jobs['required-checks'].if, "always() && needs.pr-policy.result != 'skipped'");
 		assertNeedsPrPolicy(ci.jobs['required-checks']);
 		assert.equal(
 			stepNamed(ci, 'required-checks', 'Validate required checks').if,
@@ -316,7 +341,10 @@ describe('automated release PR CI bypass', () => {
 		assertUsesPrPolicy(quality.jobs.changes);
 		assertUsesPrPolicy(quality.jobs['check-knip']);
 		assertUsesPrPolicy(quality.jobs['check-do-not-merge']);
-		assert.equal(quality.jobs['required-pr-quality-checks'].if, 'always()');
+		assert.equal(
+			quality.jobs['required-pr-quality-checks'].if,
+			"always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')",
+		);
 		assertNeedsPrPolicy(quality.jobs['required-pr-quality-checks']);
 		assert.equal(
 			stepNamed(quality, 'required-pr-quality-checks', 'Validate required checks').if,
@@ -334,13 +362,137 @@ describe('automated release PR CI bypass', () => {
 	});
 });
 
+describe('draft and upper-stack draft PR CI gating', () => {
+	const ci = workflowFile('ci-pull-requests.yml');
+
+	it('triggers on ready_for_review so undrafted PRs run full CI and E2E', () => {
+		const types = triggersOf(ci).pull_request?.types ?? [];
+		assert.deepEqual(types, ['opened', 'synchronize', 'reopened', 'ready_for_review']);
+	});
+
+	it('skips all CI jobs on upper-stack drafts unless run-ci is applied', () => {
+		const prPolicyIf = ci.jobs['pr-policy'].if;
+		assert.match(prPolicyIf, /github\.event_name == 'pull_request'/);
+		assert.match(prPolicyIf, /github\.event\.pull_request\.draft == true/);
+		assert.match(
+			prPolicyIf,
+			/!contains\(github\.event\.pull_request\.labels\.\*\.name, 'run-ci'\)/,
+		);
+		for (const base of ['master', '3.x', '1.x', '2.x']) {
+			assert.ok(prPolicyIf.includes(`base.ref != '${base}'`), `missing ${base} check`);
+		}
+		for (const prefix of ['release/', 'release-candidate/', 'bundle/']) {
+			assert.ok(
+				prPolicyIf.includes(`!startsWith(github.event.pull_request.base.ref, '${prefix}')`),
+				`missing ${prefix} check`,
+			);
+		}
+		assert.match(ci.jobs['install-and-build'].if, /needs\.pr-policy\.result == 'success'/);
+		assert.match(ci.jobs['format-check'].if, /needs\.pr-policy\.result == 'success'/);
+		assert.equal(ci.jobs['required-checks'].if, "always() && needs.pr-policy.result != 'skipped'");
+	});
+
+	it('skips E2E jobs on draft PRs unless overridden by force labels', () => {
+		const rawPolicy = readFileSync(
+			new URL('../ci-filters/pull-requests.yml', import.meta.url),
+			'utf8',
+		);
+		const policy = parsePolicyConfig(rawPolicy);
+		const allE2eFiles = [
+			'packages/cli/src/workflow-runner.ts',
+			'packages/quality/efficiency/memory/idle/test.ts',
+		];
+		const prContext = {
+			eventName: 'pull_request',
+			repository: 'n8n-io/n8n',
+			isFork: false,
+			isDraft: false,
+			labels: [],
+		};
+
+		// Ready internal PR runs all E2E jobs + docker prep
+		const ready = evaluatePolicy(policy, allE2eFiles, prContext).results;
+		assert.equal(ready.e2e, true);
+		assert.equal(ready['engine-e2e'], true);
+		assert.equal(ready['e2e-performance'], true);
+		assert.equal(ready['prepare-docker'], true);
+
+		// Draft PR skips all E2E jobs + docker prep
+		const draft = evaluatePolicy(policy, allE2eFiles, { ...prContext, isDraft: true }).results;
+		assert.equal(draft.e2e, false);
+		assert.equal(draft['engine-e2e'], false);
+		assert.equal(draft['e2e-performance'], false);
+		assert.equal(draft['prepare-docker'], false);
+
+		// Force labels re-enable each E2E job and docker prep on drafts
+		for (const [label, filterName] of [
+			['force-e2e', 'e2e'],
+			['force-engine-e2e', 'engine-e2e'],
+			['run-perf-tests', 'e2e-performance'],
+		]) {
+			const forced = evaluatePolicy(policy, ['README.md'], {
+				...prContext,
+				isDraft: true,
+				labels: [label],
+			}).results;
+			assert.equal(forced[filterName], true, `${label} should enable ${filterName}`);
+			assert.equal(forced['prepare-docker'], true, `${label} should enable prepare-docker`);
+		}
+	});
+
+	it('grants issues: read to install-and-build for ready_for_review event lookups', () => {
+		assert.equal(ci.jobs['install-and-build'].permissions?.issues, 'read');
+	});
+});
+
+describe('PR CI policy contract (.github/ci-filters/pull-requests.yml)', () => {
+	const rawWorkflow = readFileSync(
+		new URL('../workflows/ci-pull-requests.yml', import.meta.url),
+		'utf8',
+	);
+	const rawPolicy = readFileSync(
+		new URL('../ci-filters/pull-requests.yml', import.meta.url),
+		'utf8',
+	);
+	const policy = parsePolicyConfig(rawPolicy);
+
+	it('parses identically with standard YAML and the zero-dep ci-filter parser', () => {
+		assert.deepEqual(parseSimplePolicyYaml(rawPolicy), parse(rawPolicy));
+	});
+
+	it('matches every filter key read by ci-pull-requests.yml with zero orphans', () => {
+		const referenced = new Set();
+		for (const match of rawWorkflow.matchAll(
+			/fromJSON\(steps\.ci-filter\.outputs\.results\)(?:\.([a-zA-Z0-9_-]+)|\['([^']+)'\])/g,
+		)) {
+			referenced.add(match[1] ?? match[2]);
+		}
+		assert.deepEqual([...referenced].sort(), [...policy.filters.keys()].sort());
+	});
+
+	it('does not build Docker on forks for internal-only E2E labels', () => {
+		const res = evaluatePolicy(policy, ['README.md'], {
+			eventName: 'pull_request',
+			repository: 'n8n-io/n8n',
+			isFork: true,
+			isDraft: false,
+			labels: ['force-engine-e2e', 'run-perf-tests'],
+		}).results;
+		assert.equal(res['engine-e2e'], false);
+		assert.equal(res['e2e-performance'], false);
+		assert.equal(res['prepare-docker'], false);
+	});
+});
+
 describe('release SBOM validation in PR CI', () => {
 	const workflow = workflowFile('ci-pull-requests.yml');
 	const filterStep = stepNamed(workflow, 'install-and-build', 'Check for relevant changes');
-	const filters = parseFilters(filterStep.with.filters);
+	const policy = parsePolicyConfig(
+		readFileSync(new URL(`../../${filterStep.with.config}`, import.meta.url), 'utf8'),
+	);
 
 	it('runs live generation when the generator or license pipeline changes', () => {
-		const patterns = filters.get('sbom');
+		const patterns = policy.filters.get('sbom')?.paths;
 		assert.ok(patterns, 'PR CI has no SBOM path filter');
 		for (const file of [
 			'.github/scripts/package.json',
@@ -360,7 +512,7 @@ describe('release SBOM validation in PR CI', () => {
 
 	for (const file of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']) {
 		it(`runs live generation when ${file} changes`, () => {
-			const patterns = filters.get('sbom');
+			const patterns = policy.filters.get('sbom')?.paths;
 			assert.ok(patterns, 'PR CI has no SBOM path filter');
 			assert.equal(evaluateFilter([file], patterns), true, file);
 		});
@@ -615,26 +767,7 @@ describe('test-e2e-reusable.yml', () => {
 });
 
 describe('unpublished package handling', () => {
-	const scheduledCheck = workflowFile('ci-detect-new-packages.yml');
 	const releasePublish = workflowFile('release-publish.yml');
-
-	it('checks unpublished packages every two hours on Mondays and Tuesdays', () => {
-		const check = stepNamed(scheduledCheck, 'detect-new-packages', 'Check unpublished packages');
-		const notify = stepNamed(
-			scheduledCheck,
-			'detect-new-packages',
-			'Notify Developer Platform alerts channel',
-		);
-
-		assert.deepEqual(triggersOf(scheduledCheck).schedule, [{ cron: '15 */2 * * 1' }]);
-		assert.match(check.run, /detect-new-packages\.mjs --report-only --strict/);
-		assert.equal(notify.if, "steps.detect.outputs.packages != '[]'");
-		assert.match(notify.run, /--channel '#alerts-developer-platforms'/);
-		assert.ok(notify.run.includes(String.raw`\(.name)`));
-		assert.ok(notify.run.includes(String.raw`\(.path)`));
-		assert.match(notify.run, /\/actions\/workflows\/release-publish-new-package\.yml\|/);
-		assert.match(notify.run, /\/actions\/runs\/.*\|View the check>/);
-	});
 
 	it('uses a setup-only dist-tag for the initial publish', () => {
 		const setup = workflowFile('release-publish-new-package.yml');
@@ -651,9 +784,5 @@ describe('unpublished package handling', () => {
 		assert.equal(releasePublish.jobs['setup-trusted-publishing'], undefined);
 		assert.deepEqual(publish.needs, ['determine-version-info']);
 		assert.equal(publish.if, 'github.event.pull_request.merged == true');
-		assert.equal(
-			publish.steps.some((step) => step.run?.includes('detect-new-packages.mjs')),
-			false,
-		);
 	});
 });
