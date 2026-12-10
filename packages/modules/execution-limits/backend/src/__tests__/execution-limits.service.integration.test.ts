@@ -2,7 +2,13 @@ import { LicenseState } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
 import { DatabaseConfig } from '@n8n/config';
-import { DbLockService, ProjectRepository, SettingsRepository, TransactionRunner } from '@n8n/db';
+import {
+	DbLock,
+	DbLockService,
+	ProjectRepository,
+	SettingsRepository,
+	TransactionRunner,
+} from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
@@ -3007,6 +3013,24 @@ describe('ExecutionLimitsService', () => {
 	describe('write lock', () => {
 		const unchanged = { result: undefined, changes: [] };
 
+		// Waits until a second write waits for the write lock, so the test checks the lock and not
+		// the timing. SQLite has no lock table, and its single write connection makes the second
+		// write wait, so a short pause is enough there.
+		const untilAWriteWaitsForTheLock = async () => {
+			if (Container.get(DatabaseConfig).type !== 'postgresdb') return await sleep(50);
+			for (let attempt = 0; attempt < 100; attempt++) {
+				const [{ waiting }]: Array<{ waiting: number }> = await Container.get(DataSource).query(
+					`SELECT count(*)::int AS waiting FROM pg_locks
+					WHERE locktype = 'advisory' AND objid = $1 AND objsubid = 1 AND NOT granted
+					AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
+					[DbLock.EXECUTION_LIMITS],
+				);
+				if (waiting > 0) return;
+				await sleep(20);
+			}
+			throw new Error('No write waits for the write lock');
+		};
+
 		// Runs a project delete that removes the policy of the project, resolves `lockTaken` once
 		// it holds the write lock, and runs `finish` after `release`. The test end resolves
 		// `release`, so a failed assertion does not leave the transaction open for the next test.
@@ -3054,7 +3078,7 @@ describe('ExecutionLimitsService', () => {
 				order.push('second');
 				return unchanged;
 			});
-			await sleep(50);
+			await untilAWriteWaitsForTheLock();
 			expect(order).toEqual(['first']);
 
 			releaseFirst.resolve();
@@ -3079,7 +3103,7 @@ describe('ExecutionLimitsService', () => {
 				order.push('write');
 				return unchanged;
 			});
-			await sleep(50);
+			await untilAWriteWaitsForTheLock();
 			expect(order).toEqual([]);
 
 			releaseDelete.resolve();
@@ -3110,7 +3134,7 @@ describe('ExecutionLimitsService', () => {
 				order.push('write');
 				return unchanged;
 			});
-			await sleep(50);
+			await untilAWriteWaitsForTheLock();
 			expect(order).toEqual([]);
 
 			releaseDelete.resolve();
