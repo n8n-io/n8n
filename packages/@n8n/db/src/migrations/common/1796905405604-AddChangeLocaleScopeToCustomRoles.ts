@@ -1,4 +1,4 @@
-import type { IrreversibleMigration, MigrationContext } from '../migration-types';
+import type { MigrationContext, ReversibleMigration } from '../migration-types';
 
 /**
  * `user:changeLocale` is now part of the "Manage users" permission of custom instance roles.
@@ -11,12 +11,12 @@ import type { IrreversibleMigration, MigrationContext } from '../migration-types
  * The scope row is inserted first because `role_scope.scopeSlug` references it, and the startup
  * sync that would normally create it runs after migrations.
  *
- * Irreversible: a faithful `down()` would have to know which roles already carried the scope
- * before this ran, and that state isn't captured.
+ * The scope did not exist before this migration, so `down()` removes it and each grant of it,
+ * also the grants that were added later.
  *
  * Compatible with SQLite and PostgreSQL.
  */
-export class AddChangeLocaleScopeToCustomRoles1796905405604 implements IrreversibleMigration {
+export class AddChangeLocaleScopeToCustomRoles1796905405604 implements ReversibleMigration {
 	async up({ escape, runQuery }: MigrationContext) {
 		const scopeTable = escape.tableName('scope');
 		const scopeSlug = escape.columnName('slug');
@@ -51,5 +51,15 @@ export class AddChangeLocaleScopeToCustomRoles1796905405604 implements Irreversi
 			 ON CONFLICT (${mappedRoleSlug}, ${mappedScopeSlug}) DO NOTHING`,
 			{ isSystemRole: false },
 		);
+	}
+
+	async down({ escape, runQuery }: MigrationContext) {
+		const roleScopeTable = escape.tableName('role_scope');
+		const mappedScopeSlug = escape.columnName('scopeSlug');
+		const scopeTable = escape.tableName('scope');
+		const scopeSlug = escape.columnName('slug');
+
+		await runQuery(`DELETE FROM ${roleScopeTable} WHERE ${mappedScopeSlug} = 'user:changeLocale'`);
+		await runQuery(`DELETE FROM ${scopeTable} WHERE ${scopeSlug} = 'user:changeLocale'`);
 	}
 }
