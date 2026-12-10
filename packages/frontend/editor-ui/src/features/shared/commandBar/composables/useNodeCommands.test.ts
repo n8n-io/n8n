@@ -56,18 +56,12 @@ vi.mock('@n8n/permissions', async (importOriginal) => ({
 	getResourcePermissions: vi.fn(),
 }));
 
-vi.mock('@n8n/i18n', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('@n8n/i18n')>();
-	return {
-		...actual,
-		useI18n: () => ({
-			baseText: (
-				key: Parameters<typeof actual.i18n.baseText>[0],
-				options?: Parameters<typeof actual.i18n.baseText>[1],
-			) => (options?.interpolate ? actual.i18n.baseText(key, options) : key),
-		}),
-	};
-});
+vi.mock('@n8n/i18n', async (importOriginal) => ({
+	...(await importOriginal()),
+	useI18n: () => ({
+		baseText: (key: string) => key,
+	}),
+}));
 
 const IN_WORKFLOW_SECTION = 'commandBar.nodes.inWorkflow';
 const ADD_NODE_SECTION = 'commandBar.nodes.addNode';
@@ -292,6 +286,23 @@ describe('useNodeCommands', () => {
 
 		it('should match workflow nodes by node type display name', () => {
 			expect(searchNodeIds('manual trigger')).toEqual(['node-1']);
+		});
+
+		it('should omit the description when a workflow node type is unknown', () => {
+			vi.mocked(mockNodeTypesStore.getNodeType).mockReturnValue(null);
+			setWorkflowNodes([{ id: 'node-unknown', name: 'Custom', type: 'community.unknownNode' }]);
+
+			const { items } = searchNodes();
+
+			expect(items).toEqual([
+				expect.objectContaining({
+					id: 'node-unknown',
+					title: 'Custom',
+					description: undefined,
+					keywords: ['community.unknownNode'],
+					section: IN_WORKFLOW_SECTION,
+				}),
+			]);
 		});
 
 		it('should keep listing workflow nodes when user lacks update permission', () => {
@@ -696,27 +707,6 @@ describe('useNodeCommands', () => {
 			);
 		};
 
-		const findIndistinguishableDuplicates = (query: string, baseNodeId: string) => {
-			const addNodeItems = searchNodes({ query }).items.filter(
-				(item) => item.section === ADD_NODE_SECTION,
-			);
-			const baseItem = addNodeItems.find((item) => item.id === baseNodeId);
-			expect(baseItem).toBeDefined();
-
-			return addNodeItems
-				.filter((item) => item.id !== baseItem?.id)
-				.filter(
-					(item) =>
-						item.title === baseItem?.title &&
-						(item.description?.trim() ?? '') === (baseItem?.description?.trim() ?? ''),
-				)
-				.map((item) => ({
-					id: item.id,
-					title: item.title,
-					description: item.description,
-				}));
-		};
-
 		it('should return unambiguous entries for regular nodes without HITL variants', () => {
 			setVisibleNodeTypes([
 				createRegularNodeType(
@@ -738,7 +728,6 @@ describe('useNodeCommands', () => {
 			expect(items.map((item) => ({ id: item.id, title: item.title }))).toEqual([
 				{ id: 'n8n-nodes-base.gmail', title: 'Gmail' },
 			]);
-			expect(findIndistinguishableDuplicates('gmail', 'n8n-nodes-base.gmail')).toEqual([]);
 		});
 
 		it('should give the Gmail HITL tool variant a distinct title and keep it searchable', () => {
@@ -758,13 +747,12 @@ describe('useNodeCommands', () => {
 				),
 			]);
 
-			expect(findIndistinguishableDuplicates('gmail', 'n8n-nodes-base.gmail')).toEqual([]);
 			expect(
 				searchNodes({ query: 'gmail' }).items.map((item) => ({ id: item.id, title: item.title })),
 			).toEqual([
 				{ id: 'n8n-nodes-base.gmail', title: 'Gmail' },
 				{ id: 'n8n-nodes-base.gmailTool', title: 'Gmail Tool' },
-				{ id: 'n8n-nodes-base.gmailHitlTool', title: 'Gmail (Human review tool)' },
+				{ id: 'n8n-nodes-base.gmailHitlTool', title: 'Gmail Human Review Tool' },
 			]);
 		});
 
@@ -773,6 +761,7 @@ describe('useNodeCommands', () => {
 				query: 'slack',
 				name: 'n8n-nodes-base.slack',
 				displayName: 'Slack',
+				expectedHitlTitle: 'Slack Human Review Tool',
 				icon: 'file:slack.svg' as const,
 				description: 'Consume Slack API',
 			},
@@ -780,6 +769,7 @@ describe('useNodeCommands', () => {
 				query: 'discord',
 				name: 'n8n-nodes-base.discord',
 				displayName: 'Discord',
+				expectedHitlTitle: 'Discord Human Review Tool',
 				icon: 'file:discord.svg' as const,
 				description: 'Sends data to Discord',
 			},
@@ -787,6 +777,7 @@ describe('useNodeCommands', () => {
 				query: 'telegram',
 				name: 'n8n-nodes-base.telegram',
 				displayName: 'Telegram',
+				expectedHitlTitle: 'Telegram Human Review Tool',
 				icon: 'file:telegram.svg' as const,
 				description: 'Sends data to Telegram',
 			},
@@ -794,23 +785,23 @@ describe('useNodeCommands', () => {
 				query: 'chat',
 				name: '@n8n/n8n-nodes-langchain.chat',
 				displayName: 'Chat',
+				expectedHitlTitle: 'Chat Human Review Tool',
 				icon: 'file:chat.svg' as const,
 				description: 'Send a message into the chat',
 			},
 		])(
 			'should distinguish the $displayName HITL tool variant by title',
-			({ query, name, displayName, icon, description }) => {
+			({ query, name, displayName, expectedHitlTitle, icon, description }) => {
 				setVisibleNodeTypes([
 					createRegularNodeType(name, displayName, icon, description),
 					createHitlToolNodeType(name, displayName, icon),
 				]);
 
-				expect(findIndistinguishableDuplicates(query, name)).toEqual([]);
 				expect(
 					searchNodes({ query }).items.map((item) => ({ id: item.id, title: item.title })),
 				).toEqual([
 					{ id: name, title: displayName },
-					{ id: `${name}HitlTool`, title: `${displayName} (Human review tool)` },
+					{ id: `${name}HitlTool`, title: expectedHitlTitle },
 				]);
 			},
 		);
@@ -886,12 +877,12 @@ describe('useNodeCommands', () => {
 
 			expect(items.map((item) => [item.id, item.title, item.disabled])).toEqual([
 				['n8n-nodes-base.gmail', 'Gmail', false],
-				['n8n-nodes-base.gmailHitlTool', 'Gmail (Human review tool)', true],
+				['n8n-nodes-base.gmailHitlTool', 'Gmail Human Review Tool', true],
 			]);
 			expect(items[1].trailing).toEqual({
 				component: CommandBarRestrictedNode,
 				props: {
-					nodeTypeName: 'Gmail (Human review tool)',
+					nodeTypeName: 'Gmail Human Review Tool',
 					restriction: expect.objectContaining({ scope: 'instance' }),
 				},
 			});
@@ -931,7 +922,7 @@ describe('useNodeCommands', () => {
 				{
 					id: 'hitl-node-1',
 					title: 'Gmail1',
-					description: 'Gmail (Human review tool)',
+					description: 'Gmail Human Review Tool',
 					section: IN_WORKFLOW_SECTION,
 				},
 				{
@@ -942,7 +933,7 @@ describe('useNodeCommands', () => {
 				},
 				{
 					id: 'n8n-nodes-base.gmailHitlTool',
-					title: 'Gmail (Human review tool)',
+					title: 'Gmail Human Review Tool',
 					description: undefined,
 					section: ADD_NODE_SECTION,
 				},

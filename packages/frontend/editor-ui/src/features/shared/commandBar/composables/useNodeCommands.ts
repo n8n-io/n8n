@@ -1,5 +1,4 @@
 import { type Component, computed } from 'vue';
-import { isHitlToolType } from 'n8n-workflow';
 import { useI18n } from '@n8n/i18n';
 import { N8nIcon } from '@n8n/design-system';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -23,7 +22,11 @@ import NodeIcon from '@/app/components/NodeIcon.vue';
 import CommandBarRestrictedNode from '../components/CommandBarRestrictedNode.vue';
 import type { INodeUi, SimplifiedNodeType } from '@/Interface';
 import type { TypeRestriction } from '@n8n/frontend-module-type-availability-policies';
-import { paginate, rankItems } from '../commandBar.utils';
+import {
+	getNodeDisplayName,
+	paginate,
+	rankItems,
+} from '@/features/shared/commandBar/commandBar.utils';
 
 const ITEM_ID = {
 	ADD_STICKY: 'add-sticky',
@@ -64,15 +67,6 @@ export function useNodeCommands(): CommandGroup {
 		const restricted = new Set(nodes.filter((node) => isNodeItemRestricted(node.name)));
 		return [...nodes.filter((node) => !restricted.has(node)), ...restricted];
 	});
-
-	// HITL tool variants reuse the source node's short display name for the AI nodes panel.
-	// Add a qualifier here so they stay distinguishable in the flat command bar list.
-	const getNodeDisplayName = (node: Pick<SimplifiedNodeType, 'name' | 'displayName'>) =>
-		isHitlToolType(node.name)
-			? i18n.baseText('commandBar.nodes.humanReviewTool', {
-					interpolate: { nodeName: node.displayName },
-				})
-			: node.displayName;
 
 	const buildRestrictionTrailing = (
 		nodeTypeName: string,

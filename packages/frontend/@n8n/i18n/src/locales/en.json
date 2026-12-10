@@ -9494,7 +9494,7 @@
 	"commandBar.nodes.inWorkflow": "In this workflow",
 	"commandBar.nodes.openNodeWithPrefix": "Open node > {nodeName}",
 	"commandBar.nodes.addNodeWithPrefix": "Add node > {nodeName}",
-	"commandBar.nodes.humanReviewTool": "{nodeName} (Human review tool)",
+	"commandBar.nodes.humanReviewTool": "{nodeName} Human Review Tool",
 	"commandBar.nodes.keywords.insert": "insert",
 	"commandBar.nodes.keywords.add": "add",
 	"commandBar.nodes.keywords.create": "create",
