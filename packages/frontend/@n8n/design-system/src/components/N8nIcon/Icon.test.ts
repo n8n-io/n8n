@@ -173,6 +173,21 @@ describe('Icon', () => {
 			expect(isSupportedIconName(icon)).toBe(true);
 		},
 	);
+
+	it.each(['bitbucket', 'github'] as const)(
+		'should render git provider icon "%s" from the supported icon set',
+		(icon) => {
+			const wrapper = render(Icon, {
+				props: { icon, size: 'xlarge' },
+				...renderOptions,
+			});
+			const svg = wrapper.container.querySelector(`svg[data-icon="${icon}"]`);
+			expect(svg).toBeTruthy();
+			expect(svg?.getAttribute('viewBox')).toBe('0 0 24 24');
+			expect(svg?.querySelector('path')).toBeTruthy();
+			expect(isSupportedIconName(icon)).toBe(true);
+		},
+	);
 });
 
 describe('isSupportedIconName', () => {

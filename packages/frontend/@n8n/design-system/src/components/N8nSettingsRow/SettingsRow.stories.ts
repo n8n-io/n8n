@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/vue3-vite';
 import { ref } from 'vue';
 
 import N8nSettingsRow from './SettingsRow.vue';
+import N8nBadge from '../N8nBadge';
 import N8nButton from '../N8nButton';
 import N8nIcon from '../N8nIcon';
 import N8nInput from '../N8nInput';
@@ -30,6 +31,7 @@ const meta = {
 		collapseLabel: { control: 'text' },
 		hoverable: { control: 'boolean' },
 		clickable: { control: 'boolean' },
+		disabled: { control: 'boolean' },
 		revealActionsOnHover: { control: 'boolean' },
 	},
 	parameters: {
@@ -489,5 +491,22 @@ export const RevealActionsOnHover: Story = {
 	args: {
 		title: 'Chrome 138 on macOS',
 		description: 'Gdynia, Poland · active now. Hover (or focus) to reveal the action.',
+	},
+};
+
+export const Disabled: Story = {
+	render: (args) => ({
+		components: { N8nSettingsRow, N8nSettingsRowGroup, N8nBadge, N8nIcon },
+		setup: () => ({ args }),
+		template: card(`
+			<N8nSettingsRow v-bind="args" clickable disabled>
+				<template #visual><N8nIcon icon="github" size="xlarge" /></template>
+				<template #action><N8nBadge variant="filled">Coming soon</N8nBadge></template>
+			</N8nSettingsRow>
+		`),
+	}),
+	args: {
+		title: 'GitHub',
+		description: 'Connect a GitHub repository.',
 	},
 };

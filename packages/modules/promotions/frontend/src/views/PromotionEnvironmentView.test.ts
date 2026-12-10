@@ -438,35 +438,52 @@ describe('PromotionEnvironmentView', () => {
 			const genericGit = await screen.findByRole('button', { name: 'Generic Git' });
 			const gitlab = screen.getByRole('button', { name: 'GitLab' });
 			expect(genericGit).toBeVisible();
+			expect(genericGit).not.toHaveAttribute('aria-disabled');
 			expect(gitlab).toBeVisible();
+			expect(gitlab).not.toHaveAttribute('aria-disabled');
 
 			await userEvent.click(gitlab);
 			expect(await screen.findByRole('dialog')).toBeVisible();
 		});
 
-		// LIGO-1663: Upcoming providers (from the LIGO-1281 provider picker prototype and roadmap)
-		// appear in the picker as disabled options. Confirm the exact list against the Notion row.
-		it.each(['GitHub', 'Bitbucket'])(
-			'shows upcoming provider %s as a disabled option that cannot be selected',
-			async (provider) => {
+		it.each([
+			{ provider: 'Bitbucket', description: 'Connect a Bitbucket repository.' },
+			{ provider: 'GitHub', description: 'Connect a GitHub repository.' },
+			{ provider: 'n8n', description: 'Connect to another n8n instance directly.' },
+		])(
+			'shows upcoming provider $provider as a disabled option that cannot be selected',
+			async ({ provider, description }) => {
 				await renderAt('/add/apply');
 
 				await screen.findByRole('button', { name: 'Generic Git' });
 
-				const option = screen.getByText(provider);
+				const option = screen.getByRole('button', { name: provider });
 				expect(option).toBeVisible();
-
-				const interactive = option.closest('button, [role="button"]');
-				const isEnabledInteractive =
-					interactive !== null &&
-					!interactive.hasAttribute('disabled') &&
-					interactive.getAttribute('aria-disabled') !== 'true';
-				expect(isEnabledInteractive).toBe(false);
+				expect(option).toHaveAttribute('aria-disabled', 'true');
+				expect(option).not.toHaveAttribute('tabindex');
+				expect(within(option).getByText(description)).toBeVisible();
+				expect(within(option).getByText('Coming soon')).toBeVisible();
 
 				await userEvent.click(option);
 				expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 				expect(screen.queryByTestId('promotion-environment-name-input')).not.toBeInTheDocument();
 				expect(screen.getByRole('button', { name: 'Generic Git' })).toBeVisible();
+			},
+		);
+
+		it.each(['/add/promote', '/project-environments/add/apply'])(
+			'shows upcoming disabled providers on %s',
+			async (path) => {
+				await renderAt(path);
+
+				await screen.findByRole('button', { name: 'Generic Git' });
+
+				for (const provider of ['Bitbucket', 'GitHub', 'n8n']) {
+					expect(screen.getByRole('button', { name: provider })).toHaveAttribute(
+						'aria-disabled',
+						'true',
+					);
+				}
 			},
 		);
 	});
