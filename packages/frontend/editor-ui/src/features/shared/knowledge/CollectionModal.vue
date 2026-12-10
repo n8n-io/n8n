@@ -236,17 +236,18 @@ async function handleSubmit() {
 	}
 
 	const token = openToken;
-	// The page can pass another collection while the save runs, so the save keeps this one.
+	// The page can pass another collection or source while the save runs, so the save keeps these.
 	const editing = props.collection ?? null;
+	const telemetrySource = props.telemetrySource;
 
 	saving.value = true;
 	try {
 		const collection = await saveCollection(editing);
-		if (!editing && props.telemetrySource) {
+		if (!editing && telemetrySource) {
 			agentTelemetry.trackCreatedKnowledgeCollection({
 				collectionId: collection.id,
 				projectId: collection.homeProject.id,
-				...props.telemetrySource,
+				...telemetrySource,
 			});
 		}
 		// The page reloads its list on every save, also on one from an earlier opening.

@@ -212,6 +212,34 @@ describe('CollectionModal', () => {
 			expect(emitted('created')).toBeUndefined();
 		});
 
+		it('tracks the source from when the save started when the source changed during the save', async () => {
+			const pending = createDeferredPromise<KnowledgeCollectionDto>();
+			collectionsStore.createCollection.mockReturnValue(pending.promise);
+			const { getByTestId, rerender } = renderModal({
+				props: { open: true, telemetrySource: { source: 'agent', agentId: 'agent-1' } },
+				pinia,
+			});
+			track.mockClear();
+
+			await fillForm(getByTestId, 'Customer support', 'Refunds and pricing');
+			await userEvent.click(getByTestId('collection-modal-submit'));
+			await rerender({ telemetrySource: { source: 'agent', agentId: 'agent-2' } });
+			pending.resolve(created);
+
+			await waitFor(() =>
+				expect(track).toHaveBeenCalledExactlyOnceWith(
+					TELEMETRY_EVENT.AGENTS.USER_CREATED_KNOWLEDGE_COLLECTION,
+					{
+						collection_id: 'c1',
+						project_id: 'personal-1',
+						source: 'agent',
+						agent_id: 'agent-1',
+						push_ref: 'push-ref-1',
+					},
+				),
+			);
+		});
+
 		it('tracks no created collection when the create fails', async () => {
 			collectionsStore.createCollection.mockRejectedValue(new Error('offline'));
 			const { getByTestId } = renderModal({
