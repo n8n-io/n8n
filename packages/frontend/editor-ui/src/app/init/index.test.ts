@@ -304,6 +304,17 @@ describe('Init', () => {
 				expect(requestedUrls()).toEqual([expect.stringContaining('/locales/fr.')]);
 			});
 
+			it('should not show the language of a user who signed out while the settings loaded', async () => {
+				rootStore.defaultLocale = 'en';
+				usersStore.currentUser = null;
+				await initializeCore();
+				const [loginHook] = usersStore.registerLoginHook.mock.calls[0];
+
+				await loginHook(mock<CurrentUserResponse>({ id: 'userId', settings: { locale: 'de' } }));
+
+				expect(i18n.locale).toBe('en');
+			});
+
 			it('should show the language of the user after sign-in, and the default after sign-out', async () => {
 				rootStore.defaultLocale = 'en';
 				usersStore.currentUser = null;
@@ -311,7 +322,9 @@ describe('Init', () => {
 				const [loginHook] = usersStore.registerLoginHook.mock.calls[0];
 				const [logoutHook] = usersStore.registerLogoutHook.mock.calls[0];
 
-				await loginHook(mock<CurrentUserResponse>({ id: 'userId', settings: { locale: 'de' } }));
+				const user = mock<CurrentUserResponse>({ id: 'userId', settings: { locale: 'de' } });
+				usersStore.currentUser = user;
+				await loginHook(user);
 				expect(i18n.locale).toBe('de');
 
 				await logoutHook();

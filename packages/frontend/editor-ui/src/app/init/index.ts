@@ -343,7 +343,8 @@ function registerAuthenticationHooks() {
 		// Before the settings request, so the QuickJS files download while the settings load.
 		preloadQuickJsExpressionShadow(user.featureFlags);
 		await loadFullSettings();
-		await applyLocale(user.settings?.locale);
+		// The current user, because a sign-out during the request makes `user` stale.
+		await applyLocale(usersStore.currentUser?.settings?.locale);
 
 		// Start the expression engine now if the boot could not read the settings.
 		// Nothing evaluates an expression before login, so this is early enough.

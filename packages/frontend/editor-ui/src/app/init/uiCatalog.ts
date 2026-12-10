@@ -3,6 +3,9 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { isRecord } from '@n8n/utils/is-record';
 
+// App.vue sets the default locale without its catalog, so `i18n.locale` does not prove a load.
+let loadedLocale = 'en';
+
 /**
  * Loads the UI translations that the instance offers for a locale, and switches to the locale.
  * Without translations, or when the request fails, the editor shows English text.
@@ -15,7 +18,7 @@ export async function loadUiCatalog(code: string): Promise<void> {
 	const availableLocales = useSettingsStore().settings.availableLocales ?? [];
 	const url = availableLocales.find((locale) => locale.code === code)?.uiCatalogUrl;
 	if (!url) {
-		setLanguage('en');
+		showEnglish();
 		return;
 	}
 
@@ -30,10 +33,16 @@ export async function loadUiCatalog(code: string): Promise<void> {
 		if (!isRecord(messages)) throw new Error('The response is not a JSON object');
 
 		loadLanguage(code, messages);
+		loadedLocale = code;
 	} catch (error) {
 		console.error(`Failed to load the translations for the locale "${code}"`, error);
-		setLanguage('en');
+		showEnglish();
 	}
+}
+
+function showEnglish() {
+	setLanguage('en');
+	loadedLocale = 'en';
 }
 
 /**
@@ -44,7 +53,7 @@ export async function applyLocale(userLocale?: string): Promise<void> {
 	const availableLocales = useSettingsStore().settings.availableLocales ?? [];
 	const isAvailable = availableLocales.some((locale) => locale.code === userLocale);
 	const code = userLocale && isAvailable ? userLocale : useRootStore().defaultLocale;
-	if (code === i18n.locale) return;
+	if (code === loadedLocale && code === i18n.locale) return;
 
 	await loadUiCatalog(code);
 }

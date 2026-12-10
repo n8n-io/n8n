@@ -119,6 +119,20 @@ describe('loadUiCatalog()', () => {
 			expect(i18n.baseText('generic.save')).toBe('Save');
 		});
 
+		it('loads the catalog of a language that is set without its catalog', async () => {
+			useSettingsStore().settings.availableLocales.push({
+				code: 'nl',
+				uiCatalogUrl: 'locales/nl.5c1f0b2e9a7d3e48.json',
+			});
+			useRootStore().setDefaultLocale('nl');
+			// App.vue sets the default locale as soon as the settings load.
+			setLanguage('nl');
+
+			await applyLocale();
+
+			expect(i18n.baseText('generic.save')).toBe('Speichern');
+		});
+
 		it('sends no request for the language that the editor already shows', async () => {
 			await applyLocale('fr');
 
