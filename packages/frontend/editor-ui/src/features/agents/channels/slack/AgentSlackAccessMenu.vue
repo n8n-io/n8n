@@ -1,27 +1,15 @@
 <script setup lang="ts">
-import { computed, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue';
-import { useDebounceFn } from '@vueuse/core';
-import { ElOptionGroup } from 'element-plus';
-import type { AgentHitlOption } from '@n8n/api-types';
-import { getDebounceTime } from '@n8n/composables/useDebounce';
+import { computed, ref, useTemplateRef, watch } from 'vue';
+import { ElOption, ElOptionGroup } from 'element-plus';
 import { N8nText } from '@n8n/design-system';
 import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
-import { DEBOUNCE_TIME } from '@n8n/frontend-constants/durations';
 import { useI18n } from '@n8n/i18n';
-import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { getAgentSlackAccessOptions } from '@/features/agents/composables/useAgentApi';
-
-type Recipient = AgentHitlOption & { kind: 'channel' | 'user' };
-interface RecipientPage {
-	query: string;
-	options: Recipient[];
-	cursor?: string;
-	hasMore: boolean;
-	loading: boolean;
-	failure?: 'loadFailed' | 'rateLimited';
-	target: number;
-}
+import {
+	getSlackAccessOptions,
+	loadSlackAccessOptions,
+	type SlackAccessRecipient,
+} from './slackAccessOptionsCache';
 
 const { projectId, agentId, credentialId, label, disabled } = defineProps<{
 	projectId: string;
@@ -30,7 +18,7 @@ const { projectId, agentId, credentialId, label, disabled } = defineProps<{
 	label: string;
 	disabled?: boolean;
 }>();
-const recipients = defineModel<Recipient[]>();
+const recipients = defineModel<SlackAccessRecipient[]>();
 
 const i18n = useI18n();
 const api = useRootStore().restApiContext;
@@ -39,10 +27,14 @@ const FULL_MENU_HEIGHT = 320;
 const RETRY = { key: 'retry' };
 const LOAD_MORE = { key: 'load-more' };
 const open = ref(false);
-const cache = new Map<string, RecipientPage>();
-const page = shallowRef<RecipientPage>();
+const query = ref('');
+const target = ref(PAGE_SIZE);
+const inventory = computed(() =>
+	open.value && !disabled && agentId
+		? getSlackAccessOptions(projectId, agentId, credentialId)
+		: undefined,
+);
 const select = useTemplateRef('select');
-let scrollArea: HTMLElement | undefined;
 
 // Match the approval select, but choose the side with room for a full page
 // before Slack responds so the dropdown does not flip when results arrive.
@@ -54,7 +46,14 @@ const popperOptions: NonNullable<InstanceType<typeof N8nSelect>['$props']['poppe
 			name: 'placeSlackAccessMenu',
 			enabled: true,
 			phase: 'beforeRead',
-			fn: ({ state }) => {
+			fn: ({
+				state,
+			}: {
+				state: {
+					elements: { reference: Pick<Element, 'getBoundingClientRect'> };
+					placement: string;
+				};
+			}) => {
 				const { top, bottom } = state.elements.reference.getBoundingClientRect();
 				const below = window.innerHeight - bottom;
 				state.placement = below < FULL_MENU_HEIGHT && below < top ? 'top' : 'bottom';
@@ -63,7 +62,7 @@ const popperOptions: NonNullable<InstanceType<typeof N8nSelect>['$props']['poppe
 	],
 };
 
-function toOption(recipient: Recipient) {
+function toOption(recipient: SlackAccessRecipient) {
 	const { id, kind, name } = recipient;
 	return {
 		key: `${kind}:${id}`,
@@ -79,15 +78,23 @@ const placeholder = computed(() =>
 		: i18n.baseText('agents.channels.slack.settings.chatAccessRestricted'),
 );
 
-function visibleOptions(entry: RecipientPage) {
-	return entry.options.filter(
-		(row) => !recipients.value?.some(({ id, kind }) => row.id === id && row.kind === kind),
+const matches = computed(() => {
+	if (!inventory.value) return [];
+	const selectedKeys = new Set(selected.value.map(({ key }) => key));
+	return [...inventory.value.recipients.values()].filter(
+		({ id, kind, name }) =>
+			!selectedKeys.has(`${kind}:${id}`) && name.toLowerCase().includes(query.value),
 	);
-}
-
-const options = computed(() =>
-	page.value ? visibleOptions(page.value).slice(0, page.value.target).map(toOption) : [],
-);
+});
+const options = computed(() => {
+	const people = matches.value.filter(({ kind }) => kind === 'user');
+	const channels = matches.value.filter(({ kind }) => kind === 'channel');
+	const peopleLimit = Math.max(target.value / 2, target.value - channels.length);
+	return [
+		...people.slice(0, peopleLimit),
+		...channels.slice(0, target.value - Math.min(people.length, peopleLimit)),
+	].map(toOption);
+});
 const groups = computed(() =>
 	[
 		{ label: i18n.baseText('agents.hitl.people'), kind: 'user' },
@@ -99,96 +106,33 @@ const groups = computed(() =>
 		}))
 		.filter((group) => group.options.length),
 );
-const hasMore = computed(
-	() => page.value && (page.value.hasMore || visibleOptions(page.value).length > page.value.target),
-);
+const hasMore = computed(() => inventory.value?.hasMore || matches.value.length > target.value);
 
-async function load(entry = page.value) {
-	if (
-		!entry ||
-		entry !== page.value ||
-		!open.value ||
-		disabled ||
-		!agentId ||
-		entry.loading ||
-		!entry.hasMore
-	)
-		return;
-	entry.loading = true;
-	entry.failure = undefined;
-	try {
-		while (
-			open.value &&
-			entry === page.value &&
-			entry.hasMore &&
-			visibleOptions(entry).length < entry.target
-		) {
-			const result = await getAgentSlackAccessOptions(api, projectId, agentId, {
-				credentialId,
-				query: entry.query,
-				cursor: entry.cursor,
-			});
-			for (const row of result.options) {
-				if (!row.kind || entry.options.some(({ id, kind }) => id === row.id && kind === row.kind))
-					continue;
-				entry.options.push({ ...row, kind: row.kind });
-			}
-			entry.hasMore = !!result.nextCursor && result.nextCursor !== entry.cursor;
-			entry.cursor = result.nextCursor;
-		}
-	} catch (error) {
-		entry.failure =
-			error instanceof ResponseError && error.httpStatusCode === 429 ? 'rateLimited' : 'loadFailed';
-	} finally {
-		entry.loading = false;
-	}
+function load() {
+	if (inventory.value && agentId)
+		void loadSlackAccessOptions(api, projectId, agentId, credentialId);
 }
 
-const search = useDebounceFn((entry: RecipientPage) => {
-	if (!entry.failure) void load(entry);
-}, getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
+function search(value: string) {
+	if (!open.value) return;
+	query.value = value.trim().toLowerCase().replace(/^[@#]/, '');
+	target.value = PAGE_SIZE;
+}
 
-function showPage(query: string, debounce = false) {
-	const key = query.trim().slice(0, 200);
-	let entry = cache.get(key);
+watch(inventory, (entry) => {
 	if (!entry) {
-		entry = reactive<RecipientPage>({
-			query: key,
-			options: [],
-			hasMore: true,
-			loading: false,
-			target: PAGE_SIZE,
-		});
-		cache.set(key, entry);
+		query.value = '';
+		target.value = PAGE_SIZE;
+	} else if (!entry.loaded && !entry.failure) {
+		load();
 	}
-	if (page.value !== entry && scrollArea) scrollArea.scrollTop = 0;
-	page.value = entry;
-	if (debounce) void search(entry);
-	else void load(entry);
-}
-
-watch([open, () => projectId, () => agentId, () => credentialId], () => {
-	cache.clear();
-	page.value = undefined;
-	if (open.value && !disabled) showPage('');
-});
-
-watch(recipients, () => {
-	if (!page.value?.failure) void load();
 });
 
 function loadMore() {
-	const entry = page.value;
+	const entry = inventory.value;
 	if (!entry || entry.loading || entry.failure || !hasMore.value) return;
-	entry.target += PAGE_SIZE;
-	void load(entry);
-}
-
-function onScroll(event: Event) {
-	const target = event.target;
-	if (!(target instanceof HTMLElement) || target.scrollHeight <= target.clientHeight) return;
-	scrollArea = target;
-	if (target.scrollHeight - target.scrollTop - target.clientHeight < 40) loadMore();
+	if (matches.value.length <= target.value) load();
+	target.value += PAGE_SIZE;
 }
 
 function updateSelection(value: unknown) {
@@ -217,7 +161,7 @@ function updateSelection(value: unknown) {
 </script>
 
 <template>
-	<div :class="$style.field" @scroll.capture="onScroll">
+	<div :class="$style.field">
 		<N8nSelect
 			id="slack-chat-access-picker"
 			ref="select"
@@ -228,7 +172,7 @@ function updateSelection(value: unknown) {
 			:disabled="disabled"
 			:teleported="false"
 			:popper-options="popperOptions"
-			:filter-method="(query: string) => open && showPage(query, true)"
+			:filter-method="search"
 			size="medium"
 			multiple
 			filterable
@@ -236,26 +180,27 @@ function updateSelection(value: unknown) {
 			@visible-change="open = $event"
 			@update:model-value="updateSelection"
 		>
-			<ElOptionGroup v-for="group in groups" :key="group.label" :label="group.label">
-				<N8nOption
+			<!-- Element Plus tracks the options present when a group mounts. -->
+			<ElOptionGroup v-for="group in groups" :key="group.options[0]?.key" :label="group.label">
+				<ElOption
 					v-for="option in group.options"
 					:key="option.key"
 					:value="option"
 					:label="option.label"
 				/>
 			</ElOptionGroup>
-			<N8nOption v-if="page?.failure" :value="RETRY" :label="i18n.baseText('generic.retry')" />
+			<N8nOption v-if="inventory?.failure" :value="RETRY" :label="i18n.baseText('generic.retry')" />
 			<N8nOption
-				v-else-if="options.length && hasMore && !page?.loading"
+				v-else-if="hasMore && !inventory?.loading"
 				:value="LOAD_MORE"
 				:label="i18n.baseText('agents.hitl.loadMore')"
 			/>
 			<template #empty>
-				<div v-if="!options.length && !page?.failure" :class="$style.status" role="status">
+				<div v-if="!options.length && !inventory?.failure" :class="$style.status" role="status">
 					<N8nText size="small" color="text-light">
 						{{
 							i18n.baseText(
-								!page || page.loading || hasMore
+								!inventory || inventory.loading
 									? 'agents.hitl.loading'
 									: 'agents.channels.slack.settings.chatAccessNoResults',
 							)
@@ -265,11 +210,11 @@ function updateSelection(value: unknown) {
 			</template>
 			<template #footer>
 				<div :class="$style.status">
-					<template v-if="page?.failure">
+					<template v-if="inventory?.failure">
 						<N8nText size="small" color="text-light" role="status">
 							{{
 								i18n.baseText(
-									page.failure === 'rateLimited'
+									inventory.failure === 'rateLimited'
 										? 'agents.channels.slack.settings.chatAccessRateLimited'
 										: 'agents.channels.slack.settings.chatAccessLoadFailed',
 								)
@@ -277,7 +222,7 @@ function updateSelection(value: unknown) {
 						</N8nText>
 					</template>
 					<N8nText
-						v-else-if="page?.loading && options.length"
+						v-else-if="inventory?.loading && options.length"
 						size="small"
 						color="text-light"
 						role="status"
