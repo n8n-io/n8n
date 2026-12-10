@@ -20,7 +20,6 @@ import {
 } from './lease-session-manager';
 import { assertLeaseTimings } from './lease-timings';
 import { track } from './promises';
-import { fanOutListener } from './session-listener-fan-out';
 
 export interface DatabaseLeaseProviderDeps {
 	config: LeasesConfig;
@@ -46,8 +45,6 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 	private readonly syncs = new Map<string, LeaseKindSync>();
 
 	private readonly stoppingManagers = new Set<Promise<void>>();
-
-	private readonly syncedKinds = new Set<string>();
 
 	private readonly startupSyncs = new Set<Promise<void>>();
 
@@ -117,7 +114,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		this.managers.set(kind, manager);
 		this.claimers.set(kind, claimer);
 		if (sync) this.syncs.set(kind, sync);
-		manager.setListener(fanOutListener([claimer, this.startupListener(kind, sync)]));
+		manager.setListener(sync ? this.withStartupSync(claimer, kind, sync) : claimer);
 		try {
 			await manager.start();
 		} catch (error) {
@@ -126,7 +123,6 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 			this.managers.delete(kind);
 			this.claimers.delete(kind);
 			this.syncs.delete(kind);
-			this.syncedKinds.delete(kind);
 			if (sync) track(this.stoppingManagers, sync.stop());
 			track(this.stoppingManagers, claimer.stop());
 			track(this.stoppingManagers, manager.stop());
@@ -153,16 +149,26 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		throw new UnexpectedError(`Lease status is not available for kind "${kind}"`);
 	}
 
-	/** Starts one full sync per kind, on the first session start in this process. */
-	private startupListener(kind: string, sync: LeaseKindSync | undefined): LeaseSessionListener {
+	/** Passes the session events to the claimer and starts one full sync on the first session start of the registration. */
+	private withStartupSync(
+		claimer: LeaseClaimer,
+		kind: string,
+		sync: LeaseKindSync,
+	): LeaseSessionListener {
+		let started = false;
 		return {
-			onSessionStarted: () => {
-				if (!sync || this.syncedKinds.has(kind)) return;
-				this.syncedKinds.add(kind);
-				track(this.startupSyncs, this.runStartupSync(kind, sync));
+			onSessionStarted: (sessionId) => {
+				try {
+					claimer.onSessionStarted(sessionId);
+				} finally {
+					if (!started) {
+						started = true;
+						track(this.startupSyncs, this.runStartupSync(kind, sync));
+					}
+				}
 			},
-			onSessionRenewed: () => {},
-			onSessionLost: () => {},
+			onSessionRenewed: (sessionId) => claimer.onSessionRenewed(sessionId),
+			onSessionLost: (sessionId) => claimer.onSessionLost(sessionId),
 		};
 	}
 
@@ -171,7 +177,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 			await sync.syncAll();
 		} catch (error) {
 			if (this.stopped) return;
-			// Registration must not fail here; the periodic pass repairs the gap.
+			// Registration must not fail here; a later full sync repairs the gap.
 			this.deps.logger.warn('Startup lease sync failed', { kind, error });
 		}
 	}
