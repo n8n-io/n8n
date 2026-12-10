@@ -43,7 +43,7 @@ async function settle() {
 function addLiveViewFrame(jobId: string, src = 'https://live.example.com/1') {
 	const frame = document.createElement('iframe');
 	frame.src = src;
-	frame.setAttribute('data-assistant-browser-job-id', jobId);
+	frame.setAttribute('data-cloud-browser-task-id', jobId);
 	document.body.appendChild(frame);
 	return frame;
 }
@@ -159,6 +159,24 @@ describe('useAssistantBrowserLiveViews', () => {
 
 		expect(getSystemAgentBackgroundJobLiveView).toHaveBeenCalledTimes(2);
 		expect(views.get('job-1')).toEqual({ status: 'closed', reason: 'idleTimeout' });
+	});
+
+	it('asks again when a frame that has only the task id attribute disconnects', async () => {
+		getSystemAgentBackgroundJobLiveView.mockResolvedValue(LIVE);
+		const { views } = setup([{ id: 'job-1', status: 'running' }]);
+		await settle();
+		// The Browsers card thumbnail sets only this attribute on its frame.
+		const frame = document.createElement('iframe');
+		frame.src = 'https://live.example.com/1';
+		frame.setAttribute('data-cloud-browser-task-id', 'job-1');
+		document.body.appendChild(frame);
+
+		getSystemAgentBackgroundJobLiveView.mockResolvedValue({ status: 'starting' });
+		postDisconnected(frame);
+		await settle();
+
+		expect(getSystemAgentBackgroundJobLiveView).toHaveBeenCalledTimes(2);
+		expect(views.get('job-1')).toEqual({ status: 'starting' });
 	});
 
 	it.each([

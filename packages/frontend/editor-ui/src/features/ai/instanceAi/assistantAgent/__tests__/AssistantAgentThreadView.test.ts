@@ -1,5 +1,6 @@
 import {
 	EXTENDED_PROMPT_MAX_LENGTH,
+	type AgentBackgroundJobDto,
 	WORKFLOW_BUILDER_TOOL_NAMES,
 	type AssistantAgentTargetsState,
 	type AssistantThreadTabsState,
@@ -104,6 +105,17 @@ const {
 }));
 
 const { routeQuery } = vi.hoisted(() => ({ routeQuery: {} as Record<string, string> }));
+
+const { getSystemAgentBackgroundJobLiveView } = vi.hoisted(() => ({
+	getSystemAgentBackgroundJobLiveView: vi.fn(),
+}));
+vi.mock('@/features/agents/composables/useAgentApi', async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	getSystemAgentBackgroundJobLiveView,
+}));
+
+// The background jobs that the stub panel exposes, as the real panel does.
+const backgroundJobs = ref<AgentBackgroundJobDto[]>([]);
 
 const { fetchTabs, saveTabs } = vi.hoisted(() => ({
 	fetchTabs: vi.fn(),
@@ -217,6 +229,7 @@ vi.mock('@/features/agents/components/AgentChatPanel.vue', () => ({
 				isAwaitingUserApproval,
 				focusOpenInteraction,
 				isSubmitting: ref(false),
+				backgroundJobs,
 				isBusy,
 				isLoadingHistory,
 				getInputElement: () => undefined,
@@ -542,24 +555,31 @@ vi.mock('../../components/NodesAttachmentChips.vue', () => ({
 	}),
 }));
 
-vi.mock('../../components/InstanceAiArtifactsPanel.vue', () => ({
-	default: defineComponent({
-		setup() {
-			// The real panel opens a skill row through this injected opener.
-			const openSkillPreview = inject<((id: string) => boolean) | undefined>(
-				'openSkillPreview',
-				undefined,
-			);
-			return () =>
-				h('div', { 'data-test-id': 'artifacts-panel-stub' }, [
-					h('button', {
-						'data-test-id': 'artifacts-panel-open-skill',
-						onClick: () => openSkillPreview?.('skill-1'),
-					}),
-				]);
-		},
-	}),
-}));
+vi.mock('../../components/InstanceAiArtifactsPanel.vue', async () => {
+	// The real Browsers card lives in the panel. It reads what the view provides.
+	const { default: InstanceAiCloudBrowsersCard } = await import(
+		'../../components/InstanceAiCloudBrowsersCard.vue'
+	);
+	return {
+		default: defineComponent({
+			setup() {
+				// The real panel opens a skill row through this injected opener.
+				const openSkillPreview = inject<((id: string) => boolean) | undefined>(
+					'openSkillPreview',
+					undefined,
+				);
+				return () =>
+					h('div', { 'data-test-id': 'artifacts-panel-stub' }, [
+						h('button', {
+							'data-test-id': 'artifacts-panel-open-skill',
+							onClick: () => openSkillPreview?.('skill-1'),
+						}),
+						h(InstanceAiCloudBrowsersCard),
+					]);
+			},
+		}),
+	};
+});
 
 // The real header also renders the thread list, which has its own tests.
 vi.mock('../../components/InstanceAiViewHeader.vue', () => ({
@@ -709,6 +729,8 @@ describe('AssistantAgentThreadView', () => {
 		chatMessages.value = [];
 		isLoadingHistory.value = true;
 		isBusy.value = false;
+		backgroundJobs.value = [];
+		getSystemAgentBackgroundJobLiveView.mockReset();
 		isPanelStreaming.value = false;
 		isAwaitingUserAnswer.value = false;
 		isAnsweringQuestion.value = false;
@@ -727,6 +749,49 @@ describe('AssistantAgentThreadView', () => {
 		agentPreview.targets = undefined;
 		agentPreview.thread = undefined;
 		agentPreview.openChatPreview = undefined;
+	});
+
+	describe('cloud browser tasks', () => {
+		it('gives the Browsers card the running browser jobs and shows an opened task in a tab', async () => {
+			if (threadArea.width) threadArea.width.value = 1200;
+			mockedStore(usePostHog).isFeatureEnabled.mockReturnValue(true);
+			getSystemAgentBackgroundJobLiveView.mockResolvedValue({
+				status: 'live',
+				liveViewUrl: 'https://live.example.com/1',
+			});
+			backgroundJobs.value = [
+				{
+					id: 'job-1',
+					title: 'Read page title',
+					kind: 'subagent',
+					subAgentId: 'assistant-browser',
+					status: 'running',
+					startedAt: '2026-12-10T10:00:00.000Z',
+				},
+			];
+
+			const { getByTestId, queryByTestId } = renderView({
+				props: { threadId: 'thread-1', projectId: 'project-1' },
+			});
+			await flushPromises();
+
+			expect(getByTestId('instance-ai-cloud-browser-row').textContent).toContain('Read page title');
+			expect(getSystemAgentBackgroundJobLiveView).toHaveBeenCalledWith(
+				expect.anything(),
+				'assistant',
+				'thread-1',
+				'job-1',
+			);
+			// A tab loads nothing until the user opens it.
+			expect(queryByTestId('assistant-browser-live-view')).toBeNull();
+
+			await userEvent.click(getByTestId('instance-ai-cloud-browser-open'));
+			await flushPromises();
+
+			expect(
+				getByTestId('assistant-browser-live-view-frame').getAttribute('data-cloud-browser-task-id'),
+			).toBe('job-1');
+		});
 	});
 
 	describe('draft workflow preview experiment', () => {

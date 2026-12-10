@@ -12,10 +12,11 @@ import { ASSISTANT_AGENT_ID } from './assistantAgentThreads';
 export type AssistantBrowserLiveView = CloudBrowserLiveView | { status: 'loading' };
 
 /**
- * Set on every live view iframe, with the job id, so a message from the frame leads to its job.
- * `AssistantBrowserLiveView.vue` sets it.
+ * Set on every live view iframe, with the task id, so a message from the frame leads to its job.
+ * The preview tab (`AssistantBrowserLiveView.vue`) and the Browsers card both set it. The
+ * task id of an Assistant browser task is the job id.
  */
-const LIVE_VIEW_FRAME_JOB_ATTRIBUTE = 'data-assistant-browser-job-id';
+const LIVE_VIEW_FRAME_TASK_ATTRIBUTE = 'data-cloud-browser-task-id';
 
 /** What Browserbase's live view posts to its parent when its session ends or its connection drops. */
 const DISCONNECTED_MESSAGE = 'browserbase-disconnected';
@@ -23,11 +24,11 @@ const DISCONNECTED_MESSAGE = 'browserbase-disconnected';
 /** The job whose live view iframe sent the message, if it came from one of them. */
 function jobOfMessage(event: MessageEvent): string | undefined {
 	for (const frame of document.querySelectorAll<HTMLIFrameElement>(
-		`iframe[${LIVE_VIEW_FRAME_JOB_ATTRIBUTE}]`,
+		`iframe[${LIVE_VIEW_FRAME_TASK_ATTRIBUTE}]`,
 	)) {
 		if (frame.contentWindow !== event.source) continue;
 		if (new URL(frame.src).origin !== event.origin) return undefined;
-		return frame.getAttribute(LIVE_VIEW_FRAME_JOB_ATTRIBUTE) ?? undefined;
+		return frame.getAttribute(LIVE_VIEW_FRAME_TASK_ATTRIBUTE) ?? undefined;
 	}
 	return undefined;
 }
