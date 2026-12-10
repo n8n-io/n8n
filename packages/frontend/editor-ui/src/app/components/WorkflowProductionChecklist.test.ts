@@ -34,14 +34,9 @@ import { createTestNode } from '@/__tests__/mocks';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { MCP_DOCS_PAGE_URL, MCP_SETTINGS_VIEW } from '@n8n/frontend-module-mcp';
+import type { ChecklistCreditsItem } from '@/experiments/gatewayCreditsTopUpNudges/composables/useProductionChecklistCreditsItem';
 
-const gatewayCreditsItemMock = ref<{
-	title: string;
-	description: string;
-	actionLabel: string;
-	variant: 'warning';
-	completed: false;
-} | null>(null);
+const gatewayCreditsItemMock = ref<ChecklistCreditsItem | null>(null);
 vi.mock(
 	'@/experiments/gatewayCreditsTopUpNudges/composables/useProductionChecklistCreditsItem',
 	() => ({
@@ -228,11 +223,11 @@ describe('WorkflowProductionChecklist', () => {
 
 	describe('Gateway credits action', () => {
 		const creditsItem = {
-			title: 'Top up Gateway credits',
+			title: 'Turn on auto top-up',
 			description: 'About 40 runs of this automation left.',
-			actionLabel: 'Top up',
+			actionLabel: 'Set auto top-up',
 			variant: 'warning' as const,
-			completed: false as const,
+			completed: false,
 		};
 
 		it('lists the credits action first and opens the top-up flow', async () => {

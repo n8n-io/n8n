@@ -2,6 +2,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import type { INode } from 'n8n-workflow';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useDocumentVisibility } from '@/app/composables/useDocumentVisibility';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useWorkflowRunCosts } from '@/experiments/gatewayCreditsTopUpNudges/composables/useWorkflowRunCosts';
 import { useRunsOnGatewayCredits } from '@/experiments/gatewayCreditsTopUpNudges/composables/useRunsOnGatewayCredits';
@@ -13,14 +14,15 @@ export type ChecklistCreditsItem = {
 	title: string;
 	description: string;
 	actionLabel: string;
-	variant: 'warning';
-	completed: false;
+	variant?: 'warning';
+	completed: boolean;
 };
 
 /**
- * The "Top up Gateway credits" item of the production checklist. It applies to a
+ * The "Set auto top-up" item of the production checklist. It applies to a
  * published workflow that runs on Gateway credits when the balance is low or
- * empty, and it goes away when the balance is fine again.
+ * empty. It is done when auto top-up is on, and it goes away when the balance
+ * is fine again, unless the user saw it before turning auto top-up on.
  */
 export function useProductionChecklistCreditsItem(workflow: {
 	workflowId: () => string | undefined;
@@ -33,6 +35,7 @@ export function useProductionChecklistCreditsItem(workflow: {
 	const experimentStore = useGatewayCreditsTopUpNudgesStore();
 	const { fetchRunCosts } = useWorkflowRunCosts();
 	const { runsOnGatewayCredits } = useRunsOnGatewayCredits();
+	const { onDocumentVisible } = useDocumentVisibility();
 
 	const averageRunCost = ref<number>();
 	const level = computed(() => getBalanceLevel(aiGatewayStore.balance));
@@ -45,10 +48,26 @@ export function useProductionChecklistCreditsItem(workflow: {
 			runsOnGatewayCredits(workflow.nodes()),
 	);
 
-	const isVisible = computed(() => applies.value && experimentStore.shouldShowNudges);
+	const isAutoTopUpOn = computed(() => aiGatewayStore.autoTopUpEnabled === true);
+	// Auto top-up refills the balance, so keep the item to show it as done.
+	const wasShown = ref(false);
+	const isVisible = computed(
+		() =>
+			experimentStore.shouldShowNudges &&
+			(applies.value || (wasShown.value && isAutoTopUpOn.value)),
+	);
 
 	const item = computed<ChecklistCreditsItem | null>(() => {
 		if (!isVisible.value) return null;
+
+		if (isAutoTopUpOn.value) {
+			return {
+				title: i18n.baseText('aiGateway.productionChecklist.title.done'),
+				description: '',
+				actionLabel: '',
+				completed: true,
+			};
+		}
 
 		const balance = aiGatewayStore.balance ?? 0;
 		const runsLeft = estimateRunsLeft(balance, averageRunCost.value);
@@ -69,7 +88,7 @@ export function useProductionChecklistCreditsItem(workflow: {
 		return {
 			title: i18n.baseText('aiGateway.productionChecklist.title'),
 			description,
-			actionLabel: i18n.baseText('aiGateway.topUpNudge.topUp'),
+			actionLabel: i18n.baseText('aiGateway.productionChecklist.action'),
 			variant: 'warning',
 			completed: false,
 		};
@@ -83,12 +102,23 @@ export function useProductionChecklistCreditsItem(workflow: {
 		{ immediate: true },
 	);
 
+	watch(
+		isVisible,
+		(value) => {
+			if (value) wasShown.value = true;
+		},
+		{ immediate: true },
+	);
+	watch(workflow.workflowId, () => {
+		wasShown.value = false;
+	});
+
 	// An empty balance shows no estimate, so it needs no run costs.
 	watch(
-		[isVisible, workflow.workflowId, () => level.value === 'low'],
-		async ([visible, workflowId, isLow]) => {
+		[isVisible, workflow.workflowId, () => level.value === 'low' && !isAutoTopUpOn.value],
+		async ([visible, workflowId, needsEstimate]) => {
 			averageRunCost.value = undefined;
-			if (!visible || !workflowId || !isLow) return;
+			if (!visible || !workflowId || !needsEstimate) return;
 
 			const costs = await fetchRunCosts({ workflowId });
 			// The user can open another workflow while the request runs.
@@ -99,6 +129,11 @@ export function useProductionChecklistCreditsItem(workflow: {
 
 	onMounted(() => {
 		if (settingsStore.isAiGatewayEnabled) void aiGatewayStore.fetchWallet();
+	});
+
+	// The user turns on auto top-up in the Cloud Console, in another tab.
+	onDocumentVisible(() => {
+		if (isVisible.value && !isAutoTopUpOn.value) void aiGatewayStore.fetchWallet({ force: true });
 	});
 
 	return { item };

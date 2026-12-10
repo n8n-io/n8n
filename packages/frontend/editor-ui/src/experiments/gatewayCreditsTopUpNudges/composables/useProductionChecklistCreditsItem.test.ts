@@ -45,12 +45,14 @@ function usage(executionId: string, cost: number): AiGatewayUsageEntry {
 /** Runs the composable inside a component, because it registers `onMounted`. */
 async function setUp({
 	balance = 0.35,
+	autoTopUpEnabled = false,
 	isPublished = true,
 	nodes = [gatewayNode],
 	variant = 'variant',
 	workflowId = ref('wf-1'),
 }: {
 	balance?: number;
+	autoTopUpEnabled?: boolean;
 	isPublished?: boolean;
 	nodes?: Array<ReturnType<typeof createTestNode>>;
 	variant?: string;
@@ -60,6 +62,7 @@ async function setUp({
 	const aiGatewayStore = mockedStore(useAiGatewayStore);
 	aiGatewayStore.fetchWallet.mockResolvedValue();
 	aiGatewayStore.balance = balance;
+	aiGatewayStore.autoTopUpEnabled = autoTopUpEnabled;
 
 	let result!: ReturnType<typeof useProductionChecklistCreditsItem>;
 	render(
@@ -95,10 +98,10 @@ describe('useProductionChecklistCreditsItem', () => {
 		const { item } = await setUp();
 
 		expect(item.value).toEqual({
-			title: 'Top up Gateway credits',
+			title: 'Turn on auto top-up',
 			description:
 				'About 35 runs of this automation left. Production runs stop when credits run out.',
-			actionLabel: 'Top up',
+			actionLabel: 'Set auto top-up',
 			variant: 'warning',
 			completed: false,
 		});
@@ -133,6 +136,41 @@ describe('useProductionChecklistCreditsItem', () => {
 		const { item } = await setUp({ balance });
 
 		expect(item.value?.description).toBe(description);
+	});
+
+	it('shows the item as done when auto top-up is on', async () => {
+		const { item } = await setUp({ autoTopUpEnabled: true });
+
+		expect(item.value).toEqual({
+			title: 'Auto top-up is on',
+			description: '',
+			actionLabel: '',
+			completed: true,
+		});
+	});
+
+	it('marks the item done when the user returns after turning on auto top-up', async () => {
+		const { item } = await setUp();
+		const aiGatewayStore = mockedStore(useAiGatewayStore);
+		// Cloud refills the balance once auto top-up is on.
+		aiGatewayStore.fetchWallet.mockImplementation(async () => {
+			aiGatewayStore.autoTopUpEnabled = true;
+			aiGatewayStore.balance = 20;
+		});
+
+		document.dispatchEvent(new Event('visibilitychange'));
+		await flushPromises();
+
+		expect(item.value).toMatchObject({ title: 'Auto top-up is on', completed: true });
+	});
+
+	it('removes the item when the balance refills without auto top-up', async () => {
+		const { item } = await setUp();
+
+		mockedStore(useAiGatewayStore).balance = 20;
+		await flushPromises();
+
+		expect(item.value).toBeNull();
 	});
 
 	it('counts the control group as exposed but adds no item', async () => {
