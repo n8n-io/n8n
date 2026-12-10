@@ -241,4 +241,40 @@ describe('N8nV2 workflow operations', () => {
 			),
 		),
 	);
+
+	harness.setupTest(
+		failsWith(
+			'The resource you are requesting could not be found',
+			testData(
+				'should keep the status message when a 404 error has a plain text body',
+				{ operation: 'getWorkflow', workflowId: 'wf1' },
+				[{ method: 'get', path: '/workflows/wf1', statusCode: 404, responseBody: 'Not Found' }],
+				[],
+			),
+		),
+	);
+
+	harness.setupTest(
+		failsWith(
+			'Bad request - please check your parameters',
+			testData(
+				'should keep the status message when a 400 error has no message',
+				{ operation: 'getWorkflow', workflowId: 'wf1' },
+				[{ method: 'get', path: '/workflows/wf1', statusCode: 400, responseBody: {} }],
+				[],
+			),
+		),
+	);
+
+	harness.setupTest(
+		failsWith(
+			'Bad request - please check your parameters',
+			testData(
+				'should keep the status message when a 400 error has a message that is not a string',
+				{ operation: 'getWorkflow', workflowId: 'wf1' },
+				[{ method: 'get', path: '/workflows/wf1', statusCode: 400, responseBody: { message: 42 } }],
+				[],
+			),
+		),
+	);
 });

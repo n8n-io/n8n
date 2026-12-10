@@ -36,8 +36,7 @@ export async function throwPublicApiError(
 	}
 
 	const body = isJsonObject(response.body) ? response.body : {};
-	const message =
-		typeof body.message === 'string' && body.message !== '' ? body.message : undefined;
+	const message = typeof body.message === 'string' ? body.message : undefined;
 
 	const headline = headlineOf(statusCode, message);
 
