@@ -2964,7 +2964,7 @@ export interface InstanceAiAdminSettingsResponse {
 	permissions: InstanceAiPermissions;
 	mcpAccessEnabled: boolean;
 	sandboxEnabled: boolean;
-	/** Whether sandboxes of the Assistant on the Agents runtime can reach the internet. */
+	/** Whether Assistant sandboxes can reach the internet. */
 	sandboxEgressEnabled: boolean;
 	sandboxProvider: InstanceAiSandboxProvider;
 	daytonaCredentialId: string | null;

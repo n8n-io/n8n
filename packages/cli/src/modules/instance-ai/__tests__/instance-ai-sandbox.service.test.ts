@@ -944,6 +944,17 @@ describe('InstanceAiSandboxService', () => {
 				expect(destroy).toHaveBeenCalledTimes(2);
 			});
 
+			it('deletes both uncached v1 identities of a UUID thread', async () => {
+				const { service } = createSandboxService({ config: n8nSandboxConfig });
+				(createSandbox as Mock).mockResolvedValue({ destroy: vi.fn(async () => {}) });
+
+				await service.destroySandbox(threadId);
+
+				const ids = (createSandbox as Mock).mock.calls.map(([config]) => config.id);
+				expect(ids).toHaveLength(2);
+				expect(new Set(ids).size).toBe(2);
+			});
+
 			it('deletes each uncached identity with the admin connection and traces each delete', async () => {
 				const { service, logger } = createSandboxService({
 					config: n8nSandboxConfig,
@@ -1086,35 +1097,102 @@ describe('InstanceAiSandboxService', () => {
 				expect(config.name).toHaveLength(63);
 			});
 
-			it('rejects a longer name prefix without egress instead of cutting it', async () => {
-				const { service } = createSandboxService({
-					config: { ...daytonaConfig, sandboxEgressEnabled: false, sandboxNamePrefix: 'evals-ci' },
-					identityScheme: 'assistant',
-				});
+			it.each([
+				{
+					identityScheme: 'assistant' as const,
+					sandboxNamePrefix: 'evals-ci',
+					error:
+						'N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX can have at most 7 characters when outbound network access from Assistant sandboxes is off.',
+				},
+				{
+					identityScheme: 'instance-ai' as const,
+					sandboxNamePrefix: 'evalsc',
+					error:
+						'N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX can have at most 5 characters when outbound network access from Assistant v1 sandboxes is off.',
+				},
+			])(
+				'rejects a longer name prefix without egress instead of cutting it ($identityScheme)',
+				async ({ identityScheme, sandboxNamePrefix, error }) => {
+					const { service } = createSandboxService({
+						config: { ...daytonaConfig, sandboxEgressEnabled: false, sandboxNamePrefix },
+						identityScheme,
+					});
 
-				await expect(
-					service.getOrCreateWorkspace(threadId, fakeUser, {} as InstanceAiContext),
-				).rejects.toThrow(
-					'N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX can have at most 7 characters when outbound network access from Assistant sandboxes is off.',
-				);
-				expect(createSandbox).not.toHaveBeenCalled();
-			});
+					await expect(
+						service.getOrCreateWorkspace(threadId, fakeUser, {} as InstanceAiContext),
+					).rejects.toThrow(error);
+					expect(createSandbox).not.toHaveBeenCalled();
+				},
+			);
 
-			it('keeps egress for v1 sandboxes when the setting is off', async () => {
+			it('gives a v1 Daytona sandbox without egress its own name that fits with a prefix', async () => {
 				const { service } = createSandboxService({
-					config: { ...daytonaConfig, sandboxEgressEnabled: false },
+					config: { ...daytonaConfig, sandboxEgressEnabled: false, sandboxNamePrefix: 'evals' },
 				});
 
 				await service.getOrCreateWorkspace(threadId, fakeUser, {} as InstanceAiContext);
 
 				const [config] = createdConfigs();
-				expect(config).not.toHaveProperty('egress');
-				expect(config.name).toBe(`instance-ai-thread-${threadId}`);
+				expect(config).toMatchObject({
+					egress: 'none',
+					id: `evals-instance-ai-${threadId}-noegress`,
+					name: `evals-instance-ai-${threadId}-noegress`,
+					labels: {
+						'n8n-builder': `instance-ai-${threadId}-noegress`,
+						thread_id: threadId,
+						egress: 'none',
+						name_prefix: 'evals',
+					},
+				});
+				expect(config.name).toHaveLength(63);
 				expect(setupSandboxWorkspace).toHaveBeenLastCalledWith(
 					expect.anything(),
 					expect.anything(),
-					expect.objectContaining({ noEgress: false }),
+					expect.objectContaining({ noEgress: true }),
 				);
+			});
+
+			it('lowercases the thread id in a v1 name without egress', async () => {
+				const { service } = createSandboxService({
+					config: { ...daytonaConfig, sandboxEgressEnabled: false },
+				});
+
+				await service.getOrCreateWorkspace(
+					threadId.toUpperCase(),
+					fakeUser,
+					{} as InstanceAiContext,
+				);
+
+				const [config] = createdConfigs();
+				expect(config.name).toBe(`instance-ai-${threadId}-noegress`);
+			});
+
+			it('rejects a v1 thread id that is not a UUID without egress', async () => {
+				const { service } = createSandboxService({
+					config: { ...daytonaConfig, sandboxEgressEnabled: false },
+				});
+
+				await expect(
+					service.getOrCreateWorkspace('thread-1', fakeUser, {} as InstanceAiContext),
+				).rejects.toThrow('A v1 sandbox without egress needs a UUID thread ID');
+				expect(createSandbox).not.toHaveBeenCalled();
+			});
+
+			it('gives a v1 n8n sandbox without egress a stable UUID of its own', async () => {
+				const noEgressConfig = { ...n8nSandboxConfig, sandboxEgressEnabled: false };
+				const { service: egressService } = createSandboxService({ config: n8nSandboxConfig });
+				const { service } = createSandboxService({ config: noEgressConfig });
+				const { service: restartedService } = createSandboxService({ config: noEgressConfig });
+
+				await egressService.getOrCreateWorkspace(threadId, fakeUser, {} as InstanceAiContext);
+				await service.getOrCreateWorkspace(threadId, fakeUser, {} as InstanceAiContext);
+				await restartedService.getOrCreateWorkspace(threadId, fakeUser, {} as InstanceAiContext);
+
+				const [egressConfig, created, restarted] = createdConfigs();
+				expect(egressConfig).not.toHaveProperty('egress');
+				expect(created).toMatchObject({ egress: 'none' });
+				expect(created.id).not.toBe(egressConfig.id);
+				expect(restarted.id).toBe(created.id);
 			});
 
 			it('shortens a long Daytona name prefix and keeps the full thread id', async () => {
@@ -1626,7 +1704,7 @@ describe('InstanceAiSandboxService', () => {
 
 			await service.destroySandbox('thread-1');
 
-			// v1 sandboxes have one identity only.
+			// A thread id that is not a UUID can only have the sandbox with egress.
 			expect(createSandbox).toHaveBeenCalledTimes(1);
 			expect(logger.warn).not.toHaveBeenCalled();
 			expect(createSandbox).toHaveBeenCalledWith(

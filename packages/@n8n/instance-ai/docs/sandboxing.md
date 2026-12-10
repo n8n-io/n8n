@@ -101,17 +101,22 @@ service is governed by that service's deployment policy, outside Instance AI.
 ### Outbound network access
 
 `N8N_INSTANCE_AI_SANDBOX_EGRESS_ENABLED`, or the switch in Settings >
-Assistant, controls outbound network access from the sandboxes of the
-Assistant on the Agents runtime. v1 sandboxes always have egress.
+Assistant, controls outbound network access from Assistant sandboxes on both
+runtimes.
 
 - When egress is off, the sandbox is created with `egress: 'none'`. On Daytona
   this sets `networkBlockAll`.
-- A sandbox without egress has its own identity: `assistant-<threadId>-noegress`,
-  and a UUIDv5 of that name on the n8n sandbox service. Providers reattach a
-  sandbox by its identity and keep the egress setting it was created with.
-  Sandboxes with egress keep their names.
+- A sandbox without egress has its own identity: `assistant-<threadId>-noegress`
+  on the Agents runtime and `instance-ai-<threadId>-noegress` on v1, and a
+  UUIDv5 of that name on the n8n sandbox service. The v1 name does not start
+  with `instance-ai-thread-`, because that name with the suffix is 64
+  characters. Providers reattach a sandbox by its identity and keep the egress
+  setting it was created with. Sandboxes with egress keep their names.
 - The name prefix and the thread id are never cut. With egress off, the prefix
-  can have at most 7 characters, so the name fits in 63 characters.
+  can have at most 7 characters, so the name fits in 63 characters. Startup
+  and Settings check this limit. The v1 name is longer: there the prefix can
+  have at most 5 characters, and n8n checks this only when it creates a v1
+  sandbox.
 - Workspace setup cannot run `npm install` without egress. Use the shared
   volume (n8n sandbox service) or the prebuilt snapshot (Daytona) for the
   n8n version.
@@ -359,7 +364,7 @@ roots. If n8n cannot create the link, the tools use `/home/daytona/workspace`.
 | `N8N_INSTANCE_AI_SANDBOX_SNAPSHOT`              | empty                     | Daytona proxy snapshot override                                               |
 | `N8N_INSTANCE_AI_SANDBOX_TIMEOUT`               | `300000`                  | Default command timeout in milliseconds                                       |
 | `N8N_INSTANCE_AI_BUILDER_SANDBOX_TTL_MS`        | `900000`                  | In-process idle cache TTL; `0` disables eviction                              |
-| `N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX`           | empty                     | Prefix and label for Daytona names; at most 7 characters with egress off      |
+| `N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX`           | empty                     | Prefix and label for Daytona names; at most 7 characters with egress off (5 on v1) |
 | `N8N_INSTANCE_AI_SANDBOX_EPHEMERAL`             | `false`                   | Delete the sandbox once idle instead of stopping it                           |
 | `N8N_INSTANCE_AI_SANDBOX_AUTO_STOP_MINUTES`     | `15`                      | Daytona idle time before stop; `0` disables auto-stop                         |
 | `N8N_INSTANCE_AI_SANDBOX_AUTO_ARCHIVE_MINUTES`  | `60`                      | Daytona stopped time before archive; `0` uses its maximum                     |

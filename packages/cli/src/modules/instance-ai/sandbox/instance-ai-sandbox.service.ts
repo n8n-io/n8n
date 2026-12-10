@@ -22,7 +22,7 @@ import type { ErrorReporter } from 'n8n-core';
 import { lowercaseUuidSchema } from '@n8n/api-types';
 import { OperationalError, UnexpectedError } from '@n8n/errors';
 import { nanoid } from 'nanoid';
-import { v5 as uuidv5 } from 'uuid';
+import { v5 as uuidv5, validate as isUuid } from 'uuid';
 
 import { callAiServiceWithRetry } from '@/utils/ai-service-retry';
 
@@ -38,9 +38,17 @@ const NAME_PREFIX_SLUG_MAX_LEN = 24;
 /** Marks the names of sandboxes without outbound network access. */
 const NO_EGRESS_NAME_SUFFIX = '-noegress';
 const UUID_LENGTH = 36;
-/** The longest prefix that fits in front of `assistant-<threadId>-noegress`. */
-const NO_EGRESS_NAME_PREFIX_MAX_LEN =
-	SANDBOX_NAME_MAX_LEN - ('assistant-'.length + UUID_LENGTH + NO_EGRESS_NAME_SUFFIX.length) - 1;
+/** Starts the names of v1 sandboxes without egress: `instance-ai-thread-<threadId>-noegress` is too long. */
+const V1_NO_EGRESS_NAME_START = 'instance-ai-';
+/** The longest prefix that fits in front of the name of a sandbox without egress, for each scheme. */
+const NO_EGRESS_NAME_PREFIX_MAX_LEN: Record<SandboxIdentityScheme, number> = {
+	assistant:
+		SANDBOX_NAME_MAX_LEN - ('assistant-'.length + UUID_LENGTH + NO_EGRESS_NAME_SUFFIX.length) - 1,
+	'instance-ai':
+		SANDBOX_NAME_MAX_LEN -
+		(V1_NO_EGRESS_NAME_START.length + UUID_LENGTH + NO_EGRESS_NAME_SUFFIX.length) -
+		1,
+};
 const DEFAULT_SANDBOX_TTL_MS = 15 * 60 * 1000;
 
 /** Cached runtime sandbox + workspace pair for a single thread. */
@@ -85,7 +93,8 @@ function slugifySandboxLabel(value: string, maxLen: number): string {
  * How a thread id becomes a sandbox identity. Each scheme has its own base
  * name, so two runtimes that receive the same thread id never share a sandbox.
  * - `instance-ai`: the Assistant v1 runtime. Never change it: existing
- *   sandboxes are found again by this name.
+ *   sandboxes are found again by this name. Without egress, the thread id must
+ *   be a UUID.
  * - `assistant`: the Assistant agent on the Agents runtime. The thread id must
  *   be a lowercase UUID, and the name always keeps the full thread id.
  */
@@ -109,23 +118,33 @@ function getThreadScopedSandboxName(
 		}
 		return `assistant-${threadId}${noEgress ? NO_EGRESS_NAME_SUFFIX : ''}`;
 	}
-	// The v1 name has no room for the suffix, so v1 sandboxes always have egress.
-	// Stryker disable ConditionalExpression,StringLiteral: v1 configs never set egress, so only a bug reaches this.
 	if (noEgress) {
-		throw new UnexpectedError('Assistant v1 sandboxes do not support turning off egress');
+		// `instance-ai-thread-<threadId>-noegress` is one character too long, so this name
+		// starts differently. The name is never cut, so the thread id must be a UUID.
+		if (!isUuid(threadId)) {
+			throw new UnexpectedError('A v1 sandbox without egress needs a UUID thread ID');
+		}
+		// Lowercase, as the slug of the name with egress is.
+		return `${V1_NO_EGRESS_NAME_START}${threadId.toLowerCase()}${NO_EGRESS_NAME_SUFFIX}`;
 	}
-	// Stryker restore ConditionalExpression,StringLiteral
 	return `instance-ai-thread-${threadId}`;
 }
 
 /**
  * Returns an error message when the name prefix does not fit in front of the
  * name of a sandbox without egress. The prefix and the thread id are never cut.
+ * Startup checks the Agents runtime limit. The v1 limit is shorter and is checked
+ * only when a v1 sandbox is created: v1 with a prefix and without egress is rare.
  */
-export function getNoEgressNamePrefixError(namePrefix: string): string | null {
+export function getNoEgressNamePrefixError(
+	namePrefix: string,
+	scheme: SandboxIdentityScheme = 'assistant',
+): string | null {
+	const maxLength = NO_EGRESS_NAME_PREFIX_MAX_LEN[scheme];
 	const prefixSlug = slugifySandboxName(namePrefix, Number.MAX_SAFE_INTEGER);
-	if (prefixSlug.length <= NO_EGRESS_NAME_PREFIX_MAX_LEN) return null;
-	return `N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX can have at most ${NO_EGRESS_NAME_PREFIX_MAX_LEN} characters when outbound network access from Assistant sandboxes is off. Use a shorter prefix.`;
+	if (prefixSlug.length <= maxLength) return null;
+	const runtime = scheme === 'assistant' ? 'Assistant' : 'Assistant v1';
+	return `N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX can have at most ${maxLength} characters when outbound network access from ${runtime} sandboxes is off. Use a shorter prefix.`;
 }
 
 function buildThreadScopedSandboxName(
@@ -134,7 +153,9 @@ function buildThreadScopedSandboxName(
 	scheme: SandboxIdentityScheme,
 	noEgress: boolean,
 ): string {
-	if (scheme === 'assistant') return buildAssistantSandboxName(threadId, namePrefix, noEgress);
+	if (scheme === 'assistant' || noEgress) {
+		return buildUncutSandboxName(threadId, namePrefix, scheme, noEgress);
+	}
 
 	const parts: string[] = [];
 	if (namePrefix) {
@@ -156,16 +177,17 @@ function buildThreadScopedSandboxName(
  * is too long, shorten the prefix: it is the same for all threads of the
  * instance, so a shorter prefix cannot make two threads share a name.
  */
-function buildAssistantSandboxName(
+function buildUncutSandboxName(
 	threadId: string,
 	namePrefix: string | undefined,
+	scheme: SandboxIdentityScheme,
 	noEgress: boolean,
 ): string {
 	if (noEgress && namePrefix) {
-		const prefixError = getNoEgressNamePrefixError(namePrefix);
+		const prefixError = getNoEgressNamePrefixError(namePrefix, scheme);
 		if (prefixError) throw new OperationalError(prefixError);
 	}
-	const baseName = getThreadScopedSandboxName(threadId, 'assistant', noEgress);
+	const baseName = getThreadScopedSandboxName(threadId, scheme, noEgress);
 	const prefixBudget = Math.min(
 		NAME_PREFIX_SLUG_MAX_LEN,
 		SANDBOX_NAME_MAX_LEN - baseName.length - 1,
@@ -359,12 +381,8 @@ export class InstanceAiSandboxService {
 			};
 		}
 
-		// Only the Assistant on the Agents runtime supports turning off egress. Leave the
-		// field out when egress is on, so the config of existing sandboxes stays the same.
-		const egress =
-			this.identityScheme === 'assistant' && sandboxEgressEnabled === false
-				? { egress: 'none' as const }
-				: {};
+		// Leave the field out when egress is on, so the config of existing sandboxes stays the same.
+		const egress = sandboxEgressEnabled === false ? { egress: 'none' as const } : {};
 
 		if (provider === 'daytona') {
 			return {
@@ -763,10 +781,7 @@ export class InstanceAiSandboxService {
 			});
 		}
 		// The thread can also have a sandbox from before the egress setting changed.
-		// Stryker disable next-line ConditionalExpression: for v1 the lookup skips the cached id, so only a trace differs.
-		if (this.identityScheme === 'assistant') {
-			await this.destroyUncachedSandbox(threadId, reason, userId, entry.sandbox.id);
-		}
+		await this.destroyUncachedSandbox(threadId, reason, userId, entry.sandbox.id);
 	}
 
 	/**
@@ -804,14 +819,12 @@ export class InstanceAiSandboxService {
 						apiKey: settings.apiKey ?? base.apiKey,
 					};
 					// The egress setting can have changed since the sandbox was created, and each
-					// setting has its own identity, so delete both.
-					const configs: SandboxConfig[] =
-						this.identityScheme === 'assistant'
-							? [
-									{ ...resolved, egress: undefined },
-									{ ...resolved, egress: 'none' },
-								]
-							: [resolved];
+					// setting has its own identity, so delete both. A thread without a UUID can
+					// only have the sandbox with egress.
+					const configs: SandboxConfig[] = [
+						{ ...resolved, egress: undefined },
+						...(isUuid(threadId) ? [{ ...resolved, egress: 'none' as const }] : []),
+					];
 					for (const config of configs) {
 						const identified = withThreadScopedSandboxIdentity(
 							config,
