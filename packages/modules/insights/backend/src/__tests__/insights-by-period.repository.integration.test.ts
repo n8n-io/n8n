@@ -25,6 +25,7 @@ import {
 	InsightsByPeriodRepository,
 } from '../insights-by-period.repository';
 import { InsightsConfig } from '../insights.config';
+import { InsightsRaw } from '../insights-raw.entity';
 import { InsightsRawRepository } from '../insights-raw.repository';
 import { TypeToNumber } from '../insights-shared';
 import { createMember } from './test-users';
@@ -451,8 +452,8 @@ describe('InsightsByPeriodRepository', () => {
 				];
 				const compact = async (repository: InsightsByPeriodRepository) =>
 					await repository.compactSourceDataIntoInsightPeriod({
-						sourceBatchQuery: insightsRawRepository.getRawInsightsBatchQuery(500),
-						sourceTableName: insightsRawRepository.metadata.tableName,
+						sourceBatchQuery: insightsRawRepository.getRawInsightsBatchQuery(500, {}),
+						sourceTableName: insightsRawRepository.getTableName({}),
 						periodUnitToCompactInto: 'hour',
 					});
 				const pause = pauseFirstTransactionAfterRead(dataSource.manager);
@@ -473,7 +474,7 @@ describe('InsightsByPeriodRepository', () => {
 
 				// ASSERT
 				expect(compacted[0] + compacted[1]).toBe(3);
-				await expect(insightsRawRepository.count()).resolves.toBe(0);
+				await expect(dataSource.getRepository(InsightsRaw).count()).resolves.toBe(0);
 				const hourly = await runners[0].find();
 				expect(hourly).toHaveLength(1);
 				expect(hourly[0].value).toBe(3);

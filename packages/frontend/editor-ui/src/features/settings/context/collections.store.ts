@@ -4,6 +4,7 @@ import type {
 	KnowledgeCollectionDto,
 	KnowledgeCollectionFileDto,
 	KnowledgeCollectionFileListResponse,
+	KnowledgeFileContentDto,
 	UpdateKnowledgeCollectionDto,
 } from '@n8n/api-types';
 import { defineStore } from 'pinia';
@@ -94,6 +95,19 @@ export const useCollectionsStore = defineStore('contextCollections', () => {
 		);
 	}
 
+	async function getCollectionFileContent(
+		projectId: string,
+		collectionId: string,
+		fileId: string,
+	): Promise<KnowledgeFileContentDto> {
+		return await api.getCollectionFileContent(
+			rootStore.restApiContext,
+			projectId,
+			collectionId,
+			fileId,
+		);
+	}
+
 	async function deleteCollectionFile(
 		projectId: string,
 		collectionId: string,
@@ -120,6 +134,7 @@ export const useCollectionsStore = defineStore('contextCollections', () => {
 		getCollection,
 		listCollectionFiles,
 		uploadCollectionFiles,
+		getCollectionFileContent,
 		deleteCollectionFile,
 		listCollectionAgents,
 	};

@@ -1,19 +1,21 @@
 import { Time } from '@n8n/constants';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
+import { CommaSeparatedStringArray } from '../custom-types';
 import { Config, Env } from '../decorators';
-import { concurrencyLimitSchema } from '../schemas';
+import { concurrencyLimitSchema, nonnegativeIntSchema } from '../schemas';
 
 const observationLogPlacementSchema = z.enum(['system', 'message']);
 const observationFailurePolicySchema = z.enum(['disableForRun', 'retry']);
 const observationReflectionModeSchema = z.enum(['background', 'afterObserve']);
+const modelApiFormatSchema = z.enum(['auto', 'responses', 'chat']);
 
 @Config
 export class InstanceAiConfig {
 	/**
-	 * Whether the n8n Assistant is on when no admin has turned it on or off in Settings > Assistant.
-	 * When unset, it's off on the Enterprise plan and on for all other plans. A choice saved in
-	 * Settings > Assistant overrides this variable.
+	 * Whether the n8n Assistant is on. When set, it overrides the choice in Settings > Assistant,
+	 * and admins can't change it there. When unset, the choice in Settings > Assistant applies,
+	 * and without one, it's off on the Enterprise plan and on for all other plans.
 	 */
 	@Env('N8N_INSTANCE_AI_ENABLED')
 	enabled?: boolean;
@@ -54,6 +56,20 @@ export class InstanceAiConfig {
 	/** API key for the custom model endpoint (optional — some local servers don't require one). */
 	@Env('N8N_INSTANCE_AI_MODEL_API_KEY')
 	modelApiKey: string = '';
+
+	/**
+	 * Extra HTTP headers that n8n sends with every request to the Assistant's model when you set the model with environment variables, as a JSON object of header names and values, for example `{"x-team":"platform","x-env":"prod"}`. Use it when a gateway in front of the model needs headers to accept or route a request. n8n doesn't send them for Google Vertex or OpenRouter models, or for a model connection saved in Settings, and it ignores a value that isn't a JSON object and an entry that isn't a valid HTTP header.
+	 */
+	@Env('N8N_INSTANCE_AI_MODEL_HEADERS')
+	modelHeaders: string = '';
+
+	/**
+	 * API format that the n8n Assistant uses for an OpenAI-format model on a custom base URL, such as a model gateway.
+	 * One of `auto`, which uses the format from Settings > Assistant and by default tries the Responses API before Chat Completions, `responses`, which uses the Responses API with no fallback, or `chat`, which uses Chat Completions.
+	 * Models that n8n always sends to Chat Completions, such as a model name with no provider prefix, stay there with every value.
+	 */
+	@Env('N8N_INSTANCE_AI_MODEL_API_FORMAT', modelApiFormatSchema)
+	modelApiFormat: z.infer<typeof modelApiFormatSchema> = 'auto';
 
 	/**
 	 * Google Cloud project ID for `google-vertex/*` and `google-vertex-anthropic/*` models.
@@ -159,17 +175,25 @@ export class InstanceAiConfig {
 	@Env('N8N_INSTANCE_AI_HISTORY_RECALL')
 	historyRecall: boolean = true;
 
+	/**
+	 * Whether users can connect the n8n Assistant to their browser to view pages and automate
+	 * tasks. When set, it overrides the choice in Settings > Assistant, and admins can't change it
+	 * there.
+	 */
 	@Env('N8N_INSTANCE_AI_BROWSER_USE_ENABLED')
 	browserUseEnabled: boolean = true;
 
 	/**
-	 * Whether n8n Assistant can run browser tasks in a cloud browser. Admins can disable this in
-	 * the n8n Assistant settings.
+	 * Whether the n8n Assistant can run browser tasks in a cloud browser. When set, it overrides
+	 * the choice in Settings > Assistant, and admins can't change it there.
 	 */
 	@Env('N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED')
 	cloudBrowserEnabled: boolean = true;
 
-	/** Enable sandbox for code execution. When true, the agent can run shell commands and code. */
+	/**
+	 * Whether the n8n Assistant can run shell commands and code in a sandbox. When set, it
+	 * overrides the choice in Settings > Assistant, and admins can't change it there.
+	 */
 	@Env('N8N_INSTANCE_AI_SANDBOX_ENABLED')
 	sandboxEnabled: boolean = false;
 
@@ -222,6 +246,13 @@ export class InstanceAiConfig {
 	sandboxEphemeral: boolean = false;
 
 	/**
+	 * Whether n8n attaches a versioned shared volume to `n8n-sandbox` sandboxes to reuse preinstalled dependencies.
+	 * Turn this on only when your sandbox service supports shared volumes.
+	 */
+	@Env('N8N_INSTANCE_AI_SANDBOX_SHARED_VOLUME_ENABLED')
+	sandboxSharedVolumeEnabled: boolean = false;
+
+	/**
 	 * Set to true only on a throwaway instance that runs n8n Assistant evaluations. It turns on
 	 * the evaluation API routes and lets an evaluation reset Remove Duplicates history between
 	 * scenarios. Feature flags then come only from their defaults and environment overrides.
@@ -270,6 +301,20 @@ export class InstanceAiConfig {
 	@Env('N8N_INSTANCE_AI_SEARXNG_URL')
 	searxngUrl: string = '';
 
+	/**
+	 * Whether the n8n Assistant can fetch pages from n8n's built-in list of about 140 documentation sites without asking the user first.
+	 * Set to false to make these sites follow the Fetch URLs permission in Settings > Assistant, like any other site.
+	 */
+	@Env('N8N_INSTANCE_AI_DEFAULT_TRUSTED_DOMAINS_ENABLED')
+	defaultTrustedDomainsEnabled: boolean = true;
+
+	/**
+	 * Comma-separated list of extra domains that the n8n Assistant can fetch pages from without asking the user first, for example `docs.example.com,wiki.example.com`.
+	 * Each domain includes its subdomains. To use only your own list, also set `N8N_INSTANCE_AI_DEFAULT_TRUSTED_DOMAINS_ENABLED` to false.
+	 */
+	@Env('N8N_INSTANCE_AI_TRUSTED_DOMAINS')
+	trustedDomains: CommaSeparatedStringArray<string> = [];
+
 	/** Conversation thread TTL in days. Threads older than this are auto-expired. 0 = no expiration. */
 	@Env('N8N_INSTANCE_AI_THREAD_TTL_DAYS')
 	threadTtlDays: number = 30;
@@ -305,6 +350,13 @@ export class InstanceAiConfig {
 	/** Enable extended thinking / reasoning for the orchestrator agent. */
 	@Env('N8N_INSTANCE_AI_THINKING_ENABLED')
 	thinkingEnabled: boolean = true;
+
+	/**
+	 * Maximum number of output tokens, thinking tokens included, for each request the n8n Assistant sends to its main model. Set to 0 to let n8n choose the limit automatically.
+	 * When the value is above the model's limit, n8n lowers it for a Claude model that it recognizes by name, and other endpoints can reject the request.
+	 */
+	@Env('N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS', nonnegativeIntSchema)
+	maxOutputTokens: number = 0;
 
 	/**
 	 * Pin every Instance AI run on this instance to one published prompt profile
@@ -374,4 +426,14 @@ export class InstanceAiConfig {
 	 */
 	@Env('N8N_INSTANCE_AI_MAX_CONCURRENT_SUB_AGENTS', concurrencyLimitSchema)
 	maxConcurrentSubAgents: number = -1;
+
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	/**
+	 * For testing only. Minutes before the unpublished workflows reminder can open again for
+	 * the same user. Set a few minutes on a test instance to see the reminder again without
+	 * waiting days.
+	 */
+	@Env('N8N_UNPUBLISHED_WORKFLOWS_REMINDER_INTERVAL_MINUTES', z.coerce.number().int().min(1))
+	unpublishedWorkflowsReminderIntervalMinutes: number = 3 * 24 * 60;
+	// EOF Experiment cleanup
 }

@@ -11,6 +11,7 @@ import type { CredentialsEntity, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { response as Response } from 'express';
 import { parseHTML } from 'linkedom';
+import { Cipher } from 'n8n-core';
 import nock from 'nock';
 import { parse as parseQs } from 'querystring';
 
@@ -346,36 +347,60 @@ describe('OAuth2 API', () => {
 			);
 		});
 
-		it('rejects a callback whose state has no matching entry in the cache', async () => {
-			const oauthService = Container.get(OauthService);
-			const renderSpy = renderCallback();
-
-			// Build a syntactically valid encoded state — same shape as createCsrfState
-			// produces — but never stored in the cache. Must be rejected.
-			const fakeState = {
-				token: 'forged-token',
-				createdAt: Date.now(),
-				data: oauthService['cipher'].encryptWithInstanceKey(
+		describe('callback state without a matching cache entry', () => {
+			const instanceKeyData = () =>
+				Container.get(Cipher).encryptWithInstanceKey(
 					JSON.stringify({
 						cid: credential.id,
 						origin: 'static-credential',
 						userId: owner.id,
 					}),
-				),
+				);
+			const changeLastByte = (value: string) => {
+				const bytes = Buffer.from(value, 'base64');
+				bytes[bytes.length - 1] ^= 0x01;
+				return bytes.toString('base64');
 			};
-			const encodedState = Buffer.from(JSON.stringify(fakeState)).toString('base64');
 
-			await ownerAgent
-				.get('/oauth2-credential/callback')
-				.query({ code: 'auth_code', state: encodedState })
-				.expect(200);
+			it.each([
+				['no extra data', () => ({})],
+				['data encrypted with the instance key', () => ({ data: instanceKeyData() })],
+				['changed encrypted data', () => ({ data: changeLastByte(instanceKeyData()) })],
+				['data that is not encrypted', () => ({ data: 'not-encrypted' })],
+			])('rejects the state with the same error when it carries %s', async (_, extraFields) => {
+				const renderSpy = renderCallback();
+				const decryptSpy = vi.spyOn(Container.get(Cipher), 'decryptV2');
 
-			expect(renderSpy).toHaveBeenLastCalledWith(
-				'oauth-error-callback',
-				expect.objectContaining({
-					error: expect.objectContaining({ message: 'The OAuth callback state is invalid!' }),
-				}),
-			);
+				// Same shape as createCsrfState produces, but never stored in the cache.
+				const fakeState = { token: 'forged-token', createdAt: Date.now(), ...extraFields() };
+				const encodedState = Buffer.from(JSON.stringify(fakeState)).toString('base64');
+
+				await testServer.authlessAgent
+					.get('/oauth2-credential/callback')
+					.query({ code: 'auth_code', state: encodedState })
+					.expect(200);
+
+				expect(decryptSpy).not.toHaveBeenCalled();
+				expect(renderSpy).toHaveBeenLastCalledWith('oauth-error-callback', {
+					error: { message: 'The OAuth callback state is invalid!' },
+				});
+			});
+
+			it.each([
+				['an object', { state: { token: 'forged-token' } }],
+				['a list', { state: ['forged-token', 'forged-token'] }],
+			])('rejects the state with the same error when it is %s', async (_, stateQuery) => {
+				const renderSpy = renderCallback();
+
+				await testServer.authlessAgent
+					.get('/oauth2-credential/callback')
+					.query({ code: 'auth_code', ...stateQuery })
+					.expect(200);
+
+				expect(renderSpy).toHaveBeenLastCalledWith('oauth-error-callback', {
+					error: { message: 'The OAuth callback state is invalid!' },
+				});
+			});
 		});
 	});
 

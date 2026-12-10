@@ -1,7 +1,7 @@
 import { N8nDialog } from '@n8n/design-system';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
-import { screen, waitFor } from '@testing-library/vue';
+import { screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h } from 'vue';
@@ -56,6 +56,19 @@ function open(request: RestrictReviewRequest) {
 	renderComponent();
 	return { resolve };
 }
+
+function openBulk(
+	request: BulkRestrictReviewRequest,
+	props: { scope?: 'instance' | 'project'; projectName?: string } = {},
+) {
+	const review = useRestrictReviewStore();
+	review.bulkRequest = request;
+	const resolve = vi.spyOn(review, 'resolve');
+	renderComponent({ props });
+	return { resolve };
+}
+
+const ON_PROJECT_PAGE = { scope: 'project', projectName: 'Security Engineering' } as const;
 
 const notion: RestrictReviewRequest = {
 	kind: 'node',
@@ -285,14 +298,6 @@ describe('RestrictReviewDialog', () => {
 			],
 		};
 
-		function openBulk(request: BulkRestrictReviewRequest) {
-			const review = useRestrictReviewStore();
-			review.bulkRequest = request;
-			const resolve = vi.spyOn(review, 'resolve');
-			renderComponent();
-			return { resolve };
-		}
-
 		it('lists each type in use with its usage, and the types with no known usage', async () => {
 			openBulk(bulk);
 
@@ -330,6 +335,19 @@ describe('RestrictReviewDialog', () => {
 			expect(await screen.findByText('Restrict 5 credential types?')).toBeInTheDocument();
 		});
 
+		it('keeps the instance consequence text', async () => {
+			openBulk(bulk);
+
+			expect(
+				await screen.findByText(
+					"Affected workflows can't be published. Active workflows stay published, but their runs will fail.",
+				),
+			).toBeInTheDocument();
+			expect(
+				screen.queryByText("Affected workflows can't be published or executed."),
+			).not.toBeInTheDocument();
+		});
+
 		it('confirms with the count, and reports no single-type review', async () => {
 			const { resolve } = openBulk(bulk);
 
@@ -354,10 +372,20 @@ describe('RestrictReviewDialog', () => {
 
 			expect(
 				await screen.findByText(
-					"Users of this project won't be able to add or use this node. In this project it's currently used in:",
+					"Users in this project won't be able to add or use this node. It's currently used in:",
 				),
 			).toBeInTheDocument();
 			expect(screen.getByText('3 uses across 2 workflows')).toBeInTheDocument();
+		});
+
+		it('uses the project consequence text for one type', async () => {
+			useRestrictReviewStore().request = notion;
+			renderProject();
+
+			expect(
+				await screen.findByText("Affected workflows can't be published or executed."),
+			).toBeInTheDocument();
+			expect(screen.queryByText(/Active workflows stay published/)).not.toBeInTheDocument();
 		});
 
 		it('says that the usage in this project is not known when the counts did not load', async () => {
@@ -366,24 +394,135 @@ describe('RestrictReviewDialog', () => {
 
 			expect(
 				await screen.findByText(
-					"Users of this project won't be able to add or use this credential type. The usage of this item in this project could not be loaded, so it may be in use.",
+					"Users in this project won't be able to add or use this credential type. Its usage in this project could not be loaded, so it may be in use.",
 				),
 			).toBeInTheDocument();
 		});
 
-		it('counts the types that this project uses in a bulk restriction', async () => {
-			useRestrictReviewStore().bulkRequest = {
-				kind: 'node',
-				total: 3,
-				items: [{ name: notion.name, label: 'Notion', usage: notion.usage }],
-			};
-			renderProject();
+		describe('bulk restriction', () => {
+			const used: BulkRestrictReviewRequest['items'] = [
+				{
+					name: 'n8n-nodes-base.slack',
+					label: 'Slack',
+					usage: { uses: 30, workflows: 6, activeWorkflows: 1, projects: 1 },
+				},
+				{ name: notion.name, label: 'Notion', usage: notion.usage },
+				{
+					name: 'n8n-nodes-base.github',
+					label: 'GitHub',
+					usage: { uses: 19, workflows: 4, activeWorkflows: 1, projects: 1 },
+				},
+			];
 
-			expect(
-				await screen.findByText(
-					"Users of this project won't be able to add or use these nodes. In this project, 1 of the 3 selected items is currently used:",
-				),
-			).toBeInTheDocument();
+			it('names the project and lists the usage of each selected type', async () => {
+				openBulk({ kind: 'node', total: 3, items: used }, ON_PROJECT_PAGE);
+
+				expect(
+					await screen.findByText('Restrict 3 nodes in Security Engineering?'),
+				).toBeInTheDocument();
+				expect(
+					screen.getByText(
+						"Users in this project won't be able to add or use them. They are currently used in:",
+					),
+				).toBeInTheDocument();
+				expect(
+					screen.getByText("Affected workflows can't be published or executed."),
+				).toBeInTheDocument();
+				// No sum: a workflow that uses two of the types would count twice.
+				const lines = within(screen.getByTestId('restrict-review-usage')).getAllByRole('listitem');
+				expect(lines.map((line) => line.textContent?.trim())).toEqual([
+					'Slack: 30 uses across 6 workflows, 1 active workflow',
+					'Notion: 3 uses across 2 workflows, 0 active workflows',
+					'GitHub: 19 uses across 4 workflows, 1 active workflow',
+				]);
+			});
+
+			it('says how many of the selected types are used when not all of them are', async () => {
+				openBulk({ kind: 'node', total: 3, items: used.slice(0, 2) }, ON_PROJECT_PAGE);
+
+				expect(
+					await screen.findByText(
+						"Users in this project won't be able to add or use them. 2 of them are currently used in:",
+					),
+				).toBeInTheDocument();
+				expect(
+					screen.getByText('Slack: 30 uses across 6 workflows, 1 active workflow'),
+				).toBeInTheDocument();
+				expect(
+					screen.getByText('Notion: 3 uses across 2 workflows, 0 active workflows'),
+				).toBeInTheDocument();
+			});
+
+			it('says once that the usage could not be loaded when no counts loaded', async () => {
+				// The usage of a kind loads as a whole, so a failed load leaves every type without counts.
+				openBulk(
+					{
+						kind: 'node',
+						total: 2,
+						items: used.slice(0, 2).map((item) => ({ ...item, usage: null })),
+					},
+					ON_PROJECT_PAGE,
+				);
+
+				expect(
+					await screen.findByText(
+						"Users in this project won't be able to add or use them. Their usage in this project could not be loaded, so they may be in use.",
+					),
+				).toBeInTheDocument();
+				expect(screen.queryByText(/of them (is|are) currently used/)).not.toBeInTheDocument();
+				// No line for each type: it would repeat the description.
+				expect(screen.queryByTestId('restrict-review-usage')).not.toBeInTheDocument();
+				expect(
+					screen.getByText("Affected workflows can't be published or executed."),
+				).toBeInTheDocument();
+			});
+
+			it('uses the singular text when the counts of one type did not load', async () => {
+				openBulk({ kind: 'node', total: 1, items: [{ ...used[0], usage: null }] }, ON_PROJECT_PAGE);
+
+				expect(
+					await screen.findByText(
+						"Users in this project won't be able to add or use it. Its usage in this project could not be loaded, so it may be in use.",
+					),
+				).toBeInTheDocument();
+			});
+
+			it.each([
+				{ kind: 'node', total: 1, title: 'Restrict 1 node in Security Engineering?' },
+				{
+					kind: 'credential',
+					total: 1,
+					title: 'Restrict 1 credential type in Security Engineering?',
+				},
+				{
+					kind: 'credential',
+					total: 2,
+					title: 'Restrict 2 credential types in Security Engineering?',
+				},
+			] as const)('names $total $kind type(s) in the title', async ({ kind, total, title }) => {
+				openBulk({ kind, total, items: used.slice(0, total) }, ON_PROJECT_PAGE);
+
+				expect(await screen.findByText(title)).toBeInTheDocument();
+			});
+
+			it('uses the singular description for one type', async () => {
+				openBulk({ kind: 'node', total: 1, items: used.slice(0, 1) }, ON_PROJECT_PAGE);
+
+				expect(
+					await screen.findByText(
+						"Users in this project won't be able to add or use it. It is currently used in:",
+					),
+				).toBeInTheDocument();
+			});
+
+			it('confirms with Restrict, without the count', async () => {
+				const { resolve } = openBulk({ kind: 'node', total: 3, items: used }, ON_PROJECT_PAGE);
+
+				await userEvent.click(await screen.findByRole('button', { name: 'Restrict' }));
+
+				expect(resolve).toHaveBeenCalledWith(true);
+				expect(screen.queryByRole('button', { name: 'Restrict 3' })).not.toBeInTheDocument();
+			});
 		});
 
 		it('reports the project scope', async () => {
