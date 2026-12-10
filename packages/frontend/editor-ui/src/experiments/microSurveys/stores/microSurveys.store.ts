@@ -1,14 +1,15 @@
 import { computed, ref, watch } from 'vue';
 import { defineStore } from 'pinia';
+import { STORES } from '@n8n/stores';
 import type { MicroSurveysState } from 'n8n-workflow';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { NPS_SURVEY_MODAL_KEY, TIME } from '@/app/constants';
+import { MICRO_SURVEYS_EXPERIMENT } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { onTelemetryTrack } from '@/app/plugins/telemetry/trackListeners';
 import {
-	MICRO_SURVEYS_FLAG,
 	MICRO_SURVEY_FEEDBACK_MAX_LENGTH,
 	N8N_OPENED_TRIGGER,
 	isStepVisible,
@@ -18,7 +19,7 @@ import {
 	type MicroSurvey,
 	type MicroSurveyStep,
 	type MicroSurveyTrigger,
-} from './microSurveys.config';
+} from '@/experiments/microSurveys/microSurveys.config';
 import {
 	trackMicroSurveyDismissed,
 	trackMicroSurveyFeedbackSent,
@@ -27,7 +28,13 @@ import {
 	trackMicroSurveyResponded,
 	trackMicroSurveyShown,
 	type MicroSurveyTelemetryStage,
-} from './microSurveys.telemetry';
+} from '@/experiments/microSurveys/microSurveys.telemetry';
+
+/**
+ * PostHog flag that carries the micro survey definitions in its payload.
+ * Researchers edit the payload in PostHog. A change needs no release.
+ */
+const MICRO_SURVEYS_FLAG = MICRO_SURVEYS_EXPERIMENT.name;
 
 /** Max wait for an open modal to close before the survey gives up. */
 export const MICRO_SURVEY_MODAL_WAIT_MS = 60 * TIME.SECOND;
@@ -37,6 +44,10 @@ export const MICRO_SURVEY_THANKS_MS = 3 * TIME.SECOND;
 export const MICRO_SURVEY_IGNORED_MS = 60 * TIME.SECOND;
 /** "Experienced users only" skips accounts younger than this. */
 export const MICRO_SURVEY_EXPERIENCED_ACCOUNT_AGE_MS = 30 * TIME.DAY;
+/** The user settings on the server keep at most this many shown surveys. */
+export const MICRO_SURVEY_MAX_SHOWN = 200;
+/** The user settings on the server keep at most this many senders per list. */
+export const MICRO_SURVEY_MAX_SENDERS = 20;
 
 /** 'step' is a survey step. 'thanks' and 'opted_out' are closing messages. */
 export type MicroSurveyStage = 'step' | 'thanks' | 'opted_out';
@@ -51,7 +62,37 @@ function isErrorMessageVisible(): boolean {
 
 type MicroSurveyHistory = MicroSurveysState & { shown: Record<string, number> };
 
-export const useMicroSurveysStore = defineStore('microSurveys', () => {
+/** Keeps the most recent entries, so the list stays inside the server limit. */
+function keepNewest(entries: Record<string, number>, max: number): Record<string, number> {
+	const all = Object.entries(entries);
+	if (all.length <= max) return entries;
+	return Object.fromEntries(all.sort(([, a], [, b]) => b - a).slice(0, max));
+}
+
+/**
+ * The server rejects a history over its limits, and each save sends the whole
+ * history. So one save over a limit would make every later save fail, opt-outs
+ * included. The oldest "shown" and cooldown entries go first. Opt-outs are never
+ * dropped: a new sender's opt-out is skipped instead, which keeps the others.
+ */
+function fitServerLimits(history: MicroSurveyHistory): MicroSurveyHistory {
+	const optedOutBy = history.optedOutBy;
+	return {
+		...history,
+		shown: keepNewest(history.shown, MICRO_SURVEY_MAX_SHOWN),
+		...(history.lastShownBy && {
+			lastShownBy: keepNewest(history.lastShownBy, MICRO_SURVEY_MAX_SENDERS),
+		}),
+		...(optedOutBy &&
+			Object.keys(optedOutBy).length > MICRO_SURVEY_MAX_SENDERS && {
+				optedOutBy: Object.fromEntries(
+					Object.entries(optedOutBy).slice(0, MICRO_SURVEY_MAX_SENDERS),
+				),
+			}),
+	};
+}
+
+export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS, () => {
 	const posthog = usePostHog();
 	const settingsStore = useSettingsStore();
 	const usersStore = useUsersStore();
@@ -117,17 +158,24 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		return { ...state, shown: { ...state?.shown } };
 	}
 
-	function writeHistory(history: MicroSurveyHistory) {
+	function writeHistory(next: MicroSurveyHistory) {
 		const user = usersStore.currentUser;
 		if (!user) return;
+		const history = fitServerLimits(next);
 
 		// Write locally first, so the next read sees the change before the request ends.
 		user.settings = { ...user.settings, microSurveys: history };
 
 		// One request at a time, so an older write never lands after a newer one.
+		// A write that waits past a sign-out must not land on the next user.
 		writeQueue = writeQueue
-			.then(async () => await usersStore.updateUserSettings({ microSurveys: history }))
-			.catch(() => {});
+			.then(async () => {
+				if (usersStore.currentUserId !== user.id) return;
+				await usersStore.updateUserSettings({ microSurveys: history });
+			})
+			.catch((error: unknown) => {
+				if (import.meta.env.DEV) console.warn('[micro surveys] Could not save history', error);
+			});
 	}
 
 	/**
@@ -155,7 +203,7 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		trigger: MicroSurveyTrigger,
 		properties?: Record<string, unknown>,
 	): MicroSurvey | string {
-		if (!posthog.getVariant(MICRO_SURVEYS_FLAG)) return `flag "${MICRO_SURVEYS_FLAG}" is off`;
+		if (!posthog.isFeatureEnabled(MICRO_SURVEYS_FLAG)) return `flag "${MICRO_SURVEYS_FLAG}" is off`;
 		if (!settingsStore.isTelemetryEnabled) return 'telemetry is disabled';
 		if (settingsStore.isCanvasOnly) return 'canvas-only mode';
 		if (!usersStore.currentUserId) return 'no signed-in user';
@@ -191,7 +239,7 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 				history.optedOutBy?.[survey.sender] === undefined &&
 				!isCoolingDown(survey.sender) &&
 				isWithinDates(survey) &&
-				(!survey.audienceFlag || Boolean(posthog.getVariant(survey.audienceFlag))),
+				(!survey.audienceFlag || posthog.isFeatureEnabled(survey.audienceFlag)),
 		);
 		if (eligible.length === 0) {
 			return `no survey for "${trigger}" fits this user (Enterprise, experienced users, sender opt-out, sender cooldown of ${config.cooldownDays} days, dates or audience flag)`;
@@ -407,7 +455,7 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 	// after that event. Only checks events that some survey in the payload uses.
 	onTelemetryTrack((eventName, properties) => {
 		if (eventName.includes('micro survey')) return;
-		if (!posthog.getVariant(MICRO_SURVEYS_FLAG)) return;
+		if (!posthog.isFeatureEnabled(MICRO_SURVEYS_FLAG)) return;
 
 		const config = parseMicroSurveysConfig(posthog.getFeatureFlagPayload(MICRO_SURVEYS_FLAG));
 		if (!config.surveys.some((survey) => survey.trigger === eventName)) return;
@@ -419,7 +467,7 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 	// survey flag has loaded. The server flags arrive after sign-in, so wait for them.
 	let openedTriggered = false;
 	watch(
-		() => Boolean(usersStore.currentUserId) && Boolean(posthog.getVariant(MICRO_SURVEYS_FLAG)),
+		() => Boolean(usersStore.currentUserId) && posthog.isFeatureEnabled(MICRO_SURVEYS_FLAG),
 		(ready) => {
 			if (!ready || openedTriggered) return;
 			openedTriggered = true;

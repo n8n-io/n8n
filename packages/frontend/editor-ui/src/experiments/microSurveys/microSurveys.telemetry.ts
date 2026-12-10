@@ -1,6 +1,10 @@
 import { useTelemetry } from '@n8n/composables/useTelemetry';
-import { TELEMETRY_EVENT } from '@n8n/telemetry';
-import type { MicroSurveyStepType, MicroSurveyTrigger } from './microSurveys.config';
+import { TELEMETRY_EVENT, redactTelemetryText } from '@n8n/telemetry';
+import {
+	MICRO_SURVEY_FEEDBACK_MAX_LENGTH,
+	type MicroSurveyStepType,
+	type MicroSurveyTrigger,
+} from '@/experiments/microSurveys/microSurveys.config';
 
 /** The step the user was on when they closed the survey or opted out. */
 export type MicroSurveyTelemetryStage = MicroSurveyStepType;
@@ -38,7 +42,12 @@ export function trackMicroSurveyFeedbackSent(
 	useTelemetry().track(TELEMETRY_EVENT.MICRO_SURVEYS.USER_SENT_MICRO_SURVEY_FEEDBACK, {
 		...identity(context),
 		step,
-		feedback,
+		// Free text leaves the browser for analytics, so remove secrets and personal data
+		// first, like every other free-text value n8n sends.
+		feedback: redactTelemetryText(feedback, {
+			maxLength: MICRO_SURVEY_FEEDBACK_MAX_LENGTH,
+			redactDates: true,
+		}),
 		...(score !== undefined && { score }),
 	});
 }

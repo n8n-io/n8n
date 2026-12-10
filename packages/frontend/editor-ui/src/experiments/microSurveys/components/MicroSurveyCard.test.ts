@@ -22,7 +22,7 @@ const store = vi.hoisted(() => ({
 	},
 }));
 
-vi.mock('../microSurveys.store', () => ({
+vi.mock('@/experiments/microSurveys/stores/microSurveys.store', () => ({
 	useMicroSurveysStore: () => store.state,
 }));
 
@@ -243,6 +243,19 @@ describe('MicroSurveyCard', () => {
 		await vi.waitFor(() =>
 			expect(card.style.getPropertyValue('--micro-survey--toasts-height')).toBe(''),
 		);
+	});
+
+	it('returns focus to where the user was when the card closes', async () => {
+		const outside = document.createElement('button');
+		document.body.appendChild(outside);
+		outside.focus();
+		const { getByTestId } = renderComponent();
+
+		getByTestId('micro-survey-score-1').focus();
+		store.state!.activeSurvey = null;
+
+		await vi.waitFor(() => expect(document.activeElement).toBe(outside));
+		outside.remove();
 	});
 
 	it('shows only the thanks and the close button once the survey is answered', () => {

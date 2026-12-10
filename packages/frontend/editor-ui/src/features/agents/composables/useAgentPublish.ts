@@ -3,7 +3,7 @@ import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useToast } from '@n8n/composables/useToast';
 import { useKnowledgeStorageLimitError } from '@/features/shared/knowledge/useKnowledgeStorageLimitError';
-import { triggerMicroSurvey } from '@/experiments/microSurveys/microSurveys.store';
+import { triggerMicroSurvey } from '@/experiments/microSurveys/stores/microSurveys.store';
 import { MODAL_CONFIRM } from '@/app/constants';
 import {
 	getAgent,

@@ -1,12 +1,16 @@
 <!-- Micro survey card: a short in-app survey shown after a user action. -->
-<!-- The PostHog flag `micro_surveys` defines the steps. See ../microSurveys.config.ts -->
+<!-- The PostHog flag `micro_surveys` defines the steps. See microSurveys.config.ts -->
 <!-- One step per screen. A step is a scale, an open question, a call offer or a link. -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId, useTemplateRef, watch } from 'vue';
 import { N8nButton, N8nCard, N8nIcon, N8nIconButton, N8nInput, N8nText } from '@n8n/design-system';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
-import { MICRO_SURVEY_FEEDBACK_MAX_LENGTH, PRIVACY_POLICY_URL } from '../microSurveys.config';
-import { useMicroSurveysStore } from '../microSurveys.store';
+import { MICRO_SURVEY_TOAST_SETTLE_DURATION } from '@/app/constants/durations';
+import {
+	MICRO_SURVEY_FEEDBACK_MAX_LENGTH,
+	PRIVACY_POLICY_URL,
+} from '@/experiments/microSurveys/microSurveys.config';
+import { useMicroSurveysStore } from '@/experiments/microSurveys/stores/microSurveys.store';
 
 const i18n = useI18n();
 const store = useMicroSurveysStore();
@@ -89,6 +93,28 @@ watch(
 	},
 );
 
+// When the card closes with focus inside it, focus goes back to where the user was
+// before they moved into the card. Otherwise it would fall to the top of the page.
+let returnFocusTo: HTMLElement | null = null;
+
+function onFocusIn(event: FocusEvent) {
+	store.interact();
+	const from = event.relatedTarget;
+	if (!returnFocusTo && from instanceof HTMLElement && !surfaceRef.value?.contains(from)) {
+		returnFocusTo = from;
+	}
+}
+
+watch(survey, async (current, previous) => {
+	if (current === previous) return;
+	const hadFocus = surfaceRef.value?.contains(document.activeElement) ?? false;
+	const target = returnFocusTo;
+	returnFocusTo = null;
+	if (current || !hadFocus || !target?.isConnected) return;
+	await nextTick();
+	target.focus();
+});
+
 // n8n's other messages (toasts) use the same corner. The survey sits above them,
 // so neither hides the other. A survey never starts while an error message shows.
 const toastsHeight = ref(0);
@@ -107,7 +133,15 @@ function onToastsChange() {
 	measureToasts();
 	// Toasts slide in and move when another closes, so measure again once they settle.
 	if (toastTimer) clearTimeout(toastTimer);
-	toastTimer = setTimeout(measureToasts, 400);
+	toastTimer = setTimeout(measureToasts, MICRO_SURVEY_TOAST_SETTLE_DURATION);
+}
+
+// Toasts are direct children of the page body, and they move by their inline style.
+// So watch only those: the canvas changes styles all the time while the user works.
+function watchToasts() {
+	for (const toast of document.querySelectorAll('body > .el-notification')) {
+		toastObserver?.observe(toast, { attributes: true, attributeFilter: ['style'] });
+	}
 }
 
 function stopWatchingToasts() {
@@ -122,13 +156,12 @@ watch(
 	(current) => {
 		stopWatchingToasts();
 		if (!current) return;
-		toastObserver = new MutationObserver(onToastsChange);
-		toastObserver.observe(document.body, {
-			childList: true,
-			subtree: true,
-			attributes: true,
-			attributeFilter: ['style', 'class'],
+		toastObserver = new MutationObserver((mutations) => {
+			if (mutations.some((mutation) => mutation.type === 'childList')) watchToasts();
+			onToastsChange();
 		});
+		toastObserver.observe(document.body, { childList: true });
+		watchToasts();
 		window.addEventListener('resize', onToastsChange);
 		measureToasts();
 	},
@@ -151,7 +184,7 @@ const surfaceStyle = computed(() =>
 		:aria-label="heading"
 		data-test-id="micro-survey-card"
 		@pointerdown="store.interact"
-		@focusin="store.interact"
+		@focusin="onFocusIn"
 	>
 		<N8nCard>
 			<template #header>
@@ -172,6 +205,7 @@ const surfaceStyle = computed(() =>
 						:class="$style.close"
 						:aria-label="i18n.baseText('microSurvey.close')"
 						data-test-id="micro-survey-close"
+						data-attr="micro-survey-close"
 						@click="store.dismiss"
 					/>
 				</div>
@@ -224,6 +258,8 @@ const surfaceStyle = computed(() =>
 					>
 						{{ i18n.baseText('microSurvey.text.hint') }}
 					</N8nText>
+					<!-- Send stays off until there is text: Skip is the way past an empty answer.
+						Design review choice; the UI rules prefer validation on submit. -->
 					<div :class="$style.actions">
 						<N8nButton
 							variant="solid"
@@ -235,6 +271,7 @@ const surfaceStyle = computed(() =>
 							"
 							:disabled="!answer.trim()"
 							data-test-id="micro-survey-send"
+							data-attr="micro-survey-send"
 							@click="store.submitText(answer)"
 						/>
 						<N8nButton
@@ -243,6 +280,7 @@ const surfaceStyle = computed(() =>
 							size="small"
 							:label="i18n.baseText('microSurvey.text.skip')"
 							data-test-id="micro-survey-skip"
+							data-attr="micro-survey-skip"
 							@click="store.skipStep"
 						/>
 					</div>
@@ -264,6 +302,7 @@ const surfaceStyle = computed(() =>
 							variant="solid"
 							size="small"
 							data-test-id="micro-survey-link"
+							data-attr="micro-survey-link"
 							@click="store.openBooking"
 						>
 							{{ linkLabel }}
@@ -273,13 +312,15 @@ const surfaceStyle = computed(() =>
 				</template>
 			</div>
 
-			<!-- The legend: only secondary links, at the two ends of the last row. -->
+			<!-- The legend: only secondary links, at the two ends of the last row. Plain
+				elements, because N8nButton and N8nLink have no size this small and quiet. -->
 			<template v-if="step" #footer>
 				<div :class="$style.footer">
 					<button
 						type="button"
 						:class="$style.footerLink"
 						data-test-id="micro-survey-opt-out"
+						data-attr="micro-survey-opt-out"
 						@click="store.optOut"
 					>
 						{{ i18n.baseText(optOutText.button) }}
@@ -290,6 +331,7 @@ const surfaceStyle = computed(() =>
 						rel="noopener noreferrer"
 						:class="$style.footerLink"
 						data-test-id="micro-survey-privacy-policy"
+						data-attr="micro-survey-privacy-policy"
 					>
 						{{ i18n.baseText('microSurvey.privacyPolicy') }}
 					</a>
@@ -396,6 +438,8 @@ const surfaceStyle = computed(() =>
 	overflow-y: auto;
 }
 
+// The answer buttons start under the answer box, where the eye already is.
+// Design review choice; the layout rules put actions at the end of a row.
 .actions {
 	display: flex;
 	gap: var(--spacing--2xs);

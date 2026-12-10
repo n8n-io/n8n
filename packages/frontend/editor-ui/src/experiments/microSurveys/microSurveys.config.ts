@@ -1,11 +1,8 @@
 import { z } from 'zod';
 import { isRecord } from '@n8n/utils/is-record';
 
-/**
- * PostHog flag that carries the micro survey definitions in its payload.
- * Researchers edit the payload in PostHog. A change needs no release.
- */
-export const MICRO_SURVEYS_FLAG = 'micro_surveys';
+// No imports from the app: the survey builder runs this file on its own to check
+// that n8n accepts every survey it makes. The flag name is MICRO_SURVEYS_EXPERIMENT.
 
 /**
  * Triggers with a dedicated hook in the code. Any other trigger is the name of
@@ -31,6 +28,13 @@ const DEFAULT_SCALE = 5;
 const DEFAULT_DELAY_MS = 1500;
 const DEFAULT_COOLDOWN_DAYS = 30;
 const MAX_STEPS = 10;
+
+/**
+ * The user settings on the server reject longer ids and sender names. One bad
+ * value would make every later history save fail, so the payload must not have one.
+ */
+export const MICRO_SURVEY_MAX_ID_LENGTH = 100;
+export const MICRO_SURVEY_MAX_SENDER_LENGTH = 50;
 
 /** Longest answer an open question accepts. */
 export const MICRO_SURVEY_FEEDBACK_MAX_LENGTH = 500;
@@ -96,16 +100,33 @@ const stepSchema = z.discriminatedUnion('type', [
 	linkStepSchema,
 ]);
 
-const dateSchema = z.string().refine((value) => !Number.isNaN(Date.parse(value)), 'Invalid date');
+// A day ("2026-12-31") or a full time with a time zone ("2026-12-31T18:00:00Z").
+// A time without a zone would mean a different moment in each browser.
+const dateSchema = z.union([z.string().date(), z.string().datetime({ offset: true })]);
+
+const DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * A day as a start date begins at 00:00 UTC. As an end date it includes the whole
+ * day, until 23:59:59 UTC, the same as the survey builder writes it.
+ */
+function toTime(value: string, edge: 'start' | 'end'): number {
+	if (!DAY_ONLY.test(value)) return Date.parse(value);
+	return Date.parse(edge === 'start' ? `${value}T00:00:00Z` : `${value}T23:59:59.999Z`);
+}
 
 export type MicroSurveyStep = z.infer<typeof stepSchema>;
 export type MicroSurveyStepType = MicroSurveyStep['type'];
 
 const surveySchema = z
 	.object({
-		id: z.string().min(1),
+		id: z.string().min(1).max(MICRO_SURVEY_MAX_ID_LENGTH),
 		trigger: z.string().min(1),
-		sender: z.string().min(1).max(50).default(DEFAULT_MICRO_SURVEY_SENDER),
+		sender: z
+			.string()
+			.min(1)
+			.max(MICRO_SURVEY_MAX_SENDER_LENGTH)
+			.default(DEFAULT_MICRO_SURVEY_SENDER),
 		/**
 		 * Name of another PostHog flag. The survey shows only to users who have it on,
 		 * so PostHog release conditions (country, plan, cohort) pick the audience.
@@ -117,7 +138,10 @@ const surveySchema = z
 		endsAt: dateSchema.optional(),
 		/** Enterprise customers are skipped unless the survey includes them. */
 		includeEnterprise: z.boolean().default(false),
-		/** Event properties that must match for an event trigger. All must be equal. */
+		/**
+		 * Event properties that must match for an event trigger. All must be equal.
+		 * Built-in triggers have no properties, so they cannot use this.
+		 */
 		triggerProperties: z.record(z.string(), triggerPropertyValueSchema).optional(),
 		/** Heading of the last screen. Defaults to "Thanks for your feedback!". */
 		thanks: z.string().min(1).max(120).optional(),
@@ -140,15 +164,47 @@ const surveySchema = z
 					path: ['steps', index, 'showIf', 'step'],
 					message: 'showIf must point to an earlier scale step',
 				});
+				return;
+			}
+			if (step.showIf.scores.some((score) => score < 1 || score > target.scale)) {
+				ctx.addIssue({
+					code: z.ZodIssueCode.custom,
+					path: ['steps', index, 'showIf', 'scores'],
+					message: `showIf scores must be between 1 and ${target.scale}`,
+				});
 			}
 		});
+
+		if (survey.triggerProperties && isBuiltInTrigger(survey.trigger)) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				path: ['triggerProperties'],
+				message: `"${survey.trigger}" has no properties to match`,
+			});
+		}
+
+		if (
+			survey.startsAt &&
+			survey.endsAt &&
+			toTime(survey.startsAt, 'start') > toTime(survey.endsAt, 'end')
+		) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				path: ['endsAt'],
+				message: 'endsAt must be after startsAt',
+			});
+		}
 	});
 
 export type MicroSurvey = z.infer<typeof surveySchema>;
 
+function isBuiltInTrigger(trigger: string): boolean {
+	return BUILT_IN_MICRO_SURVEY_TRIGGERS.some((builtIn) => builtIn === trigger);
+}
+
 export type MicroSurveysConfig = {
 	surveys: MicroSurvey[];
-	/** Minimum days between two micro surveys for one user, across all surveys. */
+	/** Minimum days between two micro surveys from the same sender, for one user. */
 	cooldownDays: number;
 	/**
 	 * Local testing only: surveys show every time, and nothing is saved to the
@@ -230,8 +286,8 @@ export function isStepVisible(step: MicroSurveyStep, scores: Record<number, numb
 
 /** True when `now` is inside the survey's optional start and end dates. */
 export function isWithinDates(survey: MicroSurvey, now = Date.now()): boolean {
-	if (survey.startsAt && now < Date.parse(survey.startsAt)) return false;
-	if (survey.endsAt && now > Date.parse(survey.endsAt)) return false;
+	if (survey.startsAt && now < toTime(survey.startsAt, 'start')) return false;
+	if (survey.endsAt && now > toTime(survey.endsAt, 'end')) return false;
 	return true;
 }
 

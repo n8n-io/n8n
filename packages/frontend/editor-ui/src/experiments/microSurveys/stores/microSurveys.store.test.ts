@@ -6,7 +6,7 @@ import {
 	MICRO_SURVEY_IGNORED_MS,
 	MICRO_SURVEY_THANKS_MS,
 	useMicroSurveysStore,
-} from './microSurveys.store';
+} from '@/experiments/microSurveys/stores/microSurveys.store';
 
 const { posthogState, uiState, track, windowOpen, trackListeners, usersState, updateUserSettings } =
 	vi.hoisted(() => ({
@@ -43,8 +43,9 @@ function emitTrackedEvent(eventName: string, properties: Record<string, unknown>
 
 vi.mock('@/app/stores/posthog.store', () => ({
 	usePostHog: vi.fn(() => ({
-		getVariant: (name: string) =>
-			name in reactivePosthog.flags ? reactivePosthog.flags[name] : reactivePosthog.variant,
+		isFeatureEnabled: (name: string) =>
+			(name in reactivePosthog.flags ? reactivePosthog.flags[name] : reactivePosthog.variant) ===
+			true,
 		getFeatureFlagPayload: () => posthogState.payload,
 		waitForFeatureFlags: async () => ({}),
 	})),
@@ -65,7 +66,9 @@ vi.mock('@/app/stores/ui.store', () => ({
 
 vi.mock('@n8n/stores/users.store', () => ({
 	useUsersStore: vi.fn(() => ({
-		currentUserId: 'user-1',
+		get currentUserId() {
+			return usersState.currentUser.id;
+		},
 		get currentUser() {
 			return usersState.currentUser;
 		},
@@ -130,6 +133,7 @@ describe('useMicroSurveysStore', () => {
 
 	afterEach(() => {
 		vi.useRealTimers();
+		vi.unstubAllEnvs();
 	});
 
 	it('shows the first question straight away, after the delay', () => {
@@ -379,6 +383,14 @@ describe('useMicroSurveysStore', () => {
 		expect(store.activeSurvey).toBeNull();
 	});
 
+	it('does nothing when the flag returns a variant instead of on', () => {
+		posthogState.variant = 'control';
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(5000);
+
+		expect(store.activeSurvey).toBeNull();
+	});
+
 	it('does nothing when telemetry is disabled', () => {
 		useSettingsStore().settings.telemetry = { enabled: false };
 		store.trigger('workflow_published');
@@ -477,6 +489,37 @@ describe('useMicroSurveysStore', () => {
 		};
 		expect(usersState.currentUser.settings).toEqual({ microSurveys: expected });
 		expect(updateUserSettings).toHaveBeenCalledWith({ microSurveys: expected });
+	});
+
+	it('keeps the history inside the server limits, dropping the oldest entries', async () => {
+		const shown = Object.fromEntries(
+			Array.from({ length: 200 }, (_, index) => [`old-${index}`, index + 1]),
+		);
+		usersState.currentUser.settings = { microSurveys: { shown } };
+		store.trigger('workflow_published');
+		await vi.advanceTimersByTimeAsync(1000);
+
+		const saved = updateUserSettings.mock.calls[0][0].microSurveys.shown;
+		expect(Object.keys(saved)).toHaveLength(200);
+		expect(saved['publish-ease-1']).toBe(1_800_000_001_000);
+		expect(saved).not.toHaveProperty('old-0');
+	});
+
+	it('does not save a waiting write after the user signs out', async () => {
+		let finishFirstWrite = () => {};
+		updateUserSettings.mockImplementationOnce(
+			async () => await new Promise<void>((resolve) => (finishFirstWrite = resolve)),
+		);
+		openSurvey();
+		store.optOut();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(updateUserSettings).toHaveBeenCalledTimes(1);
+
+		usersState.currentUser = { id: 'user-2', settings: null };
+		finishFirstWrite();
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(updateUserSettings).toHaveBeenCalledTimes(1);
 	});
 
 	it('respects an opt-out saved in another browser', () => {
@@ -698,6 +741,21 @@ describe('useMicroSurveysStore', () => {
 			store.dismiss();
 		}
 		expect(updateUserSettings).not.toHaveBeenCalled();
+	});
+
+	it('ignores test mode outside development builds', () => {
+		vi.stubEnv('DEV', false);
+		posthogState.payload = { testMode: true, surveys: [survey] };
+
+		openSurvey();
+		expect(store.activeSurvey?.id).toBe('publish-ease-1');
+		store.dismiss();
+
+		openSurvey();
+		expect(store.activeSurvey).toBeNull();
+		expect(usersState.currentUser.settings).toMatchObject({
+			microSurveys: { shown: { 'publish-ease-1': 1_800_000_001_000 } },
+		});
 	});
 
 	it('ignores its own micro survey events', () => {

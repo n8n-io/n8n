@@ -110,6 +110,54 @@ describe('parseMicroSurveysConfig', () => {
 		expect(config.surveys.map((survey) => survey.id)).toEqual(['publish-ease-1']);
 	});
 
+	it('rejects an id the user settings cannot save', () => {
+		const config = parseMicroSurveysConfig({
+			surveys: [validSurvey, { ...validSurvey, id: 'x'.repeat(101) }],
+		});
+
+		expect(config.surveys.map((survey) => survey.id)).toEqual(['publish-ease-1']);
+	});
+
+	it('rejects trigger properties on a built-in trigger, which has none', () => {
+		const config = parseMicroSurveysConfig({
+			surveys: [{ ...validSurvey, triggerProperties: { mode: 'trigger' } }],
+		});
+
+		expect(config.surveys).toEqual([]);
+	});
+
+	it('rejects a condition with a score outside the scale', () => {
+		const config = parseMicroSurveysConfig({
+			surveys: [
+				{
+					...validSurvey,
+					steps: [
+						{ type: 'scale', question: 'How easy?', scale: 5 },
+						{ type: 'text', question: 'Why?', showIf: { step: 1, scores: [7] } },
+					],
+				},
+			],
+		});
+
+		expect(config.surveys).toEqual([]);
+	});
+
+	it('accepts only days and times with a time zone, and an end after the start', () => {
+		const ids = (surveys: Array<Record<string, unknown>>) =>
+			parseMicroSurveysConfig({ surveys }).surveys.map((survey) => survey.id);
+
+		expect(
+			ids([
+				{ ...validSurvey, id: 'day', endsAt: '2026-12-31' },
+				{ ...validSurvey, id: 'utc', endsAt: '2026-12-31T18:00:00Z' },
+				{ ...validSurvey, id: 'offset', endsAt: '2026-12-31T18:00:00+01:00' },
+				{ ...validSurvey, id: 'no-zone', endsAt: '2026-12-31T18:00:00' },
+				{ ...validSurvey, id: 'words', endsAt: 'December 31, 2026' },
+				{ ...validSurvey, id: 'reversed', startsAt: '2026-12-10', endsAt: '2026-12-01' },
+			]),
+		).toEqual(['day', 'utc', 'offset']);
+	});
+
 	it('converts a survey in the first format to steps', () => {
 		const config = parseMicroSurveysConfig({
 			surveys: [
@@ -152,6 +200,19 @@ describe('parseMicroSurveysConfig', () => {
 	});
 });
 
+describe('isWithinDates', () => {
+	const [survey] = parseMicroSurveysConfig({
+		surveys: [{ ...validSurvey, startsAt: '2026-12-01', endsAt: '2026-12-31' }],
+	}).surveys;
+
+	it('includes the whole start day and the whole end day, in UTC', () => {
+		expect(isWithinDates(survey, Date.parse('2026-11-30T23:59:59Z'))).toBe(false);
+		expect(isWithinDates(survey, Date.parse('2026-12-01T00:00:00Z'))).toBe(true);
+		expect(isWithinDates(survey, Date.parse('2026-12-31T23:59:00Z'))).toBe(true);
+		expect(isWithinDates(survey, Date.parse('2027-01-01T00:00:00Z'))).toBe(false);
+	});
+});
+
 describe('isStepVisible', () => {
 	const [survey] = parseMicroSurveysConfig({
 		surveys: [
@@ -179,7 +240,13 @@ describe('isStepVisible', () => {
 
 describe('matchesTriggerProperties', () => {
 	const [survey] = parseMicroSurveysConfig({
-		surveys: [{ ...validSurvey, triggerProperties: { mode: 'trigger', is_first: true } }],
+		surveys: [
+			{
+				...validSurvey,
+				trigger: 'User executed workflow',
+				triggerProperties: { mode: 'trigger', is_first: true },
+			},
+		],
 	}).surveys;
 
 	it('matches when every listed property is equal', () => {

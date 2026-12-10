@@ -38,7 +38,7 @@ import type { IUsedCredential } from '@/features/credentials/credentials.types';
 import WorkflowActivationErrorMessage from '@/features/workflows/components/WorkflowActivationErrorMessage.vue';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { generateVersionLabelFromId } from '@/features/workflows/workflowHistory/utils';
-import { triggerMicroSurvey } from '@/experiments/microSurveys/microSurveys.store';
+import { triggerMicroSurvey } from '@/experiments/microSurveys/stores/microSurveys.store';
 
 defineOptions({ inheritAttrs: false });
 

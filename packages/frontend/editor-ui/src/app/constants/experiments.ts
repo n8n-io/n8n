@@ -403,3 +403,10 @@ export const EXPERIMENTS_TO_TRACK = [
 	CLARIFY_PUBLISHING_EXPERIMENT.name,
 	// EOF Experiment cleanup
 ];
+
+/**
+ * Carries the micro surveys (short in-app surveys and messages) in its payload.
+ * It assigns no treatment, so it is not in EXPERIMENTS_TO_TRACK. The key has no
+ * number because the PostHog flag already uses this name.
+ */
+export const MICRO_SURVEYS_EXPERIMENT = createExperiment('micro_surveys');
