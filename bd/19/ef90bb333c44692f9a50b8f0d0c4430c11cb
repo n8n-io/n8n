@@ -1,0 +1,60 @@
+packages/cli/src/public-api/public-api-route-resolver.ts
+  s_647c3cc85d21e5::t_088fda4e7a604a 85
+  s_647c3cc85d21e5::t_bb683007132e6d 282,289-292
+  s_647c3cc85d21e5::t_8eb0c7b0257936 293
+packages/cli/src/public-api/__tests__/public-api-route-resolver.test.ts
+  s_647c3cc85d21e5::t_a4bbcc13999b67 33
+  s_647c3cc85d21e5::t_adbc09d5c4abd6 4
+  s_647c3cc85d21e5::t_b7b64756d74496 233-256
+packages/cli/src/public-api/v1/handlers/discover/__tests__/discover.service.test.ts
+  s_647c3cc85d21e5::t_27ad4fefaecd50 3-4,8
+  s_647c3cc85d21e5::t_2553d9ca119769 261-284
+  s_647c3cc85d21e5::t_e71d483e7617ed 9
+packages/cli/src/public-api/v1/openapi-gen/decorator-routes.ts
+  s_647c3cc85d21e5::t_d47532a2e78fac 103
+  s_647c3cc85d21e5::t_cb1497b2c7439e 17
+  s_647c3cc85d21e5::t_02a83434697a3f 358
+packages/cli/src/public-api/v1/handlers/discover/discover.service.ts
+  s_647c3cc85d21e5::t_ddd6102451d0aa 6
+  s_647c3cc85d21e5::t_994e1a11dcb16d 42-43
+.agents/skills/public-api/SKILL.md
+  s_647c3cc85d21e5::t_125d2fe0763d45 114
+packages/@n8n/decorators/src/controller/__tests__/api-hidden.test.ts
+  s_647c3cc85d21e5::t_2f94f6ae7704cf 1-40
+packages/cli/src/public-api/v1/openapi-gen/__tests__/request-body-schema-parity.test.ts
+  s_647c3cc85d21e5::t_3ec8f1791e5617 38
+  s_647c3cc85d21e5::t_3af9239da1ecdc 5
+packages/@n8n/decorators/src/controller/index.ts
+  s_647c3cc85d21e5::t_0cf4383c75752e 9
+packages/cli/src/public-api/v1/openapi-gen/__tests__/generate.test.ts
+  s_647c3cc85d21e5::t_df959e0fce38bd 80-99
+  s_647c3cc85d21e5::t_053df3d9ce65c0 3-10
+packages/@n8n/decorators/src/controller/types.ts
+  s_647c3cc85d21e5::t_857d30774e48f2 139-140
+packages/cli/src/public-api/v1/openapi-gen/__tests__/decorator-routes.test.ts
+  s_647c3cc85d21e5::t_bb9b4d9a8e16f4 4
+  s_647c3cc85d21e5::t_c4b5dc4a9260e7 520-559
+packages/@n8n/decorators/src/controller/api-hidden.ts
+  s_647c3cc85d21e5::t_053df3d9ce65c0 10-16
+  s_647c3cc85d21e5::t_1d8f65b07e7c1f 1-9
+packages/cli/src/public-api/__tests__/public-api-controller.registry.test.ts
+  s_647c3cc85d21e5::t_4fc03ef57b8535 1041-1042,1046-1076
+  s_647c3cc85d21e5::t_38a1a5d841e513 1043-1045
+  s_647c3cc85d21e5::t_aee726171f8a6f 8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bd19ef90bb333c44692f9a50b8f0d0c4430c11cb",
+  "prompts": {},
+  "sessions": {
+    "s_647c3cc85d21e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "69e212b0-c7b7-4a0e-9049-c5d8765b684b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}
