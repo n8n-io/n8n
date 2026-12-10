@@ -79,31 +79,33 @@ describe('PromoteInstanceDialog', () => {
 		);
 	});
 
+	// LIGO-1667: instance dialog body uses the approved copy without naming the branch.
 	it.each([
 		{
 			setup: 'Generic Git pushing directly to the base branch',
 			providerType: 'git' as const,
 			createBranchOnPromotion: false,
-			expected: 'This promotes all projects on this instance to Staging on branch release.',
+			expected: 'This promotes all projects on this instance to Staging.',
 		},
 		{
 			setup: 'GitLab pushing directly to the base branch',
 			providerType: 'gitlab' as const,
 			createBranchOnPromotion: false,
-			expected: 'This promotes all projects on this instance to Staging on branch release.',
+			expected: 'This promotes all projects on this instance to Staging.',
 		},
 		{
 			setup: 'Generic Git creating a new branch',
 			providerType: 'git' as const,
 			createBranchOnPromotion: true,
-			expected: 'This promotes all projects on this instance to Staging on a new branch.',
+			expected:
+				'This pushes all projects on this instance to a new branch. Merge it to get them to Staging.',
 		},
 		{
 			setup: 'GitLab opening a merge request',
 			providerType: 'gitlab' as const,
 			createBranchOnPromotion: true,
 			expected:
-				'This promotes all projects on this instance to Staging on a new branch and opens a merge request into branch release.',
+				'This opens a merge request in GitLab. The changes reach Staging when it is merged.',
 		},
 	])(
 		'names the destination environment in the dialog body for $setup',
@@ -124,21 +126,27 @@ describe('PromoteInstanceDialog', () => {
 			// The heading already names the environment, so inspect the visible dialog body itself.
 			const body = dialog.querySelector('[data-slot="dialog-body"]');
 			expect(body).toHaveTextContent(expected);
+			expect(body).toHaveTextContent(
+				'While project environments are on, projects that promote to their own environment are left out.',
+			);
+			expect(body).not.toHaveTextContent('release');
 			expect(dialog).toHaveAccessibleDescription(expected);
 		},
 	);
 
+	// LIGO-1667: alwaysRequired approval uses the approved new-branch and merge-request copy.
 	it.each([
 		{
 			setup: 'Generic Git when approval is always required',
 			providerType: 'git' as const,
-			expected: 'This promotes all projects on this instance to Staging on a new branch.',
+			expected:
+				'This pushes all projects on this instance to a new branch. Merge it to get them to Staging.',
 		},
 		{
 			setup: 'GitLab when approval is always required',
 			providerType: 'gitlab' as const,
 			expected:
-				'This promotes all projects on this instance to Staging on a new branch and opens a merge request into branch release.',
+				'This opens a merge request in GitLab. The changes reach Staging when it is merged.',
 		},
 	])(
 		'names the destination environment in the dialog body for $setup',
@@ -156,7 +164,9 @@ describe('PromoteInstanceDialog', () => {
 			const dialog = await findByTestId('promote-instance-dialog');
 			await waitAllPromises();
 
-			expect(dialog.querySelector('[data-slot="dialog-body"]')).toHaveTextContent(expected);
+			const body = dialog.querySelector('[data-slot="dialog-body"]');
+			expect(body).toHaveTextContent(expected);
+			expect(body).not.toHaveTextContent('release');
 			expect(dialog).toHaveAccessibleDescription(expected);
 		},
 	);
@@ -314,7 +324,7 @@ describe('PromoteInstanceDialog', () => {
 			const lead = "4 workflows can't be published because their dependencies can't be promoted.";
 			expect(getByTestId('promotion-unresolved-lead')).toHaveTextContent(lead);
 			expect(dialog).toHaveAccessibleDescription(
-				`This promotes all projects on this instance to Production on branch main. ${lead}`,
+				`This promotes all projects on this instance to Production. ${lead}`,
 			);
 			expect(dialog.querySelector('[data-slot="dialog-body"]')).not.toHaveTextContent(
 				'This promotes all projects on this instance',
