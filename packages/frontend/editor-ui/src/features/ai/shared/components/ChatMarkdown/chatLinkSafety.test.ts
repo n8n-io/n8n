@@ -24,6 +24,8 @@ describe('createChatLinkSafetyPlugin', () => {
 		'[Policy](./policy.md)',
 		'[Policy](../policy.md)',
 		'[Policy](unknown:policy)',
+		'[Policy](HTTPS://example.com)',
+		'[Policy](data:image/png;base64,AA)',
 	])('renders %s as its text without a link', (content) => {
 		expect(render(content)).toBe('<p>Policy</p>\n');
 	});
@@ -55,6 +57,12 @@ describe('createChatLinkSafetyPlugin', () => {
 	it('keeps a resource link when the renderer resolves resource links', () => {
 		expect(render('[Flow](n8n-resource://workflow/abc)', { keepResourceLinks: true })).toBe(
 			'<p><a href="n8n-resource://workflow/abc">Flow</a></p>\n',
+		);
+	});
+
+	it('renders a resource link with an uppercase scheme as its text', () => {
+		expect(render('[Flow](N8N-RESOURCE://workflow/abc)', { keepResourceLinks: true })).toBe(
+			'<p>Flow</p>\n',
 		);
 	});
 });

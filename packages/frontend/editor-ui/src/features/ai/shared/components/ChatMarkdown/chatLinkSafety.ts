@@ -1,20 +1,25 @@
 import type MarkdownIt from 'markdown-it';
 import type { StateCore, Token } from 'markdown-it';
+import { cssFilter, safeAttrValue } from 'xss';
 
-/**
- * Addresses that the sanitizer keeps and that work from any chat page. The sanitizer
- * also keeps `./` and `../`, but the browser resolves them against the chat page.
- */
-const WORKING_HREF = /^(https?:|mailto:|tel:|ftp:\/\/|#|\/)/i;
-const RESOURCE_HREF = /^n8n-resource:\/\//i;
+/** The sanitizer keeps these, but the browser cannot open them from a chat page. */
+const UNREACHABLE_HREF = /^(\.\.?\/|data:)/;
+/** Case-sensitive, as the `ChatMarkdown` rewrite that resolves these links. */
+const RESOURCE_HREF = /^n8n-resource:\/\//;
+
+function isWorkingHref(href: string, keepResourceLinks: boolean): boolean {
+	if (keepResourceLinks && RESOURCE_HREF.test(href)) return true;
+	// The same check that N8nMarkdown applies to every link address
+	// Stryker disable next-line StringLiteral: xss checks `href` the same way for every tag
+	return safeAttrValue('a', 'href', href, cssFilter) !== '' && !UNREACHABLE_HREF.test(href);
+}
 
 function unwrapBrokenLinks(children: Token[], keepResourceLinks: boolean): Token[] {
 	// Stryker disable next-line BooleanLiteral: every link_close follows a link_open that sets it
 	let keepLink = true;
 	return children.filter((token) => {
 		if (token.type === 'link_open') {
-			const href = String(token.attrGet('href'));
-			keepLink = WORKING_HREF.test(href) || (keepResourceLinks && RESOURCE_HREF.test(href));
+			keepLink = isWorkingHref(String(token.attrGet('href')), keepResourceLinks);
 		}
 		if (token.type === 'link_open' || token.type === 'link_close') return keepLink;
 		return true;
