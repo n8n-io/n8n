@@ -42,10 +42,8 @@ import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { SANDBOX_PROVIDER_LABELS } from '../constants';
 import { useInstanceCredentialTest } from '../composables/useInstanceCredentialTest';
 import {
-	AWS_BEDROCK_CREDENTIAL_FIELDS,
-	AWS_BEDROCK_CREDENTIAL_TYPES,
-	CUSTOM_MODEL_ENDPOINT_CREDENTIAL_TYPE,
 	INSTANCE_AI_MODEL_PROVIDERS,
+	MODEL_CREDENTIAL_FORMS,
 	modelProviderForCredentialType,
 	INSTANCE_AI_CURATED_MODELS,
 	INSTANCE_AI_SANDBOX_PROVIDERS,
@@ -71,9 +69,6 @@ const SUCCESS_PAUSE_MS = TIME.SECOND * 1.5;
 const DEFAULT_MODEL_PROVIDER = INSTANCE_AI_MODEL_PROVIDERS[0]!;
 const DEFAULT_MODEL_NAME = INSTANCE_AI_CURATED_MODELS[DEFAULT_MODEL_PROVIDER.id][0] ?? '';
 type VerificationSuccess = Extract<InstanceAiVerificationResponse, { ok: true }>;
-type BedrockSignIn = (typeof AWS_BEDROCK_CREDENTIAL_TYPES)[number];
-/** The AWS (IAM) credential type leaves its keys optional, but Bedrock needs them */
-const AWS_KEY_FIELDS = ['accessKeyId', 'secretAccessKey'];
 const VERIFICATION_FAILURE_COPY: Record<InstanceAiVerificationFailure, BaseTextKey> = {
 	unauthorized: 'instanceAi.onboarding.verification.unauthorized',
 	forbidden: 'instanceAi.onboarding.verification.forbidden',
@@ -122,7 +117,8 @@ const failure = ref<InstanceAiVerificationFailure | null>(null);
 const failureDetail = ref<string | null>(null);
 const success = ref<VerificationSuccess | null>(null);
 const modelProvider = ref<InstanceAiModelProvider>('anthropic');
-const bedrockSignIn = ref<BedrockSignIn>(AWS_BEDROCK_CREDENTIAL_TYPES[0]);
+// The sign-in method of an option with more than one credential type. Empty means the first type.
+const chosenCredentialType = ref('');
 const modelApiKey = ref('');
 const modelName = ref<string>(DEFAULT_MODEL_NAME);
 const modelApiFormat = ref<InstanceAiModelApiFormat>('auto');
@@ -137,37 +133,42 @@ const hydratedModelProvider = ref<InstanceAiModelProvider | null>(null);
 const baseline = ref('');
 let hydrationGeneration = 0;
 
-// The custom and Bedrock options show the fields of a credential type instead of an API key
-const inlineCredentialType = computed(() => {
-	if (modelProvider.value === 'custom') return CUSTOM_MODEL_ENDPOINT_CREDENTIAL_TYPE;
-	if (modelProvider.value === 'aws-bedrock') return bedrockSignIn.value;
-	return undefined;
-});
-// The form holds the fields of that type, and the wizard saves them
-const inlineCredential = useCredentialForm({ mode: 'new', activeId: inlineCredentialType });
-
 const modelConfig = computed(
 	() =>
 		INSTANCE_AI_MODEL_PROVIDERS.find(({ id }) => id === modelProvider.value) ??
 		DEFAULT_MODEL_PROVIDER,
 );
-const modelConnectionLocked = computed(() => store.settings?.envManaged?.model?.provider === true);
-const inlineCredentialFields = computed(() =>
-	inlineCredential.credentialProperties.value.flatMap((field) => {
-		if (modelProvider.value !== 'aws-bedrock') {
-			// The domain restriction of a credential limits the HTTP Request node, which the Assistant does not use
-			return DOMAIN_RESTRICTION_FIELDS.some(({ name }) => name === field.name) ? [] : [field];
-		}
-		if (!AWS_BEDROCK_CREDENTIAL_FIELDS.has(field.name)) return [];
-		return AWS_KEY_FIELDS.includes(field.name) ? [{ ...field, required: true }] : [field];
-	}),
+// An option without an API key shows the fields of its credential type
+const inlineCredentialType = computed(() => {
+	const { placeholder, credentialTypes } = modelConfig.value;
+	if (placeholder !== undefined) return undefined;
+	return credentialTypes.find((type) => type === chosenCredentialType.value) ?? credentialTypes[0];
+});
+// The form holds the fields of that type, and the wizard saves them
+const inlineCredential = useCredentialForm({ mode: 'new', activeId: inlineCredentialType });
+const inlineCredentialForm = computed(() =>
+	inlineCredentialType.value ? MODEL_CREDENTIAL_FORMS[inlineCredentialType.value] : undefined,
 );
+
+const modelConnectionLocked = computed(() => store.settings?.envManaged?.model?.provider === true);
+const inlineCredentialFields = computed(() => {
+	const { fields, requiredFields = [] } = inlineCredentialForm.value ?? {};
+	return inlineCredential.credentialProperties.value.flatMap((field) => {
+		const shown = fields
+			? fields.includes(field.name)
+			: // The domain restriction of a credential limits the HTTP Request node, which the Assistant does not use
+				!DOMAIN_RESTRICTION_FIELDS.some(({ name }) => name === field.name);
+		if (!shown) return [];
+		return requiredFields.includes(field.name) ? [{ ...field, required: true }] : [field];
+	});
+});
 const inlineCredentialFilled = computed(() => {
 	const data = inlineCredential.credentialData.value;
+	const requiredFields = inlineCredentialForm.value?.requiredFields ?? [];
 	return (
 		inlineCredentialFields.value.length > 0 &&
 		inlineCredential.requiredPropertiesFilled.value &&
-		(inlineCredentialType.value !== 'aws' || AWS_KEY_FIELDS.every((name) => Boolean(data[name])))
+		requiredFields.every((name) => Boolean(data[name]))
 	);
 });
 const inlineCredentialEditable = computed(
@@ -176,13 +177,12 @@ const inlineCredentialEditable = computed(
 		!modelConnectionLocked.value &&
 		!selectedExistingCredentialId.value,
 );
-const bedrockSignInItems = computed<Array<{ value: BedrockSignIn; label: string }>>(() => [
-	{ value: 'aws', label: i18n.baseText('instanceAi.onboarding.model.bedrockSignIn.keys') },
-	{
-		value: 'awsAssumeRole',
-		label: i18n.baseText('instanceAi.onboarding.model.bedrockSignIn.role'),
-	},
-]);
+const signInItems = computed(() =>
+	modelConfig.value.credentialTypes.map((type) => {
+		const label = MODEL_CREDENTIAL_FORMS[type]?.label;
+		return { value: type, label: label ? i18n.baseText(label) : type };
+	}),
+);
 const modelNameLocked = computed(() => store.settings?.envManaged?.model?.model === true);
 const modelApiFormatLocked = computed(() => store.settings?.envManaged?.model?.apiFormat === true);
 // Only an OpenAI-compatible endpoint with its own URL has a choice of API format.
@@ -209,16 +209,9 @@ const modelApiFormatItems = computed<Array<{ value: InstanceAiModelApiFormat; la
 	],
 );
 const modelHint = computed(() => {
-	if (modelProvider.value === 'anthropic')
-		return i18n.baseText('instanceAi.onboarding.model.anthropicHint');
-	if (modelProvider.value === 'aws-bedrock')
-		return i18n.baseText('instanceAi.onboarding.model.bedrockModelHint');
-	return undefined;
+	const key = modelConfig.value.modelHint;
+	return key ? i18n.baseText(key) : undefined;
 });
-// A Bedrock model is called by the ID of a model or of an inference profile
-const modelNamePlaceholder = computed(() =>
-	modelProvider.value === 'aws-bedrock' ? 'eu.anthropic.claude-opus-5-5' : 'qwen3-coder',
-);
 const modelOptions = computed(() =>
 	modelConnectionLocked.value
 		? getAllInstanceAiModelOptions(store.modelCatalog, modelName.value)
@@ -298,7 +291,7 @@ const showExistingCredentialSelect = computed(
 function formSnapshot(): string {
 	return JSON.stringify({
 		modelProvider: modelProvider.value,
-		bedrockSignIn: bedrockSignIn.value,
+		inlineCredentialType: inlineCredentialType.value,
 		modelApiKey: modelApiKey.value,
 		inlineCredential: inlineCredential.credentialData.value,
 		modelName: modelName.value,
@@ -407,10 +400,6 @@ async function credentialData(
 	}
 }
 
-function isBedrockSignIn(type: string): type is BedrockSignIn {
-	return AWS_BEDROCK_CREDENTIAL_TYPES.some((signIn) => signIn === type);
-}
-
 function applyExistingCredential(credential: InstanceAiProviderConnection): void {
 	selectedExistingCredentialId.value = credential.id;
 	if (props.step === 'model') {
@@ -443,9 +432,10 @@ async function selectExistingCredential(value: unknown): Promise<void> {
 function setInlineCredential(saved: ICredentialDataDecryptedObject = {}): void {
 	// A saved credential also carries values that are not fields, such as its owner
 	const fields = new Set(inlineCredential.mergedProperties.value.map(({ name }) => name));
+	const values = inlineCredentialForm.value?.toFormData?.(saved) ?? saved;
 	inlineCredential.credentialData.value = Object.fromEntries(
 		// A saved empty secret comes back as a placeholder, which is not a value
-		Object.entries(saved).filter(
+		Object.entries(values).filter(
 			([name, value]) => fields.has(name) && value !== CREDENTIAL_EMPTY_VALUE,
 		),
 	);
@@ -459,7 +449,7 @@ async function hydrateModel(generation: number, rememberProvider = true): Promis
 	if (rememberProvider) hydratedModelProvider.value = null;
 	selectedExistingCredentialId.value = '';
 	modelProvider.value = 'anthropic';
-	bedrockSignIn.value = AWS_BEDROCK_CREDENTIAL_TYPES[0];
+	chosenCredentialType.value = '';
 	modelApiKey.value = '';
 	setInlineCredential();
 	modelName.value = store.settings?.modelName || DEFAULT_MODEL_NAME;
@@ -477,19 +467,16 @@ async function hydrateModel(generation: number, rememberProvider = true): Promis
 		if (rememberProvider) hydratedModelProvider.value = modelProvider.value;
 		return;
 	}
-	// The custom and Bedrock options take the names of their fields from the credential type
+	// The options without an API key take the names of their fields from the credential type
 	const [data] = await Promise.all([
 		credentialData(assigned.id),
 		credentialTypesLoad.whenSettled(),
 	]);
 	if (generation !== hydrationGeneration) return;
 	const url = readString(data, 'url');
-	if (assigned.type === CUSTOM_MODEL_ENDPOINT_CREDENTIAL_TYPE) {
-		modelProvider.value = 'custom';
-		setInlineCredential(data);
-	} else if (isBedrockSignIn(assigned.type)) {
-		modelProvider.value = 'aws-bedrock';
-		bedrockSignIn.value = assigned.type;
+	modelProvider.value = modelProviderForCredentialType(assigned.type) ?? 'openai';
+	if (inlineCredentialType.value) {
+		chosenCredentialType.value = assigned.type;
 		setInlineCredential(data);
 	} else if (assigned.type === 'openAiApi' && url) {
 		// Before the custom option had its own credential type, it saved an OpenAI credential with a URL.
@@ -500,7 +487,6 @@ async function hydrateModel(generation: number, rememberProvider = true): Promis
 		setInlineCredential({ url, authentication: hasKey ? 'bearer' : 'none' });
 	} else {
 		modelApiKey.value = readString(data, 'apiKey');
-		modelProvider.value = modelProviderForCredentialType(assigned.type) ?? 'openai';
 	}
 	if (rememberProvider) hydratedModelProvider.value = modelProvider.value;
 }
@@ -576,7 +562,7 @@ watch(
 watch(
 	[
 		modelProvider,
-		bedrockSignIn,
+		inlineCredentialType,
 		modelApiKey,
 		() => JSON.stringify(inlineCredential.credentialData.value),
 		modelName,
@@ -609,7 +595,7 @@ async function selectModelProvider(provider: unknown): Promise<void> {
 	}
 	selectedExistingCredentialId.value = '';
 	modelProvider.value = next.id;
-	bedrockSignIn.value = AWS_BEDROCK_CREDENTIAL_TYPES[0];
+	chosenCredentialType.value = '';
 	modelApiKey.value = '';
 	setInlineCredential();
 	modelName.value = INSTANCE_AI_CURATED_MODELS[next.id][0] ?? '';
@@ -617,12 +603,12 @@ async function selectModelProvider(provider: unknown): Promise<void> {
 	if (!inlineCredentialType.value) void store.loadModelCatalog();
 }
 
-function selectBedrockSignIn(value: unknown): void {
-	const next = AWS_BEDROCK_CREDENTIAL_TYPES.find((signIn) => signIn === value);
-	if (!next || next === bedrockSignIn.value) return;
+function selectSignIn(value: unknown): void {
+	const next = modelConfig.value.credentialTypes.find((type) => type === value);
+	if (!next || next === inlineCredentialType.value) return;
 	const current = inlineCredential.credentialData.value;
-	bedrockSignIn.value = next;
-	// Both types have the region and the endpoints, so their values stay
+	chosenCredentialType.value = next;
+	// The types of one option share fields, such as the region, so their values stay
 	setInlineCredential(current);
 }
 
@@ -663,21 +649,17 @@ function selectSearchProvider(provider: unknown): void {
 }
 
 function modelConnection(): InstanceAiConnectionUpdate {
-	if (modelProvider.value === 'custom') {
-		return {
-			type: CUSTOM_MODEL_ENDPOINT_CREDENTIAL_TYPE,
-			data: inlineCredential.credentialData.value,
-		};
-	}
-	if (modelProvider.value === 'aws-bedrock') {
-		// Only the shown fields go out, so a value typed for the other sign-in method is not saved
+	const type = inlineCredentialType.value;
+	if (type) {
 		const values = inlineCredential.credentialData.value;
+		if (!inlineCredentialForm.value?.fields) return { type, data: values };
+		// Only the shown fields go out, so a value typed for another sign-in method is not saved
 		const data = Object.fromEntries(
 			inlineCredentialFields.value.flatMap(({ name }) =>
 				name in values ? [[name, values[name]]] : [],
 			),
 		);
-		return { type: bedrockSignIn.value, data };
+		return { type, data };
 	}
 	const data: Record<string, unknown> = {};
 	if (modelApiKey.value.trim()) data.apiKey = modelApiKey.value.trim();
@@ -1029,19 +1011,19 @@ const stepLede = computed(() => {
 						</N8nInputLabel>
 
 						<N8nInputLabel
-							v-if="inlineCredentialEditable && modelProvider === 'aws-bedrock'"
+							v-if="inlineCredentialEditable && signInItems.length > 1"
 							:class="$style.compactLabel"
-							:label="i18n.baseText('instanceAi.onboarding.model.bedrockSignIn.label')"
-							input-name="assistant-model-bedrock-sign-in"
+							:label="i18n.baseText('instanceAi.onboarding.model.signIn.label')"
+							input-name="assistant-model-sign-in"
 						>
 							<N8nSelect2
-								id="assistant-model-bedrock-sign-in"
-								:model-value="bedrockSignIn"
-								:items="bedrockSignInItems"
+								id="assistant-model-sign-in"
+								:model-value="inlineCredentialType"
+								:items="signInItems"
 								size="large"
-								:aria-label="i18n.baseText('instanceAi.onboarding.model.bedrockSignIn.label')"
-								data-test-id="assistant-model-bedrock-sign-in"
-								@update:model-value="selectBedrockSignIn"
+								:aria-label="i18n.baseText('instanceAi.onboarding.model.signIn.label')"
+								data-test-id="assistant-model-sign-in"
+								@update:model-value="selectSignIn"
 							/>
 						</N8nInputLabel>
 
@@ -1056,9 +1038,9 @@ const stepLede = computed(() => {
 							@update="inlineCredential.onDataChange"
 						/>
 
-						<!-- An AWS credential signs in without an API key -->
+						<!-- An option without an API key shows no key field. A saved custom endpoint can hold a key, so it shows the masked key. -->
 						<N8nInputLabel
-							v-else-if="modelProvider !== 'aws-bedrock'"
+							v-else-if="modelConfig.placeholder !== undefined || modelProvider === 'custom'"
 							:class="$style.compactLabel"
 							:label="i18n.baseText('instanceAi.onboarding.model.apiKey')"
 							input-name="assistant-model-api-key"
@@ -1120,7 +1102,7 @@ const stepLede = computed(() => {
 								v-model="modelName"
 								class="ph-no-capture"
 								:disabled="modelNameLocked || readOnly"
-								:placeholder="modelNameLocked ? STATIC_SECRET_MASK : modelNamePlaceholder"
+								:placeholder="modelNameLocked ? STATIC_SECRET_MASK : modelConfig.modelPlaceholder"
 								:spellcheck="false"
 								:data-test-id="
 									surface === 'settings' ? 'n8n-agent-model-name-input' : 'assistant-model-name'
