@@ -5243,7 +5243,7 @@
 	"settings.context.collections.sandboxOff.askAdmin": "Ask an admin to set up a code sandbox.",
 	"settings.context.collections.sandboxOff.setUp": "Add sandbox",
 	"settings.context.collections.sandboxOff.enable": "Enable sandbox",
-	"settings.context.collections.files.uploadNeedsSandbox": "Needs a code sandbox",
+	"settings.context.collections.needsSandbox": "Needs a code sandbox",
 	"settings.context.collections.create.success": "Collection “{name}” created.",
 	"settings.context.collections.error.load": "Could not load collections",
 	"settings.context.collections.error.create": "Could not create collection",

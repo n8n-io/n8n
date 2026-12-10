@@ -71,9 +71,7 @@ const collection = ref<KnowledgeCollectionDto | null>(null);
 const uploading = ref(false);
 // Agents search collection files in the sandbox, so an upload without one would never be searched.
 const uploadDisabledReason = computed(() =>
-	sandboxConfigured.value
-		? undefined
-		: i18n.baseText('settings.context.collections.files.uploadNeedsSandbox'),
+	sandboxConfigured.value ? undefined : i18n.baseText('settings.context.collections.needsSandbox'),
 );
 const fileInput = useTemplateRef<HTMLInputElement>('fileInput');
 

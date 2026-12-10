@@ -132,6 +132,28 @@ describe('ToolRow', () => {
 			expect(getByTestId('tools-connection-row-summary')).toHaveTextContent('3 files');
 		});
 
+		it('disables only Add, with the reason in a tooltip, when the row has a reason', async () => {
+			const blocked = { ...collection, addDisabledReason: 'Needs a code sandbox' };
+			const { getByRole, findAllByText, emitted } = renderCollection(blocked);
+
+			const add = getByRole('button', { name: 'Add Customer support' });
+			expect(add).toHaveAttribute('aria-disabled', 'true');
+			await userEvent.hover(add);
+			expect(await findAllByText('Needs a code sandbox')).not.toHaveLength(0);
+
+			await userEvent.click(add);
+			expect(emitted('connect')).toBeUndefined();
+		});
+
+		it('keeps Remove usable on an added collection when the row has a reason', async () => {
+			const added = { ...collection, attached: true, addDisabledReason: 'Needs a code sandbox' };
+			const { getByTestId, emitted } = renderCollection(added);
+
+			await userEvent.click(getByTestId('tools-connection-row-remove'));
+
+			expect(emitted('disconnect')).toEqual([[added]]);
+		});
+
 		it('shows an added collection with a Remove action', async () => {
 			const added = { ...collection, attached: true };
 			const { getByTestId, emitted } = renderCollection(added);

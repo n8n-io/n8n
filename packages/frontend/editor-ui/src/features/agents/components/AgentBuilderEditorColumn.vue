@@ -25,7 +25,6 @@ import type {
 import type { ToolOpenTarget, ToolPickerMode } from './AgentCapabilitiesSection.types';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useIsCollectionsEnabled } from '@/features/shared/knowledge/useIsCollectionsEnabled';
-import { useIsKnowledgeSandboxConfigured } from '@/features/shared/knowledge/useIsKnowledgeSandboxConfigured';
 import { useAgentApprovalDestinationsEnabled } from '@/features/agents/composables/useAgentApprovalDestinationsEnabled';
 import { hitlConfigurationUpdates } from '../utils/hitlConfiguration';
 import type { AgentHitlContext } from './agent-hitl.types';
@@ -113,14 +112,9 @@ provideAgentPersonalisation(
 const isKnowledgeAdvancedExpanded = ref(false);
 const isMemoryViewAll = ref(false);
 const isCollectionsEnabled = useIsCollectionsEnabled();
-const isSandboxConfigured = useIsKnowledgeSandboxConfigured();
 // Collections link to a saved agent, and the full memory list replaces the Knowledge cards.
 const showCollectionsPanel = computed(
-	() =>
-		isCollectionsEnabled.value &&
-		isSandboxConfigured.value &&
-		!props.agentUnsaved &&
-		!isMemoryViewAll.value,
+	() => isCollectionsEnabled.value && !props.agentUnsaved && !isMemoryViewAll.value,
 );
 
 watch(

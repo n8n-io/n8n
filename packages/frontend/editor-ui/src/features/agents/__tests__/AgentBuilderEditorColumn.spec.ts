@@ -161,25 +161,6 @@ vi.mock('../components/AgentFilesPanel.vue', () => ({
 	},
 }));
 
-const collectionsEnabled = vi.hoisted(() => ({ value: false }));
-const sandboxConfigured = vi.hoisted(() => ({ value: true }));
-vi.mock('@/features/shared/knowledge/useIsCollectionsEnabled', async () => {
-	const { computed } = await import('vue');
-	return { useIsCollectionsEnabled: () => computed(() => collectionsEnabled.value) };
-});
-vi.mock('@/features/shared/knowledge/useIsKnowledgeSandboxConfigured', async () => {
-	const { computed } = await import('vue');
-	return { useIsKnowledgeSandboxConfigured: () => computed(() => sandboxConfigured.value) };
-});
-
-vi.mock('../components/AgentKnowledgeCollectionsPanel.vue', () => ({
-	default: {
-		name: 'AgentKnowledgeCollectionsPanel',
-		template: '<div data-testid="agent-collections-panel" />',
-		props: ['projectId', 'agentId', 'agentName', 'disabled'],
-	},
-}));
-
 vi.mock('../components/AgentMemoryEntriesPanel.vue', () => ({
 	default: {
 		name: 'AgentMemoryEntriesPanel',
@@ -684,30 +665,6 @@ describe('AgentBuilderEditorColumn', () => {
 				})
 				?.props('description'),
 		).toBe('agents.builder.files.titleTooltip');
-	});
-
-	describe('collections panel', () => {
-		beforeEach(() => {
-			collectionsEnabled.value = true;
-		});
-
-		afterEach(() => {
-			collectionsEnabled.value = false;
-			sandboxConfigured.value = true;
-		});
-
-		it.each([
-			{ sandbox: 'configured', configured: true, shown: true },
-			{ sandbox: 'not configured', configured: false, shown: false },
-		])(
-			'shows the collections panel with the sandbox $sandbox: $shown',
-			async ({ configured, shown }) => {
-				sandboxConfigured.value = configured;
-				const wrapper = await mountColumn({ activeMainTab: 'knowledge', agentUnsaved: false });
-
-				expect(wrapper.find('[data-testid="agent-collections-panel"]').exists()).toBe(shown);
-			},
-		);
 	});
 
 	it('keeps vector stores under the collapsed Advanced disclosure on the Knowledge tab', async () => {

@@ -15,6 +15,11 @@ configure({ testIdAttribute: 'data-testid' });
 const listAgentKnowledgeCollections = vi.fn();
 const addAgentKnowledgeCollection = vi.fn();
 const removeAgentKnowledgeCollection = vi.fn();
+const sandbox = vi.hoisted(() => ({ configured: true }));
+vi.mock('@/features/shared/knowledge/useIsKnowledgeSandboxConfigured', async () => {
+	const { computed } = await import('vue');
+	return { useIsKnowledgeSandboxConfigured: () => computed(() => sandbox.configured) };
+});
 vi.mock('@/features/agents/composables/useAgentApi', () => ({
 	listAgentKnowledgeCollections: async (...args: unknown[]) =>
 		await listAgentKnowledgeCollections(...args),
@@ -73,7 +78,12 @@ vi.mock('@/features/shared/toolsConnection/ToolsConnectionModal.vue', () => ({
 				<span data-testid="picker-tab-label">{{ categoryLabels?.project }}</span>
 				<slot v-if="items.length === 0" name="empty" />
 				<p data-testid="picker-no-results">{{ noResultsMessage }}</p>
-				<div v-for="item in items" :key="item.id" data-testid="picker-row">
+				<div
+					v-for="item in items"
+					:key="item.id"
+					data-testid="picker-row"
+					:data-add-disabled-reason="item.addDisabledReason"
+				>
 					<span>{{ item.title }}</span>
 					<span>{{ item.description }}</span>
 					<span>{{ item.summary }}</span>
@@ -161,6 +171,7 @@ function chipNames(result: Awaited<ReturnType<typeof render>>) {
 describe('AgentKnowledgeCollectionsPanel', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		sandbox.configured = true;
 		// The panel reads the list again after a change, so the mocks keep the server state.
 		let server = [collection('a', true), collection('b')];
 		const setOnServer = (id: string, usedByAgent: boolean) => {
@@ -208,6 +219,54 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 
 		expect(addAgentKnowledgeCollection).toHaveBeenCalledWith({}, 'project-1', 'agent-1', 'b');
 		expect(chipNames(result)).toEqual(['Collection a', 'Collection b']);
+	});
+
+	it('gives every picker row the sandbox reason while no sandbox is configured, and keeps remove working', async () => {
+		sandbox.configured = false;
+		const result = await render();
+		await userEvent.click(result.getByTestId('agent-collections-add'));
+
+		await waitFor(() => expect(result.getAllByTestId('picker-row')).toHaveLength(2));
+		for (const row of result.getAllByTestId('picker-row')) {
+			expect(row).toHaveAttribute(
+				'data-add-disabled-reason',
+				'settings.context.collections.needsSandbox',
+			);
+		}
+
+		await userEvent.click(result.getByTestId('picker-remove-a'));
+
+		expect(removeAgentKnowledgeCollection).toHaveBeenCalledWith({}, 'project-1', 'agent-1', 'a');
+	});
+
+	it('gives the picker rows no reason while a sandbox is configured', async () => {
+		const result = await render();
+		await userEvent.click(result.getByTestId('agent-collections-add'));
+
+		await waitFor(() => expect(result.getAllByTestId('picker-row')).toHaveLength(2));
+		for (const row of result.getAllByTestId('picker-row')) {
+			expect(row).not.toHaveAttribute('data-add-disabled-reason');
+		}
+	});
+
+	it('opens a new collection without adding it while no sandbox is configured', async () => {
+		sandbox.configured = false;
+		const open = vi.spyOn(window, 'open').mockReturnValue(null);
+		const result = await render({}, ['agent:update']);
+		await userEvent.click(result.getByTestId('agent-collections-add'));
+		await userEvent.click(await result.findByTestId('agent-collections-picker-create'));
+
+		await userEvent.click(result.getByTestId('collection-modal-emit-created'));
+
+		await waitFor(() =>
+			expect(open).toHaveBeenCalledWith(
+				'/projects/project-1/collections/new',
+				'_blank',
+				'noopener',
+			),
+		);
+		expect(addAgentKnowledgeCollection).not.toHaveBeenCalled();
+		open.mockRestore();
 	});
 
 	it('removes a collection from the picker', async () => {

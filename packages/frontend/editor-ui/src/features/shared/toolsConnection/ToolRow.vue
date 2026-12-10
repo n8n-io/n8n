@@ -366,6 +366,23 @@ function handleConnect() {
 				</span>
 				<template #content>{{ item.disabledReason }}</template>
 			</N8nTooltip>
+			<N8nTooltip
+				v-else-if="item.kind === 'collection' && !item.attached && item.addDisabledReason"
+				as-child
+				:content="item.addDisabledReason"
+				placement="top"
+			>
+				<N8nButton
+					variant="outline"
+					size="small"
+					disabled
+					focusable-when-disabled
+					:aria-label="connectAriaLabel"
+					data-test-id="tools-connection-row-attach"
+				>
+					{{ connectLabel ?? i18n.baseText('generic.add') }}
+				</N8nButton>
+			</N8nTooltip>
 			<N8nButton
 				v-else-if="(item.kind === 'skill' || item.kind === 'collection') && !item.attached"
 				ref="addRef"
