@@ -4,6 +4,7 @@ import type {
 	ClaimableFilter,
 	ClaimableLease,
 	HeldLeaseToken,
+	LeaseHoldEnding,
 	LeaseKindRepository,
 	LeaseRepository,
 	LeaseSessionRepository,
@@ -11,7 +12,7 @@ import type {
 } from '@n8n/db';
 import type { Lease } from '@n8n/leases';
 
-import { backoffSeconds } from './claim-backoff';
+import { backoffSeconds, jitteredRuntimeBackoffSeconds } from './claim-backoff';
 import type { LeaseTransaction } from './durable-lease.service';
 import { HeldLease } from './held-lease';
 import type { LeaseSessionListener, SessionClock } from './lease-session-manager';
@@ -28,6 +29,7 @@ export interface LeaseClaimerDeps {
 		| 'heldLeaseCheckTimeoutMs'
 		| 'backoffBaseSeconds'
 		| 'backoffMaxSeconds'
+		| 'runtimeBackoffSeconds'
 	>;
 	leases: LeaseRepository;
 	kinds: LeaseKindRepository;
@@ -231,15 +233,38 @@ export class LeaseClaimer implements LeaseSessionListener {
 		track(this.holdersInFlight, this.runHolder(lease));
 	}
 
+	private endingOf(lease: HeldLease, threw: boolean, message: string): LeaseHoldEnding {
+		const { endReason } = lease;
+		if (!lease.isReady) {
+			if (endReason === 'lost' || endReason === 'shutdown') return { type: 'start-given-back' };
+			return { type: 'start-failed', error: threw ? message : 'Holder returned before ready' };
+		}
+		if (endReason === undefined && threw) {
+			return {
+				type: 'run-failed',
+				error: message,
+				backoffSeconds: jitteredRuntimeBackoffSeconds(
+					this.deps.config.runtimeBackoffSeconds,
+					Math.random(),
+				),
+			};
+		}
+		return { type: 'released' };
+	}
+
 	private async runHolder(lease: HeldLease): Promise<void> {
 		const { kind, hold, leases, logger } = this.deps;
+		let threw = false;
+		let message = '';
 		try {
 			await hold(lease);
 		} catch (error) {
+			threw = true;
+			message = error instanceof Error ? error.message : String(error);
 			logger.warn('Lease holder failed', { kind, key: lease.key, error });
 		}
 		try {
-			await leases.releaseIfStillHeld(lease.fence, { type: 'released' }, {});
+			await leases.releaseIfStillHeld(lease.fence, this.endingOf(lease, threw, message), {});
 		} catch (error) {
 			logger.warn('Failed to release lease', { kind, key: lease.key, error });
 		}
