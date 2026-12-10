@@ -21,7 +21,7 @@ describe('N8nEmptyState', () => {
 				buttonVariant: 'solid',
 			},
 			global: {
-				stubs: ['N8nHeading', 'N8nText', 'N8nButton', 'N8nCallout', 'N8nTooltip'],
+				stubs: ['N8nText', 'N8nButton', 'N8nCallout', 'N8nTooltip'],
 			},
 		});
 		expect(wrapper.html()).toMatchSnapshot();
@@ -37,15 +37,27 @@ describe('N8nEmptyState', () => {
 				buttonVariant: 'solid',
 			},
 			global: {
-				stubs: ['N8nHeading', 'N8nText', 'N8nButton', 'N8nCallout', 'N8nIcon', 'N8nTooltip'],
+				stubs: ['N8nText', 'N8nButton', 'N8nCallout', 'N8nIcon', 'N8nTooltip'],
 			},
 		});
 		expect(wrapper.html()).toMatchSnapshot();
 	});
 
+	describe('border', () => {
+		it('should show the border by default', () => {
+			const wrapper = render(N8nEmptyState, { props: { heading: 'Headline' } });
+			expect(wrapper.getByTestId('empty-state')).not.toHaveClass('hideBorder');
+		});
+
+		it('should hide the border when hideBorder is true', () => {
+			const wrapper = render(N8nEmptyState, { props: { heading: 'Headline', hideBorder: true } });
+			expect(wrapper.getByTestId('empty-state')).toHaveClass('hideBorder');
+		});
+	});
+
 	describe('small size', () => {
 		// The tooltip stays real: its stub drops the button that it wraps.
-		const stubs = ['N8nHeading', 'N8nText', 'N8nButton', 'N8nCallout', 'N8nIcon'];
+		const stubs = ['N8nText', 'N8nButton', 'N8nCallout', 'N8nIcon'];
 
 		it('should render correctly', () => {
 			const wrapper = render(N8nEmptyState, {
@@ -77,12 +89,12 @@ describe('N8nEmptyState', () => {
 			expect(container.querySelector('n8n-button-stub')).toHaveAttribute('variant', 'solid');
 		});
 
-		it('should render the heading at medium size and the icon at 24px', () => {
+		it('should render the heading at md step and the icon at 24px', () => {
 			const { container } = render(N8nEmptyState, {
 				props: { size: 'small', heading: 'No matches', icon: { type: 'icon', value: 'search' } },
 				global: { stubs },
 			});
-			expect(container.querySelector('n8n-heading-stub')).toHaveAttribute('size', 'medium');
+			expect(container.querySelector('.heading n8n-text-stub')).toHaveAttribute('step', 'md');
 			expect(container.querySelector('n8n-icon-stub')).toHaveAttribute('size', '24');
 		});
 
@@ -94,7 +106,7 @@ describe('N8nEmptyState', () => {
 			expect(wrapper.emitted('click:button')).toHaveLength(1);
 		});
 
-		it('should keep the large button and the xlarge heading at the default size', () => {
+		it('should keep the large button and the xl heading at the default size', () => {
 			const { container } = render(N8nEmptyState, {
 				props: { heading: 'Headline', buttonText: 'Do something' },
 				global: { stubs },
@@ -102,7 +114,7 @@ describe('N8nEmptyState', () => {
 			const button = container.querySelector('n8n-button-stub');
 			expect(button).toHaveAttribute('size', 'large');
 			expect(button).toHaveAttribute('variant', 'solid');
-			expect(container.querySelector('n8n-heading-stub')).toHaveAttribute('size', 'xlarge');
+			expect(container.querySelector('.heading n8n-text-stub')).toHaveAttribute('step', 'xl');
 		});
 	});
 
@@ -126,7 +138,7 @@ describe('N8nEmptyState', () => {
 					heading: 'Connect assistants',
 				},
 				global: {
-					stubs: ['N8nHeading', 'N8nText', 'N8nButton', 'N8nCallout', 'N8nTooltip'],
+					stubs: ['N8nText', 'N8nButton', 'N8nCallout', 'N8nTooltip'],
 				},
 			});
 
@@ -149,7 +161,7 @@ describe('N8nEmptyState', () => {
 					},
 				},
 				global: {
-					stubs: ['N8nHeading', 'N8nText', 'N8nButton', 'N8nCallout', 'N8nTooltip'],
+					stubs: ['N8nText', 'N8nButton', 'N8nCallout', 'N8nTooltip'],
 				},
 			});
 
@@ -183,7 +195,7 @@ describe('N8nEmptyState', () => {
 					},
 				},
 				global: {
-					stubs: ['N8nHeading', 'N8nText', 'N8nButton', 'N8nCallout', 'N8nTooltip'],
+					stubs: ['N8nText', 'N8nButton', 'N8nCallout', 'N8nTooltip'],
 				},
 			});
 
@@ -218,7 +230,7 @@ describe('N8nEmptyState', () => {
 					},
 				},
 				global: {
-					stubs: ['N8nHeading', 'N8nText', 'N8nButton', 'N8nCallout', 'N8nTooltip'],
+					stubs: ['N8nText', 'N8nButton', 'N8nCallout', 'N8nTooltip'],
 				},
 			});
 

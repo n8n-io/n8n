@@ -1,3 +1,6 @@
+import type { NodeEgressFilter } from 'n8n-workflow';
+import { mock } from 'vitest-mock-extended';
+
 import { configureTransport } from '../../v2/utils';
 
 const { createTransport } = vi.hoisted(() => ({
@@ -17,6 +20,7 @@ describe('EmailSend transport configuration', () => {
 				secure: false,
 			},
 			{},
+			mock<NodeEgressFilter>(),
 		);
 
 		expect(createTransport).toHaveBeenCalledWith(

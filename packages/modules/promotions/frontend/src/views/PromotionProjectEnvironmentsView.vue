@@ -6,7 +6,6 @@ import {
 	N8nActionDropdown,
 	N8nBadge,
 	N8nButton,
-	N8nHeading,
 	N8nIcon,
 	N8nInput,
 	N8nInputLabel,
@@ -26,6 +25,7 @@ import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue';
 import { useRouter } from 'vue-router';
 
 import PromotionProjectEnvironmentsTable from '../components/PromotionProjectEnvironmentsTable.vue';
+import PromotionProjectLinkDialog from '../components/PromotionProjectLinkDialog.vue';
 import { usePromotionEnvironmentRemoval } from '../composables/usePromotionEnvironmentRemoval';
 import {
 	PROMOTIONS_PROJECT_ENVIRONMENT_ADD_VIEW,
@@ -51,6 +51,9 @@ const environments = ref<PromotionEnvironmentSummary[]>([]);
 const isLoading = ref(true);
 const loadError = ref(false);
 const removing = ref(false);
+const reloading = ref(false);
+const linking = ref<PromotionEnvironmentSummary>();
+let linkTrigger: Element | null = null;
 const search = ref('');
 const direction = ref<PromotionDirection>();
 
@@ -74,6 +77,12 @@ const rows = computed(() => {
 			),
 	);
 });
+
+const promoteProjectIds = computed(() =>
+	environments.value
+		.filter((environment) => environment.direction === 'promote')
+		.flatMap((environment) => environment.projects.map((project) => project.id)),
+);
 
 async function load() {
 	try {
@@ -109,6 +118,44 @@ function edit(environment: PromotionEnvironmentSummary) {
 	});
 }
 
+async function reloadEnvironments() {
+	reloading.value = true;
+	await load();
+	reloading.value = false;
+}
+
+async function focusAddButton() {
+	await nextTick();
+	addButton.value?.$el?.focus();
+}
+
+function openLinkDialog(environment: PromotionEnvironmentSummary) {
+	linkTrigger = document.activeElement;
+	linking.value = environment;
+}
+
+// The dialog restores focus while the reload still disables the Link button, so focus it again.
+async function onOutdated() {
+	const trigger = linkTrigger;
+	await reloadEnvironments();
+	await nextTick();
+	if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
+	else await focusAddButton();
+}
+
+async function onLinked(project: { name: string }) {
+	const environment = linking.value;
+	linking.value = undefined;
+	await reloadEnvironments();
+	toast.showMessage({
+		title: i18n.baseText('settings.promotions.projectEnvironments.link.toast.linked', {
+			interpolate: { project: project.name, environment: environment?.name ?? '' },
+		}),
+		type: 'success',
+	});
+	await focusAddButton();
+}
+
 async function remove(environment: PromotionEnvironmentSummary) {
 	const removed = await removeEnvironment(environment, () => (removing.value = true));
 	if (!removed) {
@@ -123,8 +170,7 @@ async function remove(environment: PromotionEnvironmentSummary) {
 		}),
 		type: 'success',
 	});
-	await nextTick();
-	addButton.value?.$el?.focus();
+	await focusAddButton();
 }
 </script>
 
@@ -236,9 +282,10 @@ async function remove(environment: PromotionEnvironmentSummary) {
 			v-else
 			:environments="rows"
 			:loading="isLoading"
-			:busy="removing"
+			:busy="removing || reloading"
 			@edit="edit"
 			@remove="remove"
+			@link="openLinkDialog"
 		>
 			<template v-if="!isLoading && rows.length === 0" #empty>
 				<div
@@ -246,9 +293,9 @@ async function remove(environment: PromotionEnvironmentSummary) {
 					:class="$style.empty"
 					data-test-id="promotion-project-environments-empty"
 				>
-					<N8nHeading tag="h2" size="medium" bold>
+					<N8nText tag="h2" step="md" bold>
 						{{ i18n.baseText('settings.promotions.projectEnvironments.empty') }}
-					</N8nHeading>
+					</N8nText>
 					<N8nText color="text-light">
 						{{ i18n.baseText('settings.promotions.projectEnvironments.empty.description') }}
 					</N8nText>
@@ -271,6 +318,16 @@ async function remove(environment: PromotionEnvironmentSummary) {
 				</N8nText>
 			</template>
 		</PromotionProjectEnvironmentsTable>
+		<PromotionProjectLinkDialog
+			v-if="linking"
+			open
+			:environment-id="linking.id"
+			:environment-name="linking.name"
+			:linked-project-ids="promoteProjectIds"
+			@update:open="linking = undefined"
+			@linked="onLinked"
+			@outdated="onOutdated"
+		/>
 	</N8nSettingsLayout>
 </template>
 

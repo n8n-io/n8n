@@ -74,7 +74,6 @@ vi.mock('@n8n/design-system', () => ({
 	N8nDialogHeader: { template: '<div><slot /></div>' },
 	N8nDialogBody: { template: '<div><slot /></div>' },
 	N8nDialogTitle: { template: '<div><slot /></div>' },
-	N8nHeading: { template: '<h2><slot /></h2>', props: ['size'] },
 	N8nIcon: { template: '<span />', props: ['icon', 'size'] },
 	N8nIconButton: {
 		template: '<button><slot /></button>',
@@ -82,8 +81,10 @@ vi.mock('@n8n/design-system', () => ({
 	},
 	N8nSegmentControl: { template: '<div />', props: ['modelValue', 'options'] },
 	N8nScrollArea: { template: '<div><slot /></div>', props: ['maxHeight', 'type'] },
-	N8nSwitch: { template: '<button data-test-id="agent-memory-toggle"></button>' },
-	N8nSwitch2: { template: '<button />', props: ['modelValue', 'disabled'] },
+	N8nSwitch: {
+		template: '<button data-test-id="agent-memory-toggle"></button>',
+		props: ['modelValue', 'disabled'],
+	},
 	N8nText: { template: '<span><slot /></span>', props: ['tag', 'bold', 'size', 'color'] },
 	N8nTabs: {
 		name: 'N8nTabs',
@@ -301,6 +302,7 @@ async function mountColumn(
 			agentFiles: [],
 			agentFilesLoading: false,
 			agentFilesUploading: false,
+			loadAgentFileContent: vi.fn(),
 			knowledgeBaseEnabled: overrides.knowledgeBaseEnabled ?? true,
 			appliedSkills: [],
 			connectedTriggers: [],

@@ -94,7 +94,7 @@ it goes through the adapter:
 
 - `teams-manifest.service.test.ts` validates the generated manifest against
   Microsoft's published schema, vendored at
-  `platforms/teams/__tests__/fixtures/MicrosoftTeams.schema.v1.16.json` so the
+  `platforms/teams/__tests__/fixtures/MicrosoftTeams.schema.v1.25.json` so the
   test needs no network. The schema is **draft-04**, hence `ajv-draft-04`. Icon
   checks decode the bundled PNGs with `node:zlib` rather than adding a decoder.
 - `teams-credential-check.service.test.ts` asserts the shape of the token

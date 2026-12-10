@@ -2169,10 +2169,16 @@ describe('AgentExecutionService', () => {
 			);
 			agentExecutionRepository.findLatestStatusesByThreadIds.mockResolvedValue(
 				new Map([
-					[recoveredThread.id, 'success'],
-					[cleanThread.id, 'success'],
-					[runningThread.id, 'running'],
-					[errorThread.id, 'error'],
+					[recoveredThread.id, { status: 'success', timeline: null }],
+					[cleanThread.id, { status: 'success', timeline: null }],
+					[
+						runningThread.id,
+						{
+							status: 'running',
+							timeline: [{ type: 'reasoning', content: 'Private reasoning', timestamp: 1 }],
+						},
+					],
+					[errorThread.id, { status: 'error', timeline: null }],
 				]),
 			);
 
@@ -2189,12 +2195,14 @@ describe('AgentExecutionService', () => {
 					id: cleanThread.id,
 					failureSummary: null,
 					status: 'succeeded',
+					latestActivity: null,
 					canContinueInPreview: false,
 				}),
 				expect.objectContaining({
 					id: runningThread.id,
 					failureSummary: null,
 					status: 'running',
+					latestActivity: { type: 'reasoning' },
 					canContinueInPreview: false,
 				}),
 				expect.objectContaining({ id: emptyThread.id, failureSummary: null, status: null }),
@@ -2206,6 +2214,49 @@ describe('AgentExecutionService', () => {
 				}),
 			]);
 		});
+
+		it.each([
+			{ previewOnly: false, latestActivity: { type: 'reasoning' } },
+			{ previewOnly: true, latestActivity: null },
+		])(
+			'loads running timelines only for full lists (previewOnly: $previewOnly)',
+			async ({ previewOnly, latestActivity }) => {
+				const runningThread = makeThread({ id: 'thread-running' });
+				agentExecutionThreadRepository.findByProjectIdPaginated.mockResolvedValue({
+					threads: [runningThread],
+					nextCursor: null,
+				});
+				agentExecutionRepository.findFirstUserMessageByThreadIds.mockResolvedValue(new Map());
+				agentExecutionRepository.findFirstSourceByThreadIds.mockResolvedValue(new Map());
+				agentExecutionRepository.findFailureSummariesByThreadIds.mockResolvedValue(new Map());
+				agentExecutionRepository.findLatestStatusesByThreadIds.mockImplementation(
+					async (_threadIds, { includeTimeline = true } = {}) =>
+						new Map([
+							[
+								runningThread.id,
+								{
+									status: 'running',
+									timeline: includeTimeline
+										? [{ type: 'reasoning', content: 'Thinking', timestamp: 1 }]
+										: null,
+								},
+							],
+						]),
+				);
+
+				const result = await service.getThreads('project-1', 'agent-1', 'user-1', 20, undefined, {
+					previewOnly,
+				});
+
+				expect(agentExecutionRepository.findLatestStatusesByThreadIds).toHaveBeenCalledWith(
+					[runningThread.id],
+					{ includeTimeline: !previewOnly },
+				);
+				expect(result.threads).toEqual([
+					expect.objectContaining({ id: runningThread.id, status: 'running', latestActivity }),
+				]);
+			},
+		);
 	});
 
 	describe('findFirstMessagePreviews', () => {

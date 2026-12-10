@@ -160,7 +160,7 @@ Each point hands its check a different context. The types are in
 | ------------------- | -------------------------- | ---------------------------------------------------------------------------------------- |
 | `workflowSave`      | `WorkflowSaveContext`      | `workflow`, `storedWorkflow` (`null` for a create), `projectId`                          |
 | `workflowPublish`   | `WorkflowPublishContext`   | `workflow`, `projectId`                                                                  |
-| `executionAdmission` | `ExecutionAdmissionContext` | `artifact` (`kind`, `id`, `name`), `projectId`, `mode`, `source` (`null` for a regular run), `engine` (`v1` or `v2`) |
+| `executionAdmission` | `ExecutionAdmissionContext` | `artifact` (`kind`, `id`, `name`), `projectId`, `projectType` (`personal`, `team`, or `null` when unknown), `mode`, `source` (`null` for a regular run), `engine` (`v1` or `v2`) |
 | `workflowStart`     | `WorkflowStartContext`     | `workflow`, `projectId`                                                                  |
 | `workflowTransfer`  | `WorkflowTransferContext`  | `workflow`, `targetProjectId` — the project it moves _into_, whose policy applies        |
 | `credentialSave`    | `CredentialSaveContext`    | `credential`, `storedCredential` (`null` for a create), `projectId`                      |
@@ -174,8 +174,8 @@ Each point hands its check a different context. The types are in
 `type`. The name and the data never reach a check.
 Every field is `readonly` — a check reads, it never writes.
 
-The `ExecutionAdmissionContext` fields map to an execution ledger row, but they
-are not a `LedgerFact`. To apply the shared counting rules in
+The `ExecutionAdmissionContext` fields, except `projectType`, map to an execution
+ledger row, but they are not a `LedgerFact`. To apply the shared counting rules in
 `@n8n/backend-services`, build the fact with `entityType: artifact.kind`,
 `mode: context.mode`, `source: context.source ?? 'none'`, `event: 'started'`,
 and `outcome: 'none'`. The context has no nodes.

@@ -94,6 +94,8 @@ function labelForKey(key: string): string {
 			return i18n.baseText('agentSessions.timeline.declined');
 		case 'error':
 			return i18n.baseText('agentSessions.timeline.error');
+		case 'guardrail':
+			return i18n.baseText('agentSessions.timeline.guardrail');
 		default:
 			return key;
 	}

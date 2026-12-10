@@ -454,6 +454,7 @@ void load();
 				v-model:selected="selected"
 				:discovery="discovery"
 				:scope-label="scopeLabel"
+				:project-id="source.projectId"
 				:disabled="saving || isProtectedInstance"
 				:disabled-skill-keys="disabledImportKeys"
 				@preview="previewKey = $event"

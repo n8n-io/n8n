@@ -16,6 +16,11 @@ import {
 } from 'n8n-workflow';
 
 import { getRequiredApiKey } from '@utils/helpers';
+import {
+	bearerAuthHeaders,
+	getOpenAiClientIdentity,
+	withoutHostEnvHeaders,
+} from '@utils/host-env-guard';
 import { MODEL_SELECTION_HINT } from '@utils/model-builder-hints';
 
 import type { OpenAICompatibleCredential } from '../../../types/types';
@@ -255,11 +260,12 @@ export class LmChatDeepSeek implements INodeType {
 
 		const timeout = options.timeout;
 		const configuration: ClientOptions = {
-			baseURL: credentials.url,
-			fetch: aiClientFetch,
+			baseURL: credentials.url || 'https://api.deepseek.com',
+			fetch: withoutHostEnvHeaders(aiClientFetch, bearerAuthHeaders(credentials.apiKey)),
+			...getOpenAiClientIdentity(),
 			fetchOptions: {
 				dispatcher: getProxyAgent(
-					credentials.url,
+					credentials.url || 'https://api.deepseek.com',
 					{
 						headersTimeout: timeout,
 						bodyTimeout: timeout,

@@ -19,6 +19,10 @@ export class FoldStepRegistry {
 		this.steps.set(step.name, step);
 	}
 
+	get(name: string): ExecutionLedgerFoldStep | undefined {
+		return this.steps.get(name);
+	}
+
 	getAll(): readonly ExecutionLedgerFoldStep[] {
 		return [...this.steps.values()];
 	}
