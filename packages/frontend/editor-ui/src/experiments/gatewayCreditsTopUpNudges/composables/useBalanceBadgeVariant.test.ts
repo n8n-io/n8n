@@ -63,6 +63,7 @@ describe('useBalanceBadgeVariant', () => {
 			GATEWAY_CREDITS_SETTINGS_ITEM_ID,
 			itemComponent,
 		);
+		await nextTick();
 		expect(trackMock).not.toHaveBeenCalled();
 
 		aiGatewayStore.balance = 0.2;
@@ -82,6 +83,7 @@ describe('useBalanceBadgeVariant', () => {
 			GATEWAY_CREDITS_SETTINGS_ITEM_ID,
 			itemComponent,
 		);
+		await nextTick();
 		expect(trackMock).not.toHaveBeenCalled();
 
 		isRowVisible.value = true;
@@ -93,7 +95,7 @@ describe('useBalanceBadgeVariant', () => {
 		);
 	});
 
-	it('does not track the exposure for a row that is not a component', () => {
+	it('does not track the exposure for a row that is not a component', async () => {
 		mockedStore(useAiGatewayStore).balance = 0;
 
 		useBalanceBadgeVariant().trackExposureWhenLow()(
@@ -101,18 +103,20 @@ describe('useBalanceBadgeVariant', () => {
 			document.createElement('div'),
 		);
 
+		await nextTick();
 		expect(trackMock).not.toHaveBeenCalled();
 	});
 
-	it('does not track the exposure for another settings row', () => {
+	it('does not track the exposure for another settings row', async () => {
 		mockedStore(useAiGatewayStore).balance = 0;
 
 		useBalanceBadgeVariant().trackExposureWhenLow()('settings-users', itemComponent);
 
+		await nextTick();
 		expect(trackMock).not.toHaveBeenCalled();
 	});
 
-	it('does not track the exposure while the balance is fine', () => {
+	it('does not track the exposure while the balance is fine', async () => {
 		mockedStore(useAiGatewayStore).balance = 3;
 
 		useBalanceBadgeVariant().trackExposureWhenLow()(
@@ -120,6 +124,7 @@ describe('useBalanceBadgeVariant', () => {
 			itemComponent,
 		);
 
+		await nextTick();
 		expect(trackMock).not.toHaveBeenCalled();
 	});
 });

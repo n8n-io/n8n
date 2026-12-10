@@ -84,11 +84,17 @@ watch(applies, (value) => {
 
 // The run view builds a new ID array on each poll, so compare the IDs as a string.
 watch(
-	[() => props.isFinished, () => props.executionIds.join()],
-	async ([isFinished, idsKey]) => {
+	[() => props.isFinished, () => props.executionIds.join(), () => experimentStore.isInExperiment],
+	async ([isFinished, idsKey, isInExperiment]) => {
 		runCost.value = undefined;
 		isCostChecked.value = false;
-		if (!settingsStore.isAiGatewayEnabled || !isFinished || props.executionIds.length === 0) {
+		// Users outside the experiment make no usage requests.
+		if (
+			!settingsStore.isAiGatewayEnabled ||
+			!isInExperiment ||
+			!isFinished ||
+			props.executionIds.length === 0
+		) {
 			return;
 		}
 		const executionIds = props.executionIds;

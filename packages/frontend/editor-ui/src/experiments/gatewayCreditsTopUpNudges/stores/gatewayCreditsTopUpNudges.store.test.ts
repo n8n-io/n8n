@@ -63,6 +63,7 @@ describe('useGatewayCreditsTopUpNudgesStore', () => {
 			store.trackExposure('canvas_run_toast');
 
 			expect(store.shouldShowNudges).toBe(false);
+			expect(store.isInExperiment).toBe(false);
 			expect(trackMock).not.toHaveBeenCalled();
 		},
 	);

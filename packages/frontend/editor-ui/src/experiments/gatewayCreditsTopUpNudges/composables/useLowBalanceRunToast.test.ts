@@ -172,6 +172,27 @@ describe('useLowBalanceRunToast', () => {
 		expect(handles[0].close).not.toHaveBeenCalled();
 	});
 
+	it('titles the toast for an empty balance', async () => {
+		mockedStore(useAiGatewayStore).balance = 0;
+
+		await useLowBalanceRunToast().showIfLowBalance(run);
+
+		expect(lastToast()?.title).toBe('No Gateway credits left');
+	});
+
+	it('closes the earlier toast when a later run leaves the balance fine', async () => {
+		const aiGatewayStore = mockedStore(useAiGatewayStore);
+		aiGatewayStore.balance = 0.2;
+		const { showIfLowBalance } = useLowBalanceRunToast();
+		await showIfLowBalance(run);
+
+		// The user topped up before the next run.
+		aiGatewayStore.balance = 20;
+
+		expect(await showIfLowBalance(run)).toBe(false);
+		expect(handles[0].close).toHaveBeenCalledTimes(1);
+	});
+
 	it('replaces the previous toast instead of stacking a second one', async () => {
 		mockedStore(useAiGatewayStore).balance = 0.2;
 		const { showIfLowBalance } = useLowBalanceRunToast();

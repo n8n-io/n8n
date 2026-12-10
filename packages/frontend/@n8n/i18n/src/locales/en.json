@@ -3394,6 +3394,7 @@
 	"aiGateway.wallet.balanceRemaining": "{balance} left",
 	"aiGateway.wallet.noCredits": "No credits",
 	"aiGateway.lowBalanceToast.title": "Running low on Gateway credits",
+	"aiGateway.lowBalanceToast.title.empty": "No Gateway credits left",
 	"aiGateway.lowBalanceToast.message": "You have {balance} left.",
 	"aiGateway.lowBalanceToast.message.withRunCost": "This run used {cost}. You have {balance} left.",
 	"aiGateway.lowBalanceToast.message.withRunsLeft": "You have {balance} left, enough for about {count} more run. | You have {balance} left, enough for about {count} more runs.",

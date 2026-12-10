@@ -62,7 +62,10 @@ export function useLowBalanceRunToast() {
 	 */
 	async function showIfLowBalance(run: { executionId: string; workflowId: string }) {
 		const { balance } = aiGatewayStore;
-		if (balance === undefined || getBalanceLevel(balance) === 'ok') {
+		const level = getBalanceLevel(balance);
+		if (balance === undefined || level === undefined || level === 'ok') {
+			// A top-up since the last run makes its warning out of date.
+			closeToast();
 			return false;
 		}
 
@@ -77,7 +80,11 @@ export function useLowBalanceRunToast() {
 		const handle = toast.showMessage({
 			type: 'warning',
 			duration: 0,
-			title: i18n.baseText('aiGateway.lowBalanceToast.title'),
+			title: i18n.baseText(
+				level === 'empty'
+					? 'aiGateway.lowBalanceToast.title.empty'
+					: 'aiGateway.lowBalanceToast.title',
+			),
 			message: h('div', [
 				h('p', getMessage(balance, runCost, averageRunCost)),
 				h(TopUpButton, {

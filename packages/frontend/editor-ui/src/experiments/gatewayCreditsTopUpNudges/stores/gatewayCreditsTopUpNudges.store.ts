@@ -72,7 +72,11 @@ export const useGatewayCreditsTopUpNudgesStore = defineStore(
 			placements.forEach(trackExposure);
 		});
 
+		/** False when the flag is off for the user or not loaded yet. */
+		const isInExperiment = computed(() => experimentVariant.value !== null);
+
 		return {
+			isInExperiment,
 			shouldShowNudges,
 			trackExposure,
 		};

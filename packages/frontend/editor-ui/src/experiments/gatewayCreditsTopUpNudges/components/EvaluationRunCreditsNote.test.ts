@@ -1,6 +1,7 @@
 import type { AiGatewayUsageEntry } from '@n8n/api-types';
 import { createTestingPinia } from '@pinia/testing';
 import { flushPromises } from '@vue/test-utils';
+import { ref, unref, type Ref } from 'vue';
 import userEvent from '@testing-library/user-event';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -62,13 +63,14 @@ function setUp({
 	nodes = [gatewayNode],
 }: {
 	balance?: number;
-	variant?: string;
+	/** A ref lets a test change the variant later, as PostHog does when the flags load. */
+	variant?: string | Ref<string | undefined>;
 	isFinished?: boolean;
 	nodes?: ReturnType<typeof createTestNode>[];
 } = {}) {
 	const pinia = createTestingPinia({ stubActions: false });
 	mockedStore(useSettingsStore).isAiGatewayEnabled = true;
-	mockedStore(usePostHog).getVariant.mockReturnValue(variant);
+	mockedStore(usePostHog).getVariant.mockImplementation(() => unref(variant));
 	const aiGatewayStore = mockedStore(useAiGatewayStore);
 	aiGatewayStore.fetchWallet.mockResolvedValue();
 	aiGatewayStore.balance = balance;
@@ -225,6 +227,19 @@ describe('EvaluationRunCreditsNote', () => {
 
 		expect(queryByTestId('ai-gateway-evaluation-run-note')).not.toBeInTheDocument();
 		expect(trackMock).toHaveBeenCalledTimes(1);
+	});
+
+	it('reads the usage only once the user is in the experiment', async () => {
+		const variant = ref<string>();
+		const { getByText } = setUp({ variant });
+		await flushPromises();
+		expect(getGatewayUsage).not.toHaveBeenCalled();
+
+		// The flag loads later and puts the user in the experiment.
+		variant.value = 'variant';
+		await flushPromises();
+
+		expect(getByText('This run used $3.80 of Gateway credits')).toBeInTheDocument();
 	});
 
 	it('does not read the usage while the run is in progress', async () => {
