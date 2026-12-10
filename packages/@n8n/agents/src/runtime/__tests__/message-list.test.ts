@@ -771,9 +771,7 @@ describe('AgentMessageList — observation masking', () => {
 
 		// The run suspends for approval: the checkpoint is JSON, and the resumed run
 		// reloads history from the store, which already holds the suspended step.
-		const restored = AgentMessageList.deserialize(
-			JSON.parse(JSON.stringify(list.serialize())) as ReturnType<typeof list.serialize>,
-		);
+		const restored = AgentMessageList.deserialize(structuredClone(list.serialize()));
 		restored.refreshHistory([
 			dbMsgWithId('m1', 'observed question', at(1)),
 			earlierRun,
