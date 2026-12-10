@@ -86,6 +86,7 @@ const i18n = useI18n();
 					:description="item.description"
 				>
 					<template #title>
+						<!-- N8nItem makes a plain title button the click target for the whole item. -->
 						<button
 							type="button"
 							:data-test-id="`assistant-setup-checklist-${item.id}`"

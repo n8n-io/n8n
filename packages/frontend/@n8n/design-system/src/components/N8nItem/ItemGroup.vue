@@ -37,7 +37,7 @@ provide(itemGroupContextKey, {
 	margin: 0;
 	padding: 0;
 	list-style: none;
-	border: var(--border-width, 1px) solid var(--border-color);
+	border: var(--border-width) solid var(--border-color);
 	border-radius: var(--radius--xs);
 	background-color: var(--background--surface);
 	background-clip: padding-box;
@@ -54,7 +54,7 @@ provide(itemGroupContextKey, {
 	position: absolute;
 	inset-block-start: 0;
 	inset-inline: 0;
-	height: 1px;
+	height: var(--border-width);
 	background: var(--border-color--subtle);
 	pointer-events: none;
 }

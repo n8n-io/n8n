@@ -88,6 +88,7 @@ watch(() => [descriptionRef.value, props.description, descriptionLines.value], m
 						ref="descriptionRef"
 						:class="$style.description"
 						:style="{ '--item--description-lines': descriptionLines }"
+						:data-truncated="isDescriptionTruncated || undefined"
 						data-test-id="item-description"
 					>
 						<slot name="description">
@@ -109,6 +110,7 @@ watch(() => [descriptionRef.value, props.description, descriptionLines.value], m
 </template>
 
 <style lang="scss" module>
+@use '../../css/mixins/focus';
 @use '../../css/mixins/utils';
 
 .item {
@@ -117,7 +119,6 @@ watch(() => [descriptionRef.value, props.description, descriptionLines.value], m
 	width: 100%;
 	box-sizing: border-box;
 	padding-inline: var(--n8n-item--spacing-inline, var(--spacing--sm));
-	transition: background-color 0.1s ease-in-out;
 }
 
 .horizontal {
@@ -213,7 +214,9 @@ watch(() => [descriptionRef.value, props.description, descriptionLines.value], m
 	min-width: 0;
 }
 
+/* The auto margin keeps the actions at the end when the item has no content. */
 .horizontal .actions {
+	margin-inline-start: auto;
 	flex: 0 0 var(--n8n-item--actions-width, auto);
 	max-width: var(--n8n-item--actions-max-width, 50%);
 }
@@ -225,7 +228,7 @@ watch(() => [descriptionRef.value, props.description, descriptionLines.value], m
 
 .actionsOnHover {
 	opacity: 0;
-	transition: opacity 0.1s ease-in-out;
+	transition: opacity var(--duration--snappy) var(--easing--ease-out);
 }
 
 .item:hover .actionsOnHover,
@@ -258,8 +261,21 @@ watch(() => [descriptionRef.value, props.description, descriptionLines.value], m
 	}
 
 	&:has(.title :is(a[href], button):focus-visible) {
-		outline: var(--focus--border-width, 2px) solid var(--focus--border-color);
-		outline-offset: calc(-1 * var(--focus--border-width, 2px));
+		@include focus.focus-ring;
+		/* An inset ring, so the clipped overflow of a group does not cut it off. */
+		outline-offset: calc(-1 * var(--focus--border-width));
 	}
+}
+
+/* Actions with no control of their own, such as a value label, pass clicks to the stretched target. */
+.item:has(.title :is(a[href], button))
+	.actions:not(:has(a[href], button, input, select, textarea, [tabindex])) {
+	pointer-events: none;
+}
+
+/* A clamped description sits above the stretched target, so its tooltip can open. */
+.description[data-truncated] {
+	position: relative;
+	z-index: 1;
 }
 </style>

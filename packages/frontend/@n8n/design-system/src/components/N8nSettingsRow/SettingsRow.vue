@@ -291,6 +291,7 @@ function onActionClick(event: MouseEvent) {
 </template>
 
 <style lang="scss" module>
+@use '../../css/mixins/focus';
 @use '../../css/mixins/motion';
 
 // The expand/collapse motion: the shared settings-surface blur motion, whose
@@ -302,11 +303,6 @@ $expand-easing: motion.$blur-motion-easing;
 	position: relative;
 	width: 100%;
 	box-sizing: border-box;
-}
-
-.hoverable,
-.clickable {
-	transition: background-color 0.1s ease-in-out;
 }
 
 .hoverable:hover,
@@ -323,8 +319,8 @@ $expand-easing: motion.$blur-motion-easing;
 }
 
 .clickable:focus-visible {
-	outline: var(--focus--border-width, 2px) solid var(--focus--border-color);
-	outline-offset: calc(-1 * var(--focus--border-width, 2px));
+	@include focus.focus-ring;
+	outline-offset: calc(-1 * var(--focus--border-width));
 }
 
 /* The custom layout keeps the full padding of the old settings row. */
@@ -396,7 +392,7 @@ $expand-easing: motion.$blur-motion-easing;
 	position: absolute;
 	inset-block-start: 0;
 	inset-inline: 0;
-	height: 1px;
+	height: var(--border-width);
 	background: var(--border-color--subtle);
 }
 
@@ -412,7 +408,7 @@ $expand-easing: motion.$blur-motion-easing;
 	position: absolute;
 	bottom: 0;
 	inset-inline: 0;
-	height: 1px;
+	height: var(--border-width);
 	background: var(--border-color--subtle);
 }
 </style>
