@@ -1,17 +1,24 @@
 import type { IWorkflowBase } from 'n8n-workflow';
 
 /**
- * A fixed `id` keeps the recording valid: the Assistant reads the workflow ID from
- * the instance context, so the recorded tool calls carry it.
+ * The execution tests send the same edit request and differ only in the steps after it,
+ * so they share one recording. The workflow ID is fixed because the Assistant reads it
+ * from the instance context, and the recorded tool calls carry it.
  */
-export function seededExecutionWorkflow(
-	id: string,
-	name: string,
-	setNodeName: string,
-): Partial<IWorkflowBase> {
+export const EXECUTION_RECORDING_ANNOTATION = {
+	type: 'expectation-slug',
+	description: 'should-show-run-workflow-button-in-preview',
+};
+export const EXECUTION_WORKFLOW_ID = 'ExecRunButton001';
+export const EXECUTION_WORKFLOW_NAME = 'Run Button Visibility Workflow';
+export const EXECUTION_SET_NODE_NAME = 'run button visibility test';
+export const EXECUTION_EDIT_PROMPT = `Edit the existing workflow named "${EXECUTION_WORKFLOW_NAME}". Change the Set node named "${EXECUTION_SET_NODE_NAME}" so the "status" field value is exactly "ready". Do not create a new workflow. Save it only; do not run it after editing.`;
+
+export function seededExecutionWorkflow(): Partial<IWorkflowBase> {
+	const setNodeName = EXECUTION_SET_NODE_NAME;
 	return {
-		id,
-		name,
+		id: EXECUTION_WORKFLOW_ID,
+		name: EXECUTION_WORKFLOW_NAME,
 		active: false,
 		nodes: [
 			{
