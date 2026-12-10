@@ -5,26 +5,15 @@
 # each pin a plain string: the podman path of scripts/dockerize-n8n.mjs reads
 # them as text. To change n8nio/base or n8nio/node-pc, read docker/AGENTS.md.
 
-<<<<<<< HEAD
-variable "NODE_VERSION" { default = "26.13.0" }
-=======
 variable "NODE_VERSION" { default = "26.14.0" }
->>>>>>> b520711e (build: Update Node to 26.14.0 (#46877))
 
 # n8nio/base builds on these. The tag of each base is the Node version of its
 # DHI ref. The Node 24 base also supplies the node-patched-24 runtime.
 variable "DHI_REF" {
-<<<<<<< HEAD
-  default = "dhi.io/node:26.13.0-alpine3.24-dev@sha256:3e61a81f5d83780aff01cb2d8f2251698bf3fe7d522bef71a9656fa93333b504"
-}
-variable "DEBIAN_DHI_REF" {
-  default = "dhi.io/node:26.13.0-debian13-dev@sha256:6c7e2d41ac2cad140e61f765740708f5ab19ac3e734b3d56e029923cb11be4fd"
-=======
   default = "dhi.io/node:26.14.0-alpine3.24-dev@sha256:e6dc88b47aa160ead48c1c0cf4975a03bc7b83dd38ca443603c9fd17f28f3d86"
 }
 variable "DEBIAN_DHI_REF" {
   default = "dhi.io/node:26.14.0-debian13-dev@sha256:4625f13a07e66c9fde6cdc55c6d4f664dfdcd4071bf1139e3d863b9a39bed2cb"
->>>>>>> b520711e (build: Update Node to 26.14.0 (#46877))
 }
 variable "NODE_22_DHI_REF" {
   default = "dhi.io/node:22.23.4-alpine3.24-dev@sha256:6074fc885bbf6a1c707d16189076cd2b9d989095abfc4f3f973dac93455bdae5"
@@ -34,17 +23,10 @@ variable "NODE_24_DHI_REF" {
 }
 
 variable "BUILDER_IMAGE" {
-<<<<<<< HEAD
-  default = "node:26.13.0-alpine3.24@sha256:8996bb5821d62a8fd9bb27c1cb07462f3fdce6e47d640c6a881ead0b064ce216"
-}
-variable "DEBIAN_BUILDER_IMAGE" {
-  default = "node:26.13.0-trixie-slim@sha256:5adad64f9a1fca2d51972caa65983634c8a774eb300d72b20f7f2a0f60368072"
-=======
   default = "node:26.14.0-alpine3.24@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f"
 }
 variable "DEBIAN_BUILDER_IMAGE" {
   default = "node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389"
->>>>>>> b520711e (build: Update Node to 26.14.0 (#46877))
 }
 
 # Published by build-base-image.yml on master.
