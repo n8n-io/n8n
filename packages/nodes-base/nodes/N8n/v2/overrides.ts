@@ -141,6 +141,15 @@ export const overrides = {
 
 	getInsightsSummary: { exclude: 'Not reviewed yet' },
 
+	createLlmBudget: { exclude: 'Not reviewed yet' },
+	deleteLlmBudget: { exclude: 'Not reviewed yet' },
+	getLlmBudget: { exclude: 'Not reviewed yet' },
+	getLlmBudgetStatus: { exclude: 'Not reviewed yet' },
+	listLlmBudgets: { exclude: 'Not reviewed yet' },
+	updateLlmBudget: { exclude: 'Not reviewed yet' },
+
+	getCalls: { exclude: 'Not reviewed yet' },
+
 	createLogStreamingDestination: { exclude: 'Not reviewed yet' },
 	deleteLogStreamingDestination: { exclude: 'Not reviewed yet' },
 	getLogStreamingDestination: { exclude: 'Not reviewed yet' },

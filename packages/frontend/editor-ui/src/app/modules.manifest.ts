@@ -13,6 +13,7 @@ import { ContextModule } from '@/features/settings/context/module.descriptor';
 import { LogStreamingModule } from '@n8n/frontend-module-log-streaming/log-streaming.module';
 import { TypeAvailabilityPoliciesModule } from '@n8n/frontend-module-type-availability-policies';
 import { AppsModule } from '@n8n/frontend-module-apps';
+import { LlmUsageModule } from '@n8n/frontend-module-llm-usage';
 import { EngineV2Module } from '@n8n/frontend-module-engine-v2';
 import { HtmlDisplayModeModule } from '@n8n/frontend-module-html-display-mode';
 import { McpServersModule } from '@n8n/frontend-module-mcp-servers';
@@ -50,6 +51,7 @@ export const modules: FrontendModuleDescription[] = [
 	TypeAvailabilityPoliciesModule,
 	LogStreamingModule,
 	AppsModule,
+	LlmUsageModule,
 	EngineV2Module,
 	HtmlDisplayModeModule,
 	McpServersModule,

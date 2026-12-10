@@ -5,6 +5,7 @@ import type {
 	CredentialTransferContext,
 	EnforcementPoint,
 	ExecutionAdmissionContext,
+	LlmCallPolicyContext,
 	PolicyDecision,
 	WorkflowPublishContext,
 	WorkflowSaveContext,
@@ -25,6 +26,7 @@ type PolicyContexts = {
 	credentialTransfer: CredentialTransferContext;
 	credentialDecrypt: CredentialDecryptContext;
 	contentImport: ContentImportContext;
+	llmCall: LlmCallPolicyContext;
 };
 
 export type PolicyContext<Point extends EnforcementPoint> = PolicyContexts[Point];

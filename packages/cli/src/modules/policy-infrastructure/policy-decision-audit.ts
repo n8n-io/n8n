@@ -139,6 +139,8 @@ const AUDIT_TARGETS: {
 		'workflow' in ctx
 			? workflowTarget(ctx.workflow.id, ctx.workflow, ctx.projectId)
 			: credentialTarget(ctx.credential.id, ctx.credential.type, ctx.projectId),
+	llmCall: ({ agentId, workflowId, projectId }) =>
+		agentId ? { agentId, projectId } : { workflowId, projectId },
 };
 
 export type DecisionAuditInput<Point extends EnforcementPoint> = {

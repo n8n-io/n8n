@@ -53,6 +53,7 @@ export const MODULE_NAMES = [
 	'knowledge',
 	'execution-limits',
 	'execution-ledger',
+	'llm-usage',
 	'mcp-servers',
 	'durable-leases',
 ] as const;

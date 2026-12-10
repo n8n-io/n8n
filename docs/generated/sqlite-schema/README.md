@@ -125,6 +125,8 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [lease](lease.md) | 15 |  | table |
 | [lease_kind](lease_kind.md) | 7 |  | table |
 | [lease_session](lease_session.md) | 7 |  | table |
+| [llm_budget](llm_budget.md) | 14 |  | table |
+| [llm_usage](llm_usage.md) | 27 |  | table |
 | [mcp_registry_server](mcp_registry_server.md) | 7 |  | table |
 | [mcp_server](mcp_server.md) | 9 |  | table |
 | [mcp_server_block](mcp_server_block.md) | 4 |  | table |
@@ -1779,6 +1781,51 @@ erDiagram
   varchar id PK
   INTEGER leaseDurationSeconds
   varchar_24_ leaseKind FK
+}
+"llm_budget" {
+  varchar_16_ action
+  datetime_3_ createdAt
+  boolean enabled
+  varchar_255_ externalId
+  varchar_36_ id PK
+  REAL limitAmount
+  varchar_32_ managedBy
+  varchar_16_ metric
+  varchar_128_ name
+  TEXT target
+  TEXT timeWindow
+  datetime_3_ updatedAt
+  INTEGER version
+  TEXT warnAtPercent
+}
+"llm_usage" {
+  varchar accountableUserId
+  varchar_36_ agentId
+  INTEGER cacheReadTokens
+  INTEGER cacheWriteTokens
+  varchar_64_ callId PK
+  varchar_32_ callerType
+  varchar_36_ credentialId
+  INTEGER durationMs
+  REAL estimatedCostUsd
+  varchar_36_ executionId
+  varchar_32_ executionMode
+  datetime_3_ finishedAt
+  INTEGER inputTokens
+  varchar_32_ managedBy
+  varchar_255_ model
+  TEXT nodeName
+  TEXT nodeType
+  INTEGER outputTokens
+  boolean priced
+  varchar_36_ projectId
+  varchar_64_ provider
+  varchar_255_ providerResponseId
+  datetime_3_ startedAt
+  varchar_32_ subType
+  varchar_128_ threadId
+  varchar userId
+  varchar_36_ workflowId
 }
 "mcp_registry_server" {
   datetime_3_ createdAt

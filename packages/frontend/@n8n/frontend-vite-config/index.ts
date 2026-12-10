@@ -52,6 +52,7 @@ export const modulePackages: Array<{ name: string; dir: string; entry?: boolean 
 	{ name: '@n8n/frontend-module-engine-v2', dir: 'modules/engine-v2/frontend' },
 	{ name: '@n8n/frontend-module-promotions', dir: 'modules/promotions/frontend' },
 	{ name: '@n8n/frontend-module-apps', dir: 'modules/apps/frontend' },
+	{ name: '@n8n/frontend-module-llm-usage', dir: 'modules/llm-usage/frontend' },
 	{ name: '@n8n/frontend-module-self-healing', dir: 'modules/self-healing/frontend' },
 	{ name: '@n8n/frontend-module-inbox', dir: 'modules/inbox/frontend' },
 	{ name: '@n8n/frontend-module-mcp', dir: 'modules/mcp/frontend' },

@@ -107,6 +107,20 @@ const enforceCalls = (service: PolicyEnforcementService) =>
 				},
 				{ kind: 'system', reason: 'execution' },
 			),
+		llmCall: async () =>
+			await service.enforceLlmCall(
+				{
+					callerType: 'node',
+					workflowId: 'wf-1',
+					agentId: null,
+					projectId: 'proj-1',
+					accountableUserId: null,
+					credential: { id: 'cred-1' },
+					provider: 'openai',
+					model: 'gpt-4o',
+				},
+				{ kind: 'system', reason: 'execution' },
+			),
 	}) satisfies Record<EnforcementPoint, () => Promise<unknown>>;
 
 const evaluateCalls = (service: PolicyEnforcementService) =>
@@ -150,6 +164,17 @@ const evaluateCalls = (service: PolicyEnforcementService) =>
 				workflow: savedWorkflow,
 				projectId: 'proj-1',
 				transport: 'cli',
+			}),
+		llmCall: async () =>
+			await service.evaluateLlmCall({
+				callerType: 'node',
+				workflowId: 'wf-1',
+				agentId: null,
+				projectId: 'proj-1',
+				accountableUserId: null,
+				credential: { id: 'cred-1' },
+				provider: 'openai',
+				model: 'gpt-4o',
 			}),
 	}) satisfies Record<EnforcementPoint, () => Promise<unknown>>;
 
