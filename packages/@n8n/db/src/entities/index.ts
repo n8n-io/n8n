@@ -104,6 +104,7 @@ import {
 	WorkflowPublicationReason,
 } from './workflow-publication-outbox';
 import { WorkflowPublicationRetryState } from './workflow-publication-retry-state';
+import { WorkflowTriggerRegistration } from './workflow-trigger-registration';
 import {
 	WorkflowPublicationTriggerStatus,
 	type WorkflowPublicationTriggerStatusType,
@@ -214,6 +215,7 @@ export {
 	WorkflowPublicationReason,
 	UNPUBLISH_VERSION_SENTINEL,
 	WorkflowPublicationRetryState,
+	WorkflowTriggerRegistration,
 	WorkflowPublicationTriggerStatus,
 	type WorkflowPublicationTriggerStatusType,
 	type WorkflowPublicationTriggerKind,
@@ -295,6 +297,7 @@ export const entities = {
 	WorkflowHistory,
 	WorkflowPublicationOutbox,
 	WorkflowPublicationRetryState,
+	WorkflowTriggerRegistration,
 	WorkflowPublicationTriggerStatus,
 	WorkflowPublishedVersion,
 	WorkflowPublishHistory,
