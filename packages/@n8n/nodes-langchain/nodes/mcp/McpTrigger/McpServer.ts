@@ -235,7 +235,7 @@ export class McpServer {
 		if (sessionId && transport) {
 			const message = jsonParse(rawBody);
 			messageId = MessageParser.getRequestId(message);
-			const callId = messageId ? `${sessionId}_${messageId}` : sessionId;
+			const callId = this.getCallId(sessionId, messageId);
 			this.sessionManager.setTools(sessionId, tools);
 
 			// Hand the gate result to the CallTool handler for this request only.
@@ -492,6 +492,10 @@ export class McpServer {
 		return this.sessionManager.getTools(sessionId);
 	}
 
+	private getCallId(sessionId: string, requestId: string | number | undefined): string {
+		return requestId !== undefined && requestId !== '' ? `${sessionId}_${requestId}` : sessionId;
+	}
+
 	private findSessionTool(sessionId: string, toolName: string | undefined): Tool | undefined {
 		return this.getTools(sessionId)?.find((tool) => tool.name === toolName);
 	}
@@ -651,7 +655,7 @@ export class McpServer {
 				throw new OperationalError('Require a sessionId for the tool call');
 			}
 
-			const callId = extra.requestId ? `${extra.sessionId}_${extra.requestId}` : extra.sessionId;
+			const callId = this.getCallId(extra.sessionId, extra.requestId);
 
 			try {
 				if (!request.params?.name || !request.params?.arguments) {

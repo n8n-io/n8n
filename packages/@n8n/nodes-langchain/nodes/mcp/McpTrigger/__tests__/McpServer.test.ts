@@ -258,10 +258,13 @@ describe('McpServer', () => {
 
 		type CallToolHandler = (
 			request: { params: { name: string; arguments: Record<string, unknown> } },
-			extra: { sessionId?: string; requestId?: string },
+			extra: { sessionId?: string; requestId?: string | number },
 		) => Promise<{ isError?: boolean; content: Array<{ text: string }> }>;
 
-		async function setupSseSession(tool: ReturnType<typeof createMockTool>) {
+		async function setupSseSession(
+			tool: ReturnType<typeof createMockTool>,
+			id: string | number = requestId,
+		) {
 			const transport = createMockTransport(sessionId, 'sse');
 			const server = createMockServer();
 			const internals = mcpServer as unknown as {
@@ -277,7 +280,7 @@ describe('McpServer', () => {
 			transport.handleRequest.mockImplementation(async () => {
 				handlerResult = handler(
 					{ params: { name: tool.name, arguments: {} } },
-					{ sessionId, requestId },
+					{ sessionId, requestId: id },
 				);
 			});
 
@@ -291,12 +294,10 @@ describe('McpServer', () => {
 			tool: ReturnType<typeof createMockTool>,
 			checkAdmission?: () => Promise<ExecutionAdmissionResult>,
 			resp = createMockResponse(),
+			id: string | number = requestId,
 		) =>
 			await mcpServer.handlePostMessage(
-				createMockRequestWithSessionId(
-					sessionId,
-					createValidToolCallMessage(tool.name, {}, requestId),
-				),
+				createMockRequestWithSessionId(sessionId, createValidToolCallMessage(tool.name, {}, id)),
 				resp,
 				[tool],
 				undefined,
@@ -388,21 +389,25 @@ describe('McpServer', () => {
 				);
 
 			it.each([
-				['direct', false],
-				['queue', true],
-			])('refuses a %s-mode tool call without running the tool', async (_, queueMode) => {
-				const tool = createMockTool('get_weather');
-				const { getHandlerResult } = await setupSseSession(tool);
-				if (queueMode) useQueueMode();
+				['direct', requestId, false],
+				['queue', requestId, true],
+				['direct', 0, false],
+			])(
+				'refuses a %s-mode tool call with id %s without running the tool',
+				async (_, id, queueMode) => {
+					const tool = createMockTool('get_weather');
+					const { getHandlerResult } = await setupSseSession(tool, id);
+					if (queueMode) useQueueMode();
 
-				const result = await postToolCall(tool, async () => refusal);
+					const result = await postToolCall(tool, async () => refusal, undefined, id);
 
-				expect(tool.invoke).not.toHaveBeenCalled();
-				expect(await getHandlerResult()).toEqual(refusalResult);
-				expect(result.wasToolCall).toBe(false);
-				expect(mcpServer.hasPendingResponse(sessionId, requestId)).toBe(false);
-				expect(mcpServer.getPendingCallsManager().hasForSession(sessionId)).toBe(false);
-			});
+					expect(tool.invoke).not.toHaveBeenCalled();
+					expect(await getHandlerResult()).toEqual(refusalResult);
+					expect(result.wasToolCall).toBe(false);
+					expect(mcpServer.hasPendingResponse(sessionId, String(id))).toBe(false);
+					expect(mcpServer.getPendingCallsManager().hasForSession(sessionId)).toBe(false);
+				},
+			);
 
 			it('runs a direct-mode tool call that admission allows', async () => {
 				const tool = createMockTool('get_weather', { invokeReturn: 'sunny' });
