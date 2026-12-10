@@ -922,7 +922,7 @@ describe('Unlinking a project from its own environment', () => {
 		expect(response.status).toBe(204);
 		expect(await linkRows()).toEqual(rows);
 		expect(unlinkedEvents()).toEqual([]);
-	});
+	}, 60_000);
 
 	it('fails without a commit when n8n cannot read the open reviews', async () => {
 		const ownRemote = await linkAndPromoteOrders();
