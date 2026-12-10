@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { promotionDirectionSchema, type PromotionDirection } from '@n8n/api-types';
+import {
+	promotionDirectionSchema,
+	type PromotionDirection,
+	type PromotionMissingProject,
+} from '@n8n/api-types';
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import { useToast } from '@n8n/composables/useToast';
 import {
@@ -21,9 +25,10 @@ import {
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue';
+import { computed, nextTick, onMounted, ref, shallowRef, useTemplateRef } from 'vue';
 import { useRouter } from 'vue-router';
 
+import PromotionMissingProjectsDialog from '../components/PromotionMissingProjectsDialog.vue';
 import PromotionProjectEnvironmentsTable from '../components/PromotionProjectEnvironmentsTable.vue';
 import PromotionProjectLinkDialog from '../components/PromotionProjectLinkDialog.vue';
 import { usePromotionEnvironmentRemoval } from '../composables/usePromotionEnvironmentRemoval';
@@ -34,6 +39,8 @@ import {
 } from '../promotions.constants';
 import {
 	fetchPromotionEnvironments,
+	fetchPromotionRepositoryProject,
+	linkProjectToPromotionEnvironment,
 	type PromotionEnvironmentSummary,
 } from '../promotionsSettings.api';
 
@@ -54,6 +61,12 @@ const removing = ref(false);
 const reloading = ref(false);
 const linking = ref<PromotionEnvironmentSummary>();
 let linkTrigger: Element | null = null;
+const applyLinking = ref(false);
+const missingDialogOpen = ref(false);
+const pendingLink = shallowRef<{
+	environment: PromotionEnvironmentSummary;
+	project: PromotionMissingProject;
+}>();
 const search = ref('');
 const direction = ref<PromotionDirection>();
 
@@ -77,6 +90,8 @@ const rows = computed(() => {
 			),
 	);
 });
+
+const busy = computed(() => removing.value || reloading.value || applyLinking.value);
 
 const promoteProjectIds = computed(() =>
 	environments.value
@@ -129,9 +144,71 @@ async function focusAddButton() {
 	addButton.value?.$el?.focus();
 }
 
-function openLinkDialog(environment: PromotionEnvironmentSummary) {
+async function openLinkDialog(environment: PromotionEnvironmentSummary) {
+	if (environment.direction === 'promote') {
+		linkTrigger = document.activeElement;
+		linking.value = environment;
+		return;
+	}
+	if (applyLinking.value) return;
 	linkTrigger = document.activeElement;
-	linking.value = environment;
+	applyLinking.value = true;
+	let read;
+	try {
+		read = await fetchPromotionRepositoryProject(rootStore.publicApiContext, environment.id);
+	} catch (error) {
+		await onApplyLinkFailed(error);
+		return;
+	}
+	if (!read.missing) {
+		await linkApply(environment, read.project);
+		return;
+	}
+	pendingLink.value = { environment, project: read.project };
+	applyLinking.value = false;
+	missingDialogOpen.value = true;
+}
+
+async function linkApply(
+	environment: PromotionEnvironmentSummary,
+	project: PromotionMissingProject,
+) {
+	try {
+		await linkProjectToPromotionEnvironment(rootStore.publicApiContext, environment.id, project.id);
+	} catch (error) {
+		await reloadEnvironments();
+		await onApplyLinkFailed(error);
+		return;
+	}
+	await afterLink(environment, project);
+	applyLinking.value = false;
+}
+
+async function onApplyLinkFailed(error: unknown) {
+	toast.showError(error, i18n.baseText('settings.promotions.projectEnvironments.link.toast.error'));
+	applyLinking.value = false;
+	await focusLinkTrigger();
+}
+
+async function focusLinkTrigger() {
+	await nextTick();
+	if (linkTrigger instanceof HTMLElement && linkTrigger.isConnected) linkTrigger.focus();
+	else await focusAddButton();
+}
+
+// The dialog emits `changed` right after it closes, so wait a tick before focus goes back.
+async function onMissingDialogOpen(open: boolean) {
+	missingDialogOpen.value = open;
+	if (open) return;
+	await nextTick();
+	if (!applyLinking.value) await focusLinkTrigger();
+}
+
+async function linkPending() {
+	const pending = pendingLink.value;
+	if (!pending) return;
+	applyLinking.value = true;
+	await linkApply(pending.environment, pending.project);
 }
 
 // The dialog restores focus while the reload still disables the Link button, so focus it again.
@@ -146,10 +223,19 @@ async function onOutdated() {
 async function onLinked(project: { name: string }) {
 	const environment = linking.value;
 	linking.value = undefined;
+	await afterLink(environment, project);
+}
+
+async function afterLink(
+	environment: PromotionEnvironmentSummary | undefined,
+	project: { name: string },
+) {
 	await reloadEnvironments();
+	const name =
+		environments.value.find(({ id }) => id === environment?.id)?.projects[0]?.name ?? project.name;
 	toast.showMessage({
 		title: i18n.baseText('settings.promotions.projectEnvironments.link.toast.linked', {
-			interpolate: { project: project.name, environment: environment?.name ?? '' },
+			interpolate: { project: name, environment: environment?.name ?? '' },
 		}),
 		type: 'success',
 	});
@@ -282,7 +368,7 @@ async function remove(environment: PromotionEnvironmentSummary) {
 			v-else
 			:environments="rows"
 			:loading="isLoading"
-			:busy="removing || reloading"
+			:busy="busy"
 			@edit="edit"
 			@remove="remove"
 			@link="openLinkDialog"
@@ -318,6 +404,14 @@ async function remove(environment: PromotionEnvironmentSummary) {
 				</N8nText>
 			</template>
 		</PromotionProjectEnvironmentsTable>
+		<PromotionMissingProjectsDialog
+			v-if="missingDialogOpen && pendingLink"
+			open
+			:environment-name="pendingLink.environment.name"
+			:projects="[pendingLink.project]"
+			@update:open="onMissingDialogOpen"
+			@changed="linkPending"
+		/>
 		<PromotionProjectLinkDialog
 			v-if="linking"
 			open

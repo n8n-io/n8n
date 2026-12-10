@@ -133,7 +133,7 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 				{{ item.projects.map((project) => project.name).join(', ') }}
 			</N8nText>
 			<N8nButton
-				v-else-if="item.direction === 'promote'"
+				v-else
 				variant="outline"
 				size="small"
 				:disabled="busy"
@@ -147,9 +147,6 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 			>
 				{{ i18n.baseText('settings.promotions.projectEnvironments.link.button') }}
 			</N8nButton>
-			<N8nText v-else color="text-light">
-				{{ i18n.baseText('settings.promotions.projectEnvironments.notLinked') }}
-			</N8nText>
 		</template>
 		<template #[`item.actions`]="{ item }">
 			<span data-test-id="promotion-project-environment-menu">
