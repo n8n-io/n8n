@@ -102,6 +102,7 @@ const LOCAL_MODULES = new Set([
 	'@n8n/constants',
 	'@n8n/di',
 	'@n8n/errors',
+	'@n8n/permissions',
 	'@n8n/utils',
 	'@napi-rs/canvas',
 	'@napi-rs/image',

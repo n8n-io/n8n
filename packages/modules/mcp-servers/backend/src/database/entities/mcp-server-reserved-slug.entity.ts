@@ -1,8 +1,8 @@
-import { DateTimeColumn, dbNowLiteral, dbType } from '@n8n/db';
+import { DateTimeColumn, dbTxNowLiteral, dbType } from '@n8n/db';
 import { BaseEntity, Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
 
 // The migration has the same default. Without it on the entity, TypeORM inserts NULL on SQLite.
-const DB_NOW = dbNowLiteral(dbType === 'postgresdb');
+const DB_NOW = dbTxNowLiteral(dbType === 'postgresdb');
 
 /**
  * An old URL slug of a custom MCP server. It stays reserved so no other server can take it and

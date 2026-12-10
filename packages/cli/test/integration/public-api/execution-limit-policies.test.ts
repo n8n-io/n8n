@@ -1,4 +1,5 @@
 import { ModuleRegistry } from '@n8n/backend-common';
+import { EventService } from '@n8n/backend-services';
 import { ExecutionLimitAssignmentService } from '@n8n/backend-module-execution-limits';
 import { createTeamProject, getPersonalProject, testDb } from '@n8n/backend-test-utils';
 import { LICENSE_FEATURES } from '@n8n/constants';
@@ -101,6 +102,35 @@ describe('Public API /api/v1/execution-limits/policies', () => {
 		expect(list.body).toEqual({ data: [created.body], nextCursor: null });
 	});
 
+	test('reports a created policy with the public api and the id of the owner', async () => {
+		const reported: unknown[] = [];
+		const listener = (event: unknown) => reported.push(event);
+		const eventService = Container.get(EventService);
+		eventService.on('execution-limit-policy-saved', listener);
+
+		try {
+			const created = await agent()
+				.post(POLICIES)
+				.send({ name: 'Reported', periodUnit: 'week', maxExecutions: 500 });
+
+			expect(created.statusCode).toBe(201);
+			expect(reported).toEqual([
+				{
+					userId: owner.id,
+					publicApi: 'other',
+					action: 'created',
+					policyScope: 'shared',
+					policyId: created.body.id,
+					periodUnit: 'week',
+					maxExecutions: 500,
+					projectCount: 0,
+				},
+			]);
+		} finally {
+			eventService.off('execution-limit-policy-saved', listener);
+		}
+	});
+
 	test('accepts a policy with no maximum', async () => {
 		const response = await agent()
 			.post(POLICIES)
@@ -136,7 +166,8 @@ describe('Public API /api/v1/execution-limits/policies', () => {
 			.post(POLICIES)
 			.send({ name: 'Too big', periodUnit: 'month', maxExecutions: 101 });
 		expect(created.statusCode).toBe(400);
-		expect(await policyTable().count()).toBe(0);
+		// The only policy is the instance policy that the instance limit write made.
+		expect(await policyTable().count()).toBe(1);
 
 		const id = await createPolicy({ maxExecutions: 100 });
 		expect((await agent().patch(`${POLICIES}/${id}`).send({ maxExecutions: 101 })).statusCode).toBe(
@@ -233,7 +264,7 @@ describe('Public API /api/v1/execution-limits/policies', () => {
 		await Container.get(ExecutionLimitAssignmentService).setProjectSpecificLimits(
 			project.id,
 			{ periodUnit: 'month', maxExecutions: 5 },
-			owner.id,
+			{ userId: owner.id, publicApi: 'other' },
 		);
 		const [projectSpecific] = await policyTable().findBy({});
 
@@ -321,7 +352,7 @@ describe('Public API /api/v1/execution-limits/policies/:policyId/projects', () =
 		await Container.get(ExecutionLimitAssignmentService).setProjectSpecificLimits(
 			withOwnLimits.id,
 			{ periodUnit: 'month', maxExecutions: 5 },
-			owner.id,
+			{ userId: owner.id, publicApi: 'other' },
 		);
 
 		const response = await assignProjects(newId, [withPolicy.id, withOwnLimits.id]);

@@ -157,6 +157,21 @@ describe('LoadNodesAndCredentials', () => {
 			expect(result).toBeUndefined();
 		});
 
+		it('keeps percent-encoded dot segments literal', () => {
+			const result = instance.resolveIcon('package1', `${pathPrefix}/dist/%2e%2e/%2e%2e/icon.svg`);
+			expect(result).toBe(`${dir}/dist/%2e%2e/%2e%2e/icon.svg`);
+		});
+
+		it('resolves the path without the query string', () => {
+			const result = instance.resolveIcon('package1', `${pathPrefix}/dist/x.svg?v=1`);
+			expect(result).toBe(`${dir}/dist/x.svg`);
+		});
+
+		it('resolves the path without the fragment', () => {
+			const result = instance.resolveIcon('package1', `${pathPrefix}/dist/x.svg#v1`);
+			expect(result).toBe(`${dir}/dist/x.svg`);
+		});
+
 		describe('N8N_CUSTOM_EXTENSIONS', () => {
 			it('should return file path if url contains a relative custom file path', () => {
 				const result = instanceCustom.resolveIcon(

@@ -1,6 +1,6 @@
 import {
 	BaseRepository,
-	dbNowLiteral,
+	dbTxNowLiteral,
 	isUniqueConstraintError,
 	type OperationContext,
 	parseDbTime,
@@ -56,7 +56,7 @@ export class InstanceMonitoringReportRepository {
 		const manager = this.table.managerFor(ctx);
 		const isPostgres = manager.connection.options.type === 'postgres';
 		const [row]: Array<{ dbNow: Date | string }> = await manager.query(
-			`SELECT ${dbNowLiteral(isPostgres)} AS "dbNow"`,
+			`SELECT ${dbTxNowLiteral(isPostgres)} AS "dbNow"`,
 		);
 		return parseDbTime(row.dbNow);
 	}

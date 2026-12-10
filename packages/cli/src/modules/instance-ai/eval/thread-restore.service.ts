@@ -4,6 +4,7 @@ import {
 	findSeedFolderIssues,
 	findUnbackedSeedWorkflowTools,
 	getAgentModelProviderCredentialTypes,
+	isValidSourceWorkflowId,
 	type AgentJsonConfig,
 	type InstanceAiEvalRestoreThreadRequest,
 	type InstanceAiEvalSeedAgent,
@@ -173,6 +174,12 @@ export class EvalThreadRestoreService {
 		const folderIssues = findSeedFolderIssues({ folders, workflows });
 		if (folderIssues.length > 0) {
 			throw new BadRequestError(folderIssues.join('; '));
+		}
+		const invalidWorkflowIds = workflows.flatMap(({ id }) =>
+			isValidSourceWorkflowId(id) ? [] : [id],
+		);
+		if (invalidWorkflowIds.length > 0) {
+			throw new BadRequestError(`Invalid seed workflow ids: ${invalidWorkflowIds.join(', ')}`);
 		}
 		if (agents.some((agent) => (agent.knowledgeFiles?.length ?? 0) > 0)) {
 			assertFileKnowledgeEnabled();
