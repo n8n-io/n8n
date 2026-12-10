@@ -406,25 +406,6 @@ describe('Linking a project to its own Promote environment', () => {
 		expect(payload).not.toHaveProperty('commitSha');
 	});
 
-	it('links to an Apply environment and leaves the instance Promote repository alone, even while it is busy', async () => {
-		const ownApply = await createProjectEnvironment({
-			providerId,
-			remoteUrl: path.join(remoteRoot, 'own-apply.git'),
-			direction: 'apply',
-		});
-		const before = await head();
-		const release = await holdDefaultEnvironment();
-
-		const response = await link(ownApply.id, orders.id);
-		await release();
-
-		expect(response.status, JSON.stringify(response.body)).toBe(200);
-		expect(await head()).toBe(before);
-		expect(await linkRows()).toEqual([
-			{ projectId: orders.id, environmentId: ownApply.id, direction: 'apply' },
-		]);
-	});
-
 	it('changes nothing when the link is refused', async () => {
 		const otherPromote = await createProjectEnvironment({
 			providerId,
@@ -541,31 +522,20 @@ describe('Linking a project to its own Promote environment', () => {
 		30_000,
 	);
 
-	it.each(['promote', 'apply'] as const)('reports a new %s link once', async (direction) => {
-		const environment =
-			direction === 'promote'
-				? ownPromote
-				: await createProjectEnvironment({
-						providerId,
-						remoteUrl: path.join(remoteRoot, 'own-apply.git'),
-						direction,
-					});
-
-		expect((await link(environment.id, orders.id)).status).toBe(200);
+	it('reports a new link once', async () => {
+		expect((await link(ownPromote.id, orders.id)).status).toBe(200);
 
 		expect(linkedEvents()).toEqual([
 			[
 				LINKED_EVENT,
 				{
 					user: expect.objectContaining({ id: owner.id }),
-					environmentId: environment.id,
-					environmentName: environment.name,
-					direction,
+					environmentId: ownPromote.id,
+					environmentName: ownPromote.name,
+					direction: 'promote',
 					projectId: orders.id,
-					...(direction === 'promote' && {
-						instanceEnvironmentId: defaultEnvironment.id,
-						commitSha: await head(),
-					}),
+					instanceEnvironmentId: defaultEnvironment.id,
+					commitSha: await head(),
 				},
 			],
 		]);

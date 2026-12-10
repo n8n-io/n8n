@@ -259,7 +259,7 @@ export const scopeInformation: Partial<Record<Scope, ScopeInformation>> = {
 	'promotions:readEnvironments': {
 		displayName: 'Read promotion environments',
 		description:
-			'Allows listing and reading promotion environments, the projects linked to each environment, and the Apply package projects that are missing on this instance.',
+			'Allows listing and reading promotion environments, the projects linked to each environment, the Apply package projects that are missing on this instance, and the project in the repository of a project Apply environment.',
 	},
 	'promotions:promote': {
 		displayName: 'Promote',

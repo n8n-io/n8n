@@ -334,7 +334,8 @@ export class PromotionEnvironmentsService {
 
 	/**
 	 * An environment links one project. A Promote link first removes the project from the base
-	 * branch of the instance Promote environment, so the instance Promote stops shipping it.
+	 * branch of the instance Promote environment, so the instance Promote stops shipping it. An
+	 * Apply link needs the project to be the one project in the repository of the environment.
 	 */
 	async addProject(
 		{ user, environmentId, projectId }: ManageProjectLinkOptions,
@@ -405,7 +406,12 @@ export class PromotionEnvironmentsService {
 						user,
 						saveLink,
 					)
-				: { result: await saveLink(), removal: null };
+				: await this.promotionsService.requireSingleRepositoryProject(
+						environmentId,
+						project.id,
+						signal,
+						saveLink,
+					);
 		});
 	}
 

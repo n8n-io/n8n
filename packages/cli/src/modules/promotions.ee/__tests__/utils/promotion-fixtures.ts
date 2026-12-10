@@ -89,10 +89,17 @@ export async function createProjectEnvironment({
 	});
 }
 
-/** Writes the package that an instance Promote exports, without the Git work of Promote. */
-export async function writeInstancePromotionPackage(user: User, targetDir: string) {
+/**
+ * Writes the package that an instance Promote exports, without the Git work of Promote. By
+ * default it holds every team project.
+ */
+export async function writeInstancePromotionPackage(
+	user: User,
+	targetDir: string,
+	projectIds?: string[],
+) {
 	await rm(targetDir, { recursive: true, force: true });
-	const projectIds = await Container.get(ProjectRepository).findTeamProjectIds();
+	projectIds ??= await Container.get(ProjectRepository).findTeamProjectIds();
 	await Container.get(N8nPackagesService).exportPackageToDirectory(
 		instancePromotionExportRequest({
 			user,

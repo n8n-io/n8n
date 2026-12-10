@@ -16,6 +16,7 @@ import {
 	type PromotionDirection,
 	type PromotionMissingDependency,
 	type PromotionMissingProjectListPublicDto,
+	type PromotionRepositoryProjectPublicDto,
 	type PromotionPreviewCheck,
 	type PromotionPreview,
 	type PromotionPromoteCheck,
@@ -142,6 +143,15 @@ const PROJECT_LINK_PUSH_REJECTED_MESSAGE =
 
 const PROJECT_LINK_LOCKED_MESSAGE =
 	"Another promotion operation is running for the instance Promote environment. n8n didn't link the project. Try again when the operation finishes.";
+
+const APPLY_LINK_LOCKED_MESSAGE =
+	"Another promotion operation is running for the instance Apply environment. n8n didn't link the project. Try again when the operation finishes.";
+
+const REPOSITORY_HOLDS_NO_PROJECT_MESSAGE =
+	'This repository holds no project yet. Promote the project from the source instance first.';
+
+const REPOSITORY_HOLDS_SEVERAL_PROJECTS_MESSAGE =
+	'This repository holds several projects. A project Apply environment needs a repository with one project.';
 
 type PushedPromotion = {
 	commitSha: string;
@@ -457,6 +467,42 @@ export class PromotionsService {
 			);
 		} catch (error) {
 			if (error instanceof LockedError) throw new LockedError(PROJECT_LINK_LOCKED_MESSAGE);
+			throw error;
+		}
+	}
+
+	/**
+	 * Runs `saveLink` only when the project is the one project in the repository of the project
+	 * Apply environment. Call it inside the lock of that environment. `saveLink` runs inside the
+	 * lock of the instance Apply environment, when there is one, so an instance Apply that started
+	 * before the link cannot import the project.
+	 */
+	async requireSingleRepositoryProject<T>(
+		environmentId: string,
+		projectId: string,
+		signal: AbortSignal,
+		saveLink: () => Promise<T>,
+	): Promise<{ result: T; removal: null }> {
+		const input = await this.resolver.resolveForEnvironment(environmentId, 'apply');
+		const { project } = await this.findSingleRepositoryProject(async () => {
+			await this.ensureCheckout(input, signal);
+			return input;
+		});
+		if (project.id !== projectId) {
+			throw new BadRequestError(
+				`This repository holds another project: "${project.name}". Link that project instead.`,
+			);
+		}
+
+		const instance = await this.resolver.resolveInstanceEnvironment('apply');
+		if (!instance) return { result: await saveLink(), removal: null };
+		try {
+			return await this.environmentLock.run(instance.environmentId, async (instanceSignal) => {
+				throwIfLockLost(instanceSignal);
+				return { result: await saveLink(), removal: null };
+			});
+		} catch (error) {
+			if (error instanceof LockedError) throw new LockedError(APPLY_LINK_LOCKED_MESSAGE);
 			throw error;
 		}
 	}
@@ -1538,29 +1584,85 @@ export class PromotionsService {
 	}
 
 	/**
-	 * The package projects whose IDs do not exist on this instance. Users create them
-	 * before they apply changes to them from the project page.
+	 * The package projects whose IDs do not exist on this instance. Users create them before they
+	 * apply changes to them from the project page. For a project environment, the caller links the
+	 * project before it applies.
 	 */
 	async listMissingProjects(environmentId: string): Promise<PromotionMissingProjectListPublicDto> {
 		const resolve = async () => await this.resolver.resolveForEnvironment(environmentId, 'apply');
-		// A new project has no environment link, so its project Apply reads the instance environment.
-		const resolved = await resolve();
-		this.assertInstanceScope(resolved, 'Listing missing projects');
-		const input = await this.ensureCheckoutForRead(resolved, resolve);
+		const input = await this.ensureCheckoutForRead(await resolve(), resolve);
 
-		const head = await this.fetchApplyHead(input);
-		const files = head && (await this.readApplyTree(head));
-		if (!head || !files?.size) return { environmentId, git: null, data: [] };
+		const read = await this.readPackageProjects(input);
+		if (!read) return { environmentId, git: null, data: [] };
 
-		// Read projects the way Apply does, so the list matches what the project Apply finds.
-		const { projects } = await this.inventoryReader.read(new GitCommitPackageReader(files));
-		const existing = await this.projectRepository.findTypesByIds(projects.map(({ id }) => id));
-		const existingIds = new Set(existing.map(({ id }) => id));
-		const data = projects
+		const existingIds = await this.existingProjectIds(read.projects);
+		const data = read.projects
 			.filter(({ id }) => !existingIds.has(id))
 			.map(({ path: _path, ...project }) => project)
 			.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-		return { environmentId, git: head.identity.git, data };
+		return { environmentId, git: read.git, data };
+	}
+
+	/** The one project in the repository of a project Apply environment, read at the branch tip. */
+	async readRepositoryProject(environmentId: string): Promise<PromotionRepositoryProjectPublicDto> {
+		const resolve = async () => await this.resolver.resolveForEnvironment(environmentId, 'apply');
+		const resolved = await resolve();
+		if (resolved.scope !== 'projects') {
+			throw new BadRequestError('Only a project Apply environment has a repository project');
+		}
+		const { git, project } = await this.findSingleRepositoryProject(
+			async () => await this.ensureCheckoutForRead(resolved, resolve),
+		);
+		const existingIds = await this.existingProjectIds([project]);
+		return { environmentId, git, project, missing: !existingIds.has(project.id) };
+	}
+
+	/**
+	 * Refuses unless the Apply branch holds exactly one project. `prepare` makes sure that a
+	 * checkout exists and returns the environment to read.
+	 */
+	private async findSingleRepositoryProject(prepare: () => Promise<PromotionOperationInput>) {
+		const read = await this.readRepositoryProjects(prepare);
+		if (!read?.projects.length) throw new BadRequestError(REPOSITORY_HOLDS_NO_PROJECT_MESSAGE);
+		if (read.projects.length > 1) {
+			throw new BadRequestError(REPOSITORY_HOLDS_SEVERAL_PROJECTS_MESSAGE);
+		}
+		const [{ path: _path, ...project }] = read.projects;
+		return { git: read.git, project };
+	}
+
+	/** `null` when the remote has no Apply branch, no commit, or no package. */
+	private async readRepositoryProjects(prepare: () => Promise<PromotionOperationInput>) {
+		let input: PromotionOperationInput;
+		try {
+			input = await prepare();
+		} catch (error) {
+			if (error instanceof PromotionRemoteBranchMissingError) return null;
+			throw error;
+		}
+		try {
+			return await this.readPackageProjects(input);
+		} catch (error) {
+			// With a checkout, a branch removed from the remote fails the fetch like any Git error.
+			if (await this.gitService.hasRemoteBranch(await this.applyBranchOperation(input))) {
+				throw error;
+			}
+			return null;
+		}
+	}
+
+	/** Reads projects the way Apply does, so the result matches what the project Apply finds. */
+	private async readPackageProjects(input: PromotionOperationInput) {
+		const head = await this.fetchApplyHead(input);
+		const files = head && (await this.readApplyTree(head));
+		if (!head || !files?.size) return null;
+		const { projects } = await this.inventoryReader.read(new GitCommitPackageReader(files));
+		return { git: head.identity.git, projects };
+	}
+
+	private async existingProjectIds(projects: Array<{ id: string }>): Promise<Set<string>> {
+		const existing = await this.projectRepository.findTypesByIds(projects.map(({ id }) => id));
+		return new Set(existing.map(({ id }) => id));
 	}
 
 	/**
@@ -1619,14 +1721,8 @@ export class PromotionsService {
 
 	/** Fetches the Apply branch tip. `null` when the remote has no commits yet. */
 	private async fetchApplyHead(input: PromotionOperationInput): Promise<ApplyHead | null> {
-		const branchName = checkoutBranchName(input.config);
-		const operation = {
-			remoteUrl: repositoryUrl(input),
-			credentials: await this.credentialsFor(input),
-			paths: this.workingDirectory.paths(input.environmentId),
-			branchName,
-			environmentId: input.environmentId,
-		};
+		const operation = await this.applyBranchOperation(input);
+		const { branchName } = operation;
 		const { commitSha } = await this.gitService.listBranchTree({
 			...operation,
 			pathspecs: [`${PACKAGE_SUBFOLDER}/${MANIFEST_FILE}`],
@@ -1635,6 +1731,16 @@ export class PromotionsService {
 		return {
 			operation,
 			identity: { environmentId: input.environmentId, git: { commitSha, branchName } },
+		};
+	}
+
+	private async applyBranchOperation(input: PromotionOperationInput) {
+		return {
+			remoteUrl: repositoryUrl(input),
+			credentials: await this.credentialsFor(input),
+			paths: this.workingDirectory.paths(input.environmentId),
+			branchName: checkoutBranchName(input.config),
+			environmentId: input.environmentId,
 		};
 	}
 

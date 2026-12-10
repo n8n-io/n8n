@@ -1,0 +1,100 @@
+operationId: getPromotionEnvironmentRepositoryProject
+tags:
+  - Promotions
+summary: 'Beta: Get the project in the repository of a project Apply environment'
+description: |-
+  **Beta** — breaking changes may still occur without major version bump.
+
+  Reads the package at the Apply branch tip and returns its one team project. `missing` is true when no project on this instance has its ID. Link this project to the environment with `POST /promotions/environments/{promotionEnvironmentId}/projects/{projectId}`. When `missing` is true, create the project with `POST /projects` first. Returns 400 when the repository holds no project or several projects, or when the environment is not a project Apply environment.
+
+  Requires the `promotions:readEnvironments` API key scope.
+x-required-scope: promotions:readEnvironments
+parameters:
+  - schema:
+      type: string
+      format: uuid
+    required: true
+    description: The ID of the promotion environment.
+    name: promotionEnvironmentId
+    in: path
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          type: object
+          properties:
+            environmentId:
+              type: string
+              minLength: 1
+              maxLength: 36
+            git:
+              type: object
+              properties:
+                commitSha:
+                  type: string
+                branchName:
+                  type: string
+              required:
+                - commitSha
+                - branchName
+            project:
+              type: object
+              properties:
+                id:
+                  type: string
+                  minLength: 1
+                name:
+                  type: string
+                icon:
+                  type: object
+                  properties:
+                    type:
+                      type: string
+                      enum:
+                        - emoji
+                        - icon
+                    value:
+                      type: string
+                  required:
+                    - type
+                    - value
+                description:
+                  type: string
+                customTelemetryTags:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      key:
+                        type: string
+                      value:
+                        type: string
+                    required:
+                      - key
+                      - value
+              required:
+                - id
+                - name
+            missing:
+              type: boolean
+          required:
+            - environmentId
+            - git
+            - project
+            - missing
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '404':
+    $ref: ../../../../shared/spec/responses/notFound.yml
+  '423':
+    $ref: ../../../../shared/spec/responses/locked.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml
