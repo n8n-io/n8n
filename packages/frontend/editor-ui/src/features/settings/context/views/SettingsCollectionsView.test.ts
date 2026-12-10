@@ -17,10 +17,9 @@ import { useCollectionsStore } from '@/features/shared/knowledge/collections.sto
 
 const push = vi.fn();
 const showErrorMock = vi.fn();
-const permissions = vi.hoisted(() => ({ manageInstanceAi: false }));
 
 vi.mock('@/features/ai/instanceAi/instanceAiPermissions', () => ({
-	canManageInstanceAi: () => permissions.manageInstanceAi,
+	canManageInstanceAi: () => false,
 }));
 
 vi.mock('vue-router', () => ({
@@ -142,7 +141,6 @@ describe('SettingsCollectionsView', () => {
 		createTestingPinia();
 		mockedStore(useProjectsStore).personalProject = personalProject(['agent:read', 'agent:update']);
 		setSandbox(true);
-		permissions.manageInstanceAi = false;
 		push.mockClear();
 		showErrorMock.mockClear();
 	});
@@ -159,57 +157,26 @@ describe('SettingsCollectionsView', () => {
 		expect(getByTestId('collection-modal-stub')).toHaveAttribute('data-open', 'false');
 	});
 
-	describe('with the sandbox off', () => {
-		beforeEach(() => {
-			setSandbox(false);
-		});
-
-		it('shows the warning instead of the collections, and offers no create action', async () => {
+	it.each([
+		{ sandbox: 'not configured', configured: false, callout: true },
+		{ sandbox: 'configured', configured: true, callout: false },
+	])(
+		'keeps the collections and the create action with the sandbox $sandbox, and shows the callout: $callout',
+		async ({ configured, callout }) => {
+			setSandbox(configured);
 			const collectionsStore = mockedStore(useCollectionsStore);
-			const { getByTestId, queryByTestId } = renderView();
+			collectionsStore.collections = [collection('c1', 'Customer support')];
+			collectionsStore.count = 1;
+
+			const { getAllByTestId, getByTestId, queryByTestId } = renderView();
 			await new Promise(process.nextTick);
 
-			expect(getByTestId('collections-sandbox-off')).toHaveTextContent(
-				'Collections need a code sandbox',
-			);
-			expect(collectionsStore.fetchCollections).not.toHaveBeenCalled();
-			expect(queryByTestId('collections-create-button')).toBeNull();
-			expect(queryByTestId('collections-empty-state')).toBeNull();
-		});
-
-		it('sends an Assistant admin to the sandbox setup', async () => {
-			permissions.manageInstanceAi = true;
-			mockedStore(useSettingsStore).isModuleActive.mockImplementation(
-				(name: string) => name === 'instance-ai',
-			);
-			const { getByTestId, getByRole, queryByTestId } = renderView();
-
-			await userEvent.click(getByRole('button', { name: 'Set up sandbox' }));
-
-			expect(push).toHaveBeenCalledWith({ name: 'InstanceAiSettings' });
-			expect(getByTestId('collections-sandbox-off')).not.toHaveTextContent(
-				'Ask an admin to set up a code sandbox.',
-			);
-			expect(queryByTestId('collections-sandbox-docs-link')).toBeNull();
-		});
-
-		it.each([
-			{ user: 'a user who cannot manage the Assistant', manageInstanceAi: false },
-			{ user: 'an Assistant admin while the Assistant module is off', manageInstanceAi: true },
-		])('tells $user to ask an admin and links the sandbox docs', ({ manageInstanceAi }) => {
-			permissions.manageInstanceAi = manageInstanceAi;
-			const { getByTestId, getByRole, queryByRole } = renderView();
-
-			expect(getByTestId('collections-sandbox-off')).toHaveTextContent(
-				'Ask an admin to set up a code sandbox.',
-			);
-			expect(getByRole('link', { name: 'Sandbox setup docs' })).toHaveAttribute(
-				'href',
-				'https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-n8n-assistant',
-			);
-			expect(queryByRole('button', { name: 'Set up sandbox' })).toBeNull();
-		});
-	});
+			expect(collectionsStore.fetchCollections).toHaveBeenCalled();
+			expect(rowNames(getAllByTestId)).toEqual(['Customer support']);
+			expect(getByTestId('collections-create-button')).toHaveTextContent('Create collection');
+			expect(queryByTestId('collections-sandbox-callout') !== null).toBe(callout);
+		},
+	);
 
 	it('goes back to the Context page', async () => {
 		const { getByText } = renderView();
