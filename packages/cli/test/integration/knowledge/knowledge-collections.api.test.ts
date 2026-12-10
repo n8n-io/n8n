@@ -215,6 +215,64 @@ describe('knowledge collection routes', () => {
 		});
 	});
 
+	describe('GET /projects/:projectId/knowledge/collections', () => {
+		async function listProject(user: User, projectId = project.id) {
+			return await server.authAgentFor(user).get(`/projects/${projectId}/knowledge/collections`);
+		}
+
+		it('lists the collections that the project owns by name, none of them used', async () => {
+			const zebra = (await create(editor, input({ name: 'Zebra' }))).body.data;
+			const billing = (await create(editor, input({ name: 'Billing' }))).body.data;
+			const otherTeam = await createTeamProject('Sales', owner);
+			const sales = (await create(owner, input({ name: 'Sales collection' }), otherTeam.id)).body
+				.data;
+			const dataSource = Container.get(DataSource);
+			// A share row alone does not give the project's agents the collection.
+			await dataSource.getRepository(SharedKnowledgeCollection).insert({
+				knowledgeCollectionId: sales.id,
+				projectId: project.id,
+				role: 'knowledgeCollection:user',
+			});
+			// Another agent of the project uses one, which a new agent does not.
+			const agent = await createAgent({ projectId: project.id });
+			await dataSource
+				.getRepository(AgentKnowledgeDependency)
+				.insert({ agentId: agent.id, knowledgeCollectionId: zebra.id });
+
+			const response = await listProject(viewer);
+
+			expect(response.status).toBe(200);
+			expect(response.body.data).toEqual([
+				{
+					id: billing.id,
+					name: 'Billing',
+					description: 'How we handle returns and refunds',
+					fileCount: 0,
+					usedByAgent: false,
+				},
+				{
+					id: zebra.id,
+					name: 'Zebra',
+					description: 'How we handle returns and refunds',
+					fileCount: 0,
+					usedByAgent: false,
+				},
+			]);
+		});
+
+		it('answers 403 to a user who is not in the project', async () => {
+			await create(editor, input());
+
+			expect((await listProject(outsider)).status).toBe(403);
+		});
+
+		it('answers 404 when collections are off', async () => {
+			Container.get(KnowledgeConfig).collectionsEnabled = false;
+
+			expect((await listProject(editor)).status).toBe(404);
+		});
+	});
+
 	describe('GET /knowledge/collections', () => {
 		async function list(user: User) {
 			return await server.authAgentFor(user).get('/knowledge/collections');
