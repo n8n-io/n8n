@@ -1012,7 +1012,7 @@
     "mongodb": "6.11.0",
     "mqtt": "5.16.0",
     "mqtt-packet": "catalog:",
-    "mssql": "12.7.0",
+    "mssql": "12.8.4",
     "mysql2": "catalog:",
     "n8n-workflow": "workspace:*",
     "node-html-markdown": "1.2.0",
