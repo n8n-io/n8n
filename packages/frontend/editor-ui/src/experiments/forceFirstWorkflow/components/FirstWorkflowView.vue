@@ -495,6 +495,18 @@ const connectNodeType = () =>
 		? SLACK_NODE_TYPE
 		: MAILBOX_NODE_TYPE[digestOptions.value.provider];
 
+/** What the user pressed to connect, so the chat records it as their answer. */
+const connectButtonText = () =>
+	i18n.baseText(
+		connectTarget.value === 'slack'
+			? 'experiments.forceFirstWorkflow.connect.buttonSlack'
+			: digestOptions.value.provider === 'gmail'
+				? 'experiments.forceFirstWorkflow.connect.buttonGoogle'
+				: 'experiments.forceFirstWorkflow.connect.buttonMicrosoft',
+	);
+
+const skipText = () => i18n.baseText('experiments.forceFirstWorkflow.connect.skip');
+
 /** Every connection is done or skipped. The test comes next. */
 function finishConnecting() {
 	const options = digestOptions.value;
@@ -523,6 +535,14 @@ function askSlackKind() {
 function onSlackKindSelected(kind: SlackTarget['kind']) {
 	slackKind.value = kind;
 	say(
+		'user',
+		i18n.baseText(
+			kind === 'user'
+				? 'experiments.forceFirstWorkflow.slackKind.user'
+				: 'experiments.forceFirstWorkflow.slackKind.channel',
+		),
+	);
+	say(
 		'assistant',
 		i18n.baseText(
 			kind === 'user'
@@ -542,6 +562,7 @@ async function onConnected(credential: Pick<ICredentialsResponse, 'id' | 'name'>
 		isMailboxResolved.value = true;
 	}
 
+	say('user', connectButtonText());
 	say(
 		'assistant',
 		connectTarget.value === 'slack'
@@ -558,6 +579,7 @@ async function onConnected(credential: Pick<ICredentialsResponse, 'id' | 'name'>
 
 async function onTargetSelected(target: SlackTarget) {
 	digestOptions.value.slackTarget = target;
+	say('user', target.kind === 'user' ? target.name : `#${target.name}`);
 	say(
 		'assistant',
 		i18n.baseText(
@@ -572,6 +594,7 @@ async function onTargetSelected(target: SlackTarget) {
 }
 
 function skipSlackTarget() {
+	say('user', skipText());
 	say('assistant', i18n.baseText('experiments.forceFirstWorkflow.channel.skipped'));
 	finishConnecting();
 }
@@ -617,6 +640,7 @@ async function connectSelected() {
 
 function skipConnect() {
 	stopWatchingCredentials?.();
+	say('user', skipText());
 	say(
 		'assistant',
 		i18n.baseText('experiments.forceFirstWorkflow.connect.skipped', {
@@ -663,6 +687,7 @@ function publish() {
 }
 
 function runTest() {
+	say('user', i18n.baseText('experiments.forceFirstWorkflow.test.button'));
 	isTesting.value = true;
 	testRequest.value++;
 }
