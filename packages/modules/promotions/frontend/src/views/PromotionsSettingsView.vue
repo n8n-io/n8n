@@ -85,6 +85,7 @@ const busy = reactive(new Map<string, 'connect' | 'remove'>());
 const removal = ref<PromotionEnvironment>();
 /** The menu button that opened the remove dialog. */
 let removalMenu: HTMLElement | null = null;
+let removalDirection: PromotionDirection | undefined;
 const addButtons: Partial<Record<PromotionDirection, Element | ComponentPublicInstance | null>> =
 	{};
 
@@ -128,6 +129,7 @@ async function testConnection(environment: PromotionEnvironment) {
 
 function openRemoveDialog(environment: PromotionEnvironment, menuButton: HTMLElement | null) {
 	removalMenu = menuButton;
+	removalDirection = environment.direction;
 	removal.value = environment;
 }
 
@@ -141,7 +143,14 @@ async function onRemoveDialogCloseAutoFocus(event: Event) {
 async function onRemoveDialogOutdated() {
 	await load();
 	await nextTick();
-	removalMenu?.focus();
+	if (removalMenu?.isConnected) removalMenu.focus();
+	else if (removalDirection) focusAddButton(removalDirection);
+}
+
+function focusAddButton(direction: PromotionDirection) {
+	const addButton = addButtons[direction];
+	if (addButton && '$el' in addButton && addButton.$el instanceof HTMLElement)
+		addButton.$el.focus();
 }
 
 async function onRemoved() {
@@ -160,9 +169,7 @@ async function onRemoved() {
 		type: 'success',
 	});
 	await nextTick();
-	const addButton = addButtons[environment.direction];
-	if (addButton && '$el' in addButton && addButton.$el instanceof HTMLElement)
-		addButton.$el.focus();
+	focusAddButton(environment.direction);
 }
 </script>
 

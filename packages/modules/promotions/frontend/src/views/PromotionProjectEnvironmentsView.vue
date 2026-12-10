@@ -47,7 +47,7 @@ const documentTitle = useDocumentTitle({
 	releaseChannel: useSettingsStore().settings.releaseChannel,
 });
 const addButton = useTemplateRef<{ $el?: HTMLElement }>('addButton');
-const table = useTemplateRef<{ focusMenu: (environmentId: string) => boolean }>('table');
+const table = useTemplateRef<InstanceType<typeof PromotionProjectEnvironmentsTable>>('table');
 
 const environments = ref<PromotionEnvironmentSummary[]>([]);
 const isLoading = ref(true);

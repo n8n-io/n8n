@@ -98,11 +98,11 @@ function trackMenu(environmentId: string, element: Element | ComponentPublicInst
 	else menus.delete(environmentId);
 }
 
-/** Returns false when the row is gone. */
+/** Returns false when the row has no menu button. */
 function focusMenu(environmentId: string): boolean {
 	const button = menus.get(environmentId)?.querySelector('button');
 	button?.focus();
-	return button !== undefined && button !== null;
+	return !!button;
 }
 
 defineExpose({ focusMenu });

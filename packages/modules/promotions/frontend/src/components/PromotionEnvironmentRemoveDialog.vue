@@ -56,7 +56,7 @@ const message = computed(() => {
 		});
 	}
 	return i18n.baseText('settings.promotions.environment.remove.confirm.message.gitHost.linked', {
-		interpolate: { name, project: projectNames.value },
+		interpolate: { name },
 	});
 });
 

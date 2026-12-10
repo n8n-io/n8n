@@ -420,7 +420,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 		const dialog = await openRemoveDialog('Shared staging');
 
 		expect(dialog).toHaveTextContent(
-			'Open promotion reviews that hold Finance, Marketing block the removal. Close them first. Its other open promotion reviews close in n8n and stay open on the Git host.',
+			'Open promotion reviews that hold a linked project block the removal. Close them first. The other open promotion reviews of Shared staging close in n8n and stay open on the Git host.',
 		);
 		expect(dialog).not.toHaveTextContent('Its open promotion reviews close in n8n');
 	});

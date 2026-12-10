@@ -469,10 +469,10 @@ export class PromotionsService {
 			afterRemoval: () => Promise<T>;
 		},
 	): Promise<{ result: T; removal: ProjectRemoval | null }> {
-		let targetLocked = true;
+		let acquiringTargetLock = true;
 		try {
 			return await this.environmentLock.run(targetEnvironmentId, async (targetSignal) => {
-				targetLocked = false;
+				acquiringTargetLock = false;
 				// A target deleted before the lock fails here with 404, before any commit.
 				await this.resolver.resolveForEnvironment(targetEnvironmentId, 'promote');
 				const input = await this.resolver.resolveInstanceEnvironment('promote');
@@ -497,7 +497,7 @@ export class PromotionsService {
 				);
 			});
 		} catch (error) {
-			if (targetLocked && error instanceof LockedError) {
+			if (acquiringTargetLock && error instanceof LockedError) {
 				throw new LockedError(PROJECT_LINK_TARGET_LOCKED);
 			}
 			throw error;
