@@ -146,7 +146,7 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 			`,
 		},
 		{
-			name: 'allows similar identifier names and property accesses in expressions',
+			name: 'allows similar identifier names and non-internal property accesses in expressions',
 			code: `
 				export const config = {
 					requestDefaults: {
@@ -156,10 +156,62 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 							'X-Custom-3': '={{ $envVar }}',
 							'X-Custom-4': '={{ $variables.foo }}',
 							'X-Custom-5': '={{ $secretsManager.key }}',
-							'X-Custom-6': '={{ $json.$workflow }}',
+							'X-Custom-6': '={{ $json.workflow }}',
 						},
 					},
 				};
+			`,
+		},
+		{
+			name: 'allows computed safe methods, dynamic computed keys, and shadowed const key bindings',
+			code: `
+				const method = 'getWorkflow';
+				const expr = '={{ $workflow.id }}';
+				export function run(
+					this: Record<string | number, () => unknown>,
+					dynamicKey: string,
+					obj: { expr: string },
+				) {
+					const a = this['get' + 'Node']();
+					const b = this[dynamicKey + 'Workflow']();
+					const c = this[\`get\${dynamicKey}\`]();
+					const num = this[0]();
+					const sub = this[1 - 1]();
+					const ext = unknownGlobalHelper();
+					let d;
+					{
+						const method = 'getNode';
+						d = this[method]();
+					}
+					let e;
+					{
+						let method = 'getWorkflow';
+						method = 'getNode';
+						e = this[method]();
+					}
+					let f;
+					{
+						const [, method] = ['x', 'getNode'];
+						f = this[method]();
+					}
+					let g;
+					{
+						const { ...method } = { a: 1 };
+						g = this[method as unknown as string]();
+					}
+					const callShadowed = (method: string) => this[method]();
+					const callRestShadowed = (...method: string[]) => this[method as unknown as string]();
+					const h = callShadowed('getNode');
+					const i = callRestShadowed('getNode');
+					const config = {
+						requestDefaults: {
+							headers: {
+								'X-Prop': obj.expr,
+							},
+						},
+					};
+					return { a, b, c, num, sub, ext, d, e, f, g, h, i, config };
+				}
 			`,
 		},
 		{
@@ -322,6 +374,33 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 				}
 			`,
 			errors: [{ messageId: 'noInternalInstanceMethod', data: { method: 'getInstanceId' } }],
+		},
+		{
+			name: 'flags computed string concatenation, static template, and const-bound property calls',
+			code: `
+				const prefix = 'get';
+				const methodName = prefix + 'ExecutionId';
+				export function read() {
+					const a = this['get' + 'Workflow']();
+					const b = this['get' + 'Instance' + 'Id']();
+					const c = this[\`get\${'RestApiUrl'}\`]();
+					const d = this[methodName]();
+					const e = this[prefix + 'WorkflowSettings']();
+					const { ['get' + 'ChildNodes']: readChildren } = this;
+					const f = readChildren();
+					const g = this['get' + 'ParentNodes'].call(this);
+					return { a, b, c, d, e, f, g };
+				}
+			`,
+			errors: [
+				{ messageId: 'noInternalInstanceMethod', data: { method: 'getWorkflow' } },
+				{ messageId: 'noInternalInstanceMethod', data: { method: 'getInstanceId' } },
+				{ messageId: 'noInternalInstanceMethod', data: { method: 'getRestApiUrl' } },
+				{ messageId: 'noInternalInstanceMethod', data: { method: 'getExecutionId' } },
+				{ messageId: 'noInternalInstanceMethod', data: { method: 'getWorkflowSettings' } },
+				{ messageId: 'noInternalInstanceMethod', data: { method: 'getChildNodes' } },
+				{ messageId: 'noInternalInstanceMethod', data: { method: 'getParentNodes' } },
+			],
 		},
 		{
 			name: 'flags optional chaining and TypeScript assertion calls',
@@ -601,6 +680,64 @@ ruleTester.run('no-internal-instance-data', NoInternalInstanceDataRule, {
 			`,
 			errors: [
 				{ messageId: 'noInternalExpressionVariable', data: { variable: '$execution' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$workflow' } },
+			],
+		},
+		{
+			name: 'flags dot-accessed internal expression variables such as $item(0).$workflow.id',
+			code: `
+				export const config = {
+					requestDefaults: {
+						headers: {
+							'X-Wf': '={{ $item(0).$workflow.id }}',
+							'X-Exec': '={{ $item(0)?.$execution.id }}',
+							'X-Env': '={{ $item(0, 0).$env.API_KEY }}',
+							'X-Vars': '={{ $item(0).$item(0).$vars.token }}',
+							'X-Secrets': '={{ (() => { const p = $item(0); return p.$secrets.vault.key; })() }}',
+						},
+					},
+				};
+			`,
+			errors: [
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$workflow' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$execution' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$env' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$vars' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$secrets' } },
+			],
+		},
+		{
+			name: 'flags computed evaluateExpression and const-bound expression strings',
+			code: `
+				const expr = '{{ $workflow.id }}';
+				const routingExpr = '={{ $env.SECRET }}';
+				const trimmedExpr = '={{ $execution.id }}';
+				const value = '={{ $vars.accountId }}';
+				export const config = {
+					['request' + 'Defaults']: {
+						headers: {
+							'X-Env': routingExpr,
+							'X-Trimmed': trimmedExpr.trim(),
+						},
+					},
+					properties: [
+						{
+							routing: {
+								send: {
+									value,
+								},
+							},
+						},
+					],
+				};
+				export function read() {
+					return this['evaluate' + 'Expression'](expr, 0);
+				}
+			`,
+			errors: [
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$env' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$execution' } },
+				{ messageId: 'noInternalExpressionVariable', data: { variable: '$vars' } },
 				{ messageId: 'noInternalExpressionVariable', data: { variable: '$workflow' } },
 			],
 		},

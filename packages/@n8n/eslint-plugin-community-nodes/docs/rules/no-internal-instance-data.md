@@ -24,7 +24,7 @@ This rule flags two categories of internal data access:
    - `getChatTrigger()`
    - `getWorkflowNodeContext()`
 
-   The rule detects direct (`this.<method>()`), aliased context (`ctx.<method>()`), computed (`this['getWorkflow']()`), and destructured (`const { getWorkflow } = this`) calls in both TypeScript source and compiled JavaScript output.
+   The rule detects direct (`this.<method>()`), aliased context (`ctx.<method>()`), computed (`this['getWorkflow']()`, `this['get' + 'Workflow']()`), and destructured (`const { getWorkflow } = this`) calls in both TypeScript source and compiled JavaScript output.
 
 2. **Internal expression variables:**
    - `$workflow`
@@ -33,7 +33,7 @@ This rule flags two categories of internal data access:
    - `$vars`
    - `$secrets`
 
-   The rule checks expression strings inside `routing`, `requestDefaults`, and `evaluateExpression()` calls. Prose in node descriptions and hints is not flagged.
+   The rule checks expression strings (including dot expressions such as `$item(0).$workflow.id`) inside `routing`, `requestDefaults`, and `evaluateExpression()` calls. Prose in node descriptions and hints is not flagged.
 
 Standard node APIs such as `getNode()`, `getWorkflowStaticData()`, `getNodeWebhookUrl()`, `getTimezone()`, `getMode()`, `getActivationMode()`, `getCredentials()`, `getNodeParameter()`, and `getInputData()` remain allowed.
 
