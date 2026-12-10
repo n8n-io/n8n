@@ -63,6 +63,8 @@ type CollectionScope = Extract<Scope, 'agent:read' | 'agent:update'>;
  */
 @Service()
 export class KnowledgeCollectionCatalogService {
+	private readonly logger: Logger;
+
 	constructor(
 		private readonly collectionRepository: KnowledgeCollectionRepository,
 		private readonly availabilityService: KnowledgeAvailabilityService,
@@ -73,8 +75,10 @@ export class KnowledgeCollectionCatalogService {
 		private readonly fileRepository: KnowledgeCollectionFileRepository,
 		private readonly transactions: TransactionRunner,
 		private readonly collectionUsage: KnowledgeCollectionUsageProxy,
-		private readonly logger: Logger,
-	) {}
+		logger: Logger,
+	) {
+		this.logger = logger.scoped('knowledge');
+	}
 
 	async create(
 		user: User,
