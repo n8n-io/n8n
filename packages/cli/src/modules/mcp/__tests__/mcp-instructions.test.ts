@@ -4,7 +4,7 @@ describe('getMcpInstructions', () => {
 	test('includes credential description guidance when builder is enabled', () => {
 		const instructions = getMcpInstructions({ isBuilderEnabled: true });
 		expect(instructions).toContain('list_credentials');
-		expect(instructions).toContain('pick by description');
+		expect(instructions).toContain('read their descriptions');
 	});
 
 	test('requires workflow best practices and scopes explore_node_resources to unknown IDs/options', () => {
@@ -26,6 +26,7 @@ describe('getMcpInstructions', () => {
 			isBuilderEnabled: true,
 			isN8nConnectAvailable: true,
 		});
+		expect(instructions).toContain('nodes covered by Gateway credits');
 		expect(instructions).toContain('gatewayCredits.nodes');
 		expect(instructions).toContain('Gateway credits');
 		expect(instructions).toContain('list_n8n_gateway_services');
@@ -48,13 +49,15 @@ describe('getMcpInstructions', () => {
 	});
 
 	describe('node groups pointer', () => {
-		test('tells the client to fix non-pre-existing group warnings', () => {
+		test('points the client to the groups reference', () => {
 			const instructions = getMcpInstructions({
 				isBuilderEnabled: true,
 				isN8nConnectAvailable: true,
 			});
 
-			expect(instructions).toContain('fix non-[pre-existing] group warnings');
+			expect(instructions).toMatch(/group/i);
+			// Points at the on-demand groups section of the SDK reference.
+			expect(instructions).toContain('"groups"');
 		});
 
 		test('stays intro-only when the builder is disabled', () => {
@@ -64,7 +67,7 @@ describe('getMcpInstructions', () => {
 			});
 
 			expect(instructions).toContain('official MCP server for n8n');
-			expect(instructions).not.toContain('group warnings');
+			expect(instructions).not.toContain('"groups"');
 		});
 	});
 
@@ -73,7 +76,7 @@ describe('getMcpInstructions', () => {
 	// defer tool descriptions never read the tool's own description before building.
 	describe('preferences', () => {
 		const HINT =
-			'Before you create or modify anything in n8n — a workflow, an Agent, a data table, a folder — call get_user_preferences first and apply it throughout the task.';
+			'Before you create or modify anything in n8n — a workflow, an Agent, a data table, a folder — call get_user_preferences first and apply what it returns for the remainder of the task.';
 
 		test('carries no preferences block, ever', () => {
 			const instructions = getMcpInstructions({
@@ -104,14 +107,14 @@ describe('getMcpInstructions', () => {
 				instructions.indexOf('official MCP server for n8n'),
 			);
 			expect(instructions.indexOf(HINT)).toBeLessThan(
-				instructions.indexOf('Choose the artifact first'),
+				instructions.indexOf('Choose the artifact before choosing build tools'),
 			);
 		});
 
-		// Claude Code keeps only the first 2048 characters of the instructions, so a pointer
-		// below that line never arrives. This is what the ordering test above is really
-		// protecting; assert it directly so a new section inserted above the pointer fails here
-		// rather than silently in a client.
+		// Claude Code keeps only the first 2048 characters of the instructions and the full text
+		// is over 9000, so a pointer below that line never arrives. This is what the ordering
+		// test above is really protecting; assert it directly so a new section inserted above
+		// the pointer fails here rather than silently in a client.
 		test('lands inside the 2048-character budget a client may truncate to', () => {
 			const instructions = getMcpInstructions({
 				isBuilderEnabled: true,
@@ -120,6 +123,7 @@ describe('getMcpInstructions', () => {
 				isUserPreferencesEnabled: true,
 			});
 
+			expect(instructions.length).toBeGreaterThan(2048);
 			expect(instructions.indexOf(HINT) + HINT.length).toBeLessThan(2048);
 		});
 
@@ -131,7 +135,141 @@ describe('getMcpInstructions', () => {
 	});
 });
 
-describe('client character limit', () => {
+describe('instance context', () => {
+	it('names the resource and the tool when the surface is on', () => {
+		const instructions = getMcpInstructions({
+			isBuilderEnabled: false,
+			isInstanceContextEnabled: true,
+		});
+
+		expect(instructions).toContain('n8n://instance/context');
+		expect(instructions).toContain('get_instance_context');
+	});
+
+	/** Every word here is paid for on every session, so an off surface costs nothing. */
+	it('says nothing about it when the surface is off', () => {
+		const instructions = getMcpInstructions({ isBuilderEnabled: false });
+
+		expect(instructions).not.toContain('n8n://instance/context');
+		expect(instructions).not.toContain('get_instance_context');
+	});
+
+	/**
+	 * A client may keep only the opening of these instructions — Claude Code truncates at 2048
+	 * characters — so a pointer below the cut never arrives and the surface goes undiscovered.
+	 * The full text is well past the budget, which is what makes the position matter.
+	 */
+	it('keeps the pointer inside the 2048 characters a client may truncate to', () => {
+		const instructions = getMcpInstructions({
+			isBuilderEnabled: true,
+			isInstanceContextEnabled: true,
+		});
+
+		const start = instructions.indexOf('Start with the instance');
+		expect(start).toBeGreaterThan(-1);
+
+		const end = instructions.indexOf('\n\n', start);
+		expect(instructions.length).toBeGreaterThan(2048);
+		expect(end).toBeLessThan(2048);
+	});
+});
+
+describe('migration report', () => {
+	it('points at the report tool and names the version when the tools are registered', () => {
+		const instructions = getMcpInstructions({
+			isBuilderEnabled: false,
+			migrationReportTargetVersion: 'v3',
+		});
+
+		expect(instructions).toContain('upgrading to n8n v3');
+		expect(instructions).toContain('get_migration_report');
+	});
+
+	it('says nothing about it when the tools are not registered', () => {
+		const instructions = getMcpInstructions({ isBuilderEnabled: true });
+
+		expect(instructions).not.toContain('get_migration_report');
+	});
+
+	/** Same budget as the instance-context pointer, with every earlier hint switched on. */
+	it('keeps the pointer inside the 2048 characters a client may truncate to', () => {
+		const instructions = getMcpInstructions({
+			isBuilderEnabled: true,
+			isAgentsEnabled: true,
+			isInstanceContextEnabled: true,
+			isUserPreferencesEnabled: true,
+			migrationReportTargetVersion: 'v3',
+		});
+
+		const start = instructions.indexOf('When the user asks about upgrading');
+		expect(start).toBeGreaterThan(-1);
+
+		const end = instructions.indexOf('\n\n', start);
+		expect(end).toBeLessThan(2048);
+	});
+});
+
+describe('custom MCP servers', () => {
+	it('includes all custom MCP server tools and draft guidance when enabled', () => {
+		const instructions = getMcpInstructions({
+			isBuilderEnabled: true,
+			isCustomMcpServersEnabled: true,
+		});
+
+		for (const toolName of [
+			'list_custom_mcp_servers',
+			'get_custom_mcp_server',
+			'create_custom_mcp_server',
+			'update_custom_mcp_server',
+			'delete_custom_mcp_server',
+			'list_custom_mcp_server_tool_candidates',
+			'add_custom_mcp_server_workflow_tools',
+			'add_custom_mcp_server_agent_tool',
+			'add_custom_mcp_server_node_tool',
+			'update_custom_mcp_server_tool',
+			'remove_custom_mcp_server_tool',
+		]) {
+			expect(instructions).toContain(toolName);
+		}
+		expect(instructions).toContain('allowDraft=true');
+		expect(instructions).toContain(
+			'supported trigger (When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger)',
+		);
+	});
+
+	it('omits custom MCP server guidance when disabled', () => {
+		const instructions = getMcpInstructions({ isBuilderEnabled: true });
+
+		expect(instructions).not.toContain('create_custom_mcp_server');
+	});
+
+	it('keeps custom MCP server guidance and earlier hints within the 2048-character budget', () => {
+		const instructions = getMcpInstructions({
+			isBuilderEnabled: true,
+			isAgentsEnabled: true,
+			isInstanceContextEnabled: true,
+			isUserPreferencesEnabled: true,
+			migrationReportTargetVersion: 'v3',
+			isCustomMcpServersEnabled: true,
+		});
+
+		const migrationStart = instructions.indexOf('When the user asks about upgrading');
+		expect(migrationStart).toBeGreaterThan(-1);
+		const migrationEnd = instructions.indexOf('\n\n', migrationStart);
+		expect(migrationEnd).toBeLessThan(2048);
+
+		const customStart = instructions.indexOf('Custom MCP servers:');
+		expect(customStart).toBeGreaterThan(migrationEnd);
+		const customEnd = instructions.indexOf('\n\n', customStart);
+		expect(customEnd).toBeGreaterThan(customStart);
+		expect(customEnd).toBeLessThan(2048);
+		expect(customEnd).toBeLessThan(
+			instructions.indexOf('Choose the artifact before choosing build tools'),
+		);
+	});
+});
+
+describe('minified instructions variant', () => {
 	const CLIENT_INSTRUCTIONS_LIMIT = 2048;
 	const allOptionsEnabled = {
 		isBuilderEnabled: true,
@@ -141,12 +279,53 @@ describe('client character limit', () => {
 		isUserPreferencesEnabled: true,
 		migrationReportTargetVersion: 'v3',
 		isCustomMcpServersEnabled: true,
+		useMinifiedInstructions: true,
 	};
 
-	test('fits the whole text inside the limit when every option is enabled', () => {
+	test('fits the whole text inside the 2048-character limit when every option is enabled', () => {
 		expect(getMcpInstructions(allOptionsEnabled).length).toBeLessThanOrEqual(
 			CLIENT_INSTRUCTIONS_LIMIT,
 		);
+	});
+
+	test('includes credential description and group warning guidance when builder is enabled', () => {
+		const instructions = getMcpInstructions({
+			isBuilderEnabled: true,
+			useMinifiedInstructions: true,
+		});
+		expect(instructions).toContain('list_credentials');
+		expect(instructions).toContain('pick by description');
+		expect(instructions).toContain('fix non-[pre-existing] group warnings');
+	});
+
+	test('returns intro-only string when builder is disabled', () => {
+		const instructions = getMcpInstructions({
+			isBuilderEnabled: false,
+			useMinifiedInstructions: true,
+		});
+		expect(instructions).toContain('official MCP server for n8n');
+		expect(instructions).not.toContain('gatewayCredits');
+		expect(instructions).not.toContain('group warnings');
+	});
+
+	test('includes n8n credits hint only when n8n Connect is available', () => {
+		const withConnect = getMcpInstructions({
+			isBuilderEnabled: true,
+			isN8nConnectAvailable: true,
+			useMinifiedInstructions: true,
+		});
+		expect(withConnect).toContain('gatewayCredits.nodes');
+		expect(withConnect).toContain('Gateway credits');
+		expect(withConnect).toContain('list_n8n_gateway_services');
+
+		const withoutConnect = getMcpInstructions({
+			isBuilderEnabled: true,
+			isN8nConnectAvailable: false,
+			useMinifiedInstructions: true,
+		});
+		expect(withoutConnect).not.toContain('Gateway credits');
+		expect(withoutConnect).not.toContain('gatewayCredits');
+		expect(withoutConnect).not.toContain('list_n8n_gateway_services');
 	});
 
 	test('names the workflow build tools in order', () => {
@@ -195,119 +374,18 @@ describe('client character limit', () => {
 		expect(instructions).not.toContain('get_agent_builder_reference');
 		expect(instructions).toContain('get_workflow_sdk_reference');
 	});
-});
 
-describe('instance context', () => {
-	it('names the resource and the tool when the surface is on', () => {
-		const instructions = getMcpInstructions({
-			isBuilderEnabled: false,
-			isInstanceContextEnabled: true,
-		});
+	test('includes preferences, instance context, migration report, and custom MCP server hints', () => {
+		const instructions = getMcpInstructions(allOptionsEnabled);
 
+		expect(instructions).toContain('call get_user_preferences first');
 		expect(instructions).toContain('n8n://instance/context');
 		expect(instructions).toContain('get_instance_context');
-	});
-
-	/** Every word here is paid for on every session, so an off surface costs nothing. */
-	it('says nothing about it when the surface is off', () => {
-		const instructions = getMcpInstructions({ isBuilderEnabled: false });
-
-		expect(instructions).not.toContain('n8n://instance/context');
-		expect(instructions).not.toContain('get_instance_context');
-	});
-
-	/**
-	 * A client may keep only the opening of these instructions — Claude Code truncates at 2048
-	 * characters — so a pointer below the cut never arrives and the surface goes undiscovered.
-	 */
-	it('keeps the pointer inside the 2048 characters a client may truncate to', () => {
-		const instructions = getMcpInstructions({
-			isBuilderEnabled: true,
-			isInstanceContextEnabled: true,
-		});
-
-		const start = instructions.indexOf('Start with the instance');
-		expect(start).toBeGreaterThan(-1);
-
-		const end = instructions.indexOf('\n\n', start);
-		expect(end).toBeLessThan(2048);
-	});
-});
-
-describe('migration report', () => {
-	it('points at the report tool and names the version when the tools are registered', () => {
-		const instructions = getMcpInstructions({
-			isBuilderEnabled: false,
-			migrationReportTargetVersion: 'v3',
-		});
-
-		expect(instructions).toContain('upgrading to n8n v3');
+		expect(instructions).toContain('For upgrading to n8n v3');
 		expect(instructions).toContain('get_migration_report');
-	});
-
-	it('says nothing about it when the tools are not registered', () => {
-		const instructions = getMcpInstructions({ isBuilderEnabled: true });
-
-		expect(instructions).not.toContain('get_migration_report');
-	});
-
-	/** Same budget as the instance-context pointer, with every earlier hint switched on. */
-	it('keeps the pointer inside the 2048 characters a client may truncate to', () => {
-		const instructions = getMcpInstructions({
-			isBuilderEnabled: true,
-			isAgentsEnabled: true,
-			isInstanceContextEnabled: true,
-			isUserPreferencesEnabled: true,
-			migrationReportTargetVersion: 'v3',
-		});
-
-		const start = instructions.indexOf('For upgrading to n8n v3');
-		expect(start).toBeGreaterThan(-1);
-
-		const end = instructions.indexOf('\n\n', start);
-		expect(end).toBeLessThan(2048);
-	});
-});
-
-describe('custom MCP servers', () => {
-	it('includes custom MCP server tool routing and draft guidance when enabled', () => {
-		const instructions = getMcpInstructions({
-			isBuilderEnabled: true,
-			isCustomMcpServersEnabled: true,
-		});
-
 		expect(instructions).toContain('*_custom_mcp_server*');
 		expect(instructions).toContain('create_custom_mcp_server');
 		expect(instructions).toContain('MCP Server Trigger');
 		expect(instructions).toContain('allowDraft=true');
-	});
-
-	it('omits custom MCP server guidance when disabled', () => {
-		const instructions = getMcpInstructions({ isBuilderEnabled: true });
-
-		expect(instructions).not.toContain('create_custom_mcp_server');
-	});
-
-	it('keeps custom MCP server guidance and earlier hints within the 2048-character budget', () => {
-		const instructions = getMcpInstructions({
-			isBuilderEnabled: true,
-			isAgentsEnabled: true,
-			isInstanceContextEnabled: true,
-			isUserPreferencesEnabled: true,
-			migrationReportTargetVersion: 'v3',
-			isCustomMcpServersEnabled: true,
-		});
-
-		const migrationStart = instructions.indexOf('For upgrading to n8n v3');
-		expect(migrationStart).toBeGreaterThan(-1);
-		const migrationEnd = instructions.indexOf('\n\n', migrationStart);
-		expect(migrationEnd).toBeLessThan(2048);
-
-		const customStart = instructions.indexOf('Custom MCP servers:');
-		expect(customStart).toBeGreaterThan(migrationEnd);
-		const customEnd = instructions.indexOf('\n\n', customStart);
-		expect(customEnd).toBeGreaterThan(customStart);
-		expect(customEnd).toBeLessThan(2048);
-		expect(customEnd).toBeLessThan(instructions.indexOf('Choose the artifact first'));
 	});
 });
