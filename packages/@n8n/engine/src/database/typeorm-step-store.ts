@@ -189,6 +189,8 @@ export class TypeOrmStepStore implements StepStore {
 			await manager.query('SELECT id FROM workflow_execution WHERE id = $1 FOR SHARE', [
 				executionId,
 			]);
+			// TODO: CET-1428 removes this check, so that only the execution row
+			// decides whether the execution is live.
 			// A failed spawned step is an outcome of its declaring step,
 			// not a failure of the execution, so it does not stop planning.
 			const [failed] = await manager.query<Array<{ id: string }>>(
@@ -453,6 +455,8 @@ export class TypeOrmStepStore implements StepStore {
 			);
 			if (!execution || !isLiveExecutionStatus(execution.status)) return [];
 
+			// TODO: CET-1428 removes this check, so that only the execution row
+			// decides whether the execution is live.
 			const [failed] = await manager.query<Array<{ id: string }>>(
 				`SELECT id FROM workflow_step_execution
 				 WHERE execution_id = $1 AND status = 'failed' AND kind = 'graph'
