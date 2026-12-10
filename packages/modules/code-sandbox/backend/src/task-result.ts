@@ -27,9 +27,14 @@ export class CodeTaskResultTooLargeError extends UserError {
 const invalidResultFile = (problem: string) =>
 	new InvalidCodeTaskFileError('task result', [problem]);
 
+/** Returns the output files of a finished task. An event with no list of outputs has no output files. */
+export function taskOutputsOf(done: CodeTaskDoneEvent): CodeTaskOutput[] {
+	return Array.isArray(done.outputs) ? done.outputs : [];
+}
+
 /** @throws {InvalidCodeTaskFileError} when the task has no result file */
 function resultFileOf(done: CodeTaskDoneEvent): CodeTaskOutput {
-	const file = done.outputs.find((output) => output.path === TASK_RESULT_PATH);
+	const file = taskOutputsOf(done).find((output) => output.path === TASK_RESULT_PATH);
 	if (!file) {
 		throw invalidResultFile('The task has no result file.');
 	}
