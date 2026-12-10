@@ -6,6 +6,8 @@ defineProps<{
 	workflowName: string;
 	/** When the workflow runs, as the canvas shows it: "Every day at 8:00 AM". */
 	schedule: string;
+	/** The user added Slack to the digest, so the page no longer offers it. */
+	hasSlack?: boolean;
 }>();
 
 const emit = defineEmits<{ addSlack: []; startNew: [] }>();
@@ -70,10 +72,22 @@ const CONFETTI = [
 				</div>
 
 				<N8nText tag="h1" size="xlarge" bold :class="$style.headline">
-					{{ i18n.baseText('experiments.forceFirstWorkflow.published.headline') }}
+					{{
+						i18n.baseText(
+							hasSlack
+								? 'experiments.forceFirstWorkflow.published.slackDone.headline'
+								: 'experiments.forceFirstWorkflow.published.headline',
+						)
+					}}
 				</N8nText>
 				<N8nText tag="p" :class="$style.body" color="text-base">
-					{{ i18n.baseText('experiments.forceFirstWorkflow.published.body') }}
+					{{
+						i18n.baseText(
+							hasSlack
+								? 'experiments.forceFirstWorkflow.published.slackDone.body'
+								: 'experiments.forceFirstWorkflow.published.body',
+						)
+					}}
 				</N8nText>
 			</section>
 
@@ -97,7 +111,7 @@ const CONFETTI = [
 				</N8nText>
 
 				<div :class="$style.cards">
-					<article :class="[$style.card, $style.cardSuggested]">
+					<article v-if="!hasSlack" :class="[$style.card, $style.cardSuggested]">
 						<span :class="$style.suggested">
 							{{ i18n.baseText('experiments.forceFirstWorkflow.published.suggested') }}
 						</span>

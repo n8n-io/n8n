@@ -9,6 +9,7 @@ const NAMES: DigestNodeNames = {
 	read: 'Get unread emails',
 	build: 'Group by priority',
 	send: 'Email me the digest',
+	slack: 'Send the digest to Slack',
 };
 
 const build = (overrides: Partial<typeof DEFAULT_DIGEST_OPTIONS> = {}) =>
@@ -166,40 +167,57 @@ describe('buildDailyInboxDigestWorkflow', () => {
 		});
 	});
 
-	describe('with a Slack destination', () => {
+	describe('with the Slack step', () => {
 		const slackCredential = { id: 'cred-2', name: 'Slack account' };
 		const mailboxCredential = { id: 'cred-1', name: 'Gmail account' };
+		const withSlack = (overrides: Partial<typeof DEFAULT_DIGEST_OPTIONS> = {}) =>
+			build({ shownSteps: ['trigger', 'read', 'build', 'send', 'slack'], ...overrides });
 
-		it('posts the digest in Slack and still reads the mailbox', () => {
-			const nodes = build({ destination: 'slack' }).nodes ?? [];
+		it('has no Slack node until the user adds Slack', () => {
+			expect(nodeTypes(build())).not.toContain('n8n-nodes-base.slack');
+		});
 
-			expect(nodes.map((node) => node.type)).toEqual([
+		it('sends the digest to Slack next to the email', () => {
+			const workflow = withSlack();
+
+			expect(nodeTypes(workflow)).toEqual([
 				'n8n-nodes-base.scheduleTrigger',
 				'n8n-nodes-base.gmail',
 				'n8n-nodes-base.set',
+				'n8n-nodes-base.gmail',
 				'n8n-nodes-base.slack',
 			]);
-			expect(nodes.at(-1)?.parameters).toMatchObject({
+			expect(workflow.nodes?.at(-1)?.parameters).toMatchObject({
 				resource: 'message',
 				operation: 'post',
 				select: 'channel',
 			});
 		});
 
-		it('gives the Slack node the Slack credential, and never the mailbox one', () => {
-			const [, read, , send] =
-				build({ destination: 'slack', mailboxCredential, slackCredential }).nodes ?? [];
+		it('runs the email and the Slack node from the digest step', () => {
+			expect(withSlack().connections?.['Group by priority']).toEqual({
+				main: [
+					[
+						{ node: 'Email me the digest', type: 'main', index: 0 },
+						{ node: 'Send the digest to Slack', type: 'main', index: 0 },
+					],
+				],
+			});
+		});
 
-			expect(read?.credentials).toEqual({ gmailOAuth2: mailboxCredential });
-			expect(send?.credentials).toEqual({ slackOAuth2Api: slackCredential });
+		it('gives the Slack node the Slack credential, and never the mailbox one', () => {
+			const slack = withSlack({ mailboxCredential, slackCredential }).nodes?.at(-1);
+			const email = withSlack({ mailboxCredential, slackCredential }).nodes?.at(-2);
+
+			expect(slack?.credentials).toEqual({ slackOAuth2Api: slackCredential });
+			expect(email?.credentials).toEqual({ gmailOAuth2: mailboxCredential });
 		});
 
 		it('sets the chosen channel, and none before the user chooses', () => {
-			const withChannel = build({
-				destination: 'slack',
+			const withChannel = withSlack({
 				slackTarget: { kind: 'channel', id: 'C123', name: 'daily-digest' },
 			}).nodes?.at(-1);
-			const withoutTarget = build({ destination: 'slack' }).nodes?.at(-1);
+			const withoutTarget = withSlack().nodes?.at(-1);
 
 			expect(withChannel?.parameters).toMatchObject({
 				select: 'channel',
@@ -212,22 +230,19 @@ describe('buildDailyInboxDigestWorkflow', () => {
 		});
 
 		it('sends a direct message when the user chose a person', () => {
-			const send = build({
-				destination: 'slack',
+			const slack = withSlack({
 				slackTarget: { kind: 'user', id: 'U123', name: 'Ada Lovelace' },
 			}).nodes?.at(-1);
 
-			expect(send?.parameters).toMatchObject({
+			expect(slack?.parameters).toMatchObject({
 				select: 'user',
 				user: { mode: 'list', value: 'U123', cachedResultName: 'Ada Lovelace' },
 			});
-			expect(send?.parameters).not.toHaveProperty('channelId');
+			expect(slack?.parameters).not.toHaveProperty('channelId');
 		});
 
 		it('sets no Slack credential before Slack is connected', () => {
-			const send = build({ destination: 'slack', mailboxCredential }).nodes?.at(-1);
-
-			expect(send?.credentials).toBeUndefined();
+			expect(withSlack({ mailboxCredential }).nodes?.at(-1)?.credentials).toBeUndefined();
 		});
 	});
 
@@ -237,6 +252,7 @@ describe('buildDailyInboxDigestWorkflow', () => {
 			read: 'Read',
 			build: 'Build',
 			send: 'Send',
+			slack: 'Slack',
 		});
 
 		expect(Object.keys(workflow.connections ?? {})).toEqual([

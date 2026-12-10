@@ -20,14 +20,9 @@ import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useCredentialOAuth } from '@/features/credentials/composables/useCredentialOAuth';
 import type { ICredentialsResponse } from '@/features/credentials/credentials.types';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
-import {
-	ensurePersonalProjectId,
-	provisionLaunchedThread,
-} from '@/features/ai/instanceAi/composables/useInstanceAiHandoff';
-import { INSTANCE_AI_THREAD_VIEW, INSTANCE_AI_VIEW } from '@/features/ai/instanceAi/constants';
+import { INSTANCE_AI_VIEW } from '@/features/ai/instanceAi/constants';
 import type { ForceFirstWorkflowStep } from '../constants';
 import {
-	DESTINATION_OPTIONS,
 	FORMAT_OPTIONS,
 	PROVIDER_OPTIONS,
 	QUESTION_IDS,
@@ -59,15 +54,16 @@ import FirstWorkflowTopBar from './FirstWorkflowTopBar.vue';
 
 type FlowStage = 'questions' | 'connect' | 'slackKind' | 'slackTarget' | 'test' | 'live';
 
+/**
+ * The flow builds the first workflow, and then it can add Slack to it. The Slack phase uses the
+ * same steps again: connect, choose, test and publish.
+ */
+type FlowPhase = 'build' | 'slack';
+
 interface ChatMessage {
 	id: number;
 	role: 'assistant' | 'user';
 	text: string;
-}
-
-/** A message of the flow. It sits after the answer of the question it follows, counted from 1. */
-interface FlowMessage extends Pick<ChatMessage, 'role' | 'text'> {
-	after: number;
 }
 
 // The telemetry names the steps by what they ask for, and the provider question is the email step.
@@ -75,7 +71,6 @@ const TELEMETRY_STEP_BY_QUESTION: Record<QuestionId, ForceFirstWorkflowStep> = {
 	format: 'summary',
 	schedule: 'schedule',
 	provider: 'email',
-	destination: 'email',
 };
 
 const i18n = useI18n();
@@ -90,10 +85,10 @@ const credentialOAuth = useCredentialOAuth();
 const forceFirstWorkflowStore = useForceFirstWorkflowStore();
 
 const stage = ref<FlowStage>('questions');
+const phase = ref<FlowPhase>('build');
 const questionIndex = ref(0);
-// What the flow said between and after the questions: the connections, the build and the test.
-const flowMessages = ref<FlowMessage[]>([]);
-const flowAnchor = ref(0);
+// What the flow said after the questions: the connections, the build, the test and the Slack step.
+const flowMessages = ref<Array<Pick<ChatMessage, 'role' | 'text'>>>([]);
 // Answers stay when the user steps back, so a question opens on what they chose before.
 const answers = ref<Partial<Record<QuestionId, QuestionAnswer>>>({});
 const trackedSteps = new Set<ForceFirstWorkflowStep>();
@@ -115,21 +110,19 @@ const nodeNames = computed<DigestNodeNames>(() => {
 		),
 		read: i18n.baseText('experiments.forceFirstWorkflow.node.read'),
 		build: i18n.baseText(`experiments.forceFirstWorkflow.node.build.${options.format}`),
-		send: i18n.baseText(
-			options.destination === 'slack'
-				? 'experiments.forceFirstWorkflow.node.send.slack'
-				: 'experiments.forceFirstWorkflow.node.send.email',
-		),
+		send: i18n.baseText('experiments.forceFirstWorkflow.node.send.email'),
+		slack: i18n.baseText('experiments.forceFirstWorkflow.node.send.slack'),
 	};
 });
 
-// The canvas grows with the conversation. Each answer adds the step it sets.
+// The canvas grows with the conversation. Each answer adds the step it sets. The last answer sets
+// the digest and the email that sends it. The Slack step comes when the user adds Slack.
 const shownSteps = computed(() => {
 	const steps: DigestStep[] = [];
 	if (answers.value.schedule) steps.push('trigger');
 	if (answers.value.provider) steps.push('read');
-	if (answers.value.format) steps.push('build');
-	if (answers.value.destination) steps.push('send');
+	if (answers.value.format) steps.push('build', 'send');
+	if (phase.value === 'slack') steps.push('slack');
 	return steps;
 });
 
@@ -154,20 +147,14 @@ const hasTested = ref(false);
 const currentQuestion = computed<QuestionId>(() => QUESTION_IDS[questionIndex.value]);
 
 function say(role: ChatMessage['role'], text: string) {
-	flowMessages.value.push({ role, text, after: flowAnchor.value });
+	flowMessages.value.push({ role, text });
 }
 
-const questionNumber = (id: QuestionId) => QUESTION_IDS.indexOf(id) + 1;
-
 const canGoBack = computed(() => questionIndex.value > 0);
-// The mailbox is connected or skipped. Going forward from the provider question needs it.
-const isMailboxResolved = ref(false);
-
 const canGoForward = computed(
 	() =>
 		questionIndex.value < QUESTION_IDS.length - 1 &&
-		answers.value[currentQuestion.value] !== undefined &&
-		(currentQuestion.value !== 'provider' || isMailboxResolved.value),
+		answers.value[currentQuestion.value] !== undefined,
 );
 
 function goBack() {
@@ -228,7 +215,8 @@ async function leave() {
 }
 
 async function skip() {
-	await forceFirstWorkflowStore.skip(telemetryStep.value);
+	// The first workflow is live by now. Leaving the Slack step is not a skip of the experiment.
+	if (phase.value === 'build') await forceFirstWorkflowStore.skip(telemetryStep.value);
 	await leave();
 }
 
@@ -287,9 +275,6 @@ function applyAnswer(answer: QuestionAnswer) {
 		case 'provider':
 			digestOptions.value.provider = answer.value;
 			return;
-		case 'destination':
-			digestOptions.value.destination = answer.value;
-			return;
 	}
 }
 
@@ -347,42 +332,24 @@ function transcriptFor(answer: QuestionAnswer): Array<Pick<ChatMessage, 'role' |
 				},
 			];
 		}
-		case 'destination': {
-			const label = labelOf(DESTINATION_OPTIONS, answer.value);
-			return [
-				{ role: 'user', text: label },
-				{
-					role: 'assistant',
-					text: i18n.baseText('experiments.forceFirstWorkflow.destination.reply', {
-						interpolate: { destination: label },
-					}),
-				},
-			];
-		}
 	}
 }
 
-// How many answers the conversation shows. It follows the question on screen, so stepping back hides
-// the later answers and stepping forward shows them again. While the mailbox connects, the
-// destination is still unanswered.
-const answeredCount = computed(() => {
-	if (stage.value === 'questions') return questionIndex.value;
-	if (stage.value === 'connect' && connectTarget.value === 'mailbox') {
-		return questionNumber('provider');
-	}
-	return QUESTION_IDS.length;
-});
-
+// While the user answers, the conversation follows the question on screen: stepping back hides the
+// later answers, and stepping forward shows them again. After the last answer it has all of them
+// and what the flow said next.
 const conversation = computed<ChatMessage[]>(() => {
+	const isAnswering = stage.value === 'questions';
+	const answeredQuestions = QUESTION_IDS.slice(0, isAnswering ? questionIndex.value : undefined);
+
 	const messages: Array<Pick<ChatMessage, 'role' | 'text'>> = [
 		{ role: 'assistant', text: i18n.baseText('experiments.forceFirstWorkflow.chat.intro') },
+		...answeredQuestions.flatMap((id) => {
+			const answer = answers.value[id];
+			return answer ? transcriptFor(answer) : [];
+		}),
+		...(isAnswering ? [] : flowMessages.value),
 	];
-
-	QUESTION_IDS.slice(0, answeredCount.value).forEach((id, index) => {
-		const answer = answers.value[id];
-		if (answer) messages.push(...transcriptFor(answer));
-		messages.push(...flowMessages.value.filter((message) => message.after === index + 1));
-	});
 
 	return messages.map((message, id) => ({ id, ...message }));
 });
@@ -407,42 +374,37 @@ async function onAnswer(answer: QuestionAnswer) {
 	answers.value[answer.id] = answer;
 	applyAnswer(answer);
 
-	if (answer.id === 'provider') {
-		await onProviderAnswered(previousProvider);
-		return;
+	// Another mailbox needs its own credential.
+	if (digestOptions.value.provider !== previousProvider) {
+		digestOptions.value.mailboxCredential = undefined;
 	}
 
-	if (answer.id === 'destination') {
-		await onDestinationAnswered();
-		return;
-	}
-
+	const isLastQuestion = questionIndex.value === QUESTION_IDS.length - 1;
 	// The next question shows right away. The canvas catches up as soon as the save is done.
-	questionIndex.value++;
+	if (!isLastQuestion) questionIndex.value++;
+
 	await syncCanvas();
+	if (isLastQuestion) askToConnectMailbox();
 }
 
 const providerLabel = () => labelOf(PROVIDER_OPTIONS, digestOptions.value.provider);
 
-/** The mailbox connects right after the user names it, before the next question. */
-async function onProviderAnswered(previousProvider: DigestProvider) {
-	const providerNumber = questionNumber('provider');
-	const isConnected =
-		digestOptions.value.provider === previousProvider &&
-		digestOptions.value.mailboxCredential !== undefined;
+/** The questions are answered. The user connects the mailbox before the test. */
+function askToConnectMailbox() {
+	// The user can come back to the last question after a test. What the flow said since belongs to
+	// the old answers.
+	flowMessages.value = [];
+	isTestSuccessful.value = false;
+	hasTested.value = false;
 
-	if (isConnected) {
-		// The user stepped back and chose the same mailbox again.
-		questionIndex.value++;
-		await syncCanvas();
+	say('assistant', i18n.baseText('experiments.forceFirstWorkflow.chat.built'));
+
+	// The mailbox is connected already, so the test comes next.
+	if (digestOptions.value.mailboxCredential) {
+		finishConnecting();
 		return;
 	}
 
-	// Another mailbox needs its own credential, and its connection messages are out of date.
-	digestOptions.value.mailboxCredential = undefined;
-	isMailboxResolved.value = false;
-	flowMessages.value = flowMessages.value.filter((message) => message.after !== providerNumber);
-	flowAnchor.value = providerNumber;
 	connectTarget.value = 'mailbox';
 	hasConnectFailed.value = false;
 	say(
@@ -452,36 +414,6 @@ async function onProviderAnswered(previousProvider: DigestProvider) {
 		}),
 	);
 	stage.value = 'connect';
-	await syncCanvas();
-}
-
-async function onDestinationAnswered() {
-	const destinationNumber = questionNumber('destination');
-
-	// The user can come back to this question after a test. What the flow said after it, and the
-	// test result, belong to the old answer.
-	flowMessages.value = flowMessages.value.filter((message) => message.after < destinationNumber);
-	isTestSuccessful.value = false;
-	hasTested.value = false;
-
-	flowAnchor.value = destinationNumber;
-	await syncCanvas();
-
-	say('assistant', i18n.baseText('experiments.forceFirstWorkflow.chat.built'));
-	if (digestOptions.value.destination === 'slack') {
-		connectTarget.value = 'slack';
-		hasConnectFailed.value = false;
-
-		// Slack is connected already, so only the target is left to choose.
-		if (digestOptions.value.slackCredential) {
-			askSlackKind();
-			return;
-		}
-		say('assistant', i18n.baseText('experiments.forceFirstWorkflow.connect.promptSlack'));
-		stage.value = 'connect';
-		return;
-	}
-	finishConnecting();
 }
 
 function startTesting() {
@@ -503,7 +435,9 @@ const connectService = computed(() =>
 	connectTarget.value === 'slack' ? 'slack' : digestOptions.value.provider,
 );
 const connectLabel = () =>
-	connectTarget.value === 'slack' ? labelOf(DESTINATION_OPTIONS, 'slack') : providerLabel();
+	connectTarget.value === 'slack'
+		? i18n.baseText('experiments.forceFirstWorkflow.destination.slack')
+		: providerLabel();
 const connectCredentialType = () =>
 	connectTarget.value === 'slack'
 		? SLACK_CREDENTIAL_TYPE
@@ -525,23 +459,16 @@ const connectButtonText = () =>
 
 const skipText = () => i18n.baseText('experiments.forceFirstWorkflow.connect.skip');
 
-/** Every connection is done or skipped. The test comes next. */
+/** The connections are done or skipped. The test comes next. */
 function finishConnecting() {
-	const options = digestOptions.value;
-	const isConnected =
-		options.mailboxCredential !== undefined &&
-		(options.destination !== 'slack' || options.slackCredential !== undefined);
-	if (!hasTrackedConnect) {
+	if (phase.value === 'build' && !hasTrackedConnect) {
 		hasTrackedConnect = true;
-		forceFirstWorkflowStore.trackStepCompleted('connect', isConnected);
+		forceFirstWorkflowStore.trackStepCompleted(
+			'connect',
+			digestOptions.value.mailboxCredential !== undefined,
+		);
 	}
 	startTesting();
-}
-
-/** The mailbox is connected or skipped. The question after it comes next. */
-function continueAfterMailbox() {
-	questionIndex.value = QUESTION_IDS.indexOf('provider') + 1;
-	stage.value = 'questions';
 }
 
 function askSlackKind() {
@@ -573,17 +500,14 @@ function onSlackKindSelected(kind: SlackTarget['kind']) {
 
 async function onConnected(credential: Pick<ICredentialsResponse, 'id' | 'name'>) {
 	const connected = { id: credential.id, name: credential.name };
-	if (connectTarget.value === 'slack') {
-		digestOptions.value.slackCredential = connected;
-	} else {
-		digestOptions.value.mailboxCredential = connected;
-		isMailboxResolved.value = true;
-	}
+	const isSlack = connectTarget.value === 'slack';
+	if (isSlack) digestOptions.value.slackCredential = connected;
+	else digestOptions.value.mailboxCredential = connected;
 
 	say('user', connectButtonText());
 	say(
 		'assistant',
-		connectTarget.value === 'slack'
+		isSlack
 			? i18n.baseText('experiments.forceFirstWorkflow.connect.connectedSlack')
 			: i18n.baseText('experiments.forceFirstWorkflow.connect.connected', {
 					interpolate: { provider: providerLabel() },
@@ -591,8 +515,8 @@ async function onConnected(credential: Pick<ICredentialsResponse, 'id' | 'name'>
 	);
 	await syncCanvas();
 
-	if (connectTarget.value === 'slack') askSlackKind();
-	else continueAfterMailbox();
+	if (isSlack) askSlackKind();
+	else finishConnecting();
 }
 
 async function onTargetSelected(target: SlackTarget) {
@@ -665,35 +589,75 @@ function skipConnect() {
 			interpolate: { provider: connectLabel() },
 		}),
 	);
+	finishConnecting();
+}
 
-	if (connectTarget.value === 'slack') {
-		finishConnecting();
-		return;
+/**
+ * After the first workflow is live, the user can add Slack to it. The Slack node joins the
+ * workflow on the canvas right away, and the usual steps follow: connect, choose where it goes,
+ * test and publish the update.
+ */
+async function startSlackStep() {
+	if (!workflowId.value) return;
+
+	phase.value = 'slack';
+	isTestSuccessful.value = false;
+	hasTested.value = false;
+	hasConnectFailed.value = false;
+	connectTarget.value = 'slack';
+	// The canvas mounts again for this step. It shows the saved nodes once it has loaded.
+	isCanvasLoaded.value = false;
+
+	say('user', i18n.baseText('experiments.forceFirstWorkflow.published.slack.cta'));
+	say('assistant', i18n.baseText('experiments.forceFirstWorkflow.slack.start'));
+
+	if (digestOptions.value.slackCredential) {
+		// Slack is connected already, so only the place for the digest is left.
+		askSlackKind();
+	} else {
+		say('assistant', i18n.baseText('experiments.forceFirstWorkflow.connect.promptSlack'));
+		stage.value = 'connect';
 	}
-	isMailboxResolved.value = true;
-	continueAfterMailbox();
+
+	// Publishing can change the version of the workflow, so the next save starts from the latest.
+	const latestVersionId = useWorkflowDocumentStore(
+		createWorkflowDocumentId(workflowId.value),
+	).versionId;
+	if (latestVersionId) versionId.value = latestVersionId;
+
+	await syncCanvas();
 }
 
 // The user can go back from every step after the questions, to change an answer. The connections
 // stay, so a step that is done does not ask again.
 const isBackAvailable = computed(() => isConnectStage.value || stage.value === 'test');
 
-function goBackToQuestions() {
+async function goBackFromStep() {
 	if (!isBackAvailable.value || isTesting.value) return;
 
 	stopWatchingCredentials?.();
 	isConnecting.value = false;
 	hasConnectFailed.value = false;
-
-	// The mailbox step goes back to the mailbox question. Every later step goes back to the destination.
-	const target: QuestionId =
-		stage.value === 'connect' && connectTarget.value === 'mailbox' ? 'provider' : 'destination';
-	const targetNumber = questionNumber(target);
-	flowMessages.value = flowMessages.value.filter((message) => message.after < targetNumber);
 	isTestSuccessful.value = false;
 	hasTested.value = false;
 
-	questionIndex.value = QUESTION_IDS.indexOf(target);
+	if (phase.value === 'slack') {
+		// From the place for the digest or the test, back to choosing where it goes.
+		if (stage.value === 'slackTarget' || stage.value === 'test') {
+			askSlackKind();
+			return;
+		}
+
+		// From the Slack connection, back to the page of the live workflow, without the Slack node.
+		phase.value = 'build';
+		stage.value = 'live';
+		await syncCanvas();
+		return;
+	}
+
+	// Every step of the first workflow goes back to the last question.
+	flowMessages.value = [];
+	questionIndex.value = QUESTION_IDS.length - 1;
 	stage.value = 'questions';
 }
 
@@ -720,7 +684,14 @@ function onTested(succeeded: boolean, message?: string) {
 	forceFirstWorkflowStore.trackStepCompleted('test', succeeded);
 
 	if (succeeded) {
-		say('assistant', i18n.baseText('experiments.forceFirstWorkflow.chat.testSuccess'));
+		say(
+			'assistant',
+			i18n.baseText(
+				phase.value === 'slack'
+					? 'experiments.forceFirstWorkflow.chat.testSuccessUpdate'
+					: 'experiments.forceFirstWorkflow.chat.testSuccess',
+			),
+		);
 	} else {
 		say(
 			'assistant',
@@ -737,31 +708,8 @@ async function onPublished() {
 	if (!workflowId.value || stage.value === 'live') return;
 
 	stage.value = 'live';
-	await forceFirstWorkflowStore.complete(workflowId.value);
-}
-
-/** Opens the Assistant on a new thread that already asks it to add Slack to this workflow. */
-async function addSlackToDigest() {
-	const id = workflowId.value;
-	const projectId = id ? await ensurePersonalProjectId() : null;
-	const threadId =
-		id && projectId
-			? await provisionLaunchedThread(
-					projectId,
-					{
-						message: i18n.baseText('experiments.forceFirstWorkflow.published.slack.prompt', {
-							interpolate: { name: workflowName },
-						}),
-						attachments: [{ type: 'workflow', id, name: workflowName }],
-						authorship: { kind: 'prefill', prefillType: 'cloud_onboarding_build' },
-					},
-					{ source: 'assistant_page', origin: 'internal', sourceContext: { workflowId: id } },
-				)
-			: null;
-
-	await router.replace(
-		threadId ? { name: INSTANCE_AI_THREAD_VIEW, params: { threadId } } : { name: INSTANCE_AI_VIEW },
-	);
+	// The experiment counts the first publish. The update with Slack is an extra on top of it.
+	if (phase.value === 'build') await forceFirstWorkflowStore.complete(workflowId.value);
 }
 </script>
 
@@ -770,7 +718,8 @@ async function addSlackToDigest() {
 		v-if="stage === 'live'"
 		:workflow-name="workflowName"
 		:schedule="nodeNames.trigger"
-		@add-slack="addSlackToDigest"
+		:has-slack="phase === 'slack'"
+		@add-slack="startSlackStep"
 		@start-new="leave"
 	/>
 	<div v-else :class="$style.view" data-test-id="first-workflow-view">
@@ -845,7 +794,13 @@ async function addSlackToDigest() {
 							/>
 							<N8nButton
 								v-else-if="isTestSuccessful"
-								:label="i18n.baseText('experiments.forceFirstWorkflow.publish.button')"
+								:label="
+									i18n.baseText(
+										phase === 'slack'
+											? 'experiments.forceFirstWorkflow.publish.update'
+											: 'experiments.forceFirstWorkflow.publish.button',
+									)
+								"
 								data-test-id="first-workflow-publish"
 								data-attr="first-workflow-publish"
 								@click="publish"
@@ -856,7 +811,7 @@ async function addSlackToDigest() {
 								:label="i18n.baseText('experiments.forceFirstWorkflow.edit')"
 								data-test-id="first-workflow-edit"
 								data-attr="first-workflow-edit"
-								@click="goBackToQuestions"
+								@click="goBackFromStep"
 							/>
 						</div>
 						<N8nButton
@@ -867,7 +822,7 @@ async function addSlackToDigest() {
 							:class="$style.action"
 							data-test-id="first-workflow-back"
 							data-attr="first-workflow-back"
-							@click="goBackToQuestions"
+							@click="goBackFromStep"
 						/>
 					</div>
 				</div>
