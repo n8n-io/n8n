@@ -1,4 +1,5 @@
 import { mount, flushPromises } from '@vue/test-utils';
+import { N8nSelect2 } from '@n8n/design-system';
 import type { AgentHitlConfiguration } from '@n8n/api-types';
 import AgentHitlConfigurationModal from '../components/AgentHitlConfigurationModal.vue';
 import AgentApprovalDestinationMenu from '../components/AgentApprovalDestinationMenu.vue';
@@ -86,7 +87,10 @@ async function openSubmenuByKeyboard(menu: Element, stepsDown: number) {
 }
 
 beforeEach(() => {
-	vi.clearAllMocks();
+	vi.resetAllMocks();
+	mocks.resolve.mockImplementation(({ params }: { params: { workflowId: string } }) => ({
+		href: `/workflow/${params.workflowId}`,
+	}));
 	mocks.search.mockResolvedValue([]);
 	mocks.channels.mockResolvedValue([
 		{
@@ -153,22 +157,14 @@ it('opens the selected approval workflow in a new tab from the external link but
 	}
 });
 
-it('updates expiry through the rounded dropdown menu', async () => {
+it('updates expiry through N8nSelect2', async () => {
 	const wrapper = render();
-	const trigger = wrapper.get('[data-testid="agent-hitl-expiry"]');
-	expect(trigger.text()).toBe('Never expires');
-	await trigger.trigger('click');
+	const select = wrapper.getComponent(N8nSelect2);
+	expect(select.props('modelValue')).toBe('none');
+	select.vm.$emit('update:modelValue', '86400');
 	await flushPromises();
 
-	const menu = wrapper.get('[role="menu"]');
-	const dayItem = Array.from(menu.element.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
-		(item) => item.textContent?.trim() === '1 day',
-	);
-	expect(dayItem).toBeTruthy();
-	dayItem!.click();
-	await flushPromises();
-
-	expect(trigger.text()).toBe('1 day');
+	expect(select.props('modelValue')).toBe('86400');
 	await wrapper.get('[data-testid="agent-hitl-save"]').trigger('click');
 	expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({ expirySeconds: 86400 });
 	wrapper.unmount();
@@ -634,6 +630,133 @@ it('accepts a numeric Telegram user ID in root search and rejects non-numeric te
 			channel: 'telegram',
 			credentialId: 'bot',
 			recipient: { kind: 'user', id: '1234567890123' },
+		});
+	} finally {
+		wrapper.unmount();
+	}
+});
+
+it('awaits an in-flight Discord server list before searching a newer query', async () => {
+	let resolveGuilds!: (value: { options: Array<{ id: string; name: string }> }) => void;
+	const guildPromise = new Promise<{ options: Array<{ id: string; name: string }> }>((resolve) => {
+		resolveGuilds = resolve;
+	});
+	mocks.channels.mockResolvedValue([
+		{
+			channel: 'discord',
+			credentialId: 'bot',
+			label: 'Discord',
+			fields: [
+				{ name: 'guild', type: 'search' },
+				{ name: 'recipient', type: 'search' },
+			],
+		},
+	]);
+	mocks.options.mockImplementation((_api, _projectId, _agentId, params) => {
+		if (params.field === 'guild') return guildPromise;
+		if (params.query === 'ali') {
+			return Promise.resolve({ options: [{ id: '2', name: 'Alice', kind: 'user' }] });
+		}
+		return Promise.resolve({ options: [] });
+	});
+
+	const wrapper = mount(AgentApprovalDestinationMenu, {
+		attachTo: document.body,
+		props: { context, projectId: 'project', label: 'Add approver', testId: 'add' },
+	});
+	try {
+		await wrapper.get('[data-testid="add"]').trigger('click');
+		await flushPromises();
+		const rootMenu = getMenus()[0];
+		const input = wrapper.get('[role="menu"] input');
+
+		await input.setValue('al');
+		await vi.waitFor(() => {
+			expect(mocks.options).toHaveBeenCalledWith(
+				expect.anything(),
+				'project',
+				'agent',
+				expect.objectContaining({ field: 'guild' }),
+			);
+		});
+
+		await input.setValue('ali');
+		await new Promise((resolve) => setTimeout(resolve, 250));
+		resolveGuilds({ options: [{ id: '42', name: 'Server' }] });
+
+		await vi.waitFor(() => {
+			const alice = getMenuItems(rootMenu).find((item) => item.textContent?.trim() === 'Alice');
+			expect(alice).toBeTruthy();
+		});
+	} finally {
+		wrapper.unmount();
+	}
+});
+
+it('shows Retry when a search fails and Load more when search has more than 20 results', async () => {
+	mocks.channels.mockResolvedValue([]);
+	mocks.search
+		.mockRejectedValueOnce(new Error('network error'))
+		.mockResolvedValueOnce(
+			Array.from({ length: 20 }, (_, index) => ({
+				id: String(index),
+				name: `Approval ${index}`,
+			})),
+		)
+		.mockResolvedValueOnce([{ id: '20', name: 'Approval 20' }]);
+
+	const wrapper = mount(AgentApprovalDestinationMenu, {
+		attachTo: document.body,
+		props: { context, projectId: 'project', label: 'Add approver', testId: 'add' },
+	});
+	try {
+		await wrapper.get('[data-testid="add"]').trigger('click');
+		await flushPromises();
+		const rootMenu = getMenus()[0];
+		const input = wrapper.get('[role="menu"] input');
+
+		await input.setValue('Approval');
+		await vi.waitFor(() => {
+			expect(rootMenu.textContent).toContain('Could not load destinations');
+		});
+		const retry = getMenuItems(rootMenu).find((item) => item.textContent?.trim() === 'Try again');
+		expect(retry).toBeTruthy();
+		retry!.click();
+
+		await vi.waitFor(() => {
+			expect(rootMenu.textContent).toContain('Approval 0');
+		});
+		const loadMore = getMenuItems(rootMenu).find(
+			(item) => item.textContent?.trim() === 'Load more',
+		);
+		expect(loadMore).toBeTruthy();
+		loadMore!.click();
+
+		await vi.waitFor(() => {
+			expect(rootMenu.textContent).toContain('Approval 20');
+		});
+	} finally {
+		wrapper.unmount();
+	}
+});
+
+it('caps search queries at 200 characters so long queries still show results', async () => {
+	mocks.channels.mockResolvedValue([]);
+	mocks.search.mockResolvedValue([{ id: 'wf-long', name: 'Long query match' }]);
+
+	const wrapper = mount(AgentApprovalDestinationMenu, {
+		attachTo: document.body,
+		props: { context, projectId: 'project', label: 'Add approver', testId: 'add' },
+	});
+	try {
+		await wrapper.get('[data-testid="add"]').trigger('click');
+		await flushPromises();
+		const rootMenu = getMenus()[0];
+		const input = wrapper.get('[role="menu"] input');
+
+		await input.setValue('a'.repeat(250));
+		await vi.waitFor(() => {
+			expect(rootMenu.textContent).toContain('Long query match');
 		});
 	} finally {
 		wrapper.unmount();

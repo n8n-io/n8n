@@ -89,8 +89,8 @@ type ItemAction =
 	| { kind: 'select'; destination: ApprovalDestination }
 	| { kind: 'guild'; channelKey: string; guild: AgentHitlOption }
 	| { kind: 'guild-back'; channelKey: string }
-	| { kind: 'load-more'; pageKey: string }
-	| { kind: 'retry'; pageKey: string };
+	| { kind: 'load-more'; pageKeys: string[] }
+	| { kind: 'retry'; pageKeys: string[] };
 
 const open = ref(false);
 const busy = ref(false);
@@ -99,6 +99,7 @@ const channels = ref<AgentHitlChannelDescriptor[]>([]);
 const channelsLoading = ref(false);
 const selectedGuilds = reactive<Record<string, AgentHitlOption | undefined>>({});
 const pages = reactive<Record<string, DestinationPage>>({});
+const inFlightRequests = new Map<string, Promise<void>>();
 
 let menuSession = 0;
 
@@ -162,6 +163,7 @@ function resetState() {
 	searchQuery.value = '';
 	channels.value = [];
 	channelsLoading.value = false;
+	inFlightRequests.clear();
 	for (const key of Object.keys(pages)) {
 		delete pages[key];
 	}
@@ -197,8 +199,8 @@ watch([open, agentId, () => props.projectId], async ([isOpen, id, projectId], _,
 	}
 });
 
-async function loadPage(entry: DestinationPage) {
-	if (!open.value || entry.loading || !entry.hasMore) return;
+async function fetchPage(entry: DestinationPage) {
+	if (!open.value || !entry.hasMore) return;
 	const selected = entry.source;
 	const session = menuSession;
 	const projectId = props.projectId;
@@ -251,6 +253,20 @@ async function loadPage(entry: DestinationPage) {
 	} finally {
 		entry.loading = false;
 	}
+}
+
+function loadPage(entry: DestinationPage): Promise<void> {
+	const key = getPageKey(entry.source, entry.guildId, entry.query);
+	const existing = inFlightRequests.get(key);
+	if (existing) return existing;
+	if (!open.value || !entry.hasMore) return Promise.resolve();
+	const promise = fetchPage(entry).finally(() => {
+		if (inFlightRequests.get(key) === promise) {
+			inFlightRequests.delete(key);
+		}
+	});
+	inFlightRequests.set(key, promise);
+	return promise;
 }
 
 type RegisterAction = (id: string, action: ItemAction) => string;
@@ -392,7 +408,7 @@ function buildPageChildren(
 			divided: children.length > 0,
 		});
 		children.push({
-			id: registerAction(`retry:${pageKey}`, { kind: 'retry', pageKey }),
+			id: registerAction(`retry:${pageKey}`, { kind: 'retry', pageKeys: [pageKey] }),
 			label: i18n.baseText('agents.hitl.retry'),
 			keepOpen: true,
 		});
@@ -404,7 +420,7 @@ function buildPageChildren(
 		});
 	} else if (entry.hasMore || entry.options.length > entry.target) {
 		children.push({
-			id: registerAction(`more:${pageKey}`, { kind: 'load-more', pageKey }),
+			id: registerAction(`more:${pageKey}`, { kind: 'load-more', pageKeys: [pageKey] }),
 			label: i18n.baseText('agents.hitl.loadMore'),
 			keepOpen: true,
 			divided: true,
@@ -415,7 +431,7 @@ function buildPageChildren(
 	return children;
 }
 
-const trimmedSearch = computed(() => searchQuery.value.trim());
+const trimmedSearch = computed(() => searchQuery.value.trim().slice(0, 200));
 
 function buildBrowseItems(registerAction: RegisterAction): Array<DropdownMenuItemProps<string>> {
 	const items: Array<DropdownMenuItemProps<string>> = [];
@@ -524,8 +540,9 @@ function buildSearchItems(registerAction: RegisterAction): Array<DropdownMenuIte
 		}
 	}
 
-	const workflowPage = pages[getPageKey('workflow', undefined, query)];
-	if (workflowPage && workflowPage.options.length > 0) {
+	const workflowPageKey = getPageKey('workflow', undefined, query);
+	const workflowPage = pages[workflowPageKey];
+	if (workflowPage && (workflowPage.options.length > 0 || workflowPage.failed)) {
 		items.push({
 			id: 'search-header:workflows',
 			label: i18n.baseText('agents.hitl.workflows'),
@@ -540,6 +557,31 @@ function buildSearchItems(registerAction: RegisterAction): Array<DropdownMenuIte
 				}),
 				label: row.name,
 				icon: { type: 'icon', value: 'workflow' },
+			});
+		}
+		if (workflowPage.failed) {
+			items.push({
+				id: `search-failed:${workflowPageKey}`,
+				label: i18n.baseText('agents.hitl.destinationLoadFailed'),
+				disabled: true,
+			});
+			items.push({
+				id: registerAction(`search-retry:${workflowPageKey}`, {
+					kind: 'retry',
+					pageKeys: [workflowPageKey],
+				}),
+				label: i18n.baseText('agents.hitl.retry'),
+				keepOpen: true,
+			});
+		} else if (workflowPage.hasMore || workflowPage.options.length > workflowPage.target) {
+			items.push({
+				id: registerAction(`search-more:${workflowPageKey}`, {
+					kind: 'load-more',
+					pageKeys: [workflowPageKey],
+				}),
+				label: i18n.baseText('agents.hitl.loadMore'),
+				keepOpen: true,
+				disabled: workflowPage.loading,
 			});
 		}
 	}
@@ -574,18 +616,53 @@ function buildSearchItems(registerAction: RegisterAction): Array<DropdownMenuIte
 				continue;
 			}
 
+			if (hasGuildField(channel) && !selectedGuilds[cKey]) {
+				const guildPageKey = getPageKey(channel, undefined, '');
+				const guildPage = pages[guildPageKey];
+				if (guildPage?.failed) {
+					items.push({
+						id: `search-header:${cKey}`,
+						label: channel.label,
+						header: true,
+						divided: items.length > 0,
+					});
+					items.push({
+						id: `search-failed:${guildPageKey}`,
+						label: i18n.baseText('agents.hitl.destinationLoadFailed'),
+						disabled: true,
+					});
+					items.push({
+						id: registerAction(`search-retry:${guildPageKey}`, {
+							kind: 'retry',
+							pageKeys: [guildPageKey],
+						}),
+						label: i18n.baseText('agents.hitl.retry'),
+						keepOpen: true,
+					});
+					continue;
+				}
+			}
+
 			const guildIds = hasGuildField(channel) ? getSearchChannelGuildIds(channel) : [undefined];
 			const channelMatches: Array<{ row: AgentHitlOption; guildId?: string }> = [];
+			const failedPageKeys: string[] = [];
+			const loadMorePages: Array<{ pageKey: string; loading: boolean }> = [];
 			for (const guildId of guildIds) {
-				const entry = pages[getPageKey(channel, guildId, query)];
+				const pageKey = getPageKey(channel, guildId, query);
+				const entry = pages[pageKey];
 				if (!entry) continue;
 				for (const row of entry.options.slice(0, entry.target)) {
 					if (!row.kind) continue;
 					channelMatches.push({ row, guildId });
 				}
+				if (entry.failed) {
+					failedPageKeys.push(pageKey);
+				} else if (entry.hasMore || entry.options.length > entry.target) {
+					loadMorePages.push({ pageKey, loading: entry.loading });
+				}
 			}
 
-			if (channelMatches.length > 0) {
+			if (channelMatches.length > 0 || failedPageKeys.length > 0) {
 				items.push({
 					id: `search-header:${cKey}`,
 					label: channel.label,
@@ -602,6 +679,31 @@ function buildSearchItems(registerAction: RegisterAction): Array<DropdownMenuIte
 						}),
 						label: row.name,
 						icon: { type: 'icon', value: channel.channel },
+					});
+				}
+				if (failedPageKeys.length > 0) {
+					items.push({
+						id: `search-failed:${cKey}`,
+						label: i18n.baseText('agents.hitl.destinationLoadFailed'),
+						disabled: true,
+					});
+					items.push({
+						id: registerAction(`search-retry:${cKey}`, {
+							kind: 'retry',
+							pageKeys: failedPageKeys,
+						}),
+						label: i18n.baseText('agents.hitl.retry'),
+						keepOpen: true,
+					});
+				} else if (loadMorePages.length > 0) {
+					items.push({
+						id: registerAction(`search-more:${cKey}`, {
+							kind: 'load-more',
+							pageKeys: loadMorePages.map((item) => item.pageKey),
+						}),
+						label: i18n.baseText('agents.hitl.loadMore'),
+						keepOpen: true,
+						disabled: loadMorePages.every((item) => item.loading),
 					});
 				}
 			}
@@ -740,18 +842,33 @@ function onSelect(itemId: string) {
 			delete selectedGuilds[action.channelKey];
 			break;
 		case 'load-more': {
-			const entry = pages[action.pageKey];
-			if (entry && !entry.loading) {
-				entry.target += PAGE_SIZE;
-				void loadPage(entry);
+			for (const pageKey of action.pageKeys) {
+				const entry = pages[pageKey];
+				if (entry && !entry.loading) {
+					entry.target += PAGE_SIZE;
+					void loadPage(entry);
+				}
 			}
 			break;
 		}
 		case 'retry': {
-			const entry = pages[action.pageKey];
-			if (entry) {
+			for (const pageKey of action.pageKeys) {
+				const entry = pages[pageKey];
+				if (!entry) continue;
 				entry.failed = false;
-				void loadPage(entry);
+				const retryPromise = loadPage(entry);
+				if (
+					typeof entry.source === 'object' &&
+					hasGuildField(entry.source) &&
+					!entry.guildId &&
+					trimmedSearch.value
+				) {
+					void retryPromise.then(() => {
+						if (open.value && trimmedSearch.value) {
+							void runRootSearch(trimmedSearch.value);
+						}
+					});
+				}
 			}
 			break;
 		}
