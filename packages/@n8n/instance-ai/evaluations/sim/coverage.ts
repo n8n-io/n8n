@@ -148,8 +148,11 @@ export interface CredentialSourceHint {
 }
 
 export interface SimCatalog {
-	/** The service of a host. Several services can share one (`graph.facebook.com`): one of `preferred` comes first. */
-	serviceForHost(host: string, preferred?: string[]): SimService | undefined;
+	/**
+	 * The service of a host. Several services can share one (`graph.facebook.com`): one of
+	 * `preferred` comes first. With `issues`, only a service that issues that credential type.
+	 */
+	serviceForHost(host: string, preferred?: string[], issues?: string): SimService | undefined;
 	credentialSource(type: string, hint?: CredentialSourceHint): CredentialSource | undefined;
 }
 
@@ -178,9 +181,13 @@ export function buildCatalog(services: SimService[]): SimCatalog {
 		}
 	}
 	return {
-		serviceForHost: (host, preferred) => {
+		serviceForHost: (host, preferred, issues) => {
 			const h = host.toLowerCase();
-			const matches = ranked.filter((s) => s.hosts.some((pattern) => hostMatches(pattern, h)));
+			const matches = ranked.filter(
+				(s) =>
+					s.hosts.some((pattern) => hostMatches(pattern, h)) &&
+					(issues === undefined || !!sources.get(issues)?.some((source) => source.service === s)),
+			);
 			return matches.find((s) => preferred?.includes(s.slug)) ?? matches[0];
 		},
 		// Several services can issue one type: every AWS service issues `aws`. The node says
@@ -239,7 +246,9 @@ const GENERIC_AUTH_TYPES = new Set([
 	'httpCustomAuth',
 	'httpDigestAuth',
 	'httpHeaderAuth',
+	'httpMultipleHeadersAuth',
 	'httpQueryAuth',
+	'httpTemplatedCustomAuth',
 ]);
 
 /**
@@ -295,10 +304,15 @@ export function classifyNode(
 		if (service.modelProvider) return { kind: 'mocked', reason: 'the eval answers AI model calls' };
 		if (params.authentication === 'predefinedCredentialType') {
 			const type = typeof params.nodeCredentialType === 'string' ? params.nodeCredentialType : '';
-			if (!catalog.credentialSource(type)) {
-				return { kind: 'mocked', reason: `the simulation issues no ${type} credential`, service };
+			const issuer = catalog.serviceForHost(host, withData, type);
+			if (!issuer) {
+				return {
+					kind: 'mocked',
+					reason: `the simulation issues no ${type} credential for ${host}`,
+					service,
+				};
 			}
-			return { kind: 'service', service, credentialType: type };
+			return { kind: 'service', service: issuer, credentialType: type };
 		}
 		if (params.authentication === 'genericCredentialType') {
 			// The user's own key does not open the simulated account. The node signs in with a

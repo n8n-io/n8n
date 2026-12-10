@@ -11,6 +11,7 @@
 
 import type { InstanceAiEvalExecutionResult } from '@n8n/api-types';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
+import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 import { sleep } from '@n8n/utils/sleep';
 import path from 'node:path';
 
@@ -169,6 +170,19 @@ export const TRIGGER_FOUND_NOTHING = 'TRIGGER FOUND NOTHING:';
 const emptyAccountNote = (slugs: string[]) =>
 	`The case names no data for ${slugs.join(', ')}. The user has an account there with no records, and the service checks each request. A request that needs a record there fails because the case has none, not because of the workflow.`;
 
+/**
+ * Method and URL of a node that calls the URL in its parameters, for the data writer: on any
+ * other node, a `url` is data. The secrets of the URL stay out.
+ */
+export function httpRequestLine(node: WorkflowNodeResponse): string | undefined {
+	const url = node.parameters?.url ?? node.parameters?.endpoint;
+	if (staticHost(node) === undefined || typeof url !== 'string') return undefined;
+	const key = node.type.startsWith('n8n-nodes-base.graphql') ? 'requestMethod' : 'method';
+	const set = node.parameters?.[key];
+	const method = typeof set === 'string' ? set : key === 'requestMethod' ? 'POST' : 'GET';
+	return `${method} ${scrubSecretsInText(url).slice(0, 300)}`;
+}
+
 /** Runs one scenario against the simulated services, on the build instance. */
 export async function runScenarioInSim(input: {
 	options: SimOptions;
@@ -202,11 +216,26 @@ export async function runScenarioInSim(input: {
 		dataDir: context.options.dataDir,
 		request: context.request,
 	};
+	const classify = (withData: string[]) =>
+		new Map<string, NodeCoverage>(
+			enabled.map((n) => [n.name, classifyNode(n, nodeTypes, context.catalog, withData)]),
+		);
+	// The case data only changes which service a node gets, not whether it gets one.
+	const unseededCoverage = [...classify([])];
+	if (!unseededCoverage.some(([, c]) => c.kind === 'service')) {
+		return {
+			kind: 'not-covered',
+			reasons: [
+				'no node calls a simulated service',
+				...unseededCoverage.flatMap(([name, c]) =>
+					c.kind === 'mocked' ? [`${name}: ${c.reason}`] : [],
+				),
+			],
+		};
+	}
 	// Written from the case text alone and stored: the data never follows the workflow.
 	const stored = await scenarioDataFor(dataContext, caseInfo, scenario, logger);
-	const coverage = new Map<string, NodeCoverage>(
-		enabled.map((n) => [n.name, classifyNode(n, nodeTypes, context.catalog, stored.services)]),
-	);
+	const coverage = classify(stored.services);
 	// No person is there to answer a send-and-wait node, so the eval instance gives its answer.
 	// Only that node: the other nodes of the workflow still run on the services.
 	for (const node of actions) {
@@ -227,19 +256,19 @@ export async function runScenarioInSim(input: {
 		...new Set(
 			[...coverage.values()]
 				.flatMap((c) => (c.kind === 'service' ? [c.service] : []))
-				.filter((s) => !stored.services.includes(s.slug) && !cannotSignIn.has(s)),
+				.filter(
+					(s) =>
+						!stored.services.includes(s.slug) &&
+						!stored.unseeded.includes(s.slug) &&
+						!cannotSignIn.has(s),
+				),
 		),
 	];
 	const requests = enabled.flatMap((n) => {
 		const c = coverage.get(n.name);
-		const url = n.parameters?.url ?? n.parameters?.endpoint;
-		// Only a node that calls the URL in its parameters: on any other node, a `url` is data.
-		if (c?.kind !== 'service' || !unnamed.includes(c.service) || staticHost(n) === undefined) {
-			return [];
-		}
-		if (typeof url !== 'string') return [];
-		const method = typeof n.parameters?.method === 'string' ? n.parameters.method : 'GET';
-		return [`${method} ${url.slice(0, 300)}`];
+		if (c?.kind !== 'service' || !unnamed.includes(c.service)) return [];
+		const line = httpRequestLine(n);
+		return line ? [line] : [];
 	});
 	const late = await calledServicesData(dataContext, caseInfo, scenario, unnamed, requests, logger);
 	const lateSlugs = Object.keys(late.worlds);
@@ -271,6 +300,22 @@ export async function runScenarioInSim(input: {
 		}
 	}
 
+	// A polling trigger the simulation serves polls it, as when the workflow is published: a
+	// first poll sets where it starts reading, then the scenario's records arrive.
+	const polls = (name: string) =>
+		coverage.get(name)?.kind === 'service' &&
+		!!nodeTypes.get(enabled.find((n) => n.name === name)?.type ?? '')?.isPolling;
+	const onlyTrigger = triggers.length === 1 ? coverage.get(triggers[0]) : undefined;
+	// The trigger would poll with another sign-in than its own, for example a service account
+	// in place of the user: the user's records refuse that identity.
+	if (onlyTrigger?.kind === 'service' && onlyTrigger.signIn && polls(triggers[0])) {
+		coverage.set(triggers[0], {
+			kind: 'mocked',
+			reason: 'the simulation does not issue the credential type of this polling trigger',
+			service: onlyTrigger.service,
+		});
+	}
+
 	// A service that one node cannot sign in to is left to the LLM mock for every node:
 	// requests are routed by host, so the two answers would mix.
 	const mocked = [...coverage.entries()].flatMap(([name, c]) =>
@@ -291,11 +336,6 @@ export async function runScenarioInSim(input: {
 	});
 	if (candidates.length === 0) return nothingSimulated('no node calls a simulated service');
 
-	// A polling trigger the simulation serves polls it, as when the workflow is published: a
-	// first poll sets where it starts reading, then the scenario's records arrive.
-	const polls = (name: string) =>
-		coverage.get(name)?.kind === 'service' &&
-		!!nodeTypes.get(enabled.find((n) => n.name === name)?.type ?? '')?.isPolling;
 	const pollTrigger = triggers.length === 1 && polls(triggers[0]) ? triggers[0] : undefined;
 
 	// The AI Gym answers every simulated service that the workflow calls. The case has data
@@ -305,13 +345,6 @@ export async function runScenarioInSim(input: {
 	const withData = candidates.filter((s) => data.services.includes(s.slug));
 	const called = candidates.filter((s) => !withData.includes(s));
 	const pollService = pollTrigger ? coverage.get(pollTrigger) : undefined;
-	// The trigger would poll with another sign-in than its own, for example a service account
-	// in place of the user: the user's records refuse that identity.
-	if (pollService?.kind === 'service' && pollService.signIn) {
-		return nothingSimulated(
-			`the simulation does not issue the credential type of the polling trigger "${pollTrigger}"`,
-		);
-	}
 	if (pollService?.kind === 'service' && !withData.includes(pollService.service)) {
 		return nothingSimulated(`the polling trigger "${pollTrigger}" has no seeded data to poll`);
 	}
@@ -447,10 +480,8 @@ export async function runScenarioInSim(input: {
 
 		// Only the seeded services: the LLM mock answers a request to any other host.
 		const simHosts = [...new Set(services.flatMap((service) => service.hosts))];
-		// A node of a service with no data can share a host with a seeded service.
-		const mockNodes = nodes
-			.filter((n) => coverage.get(n.name)?.kind === 'service' && !simulated(n.name))
-			.map((n) => n.name);
+		// A node of a service with no data, or a send-and-wait node, can share a host with a seeded service.
+		const mockNodes = llmMocked;
 
 		let trigger: TriggerInput;
 		let pollState: Record<string, unknown> | undefined;

@@ -301,6 +301,31 @@ describe('a host that several services serve', () => {
 		});
 	});
 
+	it('goes to a service that issues the credential type of the node', () => {
+		const predefined = {
+			...http,
+			parameters: {
+				...http.parameters,
+				authentication: 'predefinedCredentialType',
+				nodeCredentialType: 'facebookGraphApi',
+			},
+		};
+		expect(classifyNode(predefined, nodeTypes, graph, ['whatsapp'])).toMatchObject({
+			kind: 'service',
+			service: { slug: 'facebook' },
+		});
+		expect(
+			classifyNode(
+				{ ...predefined, parameters: { ...predefined.parameters, nodeCredentialType: 'slackApi' } },
+				nodeTypes,
+				buildCatalog([
+					service('whatsapp', ['graph.facebook.com'], ['whatsAppApi']),
+					service('slack', ['slack.com'], ['slackApi']),
+				]),
+			),
+		).toMatchObject({ kind: 'mocked', service: { slug: 'whatsapp' } });
+	});
+
 	it('goes to the service with the fewest hosts when the case has data for none of them', () => {
 		expect(classifyNode(http, nodeTypes, graph)).toMatchObject({
 			kind: 'service',

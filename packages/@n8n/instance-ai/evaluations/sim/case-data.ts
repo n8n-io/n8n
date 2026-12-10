@@ -117,6 +117,8 @@ export function simCaseInfoOf(
 export interface ScenarioData {
 	/** The services the data holds seeded accounts for. */
 	services: string[];
+	/** Services the case names whose data did not seed: the LLM mock answers them. */
+	unseeded: string[];
 	worlds: Record<string, unknown>;
 	ids: CaseId[];
 	arrivals: SimArrival[];
@@ -346,8 +348,11 @@ async function writeScenario(
 	throw new Error(`sim scenario data did not seed: ${previous?.errors ?? ''}`);
 }
 
+const gapNote = (gap: string) =>
+	`The simulated service could not hold this part of the scenario: ${gap}`;
+
 /** What `calledServicesData` wrote, by case, scenario and services: every try of a case gets the same data. */
-const calledData = new Map<string, Promise<Omit<ScenarioData, 'services' | 'ids'>>>();
+const calledData = new Map<string, Promise<Omit<ScenarioData, 'services' | 'unseeded' | 'ids'>>>();
 
 /**
  * The scenario's data for services that the built workflow calls and the case text does not
@@ -362,7 +367,7 @@ export async function calledServicesData(
 	/** Method and URL of each plain HTTP request that the workflow sends to these services. */
 	requests: string[],
 	logger: EvalLogger,
-): Promise<Omit<ScenarioData, 'services' | 'ids'>> {
+): Promise<Omit<ScenarioData, 'services' | 'unseeded' | 'ids'>> {
 	const withGym = authorContext(context);
 	if (!withGym || services.length === 0) return { worlds: {}, arrivals: [], faults: [], notes: '' };
 	const slugs = services.map((s) => s.slug).sort();
@@ -396,7 +401,7 @@ export async function calledServicesData(
 				worlds: authored.worlds,
 				arrivals: [],
 				faults: authored.faults,
-				notes: authored.notes,
+				notes: [authored.notes, ...authored.gaps.map(gapNote)].filter(Boolean).join('\n'),
 			};
 		});
 		calledData.set(key, written);
@@ -595,16 +600,12 @@ export async function scenarioDataFor(
 	const changes = data.scenarios[scenario.name];
 	return {
 		services: data.services.filter((slug) => !data.unseeded.includes(slug)),
+		unseeded: data.unseeded,
 		worlds: { ...data.worlds, ...changes.worlds },
 		ids: data.ids,
 		arrivals: changes.arrivals,
 		faults: changes.faults,
-		notes: [
-			changes.notes,
-			...[...data.gaps, ...changes.gaps].map(
-				(gap) => `The simulated service could not hold this part of the scenario: ${gap}`,
-			),
-		]
+		notes: [changes.notes, ...[...data.gaps, ...changes.gaps].map(gapNote)]
 			.filter(Boolean)
 			.join('\n'),
 	};
