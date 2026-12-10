@@ -213,7 +213,8 @@
     "js-tiktoken": "catalog:",
     "@thednp/dommatrix": "^3.1.1",
     "pdf-parse": "catalog:",
-    "undici": "catalog:undici-v7"
+    "undici": "catalog:undici-v7",
+    "uuid": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"
 }

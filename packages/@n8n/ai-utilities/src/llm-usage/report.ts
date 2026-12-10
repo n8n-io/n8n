@@ -1,0 +1,92 @@
+import { createHash } from 'node:crypto';
+import { v7 as uuidv7 } from 'uuid';
+
+import { normalizeProvider } from './providers';
+import { callContextStorage, getLlmUsageSink } from './state';
+import type { LlmCallContext, LlmUsage, LlmUsageRecord } from './types';
+import { LLM_USAGE_UNITS, type LlmUsageUnits } from './units';
+
+/** IDs that LangChain (`run-`) and the AI SDK (`aitxt-`) invent when the provider sends none. */
+const LIBRARY_GENERATED_ID = /^(run-|aitxt-)/;
+
+/**
+ * The call identity. A provider response ID gives the same ID in every capture point that sees
+ * the call. The model and token counts are part of it, because some local servers (Ollama)
+ * reuse a small set of response IDs. Without a response ID, a time-ordered UUID.
+ */
+function callId(provider: string, providerResponseId: string | undefined, usage: LlmUsage): string {
+	if (!providerResponseId) return uuidv7();
+	const parts = [provider, providerResponseId, usage.model, usage.inputTokens, usage.outputTokens];
+	return createHash('sha256').update(parts.join(':')).digest('hex');
+}
+
+/**
+ * A token count as the storage accepts it: a non-negative integer. A library can report a
+ * malformed count, and one such record would fail its whole batch, so it counts as 0.
+ */
+const tokenCount = (value: unknown) =>
+	typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
+
+/** Like a token count, but not rounded: a unit such as a second can be a fraction. */
+const unitQuantity = (value: unknown) =>
+	typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
+
+/** Keeps the known units only, so a record never carries a name the storage does not know. */
+function unitQuantities(units: LlmUsageUnits): LlmUsageUnits {
+	const quantities: LlmUsageUnits = {};
+	for (const unit of LLM_USAGE_UNITS) {
+		if (units[unit] !== undefined) quantities[unit] = unitQuantity(units[unit]);
+	}
+	return quantities;
+}
+
+/**
+ * Builds the record of one LLM call: one provider name, no library-made IDs, valid counts, and
+ * the call ID. Pure, so a host that delivers records itself builds the same record as
+ * `reportLlmUsage`. Returns `undefined` for usage it cannot read. Never throws.
+ */
+export function createLlmUsageRecord(
+	usage: LlmUsage,
+	context: LlmCallContext,
+): LlmUsageRecord | undefined {
+	try {
+		const provider = normalizeProvider(usage.provider);
+		const providerResponseId =
+			usage.providerResponseId && !LIBRARY_GENERATED_ID.test(usage.providerResponseId)
+				? usage.providerResponseId
+				: undefined;
+		const counted: LlmUsage = {
+			...usage,
+			provider,
+			providerResponseId,
+			inputTokens: tokenCount(usage.inputTokens),
+			outputTokens: tokenCount(usage.outputTokens),
+			cacheReadTokens:
+				usage.cacheReadTokens === undefined ? undefined : tokenCount(usage.cacheReadTokens),
+			cacheWriteTokens:
+				usage.cacheWriteTokens === undefined ? undefined : tokenCount(usage.cacheWriteTokens),
+			...(usage.units && { units: unitQuantities(usage.units) }),
+			credential: usage.credential ?? context.credential,
+		};
+		return { ...counted, id: callId(provider, providerResponseId, counted), context };
+	} catch {
+		// Capture must never break the caller, also with malformed usage from a library.
+		return undefined;
+	}
+}
+
+/** Sends one LLM call to the sink. `context` overrides the scope context. Never throws. */
+export function reportLlmUsage(usage: LlmUsage, context?: LlmCallContext): void {
+	const sink = getLlmUsageSink();
+	if (!sink) return;
+
+	const scope = context ?? callContextStorage.getStore() ?? { callerType: 'unknown' };
+	const record = createLlmUsageRecord(usage, scope);
+	if (!record) return;
+
+	try {
+		sink.write(record);
+	} catch {
+		// The sink must not throw. If it does, the call still goes on.
+	}
+}
