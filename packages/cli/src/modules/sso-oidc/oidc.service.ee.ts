@@ -817,9 +817,10 @@ export class OidcService {
 			await emitSsoLoginDisabled('oidc');
 		}
 
-		await this.broadcastReloadOIDCConfigurationCommand();
-
+		// Before the broadcast, so a pub/sub failure cannot skip it. It logs its own failures.
 		if (store) await this.storeAsTrustedSource(store, issuer, newConfig);
+
+		await this.broadcastReloadOIDCConfigurationCommand();
 	}
 
 	/**

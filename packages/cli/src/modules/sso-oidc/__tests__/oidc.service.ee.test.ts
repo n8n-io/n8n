@@ -554,6 +554,12 @@ describe('OidcService', () => {
 
 			await oidcService.updateConfig(oidcSettings({ clientId: 'another-client' }));
 
+			expect(settingsRepository.upsertByKey).toHaveBeenCalledWith(
+				OIDC_PREFERENCES_DB_KEY,
+				expect.stringContaining('"clientId":"another-client"'),
+				true,
+				expect.anything(),
+			);
 			expect(oidcService.getRedactedConfig().clientId).toBe('another-client');
 			expect(ssoHelpers.applyAuthenticationMethod).toHaveBeenCalledWith('oidc');
 			expect(store.invalidateAfterSsoWrite).not.toHaveBeenCalled();
@@ -561,6 +567,20 @@ describe('OidcService', () => {
 				'Could not store the OIDC settings as a trusted source',
 				{ issuer: 'https://example.com', error },
 			);
+		});
+
+		it('writes the source when the reload broadcast to the other mains fails', async () => {
+			mockInstance(Publisher, {
+				publishCommand: vi.fn().mockRejectedValue(new Error('redis down')),
+			});
+
+			await expect(oidcService.updateConfig(oidcSettings())).rejects.toThrow('redis down');
+
+			expect(store.saveSsoLogin).toHaveBeenCalledWith(
+				expect.objectContaining({ issuer: 'https://example.com', protocol: 'oidc' }),
+				expect.anything(),
+			);
+			expect(store.invalidateAfterSsoWrite).toHaveBeenCalledWith(write);
 		});
 	});
 
