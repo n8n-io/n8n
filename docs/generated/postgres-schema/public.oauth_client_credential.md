@@ -8,7 +8,7 @@
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | createdById | uuid |  | true |  | [public.user](public.user.md) | ID of the user who created the credential. NULL when n8n created it, or when the user was deleted |
 | expiresAt | timestamp(3) with time zone |  | true |  |  | Time after which the credential is not valid. NULL means it does not expire |
-| id | uuid |  | false |  |  | UUIDv7 that the application generates |
+| id | uuid |  | false | [public.oauth_access_tokens](public.oauth_access_tokens.md) |  | UUIDv7 that the application generates |
 | lastUsedAt | timestamp(3) with time zone |  | true |  |  | Time of the last successful login with the credential. NULL if never used |
 | name | varchar(128) |  | false |  |  | Name that an admin gives the credential |
 | revokedAt | timestamp(3) with time zone |  | true |  |  | Time when the credential was revoked. NULL means it is not revoked |
@@ -50,6 +50,7 @@ erDiagram
 
 "public.oauth_client_credential" }o--|| "public.oauth_clients" : "FOREIGN KEY (#quot;clientId#quot;) REFERENCES oauth_clients(id) ON DELETE CASCADE"
 "public.oauth_client_credential" }o--o| "public.user" : "FOREIGN KEY (#quot;createdById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
+"public.oauth_access_tokens" }o--o| "public.oauth_client_credential" : "FOREIGN KEY (#quot;credentialId#quot;) REFERENCES oauth_client_credential(id) ON DELETE CASCADE"
 "public.oauth_client_credential" }o--o| "public.user" : "FOREIGN KEY (#quot;revokedById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
 
 "public.oauth_client_credential" {
@@ -97,6 +98,13 @@ erDiagram
   integer sessionGeneration
   json settings
   timestamp_3__with_time_zone updatedAt
+}
+"public.oauth_access_tokens" {
+  varchar clientId FK
+  uuid credentialId FK
+  varchar resource
+  varchar token
+  uuid userId FK
 }
 ```
 

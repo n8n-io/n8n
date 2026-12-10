@@ -207,6 +207,11 @@ export interface ReconstructAgentRuntimeParams extends AgentRuntimeAssets {
 	projectId: string;
 	credentialProvider: AgentCredentialProvider;
 	/**
+	 * The model of the agent, for the run and for model-based guardrails. It
+	 * replaces the model that the config and its credential give.
+	 */
+	model?: ModelConfig;
+	/**
 	 * The `ctx` of the run that builds this runtime. A cached runtime outlives the
 	 * run, so tool handlers read the `ctx` of their own run from the run options.
 	 */
@@ -435,7 +440,7 @@ function workflowToolAttribution({
 	ToolRunIdentity,
 	'agentServiceAccountId' | 'delegatingAgentId'
 > {
-	if (!agentServiceAccountId || !Container.get(AgentsConfig).serviceAccountsEnabled) return {};
+	if (!agentServiceAccountId) return {};
 	return {
 		agentServiceAccountId,
 		// Only a sub-agent runtime has a delegating agent; delegation is one level deep.
@@ -1061,11 +1066,17 @@ export class AgentRuntimeReconstructionService {
 			wrapApproval,
 		);
 		const modelFetch = instrumentation?.modelFetch ?? aiProxyFetch;
-		const guardrail = await this.resolveGuardrailModel(config, credentialProvider, modelFetch);
+		const guardrail = await this.resolveGuardrailModel(
+			config,
+			credentialProvider,
+			modelFetch,
+			options.model,
+		);
 		const reconstructed = await buildFromJson(config, toolDescriptors, {
 			wrapApproval: (tool, ref) => wrapApproval(tool, ref.approvalRoute),
 			toolExecutor,
 			credentialProvider,
+			model: options.model,
 			resolveTool: async (ref) => {
 				const resolved = await toolResolver(ref);
 				if (resolved) resolvedTools.push(resolved);
@@ -1103,19 +1114,22 @@ export class AgentRuntimeReconstructionService {
 		config: AgentJsonConfig,
 		credentialProvider: AgentCredentialProvider,
 		modelFetch: ReturnType<typeof createAiProxyFetch>,
+		model?: ModelConfig,
 	): Promise<{ model: LanguageModel; modelId: string } | undefined> {
 		const guardrails = config.config?.guardrails?.tools;
 		if (!guardrails?.some(isModelBasedKind) || config.model.trim() === '') return undefined;
 
 		try {
-			const modelConfig = config.credential
-				? await resolveCredentialAwareModelConfig(
-						config.model,
-						config.credential,
-						credentialProvider,
-						{ responsesApiEnabled: config.config?.responsesApiEnabled },
-					)
-				: config.model;
+			const modelConfig =
+				model ??
+				(config.credential
+					? await resolveCredentialAwareModelConfig(
+							config.model,
+							config.credential,
+							credentialProvider,
+							{ responsesApiEnabled: config.config?.responsesApiEnabled },
+						)
+					: config.model);
 			return {
 				model: createModel(
 					modelConfig,

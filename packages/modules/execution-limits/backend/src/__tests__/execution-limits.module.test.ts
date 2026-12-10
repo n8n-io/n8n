@@ -25,7 +25,6 @@ const registeredCheckNames = () =>
 		.map((checkClass) => checkClass.name);
 
 describe('ExecutionLimitsModule', () => {
-	let registry: FoldStepRegistry;
 	let licenseState: ReturnType<typeof mockInstance<LicenseState>>;
 	let usageCache: ReturnType<typeof mockInstance<ExecutionUsageCache>>;
 	let hooks: ReturnType<typeof mockInstance<ProjectMutationHooksProxy>>;
@@ -36,10 +35,6 @@ describe('ExecutionLimitsModule', () => {
 		hooks = mockInstance(ProjectMutationHooksProxy);
 		mockInstance(ExecutionLimitsSnapshot);
 		mockInstance(InstanceSettings, { instanceType: 'main' });
-		registry = new FoldStepRegistry();
-		Container.set(FoldStepRegistry, registry);
-		// The repository of the step reads the manager when it is built.
-		Container.set(DataSource, { manager: {} } as unknown as DataSource);
 	});
 
 	it('registers the module entrypoint', () => {
@@ -53,7 +48,7 @@ describe('ExecutionLimitsModule', () => {
 	});
 
 	// By class name for the check: importing it here would register it and make the test vacuous.
-	it('registers the fold step, controller and limit check and starts the caches when unlicensed', async () => {
+	it('registers the controller and limit check and starts the caches when unlicensed', async () => {
 		const controllerMetadata = new ControllerRegistryMetadata();
 		Container.set(ControllerRegistryMetadata, controllerMetadata);
 		licenseState.isExecutionLimitsLicensed.mockReturnValue(false);
@@ -64,7 +59,6 @@ describe('ExecutionLimitsModule', () => {
 		await new ExecutionLimitsModule().init();
 
 		const registeredControllers = [...controllerMetadata.controllerClasses];
-		expect(registry.getAll().map((step) => step.name)).toEqual(['execution_limit_usage']);
 		expect(registeredControllers).toHaveLength(1);
 		const { ExecutionLimitsController } = await import('../execution-limits.controller.js');
 		expect(registeredControllers).toEqual([ExecutionLimitsController]);
@@ -178,6 +172,16 @@ describe('ExecutionLimitsModule', () => {
 			ExecutionLimitInstanceUsage,
 			ExecutionLimitAudit,
 		]);
+	});
+
+	it('registers the usage fold step', async () => {
+		const registry = new FoldStepRegistry();
+		Container.set(FoldStepRegistry, registry);
+		Container.set(DataSource, { manager: {} } as unknown as DataSource);
+
+		await new ExecutionLimitsModule().registerFoldSteps();
+
+		expect(registry.getAll().map((step) => step.name)).toEqual(['execution_limit_usage']);
 	});
 
 	it('declares the usage pruning task', async () => {

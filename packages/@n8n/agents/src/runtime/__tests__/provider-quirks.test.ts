@@ -188,6 +188,44 @@ describe('thinkingToProviderOptions', () => {
 		});
 	});
 
+	it('aws-bedrock: forwards an explicit budget and effort to a budget-thinking Claude model', () => {
+		expect(
+			getProviderQuirks('aws-bedrock').thinkingToProviderOptions?.(
+				{ mode: 'enabled', budgetTokens: 4000, effort: 'low' },
+				'aws-bedrock/anthropic.claude-haiku-4-5-20251001-v1:0',
+				OFFICIAL,
+			),
+		).toEqual({
+			amazonBedrock: {
+				reasoningConfig: { type: 'enabled', budgetTokens: 4000, maxReasoningEffort: 'low' },
+			},
+		});
+	});
+
+	it('aws-bedrock: sends adaptive defaults to an adaptive Claude model even when a token budget was configured', () => {
+		expect(
+			getProviderQuirks('aws-bedrock').thinkingToProviderOptions?.(
+				{ mode: 'enabled', budgetTokens: 5000, effort: 'low' },
+				'aws-bedrock/global.anthropic.claude-opus-4-6-v1',
+				OFFICIAL,
+			),
+		).toEqual({
+			amazonBedrock: {
+				reasoningConfig: { type: 'adaptive', display: 'summarized', maxReasoningEffort: 'medium' },
+			},
+		});
+	});
+
+	it('aws-bedrock: sends no thinking options to a model that is not Claude', () => {
+		expect(
+			getProviderQuirks('aws-bedrock').thinkingToProviderOptions?.(
+				{ mode: 'adaptive' },
+				'aws-bedrock/amazon.nova-pro-v1:0',
+				OFFICIAL,
+			),
+		).toEqual({});
+	});
+
 	it('openai: defaults reasoningEffort to medium', () => {
 		expect(
 			getProviderQuirks('openai').thinkingToProviderOptions?.({}, 'openai/gpt-5', OFFICIAL),
@@ -331,6 +369,20 @@ describe('fitThinkingBudgetIntoOutputLimit', () => {
 		});
 	});
 
+	it('turns Bedrock thinking off when the limit cannot hold the minimum budget', () => {
+		const providerOptions = {
+			amazonBedrock: {
+				reasoningConfig: { type: 'enabled', budgetTokens: 10_000 },
+				serviceTier: 'priority',
+			},
+		};
+
+		expect(fitThinkingBudgetIntoOutputLimit(2_000, providerOptions)).toEqual({
+			maxOutputTokens: 2_000,
+			providerOptions: { amazonBedrock: { serviceTier: 'priority' } },
+		});
+	});
+
 	it.each<{ name: string; providerOptions?: Record<string, Record<string, unknown>> }>([
 		{
 			name: 'adaptive thinking',
@@ -338,6 +390,18 @@ describe('fitThinkingBudgetIntoOutputLimit', () => {
 		},
 		{ name: 'another provider', providerOptions: { openai: { reasoningEffort: 'high' } } },
 		{ name: 'no provider options' },
+		{
+			name: 'disabled thinking that keeps a budget',
+			providerOptions: {
+				amazonBedrock: { reasoningConfig: { type: 'disabled', budgetTokens: 4_000 } },
+			},
+		},
+		{
+			name: 'enabled thinking without a budget, as Amazon Nova takes it',
+			providerOptions: {
+				amazonBedrock: { reasoningConfig: { type: 'enabled', maxReasoningEffort: 'low' } },
+			},
+		},
 	])('gives the whole limit to the request with $name', ({ providerOptions }) => {
 		expect(fitThinkingBudgetIntoOutputLimit(5_000, providerOptions)).toEqual({
 			maxOutputTokens: 5_000,

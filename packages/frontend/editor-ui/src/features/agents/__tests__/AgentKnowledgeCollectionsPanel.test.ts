@@ -1,7 +1,8 @@
 import { computed } from 'vue';
-import { configure, waitFor } from '@testing-library/vue';
+import { configure, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { createTestingPinia } from '@pinia/testing';
+import { STORES } from '@n8n/stores';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentKnowledgeCollectionDto } from '@n8n/api-types';
 
@@ -59,13 +60,18 @@ vi.mock('@/features/agents/components/AgentItemContextMenu.vue', () => ({
 }));
 vi.mock('@/features/shared/toolsConnection/ToolsConnectionModal.vue', () => ({
 	default: {
-		props: ['items', 'categories', 'categoryLabels', 'emptyMessage', 'noResultsMessage'],
-		emits: ['connect', 'disconnect', 'update:searchQuery'],
+		props: ['items', 'categories', 'categoryLabels', 'noResultsMessage', 'createAction'],
+		emits: ['connect', 'disconnect', 'update:searchQuery', 'create'],
 		template: `
 			<div>
+				<button
+					v-if="createAction"
+					:data-testid="createAction.testId"
+					@click="$emit('create')"
+				>{{ createAction.label }}|{{ createAction.description }}</button>
 				<input data-testid="picker-search" @input="$emit('update:searchQuery', $event.target.value)" />
 				<span data-testid="picker-tab-label">{{ categoryLabels?.project }}</span>
-				<p data-testid="picker-empty">{{ emptyMessage }}</p>
+				<slot v-if="items.length === 0" name="empty" />
 				<p data-testid="picker-no-results">{{ noResultsMessage }}</p>
 				<div v-for="item in items" :key="item.id" data-testid="picker-row">
 					<span>{{ item.title }}</span>
@@ -74,6 +80,27 @@ vi.mock('@/features/shared/toolsConnection/ToolsConnectionModal.vue', () => ({
 					<button v-if="item.attached" :data-testid="'picker-remove-' + item.collectionId" @click="$emit('disconnect', item)" />
 					<button v-else :data-testid="'picker-add-' + item.collectionId" @click="$emit('connect', item)" />
 				</div>
+			</div>
+		`,
+	},
+}));
+
+vi.mock('@/features/shared/knowledge/CollectionModal.vue', () => ({
+	default: {
+		props: ['open', 'projectId', 'projectHint'],
+		emits: ['update:open', 'created'],
+		template: `
+			<div
+				v-if="open"
+				data-testid="collection-modal"
+				:data-project-id="projectId"
+				:data-project-hint="projectHint"
+			>
+				<button
+					data-testid="collection-modal-emit-created"
+					@click="$emit('created', { id: 'new', name: 'New' })"
+				/>
+				<button data-testid="collection-modal-cancel" @click="$emit('update:open', false)" />
 			</div>
 		`,
 	},
@@ -104,8 +131,24 @@ function deferred() {
 	return { promise, resolve, reject };
 }
 
-async function render(props: { disabled?: boolean } = {}) {
-	const result = renderPanel({ props, pinia: createTestingPinia() });
+/** The user's projects, with the scopes that decide whether the user can create a collection. */
+function projectsState(scopes: string[]) {
+	return {
+		[STORES.PROJECTS]: {
+			personalProject: { id: 'personal-1', type: 'personal', scopes: [] },
+			myProjects: [{ id: 'project-1', name: 'Darwin', type: 'team', scopes }],
+		},
+	};
+}
+
+async function render(
+	props: { disabled?: boolean; agentName?: string } = {},
+	projectScopes: string[] = [],
+) {
+	const result = renderPanel({
+		props,
+		pinia: createTestingPinia({ initialState: projectsState(projectScopes) }),
+	});
 	await waitFor(() => expect(listAgentKnowledgeCollections).toHaveBeenCalled());
 	await waitFor(() => expect(result.queryByTestId('agent-collections-add')).not.toBeNull());
 	return result;
@@ -277,15 +320,15 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 		expect(await result.findByTestId('chip-menu-remove')).toBeDisabled();
 	});
 
-	it('labels the project tab with the project name, and says when the project has no collections', async () => {
+	it('labels the project tab with the project name, and explains collections when the project has none', async () => {
 		listAgentKnowledgeCollections.mockResolvedValue([]);
 		const result = await render();
 		await userEvent.click(result.getByTestId('agent-collections-add'));
 
 		expect(await result.findByTestId('picker-tab-label')).toHaveTextContent('Darwin');
-		expect(result.getByTestId('picker-empty')).toHaveTextContent(
-			'agents.builder.collections.picker.empty',
-		);
+		const empty = await result.findByTestId('agent-collections-picker-empty');
+		expect(empty).toHaveTextContent('agents.builder.collections.picker.empty.heading');
+		expect(empty).toHaveTextContent('agents.builder.collections.picker.empty.description');
 	});
 
 	it('names the search text in the no-match message', async () => {
@@ -311,6 +354,112 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 			'_blank',
 			'noopener',
 		);
+		open.mockRestore();
+	});
+
+	it('offers the create row above existing collections when the user can edit agents in the agent project', async () => {
+		const result = await render({}, ['agent:update']);
+		await userEvent.click(result.getByTestId('agent-collections-add'));
+
+		expect(await result.findByTestId('agent-collections-picker-create')).toHaveTextContent(
+			'agents.builder.collections.picker.create|agents.builder.collections.picker.create.description Darwin',
+		);
+	});
+
+	it('offers to create from the empty state instead of the create row when the project has no collections', async () => {
+		listAgentKnowledgeCollections.mockResolvedValue([]);
+		const result = await render({}, ['agent:update']);
+		await userEvent.click(result.getByTestId('agent-collections-add'));
+
+		const empty = await result.findByTestId('agent-collections-picker-empty');
+		expect(result.queryByTestId('agent-collections-picker-create')).not.toBeInTheDocument();
+
+		await userEvent.click(
+			within(empty).getByRole('button', { name: 'agents.builder.collections.picker.create' }),
+		);
+
+		expect(result.getByTestId('collection-modal')).toHaveAttribute('data-project-id', 'project-1');
+	});
+
+	it('hides the create row above existing collections when the user cannot edit agents in the agent project', async () => {
+		const result = await render({}, ['agent:read']);
+		await userEvent.click(result.getByTestId('agent-collections-add'));
+
+		expect(await result.findAllByTestId('picker-row')).not.toHaveLength(0);
+		expect(result.queryByTestId('agent-collections-picker-create')).not.toBeInTheDocument();
+	});
+
+	it('offers no create action when the user cannot edit agents in the agent project', async () => {
+		listAgentKnowledgeCollections.mockResolvedValue([]);
+		const result = await render({}, ['agent:read']);
+		await userEvent.click(result.getByTestId('agent-collections-add'));
+
+		const empty = await result.findByTestId('agent-collections-picker-empty');
+		expect(within(empty).queryByRole('button')).not.toBeInTheDocument();
+		expect(result.queryByTestId('agent-collections-picker-create')).not.toBeInTheDocument();
+	});
+
+	it('creates over the open picker in the agent project, then adds the collection and opens it in a new tab', async () => {
+		const open = vi.spyOn(window, 'open').mockReturnValue(null);
+		const result = await render({ agentName: 'Support bot' }, ['agent:update']);
+		await userEvent.click(result.getByTestId('agent-collections-add'));
+
+		await userEvent.click(await result.findByTestId('agent-collections-picker-create'));
+
+		expect(result.getByTestId('agent-collections-picker')).toBeInTheDocument();
+		expect(result.getByTestId('collection-modal')).toHaveAttribute('data-project-id', 'project-1');
+		expect(result.getByTestId('collection-modal')).toHaveAttribute(
+			'data-project-hint',
+			'agents.builder.collections.create.projectHint Support bot',
+		);
+
+		await userEvent.click(result.getByTestId('collection-modal-emit-created'));
+
+		await waitFor(() =>
+			expect(addAgentKnowledgeCollection).toHaveBeenCalledWith({}, 'project-1', 'agent-1', 'new'),
+		);
+		await waitFor(() =>
+			expect(open).toHaveBeenCalledWith(
+				'/projects/project-1/collections/new',
+				'_blank',
+				'noopener',
+			),
+		);
+		expect(result.queryByTestId('collection-modal')).not.toBeInTheDocument();
+		expect(result.getByTestId('agent-collections-picker')).toBeInTheDocument();
+		expect(showError).not.toHaveBeenCalled();
+		open.mockRestore();
+	});
+
+	it('returns to the open picker when the user cancels the create dialog', async () => {
+		const result = await render({}, ['agent:update']);
+		await userEvent.click(result.getByTestId('agent-collections-add'));
+		await userEvent.click(await result.findByTestId('agent-collections-picker-create'));
+
+		await userEvent.click(result.getByTestId('collection-modal-cancel'));
+
+		expect(result.queryByTestId('collection-modal')).not.toBeInTheDocument();
+		expect(result.getByTestId('agent-collections-picker')).toBeInTheDocument();
+		expect(addAgentKnowledgeCollection).not.toHaveBeenCalled();
+	});
+
+	it('reports the error and still opens the new collection when the add fails', async () => {
+		addAgentKnowledgeCollection.mockRejectedValue(new Error('nope'));
+		const open = vi.spyOn(window, 'open').mockReturnValue(null);
+		const result = await render({}, ['agent:update']);
+		await userEvent.click(result.getByTestId('agent-collections-add'));
+		await userEvent.click(await result.findByTestId('agent-collections-picker-create'));
+
+		await userEvent.click(result.getByTestId('collection-modal-emit-created'));
+
+		await waitFor(() =>
+			expect(showError).toHaveBeenCalledWith(
+				expect.any(Error),
+				'agents.builder.collections.addError',
+			),
+		);
+		expect(open).toHaveBeenCalledWith('/projects/project-1/collections/new', '_blank', 'noopener');
+		expect(result.queryByTestId('collection-modal')).not.toBeInTheDocument();
 		open.mockRestore();
 	});
 });
