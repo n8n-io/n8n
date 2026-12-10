@@ -544,6 +544,124 @@ describe('SkillSourceConnectDialog', () => {
 			},
 		);
 
+		// CONTEXT-598: Overlapping parent-folder and repository-root imports must not report the
+		// unconnected parent or root as already connected when only child skill folders exist.
+		describe('overlapping child folder imports (CONTEXT-598)', () => {
+			const childLifecycleSource = {
+				id: '01950000-0000-7000-8000-000000000001',
+				type: 'github',
+				label: 'n8n-io/skills / skills/n8n-workflow-lifecycle-official',
+				ref: 'main',
+				path: 'skills/n8n-workflow-lifecycle-official',
+				webUrl: 'https://github.com/n8n-io/skills/tree/main/skills/n8n-workflow-lifecycle-official',
+				projectId: null,
+				projectName: null,
+				projectType: null,
+				projectIcon: null,
+				skillCount: 1,
+				updatesAvailable: 0,
+				newSkillsAvailable: 0,
+				updatesBlocked: 0,
+				health: 'connected',
+				lastCheckedAt: null,
+				missingSkills: [],
+				canReplaceCredential: false,
+				canReview: true,
+				canImport: true,
+				canMove: true,
+				canDelete: true,
+			} satisfies SkillSourceListItem;
+
+			const childConfigSource = {
+				...childLifecycleSource,
+				id: '01950000-0000-7000-8000-000000000002',
+				label: 'n8n-io/skills / skills/n8n-node-configuration-official',
+				path: 'skills/n8n-node-configuration-official',
+				webUrl: 'https://github.com/n8n-io/skills/tree/main/skills/n8n-node-configuration-official',
+			} satisfies SkillSourceListItem;
+
+			beforeEach(() => {
+				skillsStore.sources = [childLifecycleSource, childConfigSource];
+			});
+
+			it('names the connected child folder when the exact same folder is re-imported', async () => {
+				skillsStore.discoverSource.mockResolvedValue(
+					discovery({
+						source: {
+							type: 'github',
+							label: childLifecycleSource.label,
+							ref: childLifecycleSource.ref,
+							path: childLifecycleSource.path,
+							webUrl: childLifecycleSource.webUrl,
+						},
+						duplicate: { kind: 'blocked', where: 'global', sourceId: childLifecycleSource.id },
+						skills: [],
+					}),
+				);
+				const view = render();
+
+				await typeRepository(view, childLifecycleSource.webUrl);
+				await next(view);
+
+				const message = await view.findByTestId('skill-source-duplicate');
+				expect(message).toHaveTextContent(
+					'n8n-io/skills / skills/n8n-workflow-lifecycle-official · main is already connected in Global.',
+				);
+				expect(view.queryByTestId('skill-source-review')).not.toBeInTheDocument();
+				expect(view.getByTestId('skill-source-next')).toBeDisabled();
+
+				await userEvent.click(view.getByTestId('skill-source-view-existing'));
+				expect(view.emitted('openSource')).toEqual([[childLifecycleSource.id]]);
+			});
+
+			it.each([
+				{
+					kind: 'parent folder',
+					url: 'https://github.com/n8n-io/skills/tree/main/skills',
+					label: 'n8n-io/skills / skills',
+					path: 'skills',
+					unconnectedClaim: 'n8n-io/skills / skills · main is already connected',
+				},
+				{
+					kind: 'repository root',
+					url: 'https://github.com/n8n-io/skills',
+					label: 'n8n-io/skills',
+					path: '',
+					unconnectedClaim: 'n8n-io/skills · main is already connected',
+				},
+			])(
+				'does not describe an unconnected $kind as connected and navigates to the overlapping child source',
+				async ({ url, label, path, unconnectedClaim }) => {
+					skillsStore.discoverSource.mockResolvedValue(
+						discovery({
+							source: {
+								type: 'github',
+								label,
+								ref: 'main',
+								path,
+								webUrl: url,
+							},
+							duplicate: { kind: 'blocked', where: 'global', sourceId: childLifecycleSource.id },
+							skills: [],
+						}),
+					);
+					const view = render();
+
+					await typeRepository(view, url);
+					await next(view);
+
+					const message = await view.findByTestId('skill-source-duplicate');
+					expect(view.queryByTestId('skill-source-review')).not.toBeInTheDocument();
+					expect(view.getByTestId('skill-source-next')).toBeDisabled();
+					expect(message).not.toHaveTextContent(unconnectedClaim);
+					expect(message).toHaveTextContent('skills/n8n-workflow-lifecycle-official');
+
+					await userEvent.click(view.getByTestId('skill-source-view-existing'));
+					expect(view.emitted('openSource')).toEqual([[childLifecycleSource.id]]);
+				},
+			);
+		});
+
 		it('drops a discover answer when the link changes while n8n reads it', async () => {
 			const pending = createDeferredPromise<SkillSourceDiscovery>();
 			skillsStore.discoverSource.mockReturnValue(pending.promise);

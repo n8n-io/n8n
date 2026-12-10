@@ -2674,6 +2674,114 @@ describe('SettingsSkillsView', () => {
 				await waitFor(() => expect(view.getByTestId('skill-group-header')).toHaveFocus());
 			});
 
+			// CONTEXT-598: Overlapping parent-folder and repository-root imports must identify an
+			// actual connected child source instead of the entered parent/root, and View source
+			// must close the dialog and focus that connected source.
+			it.each([
+				{
+					kind: 'parent folder',
+					url: 'https://github.com/n8n-io/skills/tree/main/skills',
+					label: 'n8n-io/skills / skills',
+					path: 'skills',
+					unconnectedClaim: 'n8n-io/skills / skills · main is already connected',
+				},
+				{
+					kind: 'repository root',
+					url: 'https://github.com/n8n-io/skills',
+					label: 'n8n-io/skills',
+					path: '',
+					unconnectedClaim: 'n8n-io/skills · main is already connected',
+				},
+			])(
+				'identifies the connected child source and focuses it from View source for an overlapping $kind (CONTEXT-598)',
+				async ({ url, label, path, unconnectedClaim }) => {
+					enableSkillSync();
+					setPermissions({ instance: true });
+					const childLifecycleSource: SkillSourceListItem = {
+						...source,
+						id: '01950000-0000-7000-8000-000000000001',
+						label: 'n8n-io/skills / skills/n8n-workflow-lifecycle-official',
+						path: 'skills/n8n-workflow-lifecycle-official',
+						webUrl:
+							'https://github.com/n8n-io/skills/tree/main/skills/n8n-workflow-lifecycle-official',
+					};
+					const childConfigSource: SkillSourceListItem = {
+						...source,
+						id: '01950000-0000-7000-8000-000000000002',
+						label: 'n8n-io/skills / skills/n8n-node-configuration-official',
+						path: 'skills/n8n-node-configuration-official',
+						webUrl:
+							'https://github.com/n8n-io/skills/tree/main/skills/n8n-node-configuration-official',
+					};
+					skillsStore.sources = [childLifecycleSource, childConfigSource];
+					skillsStore.fetchSources.mockResolvedValue([childLifecycleSource, childConfigSource]);
+					skillsStore.fetchSourceCredentials.mockResolvedValue([]);
+					skillsStore.skills = [
+						skill({
+							id: 's1',
+							name: 'n8n-workflow-lifecycle-official',
+							sourceId: childLifecycleSource.id,
+						}),
+						skill({
+							id: 's2',
+							name: 'n8n-node-configuration-official',
+							sourceId: childConfigSource.id,
+						}),
+					];
+					skillsStore.count = 2;
+					skillsStore.fetchSkills.mockResolvedValue({
+						data: skillsStore.skills,
+						count: 2,
+						page: 0,
+						pageCount: 1,
+					});
+					skillsStore.discoverSource.mockResolvedValue({
+						source: {
+							type: 'github',
+							label,
+							ref: 'main',
+							path,
+							webUrl: url,
+						},
+						duplicate: { kind: 'blocked', where: 'global', sourceId: childLifecycleSource.id },
+						skills: [],
+						truncated: false,
+					});
+
+					const view = renderView();
+					await waitFor(() => expect(view.getAllByTestId('skill-group-header')).toHaveLength(2));
+
+					await pickCreateItem(view, 'skills-create-github');
+					const repoInput = await screen.findByPlaceholderText(
+						'Paste a link to a public repository',
+					);
+					await userEvent.type(repoInput, url);
+					await userEvent.click(screen.getByTestId('skill-source-next'));
+
+					const message = await screen.findByTestId('skill-source-duplicate');
+					expect(screen.getByTestId('skill-source-next')).toBeDisabled();
+					expect(message).not.toHaveTextContent(unconnectedClaim);
+					expect(message).toHaveTextContent('skills/n8n-workflow-lifecycle-official');
+
+					skillsStore.fetchSkills.mockClear();
+					await userEvent.click(screen.getByTestId('skill-source-view-existing'));
+
+					await waitFor(() =>
+						expect(screen.queryByTestId('skill-source-connect-dialog')).not.toBeInTheDocument(),
+					);
+					await waitFor(() =>
+						expect(skillsStore.fetchSkills).toHaveBeenCalledWith(
+							expect.objectContaining({ focusSourceId: childLifecycleSource.id }),
+						),
+					);
+					await waitFor(() =>
+						expect(
+							document.getElementById(`skill-source-${childLifecycleSource.id}`),
+						).toHaveFocus(),
+					);
+				},
+			);
+
 			it('opens the page of the source named by ?sourceId', async () => {
 				const sourceId = '01a1c9d1-fddc-739b-843c-6b8061befdbb';
 				routeQuery.sourceId = sourceId;
