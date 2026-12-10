@@ -5,11 +5,19 @@ import type {
 	KnowledgeCollectionListResponse,
 	UpdateKnowledgeCollectionDto,
 } from '@n8n/api-types';
+import { Logger } from '@n8n/backend-common';
 import { EventService, ProjectScopeService } from '@n8n/backend-services';
-import { isUniqueConstraintError, ProjectRepository, TransactionRunner, type User } from '@n8n/db';
+import {
+	isUniqueConstraintError,
+	type OperationContext,
+	ProjectRepository,
+	TransactionRunner,
+	type User,
+} from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ConflictError, ForbiddenError, NotFoundError, UnexpectedError } from '@n8n/errors';
 import type { Scope } from '@n8n/permissions';
+import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { customAlphabet } from 'nanoid';
 
 import { userHasScopes } from '@/permissions.ee/check-access';
@@ -37,6 +45,20 @@ export interface KnowledgeCollectionRef {
 	collectionId: string;
 }
 
+export interface KnowledgeCollectionLinkCounts {
+	collectionAgentCount: number;
+	agentCollectionCount: number;
+	collectionFileCount: number;
+}
+
+/** The result of a link write between a collection and an agent, with the counts after it. */
+export interface KnowledgeCollectionLinkChange {
+	/** False when the link was already there (add) or was not there (remove). */
+	changed: boolean;
+	/** Undefined when the counts could not be read. The write is saved all the same. */
+	counts?: KnowledgeCollectionLinkCounts;
+}
+
 /** Collections have no scopes of their own yet, so these agent scopes decide. */
 type CollectionScope = Extract<Scope, 'agent:read' | 'agent:update'>;
 
@@ -57,6 +79,7 @@ export class KnowledgeCollectionCatalogService {
 		private readonly fileRepository: KnowledgeCollectionFileRepository,
 		private readonly transactions: TransactionRunner,
 		private readonly collectionUsage: KnowledgeCollectionUsageProxy,
+		private readonly logger: Logger,
 	) {}
 
 	async create(
@@ -300,11 +323,15 @@ export class KnowledgeCollectionCatalogService {
 		ref: KnowledgeCollectionRef,
 		agentId: string,
 		writeFence: KnowledgeWriteRunner,
-	): Promise<void> {
+	): Promise<KnowledgeCollectionLinkChange> {
 		await this.getInProject(user, ref, 'agent:update');
-		await writeFence(
-			async (ctx) => await this.collectionRepository.addAgent(ref.collectionId, agentId, ctx),
-		);
+		const { collectionId } = ref;
+		const changed = await writeFence(async (ctx) => {
+			const existed = await this.hasAgentLink(collectionId, agentId, ctx);
+			await this.collectionRepository.addAgent(collectionId, agentId, ctx);
+			return !existed;
+		});
+		return { changed, counts: await this.readLinkCounts(collectionId, agentId) };
 	}
 
 	/**
@@ -316,11 +343,52 @@ export class KnowledgeCollectionCatalogService {
 		ref: KnowledgeCollectionRef,
 		agentId: string,
 		writeFence: KnowledgeWriteRunner,
-	): Promise<void> {
+	): Promise<KnowledgeCollectionLinkChange> {
 		await this.getInProject(user, ref, 'agent:update');
-		await writeFence(
-			async (ctx) => await this.collectionRepository.removeAgent(ref.collectionId, agentId, ctx),
-		);
+		const { collectionId } = ref;
+		const changed = await writeFence(async (ctx) => {
+			const existed = await this.hasAgentLink(collectionId, agentId, ctx);
+			await this.collectionRepository.removeAgent(collectionId, agentId, ctx);
+			return existed;
+		});
+		return { changed, counts: await this.readLinkCounts(collectionId, agentId) };
+	}
+
+	private async hasAgentLink(collectionId: string, agentId: string, ctx: OperationContext) {
+		const collectionIds = await this.collectionRepository.findAgentCollectionIds(agentId, ctx);
+		return collectionIds.includes(collectionId);
+	}
+
+	/**
+	 * Counts for telemetry after a link write. Read after the write commits, because the
+	 * agent count comes from the agents module outside the write. It skips archived agents,
+	 * as the collection page does. The write is already saved, so a failed read must not
+	 * fail the request.
+	 */
+	private async readLinkCounts(
+		collectionId: string,
+		agentId: string,
+	): Promise<KnowledgeCollectionLinkCounts | undefined> {
+		try {
+			const [agentCounts, agentCollectionIds, fileTotals] = await Promise.all([
+				this.collectionUsage.countAgentsByCollection([collectionId]),
+				this.collectionRepository.findAgentCollectionIds(agentId, {}),
+				this.collectionRepository.findFileTotals([collectionId], {}),
+			]);
+
+			return {
+				collectionAgentCount: agentCounts.get(collectionId) ?? 0,
+				agentCollectionCount: agentCollectionIds.length,
+				collectionFileCount: fileTotals.get(collectionId)?.fileCount ?? 0,
+			};
+		} catch (error) {
+			this.logger.warn('Could not count a collection link change for telemetry', {
+				collectionId,
+				agentId,
+				error: getErrorMessage(error),
+			});
+			return undefined;
+		}
 	}
 
 	/**

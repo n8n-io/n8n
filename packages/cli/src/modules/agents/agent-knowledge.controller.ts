@@ -16,6 +16,7 @@ import {
 	cleanupUploadedTempFiles,
 	multerFailureReason,
 } from '@/modules/knowledge/files/knowledge-upload.middleware';
+import type { KnowledgeCollectionLinkCounts } from '@/modules/knowledge/collections/knowledge-collection-catalog.service';
 import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 
 import { AgentKnowledgeService } from './agent-knowledge.service';
@@ -155,8 +156,21 @@ export class AgentKnowledgeController {
 		@Param('agentId') agentId: string,
 		@Param('collectionId') collectionId: string,
 	) {
-		await this.agentKnowledgeService.addCollection(req.user, agentId, projectId, collectionId);
+		const result = await this.agentKnowledgeService.addCollection(
+			req.user,
+			agentId,
+			projectId,
+			collectionId,
+		);
 		this.runtimeCacheService.clearRuntimes(agentId);
+		if (result.changed && result.counts) {
+			this.telemetry.track(TELEMETRY_EVENT.AGENTS.USER_ADDED_KNOWLEDGE_COLLECTION_TO_AGENT, {
+				...this.toCollectionLinkProperties(req.user.id, projectId, agentId, collectionId, {
+					agentPublished: result.agentPublished,
+					...result.counts,
+				}),
+			});
+		}
 		return { success: true };
 	}
 
@@ -169,9 +183,41 @@ export class AgentKnowledgeController {
 		@Param('agentId') agentId: string,
 		@Param('collectionId') collectionId: string,
 	) {
-		await this.agentKnowledgeService.removeCollection(req.user, agentId, projectId, collectionId);
+		const result = await this.agentKnowledgeService.removeCollection(
+			req.user,
+			agentId,
+			projectId,
+			collectionId,
+		);
 		this.runtimeCacheService.clearRuntimes(agentId);
+		if (result.changed && result.counts) {
+			this.telemetry.track(TELEMETRY_EVENT.AGENTS.USER_REMOVED_KNOWLEDGE_COLLECTION_FROM_AGENT, {
+				...this.toCollectionLinkProperties(req.user.id, projectId, agentId, collectionId, {
+					agentPublished: result.agentPublished,
+					...result.counts,
+				}),
+			});
+		}
 		return { success: true };
+	}
+
+	private toCollectionLinkProperties(
+		userId: string,
+		projectId: string,
+		agentId: string,
+		collectionId: string,
+		result: { agentPublished: boolean } & KnowledgeCollectionLinkCounts,
+	) {
+		return {
+			agent_id: agentId,
+			collection_id: collectionId,
+			project_id: projectId,
+			user_id: userId,
+			agent_published: result.agentPublished,
+			collection_agent_count: result.collectionAgentCount,
+			agent_collection_count: result.agentCollectionCount,
+			collection_file_count: result.collectionFileCount,
+		};
 	}
 
 	private trackUploadedFiles(

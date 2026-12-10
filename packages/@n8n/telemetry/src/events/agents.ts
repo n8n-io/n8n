@@ -318,6 +318,17 @@ const knowledgeUploadServerFailureReason = z.enum([
 	'unknown',
 ]);
 
+const knowledgeCollectionLinkProperties = z.object({
+	agent_id: z.string(),
+	collection_id: z.string(),
+	project_id: z.string(),
+	user_id: z.string(),
+	agent_published: z.boolean().describe('The agent has a published version'),
+	collection_agent_count: z.number().describe('Agents that have the collection after the change'),
+	agent_collection_count: z.number().describe('Collections that the agent has after the change'),
+	collection_file_count: z.number().describe('Files in the collection at the time of the change'),
+});
+
 export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	AGENT_TEAMS_SETUP_STEP: {
 		name: 'Agent Teams setup step',
@@ -1392,6 +1403,18 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			project_id: z.string(),
 			user_id: z.string(),
 		}),
+	},
+	USER_ADDED_KNOWLEDGE_COLLECTION_TO_AGENT: {
+		name: 'User added knowledge collection to agent',
+		description:
+			'The server linked a knowledge collection to an agent. A repeated add of a collection that the agent already has sends no event. A collection_agent_count of 2 or more means the collection reached a second agent.',
+		properties: knowledgeCollectionLinkProperties,
+	},
+	USER_REMOVED_KNOWLEDGE_COLLECTION_FROM_AGENT: {
+		name: 'User removed knowledge collection from agent',
+		description:
+			'The server deleted the link between a knowledge collection and an agent. A remove of a collection that the agent does not have sends no event.',
+		properties: knowledgeCollectionLinkProperties,
 	},
 	USER_OPENED_KNOWLEDGE_FILE: {
 		name: 'User opened knowledge file',
