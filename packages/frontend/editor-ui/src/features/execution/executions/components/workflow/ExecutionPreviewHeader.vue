@@ -50,6 +50,8 @@ const emit = defineEmits<{
 defineSlots<{
 	/** Content below the execution details, such as annotation tags. */
 	tags?: () => unknown;
+	/** Extra actions before the debug button. */
+	'leading-actions'?: () => unknown;
 	/** Extra actions before the delete button. */
 	actions?: () => unknown;
 }>();
@@ -356,6 +358,7 @@ function onVoteClick(voteValue: AnnotationVote) {
 			</N8nButton>
 		</div>
 		<div v-else :class="$style.actions">
+			<slot name="leading-actions" />
 			<RouterLink
 				v-slot="{ href, navigate }"
 				custom

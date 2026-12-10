@@ -1,7 +1,6 @@
 import type {
 	ExecutionLimitPeriodUnit,
 	ExecutionLimitPolicyAssignableScope,
-	ExecutionLimitSettings,
 	ResolvedProjectLimit,
 } from '@n8n/api-types';
 import type { PublicApiCaller } from '@n8n/backend-services';
@@ -51,7 +50,7 @@ export type PageRequest = { offset: number; limit: number };
 /** One page of items, and the number of items on all pages. */
 export type Page<T> = { items: T[]; count: number };
 
-/** The scope that a write can assign a policy to. The public API param schema lists them. */
+/** The scopes that a write can assign a policy to. */
 export type AssignablePolicyScope = Extract<
 	ExecutionLimitPolicyScope,
 	ExecutionLimitPolicyAssignableScope
@@ -67,18 +66,32 @@ export type ApplicableLimits = {
 	project: ProjectLimits | null;
 };
 
-export type ExecutionLimitField =
-	| keyof Pick<ExecutionLimitSettings, 'periodUnit' | 'instanceMaxExecutions'>
-	| 'projectMaxExecutions';
+export type ExecutionLimitAuditAction =
+	| 'created'
+	| 'updated'
+	| 'deleted'
+	| 'assigned'
+	| 'unassigned';
 
-export type ExecutionLimitChange = {
+/** What the audit keeps of a policy. A `null` name means the limits of a project or the instance. */
+export type ExecutionLimitPolicyValues = ExecutionLimits & { name: string | null };
+
+/** One action on one policy, with the values before and after. */
+export type ExecutionLimitAuditEntry = {
+	policyId: string;
 	projectId: string | null;
-	field: ExecutionLimitField;
-	oldValue: ExecutionLimitPeriodUnit | number | null;
-	newValue: ExecutionLimitPeriodUnit | number | null;
-};
+	scope: ExecutionLimitPolicyScope | null;
+} & (
+	| { action: 'created' | 'assigned'; before: null; after: ExecutionLimitPolicyValues }
+	| {
+			action: 'updated';
+			before: ExecutionLimitPolicyValues;
+			after: ExecutionLimitPolicyValues;
+	  }
+	| { action: 'deleted' | 'unassigned'; before: ExecutionLimitPolicyValues; after: null }
+);
 
-export type RecordedExecutionLimitChange = ExecutionLimitChange & {
+export type RecordedExecutionLimitAuditEntry = ExecutionLimitAuditEntry & {
 	updatedBy: string | null;
 	loginId?: string;
 };

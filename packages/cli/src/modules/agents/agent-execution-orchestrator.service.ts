@@ -25,6 +25,7 @@ import {
 	type User,
 } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
+import type { Principal } from '@n8n/permissions';
 import { OperationalError, UserError } from '@n8n/errors';
 import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 
@@ -319,6 +320,8 @@ export interface StreamChatResponseConfig extends ChatExecutionInput, ChatExecut
 	/** The channel's episodic scope decision. Absent on an integration resource means off. */
 	episodicScope?: EpisodicScopeDecision;
 	agentInstance: RuntimeAgent;
+	/** See `AgentRuntime.agentAccount`. Set only for a published runtime. */
+	agentAccount?: Principal;
 	toolRegistry: ToolRegistry;
 	/** Saved budget from the reconstructed runtime. Absent when the config has none. */
 	budget?: BudgetGuardrailConfig;
@@ -1086,6 +1089,7 @@ export class AgentExecutionOrchestratorService {
 					episodicScope: config.episodicScope,
 					access: { accessScope: 'project', ownerId: null },
 					agentInstance: runtime.agent,
+					agentAccount: runtime.agentAccount,
 					toolRegistry: runtime.toolRegistry,
 					mcpServerAttributions: runtime.mcpServerAttributions,
 					budget: runtime.budget,
@@ -1178,6 +1182,7 @@ export class AgentExecutionOrchestratorService {
 							messageContext,
 						),
 					agentInstance: runtime.agent,
+					agentAccount: runtime.agentAccount,
 					toolRegistry: runtime.toolRegistry,
 					mcpServerAttributions: runtime.mcpServerAttributions,
 					budget: runtime.budget,
@@ -1271,6 +1276,7 @@ export class AgentExecutionOrchestratorService {
 					admittedExecution: config.admittedExecution,
 					access: setup.access,
 					agentInstance: runtime.agent,
+					agentAccount: runtime.agentAccount,
 					toolRegistry: runtime.toolRegistry,
 					mcpServerAttributions: runtime.mcpServerAttributions,
 					budget: runtime.budget,
@@ -1335,6 +1341,7 @@ export class AgentExecutionOrchestratorService {
 				this.streamChatResponse({
 					ctx: config.ctx,
 					agentInstance: runtime.agent,
+					agentAccount: runtime.agentAccount,
 					toolRegistry: runtime.toolRegistry,
 					mcpServerAttributions: runtime.mcpServerAttributions,
 					budget: runtime.budget,
@@ -1402,6 +1409,7 @@ export class AgentExecutionOrchestratorService {
 				this.streamChatResponse({
 					ctx: config.ctx,
 					agentInstance: runtime.agent,
+					agentAccount: runtime.agentAccount,
 					toolRegistry: runtime.toolRegistry,
 					mcpServerAttributions: runtime.mcpServerAttributions,
 					budget: runtime.budget,
@@ -1600,6 +1608,7 @@ export class AgentExecutionOrchestratorService {
 			onAdmitted: config.onAdmitted,
 			onRuntimeStarted: config.onRuntimeStarted,
 			agentInstance: config.agentInstance,
+			agentAccount: config.agentAccount,
 			toolRegistry: config.toolRegistry,
 			mcpServerAttributions: config.mcpServerAttributions,
 			context: {
@@ -1791,6 +1800,7 @@ export class AgentExecutionOrchestratorService {
 		return this.turnExecutionService.execute({
 			ctx: config.ctx,
 			agentInstance: runtime.agent,
+			agentAccount: runtime.agentAccount,
 			toolRegistry: runtime.toolRegistry,
 			mcpServerAttributions: runtime.mcpServerAttributions,
 			context: { projectId: config.projectId, agentId: config.agentId, threadId },
@@ -2265,6 +2275,7 @@ export class AgentExecutionOrchestratorService {
 			access: setup.access,
 			messageContext,
 			agentInstance: runtime.agent,
+			agentAccount: runtime.agentAccount,
 			toolRegistry: runtime.toolRegistry,
 			mcpServerAttributions: runtime.mcpServerAttributions,
 			budget: runtime.budget,
@@ -2550,6 +2561,7 @@ export class AgentExecutionOrchestratorService {
 			messageContext,
 			...(episodicScope ? { episodicScope } : {}),
 			agentInstance: runtime.agent,
+			agentAccount: runtime.agentAccount,
 			toolRegistry: runtime.toolRegistry,
 			mcpServerAttributions: runtime.mcpServerAttributions,
 			budget: runtime.budget,

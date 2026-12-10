@@ -128,7 +128,7 @@ describe('Expression - fast native evaluation parity', () => {
 	const slimItem = makeItem(false);
 	const slimRunData = runDataFor([slimItem]);
 	const fixtureFor = (expr: string) =>
-		/\$\(|\$input|\$node\[/.test(expr)
+		/\$\(|\$input|\$items|\$node\[/.test(expr)
 			? { data: slimRunData, items: [slimItem] }
 			: { data: runExecutionData, items: [item] };
 	// `$vars` comes in through additionalKeys; `$('Source').item` resolves the

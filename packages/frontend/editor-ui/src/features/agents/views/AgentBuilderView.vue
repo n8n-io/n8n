@@ -3,6 +3,7 @@ import { hasAgentUnpublishedChanges } from '../utils/agentPublication';
 import AgentFolderDialog, { type AgentFolderAction } from '../components/AgentFolderDialog.vue';
 import { useAgentPromptInspiration } from '../composables/useAgentPromptInspiration';
 import { useAgentSetupHeaderExperiment } from '@/experiments/agentSetupHeader/useAgentSetupHeaderExperiment';
+import { useAgentBuilderFullWidthAiPanelExperiment } from '@/experiments/agentBuilderFullWidthAiPanel/useAgentBuilderFullWidthAiPanelExperiment';
 import { useAgentBuilderExperimentStore } from '@/experiments/agentBuilder/stores/agentBuilder.store';
 import { useAgentsInvocationStepExperiment } from '@/experiments/agentsInvocationStep/useAgentsInvocationStepExperiment';
 import {
@@ -170,12 +171,13 @@ import AgentBuilderHeader from '../components/AgentBuilderHeader.vue';
 import AgentCollaborationBanner from '../components/AgentCollaborationBanner.vue';
 import AgentBuilderEditorColumn from '../components/AgentBuilderEditorColumn.vue';
 import AgentBuilderIntro from '../components/AgentBuilderIntro.vue';
+import AgentAssistantPanelEmptyState from '@/experiments/agentBuilderFullWidthAiPanel/components/AgentAssistantPanelEmptyState.vue';
 import type { SetupTask } from '../components/AgentSetupTasks/agentSetupTasks.registry';
 import AgentTestHeader from '../components/AgentTestHeader.vue';
 import AgentTestChatPage from '../components/AgentTestChatPage.vue';
 import AgentTestDock from '../components/AgentTestDock.vue';
 import AgentHeldActionsTray from '../components/chatMode/AgentHeldActionsTray.vue';
-import AgentTestChatSubHeader from '../components/chatMode/AgentTestChatSubHeader.vue';
+import AgentTestChatSentStatus from '@/features/agents/components/chatMode/AgentTestChatSentStatus.vue';
 import AgentRunHeldActionsModal from '../components/chatMode/AgentRunHeldActionsModal.vue';
 import AgentTestRunEmptyState from '../components/chatMode/AgentTestRunEmptyState.vue';
 import { extractHeldActions } from '../components/chatMode/heldActions';
@@ -410,6 +412,7 @@ const previewDockWidth = computed({
 	},
 });
 const isPreviewDockResizing = ref(false);
+const isAiPanelResizing = ref(false);
 const builderHost = useTemplateRef<HTMLElement>('builderHost');
 const { width: builderHostWidth } = useElementSize(
 	computed(() => builderHost.value?.parentElement),
@@ -451,6 +454,7 @@ function closeBuilderChat() {
 		showConfiguration.value = true;
 	} else {
 		isAiPanelOpen.value = false;
+		setAiPanelFullWidth(false);
 	}
 }
 function closeTestChat() {
@@ -864,6 +868,7 @@ function toggleAiPanel() {
 		});
 	}
 	isAiPanelOpen.value = opening;
+	if (!opening) setAiPanelFullWidth(false);
 }
 
 const agentBuilderHref = computed(function getAgentBuilderHref() {
@@ -1291,6 +1296,33 @@ const testValidationIssues = computed(() =>
 		? (configValidation.value?.issues ?? [])
 		: [],
 );
+const { isEnabled: isFullWidthAiPanelEnabled } = useAgentBuilderFullWidthAiPanelExperiment();
+const aiPanelFullWidthRequested = ref(openedForPendingAgent.value);
+const isAiPanelFullWidth = computed(
+	() =>
+		isFullWidthAiPanelEnabled.value &&
+		aiPanelFullWidthRequested.value &&
+		showAiPanel.value &&
+		!compactChatLayout.value,
+);
+function setAiPanelFullWidth(value: boolean) {
+	aiPanelFullWidthRequested.value = value;
+}
+watch(embeddedAiBuilding, (building, wasBuilding) => {
+	if (wasBuilding && !building) setAiPanelFullWidth(false);
+});
+watch([isAiPanelFullWidth, isPreviewDockOpen, isVersionHistoryOpen], ([fullWidth]) => {
+	if (!fullWidth) return;
+	if (isPreviewDockOpen.value) closePreviewDock();
+	isVersionHistoryOpen.value = false;
+});
+const isAiDockAnimated = computed(
+	() =>
+		initialized.value &&
+		isFullWidthAiPanelEnabled.value &&
+		!isAiPanelResizing.value &&
+		!isPreviewDockResizing.value,
+);
 defineExpose({ setChatMode });
 watch(
 	[initialized, chatLayoutEnabled, () => builderExperiment.enrollment],
@@ -1379,6 +1411,7 @@ const {
 	fetchAgentFiles,
 	uploadFiles: onUploadAgentFiles,
 	deleteFile: onDeleteAgentFile,
+	loadFileContent: loadAgentFileContent,
 	warmKnowledgeSandbox: warmAgentKnowledgeSandboxForPage,
 	reset: resetAgentKnowledge,
 } = useAgentKnowledge({
@@ -2573,20 +2606,28 @@ async function settlePendingStarter() {
 	}
 }
 
+const isApplyingTemplate = ref(false);
+
 async function onApplyTemplate(template: AgentTemplate) {
-	if (!(await applyTemplateConfig(template))) return;
-	const templateIndex = AGENT_TEMPLATES.findIndex((entry) => entry.id === template.id);
-	// Send the template prompt to the assistant right away so it starts
-	// building. The prompt format is "Build {name} agent to {description}".
-	// Catalog positions are one-based, matching the home-screen suggestion list.
-	aiPanelRef.value?.submitSuggestion({
-		prompt: templateStarterMessage(template).message,
-		suggestionId: template.id,
-		suggestionKind: 'prompt',
-		position: templateIndex >= 0 ? templateIndex + 1 : 0,
-		suggestionCatalogVersion: AGENT_TEMPLATE_SUGGESTIONS_VERSION,
-		prefillType: 'template_adjustment',
-	});
+	if (isApplyingTemplate.value) return;
+	isApplyingTemplate.value = true;
+	try {
+		if (!(await applyTemplateConfig(template))) return;
+		const templateIndex = AGENT_TEMPLATES.findIndex((entry) => entry.id === template.id);
+		// Send the template prompt to the assistant right away so it starts
+		// building. The prompt format is "Build {name} agent to {description}".
+		// Catalog positions are one-based, matching the home-screen suggestion list.
+		aiPanelRef.value?.submitSuggestion({
+			prompt: templateStarterMessage(template).message,
+			suggestionId: template.id,
+			suggestionKind: 'prompt',
+			position: templateIndex >= 0 ? templateIndex + 1 : 0,
+			suggestionCatalogVersion: AGENT_TEMPLATE_SUGGESTIONS_VERSION,
+			prefillType: 'template_adjustment',
+		});
+	} finally {
+		isApplyingTemplate.value = false;
+	}
 }
 
 /** Reload the config after task creation. One retry, then stop. */
@@ -2867,7 +2908,7 @@ const headerActions = computed(() => {
 		id: 'version-history',
 		label: locale.baseText('menuActions.versionHistory'),
 		icon: 'history',
-		disabled: !agent.value || isUnsaved.value,
+		disabled: !agent.value || isUnsaved.value || isAiPanelFullWidth.value,
 		divided: true,
 	});
 
@@ -3228,6 +3269,7 @@ async function initialize({ preserveState = false }: { preserveState?: boolean }
 			activeChatSessionId.value = null;
 			localConfig.value = null;
 			connectedTriggers.value = [];
+			setAiPanelFullWidth(openedForPendingAgent.value);
 			resetAgentKnowledge();
 			repointConfig(targetProjectId, targetAgentId);
 			repointConfigValidation(targetProjectId, targetAgentId);
@@ -3257,6 +3299,7 @@ async function initialize({ preserveState = false }: { preserveState?: boolean }
 		unboundExistingAgent.value = null;
 		isUnsaved.value = targetAgentPending && !probedAgent;
 		if (isUnsaved.value) {
+			if (!preserveState) setAiPanelFullWidth(canEditAgent.value);
 			const draftConfig: AgentJsonConfig = {
 				name: locale.baseText('agents.new.defaultName'),
 				model: '',
@@ -3287,6 +3330,14 @@ async function initialize({ preserveState = false }: { preserveState?: boolean }
 				refreshConfigValidation(targetProjectId, targetAgentId),
 			]);
 			if (!isCurrentInitialization()) return;
+			if (!preserveState) {
+				setAiPanelFullWidth(
+					canEditAgent.value &&
+						!isAgentArchived.value &&
+						localConfig.value !== null &&
+						isAgentConfigBlank(localConfig.value),
+				);
+			}
 			persistMissingPersonalisationGradient();
 			// Hand the host the row the stale marker pointed at so it can retire the
 			// pending state.
@@ -3699,7 +3750,11 @@ useKeybindings({
 			:config-validation-status="configValidation?.status ?? null"
 			:config-validation-issues="configValidation?.issues ?? []"
 			:before-publish="refreshValidationBeforePublish"
-			:tasks="areSetupTasksVisible && !isSetupHeaderEnabled ? setupTasks : undefined"
+			:tasks="
+				areSetupTasksVisible && !isSetupHeaderEnabled && !isAiPanelFullWidth
+					? setupTasks
+					: undefined
+			"
 			@setup-task-action="onSetupTaskAction"
 			@header-action="onHeaderAction"
 			@open-publish-timeline="onOpenVersionHistory('timeline')"
@@ -3800,18 +3855,28 @@ useKeybindings({
 			<aside
 				v-if="showAiPanel"
 				v-show="!(compactChatLayout && showConfiguration)"
-				:class="[$style.aiDock, { [$style.testModeActive]: inlineTestChat && isPreviewDockOpen }]"
+				:class="[
+					$style.aiDock,
+					{
+						[$style.testModeActive]: inlineTestChat && isPreviewDockOpen,
+						[$style.aiDockAnimated]: isAiDockAnimated,
+						[$style.aiDockFullWidth]: isAiPanelFullWidth,
+					},
+				]"
+				:data-full-width="isAiPanelFullWidth || undefined"
 				data-testid="agent-ai-dock"
 			>
 				<N8nResizeWrapper
 					:width="renderedSidePanelWidths.ai"
-					:is-resizing-enabled="!compactChatLayout"
+					:is-resizing-enabled="!compactChatLayout && !isAiPanelFullWidth"
 					:grid-size="wideChat ? 1 : 20"
 					:min-width="AGENT_MIN_PANEL_WIDTH"
 					:max-width="chatPanelLayout.maxWidth"
 					:default-width="chatPanelLayout.defaultWidth"
 					:supported-directions="['right']"
+					@resizestart="isAiPanelResizing = true"
 					@resize="onAiPanelResize"
+					@resizeend="isAiPanelResizing = false"
 				>
 					<InstanceAiChatPanel
 						ref="aiPanelRef"
@@ -3819,7 +3884,7 @@ useKeybindings({
 						:visible="
 							(!inlineTestChat || !isPreviewDockOpen) && !(compactChatLayout && showConfiguration)
 						"
-						:closable="compactChatLayout || (!inlineTestChat && !wideChat)"
+						:closable="!isAiPanelFullWidth && (compactChatLayout || (!inlineTestChat && !wideChat))"
 						:show-open-full-assistant="false"
 						:composer-height="inlineTestChat ? 'var(--agent-builder-composer-height)' : undefined"
 						:placeholder="
@@ -3836,6 +3901,7 @@ useKeybindings({
 						:thread-id="aiThreadId"
 						:before-new-thread="beforeAiNewThread"
 						:before-send="flushAutosaveBeforeAssistantSend"
+						:center-empty-state="isAiPanelFullWidth"
 						data-testid="agent-ai-chat-panel"
 						@update:thread-id="onAiThreadIdChange"
 						@update:building="embeddedAiBuilding = $event"
@@ -3856,14 +3922,17 @@ useKeybindings({
 								@update:model-value="setChatMode"
 							/>
 						</template>
-						<template v-if="showAgentIntro" #empty>
+						<template v-if="isAiPanelFullWidth" #empty>
+							<AgentAssistantPanelEmptyState />
+						</template>
+						<template v-else-if="showAgentIntro" #empty>
 							<AgentBuilderIntro @select="onApplyTemplate" />
 						</template>
 					</InstanceAiChatPanel>
 				</N8nResizeWrapper>
 			</aside>
 			<div
-				v-if="embeddedAiBuilding"
+				v-if="embeddedAiBuilding && !isAiPanelFullWidth"
 				:class="$style.activityArea"
 				:style="{
 					left: showAiPanel ? `${renderedSidePanelWidths.ai}px` : undefined,
@@ -3930,7 +3999,8 @@ useKeybindings({
 					v-else
 					v-show="!compactChatLayout || showConfiguration"
 					v-model:active-main-tab="activeMainTab"
-					:class="$style.editorColumn"
+					:class="[$style.editorColumn, { [$style.editorColumnCovered]: isAiPanelFullWidth }]"
+					:inert="isAiPanelFullWidth || undefined"
 					:chat-first="wideChat"
 					:embedded-ai-building="embeddedAiBuilding"
 					:local-config="localConfig"
@@ -3942,6 +4012,7 @@ useKeybindings({
 					:agent-files-uploading="agentFilesUploading"
 					:knowledge-base-enabled="isKnowledgeBaseEnabled"
 					:deleting-agent-file-id="deletingAgentFileId"
+					:load-agent-file-content="loadAgentFileContent"
 					:applied-skills="appliedSkills"
 					:connected-triggers="connectedTriggers"
 					:can-edit-agent="effectiveCanEditAgent"
@@ -4095,8 +4166,8 @@ useKeybindings({
 									@select-prompt="sendPrompt"
 								/>
 							</template>
-							<template v-if="isSafeTestingEnabled" #sub-header>
-								<AgentTestChatSubHeader :sent-count="heldActionsState.sentCount.value" />
+							<template v-if="isSafeTestingEnabled" #header-actions>
+								<AgentTestChatSentStatus :sent-count="heldActionsState.sentCount.value" />
 							</template>
 							<template v-if="isSafeTestingEnabled" #after-reply="{ groupId, toolCalls, complete }">
 								<AgentHeldActionsTray
@@ -4284,6 +4355,13 @@ useKeybindings({
 .editorColumn {
 	flex: 1 1 auto;
 	min-width: 0;
+	transition: opacity var(--duration--snappy) var(--easing--ease-out);
+
+	@include motion.reduced-motion;
+}
+
+.editorColumnCovered {
+	opacity: 0;
 }
 
 .activityArea {
@@ -4302,6 +4380,17 @@ useKeybindings({
 	border-right: var(--border);
 	background: var(--background--surface);
 	z-index: 1;
+}
+
+.aiDockAnimated {
+	transition: width var(--duration--snappy) var(--easing--ease-out);
+
+	@include motion.reduced-motion;
+}
+
+.aiDockFullWidth {
+	width: 100%;
+	border-right-color: transparent;
 }
 
 .testModeActive {

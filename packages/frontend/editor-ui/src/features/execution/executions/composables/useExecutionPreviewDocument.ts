@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef, toValue, type MaybeRefOrGetter } from 'vue';
+import { computed, ref, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue';
 import { isTerminalExecutionStatus } from 'n8n-workflow';
 import type { IWorkflowDb } from '@/Interface';
 import type { IExecutionResponse } from '@/features/execution/executions/executions.types';
@@ -36,6 +36,7 @@ import {
 	releaseWorkflowErrorNudge,
 	useWorkflowErrorNudge,
 } from '@/features/ai/instanceAi/workflowErrorNudge/composables/useWorkflowErrorNudge';
+import { useSelfHealingStatus } from '@/features/shared/selfHealing/useSelfHealingStatus';
 import { useLogsStore } from '@/app/stores/logs.store';
 
 /** Surface that shows the preview, sent as `source` in the open telemetry event. */
@@ -63,6 +64,7 @@ export function useExecutionPreviewDocument(options: UseExecutionPreviewDocument
 	const i18n = useI18n();
 	const toast = useToast();
 	const { triggerOnWorkflowError } = useWorkflowErrorNudge();
+	const { getExecutionStatus } = useSelfHealingStatus();
 	const telemetry = useTelemetry();
 	const externalHooks = useExternalHooks();
 	const workflowsStore = useWorkflowsStore();
@@ -201,7 +203,9 @@ export function useExecutionPreviewDocument(options: UseExecutionPreviewDocument
 			customClass: WORKFLOW_ERROR_NUDGE_TOAST_CUSTOM_CLASS,
 			onClose: () => releaseWorkflowErrorNudge(executionId),
 		});
-		triggerOnWorkflowError(executionId, workflowId, { reopen: true });
+		if (!getExecutionStatus(executionId)) {
+			triggerOnWorkflowError(executionId, workflowId, { reopen: true });
+		}
 	}
 
 	function showExecutionErrorToast() {
@@ -209,6 +213,15 @@ export function useExecutionPreviewDocument(options: UseExecutionPreviewDocument
 		pendingExecutionErrorToast = undefined;
 		show?.();
 	}
+
+	// A self-healing result replaces "Fix with n8n Assistant", so the preview header shows "View fix".
+	// The status can load after the toast, so withdraw the nudge then too, but only this execution's.
+	watch(
+		() => getExecutionStatus(toValue(options.executionId)),
+		(status) => {
+			if (status) releaseWorkflowErrorNudge(toValue(options.executionId));
+		},
+	);
 
 	async function load(): Promise<void> {
 		const executionId = toValue(options.executionId);

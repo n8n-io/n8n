@@ -201,6 +201,8 @@ export type {
 	ExecutorWaitDeclaration,
 	WaitDeclaration,
 	WorkflowDocument,
+	ActionDeclaration,
+	ActionsDeclaration,
 } from './execution';
 
 export { retentionPolicyFromHours } from './retention';

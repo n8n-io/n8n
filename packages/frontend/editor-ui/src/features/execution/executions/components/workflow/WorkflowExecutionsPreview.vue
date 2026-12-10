@@ -20,6 +20,11 @@ import { useRoute, useRouter } from 'vue-router';
 import { useExecutionsStore } from '@/features/execution/executions/executions.store';
 import { useEvaluationsWizardSidepanelStore } from '@/features/ai/evaluation.ee/wizardSidepanel.store';
 import { useAddExecutionToDataset } from '@/features/ai/evaluation.ee/composables/useAddExecutionToDataset';
+import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
+import { useFixExecutionWithAssistant } from '@/features/execution/executions/composables/useFixExecutionWithAssistant';
+import { isFailedExecutionStatus } from '@/features/execution/executions/executions.utils';
+import { useSelfHealingEntry } from '@/features/shared/selfHealing/useSelfHealingEntry';
+import { useSelfHealingStatus } from '@/features/shared/selfHealing/useSelfHealingStatus';
 
 import { N8nButton, N8nSpinner, N8nText } from '@n8n/design-system';
 
@@ -59,6 +64,25 @@ const executionUIDetails = computed<IExecutionUIData | null>(() =>
 );
 
 const { isFeatureEnabled: isAddToDatasetFeatureEnabled } = useAddExecutionToDataset(workflowId);
+
+const assistantReady = useInstanceAiReady();
+const { fixWithAssistant } = useFixExecutionWithAssistant('execution_preview');
+const { openInboxFix } = useSelfHealingEntry();
+const { getExecutionStatus } = useSelfHealingStatus();
+// The sidebar fetches the statuses of the failed executions that it lists.
+const fixStatus = computed(() =>
+	props.execution ? getExecutionStatus(props.execution.id) : undefined,
+);
+
+async function onViewFix() {
+	if (!props.execution) return;
+	await openInboxFix({
+		source: 'execution_preview_header',
+		target: fixStatus.value,
+		workflowId: props.execution.workflowId,
+		executionId: props.execution.id,
+	});
+}
 
 const showAddToDataset = computed(
 	() =>
@@ -164,6 +188,30 @@ async function onVote(vote: AnnotationVote | null) {
 		>
 			<template v-if="isAnnotationEnabled" #tags>
 				<WorkflowExecutionAnnotationTags :execution="headerExecution" />
+			</template>
+			<template v-if="execution && isFailedExecutionStatus(execution.status)" #leading-actions>
+				<N8nButton
+					v-if="fixStatus"
+					variant="outline"
+					size="medium"
+					icon="inbox"
+					data-test-id="execution-preview-view-fix-button"
+					data-attr="execution-preview-view-fix-button"
+					@click="onViewFix"
+				>
+					{{ locale.baseText('executionsList.selfHealing.viewFix') }}
+				</N8nButton>
+				<N8nButton
+					v-else-if="assistantReady"
+					variant="outline"
+					size="medium"
+					icon="n8n-assistant"
+					data-test-id="execution-preview-fix-with-assistant-button"
+					data-attr="execution-preview-fix-with-assistant-button"
+					@click="fixWithAssistant(execution)"
+				>
+					{{ locale.baseText('executionsList.fixWithAssistant') }}
+				</N8nButton>
 			</template>
 			<template #actions>
 				<N8nButton

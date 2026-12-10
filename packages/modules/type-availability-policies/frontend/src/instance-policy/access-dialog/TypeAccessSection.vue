@@ -35,7 +35,7 @@ const SECTION_LIMIT = 6;
 const i18n = useI18n();
 const NodeTypeIcon = computed(() => componentRegistry.get('node-type-icon'));
 const CredentialTypeIcon = computed(() => componentRegistry.get('credential-type-icon'));
-const { accessOf, isLocked, setByOf, isChecking, canManage, usageOf, setAccess } = scope;
+const { accessOf, isLocked, optionsOf, setByOf, isChecking, canManage, usageOf, setAccess } = scope;
 
 const expanded = ref(false);
 
@@ -122,6 +122,7 @@ const visibleItems = computed(() =>
 						<div :tabindex="item.setBy === 'lockedByInstance' ? 0 : undefined">
 							<TypeAccessSelect
 								:model-value="accessOf(kind, item.name)"
+								:options="optionsOf(kind, item.name)"
 								:label="item.label"
 								:disabled="isLocked(kind, item.name)"
 								:loading="isChecking(kind, item.name)"

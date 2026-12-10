@@ -182,6 +182,7 @@ test.describe(
 				await preview.getWorkflowCheckbox(caller.id).uncheck();
 				await expect(preview.getWorkflowCheckbox(independent.id)).toBeChecked();
 				// The tab stays, with a count of 0, so it does not disappear when the selection changes.
+				await expect(preview.getIssuesTab()).toBeVisible();
 				await expect(preview.getIssuesTab()).toHaveText(/Issues\s*0$/);
 				// The project and the workflow that stays selected.
 				await expect(preview.getSubmitButton()).toHaveText('Promote 2 changes');
