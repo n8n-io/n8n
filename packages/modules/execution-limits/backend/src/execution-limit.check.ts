@@ -17,6 +17,20 @@ export const EXECUTION_LIMIT_CHECK_ID = 'execution-limit';
 
 const UNKNOWN_USAGE_ALLOWS_BETWEEN_LOGS = 100;
 
+const RESET_DATE_FORMAT = new Intl.DateTimeFormat('en-GB', {
+	day: 'numeric',
+	month: 'long',
+	year: 'numeric',
+	timeZone: 'UTC',
+});
+
+const RESET_TIME_FORMAT = new Intl.DateTimeFormat('en-GB', {
+	hour: '2-digit',
+	minute: '2-digit',
+	hourCycle: 'h23',
+	timeZone: 'UTC',
+});
+
 /**
  * Refuses a run that counts toward an execution limit when its project or the instance has
  * reached the limit. Reads memory only. When it cannot decide, it allows the run and logs.
@@ -105,12 +119,14 @@ export class ExecutionLimitPolicyCheck implements RegisteredPolicyCheck {
 		}
 		if (usage.executions < max) return null;
 
-		const resetsAt = usage.period.resetsAt.toISOString();
+		const resetDate = usage.period.resetsAt;
+		const resetsAt = resetDate.toISOString();
+		const readableReset = `${RESET_DATE_FORMAT.format(resetDate)} at ${RESET_TIME_FORMAT.format(resetDate)} UTC`;
 
 		return {
 			kind: POLICY_VIOLATION_KIND.executionLimit,
 			checkId: this.id,
-			message: `The execution limit of this ${scope.type} is reached (${usage.executions} of ${max}). It resets at ${resetsAt}.`,
+			message: `The execution limit of this ${scope.type} is reached (${usage.executions} of ${max}). It resets on ${readableReset}.`,
 			scope: scope.type,
 			...(context.projectId === null ? {} : { projectId: context.projectId }),
 			limit: max,
