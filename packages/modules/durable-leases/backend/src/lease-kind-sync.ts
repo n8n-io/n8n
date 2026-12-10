@@ -109,7 +109,7 @@ export class LeaseKindSync {
 	}
 
 	private async startFullRun(): Promise<void> {
-		const run = this.runFull().finally(() => {
+		const run = this.runFullSync().finally(() => {
 			this.fullRun = undefined;
 		});
 		this.fullRun = run;
@@ -130,7 +130,7 @@ export class LeaseKindSync {
 		return await round;
 	}
 
-	private async runFull(): Promise<void> {
+	private async runFullSync(): Promise<void> {
 		let cursor: string | undefined;
 		const seenCursors = new Set<string>();
 		do {
