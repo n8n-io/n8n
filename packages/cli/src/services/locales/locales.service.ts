@@ -149,8 +149,8 @@ export class LocalesService {
 		return this.toAvailableCode(defaultLocale) ?? 'en';
 	}
 
-	/** Returns the canonical code of an available language. */
-	private toAvailableCode(code: string): string | undefined {
+	/** Returns the canonical code of an available language, or `undefined` if it is not available. */
+	toAvailableCode(code: string): string | undefined {
 		const canonicalCode = toLocaleCode(code);
 		const isAvailable =
 			canonicalCode === 'en' || (canonicalCode !== undefined && this.locales.has(canonicalCode));

@@ -23,5 +23,6 @@ export const userSettingsSchema = z.object({
 	easyAIWorkflowOnboarded: z.boolean().optional(),
 	userClaimedAiCredits: z.boolean().optional(),
 	dismissedCallouts: z.record(z.boolean()).optional(),
+	locale: z.string().optional(),
 });
 export type UserSettings = z.infer<typeof userSettingsSchema>;
