@@ -110,37 +110,42 @@ function submit(key: string) {
 		data-testid="agent-approval-card"
 		@select="submit"
 	>
-		<template v-if="!browserHostname" #title>
-			<N8nText
-				v-if="taskTitle"
-				bold
-				step="sm"
-				:class="$style.taskTitle"
-				data-testid="agent-approval-task-title"
-			>
-				{{
-					i18n.baseText('agents.chat.backgroundTasks.approvalFor', {
-						interpolate: { title: taskTitle },
-					})
-				}}
+		<template #title>
+			<N8nText v-if="browserHostname" step="sm" :class="$style.browserTitle">
+				{{ approvalTitle }}
 			</N8nText>
-			<N8nText step="sm">
-				<I18nT keypath="agents.chat.approval.agentDescription" scope="global">
-					<template #agentName>{{ agentLabel }}</template>
-					<template #toolName>
-						<span :class="$style.nameBadge">
-							<NodeIcon
-								v-if="nodeType"
-								:node-type="nodeType"
-								:class="$style.toolIcon"
-								aria-hidden="true"
-							/>
-							<N8nIcon v-else icon="wrench" :class="$style.toolIcon" aria-hidden="true" />
-							<span>{{ toolLabel }}</span>
-						</span>
-					</template>
-				</I18nT>
-			</N8nText>
+			<template v-else>
+				<N8nText
+					v-if="taskTitle"
+					bold
+					step="sm"
+					:class="$style.taskTitle"
+					data-testid="agent-approval-task-title"
+				>
+					{{
+						i18n.baseText('agents.chat.backgroundTasks.approvalFor', {
+							interpolate: { title: taskTitle },
+						})
+					}}
+				</N8nText>
+				<N8nText step="sm">
+					<I18nT keypath="agents.chat.approval.agentDescription" scope="global">
+						<template #agentName>{{ agentLabel }}</template>
+						<template #toolName>
+							<span :class="$style.nameBadge">
+								<NodeIcon
+									v-if="nodeType"
+									:node-type="nodeType"
+									:class="$style.toolIcon"
+									aria-hidden="true"
+								/>
+								<N8nIcon v-else icon="wrench" :class="$style.toolIcon" aria-hidden="true" />
+								<span>{{ toolLabel }}</span>
+							</span>
+						</template>
+					</I18nT>
+				</N8nText>
+			</template>
 		</template>
 		<template v-if="input.askReason" #description>
 			<ApprovalAskReason :reason="input.askReason" :description="input.description" />
@@ -149,6 +154,10 @@ function submit(key: string) {
 </template>
 
 <style module lang="scss">
+.browserTitle {
+	overflow-wrap: anywhere;
+}
+
 .taskTitle {
 	display: block;
 	margin-block-end: var(--spacing--3xs);
