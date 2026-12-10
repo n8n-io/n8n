@@ -1,6 +1,6 @@
 import type { SerializableAgentState } from '@n8n/agents';
 import { isRecord } from '@n8n/utils/is-record';
-import type { AgentBackgroundJobDto } from '@n8n/api-types';
+import type { AgentBackgroundJobDto, AgentBuilderOpenSuspension } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { AgentsConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
@@ -24,8 +24,8 @@ import { APPROVAL_EXPIRED_ERROR, hasApprovalExpired } from '../approval/approval
 import { getBackgroundApproval } from '../approval/decision-continuation';
 import { readReviewRequester, type AgentReviewRequester } from '../approval/review-requester';
 import type { AgentBackgroundJob } from '../entities/agent-background-job.entity';
-import { isApprovalSuspendPayload } from '../integrations/agent-chat-suspension-cards';
 import { N8NCheckpointStorage } from '../integrations/n8n-checkpoint-storage';
+import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
 import {
 	AgentBackgroundJobRepository,
 	type AgentBackgroundJobSettlement,
@@ -38,6 +38,7 @@ import { AgentExecutionThreadRepository } from '../repositories/agent-execution-
 import { AgentExecutionRepository } from '../repositories/agent-execution.repository';
 import { AgentMessageRepository } from '../repositories/agent-message.repository';
 import { AgentPlanRepository } from '../repositories/agent-plan.repository';
+import { getPendingInputKind } from './background-job-pending-input';
 import { formatPauseHandoff, REPLACED_PAUSE_GROUP_NOTICE } from './background-job-messages';
 import {
 	BACKGROUND_APPROVAL_RUN_PREFIX,
@@ -162,6 +163,7 @@ export class AgentBackgroundJobService {
 		private readonly plans: AgentPlanRepository,
 		private readonly fileBridge: AgentFileBridge,
 		private readonly eventService: EventService,
+		private readonly systemAgents: SystemAgentRegistry,
 	) {
 		this.logger = this.logger.scoped('agents');
 	}
@@ -393,21 +395,24 @@ export class AgentBackgroundJobService {
 		return { ...suspension, metadata, scope };
 	}
 
-	async getApproval(job: AgentBackgroundJob) {
+	async getPendingInput(job: AgentBackgroundJob) {
 		const suspension = await this.getCheckpoint(job);
 		if (!suspension) return undefined;
 		const { checkpoint } = suspension;
 		const pending = Object.values(checkpoint.pendingToolCalls).find(
-			(call) => call.suspended && isApprovalSuspendPayload(call.suspendPayload),
+			(call) => call.suspended && getPendingInputKind(call.suspendPayload) !== undefined,
 		);
-		if (!pending?.suspended || pending.runId !== suspension.runId) return undefined;
+		const kind = pending?.suspended ? getPendingInputKind(pending.suspendPayload) : undefined;
+		if (!pending?.suspended || !kind || pending.runId !== suspension.runId) return undefined;
+		// Only the chat of a system agent can show a user action. For another agent, the job fails.
+		if (kind === 'userAction' && !this.systemAgents.has(job.parentAgentId)) return undefined;
 		// Bind responses to this checkpoint revision, including repeated gates on the same tool.
 		const token = createHash('sha256')
 			.update(suspension.serializedState)
 			.update(suspension.updatedAt.toISOString())
 			.digest('base64url')
 			.slice(0, 22);
-		return { ...suspension, pending, token };
+		return { ...suspension, pending, token, kind };
 	}
 
 	async requestPause(
@@ -723,7 +728,7 @@ export class AgentBackgroundJobService {
 		let suspension = await this.getCheckpoint(job);
 		if (!suspension || !job.subAgentId) return false;
 		if (suspension.checkpoint.finishReason !== 'paused') {
-			if (!(await this.getApproval(job))) return false;
+			if (!(await this.getPendingInput(job))) return false;
 			if (!(await this.checkpointStorage.markUserPaused(job.subAgentId, suspension))) return false;
 			suspension = await this.getCheckpoint(job);
 			if (!suspension) return false;
@@ -751,14 +756,14 @@ export class AgentBackgroundJobService {
 				await this.clearChildCheckpoint(job);
 			return false;
 		}
-		const approval = await this.getApproval(job);
-		if (!approval) return false;
+		const pendingInput = await this.getPendingInput(job);
+		if (!pendingInput) return false;
 		if (
 			!(await this.jobRepository.suspendIfRunning(
 				jobId,
-				approval.expiresAt,
-				approval.runId,
-				approval.serializedState,
+				pendingInput.expiresAt,
+				pendingInput.runId,
+				pendingInput.serializedState,
 			))
 		) {
 			const latest = await this.jobRepository.findById(jobId);
@@ -888,7 +893,7 @@ export class AgentBackgroundJobService {
 		parentAgentId: string,
 		parentThreadId: string,
 		options: { includePaused?: boolean } = {},
-	): Promise<(BackgroundJobGroupItem & Pick<AgentBackgroundJobDto, 'approval'>)[]> {
+	): Promise<(BackgroundJobGroupItem & Pick<AgentBackgroundJobDto, 'approval' | 'userAction'>)[]> {
 		const candidates = await this.jobRepository.findGroupCandidates(parentAgentId, parentThreadId);
 		const stoppingRequests = new Set(
 			candidates
@@ -941,15 +946,17 @@ export class AgentBackgroundJobService {
 			group.map(async (job) => {
 				if (job.status !== 'suspended' || job.pauseRequestId) return job;
 				const row = await this.jobRepository.findById(job.id);
-				const approval = row && (await this.getApproval(row));
-				if (!approval) return job;
+				const pendingInput = row && (await this.getPendingInput(row));
+				if (!pendingInput) return job;
+				const openSuspension: AgentBuilderOpenSuspension = {
+					runId: `${BACKGROUND_APPROVAL_RUN_PREFIX}${job.id}`,
+					toolCallId: pendingInput.token,
+					suspendPayload: pendingInput.pending.suspendPayload,
+				};
 				return {
 					...job,
-					approval: {
-						runId: `${BACKGROUND_APPROVAL_RUN_PREFIX}${job.id}`,
-						toolCallId: approval.token,
-						suspendPayload: approval.pending.suspendPayload,
-					},
+					...(pendingInput.kind === 'approval' && { approval: openSuspension }),
+					...(pendingInput.kind === 'userAction' && { userAction: openSuspension }),
 				};
 			}),
 		);

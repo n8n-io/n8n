@@ -387,6 +387,7 @@ describe('AgentBackgroundJobRepository', () => {
 			mock<AgentPlanRepository>(),
 			mock<AgentFileBridge>(),
 			mock<EventService>(),
+			new SystemAgentRegistry(),
 		);
 
 		if (recover) {
@@ -1110,6 +1111,7 @@ describe('AgentBackgroundJobRepository', () => {
 				mock<AgentPlanRepository>(),
 				mock<AgentFileBridge>(),
 				mock<EventService>(),
+				new SystemAgentRegistry(),
 			);
 
 			const planService = mock<AgentPlanService>();

@@ -412,7 +412,7 @@ export class SystemAgentChatController {
 		);
 	}
 
-	/** Answer the approval that a background job of the session waits for. */
+	/** Answer the approval or the user action that a background job of the session waits for. */
 	@Post('/:agentId/chat/:threadId/background-tasks/resume')
 	async resumeBackgroundJob(
 		req: AuthenticatedRequest<{ agentId: string; threadId: string }>,

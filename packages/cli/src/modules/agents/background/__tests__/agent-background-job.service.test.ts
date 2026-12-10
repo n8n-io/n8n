@@ -25,6 +25,7 @@ import type { AgentBackgroundJobRepository } from '../../repositories/agent-back
 import type { AgentExecutionRepository } from '../../repositories/agent-execution.repository';
 import type { AgentMessageRepository } from '../../repositories/agent-message.repository';
 import type { AgentFileBridge } from '../../agent-file-bridge.service';
+import type { SystemAgentRegistry } from '../../system-agents/system-agent-registry';
 import type { AgentMessageEntity } from '../../entities/agent-message.entity';
 import type { AgentExecution } from '../../entities/agent-execution.entity';
 import {
@@ -114,6 +115,7 @@ function setup(options: { backgroundTasksEnabled?: boolean } = {}) {
 
 	const cancellation = mock<AgentExecutionThreadRepository>();
 	const plans = mock<AgentPlanRepository>();
+	const systemAgents = mock<SystemAgentRegistry>();
 	const service = new AgentBackgroundJobService(
 		cancellation,
 		jobRepository,
@@ -128,6 +130,7 @@ function setup(options: { backgroundTasksEnabled?: boolean } = {}) {
 		plans,
 		fileBridge,
 		eventService,
+		systemAgents,
 	);
 	cancellation.findProjectId.mockResolvedValue('project-1');
 
@@ -146,6 +149,7 @@ function setup(options: { backgroundTasksEnabled?: boolean } = {}) {
 		logger,
 		updateBroadcaster,
 		eventService,
+		systemAgents,
 	};
 }
 
@@ -1199,6 +1203,94 @@ describe('listCurrentGroupForThread', () => {
 	it('returns no group when the thread has no jobs', async () => {
 		const { service } = setup();
 		expect(await service.listCurrentGroupForThread('agent-1', 'thread-1')).toEqual([]);
+	});
+});
+
+describe('pending input', () => {
+	const approvalPayload = { type: 'approval', toolName: 'browser_navigate' };
+	const userActionPayload = { type: 'userAction', reason: 'Sign in to Todoist.' };
+	const expiresAt = new Date('2030-01-05T00:00:00Z');
+
+	/** A job of a system agent, or of a project agent, whose run waits on one call with this payload. */
+	function waitFor(suspendPayload: unknown, { systemAgent = true } = {}) {
+		const context = setup();
+		context.systemAgents.has.calledWith('agent-1').mockReturnValue(systemAgent);
+		vi.spyOn(context.service, 'getCheckpoint').mockResolvedValue({
+			runId: 'child-run',
+			serializedState: 'state',
+			updatedAt: new Date(0),
+			expiresAt,
+			checkpoint: {
+				pendingToolCalls: {
+					call: { suspended: true, runId: 'child-run', toolCallId: 'call', suspendPayload },
+				},
+			},
+		} as never);
+		return context;
+	}
+
+	it.each([
+		['an approval of a system agent', approvalPayload, true, 'approval'],
+		['an approval of a project agent', approvalPayload, false, 'approval'],
+		['a user action of a system agent', userActionPayload, true, 'userAction'],
+		['a user action of a project agent', userActionPayload, false, undefined],
+		['a workflow wait', { type: 'workflow_wait' }, true, undefined],
+	])('reads %s', async (_, payload, systemAgent, kind) => {
+		const { service } = waitFor(payload, { systemAgent });
+
+		const input = await service.getPendingInput(makeJob({ status: 'suspended' }));
+
+		expect(input?.kind).toBe(kind);
+	});
+
+	it('suspends a job of a system agent that waits for a user action', async () => {
+		const { service, jobRepository } = waitFor(userActionPayload);
+		jobRepository.findById.mockResolvedValue(makeJob());
+		jobRepository.suspendIfRunning.mockResolvedValue(true);
+
+		expect(await service.suspend('job-1')).toBe(true);
+		expect(jobRepository.suspendIfRunning).toHaveBeenCalledWith(
+			'job-1',
+			expiresAt,
+			'child-run',
+			'state',
+		);
+	});
+
+	it.each([
+		['does not suspend', 'running', undefined],
+		['does not pause after Stop all', 'running', 'stop-1'],
+	])('%s a job of a project agent that waits for a user action', async (_, status, stop) => {
+		const { service, jobRepository, checkpointStorage } = waitFor(userActionPayload, {
+			systemAgent: false,
+		});
+		jobRepository.findById.mockResolvedValue(
+			makeJob({ status: status as 'running', pauseRequestId: stop ?? null }),
+		);
+		jobRepository.suspendIfRunning.mockResolvedValue(true);
+		jobRepository.pauseIfRequested.mockResolvedValue(true);
+		checkpointStorage.markUserPaused.mockResolvedValue(true);
+
+		expect(await service.suspend('job-1')).toBe(false);
+		expect(checkpointStorage.markUserPaused).not.toHaveBeenCalled();
+		expect(jobRepository.suspendIfRunning).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		['an approval', approvalPayload, 'approval', 'userAction'],
+		['a user action', userActionPayload, 'userAction', 'approval'],
+	])('lists %s in its own field', async (_, payload, shown, absent) => {
+		const { service, jobRepository } = waitFor(payload);
+		const job = makeJob({ status: 'suspended' });
+		jobRepository.findGroupCandidates.mockResolvedValue([job]);
+		jobRepository.findById.mockResolvedValue(job);
+
+		const [listed] = await service.listCurrentGroupForThread('agent-1', 'thread-1');
+
+		expect(listed).toMatchObject({
+			[shown]: { runId: 'background-job-job-1', suspendPayload: payload },
+		});
+		expect(listed).not.toHaveProperty(absent);
 	});
 });
 

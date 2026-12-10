@@ -13,6 +13,7 @@ import {
 	SUB_AGENT_BACKGROUND_TIMEOUT_MS,
 	type BackgroundJobReceipt,
 } from './agent-background-job.service';
+import { couldNotResumeMessage, noLongerAvailableMessage } from './background-job-pending-input';
 import type {
 	AgentBackgroundJobSettlement,
 	ExpectedBackgroundJobState,
@@ -194,18 +195,20 @@ export class SubAgentBackgroundRunner {
 		response: { token: string; resumeData: unknown },
 		context: { projectId: string; parentAgentId: string } & BackgroundSubAgentRunContext,
 	): Promise<void> {
-		const approval =
-			job.status === 'suspended' && !job.pauseRequestId && (await this.jobService.getApproval(job));
+		const pendingInput =
+			job.status === 'suspended' &&
+			!job.pauseRequestId &&
+			(await this.jobService.getPendingInput(job));
 		if (
-			!approval ||
-			approval.token !== response.token ||
-			approval.scope.projectId !== context.projectId ||
+			!pendingInput ||
+			pendingInput.token !== response.token ||
+			pendingInput.scope.projectId !== context.projectId ||
 			!job.subAgentId ||
 			!job.childThreadId
 		) {
-			throw new UserError('This background approval is no longer available');
+			throw new UserError(noLongerAvailableMessage(pendingInput ? pendingInput.kind : undefined));
 		}
-		const { metadata, scope } = approval;
+		const { metadata, scope } = pendingInput;
 		const workspace = metadata.sharedWorkspace
 			? metadata.sharedWorkspaceEgress !== undefined
 				? await this.workspaceService.getAgentWorkspace(
@@ -235,8 +238,8 @@ export class SubAgentBackgroundRunner {
 						subAgentId: metadata.resumeContext.agentId,
 						childThreadId: job.childThreadId ?? undefined,
 						parentThreadId: job.parentThreadId,
-						childRunId: approval.runId,
-						childToolCallId: approval.pending.toolCallId,
+						childRunId: pendingInput.runId,
+						childToolCallId: pendingInput.pending.toolCallId,
 						resumeData: response.resumeData,
 						taskPath: metadata.taskPath,
 						resumeContext: metadata.resumeContext,
@@ -259,12 +262,12 @@ export class SubAgentBackgroundRunner {
 						beforeResume: async () => {
 							// The child thread is reserved here. Recheck the gate after admission.
 							const currentJob = await this.jobRepository.findById(job.id);
-							const currentApproval =
+							const currentInput =
 								currentJob?.status === 'suspended' &&
 								!currentJob.pauseRequestId &&
-								(await this.jobService.getApproval(currentJob));
-							if (!currentApproval || currentApproval.token !== response.token) {
-								throw new UserError('This background approval is no longer available');
+								(await this.jobService.getPendingInput(currentJob));
+							if (!currentInput || currentInput.token !== response.token) {
+								throw new UserError(noLongerAvailableMessage(pendingInput.kind));
 							}
 						},
 						onResumeClaimed: async () => {
@@ -282,15 +285,14 @@ export class SubAgentBackgroundRunner {
 					},
 				);
 
-				if (!admitted) throw new UserError('This background approval could not be resumed');
+				if (!admitted) throw new UserError(couldNotResumeMessage(pendingInput.kind));
 
 				return result;
 			},
 			() => claimed,
 		)
 			.then(() => {
-				if (!admitted)
-					started.reject(new UserError('This background approval could not be resumed'));
+				if (!admitted) started.reject(new UserError(couldNotResumeMessage(pendingInput.kind)));
 			})
 			.catch((error: unknown) => {
 				started.reject(ensureError(error));
@@ -314,7 +316,7 @@ export class SubAgentBackgroundRunner {
 			throw new UserError('This background task is not available');
 		}
 		if (Object.keys(checkpoint.pendingToolCalls).length > 0) {
-			if (!(await this.jobService.getApproval(job)))
+			if (!(await this.jobService.getPendingInput(job)))
 				throw new UserError('This background task cannot be resumed');
 			if (
 				!(await this.jobRepository.resumeIfPaused(

@@ -563,6 +563,7 @@ describe('AgentExecutionRepository', () => {
 					Container.get(AgentPlanRepository),
 					mock<AgentFileBridge>(),
 					mock<EventService>(),
+					new SystemAgentRegistry(),
 				);
 				const runner = new SubAgentBackgroundRunner(
 					new SubAgentRunner(
@@ -602,7 +603,7 @@ describe('AgentExecutionRepository', () => {
 			if (receipt.status !== 'started') throw new Error('Expected a started child');
 			const readApproval = async () => {
 				const job = await jobs.findOneByOrFail({ id: receipt.jobId });
-				const approval = await main.service.getApproval(job);
+				const approval = await main.service.getPendingInput(job);
 				if (!approval) throw new Error('Expected a pending approval');
 				return { job, approval };
 			};

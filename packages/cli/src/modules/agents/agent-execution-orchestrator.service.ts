@@ -848,9 +848,9 @@ export class AgentExecutionOrchestratorService {
 			throw new UserError('This background approval is no longer available');
 		}
 		const resume = { ...config, usePublishedVersion: config.usePublishedVersion ?? true };
-		const approval = await this.backgroundJobService.getApproval(job);
+		const approval = await this.backgroundJobService.getPendingInput(job);
 		if (
-			!approval ||
+			approval?.kind !== 'approval' ||
 			approval.token !== config.toolCallId ||
 			!isAgentSandboxPrincipalHash(job.parentPrincipalHash) ||
 			approval.scope.projectId !== config.projectId
@@ -921,7 +921,7 @@ export class AgentExecutionOrchestratorService {
 	async deliverBackgroundApproval(
 		config: Pick<ExecuteForWakeConfig, 'agentId' | 'projectId' | 'memory' | 'identity'>,
 		title: string,
-		approval: NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>,
+		approval: NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getPendingInput']>>>,
 	): Promise<void> {
 		if (config.identity.type === 'draft') {
 			await this.preparePreviewChat({
