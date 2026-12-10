@@ -78,13 +78,16 @@ export function hook(containers: Container[], point: string) {
 				}),
 			);
 		},
-		async disarm(except?: Container) {
+		/** Removes the arm in every container but `except`; with `release`, also frees a call paused there. */
+		async disarm(except?: Container, { release = false }: { release?: boolean } = {}) {
 			await Promise.all(
 				containers
 					.filter((c) => c !== except)
 					.map(async (c) => {
 						if (!(await removeInContainer(c, path('arm'))))
 							throw new Error(`hook ${point}: disarm failed in ${c.getName()}`);
+						if (release && !(await writeInContainer(c, path('release'), String(Date.now()))))
+							throw new Error(`hook ${point}: release failed in ${c.getName()}`);
 					}),
 			);
 		},
