@@ -86,7 +86,8 @@ async function download(
 
 		const response = await fetchFn(currentUrl.toString(), {
 			method: 'GET',
-			headers: { 'User-Agent': 'n8n' },
+			// Fetch decodes a compressed body but keeps the compressed Content-Length.
+			headers: { 'User-Agent': 'n8n', 'Accept-Encoding': 'identity' },
 			redirect: 'manual',
 			signal,
 		});
@@ -98,7 +99,12 @@ async function download(
 					`Failed to download ${describeLocation(location)} (HTTP ${response.status})`,
 				);
 			}
-			const contentLength = response.headers.get('content-length');
+			const contentEncoding = response.headers.get('content-encoding')?.trim().toLowerCase();
+			// For a body that is still encoded, only the streaming limit on decoded bytes applies.
+			const contentLength =
+				contentEncoding && contentEncoding !== 'identity'
+					? null
+					: response.headers.get('content-length');
 			const declaredBytes = contentLength === null ? undefined : Number(contentLength);
 			if (declaredBytes !== undefined) {
 				if (!Number.isFinite(declaredBytes) || declaredBytes <= 0) {

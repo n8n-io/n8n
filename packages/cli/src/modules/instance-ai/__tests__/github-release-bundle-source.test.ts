@@ -74,7 +74,10 @@ describe('ReleaseArchiveSource', () => {
 
 	afterEach(async () => {
 		for (const [, init] of fetchMocks.flatMap((fetch) => fetch.mock.calls)) {
-			expect(init).toMatchObject({ redirect: 'manual' });
+			expect(init).toMatchObject({
+				redirect: 'manual',
+				headers: expect.objectContaining({ 'Accept-Encoding': 'identity' }),
+			});
 		}
 		fetchMocks.length = 0;
 		vi.restoreAllMocks();
@@ -245,6 +248,35 @@ describe('ReleaseArchiveSource', () => {
 			expect(await readdir(workTmpDir)).toEqual([]);
 		},
 	);
+
+	it('accepts an encoded attestation and archive whose Content-Length counts the encoded bytes', async () => {
+		const encoded = { 'content-encoding': 'gzip', 'content-length': '5' };
+		const fetch = createFetch((url) =>
+			url === ATTESTATION_URL
+				? new Response(JSON.stringify(ATTESTATION), { headers: encoded })
+				: new Response(new Uint8Array(ARCHIVE_BYTES), { headers: encoded }),
+		);
+
+		const archive = await acquire(fetch);
+
+		expect(archive.digest).toBe(`sha256:${ARCHIVE_SHA256}`);
+		await archive.cleanup();
+	});
+
+	it('refuses an encoded archive over the size cap while it streams', async () => {
+		const fetch = createArchiveFetch(
+			() =>
+				new Response(new Uint8Array(2048), {
+					headers: { 'content-encoding': 'gzip', 'content-length': '10' },
+				}),
+		);
+
+		await expectVerificationError(
+			acquire(fetch, { maxArchiveBytes: 1024 }),
+			`${ASSET_URL} exceeds maximum size (1024 bytes)`,
+		);
+		expect(await readdir(workTmpDir)).toEqual([]);
+	});
 
 	it('refuses an archive shorter than its Content-Length', async () => {
 		const fetch = createArchiveFetch(
