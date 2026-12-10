@@ -8,6 +8,7 @@ import {
 	type CodeSandbox,
 	type CodeTaskDoneEvent,
 	type CodeTaskEvent,
+	type CodeTaskOutput,
 	type CreateCodeSandboxOptions,
 } from '@n8n/sandbox-client';
 
@@ -17,7 +18,17 @@ import {
 	type CodeTaskDone,
 	type CodeTaskOutcome,
 } from './task-outcome';
+import { CodeTaskOutputDownloadError, readOutputContent } from './task-output-download';
 import { MAX_INLINE_RESULT_BYTES, readTaskResult, taskOutputsOf } from './task-result';
+
+/** The max time to download an output file. The sandbox client sets no time limit on a download. */
+const OUTPUT_DOWNLOAD_TIMEOUT_MS = 60 * Time.seconds.toMilliseconds;
+
+/** Returns a signal that aborts when `signal` aborts, or when the download timeout ends. */
+function withDownloadTimeout(signal?: AbortSignal): AbortSignal {
+	const timeout = AbortSignal.timeout(OUTPUT_DOWNLOAD_TIMEOUT_MS);
+	return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
 
 @Service()
 export class CodeSandboxClient {
@@ -52,7 +63,8 @@ export class CodeSandboxClient {
 	 * result file, and its outputs are deleted from the sandbox.
 	 *
 	 * @throws {CodeTaskOutcomeUnknownError} when the sandbox may have run the task, but sent no outcome
-	 * @throws {CodeTaskResultTooLargeError} when the result file exceeds the inline limit
+	 * @throws {CodeTaskOutputDownloadError} when the download of the result file fails
+	 * @throws {CodeTaskResultTooLargeError} when the result file exceeds the download limit
 	 * @throws {InvalidCodeTaskFileError} when the result file is missing or not valid
 	 */
 	async runTask(
@@ -81,15 +93,46 @@ export class CodeSandboxClient {
 		}
 
 		const event = await readTaskOutcome(events, signal);
-		return event.type === 'done' ? this.collectResult(sandboxId, event) : event;
+		return event.type === 'done' ? await this.collectResult(sandboxId, event, signal) : event;
 	}
 
 	/** Returns the finished task with the valid content of its result file, and starts the delete of its outputs. */
-	private collectResult(sandboxId: string, done: CodeTaskDoneEvent): CodeTaskDone {
+	private async collectResult(
+		sandboxId: string,
+		done: CodeTaskDoneEvent,
+		signal?: AbortSignal,
+	): Promise<CodeTaskDone> {
 		try {
-			return { type: 'done', result: readTaskResult(done) };
+			const result = await readTaskResult(
+				done,
+				async (file) => await this.downloadOutput(sandboxId, done.taskId, file, signal),
+			);
+			return { type: 'done', result };
 		} finally {
 			void this.deleteOutputs(sandboxId, done);
+		}
+	}
+
+	/**
+	 * @throws {CodeTaskOutputDownloadError} when the download fails. The error hides the status
+	 * of the response, because a status of the download says nothing about the sandbox.
+	 */
+	private async downloadOutput(
+		sandboxId: string,
+		taskId: string,
+		file: CodeTaskOutput,
+		signal?: AbortSignal,
+	): Promise<Buffer> {
+		try {
+			const stream = await this.client.downloadCodeTaskOutput(sandboxId, taskId, file.path, {
+				signal: withDownloadTimeout(signal),
+			});
+			return await readOutputContent(stream, file.size);
+		} catch (error) {
+			if (signal?.aborted) {
+				throw error; // n8n cancelled, so the result does not matter
+			}
+			throw new CodeTaskOutputDownloadError(error);
 		}
 	}
 
