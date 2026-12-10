@@ -57,17 +57,13 @@ describe('LeasedTriggerPolicy', () => {
 	it('should not lease a listed type below the minimum version', () => {
 		const policy = create(listed('custom.trigger', 2));
 
-		expect(policy.isLeased(node('n1', 'custom.trigger', { typeVersion: 1 }))).toBe(
-			false,
-		);
+		expect(policy.isLeased(node('n1', 'custom.trigger', { typeVersion: 1 }))).toBe(false);
 	});
 
 	it('should not lease a listed type without a type version', () => {
 		const policy = create(listed('custom.trigger'));
 
-		expect(
-			policy.isLeased(node('n1', 'custom.trigger', { typeVersion: undefined })),
-		).toBe(false);
+		expect(policy.isLeased(node('n1', 'custom.trigger', { typeVersion: undefined }))).toBe(false);
 	});
 
 	it('should not lease an unlisted type', () => {
