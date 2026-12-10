@@ -500,6 +500,30 @@ describe('InstanceAiModelService', () => {
 			});
 		});
 
+		it('runs a utility model on a Foundry deployment without the API format of the main model', async () => {
+			settingsService.getConfiguredUtilityModelName.mockReturnValue('phi-4-mini');
+			const connection = {
+				kind: 'azure-openai' as const,
+				endpointType: 'foundry' as const,
+				baseURL: 'https://acme.services.ai.azure.com/openai/v1',
+				apiKey: 'az-key',
+			};
+			// The saved connection pins the Responses API for the main model
+			settingsService.resolveCredentialModelConfig.mockResolvedValueOnce({
+				...connection,
+				id: 'azure-openai/phi-4-mini',
+				apiStyle: 'responses',
+			});
+
+			await expect(
+				service.resolveUtilityModelConfig(
+					fakeUser,
+					{ ...connection, id: 'azure-openai/prod-gpt', apiStyle: 'responses' },
+					{},
+				),
+			).resolves.toEqual({ ...connection, id: 'azure-openai/phi-4-mini' });
+		});
+
 		it('runs a configured utility model on a provider without a default', async () => {
 			settingsService.getConfiguredUtilityModelName.mockReturnValue('gpt-5.5-mini');
 

@@ -1,9 +1,9 @@
 import { ALLOWED_DOMAINS, DEFAULT_INSTANCE_AI_PERMISSIONS } from '@n8n/api-types';
 import type { InstanceAiPermissions } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import type { OutboundHttp } from '@n8n/backend-network';
+import { SsrfProtectionService, type OutboundHttp } from '@n8n/backend-network';
 import { type EventService, type CredentialsFinderService } from '@n8n/backend-services';
-import { InstanceAiConfig } from '@n8n/config';
+import { InstanceAiConfig, SsrfProtectionConfig } from '@n8n/config';
 import { Person } from '@n8n/db';
 import type { CredentialsEntity, DbLockService, SettingsRepository, User } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -1478,6 +1478,34 @@ describe('InstanceAiSettingsService', () => {
 			expect(service.isInstanceAiEnabled()).toBe(true);
 		});
 
+		it('keeps the plan default and warns when the keep-on query fails', async () => {
+			license.isEnterprisePlan.mockReturnValue(true);
+			threadRepository.exists.mockRejectedValue(new Error('db down'));
+
+			await expect(service.loadFromDb()).resolves.toBeUndefined();
+
+			expect(service.isInstanceAiEnabled()).toBe(false);
+			expect(logger.warn).toHaveBeenCalledWith('Failed to keep n8n Assistant on at startup', {
+				error: 'db down',
+			});
+		});
+
+		it('keeps the plan default when the keep-on transaction fails to commit', async () => {
+			license.isEnterprisePlan.mockReturnValue(true);
+			threadRepository.exists.mockResolvedValue(true);
+			dbLockService.withLockContext.mockImplementation(async (_lockId, fn) => {
+				await fn({});
+				throw new Error('commit failed');
+			});
+
+			await service.loadFromDb();
+
+			expect(service.isInstanceAiEnabled()).toBe(false);
+			expect(logger.warn).toHaveBeenCalledWith('Failed to keep n8n Assistant on at startup', {
+				error: 'commit failed',
+			});
+		});
+
 		it('does not overwrite a choice saved before it got the lock', async () => {
 			license.isEnterprisePlan.mockReturnValue(true);
 			threadRepository.exists.mockResolvedValue(true);
@@ -2120,6 +2148,120 @@ describe('InstanceAiSettingsService', () => {
 				credentialProvider: expect.any(Function),
 			});
 			expect((await service.getAdminSettings()).modelEnvConfigured).toBe(true);
+		});
+
+		describe('Microsoft Foundry variables', () => {
+			const foundryEndpoint = 'https://acme.services.ai.azure.com/openai/v1';
+
+			beforeEach(() => {
+				persistedSettingsValue = JSON.stringify({ modelName: 'saved-deployment' });
+				instanceCredentialBroker.resolveForUse.mockResolvedValue({
+					id: 'foundry',
+					name: 'Foundry',
+					type: 'azureOpenAiApi',
+					data: {
+						endpointType: 'foundry',
+						foundryEndpoint: 'https://saved.services.ai.azure.com/openai/v1',
+						apiKey: 'saved-key',
+					},
+				});
+			});
+
+			it.each([
+				{
+					signInName: 'an API key',
+					variables: { modelApiKey: 'env-key' },
+					signIn: { apiKey: 'env-key' },
+				},
+				{
+					signInName: 'Entra ID',
+					variables: {
+						foundryTenantId: 'tenant-id',
+						foundryClientId: 'client-id',
+						foundryClientSecret: 'client-secret',
+					},
+					signIn: {
+						oauthClientId: 'client-id',
+						oauthClientSecret: 'client-secret',
+						oauthAccessTokenUrl: 'https://login.microsoftonline.com/tenant-id/oauth2/token',
+						oauthScope: 'openid offline_access',
+						oauthAuthentication: 'body',
+					},
+				},
+			])(
+				'uses the variables with $signInName instead of the saved connection',
+				async ({ variables, signIn }) => {
+					vi.stubEnv('N8N_INSTANCE_AI_MODEL', 'azure-openai/anthropic/claude-opus-5-5');
+					Object.assign(globalConfig.instanceAi, {
+						model: 'azure-openai/anthropic/claude-opus-5-5',
+						modelUrl: foundryEndpoint,
+						...variables,
+					});
+
+					await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+						kind: 'azure-openai',
+						id: 'azure-openai/anthropic/claude-opus-5-5',
+						catalogModelId: 'azure-openai/claude-opus-5-5',
+						endpointType: 'foundry',
+						baseURL: foundryEndpoint,
+						...signIn,
+					});
+					expect(instanceCredentialBroker.resolveForUse).not.toHaveBeenCalled();
+					expect((await service.getAdminSettings()).envManaged.model).toMatchObject({
+						provider: true,
+						apiKey: true,
+						baseUrl: true,
+					});
+				},
+			);
+
+			it('checks another deployment with the API format of a run', async () => {
+				vi.stubEnv('N8N_INSTANCE_AI_MODEL', 'azure-openai/gpt-6-luna');
+				Object.assign(globalConfig.instanceAi, {
+					model: 'azure-openai/gpt-6-luna',
+					modelUrl: foundryEndpoint,
+					modelApiKey: 'env-key',
+					modelApiFormat: 'chat',
+				});
+
+				// The name asks for the Responses API, and the pinned format wins
+				await expect(
+					service.resolveModelConfigForVerification(mock<User>(), 'gpt-6-sol'),
+				).resolves.toEqual({
+					kind: 'azure-openai',
+					id: 'azure-openai/gpt-6-sol',
+					endpointType: 'foundry',
+					baseURL: foundryEndpoint,
+					apiKey: 'env-key',
+				});
+			});
+
+			it('warns once and uses the saved connection when both sign-ins are set', async () => {
+				Object.assign(globalConfig.instanceAi, {
+					model: 'azure-openai/gpt-6-luna',
+					modelUrl: foundryEndpoint,
+					modelApiKey: 'env-key',
+					foundryTenantId: 'tenant-id',
+					foundryClientId: 'client-id',
+					foundryClientSecret: 'client-secret',
+				});
+
+				const saved = {
+					kind: 'azure-openai',
+					id: 'azure-openai/saved-deployment',
+					endpointType: 'foundry',
+					baseURL: 'https://saved.services.ai.azure.com/openai/v1',
+					apiKey: 'saved-key',
+				};
+				await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual(saved);
+				await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual(saved);
+				expect(logger.warn).toHaveBeenCalledTimes(1);
+				expect(logger.warn).toHaveBeenCalledWith(
+					expect.stringContaining(
+						'Set N8N_INSTANCE_AI_MODEL_API_KEY or the N8N_INSTANCE_AI_FOUNDRY_* variables, not both',
+					),
+				);
+			});
 		});
 
 		it('builds a Vertex model from a saved credential until the Vertex variables are set', async () => {
@@ -3166,8 +3308,113 @@ describe('InstanceAiSettingsService', () => {
 				{ email: 'svc@acme.iam.gserviceaccount.com', privateKey: 'private-key' },
 				'Google Cloud project ID is required',
 			],
+			[
+				'azureOpenAiApi',
+				{ resourceName: 'acme', apiKey: 'az-key' },
+				'The Assistant supports only Microsoft Foundry endpoints',
+			],
+			[
+				'azureEntraCognitiveServicesOAuth2Api',
+				{
+					endpointType: 'foundry',
+					foundryEndpoint: 'https://acme.services.ai.azure.com/openai/v1',
+					clientId: 'client-id',
+					clientSecret: 'client-secret',
+				},
+				'Tenant ID is required',
+			],
 		])('refuses to save a %s connection that cannot sign in (%j)', (type, data, message) => {
 			expect(() => INSTANCE_AI_MODEL_CREDENTIAL_POLICY.validate?.({ type, data })).toThrow(message);
+		});
+
+		describe('Microsoft Foundry', () => {
+			const foundryEndpoint = 'https://acme.services.ai.azure.com/openai/v1';
+			// The editor stores only the values that differ from the defaults of the type
+			const apiKeyConnection = {
+				type: 'azureOpenAiApi',
+				data: { endpointType: 'foundry', foundryEndpoint, apiKey: 'az-key' },
+			};
+
+			afterEach(() => Container.reset());
+
+			it.each([
+				{
+					deployment: 'anthropic/claude-opus-5-5',
+					apiFormat: undefined,
+					expected: {
+						id: 'azure-openai/anthropic/claude-opus-5-5',
+						catalogModelId: 'azure-openai/claude-opus-5-5',
+					},
+				},
+				{
+					deployment: 'glm-5',
+					apiFormat: undefined,
+					expected: { id: 'azure-openai/glm-5' },
+				},
+				{
+					deployment: 'glm-5',
+					apiFormat: 'responses' as const,
+					expected: { id: 'azure-openai/glm-5', apiStyle: 'responses' },
+				},
+				{
+					deployment: 'gpt-6-luna',
+					apiFormat: 'auto' as const,
+					expected: { id: 'azure-openai/gpt-6-luna', apiStyle: 'responses' },
+				},
+				{
+					deployment: 'gpt-6-luna',
+					apiFormat: 'chat' as const,
+					expected: { id: 'azure-openai/gpt-6-luna' },
+				},
+			])(
+				'builds the deployment $deployment with the API format $apiFormat',
+				({ deployment, apiFormat, expected }) => {
+					expect(
+						service.buildModelConfigForConnection(apiKeyConnection, deployment, apiFormat),
+					).toEqual({
+						kind: 'azure-openai',
+						endpointType: 'foundry',
+						baseURL: foundryEndpoint,
+						apiKey: 'az-key',
+						...expected,
+					});
+				},
+			);
+
+			it('signs in with Entra ID under the outbound policy of the instance', () => {
+				const ssrfProtectionService = mock<SsrfProtectionService>();
+				Container.set(SsrfProtectionConfig, mock<SsrfProtectionConfig>({ enabled: true }));
+				Container.set(SsrfProtectionService, ssrfProtectionService);
+
+				expect(
+					service.buildModelConfigForConnection(
+						{
+							type: 'azureEntraCognitiveServicesOAuth2Api',
+							data: {
+								endpointType: 'foundry',
+								foundryEndpoint,
+								tenantId: 'acme.onmicrosoft.com',
+								clientId: 'client-id',
+								clientSecret: 'client-secret',
+							},
+						},
+						'gpt-6-luna',
+					),
+				).toEqual({
+					kind: 'azure-openai',
+					id: 'azure-openai/gpt-6-luna',
+					endpointType: 'foundry',
+					baseURL: foundryEndpoint,
+					oauthClientId: 'client-id',
+					oauthClientSecret: 'client-secret',
+					oauthAccessTokenUrl:
+						'https://login.microsoftonline.com/acme.onmicrosoft.com/oauth2/token',
+					oauthScope: 'openid offline_access',
+					oauthAuthentication: 'body',
+					ssrfBridge: ssrfProtectionService,
+					apiStyle: 'responses',
+				});
+			});
 		});
 
 		it('applies the chosen API format to a Custom Model Endpoint connection', () => {
