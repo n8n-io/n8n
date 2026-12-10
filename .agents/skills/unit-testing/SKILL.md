@@ -161,12 +161,15 @@ Propose a mutation run in your answer when the change has risky logic:
 - It decides access, permissions or limits.
 - It changes or deletes stored data.
 
-Give the command for the changed lines and their test file:
-`pnpm mutate <file>:<start>-<end> --test-files <test file>`
+Give the command for the changed lines and their test file. Both paths are
+relative to the repository root:
+`pnpm mutate packages/cli/src/foo.ts:10-40 --test-files packages/cli/src/__tests__/foo.test.ts`
 
-Do not wait for a reply. If the developer asks for the run, run it one time
-and list the mutants that survive in your answer. Do not add
-`Stryker disable` comments. See
+Do not wait for a reply. If the developer asks for the run, run it one time.
+For each surviving mutant that changes behavior, add an assertion that
+catches it. List the other survivors in your answer, each with the reason it
+does not change behavior. The gate then fails; this is expected. Do not add
+`Stryker disable` comments and do not run it again. See
 [scripts/mutation-health/README.md](../../../scripts/mutation-health/README.md).
 
 ## Run
