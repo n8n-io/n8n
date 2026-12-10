@@ -42,7 +42,6 @@ import CollectionModal from '@/features/shared/knowledge/CollectionModal.vue';
 import CollectionTextFileDialog from '@/features/settings/context/components/CollectionTextFileDialog.vue';
 import DeleteCollectionDialog from '@/features/settings/context/components/DeleteCollectionDialog.vue';
 import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
-import { useIsKnowledgeSandboxConfigured } from '@/features/shared/knowledge/useIsKnowledgeSandboxConfigured';
 import { useKnowledgeUploadChecks } from '@/features/shared/knowledge/useKnowledgeUploadChecks';
 
 const COLLECTIONS_CRUMB = 'collections';
@@ -63,7 +62,6 @@ const { checkUpload } = useKnowledgeUploadChecks();
 const documentTitle = useDocumentTitle();
 const { canChange } = useCollectionPermissions();
 const { openAgentConfirmationModal } = useAgentConfirmationModal();
-const sandboxConfigured = useIsKnowledgeSandboxConfigured();
 
 const files = ref<KnowledgeCollectionFileDto[]>([]);
 const viewedFile = ref<KnowledgeCollectionFileDto | null>(null);
@@ -72,10 +70,6 @@ const deletingFileId = ref<string | null>(null);
 const agents = ref<KnowledgeCollectionAgentDto[]>([]);
 const collection = ref<KnowledgeCollectionDto | null>(null);
 const uploading = ref(false);
-// Agents search collection files in the sandbox, so an upload without one would never be searched.
-const uploadDisabledReason = computed(() =>
-	sandboxConfigured.value ? undefined : i18n.baseText('settings.context.collections.needsSandbox'),
-);
 const textFileOpen = ref(false);
 const fileInput = useTemplateRef<HTMLInputElement>('fileInput');
 
@@ -515,8 +509,6 @@ watch(files, (current) => {
 							size="small"
 							icon="pen"
 							:label="i18n.baseText('settings.context.collections.textFile.open')"
-							:disabled="Boolean(uploadDisabledReason)"
-							:title="uploadDisabledReason"
 							data-test-id="collection-text-file-open"
 							@click="textFileOpen = true"
 						/>
@@ -528,7 +520,6 @@ watch(files, (current) => {
 						:item-count="files.length"
 						:add-label="i18n.baseText('agents.builder.files.upload')"
 						:disabled="uploading"
-						:add-disabled-reason="uploadDisabledReason"
 						:hide-add="!canEdit"
 						@add="fileInput?.click()"
 					>

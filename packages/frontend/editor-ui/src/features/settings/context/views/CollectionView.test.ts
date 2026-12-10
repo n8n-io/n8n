@@ -248,14 +248,15 @@ describe('CollectionView', () => {
 		{ files: [], case: 'an empty collection' },
 		{ files: [file('f1', 'Refund policy.pdf')], case: 'a collection with files' },
 	])(
-		'disables only the upload, with the reason, while no sandbox is configured, for $case',
+		// Only agents search collections in the sandbox. Custom MCP servers read the files without one.
+		'keeps the upload and Write text enabled while no sandbox is configured, for $case',
 		async ({ files }) => {
 			await setup({ files, sandboxConfigured: false });
 
-			const upload = screen.getByRole('button', { name: 'Upload file' });
-			expect(upload).toHaveAttribute('aria-disabled', 'true');
-			await userEvent.hover(upload);
-			expect(await screen.findAllByText('Needs a code sandbox')).not.toHaveLength(0);
+			expect(screen.getByRole('button', { name: 'Upload file' })).not.toHaveAttribute(
+				'aria-disabled',
+			);
+			expect(screen.getByTestId('collection-text-file-open')).not.toBeDisabled();
 
 			for (const pill of filePills()) {
 				expect(pill.closest('[inert]')).toBeNull();

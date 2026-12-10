@@ -95,7 +95,7 @@ describe('CollectionsSandboxCallout', () => {
 			await flushPromises();
 
 			const callout = getByTestId('collections-sandbox-callout');
-			expect(callout).toHaveTextContent('Collections need a code sandbox');
+			expect(callout).toHaveTextContent('Agents need a code sandbox to use collections');
 			expect(callout).toHaveTextContent(shown);
 			expect(callout).not.toHaveTextContent(hidden);
 			expect(queryByRole('button')).toBeNull();
