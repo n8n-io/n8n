@@ -26,10 +26,10 @@ yet. Turbo builds them first; the bare pnpm form does not.
 - `@n8n/stores`, `@n8n/composables`, `@n8n/frontend-constants` and
   `@n8n/utils` are **subpath-only** — import `@n8n/stores/settings.store`, not
   `@n8n/stores`.
-- The no-cross-module rule is currently a convention: the shared tsconfig base
-  omits sibling modules from `paths`, which blocks an accidental import but not
-  a deliberate one (declaring the dependency makes it typecheck clean). The
-  CAT-3692 tracks the Oxlint rule that will enforce it.
+- Oxlint enforces the no-cross-module rule. `oxlint.config.mts` extends
+  `@n8n/oxlint-config/frontend-module`, which fails an import of `@/…` and an
+  import of another `@n8n/frontend-module-*`. A declared dependency does not
+  change that result.
 
 ## Adding UI
 

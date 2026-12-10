@@ -47,6 +47,9 @@ Read these files before you hand back the work.
 - `@n8n/composables`, `@n8n/frontend-constants`, `@n8n/frontend-utils` and `@n8n/utils` have no root entry.
   Import a subpath, for example `@n8n/composables/useToast`.
 - The `@/` rule is not for `@n8n/design-system`, which uses relative imports, or for feature modules.
+- In `editor-ui`, a feature in `src/features` must not import a different feature. Put shared code in `src/features/shared` or in a shared package.
+  Do not add an import cycle. Old code has both. Do not copy them.
+  CI fails on a new one: `pnpm feature-boundaries:check` compares `src` with `editor-ui/.feature-boundaries-baseline.json`.
 
 ## Reuse before you build
 

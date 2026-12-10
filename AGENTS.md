@@ -328,7 +328,11 @@ config picks exactly one:
 
 The frontend packages (`packages/frontend/` and `packages/modules/*/frontend`)
 do not run ESLint. Their `oxlint.config.mts` extends
-`@n8n/oxlint-config/frontend`, and the same layering rules apply to it. The
+`@n8n/oxlint-config/frontend`, and the same layering rules apply to it. A
+module frontend extends `@n8n/oxlint-config/frontend-module` instead. That
+layer is the frontend layer plus the module boundary: no import of `@/…`, no
+import of another `@n8n/frontend-module-*`, and no static import of a
+component or a store in the descriptor. The
 packages that have Vue files also run `vize lint` on their templates, with a
 config from `@n8n/oxlint-config/vize`. `@n8n/eslint-plugin-design-system` is the
 exception: `@n8n/oxlint-config` depends on it, so its config extends no layer.

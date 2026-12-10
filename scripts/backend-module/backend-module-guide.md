@@ -15,11 +15,11 @@ Benefits of modularity:
 To set up a packaged backend module, run this command at the monorepo root:
 
 ```sh
-pnpm n8n-module-sdk create my-feature --stack=backend
+pnpm n8n-module-sdk create my-feature --stack=backend --owner=@n8n-io/<team>
 ```
 
 The command creates a built workspace package at `packages/modules/my-feature/backend`. It also
-adds the package to the backend runtime manifest.
+adds the package to the backend runtime manifest, and adds the line of the module to `OWNERS`.
 
 Use `pnpm setup-backend-module` only when the module must stay in
 `packages/cli/src/modules/my-feature`. Rename `my-feature` in the generated directory and file

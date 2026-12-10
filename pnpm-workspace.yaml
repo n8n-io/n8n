@@ -11,6 +11,14 @@ hoistWorkspacePackages: false
 hoistPattern:
   - '*'
   - '!typescript'
+# dependency-cruiser loads `typescript` when it finds it, and declares no dependency on it. The
+# pattern above keeps `typescript` out of `node_modules/.pnpm/node_modules`, so dependency-cruiser
+# finds no compiler there and reads no `.ts` or `.vue` file. The peer links the compiler of the
+# package that runs dependency-cruiser.
+packageExtensions:
+  dependency-cruiser:
+    peerDependencies:
+      typescript: '*'
 allowUnusedPatches: true
 # The docker build trims frontend manifests and deploys with --prod before later
 # scripts run; pnpm's pre-run install would reinstall production-only and prune
@@ -217,6 +225,7 @@ catalog:
   cronstrue: ^3.27.0
   cross-env: ^7.0.3
   csv-parse: 7.0.2
+  dependency-cruiser: 18.9.0
   dotenv: 17.2.3
   esbuild: ^0.28.1
   eslint: 9.29.0

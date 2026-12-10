@@ -37,6 +37,7 @@ import { NoEncryptionGuardrailDisableRule } from './no-encryption-guardrail-disa
 import { NoRawEnumRule } from './no-raw-enum.js';
 import { NoStaticRuntimeImportRule } from './no-static-runtime-import.js';
 import { RequireMacroVariableNameRule } from './require-macro-variable-name.js';
+import { NoEagerImportInFrontendModuleDescriptorRule } from './no-eager-import-in-frontend-module-descriptor.js';
 
 export const rules = {
 	'no-uncaught-json-parse': NoUncaughtJsonParseRule,
@@ -77,4 +78,5 @@ export const rules = {
 	'no-raw-enum': NoRawEnumRule,
 	'no-static-runtime-import': NoStaticRuntimeImportRule,
 	'require-macro-variable-name': RequireMacroVariableNameRule,
+	'no-eager-import-in-frontend-module-descriptor': NoEagerImportInFrontendModuleDescriptorRule,
 } satisfies Record<string, AnyRuleModule>;

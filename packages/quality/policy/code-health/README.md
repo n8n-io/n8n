@@ -9,6 +9,7 @@ Scans repository files for structural and dependency-policy violations:
 - **ADR convention violations** — ADR filenames, locations, metadata, sections, owners, spacing, and local references that do not match the repository format
 - **Hardcoded catalog deps** — dependencies using a pinned version when `pnpm-workspace.yaml` already defines a catalog entry
 - **Cross-package version drift** — the same dependency appearing in multiple packages with different versions
+- **Frontend single version** — `vue` and `pinia` each resolve to one version in `pnpm-lock.yaml`. The editor bundles the shell and each frontend module into one app, and a second version is a second copy of the runtime or of the store registry
 - **Encryption boundary coverage** — every package that depends on `n8n-core` or `@n8n/db` composes the encryption-boundary ESLint config at `error` severity and contains no ESLint directive that silences it
 - **TypeORM persistence boundary** — business logic cannot import TypeORM directly or through guarded `@n8n/db` re-exports; entity and repository declarations can use any package layout
 - **Agents and Instance AI boundary** — Agents cannot depend on Instance AI. Instance AI uses a fixed set of Agent services and contracts, plus public SDK entry points for `@n8n/agents`. Repositories, entities, and runtime reconstruction services stay private.

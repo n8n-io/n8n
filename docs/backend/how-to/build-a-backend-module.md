@@ -24,10 +24,10 @@ If you are unsure where your feature belongs, or if it can be a module at all, a
 From repository root:
 
 ```bash
-pnpm n8n-module-sdk create my-feature --stack=backend
+pnpm n8n-module-sdk create my-feature --stack=backend --owner=@n8n-io/<team>
 ```
 
-The scaffolder writes the package `@n8n/backend-module-my-feature` to `packages/modules/<name>/backend/`, where `<name>` is `my-feature`.
+The scaffolder writes the package `@n8n/backend-module-my-feature` to `packages/modules/<name>/backend/`, where `<name>` is `my-feature`. It also adds the line `packages/modules/<name>/ @n8n-io/<team>` to `OWNERS`.
 
 ```bash
 pnpm install

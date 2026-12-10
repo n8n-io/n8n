@@ -6,6 +6,7 @@ import { consola } from 'consola';
 
 import { createBackend } from './backend.mjs';
 import { createFrontend } from './frontend.mjs';
+import { isTeamHandle, registerOwner } from './owners.mjs';
 import {
 	formatFiles,
 	isModuleId,
@@ -45,6 +46,19 @@ const scaffold = async (args) => {
 		throw new ScaffoldError(`"${stack}" is not a stack. Use one of: ${STACKS.join(', ')}.`);
 	}
 
+	const owner =
+		args.owner ??
+		(await consola.prompt('GitHub team that owns the module (for example @n8n-io/frontend)', {
+			type: 'text',
+			cancel: 'reject',
+		}));
+
+	if (!isTeamHandle(owner)) {
+		throw new ScaffoldError(
+			`"${owner}" is not a GitHub team handle. Use the form @n8n-io/<team>, as in OWNERS.`,
+		);
+	}
+
 	const moduleDir = join(modulesRoot, name);
 	if (existsSync(moduleDir)) {
 		throw new ScaffoldError(`packages/modules/${name} already exists.`);
@@ -78,11 +92,22 @@ const scaffold = async (args) => {
 		created.push(`packages/modules/${name}/backend   → ${result.packageName}`);
 	}
 
+	// Biome does not format OWNERS, so this edit stays out of the list for `formatFiles`.
+	const ownership = registerOwner({ name, owner });
+
 	const formatted = formatFiles([moduleDir, ...edits.map((edit) => edit.path)]);
 
 	consola.success(`Created ${relative(repoRoot, moduleDir)}`);
 	for (const line of created) consola.log(`  ${line}`);
 	for (const edit of edits) consola.log(`  updated ${edit.note}`);
+	if (ownership.edited) consola.log(`  updated OWNERS (${ownership.line.replace(/\s+/, ' ')})`);
+
+	if (!ownership.knownTeam) {
+		consola.warn(
+			`${owner} owns nothing else in OWNERS, so its line is at the end of the file. ` +
+				'Check the spelling of the team, and move the line to the section of the team.',
+		);
+	}
 
 	if (!formatted) {
 		consola.warn('Biome did not run. Run `pnpm install`, then `pnpm format`.');
@@ -118,6 +143,10 @@ const create = defineCommand({
 			description: 'Module id, kebab-case (e.g. instance-registry)',
 		},
 		stack: { type: 'string', description: `One of: ${STACKS.join(', ')}` },
+		owner: {
+			type: 'string',
+			description: 'GitHub team that owns the module, as in OWNERS (e.g. @n8n-io/frontend)',
+		},
 	},
 	// citty prints the stack of an error that comes out of `run`. A bad name or a missing anchor is
 	// a message for the user, not a defect report.

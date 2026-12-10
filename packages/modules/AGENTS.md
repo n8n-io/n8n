@@ -9,6 +9,8 @@ Read the root `AGENTS.md` first. This file adds module-specific boundaries and p
 - Read `packages/@n8n/module-cli/frontend-module-guide.md`.
 - A module must never import `@/…`, because `@/…` is the `editor-ui` shell.
 - A module must never import another `@n8n/frontend-module-*`.
+- The descriptor (`src/<name>.module.ts`) must never statically import a `.vue` file or a store of the module.
+- Oxlint fails these imports. Do not remove `frontendModuleConfig` from `oxlint.config.mts`.
 
 ## Backend modules: `<name>/backend`
 
