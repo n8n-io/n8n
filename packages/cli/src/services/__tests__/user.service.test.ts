@@ -42,6 +42,7 @@ import type { OwnershipService } from '../ownership.service';
 import type { ProjectService } from '../project.service.ee';
 import type { PublicApiKeyService } from '../public-api-key.service';
 import type { ServiceAccountUsage } from '../service-account-usage.contracts';
+import type { LocalesService } from '@/services/locales/locales.service';
 import { ServiceAccountUsageProxy } from '../service-account-usage-proxy.service';
 
 describe('UserService', () => {
@@ -81,6 +82,7 @@ describe('UserService', () => {
 	transactions.run.mockImplementation(async (ctx, fn) => await fn(ctx));
 	const serviceAccountUsage = mock<ServiceAccountUsage>();
 	const serviceAccountUsageProxy = new ServiceAccountUsageProxy();
+	const localesService = mock<LocalesService>();
 	serviceAccountUsageProxy.register(serviceAccountUsage);
 	const userService = new UserService(
 		mock(),
@@ -103,6 +105,7 @@ describe('UserService', () => {
 		scimSwitchReader,
 		transactions,
 		serviceAccountUsageProxy,
+		localesService,
 	);
 
 	const commonMockPerson = Object.assign(new Person(), {

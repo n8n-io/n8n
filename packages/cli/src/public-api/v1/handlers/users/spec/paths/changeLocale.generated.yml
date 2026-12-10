@@ -1,0 +1,47 @@
+operationId: changeLocale
+tags:
+  - User
+summary: "Preview: Change a user's language"
+description: |-
+  **Preview** — breaking changes may still occur without major version bump.
+
+  Sets the UI language of a user. Set `locale` to a language that the instance offers in its locales folder (`N8N_LOCALES_DIR`), or to `null` to show the instance's default language. A language that is not available is rejected with 400.
+
+  Requires the `user:changeLocale` API key scope.
+x-required-scope: user:changeLocale
+parameters:
+  - schema:
+      type: string
+    required: true
+    description: The ID of the user.
+    name: userId
+    in: path
+requestBody:
+  required: true
+  content:
+    application/json:
+      schema:
+        type: object
+        properties:
+          locale:
+            type: string
+            nullable: true
+            minLength: 1
+        required:
+          - locale
+        additionalProperties: false
+responses:
+  '204':
+    description: Operation successful.
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '404':
+    $ref: ../../../../shared/spec/responses/notFound.yml
+  '415':
+    $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml

@@ -39,6 +39,7 @@ import {
 import type { IUserSettings } from 'n8n-workflow';
 import { validate as uuidValidate } from 'uuid';
 
+import { LocalesService } from './locales/locales.service';
 import { OwnershipService } from './ownership.service';
 import { ProjectService } from './project.service.ee';
 import { PublicApiKeyService } from './public-api-key.service';
@@ -109,6 +110,7 @@ export class UserService {
 		private readonly scimSwitchReader: ScimSwitchReader,
 		private readonly txRunner: TransactionRunner,
 		private readonly serviceAccountUsage: ServiceAccountUsageProxy,
+		private readonly localesService: LocalesService,
 	) {}
 
 	/** Updates the profile or password of a person. A service account id is a no-op. */
@@ -147,6 +149,23 @@ export class UserService {
 		await this.userRepository.save(account);
 
 		return account.settings;
+	}
+
+	/** Sets the UI language of a user. `null` removes it, so the user sees the default language. */
+	async changeLocale(userId: string, locale: string | null) {
+		const account = await this.userRepository.findOneBy({ id: userId });
+		if (!account) throw new NotFoundError('User not found');
+
+		const settings = { ...account.settings };
+		delete settings.locale;
+		if (locale !== null) {
+			const code = this.localesService.toAvailableCode(locale);
+			if (code === undefined) throw new BadRequestError(`The locale "${locale}" is not available`);
+			settings.locale = code;
+		}
+
+		account.settings = settings;
+		await this.userRepository.save(account);
 	}
 
 	async findUserWithAuthIdentities(userId: string): Promise<Person> {

@@ -6,12 +6,16 @@ import {
 	mockInstance,
 	testDb,
 } from '@n8n/backend-test-utils';
-import { GLOBAL_MEMBER_ROLE, ServiceAccountRepository } from '@n8n/db';
+import { GLOBAL_MEMBER_ROLE, ServiceAccountRepository, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
 import { FeatureNotLicensedError } from '@/errors/feature-not-licensed.error';
 import { Telemetry } from '@/telemetry';
-import { CHANGE_ROLE_ERROR_MESSAGES } from '@/services/user.service';
+import { LocalesService } from '@/services/locales/locales.service';
+import { CHANGE_ROLE_ERROR_MESSAGES, UserService } from '@/services/user.service';
 import { createCustomRoleWithScopeSlugs, createRole } from '@test-integration/db/roles';
 import {
 	addApiKey,
@@ -549,6 +553,150 @@ describe('Users in Public API', () => {
 				const storedUser = await getUserById(member.id);
 				expect(storedUser.role.slug).toBe('global:admin');
 			});
+		});
+	});
+
+	describe('PATCH /users/:id/locale', () => {
+		let localesDir: string;
+
+		beforeAll(async () => {
+			localesDir = mkdtempSync(path.join(tmpdir(), 'n8n-user-locale-test-'));
+			for (const code of ['de', 'pt-BR']) {
+				mkdirSync(path.join(localesDir, code));
+				writeFileSync(path.join(localesDir, code, 'ui.json'), '{"generic.save":"Speichern"}');
+			}
+			await Container.get(LocalesService).loadFromDir(localesDir);
+		});
+
+		afterAll(() => {
+			rmSync(localesDir, { recursive: true, force: true });
+		});
+
+		const changeLocale = async (caller: User, userId: string, body: unknown) =>
+			await testServer.publicApiAgentFor(caller).patch(`/users/${userId}/locale`).send(body);
+
+		it('if not authenticated, should reject', async () => {
+			const member = await createMember();
+
+			const response = await testServer
+				.publicApiAgentWithApiKey('')
+				.patch(`/users/${member.id}/locale`)
+				.send({ locale: 'de' });
+
+			expect(response.status).toBe(401);
+		});
+
+		it('if the API key is missing the scope, should reject', async () => {
+			const owner = await createOwnerWithApiKey({ scopes: ['user:read'] });
+			const member = await createMember();
+
+			const response = await changeLocale(owner, member.id, { locale: 'de' });
+
+			expect(response.status).toBe(403);
+			expect(response.body).toHaveProperty('message', 'Forbidden');
+		});
+
+		it('if the role of the caller is missing the scope, should reject', async () => {
+			const member = await createMemberWithApiKey({ scopes: ['user:changeLocale'] });
+			const secondMember = await createMember();
+
+			const response = await changeLocale(member, secondMember.id, { locale: 'de' });
+
+			expect(response.status).toBe(403);
+			expect((await getUserById(secondMember.id)).settings?.locale).toBeUndefined();
+		});
+
+		it("should set a user's locale and return no body", async () => {
+			const owner = await createOwnerWithApiKey({ scopes: ['user:changeLocale'] });
+			const member = await createMember();
+
+			const response = await changeLocale(owner, member.id, { locale: 'de' });
+
+			expect(response.status).toBe(204);
+			expect(response.body).toEqual({});
+			expect((await getUserById(member.id)).settings?.locale).toBe('de');
+		});
+
+		it('should store the canonical code of the locale', async () => {
+			const owner = await createOwnerWithApiKey({ scopes: ['user:changeLocale'] });
+			const member = await createMember();
+
+			const response = await changeLocale(owner, member.id, { locale: 'pt-br' });
+
+			expect(response.status).toBe(204);
+			expect((await getUserById(member.id)).settings?.locale).toBe('pt-BR');
+		});
+
+		it("should clear a user's locale with null and keep the other settings", async () => {
+			const owner = await createOwnerWithApiKey({ scopes: ['user:changeLocale'] });
+			const member = await createMember();
+			await Container.get(UserService).updateSettings(member.id, { userActivated: true });
+			await changeLocale(owner, member.id, { locale: 'de' });
+
+			const response = await changeLocale(owner, member.id, { locale: null });
+
+			expect(response.status).toBe(204);
+			expect((await getUserById(member.id)).settings).toEqual({ userActivated: true });
+		});
+
+		it('should reject a locale that the instance does not offer', async () => {
+			const owner = await createOwnerWithApiKey({ scopes: ['user:changeLocale'] });
+			const member = await createMember();
+			await changeLocale(owner, member.id, { locale: 'de' });
+
+			const response = await changeLocale(owner, member.id, { locale: 'fr' });
+
+			expect(response.status).toBe(400);
+			expect(response.body).toHaveProperty('message', 'The locale "fr" is not available');
+			expect((await getUserById(member.id)).settings?.locale).toBe('de');
+		});
+
+		it.each([
+			['an empty locale', { locale: '' }],
+			['a missing locale', {}],
+			['a locale that is not a string', { locale: 42 }],
+			['an unknown field', { locale: 'de', theme: 'dark' }],
+		])('should reject %s', async (_, body) => {
+			const owner = await createOwnerWithApiKey({ scopes: ['user:changeLocale'] });
+			const member = await createMember();
+
+			const response = await changeLocale(owner, member.id, body);
+
+			expect(response.status).toBe(400);
+			expect((await getUserById(member.id)).settings?.locale).toBeUndefined();
+		});
+
+		it('if the id is not a valid UUID, should reject', async () => {
+			const owner = await createOwnerWithApiKey({ scopes: ['user:changeLocale'] });
+
+			const response = await changeLocale(owner, 'not-an-id', { locale: 'de' });
+
+			expect(response.status).toBe(400);
+			expect(response.body).toStrictEqual({ message: 'request/params/userId must be a valid ID' });
+		});
+
+		it('if no user has the id, should return 404', async () => {
+			const owner = await createOwnerWithApiKey({ scopes: ['user:changeLocale'] });
+
+			const response = await changeLocale(owner, '00000000-0000-4000-8000-000000000000', {
+				locale: 'de',
+			});
+
+			expect(response.status).toBe(404);
+		});
+
+		it('should let a custom role with the scope set a locale', async () => {
+			const role = await createCustomRoleWithScopeSlugs(['user:changeLocale'], {
+				roleType: 'global',
+			});
+			const userManager = await createUser({ role });
+			userManager.apiKeys = [await addApiKey(userManager, { scopes: ['user:changeLocale'] })];
+			const member = await createMember();
+
+			const response = await changeLocale(userManager, member.id, { locale: 'de' });
+
+			expect(response.status).toBe(204);
+			expect((await getUserById(member.id)).settings?.locale).toBe('de');
 		});
 	});
 });
