@@ -374,9 +374,12 @@ describe('PromoteSelectionDialog', () => {
 
 			const counterOutOfFlow = isOutOfFlow(counterAfter, body!);
 			const labelRow = form!.querySelector('label')?.parentElement ?? null;
-			const counterInsideExistingRow =
-				(labelRow !== null && labelRow.contains(counterAfter)) ||
-				(field.closest('.n8n-input')?.contains(counterAfter) ?? false);
+			const counterInsideLabelRow =
+				labelRow !== null &&
+				elementsBefore.has(labelRow) &&
+				labelRow !== form &&
+				!labelRow.contains(field) &&
+				labelRow.contains(counterAfter);
 
 			let hasPreExistingSizedWrapper = false;
 			let parent = counterAfter.parentElement;
@@ -391,7 +394,7 @@ describe('PromoteSelectionDialog', () => {
 			const avoidsGrowingDialog =
 				counterOccupiedFlowBeforeTyping ||
 				counterOutOfFlow ||
-				counterInsideExistingRow ||
+				counterInsideLabelRow ||
 				hasPreExistingSizedWrapper;
 
 			expect(
