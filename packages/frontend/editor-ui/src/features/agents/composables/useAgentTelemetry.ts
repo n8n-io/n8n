@@ -6,6 +6,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useAgentsN8nChatFlag } from './useAgentsN8nChatFlag';
 import type { AgentConfigFingerprint, AgentTelemetryStatus } from './agentTelemetry.utils';
+import type { KnowledgeFileKind } from '@/features/agents/utils/knowledgeFile';
 
 export type AgentCreateSource =
 	| 'button'
@@ -448,6 +449,19 @@ export function useAgentTelemetry() {
 		});
 	}
 
+	function trackOpenedKnowledgeFile(params: {
+		source: 'agent' | 'collection';
+		fileType: KnowledgeFileKind;
+		truncated: boolean;
+	}) {
+		safeTrack(TELEMETRY_EVENT.AGENTS.USER_OPENED_KNOWLEDGE_FILE, {
+			source: params.source,
+			file_type: params.fileType,
+			truncated: params.truncated,
+			...common(),
+		});
+	}
+
 	/** Server rejections are sent by the backend, so the editor reports only its own checks. */
 	function trackFailedKnowledgeUpload(params: {
 		agentId: string;
@@ -500,6 +514,7 @@ export function useAgentTelemetry() {
 		trackClickedSidebarItem,
 		trackOpenedKnowledgeTab,
 		trackStartedAddingKnowledge,
+		trackOpenedKnowledgeFile,
 		trackFailedKnowledgeUpload,
 	};
 }

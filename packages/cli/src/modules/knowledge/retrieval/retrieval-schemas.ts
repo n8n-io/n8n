@@ -63,10 +63,8 @@ export const searchKnowledgeTextInputSchema = z
 			.describe(
 				`Maximum results, default ${DEFAULT_SEARCH_TEXT_LIMIT}. Narrow the pattern when hasMore or truncated is true.`,
 			),
-		'-C': searchContextFlagSchema
-			.optional()
-			.describe('Context lines around each match, as ripgrep -C.'),
-		'-i': z
+		context_lines: searchContextFlagSchema.optional().describe('Context lines around each match.'),
+		case_insensitive: z
 			.boolean()
 			.optional()
 			.describe('Case-insensitive search. Default true; set false only when the case matters.'),

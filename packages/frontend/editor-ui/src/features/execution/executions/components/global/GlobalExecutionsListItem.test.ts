@@ -152,6 +152,93 @@ describe('GlobalExecutionsListItem', () => {
 		expect(getByTestId('execution-delete-dropdown-item')).not.toHaveClass('is-disabled');
 	});
 
+	describe('Fix with Assistant', () => {
+		const renderWithStatus = (
+			status: ExecutionSummary['status'],
+			canFixWithAssistant: boolean,
+			execution: Partial<ExecutionSummary> = {},
+		) =>
+			renderComponent({
+				props: {
+					execution: {
+						status,
+						id: '123',
+						stoppedAt: '01-01-2024',
+						...execution,
+					} as ExecutionSummary,
+					workflowPermissions: { execute: true },
+					canFixWithAssistant,
+				},
+			});
+
+		it.each(['error', 'crashed'] as const)(
+			'is the first menu item of a %s execution and emits the execution',
+			async (status) => {
+				const { getByTestId, getAllByRole, emitted } = renderWithStatus(status, true);
+
+				await fireEvent.click(getByTestId('execution-actions-menu'));
+				expect(getAllByRole('menuitem')[0]).toHaveAttribute(
+					'data-test-id',
+					'execution-fix-with-assistant-dropdown-item',
+				);
+
+				await fireEvent.click(getByTestId('execution-fix-with-assistant-dropdown-item'));
+				expect(emitted().fixWithAssistant).toEqual([
+					[expect.objectContaining({ id: '123', status })],
+				]);
+			},
+		);
+
+		it.each([
+			['the execution succeeded', 'success', true],
+			['the user cannot use the Assistant', 'error', false],
+		] as const)('is hidden when %s', async (_, status, canFixWithAssistant) => {
+			const { getByTestId, queryByTestId } = renderWithStatus(status, canFixWithAssistant);
+
+			await fireEvent.click(getByTestId('execution-actions-menu'));
+
+			expect(getByTestId('execution-delete-dropdown-item')).toBeInTheDocument();
+			expect(queryByTestId('execution-fix-with-assistant-dropdown-item')).not.toBeInTheDocument();
+		});
+
+		it.each([
+			[
+				'a failed execution',
+				{},
+				true,
+				['fix-with-assistant', 'separator', 'retry-saved', 'retry-original', 'delete'],
+			],
+			[
+				'a failed execution that a retry fixed',
+				{ retrySuccessId: '456' },
+				true,
+				['fix-with-assistant', 'separator', 'delete'],
+			],
+			[
+				'a failed execution without the Assistant',
+				{},
+				false,
+				['retry-saved', 'retry-original', 'delete'],
+			],
+		] as const)(
+			'divides only Fix with Assistant from the rest for %s',
+			async (_, execution, canFix, menu) => {
+				const { getByTestId } = renderWithStatus('error', canFix, execution);
+
+				await fireEvent.click(getByTestId('execution-actions-menu'));
+
+				const rendered = [
+					...document.querySelectorAll('[role="menuitem"], [role="separator"]'),
+				].map((element) =>
+					element.getAttribute('role') === 'separator'
+						? 'separator'
+						: element.getAttribute('data-test-id')?.replace(/^execution-|-dropdown-item$/g, ''),
+				);
+				expect(rendered).toEqual(menu);
+			},
+		);
+	});
+
 	it('should show formatted start date with the local time zone label', () => {
 		vitest.stubEnv('TZ', 'Europe/Berlin');
 		vitest.useFakeTimers({

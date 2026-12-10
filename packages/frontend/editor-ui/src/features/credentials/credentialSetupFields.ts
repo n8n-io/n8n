@@ -115,7 +115,8 @@ export function groupCredentialSetupFields(
 		// Keep optional controls with the fields and notices they enable.
 		// A false condition can expose core setup, such as PostgreSQL SSL.
 		const followsAdvancedControl = Object.entries(field.displayOptions?.show ?? {}).some(
-			([name, values]) => advancedNames.has(name) && values?.includes(true),
+			([name, values]: [string, readonly unknown[] | undefined]) =>
+				advancedNames.has(name) && values?.includes(true),
 		);
 		(advancedNames.has(field.name) || followsAdvancedControl ? advanced : inline).push(field);
 	}

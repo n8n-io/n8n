@@ -149,6 +149,7 @@ const discovered = ref<{
 	credentialId?: string;
 	telemetry?: SkillTelemetryContext;
 } | null>(null);
+const EMPTY_DISCOVERY = { skills: [], truncated: false };
 
 /** `''` is "None, the repository is public". */
 const credentialId = ref('');
@@ -251,8 +252,10 @@ watch(
 onBeforeUnmount(() => credentialOAuth.cancelAuthorize());
 
 // A new scope, credential or repository needs a new read, so the old answer and its
-// messages go.
+// messages go. Drop a read that is still in flight, so Next can submit the new link at once.
 watch([scope, credentialId, repository], () => {
+	discoverRun += 1;
+	discovering.value = false;
 	linkError.value = '';
 	discovery.value = null;
 });
@@ -275,7 +278,7 @@ const scopeItems = computed<SelectItem[]>(() =>
 	props.scopeOptions.map((option) => ({
 		value: option.value,
 		label: option.label,
-		icon: option.icon,
+		icon: { type: 'icon', value: option.icon },
 	})),
 );
 
@@ -445,7 +448,11 @@ const repositoryItems = computed<ComboboxItem[]>(() => {
 	if (typed) links.add(typed);
 	if (!selectedRepository.value && asLink(repository.value)) links.add(repository.value);
 	return [
-		...[...links].map((link) => ({ value: link, label: link, icon: 'link' as const })),
+		...[...links].map((link) => ({
+			value: link,
+			label: link,
+			icon: { type: 'icon', value: 'link' },
+		})),
 		...repositories.value.map((option) => ({
 			value: repositoryKey(option),
 			label: repositoryKey(option),
@@ -582,7 +589,10 @@ function onCredentialSelect(value: string) {
 	createdCredential.value = null;
 }
 
-const sourceLine = computed(() => (discovery.value ? sourceLineOf(discovery.value.source) : ''));
+const sourceLine = computed(() => {
+	if (discovery.value) return sourceLineOf(discovery.value.source);
+	return selectedRepository.value ? repositoryKey(selectedRepository.value) : repository.value;
+});
 
 const duplicate = computed(() => discovery.value?.duplicate ?? { kind: 'none' as const });
 
@@ -677,6 +687,11 @@ async function onNext() {
 		...(props.telemetryContext ? { telemetry: props.telemetryContext } : {}),
 		...(requestedCredential ? { credentialId: requestedCredential } : {}),
 	};
+	// Stay on this step until the answer arrives. A duplicate then shows here, with no review in between.
+	discovery.value = null;
+	discovered.value = null;
+	selected.value = [];
+	reviewed.value = false;
 	discovering.value = true;
 	try {
 		let result = await skillsStore.discoverSource({
@@ -697,11 +712,14 @@ async function onNext() {
 		discovery.value = result;
 		discovered.value = target;
 		if (result.duplicate.kind === 'blocked') return;
+		step.value = 'review';
 		selected.value = result.skills.filter(isSelectableSkill).map((skill) => skill.key);
 		reviewed.value = false;
-		step.value = 'review';
 	} catch (error) {
-		if (isCurrent()) linkError.value = discoverErrorText(error, link);
+		if (isCurrent()) {
+			linkError.value = discoverErrorText(error, link);
+			step.value = 'repository';
+		}
 	} finally {
 		if (run === discoverRun) discovering.value = false;
 	}
@@ -963,7 +981,7 @@ function onInteractOutside(event: Event) {
 			</N8nCallout>
 		</N8nDialogBody>
 
-		<N8nDialogBody v-else-if="discovery" :class="$style.body">
+		<N8nDialogBody v-else-if="step === 'review'" :class="$style.body">
 			<N8nText
 				v-if="alsoConnected"
 				size="small"
@@ -974,7 +992,8 @@ function onInteractOutside(event: Event) {
 			</N8nText>
 			<SkillSourceReview
 				v-model:selected="selected"
-				:discovery="discovery"
+				:discovery="discovery ?? EMPTY_DISCOVERY"
+				:loading="discovering"
 				:scope-label="selectedScope?.label ?? ''"
 				:project-id="scopeSkill.projectId"
 			/>

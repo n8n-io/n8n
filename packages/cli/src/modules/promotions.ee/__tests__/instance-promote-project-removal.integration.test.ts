@@ -8,6 +8,7 @@ import {
 import type { Person, Project, WorkflowEntity } from '@n8n/db';
 import { GLOBAL_ADMIN_ROLE, ProjectRepository, SettingsRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import type { InstanceSettings } from 'n8n-core';
 import { jsonParse } from 'n8n-workflow';
 import { mkdtempSync } from 'node:fs';
@@ -31,9 +32,9 @@ import { createVariable } from '@test-integration/db/variables';
 import { initNodeTypes, setupTestServer } from '@test-integration/utils';
 
 import type { PromotionEnvironment } from '../database/entities/promotion-environment.entity';
+import { PromotionProvider } from '../database/entities/promotion-provider.entity';
 import { PromotionEnvironmentProjectRepository } from '../database/repositories/promotion-environment-project.repository';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
-import { PromotionProviderRepository } from '../database/repositories/promotion-provider.repository';
 import { PromotionReviewRepository } from '../database/repositories/promotion-review.repository';
 import { PromotionRunRepository } from '../database/repositories/promotion-run.repository';
 import { GIT_DEFAULT_COMMIT_EMAIL, GIT_DEFAULT_COMMIT_NAME } from '../constants';
@@ -120,7 +121,7 @@ beforeEach(async () => {
 	await Container.get(PromotionRunRepository).delete({});
 	await linkRepository().delete({});
 	await Container.get(PromotionEnvironmentRepository).delete({});
-	await Container.get(PromotionProviderRepository).delete({});
+	await Container.get(DataSource).getRepository(PromotionProvider).delete({});
 	await Container.get(SettingsRepository).delete({ key: 'promotions.requireApproval' });
 	await testDb.truncate([
 		'WorkflowTagMapping',

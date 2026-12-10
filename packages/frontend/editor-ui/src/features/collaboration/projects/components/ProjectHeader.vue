@@ -94,7 +94,18 @@ const headerIcon = computed((): IconOrEmoji => {
 	}
 });
 
-const homeProject = computed(() => projectsStore.currentProject ?? projectsStore.personalProject);
+// On a project route, wait for that project to load instead of falling back to the personal
+// project or a stale project from the previous route.
+const homeProject = computed(() => {
+	const routeProjectId =
+		typeof route?.params?.projectId === 'string' ? route.params.projectId : undefined;
+	if (routeProjectId) {
+		return projectsStore.currentProject?.id === routeProjectId
+			? projectsStore.currentProject
+			: null;
+	}
+	return projectsStore.currentProject ?? projectsStore.personalProject;
+});
 
 const { canCreate: canCreateAgent } = useAgentPermissions(() => homeProject.value?.id);
 
@@ -161,7 +172,9 @@ const pageType = computed(() => {
 	}
 });
 
-const personalSelfHealingTab = computed((): TabOptions<string> | null => {
+type ProjectHeaderTab = TabOptions<string> & { hasPreviewBadge?: boolean };
+
+const personalSelfHealingTab = computed((): ProjectHeaderTab | null => {
 	const project = projectsStore.currentProject;
 	if (
 		pageType.value !== 'project' ||
@@ -175,12 +188,12 @@ const personalSelfHealingTab = computed((): TabOptions<string> | null => {
 	return {
 		label: i18n.baseText('selfHealing.config.heading'),
 		value: PERSONAL_SELF_HEALING_VIEW,
-		preview: true,
+		hasPreviewBadge: true,
 		to: { name: PERSONAL_SELF_HEALING_VIEW, params: { projectId: project.id } },
 	};
 });
 
-const customProjectTabs = computed((): Array<TabOptions<string>> => {
+const customProjectTabs = computed((): ProjectHeaderTab[] => {
 	// Only pick up tabs from active modules
 	const moduleTabs = uiStore.moduleTabs[pageType.value];
 	const activeModules = Object.keys(moduleTabs).filter(
