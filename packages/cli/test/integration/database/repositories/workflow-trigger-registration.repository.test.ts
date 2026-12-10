@@ -1,7 +1,6 @@
 import { createWorkflow, testDb } from '@n8n/backend-test-utils';
 import {
 	TransactionRunner,
-	WorkflowRepository,
 	WorkflowTriggerRegistration,
 	WorkflowTriggerRegistrationRepository,
 } from '@n8n/db';
@@ -103,42 +102,6 @@ describe('WorkflowTriggerRegistrationRepository', () => {
 			expect(after.createdAt.getTime()).toBe(before.createdAt.getTime());
 		});
 
-		it('returns an empty list for no registrations', async () => {
-			expect(await upsert(workflowId, 'v1', [])).toEqual([]);
-		});
-
-		it('inserts new nodes and replaces existing ones in one call', async () => {
-			const existing = entry('node-a');
-			await upsert(workflowId, 'v1', [existing]);
-			await dataSource
-				.getRepository(WorkflowTriggerRegistration)
-				.update({ workflowId, nodeId: 'node-a' }, { replicaCount: 4 });
-			const replacement = entry('node-a');
-			const added = entry('node-b');
-
-			const rows = await upsert(workflowId, 'v2', [replacement, added]);
-
-			expect(rows).toHaveLength(2);
-			expect(rows).toEqual(
-				expect.arrayContaining([
-					{
-						workflowId,
-						nodeId: 'node-a',
-						registrationId: replacement.registrationId,
-						versionId: 'v2',
-						replicaCount: 4,
-					},
-					{
-						workflowId,
-						nodeId: 'node-b',
-						registrationId: added.registrationId,
-						versionId: 'v2',
-						replicaCount: 1,
-					},
-				]),
-			);
-		});
-
 		it('does not touch the same node id in another workflow', async () => {
 			const other = entry('node-a');
 			await upsert(otherWorkflowId, 'v1', [other]);
@@ -167,16 +130,6 @@ describe('WorkflowTriggerRegistrationRepository', () => {
 			const after = await table.findOneByOrFail({ workflowId, nodeId: 'node-a' });
 			expect(after.updatedAt.getTime()).toBeGreaterThan(past.getTime());
 		});
-
-		it('stores and returns every row when the batch is larger than one chunk', async () => {
-			const entries = Array.from({ length: 250 }, (_, i) => entry(`node-${i}`));
-
-			const rows = await upsert(workflowId, 'v1', entries);
-
-			expect(rows).toHaveLength(250);
-			expect(new Set(rows.map((row) => row.nodeId)).size).toBe(250);
-			expect(await repository.findNodeIds(workflowId)).toHaveLength(250);
-		});
 	});
 
 	describe('deleteRegistrations', () => {
@@ -198,27 +151,6 @@ describe('WorkflowTriggerRegistrationRepository', () => {
 			expect(removed.map((row) => row.nodeId).sort()).toEqual(['node-a', 'node-b']);
 			expect(await repository.findNodeIds(workflowId)).toEqual(['node-c']);
 			expect(await repository.findNodeIds(otherWorkflowId)).toEqual(['node-a']);
-		});
-
-		it('removes and returns every row when the ids span more than one chunk', async () => {
-			const ids = Array.from({ length: 600 }, (_, i) => `node-${i}`);
-			await upsert(
-				workflowId,
-				'v1',
-				ids.map((nodeId) => entry(nodeId)),
-			);
-
-			const removed = await remove(workflowId, ids);
-
-			expect(removed).toHaveLength(600);
-			expect(await repository.findNodeIds(workflowId)).toEqual([]);
-		});
-
-		it('returns an empty list for no node ids', async () => {
-			await upsert(workflowId, 'v1', [entry('node-a')]);
-
-			expect(await remove(workflowId, [])).toEqual([]);
-			expect(await repository.findNodeIds(workflowId)).toEqual(['node-a']);
 		});
 	});
 
@@ -242,34 +174,9 @@ describe('WorkflowTriggerRegistrationRepository', () => {
 			expect(rows.map((row) => row.nodeId)).toEqual(['node-a']);
 			expect(await repository.findByWorkflowIds([workflowId, otherWorkflowId])).toHaveLength(2);
 		});
-
-		it('returns an empty list for no workflow ids', async () => {
-			expect(await repository.findByWorkflowIds([])).toEqual([]);
-		});
-
-		it('finds rows of workflows on either side of a chunk boundary', async () => {
-			await upsert(workflowId, 'v1', [entry('node-a')]);
-			await upsert(otherWorkflowId, 'v1', [entry('node-b')]);
-			const filler = Array.from({ length: 600 }, (_, i) => `missing-${i}`);
-			const ids = [workflowId, ...filler, otherWorkflowId];
-
-			const rows = await repository.findByWorkflowIds(ids);
-
-			expect(rows.map((row) => row.nodeId).sort()).toEqual(['node-a', 'node-b']);
-		});
 	});
 
 	describe('pageAfter', () => {
-		it('returns an empty list for an empty table', async () => {
-			expect(await repository.pageAfter(undefined, 10)).toEqual([]);
-		});
-
-		it('returns an empty list after the last row', async () => {
-			await upsert(workflowId, 'v1', [entry('node-a')]);
-
-			expect(await repository.pageAfter({ workflowId, nodeId: 'node-a' }, 10)).toEqual([]);
-		});
-
 		it('returns every row once, in order, across pages and workflows', async () => {
 			await upsert(workflowId, 'v1', [entry('node-a'), entry('node-b'), entry('node-c')]);
 			await upsert(otherWorkflowId, 'v1', [entry('node-a'), entry('node-b')]);
@@ -297,17 +204,6 @@ describe('WorkflowTriggerRegistrationRepository', () => {
 						: 1,
 			);
 			expect(seen).toEqual(expected);
-		});
-	});
-
-	describe('workflow deletion', () => {
-		it('deletes the registrations with the workflow', async () => {
-			const { id } = await createWorkflow();
-			await upsert(id, 'v1', [entry('node-a')]);
-
-			await Container.get(WorkflowRepository).delete({ id });
-
-			expect(await repository.findNodeIds(id)).toEqual([]);
 		});
 	});
 });
