@@ -309,6 +309,10 @@ export async function createCloudBrowserTools({
 			const attribution = sessionAttribution?.(threadId) ?? agentAttribution;
 			session = await sessions.start({ userId, agentId, threadId, attribution }, { proxyCountry });
 		} catch (error) {
+			logger.warn('Failed to open a cloud browser session', {
+				threadId,
+				...safeErrorDetails(error),
+			});
 			// Any other message can contain the connect URL of the session, which holds a signing key.
 			return errorResult(
 				error instanceof UserError

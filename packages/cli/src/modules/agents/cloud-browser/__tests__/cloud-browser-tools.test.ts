@@ -536,12 +536,16 @@ describe('createCloudBrowserTools', () => {
 			);
 		});
 
-		it('keeps the text of any other error from the model', async () => {
+		it('keeps the text of any other error from the model and from the log', async () => {
 			sessions.start.mockRejectedValue(new Error('connect failed: wss://host?signingKey=secret'));
 
 			expect(await callTool('browser_start_session', { url: 'https://example.com' })).toEqual(
 				failedWith('Could not open a browser session.'),
 			);
+			expect(logger.warn).toHaveBeenCalledWith('Failed to open a cloud browser session', {
+				threadId: 'thread-1',
+				errorName: 'Error',
+			});
 		});
 	});
 
