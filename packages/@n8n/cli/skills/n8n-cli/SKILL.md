@@ -369,7 +369,10 @@ Key points:
 - `remove-project` with a Promote environment commits the removal of the
   project to the base branch of that environment, when it holds the project.
   Open reviews of the environment that hold the project stop the unlink and
-  the delete of the environment. An Apply unlink changes nothing in Git.
+  the delete of the environment. An Apply unlink changes nothing in Git. It is
+  refused while project environments are off, and stops while another
+  operation runs on the environment (try again later). When the commit was
+  pushed but the link was not deleted, run the command again.
 - `apply` and `apply-continue` import nothing on exit code `3` (`source-changed`
   or `preview-changed`) or `4` (`blocked`). Check `$?`, or the `status` field in JSON output, before you
   read `counts`. With `--json`, a `blocked` result lists what is missing under
