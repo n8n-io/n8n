@@ -92,8 +92,7 @@ it('fills a Slack destination page across sparse provider pages and resumes with
 	const first = await slackHitl.listOptions(context);
 	expect(first.options.map(({ id }) => id)).toEqual([
 		'C1',
-		'C2',
-		...Array.from({ length: 18 }, (_, index) => `U${index + 1}`),
+		...Array.from({ length: 19 }, (_, index) => `U${index + 1}`),
 	]);
 	expect(first.nextCursor).toBeDefined();
 	expect(httpClient.request).toHaveBeenCalledTimes(3);
@@ -104,7 +103,7 @@ it('fills a Slack destination page across sparse provider pages and resumes with
 		query: { ...context.query, cursor: first.nextCursor },
 	});
 	expect(second.options.map(({ id }) => id)).toEqual(
-		Array.from({ length: 8 }, (_, index) => `U${index + 19}`),
+		Array.from({ length: 7 }, (_, index) => `U${index + 20}`),
 	);
 	expect(second.nextCursor).toBeUndefined();
 	expect(httpClient.request).toHaveBeenCalledExactlyOnceWith(
@@ -113,6 +112,25 @@ it('fills a Slack destination page across sparse provider pages and resumes with
 			disableFollowRedirect: true,
 		}),
 	);
+});
+
+it('offers an unjoined Slack channel for chat access but not for approval', async () => {
+	const httpClient = mock<HttpRequestClient>();
+	httpClient.request.mockImplementation(async ({ url }) =>
+		String(url).includes('conversations.list')
+			? { ok: true, channels: [{ id: 'C1', name: 'general', is_member: false }] }
+			: { ok: true, members: [] },
+	);
+	const context = {
+		httpClient,
+		credential: { accessToken: 'test' },
+		query: { channel: 'slack', credentialId: 'credential', field: 'recipient', query: '' },
+	} as const;
+
+	expect((await slackHitl.listOptions(context)).options).toEqual([]);
+	expect((await slackHitl.listOptions({ ...context, purpose: 'chat-access' })).options).toEqual([
+		{ id: 'C1', name: '#general', kind: 'channel' },
+	]);
 });
 
 it.each([429, 403])('handles Slack HTTP %s while searching for recipients', async (status) => {

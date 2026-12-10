@@ -172,7 +172,13 @@ export class AgentChannelHitlService {
 		return channels;
 	}
 
-	async listOptions(user: User, projectId: string, agentId: string, query: AgentHitlOptionsQuery) {
+	async listOptions(
+		user: User,
+		projectId: string,
+		agentId: string,
+		query: AgentHitlOptionsQuery,
+		purpose: 'approval' | 'chat-access' = 'approval',
+	) {
 		const agent = await this.agents.findByIdAndProjectId(agentId, projectId);
 		if (!agent) throw new NotFoundError('Agent not found');
 		const hitl = this.requireConnection(
@@ -190,6 +196,7 @@ export class AgentChannelHitlService {
 		return await hitl.listOptions({
 			credential,
 			query,
+			purpose,
 			httpClient: this.outboundHttp.requests(),
 		});
 	}

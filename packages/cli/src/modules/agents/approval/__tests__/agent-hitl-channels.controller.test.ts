@@ -51,12 +51,13 @@ describe('AgentHitlChannelsController', () => {
 				query: 'general',
 			}),
 		).resolves.toEqual(recipients);
-		expect(channels.listOptions).toHaveBeenCalledWith(req.user, 'project-1', 'agent-1', {
-			channel: 'slack',
-			field: 'recipient',
-			credentialId: 'cred-1',
-			query: 'general',
-		});
+		expect(channels.listOptions).toHaveBeenCalledWith(
+			req.user,
+			'project-1',
+			'agent-1',
+			{ channel: 'slack', field: 'recipient', credentialId: 'cred-1', query: 'general' },
+			'chat-access',
+		);
 	});
 
 	it('runs both lookups when human review is enabled', async () => {

@@ -41,11 +41,13 @@ export class AgentHitlChannelsController {
 		@Param('agentId') agentId: string,
 		@Query query: AgentSlackAccessOptionsQueryDto,
 	) {
-		return await this.channels.listOptions(req.user, req.params.projectId, agentId, {
-			...query,
-			channel: 'slack',
-			field: 'recipient',
-		});
+		return await this.channels.listOptions(
+			req.user,
+			req.params.projectId,
+			agentId,
+			{ ...query, channel: 'slack', field: 'recipient' },
+			'chat-access',
+		);
 	}
 
 	/** Approval lookups need the human review module. */
