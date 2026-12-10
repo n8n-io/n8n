@@ -796,10 +796,9 @@ describe('KnowledgeCollectionCatalogService', () => {
 			fileCount?: number;
 		}) {
 			const made = makeService();
-			// The first read is before the write, so it reports the state before.
-			made.collectionRepository.findAgentCollectionIds
-				.mockResolvedValueOnce(linked ? ['collection-1'] : [])
-				.mockResolvedValue(agentCollectionIds);
+			made.collectionRepository.addAgent.mockResolvedValue(!linked);
+			made.collectionRepository.removeAgent.mockResolvedValue(linked);
+			made.collectionRepository.findAgentCollectionIds.mockResolvedValue(agentCollectionIds);
 			made.countAgentsByCollection.mockResolvedValue(
 				agentCount === 0 ? new Map() : new Map([['collection-1', agentCount]]),
 			);
@@ -879,24 +878,6 @@ describe('KnowledgeCollectionCatalogService', () => {
 			await expect(service.addAgent(user, ref, 'agent-1', writeFence)).resolves.toEqual({
 				changed: true,
 				counts: undefined,
-			});
-			expect(collectionRepository.addAgent).toHaveBeenCalledWith('collection-1', 'agent-1', ctx);
-		});
-
-		it('saves the link and reports an unknown change when the read before the write fails', async () => {
-			const { service, collectionRepository } = makeLinkService({
-				linked: false,
-				agentCount: 1,
-				agentCollectionIds: ['collection-1'],
-			});
-			collectionRepository.findAgentCollectionIds.mockReset();
-			collectionRepository.findAgentCollectionIds
-				.mockRejectedValueOnce(new Error('db down'))
-				.mockResolvedValue(['collection-1']);
-
-			await expect(service.addAgent(user, ref, 'agent-1', writeFence)).resolves.toEqual({
-				changed: undefined,
-				counts: { collectionAgentCount: 1, agentCollectionCount: 1, collectionFileCount: 0 },
 			});
 			expect(collectionRepository.addAgent).toHaveBeenCalledWith('collection-1', 'agent-1', ctx);
 		});

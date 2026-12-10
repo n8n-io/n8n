@@ -47,11 +47,8 @@ export interface KnowledgeCollectionLinkCounts {
 
 /** The result of a link write between a collection and an agent, with the counts after it. */
 export interface KnowledgeCollectionLinkChange {
-	/**
-	 * False when the link was already there (add) or was not there (remove).
-	 * Undefined when the state before the write could not be read.
-	 */
-	changed?: boolean;
+	/** False when the link was already there (add) or was not there (remove). */
+	changed: boolean;
 	/** Undefined when the counts could not be read. The write is saved all the same. */
 	counts?: KnowledgeCollectionLinkCounts;
 }
@@ -323,12 +320,9 @@ export class KnowledgeCollectionCatalogService {
 	): Promise<KnowledgeCollectionLinkChange> {
 		await this.getInProject(user, ref, 'agent:update');
 		const { collectionId } = ref;
-		// Read before the write and outside the transaction, so a failed read cannot fail the write.
-		const existed = await this.readAgentLink(collectionId, agentId);
-		await writeFence(async (ctx) => {
-			await this.collectionRepository.addAgent(collectionId, agentId, ctx);
-		});
-		const changed = existed === undefined ? undefined : !existed;
+		const changed = await writeFence(
+			async (ctx) => await this.collectionRepository.addAgent(collectionId, agentId, ctx),
+		);
 		return { changed, counts: await this.readLinkCounts(collectionId, agentId) };
 	}
 
@@ -344,27 +338,10 @@ export class KnowledgeCollectionCatalogService {
 	): Promise<KnowledgeCollectionLinkChange> {
 		await this.getInProject(user, ref, 'agent:update');
 		const { collectionId } = ref;
-		// Read before the write and outside the transaction, so a failed read cannot fail the write.
-		const changed = await this.readAgentLink(collectionId, agentId);
-		await writeFence(async (ctx) => {
-			await this.collectionRepository.removeAgent(collectionId, agentId, ctx);
-		});
+		const changed = await writeFence(
+			async (ctx) => await this.collectionRepository.removeAgent(collectionId, agentId, ctx),
+		);
 		return { changed, counts: await this.readLinkCounts(collectionId, agentId) };
-	}
-
-	/** Best effort: a failed read returns undefined, so the write still goes ahead. */
-	private async readAgentLink(collectionId: string, agentId: string): Promise<boolean | undefined> {
-		try {
-			const collectionIds = await this.collectionRepository.findAgentCollectionIds(agentId, {});
-			return collectionIds.includes(collectionId);
-		} catch (error) {
-			this.logger.warn('Could not read a collection link for telemetry', {
-				collectionId,
-				agentId,
-				error: getErrorMessage(error),
-			});
-			return undefined;
-		}
 	}
 
 	/**
