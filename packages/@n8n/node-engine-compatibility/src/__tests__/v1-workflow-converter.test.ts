@@ -1185,7 +1185,11 @@ describe('V1WorkflowConverter', () => {
 			name: source.name,
 			connectionType,
 			connectionIndex,
-			config: { ...baseConfig(source), ...(subNodes && { subNodes }) },
+			config: {
+				...baseConfig(source),
+				continueOnFail: connectionType === 'ai_tool',
+				...(subNodes && { subNodes }),
+			},
 		});
 
 		const idsOf = (graph: WorkflowGraph) => graph.nodes.map(({ id }) => id);
@@ -1358,15 +1362,15 @@ describe('V1WorkflowConverter', () => {
 			['no error setting', {}, false],
 		];
 		const settingsCases = [
-			{ target: chatModel, places: 'tree entry' },
-			{ target: calculator, places: 'tree entry and graph node' },
-		].flatMap(({ target, places }) =>
+			{ target: chatModel, places: 'tree entry', isTool: false },
+			{ target: calculator, places: 'tree entry and graph node', isTool: true },
+		].flatMap(({ target, places, isTool }) =>
 			errorSettings.map(([label, settings, continueOnFail]) => ({
 				target,
 				places,
 				label,
 				settings,
-				continueOnFail,
+				continueOnFail: isTool || continueOnFail,
 			})),
 		);
 

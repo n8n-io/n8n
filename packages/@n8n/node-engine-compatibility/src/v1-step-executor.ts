@@ -7,7 +7,7 @@ import type {
 } from '@n8n/engine';
 import { attachStepErrorDetails } from '@n8n/engine';
 import { UnrecognizedNodeTypeError } from 'n8n-core';
-import type { INode, INodeExecutionData, INodeType, Workflow } from 'n8n-workflow';
+import type { EngineRequest, INode, INodeExecutionData, INodeType, Workflow } from 'n8n-workflow';
 import {
 	CHAT_NODE_TYPE,
 	Expression,
@@ -24,12 +24,14 @@ import {
 	InvalidWaitDateError,
 	MalformedStepConfigError,
 	UnsupportedNodeTypeError,
+	UnsupportedOnEngineV2Error,
 	UnendingWaitError,
 	UnsupportedStepTypeError,
 	UnsupportedWaitError,
 	VmExpressionEngineRequiredError,
 } from './errors';
-import { isV1NodeStepConfig } from './guards';
+import { isToolNode, toActionsDeclaration, toEngineResponse } from './engine-actions';
+import { isEngineRequest, isV1NodeStepConfig } from './guards';
 import { fromStepInputs, toStepOutputs } from './io';
 import { convergingSlots, itemLinks, relinkOutputItems } from './item-links';
 import { SubWorkflowCalls } from './sub-workflow-calls';
@@ -200,8 +202,22 @@ export class V1StepExecutor implements IStepExecutor {
 			},
 		});
 
+		const response = request.continuation ? toEngineResponse(request.continuation) : undefined;
+		context.subNodeExecutionResults = response;
+		const runsTool = isToolNode(stepData.graph, request.node.id);
+
 		return await workflow.expression.withIsolate(async () => {
-			const nodeResult = await this.runNode({ nodeType, context });
+			const nodeResult = await this.runNode({ nodeType, context, stepConfig, response, runsTool });
+			if (!Array.isArray(nodeResult)) {
+				return {
+					actions: toActionsDeclaration(
+						nodeResult,
+						node.name,
+						stepConfig.subNodes ?? [],
+						fromStepInputs(request.inputs)[0] ?? [],
+					),
+				};
+			}
 			const outputs = stepConfig.alwaysOutputData
 				? ensureAlwaysOutputData(
 						nodeResult,
@@ -259,15 +275,23 @@ export class V1StepExecutor implements IStepExecutor {
 	 * Runs the node and settles its cleanup functions.
 	 *
 	 * Cleanup errors propagate only when the node itself succeeded. A node
-	 * failure with `continueOnFail` passes the input items through as output.
-	 * A null result yields no output.
+	 * failure with `continueOnFail` passes the input items through as output,
+	 * or gives v1's error item for a tool call. A refusal of the shim in a tool
+	 * call still fails the step. A null result yields no output.
+	 * Only a node with sub-nodes may return an `EngineRequest`.
 	 */
-	private async runNode({ nodeType, context }: RunNodeParams): Promise<INodeExecutionData[][]> {
+	private async runNode({
+		nodeType,
+		context,
+		stepConfig,
+		response,
+		runsTool,
+	}: RunNodeParams): Promise<INodeExecutionData[][] | EngineRequest<unknown>> {
 		let result: NodeRunResult;
 		try {
 			const value = isNodeClassInstance(nodeType)
-				? await nodeType.execute(context)
-				: await nodeType.execute.call(context);
+				? await nodeType.execute(context, response)
+				: await nodeType.execute.call(context, response);
 			result = { ok: true, value };
 		} catch (error) {
 			result = { ok: false, error };
@@ -302,12 +326,18 @@ export class V1StepExecutor implements IStepExecutor {
 			// before failing. This holds for continueOnFail too.
 			context.subWorkflowCalls.declaration = undefined;
 			if (!context.continueOnFail()) throw withV1ErrorDetails(result.error);
+			if (runsTool) {
+				if (result.error instanceof UnsupportedOnEngineV2Error) throw result.error;
+				return [[{ json: { error: errorMessage(result.error) } }]];
+			}
 			return [context.getInputData()];
 		}
 
 		if (result.value === null || result.value === undefined) return [];
 
 		if (Array.isArray(result.value)) return result.value as INodeExecutionData[][];
+
+		if (stepConfig.subNodes && isEngineRequest(result.value)) return result.value;
 
 		throw new EngineRequestNotSupportedError(context.getNode().type);
 	}
@@ -332,6 +362,10 @@ export class V1StepExecutor implements IStepExecutor {
 
 		return 'Node execution failed';
 	}
+}
+
+function errorMessage(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
 }
 
 /** A v1 error has more to tell the editor than its message; any other error crosses as it is. */

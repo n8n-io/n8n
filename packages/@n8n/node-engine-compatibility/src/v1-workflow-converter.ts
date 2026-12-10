@@ -201,7 +201,7 @@ export class V1WorkflowConverter {
 			return { id: node.id, name: node.name, type: 'batch', config: toBatchConfig(node) };
 		}
 
-		const config = toV1NodeStepConfig(node, subNodeTrees.subNodesOf(node));
+		const config = toV1NodeStepConfig(node, subNodeTrees.subNodesOf(node), isTool);
 		const graphNode: GraphNode = { id: node.id, name: node.name, type: 'v1-node', config };
 		// Set only when true, so every other node serializes without the key.
 		if (isIdempotent?.(node) === true) graphNode.idempotent = true;
@@ -461,12 +461,18 @@ export class V1WorkflowConverter {
 	}
 }
 
-function toV1NodeStepConfig(node: INode, subNodes: SubNode[]): V1NodeStepConfig {
+function toV1NodeStepConfig(
+	node: INode,
+	subNodes: SubNode[],
+	isSpawnable: boolean,
+): V1NodeStepConfig {
 	const config: V1NodeStepConfig = {
 		nodeType: node.type,
 		typeVersion: node.typeVersion,
 		parameters: node.parameters,
-		continueOnFail: node.continueOnFail === true || node.onError === 'continueRegularOutput',
+		// As in v1, the error of a tool goes back to its agent. The editor has no error settings for a tool.
+		continueOnFail:
+			isSpawnable || node.continueOnFail === true || node.onError === 'continueRegularOutput',
 	};
 	// Set only when present, so a node without them serializes without the keys.
 	if (node.alwaysOutputData === true) config.alwaysOutputData = true;
@@ -567,14 +573,15 @@ class SubNodeTrees {
 
 			this.assertSupportedSubNode(source, parent);
 			assertSupportedExecutionSettings(source);
-			if (type === NodeConnectionTypes.AiTool) this.spawnableByName.set(source.name, source);
+			const isSpawnable = type === NodeConnectionTypes.AiTool;
+			if (isSpawnable) this.spawnableByName.set(source.name, source);
 
 			subNodesByKey.set(entryKey, {
 				id: source.id,
 				name: source.name,
 				connectionType: type,
 				connectionIndex: index,
-				config: toV1NodeStepConfig(source, this.readSubNodes(source, path)),
+				config: toV1NodeStepConfig(source, this.readSubNodes(source, path), isSpawnable),
 			});
 		}
 
