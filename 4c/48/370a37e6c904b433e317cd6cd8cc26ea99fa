@@ -1,0 +1,21 @@
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/node-version-changes.test.ts
+  s_4c22e36aea821c::t_c5d908e80a55d5 704-722,933-974
+  s_4c22e36aea821c::t_8757bc1f68dc86 214
+  s_4c22e36aea821c::t_941296d6bfa6a9 975
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4c48370a37e6c904b433e317cd6cd8cc26ea99fa",
+  "prompts": {},
+  "sessions": {
+    "s_4c22e36aea821c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a48676df-db52-4f5f-9468-9f1f78fa9546",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}
