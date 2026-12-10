@@ -1,8 +1,4 @@
-<<<<<<< HEAD
-=======
 import { getGoogleVertexUnderlyingProvider, splitModelId } from '@n8n/ai-utilities/agent-config';
-import { isAwsBedrockAnthropicModel } from '@n8n/api-types';
->>>>>>> 391ae680 (fix(ai-builder): Cap background thinking effort and enable drop-first reflection (no-changelog) (#46938))
 import { isRecord } from '@n8n/utils/is-record';
 
 import type { ProviderId } from './provider-credentials';
