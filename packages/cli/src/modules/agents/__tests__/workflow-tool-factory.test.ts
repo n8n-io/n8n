@@ -442,6 +442,22 @@ describe('resolveWorkflowTool() — metadata attachment', () => {
 		);
 		expect(run).not.toHaveBeenCalled();
 	});
+
+	it('rejects arbitrary keys for an empty non-passthrough trigger', async () => {
+		const trigger = makeExecuteWorkflowTriggerNode({
+			parameters: { inputSource: 'workflowInputs', workflowInputs: { values: [] } },
+		});
+		const context = makeContext(makeWorkflow({}, trigger));
+		const run = vi.fn();
+		context.workflowRunner.run = run;
+		const tool = await resolveWorkflowTool(
+			{ type: 'workflow', workflow: 'My Test Workflow' },
+			context,
+		);
+
+		await expect(tool.handler?.({ sides: 6 }, {})).rejects.toThrow(/Invalid input for tool/);
+		expect(run).not.toHaveBeenCalled();
+	});
 });
 
 describe('workflow tool compatibility', () => {

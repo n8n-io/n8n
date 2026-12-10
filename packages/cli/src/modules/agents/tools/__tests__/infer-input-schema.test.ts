@@ -158,6 +158,19 @@ describe('inferInputSchema — executeWorkflow', () => {
 			anything: true,
 		});
 	});
+
+	it('returns a closed, empty schema for a non-passthrough trigger with no fields', () => {
+		const trigger = makeExecuteWorkflowTrigger({
+			inputSource: 'workflowInputs',
+			workflowInputs: { values: [] },
+		});
+
+		const schema = inferInputSchema(trigger, 'executeWorkflow');
+		expect(listWorkflowInputFields(trigger)).toEqual([]);
+		// Only passthrough keeps arbitrary keys; an empty declaration is closed.
+		expect(zodSchemaToJsonSchema(schema)).toMatchObject({ type: 'object', properties: {} });
+		expect(schema.parse({ extra: true })).toEqual({});
+	});
 });
 
 describe('configured workflow tool inputs', () => {
@@ -257,6 +270,18 @@ describe('configured workflow tool inputs', () => {
 		const llmSchema = buildWorkflowToolInputSchema(schema, undefined);
 		const result = llmSchema.safeParse({ sides: 6, extra: true });
 
+		expect(result.success).toBe(false);
+		if (!result.success) expect(result.error.issues[0]?.code).toBe('unrecognized_keys');
+	});
+
+	it('rejects arbitrary keys for an empty non-passthrough trigger', () => {
+		// inferInputSchema returns an empty, closed schema when a non-passthrough
+		// trigger declares no fields. The tool factory must keep it closed instead
+		// of accepting keys that the trigger would silently drop.
+		const schema = z.object({});
+		const llmSchema = buildWorkflowToolInputSchema(schema, undefined);
+
+		const result = llmSchema.safeParse({ extra: true });
 		expect(result.success).toBe(false);
 		if (!result.success) expect(result.error.issues[0]?.code).toBe('unrecognized_keys');
 	});
