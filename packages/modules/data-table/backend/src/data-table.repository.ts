@@ -233,15 +233,18 @@ export class DataTableRepository extends Repository<DataTable> {
 		});
 	}
 
-	async findSummariesByProjectIds(
+	/** Tables in the projects whose name, in lower case, is one of the given names. */
+	async findSummariesByProjectIdsAndNames(
 		projectIds: string[],
+		lowerCaseNames: string[],
 	): Promise<Array<Pick<DataTable, 'id' | 'name' | 'projectId'>>> {
-		if (projectIds.length === 0) return [];
+		if (projectIds.length === 0 || lowerCaseNames.length === 0) return [];
 
-		return await this.find({
-			select: ['id', 'name', 'projectId'],
-			where: { projectId: In(projectIds) },
-		});
+		return await this.createQueryBuilder('dataTable')
+			.select(['dataTable.id', 'dataTable.name', 'dataTable.projectId'])
+			.where('dataTable.projectId IN (:...projectIds)', { projectIds })
+			.andWhere('LOWER(dataTable.name) IN (:...lowerCaseNames)', { lowerCaseNames })
+			.getMany();
 	}
 
 	async getManyAndCount(options: Partial<ListDataTableQueryDto>) {

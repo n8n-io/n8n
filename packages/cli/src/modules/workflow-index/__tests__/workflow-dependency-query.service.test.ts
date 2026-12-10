@@ -319,6 +319,101 @@ describe('WorkflowDependencyQueryService', () => {
 		});
 	});
 
+	describe('data tables selected by name', () => {
+		// No global data table scope, so access comes from the project relations below.
+		const user = mock<User>({ id: 'user-1', role: mock({ scopes: [] }) });
+
+		beforeEach(() => {
+			roleService.rolesWithScope.mockResolvedValue(['project:admin']);
+			projectRelationRepository.getAccessibleProjectsByRoles.mockResolvedValue([
+				'project-1',
+				'project-2',
+			]);
+		});
+
+		it("links a workflow to the table of that name in the workflow's project", async () => {
+			workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set(['wf-1']));
+			dependencyRepository.findDependenciesForResources.mockResolvedValue([
+				{
+					workflowId: 'wf-1',
+					dependencyType: 'dataTableName',
+					dependencyKey: 'orders',
+					publishedVersionId: null,
+				},
+			]);
+			sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(
+				new Map([['wf-1', mock({ id: 'project-1' })]]),
+			);
+			dataTableRepository.findSummariesByProjectIdsAndNames.mockResolvedValue([
+				{ id: 'dt-2', name: 'Orders', projectId: 'project-2' },
+				{ id: 'dt-1', name: 'Orders', projectId: 'project-1' },
+			]);
+			dataTableRepository.find.mockResolvedValue([
+				mock({ id: 'dt-1', name: 'Orders', projectId: 'project-1' }),
+			]);
+			workflowRepository.find.mockResolvedValue([]);
+
+			const result = await service.getResourceDependencies(['wf-1'], 'workflow', user);
+
+			expect(dataTableRepository.findSummariesByProjectIdsAndNames).toHaveBeenCalledWith(
+				['project-1'],
+				['orders'],
+			);
+			expect(result['wf-1']).toEqual({
+				dependencies: [{ id: 'dt-1', name: 'Orders', type: 'dataTableId', projectId: 'project-1' }],
+				inaccessibleCount: 0,
+			});
+		});
+
+		it('drops a name when the workflow has no owner project', async () => {
+			workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set(['wf-1']));
+			dependencyRepository.findDependenciesForResources.mockResolvedValue([
+				{
+					workflowId: 'wf-1',
+					dependencyType: 'dataTableName',
+					dependencyKey: 'orders',
+					publishedVersionId: null,
+				},
+			]);
+			sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(new Map());
+			dataTableRepository.findSummariesByProjectIdsAndNames.mockResolvedValue([]);
+
+			const result = await service.getDependencyCounts(['wf-1'], 'workflow', user);
+
+			expect(result).toEqual({});
+		});
+
+		it('counts a workflow that selects the table by name only for the table in its project', async () => {
+			dataTableRepository.find.mockResolvedValue([
+				mock({ id: 'dt-1', projectId: 'project-1' }),
+				mock({ id: 'dt-2', projectId: 'project-2' }),
+			]);
+			dataTableRepository.findSummariesByIds.mockResolvedValue([
+				{ id: 'dt-1', name: 'Orders', projectId: 'project-1' },
+				{ id: 'dt-2', name: 'orders', projectId: 'project-2' },
+			]);
+			dependencyRepository.findDependenciesForResources.mockResolvedValue([]);
+			dependencyRepository.findDataTableNameDependencies.mockResolvedValue([
+				{
+					workflowId: 'wf-1',
+					dependencyKey: 'orders',
+					publishedVersionId: null,
+					projectId: 'project-1',
+				},
+			]);
+
+			const result = await service.getDependencyCounts(['dt-1', 'dt-2'], 'dataTable', user);
+
+			expect(dependencyRepository.findDataTableNameDependencies).toHaveBeenCalledWith(
+				['orders'],
+				['project-1', 'project-2'],
+				{},
+			);
+			expect(result['dt-1'].workflowParent).toBe(1);
+			expect(result['dt-2'].workflowParent).toBe(0);
+		});
+	});
+
 	describe('canReadResource', () => {
 		it('is false for a data table that does not exist', async () => {
 			dataTableRepository.existsBy.mockResolvedValue(false);

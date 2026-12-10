@@ -410,7 +410,10 @@ export class WorkflowDependencyQueryService {
 		]);
 		const projectIds = new Set([...ownerProjects.values()].map((project) => project.id));
 		const tableIds = indexTablesByName(
-			await this.dataTableRepository.findSummariesByProjectIds([...projectIds]),
+			await this.dataTableRepository.findSummariesByProjectIdsAndNames(
+				[...projectIds],
+				[...new Set(nameDeps.map((dep) => dep.dependencyKey))],
+			),
 		);
 
 		return deps.flatMap((dep) => {
@@ -430,25 +433,21 @@ export class WorkflowDependencyQueryService {
 		const tables = await this.dataTableRepository.findSummariesByIds(dataTableIds);
 		const nameDeps = await this.dependencyRepository.findDataTableNameDependencies(
 			[...new Set(tables.map((table) => table.name.toLowerCase()))],
+			[...new Set(tables.map((table) => table.projectId))],
 			{},
 		);
 		if (nameDeps.length === 0) return [];
 
-		const ownerProjects = await this.sharedWorkflowRepository.findOwnerProjectsByWorkflowIds([
-			...new Set(nameDeps.map((dep) => dep.workflowId)),
-		]);
 		const tableIds = indexTablesByName(tables);
 
-		return nameDeps.flatMap((dep) => {
-			const projectId = ownerProjects.get(dep.workflowId)?.id;
-			if (!projectId) return [];
-			return (tableIds.get(tableNameKey(projectId, dep.dependencyKey)) ?? []).map((id) => ({
+		return nameDeps.flatMap((dep) =>
+			(tableIds.get(tableNameKey(dep.projectId, dep.dependencyKey)) ?? []).map((id) => ({
 				workflowId: dep.workflowId,
 				dependencyType: 'dataTableId' as const,
 				dependencyKey: id,
 				publishedVersionId: dep.publishedVersionId,
-			}));
-		});
+			})),
+		);
 	}
 
 	/** Agents using the resources, as `{ agentId, resourceId }` regardless of resource type. */
