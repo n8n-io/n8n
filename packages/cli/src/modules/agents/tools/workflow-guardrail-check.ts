@@ -103,11 +103,19 @@ export function createWorkflowGuardrailCheck(
 				};
 			} else {
 				const { node: triggerNode, triggerType } = detectTriggerNode(workflow);
-				checkInput = inferInputSchema(triggerNode, triggerType).parse({
+				// The trigger only forwards declared fields, so an empty non-passthrough
+				// declaration would strip the reserved guardrail keys. Merge them back
+				// so the check workflow can always inspect the tool call via $json.input.
+				checkInput = {
 					toolName,
 					input,
 					guardrailName,
-				});
+					...inferInputSchema(triggerNode, triggerType).parse({
+						toolName,
+						input,
+						guardrailName,
+					}),
+				};
 			}
 
 			const runContext: WorkflowToolRunContext = {

@@ -111,6 +111,31 @@ describe('createWorkflowGuardrailCheck', () => {
 		expect(result.executionFailed).toBeUndefined();
 	});
 
+	it('preserves the reserved guardrail keys for an empty non-passthrough trigger', async () => {
+		const emptyTrigger: INode = {
+			...triggerNode,
+			parameters: { inputSource: 'workflowInputs', workflowInputs: { values: [] } },
+		};
+		const checkWorkflow = {
+			...workflow,
+			nodes: [emptyTrigger],
+		} as unknown as WorkflowEntity;
+		const loader = loaderWith(checkWorkflow);
+		executeResult({ data: { 'Decision Node': [{ tripwireTriggered: false }] } });
+
+		const check = createWorkflowGuardrailCheck(guardrail, contextWith(loader));
+		const result = await check(toolCall.toolName, toolCall.input);
+
+		const [, , inputArg] = vi.mocked(executeWorkflow).mock.calls[0];
+		expect(inputArg).toEqual({
+			toolName: 'read_file',
+			input: { note: 'check me' },
+			guardrailName: 'My check',
+		});
+		expect(result.tripwireTriggered).toBe(false);
+		expect(result.executionFailed).toBeUndefined();
+	});
+
 	it('marks the check execution with the guarded agent, for the re-entry guard', async () => {
 		const loader = loaderWith(workflow);
 		executeResult({ data: {} });
