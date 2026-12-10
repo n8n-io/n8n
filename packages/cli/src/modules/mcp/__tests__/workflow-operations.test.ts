@@ -1,5 +1,7 @@
 import type { IConnections, INode } from 'n8n-workflow';
 
+import type { NodeTypes } from '@/node-types';
+
 import {
 	applyOperations,
 	partialUpdateOperationSchema,
@@ -281,19 +283,111 @@ describe('applyOperations', () => {
 			},
 		);
 
-		test.each(['options.timeout', 'parameters.options.timeout', 'parameters.options/timeout'])(
-			'rejects the dotted path %s with the JSON Pointer format',
-			(path) => {
-				const result = applyOperations(baseWorkflow(), [
-					{ type: 'setNodeParameter', nodeName: 'B', path, value: 1 },
-				]);
-				expect(result.success).toBe(false);
-				if (result.success) return;
-				expect(result.error).toContain(
-					`path '${path}' is not a valid JSON Pointer. Use a JSON Pointer that starts with "/", such as "/jsCode" or "/options/timeout"`,
+		describe('with node types', () => {
+			// Only the MCP Client type declares its own top-level `parameters` parameter.
+			const nodeTypes = {
+				getByNameAndVersion: (type: string) => ({
+					description: {
+						properties:
+							type === '@n8n/n8n-nodes-langchain.mcpClient'
+								? [{ name: 'tool' }, { name: 'parameters' }]
+								: [{ name: 'jsCode' }],
+					},
+				}),
+			} as unknown as NodeTypes;
+
+			test('keeps the leading parameters segment when the node type declares it', () => {
+				const wf = baseWorkflow();
+				wf.nodes[1].type = '@n8n/n8n-nodes-langchain.mcpClient';
+				wf.nodes[1].parameters = { tool: 'search' };
+				const result = applyOperations(
+					wf,
+					[
+						{
+							type: 'setNodeParameter',
+							nodeName: 'B',
+							path: '/parameters/value/query',
+							value: 'n8n',
+						},
+					],
+					nodeTypes,
 				);
-			},
-		);
+				expect(result.success).toBe(true);
+				if (!result.success) return;
+				expect(result.workflow.nodes.find((n) => n.name === 'B')!.parameters).toEqual({
+					tool: 'search',
+					parameters: { value: { query: 'n8n' } },
+				});
+			});
+
+			test('removes the leading parameters segment when only a stale key exists', () => {
+				const wf = baseWorkflow();
+				wf.nodes[1].parameters = { jsCode: 'old', parameters: { jsCode: 'stale' } };
+				const result = applyOperations(
+					wf,
+					[{ type: 'setNodeParameter', nodeName: 'B', path: '/parameters/jsCode', value: 'new' }],
+					nodeTypes,
+				);
+				expect(result.success).toBe(true);
+				if (!result.success) return;
+				expect(result.workflow.nodes.find((n) => n.name === 'B')!.parameters).toEqual({
+					jsCode: 'new',
+					parameters: { jsCode: 'stale' },
+				});
+			});
+
+			test.each(['parameters', '/parameters'])(
+				'rejects the path %s that points to the whole parameters object',
+				(path) => {
+					const result = applyOperations(
+						baseWorkflow(),
+						[{ type: 'setNodeParameter', nodeName: 'B', path, value: { jsCode: 'new' } }],
+						nodeTypes,
+					);
+					expect(result.success).toBe(false);
+					if (result.success) return;
+					expect(result.error).toContain(
+						`path '${path}' points to the whole parameters object. Use updateNodeParameters`,
+					);
+				},
+			);
+
+			test('sets a whole parameters object when the node type declares it', () => {
+				const wf = baseWorkflow();
+				wf.nodes[1].type = '@n8n/n8n-nodes-langchain.mcpClient';
+				wf.nodes[1].parameters = {};
+				const value = { mappingMode: 'defineBelow', value: { query: 'n8n' } };
+				const result = applyOperations(
+					wf,
+					[{ type: 'setNodeParameter', nodeName: 'B', path: 'parameters', value }],
+					nodeTypes,
+				);
+				expect(result.success).toBe(true);
+				if (!result.success) return;
+				expect(result.workflow.nodes.find((n) => n.name === 'B')!.parameters).toEqual({
+					parameters: value,
+				});
+			});
+		});
+
+		test.each([
+			'options.timeout',
+			'parameters.options.timeout',
+			'parameters.options/timeout',
+			'options[timeout]',
+			'parameters.options[timeout]',
+			'#/jsCode',
+			'js Code',
+		])('rejects the path %s that is not in the JSON Pointer format', (path) => {
+			const result = applyOperations(baseWorkflow(), [
+				{ type: 'setNodeParameter', nodeName: 'B', path, value: 1 },
+			]);
+			expect(result.success).toBe(false);
+			if (result.success) return;
+			expect(result.error).toContain(
+				`path '${path}' is not a valid JSON Pointer. Use a JSON Pointer that starts with "/", such as "/jsCode" or "/options/timeout"`,
+			);
+		});
 
 		test.each(['/__proto__/polluted', '__proto__/polluted', 'constructor', 'parameters.__proto__'])(
 			'rejects the unsafe segment in %s',

@@ -1159,6 +1159,7 @@ export const createUpdateWorkflowTool = (
 				const result = applyOperations(
 					toWorkflowSlice(existingWorkflow, { includeTags: hasTagOperations }),
 					strictOperations,
+					nodeTypes,
 				);
 
 				if (!result.success) {

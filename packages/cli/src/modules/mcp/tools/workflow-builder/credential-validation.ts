@@ -6,7 +6,11 @@ import type { CredentialsService } from '@/credentials/credentials.service';
 import { NotFoundError } from '@n8n/errors';
 import type { NodeTypes } from '@/node-types';
 
-import { resolveParameterPath, type PartialUpdateOperation } from './workflow-operations';
+import {
+	nodeOwnsParametersKey,
+	resolveParameterPath,
+	type PartialUpdateOperation,
+} from './workflow-operations';
 
 export interface CredentialValidationFailure {
 	ok: false;
@@ -339,7 +343,7 @@ export async function validateCredentialReferences(
 			const meta = nameToNodeMeta.get(op.nodeName);
 			if (!meta) continue;
 			const parameters = meta.parameters ?? {};
-			const segments = resolveParameterPath(op.path, parameters);
+			const segments = resolveParameterPath(op.path, nodeOwnsParametersKey(meta, nodeTypes));
 			const selector = Array.isArray(segments) && segments.length === 1 ? segments[0] : undefined;
 			if (selector === 'nodeCredentialType' || selector === 'genericAuthType') {
 				meta.parameters = { ...parameters, [selector]: op.value };
