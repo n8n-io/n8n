@@ -36,6 +36,7 @@ defineExpose({ focus: () => input.value?.focus() });
 		<PromotionCharacterCount
 			:value="commitMessage"
 			:max="PROMOTION_COMMIT_MESSAGE_MAX_LENGTH"
+			show-when-empty
 			data-test-id="promote-commit-message-character-count"
 		/>
 	</N8nInputLabel>

@@ -297,16 +297,19 @@ describe('PromoteSelectionDialog', () => {
 
 		const field = await findByTestId('promote-commit-message');
 		expect(field).toHaveAttribute('maxlength', '1000');
+		expect(getByTestId('promote-commit-message-character-count')).toHaveTextContent('0/1000');
 
 		await userEvent.type(field, 'Route leads');
 
 		expect(getByTestId('promote-commit-message-character-count')).toHaveTextContent('11/1000');
+
+		await userEvent.clear(field);
+
+		expect(getByTestId('promote-commit-message-character-count')).toHaveTextContent('0/1000');
 	});
 
-	// LIGO-1655: PromotionCommitMessageField renders PromotionCharacterCount without
-	// `show-when-empty` and without reserved vertical space. When the user types the first
-	// character, the counter mounts into normal vertical flow below the textarea and grows the
-	// dialog vertically.
+	// Regression guard for LIGO-1655: keep the character count in place when the field is empty
+	// so typing the first character does not grow the dialog vertically.
 	describe('commit message character count layout (LIGO-1655)', () => {
 		let compiledCss: string[] = [];
 		const mountedStyles: HTMLStyleElement[] = [];
