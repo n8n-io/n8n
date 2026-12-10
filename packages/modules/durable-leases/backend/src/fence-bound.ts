@@ -9,11 +9,11 @@ export type FenceBound =
 export const TRANSACTION_TIMEOUT_MIN_VERSION = 170000;
 
 export function chooseFenceBound(
-	serverVersion: number | undefined,
+	postgresVersionNum: number | undefined,
 	timings: Pick<LeaseTimings, 'leaseSeconds' | 'marginSeconds'>,
 ): FenceBound {
-	if (serverVersion === undefined) return { type: 'none' };
-	if (serverVersion < TRANSACTION_TIMEOUT_MIN_VERSION) return { type: 'session-remaining' };
+	if (postgresVersionNum === undefined) return { type: 'none' };
+	if (postgresVersionNum < TRANSACTION_TIMEOUT_MIN_VERSION) return { type: 'session-remaining' };
 	return {
 		type: 'transaction',
 		timeoutMs: (timings.leaseSeconds - timings.marginSeconds) * 1000,

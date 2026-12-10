@@ -47,7 +47,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 
 	private stopping: Promise<void> | undefined;
 
-	private serverVersion: Promise<number | undefined> | undefined;
+	private postgresVersionNumRead: Promise<number | undefined> | undefined;
 
 	constructor(private readonly deps: DatabaseLeaseProviderDeps) {}
 
@@ -64,10 +64,10 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 			throw new InvalidLeaseKindOptionsError(kind, 'leaseSeconds', leaseSeconds, { cause: error });
 		}
 
-		const serverVersion = await this.readServerVersion();
+		const postgresVersionNum = await this.readPostgresVersionNum();
 		// Stop can run while the version read is pending.
 		if (this.skipIfStopped(kind)) return;
-		const fenceBound = chooseFenceBound(serverVersion, {
+		const fenceBound = chooseFenceBound(postgresVersionNum, {
 			leaseSeconds,
 			marginSeconds: config.marginSeconds,
 		});
@@ -139,12 +139,12 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		return true;
 	}
 
-	private async readServerVersion(): Promise<number | undefined> {
-		this.serverVersion ??= this.deps.leases.readPostgresServerVersion({});
+	private async readPostgresVersionNum(): Promise<number | undefined> {
+		this.postgresVersionNumRead ??= this.deps.leases.readPostgresServerVersion({});
 		try {
-			return await this.serverVersion;
+			return await this.postgresVersionNumRead;
 		} catch (error) {
-			this.serverVersion = undefined;
+			this.postgresVersionNumRead = undefined;
 			throw error;
 		}
 	}
