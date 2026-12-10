@@ -20,6 +20,7 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import {
+	getOAuthCallbackErrorMessage,
 	getTrustedOAuthOrigins,
 	hasOAuthTokenData,
 	openOAuthPopup,
@@ -302,34 +303,37 @@ export function useCredentialOAuth() {
 
 			// The callback can finish while a timeout, retry, or cancellation starts.
 			if (
-				(outcome === 'timeout' || outcome === 'aborted') &&
+				(outcome.status === 'timeout' || outcome.status === 'aborted') &&
 				canVerifyConnected &&
 				(await isConnected(credential.id))
 			) {
-				outcome = 'success';
+				outcome = { status: 'success' };
 			}
 
 			// Reopening needs fresh server state and a fresh callback timeout.
-			if (!retryController.signal.aborted || signal?.aborted || outcome !== 'aborted') break;
+			if (!retryController.signal.aborted || signal?.aborted || outcome.status !== 'aborted') break;
 		}
 
 		// No-op when the opener relationship was severed by the provider's COOP
 		// policy; the callback page closes itself in that case.
 		popup.window.close();
 
-		if (outcome === 'success') {
+		if (outcome.status === 'success') {
 			toast.showMessage({
 				title: i18n.baseText('nodeCredentials.oauth.accountConnected'),
 				type: 'success',
 			});
-		} else if (outcome !== 'aborted') {
+		} else if (outcome.status !== 'aborted') {
+			const message =
+				outcome.status === 'error' ? getOAuthCallbackErrorMessage(outcome.errorCode) : undefined;
 			toast.showMessage({
 				title: i18n.baseText('nodeCredentials.oauth.accountConnectionFailed'),
+				...(message ? { message } : {}),
 				type: 'error',
 			});
 		}
 
-		return outcome === 'success';
+		return outcome.status === 'success';
 	}
 
 	/**
