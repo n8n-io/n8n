@@ -194,7 +194,8 @@ model ID: the deployment runs on the Anthropic API with thinking. A Claude deplo
 with any other name needs the `anthropic/` prefix, for example `anthropic/opus-prod`,
 and runs without thinking. Any other deployment uses Chat Completions, which every
 Foundry model has. A name that starts like an OpenAI model (`gpt-`, `o1`, `o3`, `o4`,
-`codex`, but not `gpt-oss`) uses the Responses API. The API format setting, or
+`codex`, but not `gpt-oss`) uses the Responses API. The case of the name does not
+count. The API format setting, or
 `N8N_INSTANCE_AI_MODEL_API_FORMAT`, replaces this choice for the main model and for
 its check in Settings. A utility or judge model on another deployment follows its own name. A
 complete Foundry sign-in from the

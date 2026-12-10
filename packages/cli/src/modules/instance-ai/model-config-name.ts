@@ -3,7 +3,7 @@ import type { InstanceAiModelApiFormat } from '@n8n/api-types';
 import type { AzureOpenAiModelConfig, ModelConfig } from '@n8n/instance-ai';
 
 /** The start of an OpenAI model name. The open-weight `gpt-oss` models have no Responses API. */
-const OPENAI_MODEL_NAME = /^(?:gpt-(?!oss)|o\d|codex)/;
+const OPENAI_MODEL_NAME = /^(?:gpt-(?!oss)|o\d|codex)/i;
 
 /**
  * How n8n calls a Foundry deployment. n8n does not look up the model of a deployment, so the
@@ -25,10 +25,12 @@ export function azureFoundryDeployment(
 	const name = deployment.startsWith(AZURE_FOUNDRY_ANTHROPIC_PREFIX)
 		? deployment.slice(AZURE_FOUNDRY_ANTHROPIC_PREFIX.length)
 		: deployment;
-	if (name.startsWith('claude-')) {
+	// A deployment name is free text, so its case does not count. The request keeps the name as typed.
+	const modelName = name.toLowerCase();
+	if (modelName.startsWith('claude-')) {
 		return {
 			id: `azure-openai/${AZURE_FOUNDRY_ANTHROPIC_PREFIX}${name}`,
-			catalogModelId: `azure-openai/${name}`,
+			catalogModelId: `azure-openai/${modelName}`,
 		};
 	}
 	const usesResponses =

@@ -124,6 +124,10 @@ describe('withModelName', () => {
 			['anthropic/claude-opus-5-5', undefined, claude],
 			['claude-opus-5-5', 'responses', claude],
 			['anthropic/opus-prod', undefined, { id: 'azure-openai/anthropic/opus-prod' }],
+			// The case of the name does not change the route, and the request keeps the name as typed
+			['Claude-Opus-5-5', undefined, { ...claude, id: 'azure-openai/anthropic/Claude-Opus-5-5' }],
+			['GPT-6-Luna', undefined, { id: 'azure-openai/GPT-6-Luna', ...responses }],
+			['GPT-OSS-120b', undefined, { id: 'azure-openai/GPT-OSS-120b' }],
 			// An OpenAI model name runs on the Responses API
 			['gpt-6-luna', undefined, { id: 'azure-openai/gpt-6-luna', ...responses }],
 			['gpt-6-luna', 'auto', { id: 'azure-openai/gpt-6-luna', ...responses }],
