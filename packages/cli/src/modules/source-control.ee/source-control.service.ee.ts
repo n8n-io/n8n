@@ -1,4 +1,8 @@
-import type { PullWorkFolderRequestDto, SourceControlledFile } from '@n8n/api-types';
+import {
+	isValidSourceWorkflowId,
+	type PullWorkFolderRequestDto,
+	type SourceControlledFile,
+} from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { type User } from '@n8n/db';
@@ -593,6 +597,16 @@ export class SourceControlService {
 			}
 		}
 
+		// Checked before any import, so a bad id does not leave a partial pull behind.
+		const invalidWorkflowIds = statusResult.flatMap((file) =>
+			file.type === 'workflow' && file.status === 'created' && !isValidSourceWorkflowId(file.id)
+				? [file.id]
+				: [],
+		);
+		if (invalidWorkflowIds.length > 0) {
+			throw new UserError(`Invalid workflow ids: ${invalidWorkflowIds.join(', ')}`);
+		}
+
 		// IMPORTANT: Make sure the projects and folders get processed first as the workflows depend on them
 		const projectsToBeImported = getNonDeletedResources(statusResult, 'project');
 		this.logger.debug(
@@ -652,22 +666,22 @@ export class SourceControlService {
 			statusResult.filter((item) => item.type === 'workflow').map((item) => [item.id, item]),
 		);
 
-		for (const {
-			id,
-			publishingError,
-			publishingErrorDetails,
-			contentImportPolicy,
-		} of workflowImportResults) {
+		for (const result of workflowImportResults) {
+			const { id, publishingError, publishingErrorDetails, contentImportPolicy } = result;
 			const statusItem = statusByWorkflowId.get(id);
 
-			if (contentImportPolicy?.violations.length) {
+			if (result.contentImportPolicy) {
 				this.logger.warn(
-					`Skipped workflow ${id}: ${contentImportPolicy.violations.length} content-import policy violation(s)`,
-					{ violations: contentImportPolicy.violations },
+					`Skipped workflow ${id}: ${result.contentImportPolicy.violations.length} content-import policy violation(s)`,
+					{ violations: result.contentImportPolicy.violations },
 				);
 			} else {
 				// A pull writes the workflow directly, so no save event fires for it.
-				this.eventService.emit('workflow-imported', { workflowId: id });
+				this.eventService.emit('workflow-imported', {
+					workflowId: id,
+					userId: user.id,
+					timeSaved: result.timeSaved,
+				});
 			}
 
 			if (contentImportPolicy && statusItem) {

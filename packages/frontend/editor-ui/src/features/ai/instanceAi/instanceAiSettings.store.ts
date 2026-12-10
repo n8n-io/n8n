@@ -154,6 +154,13 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 	const canManageInstanceCredentials = computed(() =>
 		hasPermission(['rbac'], { rbac: { scope: 'credential:manageInstance' } }),
 	);
+	// The usage is a page of Insights, so it needs the license of the Insights dashboard.
+	const canViewUsage = computed(
+		() =>
+			!isInstanceAiDisabled.value &&
+			settingsStore.moduleSettings?.insights?.dashboard === true &&
+			hasPermission(['rbac'], { rbac: { scope: 'instanceAi:viewUsage' } }),
+	);
 
 	async function fetch(): Promise<boolean> {
 		isLoading.value = true;
@@ -515,6 +522,7 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 		canManage,
 		canManageAiUsage,
 		canManageInstanceCredentials,
+		canViewUsage,
 		settings,
 		serviceCredentials,
 		instanceModelCredentials,

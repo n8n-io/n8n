@@ -2055,6 +2055,8 @@ import type {
 	OrchestrationContext,
 } from '@n8n/instance-ai';
 
+import { trace } from '@opentelemetry/api';
+import { OtelTestProvider } from '@/modules/otel/__tests__/support/otel-test-provider';
 import { InstanceAiAdapterService } from '../instance-ai.adapter.service';
 import { InstanceAiBuilderDelegateAdapterService } from '../instance-ai-builder-delegate.adapter';
 import { InstanceAiSkillsAdapterService } from '../instance-ai-skills.adapter';
@@ -3215,6 +3217,7 @@ function createWorkflowAdapterForTests(overrides?: {
 	};
 	const mockWorkflowHistoryService = {
 		getVersion: vi.fn(),
+		updateVersionForUser: vi.fn(),
 	};
 	const mockEnterpriseWorkflowService = {
 		preventTampering: vi.fn(async (data: unknown) => data),
@@ -4720,6 +4723,7 @@ describe('createWorkflowAdapter', () => {
 		expect(mockWorkflowService.update).not.toHaveBeenCalled();
 		expect(mockWorkflowService.archive).toHaveBeenCalledWith(mockUser, 'wf-new', {
 			skipArchived: true,
+			source: 'n8n-ai',
 		});
 	});
 
@@ -4749,6 +4753,7 @@ describe('createWorkflowAdapter', () => {
 
 		expect(mockWorkflowService.archive).toHaveBeenCalledWith(mockUser, 'wf-new', {
 			skipArchived: true,
+			source: 'n8n-ai',
 		});
 		expect(mockAiBuilderTemporaryWorkflowRepository.unmark).toHaveBeenCalledWith('wf-new');
 	});
@@ -4773,6 +4778,7 @@ describe('createWorkflowAdapter', () => {
 		expect(mockWorkflowService.update).not.toHaveBeenCalled();
 		expect(mockWorkflowService.archive).toHaveBeenCalledWith(mockUser, 'wf-new', {
 			skipArchived: true,
+			source: 'n8n-ai',
 		});
 		expect(mockAiBuilderTemporaryWorkflowRepository.unmark).toHaveBeenCalledWith('wf-new');
 	});
@@ -5293,7 +5299,7 @@ describe('createWorkflowAdapter', () => {
 		expect(mockWorkflowService.archive).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'user-1' }),
 			'wf-new',
-			{ skipArchived: true },
+			{ skipArchived: true, source: 'n8n-ai' },
 		);
 		expect(mockAiBuilderTemporaryWorkflowRepository.unmark).toHaveBeenCalledWith('wf-new');
 	});
@@ -5359,6 +5365,7 @@ describe('createWorkflowAdapter', () => {
 			expect(mockWorkflowService.update).not.toHaveBeenCalled();
 			expect(mockWorkflowService.archive).toHaveBeenCalledWith(mockUser, 'wf-new', {
 				skipArchived: true,
+				source: 'n8n-ai',
 			});
 		});
 
@@ -5389,7 +5396,19 @@ describe('createWorkflowAdapter', () => {
 		});
 	});
 
-	it('unarchives a workflow', async () => {
+	it('archives a workflow as the Assistant', async () => {
+		const { adapter, mockWorkflowService } = createWorkflowAdapterForTests();
+
+		await adapter.archive('wf-1');
+
+		expect(mockWorkflowService.archive).toHaveBeenCalledWith(
+			expect.objectContaining({ id: 'user-1' }),
+			'wf-1',
+			{ skipArchived: true, source: 'n8n-ai' },
+		);
+	});
+
+	it('unarchives a workflow as the Assistant', async () => {
 		const { adapter, mockWorkflowService } = createWorkflowAdapterForTests();
 
 		await adapter.unarchive('wf-1');
@@ -5397,6 +5416,7 @@ describe('createWorkflowAdapter', () => {
 		expect(mockWorkflowService.unarchive).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'user-1' }),
 			'wf-1',
+			{ source: 'n8n-ai' },
 		);
 	});
 
@@ -5737,6 +5757,22 @@ describe('license-gated features', () => {
 			const { adapter } = createWorkflowAdapterForTests({ namedVersionsLicensed: false });
 
 			expect(adapter.updateVersion).toBeUndefined();
+		});
+
+		it('names the version as the Assistant', async () => {
+			const { adapter, mockWorkflowHistoryService, mockUser } = createWorkflowAdapterForTests({
+				namedVersionsLicensed: true,
+			});
+
+			await adapter.updateVersion?.('wf-1', 'v1', { name: 'Release' });
+
+			expect(mockWorkflowHistoryService.updateVersionForUser).toHaveBeenCalledWith(
+				mockUser,
+				'wf-1',
+				'v1',
+				{ name: 'Release' },
+				'n8n-ai',
+			);
 		});
 	});
 
@@ -6283,9 +6319,42 @@ function createRunAdapterForTests(
 	};
 }
 
+/** Runs `fn` inside an active tool call span and returns that span once it ends. */
+async function runInToolCallSpan(fn: () => Promise<unknown>) {
+	const otel = OtelTestProvider.create({ withContextManager: true });
+	try {
+		await trace.getTracer('test').startActiveSpan('execute_tool run_workflow', async (span) => {
+			try {
+				await fn();
+			} finally {
+				span.end();
+			}
+		});
+		const [span] = otel.getFinishedSpans();
+		return span;
+	} finally {
+		await otel.shutdown();
+	}
+}
+
 describe('createExecutionAdapter run()', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+	});
+
+	it('links the started execution to the active tool call span', async () => {
+		const { adapter } = createRunAdapterForTests(
+			{ id: 'wf-1', name: 'My workflow', nodes: [] },
+			{ execution: makeExecution({ status: 'success' }) },
+		);
+
+		const span = await runInToolCallSpan(async () => await adapter.run('wf-1'));
+
+		expect(span.attributes).toMatchObject({
+			'n8n.execution.id': 'exec-1',
+			'n8n.workflow.id': 'wf-1',
+		});
+		expect(span.events.map(({ name }) => name)).toEqual(['workflow execution started']);
 	});
 
 	it('names the trigger whose output the caller injected', async () => {
@@ -8585,6 +8654,18 @@ describe('createExecutionAdapter on engine v2', () => {
 			expect(auditCalls).toHaveLength(1);
 		});
 
+		it('links the engine v2 execution to the active tool call span', async () => {
+			const { adapter } = createV2Harness();
+
+			const span = await runInToolCallSpan(async () => await adapter.run('wf-1'));
+
+			expect(span.attributes).toMatchObject({
+				'n8n.execution.id': V2_ID,
+				'n8n.workflow.id': 'wf-1',
+			});
+			expect(span.events.map(({ name }) => name)).toEqual(['workflow execution started']);
+		});
+
 		it('waits for the end of the run without polling, and reads the result from the data plane', async () => {
 			const { adapter, reader, engineV2Runs, mockActiveExecutions, mockExecutionPersistence } =
 				createV2Harness({
@@ -9047,10 +9128,20 @@ describe('createExecutionAdapter on engine v2', () => {
 						finished: true,
 						createdAt: new Date('2026-01-01T00:00:00Z'),
 						startedAt: new Date('2026-01-01T00:00:00Z'),
+						stoppedAt: new Date('2026-01-01T00:01:00Z'),
+					},
+					{
+						id: 'exec-running',
+						workflowId: 'wf-1',
+						status: 'running',
+						mode: 'manual',
+						createdAt: new Date('2026-01-01T00:00:00Z'),
+						startedAt: new Date('2026-01-01T00:00:00Z'),
+						stoppedAt: null as never,
 					},
 				],
 				nextCursor: null,
-				count: 1,
+				count: 2,
 				estimated: false,
 			});
 
@@ -9060,7 +9151,14 @@ describe('createExecutionAdapter on engine v2', () => {
 				expect.objectContaining({ workflowId: 'wf-1', range: { limit: 5 } }),
 			);
 			expect(executions).toEqual([
-				expect.objectContaining({ id: V2_ID, workflowName: 'My workflow', status: 'success' }),
+				expect.objectContaining({
+					id: V2_ID,
+					workflowName: 'My workflow',
+					status: 'success',
+					startedAt: '2026-01-01T00:00:00.000Z',
+					finishedAt: '2026-01-01T00:01:00.000Z',
+				}),
+				expect.objectContaining({ id: 'exec-running', finishedAt: undefined }),
 			]);
 			expect(mockExecutionRepository.findManyByRangeQuery).not.toHaveBeenCalled();
 		});
@@ -11311,6 +11409,27 @@ describe('createContext: appService', () => {
 		expect(result).toMatchObject({ versionId: 'v2', types: '// Generated by n8n' });
 	});
 
+	it('describes a binding as the acting user with the update scope', async () => {
+		const { bindings } = mockAppsModule(true);
+		const { context, mockUser } = createDataTableAdapterForTests({ projectId: 'project-1' });
+		const workflow = { key: 'submit', kind: 'workflow' as const, workflowId: 'w1' };
+		bindings.describeBinding.mockResolvedValue({
+			...workflow,
+			name: 'Submit form',
+			published: true,
+			input: {},
+			output: {},
+		});
+
+		const result = await context.appService?.describeBinding(workflow);
+
+		expect(mockedUserHasScopes).toHaveBeenCalledWith(mockUser, ['app:update'], false, {
+			projectId: 'project-1',
+		});
+		expect(bindings.describeBinding).toHaveBeenCalledWith(mockUser, 'project-1', workflow);
+		expect(result).toEqual({ name: 'Submit form' });
+	});
+
 	it.each([
 		{ name: 'duplicate keys', baseVersionId: null, keys: ['submit', 'submit'] },
 		{ name: 'an invalid base version', baseVersionId: 'v1', keys: ['submit'] },
@@ -11334,10 +11453,15 @@ describe('createContext: appService', () => {
 			projectId: 'project-1',
 			branchReadOnly: true,
 		});
+		const workflow = { key: 'submit', kind: 'workflow' as const, workflowId: 'w1' };
 
+		await expect(context.appService?.describeBinding(workflow)).rejects.toThrow(
+			'Cannot modify apps on a protected instance.',
+		);
 		await expect(context.appService?.setBindings(APP_ID, null, [])).rejects.toThrow(
 			'Cannot modify apps on a protected instance.',
 		);
+		expect(bindings.describeBinding).not.toHaveBeenCalled();
 		expect(bindings.setBindings).not.toHaveBeenCalled();
 	});
 

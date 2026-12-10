@@ -18,20 +18,25 @@ n8n-cli login
 # Or configure directly
 n8n-cli config set-url https://my-instance.n8n.cloud
 n8n-cli config set-api-key n8n_api_...
+# Only if the instance sets a custom N8N_PUBLIC_API_ENDPOINT (default: api)
+n8n-cli config set-api-endpoint custom-api
 
 # Or use environment variables (no config file needed)
 export N8N_URL=https://my-instance.n8n.cloud
 export N8N_API_KEY=n8n_api_...
+# Only if the instance sets a custom N8N_PUBLIC_API_ENDPOINT (default: api)
+export N8N_PUBLIC_API_ENDPOINT=custom-api
 ```
 
 ## Global Flags
 
-Every command supports these flags:
+Every command except `login`, `logout`, `config` and `skill` supports these flags:
 
 | Flag | Short | Description |
 |------|-------|-------------|
 | `--url` | `-u` | Instance URL (overrides config/env) |
 | `--apiKey` | `-k` | API key (overrides config/env) |
+| `--api-endpoint` | | Public API path of the instance (default: `api`, overrides config/env) |
 | `--format` | `-f` | Output format: `table`, `json`, `id-only` |
 | `--json` | | Shorthand for `--format=json` |
 | `--jq` | | jq-style filter (implies `--json`), e.g. `'.[0].id'`, `'.[].name'` |
@@ -359,6 +364,11 @@ Key points:
   need it. Do not run `connect` before each command.
 - A project can have one environment for each direction. A direction without a
   project environment uses the instance environment.
+- `add-project` with a Promote environment commits the removal of the project
+  to the base branch of the instance Promote environment, when that repository
+  holds the project. The provider credentials need push access to that base
+  branch. When the Git host rejects the push, for example on a protected branch,
+  the link fails and nothing is saved. Other Git errors are those of a `promote`.
 - `apply` and `apply-continue` import nothing on exit code `3` (`source-changed`
   or `preview-changed`) or `4` (`blocked`). Check `$?`, or the `status` field in JSON output, before you
   read `counts`. With `--json`, a `blocked` result lists what is missing under

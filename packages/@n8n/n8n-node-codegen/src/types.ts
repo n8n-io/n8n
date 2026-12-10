@@ -19,7 +19,7 @@ export interface Schema {
 	[key: string]: unknown;
 }
 
-export type ParameterLocation = 'path' | 'query' | 'body' | 'wholeBody';
+export type ParameterLocation = 'path' | 'query' | 'header' | 'body' | 'wholeBody';
 
 export interface ApiParameter {
 	name: string;
@@ -60,7 +60,7 @@ export interface Spec {
 }
 
 export interface SpecOptions {
-	ignoredHeaderParameters: string[];
+	headerParameters: Partial<Record<string, string>>;
 	cursorParameter: string;
 	offsetParameter: string;
 	limitParameter: string;

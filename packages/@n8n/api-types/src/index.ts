@@ -6,9 +6,11 @@ export type * from './scaling';
 export type * from './process-internals';
 export * from './frontend-settings';
 export type * from './user';
+export type * from './service-accounts';
 export * from './consent';
 export type * from './api-keys';
 export type * from './community-node-types';
+export * from './oauth';
 export type * from './quick-connect';
 export * from './agents/index';
 export * from './skills/index';
@@ -168,6 +170,7 @@ export type { BannerName } from './schemas/banner-name.schema';
 export { ViewableMimeTypes } from './schemas/binary-data.schema';
 export { passwordSchema, createPasswordSchema } from './schemas/password.schema';
 export { n8nIdSchema } from './schemas/id.schema';
+export { isGeneratedWorkflowId, isValidSourceWorkflowId } from './schemas/workflow-id.schema';
 export {
 	agentExecutionIdParamSchema,
 	agentIdParamSchema,
@@ -183,6 +186,8 @@ export {
 	dataTableIdParamSchema,
 	executionIdParamSchema,
 	executionLimitPolicyIdParamSchema,
+	executionLimitPolicyScopeParamSchema,
+	type ExecutionLimitPolicyAssignableScope,
 	nodeTypePolicyIdParamSchema,
 	nodeTypePolicyScopeIdParamSchema,
 	folderIdParamSchema,
@@ -248,6 +253,7 @@ export type {
 } from './schemas/dependency-counts.schema';
 
 export type { ProjectType, ProjectIcon, ProjectRelation } from './schemas/project.schema';
+export { projectTypeSchema } from './schemas/project.schema';
 
 export {
 	isSourceControlledFileStatus,
@@ -354,6 +360,8 @@ export {
 export {
 	WorkflowPublicationStatusSchema,
 	type WorkflowPublicationStatus,
+	WorkflowPublicationDetailsSchema,
+	type WorkflowPublicationDetails,
 	WorkflowListPublicationStatusSchema,
 	type WorkflowListPublicationStatus,
 } from './schemas/workflow-publication-status.schema';
@@ -435,6 +443,7 @@ export {
 	buildCredentialDestinationGrantKey,
 	buildDataTablesSessionGrantKey,
 	buildOwnedDataTableGrantKey,
+	buildAppBindSessionGrantKey,
 	buildWorkflowActionSessionGrantKey,
 	buildWorkspaceSessionGrantKey,
 	buildCleanupTestExecutionsSessionGrantKey,
@@ -883,6 +892,14 @@ export type {
 	AssistantPreferenceCardEditResponse,
 } from './schemas/assistant-preference-cards.schema';
 
+export type {
+	AssistantUsageSummary,
+	AssistantUsageDay,
+	AssistantUsageResponse,
+	AssistantUsageUser,
+	AssistantUsageUsersResponse,
+} from './schemas/assistant-usage.schema';
+
 export {
 	assistantAgentTargetSchema,
 	assistantAgentPreviewSessionSchema,
@@ -1013,6 +1030,7 @@ export {
 
 export {
 	AGENT_EVALS_FLAG,
+	AGENTS_MODEL_COMPARISON_FLAG,
 	agentEvalColumnMappingSchema,
 	agentEvalRunStatusSchema,
 	agentEvalResultStatusSchema,
@@ -1081,6 +1099,35 @@ export type {
 	ApplyPreviewSuggestionOptions,
 	ApplyPreviewSuggestionResult,
 } from './schemas/agent-evals.schema';
+export {
+	goldCaseStateSchema,
+	GoldCaseStateDto,
+	modelRefSchema,
+	MODEL_COMPARISON_MAX_MODELS,
+	MODEL_COMPARISON_MAX_REPEATS,
+	MODEL_COMPARISON_MAX_RUNS,
+	MODEL_COMPARISON_MIN_REPEATS,
+	StartModelComparisonDto,
+	modelComparisonStatusSchema,
+	modelComparisonRunStatusSchema,
+	modelComparisonRunVerdictSchema,
+} from './schemas/agent-model-comparison.schema';
+export type {
+	GoldCaseState,
+	GoldCaseRecord,
+	ModelRef,
+	ModelComparisonStatus,
+	ModelComparisonRunStatus,
+	ModelComparisonRunVerdict,
+	SkippedCase,
+	ModelComparisonEstimate,
+	ModelAggregate,
+	ModelAggregateDelta,
+	ModelComparisonCaseRun,
+	ModelComparisonCaseRow,
+	ModelComparisonReport,
+	ModelComparisonSummary,
+} from './schemas/agent-model-comparison.schema';
 
 export {
 	aiInsightsStatusSchema,
@@ -1205,14 +1252,11 @@ export {
 	type ScimTransferTargetsResponse,
 } from './schemas/scim-config.schema';
 export {
-	DEFAULT_EXECUTION_LIMIT_SETTINGS,
 	EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING,
 	EXECUTION_LIMIT_PERIOD_UNITS,
 	executionLimitMaxExecutionsSchema,
 	executionLimitPeriodUnitSchema,
-	executionLimitSettingsSchema,
 	type ExecutionLimitPeriodUnit,
-	type ExecutionLimitSettings,
 } from './schemas/execution-limit-settings.schema';
 
 export {

@@ -3,9 +3,11 @@
  *
  * Modes (selected via `MERGE_QUEUE_GUARD_MODE`):
  *   - `notify`   (util-notify-merge-queue-removal.yml, pull_request: [dequeued]):
- *                Classifies CI_FAILURE as head-of-chain vs collateral, updates one sticky
- *                PR comment with failing job links and strike count, re-requests Merge Queue
- *                Guard at strike >= 2, and optionally notifies an internal webhook.
+ *                Classifies CI_FAILURE as head-of-chain vs collateral, diagnoses
+ *                BRANCH_PROTECTIONS removals, replaces the previous PR comment with a
+ *                fresh comment at the bottom of the PR carrying failing job links and
+ *                strike count, re-requests Merge Queue Guard at strike >= 2, and
+ *                optionally notifies an internal webhook.
  *   - `check`    (ci-pr-quality.yml, Merge Queue Guard):
  *                Fails when the PR's current head SHA has >= 2 head-of-chain merge-queue
  *                strikes and no newer `/merge-queue-override <reason>` from a maintainer.
@@ -22,6 +24,9 @@ export const OVERRIDE_COMMAND = '/merge-queue-override';
 export const CHECK_NAME = 'Merge Queue Guard';
 
 const WRITE_PERMISSIONS = new Set(['admin', 'write', 'maintain']);
+const PASSING_CHECK_CONCLUSIONS = new Set(['success', 'neutral', 'skipped']);
+const MAX_LISTED_CHECKS = 10;
+const MAX_REVIEW_THREAD_PAGES = 10;
 const ROLLUP_JOB_RE = /^(?:Required Checks|Required PR Quality Checks|Unit tests \/ Unit tests)$/i;
 const MQ_BRANCH_RE = /^gh-readonly-queue\/.+\/pr-(\d+)-([0-9a-f]{40})$/;
 const MARKER_RE =
@@ -201,8 +206,160 @@ export async function findValidOverride(comments, { since, getPermission }) {
 	return null;
 }
 
+function formatAlert(kind, content) {
+	const quoted = content
+		.split('\n')
+		.map((line) => (line.length > 0 ? `> ${line}` : '>'))
+		.join('\n');
+	return `> [!${kind}]\n${quoted}`;
+}
+
+function matchesRunId(url, runId) {
+	if (!url || !runId) return false;
+	const needle = `/actions/runs/${runId}`;
+	const idx = url.indexOf(needle);
+	if (idx === -1) return false;
+	const nextChar = url[idx + needle.length];
+	return nextChar === undefined || nextChar === '/' || nextChar === '?' || nextChar === '#';
+}
+
+function isNewerCheckRun(candidate, current) {
+	if (
+		typeof candidate.id === 'number' &&
+		typeof current.id === 'number' &&
+		candidate.id !== current.id
+	) {
+		return candidate.id > current.id;
+	}
+	const candidateTime = Date.parse(candidate.completed_at || candidate.started_at || 0) || 0;
+	const currentTime = Date.parse(current.completed_at || current.started_at || 0) || 0;
+	return candidateTime >= currentTime;
+}
+
 /**
- * Build the sticky merge-queue removal PR comment.
+ * Derive concrete unmet branch-protection requirements from PR state and head check runs.
+ *
+ * @param {{
+ *   prState?: {
+ *     isDraft?: boolean | null,
+ *     mergeable?: string | null,
+ *     mergeStateStatus?: string | null,
+ *     reviewDecision?: string | null,
+ *     unresolvedReviewThreads?: number,
+ *     reviewThreadsTruncated?: boolean,
+ *   } | null,
+ *   checkRuns?: Array<{
+ *     id?: number,
+ *     name?: string,
+ *     status?: string | null,
+ *     conclusion?: string | null,
+ *     html_url?: string | null,
+ *     details_url?: string | null,
+ *     started_at?: string | null,
+ *     completed_at?: string | null,
+ *   }>,
+ *   currentRunId?: string | number | null,
+ * }} [input]
+ * @returns {string[]}
+ */
+export function extractBranchProtectionIssues({
+	prState = null,
+	checkRuns = [],
+	currentRunId = null,
+} = {}) {
+	const issues = [];
+
+	if (prState) {
+		if (prState.isDraft || prState.mergeStateStatus === 'DRAFT') {
+			issues.push('PR is marked as a draft (mark it ready for review).');
+		}
+		if (prState.mergeable === 'CONFLICTING' || prState.mergeStateStatus === 'DIRTY') {
+			issues.push('PR has merge conflicts with the base branch.');
+		}
+		if (prState.mergeStateStatus === 'BEHIND') {
+			issues.push('PR branch is behind the base branch (update or rebase on the base branch).');
+		}
+		if (prState.reviewDecision === 'CHANGES_REQUESTED') {
+			issues.push('Changes requested by a reviewer (address or dismiss requested changes).');
+		} else if (prState.reviewDecision === 'REVIEW_REQUIRED') {
+			issues.push(
+				'Required review approval is missing (including any required code owner reviews).',
+			);
+		}
+	}
+
+	const latestByName = new Map();
+	for (const run of checkRuns) {
+		if (!run?.name) continue;
+		if (matchesRunId(run.html_url, currentRunId) || matchesRunId(run.details_url, currentRunId)) {
+			continue;
+		}
+		const prev = latestByName.get(run.name);
+		if (!prev || isNewerCheckRun(run, prev)) {
+			latestByName.set(run.name, run);
+		}
+	}
+
+	const failingChecks = [];
+	const pendingChecks = [];
+	for (const run of latestByName.values()) {
+		if (run.status !== 'completed') {
+			pendingChecks.push(run);
+		} else if (run.conclusion && !PASSING_CHECK_CONCLUSIONS.has(run.conclusion)) {
+			failingChecks.push(run);
+		}
+	}
+
+	const formatCheckList = (runs, stateField) => {
+		const nonRollup = runs.filter((r) => !ROLLUP_JOB_RE.test(r.name));
+		const display = nonRollup.length > 0 ? nonRollup : runs;
+		const shown = display.slice(0, MAX_LISTED_CHECKS).map((r) => {
+			const label = r.html_url ? `[${r.name}](${r.html_url})` : `\`${r.name}\``;
+			const detail = r[stateField];
+			return detail ? `${label} (\`${detail}\`)` : label;
+		});
+		const overflow = display.length - shown.length;
+		const suffix = overflow > 0 ? ` (+${overflow} more)` : '';
+		return { count: display.length, text: `${shown.join(', ')}${suffix}` };
+	};
+
+	if (failingChecks.length > 0) {
+		const { count, text } = formatCheckList(failingChecks, 'conclusion');
+		issues.push(`${count === 1 ? 'Failing check' : 'Failing checks'}: ${text}`);
+	}
+
+	if (pendingChecks.length > 0) {
+		const { count, text } = formatCheckList(pendingChecks, 'status');
+		issues.push(`${count === 1 ? 'Pending check' : 'Pending checks'}: ${text}`);
+	}
+
+	if (issues.length === 0 && prState) {
+		if ((prState.unresolvedReviewThreads ?? 0) > 0) {
+			const count = prState.unresolvedReviewThreads;
+			const noun = count === 1 ? 'conversation' : 'conversations';
+			issues.push(
+				prState.reviewThreadsTruncated
+					? `At least ${count} unresolved review ${noun} (not all review threads were checked).`
+					: `${count} unresolved review ${noun}.`,
+			);
+		} else if (prState.mergeStateStatus === 'BLOCKED') {
+			issues.push(
+				prState.reviewThreadsTruncated
+					? 'Blocked by a branch protection rule or ruleset (`mergeStateStatus: BLOCKED`; not all review threads were checked for unresolved conversations).'
+					: 'Blocked by a branch protection rule or ruleset (`mergeStateStatus: BLOCKED`).',
+			);
+		} else if (prState.mergeStateStatus === 'UNSTABLE') {
+			issues.push(
+				'One or more status checks failed or are pending (`mergeStateStatus: UNSTABLE`).',
+			);
+		}
+	}
+
+	return issues;
+}
+
+/**
+ * Build the merge-queue removal PR comment.
  *
  * @param {{
  *   reason: string,
@@ -211,6 +368,7 @@ export async function findValidOverride(comments, { since, getPermission }) {
  *   strikeAt?: string | null,
  *   diagnosis: ReturnType<typeof classifyMergeQueueFailure>,
  *   failingJobs: ReturnType<typeof extractFailingJobs>,
+ *   branchProtectionIssues?: string[],
  *   timestamp?: string,
  * }} input
  */
@@ -221,10 +379,25 @@ export function formatRemovalComment({
 	strikeAt = null,
 	diagnosis,
 	failingJobs,
+	branchProtectionIssues = [],
 	timestamp = new Date().toISOString(),
 }) {
 	const marker = formatRemovalMarker({ sha: headSha, strikes, strikeAt });
 	const shortSha = headSha.slice(0, 7);
+
+	if (reason === 'BRANCH_PROTECTIONS') {
+		const details =
+			branchProtectionIssues.length > 0
+				? `Unmet requirements:\n${branchProtectionIssues.map((issue) => `- ${issue}`).join('\n')}\n\nResolve the issue and re-queue when ready.`
+				: 'Could not identify the specific unmet rule. Check the PR merge box for required reviews, failing or pending checks, or other branch protection rules, then re-queue when ready.';
+		const alert = formatAlert(
+			'WARNING',
+			`**Removed from merge queue: branch protection requirements not met**\n\n` +
+				`This PR was removed from the merge queue (reason: \`${reason}\`, last at ${timestamp}).\n\n` +
+				details,
+		);
+		return `${marker}\n\n${alert}`;
+	}
 
 	if (reason !== 'CI_FAILURE') {
 		return (
@@ -255,23 +428,26 @@ export function formatRemovalComment({
 		const jobSection = jobLines.length > 0 ? `\n\nFailing jobs:\n${jobLines.join('\n')}` : '';
 
 		if (strikes >= STRIKE_LIMIT) {
-			return (
-				`${marker}\n` +
-				`### Merge queue blocked on \`${shortSha}\` (${strikes} head-of-chain CI failures)\n\n` +
-				`This PR failed at the **head of the merge queue** ${strikes} times on the same commit (${runLink}, last at ${timestamp}). ` +
-				`\`${CHECK_NAME}\` will block re-queueing this commit to avoid evicting PRs stacked behind it.${jobSection}\n\n` +
-				`**How to unblock:**\n` +
-				`- Merge or rebase \`master\` and push a fix (clears the block automatically).\n` +
-				`- If this was broken \`master\` or a CI outage, comment \`${OVERRIDE_COMMAND} <reason>\` (write access required).`
+			const alert = formatAlert(
+				'CAUTION',
+				`**Merge queue blocked on \`${shortSha}\` (${strikes} head-of-chain CI failures)**\n\n` +
+					`This PR failed at the **head of the merge queue** ${strikes} times on the same commit (${runLink}, last at ${timestamp}). ` +
+					`\`${CHECK_NAME}\` will block re-queueing this commit to avoid evicting PRs stacked behind it.${jobSection}\n\n` +
+					`**How to unblock:**\n` +
+					`- Merge or rebase \`master\` and push a fix (clears the block automatically).\n` +
+					`- If this was broken \`master\` or a CI outage, comment \`${OVERRIDE_COMMAND} <reason>\` (write access required).`,
 			);
+			return `${marker}\n\n${alert}`;
 		}
 
-		return (
-			`${marker}\n` +
-			`This PR failed at the **head of the merge queue** on \`${shortSha}\` (${runLink}, last at ${timestamp}).${jobSection}\n\n` +
-			`Merge or rebase \`master\` and push a fix before re-queueing. ` +
-			`A second head-of-chain failure on \`${shortSha}\` will block re-queueing until a new commit is pushed or overridden.`
+		const alert = formatAlert(
+			'WARNING',
+			`**Removed from merge queue: head-of-chain CI failure on \`${shortSha}\`**\n\n` +
+				`This PR failed at the **head of the merge queue** on \`${shortSha}\` (${runLink}, last at ${timestamp}).${jobSection}\n\n` +
+				`Merge or rebase \`master\` and push a fix before re-queueing. ` +
+				`A second head-of-chain failure on \`${shortSha}\` will block re-queueing until a new commit is pushed or overridden.`,
 		);
+		return `${marker}\n\n${alert}`;
 	}
 
 	return (
@@ -352,6 +528,178 @@ async function sendStrikeWebhook(payload, { url, token }) {
 	}
 }
 
+const PR_PROTECTION_STATE_QUERY = `
+	query ($owner: String!, $repo: String!, $prNumber: Int!, $after: String) {
+		repository(owner: $owner, name: $repo) {
+			pullRequest(number: $prNumber) {
+				isDraft
+				mergeable
+				mergeStateStatus
+				reviewDecision
+				reviewThreads(first: 100, after: $after) {
+					pageInfo {
+						hasNextPage
+						endCursor
+					}
+					nodes {
+						isResolved
+					}
+				}
+			}
+		}
+	}
+`;
+
+const PR_REVIEW_THREADS_PAGE_QUERY = `
+	query ($owner: String!, $repo: String!, $prNumber: Int!, $after: String!) {
+		repository(owner: $owner, name: $repo) {
+			pullRequest(number: $prNumber) {
+				reviewThreads(first: 100, after: $after) {
+					pageInfo {
+						hasNextPage
+						endCursor
+					}
+					nodes {
+						isResolved
+					}
+				}
+			}
+		}
+	}
+`;
+
+function findMarkerComments(comments) {
+	return comments.filter(
+		(c) => c.user?.login === 'github-actions[bot]' && c.body?.includes(MARKER_PREFIX),
+	);
+}
+
+async function fetchPrProtectionState(octokit, owner, repo, prNumber) {
+	if (typeof octokit.graphql === 'function') {
+		try {
+			const firstResult = await octokit.graphql(PR_PROTECTION_STATE_QUERY, {
+				owner,
+				repo,
+				prNumber,
+				after: null,
+			});
+			const prNode = firstResult?.repository?.pullRequest;
+			if (prNode) {
+				let connection = prNode.reviewThreads;
+				let unresolvedReviewThreads = (connection?.nodes ?? []).filter(
+					(t) => t && !t.isResolved,
+				).length;
+				let reviewThreadsTruncated = false;
+
+				let page = 1;
+				while (connection?.pageInfo?.hasNextPage) {
+					const endCursor = connection.pageInfo.endCursor;
+					if (!endCursor || page >= MAX_REVIEW_THREAD_PAGES) {
+						reviewThreadsTruncated = true;
+						break;
+					}
+					page += 1;
+					try {
+						const nextResult = await octokit.graphql(PR_REVIEW_THREADS_PAGE_QUERY, {
+							owner,
+							repo,
+							prNumber,
+							after: endCursor,
+						});
+						connection = nextResult?.repository?.pullRequest?.reviewThreads;
+						if (!connection) {
+							reviewThreadsTruncated = true;
+							break;
+						}
+						unresolvedReviewThreads += (connection.nodes ?? []).filter(
+							(t) => t && !t.isResolved,
+						).length;
+					} catch (error) {
+						console.warn(
+							`Failed to paginate PR review threads via GraphQL (non-fatal): ${error.message}`,
+						);
+						reviewThreadsTruncated = true;
+						break;
+					}
+				}
+
+				return {
+					isDraft: Boolean(prNode.isDraft),
+					mergeable: prNode.mergeable ?? null,
+					mergeStateStatus: prNode.mergeStateStatus ?? null,
+					reviewDecision: prNode.reviewDecision ?? null,
+					unresolvedReviewThreads,
+					reviewThreadsTruncated,
+				};
+			}
+		} catch (error) {
+			console.warn(
+				`Failed to query PR branch protection state via GraphQL (non-fatal): ${error.message}`,
+			);
+		}
+	}
+
+	if (typeof octokit.rest?.pulls?.get === 'function') {
+		try {
+			const { data } = await octokit.rest.pulls.get({
+				owner,
+				repo,
+				pull_number: prNumber,
+			});
+			return {
+				isDraft: Boolean(data.draft),
+				mergeable:
+					data.mergeable === false ? 'CONFLICTING' : data.mergeable === true ? 'MERGEABLE' : null,
+				mergeStateStatus: data.mergeable_state ? data.mergeable_state.toUpperCase() : null,
+				reviewDecision: null,
+				unresolvedReviewThreads: 0,
+				reviewThreadsTruncated: false,
+			};
+		} catch (error) {
+			console.warn(`Failed to fetch PR state via REST (non-fatal): ${error.message}`);
+		}
+	}
+
+	return null;
+}
+
+async function fetchBranchProtectionIssues({
+	octokit,
+	owner,
+	repo,
+	prNumber,
+	headSha,
+	currentRunId = process.env.GITHUB_RUN_ID || null,
+}) {
+	const [prState, checkRuns] = await Promise.all([
+		fetchPrProtectionState(octokit, owner, repo, prNumber),
+		(async () => {
+			if (typeof octokit.rest?.checks?.listForRef !== 'function') return [];
+			const runs = [];
+			try {
+				for (let page = 1; page <= 5; page += 1) {
+					const { data } = await octokit.rest.checks.listForRef({
+						owner,
+						repo,
+						ref: headSha,
+						filter: 'latest',
+						per_page: 100,
+						page,
+					});
+					const batch = data?.check_runs ?? [];
+					runs.push(...batch);
+					if (batch.length < 100) break;
+				}
+			} catch (error) {
+				console.warn(`Failed to fetch check runs for ${headSha} (non-fatal): ${error.message}`);
+			}
+			return runs;
+		})(),
+	]);
+
+	return extractBranchProtectionIssues({ prState, checkRuns, currentRunId });
+}
+
 export async function runNotify({
 	octokit,
 	owner,
@@ -361,10 +709,12 @@ export async function runNotify({
 	webhookUrl,
 	webhookToken,
 	now = new Date().toISOString(),
+	currentRunId = process.env.GITHUB_RUN_ID || null,
 }) {
 	const headSha = pr.head.sha;
 	let diagnosis = { kind: 'unknown' };
 	let failingJobs = [];
+	let branchProtectionIssues = [];
 
 	if (reason === 'CI_FAILURE') {
 		const {
@@ -388,6 +738,15 @@ export async function runNotify({
 			});
 			failingJobs = extractFailingJobs(jobs);
 		}
+	} else if (reason === 'BRANCH_PROTECTIONS') {
+		branchProtectionIssues = await fetchBranchProtectionIssues({
+			octokit,
+			owner,
+			repo,
+			prNumber: pr.number,
+			headSha,
+			currentRunId,
+		});
 	}
 
 	const comments = await octokit.paginate(octokit.rest.issues.listComments, {
@@ -396,9 +755,8 @@ export async function runNotify({
 		issue_number: pr.number,
 		per_page: 100,
 	});
-	const existing = comments.find(
-		(c) => c.user?.login === 'github-actions[bot]' && c.body?.includes(MARKER_PREFIX),
-	);
+	const existingComments = findMarkerComments(comments);
+	const existing = existingComments.at(-1);
 
 	const effectiveKind = reason === 'CI_FAILURE' ? diagnosis.kind : 'unknown';
 	const { strikes, strikeAt } = nextStrikeState(existing?.body, headSha, effectiveKind, now);
@@ -409,11 +767,37 @@ export async function runNotify({
 		strikeAt,
 		diagnosis,
 		failingJobs,
+		branchProtectionIssues,
 		timestamp: now,
 	});
 
+	// Create the fresh comment before deleting older marker comments so a failed
+	// createComment can never erase the strike state.
 	if (existing) {
-		await octokit.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+		let created = false;
+		try {
+			await octokit.rest.issues.createComment({ owner, repo, issue_number: pr.number, body });
+			created = true;
+		} catch (error) {
+			console.warn(
+				`Failed to post fresh merge-queue comment; falling back to updateComment on ${existing.id}: ${error.message}`,
+			);
+			await octokit.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+		}
+
+		if (created) {
+			for (const prev of existingComments) {
+				try {
+					await octokit.rest.issues.deleteComment({ owner, repo, comment_id: prev.id });
+				} catch (error) {
+					if (error?.status !== 404) {
+						console.warn(
+							`Failed to delete previous merge-queue comment ${prev.id} (non-fatal): ${error.message}`,
+						);
+					}
+				}
+			}
+		}
 	} else {
 		await octokit.rest.issues.createComment({ owner, repo, issue_number: pr.number, body });
 	}
@@ -449,9 +833,7 @@ export async function runCheck({ octokit, owner, repo, prNumber, headSha }) {
 		issue_number: prNumber,
 		per_page: 100,
 	});
-	const sticky = comments.find(
-		(c) => c.user?.login === 'github-actions[bot]' && c.body?.includes(MARKER_PREFIX),
-	);
+	const sticky = findMarkerComments(comments).at(-1);
 	const marker = parseRemovalMarker(sticky?.body);
 
 	if (!marker || marker.sha !== headSha || marker.strikes < STRIKE_LIMIT) {

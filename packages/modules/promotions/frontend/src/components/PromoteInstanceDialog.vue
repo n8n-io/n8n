@@ -9,8 +9,8 @@ import {
 	N8nDialogFooter,
 	N8nDialogHeader,
 	N8nDialogTitle,
-	N8nIcon,
 	N8nLink,
+	N8nSpinner,
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
@@ -105,12 +105,6 @@ const dialogTitle = computed(() =>
 			}),
 );
 
-const ariaDescription = computed(() => {
-	if (result.value) return dialogTitle.value;
-	const text = i18n.baseText('settings.promotions.promote.dialog.ariaDescription');
-	return unresolved.value.length > 0 ? `${text} ${lead.value}` : text;
-});
-
 // The server pushes a new branch when "Require approval" is "Always required", whatever the
 // environment setting is. Undefined while that setting is unknown.
 const createsBranch = computed(() =>
@@ -119,18 +113,27 @@ const createsBranch = computed(() =>
 
 const bodyText = computed(() => {
 	if (createsBranch.value === undefined) {
-		return i18n.baseText('settings.promotions.promote.dialog.body.remote');
+		return i18n.baseText('settings.promotions.promote.dialog.body.remote', {
+			interpolate: { environment: props.environmentName },
+		});
 	}
 	if (props.providerType === 'gitlab' && createsBranch.value) {
 		return i18n.baseText('settings.promotions.promote.dialog.body.mergeRequest', {
-			interpolate: { branch: props.baseBranchName },
+			interpolate: { environment: props.environmentName, branch: props.baseBranchName },
 		});
 	}
 	return createsBranch.value
-		? i18n.baseText('settings.promotions.promote.dialog.body.newBranch')
+		? i18n.baseText('settings.promotions.promote.dialog.body.newBranch', {
+				interpolate: { environment: props.environmentName },
+			})
 		: i18n.baseText('settings.promotions.promote.dialog.body.toBranch', {
-				interpolate: { branch: props.baseBranchName },
+				interpolate: { environment: props.environmentName, branch: props.baseBranchName },
 			});
+});
+
+const ariaDescription = computed(() => {
+	if (result.value) return dialogTitle.value;
+	return unresolved.value.length > 0 ? `${bodyText.value} ${lead.value}` : bodyText.value;
 });
 
 const mergeRequestUrl = computed(() => httpUrl(result.value?.review?.webUrl));
@@ -243,7 +246,7 @@ async function submit() {
 						role="status"
 					>
 						<div v-if="isChecking" :class="$style.checking" data-test-id="promote-check-loading">
-							<N8nIcon icon="loader-circle" size="small" color="text-light" spin />
+							<N8nSpinner type="dots" size="small" />
 							<N8nText size="small" color="text-light">
 								{{ i18n.baseText('settings.promotions.promote.dialog.missing.checking') }}
 							</N8nText>
@@ -355,6 +358,7 @@ async function submit() {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
+	color: var(--text-color--subtler);
 }
 
 .missing {

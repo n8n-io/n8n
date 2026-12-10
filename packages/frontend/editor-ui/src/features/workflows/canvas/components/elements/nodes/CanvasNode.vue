@@ -320,7 +320,7 @@ function onUpdateClass({ className, add = true }: CanvasNodeEventBusEvents['upda
 
 const id = toRef(props, 'id');
 const data = toRef(props, 'data');
-const label = toRef(props, 'label');
+const label = computed(() => props.data.label);
 const selected = toRef(props, 'selected');
 const readOnly = toRef(props, 'readOnly');
 

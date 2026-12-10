@@ -6,7 +6,7 @@ export * from './plugin';
 export * from './types';
 export * from './utils';
 export * from './directives';
-export { isIconOrEmoji, type IconOrEmoji } from './components/N8nIconPicker/types';
+export { isIconOrEmoji, type IconOrEmoji } from './utils/iconOrEmoji';
 export { IconBodyLoaderKey, useInjectIconBodyLoader } from './composables/useIconBodyLoader';
 export type { IconBodyLoader } from './composables/useIconBodyLoader';
 export { useResizablePanel } from './composables/useResizablePanel';
@@ -22,6 +22,13 @@ export { default as N8nSelect2Item } from './v2/components/Select/SelectItem.vue
 export type * from './v2/components/Select/Select.types';
 export { default as N8nCheckbox } from './v2/components/Checkbox/Checkbox.vue';
 export type * from './v2/components/Checkbox/Checkbox.types';
+export {
+	N8nForm,
+	N8nFormSection,
+	N8nFormField,
+	N8nFormFieldGroup,
+} from './v2/components/Form';
+export type * from './v2/components/Form/Form.types';
 export type {
 	PaginationEmits,
 	PaginationProps,
