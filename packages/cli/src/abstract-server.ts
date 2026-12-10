@@ -83,10 +83,6 @@ export abstract class AbstractServer {
 
 	protected testWebhooksEnabled = false;
 
-	/** The paths that the root-level controllers registered in `configure()`. */
-	// Stryker disable next-line ArrayDeclaration: a sample path here warns only when an endpoint path equals it
-	protected rootPaths: string[] = [];
-
 	private fullyReady = false;
 
 	constructor() {
@@ -134,6 +130,14 @@ export abstract class AbstractServer {
 				conflicts.map((conflict) => `  - ${conflict}`).join('\n') +
 				'\nChange one of these environment variables so that no path is equal to, or starts with, another path.',
 		);
+	}
+
+	/**
+	 * The webhook routes that `start()` registers before `configure()` take the requests of
+	 * the root-level controller routes under them.
+	 */
+	protected warnAboutHiddenRootPaths(rootPaths: string[]) {
+		this.warnAboutEndpointPathConflicts(findRootPathConflicts(this.globalConfig, rootPaths));
 	}
 
 	async configure(): Promise<void> {
@@ -410,9 +414,6 @@ export abstract class AbstractServer {
 		this.app.use(bodyParser);
 
 		await this.configure();
-
-		// The webhook routes registered above take the requests of the controller routes under them.
-		this.warnAboutEndpointPathConflicts(findRootPathConflicts(this.globalConfig, this.rootPaths));
 
 		if (!inTest) {
 			this.logger.info(`Version: ${N8N_VERSION}`);

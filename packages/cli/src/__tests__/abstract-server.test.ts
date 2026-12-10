@@ -38,11 +38,7 @@ mockApp.use.mockReturnValue(mockApp);
 
 vi.mock('express', async () => ({ __esModule: true, default: () => mockApp }));
 
-class TestServer extends AbstractServer {
-	async configure() {
-		this.rootPaths = ['/mcp-server/http'];
-	}
-}
+class TestServer extends AbstractServer {}
 
 describe('AbstractServer', () => {
 	const moduleRegistry = mock<ModuleRegistry>({ eligibleModules: [] });
@@ -257,11 +253,16 @@ describe('AbstractServer', () => {
 			);
 		});
 
-		it('warns at start when a webhook-style path hides a root-level controller route', async () => {
+		it('does not warn when no webhook-style path hides a root-level controller route', () => {
+			testServer['warnAboutHiddenRootPaths'](['/mcp-server/http']);
+
+			expect(logger.warn).not.toHaveBeenCalled();
+		});
+
+		it('warns when a webhook-style path hides a root-level controller route', () => {
 			globalConfig.endpoints.mcp = 'mcp-server';
 
-			await testServer.init();
-			await testServer.start();
+			testServer['warnAboutHiddenRootPaths'](['/mcp-server/http']);
 
 			expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
 				'Some endpoint paths overlap. Requests to one of these paths can reach the wrong handler and fail with a 404.\n' +
