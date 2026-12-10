@@ -295,7 +295,6 @@ export class SkillSourceService {
 					revision: null,
 					skills: [] as T[],
 					truncated: false,
-					tooDeep: false,
 				};
 			}
 			const discovered = await this.discoverAll(source);
