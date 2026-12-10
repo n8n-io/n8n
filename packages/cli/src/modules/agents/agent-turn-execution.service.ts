@@ -41,11 +41,7 @@ import {
 } from './agent-execution.service';
 import { ExecutionRecorder } from './execution-recorder';
 import type { ToolRegistry } from './tool-registry';
-<<<<<<< HEAD
-=======
-import { withChatScope } from '../mcp-guard/chat-scope';
 import { withAgentAccount } from './utils/run-operation-context';
->>>>>>> 27bba3f6 (feat(core): Run a published agent as its service account (#46905))
 import { streamAgentChunks } from './utils/agent-stream';
 import { MAX_ITERATIONS_STOPPED_MESSAGE } from './utils/fatal-session-outcome';
 import { createAttributionTracker } from './utils/mcp-attribution';
