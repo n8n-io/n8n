@@ -5,17 +5,9 @@ import {
 	type AgentChatAccessEntry,
 	type AgentSlackIntegrationSettings,
 } from '@n8n/api-types';
-import {
-	N8nButton,
-	N8nIcon,
-	N8nSettingsRow,
-	N8nSettingsRowGroup,
-	N8nSwitch,
-	N8nText,
-} from '@n8n/design-system';
+import { N8nSettingsRow, N8nSettingsRowGroup, N8nSwitch, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 
-import AgentPillField from '@/features/agents/components/AgentPillField.vue';
 import AgentSlackAccessMenu from './AgentSlackAccessMenu.vue';
 import AgentIntegrationCredentialConnection from '../../components/AgentIntegrationCredentialConnection.vue';
 import AgentChannelSlackManagedSettings from '../../components/AgentChannelSlackManagedSettings.vue';
@@ -38,13 +30,7 @@ const savedSlackSettings = computed(
 );
 const onlyRespondWhenMentioned = ref(false);
 const chatAllowlist = ref<AgentSlackIntegrationSettings['chatAllowlist']>();
-const chatAccessLabel = computed(() =>
-	i18n.baseText(
-		chatAllowlist.value === undefined
-			? 'agents.channels.slack.settings.chatAccessAnyone'
-			: 'agents.channels.slack.settings.chatAccessRestricted',
-	),
-);
+const chatAccessLabel = i18n.baseText('agents.channels.slack.settings.chatAccess');
 const matchesSavedCredential = computed(
 	() => Boolean(credentialId.value) && credentialId.value === props.savedCredentialId,
 );
@@ -53,40 +39,24 @@ const recipientKindByAccessKind = {
 	conversation: 'channel',
 	identity: 'user',
 } as const satisfies Record<AgentChatAccessEntry['kind'], 'channel' | 'user'>;
-const recipientIcons = { channel: 'hash', user: 'user' } as const;
-const selectedRecipients = computed(() =>
-	(chatAllowlist.value ?? []).map(({ id, kind, name }) => ({
-		id,
-		kind: recipientKindByAccessKind[kind],
-		name,
-	})),
-);
-const accessPills = computed(() =>
-	matchesSavedCredential.value
-		? selectedRecipients.value.map(({ id, kind, name }) => ({
-				value: `${accessKindByRecipientKind[kind]}:${id}`,
-				label: kind === 'channel' ? name.replace(/^#/, '') : name,
-				icon: recipientIcons[kind],
-			}))
-		: [],
-);
-
-function selectRecipient({
-	id,
-	kind: recipientKind,
-	name,
-}: (typeof selectedRecipients.value)[number]) {
-	if (!matchesSavedCredential.value) return;
-	const kind = accessKindByRecipientKind[recipientKind];
-	const allowlist = chatAllowlist.value ?? [];
-	if (allowlist.some((entry) => entry.id === id && entry.kind === kind)) return;
-	chatAllowlist.value = [...allowlist, { id, kind, name: name || id }];
-}
-
-function removeRecipient(value: string) {
-	const remaining = chatAllowlist.value?.filter(({ id, kind }) => `${kind}:${id}` !== value);
-	chatAllowlist.value = remaining?.length ? remaining : undefined;
-}
+const selectedRecipients = computed({
+	get: () => {
+		if (!matchesSavedCredential.value) return chatAllowlist.value ? [] : undefined;
+		return chatAllowlist.value?.map(({ id, kind, name }) => ({
+			id,
+			kind: recipientKindByAccessKind[kind],
+			name,
+		}));
+	},
+	set: (recipients) => {
+		if (!matchesSavedCredential.value) return;
+		chatAllowlist.value = recipients?.map(({ id, kind, name }) => ({
+			id,
+			kind: accessKindByRecipientKind[kind],
+			name: name || id,
+		}));
+	},
+});
 watch(
 	savedSlackSettings,
 	(settings) => {
@@ -117,6 +87,9 @@ const validationError = computed(() =>
 );
 const loading = computed(
 	() => props.loading || props.runtime.loading.value || props.runtime.settingsLoading.value,
+);
+const accessDisabled = computed(
+	() => props.disabled || loading.value || !props.agentId || !matchesSavedCredential.value,
 );
 
 async function beforeSave() {
@@ -182,51 +155,22 @@ defineExpose({ currentSettings, validationError, loading, beforeSave });
 				>
 					<slot name="additionalSettings" />
 				</N8nSettingsRow>
-				<N8nSettingsRow layout="custom" :show-divider="false" :class="$style.accessRow">
+				<N8nSettingsRow layout="custom" :show-divider="false">
 					<AgentFormSettingRow
-						:class="$style.accessSetting"
+						layout="vertical"
 						control-id="slack-chat-access-picker"
-						:title="i18n.baseText('agents.channels.slack.settings.chatAccess')"
+						:title="chatAccessLabel"
 						:description="i18n.baseText('agents.channels.slack.settings.chatAccessHint')"
 					>
 						<AgentSlackAccessMenu
+							v-model="selectedRecipients"
 							:project-id="projectId"
 							:agent-id="agentId"
 							:credential-id="credentialId"
-							:unrestricted="chatAllowlist === undefined"
-							:excluded-recipients="selectedRecipients"
-							:disabled="disabled || loading || !agentId || !matchesSavedCredential"
-							@select="selectRecipient"
-							@allow-anyone="chatAllowlist = undefined"
-						>
-							<template #trigger>
-								<N8nButton
-									id="slack-chat-access-picker"
-									variant="outline"
-									size="small"
-									:disabled="disabled || loading || !agentId || !matchesSavedCredential"
-									aria-describedby="slack-chat-access-value"
-								>
-									<span id="slack-chat-access-value">{{ chatAccessLabel }}</span>
-									<N8nIcon icon="chevron-down" size="small" aria-hidden="true" />
-								</N8nButton>
-							</template>
-						</AgentSlackAccessMenu>
+							:label="chatAccessLabel"
+							:disabled="accessDisabled"
+						/>
 					</AgentFormSettingRow>
-					<AgentPillField
-						v-if="accessPills.length"
-						:class="$style.accessPills"
-						embedded
-						hide-label
-						hide-add
-						:label="i18n.baseText('agents.channels.slack.settings.chatAccessRestricted')"
-						:add-label="i18n.baseText('agents.channels.slack.settings.chatAccessAdd')"
-						:items="[]"
-						:pills="accessPills"
-						:disabled="disabled || loading"
-						test-id="slack-chat-access"
-						@remove="removeRecipient"
-					/>
 					<N8nText v-if="credentialId && !matchesSavedCredential" size="small" color="text-light">
 						{{ i18n.baseText('agents.channels.slack.settings.chatAccessSaveCredential') }}
 					</N8nText>
@@ -269,18 +213,5 @@ defineExpose({ currentSettings, validationError, loading, beforeSave });
 
 .permissionDivider {
 	border-block-end: var(--border-width, 1px) solid var(--border-color--subtle);
-}
-
-.accessRow .accessPills.accessPills {
-	padding: 0;
-}
-
-// Floating UI treats a query container as the fixed popover's containing block.
-@media (max-width: 28rem) {
-	.accessSetting.accessSetting {
-		flex-direction: column;
-		align-items: flex-start;
-		gap: var(--spacing--4xs);
-	}
 }
 </style>

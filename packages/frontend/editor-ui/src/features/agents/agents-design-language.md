@@ -351,10 +351,12 @@ Put reply controls in Conversations and approval controls in Agent permissions. 
 the credential selector outside these groups. Use inset dividers between rows.
 Keep each control on the right and its full description on the left. Keep the
 approval action selector inside its setting row.
-For Slack chat access, use one picker with `Anyone` as the default. Load channels
-and users when the picker opens. Keep it open when users select a result and show
-the selected pills below the control in the same row. Return to `Anyone` when the
-user removes the last pill. Show Slack rate limits separately from access errors.
+For Slack chat access, use one full-width field below the label and description.
+Use the same medium, filterable `N8nSelect` as the approval action selector.
+Show `Anyone` only as the placeholder. Load channels and users when the picker opens.
+Show selected channels and users as removable pills.
+Keep it open when users select a result. Return to `Anyone` when the user removes
+the last pill. Show Slack rate limits separately from access errors.
 Keep Retry visible below the results. Use full-width dividers between permission
 rows, but not between the picker and its pills.
 When channel approval is on, show a full-width action picker directly below

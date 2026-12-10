@@ -21,7 +21,7 @@ enableAutoUnmount(afterEach);
 function mountForm(
 	overrides: Partial<AgentChannelViewProps> = {},
 	managed = false,
-	attachTo?: HTMLElement,
+	attachTo: HTMLElement = document.body,
 ) {
 	const runtime = {
 		loading: ref(false),
@@ -72,6 +72,11 @@ function mountForm(
 }
 
 const switchSelector = '[data-testid="slack-only-respond-when-mentioned"]';
+const accessLabel = 'Who can chat with this agent';
+
+function getAccessInput(view: ReturnType<typeof within>) {
+	return view.getAllByRole('combobox', { name: accessLabel }).find((input) => input.tabIndex >= 0)!;
+}
 
 describe('AgentChannelSlackEditView', () => {
 	it('loads channels and users on open and adds both from one menu session', async () => {
@@ -83,40 +88,35 @@ describe('AgentChannelSlackEditView', () => {
 		});
 		const { wrapper } = mountForm({ savedCredentialId: 'slack-credential' }, false, document.body);
 		const view = within(wrapper.element);
-		const trigger = view.getByRole('button', { name: 'Who can chat with this agent' });
-		expect(trigger).toHaveTextContent('Anyone');
+		const trigger = getAccessInput(view);
+		expect(await view.findByPlaceholderText('Anyone')).toBeVisible();
 		expect(wrapper.vm.currentSettings).toBeUndefined();
 		expect(getAgentSlackAccessOptions).not.toHaveBeenCalled();
 		await userEvent.click(trigger);
-		const general = await view.findByRole('option', { name: 'general' });
-		const search = view.getByRole('textbox', { name: 'Search' });
-		await userEvent.click(search);
-		await userEvent.tab();
-		await userEvent.keyboard('{End}');
-		expect(general).toHaveFocus();
-		await userEvent.keyboard('{Enter}');
-		expect(search).toHaveFocus();
-		await userEvent.tab();
-		await userEvent.keyboard('{End}');
-		expect(view.getByRole('option', { name: 'Alex' })).toHaveFocus();
-		await userEvent.keyboard('{Enter}');
+		await view.findByRole('option', { name: '#general' });
+		expect(view.queryByRole('option', { name: 'Anyone' })).not.toBeInTheDocument();
+		expect(trigger).toHaveFocus();
+		await userEvent.keyboard('{ArrowDown}{Enter}{Enter}');
+		expect(wrapper.vm.currentSettings?.chatAllowlist).toEqual([
+			{ id: 'U1', kind: 'identity', name: 'Alex' },
+		]);
+		await userEvent.click(await view.findByRole('option', { name: '#general' }));
 
-		expect(trigger).toHaveTextContent('Selected channels and users');
 		expect(trigger).toHaveAttribute('aria-expanded', 'true');
-		const pills = wrapper.findAll('[data-testid="slack-chat-access-pill"]');
-		expect(pills.map((pill) => pill.text())).toEqual(['general', 'Alex']);
+		expect(await view.findByText('No matching Slack channels or users')).toBeVisible();
+		expect(await view.findByText('#general')).toBeVisible();
+		expect(view.getByText('Alex')).toBeVisible();
 		expect(wrapper.vm.currentSettings).toEqual({
 			messagingExperience: 'assistant',
 			chatAllowlist: [
-				{ id: 'C1', kind: 'conversation', name: '#general' },
 				{ id: 'U1', kind: 'identity', name: 'Alex' },
+				{ id: 'C1', kind: 'conversation', name: '#general' },
 			],
 		});
 
-		await userEvent.click(view.getByRole('button', { name: 'Remove general' }));
-		expect(trigger).toHaveTextContent('Selected channels and users');
-		await userEvent.click(view.getByRole('button', { name: 'Remove Alex' }));
-		expect(trigger).toHaveTextContent('Anyone');
+		await userEvent.keyboard('{Escape}{Backspace}{Backspace}{Backspace}{Backspace}');
+		expect(trigger).toHaveFocus();
+		expect(await view.findByPlaceholderText('Anyone')).toBeVisible();
 		expect(wrapper.vm.currentSettings).toBeUndefined();
 		wrapper.unmount();
 	});
@@ -141,12 +141,13 @@ describe('AgentChannelSlackEditView', () => {
 				document.body,
 			);
 			const view = within(wrapper.element);
-			await userEvent.click(view.getByRole('button', { name: 'Who can chat with this agent' }));
+			const input = getAccessInput(view);
+			await userEvent.click(input);
 			await view.findByRole('option', { name: 'Alex' });
-			await userEvent.type(view.getByRole('textbox', { name: 'Search' }), 'Sam');
+			await userEvent.type(input, 'Sam', { skipClick: true });
 
 			await view.findByText(message);
-			await userEvent.click(view.getByRole('button', { name: 'Retry' }));
+			await userEvent.click(view.getByRole('option', { name: 'Retry' }));
 			expect(await view.findByRole('option', { name: 'Sam' })).toBeVisible();
 			expect(view.queryByText(message)).not.toBeInTheDocument();
 			expect(getAgentSlackAccessOptions).toHaveBeenLastCalledWith(
@@ -174,11 +175,11 @@ describe('AgentChannelSlackEditView', () => {
 			},
 		});
 		const view = within(wrapper.element);
-		const trigger = view.getByRole('button', { name: 'Who can chat with this agent' });
+		const trigger = getAccessInput(view);
 		await userEvent.click(trigger);
-		await userEvent.click(await view.findByRole('option', { name: 'ops' }));
+		await userEvent.click(await view.findByRole('option', { name: '#ops' }));
 
-		expect(view.queryByRole('option', { name: 'finance' })).not.toBeInTheDocument();
+		expect(view.queryByRole('option', { name: '#finance' })).not.toBeInTheDocument();
 		expect(trigger).toHaveAttribute('aria-expanded', 'true');
 		expect(wrapper.vm.currentSettings?.chatAllowlist).toEqual([
 			{ id: 'C1', kind: 'conversation', name: '#finance' },
@@ -196,10 +197,10 @@ describe('AgentChannelSlackEditView', () => {
 			},
 		});
 		const view = within(wrapper.element);
-		await userEvent.click(view.getByRole('button', { name: 'Remove general' }));
-		expect(view.getByRole('button', { name: 'Who can chat with this agent' })).toHaveTextContent(
-			'Anyone',
+		await userEvent.click(
+			(await view.findByText('#general')).closest('.el-tag')!.querySelector('.el-tag__close')!,
 		);
+		expect(await view.findByPlaceholderText('Anyone')).toBeVisible();
 		expect(wrapper.vm.currentSettings).toEqual({
 			messagingExperience: 'agent',
 			onlyRespondWhenMentioned: true,
@@ -216,11 +217,13 @@ describe('AgentChannelSlackEditView', () => {
 			savedCredentialId: 'slack-credential',
 			savedSettings,
 		});
+		const view = within(wrapper.element);
 		expect(wrapper.vm.currentSettings).toEqual(savedSettings);
+		expect(await view.findByText('#general')).toBeVisible();
 
 		await wrapper.setProps({ modelValue: 'new-slack-credential' });
 
-		expect(wrapper.find('[data-testid="slack-chat-access"]').exists()).toBe(false);
+		expect(view.queryByText('#general')).not.toBeInTheDocument();
 		expect(wrapper.get('#slack-chat-access-picker').element).toBeDisabled();
 		expect(wrapper.text()).toContain('Save the Slack credential to choose channels and users');
 		expect(wrapper.vm.currentSettings).toEqual({

@@ -1,16 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue';
+import { computed, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
+import { ElOptionGroup } from 'element-plus';
 import type { AgentHitlOption } from '@n8n/api-types';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
-import {
-	N8nButton,
-	N8nIcon,
-	N8nInput,
-	N8nListbox,
-	N8nListboxItem,
-	N8nPopover,
-} from '@n8n/design-system';
+import { N8nText } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { DEBOUNCE_TIME } from '@n8n/frontend-constants/durations';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
@@ -28,48 +23,96 @@ interface RecipientPage {
 	target: number;
 }
 
-const { projectId, agentId, credentialId, excludedRecipients, disabled } = defineProps<{
+const { projectId, agentId, credentialId, label, disabled } = defineProps<{
 	projectId: string;
 	agentId?: string;
 	credentialId: string;
-	unrestricted: boolean;
-	excludedRecipients: Array<Pick<Recipient, 'id' | 'kind'>>;
+	label: string;
 	disabled?: boolean;
 }>();
-const emit = defineEmits<{ select: [recipient: Recipient]; allowAnyone: [] }>();
-defineSlots<{ trigger: () => unknown }>();
+const recipients = defineModel<Recipient[]>();
 
 const i18n = useI18n();
 const api = useRootStore().restApiContext;
 const PAGE_SIZE = 20;
+const FULL_MENU_HEIGHT = 320;
+const RETRY = { key: 'retry' };
+const LOAD_MORE = { key: 'load-more' };
 const open = ref(false);
-const query = ref('');
-const searchArea = ref<HTMLElement>();
-const list = ref<HTMLElement>();
-const listboxRevision = ref(0);
 const cache = new Map<string, RecipientPage>();
 const page = shallowRef<RecipientPage>();
+const select = useTemplateRef('select');
+let scrollArea: HTMLElement | undefined;
+
+// Match the approval select, but choose the side with room for a full page
+// before Slack responds so the dropdown does not flip when results arrive.
+const popperOptions: NonNullable<InstanceType<typeof N8nSelect>['$props']['popperOptions']> = {
+	strategy: 'fixed',
+	modifiers: [
+		{ name: 'flip', enabled: false },
+		{
+			name: 'placeSlackAccessMenu',
+			enabled: true,
+			phase: 'beforeRead',
+			fn: ({ state }) => {
+				const { top, bottom } = state.elements.reference.getBoundingClientRect();
+				const below = window.innerHeight - bottom;
+				state.placement = below < FULL_MENU_HEIGHT && below < top ? 'top' : 'bottom';
+			},
+		},
+	],
+};
+
+function toOption(recipient: Recipient) {
+	const { id, kind, name } = recipient;
+	return {
+		key: `${kind}:${id}`,
+		label: kind === 'channel' && !name.startsWith('#') ? `#${name}` : name,
+		recipient,
+	};
+}
+
+const selected = computed(() => (recipients.value ?? []).map(toOption));
+const placeholder = computed(() =>
+	recipients.value === undefined
+		? i18n.baseText('agents.channels.slack.settings.chatAccessAnyone')
+		: i18n.baseText('agents.channels.slack.settings.chatAccessRestricted'),
+);
 
 function visibleOptions(entry: RecipientPage) {
 	return entry.options.filter(
-		(row) => !excludedRecipients.some(({ id, kind }) => row.id === id && row.kind === kind),
+		(row) => !recipients.value?.some(({ id, kind }) => row.id === id && row.kind === kind),
 	);
 }
 
 const options = computed(() =>
-	page.value ? visibleOptions(page.value).slice(0, page.value.target) : [],
+	page.value ? visibleOptions(page.value).slice(0, page.value.target).map(toOption) : [],
 );
 const groups = computed(() =>
 	[
 		{ label: i18n.baseText('agents.hitl.people'), kind: 'user' },
 		{ label: i18n.baseText('agents.hitl.channels'), kind: 'channel' },
 	]
-		.map(({ label, kind }) => ({ label, rows: options.value.filter((row) => row.kind === kind) }))
-		.filter(({ rows }) => rows.length),
+		.map(({ label: groupLabel, kind }) => ({
+			label: groupLabel,
+			options: options.value.filter((option) => option.recipient.kind === kind),
+		}))
+		.filter((group) => group.options.length),
+);
+const hasMore = computed(
+	() => page.value && (page.value.hasMore || visibleOptions(page.value).length > page.value.target),
 );
 
 async function load(entry = page.value) {
-	if (!entry || entry !== page.value || !open.value || !agentId || entry.loading || !entry.hasMore)
+	if (
+		!entry ||
+		entry !== page.value ||
+		!open.value ||
+		disabled ||
+		!agentId ||
+		entry.loading ||
+		!entry.hasMore
+	)
 		return;
 	entry.loading = true;
 	entry.failure = undefined;
@@ -105,8 +148,8 @@ const search = useDebounceFn((entry: RecipientPage) => {
 	if (!entry.failure) void load(entry);
 }, getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
 
-function showPage(debounce = false) {
-	const key = query.value.trim().slice(0, 200);
+function showPage(query: string, debounce = false) {
+	const key = query.trim().slice(0, 200);
 	let entry = cache.get(key);
 	if (!entry) {
 		entry = reactive<RecipientPage>({
@@ -118,8 +161,8 @@ function showPage(debounce = false) {
 		});
 		cache.set(key, entry);
 	}
+	if (page.value !== entry && scrollArea) scrollArea.scrollTop = 0;
 	page.value = entry;
-	if (list.value) list.value.scrollTop = 0;
 	if (debounce) void search(entry);
 	else void load(entry);
 }
@@ -127,162 +170,136 @@ function showPage(debounce = false) {
 watch([open, () => projectId, () => agentId, () => credentialId], () => {
 	cache.clear();
 	page.value = undefined;
-	query.value = '';
-	if (open.value) showPage();
+	if (open.value && !disabled) showPage('');
 });
-watch(
-	() => excludedRecipients,
-	() => {
-		if (!page.value?.failure) void load();
-	},
-);
 
-function setQuery(value: string | number) {
-	query.value = String(value);
-	showPage(true);
+watch(recipients, () => {
+	if (!page.value?.failure) void load();
+});
+
+function loadMore() {
+	const entry = page.value;
+	if (!entry || entry.loading || entry.failure || !hasMore.value) return;
+	entry.target += PAGE_SIZE;
+	void load(entry);
 }
 
 function onScroll(event: Event) {
-	const target = event.currentTarget;
-	const entry = page.value;
-	if (
-		entry &&
-		(entry.hasMore || visibleOptions(entry).length > entry.target) &&
-		!entry.loading &&
-		!entry.failure &&
-		target instanceof HTMLElement &&
-		target.scrollHeight - target.scrollTop - target.clientHeight < 40
-	) {
-		entry.target += PAGE_SIZE;
-		void load(entry);
-	}
+	const target = event.target;
+	if (!(target instanceof HTMLElement) || target.scrollHeight <= target.clientHeight) return;
+	scrollArea = target;
+	if (target.scrollHeight - target.scrollTop - target.clientHeight < 40) loadMore();
 }
 
-function choose(row: Recipient, event: Event) {
-	event.preventDefault();
-	if (disabled) return;
-	const focused = event.target === document.activeElement;
-	emit('select', row);
-	if (focused) {
-		// The selected row disappears. Clear the listbox's reference to that row.
-		listboxRevision.value++;
-		void nextTick(() => searchArea.value?.querySelector('input')?.focus({ preventScroll: true }));
+function updateSelection(value: unknown) {
+	if (disabled || !Array.isArray(value)) return;
+	// Selected rows disappear. Do not leave Enter pointed at the next row.
+	const innerSelect = select.value?.innerSelect;
+	if (innerSelect) innerSelect.hoverIndex = -1;
+	const keys = new Set(
+		value.map((item: unknown) =>
+			item && typeof item === 'object' && 'key' in item ? item.key : undefined,
+		),
+	);
+	if (keys.has(RETRY.key)) {
+		void load();
+		return;
 	}
-}
-
-function chooseAnyone(event: Event) {
-	event.preventDefault();
-	if (!disabled) emit('allowAnyone');
+	if (keys.has(LOAD_MORE.key)) {
+		loadMore();
+		return;
+	}
+	const next = [...selected.value, ...options.value]
+		.filter(({ key }) => keys.has(key))
+		.map(({ recipient }) => recipient);
+	recipients.value = next.length ? next : undefined;
 }
 </script>
 
 <template>
-	<N8nPopover
-		v-model:open="open"
-		:teleported="false"
-		align="end"
-		position-strategy="fixed"
-		:enable-scrolling="false"
-		:enable-slide-in="false"
-	>
-		<template #trigger><slot name="trigger" /></template>
-		<template #content>
-			<div :class="$style.destination">
-				<div ref="searchArea" :class="$style.search">
-					<N8nInput
-						:model-value="query"
-						:maxlength="200"
-						:placeholder="i18n.baseText('generic.search')"
-						:aria-label="i18n.baseText('generic.search')"
-						@update:model-value="setQuery"
-					/>
-				</div>
-				<div ref="list" :class="$style.results" @scroll="onScroll">
-					<N8nListbox
-						:key="listboxRevision"
-						:label="i18n.baseText('agents.channels.slack.settings.chatAccess')"
-						:model-value="unrestricted ? 'anyone' : undefined"
-						:disabled="disabled"
-					>
-						<div :class="$style.group">
-							<N8nListboxItem value="anyone" :disabled="disabled" @select="chooseAnyone">
-								{{ i18n.baseText('agents.channels.slack.settings.chatAccessAnyone') }}
-								<template v-if="unrestricted" #trailing>
-									<N8nIcon icon="check" aria-hidden="true" />
-								</template>
-							</N8nListboxItem>
-						</div>
-						<div
-							v-for="group in groups"
-							:key="group.label"
-							:class="$style.group"
-							role="group"
-							:aria-label="group.label"
-						>
-							<div :class="$style.caption" aria-hidden="true">{{ group.label }}</div>
-							<N8nListboxItem
-								v-for="row in group.rows"
-								:key="row.id"
-								:value="`${row.kind}:${row.id}`"
-								:disabled="disabled"
-								@select="choose(row, $event)"
-							>
-								<template #leading>
-									<N8nIcon :icon="row.kind === 'channel' ? 'hash' : 'user'" aria-hidden="true" />
-								</template>
-								{{ row.kind === 'channel' ? row.name.replace(/^#/, '') : row.name }}
-							</N8nListboxItem>
-						</div>
-					</N8nListbox>
-					<div v-if="page?.loading" :class="$style.caption" role="status">
-						{{ i18n.baseText('agents.hitl.loading') }}
-					</div>
-					<div v-else-if="!page?.failure && !groups.length" :class="$style.caption">
-						{{ i18n.baseText('agents.channels.slack.settings.chatAccessNoResults') }}
-					</div>
-				</div>
-				<div v-if="page?.failure">
-					<div :class="$style.caption" role="status">
+	<div :class="$style.field" @scroll.capture="onScroll">
+		<N8nSelect
+			id="slack-chat-access-picker"
+			ref="select"
+			:model-value="selected"
+			value-key="key"
+			:aria-label="label"
+			:placeholder="placeholder"
+			:disabled="disabled"
+			:teleported="false"
+			:popper-options="popperOptions"
+			:filter-method="(query: string) => open && showPage(query, true)"
+			size="medium"
+			multiple
+			filterable
+			reserve-keyword
+			@visible-change="open = $event"
+			@update:model-value="updateSelection"
+		>
+			<ElOptionGroup v-for="group in groups" :key="group.label" :label="group.label">
+				<N8nOption
+					v-for="option in group.options"
+					:key="option.key"
+					:value="option"
+					:label="option.label"
+				/>
+			</ElOptionGroup>
+			<N8nOption v-if="page?.failure" :value="RETRY" :label="i18n.baseText('generic.retry')" />
+			<N8nOption
+				v-else-if="options.length && hasMore && !page?.loading"
+				:value="LOAD_MORE"
+				:label="i18n.baseText('agents.hitl.loadMore')"
+			/>
+			<template #empty>
+				<div v-if="!options.length && !page?.failure" :class="$style.status" role="status">
+					<N8nText size="small" color="text-light">
 						{{
 							i18n.baseText(
-								page.failure === 'rateLimited'
-									? 'agents.channels.slack.settings.chatAccessRateLimited'
-									: 'agents.channels.slack.settings.chatAccessLoadFailed',
+								!page || page.loading || hasMore
+									? 'agents.hitl.loading'
+									: 'agents.channels.slack.settings.chatAccessNoResults',
 							)
 						}}
-					</div>
-					<N8nButton variant="ghost" size="small" @click="load()">
-						{{ i18n.baseText('generic.retry') }}
-					</N8nButton>
+					</N8nText>
 				</div>
-			</div>
-		</template>
-	</N8nPopover>
+			</template>
+			<template #footer>
+				<div :class="$style.status">
+					<template v-if="page?.failure">
+						<N8nText size="small" color="text-light" role="status">
+							{{
+								i18n.baseText(
+									page.failure === 'rateLimited'
+										? 'agents.channels.slack.settings.chatAccessRateLimited'
+										: 'agents.channels.slack.settings.chatAccessLoadFailed',
+								)
+							}}
+						</N8nText>
+					</template>
+					<N8nText
+						v-else-if="page?.loading && options.length"
+						size="small"
+						color="text-light"
+						role="status"
+					>
+						{{ i18n.baseText('agents.hitl.loading') }}
+					</N8nText>
+				</div>
+			</template>
+		</N8nSelect>
+	</div>
 </template>
 
 <style module lang="scss">
-.destination {
-	width: min(var(--spacing--5xl), calc((100vw - var(--spacing--md)) / 2));
-	// Reserve room for results so the popover chooses its side before they load.
-	height: min(45vh, 20rem);
-	display: flex;
-	flex-direction: column;
-	overflow: hidden;
+.field {
+	width: 100%;
 }
-.results {
-	min-height: 0;
-	overflow: auto;
-}
-.search,
-.group {
-	border-bottom: var(--border);
-}
-.search,
-.caption {
+
+.status {
 	padding: var(--spacing--2xs) var(--spacing--xs);
-}
-.caption {
-	font-size: var(--font-size--2xs);
-	color: var(--text-color--subtler);
+
+	&:empty {
+		display: none;
+	}
 }
 </style>

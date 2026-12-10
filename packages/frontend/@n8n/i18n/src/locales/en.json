@@ -12308,7 +12308,6 @@
 	"agents.channels.slack.settings.chatAccessHint": "Restrict the channels and users that can chat with this agent",
 	"agents.channels.slack.settings.chatAccessAnyone": "Anyone",
 	"agents.channels.slack.settings.chatAccessRestricted": "Selected channels and users",
-	"agents.channels.slack.settings.chatAccessAdd": "Add channels or users",
 	"agents.channels.slack.settings.chatAccessSaveCredential": "Save the Slack credential to choose channels and users.",
 	"agents.channels.slack.settings.chatAccessLoadFailed": "Couldn’t load Slack channels and users. Check the Slack credential permissions or try again.",
 	"agents.channels.slack.settings.chatAccessRateLimited": "Slack temporarily limited requests. Wait a moment, then retry.",
