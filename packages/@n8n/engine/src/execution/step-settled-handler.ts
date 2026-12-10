@@ -89,22 +89,10 @@ export class StepSettledHandler {
 		step: StepRecord,
 		node: GraphNode,
 	): Promise<void> {
-		// The outcome of a spawned step belongs to its declaring step. It does not
-		// fail the execution, and the graph has no successor of it to plan. It can
-		// still change whether the execution is running or waiting.
-		if (step.kind === 'spawned') {
-			if (!isLiveExecutionStatus(execution.status)) return;
-			await refreshLiveStatusAndAnnounceWait(
-				this.executionStore,
-				this.lifecycleEventPublisherFactory,
-				execution,
-			);
-			return;
-		}
-
 		// v1 parity: an error that escapes a node ends the whole execution, not
 		// just its branch.
-		if (step.status === 'failed') {
+		// TODO(CET-1298): let a failed spawned step end the execution when it is fatal.
+		if (step.status === 'failed' && step.kind === 'graph') {
 			await this.failExecution(execution, step, node);
 			return;
 		}
@@ -114,7 +102,10 @@ export class StepSettledHandler {
 		if (!isLiveExecutionStatus(execution.status)) return;
 
 		let queued = 0;
-		if (step.status === 'completed' || step.status === 'skipped') {
+		if (step.kind === 'spawned') {
+			// TODO(CET-1294): wake the declaring step once every action of its round
+			// has settled. The wake must come before the refresh below.
+		} else if (step.status === 'completed' || step.status === 'skipped') {
 			// a failure elsewhere may still have its settled event queued behind
 			// this one, so it must end the execution here, before planning
 			if (await this.stepStore.hasFailedGraphSteps(execution.id)) {
@@ -127,7 +118,8 @@ export class StepSettledHandler {
 
 		// If we've queued steps, we know the execution isn't done yet, so we
 		// definitely don't need to mark it finished.
-		if (queued === 0) await this.finishExecutionIfDone(execution, step, node);
+		if (queued === 0 && step.kind === 'graph')
+			await this.finishExecutionIfDone(execution, step, node);
 
 		// If this call just finished the execution, it is no longer live, and the
 		// refresh leaves it alone.
