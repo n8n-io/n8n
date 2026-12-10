@@ -215,6 +215,18 @@ describe('EvaluationRunCreditsNote', () => {
 		expect(getByText('This run used $3.80 of Gateway credits')).toBeInTheDocument();
 	});
 
+	it('hides the note without a second exposure when the balance refills', async () => {
+		const { queryByTestId } = setUp();
+		await flushPromises();
+		expect(queryByTestId('ai-gateway-evaluation-run-note')).toBeInTheDocument();
+
+		mockedStore(useAiGatewayStore).balance = 50;
+		await flushPromises();
+
+		expect(queryByTestId('ai-gateway-evaluation-run-note')).not.toBeInTheDocument();
+		expect(trackMock).toHaveBeenCalledTimes(1);
+	});
+
 	it('does not read the usage while the run is in progress', async () => {
 		setUp({ isFinished: false });
 		await flushPromises();
