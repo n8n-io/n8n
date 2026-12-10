@@ -3095,7 +3095,7 @@ describe('AgentExecutionService', () => {
 	});
 
 	describe('deleteThread', () => {
-		it('deletes thread memory, attachments, and the execution thread', async () => {
+		it('deletes thread memory, attachments, and the execution thread, and ends its run', async () => {
 			agentExecutionThreadRepository.deleteSession.mockResolvedValue({
 				status: 'deleted',
 				refs: { attachmentBinaryDataIds: ['binary-1'], executionLogs: [] },
@@ -3116,6 +3116,8 @@ describe('AgentExecutionService', () => {
 			expect(agentChatAttachmentService.deleteStoredData).toHaveBeenCalledWith(['binary-1'], {
 				threadId: 'thread-1',
 			});
+			// A suspended run can still hold a cloud browser session. This event releases it.
+			expect(eventService.emit).toHaveBeenCalledWith('agent-run-ended', { threadId: 'thread-1' });
 		});
 
 		it('deletes blob-stored logs when deleting a thread', async () => {
@@ -3159,6 +3161,7 @@ describe('AgentExecutionService', () => {
 			expect(n8nMemory.getImplementation).not.toHaveBeenCalled();
 			expect(memoryBackend.deleteThread).not.toHaveBeenCalled();
 			expect(agentChatAttachmentService.deleteStoredData).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalledWith('agent-run-ended', expect.anything());
 		});
 
 		it('clears the session bindings of the deleted thread after the delete', async () => {
@@ -3192,6 +3195,8 @@ describe('AgentExecutionService', () => {
 
 			expect(integrationMessageContext.findBoundThreadIds).not.toHaveBeenCalled();
 			expect(integrationMessageContext.clearSessionBindings).not.toHaveBeenCalled();
+			// The running turn still uses its session.
+			expect(eventService.emit).not.toHaveBeenCalledWith('agent-run-ended', expect.anything());
 		});
 
 		it('reports the deletion when the session bindings fail to clear', async () => {

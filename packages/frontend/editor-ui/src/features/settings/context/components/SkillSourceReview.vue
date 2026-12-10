@@ -10,6 +10,7 @@ import {
 	N8nInput,
 	N8nListbox,
 	N8nListboxItem,
+	N8nLoading2,
 	N8nSidebar,
 	N8nTabs,
 	N8nText,
@@ -26,6 +27,8 @@ import { useSkillSourceReasons } from '../skills.utils';
 const props = defineProps<{
 	discovery: Pick<SkillSourceDiscovery, 'skills' | 'truncated' | 'tooDeep'>;
 	disabled?: boolean;
+	/** Show the review frame with placeholders while its skills load. */
+	loading?: boolean;
 	/** Disable selection for these skills. Their previews stay available. */
 	disabledSkillKeys?: string[];
 	/** The scope that the user picked, for the reason of a taken name. */
@@ -69,6 +72,7 @@ const tabOptions = computed<Array<TabOptions<ReviewTab>>>(() =>
 		label: i18n.baseText(TAB_LABELS[tab], {
 			interpolate: { count: skillsByTab.value[tab].length },
 		}),
+		disabled: props.loading,
 	})),
 );
 
@@ -250,7 +254,7 @@ function warningLabel(key: string): string {
 </script>
 
 <template>
-	<div :class="$style.review" data-test-id="skill-source-review">
+	<div :class="$style.review" :aria-busy="loading || undefined" data-test-id="skill-source-review">
 		<N8nTabs
 			:class="$style.tabs"
 			:model-value="activeTab"
@@ -272,7 +276,7 @@ function warningLabel(key: string): string {
 						<N8nCheckbox
 							:model-value="selectAll.checked"
 							:indeterminate="selectAll.indeterminate"
-							:disabled="disabled || selectAll.keys.length === 0"
+							:disabled="loading || disabled || selectAll.keys.length === 0"
 							:label="searchOpen ? undefined : i18n.baseText('settings.context.skills.title')"
 							:aria-label="i18n.baseText('settings.context.skills.connect.review.selectAll')"
 							data-test-id="skill-source-select-all"
@@ -311,13 +315,18 @@ function warningLabel(key: string): string {
 									)
 								"
 								:aria-expanded="searchOpen"
+								:disabled="loading"
 								data-test-id="skill-source-search-toggle"
 								@click="toggleSearch"
 							/>
 						</N8nTooltip>
 					</div>
 				</template>
+				<div v-if="loading" :class="$style.listLoading" data-test-id="skill-source-list-loading">
+					<N8nLoading2 :rows="6" :shrink-last="false" />
+				</div>
 				<N8nListbox
+					v-else
 					:key="listKey"
 					:model-value="previewKey ?? undefined"
 					:label="i18n.baseText('settings.context.skills.title')"
@@ -451,7 +460,9 @@ function warningLabel(key: string): string {
 					</div>
 				</N8nListbox>
 				<div
-					v-if="visibleSkills.length === 0 || discovery.truncated || discovery.tooDeep"
+					v-if="
+						!loading && (visibleSkills.length === 0 || discovery.truncated || discovery.tooDeep)
+					"
 					:class="$style.notices"
 				>
 					<N8nText v-if="visibleSkills.length === 0" size="small" color="text-light">
@@ -480,7 +491,14 @@ function warningLabel(key: string): string {
 				</div>
 			</N8nSidebar>
 			<div :class="$style.preview">
-				<slot v-if="previewSkill" name="preview" :skill="previewSkill">
+				<div
+					v-if="loading"
+					:class="$style.previewLoading"
+					data-test-id="skill-source-preview-loading"
+				>
+					<N8nLoading2 :rows="8" />
+				</div>
+				<slot v-else-if="previewSkill" name="preview" :skill="previewSkill">
 					<SkillSourceFilesView :key="previewSkill.key" :skill="previewSkill" />
 				</slot>
 			</div>
@@ -523,6 +541,16 @@ function warningLabel(key: string): string {
 	min-width: 0;
 	min-height: 0;
 	overflow: hidden;
+}
+
+/* The scroller already matches the header box. This inset lines the bars up with its checkbox. */
+.listLoading {
+	padding-inline: var(--spacing--xs);
+}
+
+.previewLoading {
+	height: 100%;
+	padding: var(--spacing--sm);
 }
 
 /* The header has the box of a row, so its checkbox and its button are in line with the rows. */

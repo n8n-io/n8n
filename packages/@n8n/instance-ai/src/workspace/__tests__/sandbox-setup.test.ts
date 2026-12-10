@@ -1224,33 +1224,164 @@ describe('setupSandboxWorkspace', () => {
 		expect(fixture.writeFiles).not.toHaveBeenCalled();
 	});
 
-	it('reports the exit code when copying from the assistant volume fails without output', async () => {
-		const workspaceFilesHash = await expectedWorkspaceFilesHash();
-		const fixture = createVolumeSandboxFixture({ schemaVersion: 1, workspaceFilesHash }, () => ({
-			exitCode: 1,
-			stdout: '',
-			stderr: '',
-		}));
+	const isCopyAssistantVolumeCommand = (command: string) =>
+		command.startsWith("test -d '/mnt/assistant/node_modules' && ");
+	const cleanUpAssistantVolumeCopyCommand =
+		"rm -f .sandbox-initialized && if [ -L 'node_modules' ]; then rm -f 'node_modules'; fi && if [ -L '.n8n-packages' ]; then rm -f '.n8n-packages'; fi && rm -rf '.knowledge-base.tmp'";
+	const installAndWriteMarkerCommand =
+		'npm install --ignore-scripts --no-audit --no-fund --prefer-online && date -u +%Y-%m-%dT%H:%M:%SZ > .sandbox-initialized';
+	const volumeFallbackWarning =
+		'Failed to set up the workspace from the assistant shared volume; falling back to npm install';
 
-		await expect(fixture.setup(fixture.workspace, createSetupContext())).rejects.toMatchObject({
+	function writtenPaths(
+		writeFiles: ReturnType<typeof createVolumeSandboxFixture>['writeFiles'],
+	): string[] {
+		return writeFiles.mock.calls.flatMap(([entries]) => entries.map(({ path }) => path));
+	}
+
+	it('cleans up and falls back to npm install when copying from the assistant volume fails', async () => {
+		const context = createSetupContext();
+		const workspaceFilesHash = await expectedWorkspaceFilesHash();
+		const fixture = createVolumeSandboxFixture(
+			{ schemaVersion: 1, workspaceFilesHash },
+			(command) =>
+				isCopyAssistantVolumeCommand(command)
+					? { exitCode: 1, stdout: '', stderr: 'cp: cannot stat /mnt/assistant/build.mjs' }
+					: undefined,
+		);
+
+		await expect(fixture.setup(fixture.workspace, context)).resolves.toBe(true);
+
+		const commands = fixture.runInSandbox.mock.calls.map(([, command]) => command);
+		expect(commands).toHaveLength(3);
+		expect(isCopyAssistantVolumeCommand(commands[0])).toBe(true);
+		expect(commands.slice(1)).toEqual([
+			cleanUpAssistantVolumeCopyCommand,
+			installAndWriteMarkerCommand,
+		]);
+		expect(fixture.runInSandbox.mock.calls[1][2]).toEqual({ cwd: PORTABLE_WORKSPACE_ROOT });
+		expect(context.logger.debug).not.toHaveBeenCalledWith(
+			'Failed to clean up the assistant shared volume copy',
+			expect.anything(),
+		);
+		expect(writtenPaths(fixture.writeFiles)).toContain(`${PORTABLE_WORKSPACE_ROOT}/package.json`);
+		expect(context.logger.warn).toHaveBeenCalledTimes(1);
+		expect(context.logger.warn).toHaveBeenCalledWith(volumeFallbackWarning, {
+			mountPath: '/mnt/assistant',
 			step: 'copy-assistant-volume',
-			message: expect.stringContaining('exit code 1'),
+			error:
+				'Sandbox workspace setup failed during copy-assistant-volume: Failed to copy assistant shared volume: cp: cannot stat /mnt/assistant/build.mjs',
 		});
+		expect(context.logger.info).not.toHaveBeenCalledWith(
+			'Copied assistant shared volume; skipped npm install',
+			expect.anything(),
+		);
 	});
 
-	it('throws without falling back to npm install when copying from the assistant volume fails', async () => {
+	it('logs the exit code when copying from the assistant volume fails without output', async () => {
+		const context = createSetupContext();
 		const workspaceFilesHash = await expectedWorkspaceFilesHash();
-		const fixture = createVolumeSandboxFixture({ schemaVersion: 1, workspaceFilesHash }, () => ({
-			exitCode: 1,
-			stdout: '',
-			stderr: 'cp: cannot stat /mnt/assistant/build.mjs',
-		}));
+		const fixture = createVolumeSandboxFixture(
+			{ schemaVersion: 1, workspaceFilesHash },
+			(command) =>
+				isCopyAssistantVolumeCommand(command) ? { exitCode: 1, stdout: '', stderr: '' } : undefined,
+		);
+
+		await expect(fixture.setup(fixture.workspace, context)).resolves.toBe(true);
+
+		expect(context.logger.warn).toHaveBeenCalledWith(
+			volumeFallbackWarning,
+			expect.objectContaining({ error: expect.stringContaining('(exit code 1)') }),
+		);
+	});
+
+	it('logs at most 500 characters of the volume copy error', async () => {
+		const context = createSetupContext();
+		const workspaceFilesHash = await expectedWorkspaceFilesHash();
+		const fixture = createVolumeSandboxFixture(
+			{ schemaVersion: 1, workspaceFilesHash },
+			(command) =>
+				isCopyAssistantVolumeCommand(command)
+					? { exitCode: 1, stdout: '', stderr: 'cp: cannot create regular file\n'.repeat(100) }
+					: undefined,
+		);
+
+		await expect(fixture.setup(fixture.workspace, context)).resolves.toBe(true);
+
+		const [, warning] = vi.mocked(context.logger.warn).mock.calls[0];
+		expect(warning?.error).toHaveLength(500);
+	});
+
+	it('cleans up and falls back to npm install when materializing the knowledge base fails after the volume copy', async () => {
+		const context = createSetupContext();
+		const workspaceFilesHash = await expectedWorkspaceFilesHash();
+		const knowledgeBaseManifestWrite = `write '${PORTABLE_WORKSPACE_ROOT}/knowledge-base/.manifest.json'`;
+		const fixture = createVolumeSandboxFixture(
+			{ schemaVersion: 1, workspaceFilesHash },
+			(command) =>
+				command === knowledgeBaseManifestWrite
+					? { exitCode: 1, stdout: '', stderr: 'no space left on device' }
+					: undefined,
+		);
+		fixture.writeFile.mockRejectedValueOnce(new Error('no space left on device'));
+
+		await expect(fixture.setup(fixture.workspace, context)).resolves.toBe(true);
+
+		const commands = fixture.runInSandbox.mock.calls.map(([, command]) => command);
+		expect(commands).toHaveLength(4);
+		expect(isCopyAssistantVolumeCommand(commands[0])).toBe(true);
+		expect(commands.slice(1)).toEqual([
+			knowledgeBaseManifestWrite,
+			cleanUpAssistantVolumeCopyCommand,
+			installAndWriteMarkerCommand,
+		]);
+		expect(writtenPaths(fixture.writeFiles)).toContain(`${PORTABLE_WORKSPACE_ROOT}/package.json`);
+		expect(context.logger.warn).toHaveBeenCalledWith(
+			volumeFallbackWarning,
+			expect.objectContaining({ step: 'materialize-knowledge-base' }),
+		);
+	});
+
+	it('falls back to npm install when cleaning up the failed volume copy fails', async () => {
+		const context = createSetupContext();
+		const workspaceFilesHash = await expectedWorkspaceFilesHash();
+		const fixture = createVolumeSandboxFixture(
+			{ schemaVersion: 1, workspaceFilesHash },
+			(command) => {
+				if (isCopyAssistantVolumeCommand(command)) {
+					return { exitCode: 1, stdout: '', stderr: 'cp: cannot stat /mnt/assistant/build.mjs' };
+				}
+				if (command === cleanUpAssistantVolumeCopyCommand) {
+					return { exitCode: 1, stdout: '', stderr: 'rm: cannot remove node_modules' };
+				}
+				return undefined;
+			},
+		);
+
+		await expect(fixture.setup(fixture.workspace, context)).resolves.toBe(true);
+
+		expect(context.logger.debug).toHaveBeenCalledWith(
+			'Failed to clean up the assistant shared volume copy',
+			{ error: 'exit code 1: rm: cannot remove node_modules' },
+		);
+		expect(installCommandsFrom(fixture.runInSandbox)).toEqual([
+			'npm install --ignore-scripts --no-audit --no-fund --prefer-online',
+		]);
+	});
+
+	it('rejects when npm install fails after falling back from the assistant volume', async () => {
+		const workspaceFilesHash = await expectedWorkspaceFilesHash();
+		const fixture = createVolumeSandboxFixture(
+			{ schemaVersion: 1, workspaceFilesHash },
+			(command) =>
+				isCopyAssistantVolumeCommand(command) || command.startsWith('npm install')
+					? { exitCode: 1, stdout: '', stderr: 'failed' }
+					: undefined,
+		);
 
 		await expect(fixture.setup(fixture.workspace, createSetupContext())).rejects.toMatchObject({
-			step: 'copy-assistant-volume',
-			message: expect.stringContaining('Failed to copy assistant shared volume'),
+			step: 'install-dependencies',
 		});
-		expect(installCommandsFrom(fixture.runInSandbox)).toEqual([]);
 	});
 
 	it('reuses a prebaked Daytona workspace without overwriting package.json or running npm install', async () => {
@@ -1358,24 +1489,32 @@ describe('setupSandboxWorkspace', () => {
 		);
 	});
 
-	it('does not copy the volume or write the marker when writing the node catalog fails', async () => {
+	it('falls back to npm install without copying the volume or cleaning up when writing the node catalog fails', async () => {
+		const context = createSetupContext();
 		const workspaceFilesHash = await expectedWorkspaceFilesHash();
-		const fixture = createVolumeSandboxFixture({ schemaVersion: 1, workspaceFilesHash }, () => ({
-			exitCode: 1,
-			stdout: '',
-			stderr: 'write fallback failed',
-		}));
-		fixture.writeFiles.mockRejectedValue(new Error('archive upload failed'));
-		fixture.writeFile.mockRejectedValue(new Error('file write failed'));
+		const catalogWriteCommand = `write '${PORTABLE_WORKSPACE_ROOT}/node-types/index.txt'`;
+		const fixture = createVolumeSandboxFixture(
+			{ schemaVersion: 1, workspaceFilesHash },
+			(command) =>
+				command === catalogWriteCommand
+					? { exitCode: 1, stdout: '', stderr: 'write fallback failed' }
+					: undefined,
+		);
+		fixture.writeFiles.mockRejectedValueOnce(new Error('archive upload failed'));
+		fixture.writeFile.mockRejectedValueOnce(new Error('file write failed'));
 
-		await expect(fixture.setup(fixture.workspace, createSetupContext())).rejects.toMatchObject({
-			step: 'write-workspace-files',
-		});
-		expect(
-			fixture.runInSandbox.mock.calls.some(([, command]) =>
-				command.includes('.sandbox-initialized'),
-			),
-		).toBe(false);
+		await expect(fixture.setup(fixture.workspace, context)).resolves.toBe(true);
+
+		expect(fixture.runInSandbox.mock.calls.map(([, command]) => command)).toEqual([
+			catalogWriteCommand,
+			installAndWriteMarkerCommand,
+		]);
+		expect(writtenPaths(fixture.writeFiles)).toContain(`${PORTABLE_WORKSPACE_ROOT}/package.json`);
+		expect(context.logger.warn).toHaveBeenCalledTimes(1);
+		expect(context.logger.warn).toHaveBeenCalledWith(
+			'Failed to write the node catalog; skipping the assistant shared volume and falling back to npm install',
+			expect.objectContaining({ mountPath: '/mnt/assistant', step: 'write-workspace-files' }),
+		);
 	});
 
 	it('retries packing linked workspace packages after a null pack result', async () => {
