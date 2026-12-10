@@ -453,7 +453,7 @@ describe('AssistantAgentProvider', () => {
 
 		it('records the tokens of a run and claims them once on the Assistant thread', async () => {
 			const { provider, userRepository, usageService, creditService } = setup();
-			userRepository.findOneBy.mockResolvedValue(user);
+			userRepository.findByIdWithRole.mockResolvedValue(user);
 
 			await provider.onDelegatedRunUsage(runReport, { thread: ownedThread });
 
@@ -468,7 +468,7 @@ describe('AssistantAgentProvider', () => {
 					maxPromptTokens: 100,
 				},
 			];
-			expect(userRepository.findOneBy).toHaveBeenCalledWith({ id: 'user-1' });
+			expect(userRepository.findByIdWithRole).toHaveBeenCalledWith('user-1');
 			expect(usageService.recordTokens).toHaveBeenCalledWith(
 				{ userId: 'user-1', threadId: 'thread-1', projectId: 'project-1' },
 				items,
@@ -484,7 +484,7 @@ describe('AssistantAgentProvider', () => {
 
 		it('claims a side call of a run with a key that is stable for the call', async () => {
 			const { provider, userRepository, usageService, creditService } = setup();
-			userRepository.findOneBy.mockResolvedValue(user);
+			userRepository.findByIdWithRole.mockResolvedValue(user);
 
 			await provider.onDelegatedSideCallUsage(sideCallReport, { thread: ownedThread });
 
@@ -515,7 +515,7 @@ describe('AssistantAgentProvider', () => {
 			['has an owner that no longer exists', ownedThread],
 		])('bills nothing when the thread %s', async (_, thread) => {
 			const { provider, userRepository, usageService, creditService } = setup();
-			userRepository.findOneBy.mockResolvedValue(null);
+			userRepository.findByIdWithRole.mockResolvedValue(null);
 
 			await provider.onDelegatedRunUsage(runReport, { thread });
 			await provider.onDelegatedSideCallUsage(sideCallReport, { thread });

@@ -338,7 +338,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 
 	private async delegatedUsageOwner(thread: SystemAgentThread): Promise<User | undefined> {
 		const owner = thread.ownerId
-			? await this.userRepository.findOneBy({ id: thread.ownerId })
+			? await this.userRepository.findByIdWithRole(thread.ownerId)
 			: null;
 		if (!owner) {
 			this.logger.warn('Delegated run usage has no thread owner to bill', { threadId: thread.id });
