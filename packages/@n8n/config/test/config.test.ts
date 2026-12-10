@@ -400,6 +400,8 @@ describe('GlobalConfig', () => {
 			sandboxNamePrefix: '',
 			sandboxEphemeral: false,
 			sandboxSharedVolumeEnabled: false,
+			sandboxSharedVolumeAutoProvisioning: false,
+			sandboxSharedVolumeAutoProvisioningLocation: '',
 			evalInstance: false,
 			sandboxAutoStopMinutes: 15,
 			sandboxAutoArchiveMinutes: 60,
