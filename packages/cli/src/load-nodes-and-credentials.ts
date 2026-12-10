@@ -274,7 +274,8 @@ export class LoadNodesAndCredentials {
 		};
 
 		const pathPrefix = `/icons/${packageName}/`;
-		const urlFilePath = url.substring(pathPrefix.length);
+		const urlPath = url.split(/[?#]/, 1)[0];
+		const urlFilePath = urlPath.substring(pathPrefix.length);
 		if (isCustom && !isWindowsFilePath(urlFilePath)) {
 			const relativeFilePath = resolvePath(urlFilePath);
 			if (isContainedWithin(loader.directory, relativeFilePath)) {

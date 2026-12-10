@@ -98,12 +98,13 @@ export class WorkflowCreationService {
 					credentialIds,
 					user,
 					scopes,
-					{ ignoreGlobalOverride: true },
+					{ ignoreGlobalOverride: true, excludeSeeOnlyRoles: true },
 				)
 			: await this.credentialsFinderService.findCredentialIdsWithScopeForUser(
 					credentialIds,
 					user,
 					scopes,
+					{ excludeSeeOnlyRoles: true },
 				);
 	}
 
