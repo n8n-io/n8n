@@ -44,7 +44,8 @@ export const hookSpecSchema = methodRef
 
 const survivesJson = (values: unknown) => {
 	try {
-		return isDeepStrictEqual(JSON.parse(JSON.stringify(values)), values);
+		const text = JSON.stringify(values);
+		return isDeepStrictEqual(JSON.parse(text), values);
 	} catch {
 		return false;
 	}
