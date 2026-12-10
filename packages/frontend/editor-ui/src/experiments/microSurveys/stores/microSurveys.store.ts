@@ -14,7 +14,9 @@ import {
 	MICRO_SURVEY_FEEDBACK_MAX_LENGTH,
 	N8N_OPENED_TRIGGER,
 	isStepVisible,
+	isVersionAtLeast,
 	isWithinDates,
+	sampleBucket,
 	matchesTriggerProperties,
 	parseMicroSurveysConfig,
 	type MicroSurvey,
@@ -196,6 +198,47 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 		return Date.now() - Date.parse(user.createdAt) >= MICRO_SURVEY_EXPERIENCED_ACCOUNT_AGE_MS;
 	}
 
+	/** Days since the account was created, or null when it is unknown. */
+	function accountAgeDays(): number | null {
+		const createdAt = usersStore.currentUser?.createdAt;
+		if (!createdAt) return null;
+		return (Date.now() - Date.parse(createdAt)) / TIME.DAY;
+	}
+
+	/** The audience filters a survey sets: role, hosting, plan, account and version. */
+	function matchesAudience(survey: MicroSurvey): boolean {
+		const user = usersStore.currentUser;
+		if (survey.roles && !survey.roles.some((role) => user?.role === `global:${role}`)) {
+			return false;
+		}
+		if (survey.hosting) {
+			const hosting = settingsStore.isCloudDeployment ? 'cloud' : 'self-hosted';
+			if (survey.hosting !== hosting) return false;
+		}
+		if (survey.plans) {
+			const plan = settingsStore.planName.toLowerCase();
+			if (!survey.plans.some((name) => name.toLowerCase() === plan)) return false;
+		}
+		if (survey.minAccountAgeDays !== undefined || survey.maxAccountAgeDays !== undefined) {
+			const age = accountAgeDays();
+			if (age === null) return false;
+			if (survey.minAccountAgeDays !== undefined && age < survey.minAccountAgeDays) return false;
+			if (survey.maxAccountAgeDays !== undefined && age > survey.maxAccountAgeDays) return false;
+		}
+		if (survey.activated !== undefined) {
+			const activated = user?.settings?.userActivated === true;
+			if (activated !== survey.activated) return false;
+		}
+		if (survey.minVersion && !isVersionAtLeast(rootStore.versionCli, survey.minVersion)) {
+			return false;
+		}
+		if (survey.samplePercent !== undefined && survey.samplePercent < 100) {
+			const userKey = `${rootStore.instanceId}#${usersStore.currentUserId ?? ''}`;
+			if (sampleBucket(userKey, survey.id) >= survey.samplePercent) return false;
+		}
+		return true;
+	}
+
 	function isNpsSurveyOpen(): boolean {
 		return uiStore.modalsById[NPS_SURVEY_MODAL_KEY]?.open === true;
 	}
@@ -247,6 +290,7 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 				(!settingsStore.isEnterprisePlan || survey.includeEnterprise) &&
 				// Test mode skips this rule, so a new local account can still demo a survey.
 				(!survey.experiencedUsersOnly || testMode || isExperiencedUser()) &&
+				(testMode || matchesAudience(survey)) &&
 				history.optedOutBy?.[survey.sender] === undefined &&
 				!isCoolingDown(survey.sender) &&
 				isWithinDates(survey) &&
@@ -254,7 +298,7 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 			);
 		});
 		if (eligible.length === 0) {
-			return `no survey for "${trigger}" fits this user (test instances, Enterprise, experienced users, sender opt-out, sender cooldown of ${config.cooldownDays} days, dates or audience flag)`;
+			return `no survey for "${trigger}" fits this user (test instances, Enterprise, experienced users, role, hosting, plan, account age, activation, version, sample, sender opt-out, sender cooldown of ${config.cooldownDays} days, dates or audience flag)`;
 		}
 
 		return (

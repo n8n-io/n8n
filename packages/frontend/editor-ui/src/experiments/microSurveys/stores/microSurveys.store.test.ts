@@ -3,6 +3,7 @@ import { nextTick, reactive } from 'vue';
 import { TIME } from '@/app/constants';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { sampleBucket } from '@/experiments/microSurveys/microSurveys.config';
 import {
 	MICRO_SURVEY_IGNORED_MS,
 	MICRO_SURVEY_THANKS_MS,
@@ -24,6 +25,7 @@ const { posthogState, uiState, track, windowOpen, trackListeners, usersState, up
 			currentUser: {
 				id: 'user-1',
 				createdAt: undefined as string | undefined,
+				role: undefined as string | undefined,
 				settings: null as Record<string, unknown> | null,
 			},
 		},
@@ -557,6 +559,81 @@ describe('useMicroSurveysStore', () => {
 		// The real survey from the same sender still shows right after the test.
 		openSurvey();
 		expect(store.activeSurvey?.id).toBe('real-1');
+	});
+
+	describe('audience filters', () => {
+		let next = 0;
+		/** Shows a survey with these filters, and returns whether this user saw it. */
+		function shows(filters: Record<string, unknown>) {
+			store.reset();
+			const id = `audience-${++next}`;
+			posthogState.payload = { surveys: [{ ...survey, id, ...filters }] };
+			openSurvey();
+			return store.activeSurvey?.id === id;
+		}
+
+		it('filters by global role', () => {
+			usersState.currentUser.role = 'global:member';
+			expect(shows({ roles: ['owner', 'admin'] })).toBe(false);
+			usersState.currentUser.role = 'global:admin';
+			expect(shows({ roles: ['owner', 'admin'] })).toBe(true);
+		});
+
+		it('filters by cloud or self-hosted', () => {
+			useSettingsStore().settings.deployment = { type: 'cloud' } as never;
+			expect(shows({ hosting: 'self-hosted' })).toBe(false);
+			expect(shows({ hosting: 'cloud' })).toBe(true);
+		});
+
+		it('filters by plan, whatever the case', () => {
+			useSettingsStore().settings.license = {
+				...useSettingsStore().settings.license,
+				planName: 'Pro',
+			};
+			expect(shows({ plans: ['Starter'] })).toBe(false);
+			expect(shows({ plans: ['starter', 'pro'] })).toBe(true);
+		});
+
+		it('filters by account age', () => {
+			usersState.currentUser.createdAt = new Date(Date.now() - 10 * TIME.DAY).toISOString();
+			expect(shows({ minAccountAgeDays: 30 })).toBe(false);
+			expect(shows({ maxAccountAgeDays: 7 })).toBe(false);
+			expect(shows({ minAccountAgeDays: 7, maxAccountAgeDays: 14 })).toBe(true);
+		});
+
+		it('skips account age filters when the account date is unknown', () => {
+			usersState.currentUser.createdAt = undefined;
+			expect(shows({ maxAccountAgeDays: 14 })).toBe(false);
+		});
+
+		it('filters by activation', () => {
+			usersState.currentUser.settings = { userActivated: true };
+			expect(shows({ activated: false })).toBe(false);
+			expect(shows({ activated: true })).toBe(true);
+		});
+
+		it('filters by minimum n8n version', () => {
+			useRootStore().setVersionCli('2.3.9');
+			expect(shows({ minVersion: '2.4.0' })).toBe(false);
+			useRootStore().setVersionCli('2.10.0');
+			expect(shows({ minVersion: '2.4.0' })).toBe(true);
+		});
+
+		it('shows a sample to the same users every time', () => {
+			const id = `audience-${next + 1}`;
+			const bucket = sampleBucket('instance-1#user-1', id);
+			expect(shows({ samplePercent: bucket + 1 })).toBe(true);
+
+			const nextId = `audience-${next + 1}`;
+			const nextBucket = sampleBucket('instance-1#user-1', nextId);
+			// A share that leaves this user out never picks them.
+			if (nextBucket > 0) expect(shows({ samplePercent: nextBucket })).toBe(false);
+		});
+
+		it('does not apply audience filters to a test send', () => {
+			usersState.currentUser.role = 'global:member';
+			expect(shows({ roles: ['owner'], testInstances: ['instance-1'] })).toBe(true);
+		});
 	});
 
 	it('respects an opt-out saved in another browser', () => {

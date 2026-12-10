@@ -43,55 +43,65 @@ export const MICRO_SURVEY_FEEDBACK_MAX_LENGTH = 500;
 export const PRIVACY_POLICY_URL = 'https://n8n.io/legal/privacy';
 
 /** Shows a step only when an earlier scale step got one of these scores. */
-const showIfSchema = z.object({
-	/** Number of an earlier scale step, counting from 1. */
-	step: z.number().int().min(1),
-	scores: z.array(z.number().int()).min(1),
-});
+const showIfSchema = z
+	.object({
+		/** Number of an earlier scale step, counting from 1. */
+		step: z.number().int().min(1),
+		scores: z.array(z.number().int()).min(1),
+	})
+	.strict();
 
-const scaleStepSchema = z.object({
-	type: z.literal('scale'),
-	question: z.string().min(1),
-	scale: z.number().int().min(2).max(10).default(DEFAULT_SCALE),
-	lowLabel: z.string().optional(),
-	highLabel: z.string().optional(),
-	showIf: showIfSchema.optional(),
-});
+const scaleStepSchema = z
+	.object({
+		type: z.literal('scale'),
+		question: z.string().min(1),
+		scale: z.number().int().min(2).max(10).default(DEFAULT_SCALE),
+		lowLabel: z.string().optional(),
+		highLabel: z.string().optional(),
+		showIf: showIfSchema.optional(),
+	})
+	.strict();
 
-const textStepSchema = z.object({
-	type: z.literal('text'),
-	question: z.string().min(1),
-	placeholder: z.string().min(1).optional(),
-	/** When false (the default), the user can skip the question. */
-	required: z.boolean().default(false),
-	showIf: showIfSchema.optional(),
-});
+const textStepSchema = z
+	.object({
+		type: z.literal('text'),
+		question: z.string().min(1),
+		placeholder: z.string().min(1).optional(),
+		/** When false (the default), the user can skip the question. */
+		required: z.boolean().default(false),
+		showIf: showIfSchema.optional(),
+	})
+	.strict();
 
-const callStepSchema = z.object({
-	type: z.literal('call'),
-	/** Heading, for example "Got 20 minutes to talk to us?". */
-	question: z.string().min(1).optional(),
-	/** One sentence about the call. Without it, the card shows only the heading and the button. */
-	body: z.string().min(1).optional(),
-	buttonLabel: z.string().min(1).optional(),
-	/**
-	 * Booking page URL, for example the research Calendly. It opens in a new tab,
-	 * so no third party loads inside n8n before the user chooses to book.
-	 */
-	url: z.string().url(),
-	showIf: showIfSchema.optional(),
-});
+const callStepSchema = z
+	.object({
+		type: z.literal('call'),
+		/** Heading, for example "Got 20 minutes to talk to us?". */
+		question: z.string().min(1).optional(),
+		/** One sentence about the call. Without it, the card shows only the heading and the button. */
+		body: z.string().min(1).optional(),
+		buttonLabel: z.string().min(1).optional(),
+		/**
+		 * Booking page URL, for example the research Calendly. It opens in a new tab,
+		 * so no third party loads inside n8n before the user chooses to book.
+		 */
+		url: z.string().url(),
+		showIf: showIfSchema.optional(),
+	})
+	.strict();
 
 /** A message with a link, for example an event invite or a feature announcement. */
-const linkStepSchema = z.object({
-	type: z.literal('link'),
-	question: z.string().min(1),
-	body: z.string().min(1).optional(),
-	buttonLabel: z.string().min(1).optional(),
-	/** Opens in a new tab. */
-	url: z.string().url(),
-	showIf: showIfSchema.optional(),
-});
+const linkStepSchema = z
+	.object({
+		type: z.literal('link'),
+		question: z.string().min(1),
+		body: z.string().min(1).optional(),
+		buttonLabel: z.string().min(1).optional(),
+		/** Opens in a new tab. */
+		url: z.string().url(),
+		showIf: showIfSchema.optional(),
+	})
+	.strict();
 
 const stepSchema = z.discriminatedUnion('type', [
 	scaleStepSchema,
@@ -99,6 +109,12 @@ const stepSchema = z.discriminatedUnion('type', [
 	callStepSchema,
 	linkStepSchema,
 ]);
+
+/** Global roles a survey can target. */
+export const MICRO_SURVEY_ROLES = ['owner', 'admin', 'member'] as const;
+export type MicroSurveyRole = (typeof MICRO_SURVEY_ROLES)[number];
+
+const VERSION_PATTERN = /^\d+\.\d+\.\d+$/;
 
 // A day ("2026-12-31") or a full time with a time zone ("2026-12-31T18:00:00Z").
 // A time without a zone would mean a different moment in each browser.
@@ -142,6 +158,25 @@ const surveySchema = z
 		 * it skips the Enterprise and experienced-user rules, so the tester always sees it.
 		 */
 		testInstances: z.array(z.string().min(1).max(100)).min(1).max(20).optional(),
+		/** Only users with one of these global roles. Without it, every role. */
+		roles: z.array(z.enum(MICRO_SURVEY_ROLES)).min(1).optional(),
+		/** Only n8n Cloud, or only self-hosted instances. Without it, both. */
+		hosting: z.enum(['cloud', 'self-hosted']).optional(),
+		/** Only instances on one of these plans, for example "Starter". Case does not matter. */
+		plans: z.array(z.string().min(1).max(50)).min(1).max(20).optional(),
+		/** Only accounts at least this many days old. */
+		minAccountAgeDays: z.number().int().min(0).max(3650).optional(),
+		/** Only accounts at most this many days old, for example for new-user surveys. */
+		maxAccountAgeDays: z.number().int().min(0).max(3650).optional(),
+		/** Only activated users (true), or only users not activated yet (false). */
+		activated: z.boolean().optional(),
+		/** Only instances on this n8n version or later, for example "2.4.0". */
+		minVersion: z.string().regex(VERSION_PATTERN).optional(),
+		/**
+		 * Only this share of the users who fit the other rules, from 1 to 100. Each user
+		 * always gets the same answer for a survey, so nobody moves in and out.
+		 */
+		samplePercent: z.number().int().min(1).max(100).optional(),
 		/** Enterprise customers are skipped unless the survey includes them. */
 		includeEnterprise: z.boolean().default(false),
 		/**
@@ -160,6 +195,9 @@ const surveySchema = z
 		/** Shown one at a time, in this order. Any mix of scales, open questions and calls. */
 		steps: z.array(stepSchema).min(1).max(MAX_STEPS),
 	})
+	// An older n8n must skip a survey with a setting it does not know. If it ignored
+	// the setting instead, a filter added later would show the survey to everyone.
+	.strict()
 	.superRefine((survey, ctx) => {
 		survey.steps.forEach((step, index) => {
 			if (!step.showIf) return;
@@ -180,6 +218,18 @@ const surveySchema = z
 				});
 			}
 		});
+
+		if (
+			survey.minAccountAgeDays !== undefined &&
+			survey.maxAccountAgeDays !== undefined &&
+			survey.minAccountAgeDays > survey.maxAccountAgeDays
+		) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				path: ['maxAccountAgeDays'],
+				message: 'maxAccountAgeDays must not be less than minAccountAgeDays',
+			});
+		}
 
 		if (survey.triggerProperties && isBuiltInTrigger(survey.trigger)) {
 			ctx.addIssue({
@@ -305,4 +355,31 @@ export function matchesTriggerProperties(
 	const expected = survey.triggerProperties;
 	if (!expected) return true;
 	return Object.entries(expected).every(([key, value]) => properties[key] === value);
+}
+
+/** True when `version` ("2.4.1") is the same as `minimum` ("2.4.0") or later. */
+export function isVersionAtLeast(version: string, minimum: string): boolean {
+	const parse = (value: string) => value.split(/[.-]/).slice(0, 3).map(Number);
+	const [current, required] = [parse(version), parse(minimum)];
+	for (let index = 0; index < 3; index++) {
+		const a = current[index] ?? 0;
+		const b = required[index] ?? 0;
+		if (Number.isNaN(a)) return false;
+		if (a !== b) return a > b;
+	}
+	return true;
+}
+
+/**
+ * A stable number from 0 to 99 for one user and one survey (FNV-1a hash). The same
+ * user gets the same number for a survey in every browser, and a new number for
+ * each survey, so a sample does not always pick the same people.
+ */
+export function sampleBucket(userKey: string, surveyId: string): number {
+	let hash = 0x811c9dc5;
+	for (const char of `${userKey}:${surveyId}`) {
+		hash ^= char.charCodeAt(0);
+		hash = Math.imul(hash, 0x01000193) >>> 0;
+	}
+	return hash % 100;
 }

@@ -1,6 +1,8 @@
 import {
 	isStepVisible,
+	isVersionAtLeast,
 	isWithinDates,
+	sampleBucket,
 	matchesTriggerProperties,
 	parseMicroSurveysConfig,
 } from './microSurveys.config';
@@ -108,6 +110,61 @@ describe('parseMicroSurveysConfig', () => {
 
 		expect(config.cooldownDays).toBe(3);
 		expect(config.surveys.map((survey) => survey.id)).toEqual(['publish-ease-1']);
+	});
+
+	it('skips a survey with a setting this version does not know', () => {
+		const config = parseMicroSurveysConfig({
+			surveys: [
+				validSurvey,
+				{ ...validSurvey, id: 'future-filter', onlyPeopleWhoLikeCats: true },
+				{
+					...validSurvey,
+					id: 'future-step-option',
+					steps: [{ type: 'scale', question: 'How easy?', multiSelect: true }],
+				},
+			],
+		});
+
+		expect(config.surveys.map((survey) => survey.id)).toEqual(['publish-ease-1']);
+	});
+
+	it('reads the audience filters', () => {
+		const [survey] = parseMicroSurveysConfig({
+			surveys: [
+				{
+					...validSurvey,
+					roles: ['owner', 'admin'],
+					hosting: 'cloud',
+					plans: ['Starter'],
+					minAccountAgeDays: 7,
+					maxAccountAgeDays: 90,
+					activated: true,
+					minVersion: '2.4.0',
+					samplePercent: 25,
+				},
+			],
+		}).surveys;
+
+		expect(survey).toMatchObject({
+			roles: ['owner', 'admin'],
+			hosting: 'cloud',
+			samplePercent: 25,
+		});
+	});
+
+	it('rejects audience filters that cannot work', () => {
+		const ids = (surveys: Array<Record<string, unknown>>) =>
+			parseMicroSurveysConfig({ surveys }).surveys.map((survey) => survey.id);
+
+		expect(
+			ids([
+				{ ...validSurvey, id: 'role', roles: ['superuser'] },
+				{ ...validSurvey, id: 'hosting', hosting: 'on-premise' },
+				{ ...validSurvey, id: 'age', minAccountAgeDays: 30, maxAccountAgeDays: 7 },
+				{ ...validSurvey, id: 'version', minVersion: 'latest' },
+				{ ...validSurvey, id: 'sample', samplePercent: 0 },
+			]),
+		).toEqual([]);
 	});
 
 	it('rejects an id the user settings cannot save', () => {
@@ -258,5 +315,28 @@ describe('matchesTriggerProperties', () => {
 	it('does not match when a listed property differs or is missing', () => {
 		expect(matchesTriggerProperties(survey, { mode: 'trigger', is_first: false })).toBe(false);
 		expect(matchesTriggerProperties(survey, { mode: 'trigger' })).toBe(false);
+	});
+});
+
+describe('isVersionAtLeast', () => {
+	it('compares each part as a number', () => {
+		expect(isVersionAtLeast('2.10.0', '2.4.0')).toBe(true);
+		expect(isVersionAtLeast('2.4.0', '2.4.0')).toBe(true);
+		expect(isVersionAtLeast('2.3.9', '2.4.0')).toBe(false);
+		expect(isVersionAtLeast('3.0.0-rc.1', '2.4.0')).toBe(true);
+	});
+});
+
+describe('sampleBucket', () => {
+	it('gives each user a stable number, spread evenly across 0 to 99', () => {
+		expect(sampleBucket('instance#user-1', 'survey-a')).toBe(
+			sampleBucket('instance#user-1', 'survey-a'),
+		);
+
+		const inSample = Array.from({ length: 10_000 }, (_, index) =>
+			sampleBucket(`instance#user-${index}`, 'survey-a'),
+		).filter((bucket) => bucket < 25).length;
+		expect(inSample).toBeGreaterThan(2_300);
+		expect(inSample).toBeLessThan(2_700);
 	});
 });
