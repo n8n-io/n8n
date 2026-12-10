@@ -169,7 +169,10 @@ beforeEach(async () => {
 afterEach(async () => {
 	emit?.mockRestore();
 	vi.unstubAllEnvs();
-	await rm(remoteRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+	// beforeEach can fail before it creates the folder.
+	if (remoteRoot) {
+		await rm(remoteRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+	}
 });
 
 afterAll(async () => {
