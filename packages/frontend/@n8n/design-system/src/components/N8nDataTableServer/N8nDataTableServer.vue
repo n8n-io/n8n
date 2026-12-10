@@ -89,6 +89,12 @@ const props = withDefaults(
 		 * the selection: the table shows "all selected" when the selection reaches this count.
 		 */
 		selectAllCount?: number;
+		/**
+		 * Whether every row of every page is selected. Give it when the selection can hold rows
+		 * that `selectAllCount` does not count, such as rows that a search hides. Without it, the
+		 * table compares the size of the selection with `selectAllCount`.
+		 */
+		allSelected?: boolean;
 		/** The noun for the rows in the select-all row, such as "node" and "nodes". */
 		itemNoun?: { one: string; other: string };
 		pageSizes?: number[];
@@ -135,6 +141,8 @@ const props = withDefaults(
 	}>(),
 	{
 		itemSelectable: undefined,
+		// Undefined, not false: without the prop, the table uses the size of the selection.
+		allSelected: undefined,
 		itemValue: 'id',
 		pageSizes: () => [10, 25, 50, 100],
 		pagination: true,
@@ -506,7 +514,9 @@ const selectColumn: ColumnDef<T> = {
 		return h(N8nCheckbox, {
 			modelValue: table.getIsAllPageRowsSelected(),
 			indeterminate: table.getIsSomePageRowsSelected(),
+			disabled: !table.getRowModel().rows.some((row) => row.getCanSelect()),
 			'aria-label': t('dataTable.select.page'),
+			'data-test-id': 'data-table-select-page',
 			'onUpdate:modelValue': (value: boolean) => {
 				table.toggleAllPageRowsSelected(value);
 			},
@@ -660,7 +670,7 @@ const selectAllRow = computed(() => {
 	// With every row on this page, the header checkbox already selects them all.
 	if (total <= pageCount) return undefined;
 
-	if ((selection.value?.length ?? 0) >= total) {
+	if (props.allSelected ?? (selection.value?.length ?? 0) >= total) {
 		return {
 			allSelected: true,
 			status: t('dataTable.selectAll.allSelected', { count: total, noun: nounFor(total) }),
@@ -679,6 +689,12 @@ const selectAllRow = computed(() => {
 		action: t('dataTable.selectAll.selectAll', { count: total, noun: nounFor(total) }),
 	};
 });
+
+// A click in the select column changes the selection, so it does not also act on the row.
+function onRowClick(event: MouseEvent, item: T) {
+	if (event.target instanceof Element && event.target.closest('td.cell-select')) return;
+	emit('click:row', event, { item });
+}
 
 async function onSelectAllAction() {
 	if (!selectAllRow.value?.allSelected) {
@@ -857,7 +873,7 @@ async function onSelectAllAction() {
 									>
 										<tr
 											v-bind="getRowProps(entry.row.original, entry.row.index)"
-											@click="emit('click:row', $event, { item: entry.row.original })"
+											@click="onRowClick($event, entry.row.original)"
 										>
 											<template v-for="cell in entry.row.getVisibleCells()" :key="cell.id">
 												<td

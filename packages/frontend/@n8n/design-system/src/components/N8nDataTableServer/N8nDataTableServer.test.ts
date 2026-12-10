@@ -991,5 +991,36 @@ describe('N8nDataTableServer', () => {
 				).toHaveFocus(),
 			);
 		});
+
+		it('uses the all-selected state of the screen when it gives one', () => {
+			// Two selected rows are hidden by a search, so the count alone would say that all are selected.
+			renderTable({
+				selection: [...pageIds, ...otherPageIds],
+				selectAllCount: 10,
+				allSelected: false,
+			});
+
+			expect(screen.getByTestId('data-table-select-all')).toHaveTextContent(
+				'All 3 rows on this page are selected.',
+			);
+			expect(screen.getByRole('button', { name: 'Select all 10 rows' })).toBeInTheDocument();
+		});
+
+		it('does not emit click:row when the user clicks in the select column', async () => {
+			const { container, emitted } = renderTable();
+
+			await userEvent.click(container.querySelectorAll('tbody td.cell-select')[0]);
+			await userEvent.click(container.querySelectorAll('tbody [role="checkbox"]')[1]);
+			expect(emitted('click:row')).toBeUndefined();
+
+			await userEvent.click(screen.getByText(items[0].firstName));
+			expect(emitted('click:row')).toHaveLength(1);
+		});
+
+		it('disables the header checkbox when no row on the page can be selected', () => {
+			renderTable({ itemSelectable: false });
+
+			expect(screen.getByTestId('data-table-select-page')).toBeDisabled();
+		});
 	});
 });
