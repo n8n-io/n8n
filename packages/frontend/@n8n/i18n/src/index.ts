@@ -38,6 +38,11 @@ type BaseTextOptions = {
 export class I18nClass {
 	private baseTextCache = new Map<string, string>();
 
+	constructor() {
+		// Bind so callers passing `i18n.baseText` as a callback never detach `this`.
+		this.baseText = this.baseText.bind(this);
+	}
+
 	private get i18n() {
 		return i18nInstance.global;
 	}

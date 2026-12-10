@@ -16,6 +16,33 @@ export function collectDuplicateNames(registry: TelemetryEventRegistry): string[
 	return [...duplicates];
 }
 
+export function toBigQueryTableName(eventName: string): string {
+	return eventName
+		.trim()
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, '_')
+		.replace(/^_+|_+$/g, '');
+}
+
+export function collectSnakeCaseCollisions(registry: TelemetryEventRegistry): string[] {
+	const seen = new Map<string, string>();
+	const collisions: string[] = [];
+
+	for (const domain of Object.values(registry)) {
+		for (const entry of Object.values(domain)) {
+			const tableName = toBigQueryTableName(entry.name);
+			const existing = seen.get(tableName);
+			if (existing && existing !== entry.name) {
+				collisions.push(`"${existing}" and "${entry.name}" both map to "${tableName}"`);
+			} else {
+				seen.set(tableName, entry.name);
+			}
+		}
+	}
+
+	return collisions;
+}
+
 export function validateEntrySchemas(registry: TelemetryEventRegistry): string[] {
 	const errors: string[] = [];
 	for (const [domainKey, domain] of Object.entries(registry)) {

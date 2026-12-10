@@ -118,6 +118,19 @@ export default defineConfig({
 		{
 			files: ['src/features/agents/**/*.ts', 'src/features/agents/**/*.vue'],
 			rules: {
+				'no-restricted-properties': [
+					'error',
+					{
+						property: 'subtle',
+						message:
+							'crypto.subtle is unavailable on non-secure HTTP origins. Use sha256 from @n8n/utils/sha256 instead.',
+					},
+					{
+						property: 'clipboard',
+						message:
+							'navigator.clipboard is unavailable on non-secure HTTP origins. Use useClipboard from @n8n/composables/useClipboard instead.',
+					},
+				],
 				'no-restricted-imports': [
 					'error',
 					{
@@ -133,6 +146,89 @@ export default defineConfig({
 						],
 					},
 				],
+			},
+		},
+		{
+			// Legacy navigator.clipboard call sites in features/agents; migrate to useClipboard.
+			files: [
+				'src/features/agents/channels/linear/AgentChannelLinearSetup.vue',
+				'src/features/agents/components/AgentChannelSlackSetup.vue',
+				'src/features/agents/components/AgentSectionEditor.vue',
+			],
+			rules: {
+				'no-restricted-properties': [
+					'error',
+					{
+						property: 'subtle',
+						message:
+							'crypto.subtle is unavailable on non-secure HTTP origins. Use sha256 from @n8n/utils/sha256 instead.',
+					},
+				],
+			},
+		},
+		{
+			// Tests may delete or stub crypto.subtle / navigator.clipboard to verify HTTP fallbacks.
+			files: ['src/features/agents/**/*.test.ts'],
+			rules: {
+				'no-restricted-properties': 'off',
+			},
+		},
+		{
+			files: ['src/app/stores/workflowDocument/useWorkflowDocument*.ts'],
+			rules: {
+				'no-restricted-imports': [
+					'error',
+					{
+						patterns: [
+							...extractedFeatures,
+							scopesSelectorImport,
+							prettierImport,
+							{
+								group: ['@/app/stores/*', '@/features/**/stores/*', '*EventBus*'],
+								message:
+									'workflowDocument composables must not import global stores or event buses directly. Inject dependencies through parameters.',
+							},
+						],
+					},
+				],
+			},
+		},
+		{
+			// Existing exception documented for render-data projection; do not expand.
+			files: [
+				'src/app/stores/workflowDocument/useWorkflowDocumentRenderData.ts',
+				'src/app/stores/workflowDocument/**/*.test.ts',
+			],
+			rules: {
+				'no-restricted-imports': [
+					'error',
+					{ patterns: [...extractedFeatures, scopesSelectorImport, prettierImport] },
+				],
+			},
+		},
+		{
+			files: ['src/experiments/**/*.ts', 'src/experiments/**/*.vue'],
+			rules: {
+				'no-restricted-globals': [
+					'error',
+					{
+						name: 'localStorage',
+						message:
+							'Use VueUse useStorage or the shared experiment persistence helper instead of raw localStorage.',
+					},
+				],
+			},
+		},
+		{
+			// Legacy raw localStorage call sites in experiments; migrate to useStorage.
+			files: [
+				'src/experiments/**/*.test.ts',
+				'src/experiments/personalizedTemplatesV3/stores/personalizedTemplatesV3.store.ts',
+				'src/experiments/resourceCenter/stores/resourceCenter.store.ts',
+				'src/experiments/sidebarExpanded/useSidebarExpandedExperiment.ts',
+			],
+			rules: {
+				'no-restricted-globals': 'off',
 			},
 		},
 		{

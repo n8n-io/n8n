@@ -67,7 +67,7 @@ describe('MigrationBusyTableRule', () => {
 				'Index creation on the busy table `execution_entity`',
 			);
 			expect(violations[0].message).toContain(
-				'.agents/skills/db-migrations/SKILL.md#index-management',
+				'docs/backend/how-to/write-a-database-migration.md#index-management',
 			);
 		});
 
@@ -104,7 +104,7 @@ describe('MigrationBusyTableRule', () => {
 					'`addColumns` rebuilds the busy table `workflow_entity` on SQLite',
 				);
 				expect(violations[0].message).toContain(
-					'.agents/skills/db-migrations/SKILL.md#sqlite-table-recreation-risk',
+					'docs/backend/how-to/write-a-database-migration.md#sqlite-table-recreation-risk',
 				);
 			}
 		});
@@ -136,7 +136,7 @@ describe('MigrationBusyTableRule', () => {
 			expect(violations).toHaveLength(1);
 			expect(violations[0].message).toContain(`\`${statement}\` on the busy table`);
 			expect(violations[0].message).toContain(
-				'.agents/skills/db-migrations/SKILL.md#use-batch-operations',
+				'docs/backend/how-to/write-a-database-migration.md#use-batch-operations',
 			);
 		});
 
