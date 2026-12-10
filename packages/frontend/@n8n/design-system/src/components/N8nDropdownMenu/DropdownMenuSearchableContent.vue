@@ -20,6 +20,7 @@ import {
 	scrollHighlightedItemIntoView,
 } from './DropdownMenu.utils';
 import N8nDropdownMenuSearch from './DropdownMenuSearch.vue';
+import { useDropdownFooterNavigation } from './composables/useDropdownFooterNavigation';
 
 defineOptions({ name: 'N8nDropdownMenuSearchableContent' });
 
@@ -30,6 +31,7 @@ const props = withDefaults(
 		searchPlaceholder?: string;
 		searchDebounce?: number;
 		searchMode?: DropdownMenuSearchMode;
+		menuId?: string;
 		isSubMenu?: boolean;
 		/**
 		 * Highlights the first navigable item when the content opens, as a keyboard-opened
@@ -42,6 +44,7 @@ const props = withDefaults(
 		searchPlaceholder: 'Search...',
 		searchDebounce: 0,
 		searchMode: 'internal',
+		menuId: undefined,
 		isSubMenu: false,
 		highlightFirstItemOnOpen: false,
 	},
@@ -56,7 +59,7 @@ const emit = defineEmits<{
 }>();
 
 const slots = defineSlots<
-	Pick<DropdownMenuSlots<T, D>, 'search-prefix' | 'search-suffix'> & {
+	Pick<DropdownMenuSlots<T, D>, 'search-prefix' | 'search-suffix' | 'footer'> & {
 		default?: (props: {
 			highlightedIndex: number;
 			openSubMenuIndex: number;
@@ -79,6 +82,12 @@ let searchSequence = 0;
 let unregisterExternalNavigation: (() => void) | undefined;
 
 const highlightedIndex = ref(-1);
+const {
+	footer: footerRef,
+	actions: footerActions,
+	activeAction: activeFooterAction,
+	activeId: activeFooterId,
+} = useDropdownFooterNavigation();
 // A first-item highlight that found no navigable item yet; applied when items change.
 let firstItemHighlightPending = false;
 
@@ -95,6 +104,7 @@ const scrollHighlightedItem = () => {
 	// Reka/browser focus work can reset the scroll after Vue's update,
 	// so re-apply it on the next frame.
 	requestAnimationFrame(() => {
+		if (!props.open) return;
 		scrollHighlightedItemIntoView(itemsContainerRef.value);
 		refocusNavigationTarget();
 	});
@@ -104,10 +114,27 @@ const navigate = async (direction: 'up' | 'down') => {
 	closeOpenSubMenu();
 	firstItemHighlightPending = false;
 
-	if (direction === 'down') {
-		highlightedIndex.value = getNextValidIndex(props.items, highlightedIndex.value, 1);
+	const step = direction === 'down' ? 1 : -1;
+	if (activeFooterAction.value) {
+		const index = footerActions.value.indexOf(activeFooterAction.value);
+		const nextAction = footerActions.value[index + step];
+		if (nextAction) {
+			activeFooterAction.value = nextAction;
+		} else if (direction === 'up') {
+			const lastItem = props.items.findLastIndex(isNavigableItem);
+			if (lastItem >= 0) {
+				activeFooterAction.value = undefined;
+				highlightedIndex.value = lastItem;
+			}
+		}
 	} else {
-		highlightedIndex.value = getNextValidIndex(props.items, highlightedIndex.value, -1);
+		const nextIndex = getNextValidIndex(props.items, highlightedIndex.value, step);
+		if (direction === 'down' && nextIndex === highlightedIndex.value && footerActions.value[0]) {
+			highlightedIndex.value = -1;
+			activeFooterAction.value = footerActions.value[0];
+		} else {
+			highlightedIndex.value = nextIndex;
+		}
 	}
 
 	await nextTick();
@@ -128,6 +155,7 @@ const openHighlightedSubMenu = (): boolean => {
 
 const resetHighlightedItem = () => {
 	highlightedIndex.value = -1;
+	activeFooterAction.value = undefined;
 };
 
 const updateHighlightedItem = (
@@ -170,6 +198,7 @@ const resetNavigation = () => {
 
 const highlightFirstItem = () => {
 	highlightedIndex.value = getNextValidIndex(props.items, -1, 1);
+	activeFooterAction.value = highlightedIndex.value < 0 ? footerActions.value[0] : undefined;
 };
 
 const highlightFirstItemWhenAvailable = () => {
@@ -196,6 +225,11 @@ const handleSubMenuOpenChange = (index: number, open: boolean) => {
 };
 
 const selectHighlightedItem = (): boolean => {
+	if (activeFooterAction.value) {
+		activeFooterAction.value.click();
+		return true;
+	}
+
 	if (highlightedIndex.value < 0) return false;
 
 	const item = props.items[highlightedIndex.value];
@@ -222,6 +256,7 @@ const handleItemHover = (index: number) => {
 	if (!isNavigableItem(item)) return;
 
 	firstItemHighlightPending = false;
+	activeFooterAction.value = undefined;
 	highlightedIndex.value = index;
 	externalNavigation?.activate(externalNavigationController);
 
@@ -230,14 +265,28 @@ const handleItemHover = (index: number) => {
 	});
 };
 
+const handleFooterPointerMove = (event: PointerEvent) => {
+	if (event.pointerType !== 'mouse') return;
+	const path = event.composedPath();
+	const action = footerActions.value.find((item) => path.includes(item));
+	if (!action) return;
+
+	event.preventDefault();
+	firstItemHighlightPending = false;
+	highlightedIndex.value = -1;
+	activeFooterAction.value = action;
+	externalNavigation?.activate(externalNavigationController);
+};
+
 const getItemDomId = (index: number) => getSearchableItemDomId(instanceId, index);
 
 const activeDescendantId = computed(() =>
-	highlightedIndex.value >= 0 ? getItemDomId(highlightedIndex.value) : undefined,
+	highlightedIndex.value >= 0 ? getItemDomId(highlightedIndex.value) : activeFooterId.value,
 );
 
 const handleSearchKeydown = (event: KeyboardEvent) => {
 	if (event.isComposing || event.keyCode === 229) return;
+	if (footerRef.value && event.composedPath().includes(footerRef.value)) return;
 
 	switch (event.key) {
 		case 'Escape':
@@ -256,7 +305,7 @@ const handleSearchKeydown = (event: KeyboardEvent) => {
 
 		case 'ArrowUp':
 			event.preventDefault();
-			if (highlightedIndex.value > 0) {
+			if (highlightedIndex.value > 0 || activeFooterAction.value) {
 				void navigate('up');
 			}
 			break;
@@ -288,15 +337,15 @@ const handleExternalKeydown = (event: KeyboardEvent): boolean => {
 
 	switch (event.key) {
 		case 'ArrowDown':
-			if (!props.items.some(isNavigableItem)) return false;
+			if (!footerActions.value.length && !props.items.some(isNavigableItem)) return false;
 			event.preventDefault();
 			void navigate('down');
 			return true;
 
 		case 'ArrowUp':
-			if (highlightedIndex.value < 0) return false;
+			if (highlightedIndex.value < 0 && !activeFooterAction.value) return false;
 			event.preventDefault();
-			if (highlightedIndex.value > 0) void navigate('up');
+			if (highlightedIndex.value > 0 || activeFooterAction.value) void navigate('up');
 			return true;
 
 		case 'ArrowRight':
@@ -384,13 +433,18 @@ defineExpose({ resetNavigation, highlightFirstItem });
 </script>
 
 <template>
-	<div :class="$style.content" @keydown.capture="handleSearchKeydown">
+	<div
+		:class="$style.content"
+		:data-footer-highlighted="activeFooterAction ? '' : undefined"
+		@keydown.capture="handleSearchKeydown"
+	>
 		<N8nDropdownMenuSearch
 			v-if="searchMode === 'internal'"
 			ref="searchRef"
 			:model-value="searchTerm"
 			:placeholder="searchPlaceholder"
 			:aria-active-descendant="activeDescendantId"
+			:aria-controls="menuId"
 			@update:model-value="handleSearchUpdate"
 		>
 			<template v-if="slots['search-prefix']" #search-prefix>
@@ -410,6 +464,9 @@ defineExpose({ resetNavigation, highlightFirstItem });
 				:reset-navigation="resetHighlightedItem"
 				:get-item-dom-id="getItemDomId"
 			/>
+		</div>
+		<div v-if="slots.footer" ref="footerRef" @pointermove.capture="handleFooterPointerMove">
+			<slot name="footer" />
 		</div>
 	</div>
 </template>
