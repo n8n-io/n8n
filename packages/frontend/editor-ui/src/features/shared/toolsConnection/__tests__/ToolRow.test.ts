@@ -154,6 +154,17 @@ describe('ToolRow', () => {
 			expect(emitted('disconnect')).toEqual([[added]]);
 		});
 
+		it('moves focus to the disabled Add when a focused Remove button turns into Add', async () => {
+			const blocked = { ...collection, addDisabledReason: 'Needs a code sandbox' };
+			const { getByTestId, rerender } = renderCollection({ ...blocked, attached: true });
+
+			getByTestId('tools-connection-row-remove').focus();
+			await userEvent.keyboard('{Enter}');
+			await rerender({ item: blocked });
+
+			await waitFor(() => expect(getByTestId('tools-connection-row-attach')).toHaveFocus());
+		});
+
 		it('shows an added collection with a Remove action', async () => {
 			const added = { ...collection, attached: true };
 			const { getByTestId, emitted } = renderCollection(added);
