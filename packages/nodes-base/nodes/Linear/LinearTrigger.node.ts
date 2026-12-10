@@ -157,13 +157,13 @@ export class LinearTrigger implements INodeType {
 				const webhookUrl = this.getNodeWebhookUrl('default');
 				const webhookData = this.getWorkflowStaticData('node');
 				const teamId = this.getNodeParameter('teamId') as string;
-				const body = { query: query.getWebhooks(), variables: {} };
-				// Check all the webhooks which exist already if it is identical to the
+				const body = { query: query.getTeamWebhooks(), variables: { teamId } };
+				// Check the webhooks of the team if one is identical to the
 				// one that is supposed to get created.
-				const nodes = await linearApiRequestAllItems.call(this, 'data.webhooks', body);
+				const nodes = await linearApiRequestAllItems.call(this, 'data.team.webhooks', body);
 
 				for (const node of nodes) {
-					if (node.url === webhookUrl && node.team?.id === teamId && node.enabled === true) {
+					if (node.url === webhookUrl && node.enabled === true) {
 						webhookData.webhookId = node.id as string;
 						return true;
 					}

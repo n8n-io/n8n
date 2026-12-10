@@ -25,21 +25,19 @@ export const query = {
 					}
 			}}`;
 	},
-	getWebhooks() {
-		return `query Webhooks ($first: Int, $after: String){
-				webhooks (first: $first, after: $after){
-					nodes {
-						id
-						url
-						enabled
-						team {
+	getTeamWebhooks() {
+		return `query TeamWebhooks ($teamId: String!, $first: Int, $after: String){
+				team (id: $teamId){
+					webhooks (first: $first, after: $after){
+						nodes {
 							id
-							name
+							url
+							enabled
 						}
-					}
-					pageInfo {
-						hasNextPage
-						endCursor
+						pageInfo {
+							hasNextPage
+							endCursor
+						}
 					}
 			}}`;
 	},

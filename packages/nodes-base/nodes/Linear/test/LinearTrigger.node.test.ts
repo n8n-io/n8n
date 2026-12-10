@@ -70,26 +70,31 @@ describe('LinearTrigger', () => {
 			delete staticData.webhookId;
 		});
 
+		function teamWebhooksPage(nodes: IDataObject[], hasNextPage: boolean, endCursor: string) {
+			return { data: { team: { webhooks: { nodes, pageInfo: { hasNextPage, endCursor } } } } };
+		}
+
+		it('should query only the webhooks of the selected team', async () => {
+			httpRequestWithAuthentication.mockResolvedValueOnce(teamWebhooksPage([], false, ''));
+
+			await node.webhookMethods.default.checkExists.call(context);
+
+			const { body } = httpRequestWithAuthentication.mock.calls[0][1];
+			expect(body.query).toContain('team (id: $teamId)');
+			expect(body.variables.teamId).toBe('team-60');
+		});
+
 		it('should find a matching webhook after the first page', async () => {
 			const firstPage = Array.from({ length: 50 }, (_, i) => ({
 				id: `webhook-${i}`,
 				url: 'https://other.example.com',
 				enabled: true,
-				team: { id: `team-${i}`, name: `Team ${i}` },
 			}));
 			httpRequestWithAuthentication
-				.mockResolvedValueOnce(page('webhooks', firstPage, true, 'cursor-1'))
+				.mockResolvedValueOnce(teamWebhooksPage(firstPage, true, 'cursor-1'))
 				.mockResolvedValueOnce(
-					page(
-						'webhooks',
-						[
-							{
-								id: 'webhook-match',
-								url: WEBHOOK_URL,
-								enabled: true,
-								team: { id: 'team-60', name: 'Team 60' },
-							},
-						],
+					teamWebhooksPage(
+						[{ id: 'webhook-match', url: WEBHOOK_URL, enabled: true }],
 						false,
 						'cursor-2',
 					),
@@ -101,27 +106,10 @@ describe('LinearTrigger', () => {
 			expect(staticData.webhookId).toBe('webhook-match');
 		});
 
-		it('should skip webhooks without a team', async () => {
+		it('should skip disabled webhooks', async () => {
 			httpRequestWithAuthentication.mockResolvedValueOnce(
-				page(
-					'webhooks',
-					[
-						{ id: 'webhook-no-team', url: WEBHOOK_URL, enabled: true, team: null },
-						{ id: 'webhook-match', url: WEBHOOK_URL, enabled: true, team: { id: 'team-60' } },
-					],
-					false,
-					'',
-				),
+				teamWebhooksPage([{ id: 'webhook-disabled', url: WEBHOOK_URL, enabled: false }], false, ''),
 			);
-
-			const exists = await node.webhookMethods.default.checkExists.call(context);
-
-			expect(exists).toBe(true);
-			expect(staticData.webhookId).toBe('webhook-match');
-		});
-
-		it('should return false when no webhook matches', async () => {
-			httpRequestWithAuthentication.mockResolvedValueOnce(page('webhooks', [], false, ''));
 
 			const exists = await node.webhookMethods.default.checkExists.call(context);
 
