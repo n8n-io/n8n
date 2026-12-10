@@ -13,6 +13,7 @@ const ENGINE_TESTS = [
 	'test/expression-cyclic-collections-engine-parity.test.ts',
 	'test/expression-engine-start-failure.test.ts',
 	'test/expression-error-item-engine-parity.test.ts',
+	'test/expression-evaluator-proxy.test.ts',
 	'test/expression-item-accessor-engine-parity.test.ts',
 	'test/expression-items-engine-parity.test.ts',
 	'test/expression-nested-data.test.ts',

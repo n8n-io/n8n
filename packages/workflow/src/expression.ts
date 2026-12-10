@@ -19,7 +19,13 @@ import { IsolateError, UserError } from './errors';
 import { ExpressionEngineError } from './errors/expression-engine.error';
 import { ExpressionExtensionError } from './errors/expression-extension.error';
 import { ExpressionError } from './errors/expression.error';
-import { evaluateExpression, setErrorHandler } from './expression-evaluator-proxy';
+import {
+	evaluateExpression,
+	hasLegacyEvaluator,
+	registerLegacyEvaluator,
+	setErrorHandler,
+	type LegacyEvaluatorConstructor,
+} from './expression-evaluator-proxy';
 import { expressionSandboxHooks, sanitizer, sanitizerName } from './expression-sandboxing';
 import { isExpression } from './expressions/expression-helpers';
 import {
@@ -49,6 +55,11 @@ const isExpressionError = (error: unknown): error is ExpressionError =>
 
 export type { NativeVerifyMismatch } from './expressions/native-evaluation';
 export type { ExpressionEvaluationOutcome } from '@n8n/expression-runtime';
+export type {
+	LegacyEvaluatorConstructor,
+	LegacyEvaluatorInstance,
+	LegacyEvaluatorReturnValue,
+} from './expression-evaluator-proxy';
 
 const JSON_STRING_OR_SEPARATOR = /"(?:[^"\\]|\\.)*"|:|,(?=")/g;
 
@@ -394,6 +405,19 @@ export class Expression {
 	private static isVmEngineSelected(): boolean {
 		if (this.expressionEngine === 'quickjs') return true;
 		return this.expressionEngine === 'vm' && !IS_FRONTEND;
+	}
+
+	/**
+	 * Register the legacy (`@n8n/tournament`) evaluator for hosts that use the
+	 * `legacy` expression engine. Pass `undefined` to clear it.
+	 */
+	static registerLegacyEvaluator(evaluator: LegacyEvaluatorConstructor | undefined): void {
+		registerLegacyEvaluator(evaluator);
+	}
+
+	/** Whether a legacy evaluator has been registered. */
+	static hasLegacyEvaluator(): boolean {
+		return hasLegacyEvaluator();
 	}
 
 	/**
@@ -1188,7 +1212,9 @@ export class Expression {
 		try {
 			return { ok: true, value: evaluateExpression(expression, data) };
 		} catch (error) {
-			if (isExpressionError(error)) return { ok: false, error, thrown: error };
+			if (error instanceof ExpressionEngineError || isExpressionError(error)) {
+				return { ok: false, error, thrown: error };
+			}
 
 			if (isSyntaxError(error)) {
 				return { ok: false, error, thrown: new UserError('invalid syntax') };

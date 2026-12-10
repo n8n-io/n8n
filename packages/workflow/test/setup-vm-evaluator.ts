@@ -1,3 +1,6 @@
+import { Tournament } from '@n8n/tournament';
+
+import { ExpressionEngineError } from '../src/errors';
 import { Expression } from '../src/expression';
 
 // The engine projects (vitest.config.ts) run the tests that evaluate
@@ -9,25 +12,25 @@ const engine = (process.env.N8N_EXPRESSION_ENGINE || undefined) as
 	| 'quickjs'
 	| undefined;
 
-// A test that evaluates an expression outside the engine projects would pass
-// against one engine only, so it fails here until it is added to ENGINE_TESTS.
-// With no engine initialised every entry point (resolveSimpleParameterValue,
-// resolveWithoutWorkflow) ends in the legacy evaluator, so that is the guard.
-// vi.mock is hoisted above every other statement, so the factory reads the
-// environment itself instead of the `engine` constant below.
-vi.mock('../src/expression-evaluator-proxy', async (importOriginal) => {
-	const original = await importOriginal<typeof import('../src/expression-evaluator-proxy')>();
-	if (process.env.N8N_EXPRESSION_ENGINE) return original;
+if (engine) {
+	Expression.registerLegacyEvaluator(Tournament);
+} else {
+	// A test that evaluates an expression outside the engine projects would pass
+	// against one engine only, so it fails here until it is added to ENGINE_TESTS.
+	// With no engine initialised every entry point (resolveSimpleParameterValue,
+	// resolveWithoutWorkflow, withStandaloneResolver) ends in the legacy evaluator.
+	Expression.registerLegacyEvaluator(
+		class UnlistedEngineTestGuard {
+			errorHandler = () => {};
 
-	return {
-		...original,
-		evaluateExpression: () => {
-			throw new Error(
-				`${expect.getState().testPath} evaluates an expression. Add it to ENGINE_TESTS in vitest.config.ts so it runs once per engine.`,
-			);
+			execute(): never {
+				throw new ExpressionEngineError(
+					`${expect.getState().testPath} evaluates an expression. Add it to ENGINE_TESTS in vitest.config.ts so it runs once per engine.`,
+				);
+			}
 		},
-	};
-});
+	);
+}
 
 // Initializes the expression evaluator once per vitest worker before all tests,
 // and disposes it after.

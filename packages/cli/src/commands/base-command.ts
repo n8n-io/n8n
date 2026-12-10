@@ -17,6 +17,7 @@ import { DbConnection, DeploymentKeyRepository } from '@n8n/db';
 import { SystemTaskMetadata } from '@n8n/decorators';
 import type { SystemTaskClass } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { Tournament } from '@n8n/tournament';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import {
 	BinaryDataBlobManager,
@@ -212,6 +213,11 @@ export abstract class BaseCommand<F = never> {
 		await Container.get(TelemetryEventRelay).init();
 		Container.get(ActivityEventRelay).init();
 		Container.get(WorkflowFailureNotificationEventRelay).init();
+
+		// Register the legacy evaluator at startup so backend processes using the
+		// legacy engine keep their existing behavior. Commands configured for vm or
+		// quickjs still refuse legacy evaluation because `isVmEngineSelected()` wins.
+		Expression.registerLegacyEvaluator(Tournament);
 
 		if (this.needsExpressionEngine) {
 			const {

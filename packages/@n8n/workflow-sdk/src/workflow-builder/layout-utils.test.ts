@@ -16,7 +16,10 @@ import {
 	getWorkflowNodeDimensions,
 	resolveNodePorts,
 } from './layout-utils';
+import { Tournament } from '@n8n/tournament';
 import { Expression, type INodeTypes } from 'n8n-workflow';
+
+Expression.registerLegacyEvaluator(Tournament);
 
 import type {
 	GraphNode,

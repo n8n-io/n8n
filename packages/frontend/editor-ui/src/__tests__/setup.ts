@@ -5,6 +5,7 @@ import englishBaseText from '@n8n/i18n/locales/en.json';
 import { loadLanguage, type LocaleMessages } from '@n8n/i18n';
 // Not the `@/app/constants` barrel: it pulls the full `@n8n/api-types` graph into every test file.
 import { APP_MODALS_ELEMENT_ID } from '@/app/constants/selectors';
+import { loadLegacyExpressionEvaluator } from '@/app/init/legacyExpressionEvaluator';
 
 // Global stub for Reka UI Popover components used by N8nPopover.
 // Unlike Element+ popover which always renders content regardless of visibility,
@@ -159,3 +160,4 @@ afterEach(() => {
 });
 
 loadLanguage('en', englishBaseText as unknown as LocaleMessages);
+await loadLegacyExpressionEvaluator();

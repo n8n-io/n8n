@@ -1,23 +1,67 @@
-import { Tournament } from '@n8n/tournament';
+import type { TournamentHooks } from '@n8n/tournament/transform';
 
+import { ExpressionEngineError } from './errors/expression-engine.error';
 import { expressionSandboxHooks } from './expression-sandboxing';
 
-type Evaluator = (expr: string, data: unknown) => string | null | (() => unknown);
+export type LegacyEvaluatorReturnValue = string | null | (() => unknown);
+type Evaluator = (expr: string, data: unknown) => LegacyEvaluatorReturnValue;
 type ErrorHandler = (error: Error) => void;
 
-const errorHandler: ErrorHandler = () => {};
-const tournamentEvaluator = new Tournament(
-	errorHandler,
-	undefined,
-	undefined,
-	expressionSandboxHooks,
-);
-const evaluator: Evaluator = tournamentEvaluator.execute.bind(tournamentEvaluator);
+export interface LegacyEvaluatorInstance {
+	errorHandler: ErrorHandler;
+	execute(expr: string, data: unknown): LegacyEvaluatorReturnValue;
+}
+
+export interface LegacyEvaluatorConstructor {
+	new (
+		errorHandler: ErrorHandler,
+		dataNodeName: string | undefined,
+		evaluator: undefined,
+		astHooks: TournamentHooks,
+	): LegacyEvaluatorInstance;
+}
+
+let errorHandler: ErrorHandler = () => {};
+let registeredConstructor: LegacyEvaluatorConstructor | undefined;
+let tournamentEvaluator: LegacyEvaluatorInstance | undefined;
 
 export const setErrorHandler = (handler: ErrorHandler) => {
-	tournamentEvaluator.errorHandler = handler;
+	errorHandler = handler;
+	if (tournamentEvaluator) {
+		tournamentEvaluator.errorHandler = handler;
+	}
 };
 
+export const registerLegacyEvaluator = (
+	Evaluator: LegacyEvaluatorConstructor | undefined,
+): void => {
+	if (Evaluator === undefined) {
+		registeredConstructor = undefined;
+		tournamentEvaluator = undefined;
+		return;
+	}
+
+	if (Evaluator === registeredConstructor && tournamentEvaluator) {
+		return;
+	}
+
+	registeredConstructor = Evaluator;
+	tournamentEvaluator = new Evaluator(errorHandler, undefined, undefined, expressionSandboxHooks);
+};
+
+export const hasLegacyEvaluator = (): boolean => tournamentEvaluator !== undefined;
+
 export const evaluateExpression: Evaluator = (expr, data) => {
-	return evaluator(expr, data);
+	if (!tournamentEvaluator) {
+		throw new ExpressionEngineError(
+			'The legacy expression evaluator has not been registered. Call Expression.registerLegacyEvaluator() during application startup.',
+			{
+				level: 'error',
+				extra: { engine: 'legacy' },
+				reason: 'not_started',
+			},
+		);
+	}
+
+	return tournamentEvaluator.execute(expr, data);
 };

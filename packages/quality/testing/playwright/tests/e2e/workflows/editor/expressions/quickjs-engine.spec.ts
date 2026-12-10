@@ -6,6 +6,7 @@ import {
 	addEditFields,
 	installWasmProbe,
 	readWasmProbe,
+	recordDownloadedScripts,
 	recordPageErrors,
 } from './quickjs-engine-helpers';
 
@@ -72,13 +73,17 @@ test.describe(
 			test.skip(engine !== 'quickjs', 'instance does not run the quickjs frontend engine');
 		});
 
-		test('evaluates through the wasm runtime, not the legacy evaluator', async ({ n8n }) => {
+		test('evaluates through the wasm runtime without downloading FunctionEvaluator', async ({
+			n8n,
+		}) => {
 			// `n8n.page` is the page the fixture drives. The bare `page` fixture is a
 			// second, blank one in the same context, and sees none of this traffic.
 			const page = n8n.page;
+			const scripts = recordDownloadedScripts(page);
 
 			await installWasmProbe(page);
-			// The fixture already loaded the app, so the init script needs a fresh load.
+			// The fixture already loaded the app, so the init script and network
+			// listener need a fresh load.
 			await page.reload();
 
 			await n8n.start.fromBlankCanvas();
@@ -92,6 +97,15 @@ test.describe(
 			expect(wasmInstantiations, 'the page instantiated the QuickJS wasm module').toBeGreaterThan(
 				0,
 			);
+
+			const { downloadedCount, legacyEvaluatorUrls } = await scripts.stopAndInspect();
+			expect(downloadedCount, 'the page downloaded JavaScript assets during load').toBeGreaterThan(
+				0,
+			);
+			expect(
+				legacyEvaluatorUrls,
+				'the browser must not download the chunk holding FunctionEvaluator under quickjs',
+			).toEqual([]);
 		});
 
 		test('resolves $json with n8n extensions, and the backend agrees', async ({ n8n }) => {

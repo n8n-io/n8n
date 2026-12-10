@@ -6,6 +6,11 @@
  * DI mocks unless they need custom behaviour.
  */
 
+import { Tournament } from '@n8n/tournament';
+import { Expression } from 'n8n-workflow';
+
+Expression.registerLegacyEvaluator(Tournament);
+
 vi.mock('@n8n/di', () => ({
 	Container: {
 		get: vi.fn().mockImplementation(() => ({

@@ -1,5 +1,6 @@
 import type { ObservabilityProvider } from '@n8n/expression-runtime';
 import { EXPRESSION_METRICS } from '@n8n/expression-runtime';
+import { Tournament } from '@n8n/tournament';
 import { mock } from 'vitest-mock-extended';
 
 import { ExpressionEngineError } from '../src/errors';
@@ -151,6 +152,7 @@ describe('Expression.initExpressionEngine', () => {
 		}
 
 		afterEach(() => {
+			Expression.registerLegacyEvaluator(Tournament);
 			vi.restoreAllMocks();
 			vi.doUnmock('../src/runtime-environment');
 			vi.resetModules();
@@ -217,9 +219,10 @@ describe('Expression.initExpressionEngine', () => {
 			expect(legacySpy).not.toHaveBeenCalled();
 		});
 
-		it('evaluates through the legacy engine when legacy is selected on frontend', async () => {
+		it('evaluates through the legacy engine when legacy is selected and registered on frontend', async () => {
 			const { FrontendExpression } = await loadFrontendExpression();
 			FrontendExpression.setExpressionEngine('legacy');
+			FrontendExpression.registerLegacyEvaluator(Tournament);
 
 			expect(
 				new FrontendExpression('UTC').resolveSimpleParameterValue('={{ (() => 1 + 2)() }}', {
@@ -232,6 +235,26 @@ describe('Expression.initExpressionEngine', () => {
 			await expect(
 				FrontendExpression.withStandaloneResolver(async (resolve) => await resolve('{{ 1 + 2 }}')),
 			).resolves.toBe(3);
+		});
+
+		it('throws ExpressionEngineError on frontend when legacy is selected without a registered evaluator', async () => {
+			const { FrontendExpression, FrontendEngineError } = await loadFrontendExpression();
+			FrontendExpression.setExpressionEngine('legacy');
+			FrontendExpression.registerLegacyEvaluator(undefined);
+
+			let thrown: unknown;
+			try {
+				new FrontendExpression('UTC').resolveSimpleParameterValue('={{ (() => 1 + 2)() }}', {
+					$json: {},
+					$thisRunIndex: 0,
+					$thisItemIndex: 0,
+				} as never);
+			} catch (error) {
+				thrown = error;
+			}
+
+			expect(thrown).toBeInstanceOf(FrontendEngineError);
+			expect(thrown).toMatchObject({ reason: 'not_started' });
 		});
 	});
 });

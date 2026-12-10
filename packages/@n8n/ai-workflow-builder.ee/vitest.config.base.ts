@@ -8,7 +8,7 @@ import { createVitestConfigWithDecorators } from '@n8n/vitest-config/node-decora
 export const baseConfig = mergeConfig(
 	// Pin `zod` to its CJS build so `instanceof z.ZodError` holds against the externalized
 	// CJS dist. See `cjsPinAliases` in @n8n/vitest-config/node for the rationale.
-	createVitestConfigWithDecorators({}, { pinCjs: ['zod'] }),
+	createVitestConfigWithDecorators({ setupFiles: ['./test/setup.ts'] }, { pinCjs: ['zod'] }),
 	{
 		resolve: {
 			alias: [{ find: '@', replacement: path.resolve(__dirname, './src') }],

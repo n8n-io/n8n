@@ -1,6 +1,8 @@
 import type { FrontendSettings } from '@n8n/api-types';
 import { Expression } from 'n8n-workflow';
 
+import { loadLegacyExpressionEvaluator } from './legacyExpressionEvaluator';
+
 /**
  * Set up the editor's expression engine from the backend settings payload.
  *
@@ -8,8 +10,11 @@ import { Expression } from 'n8n-workflow';
  * image serves either engine. It is independent of the backend's own
  * `N8N_EXPRESSION_ENGINE`: the editor can evaluate with quickjs while the
  * backend evaluates with vm. `vm` is not an option here — isolated-vm is a
- * native module — so anything other than `quickjs` leaves the legacy evaluator
- * in place.
+ * native module — so only `quickjs` and `legacy` start an evaluator.
+ *
+ * For `legacy`, the function evaluator (`@n8n/tournament`) loads on demand
+ * through a dynamic import. For `quickjs`, the browser never downloads that
+ * chunk.
  *
  * A failure to load the engine leaves `Expression` with `quickjs` selected and
  * no evaluator. Native evaluation still resolves simple previews, and
@@ -19,6 +24,17 @@ import { Expression } from 'n8n-workflow';
 export async function initializeExpressionEngine(
 	engine: FrontendSettings['expressionEngine'] | undefined,
 ): Promise<void> {
+	if (engine === 'legacy') {
+		if (Expression.hasLegacyEvaluator()) return;
+
+		// The login hook can call this while the load from the boot still runs.
+		legacyEvaluatorLoad ??= loadLegacyExpressionEvaluator().finally(() => {
+			legacyEvaluatorLoad = undefined;
+		});
+		await legacyEvaluatorLoad;
+		return;
+	}
+
 	if (engine !== 'quickjs') return;
 
 	// Called once when the app boots and again from the login hook, because a
@@ -33,6 +49,7 @@ export async function initializeExpressionEngine(
 	await quickJsEngineStart;
 }
 
+let legacyEvaluatorLoad: Promise<void> | undefined;
 let quickJsEngineStart: Promise<void> | undefined;
 
 async function startQuickJsEngine(): Promise<void> {

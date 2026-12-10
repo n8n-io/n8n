@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Page, Response } from '@playwright/test';
 
 import { EDIT_FIELDS_SET_NODE_NAME } from '../../../../../config/constants';
 import type { n8nPage } from '../../../../../pages/n8nPage';
@@ -168,4 +168,54 @@ export async function addEditFields(n8n: n8nPage): Promise<void> {
 	await n8n.canvas.addNode(EDIT_FIELDS_SET_NODE_NAME);
 	await n8n.ndv.getAssignmentCollectionAdd('assignments').click();
 	await n8n.ndv.clickAssignmentExpressionToggle('assignments');
+}
+
+const LEGACY_EVALUATOR_BODY_PATTERNS = [/\bFunctionEvaluator\b/, /\bnew Function\(["']E["'],/];
+
+/**
+ * Records JavaScript responses fetched by `page` so a test can verify which
+ * chunks the browser downloaded.
+ */
+export function recordDownloadedScripts(page: Page): {
+	stopAndInspect: () => Promise<{
+		downloadedCount: number;
+		legacyEvaluatorUrls: string[];
+	}>;
+} {
+	const downloaded: Array<{ url: string; body: string }> = [];
+	const pendingReads: Array<Promise<void>> = [];
+
+	const onResponse = (response: Response) => {
+		const url = response.url();
+		const contentType = response.headers()['content-type'] ?? '';
+		if (!contentType.includes('javascript') && !/\.m?[jt]s(?:\?|$)/.test(url)) return;
+		pendingReads.push(
+			response
+				.text()
+				.then((body) => {
+					downloaded.push({ url, body });
+				})
+				.catch(() => {}),
+		);
+	};
+
+	page.on('response', onResponse);
+
+	return {
+		stopAndInspect: async () => {
+			page.off('response', onResponse);
+			await Promise.all(pendingReads);
+			const legacyEvaluatorUrls = downloaded
+				.filter(
+					({ url, body }) =>
+						/FunctionEvaluator/.test(url) ||
+						LEGACY_EVALUATOR_BODY_PATTERNS.some((pattern) => pattern.test(body)),
+				)
+				.map(({ url }) => url);
+			return {
+				downloadedCount: downloaded.length,
+				legacyEvaluatorUrls,
+			};
+		},
+	};
 }
