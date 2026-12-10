@@ -323,15 +323,23 @@ describe('WorkflowDependencyQueryService', () => {
 		// No global data table scope, so access comes from the project relations below.
 		const user = mock<User>({ id: 'user-1', role: mock({ scopes: [] }) });
 
+		// dt-3 differs from dt-1 only in case and is older, so the name points to dt-1.
+		const tablesNamedOrders = [
+			{ id: 'dt-3', name: 'ORDERS', projectId: 'project-1', updatedAt: new Date('2026-01-01') },
+			{ id: 'dt-1', name: 'Orders', projectId: 'project-1', updatedAt: new Date('2026-02-01') },
+			{ id: 'dt-2', name: 'orders', projectId: 'project-2', updatedAt: new Date('2026-03-01') },
+		];
+
 		beforeEach(() => {
 			roleService.rolesWithScope.mockResolvedValue(['project:admin']);
 			projectRelationRepository.getAccessibleProjectsByRoles.mockResolvedValue([
 				'project-1',
 				'project-2',
 			]);
+			dataTableRepository.findSummariesByProjectIdsAndNames.mockResolvedValue(tablesNamedOrders);
 		});
 
-		it("links a workflow to the table of that name in the workflow's project", async () => {
+		it("links a workflow to the newest table of that name in the workflow's project", async () => {
 			workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set(['wf-1']));
 			dependencyRepository.findDependenciesForResources.mockResolvedValue([
 				{
@@ -344,10 +352,6 @@ describe('WorkflowDependencyQueryService', () => {
 			sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(
 				new Map([['wf-1', mock({ id: 'project-1' })]]),
 			);
-			dataTableRepository.findSummariesByProjectIdsAndNames.mockResolvedValue([
-				{ id: 'dt-2', name: 'Orders', projectId: 'project-2' },
-				{ id: 'dt-1', name: 'Orders', projectId: 'project-1' },
-			]);
 			dataTableRepository.find.mockResolvedValue([
 				mock({ id: 'dt-1', name: 'Orders', projectId: 'project-1' }),
 			]);
@@ -376,41 +380,57 @@ describe('WorkflowDependencyQueryService', () => {
 				},
 			]);
 			sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(new Map());
-			dataTableRepository.findSummariesByProjectIdsAndNames.mockResolvedValue([]);
 
 			const result = await service.getDependencyCounts(['wf-1'], 'workflow', user);
 
 			expect(result).toEqual({});
 		});
 
-		it('counts a workflow that selects the table by name only for the table in its project', async () => {
-			dataTableRepository.find.mockResolvedValue([
-				mock({ id: 'dt-1', projectId: 'project-1' }),
-				mock({ id: 'dt-2', projectId: 'project-2' }),
-			]);
-			dataTableRepository.findSummariesByIds.mockResolvedValue([
-				{ id: 'dt-1', name: 'Orders', projectId: 'project-1' },
-				{ id: 'dt-2', name: 'orders', projectId: 'project-2' },
-			]);
-			dependencyRepository.findDependenciesForResources.mockResolvedValue([]);
-			dependencyRepository.findDataTableNameDependencies.mockResolvedValue([
-				{
-					workflowId: 'wf-1',
-					dependencyKey: 'orders',
-					publishedVersionId: null,
-					projectId: 'project-1',
-				},
-			]);
+		describe('for a data table', () => {
+			// The access check loads the requested tables through `find`.
+			const requestTables = (ids: string[]) =>
+				dataTableRepository.find.mockResolvedValue(
+					tablesNamedOrders
+						.filter((table) => ids.includes(table.id))
+						.map(({ id, projectId }) => mock({ id, projectId })),
+				);
 
-			const result = await service.getDependencyCounts(['dt-1', 'dt-2'], 'dataTable', user);
+			beforeEach(() => {
+				dataTableRepository.findSummariesByIds.mockImplementation(async (ids) =>
+					tablesNamedOrders.filter((table) => ids.includes(table.id)),
+				);
+				dependencyRepository.findDependenciesForResources.mockResolvedValue([]);
+				dependencyRepository.findDataTableNameDependencies.mockResolvedValue([
+					{
+						workflowId: 'wf-1',
+						dependencyKey: 'orders',
+						publishedVersionId: null,
+						projectId: 'project-1',
+					},
+				]);
+			});
 
-			expect(dependencyRepository.findDataTableNameDependencies).toHaveBeenCalledWith(
-				['orders'],
-				['project-1', 'project-2'],
-				{},
-			);
-			expect(result['dt-1'].workflowParent).toBe(1);
-			expect(result['dt-2'].workflowParent).toBe(0);
+			it("counts the workflow only for the newest table of that name in the workflow's project", async () => {
+				requestTables(['dt-1', 'dt-2']);
+
+				const result = await service.getDependencyCounts(['dt-1', 'dt-2'], 'dataTable', user);
+
+				expect(dependencyRepository.findDataTableNameDependencies).toHaveBeenCalledWith(
+					['orders'],
+					['project-1', 'project-2'],
+					{},
+				);
+				expect(result['dt-1'].workflowParent).toBe(1);
+				expect(result['dt-2'].workflowParent).toBe(0);
+			});
+
+			it('does not count the workflow for an older table whose name differs only in case', async () => {
+				requestTables(['dt-3']);
+
+				const result = await service.getDependencyCounts(['dt-3'], 'dataTable', user);
+
+				expect(result).toEqual({});
+			});
 		});
 	});
 

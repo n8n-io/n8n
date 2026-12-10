@@ -237,11 +237,11 @@ export class DataTableRepository extends Repository<DataTable> {
 	async findSummariesByProjectIdsAndNames(
 		projectIds: string[],
 		lowerCaseNames: string[],
-	): Promise<Array<Pick<DataTable, 'id' | 'name' | 'projectId'>>> {
+	): Promise<Array<Pick<DataTable, 'id' | 'name' | 'projectId' | 'updatedAt'>>> {
 		if (projectIds.length === 0 || lowerCaseNames.length === 0) return [];
 
 		return await this.createQueryBuilder('dataTable')
-			.select(['dataTable.id', 'dataTable.name', 'dataTable.projectId'])
+			.select(['dataTable.id', 'dataTable.name', 'dataTable.projectId', 'dataTable.updatedAt'])
 			.where('dataTable.projectId IN (:...projectIds)', { projectIds })
 			.andWhere('LOWER(dataTable.name) IN (:...lowerCaseNames)', { lowerCaseNames })
 			.getMany();

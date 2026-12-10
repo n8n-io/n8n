@@ -398,8 +398,8 @@ export class WorkflowDependencyQueryService {
 	}
 
 	/**
-	 * Replace each `dataTableName` row with a `dataTableId` row for the table of that name in the
-	 * workflow's project, which is the table the node uses at run time. Drop names with no table.
+	 * Replace each `dataTableName` row with a `dataTableId` row for the table in the workflow's
+	 * project whose name is an exact match, ignoring case. Drop names with no table.
 	 */
 	private async resolveDataTableNames(deps: RawDep[]): Promise<RawDep[]> {
 		const nameDeps = deps.filter((dep) => dep.dependencyType === 'dataTableName');
@@ -419,35 +419,42 @@ export class WorkflowDependencyQueryService {
 		return deps.flatMap((dep) => {
 			if (dep.dependencyType !== 'dataTableName') return [dep];
 			const projectId = ownerProjects.get(dep.workflowId)?.id;
-			if (!projectId) return [];
-			return (tableIds.get(tableNameKey(projectId, dep.dependencyKey)) ?? []).map((id) => ({
-				...dep,
-				dependencyType: 'dataTableId' as const,
-				dependencyKey: id,
-			}));
+			const tableId = projectId && tableIds.get(tableNameKey(projectId, dep.dependencyKey));
+			if (!tableId) return [];
+			return [{ ...dep, dependencyType: 'dataTableId' as const, dependencyKey: tableId }];
 		});
 	}
 
 	/** Workflows that select one of the data tables by name, as `dataTableId` rows. */
 	private async findDataTableNameUsages(dataTableIds: string[]): Promise<RawDep[]> {
 		const tables = await this.dataTableRepository.findSummariesByIds(dataTableIds);
+		const lowerCaseNames = [...new Set(tables.map((table) => table.name.toLowerCase()))];
+		const projectIds = [...new Set(tables.map((table) => table.projectId))];
 		const nameDeps = await this.dependencyRepository.findDataTableNameDependencies(
-			[...new Set(tables.map((table) => table.name.toLowerCase()))],
-			[...new Set(tables.map((table) => table.projectId))],
+			lowerCaseNames,
+			projectIds,
 			{},
 		);
 		if (nameDeps.length === 0) return [];
 
-		const tableIds = indexTablesByName(tables);
-
-		return nameDeps.flatMap((dep) =>
-			(tableIds.get(tableNameKey(dep.projectId, dep.dependencyKey)) ?? []).map((id) => ({
-				workflowId: dep.workflowId,
-				dependencyType: 'dataTableId' as const,
-				dependencyKey: id,
-				publishedVersionId: dep.publishedVersionId,
-			})),
+		// Another table can hold the same name in a different case, and the name can point to it.
+		const tableIds = indexTablesByName(
+			await this.dataTableRepository.findSummariesByProjectIdsAndNames(projectIds, lowerCaseNames),
 		);
+		const requestedIds = new Set(dataTableIds);
+
+		return nameDeps.flatMap((dep) => {
+			const tableId = tableIds.get(tableNameKey(dep.projectId, dep.dependencyKey));
+			if (!tableId || !requestedIds.has(tableId)) return [];
+			return [
+				{
+					workflowId: dep.workflowId,
+					dependencyType: 'dataTableId' as const,
+					dependencyKey: tableId,
+					publishedVersionId: dep.publishedVersionId,
+				},
+			];
+		});
 	}
 
 	/** Agents using the resources, as `{ agentId, resourceId }` regardless of resource type. */
@@ -752,18 +759,28 @@ export class WorkflowDependencyQueryService {
 	}
 }
 
-/** Data table names are unique in a project. The node matches them without regard to case. */
+/**
+ * The index links a name to the table in the project whose name is an exact match, ignoring
+ * case. The node at run time also accepts a partial match, which the index does not follow.
+ */
 function tableNameKey(projectId: string, lowerCaseName: string) {
 	return JSON.stringify([projectId, lowerCaseName]);
 }
 
-function indexTablesByName(tables: Array<{ id: string; name: string; projectId: string }>) {
-	const ids = new Map<string, string[]>();
+/**
+ * Names are unique in a project only when case matters. When names differ only in case, keep
+ * the most recently updated table, as the node does at run time.
+ */
+function indexTablesByName(
+	tables: Array<{ id: string; name: string; projectId: string; updatedAt: Date }>,
+) {
+	const newest = new Map<string, { id: string; updatedAt: Date }>();
 	for (const table of tables) {
 		const key = tableNameKey(table.projectId, table.name.toLowerCase());
-		ids.set(key, [...(ids.get(key) ?? []), table.id]);
+		const current = newest.get(key);
+		if (!current || table.updatedAt > current.updatedAt) newest.set(key, table);
 	}
-	return ids;
+	return new Map([...newest].map(([key, table]) => [key, table.id]));
 }
 
 function linkKey(type: ResolvedDependency['type'], resourceId: string, id: string) {
