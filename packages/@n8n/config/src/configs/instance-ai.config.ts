@@ -242,13 +242,6 @@ export class InstanceAiConfig {
 	sandboxTimeout: number = 5 * Time.minutes.toMilliseconds;
 
 	/**
-	 * Prefix that n8n adds to every Daytona sandbox name and to the `name_prefix` label, for example `eval-ci`.
-	 * When sandbox outbound network access is off, the prefix can have at most seven characters, or five for the n8n Assistant v1 runtime, and n8n rejects a longer one.
-	 */
-	@Env('N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX')
-	sandboxNamePrefix: string = '';
-
-	/**
 	 * When true, sandboxes are created ephemeral: the provider deletes them once idle instead
 	 * of leaving them stopped. Intended for throwaway eval instances so sandboxes don't accumulate.
 	 */

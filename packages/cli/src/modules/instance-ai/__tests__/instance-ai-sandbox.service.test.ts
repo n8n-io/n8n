@@ -8,7 +8,7 @@ import {
 import type { InstanceAiConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import type { ErrorReporter } from 'n8n-core';
-import { OperationalError, UserError } from '@n8n/errors';
+import { OperationalError } from '@n8n/errors';
 
 vi.mock('@n8n/instance-ai', () => ({
 	createSandbox: vi.fn(),
@@ -390,7 +390,6 @@ describe('InstanceAiSandboxService', () => {
 			daytonaApiKey: 'key',
 			sandboxImage: 'img',
 			sandboxTimeout: 1000,
-			sandboxNamePrefix: '',
 			sandboxEphemeral: false,
 			sandboxAutoStopMinutes: 15,
 			sandboxAutoArchiveMinutes: 10_080,
@@ -814,13 +813,9 @@ describe('InstanceAiSandboxService', () => {
 			expect(ids[2]).not.toBe(ids[0]);
 		});
 
-		it('threads Daytona name prefixes and labels through sandbox creation', async () => {
+		it('threads Daytona names and labels through sandbox creation', async () => {
 			const { service } = createSandboxService({
-				config: {
-					sandboxEnabled: true,
-					sandboxProvider: 'daytona',
-					sandboxNamePrefix: 'Acme Eval',
-				},
+				config: { sandboxEnabled: true, sandboxProvider: 'daytona' },
 			});
 			const sandbox = { id: 'sandbox-1' };
 			const workspace = { init: vi.fn(async () => {}), destroy: vi.fn(async () => {}) };
@@ -832,13 +827,9 @@ describe('InstanceAiSandboxService', () => {
 
 			expect(createSandbox).toHaveBeenCalledWith(
 				expect.objectContaining({
-					id: 'acme-eval-instance-ai-thread-thread-1',
-					name: 'acme-eval-instance-ai-thread-thread-1',
-					labels: expect.objectContaining({
-						'n8n-builder': 'instance-ai-thread-thread-1',
-						name_prefix: 'Acme-Eval',
-						thread_id: 'thread-1',
-					}),
+					id: 'instance-ai-thread-thread-1',
+					name: 'instance-ai-thread-thread-1',
+					labels: { 'n8n-builder': 'instance-ai-thread-thread-1', thread_id: 'thread-1' },
 				}),
 				expect.objectContaining({ useSnapshotFallback: true }),
 			);
@@ -1188,51 +1179,9 @@ describe('InstanceAiSandboxService', () => {
 				expect(restarted.id).toBe(created.id);
 			});
 
-			it('keeps a seven-character name prefix whole without egress', async () => {
+			it('gives a v1 Daytona sandbox without egress its own name', async () => {
 				const { service } = createSandboxService({
-					config: { ...daytonaConfig, sandboxEgressEnabled: false, sandboxNamePrefix: 'evalsci' },
-					identityScheme: 'assistant',
-				});
-
-				await service.getOrCreateWorkspace(threadId, fakeUser, {} as InstanceAiContext);
-
-				const [config] = createdConfigs();
-				expect(config.name).toBe(`evalsci-assistant-${threadId}-noegress`);
-				expect(config.name).toHaveLength(63);
-			});
-
-			it.each([
-				{
-					identityScheme: 'assistant' as const,
-					sandboxNamePrefix: 'evals-ci',
-					error:
-						'N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX can have at most 7 characters when outbound network access from Assistant sandboxes is off.',
-				},
-				{
-					identityScheme: 'instance-ai' as const,
-					sandboxNamePrefix: 'evalsc',
-					error:
-						'N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX can have at most 5 characters when outbound network access from Assistant v1 sandboxes is off.',
-				},
-			])(
-				'rejects a longer name prefix without egress instead of cutting it ($identityScheme)',
-				async ({ identityScheme, sandboxNamePrefix, error }) => {
-					const { service } = createSandboxService({
-						config: { ...daytonaConfig, sandboxEgressEnabled: false, sandboxNamePrefix },
-						identityScheme,
-					});
-
-					const result = service.getOrCreateWorkspace(threadId, fakeUser, {} as InstanceAiContext);
-					await expect(result).rejects.toThrow(error);
-					// An admin setting causes it, so it is not reported as an operational failure.
-					await expect(result).rejects.toBeInstanceOf(UserError);
-					expect(createSandbox).not.toHaveBeenCalled();
-				},
-			);
-
-			it('gives a v1 Daytona sandbox without egress its own name that fits with a prefix', async () => {
-				const { service } = createSandboxService({
-					config: { ...daytonaConfig, sandboxEgressEnabled: false, sandboxNamePrefix: 'evals' },
+					config: { ...daytonaConfig, sandboxEgressEnabled: false },
 				});
 
 				await service.getOrCreateWorkspace(threadId, fakeUser, {} as InstanceAiContext);
@@ -1240,16 +1189,15 @@ describe('InstanceAiSandboxService', () => {
 				const [config] = createdConfigs();
 				expect(config).toMatchObject({
 					egress: 'none',
-					id: `evals-instance-ai-${threadId}-noegress`,
-					name: `evals-instance-ai-${threadId}-noegress`,
+					id: `instance-ai-${threadId}-noegress`,
+					name: `instance-ai-${threadId}-noegress`,
 					labels: {
 						'n8n-builder': `instance-ai-${threadId}-noegress`,
 						thread_id: threadId,
 						egress: 'none',
-						name_prefix: 'evals',
 					},
 				});
-				expect(config.name).toHaveLength(63);
+				expect(config.name!.length).toBeLessThanOrEqual(63);
 				expect(setupSandboxWorkspace).toHaveBeenLastCalledWith(
 					expect.anything(),
 					expect.anything(),
@@ -1298,19 +1246,6 @@ describe('InstanceAiSandboxService', () => {
 				expect(created).toMatchObject({ egress: 'none' });
 				expect(created.id).not.toBe(egressConfig.id);
 				expect(restarted.id).toBe(created.id);
-			});
-
-			it('shortens a long Daytona name prefix and keeps the full thread id', async () => {
-				const { service } = createSandboxService({
-					config: { ...daytonaConfig, sandboxNamePrefix: 'Acme Production Europe West' },
-					identityScheme: 'assistant',
-				});
-
-				await service.getOrCreateWorkspace(threadId, fakeUser, {} as InstanceAiContext);
-
-				const [config] = createdConfigs();
-				expect(config.name).toBe(`acme-production-assistant-${threadId}`);
-				expect(config.name?.length).toBeLessThanOrEqual(63);
 			});
 
 			it.each([

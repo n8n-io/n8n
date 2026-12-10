@@ -115,7 +115,6 @@ describe('InstanceAiSettingsService', () => {
 			modelUrl: '',
 			sandboxEnabled: false,
 			sandboxEgressEnabled: true,
-			sandboxNamePrefix: '',
 			sandboxProvider: 'n8n-sandbox',
 			n8nSandboxServiceUrl: '',
 			n8nSandboxServiceApiKey: '',
@@ -1566,7 +1565,6 @@ describe('InstanceAiSettingsService', () => {
 			Object.assign(globalConfig.instanceAi, {
 				sandboxEnabled: false,
 				sandboxEgressEnabled: true,
-				sandboxNamePrefix: '',
 				browserUseEnabled: true,
 				cloudBrowserEnabled: true,
 			});
@@ -1595,94 +1593,6 @@ describe('InstanceAiSettingsService', () => {
 			expect(jsonParse(persistedSettingsValue ?? '{}')).toMatchObject({
 				sandboxEgressEnabled: false,
 			});
-		});
-
-		it('rejects turning off sandbox egress while the name prefix is too long', async () => {
-			globalConfig.instanceAi.sandboxProvider = 'daytona';
-			globalConfig.instanceAi.sandboxNamePrefix = 'evals-ci';
-
-			await expect(service.updateAdminSettings({ sandboxEgressEnabled: false })).rejects.toThrow(
-				'N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX can have at most 7 characters',
-			);
-			expect(globalConfig.instanceAi.sandboxEgressEnabled).toBe(true);
-			// The prefix limit applies only to sandboxes without egress.
-			await expect(
-				service.updateAdminSettings({ sandboxEgressEnabled: true }),
-			).resolves.toMatchObject({ sandboxEgressEnabled: true });
-
-			globalConfig.instanceAi.sandboxNamePrefix = 'evalsci';
-			await expect(
-				service.updateAdminSettings({ sandboxEgressEnabled: false }),
-			).resolves.toMatchObject({ sandboxEgressEnabled: false });
-		});
-
-		it('rejects a switch to Daytona while saved egress is off and the name prefix is too long', async () => {
-			globalConfig.instanceAi.sandboxEgressEnabled = false;
-			globalConfig.instanceAi.sandboxNamePrefix = 'evals-ci';
-
-			// The request has only the changed field, not the saved egress value.
-			await expect(service.updateAdminSettings({ sandboxProvider: 'daytona' })).rejects.toThrow(
-				'N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX can have at most 7 characters',
-			);
-			expect(globalConfig.instanceAi.sandboxProvider).toBe('n8n-sandbox');
-		});
-
-		it('lets an admin turn the sandbox off while egress is off and the name prefix is too long', async () => {
-			Object.assign(globalConfig.instanceAi, {
-				sandboxEnabled: true,
-				sandboxEgressEnabled: false,
-				sandboxProvider: 'daytona',
-				sandboxNamePrefix: 'evals-ci',
-			});
-
-			await expect(service.updateAdminSettings({ sandboxEnabled: false })).resolves.toMatchObject({
-				sandboxEnabled: false,
-			});
-		});
-
-		it('accepts a long name prefix without egress on n8n-sandbox, which does not use it', async () => {
-			globalConfig.instanceAi.sandboxNamePrefix = 'evals-ci';
-
-			await expect(
-				service.updateAdminSettings({ sandboxEgressEnabled: false }),
-			).resolves.toMatchObject({ sandboxEgressEnabled: false });
-		});
-
-		it('logs an error at startup when egress is off and the name prefix is too long', async () => {
-			globalConfig.instanceAi.sandboxNamePrefix = 'evals-ci';
-			persistedSettingsValue = JSON.stringify({
-				sandboxEgressEnabled: false,
-				sandboxProvider: 'daytona',
-			});
-
-			await service.loadFromDb();
-
-			expect(logger.error).toHaveBeenCalledWith(
-				expect.stringContaining(
-					'N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX can have at most 7 characters',
-				),
-			);
-		});
-
-		it.each([
-			{ sandboxProvider: 'daytona', sandboxEgressEnabled: true, sandboxNamePrefix: 'evals-ci' },
-			{ sandboxProvider: 'daytona', sandboxEgressEnabled: false, sandboxNamePrefix: 'evalsci' },
-			{
-				sandboxProvider: 'n8n-sandbox',
-				sandboxEgressEnabled: false,
-				sandboxNamePrefix: 'evals-ci',
-			},
-		])('logs no prefix error at startup for %o', async (settings) => {
-			globalConfig.instanceAi.sandboxNamePrefix = settings.sandboxNamePrefix;
-			persistedSettingsValue = JSON.stringify({
-				sandboxEgressEnabled: settings.sandboxEgressEnabled,
-				sandboxProvider: settings.sandboxProvider,
-			});
-
-			await service.loadFromDb();
-
-			expect(globalConfig.instanceAi.sandboxProvider).toBe(settings.sandboxProvider);
-			expect(logger.error).not.toHaveBeenCalled();
 		});
 
 		it('ignores saved values for switches that an env var sets', async () => {
