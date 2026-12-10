@@ -189,6 +189,52 @@ describe('OIDC settings as a trusted source', () => {
 		expect(oidcService.getRedactedConfig()).toEqual(before);
 	});
 
+	it('rolls back the settings, the method and the move when the new source cannot be read', async () => {
+		await oidcService.updateConfig(settings());
+		const holder = await ssoSource();
+		const otherIssuer = 'https://other-idp.example.com';
+		await rows.save(
+			rows.create({
+				name: 'Unreadable',
+				type: 'oauth2',
+				issuer: otherIssuer,
+				managedBy: 'admin',
+				status: 'unchecked',
+				lastError: null,
+				lastCheckedAt: null,
+				configVersion: 3,
+				// No schema accepts this version, so the save cannot read the source.
+				config: await Container.get(Cipher).encryptV2({ version: 99 }),
+				metadata: null,
+				discoveryClaimToken: null,
+				discoveryClaimedAt: null,
+			}),
+		);
+		discoveryMock.mockResolvedValue(
+			new realClient.Configuration({ issuer: otherIssuer }, 'sso-client'),
+		);
+
+		await expect(
+			oidcService.updateConfig(
+				settings({
+					loginEnabled: false,
+					discoveryEndpoint: `${otherIssuer}/.well-known/openid-configuration`,
+				}),
+			),
+		).rejects.toThrow('cannot be read');
+
+		const kept = await rows.findOneByOrFail({ id: holder.id });
+		expect(await Container.get(Cipher).decryptV2(kept.config)).toContain('"sso-login"');
+		expect(await storedSettings()).toMatchObject({
+			value: expect.stringContaining('"loginEnabled":true'),
+		});
+		const method = await Container.get(SettingsRepository).findByKey(
+			'userManagement.authenticationMethod',
+		);
+		expect(method?.value).toBe('oidc');
+		expect(getCurrentAuthenticationMethod()).toBe('oidc');
+	});
+
 	it('encrypts the client secret in the source row', async () => {
 		await oidcService.updateConfig(settings());
 

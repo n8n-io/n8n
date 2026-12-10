@@ -438,6 +438,7 @@ describe('GET /trusted-sources/:id', () => {
 					{
 						name: 'SSO (OIDC)',
 						issuer: 'https://sso.example.com',
+						protocol: 'oidc',
 						config: {
 							version: 3,
 							authentication: { type: 'oauth2' },

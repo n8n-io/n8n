@@ -1,11 +1,15 @@
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
-import { NotFoundError, UserError } from '@n8n/errors';
+import { NotFoundError, UnexpectedError, UserError } from '@n8n/errors';
 import {
+	holdsSsoLogin,
+	holdsSsoLoginOf,
+	isSsoLoginEnabled,
 	LATEST_TRUSTED_SOURCE_CONFIG_VERSION,
 	migrateToLatest,
 	trustedSourceConfigSchemaFor,
 	TrustedSourceStore,
+	type SsoLoginProtocol,
 	type SurfaceId,
 	type TrustedSource,
 	type TrustedSourceConfigInput,
@@ -13,6 +17,9 @@ import {
 	type TrustedSourceMetadata,
 	TrustedSourceMetadataSchema,
 	type TrustedSourceStatus,
+	withoutSsoLoginPart,
+	withSsoLoginOf,
+	withSsoLoginPartOf,
 } from '@n8n/inbound-auth';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { Cipher } from 'n8n-core';
@@ -42,9 +49,9 @@ export type SeedSystemSourceOutcome = 'inserted' | 'issuer-updated' | 'unchanged
 
 /**
  * `config` is the whole document of a source the save creates. A source that already exists for
- * the issuer takes only the `sso-login` block and surface.
+ * the issuer takes only the `protocol` part of the `sso-login` block, and the surface.
  */
-export type SaveSsoLoginInput = CreateTrustedSourceInput;
+export type SaveSsoLoginInput = CreateTrustedSourceInput & { protocol: SsoLoginProtocol };
 /** The rows an SSO save wrote: their cache keys are invalidated once the transaction commits. */
 export type SsoSourceWrite = { rows: Array<Pick<TrustedSourceEntity, 'id' | 'issuer'>> };
 
@@ -70,21 +77,6 @@ export class SsoTrustedSourceModificationError extends UserError {
 
 /** The SSO save cannot use the source that holds the issuer, or cannot create one. */
 export class SsoTrustedSourceConflictError extends UserError {}
-
-/** Whether a source config holds the SSO login, which only the SSO settings save writes. */
-export const holdsSsoLogin = (config: TrustedSourceConfigLatest): boolean =>
-	config['sso-login'] !== undefined || config.surfaces['sso-login'] !== undefined;
-
-/** Whether a user can sign in through the SSO login that a source config holds. */
-const ssoLoginEnabled = (config: TrustedSourceConfigLatest): boolean =>
-	config['sso-login']?.oidc?.enabled === true;
-
-/** The config without the SSO login, as the source holds it when SSO moves to another provider. */
-function withoutSsoLogin(config: TrustedSourceConfigLatest): TrustedSourceConfigLatest {
-	const { 'sso-login': _, ...rest } = config;
-	const { 'sso-login': __, ...surfaces } = config.surfaces;
-	return { ...rest, surfaces };
-}
 
 // One hash tag keeps every key of this cache in one cluster slot, so the multi-key DEL in
 // invalidateCache is valid on cluster-mode Redis.
@@ -250,10 +242,21 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 		const config = migrateToLatest(trustedSourceConfigSchemaFor('admin').parse(input.config), {
 			managedBy: 'admin',
 		});
-		const row = await this.trustedSourceRepository.insertRow(
+		const row = await this.insertAdminRow(input, config, {});
+		await this.invalidateCache(row);
+		return this.toRuntime(row, config);
+	}
+
+	/** A new admin source starts unchecked, so discovery runs for it before the pipeline uses it. */
+	private async insertAdminRow(
+		{ name, issuer }: Pick<CreateTrustedSourceInput, 'name' | 'issuer'>,
+		config: TrustedSourceConfigLatest,
+		ctx: OperationContext,
+	): Promise<TrustedSourceEntity> {
+		return await this.trustedSourceRepository.insertRow(
 			{
-				name: input.name,
-				issuer: input.issuer,
+				name,
+				issuer,
 				type: config.authentication.type,
 				managedBy: 'admin',
 				status: 'unchecked',
@@ -263,10 +266,8 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 				config: await this.cipher.encryptV2(config),
 				metadata: null,
 			},
-			{},
+			ctx,
 		);
-		await this.invalidateCache(row);
-		return this.toRuntime(row, config);
 	}
 
 	async update(
@@ -276,9 +277,9 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 	): Promise<void> {
 		const row = await this.loadAdminRow(id, 'update');
 		const current = await this.readConfig(row);
-		const ssoLogin = current && holdsSsoLogin(current) ? current : undefined;
+		const ssoLoginOwner = current && holdsSsoLogin(current) ? current : undefined;
 		// The SSO save finds its source by the provider's issuer, so the API cannot move it.
-		if (ssoLogin && input.issuer !== undefined && input.issuer !== row.issuer) {
+		if (ssoLoginOwner && input.issuer !== undefined && input.issuer !== row.issuer) {
 			throw new SsoTrustedSourceModificationError('change the issuer of');
 		}
 		const changes: TrustedSourceRowChanges = {};
@@ -290,13 +291,7 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 				{ managedBy: row.managedBy },
 			);
 			// The SSO settings own these two fields: an API update replaces the rest and keeps them.
-			if (ssoLogin) {
-				config = {
-					...config,
-					surfaces: { ...config.surfaces, 'sso-login': ssoLogin.surfaces['sso-login'] ?? {} },
-					'sso-login': ssoLogin['sso-login'],
-				};
-			}
+			if (ssoLoginOwner) config = withSsoLoginOf(config, ssoLoginOwner);
 			changes.configVersion = config.version;
 			changes.config = await this.cipher.encryptV2(config);
 		}
@@ -329,7 +324,7 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 	async delete(id: string): Promise<Pick<TrustedSource, 'id' | 'issuer'>> {
 		const row = await this.loadAdminRow(id, 'delete');
 		const config = await this.readConfig(row);
-		if (config && ssoLoginEnabled(config)) throw new SsoTrustedSourceModificationError('delete');
+		if (config && isSsoLoginEnabled(config)) throw new SsoTrustedSourceModificationError('delete');
 		await this.trustedSourceRepository.deleteById(id, {}); // identities go with it via FK cascade
 		await this.invalidateCache(row);
 		return { id: row.id, issuer: row.issuer };
@@ -403,19 +398,24 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 	}
 
 	/**
-	 * Stores the SSO login on the source for the provider's issuer. An admin source with the issuer
-	 * keeps its name, authentication, identity and other surfaces, and takes only the `sso-login`
-	 * block and surface. Without one, the save creates a source from `input.config`.
-	 * A source that held the login for another issuer loses it, and is deleted when it has no
-	 * surface left. Discovery data is kept: the login settings do not change which keys verify.
+	 * Stores the SSO login of one protocol on the source for the provider's issuer. An admin source
+	 * with the issuer keeps its name, authentication, identity, other surfaces and the logins of
+	 * other protocols, and takes only the `protocol` part and the `sso-login` surface. Without one,
+	 * the save creates a source from `input.config`. A source that held the login of this protocol
+	 * for another issuer loses that part, and is deleted when it has no surface left. Discovery data
+	 * is kept: the login settings do not change which keys verify.
 	 *
 	 * Runs in the caller's transaction and does not touch the cache: call `invalidateAfterSsoWrite`
 	 * after the commit, or another reader can cache the old rows again.
 	 */
 	async saveSsoLogin(input: SaveSsoLoginInput, ctx: OperationContext): Promise<SsoSourceWrite> {
+		const { protocol } = input;
 		const config = migrateToLatest(trustedSourceConfigSchemaFor('admin').parse(input.config), {
 			managedBy: 'admin',
 		});
+		if (!holdsSsoLoginOf(config, protocol)) {
+			throw new UnexpectedError(`The SSO save has no '${protocol}' login settings`);
+		}
 		const written: SsoSourceWrite['rows'] = [];
 
 		const target = await this.trustedSourceRepository.findByIssuer(input.issuer, ctx);
@@ -426,9 +426,9 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 		}
 
 		// Before the insert, so a deleted holder frees the name a new source may take.
-		for (const holder of await this.findSsoLoginHolders(ctx)) {
+		for (const holder of await this.findSsoLoginHolders(protocol, ctx)) {
 			if (holder.row.id === target?.id) continue;
-			const remaining = withoutSsoLogin(holder.config);
+			const remaining = withoutSsoLoginPart(holder.config, protocol);
 			if (Object.keys(remaining.surfaces).length === 0) {
 				await this.trustedSourceRepository.deleteById(holder.row.id, ctx); // bindings cascade
 			} else {
@@ -449,11 +449,7 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 						'Cannot store the SSO settings: the trusted source for this issuer cannot be read.',
 					);
 				}
-				const merged: TrustedSourceConfigLatest = {
-					...current,
-					surfaces: { ...current.surfaces, 'sso-login': config.surfaces['sso-login'] ?? {} },
-					'sso-login': config['sso-login'],
-				};
+				const merged = withSsoLoginPartOf(current, config, protocol);
 				await this.trustedSourceRepository.updateById(
 					target.id,
 					{ configVersion: merged.version, config: await this.cipher.encryptV2(merged) },
@@ -461,27 +457,13 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 				);
 				written.push(target);
 			} else {
-				const row = await this.trustedSourceRepository.insertRow(
-					{
-						name: input.name,
-						issuer: input.issuer,
-						type: config.authentication.type,
-						managedBy: 'admin',
-						status: 'unchecked',
-						lastError: null,
-						lastCheckedAt: null,
-						configVersion: config.version,
-						config: await this.cipher.encryptV2(config),
-						metadata: null,
-					},
-					ctx,
-				);
-				written.push(row);
+				written.push(await this.insertAdminRow(input, config, ctx));
 			}
 		} catch (error) {
+			// A concurrent SSO save can take the issuer first, so the clash is not always the name.
 			if (isUniqueConstraintError(error)) {
 				throw new SsoTrustedSourceConflictError(
-					`Cannot store the SSO settings: another trusted source is already named "${input.name}".`,
+					`Cannot store the SSO settings: another trusted source already has the name "${input.name}" or this issuer.`,
 				);
 			}
 			throw error;
@@ -489,13 +471,13 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 		return { rows: written };
 	}
 
-	/** The sources that hold the SSO login, read in the caller's transaction. Unreadable rows hold none. */
-	private async findSsoLoginHolders(ctx: OperationContext) {
+	/** The admin sources that hold the login of `protocol`. Unreadable rows hold none. */
+	private async findSsoLoginHolders(protocol: SsoLoginProtocol, ctx: OperationContext) {
 		const holders: Array<{ row: TrustedSourceEntity; config: TrustedSourceConfigLatest }> = [];
 		for (const row of await this.trustedSourceRepository.findAll(ctx)) {
 			if (row.managedBy !== 'admin') continue;
 			const config = await this.readConfig(row);
-			if (config && holdsSsoLogin(config)) holders.push({ row, config });
+			if (config && holdsSsoLoginOf(config, protocol)) holders.push({ row, config });
 		}
 		return holders;
 	}

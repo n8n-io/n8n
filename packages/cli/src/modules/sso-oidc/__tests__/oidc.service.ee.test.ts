@@ -472,6 +472,17 @@ describe('OidcService', () => {
 	describe('trusted source write', () => {
 		let store: Mocked<TrustedSourceDbStore>;
 		const write = { rows: [{ id: 'source-1', issuer: 'https://example.com' }] };
+		const oidcSettings = (overrides: Partial<OidcConfigDto> = {}): OidcConfigDto => ({
+			clientId: mockOidcConfig.clientId,
+			clientSecret: mockOidcConfig.clientSecret,
+			discoveryEndpoint: mockOidcConfig.discoveryEndpoint,
+			loginEnabled: true,
+			prompt: 'select_account',
+			authenticationContextClassReference: [],
+			additionalScopes: '',
+			rpInitiatedLogoutEnabled: false,
+			...overrides,
+		});
 
 		beforeEach(() => {
 			mockInstance(Publisher, { publishCommand: vi.fn() });
@@ -485,7 +496,7 @@ describe('OidcService', () => {
 		});
 
 		it('does not write a source when the flag is off', async () => {
-			await oidcService.updateConfig({ ...mockOidcConfig } as any as OidcConfigDto);
+			await oidcService.updateConfig(oidcSettings());
 
 			expect(store.saveSsoLogin).not.toHaveBeenCalled();
 			expect(settingsRepository.upsertByKey).toHaveBeenCalledWith(
@@ -496,17 +507,16 @@ describe('OidcService', () => {
 			);
 		});
 
-		it('writes the source with the discovered issuer in the same transaction', async () => {
+		it('writes the source with the discovered issuer', async () => {
 			process.env.N8N_ENV_FEAT_SSO_TRUSTED_SOURCE = 'true';
-			const run = vi.spyOn(transactionRunner, 'run');
 
-			await oidcService.updateConfig({ ...mockOidcConfig } as any as OidcConfigDto);
+			await oidcService.updateConfig(oidcSettings());
 
-			expect(run).toHaveBeenCalledTimes(1);
 			expect(store.saveSsoLogin).toHaveBeenCalledWith(
 				expect.objectContaining({
 					name: 'SSO (OIDC)',
 					issuer: 'https://example.com',
+					protocol: 'oidc',
 					config: expect.objectContaining({
 						surfaces: { 'sso-login': { audiences: [mockOidcConfig.clientId] } },
 						'sso-login': expect.objectContaining({
@@ -523,11 +533,32 @@ describe('OidcService', () => {
 			expect(store.invalidateAfterSsoWrite).toHaveBeenCalledWith(write);
 		});
 
+		it('writes the settings, the method and the source with the context of one transaction', async () => {
+			process.env.N8N_ENV_FEAT_SSO_TRUSTED_SOURCE = 'true';
+			// Only the transaction callback receives this context, so a write that has it ran inside.
+			const transactionCtx = { trx: {} } as OperationContext;
+			const run = vi
+				.spyOn(transactionRunner, 'run')
+				.mockImplementation(
+					async (_ctx: OperationContext, fn: (ctx: OperationContext) => Promise<unknown>) =>
+						await fn(transactionCtx),
+				);
+
+			await oidcService.updateConfig(oidcSettings());
+
+			expect(run).toHaveBeenCalledTimes(1);
+			expect(vi.mocked(settingsRepository.upsertByKey).mock.lastCall?.[3]).toBe(transactionCtx);
+			expect(vi.mocked(ssoHelpers.saveAuthenticationMethod).mock.lastCall?.[1]).toBe(
+				transactionCtx,
+			);
+			expect(store.saveSsoLogin.mock.lastCall?.[1]).toBe(transactionCtx);
+		});
+
 		it('does not write a source when the inbound-auth-core module is not active', async () => {
 			process.env.N8N_ENV_FEAT_SSO_TRUSTED_SOURCE = 'true';
 			vi.mocked(moduleRegistry.isActive).mockReturnValue(false);
 
-			await oidcService.updateConfig({ ...mockOidcConfig } as any as OidcConfigDto);
+			await oidcService.updateConfig(oidcSettings());
 
 			expect(store.saveSsoLogin).not.toHaveBeenCalled();
 		});
@@ -540,10 +571,7 @@ describe('OidcService', () => {
 			const before = oidcService.getRedactedConfig();
 
 			await expect(
-				oidcService.updateConfig({
-					...mockOidcConfig,
-					clientId: 'another-client',
-				} as any as OidcConfigDto),
+				oidcService.updateConfig(oidcSettings({ clientId: 'another-client' })),
 			).rejects.toThrow(UserError);
 
 			expect(oidcService.getRedactedConfig()).toEqual(before);

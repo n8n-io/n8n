@@ -725,6 +725,7 @@ describe('TrustedSourceStore (integration)', () => {
 						{
 							name: 'SSO (OIDC)',
 							issuer: overrides.issuer ?? SSO_ISSUER,
+							protocol: 'oidc',
 							config: ssoConfig(overrides.enabled),
 						},
 						ctx,
@@ -832,7 +833,7 @@ describe('TrustedSourceStore (integration)', () => {
 			await expect(
 				transactionRunner.run({}, async (ctx) => {
 					await store.saveSsoLogin(
-						{ name: 'SSO (OIDC)', issuer: SSO_ISSUER, config: ssoConfig() },
+						{ name: 'SSO (OIDC)', issuer: SSO_ISSUER, protocol: 'oidc', config: ssoConfig() },
 						ctx,
 					);
 					throw new Error('later step failed');

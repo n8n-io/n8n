@@ -689,7 +689,7 @@ export class OidcService {
 
 			this.logger.debug(`OIDC login is now ${isOidcLoginEnabled ? 'enabled' : 'disabled'}.`);
 
-			Container.get(GlobalConfig).sso.oidc.loginEnabled = isOidcLoginEnabled;
+			this.globalConfig.sso.oidc.loginEnabled = isOidcLoginEnabled;
 		} catch (error) {
 			this.logger.error('OIDC configuration changed, failed to reload OIDC configuration', {
 				error,
@@ -795,7 +795,12 @@ export class OidcService {
 			);
 			await saveAuthenticationMethod(authenticationMethod, ctx);
 			return await store?.saveSsoLogin(
-				{ name: OIDC_TRUSTED_SOURCE_NAME, issuer, config: fromOidcSettings(newConfig) },
+				{
+					name: OIDC_TRUSTED_SOURCE_NAME,
+					issuer,
+					protocol: 'oidc',
+					config: fromOidcSettings(newConfig),
+				},
 				ctx,
 			);
 		});
@@ -816,7 +821,7 @@ export class OidcService {
 			`OIDC login is now ${this.oidcConfig.loginEnabled ? 'enabled' : 'disabled'}.`,
 		);
 
-		Container.get(GlobalConfig).sso.oidc.loginEnabled = newConfig.loginEnabled;
+		this.globalConfig.sso.oidc.loginEnabled = newConfig.loginEnabled;
 		applyAuthenticationMethod(authenticationMethod);
 		if (!newConfig.loginEnabled && currentAuthenticationMethod === 'oidc') {
 			await emitSsoLoginDisabled('oidc');
@@ -826,8 +831,8 @@ export class OidcService {
 	}
 
 	/**
-	 * The store, when the save also writes the built-in trusted source. Nothing reads that source
-	 * yet, so an instance without the inbound-auth module saves the settings without it.
+	 * The store, when the save also writes the trusted source for the provider. The login still
+	 * reads the settings row, so without the inbound-auth module the save skips the source.
 	 */
 	private trustedSourceStoreForSave(): TrustedSourceDbStore | undefined {
 		if (!isEnvFeatureEnabled('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE')) return undefined;
@@ -855,7 +860,7 @@ export class OidcService {
 	private async setOidcLoginEnabled(enabled: boolean): Promise<void> {
 		const currentAuthenticationMethod = getCurrentAuthenticationMethod();
 
-		Container.get(GlobalConfig).sso.oidc.loginEnabled = enabled;
+		this.globalConfig.sso.oidc.loginEnabled = enabled;
 		await setCurrentAuthenticationMethod(
 			this.authenticationMethodFor(enabled, currentAuthenticationMethod),
 		);
