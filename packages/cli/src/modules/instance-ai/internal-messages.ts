@@ -4,6 +4,7 @@ import {
 	instanceAiResourceAttachmentSchema,
 	type InstanceAiAgentPreviewHandoffContext,
 	type InstanceAiElementAttachment,
+	type InstanceAiGatewayActionAttachment,
 	type InstanceAiNodesAttachment,
 	type InstanceAiResourceAttachment,
 	type InstanceAiThreadArtifact,
@@ -657,6 +658,17 @@ function toTagSafeJson(value: unknown): string {
 	return JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
 }
 
+const GATEWAY_ACTIONS_HEADER =
+	'The user chose these Gateway credits actions to add to the workflow or Agent of this conversation (the one built or changed last):';
+
+const GATEWAY_ACTIONS_GUIDANCE =
+	'For a workflow: add each chosen action as a tool of an AI Agent node, and give the AI Agent a chat model on Gateway credits when it has none. Then run the workflow again with the same test input as the last run, and show the new result. For an Agent: add each chosen action as an MCP server on Gateway credits, then test the Agent with a message like the last test, and show the result. When there is no earlier run or test, use a representative input. When the conversation has no workflow or Agent yet, ask the user what to add the actions to before you build anything.';
+
+function buildGatewayActionAttachmentLine(attachment: InstanceAiGatewayActionAttachment): string {
+	// The client sends the attachment, so both values are quoted as JSON strings.
+	return `  - ${quotePageText(attachment.title)} (node type ${quotePageText(attachment.nodeTypeName)})`;
+}
+
 function attachmentToThreadArtifact(
 	attachment: Extract<InstanceAiResourceAttachment, { type: 'workflow' | 'agent' }>,
 ): InstanceAiThreadArtifact {
@@ -765,6 +777,8 @@ export function buildThreadArtifactsBlock(
 			lines.push(buildElementAttachmentLine(attachment));
 			continue;
 		}
+		// Chosen actions are a request, not something the user looks at: own section below.
+		if (attachment.type === 'gateway-action') continue;
 		// A mention is listed even when it is a tab, so the agent can read its token.
 		if (lines === handoffLines && listedKeys.has(`${attachment.type}:${attachment.id}`)) continue;
 		lines.push(
@@ -791,6 +805,10 @@ export function buildThreadArtifactsBlock(
 	const inspectGuidance =
 		'Use these ids only when the request is about these items. Do not inspect, run, change, or describe them beyond what it needs.';
 
+	const gatewayActionLines = resourceAttachments.flatMap((attachment) =>
+		attachment.type === 'gateway-action' ? [buildGatewayActionAttachmentLine(attachment)] : [],
+	);
+
 	const prose = [
 		...(previewLines.length > 0 ? [PREVIEW_TABS_HEADER, ...previewLines] : []),
 		...(mentionLines.length > 0 ? [INLINE_MENTIONS_HEADER, ...mentionLines] : []),
@@ -803,6 +821,10 @@ export function buildThreadArtifactsBlock(
 		currentGuidance,
 		pendingAgentGuidance,
 		inspectGuidance,
+		// Last: the actions ask to change and run, which the general guidance above holds back.
+		...(gatewayActionLines.length > 0
+			? [GATEWAY_ACTIONS_HEADER, ...gatewayActionLines, GATEWAY_ACTIONS_GUIDANCE]
+			: []),
 	]
 		.filter(Boolean)
 		.join('\n');

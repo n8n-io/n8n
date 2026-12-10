@@ -16,7 +16,11 @@ export function scopeCredentialProvider(
 	provider: AgentCredentialProvider,
 	getAllowedCredentialIds: () => string[] | undefined,
 ): AgentCredentialProvider {
+	// The scope narrows the list only. Gateway credits have no stored credential,
+	// so each resolver passes through, or MCP servers and web search fail to mint.
 	const gateway = provider.resolveAiGatewayModelCredential?.bind(provider);
+	const mcpGateway = provider.resolveAiGatewayMcpCredential?.bind(provider);
+	const searchGateway = provider.resolveAiGatewaySearchCredential?.bind(provider);
 	return {
 		resolve: async (credentialId) => await provider.resolve(credentialId),
 		list: async () => {
@@ -27,5 +31,7 @@ export function scopeCredentialProvider(
 			return listed.filter((credential) => allowed.has(credential.id));
 		},
 		...(gateway ? { resolveAiGatewayModelCredential: gateway } : {}),
+		...(mcpGateway ? { resolveAiGatewayMcpCredential: mcpGateway } : {}),
+		...(searchGateway ? { resolveAiGatewaySearchCredential: searchGateway } : {}),
 	};
 }

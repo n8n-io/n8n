@@ -91,4 +91,27 @@ describe('instanceAi store — pending composer attachments', () => {
 		store.setComposerElementAppId(null);
 		expect(store.hasComposerElementFor('app-1')).toBe(false);
 	});
+
+	it('stages a Gateway credits action for the composer', () => {
+		const store = useInstanceAiStore();
+		const action = {
+			type: 'gateway-action' as const,
+			slug: 'n8n-connect-search-the-web',
+			nodeTypeName: '@n8n/mcp-registry.n8nConnectSearchTheWeb',
+			title: 'Search the web',
+		};
+
+		store.stageGatewayAction(action);
+
+		expect(store.consumePendingAttachments()).toEqual([action]);
+	});
+
+	it('knows which Gateway credits actions are in the composer', () => {
+		const store = useInstanceAiStore();
+		expect(store.composerGatewayActionSlugs).toEqual([]);
+
+		store.setComposerGatewayActionSlugs(['n8n-connect-search-the-web']);
+
+		expect(store.composerGatewayActionSlugs).toEqual(['n8n-connect-search-the-web']);
+	});
 });

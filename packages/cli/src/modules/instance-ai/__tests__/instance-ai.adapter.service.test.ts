@@ -9249,6 +9249,42 @@ describe('createCredentialAdapter — getAiGatewayNodeRejection', () => {
 	});
 });
 
+describe('createCredentialAdapter — isAiGatewayCredentialType', () => {
+	async function isGatewayType(credentialType: string, options?: { enabled?: boolean }) {
+		const adapter = createAdapterWithGatewayMock(
+			vi.fn().mockResolvedValue({
+				nodes: ['@mendable/n8n-nodes-firecrawl.firecrawl'],
+				credentialTypes: ['firecrawlApi'],
+				providerConfig: {},
+			}),
+			{ enabled: options?.enabled },
+		);
+		const mockUser = { id: 'user-1', role: { slug: 'global:member' } } as unknown as User;
+		return await adapter.createContext(mockUser).credentialService.isAiGatewayCredentialType!(
+			credentialType,
+		);
+	}
+
+	it.each([
+		{ case: 'a credential type the AI Gateway config lists', type: 'firecrawlApi', expected: true },
+		// Registry MCP servers, actions included, generate these only for servers the AI Gateway lists.
+		{
+			case: 'a registry MCP server type for Gateway credits',
+			type: 'n8nConnectReadWebPageMcpAiGatewayApi',
+			expected: true,
+		},
+		{ case: 'any other credential type', type: 'slackApi', expected: false },
+	])('is $expected for $case', async ({ type, expected }) => {
+		await expect(isGatewayType(type)).resolves.toBe(expected);
+	});
+
+	it('is false for a registry MCP server type when Gateway credits are off', async () => {
+		await expect(
+			isGatewayType('n8nConnectReadWebPageMcpAiGatewayApi', { enabled: false }),
+		).resolves.toBe(false);
+	});
+});
+
 describe('trackGatewayAvailability', () => {
 	async function callTrack(adapter: InstanceAiAdapterService) {
 		await (

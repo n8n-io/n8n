@@ -227,6 +227,22 @@ export const braveSearchAiGatewayMockServer = {
 	tools: [{ name: 'brave_web_search', title: 'Web search', annotations: { readOnlyHint: true } }],
 } satisfies McpRegistryServer;
 
+/** An AI Gateway action: a server for one task, which is never paired. */
+export const readWebPageAiGatewayActionMockServer = {
+	...firecrawlAiGatewayMockServer,
+	name: 'com.n8n/gateway-action-read-web-page',
+	slug: 'n8n-connect-read-web-page',
+	title: 'Read web page',
+	description: 'Read one web page as clean markdown, billed to Gateway credits',
+	tagline: 'Read a web page',
+	remotes: [
+		{ type: 'streamable-http', url: 'https://gateway.n8n.test/v1/gateway/mcp/read-web-page' },
+	],
+	tools: [{ name: 'read_web_page', title: 'Read web page', annotations: { readOnlyHint: true } }],
+	tags: ['web-scraping', 'read-page'],
+	aiGatewayKind: 'action',
+} satisfies McpRegistryServer;
+
 /** A registry server whose AI Gateway twin is `firecrawlAiGatewayMockServer`. */
 export const firecrawlMockServer = {
 	name: 'dev.firecrawl/mcp',

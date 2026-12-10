@@ -2,7 +2,7 @@ import type { McpRegistryServerResponse } from '@n8n/api-types';
 
 import { resolveMcpRegistryConnection } from './mcp-registry-connection';
 import { getMcpRegistryCredentialOptions } from './node-description-transform';
-import type { McpRegistryServer } from './registry/mcp-registry.types';
+import { isAiGatewayAction, type McpRegistryServer } from './registry/mcp-registry.types';
 
 export function toMcpRegistryServerResponse(
 	server: McpRegistryServer,
@@ -37,5 +37,6 @@ export function toMcpRegistryServerResponse(
 		isOfficial: server.isOfficial,
 		status: server.status,
 		tags: server.tags,
+		...(isAiGatewayAction(server) ? { aiGatewayKind: 'action' as const } : {}),
 	};
 }

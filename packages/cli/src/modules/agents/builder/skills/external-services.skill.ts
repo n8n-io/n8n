@@ -231,6 +231,9 @@ search terms for that service.
 - When \`selectedResult.credential\` is set, the server runs on Gateway credits and
   needs no credential: skip the credential step, and use that \`credential\` unchanged
   in \`agent_builder_verify_mcp_server\` and in the \`mcpServers\` entry.
+- A Gateway credits action is a result named after a task (for example "Search the
+  web" or "Read web page") with \`credential\` set. When the user names such a task
+  but no vendor, prefer the action over a vendor server.
 - When \`selectedResult.aiGatewayCredential\` is set, the server can also run on Gateway
   credits. Use them when the user asks for Gateway credits, or when
   \`agent_builder_list_credentials\` with \`types: [selectedResult.credentialType]\` returns

@@ -598,6 +598,42 @@ vi.mock('@/features/ai/assistant-at-mentions/AssistantAtMentionPicker.vue', () =
 		},
 	}),
 }));
+// What the Gateway credits composables offer. They have their own tests; these check the wiring.
+const { mentionGatewayActions, gatewayActionsOffer, gatewayActionsOfferOptions } = vi.hoisted(
+	() => ({
+		mentionGatewayActions: { current: [] as unknown[] },
+		gatewayActionsOffer: { current: null as unknown },
+		gatewayActionsOfferOptions: {
+			current: undefined as { hiddenSlugs: { value: string[] } } | undefined,
+		},
+	}),
+);
+vi.mock('../../composables/useMentionGatewayActions', async () => {
+	const { computed } = await import('vue');
+	return { useMentionGatewayActions: () => computed(() => mentionGatewayActions.current) };
+});
+vi.mock('../../composables/useGatewayActionsOffer', async () => {
+	const { computed } = await import('vue');
+	return {
+		useGatewayActionsOffer: (options: { hiddenSlugs: { value: string[] } }) => {
+			gatewayActionsOfferOptions.current = options;
+			return computed(() => gatewayActionsOffer.current);
+		},
+	};
+});
+vi.mock('../../components/InstanceAiGatewayActionsOffer.vue', () => ({
+	default: defineComponent({
+		props: { chips: { type: Array, default: () => [] } },
+		emits: ['add'],
+		setup(props, { emit }) {
+			return () =>
+				h('button', {
+					'data-test-id': 'gateway-actions-offer-stub',
+					onClick: () => emit('add', props.chips[0]),
+				});
+		},
+	}),
+}));
 vi.mock(
 	'@/features/ai/assistant-at-mentions/composables/useAssistantMentionAvailability',
 	async () => {
@@ -705,6 +741,8 @@ describe('AssistantAgentThreadView', () => {
 		referencedMessage.value = undefined;
 		mentionSelection.current = undefined;
 		mentionPickerProps.current = undefined;
+		mentionGatewayActions.current = [];
+		gatewayActionsOffer.current = null;
 		showError.mockReset();
 		chatMessages.value = [];
 		isLoadingHistory.value = true;
@@ -3476,6 +3514,112 @@ describe('AssistantAgentThreadView', () => {
 			const cards = getAllByTestId('attachment-preview-resource');
 			expect(cards).toHaveLength(1);
 			expect(cards[0]).toHaveTextContent('Uptime monitor');
+		});
+	});
+
+	describe('Gateway credits actions', () => {
+		const readWebPage = {
+			slug: 'n8n-connect-read-web-page',
+			nodeTypeName: '@n8n/mcp-registry.n8nConnectReadWebPage',
+			title: 'Read web page',
+			tags: ['url'],
+		};
+		const readWebPageAttachment = {
+			type: 'gateway-action',
+			slug: readWebPage.slug,
+			nodeTypeName: readWebPage.nodeTypeName,
+			title: readWebPage.title,
+		};
+
+		it('gives the @ menu the actions to offer', async () => {
+			mentionGatewayActions.current = [readWebPage];
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+
+			expect(mentionPickerProps.current?.['gateway-actions']).toEqual([readWebPage]);
+		});
+
+		// The same chip as an offer chip makes, so the message carries the same attachment.
+		it('adds an action picked in the @ menu as a chip, and keeps it out of the offer', async () => {
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+
+			const onSelect = mentionPickerProps.current?.onSelectGatewayAction as (
+				action: typeof readWebPage,
+			) => void;
+			onSelect(readWebPage);
+			await flushPromises();
+
+			expect(composerAttachments.value).toEqual([
+				{
+					chip: {
+						id: `gateway-action:${readWebPage.slug}`,
+						label: 'Read web page',
+						icon: 'wallet',
+						hostRendered: true,
+					},
+					clientContextPatch: { attachments: [readWebPageAttachment] },
+				},
+			]);
+			expect(gatewayActionsOfferOptions.current?.hiddenSlugs.value).toEqual([readWebPage.slug]);
+		});
+
+		// The same pill as in the sent message, not a file card.
+		it('shows a staged action as a removable pill', async () => {
+			composerAttachments.value = [
+				{
+					chip: {
+						id: `gateway-action:${readWebPage.slug}`,
+						label: 'Read web page',
+						hostRendered: true,
+					},
+					clientContextPatch: { attachments: [readWebPageAttachment] },
+				},
+			];
+			const { findByTestId } = renderView({
+				props: { threadId: 'thread-1', projectId: 'project-1' },
+			});
+			await flushPromises();
+
+			const pill = await findByTestId('attachment-preview-gateway-action');
+			expect(pill).toHaveTextContent('Read web page');
+
+			await userEvent.click(within(pill).getByTestId('nodes-chip-remove'));
+
+			expect(composerAttachments.value).toEqual([]);
+		});
+
+		it('does not add an action to a draft that is at the attachment limit', async () => {
+			composerAttachments.value = Array.from({ length: 10 }, (_, index) => ({
+				chip: { id: `workflow:w${index}`, label: `W${index}` },
+				clientContextPatch: { attachments: [{ type: 'workflow', id: `w${index}` }] },
+			}));
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+
+			const onSelect = mentionPickerProps.current?.onSelectGatewayAction as (
+				action: typeof readWebPage,
+			) => void;
+			onSelect(readWebPage);
+			await flushPromises();
+
+			expect(composerAttachments.value).toHaveLength(10);
+			expect(showError).toHaveBeenCalled();
+		});
+
+		it('shows the offer under the reply, and adds a chosen action as a chip', async () => {
+			gatewayActionsOffer.current = { chips: [readWebPage], targetType: 'workflow' };
+			const { findByTestId } = renderView({
+				props: { threadId: 'thread-1', projectId: 'project-1' },
+			});
+			await flushPromises();
+
+			await userEvent.click(await findByTestId('gateway-actions-offer-stub'));
+
+			expect(composerAttachments.value.map(({ chip }) => chip.id)).toEqual([
+				`gateway-action:${readWebPage.slug}`,
+			]);
+			expect(focusInput).toHaveBeenCalled();
 		});
 	});
 });

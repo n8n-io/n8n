@@ -414,11 +414,12 @@ const discoverAssetsInput = {
 
 const verifyMcpServerInput = {
 	projectId: z.string().min(1),
+	// Same rule as the Agent config: discovery returns a registry server by its title.
 	name: z
 		.string()
 		.min(1)
 		.max(64)
-		.regex(/^[a-zA-Z0-9_-]+$/),
+		.refine((name) => name.trim().length > 0, 'MCP server name cannot be blank'),
 	url: mcpEndpointUrlSchema.describe(
 		'HTTP(S) MCP server endpoint, or a registry `$self`-expression when metadata.nodeTypeName is set',
 	),

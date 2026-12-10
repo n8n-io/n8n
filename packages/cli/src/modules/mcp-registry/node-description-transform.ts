@@ -18,6 +18,7 @@ import {
 } from './mcp-registry-connection';
 import {
 	AI_GATEWAY_MANAGED_AUTH_TYPE,
+	isAiGatewayAction,
 	mcpRegistryExtendsCredentialSchema,
 	mcpRegistryUsesCredentialsSchema,
 	type McpRegistryAiGatewayPair,
@@ -433,7 +434,9 @@ export function serverToNodeDescription(
 	const credentials = getNodeDescriptionCredentials(server, isKnownCredentialType);
 	if (credentials.length === 0) return null;
 
-	const displayName = `${server.title} MCP`;
+	// An action is named after its task ("Read web page"). Node search ranks an exact
+	// name match first, so a search for the task finds it.
+	const displayName = isAiGatewayAction(server) ? server.title : `${server.title} MCP`;
 	const description = structuredClone(baseDescription);
 
 	// A paired AI Gateway row stays loaded for saved workflows. Its twin offers it.
@@ -449,7 +452,12 @@ export function serverToNodeDescription(
 	description.defaults = { name: displayName };
 	description.credentials = credentials;
 	if (description.codex) {
-		description.codex.alias?.push(server.title, displayName);
+		description.codex.alias?.push(...new Set([server.title, displayName]));
+		// An action is named after a task, so its tags ("web-scraping") are the words
+		// a user searches for. Other rows keep their alias.
+		if (isAiGatewayAction(server)) {
+			description.codex.alias?.push(...(server.tags ?? []).map((tag) => tag.replaceAll('-', ' ')));
+		}
 		if (server.websiteUrl) {
 			description.codex.resources = { primaryDocumentation: [{ url: server.websiteUrl }] };
 		}
@@ -466,7 +474,10 @@ export function serverToNodeDescription(
 	if (server.aiGateway) addAiGatewayChoice(description, server, server.aiGateway);
 	description.builderHint = {
 		...description.builderHint,
-		searchHint: `Agent-optimised ${server.title} integration. When wiring an ai_tool to an AI Agent for ${server.title}, use THIS node, not the native action node — this variant exposes ${server.title}'s tools in the shape AI Agents expect and ships pre-configured connection details.`,
+		// An action has no native node to compare with, so its hint says what it is for.
+		searchHint: isAiGatewayAction(server)
+			? `Gateway credits action: ${server.title}. Wire it as an ai_tool of an AI Agent. It runs on Gateway credits, so it needs no account or API key.`
+			: `Agent-optimised ${server.title} integration. When wiring an ai_tool to an AI Agent for ${server.title}, use THIS node, not the native action node — this variant exposes ${server.title}'s tools in the shape AI Agents expect and ships pre-configured connection details.`,
 	};
 
 	return description;

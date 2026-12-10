@@ -5,7 +5,14 @@ import {
 } from '@n8n/agents';
 
 import { getBuilderRuntimeSkills } from '..';
+import { externalServicesSkill } from '../external-services.skill';
 import { TASK_OBJECTIVE_SECTIONS } from '../../task-objective-template';
+
+describe('externalServicesSkill', () => {
+	it('prefers a Gateway credits action when the user names a task but no vendor', () => {
+		expect(externalServicesSkill().instructions).toContain('Gateway credits action');
+	});
+});
 
 describe('getBuilderRuntimeSkills', () => {
 	const baseSource = createRuntimeSkillSource([

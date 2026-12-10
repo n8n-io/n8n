@@ -22,6 +22,8 @@ describe('getMcpInstructions', () => {
 		expect(instructions).toContain('gatewayCredits.nodes');
 		expect(instructions).toContain('Gateway credits');
 		expect(instructions).toContain('list_n8n_gateway_services');
+		// Actions are registry MCP nodes, so they are not in `gatewayCredits.nodes`.
+		expect(instructions).toContain('Gateway credits actions');
 	});
 
 	test('omits n8n credits hint when n8n Connect is not available', () => {

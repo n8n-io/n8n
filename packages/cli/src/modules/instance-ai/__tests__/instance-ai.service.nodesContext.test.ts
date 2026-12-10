@@ -2,6 +2,7 @@ import type {
 	InstanceAiAgentAttachment,
 	InstanceAiElementAttachment,
 	InstanceAiFileAttachment,
+	InstanceAiGatewayActionAttachment,
 	InstanceAiNodesAttachment,
 	InstanceAiResourceAttachment,
 	InstanceAiWorkflowAttachment,
@@ -77,5 +78,21 @@ describe('InstanceAiService — resolveContextAttachments', () => {
 
 	it('returns no attachments without any', () => {
 		expect(createService().resolveContextAttachments(undefined)).toEqual([]);
+	});
+
+	// The chosen actions must reach the context block: the model reads them there,
+	// and the reload rebuilds the message pills from it.
+	it('keeps a gateway-action attachment', () => {
+		const service = createService();
+		const gatewayActionAttachment: InstanceAiGatewayActionAttachment = {
+			type: 'gateway-action',
+			slug: 'n8n-connect-read-web-page',
+			nodeTypeName: '@n8n/mcp-registry.n8nConnectReadWebPage',
+			title: 'Read web page',
+		};
+
+		const result = service.resolveContextAttachments([gatewayActionAttachment]);
+
+		expect(result).toEqual([gatewayActionAttachment]);
 	});
 });

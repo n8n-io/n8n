@@ -7,6 +7,7 @@ import {
 	type InstanceAiAgentAttachment,
 	type InstanceAiFileAttachment,
 	type InstanceAiElementAttachment,
+	type InstanceAiGatewayActionAttachment,
 	type InstanceAiNodesAttachment,
 	type InstanceAiResourceAttachment,
 	type InstanceAiWorkflowAttachment,
@@ -2650,7 +2651,18 @@ export class InstanceAiService {
 			(attachment): attachment is InstanceAiElementAttachment => attachment.type === 'element',
 		);
 
-		return [...workflowAttachments, ...agentAttachments, ...nodeAttachments, ...elementAttachments];
+		const gatewayActionAttachments = attachmentsOrEmpty.filter(
+			(attachment): attachment is InstanceAiGatewayActionAttachment =>
+				attachment.type === 'gateway-action',
+		);
+
+		return [
+			...workflowAttachments,
+			...agentAttachments,
+			...nodeAttachments,
+			...elementAttachments,
+			...gatewayActionAttachments,
+		];
 	}
 
 	/**
