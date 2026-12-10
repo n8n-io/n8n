@@ -15,6 +15,8 @@ describe('getClientBrand', () => {
 		['ChatGPT', 'assistant'],
 		['Mistral Vibe', 'assistant'],
 		['Vibe', 'assistant'],
+		['Nod', 'assistant'],
+		['Node.js MCP client', null],
 		['Some Unknown Client', null],
 	])('derives the type of %s as %s', (name, type) => {
 		expect(getClientBrand(name).type).toBe(type);

@@ -36,7 +36,7 @@ const clientName = z
 	.string()
 	.describe('Name of the AI client from its OAuth registration or initialize handshake');
 const clientBrand = z
-	.enum(['claude', 'cursor', 'vscode', 'openai', 'mistral'])
+	.enum(['claude', 'cursor', 'vscode', 'openai', 'mistral', 'nod'])
 	.nullable()
 	.describe('Client brand matched from MCP_CLIENT_BRAND_MATCHERS in @n8n/api-types, or null');
 const clientType = z
