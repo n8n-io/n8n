@@ -56,7 +56,7 @@ const prompt = ref<PromptType>('select_account');
 const enabledDisabledItems = [
 	{ value: 'enabled', label: 'Enabled' },
 	{ value: 'disabled', label: 'Disabled' },
-] satisfies SelectOptionBase<'enabled' | 'disabled'>[];
+] satisfies Array<SelectOptionBase<'enabled' | 'disabled'>>;
 
 const [enabledItem, disabledItem] = enabledDisabledItems;
 

@@ -58,7 +58,7 @@ const samlLoginEnabled = ref<boolean>(false);
 const ssoToggleItems = [
 	{ value: 'enabled', label: i18n.baseText('settings.sso.settings.ssoToggle.enabled') },
 	{ value: 'disabled', label: i18n.baseText('settings.sso.settings.ssoToggle.disabled') },
-] satisfies SelectOptionBase<'enabled' | 'disabled'>[];
+] satisfies Array<SelectOptionBase<'enabled' | 'disabled'>>;
 
 type SsoToggleValue = (typeof ssoToggleItems)[number]['value'];
 
