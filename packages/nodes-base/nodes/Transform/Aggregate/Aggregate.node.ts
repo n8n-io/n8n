@@ -1,4 +1,3 @@
-import get from 'lodash/get';
 import isEmpty from 'lodash/isEmpty';
 import set from 'lodash/set';
 import {
@@ -12,6 +11,8 @@ import {
 	NodeConnectionTypes,
 	type NodeExecutionHint,
 } from 'n8n-workflow';
+
+import { getOwnValue } from '@utils/utilities';
 
 import { addBinariesToItem } from './utils';
 import { prepareFieldsArray } from '../utils/utils';
@@ -241,7 +242,7 @@ export class Aggregate implements INodeType {
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
 		let returnData: INodeExecutionData = { json: {}, pairedItem: [] };
 		const items = this.getInputData();
-		const notFoundedFields: { [key: string]: boolean[] } = {};
+		const notFoundedFields: { [key: string]: boolean[] } = Object.create(null);
 
 		const aggregate = this.getNodeParameter('aggregate', 0, '') as string;
 
@@ -307,7 +308,7 @@ export class Aggregate implements INodeType {
 						}
 
 						if (!disableDotNotation) {
-							let value = get(items[i].json, fieldToAggregate);
+							let value = getOwnValue(items[i].json, fieldToAggregate);
 							notFoundedFields[fieldToAggregate].push(value === undefined ? false : true);
 
 							if (!keepMissing) {
@@ -324,7 +325,7 @@ export class Aggregate implements INodeType {
 								values[_outputFieldName].push(value);
 							}
 						} else {
-							let value = items[i].json[fieldToAggregate];
+							let value = getOwnValue(items[i].json, fieldToAggregate, true);
 							notFoundedFields[fieldToAggregate].push(value === undefined ? false : true);
 
 							if (!keepMissing) {

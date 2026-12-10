@@ -9,6 +9,7 @@ import {
 } from 'n8n-workflow';
 
 import { getProxyAgent } from '@utils/httpProxyAgent';
+import { azureAuthHeaders, getOpenAiClientIdentity, guardedFetch } from '@utils/host-env-guard';
 
 import { setupApiKeyAuthentication } from './credentials/api-key';
 import { setupOAuth2Authentication } from './credentials/oauth2';
@@ -115,6 +116,13 @@ export class LmChatAzureOpenAi implements INodeType {
 				maxRetries: options.maxRetries ?? 2,
 				callbacks: [new N8nLlmTracing(this)],
 				configuration: {
+					fetch: guardedFetch(
+						azureAuthHeaders({
+							apiKey: modelConfig.azureOpenAIApiKey,
+							tokenProvider: modelConfig.azureADTokenProvider,
+						}),
+					),
+					...getOpenAiClientIdentity(),
 					fetchOptions: {
 						dispatcher: getProxyAgent(),
 					},

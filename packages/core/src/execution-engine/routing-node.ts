@@ -13,6 +13,7 @@ import {
 	sleep,
 	NodeConnectionTypes,
 	getCredentialAllowedDomains,
+	toParameterAdditionalKeys,
 } from 'n8n-workflow';
 import type {
 	ICredentialDataDecryptedObject,
@@ -134,6 +135,14 @@ export class RoutingNode {
 					};
 				}
 
+				// `$credentials` is for the strings the node description owns (`requestDefaults`,
+				// `routing`). Node parameters are author-owned and resolve without it.
+				const descriptionKeys: IWorkflowDataProxyAdditionalKeys = {
+					$credentials: credentials,
+					$version: node.typeVersion,
+				};
+				const parameterKeys = toParameterAdditionalKeys(descriptionKeys);
+
 				if (nodeType.description.requestDefaults) {
 					for (const key of Object.keys(nodeType.description.requestDefaults)) {
 						// eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -144,7 +153,7 @@ export class RoutingNode {
 							itemIndex,
 							runIndex,
 							executeData,
-							{ $credentials: credentials, $version: node.typeVersion },
+							descriptionKeys,
 							false,
 						) as string;
 						// eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -160,7 +169,7 @@ export class RoutingNode {
 						itemIndex,
 						runIndex,
 						executeData,
-						{ $credentials: credentials, $version: node.typeVersion },
+						parameterKeys,
 						false,
 					) as string | NodeParameterValue;
 
@@ -170,7 +179,7 @@ export class RoutingNode {
 						itemIndex,
 						runIndex,
 						'',
-						{ $credentials: credentials, $value: value, $version: node.typeVersion },
+						{ ...descriptionKeys, $value: value },
 					);
 
 					this.mergeOptions(itemContext[itemIndex].requestData, tempOptions);
@@ -1085,13 +1094,14 @@ export class RoutingNode {
 					value = [value];
 				}
 
-				// Resolve expressions
+				// Resolve expressions. The values are node parameters, so they resolve without
+				// the description-only keys.
 				value = this.getParameterValue(
 					value as INodeParameters[],
 					itemIndex,
 					runIndex,
 					executeSingleFunctions.getExecuteData(),
-					{ ...additionalKeys },
+					toParameterAdditionalKeys(additionalKeys ?? {}),
 					false,
 				) as INodeParameters[];
 

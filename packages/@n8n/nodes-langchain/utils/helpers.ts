@@ -10,6 +10,7 @@ import type {
 	AiEvent,
 	IDataObject,
 	IExecuteFunctions,
+	INode,
 	ISupplyDataFunctions,
 	IWebhookFunctions,
 } from 'n8n-workflow';
@@ -361,4 +362,19 @@ export function hasLongSequentialRepeat(text: string, threshold = 1000): boolean
 		// On any error, return false to allow normal processing
 		return false;
 	}
+}
+
+/**
+ * Returns the API key of a credential, or throws when it has none.
+ *
+ * Some SDKs read a process environment variable when they get no key,
+ * so always pass the result of this function to the client.
+ */
+export function getRequiredApiKey(node: INode, apiKey: unknown): string {
+	if (typeof apiKey !== 'string' || apiKey.trim() === '') {
+		throw new NodeOperationError(node, 'The credential has no API key', {
+			description: 'Add an API key to the credential and try again.',
+		});
+	}
+	return apiKey;
 }

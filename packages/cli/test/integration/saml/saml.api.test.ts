@@ -1,12 +1,15 @@
+import type { SamlPreferences } from '@n8n/api-types';
 import { randomEmail, randomName, randomValidPassword } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
-import type { User } from '@n8n/db';
+import { AuthIdentity, AuthIdentityRepository, type User, UserRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type express from 'express';
 
 import { BadRequestError } from '@/errors/response-errors/bad-request.error';
+import { SamlEmailNotVerifiedError } from '@/sso.ee/saml/errors/saml-email-not-verified.error';
 import { setSamlLoginEnabled } from '@/sso.ee/saml/saml-helpers';
 import { SamlService } from '@/sso.ee/saml/saml.service.ee';
+import type { SamlUserAttributes } from '@/sso.ee/saml/types';
 import {
 	getCurrentAuthenticationMethod,
 	setCurrentAuthenticationMethod,
@@ -370,5 +373,101 @@ describe('SAML email validation', () => {
 			expect(result).toBeDefined();
 			expect(result.attributes.email).toBe(upperCaseEmail); // Original email should be preserved in attributes
 		});
+	});
+});
+
+describe('SAML account linking', () => {
+	let samlService: SamlService;
+	type PrivatePrefs = { _samlPreferences: SamlPreferences };
+
+	const setEmailVerifiedRequired = (value: boolean) => {
+		(samlService as unknown as PrivatePrefs)._samlPreferences.emailVerifiedRequired = value;
+	};
+
+	const attachSamlIdentity = async (user: User, providerId: string) => {
+		await Container.get(AuthIdentityRepository).save(AuthIdentity.create(user, providerId, 'saml'));
+	};
+
+	const loginWith = async (
+		attributes: Partial<SamlUserAttributes> &
+			Pick<SamlUserAttributes, 'email' | 'userPrincipalName'>,
+	) => {
+		jest
+			.spyOn(samlService, 'getAttributesFromLoginResponse')
+			.mockResolvedValue({ firstName: 'Saml', lastName: 'User', ...attributes });
+		return await samlService.handleSamlLogin({} as express.Request, 'post');
+	};
+
+	const samlIdentitiesOf = async (user: User) =>
+		await Container.get(AuthIdentityRepository).findBy({ userId: user.id, providerType: 'saml' });
+
+	beforeAll(() => {
+		samlService = Container.get(SamlService);
+	});
+
+	afterEach(() => {
+		setEmailVerifiedRequired(false);
+		jest.restoreAllMocks();
+	});
+
+	test('logs in the user that owns the SAML identity when the response carries the email of another user', async () => {
+		const identityOwner = await createUser();
+		const otherUser = await createUser();
+		const upn = `upn-${identityOwner.id}`;
+		await attachSamlIdentity(identityOwner, upn);
+
+		const result = await loginWith({ email: otherUser.email, userPrincipalName: upn });
+
+		expect(result.authenticatedUser?.id).toBe(identityOwner.id);
+		expect(await samlIdentitiesOf(otherUser)).toHaveLength(0);
+	});
+
+	test('links a SAML identity to an existing user by email when the response carries no verification attribute', async () => {
+		const user = await createUser();
+		const upn = `upn-${user.id}`;
+
+		const result = await loginWith({ email: user.email, userPrincipalName: upn });
+
+		expect(result.authenticatedUser?.id).toBe(user.id);
+		expect(await samlIdentitiesOf(user)).toEqual([expect.objectContaining({ providerId: upn })]);
+	});
+
+	test('does not link an existing user by email when the identity provider marks the email as not verified', async () => {
+		const user = await createUser({ firstName: 'Local', lastName: 'Account' });
+
+		await expect(
+			loginWith({ email: user.email, userPrincipalName: `upn-${user.id}`, emailVerified: 'false' }),
+		).rejects.toThrow(SamlEmailNotVerifiedError);
+
+		expect(await samlIdentitiesOf(user)).toHaveLength(0);
+		const stored = await Container.get(UserRepository).findOneByOrFail({ id: user.id });
+		expect(stored.firstName).toBe('Local');
+		expect(stored.lastName).toBe('Account');
+	});
+
+	test('does not link an existing user by email when verification is required and the attribute is absent', async () => {
+		setEmailVerifiedRequired(true);
+		const user = await createUser();
+
+		await expect(
+			loginWith({ email: user.email, userPrincipalName: `upn-${user.id}` }),
+		).rejects.toThrow(SamlEmailNotVerifiedError);
+
+		expect(await samlIdentitiesOf(user)).toHaveLength(0);
+	});
+
+	test('links an existing user by email when verification is required and the identity provider verified the email', async () => {
+		setEmailVerifiedRequired(true);
+		const user = await createUser();
+		const upn = `upn-${user.id}`;
+
+		const result = await loginWith({
+			email: user.email,
+			userPrincipalName: upn,
+			emailVerified: 'true',
+		});
+
+		expect(result.authenticatedUser?.id).toBe(user.id);
+		expect(await samlIdentitiesOf(user)).toEqual([expect.objectContaining({ providerId: upn })]);
 	});
 });
