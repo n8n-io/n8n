@@ -15,6 +15,7 @@ import { McpServerSkillTakenError } from '../errors/mcp-server-skill-taken.error
 import { McpServerToolNameTakenError } from '../errors/mcp-server-tool-name-taken.error';
 import { McpServerToolNotFoundError } from '../errors/mcp-server-tool-not-found.error';
 import { McpServerWorkflowToolTakenError } from '../errors/mcp-server-workflow-tool-taken.error';
+import type { ConnectorToolPort } from '../ports/connector-tool.port';
 import type { SkillPort } from '../ports/skill.port';
 import type { WorkflowToolListItem } from '../ports/workflow-tool.port';
 import type { AgentToolPort } from '../ports/agent-tool.port';
@@ -52,6 +53,7 @@ function setup(workflows: WorkflowToolListItem[], unusable: string[] = [], added
 		mock<AgentToolPort>(),
 		mock<NodeToolPort>(),
 		mock<SkillPort>(),
+		mock<ConnectorToolPort>(),
 	);
 	return { service, ports };
 }
@@ -196,6 +198,7 @@ describe('McpServerToolsService.listTools', () => {
 			mock<AgentToolPort>(),
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
+			mock<ConnectorToolPort>(),
 		);
 
 		const result = await service.listTools(PROJECT_ID, SERVER_ID);
@@ -248,6 +251,7 @@ describe('McpServerToolsService.listTools', () => {
 				mock<AgentToolPort>(),
 				mock<NodeToolPort>(),
 				mock<SkillPort>(),
+				mock<ConnectorToolPort>(),
 			);
 			return { service, workflows };
 		}
@@ -327,6 +331,7 @@ describe('McpServerToolsService.updateTool', () => {
 			mock<AgentToolPort>(),
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
+			mock<ConnectorToolPort>(),
 		);
 		return { service, tools, workflows, events, tool };
 	}
@@ -514,6 +519,7 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 			mock<AgentToolPort>(),
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
+			mock<ConnectorToolPort>(),
 		);
 		const draft = async () =>
 			await service.draftTool(mock<User>(), PROJECT_ID, SERVER_ID, TOOL_ID, ACTOR);
@@ -876,6 +882,7 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 			mock<AgentToolPort>(),
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
+			mock<ConnectorToolPort>(),
 		);
 
 		const result = await service.draftTool(
@@ -945,6 +952,7 @@ describe('McpServerToolsService.getToolDetail', () => {
 			mock<AgentToolPort>(),
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
+			mock<ConnectorToolPort>(),
 		);
 
 		const detail = await service.getToolDetail(user, PROJECT_ID, SERVER_ID, TOOL_ID);
@@ -1030,6 +1038,7 @@ describe('McpServerToolsService.getToolDetail', () => {
 			mock<AgentToolPort>(),
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
+			mock<ConnectorToolPort>(),
 		);
 
 		const detail = await service.getToolDetail(mock<User>(), PROJECT_ID, SERVER_ID, TOOL_ID);
@@ -1070,6 +1079,7 @@ describe('McpServerToolsService.getToolDetail', () => {
 			mock<AgentToolPort>(),
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
+			mock<ConnectorToolPort>(),
 		);
 
 		const detail = await service.getToolDetail(mock<User>(), PROJECT_ID, SERVER_ID, TOOL_ID);
@@ -1122,6 +1132,7 @@ describe('McpServerToolsService.addWorkflowTools with unpublished workflows and 
 			mock<AgentToolPort>(),
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
+			mock<ConnectorToolPort>(),
 		);
 		return { service, tools, workflows };
 	}
@@ -1280,6 +1291,7 @@ describe('McpServerToolsService.draftWorkflowTool', () => {
 			mock<AgentToolPort>(),
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
+			mock<ConnectorToolPort>(),
 		);
 
 		const result = await service.draftWorkflowTool(
@@ -1344,6 +1356,7 @@ describe('McpServerToolsService.draftWorkflowTool', () => {
 			mock<AgentToolPort>(),
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
+			mock<ConnectorToolPort>(),
 		);
 
 		const first = await service.draftWorkflowTool(
@@ -1436,6 +1449,7 @@ describe('McpServerToolsService.updateTool fixed inputs', () => {
 			mock<AgentToolPort>(),
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
+			mock<ConnectorToolPort>(),
 		);
 		return { service, tools };
 	}
@@ -1528,6 +1542,7 @@ describe('McpServerToolsService.removeTool', () => {
 				mock<AgentToolPort>(),
 				mock<NodeToolPort>(),
 				mock<SkillPort>(),
+				mock<ConnectorToolPort>(),
 			);
 
 			await service.removeTool(PROJECT_ID, SERVER_ID, TOOL_ID, ACTOR);
@@ -1573,6 +1588,7 @@ describe('McpServerToolsService builder action failure events', () => {
 			agents,
 			nodes,
 			skills,
+			mock<ConnectorToolPort>(),
 		);
 		return { service, servers, tools, workflows, agents, nodes, skills, events };
 	}

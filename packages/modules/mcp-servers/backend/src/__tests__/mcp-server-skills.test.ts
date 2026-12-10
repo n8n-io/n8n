@@ -10,6 +10,7 @@ import type { McpServerToolRepository } from '../database/repositories/mcp-serve
 import type { McpServerRepository } from '../database/repositories/mcp-server.repository';
 import { McpServerSkillTakenError } from '../errors/mcp-server-skill-taken.error';
 import { McpServerToolNameTakenError } from '../errors/mcp-server-tool-name-taken.error';
+import type { ConnectorToolPort } from '../ports/connector-tool.port';
 import type { SkillCheck } from '../ports/skill.port';
 import { McpServerToolsService } from '../services/mcp-server-tools.service';
 import { mockMcpServerPorts } from './test-utils/ports';
@@ -71,6 +72,7 @@ function setup(rows: McpServerTool[] = []) {
 		ports.agents,
 		ports.nodes,
 		ports.skills,
+		mock<ConnectorToolPort>(),
 	);
 	return { service, tools, events, skills: ports.skills };
 }

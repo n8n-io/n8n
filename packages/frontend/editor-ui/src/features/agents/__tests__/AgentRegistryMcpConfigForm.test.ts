@@ -37,6 +37,9 @@ vi.mock('@n8n/i18n', () => {
 });
 
 vi.mock('@n8n/design-system', () => ({
+	N8nCallout: defineComponent({
+		template: '<div><slot /><slot name="actions" /></div>',
+	}),
 	N8nInput: defineComponent({
 		inheritAttrs: false,
 		props: {
@@ -100,6 +103,7 @@ function mountForm({
 	onRemove,
 	itemAvailable = true,
 	withApprovalContext = false,
+	supportsConnectionTimeout,
 }: {
 	approvalRoute?: AgentApprovalRoute;
 	connectionTimeoutMs?: number;
@@ -108,6 +112,7 @@ function mountForm({
 	onRemove?: () => void;
 	itemAvailable?: boolean;
 	withApprovalContext?: boolean;
+	supportsConnectionTimeout?: boolean;
 } = {}) {
 	useAgentRegistryMcpConfigMock.mockReturnValue({
 		item: ref(itemAvailable ? makeItem(status, connectionTimeoutMs) : null),
@@ -134,6 +139,7 @@ function mountForm({
 			...(connectionTimeoutMs === undefined ? {} : { connectionTimeoutMs }),
 		},
 		isNew,
+		...(supportsConnectionTimeout !== undefined && { supportsConnectionTimeout }),
 		onConfirm: vi.fn(),
 		onRemove,
 	};
@@ -190,6 +196,29 @@ describe('AgentRegistryMcpConfigForm', () => {
 		});
 		saveMock.mockReturnValue(true);
 		confirmRemove.mockResolvedValue(MODAL_CANCEL);
+	});
+
+	it('asks to connect an account before it lists the tools, and reports no failure', () => {
+		const wrapper = mountForm({ status: 'none' });
+
+		expect(wrapper.get('[data-testid="agent-mcp-sign-in"]').text()).toContain(
+			'tools.connection.signIn.description',
+		);
+		expect(wrapper.findComponent({ name: 'McpConnectionStatusCallout' }).exists()).toBe(false);
+	});
+
+	it('shows no sign-in prompt for a connected server', () => {
+		const wrapper = mountForm({ status: 'connected' });
+
+		expect(wrapper.find('[data-testid="agent-mcp-sign-in"]').exists()).toBe(false);
+	});
+
+	it('has no timeout when the host keeps none, and saves without one', () => {
+		const wrapper = mountForm({ supportsConnectionTimeout: false });
+
+		expect(wrapper.find('[data-testid="agent-mcp-connection-timeout"]').exists()).toBe(false);
+		expect(confirm(wrapper)).toBe(true);
+		expect(saveMock).toHaveBeenCalled();
 	});
 
 	it('shows the default timeout in seconds', () => {

@@ -89,6 +89,29 @@ const failureText = computed(() =>
 
 const serverUrl = computed(() => (share.value ? new URL(share.value.serverUrl) : null));
 
+type ShareTool = Extract<McpServerShare, { canConnect: true }>['tools'][number];
+
+/** The tools of the server first, then the tools of each connector under its title. */
+const toolGroups = computed(() => {
+	const tools = share.value?.canConnect ? share.value.tools : [];
+	const groups: Array<{ connector?: string; title?: string; tools: ShareTool[] }> = [];
+	for (const tool of tools) {
+		let group = groups.find((candidate) => candidate.connector === tool.connector);
+		if (!group) {
+			group = {
+				...(tool.connector && {
+					connector: tool.connector,
+					title: tool.connectorTitle ?? tool.connector,
+				}),
+				tools: [],
+			};
+			groups.push(group);
+		}
+		group.tools.push(tool);
+	}
+	return groups;
+});
+
 function onPublicClick(payload: {
 	client: McpServerShareClickClient;
 	method: McpServerShareClickMethod;
@@ -195,9 +218,22 @@ function onPublicClick(payload: {
 					<N8nText v-if="share.tools.length === 0" size="small" color="text-light">
 						{{ i18n.baseText('mcpServers.share.tools.empty') }}
 					</N8nText>
-					<div v-for="tool in share.tools" :key="tool.toolName" :class="$style.tool">
-						<N8nText size="small" :class="$style.toolName">{{ tool.toolName }}</N8nText>
-						<N8nText size="small" color="text-light">{{ tool.description }}</N8nText>
+					<div
+						v-for="group in toolGroups"
+						:key="group.connector ?? ''"
+						:class="$style.toolGroup"
+						:data-test-id="`mcp-share-tools-${group.connector ?? 'server'}`"
+					>
+						<N8nText v-if="group.connector" size="small" bold>
+							{{ group.title }}
+							<span v-if="group.title !== group.connector" :class="$style.toolName">
+								· {{ group.connector }}_
+							</span>
+						</N8nText>
+						<div v-for="tool in group.tools" :key="tool.toolName" :class="$style.tool">
+							<N8nText size="small" :class="$style.toolName">{{ tool.toolName }}</N8nText>
+							<N8nText size="small" color="text-light">{{ tool.description }}</N8nText>
+						</div>
 					</div>
 				</section>
 			</div>
@@ -355,5 +391,10 @@ function onPublicClick(payload: {
 .toolName {
 	font-family: var(--font-family--monospace);
 	overflow-wrap: anywhere;
+}
+
+.toolGroup {
+	display: flex;
+	flex-direction: column;
 }
 </style>

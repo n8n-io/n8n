@@ -15,6 +15,7 @@ import { McpServerToolCallRepository } from '../database/repositories/mcp-server
 import { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
 import { McpServerRepository } from '../database/repositories/mcp-server.repository';
 import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
+import { readConnector } from '../utils/mcp-server-connector';
 
 // An id that is not a UUID cannot exist, and Postgres refuses it in a uuid column.
 const isServerId = (id: string) => mcpServerSchema.shape.id.safeParse(id).success;
@@ -76,6 +77,7 @@ export class McpServerToolCallsService {
 		const [{ items, total }, filterOptions, currentTools, connectedUserIds] = await Promise.all([
 			this.toolCalls.listByServer(server.id, {
 				toolName: query.toolName,
+				toolId: query.connectorId,
 				userId: query.userId,
 				status: query.status,
 				startedAfter: query.startedAfter ? new Date(query.startedAfter) : undefined,
@@ -102,9 +104,16 @@ export class McpServerToolCallsService {
 			...new Set([
 				...filterOptions.toolNames,
 				...items.map((item) => item.toolName),
-				...currentTools.map((tool) => tool.toolName),
+				// A connector row holds the name of its connector. Its calls log the names of its tools.
+				...currentTools.filter((tool) => tool.kind !== 'connector').map((tool) => tool.toolName),
 			]),
 		].sort((a, b) => a.localeCompare(b));
+		const connectors = currentTools.flatMap((tool) => {
+			const connector = tool.kind === 'connector' ? readConnector(tool.toolData) : null;
+			if (!connector) return [];
+			const title = connector.metadata?.title;
+			return [{ id: tool.id, name: connector.name, ...(title && { title }) }];
+		});
 
 		const callers = allUserIds
 			.map((userId) => people.get(userId) ?? unknownPerson(userId))
@@ -113,7 +122,7 @@ export class McpServerToolCallsService {
 		return {
 			items: items.map((item) => toResponse(item, people)),
 			total,
-			filters: { tools: toolNames, callers },
+			filters: { tools: toolNames, callers, connectors },
 		};
 	}
 

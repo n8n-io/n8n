@@ -5,6 +5,7 @@ import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 import { RouterLink, type RouteLocationRaw } from 'vue-router';
 
+import McpServerConnectorApps from './McpServerConnectorApps.vue';
 import McpServerItemsPill from './McpServerItemsPill.vue';
 
 // The card shows no project label and no icon. Builders cannot choose an icon yet.
@@ -76,6 +77,10 @@ function onAction(action: CardAction) {
 								:server="{ ...server, toolCount: server.toolCount }"
 								data-test-id="mcp-server-card-items-pill"
 							/>
+							<McpServerConnectorApps
+								v-if="server.connectorApps?.length"
+								:apps="server.connectorApps"
+							/>
 						</div>
 						<N8nText
 							v-else-if="server.toolCount === 0"
@@ -126,6 +131,9 @@ function onAction(action: CardAction) {
 
 .actions,
 .pill {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--2xs);
 	cursor: default;
 }
 

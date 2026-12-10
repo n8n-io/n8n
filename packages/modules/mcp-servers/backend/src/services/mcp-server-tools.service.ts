@@ -5,6 +5,9 @@ import {
 	MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH,
 	mcpServerSchema,
 	type McpServerAgentToolCandidate,
+	type McpServerConnector,
+	type McpServerConnectorConnection,
+	type McpServerConnectorDiscovery,
 	type McpServerNodeTool,
 	type McpServerSkillCandidatesResponse,
 	type McpServerToolBrokenReason,
@@ -42,6 +45,7 @@ import { McpServerToolNameTakenError } from '../errors/mcp-server-tool-name-take
 import { McpServerToolNotFoundError } from '../errors/mcp-server-tool-not-found.error';
 import { McpServerWorkflowToolTakenError } from '../errors/mcp-server-workflow-tool-taken.error';
 import { AgentToolPort, type AgentToolRefusal } from '../ports/agent-tool.port';
+import { ConnectorToolPort, type ConnectorDiscovery } from '../ports/connector-tool.port';
 import { NodeToolPort } from '../ports/node-tool.port';
 import { SkillPort, type SkillCheck } from '../ports/skill.port';
 import { TextDraftPort, type TextDraftResult } from '../ports/text-draft.port';
@@ -73,12 +77,23 @@ import {
 	type ToolDraft,
 	type ToolDraftRequest,
 } from '../utils/mcp-server-tool-draft';
+import {
+	connectionOf,
+	connectorToolData,
+	readConnector,
+	readConnectorInstructions,
+	readConnectorTools,
+	toConnectorToolSummaries,
+} from '../utils/mcp-server-connector';
 import { readNodeTool } from '../utils/mcp-server-node-tool';
 import { toToolName, uniqueToolName } from '../utils/mcp-server-tool-name';
 import { skillItemData, skillItemKey, storedSkillName } from '../utils/mcp-server-skill-item';
 
 /** The most skills that one search of the skill picker returns. */
 const SKILL_CANDIDATES_LIMIT = 100;
+
+const CONNECTOR_TEXT_FIXED_MESSAGE =
+	'A connector takes the tool names and descriptions of its MCP server. Change which of its tools AI clients can call instead.';
 
 /** A page of tool candidates, for a caller that cannot take every workflow of the project. */
 export interface McpServerToolCandidatePage {
@@ -156,6 +171,8 @@ function toToolResponse(
 	brokenReason: McpServerToolBrokenReason | null,
 ): McpServerToolResponse {
 	const node = tool.kind === 'node' ? readNodeTool(tool.toolData) : null;
+	const connector = tool.kind === 'connector' ? readConnector(tool.toolData) : null;
+	const connectorInstructions = connector ? readConnectorInstructions(tool.toolData) : undefined;
 	return {
 		id: tool.id,
 		serverId: tool.serverId,
@@ -167,9 +184,29 @@ function toToolResponse(
 		position: tool.position,
 		brokenReason,
 		...(node && { nodeName: node.name, nodeType: node.nodeType }),
+		...(connector && {
+			connector,
+			connectorTools: toConnectorToolSummaries(readConnectorTools(tool.toolData)),
+		}),
+		...(connectorInstructions && { connectorInstructions }),
 		createdAt: tool.createdAt.toISOString(),
 		updatedAt: tool.updatedAt.toISOString(),
 	};
+}
+
+function connectFailure(discovery: Extract<ConnectorDiscovery, { status: 'disconnected' }>) {
+	return new BadRequestError(`Could not connect to the MCP server: ${discovery.message}`);
+}
+
+/** Whether two connectors reach the same MCP server with the same credential. */
+function sameConnection(a: McpServerConnector, b: McpServerConnector): boolean {
+	return (
+		a.url === b.url &&
+		a.transport === b.transport &&
+		a.authentication === b.authentication &&
+		a.credential === b.credential &&
+		a.metadata?.nodeTypeName === b.metadata?.nodeTypeName
+	);
 }
 
 /** A skill keeps its own name and description. A skill that is gone keeps the stored text. */
@@ -240,6 +277,7 @@ export class McpServerToolsService {
 		private readonly agents: AgentToolPort,
 		private readonly nodes: NodeToolPort,
 		private readonly skills: SkillPort,
+		private readonly connectors: ConnectorToolPort,
 	) {}
 
 	/** Whether the n8n Assistant can write tool drafts for the user. */
@@ -261,7 +299,7 @@ export class McpServerToolsService {
 					batch.map(async (tool) =>
 						tool.kind === 'skill'
 							? toSkillResponse(tool, skillChecks.get(tool.targetId ?? ''))
-							: toToolResponse(tool, await this.brokenReason(projectId, tool)),
+							: await this.toolResponse(projectId, tool),
 					),
 				)),
 			);
@@ -406,7 +444,18 @@ export class McpServerToolsService {
 				(await this.checkSkills(projectId, [tool])).get(tool.targetId ?? ''),
 			);
 		}
-		return toToolResponse(tool, await this.brokenReason(projectId, tool));
+		return await this.toolResponse(projectId, tool);
+	}
+
+	/** A tool that is not a skill. A connector also gets the name of its credential. */
+	private async toolResponse(
+		projectId: string,
+		tool: McpServerTool,
+	): Promise<McpServerToolResponse> {
+		const response = toToolResponse(tool, await this.brokenReason(projectId, tool));
+		if (!response.connector) return response;
+		const credentialName = await this.connectors.credentialName(projectId, response.connector);
+		return credentialName ? { ...response, connectorCredentialName: credentialName } : response;
 	}
 
 	/**
@@ -831,6 +880,116 @@ export class McpServerToolsService {
 		});
 	}
 
+	/**
+	 * Adds a connector. Its tools start with its name, so the name must be free on the server.
+	 * `user` must be able to use the credential of the connector. n8n connects to the MCP server
+	 * and saves its tools: AI clients see these until a builder saves the connector again.
+	 */
+	async addConnectorTool(
+		user: User,
+		projectId: string,
+		serverId: string,
+		connector: McpServerConnector,
+		actor: McpServerActor,
+	): Promise<McpServerToolResponse> {
+		return await this.withFailureEvent(
+			'add_tool',
+			actor,
+			{ serverId, toolKind: 'connector' },
+			async () => {
+				const server = await this.findServer(projectId, serverId);
+				const discovery = await this.connectors.discover(user, projectId, connectionOf(connector));
+				if (discovery.status === 'disconnected') throw connectFailure(discovery);
+				const saved = await this.tools.addConnector(
+					server.id,
+					connectorToolData(connector, discovery.tools, discovery.instructions),
+				);
+				this.events.emit('mcp-server-tool-added', {
+					...actor,
+					serverId: server.id,
+					toolId: saved.id,
+					toolKind: saved.kind,
+					draftSource: saved.draftSource,
+				});
+				return toToolResponse(saved, null);
+			},
+		);
+	}
+
+	/** The tools of an MCP server, for the setup of a connector. Saves nothing. */
+	async discoverConnector(
+		user: User,
+		projectId: string,
+		serverId: string,
+		connection: McpServerConnectorConnection,
+	): Promise<McpServerConnectorDiscovery> {
+		await this.findServer(projectId, serverId);
+		const discovery = await this.connectors.discover(user, projectId, connection);
+		if (discovery.status === 'disconnected') return discovery;
+		return {
+			status: 'connected',
+			tools: toConnectorToolSummaries(discovery.tools),
+			...(discovery.instructions && { instructions: discovery.instructions }),
+		};
+	}
+
+	/**
+	 * Changes the connection or the tools of a connector. Its name stays, because its tools start
+	 * with it. n8n connects again and saves the tools that the MCP server has now. A new connection
+	 * must connect: `user` must be able to use the credential. With the same connection, a failed
+	 * connection keeps the saved tools, so a builder can still block a tool while the MCP server
+	 * is down.
+	 */
+	async updateConnectorTool(
+		user: User,
+		projectId: string,
+		serverId: string,
+		toolId: string,
+		update: Omit<McpServerConnector, 'name'>,
+		actor: McpServerActor,
+	): Promise<McpServerToolResponse> {
+		const meta: { serverId: string; toolKind?: McpServerToolKind } = { serverId };
+		return await this.withFailureEvent('update_tool', actor, meta, async () => {
+			const tool = await this.findTool(projectId, serverId, toolId);
+			meta.toolKind = tool.kind;
+			const current = tool.kind === 'connector' ? readConnector(tool.toolData) : null;
+			if (!current) throw new BadRequestError('Only a connector has a connection.');
+			const next: McpServerConnector = { ...update, name: current.name };
+			const connectionChanged = !sameConnection(current, next);
+			const discovery = await this.connectors.discover(user, projectId, connectionOf(next));
+			if (discovery.status === 'disconnected' && connectionChanged) {
+				throw connectFailure(discovery);
+			}
+			const toolData =
+				discovery.status === 'connected'
+					? connectorToolData(next, discovery.tools, discovery.instructions)
+					: connectorToolData(
+							next,
+							readConnectorTools(tool.toolData),
+							readConnectorInstructions(tool.toolData),
+						);
+			const updated = await this.tools.updateInServer(tool.serverId, tool.id, { toolData });
+			if (!updated) throw new McpServerToolNotFoundError();
+			const fields: McpServerToolUpdatedField[] = [
+				...(connectionChanged ? (['connection'] as const) : []),
+				...(JSON.stringify(current.toolPermissions) !== JSON.stringify(next.toolPermissions)
+					? (['tool_permissions'] as const)
+					: []),
+			];
+			if (fields.length > 0) {
+				this.events.emit('mcp-server-tool-updated', {
+					...actor,
+					serverId: updated.serverId,
+					toolId: updated.id,
+					toolKind: updated.kind,
+					fields,
+					draftSource: updated.draftSource,
+				});
+			}
+			return await this.toResponse(projectId, updated);
+		});
+	}
+
 	private async nodeToolName(
 		serverId: string,
 		nodeName: string,
@@ -877,6 +1036,9 @@ export class McpServerToolsService {
 			}
 			if (tool.kind === 'node') {
 				throw new McpServerNodeToolTextFixedError();
+			}
+			if (tool.kind === 'connector') {
+				throw new BadRequestError(CONNECTOR_TEXT_FIXED_MESSAGE);
 			}
 			const { inputs, ...textChanges } = changes;
 			const textChanged =
@@ -974,6 +1136,9 @@ export class McpServerToolsService {
 		}
 		if (tool.kind === 'node') {
 			throw new McpServerNodeToolTextFixedError();
+		}
+		if (tool.kind === 'connector') {
+			throw new BadRequestError(CONNECTOR_TEXT_FIXED_MESSAGE);
 		}
 		if (tool.kind === 'agent') await this.assertCanAddAgents(user, projectId);
 		const startedAt = Date.now();
@@ -1484,6 +1649,12 @@ export class McpServerToolsService {
 		if (tool.kind === 'node') {
 			const node = readNodeTool(tool.toolData);
 			return node ? await this.nodes.unavailableReason(projectId, node) : 'node_unavailable';
+		}
+		if (tool.kind === 'connector') {
+			const connector = readConnector(tool.toolData);
+			return connector
+				? await this.connectors.unavailableReason(projectId, connector)
+				: 'node_unavailable';
 		}
 		if (!tool.targetId) return null;
 		switch (tool.kind) {

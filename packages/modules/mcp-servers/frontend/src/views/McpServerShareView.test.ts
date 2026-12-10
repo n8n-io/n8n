@@ -136,6 +136,34 @@ describe('McpServerShareView', () => {
 			expect(screen.getByTestId('mcp-share-tools')).toHaveTextContent('get_pipeline_summary');
 		});
 
+		it('groups the tools of each connector under its title, after the tools of the server', async () => {
+			api.getMcpServerShare.mockResolvedValue({
+				...detailShare,
+				tools: [
+					...detailShare.tools,
+					{
+						toolName: 'notion_search',
+						description: 'Search pages.',
+						connector: 'notion',
+						connectorTitle: 'Team wiki',
+					},
+					{ toolName: 'linear_list_issues', description: 'List issues.', connector: 'linear' },
+				],
+			});
+
+			await renderPage();
+
+			expect(screen.getByTestId('mcp-share-tools-server')).toHaveTextContent(
+				'get_pipeline_summary',
+			);
+			expect(screen.getByTestId('mcp-share-tools-notion')).toHaveTextContent(
+				/^Team wiki\s*· notion_\s*notion_search/,
+			);
+			expect(screen.getByTestId('mcp-share-tools-linear')).toHaveTextContent(
+				/^linear\s*linear_list_issues/,
+			);
+		});
+
 		it('shows the public page with no tools when the person cannot connect', async () => {
 			api.getMcpServerShare.mockResolvedValue(publicShare);
 

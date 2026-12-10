@@ -17,6 +17,7 @@ import {
 } from '@n8n/decorators';
 
 import { McpServerToolsService } from '../services/mcp-server-tools.service';
+import { McpServerConnectorsService } from '../services/mcp-server-connectors.service';
 import { CustomMcpServersGate } from '../services/custom-mcp-servers-gate';
 import { McpServersService } from '../services/mcp-servers.service';
 
@@ -32,6 +33,7 @@ export class McpServersController {
 		private readonly service: McpServersService,
 		private readonly toolsService: McpServerToolsService,
 		private readonly gate: CustomMcpServersGate,
+		private readonly connectors: McpServerConnectorsService,
 	) {}
 
 	@Get('/')
@@ -83,7 +85,11 @@ export class McpServersController {
 			this.toolsService.listTools(projectId, server.id),
 			this.toolsService.draftsAvailable(req.user),
 		]);
-		return { ...server, tools, toolDraftsAvailable };
+		return {
+			...server,
+			tools: await this.connectors.withConnectionStatus(server.id, tools),
+			toolDraftsAvailable,
+		};
 	}
 
 	@Patch('/:serverId')

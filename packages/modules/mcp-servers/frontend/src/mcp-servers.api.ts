@@ -1,11 +1,15 @@
 import type {
 	AddMcpServerAgentToolDto,
+	AddMcpServerConnectorDto,
 	AddMcpServerNodeToolDto,
 	CreateMcpServerDto,
+	DiscoverMcpServerConnectorDto,
 	DraftMcpServerAgentToolDto,
+	McpRegistryServerResponse,
 	McpServerAgentToolCandidate,
 	McpServerBlockResponse,
 	McpServerConnectionsResponse,
+	McpServerConnectorDiscovery,
 	McpServerDetailResponse,
 	McpServerListItem,
 	McpServerResponse,
@@ -27,6 +31,7 @@ import type {
 	McpServerToolResponse,
 	McpServerWorkflowToolDraftResponse,
 	McpServersSettingsDto,
+	UpdateMcpServerConnectorDto,
 	UpdateMcpServerDto,
 	UpdateMcpServerNodeToolDto,
 	UpdateMcpServerToolDto,
@@ -275,6 +280,57 @@ export async function addSkills(
 	});
 }
 
+export async function addConnector(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	body: AddMcpServerConnectorDto,
+): Promise<McpServerToolResponse> {
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`${serverPath(projectId, serverId)}/connectors`,
+		body,
+	);
+}
+
+export async function updateConnector(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	toolId: string,
+	body: UpdateMcpServerConnectorDto,
+): Promise<McpServerToolResponse> {
+	return await makeRestApiRequest(
+		context,
+		'PUT',
+		`${serverPath(projectId, serverId)}/connectors/${toolId}`,
+		body,
+	);
+}
+
+/** Connects one time and lists every tool of the MCP server, for the setup of a connector. */
+export async function discoverConnector(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	body: DiscoverMcpServerConnectorDto,
+): Promise<McpServerConnectorDiscovery> {
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`${serverPath(projectId, serverId)}/connectors/discover`,
+		body,
+	);
+}
+
+/** The MCP servers of the MCP registry, for the connector picker. */
+export async function getMcpRegistryServers(
+	context: IRestApiContext,
+): Promise<McpRegistryServerResponse[]> {
+	return await makeRestApiRequest(context, 'GET', '/mcp-registry/servers');
+}
+
 /** Removes a tool or a skill. */
 export async function removeTool(
 	context: IRestApiContext,
@@ -406,6 +462,7 @@ export async function updateMcpServersSettings(
 
 export interface ListMcpServerToolCallsParams {
 	toolName?: string;
+	connectorId?: string;
 	userId?: string;
 	status?: McpServerToolCallStatus;
 	startedAfter?: string;
@@ -425,6 +482,7 @@ export async function listMcpServerToolCalls(
 ): Promise<McpServerToolCallsResponse> {
 	const query: Record<string, string | number> = {};
 	if (params.toolName) query.toolName = params.toolName;
+	if (params.connectorId) query.connectorId = params.connectorId;
 	if (params.userId) query.userId = params.userId;
 	if (params.status) query.status = params.status;
 	if (params.startedAfter) query.startedAfter = params.startedAfter;

@@ -1,6 +1,7 @@
 import { mock } from 'vitest-mock-extended';
 
 import type { AgentToolPort } from '../../ports/agent-tool.port';
+import type { ConnectorToolPort } from '../../ports/connector-tool.port';
 import type { McpServerAdapters } from '../../ports/mcp-server-adapters';
 import type { NodeToolPort } from '../../ports/node-tool.port';
 import type { OAuthClientNamePort } from '../../ports/oauth-client-name.port';
@@ -17,6 +18,7 @@ export function mockMcpServerPorts() {
 		workflows: mock<WorkflowToolPort>(),
 		agents: mock<AgentToolPort>(),
 		nodes: mock<NodeToolPort>(),
+		connectors: mock<ConnectorToolPort>(),
 		textDrafts: mock<TextDraftPort>(),
 		clients: mock<OAuthClientNamePort>(),
 		clientUsage: mock<OAuthClientUsagePort>(),

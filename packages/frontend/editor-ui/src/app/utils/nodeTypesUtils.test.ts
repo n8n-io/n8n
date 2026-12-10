@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { NodeConnectionTypes, type INodeTypeDescription } from 'n8n-workflow';
-import { getInactiveCredentials } from './nodeTypesUtils';
+import { getAppNameFromCredType, getInactiveCredentials } from './nodeTypesUtils';
 import type { INodeUi } from '@/Interface';
 
 const nodeDefaults = {
@@ -91,6 +91,17 @@ function makeNode(overrides: Partial<INodeUi>): INodeUi {
 }
 
 describe('nodeTypesUtils', () => {
+	describe('getAppNameFromCredType', () => {
+		it.each([
+			['Notion OAuth2 API', 'Notion'],
+			['Linear MCP OAuth2 API', 'Linear'],
+			// Only keywords: the name of the credential type stays, so a label is never empty.
+			['MCP OAuth2 API', 'MCP OAuth2 API'],
+		])('names the app of %j as %j', (name, appName) => {
+			expect(getAppNameFromCredType(name)).toBe(appName);
+		});
+	});
+
 	describe('getInactiveCredentials', () => {
 		it('should return empty array when node has no credentials', () => {
 			const node = makeNode({ parameters: { authentication: 'basicAuth' } });

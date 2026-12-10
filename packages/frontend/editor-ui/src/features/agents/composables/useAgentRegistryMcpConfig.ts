@@ -52,6 +52,8 @@ export interface AgentRegistryMcpModalData {
 	existingToolNames?: string[];
 	isNew?: boolean;
 	supportsToolApproval?: boolean;
+	/** Whether the host keeps a connection timeout. When false, the form has no Timeout field. */
+	supportsConnectionTimeout?: boolean;
 	approvalContext?: AgentHitlContext;
 	onConfirm: (updatedServer: AgentJsonMcpServerConfig) => void;
 	onRemove?: () => void;
@@ -131,7 +133,10 @@ export function useAgentRegistryMcpConfig(
 	const catalogServer = ref<McpRegistryServerResponse | null>(null);
 	const draftServer = ref<AgentRegistryMcpDraft | null>(null);
 	const persistedServer = ref<AgentRegistryMcpDraft | null>(null);
-	const discovery = ref<McpRegistryDiscoveryResponse | { status: 'connecting' } | null>(null);
+	// `signed_out`: no account is selected yet, so there is nothing to connect with.
+	const discovery = ref<
+		McpRegistryDiscoveryResponse | { status: 'connecting' } | { status: 'signed_out' } | null
+	>(null);
 	const { invalidate, next } = useLatestFetch();
 	const title = computed(() => draftServer.value?.name ?? data.value?.mcpServer.name ?? '');
 	const normalizedTitle = computed(() => title.value.trim());
@@ -159,7 +164,9 @@ export function useAgentRegistryMcpConfig(
 				? 'connecting'
 				: discovery.value?.status === 'disconnected'
 					? 'disconnected'
-					: 'connected';
+					: discovery.value?.status === 'signed_out'
+						? 'none'
+						: 'connected';
 		return {
 			id: `registry-config:${server.slug}`,
 			kind: 'mcp-server',
@@ -188,11 +195,7 @@ export function useAgentRegistryMcpConfig(
 		const server = catalogServer.value;
 		const request = server && toDiscoveryRequest(server.slug, draftServer.value, credentialId);
 		if (!request) {
-			discovery.value = {
-				status: 'disconnected',
-				failureReason: 'authentication',
-				tools: [],
-			};
+			discovery.value = { status: 'signed_out' };
 			return;
 		}
 		const isCurrent = next();

@@ -5,9 +5,12 @@ import { z } from 'zod';
 
 import {
 	AgentPersonalisationConfigSchema,
+	McpAuthenticationSchemaTypes,
+	McpOAuth2CredentialTypeSchema,
 	NodeConfigSchema,
 } from '../agents/agent-json-config.schema';
 import { jsonValueSchema } from './json-value.schema';
+import { mcpToolPermissionsSchema, type McpToolPermissions } from './mcp-tool-permissions.schema';
 import { projectTypeSchema } from './project.schema';
 
 /**
@@ -106,6 +109,18 @@ export function mcpServerToolNameFromTitle(title: string): string {
 		.replace(/[^a-z0-9]+/g, '_');
 	const trimmed = trimUnderscores(trimUnderscores(name).slice(0, MCP_SERVER_TOOL_NAME_MAX_LENGTH));
 	return trimmed || FALLBACK_MCP_SERVER_TOOL_NAME;
+}
+
+/**
+ * The name that AI clients see for a tool of a connector: the connector name, then the tool
+ * name, as `linear_list_issues`. A tool name that starts with the connector name keeps it once,
+ * so `notion-search` becomes `notion_search`.
+ */
+export function mcpServerConnectorToolName(connector: string, tool: string): string {
+	const name = mcpServerToolNameFromTitle(tool.replace(/([a-z0-9])([A-Z])/g, '$1_$2'));
+	return name === connector || name.startsWith(`${connector}_`)
+		? name
+		: mcpServerToolNameFromTitle(`${connector}_${name}`);
 }
 
 /** Adds `_2`, `_3`, and so on, when the server already has the name or the name is reserved. */
@@ -213,8 +228,93 @@ export const mcpServerToolStoredInputSettingsSchema = z.union([
 	mcpServerToolFixedInputSettingsSchema.strip(),
 ]);
 
-export const mcpServerToolKindSchema = z.enum(['workflow', 'node', 'agent', 'skill']);
+export const mcpServerToolKindSchema = z.enum(['workflow', 'node', 'agent', 'skill', 'connector']);
 export type McpServerToolKind = z.infer<typeof mcpServerToolKindSchema>;
+
+/** The longest connector name. AI clients see it in front of every tool of the connector. */
+export const MCP_SERVER_CONNECTOR_NAME_MAX_LENGTH = 32;
+/** The most characters of the title of a connector, which the Build tab shows. */
+export const MCP_SERVER_CONNECTOR_TITLE_MAX_LENGTH = 64;
+
+/** The name of a connector, for example `notion`. The tools of the connector start with it. */
+export const mcpServerConnectorNameSchema = z
+	.string()
+	.min(1)
+	.max(MCP_SERVER_CONNECTOR_NAME_MAX_LENGTH)
+	.regex(/^[a-z0-9_]+$/, 'Use lowercase letters, numbers, and underscores.')
+	.refine(
+		(name) => !isReservedMcpServerToolName(name),
+		'The server uses this name for its skills.',
+	);
+
+function allowsOrBlocks(permissions: McpToolPermissions): boolean {
+	const values = [
+		...Object.values(permissions.categories),
+		...Object.values(permissions.tools ?? {}),
+	];
+	return values.every((permission) => permission !== 'require_approval');
+}
+
+/**
+ * The tool permissions of a connector. An AI client cannot approve a call in n8n, so each tool
+ * is allowed or blocked.
+ */
+export const mcpServerConnectorPermissionsSchema = mcpToolPermissionsSchema.refine(
+	allowsOrBlocks,
+	'A connector tool is allowed or blocked. AI clients cannot approve a call in n8n.',
+);
+
+/**
+ * An MCP server that the server calls for its AI clients, for example the Notion MCP server.
+ * The fields match an MCP server of an agent, so a connector takes the result of the MCP
+ * registry discovery as it is.
+ */
+export const mcpServerConnectorSchema = z
+	.object({
+		name: mcpServerConnectorNameSchema,
+		url: z.string(),
+		transport: z.enum(['sse', 'streamableHttp']).default('streamableHttp'),
+		authentication: z
+			.union([McpAuthenticationSchemaTypes, McpOAuth2CredentialTypeSchema])
+			.default('none'),
+		credential: z.string().optional(),
+		metadata: z
+			.object({
+				/** The registry node of the server, for example `@n8n/mcp-registry.notion`. */
+				nodeTypeName: z.string().optional(),
+				/** The name that the builder gave the connector, for people. AI clients see `name`. */
+				title: z.string().trim().min(1).max(MCP_SERVER_CONNECTOR_TITLE_MAX_LENGTH).optional(),
+			})
+			.strict()
+			.optional(),
+		toolPermissions: mcpServerConnectorPermissionsSchema,
+	})
+	.strict();
+export type McpServerConnector = z.infer<typeof mcpServerConnectorSchema>;
+
+/** How a connector reaches its MCP server: everything but its name and its tool permissions. */
+export const mcpServerConnectorConnectionSchema = mcpServerConnectorSchema.omit({
+	name: true,
+	toolPermissions: true,
+});
+export type McpServerConnectorConnection = z.infer<typeof mcpServerConnectorConnectionSchema>;
+
+/** One tool of the MCP server of a connector, by its name on that server. */
+export const mcpServerConnectorToolSchema = z.object({
+	name: z.string(),
+	description: z.string(),
+	/** From the MCP annotations of the tool, or else from words in its name such as `get`. */
+	category: z.enum(['read', 'write']),
+});
+export type McpServerConnectorTool = z.infer<typeof mcpServerConnectorToolSchema>;
+
+/**
+ * The tools of an MCP server and the instructions that it gives to AI clients, or why n8n could
+ * not connect to it.
+ */
+export type McpServerConnectorDiscovery =
+	| { status: 'connected'; tools: McpServerConnectorTool[]; instructions?: string }
+	| { status: 'disconnected'; message: string };
 
 /** Who wrote the tool text. The UI does not show it. It is kept for the analysis of AI drafts. */
 export const mcpServerToolDraftSourceSchema = z.enum(['ai', 'defaults', 'edited']);
@@ -306,9 +406,19 @@ export type McpServerResponse = z.infer<typeof mcpServerSchema>;
  * connection. Both are `null` when the user can list the servers of the project but cannot read
  * them. The items come from the detail route.
  */
+/** An app that a connector of the server brings in, for its icon on the server card. */
+export const mcpServerConnectorAppSchema = z.object({
+	/** The registry node of the app. A connector added by URL has none. */
+	nodeTypeName: z.string().optional(),
+	title: z.string(),
+});
+export type McpServerConnectorApp = z.infer<typeof mcpServerConnectorAppSchema>;
+
 export const mcpServerListItemSchema = mcpServerSchema.extend({
 	toolCount: z.number().int().nonnegative().nullable(),
 	connectionCount: z.number().int().nonnegative().nullable(),
+	/** The apps of the connectors, with one entry for each registry app. `null` without read access. */
+	connectorApps: z.array(mcpServerConnectorAppSchema).nullable().optional(),
 });
 export type McpServerListItem = z.infer<typeof mcpServerListItemSchema>;
 
@@ -331,7 +441,15 @@ export type McpServerSharePublic = z.infer<typeof mcpServerSharePublicSchema>;
 export const mcpServerShareDetailSchema = mcpServerSharePublicSchema.extend({
 	canConnect: z.literal(true),
 	description: z.string(),
-	tools: z.array(z.object({ toolName: z.string(), description: z.string() })),
+	tools: z.array(
+		z.object({
+			toolName: z.string(),
+			description: z.string(),
+			/** Only for the tool of a connector: the connector name, and the title of the builder. */
+			connector: z.string().optional(),
+			connectorTitle: z.string().optional(),
+		}),
+	),
 });
 export type McpServerShareDetail = z.infer<typeof mcpServerShareDetailSchema>;
 
@@ -364,6 +482,16 @@ export const mcpServerToolSchema = z.object({
 	brokenReason: mcpServerToolBrokenReasonSchema.nullable(),
 	nodeName: z.string().optional(),
 	nodeType: z.string().optional(),
+	/** Only for a connector. */
+	connector: mcpServerConnectorSchema.optional(),
+	/** Only for a connector: the tools of its MCP server when a builder last saved it. */
+	connectorTools: z.array(mcpServerConnectorToolSchema).optional(),
+	/** Only for a connector: the instructions of its MCP server when a builder last saved it. */
+	connectorInstructions: z.string().optional(),
+	/** Only for a connector: the name of its credential, if the project can use it. */
+	connectorCredentialName: z.string().optional(),
+	/** Only for a connector: when its last call could not connect, if no save came after it. */
+	connectorDisconnectedAt: z.string().datetime().optional(),
 	createdAt: z.string().datetime(),
 	updatedAt: z.string().datetime(),
 });
@@ -641,6 +769,10 @@ export const mcpServerToolCallsResponseSchema = z.object({
 	filters: z.object({
 		tools: z.array(z.string()),
 		callers: z.array(mcpServerPersonSchema),
+		/** The connectors of the server, to filter the calls of one connector. */
+		connectors: z.array(
+			z.object({ id: z.string(), name: z.string(), title: z.string().optional() }),
+		),
 	}),
 });
 export type McpServerToolCallsResponse = z.infer<typeof mcpServerToolCallsResponseSchema>;

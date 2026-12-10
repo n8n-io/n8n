@@ -101,6 +101,13 @@ export const registerComponentSlots = () => {
 	);
 
 	componentRegistry.register(
+		'mcp-tool-permissions',
+		defineAsyncComponent(
+			async () => await import('@/features/shared/toolsConnection/McpToolPermissionsEditor.vue'),
+		),
+	);
+
+	componentRegistry.register(
 		'parameter-input-list',
 		defineAsyncComponent(
 			async () => await import('@/features/ndv/parameters/components/ParameterInputList.vue'),

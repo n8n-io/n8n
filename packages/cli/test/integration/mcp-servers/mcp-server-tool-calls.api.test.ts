@@ -197,6 +197,7 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/tool-calls', () => {
 					{ userId: maya.id, firstName: 'Maya', lastName: 'Fischer', email: 'maya@acme.com' },
 					{ userId: tom.id, firstName: 'Tom', lastName: 'Becker', email: 'tom@acme.com' },
 				],
+				connectors: [],
 			},
 		});
 	});
@@ -463,7 +464,7 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/tool-calls', () => {
 		expect(response.body.data).toEqual({
 			items: [],
 			total: 0,
-			filters: { tools: [], callers: [] },
+			filters: { tools: [], callers: [], connectors: [] },
 		});
 
 		const otherProject = await createTeamProject('Billing', owner);
@@ -503,5 +504,71 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/tool-calls', () => {
 		await ownerAgent.get(`${serverPath()}/tool-calls`).query({ limit: 500 }).expect(400);
 		await ownerAgent.get(`${serverPath()}/tool-calls`).query({ offset: 10_001 }).expect(400);
 		await ownerAgent.get(`${serverPath()}/tool-calls`).query({ userId: 'bad' }).expect(400);
+	});
+});
+
+describe('GET /projects/:projectId/mcp-servers/:serverId with connectors', () => {
+	const notionConnector = {
+		name: 'notion',
+		url: 'https://mcp.notion.com/mcp',
+		transport: 'streamableHttp',
+		authentication: 'none',
+		toolPermissions: { categories: { read: 'always_allow', write: 'blocked' } },
+	};
+
+	async function connectorRow(toolName: string) {
+		return await createMcpServerTool({
+			serverId: server.id,
+			kind: 'connector',
+			toolName,
+			toolData: { connector: { ...notionConnector, name: toolName }, tools: [] },
+		});
+	}
+
+	async function lastCall(
+		toolId: string,
+		call: { status: 'success' | 'error'; errorMessage?: string },
+	) {
+		await createMcpServerToolCall({
+			serverId: server.id,
+			toolId,
+			toolName: 'notion_search',
+			toolKind: 'connector',
+			clientName: 'Claude Code',
+			durationMs: 120,
+			startedAt: new Date(Date.now() + 60_000),
+			...call,
+		});
+	}
+
+	it('says when the last call of a connector could not connect, and only for that connector', async () => {
+		const failing = await connectorRow('notion');
+		const healthy = await connectorRow('docs');
+		await createMcpServerToolCall({
+			serverId: server.id,
+			toolId: failing.id,
+			toolName: 'notion_search',
+			toolKind: 'connector',
+			clientName: 'Claude Code',
+			status: 'success',
+			durationMs: 80,
+			startedAt: new Date(Date.now() + 30_000),
+		});
+		await lastCall(failing.id, {
+			status: 'error',
+			errorMessage: 'n8n could not connect to the MCP server of the notion connector: HTTP 401',
+		});
+		await lastCall(healthy.id, { status: 'error', errorMessage: 'Page not found' });
+
+		const response = await ownerAgent.get(serverPath()).expect(200);
+		const tools = response.body.data.tools as Array<{
+			id: string;
+			connectorDisconnectedAt?: string;
+		}>;
+
+		expect(tools.find(({ id }) => id === failing.id)?.connectorDisconnectedAt).toEqual(
+			expect.any(String),
+		);
+		expect(tools.find(({ id }) => id === healthy.id)).not.toHaveProperty('connectorDisconnectedAt');
 	});
 });

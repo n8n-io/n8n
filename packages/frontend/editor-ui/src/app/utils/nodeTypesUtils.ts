@@ -43,10 +43,12 @@ const NODE_KEYWORDS_TO_FILTER = ['Trigger'];
 const RESOURCE_MAPPER_FIELD_NAME_REGEX = /value\["(.+?)"\]/s;
 
 export function getAppNameFromCredType(name: string) {
-	return name
+	const appName = name
 		.split(' ')
 		.filter((word) => !CRED_KEYWORDS_TO_FILTER.includes(word))
 		.join(' ');
+	// A name of keywords only, such as "MCP OAuth2 API", names no app. Keep it as it is.
+	return appName || name;
 }
 
 /**

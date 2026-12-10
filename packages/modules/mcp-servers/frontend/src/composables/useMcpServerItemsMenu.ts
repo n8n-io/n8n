@@ -24,9 +24,13 @@ const KIND_CONFIG: Record<McpServerToolKind, { icon: IconName; labelKey: BaseTex
 		icon: 'book-open',
 		labelKey: 'mcpServers.card.items.group.skill',
 	},
+	connector: {
+		icon: 'mcp',
+		labelKey: 'mcpServers.card.items.group.connector',
+	},
 };
 
-const DISPLAY_ORDER: McpServerToolKind[] = ['node', 'workflow', 'agent', 'skill'];
+const DISPLAY_ORDER: McpServerToolKind[] = ['node', 'workflow', 'agent', 'skill', 'connector'];
 
 /** The fields of a server item that the pill dropdown needs. */
 export type McpServerItem = Pick<McpServerToolResponse, 'id' | 'kind' | 'targetId' | 'toolName'>;
@@ -53,6 +57,7 @@ export function useMcpServerItemsMenu() {
 			workflow: [],
 			agent: [],
 			skill: [],
+			connector: [],
 		};
 		for (const tool of filtered) {
 			groups[tool.kind].push(tool);

@@ -67,8 +67,70 @@ function setup() {
 		refreshTokens,
 		txRunner,
 	);
-	return { service, servers, tools, connections, blocks, events, refreshTokens };
+	return {
+		service,
+		servers,
+		tools,
+		connections,
+		blocks,
+		events,
+		refreshTokens,
+		projectScopeService,
+	};
 }
+
+describe('McpServersService.list', () => {
+	const connector = (name: string, metadata?: Record<string, string>) => ({
+		name,
+		url: 'https://mcp.notion.com/mcp',
+		transport: 'streamableHttp',
+		authentication: 'none',
+		...(metadata && { metadata }),
+		toolPermissions: { categories: { read: 'always_allow', write: 'blocked' } },
+	});
+
+	it('lists the apps of the connectors once each, and none without read access', async () => {
+		const { service, servers, tools, connections, projectScopeService } = setup();
+		servers.projectExists.mockResolvedValue(true);
+		servers.listInProjects.mockResolvedValue([serverRow()]);
+		tools.countByServers.mockResolvedValue(new Map([[SERVER_ID, 3]]));
+		connections.countActiveByServers.mockResolvedValue(new Map());
+		tools.listConnectorsOfServers.mockResolvedValue([
+			{
+				serverId: SERVER_ID,
+				toolName: 'notion',
+				toolData: { connector: connector('notion', { nodeTypeName: '@n8n/mcp-registry.notion' }) },
+			},
+			{
+				serverId: SERVER_ID,
+				toolName: 'notion_2',
+				toolData: {
+					connector: connector('notion_2', {
+						nodeTypeName: '@n8n/mcp-registry.notion',
+						title: 'Team Notion',
+					}),
+				},
+			},
+			{
+				serverId: SERVER_ID,
+				toolName: 'wiki',
+				toolData: { connector: connector('wiki', { title: 'Team wiki' }) },
+			},
+		]);
+		projectScopeService.hasScopes.mockResolvedValue(true);
+
+		const [item] = await service.list(PROJECT_ID, mock());
+
+		expect(item.connectorApps).toEqual([
+			{ nodeTypeName: '@n8n/mcp-registry.notion', title: 'notion' },
+			{ title: 'Team wiki' },
+		]);
+
+		projectScopeService.hasScopes.mockResolvedValue(false);
+		const [hidden] = await service.list(PROJECT_ID, mock());
+		expect(hidden.connectorApps).toBeNull();
+	});
+});
 
 describe('McpServersService telemetry', () => {
 	beforeEach(() => {

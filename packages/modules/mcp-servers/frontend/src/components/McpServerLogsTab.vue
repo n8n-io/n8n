@@ -98,6 +98,7 @@ const rows = computed(() => logs.data.value?.items ?? []);
 const total = computed(() => logs.data.value?.total ?? 0);
 const filterTools = computed(() => logs.data.value?.filters.tools ?? []);
 const filterCallers = computed(() => logs.data.value?.filters.callers ?? []);
+const filterConnectors = computed(() => logs.data.value?.filters.connectors ?? []);
 
 const headers = computed<Array<TableHeader<McpServerToolCallResponse>>>(() => [
 	{
@@ -236,6 +237,7 @@ defineExpose({ reload: () => logs.load() });
 					:active-count="logs.activeFilterCount.value"
 					:tools="filterTools"
 					:callers="filterCallers"
+					:connectors="filterConnectors"
 					@update:model-value="logs.setFilters"
 					@reset="logs.resetFilters"
 				/>

@@ -27,7 +27,12 @@ export type McpServerActor = {
 export type McpServerUpdatedField = 'name' | 'description';
 
 /** Tool fields tracked in `mcp-server-tool-updated`. */
-export type McpServerToolUpdatedField = 'tool_name' | 'description' | 'inputs';
+export type McpServerToolUpdatedField =
+	| 'tool_name'
+	| 'description'
+	| 'inputs'
+	| 'tool_permissions'
+	| 'connection';
 
 /** Builder write actions tracked when they fail in the backend service. */
 export type McpServerBuilderAction =

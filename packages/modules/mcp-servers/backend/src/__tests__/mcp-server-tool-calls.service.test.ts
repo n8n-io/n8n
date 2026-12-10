@@ -115,6 +115,7 @@ describe('McpServerToolCallsService', () => {
 
 		expect(toolCalls.listByServer).toHaveBeenCalledWith(SERVER_ID, {
 			toolName: undefined,
+			toolId: undefined,
 			userId: undefined,
 			status: 'error',
 			startedAfter: new Date('2026-11-24T00:00:00.000Z'),
@@ -169,7 +170,48 @@ describe('McpServerToolCallsService', () => {
 				{ userId: USER_MAYA, firstName: 'Maya', lastName: 'Fischer', email: 'maya@acme.com' },
 				{ userId: USER_TOM, firstName: 'Tom', lastName: 'Becker', email: 'tom@acme.com' },
 			],
+			connectors: [],
 		});
+	});
+
+	it('offers each connector as a filter, and not as a tool name, and filters by its row', async () => {
+		const connectorId = '0190a8d6-4a2e-7000-8000-0000000000c1';
+		tools.listByServer.mockResolvedValue([
+			{ toolName: 'get_pipeline', kind: 'workflow' } as McpServerTool,
+			{
+				id: connectorId,
+				toolName: 'notion',
+				kind: 'connector',
+				toolData: {
+					connector: {
+						name: 'notion',
+						url: 'https://mcp.notion.com/mcp',
+						transport: 'streamableHttp',
+						authentication: 'none',
+						metadata: { title: 'Team wiki' },
+						toolPermissions: { categories: { read: 'always_allow', write: 'blocked' } },
+					},
+				},
+			} as unknown as McpServerTool,
+		]);
+		toolCalls.listByServer.mockResolvedValue({ items: [], total: 0 });
+		toolCalls.listFilterOptions.mockResolvedValue({ toolNames: ['notion_search'], userIds: [] });
+		connections.listUserIdsByServer.mockResolvedValue([]);
+
+		const result = await service.list(
+			PROJECT_ID,
+			SERVER_ID,
+			ListMcpServerToolCallsDto.parse({ connectorId }),
+		);
+
+		expect(toolCalls.listByServer).toHaveBeenCalledWith(
+			SERVER_ID,
+			expect.objectContaining({ toolId: connectorId }),
+		);
+		expect(result.filters.tools).toEqual(['get_pipeline', 'notion_search']);
+		expect(result.filters.connectors).toEqual([
+			{ id: connectorId, name: 'notion', title: 'Team wiki' },
+		]);
 	});
 
 	it('offers a person who connected but has no call in the recent window as a caller', async () => {

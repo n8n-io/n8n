@@ -18,6 +18,8 @@ const AUTO_REFRESH_INTERVAL_MS = 4000;
 
 export interface McpServerToolCallFilterState {
 	toolName: string;
+	/** The id of a connector row, or `all`. */
+	connectorId: string;
 	userId: string;
 	status: 'all' | McpServerToolCallStatus;
 	/** Local datetime-local input value (`YYYY-MM-DDTHH:mm`), or empty. */
@@ -29,6 +31,7 @@ export interface McpServerToolCallFilterState {
 export function defaultToolCallFilters(): McpServerToolCallFilterState {
 	return {
 		toolName: 'all',
+		connectorId: 'all',
 		userId: 'all',
 		status: 'all',
 		startDate: '',
@@ -75,6 +78,7 @@ export function useMcpServerToolCalls(
 		const f = filters.value;
 		return [
 			f.toolName !== 'all',
+			f.connectorId !== 'all',
 			f.userId !== 'all',
 			f.status !== 'all',
 			Boolean(f.startDate),
@@ -95,6 +99,7 @@ export function useMcpServerToolCalls(
 				toValue(serverId),
 				{
 					toolName: f.toolName === 'all' ? undefined : f.toolName,
+					connectorId: f.connectorId === 'all' ? undefined : f.connectorId,
 					userId: f.userId === 'all' ? undefined : f.userId,
 					status: f.status === 'all' ? undefined : f.status,
 					startedAfter: toIsoDate(f.startDate),

@@ -20,6 +20,9 @@ export { AddMcpServerAgentToolDto } from './mcp-server/add-mcp-server-agent-tool
 export { DraftMcpServerAgentToolDto } from './mcp-server/draft-mcp-server-agent-tool.dto';
 export { AddMcpServerNodeToolDto } from './mcp-server/add-mcp-server-node-tool.dto';
 export { UpdateMcpServerNodeToolDto } from './mcp-server/update-mcp-server-node-tool.dto';
+export { AddMcpServerConnectorDto } from './mcp-server/add-mcp-server-connector.dto';
+export { UpdateMcpServerConnectorDto } from './mcp-server/update-mcp-server-connector.dto';
+export { DiscoverMcpServerConnectorDto } from './mcp-server/discover-mcp-server-connector.dto';
 export { BlockMcpServerUserDto } from './mcp-server/block-mcp-server-user.dto';
 export { TrackMcpServerShareClickDto } from './mcp-server/track-mcp-server-share-click.dto';
 export { McpServersSettingsDto } from './mcp-server/mcp-servers-settings.dto';

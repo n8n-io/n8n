@@ -1,4 +1,9 @@
-import type { AgentPersonalisation, WorkflowReviewVersionSnapshot } from '@n8n/api-types';
+import type {
+	AgentPersonalisation,
+	McpToolPermission,
+	McpToolPermissions,
+	WorkflowReviewVersionSnapshot,
+} from '@n8n/api-types';
 import type { DatatableColumn, DialogSize } from '@n8n/design-system';
 import type {
 	INode,
@@ -55,6 +60,9 @@ import type {
  * takes `SlotSaveButtonProps` and emits `click`.
  * `assistant-usage` is the n8n Assistant usage of the instance: filters, totals, charts and users.
  * It loads the usage itself. Render it only when the `assistantUsageAvailable` capability is true.
+ * `mcp-tool-permissions` sets Allow, Ask first or Block for the read and the write tools of an MCP
+ * server, and for each tool. It takes `SlotMcpToolPermissionsProps` and emits
+ * `update:modelValue` with the new `McpToolPermissions`.
  */
 export type ModuleComponentSlot =
 	| 'project-filter'
@@ -73,7 +81,8 @@ export type ModuleComponentSlot =
 	| 'node-tool-settings'
 	| 'parameter-input-list'
 	| 'save-button'
-	| 'assistant-usage';
+	| 'assistant-usage'
+	| 'mcp-tool-permissions';
 
 /**
  * The `v-model` value of the `project-filter` slot. `null` means "all projects".
@@ -175,7 +184,34 @@ export type SlotNodeToolSettingsProps = {
 	projectId?: string;
 	parameterIssues?: Record<string, string[]>;
 	fromAiDisabledParameters?: string[];
+	/** Parameters that the form does not show, for example the tool filter of an MCP client. */
+	hiddenParameters?: string[];
+	/** Parameters that show no issue, for example a required field that the user has not filled yet. */
+	hiddenIssuesParameters?: string[];
 	readOnly?: boolean;
+};
+
+/** A tool of an MCP server. `id` is the key of the tool in `McpToolPermissions.tools`. */
+export type SlotMcpToolPermissionsTool = {
+	id: string;
+	name: string;
+	description?: string;
+	/** A tool without a category counts as a write tool. */
+	category?: 'read' | 'write';
+};
+
+export type SlotMcpToolPermissionsProps = {
+	modelValue: McpToolPermissions;
+	availableTools: SlotMcpToolPermissionsTool[];
+	/** The MCP server in the text of the confirmation to allow all write tools. */
+	serverTitle: string;
+	/** The editor is disabled until the status is `connected`. */
+	status: 'none' | 'connecting' | 'connected' | 'disconnected';
+	actor?: 'assistant' | 'agent';
+	/** Permissions that the editor does not offer, for example `require_approval`. */
+	excludePermissions?: McpToolPermission[];
+	/** Tools that the server added since the user last saved. They get a "New" badge. */
+	newToolIds?: string[];
 };
 
 export type SlotNodeToolSettingsInstance = {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nBadge, N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
 import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import type { McpToolCategory, McpToolPermission, McpToolPermissions } from '@n8n/api-types';
@@ -19,10 +19,13 @@ const props = withDefaults(
 		serverTitle: string;
 		status: ToolConnectionStatus;
 		excludePermissions?: McpToolPermission[];
+		/** Tools that the server added since the user last saved. They get a badge. */
+		newToolIds?: string[];
 	}>(),
 	{
 		actor: 'assistant',
 		excludePermissions: () => [],
+		newToolIds: () => [],
 	},
 );
 
@@ -111,13 +114,25 @@ async function updateCategory(category: McpToolCategory, permission: McpToolPerm
 		const writeToolCount = props.availableTools.filter(
 			(tool) => (tool.category ?? 'write') === 'write',
 		).length;
+		// The tools were blocked, not asking first, so the dialog offers to keep them blocked.
+		const blocked = categories.value.write === 'blocked';
 		const confirmed = await message.confirm(
-			i18n.baseText(writeConfirmationDescriptionKey.value, {
-				interpolate: { server: props.serverTitle, count: writeToolCount },
-			}),
+			i18n.baseText(
+				blocked
+					? 'tools.connection.permissions.write.confirm.description.blocked'
+					: writeConfirmationDescriptionKey.value,
+				{
+					adjustToNumber: writeToolCount,
+					interpolate: { server: props.serverTitle, count: writeToolCount },
+				},
+			),
 			{
 				title: i18n.baseText('tools.connection.permissions.write.confirm.title'),
-				confirmButtonText: i18n.baseText('tools.connection.permissions.write.confirm.keepAsk'),
+				confirmButtonText: i18n.baseText(
+					blocked
+						? 'tools.connection.permissions.write.confirm.keepBlocked'
+						: 'tools.connection.permissions.write.confirm.keepAsk',
+				),
 				cancelButtonText: i18n.baseText('tools.connection.permissions.write.confirm.allow'),
 			},
 		);
@@ -156,11 +171,18 @@ function hasCategoryOverrides(category: McpToolCategory): boolean {
 	);
 }
 
+function hasNewTools(category: McpToolCategory): boolean {
+	return props.availableTools.some(
+		(tool) => (tool.category ?? 'write') === category && props.newToolIds.includes(tool.id),
+	);
+}
+
+// A group with a new tool opens, so that the user sees the tool before saving.
 function isExpanded(category: McpToolCategory): boolean {
 	return (
 		!arePermissionsDisabled.value &&
 		(expandedCategories.value[category] ??
-			(props.actor === 'agent' && hasCategoryOverrides(category)))
+			((props.actor === 'agent' && hasCategoryOverrides(category)) || hasNewTools(category)))
 	);
 }
 
@@ -245,7 +267,17 @@ function isCategoryDisabled(tools: McpServerTool[]): boolean {
 				<div v-if="isExpanded(group.category)" :class="$style.toolList">
 					<div v-for="tool in group.tools" :key="tool.id" :class="$style.toolRow">
 						<div :class="$style.toolSummary">
-							<N8nText size="small">{{ tool.name }}</N8nText>
+							<span :class="$style.toolName">
+								<N8nText size="small">{{ tool.name }}</N8nText>
+								<N8nBadge
+									v-if="newToolIds.includes(tool.id)"
+									size="xxsmall"
+									variant="info"
+									data-test-id="tools-connection-new-tool"
+								>
+									{{ i18n.baseText('tools.connection.permissions.newTool') }}
+								</N8nBadge>
+							</span>
 							<N8nText
 								v-if="tool.description"
 								:class="$style.toolDescription"
@@ -279,6 +311,12 @@ function isCategoryDisabled(tools: McpServerTool[]): boolean {
 </template>
 
 <style lang="scss" module>
+.toolName {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--3xs);
+}
+
 .container,
 .field,
 .permissionGroups,

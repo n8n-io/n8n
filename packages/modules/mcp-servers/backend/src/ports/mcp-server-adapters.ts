@@ -1,4 +1,5 @@
 import type { AgentToolPort } from './agent-tool.port';
+import type { ConnectorToolPort } from './connector-tool.port';
 import type { NodeToolPort } from './node-tool.port';
 import type { OAuthClientNamePort } from './oauth-client-name.port';
 import type { OAuthClientUsagePort } from './oauth-client-usage.port';
@@ -18,6 +19,7 @@ export abstract class McpServerAdapters {
 		workflows: WorkflowToolPort;
 		agents: AgentToolPort;
 		nodes: NodeToolPort;
+		connectors: ConnectorToolPort;
 		textDrafts: TextDraftPort;
 		clients: OAuthClientNamePort;
 		clientUsage: OAuthClientUsagePort;

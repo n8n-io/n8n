@@ -29,6 +29,7 @@ describe('registerComponentSlots', () => {
 		'agent-modal-multi-step',
 		'tools-connection-modal',
 		'node-tool-settings',
+		'mcp-tool-permissions',
 		'parameter-input-list',
 		'save-button',
 		'assistant-usage',

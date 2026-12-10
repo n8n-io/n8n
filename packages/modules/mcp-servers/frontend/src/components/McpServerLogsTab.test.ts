@@ -72,6 +72,7 @@ function makeResponse(
 		filters: {
 			tools: ['create_ticket', 'get_pipeline'],
 			callers: [MAYA],
+			connectors: [],
 		},
 		...overrides,
 	};
@@ -134,7 +135,7 @@ describe('McpServerLogsTab', () => {
 
 	it('shows the empty state when no tool calls exist', async () => {
 		api.listMcpServerToolCalls.mockResolvedValue(
-			makeResponse([], { filters: { tools: [], callers: [] } }),
+			makeResponse([], { filters: { tools: [], callers: [], connectors: [] } }),
 		);
 
 		renderComponent({ props: { server } });

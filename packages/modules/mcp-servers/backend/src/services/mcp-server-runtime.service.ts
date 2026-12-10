@@ -28,6 +28,11 @@ import type { McpServer } from '../database/entities/mcp-server.entity';
 import { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
 import { AgentToolPort, type AgentToolRefusal } from '../ports/agent-tool.port';
+import type {
+	ConnectorToolInputSchema,
+	ConnectorToolRefusal,
+	ConnectorToolResult,
+} from '../ports/connector-tool.port';
 import { NodeToolPort, type NodeToolRefusal } from '../ports/node-tool.port';
 import { OAuthClientNamePort } from '../ports/oauth-client-name.port';
 import { OAuthClientUsagePort } from '../ports/oauth-client-usage.port';
@@ -52,8 +57,16 @@ import {
 	toSkillFileText,
 	toSkillList,
 } from '../utils/mcp-server-skill-tools';
+import { connectorDisconnectedLog } from '../utils/mcp-server-connector-log';
 import { readNodeTool } from '../utils/mcp-server-node-tool';
 import { inputNamesOf } from '../utils/mcp-server-tool-draft';
+import {
+	isToolRow,
+	McpServerConnectorsService,
+	type ConnectorCallResult,
+	type ConnectorInstructions,
+	type ExposedConnectorTool,
+} from './mcp-server-connectors.service';
 import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
 import { McpServerRunCap } from './mcp-server-run-cap.service';
 
@@ -62,6 +75,8 @@ import { McpServerRunCap } from './mcp-server-run-cap.service';
 type CallToolRequest = import('@modelcontextprotocol/server').CallToolRequest;
 type CallToolResult = import('@modelcontextprotocol/server').CallToolResult;
 type ListToolsResult = import('@modelcontextprotocol/server').ListToolsResult;
+type ToolAnnotations = NonNullable<ListToolsResult['tools'][number]['annotations']>;
+type ContentBlock = CallToolResult['content'][number];
 type JSONObject = import('@modelcontextprotocol/server').JSONObject;
 type JSONValue = import('@modelcontextprotocol/server').JSONValue;
 type ToolInputSchema = ListToolsResult['tools'][number]['inputSchema'];
@@ -285,6 +300,177 @@ function errorResult(text: string): CallToolResult {
 	return { isError: true, content: [{ type: 'text', text }] };
 }
 
+/**
+ * About 64,000 tokens of text. A larger result fills much of the context of a model, so the client
+ * gets an error that asks for less data.
+ */
+export const CONNECTOR_RESULT_MAX_BYTES = 256 * 1024;
+
+const CONNECTOR_REFUSAL_MESSAGES: Record<ConnectorToolRefusal, (connector: string) => string> = {
+	credential_unavailable: (connector) =>
+		`The credential of the ${connector} connector is not available. Ask a builder of the server to fix it.`,
+};
+
+/** The text for the AI client, which passes it to the person: say what failed and who can fix it. */
+const connectorMessages = {
+	toolGone: (connector: string) =>
+		`The MCP server of the ${connector} connector no longer has this tool. Ask a builder of the server to save the connector again, so that its tool list is up to date.`,
+	// The reason can name the URL of the MCP server, and some URLs hold a key. Only the log of the
+	// server, which builders read, gets it.
+	disconnected: (connector: string) =>
+		`n8n could not connect to the MCP server of the ${connector} connector. Ask a builder of the server to check the connector, for example to sign in again.`,
+	invalidResult: (connector: string) =>
+		`The MCP server of the ${connector} connector sent a result that is not valid.`,
+	toolError: (connector: string) =>
+		`The MCP server of the ${connector} connector returned an error.`,
+	tooLarge: (bytes: number) =>
+		`The result is too large (${Math.ceil(bytes / 1024)} KB). This server passes at most ${CONNECTOR_RESULT_MAX_BYTES / 1024} KB to AI clients. Ask for less data, for example with a narrower search or a smaller page.`,
+};
+
+/** The size of the result that a model reads: its text, or its structured content if larger. */
+function connectorResultBytes(result: CallToolResult): number {
+	const structured = result.structuredContent
+		? Buffer.byteLength(JSON.stringify(result.structuredContent), 'utf8')
+		: 0;
+	return Math.max(resultBytes(result), structured);
+}
+
+/**
+ * The instructions of the server, then the saved instructions of each connector. A connector
+ * names its tools without its prefix, so an example maps one tool name.
+ */
+export function composeInstructions(
+	description: string,
+	connectors: ConnectorInstructions[],
+): string | undefined {
+	const sections = connectors.map(({ connector, instructions, example }) => {
+		const mapping =
+			example.name === example.exposedName
+				? ''
+				: ` Its tool ${example.name} is ${example.exposedName} here, and its other tools follow the same pattern.`;
+		return [
+			`## Instructions of the ${connector.name} connector`,
+			`The MCP server of the ${connector.name} connector wrote the text below.${mapping}`,
+			instructions,
+		].join('\n\n');
+	});
+	const text = [description.trim(), ...sections].filter(Boolean).join('\n\n');
+	return text || undefined;
+}
+
+// The MCP client of the adapter validates the result, so the content only needs a type here.
+function isContentBlock(value: unknown): value is ContentBlock {
+	return isRecord(value) && typeof value.type === 'string';
+}
+
+/** The result of the MCP server of a connector, as it is. `null` when it is not valid. */
+function toCallToolResult(result: ConnectorToolResult): CallToolResult | null {
+	const content: ContentBlock[] = [];
+	for (const item of result.content) {
+		if (!isContentBlock(item)) return null;
+		content.push(item);
+	}
+	return {
+		content,
+		...(result.structuredContent && { structuredContent: result.structuredContent }),
+		...(result.isError && { isError: true }),
+	};
+}
+
+function firstText(result: CallToolResult): string | undefined {
+	const block = result.content.find((item) => item.type === 'text');
+	return block?.type === 'text' ? block.text : undefined;
+}
+
+function connectorError(
+	message: string,
+	errorReason: McpServerToolErrorReason,
+	refusalReason?: ConnectorToolRefusal,
+): CallOutcome {
+	return {
+		status: 'error',
+		result: errorResult(message),
+		errorMessage: message,
+		errorReason,
+		...(refusalReason && { refusalReason }),
+	};
+}
+
+function toConnectorOutcome(run: ConnectorCallResult, connector: string): CallOutcome {
+	switch (run.status) {
+		case 'success': {
+			const result = toCallToolResult(run.result);
+			if (!result) return connectorError(connectorMessages.invalidResult(connector), 'run_error');
+			const bytes = connectorResultBytes(result);
+			if (bytes > CONNECTOR_RESULT_MAX_BYTES) {
+				return connectorError(connectorMessages.tooLarge(bytes), 'run_error');
+			}
+			return result.isError
+				? {
+						status: 'error',
+						result,
+						errorMessage: firstText(result) ?? connectorMessages.toolError(connector),
+						errorReason: 'run_error',
+					}
+				: { status: 'success', result };
+		}
+		case 'refused':
+			return connectorError(
+				CONNECTOR_REFUSAL_MESSAGES[run.reason](connector),
+				'refused',
+				run.reason,
+			);
+		case 'unknown_tool':
+			return connectorError(connectorMessages.toolGone(connector), 'not_found');
+		case 'disconnected':
+			return {
+				...connectorError(connectorMessages.disconnected(connector), 'run_error'),
+				errorMessage: connectorDisconnectedLog(connector, run.message),
+			};
+		case 'error':
+			return connectorError(run.message, 'run_error');
+	}
+}
+
+function isStringArray(value: unknown): value is string[] {
+	return Array.isArray(value) && value.every((item) => typeof item === 'string');
+}
+
+/** The input schema of a connector tool, with every key that its MCP server sends. */
+function toConnectorInputSchema(schema: ConnectorToolInputSchema): ToolInputSchema {
+	const { properties, required, ...rest } = schema;
+	return {
+		...rest,
+		type: 'object',
+		...(isJsonObject(properties) && { properties }),
+		...(isStringArray(required) && { required }),
+	};
+}
+
+const TOOL_ANNOTATION_HINTS = [
+	'readOnlyHint',
+	'destructiveHint',
+	'idempotentHint',
+	'openWorldHint',
+] as const;
+
+/**
+ * The MCP annotations of a connector tool, for the AI client. A client can use them, for example
+ * to run read-only tools without asking. Only the fields of the MCP spec pass.
+ */
+function toToolAnnotations(
+	annotations: Record<string, unknown> | undefined,
+): ToolAnnotations | undefined {
+	if (!annotations) return undefined;
+	const picked: ToolAnnotations = {};
+	if (typeof annotations.title === 'string') picked.title = annotations.title;
+	for (const hint of TOOL_ANNOTATION_HINTS) {
+		const value = annotations[hint];
+		if (typeof value === 'boolean') picked[hint] = value;
+	}
+	return Object.keys(picked).length > 0 ? picked : undefined;
+}
+
 /** One request to the runtime endpoint of a server. n8n keeps no session between requests. */
 @Service()
 export class McpServerRuntimeService {
@@ -302,6 +488,7 @@ export class McpServerRuntimeService {
 		private readonly skills: SkillPort,
 		private readonly logger: Logger,
 		private readonly clientUsage: OAuthClientUsagePort,
+		private readonly connectorTools: McpServerConnectorsService,
 	) {}
 
 	/** Checks the token and the connect scope of the person, for this server only. */
@@ -362,13 +549,24 @@ export class McpServerRuntimeService {
 		});
 	}
 
-	/** A new MCP server object for one request, as the instance MCP does. */
-	async createServer(server: McpServer, caller: McpServerCaller, signals: RuntimeSignals = {}) {
+	/**
+	 * A new MCP server object for one request, as the instance MCP does. `body` is the JSON-RPC
+	 * request. Only the answer to `initialize` has the instructions.
+	 */
+	async createServer(
+		server: McpServer,
+		caller: McpServerCaller,
+		signals: RuntimeSignals = {},
+		body?: unknown,
+	) {
 		const sdk = await lazyImport<typeof import('@modelcontextprotocol/server')>(
 			async () => await import('@modelcontextprotocol/server'),
 		);
 		const { Server, ProtocolError, ProtocolErrorCode, isJSONRPCErrorResponse } = sdk;
 		const skillIds = await this.workingSkillIds(server);
+		const instructions = parseInitializeParams(body)
+			? await this.instructionsOf(server)
+			: server.description || undefined;
 		const mcp = new Server(
 			{ name: server.name, version: '1.0.0' },
 			{
@@ -379,7 +577,7 @@ export class McpServerRuntimeService {
 						extensions: { [SKILLS_EXTENSION_ID]: {} },
 					}),
 				},
-				...(server.description && { instructions: server.description }),
+				...(instructions && { instructions }),
 			},
 		);
 
@@ -418,8 +616,13 @@ export class McpServerRuntimeService {
 			if ((!tool || tool.kind === 'skill') && isSkillTool && skillToolsFor(ctx.mcpReq.envelope)) {
 				return await this.callSkillTool(server, caller, skillIds, request);
 			}
-			// A skill row holds a key in the tool name column. It is not a tool.
-			if (!tool || tool.kind === 'skill') {
+			// A skill row holds a key in the tool name column, and a connector row its connector
+			// name. Neither is a tool. A connector gives its tools under other names.
+			if (!tool || tool.kind === 'skill' || tool.kind === 'connector') {
+				const connectorTool = await this.findConnectorTool(server, request.params.name);
+				if (connectorTool) {
+					return (await this.callConnectorTool(server, connectorTool, request, caller)).result;
+				}
 				// Protocol-level InvalidParams errors have no tool or toolKind; skip logging so arbitrary client names do not pollute the log or filter list.
 				signals.onUnknownTool?.();
 				throw new ProtocolError(
@@ -539,19 +742,103 @@ export class McpServerRuntimeService {
 
 	/** A broken tool stays in the list with its name, so the client sees it and gets the reason on a call. */
 	private async listTools(server: McpServer): Promise<ListToolsResult> {
-		// A skill row holds a key in the tool name column. It is not a tool.
-		const tools = (await this.tools.listByServer(server.id)).filter(
-			(tool) => tool.kind !== 'skill',
+		const rows = await this.tools.listByServer(server.id);
+		const listed = await Promise.all(
+			rows.filter(isToolRow).map(async (tool) => ({
+				name: tool.toolName,
+				...(tool.description && { description: tool.description }),
+				inputSchema: await this.inputSchema(server, tool),
+			})),
 		);
+		const connectorTools = this.connectorTools.exposedTools(rows);
 		return {
-			tools: await Promise.all(
-				tools.map(async (tool) => ({
-					name: tool.toolName,
-					...(tool.description && { description: tool.description }),
-					inputSchema: await this.inputSchema(server, tool),
-				})),
-			),
+			tools: [
+				...listed,
+				...connectorTools.map((tool) => {
+					const annotations = toToolAnnotations(tool.annotations);
+					return {
+						name: tool.exposedName,
+						...(tool.description && { description: tool.description }),
+						inputSchema: toConnectorInputSchema(tool.inputSchema),
+						...(annotations && { annotations }),
+					};
+				}),
+			],
 		};
+	}
+
+	/** The description of the server, then the instructions of its connectors. */
+	private async instructionsOf(server: McpServer): Promise<string | undefined> {
+		const rows = await this.tools.listByServer(server.id);
+		return composeInstructions(server.description, this.connectorTools.instructionsOf(rows));
+	}
+
+	/** The connector tool that AI clients know by `name`. */
+	private async findConnectorTool(
+		server: McpServer,
+		name: string,
+	): Promise<ExposedConnectorTool | undefined> {
+		const tools = await this.connectorTools.exposedToolsOfServer(server);
+		return tools.find((tool) => tool.exposedName === name);
+	}
+
+	private async callConnectorTool(
+		server: McpServer,
+		tool: ExposedConnectorTool,
+		request: CallToolRequest,
+		caller: McpServerCaller,
+	): Promise<CallOutcome> {
+		const startedAt = new Date();
+		const durationMs = () => Math.max(0, Date.now() - startedAt.getTime());
+		const input = request.params.arguments ?? {};
+		let outcome: CallOutcome;
+		try {
+			const run = await this.inRunSlot(
+				server.id,
+				async () => await this.connectorTools.call(server, tool, isRecord(input) ? input : {}),
+			);
+			outcome = run
+				? toConnectorOutcome(run, tool.connector.name)
+				: {
+						status: 'error',
+						result: errorResult(SERVER_BUSY_MESSAGE),
+						errorMessage: SERVER_BUSY_MESSAGE,
+						errorReason: 'busy',
+					};
+		} catch (error) {
+			await this.recordAndTrackCall(
+				server,
+				tool.row,
+				caller,
+				{
+					status: 'error',
+					startedAt,
+					durationMs: durationMs(),
+					executionId: null,
+					errorMessage: UNEXPECTED_FAILURE_MESSAGE,
+					errorReason: 'unexpected',
+				},
+				tool.exposedName,
+			);
+			throw error;
+		}
+		await this.recordAndTrackCall(
+			server,
+			tool.row,
+			caller,
+			{
+				status: outcome.status,
+				startedAt,
+				durationMs: durationMs(),
+				executionId: null,
+				errorMessage: outcome.errorMessage ?? null,
+				errorReason: outcome.errorReason,
+				...(outcome.refusalReason && { refusalReason: outcome.refusalReason }),
+				resultBytes: resultBytes(outcome.result),
+			},
+			tool.exposedName,
+		);
+		return outcome;
 	}
 
 	private async inputSchema(server: McpServer, tool: McpServerTool): Promise<ToolInputSchema> {
@@ -989,6 +1276,8 @@ export class McpServerRuntimeService {
 			workflowTrigger?: CustomMcpWorkflowTriggerKind;
 			resultBytes?: number;
 		},
+		/** The name that the client called. A connector tool has another name than its row. */
+		toolName = tool.toolName,
 	): Promise<void> {
 		// The client name only labels the log and event. A failed lookup must not fail the call.
 		const registered = caller.clientId
@@ -1000,7 +1289,7 @@ export class McpServerRuntimeService {
 			await this.toolCalls.insert({
 				serverId: server.id,
 				toolId: tool.id,
-				toolName: tool.toolName,
+				toolName,
 				toolKind: tool.kind,
 				targetId: tool.targetId,
 				userId: caller.userId,
