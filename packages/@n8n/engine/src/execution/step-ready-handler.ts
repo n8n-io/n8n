@@ -46,7 +46,7 @@ import {
 	refreshLiveStatusAndAnnounceWait,
 	stepEventFields,
 } from './step-events';
-import type { SpawnedStepRecord, StepRecord, StepStore } from './step-store';
+import type { GraphStepRecord, SpawnedStepRecord, StepRecord, StepStore } from './step-store';
 import { createStoreLoopReader } from './store-loop-reader';
 import { validateStepContext } from './validate-step-context';
 
@@ -220,9 +220,6 @@ export class StepReadyHandler {
 
 		if (run.kind === 'actions') {
 			const recorded = await this.stepStore.recordRound(event.stepId, step.attempt, run.actions);
-			// After the commit, so the orchestrator always finds the round. The
-			// orchestrator creates the spawned steps, so none lands in an execution
-			// that has ended.
 			if (recorded) {
 				await this.orchestrationQueue.publish({
 					type: 'round:recorded',
@@ -396,52 +393,21 @@ export class StepReadyHandler {
 		if (resumeCause !== null && resumeCause.kind !== 'subExecution') {
 			return { kind: 'replay', cause: resumeCause };
 		}
-		// The one place where the kinds of step differ: a graph step reads its
-		// inputs from its predecessors, a spawned step from its action. A spawned
-		// step is part of no loop, so it never runs a batch pass: a batch target
-		// has no executor, and `executorFor` throws.
-		if (step.kind === 'spawned') {
-			return {
-				kind: 'run',
-				executor: this.executorFor(step, node),
-				...(await this.spawnedInputs(step, execution)),
-				...(resumeCause ? { subExecutionResult: resumeCause } : {}),
-			};
+		if (node.type === 'batch') {
+			if (step.kind === 'spawned') {
+				const nodeLabel = createNodeLabeler(execution.graph)(node.id);
+				throw new UnexpectedError(
+					`spawned step ${step.id} targets batch node ${nodeLabel}, which is not supported`,
+				);
+			}
+			return { kind: 'batch' };
 		}
-		if (node.type === 'batch') return { kind: 'batch' };
 		return {
 			kind: 'run',
 			executor: this.executorFor(step, node),
 			...(await this.gatherInputs(execution, step)),
 			...(resumeCause ? { subExecutionResult: resumeCause } : {}),
 		};
-	}
-
-	/**
-	 * The inputs of a spawned step: the inputs of its action, which the round of
-	 * the declaring step holds. The items come from no step, so each slot has no
-	 * sources.
-	 */
-	private async spawnedInputs(
-		step: SpawnedStepRecord,
-		execution: ExecutionRecord,
-	): Promise<{ inputs: StepSlots; inputSources: StepInputSources }> {
-		const nodeLabel = createNodeLabeler(execution.graph)(step.nodeId);
-		const action = await this.stepStore.loadAction(step.declaringStepId, step.round, step.position);
-		if (action === null) {
-			throw new UnexpectedError(
-				`spawned step ${step.id} of node ${nodeLabel} reads action ${step.position} of round ${step.round} of step ${step.declaringStepId}, which does not exist`,
-			);
-		}
-
-		const inputs = rawActionInputs(action);
-		if (!inputs) {
-			throw new UnexpectedError(
-				`spawned step ${step.id} of node ${nodeLabel} reads action ${step.position} of round ${step.round} of step ${step.declaringStepId}, whose inputs are of an unknown kind or shape`,
-			);
-		}
-
-		return { inputs, inputSources: inputs.map(() => []) };
 	}
 
 	private async runStep(
@@ -516,14 +482,55 @@ export class StepReadyHandler {
 	}
 
 	/**
-	 * The step's inputs, and where the items of each slot came from. Several
-	 * live edges into one slot concatenate in `compareByConcatenationOrder`.
-	 * Dead edges add nothing. A slot with one live edge passes its value through
-	 * as is.
+	 * The step's inputs, and where the items of each slot came from. A graph step
+	 * reads them from its predecessors, a spawned step from its action.
 	 */
 	private async gatherInputs(
 		execution: ExecutionRecord,
 		step: StepRecord,
+	): Promise<{ inputs: StepSlots; inputSources: StepInputSources }> {
+		if (step.kind === 'spawned') {
+			return await this.spawnedInputs(step, execution);
+		} else {
+			return await this.graphInputs(execution, step);
+		}
+	}
+
+	/**
+	 * The inputs of a spawned step: the inputs of its action, which the round of
+	 * the declaring step holds. The items come from no step, so each slot has no
+	 * sources.
+	 */
+	private async spawnedInputs(
+		step: SpawnedStepRecord,
+		execution: ExecutionRecord,
+	): Promise<{ inputs: StepSlots; inputSources: StepInputSources }> {
+		const nodeLabel = createNodeLabeler(execution.graph)(step.nodeId);
+		const action = await this.stepStore.loadAction(step.declaringStepId, step.round, step.position);
+		if (action === null) {
+			throw new UnexpectedError(
+				`spawned step ${step.id} of node ${nodeLabel} reads action ${step.position} of round ${step.round} of step ${step.declaringStepId}, which does not exist`,
+			);
+		}
+
+		const inputs = rawActionInputs(action);
+		if (!inputs) {
+			throw new UnexpectedError(
+				`spawned step ${step.id} of node ${nodeLabel} reads action ${step.position} of round ${step.round} of step ${step.declaringStepId}, whose inputs are of an unknown kind or shape`,
+			);
+		}
+
+		return { inputs, inputSources: inputs.map(() => []) };
+	}
+
+	/**
+	 * The inputs of a graph step, read from its predecessors. Several live edges
+	 * into one slot concatenate in `compareByConcatenationOrder`. Dead edges add
+	 * nothing. A slot with one live edge passes its value through as is.
+	 */
+	private async graphInputs(
+		execution: ExecutionRecord,
+		step: GraphStepRecord,
 	): Promise<{ inputs: StepSlots; inputSources: StepInputSources }> {
 		// These are all the edges that feed into the node this step runs.
 		const incomingEdges = execution.graph.edges.filter((edge) => edge.to === step.nodeId);
@@ -578,7 +585,7 @@ export class StepReadyHandler {
 
 	/**
 	 * The executor for `node`'s step type. Step types the engine runs itself don't
-	 * reach this seam: `batch` is handled before it for a graph step, and `wait` and `subworkflow`
+	 * reach this seam: `batch` is handled before it, and `wait` and `subworkflow`
 	 * aren't built yet.
 	 */
 	private executorFor(step: StepRecord, node: GraphNode): IStepExecutor {

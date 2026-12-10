@@ -475,7 +475,7 @@ export class TypeOrmStepStore implements StepStore {
 				staleAfter,
 			}));
 
-			// `orIgnore` skips a position that an earlier call already created.
+			// `orIgnore` skips a step that an earlier call already created.
 			const result = await manager
 				.createQueryBuilder()
 				.insert()
