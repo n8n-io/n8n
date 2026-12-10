@@ -393,7 +393,7 @@ export async function runScenarioInSim(input: {
 		const c = coverage.get(name);
 		if (c?.kind !== 'service') return c?.kind === 'mocked' ? c.reason : 'no reason known';
 		return leftToMock.has(c.service.slug)
-			? `another node of ${c.service.slug} cannot sign in`
+			? `the LLM mock answers another node of ${c.service.slug}`
 			: `${c.service.slug} took no empty account`;
 	};
 	try {
