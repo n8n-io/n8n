@@ -4,7 +4,7 @@ import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
 
 import SettingsContextView from './SettingsContextView.vue';
-import { useCollectionsStore } from '../collections.store';
+import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
 import { useContextStore } from '../context.store';
 import { useSkillsStore } from '../skills.store';
 
@@ -216,7 +216,10 @@ describe('SettingsContextView', () => {
 			expect(getByTestId('settings-context-skills-row')).toHaveTextContent('7 skills');
 
 			await userEvent.click(getByTestId('settings-context-skills-row'));
-			expect(push).toHaveBeenCalledWith({ name: 'SettingsContextSkills' });
+			expect(push).toHaveBeenCalledWith({
+				name: 'SettingsContextSkills',
+				query: { skillsFrom: 'context_settings' },
+			});
 		});
 
 		it('reports a failed skill count', async () => {

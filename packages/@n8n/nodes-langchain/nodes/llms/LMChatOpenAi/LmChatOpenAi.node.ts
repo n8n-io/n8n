@@ -14,6 +14,12 @@ import {
 
 import { wrapChatModelMessageInput } from '@utils/chatModelMessageWrapper';
 import { getCustomCredentialHeader, mergeCustomHeaders, getRequiredApiKey } from '@utils/helpers';
+import {
+	bearerAuthHeaders,
+	getOpenAiClientIdentity,
+	organizationHeaders,
+	withoutHostEnvHeaders,
+} from '@utils/host-env-guard';
 import { MODEL_SELECTION_HINT } from '@utils/model-builder-hints';
 
 import { parseExtraBody } from '../shared/extra-body';
@@ -42,9 +48,9 @@ const INCLUDE_JSON_WARNING: INodeProperties = {
 	default: '',
 };
 
-// The official API accepts reasoning_effort only on o1 (and its dated versions), o3-mini and later, and gpt-5 models.
+// The official API accepts reasoning_effort only on o1 (and its dated versions), o3-mini and later, and gpt-5 and gpt-6 models.
 const OPENAI_REASONING_MODEL: DisplayCondition = {
-	_cnd: { regex: '(^o1([-\\d]+)?$)|(^o[3-9].*)|(^gpt-5.*)' },
+	_cnd: { regex: '(^o1([-\\d]+)?$)|(^o[3-9].*)|(^gpt-[56].*)' },
 };
 
 const reasoningEffort: INodeProperties = {
@@ -235,7 +241,7 @@ export class LmChatOpenAi implements INodeType {
 						property: 'model',
 					},
 				},
-				default: 'gpt-5-mini',
+				default: 'gpt-6.1-terra',
 				builderHint: OPENAI_MODEL_BUILDER_HINT,
 				displayOptions: {
 					hide: {
@@ -247,7 +253,7 @@ export class LmChatOpenAi implements INodeType {
 				displayName: 'Model',
 				name: 'model',
 				type: 'resourceLocator',
-				default: { mode: 'list', value: 'gpt-5-mini' },
+				default: { mode: 'list', value: 'gpt-6.1-terra' },
 				builderHint: OPENAI_MODEL_BUILDER_HINT,
 				required: true,
 				modes: [
@@ -265,7 +271,7 @@ export class LmChatOpenAi implements INodeType {
 						displayName: 'ID',
 						name: 'id',
 						type: 'string',
-						placeholder: 'gpt-5-mini',
+						placeholder: 'gpt-6.1-terra',
 					},
 				],
 				description: 'The model. Choose from the list, or specify an ID.',
@@ -793,6 +799,7 @@ export class LmChatOpenAi implements INodeType {
 		const configuration: ClientOptions = {
 			fetch: aiClientFetch,
 			defaultHeaders,
+			...getOpenAiClientIdentity(credentials.organizationId),
 		};
 
 		if (options.baseURL) {
@@ -800,6 +807,8 @@ export class LmChatOpenAi implements INodeType {
 			configuration.baseURL = options.baseURL;
 		} else if (credentials.url) {
 			configuration.baseURL = credentials.url as string;
+		} else {
+			configuration.baseURL = 'https://api.openai.com/v1';
 		}
 
 		const timeout = options.timeout;
@@ -814,10 +823,16 @@ export class LmChatOpenAi implements INodeType {
 			),
 		};
 		const customHeader = getCustomCredentialHeader(credentials);
-		configuration.defaultHeaders = mergeCustomHeaders(
+		const mergedHeaders = mergeCustomHeaders(
 			credentials,
 			(configuration.defaultHeaders ?? {}) as Record<string, string>,
 		);
+		configuration.defaultHeaders = mergedHeaders;
+		configuration.fetch = withoutHostEnvHeaders(aiClientFetch, {
+			...bearerAuthHeaders(credentials.apiKey),
+			...organizationHeaders(credentials.organizationId),
+			...mergedHeaders,
+		});
 
 		// Extra options to send to OpenAI, that are not directly supported by LangChain
 		const modelKwargs: Record<string, unknown> = {};

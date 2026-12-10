@@ -1,7 +1,8 @@
 <script lang="ts" setup>
 import TimeAgo from '@/app/components/TimeAgo.vue';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
-import { DEBOUNCE_TIME, MIGRATE_WORKFLOW_MODAL_KEY, VIEWS } from '@/app/constants';
+import { DEBOUNCE_TIME, MIGRATE_WORKFLOW_MODAL_KEY } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import type {
 	BreakingChangeRuleDetailResult,
@@ -36,7 +37,9 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { createEventBus } from '@n8n/utils/event-bus';
+import { useToast } from '@n8n/composables/useToast';
 import { useAsyncState, useDebounceFn } from '@vueuse/core';
+import { saveAs } from 'file-saver';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { I18nT } from 'vue-i18n';
@@ -65,6 +68,7 @@ import {
 	isBusy,
 	isSelectable,
 	isStale,
+	isUnresolved,
 	type MigrationContext,
 	type RowContext,
 } from './findingState';
@@ -270,8 +274,14 @@ function openMigrateModal(workflows: AffectedWorkflow[]) {
 }
 
 // Won't fix counts as resolved, so the badge counts only the unresolved findings. A
-// migration fixes the finding on save, so a migrated row is not unresolved either.
-const openCount = computed(() => quickFilterCounts.value.open);
+// migration fixes the finding on save, so a migrated row is not unresolved either. An
+// archived workflow does not run, so the badge leaves it out whatever the table shows.
+const openCount = computed(
+	() =>
+		state.value.affectedWorkflows.filter(
+			(row) => !row.isArchived && isUnresolved(row, migrationContext.value),
+		).length,
+);
 
 const { savingWorkflowIds, onFindingStatusChange, changeFindingStatuses } = useFindingTriage({
 	ruleId: () => props.migrationRuleId,
@@ -446,7 +456,12 @@ const onSearchInput = (value: string) => {
 const currentUserId = computed(() => usersStore.currentUserId ?? undefined);
 
 const quickFilterCounts = computed(() =>
-	countQuickFilters(state.value.affectedWorkflows, migrationContext.value, currentUserId.value),
+	countQuickFilters(
+		state.value.affectedWorkflows,
+		migrationContext.value,
+		currentUserId.value,
+		workflowFilters.value.showArchived,
+	),
 );
 
 const ownerFilterOptions = computed(() =>
@@ -477,6 +492,26 @@ watch(filteredWorkflows, (workflows) => {
 const sortedWorkflows = computed(() =>
 	sortWorkflows(filteredWorkflows.value, sortBy.value, unassignedLabel.value),
 );
+
+const toast = useToast();
+const isExporting = ref(false);
+
+// The file has the rows the table shows after search and filters, in the same order, across all pages.
+async function exportRule() {
+	isExporting.value = true;
+	try {
+		const { blob, filename } = await breakingChangesApi.exportReportForRule(
+			rootStore.restApiContext,
+			props.migrationRuleId,
+			sortedWorkflows.value.map((workflow) => workflow.id),
+		);
+		saveAs(blob, filename);
+	} catch (error) {
+		toast.showError(error, i18n.baseText('settings.migrationReport.export.error.title'));
+	} finally {
+		isExporting.value = false;
+	}
+}
 
 const page = ref(0);
 const itemsPerPage = ref(25);
@@ -611,6 +646,16 @@ watch(
 				:projects="projectFilterOptions"
 				:current-user-id="currentUserId"
 				:counts="quickFilterCounts"
+			/>
+			<N8nButton
+				variant="outline"
+				size="small"
+				icon="download"
+				:label="i18n.baseText('settings.migrationReport.exportButton')"
+				:loading="isExporting"
+				:disabled="isLoading || isExporting || sortedWorkflows.length === 0"
+				data-test-id="migration-rule-export"
+				@click="exportRule"
 			/>
 		</div>
 

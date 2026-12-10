@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useTemplateRef } from 'vue';
+import { computed, ref, useTemplateRef, watch } from 'vue';
 import {
 	N8nActionDropdown,
 	N8nButton,
@@ -8,18 +8,31 @@ import {
 	N8nEmptyState,
 	N8nBadge,
 } from '@n8n/design-system';
-import type { ActionDropdownItem } from '@n8n/design-system';
+import type { ActionDropdownItem, IconName } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { ElSkeletonItem } from 'element-plus';
-import { ALLOWED_AGENT_FILE_EXTENSIONS, type AgentFileDto } from '@n8n/api-types';
+import {
+	ALLOWED_AGENT_FILE_EXTENSIONS,
+	type AgentFileDto,
+	type KnowledgeFileContentDto,
+} from '@n8n/api-types';
 
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { useAgentTelemetry } from '../composables/useAgentTelemetry';
+import {
+	formatKnowledgeFileSize,
+	getKnowledgeFileKind,
+	type KnowledgeFileKind,
+	type KnowledgeFileSummary,
+} from '@/features/agents/utils/knowledgeFile';
+import AgentKnowledgeFileModal from './AgentKnowledgeFileModal.vue';
 
 const props = withDefaults(
 	defineProps<{
 		agentId: string;
 		files: AgentFileDto[];
+		/** The host loads the text, as it deletes the file. */
+		loadFileContent: (file: KnowledgeFileSummary) => Promise<KnowledgeFileContentDto>;
 		disabled?: boolean;
 		loading?: boolean;
 		uploading?: boolean;
@@ -43,6 +56,8 @@ type FileAction = 'delete';
 const i18n = useI18n();
 const agentTelemetry = useAgentTelemetry();
 const fileInput = useTemplateRef<HTMLInputElement>('fileInput');
+const viewedFile = ref<AgentFileDto | null>(null);
+const viewerOpen = ref(false);
 const isMutating = computed(() => props.uploading || props.deletingFileId !== null);
 const isUploadDisabled = computed(() => props.disabled || props.loading || isMutating.value);
 const uploadButtonLabel = computed(() =>
@@ -56,47 +71,32 @@ const emptyStateDescription = computed(() =>
 	i18n.baseText('agents.builder.files.emptyDescription' as BaseTextKey),
 );
 
+const FILE_ICONS: Record<KnowledgeFileKind, IconName> = {
+	csv: 'file-code',
+	pdf: 'file',
+	markdown: 'scroll-text',
+	txt: 'file-text',
+	other: 'file',
+};
+
+const FILE_TYPE_KEYS: Record<KnowledgeFileKind, BaseTextKey> = {
+	csv: 'agents.builder.files.type.csv',
+	pdf: 'agents.builder.files.type.pdf',
+	markdown: 'agents.builder.files.type.markdown',
+	txt: 'agents.builder.files.type.txt',
+	other: 'agents.builder.files.type.file',
+};
+
 function getFileIcon(file: AgentFileDto) {
-	const extension = file.fileName.split('.').pop()?.toLowerCase();
-	if (extension === 'csv' || file.mimeType === 'text/csv') return 'file-code';
-	if (extension === 'pdf' || file.mimeType === 'application/pdf') return 'file';
-	if (extension === 'md' || extension === 'markdown' || file.mimeType === 'text/markdown') {
-		return 'scroll-text';
-	}
-	if (extension === 'txt' || file.mimeType === 'text/plain') return 'file-text';
-	return 'file';
+	return FILE_ICONS[getKnowledgeFileKind(file)];
 }
 
 function getFileType(file: AgentFileDto) {
-	const extension = file.fileName.split('.').pop()?.toLowerCase();
-	if (extension === 'csv' || file.mimeType === 'text/csv') {
-		return i18n.baseText('agents.builder.files.type.csv');
-	}
-	if (extension === 'pdf' || file.mimeType === 'application/pdf') {
-		return i18n.baseText('agents.builder.files.type.pdf');
-	}
-	if (extension === 'md' || extension === 'markdown' || file.mimeType === 'text/markdown') {
-		return i18n.baseText('agents.builder.files.type.markdown');
-	}
-	if (extension === 'txt' || file.mimeType === 'text/plain') {
-		return i18n.baseText('agents.builder.files.type.txt');
-	}
-	return i18n.baseText('agents.builder.files.type.file');
+	return i18n.baseText(FILE_TYPE_KEYS[getKnowledgeFileKind(file)]);
 }
 
 function formatFileSize(bytes: number) {
-	if (bytes < 1024)
-		return i18n.baseText('agents.builder.files.size.bytes', { interpolate: { bytes } });
-	const kilobytes = bytes / 1024;
-	if (kilobytes < 1024) {
-		return i18n.baseText('agents.builder.files.size.kilobytes', {
-			interpolate: { kilobytes: kilobytes.toFixed(1) },
-		});
-	}
-	const megabytes = kilobytes / 1024;
-	return i18n.baseText('agents.builder.files.size.megabytes', {
-		interpolate: { megabytes: megabytes.toFixed(1) },
-	});
+	return formatKnowledgeFileSize(bytes, i18n);
 }
 
 function formatDate(fullDate: string) {
@@ -119,6 +119,24 @@ function onAction(actionId: FileAction, file: AgentFileDto) {
 	if (actionId !== 'delete') return;
 	emit('delete-file', file);
 }
+
+function openFile(file: AgentFileDto) {
+	viewedFile.value = file;
+	viewerOpen.value = true;
+}
+
+function onViewerDelete() {
+	if (viewedFile.value) emit('delete-file', viewedFile.value);
+}
+
+// The parent deletes after its confirmation, so the viewer closes when the file leaves the list.
+watch(
+	() => props.files,
+	(files) => {
+		const viewed = viewedFile.value;
+		if (viewed && !files.some((file) => file.id === viewed.id)) viewerOpen.value = false;
+	},
+);
 
 function openFilePicker() {
 	if (isUploadDisabled.value) return;
@@ -157,13 +175,21 @@ function onFilesSelected(event: Event) {
 						:key="file.id"
 						:class="$style.fileRow"
 						data-testid="agent-files-list-row"
+						@click="openFile(file)"
 					>
 						<td :class="$style.titleCell">
 							<span :class="$style.fileTitle">
 								<N8nIcon :icon="getFileIcon(file)" size="medium" :class="$style.fileIcon" />
-								<span :class="$style.fileName" :title="file.fileName" data-testid="agent-file-name">
+								<!-- The row opens the file on click. The button gives it a tab stop and Enter. -->
+								<button
+									type="button"
+									:class="$style.fileName"
+									:title="file.fileName"
+									data-testid="agent-file-name"
+									@click.stop="openFile(file)"
+								>
 									{{ file.fileName }}
-								</span>
+								</button>
 							</span>
 						</td>
 						<td :class="$style.originCell" data-testid="agent-file-origin">
@@ -224,10 +250,21 @@ function onFilesSelected(event: Event) {
 				{{ uploadButtonLabel }}
 			</N8nButton>
 		</div>
+		<AgentKnowledgeFileModal
+			v-model:open="viewerOpen"
+			:file="viewedFile"
+			:load-content="props.loadFileContent"
+			source="agent"
+			:can-delete="!props.disabled"
+			:deleting="viewedFile !== null && props.deletingFileId === viewedFile.id"
+			@delete="onViewerDelete"
+		/>
 	</div>
 </template>
 
 <style module lang="scss">
+@use '@n8n/design-system/css/mixins/_focus.scss' as focus;
+
 .panel {
 	display: flex;
 	flex-direction: column;
@@ -276,12 +313,22 @@ function onFilesSelected(event: Event) {
 	display: block;
 	min-width: 0;
 	max-width: 100%;
+	padding: 0;
 	overflow: hidden;
+	border: none;
+	background: none;
 	color: var(--text-color);
+	font-family: inherit;
 	font-size: var(--font-size--sm);
 	font-weight: var(--font-weight--medium);
+	text-align: start;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+	cursor: pointer;
+
+	&:focus-visible {
+		@include focus.focus-ring;
+	}
 }
 
 .originCell,
@@ -323,6 +370,8 @@ function onFilesSelected(event: Event) {
 }
 
 .fileRow {
+	cursor: pointer;
+
 	td {
 		color: var(--text-color--subtler);
 	}

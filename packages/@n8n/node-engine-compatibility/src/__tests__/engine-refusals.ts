@@ -63,12 +63,6 @@ export const engineRefusals: EngineRefusal[] = [
 		check: { code: 'RETRY_ON_FAIL' },
 	},
 	{
-		name: 'a node has Always Output Data on',
-		workflow: fromTrigger('Node', [{ ...noOp('Node'), alwaysOutputData: true }]),
-		engineError: 'Always Output Data',
-		check: { code: 'ALWAYS_OUTPUT_DATA' },
-	},
-	{
 		name: 'a node has Execute Once on',
 		workflow: fromTrigger('Node', [{ ...noOp('Node'), executeOnce: true }]),
 		engineError: 'Execute Once',
@@ -111,20 +105,24 @@ export const engineRefusals: EngineRefusal[] = [
 		check: { code: 'SPLIT_IN_BATCHES_BATCH_SIZE' },
 	},
 	{
+		name: 'a Split In Batches node has Always Output Data on',
+		workflow: fromTrigger('Loop', [{ ...splitInBatches('Loop'), alwaysOutputData: true }]),
+		engineError: 'Split In Batches node with Always Output Data',
+		check: { code: 'SPLIT_IN_BATCHES_ALWAYS_OUTPUT_DATA' },
+	},
+	{
 		name: 'a Split In Batches node has a batch size below 1',
 		workflow: batchNode({ batchSize: 0 }),
 		engineError: 'must be a whole number of at least 1',
 		check: { code: 'SPLIT_IN_BATCHES_BATCH_SIZE' },
 	},
 	{
-		// The converter checks only connections that leave a node the trigger reaches.
-		// An AI sub-node is not reached, so its connection is dropped, not refused.
 		name: 'a node the trigger reaches has a connection other than main',
 		workflow: v1Workflow([TRIGGER, noOp('Tool'), node('Agent', '@n8n/n8n-nodes-langchain.agent')], {
 			[TRIGGER.name]: mainTo('Tool'),
 			Tool: { ai_tool: [[{ node: 'Agent', type: 'ai_tool', index: 0 }]] },
 		}),
-		engineError: 'connection, which is not supported yet',
+		engineError: 'A node reached over a "main" connection cannot also be a sub-node',
 		check: { code: 'NON_MAIN_CONNECTION' },
 	},
 	{

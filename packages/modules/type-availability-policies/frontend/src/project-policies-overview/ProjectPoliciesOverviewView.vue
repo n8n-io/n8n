@@ -17,7 +17,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
 import ProjectPoliciesTable from './ProjectPoliciesTable.vue';
-import { useTypeProjectAccess } from './useTypeProjectAccess';
+import { useTypeProjectAccess } from '../policy-access/useTypeProjectAccess';
 import PolicySelectionBar from '../components/PolicySelectionBar.vue';
 import { usePolicyAdminAccess } from '../composables/usePolicyAdminAccess';
 import { useProjectPolicies } from '../composables/useProjectPolicies';
@@ -34,7 +34,11 @@ const router = useRouter();
 const toast = useToast();
 const rootStore = useRootStore();
 const documentTitle = useDocumentTitle();
-const { entryRouteName } = usePolicyAdminAccess();
+const { entryRouteName, canManageProjectPolicies } = usePolicyAdminAccess();
+// The page redirects when this is false, so it renders nothing in the meantime.
+const canOpen = computed(
+	() => entryRouteName.value === POLICIES_LANDING_VIEW && canManageProjectPolicies.value,
+);
 const { projects, instance, load } = useProjectPolicies();
 const typeAccess = useTypeProjectAccess();
 const { picked: pickedType, column: typeAccessColumn } = typeAccess;
@@ -216,7 +220,7 @@ function onConfirmOpenChange(open: boolean) {
 
 onMounted(() => {
 	// The Policies row skips the landing page for some users, and a direct link must skip it too.
-	if (entryRouteName.value !== POLICIES_LANDING_VIEW) {
+	if (!canOpen.value) {
 		void router.replace({ name: entryRouteName.value });
 		return;
 	}
@@ -227,6 +231,7 @@ onMounted(() => {
 
 <template>
 	<N8nSettingsLayout
+		v-if="canOpen"
 		show-back
 		full-width
 		:back-label="i18n.baseText('typeAvailabilityPolicies.landing.title')"

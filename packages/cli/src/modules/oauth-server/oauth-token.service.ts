@@ -82,21 +82,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 			);
 		}
 
-		const accessToken = this.signingKeyService.signAccessToken(
-			{
-				iss: this.urlService.getInstanceBaseUrl(),
-				sub: userId,
-				client_id: clientId,
-				jti: randomUUID(),
-				iat: Math.floor(Date.now() / 1000),
-				exp: Math.floor(Date.now() / 1000) + this.ACCESS_TOKEN_EXPIRY_SECONDS,
-				// RFC 9068 space-delimited scope claim. Always present on new tokens
-				// (empty string for scope-less grants), so an absent claim
-				// unambiguously identifies a token minted before scoping shipped.
-				scope: scopes.join(' '),
-			},
-			audience,
-		);
+		const accessToken = this.mintAccessToken(userId, clientId, audience, scopes);
 
 		const refreshToken = randomBytes(32).toString('hex');
 
@@ -136,6 +122,25 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 		);
 	}
 
+	/** Signs an access token. Each grant uses this method, so the claims are the same for all. */
+	mintAccessToken(userId: string, clientId: string, audience: string, scopes: string[]): string {
+		return this.signingKeyService.signAccessToken(
+			{
+				iss: this.urlService.getInstanceBaseUrl(),
+				sub: userId,
+				client_id: clientId,
+				jti: randomUUID(),
+				iat: Math.floor(Date.now() / 1000),
+				exp: Math.floor(Date.now() / 1000) + this.ACCESS_TOKEN_EXPIRY_SECONDS,
+				// RFC 9068 space-delimited scope claim. Always present on new tokens
+				// (empty string for scope-less grants), so an absent claim
+				// unambiguously identifies a token minted before scoping shipped.
+				scope: scopes.join(' '),
+			},
+			audience,
+		);
+	}
+
 	/**
 	 * Rotates a refresh token into a fresh pair, reissuing the grant's scopes and
 	 * its resource. `resource`, when the client sends one, must name the resource
@@ -145,6 +150,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 		refreshToken: string,
 		clientId: string,
 		resource?: string,
+		onResourceResolved?: (grantedResource: string) => void,
 	): Promise<OAuthTokens> {
 		const refreshTokenRecord = await this.refreshTokenRepository.findByToken(
 			refreshToken,
@@ -164,6 +170,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 		// Checked before the row is consumed, so a refused request leaves the refresh
 		// token usable.
 		const grantedResource = refreshTokenRecord.resource;
+		onResourceResolved?.(grantedResource);
 		if (
 			resource &&
 			!(await isSameProtectedResource(this.resourceRegistry, resource, grantedResource))

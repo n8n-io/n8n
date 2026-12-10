@@ -1,5 +1,5 @@
 import { useUsersStore } from '@n8n/stores/users.store';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { guestMiddleware } from '@/app/utils/rbac/middleware/guest';
 import type { RouteLocationNormalized } from 'vue-router';
 

@@ -645,9 +645,116 @@ export const mcpServerToolCallsResponseSchema = z.object({
 });
 export type McpServerToolCallsResponse = z.infer<typeof mcpServerToolCallsResponseSchema>;
 
-/** Where a builder action came from. Telemetry and the Assistant tool use it. */
-export const mcpServerActionSourceSchema = z.enum(['ui', 'assistant']);
+/** Where a builder action came from. Telemetry, the Assistant tool, and n8n MCP tools use it. */
+export const mcpServerActionSourceSchema = z.enum(['ui', 'assistant', 'mcp']);
 export type McpServerActionSource = z.infer<typeof mcpServerActionSourceSchema>;
+
+/** Client IDs shown on the share page and Connect modal setup picker. */
+export const MCP_SERVER_SHARE_CLICK_CLIENTS = [
+	'claude-code',
+	'codex',
+	'gemini-cli',
+	'claude-ai',
+	'chatgpt',
+	'mistral-vibe',
+	'antigravity',
+	'cursor',
+	'devin',
+	'vscode',
+] as const;
+export const mcpServerShareClickClientSchema = z.enum(MCP_SERVER_SHARE_CLICK_CLIENTS);
+export type McpServerShareClickClient = z.infer<typeof mcpServerShareClickClientSchema>;
+
+/** Setup actions a person can click on the share page or Connect modal. */
+export const MCP_SERVER_SHARE_CLICK_METHODS = [
+	'deep_link',
+	'copy_command',
+	'copy_sign_in_command',
+	'copy_url',
+	'copy_config',
+] as const;
+export const mcpServerShareClickMethodSchema = z.enum(MCP_SERVER_SHARE_CLICK_METHODS);
+export type McpServerShareClickMethod = z.infer<typeof mcpServerShareClickMethodSchema>;
+
+/** Why a custom MCP server tool call did not finish with a result. */
+export const MCP_SERVER_TOOL_ERROR_REASONS = [
+	'invalid_input',
+	'busy',
+	'refused',
+	'not_found',
+	'run_error',
+	'still_running',
+	'unexpected',
+] as const;
+export const mcpServerToolErrorReasonSchema = z.enum(MCP_SERVER_TOOL_ERROR_REASONS);
+export type McpServerToolErrorReason = z.infer<typeof mcpServerToolErrorReasonSchema>;
+
+/** Why a target refused to run a tool call (mirrors workflow, agent, and node refusal reasons). */
+export const MCP_SERVER_TOOL_REFUSAL_REASONS = [
+	'not_found',
+	'moved',
+	'not_published',
+	'no_supported_trigger',
+	'incompatible_nodes',
+	'not_callable',
+	'agents_disabled',
+	'node_unavailable',
+	'credential_unavailable',
+	'invalid_fixed_value',
+] as const;
+export const mcpServerToolRefusalReasonSchema = z.enum(MCP_SERVER_TOOL_REFUSAL_REASONS);
+export type McpServerToolRefusalReason = z.infer<typeof mcpServerToolRefusalReasonSchema>;
+
+/**
+ * Outcomes counted per MCP method in the hourly runtime summary. `no_credential` and `expired`
+ * are part of a healthy sign-in, so they stay apart from the other refused tokens.
+ */
+export const MCP_SERVER_REQUEST_OUTCOMES = [
+	'ok',
+	'no_credential',
+	'expired',
+	'audience_mismatch',
+	'unauthorized',
+	'forbidden',
+	'not_found',
+	'disabled',
+	'bad_request',
+	'unknown_tool',
+	'rpc_error',
+	'error',
+] as const;
+export const mcpServerRequestOutcomeSchema = z.enum(MCP_SERVER_REQUEST_OUTCOMES);
+export type McpServerRequestOutcome = z.infer<typeof mcpServerRequestOutcomeSchema>;
+
+/** OAuth steps counted for custom MCP server resources in the hourly runtime summary. */
+export const MCP_SERVER_OAUTH_STEPS = [
+	'register',
+	'authorize',
+	'consent',
+	'token',
+	'refresh',
+] as const;
+export const mcpServerOAuthStepSchema = z.enum(MCP_SERVER_OAUTH_STEPS);
+export type McpServerOAuthStep = z.infer<typeof mcpServerOAuthStepSchema>;
+
+/**
+ * Outcomes of an OAuth step in the hourly runtime summary. The `consent` step uses `approved`,
+ * `denied` and `refused`. The other steps use the rest.
+ */
+export const MCP_SERVER_OAUTH_OUTCOMES = [
+	'ok',
+	'approved',
+	'denied',
+	'refused',
+	'invalid_request',
+	'invalid_target',
+	'invalid_grant',
+	'unavailable',
+	'limit_reached',
+	'error',
+] as const;
+export const mcpServerOAuthOutcomeSchema = z.enum(MCP_SERVER_OAUTH_OUTCOMES);
+export type McpServerOAuthOutcome = z.infer<typeof mcpServerOAuthOutcomeSchema>;
 
 /**
  * The project scope of each action on custom MCP servers. The REST routes and the n8n Assistant
