@@ -40,10 +40,12 @@ export function chain(
 ): Record<string, unknown> {
 	const placed = steps.map((step, index) => ({ ...step, position: [index * 220, 0] }));
 	const connections = Object.fromEntries(
-		placed.slice(0, -1).map((step, i) => [
-			step.name,
-			{ main: [[{ node: placed[i + 1].name, type: 'main', index: 0 }]] },
-		]),
+		placed
+			.slice(0, -1)
+			.map((step, i) => [
+				step.name,
+				{ main: [[{ node: placed[i + 1].name, type: 'main', index: 0 }]] },
+			]),
 	);
 	return {
 		name: `${name} ${nanoid(6)}`,
