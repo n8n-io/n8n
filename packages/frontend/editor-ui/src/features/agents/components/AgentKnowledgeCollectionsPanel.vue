@@ -177,10 +177,6 @@ async function setMembership(collectionId: string, added: boolean) {
 	}
 }
 
-const categoryLabels = computed(() =>
-	projectName.value ? { project: projectName.value } : undefined,
-);
-
 function connectLabel() {
 	return i18n.baseText('agents.builder.collections.add');
 }
@@ -278,8 +274,7 @@ function openManageCollections() {
 				<ToolsConnectionModal
 					:open="pickerOpen"
 					:items="pickerItems"
-					:categories="['all', 'project']"
-					:category-labels="categoryLabels"
+					:categories="['all']"
 					:loading="loading && collections.length === 0"
 					:search-placeholder="i18n.baseText('agents.builder.collections.picker.search')"
 					:create-action="pickerCreateAction"
@@ -292,7 +287,6 @@ function openManageCollections() {
 					:connect-aria-label="connectAriaLabel"
 					embedded
 					show-connect-actions
-					hide-empty-categories
 					iconless-rows
 					persistent-scrollbar
 					@update:search-query="searchQuery = $event"
