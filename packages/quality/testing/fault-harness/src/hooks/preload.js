@@ -121,6 +121,12 @@
 		return hitAt;
 	}
 
+	/** Clears a release left from an earlier call before the hit is logged, so only a release written after the hit frees this call. @param {Hook} hook @param {Context} ctx */
+	async function pause(hook, ctx) {
+		fs.rmSync(file(hook.point, 'release'), { force: true });
+		return await waitRelease(hook, hit(hook, ctx));
+	}
+
 	/** @type {Map<string, MethodRef & { storage: InstanceType<typeof AsyncLocalStorage>, installed?: boolean }>} */
 	const scopes = new Map();
 	const scopeKey = (/** @type {MethodRef} */ scope) =>
@@ -197,7 +203,7 @@
 				const settle = (/** @type {unknown} */ value) => {
 					const after = { ...ctx, result: value };
 					if (!shouldFire(hook, after)) return value;
-					return waitRelease(hook, hit(hook, after)).then(() => value);
+					return pause(hook, after).then(() => value);
 				};
 				return typeof result?.then === 'function' ? result.then(settle) : settle(result);
 			}
@@ -210,7 +216,7 @@
 				hit(hook, ctx);
 				return Promise.reject(new Error(`fault-harness fault at ${hook.point}`));
 			}
-			return waitRelease(hook, hit(hook, ctx)).then(() => original.apply(this, args));
+			return pause(hook, ctx).then(() => original.apply(this, args));
 		};
 	}
 
