@@ -87,7 +87,8 @@ function createSandboxService(overrides: Overrides = {}) {
 		...overrides.aiService,
 	};
 	const options: InstanceAiSandboxServiceOptions = {
-		config: overrides.config as InstanceAiConfig,
+		// Real config always sets the egress switch (default on).
+		config: { sandboxEgressEnabled: true, ...overrides.config } as InstanceAiConfig,
 		logger,
 		errorReporter,
 		runState,

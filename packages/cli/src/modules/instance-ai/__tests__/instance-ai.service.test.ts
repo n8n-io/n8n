@@ -1068,7 +1068,11 @@ describe('InstanceAiService — runtime workspace setup', () => {
 		service.browserSessionService = { findMcpServer: vi.fn(() => undefined) };
 		service.threadGrantRepo = { findKeys: vi.fn(async () => new Set<string>()) };
 		service.sandboxService = new InstanceAiSandboxService({
-			config: { sandboxEnabled: true, sandboxProvider: 'daytona' } as InstanceAiConfig,
+			config: {
+				sandboxEnabled: true,
+				sandboxEgressEnabled: true,
+				sandboxProvider: 'daytona',
+			} as InstanceAiConfig,
 			logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 			errorReporter: { error: vi.fn() } as unknown as ErrorReporter,
 			runState: {
@@ -1419,7 +1423,11 @@ describe('InstanceAiService — runtime workspace setup', () => {
 		service.browserSessionService = { findMcpServer: vi.fn(() => undefined) };
 		service.threadGrantRepo = { findKeys: vi.fn(async () => new Set<string>()) };
 		service.sandboxService = new InstanceAiSandboxService({
-			config: { sandboxEnabled: true, sandboxProvider: 'daytona' } as InstanceAiConfig,
+			config: {
+				sandboxEnabled: true,
+				sandboxEgressEnabled: true,
+				sandboxProvider: 'daytona',
+			} as InstanceAiConfig,
 			logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 			errorReporter: { error: vi.fn() } as unknown as ErrorReporter,
 			runState: {
