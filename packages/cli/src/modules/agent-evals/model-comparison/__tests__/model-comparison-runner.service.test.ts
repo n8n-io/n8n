@@ -353,6 +353,28 @@ describe('ModelComparisonRunner', () => {
 		expect(conversationRun).not.toHaveBeenCalled();
 	});
 
+	it('ends the comparison as cancelled when the cancel comes during the goal step', async () => {
+		let goalsFound: () => void = () => {};
+		const goals = new Promise<void>((resolve) => {
+			goalsFound = resolve;
+		});
+		const skipped = [
+			{ goldCaseId: 'case-1', threadId: 'thread-1', caseTitle: 'Case', reason: 'No goal.' },
+		];
+		planner.resolveGoals.mockImplementation(async () => {
+			await goals;
+			return { cases: [], skipped };
+		});
+
+		await start();
+		expect(await runner().cancel('agent-1', 'cmp-1')).toBe(true);
+		goalsFound();
+		await finished();
+
+		expect(comparisonStatuses().at(-1)).toBe('cancelled');
+		expect(conversationRun).not.toHaveBeenCalled();
+	});
+
 	describe('one comparison at a time', () => {
 		const hold = () => {
 			let release: () => void = () => {};

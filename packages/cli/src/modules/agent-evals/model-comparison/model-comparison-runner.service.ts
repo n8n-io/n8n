@@ -266,7 +266,8 @@ export class ModelComparisonRunner {
 			const { cases } = resolved;
 			const skipped = [...job.plan.skipped, ...resolved.skipped];
 			if (skipped.length > 0) await this.comparisons.update(comparisonId, { skipped });
-			if (cases.length === 0) throw noCaseToReplay(skipped);
+			// A cancel during the goal step ends the comparison as cancelled, below.
+			if (cases.length === 0 && !signal.aborted) throw noCaseToReplay(skipped);
 			const plan = { ...job.plan, cases };
 			const rows = signal.aborted
 				? []

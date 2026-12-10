@@ -1,7 +1,7 @@
 import type { GoldCaseRecord, GoldCaseState } from '@n8n/api-types';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { BadRequestError, NotFoundError } from '@n8n/errors';
+import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
 import { truncate } from '@n8n/utils/string/truncate';
 
 import { AgentExecutionService } from '@/modules/agents/agent-execution.service';
@@ -12,6 +12,7 @@ import { ReadableSessions } from './readable-sessions';
 import { userMessagesOf } from './user-messages';
 import { assertAgentInProject } from '../agent-access';
 import { GoldCaseRepository } from '../repositories/gold-case.repository';
+import { ModelComparisonRepository } from '../repositories/model-comparison.repository';
 
 const FIRST_MESSAGE_LENGTH = 140;
 
@@ -23,6 +24,7 @@ export class GoldCaseService {
 		private readonly executionService: AgentExecutionService,
 		private readonly agents: AgentRepository,
 		private readonly readableSessions: ReadableSessions,
+		private readonly comparisons: ModelComparisonRepository,
 	) {}
 
 	/**
@@ -39,6 +41,12 @@ export class GoldCaseService {
 		// First: every state writes or deletes by agent id, and the route only checks the project.
 		await assertAgentInProject(this.agents, projectId, agentId);
 		if (state === 'empty') {
+			// Removing the row deletes the recordings of the case. A running comparison still replays them.
+			if (await this.comparisons.hasUnfinished(agentId)) {
+				throw new ConflictError(
+					'A model comparison of this agent is running. Remove the gold case after it ends.',
+				);
+			}
 			await this.repository.remove(agentId, threadId);
 			return { state };
 		}

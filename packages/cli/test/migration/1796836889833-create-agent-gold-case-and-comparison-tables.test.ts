@@ -72,9 +72,23 @@ describe('Gold case and model comparison tables migration', () => {
 			'comparisonId',
 			'goldCaseId',
 		]);
+		// The referenced name can carry a schema and a table prefix.
+		const parentOf = (name: string) =>
+			name
+				.split('.')
+				.at(-1)
+				?.replace(/^.*?(agent_)/, '$1');
 		expect(
-			table?.foreignKeys.map((key) => `${key.columnNames.join(',')} ${key.onDelete}`).sort(),
-		).toEqual(['comparisonId CASCADE', 'goldCaseId CASCADE']);
+			table?.foreignKeys
+				.map(
+					(key) =>
+						`${key.columnNames.join(',')} -> ${parentOf(key.referencedTableName)}.${key.referencedColumnNames.join(',')} ${key.onDelete}`,
+				)
+				.sort(),
+		).toEqual([
+			'comparisonId -> agent_model_comparison.id CASCADE',
+			'goldCaseId -> agent_gold_case.id CASCADE',
+		]);
 	});
 
 	it('has no project column on a comparison, and indexes the gold case of a run', async () => {

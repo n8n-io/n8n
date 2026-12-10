@@ -1,5 +1,5 @@
 import type { User } from '@n8n/db';
-import { BadRequestError, NotFoundError } from '@n8n/errors';
+import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import type { AgentExecutionService } from '@/modules/agents/agent-execution.service';
@@ -11,6 +11,7 @@ import { ReadableSessions } from '../readable-sessions';
 import type { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 
 import type { GoldCaseRepository, GoldCaseRow } from '../../repositories/gold-case.repository';
+import type { ModelComparisonRepository } from '../../repositories/model-comparison.repository';
 
 const user = mock<User>({ id: 'user-1' });
 
@@ -58,8 +59,15 @@ describe('GoldCaseService', () => {
 	const getThreadDetail = vi.fn();
 	const executionService = { getThreadDetail } as unknown as AgentExecutionService;
 	const threads = mock<AgentExecutionThreadRepository>();
+	const comparisons = mock<ModelComparisonRepository>();
 	const service = () =>
-		new GoldCaseService(repository, executionService, agents, new ReadableSessions(threads));
+		new GoldCaseService(
+			repository,
+			executionService,
+			agents,
+			new ReadableSessions(threads),
+			comparisons,
+		);
 
 	/** A session of agent-1 in project-1. */
 	const thread = (id: string, overrides: Partial<AgentExecutionThread> = {}) =>
@@ -76,6 +84,7 @@ describe('GoldCaseService', () => {
 		agents.existsByIdAndProjectId.mockResolvedValue(true);
 		vi.clearAllMocks();
 		repository.findByThread.mockResolvedValue(null);
+		comparisons.hasUnfinished.mockResolvedValue(false);
 		repository.upsert.mockImplementation(async (input) => goldRow(input));
 		getThreadDetail.mockResolvedValue(detail([execution('Where is my order?')]));
 	});
@@ -153,6 +162,17 @@ describe('GoldCaseService', () => {
 		expect(result).toEqual({ state: 'empty' });
 		expect(repository.remove).toHaveBeenCalledWith('agent-1', 'thread-1');
 		expect(repository.upsert).not.toHaveBeenCalled();
+	});
+
+	it('keeps the row for empty while a comparison of the agent runs: it would delete the recordings', async () => {
+		comparisons.hasUnfinished.mockResolvedValue(true);
+
+		await expect(
+			service().setState(user, 'project-1', 'agent-1', 'thread-1', 'empty'),
+		).rejects.toThrow(ConflictError);
+
+		expect(comparisons.hasUnfinished).toHaveBeenCalledWith('agent-1');
+		expect(repository.remove).not.toHaveBeenCalled();
 	});
 
 	it.each(['gold', 'rejected', 'empty'] as const)(
