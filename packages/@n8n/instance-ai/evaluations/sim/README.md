@@ -99,9 +99,11 @@ change. Every build and every scenario run uses its own tenant.
    AI Gym's manifests. For each node, it finds the service and the n8n
    credential type. There is no list of services in the harness. A node gets
    the LLM mock when no service has its host, when the AI Gym issues no
-   credential that fits it, or when it calls an AI model. A service that one
-   node cannot sign in to is left to the LLM mock for every node, because
-   requests are routed by host.
+   credential that fits it, or when it calls an AI model. A Parallel task
+   that names its own result fields also gets the LLM mock: no data written
+   before the build has those fields. A service that the LLM mock answers
+   for one node is left to the LLM mock for every node, because requests
+   are routed by host.
 2. **Data.** The CLI reads the scenario's stored data: the case's accounts,
    with the worlds this scenario replaces, its arrivals and its faults. On a
    simulated service that the workflow calls and the case has no data for,

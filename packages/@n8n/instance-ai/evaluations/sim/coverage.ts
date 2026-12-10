@@ -312,6 +312,14 @@ export function classifyNode(
 				: { kind: 'mocked', reason: `no simulated service for ${host}` };
 		}
 		if (service.modelProvider) return { kind: 'mocked', reason: 'the eval answers AI model calls' };
+		// No data written before the build has the result fields that the workflow asks for.
+		if (service.slug === 'parallel' && JSON.stringify(params).includes('output_schema')) {
+			return {
+				kind: 'mocked',
+				reason: 'the workflow defines the result fields of the research task',
+				service,
+			};
+		}
 		if (params.authentication === 'predefinedCredentialType') {
 			const type = typeof params.nodeCredentialType === 'string' ? params.nodeCredentialType : '';
 			const issuer = catalog.serviceForHost(host, withData, type);
