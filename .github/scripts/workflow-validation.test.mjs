@@ -838,3 +838,36 @@ describe('unpublished package handling', () => {
 		}
 	});
 });
+
+describe('release volume jobs', () => {
+	const { jobs } = workflowFile('release-publish.yml');
+	const UPLOAD_WORKFLOW = './.github/workflows/release-upload-volume-reusable.yml';
+	const uploads = Object.values(jobs).filter((job) => job.uses === UPLOAD_WORKFLOW);
+
+	it('gives each volume upload its own concurrency group', () => {
+		const upload = workflowFile('release-upload-volume-reusable.yml').jobs.upload;
+		const volumes = uploads.map((job) => job.with.volume);
+
+		assert.equal(
+			upload.concurrency.group,
+			'release-volume-upload-${{ inputs.tag }}-${{ inputs.volume }}',
+		);
+		assert.ok(volumes.length > 0, 'release-publish.yml has no volume upload job');
+		assert.deepEqual(
+			volumes.filter((volume, index) => volumes.indexOf(volume) !== index),
+			[],
+			'Two uploads with the same volume share a concurrency group, which cancels a pending upload',
+		);
+	});
+
+	it('reports each failed volume job', () => {
+		const volumeJobs = Object.keys(jobs).filter((name) => name.endsWith('-volume'));
+		const reported = jobs['notify-on-failure'].needs;
+
+		assert.deepEqual(
+			volumeJobs.filter((name) => !reported.includes(name)),
+			[],
+			'notify-on-failure must need each volume job',
+		);
+	});
+});

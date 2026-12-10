@@ -210,6 +210,7 @@ jobs:
     with:
       tag: n8n@${{ needs.determine-version-info.outputs.version }}
       artifact: ${{ needs.build-assistant-amd64-volume.outputs.artifact }}
+      volume: assistant-amd64
 
   upload-assistant-arm64-volume:
     name: Attach Assistant volume to release (ARM64)
@@ -222,6 +223,7 @@ jobs:
     with:
       tag: n8n@${{ needs.determine-version-info.outputs.version }}
       artifact: ${{ needs.build-assistant-arm64-volume.outputs.artifact }}
+      volume: assistant-arm64
 
   move-track-tag:
     name: Move track tag

@@ -337,6 +337,10 @@ attestation bundle. Retry failed volume jobs without republishing npm packages
 or images. A retried upload reuses the same archive and never replaces an
 existing asset.
 
+Each upload job gives a `volume` name that is unique in the release. The name
+is part of the concurrency group of the upload. A shared group cancels a
+pending upload when a third upload starts.
+
 Volume failures turn the release workflow red and notify the release Slack
 channel, but they do not block release creation or promotion. The automatic
 starter scaffold refresh waits for a successful workflow run.
