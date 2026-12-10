@@ -23,15 +23,17 @@ export function usePromotionOutcome() {
 	const projectContext = capabilityRegistry.use(capabilities.projectContext);
 	const usersStore = useUsersStore();
 
-	function showPromoted(projectId: string, result: PromotedResult) {
+	function showPromoted(projectId: string, result: PromotedResult, environmentName?: string) {
 		promotionEventBus.emit('promoted', { projectId });
 		toast.showMessage({
 			title: i18n.baseText('promotions.operation.toast.success.title'),
 			type: result.warnings?.length ? 'warning' : 'success',
 			...promoteSuccessToast(result, {
-				pushed: i18n.baseText('promotions.result.pushed', {
-					interpolate: { branch: result.git.branchName },
-				}),
+				pushed: environmentName
+					? i18n.baseText('promotions.result.pushed', {
+							interpolate: { environment: environmentName },
+						})
+					: '',
 				mergeRequest: i18n.baseText('promotions.result.toast.mergeRequest'),
 				mergeRequestOpened: i18n.baseText('promotions.result.toast.mergeRequestOpened'),
 				reviewNotRecorded: i18n.baseText('promotions.result.toast.reviewNotRecorded'),

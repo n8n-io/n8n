@@ -93,7 +93,8 @@ describe('PromoteInstanceDialog', () => {
 		);
 		expect(mockShowMessage).not.toHaveBeenCalled();
 		expect(emitted('update:open')).toBeUndefined();
-		expect(await findByTestId('promote-result-summary')).toHaveTextContent('Pushed to main.');
+		expect(await findByRole('heading', { name: 'Instance promoted' })).toBeVisible();
+		expect(await findByTestId('promote-result-summary')).toHaveTextContent('Promoted to Staging.');
 		expect(getByTestId('promote-close-button')).toBeInTheDocument();
 		expect(queryByTestId('promote-confirm-button')).not.toBeInTheDocument();
 		expect(queryByTestId('promote-cancel-button')).not.toBeInTheDocument();
@@ -249,7 +250,9 @@ describe('PromoteInstanceDialog', () => {
 				}),
 			);
 			// The result says what the Promote left out.
-			expect(await findByTestId('promote-result-summary')).toHaveTextContent('Pushed to main.');
+			expect(await findByTestId('promote-result-summary')).toHaveTextContent(
+				'Promoted to Production.',
+			);
 			expect(getByTestId('promote-result-not-included')).toHaveTextContent(
 				/^2 dependencies are not included\.$/,
 			);
@@ -536,7 +539,9 @@ describe('PromoteInstanceDialog', () => {
 			expect(mockShowError).not.toHaveBeenCalled();
 
 			await userEvent.click(getByTestId('promote-confirm-button'));
-			expect(await findByTestId('promote-result-summary')).toHaveTextContent('Pushed to main.');
+			expect(await findByTestId('promote-result-summary')).toHaveTextContent(
+				'Promoted to Production.',
+			);
 		});
 	});
 });

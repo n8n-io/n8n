@@ -140,7 +140,7 @@ const reviewNotRecorded = computed(() => i18n.baseText('promotions.result.review
 const pushedText = computed(() =>
 	result.value
 		? i18n.baseText('promotions.result.pushed', {
-				interpolate: { branch: result.value.git.branchName },
+				interpolate: { environment: props.environmentName },
 			})
 		: '',
 );

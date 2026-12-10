@@ -12715,7 +12715,7 @@
 	"promotions.operation.promoteError.workflowsMovedCrossProject": "These workflows moved between projects: {workflows}. Promote can't move a workflow between projects. Move them back on this instance, then promote again.",
 	"promotions.operation.toast.success.title": "Changes promoted",
 	"promotions.operation.close": "Close",
-	"promotions.result.pushed": "Pushed to {branch}.",
+	"promotions.result.pushed": "Promoted to {environment}.",
 	"promotions.result.notIncluded": "{count} dependency is not included. | {count} dependencies are not included.",
 	"promotions.commitMessage.label": "Commit message",
 	"promotions.commitMessage.placeholder": "Leave empty to use a generated message",
