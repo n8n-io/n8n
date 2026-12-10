@@ -104,7 +104,7 @@ export class StepSettledHandler {
 		let queued = 0;
 		if (step.kind === 'spawned') {
 			// TODO(CET-1294): wake the declaring step once every action of its round
-			// has settled. The wake must come before the refresh below.
+			// has settled.
 		} else if (step.status === 'completed' || step.status === 'skipped') {
 			// a failure elsewhere may still have its settled event queued behind
 			// this one, so it must end the execution here, before planning
