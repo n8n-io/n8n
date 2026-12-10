@@ -4,6 +4,9 @@ export type ItemGroupElement = 'div' | 'ul';
 /** Divider style between the items of a group. */
 export type ItemGroupDivider = 'between' | 'none';
 
+/** Surface of a group. `plain` has no border, radius, background or shadow. */
+export type ItemGroupVariant = 'card' | 'plain';
+
 /** Placement of the actions relative to the content. */
 export type ItemOrientation = 'horizontal' | 'vertical' | 'auto';
 
@@ -25,6 +28,11 @@ export interface ItemGroupProps {
 	 * @default 'between'
 	 */
 	divider?: ItemGroupDivider;
+	/**
+	 * Surface of the group. Use `plain` for items in a container that already draws a surface.
+	 * @default 'card'
+	 */
+	variant?: ItemGroupVariant;
 }
 
 /** Slots of the item group. */

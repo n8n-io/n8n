@@ -358,4 +358,16 @@ describe('N8nItemGroup', () => {
 
 		expect(container.firstElementChild).toHaveAttribute('data-divider', 'none');
 	});
+
+	it('draws a card surface by default', () => {
+		const { container } = render(N8nItemGroup);
+
+		expect(container.firstElementChild).toHaveAttribute('data-variant', 'card');
+	});
+
+	it('draws no surface when the variant is plain', () => {
+		const { container } = render(N8nItemGroup, { props: { variant: 'plain' } });
+
+		expect(container.firstElementChild).toHaveAttribute('data-variant', 'plain');
+	});
 });

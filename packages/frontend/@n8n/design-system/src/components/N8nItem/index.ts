@@ -6,6 +6,7 @@ export type {
 	ItemGroupElement,
 	ItemGroupProps,
 	ItemGroupSlots,
+	ItemGroupVariant,
 	ItemOrientation,
 	ItemProps,
 	ItemSize,

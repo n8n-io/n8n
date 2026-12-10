@@ -30,6 +30,11 @@ interface ItemGroupProps {
    * @default 'between'
    */
   divider?: 'between' | 'none';
+  /**
+   * Surface of the group. Use `plain` for items in a container that already draws a surface.
+   * @default 'card'
+   */
+  variant?: 'card' | 'plain';
 }
 
 /** Slots of the item group. */
@@ -122,7 +127,7 @@ The width is a CSS variable, not a prop, so a caller can change it in a media qu
 ## Structure
 
 ```plaintext
-N8nItemGroup                <div | ul>  border, radius, surface, dividers
+N8nItemGroup                <div | ul>  border, radius, surface (variant card), dividers
 └── N8nItem                 <div | li data-item>  orientation, size
     ├── #media              <div>  leading visual
     ├── content             <div>  text-wrap: balance
@@ -180,7 +185,7 @@ N8nItem/
 - It shouldn't apply the default text style to content in the `title` or `description` slot.
 - When `orientation` is `vertical`, it should render the actions below the content at full width.
 - When `orientation` is `auto` and the item is 34.5rem or wider, it should render the horizontal layout.
-- When `orientation` is `auto` and the item is narrower than 34.5rem, it should render the actions below the content at full width, with the controls at the start.
+- When `orientation` is `auto` and the item is narrower than 34.5rem, it should keep the media beside the content and render the actions below them at full width, with the controls at the start.
 - It shouldn't render the media, title, description or actions wrapper when that slot or prop is empty.
 - When the `title` slot is filled, it should render the slot and ignore the `title` prop.
 - When the `description` slot is filled, it should render the slot and ignore the `description` prop.

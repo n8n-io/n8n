@@ -9,6 +9,7 @@ defineOptions({ name: 'N8nItemGroup' });
 const props = withDefaults(defineProps<ItemGroupProps>(), {
 	as: 'div',
 	divider: 'between',
+	variant: 'card',
 });
 
 defineSlots<ItemGroupSlots>();
@@ -22,8 +23,9 @@ provide(itemGroupContextKey, {
 <template>
 	<component
 		:is="as"
-		:class="[$style.group, { [$style.dividers]: divider === 'between' }]"
+		:class="[$style.group, $style[variant], { [$style.dividers]: divider === 'between' }]"
 		:data-divider="divider"
+		:data-variant="variant"
 	>
 		<slot />
 	</component>
@@ -37,6 +39,9 @@ provide(itemGroupContextKey, {
 	margin: 0;
 	padding: 0;
 	list-style: none;
+}
+
+.card {
 	border: var(--border-width) solid var(--border-color);
 	border-radius: var(--radius--xs);
 	background-color: var(--background--surface);

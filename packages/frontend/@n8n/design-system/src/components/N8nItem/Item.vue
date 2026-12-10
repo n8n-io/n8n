@@ -127,27 +127,10 @@ watch(() => [descriptionRef.value, props.description, descriptionLines.value], m
 	column-gap: var(--n8n-item--spacing-inline, var(--spacing--sm));
 }
 
-/*
- * The item is its own size container. The query styles the content and the actions, which are
- * descendants, so the root keeps one flex direction and wraps.
- * 34.5rem fits a 16rem label, a 17.5rem control and the gap.
- */
+/* The item is its own size container. The `@container` query after `.horizontal .actions` stacks it. */
 .auto {
 	flex-wrap: wrap;
 	container: n8n-item / inline-size;
-}
-
-@container n8n-item (max-width: 34.5rem) {
-	.auto > .content,
-	.auto > .actions {
-		flex-basis: 100%;
-		max-width: 100%;
-	}
-
-	.auto > .actions {
-		justify-content: flex-start;
-		padding-block-end: var(--spacing--xs);
-	}
 }
 
 .vertical {
@@ -224,6 +207,20 @@ watch(() => [descriptionRef.value, props.description, descriptionLines.value], m
 .vertical .actions {
 	width: 100%;
 	justify-content: flex-start;
+}
+
+/*
+ * Narrow `auto` item: the actions take their own line below the media and the content. The query
+ * comes after `.horizontal .actions`, so it wins at the same specificity.
+ * 34.5rem fits a 16rem label, a 17.5rem control and the gap.
+ */
+@container n8n-item (width < 34.5rem) {
+	.auto > .actions {
+		flex-basis: 100%;
+		max-width: 100%;
+		justify-content: flex-start;
+		padding-block-end: var(--spacing--xs);
+	}
 }
 
 .actionsOnHover {

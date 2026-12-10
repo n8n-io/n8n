@@ -253,6 +253,22 @@ export const Vertical: Story = {
 	}),
 };
 
+export const PlainGroup: Story = {
+	render: () => ({
+		components: { N8nItem, N8nItemGroup, N8nSwitch },
+		template: frame(`
+			<N8nItemGroup variant="plain">
+				<N8nItem title="Monthly limit" description="The group has no border or background.">
+					<template #actions><N8nSwitch aria-label="Monthly limit" /></template>
+				</N8nItem>
+				<N8nItem title="Session limit" description="The group still draws the dividers.">
+					<template #actions><N8nSwitch aria-label="Session limit" /></template>
+				</N8nItem>
+			</N8nItemGroup>
+		`),
+	}),
+};
+
 export const Sizes: Story = {
 	render: () => ({
 		components: { N8nItem, N8nItemGroup, N8nSwitch },

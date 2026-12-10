@@ -206,7 +206,7 @@ const sessionValue = computed(() => {
 				</template>
 			</div>
 
-			<N8nItemGroup :class="$style.rows">
+			<N8nItemGroup variant="plain" :class="$style.rows">
 				<N8nItem :description="i18n.baseText('agents.builder.budget.monthly.hint')">
 					<template #title>
 						<button
@@ -304,15 +304,8 @@ const sessionValue = computed(() => {
 </template>
 <style lang="scss" module>
 .rows {
-	--n8n-item-group--shadow: none;
 	width: auto;
 	margin-inline: calc(-1 * var(--agent-panel-padding-inline, var(--spacing--sm)));
-
-	&[data-divider] {
-		border: none;
-		border-radius: 0;
-		background-color: transparent;
-	}
 }
 
 .body {
