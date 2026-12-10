@@ -153,18 +153,19 @@ function readParameters(operation: Operation, options: SpecOptions) {
 
 	for (const parameter of specParameters) {
 		const { name } = parameter;
-		if (parameter.in === 'header') {
-			if (!options.ignoredHeaderParameters.includes(name)) {
-				blockers.push(`header parameter "${name}"`);
-			}
+		const isHeader = parameter.in === 'header';
+		const field = isHeader ? options.headerParameters[name] : name;
+		if (field === undefined) {
+			blockers.push(`header parameter "${name}"`);
 			continue;
 		}
 		if (name === options.cursorParameter) continue;
 		if (paginated && name === options.offsetParameter) continue;
 		const { schema } = parameter;
 		parameters.push({
-			name,
+			name: field,
 			location: parameter.in,
+			...(isHeader && { property: name }),
 			required: parameter.required === true,
 			deprecated: parameter.deprecated === true || schema.deprecated === true,
 			schema,
@@ -173,6 +174,11 @@ function readParameters(operation: Operation, options: SpecOptions) {
 	}
 
 	parameters.push(...readBodyParameters(operation, blockers));
+
+	const names = parameters.map((parameter) => parameter.name);
+	for (const name of new Set(names.filter((name, index) => names.indexOf(name) !== index))) {
+		blockers.push(`two parameters with the name "${name}"`);
+	}
 
 	const successfulResponses = Object.entries(operation.responses).filter(([status]) =>
 		status.startsWith('2'),

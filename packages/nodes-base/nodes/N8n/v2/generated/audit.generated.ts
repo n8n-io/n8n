@@ -91,6 +91,21 @@ export const properties: INodeProperties[] = [
 						property: "additionalOptions.daysAbandonedWorkflow"
 					}
 				}
+			},
+			{
+				displayName: "Idempotency Key",
+				name: "idempotencyKey",
+				type: "string",
+				default: "",
+				description: "Safe retry key for this POST. Use 1 to 128 visible ASCII characters. The same key and the same request return the first successful response. A different request with this key returns 422. A retry while the first request is in progress returns 409.",
+				hint: "Use a new key for each item and each run, for example {{ $execution.id }}-{{ $itemIndex }}",
+				routing: {
+					request: {
+						headers: {
+							"Idempotency-Key": "={{ $value || undefined }}"
+						}
+					}
+				}
 			}
 		]
 	}

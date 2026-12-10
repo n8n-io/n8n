@@ -136,6 +136,14 @@ describe('readSpec', () => {
 					emptyResponse: false,
 					parameters: [
 						{
+							name: 'idempotencyKey',
+							location: 'header',
+							property: 'Idempotency-Key',
+							required: false,
+							deprecated: false,
+							schema: { type: 'string' },
+						},
+						{
 							name: 'name',
 							location: 'body',
 							required: true,
@@ -304,6 +312,15 @@ describe('readSpec', () => {
 		[
 			'header parameter "X-Dry-Run"',
 			{ parameters: [{ name: 'X-Dry-Run', in: 'header', schema: { type: 'string' } }] },
+		],
+		[
+			'two parameters with the name "idempotencyKey"',
+			{
+				parameters: [
+					{ name: 'Idempotency-Key', in: 'header', schema: { type: 'string' } },
+					{ name: 'idempotencyKey', in: 'query', schema: { type: 'string' } },
+				],
+			},
 		],
 		[
 			'multipart/form-data request body',
