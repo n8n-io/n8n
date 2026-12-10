@@ -135,7 +135,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [migration_finding](migration_finding.md) | 10 |  | table |
 | [migration_finding_sync](migration_finding_sync.md) | 3 |  | table |
 | [migration_workflow_owner](migration_workflow_owner.md) | 7 |  | table |
-| [oauth_access_tokens](oauth_access_tokens.md) | 4 |  | table |
+| [oauth_access_tokens](oauth_access_tokens.md) | 5 |  | table |
 | [oauth_authorization_codes](oauth_authorization_codes.md) | 13 |  | table |
 | [oauth_client_credential](oauth_client_credential.md) | 12 |  | table |
 | [oauth_clients](oauth_clients.md) | 11 |  | table |
@@ -420,6 +420,7 @@ erDiagram
 "migration_workflow_owner" |o--|| "workflow_entity" : "FOREIGN KEY (workflowId) REFERENCES workflow_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "oauth_access_tokens" }o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "oauth_access_tokens" }o--|| "oauth_clients" : "FOREIGN KEY (clientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"oauth_access_tokens" }o--o| "oauth_client_credential" : "FOREIGN KEY (credentialId) REFERENCES oauth_client_credential (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "oauth_authorization_codes" }o--|| "oauth_clients" : "FOREIGN KEY (clientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "oauth_authorization_codes" }o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "oauth_client_credential" }o--o| "user" : "FOREIGN KEY (revokedById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
@@ -1875,6 +1876,7 @@ erDiagram
 }
 "oauth_access_tokens" {
   varchar clientId FK
+  VARCHAR credentialId FK
   VARCHAR resource
   varchar token PK
   varchar userId FK

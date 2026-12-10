@@ -32,7 +32,7 @@ vi.mock('./oauthCallback', async (importOriginal) => ({
 	...(await importOriginal<typeof import('./oauthCallback')>()),
 	getTrustedOAuthOrigins: () => ['http://localhost:5678'],
 	hasOAuthTokenData: vi.fn(() => false),
-	waitForOAuthCallback: vi.fn(async () => 'success'),
+	waitForOAuthCallback: vi.fn(async () => ({ status: 'success' as const })),
 }));
 
 vi.mock('../credentials.api');

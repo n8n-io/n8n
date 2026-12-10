@@ -184,7 +184,7 @@ function assertHasInstructions(skill: AgentSkill): void {
 }
 
 function toVersionSummary(
-	version: Pick<SkillVersion, 'id' | 'version' | 'createdById' | 'createdAt'>,
+	version: Pick<SkillVersion, 'id' | 'version' | 'createdById' | 'createdAt' | 'versionNote'>,
 	users: Map<string, SkillUserDto>,
 ): SkillVersionSummary {
 	return {
@@ -192,6 +192,7 @@ function toVersionSummary(
 		version: version.version,
 		createdBy: version.createdById ? (users.get(version.createdById) ?? null) : null,
 		createdAt: version.createdAt.toISOString(),
+		versionNote: version.versionNote,
 	};
 }
 

@@ -2,11 +2,12 @@ import {
 	hasSkillInstructions,
 	SKILL_INSTRUCTIONS_REQUIRED_MESSAGE,
 	type AgentSkill,
+	type SkillVersionNote,
 } from '@n8n/api-types';
 import { ConflictError, UnexpectedError, UserError } from '@n8n/errors';
 import { validate as isUuid } from 'uuid';
 
-import type { SkillFrontmatter, SkillVersionNote } from '../database/entities/skill-version.entity';
+import type { SkillFrontmatter } from '../database/entities/skill-version.entity';
 import {
 	rowContent,
 	toSkillContent,

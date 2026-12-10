@@ -1,4 +1,3 @@
-import type { ExecutionLimitSettings } from '@n8n/api-types';
 import type { OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ConflictError, NotFoundError } from '@n8n/errors';
@@ -9,6 +8,7 @@ import { ExecutionLimitPolicyRepository } from './execution-limit-policy.reposit
 import { isSamePolicy } from './execution-limit-rules';
 import { ExecutionLimitWriter, unaudited } from './execution-limit.writer';
 import type {
+	ExecutionLimits,
 	LimitPolicySaved,
 	LimitWriteActor,
 	Page,
@@ -40,8 +40,8 @@ export class ExecutionLimitPolicyService {
 	): Promise<SharedPolicyWithProjectCount> {
 		const validValues = toValidPolicyInput(values);
 
-		return await this.writer.commit(actor, async (ctx, settings) => {
-			const policy = await this.insertPolicy(validValues, settings, ctx);
+		return await this.writer.commit(actor, async (ctx, instance) => {
+			const policy = await this.insertPolicy(validValues, instance, ctx);
 
 			return unaudited(policy, savedReport('created', policy));
 		});
@@ -56,7 +56,7 @@ export class ExecutionLimitPolicyService {
 		changes: Partial<SharedPolicyInput>,
 		actor: LimitWriteActor,
 	): Promise<SharedPolicyWithProjectCount> {
-		return await this.writer.commit(actor, async (ctx, settings) => {
+		return await this.writer.commit(actor, async (ctx, instance) => {
 			const current = await this.getPolicyOrFail(policyId, ctx);
 			const next = toValidPolicyInput({
 				name: changes.name ?? current.name,
@@ -66,7 +66,7 @@ export class ExecutionLimitPolicyService {
 			});
 
 			if (next.name !== current.name) await this.rejectUsedName(next.name, ctx);
-			rejectAboveInstanceLimit(next, settings, current);
+			rejectAboveInstanceLimit(next, instance, current);
 
 			if (!isSamePolicy(current, next)) {
 				await this.policyRepository.updateSharedPolicy(current.id, next, ctx);
@@ -84,10 +84,10 @@ export class ExecutionLimitPolicyService {
 		name: string,
 		actor: LimitWriteActor,
 	): Promise<SharedPolicyWithProjectCount> {
-		return await this.writer.commit(actor, async (ctx, settings) => {
+		return await this.writer.commit(actor, async (ctx, instance) => {
 			const { periodUnit, maxExecutions } = await this.getPolicyOrFail(policyId, ctx);
 			const values = toValidPolicyInput({ name, periodUnit, maxExecutions });
-			const policy = await this.insertPolicy(values, settings, ctx);
+			const policy = await this.insertPolicy(values, instance, ctx);
 
 			return unaudited(policy, savedReport('duplicated', policy));
 		});
@@ -106,11 +106,11 @@ export class ExecutionLimitPolicyService {
 
 	private async insertPolicy(
 		values: SharedPolicyInput,
-		settings: ExecutionLimitSettings,
+		instance: ExecutionLimits | null,
 		ctx: OperationContext,
 	): Promise<SharedPolicyWithProjectCount> {
 		await this.rejectUsedName(values.name, ctx);
-		rejectAboveInstanceLimit(values, settings);
+		rejectAboveInstanceLimit(values, instance);
 
 		const policy = { id: uuidv7(), ...values };
 		await this.policyRepository.insertSharedPolicy(policy, ctx);

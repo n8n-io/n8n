@@ -134,3 +134,35 @@ describe('aws-bedrock credential region', () => {
 		},
 	);
 });
+
+describe('aws-bedrock credential sign-in', () => {
+	const schema = PROVIDER_CREDENTIAL_SCHEMAS['aws-bedrock'];
+	const credentialProvider = async () =>
+		await Promise.resolve({ accessKeyId: 'id', secretAccessKey: 'secret' });
+	const messages = (input: Record<string, unknown>) =>
+		schema.safeParse({ region: 'us-east-1', ...input }).error?.issues.map((i) => i.message);
+
+	it.each([
+		{ name: 'an access key ID', keys: { accessKeyId: 'id' } },
+		{ name: 'a session token', keys: { sessionToken: 'token' } },
+	])('rejects a credential provider together with $name', ({ keys }) => {
+		expect(messages({ credentialProvider, ...keys })).toEqual([
+			'Use only one of AWS access keys or a credentialProvider',
+		]);
+	});
+
+	it('rejects a config with neither static keys nor a credential provider', () => {
+		expect(messages({ accessKeyId: '', secretAccessKey: ' ' })).toEqual([
+			'AWS accessKeyId is required',
+			'AWS secretAccessKey is required',
+		]);
+	});
+
+	it('rejects static keys without a secret access key', () => {
+		expect(messages({ accessKeyId: 'id' })).toEqual(['AWS secretAccessKey is required']);
+	});
+
+	it('rejects a credential provider that is not a function', () => {
+		expect(messages({ credentialProvider: { accessKeyId: 'id' } })).toContain('Invalid input');
+	});
+});

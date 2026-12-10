@@ -1,5 +1,4 @@
 import { EventService } from '@n8n/backend-services';
-import type { AgentsConfig } from '@n8n/config';
 import { GLOBAL_OWNER_ROLE, type IWorkflowDb, type Person, type UserRepository } from '@n8n/db';
 import type { InstanceSettings } from 'n8n-core';
 import type { INode, IRun, IWorkflowBase, RelatedAgentRun } from 'n8n-workflow';
@@ -16,14 +15,7 @@ describe('LogStreamingEventRelay', () => {
 	const hostId = 'host-xyz';
 	const instanceSettings = mock<InstanceSettings>({ hostId });
 	const userRepository = mock<UserRepository>();
-	const agentsConfig = mock<AgentsConfig>({ serviceAccountsEnabled: true });
-	new LogStreamingEventRelay(
-		eventService,
-		eventBus,
-		instanceSettings,
-		userRepository,
-		agentsConfig,
-	).init();
+	new LogStreamingEventRelay(eventService, eventBus, instanceSettings, userRepository).init();
 
 	afterEach(() => {
 		vi.clearAllMocks();
@@ -1012,6 +1004,7 @@ describe('LogStreamingEventRelay', () => {
 			const agentFields = {
 				agentId: 'agent-1',
 				agentServiceAccountId: 'sa-1',
+				agentRunId: 'run-1',
 				agentRunUserId: 'user-1',
 				delegatingAgentId: 'agent-0',
 			};
@@ -1129,22 +1122,6 @@ describe('LogStreamingEventRelay', () => {
 					mode: 'manual',
 					parentAgentRun: markerWithoutAccount,
 				});
-
-				expect(sentPayload()).not.toHaveProperty('agentId');
-			});
-
-			it('adds no agent fields when agent service accounts are off, also for a stored marker', () => {
-				agentsConfig.serviceAccountsEnabled = false;
-				try {
-					eventService.emit('workflow-pre-execute', {
-						executionId: 'exec-1',
-						data: toolWorkflow,
-						mode: 'manual',
-						parentAgentRun,
-					});
-				} finally {
-					agentsConfig.serviceAccountsEnabled = true;
-				}
 
 				expect(sentPayload()).not.toHaveProperty('agentId');
 			});
@@ -1512,6 +1489,32 @@ describe('LogStreamingEventRelay', () => {
 					serviceAccountId: 'sa-1',
 					agentId: 'agent-1',
 					projectId: 'proj-1',
+				},
+			});
+		});
+
+		it('should log on `agent-run-started` event, with the agent account as the user', () => {
+			eventService.emit('agent-run-started', {
+				serviceAccountId: 'sa-1',
+				agentId: 'agent-1',
+				projectId: 'proj-1',
+				runId: 'run-1',
+				executionId: 'exec-1',
+				source: 'chat',
+				requesterId: 'user-1',
+			});
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.agent.run.started',
+				payload: {
+					userId: 'sa-1',
+					serviceAccountId: 'sa-1',
+					agentId: 'agent-1',
+					projectId: 'proj-1',
+					runId: 'run-1',
+					executionId: 'exec-1',
+					source: 'chat',
+					requesterId: 'user-1',
 				},
 			});
 		});
