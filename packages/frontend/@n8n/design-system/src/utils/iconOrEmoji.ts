@@ -1,11 +1,6 @@
 import type { IconColor, IconSize } from '../types/icon';
 import { type IconName } from '../components/N8nIcon/icons';
 
-/**
- * An icon name or an emoji character.
- * The icon picker returns this value. The icon glyph draws it.
- * The type lives here so neither component imports the other.
- */
 export type IconOrEmoji =
 	| {
 			type: 'icon';
