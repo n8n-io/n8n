@@ -215,6 +215,7 @@ export { GetUserQueryDto } from './user/get-user-query.dto';
 export { UserPublicDto, UserListPublicDto, userPublicSchema } from './user/user-public.dto';
 export { CreateUsersPublicDto, InvitedUsersPublicDto } from './user/create-users-public.dto';
 export { DeleteUserQueryPublicDto } from './user/delete-user-query-public.dto';
+export { ChangeUserLocalePublicDto } from './user/change-user-locale-public.dto';
 
 export {
 	ExecutionUsageDto,

@@ -4804,6 +4804,8 @@ export interface IUserSettings {
 	easyAIWorkflowOnboarded?: boolean;
 	userClaimedAiCredits?: boolean;
 	dismissedCallouts?: Record<string, boolean>;
+	/** The UI language of the user. Unset means the default language of the instance. */
+	locale?: string;
 	instanceAi?: {
 		credentialId?: string | null;
 		modelName?: string;

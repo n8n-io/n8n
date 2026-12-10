@@ -4,7 +4,7 @@ import { useExternalHooks } from '@/app/composables/useExternalHooks';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import { registerToastNotifier } from '@/app/init/toastNotifier';
-import { loadUiCatalog } from '@/app/init/uiCatalog';
+import { applyLocale } from '@/app/init/uiCatalog';
 import { registerExperimentModals } from '@/app/modals.manifest';
 import { EnterpriseEditionFeature } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
@@ -119,13 +119,6 @@ export async function initializeCore() {
 		console.error('Failed to initialize the expression engine', error);
 	});
 
-	// English is in the bundle. Each other language is a file that the instance serves.
-	const { defaultLocale } = useRootStore();
-	if (defaultLocale !== 'en') {
-		// Awaited, so that the first page, also the sign-in page, does not show English text first.
-		await loadUiCatalog(defaultLocale);
-	}
-
 	ssoStore.initialize({
 		authenticationMethod: settingsStore.userManagement.authenticationMethod as AuthenticationMethod,
 		managedByEnv: settingsStore.settings.sso.managedByEnv,
@@ -140,6 +133,9 @@ export async function initializeCore() {
 	if (!settingsStore.isPreviewMode) {
 		await usersStore.initialize();
 	}
+
+	// Awaited, so that the first page, also the sign-in page, does not show English text first.
+	await applyLocale(usersStore.currentUser?.settings?.locale);
 
 	// Expressions evaluate as soon as workflow data is displayed, so the engine must
 	// be in place before such a view renders. A page without a signed-in user shows
@@ -347,6 +343,8 @@ function registerAuthenticationHooks() {
 		// Before the settings request, so the QuickJS files download while the settings load.
 		preloadQuickJsExpressionShadow(user.featureFlags);
 		await loadFullSettings();
+		// The current user, because a sign-out during the request makes `user` stale.
+		await applyLocale(usersStore.currentUser?.settings?.locale);
 
 		// Start the expression engine now if the boot could not read the settings.
 		// Nothing evaluates an expression before login, so this is early enough.
@@ -391,7 +389,8 @@ function registerAuthenticationHooks() {
 		void bannersStore.loadDynamicBanners();
 	});
 
-	usersStore.registerLogoutHook(() => {
+	usersStore.registerLogoutHook(async () => {
+		await applyLocale();
 		// Before telemetry.reset(), so the last shadow report keeps its user.
 		stopQuickJsExpressionShadow();
 		bannersStore.clearBannerStack();
