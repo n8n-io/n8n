@@ -1,6 +1,6 @@
 import type { KnowledgeCollectionFileDto } from '@n8n/api-types';
 import type { TelemetryProxy } from '@n8n/backend-services';
-import { BadRequestError, NotFoundError } from '@n8n/errors';
+import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -183,15 +183,16 @@ describe('KnowledgeCollectionFilesController', () => {
 			);
 		});
 
-		it('tracks nothing when the collection is not found', async () => {
+		it.each([
+			['the collection is not found', new NotFoundError('Knowledge collection not found')],
+			['the user lacks the permission', new ForbiddenError('Missing permission')],
+		])('tracks nothing when %s', async (_name, error) => {
 			const { controller, fileService, telemetry } = makeController();
-			fileService.uploadFiles.mockRejectedValue(
-				new NotFoundError('Knowledge collection not found'),
-			);
+			fileService.uploadFiles.mockRejectedValue(error);
 
 			await expect(
 				controller.uploadFiles(fakeUploadRequest(), undefined as never, projectId, collectionId),
-			).rejects.toThrow(NotFoundError);
+			).rejects.toThrow(error);
 
 			expect(telemetry.track).not.toHaveBeenCalled();
 		});

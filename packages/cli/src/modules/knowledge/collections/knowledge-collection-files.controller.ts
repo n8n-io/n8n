@@ -7,7 +7,7 @@ import { TelemetryProxy } from '@n8n/backend-services';
 import type { AuthenticatedRequest } from '@n8n/db';
 import { Delete, Get, Param, Post, ProjectScope, RestController } from '@n8n/decorators';
 import { Container } from '@n8n/di';
-import { BadRequestError, NotFoundError } from '@n8n/errors';
+import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import type { Response } from 'express';
 import multer from 'multer';
@@ -156,8 +156,8 @@ export class KnowledgeCollectionFilesController {
 		fileCount: number,
 		error: unknown,
 	) {
-		// A missing collection is not a rejected upload.
-		if (error instanceof NotFoundError) {
+		// A missing collection or a missing permission is not a rejected upload.
+		if (error instanceof NotFoundError || error instanceof ForbiddenError) {
 			return;
 		}
 
