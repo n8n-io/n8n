@@ -160,11 +160,12 @@ class NodeSoftExcludeService {
   `blocked`. A whole-node entry wins over a version entry.
 - **`NODES_EXCLUDE` still wins.** A node in `NODES_EXCLUDE` stays excluded.
   Soft exclude never adds a node back.
-- **`NODES_INCLUDE` overrides soft exclude.** A node that the admin lists in
-  `NODES_INCLUDE` stays available as normal. The service drops every entry for
-  that node type, whole-node or version, `excluded` or `blocked`, and logs the
-  node types that it keeps. Its generated tool variants follow the base node.
-  The Security Center marks the item **Allowed by NODES_INCLUDE**, with a
+- **`OVERRIDE_SOFT_EXCLUDE` overrides soft exclude.** It is a JSON array of
+  node types, in `NodesConfig`. A node that the admin lists there stays
+  available as normal. Unlike `NODES_INCLUDE`, it does not limit which other
+  nodes load. The service drops every entry for that node type, whole-node or
+  version, `excluded` or `blocked`, and logs the node types that it keeps. Its generated tool variants follow the base node.
+  The Security Center marks the item **Allowed by OVERRIDE_SOFT_EXCLUDE**, with a
   note on the item view. The item offers no Fix and shows no banner, and the
   tab count leaves it out. A rule that has not run yet stays **Pending**.
 - **No storage.** The service keeps the merged entries in memory only. The
@@ -439,6 +440,9 @@ sequenceDiagram
         SC->>DB: one shared scan for the rules without a row
         SC->>DB: write rows
         SC->>SC: release lock
+        opt a rule wrote a decision
+            SC->>SE: publishReload(), so running instances reload
+        end
     end
     Cmd->>SE: refresh() on mains, reload() on workers after subscribe
     SE->>SC: load() of SecurityCenterSoftExcludeSource
@@ -453,6 +457,13 @@ sequenceDiagram
   after it gets the lock and finds them there.
 - Workers and webhook processes never scan. They get the result through soft
   exclude.
+- A decision always reaches the running instances. After the startup run
+  writes a decision, the main publishes `reload-soft-excluded-nodes`. The main
+  itself loads the decisions later in its startup. A Fix and a Refresh that
+  writes a decision call `refresh()`, which reloads and publishes.
+- A failed startup run does not stop n8n. The runner logs the error, and the
+  main starts with the node enabled. The rule runs again on the next startup or
+  on a Refresh.
 
 ### The scan
 
@@ -478,6 +489,10 @@ in-memory work for each workflow, not another read of the workflow table.
 - The `LIKE` also matches prefixes and parameter values. So the node rule
   checks `node.type` in the grouped map, and for a version rule also
   `node.typeVersion`.
+- A node rule also counts the generated tool variants of its node, for example
+  `gitTool` and `gitHitlTool`. Soft exclude disables these variants with their
+  base node, so a workflow that uses Git only as an AI tool is affected too.
+  The prefilter `%n8n-nodes-base.git%` already matches the variants.
 - If one rule throws in `inspectWorkflow` or `produceResult`, only that rule
   gets no row. The other rules still store their results.
 - The scan reads the draft (`workflow_entity.nodes`) and the published version
@@ -496,8 +511,8 @@ in-memory work for each workflow, not another read of the workflow table.
   - **Action recommended**: workflows use the node, so changes to it are
     blocked.
   - **Resolved by owner**: an owner ran **Fix**.
-  - **Allowed by NODES_INCLUDE**: the admin lists the node of a node rule in
-    `NODES_INCLUDE`, so the decision does not apply.
+  - **Allowed by OVERRIDE_SOFT_EXCLUDE**: the admin lists the node of a node rule in
+    `OVERRIDE_SOFT_EXCLUDE`, so the decision does not apply.
 - A click on an item opens the item view (see below).
 - As in the migration report, the page has two tabs. **Workflow issues** lists
   the `workflow` rules, with the number of affected workflows. **Instance
@@ -531,11 +546,12 @@ migration report (`MigrationRuleDetail.vue`).
   workflow.
 - One action: **Fix**. A **Resolved** item has no action.
 
-**Fresh workflow list.** When the view opens, the backend runs the scan again
-for this one rule, with the same runner and prefilter (see
-[The scan](#the-scan)), so the list and the fix use the current workflows. The
-migration report has the same single-rule scan. The overview reads the stored
-count, which the save listener keeps current, so it stays fast.
+**Stored workflow list.** The view reads the affected workflows that the last
+scan stored. The save listener keeps them current, so opening the view does not
+scan. Only a button click scans: **Refresh** on the overview, and **Fix**,
+which scans again before it changes anything. A rule without a stored result,
+because its startup run failed, shows its texts with a **Try again** button.
+That button runs the same scan as **Refresh**.
 
 **What Fix does.** A rule can declare a fix:
 
@@ -581,7 +597,7 @@ needs no code for it. The fix runs these steps in this order:
 | `GET /security-center/rules` | `securityCenter:list` | The overview, with stored counts and the latest scan date. |
 | `POST /security-center/rules/refresh` | `securityCenter:manage` | Scans for every rule again and returns the overview. |
 | `GET /security-center/rules/export` | `securityCenter:list` | The overview as a CSV file. |
-| `GET /security-center/rules/:ruleId` | `securityCenter:list` | The item view, with a fresh scan. |
+| `GET /security-center/rules/:ruleId` | `securityCenter:list` | The item view, with the stored affected workflows. |
 | `POST /security-center/rules/:ruleId/fix` | `securityCenter:manage` | Runs the fix. |
 
 **Reuse from the migration report.**
@@ -697,7 +713,8 @@ To disable a risky node or node version:
   the request. Other mains can show the banner again until they restart. This is
   true for all banners today.
 - **Rule failure.** If a rule fails, n8n writes no row, logs the error and
-  starts with the node enabled. The rule runs again on the next startup.
+  starts with the node enabled. The rule runs again on the next startup or on
+  a Refresh.
 
 ## Decision
 

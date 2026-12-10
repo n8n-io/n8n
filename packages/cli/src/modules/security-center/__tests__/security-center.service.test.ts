@@ -1,5 +1,11 @@
 import type { LockService, Logger, ModuleRegistry } from '@n8n/backend-common';
-import type { SharedWorkflowRepository, User, WorkflowStatisticsRepository } from '@n8n/db';
+import type {
+	SharedWorkflowRepository,
+	User,
+	WorkflowEntity,
+	WorkflowRepository,
+	WorkflowStatisticsRepository,
+} from '@n8n/db';
 import { BadRequestError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
@@ -45,6 +51,7 @@ describe('SecurityCenterService', () => {
 	const fix = mock<ISecurityRuleFix>({ description: 'Fix text', unpublishesWorkflows: true });
 	const nodeSoftExclude = mock<NodeSoftExcludeService>();
 	const moduleRegistry = mock<ModuleRegistry>();
+	const workflows = mock<WorkflowRepository>();
 	const statistics = mock<WorkflowStatisticsRepository>();
 	const sharedWorkflows = mock<SharedWorkflowRepository>();
 
@@ -54,6 +61,7 @@ describe('SecurityCenterService', () => {
 		repository,
 		scanner,
 		runner,
+		workflows,
 		statistics,
 		sharedWorkflows,
 		nodeSoftExclude,
@@ -78,6 +86,11 @@ describe('SecurityCenterService', () => {
 				['draft', scanned('draft', null)],
 			]),
 		});
+		repository.findAffectedWorkflowIds.mockResolvedValue(['published', 'draft']);
+		workflows.findByIds.mockResolvedValue([
+			scanned('published', 'version-1'),
+			scanned('draft', null),
+		] as WorkflowEntity[]);
 		statistics.findByWorkflowIds.mockResolvedValue([]);
 		sharedWorkflows.findOwnerProjectsByWorkflowIds.mockResolvedValue(new Map());
 	});
@@ -174,17 +187,17 @@ describe('SecurityCenterService', () => {
 		});
 	});
 
-	describe('NODES_INCLUDE', () => {
+	describe('OVERRIDE_SOFT_EXCLUDE', () => {
 		beforeEach(() => {
-			nodeSoftExclude.isKeptByNodesInclude.mockImplementation(
+			nodeSoftExclude.isSoftExcludeOverridden.mockImplementation(
 				(nodeType) => nodeType === 'n8n-nodes-base.git',
 			);
 		});
 
-		it('marks a node rule whose node NODES_INCLUDE keeps', async () => {
+		it('marks a node rule whose node OVERRIDE_SOFT_EXCLUDE keeps', async () => {
 			const detail = await service.getRuleDetail('git-node-risk');
 
-			expect(detail.state).toBe('keptByNodesInclude');
+			expect(detail.state).toBe('keptByOverride');
 			expect(detail.fix).toBeUndefined();
 		});
 
@@ -192,7 +205,7 @@ describe('SecurityCenterService', () => {
 			repository.findAll.mockResolvedValue([stored({ decision: 'resolved' })]);
 
 			expect((await service.getOverview()).rules.map(({ state }) => state)).toEqual([
-				'keptByNodesInclude',
+				'keptByOverride',
 			]);
 		});
 
@@ -231,11 +244,15 @@ describe('SecurityCenterService', () => {
 	});
 
 	describe('getRuleDetail', () => {
-		it('counts the workflows of the fresh scan', async () => {
+		it('counts the stored affected workflows, without a scan', async () => {
 			expect((await service.getRuleDetail('git-node-risk')).affectedWorkflowCount).toBe(2);
+			expect(scanner.scan).not.toHaveBeenCalled();
+			expect(workflows.findByIds).toHaveBeenCalledWith(['published', 'draft'], {
+				fields: ['name', 'activeVersionId', 'updatedAt', 'isArchived'],
+			});
 		});
 
-		it('lists the workflows of a fresh scan and offers the fix', async () => {
+		it('lists the stored workflows and offers the fix', async () => {
 			const detail = await service.getRuleDetail('git-node-risk');
 
 			expect(detail.state).toBe('actionRecommended');
@@ -252,8 +269,8 @@ describe('SecurityCenterService', () => {
 			expect((await service.getRuleDetail('git-node-risk')).fix).toBeUndefined();
 		});
 
-		it('returns the rule texts without workflows or a fix when the scan fails', async () => {
-			scanner.scan.mockResolvedValue({ results: new Map(), affectedWorkflows: new Map() });
+		it('returns the rule texts without workflows or a fix when the rule has no result', async () => {
+			repository.findByRuleId.mockResolvedValue(null);
 
 			const detail = await service.getRuleDetail('git-node-risk');
 
@@ -303,7 +320,16 @@ describe('SecurityRuleRunner', () => {
 	const repository = mock<SecurityRuleStateRepository>();
 	const scanner = mock<SecurityRuleScanner>();
 	const lockService = mock<LockService>();
-	const runner = new SecurityRuleRunner(mock<Logger>(), registry, scanner, repository, lockService);
+	const nodeSoftExclude = mock<NodeSoftExcludeService>();
+	const logger = mock<Logger>();
+	const runner = new SecurityRuleRunner(
+		logger,
+		registry,
+		scanner,
+		repository,
+		lockService,
+		nodeSoftExclude,
+	);
 
 	beforeEach(() => {
 		vi.resetAllMocks();
@@ -343,6 +369,38 @@ describe('SecurityRuleRunner', () => {
 		expect(await runner.runStartupRules()).toBe(false);
 
 		expect(scanner.scan).not.toHaveBeenCalled();
+	});
+
+	describe('runAtStartup', () => {
+		it('tells the running instances to reload when a rule decides', async () => {
+			repository.findAll.mockResolvedValue([]);
+
+			await runner.runAtStartup();
+
+			expect(nodeSoftExclude.publishReload).toHaveBeenCalled();
+		});
+
+		it('tells no instance to reload when no rule decides', async () => {
+			repository.findAll.mockResolvedValue([stored()]);
+
+			await runner.runAtStartup();
+
+			expect(nodeSoftExclude.publishReload).not.toHaveBeenCalled();
+		});
+
+		it('logs a failed run and does not throw, so the startup continues', async () => {
+			const error = new Error('database timeout');
+			repository.findAll.mockResolvedValue([]);
+			scanner.scan.mockRejectedValue(error);
+
+			await expect(runner.runAtStartup()).resolves.toBeUndefined();
+
+			expect(repository.insertResults).not.toHaveBeenCalled();
+			expect(nodeSoftExclude.publishReload).not.toHaveBeenCalled();
+			expect(logger.error).toHaveBeenCalledWith('Security rules failed to run at startup', {
+				error,
+			});
+		});
 	});
 
 	describe('rescanRules', () => {

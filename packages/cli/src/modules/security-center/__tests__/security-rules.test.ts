@@ -190,6 +190,21 @@ describe('SecurityRuleScanner', () => {
 		expect(results.get('git-v1')?.affectedWorkflowIds).toEqual(['1']);
 	});
 
+	it('counts the workflows that use the node only as an AI tool', async () => {
+		workflowRepository.findSecurityScanPage.mockResolvedValue([
+			workflow('tool', [node('n8n-nodes-base.gitTool', 1)]),
+			workflow('hitl', [node('n8n-nodes-base.gitHitlTool', 1)]),
+			workflow('other', [node('n8n-nodes-base.github', 1)]),
+		]);
+
+		const { results } = await scanner.scan([new GitNodeRule()]);
+
+		expect(results.get('git-node-risk')).toEqual({
+			decision: 'kept',
+			affectedWorkflowIds: ['tool', 'hitl'],
+		});
+	});
+
 	it('pages with the id of the last workflow until a page is not full', async () => {
 		const fullPage = Array.from({ length: 100 }, (_, i) => workflow(`w${i}`, []));
 		workflowRepository.findSecurityScanPage

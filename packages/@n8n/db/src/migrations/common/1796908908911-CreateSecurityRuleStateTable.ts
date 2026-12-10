@@ -14,7 +14,7 @@ const OVERRIDES = ['resolved'];
  * `security_rule_affected_workflow` holds one row per rule x workflow that uses the rule's node.
  * A save listener keeps it current, so the rows go with their workflow and their rule.
  */
-export class CreateSecurityRuleStateTable1796807981064 implements ReversibleMigration {
+export class CreateSecurityRuleStateTable1796908908911 implements ReversibleMigration {
 	async up(context: MigrationContext) {
 		await this.createStateTable(context);
 		await this.createAffectedWorkflowTable(context);

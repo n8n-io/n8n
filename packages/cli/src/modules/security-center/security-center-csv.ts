@@ -4,7 +4,7 @@ import type {
 	SecurityRuleSeverity,
 } from '@n8n/api-types';
 
-import { toCsvLine } from '../breaking-changes/migration-report-csv';
+import { toCsv } from '@n8n/utils/csv/to-csv';
 
 /** One row per listed rule, with the scan date repeated, so the file loads into a spreadsheet as is. */
 const COLUMNS = [
@@ -31,7 +31,7 @@ const STATE_LABELS: Record<SecurityRuleItemState, string> = {
 	resolvedAutomatically: 'Resolved automatically',
 	actionRecommended: 'Action recommended',
 	resolvedByOwner: 'Resolved by owner',
-	keptByNodesInclude: 'Allowed by NODES_INCLUDE',
+	keptByOverride: 'Allowed by OVERRIDE_SOFT_EXCLUDE',
 };
 
 /** The overview as CSV text. */
@@ -46,7 +46,7 @@ export function toSecurityCenterCsv({ rules, lastScannedAt }: SecurityCenterOver
 		// An instance rule has no affected workflows.
 		rule.scope === 'workflow' ? rule.affectedWorkflowCount : undefined,
 	]);
-	return [COLUMNS, ...rows].map(toCsvLine).join('\r\n') + '\r\n';
+	return toCsv([COLUMNS, ...rows]);
 }
 
 /** The download name: the day of the export, in UTC. */

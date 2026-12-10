@@ -162,6 +162,8 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.scheduled_task](public.scheduled_task.md) | 19 |  | BASE TABLE |
 | [public.scope](public.scope.md) | 3 |  | BASE TABLE |
 | [public.secrets_provider_connection](public.secrets_provider_connection.md) | 7 |  | BASE TABLE |
+| [public.security_rule_affected_workflow](public.security_rule_affected_workflow.md) | 4 |  | BASE TABLE |
+| [public.security_rule_state](public.security_rule_state.md) | 9 |  | BASE TABLE |
 | [public.self_healing_configuration](public.self_healing_configuration.md) | 9 |  | BASE TABLE |
 | [public.self_healing_configuration_reviewer](public.self_healing_configuration_reviewer.md) | 2 |  | BASE TABLE |
 | [public.self_healing_configuration_workflow](public.self_healing_configuration_workflow.md) | 3 |  | BASE TABLE |
@@ -475,6 +477,9 @@ erDiagram
 "public.role_scope" }o--|| "public.scope" : "FOREIGN KEY (#quot;scopeSlug#quot;) REFERENCES scope(slug) ON UPDATE CASCADE ON DELETE CASCADE"
 "public.role_scope" }o--|| "public.role" : "FOREIGN KEY (#quot;roleSlug#quot;) REFERENCES role(slug) ON UPDATE CASCADE ON DELETE CASCADE"
 "public.scheduled_task" }o--|| "public.scheduled_job" : "FOREIGN KEY (#quot;jobId#quot;) REFERENCES scheduled_job(id) ON DELETE CASCADE"
+"public.security_rule_affected_workflow" }o--|| "public.workflow_entity" : "FOREIGN KEY (#quot;workflowId#quot;) REFERENCES workflow_entity(id) ON DELETE CASCADE"
+"public.security_rule_affected_workflow" }o--|| "public.security_rule_state" : "FOREIGN KEY (#quot;ruleId#quot;) REFERENCES security_rule_state(#quot;ruleId#quot;) ON DELETE CASCADE"
+"public.security_rule_state" }o--o| "public.user" : "FOREIGN KEY (#quot;overriddenById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
 "public.self_healing_configuration" }o--o| "public.user" : "FOREIGN KEY (#quot;enabledById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
 "public.self_healing_configuration" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
 "public.self_healing_configuration_reviewer" }o--|| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE CASCADE"
@@ -2152,6 +2157,23 @@ erDiagram
   boolean isEnabled
   varchar_128_ providerKey
   varchar_36_ type
+  timestamp_3__with_time_zone updatedAt
+}
+"public.security_rule_affected_workflow" {
+  timestamp_3__with_time_zone createdAt
+  varchar_128_ ruleId FK
+  timestamp_3__with_time_zone updatedAt
+  varchar_36_ workflowId FK
+}
+"public.security_rule_state" {
+  timestamp_3__with_time_zone createdAt
+  varchar_16_ decision
+  timestamp_3__with_time_zone overriddenAt
+  uuid overriddenById FK
+  varchar_16_ override
+  timestamp_3__with_time_zone ranAt
+  varchar_128_ ruleId
+  timestamp_3__with_time_zone scannedAt
   timestamp_3__with_time_zone updatedAt
 }
 "public.self_healing_configuration" {

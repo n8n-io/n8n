@@ -43,6 +43,14 @@ export class SecurityRuleStateRepository {
 		return new Map(rows.map(({ ruleId, count }) => [ruleId, Number(count)]));
 	}
 
+	/** The workflows that the last scan, or the save listener since then, found for the rule. */
+	async findAffectedWorkflowIds(ruleId: string, ctx: OperationContext = {}): Promise<string[]> {
+		const rows = await this.table
+			.managerFor(ctx)
+			.find(SecurityRuleAffectedWorkflow, { select: { workflowId: true }, where: { ruleId } });
+		return rows.map(({ workflowId }) => workflowId);
+	}
+
 	/**
 	 * Inserts the results of a run with their affected workflows, in one transaction. A rule row
 	 * that another instance already wrote stays as it is.

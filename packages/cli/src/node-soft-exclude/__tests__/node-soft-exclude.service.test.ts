@@ -95,17 +95,17 @@ describe('NodeSoftExcludeService', () => {
 		});
 	});
 
-	describe('NODES_INCLUDE', () => {
-		const withIncluded = (include: string[]) => {
+	describe('OVERRIDE_SOFT_EXCLUDE', () => {
+		const withOverride = (nodeTypes: string[]) => {
 			const nodesConfig = new NodesConfig();
-			nodesConfig.include = include;
+			nodesConfig.overrideSoftExclude = nodeTypes;
 			const logger = mock<Logger>();
 			service = new NodeSoftExcludeService(logger, nodesConfig);
 			return logger;
 		};
 
-		it('keeps an included node available, with its tool variants, when a source excludes it', async () => {
-			withIncluded(['n8n-nodes-base.git']);
+		it('keeps a listed node available, with its tool variants, when a source excludes it', async () => {
+			withOverride(['n8n-nodes-base.git']);
 
 			await loadEntries([{ nodeType: 'n8n-nodes-base.git', mode: 'excluded', reason }]);
 
@@ -117,8 +117,8 @@ describe('NodeSoftExcludeService', () => {
 			]);
 		});
 
-		it('does not block an included node or one of its versions', async () => {
-			withIncluded(['n8n-nodes-base.git']);
+		it('does not block a listed node or one of its versions', async () => {
+			withOverride(['n8n-nodes-base.git']);
 
 			await loadEntries([
 				{ nodeType: 'n8n-nodes-base.git', mode: 'blocked', reason },
@@ -129,8 +129,8 @@ describe('NodeSoftExcludeService', () => {
 			expect(service.isVersionExcluded('n8n-nodes-base.git', 1)).toBe(false);
 		});
 
-		it('still applies the entries of the nodes that are not included', async () => {
-			withIncluded(['n8n-nodes-base.httpRequest', 'n8n-nodes-base.git']);
+		it('still applies the entries of the nodes that are not listed', async () => {
+			withOverride(['n8n-nodes-base.httpRequest', 'n8n-nodes-base.git']);
 
 			await loadEntries([
 				{ nodeType: 'n8n-nodes-base.git', mode: 'excluded', reason },
@@ -141,20 +141,20 @@ describe('NodeSoftExcludeService', () => {
 			expect(service.isNodeExcluded('n8n-nodes-base.ssh')).toBe(true);
 		});
 
-		it('tells whether NODES_INCLUDE keeps a node', () => {
-			withIncluded(['n8n-nodes-base.git']);
+		it('tells whether OVERRIDE_SOFT_EXCLUDE keeps a node', () => {
+			withOverride(['n8n-nodes-base.git']);
 
-			expect(service.isKeptByNodesInclude('n8n-nodes-base.git')).toBe(true);
-			expect(service.isKeptByNodesInclude('n8n-nodes-base.ssh')).toBe(false);
+			expect(service.isSoftExcludeOverridden('n8n-nodes-base.git')).toBe(true);
+			expect(service.isSoftExcludeOverridden('n8n-nodes-base.ssh')).toBe(false);
 		});
 
-		it('logs the nodes that NODES_INCLUDE keeps available', async () => {
-			const logger = withIncluded(['n8n-nodes-base.git']);
+		it('logs the nodes that OVERRIDE_SOFT_EXCLUDE keeps available', async () => {
+			const logger = withOverride(['n8n-nodes-base.git']);
 
 			await loadEntries([{ nodeType: 'n8n-nodes-base.git', mode: 'blocked', reason }]);
 
 			expect(logger.info).toHaveBeenCalledWith(
-				'NODES_INCLUDE keeps these nodes available, so they are not soft-excluded',
+				'OVERRIDE_SOFT_EXCLUDE keeps these nodes available, so they are not soft-excluded',
 				{ nodeTypes: ['n8n-nodes-base.git'] },
 			);
 		});

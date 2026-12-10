@@ -1,6 +1,6 @@
 import type { INode } from 'n8n-workflow';
 
-/** Group a workflow's nodes by their `type`, as the workflow rules expect. */
+/** Group a workflow's nodes by their `type`, as the migration report and Security Center rules expect. */
 export function groupNodesByType(nodes: INode[]): Map<string, INode[]> {
 	const grouped = new Map<string, INode[]>();
 	for (const node of nodes) {

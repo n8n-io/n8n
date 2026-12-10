@@ -37,7 +37,7 @@ export class SecurityCenterModule implements ModuleInterface {
 		if (Container.get(InstanceSettings).instanceType !== 'main') return;
 
 		const { SecurityRuleRunner } = await import('./security-rule-runner.service.js');
-		await Container.get(SecurityRuleRunner).runStartupRules();
+		await Container.get(SecurityRuleRunner).runAtStartup();
 
 		// Keep the affected-workflow counts current between startups.
 		const { SecurityRuleRecheckListener } = await import('./security-rule-recheck.listener.js');
