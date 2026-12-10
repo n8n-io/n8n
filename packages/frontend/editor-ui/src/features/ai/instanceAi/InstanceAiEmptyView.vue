@@ -226,6 +226,12 @@ const forcesDefaultEmptyLayout = computed(
 );
 // Variant B's picker selection: null is n8n Assistant, matching its own v-model contract.
 const selectedChatAgent = ref<AgentChatListItem | null>(null);
+// The picker reports when it loaded no agents (or failed), and then gives its
+// place back to the default suggestions and workflow preview.
+const isAgentPickerEmpty = ref(false);
+const showAgentPicker = computed(
+	() => isAgentsN8nChatVariantA.value && !isCreatingApp.value && !isAgentPickerEmpty.value,
+);
 // Experiment cleanup (124_workflow_previews_above_assistant)
 const showWorkflowPreviewsAboveAssistant = computed(
 	() => isWorkflowPreviewsAboveAssistantEnabled.value && !forcesDefaultEmptyLayout.value,
@@ -546,9 +552,18 @@ const emptyStatePromptSuggestionProps = computed(() => {
 		};
 	}
 
-	// Variant A shows the agent picker, not suggestion chips.
+	// Variant A shows the agent picker, not suggestion chips. With no agents it
+	// shows the default suggestions, which match its default title.
 	if (isAgentsN8nChatVariantA.value) {
-		return { placeholderKey: INSTANCE_AI_WORKFLOW_PREVIEW_SUGGESTIONS_PLACEHOLDER_KEY };
+		if (showAgentPicker.value) {
+			return { placeholderKey: INSTANCE_AI_WORKFLOW_PREVIEW_SUGGESTIONS_PLACEHOLDER_KEY };
+		}
+		return {
+			suggestions: INSTANCE_AI_WORKFLOW_PREVIEW_SUGGESTIONS,
+			suggestionsComponent: WorkflowPreviewSuggestions,
+			suggestionCatalogVersion: INSTANCE_AI_WORKFLOW_PREVIEW_SUGGESTIONS_VERSION,
+			placeholderKey: INSTANCE_AI_WORKFLOW_PREVIEW_SUGGESTIONS_PLACEHOLDER_KEY,
+		};
 	}
 
 	// Variant B shows its own "Chat with" picker above; the composer only gets
@@ -1151,7 +1166,7 @@ async function handleWorkflowPreviewExampleUse(
 				</div>
 				<!-- Variant A shows the agent picker here instead of the workflow preview;
 				variant B drops the preview canvas entirely (hover preview stays off). -->
-				<N8nChatAgentSection v-if="isAgentsN8nChatVariantA && !isCreatingApp" />
+				<N8nChatAgentSection v-if="showAgentPicker" @empty="isAgentPickerEmpty = true" />
 				<Transition v-else-if="!isAgentsN8nChatVariantB" name="workflow-preview-fade">
 					<div
 						v-if="
