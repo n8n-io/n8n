@@ -5910,7 +5910,7 @@
 	"settings.promotions.projectEnvironments.viewAll.description": "Add and manage the environments that team projects use.",
 	"settings.promotions.projectEnvironments.viewAll.action": "View all",
 	"settings.promotions.projectEnvironments.toast.error.disable": "Delete the project environments first, then turn off project environments",
-	"settings.promotions.projectEnvironments.page.description": "Project environments connect team projects to their own Git repositories. Link a project to an environment in the table. An Apply environment links the project that its repository holds.",
+	"settings.promotions.projectEnvironments.page.description": "Project environments connect team projects to their own Git repositories. Link a project to an environment in the table. For an Apply environment, n8n links the project that its repository holds.",
 	"settings.promotions.projectEnvironments.page.search": "Search by name or project",
 	"settings.promotions.projectEnvironments.page.add": "Add project environment",
 	"settings.promotions.projectEnvironments.direction": "Direction",

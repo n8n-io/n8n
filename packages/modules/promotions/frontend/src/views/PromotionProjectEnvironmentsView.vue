@@ -3,6 +3,7 @@ import {
 	promotionDirectionSchema,
 	type PromotionDirection,
 	type PromotionMissingProject,
+	type PromotionRepositoryProjectPublicDto,
 } from '@n8n/api-types';
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import { useToast } from '@n8n/composables/useToast';
@@ -61,7 +62,8 @@ const removing = ref(false);
 const reloading = ref(false);
 const linking = ref<PromotionEnvironmentSummary>();
 let linkTrigger: Element | null = null;
-const applyLinking = ref(false);
+/** The Apply environment whose link runs. */
+const applyLinkingId = ref<string>();
 const missingDialogOpen = ref(false);
 const pendingLink = shallowRef<{
 	environment: PromotionEnvironmentSummary;
@@ -91,7 +93,9 @@ const rows = computed(() => {
 	);
 });
 
-const busy = computed(() => removing.value || reloading.value || applyLinking.value);
+const busy = computed(
+	() => removing.value || reloading.value || applyLinkingId.value !== undefined,
+);
 
 const promoteProjectIds = computed(() =>
 	environments.value
@@ -150,10 +154,10 @@ async function openLinkDialog(environment: PromotionEnvironmentSummary) {
 		linking.value = environment;
 		return;
 	}
-	if (applyLinking.value) return;
+	if (applyLinkingId.value !== undefined) return;
 	linkTrigger = document.activeElement;
-	applyLinking.value = true;
-	let read;
+	applyLinkingId.value = environment.id;
+	let read: PromotionRepositoryProjectPublicDto;
 	try {
 		read = await fetchPromotionRepositoryProject(rootStore.publicApiContext, environment.id);
 	} catch (error) {
@@ -165,7 +169,7 @@ async function openLinkDialog(environment: PromotionEnvironmentSummary) {
 		return;
 	}
 	pendingLink.value = { environment, project: read.project };
-	applyLinking.value = false;
+	applyLinkingId.value = undefined;
 	missingDialogOpen.value = true;
 }
 
@@ -181,12 +185,12 @@ async function linkApply(
 		return;
 	}
 	await afterLink(environment, project);
-	applyLinking.value = false;
+	applyLinkingId.value = undefined;
 }
 
 async function onApplyLinkFailed(error: unknown) {
 	toast.showError(error, i18n.baseText('settings.promotions.projectEnvironments.link.toast.error'));
-	applyLinking.value = false;
+	applyLinkingId.value = undefined;
 	await focusLinkTrigger();
 }
 
@@ -201,23 +205,23 @@ async function onMissingDialogOpen(open: boolean) {
 	missingDialogOpen.value = open;
 	if (open) return;
 	await nextTick();
-	if (!applyLinking.value) await focusLinkTrigger();
+	if (applyLinkingId.value !== undefined) return;
+	pendingLink.value = undefined;
+	await focusLinkTrigger();
 }
 
 async function linkPending() {
 	const pending = pendingLink.value;
 	if (!pending) return;
-	applyLinking.value = true;
+	pendingLink.value = undefined;
+	applyLinkingId.value = pending.environment.id;
 	await linkApply(pending.environment, pending.project);
 }
 
 // The dialog restores focus while the reload still disables the Link button, so focus it again.
 async function onOutdated() {
-	const trigger = linkTrigger;
 	await reloadEnvironments();
-	await nextTick();
-	if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
-	else await focusAddButton();
+	await focusLinkTrigger();
 }
 
 async function onLinked(project: { name: string }) {
@@ -369,6 +373,7 @@ async function remove(environment: PromotionEnvironmentSummary) {
 			:environments="rows"
 			:loading="isLoading"
 			:busy="busy"
+			:linking-id="applyLinkingId"
 			@edit="edit"
 			@remove="remove"
 			@link="openLinkDialog"

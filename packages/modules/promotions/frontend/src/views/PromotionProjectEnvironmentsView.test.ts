@@ -512,22 +512,46 @@ describe('PromotionProjectEnvironmentsView', () => {
 			expect(api.fetchPromotionRepositoryProject).toHaveBeenCalledWith(expect.anything(), spare.id);
 		});
 
+		it('shows the Link button of the row as loading while it reads the repository', async () => {
+			const read = Promise.withResolvers<ReturnType<typeof repositoryProject>>();
+			api.fetchPromotionRepositoryProject.mockReturnValue(read.promise);
+			renderView();
+			await screen.findByText('Spare');
+
+			await userEvent.click(await spareLinkButton());
+
+			await waitFor(async () =>
+				expect(await spareLinkButton()).toHaveAttribute('aria-busy', 'true'),
+			);
+			const ordersLink = screen.getByRole('button', { name: 'Link project to Orders production' });
+			expect(ordersLink).toBeDisabled();
+			expect(ordersLink).not.toHaveAttribute('aria-busy');
+			read.reject(refused('Read failed'));
+			await waitFor(async () => expect(await spareLinkButton()).not.toHaveAttribute('aria-busy'));
+		});
+
 		it('links the project of the repository at once when it exists here', async () => {
 			api.fetchPromotionRepositoryProject.mockResolvedValue(repositoryProject(false));
 			renderView();
 			await screen.findByText('Spare');
-			api.fetchPromotionEnvironments.mockResolvedValue([billing, shared, spareLinked, orders]);
+			// The toast names the project as this instance does.
+			api.fetchPromotionEnvironments.mockResolvedValue([
+				billing,
+				shared,
+				{ ...spare, projects: [{ id: returns.id, name: 'Returns EU' }] },
+				orders,
+			]);
 
 			await userEvent.click(await spareLinkButton());
 
-			expect(await within(spareRow()).findByText('Returns')).toBeInTheDocument();
+			expect(await within(spareRow()).findByText('Returns EU')).toBeInTheDocument();
 			expect(api.linkProjectToPromotionEnvironment).toHaveBeenCalledWith(
 				expect.anything(),
 				spare.id,
 				returns.id,
 			);
 			expect(showMessage).toHaveBeenCalledWith({
-				title: 'Linked Returns to Spare',
+				title: 'Linked Returns EU to Spare',
 				type: 'success',
 			});
 			expect(screen.queryByTestId('promotion-missing-projects-dialog')).not.toBeInTheDocument();
@@ -628,10 +652,13 @@ describe('PromotionProjectEnvironmentsView', () => {
 			api.linkProjectToPromotionEnvironment.mockRejectedValue(conflict);
 			renderView();
 			await screen.findByText('Spare');
+			// Another admin links Orders in the meantime, so the reload after the refusal shows it.
+			api.fetchPromotionEnvironments.mockResolvedValue([billing, shared, spare, ordersLinked]);
 
 			await userEvent.click(await spareLinkButton());
 
 			await waitFor(() => expect(showError).toHaveBeenCalledWith(conflict, LINK_ERROR));
+			expect(await within(ordersRow()).findByText('Orders')).toBeInTheDocument();
 			expect(showMessage).not.toHaveBeenCalled();
 			await waitFor(async () => expect(await spareLinkButton()).toBeEnabled());
 			expect(within(spareRow()).queryByText('Returns')).not.toBeInTheDocument();

@@ -23,6 +23,8 @@ defineProps<{
 	loading: boolean;
 	/** A removal or a link reloads the whole table, so every row waits for it. */
 	busy?: boolean;
+	/** The environment whose Link button shows that the link runs. */
+	linkingId?: string;
 }>();
 
 defineSlots<{ empty?: () => unknown }>();
@@ -137,6 +139,7 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 				variant="outline"
 				size="small"
 				:disabled="busy"
+				:loading="item.id === linkingId"
 				:aria-label="
 					i18n.baseText('settings.promotions.projectEnvironments.link.button.label', {
 						interpolate: { name: item.name },
