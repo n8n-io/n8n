@@ -43,7 +43,7 @@ export const CREDENTIALS_TELEMETRY = defineTelemetryEvents({
 				])
 				.describe('Where the nudge applies'),
 			variant: topUpNudgesVariant,
-			'$feature/163_gateway_credits_top_up_nudges': topUpNudgesVariant,
+			'$feature/168_gateway_credits_top_up_nudges': topUpNudgesVariant,
 		}),
 	},
 	USER_VIEWED_GATEWAY_CREDITS_CREDENTIAL_ERROR_NUDGE: {

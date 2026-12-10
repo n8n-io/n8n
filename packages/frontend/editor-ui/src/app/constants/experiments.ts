@@ -312,9 +312,9 @@ export const BUILD_MANUALLY_BY_DEFAULT_EXPERIMENT = createExperiment(
 export const ONBOARDING_BUILDS_PROMPT_EXPERIMENT = createExperiment('162_onboarding_builds_prompt');
 // EOF Experiment cleanup
 
-// Experiment cleanup (163_gateway_credits_top_up_nudges)
+// Experiment cleanup (168_gateway_credits_top_up_nudges)
 export const GATEWAY_CREDITS_TOP_UP_NUDGES_EXPERIMENT = createExperiment(
-	'163_gateway_credits_top_up_nudges',
+	'168_gateway_credits_top_up_nudges',
 );
 // EOF Experiment cleanup
 

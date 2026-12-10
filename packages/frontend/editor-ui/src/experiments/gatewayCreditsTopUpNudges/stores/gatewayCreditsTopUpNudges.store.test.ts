@@ -32,7 +32,7 @@ describe('useGatewayCreditsTopUpNudgesStore', () => {
 			{
 				placement: 'canvas_run_toast',
 				variant: 'variant',
-				'$feature/163_gateway_credits_top_up_nudges': 'variant',
+				'$feature/168_gateway_credits_top_up_nudges': 'variant',
 			},
 		);
 	});
