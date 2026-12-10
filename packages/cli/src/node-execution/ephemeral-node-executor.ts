@@ -80,7 +80,6 @@ function assertCredentialsAllowUrl(
 			node,
 			credentialData: data,
 			url: toCheckedUrl(url, data.url),
-			// Stryker disable next-line ConditionalExpression: the URL of a credential is a string or missing
 			pinnedUrl: typeof data.url === 'string' ? data.url : undefined,
 		});
 	}
@@ -95,7 +94,6 @@ function assertCredentialsAllowUrl(
  * select a deployment. Any other URL stays as it is, so the check rejects it.
  */
 function requestUrlWithinPinnedUrl(url: string, pinnedUrl: unknown): string {
-	// Stryker disable next-line ConditionalExpression: URL.canParse also refuses a value that is not a string
 	if (typeof pinnedUrl !== 'string') return url;
 	if (!URL.canParse(url) || !URL.canParse(pinnedUrl)) return url;
 	const request = new URL(url);
@@ -471,7 +469,6 @@ export class EphemeralNodeExecutor {
 			tool.projectId,
 			tool.credentials ?? {},
 		);
-		// Stryker disable next-line ArrayDeclaration: a chat model node reads no input items
 		const parts = await this.buildEphemeralContextParts({ ...tool, credentials }, []);
 		await this.enforceRunPolicy(parts.node, tool.projectId);
 		const closeFunctions: CloseFunction[] = [];
@@ -482,7 +479,6 @@ export class EphemeralNodeExecutor {
 			parts.mode,
 			parts.runExecutionData,
 			0,
-			// Stryker disable next-line ArrayDeclaration: a chat model node reads no input items
 			[],
 			parts.inputData,
 			NodeConnectionTypes.AiLanguageModel,
@@ -776,7 +772,6 @@ export class EphemeralNodeExecutor {
 			const violations = findPolicyViolations(error);
 			return { ok: false, error: getErrorMessage(error), ...(violations && { violations }) };
 		} finally {
-			// Stryker disable next-line StringLiteral: only the log names the resource
 			await this.closeAll(closeFunctions, 'tool');
 		}
 	}
