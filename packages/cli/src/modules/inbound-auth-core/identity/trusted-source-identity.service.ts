@@ -401,7 +401,7 @@ export class TrustedSourceIdentityService extends IdentityService {
 		const { source } = verified;
 		const identity = source.config.identity;
 
-		const translated = translateClaims(verified.claims, identity.claimMapping, this.logger);
+		const translated = await translateClaims(verified.claims, identity.claimMapping, this.logger);
 
 		if (!translated.ok) return translated;
 

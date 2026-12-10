@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { CodexNodeNameRule, findNodeName } from './codex-node-name.js';
+import { ValidCodexFileRule } from './valid-codex-file.js';
+import { readNodeIdentity } from '../utils/index.js';
 
-const fixturesDir = mkdtempSync(join(tmpdir(), 'n8n-codex-node-name-'));
+const fixturesDir = mkdtempSync(join(tmpdir(), 'n8n-valid-codex-file-node-'));
 
 afterAll(() => {
 	rmSync(fixturesDir, { recursive: true, force: true });
@@ -20,7 +21,7 @@ let packageCount = 0;
  */
 function createPackage(
 	packageName: string,
-	nodes: string[],
+	nodes: unknown,
 	files: Record<string, string>,
 ): (relativePath: string) => string {
 	const packageDir = join(fixturesDir, `package-${++packageCount}`);
@@ -50,7 +51,6 @@ export class ${className} implements INodeType {
 		displayName: '${className}',
 		name: ${nameExpression},
 		group: ['transform'],
-		version: 1,
 		inputs: [],
 		outputs: ['main'],
 		properties: [],
@@ -67,7 +67,6 @@ class ${className} {
         this.description = {
             displayName: '${className}',
             name: '${name}',
-            version: 1,
             properties: [],
         };
     }
@@ -75,7 +74,8 @@ class ${className} {
 exports.${className} = ${className};
 `;
 
-const codex = (node?: string) => JSON.stringify(node === undefined ? {} : { node });
+const codex = (node?: string) =>
+	JSON.stringify({ node, nodeVersion: '1.0', codexVersion: '1.0', resources: {} });
 
 /**
  * The Luma package from a source checkout: an action node and a trigger,
@@ -120,7 +120,7 @@ function staleDistPackage(sourceCodex: string, distCodex: string) {
 
 const ruleTester = new RuleTester();
 
-ruleTester.run('codex-node-name', CodexNodeNameRule, {
+ruleTester.run('valid-codex-file: node', ValidCodexFileRule, {
 	valid: [
 		{
 			name: 'action node',
@@ -185,22 +185,6 @@ ruleTester.run('codex-node-name', CodexNodeNameRule, {
 				code,
 			};
 		})(),
-		(() => {
-			const code = codex('n8n-nodes-luma');
-			const file = createPackage(
-				'n8n-nodes-luma',
-				['dist/nodes/LumaTrigger/LumaTrigger.node.cjs'],
-				{
-					'dist/nodes/LumaTrigger/LumaTrigger.node.cjs': compiledNode('LumaTrigger', 'lumaTrigger'),
-					'dist/nodes/LumaTrigger/LumaTrigger.node.json': code,
-				},
-			);
-			return {
-				name: '.node.json next to a .cjs node, which n8n reads as .node.cjson',
-				filename: file('dist/nodes/LumaTrigger/LumaTrigger.node.json'),
-				code,
-			};
-		})(),
 		{
 			name: 'source codex judged by the source node when "dist" is stale',
 			...staleDistPackage('n8n-nodes-luma.luma', 'n8n-nodes-luma.oldLuma').source,
@@ -220,6 +204,30 @@ ruleTester.run('codex-node-name', CodexNodeNameRule, {
 				code,
 			};
 		})(),
+		(() => {
+			const code = codex('n8n-nodes-luma');
+			const file = createPackage('n8n-nodes-luma', 123, {
+				'nodes/Luma/Luma.node.ts': nodeSource('Luma', 'luma'),
+				'nodes/Luma/Luma.node.json': code,
+			});
+			return {
+				name: 'malformed non-array "n8n.nodes" does not crash',
+				filename: file('nodes/Luma/Luma.node.json'),
+				code,
+			};
+		})(),
+		(() => {
+			const code = codex('n8n-nodes-luma');
+			const file = createPackage('n8n-nodes-luma', 'dist/nodes/Luma/Luma.node.js', {
+				'nodes/Luma/Luma.node.ts': nodeSource('Luma', 'luma'),
+				'nodes/Luma/Luma.node.json': code,
+			});
+			return {
+				name: 'malformed string "n8n.nodes" does not crash',
+				filename: file('nodes/Luma/Luma.node.json'),
+				code,
+			};
+		})(),
 		{
 			name: 'unrelated JSON file',
 			filename: 'package.json',
@@ -227,6 +235,24 @@ ruleTester.run('codex-node-name', CodexNodeNameRule, {
 		},
 	],
 	invalid: [
+		(() => {
+			const code = codex('n8n-nodes-luma');
+			const file = createPackage(
+				'n8n-nodes-luma',
+				['dist/nodes/LumaTrigger/LumaTrigger.node.cjs'],
+				{
+					'dist/nodes/LumaTrigger/LumaTrigger.node.cjs': compiledNode('LumaTrigger', 'lumaTrigger'),
+					'dist/nodes/LumaTrigger/LumaTrigger.node.json': code,
+				},
+			);
+			return {
+				name: 'the codex of a .cjs node',
+				filename: file('dist/nodes/LumaTrigger/LumaTrigger.node.json'),
+				code,
+				errors: [{ messageId: 'wrongNode' as const }],
+				output: codex('n8n-nodes-luma.lumaTrigger'),
+			};
+		})(),
 		(() => {
 			const code = codex('n8n-nodes-luma');
 			const file = createPackage('n8n-nodes-luma', ['dist/nodes/Luma/Luma.node.js'], {
@@ -302,10 +328,10 @@ ruleTester.run('codex-node-name', CodexNodeNameRule, {
 			name: 'missing node field',
 			...lumaPackage(undefined, undefined).trigger,
 			errors: [{ messageId: 'missingNode', data: { expected: 'n8n-nodes-luma.lumaTrigger' } }],
-			output: '{"node": "n8n-nodes-luma.lumaTrigger"}',
+			output: `{"node": "n8n-nodes-luma.lumaTrigger",${codex().slice(1)}`,
 		},
 		(() => {
-			const code = '{"categories":["Development"]}';
+			const code = `${codex().slice(0, -1)},"categories":["Development"]}`;
 			const file = createPackage('n8n-nodes-luma', ['dist/nodes/Luma/Luma.node.js'], {
 				'nodes/Luma/Luma.node.ts': nodeSource('Luma', 'luma'),
 				'nodes/Luma/Luma.node.json': code,
@@ -315,11 +341,11 @@ ruleTester.run('codex-node-name', CodexNodeNameRule, {
 				filename: file('nodes/Luma/Luma.node.json'),
 				code,
 				errors: [{ messageId: 'missingNode' as const }],
-				output: '{"node": "n8n-nodes-luma.luma","categories":["Development"]}',
+				output: `{"node": "n8n-nodes-luma.luma",${code.slice(1)}`,
 			};
 		})(),
 		(() => {
-			const code = '{\n\t"categories": ["Development"]\n}\n';
+			const code = '{\n\t"nodeVersion": "1.0",\n\t"codexVersion": "1.0",\n\t"resources": {}\n}\n';
 			const file = createPackage('n8n-nodes-luma', ['dist/nodes/Luma/Luma.node.js'], {
 				'nodes/Luma/Luma.node.ts': nodeSource('Luma', 'luma'),
 				'nodes/Luma/Luma.node.json': code,
@@ -329,7 +355,8 @@ ruleTester.run('codex-node-name', CodexNodeNameRule, {
 				filename: file('nodes/Luma/Luma.node.json'),
 				code,
 				errors: [{ messageId: 'missingNode' as const }],
-				output: '{\n\t"node": "n8n-nodes-luma.luma",\n\t"categories": ["Development"]\n}\n',
+				output:
+					'{\n\t"node": "n8n-nodes-luma.luma",\n\t"nodeVersion": "1.0",\n\t"codexVersion": "1.0",\n\t"resources": {}\n}\n',
 			};
 		})(),
 		(() => {
@@ -358,15 +385,34 @@ ruleTester.run('codex-node-name', CodexNodeNameRule, {
 				output: null,
 			};
 		})(),
+		(() => {
+			const code = codex('n8n-nodes-luma');
+			const file = createPackage('n8n-nodes-luma', [123, null, 'dist/nodes/Luma/Luma.node.js'], {
+				'nodes/Luma/Luma.node.ts': nodeSource('Luma', 'luma'),
+				'nodes/Luma/Luma.node.json': code,
+			});
+			return {
+				name: 'non-string entries in "n8n.nodes" are ignored instead of crashing',
+				filename: file('nodes/Luma/Luma.node.json'),
+				code,
+				errors: [
+					{
+						messageId: 'wrongNode' as const,
+						data: { actual: 'n8n-nodes-luma', expected: 'n8n-nodes-luma.luma' },
+					},
+				],
+				output: codex('n8n-nodes-luma.luma'),
+			};
+		})(),
 	],
 });
 
-describe('findNodeName', () => {
+describe('readNodeIdentity', () => {
 	it('reads the description name, not the class name', () => {
 		const file = createPackage('n8n-nodes-luma', [], {
 			'LumaTrigger.node.ts': nodeSource('LumaTrigger', 'lumaTrigger'),
 		});
-		expect(findNodeName(file('LumaTrigger.node.ts'))).toBe('lumaTrigger');
+		expect(readNodeIdentity(file('LumaTrigger.node.ts')).name).toBe('lumaTrigger');
 	});
 
 	it('reads the name from a versioned node base description', () => {
@@ -380,7 +426,7 @@ describe('findNodeName', () => {
 				}
 			`,
 		});
-		expect(findNodeName(file('Luma.node.ts'))).toBe('luma');
+		expect(readNodeIdentity(file('Luma.node.ts')).name).toBe('luma');
 	});
 
 	it('ignores objects that are not a node description', () => {
@@ -390,6 +436,6 @@ describe('findNodeName', () => {
 				export class Luma { description = { displayName: 'Luma', name: 'luma', version: 1 }; }
 			`,
 		});
-		expect(findNodeName(file('Luma.node.ts'))).toBe('luma');
+		expect(readNodeIdentity(file('Luma.node.ts')).name).toBe('luma');
 	});
 });

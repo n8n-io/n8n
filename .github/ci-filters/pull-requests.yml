@@ -188,6 +188,7 @@ filters:
       - .github/ci-filters/**
       - .github/workflows/**
       - packages/packaging/**
+      - docker/docker-bake.hcl
       - .devcontainer/codespaces/*.mjs
       - OWNERS
       - .gitignore
