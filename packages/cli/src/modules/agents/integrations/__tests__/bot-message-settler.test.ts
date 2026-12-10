@@ -1,6 +1,6 @@
 import type { Message } from 'chat';
 
-import { BotMessageSettler } from '../bot-message-settler';
+import { BotMessageSettler, withEditedContent } from '../bot-message-settler';
 
 function botMessage(
 	text: string,
@@ -127,5 +127,68 @@ describe('BotMessageSettler', () => {
 
 		await expect(first).resolves.toBe(final);
 		await expect(second).resolves.toBe(final);
+	});
+});
+
+describe('withEditedContent', () => {
+	it('takes only the content from the edit and keeps everything else from the first post', () => {
+		const attachments = [{ type: 'file', name: 'report.csv' }];
+		const first = {
+			id: 'ts-1',
+			threadId: 'slack:C1:1.2',
+			text: 'Pulled',
+			formatted: { type: 'root', children: [] },
+			links: [],
+			isMention: true,
+			author: { userId: 'U_OTHER', isBot: true, isMe: false },
+			attachments,
+			raw: {
+				ts: 'ts-1',
+				channel: 'C1',
+				channel_type: 'channel',
+				thread_ts: '1.2',
+				n8nWorkspaceId: 'T1',
+				text: 'Pulled',
+			},
+		} as unknown as Message;
+		const formatted = { type: 'root', children: [{ type: 'paragraph', children: [] }] };
+		const links = [{ url: 'https://example.com' }];
+		const edited = {
+			id: 'ts-1',
+			threadId: 'slack:C1:1.2',
+			text: 'Pulled the numbers.',
+			formatted,
+			links,
+			attachments: [],
+			author: { userId: 'U_OTHER', isBot: true, isMe: false },
+			raw: {
+				ts: 'ts-1',
+				channel: 'C1',
+				text: 'Pulled the numbers.',
+				blocks: [{ type: 'markdown', text: 'Pulled the numbers.' }],
+				edited: { ts: 'ts-2' },
+			},
+		} as unknown as Message;
+
+		const result = withEditedContent(first, edited);
+
+		expect(result).toBe(first);
+		expect(result).toMatchObject({
+			text: 'Pulled the numbers.',
+			formatted,
+			links,
+			isMention: true,
+			attachments,
+			raw: {
+				ts: 'ts-1',
+				channel: 'C1',
+				channel_type: 'channel',
+				thread_ts: '1.2',
+				n8nWorkspaceId: 'T1',
+				text: 'Pulled the numbers.',
+				blocks: [{ type: 'markdown', text: 'Pulled the numbers.' }],
+				edited: { ts: 'ts-2' },
+			},
+		});
 	});
 });

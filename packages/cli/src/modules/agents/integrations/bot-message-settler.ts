@@ -1,3 +1,4 @@
+import { isRecord } from '@n8n/utils/is-record';
 import type { Message } from 'chat';
 
 /** Longest a message is held while its sender keeps editing it. */
@@ -94,6 +95,32 @@ export class BotMessageSettler {
 		entry.resolve(entry.latest);
 	}
 }
+
+/**
+ * The first post with the content of its newest edit.
+ *
+ * An edit event carries less than the post it edits (on Slack it lacks the
+ * workspace id the source adapter adds to the event, among others), so
+ * everything but the content stays as the first post had it: author, ids,
+ * origin fields, mention, attachments.
+ */
+export function withEditedContent(first: Message, edited: Message): Message {
+	if (edited === first) return first;
+	first.text = edited.text;
+	first.formatted = edited.formatted;
+	first.links = edited.links;
+	if (isRecord(first.raw) && isRecord(edited.raw)) {
+		const raw: Record<string, unknown> = { ...first.raw };
+		for (const key of EDITED_RAW_CONTENT_KEYS) {
+			if (key in edited.raw) raw[key] = edited.raw[key];
+		}
+		first.raw = raw;
+	}
+	return first;
+}
+
+/** Raw fields that hold a message's content, as opposed to where it came from. */
+const EDITED_RAW_CONTENT_KEYS = ['text', 'blocks', 'edited'] as const;
 
 function heldKey(message: Message): string {
 	return `${message.threadId}\u0000${message.id}`;

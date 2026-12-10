@@ -69,7 +69,7 @@ import {
 	type SuspensionHandlingResult,
 } from './agent-chat-stream-consumer';
 import { AgentOutboundFiles } from './agent-outbound-files.service';
-import { BotMessageSettler } from './bot-message-settler';
+import { BotMessageSettler, withEditedContent } from './bot-message-settler';
 import { buildSuspendCardPayload } from './agent-chat-suspension-cards';
 import { CallbackStore, type CallbackMetadata } from './callback-store';
 import type { ComponentMapper, ShortenCallback } from './component-mapper';
@@ -596,12 +596,10 @@ export class AgentChatBridge {
 		if (!this.botMessageSettler || message.author.isBot !== true || message.author.isMe) {
 			return message;
 		}
-		const settled = await this.botMessageSettler.settle(message);
-		// Edits arrive without mention detection, which ran on the original post.
-		if (settled && settled !== message) {
-			settled.isMention = settled.isMention || message.isMention;
-		}
-		return settled;
+		const latest = await this.botMessageSettler.settle(message);
+		// The edit event lacks fields the first post carried (workspace id,
+		// mention detection), so only its content is taken.
+		return latest && withEditedContent(message, latest);
 	}
 
 	/** Releases what this bridge holds in memory. Called when the connection closes. */

@@ -4441,6 +4441,63 @@ describe('AgentChatBridge — Slack thread history', () => {
 			expect(agentExecutor.captured[0].modelMessage).toContain(fullReply);
 		});
 
+		it('keeps the origin of the first post, which the edit event lacks', async () => {
+			const { bot, handlers } = makeBot();
+			const queue = mock<AgentMessageQueueService>();
+			queue.enqueue.mockResolvedValue({
+				status: 'accepted',
+				item: mock<AgentMessageQueue>({ messageId: 'message-1' }),
+			});
+			Container.set(AgentMessageRepository, mock<AgentMessageRepository>());
+			new AgentChatBridge(
+				bot as unknown as ChatBotLike,
+				'agent-1',
+				makeAgentExecutor([{ type: 'finish', finishReason: 'stop' }]) as never,
+				componentMapper,
+				logger,
+				'project-1',
+				slackIntegration,
+				undefined,
+				undefined,
+				queue,
+			);
+			const thread = {
+				...makeThread('slack:C123:1779466577.518139', {
+					decodeThreadId: vi
+						.fn()
+						.mockReturnValue({ channel: 'C123', threadTs: '1779466577.518139' }),
+				} as unknown as FakeThread['adapter']),
+				isDM: false,
+				channel: { fetchMetadata: vi.fn().mockResolvedValue({ name: 'marketing' }) },
+			};
+			const firstPost = {
+				...botMessage('Pulled'),
+				raw: { ...botMessage('Pulled').raw, n8nWorkspaceId: 'T1' },
+			};
+
+			const turn = handlers.subscribed!(thread, firstPost);
+			// Slack's edit event has no workspace id: the source adapter adds it to the
+			// top-level event only.
+			await handlers.updated!(thread, botMessage(fullReply));
+			await vi.advanceTimersByTimeAsync(4_000);
+			await turn;
+
+			expect(queue.enqueue).toHaveBeenCalledOnce();
+			expect(queue.enqueue).toHaveBeenCalledWith(
+				expect.objectContaining({
+					payload: expect.objectContaining({
+						message: expect.stringContaining(fullReply),
+						integrationOrigin: {
+							type: 'slack',
+							workspaceId: 'T1',
+							conversationKind: 'channel',
+							channelId: 'C123',
+						},
+					}),
+				}),
+			);
+		});
+
 		it('keeps a mention detected on the first post', async () => {
 			const { handlers, thread, agentExecutor } = setup();
 
