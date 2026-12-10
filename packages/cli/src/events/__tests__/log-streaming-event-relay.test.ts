@@ -1,5 +1,4 @@
 import { EventService } from '@n8n/backend-services';
-import type { AgentsConfig } from '@n8n/config';
 import { GLOBAL_OWNER_ROLE, type IWorkflowDb, type Person, type UserRepository } from '@n8n/db';
 import type { InstanceSettings } from 'n8n-core';
 import type { INode, IRun, IWorkflowBase, RelatedAgentRun } from 'n8n-workflow';
@@ -16,14 +15,7 @@ describe('LogStreamingEventRelay', () => {
 	const hostId = 'host-xyz';
 	const instanceSettings = mock<InstanceSettings>({ hostId });
 	const userRepository = mock<UserRepository>();
-	const agentsConfig = mock<AgentsConfig>({ serviceAccountsEnabled: true });
-	new LogStreamingEventRelay(
-		eventService,
-		eventBus,
-		instanceSettings,
-		userRepository,
-		agentsConfig,
-	).init();
+	new LogStreamingEventRelay(eventService, eventBus, instanceSettings, userRepository).init();
 
 	afterEach(() => {
 		vi.clearAllMocks();
@@ -158,6 +150,101 @@ describe('LogStreamingEventRelay', () => {
 
 					const [{ payload: sent }] = eventBus.sendAuditEvent.mock.calls[0];
 					expect(sent).not.toHaveProperty('loginId');
+				},
+			);
+		});
+
+		describe('source on workflow lifecycle events', () => {
+			const user = { id: '123' };
+			const workflow = mock<IWorkflowDb>({ id: 'wf123', name: 'Test Workflow' });
+
+			const cases = [
+				{
+					event: 'workflow-created',
+					auditName: 'n8n.audit.workflow.created',
+					payload: {
+						user,
+						workflow,
+						publicApi: false,
+						projectId: 'proj123',
+						projectType: 'personal',
+					},
+				},
+				{
+					event: 'workflow-saved',
+					auditName: 'n8n.audit.workflow.updated',
+					payload: { user, workflow, publicApi: false },
+				},
+				{
+					event: 'workflow-activated',
+					auditName: 'n8n.audit.workflow.activated',
+					payload: { user, workflowId: 'wf123', workflow, publicApi: false },
+				},
+				{
+					event: 'workflow-deactivated',
+					auditName: 'n8n.audit.workflow.deactivated',
+					payload: {
+						user,
+						workflowId: 'wf123',
+						workflow,
+						publicApi: false,
+						deactivatedVersionId: 'v1',
+					},
+				},
+				{
+					event: 'workflow-archived',
+					auditName: 'n8n.audit.workflow.archived',
+					payload: { user, workflowId: 'wf123', publicApi: false },
+				},
+				{
+					event: 'workflow-unarchived',
+					auditName: 'n8n.audit.workflow.unarchived',
+					payload: { user, workflowId: 'wf123', publicApi: false },
+				},
+				{
+					event: 'workflow-version-updated',
+					auditName: 'n8n.audit.workflow.version.updated',
+					payload: {
+						user,
+						workflowId: 'wf123',
+						workflowName: 'Test Workflow',
+						versionId: 'v1',
+						versionName: 'Release',
+					},
+				},
+			] as const;
+
+			it.each(cases)(
+				'should report an Assistant change on `$event` as source `assistant`',
+				({ event, auditName, payload }) => {
+					eventService.emit(event, { ...payload, source: 'n8n-ai' });
+
+					expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+						eventName: auditName,
+						payload: expect.objectContaining({ userId: '123', source: 'assistant' }),
+					});
+				},
+			);
+
+			it.each(cases)(
+				'should pass other sources through unchanged on `$event`',
+				({ event, auditName, payload }) => {
+					eventService.emit(event, { ...payload, source: 'n8n-mcp' });
+
+					expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+						eventName: auditName,
+						payload: expect.objectContaining({ userId: '123', source: 'n8n-mcp' }),
+					});
+				},
+			);
+
+			it.each(cases)(
+				'should omit the source key on `$event` when none is set',
+				({ event, payload }) => {
+					eventService.emit(event, payload);
+
+					const [{ payload: sent }] = eventBus.sendAuditEvent.mock.calls[0];
+					expect(sent).not.toHaveProperty('source');
 				},
 			);
 		});
@@ -917,6 +1004,7 @@ describe('LogStreamingEventRelay', () => {
 			const agentFields = {
 				agentId: 'agent-1',
 				agentServiceAccountId: 'sa-1',
+				agentRunId: 'run-1',
 				agentRunUserId: 'user-1',
 				delegatingAgentId: 'agent-0',
 			};
@@ -1034,22 +1122,6 @@ describe('LogStreamingEventRelay', () => {
 					mode: 'manual',
 					parentAgentRun: markerWithoutAccount,
 				});
-
-				expect(sentPayload()).not.toHaveProperty('agentId');
-			});
-
-			it('adds no agent fields when agent service accounts are off, also for a stored marker', () => {
-				agentsConfig.serviceAccountsEnabled = false;
-				try {
-					eventService.emit('workflow-pre-execute', {
-						executionId: 'exec-1',
-						data: toolWorkflow,
-						mode: 'manual',
-						parentAgentRun,
-					});
-				} finally {
-					agentsConfig.serviceAccountsEnabled = true;
-				}
 
 				expect(sentPayload()).not.toHaveProperty('agentId');
 			});
@@ -1356,6 +1428,37 @@ describe('LogStreamingEventRelay', () => {
 			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
 				eventName: 'n8n.audit.user.deleted',
 				payload: { userId: null, source: 'scim', targetUserId: '456' },
+			});
+		});
+
+		it('should log on `service-account-created` event with the admin and the account', () => {
+			eventService.emit('service-account-created', {
+				user: {
+					id: '123',
+					email: 'john@n8n.io',
+					firstName: 'John',
+					lastName: 'Doe',
+					role: { slug: 'global:admin' },
+				},
+				serviceAccountId: 'sa-1',
+				serviceAccountName: 'Deploy bot',
+				role: 'global:member',
+				clientId: 'client-1',
+			});
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.service-account.created',
+				payload: {
+					userId: '123',
+					_email: 'john@n8n.io',
+					_firstName: 'John',
+					_lastName: 'Doe',
+					globalRole: 'global:admin',
+					serviceAccountId: 'sa-1',
+					serviceAccountName: 'Deploy bot',
+					role: 'global:member',
+					clientId: 'client-1',
+				},
 			});
 		});
 

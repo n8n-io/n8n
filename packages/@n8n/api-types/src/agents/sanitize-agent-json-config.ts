@@ -178,10 +178,8 @@ function stripUnknownSchemaFields(value: unknown, schema: z.ZodTypeAny): unknown
 
 		const sanitized: Record<string, unknown> = {};
 		for (const [key, entryValue] of Object.entries(value)) {
-			const childSchema: z.ZodTypeAny | undefined = schema.shape[key];
-			if (childSchema !== undefined) {
-				sanitized[key] = stripUnknownSchemaFields(entryValue, childSchema);
-			}
+			if (!Object.hasOwn(schema.shape, key)) continue;
+			sanitized[key] = stripUnknownSchemaFields(entryValue, schema.shape[key]);
 		}
 		return sanitized;
 	}

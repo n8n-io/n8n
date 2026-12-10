@@ -1,4 +1,5 @@
-import { computed, type ComputedRef, type Ref } from 'vue';
+import { computed, watch, type ComputedRef, type Ref } from 'vue';
+import isEqual from 'lodash/isEqual';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useToast } from '@n8n/composables/useToast';
@@ -30,7 +31,7 @@ import {
 	AGENT_SKILL_MODAL_KEY,
 } from '../constants';
 import { isSkillNameTakenError, normalizeAgentSkillForSave } from '../utils/agentSkill';
-import { hitlConfigurationUpdates } from '../utils/hitlConfiguration';
+import { hitlConfigurationUpdates, hitlToolKey } from '../utils/hitlConfiguration';
 import { withToolGuardrails } from '../utils/guardrails';
 import { useAgentApprovalDestinationsEnabled } from './useAgentApprovalDestinationsEnabled';
 import type { ToolOpenTarget, ToolPickerMode } from '../components/AgentCapabilitiesSection.types';
@@ -42,6 +43,7 @@ import type {
 	AgentJsonMcpServerConfig,
 	AgentJsonToolConfig,
 	AgentSkill,
+	WorkflowToolRef,
 } from '../types';
 
 /**
@@ -169,6 +171,20 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 	const approvalDestinationsEnabled = useAgentApprovalDestinationsEnabled();
 	const { showError, showMessage } = useToast();
 	const { projectName } = useAgentProjectBreadcrumb(computed(() => projectId.value));
+
+	let pickerWorkflowDraft: { original?: WorkflowToolRef; draft: WorkflowToolRef } | undefined;
+	const workflowEditDrafts = new Map<
+		string,
+		{ original: WorkflowToolRef; draft: WorkflowToolRef }
+	>();
+	watch(
+		[projectId, agentId],
+		() => {
+			pickerWorkflowDraft = undefined;
+			workflowEditDrafts.clear();
+		},
+		{ flush: 'sync' },
+	);
 
 	// Agents keep their skills in the skills module. Inline agents keep them in the node.
 	const skillRefsEnabled = computed(() => !localSkills);
@@ -298,6 +314,15 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 				agentId: targetAgentId,
 				supportsToolApproval,
 				approvalContext: hitlContext(),
+				takeWorkflowToolDraft: () => {
+					if (mode !== 'workflows' || !isCurrent()) return;
+					const draft = pickerWorkflowDraft;
+					pickerWorkflowDraft = undefined;
+					return draft;
+				},
+				onWorkflowPublishHelpAccepted: (draft: WorkflowToolRef, original?: WorkflowToolRef) => {
+					if (isCurrent()) pickerWorkflowDraft = { original, draft };
+				},
 				...(toolGuardrailsEnabled.value && { guardrails: toolGuardrailsWiring(targetAgentId) }),
 				onConfirm: (payload: {
 					tools?: AgentJsonToolConfig[];
@@ -340,6 +365,9 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 		const tool = toolIndex >= 0 ? tools[toolIndex] : undefined;
 		if (tool) {
 			const customTool = tool.type === 'custom' ? getCustomTool(tool.id) : undefined;
+			const workflowDraftKey = tool.type === 'workflow' ? hitlToolKey(tool) : undefined;
+			const workflowDraft = workflowDraftKey ? workflowEditDrafts.get(workflowDraftKey) : undefined;
+			if (workflowDraftKey) workflowEditDrafts.delete(workflowDraftKey);
 
 			telemetry?.trackOpenedToolFromList?.(tool.type);
 
@@ -347,6 +375,14 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 				name: AGENT_TOOL_CONFIG_MODAL_KEY,
 				data: {
 					toolRef: tool,
+					...(workflowDraft && isEqual(workflowDraft.original, tool)
+						? { draftToolRef: workflowDraft.draft }
+						: {}),
+					...(tool.type === 'workflow' && {
+						onWorkflowPublishHelpAccepted: (draft: WorkflowToolRef) => {
+							if (isCurrent()) workflowEditDrafts.set(hitlToolKey(tool), { original: tool, draft });
+						},
+					}),
 					customTool,
 					projectId: projectId.value,
 					agentId: agentId.value,

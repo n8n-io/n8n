@@ -707,6 +707,21 @@ describe('PromotionPreviewView', () => {
 		expect(getByTestId('promotion-preview-tree')).toBeInTheDocument();
 	});
 
+	it('should keep the changes and show the reason when the server rejects a refresh', async () => {
+		const { getByTestId } = await render();
+		vi.mocked(api.getPromotionPreview).mockRejectedValueOnce(
+			new ResponseError('Invalid workflow ids in package: daily<draft>', { httpStatusCode: 400 }),
+		);
+
+		await userEvent.click(getByTestId('promotion-preview-refresh'));
+		await waitAllPromises();
+
+		expect(getByTestId('promotion-preview-refresh-failed')).toHaveTextContent(
+			'Invalid workflow ids in package: daily<draft>',
+		);
+		expect(getByTestId('promotion-preview-tree')).toBeInTheDocument();
+	});
+
 	describe('with an open review', () => {
 		const blocked = (viewerCanRead: boolean) =>
 			billingPreview({
@@ -773,6 +788,17 @@ describe('PromotionPreviewView', () => {
 		// "Nothing to promote" could be out of date, so the page asks for a retry.
 		expect(getByTestId('promotion-preview-error')).toHaveTextContent("Couldn't load the changes");
 		expect(getByTestId('promotion-preview-tabs')).toHaveTextContent(/^Changes$/);
+	});
+
+	it('should show the reason as plain text when the server rejects the preview', async () => {
+		vi.mocked(api.getPromotionPreview).mockRejectedValueOnce(
+			new ResponseError('Invalid workflow ids in package: daily<draft>', { httpStatusCode: 400 }),
+		);
+		const { getByTestId } = await render();
+
+		expect(getByTestId('promotion-preview-error')).toHaveTextContent(
+			'Invalid workflow ids in package: daily<draft>',
+		);
 	});
 
 	it('should promote the selection to a branch that has no commit yet, then go back to the project', async () => {
@@ -1621,13 +1647,14 @@ describe('PromotionPreviewView', () => {
 					missingDependencies: [otherProjectCredential, outsideAccessWorkflow, personalCredential],
 				}),
 			);
-			const { getAllByTestId, getByRole, queryByText } = await render();
+			const { getAllByTestId, getByRole, getByTestId } = await render();
 
 			// Only "Weekly KPI report" (w3) uses "Personal Gmail".
 			await userEvent.click(treeRow(getAllByTestId, 'workflow:w3').getByRole('checkbox'));
 			expect(getByRole('tab', { name: /Issues/ })).toHaveTextContent(/^Issues\s*2$/);
 			await userEvent.click(getByRole('tab', { name: /Issues/ }));
-			expect(queryByText('Personal Gmail')).not.toBeInTheDocument();
+			// The tree still lists the credential as a locked row. The Issues tab does not.
+			expect(getByTestId('promotion-preview-blockers')).not.toHaveTextContent('Personal Gmail');
 			expect(
 				cells(
 					section(getAllByTestId, 'Outside your access (1)').getByRole('row', {

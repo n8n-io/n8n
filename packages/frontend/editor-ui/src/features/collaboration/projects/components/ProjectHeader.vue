@@ -94,7 +94,18 @@ const headerIcon = computed((): IconOrEmoji => {
 	}
 });
 
-const homeProject = computed(() => projectsStore.currentProject ?? projectsStore.personalProject);
+// On a project route, wait for that project to load instead of falling back to the personal
+// project or a stale project from the previous route.
+const homeProject = computed(() => {
+	const routeProjectId =
+		typeof route?.params?.projectId === 'string' ? route.params.projectId : undefined;
+	if (routeProjectId) {
+		return projectsStore.currentProject?.id === routeProjectId
+			? projectsStore.currentProject
+			: null;
+	}
+	return projectsStore.currentProject ?? projectsStore.personalProject;
+});
 
 const { canCreate: canCreateAgent } = useAgentPermissions(() => homeProject.value?.id);
 
@@ -335,6 +346,14 @@ const menu = computed(() => {
 		});
 	}
 
+	if (settingsStore.isAgentsEnabled && selectedMainButtonType.value !== ACTION_TYPES.AGENT) {
+		items.push({
+			value: ACTION_TYPES.AGENT,
+			label: i18n.baseText('projects.header.create.agent'),
+			disabled: createAgentButton.value.disabled,
+		});
+	}
+
 	// Add credential to menu if it's not the main button
 	if (selectedMainButtonType.value !== ACTION_TYPES.CREDENTIAL) {
 		items.push({
@@ -380,14 +399,6 @@ const menu = computed(() => {
 			disabled:
 				sourceControlStore.preferences.branchReadOnly ||
 				!getResourcePermissions(homeProject.value?.scopes)?.dataTable?.create,
-		});
-	}
-
-	if (settingsStore.isAgentsEnabled && selectedMainButtonType.value !== ACTION_TYPES.AGENT) {
-		items.push({
-			value: ACTION_TYPES.AGENT,
-			label: i18n.baseText('projects.header.create.agent'),
-			disabled: createAgentButton.value.disabled,
 		});
 	}
 

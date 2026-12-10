@@ -510,7 +510,7 @@ export class CredentialsPublicController {
 	@ApiTags(['Credential'])
 	@ApiResponse(200, CredentialSchemaPublicDto)
 	@ApiErrorResponse(404)
-	async getCredentialType(
+	async getCredentialSchema(
 		_req: AuthenticatedRequest,
 		_res: Response,
 		@Param('credentialTypeName', credentialTypeNameParamSchema) credentialTypeName: string,

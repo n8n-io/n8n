@@ -56,6 +56,7 @@ describe('AgentKnowledgeController route access scopes', () => {
 	it.each([
 		['listFiles', 'agent:read'],
 		['uploadFiles', 'agent:update'],
+		['getFileContent', 'agent:read'],
 		['deleteFile', 'agent:update'],
 	])('%s uses %s', (handlerName, scope) => {
 		expect(routes.get(handlerName)?.accessScope?.scope).toBe(scope);
@@ -427,6 +428,15 @@ describe('AgentKnowledgeController knowledge base gating', () => {
 			),
 		).rejects.toThrow(NotFoundError);
 		await expect(
+			controller.getFileContent(
+				{ params: { projectId: 'project-1' } } as never,
+				undefined as never,
+				'project-1',
+				'agent-1',
+				'file-1',
+			),
+		).rejects.toThrow(NotFoundError);
+		await expect(
 			controller.deleteFile(
 				{ params: { projectId: 'project-1' } } as never,
 				undefined as never,
@@ -437,6 +447,7 @@ describe('AgentKnowledgeController knowledge base gating', () => {
 		).rejects.toThrow(NotFoundError);
 		expect(agentKnowledgeService.listFiles).not.toHaveBeenCalled();
 		expect(agentKnowledgeService.uploadFiles).not.toHaveBeenCalled();
+		expect(agentKnowledgeService.readFileContent).not.toHaveBeenCalled();
 		expect(agentKnowledgeService.deleteFile).not.toHaveBeenCalled();
 	});
 });
