@@ -424,7 +424,11 @@ describe('Linking a project to its own Promote environment', () => {
 			{ status: 404, send: async () => await link(ownPromote.id, 'doesNotExist') },
 			{ status: 404, send: async () => await link(uuidv7(), billing.id) },
 			{ status: 409, send: async () => await link(ownPromote.id, orders.id) },
-			{ status: 409, send: async () => await link(otherPromote.id, billing.id) },
+			{
+				status: 409,
+				message: /already has a linked project/,
+				send: async () => await link(otherPromote.id, billing.id),
+			},
 			{
 				status: 403,
 				send: async () => {
@@ -439,9 +443,10 @@ describe('Linking a project to its own Promote environment', () => {
 				},
 			},
 		];
-		for (const { status, send } of refusals) {
-			const response = await send();
-			expect(response.status, JSON.stringify(response.body)).toBe(status);
+		for (const refusal of refusals) {
+			const response = await refusal.send();
+			expect(response.status, JSON.stringify(response.body)).toBe(refusal.status);
+			if (refusal.message) expect(response.body.message).toMatch(refusal.message);
 		}
 
 		expect(await head()).toBe(before);
@@ -476,6 +481,9 @@ describe('Linking a project to its own Promote environment', () => {
 		await release();
 
 		expect(response.status).toBe(423);
+		expect(response.body.message).toMatch(
+			/^Another promotion operation is running for this environment\./,
+		);
 		expect(response.body.message).not.toMatch(/instance Promote environment/);
 		expect(await head()).toBe(before);
 		expect(await linkRows()).toEqual([]);

@@ -15,6 +15,7 @@ import { mkdtempSync } from 'node:fs';
 import { mkdtemp, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { v7 as uuidv7 } from 'uuid';
 import type { MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
@@ -322,9 +323,9 @@ describe('Linking a project to its own Apply environment', () => {
 
 		await pushPackage(repositoryB, [orders.id, billing.id]);
 
-		const read = await repositoryProject(ownApply.id);
 		const response = await link(ownApply.id, orders.id);
-		expect([read.status, response.status]).toEqual([400, 400]);
+		const read = await repositoryProject(ownApply.id);
+		expect([response.status, read.status]).toEqual([400, 400]);
 		expect(read.body.message).toMatch(SEVERAL_PROJECTS);
 		expect(response.body.message).toMatch(SEVERAL_PROJECTS);
 		expect(await linkRows()).toEqual([]);
@@ -348,6 +349,16 @@ describe('Linking a project to its own Apply environment', () => {
 			status: 400,
 			message: /^Could not complete the Git operation/,
 			cause: async () => {
+				await rename(repositoryB.bareDir, `${repositoryB.bareDir}.offline`);
+				return async () => await rename(`${repositoryB.bareDir}.offline`, repositoryB.bareDir);
+			},
+		},
+		{
+			case: 'the repository cannot be reached, and n8n has a checkout of it',
+			status: 400,
+			message: /^Could not complete the Git operation/,
+			cause: async () => {
+				expect((await repositoryProject(ownApply.id)).status).toBe(200);
 				await rename(repositoryB.bareDir, `${repositoryB.bareDir}.offline`);
 				return async () => await rename(`${repositoryB.bareDir}.offline`, repositoryB.bareDir);
 			},
@@ -392,6 +403,7 @@ describe('Linking a project to its own Apply environment', () => {
 			await link(secondApply.id, (await createTeamProject('Returns', owner)).id),
 			await repositoryProject(instanceApply.id),
 			await repositoryProject(ownPromote.id),
+			await repositoryProject(uuidv7()),
 		];
 		await rename(`${repositoryB.bareDir}.offline`, repositoryB.bareDir);
 
@@ -401,6 +413,7 @@ describe('Linking a project to its own Apply environment', () => {
 			{ status: 409, message: expect.stringMatching(/already has a linked project/) },
 			{ status: 400, message: expect.stringMatching(/project Apply environment/) },
 			{ status: 400, message: 'The promotion environment is for promote, not apply' },
+			{ status: 404, message: 'Promotion environment not found' },
 		]);
 		expect(await linkRows()).toEqual(rowsBefore);
 		expect(linkedEvents()).toEqual([]);
