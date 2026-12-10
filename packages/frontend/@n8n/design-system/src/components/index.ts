@@ -107,6 +107,18 @@ export { default as N8nInput } from './N8nInput';
 export { default as N8nInputLabel } from './N8nInputLabel';
 export { default as N8nInputNumber } from './N8nInputNumber';
 export type * from './N8nInputNumber/InputNumber.types';
+export { N8nItem, N8nItemGroup } from './N8nItem';
+export type {
+	ItemActionsVisibility,
+	ItemGroupDivider,
+	ItemGroupElement,
+	ItemGroupProps,
+	ItemGroupSlots,
+	ItemOrientation,
+	ItemProps,
+	ItemSize,
+	ItemSlots,
+} from './N8nItem';
 export { default as N8nLink } from './N8nLink';
 export { N8nListbox, N8nListboxItem } from './N8nListbox';
 export type {

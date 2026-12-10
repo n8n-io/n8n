@@ -1,0 +1,235 @@
+<script setup lang="ts">
+import { useResizeObserver } from '@vueuse/core';
+import { computed, inject, ref, watch } from 'vue';
+
+import type { ItemProps, ItemSlots } from './Item.types';
+import { itemGroupContextKey } from './ItemGroup.context';
+import N8nText from '../N8nText';
+import N8nTooltip from '../N8nTooltip';
+
+defineOptions({ name: 'N8nItem' });
+
+const props = withDefaults(defineProps<ItemProps>(), {
+	title: undefined,
+	description: undefined,
+	descriptionLines: 2,
+	orientation: 'horizontal',
+	size: 'medium',
+	actionsVisibility: 'always',
+});
+
+const slots = defineSlots<ItemSlots>();
+
+/** The title keeps one type style in every item, so rows in a group read as one list. */
+const titleTextProps = { bold: true, color: 'text-dark' } as const;
+
+/** The description keeps one type style in every item, so rows in a group read as one list. */
+const descriptionTextProps = { color: 'text-light' } as const;
+
+const group = inject(itemGroupContextKey, null);
+const tag = computed(() => (group?.as.value === 'ul' ? 'li' : 'div'));
+
+const hasTitle = computed(() => Boolean(slots.title ?? props.title));
+const hasDescription = computed(() => Boolean(slots.description ?? props.description));
+const hasContent = computed(() => hasTitle.value || hasDescription.value);
+
+const descriptionLines = computed(() => Math.min(Math.max(props.descriptionLines, 1), 3));
+
+const descriptionRef = ref<HTMLElement>();
+const isDescriptionTruncated = ref(false);
+const descriptionText = ref('');
+
+function measureDescription() {
+	const el = descriptionRef.value;
+	descriptionText.value = props.description ?? el?.textContent?.trim() ?? '';
+	/** Line clamp keeps clientHeight at N lines. The 1px tolerance covers sub-pixel rounding. */
+	isDescriptionTruncated.value = el ? el.scrollHeight - el.clientHeight > 1 : false;
+}
+
+useResizeObserver(descriptionRef, measureDescription);
+
+watch(() => [descriptionRef.value, props.description, descriptionLines.value], measureDescription, {
+	flush: 'post',
+	immediate: true,
+});
+</script>
+
+<template>
+	<component
+		:is="tag"
+		:class="[$style.item, $style[orientation], $style[size]]"
+		:data-orientation="orientation"
+		data-item
+	>
+		<slot v-if="slots.default" />
+		<template v-else>
+			<div v-if="slots.media" :class="$style.media" data-test-id="item-media">
+				<slot name="media" />
+			</div>
+			<div v-if="hasContent" :class="$style.content">
+				<div v-if="hasTitle" :class="$style.title" data-item-title data-test-id="item-title">
+					<slot name="title">
+						<N8nText v-bind="titleTextProps">{{ title }}</N8nText>
+					</slot>
+				</div>
+				<N8nTooltip
+					v-if="hasDescription"
+					:content="descriptionText"
+					:disabled="!isDescriptionTruncated"
+					placement="top"
+				>
+					<div
+						ref="descriptionRef"
+						:class="$style.description"
+						:style="{ '--item--description-lines': descriptionLines }"
+						data-test-id="item-description"
+					>
+						<slot name="description">
+							<N8nText v-bind="descriptionTextProps">{{ description }}</N8nText>
+						</slot>
+					</div>
+				</N8nTooltip>
+			</div>
+			<div
+				v-if="slots.actions"
+				:class="[$style.actions, { [$style.actionsOnHover]: actionsVisibility === 'hover' }]"
+				:data-visibility="actionsVisibility"
+				data-test-id="item-actions"
+			>
+				<slot name="actions" />
+			</div>
+		</template>
+	</component>
+</template>
+
+<style lang="scss" module>
+@use '../../css/mixins/utils';
+
+.item {
+	position: relative;
+	display: flex;
+	width: 100%;
+	box-sizing: border-box;
+	padding-inline: var(--n8n-item--spacing-inline, var(--spacing--sm));
+	transition: background-color 0.1s ease-in-out;
+}
+
+.horizontal {
+	flex-direction: row;
+	align-items: center;
+	column-gap: var(--n8n-item--spacing-inline, var(--spacing--sm));
+}
+
+.vertical {
+	flex-direction: column;
+	gap: var(--spacing--4xs);
+	padding-block-end: var(--spacing--sm);
+}
+
+.medium.horizontal {
+	min-height: var(--height--4xl);
+}
+
+.small.horizontal {
+	min-height: var(--height--2xl);
+}
+
+.media {
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--text-color--subtle);
+}
+
+.content {
+	display: flex;
+	flex-direction: column;
+	gap: 0;
+	flex: 1 0 0;
+	min-width: 0;
+	padding-block: var(--spacing--xs);
+}
+
+.small .content {
+	padding-block: var(--spacing--2xs);
+}
+
+.vertical .content {
+	flex: 0 0 auto;
+}
+
+.title {
+	display: block;
+	@include utils.utils-ellipsis;
+}
+
+.description {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: var(--item--description-lines, 2);
+	overflow: hidden;
+	/* An unbreakable value (an ID, a URL) would otherwise run past the box and get clipped. */
+	overflow-wrap: anywhere;
+}
+
+.actions {
+	/* Actions sit above the stretched title target, so their clicks never reach it. */
+	position: relative;
+	z-index: 1;
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	min-width: 0;
+}
+
+.horizontal .actions {
+	flex: 0 0 var(--n8n-item--actions-width, auto);
+	max-width: var(--n8n-item--actions-max-width, 50%);
+}
+
+.vertical .actions {
+	width: 100%;
+	justify-content: flex-start;
+}
+
+.actionsOnHover {
+	opacity: 0;
+	transition: opacity 0.1s ease-in-out;
+}
+
+.item:hover .actionsOnHover,
+.item:focus-within .actionsOnHover {
+	opacity: 1;
+}
+
+/*
+ * Stretched target: a link or a button in the title covers the whole item, so a click anywhere
+ * on the item activates it. The item itself gets no role, tabindex or key handler.
+ */
+.title :is(a[href], button) {
+	all: unset;
+	cursor: pointer;
+
+	&::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+	}
+}
+
+.item:has(.title :is(a[href], button)) {
+	&:hover {
+		background-color: var(--background--hover);
+	}
+
+	&:active {
+		background-color: var(--background--active);
+	}
+
+	&:has(.title :is(a[href], button):focus-visible) {
+		outline: var(--focus--border-width, 2px) solid var(--focus--border-color);
+		outline-offset: calc(-1 * var(--focus--border-width, 2px));
+	}
+}
+</style>
