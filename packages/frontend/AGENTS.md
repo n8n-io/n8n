@@ -21,6 +21,11 @@ Skills are in `.agents/skills/<name>`. Load a skill when the task matches:
 - `experiments`: you add, change or remove an experiment or a PostHog feature flag in `editor-ui`.
 - `agent-design-language`: you change the Agent Builder UI.
 - `telemetry`: you add or change a telemetry event.
+- `frontend-architecture`: in `editor-ui` or a module frontend, you add a component, view, composable, store or API file,
+  or you add state, a request or a feature that a user can see to an existing frontend file.
+  Load it before you change the code, also when the request does not mention structure.
+  Do not load it for a local fix that keeps the current structure, a styling change, a copy change or a rename.
+  It tells how to split code into render, entity composables and utils, and what to do when a task adds a feature to a large file.
 - `unit-testing`: you fix a bug, or you add or change logic in a composable, store, component or API file.
   Load it before you change the code, also when the request does not mention tests.
 
