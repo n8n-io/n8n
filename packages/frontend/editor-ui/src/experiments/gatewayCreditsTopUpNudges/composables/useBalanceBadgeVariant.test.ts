@@ -1,14 +1,6 @@
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
-import {
-	computed,
-	nextTick,
-	ref,
-	toValue,
-	type ComponentPublicInstance,
-	type Ref,
-	type ShallowRef,
-} from 'vue';
+import { computed, nextTick, ref, toValue, type ComponentPublicInstance, type Ref } from 'vue';
 import { useElementVisibility } from '@vueuse/core';
 import { mock } from 'vitest-mock-extended';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
@@ -38,7 +30,9 @@ describe('useBalanceBadgeVariant', () => {
 		// Like the real one: a row that is not rendered is not visible.
 		vi.mocked(useElementVisibility).mockImplementation(
 			(target) =>
-				computed(() => !!toValue(target) && isRowVisible.value) as unknown as ShallowRef<boolean>,
+				computed(() => !!toValue(target) && isRowVisible.value) as unknown as ReturnType<
+					typeof useElementVisibility
+				>,
 		);
 		setActivePinia(createTestingPinia({ stubActions: false }));
 		mockedStore(usePostHog).getVariant.mockReturnValue('variant');
