@@ -11,6 +11,7 @@ import {
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import { useToast } from '@n8n/composables/useToast';
 import {
+	N8nBadge,
 	N8nButton,
 	N8nCheckbox,
 	N8nFormInput,
@@ -22,6 +23,7 @@ import {
 	N8nSettingsRowGroup,
 	N8nSettingsSection,
 	N8nText,
+	type IconName,
 } from '@n8n/design-system';
 import { useMessage } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
@@ -81,6 +83,11 @@ const isProjectEnvironment = props.scope === 'projects';
 const overview = {
 	name: isProjectEnvironment ? PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW : PROMOTIONS_SETTINGS_VIEW,
 };
+const upcomingProviders = [
+	{ id: 'bitbucket', icon: 'git-branch' },
+	{ id: 'github', icon: 'git-branch' },
+	{ id: 'n8n', icon: 'n8n' },
+] as const satisfies ReadonlyArray<{ id: 'bitbucket' | 'github' | 'n8n'; icon: IconName }>;
 
 const isLoading = ref(true);
 const step = ref<'provider' | 'settings'>(props.environmentId ? 'settings' : 'provider');
@@ -391,6 +398,26 @@ onBeforeRouteLeave(() => {
 					</template>
 					<template #action>
 						<N8nIcon icon="chevron-right" color="text-light" size="small" />
+					</template>
+				</N8nSettingsRow>
+				<N8nSettingsRow
+					v-for="provider in upcomingProviders"
+					:key="provider.id"
+					clickable
+					disabled
+					:title="i18n.baseText(`settings.promotions.providers.type.${provider.id}`)"
+					:description="
+						i18n.baseText(`settings.promotions.environment.provider.${provider.id}.description`)
+					"
+					:data-test-id="`promotion-provider-type-${provider.id}`"
+				>
+					<template #visual>
+						<N8nIcon :icon="provider.icon" size="xlarge" />
+					</template>
+					<template #action>
+						<N8nBadge variant="subtle" size="small">
+							{{ i18n.baseText('settings.promotions.environment.provider.comingSoon') }}
+						</N8nBadge>
 					</template>
 				</N8nSettingsRow>
 			</N8nSettingsRowGroup>

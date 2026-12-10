@@ -488,6 +488,87 @@ describe('PromotionEnvironmentView', () => {
 		expect(screen.queryByText(/Require approval is set to Always required/)).toBeNull();
 	});
 
+	describe('provider picker (LIGO-1663)', () => {
+		it('lists supported providers followed by upcoming providers in order and opens the dialog for supported ones', async () => {
+			await renderAt('/add/apply');
+
+			const genericGit = await screen.findByRole('button', { name: 'Generic Git' });
+			const gitlab = screen.getByRole('button', { name: 'GitLab' });
+			const providerGroup = screen.getByTestId('settings-row-group');
+			const providerNames = within(providerGroup)
+				.getAllByRole('button')
+				.map((button) => button.getAttribute('aria-label'));
+			expect(providerNames).toEqual(['Generic Git', 'GitLab', 'Bitbucket', 'GitHub', 'n8n']);
+
+			expect(genericGit).toBeVisible();
+			expect(genericGit).not.toHaveAttribute('aria-disabled');
+			expect(genericGit.querySelector('svg[data-icon="git-branch"]')).toBeTruthy();
+			expect(genericGit.querySelector('svg[data-icon="chevron-right"]')).toBeTruthy();
+			expect(gitlab).toBeVisible();
+			expect(gitlab).not.toHaveAttribute('aria-disabled');
+			expect(gitlab.querySelector('svg[data-icon="gitlab"]')).toBeTruthy();
+			expect(gitlab.querySelector('svg[data-icon="chevron-right"]')).toBeTruthy();
+
+			await userEvent.click(gitlab);
+			expect(await screen.findByRole('dialog')).toBeVisible();
+		});
+
+		it.each([
+			{
+				provider: 'Bitbucket',
+				icon: 'git-branch',
+				description: 'Connect a Bitbucket repository.',
+			},
+			{
+				provider: 'GitHub',
+				icon: 'git-branch',
+				description: 'Connect a GitHub repository.',
+			},
+			{
+				provider: 'n8n',
+				icon: 'n8n',
+				description: 'Connect to another n8n instance directly.',
+			},
+		])(
+			'shows upcoming provider $provider as a disabled option that cannot be selected',
+			async ({ provider, icon, description }) => {
+				await renderAt('/add/apply');
+
+				await screen.findByRole('button', { name: 'Generic Git' });
+
+				const option = screen.getByRole('button', { name: provider });
+				expect(option).toBeVisible();
+				expect(option).toHaveAttribute('aria-disabled', 'true');
+				expect(option).not.toHaveAttribute('tabindex');
+				expect(within(option).getByText(description)).toBeVisible();
+				expect(within(option).getByText('Coming soon')).toBeVisible();
+				expect(option.querySelector(`svg[data-icon="${icon}"]`)).toBeTruthy();
+				expect(option.querySelector('svg[data-icon="chevron-right"]')).toBeNull();
+
+				await userEvent.click(option);
+				expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+				expect(screen.queryByTestId('promotion-environment-name-input')).not.toBeInTheDocument();
+				expect(screen.getByRole('button', { name: 'Generic Git' })).toBeVisible();
+			},
+		);
+
+		it.each(['/add/promote', '/project-environments/add/apply'])(
+			'shows upcoming disabled providers on %s',
+			async (path) => {
+				await renderAt(path);
+
+				await screen.findByRole('button', { name: 'Generic Git' });
+
+				for (const provider of ['Bitbucket', 'GitHub', 'n8n']) {
+					expect(screen.getByRole('button', { name: provider })).toHaveAttribute(
+						'aria-disabled',
+						'true',
+					);
+				}
+			},
+		);
+	});
+
 	describe('project environment', () => {
 		const projectEnvironment = (overrides: Partial<PromotionEnvironment> = {}) =>
 			applyEnvironment({ id: 'environment-project', scope: 'projects', ...overrides });
