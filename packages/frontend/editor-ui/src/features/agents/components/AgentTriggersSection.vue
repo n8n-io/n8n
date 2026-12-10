@@ -41,6 +41,7 @@ import { useWhatsAppMetaStatus } from '../channels/whatsapp/useWhatsAppMetaStatu
 import AgentChipRow from './AgentChipRow.vue';
 import AgentItemContextMenu from './AgentItemContextMenu.vue';
 import AgentSchedulesRow from './AgentSchedulesRow.vue';
+import AgentSuggestedIcons, { type AgentSuggestedIconItem } from './AgentSuggestedIcons.vue';
 import AgentTriggersList from './AgentTriggersList.vue';
 import type { AgentTriggerChannelItem } from './AgentTriggersList.types';
 import N8nChatHintPopover from './N8nChatHintPopover.vue';
@@ -52,6 +53,7 @@ const props = withDefaults(
 		disabled?: boolean;
 		projectId: string;
 		agentId: string;
+		agentName?: string;
 		isPublished?: boolean;
 		isRunnable?: boolean;
 		validationIssues?: AgentConfigValidationIssue[];
@@ -172,6 +174,15 @@ const {
 });
 const { isEnabled: isN8nChatEnabled, withN8nChat } = useN8nChatChannel();
 const channelList = computed(() => withN8nChat(catalog.value ?? []));
+
+/**
+ * Placeholder hints of the most used channels, until usage data replaces them.
+ */
+const suggestedChannels = computed<AgentSuggestedIconItem[]>(() => [
+	{ label: i18n.baseText('agents.builder.triggers.suggestions.slack'), icon: 'slack' },
+	{ label: i18n.baseText('agents.builder.triggers.suggestions.telegram'), icon: 'telegram' },
+	{ label: i18n.baseText('agents.builder.triggers.suggestions.discord'), icon: 'discord' },
+]);
 
 const credentialNamesById = ref<Record<string, string>>({});
 const { getAccount, loadAccount } = useAgentIntegrationAccounts();
@@ -310,6 +321,13 @@ const channelRows = computed<AgentTriggerChannelItem[]>(() =>
 	}),
 );
 
+/**
+ * n8n Chat needs no setup, so the hints show until a real channel is connected.
+ */
+const showChannelSuggestions = computed(() =>
+	channelRows.value.every(({ type }) => type === N8N_CHAT_INTEGRATION_TYPE),
+);
+
 async function loadChannelDetails() {
 	const integrations = await ensureLoaded(props.projectId).catch(() => catalog.value ?? []);
 	// Connection status is per agent, so there is nothing to ask for until one
@@ -422,6 +440,32 @@ function openTeamsAfterFileAccessConsent(integrations: Array<{ type: string }>) 
 
 defineExpose({ openChannelModal });
 
+const togglingChannel = ref(false);
+
+/**
+ * Only n8n Chat has a switch in the list: it needs no credential, so it can be
+ * made available or unavailable without the channel modal.
+ */
+async function toggleChannel(channelType: string, enabled: boolean) {
+	if (channelType !== N8N_CHAT_INTEGRATION_TYPE || togglingChannel.value) return;
+	if (!enabled) {
+		requestDisconnect(channelType, connectedCredentials.value[channelType] ?? '');
+		return;
+	}
+	togglingChannel.value = true;
+	try {
+		await props.ensureAgentPersisted?.();
+		await integrationStatus.connect(channelType, '');
+	} catch (error) {
+		toast.showError(error, i18n.baseText('agents.channels.modal.saveChannelError'));
+		return;
+	} finally {
+		togglingChannel.value = false;
+	}
+	emit('agent-changed');
+	handleChannelConnected(channelType);
+}
+
 function handleChannelDisconnected(channelType: string) {
 	const channels = props.connectedTriggers.filter((channel) => channel !== channelType);
 	emit('update:connected-triggers', channels);
@@ -440,8 +484,9 @@ function handleChannelDisconnected(channelType: string) {
 			:channels="channelRows"
 			:project-id="props.projectId"
 			:agent-id="props.agentId"
+			:agent-name="props.agentName"
 			:disabled="props.disabled"
-			:removing-channel="removingChannel"
+			:removing-channel="removingChannel || togglingChannel"
 			:task-refs="props.taskRefs"
 			:is-published="props.isPublished"
 			:is-runnable="props.isRunnable"
@@ -452,6 +497,7 @@ function handleChannelDisconnected(channelType: string) {
 			:preview-disabled-reason="props.previewDisabledReason"
 			@open-channel="openChannelEdit($event.type, $event.connected)"
 			@add-channel="openChannelModal"
+			@toggle-channel="toggleChannel($event.type, $event.enabled)"
 			@open-task="openTaskEdit"
 			@toggle-task="emit('toggle-task', $event)"
 			@tasks-changed="emit('tasks-changed')"
@@ -467,6 +513,12 @@ function handleChannelDisconnected(channelType: string) {
 			:disabled="props.disabled"
 			@add="openChannelModal"
 		>
+			<template v-if="showChannelSuggestions" #suggestions>
+				<AgentSuggestedIcons
+					:items="suggestedChannels"
+					test-id="agent-triggers-suggested-channels"
+				/>
+			</template>
 			<AgentItemContextMenu
 				v-for="channel in channelRows"
 				:key="channel.type"

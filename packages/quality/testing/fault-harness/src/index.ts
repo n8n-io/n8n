@@ -1,6 +1,7 @@
 export { FILES } from './hooks/spec';
 export { hook } from './hooks/control';
 export { HarnessStack, stopAllStacks } from './stack';
+export { network } from './network';
 export {
 	finishedAt,
 	freeze,

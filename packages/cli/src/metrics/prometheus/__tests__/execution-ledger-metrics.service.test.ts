@@ -178,6 +178,25 @@ describe('PrometheusExecutionLedgerMetricsService', () => {
 			expect(await collectAge()).toBe(90);
 		});
 
+		it('reports the age at query time when a later scrape reads the cached snapshot', async () => {
+			const cache = new Map<string, unknown>();
+			cacheService.set.mockImplementation(async (key, value) => {
+				cache.set(key, value);
+			});
+			cacheService.get.mockImplementation(async (key) => cache.get(key) as never);
+			ledger.getBacklogStats.mockResolvedValue({
+				rows: 1,
+				oldestOccurredAt: new Date(NOW.getTime() - 3_000),
+			});
+
+			expect(await collectAge()).toBe(3);
+
+			vi.advanceTimersByTime(45_000);
+
+			expect(await collectAge()).toBe(3);
+			expect(ledger.getBacklogStats).toHaveBeenCalledTimes(1);
+		});
+
 		it('reports an age of 0 when there is no oldest row', async () => {
 			ledger.getBacklogStats.mockResolvedValue({ rows: 0, oldestOccurredAt: null });
 

@@ -25,6 +25,7 @@ const agentDto = {
 	skillHashes: {},
 	outdatedSkillIds: [],
 	skillVersions: {},
+	collectTraces: false,
 };
 
 describe('UpdateAgentDto', () => {

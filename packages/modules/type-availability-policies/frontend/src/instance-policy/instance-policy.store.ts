@@ -1,19 +1,24 @@
-import type { InstanceTypeAccessResponse } from '@n8n/api-types';
+import type {
+	InstanceTypeAccess,
+	InstanceTypeAccessResponse,
+	TypeAccessChange,
+} from '@n8n/api-types';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { isCommunityPackageName } from 'n8n-workflow';
 import { defineStore } from 'pinia';
 import { shallowReactive } from 'vue';
 
+import type { CommunityNodeInfo } from './communityNode';
 import { useTypeUsage } from './useTypeUsage';
 import {
 	fetchCredentialTypeUsage,
 	fetchInstancePolicy,
 	fetchInstanceAccess,
 	fetchNodeTypeUsage,
-	saveInstancePolicy,
+	setInstanceTypeAccess,
 	type InstancePolicy,
-	type InstancePolicyContent,
 	type PolicyRuleWarnings,
 } from '../type-availability-policies.api';
 import {
@@ -47,16 +52,36 @@ type LoadKindResult = { error: unknown; accessError: unknown };
 
 type PolicyByKind = { [K in RestrictedTypeKind]: InstancePolicy<K> | null };
 
-type TypeAccessEntry = InstanceTypeAccessResponse['types'][number];
+type TypeAccessEntry = InstanceTypeAccess & { community?: CommunityNodeInfo };
 
 /** The access of each type, read from the server for one policy version. */
 type TypeAccessSnapshot = { version: number; types: ReadonlyMap<string, TypeAccessEntry> };
 
+// One map for installed and uninstalled types, so that the table and the details dialog find both.
 function toTypeAccess(response: InstanceTypeAccessResponse): TypeAccessSnapshot {
-	return {
-		version: response.version,
-		types: new Map(response.types.map((type) => [type.name, type])),
-	};
+	const types = new Map<string, TypeAccessEntry>();
+
+	for (const type of response.types) {
+		// A generated tool variant has the name of its package too.
+		types.set(
+			type.name,
+			isCommunityPackageName(type.name) ? { ...type, community: { installed: true } } : type,
+		);
+	}
+	for (const {
+		displayName,
+		icon,
+		iconUrl,
+		iconColor,
+		...type
+	} of response.uninstalledCommunityTypes ?? []) {
+		types.set(type.name, {
+			...type,
+			community: { installed: false, displayName, icon, iconUrl, iconColor },
+		});
+	}
+
+	return { version: response.version, types };
 }
 
 const isConflict = (error: unknown) =>
@@ -128,7 +153,14 @@ export const useInstancePolicyStore = defineStore(INSTANCE_POLICY_STORE_ID, () =
 		const isLatest = accessReads[kind].next();
 		accessLoading[kind] = true;
 		try {
-			const access = toTypeAccess(await fetchInstanceAccess(rootStore.restApiContext, kind));
+			const access = toTypeAccess(
+				await fetchInstanceAccess(
+					rootStore.restApiContext,
+					kind,
+					// Only this table lists the catalog, so the landing page reads without it.
+					kind === 'node' ? { includeUninstalledCommunityTypes: true } : undefined,
+				),
+			);
 			if (isLatest()) {
 				typeAccess[kind] = access;
 				accessReadFailed[kind] = false;
@@ -209,15 +241,16 @@ export const useInstancePolicyStore = defineStore(INSTANCE_POLICY_STORE_ID, () =
 	}
 
 	/**
-	 * Saves the policy that `update` makes from the current policy. `update` runs when the save
-	 * starts, after the earlier saves of the same kind, so that it builds on their result.
+	 * Gives each type in `changes` its access, in one write of the policy. The write sends the
+	 * version when it starts, after the earlier writes of the same kind, so that it builds on their
+	 * result. The server places the rules.
 	 */
-	async function save<K extends RestrictedTypeKind>(
-		kind: K,
-		update: (policy: InstancePolicy<K>) => InstancePolicyContent<K>,
+	async function setAccess(
+		kind: RestrictedTypeKind,
+		changes: readonly TypeAccessChange[],
 	): Promise<InstancePolicySaveResult> {
 		const generation = generations[kind];
-		const run = saveQueues[kind].then(async () => await runSave(kind, update, generation));
+		const run = saveQueues[kind].then(async () => await runSave(kind, changes, generation));
 		// A rejected save must not block the saves after it.
 		saveQueues[kind] = run.catch(() => undefined);
 		const result = await run;
@@ -228,9 +261,9 @@ export const useInstancePolicyStore = defineStore(INSTANCE_POLICY_STORE_ID, () =
 		return accessError === null ? result : { ...result, accessError };
 	}
 
-	async function runSave<K extends RestrictedTypeKind>(
-		kind: K,
-		update: (policy: InstancePolicy<K>) => InstancePolicyContent<K>,
+	async function runSave(
+		kind: RestrictedTypeKind,
+		changes: readonly TypeAccessChange[],
 		generation: number,
 	): Promise<InstancePolicySaveResult> {
 		if (generation !== generations[kind]) return { status: 'dropped' };
@@ -242,8 +275,8 @@ export const useInstancePolicyStore = defineStore(INSTANCE_POLICY_STORE_ID, () =
 		}
 
 		try {
-			const result = await saveInstancePolicy(rootStore.restApiContext, kind, {
-				...update(current),
+			const result = await setInstanceTypeAccess(rootStore.restApiContext, kind, {
+				changes: [...changes],
 				version: current.version,
 			});
 			accept(kind, result);
@@ -290,6 +323,6 @@ export const useInstancePolicyStore = defineStore(INSTANCE_POLICY_STORE_ID, () =
 		loadUsage,
 		loadMissingUsage,
 		usageOf,
-		save,
+		setAccess,
 	};
 });

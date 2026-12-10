@@ -1,4 +1,5 @@
 import type { Agent, AnthropicThinkingEffort, ModelConfig } from '@n8n/agents';
+import { isOpenAiCustomEndpoint } from '@n8n/ai-utilities/model-discovery';
 import { PROVIDER_CAPABILITIES } from '@n8n/api-types';
 
 import { resolveModelIdString, resolveModelProvider } from './model-config-identity';
@@ -26,6 +27,13 @@ function isGpt56OrNewerModel(modelId: ModelConfig): boolean {
 	const major = Number(match[1]);
 	const minor = Number(match[2] ?? 0);
 	return major > 5 || (major === 5 && minor >= 6);
+}
+
+/** Whether an endpoint config points at a base URL that is not OpenAI's own API. */
+function hasCustomOpenAiUrl(modelId: ModelConfig): boolean {
+	if (typeof modelId !== 'object' || !('url' in modelId)) return false;
+	const { url } = modelId;
+	return typeof url === 'string' && url !== '' && isOpenAiCustomEndpoint(url);
 }
 
 const ANTHROPIC_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
@@ -77,6 +85,8 @@ export function applyAgentThinking(
 	}
 
 	if (provider === 'openai') {
+		// A custom base URL can be a gateway to any model, so it gets no default effort.
+		if (effort === undefined && hasCustomOpenAiUrl(modelId)) return;
 		agent.thinking('openai', {
 			reasoningEffort: effort ?? (isGpt56OrNewerModel(modelId) ? 'medium' : 'high'),
 		});

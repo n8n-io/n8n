@@ -108,7 +108,7 @@ describe('workflow statistics fold step', () => {
 			source,
 		}: { status?: 'running' | 'new'; source?: WorkflowExecutionSource } = {},
 	) =>
-		await Container.get(ExecutionPersistence).create(
+		await Container.get(ExecutionPersistence).createRecordWithoutRun(
 			{
 				workflowId: workflow.id,
 				data: createEmptyRunExecutionData(),
@@ -213,7 +213,7 @@ describe('workflow statistics fold step', () => {
 				...createSimpleWorkflowFixture(),
 				settings: { saveDataSuccessExecution: 'all' },
 			});
-			const executionId = await Container.get(ExecutionPersistence).create({
+			const executionId = await Container.get(ExecutionPersistence).createRecordWithoutRun({
 				workflowId: unowned.id,
 				data: createEmptyRunExecutionData(),
 				workflowData: unowned,

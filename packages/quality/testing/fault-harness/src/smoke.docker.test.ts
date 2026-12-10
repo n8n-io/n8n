@@ -56,6 +56,7 @@ describe('harness smoke', () => {
 		await stopping;
 		expect((await waitForExit(worker, 60_000))?.exitCode).toBe(0);
 		await startAgain(worker);
+		await waitForLog([worker], 'n8n worker is now ready', 120_000);
 		expect(await docker('inspect', '--format', '{{.State.Running}}', worker.getId())).toBe('true');
 
 		for (const { container } of harness.n8nContainers()) {

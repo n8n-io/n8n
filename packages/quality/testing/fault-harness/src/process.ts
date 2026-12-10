@@ -81,11 +81,32 @@ export async function finishedAt(container: Container): Promise<number> {
 	);
 }
 
+const MAX_LOG_BYTES = 256 * 1024 * 1024;
+
 export async function logs(container: Container): Promise<string> {
-	const { stdout, stderr } = await run('docker', ['logs', container.getId()], {
-		maxBuffer: 256 * 1024 * 1024,
+	const child = spawn('docker', ['logs', container.getId()]);
+	const chunks: Buffer[] = [];
+	let bytes = 0;
+	let tooLarge = false;
+	const collect = (chunk: Buffer) => {
+		bytes += chunk.length;
+		if (bytes > MAX_LOG_BYTES) {
+			tooLarge = true;
+			child.kill();
+			return;
+		}
+		chunks.push(chunk);
+	};
+	child.stdout.on('data', collect);
+	child.stderr.on('data', collect);
+	const code = await new Promise<number | null>((resolve, reject) => {
+		child.on('error', reject);
+		child.on('close', resolve);
 	});
-	return stdout + stderr;
+	if (tooLarge)
+		throw new Error(`docker logs ${container.getName()} exceeded ${MAX_LOG_BYTES} bytes`);
+	if (code !== 0) throw new Error(`docker logs ${container.getName()} exited with ${code}`);
+	return Buffer.concat(chunks).toString('utf8');
 }
 
 /** Splits chunked text into whole lines and returns the first line that contains one of the snippets. */
