@@ -7,11 +7,14 @@ export interface WorkflowJobStep {
 	name?: string;
 	uses?: string;
 	run?: string;
+	continueOnError?: boolean;
 	with?: Record<string, unknown>;
 }
 
 export interface WorkflowJob {
 	id: string;
+	needs: string[];
+	continueOnError?: boolean;
 	steps: WorkflowJobStep[];
 }
 
@@ -20,6 +23,7 @@ export interface WorkflowFile {
 	relativePath: string;
 	lines: string[];
 	triggers: string[];
+	hasTopLevelPermissions: boolean;
 	jobs: WorkflowJob[];
 }
 
@@ -54,8 +58,16 @@ export function parseWorkflow(filePath: string, rootDir: string): WorkflowFile |
 		relativePath: path.relative(rootDir, filePath),
 		lines,
 		triggers: extractTriggers(onValue),
+		hasTopLevelPermissions: Object.prototype.hasOwnProperty.call(workflow, 'permissions'),
 		jobs: extractJobs(workflow.jobs),
 	};
+}
+
+function extractNeeds(needsValue: unknown): string[] {
+	if (typeof needsValue === 'string') return [needsValue];
+	if (Array.isArray(needsValue))
+		return needsValue.filter((n): n is string => typeof n === 'string');
+	return [];
 }
 
 function extractTriggers(onValue: unknown): string[] {
@@ -72,9 +84,11 @@ function extractJobs(jobsValue: unknown): WorkflowJob[] {
 	for (const [id, raw] of Object.entries(jobsValue as Record<string, unknown>)) {
 		if (!raw || typeof raw !== 'object') continue;
 		const job = raw as Record<string, unknown>;
+		const needs = extractNeeds(job.needs);
+		const continueOnError = job['continue-on-error'] === true;
 		const stepsValue = job.steps;
 		if (!Array.isArray(stepsValue)) {
-			jobs.push({ id, steps: [] });
+			jobs.push({ id, needs, continueOnError, steps: [] });
 			continue;
 		}
 
@@ -86,13 +100,14 @@ function extractJobs(jobsValue: unknown): WorkflowJob[] {
 				name: typeof step.name === 'string' ? step.name : undefined,
 				uses: typeof step.uses === 'string' ? step.uses : undefined,
 				run: typeof step.run === 'string' ? step.run : undefined,
+				continueOnError: step['continue-on-error'] === true,
 				with:
 					step.with && typeof step.with === 'object'
 						? (step.with as Record<string, unknown>)
 						: undefined,
 			});
 		}
-		jobs.push({ id, steps });
+		jobs.push({ id, needs, continueOnError, steps });
 	}
 	return jobs;
 }
