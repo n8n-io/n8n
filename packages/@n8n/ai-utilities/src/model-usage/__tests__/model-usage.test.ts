@@ -65,11 +65,21 @@ describe('model-usage', () => {
 			});
 
 			expect(records.map((record) => record.id)).toEqual([
-				'dfae3d00a0cb26b3291856be4e224ce5686a105008531b3ea2f62c58c199babb',
-				'dfae3d00a0cb26b3291856be4e224ce5686a105008531b3ea2f62c58c199babb',
-				'ce9fe1da6fd28c54435f5837773cc5d8c04ed2313f29e8277a36c1d1a98830fa',
+				'e3cfd87a647a6fdb73daa614de3f1f4ea0c32a141e367e60aaa9ff88f7e4d8b4',
+				'e3cfd87a647a6fdb73daa614de3f1f4ea0c32a141e367e60aaa9ff88f7e4d8b4',
+				'7cfa463e2245e5e70c6c68e8d1b92061c6f7589f179613fc82c98ec0aa7ccd98',
 			]);
 			expect(records[0].context).toEqual(nodeContext);
+		});
+
+		it('gives different IDs to calls whose fields only differ in where a colon falls', () => {
+			useCollectingSink();
+
+			// Model IDs can hold colons, for example `amazon.nova-lite-v1:0` or `llama3:8b`.
+			reportModelUsage(usage({ providerResponseId: 'resp:1', model: 'm' }));
+			reportModelUsage(usage({ providerResponseId: 'resp', model: '1:m' }));
+
+			expect(records[0].id).not.toBe(records[1].id);
 		});
 
 		it('drops IDs that client libraries make up and gives each such call its own ID', () => {
@@ -162,6 +172,22 @@ describe('model-usage', () => {
 			expect(() => reportModelUsage(usage())).not.toThrow();
 		});
 
+		it('does not let an async sink reject into the process', async () => {
+			const unhandled = vi.fn();
+			process.on('unhandledRejection', unhandled);
+			setModelUsageSink({
+				write: async () => {
+					throw new Error('sink failed');
+				},
+			});
+
+			reportModelUsage(usage());
+			await new Promise((resolve) => setImmediate(resolve));
+			process.off('unhandledRejection', unhandled);
+
+			expect(unhandled).not.toHaveBeenCalled();
+		});
+
 		it('takes an explicit context over the scope context', async () => {
 			useCollectingSink();
 
@@ -232,6 +258,27 @@ describe('model-usage', () => {
 			expect(records.map((record) => record.context)).toEqual([
 				{ callerType: 'instance-ai', threadId: 't-1', projectId: 'project-1' },
 				{ callerType: 'unknown' },
+			]);
+		});
+
+		it('keeps the caller object and earlier records unchanged when the scope is enriched', async () => {
+			useCollectingSink();
+			const shared: ModelCallContext = { callerType: 'instance-ai' };
+
+			await runWithModelCallContext(shared, async () => {
+				reportModelUsage(usage({ model: 'before' }));
+				enrichModelCallContext({ threadId: 't-1' });
+				reportModelUsage(usage({ model: 'after' }));
+			});
+			await runWithModelCallContext(shared, async () =>
+				reportModelUsage(usage({ model: 'reused' })),
+			);
+
+			expect(shared).toEqual({ callerType: 'instance-ai' });
+			expect(records.map((record) => record.context)).toEqual([
+				{ callerType: 'instance-ai' },
+				{ callerType: 'instance-ai', threadId: 't-1' },
+				{ callerType: 'instance-ai' },
 			]);
 		});
 

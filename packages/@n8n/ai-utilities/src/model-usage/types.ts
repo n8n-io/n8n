@@ -6,7 +6,7 @@ export type ModelCallerType = 'node' | 'agent' | 'instance-ai' | 'unknown';
 /** Who pays for a model call: an n8n credential, or n8n when it manages the key. */
 export type ModelUsageCredential = { id: string } | { managedBy: 'aiGateway' | 'assistant' };
 
-/** Who made a model call. All records of one scope share the same object. */
+/** Who made a model call. */
 export interface ModelCallContext {
 	callerType: ModelCallerType;
 	workflowId?: string;
@@ -46,8 +46,9 @@ export interface ModelUsage {
 }
 
 /**
- * One model call, ready to store. Plain data only, so a record can travel as JSON, for example
- * from a remote data plane to the control plane.
+ * One model call, ready to store. Plain data, so a record can travel as JSON, for example from a
+ * remote data plane to the control plane. JSON turns the `Date` fields into ISO strings, so the
+ * receiver turns them back into dates.
  */
 export interface ModelUsageRecord extends ModelUsage {
 	/** Call identity: the same provider call always gets the same ID. */

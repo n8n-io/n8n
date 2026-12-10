@@ -20,8 +20,9 @@ function callId(
 	usage: ModelUsage,
 ): string {
 	if (!providerResponseId) return uuidv7();
+	// JSON, not a separator: model IDs and response IDs can hold any character.
 	const parts = [provider, providerResponseId, usage.model, usage.inputTokens, usage.outputTokens];
-	return createHash('sha256').update(parts.join(':')).digest('hex');
+	return createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 }
 
 /**
@@ -72,7 +73,12 @@ export function createModelUsageRecord(
 			...(usage.units && { units: unitQuantities(usage.units) }),
 			credential: usage.credential ?? context.credential,
 		};
-		return { ...counted, id: callId(provider, providerResponseId, counted), context };
+		// A copy, so a later change to the scope does not change a record already written.
+		return {
+			...counted,
+			id: callId(provider, providerResponseId, counted),
+			context: { ...context },
+		};
 	} catch {
 		// Capture must never break the caller, also with malformed usage from a library.
 		return undefined;
@@ -89,7 +95,9 @@ export function reportModelUsage(usage: ModelUsage, context?: ModelCallContext):
 	if (!record) return;
 
 	try {
-		sink.write(record);
+		// Typed as void, but an async sink returns a promise that can reject.
+		const result: unknown = sink.write(record);
+		if (result instanceof Promise) result.catch(() => {});
 	} catch {
 		// The sink must not throw. If it does, the call still goes on.
 	}

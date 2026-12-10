@@ -10,7 +10,8 @@ export function getModelCallContext(): ModelCallContext | undefined {
 export function runWithModelCallContext<T>(context: ModelCallContext, fn: () => T): T {
 	// Without a sink nothing is reported, so the scope would only cost time.
 	if (!getModelUsageSink()) return fn();
-	return callContextStorage.run(context, fn);
+	// A copy, so enrichModelCallContext never changes the caller's object.
+	return callContextStorage.run({ ...context }, fn);
 }
 
 /** Adds fields to the current scope, for example a project that is loaded after the run starts. */
