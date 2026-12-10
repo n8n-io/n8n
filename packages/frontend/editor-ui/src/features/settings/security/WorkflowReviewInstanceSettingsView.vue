@@ -60,12 +60,12 @@ const approvalFilterOptions = computed<Array<SelectOptionBase<ApprovalFilter>>>(
 	{
 		value: 'notRequired',
 		label: i18n.baseText('settings.reviewPolicy.projects.option.notRequired'),
-		icon: 'lock-unlocked',
+		icon: { type: 'icon', value: 'lock-unlocked' },
 	},
 	{
 		value: 'required',
 		label: i18n.baseText('settings.reviewPolicy.projects.option.required'),
-		icon: 'lock',
+		icon: { type: 'icon', value: 'lock' },
 	},
 ]);
 

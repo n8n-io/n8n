@@ -8,6 +8,7 @@ import type { OpenAIModelOptions } from '../types/openai';
 import { makeN8nLlmFailedAttemptHandler } from '../utils/failed-attempt-handler/n8nLlmFailedAttemptHandler';
 import { getProxyAgent, aiClientFetch } from '../utils/http-proxy-agent';
 import { N8nLlmTracing } from '../utils/n8n-llm-tracing';
+import { createRefreshingAuthFetch } from '../utils/refreshing-auth-fetch';
 
 export type OpenAiModel = OpenAIModelOptions & {
 	type: 'openai';
@@ -26,7 +27,12 @@ export function isOpenAiModel(model: SupplyModelOptions): model is OpenAiModel {
 
 function getOpenAiModel(ctx: ISupplyDataFunctions, model: OpenAiModel) {
 	const clientConfiguration: ClientOptions = {
-		fetch: aiClientFetch,
+		fetch: model.resolveHeaders
+			? createRefreshingAuthFetch({
+					baseFetch: aiClientFetch,
+					resolveHeaders: model.resolveHeaders,
+				})
+			: aiClientFetch,
 		baseURL: model.baseUrl,
 	};
 

@@ -27,9 +27,6 @@ const props = withDefaults(
 		showFooter?: boolean;
 		/** The footer Cancel button. A picker that saves each row at once needs none. */
 		showCancel?: boolean;
-		/** Names for the category tabs, for example the project name for `project`. */
-		categoryLabels?: Partial<Record<SlotToolCategoryKey, string>>;
-		hideEmptyCategories?: boolean;
 		iconlessRows?: boolean;
 		keepItemOrder?: boolean;
 		connectLabel?: (item: SlotToolConnectionItem) => string;
@@ -50,8 +47,6 @@ const props = withDefaults(
 		showBack: false,
 		showFooter: false,
 		showCancel: true,
-		categoryLabels: undefined,
-		hideEmptyCategories: false,
 		iconlessRows: false,
 		keepItemOrder: false,
 		connectLabel: undefined,
@@ -152,8 +147,6 @@ function onActivate(item: SlotToolConnectionItem) {
 			:open="open"
 			:items="items"
 			:categories="categories"
-			:category-labels="categoryLabels"
-			:hide-empty-categories="hideEmptyCategories"
 			:search-placeholder="searchPlaceholder"
 			:empty-message="emptyMessage"
 			:no-results-message="noResultsMessage"

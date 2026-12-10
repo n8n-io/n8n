@@ -2,10 +2,12 @@ import {
 	MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES,
 	type KnowledgeCollectionFileDto,
 	type KnowledgeCollectionFileListResponse,
+	type KnowledgeFileContentDto,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { isUniqueConstraintError, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { NotFoundError } from '@n8n/errors';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { formatMbOrGb } from '@n8n/utils/number/bytes';
@@ -38,7 +40,7 @@ const TEXT_MIME_TYPES: Record<string, string> = {
 	'.csv': 'text/csv',
 };
 
-/** Upload, listing and deletion of the files of a knowledge collection. */
+/** Upload, listing, reading and deletion of the files of a knowledge collection. */
 @Service()
 export class KnowledgeCollectionFileService {
 	private readonly logger: Logger;
@@ -107,6 +109,22 @@ export class KnowledgeCollectionFileService {
 		} finally {
 			await cleanupUploadedTempFiles(files);
 		}
+	}
+
+	async readFileContent({
+		user,
+		projectId,
+		collectionId,
+		fileId,
+	}: KnowledgeCollectionRef & { user: User; fileId: string }): Promise<KnowledgeFileContentDto> {
+		await this.catalogService.getInProject(user, { projectId, collectionId }, 'agent:read');
+
+		const file = await this.fileRepository.findByIdAndCollectionId({ fileId, collectionId }, {});
+		if (!file) {
+			throw new NotFoundError('Knowledge file not found');
+		}
+
+		return await this.knowledgeFileService.readStoredContent(file);
 	}
 
 	/**

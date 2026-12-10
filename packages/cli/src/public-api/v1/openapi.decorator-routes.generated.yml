@@ -114,7 +114,7 @@ paths:
       $ref: ./handlers/credentials/spec/paths/testCredential.generated.yml
   /credentials/schema/{credentialTypeName}:
     get:
-      $ref: ./handlers/credentials/spec/paths/getCredentialType.generated.yml
+      $ref: ./handlers/credentials/spec/paths/getCredentialSchema.generated.yml
   /credentials/{credentialId}/dependencies:
     get:
       $ref: ./handlers/credentials/spec/paths/getCredentialDependencies.generated.yml
@@ -593,6 +593,9 @@ paths:
   /workflows/{workflowId}/dependencies:
     get:
       $ref: ./handlers/workflows/spec/paths/getWorkflowDependencies.generated.yml
+  /workflows/{workflowId}/publication-status:
+    get:
+      $ref: ./handlers/workflows/spec/paths/getWorkflowPublicationStatus.generated.yml
   /workflows/{workflowId}/run:
     post:
       $ref: ./handlers/workflows/spec/paths/runWorkflow.generated.yml

@@ -6,6 +6,8 @@ import path from 'node:path';
 import multer from 'multer';
 import { mock } from 'vitest-mock-extended';
 
+import { getRouteCases } from '@test/controller-route-metadata';
+
 import { KnowledgeUploadError } from '../../files/knowledge-upload.error';
 import type { KnowledgeCollectionFileService } from '../knowledge-collection-file.service';
 import { KnowledgeCollectionFilesController } from '../knowledge-collection-files.controller';
@@ -33,7 +35,44 @@ function makeController() {
 	return { controller: new KnowledgeCollectionFilesController(fileService), fileService };
 }
 
+describe('KnowledgeCollectionFilesController route access scopes', () => {
+	const expectedScopes: Record<string, string> = {
+		listFiles: 'agent:read',
+		uploadFiles: 'agent:update',
+		getFileContent: 'agent:read',
+		createTextFile: 'agent:update',
+		deleteFile: 'agent:update',
+	};
+
+	it.each(getRouteCases(KnowledgeCollectionFilesController))(
+		'$handlerName is gated by its project-scoped agent check',
+		({ handlerName, route }) => {
+			expect(route.accessScope).toEqual({ scope: expectedScopes[handlerName], globalOnly: false });
+		},
+	);
+});
+
 describe('KnowledgeCollectionFilesController', () => {
+	it('creates a text file with the name and the text of the request', async () => {
+		const { controller, fileService } = makeController();
+		const created = mock<KnowledgeCollectionFileDto>({ id: 'file-1' });
+		fileService.createTextFile.mockResolvedValue(created);
+
+		await expect(
+			controller.createTextFile({ user } as never, undefined as never, projectId, collectionId, {
+				fileName: 'policy.md',
+				content: '# Refunds',
+			}),
+		).resolves.toBe(created);
+		expect(fileService.createTextFile).toHaveBeenCalledWith({
+			user,
+			projectId,
+			collectionId,
+			fileName: 'policy.md',
+			content: '# Refunds',
+		});
+	});
+
 	it('lists the files of a collection', async () => {
 		const { controller, fileService } = makeController();
 		const list = { count: 0, totalSizeBytes: 0, data: [] };
@@ -147,6 +186,28 @@ describe('KnowledgeCollectionFilesController', () => {
 			} finally {
 				await rm(tempDir, { recursive: true, force: true });
 			}
+		});
+	});
+
+	it('reads the text of one file of a collection', async () => {
+		const { controller, fileService } = makeController();
+		const content = { content: 'Refunds', truncated: false };
+		fileService.readFileContent.mockResolvedValue(content);
+
+		await expect(
+			controller.getFileContent(
+				{ user } as never,
+				undefined as never,
+				projectId,
+				collectionId,
+				'file-1',
+			),
+		).resolves.toBe(content);
+		expect(fileService.readFileContent).toHaveBeenCalledWith({
+			user,
+			projectId,
+			collectionId,
+			fileId: 'file-1',
 		});
 	});
 

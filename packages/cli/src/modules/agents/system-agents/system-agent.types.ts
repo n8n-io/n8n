@@ -4,6 +4,7 @@ import type {
 	CheckpointStore,
 	ExecutionOptions,
 	JSONObject,
+	ModelConfig,
 	ObservationLogObserverMemory,
 	ResumeOptions,
 	RunOptions,
@@ -12,12 +13,14 @@ import type {
 	TokenUsage,
 	Workspace,
 } from '@n8n/agents';
-import type { AgentToolOutputFile, AgentToolSkippedFile } from '@n8n/api-types';
+import type { AgentToolOutputFile, AgentToolSkippedFile, StoredAgentConfig } from '@n8n/api-types';
 import type { User } from '@n8n/db';
 import type { IBinaryData } from 'n8n-workflow';
 
 import type { ImportedSandboxFile } from '../agent-sandbox-files.service';
 import type { AgentTurnRequest } from '../agent-turn-execution.service';
+import type { BackgroundJobReceipt } from '../background/agent-background-job.service';
+import type { AgentBackgroundJob } from '../entities/agent-background-job.entity';
 import type { AgentExecutionThread } from '../entities/agent-execution-thread.entity';
 import type { ToolRegistry } from '../tool-registry';
 import type { StoredAttachmentRef } from '../types/agent-chat-attachment';
@@ -120,6 +123,12 @@ interface SystemAgentTurnBase<TLease> {
 	 * the sandbox files flag is on.
 	 */
 	sandboxFiles?: SystemAgentSandboxFiles;
+	/**
+	 * Starts a background job that runs a sub-agent of this agent. The
+	 * sub-agent must be one of the `subAgents` of the provider. The job
+	 * continues after the turn ends.
+	 */
+	startBackgroundJob(request: SystemAgentBackgroundJobRequest): Promise<BackgroundJobReceipt>;
 }
 
 /** The sandbox files feature of project agents, as a system-agent turn uses it. */
@@ -413,6 +422,12 @@ export interface SystemAgentWorkspaceSource<TLease = unknown> {
 export interface SystemAgentProvider<TLease = unknown> {
 	readonly agentId: string;
 	readonly name: string;
+	/**
+	 * Sub-agents that this agent starts as background jobs, and the only ones it can start.
+	 * Each is an instance agent: its row is made with the agent's row, and the runtime builds
+	 * it from `config`.
+	 */
+	readonly subAgents?: ReadonlyArray<{ id: string; name: string; config: StoredAgentConfig }>;
 	/** The sandbox workspace source. Without a source, the turns of the agent have no sandbox. */
 	readonly workspace?: SystemAgentWorkspaceSource<TLease>;
 	/**
@@ -488,6 +503,38 @@ export interface SystemAgentProvider<TLease = unknown> {
 	 */
 	onUserStoppedTurn?(scope: SystemAgentUserStopScope): void | Promise<void>;
 	/**
+	 * Whether the cloud browser is enabled for `agentId`. `agentId` can be this
+	 * agent or one of its sub-agents. Without this hook, or when it fails, the
+	 * run gets no browser tools.
+	 */
+	isCloudBrowserEnabled?(agentId: string): boolean | Promise<boolean>;
+	/**
+	 * Returns the model that a sub-agent of this agent runs on.
+	 *
+	 * The config of such a sub-agent has no model. The runtime calls this hook
+	 * each time it builds the sub-agent: at the start of a run and after each
+	 * pause. A sub-agent run fails when the provider does not have this hook.
+	 */
+	resolveSubAgentModel?(scope: {
+		user: User;
+		/** The thread of the turn that delegated the run. */
+		threadId: string;
+	}): Promise<SystemAgentSubAgentModel>;
+	/**
+	 * Returns the message that tells this agent that its background jobs
+	 * ended. The runtime queues it as a hidden message on the thread, and the
+	 * agent answers it in a normal turn.
+	 *
+	 * Return `undefined` to send no message. An error keeps the results, and
+	 * the runtime calls the hook again later. An agent without this hook gets
+	 * the message that project agents get.
+	 */
+	formatBackgroundJobsMessage?(scope: {
+		user: User;
+		thread: AgentExecutionThread;
+		jobs: SystemAgentEndedBackgroundJob[];
+	}): string | undefined | Promise<string | undefined>;
+	/**
 	 * Called once for each execution of a run that a turn of this agent
 	 * delegated, foreground or background, after the runner tries to store
 	 * the execution record. The report is sent even when storing fails, so the
@@ -510,6 +557,31 @@ export interface SystemAgentProvider<TLease = unknown> {
 		report: SystemAgentDelegatedSideCallUsageReport,
 		scope: { thread: AgentExecutionThread },
 	): void | Promise<void>;
+}
+
+export interface SystemAgentBackgroundJobRequest {
+	/** The id of the agent row of the sub-agent. */
+	subAgentId: string;
+	/** A short name for the job. The chat shows it. */
+	title: string;
+	goal: string;
+	context?: string;
+}
+
+/** A background job that ended: it completed, failed, timed out or was cancelled. */
+export type SystemAgentEndedBackgroundJob = Pick<
+	AgentBackgroundJob,
+	'id' | 'title' | 'status' | 'subAgentId' | 'result' | 'error' | 'files' | 'skippedFiles'
+>;
+
+/** The model that the sub-agents of a system agent run on. */
+export interface SystemAgentSubAgentModel {
+	model: ModelConfig;
+	/**
+	 * The model as `provider/model-name`. The runtime reads capabilities from
+	 * it, such as prompt caching and the file types that the model accepts.
+	 */
+	modelId: string;
 }
 
 /** The usage of one execution of a delegated run. */

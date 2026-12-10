@@ -2,6 +2,7 @@ import {
 	CreateKnowledgeCollectionTextFileDto,
 	type KnowledgeCollectionFileDto,
 	type KnowledgeCollectionFileListResponse,
+	type KnowledgeFileContentDto,
 } from '@n8n/api-types';
 import type { AuthenticatedRequest } from '@n8n/db';
 import { Body, Delete, Get, Param, Post, ProjectScope, RestController } from '@n8n/decorators';
@@ -79,6 +80,23 @@ export class KnowledgeCollectionFilesController {
 		}
 
 		return await this.fileService.uploadFiles({ user: req.user, projectId, collectionId, files });
+	}
+
+	@Get('/:collectionId/files/:fileId/content')
+	@ProjectScope('agent:read')
+	async getFileContent(
+		req: AuthenticatedRequest<{ projectId: string }>,
+		_res: Response,
+		@Param('projectId') projectId: string,
+		@Param('collectionId') collectionId: string,
+		@Param('fileId') fileId: string,
+	): Promise<KnowledgeFileContentDto> {
+		return await this.fileService.readFileContent({
+			user: req.user,
+			projectId,
+			collectionId,
+			fileId,
+		});
 	}
 
 	/** A text file that the builder writes in the editor, for example fixed instructions. */

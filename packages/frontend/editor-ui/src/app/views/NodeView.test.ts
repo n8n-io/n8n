@@ -42,7 +42,9 @@ import {
 	AddNodeCommand,
 	AddNodeGroupCommand,
 	BulkCommand,
+	historyBus,
 } from '@/app/models/history';
+import type { RevertChangeNodeVersionPayload } from '@/app/models/history';
 import { useNodeCreatorStore } from '@/features/shared/nodeCreator/nodeCreator.store';
 import { useCanvasStore } from '@/app/stores/canvas.store';
 import { DEFAULT_NODE_SIZE, snapPositionToGrid } from '@/app/utils/nodeViewUtils';
@@ -239,6 +241,10 @@ describe('NodeView', () => {
 					LazyEmptyCanvasComposer: {
 						template: '<div data-test-id="empty-canvas-composer-stub" />',
 					},
+					FocusSidebar: defineComponent({
+						props: { selectedNodes: { type: Array<{ id: string }>, default: () => [] } },
+						template: `<div data-test-id="focus-sidebar-stub">{{ selectedNodes.map((node) => node.id).join(',') }}</div>`,
+					}),
 					WorkflowCanvas: defineComponent({
 						emits: [
 							'copy:nodes',
@@ -247,6 +253,7 @@ describe('NodeView', () => {
 							'run:workflow',
 							'cursor:position',
 							'create:sticky',
+							'update:selected-nodes',
 						],
 						setup(_, { emit, expose }) {
 							const canvasStore = useCanvasStore();
@@ -269,6 +276,10 @@ describe('NodeView', () => {
 							<button data-test-id="canvas-stub-replace-first" @click="replaceFirstNode" />
 							<button data-test-id="canvas-stub-select-first-group" @click="selectFirstGroup" />
 							<button
+								data-test-id="canvas-stub-select-nodes"
+								@click="$emit('update:selected-nodes', [{ id: 'n0' }, { id: 'n1' }])"
+							/>
+							<button
 								data-test-id="canvas-stub-set-viewport"
 								@click="$emit('viewport:change', { x: 0, y: 0, zoom: 1 }, { width: 1000, height: 1000 })"
 							/>
@@ -287,6 +298,21 @@ describe('NodeView', () => {
 			},
 		});
 	}
+
+	it('gives the selection of its canvas to its own focus sidebar', async () => {
+		routeMock.meta = { nodeView: true };
+		useWorkflowsListStore().addWorkflow(
+			createTestWorkflow({ id: 'w0', scopes: ['workflow:read', 'workflow:update'] }),
+		);
+		const { findByTestId } = renderNodeView();
+
+		const focusSidebar = await findByTestId('focus-sidebar-stub');
+		expect(focusSidebar).toHaveTextContent(/^$/);
+
+		await userEvent.click(await findByTestId('canvas-stub-select-nodes'));
+
+		await waitFor(() => expect(focusSidebar).toHaveTextContent('n0,n1'));
+	});
 
 	describe('Node group creation and output-plus behavior', () => {
 		function addReplacementNodeTypes() {
@@ -1030,6 +1056,80 @@ describe('NodeView', () => {
 			nodeViewEventBus.emit('replaceNode', trigger.id);
 
 			expect(useNodeCreatorStore().openingContext).toBeNull();
+		});
+	});
+
+	describe('Revert of a node version change', () => {
+		const payload = (): RevertChangeNodeVersionPayload => ({
+			nodeId: 'set-1',
+			restoreTo: { name: 'Set', typeVersion: 1, parameters: { mode: 'manual' } },
+			fromVersion: 2,
+			connections: [],
+			onBeforeRevert: vi.fn(),
+			onStale: vi.fn(),
+		});
+
+		beforeEach(() => {
+			workflowDocumentStore.setNodes([
+				createTestNode({
+					id: 'set-1',
+					type: SET_NODE_TYPE,
+					name: 'Set',
+					typeVersion: 2,
+					parameters: { mode: 'raw' },
+				}),
+			]);
+			useNodeTypesStore().setNodeTypes([
+				mockNodeTypeDescription({ name: SET_NODE_TYPE, version: [1, 2] }),
+			]);
+		});
+
+		it('reverts the node inside the emit on an editable canvas', async () => {
+			routeMock.meta = { nodeView: true };
+			useWorkflowsListStore().addWorkflow(
+				createTestWorkflow({ id: 'w0', scopes: ['workflow:read', 'workflow:update'] }),
+			);
+			const { findByTestId } = renderNodeView();
+			await findByTestId('canvas-stub-replace-first');
+			expect(workflowDocumentStore.getNodeById('set-1')?.typeVersion).toBe(2);
+			const revert = payload();
+			// The store mutates the node in place, so keep what the handler receives.
+			const onBeforeRevert = vi.fn((live: RevertChangeNodeVersionPayload['restoreTo']) => ({
+				typeVersion: live.typeVersion,
+				parameters: { ...live.parameters },
+			}));
+
+			historyBus.emit('revertChangeNodeVersion', { ...revert, onBeforeRevert });
+
+			expect(onBeforeRevert).toHaveBeenCalledTimes(1);
+			expect(onBeforeRevert).toHaveReturnedWith({ typeVersion: 2, parameters: { mode: 'raw' } });
+			expect(workflowDocumentStore.getNodeById('set-1')).toMatchObject({
+				typeVersion: 1,
+				parameters: { mode: 'manual' },
+			});
+		});
+
+		it.each([
+			['canvas', () => (routeMock.name = VIEWS.DEMO)],
+			['route', () => (routeMock.meta = { nodeView: true, readOnlyCanvas: true })],
+		])('ignores the revert on a read-only %s', async (_, makeReadOnly) => {
+			useWorkflowsListStore().addWorkflow(
+				createTestWorkflow({ id: 'w0', scopes: ['workflow:read', 'workflow:update'] }),
+			);
+			makeReadOnly();
+			const { findByTestId } = renderNodeView();
+			await findByTestId('canvas-stub-replace-first');
+			const revert = payload();
+
+			historyBus.emit('revertChangeNodeVersion', revert);
+
+			expect(revert.onBeforeRevert).not.toHaveBeenCalled();
+			// A read-only canvas keeps the entry: the revert can still run once editing is back.
+			expect(revert.onStale).not.toHaveBeenCalled();
+			expect(workflowDocumentStore.getNodeById('set-1')).toMatchObject({
+				typeVersion: 2,
+				parameters: { mode: 'raw' },
+			});
 		});
 	});
 

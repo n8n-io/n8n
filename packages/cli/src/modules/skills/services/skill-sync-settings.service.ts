@@ -1,7 +1,8 @@
-import { LicenseState } from '@n8n/backend-common';
+import { LicenseState, Logger } from '@n8n/backend-common';
 import { InstanceSettingsLoaderConfig } from '@n8n/config';
 import { SettingsRepository, TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 
 import { SkillSourceRepository } from '../database/repositories/skill-source.repository';
 
@@ -17,6 +18,7 @@ export class SkillSyncSettingsService {
 		private readonly settingsRepository: SettingsRepository,
 		private readonly sourceRepository: SkillSourceRepository,
 		private readonly txRunner: TransactionRunner,
+		private readonly logger: Logger,
 	) {}
 
 	get isManagedByEnv(): boolean {
@@ -30,7 +32,13 @@ export class SkillSyncSettingsService {
 
 	async init(): Promise<void> {
 		await this.load();
-		await this.keepEnabledIfInUse();
+		try {
+			await this.keepEnabledIfInUse();
+		} catch (error) {
+			this.logger.warn('Failed to keep Skill Sync on at startup', {
+				error: ensureError(error).message,
+			});
+		}
 	}
 
 	async load(): Promise<void> {

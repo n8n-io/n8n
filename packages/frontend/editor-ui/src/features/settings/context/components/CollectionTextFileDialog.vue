@@ -12,7 +12,7 @@ import {
 import { useI18n } from '@n8n/i18n';
 import { computed, ref, watch } from 'vue';
 
-import { useCollectionsStore } from '@/features/settings/context/collections.store';
+import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
 
 /** Writes a text file into a collection, for fixed text that the builder does not have as a file. */
 const props = defineProps<{

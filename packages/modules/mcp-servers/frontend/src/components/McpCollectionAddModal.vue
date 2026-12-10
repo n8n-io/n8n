@@ -3,11 +3,9 @@ import type { McpServerCollectionCandidate, McpServerToolResponse } from '@n8n/a
 import { useToast } from '@n8n/composables/useToast';
 import { N8nButton, N8nIcon } from '@n8n/design-system';
 import { VIEWS } from '@n8n/frontend-constants/views';
-import {
-	capabilities,
-	capabilityRegistry,
-	type SlotCollectionConnectionItem,
-	type SlotToolConnectionItem,
+import type {
+	SlotCollectionConnectionItem,
+	SlotToolConnectionItem,
 } from '@n8n/frontend-module-sdk';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -52,14 +50,6 @@ watch(open, (isOpen) => {
 	if (!isOpen) return;
 	addedIds.value = new Set();
 	searchQuery.value = '';
-});
-
-/** The Project tab shows the name of the project, as in the agent builder. */
-const categoryLabels = computed(() => {
-	const project = capabilityRegistry.tryUse(capabilities.projectContext)?.currentProject();
-	if (!project) return undefined;
-	const personal = i18n.baseText('projects.menu.personal');
-	return { project: project.type === 'personal' ? personal : (project.name ?? personal) };
 });
 
 const items = computed<SlotCollectionConnectionItem[]>(() =>
@@ -144,11 +134,9 @@ function connectAriaLabel(item: SlotToolConnectionItem): string {
 		step="select"
 		:title="i18n.baseText('agents.builder.collections.picker.title')"
 		:items="items"
-		:categories="['all', 'project']"
-		:category-labels="categoryLabels"
-		hide-empty-categories
+		:categories="['all']"
 		:search-placeholder="i18n.baseText('agents.builder.collections.picker.search')"
-		:empty-message="i18n.baseText('agents.builder.collections.picker.empty')"
+		:empty-message="i18n.baseText('agents.builder.collections.picker.empty.heading')"
 		:no-results-message="
 			i18n.baseText('agents.builder.collections.picker.noResults', {
 				interpolate: { query: searchQuery.trim() },

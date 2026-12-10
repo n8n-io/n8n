@@ -18,6 +18,26 @@ describe('AgentMarkdownChunk', () => {
 	beforeEach(() => {
 		routerPush.mockReset();
 	});
+	it.each(['/projects/p1/agents/a1/preview', '/projects/p1/agents/a1?openPreview=true'])(
+		'renders agent Preview links as Test in standalone Assistant agent conversations for %s',
+		async (href) => {
+			const openAgentChatPreview = vi.fn(() => true);
+			const wrapper = mount(AgentMarkdownChunk, {
+				props: { source: `Try it in [Preview](${href}).` },
+				global: { provide: { openAgentChatPreview } },
+			});
+			await flushPromises();
+
+			const link = wrapper.get('a');
+			expect(link.text()).toBe('Test');
+			expect(wrapper.text()).toContain('Try it in Test.');
+
+			await link.trigger('click');
+			expect(openAgentChatPreview).toHaveBeenCalledExactlyOnceWith('a1', 'p1');
+			expect(routerPush).not.toHaveBeenCalled();
+		},
+	);
+
 	it('opens agent Preview links outside the standalone Agents UI through the provider', async () => {
 		const openAgentChatPreview = vi.fn(() => true);
 		const wrapper = mount(AgentMarkdownChunk, {
@@ -190,6 +210,22 @@ describe('AgentMarkdownChunk', () => {
 			expect(openAgentChatPreview).not.toHaveBeenCalled();
 			expect(routerPush).not.toHaveBeenCalled();
 			expect(link.attributes('href')).toBe('/projects/project-1/agents/agent-1?openPreview=true');
+		},
+	);
+
+	it.each([true, false])(
+		'renders knowledge file names as text in standalone %s',
+		async (standalone) => {
+			const wrapper = mount(AgentMarkdownChunk, {
+				props: {
+					source:
+						'See refund-policy.md, [Policy](handbook/policy.txt) and [Flow](n8n-resource://workflow/w1)',
+				},
+				global: { provide: { [AGENT_BUILDER_STANDALONE_KEY as symbol]: standalone } },
+			});
+			await flushPromises();
+			expect(wrapper.findAll('a').map((link) => link.attributes('href'))).toEqual(['/workflow/w1']);
+			expect(wrapper.text()).toBe('See refund-policy.md, Policy and Flow');
 		},
 	);
 });

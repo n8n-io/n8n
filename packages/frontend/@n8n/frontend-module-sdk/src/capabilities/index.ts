@@ -18,6 +18,7 @@ export { modalPrefetch } from './modalPrefetch';
 export { projectContext } from './projectContext';
 export { projectPermissions } from './projectPermissions';
 export { resourceEditors } from './resourceEditors';
+export { skillPicker } from './skillPicker';
 export { tagNames } from './tagNames';
 export { typeDescriptions } from './typeDescriptions';
 export { workflowDocument } from './workflowDocument';

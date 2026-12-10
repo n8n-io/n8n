@@ -4,7 +4,6 @@ import type {
 	McpServerCollectionCandidate,
 	McpServerDetailResponse,
 	McpServerResponse,
-	McpServerSkillCandidate,
 	McpServerToolCandidate,
 	McpServerToolDetailResponse,
 	McpServerToolDraftField,
@@ -15,6 +14,7 @@ import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useToast } from '@n8n/composables/useToast';
 import { N8nButton, N8nText } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
+import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { AGENT_BUILDER_VIEW } from '@n8n/frontend-constants/agents';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
@@ -23,9 +23,9 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { computed, h, onBeforeUnmount, onMounted, ref, useCssModule, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 
 import {
+	addSkills,
 	draftTool,
 	getMcpServer,
 	getToolDetail,
@@ -50,7 +50,6 @@ import McpServerPanel from './McpServerPanel.vue';
 import McpServerSkillDialog from './McpServerSkillDialog.vue';
 import McpServerToolChip from './McpServerToolChip.vue';
 import McpServerToolDialog from './McpServerToolDialog.vue';
-import McpSkillAddModal from './McpSkillAddModal.vue';
 import McpWorkflowAddModal from './McpWorkflowAddModal.vue';
 
 const PENDING_AGENT_ID_STATE = 'instanceAiPendingAgentId';
@@ -137,13 +136,6 @@ const selectedCollectionId = ref<string | null>(null);
 const selectedCollectionDetail = ref<McpServerToolDetailResponse | null>(null);
 const selectedCollectionDetailLoading = ref(false);
 const selectedCollectionDetailError = ref(false);
-const skillPickerOpen = ref(false);
-const skillCandidates = ref<McpServerSkillCandidate[]>([]);
-const skillCandidatesLoading = ref(false);
-/** The first page of skill candidates is not complete, so each search asks the backend. */
-const skillCandidatesPaged = ref(false);
-/** Skill picker fetches: only the newest response fills or closes the picker. */
-const latestSkillCandidatesFetch = useLatestFetch();
 const selectedSkillId = ref<string | null>(null);
 const selectedSkillDetail = ref<McpServerToolDetailResponse | null>(null);
 const selectedSkillDetailLoading = ref(false);
@@ -462,46 +454,40 @@ async function openCollectionPicker() {
 	}
 }
 
+/** Opens the "Add skill" modal of the agent builder. It can also create a skill for the server. */
 async function openSkillPicker() {
-	const isLatest = latestSkillCandidatesFetch.next();
-	skillPickerOpen.value = true;
-	skillCandidatesLoading.value = true;
-	try {
-		const page = await listSkillCandidates(
-			rootStore.restApiContext,
-			props.projectId,
-			props.serverId,
-		);
-		if (!isLatest()) return;
-		skillCandidates.value = page.candidates;
-		skillCandidatesPaged.value = page.more;
-	} catch (error) {
-		if (!isLatest()) return;
-		skillPickerOpen.value = false;
-		toast.showError(error, i18n.baseText('mcpServers.skills.picker.loadError'));
-	} finally {
-		if (isLatest()) skillCandidatesLoading.value = false;
-	}
+	await capabilityRegistry.use(capabilities.skillPicker).open({
+		target: 'mcp_server',
+		projectId: props.projectId,
+		listSkills: async () => {
+			const { candidates } = await listSkillCandidates(
+				rootStore.restApiContext,
+				props.projectId,
+				props.serverId,
+			);
+			return candidates.map(({ skillId, name, description, scope }) => ({
+				id: skillId,
+				name,
+				description,
+				scope,
+			}));
+		},
+		getAttachedSkills: () =>
+			skillTools.value.flatMap(({ targetId, toolName }) =>
+				targetId ? [{ id: targetId, name: toolName }] : [],
+			),
+		onAttach: addSkill,
+	});
 }
 
-/**
- * The picker filters the loaded skills in the browser. When the first page is not complete, a
- * skill that sorts late is not loaded, so the backend searches instead. The search does not set
- * `loading`, because the picker hides its search field while it loads.
- */
-async function onSkillSearch(query: string) {
-	if (!skillCandidatesPaged.value) return;
-	const isLatest = latestSkillCandidatesFetch.next();
+async function addSkill(skillId: string) {
 	try {
-		const page = await listSkillCandidates(
-			rootStore.restApiContext,
-			props.projectId,
-			props.serverId,
-			query.trim() || undefined,
-		);
-		if (isLatest()) skillCandidates.value = page.candidates;
+		const [added] = await addSkills(rootStore.restApiContext, props.projectId, props.serverId, [
+			skillId,
+		]);
+		if (added) onToolAdded(added);
 	} catch (error) {
-		if (isLatest()) toast.showError(error, i18n.baseText('mcpServers.skills.picker.loadError'));
+		toast.showError(error, i18n.baseText('mcpServers.skills.addError'));
 	}
 }
 
@@ -721,14 +707,6 @@ function backToPicker() {
 	const kind = pickerToReturnTo.value;
 	selectedToolId.value = null;
 	void (kind === 'agent' ? openAgentPicker() : openPicker());
-}
-
-/** Closes the picker and shows the skill, for a click on a skill that the server has. */
-function onOpenAddedSkill(skillId: string) {
-	const skill = skillTools.value.find(({ targetId }) => targetId === skillId);
-	if (!skill) return;
-	skillPickerOpen.value = false;
-	selectedSkillId.value = skill.id;
 }
 
 function onToolAdded(added: McpServerToolResponse) {
@@ -1011,6 +989,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 				<McpServerChipRow
 					v-if="skillTools.length > 0 || canUpdate"
 					:label="i18n.baseText('mcpServers.skills.title')"
+					:show-label="false"
 					:item-count="skillTools.length"
 					:add-label="i18n.baseText('mcpServers.skills.add')"
 					add-button-test-id="mcp-server-add-skill"
@@ -1098,17 +1077,6 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 				@close="selectedSkillId = null"
 				@remove="selectedSkill && onRemove(selectedSkill)"
 				@retry-detail="selectedSkill && loadSkillDetail(selectedSkill.id)"
-			/>
-
-			<McpSkillAddModal
-				v-model:open="skillPickerOpen"
-				:project-id="projectId"
-				:server-id="serverId"
-				:candidates="skillCandidates"
-				:loading="skillCandidatesLoading"
-				@added="onToolAdded"
-				@search="onSkillSearch"
-				@open="onOpenAddedSkill"
 			/>
 
 			<McpServerToolDialog

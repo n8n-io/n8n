@@ -19,6 +19,7 @@ import { KnowledgeFileCleanupService } from '../files/knowledge-file-cleanup.ser
 import type { KnowledgeWriteRunner } from '../files/knowledge-file.service';
 import { separateDatabaseContent } from '../files/knowledge-file-store';
 import { KnowledgeAvailabilityService } from '../knowledge-availability.service';
+import { KnowledgeCollectionUsageProxy } from '../knowledge-collection-usage-proxy';
 import { KnowledgeCollectionFileRepository } from '../repositories/knowledge-collection-file.repository';
 import {
 	KnowledgeCollectionRepository,
@@ -55,6 +56,7 @@ export class KnowledgeCollectionCatalogService {
 		private readonly eventService: EventService,
 		private readonly fileRepository: KnowledgeCollectionFileRepository,
 		private readonly transactions: TransactionRunner,
+		private readonly collectionUsage: KnowledgeCollectionUsageProxy,
 	) {}
 
 	async create(
@@ -258,18 +260,19 @@ export class KnowledgeCollectionCatalogService {
 
 	/**
 	 * The collections that the project owns, by name, each with its file count and
-	 * whether the agent uses it.
+	 * whether the agent uses it. Without an agent, as for an agent that is not saved
+	 * yet, no collection is used.
 	 */
 	async listForAgent(
 		user: User,
 		projectId: string,
-		agentId: string,
+		agentId?: string,
 	): Promise<AgentKnowledgeCollectionDto[]> {
 		await this.assertCanAccessProject(user, projectId, 'agent:read');
 
 		const [collections, agentCollectionIds] = await Promise.all([
 			this.collectionRepository.findSharedByProjectId(projectId, {}),
-			this.collectionRepository.findAgentCollectionIds(agentId, {}),
+			agentId ? this.collectionRepository.findAgentCollectionIds(agentId, {}) : [],
 		]);
 		const usedIds = new Set(agentCollectionIds);
 		const fileTotals = await this.collectionRepository.findFileTotals(
@@ -337,7 +340,12 @@ export class KnowledgeCollectionCatalogService {
 			listableProjectIds ?? 'all',
 			{},
 		);
-		const data = summaries.map(toDto);
+		const agentCounts = await this.collectionUsage.countAgentsByCollection(
+			summaries.map(({ collection }) => collection.id),
+		);
+		const data = summaries.map((summary) =>
+			toDto(summary, agentCounts.get(summary.collection.id) ?? 0),
+		);
 
 		return { count: data.length, data };
 	}
@@ -384,7 +392,8 @@ export class KnowledgeCollectionCatalogService {
 			throw new NotFoundError('Knowledge collection not found');
 		}
 
-		return toDto(summary);
+		const agentCounts = await this.collectionUsage.countAgentsByCollection([collectionId]);
+		return toDto(summary, agentCounts.get(collectionId) ?? 0);
 	}
 
 	private nameTakenError() {
@@ -392,13 +401,10 @@ export class KnowledgeCollectionCatalogService {
 	}
 }
 
-function toDto({
-	collection,
-	homeProject,
-	fileCount,
-	totalFileSizeBytes,
-	agentCount,
-}: KnowledgeCollectionSummary): KnowledgeCollectionDto {
+function toDto(
+	{ collection, homeProject, fileCount, totalFileSizeBytes }: KnowledgeCollectionSummary,
+	agentCount: number,
+): KnowledgeCollectionDto {
 	return {
 		id: collection.id,
 		name: collection.name,

@@ -707,6 +707,8 @@ export interface IRequestOptions {
 	rejectUnauthorized?: boolean;
 	proxy?: string | AxiosProxyConfig;
 	simple?: boolean;
+	/** HTTP status codes to accept in addition to 2xx responses. */
+	acceptedStatusCodes?: number[];
 	gzip?: boolean;
 	resolveWithFullResponse?: boolean;
 
@@ -884,9 +886,10 @@ export type ICredentialTestFunction = (
 
 export interface ICredentialTestFunctions {
 	logger: Logger;
-	helpers: SSHTunnelFunctions & {
-		request: (uriOrObject: string | object, options?: object) => Promise<any>;
-	};
+	helpers: SSHTunnelFunctions &
+		Pick<RequestHelperFunctions, 'getSecureEgressFilter'> & {
+			request: (uriOrObject: string | object, options?: object) => Promise<any>;
+		};
 }
 
 export interface BaseHelperFunctions {
@@ -3764,6 +3767,12 @@ export interface ITaskMetadata {
 	 */
 	preserveSourceOverwrite?: boolean;
 	preservedSourceOverwrite?: ISourceData;
+	/**
+	 * Identifies one wait of a node that sends approval buttons. The button references sign it,
+	 * so a button resumes only the wait that sent it. Persisted for waiting executions, so the
+	 * key must not be renamed.
+	 */
+	approvalWaitId?: string;
 	/**
 	 * Indicates that this node execution is resuming from a previous pause (e.g., AI agent
 	 * resuming after tool execution). When true, the nodeExecuteBefore hook is skipped to
