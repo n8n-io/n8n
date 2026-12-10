@@ -256,6 +256,11 @@ export function getExecutionEngine(executionId: string): WorkflowEngineType {
 	return isEngineV2ExecutionId(executionId) ? 'v2' : 'v1';
 }
 
+/** Self-healing and the Assistant offer fixes only for executions with these statuses. */
+export function isFailedExecutionStatus(status: ExecutionStatus): boolean {
+	return status === 'error' || status === 'crashed';
+}
+
 export function executionRetryMessage(executionStatus: ExecutionStatus):
 	| {
 			title: string;

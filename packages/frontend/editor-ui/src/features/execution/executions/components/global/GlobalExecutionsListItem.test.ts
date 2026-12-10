@@ -157,6 +157,7 @@ describe('GlobalExecutionsListItem', () => {
 			status: ExecutionSummary['status'],
 			canFixWithAssistant: boolean,
 			execution: Partial<ExecutionSummary> = {},
+			hasFix = false,
 		) =>
 			renderComponent({
 				props: {
@@ -168,14 +169,26 @@ describe('GlobalExecutionsListItem', () => {
 					} as ExecutionSummary,
 					workflowPermissions: { execute: true },
 					canFixWithAssistant,
+					hasFix,
 				},
 			});
+
+		const renderedMenu = () =>
+			[...document.querySelectorAll('[role="menuitem"], [role="separator"]')].map((element) =>
+				element.getAttribute('role') === 'separator'
+					? 'separator'
+					: element.getAttribute('data-test-id')?.replace(/^execution-|-dropdown-item$/g, ''),
+			);
 
 		it.each(['error', 'crashed'] as const)(
 			'is the first menu item of a %s execution and emits the execution',
 			async (status) => {
-				const { getByTestId, getAllByRole, emitted } = renderWithStatus(status, true);
+				const { getByTestId, queryByTestId, getAllByRole, emitted } = renderWithStatus(
+					status,
+					true,
+				);
 
+				expect(queryByTestId('execution-fix-ready-badge')).not.toBeInTheDocument();
 				await fireEvent.click(getByTestId('execution-actions-menu'));
 				expect(getAllByRole('menuitem')[0]).toHaveAttribute(
 					'data-test-id',
@@ -227,16 +240,26 @@ describe('GlobalExecutionsListItem', () => {
 
 				await fireEvent.click(getByTestId('execution-actions-menu'));
 
-				const rendered = [
-					...document.querySelectorAll('[role="menuitem"], [role="separator"]'),
-				].map((element) =>
-					element.getAttribute('role') === 'separator'
-						? 'separator'
-						: element.getAttribute('data-test-id')?.replace(/^execution-|-dropdown-item$/g, ''),
-				);
-				expect(rendered).toEqual(menu);
+				expect(renderedMenu()).toEqual(menu);
 			},
 		);
+
+		it('replaces Fix with Assistant with a badge and View fix when a fix is ready', async () => {
+			const { getByTestId, emitted } = renderWithStatus('error', true, {}, true);
+
+			expect(getByTestId('execution-fix-ready-badge')).toHaveTextContent('Fix ready');
+			await fireEvent.click(getByTestId('execution-actions-menu'));
+			expect(renderedMenu()).toEqual([
+				'view-fix',
+				'separator',
+				'retry-saved',
+				'retry-original',
+				'delete',
+			]);
+
+			await fireEvent.click(getByTestId('execution-view-fix-dropdown-item'));
+			expect(emitted().viewFix).toEqual([[expect.objectContaining({ id: '123' })]]);
+		});
 	});
 
 	it('should show formatted start date with the local time zone label', () => {

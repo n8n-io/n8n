@@ -15,8 +15,10 @@ import { toDayMonth, toTime } from '@/app/utils/formatters/dateFormatter';
 import PrivateCredentialIcon from '@/features/resolvers/components/PrivateCredentialIcon.vue';
 import EngineBadge from '@/app/components/EngineBadge.vue';
 import { getExecutionEngine } from '@/features/execution/executions/executions.utils';
+import { useSelfHealingStatus } from '@/features/shared/selfHealing/useSelfHealingStatus';
 import {
 	N8nActionDropdown,
+	N8nBadge,
 	N8nIcon,
 	N8nSpinner,
 	N8nTags,
@@ -40,6 +42,7 @@ const locale = useI18n();
 
 const executionHelpers = useExecutionHelpers();
 const settingsStore = useSettingsStore();
+const { hasExecutionFix } = useSelfHealingStatus();
 
 const isAdvancedExecutionFilterEnabled = computed(
 	() => settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.AdvancedExecutionFilters],
@@ -154,6 +157,13 @@ function onRetryMenuItemSelect(action: string): void {
 						}}
 					</N8nText>
 				</div>
+				<N8nBadge
+					v-if="hasExecutionFix(execution.id)"
+					:class="$style.fixReady"
+					data-test-id="execution-fix-ready-badge"
+				>
+					{{ locale.baseText('executionsList.selfHealing.fixReady') }}
+				</N8nBadge>
 				<div v-if="execution.mode === 'retry'">
 					<N8nText :color="isActive ? 'text-dark' : 'text-base'" size="small">
 						{{ locale.baseText('executionDetails.retry') }} #{{ execution.retryOf }}
@@ -347,6 +357,10 @@ function onRetryMenuItemSelect(action: string): void {
 
 .description {
 	min-width: 0;
+}
+
+.fixReady {
+	margin-top: var(--spacing--4xs);
 }
 
 .icons {

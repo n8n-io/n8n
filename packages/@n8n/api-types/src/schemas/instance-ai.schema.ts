@@ -2190,6 +2190,7 @@ export interface InstanceAiCloudBrowserLoginToSaveResponse {
  * - `credential_edit` — credential setup help from the credential edit modal
  * - `credentials_list` — credential setup help from the credentials list
  * - `executions_list` — "Fix with Assistant" in the menu of a failed execution in the executions list
+ * - `execution_preview` — "Fix with Assistant" in the header of a failed execution preview
  * - `agent_builder_page` — Instance AI hand-off from the agent builder
  * - `app_builder_page` — Instance AI hand-off from the app builder
  * - `mcp_server_page` — the Assistant panel or hand-off of a custom MCP server page
@@ -2219,6 +2220,7 @@ export const INSTANCE_AI_THREAD_SOURCES = [
 	'credential_edit',
 	'credentials_list',
 	'executions_list',
+	'execution_preview',
 	'agent_builder_page',
 	'app_builder_page',
 	'mcp_server_page',

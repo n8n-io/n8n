@@ -13,6 +13,7 @@ import { computed, ref, useCssModule } from 'vue';
 import { N8nSpinner, type IconName } from '@n8n/design-system';
 
 import {
+	N8nBadge,
 	N8nButton,
 	N8nCheckbox,
 	N8nDropdownMenu,
@@ -24,7 +25,7 @@ import PrivateCredentialIcon from '@/features/resolvers/components/PrivateCreden
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import EngineBadge from '@/app/components/EngineBadge.vue';
 import { getExecutionEngine } from '@/features/execution/executions/executions.utils';
-type Command = 'fixWithAssistant' | 'retrySaved' | 'retryOriginal' | 'delete';
+type Command = 'viewFix' | 'fixWithAssistant' | 'retrySaved' | 'retryOriginal' | 'delete';
 
 const emit = defineEmits<{
 	stop: [data: ExecutionSummary];
@@ -33,6 +34,7 @@ const emit = defineEmits<{
 	retryOriginal: [data: ExecutionSummary];
 	delete: [data: ExecutionSummary];
 	fixWithAssistant: [data: ExecutionSummary];
+	viewFix: [data: ExecutionSummary];
 	goToUpgrade: [];
 }>();
 
@@ -47,6 +49,8 @@ const props = withDefaults(
 		isCloudDeployment?: boolean;
 		/** True when the user can open the Assistant. The menu offers it only for failed executions. */
 		canFixWithAssistant?: boolean;
+		/** True when self-healing has a fix ready for this execution. */
+		hasFix?: boolean;
 	}>(),
 	{
 		selected: false,
@@ -82,8 +86,17 @@ const isRetriable = computed(() => executionHelpers.isExecutionRetriable(props.e
 const actionItems = computed((): Array<DropdownMenuItemProps<Command>> => {
 	const items: Array<DropdownMenuItemProps<Command>> = [];
 	const canFix = props.canFixWithAssistant && errorStatuses.includes(props.execution.status);
+	const hasLeadItem = props.hasFix || canFix;
 
-	if (canFix) {
+	// A ready fix replaces "Fix with Assistant", so the two never show together.
+	if (props.hasFix) {
+		items.push({
+			id: 'viewFix',
+			label: locale.baseText('executionsList.selfHealing.viewFix'),
+			icon: { type: 'icon', value: 'inbox' },
+			testId: 'execution-view-fix-dropdown-item',
+		});
+	} else if (canFix) {
 		items.push({
 			id: 'fixWithAssistant',
 			label: locale.baseText('executionsList.fixWithAssistant'),
@@ -99,7 +112,7 @@ const actionItems = computed((): Array<DropdownMenuItemProps<Command>> => {
 				label: locale.baseText('executionsList.retryWithCurrentlySavedWorkflow'),
 				disabled: !props.workflowPermissions.execute,
 				testId: 'execution-retry-saved-dropdown-item',
-				divided: canFix,
+				divided: hasLeadItem,
 			},
 			{
 				id: 'retryOriginal',
@@ -116,7 +129,7 @@ const actionItems = computed((): Array<DropdownMenuItemProps<Command>> => {
 		disabled: !props.executionPermissions.delete,
 		testId: 'execution-delete-dropdown-item',
 		destructive: true,
-		divided: canFix && !isRetriable.value,
+		divided: hasLeadItem && !isRetriable.value,
 	});
 
 	return items;
@@ -221,6 +234,9 @@ function onSelect() {
 
 async function handleActionItemClick(commandData: Command) {
 	switch (commandData) {
+		case 'viewFix':
+			emit('viewFix', props.execution);
+			break;
 		case 'fixWithAssistant':
 			emit('fixWithAssistant', props.execution);
 			break;
@@ -295,6 +311,9 @@ async function handleActionItemClick(commandData: Command) {
 					/>
 					<N8nIcon v-else size="medium" :icon="statusRender.icon" :color="statusRender.color" />
 					{{ statusRender.label }}
+					<N8nBadge v-if="hasFix" data-test-id="execution-fix-ready-badge">
+						{{ locale.baseText('executionsList.selfHealing.fixReady') }}
+					</N8nBadge>
 				</div>
 			</N8nTooltip>
 		</td>
