@@ -93,6 +93,12 @@ const assertNonNegativeSafeInteger = (value: number, name: string) => {
 	}
 };
 
+const assertPositiveSafeInteger = (value: number, name: string) => {
+	if (!Number.isSafeInteger(value) || value <= 0) {
+		throw new UnexpectedError(`${name} must be a positive safe integer`);
+	}
+};
+
 @Service()
 export class LeaseRepository {
 	private readonly table: LeaseTable;
@@ -128,9 +134,7 @@ export class LeaseRepository {
 		limit: number,
 		ctx: OperationContext,
 	): Promise<ClaimableLease[]> {
-		if (!Number.isSafeInteger(limit) || limit <= 0) {
-			throw new UnexpectedError('limit must be a positive safe integer');
-		}
+		assertPositiveSafeInteger(limit, 'limit');
 		const query = this.table.managerFor(ctx).createQueryBuilder(Lease, 'l');
 		this.whereClaimable(query, filter);
 		query
@@ -290,9 +294,7 @@ export class LeaseRepository {
 		limit: number,
 		ctx: OperationContext,
 	): Promise<string[]> {
-		if (!Number.isSafeInteger(limit) || limit <= 0) {
-			throw new UnexpectedError('limit must be a positive safe integer');
-		}
+		assertPositiveSafeInteger(limit, 'limit');
 		const query = this.table
 			.managerFor(ctx)
 			.createQueryBuilder(Lease, 'l')
