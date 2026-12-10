@@ -163,6 +163,7 @@ watch(() => [descriptionRef.value, props.description, descriptionLines.value], m
 	min-width: 0;
 	padding-block: var(--n8n-item--spacing-block, var(--spacing--xs));
 	text-wrap: balance;
+	opacity: var(--n8n-item--content-opacity, 1);
 }
 
 .small .content {

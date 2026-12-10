@@ -39,6 +39,11 @@
 	min-width: min(100%, var(--spacing--5xl));
 }
 
+/* `.settingLabel` for an `N8nItem`: the content dims, and the actions do not. */
+.itemLabel {
+	--n8n-item--content-opacity: var(--agent-row-label-opacity, 1);
+}
+
 .settingControl {
 	flex: 0 0 auto;
 	max-width: 100%;
