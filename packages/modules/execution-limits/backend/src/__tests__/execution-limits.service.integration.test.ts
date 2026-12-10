@@ -42,6 +42,7 @@ import {
 const USER_ID = '0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e11';
 const ACTOR = { userId: USER_ID, publicApi: false } as const;
 const UNKNOWN_POLICY_ID = '0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e12';
+const SETTINGS_KEY = 'features.executionLimits';
 
 describe('ExecutionLimitsService', () => {
 	let service: ExecutionLimitsService;
@@ -96,8 +97,7 @@ describe('ExecutionLimitsService', () => {
 		return (await allPolicyRows()).filter(({ id }) => !instancePolicyIds.includes(id));
 	};
 	const assignments = () => Container.get(ExecutionLimitAssignmentRepository);
-	const settingsRow = async () =>
-		await Container.get(SettingsRepository).findByKey('features.executionLimits');
+	const settingsRow = async () => await Container.get(SettingsRepository).findByKey(SETTINGS_KEY);
 	const spyOnWriteLock = () => {
 		const lockSpy = vi.spyOn(Container.get(DbLockService), 'lockInTransaction');
 		onTestFinished(() => lockSpy.mockRestore());
@@ -128,8 +128,6 @@ describe('ExecutionLimitsService', () => {
 		);
 
 	describe('instance limits', () => {
-		const SETTINGS_KEY = 'features.executionLimits';
-
 		it('reads a monthly period with no maximum when there is no instance policy', async () => {
 			expect(await service.getInstanceLimits()).toEqual({
 				periodUnit: 'month',
