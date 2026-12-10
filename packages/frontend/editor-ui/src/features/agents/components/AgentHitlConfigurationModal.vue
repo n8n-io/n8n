@@ -3,9 +3,9 @@ import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import {
 	N8nButton,
-	N8nDropdownMenu,
 	N8nIcon,
 	N8nIconButton,
+	N8nSelect2,
 	N8nSettingsRowGroup,
 	N8nText,
 } from '@n8n/design-system';
@@ -59,19 +59,6 @@ const expiryOptions = [
 	{ value: '86400', label: i18n.baseText('agents.hitl.expiry.day') },
 	{ value: '604800', label: i18n.baseText('agents.hitl.expiry.week') },
 ];
-const selectedExpiryValue = computed(() => String(expiry.value ?? 'none'));
-const selectedExpiryLabel = computed(
-	() =>
-		expiryOptions.find((option) => option.value === selectedExpiryValue.value)?.label ??
-		expiryOptions[0].label,
-);
-const expiryMenuItems = computed(() =>
-	expiryOptions.map((option) => ({
-		id: option.value,
-		label: option.label,
-		checked: option.value === selectedExpiryValue.value,
-	})),
-);
 const toolKeys = ref(hitlConfigurationToolKeys(props.context.getConfig(), props.configuration.id));
 const toolsChanged = ref(false);
 const hasTools = computed(() => hitlToolKeys(props.context.getConfig()).length > 0);
@@ -205,31 +192,14 @@ function save() {
 					/>
 				</div>
 				<AgentFormSettingRow :class="$style.row" :title="i18n.baseText('agents.hitl.expiry')">
-					<N8nDropdownMenu
-						:items="expiryMenuItems"
+					<N8nSelect2
+						:model-value="String(expiry ?? 'none')"
+						:items="expiryOptions"
 						:teleported="false"
-						placement="bottom-end"
-						@select="updateExpiry"
-					>
-						<template #trigger>
-							<N8nButton
-								variant="outline"
-								size="small"
-								:class="$style.selectTrigger"
-								:aria-label="i18n.baseText('agents.hitl.expiry')"
-								data-testid="agent-hitl-expiry"
-							>
-								<span :class="$style.selectLabel">{{ selectedExpiryLabel }}</span>
-								<N8nIcon
-									icon="chevron-down"
-									size="small"
-									color="text-light"
-									:class="$style.selectChevron"
-									aria-hidden="true"
-								/>
-							</N8nButton>
-						</template>
-					</N8nDropdownMenu>
+						:aria-label="i18n.baseText('agents.hitl.expiry')"
+						data-testid="agent-hitl-expiry"
+						@update:model-value="updateExpiry"
+					/>
 				</AgentFormSettingRow>
 			</N8nSettingsRowGroup>
 		</div>
