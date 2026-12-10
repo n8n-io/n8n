@@ -6,17 +6,17 @@ import { ExecutionLimitAssignmentRepository } from './execution-limit-assignment
 import { ExecutionLimitAuditRepository } from './execution-limit-audit.repository';
 import { ExecutionLimitsSnapshot } from './execution-limits-snapshot';
 import type {
-	ExecutionLimitChange,
+	ExecutionLimitAuditEntry,
 	ExecutionLimits,
 	LimitWriteActor,
 	LimitWriteReport,
-	RecordedExecutionLimitChange,
+	RecordedExecutionLimitAuditEntry,
 	SystemWriteOrigin,
 } from './execution-limits.types';
 
 type LimitWriteResult<T> = {
 	result: T;
-	changes: ExecutionLimitChange[];
+	changes: ExecutionLimitAuditEntry[];
 	report?: LimitWriteReport | LimitWriteReport[];
 };
 
@@ -26,21 +26,13 @@ export type LimitWrite<T> = (
 	instance: ExecutionLimits | null,
 ) => Promise<LimitWriteResult<T>>;
 
-// Policy writes add no audit row on purpose. A follow-up change adds their audit, once the
-// audit table can hold policy changes.
-export function unaudited<T>(
-	result: T,
-	report?: LimitWriteReport | LimitWriteReport[],
-): LimitWriteResult<T> {
-	return { result, changes: [], report };
-}
-
 // Every write locks this row, so two writes run one after the other. It holds no limits.
 const LOCK_SETTINGS_KEY = 'features.executionLimits';
 
 /**
  * Runs each execution limit write. It locks the settings row, reads the instance limits and
- * records the audit rows. After the commit it emits the events and reloads the limits in memory.
+ * records the audit rows. After the commit it emits the events. It reloads the limits in memory
+ * only when the write recorded an audit row.
  */
 @Service()
 export class ExecutionLimitWriter {
@@ -90,7 +82,7 @@ export class ExecutionLimitWriter {
 		await this.settingsRepository.getOrCreateWithWriteLock(LOCK_SETTINGS_KEY, '{}', false, ctx);
 		const instance = await this.assignmentRepository.findInstanceLimits(ctx);
 		const { result, changes, report } = await write(ctx, instance);
-		const recorded: RecordedExecutionLimitChange[] = changes.map((change) => ({
+		const recorded: RecordedExecutionLimitAuditEntry[] = changes.map((change) => ({
 			...change,
 			updatedBy: origin.userId,
 			loginId: origin.loginId,
@@ -100,9 +92,12 @@ export class ExecutionLimitWriter {
 		return { result, recorded, report };
 	}
 
-	private async announce(recorded: RecordedExecutionLimitChange[]): Promise<void> {
-		for (const change of recorded) {
-			this.eventService.emit('execution-limit-updated', change);
+	private async announce(recorded: RecordedExecutionLimitAuditEntry[]): Promise<void> {
+		// No audit row means that no limit changed, so the limits in memory are still correct.
+		if (recorded.length === 0) return;
+
+		for (const entry of recorded) {
+			this.eventService.emit('execution-limit-audit-recorded', entry);
 		}
 		await this.snapshot.refreshAfterWrite();
 	}
