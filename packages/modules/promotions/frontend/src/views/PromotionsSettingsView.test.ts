@@ -48,14 +48,8 @@ const environmentsSettings = {
 	useVersionSwitch: () => ({ busy: ref(false), canSwitchBack: computed(() => true), switchTo }),
 };
 
-const mockConfirm = vi.fn();
 const showMessage = vi.fn();
 const showError = vi.fn();
-
-vi.mock('@n8n/design-system/legacy', async () => ({
-	...(await vi.importActual<object>('@n8n/design-system/legacy')),
-	useMessage: () => ({ confirm: mockConfirm }),
-}));
 
 vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showError, showMessage }),
@@ -204,29 +198,25 @@ describe('PromotionsSettingsView', () => {
 		useRBACStore().setGlobalScopes([...PROMOTIONS_SETTINGS_SCOPES, 'project:create']);
 		api.fetchPromotionEnvironments.mockResolvedValue([applyEnvironment]);
 		api.fetchPromotionEnvironment.mockResolvedValue(applyEnvironment);
-		const removal = Promise.withResolvers<undefined>();
-		api.deletePromotionEnvironment.mockReturnValueOnce(removal.promise);
-		mockConfirm.mockResolvedValue('confirm');
 		renderView();
 
 		const card = await screen.findByTestId('promotion-environment-card-apply');
 		const addProjects = await within(card).findByRole('button', { name: 'Add 1 missing project' });
 		expect(addProjects).toBeEnabled();
-		api.fetchPromotionEnvironments.mockResolvedValue([]);
+		const reload = Promise.withResolvers<PromotionEnvironment[]>();
+		api.fetchPromotionEnvironments.mockReturnValue(reload.promise);
 		await userEvent.click(
 			within(within(card).getByTestId('promotion-environment-menu')).getByRole('button'),
 		);
 		await userEvent.click(await screen.findByTestId('action-remove'));
+		const dialog = await screen.findByTestId('promotion-environment-remove-dialog');
+		// A plain Git environment has no promotion reviews to close.
+		expect(dialog).not.toHaveTextContent('promotion reviews');
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Remove environment' }));
 		await waitFor(() => expect(addProjects).toBeDisabled());
-		removal.resolve(undefined);
+		reload.resolve([]);
 
 		expect(await screen.findByTestId('promotion-environment-add-apply')).toBeInTheDocument();
-		// A plain Git environment has no promotion reviews to close.
-		expect(mockConfirm).toHaveBeenCalledWith(
-			expect.not.stringContaining('promotion reviews'),
-			expect.anything(),
-			expect.anything(),
-		);
 		expect(api.deletePromotionEnvironment).toHaveBeenCalledWith(
 			expect.anything(),
 			'environment-apply',
@@ -260,7 +250,6 @@ describe('PromotionsSettingsView', () => {
 			} as PromotionEnvironment;
 			api.fetchPromotionEnvironments.mockResolvedValue([gitlabEnvironment]);
 			api.fetchPromotionEnvironment.mockResolvedValue(gitlabEnvironment);
-			mockConfirm.mockResolvedValue('cancel');
 			renderView();
 
 			const card = await screen.findByTestId(`promotion-environment-card-${direction}`);
@@ -269,10 +258,10 @@ describe('PromotionsSettingsView', () => {
 			);
 			await userEvent.click(await screen.findByTestId('action-remove'));
 
-			await waitFor(() => expect(mockConfirm).toHaveBeenCalled());
-			const [shown] = mockConfirm.mock.calls[0];
-			expect(shown).toContain(message);
-			if (direction === 'apply') expect(shown).not.toContain('promotion reviews');
+			const dialog = await screen.findByTestId('promotion-environment-remove-dialog');
+			expect(dialog).toHaveTextContent(message);
+			if (direction === 'apply') expect(dialog).not.toHaveTextContent('promotion reviews');
+			await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 			expect(api.deletePromotionEnvironment).not.toHaveBeenCalled();
 		},
 	);

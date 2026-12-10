@@ -1,7 +1,6 @@
 import type { Locator } from '@playwright/test';
 
 import { BasePage } from './BasePage';
-import { MessageBox } from './components/messageBoxLocators';
 
 type Direction = 'apply' | 'promote';
 
@@ -54,6 +53,9 @@ export class SettingsPromotionsPage extends BasePage {
 			.getByRole('button')
 			.click();
 		await this.page.getByTestId('action-remove').click();
-		await new MessageBox(this.page).confirmButton.click();
+		await this.page
+			.getByTestId('promotion-environment-remove-dialog')
+			.getByRole('button', { name: 'Remove environment' })
+			.click();
 	}
 }

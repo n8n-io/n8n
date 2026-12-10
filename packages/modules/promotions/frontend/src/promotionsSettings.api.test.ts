@@ -6,6 +6,7 @@ import {
 	fetchPromotionRepositories,
 	fetchPromotionBranches,
 	linkProjectToPromotionEnvironment,
+	unlinkProjectFromPromotionEnvironment,
 } from './promotionsSettings.api';
 import { blocked } from './__tests__/bindings.fixtures';
 
@@ -83,6 +84,19 @@ it('links a project through the public API with encoded IDs', async () => {
 	expect(makePublicApiRequest).toHaveBeenLastCalledWith(
 		context,
 		'POST',
+		'/promotions/environments/environment%2Fone/projects/project%2Fone',
+	);
+});
+
+it('unlinks a project through the public API with encoded IDs', async () => {
+	const context = { baseUrl: '/custom/api/v2' };
+	vi.mocked(makePublicApiRequest).mockResolvedValue(undefined);
+
+	await unlinkProjectFromPromotionEnvironment(context, 'environment/one', 'project/one');
+
+	expect(makePublicApiRequest).toHaveBeenLastCalledWith(
+		context,
+		'DELETE',
 		'/promotions/environments/environment%2Fone/projects/project%2Fone',
 	);
 });

@@ -30,11 +30,11 @@ import { useRouter } from 'vue-router';
 
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import PromotionEnvironmentCard from '../components/PromotionEnvironmentCard.vue';
+import PromotionEnvironmentRemoveDialog from '../components/PromotionEnvironmentRemoveDialog.vue';
 import PromotionProjectEnvironmentsRow from '../components/PromotionProjectEnvironmentsRow.vue';
 import PromotionSettingsRows from '../components/PromotionSettingsRows.vue';
 import { useInstanceProtection } from '../composables/useInstanceProtection';
 import { usePromotionCheckout } from '../composables/usePromotionCheckout';
-import { usePromotionEnvironmentRemoval } from '../composables/usePromotionEnvironmentRemoval';
 import { isProjectEnvironmentsAvailable } from '../promotionProjectEnvironments';
 import {
 	ENVIRONMENTS_DOCS_URL,
@@ -66,7 +66,6 @@ const projectEnvironmentsEnabled = ref(false);
 const documentTitle = useDocumentTitle({ releaseChannel: settingsStore.settings.releaseChannel });
 const { next: nextLoad } = useLatestFetch();
 const { connectErrors, canConnect, connect } = usePromotionCheckout();
-const { removeEnvironment } = usePromotionEnvironmentRemoval();
 const {
 	busy: switchBusy,
 	canSwitchBack,
@@ -83,6 +82,7 @@ const environments = ref<Partial<Record<PromotionDirection, PromotionEnvironment
 const isInitialLoading = ref(true);
 const loadError = ref(false);
 const busy = reactive(new Map<string, 'connect' | 'remove'>());
+const removal = ref<PromotionEnvironment>();
 const addButtons: Partial<Record<PromotionDirection, Element | ComponentPublicInstance | null>> =
 	{};
 
@@ -124,12 +124,11 @@ async function testConnection(environment: PromotionEnvironment) {
 	busy.delete(environment.id);
 }
 
-async function remove(environment: PromotionEnvironment) {
-	const removed = await removeEnvironment(environment, () => busy.set(environment.id, 'remove'));
-	if (!removed) {
-		busy.delete(environment.id);
-		return;
-	}
+async function onRemoved() {
+	const environment = removal.value;
+	removal.value = undefined;
+	if (!environment) return;
+	busy.set(environment.id, 'remove');
 	connectErrors.delete(environment.id);
 	await load();
 	busy.delete(environment.id);
@@ -203,7 +202,7 @@ async function remove(environment: PromotionEnvironment) {
 									params: { environmentId: environments[direction].id },
 								})
 							"
-							@remove="remove(environments[direction])"
+							@remove="removal = environments[direction]"
 						/>
 						<div v-else :class="[$style.column, $style.emptyColumn]">
 							<N8nSettingsRow :show-divider="false">
@@ -314,6 +313,14 @@ async function remove(environment: PromotionEnvironment) {
 				</template>
 			</I18nT>
 		</N8nText>
+		<PromotionEnvironmentRemoveDialog
+			v-if="removal"
+			open
+			:environment="removal"
+			@update:open="removal = undefined"
+			@removed="onRemoved"
+			@outdated="load"
+		/>
 	</N8nSettingsLayout>
 </template>
 

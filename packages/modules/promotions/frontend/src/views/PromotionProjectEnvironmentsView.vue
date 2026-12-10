@@ -24,9 +24,10 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue';
 import { useRouter } from 'vue-router';
 
+import PromotionEnvironmentRemoveDialog from '../components/PromotionEnvironmentRemoveDialog.vue';
 import PromotionProjectEnvironmentsTable from '../components/PromotionProjectEnvironmentsTable.vue';
 import PromotionProjectLinkDialog from '../components/PromotionProjectLinkDialog.vue';
-import { usePromotionEnvironmentRemoval } from '../composables/usePromotionEnvironmentRemoval';
+import PromotionProjectUnlinkDialog from '../components/PromotionProjectUnlinkDialog.vue';
 import {
 	PROMOTIONS_PROJECT_ENVIRONMENT_ADD_VIEW,
 	PROMOTIONS_PROJECT_ENVIRONMENT_EDIT_VIEW,
@@ -44,7 +45,6 @@ const rootStore = useRootStore();
 const documentTitle = useDocumentTitle({
 	releaseChannel: useSettingsStore().settings.releaseChannel,
 });
-const { removeEnvironment } = usePromotionEnvironmentRemoval();
 const addButton = useTemplateRef<{ $el?: HTMLElement }>('addButton');
 
 const environments = ref<PromotionEnvironmentSummary[]>([]);
@@ -53,6 +53,11 @@ const loadError = ref(false);
 const removing = ref(false);
 const reloading = ref(false);
 const linking = ref<PromotionEnvironmentSummary>();
+const unlinking = ref<{
+	environment: PromotionEnvironmentSummary;
+	project: PromotionEnvironmentSummary['projects'][number];
+}>();
+const removal = ref<PromotionEnvironmentSummary>();
 let linkTrigger: Element | null = null;
 const search = ref('');
 const direction = ref<PromotionDirection>();
@@ -134,7 +139,15 @@ function openLinkDialog(environment: PromotionEnvironmentSummary) {
 	linking.value = environment;
 }
 
-// The dialog restores focus while the reload still disables the Link button, so focus it again.
+function openUnlinkDialog(
+	environment: PromotionEnvironmentSummary,
+	project: PromotionEnvironmentSummary['projects'][number],
+) {
+	linkTrigger = document.activeElement;
+	unlinking.value = { environment, project };
+}
+
+// The dialog restores focus while the reload still disables the Link or Unlink button, so focus it again.
 async function onOutdated() {
 	const trigger = linkTrigger;
 	await reloadEnvironments();
@@ -156,12 +169,33 @@ async function onLinked(project: { name: string }) {
 	await focusAddButton();
 }
 
-async function remove(environment: PromotionEnvironmentSummary) {
-	const removed = await removeEnvironment(environment, () => (removing.value = true));
-	if (!removed) {
-		removing.value = false;
-		return;
-	}
+async function onUnlinked() {
+	const current = unlinking.value;
+	unlinking.value = undefined;
+	await reloadEnvironments();
+	toast.showMessage({
+		title: i18n.baseText('settings.promotions.projectEnvironments.unlink.toast.unlinked', {
+			interpolate: {
+				project: current?.project.name ?? '',
+				environment: current?.environment.name ?? '',
+			},
+		}),
+		type: 'success',
+	});
+	await focusAddButton();
+}
+
+// The menu item that opened the remove dialog is gone, so focus a stable button instead.
+async function onRemoveDialogOutdated() {
+	await reloadEnvironments();
+	await focusAddButton();
+}
+
+async function onRemoved() {
+	const environment = removal.value;
+	removal.value = undefined;
+	if (!environment) return;
+	removing.value = true;
 	await load();
 	removing.value = false;
 	toast.showMessage({
@@ -284,8 +318,9 @@ async function remove(environment: PromotionEnvironmentSummary) {
 			:loading="isLoading"
 			:busy="removing || reloading"
 			@edit="edit"
-			@remove="remove"
+			@remove="removal = $event"
 			@link="openLinkDialog"
+			@unlink="openUnlinkDialog"
 		>
 			<template v-if="!isLoading && rows.length === 0" #empty>
 				<div
@@ -327,6 +362,23 @@ async function remove(environment: PromotionEnvironmentSummary) {
 			@update:open="linking = undefined"
 			@linked="onLinked"
 			@outdated="onOutdated"
+		/>
+		<PromotionProjectUnlinkDialog
+			v-if="unlinking"
+			open
+			:environment="unlinking.environment"
+			:project="unlinking.project"
+			@update:open="unlinking = undefined"
+			@unlinked="onUnlinked"
+			@outdated="onOutdated"
+		/>
+		<PromotionEnvironmentRemoveDialog
+			v-if="removal"
+			open
+			:environment="removal"
+			@update:open="removal = undefined"
+			@removed="onRemoved"
+			@outdated="onRemoveDialogOutdated"
 		/>
 	</N8nSettingsLayout>
 </template>

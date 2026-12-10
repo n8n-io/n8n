@@ -174,6 +174,19 @@ export const linkProjectToPromotionEnvironment = async (
 		`${promotionsApiRoot}/environments/${encodeURIComponent(environmentId)}/projects/${encodeURIComponent(projectId)}`,
 	);
 
+/** For a Promote environment, the server first removes the project from that environment. */
+export const unlinkProjectFromPromotionEnvironment = async (
+	context: PublicApiContext,
+	environmentId: string,
+	projectId: string,
+): Promise<void> => {
+	await makePublicApiRequest(
+		context,
+		'DELETE',
+		`${promotionsApiRoot}/environments/${encodeURIComponent(environmentId)}/projects/${encodeURIComponent(projectId)}`,
+	);
+};
+
 /** Connects the environment on the instance. For Git, this clones its branch. Safe to repeat. */
 export const connectPromotionCheckout = async (
 	context: PublicApiContext,

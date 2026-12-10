@@ -1,6 +1,9 @@
-import { createComponentRenderer } from '@n8n/frontend-test-utils';
+import { PROMOTIONS_OPEN_REVIEWS_HOLD_PROJECT_CODE } from '@n8n/api-types';
+import { INBOX_VIEW } from '@n8n/frontend-constants/inbox';
+import { createComponentRenderer, mockedStore } from '@n8n/frontend-test-utils';
 import type * as RestApiClient from '@n8n/rest-api-client';
 import { ResponseError, type ProjectListItem } from '@n8n/rest-api-client';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createTestingPinia } from '@pinia/testing';
 import { flushPromises } from '@vue/test-utils';
 import { screen, waitFor, within } from '@testing-library/vue';
@@ -21,6 +24,8 @@ const api = vi.hoisted(() => ({
 	deleteProviderIfUnused: vi.fn<typeof PromotionsApi.deleteProviderIfUnused>(),
 	linkProjectToPromotionEnvironment:
 		vi.fn<typeof PromotionsApi.linkProjectToPromotionEnvironment>(),
+	unlinkProjectFromPromotionEnvironment:
+		vi.fn<typeof PromotionsApi.unlinkProjectFromPromotionEnvironment>(),
 }));
 vi.mock('../promotionsSettings.api', () => api);
 
@@ -36,12 +41,6 @@ const push = vi.hoisted(() => vi.fn());
 vi.mock('vue-router', async () => ({
 	...(await vi.importActual<object>('vue-router')),
 	useRouter: () => ({ push }),
-}));
-
-const mockConfirm = vi.fn();
-vi.mock('@n8n/design-system/legacy', async () => ({
-	...(await vi.importActual<object>('@n8n/design-system/legacy')),
-	useMessage: () => ({ confirm: mockConfirm }),
 }));
 
 vi.mock('@n8n/composables/useToast', () => ({
@@ -103,6 +102,11 @@ const teamProjects = [
 	teamProject('project-marketing', 'Marketing'),
 ];
 
+const OPEN_REVIEWS = new ResponseError(
+	'Open reviews in Shared staging hold Finance. Close them, then try again.',
+	{ httpStatusCode: 409, meta: { code: PROMOTIONS_OPEN_REVIEWS_HOLD_PROJECT_CODE } },
+);
+
 const PUSH_REJECTED =
 	'The Git host rejected the push. To link a project, n8n commits directly to the base branch of the instance Promote environment. Check the branch protection and push rules of this branch on the Git host, and allow the provider credentials to push to it.';
 
@@ -137,6 +141,19 @@ const selectProject = async (name: string) => {
 
 const ordersRow = () => screen.getByRole('row', { name: /Orders production/ });
 
+const openUnlinkDialog = async (project: string, environmentName: string) => {
+	await userEvent.click(
+		await screen.findByRole('button', { name: `Unlink ${project} from ${environmentName}` }),
+	);
+	return await screen.findByTestId('promotion-project-unlink-dialog');
+};
+
+const openRemoveDialog = async (name: string) => {
+	await openMenu(name);
+	await userEvent.click(await screen.findByTestId('action-remove'));
+	return await screen.findByTestId('promotion-environment-remove-dialog');
+};
+
 describe('PromotionProjectEnvironmentsView', () => {
 	beforeAll(() => {
 		Element.prototype.scrollIntoView = vi.fn();
@@ -145,6 +162,11 @@ describe('PromotionProjectEnvironmentsView', () => {
 	beforeEach(() => {
 		vi.resetAllMocks();
 		createTestingPinia();
+		const settingsStore = mockedStore(useSettingsStore);
+		settingsStore.settings = {
+			...settingsStore.settings,
+			inbox: { enabled: true, availableTypes: [], failedTypes: [] },
+		};
 		api.fetchPromotionEnvironments.mockResolvedValue(environments);
 		projectsApi.searchProjects.mockResolvedValue({ count: 4, data: teamProjects });
 	});
@@ -157,19 +179,22 @@ describe('PromotionProjectEnvironmentsView', () => {
 		expect(within(billingRow).getByTitle(billing.remote.remoteUrl)).toHaveTextContent(
 			'acme/billing',
 		);
-		expect(screen.getByRole('row', { name: /Shared staging/ })).toHaveTextContent(
-			'Finance, Marketing',
-		);
 		expect(
-			within(screen.getByRole('row', { name: /Shared staging/ })).queryByRole('button', {
-				name: /Link project/,
-			}),
+			within(billingRow).getByRole('button', { name: 'Unlink Billing from Billing production' }),
+		).toHaveTextContent('Unlink');
+		const sharedRow = screen.getByRole('row', { name: /Shared staging/ });
+		expect(
+			within(sharedRow)
+				.getAllByRole('button', { name: /^Unlink/ })
+				.map((button) => button.getAttribute('aria-label')),
+		).toEqual(['Unlink Finance from Shared staging', 'Unlink Marketing from Shared staging']);
+		expect(
+			within(sharedRow).queryByRole('button', { name: /Link project/ }),
 		).not.toBeInTheDocument();
 		const spareRow = screen.getByRole('row', { name: /Spare/ });
 		expect(spareRow).toHaveTextContent('Not linked');
-		expect(
-			within(spareRow).queryByRole('button', { name: /Link project/ }),
-		).not.toBeInTheDocument();
+		expect(within(spareRow).queryByRole('button', { name: /Link project|Unlink/ })).toBeNull();
+		expect(within(ordersRow()).queryByRole('button', { name: /^Unlink/ })).toBeNull();
 		expect(
 			within(ordersRow()).getByRole('button', { name: 'Link project to Orders production' }),
 		).toHaveTextContent('Link project');
@@ -275,19 +300,17 @@ describe('PromotionProjectEnvironmentsView', () => {
 	});
 
 	it.each([
-		{ answer: 'confirm', deletes: true },
-		{ answer: 'cancel', deletes: false },
+		{ action: 'Remove environment', deletes: true },
+		{ action: 'Cancel', deletes: false },
 	])(
-		'removes the environment only when the user confirms: $answer',
-		async ({ answer, deletes }) => {
-			mockConfirm.mockResolvedValue(answer);
+		'removes the environment only when the user confirms: $action',
+		async ({ action, deletes }) => {
 			renderView();
 
-			await openMenu('Spare');
+			const dialog = await openRemoveDialog('Spare');
 			api.fetchPromotionEnvironments.mockResolvedValue([billing, shared]);
-			await userEvent.click(await screen.findByTestId('action-remove'));
+			await userEvent.click(within(dialog).getByRole('button', { name: action }));
 
-			await waitFor(() => expect(mockConfirm).toHaveBeenCalled());
 			if (deletes) {
 				await waitFor(() => expect(screen.queryByText('Spare')).not.toBeInTheDocument());
 				expect(api.deletePromotionEnvironment).toHaveBeenCalledWith(
@@ -305,14 +328,13 @@ describe('PromotionProjectEnvironmentsView', () => {
 		},
 	);
 
-	it('disables every row menu while a removal runs', async () => {
-		mockConfirm.mockResolvedValue('confirm');
-		const removal = Promise.withResolvers<undefined>();
-		api.deletePromotionEnvironment.mockReturnValue(removal.promise);
+	it('disables every row action while the table reloads after a removal', async () => {
 		renderView();
 
-		await openMenu('Spare');
-		await userEvent.click(await screen.findByTestId('action-remove'));
+		const dialog = await openRemoveDialog('Spare');
+		const reload = Promise.withResolvers<PromotionEnvironmentSummary[]>();
+		api.fetchPromotionEnvironments.mockReturnValue(reload.promise);
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Remove environment' }));
 
 		const menus = environments.map(({ name }) =>
 			screen.getByRole('button', { name: `Actions for ${name}` }),
@@ -321,10 +343,159 @@ describe('PromotionProjectEnvironmentsView', () => {
 		expect(
 			screen.getByRole('button', { name: 'Link project to Orders production' }),
 		).toBeDisabled();
-		removal.resolve(undefined);
+		expect(
+			screen.getByRole('button', { name: 'Unlink Billing from Billing production' }),
+		).toBeDisabled();
+		reload.resolve([billing, shared, orders]);
 		await waitFor(() =>
 			expect(screen.getByRole('button', { name: 'Actions for Billing production' })).toBeEnabled(),
 		);
+	});
+
+	it.each([
+		{
+			name: 'Shared staging',
+			texts: [
+				'Finance, Marketing is linked to this environment and moves back to the instance Promote environment.',
+				'remove the matching Apply environment too',
+			],
+			warning: false,
+		},
+		{
+			name: 'Billing production',
+			texts: [
+				'Billing is linked to this environment and moves back to the instance Apply environment.',
+				'remove the matching Promote environment too',
+			],
+			warning: true,
+		},
+	])(
+		'names the linked project of $name, its instance environment, and the matching step on the other instance',
+		async ({ name, texts, warning }) => {
+			renderView();
+
+			const dialog = await openRemoveDialog(name);
+
+			expect(dialog).toHaveTextContent(
+				`This removes ${name} from this instance without affecting the Git repository.`,
+			);
+			for (const text of texts) expect(dialog).toHaveTextContent(text);
+			expect(within(dialog).queryByRole('note') !== null).toBe(warning);
+			if (warning) {
+				expect(within(dialog).getByRole('note')).toHaveTextContent(
+					'use the same repository for this project',
+				);
+			}
+		},
+	);
+
+	it('shows no linked-project text when the environment has no project', async () => {
+		renderView();
+
+		const dialog = await openRemoveDialog('Spare');
+
+		expect(dialog).toHaveTextContent('This removes Spare from this instance');
+		expect(dialog).not.toHaveTextContent('is linked to this environment');
+		expect(within(dialog).queryByRole('note')).toBeNull();
+	});
+
+	it('keeps the remove dialog open with the server text and a way to the Inbox when open reviews hold the project', async () => {
+		api.deletePromotionEnvironment.mockRejectedValue(OPEN_REVIEWS);
+		renderView();
+
+		const dialog = await openRemoveDialog('Shared staging');
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Remove environment' }));
+
+		expect(await within(dialog).findByRole('alert')).toHaveTextContent(OPEN_REVIEWS.message);
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Open the Inbox' }));
+		expect(push).toHaveBeenCalledWith({ name: INBOX_VIEW });
+	});
+
+	describe('Unlink project', () => {
+		it.each([
+			{
+				direction: 'promote',
+				project: 'Finance',
+				environmentName: 'Shared staging',
+				destructive: true,
+				texts: [
+					'Finance moves back to the instance Promote environment.',
+					'commit straight to its base branch',
+				],
+			},
+			{
+				direction: 'apply',
+				project: 'Billing',
+				environmentName: 'Billing production',
+				destructive: false,
+				texts: [
+					'Billing moves back to the instance Apply environment.',
+					'changes nothing in Git',
+					'use the same repository for this project',
+				],
+			},
+		])(
+			'asks first on a $direction row, and Cancel sends nothing',
+			async ({ project, environmentName, destructive, texts }) => {
+				renderView();
+
+				const dialog = await openUnlinkDialog(project, environmentName);
+
+				const action = within(dialog).getByRole('button', { name: 'Unlink project' });
+				expect(action.className.includes('destructive')).toBe(destructive);
+				for (const text of texts) expect(dialog).toHaveTextContent(text);
+				await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+				await waitFor(() =>
+					expect(screen.queryByTestId('promotion-project-unlink-dialog')).not.toBeInTheDocument(),
+				);
+				expect(api.unlinkProjectFromPromotionEnvironment).not.toHaveBeenCalled();
+				expect(
+					screen.getByRole('button', { name: `Unlink ${project} from ${environmentName}` }),
+				).toBeInTheDocument();
+			},
+		);
+
+		it('shows no project in the row after the unlink', async () => {
+			renderView();
+			const dialog = await openUnlinkDialog('Billing', 'Billing production');
+			api.fetchPromotionEnvironments.mockResolvedValue([
+				{ ...billing, projects: [] },
+				shared,
+				spare,
+				orders,
+			]);
+
+			await userEvent.click(within(dialog).getByRole('button', { name: 'Unlink project' }));
+
+			expect(api.unlinkProjectFromPromotionEnvironment).toHaveBeenCalledWith(
+				expect.anything(),
+				'environment-billing',
+				'project-billing',
+			);
+			const billingRow = () => screen.getByRole('row', { name: /Billing production/ });
+			await waitFor(() => expect(billingRow()).toHaveTextContent('Not linked'));
+			expect(within(billingRow()).queryByRole('button', { name: /^Unlink/ })).toBeNull();
+			expect(screen.queryByTestId('promotion-project-unlink-dialog')).not.toBeInTheDocument();
+		});
+
+		it('keeps the dialog open with the server text and the row linked when the server refuses, and reloads on Cancel', async () => {
+			api.unlinkProjectFromPromotionEnvironment.mockRejectedValue(OPEN_REVIEWS);
+			renderView();
+			const dialog = await openUnlinkDialog('Finance', 'Shared staging');
+
+			await userEvent.click(within(dialog).getByRole('button', { name: 'Unlink project' }));
+
+			expect(await within(dialog).findByRole('alert')).toHaveTextContent(OPEN_REVIEWS.message);
+			expect(
+				screen.getByRole('button', { name: 'Unlink Finance from Shared staging', hidden: true }),
+			).toBeInTheDocument();
+			await userEvent.click(within(dialog).getByRole('button', { name: 'Open the Inbox' }));
+			expect(push).toHaveBeenCalledWith({ name: INBOX_VIEW });
+
+			api.fetchPromotionEnvironments.mockClear();
+			await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+			await waitFor(() => expect(api.fetchPromotionEnvironments).toHaveBeenCalledTimes(1));
+		});
 	});
 
 	describe('Link project', () => {
@@ -334,7 +505,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 			await openLinkDialog();
 
 			expect(await screen.findByRole('note')).toHaveTextContent(
-				'If the instance Promote environment contains this project, n8n removes the project from it with a commit to its base branch.',
+				'This commit skips approval, even when approval is always required.',
 			);
 		});
 
@@ -412,31 +583,36 @@ describe('PromotionProjectEnvironmentsView', () => {
 			expect(screen.queryByTestId('promotion-project-link-dialog')).not.toBeInTheDocument();
 		});
 
-		it('shows the server text and keeps the row unlinked when the server refuses the link', async () => {
-			api.linkProjectToPromotionEnvironment.mockRejectedValue(
-				new ResponseError(PUSH_REJECTED, { httpStatusCode: 400 }),
-			);
-			renderView();
-			await openLinkDialog();
-			await selectProject('Orders');
+		it.each([
+			{ error: new ResponseError(PUSH_REJECTED, { httpStatusCode: 400 }), offersInbox: false },
+			{ error: OPEN_REVIEWS, offersInbox: true },
+		])(
+			'shows the server text and keeps the row unlinked when the server refuses the link: $error.message',
+			async ({ error, offersInbox }) => {
+				api.linkProjectToPromotionEnvironment.mockRejectedValue(error);
+				renderView();
+				await openLinkDialog();
+				await selectProject('Orders');
 
-			await userEvent.click(screen.getByTestId('promotion-project-link-confirm'));
+				await userEvent.click(screen.getByTestId('promotion-project-link-confirm'));
 
-			expect(await screen.findByRole('alert')).toHaveTextContent(PUSH_REJECTED);
-			// The open dialog hides the page from the accessibility tree.
-			expect(
-				screen.getByRole('button', { name: 'Link project to Orders production', hidden: true }),
-			).toBeInTheDocument();
+				expect(await screen.findByRole('alert')).toHaveTextContent(error.message);
+				expect(screen.queryByRole('button', { name: 'Open the Inbox' }) !== null).toBe(offersInbox);
+				// The open dialog hides the page from the accessibility tree.
+				expect(
+					screen.getByRole('button', { name: 'Link project to Orders production', hidden: true }),
+				).toBeInTheDocument();
 
-			// Another admin can link the project in the meantime.
-			api.fetchPromotionEnvironments.mockResolvedValue([billing, shared, spare, ordersLinked]);
-			await userEvent.click(screen.getByTestId('promotion-project-link-cancel'));
+				// Another admin can link the project in the meantime.
+				api.fetchPromotionEnvironments.mockResolvedValue([billing, shared, spare, ordersLinked]);
+				await userEvent.click(screen.getByTestId('promotion-project-link-cancel'));
 
-			expect(await within(ordersRow()).findByText('Orders')).toBeInTheDocument();
-			await waitFor(() =>
-				expect(screen.getByRole('button', { name: 'Add project environment' })).toHaveFocus(),
-			);
-		});
+				expect(await within(ordersRow()).findByText('Orders')).toBeInTheDocument();
+				await waitFor(() =>
+					expect(screen.getByRole('button', { name: 'Add project environment' })).toHaveFocus(),
+				);
+			},
+		);
 
 		it.each([
 			{

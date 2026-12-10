@@ -31,6 +31,10 @@ const emit = defineEmits<{
 	edit: [environment: PromotionEnvironmentSummary];
 	remove: [environment: PromotionEnvironmentSummary];
 	link: [environment: PromotionEnvironmentSummary];
+	unlink: [
+		environment: PromotionEnvironmentSummary,
+		project: PromotionEnvironmentSummary['projects'][number],
+	];
 }>();
 
 const i18n = useI18n();
@@ -129,9 +133,26 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 			</div>
 		</template>
 		<template #[`item.projects`]="{ item }">
-			<N8nText v-if="item.projects.length > 0" :class="$style.wrap">
-				{{ item.projects.map((project) => project.name).join(', ') }}
-			</N8nText>
+			<div v-if="item.projects.length > 0">
+				<div v-for="project in item.projects" :key="project.id" :class="$style.project">
+					<N8nText :class="$style.wrap">{{ project.name }}</N8nText>
+					<N8nButton
+						:class="$style.unlink"
+						variant="outline"
+						size="small"
+						:disabled="busy"
+						:aria-label="
+							i18n.baseText('settings.promotions.projectEnvironments.unlink.button.label', {
+								interpolate: { project: project.name, environment: item.name },
+							})
+						"
+						data-test-id="promotion-project-environment-unlink"
+						@click="emit('unlink', item, project)"
+					>
+						{{ i18n.baseText('settings.promotions.projectEnvironments.unlink.button') }}
+					</N8nButton>
+				</div>
+			</div>
 			<N8nButton
 				v-else-if="item.direction === 'promote'"
 				variant="outline"
@@ -200,9 +221,20 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 /* The cells truncate by default. All linked project names must show. */
 .wrap {
 	display: block;
+	min-width: 0;
 	padding-block: var(--spacing--2xs);
 	white-space: normal;
 	overflow-wrap: anywhere;
+}
+
+.project {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--2xs);
+}
+
+.unlink {
+	flex-shrink: 0;
 }
 
 /* The cover cell has no padding or height. Match the height and inset of a row. */
