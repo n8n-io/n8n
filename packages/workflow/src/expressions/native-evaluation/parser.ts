@@ -142,6 +142,27 @@ function parseNodeRef(node: AstNode): NodeRef | null {
 	return null;
 }
 
+/** Whether the call is a plain `$items(...)`, with no comment on the callee and no `?.()`. */
+const isItemsCall = (node: namedTypes.CallExpression, callee: namedTypes.Identifier): boolean =>
+	callee.name === '$items' && !callee.comments?.length && node.optional !== true;
+
+/**
+ * `$items()` or `$items('Name')`. No node name means the previous node.
+ * Null for any other call to a name, and for a call with an output or run index.
+ */
+function parseItemsCall(
+	node: namedTypes.CallExpression,
+	callee: namedTypes.Identifier,
+): SimpleNode | null {
+	const nodeName = node.arguments.length === 0 ? undefined : parseNodeName(node.arguments[0]);
+
+	if (isItemsCall(node, callee) && node.arguments.length <= 1 && nodeName !== null) {
+		return { kind: 'items', nodeName };
+	}
+
+	return null;
+}
+
 type TimeRef = Extract<SimpleNode, { kind: 'timeRoot' }>;
 
 // `$now` or `$today` in object/receiver position. As with parseNodeRef, only
@@ -264,6 +285,9 @@ function parseCall(
 	param: string | null,
 ): SimpleNode | null {
 	const callee = node.callee;
+	if (callee.type === 'Identifier') {
+		return parseItemsCall(node, callee);
+	}
 	if (callee.type !== 'MemberExpression' || callee.computed === true) return null;
 	// The callee is read here, not re-parsed, so its comments are checked here.
 	if (callee.comments?.length) return null;
