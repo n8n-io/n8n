@@ -195,6 +195,7 @@ export type {
 	StepKind,
 	StepRecord,
 	ResumeCause,
+	RoundContinuation,
 	StepSlots,
 	ItemSource,
 	StepOutputSources,
@@ -207,6 +208,7 @@ export type {
 	WaitDeclaration,
 	WorkflowDocument,
 	ActionDeclaration,
+	ActionOutcome,
 	ActionsDeclaration,
 } from './execution';
 
