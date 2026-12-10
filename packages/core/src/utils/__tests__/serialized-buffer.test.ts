@@ -308,6 +308,31 @@ describe('user data that resembles a serialized buffer', () => {
 		expect(reviveBuffers(wire)).toEqual([{ record }]);
 	});
 
+	it('keeps the original object when toJSON yields no buffer', () => {
+		const payload = {
+			toJSON() {
+				return { id: 7 };
+			},
+		};
+
+		expect(serializeBuffers(payload)).toBe(payload);
+		expect(JSON.stringify(serializeBuffers(payload))).toBe('{"id":7}');
+	});
+
+	it('applies toJSON on arrays before reading their items', () => {
+		const payload: number[] & { toJSON?: () => unknown } = [1, 2];
+		payload.toJSON = () => ({ replaced: true });
+		Object.defineProperty(payload, 0, {
+			get() {
+				throw new Error('array item was read');
+			},
+			enumerable: true,
+		});
+
+		expect(JSON.stringify([payload])).toBe('[{"replaced":true}]');
+		expect(JSON.stringify(serializeBuffers([payload]))).toBe('[{"replaced":true}]');
+	});
+
 	it('respects toJSON without reading the properties it excludes', () => {
 		const payload = {
 			toJSON() {

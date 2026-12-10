@@ -107,11 +107,23 @@ function walkNested(
 	const cached = cachedForBudget(seen.get(value as object), budget);
 	if (cached) return cached;
 
-	// JSON.stringify replaces an object with the result of its `toJSON` before reading any
-	// property. Walking the original would evaluate getters `toJSON` deliberately excludes.
-	if (isObjectLiteral(value) && typeof value.toJSON === 'function') {
-		const jsonValue = value.toJSON();
-		if (jsonValue !== value) return walkNested(jsonValue, depth, transform, seen, path);
+	// JSON.stringify replaces an object or array with the result of its `toJSON` before
+	// reading any property. Walking the original would evaluate getters `toJSON`
+	// deliberately excludes.
+	if (
+		(Array.isArray(value) || isObjectLiteral(value)) &&
+		typeof (value as { toJSON?: unknown }).toJSON === 'function'
+	) {
+		const jsonValue = (value as { toJSON: () => unknown }).toJSON();
+		if (jsonValue !== value) {
+			const mapped = walkNested(jsonValue, depth, transform, seen, path);
+			// A walk that found no buffer leaves the payload untouched, so keep the original
+			// object rather than replacing it with a copy of its `toJSON` result.
+			return {
+				value: mapped.value === jsonValue ? value : mapped.value,
+				truncated: mapped.truncated,
+			};
+		}
 	}
 
 	const isContainer = Array.isArray(value) || isObjectLiteral(value);
