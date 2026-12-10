@@ -49,7 +49,8 @@ export type SkillSnapshotImportResult = {
 };
 
 export function normalizeSkillSnapshotId(id: string): string {
-	if (!isUuid(id)) throw new UserError('Skill snapshot identities must be valid UUIDs.');
+	if (!isUuid(id))
+		throw new UserError('A skill version ID is invalid. Export the package again and retry.');
 	return id.toLowerCase();
 }
 
@@ -59,22 +60,28 @@ export function prepareSkillSnapshotImport(input: SkillSnapshotImportInput) {
 	const selectedId =
 		input.current === 'keep' ? null : normalizeSkillSnapshotId(input.current.originVersionId);
 	if (selectedId === null && expectedVersionId === null)
-		throw new UserError('A new Skill needs a current snapshot.');
+		throw new UserError('Choose a current version before importing this new skill.');
 	const snapshots = new Map<string, SkillContent>();
 	for (const snapshot of input.snapshots) {
 		const id = normalizeSkillSnapshotId(snapshot.originVersionId);
 		if (snapshots.has(id))
-			throw new UserError('Each Skill snapshot identity must occur once in the batch.');
+			throw new UserError(
+				'The package includes the same skill version more than once. Export it again and retry.',
+			);
 		// Names are immutable content. Reject padding instead of changing the snapshot's hash.
 		if (trimmedName(snapshot.skill.name) !== snapshot.skill.name) {
-			throw new UserError('Skill snapshot names must not start or end with whitespace.');
+			throw new UserError(
+				'The skill name starts or ends with spaces. Correct the name in the source and export it again.',
+			);
 		}
 		if (!hasSkillInstructions(snapshot.skill.instructions))
 			throw new UserError(SKILL_INSTRUCTIONS_REQUIRED_MESSAGE);
 		snapshots.set(id, toSkillContent(snapshot.skill, snapshot.frontmatter));
 	}
 	if (selectedId !== null && !snapshots.has(selectedId))
-		throw new UserError('The chosen current Skill snapshot is missing.');
+		throw new UserError(
+			'The package is missing the selected skill version. Export it again with that version included.',
+		);
 	return { snapshots, selectedId, expectedVersionId };
 }
 
@@ -92,7 +99,10 @@ export function planSkillSnapshotWrites(
 	mappings: ReadonlyMap<string, SkillSnapshotMapping>,
 ) {
 	const chosen = selectedId === null ? latest && rowContent(latest) : snapshots.get(selectedId);
-	if (!chosen) throw new UserError('The chosen current Skill snapshot is missing.');
+	if (!chosen)
+		throw new UserError(
+			'The package is missing the selected skill version. Export it again with that version included.',
+		);
 	const writes: SnapshotWrite[] = [];
 	let version = latest?.version.version ?? 0;
 	let lastHash = latest?.version.contentHash;
@@ -105,7 +115,9 @@ export function planSkillSnapshotWrites(
 		const hash = skillContentHash(content);
 		// Rewritten workflow bindings must still match the first immutable import.
 		if (mapped && mapped.contentHash !== hash)
-			throw new ConflictError('The imported Skill snapshot differs from its saved mapping.');
+			throw new ConflictError(
+				'This skill version differs from the copy already imported. Review the import conflict before retrying.',
+			);
 		if (mapped) continue;
 		writes.push({
 			content,

@@ -250,7 +250,7 @@ describe('Skill snapshot import', () => {
 		};
 		await expect(
 			service.importSnapshots(owner, await batch(id, [snapshot(), changed])),
-		).rejects.toThrow('differs from its saved mapping');
+		).rejects.toThrow('This skill version differs from the copy already imported.');
 		expect(await repository.findAllRows()).toEqual(rows);
 	});
 

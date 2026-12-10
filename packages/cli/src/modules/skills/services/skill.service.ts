@@ -941,7 +941,9 @@ export class SkillService {
 		for (const version of versions) {
 			const identity = (version.originVersionId ?? version.id).toLowerCase();
 			if (mappings.has(identity))
-				throw new ConflictError('The Skill snapshot mapping is ambiguous.');
+				throw new ConflictError(
+					'Multiple saved versions match this skill version. Ask your instance administrator to check the skill’s version history.',
+				);
 			mappings.set(identity, {
 				versionId: version.id,
 				version: version.version,
