@@ -314,12 +314,16 @@ describe('readSpec', () => {
 			{ parameters: [{ name: 'X-Dry-Run', in: 'header', schema: { type: 'string' } }] },
 		],
 		[
-			'two parameters with the name "idempotencyKey"',
+			'two parameters with the name "projectId"',
 			{
-				parameters: [
-					{ name: 'Idempotency-Key', in: 'header', schema: { type: 'string' } },
-					{ name: 'idempotencyKey', in: 'query', schema: { type: 'string' } },
-				],
+				parameters: [{ name: 'projectId', in: 'query', schema: { type: 'string' } }],
+				requestBody: {
+					content: {
+						'application/json': {
+							schema: { type: 'object', properties: { projectId: { type: 'string' } } },
+						},
+					},
+				},
 			},
 		],
 		[
