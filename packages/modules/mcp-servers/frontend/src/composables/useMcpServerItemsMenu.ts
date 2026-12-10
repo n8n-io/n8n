@@ -24,12 +24,17 @@ const KIND_CONFIG: Record<McpServerToolKind, { icon: IconName; labelKey: BaseTex
 		icon: 'book-open',
 		labelKey: 'mcpServers.card.items.group.skill',
 	},
+	collection: {
+		icon: 'book-open',
+		labelKey: 'mcpServers.card.items.group.collection',
+	},
 };
 
-const DISPLAY_ORDER: McpServerToolKind[] = ['node', 'workflow', 'agent', 'skill'];
+const DISPLAY_ORDER: McpServerToolKind[] = ['node', 'workflow', 'agent', 'skill', 'collection'];
 
 /** The fields of a server item that the pill dropdown needs. */
-export type McpServerItem = Pick<McpServerToolResponse, 'id' | 'kind' | 'targetId' | 'toolName'>;
+export type McpServerItem = Pick<McpServerToolResponse, 'id' | 'kind' | 'targetId' | 'toolName'> &
+	Partial<Pick<McpServerToolResponse, 'brokenReason'>>;
 
 /** Building blocks for the MCP server card items dropdown, mirroring `useDependencyMenu`. */
 export function useMcpServerItemsMenu() {
@@ -53,6 +58,7 @@ export function useMcpServerItemsMenu() {
 			workflow: [],
 			agent: [],
 			skill: [],
+			collection: [],
 		};
 		for (const tool of filtered) {
 			groups[tool.kind].push(tool);
@@ -130,6 +136,16 @@ export function useMcpServerItemsMenu() {
 					params: { projectId: server.projectId, serverId: server.id },
 					query: { skill: item.toolName },
 				});
+				break;
+			case 'collection':
+				// A deleted or moved collection has no page to open.
+				if (item.targetId && !item.brokenReason) {
+					const { href } = router.resolve({
+						name: VIEWS.KNOWLEDGE_COLLECTION,
+						params: { projectId: server.projectId, collectionId: item.targetId },
+					});
+					window.open(href, '_blank', 'noopener,noreferrer');
+				}
 				break;
 		}
 	}

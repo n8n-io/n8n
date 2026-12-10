@@ -22,6 +22,7 @@ export class McpServersModule implements ModuleInterface {
 		const { OAuthClientUsagePort } = await import('./ports/oauth-client-usage.port.js');
 		const { RefreshTokenPort } = await import('./ports/refresh-token.port.js');
 		const { SkillPort } = await import('./ports/skill.port.js');
+		const { CollectionPort } = await import('./ports/collection.port.js');
 		const adapters = Container.get(McpServerAdapters).resolve();
 		Container.set(WorkflowToolPort, adapters.workflows);
 		Container.set(AgentToolPort, adapters.agents);
@@ -31,6 +32,7 @@ export class McpServersModule implements ModuleInterface {
 		Container.set(OAuthClientUsagePort, adapters.clientUsage);
 		Container.set(RefreshTokenPort, adapters.refreshTokens);
 		Container.set(SkillPort, adapters.skills);
+		Container.set(CollectionPort, adapters.collections);
 		await import('./controllers/mcp-servers.controller.js');
 		await import('./controllers/mcp-servers-list.controller.js');
 		const { McpServersSettingsController } = await import(

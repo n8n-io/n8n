@@ -1,4 +1,5 @@
 import {
+	MCP_SERVER_RESOURCE_TOOL_NAMES,
 	MCP_SERVER_SKILL_TOOL_NAMES,
 	type CustomMcpWorkflowTriggerKind,
 	type McpServerToolCallStatus,
@@ -31,6 +32,7 @@ import { AgentToolPort, type AgentToolRefusal } from '../ports/agent-tool.port';
 import { NodeToolPort, type NodeToolRefusal } from '../ports/node-tool.port';
 import { OAuthClientNamePort } from '../ports/oauth-client-name.port';
 import { OAuthClientUsagePort } from '../ports/oauth-client-usage.port';
+import { CollectionPort, type CollectionCheck } from '../ports/collection.port';
 import { SkillPort } from '../ports/skill.port';
 import {
 	WorkflowToolPort,
@@ -53,6 +55,12 @@ import {
 	toSkillList,
 } from '../utils/mcp-server-skill-tools';
 import { readNodeTool } from '../utils/mcp-server-node-tool';
+import { isContentItemKind, parseCollectionFileUri } from '../utils/mcp-server-collection-item';
+import {
+	RESOURCE_TOOLS,
+	readResourceArguments,
+	toFileResource,
+} from '../utils/mcp-server-resource-tools';
 import { inputNamesOf } from '../utils/mcp-server-tool-draft';
 import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
 import { McpServerRunCap } from './mcp-server-run-cap.service';
@@ -74,6 +82,8 @@ const RUN_WAIT_MS = 50_000;
 
 /** Skills on one `skills/list` page. A server holds at most 100 skills. */
 const SKILLS_PAGE_SIZE = 50;
+/** Files on one `resources/list` page. */
+const RESOURCES_PAGE_SIZE = 100;
 /** How long a client can keep a `skills/list` answer. */
 const SKILLS_LIST_TTL_MS = 60_000;
 const skillsListParams = z.object({
@@ -302,6 +312,7 @@ export class McpServerRuntimeService {
 		private readonly skills: SkillPort,
 		private readonly logger: Logger,
 		private readonly clientUsage: OAuthClientUsagePort,
+		private readonly collections: CollectionPort,
 	) {}
 
 	/** Checks the token and the connect scope of the person, for this server only. */
@@ -369,13 +380,15 @@ export class McpServerRuntimeService {
 		);
 		const { Server, ProtocolError, ProtocolErrorCode, isJSONRPCErrorResponse } = sdk;
 		const skillIds = await this.workingSkillIds(server);
+		const collections = await this.workingCollections(server);
+		const collectionIds = [...collections.keys()];
 		const mcp = new Server(
 			{ name: server.name, version: '1.0.0' },
 			{
 				capabilities: {
 					tools: { listChanged: false },
+					...((skillIds.length > 0 || collectionIds.length > 0) && { resources: {} }),
 					...(skillIds.length > 0 && {
-						resources: {},
 						extensions: { [SKILLS_EXTENSION_ID]: {} },
 					}),
 				},
@@ -405,11 +418,15 @@ export class McpServerRuntimeService {
 
 		mcp.setRequestHandler('tools/list', async (_request, ctx) => {
 			const listed = await this.listTools(server);
-			if (!skillToolsFor(ctx.mcpReq.envelope)) return listed;
+			const extra = [
+				...(skillToolsFor(ctx.mcpReq.envelope) ? SKILL_TOOLS : []),
+				...(collectionIds.length > 0 ? RESOURCE_TOOLS : []),
+			];
+			if (extra.length === 0) return listed;
 			// A tool that has the name from before the names were reserved keeps it.
 			const names = new Set(listed.tools.map((tool) => tool.name));
 			return {
-				tools: [...listed.tools, ...SKILL_TOOLS.filter((tool) => !names.has(tool.name))],
+				tools: [...listed.tools, ...extra.filter((tool) => !names.has(tool.name))],
 			};
 		});
 		mcp.setRequestHandler('tools/call', async (request, ctx) => {
@@ -418,8 +435,12 @@ export class McpServerRuntimeService {
 			if ((!tool || tool.kind === 'skill') && isSkillTool && skillToolsFor(ctx.mcpReq.envelope)) {
 				return await this.callSkillTool(server, caller, skillIds, request);
 			}
-			// A skill row holds a key in the tool name column. It is not a tool.
-			if (!tool || tool.kind === 'skill') {
+			const isResourceTool = RESOURCE_TOOLS.some(({ name }) => name === request.params.name);
+			if ((!tool || isContentItemKind(tool.kind)) && isResourceTool && collectionIds.length > 0) {
+				return await this.callResourceTool(server, caller, collections, request);
+			}
+			// A skill or collection row holds a key in the tool name column. It is not a tool.
+			if (!tool || isContentItemKind(tool.kind)) {
 				// Protocol-level InvalidParams errors have no tool or toolKind; skip logging so arbitrary client names do not pollute the log or filter list.
 				signals.onUnknownTool?.();
 				throw new ProtocolError(
@@ -433,8 +454,153 @@ export class McpServerRuntimeService {
 			}
 			return outcome.result;
 		});
-		if (skillIds.length > 0) this.registerSkills(sdk, mcp, server, caller, skillIds);
+		if (skillIds.length > 0) this.registerSkills(sdk, mcp, server, skillIds);
+		if (skillIds.length > 0 || collectionIds.length > 0) {
+			this.registerResources(sdk, mcp, server, caller, skillIds, collections);
+		}
 		return mcp;
+	}
+
+	/**
+	 * The collections that the server can serve now, in their order, with their name. A broken
+	 * collection is left out. With collections off, the server serves none.
+	 */
+	private async workingCollections(server: McpServer): Promise<Map<string, CollectionCheck>> {
+		const rows = await this.tools.listByServerAndKind(server.id, 'collection');
+		const ids = rows.flatMap((row) => (row.targetId ? [row.targetId] : []));
+		if (ids.length === 0) return new Map();
+		const checks = await this.collections.check(server.projectId, ids);
+		return new Map(ids.flatMap((id) => (checks.get(id)?.available ? [[id, checks.get(id)!]] : [])));
+	}
+
+	/**
+	 * `resources/*` for the files of the skills (template only) and of the collections (listed).
+	 * Every read takes the skills and collections of this server, so a client cannot read others.
+	 */
+	private registerResources(
+		sdk: typeof import('@modelcontextprotocol/server'),
+		// oxlint-disable-next-line typescript/no-deprecated
+		mcp: InstanceType<typeof sdk.Server>,
+		server: McpServer,
+		caller: McpServerCaller,
+		skillIds: string[],
+		collections: Map<string, CollectionCheck>,
+	) {
+		const { ResourceNotFoundError } = sdk;
+		const collectionIds = [...collections.keys()];
+		mcp.setRequestHandler('resources/list', async (request) => {
+			if (collectionIds.length === 0) return { resources: [] };
+			const files = await this.collections.listFiles(server.projectId, collectionIds);
+			const skip = Number(request.params?.cursor ?? 0) || 0;
+			const page = files.slice(skip, skip + RESOURCES_PAGE_SIZE);
+			return {
+				resources: page.map((file) => {
+					const check = collections.get(file.collectionId);
+					const name = check?.available ? check.name : file.collectionId;
+					const description = check?.available ? check.description : null;
+					return toFileResource(file, name, description);
+				}),
+				...(skip + RESOURCES_PAGE_SIZE < files.length && {
+					nextCursor: String(skip + RESOURCES_PAGE_SIZE),
+				}),
+			};
+		});
+		mcp.setRequestHandler('resources/templates/list', async () => ({
+			resourceTemplates: [
+				...(skillIds.length > 0
+					? [
+							{
+								name: 'skill-file',
+								uriTemplate: 'skill://{skillId}/{name}/{+path}',
+								description: 'A file of a skill',
+							},
+						]
+					: []),
+				...(collectionIds.length > 0
+					? [
+							{
+								name: 'collection-file',
+								uriTemplate: 'collection://{collectionId}/{fileId}',
+								description: 'A file of a knowledge collection',
+							},
+						]
+					: []),
+			],
+		}));
+		mcp.setRequestHandler('resources/read', async (request) => {
+			const { uri } = request.params;
+			const ref = parseCollectionFileUri(uri);
+			if (ref) {
+				const file = await this.collections.readFile(server.projectId, collectionIds, ref);
+				if (!file) throw new ResourceNotFoundError(uri);
+				this.trackFileRead(server, caller, file.collectionId, 'resource');
+				return { contents: [{ uri, mimeType: file.mimeType, text: file.text }] };
+			}
+			const read =
+				skillIds.length > 0 ? await this.skills.readFile(server.projectId, skillIds, uri) : null;
+			if (!read) throw new ResourceNotFoundError(uri);
+			if (read.isSkillMd) await this.trackSkillRead(server, caller, read.skillId);
+			return { contents: [read.contents] };
+		});
+	}
+
+	/** `list_resources` and `read_resource`: the same reads as `resources/list` and `resources/read`. */
+	private async callResourceTool(
+		server: McpServer,
+		caller: McpServerCaller,
+		collections: Map<string, CollectionCheck>,
+		request: CallToolRequest,
+	): Promise<CallToolResult> {
+		const collectionIds = [...collections.keys()];
+		if (request.params.name === MCP_SERVER_RESOURCE_TOOL_NAMES.list) {
+			const files = await this.collections.listFiles(server.projectId, collectionIds);
+			const list = {
+				collections: collectionIds.map((id) => {
+					const check = collections.get(id);
+					return {
+						name: check?.available ? check.name : id,
+						description: check?.available ? check.description : null,
+						files: files
+							.filter((file) => file.collectionId === id)
+							.map((file) => {
+								const resource = toFileResource(file, '', null);
+								return { name: file.name, uri: resource.uri, mimeType: file.mimeType };
+							}),
+					};
+				}),
+			};
+			return {
+				content: [{ type: 'text', text: JSON.stringify(list) }],
+				structuredContent: list,
+			};
+		}
+		const args = readResourceArguments.safeParse(request.params.arguments ?? {});
+		if (!args.success) return errorResult('Send the "uri" of a file from list_resources.');
+		const ref = parseCollectionFileUri(args.data.uri);
+		const file = ref ? await this.collections.readFile(server.projectId, collectionIds, ref) : null;
+		if (!file) {
+			return errorResult(`This server has no file ${args.data.uri}. Call list_resources.`);
+		}
+		this.trackFileRead(server, caller, file.collectionId, 'tool');
+		return { content: [{ type: 'text', text: file.text }] };
+	}
+
+	/** Telemetry only. A failed client name lookup never fails the read. */
+	private trackFileRead(
+		server: McpServer,
+		caller: McpServerCaller,
+		collectionId: string,
+		via: 'resource' | 'tool',
+	) {
+		void this.clientName(caller).then((clientName) =>
+			this.events.emit('mcp-server-file-read', {
+				serverId: server.id,
+				userId: caller.userId,
+				clientName,
+				collectionId,
+				via,
+			}),
+		);
 	}
 
 	/** The skills that the server can serve now, in their order. A broken skill is left out. */
@@ -456,10 +622,9 @@ export class McpServerRuntimeService {
 		// oxlint-disable-next-line typescript/no-deprecated
 		mcp: InstanceType<typeof sdk.Server>,
 		server: McpServer,
-		caller: McpServerCaller,
 		skillIds: string[],
 	) {
-		const { ProtocolError, ProtocolErrorCode, ResourceNotFoundError } = sdk;
+		const { ProtocolError, ProtocolErrorCode } = sdk;
 		mcp.setRequestHandler('skills/list', { params: skillsListParams }, async ({ cursor }) => {
 			const page = await this.skills.list(
 				server.projectId,
@@ -475,23 +640,6 @@ export class McpServerRuntimeService {
 				throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown skill: ${uri}`);
 			}
 			return { skill, ttlMs: 0, cacheScope: 'private' };
-		});
-		mcp.setRequestHandler('resources/list', async () => ({ resources: [] }));
-		mcp.setRequestHandler('resources/templates/list', async () => ({
-			resourceTemplates: [
-				{
-					name: 'skill-file',
-					uriTemplate: 'skill://{skillId}/{name}/{+path}',
-					description: 'A file of a skill',
-				},
-			],
-		}));
-		mcp.setRequestHandler('resources/read', async (request) => {
-			const { uri } = request.params;
-			const read = await this.skills.readFile(server.projectId, skillIds, uri);
-			if (!read) throw new ResourceNotFoundError(uri);
-			if (read.isSkillMd) await this.trackSkillRead(server, caller, read.skillId);
-			return { contents: [read.contents] };
 		});
 	}
 
@@ -539,9 +687,9 @@ export class McpServerRuntimeService {
 
 	/** A broken tool stays in the list with its name, so the client sees it and gets the reason on a call. */
 	private async listTools(server: McpServer): Promise<ListToolsResult> {
-		// A skill row holds a key in the tool name column. It is not a tool.
+		// A skill or collection row holds a key in the tool name column. It is not a tool.
 		const tools = (await this.tools.listByServer(server.id)).filter(
-			(tool) => tool.kind !== 'skill',
+			(tool) => !isContentItemKind(tool.kind),
 		);
 		return {
 			tools: await Promise.all(

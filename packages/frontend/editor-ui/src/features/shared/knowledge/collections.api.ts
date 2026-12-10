@@ -131,6 +131,20 @@ export async function getCollectionFileContent(
 	);
 }
 
+export async function createCollectionTextFile(
+	context: IRestApiContext,
+	projectId: string,
+	collectionId: string,
+	body: { fileName: string; content: string },
+): Promise<KnowledgeCollectionFileDto> {
+	return await makeRestApiRequest<KnowledgeCollectionFileDto>(
+		context,
+		'POST',
+		`/projects/${projectId}/knowledge/collections/${collectionId}/text-files`,
+		body,
+	);
+}
+
 export async function deleteCollectionFile(
 	context: IRestApiContext,
 	projectId: string,

@@ -24,7 +24,7 @@
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
 | CHK_mcp_server_tool_call_status | CHECK | CHECK (((status)::text = ANY ((ARRAY['success'::character varying, 'error'::character varying, 'unfinished'::character varying])::text[]))) |
-| CHK_mcp_server_tool_call_toolKind | CHECK | CHECK ((("toolKind")::text = ANY ((ARRAY['workflow'::character varying, 'node'::character varying, 'agent'::character varying, 'skill'::character varying])::text[]))) |
+| CHK_mcp_server_tool_call_toolKind | CHECK | CHECK ((("toolKind")::text = ANY ((ARRAY['workflow'::character varying, 'node'::character varying, 'agent'::character varying, 'skill'::character varying, 'collection'::character varying])::text[]))) |
 | FK_18ad188e9975d252128e1097007 | FOREIGN KEY | FOREIGN KEY ("toolId") REFERENCES mcp_server_tool(id) ON DELETE SET NULL |
 | FK_29fac15a0c61fd77fe2c0b5bf44 | FOREIGN KEY | FOREIGN KEY ("oauthClientId") REFERENCES oauth_clients(id) ON DELETE SET NULL |
 | FK_44f4821858f73c1871d000f8e7a | FOREIGN KEY | FOREIGN KEY ("serverId") REFERENCES mcp_server(id) ON DELETE CASCADE |

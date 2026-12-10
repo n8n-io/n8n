@@ -7920,6 +7920,29 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
+		it('tracks a collection file read with client brand, type, and how it was read', () => {
+			mcpEventService.emit('mcp-server-file-read', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				clientName: 'Claude Code',
+				collectionId: 'collection-1',
+				via: 'tool',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_READ_CUSTOM_MCP_SERVER_FILE,
+				{
+					server_id: 'server-1',
+					user_id: 'user-1',
+					client_name: 'Claude Code',
+					client_brand: 'claude',
+					client_type: 'cli',
+					collection_id: 'collection-1',
+					via: 'tool',
+				},
+			);
+		});
+
 		it('tracks a new connection with is_creator, client brand, and client type', () => {
 			mcpEventService.emit('mcp-server-connected', {
 				serverId: 'server-1',

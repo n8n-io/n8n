@@ -561,6 +561,29 @@ describe('registerShellCapabilities', () => {
 		});
 	});
 
+	describe('collectionPicker', () => {
+		it('opens the collection picker of the agent builder with the options of the target', async () => {
+			registerShellCapabilities();
+			const { AGENT_COLLECTION_PICKER_MODAL_KEY } = await import('@/features/agents/constants');
+			const uiStore = mockedStore(useUIStore);
+			const options = {
+				target: 'mcp_server' as const,
+				projectId: 'project-1',
+				listCollections: async () => [],
+				getAttachedCollectionIds: () => [],
+				onAttach: async () => true,
+				onDetach: async () => true,
+			};
+
+			await capabilityRegistry.use(capabilities.collectionPicker).open(options);
+
+			expect(uiStore.openModalWithData).toHaveBeenCalledWith({
+				name: AGENT_COLLECTION_PICKER_MODAL_KEY,
+				data: options,
+			});
+		});
+	});
+
 	describe('createSampleSubworkflow', () => {
 		it('creates a workflow from the sample sub-workflow with the name that the server picks', async () => {
 			registerShellCapabilities();

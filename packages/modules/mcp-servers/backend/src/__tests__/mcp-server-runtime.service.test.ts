@@ -78,6 +78,7 @@ function setup() {
 		ports.skills,
 		logger,
 		ports.clientUsage,
+		ports.collections,
 	);
 	return { service, tools, toolCalls, runCap, events, ports };
 }

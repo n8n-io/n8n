@@ -462,6 +462,7 @@ export class TelemetryEventRelay extends EventRelay {
 			'mcp-server-builder-action-failed': (event) => this.mcpServerBuilderActionFailed(event),
 			'mcp-server-tool-called': (event) => this.mcpServerToolCalled(event),
 			'mcp-server-skill-read': (event) => this.mcpServerSkillRead(event),
+			'mcp-server-file-read': (event) => this.mcpServerFileRead(event),
 			'mcp-server-agent-run-stopped': (event) => this.mcpServerAgentRunStopped(event),
 			'mcp-server-client-initialized': (event) => this.mcpServerClientInitialized(event),
 			'mcp-server-connected': (event) => this.mcpServerConnected(event),
@@ -907,6 +908,24 @@ export class TelemetryEventRelay extends EventRelay {
 			client_brand: getMcpClientBrand(clientName),
 			client_type: getMcpClientType(clientName),
 			skill_id: skillId,
+		});
+	}
+
+	private mcpServerFileRead({
+		serverId,
+		userId,
+		clientName,
+		collectionId,
+		via,
+	}: RelayEventMap['mcp-server-file-read']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_READ_CUSTOM_MCP_SERVER_FILE, {
+			server_id: serverId,
+			user_id: userId,
+			client_name: clientName,
+			client_brand: getMcpClientBrand(clientName),
+			client_type: getMcpClientType(clientName),
+			collection_id: collectionId,
+			via,
 		});
 	}
 

@@ -12,6 +12,7 @@ const listCollectionFiles = vi.fn();
 const uploadCollectionFiles = vi.fn();
 const getCollectionFileContent = vi.fn();
 const deleteCollectionFile = vi.fn();
+const createCollectionTextFile = vi.fn();
 const listCollectionAgents = vi.fn();
 const fetchCollections = vi.fn();
 const updateCollection = vi.fn();
@@ -24,6 +25,7 @@ vi.mock('./collections.api', () => ({
 	uploadCollectionFiles: async (...args: unknown[]) => await uploadCollectionFiles(...args),
 	getCollectionFileContent: async (...args: unknown[]) => await getCollectionFileContent(...args),
 	deleteCollectionFile: async (...args: unknown[]) => await deleteCollectionFile(...args),
+	createCollectionTextFile: async (...args: unknown[]) => await createCollectionTextFile(...args),
 	listCollectionAgents: async (...args: unknown[]) => await listCollectionAgents(...args),
 	fetchCollections: async (...args: unknown[]) => await fetchCollections(...args),
 	updateCollection: async (...args: unknown[]) => await updateCollection(...args),
@@ -166,6 +168,7 @@ describe('useCollectionsStore', () => {
 		await store.getCollectionFileContent('proj-1', 'c1', 'f1');
 		await store.deleteCollectionFile('proj-1', 'c1', 'f1');
 		await store.listCollectionAgents('proj-1', 'c1');
+		await store.createCollectionTextFile('proj-1', 'c1', { fileName: 'a.md', content: 'Hi' });
 
 		expect(getCollection).toHaveBeenCalledWith(context, 'proj-1', 'c1');
 		expect(listCollectionFiles).toHaveBeenCalledWith(context, 'proj-1', 'c1');
@@ -173,6 +176,10 @@ describe('useCollectionsStore', () => {
 		expect(getCollectionFileContent).toHaveBeenCalledWith(context, 'proj-1', 'c1', 'f1');
 		expect(deleteCollectionFile).toHaveBeenCalledWith(context, 'proj-1', 'c1', 'f1');
 		expect(listCollectionAgents).toHaveBeenCalledWith(context, 'proj-1', 'c1');
+		expect(createCollectionTextFile).toHaveBeenCalledWith(context, 'proj-1', 'c1', {
+			fileName: 'a.md',
+			content: 'Hi',
+		});
 	});
 
 	it('updates a collection with the REST context and returns it', async () => {

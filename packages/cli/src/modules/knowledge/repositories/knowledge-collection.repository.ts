@@ -74,6 +74,18 @@ export class KnowledgeCollectionRepository {
 		return dependencies.map(({ knowledgeCollectionId }) => knowledgeCollectionId);
 	}
 
+	/** The shared collections of the project with these ids. Other ids are left out. */
+	async findSharedByIdsAndProjectId(
+		ids: string[],
+		projectId: string,
+		ctx: OperationContext,
+	): Promise<KnowledgeCollection[]> {
+		if (ids.length === 0) return [];
+		return await this.table
+			.managerFor(ctx)
+			.findBy(KnowledgeCollection, { id: In(ids), projectId, kind: 'shared' });
+	}
+
 	/** The shared collections that the project owns. */
 	async findSharedByProjectId(
 		projectId: string,

@@ -12,6 +12,7 @@ import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nBreadcrumbs,
 	N8nBreadcrumbsCurrentItem,
+	N8nButton,
 	N8nContextMenu,
 	N8nDropdownMenu,
 	N8nIconButton,
@@ -38,9 +39,9 @@ import ProjectIcon from '@/features/collaboration/projects/components/ProjectIco
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
 import CollectionModal from '@/features/shared/knowledge/CollectionModal.vue';
+import CollectionTextFileDialog from '@/features/settings/context/components/CollectionTextFileDialog.vue';
 import DeleteCollectionDialog from '@/features/settings/context/components/DeleteCollectionDialog.vue';
 import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
-import { useIsKnowledgeSandboxConfigured } from '@/features/shared/knowledge/useIsKnowledgeSandboxConfigured';
 import { useKnowledgeUploadChecks } from '@/features/shared/knowledge/useKnowledgeUploadChecks';
 
 const COLLECTIONS_CRUMB = 'collections';
@@ -61,7 +62,6 @@ const { checkUpload } = useKnowledgeUploadChecks();
 const documentTitle = useDocumentTitle();
 const { canChange } = useCollectionPermissions();
 const { openAgentConfirmationModal } = useAgentConfirmationModal();
-const sandboxConfigured = useIsKnowledgeSandboxConfigured();
 
 const files = ref<KnowledgeCollectionFileDto[]>([]);
 const viewedFile = ref<KnowledgeCollectionFileDto | null>(null);
@@ -70,10 +70,7 @@ const deletingFileId = ref<string | null>(null);
 const agents = ref<KnowledgeCollectionAgentDto[]>([]);
 const collection = ref<KnowledgeCollectionDto | null>(null);
 const uploading = ref(false);
-// Agents search collection files in the sandbox, so an upload without one would never be searched.
-const uploadDisabledReason = computed(() =>
-	sandboxConfigured.value ? undefined : i18n.baseText('settings.context.collections.needsSandbox'),
-);
+const textFileOpen = ref(false);
 const fileInput = useTemplateRef<HTMLInputElement>('fileInput');
 
 // The name edits get the saved name, so a refused name stays in their text and the user can send it again.
@@ -169,11 +166,18 @@ onBeforeUnmount(() => {
 const isCurrent = (projectId: string, collectionId: string) =>
 	!disposed && projectId === props.projectId && collectionId === props.collectionId;
 
+/** A file saved for a collection that is no longer on screen stays out of this list. */
+function onTextFileCreated(file: KnowledgeCollectionFileDto) {
+	if (file.collectionId !== props.collectionId) return;
+	files.value = [...files.value, file];
+}
+
 watch(
 	() => [props.projectId, props.collectionId],
 	async ([projectId, collectionId]) => {
 		collection.value = null;
 		modalOpen.value = false;
+		textFileOpen.value = false;
 		editingCollection.value = null;
 		deletingCollection.value = null;
 		viewerOpen.value = false;
@@ -499,6 +503,16 @@ watch(files, (current) => {
 					:header="i18n.baseText('settings.context.collections.contents.title')"
 					:description="i18n.baseText('settings.context.collections.contents.description')"
 				>
+					<template v-if="canEdit" #header-actions>
+						<N8nButton
+							variant="outline"
+							size="small"
+							icon="pen"
+							:label="i18n.baseText('settings.context.collections.textFile.open')"
+							data-test-id="collection-text-file-open"
+							@click="textFileOpen = true"
+						/>
+					</template>
 					<!-- For a user who can change the collection, the upload button is the empty state. -->
 					<AgentChipRow
 						v-if="canEdit || files.length > 0"
@@ -506,7 +520,6 @@ watch(files, (current) => {
 						:item-count="files.length"
 						:add-label="i18n.baseText('agents.builder.files.upload')"
 						:disabled="uploading"
-						:add-disabled-reason="uploadDisabledReason"
 						:hide-add="!canEdit"
 						@add="fileInput?.click()"
 					>
@@ -532,6 +545,13 @@ watch(files, (current) => {
 					<N8nText v-else size="small" color="text-light" data-test-id="collection-files-empty">
 						{{ i18n.baseText('settings.context.collections.files.empty') }}
 					</N8nText>
+					<CollectionTextFileDialog
+						v-if="canEdit"
+						v-model:open="textFileOpen"
+						:project-id="projectId"
+						:collection-id="collectionId"
+						@created="onTextFileCreated"
+					/>
 					<input
 						v-if="canEdit"
 						ref="fileInput"

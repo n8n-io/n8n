@@ -21,7 +21,7 @@
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
 | CHK_mcp_server_tool_draftSource | CHECK | CHECK ((("draftSource")::text = ANY ((ARRAY['ai'::character varying, 'defaults'::character varying, 'edited'::character varying])::text[]))) |
-| CHK_mcp_server_tool_kind | CHECK | CHECK (((kind)::text = ANY ((ARRAY['workflow'::character varying, 'node'::character varying, 'agent'::character varying, 'skill'::character varying])::text[]))) |
+| CHK_mcp_server_tool_kind | CHECK | CHECK (((kind)::text = ANY ((ARRAY['workflow'::character varying, 'node'::character varying, 'agent'::character varying, 'skill'::character varying, 'collection'::character varying])::text[]))) |
 | FK_7b01d158967aa247f8d3b3b89dd | FOREIGN KEY | FOREIGN KEY ("serverId") REFERENCES mcp_server(id) ON DELETE CASCADE |
 | PK_2b0bacf1aff9c11c7e7a1fdf0e0 | PRIMARY KEY | PRIMARY KEY (id) |
 | mcp_server_tool_createdAt_not_null | n | NOT NULL "createdAt" |

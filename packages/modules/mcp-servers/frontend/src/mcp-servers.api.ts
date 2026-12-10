@@ -13,6 +13,7 @@ import type {
 	McpServerShareClickClient,
 	McpServerShareClickMethod,
 	McpServerSharePublic,
+	McpServerCollectionCandidatesResponse,
 	McpServerSkillCandidatesResponse,
 	McpServerSlugAvailability,
 	McpServerToolCallSortBy,
@@ -261,6 +262,32 @@ export async function listSkillCandidates(
 		'GET',
 		`${serverPath(projectId, serverId)}/skill-candidates`,
 		search ? { search } : undefined,
+	);
+}
+
+export async function listCollectionCandidates(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+): Promise<McpServerCollectionCandidatesResponse> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`${serverPath(projectId, serverId)}/collection-candidates`,
+	);
+}
+
+export async function addCollections(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	collectionIds: string[],
+): Promise<McpServerToolResponse[]> {
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`${serverPath(projectId, serverId)}/collections`,
+		{ collectionIds },
 	);
 }
 

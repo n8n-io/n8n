@@ -40,6 +40,7 @@ describe('KnowledgeCollectionFilesController route access scopes', () => {
 		listFiles: 'agent:read',
 		uploadFiles: 'agent:update',
 		getFileContent: 'agent:read',
+		createTextFile: 'agent:update',
 		deleteFile: 'agent:update',
 	};
 
@@ -52,6 +53,26 @@ describe('KnowledgeCollectionFilesController route access scopes', () => {
 });
 
 describe('KnowledgeCollectionFilesController', () => {
+	it('creates a text file with the name and the text of the request', async () => {
+		const { controller, fileService } = makeController();
+		const created = mock<KnowledgeCollectionFileDto>({ id: 'file-1' });
+		fileService.createTextFile.mockResolvedValue(created);
+
+		await expect(
+			controller.createTextFile({ user } as never, undefined as never, projectId, collectionId, {
+				fileName: 'policy.md',
+				content: '# Refunds',
+			}),
+		).resolves.toBe(created);
+		expect(fileService.createTextFile).toHaveBeenCalledWith({
+			user,
+			projectId,
+			collectionId,
+			fileName: 'policy.md',
+			content: '# Refunds',
+		});
+	});
+
 	it('lists the files of a collection', async () => {
 		const { controller, fileService } = makeController();
 		const list = { count: 0, totalSizeBytes: 0, data: [] };

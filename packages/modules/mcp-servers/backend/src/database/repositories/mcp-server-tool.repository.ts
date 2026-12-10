@@ -41,6 +41,13 @@ export type NewSkillItem = {
 	toolData: Record<string, unknown>;
 };
 
+export type NewCollectionItem = {
+	collectionId: string;
+	key: string;
+	description: string;
+	toolData: Record<string, unknown>;
+};
+
 export type NewAgentTool = {
 	agentId: string;
 	toolName: string;
@@ -178,6 +185,24 @@ export class McpServerToolRepository {
 			'skill',
 			skills.map(({ skillId, key, description, toolData }) => ({
 				targetId: skillId,
+				toolName: key,
+				description,
+				toolData,
+			})),
+			ctx,
+		);
+	}
+
+	async addCollections(
+		serverId: string,
+		collections: NewCollectionItem[],
+		ctx: OperationContext = {},
+	): Promise<McpServerTool[]> {
+		return await this.appendTools(
+			serverId,
+			'collection',
+			collections.map(({ collectionId, key, description, toolData }) => ({
+				targetId: collectionId,
 				toolName: key,
 				description,
 				toolData,

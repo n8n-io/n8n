@@ -38,6 +38,7 @@ export const packagedModules: PackagedModules = {
 		const { OAuthClientUsageAdapter } = await import('./mcp-servers/oauth-client-usage.adapter.js');
 		const { RefreshTokenAdapter } = await import('./mcp-servers/refresh-token.adapter.js');
 		const { SkillAdapter } = await import('./mcp-servers/skill.adapter.js');
+		const { CollectionAdapter } = await import('./mcp-servers/collection.adapter.js');
 		const { OAuthFlowStepsAdapter } = await import('./mcp-servers/oauth-flow-steps.adapter.js');
 		Container.set(McpServerAdapters, {
 			resolve: () => ({
@@ -49,6 +50,7 @@ export const packagedModules: PackagedModules = {
 				clientUsage: Container.get(OAuthClientUsageAdapter),
 				refreshTokens: Container.get(RefreshTokenAdapter),
 				skills: Container.get(SkillAdapter),
+				collections: Container.get(CollectionAdapter),
 				oauthFlowSteps: Container.get(OAuthFlowStepsAdapter),
 			}),
 		});

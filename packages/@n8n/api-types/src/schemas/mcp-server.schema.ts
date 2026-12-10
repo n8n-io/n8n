@@ -31,6 +31,8 @@ export const MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH = 32;
 export const MCP_SERVER_TOOL_INPUTS_MAX_COUNT = 200;
 /** The most skills that one server holds. Claude Code loads at most 100 skills from a server. */
 export const MCP_SERVER_SKILLS_MAX_COUNT = 100;
+/** The most knowledge collections that one server serves as resources. */
+export const MCP_SERVER_COLLECTIONS_MAX_COUNT = 10;
 
 export const mcpServerNameSchema = z.string().trim().min(1).max(MCP_SERVER_NAME_MAX_LENGTH);
 
@@ -72,7 +74,18 @@ export const mcpServerDescriptionSchema = z.string().trim().max(MCP_SERVER_DESCR
  * A tool of the server cannot take these names.
  */
 export const MCP_SERVER_SKILL_TOOL_NAMES = { list: 'list_skills', read: 'read_skill' } as const;
-const reservedToolNames: ReadonlySet<string> = new Set(Object.values(MCP_SERVER_SKILL_TOOL_NAMES));
+/**
+ * The tools that read the files of the collections of a server, for a client that does not read
+ * MCP resources by itself. A tool of the server cannot take these names.
+ */
+export const MCP_SERVER_RESOURCE_TOOL_NAMES = {
+	list: 'list_resources',
+	read: 'read_resource',
+} as const;
+const reservedToolNames: ReadonlySet<string> = new Set([
+	...Object.values(MCP_SERVER_SKILL_TOOL_NAMES),
+	...Object.values(MCP_SERVER_RESOURCE_TOOL_NAMES),
+]);
 
 export function isReservedMcpServerToolName(name: string): boolean {
 	return reservedToolNames.has(name);
@@ -85,7 +98,7 @@ export const mcpServerToolNameSchema = z
 	.regex(/^[a-z0-9_]+$/, 'Use lowercase letters, numbers, and underscores.')
 	.refine(
 		(name) => !isReservedMcpServerToolName(name),
-		'The server uses this name for its skills.',
+		'The server uses this name for its skills or files.',
 	);
 
 const FALLBACK_MCP_SERVER_TOOL_NAME = 'tool';
@@ -213,7 +226,7 @@ export const mcpServerToolStoredInputSettingsSchema = z.union([
 	mcpServerToolFixedInputSettingsSchema.strip(),
 ]);
 
-export const mcpServerToolKindSchema = z.enum(['workflow', 'node', 'agent', 'skill']);
+export const mcpServerToolKindSchema = z.enum(['workflow', 'node', 'agent', 'skill', 'collection']);
 export type McpServerToolKind = z.infer<typeof mcpServerToolKindSchema>;
 
 /** Who wrote the tool text. The UI does not show it. It is kept for the analysis of AI drafts. */
@@ -485,12 +498,34 @@ export function isMcpServerNodeToolVariableRoute(nodeType: string, options: unkn
 	);
 }
 
+/** One file of a collection on a server, as the builder sees it. */
+export const mcpServerCollectionFileSchema = z.object({
+	fileId: z.string(),
+	name: z.string(),
+	mimeType: z.string(),
+	fileSizeBytes: z.number().int(),
+	/** The URI that a client reads the file with. */
+	uri: z.string(),
+});
+export type McpServerCollectionFile = z.infer<typeof mcpServerCollectionFileSchema>;
+
+/** A collection on a server, with the files that clients read. */
+export const mcpServerCollectionContentSchema = z.object({
+	collectionId: z.string(),
+	name: z.string(),
+	description: z.string().nullable(),
+	files: z.array(mcpServerCollectionFileSchema),
+});
+export type McpServerCollectionContent = z.infer<typeof mcpServerCollectionContentSchema>;
+
 export const mcpServerToolDetailSchema = mcpServerToolSchema.extend({
 	sourceName: z.string().nullable(),
 	inputs: z.array(mcpServerToolInputFieldSchema),
 	outputs: z.array(mcpServerToolFieldSchema).nullable(),
 	/** Only for a skill that the server can serve. */
 	skill: mcpServerSkillContentSchema.optional(),
+	/** Only for a collection that the server can serve. */
+	collection: mcpServerCollectionContentSchema.optional(),
 	node: mcpServerNodeToolSchema.nullable().optional(),
 });
 export type McpServerToolDetailResponse = z.infer<typeof mcpServerToolDetailSchema>;
@@ -558,6 +593,23 @@ export const mcpServerSkillCandidatesResponseSchema = z.object({
 });
 export type McpServerSkillCandidatesResponse = z.infer<
 	typeof mcpServerSkillCandidatesResponseSchema
+>;
+
+/** A knowledge collection that the builder can add. `already_added`: the server has it. */
+export const mcpServerCollectionCandidateSchema = z.object({
+	collectionId: z.string(),
+	name: z.string(),
+	description: z.string().nullable(),
+	fileCount: z.number().int(),
+	reason: z.enum(['already_added']).nullable(),
+});
+export type McpServerCollectionCandidate = z.infer<typeof mcpServerCollectionCandidateSchema>;
+
+export const mcpServerCollectionCandidatesResponseSchema = z.object({
+	candidates: z.array(mcpServerCollectionCandidateSchema),
+});
+export type McpServerCollectionCandidatesResponse = z.infer<
+	typeof mcpServerCollectionCandidatesResponseSchema
 >;
 
 export const mcpServerAgentToolCandidateSchema = z.object({
@@ -776,6 +828,9 @@ export const MCP_SERVER_ACTION_SCOPES = {
 	// The skill picker and a skill add are a change of the server. A skill leaves with `removeTool`.
 	skillCandidates: 'mcpServer:update',
 	addSkills: 'mcpServer:update',
+	// The collection picker and a collection add are a change of the server. A collection leaves with `removeTool`.
+	collectionCandidates: 'mcpServer:update',
+	addCollections: 'mcpServer:update',
 	listConnections: 'mcpServer:read',
 	listToolCalls: 'mcpServer:read',
 	// Block, restore access, and remove change who can use the server.

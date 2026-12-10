@@ -1,5 +1,6 @@
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import type {
+	CollectionPicker,
 	CreateEnvironmentVariable,
 	CreateSampleSubworkflow,
 	CredentialEditorOptions,
@@ -39,6 +40,9 @@ import { mcpDiscoverySettings } from '@/experiments/surfaceMcpToClaudeTrialUsers
 // EOF Experiment cleanup
 import { mcpPreferencesEntryPoints } from '@/experiments/mcpPreferencesEntryPoints/mcpPreferencesEntryPoints';
 import { customMcpServersFlagEnabled } from '@/experiments/customMcpServers/customMcpServersEnabled';
+import { useIsCollectionsEnabled } from '@/features/shared/knowledge/useIsCollectionsEnabled';
+
+const knowledgeCollectionsEnabled = () => useIsCollectionsEnabled().value;
 
 /**
  * Shell actions that a module calls but cannot import — the counterpart to
@@ -233,6 +237,14 @@ const skillPicker: SkillPicker = {
 	},
 };
 
+// The collection picker code loads lazily too, as the skill modal does.
+const collectionPicker: CollectionPicker = {
+	open: async (options) => {
+		const { openCollectionPicker } = await import('@/features/agents/collectionPicker');
+		openCollectionPicker(options);
+	},
+};
+
 const assistantUsageAvailable = () => useInstanceAiSettingsStore().canViewUsage;
 
 export const registerShellCapabilities = () => {
@@ -256,8 +268,10 @@ export const registerShellCapabilities = () => {
 	);
 	capabilityRegistry.provide(capabilities.createSampleSubworkflow, createSampleSubworkflow);
 	capabilityRegistry.provide(capabilities.skillPicker, skillPicker);
+	capabilityRegistry.provide(capabilities.collectionPicker, collectionPicker);
 	capabilityRegistry.provide(capabilities.appsFeedbackFormUrl, appsFeedbackFormUrl);
 	capabilityRegistry.provide(capabilities.customMcpServersEnabled, customMcpServersFlagEnabled);
+	capabilityRegistry.provide(capabilities.knowledgeCollectionsEnabled, knowledgeCollectionsEnabled);
 	capabilityRegistry.provide(capabilities.assistantUsageAvailable, assistantUsageAvailable);
 	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 	capabilityRegistry.provide(capabilities.mcpDiscoverySettings, mcpDiscoverySettings);
