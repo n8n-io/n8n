@@ -6,7 +6,7 @@ import type {
 	OperationContext,
 	TransactionRunner,
 } from '@n8n/db';
-import { OperationalError } from '@n8n/errors';
+import { OperationalError, UnexpectedError } from '@n8n/errors';
 import type { LeaseSource, LeaseSpec } from '@n8n/leases';
 import { mock } from 'vitest-mock-extended';
 
@@ -475,6 +475,295 @@ describe('LeaseKindSync', () => {
 
 			expect(source.listDesired).toHaveBeenCalledTimes(1);
 		});
+
+		it('resyncs a stored key that a full sync marks after 1 s', async () => {
+			stored = new Set(['x']);
+			stuck = new Set(['x']);
+			source.pageDesired.mockResolvedValue({ specs: [], nextCursor: undefined });
+			leases.fetchKeysAfter.mockResolvedValueOnce(['x']).mockResolvedValue([]);
+			const running = sync.syncAll();
+			await vi.advanceTimersByTimeAsync(300);
+			await running;
+			const runsAfterFullSync = runsWith('x');
+
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(runsWith('x')).toBe(runsAfterFullSync + 1);
+		});
+	});
+
+	describe('full sync', () => {
+		const PAGE = 1000;
+
+		const advanceUntilSettled = async (...calls: Array<Promise<void>>) => {
+			let done = false;
+			const all = Promise.allSettled(calls).finally(() => {
+				done = true;
+			});
+			for (let step = 0; step < 1000 && !done; step++) await vi.advanceTimersByTimeAsync(100);
+			return await all;
+		};
+
+		const runSyncAll = async () => {
+			const [result] = await advanceUntilSettled(sync.syncAll());
+			if (result.status === 'rejected') throw result.reason;
+		};
+
+		const settleAll = async (...calls: Array<Promise<void>>) =>
+			(await advanceUntilSettled(...calls)).map((result) => result.status);
+
+		beforeEach(() => {
+			source.pageDesired.mockResolvedValue({ specs: [], nextCursor: undefined });
+			leases.fetchKeysAfter.mockResolvedValue([]);
+		});
+
+		it('writes every page of the source until it has no next cursor without asking listDesired', async () => {
+			source.pageDesired
+				.mockResolvedValueOnce({ specs: [spec('a')], nextCursor: 'c1' })
+				.mockResolvedValueOnce({ specs: [spec('b', { n: 2 }), spec('c')], nextCursor: 'c2' })
+				.mockResolvedValueOnce({ specs: [], nextCursor: undefined });
+			leases.fetchStoredDigests.mockImplementation(async (_kind, keys) =>
+				keys.includes('b') ? [{ key: 'b', dataHash: 'stale', removed: false }] : [],
+			);
+
+			await runSyncAll();
+
+			expect(source.pageDesired.mock.calls).toEqual([
+				[undefined, PAGE],
+				['c1', PAGE],
+				['c2', PAGE],
+			]);
+			expect(leases.insertMissing).toHaveBeenCalledWith(KIND, [desired('a')], txCtx);
+			expect(writtenKeys(leases.insertMissing.mock.calls)).toEqual(['a', 'c']);
+			expect(leases.replaceDataAndRevokeHeld).toHaveBeenCalledWith(
+				KIND,
+				[desired('b', { n: 2 })],
+				txCtx,
+			);
+			expect(writtenKeys(leases.replaceDataAndRevokeHeld.mock.calls)).toEqual(['b']);
+			expect(leases.removeOrMarkRemoved).not.toHaveBeenCalled();
+			const firstStoredPage = leases.fetchKeysAfter.mock.invocationCallOrder[0];
+			expect(firstStoredPage).toBeDefined();
+			for (const order of source.listDesired.mock.invocationCallOrder) {
+				expect(order).toBeGreaterThan(firstStoredPage);
+			}
+		});
+
+		it('removes the stored keys the source no longer has and keeps the ones it has', async () => {
+			source.pageDesired.mockResolvedValue({ specs: [spec('a')], nextCursor: undefined });
+			leases.fetchKeysAfter.mockResolvedValueOnce(['a', 'gone']).mockResolvedValue([]);
+			source.listDesired.mockImplementation(async (keys) =>
+				keys.includes('a') ? [spec('a')] : [],
+			);
+			leases.fetchStoredDigests.mockImplementation(async (_kind, keys) =>
+				keys
+					.filter((key) => key === 'a' || key === 'gone')
+					.map((key) => ({ key, dataHash: hashLeaseData({ name: key }), removed: false })),
+			);
+
+			await runSyncAll();
+
+			expect(leases.fetchKeysAfter).toHaveBeenCalledWith(KIND, undefined, PAGE, {});
+			expect([...source.listDesired.mock.calls[0][0]].sort()).toEqual(['a', 'gone']);
+			expect(leases.removeOrMarkRemoved).toHaveBeenCalledWith(KIND, ['gone'], txCtx);
+			const removed = leases.removeOrMarkRemoved.mock.calls.flatMap(([, keys]) => keys);
+			expect(removed).not.toContain('a');
+		});
+
+		it('pages the stored keys from the last key of each full page until a short page', async () => {
+			const fullPage = Array.from(
+				{ length: PAGE },
+				(_, index) => `key-${String(index).padStart(4, '0')}`,
+			);
+			leases.fetchKeysAfter.mockResolvedValueOnce(fullPage).mockResolvedValueOnce(['key-1000']);
+
+			await runSyncAll();
+
+			expect(leases.fetchKeysAfter.mock.calls).toEqual([
+				[KIND, undefined, PAGE, {}],
+				[KIND, 'key-0999', PAGE, {}],
+			]);
+		});
+
+		it('rejects with an unexpected error naming the kind when the source cursor does not advance', async () => {
+			source.pageDesired.mockResolvedValue({ specs: [spec('a')], nextCursor: 'c1' });
+
+			const outcome = runSyncAll();
+
+			await expect(outcome).rejects.toThrow(UnexpectedError);
+			await expect(outcome).rejects.toThrow(KIND);
+			expect(source.pageDesired.mock.calls).toEqual([
+				[undefined, PAGE],
+				['c1', PAGE],
+			]);
+			expect(leases.fetchKeysAfter).not.toHaveBeenCalled();
+		});
+
+		it('writes a key the source added during a full sync before a call made then resolves', async () => {
+			let specs = [spec('a')];
+			source.pageDesired.mockImplementation(async () => ({ specs, nextCursor: undefined }));
+
+			const first = sync.syncAll();
+			await vi.advanceTimersByTimeAsync(0);
+			expect(source.pageDesired).toHaveBeenCalledTimes(1);
+			specs = [spec('a'), spec('k')];
+			const second = sync.syncAll();
+
+			expect(await settleAll(first, second)).toEqual(['fulfilled', 'fulfilled']);
+			expect(writtenKeys(leases.insertMissing.mock.calls)).toContain('k');
+		});
+
+		it('runs one more full sync for the calls made during a run and another for a call made after it starts', async () => {
+			const first = sync.syncAll();
+			await vi.advanceTimersByTimeAsync(0);
+			const second = sync.syncAll();
+			const third = sync.syncAll();
+			for (let step = 0; step < 100 && source.pageDesired.mock.calls.length < 2; step++) {
+				await vi.advanceTimersByTimeAsync(100);
+			}
+			expect(source.pageDesired).toHaveBeenCalledTimes(2);
+			const fourth = sync.syncAll();
+
+			expect(await settleAll(first, second, third, fourth)).toEqual([
+				'fulfilled',
+				'fulfilled',
+				'fulfilled',
+				'fulfilled',
+			]);
+			expect(source.pageDesired).toHaveBeenCalledTimes(3);
+			expect(leases.fetchKeysAfter).toHaveBeenCalledTimes(3);
+		});
+
+		it('runs the queued full sync after the run in flight fails', async () => {
+			source.pageDesired.mockRejectedValueOnce(new Error('source down'));
+
+			const first = sync.syncAll();
+			const second = sync.syncAll();
+
+			expect(await settleAll(first, second)).toEqual(['rejected', 'fulfilled']);
+			expect(source.pageDesired).toHaveBeenCalledTimes(2);
+		});
+
+		it('rejects a queued full sync when stopped before it starts', async () => {
+			const first = sync.syncAll();
+			await vi.advanceTimersByTimeAsync(0);
+			const second = sync.syncAll();
+
+			await sync.stop();
+
+			expect(await settleAll(first, second)).toEqual(['rejected', 'rejected']);
+			expect(source.pageDesired).toHaveBeenCalledTimes(1);
+		});
+
+		it('takes and releases the lock once for each page', async () => {
+			source.pageDesired
+				.mockResolvedValueOnce({ specs: [spec('a')], nextCursor: 'c1' })
+				.mockResolvedValueOnce({ specs: [spec('b')], nextCursor: undefined });
+			leases.fetchKeysAfter.mockResolvedValueOnce(['a', 'b']);
+
+			await runSyncAll();
+
+			const takes = kinds.takeSyncLock.mock.invocationCallOrder;
+			const releases = kinds.releaseSyncLock.mock.invocationCallOrder;
+			expect(takes).toHaveLength(3);
+			expect(releases).toHaveLength(3);
+			for (let round = 0; round < 3; round++) {
+				expect(takes[round]).toBeLessThan(releases[round]);
+				if (round > 0) expect(releases[round - 1]).toBeLessThan(takes[round]);
+			}
+		});
+
+		it.each([
+			[0, 100],
+			[1, 300],
+		])('with random %s waits %s ms between rounds', async (random, pause) => {
+			vi.spyOn(Math, 'random').mockReturnValue(random);
+			source.pageDesired
+				.mockResolvedValueOnce({ specs: [spec('a')], nextCursor: 'c1' })
+				.mockResolvedValueOnce({ specs: [spec('b')], nextCursor: undefined });
+
+			const running = sync.syncAll();
+			await vi.advanceTimersByTimeAsync(0);
+			expect(kinds.takeSyncLock).toHaveBeenCalledTimes(1);
+
+			await vi.advanceTimersByTimeAsync(pause - 1);
+			expect(kinds.takeSyncLock).toHaveBeenCalledTimes(1);
+
+			await vi.advanceTimersByTimeAsync(1);
+			expect(kinds.takeSyncLock).toHaveBeenCalledTimes(2);
+
+			await vi.advanceTimersByTimeAsync(1000);
+			await running;
+		});
+
+		it('ends a full sync stopped between rounds without another round or a warning', async () => {
+			source.pageDesired
+				.mockResolvedValueOnce({ specs: [spec('a')], nextCursor: 'c1' })
+				.mockResolvedValueOnce({ specs: [spec('b')], nextCursor: undefined });
+			const running = sync.syncAll().then(
+				() => 'resolved',
+				() => 'rejected',
+			);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(kinds.takeSyncLock).toHaveBeenCalledTimes(1);
+
+			await sync.stop();
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(await running).toBe('rejected');
+			expect(kinds.takeSyncLock).toHaveBeenCalledTimes(1);
+			expect(source.pageDesired).toHaveBeenCalledTimes(1);
+			expect(leases.fetchKeysAfter).not.toHaveBeenCalled();
+			expect(logger.warn).not.toHaveBeenCalled();
+		});
+
+		it('ends a full sync on stop while a source page read never returns', async () => {
+			source.pageDesired.mockReturnValue(new Promise(() => {}));
+			const running = sync.syncAll().then(
+				() => 'resolved',
+				() => 'rejected',
+			);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(source.pageDesired).toHaveBeenCalledTimes(1);
+
+			await sync.stop();
+
+			expect(await running).toBe('rejected');
+			expect(txRunner.run).not.toHaveBeenCalled();
+		});
+
+		it('rejects a full sync after stop', async () => {
+			await sync.stop();
+
+			await expect(sync.syncAll()).rejects.toThrow(OperationalError);
+			expect(source.pageDesired).not.toHaveBeenCalled();
+			expect(kinds.takeSyncLock).not.toHaveBeenCalled();
+		});
+	});
+
+	it('ends a sync on stop while a source read never returns', async () => {
+		source.listDesired.mockReturnValue(new Promise(() => {}));
+		const running = sync.syncKeys(['a']).then(
+			() => 'resolved',
+			() => 'rejected',
+		);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(source.listDesired).toHaveBeenCalledTimes(1);
+
+		await sync.stop();
+
+		expect(await running).toBe('rejected');
+		expect(txRunner.run).not.toHaveBeenCalled();
+	});
+
+	it('does not read the source when stopped while the lock is taken', async () => {
+		kinds.takeSyncLock.mockImplementation(async () => {
+			void sync.stop();
+			return true;
+		});
+
+		await expect(sync.syncKeys(['a'])).rejects.toThrow(OperationalError);
+		expect(source.listDesired).not.toHaveBeenCalled();
 	});
 
 	it('rejects a sync after stop', async () => {

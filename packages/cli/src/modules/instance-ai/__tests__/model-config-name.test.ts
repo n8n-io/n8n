@@ -59,6 +59,21 @@ describe('withModelName', () => {
 		expect(withModelName(config, modelName)).toEqual(expected);
 	});
 
+	it('keeps the sign-in and the endpoint of a Bedrock config', () => {
+		const config: ModelConfig = {
+			kind: 'aws-bedrock',
+			id: 'aws-bedrock/us.anthropic.claude-opus-4-8',
+			region: 'us-east-1',
+			credentialProvider: async () => ({ accessKeyId: 'ASIA', secretAccessKey: 'secret' }),
+			baseURL: 'https://vpce-1.bedrock-runtime.us-east-1.vpce.amazonaws.com',
+		};
+
+		expect(withModelName(config, 'us.anthropic.claude-haiku-4-5')).toEqual({
+			...config,
+			id: 'aws-bedrock/us.anthropic.claude-haiku-4-5',
+		});
+	});
+
 	it('drops matching google-vertex/ prefix with dropMainProviderPrefix', () => {
 		const config: ModelConfig = {
 			kind: 'google-vertex',
