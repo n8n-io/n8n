@@ -7,7 +7,7 @@ import { createTestWorkflowExecutionResponse } from '@/__tests__/mocks';
 import type { IExecutionResponse } from '@/features/execution/executions/executions.types';
 import { setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
-import { createRunExecutionData } from 'n8n-workflow';
+import { createRunExecutionData, ExpressionEngineError } from 'n8n-workflow';
 import {
 	useWorkflowDocumentStore,
 	createWorkflowDocumentId,
@@ -106,6 +106,19 @@ describe('useResolvedExpression', () => {
 		expect(toValue(isExpression)).toBe(true);
 		expect(toValue(resolvedExpression)).toBe(null);
 		expect(toValue(resolvedExpressionString)).toBe('[ERROR: Test error]');
+	});
+
+	it('should show preview not available when no expression engine can evaluate', async () => {
+		mockResolveExpression().mockRejectedValue(new ExpressionEngineError());
+		const { isExpression, resolvedExpression, resolvedExpressionString } =
+			await renderTestComponent({
+				expression: '={{ (() => 1)() }}',
+			});
+
+		await nextTick();
+		expect(toValue(isExpression)).toBe(true);
+		expect(toValue(resolvedExpression)).toBe(null);
+		expect(toValue(resolvedExpressionString)).toBe('[Preview not available]');
 	});
 
 	it('should defer transformed credential secret previews until execution', async () => {

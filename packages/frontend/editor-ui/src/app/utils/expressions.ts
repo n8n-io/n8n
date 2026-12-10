@@ -1,7 +1,13 @@
 import { i18n } from '@n8n/i18n';
 import type { ResolvableState } from '@/app/types/expressions';
 import type { Result } from '@n8n/utils/result';
-import { ExpressionError, ExpressionParser, isExpression, type IPinData } from 'n8n-workflow';
+import {
+	ExpressionEngineError,
+	ExpressionError,
+	ExpressionParser,
+	isExpression,
+	type IPinData,
+} from 'n8n-workflow';
 import { isObject } from '@/app/utils/objectUtils';
 
 export { isExpression };
@@ -180,6 +186,10 @@ export const isAnyPairedItemError = (error: unknown): error is ExpressionError =
 	return error instanceof ExpressionError && error.functionality === 'pairedItem';
 };
 
+export const isExpressionEngineError = (error: unknown): error is ExpressionEngineError => {
+	return error instanceof ExpressionEngineError;
+};
+
 export const getResolvableState = (error: unknown, ignoreError = false): ResolvableState => {
 	if (!error) return 'valid';
 
@@ -187,6 +197,7 @@ export const getResolvableState = (error: unknown, ignoreError = false): Resolva
 		isNoExecDataExpressionError(error) ||
 		isNoNodeExecDataExpressionError(error) ||
 		isPairedItemIntermediateNodesError(error) ||
+		isExpressionEngineError(error) ||
 		ignoreError
 	) {
 		return 'pending';
@@ -200,6 +211,10 @@ export const getExpressionErrorMessage = (
 	pinData: IPinData,
 	nodeHasRunData = false,
 ): string => {
+	if (isExpressionEngineError(error)) {
+		return i18n.baseText('expressionModalInput.previewNotAvailable');
+	}
+
 	if (isNoExecDataExpressionError(error) || isPairedItemIntermediateNodesError(error)) {
 		return i18n.baseText('expressionModalInput.noExecutionData');
 	}
@@ -250,6 +265,10 @@ export const stringifyExpressionResult = (
 	nodeHasRunData = false,
 ): string => {
 	if (!result.ok) {
+		if (isExpressionEngineError(result.error)) {
+			return `[${getExpressionErrorMessage(result.error, pinData, nodeHasRunData)}]`;
+		}
+
 		if (getResolvableState(result.error) !== 'invalid') {
 			return '';
 		}

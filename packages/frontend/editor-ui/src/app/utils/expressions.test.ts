@@ -1,8 +1,9 @@
-import { ExpressionError } from 'n8n-workflow';
+import { ExpressionEngineError, ExpressionError } from 'n8n-workflow';
 import {
 	completeExpressionSyntax,
 	getExpressionErrorMessage,
 	getExternalSecretPreview,
+	getResolvableState,
 	isPairedItemNotOnBranchError,
 	shouldConvertToExpression,
 	removeExpressionPrefix,
@@ -28,6 +29,16 @@ describe('Utils: Expressions', () => {
 		});
 	});
 
+	describe('getResolvableState()', () => {
+		it('should return pending when the expression engine is unavailable', () => {
+			expect(getResolvableState(new ExpressionEngineError())).toBe('pending');
+		});
+
+		it('should return invalid for regular expression errors', () => {
+			expect(getResolvableState(new Error('invalid syntax'))).toBe('invalid');
+		});
+	});
+
 	describe('getExpressionErrorMessage()', () => {
 		it('should name the node that is on another branch', () => {
 			const error = new ExpressionError('error message', {
@@ -36,6 +47,12 @@ describe('Utils: Expressions', () => {
 				nodeCause: 'out3',
 			});
 			expect(getExpressionErrorMessage(error, {})).toBe('‘out3’ is on another branch');
+		});
+
+		it('should report that preview is not available for an expression engine error', () => {
+			expect(getExpressionErrorMessage(new ExpressionEngineError(), {})).toBe(
+				'Preview not available',
+			);
 		});
 	});
 
@@ -137,6 +154,18 @@ describe('Utils: Expressions', () => {
 					{},
 				),
 			).toEqual('[ERROR: ‘out2’ is on another branch]');
+		});
+
+		it('should return preview not available without an error prefix when the engine is unavailable', () => {
+			expect(
+				stringifyExpressionResult(
+					{
+						ok: false,
+						error: new ExpressionEngineError(),
+					},
+					{},
+				),
+			).toEqual('[Preview not available]');
 		});
 
 		it('should return empty string when result is null', () => {
