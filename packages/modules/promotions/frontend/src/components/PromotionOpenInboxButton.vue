@@ -8,6 +8,10 @@ import { useRouter } from 'vue-router';
 const i18n = useI18n();
 const router = useRouter();
 const settingsStore = useSettingsStore();
+
+async function openInbox() {
+	await router.push({ name: INBOX_VIEW });
+}
 </script>
 
 <template>
@@ -16,7 +20,7 @@ const settingsStore = useSettingsStore();
 		variant="outline"
 		size="small"
 		data-test-id="promotion-open-inbox"
-		@click="router.push({ name: INBOX_VIEW })"
+		@click="openInbox"
 	>
 		{{ i18n.baseText('promotions.reviewBlocker.link') }}
 	</N8nButton>

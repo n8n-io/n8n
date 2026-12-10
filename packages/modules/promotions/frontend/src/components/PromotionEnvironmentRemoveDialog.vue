@@ -48,23 +48,23 @@ const message = computed(() =>
 	),
 );
 
-// shortcut: singular wording, LIGO-1600 allows one project for each environment
-const linkedProjects = computed(() =>
-	props.environment.projects.length > 0
-		? i18n.baseText(
-				props.environment.direction === 'promote'
-					? 'settings.promotions.environment.remove.confirm.linked.promote'
-					: 'settings.promotions.environment.remove.confirm.linked.apply',
-				{
-					interpolate: {
-						project: props.environment.projects.map((project) => project.name).join(', '),
-					},
-				},
-			)
-		: undefined,
-);
+const linkedProjectText = computed(() => {
+	const { projects, direction } = props.environment;
+	if (projects.length === 0) return undefined;
+	return i18n.baseText(
+		direction === 'promote'
+			? 'settings.promotions.environment.remove.confirm.linked.promote'
+			: 'settings.promotions.environment.remove.confirm.linked.apply',
+		{
+			adjustToNumber: projects.length,
+			interpolate: { project: projects.map((project) => project.name).join(', ') },
+		},
+	);
+});
 
-const hasBody = computed(() => linkedProjects.value !== undefined || requestError.value);
+const hasBody = computed(
+	() => linkedProjectText.value !== undefined || requestError.value !== undefined,
+);
 
 function onOpenChange(value: boolean) {
 	if (value || isSubmitting.value) return;
@@ -78,22 +78,24 @@ async function remove() {
 	requestError.value = undefined;
 	const context = rootStore.publicApiContext;
 	try {
-		await deletePromotionEnvironment(context, props.environment.id);
-	} catch (error) {
-		if (!(error instanceof ResponseError && error.httpStatusCode === 404)) {
-			removalFailed.value = true;
-			requestError.value = getErrorMessage(error);
-			reviewsBlock.value = isOpenReviewsError(error);
-			isSubmitting.value = false;
-			return;
+		try {
+			await deletePromotionEnvironment(context, props.environment.id);
+		} catch (error) {
+			if (!(error instanceof ResponseError && error.httpStatusCode === 404)) {
+				removalFailed.value = true;
+				requestError.value = getErrorMessage(error);
+				reviewsBlock.value = isOpenReviewsError(error);
+				return;
+			}
 		}
+		try {
+			await deleteProviderIfUnused(context, props.environment.provider.id);
+		} catch (error) {
+			toast.showError(error, i18n.baseText('settings.promotions.provider.toast.error.delete'));
+		}
+	} finally {
+		isSubmitting.value = false;
 	}
-	try {
-		await deleteProviderIfUnused(context, props.environment.provider.id);
-	} catch (error) {
-		toast.showError(error, i18n.baseText('settings.promotions.provider.toast.error.delete'));
-	}
-	isSubmitting.value = false;
 	emit('removed');
 }
 </script>
@@ -114,8 +116,8 @@ async function remove() {
 	>
 		<template v-if="hasBody" #default>
 			<div :class="$style.body">
-				<template v-if="linkedProjects">
-					<N8nText color="text-base">{{ linkedProjects }}</N8nText>
+				<template v-if="linkedProjectText">
+					<N8nText color="text-base">{{ linkedProjectText }}</N8nText>
 					<N8nCallout v-if="environment.direction === 'apply'" theme="warning" role="note">
 						{{ i18n.baseText('settings.promotions.projectEnvironments.repositoriesWarning') }}
 					</N8nCallout>

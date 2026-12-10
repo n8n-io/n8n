@@ -35,6 +35,7 @@ import {
 } from '../promotions.constants';
 import {
 	fetchPromotionEnvironments,
+	type PromotionEnvironmentProject,
 	type PromotionEnvironmentSummary,
 } from '../promotionsSettings.api';
 
@@ -55,7 +56,7 @@ const reloading = ref(false);
 const linking = ref<PromotionEnvironmentSummary>();
 const unlinking = ref<{
 	environment: PromotionEnvironmentSummary;
-	project: PromotionEnvironmentSummary['projects'][number];
+	project: PromotionEnvironmentProject;
 }>();
 const removal = ref<PromotionEnvironmentSummary>();
 let linkTrigger: Element | null = null;
@@ -141,7 +142,7 @@ function openLinkDialog(environment: PromotionEnvironmentSummary) {
 
 function openUnlinkDialog(
 	environment: PromotionEnvironmentSummary,
-	project: PromotionEnvironmentSummary['projects'][number],
+	project: PromotionEnvironmentProject,
 ) {
 	linkTrigger = document.activeElement;
 	unlinking.value = { environment, project };
@@ -185,7 +186,7 @@ async function onUnlinked() {
 	await focusAddButton();
 }
 
-// The menu item that opened the remove dialog is gone, so focus a stable button instead.
+// The row menu closed with the dialog, so focus a stable button instead.
 async function onRemoveDialogOutdated() {
 	await reloadEnvironments();
 	await focusAddButton();

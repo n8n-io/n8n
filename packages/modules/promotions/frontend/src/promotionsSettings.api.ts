@@ -28,6 +28,7 @@ import { makePublicApiRequest, ResponseError } from '@n8n/rest-api-client';
 export type PromotionProvider = PromotionProviderPublicDto;
 export type PromotionEnvironment = PromotionEnvironmentPublicDto;
 export type { PromotionEnvironmentSummary };
+export type PromotionEnvironmentProject = PromotionEnvironmentSummary['projects'][number];
 
 const promotionsApiRoot = '/promotions';
 

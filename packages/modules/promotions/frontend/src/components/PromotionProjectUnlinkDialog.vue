@@ -8,6 +8,7 @@ import { computed, ref } from 'vue';
 import { isOpenReviewsError } from '../promotionErrors';
 import {
 	unlinkProjectFromPromotionEnvironment,
+	type PromotionEnvironmentProject,
 	type PromotionEnvironmentSummary,
 } from '../promotionsSettings.api';
 import PromotionOpenInboxButton from './PromotionOpenInboxButton.vue';
@@ -15,7 +16,7 @@ import PromotionOpenInboxButton from './PromotionOpenInboxButton.vue';
 const props = defineProps<{
 	open: boolean;
 	environment: PromotionEnvironmentSummary;
-	project: { id: string; name: string };
+	project: PromotionEnvironmentProject;
 }>();
 
 const emit = defineEmits<{

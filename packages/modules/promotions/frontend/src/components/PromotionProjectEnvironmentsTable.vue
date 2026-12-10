@@ -11,7 +11,10 @@ import { N8nDataTableServer, type TableHeader } from '@n8n/design-system/legacy'
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 
-import type { PromotionEnvironmentSummary } from '../promotionsSettings.api';
+import type {
+	PromotionEnvironmentProject,
+	PromotionEnvironmentSummary,
+} from '../promotionsSettings.api';
 import {
 	promotionDirectionIcon,
 	promotionEnvironmentBranch,
@@ -31,10 +34,7 @@ const emit = defineEmits<{
 	edit: [environment: PromotionEnvironmentSummary];
 	remove: [environment: PromotionEnvironmentSummary];
 	link: [environment: PromotionEnvironmentSummary];
-	unlink: [
-		environment: PromotionEnvironmentSummary,
-		project: PromotionEnvironmentSummary['projects'][number],
-	];
+	unlink: [environment: PromotionEnvironmentSummary, project: PromotionEnvironmentProject];
 }>();
 
 const i18n = useI18n();
@@ -231,6 +231,10 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
+}
+
+.project > .wrap {
+	flex: 1 1 auto;
 }
 
 .unlink {

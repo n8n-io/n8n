@@ -356,7 +356,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 		{
 			name: 'Shared staging',
 			texts: [
-				'Finance, Marketing is linked to this environment and moves back to the instance Promote environment.',
+				'Finance, Marketing are linked to this environment and move back to the instance Promote environment.',
 				'remove the matching Apply environment too',
 			],
 			warning: false,
@@ -409,6 +409,21 @@ describe('PromotionProjectEnvironmentsView', () => {
 		expect(await within(dialog).findByRole('alert')).toHaveTextContent(OPEN_REVIEWS.message);
 		await userEvent.click(within(dialog).getByRole('button', { name: 'Open the Inbox' }));
 		expect(push).toHaveBeenCalledWith({ name: INBOX_VIEW });
+	});
+
+	it('treats an environment that is already gone as removed', async () => {
+		api.deletePromotionEnvironment.mockRejectedValue(
+			new ResponseError('Promotion environment not found', { httpStatusCode: 404 }),
+		);
+		renderView();
+
+		const dialog = await openRemoveDialog('Spare');
+		api.fetchPromotionEnvironments.mockResolvedValue([billing, shared, orders]);
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Remove environment' }));
+
+		await waitFor(() => expect(screen.queryByText('Spare')).not.toBeInTheDocument());
+		expect(screen.queryByTestId('promotion-environment-remove-dialog')).not.toBeInTheDocument();
+		expect(api.deleteProviderIfUnused).toHaveBeenCalledWith(expect.anything(), 'provider-git');
 	});
 
 	describe('Unlink project', () => {
@@ -492,9 +507,39 @@ describe('PromotionProjectEnvironmentsView', () => {
 			await userEvent.click(within(dialog).getByRole('button', { name: 'Open the Inbox' }));
 			expect(push).toHaveBeenCalledWith({ name: INBOX_VIEW });
 
-			api.fetchPromotionEnvironments.mockClear();
+			// Another admin can unlink the project in the meantime.
+			api.fetchPromotionEnvironments.mockResolvedValue([
+				billing,
+				{ ...shared, projects: [{ id: 'project-marketing', name: 'Marketing' }] },
+				spare,
+				orders,
+			]);
 			await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-			await waitFor(() => expect(api.fetchPromotionEnvironments).toHaveBeenCalledTimes(1));
+
+			await waitFor(() =>
+				expect(screen.getByRole('row', { name: /Shared staging/ })).not.toHaveTextContent(
+					'Finance',
+				),
+			);
+			await waitFor(() =>
+				expect(screen.getByRole('button', { name: 'Add project environment' })).toHaveFocus(),
+			);
+		});
+
+		it('shows the open reviews text without a way to the Inbox while the Inbox is off', async () => {
+			const settingsStore = mockedStore(useSettingsStore);
+			settingsStore.settings = {
+				...settingsStore.settings,
+				inbox: { enabled: false, availableTypes: [], failedTypes: [] },
+			};
+			api.unlinkProjectFromPromotionEnvironment.mockRejectedValue(OPEN_REVIEWS);
+			renderView();
+			const dialog = await openUnlinkDialog('Finance', 'Shared staging');
+
+			await userEvent.click(within(dialog).getByRole('button', { name: 'Unlink project' }));
+
+			expect(await within(dialog).findByRole('alert')).toHaveTextContent(OPEN_REVIEWS.message);
+			expect(within(dialog).queryByRole('button', { name: 'Open the Inbox' })).toBeNull();
 		});
 	});
 
