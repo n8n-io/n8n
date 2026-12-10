@@ -420,14 +420,6 @@ describe('LeaseClaimer', () => {
 			{ reason: 'shutdown', trigger: async () => await claimer.stop() },
 		];
 
-		it('records a failed start with the error message when the holder throws before ready', async () => {
-			hold.mockRejectedValue(new Error('arming failed'));
-
-			await startAndPoll();
-
-			expectEnding({ type: 'start-failed', error: 'arming failed' });
-		});
-
 		it('records a failed start with a fixed message when the holder returns before ready', async () => {
 			hold.mockResolvedValue();
 
@@ -488,10 +480,11 @@ describe('LeaseClaimer', () => {
 		);
 
 		it.each([
+			{ thrown: new Error('arming failed'), message: 'arming failed' },
 			{ thrown: 'plain failure', message: 'plain failure' },
 			{ thrown: { code: 42 }, message: '[object Object]' },
 		])(
-			'records $message as the error when the holder throws a non-Error before ready',
+			'records $message as the error when the holder throws before ready',
 			async ({ thrown, message }) => {
 				hold.mockRejectedValue(thrown);
 

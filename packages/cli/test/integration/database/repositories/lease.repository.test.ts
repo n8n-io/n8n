@@ -632,27 +632,13 @@ describe('LeaseRepository', () => {
 			},
 		);
 
-		it('cuts an error longer than 2048 characters to 2048', async () => {
+		it.each<LeaseHoldEnding>([
+			{ type: 'start-failed', error: 'x'.repeat(3000) },
+			{ type: 'run-failed', error: 'x'.repeat(3000), backoffSeconds: 5 },
+		])('cuts the error of a $type ending longer than 2048 characters to 2048', async (ending) => {
 			await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
 
-			const result = await repository.releaseIfStillHeld(
-				fence('a', ownSessionId, 7),
-				{ type: 'start-failed', error: 'x'.repeat(3000) },
-				{},
-			);
-
-			expect(result).toBe(true);
-			expect((await findRow('a')).lastError).toBe('x'.repeat(2048));
-		});
-
-		it('cuts a runtime failure error longer than 2048 characters to 2048', async () => {
-			await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
-
-			const result = await repository.releaseIfStillHeld(
-				fence('a', ownSessionId, 7),
-				{ type: 'run-failed', error: 'x'.repeat(3000), backoffSeconds: 5 },
-				{},
-			);
+			const result = await repository.releaseIfStillHeld(fence('a', ownSessionId, 7), ending, {});
 
 			expect(result).toBe(true);
 			expect((await findRow('a')).lastError).toBe('x'.repeat(2048));
