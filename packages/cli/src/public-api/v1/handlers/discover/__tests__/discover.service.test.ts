@@ -257,9 +257,7 @@ describe('resource and operation filtering', () => {
 			result.resources.workflow.endpoints.every((e) => e.operationId === 'createWorkflow'),
 		).toBe(true);
 	});
-});
 
-describe('documented routes', () => {
 	it('does not list a route marked @ApiHidden', async () => {
 		class WidgetsPublicController {
 			@Get('/')

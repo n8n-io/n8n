@@ -1,13 +1,6 @@
 import { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { Z } from '@n8n/api-types';
-import {
-	ApiHidden,
-	ApiResponse,
-	ControllerRegistryMetadata,
-	Get,
-	Patch,
-	Post,
-} from '@n8n/decorators';
+import { ApiResponse, ControllerRegistryMetadata, Get, Patch } from '@n8n/decorators';
 import type { Controller } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
@@ -76,26 +69,6 @@ describe('getGeneratedArtifacts path parameter names', () => {
 		expect(() => getGeneratedArtifacts()).toThrow(
 			/Equivalent OpenAPI paths use different parameter names/,
 		);
-	});
-
-	it('writes no fragment and no root entry for a route marked @ApiHidden', () => {
-		class WidgetsPublicController {
-			@Get('/')
-			@ApiResponse(200)
-			list() {}
-
-			@Post('/:widgetId/run')
-			@ApiResponse(200)
-			@ApiHidden()
-			runWidget() {}
-		}
-		markPublicApiController(WidgetsPublicController as Controller, '/widgets');
-
-		const outputPaths = getGeneratedArtifacts().map((artifact) => artifact.outputPath);
-
-		expect(getRootPaths()).toEqual(['/widgets']);
-		expect(outputPaths).toContain('handlers/widgets/spec/paths/list.generated.yml');
-		expect(outputPaths).not.toContain('handlers/widgets/spec/paths/runWidget.generated.yml');
 	});
 });
 

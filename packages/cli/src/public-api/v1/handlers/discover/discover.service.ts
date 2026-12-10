@@ -39,7 +39,6 @@ export interface DiscoverOptions {
 let cachedEndpoints: EndpointInfo[] | undefined;
 
 function buildEndpoints(): EndpointInfo[] {
-	// `/discover` points clients at the spec (`specUrl`), so it lists only what the spec documents.
 	return resolveDocumentedPublicApiRoutes().map((route) => ({
 		method: route.method.toUpperCase(),
 		path: `/api/v1${toOpenApiPathTemplate(route.path)}`,
