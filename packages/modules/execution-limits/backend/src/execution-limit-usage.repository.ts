@@ -2,9 +2,11 @@ import type { ExecutionLimitPeriodUnit } from '@n8n/api-types';
 import { DatabaseConfig } from '@n8n/config';
 import {
 	BaseRepository,
-	dbNowLiteral,
+	chunkIds,
+	dbTxNowLiteral,
 	type OperationContext,
 	parseDbTime,
+	Project,
 	toDialectQuery,
 	TransactionRunner,
 } from '@n8n/db';
@@ -80,21 +82,31 @@ export class ExecutionLimitUsageRepository {
 	}
 
 	/**
-	 * The usage of one project from `firstDay` to `lastDay`, both inclusive UTC days.
-	 * Reads `execution_limit_usage` only.
+	 * The usage of each of the given projects from `firstDay` to `lastDay`, both inclusive UTC
+	 * days. A project with no usage row in the range is not in the result. Reads
+	 * `execution_limit_usage` only.
 	 */
-	async sumProjectUsage(
-		projectId: string,
+	async sumUsageOfProjects(
+		projectIds: string[],
 		firstDay: string,
 		lastDay: string,
 		ctx: OperationContext,
-	): Promise<UsageTotals> {
-		const [totals] = await this.sumRows<TotalsRow>(
-			`SELECT ${TOTALS} FROM ${this.escapedName(ExecutionLimitUsage)} u WHERE ${COUNTED_DAYS} AND u."projectId" = $3`,
-			[firstDay, lastDay, projectId],
-			ctx,
-		);
-		return totals ? toTotals(totals) : NO_USAGE;
+	): Promise<Map<string, UsageTotals>> {
+		const totals = new Map<string, UsageTotals>();
+		for (const batch of chunkIds(projectIds)) {
+			// $1 and $2 are the first and the last day.
+			const placeholders = batch.map((_, index) => `$${index + 3}`).join(', ');
+			const rows = await this.sumRows<TotalsRow & { projectId: string }>(
+				`SELECT u."projectId" AS "projectId", ${TOTALS}
+				FROM ${this.escapedName(ExecutionLimitUsage)} u
+				WHERE ${COUNTED_DAYS} AND u."projectId" IN (${placeholders})
+				GROUP BY u."projectId"`,
+				[firstDay, lastDay, ...batch],
+				ctx,
+			);
+			for (const row of rows) totals.set(row.projectId, toTotals(row));
+		}
+		return totals;
 	}
 
 	/**
@@ -149,6 +161,28 @@ export class ExecutionLimitUsageRepository {
 	}
 
 	/**
+	 * The usage of each personal project, in one query. A project with no usage row in the
+	 * range is not in the result. Reads `execution_limit_usage` and `project`.
+	 */
+	async sumUsageOfPersonalProjects(
+		firstDay: string,
+		lastDay: string,
+		ctx: OperationContext,
+	): Promise<Map<string, UsageTotals>> {
+		const rows = await this.sumRows<TotalsRow & { projectId: string }>(
+			`SELECT u."projectId" AS "projectId", ${TOTALS}
+			FROM ${this.escapedName(ExecutionLimitUsage)} u
+			INNER JOIN ${this.escapedName(Project)} pr ON pr."id" = u."projectId"
+			WHERE ${COUNTED_DAYS}
+				AND pr."type" = 'personal'
+			GROUP BY u."projectId"`,
+			[firstDay, lastDay],
+			ctx,
+		);
+		return new Map(rows.map((row) => [row.projectId, toTotals(row)]));
+	}
+
+	/**
 	 * Deletes the rows of the UTC days before `cutoffDay`, in the two usage tables.
 	 * The day `cutoffDay` stays.
 	 */
@@ -192,7 +226,7 @@ export class ExecutionLimitUsageRepository {
 	): Promise<void> {
 		const manager = table.managerFor(ctx);
 		const tableName = manager.connection.driver.escape(table.metadata.tableName);
-		const now = dbNowLiteral(this.isPostgres);
+		const now = dbTxNowLiteral(this.isPostgres);
 		const key = keyColumns.map((column) => `"${column}"`).join(', ');
 		const paramsPerRow = keyColumns.length + 2;
 

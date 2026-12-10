@@ -7,6 +7,8 @@ import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { SkillPendingUpdate, SkillSourceListItem } from '@n8n/api-types';
 import { createComponentRenderer } from '@/__tests__/render';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import type { Project } from '@/features/collaboration/projects/projects.types';
 import { useSkillsStore } from '../skills.store';
 import SkillSourceUpdatesDialog from './SkillSourceUpdatesDialog.vue';
 
@@ -402,6 +404,45 @@ it('does not select blocked updates or name clashes', async () => {
 		'An agent that follows this skill already uses another skill with a name like "agent-clash"',
 	);
 	expect(view.getByTestId('skill-source-skills')).not.toHaveTextContent('Links to a new domain');
+});
+
+describe('the reason of a taken name', () => {
+	const renderIn = (project: Partial<SkillSourceListItem>) => {
+		vi.mocked(store.fetchSourceUpdates).mockResolvedValue({
+			updates: [{ ...update('i-have-adhd'), nameClash: { name: 'i-have-adhd', where: 'scope' } }],
+			commit: null,
+		});
+		return renderDialog({ props: { source: { ...source, ...project } }, pinia });
+	};
+
+	beforeEach(() => {
+		useProjectsStore(pinia).personalProject = {
+			id: 'personal-1',
+			type: 'personal',
+			name: 'First Last <first@example.com>',
+		} as Project;
+	});
+
+	it('names the personal project of the user as "your personal project"', async () => {
+		const view = renderIn({
+			projectId: 'personal-1',
+			projectName: 'First Last <first@example.com>',
+			projectType: 'personal',
+		});
+
+		expect(await view.findByTestId('skill-source-skill-reason')).toHaveTextContent(
+			'A skill named i-have-adhd already exists in your personal project.',
+		);
+		expect(view.getByTestId('skill-source-skills')).not.toHaveTextContent('first@example.com');
+	});
+
+	it('names the team project', async () => {
+		const view = renderIn({ projectId: 'team-1', projectName: 'Marketing', projectType: 'team' });
+
+		expect(await view.findByTestId('skill-source-skill-reason')).toHaveTextContent(
+			'A skill named i-have-adhd already exists in Marketing.',
+		);
+	});
 });
 
 it('keeps the findings of a blocked update above the error when its files do not load', async () => {

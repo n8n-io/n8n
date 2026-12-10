@@ -5,7 +5,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { matchesAllTerms } from '@n8n/utils/search/matches-all-terms';
 import { computed, onMounted, ref, shallowRef } from 'vue';
 
-import type { PickedType } from './useTypeProjectAccess';
+import type { PickedType } from '../policy-access/useTypeProjectAccess';
 import { FALLBACK_NODE_TYPE_ICON } from '../policy-access/nodeTypeIcon';
 import type { TypeIcon } from '../policy-access/typeAccessTable.types';
 import { useTypeDecorations } from '../policy-access/useTypeDecorations';
@@ -75,7 +75,7 @@ const items = computed<ComboboxItem[]>(() => {
 		const groupItems = shown.map(({ value, displayName }) => ({
 			value,
 			label: displayName,
-			icon: 'shield' as const,
+			icon: { type: 'icon' as const, value: 'shield' },
 		}));
 		return groupItems.length > 0 ? [{ type: 'group', label, items: groupItems }] : [];
 	};
@@ -143,7 +143,7 @@ onMounted(async () => {
 		:placeholder="i18n.baseText('typeAvailabilityPolicies.projectsOverview.typeAccess.placeholder')"
 		:aria-label="i18n.baseText('typeAvailabilityPolicies.projectsOverview.typeAccess.label')"
 		size="large"
-		icon="shield"
+		:icon="{ type: 'icon', value: 'shield' }"
 		ignore-filter
 		clearable
 		data-test-id="project-policies-type-access"

@@ -7,7 +7,7 @@ import { mock } from 'vitest-mock-extended';
 import type { ExecutionLimitUsageRepository } from '../execution-limit-usage.repository';
 import { ExecutionUsageCache, USAGE_REFRESH_INTERVAL_MS } from '../execution-usage-cache';
 import { LoadedLimits, type ExecutionLimitsSnapshot } from '../execution-limits-snapshot';
-import type { UsageScope, UsageTotals } from '../execution-usage';
+import type { CachedUsageScope, UsageTotals } from '../execution-usage';
 
 const NOW = new Date('2026-11-20T10:00:00.000Z');
 const TODAY = '2026-11-20';
@@ -17,15 +17,20 @@ const YESTERDAY = '2026-11-19';
 type Units = {
 	instance: ExecutionLimitPeriodUnit | null;
 	projects: Array<[string, ExecutionLimitPeriodUnit]>;
+	personal?: { periodUnit: ExecutionLimitPeriodUnit; maxExecutions: number | null } | null;
 };
 
 // Each call makes a new object, like a snapshot load.
-const loadedLimits = ({ instance, projects }: Units) =>
+const loadedLimits = ({ instance, projects, personal = null }: Units) =>
 	new LoadedLimits(
 		{ periodUnit: instance ?? 'month', maxExecutions: instance === null ? null : 1000 },
 		new Map(
-			projects.map(([projectId, periodUnit]) => [projectId, { periodUnit, maxExecutions: 10 }]),
+			projects.map(([projectId, periodUnit]) => [
+				projectId,
+				{ periodUnit, maxExecutions: 10, policy: { id: `policy-${projectId}`, name: null } },
+			]),
 		),
+		personal && { ...personal, policy: { id: 'personal-policy', name: 'Personal cap' } },
 	);
 
 const UNITS: Units = {
@@ -41,8 +46,13 @@ const NO_LIMITS = loadedLimits({ instance: null, projects: [] });
 const totals = (startedCount: number, blockedCount = 0, lastCountedAt: Date | null = null) =>
 	({ startedCount, blockedCount, lastCountedAt }) satisfies UsageTotals;
 
-const INSTANCE: UsageScope = { type: 'instance' };
-const PROJECT: UsageScope = { type: 'project', projectId: 'p1' };
+const INSTANCE: CachedUsageScope = { type: 'instance' };
+const teamProject = (projectId: string): CachedUsageScope => ({
+	type: 'project',
+	projectId,
+	projectType: 'team',
+});
+const PROJECT: CachedUsageScope = teamProject('p1');
 
 describe('ExecutionUsageCache', () => {
 	const snapshot = mock<ExecutionLimitsSnapshot>();
@@ -76,6 +86,8 @@ describe('ExecutionUsageCache', () => {
 					],
 				]),
 		);
+
+		repository.sumUsageOfPersonalProjects.mockResolvedValue(new Map());
 
 		cache = new ExecutionUsageCache(snapshot, repository, eventService, licenseState, logger);
 	});
@@ -301,7 +313,7 @@ describe('ExecutionUsageCache', () => {
 
 			expect(cache.read(INSTANCE, NOW)).toBeNull();
 			expect(cache.read(PROJECT, NOW)).toBeNull();
-			expect(cache.read({ type: 'project', projectId: 'p2' }, NOW)).not.toBeNull();
+			expect(cache.read(teamProject('p2'), NOW)).not.toBeNull();
 		});
 	});
 
@@ -311,11 +323,11 @@ describe('ExecutionUsageCache', () => {
 		});
 
 		it('returns null for a project without a limit', () => {
-			expect(cache.read({ type: 'project', projectId: 'unlimited' }, NOW)).toBeNull();
+			expect(cache.read(teamProject('unlimited'), NOW)).toBeNull();
 		});
 
 		it('returns zero usage for a limited project without rows', () => {
-			const usage = cache.read({ type: 'project', projectId: 'p2' }, NOW);
+			const usage = cache.read(teamProject('p2'), NOW);
 
 			expect(usage?.executions).toBe(0);
 			expect(usage?.lastCountedAt).toBeNull();
@@ -326,13 +338,127 @@ describe('ExecutionUsageCache', () => {
 				loadedLimits({ ...UNITS, projects: [...UNITS.projects, ['p3', 'month']] }),
 			);
 
-			expect(cache.read({ type: 'project', projectId: 'p3' }, NOW)).toBeNull();
+			expect(cache.read(teamProject('p3'), NOW)).toBeNull();
 		});
 
 		it('still returns the usage of a limited project after the limits were loaded again', () => {
 			snapshot.readLoaded.mockReturnValue(loadedLimits(UNITS));
 
 			expect(cache.read(PROJECT, NOW)?.executions).toBe(17);
+		});
+	});
+
+	describe('personal projects policy', () => {
+		const PERSONAL = { periodUnit: 'week', maxExecutions: 5 } as const;
+		const WEEK_START = '2026-11-16';
+		const personalProject = (projectId: string): CachedUsageScope => ({
+			type: 'project',
+			projectId,
+			projectType: 'personal',
+		});
+
+		beforeEach(() => {
+			snapshot.readLoaded.mockReturnValue(
+				loadedLimits({ instance: null, projects: [['both', 'month']], personal: PERSONAL }),
+			);
+			repository.sumUsageOfLimitedProjects.mockImplementation(
+				async (_first, last) => new Map([['both', last === TODAY ? totals(2) : totals(100)]]),
+			);
+			repository.sumUsageOfPersonalProjects.mockImplementation(
+				async (_first, last) =>
+					new Map([
+						['both', last === TODAY ? totals(2) : totals(10)],
+						['mine', last === TODAY ? totals(1) : totals(20)],
+					]),
+			);
+		});
+
+		it('reads the usage of personal projects for the closed days of its unit and for today', async () => {
+			await cache.refresh();
+
+			expect(repository.sumUsageOfPersonalProjects).toHaveBeenCalledWith(WEEK_START, YESTERDAY, {});
+			expect(repository.sumUsageOfPersonalProjects).toHaveBeenCalledWith(TODAY, TODAY, {});
+		});
+
+		it.each([
+			['a personal policy with no maximum', { periodUnit: 'week', maxExecutions: null } as const],
+			['no personal policy', null],
+		])('does not read the usage of personal projects with %s', async (_name, personal) => {
+			snapshot.readLoaded.mockReturnValue(
+				loadedLimits({ instance: null, projects: [['both', 'month']], personal }),
+			);
+
+			await cache.refresh();
+
+			expect(repository.sumUsageOfPersonalProjects).not.toHaveBeenCalled();
+			expect(repository.sumUsageOfLimitedProjects).toHaveBeenCalled();
+		});
+
+		it('gives the usage of a personal project and of a team project from the same refresh', async () => {
+			await cache.refresh();
+
+			expect(cache.read(personalProject('mine'), NOW)?.executions).toBe(21);
+			expect(cache.read(teamProject('both'), NOW)?.executions).toBe(102);
+		});
+
+		it('reads each period unit once when the personal policy and the team projects differ', async () => {
+			await cache.refresh();
+
+			expect(repository.sumUsageOfPersonalProjects).toHaveBeenCalledTimes(2);
+			expect(repository.sumUsageOfLimitedProjects).toHaveBeenCalledTimes(2);
+			expect(repository.sumUsageOfLimitedProjects).toHaveBeenCalledWith(
+				FIRST_DAY,
+				YESTERDAY,
+				{},
+				'month',
+			);
+			expect(repository.sumUsageOfPersonalProjects).toHaveBeenCalledWith(WEEK_START, YESTERDAY, {});
+		});
+
+		it('reads a personal project with the unit and the period of the personal policy', async () => {
+			await cache.refresh();
+
+			expect(cache.read(personalProject('both'), NOW)).toMatchObject({
+				executions: 12,
+				period: { unit: 'week', firstDay: WEEK_START },
+			});
+		});
+
+		it('reads the same project id as a team project when the scope has no project type', async () => {
+			await cache.refresh();
+
+			expect(
+				cache.read({ type: 'project', projectId: 'both', projectType: null }, NOW),
+			).toMatchObject({
+				executions: 102,
+				period: { unit: 'month' },
+			});
+			expect(cache.read({ type: 'project', projectId: 'mine', projectType: null }, NOW)).toBeNull();
+		});
+
+		it('returns null for a personal project after its policy changes the unit, until the next refresh', async () => {
+			await cache.refresh();
+			snapshot.readLoaded.mockReturnValue(
+				loadedLimits({
+					instance: null,
+					projects: [['both', 'month']],
+					personal: { periodUnit: 'month', maxExecutions: 5 },
+				}),
+			);
+
+			expect(cache.read(personalProject('mine'), NOW)).toBeNull();
+
+			await cache.refresh();
+
+			expect(cache.read(personalProject('mine'), NOW)).toMatchObject({
+				period: { unit: 'month' },
+			});
+		});
+
+		it('returns zero usage for a personal project without rows', async () => {
+			await cache.refresh();
+
+			expect(cache.read(personalProject('new'), NOW)).toMatchObject({ executions: 0 });
 		});
 	});
 
@@ -407,11 +533,11 @@ describe('ExecutionUsageCache', () => {
 				executions: 2,
 				period: { unit: 'day' },
 			});
-			expect(cache.read({ type: 'project', projectId: 'p2' }, NOW)).toMatchObject({
+			expect(cache.read(teamProject('p2'), NOW)).toMatchObject({
 				executions: 14,
 				period: { unit: 'week' },
 			});
-			expect(cache.read({ type: 'project', projectId: 'p3' }, NOW)).toMatchObject({
+			expect(cache.read(teamProject('p3'), NOW)).toMatchObject({
 				executions: 36,
 				period: { unit: 'month' },
 			});
@@ -426,8 +552,8 @@ describe('ExecutionUsageCache', () => {
 			const tomorrow = new Date('2026-11-21T00:00:00.000Z');
 
 			expect(cache.read(PROJECT, tomorrow)).toBeNull();
-			expect(cache.read({ type: 'project', projectId: 'p2' }, tomorrow)).not.toBeNull();
-			expect(cache.read({ type: 'project', projectId: 'p3' }, tomorrow)).not.toBeNull();
+			expect(cache.read(teamProject('p2'), tomorrow)).not.toBeNull();
+			expect(cache.read(teamProject('p3'), tomorrow)).not.toBeNull();
 		});
 	});
 

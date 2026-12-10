@@ -6,7 +6,7 @@ import {
 import { GLOBAL_SCOPE_MAP, PROJECT_SCOPE_MAP } from '@/roles/role-maps.ee';
 import { scopeInformation } from '@/scope-information';
 
-const allScopes = [
+const projectScopes = [
 	'mcpServer:create',
 	'mcpServer:read',
 	'mcpServer:update',
@@ -15,21 +15,23 @@ const allScopes = [
 	'mcpServer:connect',
 ];
 
+const allScopes = [...projectScopes, 'mcpServer:manage'];
+
 const mcpServerScopesOf = (scopes: string[]) =>
 	scopes.filter((scope) => scope.startsWith('mcpServer:')).sort();
 
 /** Custom MCP servers: builders manage servers in a project, and members connect AI clients. */
 describe('mcpServer scopes', () => {
-	it('offer the default operations and connect', () => {
+	it('offer the default operations, connect, and manage', () => {
 		expect([...RESOURCES.mcpServer].sort()).toEqual(
-			['connect', 'create', 'delete', 'list', 'read', 'update'].sort(),
+			['connect', 'create', 'delete', 'list', 'manage', 'read', 'update'].sort(),
 		);
 	});
 
 	it.each(['project:admin', 'project:personalOwner', 'project:editor'] as const)(
-		'are granted in full to %s',
+		'are granted in full to %s without the global manage scope',
 		(role) => {
-			expect(mcpServerScopesOf(PROJECT_SCOPE_MAP[role])).toEqual([...allScopes].sort());
+			expect(mcpServerScopesOf(PROJECT_SCOPE_MAP[role])).toEqual([...projectScopes].sort());
 		},
 	);
 
@@ -68,6 +70,7 @@ describe('mcpServer scopes', () => {
 				'mcpServer:delete',
 			],
 		});
+		expect(GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS.settings.Manage).toContain('mcpServer:manage');
 		for (const scope of allScopes) {
 			expect(scopeInformation[scope as keyof typeof scopeInformation]?.displayName).toEqual(
 				expect.any(String),

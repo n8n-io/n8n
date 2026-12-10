@@ -149,6 +149,14 @@ describe('WorkSummaryAccumulator', () => {
 		expect(accumulator.toSummary().toolCalls[0]).toMatchObject({ returned: true, denied: true });
 	});
 
+	it('marks a call as refused when the tool refuses it', () => {
+		const accumulator = new WorkSummaryAccumulator();
+		accumulator.observe(toolCallEvent('tc-1', 'custom-mcp-servers'));
+		accumulator.observe(toolResultEvent('tc-1', { success: false, refused: true, reason: 'No' }));
+
+		expect(accumulator.toSummary().toolCalls[0]).toMatchObject({ returned: true, refused: true });
+	});
+
 	it('clears returned when a later error replaces the result', () => {
 		const accumulator = new WorkSummaryAccumulator();
 		accumulator.observe(toolCallEvent('tc-1', 'workflows'));

@@ -491,6 +491,7 @@ export class ImportOrchestrator {
 		const workflowPlan = await this.workflowImporter.plan(context, workflows, options, {
 			checkRootPlacement: input.checkRootPlacement,
 			layoutConflictPolicy: options.layoutConflictPolicy,
+			projectPendingCreation: input.projectPendingCreation,
 		});
 		// Tags plan after workflows: only tags referenced by non-skipped workflows gate or create.
 		const activeWorkflows = workflowPlan.items.filter((item) => item.action !== 'skip');
@@ -499,6 +500,7 @@ export class ImportOrchestrator {
 			...context,
 			folderConflictPolicy: options.folderConflictPolicy,
 			layoutConflictPolicy: options.layoutConflictPolicy,
+			projectPendingCreation: input.projectPendingCreation,
 		};
 		const folderPlan = await this.folderImporter.plan(folderContext, folders);
 
@@ -668,7 +670,15 @@ export class ImportOrchestrator {
 			removedFolders,
 			folderSummaries: toFolderSummaries(folderPlan),
 			bindings,
-			credentialResult: { ...credentialBindResult, updated: credentialsUpdated },
+			// A selected credential keeps its id, so bind any updated credential that no workflow matched to itself.
+			credentialResult: {
+				...credentialBindResult,
+				bindings: new Map([
+					...credentialsUpdated.map((id): [string, string] => [id, id]),
+					...credentialBindResult.bindings,
+				]),
+				updated: credentialsUpdated,
+			},
 			dataTablePlan,
 			variablePlan,
 			variableResult,
@@ -701,6 +711,7 @@ export class ImportOrchestrator {
 
 	private collectBlockingIssues({
 		input: {
+			context,
 			credentialRequest,
 			dataTableRequest,
 			variableRequest,
@@ -732,9 +743,13 @@ export class ImportOrchestrator {
 			...workflowPlan.archiveForbidden.map(
 				(failure): BlockingIssue => ({ type: 'workflow-archive-forbidden', ...failure }),
 			),
+			...workflowPlan.writeForbidden.map(
+				(failure): BlockingIssue => ({ type: 'workflow-write-forbidden', ...failure }),
+			),
 			...folderPlan.conflicts.map(
 				(conflict): BlockingIssue => ({ type: 'folder-conflict', ...conflict }),
 			),
+			...folderWriteForbidden(folderPlan, workflowPlan, context),
 			...removalPlan.failures.map(
 				(failure): BlockingIssue => ({ type: 'workflow-removal-forbidden', ...failure }),
 			),
@@ -753,6 +768,15 @@ export class ImportOrchestrator {
 			...this.credentialImporter
 				.blockingFailures(credentialRequest, credentialPlan)
 				.map((failure) => toCredentialBlockingIssue(failure, credentialRequest)),
+			// A required credential already blocks as a requirement.
+			...credentialPlan.selected.missing
+				.filter((sourceId) => !credentialRequest.requirements?.some(({ id }) => id === sourceId))
+				.map((sourceId) =>
+					toCredentialBlockingIssue(
+						{ kind: 'not_found', reason: 'not-on-instance', sourceId },
+						credentialRequest,
+					),
+				),
 			...this.variableImporter.blockingFailures(variableRequest, variablePlan).map(
 				(failure): BlockingIssue => ({
 					type: 'variable-unresolved',
@@ -966,6 +990,43 @@ function withOneFailurePerPolicyCheck(issues: BlockingIssue[]): BlockingIssue[] 
 		failedPoints.add(issue.point);
 		return true;
 	});
+}
+
+/**
+ * Each folder write that the role does not allow, with the workflows that the import writes
+ * into that folder or into a folder below it.
+ */
+function folderWriteForbidden(
+	folderPlan: FolderImportPlan,
+	workflowPlan: WorkflowImportPlan,
+	context: ImportContext,
+): BlockingIssue[] {
+	if (folderPlan.forbidden.length === 0) return [];
+	const parents = new Map(
+		folderPlan.items.map(({ sourceFolderId, targetParentFolderId }) => [
+			sourceFolderId,
+			targetParentFolderId,
+		]),
+	);
+	const consumersByFolder = new Map<string, PackageRequirementConsumer[]>();
+	for (const item of workflowPlan.items) {
+		if (item.action === 'skip') continue;
+		// The folder plan rejects cycles, so this walk ends at the project root.
+		for (
+			let folderId = item.parentFolderId ?? context.folderId;
+			folderId !== null;
+			folderId = parents.get(folderId) ?? null
+		) {
+			const consumers = consumersByFolder.get(folderId) ?? [];
+			consumers.push({ kind: 'workflow', id: item.sourceWorkflowId });
+			consumersByFolder.set(folderId, consumers);
+		}
+	}
+	return folderPlan.forbidden.map((failure) => ({
+		type: 'folder-write-forbidden',
+		...failure,
+		usedBy: consumersByFolder.get(failure.sourceFolderId) ?? [],
+	}));
 }
 
 function variableConsumers(

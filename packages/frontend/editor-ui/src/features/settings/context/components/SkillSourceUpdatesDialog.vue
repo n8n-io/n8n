@@ -474,6 +474,7 @@ void load();
 				:discovery="loading && !updates.length ? EMPTY_DISCOVERY : discovery"
 				:loading="loading && !updates.length"
 				:scope-label="scopeLabel"
+				:project-id="source.projectId"
 				:disabled="saving || isProtectedInstance"
 				:disabled-skill-keys="disabledImportKeys"
 				@preview="previewKey = $event"

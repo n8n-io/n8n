@@ -5,7 +5,7 @@ import type {
 	AgentToolGuardrailKind,
 } from '@n8n/api-types';
 import type { AgentHitlContext } from './agent-hitl.types';
-import { N8nIcon } from '@n8n/design-system';
+import { N8nCallout, N8nIcon } from '@n8n/design-system';
 import type { IconName } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref } from 'vue';
@@ -238,6 +238,16 @@ function onModalRemove() {
 			</div>
 		</AgentPanelDisclosure>
 
+		<!-- Saved guardrails stay inert while human review is off: no run applies them. -->
+		<N8nCallout
+			v-else-if="guardrails.length > 0"
+			theme="warning"
+			slim
+			data-testid="agent-guardrails-review-disabled"
+		>
+			{{ i18n.baseText('agents.builder.guardrails.reviewDisabled') }}
+		</N8nCallout>
+
 		<AgentPanelDisclosure
 			v-if="$slots.approval"
 			:title="i18n.baseText('agents.hitl.title')"
@@ -267,6 +277,7 @@ function onModalRemove() {
 			:approval-configurations="config?.hitlConfigurations ?? []"
 			:approval-context="approvalContext"
 			:project-id="projectId"
+			:agent-id="agentId"
 			:existing-ids="guardrails.map((guardrail) => guardrail.id)"
 			:disabled="disabled"
 			@update:open="modalOpen = $event"
@@ -352,5 +363,13 @@ function onModalRemove() {
 	padding-inline: var(--agent-panel-padding-inline, var(--spacing--sm));
 	border-block-start: var(--border-width) var(--border-style) var(--border-color--subtle);
 	padding-block-start: var(--spacing--sm);
+
+	/* No divider when no section is above, e.g. while the approvals module is off. */
+	&:first-child {
+		margin-inline: 0;
+		padding-inline: 0;
+		border-block-start: 0;
+		padding-block-start: 0;
+	}
 }
 </style>
