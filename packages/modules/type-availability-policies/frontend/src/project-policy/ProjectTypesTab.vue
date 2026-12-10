@@ -49,6 +49,7 @@ defineExpose({ returnFocus: (name: string | undefined) => table.value?.returnFoc
 		ref="table"
 		v-model:selection="selection"
 		:rows="rows"
+		:kind="kind"
 		:bulk-busy="bulkBusy"
 		:loading="loading || !ready"
 		:usage-columns="['uses', 'workflows', 'activeWorkflows']"

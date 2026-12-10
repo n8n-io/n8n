@@ -23,6 +23,7 @@ import { findPopupItem, MENU_ITEM, popupLabels } from '../__tests__/popups';
 import {
 	accessFilter,
 	hoverTooltipTrigger,
+	pageCheckbox,
 	policyTableCells,
 	rowCheckbox,
 } from '../__tests__/table';
@@ -945,8 +946,11 @@ describe('ProjectPolicyView', () => {
 			const { findByText, getByRole, getByTestId, queryByTestId } = renderPage();
 			await findByText('Slack');
 
-			expect(getByTestId('instance-policy-select-all')).toHaveTextContent('Select all 2 rows');
 			expect(rowCheckbox(getByRole, 'Telegram')).toBeDisabled();
+			// The page checkbox leaves out the locked row.
+			await userEvent.click(pageCheckbox(getByRole));
+			expect(within(getByTestId('selected-items-info')).getByText('2 rows selected')).toBeVisible();
+			await userEvent.click(pageCheckbox(getByRole));
 
 			await restrictSelected(['Slack', 'Slack Trigger']);
 			// Only Slack is in use, so the review counts it, and it restricts both rows.

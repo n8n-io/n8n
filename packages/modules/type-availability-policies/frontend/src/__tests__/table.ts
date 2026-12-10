@@ -14,6 +14,10 @@ export const accessFilter = (getByRole: GetByRole) =>
 export const rowCheckbox = (getByRole: GetByRole, name: string) =>
 	getByRole('checkbox', { name: `Select ${name}` });
 
+/** The checkbox that selects the rows of the current page. */
+export const pageCheckbox = (getByRole: GetByRole) =>
+	getByRole('checkbox', { name: 'Select all rows on this page' });
+
 /** Opens the tooltip of `trigger`. Reka opens a tooltip on a pointer move from a mouse. */
 export function hoverTooltipTrigger(trigger: HTMLElement) {
 	trigger.dispatchEvent(

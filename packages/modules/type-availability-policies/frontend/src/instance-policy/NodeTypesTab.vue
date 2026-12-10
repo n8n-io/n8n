@@ -74,6 +74,7 @@ defineExpose({ returnFocus: (name: string | undefined) => table.value?.returnFoc
 		ref="table"
 		v-model:selection="selection"
 		:rows="rows"
+		kind="node"
 		:bulk-busy="bulkBusy"
 		:loading="loading || !ready"
 		:search-placeholder="i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.search.node')"
