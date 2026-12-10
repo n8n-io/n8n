@@ -15,10 +15,9 @@ import {
 	N8nDialogFooter,
 	N8nFormInput,
 	N8nInputLabel,
-	N8nOption,
-	N8nSelect,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import type { IconOrEmoji } from '@n8n/design-system';
 import type { Scope } from '@n8n/permissions';
 import { ResponseError } from '@n8n/rest-api-client';
@@ -366,6 +365,8 @@ watch(
 					<N8nSelect
 						v-model="form.projectId"
 						size="large"
+						filterable
+						:no-match-text="i18n.baseText('settings.context.collections.modal.project.noMatch')"
 						:teleported="false"
 						data-test-id="collection-project-select"
 					>

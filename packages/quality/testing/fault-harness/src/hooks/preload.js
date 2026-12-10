@@ -154,20 +154,21 @@
 			if (hook.kind === 'observe') {
 				if (hook.scope && !ctx.scope) return original.apply(this, args);
 				if (hook.phase !== 'after') {
-					if (matches(hook, ctx) && isArmed(hook)) hit(hook, ctx);
+					if (shouldFire(hook, ctx)) hit(hook, ctx);
 					return original.apply(this, args);
 				}
 				const result = original.apply(this, args);
 				Promise.resolve(result).then(
 					(value) => {
 						const after = { ...ctx, result: value };
-						if (matches(hook, after) && isArmed(hook)) hit(hook, after);
+						if (shouldFire(hook, after)) hit(hook, after);
 					},
 					() => {},
 				);
 				return result;
 			}
 			if (hook.kind === 'fault' && hook.phase !== 'before') {
+				if (!isArmed(hook)) return original.apply(this, args);
 				const result = original.apply(this, args);
 				/** @type {any} */
 				const failed = Promise.resolve(result).then((value) => {

@@ -11,18 +11,27 @@ import type {
 	AgentEvaluationToolSummary,
 } from './agent-evaluation.contracts';
 
-export function pruneConfigForEval(original: AgentJsonConfig): {
+/**
+ * `keepMemory`: the run keeps the Agent's memory config, and its
+ * worker models and embeddings run for real. Otherwise memory is stripped.
+ * Delegated sub-agent configs are pruned without it on purpose: the eval
+ * waits for and reads only the evaluated Agent's memory, so a sub-agent's
+ * memory would run ungraded and unsettled.
+ */
+export function pruneConfigForEval(
+	original: AgentJsonConfig,
+	{ keepMemory = false }: { keepMemory?: boolean } = {},
+): {
 	config: AgentJsonConfig;
 	skippedFeatures: AgentEvaluationSkippedFeature[];
 } {
 	const skippedFeatures: AgentEvaluationSkippedFeature[] = [];
 	const config: AgentJsonConfig = { ...original };
 
-	if (config.memory?.enabled) {
+	if (config.memory?.enabled && !keepMemory) {
 		skippedFeatures.push({
 			feature: 'memory',
-			reason:
-				'Observational/episodic memory worker models and embeddings are not mockable yet — memory is disabled for the run.',
+			reason: 'Memory is disabled for the run unless the case keeps it (agentRun.keepMemory).',
 		});
 		config.memory = undefined;
 	}

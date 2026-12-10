@@ -2,17 +2,10 @@
 import { useI18n } from '@n8n/i18n';
 import type { BaseTextKey } from '@n8n/i18n';
 import type { OAuthClientResponseDto } from '@n8n/api-types';
-import {
-	N8nButton,
-	N8nDataTableServer,
-	N8nIcon,
-	N8nInput,
-	N8nLoading,
-	N8nTabs,
-	N8nText,
-	N8nTimeAgo,
-} from '@n8n/design-system';
-import type { IUser, TabOptions, TableHeader } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nInput, N8nTabs, N8nText, N8nTimeAgo } from '@n8n/design-system';
+import { N8nDataTableServer, N8nLoading } from '@n8n/design-system/legacy';
+import type { IUser, TabOptions } from '@n8n/design-system';
+import type { TableHeader } from '@n8n/design-system/legacy';
 import { computed, ref } from 'vue';
 import debounce from 'lodash/debounce';
 import { useMCPStore } from '../../mcp.store';

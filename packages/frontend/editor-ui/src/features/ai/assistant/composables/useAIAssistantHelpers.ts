@@ -69,10 +69,10 @@ export const useAIAssistantHelpers = () => {
 	}
 
 	/**
-	 * Unescape quotes in the string. Supports single quotes, double quotes, and backticks.
+	 * Unescape quotes and backslashes in the string. Supports single quotes, double quotes, and backticks.
 	 */
 	function unescapeQuotes(str: string): string {
-		return str.replace(/\\(['"`])/g, '$1');
+		return str.replace(/\\(['"`\\])/g, '$1');
 	}
 
 	/**

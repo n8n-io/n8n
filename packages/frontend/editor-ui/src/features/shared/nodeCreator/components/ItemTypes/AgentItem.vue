@@ -2,7 +2,8 @@
 import type { AgentItemProps } from '@/Interface';
 
 import AgentPersonalisationIcon from '@/features/agents/components/AgentPersonalisationIcon.vue';
-import { N8nIcon, N8nNodeCreatorNode } from '@n8n/design-system';
+import { N8nIcon } from '@n8n/design-system';
+import { N8nNodeCreatorNode } from '@n8n/design-system/legacy';
 
 export interface Props {
 	agent: AgentItemProps;

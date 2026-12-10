@@ -27,7 +27,9 @@ export const scenarioSchema = z
 	})
 	.strict();
 
-export const manifestSchema = z.record(z.string().regex(/^[a-z0-9-]+$/), scenarioSchema);
+export const manifestSchema = z
+	.record(z.string().regex(/^[a-z0-9-]+$/), scenarioSchema)
+	.refine((manifest) => Object.keys(manifest).length > 0, 'the manifest lists no scenarios');
 
 export function loadManifest(path = MANIFEST_PATH, specDir = join(PLAYWRIGHT_DIR, SPEC_DIR)) {
 	const manifest = manifestSchema.parse(JSON.parse(readFileSync(path, 'utf8')));

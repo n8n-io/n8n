@@ -34,7 +34,7 @@ import type {
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { AiConfig } from '@n8n/config';
-import type { User } from '@n8n/db';
+import type { OperationContext, User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import { jsonParse } from 'n8n-workflow';
@@ -73,7 +73,8 @@ import { buildAgentConfigurationTelemetryFromConfig } from '../agent-telemetry';
 import type { ExecutionRecorder, MessageRecord } from '../execution-recorder';
 import { N8NCheckpointStorage } from '../integrations/n8n-checkpoint-storage';
 import { buildProviderToolsForModel } from '../json-config/from-json-config';
-import { withBudgetGuardrail } from '../budget-guardrail';
+import { budgetChargeOptions, withBudgetGuardrail } from '../budget-guardrail';
+import { withToolGuardrails } from '../tool-guardrails';
 import { modelStreamStallOptions } from '@/utils/model-stream-stall-options';
 import type { WorkflowToolExecutionMode } from '../tools/workflow-tool-factory';
 import { streamAgentChunks } from '../utils/agent-stream';
@@ -92,6 +93,8 @@ export interface SubAgentRunContext {
 	/** Saved n8n agent id of the delegating parent agent, used to link the child session back. */
 	parentAgentId: string;
 	credentialProvider: CredentialProvider;
+	/** The `ctx` of the delegating parent run. The child run and its tools use the same `ctx`. */
+	ctx?: OperationContext;
 	/**
 	 * Telemetry classification inherited from the delegating parent run.
 	 */
@@ -361,6 +364,7 @@ export class SubAgentRunner {
 				memoryOwnerAgentId: runtimeSource.source.sourceId,
 				projectId: context.projectId,
 				credentialProvider: context.credentialProvider,
+				...(context.ctx !== undefined ? { ctx: context.ctx } : {}),
 				toolDescriptors: runtimeSource.toolDescriptors,
 				toolCodeByName: runtimeSource.toolCodeByName,
 				skills: runtimeSource.skills,
@@ -403,39 +407,52 @@ export class SubAgentRunner {
 									{ ...notice, agentId: notice.agentId ?? runtimeSource.source.sourceId },
 						)
 				: undefined;
-			const executionOptions = withBudgetGuardrail(
+			const budgetInput = {
+				useRootSessionCap: true,
+				budget: childConfig.config?.guardrails?.budget,
+				sessionId: context.rootSessionId,
+				agentId: runtimeSource.source.sourceId,
+				rootSessionCapUsd: context.rootSessionCapUsd,
+				...(reconstructed.modelCredentialGatewayManaged
+					? { modelCredentialGatewayManaged: true }
+					: {}),
+				...(forwardBudgetNotice !== undefined ? { onNotice: forwardBudgetNotice } : {}),
+			};
+			const executionOptions = withToolGuardrails(
+				withBudgetGuardrail(
+					{
+						approvalContext: await this.toolApprovalService.createContext(
+							recording,
+							reconstructed.toolRegistry,
+						),
+						...(context.abortSignal !== undefined ? { abortSignal: context.abortSignal } : {}),
+						...(context.ctx !== undefined ? { hostContext: context.ctx } : {}),
+						...(telemetry !== undefined ? { telemetry } : {}),
+						...modelStreamStallOptions(this.aiConfig),
+						executionCounter: context.executionCounter,
+						shouldPause: context.shouldPause,
+						...(executionLinks !== undefined
+							? {
+									onSideCallUsage: (report: SideCallUsageReport) =>
+										this.usageRelay.reportDelegatedSideCall({
+											...report,
+											executionId,
+											threadId,
+											parentExecutionId: executionLinks.parentExecutionId,
+										}),
+								}
+							: {}),
+					},
+					budgetInput,
+				),
 				{
-					approvalContext: await this.toolApprovalService.createContext(
-						recording,
-						reconstructed.toolRegistry,
-					),
-					...(context.abortSignal !== undefined ? { abortSignal: context.abortSignal } : {}),
-					...(telemetry !== undefined ? { telemetry } : {}),
-					...modelStreamStallOptions(this.aiConfig),
-					executionCounter: context.executionCounter,
-					shouldPause: context.shouldPause,
-					...(executionLinks !== undefined
-						? {
-								onSideCallUsage: (report: SideCallUsageReport) =>
-									this.usageRelay.reportDelegatedSideCall({
-										...report,
-										executionId,
-										threadId,
-										parentExecutionId: executionLinks.parentExecutionId,
-									}),
-							}
-						: {}),
-				},
-				{
-					useRootSessionCap: true,
-					budget: childConfig.config?.guardrails?.budget,
-					sessionId: context.rootSessionId,
-					agentId: runtimeSource.source.sourceId,
-					rootSessionCapUsd: context.rootSessionCapUsd,
-					...(reconstructed.modelCredentialGatewayManaged
-						? { modelCredentialGatewayManaged: true }
-						: {}),
-					...(forwardBudgetNotice !== undefined ? { onNotice: forwardBudgetNotice } : {}),
+					toolGuardrails: reconstructed.toolGuardrails,
+					toolRegistry: reconstructed.toolRegistry,
+					guardrailModel: reconstructed.guardrailModel,
+					guardrailWorkflowContext: reconstructed.guardrailWorkflowContext,
+					guardrailModelId: reconstructed.guardrailModelId,
+					guardrailApproval: reconstructed.guardrailApproval,
+					budget: budgetChargeOptions(budgetInput),
 				},
 			);
 			context.abortSignal?.throwIfAborted();

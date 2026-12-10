@@ -1,4 +1,5 @@
 import type { SourceControlledFile } from '@n8n/api-types';
+import { ModuleRegistry } from '@n8n/backend-common';
 import {
 	createTeamProject,
 	getPersonalProject,
@@ -187,6 +188,7 @@ describe('SourceControlImportService', () => {
 				nodeTypes,
 			),
 			Container.get(WorkflowIndexService),
+			Container.get(ModuleRegistry),
 		);
 	};
 
