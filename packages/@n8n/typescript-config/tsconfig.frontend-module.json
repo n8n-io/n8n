@@ -49,7 +49,20 @@
 			"@n8n/stores/*": ["../../frontend/@n8n/stores/src/*"],
 			"@n8n/telemetry": ["../telemetry/src/index.ts"],
 			"@n8n/telemetry/*": ["../telemetry/src/*"],
-			"@n8n/utils/*": ["../utils/src/*"]
+			"@n8n/utils/*": ["../utils/src/*"],
+			// `vize check` walks the runtime modules of `element-plus` and needs about 16 GB for them.
+			// These entries point it at the declaration files that the `types` conditions of the
+			// package name, so TypeScript resolves the same files. Remove them when Vize stops the walk
+			// or the repository no longer uses `element-plus`.
+			"element-plus": ["../../frontend/@n8n/design-system/node_modules/element-plus/es/index.d.ts"],
+			"element-plus/es/*": [
+				"../../frontend/@n8n/design-system/node_modules/element-plus/es/*.d.ts",
+				"../../frontend/@n8n/design-system/node_modules/element-plus/es/*/index.d.ts"
+			],
+			"element-plus/lib/*": [
+				"../../frontend/@n8n/design-system/node_modules/element-plus/lib/*.d.ts",
+				"../../frontend/@n8n/design-system/node_modules/element-plus/lib/*/index.d.ts"
+			]
 		}
 	}
 }

@@ -9,6 +9,10 @@ import { jsonParse } from 'n8n-workflow';
 import type { Logger } from '../src/logger';
 import { packSnapshotWorkspacePackages } from '../src/workspace/pack-workspace-sdk';
 import { buildSnapshotPackageJson } from '../src/workspace/sandbox-setup';
+import {
+	buildWorkspaceSdkBundleFiles,
+	WORKSPACE_SDK_BUNDLE_DIR,
+} from '../src/workspace/workspace-sdk-bundle';
 
 const execFileAsync = promisify(execFile);
 const MAX_PACKED_BYTES = 10 * 1024 * 1024;
@@ -28,11 +32,10 @@ async function main() {
 	const root = await mkdtemp(join(tmpdir(), 'n8n-snapshot-packages-'));
 	try {
 		const packages = await packSnapshotWorkspacePackages(logger);
-		const tarballDir = join(root, '.n8n-packages');
-		await mkdir(tarballDir);
+		await mkdir(join(root, WORKSPACE_SDK_BUNDLE_DIR));
 		await Promise.all(
-			packages.map(async ({ filename, tarball }) => {
-				await writeFile(join(tarballDir, filename), tarball);
+			Array.from(buildWorkspaceSdkBundleFiles(packages), async ([filename, content]) => {
+				await writeFile(join(root, filename), content);
 			}),
 		);
 		await writeFile(join(root, 'package.json'), buildSnapshotPackageJson(packages));

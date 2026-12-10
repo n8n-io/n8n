@@ -78,6 +78,7 @@ describe('ProjectService', () => {
 		let policyService: ExecutionLimitPolicyService;
 		let assignmentService: ExecutionLimitAssignmentService;
 		let owner: User;
+		const actor = () => ({ userId: owner.id, publicApi: false }) as const;
 
 		const assignmentsOf = async (projectId: string) =>
 			(
@@ -102,7 +103,7 @@ describe('ProjectService', () => {
 			await assignmentService.setProjectSpecificLimits(
 				project.id,
 				{ periodUnit: 'week', maxExecutions: 10 },
-				owner.id,
+				actor(),
 			);
 			const [ownPolicyId] = await assignmentsOf(project.id);
 
@@ -123,9 +124,9 @@ describe('ProjectService', () => {
 				project = await createTeamProject('Limited', owner);
 				({ id: policyId } = await policyService.createPolicy(
 					{ name: 'Limited', periodUnit: 'month', maxExecutions: 10 },
-					owner.id,
+					actor(),
 				));
-				await assignmentService.assignPolicyToProjects(policyId, [project.id], owner.id);
+				await assignmentService.assignPolicyToProjects(policyId, [project.id], actor());
 				changes.length = 0;
 			});
 
@@ -161,7 +162,7 @@ describe('ProjectService', () => {
 				(
 					await policyService.createPolicy(
 						{ name, periodUnit: 'month', maxExecutions: 10 },
-						owner.id,
+						actor(),
 					)
 				).id;
 			const createProject = async (name: string) =>
@@ -169,14 +170,33 @@ describe('ProjectService', () => {
 
 			it('gives the new project the newProjects policy', async () => {
 				const policyId = await createPolicy('New projects');
-				await assignmentService.assignPolicyToScope(policyId, 'newProjects', owner.id);
+				await assignmentService.assignPolicyToScope(policyId, 'newProjects', actor());
 
 				const project = await createProject('New');
 
 				expect(await assignmentsOf(project.id)).toEqual([policyId]);
 				expect(
-					Container.get(ExecutionLimitsService).getApplicableLimits(project.id)?.project,
+					Container.get(ExecutionLimitsService).getApplicableLimits(project.id, 'team')?.project,
 				).toMatchObject({ policy: { id: policyId }, maxExecutions: 10 });
+			});
+
+			it('writes no assignment for a personal project and gives a new team project only the newProjects policy', async () => {
+				const [personalPolicy, newProjectsPolicy] = [
+					await createPolicy('Personal'),
+					await createPolicy('New projects'),
+				];
+				await assignmentService.assignPolicyToScope(personalPolicy, 'personalProjects', actor());
+				await assignmentService.assignPolicyToScope(newProjectsPolicy, 'newProjects', actor());
+
+				const personal = await getPersonalProject(await createUser());
+				const team = await createProject('New');
+
+				expect(await assignmentsOf(personal.id)).toEqual([]);
+				expect(await assignmentsOf(team.id)).toEqual([newProjectsPolicy]);
+				expect(
+					Container.get(ExecutionLimitsService).getApplicableLimits(personal.id, 'personal')
+						?.project,
+				).toMatchObject({ policy: { id: personalPolicy }, maxExecutions: 10 });
 			});
 
 			it('assigns no policy when newProjects has no policy', async () => {
@@ -187,7 +207,7 @@ describe('ProjectService', () => {
 
 			it('assigns no policy when the instance is not licensed', async () => {
 				const policyId = await createPolicy('New projects');
-				await assignmentService.assignPolicyToScope(policyId, 'newProjects', owner.id);
+				await assignmentService.assignPolicyToScope(policyId, 'newProjects', actor());
 				const licensedSpy = vi
 					.spyOn(Container.get(LicenseState), 'isExecutionLimitsLicensed')
 					.mockReturnValue(false);
@@ -203,12 +223,12 @@ describe('ProjectService', () => {
 
 			it('keeps the policy of the project when newProjects changes later', async () => {
 				const [first, second] = [await createPolicy('First'), await createPolicy('Second')];
-				await assignmentService.assignPolicyToScope(first, 'newProjects', owner.id);
+				await assignmentService.assignPolicyToScope(first, 'newProjects', actor());
 				const project = await createProject('New');
 
-				await assignmentService.assignPolicyToScope(second, 'newProjects', owner.id);
+				await assignmentService.assignPolicyToScope(second, 'newProjects', actor());
 				expect(await assignmentsOf(project.id)).toEqual([first]);
-				await assignmentService.unassignPolicyFromScope('newProjects', owner.id);
+				await assignmentService.unassignPolicyFromScope('newProjects', actor());
 				expect(await assignmentsOf(project.id)).toEqual([first]);
 			});
 		});

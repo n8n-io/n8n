@@ -17,11 +17,15 @@ import type { AgentPlanService, AgentPlanSnapshot } from '../../agent-plan.servi
 import type { AgentPlanTask } from '../../plans/agent-plan.schema';
 import { hashAgentSandboxPrincipal } from '../../agent-sandbox-principal';
 import type { AgentBackgroundJob } from '../../entities/agent-background-job.entity';
+import type { AgentExecutionThread } from '../../entities/agent-execution-thread.entity';
 import type { ChatIntegrationRegistry } from '../../integrations/agent-chat-integration';
 import type { N8NCheckpointStorage } from '../../integrations/n8n-checkpoint-storage';
 import type { AgentBackgroundJobRepository } from '../../repositories/agent-background-job.repository';
 import type { AgentExecutionRepository } from '../../repositories/agent-execution.repository';
 import type { AgentRepository } from '../../repositories/agent.repository';
+import type { SystemAgentExecutionService } from '../../system-agents/system-agent-execution.service';
+import { SystemAgentRegistry } from '../../system-agents/system-agent-registry';
+import type { SystemAgentProvider } from '../../system-agents/system-agent.types';
 import {
 	AgentWakeService,
 	MAX_CONSECUTIVE_FAILED_WAKES,
@@ -105,6 +109,8 @@ function setup(options: { worker?: boolean } = {}) {
 
 	const cancellations = mock<AgentExecutionThreadRepository>();
 	cancellations.findPendingStopReports.mockResolvedValue([]);
+	const systemAgents = new SystemAgentRegistry();
+	const systemAgentExecution = mock<SystemAgentExecutionService>();
 	const service = new AgentWakeService(
 		cancellations,
 		jobRepository,
@@ -119,6 +125,8 @@ function setup(options: { worker?: boolean } = {}) {
 		logger,
 		backgroundJobService,
 		planService,
+		systemAgents,
+		systemAgentExecution,
 	);
 
 	return {
@@ -136,6 +144,8 @@ function setup(options: { worker?: boolean } = {}) {
 		publisher,
 		integrationRegistry,
 		logger,
+		systemAgents,
+		systemAgentExecution,
 	};
 }
 
@@ -1176,6 +1186,114 @@ describe('AgentWakeService', () => {
 					jobRepository.claimForWake.mock.calls[0][2],
 				);
 			expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('system agent parent', () => {
+		const thread = mock<AgentExecutionThread>({ id: 'thread-1', projectId: 'project-1' });
+		const job = makeJob({
+			parentAgentId: 'system-agent-1',
+			parentResourceId: `system-chat:${user.id}`,
+		});
+
+		function setupSystemAgent(hooks: Partial<SystemAgentProvider> = {}) {
+			const context = setup();
+			context.systemAgents.register({
+				agentId: 'system-agent-1',
+				name: 'System Agent',
+				authorizeUser: async () => true,
+				authorize: async () => true,
+				prepareTurn: vi.fn(),
+				...hooks,
+			});
+			context.jobRepository.findWakeableUnconsumed.mockResolvedValue([job]);
+			context.cancellations.findOwnedById.mockResolvedValue(thread);
+			vi.mocked(userHasScopes).mockResolvedValue(true);
+			return context;
+		}
+
+		it('queues the message of the provider as a hidden message and marks the results as delivered', async () => {
+			const formatBackgroundJobsMessage = vi.fn(async () => 'The browser task is done');
+			const { service, systemAgentExecution, jobRepository, orchestrator } = setupSystemAgent({
+				formatBackgroundJobsMessage,
+			});
+
+			await service.attemptWake('thread-1');
+
+			expect(formatBackgroundJobsMessage).toHaveBeenCalledWith({ user, thread, jobs: [job] });
+			expect(systemAgentExecution.sendMessage).toHaveBeenCalledWith({
+				agentId: 'system-agent-1',
+				user,
+				threadId: 'thread-1',
+				message: 'The browser task is done',
+				hidden: true,
+				messageId: 'background-jobs:job-1',
+			});
+			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false);
+			expect(orchestrator.executeForWake).not.toHaveBeenCalled();
+		});
+
+		it('queues the shared message when the provider has no hook', async () => {
+			const { service, systemAgentExecution } = setupSystemAgent();
+
+			await service.attemptWake('thread-1');
+
+			expect(systemAgentExecution.sendMessage).toHaveBeenCalledWith(
+				expect.objectContaining({ message: formatWakeMessage([job]), hidden: true }),
+			);
+		});
+
+		it('marks the results as delivered without a message when the provider returns none', async () => {
+			const { service, systemAgentExecution, jobRepository } = setupSystemAgent({
+				formatBackgroundJobsMessage: async () => undefined,
+			});
+
+			await service.attemptWake('thread-1');
+
+			expect(systemAgentExecution.sendMessage).not.toHaveBeenCalled();
+			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false);
+		});
+
+		it('leaves the results pending when the provider fails', async () => {
+			const { service, systemAgentExecution, jobRepository } = setupSystemAgent({
+				formatBackgroundJobsMessage: async () => {
+					throw new Error('failed');
+				},
+			});
+
+			await service.attemptWake('thread-1');
+
+			expect(systemAgentExecution.sendMessage).not.toHaveBeenCalled();
+			expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
+		});
+
+		it('leaves the results pending when the message cannot be queued', async () => {
+			const { service, systemAgentExecution, jobRepository } = setupSystemAgent();
+			systemAgentExecution.sendMessage.mockRejectedValue(new Error('failed'));
+
+			await service.attemptWake('thread-1');
+
+			expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
+		});
+
+		it('drops the results of a user who can no longer use the thread', async () => {
+			const { service, systemAgentExecution, jobRepository } = setupSystemAgent();
+			vi.mocked(userHasScopes).mockResolvedValue(false);
+
+			await service.attemptWake('thread-1');
+
+			expect(systemAgentExecution.sendMessage).not.toHaveBeenCalled();
+			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false);
+		});
+
+		it('drops the results when the thread no longer exists', async () => {
+			const { service, systemAgentExecution, jobRepository, cancellations } = setupSystemAgent();
+			cancellations.findOwnedById.mockResolvedValue(null);
+
+			await service.attemptWake('thread-1');
+
+			expect(systemAgentExecution.sendMessage).not.toHaveBeenCalled();
+			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false);
 		});
 	});
 

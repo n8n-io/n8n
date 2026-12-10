@@ -2970,7 +2970,7 @@ describe('AgentChatBridge — consumeStream', () => {
 					slackIntegration,
 				);
 				const event = {
-					actionId: buildHitlCallbackReference('123', 'a', 'test-secret'),
+					actionId: buildHitlCallbackReference('123', 'approval-wait', 'a', 'test-secret'),
 					messageId: 'card-message',
 					thread,
 					threadId: 'thread-1',
@@ -3023,7 +3023,7 @@ describe('AgentChatBridge — consumeStream', () => {
 			const user = { userId: 'reviewer', userName: 'reviewer' };
 
 			const event = {
-				actionId: buildHitlCallbackReference('123', 'a', 'test-secret'),
+				actionId: buildHitlCallbackReference('123', 'approval-wait', 'a', 'test-secret'),
 				thread,
 				threadId: 'thread-1',
 				user,

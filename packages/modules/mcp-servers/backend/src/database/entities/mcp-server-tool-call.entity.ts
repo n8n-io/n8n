@@ -1,9 +1,9 @@
 import type { McpServerToolCallStatus, McpServerToolKind } from '@n8n/api-types';
-import { DateTimeColumn, dbNowLiteral, dbType } from '@n8n/db';
+import { DateTimeColumn, dbTxNowLiteral, dbType } from '@n8n/db';
 import { BaseEntity, Column, Entity, Index, PrimaryGeneratedColumn } from '@n8n/typeorm';
 
 // The migration has the same default. Without it on the entity, TypeORM inserts NULL on SQLite.
-const DB_NOW = dbNowLiteral(dbType === 'postgresdb');
+const DB_NOW = dbTxNowLiteral(dbType === 'postgresdb');
 
 /** One tool call made by an AI client through a custom MCP server. */
 @Entity({ name: 'mcp_server_tool_call' })

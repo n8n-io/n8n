@@ -41,6 +41,7 @@ import {
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { Scope } from '@n8n/permissions';
+import { DataSource } from '@n8n/typeorm';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { Cipher, InstanceSettings } from 'n8n-core';
 import { jsonParse, type INode } from 'n8n-workflow';
@@ -114,6 +115,7 @@ import {
 import { createProjectVariable, createVariable } from '@test-integration/db/variables';
 import { initNodeTypes, initCredentialsTypes, setupTestServer } from '@test-integration/utils';
 
+import { PromotionProvider } from '../database/entities/promotion-provider.entity';
 import { PromotionEnvironmentProjectRepository } from '../database/repositories/promotion-environment-project.repository';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
 import { PromotionRunRepository } from '../database/repositories/promotion-run.repository';
@@ -207,7 +209,7 @@ beforeEach(async () => {
 	await Container.get(PromotionRunRepository).delete({});
 	await linkRepository.delete({});
 	await environmentRepository.delete({});
-	await providerRepository.delete({});
+	await Container.get(DataSource).getRepository(PromotionProvider).delete({});
 	await Container.get(SettingsRepository).delete({ key: 'promotions.projectEnvironments' });
 	await testDb.truncate([
 		'WorkflowTagMapping',
@@ -317,20 +319,23 @@ async function createInstanceEnvironments(
 	createBranchOnPromotion = false,
 	providerType: PromotionProviderType = 'git',
 ) {
-	const provider = await providerRepository.insertProvider({
-		name: 'Bot user',
-		type: providerType,
-		authType: 'token',
-		config: {
-			schemaVersion: 1,
-			...(providerType === 'gitlab' && { baseUrl: 'https://gitlab.example.com' }),
+	const provider = await providerRepository.insertProvider(
+		{
+			name: 'Bot user',
+			type: providerType,
+			authType: 'token',
+			config: {
+				schemaVersion: 1,
+				...(providerType === 'gitlab' && { baseUrl: 'https://gitlab.example.com' }),
+			},
+			auth: JSON.stringify({
+				schemaVersion: 1,
+				username: providerType === 'gitlab' ? 'n8n' : 'git-user',
+				password: 'git-password',
+			}),
 		},
-		auth: JSON.stringify({
-			schemaVersion: 1,
-			username: providerType === 'gitlab' ? 'n8n' : 'git-user',
-			password: 'git-password',
-		}),
-	});
+		{},
+	);
 	const fields = {
 		name: 'Production',
 		scope: 'instance' as const,
@@ -5391,10 +5396,14 @@ describe('Promote a project selection — branch effects', () => {
 		);
 	});
 
-	it('pushes a selection to a new branch while approval is always required, also through an API key, and to the base branch again when configured', async () => {
+	it('pushes a selection to the base branch while reviews are off, also through an API key, and to a new branch again when reviews are on', async () => {
 		const remote = await createRemote();
-		// The environment itself pushes to the base branch.
-		const environments = await createInstanceEnvironments(remote.bareDir);
+		// The environment itself pushes to a new branch.
+		const environments = await createInstanceEnvironments(
+			remote.bareDir,
+			{ apply: 'main', promote: 'main' },
+			true,
+		);
 		await service.clone(environments.promote.id, owner);
 
 		const { project, workflows } = await setupProjectWithWorkflows('Orders', ['w1', 'w2']);
@@ -5402,46 +5411,54 @@ describe('Promote a project selection — branch effects', () => {
 
 		const settings = Container.get(PromotionSettingsService);
 		onTestFinished(async () => {
-			await settings.update(owner, { requireApproval: 'whenConfigured' });
+			await settings.update(owner, { reviewsEnabled: true });
 		});
-		await settings.update(owner, { requireApproval: 'alwaysRequired' });
+		await settings.update(owner, { reviewsEnabled: false });
 
 		const w3 = await createWorkflow({ name: 'w3', nodes: [], connections: {} }, project);
 		const agent = testServer.publicApiAgentFor(
 			await createOwnerWithApiKey({ scopes: ['promotions:promote'] }),
 		);
-		const promoteW3 = async () =>
+		const promote = async (workflowId: string) =>
 			await agent
 				.post(`/promotions/projects/${project.id}/promote`)
-				.send({ workflowIds: [w3.id], commitMessage: 'Add w3' });
+				.send({ workflowIds: [workflowId], commitMessage: 'Add a workflow' });
 
-		const response = await promoteW3();
+		const response = await promote(w3.id);
 		expect(response.status, JSON.stringify(response.body)).toBe(200);
-		const result = response.body as PromotePackageResultDto;
-		expectPushed(result);
+		const direct = response.body as PromotePackageResultDto;
+		expectPushed(direct);
 
 		const remoteGit = createFixtureGit(remote.bareDir);
-		expect(result.git.branchName).toMatch(
-			/^n8n-promotion\/\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/,
-		);
-		// The selection lands on the new branch, off the current base.
-		expect((await remoteGit.revparse([result.git.branchName])).trim()).toBe(result.git.commitSha);
-		expect((await remoteGit.revparse([`${result.git.branchName}^`])).trim()).toBe(baseCommit);
-		// The base branch stays where it was.
-		expect((await remoteGit.revparse(['main'])).trim()).toBe(baseCommit);
+		// The selection lands on the base branch, on top of the previous commit.
+		expect(direct.git.branchName).toBe('main');
+		expect((await remoteGit.revparse(['main'])).trim()).toBe(direct.git.commitSha);
+		expect((await remoteGit.revparse(['main^'])).trim()).toBe(baseCommit);
 
-		const { dir } = await inspectBranch(remote.bareDir, result.git.branchName);
+		const { dir } = await inspectBranch(remote.bareDir);
 		const workflowIds = (await readBranchEntities(dir, 'workflow.json')).map((w) => w.id);
 		expect(workflowIds).toContain(w3.id);
 		for (const w of workflows) expect(workflowIds).toContain(w.id);
-		expect(result.counts.workflows).toBe(1);
+		expect(direct.counts.workflows).toBe(1);
 
-		// Back to "When configured": the environment pushes to its base branch again.
-		await settings.update(owner, { requireApproval: 'whenConfigured' });
-		const direct = (await promoteW3()).body as PromotePackageResultDto;
-		expectPushed(direct);
-		expect(direct.git.branchName).toBe('main');
+		// Reviews on again: the environment pushes to a new branch, and the base branch stays.
+		await settings.update(owner, { reviewsEnabled: true });
+		const w4 = await createWorkflow({ name: 'w4', nodes: [], connections: {} }, project);
+		const reviewed = (await promote(w4.id)).body as PromotePackageResultDto;
+		expectPushed(reviewed);
+		expect(reviewed.git.branchName).toMatch(
+			/^n8n-promotion\/\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/,
+		);
+		expect((await remoteGit.revparse([reviewed.git.branchName])).trim()).toBe(
+			reviewed.git.commitSha,
+		);
 		expect((await remoteGit.revparse(['main'])).trim()).toBe(direct.git.commitSha);
+		expect(reviewed.counts.workflows).toBe(1);
+
+		const { dir: reviewedDir } = await inspectBranch(remote.bareDir, reviewed.git.branchName);
+		const reviewedIds = (await readBranchEntities(reviewedDir, 'workflow.json')).map((w) => w.id);
+		expect(reviewedIds).toContain(w4.id);
+		expect(reviewedIds).toContain(w3.id);
 	});
 
 	it('updates only the selected workflow, leaving others untouched', async () => {
@@ -6255,6 +6272,11 @@ describe('Promotion base branch listing', () => {
 			direction: 'promote',
 			settings: { schemaVersion: 1, baseBranchName: 'production', createBranchOnPromotion: false },
 		});
+		vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+		await Container.get(PromotionSettingsService).update(owner, { projectEnvironments: true });
 		await linkRepository.linkProject(project.id, projectPromote.id, 'promote');
 		await service.clone(projectPromote.id, owner);
 
@@ -6506,13 +6528,7 @@ describe('Promote with projects that have their own Promote environment', () => 
 			remoteUrl: remote.bareDir,
 			direction: 'promote',
 		});
-		const headBeforeDetach = await head(remote.bareDir);
-		await Container.get(PromotionEnvironmentsService).addProject({
-			user: owner,
-			environmentId: ownEnvironment.id,
-			projectId: orders.id,
-		});
-		expect(await head(remote.bareDir)).toBe(headBeforeDetach);
+		await linkRepository.linkProject(orders.id, ownEnvironment.id, 'promote');
 
 		await service.promote(environments.promote.id, owner, {});
 

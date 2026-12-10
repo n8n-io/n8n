@@ -5,7 +5,6 @@ import { useExecutionHelpers } from '../../composables/useExecutionHelpers';
 import { useI18n } from '@n8n/i18n';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import type { PermissionsRecord } from '@n8n/permissions';
-import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { checkExhaustive } from '@/app/utils/typeGuards';
 import type { DropdownMenuItemProps, IconColor } from '@n8n/design-system';
 import type { ExecutionStatus, ExecutionSummary } from 'n8n-workflow';
@@ -164,12 +163,12 @@ const classes = computed(() => {
 
 const formattedStartedAtDate = computed(() => {
 	return props.execution.startedAt
-		? formatDate(props.execution.startedAt)
+		? executionHelpers.formatDate(props.execution.startedAt)
 		: locale.baseText('executionsList.startingSoon');
 });
 
 const formattedWaitTillDate = computed(() => {
-	return props.execution.waitTill ? formatDate(props.execution.waitTill) : '';
+	return props.execution.waitTill ? executionHelpers.formatDate(props.execution.waitTill) : '';
 });
 
 const formattedStoppedAtDate = computed(() => {
@@ -195,11 +194,6 @@ const statusRender = computed(() => {
 		label: getStatusLabel(props.execution.status),
 	};
 });
-
-function formatDate(fullDate: Date | string | number) {
-	const { date, time } = convertToDisplayDate(fullDate);
-	return locale.baseText('executionsList.started', { interpolate: { time, date } });
-}
 
 function onStopExecution() {
 	isStopping.value = true;

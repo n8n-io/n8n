@@ -2176,7 +2176,7 @@ describe('GoogleGemini Node', () => {
 			expect(downloadFileMock).toHaveBeenCalledWith(
 				'https://generativelanguage.googleapis.com/v1beta/files/video:download',
 				'video/mp4',
-				{ key: 'test-api-key' },
+				{ 'x-goog-api-key': 'test-api-key' },
 				'generativelanguage.googleapis.com',
 			);
 		});
@@ -2418,7 +2418,7 @@ describe('GoogleGemini Node', () => {
 				'https://generativelanguage.googleapis.com/v1beta/files/video:download',
 				'video/mp4',
 				{
-					key: 'test-api-key',
+					'x-goog-api-key': 'test-api-key',
 				},
 				'generativelanguage.googleapis.com',
 			);
@@ -2453,7 +2453,7 @@ describe('GoogleGemini Node', () => {
 			expect(downloadFileMock).toHaveBeenCalledWith(
 				'https://example.com/video.mp4',
 				'video/mp4',
-				{ key: 'test-api-key' },
+				{ 'x-goog-api-key': 'test-api-key' },
 				'generativelanguage.googleapis.com',
 			);
 			expect(executeFunctionsMock.helpers.prepareBinaryData).not.toHaveBeenCalled();

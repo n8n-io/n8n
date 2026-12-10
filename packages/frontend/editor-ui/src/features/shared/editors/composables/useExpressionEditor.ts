@@ -416,8 +416,10 @@ export const useExpressionEditor = ({
 				isCredentialModal ||
 				(!ndvStore.value.activeNode && toValue(targetNodeParameterContext) === undefined)
 			) {
-				// e.g. credential modal
-				result.resolved = Expression.resolveWithoutWorkflow(resolvable, toValue(additionalData));
+				// e.g. credential modal. Evaluate in the active engine, as with a workflow.
+				result.resolved = await Expression.withStandaloneResolver(
+					async (resolveStandalone) => await resolveStandalone(resolvable, toValue(additionalData)),
+				);
 			} else {
 				let opts: ResolveParameterOptions = {
 					additionalKeys: toValue(additionalData),
