@@ -2,7 +2,6 @@ import type { WorkflowDataCreate } from '@n8n/rest-api-client';
 
 export type DigestFormat = 'priority' | 'bullets' | 'briefing' | 'decide';
 export type DigestProvider = 'gmail' | 'outlook';
-export type DigestDestination = 'email' | 'slack';
 
 /** Credential type that each mailbox node uses to read the inbox. */
 export const MAILBOX_CREDENTIAL_TYPE: Record<DigestProvider, string> = {
@@ -38,26 +37,37 @@ export interface DailyInboxDigestOptions {
 	minute: number;
 	weekdaysOnly: boolean;
 	provider: DigestProvider;
-	/** Where the digest goes: the user's email, or a Slack channel. */
-	destination: DigestDestination;
 	/** The address the digest goes to by email. */
 	recipientEmail: string;
 	/** The connected mailbox. It reads the inbox, and it also sends the digest by email. */
 	mailboxCredential?: DigestCredential;
+	/** The Slack account, once the user adds Slack to the digest. */
 	slackCredential?: DigestCredential;
 	/** The channel or person the user chose. Without one, the Slack node has no target. */
 	slackTarget?: SlackTarget;
 	/**
 	 * The steps to put in the workflow. The flow adds them as the user answers, so the canvas grows
-	 * with the conversation. Without it, the workflow has every step.
+	 * with the conversation. Without it, the workflow has the email steps, and no Slack step.
 	 */
 	shownSteps?: DigestStep[];
 }
 
-/** The steps of the workflow, in the order they run. */
-export type DigestStep = 'trigger' | 'read' | 'build' | 'send';
+/**
+ * The steps of the workflow. The first four run in a line. The Slack step runs next to the email
+ * step, after the digest, and the user adds it when the first workflow is live.
+ */
+export type DigestStep = 'trigger' | 'read' | 'build' | 'send' | 'slack';
 
-const DIGEST_STEPS: DigestStep[] = ['trigger', 'read', 'build', 'send'];
+const DIGEST_STEPS: DigestStep[] = ['trigger', 'read', 'build', 'send', 'slack'];
+const EMAIL_STEPS: DigestStep[] = ['trigger', 'read', 'build', 'send'];
+
+/** Which step runs after which. */
+const DIGEST_CONNECTIONS: Array<[DigestStep, DigestStep]> = [
+	['trigger', 'read'],
+	['read', 'build'],
+	['build', 'send'],
+	['build', 'slack'],
+];
 
 /** Names of the nodes. They are shown on the canvas, so the caller translates them. */
 export type DigestNodeNames = Record<DigestStep, string>;
@@ -68,7 +78,6 @@ export const DEFAULT_DIGEST_OPTIONS: DailyInboxDigestOptions = {
 	minute: 0,
 	weekdaysOnly: false,
 	provider: 'gmail',
-	destination: 'email',
 	recipientEmail: '',
 };
 
@@ -109,6 +118,7 @@ const NODE_IDS = {
 	build: '5f1d5c0e-6d1a-4f0e-9a51-0c2b6f6a0003',
 	buildField: '5f1d5c0e-6d1a-4f0e-9a51-0c2b6f6a0004',
 	send: '5f1d5c0e-6d1a-4f0e-9a51-0c2b6f6a0005',
+	slack: '5f1d5c0e-6d1a-4f0e-9a51-0c2b6f6a0006',
 };
 
 const SUBJECT = 'Your daily inbox digest';
@@ -171,28 +181,34 @@ function slackTargetParameters(target?: SlackTarget) {
 	return { select: 'channel', channelId: locator(target?.id ?? '', target?.name) };
 }
 
+/** Sends the same digest to Slack, from the digest step and next to the email. */
+function buildSlackNode(
+	{ slackCredential, slackTarget }: DailyInboxDigestOptions,
+	name: string,
+): WorkflowNode {
+	return {
+		id: NODE_IDS.slack,
+		name,
+		type: SLACK_NODE_TYPE,
+		typeVersion: SLACK_NODE_VERSION,
+		position: [720, 200],
+		parameters: {
+			authentication: 'oAuth2',
+			resource: 'message',
+			operation: 'post',
+			...slackTargetParameters(slackTarget),
+			text: '={{ $json.digest }}',
+			otherOptions: {},
+		},
+		...(slackCredential ? { credentials: { [SLACK_CREDENTIAL_TYPE]: slackCredential } } : {}),
+	};
+}
+
 function buildSendNode(
-	{ provider, destination, recipientEmail, slackCredential, slackTarget }: DailyInboxDigestOptions,
+	{ provider, recipientEmail }: DailyInboxDigestOptions,
 	name: string,
 ): WorkflowNode {
 	const base = { id: NODE_IDS.send, name, position: [720, 0] as [number, number] };
-
-	if (destination === 'slack') {
-		return {
-			...base,
-			type: SLACK_NODE_TYPE,
-			typeVersion: SLACK_NODE_VERSION,
-			parameters: {
-				authentication: 'oAuth2',
-				resource: 'message',
-				operation: 'post',
-				...slackTargetParameters(slackTarget),
-				text: '={{ $json.digest }}',
-				otherOptions: {},
-			},
-			...(slackCredential ? { credentials: { [SLACK_CREDENTIAL_TYPE]: slackCredential } } : {}),
-		};
-	}
 
 	if (provider === 'outlook') {
 		return {
@@ -277,9 +293,8 @@ function buildNodes(
 				options: {},
 			},
 		},
-		options.destination === 'email'
-			? withMailboxCredential(buildSendNode(options, names.send), options)
-			: buildSendNode(options, names.send),
+		withMailboxCredential(buildSendNode(options, names.send), options),
+		buildSlackNode(options, names.slack),
 	];
 }
 
@@ -287,21 +302,27 @@ function buildNodes(
  * The first workflow of the force-the-first-workflow experiment: every day, read the unread
  * emails of the user's mailbox, build a digest and send it. The answers of the flow set the
  * digest format, the run time and cadence, and the mailbox. `shownSteps` limits it to the steps
- * the user has answered so far. A connection needs both of its steps.
+ * the user has answered so far, and adds the Slack step when the user integrates Slack. A
+ * connection needs both of its steps.
  */
 export function buildDailyInboxDigestWorkflow(
 	options: DailyInboxDigestOptions,
 	names: DigestNodeNames,
 ): WorkflowDataCreate {
-	const shown = new Set(options.shownSteps ?? DIGEST_STEPS);
+	const shown = new Set(options.shownSteps ?? EMAIL_STEPS);
 	const connections: NonNullable<WorkflowDataCreate['connections']> = {};
 
-	DIGEST_STEPS.forEach((step, index) => {
-		const next = DIGEST_STEPS[index + 1];
-		if (next && shown.has(step) && shown.has(next)) {
-			connections[names[step]] = { main: [[{ node: names[next], type: 'main', index: 0 }]] };
-		}
-	});
+	for (const [from, to] of DIGEST_CONNECTIONS) {
+		if (!shown.has(from) || !shown.has(to)) continue;
+
+		// A step with two next steps sends to both from its one output.
+		const targets = (connections[names[from]]?.main[0] ?? []).concat({
+			node: names[to],
+			type: 'main',
+			index: 0,
+		});
+		connections[names[from]] = { main: [targets] };
+	}
 
 	return {
 		name: 'Daily inbox digest',
