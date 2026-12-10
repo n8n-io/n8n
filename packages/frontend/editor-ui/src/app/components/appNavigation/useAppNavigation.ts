@@ -396,7 +396,8 @@ export function useAppNavigation() {
 	/** The tabs of the project header, as panel links. */
 	function pageLinks(pageType: 'overview' | 'project', project?: NavProject) {
 		const projectId = project?.id;
-		const pages: Array<TabOptions<string>> = projectId
+		// Module tabs and the self-healing page mark a preview page with `hasPreviewBadge`.
+		const pages: Array<TabOptions<string> & { hasPreviewBadge?: boolean }> = projectId
 			? [
 					{
 						value: VIEWS.PROJECTS_WORKFLOWS,
@@ -484,7 +485,7 @@ export function useAppNavigation() {
 			pages.push({
 				value: PERSONAL_SELF_HEALING_VIEW,
 				label: i18n.baseText('selfHealing.config.heading'),
-				preview: true,
+				hasPreviewBadge: true,
 				to: { name: PERSONAL_SELF_HEALING_VIEW, params: { projectId } },
 			});
 		}
@@ -498,7 +499,7 @@ export function useAppNavigation() {
 							icon: PAGE_ICONS[page.value] ?? DEFAULT_PAGE_ICON,
 							to: page.to,
 							active: isLinkActive(page.value, projectId),
-							pagePreview: page.preview,
+							pagePreview: page.hasPreviewBadge,
 						},
 					]
 				: [],
