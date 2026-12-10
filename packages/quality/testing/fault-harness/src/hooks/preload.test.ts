@@ -134,6 +134,24 @@ describe('preload', () => {
 		expect(existsSync(join(controlDir, 'work.arm'))).toBe(false);
 	});
 
+	it('ignores a release written before the call paused', async () => {
+		arm('work');
+		writeFileSync(join(controlDir, 'work.release'), '1');
+		const r = await finish(
+			start(
+				[{ ...service, point: 'work', method: 'work' }],
+				"await settle('first', () => s.work({ value: 1 }));",
+			),
+			(line) => {
+				if (parseHookLine(line)?.event === 'hit')
+					setTimeout(() => writeFileSync(join(controlDir, 'work.release'), '1'), 200);
+			},
+		);
+		const [release] = events(r.lines, 'release');
+		expect(Number(release?.detail.pausedMs)).toBeGreaterThanOrEqual(150);
+		expect(result(r, 'first')).toEqual({ doubled: 2 });
+	});
+
 	it('keeps the arm when once is false', async () => {
 		arm('work');
 		const r = await finish(
