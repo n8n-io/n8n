@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type {
 	McpServerAgentToolCandidate,
-	McpServerCollectionCandidate,
 	McpServerDetailResponse,
 	McpServerResponse,
 	McpServerToolCandidate,
@@ -25,6 +24,7 @@ import { computed, h, onBeforeUnmount, onMounted, ref, useCssModule, watch } fro
 import { useRoute, useRouter } from 'vue-router';
 
 import {
+	addCollections,
 	addSkills,
 	draftTool,
 	getMcpServer,
@@ -41,7 +41,6 @@ import { getMcpServerPermissions } from '../mcp-servers.permissions';
 import { brokenReasonText } from '../utils/tool-broken-reason';
 import { CAPABILITY_ROW_ORDER, orderCapabilityRows, type CapabilityRowKind } from './capabilities';
 import McpAgentAddModal from './McpAgentAddModal.vue';
-import McpCollectionAddModal from './McpCollectionAddModal.vue';
 import McpServerCollectionDialog from './McpServerCollectionDialog.vue';
 import McpNodeToolModal from './McpNodeToolModal.vue';
 import McpServerChipRow from './McpServerChipRow.vue';
@@ -129,9 +128,6 @@ const draftedInputDescriptions = ref<Record<string, { value: string; revision: n
 const selectedToolDetail = ref<McpServerToolDetailResponse | null>(null);
 const selectedToolDetailLoading = ref(false);
 const selectedToolDetailError = ref(false);
-const collectionPickerOpen = ref(false);
-const collectionCandidates = ref<McpServerCollectionCandidate[]>([]);
-const collectionCandidatesLoading = ref(false);
 const selectedCollectionId = ref<string | null>(null);
 const selectedCollectionDetail = ref<McpServerToolDetailResponse | null>(null);
 const selectedCollectionDetailLoading = ref(false);
@@ -424,34 +420,54 @@ function collectionWarningReasons(collection: McpServerToolResponse): string[] {
 }
 
 /**
- * Remove in the picker: the same remove as the dialog. Only after it succeeds does the picker row
- * offer Add again. Resolves whether the remove succeeded.
+ * Opens the collection picker of the agent builder. It also creates a collection in the project and
+ * links to the collection settings. A server reads its files without a sandbox, so the picker never
+ * disables a collection for a missing one.
  */
-async function onPickerRemoveCollection(collectionId: string): Promise<boolean> {
-	const tool = collectionTools.value.find(({ targetId }) => targetId === collectionId);
-	if (!tool || !(await onRemove(tool))) return false;
-	collectionCandidates.value = collectionCandidates.value.map((candidate) =>
-		candidate.collectionId === collectionId ? { ...candidate, reason: null } : candidate,
-	);
-	return true;
+async function openCollectionPicker() {
+	await capabilityRegistry.use(capabilities.collectionPicker).open({
+		target: 'mcp_server',
+		projectId: props.projectId,
+		listCollections: async () => {
+			const { candidates } = await listCollectionCandidates(
+				rootStore.restApiContext,
+				props.projectId,
+				props.serverId,
+			);
+			return candidates.map(({ collectionId, name, description, fileCount }) => ({
+				id: collectionId,
+				name,
+				description,
+				fileCount,
+			}));
+		},
+		getAttachedCollectionIds: () =>
+			collectionTools.value.flatMap(({ targetId }) => (targetId ? [targetId] : [])),
+		onAttach: addCollection,
+		onDetach: removeCollection,
+	});
 }
 
-async function openCollectionPicker() {
-	collectionPickerOpen.value = true;
-	collectionCandidatesLoading.value = true;
+async function addCollection(collectionId: string): Promise<boolean> {
 	try {
-		const page = await listCollectionCandidates(
+		const [added] = await addCollections(
 			rootStore.restApiContext,
 			props.projectId,
 			props.serverId,
+			[collectionId],
 		);
-		collectionCandidates.value = page.candidates;
+		if (added) onToolAdded(added);
+		return true;
 	} catch (error) {
-		collectionPickerOpen.value = false;
-		toast.showError(error, i18n.baseText('mcpServers.files.picker.loadError'));
-	} finally {
-		collectionCandidatesLoading.value = false;
+		toast.showError(error, i18n.baseText('mcpServers.files.addError'));
+		return false;
 	}
+}
+
+/** The same remove as the collection dialog. */
+async function removeCollection(collectionId: string): Promise<boolean> {
+	const tool = collectionTools.value.find(({ targetId }) => targetId === collectionId);
+	return tool ? await onRemove(tool) : false;
 }
 
 /** Opens the "Add skill" modal of the agent builder. It can also create a skill for the server. */
@@ -1054,16 +1070,6 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 				@close="selectedCollectionId = null"
 				@remove="selectedCollection && onRemove(selectedCollection)"
 				@retry-detail="selectedCollection && loadCollectionDetail(selectedCollection.id)"
-			/>
-
-			<McpCollectionAddModal
-				v-model:open="collectionPickerOpen"
-				:project-id="projectId"
-				:server-id="serverId"
-				:candidates="collectionCandidates"
-				:loading="collectionCandidatesLoading"
-				:remove-collection="onPickerRemoveCollection"
-				@added="onToolAdded"
 			/>
 
 			<McpServerSkillDialog

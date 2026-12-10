@@ -297,6 +297,37 @@ export interface SkillPicker {
 	open(options: SkillPickerOptions): Promise<void>;
 }
 
+/** A shared knowledge collection of the project, as the collection picker lists it. */
+export interface CollectionPickerCollection {
+	id: string;
+	name: string;
+	description: string | null;
+	fileCount: number;
+}
+
+export interface CollectionPickerOptions {
+	/** What gets the collections. It sets the rules of the modal, for example the sandbox check. */
+	target: 'mcp_server';
+	/** The project of the target. A new collection goes to this project. */
+	projectId: string;
+	/** The collections that the target accepts. The modal calls it each time it opens. */
+	listCollections(): Promise<CollectionPickerCollection[]>;
+	/** The ids of the collections of the target. Reads reactive state. */
+	getAttachedCollectionIds(): string[];
+	/** Adds a collection to the target. Shows its own error and resolves `false` when it fails. */
+	onAttach(collectionId: string): Promise<boolean>;
+	/** Removes a collection from the target. Shows its own error and resolves `false` when it fails. */
+	onDetach(collectionId: string): Promise<boolean>;
+}
+
+/**
+ * Opens the collection picker of the agent builder for a target that is not an agent. The user
+ * adds and removes collections, creates one, or opens the collection settings.
+ */
+export interface CollectionPicker {
+	open(options: CollectionPickerOptions): Promise<void>;
+}
+
 /**
  * A narrow view of the workflow document of the shell, and of the active node of its node
  * details view (NDV). The `parameter-input-list` slot reads its node from both. A module that

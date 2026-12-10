@@ -1,5 +1,6 @@
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import type {
+	CollectionPicker,
 	CreateEnvironmentVariable,
 	CreateSampleSubworkflow,
 	CredentialEditorOptions,
@@ -236,6 +237,14 @@ const skillPicker: SkillPicker = {
 	},
 };
 
+// The collection picker code loads lazily too, as the skill modal does.
+const collectionPicker: CollectionPicker = {
+	open: async (options) => {
+		const { openCollectionPicker } = await import('@/features/agents/collectionPicker');
+		openCollectionPicker(options);
+	},
+};
+
 const assistantUsageAvailable = () => useInstanceAiSettingsStore().canViewUsage;
 
 export const registerShellCapabilities = () => {
@@ -259,6 +268,7 @@ export const registerShellCapabilities = () => {
 	);
 	capabilityRegistry.provide(capabilities.createSampleSubworkflow, createSampleSubworkflow);
 	capabilityRegistry.provide(capabilities.skillPicker, skillPicker);
+	capabilityRegistry.provide(capabilities.collectionPicker, collectionPicker);
 	capabilityRegistry.provide(capabilities.appsFeedbackFormUrl, appsFeedbackFormUrl);
 	capabilityRegistry.provide(capabilities.customMcpServersEnabled, customMcpServersFlagEnabled);
 	capabilityRegistry.provide(capabilities.knowledgeCollectionsEnabled, knowledgeCollectionsEnabled);

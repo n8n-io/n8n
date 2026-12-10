@@ -25,8 +25,6 @@ const props = withDefaults(
 		busy?: boolean;
 		showBack?: boolean;
 		showFooter?: boolean;
-		/** The footer Cancel button. A picker that saves each row at once needs none. */
-		showCancel?: boolean;
 		iconlessRows?: boolean;
 		keepItemOrder?: boolean;
 		connectLabel?: (item: SlotToolConnectionItem) => string;
@@ -46,7 +44,6 @@ const props = withDefaults(
 		busy: false,
 		showBack: false,
 		showFooter: false,
-		showCancel: true,
 		iconlessRows: false,
 		keepItemOrder: false,
 		connectLabel: undefined,
@@ -62,8 +59,6 @@ const open = defineModel<boolean>('open', { required: true });
 
 const emit = defineEmits<{
 	select: [item: SlotToolConnectionItem];
-	/** The Remove action of an added row. The shell picker shows it for collections. */
-	remove: [item: SlotToolConnectionItem];
 	create: [category: SlotToolCategoryKey];
 	back: [];
 	/** The search text after the picker's debounce. */
@@ -121,7 +116,6 @@ function onActivate(item: SlotToolConnectionItem) {
 		:title="title"
 		:show-back="showBack"
 		:show-footer="showFooter"
-		:show-cancel="showCancel"
 		:busy="busy"
 		:editable-title="editableTitle"
 		:trap-focus="trapFocus"
@@ -162,7 +156,6 @@ function onActivate(item: SlotToolConnectionItem) {
 			show-connect-actions
 			persistent-scrollbar
 			@connect="onActivate"
-			@disconnect="emit('remove', $event)"
 			@open-detail="onActivate"
 			@create="emit('create', $event)"
 			@update:search-query="emit('search', $event)"

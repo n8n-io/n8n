@@ -337,20 +337,11 @@ export type SlotNodeConnectionItem = SlotBaseToolConnectionItem & {
 	nodeTypeName: string;
 };
 
-/** A knowledge collection. The shell picker shows `summary`, such as "3 files", before the action. */
-export type SlotCollectionConnectionItem = SlotBaseToolConnectionItem & {
-	kind: 'collection';
-	collectionId: string;
-	attached: boolean;
-	summary: string;
-};
-
 export type SlotToolConnectionItem =
 	| SlotWorkflowConnectionItem
 	| SlotAgentConnectionItem
 	| SlotSkillConnectionItem
-	| SlotNodeConnectionItem
-	| SlotCollectionConnectionItem;
+	| SlotNodeConnectionItem;
 
 export type SlotToolsConnectionCreateAction = {
 	category?: SlotToolCategoryKey;
