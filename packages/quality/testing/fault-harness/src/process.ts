@@ -74,15 +74,30 @@ export async function waitForExit(
 	return undefined;
 }
 
+const MAX_LOG_BYTES = 256 * 1024 * 1024;
+
 export async function logs(container: Container): Promise<string> {
 	const child = spawn('docker', ['logs', container.getId()]);
 	const chunks: Buffer[] = [];
-	child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
-	child.stderr.on('data', (chunk: Buffer) => chunks.push(chunk));
+	let bytes = 0;
+	let tooLarge = false;
+	const collect = (chunk: Buffer) => {
+		bytes += chunk.length;
+		if (bytes > MAX_LOG_BYTES) {
+			tooLarge = true;
+			child.kill();
+			return;
+		}
+		chunks.push(chunk);
+	};
+	child.stdout.on('data', collect);
+	child.stderr.on('data', collect);
 	const code = await new Promise<number | null>((resolve, reject) => {
 		child.on('error', reject);
 		child.on('close', resolve);
 	});
+	if (tooLarge)
+		throw new Error(`docker logs ${container.getName()} exceeded ${MAX_LOG_BYTES} bytes`);
 	if (code !== 0) throw new Error(`docker logs ${container.getName()} exited with ${code}`);
 	return Buffer.concat(chunks).toString('utf8');
 }
