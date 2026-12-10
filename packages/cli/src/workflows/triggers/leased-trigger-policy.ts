@@ -52,11 +52,9 @@ export class LeasedTriggerPolicy {
 		}
 	}
 
-	partition<T extends Pick<INode, 'type' | 'typeVersion'>>(
-		nodes: T[],
-	): { leased: T[]; leaderOwned: T[] } {
-		const leased: T[] = [];
-		const leaderOwned: T[] = [];
+	partition(nodes: INode[]): { leased: INode[]; leaderOwned: INode[] } {
+		const leased: INode[] = [];
+		const leaderOwned: INode[] = [];
 		for (const node of nodes) (this.isLeased(node) ? leased : leaderOwned).push(node);
 		return { leased, leaderOwned };
 	}
