@@ -6,7 +6,7 @@ import type {
 	OperationContext,
 	TransactionRunner,
 } from '@n8n/db';
-import { OperationalError } from '@n8n/errors';
+import { OperationalError, UnexpectedError } from '@n8n/errors';
 import type { LeaseSource, LeaseSpec } from '@n8n/leases';
 import { mock } from 'vitest-mock-extended';
 
@@ -475,6 +475,21 @@ describe('LeaseKindSync', () => {
 
 			expect(source.listDesired).toHaveBeenCalledTimes(1);
 		});
+
+		it('resyncs a stored key that a full sync marks after 1 s', async () => {
+			stored = new Set(['x']);
+			stuck = new Set(['x']);
+			source.pageDesired.mockResolvedValue({ specs: [], nextCursor: undefined });
+			leases.fetchKeysAfter.mockResolvedValueOnce(['x']).mockResolvedValue([]);
+			const running = sync.syncAll();
+			await vi.advanceTimersByTimeAsync(300);
+			await running;
+			const runsAfterFullSync = runsWith('x');
+
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(runsWith('x')).toBe(runsAfterFullSync + 1);
+		});
 	});
 
 	describe('full sync', () => {
@@ -570,12 +585,12 @@ describe('LeaseKindSync', () => {
 			]);
 		});
 
-		it('rejects with an operational error naming the kind when the source cursor does not advance', async () => {
+		it('rejects with an unexpected error naming the kind when the source cursor does not advance', async () => {
 			source.pageDesired.mockResolvedValue({ specs: [spec('a')], nextCursor: 'c1' });
 
 			const outcome = runSyncAll();
 
-			await expect(outcome).rejects.toThrow(OperationalError);
+			await expect(outcome).rejects.toThrow(UnexpectedError);
 			await expect(outcome).rejects.toThrow(KIND);
 			expect(source.pageDesired.mock.calls).toEqual([
 				[undefined, PAGE],
@@ -702,6 +717,21 @@ describe('LeaseKindSync', () => {
 			expect(logger.warn).not.toHaveBeenCalled();
 		});
 
+		it('ends a full sync on stop while a source page read never returns', async () => {
+			source.pageDesired.mockReturnValue(new Promise(() => {}));
+			const running = sync.syncAll().then(
+				() => 'resolved',
+				() => 'rejected',
+			);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(source.pageDesired).toHaveBeenCalledTimes(1);
+
+			await sync.stop();
+
+			expect(await running).toBe('rejected');
+			expect(txRunner.run).not.toHaveBeenCalled();
+		});
+
 		it('rejects a full sync after stop', async () => {
 			await sync.stop();
 
@@ -709,6 +739,31 @@ describe('LeaseKindSync', () => {
 			expect(source.pageDesired).not.toHaveBeenCalled();
 			expect(kinds.takeSyncLock).not.toHaveBeenCalled();
 		});
+	});
+
+	it('ends a sync on stop while a source read never returns', async () => {
+		source.listDesired.mockReturnValue(new Promise(() => {}));
+		const running = sync.syncKeys(['a']).then(
+			() => 'resolved',
+			() => 'rejected',
+		);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(source.listDesired).toHaveBeenCalledTimes(1);
+
+		await sync.stop();
+
+		expect(await running).toBe('rejected');
+		expect(txRunner.run).not.toHaveBeenCalled();
+	});
+
+	it('does not read the source when stopped while the lock is taken', async () => {
+		kinds.takeSyncLock.mockImplementation(async () => {
+			void sync.stop();
+			return true;
+		});
+
+		await expect(sync.syncKeys(['a'])).rejects.toThrow(OperationalError);
+		expect(source.listDesired).not.toHaveBeenCalled();
 	});
 
 	it('rejects a sync after stop', async () => {

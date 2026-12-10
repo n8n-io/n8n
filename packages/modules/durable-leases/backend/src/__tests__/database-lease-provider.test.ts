@@ -415,31 +415,17 @@ describe('DatabaseLeaseProvider', () => {
 			);
 		});
 
-		it('waits on stop for the startup sync in flight', async () => {
+		it('ends the startup sync on stop without a warning while its source read never returns', async () => {
 			const source = sourceWithWorkingSync();
-			let finishPage!: () => void;
-			source.pageDesired.mockImplementationOnce(
-				async () =>
-					await new Promise((resolve) => {
-						finishPage = () => resolve({ specs: [], nextCursor: undefined });
-					}),
-			);
+			source.pageDesired.mockReturnValueOnce(new Promise(() => {}));
 			provider.registerSource('test-kind', source);
 			await provider.registerHolder('test-kind', options, hold);
 			await vi.advanceTimersByTimeAsync(0);
 			expect(source.pageDesired).toHaveBeenCalledTimes(1);
 
-			let stopped = false;
-			const stopping = provider.stop().then(() => {
-				stopped = true;
-			});
-			await vi.advanceTimersByTimeAsync(1000);
-			expect(stopped).toBe(false);
+			await provider.stop();
 
-			finishPage();
-			await vi.advanceTimersByTimeAsync(1000);
-			await stopping;
-			expect(stopped).toBe(true);
+			expect(logger.warn).not.toHaveBeenCalled();
 		});
 	});
 });

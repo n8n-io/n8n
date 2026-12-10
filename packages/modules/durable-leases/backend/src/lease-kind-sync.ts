@@ -6,8 +6,9 @@ import type {
 	LeaseRepository,
 	TransactionRunner,
 } from '@n8n/db';
-import { OperationalError } from '@n8n/errors';
+import { OperationalError, UnexpectedError } from '@n8n/errors';
 import type { LeaseSource, LeaseSpec } from '@n8n/leases';
+import { raceAbort } from '@n8n/utils/race-abort';
 import { sleep } from '@n8n/utils/sleep';
 
 import { hashLeaseData } from './lease-data-hash';
@@ -118,9 +119,17 @@ export class LeaseKindSync {
 	}
 
 	private assertNotStopped(): void {
-		if (this.stopped) {
-			throw new OperationalError(`Lease sync of kind "${this.deps.kind}" has stopped`);
-		}
+		if (this.stopped) throw this.stoppedError();
+	}
+
+	private stoppedError(): OperationalError {
+		return new OperationalError(`Lease sync of kind "${this.deps.kind}" has stopped`);
+	}
+
+	/** Rejects at once when the sync stops, so a stop does not wait for a source read that hangs. */
+	private async unlessStopped<T>(read: () => Promise<T>): Promise<T> {
+		this.assertNotStopped();
+		return await raceAbort(read(), this.abort.signal, () => this.stoppedError());
 	}
 
 	private async syncRound(keys: readonly string[]): Promise<string[]> {
@@ -137,7 +146,7 @@ export class LeaseKindSync {
 			if (cursor !== undefined) {
 				// A repeated cursor would page forever.
 				if (seenCursors.has(cursor)) {
-					throw new OperationalError(
+					throw new UnexpectedError(
 						`Full lease sync of kind "${this.deps.kind}" stopped because the source cursor did not advance`,
 					);
 				}
@@ -146,7 +155,9 @@ export class LeaseKindSync {
 			}
 			// Each page is its own lock round and removes nothing.
 			cursor = await this.lockedRound(async (roundId) => {
-				const page = await this.deps.source.pageDesired(cursor, FULL_SYNC_PAGE_SIZE);
+				const page = await this.unlessStopped(
+					async () => await this.deps.source.pageDesired(cursor, FULL_SYNC_PAGE_SIZE),
+				);
 				const desired = this.toDesired(page.specs);
 				await this.write(
 					roundId,
@@ -206,7 +217,7 @@ export class LeaseKindSync {
 
 	private async listDesired(keys: string[]): Promise<DesiredLease[]> {
 		const scope = new Set(keys);
-		const specs = await this.deps.source.listDesired(keys);
+		const specs = await this.unlessStopped(async () => await this.deps.source.listDesired(keys));
 		return this.toDesired(specs.filter((spec) => scope.has(spec.key)));
 	}
 
