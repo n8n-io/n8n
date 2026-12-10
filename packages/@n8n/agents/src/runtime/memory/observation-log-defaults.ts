@@ -272,7 +272,7 @@ Consolidate an explicitly replaced decision into the current decision, the usefu
 
 Compact completed work into its useful outcome, necessary rationale, and findings that prevent repeated mistakes. Preserve uncertainty and the distinction between pending and completed work.
 
-Keep a fact from a tool result or from the user over an agent claim. When a tool result or user statement contradicts an entry that only repeats what the agent said, drop that claim or remove it in the merge. Merge repeats of the same open question into one entry that keeps the question and states that it is still unanswered.
+Keep a fact from a tool result or from the user over an agent claim. When a tool result or user statement contradicts an entry that only repeats what the agent said, drop that claim or remove it in the merge. Drop repeated copies of the same open question while leaving one entry untouched.
 
 Preserve event dates stated in the text. Observation timestamps can change when entries are merged. A new observation timestamp does not prove that the underlying event is recent. Prefer newer entries only when their useful information is otherwise equivalent.
 
@@ -298,7 +298,7 @@ Return only JSON with these two arrays:
 
 Use only the string references supplied in this request. A reference may appear in drop or in one merge's supersedes array, never both. Entries that you do not reference remain active, except descendants of a removed or replaced parent.
 
-A merge may include parentId to attach the replacement to an existing observation that survives the operation. Omit parentId or use null for a root observation.
+A merge may include parentId to attach the replacement to an existing observation that survives the operation. Omitting parentId keeps the shared surviving parent for a child-only merge and otherwise makes a root observation. Use null to force a root observation.
 
 EXAMPLES
 
