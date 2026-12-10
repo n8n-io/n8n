@@ -31,11 +31,9 @@ import {
 	N8nText,
 	N8nInfoTip,
 	N8nTooltip,
-	updatedIconSet,
 	type ComboboxItem,
 	type ComboboxSeparatorItem,
 	type IMenuItem,
-	type IconName,
 	type IconOrEmoji,
 	type SelectValue,
 } from '@n8n/design-system';
@@ -170,32 +168,16 @@ const scopeModelValue = computed(() =>
 	scopeSelectValue.value === '' ? GLOBAL_SCOPE_VALUE : scopeSelectValue.value,
 );
 
-function isIconName(value: string): value is IconName {
-	return value in updatedIconSet;
-}
-
-/** The closed field draws the leading slot only when the item has an icon. */
-function closedFieldIcon(icon: IconOrEmoji): IconName {
-	if (icon.type === 'icon' && isIconName(icon.value)) return icon.value;
-	// An emoji has no icon name. Any real name keeps the leading slot.
-	return 'layers';
-}
-
 const scopeItems = computed((): ComboboxItem[] => {
 	const [global, ...projects] = scopeOptions.value.map((option) => ({
 		value: option.value === '' ? GLOBAL_SCOPE_VALUE : option.value,
 		label: option.label,
-		icon: closedFieldIcon(option.icon),
+		icon: option.icon,
 	}));
 	if (!global || projects.length === 0) return global ? [global] : [];
 	const separator: ComboboxSeparatorItem = { type: 'separator' };
 	return [global, separator, ...projects];
 });
-
-function scopeIcon(value: string | number | undefined) {
-	const stored = value === GLOBAL_SCOPE_VALUE ? '' : String(value ?? '');
-	return scopeOptions.value.find((option) => option.value === stored)?.icon;
-}
 
 function handleScopeSelect(value: string | string[] | undefined) {
 	if (value === GLOBAL_SCOPE_VALUE) {
@@ -535,21 +517,7 @@ onMounted(async () => {
 										:disabled="!modal.canUpdate.value || modal.isScopedMode.value"
 										data-test-id="secrets-provider-scope-select"
 										@update:model-value="handleScopeSelect"
-									>
-										<template #item-leading="{ item, ui }">
-											<N8nText
-												v-if="scopeIcon(item.value)?.type === 'emoji'"
-												:class="[$style.menuItemEmoji, ui.class]"
-											>
-												{{ scopeIcon(item.value)?.value }}
-											</N8nText>
-											<N8nIcon
-												v-else-if="scopeIcon(item.value)?.type === 'icon'"
-												:class="ui.class"
-												:icon="scopeIcon(item.value)!.value"
-											/>
-										</template>
-									</N8nCombobox2>
+									/>
 								</N8nInputLabel>
 							</div>
 						</div>
@@ -658,10 +626,5 @@ onMounted(async () => {
 .expressionExample {
 	display: block;
 	margin-top: var(--spacing--4xs);
-}
-
-.menuItemEmoji {
-	font-size: var(--font-size--sm);
-	line-height: 1;
 }
 </style>
