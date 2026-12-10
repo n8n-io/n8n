@@ -24,13 +24,21 @@ export type InstancePackage = {
 export function instancePromotionExportRequest({
 	user,
 	projectIds,
+	credentialIds,
 }: {
 	user: User;
 	projectIds: string[];
+	/**
+	 * Credentials of the projects to write although no workflow uses them. A project Promote writes
+	 * them too. Without them, this Promote removes them from the branch and the project Promote
+	 * preview lists them again.
+	 */
+	credentialIds: string[];
 }): ExportPackageRequest {
 	return {
 		user,
 		projectIds,
+		projectCredentialIds: credentialIds,
 		includeAgents: false,
 		includeVariableValues: true,
 		includeTags: true,

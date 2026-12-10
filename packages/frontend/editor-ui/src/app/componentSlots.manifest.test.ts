@@ -26,6 +26,10 @@ describe('registerComponentSlots', () => {
 		'resources-list-layout',
 		'node-type-icon',
 		'credential-type-icon',
+		'agent-modal-multi-step',
+		'tools-connection-modal',
+		'parameter-input-list',
+		'save-button',
 	] as const)('registers the %s slot lazily', (slot) => {
 		registerComponentSlots();
 

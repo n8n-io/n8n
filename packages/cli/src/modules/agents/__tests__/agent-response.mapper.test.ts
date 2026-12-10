@@ -119,6 +119,15 @@ describe('AgentResponseMapper', () => {
 		expect(agent).not.toHaveProperty('config');
 	});
 
+	it('returns whether the agent collects traces', async () => {
+		const agent = Object.assign(agentFixture(null), { collectTraces: true });
+		const { mapper } = makeMapper();
+
+		const dto = await mapper.toAgentDto(agent, 'project-1', mock<User>());
+
+		expect(dto.collectTraces).toBe(true);
+	});
+
 	it('returns a null config when the draft has no schema', async () => {
 		const agent = agentFixture(null);
 		const { mapper } = makeMapper();

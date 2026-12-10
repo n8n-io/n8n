@@ -1,4 +1,8 @@
-import { mcpServerActionSourceSchema, mcpServerToolKindSchema } from '@n8n/api-types';
+import {
+	mcpServerActionSourceSchema,
+	mcpServerToolDraftFieldSchema,
+	mcpServerToolKindSchema,
+} from '@n8n/api-types';
 import { z } from 'zod/v4';
 
 import { defineTelemetryEvents } from '../define';
@@ -42,9 +46,46 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 			server_id: serverId,
 			user_id: userId,
 			tool_kind: toolKind,
-			is_ai_draft: z
-				.boolean()
-				.describe('True when the AI wrote the name and the description of the tool'),
+			...builderSource,
+		}),
+	},
+	USER_STARTED_ADDING_TOOL_TO_CUSTOM_MCP_SERVER: {
+		name: 'User started adding tool to custom MCP server',
+		description:
+			'A builder opened step 2 of the add modal of a custom MCP server. The editor sends it. With "User added tool to custom MCP server", it shows how many adds the builder does not finish.',
+		properties: z.object({
+			server_id: serverId,
+			tool_kind: toolKind,
+			method: z
+				.enum(['setup', 'create_workflow'])
+				.describe(
+					'setup: the builder clicked Set up on a row. create_workflow: the builder made a new workflow from the sample',
+				),
+		}),
+	},
+	USER_DRAFTED_TOOL_OF_CUSTOM_MCP_SERVER: {
+		name: 'User drafted tool of custom MCP server',
+		description:
+			'The n8n Assistant wrote the text of a tool, or tried to. Fires once per draft call: when step 2 of the add modal opens, after an add by the Assistant, or for a "Generate" click.',
+		properties: z.object({
+			server_id: serverId,
+			user_id: userId,
+			field: z
+				.enum([...mcpServerToolDraftFieldSchema.options, 'both'])
+				.describe(
+					'both for the first draft of a tool. One field for a "Generate" click. inputDescription: the "Generate" click of one input',
+				),
+			stage: z
+				.enum(['add_step', 'tool'])
+				.optional()
+				.describe(
+					'add_step: step 2 of the add modal, before the tool exists, also when the builder goes back and adds nothing. tool: a draft for a saved tool. Absent in events from before this property',
+				),
+			status: z
+				.enum(['drafted', 'invalid_answer', 'model_failed', 'no_credits', 'not_available'])
+				.describe(
+					'drafted: the tool has the new text. invalid_answer: the answer broke the rules. model_failed: the model call failed. no_credits: the person has no Assistant credits left, so no model call ran. not_available: the Assistant cannot write drafts',
+				),
 			...builderSource,
 		}),
 	},
@@ -91,6 +132,48 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 			user_id: userId,
 			restored_user_id: z.string(),
 			...builderSource,
+		}),
+	},
+	USER_VIEWED_MCP_SERVER_SHARE_PAGE: {
+		name: 'User viewed MCP server share page',
+		description:
+			'A person opened the share page of a custom MCP server. The backend sends it once per page load, also for a link that finds no server. Without a sign-in the event has no user_id, so PostHog drops it and only the warehouse has it.',
+		properties: z.object({
+			server_id: serverId.optional().describe('Absent when the link finds no server'),
+			user_id: z
+				.string()
+				.optional()
+				.describe('The person who opened the page. Absent without a sign-in'),
+			signed_in: z.boolean(),
+			can_connect: z
+				.boolean()
+				.describe('True when the person can connect, so the page shows the tools'),
+			result: z
+				.enum(['found', 'not_found'])
+				.describe('not_found: an unknown or deleted server, or the feature flag is off'),
+		}),
+	},
+	USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE: {
+		name: 'User clicked client on MCP server share page',
+		description:
+			'A person used a client button on the share page of a custom MCP server, or in the Connect modal of the server page. With "Custom MCP server tool called", it shows the path from the click to the first call. The editor sends it, and the editor starts telemetry only after a sign-in, so it misses the clicks of people who are not signed in.',
+		properties: z.object({
+			server_id: serverId,
+			client: z
+				.string()
+				.describe(
+					'Client id from the share page, e.g. "claude-ai" or "cursor". "any" (old events only) the URL at the top of the page. "other" (old events only) the steps for any other client',
+				),
+			method: z
+				.enum(['deep_link', 'copy_command', 'copy_sign_in_command', 'copy_url', 'copy_config'])
+				.describe(
+					'What the person did: open a link, or copy an install command, a sign-in command, the URL, or a config',
+				),
+			surface: z
+				.enum(['share_page', 'connect_modal'])
+				.describe(
+					'Where the click was: the share page, or the Connect modal on the server page. Absent on old events, which all came from the share page',
+				),
 		}),
 	},
 	USER_DELETED_CUSTOM_MCP_SERVER: {

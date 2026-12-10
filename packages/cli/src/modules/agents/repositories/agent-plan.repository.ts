@@ -274,7 +274,7 @@ export class AgentPlanRepository extends BaseRepository<AgentPlan> {
 		});
 	}
 
-	private async resolvePlan(plan: AgentPlanRecord, ctx: OperationContext = {}) {
+	async resolvePlan(plan: AgentPlanRecord, ctx: OperationContext = {}) {
 		return resolveAgentPlan(
 			parseStoredAgentPlan(plan.data, plan.formatVersion),
 			await this.jobStatesForPlan(plan.id, ctx),

@@ -124,12 +124,17 @@ export const PROVIDER_CAPABILITIES: Record<string, ProviderCapabilities> = {
 		providerTools: [],
 		attachments: NO_ATTACHMENTS,
 	},
+	// Mistral's general-purpose chat models (Large 4, Medium 3.5, Small 4) accept images;
+	// @ai-sdk/mistral maps image parts to image_url. Enabled provider-wide on purpose, like
+	// the other entries in this map: a text-only Mistral model (e.g. Codestral) will reject
+	// image parts, which breaks later calls in the session. Per-model gating would avoid that.
+	// PDF stays off until base64 document_url is verified on the chat endpoint.
 	mistral: {
 		thinking: false,
 		promptCaching: false,
 		webSearch: false,
 		providerTools: [],
-		attachments: NO_ATTACHMENTS,
+		attachments: { image: true, pdf: false, audio: false },
 	},
 	openrouter: {
 		thinking: false,

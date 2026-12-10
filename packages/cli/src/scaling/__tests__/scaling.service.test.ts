@@ -6,6 +6,7 @@ import { Container } from '@n8n/di';
 import * as BullModule from 'bull';
 import { ENCODED_BUFFER_KEY, InstanceSettings } from 'n8n-core';
 import type { ErrorReporter } from 'n8n-core';
+import { createEmptyRunExecutionData } from 'n8n-workflow';
 import { OperationalError, UnexpectedError } from '@n8n/errors';
 import type { MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -18,6 +19,7 @@ import type { ExecutionPersistence } from '@/executions/execution-persistence';
 import { JOB_TYPE_NAME } from '../constants';
 import { JobOutcomeTracker } from '../job-outcome-tracker';
 import type { JobProcessor } from '../job-processor';
+import { registerMcpServiceResponseHandler } from '../mcp-service-response-handler';
 import { ScalingService } from '../scaling.service';
 import type { Job, JobData, JobId, JobQueue } from '../scaling.types';
 import type { WebhookResponseRelay } from '../webhook-response-relay';
@@ -1178,6 +1180,27 @@ describe('ScalingService', () => {
 				},
 			);
 
+			it('should keep the recorded trigger of a v2 job-finished result', () => {
+				getHandler('global:progress')('job-789', {
+					kind: 'job-finished',
+					version: 2,
+					executionId: 'exec-123',
+					workerId: 'worker-456',
+					success: true,
+					status: 'success',
+					startedAt: '2026-07-25T11:59:00.000Z',
+					stoppedAt: '2026-07-25T11:59:30.000Z',
+					triggerNodeType: 'n8n-nodes-base.webhook',
+				});
+
+				expect(jobOutcomeTracker.recordFinished).toHaveBeenCalledWith(
+					'jobs',
+					'job-789',
+					'exec-123',
+					expect.objectContaining({ triggerNodeType: 'n8n-nodes-base.webhook' }),
+				);
+			});
+
 			it('should record the node time saved minutes of a v2 job-finished result', () => {
 				getHandler('global:progress')('job-789', {
 					kind: 'job-finished',
@@ -1473,6 +1496,56 @@ describe('ScalingService', () => {
 			// Only the one with the pending response/session will handle it successfully
 			// The handler is async but we verify it doesn't throw synchronously
 			expect(() => messageHandler('job-999', mcpResponseMessage)).not.toThrow();
+			expect(executionPersistence.findSingleExecution).not.toHaveBeenCalled();
+		});
+
+		it('should forward service mcp-response to the registered handler', async () => {
+			await scalingService.setupQueue();
+			const handler = vi.fn();
+			registerMcpServiceResponseHandler(handler);
+
+			try {
+				const startedAt = new Date('2026-01-01T00:00:00.000Z');
+				const stoppedAt = new Date('2026-01-01T00:00:01.000Z');
+				const data = createEmptyRunExecutionData();
+				executionPersistence.findSingleExecution.mockResolvedValue({
+					finished: true,
+					mode: 'trigger',
+					startedAt,
+					stoppedAt,
+					status: 'success',
+					data,
+					storedAt: 'db',
+				} as never);
+
+				const messageHandler = queue.on.mock.calls.find(
+					([event]) => (event as string) === 'global:progress',
+				)?.[1] as (jobId: JobId, msg: unknown) => void;
+
+				messageHandler('job-999', {
+					kind: 'mcp-response',
+					executionId: 'exec-123',
+					mcpType: 'service',
+					sessionId: 'session-456',
+					messageId: 'msg-789',
+					response: { success: true },
+					workerId: 'worker-abc',
+				});
+
+				await vi.waitFor(() =>
+					expect(handler).toHaveBeenCalledWith('exec-123', {
+						finished: true,
+						mode: 'trigger',
+						startedAt,
+						stoppedAt,
+						status: 'success',
+						data,
+						storedAt: 'db',
+					}),
+				);
+			} finally {
+				registerMcpServiceResponseHandler(undefined);
+			}
 		});
 
 		it('should handle mcp-response for trigger type', async () => {

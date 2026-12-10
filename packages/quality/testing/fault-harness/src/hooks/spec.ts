@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import { z } from 'zod';
 
 /** Compiled files the hooks patch, as path suffixes inside the n8n image. */
@@ -55,6 +57,15 @@ export const hookSpecSchema = methodRef
 		path: ['phase'],
 	});
 
+const survivesJson = (values: unknown) => {
+	try {
+		const text = JSON.stringify(values);
+		return isDeepStrictEqual(JSON.parse(text), values);
+	} catch {
+		return false;
+	}
+};
+
 /** Writes fixed values onto an exported object, or onto the exports with `target: ''`, when the file loads. */
 export const setHookSpecSchema = z
 	.object({
@@ -64,7 +75,8 @@ export const setHookSpecSchema = z
 		target: z.string(),
 		values: z
 			.record(z.unknown())
-			.refine((values) => Object.keys(values).length > 0, 'set at least one value'),
+			.refine((values) => Object.keys(values).length > 0, 'set at least one value')
+			.refine(survivesJson, 'use JSON values only'),
 		roles,
 		lazy: z.boolean().optional(),
 		optional: z.boolean().optional(),

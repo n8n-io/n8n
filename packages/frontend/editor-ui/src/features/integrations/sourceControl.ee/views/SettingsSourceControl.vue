@@ -27,7 +27,6 @@ import {
 	N8nButton,
 	N8nCallout,
 	N8nCheckbox,
-	N8nColorPicker,
 	N8nExternalLink,
 	N8nFormInput,
 	N8nHeading,
@@ -35,6 +34,7 @@ import {
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nColorPicker } from '@n8n/design-system/legacy';
 const locale = useI18n();
 const sourceControlStore = useSourceControlStore();
 const pageRedirectionHelper = usePageRedirectionHelper();

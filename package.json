@@ -1,9 +1,9 @@
 {
   "name": "n8n-monorepo",
-  "version": "2.50.0",
+  "version": "3.5.0",
   "private": true,
   "engines": {
-    "node": ">=24.0.0",
+    "node": ">=26.0.0",
     "pnpm": ">=12.4.2"
   },
   "packageManager": "pnpm@12.4.2",

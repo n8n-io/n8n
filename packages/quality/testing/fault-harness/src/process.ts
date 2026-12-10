@@ -75,10 +75,16 @@ export async function waitForExit(
 }
 
 export async function logs(container: Container): Promise<string> {
-	const { stdout, stderr } = await run('docker', ['logs', container.getId()], {
-		maxBuffer: 256 * 1024 * 1024,
+	const child = spawn('docker', ['logs', container.getId()]);
+	const chunks: Buffer[] = [];
+	child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
+	child.stderr.on('data', (chunk: Buffer) => chunks.push(chunk));
+	const code = await new Promise<number | null>((resolve, reject) => {
+		child.on('error', reject);
+		child.on('close', resolve);
 	});
-	return stdout + stderr;
+	if (code !== 0) throw new Error(`docker logs ${container.getName()} exited with ${code}`);
+	return Buffer.concat(chunks).toString('utf8');
 }
 
 /** Splits chunked text into whole lines and returns the first line that contains one of the snippets. */

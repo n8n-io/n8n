@@ -23,6 +23,7 @@
 		"src/**/__tests__/**",
 		"src/styleguide/**",
 		"src/icons/lucide/vite.ts",
-		"src/components/N8nBreadcrumbs/AsyncLoadingCacheDemo.vue"
+		"src/components/N8nBreadcrumbs/AsyncLoadingCacheDemo.vue",
+		"src/components/N8nSettingsSaveBar/quickSaveNotification.ts"
 	]
 }

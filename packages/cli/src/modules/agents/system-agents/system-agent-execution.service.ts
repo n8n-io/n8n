@@ -1,4 +1,4 @@
-import type { SerializableAgentState } from '@n8n/agents';
+import type { JSONObject, SerializableAgentState } from '@n8n/agents';
 import type {
 	AgentExecutionUsage,
 	AgentExecutionUsageEntry,
@@ -287,13 +287,19 @@ export class SystemAgentExecutionService {
 	/**
 	 * One page of the user's own sessions with the agent, newest first. `search`
 	 * matches the title, and `before` is the last session of the previous page.
+	 * The provider's user checks run, but the project checks do not: the list
+	 * spans projects, and opening a thread runs them.
 	 */
 	async listThreads(
 		agentId: string,
 		user: User,
 		options: { limit: number; search?: string; before?: AgentExecutionThreadKeyset },
 	): Promise<AgentExecutionThreadKeysetPage> {
-		this.assertRegistered(agentId);
+		const provider = this.getProvider(agentId);
+		// Refuse with "not found", like `assertCanUse`.
+		if (!(await provider.authorizeUser(user))) {
+			throw new NotFoundError(`Agent "${agentId}" not found`);
+		}
 		return await this.threadRepository.findOwnedHistoryPage(
 			agentId,
 			user.id,
@@ -362,6 +368,32 @@ export class SystemAgentExecutionService {
 		const persistence = status.status === 'not-found' ? undefined : status.checkpoint?.persistence;
 		if (persistence?.resourceId !== this.resourceIdFor(user)) return undefined;
 		return persistence.threadId;
+	}
+
+	/**
+	 * The host metadata of the run that a thread holds suspended while no turn
+	 * runs. Read it before the cancel, which clears the checkpoint state. Best
+	 * effort: only the stop callback of the provider reads it.
+	 */
+	async findSuspendedHostMetadata(
+		agentId: string,
+		threadId: string,
+	): Promise<JSONObject | undefined> {
+		try {
+			const { running, suspendedCheckpoint } = await this.conversationState.inspect(
+				agentId,
+				threadId,
+				{},
+			);
+			return running ? undefined : suspendedCheckpoint?.persistence?.hostMetadata;
+		} catch (error) {
+			this.logger.warn('Failed to read the suspended run of a system agent thread', {
+				agentId,
+				threadId,
+				error: error instanceof Error ? error.message : String(error),
+			});
+			return undefined;
+		}
 	}
 
 	/** Tell the provider that the user stopped a turn. A failure is logged. */

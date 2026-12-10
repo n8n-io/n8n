@@ -131,7 +131,10 @@ export class HarnessStack {
 	}
 
 	private async execIn(pattern: RegExp, command: string[]): Promise<string> {
-		const { output } = await this.container(pattern).exec(command);
+		const { output, exitCode } = await this.container(pattern).exec(command);
+		if (exitCode !== 0) {
+			throw new Error(`${command.join(' ')} exited with ${exitCode}: ${output.trim()}`);
+		}
 		return output.trim();
 	}
 
@@ -146,6 +149,11 @@ export class HarnessStack {
 				const containers = (hook.roles ?? ['worker']).flatMap((role) =>
 					role === 'main' ? this.mains() : this.workers(),
 				);
+				if (containers.length === 0 && !hook.optional) {
+					throw new Error(
+						`hook ${hook.point} has no container for roles ${(hook.roles ?? ['worker']).join(', ')}`,
+					);
+				}
 				for (const container of containers) {
 					const events = (await logs(container))
 						.split('\n')
@@ -170,7 +178,15 @@ export class HarnessStack {
 	}
 
 	async stop() {
-		this.stopping ??= this.stack.stop().finally(() => running.delete(this));
+		this.stopping ??= this.stack.stop().then(
+			() => {
+				running.delete(this);
+			},
+			(error: unknown) => {
+				this.stopping = undefined;
+				throw error;
+			},
+		);
 		await this.stopping;
 	}
 }

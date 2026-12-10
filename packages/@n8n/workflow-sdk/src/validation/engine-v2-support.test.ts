@@ -257,15 +257,15 @@ describe('engine v2 support validation', () => {
 
 		it('leaves out the node name for a workflow-level reason', () => {
 			const result = validateWorkflow(
-				workflowJson(node({}), { errorWorkflow: 'error-workflow-id' }),
+				workflowJson(node({}), { credentialResolverId: 'resolver-1' }),
 				{ engine: 'v2' },
 			);
 
 			const [error] = engineErrors(result.errors);
-			expect(error.code).toBe('ENGINE_V2_ERROR_WORKFLOW');
+			expect(error.code).toBe('ENGINE_V2_END_USER_CREDENTIALS');
 			expect(error.nodeName).toBeUndefined();
 			expect(error.message).toBe(
-				`Engine v2 does not run error workflows yet. Run this workflow on engine v1 for now. To do this, ${V1_FALLBACK}`,
+				`Engine v2 does not support end-user credentials yet. Run this workflow on engine v1 for now. To do this, ${V1_FALLBACK}`,
 			);
 		});
 

@@ -495,7 +495,7 @@ test or workflow execution passed. Failed connection checks appear in `validatio
 Validation and destination approval run before the announcement. The agent follows
 the returned guidance for errors, denials, or approvals. Explicit
 `preferNewCredentials` requests use the selection card. Existing cards keep their
-`apply`, `test-trigger`, and decline paths.
+`apply` and decline paths.
 
 Each new user turn carries a `<workflow-setup-state>` block with current saved
 state and items that settled since the previous look. This observation does not
@@ -514,7 +514,7 @@ the host adds a private `workflow-test-request` block that identifies the target
 If required setup remains open, the agent reports those items and ends the turn
 without a run. Otherwise, it runs the saved workflow through `workflow_builder_executions(action="run")`, inspects
 the output, and reports the test result in chat. Execution approval policy still
-applies. The new panel does not use the wizard's trigger-test resume loop.
+applies.
 
 ### `publish_workflow`
 
@@ -872,10 +872,7 @@ Cancel a running execution.
 
 ## Credential tools
 
-Both builders use these five tools. The instance PostHog flag
-`120_credential_descriptions` controls description fields and selection
-guidance. Only boolean `true` enables them. When the flag is false or missing,
-`list_credentials` omits `description`, including managed entries.
+Both builders use these five tools.
 
 > **Security note**: The agent never handles raw credential secrets. Credential
 > creation and secret configuration is done through the n8n frontend UI (via
@@ -913,7 +910,7 @@ Pass `credentialId` and `description`.
 The description is a required string. It is trimmed and limited to 512 characters. Pass a blank string to clear it.
 Returns `{ success: true }`.
 
-The tool is available when credential descriptions are enabled. The user must have
+The user must have
 `credential:update` permission, and the credential must belong to the conversation's project.
 Managed credentials allow description updates. Description updates remain available on protected instances.
 The operation keeps credential secrets, names, and types unchanged.
@@ -931,7 +928,10 @@ Permanently delete a credential. **Irreversible** — HITL confirmation required
 
 ### `search_credential_types`
 
-Search available credential types by name or description.
+Search available credential types by type name, display name, or API host.
+The tool matches each word of the query and returns the types that match the
+most words. A host or URL word (`api.x.ai`) finds the types that the
+`PREFER_PREDEFINED_CREDENTIAL` build check maps to that host.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
@@ -1333,11 +1333,16 @@ adds one of two versions:
 | `delimiter` | string | no | — | One-character CSV delimiter override |
 | `startRow` | number | no | 0 | Pagination offset for tabular data |
 | `maxRows` | number | no | 20 | Tabular rows to return, from 1 to 100 |
+| `startChar` | number | no | 0 | Character offset for text-like or non-tabular JSON content |
+| `maxChars` | number | no | 40000 | Characters to return for text-like or non-tabular JSON content, from 1 to 40000 |
 
-Tabular results contain normalized column metadata, rows, row counts,
-pagination, truncation state, and warnings. Text-like results contain extracted
-content and can include a title or page count. All results identify the source
-attachment and can contain an error.
+Tabular results (CSV, TSV, XLSX, and flat JSON arrays of flat objects) contain
+normalized column metadata, rows, row counts, pagination (`nextStartRow`),
+truncation state, and warnings. Non-tabular JSON (objects, nested structures,
+primitive arrays, or arrays outside tabular limits) and text-like formats
+contain extracted `content`, `totalChars`, truncation state, `nextStartChar`
+when more characters remain, and can include a title or page count. All results
+identify the source attachment and can contain an error.
 
 ## `import-files`
 
@@ -1712,8 +1717,8 @@ permission checks and name rules apply. It reports telemetry with the
 
 The actions are `list`, `get`, `create`, `update` and `delete`. `create`,
 `update` and `delete` ask for approval. The `createSkill`, `updateSkill` and
-`deleteSkill` permissions control them. These permissions stay available on a
-read-only instance, because source control does not sync skills. The `update`
+`deleteSkill` permissions control them. On a protected instance, the tool omits
+write actions. The `update`
 approval says how many Agents use the skill, and where the skill moves when the
 scope changes. `list` pages with `limit` and `skip`. `delete` is destructive, so
 the user cannot allow it for the whole session. The tool refuses an `update` or
@@ -1728,7 +1733,8 @@ with the same `referencePath`.
 
 When Skill Sync is on, `list-sources` lists visible sources and their update
 counts. `discover-source` previews a public GitHub link and reports the check
-verdict for each skill. `import-from-source` connects the source and imports the
+verdict for each skill. These reads remain available on a protected instance.
+`import-from-source` is available only on a writable instance. It connects the source and imports the
 selected skills that pass. The result lists the other selected skills in
 `failed`. The backend checks the selection first, so the approval card names the
 skills that come in. A selection with no skill that can come in is refused
