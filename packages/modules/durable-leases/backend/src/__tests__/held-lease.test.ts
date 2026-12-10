@@ -105,6 +105,11 @@ describe('HeldLease', () => {
 
 		expect(lease.abort('shutdown')).toBe(false);
 		expect(lease.signal.reason).toMatchObject({ reason: 'lost' });
+		expect(lease.endReason).toBe('lost');
+	});
+
+	it('has no end reason before an abort', () => {
+		expect(lease.endReason).toBeUndefined();
 	});
 
 	it('rejects isHeld with an unexpected error that names the kind and key', async () => {
