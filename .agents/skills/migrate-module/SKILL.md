@@ -82,8 +82,8 @@ Put REST, express and cache code in `@n8n/backend-services`, not in
 - Put access checks in the service, not in a free function that calls
   `Container.get`.
 - Put TypeORM operators in use-case repository methods. Pass
-  `OperationContext`, not `EntityManager`. See `docs/backend/persistence.md`
-  (`#repositories`).
+  `OperationContext`, not `EntityManager`. See `packages/@n8n/db/AGENTS.md`
+  (`#repositories--transactions`).
 - Do not make a folder layout mandatory (for example `database/`). The
   `typeorm-persistence-boundary` code-health rule enforces the boundary.
 
