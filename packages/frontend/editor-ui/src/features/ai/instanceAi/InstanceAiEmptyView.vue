@@ -322,7 +322,7 @@ watch(
 		);
 		if (segment.source !== 'taxonomy') return;
 
-		posthogStore.setTaxonomyInspirationEligible(true);
+		posthogStore.setExperimentEligible(INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT.name, true);
 	},
 	{ immediate: true },
 );
